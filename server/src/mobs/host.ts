@@ -44,6 +44,7 @@ import {
 /* 两行并一行:`circleWarn` / `WarnGeom` 与 `angleToDeg` 同属 `geometry.ts`,
    原先写成两条 `from './geometry.ts'`,后半条是被后人追加符号时复制出来的。 */
 import { angleToDeg, circleWarn, type WarnGeom } from './geometry.ts';
+import { leashClampT, zoneEntryClampT } from './territory.ts';
 import {
   createMobAi,
   isHostile,
@@ -75,6 +76,13 @@ export interface MobHostWorld {
    * 缺它 ⇒ 只按 `probe` 判,与此前一致。
    */
   enterable?(fromX: number, fromY: number, toX: number, toY: number): boolean;
+  /**
+   * 该点是否在城镇安全区里(可选)。怪**走不进**安全区:宿主在每只怪的 AI 之后统一把「从区外迈进区内」的位移
+   * 截在区边(`enforceTerritory`),不管那一步是 FSM 走的还是哪个 AI 自己写的位置。
+   * 判定必须与刷怪同一个来源(`spawner.inSafeZone`:镇心 + 随房间配置变的半径),宿主不自己算几何。
+   * 缺它 ⇒ 没有禁入区,与此前一致。
+   */
+  inSafeZone?(x: number, y: number): boolean;
   /** 当前玩家列表(只读)。 */
   players(): readonly WorldPlayer[];
   /** 地面掉落物。 */
@@ -270,6 +278,8 @@ export class MobHost implements MobWorld {
   private readonly world: MobHostWorld;
   private readonly bus: EventBus | null;
   private readonly maxWarns: number;
+  /** 安全区判定(世界给了才有)。构造时绑好,免得每只怪每帧都新建闭包。 */
+  private readonly zoneProbe: ((x: number, y: number) => boolean) | null;
   /** 确定性随机源(供 FSM 的闲逛挑点用)。 */
   readonly rng: () => number;
 
@@ -277,8 +287,12 @@ export class MobHost implements MobWorld {
   private readonly mobs = new Map<string, HostedMob>();
   /** 本帧已 emit 的事件数(用于上限)。 */
   private emitCount = 0;
-  /** 累计统计。 */
-  readonly totals = { ticks: 0, errors: 0, emitted: 0, warns: 0, warnsDropped: 0, spawned: 0, sweepClamped: 0, fsmMoves: 0, aiOverrides: 0 };
+  /**
+   * 累计统计。
+   * `leashClamped` / `safeZoneClamped`:宿主把越过拴绳 / 想闯进安全区的位移截住的次数(见 `enforceTerritory`)。
+   * 规则由宿主兜着,但非 0 的数能让人看见「某个 AI 自己写的位置想出圈」—— 否则越界只会表现成「怪莫名其妙回家了」。
+   */
+  readonly totals = { ticks: 0, errors: 0, emitted: 0, warns: 0, warnsDropped: 0, spawned: 0, sweepClamped: 0, fsmMoves: 0, aiOverrides: 0, leashClamped: 0, safeZoneClamped: 0 };
 
   /**
    * 本帧 FSM 产出的兜底预警(单只生物用一次就清)。
@@ -293,6 +307,8 @@ export class MobHost implements MobWorld {
     this.bus = options.bus ?? null;
     this.maxWarns = options.maxWarnsPerMob ?? 64;
     this.rng = options.rng ?? makeDefaultRng();
+    const zone = world.inSafeZone;
+    this.zoneProbe = zone === undefined ? null : (x, y) => zone.call(world, x, y);
   }
 
   /* ── 生物注册 ── */
@@ -506,7 +522,11 @@ export class MobHost implements MobWorld {
         const baseX = rt.x;
         const baseY = rt.y;
 
-        const warns = ai.tick(rt, this, dt) ?? [];
+        /* 回家途中(被召回的拴绳怪)无视玩家:AI 这一帧不跑 —— 不产生位移、预警和事件。
+           否则史莱姆朝全图最近的甜莓、穿山甲朝最近的玩家,每帧都想把怪从回家的路上拽出去,
+           而且它们的攻击预警与事件照发,等于怪一边回家一边打人。AI 自己的计时器停在原地,到家后接着走;
+           没拴绳的怪不会 homing,不受影响。 */
+        const warns = rt.fsm.homing ? [] : (ai.tick(rt, this, dt) ?? []);
         /* AI 是否写了位置?用「与 FSM 落点是否不同」判定,容差 1e-6 防浮点噪声。 */
         const aiWrote = Math.abs(rt.x - baseX) > 1e-6 || Math.abs(rt.y - baseY) > 1e-6;
         if (!aiWrote && fsmMoved) {
@@ -531,6 +551,9 @@ export class MobHost implements MobWorld {
           rt.y = py0 + (rt.y - py0) * t;
           this.totals.sweepClamped += 1;
         }
+        /* ★ WS-FND-218:怪的地盘(拴绳圈、安全区)在这里硬夹一次 —— 与防穿墙同一口径(从帧初位置沿线段取最远可走点)。
+           放在防穿墙之后:几道闸都只会让位移变短,先后不影响结果,放后面是为了拿到已经截过墙的终点。 */
+        this.enforceTerritory(rt, px0, py0);
         /* 预警几何:本帧新产生的覆盖旧值,并强制上限。
            
            FSM 的预警**只作兜底**:AI 若产出了预警,说明它对这个动作的几何
@@ -558,6 +581,51 @@ export class MobHost implements MobWorld {
       }
     }
     return out;
+  }
+
+  /**
+   * ★ WS-FND-218:怪的地盘由宿主强制 —— 把这一帧的位移再夹两道:
+   *   1. **拴绳**:有家的怪(营地怪)离家不得超过拴绳。越界的那一步截在圈边,并召回(放弃仇恨、直走回家);
+   *   2. **安全区**:从区外迈进区内的那一步截在区边。拴着绳的怪同样召回;没拴绳的怪没有家可回,只是进不去
+   *      (这时不动它的状态:放弃仇恨下一帧就会重新索敌,白白每帧重挑一次闲逛点)。
+   *
+   * 为什么放在宿主:`leash_probe`(23 物种 × 3 场景)实测 4 个物种越过拴绳 —— 史莱姆朝全图最近的甜莓走、野猪冲锋 6 格、
+   * 穿山甲一路滚向最近的玩家、蝠鲼写死绝对坐标。共同根因是规则只写在 FSM 里,而宿主在 FSM 之后还允许 AI 自己写位置、
+   * 写了就以 AI 为准。规则只放这一处(与防穿墙同理:交给 25 个 AI 各自自觉,新增一个 AI 就会漏一次);几何见 `territory.ts`。
+   *
+   * 起点已经在圈外 / 区内的怪(读档恢复、被挤出去)不被瞬移也不被冻住:拴绳按 `max(拴绳, 帧初离家距离)` 算,
+   * 即「不许比帧初更远」,由召回领它回来;禁入区只管「从区外迈进区内」。
+   */
+  private enforceTerritory(rt: MobRuntime, x0: number, y0: number): void {
+    const fsm = rt.fsm;
+    const leashed = Number.isFinite(fsm.leash);
+    let t = 1;
+    let leashHit = false;
+    let zoneHit = false;
+    if (leashed) {
+      const startDist = Math.hypot(x0 - fsm.homeX, y0 - fsm.homeY);
+      const tl = leashClampT(x0, y0, rt.x, rt.y, fsm.homeX, fsm.homeY, Math.max(fsm.leash, startDist));
+      if (tl < 1) {
+        t = tl;
+        leashHit = true;
+      }
+    }
+    if (this.zoneProbe !== null) {
+      const tz = zoneEntryClampT(this.zoneProbe, x0, y0, rt.x, rt.y);
+      if (tz < 1) {
+        zoneHit = true;
+        if (tz < t) t = tz;
+      }
+    }
+    if (!leashHit && !zoneHit) return;
+    rt.x = x0 + (rt.x - x0) * t;
+    rt.y = y0 + (rt.y - y0) * t;
+    /* FSM 的内部位置跟着对齐(下一帧 `advanceFsmBase` 开头本来也会对齐,但 B04 的不分叉断言看的是本帧末)。 */
+    fsm.x = rt.x;
+    fsm.y = rt.y;
+    if (leashHit) this.totals.leashClamped += 1;
+    if (zoneHit) this.totals.safeZoneClamped += 1;
+    if (leashed) fsm.recall();
   }
 
   /**

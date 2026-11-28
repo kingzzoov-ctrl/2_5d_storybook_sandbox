@@ -93,7 +93,7 @@ import { FluidField, FLUID_CELL_BUDGET, FLUID_RATE_HZ, packFluidAmounts, readFlu
 import { PhysicsWorld, safeMass, type StepReport } from '../physics/world.ts';
 import { CarrySystem, CarryReject, JUMP_VZ, type CarryActor, type ChainNode, type ThrowResult } from '../physics/carry.ts';
 import { AoiManager, AOI_WAKE_DISTANCE, type AoiPlayer } from '../mobs/aoi.ts';
-import { MobSpawner, spawnableMobs, spawnsPerCheck, mobInstanceId, mobDefOf, mobSpeciesId, MOB_INSTANCE_SEP, type SpawnContext, type SpawnWorld } from '../mobs/spawner.ts';
+import { MobSpawner, inSafeZone, spawnableMobs, spawnsPerCheck, mobInstanceId, mobDefOf, mobSpeciesId, MOB_INSTANCE_SEP, type SpawnContext, type SpawnWorld } from '../mobs/spawner.ts';
 import { CAMP_RESPAWN_SEC, CAMP_SPAWN_MIN_PLAYER_DIST, CAMP_SPAWN_TRIES, CAMP_WAKE_DIST, campSeatsOf, type CampSeat, type MobCamp } from '../mobs/camps.ts';
 import { rollMobDrops, type MobDropResult } from '../mobs/drops.ts';
 import type { WildlifeState } from '../../../shared/types/wire.ts';
@@ -2006,6 +2006,9 @@ export class WorldSim {
    * —— 那会造出第二份真相,而两份真相必然漂移。
    */
   private mobWorldAdapter(): MobHostWorld {
+    /* 怪的禁入区与刷怪同源:`spawner.inSafeZone`(镇心 + 随房间配置变的半径),这里不另算一份。
+       `spawnWorld()` 的闭包只在被调用时才读 `this`,建一次就够,不必每只怪每帧新建。 */
+    const zoneWorld = this.spawnWorld();
     return {
       probe: (x, y) => {
         /*
@@ -2056,6 +2059,7 @@ export class WorldSim {
         this.dropItem(x, y, itemId, count);
       },
       frame: () => this.frameCount,
+      inSafeZone: (x, y) => inSafeZone(zoneWorld, x, y),
     };
   }
 

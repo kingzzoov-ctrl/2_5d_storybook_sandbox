@@ -198,7 +198,10 @@ async function main(): Promise<void> {
      很容易误判成"怪又没生效"。
      ⇒ 让世界在你连上之前先跑一会儿 —— 真实的服务器本来就是这样(开机起就在跑)。
      ⚠️ 预热推进的是**同一条刷怪路径**(同样的安全区/上限/群系规则),
-        不是在开局"摆"几只:去掉预热,世界只是空一会儿,规则不变。 */
+        不是在开局"摆"几只:去掉预热,世界只是空一会儿,规则不变。
+     ★ WS-FND-201:主世界(`--world overworld`)的怪改由**营地**常驻 —— 玩家走近营地(`CAMP_WAKE_DIST`)才开张。
+        预热时没有玩家在场,营地一个都不会醒 ⇒ 预热后 0 只是**常态**,不是故障;怪要等玩家走近营地才刷出来。
+        所以预热只对仍走全图撒点的世界(`--world design` / `plain`)有意义。 */
   const warmup = numArg('warmup', 1200);
   const warmT0 = Date.now();
   for (let i = 0; i < warmup; i += 1) assembled.runtime.step(null);
@@ -209,7 +212,10 @@ async function main(): Promise<void> {
   log(`预热 ${warmup} 帧(${(warmup * DT).toFixed(0)} 秒世界时间 = ${warmup} 帧 × DT;`
     + `同步跑帧的 CPU 耗时 ${Date.now() - warmT0}ms,不是节拍)`
     + ` ⇒ 世界里有 ${mobs.length} 只生物`
-    + (mobs.length === 0 ? '  ⚠️ 一只都没有(若 --size 小到整图都在安全区里,就会是 0)' : ''));
+    + (mobs.length > 0 ? ''
+      : WORLD_KEY === 'overworld'
+        ? '  (营地制:玩家走近营地才开张,预热时没有玩家在场,启动时 0 只是常态)'
+        : '  ⚠️ 一只都没有(若 --size 小到整图都在安全区里,就会是 0)'));
   if (mobs.length > 0) {
     log('  ' + mobs.slice(0, 8).map((m) => `${m.mobId}(${m.hp}/${m.maxHp})`).join(' · ')
       + (mobs.length > 8 ? ` … 共 ${mobs.length} 只` : ''));

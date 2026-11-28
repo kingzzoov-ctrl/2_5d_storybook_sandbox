@@ -35,6 +35,11 @@ function makeRoom(): Room {
   for (const id of a.runtime.authoritativeItemIds('p1')) a.runtime.applyInventory('p1', { ops: [{ itemId: id, delta: -a.runtime.authoritativeItemCount('p1', id) }] });
   const sim = a.host as unknown as WorldSim;
   sim.advance(3000);
+  /* ★ WS-FND-218:怪走不进安全区之后,刷怪与走位共用的那条随机流变了 —— 种子 61 的第一只绵羊从第 2250 帧推迟到第 3500 帧。
+     「第 3000 帧恰好有一只绵羊」是夹具的运气,不是本套件要测的东西(它测的是驯服之后投影里有主人)。
+     所以只在 3000 帧时还没有绵羊的情况下补一段有上限的等待(最多再推 3000 帧;12 个相邻种子实测 6000 帧内都出现过绵羊);
+     等满了仍没有,三条「前置」断言照旧报红,不会被悄悄放过。 */
+  for (let i = 0; i < 6 && !sim.listWildlife().some((w) => w.mobId === 'mob_sheep'); i += 1) sim.advance(500);
   return { rt: a.runtime, sim, roomId };
 }
 

@@ -1006,8 +1006,19 @@ export class ChocoGolemAi extends BaseMobAi {
 
 export const MANTA_GLIDE_SPEED = 1.8;
 export const MANTA_BACK_RADIUS = 2.5;
+/**
+ * 滑翔路径的半长(格):路径是以**家**为中心、东西向长 2 × 该值的一段。
+ * 必须小于云海营地的最短拴绳(`mobs/camps.ts` 的 `CAMP_LEASH[0]` = 12),否则蝠鲼天天撞拴绳;
+ * `tests/WS-FND-218` 的 FND218-8 用真实的拴绳档钉住这条。
+ */
+const MANTA_PATH_HALF = 8;
 
 export class SkyMantaAi extends BaseMobAi {
+  /**
+   * 滑翔路径两端相对**家**(`rt.anchorX` / `rt.anchorY`)的偏移(格),不是世界坐标。
+   * 此前写死 (0,0)→(20,0):那只在演示世界里是两座云岛。营地里的蝠鲼一刷出来就被拽到地图左上角,
+   * 再被「离所有玩家 80 格」撤场、释放名额、重刷 —— 死循环,云海于是一只都刷不出来。
+   */
   readonly ax: number;
   readonly ay: number;
   readonly bx: number;
@@ -1022,11 +1033,11 @@ export class SkyMantaAi extends BaseMobAi {
   }
 
   tick(rt: MobRuntime, world: MobWorld, dt: number): WarnGeom[] {
-    /* 在两座云岛之间往返滑翔。 */
-    const t = (rt.mem.pathT ?? 0) + dt * MANTA_GLIDE_SPEED / Math.max(1, Math.hypot(this.bx - this.ax, this.by - this.ay));
+    /* 在家附近的两点之间往返滑翔。起始相位 0.5 = 路径中点 = 家:刷出来的第一帧不会被拽到路径端点。 */
+    const t = (rt.mem.pathT ?? 0.5) + dt * MANTA_GLIDE_SPEED / Math.max(1, Math.hypot(this.bx - this.ax, this.by - this.ay));
     const s = 0.5 - 0.5 * Math.cos(t * Math.PI);
-    rt.x = this.ax + (this.bx - this.ax) * s;
-    rt.y = this.ay + (this.by - this.ay) * s;
+    rt.x = rt.anchorX + this.ax + (this.bx - this.ax) * s;
+    rt.y = rt.anchorY + this.ay + (this.by - this.ay) * s;
     rt.z = 4.0 + Math.sin(t * Math.PI * 4) * 0.5; /* 缓慢滑翔起伏 */
     rt.mem.pathT = t % 2;
     rt.mem.glideSpeed = MANTA_GLIDE_SPEED;
@@ -1344,7 +1355,7 @@ export const MOB_AI_FACTORY: Record<string, MobAiFactory> = {
   mob_ginger_imp: (d) => new GingerImpAi(d),
   mob_pudding_mage: (d) => new PuddingMageAi(d),
   mob_choco_golem: (d) => new ChocoGolemAi(d),
-  mob_sky_manta: (d) => new SkyMantaAi(d, 0, 0, 20, 0),
+  mob_sky_manta: (d) => new SkyMantaAi(d, -MANTA_PATH_HALF, 0, MANTA_PATH_HALF, 0),
   mob_harpy_harp: (d) => new HarpyAi(d),
   mob_thunder_sprite: (d) => new ThunderSpriteAi(d),
   mob_mimic_cog: (d) => new MimicCogAi(d),

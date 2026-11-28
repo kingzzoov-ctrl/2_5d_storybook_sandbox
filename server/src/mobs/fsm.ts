@@ -39,7 +39,7 @@ export const PROBE_READS_PER_STEP = 3;
 /** 预警时长取值区间(秒)。 */
 export const TELEGRAPH_SEC_MIN = 0.8;
 export const TELEGRAPH_SEC_MAX = 1.5;
-/** 脱战距离:超过该值回 IDLE_GRAZE。 */
+/** 脱战距离:超过该值放弃追击回 IDLE_GRAZE(拴着绳的怪放弃之后走回家,见 `recall`)。 */
 export const DISENGAGE_DISTANCE = 24;
 /** 攻击后摇:预警结算后强制冷却,避免同帧连发(防「一帧多段伤害」)。 */
 export const ATTACK_COOLDOWN_SEC = 1.2;
@@ -113,6 +113,9 @@ export interface FsmConfig {
   /**
    * 拴绳(格):追击中离**家**超过它就放弃、直走回家(回家途中无视玩家,走进 `GRAZE_RADIUS` 才恢复索敌)。
    * 缺省 = 不拴,与旧行为一致,所有没传它的调用方不受影响。
+   * 「放弃」有三种触发:离家超过拴绳、目标超出脱战距离、没有目标了。拴着绳的怪放弃之后都走回家(`recall`),
+   * 不只是切回闲逛 —— 否则它会就地闲逛,下一帧又看见玩家追出去。宿主还会在 AI 之后把位置硬夹回拴绳圈里并召回
+   * (`host.ts` 的 `enforceTerritory`),所以 AI 自己写位置也出不了圈。
    * 必须 > `GRAZE_RADIUS`:否则怪一出门就算到家、到家又索敌,来回抖 ⇒ 构造时按 `GRAZE_RADIUS + 1` 垫底。
    */
   leash?: number;
@@ -212,6 +215,16 @@ export class MobFsm {
     if (next !== MobFsmState.IDLE_GRAZE) this.homing = false;
   }
 
+  /**
+   * 召回:放弃仇恨与预警,回到闲逛态;拴着绳的怪同时直走回家(回家途中无视玩家)。
+   * 谁会调:追击中离家超过拴绳、目标跑出脱战距离、没有目标了(都在 `tickAlert`),以及宿主把越界的怪夹回圈里之后
+   * (`host.ts` 的 `enforceTerritory`)。没拴绳的怪没有「家」可回:只放弃、不进回家状态,与拴绳出现之前的行为一致。
+   */
+  recall(): void {
+    if (Number.isFinite(this.leash)) this.homing = true;
+    this.setState(MobFsmState.IDLE_GRAZE);
+  }
+
   /** 进入预警攻击态。 */
   beginTelegraph(target: Vec2): void {
     const geom = this.makeTelegraph(this, target);
@@ -303,12 +316,11 @@ export class MobFsm {
     /* 拴绳:离家太远就放弃,直走回家。放在一切判定之前 —— 追击、逃跑(受惊的温顺怪也不许跑出营地)、
        预警结算后的下一帧一视同仁。已经在回家路上的怪不会走到这里(`tickGraze` 先拦)。 */
     if (Math.hypot(this.x - this.homeX, this.y - this.homeY) > this.leash) {
-      this.homing = true;
-      this.setState(MobFsmState.IDLE_GRAZE);
+      this.recall();
       return null;
     }
     if (!target) {
-      this.setState(MobFsmState.IDLE_GRAZE);
+      this.recall();
       return null;
     }
     const dx = target.x - this.x;
@@ -316,7 +328,7 @@ export class MobFsm {
     const dist = Math.hypot(dx, dy);
 
     if (dist > DISENGAGE_DISTANCE) {
-      this.setState(MobFsmState.IDLE_GRAZE);
+      this.recall();
       return null;
     }
     /* 攻击后摇未结束时不起手,保证「预警 - 结算」严格 1:1。 */
