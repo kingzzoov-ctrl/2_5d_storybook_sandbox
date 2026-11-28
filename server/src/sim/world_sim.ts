@@ -10505,6 +10505,44 @@ export class WorldSim {
   }
 
   /**
+   * ★ WS-FND-219:读档恢复出来的怪认领一个营地名额(`applyRestoreWrite` 逐只调用)。
+   *
+   * 为什么要认领:`rebuildWorld` 已把全部名额清空,而恢复按归档 id 登记 —— 不认领的话这些怪既没有家与拴绳
+   * (追人不回头),也不占名额:玩家一走近营地,旁边又补满一组(3 只变 6 只),群系账还记在世界的兜底群系上。
+   *
+   * 认领的条件(缺一不可;不满足 ⇒ 返回 null,那只怪照旧当孤儿怪:家 = 落点、不拴,玩家走远时由离场清掉):
+   *   · 物种对得上名额(营地要绵羊,档里的野猪不占它的名额);
+   *   · 落在营地的拴绳圈里(`≤ leash`:圈外的怪认领了也会被宿主立刻召回,不如不认);
+   *   · 该营地还有同物种的空名额。
+   * 几个营地都够得着,取离圆心最近的(平手取列表里靠前的 ⇒ 确定性)。名额记的是**实例 id**:
+   * `tickCamps` 的回收靠它认出「这只还活着」,记成别的,名额会被当成怪没了、过 45 秒再补一只。
+   *
+   * 返回认领到的营地(调用方用它的家、拴绳、群系登记这只怪);没有营地(`campList === null`)⇒ null。
+   */
+  private claimCampSeat(mobId: string, x: number, y: number): MobCamp | null {
+    const camps = this.campList;
+    if (camps === null) return null;
+    const species = mobSpeciesId(mobId);
+    let bestCamp: MobCamp | null = null;
+    let bestSeat: CampSeat | null = null;
+    let bestDist = Infinity;
+    for (let ci = 0; ci < camps.length; ci += 1) {
+      const camp = camps[ci]!;
+      const d = Math.hypot(x - camp.x, y - camp.y);
+      /* 写成 `!(d <= leash)` 而不是 `d > leash`:坐标是 NaN 时前者也判「不在圈里」。 */
+      if (!(d <= camp.leash) || d >= bestDist) continue;
+      const seat = this.campSeats[ci]!.find((s) => s.id === null && s.mobId === species);
+      if (seat === undefined) continue;
+      bestCamp = camp;
+      bestSeat = seat;
+      bestDist = d;
+    }
+    if (bestCamp === null || bestSeat === null) return null;
+    bestSeat.id = mobId;
+    return bestCamp;
+  }
+
+  /**
    * 当前**存活**生物的快照 —— 房间把它投影进 `state.wildlife` 用。
    *
    * ## 为什么必须有这个口(2026-11-14 实测)
@@ -11530,7 +11568,14 @@ export class WorldSim {
     let mobs = 0;
     for (const op of plan.ops) {
       if (op.kind !== 'mob') continue;
-      this.addMob(op.id, this.biomeName, op.x, op.y);
+      /* ★ WS-FND-219:营地世界里,恢复出来的怪先认领一个营地名额 —— 修前 `rebuildWorld` 已清空全部名额,
+         而这里按「家 = 落点、不拴、群系记兜底」登记:玩家一走近营地,旁边又补满一组(营地 3 只变 6 只),
+         档里的怪还不会回家。认领的条件见 `claimCampSeat`;认领不上的照旧当孤儿怪(玩家走远时由离场清掉)。 */
+      const camp = this.claimCampSeat(op.id, op.x, op.y);
+      this.addMob(
+        op.id, camp?.biome ?? this.biomeName, op.x, op.y,
+        camp === null ? undefined : { x: camp.x, y: camp.y, leash: camp.leash },
+      );
       this.bumpMobOrdinalForRestored(op.id);
       const rt = this.mobHost.runtimes().find((r) => r.id === op.id);
       if (rt !== undefined) {
