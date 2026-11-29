@@ -145,6 +145,15 @@ export const MIGRATION_BASELINE_VERSION = 1;
 export const MIGRATION_BASELINE_NAME = 'ws07_baseline_net_persist';
 
 /**
+ * 活态世界七张表(WS-FND-210,DDL 与迁移函数在 `livingworld_schema.ts`)的迁移版本号。
+ *
+ * 常量放在这里而不是 `livingworld_schema.ts`:`knownMigrationVersions()` 要读它,
+ * 而那个文件反过来要用本文件的 `checksumOf` / `readMigrationRows`,
+ * 让本文件去 import 它会成环。其余各段的版本号也都声明在本文件里。
+ */
+export const LIVING_WORLD_MIGRATION_VERSION = 7;
+
+/**
  * 本程序认识的 `schema_migrations.version` 全集。
  *
  * 惰性函数而不是模块级常量:归档迁移的版本号在 §13 才声明,
@@ -168,6 +177,10 @@ export function knownMigrationVersions(): number[] {
        老库(v1..v5 任意组合)照样过护栏,这一段只在**第一次存档**时就地补两张表
        并登记 v6 —— 既不要求任何既有版本行存在,也不动 schema.sql 的 checksum。 */
     ROOM_RUNTIME_MIGRATION_VERSION,
+    /* ★ WS-FND-210:活态世界七张表(NPC / 库存 / 关系 / 任务 / 托管 / 史册 / 冷归档)。
+       与上几条同一理由:老库(v1..v6 任意组合)照样过护栏,这一段只在宿主显式调
+       `migrateLivingWorld()` 时就地补表并登记 v7(见 `livingworld_schema.ts`)。 */
+    LIVING_WORLD_MIGRATION_VERSION,
   ];
 }
 
