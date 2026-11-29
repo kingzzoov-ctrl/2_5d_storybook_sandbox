@@ -84,7 +84,11 @@ export interface NpcRow {
   /** 双亲 npcId;初始名册为空数组。 */
   parents: string[];
   homeRoomId: string | null;
-  /** 快脑的可序列化状态(需求向量、当前行为等),内容由 NPC 车道定义。 */
+  /**
+   * 快脑的可序列化状态(需求向量、当前行为等),内容由 NPC 车道定义。
+   * 也是各车道共享的自由字段,**按键分属**:`brain` 归快脑、`breed` 归繁衍,各读各的键、各写各的键。
+   * 写回要「读最新行 → 展开旧 `state`、只覆盖自己的键」,整体替换会冲掉别人的键;读到不认识的键或脏值当缺失处理,别抛错。
+   */
   state: Record<string, unknown>;
 }
 
@@ -174,6 +178,17 @@ export interface NpcGenealogyRow {
  * 活态世界存储。全部**同步**方法(better-sqlite3 / node:sqlite 都是同步 API,
  * 同步也让事务边界一目了然:`atomic` 回调里不许出现 await)。
  * 一切列表按主键字典序返回,保证确定性。
+ *
+ * 两份实现(`db/livingworld_memory_store.ts` 参考实现、`db/livingworld_sqlite_store.ts`)在**合法输入**上逐行为一致
+ * (`tests/WS-FND-211` 差分对拍)。SQLite 一份对**非法输入**更严:下面这些在参考实现里存得进去,在 SQLite 里会抛 ——
+ *  - TEXT 参数含 NUL 或孤立代理项 ⇒ `NOT_TEXT`(LLM 文本按 UTF-16 码元 `.slice` 可能切断代理对:按码点截断,或先 `toWellFormed()`);
+ *  - 整数列不是安全整数 ⇒ `UNSAFE_INTEGER:<表.列>`;REAL 列不是有限数 ⇒ `UNSAFE_NUMBER:<表.列>`;
+ *  - JSON 列里有 NaN / undefined / 稀疏数组的洞 / 非纯对象(Date / Map / Set / 类实例)⇒ `NOT_JSON:<路径>`;
+ *  - `adjustNpcItem` 的 `delta` 不是安全整数 ⇒ `BAD_DELTA`,累加越过 2^53-1 ⇒ `COUNT_OVERFLOW`;
+ *  - `-0` 一律归一成 `+0`。
+ * 主键口径:`npcs.npc_id`、`quests.quest_id` 是**全局**主键,不含 `roomId` —— 不同房间的 id 要调用方自己保证不撞,
+ * 撞了就是整行互相覆盖(`upsertNpc` / `upsertQuest` 本来就是整行替换)。
+ * 一个 `SqlConnection` 上只建一个 store 实例:`atomic` 的「不可嵌套」标记是实例里的局部变量,两个实例各记各的,互相嵌套查不出来。
  */
 export interface LivingWorldStore {
   /**
@@ -184,7 +199,13 @@ export interface LivingWorldStore {
   atomic<T>(fn: () => T): T;
 
   /* ── NPC ── */
-  /** 按 `npcId` 插入或整行替换。 */
+  /**
+   * 按 `npcId` 插入或整行替换。
+   *  - **整行替换**:`state` 里别的车道写的键(快脑的 `brain`、繁衍的 `breed`)会被一并冲掉 ⇒ 写回要「先 `getNpc` 读最新行 →
+   *    只替换自己的键 → 写回」,不要拿手里的旧行去覆盖;
+   *  - **不看 `npc_genealogy`**:已归档的 id 再 `upsertNpc`,`npcs` 里会重新长出一行(归档表里那行还在),也就是「复活」。
+   *    存储不拦,靠调用方守:`getNpc` 读到 `null`(归档的 NPC 不在 `npcs` 里)或 `stage === 'RETIRED'` 就不要写回。
+   */
   upsertNpc(row: NpcRow): void;
   getNpc(npcId: string): NpcRow | null;
   /** 某房间的 NPC;给 `stage` 只返回该阶段。 */
@@ -204,8 +225,13 @@ export interface LivingWorldStore {
   getRelation(npcId: string, targetId: string): NpcRelationRow | null;
 
   /* ── 任务 ── */
+  /** 按 `questId` 插入或**整行替换**(`questId` 全局唯一,不含 `roomId`)。 */
   upsertQuest(row: QuestRow): void;
   getQuest(questId: string): QuestRow | null;
+  /**
+   * 某房间的任务;给 `status` 只返回该状态。**不给 `status` 就是读全部历史**(含 SETTLED / EXPIRED / CANCELLED;
+   * 没有删除任务的方法,只增不减)⇒ 公告板、过期扫描这类热路径一律带 `status`。
+   */
   listQuests(roomId: string, status?: QuestStatus): QuestRow[];
 
   /* ── 托管 ── */
@@ -223,10 +249,11 @@ export interface LivingWorldStore {
   /* ── 冷归档 ── */
   /**
    * 把一个 NPC 转入冷归档:**同一事务**内写入归档行并删除它在 `npcs` 里的行。
-   * 守恒由机制保证,不靠调用方自觉:
-   *  - 它还有库存 ⇒ 抛 `Error('INVENTORY_NOT_EMPTY')`(遗赠必须先用 `adjustNpcItem` 转走);
-   *  - 它名下还有未结托管 ⇒ 抛 `Error('ESCROW_OUTSTANDING')`;
-   *  - 它不在 `npcs` 里 ⇒ 抛 `Error('NPC_NOT_FOUND')`;已归档 ⇒ 抛 `Error('ALREADY_ARCHIVED')`。
+   * 守恒由机制保证,不靠调用方自觉。拒绝条件**按下面的顺序**检查,先中先抛(两份实现一致,`tests/WS-FND-211` 钉住):
+   *  1. 已归档(`npc_genealogy` 里已有这个 id)⇒ 抛 `Error('ALREADY_ARCHIVED')`(即使它又被 `upsertNpc` 带回了 `npcs`);
+   *  2. 它不在 `npcs` 里 ⇒ 抛 `Error('NPC_NOT_FOUND')`;
+   *  3. 它还有库存 ⇒ 抛 `Error('INVENTORY_NOT_EMPTY')`(遗赠必须先用 `adjustNpcItem` 转走);
+   *  4. 它名下还有未结托管 ⇒ 抛 `Error('ESCROW_OUTSTANDING')`。
    * 关系行保留(它们是别人对这位 NPC 的记忆)。
    */
   archiveNpc(row: NpcGenealogyRow): void;
