@@ -1,0 +1,710 @@
+/**
+ * 受控繁衍、血脉传承与退隐冷归档内核(设计文档 §3.4;活态世界扩展 Phase 2 的服务端内核之二)。
+ *
+ * ## 为什么是"纯确定性内核 + 世界端口"
+ * 繁衍是服务器内存与实体数量的最大风险点(设计文档 §3.4):人口硬帽、食物扣除、床位占用任何一环
+ * 漏了就是刷人口或刷物资。所以这里只对 `LivingWorldStore`(事务与库存不透支由存储机制保证)与
+ * `BreedWorldPort`(世界侧事实:床位 / 健康 / 战斗 / 玩家互动)编程;不读 `Date.now()`、不用
+ * `Math.random()` —— 时间 `nowMs` 与随机 `rng` 都由调用方注入,同种子同输入逐字节同结果。
+ * 接线(把端口绑到房间系统与 world_sim)是第二波的事,本文件不碰网络、不碰客户端。
+ *
+ * ## 与快脑(npc_sim / npc_progression)的分工
+ * `NpcRow.state` 是共享的自由字段:快脑用 `state.brain`,本文件只读写 `state.breed`,
+ * 并且写的时候一律「展开旧 state 再覆盖 breed」,绝不整体替换 —— 覆盖 `state.brain` 就是 bug
+ * (tests/WS-FND-212 有判据钉住)。
+ *
+ * ## 守恒
+ * 子代出生**不发任何物资**;双亲的育儿食物走 `store.adjustNpcItem` 真实扣除(经济只出不进);
+ * 退隐时库存全部遗赠给继承人或房间遗产池 `estate:<roomId>`,总量不变。
+ */
+
+import { createHash } from 'node:crypto';
+import { ITEM_BY_ID, itemValue, type ItemDef } from '../../../shared/constants/items.ts';
+import { ItemCategory } from '../../../shared/types/entities.ts';
+import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
+import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow } from './livingworld_types.ts';
+
+/* ═════════════════════ 时间与阈值常量 ═════════════════════ */
+
+/**
+ * 世界一天的毫秒数 = `WorldSim.WORLD_DAY_SEC`(1200 秒,world_sim.ts 的 D-07:20 分钟现实时间一天)× 1000。
+ * 为什么不直接 import WorldSim:它是 7000+ 行的整个世界模拟,纯函数内核不该为一个常量拖进整棵依赖树;
+ * tests/WS-FND-212 有「与 WorldSim.WORLD_DAY_SEC 对账」的判据,防止世界的一天改了而这里没跟着改。
+ */
+export const GAME_DAY_MS = 1_200_000;
+
+/** 繁衍冷却:游戏内 7 天(设计文档 §3.4)= 7 × 1_200_000 = 8_400_000 毫秒(约 2 小时 20 分钟现实时间)。 */
+export const BREED_COOLDOWN_MS = 7 * GAME_DAY_MS;
+
+/**
+ * CHILD → ADULT 的成长期:游戏内 3 天(现实约 1 小时)。
+ * 取值依据:冷却是 7 天,所以成长期必须明显短于冷却 —— 否则双亲再次繁衍时上一个孩子还没长大,
+ * 人口名额被"童年"长期占着,硬帽 24 下的世代更替会慢到玩家看不见变化。
+ */
+export const CHILD_GROWTH_MS = 3 * GAME_DAY_MS;
+
+/**
+ * 高龄退隐年龄:游戏内 30 天(现实约 10 小时),从 `state.breed.bornAtMs` 起算。
+ * 取值依据:成年后(第 3 天起)到 30 天共 27 天,足够一位双亲走完约 3–4 个冷却周期的繁衍,
+ * 又不会让一个房间的活跃名额被同一批老 NPC 占满一整个周末。
+ * 没有 `bornAtMs` 的初始名册 NPC 没有"年龄"可算,**不按年龄退隐**(宁可不退,也不误退任务发布者)。
+ */
+export const RETIRE_AGE_MS = 30 * GAME_DAY_MS;
+
+/**
+ * 长期无玩家互动的退隐门槛:游戏内 14 天(现实约 4 小时 40 分)。
+ * 取值依据:是冷却(7 天)的两倍 —— 一个 NPC 连续两个繁衍周期都没被任何玩家碰过,
+ * 说明没有玩家关心它,把名额让给新生代代价最小。
+ */
+export const RETIRE_IDLE_MS = 14 * GAME_DAY_MS;
+
+/**
+ * 每次 `retireDue` 最多退隐几个。
+ * 为什么要限流:退隐 = 一次事务 + 库存遗赠 + 一行归档;调用方通常每个慢帧调一次,
+ * 若一次性退隐整批老 NPC,既是一次性的写放大,也会让玩家看到"一夜之间镇子空了一半"。
+ * 被跳过的 NPC(如托管未结)不占名额,否则卡住的那个会永远堵住队伍。
+ */
+export const MAX_RETIRE_PER_CALL = 2;
+
+/** 繁衍所需的最低亲密度(双向都要 ≥ 此值;缺关系行按 0)。设计文档 §3.4。 */
+export const BREED_MIN_AFFINITY = 80;
+
+/**
+ * 育儿食物消耗(件数,双亲合计)。
+ * 实测依据:冻结表 `ITEM_LIST` 经 `isFoodItem` 过滤后共 12 件,`itemValue` 升序为
+ * 10(露水甜莓)、14、18、24、28、34(厚吐司),以及 110、120、130、160、180、260(庆典蛋糕),中位数 72。
+ * 取 6 件 ⇒ 全用最便宜的甜莓折价 60,全用 34 的厚吐司折价 204,按中位数折价 432
+ * (扣除时便宜的先用,见 `foodStacksOf`)。这是玩法取舍,不是产出实测:
+ *  - 不取 1–2 件:否则硬帽以内的繁衍门槛实质上只剩冷却,育儿不再是一次需要攒物资的决定;
+ *  - 不取 20 件:两位只会采集的新手 NPC 凑不齐,世代更替就停摆。
+ * 它是玩法旋钮,判据按常量计算而不写死 6,调整只改这一处。
+ */
+export const BREED_FOOD_COST = 6;
+
+/** 子代从双亲各自主职业继承的起始熟练经验(小额:只够"有这个职业的苗头")。 */
+export const BREED_CLASS_INHERIT_XP = 10;
+
+/** 子代每个性格词条槽位发生变异(不再从双亲词条里挑,改从整个词条池里抽;可能碰巧抽到双亲也有的词条)的概率。 */
+export const BREED_TRAIT_MUTATION_CHANCE = 0.15;
+
+/** 子代继承 2 个词条(而不是 1 个)的概率。 */
+export const BREED_TWO_TRAITS_CHANCE = 0.5;
+
+/** 外貌配色基因每条通道的变异概率与变异幅度(±)。 */
+export const BREED_GENE_MUTATION_CHANCE = 0.1;
+export const BREED_GENE_MUTATION_SPAN = 24;
+
+/** 性格词条池(变异与"双亲都没词条"时的来源)。含设计文档点名的四个。 */
+export const BREED_TRAIT_POOL: readonly string[] = [
+  '慷慨', '精明', '好战', '好奇', '胆小', '乐天', '勤勉', '慵懒', '固执', '机敏',
+];
+
+/** 子代起名用的名字池;名字只是装饰,允许重名。 */
+export const BREED_NAME_POOL: readonly string[] = [
+  '小满', '阿禾', '青桔', '团子', '雾灯', '铃兰', '麦穗', '竹影',
+  '松果', '晴川', '红豆', '暮雪', '栗子', '星子', '云苔', '芥末',
+];
+
+/* ═════════════════════ 数据口径 ═════════════════════ */
+
+/** 外貌配色基因:三条通道,各是 0..255 的整数(调色板下标),渲染侧自行映射。 */
+export interface BreedGenes {
+  skin: number;
+  hair: number;
+  outfit: number;
+}
+
+/**
+ * `NpcRow.state.breed` 子对象。读取时容忍缺失与脏值(缺失 = 没有这条记录),写入时只覆盖
+ * 本文件拥有的键,保留 `breed` 内其它未知键与 `state` 的其它顶层键(如快脑的 `brain`)。
+ */
+export interface BreedState {
+  /** 上次繁衍(作为双亲)的毫秒时间;从未繁衍 = 缺失。 */
+  lastBredAtMs?: number;
+  /** 子女 npcId,按出生先后追加(含已归档的)。 */
+  children?: string[];
+  /** 出生毫秒时间(只有繁衍出来的子代有)。 */
+  bornAtMs?: number;
+  genes?: BreedGenes;
+  /** 子代占用的床位(世界侧给的 `BedRef` 原样存下);退隐时据此 `releaseBed`,否则每次出生都永久吃掉一张床。 */
+  bed?: BedRef;
+}
+
+/** 一张床位。`homeRoomId` 是床所在民居(rooms 系统的房间 id),`bedKey` 由世界侧定义,内核只原样回传。 */
+export interface BedRef {
+  homeRoomId: string;
+  bedKey: string;
+}
+
+/**
+ * 世界端口:第二波绑到房间系统与 world_sim;内核只通过它读世界事实,不实现它。
+ *
+ * 守恒与确定性的分工:
+ *  - 床位占用的**守恒由世界侧保证**:同一张床在 `releaseBed` 之前不得被第二次 `reserveBed` 成功;
+ *    内核保证每次 `reserveBed` 成功之后,要么提交成功(床归子代,记入 `state.breed.bed`),
+ *    要么调用 `releaseBed`(store 写入失败),不会留下孤儿预订。
+ *  - **确定性由世界侧保证**:同一世界状态下 `findFreeBed` 必须返回同一张床(例如按 bedKey 字典序取
+ *    第一张空床);内核不挑床。`isHealthy` / `isInCombat` / `lastPlayerInteractionMs` 必须是
+ *    世界状态的纯函数(不读墙钟、不掷骰)。
+ *  - 全部同步;端口方法不得回调 store(内核正处在 store 的调用链上)。
+ */
+export interface BreedWorldPort {
+  /** 纯查询:房间 `roomId` 里当前一张空闲的民居床位;没有 ⇒ null。不得产生任何占位副作用。 */
+  findFreeBed(roomId: string): BedRef | null;
+  /** 占住这张床;它已被占 ⇒ false 且不改动(查询与占位之间世界可能变了,所以要返回值)。 */
+  reserveBed(bed: BedRef): boolean;
+  /** 释放一次预订;幂等 —— 释放没被占的床不抛错。必须不抛错(失败回滚路径上不能再出新错)。 */
+  releaseBed(bed: BedRef): void;
+  /** 此刻是否健康(未受伤 / 未患病 / 未饿到虚弱)。 */
+  isHealthy(npcId: string): boolean;
+  /** 此刻是否在战斗中。 */
+  isInCombat(npcId: string): boolean;
+  /** 最近一次被玩家互动的毫秒时间;从未被互动 ⇒ null(退隐的空闲判定用)。 */
+  lastPlayerInteractionMs(npcId: string): number | null;
+}
+
+/** 繁衍被拒的结构化原因;一个原因对应一道闸,按"便宜的先查"排序,见 `BREED_GATE_OF`。 */
+export type BreedRejectReason =
+  | 'POPULATION_FULL'
+  | 'SAME_NPC'
+  | 'PARENT_NOT_FOUND'
+  | 'PARENT_NOT_ADULT'
+  | 'CLOSE_KIN'
+  | 'AFFINITY_TOO_LOW'
+  | 'NOT_HEALTHY'
+  | 'IN_COMBAT'
+  | 'COOLDOWN'
+  | 'NO_BED'
+  | 'INSUFFICIENT_FOOD';
+
+/** 拒绝原因 → 闸门序号(1 人口 · 2 双亲资格 · 3 关系 · 4 状态 · 5 冷却 · 6 居住 · 7 食物)。 */
+export const BREED_GATE_OF: Readonly<Record<BreedRejectReason, number>> = {
+  POPULATION_FULL: 1,
+  SAME_NPC: 2,
+  PARENT_NOT_FOUND: 2,
+  PARENT_NOT_ADULT: 2,
+  CLOSE_KIN: 2,
+  AFFINITY_TOO_LOW: 3,
+  NOT_HEALTHY: 4,
+  IN_COMBAT: 4,
+  COOLDOWN: 5,
+  NO_BED: 6,
+  INSUFFICIENT_FOOD: 7,
+};
+
+export interface BreedInput {
+  roomId: string;
+  aId: string;
+  bId: string;
+  nowMs: number;
+  rng: () => number;
+}
+
+export type BreedResult =
+  | { ok: true; child: NpcRow; consumed: ItemStack[]; bed: BedRef }
+  | { ok: false; reason: BreedRejectReason; gate: number };
+
+export type RetireReason = 'AGE' | 'IDLE';
+
+export interface RetiredRecord {
+  npcId: string;
+  reason: RetireReason;
+  /** 受赠者 npcId(按字典序);进了遗产池则为空数组。 */
+  heirs: string[];
+  /** 没有任何继承人 ⇒ 库存转入 `estate:<roomId>`。 */
+  toEstate: boolean;
+  /** 实际遗赠的清单(itemId 升序)。 */
+  bequest: ItemStack[];
+}
+
+export interface RetireSkip {
+  npcId: string;
+  reason: 'ESCROW_OUTSTANDING';
+}
+
+export interface RetireResult {
+  retired: RetiredRecord[];
+  skipped: RetireSkip[];
+}
+
+/* ═════════════════════ 纯辅助 ═════════════════════ */
+
+/** 房间遗产池的库存持有者 id:没有 NPC 行的库存持有者(内存参考存储允许;库存行不要求 NPC 行存在)。 */
+export function estateHolderId(roomId: string): string {
+  return `estate:${roomId}`;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function finiteNum(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+}
+
+function readGenes(v: unknown): BreedGenes | undefined {
+  if (!isRecord(v)) return undefined;
+  const skin = finiteNum(v.skin);
+  const hair = finiteNum(v.hair);
+  const outfit = finiteNum(v.outfit);
+  if (skin === undefined || hair === undefined || outfit === undefined) return undefined;
+  return { skin, hair, outfit };
+}
+
+function readBed(v: unknown): BedRef | undefined {
+  if (!isRecord(v)) return undefined;
+  if (typeof v.homeRoomId !== 'string' || typeof v.bedKey !== 'string') return undefined;
+  return { homeRoomId: v.homeRoomId, bedKey: v.bedKey };
+}
+
+/** 读 `state.breed`;缺失或脏值一律当"没有这条记录",绝不抛错(state 是自由字段,别人可能写过奇怪的东西)。 */
+export function readBreedState(state: Record<string, unknown>): BreedState {
+  const raw = state.breed;
+  if (!isRecord(raw)) return {};
+  const out: BreedState = {};
+  const last = finiteNum(raw.lastBredAtMs);
+  if (last !== undefined) out.lastBredAtMs = last;
+  if (Array.isArray(raw.children)) out.children = raw.children.filter((c): c is string => typeof c === 'string');
+  const born = finiteNum(raw.bornAtMs);
+  if (born !== undefined) out.bornAtMs = born;
+  const genes = readGenes(raw.genes);
+  if (genes !== undefined) out.genes = genes;
+  const bed = readBed(raw.bed);
+  if (bed !== undefined) out.bed = bed;
+  return out;
+}
+
+/**
+ * 返回新的 `state`:展开旧 state、再展开旧 `breed`、最后覆盖 `patch`。
+ * 为什么必须展开而不是整体替换:`state.brain`(快脑)与 `breed` 内本文件不认识的键都要原样保留。
+ */
+export function withBreedState(state: Record<string, unknown>, patch: BreedState): Record<string, unknown> {
+  const prev = isRecord(state.breed) ? state.breed : {};
+  return { ...state, breed: { ...prev, ...patch } };
+}
+
+/**
+ * 近亲判定(不得配对)。近亲禁令来自任务书(设计文档 §3.4 没有近亲条款),口径取最小,只拦两种:
+ *  - 父母—子女:一方的 `parents` 含另一方的 id;
+ *  - 同父同母的兄弟姐妹:双方都恰有两位双亲且双亲集合相同(半血缘只共一位双亲,不算)。
+ * 祖孙、叔侄、半血缘均**不拦** —— 这是设计决定,已在汇报里列为需要主代理或用户确认。
+ * 双亲已归档(行不在 npcs)也照样判得出,因为靠的是 `parents` 里存的 id,不是活人名单。
+ */
+export function isCloseKin(a: NpcRow, b: NpcRow): boolean {
+  if (a.parents.includes(b.npcId) || b.parents.includes(a.npcId)) return true;
+  if (a.parents.length !== 2 || b.parents.length !== 2) return false;
+  const pa = [...a.parents].sort();
+  const pb = [...b.parents].sort();
+  return pa[0] === pb[0] && pa[1] === pb[1];
+}
+
+/**
+ * 什么算"育儿食物"。口径取自冻结表 `shared/constants/items.ts` 的 `category` 与 `tags`(不是名字匹配):
+ *  - 料理类(`ItemCategory.FOOD`)且带 `料理` 标签,并排除 `整蛊料理`(恶作剧锅,效果是变形 / 浮空,
+ *    不是能喂孩子的饭)、`驯养道具` 与 `饲料`(喂动物的);
+ *  - 自然采集类(`ItemCategory.NATURAL`)且带 `水果` 或 `谷物` 标签(甜莓、蜜桃、小麦、香蕉);
+ *  - 价值 ≤ 0 的占位物一律不算(温泉橘 value=0,手册标注"用途与数值待平衡"):没有价值的东西抵不了育儿消耗。
+ * 冻结表现状里只有 `驯养道具` 与 `料理` 同时出现(森林百果驯兽饼干);`整蛊料理`、`饲料` 目前不与 `料理` 同现,
+ * 对它们的排除是防表日后给同一件物品打两个标签。判定拆成纯函数 `isFoodDef`(只看 category / tags / value),
+ * 才能用合成条目把每个分支逐条钉住(tests/WS-FND-212),不必等冻结表里恰好出现对应的物品。
+ * 只看 tags 会误判:`滑溜溜香蕉皮`(恶作剧道具)带 `水果` 标签,`牧场动物自动饲育槽`(家具)带 `谷物`
+ * 标签,所以必须先限定 category。半成品食材(面粉、果酱)留给料理配方,不当育儿食物。
+ */
+export function isFoodDef(def: Pick<ItemDef, 'category' | 'tags' | 'value'>): boolean {
+  if (def.value <= 0) return false;
+  const tags = def.tags;
+  if (def.category === ItemCategory.FOOD) {
+    return tags.includes('料理') && !tags.includes('整蛊料理')
+      && !tags.includes('驯养道具') && !tags.includes('饲料');
+  }
+  if (def.category === ItemCategory.NATURAL) return tags.includes('水果') || tags.includes('谷物');
+  return false;
+}
+
+/** 按 itemId 查冻结表再判 `isFoodDef`;表里没有的 id 一律不算食物。 */
+export function isFoodItem(itemId: number): boolean {
+  const def = ITEM_BY_ID.get(itemId);
+  return def !== undefined && isFoodDef(def);
+}
+
+/** 活跃人口 = 房间内 CHILD + ADULT 行数(RETIRED 不占名额)。 */
+export function activePopulation(store: LivingWorldStore, roomId: string): number {
+  let n = 0;
+  for (const r of store.listNpcs(roomId)) if (r.stage === 'CHILD' || r.stage === 'ADULT') n++;
+  return n;
+}
+
+/* ═════════════════════ 繁衍 ═════════════════════ */
+
+function reject(reason: BreedRejectReason): BreedResult {
+  return { ok: false, reason, gate: BREED_GATE_OF[reason] };
+}
+
+/** 单向亲密度;缺关系行按 0(没有往来就谈不上亲密,设计文档 §3.4)。 */
+function affinityOf(store: LivingWorldStore, fromId: string, toId: string): number {
+  return store.getRelation(fromId, toId)?.affinity ?? 0;
+}
+
+function sha256Hex(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+/** 等概率挑一个;`Math.min` 兜住 rng 恰为 1 的越界(约定 rng ∈ [0,1))。 */
+function pickOne<T>(items: readonly T[], rng: () => number): T {
+  return items[Math.min(items.length - 1, Math.floor(rng() * items.length))];
+}
+
+interface FoodTake {
+  holderId: string;
+  itemId: number;
+  count: number;
+}
+
+/** 某位双亲名下的食物叠:便宜的在前、同价按 itemId 升序 —— 先用普通食材,把贵重料理留给自己。 */
+function foodStacksOf(store: LivingWorldStore, npcId: string): ItemStack[] {
+  return store.npcItems(npcId)
+    .filter((s) => isFoodItem(s.itemId))
+    .sort((x, y) => (itemValue(x.itemId) - itemValue(y.itemId)) || (x.itemId - y.itemId));
+}
+
+/**
+ * 规划育儿食物的扣除:先扣 A、再扣 B,各自按 `foodStacksOf` 的顺序,凑满 `BREED_FOOD_COST` 为止。
+ * 凑不满 ⇒ null,**不做部分扣除**(闸 7 在预订床位之前判,所以拒绝时世界与存储都没动过)。
+ */
+function planFoodTakes(store: LivingWorldStore, aId: string, bId: string): FoodTake[] | null {
+  const takes: FoodTake[] = [];
+  let need = BREED_FOOD_COST;
+  for (const holderId of [aId, bId]) {
+    for (const s of foodStacksOf(store, holderId)) {
+      if (need === 0) break;
+      const count = Math.min(s.count, need);
+      takes.push({ holderId, itemId: s.itemId, count });
+      need -= count;
+    }
+  }
+  return need === 0 ? takes : null;
+}
+
+/** 把扣除计划按 itemId 升序合并成一份清单(`BreedResult.consumed`),不区分谁出的。 */
+function mergeTakes(takes: readonly FoodTake[]): ItemStack[] {
+  const byItem = new Map<number, number>();
+  for (const t of takes) byItem.set(t.itemId, (byItem.get(t.itemId) ?? 0) + t.count);
+  return [...byItem.entries()].sort((p, q) => p[0] - q[0]).map(([itemId, count]) => ({ itemId, count }));
+}
+
+/**
+ * 子代 npcId:由 (房间, 双亲, 出生时刻) 哈希而来 —— 确定性,且不消耗 rng(rng 留给性状);
+ * 双亲按字典序排,所以 (A,B) 与 (B,A) 同一时刻得到同一个 id。撞上已有 id(含已归档)才加盐重算,
+ * 因为「在世 + 已归档 = 初始 + 累计出生」要求 id 永不复用。
+ */
+function newChildId(store: LivingWorldStore, roomId: string, aId: string, bId: string, nowMs: number): string {
+  const [p, q] = [aId, bId].sort();
+  for (let salt = 0; ; salt++) {
+    const id = `npc_kid_${sha256Hex(`${roomId}|${p}|${q}|${nowMs}|${salt}`).slice(0, 12)}`;
+    if (store.getNpc(id) === null && store.getGenealogy(id) === null) return id;
+  }
+}
+
+/** 主职业 = 熟练经验最高的职业;同分取字典序靠前者(先排序再严格大于才替换)。没有任何职业 ⇒ null。 */
+function mainClassOf(row: NpcRow): NpcClassId | null {
+  let best: NpcClassId | null = null;
+  let bestXp = -Infinity;
+  for (const id of (Object.keys(row.classes) as NpcClassId[]).sort()) {
+    const xp = row.classes[id] ?? 0;
+    if (xp > bestXp) {
+      best = id;
+      bestXp = xp;
+    }
+  }
+  return best;
+}
+
+/** 双亲各把自己的主职业传下去 `BREED_CLASS_INHERIT_XP` 点;两人主职业相同则叠加。 */
+function inheritClasses(a: NpcRow, b: NpcRow): Partial<Record<NpcClassId, number>> {
+  const out: Partial<Record<NpcClassId, number>> = {};
+  for (const parent of [a, b]) {
+    const main = mainClassOf(parent);
+    if (main !== null) out[main] = (out[main] ?? 0) + BREED_CLASS_INHERIT_XP;
+  }
+  return out;
+}
+
+/**
+ * 词条:取双亲词条并集(字典序,保证确定性)里的 1–2 个;每个槽位以 `BREED_TRAIT_MUTATION_CHANCE`
+ * 变异成词条池里别的词条。并集不够填满槽位时从词条池补 —— 双亲都没词条的子代也该有性格。
+ * rng 抽取顺序固定:先「几个」,再每个槽位依次「是否变异」「挑哪个」。
+ */
+function inheritTraits(a: NpcRow, b: NpcRow, rng: () => number): string[] {
+  const union = [...new Set([...a.traits, ...b.traits])].sort();
+  const want = rng() < BREED_TWO_TRAITS_CHANCE ? 2 : 1;
+  const picked: string[] = [];
+  for (let slot = 0; slot < want; slot++) {
+    const mutate = rng() < BREED_TRAIT_MUTATION_CHANCE;
+    const fresh = (from: readonly string[]): string[] => from.filter((t) => !picked.includes(t));
+    let candidates = fresh(mutate ? BREED_TRAIT_POOL : union);
+    if (candidates.length === 0) candidates = fresh(BREED_TRAIT_POOL);
+    picked.push(pickOne(candidates, rng));
+  }
+  return picked;
+}
+
+const GENE_CHANNELS = ['skin', 'hair', 'outfit'] as const;
+
+/** 初始名册没有基因记录:由 npcId 哈希出一组稳定的基因,避免"没有基因的人生不出有基因的孩子"。 */
+function baseGenesOf(npcId: string): BreedGenes {
+  const h = createHash('sha256').update(`genes|${npcId}`).digest();
+  return { skin: h[0], hair: h[1], outfit: h[2] };
+}
+
+function genesOf(row: NpcRow): BreedGenes {
+  return readBreedState(row.state).genes ?? baseGenesOf(row.npcId);
+}
+
+/** 每条通道:抛硬币取双亲之一(保留多样性,取平均会代代趋同),再以小概率 ± 变异,钳到 0..255。 */
+function mixGenes(a: BreedGenes, b: BreedGenes, rng: () => number): BreedGenes {
+  const out: BreedGenes = { skin: 0, hair: 0, outfit: 0 };
+  for (const ch of GENE_CHANNELS) {
+    let v = rng() < 0.5 ? a[ch] : b[ch];
+    if (rng() < BREED_GENE_MUTATION_CHANCE) v += Math.round((rng() * 2 - 1) * BREED_GENE_MUTATION_SPAN);
+    out[ch] = Math.max(0, Math.min(255, Math.round(v)));
+  }
+  return out;
+}
+
+/** rng 抽取顺序固定:名字 → 词条 → 基因。 */
+function buildChild(a: NpcRow, b: NpcRow, npcId: string, bed: BedRef, nowMs: number, rng: () => number): NpcRow {
+  const name = pickOne(BREED_NAME_POOL, rng);
+  const traits = inheritTraits(a, b, rng);
+  const genes = mixGenes(genesOf(a), genesOf(b), rng);
+  return {
+    npcId,
+    roomId: a.roomId,
+    name,
+    stage: 'CHILD',
+    level: 1,
+    xp: 0,
+    classes: inheritClasses(a, b),
+    traits,
+    parents: [a.npcId, b.npcId].sort(),
+    homeRoomId: bed.homeRoomId,
+    state: withBreedState({}, { bornAtMs: nowMs, genes, bed: { homeRoomId: bed.homeRoomId, bedKey: bed.bedKey } }),
+  };
+}
+
+/**
+ * 繁衍。七道闸按"便宜的先查"依次判,第一道不过的给出结构化原因;全过才动手:
+ *  1 预订床位(事务外,可回滚)→ 2 一个 `store.atomic` 写完所有行 → 3 失败则释放床位并原样重抛。
+ * 为什么床位先订、store 后写:床位在世界侧,无法并入 store 事务;先订后写,写失败还能放回去,
+ * 反过来(先写后订)订不上时就得手工回滚一整个事务。
+ */
+export function tryBreed(store: LivingWorldStore, port: BreedWorldPort, input: BreedInput): BreedResult {
+  const { roomId, aId, bId, nowMs, rng } = input;
+
+  /* 闸 1 人口余量 */
+  if (activePopulation(store, roomId) >= LIVING_NPC_MAX_ACTIVE) return reject('POPULATION_FULL');
+
+  /* 闸 2 双亲资格 */
+  if (aId === bId) return reject('SAME_NPC');
+  const a = store.getNpc(aId);
+  const b = store.getNpc(bId);
+  if (a === null || b === null || a.roomId !== roomId || b.roomId !== roomId) return reject('PARENT_NOT_FOUND');
+  if (a.stage !== 'ADULT' || b.stage !== 'ADULT') return reject('PARENT_NOT_ADULT');
+  if (isCloseKin(a, b)) return reject('CLOSE_KIN');
+
+  /* 闸 3 关系:双向都要够 */
+  if (affinityOf(store, aId, bId) < BREED_MIN_AFFINITY || affinityOf(store, bId, aId) < BREED_MIN_AFFINITY) {
+    return reject('AFFINITY_TOO_LOW');
+  }
+
+  /* 闸 4 状态 */
+  if (!port.isHealthy(aId) || !port.isHealthy(bId)) return reject('NOT_HEALTHY');
+  if (port.isInCombat(aId) || port.isInCombat(bId)) return reject('IN_COMBAT');
+
+  /* 闸 5 冷却:满 `BREED_COOLDOWN_MS` 即放行(与 advanceStages "满期即转"同口径);双方都要满 */
+  for (const parent of [a, b]) {
+    const last = readBreedState(parent.state).lastBredAtMs;
+    if (last !== undefined && nowMs - last < BREED_COOLDOWN_MS) return reject('COOLDOWN');
+  }
+
+  /* 闸 6 居住 */
+  const freeBed = port.findFreeBed(roomId);
+  if (freeBed === null) return reject('NO_BED');
+
+  /* 闸 7 食物 */
+  const takes = planFoodTakes(store, aId, bId);
+  if (takes === null) return reject('INSUFFICIENT_FOOD');
+
+  /* 预订:查询与占位之间世界可能变了,订不上按没床处理,此时 store 与世界都没动过 */
+  if (!port.reserveBed(freeBed)) return reject('NO_BED');
+
+  /*
+   * 预订成功之后的一切(查 id、掷骰、写 store)都在 try 里:任何一步抛错都必须放回床位,
+   * 否则每次异常都会永久吃掉一张床。`committed` 只在 `store.atomic` 正常返回后置位 ——
+   * 提交之后不再有可能抛错的步骤,所以"床已释放"与"store 已提交"不会同时出现。
+   */
+  let committed = false;
+  try {
+    const childId = newChildId(store, roomId, aId, bId, nowMs);
+    const child = buildChild(a, b, childId, freeBed, nowMs, rng);
+    const consumed = mergeTakes(takes);
+    store.atomic(() => {
+      for (const t of takes) store.adjustNpcItem(t.holderId, t.itemId, -t.count);
+      store.upsertNpc(child);
+      for (const parent of [a, b]) {
+        const children = [...(readBreedState(parent.state).children ?? []), childId];
+        store.upsertNpc({ ...parent, state: withBreedState(parent.state, { lastBredAtMs: nowMs, children }) });
+      }
+    });
+    committed = true;
+    return { ok: true, child, consumed, bed: freeBed };
+  } finally {
+    if (!committed) port.releaseBed(freeBed);
+  }
+}
+
+/* ═════════════════════ 成长 ═════════════════════ */
+
+/**
+ * CHILD 满 `CHILD_GROWTH_MS`(从 `state.breed.bornAtMs` 起算)转 ADULT,返回转换的 npcId(字典序)。
+ * 没有 `bornAtMs` 的 CHILD 算不出年龄,保持原状 —— 繁衍内核不会产生这种行,出现说明是别处手写的。
+ * 一批转换在同一个事务里:调用方一轮看到的要么全转、要么都没转。
+ */
+export function advanceStages(store: LivingWorldStore, roomId: string, nowMs: number): string[] {
+  const due = store.listNpcs(roomId, 'CHILD').filter((r) => {
+    const born = readBreedState(r.state).bornAtMs;
+    return born !== undefined && nowMs - born >= CHILD_GROWTH_MS;
+  });
+  if (due.length === 0) return [];
+  store.atomic(() => {
+    for (const r of due) store.upsertNpc({ ...r, stage: 'ADULT' });
+  });
+  return due.map((r) => r.npcId);
+}
+
+/* ═════════════════════ 退隐 ═════════════════════ */
+
+const EPITAPHS: Readonly<Record<RetireReason, readonly string[]>> = {
+  AGE: [
+    '年事已高,归隐田园,看云卷云舒',
+    '走遍了群岛,在海边小屋安度晚年',
+    '把一生的故事讲给了每个过路人,然后安静地隐退了',
+  ],
+  IDLE: [
+    '无人问津的日子里,悄悄收拾行囊云游四方',
+    '听说去了很远的地方寻访故友,再没回来',
+    '在某个清晨留下一盏灯,独自远行',
+  ],
+};
+
+/**
+ * 退隐原因。年龄只认 `state.breed.bornAtMs`(没有 ⇒ 不按年龄退);
+ * 空闲取"最近一次被玩家互动",从未被互动则以出生时刻为起点 —— 两者都没有(初始名册、从没人碰过)
+ * 就没有可比较的起点,**不退**:服务器刚启动时所有人"从未互动",按 0 起算会一夜退光整个镇子。
+ */
+function retireReasonOf(row: NpcRow, port: BreedWorldPort, nowMs: number): RetireReason | null {
+  const born = readBreedState(row.state).bornAtMs;
+  if (born !== undefined && nowMs - born >= RETIRE_AGE_MS) return 'AGE';
+  const lastSeen = port.lastPlayerInteractionMs(row.npcId) ?? born;
+  if (lastSeen !== undefined && nowMs - lastSeen >= RETIRE_IDLE_MS) return 'IDLE';
+  return null;
+}
+
+/**
+ * 继承人(npcId 字典序),同房间、在世的 ADULT —— 孩童不持有财产;已归档者不在 `npcs` 里,自然不算。
+ *  1 仍在世的子女;
+ *  2 没有 ⇒ 在世的双亲 + 兄弟姐妹(与本人至少共一位双亲;继承按"家人"从宽,与繁衍的近亲禁令无关);
+ *  3 都没有 ⇒ 空数组,调用方转入遗产池。
+ * 亲缘一律取自在世者自己的 `parents` 字段(出身的唯一事实来源),不读逝者身上的 `state.breed.children`:
+ * 那只是繁衍时追加的缓存,初始名册里手写的亲子关系没有它,缓存与现实漂移时它还会指向不存在的人。
+ * 结果显式 sort:`listNpcs` 的契约虽已按 npcId 排序,但"余数给字典序最前"决定谁拿到物资,
+ * 不该依赖某个存储实现的排序细节(tests/WS-FND-213 用一个把列表倒过来的存储钉住这一点)。
+ */
+function findHeirs(store: LivingWorldStore, row: NpcRow): string[] {
+  const adults = store.listNpcs(row.roomId, 'ADULT').filter((r) => r.npcId !== row.npcId);
+  const kids = adults.filter((r) => r.parents.includes(row.npcId)).map((r) => r.npcId);
+  if (kids.length > 0) return kids.sort();
+  const kin = adults
+    .filter((r) => row.parents.includes(r.npcId) || r.parents.some((p) => row.parents.includes(p)))
+    .map((r) => r.npcId);
+  return kin.sort();
+}
+
+/**
+ * 归档行里的子女表:先取繁衍时记下的出生顺序缓存(含已归档的子女),再补上缓存里没有、
+ * 但在世者 `parents` 里写着本人的(初始名册手写的亲子关系)。
+ */
+function childrenOf(store: LivingWorldStore, row: NpcRow): string[] {
+  const cached = readBreedState(row.state).children ?? [];
+  const extra = store.listNpcs(row.roomId)
+    .filter((r) => r.parents.includes(row.npcId) && !cached.includes(r.npcId))
+    .map((r) => r.npcId);
+  return [...cached, ...extra];
+}
+
+/**
+ * 遗赠:每个叠都是"先从逝者减、再给继承人加"。件数均分,余数整份给字典序最前的继承人;
+ * 没有继承人 ⇒ 整叠转入 `estate:<roomId>`。总量只在持有者之间搬动,不增不减。
+ */
+function bequeath(store: LivingWorldStore, row: NpcRow, heirs: readonly string[], bequest: readonly ItemStack[]): void {
+  for (const s of bequest) {
+    store.adjustNpcItem(row.npcId, s.itemId, -s.count);
+    if (heirs.length === 0) {
+      store.adjustNpcItem(estateHolderId(row.roomId), s.itemId, s.count);
+      continue;
+    }
+    const base = Math.floor(s.count / heirs.length);
+    const remainder = s.count - base * heirs.length;
+    heirs.forEach((heirId, i) => {
+      const share = base + (i === 0 ? remainder : 0);
+      if (share > 0) store.adjustNpcItem(heirId, s.itemId, share);
+    });
+  }
+}
+
+/**
+ * 退隐到期的 ADULT,每次最多 `MAX_RETIRE_PER_CALL` 个(按 npcId 字典序挑)。
+ * 每个人各自一个 `store.atomic`:遗赠 + `archiveNpc` 要么全成要么全不成,互不牵连。
+ * 名下有未结托管 ⇒ `archiveNpc` 抛 `ESCROW_OUTSTANDING`,事务回滚(遗赠随之撤销),
+ * 记入 `skipped` 且**不占名额**,免得一个卡住的 NPC 永远堵住队伍;任务撤单属于 Q 车道。
+ * 床位在提交成功之后才释放:回滚的退隐不该让床位被别人占走。
+ */
+export function retireDue(
+  store: LivingWorldStore, port: BreedWorldPort, roomId: string, nowMs: number, rng: () => number,
+): RetireResult {
+  const result: RetireResult = { retired: [], skipped: [] };
+  for (const row of store.listNpcs(roomId, 'ADULT')) {
+    if (result.retired.length >= MAX_RETIRE_PER_CALL) break;
+    const reason = retireReasonOf(row, port, nowMs);
+    if (reason === null) continue;
+    const epitaph = pickOne(EPITAPHS[reason], rng);
+    const heirs = findHeirs(store, row);
+    const bequest = store.npcItems(row.npcId);
+    try {
+      store.atomic(() => {
+        bequeath(store, row, heirs, bequest);
+        store.archiveNpc({
+          npcId: row.npcId,
+          roomId: row.roomId,
+          name: row.name,
+          level: row.level,
+          classes: { ...row.classes },
+          parents: [...row.parents],
+          children: childrenOf(store, row),
+          bequest,
+          archivedAt: nowMs,
+          epitaph,
+        });
+      });
+    } catch (e) {
+      if (e instanceof Error && e.message === 'ESCROW_OUTSTANDING') {
+        result.skipped.push({ npcId: row.npcId, reason: 'ESCROW_OUTSTANDING' });
+        continue;
+      }
+      throw e;
+    }
+    const bed = readBreedState(row.state).bed;
+    if (bed !== undefined) port.releaseBed(bed);
+    result.retired.push({ npcId: row.npcId, reason, heirs, toEstate: heirs.length === 0, bequest });
+  }
+  return result;
+}
