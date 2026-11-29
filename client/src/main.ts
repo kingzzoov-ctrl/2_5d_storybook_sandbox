@@ -77,6 +77,7 @@ import { resolveUserId, withUserId } from './net/identity.ts';
    ③手机**打不开任何面板**。 */
 import { TAP_MAX_MS, TAP_MAX_TRAVEL_PX, tapAttackVerdict } from './net/touch_intent.ts';
 import { createTouchBar, panelOfButtonId, touchButtons, type TouchButtonId } from './ui/touch_bar.ts';
+import { createTouchActions } from './ui/touch_actions.ts';
 import { SUPPRESSED_GESTURES, suppressNativeGestures } from './ui/mobile_shell.ts';
 /* `UiPanel` 在本仓同时是**值**(词表)与**类型**(同名的 `type`)—— 一次 import 都拿得到。 */
 import { UiPanel } from './ui/state_machine.ts';
@@ -652,6 +653,20 @@ function main(): void {
     if (panel !== null) handle.togglePanel(panel);
   });
   touchBar.mount(root);
+  /* 触屏合成 / 放置:桌面有 N / Q 键,与「采集 / 拾取」圆钮同一条规矩只在触屏挂;判定在 ui/craft_panel.ts、ui/place_tap.ts(有判据),这里只接端口。 */
+  const touchActions = createTouchActions({
+    have: () => haveDetail,
+    craft: (input) => actionEntry.craft(input),
+    status: () => actionEntry.status,
+    placeView: () => ({
+      connected: session !== null && session.state === 'live',
+      me: handle.store.state.players.find((p) => p.id === handle.store.localPlayerId) ?? null,
+      facing, heldItemId: lastItemId,
+    }),
+    sendAction: (req) => session?.sendAction(req) ?? false,
+    say: (text) => { lastAction = text; },
+  });
+  if (coarsePointer) touchActions.mount(root);
 
   /**
    * ★ WS-FND-166:**UI 与摇杆 / 攻击的互斥** —— 先判 UI,再判摇杆。
@@ -668,7 +683,7 @@ function main(): void {
    * 面板容器也算)加上触摸条自己的命中(`hitTouchBar`) ⇒ 与事件注册顺序无关。
    */
   function pointerConsumedByUi(x: number, y: number): boolean {
-    return touchBar.hitAt(x, y) !== null || handle.uiHitAt(x, y) || gameHud.hitAt(x, y);
+    return touchBar.hitAt(x, y) !== null || handle.uiHitAt(x, y) || gameHud.hitAt(x, y) || touchActions.hitAt(x, y);
   }
 
   /**
@@ -839,6 +854,7 @@ function main(): void {
         online: st === 'live',
         offlineText: session === null ? '单机模式' : '连接中…',
       }, nowMs());
+      touchActions.update();
     }
     /* ★ WS-FND-167:a11y —— 同一份文本按面板归档(读屏器 / Tab 到 `#a11y_panels` 时念)。
        `panel` 那块给的是"当前面板 + 站在哪",`hint` 那块直接取 `#hint` 的文本(一处文案)。 */
@@ -1331,6 +1347,7 @@ function main(): void {
     stickUI.dispose();
     /* ★ WS-FND-166:触屏按钮条与手势抑制器也必须卸干净(否则第二次 `main()` 会叠加) */
     touchBar.dispose();
+    touchActions.dispose();
     detachGestures();
     /* ★ WS-FND-167:镜像面板的 DOM 也归零(节点与引用都不留)。 */
     a11y.dispose();
