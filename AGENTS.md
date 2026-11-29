@@ -106,8 +106,8 @@
 - 客户端曾经画的是**本地 demo 世界**(`stage/demo_world.ts`),与服务器世界毫无关系;
   现已改为与服务器同源(`client/src/stage/design_world.ts` + `shared/world/design.ts`)。
 - 地形顶点色**默认只按海拔层**取 4 色;材质色在 `terrain_vcolor.ts` 的 `topColorOf`。
-- `obj` 图层**此前完全不渲染**(只判"非空"用于建面)⇒ 世界看不到任何东西(车道 B 在修)。
-- 群系是**整图一个** `biomeName`;`BIOME_SPAWN` 只走兜底(车道 C 在修)。
+- `obj` 图层**曾经完全不渲染**(只判"非空"用于建面)⇒ 世界看不到任何东西;**已修**(w90 接线,`client/src/stage/obj_sprites.ts`,`WS-FND-183`)。剩画质 / 性能债,见 `docs/GAME-VISION.md` 的 G2。
+- 群系曾经是**整图一个** `biomeName`、`BIOME_SPAWN` 只走兜底;**已修**:按格群系 `biomeAt`(`WS-FND-185`),主世界的怪改由营地常驻(`WS-FND-201`)。`design` / `plain` 世界的刷怪速率仍走兜底群系,见 `docs/GAME-VISION.md` 的 G3。
 - 出生点由 `RoomRuntimeOptions.spawnOrigin` 决定:设计图的世界必须给 `{DESIGN_CENTER, DESIGN_CENTER}`,
   否则玩家出生在海里(改前实测过)。
 - `git checkout -- <file>` 在本仓会写 CRLF;判"没变"看 `git diff --quiet HEAD` 而不是 `git status`。
