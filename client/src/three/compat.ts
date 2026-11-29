@@ -289,10 +289,17 @@ function matrixUniforms(three: ThreeLike): Record<string, { value: unknown }> {
 }
 
 /**
- * 地形材质:顶点色 + 固定光向的兰伯特近似,**不采任何纹理**。
+ * 地形材质:顶点色(材质基色)× 图集图素(明暗细节,只对顶面)× 固定光向的兰伯特近似,
+ * 最后叠昼夜色调与雾。
  *
- * 判据(与 `stage/terrain_vcolor.ts` 的 `terrainShaderSamplesTexture()` 呼应):
- * 片元源码里不出现 `sampler2D`/`texture2D` —— 一旦有人把图集塞回来,判据立刻红。
+ * 片元**必须**采样图集,但采样必须被 `uAtlasReady` 门控:图集是运行时 fetch 的,首帧一定没到,
+ * 无门控的采样会拿到未绑定纹理,地形整片变黑且不报错。`stage/terrain_vcolor.ts` 的
+ * `terrainShaderSamplesTexture()`(恒为真)与 `terrainAtlasSamplingGated()` 钉的就是这两件事
+ * (WS-FND-193;它反转了更早的「地形不得采样纹理」判据,别按旧判据改回去)。
+ *
+ * 昼夜色调与雾(WS-FND-215)同样在片元里算:材质是 RawShaderMaterial,three 不替它做光照与 `scene.fog`。
+ * 它们受 `uDayOn` 门控,`uDayOn = 0` 时旁路,输出与没有这两段时逐像素相同;这几个 uniform 的默认值
+ * 由 `three/stage_assembly.ts#buildTerrainMaterial` 放,本函数只给矩阵与 `uAmbient`。
  *
  * ## ★ WS-FND-89:为什么优先 `RawShaderMaterial`
  *

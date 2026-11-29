@@ -38,6 +38,13 @@ import { buildDesignChunks, DESIGN_WORLD_CELLS } from '../stage/design_world.ts'
 import { planObjSprites, planVegetationSprites, type ObjSpriteInput } from '../stage/obj_sprites.ts';
 import { isBuildingObj, planBuildingBoxes } from '../stage/building_boxes.ts';
 import { adaptPixelRatio } from '../stage/adaptive_quality.ts';
+/* ★ WS-FND-214 / 215:立牌表现层与昼夜色温。曲线 / 选择 / 调色是 `stage/` 里的纯函数,三个 `three/` 层只管往场景里写。 */
+import { dayNightLookInto, hourFromLocalClock, makeDayNightLook } from '../stage/day_night.ts';
+import { contactShadowRadius } from '../stage/sprite_fx.ts';
+import { pickNpcMark, type NpcQuestFacts } from '../stage/npc_marks.ts';
+import { createContactShadows } from './contact_shadows.ts';
+import { createSpriteFx } from './sprite_fx_layer.ts';
+import { createNpcMarkLayer } from './npc_mark_layer.ts';
 import { packTile, unpackTile } from '../../../shared/types/tile.ts';
 /* ★ WS-FND-188:NPC 表的**线上形状** —— 类型来自共享协议层(客户端不内置 NPC 名单)。 */
 import { type NpcWireDef } from '../../../shared/net/delta.ts';
@@ -45,7 +52,7 @@ import {
   SPRITE_CELL_WORLD, SPRITE_CENTER_X, SPRITE_CENTER_Y,
   ATLAS_CELL, ATLAS_IMAGE_W, ATLAS_IMAGE_H, ATLAS_PX_PER_CELL,
   cellIndexFromId, offsetRepeatOfCell,
-  playerMarkerPlacement, playerMarkerScale, PLAYER_MARKER_NAME,
+  playerMarkerPlacement, playerMarkerScale, PLAYER_MARKER_NAME, ORTHO_DISTANCE,
 } from '../stage/assembly_math.ts';
 
 /* ── 以下 8 个模块此前**从未被浏览器加载**(有测试、零 DOM 依赖,但无装配入口)──
@@ -623,8 +630,10 @@ export function boot(container: HTMLElement): BootHandle {
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  /* 深蓝夜空 —— 与手册「绘本」基调一致,也让地形边缘看得清 */
-  scene.background = new THREE.Color(0x121a2b);
+  /* 深蓝夜空(夜里的天色)—— 与手册「绘本」基调一致,也让地形边缘看得清;
+     白天与黄昏由昼夜插值每帧改写这个颜色(见 `applyDayNight`)。 */
+  const skyColor = new THREE.Color(0x121a2b);
+  scene.background = skyColor;
 
   /* ── 相机:35° 俯角 / 45° 方位角正交 ── */
   const isoCam: IsoCamera = createCamera(window.innerWidth, window.innerHeight);
@@ -649,7 +658,21 @@ export function boot(container: HTMLElement): BootHandle {
   const fill = new THREE.DirectionalLight(0x93b8ff, 0.85);
   fill.position.set(0.8, 0.5, 0.6);
   scene.add(fill);
-  scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+  const ambient = new THREE.AmbientLight(0xffffff, 0.35);
+  scene.add(ambient);
+  /* ★ WS-FND-215:光色 / 光强 / 天色 / 雾每帧由昼夜插值改写(`applyDayNight`),这里只是初值。
+     雾距相对**相机焦点**量(正交相机离焦点 ORTHO_DISTANCE),白天的雾推在屏幕之外,画面与改前一致。 */
+  const sceneFog = new THREE.Fog(skyColor, ORTHO_DISTANCE + 36, ORTHO_DISTANCE + 100);
+  scene.fog = sceneFog;
+  /* ★ WS-FND-214:立牌表现层。三个 `three/` 层各占 1~4 个 draw call,与场上人数无关;
+     创建失败(返回 null)按「没有这一层」继续,不拖垮整帧。 */
+  const contactShadows = createContactShadows(scene);
+  const spriteFx = createSpriteFx();
+  const markLayer = createNpcMarkLayer(scene);
+  /* 本帧的时间(rAF 时间戳 / 秒)。`reconcileEntitySprites()` 的调用形状被判据钉住(不能带参),
+     所以帧时间从这里取;每帧第一件事就是在 tick 顶部更新它们。 */
+  let frameNowMs = 0;
+  let frameDtSec = 1 / 60;
 
   /* ── 地形 ── */
   const t0 = performance.now();
@@ -1094,7 +1117,8 @@ export function boot(container: HTMLElement): BootHandle {
     placeNameplate('me', '你', 'me', playerMarker);
     for (const n of npcList) {
       const sp = npcSprites.get(n.id);
-      if (sp !== undefined) placeNameplate(`npc:${n.id}`, n.quest !== undefined ? `❗ ${n.name}` : n.name, 'npc', sp);
+      /* 头顶的黄叹号已由 `markLayer` 画出来;名牌上的 ❗ 只在标识层创建失败时当文字兜底,免得一人两个叹号。 */
+      if (sp !== undefined) placeNameplate(`npc:${n.id}`, n.quest !== undefined && markLayer === null ? `❗ ${n.name}` : n.name, 'npc', sp);
     }
     for (const [key, sp] of entitySprites) {
       if (!key.startsWith('player:')) continue;
@@ -1500,6 +1524,10 @@ export function boot(container: HTMLElement): BootHandle {
       sp.position.set(mount.sprite.x, mount.sprite.y, mount.sprite.z);
       sp.visible = base.visible;
       entitySpriteOps.moves += 1;
+      /* ★ WS-FND-214:步态 / 闪白 / 昼夜乘色 + 脚底阴影。阴影落在脚下那一格的地面(`base.gz`),
+         不随起跳升空(`sp.position.z` 含 `spec.z`),也不随弹跳抖动;大小取基准宽度。 */
+      const baseW = spriteFx.step(spec.key, sp, spec.cx, spec.cy, spec.hp, frameNowMs, frameDtSec);
+      if (base.visible) contactShadows?.add(sp.position.x, sp.position.y, base.gz, contactShadowRadius(baseW));
     }
     /* 快照里没有的 ⇒ 必须真的从场景里删掉,否则退房/死亡会留下幽灵。
        ★ WS-FND-137 P2:直接迭代 `entitySprites` 本身,不再 `[...entitySprites]`
@@ -2785,6 +2813,125 @@ export function boot(container: HTMLElement): BootHandle {
     camera.updateProjectionMatrix();
   }
 
+  /* ── ★ WS-FND-214 / 215:昼夜色温 + 立牌表现层 ──
+   *
+   * 曲线、选择与调色都是 `stage/` 里的纯函数(node 下有判据);这里只做三件事:
+   *   1 每帧按钟点把光 / 天色 / 雾 / 地形色调 / 立牌乘色写进场景(`applyDayNight`);
+   *   2 把每个立牌的位置、血量交给表现层(步态摇摆 / 受击闪白)与阴影层(整层一个 InstancedMesh);
+   *   3 给带任务的 NPC 登记头顶标识(每种标识一个 InstancedMesh)。
+   *
+   * ⚠️ 昼夜钟目前是**本地占位钟**(`hourFromLocalClock`):服务端有世界钟(`WorldSim.hourOfDay`),
+   * 但没有下行给客户端,所以这里的「夜」与服务端的夜(刷夜行怪的那个夜)**不同步**。
+   * 等服务端把钟点下行,把 `hourFromLocalClock(...)` 换成真钟点即可,其余不用动。
+   */
+  const dayLook = makeDayNightLook();
+  const clockStartMs = performance.now();
+  /** 调试用:钉死钟点方便截图差分;`null` = 走占位钟。 */
+  let dayHourOverride: number | null = null;
+  let dayHourNow = 0;
+  const propTint = new THREE.Color();
+  const applyDayNight = (): void => {
+    dayHourNow = dayHourOverride ?? hourFromLocalClock(frameNowMs - clockStartMs);
+    const l = dayNightLookInto(dayLook, dayHourNow);
+    key.color.setRGB(l.key[0], l.key[1], l.key[2], THREE.SRGBColorSpace);
+    key.intensity = l.keyIntensity;
+    fill.color.setRGB(l.fill[0], l.fill[1], l.fill[2], THREE.SRGBColorSpace);
+    fill.intensity = l.fillIntensity;
+    ambient.color.setRGB(l.ambient[0], l.ambient[1], l.ambient[2], THREE.SRGBColorSpace);
+    ambient.intensity = l.ambientIntensity;
+    skyColor.setRGB(l.sky[0], l.sky[1], l.sky[2], THREE.SRGBColorSpace);
+    sceneFog.color.copy(skyColor);
+    sceneFog.near = ORTHO_DISTANCE + l.fogNear;
+    sceneFog.far = ORTHO_DISTANCE + l.fogFar;
+    /* 地形是 RawShaderMaterial,three 不替它做光照与雾:色调与雾色以**显示色**直接喂 uniform(不做色彩空间转换)。 */
+    const u = mat.uniforms;
+    u.uDayOn.value = 1;
+    u.uDayTint.value.setRGB(l.spriteTint[0], l.spriteTint[1], l.spriteTint[2]);
+    u.uFogColor.value.setRGB(l.sky[0], l.sky[1], l.sky[2]);
+    u.uFogNear.value = ORTHO_DISTANCE + l.fogNear;
+    u.uFogFar.value = ORTHO_DISTANCE + l.fogFar;
+    /* 立牌是 SpriteMaterial,不受光:乘色走材质颜色。每帧都写(而不是「变了才写」):
+       图集格的材质是按需新建的,夜里新出现的格子不该以白色亮相。 */
+    spriteFx.setTint(l.spriteTint[0], l.spriteTint[1], l.spriteTint[2]);
+    propTint.setRGB(l.spriteTint[0], l.spriteTint[1], l.spriteTint[2], THREE.SRGBColorSpace);
+    for (const m of propMaterials.values()) m.color.copy(propTint);
+  };
+
+  const beginSpriteFx = (): void => {
+    applyDayNight();
+    contactShadows?.begin();
+    markLayer?.begin();
+    spriteFx.beginFrame();
+  };
+
+  /** 本地玩家的步态 / 闪白 / 脚底阴影(远端实体与野怪在 `reconcileEntitySprites` 里,NPC 在 `endSpriteFx`)。 */
+  /* 脚底阴影留在地面:起跳时立牌的 z 升高了,影子却应该还在脚下那一格。所以地面高度由调用方传入
+     (`baseShown.gz`,不含权威高度 z),不能取立牌当前的 z —— 取了它,影子会跟着人一起升空。 */
+  const stepLocalPlayerFx = (groundZ: number): void => {
+    if (!playerMarker.visible) return;
+    let hp = Number.NaN;
+    for (const p of authority.state.players) {
+      if (p.id === authority.localPlayerId) {
+        hp = p.hp;
+        break;
+      }
+    }
+    const baseW = spriteFx.step('player:self', playerMarker, playerMarker.position.x, playerMarker.position.y, hp, frameNowMs, frameDtSec);
+    contactShadows?.add(playerMarker.position.x, playerMarker.position.y, groundZ, contactShadowRadius(baseW));
+  };
+
+  const npcFacts: NpcQuestFacts = { canTurnIn: false, canAccept: false, hasBounty: false, hasLockedBounty: false };
+  /** 标识中心比头顶(名牌锚点)再高出多少(世界单位):给名牌那一行留出位置。 */
+  const NPC_MARK_LIFT = 1.45;
+  /** 本帧收尾:NPC 的脚底阴影与头顶标识,再让三个层各自提交。 */
+  const endSpriteFx = (): void => {
+    camera.updateMatrixWorld();
+    const cam = camera.matrixWorld.elements;
+    for (let i = 0; i < npcList.length; i += 1) {
+      const n = npcList[i];
+      const sp = npcSprites.get(n.id);
+      if (sp === undefined || !sp.visible) continue;
+      /* NPC 站桩不走动 ⇒ 步态恒为 0,不会往 position.z 上累加弹跳;站位仍由 `refreshNpcSprites` 一次摆好。 */
+      const gz = sp.position.z;
+      const baseW = spriteFx.step(`npc:${n.id}`, sp, n.x, n.y, Number.NaN, frameNowMs, frameDtSec);
+      contactShadows?.add(sp.position.x, sp.position.y, gz, contactShadowRadius(baseW));
+      /* 线上 NPC 表只告诉客户端「这个 NPC 有任务」;每个玩家的进度(已接 / 已凑齐)没有下行,
+         所以现在只认得出「可接」(黄叹号)。问号 / 卷轴 / 锁要等任务状态下行,见汇报。 */
+      npcFacts.canAccept = n.quest !== undefined;
+      const lift = sp.scale.y * NAMEPLATE_HEAD_RATIO + NPC_MARK_LIFT;
+      markLayer?.add(pickNpcMark(npcFacts), sp.position.x + cam[4] * lift, sp.position.y + cam[5] * lift, gz + cam[6] * lift, i * 1.7);
+    }
+    contactShadows?.end();
+    spriteFx.endFrame();
+    markLayer?.end(cam, frameNowMs);
+  };
+
+  (window as unknown as { __dayNightDebug?: unknown }).__dayNightDebug = {
+    /** 钉死钟点(截图 / 差分用);`null` 回到占位钟。返回生效后的钟点。 */
+    setHour: (h: number | null): number => {
+      dayHourOverride = h;
+      applyDayNight();
+      return dayHourNow;
+    },
+    hour: (): number => dayHourNow,
+    look: (): unknown => JSON.parse(JSON.stringify(dayLook)),
+  };
+  (window as unknown as { __fxDebug?: unknown }).__fxDebug = {
+    stats: () => ({
+      shadows: contactShadows?.stats.count ?? 0,
+      shadowsDropped: contactShadows?.stats.dropped ?? 0,
+      shadowsVisible: contactShadows?.mesh.visible ?? false,
+      marks: markLayer?.stats.total ?? 0,
+      marksByKind: markLayer === null ? {} : { ...markLayer.stats.byMark },
+      tracked: spriteFx.stats.tracked,
+    }),
+    /** 差分截图用:关掉 / 打开阴影层与头顶标识层。 */
+    setLayersEnabled: (on: boolean): void => {
+      if (contactShadows !== null) contactShadows.enabled = on;
+      if (markLayer !== null) markLayer.enabled = on;
+    },
+  };
+
   /* ── 主循环 ── */
   let last = performance.now();
   let acc = 0;
@@ -2796,6 +2943,8 @@ export function boot(container: HTMLElement): BootHandle {
   const tick = (now: number): void => {
     const dt = Math.min(100, now - last);
     last = now;
+    frameNowMs = now;
+    frameDtSec = dt / 1000;
 
     /* ── ★ WASD **不再**平移相机(WS-FND-23)──
      *
@@ -2926,6 +3075,10 @@ export function boot(container: HTMLElement): BootHandle {
       }
       playerMarker.userData.skinned = true;
     }
+    /* ── ★ WS-FND-214 / 215:本帧的昼夜与立牌表现层从这里开张(收尾在 `endSpriteFx`)。
+       本地玩家先进来,远端实体 / 野怪随后在 `reconcileEntitySprites` 里各自登记。 */
+    beginSpriteFx();
+    stepLocalPlayerFx(baseShown.gz);
     /* ── ★ 第七轮审计 P1:野生 / 远端玩家的立牌,每帧按**同一份**权威快照对齐 ──
      *
      * 修前 `RoomState.wildlife` / 其他 `players` 在屏幕上**零输出**(只有本地 marker
@@ -3019,6 +3172,7 @@ export function boot(container: HTMLElement): BootHandle {
      * 放到 syncCamera 里会让「相机动了的第一帧」用上一帧的矩阵(表现为地形抖一下)。
      * 因此这里无条件调一次 —— O(1),与 `renderer.render` 同一帧、紧挨着它。
      */
+    endSpriteFx();
     syncTerrainCamera(mat, camera);
     updateNameplates();
     renderer.render(scene, camera);
@@ -3525,6 +3679,9 @@ export function boot(container: HTMLElement): BootHandle {
         m.dispose();
       }
       propMaterials.clear();
+      spriteFx.dispose();
+      contactShadows?.dispose();
+      markLayer?.dispose();
       mat.dispose();
       renderer.dispose();
     },

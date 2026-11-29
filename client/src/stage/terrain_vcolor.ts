@@ -497,11 +497,14 @@ uniform mat4 uModel;
 varying vec3 vColor;
 varying vec3 vNormal;
 varying vec2 vUv;
+varying float vViewDepth;
 void main() {
   vColor = color;
   vNormal = normal;
   vUv = uv;
-  gl_Position = uProjection * uView * uModel * vec4(position, 1.0);
+  vec4 viewPos = uView * uModel * vec4(position, 1.0);
+  vViewDepth = -viewPos.z;
+  gl_Position = uProjection * viewPos;
 }
 `;
 
@@ -522,9 +525,15 @@ precision highp float;
 uniform float uAmbient;
 uniform sampler2D uAtlas;
 uniform float uAtlasReady;
+uniform float uDayOn;
+uniform vec3 uDayTint;
+uniform vec3 uFogColor;
+uniform float uFogNear;
+uniform float uFogFar;
 varying vec3 vColor;
 varying vec3 vNormal;
 varying vec2 vUv;
+varying float vViewDepth;
 const vec3 LIGHT_DIR = vec3(0.4082482, -0.4082482, 0.8164965);
 void main() {
   /*
@@ -539,6 +548,14 @@ void main() {
   }
   float ndl = max(dot(normalize(vNormal), LIGHT_DIR), 0.0);
   vec3 lit = albedo * (uAmbient + (1.0 - uAmbient) * ndl);
+  /*
+   * 昼夜(WS-FND-215):RawShaderMaterial 不吃 three 的光与 scene.fog,色调与雾只能在这里算。
+   * uDayOn = 0 ⇒ 乘 1、雾量 0,输出与接线前逐像素相同(boot.ts 第一次写入前一直是 0)。
+   * 雾曲线与 three 的 Fog 同为 smoothstep;max(...) 防 near == far 时除零。
+   */
+  lit *= mix(vec3(1.0), uDayTint, uDayOn);
+  float fogT = clamp((vViewDepth - uFogNear) / max(uFogFar - uFogNear, 0.0001), 0.0, 1.0);
+  lit = mix(lit, uFogColor, uDayOn * fogT * fogT * (3.0 - 2.0 * fogT));
   gl_FragColor = vec4(clamp(lit, 0.0, 1.0), 1.0);
 }
 `;
