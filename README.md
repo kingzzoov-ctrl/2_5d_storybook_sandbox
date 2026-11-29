@@ -1,4 +1,360 @@
-# 2.5D 绘本风多人沙盒 · 细化设计工程
+# 2.5D 绘本风·高自由度多人欢笑沙盒
+
+手机浏览器打开一个网址就能玩。四条支柱:**自由造物 × 实时欢笑互坑 × 奇幻狩猎 × AI 万物炼金** ——
+采集、合成、建造、改地形;同屏多人用刚体举投和整蛊玩具互相捣乱;野外有按群系常驻的怪和 Boss;
+随便丢几样东西进炼金炉,由 LLM 定性、本地算法定量,造出一件新东西。
+愿景原文是仓外的设计手册 `2_5d_cartoon_sandbox_plan.md`,工程化细化见 `docs/LEAD-PLAN.md`。
+
+> 这份 README 只做入口:**是什么、怎么玩、做到哪了、去哪找文档**。
+> 门禁读数(用例数 / 可达性 / 欠账构成等)是机器生成的,收在文末的附录 A,不要在别处手抄。
+
+## 怎么玩
+
+```bash
+npm install                                   # 只需要一次(玩与构建客户端要用到可选依赖和 vite)
+npm run play                                  # 起服务端 + 客户端,终端打印可直接打开的地址
+npm run build:client                          # 跨公网玩之前先构建一次
+node scripts/play.ts --host 0.0.0.0 --dist    # 让别的机器 / 手机连进来(用构建产物;vite dev 首屏太重,会撞 8 秒看门狗而白屏)
+```
+
+- **运行环境**:Node ≥ 22.6(`package.json` 的 `engines`),且要带 TypeScript 类型擦除 —— Node 24 默认就有,部分 22.x 构建没有(跑不起来先换 Node 24)。
+- **世界**:默认是主世界「晨曦群岛」(512×512,八个群系)。`--world design` 换成 192×192 的设计图,`--world plain` 是空世界。
+- **端口与存档**:WS 服务端 8791、客户端 5173、GM 页 8792(只绑本机)。存档默认自动落盘到 `.data/world.db`,`--memory` 只看一眼不留痕。
+- **操作**:电脑用 WASD / 方向键移动、左键或空格攻击;手机单指拖动移动、轻点攻击,面板从按钮条进。完整键位、存档与昼夜说明见 `PLAY.md`。
+- **主线**:采集 → 合成 → 放置 → 远行 → 狩猎 → Boss,六步,状态机在 `server/src/quests/mainline.ts`。
+
+## 工程进度
+
+判断有没有跑偏的**唯一尺子**是 `docs/GAME-VISION.md` §1 的七条体验验收(V1..V7:玩家屏幕上能看到什么)。
+逐项的状态、证据和差距只在那份文件里维护,这里只给一眼能看懂的概况(2026-11-29):
+
+| 体验 | 一句话 | 概况 |
+| :--- | :--- | :--- |
+| V1 | 打开就能玩 | ✅ 已达成 |
+| V2 | 世界是设计过的(晨曦群岛:分区、路、地标) | 🔧 新世界已落地,地表色统计与连通性证据待对新世界重测 |
+| V3 | 世界在服务器上,改地形别人屏幕上也变 | ✅ 已达成 |
+| V4 | 世界有东西(树、石、墙、路灯、箱子、工作台) | 🔧 已接线并取证;批绘制与立牌随服务器块更新待做 |
+| V5 | 世界是活的(按群系常驻的怪) | 🔧 营地制 + 拴绳 + 安全区已落,缺真浏览器里「走近 → 打死 → 掉落 → 拾取」的取证 |
+| V6 | 城镇与 NPC(对话 / 领任务 / 交易) | 🔧 对话与差事已通,交易未接 |
+| V7 | 玩法循环(采集 → 合成 → 建造 → 打怪 → 变强) | 🔧 状态机与 HUD 已落,采集一步在浏览器里走通,其余步与触屏入口待补 |
+
+正在推进的「活态世界扩展」(NPC 自主 AI 与繁衍、物品估值与托管任务、持久化、视觉、触屏玩法循环)按并行车道开工,车道、文件所有权与计划见 `docs/GAME-VISION.md` §5。
+
+## 技术栈
+
+- **客户端**:Three.js(`client/src/three/boot.ts`),35° 俯仰 / 45° 方位的正交相机(`client/src/stage/iso_camera.ts`),Vite 构建;最低浏览器见下文「浏览器兼容性基线」。
+- **服务端**:手写 WebSocket(`server/src/net/ws_server.ts`)+ 房间运行时 `RoomRuntime` + 模拟编排层 `WorldSim`(`server/src/sim/world_sim.ts`);存档默认走 Node 内置 `node:sqlite`,`better-sqlite3` 与 Colyseus 适配层都是可选的。
+- **时钟**:快帧 32Hz(物理 / AOI)、慢帧 2Hz(流体 / 电路 / 刷怪)、生物 AI 8Hz;世界时间 = 帧数 × `DT`,不读挂钟(见下文「时间口径」)。
+- **契约**:`shared/` 是冻结层(类型、320 项物品表、24 种野生动物、8 大 Boss、位压缩格式),签名改动先登记 `docs/CHANGE_REQUESTS.md`。服务端权威:客户端只发动作意图,落点与结算由服务端裁决。
+
+## 文档导览
+
+| 想知道 | 看 |
+| :--- | :--- |
+| 怎么玩:键位、存档、昼夜、触屏 | `PLAY.md` |
+| 做到哪了、差在哪、下一步(每轮开工前必读) | `docs/GAME-VISION.md` |
+| 世界长什么样:分区、地标、营地、群系 | `docs/WORLD-DESIGN.md` |
+| 工程怎么拆、里程碑、门禁口径 | `docs/LEAD-PLAN.md`、`docs/COMPLETION-CRITERIA.md` |
+| 新接手要先知道什么 | `docs/HANDOVER.md` |
+| 加物品 / 加子系统 / 存档迁移 | `docs/EXTENDING.md` |
+| 各子系统的深度设计(十节结构) | `docs/WS-XX-*.md` |
+| 编排层、事件总线、伤害闭环、流体预算 | `docs/SIM-orchestration.md`、`docs/EVENT-BUS.md`、`docs/DAMAGE-LOOP.md`、`docs/FLUID-BUDGET.md` |
+| 冻结层怎么改 | `shared/contracts/FREEZE.md`、`docs/CHANGE_REQUESTS.md` |
+| 决策与进度台账 | `docs/DECISIONS.md`(owner 裁决)、`docs/PROGRESS.md`(分块进度与验收) |
+| 项目规则(开工收工固定动作、铁律、并行车道) | `AGENTS.md` |
+
+---
+
+## 开发与验证命令
+
+完成定义:`node scripts/verify.ts --all` 全绿(三道新增闸默认拦截,细节见附录 A)。下面是单项命令。
+
+```bash
+# 都在仓库根目录执行(要带 TypeScript 类型擦除的 Node,见下方「依赖」)
+
+node scripts/verify.ts --frozen        # 冻结层不变量
+node scripts/verify.ts --docs          # WS 文档的十节结构 + 篇幅 + 与测试集合对账
+node scripts/verify.ts --content       # 内容基线锁(指纹 / 引用闭合 / 位域余量)
+node scripts/verify.ts --integration   # 跨 WS 集成(双频/各子系统在动/确定性/投影)
+node scripts/verify.ts --only WS-06    # 单个工作流测试
+node tests/WS-06.test.ts               # 直跑单个套件
+node scripts/verify.ts --all           # 全部(2026-11-18 起**默认真跑门禁自检**;2 核服务器上整套约 17 分钟,跑前先停掉 `play`,见 `AGENTS.md` §3 —— 不再需要 --strict-selfcheck)
+
+node server/src/sim/demo.ts 10         # 世界冒烟演示(可传秒数)
+node scripts/content-lock.ts --capacity  # 内容容量账本(ID / 位域剩余空间)
+node scripts/content-lock.ts --audit     # 引用闭合审计
+node scripts/content-lock.ts --update    # 刷新内容基线(有意扩展后,需登记 CR)
+node scripts/typecheck.ts              # 类型检查(未装 tsc 时优雅跳过并退出 0)
+node scripts/typecheck-baseline-audit.ts           # 类型检查**基线锁**(已被 verify.ts --all 调用)
+node scripts/typecheck-baseline-audit.ts --update  # 修掉类型错误后刷新基线
+```
+
+**依赖**:门禁与测试按「不装依赖也能跑」设计(只用 Node 内置模块 + 原生 `.ts` 类型擦除),直接 `node tests/WS-06.test.ts` 即可。要**玩**或**构建客户端**才需要 `npm install`:`three`、`colyseus`、`@colyseus/schema`、`better-sqlite3` 是 `optionalDependencies`,`typescript`、`vite` 是 `devDependencies`;默认存档走 Node 内置 `node:sqlite`,不依赖 `better-sqlite3`。
+
+运行 `.ts` 需要带 TypeScript 类型擦除的 Node:`package.json` 的 `engines` 要求 ≥ 22.6.0,Node 24 默认就有,部分 22.x 构建没有 —— 跑不起来先换 Node 24。
+
+### 类型检查基线锁(2026-11-14 接入)
+
+```
+node scripts/typecheck.ts ⇒ exit 2 / **锁文件条数**(`scripts/typecheck-baseline.json` 的 `total`)
+   现值与按目录分布都读这条命令的输出 —— 本文件**不手抄**
+   (2026-11-14 的分布快照:tests/ 205(79%) / server 26 / scripts 15 / client 10 / shared 3)
+   缺 @types 只有 2(three)+1(better-sqlite3)⇒「装几个 @types 就好」不成立
+```
+
+`verify.ts:2972` 早已写明「tsc 恒红 ⇒ 拿它当门禁 = 一个永远红的门 ⇒ 没人会看它」——
+**那个取舍是对的**。但它漏掉第三条路:**错误数稳定 ⇒ 它可以是基线**(现值读 `node scripts/typecheck.ts` 与 `scripts/typecheck-baseline.json` 的 `total`,本文件不手抄)。
+判据因此从「零错误」变成「**不增加**」,与本仓既有的 `content-lock` 同一思路。
+
+```
+错误数 > 基线      ⇒ **红**(引入了新类型错误)
+出现基线没有的指纹 ⇒ **红**(哪怕总数没涨)
+错误数 < 基线      ⇒ **告警不红**(变好了;基线该刷新)
+typescript 未装    ⇒ **跳过并说明**(本仓默认零依赖,不是缺陷)
+```
+
+★ **为什么比「指纹多重集」而不是只比总数** —— 这是实测,不是推理:
+```
+修掉 1 条 + 新引入 1 条 ⇒ 总数不变
+  只比总数    : 2 → 2          ⇒ ★ **绿**(放过了!)
+  比指纹多重集: 新增 1 / 消失 0 ⇒ ✓ 红(抓住了)
+```
+指纹 = `文件 | 错误码 | 归一化消息`,**不含行号**
+(含行号则"上方插一行"会让其后所有错误行号 +1 ⇒ 表现为全部消失+全部新增 ⇒ 天天误报)。
+
+★ **它不替代 `vite build`**:后者查语法与模块解析(实测输出里 `error TS` 命中 **0** 次,确实不查类型),
+本锁查类型,两者互补。
+
+---
+
+## 浏览器兼容性基线
+
+**基线(硬门槛,不是"尽量兼容")**:
+`Chrome 98+ / Edge 98+ / Firefox 94+ / Safari 15.4+(桌面 + iOS 15.4 WebView),构建 target = es2022`
+
+**为什么是这一档**:`vite.config.ts` 的 `BUILD_TARGET = 'es2022'`(`build.target`)
+允许 `??=` / `Array.prototype.at` / `Object.hasOwn` / `structuredClone`。
+本仓**零运行时依赖**、没有 import maps、也不装 polyfill ⇒ 低于这一档的浏览器不是
+"体验差一点",而是**直接抛语法 / 类型错误**。同一句话的机器可读版本在
+`client/src/ui/a11y.ts` 的 `BROWSER_BASELINE_TEXT`(本节的基线句与它**逐字相同**,
+由 `tests/WS-FND-170-canvas-a11y.test.ts` 比对 —— 抄错即红)。
+
+**必须走 Vite 构建**(最常被踩的一条):
+
+```powershell
+npm run build:client      # = vite build → dist/client/
+npm run preview:client    # 或任何静态服务器指向 dist/client/
+```
+
+**直接把未构建的 `client/` 当静态目录打开 ⇒ 白屏**,而不是"少点样式":源码 import 的是
+`./x.ts`,浏览器原生不认 `.ts` ⇒ module 图 404。`client/index.html` 里那段**非 module**
+兜底脚本负责把失败的 URL 写进 `#fatal`(判据 `tests/WS-FND-167-resilience.test.ts`);
+模块脚本自己 404 时,它是唯一还活着的代码。
+
+**风险最高的一个 API 与它的降级** —— `structuredClone`(基线里唯一"缺了会整页挂"的):
+
+| 情形 | 结果 |
+| :--- | :--- |
+| 浏览器原生支持 | 不动它(`clone: 'native'`) |
+| 低于基线且没有它 | `client/src/ui/a11y.ts` 的 `browserBaselineReport()` **装上 JSON 往返降级**,并在镜像面板顶部挂一条 `role="alert"` 横幅:把"缺什么 / 已降到什么程度"写在屏幕上 |
+| 连降级都装不上 | 同一处给出「本页无法运行:请升级浏览器」,而不是白屏 |
+
+⚠️ 如实记两点,免得把这条读成"已经能跑旧浏览器了":
+
+```text
+1 截至本轮,生产代码里 structuredClone 调用点 = 0(全仓 grep)。它仍在基线里,因为
+  target = es2022 **允许**它 —— 一旦谁开始用,旧 WebView 就整页走 #fatal;降级先就位。
+2 降级**不等价**:只覆盖 JSON 可序列化的数据(差异清单见 a11y.ts 的 CLONE_FALLBACK_LIMITS)。
+```
+
+判据:`tests/WS-FND-170-canvas-a11y.test.ts`(基线句逐字比对、`target` 与 `BUILD_TARGET`
+比对、缺 API 时降级与横幅**真的发生**)。
+
+---
+
+## 时间口径:帧数即时间(★ 2026-11-25,`docs/DECISIONS.md` D-26)
+
+**世界时间 = `frameCount × DT`(不读挂钟)。** 名义 tick 率已由 20Hz 改为 **32Hz**(`TICK_MS = 31.25ms`),
+所以「帧长」是**物量纲的标称**,不是墙钟承诺 —— **「1200 游戏秒」不等于「1200 墙钟秒」**:
+两者分属**两个钟量纲**,不许互相顶替。31.25ms 确实落在宿主定时器粒度网格上(Windows 默认 15.625ms:
+31.25 = 2 × 15.625 是整数倍),**但真实循环不由网格决定**:本机**真实 WS 循环**实测
+`tickMean = 34.6ms` / `28.9fps` ⇒ **倍率 ≈ 1.11**(1200 游戏秒 ≈ 1328.8 墙钟秒),
+即 `play` / `soak` 启动打印给出的 **≈1.11 倍**,**不是 1**(「网格精确 ⇒ 两边一致」这条推理至少在本机不成立);
+**Linux / 生产部署必须在目标机实测后回填**,不要假设 1:1。(旧 20Hz 在本机实测 62.77ms/帧 ⇒ 20 / 15.93 = **1.2555**。)
+
+时长一律以**秒**声明、帧数由 `secondsToTicks(n)` 派生(换 tick 率时**只有帧数动**)——
+判据 `tests/WS-FND-177-tick32-seconds.test.ts`。
+
+```bash
+node scripts/play.ts       # 启动 5 秒后打印「实测节拍」:tick 间隔 / 实际 fps / 世界钟×墙钟倍率
+node scripts/soak.ts --minutes 1 --clients 2   # 汇总行同款一列(倍率 = 标称帧率 ÷ 实测帧率)
+```
+
+- **必须用墙钟**(与人 / 进程 / 网络有关):自动存档周期、心跳与离线判定、连接 / 握手超时、
+  重连宽限、会话时效、炼金缓存时效、拍卖类限时(本仓尚无实现,口径先立)。
+- **必须用游戏秒**(与世界推进有关):冷却、DoT、buff 到期、赛局时长、打盹 / 露水、昼夜。
+- **两钟交界处必须选一个并保持同源**:跨钟比较要显式换算并写单位(`DT` 是唯一的换算处),
+  不许把「帧数」当「秒」用。
+
+逐条现状(`文件:行`)与判据见 `docs/DECISIONS.md` D-26 表 ·
+`tests/WS-FND-175-clock-convention.test.ts`。
+
+---
+
+## 目录结构
+
+`WS-NN` 是十几个子系统的编号(深度设计见 `docs/WS-NN-*.md`);`WS-FND-NNN` 是后续补强任务的编号,对应 `tests/WS-FND-NNN-*.test.ts` 与代码注释里的出处标记。
+
+```
+<仓库根>/
+├── PLAY.md                  怎么玩:键位 / 存档 / 昼夜 / 触屏
+├── AGENTS.md                项目规则:开工收工固定动作、铁律、并行车道与文件所有权
+├── package.json  vite.config.ts  tsconfig.json
+├── assets/                  图集 atlas_sprites.png / .json(立牌与地面贴图)
+├── shared/                  ── 冻结层(只读,改一处=全员返工)
+│   ├── contracts/FREEZE.md  硬约束 + API 速查 + 文档强制结构
+│   ├── types/
+│   │   ├── tile.ts          32-Bit 单元格位压缩(六层掩码/编解码/四色暗线)
+│   │   ├── physics.ts       2.5D 伪三维质点物理(32Hz/重力/举投/接球)
+│   │   ├── entities.ts      物品·生物·Boss 联合类型 + 成长与缩放公式
+│   │   ├── alchemy.ts       炼金契约(门禁白名单/枚举/Schema/稀有度)
+│   │   └── wire.ts events.ts cooking.ts   线上格式 / 事件名命名空间 / 料理参数槽
+│   ├── constants/
+│   │   ├── items.ts         ★ 320 项全量配表(ID 101~745,十大分表)
+│   │   ├── mobs.ts          24 种野生动物(8 群系 × 3)
+│   │   ├── bosses.ts        8 大世界 Boss + 4 竞技模式 + 9 房间配方
+│   │   └── cooking.ts dye.ts starting_inventory.ts   料理 / 染色衰减 / 新玩家起始背包
+│   ├── world/               主世界与设计图:overworld(晨曦群岛)· design(设计图)· town · landmarks · noise · passable(通行规则,服务端裁决与客户端预测共用)
+│   ├── net/                 delta(差量编码)· terrain(地形下行帧)
+│   └── testing/harness.ts   零依赖测试桩 + 可复现伪随机
+├── server/src/
+│   ├── index.ts             装配入口:RoomRuntime + WorldSim + 存档(默认 node:sqlite)
+│   ├── world/       WS-01  地形位压缩、五层栈、流体元胞自动机
+│   ├── physics/     WS-02  刚体物理、举投链、完美接球
+│   ├── build/       WS-03  Auto-Tile、BFS 房间识别、蓝图
+│   ├── mobs/        WS-04  AOI、三态 FSM、24 种生物行为、驯养、刷怪;营地(camps)与地盘(territory)
+│   ├── bosses/      WS-05  祭坛召唤、阶段技能、8 条沙盒破防
+│   ├── alchemy/     WS-06  逻辑门禁、LLM Schema、五步属性算法、像素立牌
+│   ├── db/          WS-07  SQLite DDL 与仓储
+│   ├── net/         WS-07  32Hz 状态、差量编码、预测插值、反作弊;ws_server.ts(手写 WebSocket)、actions/(玩家动作)
+│   ├── wiring/      WS-08  四色魔能电路、40 项机关、自动化物流
+│   ├── combat/      WS-10  伤害管线、等级天赋、幽灵泡泡、料理
+│   ├── coop/        WS-11  胡闹工坊急单
+│   ├── prank/       WS-11  35 种整蛊玩具 + 平安盾免疫
+│   ├── party/       WS-11  四大竞技模式与计分
+│   ├── social/      WS-11  打盹 / AFK / 度假子系统(手册 §6.4)
+│   ├── sim/         WS-SIM 模拟编排层:world_sim.ts 双频调度(32Hz 物理/AOI + 2Hz 流体/电路/刷怪);demo.ts 冒烟演示
+│   ├── npc/         主世界居民:静态定义、脚本台词与差事状态机、AI 对话(兜底优先)
+│   ├── quests/      主线六步状态机与接线
+│   ├── systems/     四个房间系统(牧场 / 温室 / 炼金实验室 / 云端百货)的纯函数与单一装配点
+│   ├── rooms/       房间效果消费点(手册 §3.8 的动态房间增益)
+│   ├── events/      事件总线(事件型子系统的统一出口)
+│   ├── gm/          GM 端:本机 HTTP 页,配 NPC 的 AI 端点与人设 prompt
+│   └── content/     ★ 内容基座:容量账本 / 指纹 / 基线锁(registry.ts / baseline.ts)
+├── client/                  浏览器端(Vite 的 root)
+│   ├── index.html           入口页 + 键位提示条 + 非 module 的兜底脚本
+│   └── src/
+│       ├── main.ts          浏览器入口(极薄:装配 + 输入循环)
+│       ├── net/             连接与会话、预测对账、输入 / 摇杆、动作绑定、地形块缓存
+│       ├── stage/           2.5D 舞台:相机、地形网格与顶点色、立牌(物件 / 实体)、粒子、屋顶透明
+│       ├── three/           Three.js 装配与兼容层(boot / stage_assembly / compat)
+│       ├── ui/              面板与 HUD:背包、配方树、画架、派对、Boss、主线、NPC 面板、触屏按钮条
+│       └── audio.ts         八音盒音频参数(32 音高 × 4 音色)
+├── tests/           WS-NN.test.ts 与 WS-FND-NNN-*.test.ts(node 直跑)
+├── scripts/
+│   ├── verify.ts            ★ 验证器(--frozen/--docs/--content/--integration/--all)
+│   ├── play.ts              一键开玩(装配世界 + WS 服务端 + 客户端)
+│   ├── content-lock.ts      ★ 内容基线工具(--capacity/--audit/--update)
+│   ├── sync-docs.ts         文档里由代码算得出的数字:--check 比对 / --write 写回
+│   └── typecheck.ts 等      类型检查(无 tsc 时优雅降级)与各类审计脚本
+└── docs/                    设计与台账(见上面的文档导览)
+```
+
+---
+
+## 设计手册章节 → 交付物映射
+
+| 手册章节 | 内容 | 细化产物 | 状态 |
+| :--- | :--- | :--- | :--- |
+| §1 | 产品全景定位 | `docs/LEAD-PLAN.md` §1 | ✅ |
+| §2.1 | 双频主循环 32Hz/2Hz | 冻结 `physics.ts` 常量 | ✅ |
+| §2.2 | 刚体·举投·叠罗汉 | `server/src/physics/`(WS-02) | ✅ 43 条 |
+| §2.3 | 32-bit 位压缩·五层地形 | `server/src/world/`(WS-01) | ✅ 44 条 |
+| §2.4 | AOI + Steering AI | `server/src/mobs/`(WS-04) | ✅ 55 条 |
+| §3.1 | 自然采集与矿物 30 项 | `items.ts` 101-130 | ✅ |
+| §3.2 | 半成品与工业元件 20 项 | `items.ts` 151-170 | ✅ |
+| §3.3 | 生产工具与专精装备 18 项 | `items.ts` 201-218 | ✅ |
+| §3.4 | 整蛊玩具与派对装备 35 项 | `items.ts` 221-255 | ✅ |
+| §3.5 | 地表铺装与机关地板 30 项 | `items.ts` 301-330 | ✅ |
+| §3.6 | 建筑构件与高低差 35 项 | `items.ts` 351-385 | ✅ |
+| §3.7 | 电路物流与竞技设施 40 项 | `items.ts` 401-440 | ✅ |
+| §3.8 | 工坊设备与房间核心件 37 项 | `items.ts` 501-537 | ✅ |
+| §3.9 | 料理与搞怪时装 30 项 | `items.ts` 601-630 | ✅ |
+| §3.10 | 战利品武器护甲祭品 45 项 | `items.ts` 701-745 | ✅ |
+| §4.1 | 等级成长与共享经验 | `server/src/combat/`(WS-10) | ✅ 44 条 |
+| §4.2 | 24 种野生动物生态 | `mobs.ts` + WS-04 | ✅ |
+| §4.3 | 8 大 Boss 与破防 | `bosses.ts` + WS-05 | ✅ 46 条 |
+| §5.1 | 炼金四步流水线 | `server/src/alchemy/`(WS-06) | ✅ 61 条 |
+| §5.2 | LLM 结构化输出 Schema | 同上 | ✅ |
+| §5.3 | 五步属性生成算法 | 同上 | ✅ |
+| §5.4 | 组合生成实例表 | 同上(测试用例) | ✅ |
+| §6.1 | 胡闹工坊急单 | `server/src/coop/`(WS-11) | ✅ 79 条 |
+| §6.2 | 互坑物理喜剧 | `server/src/prank/`(WS-11) | ✅ |
+| §6.3 | 四大竞技派对 | `server/src/party/`(WS-11) | ✅ |
+| §7.1 | SQLite DDL | `server/src/db/schema.sql`(WS-07) | ✅ 109 条 |
+| §7.2 | 32Hz 状态 Schema | `server/src/net/`(WS-07) | ✅ |
+| §8 | 十周路线图 | `docs/LEAD-PLAN.md` §3 里程碑 M1~M8 | ✅ |
+
+✅ = 已冻结 / 已交付并通过验证 · 各 WS 的深度设计见 `docs/WS-XX-*.md`(各 WS 一份,齐全)
+
+---
+
+## 已冻结的核心数字(全项目不可漂移)
+
+| 项 | 值 | 出处 |
+| :--- | :--- | :--- |
+| 物品总数 | **320** | §3 十表合计 |
+| 野生动物 | **24**(8 群系 × 3) | §4.2 |
+| 世界 Boss | **8** | §4.3 |
+| 高频帧 / 低频帧 | **32Hz (31.25ms)** / **2Hz (500ms)** | §2.1 · D-26(名义 32Hz 由 owner 裁决覆盖手册的 20Hz) |
+| 重力 | **−18.0 格/秒²** | §2.2 |
+| 投掷初速 | 水平 **8.5** / 垂直 **+6.0** | §2.2 |
+| 叠罗汉 | 上限 **4 层**,每层 **0.85**,底层移速 **0.85^k** | §2.2 |
+| 完美接球 | `0.3 ≤ z ≤ 1.4` 且半径 **0.8** | §2.2 |
+| 碰撞半径 | 玩家 **0.35** / 野怪 **0.40** / Boss **1.20** | §2.2 |
+| 质量 | 玩家 **1.0** / 重甲 **3.0** / Boss **20.0** | §2.2 |
+| 区块内存 | `16×16 Uint32Array` = **1KB/Chunk** | §2.3 |
+| 初始属性 | HP **100** / ATK **10** / 移速 **4.5 格/秒** | §4.1 |
+| 升级经验 | `50L² + 50L`;每级 +15 HP、+3% 伤害、+1 负重 | §4.1 |
+| 满级 | **Lv.30** | §4.1 |
+| 经验共享 | 半径 **24 格** 100%;≥3 人 **+25%**;打盹 **30%** | §4.1 |
+| Boss 血量缩放 | `HP_base × (1 + 0.65(N−1))` | §4.3 |
+| 炼金输入数 | **2 ~ 4** 件 | §5.1 |
+| 稀有度阈值 | **1.00 / 1.25 / 1.55** → 白/绿/蓝/金 | §5.3 |
+| 属性预算 | `round(8.5 × T_eff^0.82 × Q)` | §5.3 |
+| 梦境露水加成 | **β_dew = 0.15** | §5.3 |
+| 幽灵泡泡复活 | 摸一下 **1 秒**内半血;羽毛笔 **6 格** 满血 + **3 秒**无敌 | §4.1 |
+| 房间休眠 | 无人 **60 秒** | §8 第 10 周 |
+
+---
+
+## 协作与纪律
+
+1. **读完 `shared/contracts/FREEZE.md` 再动手**。
+2. **冻结层只读**。需要改签名 → 登记 `docs/CHANGE_REQUESTS.md`,由 Lead 裁决后广播。
+3. **核心层零运行时依赖**(`shared/` 与服务端的规则 / 模拟 / 存档接口不 import 外部包;`three`、`colyseus`、`better-sqlite3` 是可选依赖,各只出现在客户端渲染、可选的 Colyseus 适配层、可选的存档驱动里;新增依赖要先征得同意),禁止 `enum`/`const enum`/参数属性/`namespace`,相对导入必须带 `.ts`。
+4. 每次提交前跑 `node scripts/verify.ts --only WS-XX`,不绿不提交。
+5. 文档必须含 10 节:`职责边界` `接口` `数据结构` `算法` `参数` `性能` `边界` `耦合` `验收` `未决`,且 ≥2000 字符。
+6. **开工先读 `docs/GAME-VISION.md`,收工回写它**(V 状态 / 差距表 / 里程碑)—— 跨会话的项目记忆靠它,固定动作见 `AGENTS.md`。
+
+---
+
+## 附录 A:完成定义与门禁读数块(机器生成)
+
+> **读这一节之前**:下面的读数由 `scripts/sync-docs.ts` 现算现写,停在最近一次写回的那一刻 ——
+> 代码之后还在长,门禁实测值已经和其中一部分读数有差距(基线上 `node scripts/verify.ts --docs` 就会报它们过期)。
+> **这里不是实时状态**;要看实时结果,跑 `node scripts/sync-docs.ts --check` 或 `node scripts/verify.ts --all`。
+> 玩家侧的进度以 `docs/GAME-VISION.md` 为准(见上文「工程进度」)。
 
 > 把 `2_5d_cartoon_sandbox_plan.md`(747 行设计手册)从「想法」细化到「可执行工程契约」。
 > **完成定义**:`node scripts/verify.ts --all` 全绿
@@ -23,7 +379,7 @@
 > 这个洞现在由**默认拦截**堵住;别把 `--lenient` 写进任何验收命令 ——
 > 那等于把当年那个洞重新打开。
 
-## 当前状态:全部通过
+## 附录 A(续):门禁读数块
 
 > **本节哪些数字是门禁强制校验的**(避免下一个改代码的人只改一半):
 > ★★ **2026-11-19(轮次索引见 `docs/AUDIT-W34.md`):下面这张「手写 vs 门禁」的对照表已经作废 —— 因为「手写」这个动作被删掉了。**
@@ -269,7 +625,7 @@ node scripts/verify.ts         →  全部通过
 > 故删掉具体数字 —— 要看数量级请查上表与套件自己的 `report()` 输出。
 > 早期版本把它写成「断言数」,那是**口径失真**:会让人误以为覆盖粒度是断言级。
 
-## 底座的三层外壳
+## 附录 B:底座的三层外壳、套件表与全仓规模
 
 | 层 | 位置 | 解决什么 |
 | :--- | :--- | :--- |
@@ -299,7 +655,7 @@ node server/src/sim/demo.ts 10        # 建世界 → 铺地形 → 灌水 → �
  ...                        (快慢比精确 10:1,慢帧时间基正确)
 ```
 
-见 [SIM-orchestration.md](2_5d_sandbox/docs/SIM-orchestration.md)。
+见 [SIM-orchestration.md](docs/SIM-orchestration.md)。
 
 ### 底座:为后续升级/拓展而建
 
@@ -313,7 +669,7 @@ node scripts/content-lock.ts              # 内容基线比对(改动会被报�
 而 `items.ts` 是裸数组常量——删一个 ID 会让旧存档悬空、换个物品会让旧存档静默读到
 「另一个东西」。门禁会报出具体差异,含**槽位平移**这一最高风险项。
 
-见 [EXTENDING.md](2_5d_sandbox/docs/EXTENDING.md)。
+见 [EXTENDING.md](docs/EXTENDING.md)。
 
 | WS | 主题 | 用例数 |
 | :--- | :--- | ---: |
@@ -336,268 +692,7 @@ node scripts/content-lock.ts              # 内容基线比对(改动会被报�
 
 > ⚠️ **这里的数字故意是"约"。** 2026-11-13 实测:原写的 `91,800 行 / 135 个 .ts` 已漂到
 > `98,782` 行附近、文件数也早就不同 —— 而**没有任何门禁看着这两个数**
-> (理由见本文首"哪些数无人校验"那一节)。
+> (理由见附录 A 里"哪些数无人校验"那一段)。
 > ⇒ 一条**写死的、必然过期的、又无门禁**的数字,读者会当成有校验,那是**反向**的静默口袋;
 > 而"约 15 万"这种**量级**不会撒谎,也不会因为某次改动就变成假话;逐项数字只是**带日期的实测快照**(2026-11-16:121,831 行 / 226 个 `.ts`;2026-11-18:162,514 行 / 292 个 —— 那两次的口径含根目录 `_*` 探针,与上面 308 个的五源口径不可直接比;2026-11-19:147,517 行 / 308 个;2026-11-19:157,078 行 / 329 个,五源口径;各轮实测的轮次索引见 `docs/AUDIT-W34.md`),不必谁记得回来改。
 > ⇒ 需要精确值请现算(或查 `docs/PROGRESS.md` 并注意其测量时点)。
-
----
-
-## 快速开始
-
-```bash
-cd 2_5d_sandbox
-
-node scripts/verify.ts --frozen        # 冻结层 17 项不变量
-node scripts/verify.ts --docs          # 11 份 WS 文档的 10 节结构 + 篇幅 + 与测试集合对账
-node scripts/verify.ts --content       # 内容基线锁(指纹 / 引用闭合 / 位域余量)
-node scripts/verify.ts --integration   # 跨 WS 集成(双频/各子系统在动/确定性/投影)
-node scripts/verify.ts --only WS-06    # 单个工作流测试
-node tests/WS-06.test.ts               # 直跑单个套件
-node scripts/verify.ts --all           # 全部(2026-11-18 起**默认真跑门禁自检**,约 180s —— 不再需要 --strict-selfcheck)
-
-node server/src/sim/demo.ts 10         # 世界冒烟演示(可传秒数)
-node scripts/content-lock.ts --capacity  # 内容容量账本(ID / 位域剩余空间)
-node scripts/content-lock.ts --audit     # 引用闭合审计
-node scripts/content-lock.ts --update    # 刷新内容基线(有意扩展后,需登记 CR)
-node scripts/typecheck.ts              # 类型检查(未装 tsc 时优雅跳过并退出 0)
-node scripts/typecheck-baseline-audit.ts           # 类型检查**基线锁**(已被 verify.ts --all 调用)
-node scripts/typecheck-baseline-audit.ts --update  # 修掉类型错误后刷新基线
-```
-
-**零依赖**:全部测试与实现只用 Node 内置模块 + Node 24 的原生 `.ts` 类型擦除直跑,不需要 `npm install`、不需要构建。
-
-### 类型检查基线锁(2026-11-14 接入)
-
-```
-node scripts/typecheck.ts ⇒ exit 2 / **锁文件条数**(`scripts/typecheck-baseline.json` 的 `total`)
-   现值与按目录分布都读这条命令的输出 —— 本文件**不手抄**
-   (2026-11-14 的分布快照:tests/ 205(79%) / server 26 / scripts 15 / client 10 / shared 3)
-   缺 @types 只有 2(three)+1(better-sqlite3)⇒「装几个 @types 就好」不成立
-```
-
-`verify.ts:2972` 早已写明「tsc 恒红 ⇒ 拿它当门禁 = 一个永远红的门 ⇒ 没人会看它」——
-**那个取舍是对的**。但它漏掉第三条路:**错误数稳定 ⇒ 它可以是基线**(现值读 `node scripts/typecheck.ts` 与 `scripts/typecheck-baseline.json` 的 `total`,本文件不手抄)。
-判据因此从「零错误」变成「**不增加**」,与本仓既有的 `content-lock` 同一思路。
-
-```
-错误数 > 基线      ⇒ **红**(引入了新类型错误)
-出现基线没有的指纹 ⇒ **红**(哪怕总数没涨)
-错误数 < 基线      ⇒ **告警不红**(变好了;基线该刷新)
-typescript 未装    ⇒ **跳过并说明**(本仓默认零依赖,不是缺陷)
-```
-
-★ **为什么比「指纹多重集」而不是只比总数** —— 这是实测,不是推理:
-```
-修掉 1 条 + 新引入 1 条 ⇒ 总数不变
-  只比总数    : 2 → 2          ⇒ ★ **绿**(放过了!)
-  比指纹多重集: 新增 1 / 消失 0 ⇒ ✓ 红(抓住了)
-```
-指纹 = `文件 | 错误码 | 归一化消息`,**不含行号**
-(含行号则"上方插一行"会让其后所有错误行号 +1 ⇒ 表现为全部消失+全部新增 ⇒ 天天误报)。
-
-★ **它不替代 `vite build`**:后者查语法与模块解析(实测输出里 `error TS` 命中 **0** 次,确实不查类型),
-本锁查类型,两者互补。
-
----
-
-## 浏览器兼容性基线
-
-**基线(硬门槛,不是"尽量兼容")**:
-`Chrome 98+ / Edge 98+ / Firefox 94+ / Safari 15.4+(桌面 + iOS 15.4 WebView),构建 target = es2022`
-
-**为什么是这一档**:`vite.config.ts` 的 `BUILD_TARGET = 'es2022'`(`build.target`)
-允许 `??=` / `Array.prototype.at` / `Object.hasOwn` / `structuredClone`。
-本仓**零运行时依赖**、没有 import maps、也不装 polyfill ⇒ 低于这一档的浏览器不是
-"体验差一点",而是**直接抛语法 / 类型错误**。同一句话的机器可读版本在
-`client/src/ui/a11y.ts` 的 `BROWSER_BASELINE_TEXT`(本节的基线句与它**逐字相同**,
-由 `tests/WS-FND-170-canvas-a11y.test.ts` 比对 —— 抄错即红)。
-
-**必须走 Vite 构建**(最常被踩的一条):
-
-```powershell
-npm run build:client      # = vite build → dist/client/
-npm run preview:client    # 或任何静态服务器指向 dist/client/
-```
-
-**直接把未构建的 `client/` 当静态目录打开 ⇒ 白屏**,而不是"少点样式":源码 import 的是
-`./x.ts`,浏览器原生不认 `.ts` ⇒ module 图 404。`client/index.html` 里那段**非 module**
-兜底脚本负责把失败的 URL 写进 `#fatal`(判据 `tests/WS-FND-167-resilience.test.ts`);
-模块脚本自己 404 时,它是唯一还活着的代码。
-
-**风险最高的一个 API 与它的降级** —— `structuredClone`(基线里唯一"缺了会整页挂"的):
-
-| 情形 | 结果 |
-| :--- | :--- |
-| 浏览器原生支持 | 不动它(`clone: 'native'`) |
-| 低于基线且没有它 | `client/src/ui/a11y.ts` 的 `browserBaselineReport()` **装上 JSON 往返降级**,并在镜像面板顶部挂一条 `role="alert"` 横幅:把"缺什么 / 已降到什么程度"写在屏幕上 |
-| 连降级都装不上 | 同一处给出「本页无法运行:请升级浏览器」,而不是白屏 |
-
-⚠️ 如实记两点,免得把这条读成"已经能跑旧浏览器了":
-
-```text
-1 截至本轮,生产代码里 structuredClone 调用点 = 0(全仓 grep)。它仍在基线里,因为
-  target = es2022 **允许**它 —— 一旦谁开始用,旧 WebView 就整页走 #fatal;降级先就位。
-2 降级**不等价**:只覆盖 JSON 可序列化的数据(差异清单见 a11y.ts 的 CLONE_FALLBACK_LIMITS)。
-```
-
-判据:`tests/WS-FND-170-canvas-a11y.test.ts`(基线句逐字比对、`target` 与 `BUILD_TARGET`
-比对、缺 API 时降级与横幅**真的发生**)。
-
----
-
-## 时间口径:帧数即时间(★ 2026-11-25,`docs/DECISIONS.md` D-26)
-
-**世界时间 = `frameCount × DT`(不读挂钟)。** 名义 tick 率已由 20Hz 改为 **32Hz**(`TICK_MS = 31.25ms`),
-所以「帧长」是**物量纲的标称**,不是墙钟承诺 —— **「1200 游戏秒」不等于「1200 墙钟秒」**:
-两者分属**两个钟量纲**,不许互相顶替。31.25ms 确实落在宿主定时器粒度网格上(Windows 默认 15.625ms:
-31.25 = 2 × 15.625 是整数倍),**但真实循环不由网格决定**:本机**真实 WS 循环**实测
-`tickMean = 34.6ms` / `28.9fps` ⇒ **倍率 ≈ 1.11**(1200 游戏秒 ≈ 1328.8 墙钟秒),
-即 `play` / `soak` 启动打印给出的 **≈1.11 倍**,**不是 1**(「网格精确 ⇒ 两边一致」这条推理至少在本机不成立);
-**Linux / 生产部署必须在目标机实测后回填**,不要假设 1:1。(旧 20Hz 在本机实测 62.77ms/帧 ⇒ 20 / 15.93 = **1.2555**。)
-
-时长一律以**秒**声明、帧数由 `secondsToTicks(n)` 派生(换 tick 率时**只有帧数动**)——
-判据 `tests/WS-FND-177-tick32-seconds.test.ts`。
-
-```bash
-node scripts/play.ts       # 启动 5 秒后打印「实测节拍」:tick 间隔 / 实际 fps / 世界钟×墙钟倍率
-node scripts/soak.ts --minutes 1 --clients 2   # 汇总行同款一列(倍率 = 标称帧率 ÷ 实测帧率)
-```
-
-- **必须用墙钟**(与人 / 进程 / 网络有关):自动存档周期、心跳与离线判定、连接 / 握手超时、
-  重连宽限、会话时效、炼金缓存时效、拍卖类限时(本仓尚无实现,口径先立)。
-- **必须用游戏秒**(与世界推进有关):冷却、DoT、buff 到期、赛局时长、打盹 / 露水、昼夜。
-- **两钟交界处必须选一个并保持同源**:跨钟比较要显式换算并写单位(`DT` 是唯一的换算处),
-  不许把「帧数」当「秒」用。
-
-逐条现状(`文件:行`)与判据见 `docs/DECISIONS.md` D-26 表 ·
-`tests/WS-FND-175-clock-convention.test.ts`。
-
----
-
-## 目录结构
-
-```
-2_5d_sandbox/
-├── shared/                      ── 冻结层(只读,改一处=全员返工)
-│   ├── contracts/FREEZE.md      硬约束 + API 速查 + 文档强制结构
-│   ├── types/
-│   │   ├── tile.ts              32-Bit 单元格位压缩(六层掩码/编解码/四色暗线)
-│   │   ├── physics.ts           2.5D 伪三维质点物理(32Hz/重力/举投/接球)
-│   │   ├── entities.ts          物品·生物·Boss 联合类型 + 成长与缩放公式
-│   │   └── alchemy.ts           炼金契约(门禁白名单/枚举/Schema/稀有度)
-│   ├── constants/
-│   │   ├── items.ts             ★ 320 项全量配表(ID 101~745,十大分表)
-│   │   ├── mobs.ts              24 种野生动物(8 群系 × 3)
-│   │   └── bosses.ts            8 大世界 Boss + 4 竞技模式 + 9 房间配方
-│   └── testing/harness.ts       零依赖测试桩 + 可复现伪随机
-├── server/src/
-│   ├── world/       WS-01  地形位压缩、五层栈、流体元胞自动机
-│   ├── physics/     WS-02  刚体物理、举投链、完美接球
-│   ├── build/       WS-03  Auto-Tile、BFS 房间识别、蓝图
-│   ├── mobs/        WS-04  AOI、三态 FSM、24 种生物行为、驯养、刷怪
-│   ├── bosses/      WS-05  祭坛召唤、阶段技能、8 条沙盒破防
-│   ├── alchemy/     WS-06  逻辑门禁、LLM Schema、五步属性算法、像素立牌
-│   ├── db/          WS-07  SQLite DDL 与仓储
-│   ├── net/         WS-07  32Hz 状态、差量编码、预测插值、反作弊
-│   ├── wiring/      WS-08  四色魔能电路、40 项机关、自动化物流
-│   ├── combat/      WS-10  伤害管线、等级天赋、幽灵泡泡、料理
-│   ├── coop/        WS-11  胡闹工坊急单
-│   ├── prank/       WS-11  35 种整蛊玩具 + 平安盾免疫
-│   ├── party/       WS-11  四大竞技模式与计分
-│   └── social/      WS-11  打盹 / AFK / 度假子系统(手册 §6.4)
-├── client/src/      WS-09  35° 正交舞台、Shader、UI、音频
-├── server/src/sim/  WS-SIM 模拟编排层:把 11 个 WS 接成一个能跑的世界
-│   ├── world_sim.ts         双频调度(32Hz 物理/AOI + 2Hz 流体/电路/刷怪)
-│   └── demo.ts              可运行冒烟演示(`node server/src/sim/demo.ts`)
-├── server/src/content/      ★ 内容基座:容量账本 / 指纹 / 基线锁
-│   ├── registry.ts          ID 位域容量、FNV-1a 内容指纹、引用闭合审计
-│   └── baseline.ts          基线比对与漂移检测(含槽位平移高亮)
-├── tests/           WS-XX.test.ts(node 直跑)
-├── docs/
-│   ├── LEAD-PLAN.md           ★ 项目细化主计划(WBS/里程碑/门禁/风险)
-│   ├── CHANGE_REQUESTS.md     冻结层变更登记
-│   ├── SIM-orchestration.md   ★ 跨 WS 编排层设计(含三类「静默失败」复盘)
-│   ├── EXTENDING.md           ★ 扩展与升级手册(加内容/加子系统的完整流程)
-│   └── WS-XX-*.md             ★ 各子系统深度设计(10 节结构)
-└── scripts/
-    ├── verify.ts              ★ 验证器(--frozen/--docs/--content/--integration)
-    ├── content-lock.ts        ★ 内容基线工具(--capacity/--audit/--update)
-    └── typecheck.ts           类型检查(无 tsc 时优雅降级)
-```
-
----
-
-## 设计手册章节 → 交付物映射
-
-| 手册章节 | 内容 | 细化产物 | 状态 |
-| :--- | :--- | :--- | :--- |
-| §1 | 产品全景定位 | `docs/LEAD-PLAN.md` §1 | ✅ |
-| §2.1 | 双频主循环 32Hz/2Hz | 冻结 `physics.ts` 常量 | ✅ |
-| §2.2 | 刚体·举投·叠罗汉 | `server/src/physics/`(WS-02) | ✅ 43 条 |
-| §2.3 | 32-bit 位压缩·五层地形 | `server/src/world/`(WS-01) | ✅ 44 条 |
-| §2.4 | AOI + Steering AI | `server/src/mobs/`(WS-04) | ✅ 55 条 |
-| §3.1 | 自然采集与矿物 30 项 | `items.ts` 101-130 | ✅ |
-| §3.2 | 半成品与工业元件 20 项 | `items.ts` 151-170 | ✅ |
-| §3.3 | 生产工具与专精装备 18 项 | `items.ts` 201-218 | ✅ |
-| §3.4 | 整蛊玩具与派对装备 35 项 | `items.ts` 221-255 | ✅ |
-| §3.5 | 地表铺装与机关地板 30 项 | `items.ts` 301-330 | ✅ |
-| §3.6 | 建筑构件与高低差 35 项 | `items.ts` 351-385 | ✅ |
-| §3.7 | 电路物流与竞技设施 40 项 | `items.ts` 401-440 | ✅ |
-| §3.8 | 工坊设备与房间核心件 37 项 | `items.ts` 501-537 | ✅ |
-| §3.9 | 料理与搞怪时装 30 项 | `items.ts` 601-630 | ✅ |
-| §3.10 | 战利品武器护甲祭品 45 项 | `items.ts` 701-745 | ✅ |
-| §4.1 | 等级成长与共享经验 | `server/src/combat/`(WS-10) | ✅ 44 条 |
-| §4.2 | 24 种野生动物生态 | `mobs.ts` + WS-04 | ✅ |
-| §4.3 | 8 大 Boss 与破防 | `bosses.ts` + WS-05 | ✅ 46 条 |
-| §5.1 | 炼金四步流水线 | `server/src/alchemy/`(WS-06) | ✅ 61 条 |
-| §5.2 | LLM 结构化输出 Schema | 同上 | ✅ |
-| §5.3 | 五步属性生成算法 | 同上 | ✅ |
-| §5.4 | 组合生成实例表 | 同上(测试用例) | ✅ |
-| §6.1 | 胡闹工坊急单 | `server/src/coop/`(WS-11) | ✅ 79 条 |
-| §6.2 | 互坑物理喜剧 | `server/src/prank/`(WS-11) | ✅ |
-| §6.3 | 四大竞技派对 | `server/src/party/`(WS-11) | ✅ |
-| §7.1 | SQLite DDL | `server/src/db/schema.sql`(WS-07) | ✅ 109 条 |
-| §7.2 | 32Hz 状态 Schema | `server/src/net/`(WS-07) | ✅ |
-| §8 | 十周路线图 | `docs/LEAD-PLAN.md` §3 里程碑 M1~M8 | ✅ |
-
-✅ = 已冻结 / 已交付并通过验证 · 各 WS 的深度设计见 `docs/WS-XX-*.md`(11 份齐全)
-
----
-
-## 已冻结的核心数字(全项目不可漂移)
-
-| 项 | 值 | 出处 |
-| :--- | :--- | :--- |
-| 物品总数 | **320** | §3 十表合计 |
-| 野生动物 | **24**(8 群系 × 3) | §4.2 |
-| 世界 Boss | **8** | §4.3 |
-| 高频帧 / 低频帧 | **32Hz (31.25ms)** / **2Hz (500ms)** | §2.1 · D-26(名义 32Hz 由 owner 裁决覆盖手册的 20Hz) |
-| 重力 | **−18.0 格/秒²** | §2.2 |
-| 投掷初速 | 水平 **8.5** / 垂直 **+6.0** | §2.2 |
-| 叠罗汉 | 上限 **4 层**,每层 **0.85**,底层移速 **0.85^k** | §2.2 |
-| 完美接球 | `0.3 ≤ z ≤ 1.4` 且半径 **0.8** | §2.2 |
-| 碰撞半径 | 玩家 **0.35** / 野怪 **0.40** / Boss **1.20** | §2.2 |
-| 质量 | 玩家 **1.0** / 重甲 **3.0** / Boss **20.0** | §2.2 |
-| 区块内存 | `16×16 Uint32Array` = **1KB/Chunk** | §2.3 |
-| 初始属性 | HP **100** / ATK **10** / 移速 **4.5 格/秒** | §4.1 |
-| 升级经验 | `50L² + 50L`;每级 +15 HP、+3% 伤害、+1 负重 | §4.1 |
-| 满级 | **Lv.30** | §4.1 |
-| 经验共享 | 半径 **24 格** 100%;≥3 人 **+25%**;打盹 **30%** | §4.1 |
-| Boss 血量缩放 | `HP_base × (1 + 0.65(N−1))` | §4.3 |
-| 炼金输入数 | **2 ~ 4** 件 | §5.1 |
-| 稀有度阈值 | **1.00 / 1.25 / 1.55** → 白/绿/蓝/金 | §5.3 |
-| 属性预算 | `round(8.5 × T_eff^0.82 × Q)` | §5.3 |
-| 梦境露水加成 | **β_dew = 0.15** | §5.3 |
-| 幽灵泡泡复活 | 摸一下 **1 秒**内半血;羽毛笔 **6 格** 满血 + **3 秒**无敌 | §4.1 |
-| 房间休眠 | 无人 **60 秒** | §8 第 10 周 |
-
----
-
-## 协作与纪律
-
-1. **读完 `shared/contracts/FREEZE.md` 再动手**。
-2. **冻结层只读**。需要改签名 → 登记 `docs/CHANGE_REQUESTS.md`,由 Lead 裁决后广播。
-3. **零运行时依赖**,禁止 `enum`/`const enum`/参数属性/`namespace`,相对导入必须带 `.ts`。
-4. 每次提交前跑 `node scripts/verify.ts --only WS-XX`,不绿不提交。
-5. 文档必须含 10 节:`职责边界` `接口` `数据结构` `算法` `参数` `性能` `边界` `耦合` `验收` `未决`,且 ≥2000 字符。

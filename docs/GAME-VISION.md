@@ -52,7 +52,7 @@
 | :--- | :--- | :--- |
 | 冻结层 `shared/**` | ✅ | 320 物品 / 24 生物 / 8 Boss / 30 地砖 / 35 墙体构件,与手册逐项对齐 |
 | 12 个 WS 的**实现** | ✅ | 58k+ 行 TS,每个 WS 有深度设计文档 + 测试 |
-| 双频主循环 | ✅ | 32Hz 快帧 / 8Hz 慢帧(`TICK_HZ`);长跑 `soak60f` 60 分钟 `acViolations 0→0` |
+| 双频主循环 | ✅ | 32Hz 快帧 / 2Hz 慢帧(`TICK_HZ` / `SLOW_TICK_HZ`;生物 AI 另按 8Hz 跑,`MOB_AI_RATE_HZ`);长跑 `soak60f` 60 分钟 `acViolations 0→0` |
 | 门禁体系 | ✅ | `verify.ts` + `gate-selfcheck` 29/29;用例 3133 / 187 套件(2026-11-26 前) |
 | 地形**渲染与设计图** | ✅ 2026-11-26 | `shared/world/design.ts` 192×192 十一区;`terrain_vcolor` 按材质着色;`WS-FND-180/181` |
 
