@@ -1,0 +1,1422 @@
+/**
+ * 活态 NPC 快脑内核(8Hz):效用评分 + 有限状态机,纯确定性、零网络、零全局状态。
+ *
+ * 设计依据 `sword_magic_living_world_plan.md` §3.1(快脑)与 §3.3(经济守恒)。
+ *
+ * 边界(为什么这样切):
+ *  - 内核只对 `LivingWorldStore`(持久化口径)与 `NpcWorldPort`(世界端口)编程,不 import world_sim、
+ *    不碰网络与客户端;接线是第二波。端口的每个方法都在注释里写明「谁保证守恒」。
+ *  - 时间 `nowMs` 与随机 `rng` 全部由调用方注入:内核里没有 `Date.now()` / `Math.random()`,
+ *    同种子同输入 ⇒ 同一串状态(确定性回放是本项目的硬要求)。
+ *  - 物品只有四个来源:出生物资(播种回调)、端口采集、端口掉落、配方产出;
+ *    两个去处:合成输入、进食。内核里没有第五条路 —— 逐物品对账判据就是对这句话的断言。
+ *
+ * 写回规则(跨车道实测结论):
+ *  - 繁衍车道出生的孩子,`state` 里只有 `breed`、没有 `brain`:快脑懒初始化 `state.brain`;
+ *  - 写回永远先 `getNpc` 重读最新行,只替换 `state.brain`(并在其内部再合并一层),保留 `state` 其它键;
+ *  - 等级 / 经验 / 职业不用缓存值覆盖,而是把「尚未写回的增量」叠加到最新行上,别的车道改过也不丢;
+ *  - 读到 null(已归档)或 stage 为 RETIRED ⇒ 不写、退出模拟:`upsertNpc` 不看家谱表,
+ *    写回一个已退隐的 NPC 会让它「复活」且再也归档不掉(`archiveNpc` 永远先报 ALREADY_ARCHIVED);
+ *  - 动手改库存 / 调用世界之前同样先确认它还活着:否则世界已经消耗了资源点,物品却落进一个已归档的库存;
+ *  - 只用 `getNpc / listNpcs / upsertNpc / npcItems / adjustNpcItem`,不开 `atomic`(它不可嵌套,
+ *    宿主 / 繁衍车道很可能已经在事务里);多步库存变更(合成)自带反向补偿。
+ *
+ * 经验口径:采集 ⇒ RANGER、狩猎 ⇒ SWORDSMAN、合成 ⇒ 配方指定的职业(缺省 BLACKSMITH);
+ * 同一笔经验同时记入总经验与职业经验,不多不少。
+ */
+
+import type { NpcDef } from './defs.ts';
+import { LIVING_NPC_FAR_DISTANCE, LIVING_NPC_FAR_RATE_HZ, LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
+import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow, NpcStage } from './livingworld_types.ts';
+import {
+  NPC_CLASS_IDS,
+  accrueClassXp,
+  applyNpcXp,
+  npcCumulativeXp,
+  primaryClass,
+  xpToNextLevel,
+} from './npc_progression.ts';
+
+type NpcClasses = Partial<Record<NpcClassId, number>>;
+
+/* ═════════════════════ 常量 ═════════════════════ */
+
+export const NPC_TICK_HZ = 8;
+/** 每 tick 的模拟时长(毫秒)。快脑固定步长:一次 `tick` 恰好推进一步。 */
+export const NPC_TICK_MS = 1000 / NPC_TICK_HZ;
+/** 同一行为最短停留:防止效用分数在边界附近来回抖动(滞回的第一道闸)。 */
+export const NPC_MIN_DWELL_MS = 4000;
+/** 滞回的第二道闸:当前行为在重新评分时的加成,小于它的领先不足以让 NPC 改主意。 */
+export const NPC_STICKINESS = 0.15;
+/** 决策间隔:每个 NPC 最多每 500ms 重新评分一次(决策会查库存、问端口,比步进贵)。 */
+export const NPC_THINK_MS = 500;
+/** 目标等级 − NPC 等级 ≥ 此值,且血量低于下一条,就必须逃回镇子安全半径内。 */
+export const NPC_FLEE_LEVEL_GAP = 5;
+export const NPC_FLEE_HP_RATIO = 0.4;
+/** 写回节流:升级 / 位置漂移 ≥ NPC_PERSIST_DRIFT 格 / 每 NPC_PERSIST_INTERVAL_MS 才写。 */
+export const NPC_PERSIST_INTERVAL_MS = 60000;
+export const NPC_PERSIST_DRIFT = 8;
+/** 漂移触发的写回之间的最小间隔:否则一个持续赶路的 NPC 每走 8 格就写一次(约每 3 秒)。 */
+export const NPC_PERSIST_MIN_GAP_MS = 15000;
+/** 孩子的活动半径(格,以家为圆心)。 */
+export const NPC_CHILD_HOME_RADIUS = 12;
+/** 事件环形缓冲上限:日志类集合必须有界(判据钉住)。 */
+export const NPC_EVENT_LOG_CAP = 64;
+/** 每隔多少个 tick 重新划分一次近处 / 远处(1 秒):`players()` 每秒只问一次。 */
+export const NPC_LOD_RECHECK_TICKS = NPC_TICK_HZ;
+/**
+ * 「够不着 / 已枯竭 / 太强」目标的回避环:容量与有效期都有界,过期自动忘掉(世界会变)。
+ * 容量必须装得下「一整簇」够不着的目标(湖心 / 围墙里的一簇资源):容量小于簇 ⇒ 最早记下的被挤出环外,
+ * NPC 又回头去撞它,永远轮不到岸上可采的资源(判据 FND209-23 钉住;曾取 4,簇一大就原地耗死)。
+ */
+export const NPC_AVOID_CAP = 16;
+export const NPC_AVOID_TTL_MS = 60000;
+/** 血量地板:快脑里的 NPC 不会死(死亡与遗产是繁衍 / 慢脑车道的事),只会虚弱。 */
+export const NPC_HP_FLOOR = 0.05;
+/**
+ * 成人 NPC 的「拴绳」:狩猎 / 采集目标必须落在以家为圆心这么多格之内(孩子用 `NPC_CHILD_HOME_RADIUS`)。
+ * 没有它,NPC 每次都挑「离自己最近」的资源点,沿着资源一路漂出家园:漂到玩家 48 格之外就被降级成
+ * 摘要模拟,远近 LOD 的划分随之失真(判据 FND209-19 钉住)。24 = 与探测半径同量级,一个村子的地盘。
+ */
+export const NPC_WORK_LEASH = 24;
+
+const NPC_WALK_STEP = 2.4 / NPC_TICK_HZ;
+const NPC_RUN_STEP = 4 / NPC_TICK_HZ;
+const NPC_ARRIVE_EPS = 0.6;
+const NPC_PATROL_RADIUS = 14;
+/** 四个方向全被堵满这么多 tick ⇒ 放弃目标。 */
+const NPC_STUCK_TICKS = 8;
+/** 一直在动却离目标没有更近(沿墙打转)这么多 tick ⇒ 放弃目标(5 秒)。 */
+const NPC_STALL_TICKS = 40;
+const NPC_BEHAVIOR_TIMEOUT_MS = 60000;
+const NPC_WEALTH_TARGET_ITEMS = 40;
+/** 离拴绳边缘不足这么多格就不再向世界查询目标(查询半径太小没有意义,还白耗端口调用)。 */
+const NPC_MIN_REACH = 1;
+const NPC_GATHER_RANGE = 24;
+const NPC_HUNT_RANGE = 24;
+const NPC_THREAT_RANGE = 14;
+const NPC_SOCIAL_RANGE = 24;
+const NPC_HUNT_REACH = 1.6;
+/** 只猎不比自己高出两级以上的魔物;更强的留给逃跑判据兜底。 */
+const NPC_HUNT_MAX_LEVEL_GAP = 2;
+/** 血量低于一半不出去打。 */
+const NPC_HUNT_MIN_HP = 0.5;
+const NPC_GATHER_XP = 12;
+const NPC_CRAFT_XP = 25;
+const NPC_CRAFT_WORK_MS = 2000;
+const NPC_GATHER_PAUSE_MS = 600;
+const NPC_HUNT_PAUSE_MS = 1500;
+const NPC_EAT_GAP_MS = 1000;
+/** 吃到饥饿度低于它就放下筷子。 */
+const NPC_FULL_HUNGER = 0.25;
+/** 摘要模拟每累计这么久的「在岗时间」,走一次真实端口采集。 */
+const NPC_SUMMARY_WORK_MS = 20000;
+const NPC_SUMMARY_MAX_MEALS = 6;
+
+/* ═════════════════════ 世界端口 ═════════════════════ */
+
+export interface NpcRecipe {
+  recipeId: string;
+  inputs: readonly ItemStack[];
+  outputs: readonly ItemStack[];
+  /** 合成给哪个职业记经验;缺省 BLACKSMITH。 */
+  classId?: NpcClassId;
+}
+
+/**
+ * 世界端口:快脑对世界的全部认知。每个方法标明「谁保证守恒」。
+ * 内核对返回值一律只读、不缓存引用;坐标是格坐标(可为小数),`blocked` 收整数格坐标。
+ */
+export interface NpcWorldPort {
+  /** 地图边长(格);NPC 不许出图。 */
+  mapSize(): number;
+  townCenter(): { x: number; y: number };
+  /** 镇子安全半径:狩猎目标不许在其中,逃跑必须回到其中。 */
+  townRadius(): number;
+  /** 玩家位置:只用于 LOD 与社交,内核不改玩家。 */
+  players(): readonly { id: string; x: number; y: number }[];
+  /** 地形探针:true = 走不过去(墙 / 水)。 */
+  blocked(x: number, y: number): boolean;
+  /**
+   * `exclude`:跳过这些 id(内核把够不着 / 刚枯竭的目标放进来,免得反复挑中它而挡住次近的)。
+   * 返回的点必须在图内、且离 (x, y) 不超过 `maxDist`:内核对不合格的返回值一律拒收并计入 `badPortOutputs`。
+   */
+  nearestResource(
+    x: number,
+    y: number,
+    maxDist: number,
+    exclude?: readonly string[],
+  ): { resourceId: string; x: number; y: number } | null;
+  /**
+   * 采集:NPC 库存里「采集物」的**唯一**来源。调用即消耗世界资源点,
+   * 守恒由**世界**保证(同一资源点不会被采两次);已枯竭 / 不存在 ⇒ 返回 null。
+   */
+  harvest(resourceId: string): ItemStack | null;
+  /** 同 `nearestResource` 的约定(`exclude`、返回点必须在图内且在 `maxDist` 之内,`level` 必须是有限数)。 */
+  nearestMob(
+    x: number,
+    y: number,
+    maxDist: number,
+    exclude?: readonly string[],
+  ): { mobKey: string; x: number; y: number; level: number } | null;
+  /**
+   * 狩猎:结算一场战斗。`drops` 是 NPC 库存里「战利品」的**唯一**来源,守恒由**世界**保证
+   * (掉落表与魔物的生死在世界手里);失败 ⇒ `won=false`、`drops` 为空。
+   */
+  hunt(
+    mobKey: string,
+    npcLevel: number,
+    hpRatio: number,
+  ): { won: boolean; drops: ItemStack[]; xp: number; hpLossRatio: number };
+  /**
+   * 配方表:合成时由**内核**扣 inputs、加 outputs,守恒由**内核**保证(先查够料、
+   * 逐项变更、任一步失败反向补偿);「成品出现」只可能来自这张表。
+   * inputs 为空的配方 = 凭空造物,内核一律拒绝。
+   */
+  recipes(): readonly NpcRecipe[];
+  /**
+   * 进食回复量(0 = 不能吃)。内核不写死任何物品 id;吃掉的那 1 件由**内核**从库存扣除并记入对账。
+   */
+  foodValue(itemId: number): number;
+}
+
+/* ═════════════════════ 行为与需求 ═════════════════════ */
+
+export type NpcBehaviorId = 'CRAFT' | 'EAT' | 'FLEE' | 'GATHER' | 'HUNT' | 'PATROL' | 'REST' | 'SOCIAL';
+
+/** 按字典序排列:「平手取字典序」靠遍历顺序,不靠对象键序。拾取战利品并入狩猎结算(掉落立即入库)。 */
+export const NPC_BEHAVIOR_IDS: readonly NpcBehaviorId[] = [
+  'CRAFT', 'EAT', 'FLEE', 'GATHER', 'HUNT', 'PATROL', 'REST', 'SOCIAL',
+];
+
+/**
+ * 需求向量,全部在 [0,1]。方向各不相同,按名字读:
+ * hpRatio 1 = 满血;hunger 1 = 饿到极限;energy 1 = 精力充沛;
+ * wealth 1 = 库存充裕;goalProgress 1 = 即将升级;socialNeed 1 = 极度孤独。
+ */
+export interface NpcNeeds {
+  hpRatio: number;
+  hunger: number;
+  energy: number;
+  wealth: number;
+  goalProgress: number;
+  socialNeed: number;
+}
+
+/** `state.brain` 的落库形状:只放会随时间变化、重启后值得续上的东西(目标 / 计时器不落库,重启后重新决策)。 */
+export interface NpcBrainState {
+  v: 1;
+  x: number;
+  y: number;
+  homeX: number;
+  homeY: number;
+  hp: number;
+  hunger: number;
+  energy: number;
+  social: number;
+  behavior: NpcBehaviorId;
+}
+
+export interface NpcScoreContext {
+  stage: NpcStage;
+  /** 身在镇外,且附近有够得上逃跑门槛(等级差 ≥ NPC_FLEE_LEVEL_GAP)的强敌;血量条件由评分自己判。 */
+  threatened: boolean;
+  canEat: boolean;
+  canGather: boolean;
+  canHunt: boolean;
+  canCraft: boolean;
+  canSocial: boolean;
+  /** 主职业是战斗职业:更爱狩猎。 */
+  combatBias: boolean;
+}
+
+export interface BehaviorScore {
+  id: NpcBehaviorId;
+  score: number;
+}
+
+/**
+ * 给每个行为打效用分(纯函数)。分数 ≤ 0 视为「此刻不可用」。
+ * 公式刻意朴素:疲劳折扣 `(0.4 + 0.6·energy)` 让精力见底时 REST 压过 GATHER / HUNT / CRAFT;
+ * 受伤折扣 `(0.5 + 0.5·hp)` 让带伤的 NPC 先休息而不是接着干活;REST 的血量项权重取 1.5:
+ * 血量落到逃跑线(0.4)以下时休息分 ≥ 0.65,压过巡逻 0.3 与采集 / 合成的上限,
+ * 否则「刚逃进镇子、血还没回」的 NPC 会因巡逻分略高而转身走回危险处;
+ * FLEE 取 10 是「压倒一切」而不是效用量级,且血量必须**严格小于**逃跑线才逃。
+ */
+export function scoreBehaviors(n: NpcNeeds, c: NpcScoreContext): BehaviorScore[] {
+  const tired = 0.4 + 0.6 * n.energy;
+  const fit = 0.5 + 0.5 * n.hpRatio;
+  const poor = 1 - n.wealth;
+  const child = c.stage === 'CHILD';
+  return [
+    { id: 'CRAFT', score: c.canCraft && !child ? 0.7 * tired * fit : 0 },
+    { id: 'EAT', score: c.canEat && n.hunger >= 0.5 ? 0.4 + (n.hunger - 0.5) * 2 : 0 },
+    { id: 'FLEE', score: c.threatened && n.hpRatio < NPC_FLEE_HP_RATIO ? 10 : 0 },
+    { id: 'GATHER', score: c.canGather ? (0.5 + 0.3 * poor) * tired * fit : 0 },
+    {
+      id: 'HUNT',
+      score: c.canHunt && !child ? (0.45 + 0.3 * poor) * n.hpRatio * tired + (c.combatBias ? 0.2 : 0) : 0,
+    },
+    { id: 'PATROL', score: 0.3 },
+    { id: 'REST', score: Math.max(0, (1 - n.energy) * 1.2 + (1 - n.hpRatio) * 1.5 - 0.25) },
+    { id: 'SOCIAL', score: c.canSocial ? n.socialNeed * 0.9 : 0 },
+  ];
+}
+
+/**
+ * 选行为:先按行为 id 字典序排序,再用**严格大于**取最大 ⇒ 平手一律取字典序小者,
+ * 与入参顺序无关;当前行为享受 `stickiness` 加成(滞回)。全部不可用 ⇒ `null`。
+ */
+export function chooseBehavior(
+  scores: readonly BehaviorScore[],
+  current: NpcBehaviorId | null,
+  stickiness: number,
+): NpcBehaviorId | null {
+  const sorted = [...scores].sort((a, b) => cmpStr(a.id, b.id));
+  let best: NpcBehaviorId | null = null;
+  let bestScore = 0;
+  for (const s of sorted) {
+    const v = s.score + (s.id === current ? stickiness : 0);
+    if (s.score > 0 && v > bestScore) {
+      best = s.id;
+      bestScore = v;
+    }
+  }
+  return best;
+}
+
+/* ═════════════════════ 小工具 ═════════════════════ */
+
+/** 不用 `localeCompare`:它随区域设置变,会破坏确定性。 */
+function cmpStr(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function r2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function bump<K extends string | number>(rec: Record<K, number>, key: K, n: number): void {
+  rec[key] = (rec[key] ?? 0) + n;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** FNV-1a 32 位:确定性哈希(判据与 `stateHash` 共用),不依赖运行环境。 */
+export function fnv1a(s: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/** 端口 / 回调交来的东西不信任:不是对象(undefined / null)也算非法叠,而不是让 `s.itemId` 抛 TypeError。 */
+function isStack(s: ItemStack): boolean {
+  return typeof s === 'object' && s !== null && Number.isSafeInteger(s.itemId) && Number.isSafeInteger(s.count) && s.count > 0;
+}
+
+/** 用 id 哈希在圆内确定性取点:不耗 rng,孩子懒初始化与休息点都用它,同一个 NPC 永远落在同一处。 */
+function scatterAround(id: string, cx: number, cy: number, radius: number): { x: number; y: number } {
+  const h = fnv1a(id);
+  const ang = ((h & 0xffff) / 0xffff) * Math.PI * 2;
+  const rad = (((h >>> 16) & 0xffff) / 0xffff) * radius;
+  return { x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad };
+}
+
+/** 读 `state.brain`;缺失或任何字段不合法 ⇒ `null`(调用方走懒初始化,不信任坏数据)。 */
+export function readBrain(state: Record<string, unknown>): NpcBrainState | null {
+  const b = state.brain;
+  if (!isRecord(b) || b.v !== 1) return null;
+  const num = (k: string): number | null => (typeof b[k] === 'number' && Number.isFinite(b[k]) ? (b[k] as number) : null);
+  const x = num('x'), y = num('y'), homeX = num('homeX'), homeY = num('homeY');
+  const hp = num('hp'), hunger = num('hunger'), energy = num('energy'), social = num('social');
+  if (x === null || y === null || homeX === null || homeY === null) return null;
+  if (hp === null || hunger === null || energy === null || social === null) return null;
+  const behavior = NPC_BEHAVIOR_IDS.find((id) => id === b.behavior) ?? 'PATROL';
+  return {
+    v: 1, x, y, homeX, homeY,
+    hp: clamp01(hp), hunger: clamp01(hunger), energy: clamp01(energy), social: clamp01(social),
+    behavior,
+  };
+}
+
+/* ═════════════════════ 对外视图 / 事件 / 统计 ═════════════════════ */
+
+export interface NpcAgentView {
+  npcId: string;
+  stage: NpcStage;
+  level: number;
+  x: number;
+  y: number;
+  homeX: number;
+  homeY: number;
+  behavior: NpcBehaviorId;
+  mode: 'NEAR' | 'FAR';
+  needs: NpcNeeds;
+}
+
+export interface NpcSimEvent {
+  type: 'LEVEL_UP' | 'REACHED_30' | 'REACHED_60';
+  npcId: string;
+  atMs: number;
+  level: number;
+}
+
+export interface NpcSimStats {
+  ticks: number;
+  nearSteps: number;
+  farSteps: number;
+  harvests: number;
+  /** 其中由摘要模拟(远处)完成的采集次数。 */
+  farHarvests: number;
+  hunts: number;
+  huntWins: number;
+  crafts: number;
+  meals: number;
+  behaviorSwitches: number;
+  persists: number;
+  /** 端口给出了非法物品叠 / 数值(非正整数等),内核拒收并计数,而不是让坏数据进库存。 */
+  badPortOutputs: number;
+  eventsEmitted: number;
+  /** 对账用:内核自己记的流水,与世界的出货记录、库存终值做三方核对。键集合受物品 / 配方全集约束。 */
+  harvested: Record<number, number>;
+  dropped: Record<number, number>;
+  eaten: Record<number, number>;
+  craftRuns: Record<string, number>;
+}
+
+export interface NpcLoadReport {
+  roomId: string;
+  loaded: number;
+  /** 超过人口硬帽、被挡下的活跃 NPC 数量。 */
+  blocked: number;
+  blockedIds: string[];
+  /** RETIRED 不加载(也不占名额)。 */
+  retired: number;
+}
+
+export interface NpcSim {
+  /** (重新)加载一个房间:只加载 CHILD + ADULT,超过硬帽只取 npcId 字典序前 N 个。会先写回已加载者。 */
+  load(roomId: string, nowMs: number): NpcLoadReport;
+  /** 推进一个 8Hz tick。`nowMs` 必须是调用方的单调时间,`rng` 是调用方注入的随机源。 */
+  tick(nowMs: number, rng: () => number): void;
+  /** 把所有已加载 NPC 的进度写回(关服 / 换房前调用)。 */
+  flush(nowMs: number): void;
+  agentViews(): NpcAgentView[];
+  stats(): NpcSimStats;
+  /** 取走并清空待处理事件(最多 `NPC_EVENT_LOG_CAP` 条,溢出丢最旧的)。 */
+  drainEvents(): NpcSimEvent[];
+  /** 内部集合规模:判据用它钉住「没有无界增长」。 */
+  internalSizes(): { agents: number; events: number; maxAvoid: number };
+  /** 内存状态的确定性哈希(位置 / 需求 / 行为 / 等级 / 经验)。 */
+  stateHash(): string;
+}
+
+/* ═════════════════════ 内核 ═════════════════════ */
+
+interface Target {
+  x: number;
+  y: number;
+  /** 资源点 id / 魔物 key / 玩家 id;巡逻、回镇等无引用目标为 null。 */
+  refId: string | null;
+}
+
+interface AvoidEntry {
+  id: string;
+  untilMs: number;
+}
+
+interface Agent {
+  npcId: string;
+  name: string;
+  stage: NpcStage;
+  level: number;
+  xp: number;
+  classes: NpcClasses;
+  /** 尚未写回的增量:写回时叠加到最新行上,而不是用缓存值覆盖。 */
+  pendingXp: number;
+  pendingClassXp: NpcClasses;
+  x: number;
+  y: number;
+  homeX: number;
+  homeY: number;
+  hp: number;
+  hunger: number;
+  energy: number;
+  social: number;
+  behavior: NpcBehaviorId;
+  behaviorSinceMs: number;
+  lastThinkMs: number;
+  target: Target | null;
+  /** 当前行为的这一轮干完了:下一次决策立刻重新评分(同一行为则换新目标)。 */
+  done: boolean;
+  waitUntilMs: number;
+  stuckTicks: number;
+  stallTicks: number;
+  bestDist: number;
+  avoid: AvoidEntry[];
+  mode: 'NEAR' | 'FAR';
+  lastSummaryMs: number;
+  workAccumMs: number;
+  lastPersistMs: number;
+  persistedX: number;
+  persistedY: number;
+  levelUpDirty: boolean;
+  gone: boolean;
+}
+
+function newStats(): NpcSimStats {
+  return {
+    ticks: 0, nearSteps: 0, farSteps: 0, harvests: 0, farHarvests: 0, hunts: 0, huntWins: 0, crafts: 0, meals: 0,
+    behaviorSwitches: 0, persists: 0, badPortOutputs: 0, eventsEmitted: 0,
+    harvested: {}, dropped: {}, eaten: {}, craftRuns: {},
+  };
+}
+
+/** 把一组叠按 itemId 合并;重复 id 的两叠必须按总量判断「够不够料」。 */
+function mergeStacks(stacks: readonly ItemStack[]): Map<number, number> {
+  const m = new Map<number, number>();
+  for (const s of stacks) m.set(s.itemId, (m.get(s.itemId) ?? 0) + s.count);
+  return m;
+}
+
+/** 配方合法:有 id、有输入(空输入 = 凭空造物)、有输出,且每一叠都合法。 */
+function validRecipe(r: NpcRecipe): boolean {
+  return (
+    typeof r.recipeId === 'string' && r.recipeId.length > 0 &&
+    r.inputs.length > 0 && r.outputs.length > 0 &&
+    r.inputs.every(isStack) && r.outputs.every(isStack)
+  );
+}
+
+export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort): NpcSim {
+  let roomId = '';
+  let agents: Agent[] = [];
+  let lodAtTick = -1;
+  let playerSnap: { id: string; x: number; y: number }[] = [];
+  const stats = newStats();
+  let events: NpcSimEvent[] = [];
+
+  /* ── 世界几何(每次现问端口,不缓存:地图 / 镇子由世界说了算)── */
+  const limit = (): number => port.mapSize();
+  const inTown = (x: number, y: number): boolean => {
+    const c = port.townCenter();
+    return Math.hypot(x - c.x, y - c.y) <= port.townRadius();
+  };
+
+  function emit(type: NpcSimEvent['type'], a: Agent, atMs: number): void {
+    stats.eventsEmitted++;
+    events.push({ type, npcId: a.npcId, atMs, level: a.level });
+    if (events.length > NPC_EVENT_LOG_CAP) events = events.slice(events.length - NPC_EVENT_LOG_CAP);
+  }
+
+  /** 经验入账:本地立刻升级(决策要用),同时记入「待写回增量」。 */
+  function grantXp(a: Agent, gain: number, classId: NpcClassId, atMs: number): void {
+    if (gain <= 0) return;
+    const r = applyNpcXp(a.level, a.xp, gain);
+    if (r.level > a.level) {
+      a.level = r.level;
+      a.levelUpDirty = true;
+      emit('LEVEL_UP', a, atMs);
+      for (const e of r.events) emit(e.type, a, atMs);
+    }
+    a.xp = r.xp;
+    a.pendingXp += gain;
+    a.pendingClassXp[classId] = (a.pendingClassXp[classId] ?? 0) + gain;
+    a.classes = accrueClassXp(a.classes, classId, gain);
+  }
+
+  /* ── 回避环 ── */
+  function addAvoid(a: Agent, id: string, nowMs: number): void {
+    a.avoid = a.avoid.filter((e) => e.id !== id);
+    a.avoid.push({ id, untilMs: nowMs + NPC_AVOID_TTL_MS });
+    while (a.avoid.length > NPC_AVOID_CAP) a.avoid.shift();
+  }
+
+  function pruneAvoid(a: Agent, nowMs: number): void {
+    if (a.avoid.some((e) => e.untilMs <= nowMs)) a.avoid = a.avoid.filter((e) => e.untilMs > nowMs);
+  }
+
+  /* ── 需求 ── */
+  function needsOf(a: Agent, invTotal: number): NpcNeeds {
+    return {
+      hpRatio: clamp01(a.hp),
+      hunger: clamp01(a.hunger),
+      energy: clamp01(a.energy),
+      wealth: clamp01(invTotal / NPC_WEALTH_TARGET_ITEMS),
+      goalProgress: clamp01(a.xp / xpToNextLevel(a.level)),
+      socialNeed: clamp01(a.social),
+    };
+  }
+
+  function invTotalOf(npcId: string): number {
+    let n = 0;
+    for (const s of store.npcItems(npcId)) n += s.count;
+    return n;
+  }
+
+  function foodOf(itemId: number): number {
+    const v = port.foodValue(itemId);
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  }
+
+  /**
+   * 端口交来的目标要验货再用:坐标必须是有限数、落在图内,且确实在查询半径之内。
+   * NaN 坐标一旦成了赶路目标,NPC 的位置就变成 NaN —— 写回时被 SQLite 入口拒绝,整个 tick 跟着抛;
+   * 图外或半张图之外的目标会让 NPC 走出拴绳甚至出图。验不过 ⇒ 计数、有 id 就记进回避环,当作没找到。
+   */
+  function sanePoint(x: number, y: number): boolean {
+    const lim = limit();
+    return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x <= lim && y <= lim;
+  }
+
+  function rejectBadTarget(a: Agent, id: unknown, nowMs: number): null {
+    stats.badPortOutputs++;
+    if (typeof id === 'string' && id.length > 0) addAvoid(a, id, nowMs);
+    return null;
+  }
+
+  function findResource(
+    a: Agent,
+    maxDist: number,
+    exclude: readonly string[],
+    nowMs: number,
+  ): { resourceId: string; x: number; y: number } | null {
+    const raw: unknown = port.nearestResource(a.x, a.y, maxDist, exclude);
+    if (raw === null) return null;
+    if (
+      isRecord(raw) && typeof raw.resourceId === 'string' && typeof raw.x === 'number' && typeof raw.y === 'number' &&
+      sanePoint(raw.x, raw.y) && Math.hypot(raw.x - a.x, raw.y - a.y) <= maxDist + 1e-6
+    ) {
+      return { resourceId: raw.resourceId, x: raw.x, y: raw.y };
+    }
+    return rejectBadTarget(a, isRecord(raw) ? raw.resourceId : undefined, nowMs);
+  }
+
+  function findMob(
+    a: Agent,
+    maxDist: number,
+    exclude: readonly string[] | undefined,
+    nowMs: number,
+  ): { mobKey: string; x: number; y: number; level: number } | null {
+    const raw: unknown = port.nearestMob(a.x, a.y, maxDist, exclude);
+    if (raw === null) return null;
+    if (
+      isRecord(raw) && typeof raw.mobKey === 'string' && typeof raw.x === 'number' && typeof raw.y === 'number' &&
+      typeof raw.level === 'number' && Number.isFinite(raw.level) &&
+      sanePoint(raw.x, raw.y) && Math.hypot(raw.x - a.x, raw.y - a.y) <= maxDist + 1e-6
+    ) {
+      return { mobKey: raw.mobKey, x: raw.x, y: raw.y, level: raw.level };
+    }
+    return rejectBadTarget(a, isRecord(raw) ? raw.mobKey : undefined, nowMs);
+  }
+
+  /** 动世界 / 动库存之前确认它还活着:已归档(行没了)或 RETIRED ⇒ 退出模拟,调用方立刻放弃本次动作。 */
+  function alive(a: Agent): boolean {
+    if (a.gone) return false;
+    const row = store.getNpc(a.npcId);
+    if (row === null || row.stage === 'RETIRED') {
+      a.gone = true;
+      return false;
+    }
+    return true;
+  }
+
+  /* ── 加载 / 写回 ── */
+  function brainOf(a: Agent): NpcBrainState {
+    return {
+      v: 1, x: r2(a.x), y: r2(a.y), homeX: r2(a.homeX), homeY: r2(a.homeY),
+      hp: r2(clamp01(a.hp)), hunger: r2(clamp01(a.hunger)), energy: r2(clamp01(a.energy)), social: r2(clamp01(a.social)),
+      behavior: a.behavior,
+    };
+  }
+
+  function agentFromRow(row: NpcRow, nowMs: number, prev: Agent | undefined): Agent {
+    const brain = readBrain(row.state);
+    const c = port.townCenter();
+    // 懒初始化:孩子由繁衍车道落库,`state` 里只有 `breed`;位置取镇心附近的确定性散点
+    const spot = scatterAround(row.npcId, c.x, c.y, Math.max(1, port.townRadius() * 0.5));
+    const b: NpcBrainState = brain ?? {
+      v: 1, x: r2(spot.x), y: r2(spot.y), homeX: r2(spot.x), homeY: r2(spot.y),
+      hp: 1, hunger: 0.3, energy: 0.9, social: 0.3, behavior: 'PATROL',
+    };
+    const lim = limit();
+    const keep = prev !== undefined;
+    const x = Math.min(Math.max(b.x, 0.5), lim - 0.5);
+    const y = Math.min(Math.max(b.y, 0.5), lim - 0.5);
+    return {
+      npcId: row.npcId, name: row.name, stage: row.stage,
+      level: Math.max(1, row.level), xp: Math.max(0, row.xp), classes: { ...row.classes },
+      pendingXp: 0, pendingClassXp: {},
+      x, y, homeX: b.homeX, homeY: b.homeY,
+      hp: b.hp, hunger: b.hunger, energy: b.energy, social: b.social,
+      behavior: keep ? prev.behavior : b.behavior,
+      behaviorSinceMs: keep ? prev.behaviorSinceMs : nowMs - NPC_MIN_DWELL_MS,
+      lastThinkMs: nowMs - 1e9,
+      target: null, done: false,
+      waitUntilMs: 0, stuckTicks: 0, stallTicks: 0, bestDist: Infinity, avoid: keep ? prev.avoid : [],
+      mode: 'NEAR', lastSummaryMs: nowMs, workAccumMs: 0,
+      lastPersistMs: nowMs, persistedX: x, persistedY: y, levelUpDirty: false, gone: false,
+    };
+  }
+
+  /**
+   * 写回:重读最新行,把待写回经验增量叠加上去,只替换 `state.brain`(再在其内部合并一层,
+   * 别人往 brain 里加的键也保留)。行不在了或已 RETIRED ⇒ 本 NPC 退出模拟,不写。
+   */
+  function persist(a: Agent, nowMs: number): void {
+    const latest = store.getNpc(a.npcId);
+    if (latest === null || latest.stage === 'RETIRED') {
+      a.gone = true;
+      return;
+    }
+    let level = latest.level;
+    let xp = latest.xp;
+    if (a.pendingXp > 0) {
+      const r = applyNpcXp(level, xp, a.pendingXp);
+      level = r.level;
+      xp = r.xp;
+    }
+    let classes: NpcClasses = latest.classes;
+    for (const id of NPC_CLASS_IDS) {
+      const g = a.pendingClassXp[id];
+      if (g !== undefined && g > 0) classes = accrueClassXp(classes, id, g);
+    }
+    const prevBrain = isRecord(latest.state.brain) ? latest.state.brain : {};
+    store.upsertNpc({
+      ...latest,
+      level,
+      xp,
+      classes,
+      state: { ...latest.state, brain: { ...prevBrain, ...brainOf(a) } },
+    });
+    a.level = level;
+    a.xp = xp;
+    a.classes = classes;
+    a.stage = latest.stage;
+    a.pendingXp = 0;
+    a.pendingClassXp = {};
+    a.lastPersistMs = nowMs;
+    a.persistedX = a.x;
+    a.persistedY = a.y;
+    a.levelUpDirty = false;
+    stats.persists++;
+  }
+
+  function maybePersist(a: Agent, nowMs: number): void {
+    const since = nowMs - a.lastPersistMs;
+    if (
+      a.levelUpDirty ||
+      since >= NPC_PERSIST_INTERVAL_MS ||
+      (since >= NPC_PERSIST_MIN_GAP_MS && Math.hypot(a.x - a.persistedX, a.y - a.persistedY) >= NPC_PERSIST_DRIFT)
+    ) {
+      persist(a, nowMs);
+    }
+  }
+
+  /* ── 移动:不出图、不进 blocked 格、不斜穿两个被堵的角 ── */
+  function canEnter(fx: number, fy: number, nx: number, ny: number): boolean {
+    const lim = limit();
+    if (nx < 0.5 || ny < 0.5 || nx > lim - 0.5 || ny > lim - 0.5) return false;
+    const cx = Math.floor(nx), cy = Math.floor(ny);
+    const ox = Math.floor(fx), oy = Math.floor(fy);
+    if (cx === ox && cy === oy) return true;
+    if (port.blocked(cx, cy)) return false;
+    if (cx !== ox && cy !== oy && (port.blocked(cx, oy) || port.blocked(ox, cy))) return false;
+    return true;
+  }
+
+  /** 朝目标走一步:直行 → 轴向滑动 → 垂直侧移;全被堵 ⇒ STUCK。不做 A*:逐步贪心 + 超时放弃。 */
+  function moveToward(a: Agent, tx: number, ty: number, step: number, eps: number): 'ARRIVED' | 'MOVED' | 'STUCK' {
+    const dx = tx - a.x, dy = ty - a.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= eps) return 'ARRIVED';
+    const s = Math.min(step, dist);
+    const ux = dx / dist, uy = dy / dist;
+    const cands: [number, number][] = [[ux, uy]];
+    if (Math.abs(ux) > 1e-6) cands.push([Math.sign(ux), 0]);
+    if (Math.abs(uy) > 1e-6) cands.push([0, Math.sign(uy)]);
+    cands.push([-uy, ux], [uy, -ux]);
+    for (const [cx, cy] of cands) {
+      const nx = a.x + cx * s, ny = a.y + cy * s;
+      if (!canEnter(a.x, a.y, nx, ny)) continue;
+      if (a.stage === 'CHILD' && Math.hypot(nx - a.homeX, ny - a.homeY) > NPC_CHILD_HOME_RADIUS) continue;
+      a.x = nx;
+      a.y = ny;
+      a.stuckTicks = 0;
+      return 'MOVED';
+    }
+    a.stuckTicks++;
+    return 'STUCK';
+  }
+
+  function setTarget(a: Agent, t: Target): void {
+    a.target = t;
+    a.stuckTicks = 0;
+    a.stallTicks = 0;
+    a.bestDist = Infinity;
+  }
+
+  /**
+   * 带放弃条件的赶路:堵死(STUCK)或沿墙打转(一直在动却离目标没更近)超过上限就放弃,
+   * 并把有引用的目标记进回避环 —— 否则贪心寻路会在够不着的资源点前耗到行为超时。
+   */
+  function approach(a: Agent, t: Target, step: number, eps: number, nowMs: number): 'ARRIVED' | 'MOVING' | 'GAVE_UP' {
+    const r = moveToward(a, t.x, t.y, step, eps);
+    if (r === 'ARRIVED') return 'ARRIVED';
+    if (r === 'MOVED') {
+      const d = Math.hypot(t.x - a.x, t.y - a.y);
+      if (d < a.bestDist - 0.25) {
+        a.bestDist = d;
+        a.stallTicks = 0;
+      } else {
+        a.stallTicks++;
+      }
+    }
+    if (a.stuckTicks >= NPC_STUCK_TICKS || a.stallTicks >= NPC_STALL_TICKS) {
+      if (t.refId !== null) addAvoid(a, t.refId, nowMs);
+      a.target = null;
+      a.done = true;
+      return 'GAVE_UP';
+    }
+    return 'MOVING';
+  }
+
+  function pickPatrolTarget(a: Agent, rng: () => number): Target {
+    const radius = a.stage === 'CHILD' ? NPC_CHILD_HOME_RADIUS - 1 : NPC_PATROL_RADIUS;
+    const ang = rng() * Math.PI * 2;
+    const r = Math.sqrt(rng()) * radius;
+    const lim = limit();
+    return {
+      x: Math.min(Math.max(a.homeX + Math.cos(ang) * r, 0.5), lim - 0.5),
+      y: Math.min(Math.max(a.homeY + Math.sin(ang) * r, 0.5), lim - 0.5),
+      refId: null,
+    };
+  }
+
+  /**
+   * 休息点:已经身在镇子安全区里就原地歇(返回 null)—— 刚从强敌那儿逃进镇子的 NPC 不能转身走回家
+   * (家可能就在强敌脚边);否则回家歇(设计文档「回民居休息」)。
+   * 不让家在镇外的 NPC 长途跋涉进镇里歇:世界里没有魔物主动袭击 NPC,跋涉只会让它离开自己的地盘,
+   * 并被白白降级成摘要模拟(判据 FND209-13 的近处组钉住)。
+   */
+  function restSite(a: Agent): Target | null {
+    if (inTown(a.x, a.y)) return null;
+    return { x: a.homeX, y: a.homeY, refId: null };
+  }
+
+  /**
+   * 离拴绳边缘还剩多少格(≥ 0)。把它当作查询半径,端口返回的目标就必然落在绳内
+   * (目标离 NPC ≤ reach ⇒ 离家 ≤ 离家距离 + reach = 拴绳),不必靠回避环兜底。
+   */
+  function leashReach(a: Agent): number {
+    const leash = a.stage === 'CHILD' ? NPC_CHILD_HOME_RADIUS - 1 : NPC_WORK_LEASH;
+    return Math.max(0, leash - Math.hypot(a.x - a.homeX, a.y - a.homeY));
+  }
+
+  /* ── 需求衰减(近处每 tick)── */
+  function decayNeeds(a: Agent, dtSec: number): void {
+    a.hunger = clamp01(a.hunger + dtSec / 1800);
+    a.energy = clamp01(a.energy - dtSec / 2400);
+    a.social = clamp01(a.social + dtSec / 1200);
+    if (a.hunger >= 1) a.hp = Math.max(NPC_HP_FLOOR, a.hp - dtSec / 900);
+  }
+
+  /* ── 物品进出:全部走存储口径,且只有这几个口子 ── */
+
+  /** 端口交付的物品入库:非法叠拒收并计数(坏数据不进库存);成功返回 true。 */
+  function receive(a: Agent, s: ItemStack, ledger: Record<number, number>): boolean {
+    if (!isStack(s)) {
+      stats.badPortOutputs++;
+      return false;
+    }
+    store.adjustNpcItem(a.npcId, s.itemId, s.count);
+    bump(ledger, s.itemId, s.count);
+    return true;
+  }
+
+  /** 吃一件库存里回复量最大的食物(同值取 itemId 小者);返回回复量,没得吃 ⇒ 0。 */
+  function eatOne(a: Agent): number {
+    let bestId = -1;
+    let bestV = 0;
+    for (const s of store.npcItems(a.npcId)) {
+      const v = foodOf(s.itemId);
+      if (v > bestV) {
+        bestV = v;
+        bestId = s.itemId;
+      }
+    }
+    if (bestId < 0) return 0;
+    store.adjustNpcItem(a.npcId, bestId, -1);
+    bump(stats.eaten, bestId, 1);
+    stats.meals++;
+    a.hunger = clamp01(a.hunger - bestV);
+    a.hp = clamp01(a.hp + bestV * 0.1);
+    return bestV;
+  }
+
+  function pickRecipe(npcId: string): NpcRecipe | null {
+    const recipes = port.recipes();
+    if (recipes.length === 0) return null;
+    const stock = new Map<number, number>();
+    for (const s of store.npcItems(npcId)) stock.set(s.itemId, s.count);
+    let best: NpcRecipe | null = null;
+    for (const r of recipes) {
+      if (!validRecipe(r)) continue;
+      let ok = true;
+      for (const [id, need] of mergeStacks(r.inputs)) if ((stock.get(id) ?? 0) < need) ok = false;
+      if (ok && (best === null || cmpStr(r.recipeId, best.recipeId) < 0)) best = r;
+    }
+    return best;
+  }
+
+  /**
+   * 合成:先扣输入、再加输出,任一步抛错就把已生效的变更反向冲掉再重抛 ——
+   * 没有 `atomic` 可用(不可嵌套),所以「要么全成、要么库存原样」由这里自己保证。
+   */
+  function craftNow(a: Agent, nowMs: number): void {
+    const recipe = pickRecipe(a.npcId);
+    if (recipe === null) return;
+    const applied: { itemId: number; delta: number }[] = [];
+    try {
+      for (const [itemId, n] of mergeStacks(recipe.inputs)) {
+        store.adjustNpcItem(a.npcId, itemId, -n);
+        applied.push({ itemId, delta: -n });
+      }
+      for (const [itemId, n] of mergeStacks(recipe.outputs)) {
+        store.adjustNpcItem(a.npcId, itemId, n);
+        applied.push({ itemId, delta: n });
+      }
+    } catch (e) {
+      for (let i = applied.length - 1; i >= 0; i--) {
+        const u = applied[i]!;
+        store.adjustNpcItem(a.npcId, u.itemId, -u.delta);
+      }
+      throw e;
+    }
+    stats.crafts++;
+    bump(stats.craftRuns, recipe.recipeId, 1);
+    grantXp(a, NPC_CRAFT_XP, recipe.classId ?? 'BLACKSMITH', nowMs);
+  }
+
+  /* ── 决策 ── */
+  function think(a: Agent, nowMs: number): void {
+    a.lastThinkMs = nowMs;
+    pruneAvoid(a, nowMs);
+    const child = a.stage === 'CHILD';
+    const exclude = a.avoid.map((e) => e.id);
+    let total = 0;
+    let edible = false;
+    for (const s of store.npcItems(a.npcId)) {
+      total += s.count;
+      if (!edible && foodOf(s.itemId) > 0) edible = true;
+    }
+    const needs = needsOf(a, total);
+
+    // 威胁:只有「镇外 + 血量低于逃跑线」的非孩子才值得多问一次世界。
+    // 已经在逃就一路逃进镇里:跑出强敌的探测范围后威胁会「消失」,这时收手的 NPC 会掉头回去干活、再撞上它
+    let threatened = false;
+    if (!child && a.hp < NPC_FLEE_HP_RATIO && !inTown(a.x, a.y)) {
+      if (a.behavior === 'FLEE') {
+        threatened = true;
+      } else {
+        const m = findMob(a, NPC_THREAT_RANGE, undefined, nowMs);
+        threatened = m !== null && m.level - a.level >= NPC_FLEE_LEVEL_GAP;
+      }
+    }
+
+    // 狩猎 / 采集目标都在拴绳之内(孩子 = 家附近 11 格,不狩猎、不远采);查询半径取「离绳边缘的余量」
+    const reach = leashReach(a);
+
+    // 狩猎目标:不在镇子安全区内、不比自己强太多;不合格的记进回避环,下次问世界会跳过它
+    let huntTarget: Target | null = null;
+    if (!child && a.hp >= NPC_HUNT_MIN_HP && reach >= NPC_MIN_REACH) {
+      const m = findMob(a, Math.min(NPC_HUNT_RANGE, reach), exclude, nowMs);
+      if (m !== null) {
+        if (inTown(m.x, m.y) || m.level - a.level > NPC_HUNT_MAX_LEVEL_GAP) addAvoid(a, m.mobKey, nowMs);
+        else huntTarget = { x: m.x, y: m.y, refId: m.mobKey };
+      }
+    }
+
+    let gatherTarget: Target | null = null;
+    if (reach >= NPC_MIN_REACH) {
+      const res = findResource(a, Math.min(child ? NPC_CHILD_HOME_RADIUS : NPC_GATHER_RANGE, reach), exclude, nowMs);
+      if (res !== null) gatherTarget = { x: res.x, y: res.y, refId: res.resourceId };
+    }
+
+    const recipe = child ? null : pickRecipe(a.npcId);
+
+    let socialTarget: Target | null = null;
+    let nearest = Infinity;
+    for (const p of playerSnap) {
+      const d = Math.hypot(p.x - a.x, p.y - a.y);
+      if (d > NPC_SOCIAL_RANGE || d >= nearest) continue;
+      if (child && Math.hypot(p.x - a.homeX, p.y - a.homeY) > NPC_CHILD_HOME_RADIUS) continue;
+      nearest = d;
+      socialTarget = { x: p.x, y: p.y, refId: p.id };
+    }
+
+    const pc = primaryClass(a.classes);
+    const scores = scoreBehaviors(needs, {
+      stage: a.stage,
+      threatened,
+      canEat: edible,
+      canGather: gatherTarget !== null,
+      canHunt: huntTarget !== null,
+      canCraft: recipe !== null,
+      canSocial: socialTarget !== null,
+      combatBias: pc === 'SWORDSMAN' || pc === 'MAGE',
+    });
+    const best = chooseBehavior(scores, a.behavior, NPC_STICKINESS) ?? 'PATROL';
+
+    if (best !== a.behavior) {
+      // 紧急逃跑不受最短停留约束;其它切换必须停留满 NPC_MIN_DWELL_MS
+      if (best !== 'FLEE' && nowMs - a.behaviorSinceMs < NPC_MIN_DWELL_MS) return;
+      a.behavior = best;
+      a.behaviorSinceMs = nowMs;
+      a.waitUntilMs = 0;
+      a.target = null;
+      a.done = false;
+      stats.behaviorSwitches++;
+    } else if (a.done) {
+      a.target = null;
+      a.done = false;
+    }
+
+    if (a.target !== null) return;
+    switch (best) {
+      case 'GATHER':
+        if (gatherTarget !== null) setTarget(a, gatherTarget);
+        break;
+      case 'HUNT':
+        if (huntTarget !== null) setTarget(a, huntTarget);
+        break;
+      case 'FLEE': {
+        const c = port.townCenter();
+        setTarget(a, { x: c.x, y: c.y, refId: null });
+        break;
+      }
+      case 'REST': {
+        const site = restSite(a);
+        if (site !== null) setTarget(a, site);
+        break;
+      }
+      case 'CRAFT':
+        setTarget(a, { x: a.homeX, y: a.homeY, refId: null });
+        break;
+      case 'SOCIAL':
+        if (socialTarget !== null) setTarget(a, socialTarget);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /* ── 行为执行 ── */
+  function actGather(a: Agent, nowMs: number): void {
+    if (a.target === null || a.target.refId === null) {
+      a.done = true;
+      return;
+    }
+    const t = a.target;
+    const r = approach(a, t, NPC_WALK_STEP, NPC_ARRIVE_EPS, nowMs);
+    if (r !== 'ARRIVED') return;
+    a.target = null;
+    a.done = true;
+    a.waitUntilMs = nowMs + NPC_GATHER_PAUSE_MS;
+    if (!alive(a)) return;
+    const got = port.harvest(t.refId!);
+    if (got === null) {
+      addAvoid(a, t.refId!, nowMs);
+      return;
+    }
+    if (receive(a, got, stats.harvested)) {
+      stats.harvests++;
+      grantXp(a, NPC_GATHER_XP, 'RANGER', nowMs);
+    }
+  }
+
+  function actHunt(a: Agent, nowMs: number): void {
+    if (a.target === null || a.target.refId === null) {
+      a.done = true;
+      return;
+    }
+    const key = a.target.refId;
+    const r = approach(a, a.target, NPC_WALK_STEP, NPC_HUNT_REACH, nowMs);
+    if (r !== 'ARRIVED') return;
+    a.target = null;
+    a.done = true;
+    a.waitUntilMs = nowMs + NPC_HUNT_PAUSE_MS;
+    if (!alive(a)) return;
+    // 交手前复核:怪可能已走进安全区、已被别人打死、已不是当初那只
+    const m = findMob(a, NPC_HUNT_REACH + 1.5, undefined, nowMs);
+    if (m === null || m.mobKey !== key || inTown(m.x, m.y) || m.level - a.level > NPC_HUNT_MAX_LEVEL_GAP) {
+      addAvoid(a, key, nowMs);
+      return;
+    }
+    // 战斗结算的每个字段都当作不可信输入:非法的拒收并计数,合法的照常入账(坏掉的字段不拖累好的)
+    const raw: unknown = port.hunt(key, a.level, clamp01(a.hp));
+    stats.hunts++;
+    if (!isRecord(raw)) {
+      stats.badPortOutputs++;
+      return;
+    }
+    const hpLoss = raw.hpLossRatio;
+    if (typeof hpLoss === 'number' && Number.isFinite(hpLoss)) a.hp = Math.max(NPC_HP_FLOOR, clamp01(a.hp - Math.max(0, hpLoss)));
+    else stats.badPortOutputs++;
+    if (raw.won !== true) return;
+    stats.huntWins++;
+    if (Array.isArray(raw.drops)) for (const d of raw.drops) receive(a, d, stats.dropped);
+    else stats.badPortOutputs++;
+    const xp = raw.xp;
+    if (typeof xp === 'number' && Number.isSafeInteger(xp) && xp >= 0) {
+      if (xp > 0) grantXp(a, xp, 'SWORDSMAN', nowMs);
+    } else {
+      stats.badPortOutputs++;
+    }
+  }
+
+  function actFlee(a: Agent, nowMs: number): void {
+    if (inTown(a.x, a.y)) {
+      a.target = null;
+      a.done = true;
+      return;
+    }
+    if (a.target === null) {
+      const c = port.townCenter();
+      setTarget(a, { x: c.x, y: c.y, refId: null });
+    }
+    const r = approach(a, a.target!, NPC_RUN_STEP, NPC_ARRIVE_EPS, nowMs);
+    if (r === 'ARRIVED') {
+      a.target = null;
+      a.done = true;
+    }
+  }
+
+  function actRest(a: Agent, nowMs: number): void {
+    if (a.target !== null) {
+      const r = approach(a, a.target, NPC_WALK_STEP, 1.2, nowMs);
+      if (r === 'ARRIVED') a.target = null;
+      return;
+    }
+    const dt = NPC_TICK_MS / 1000;
+    a.energy = clamp01(a.energy + dt / 40);
+    a.hp = clamp01(a.hp + dt / 90);
+    if (a.energy >= 0.95 && a.hp >= 0.9) a.done = true;
+  }
+
+  function actEat(a: Agent, nowMs: number): void {
+    if (!alive(a)) return;
+    if (a.hunger < NPC_FULL_HUNGER || eatOne(a) === 0) {
+      a.done = true;
+      return;
+    }
+    a.waitUntilMs = nowMs + NPC_EAT_GAP_MS;
+  }
+
+  function actCraft(a: Agent, nowMs: number): void {
+    if (a.target !== null) {
+      if (approach(a, a.target, NPC_WALK_STEP, 1.5, nowMs) === 'ARRIVED') {
+        a.target = null;
+        a.waitUntilMs = nowMs + NPC_CRAFT_WORK_MS;
+      }
+      return;
+    }
+    a.done = true;
+    if (alive(a)) craftNow(a, nowMs);
+  }
+
+  function actSocial(a: Agent): void {
+    if (a.target === null || a.target.refId === null) {
+      a.done = true;
+      return;
+    }
+    const p = playerSnap.find((q) => q.id === a.target!.refId);
+    if (p === undefined) {
+      a.target = null;
+      a.done = true;
+      return;
+    }
+    a.target.x = p.x;
+    a.target.y = p.y;
+    const r = moveToward(a, p.x, p.y, NPC_WALK_STEP, 2.5);
+    if (r === 'STUCK' && a.stuckTicks >= NPC_STUCK_TICKS) {
+      a.target = null;
+      a.done = true;
+      return;
+    }
+    if (r === 'ARRIVED') {
+      a.social = clamp01(a.social - NPC_TICK_MS / 1000 / 10);
+      if (a.social < 0.2) {
+        a.target = null;
+        a.done = true;
+      }
+    }
+  }
+
+  function act(a: Agent, nowMs: number, rng: () => number): void {
+    if (a.done || nowMs < a.waitUntilMs) return;
+    switch (a.behavior) {
+      case 'PATROL': {
+        if (a.target === null) setTarget(a, pickPatrolTarget(a, rng));
+        const r = approach(a, a.target!, NPC_WALK_STEP, NPC_ARRIVE_EPS, nowMs);
+        if (r === 'ARRIVED') {
+          a.target = null;
+          a.waitUntilMs = nowMs + 1000 + Math.floor(rng() * 2000);
+          a.done = true;
+        }
+        return;
+      }
+      case 'GATHER': return actGather(a, nowMs);
+      case 'HUNT': return actHunt(a, nowMs);
+      case 'FLEE': return actFlee(a, nowMs);
+      case 'REST': return actRest(a, nowMs);
+      case 'EAT': return actEat(a, nowMs);
+      case 'CRAFT': return actCraft(a, nowMs);
+      case 'SOCIAL': return actSocial(a);
+    }
+  }
+
+  function nearStep(a: Agent, nowMs: number, rng: () => number): void {
+    stats.nearSteps++;
+    decayNeeds(a, NPC_TICK_MS / 1000);
+    const sinceThink = nowMs - a.lastThinkMs;
+    const interval = a.hp < NPC_FLEE_HP_RATIO ? NPC_THINK_MS : NPC_MIN_DWELL_MS;
+    if (sinceThink >= NPC_THINK_MS && (a.done || sinceThink >= interval)) think(a, nowMs);
+    if (nowMs - a.behaviorSinceMs > NPC_BEHAVIOR_TIMEOUT_MS) {
+      a.behaviorSinceMs = nowMs;
+      a.target = null;
+      a.done = true;
+    }
+    act(a, nowMs, rng);
+  }
+
+  /**
+   * 摘要模拟(离所有玩家很远):不寻路、不决策,只推进饥饿 / 社交结算,并按「在岗时间」
+   * 走真实端口采集 —— 资源点照样被消耗,物品照样只来自端口。孩子不远采:资源必须在家附近。
+   */
+  function summaryStep(a: Agent, nowMs: number): void {
+    stats.farSteps++;
+    const dt = (nowMs - a.lastSummaryMs) / 1000;
+    a.lastSummaryMs = nowMs;
+    a.hunger = clamp01(a.hunger + dt / 1800);
+    a.social = clamp01(a.social + dt / 1200);
+    if (a.hunger >= 1) a.hp = Math.max(NPC_HP_FLOOR, a.hp - dt / 900);
+    if (a.hunger >= 0.5) {
+      if (!alive(a)) return;
+      for (let i = 0; i < NPC_SUMMARY_MAX_MEALS && a.hunger >= NPC_FULL_HUNGER; i++) {
+        if (eatOne(a) === 0) break;
+      }
+    }
+    a.workAccumMs += dt * 1000;
+    if (a.workAccumMs < NPC_SUMMARY_WORK_MS) return;
+    a.workAccumMs = 0;
+    pruneAvoid(a, nowMs);
+    const reach = leashReach(a);
+    if (reach < NPC_MIN_REACH) return;
+    const res = findResource(
+      a, Math.min(a.stage === 'CHILD' ? NPC_CHILD_HOME_RADIUS : NPC_GATHER_RANGE, reach), a.avoid.map((e) => e.id), nowMs,
+    );
+    if (res === null) return;
+    if (!alive(a)) return;
+    const got = port.harvest(res.resourceId);
+    if (got === null) {
+      addAvoid(a, res.resourceId, nowMs);
+      return;
+    }
+    if (receive(a, got, stats.harvested)) {
+      stats.harvests++;
+      stats.farHarvests++;
+      grantXp(a, NPC_GATHER_XP, 'RANGER', nowMs);
+    }
+  }
+
+  function classify(nowMs: number): void {
+    playerSnap = [];
+    for (const p of port.players()) {
+      if (Number.isFinite(p.x) && Number.isFinite(p.y)) playerSnap.push({ id: p.id, x: p.x, y: p.y });
+      else stats.badPortOutputs++;
+    }
+    for (const a of agents) {
+      let d = Infinity;
+      for (const p of playerSnap) d = Math.min(d, Math.hypot(p.x - a.x, p.y - a.y));
+      const mode = d > LIVING_NPC_FAR_DISTANCE ? 'FAR' : 'NEAR';
+      if (mode !== a.mode) {
+        a.mode = mode;
+        a.target = null;
+        a.done = true;
+        a.waitUntilMs = 0;
+        a.lastSummaryMs = nowMs;
+      }
+    }
+  }
+
+  function view(a: Agent): NpcAgentView {
+    return {
+      npcId: a.npcId, stage: a.stage, level: a.level, x: a.x, y: a.y, homeX: a.homeX, homeY: a.homeY,
+      behavior: a.behavior, mode: a.mode, needs: needsOf(a, invTotalOf(a.npcId)),
+    };
+  }
+
+  return {
+    load(room: string, nowMs: number): NpcLoadReport {
+      for (const a of agents) persist(a, nowMs);
+      const prev = new Map(agents.filter((a) => !a.gone).map((a) => [a.npcId, a]));
+      const active: NpcRow[] = [];
+      let retired = 0;
+      for (const r of store.listNpcs(room)) {
+        if (r.stage === 'RETIRED') retired++;
+        else active.push(r);
+      }
+      active.sort((p, q) => cmpStr(p.npcId, q.npcId));
+      const take = active.slice(0, LIVING_NPC_MAX_ACTIVE);
+      const blockedIds = active.slice(LIVING_NPC_MAX_ACTIVE).map((r) => r.npcId);
+      roomId = room;
+      agents = take.map((r) => agentFromRow(r, nowMs, prev.get(r.npcId)));
+      lodAtTick = -1;
+      return { roomId, loaded: agents.length, blocked: blockedIds.length, blockedIds, retired };
+    },
+
+    tick(nowMs: number, rng: () => number): void {
+      if (!Number.isFinite(nowMs)) throw new RangeError(`nowMs 必须是有限数,实得 ${nowMs}`);
+      stats.ticks++;
+      if (lodAtTick < 0 || stats.ticks - lodAtTick >= NPC_LOD_RECHECK_TICKS) {
+        classify(nowMs);
+        lodAtTick = stats.ticks;
+      }
+      const farPeriodMs = 1000 / LIVING_NPC_FAR_RATE_HZ;
+      for (const a of agents) {
+        if (a.gone) continue;
+        if (a.mode === 'NEAR') nearStep(a, nowMs, rng);
+        else if (nowMs - a.lastSummaryMs >= farPeriodMs) summaryStep(a, nowMs);
+        if (!a.gone) maybePersist(a, nowMs);
+      }
+      if (agents.some((a) => a.gone)) agents = agents.filter((a) => !a.gone);
+    },
+
+    flush(nowMs: number): void {
+      for (const a of agents) persist(a, nowMs);
+      agents = agents.filter((a) => !a.gone);
+    },
+
+    agentViews(): NpcAgentView[] {
+      return agents.map(view);
+    },
+
+    stats(): NpcSimStats {
+      return stats;
+    },
+
+    drainEvents(): NpcSimEvent[] {
+      const out = events;
+      events = [];
+      return out;
+    },
+
+    internalSizes() {
+      return { agents: agents.length, events: events.length, maxAvoid: agents.reduce((m, a) => Math.max(m, a.avoid.length), 0) };
+    },
+
+    stateHash(): string {
+      let s = '';
+      for (const a of agents) {
+        s += `${a.npcId}|${a.stage}|${a.level}|${a.xp}|${r2(a.x)}|${r2(a.y)}|${r2(a.hp)}|${r2(a.hunger)}|${r2(a.energy)}|${r2(a.social)}|${a.behavior}|${a.mode};`;
+      }
+      return fnv1a(s).toString(16).padStart(8, '0');
+    },
+  };
+}
+
+/* ═════════════════════ 名册播种 ═════════════════════ */
+
+/**
+ * 名册 id → 职业。静态名册(`NpcDef`)没有独立的「角色」字段,稳定的角色键就是 id
+ * (`npc_smith`、`npc_miner` …);表里没有的 id 用 id 哈希确定性散列到六个职业,新增名册条目不会漏。
+ */
+const ROSTER_CLASS: Readonly<Record<string, NpcClassId>> = {
+  npc_alchemist: 'ALCHEMIST', npc_baker: 'ALCHEMIST', npc_cook: 'ALCHEMIST', npc_innkeeper: 'ALCHEMIST',
+  npc_carpenter: 'BLACKSMITH', npc_miner: 'BLACKSMITH', npc_smith: 'BLACKSMITH',
+  npc_hermit: 'MAGE', npc_miko: 'MAGE',
+  npc_caravan: 'RANGER', npc_farmer: 'RANGER', npc_fisher: 'RANGER', npc_tamer: 'RANGER',
+  npc_geologist: 'SCHOLAR', npc_mayor: 'SCHOLAR', npc_merchant: 'SCHOLAR', npc_scholar: 'SCHOLAR',
+  npc_captain: 'SWORDSMAN', npc_ruins_guard: 'SWORDSMAN',
+};
+
+export function rosterClassOf(npcId: string): NpcClassId {
+  return ROSTER_CLASS[npcId] ?? NPC_CLASS_IDS[fnv1a(npcId) % NPC_CLASS_IDS.length]!;
+}
+
+/** 名册 NPC 的初始等级区间:Lv.5–8,比新手玩家略强、远低于玩家软帽 30。 */
+const NPC_SEED_LEVEL_MIN = 5;
+const NPC_SEED_LEVEL_SPAN = 4;
+
+export interface NpcSeedReport {
+  created: string[];
+  skipped: string[];
+  /** 本次实际发放的出生物资合计(判据用它做库存对账的起点)。 */
+  issued: ItemStack[];
+}
+
+/**
+ * 把静态名册落成初始 `NpcRow`(幂等:已有行不覆盖,也不会重复发放出生物资)。
+ * 已在家谱表里的 id(退隐 / 殁世)同样跳过:`upsertNpc` 不看家谱表,重播种会把已归档的 NPC 写活。
+ * 出生物资只来自调用方注入的 `starterKitOf`(世界生态预算);内核里不写死任何物品。
+ * 先校验整份物资(回调拿到的是尚未入库的行),再写行、再发物资:校验失败什么都不留;
+ * 写行之后才失败的后果是「少发」而不是「重复发」(重跑时该行已在 ⇒ 跳过),宁可欠发也不让重跑刷物。
+ * 初始职业经验 = 该等级的累计总经验,于是「主职业」从第一天就确定。
+ */
+export function seedNpcsFromDefs(
+  store: LivingWorldStore,
+  defs: readonly NpcDef[],
+  room: string,
+  rng: () => number,
+  starterKitOf: (def: NpcDef, row: NpcRow) => readonly ItemStack[],
+): NpcSeedReport {
+  const created: string[] = [];
+  const skipped: string[] = [];
+  const issued = new Map<number, number>();
+  for (const def of defs) {
+    if (store.getNpc(def.id) !== null || store.getGenealogy(def.id) !== null) {
+      skipped.push(def.id);
+      continue;
+    }
+    const level = NPC_SEED_LEVEL_MIN + Math.floor(rng() * NPC_SEED_LEVEL_SPAN);
+    const x = r2(def.home.x + 0.5), y = r2(def.home.y + 0.5);
+    const brain: NpcBrainState = {
+      v: 1, x, y, homeX: x, homeY: y,
+      hp: 1, hunger: r2(0.1 + rng() * 0.3), energy: r2(0.7 + rng() * 0.3), social: r2(rng() * 0.4),
+      behavior: 'PATROL',
+    };
+    const row: NpcRow = {
+      npcId: def.id, roomId: room, name: def.name, stage: 'ADULT',
+      level, xp: 0,
+      classes: accrueClassXp({}, rosterClassOf(def.id), npcCumulativeXp(level)),
+      traits: [], parents: [], homeRoomId: null,
+      state: { brain },
+    };
+    // 整份物资先校验完再动存储:非法叠不会留下半截 NPC 或半份物资
+    const kit = starterKitOf(def, row);
+    for (const s of kit) {
+      if (!isStack(s)) throw new RangeError(`出生物资叠非法:${JSON.stringify(s)}`);
+    }
+    store.upsertNpc(row);
+    for (const s of kit) {
+      store.adjustNpcItem(def.id, s.itemId, s.count);
+      issued.set(s.itemId, (issued.get(s.itemId) ?? 0) + s.count);
+    }
+    created.push(def.id);
+  }
+  return {
+    created,
+    skipped,
+    issued: [...issued.entries()].sort((p, q) => p[0] - q[0]).map(([itemId, count]) => ({ itemId, count })),
+  };
+}
