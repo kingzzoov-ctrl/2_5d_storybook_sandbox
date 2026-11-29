@@ -96,7 +96,7 @@
 | **M6 有山丘与溪流** | 地形隆起/凹陷工具 + 流体下坡 + 溪流与瀑布 | 挖渠引水,水真的流到低处(已有流体场,补地形工具) | D |
 | **M7 同屏多人** | 第二个人进得来、看得见彼此、能互坑 | 两个浏览器实例互见 + 举投一个玩具 | 待定 |
 
-**进度(2026-11-28)**:M3 世界是活的 —— 按格群系已做完(`WS-FND-185`),主世界已换营地制并由宿主强制怪的地盘(H 车道,`WS-FND-201` / `218` / `219` / `220`);真浏览器取证未做 ⇒ 不关闭。M4 / M5 见 §1 的 V6 / V7。活态世界扩展(NPC 快脑 / 估值与托管 / 持久化 / 视觉 / 触屏)的车道与计划见 §5。2026-11-29:第一波 7 条车道里 6 条已合入主线(H / V / T / Q / B / D),N 快脑第二层未收工;新内核都还没接进 `world_sim`(第二波)。
+**进度(2026-11-28)**:M3 世界是活的 —— 按格群系已做完(`WS-FND-185`),主世界已换营地制并由宿主强制怪的地盘(H 车道,`WS-FND-201` / `218` / `219` / `220`);真浏览器取证未做 ⇒ 不关闭。M4 / M5 见 §1 的 V6 / V7。活态世界扩展(NPC 快脑 / 估值与托管 / 持久化 / 视觉 / 触屏)的车道与计划见 §5。2026-11-29:第一波 7 条车道已全部合入主线(H / V / T / Q / B / D / N);新内核都还没接进 `world_sim`(第二波)。
 
 **并行纪律(避免撞车)**:
 - 一条车道一个**文件所有权**,跨车道只通过**纯函数签名**对接(见各车道简报)。
@@ -146,7 +146,7 @@
 | B 繁衍 | Phase 2:受控繁衍、血脉、人口硬帽、退隐冷归档 | `server/src/npc/npc_breed.ts` | 212 / 213 |
 | D 持久化 | Phase 2 / 3:`LivingWorldStore` 的 SQLite 实现 + 七张表迁移 | `server/src/db/livingworld_{schema,sqlite_store}.ts` | 210 / 211 |
 
-**合并状态(2026-11-29)**:H / V / T / Q / B / D 六条已合入 `fix/first-minute`(合并树终检:tsc 257 与基线逐条一致,48 个相关套件退出码全 0);N 快脑第一层(`npc_progression.ts`,`WS-FND-208` 15/15)已验,第二层(`npc_sim.ts`,`WS-FND-209`)子代理仍在做。**新内核都还没有生产调用方**:`orphan-audit` 的「新增未登记的生产零引用模块」由 4 个升到 8 个(新增 `npc_breed.ts`、`livingworld_sqlite_store.ts`、`dynamic_quest.ts`、`livingworld_memory_store.ts`),接进 `world_sim` / `index.ts` 后自然消失,**不为让它绿而加白名单**。
+**合并状态(2026-11-29)**:H / V / T / Q / B / D / N 七条都已合入 `fix/first-minute`(合并树终检:tsc 257 与基线逐条一致;全量回归 223 个套件只有 8 个红,都是基线就红的,见 §5.2)。**新内核都还没有生产调用方**:`orphan-audit` 的「新增未登记的生产零引用模块」由 4 个升到 9 个(新增 `npc_sim.ts`、`npc_breed.ts`、`livingworld_sqlite_store.ts`、`dynamic_quest.ts`、`livingworld_memory_store.ts`),接进 `world_sim` / `index.ts` 后自然消失,**不为让它绿而加白名单**。
 
 三份共用、**只读**的口径文件(车道之间唯一的耦合点,要改请走主代理):`server/src/npc/livingworld_types.ts`(行与端口类型)、
 `server/src/npc/livingworld_limits.ts`(人口硬帽、LOD 常量)、`server/src/db/livingworld_memory_store.ts`(存储语义的内存参考实现;SQLite 实现必须与它逐行为一致)。
@@ -168,6 +168,8 @@
 | NPC 繁衍与退隐(B) | `node tests/WS-FND-212-npc-breed.test.ts`、`node tests/WS-FND-213-npc-retire-archive.test.ts` | 15/15、17/17;改坏验证 113 个全被抓(主代理在仓外副本重跑) |
 | 触屏合成与放置(T) | `node tests/WS-FND-216-touch-craft-panel.test.ts`、`node tests/WS-FND-217-touch-place-front.test.ts` | 18/18、11/11;改坏验证 102 个全被抓(主代理重跑,对账 93 个文件不一致 0 个);竖屏真浏览器闭环 合成 151 → 放置 151 → 读回 `objId=151` |
 | 客户端视觉(V) | `node tests/WS-FND-214-visual-sprite-fx.test.ts`、`node tests/WS-FND-215-visual-day-night.test.ts` | 23/23、13/13;改坏验证 117 个:113 个被抓,4 个已论证等价或有意不钉(子代理汇报,主代理未重跑);无头浏览器(swiftshader,非真机)取证:黄昏 R−B 由 +33.8 到 +66.6、夜晚 −15.3,脚下阴影最大变暗 −61.9 |
+| NPC 快脑内核(N) | `node tests/WS-FND-208-npc-progression.test.ts`、`node tests/WS-FND-209-npc-sim.test.ts` | 15/15、32/32(209 含 24 个 NPC 跑 1 小时的逐物品守恒对账);改坏验证 74 个全被抓(子代理一遍,主代理在 4 个独立副本里重跑一遍,工作树 sha 前后一致);24 个 NPC 近处模式单 tick 平均约 58 μs(8Hz 预算 125000 μs;Node 22 headless、tsx 转译、假世界 + 内存库,**不是真机数据**)。**还没有接线,玩家屏幕上暂时没有任何变化**,不算 V6 的推进 |
+| 全量回归 | `/root/review/.tools/full_regress.sh`(仓外:合入 N 之前的 `120759a`,并行跑 223 个套件) | 8 个红(103、112、117、143、175、58、65、90),全在上面那 13 个基线红里;在基线 `6d2b339` 上同一口径复跑:6 个与基线逐字一致,143 与 90 只是计数漂移(覆盖台账实测 2638 → 2758,孤儿模块 13 → 17),失败用例名与原因不变 |
 | 合并树终检 | `/tmp/verify_final.sh`(仓外:tsc 对账 + 48 个套件) | tsc 257 与基线逐条一致;48 个套件退出码全 0 |
 | 类型检查 | `npx tsc --noEmit -p tsconfig.json`,数 `error TS` 行 | 257,去行号后与基线逐条一致 |
 
@@ -202,3 +204,4 @@
 - **退隐保护**(B):静态名册落库后,没有托管的镇长约 14 个游戏日会按 IDLE 退隐。要给主线 / 任务 NPC 免退隐:让端口对它们返回 `nowMs`,或在 `BreedWorldPort` 加 `isProtected`。
 - **悬赏的第一波边界**(Q):好感度报酬无上限;`nextQuestId` 是 O(n);满包交付保守拒绝(建议端口加 `canSwap`);NPC 退隐时手里有已接取悬赏会抛 `ESCROW_OUTSTANDING`。没做:议价改单、玩家放弃、同时在手任务数上限、违约扣信任、`memorySummary`。车道外发现:`MAX_LEVEL=30` 在 `shared/types/entities.ts` 与 `server/src/db/repo.ts` 各有一份;全仓没有 `reqLevel`;`upsertQuest` 整行覆盖,且 `questId` 主键不含 `roomId`。
 - **触屏放置的请求构造**(T):键盘 Q 与触屏放置是两份请求构造代码(`WS-FND-217` 对拍);统一要改 `main.ts` 超过 20 行,需批准。另:服务端只拦 `station===505` 的 37 个配方,其余 230 个配方在任意位置都能合成。
+- **快脑接线时要定的**(N,`WS-FND-209`):① 写回频率:近处 NPC 约每 17 秒落一次库(`NPC_PERSIST_MIN_GAP_MS = 15000`),24 个合计约 1.1 次/秒;SQLite 写放大若不可接受就调到 30–60 秒,代价是崩溃时多丢位置。② 端口比设计文档多三处:`foodValue(itemId)`、`NpcRecipe.classId`、`nearestResource` / `nearestMob` 的可选 `exclude`(适配器必须实现 `exclude`,否则不可达目标会被反复挑中)。③ 播种用了一次只读 `store.getGenealogy`(防止重播种把已退隐的名册 NPC 写活)。④ 孩子的出生点不是床位:快脑懒初始化 `state.brain` 时取镇心附近按 id 哈希的散点。⑤ 48 格外的摘要模拟采集不做可达性判断,被围住或隔水的稀有资源点会被远处 NPC 采走,适配器要在端口里过滤。⑥ `recipes()` 无参数,所有 NPC 共用一张配方表。⑦ 职业映射靠 id 表(`NpcDef` 没有角色字段),建议在 `defs.ts` 补 `role`。⑧ NPC 在快脑里不会死(血量地板 0.05),死亡与遗产归谁(繁衍车道还是慢脑)要定。⑨ 没做:对话 / 交易 / 悬赏、独立的地面掉落物、NPC 间以物易物、A* 寻路(现为逐步贪心加回避环)。另:209 只用内存参考实现跑过,接线后要把 `createMemoryLivingWorldStore` 换成 SQLite 版重跑一遍。
