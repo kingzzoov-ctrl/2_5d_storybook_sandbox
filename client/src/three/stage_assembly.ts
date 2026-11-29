@@ -166,6 +166,16 @@ export function buildTerrainMaterial(): THREE.ShaderMaterial {
    */
   mat.uniforms.uAtlas = { value: null };
   mat.uniforms.uAtlasReady = { value: 0 };
+  /*
+   * ★ WS-FND-215:昼夜色调与雾。原始着色器不吃 three 的光与 `scene.fog`,只能自己算。
+   * `uDayOn = 0` ⇒ 着色器里这两段整个旁路,输出与接线前逐像素相同;`boot.ts` 第一次写入前它一直是 0。
+   * 同样放 uniform **对象本身**并只改 `.value`(理由见上:three 按对象身份缓存上传清单)。
+   */
+  mat.uniforms.uDayOn = { value: 0 };
+  mat.uniforms.uDayTint = { value: new THREE.Color(1, 1, 1) };
+  mat.uniforms.uFogColor = { value: new THREE.Color(1, 1, 1) };
+  mat.uniforms.uFogNear = { value: 0 };
+  mat.uniforms.uFogFar = { value: 1 };
   return mat;
 }
 
