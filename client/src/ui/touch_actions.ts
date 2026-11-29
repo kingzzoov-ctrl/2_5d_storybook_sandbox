@@ -1,0 +1,259 @@
+/**
+ * 触屏「合成 / 放置」入口的 DOM 薄壳。
+ *
+ * 手机没有 N(合成)/ Q(放在面前)键,而这两步正是主线「采集 → 合成 → 建造 → 打怪」的中间两步。
+ * 「能不能合成 / 点了发什么 / 放在哪一格」全在纯逻辑里(`craft_panel.ts` / `place_tap.ts`,
+ * node 里有判据 WS-FND-216 / 217);本文件只管:摆按钮、画面板、把手指的点击翻成那两个纯函数的调用。
+ * ⚠️ 这里不许再写一遍「能不能合成 / 能不能放」的判断 —— DOM 层多判一遍,
+ * 迟早与键盘链路、服务端漂开(面板亮着、点下去被拒)。
+ *
+ * 版式沿用 `game_hud.ts` 的写法(内联 cssText、pointerdown + stopPropagation、56px 圆钮),
+ * 新钮放在既有「采集 / 拾取」圆钮左边的第二列(同一组 bottom 值):
+ * 竖屏 390×844 与横屏 844×390 都不与既有圆钮、快捷栏、右上角触摸条相交。
+ * 面板贴左、宽度让出右侧两列按钮(≈148px),所以打开时也不盖住动作键。
+ */
+import { ACTION_KEYS, facingLabel } from '../net/action_target.ts';
+import type { HaveDetail } from '../net/have_ledger.ts';
+import { craftRows, craftSummary, craftTap, type CraftRow } from './craft_panel.ts';
+import { placeTap, type PlaceTapOutcome, type PlaceView } from './place_tap.ts';
+
+type PlaceRequest = Extract<PlaceTapOutcome, { send: true }>['request'];
+
+/** 装配根(main.ts)递进来的端口:本文件不读任何全局,也不碰会话。 */
+export interface TouchActionsPorts {
+  /** 背包明细账本的当前值;只有换了新对象才重算配方行。 */
+  have: () => HaveDetail;
+  /** 发 `CRAFT`:与键盘 N 是同一个 `ActionEntry.craft`。 */
+  craft: (input: { itemId: number; have: Record<string, number> }) => unknown;
+  /** 最近一次动作的状态行(`ActionEntry.status`:已发 / 回执 ✓ / ✗ 理由)。 */
+  status: () => string;
+  /** 放置判定所需的视图(联机态 / 本机位置 / 朝向 / 手持物)。 */
+  placeView: () => PlaceView;
+  /** 与键盘 Q 是同一个 `session.sendAction`。 */
+  sendAction: (request: PlaceRequest) => boolean;
+  /** 写进 main 的 `lastAction`(调试 HUD / 自检读它)。 */
+  say: (text: string) => void;
+}
+
+export interface TouchActions {
+  mount: (root: HTMLElement) => void;
+  /** 屏幕点是否落在本组控件上(给「UI 先于摇杆 / 攻击」的互斥判定用)。 */
+  hitAt: (x: number, y: number) => boolean;
+  /** 每个 HUD 帧调一次:背包换了才重算,没换就几乎零开销。 */
+  update: () => void;
+  dispose: () => void;
+}
+
+/** 飘字停留时长(毫秒),与 `game_hud.TOAST_MS` 同量级。 */
+const NOTICE_MS = 3500;
+
+const S_ROOT = 'position:fixed;inset:0;pointer-events:none;z-index:22;'
+  + "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans-serif;color:#fff8ec;";
+const S_CARD = 'position:absolute;background:rgba(62,39,35,.92);border:2px solid #f6d9a8;'
+  + 'border-radius:14px;box-shadow:0 3px 0 rgba(62,39,35,.5);box-sizing:border-box;';
+/** 圆钮:与 `game_hud` 的「采集 / 拾取」同尺寸同配色;位置用 right / bottom 参数。 */
+const btnCss = (right: number, bottom: number): string =>
+  `position:absolute;right:calc(${right}px + env(safe-area-inset-right,0px));`
+  + `bottom:calc(${bottom}px + env(safe-area-inset-bottom,0px));width:56px;height:56px;`
+  + 'border-radius:50%;display:flex;align-items:center;justify-content:center;'
+  + 'font-size:15px;font-weight:800;background:rgba(255,248,236,.94);color:#3e2723;'
+  + 'border:3px solid #3e2723;box-shadow:0 3px 0 rgba(62,39,35,.5);'
+  + 'pointer-events:auto;cursor:pointer;-webkit-user-select:none;user-select:none;touch-action:none;';
+/** 一行配方:≥48px 高,整行都是点击热区(≥44×44 的硬要求)。 */
+const S_ROW = 'min-height:48px;box-sizing:border-box;padding:6px 10px;display:flex;flex-direction:column;'
+  + 'justify-content:center;border-top:1px solid rgba(246,217,168,.25);cursor:pointer;';
+
+export function createTouchActions(ports: TouchActionsPorts): TouchActions {
+  let els: {
+    layer: HTMLElement; craftBtn: HTMLElement; placeBtn: HTMLElement; badge: HTMLElement;
+    panel: HTMLElement; summary: HTMLElement; list: HTMLElement; status: HTMLElement;
+    close: HTMLElement; notice: HTMLElement;
+  } | null = null;
+  let open = false;
+  /** 点了「不能合成」的行时的理由(不发报文,所以状态行得由本文件自己说话)。 */
+  let note = '';
+  let lastHave: HaveDetail | null = null;
+  let rows: readonly CraftRow[] = [];
+  let summary = '';
+  let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const flash = (text: string): void => {
+    if (els === null) return;
+    els.notice.textContent = text;
+    els.notice.style.display = 'block';
+    if (noticeTimer !== null) clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { if (els !== null) els.notice.style.display = 'none'; }, NOTICE_MS);
+  };
+
+  /** 状态行:本地理由优先(没发报文就没有回执可读),否则读 `ActionEntry.status`。 */
+  const paintStatus = (): void => {
+    if (els === null || !open) return;
+    const text = note !== '' ? note : ports.status();
+    if (els.status.textContent !== text) els.status.textContent = text;
+  };
+
+  const paintList = (): void => {
+    if (els === null) return;
+    const doc = els.list.ownerDocument;
+    const keep = els.list.scrollTop;
+    els.list.textContent = '';
+    for (const r of rows) {
+      const row = doc.createElement('div');
+      row.style.cssText = S_ROW + (r.craftable ? '' : 'opacity:.55;');
+      row.setAttribute('role', 'button');
+      row.setAttribute('aria-disabled', r.craftable ? 'false' : 'true');
+      row.dataset.craftId = String(r.itemId);
+      row.dataset.craftable = r.craftable ? '1' : '0';
+      const title = doc.createElement('div');
+      title.style.cssText = 'font-size:15px;font-weight:800;';
+      title.textContent = r.output > 1 ? `${r.name} ×${r.output}` : r.name;
+      const sub = doc.createElement('div');
+      sub.style.cssText = 'font-size:12px;opacity:.85;';
+      sub.textContent = r.craftable ? r.needs : r.reason;
+      row.append(title, sub);
+      els.list.appendChild(row);
+    }
+    els.list.scrollTop = keep;
+    els.summary.textContent = summary;
+  };
+
+  /** 背包换了新对象才重算(`craftRows` 要扫全部配方,不能每帧跑)。 */
+  const refresh = (): void => {
+    const have = ports.have();
+    if (have === lastHave) return;
+    lastHave = have;
+    rows = craftRows(have);
+    summary = craftSummary(have);
+    if (els === null) return;
+    const n = rows.filter((r) => r.craftable).length;
+    els.badge.textContent = String(n);
+    els.badge.style.display = n > 0 ? 'flex' : 'none';
+    if (open) paintList();
+  };
+
+  const setOpen = (next: boolean): void => {
+    if (els === null) return;
+    open = next;
+    note = '';
+    els.panel.style.display = open ? 'flex' : 'none';
+    els.craftBtn.style.borderColor = open ? '#ff9f43' : '#3e2723';
+    if (open) { paintList(); paintStatus(); }
+  };
+
+  const onCraftRow = (itemId: number): void => {
+    const out = craftTap(itemId, ports.have());
+    if (!out.send) { note = out.reason; paintStatus(); return; }
+    note = '';
+    ports.craft(out.input);
+    paintStatus();
+  };
+
+  const onPlace = (): void => {
+    const view = ports.placeView();
+    const out = placeTap(view);
+    if (!out.send) { flash(out.reason); ports.say(out.reason); return; }
+    const sent = ports.sendAction(out.request);
+    const text = sent
+      ? `${ACTION_KEYS.q.label} → 格(${out.cell.x},${out.cell.y}) 朝向 ${facingLabel(view.facing)}`
+      : `${ACTION_KEYS.q.label} ✗ 链路没写进去(socket 未开)`;
+    flash(text);
+    ports.say(text);
+  };
+
+  return {
+    mount(root): void {
+      if (els !== null) return;
+      const doc = root.ownerDocument;
+      const mk = (css: string, parent: HTMLElement, text = ''): HTMLElement => {
+        const e = doc.createElement('div');
+        e.style.cssText = css;
+        if (text !== '') e.textContent = text;
+        parent.appendChild(e);
+        return e;
+      };
+      /* 按钮与既有「采集 / 拾取」同一套手势处理:pointerdown 即触发,并挡住冒泡,
+         否则同一次按下还会落到 window 上的摇杆监听,「想合成,结果角色走了一步」。 */
+      const press = (el: HTMLElement, fn: () => void): void => {
+        el.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); });
+      };
+      const layer = mk(S_ROOT, root);
+      layer.id = 'touch_actions';
+
+      const craftBtn = mk(btnCss(76, 172), layer, '合成');
+      craftBtn.dataset.touchAction = 'craft';
+      craftBtn.setAttribute('role', 'button');
+      craftBtn.setAttribute('aria-label', '合成面板');
+      const badge = mk('position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;border-radius:10px;'
+        + 'display:none;align-items:center;justify-content:center;font-size:12px;font-weight:800;'
+        + 'background:#ff7a7a;color:#fff;border:2px solid #3e2723;box-sizing:border-box;padding:0 4px;', craftBtn);
+      press(craftBtn, () => setOpen(!open));
+
+      const placeBtn = mk(btnCss(76, 104), layer, '放置');
+      placeBtn.dataset.touchAction = 'place';
+      placeBtn.setAttribute('role', 'button');
+      placeBtn.setAttribute('aria-label', ACTION_KEYS.q.label);
+      press(placeBtn, onPlace);
+
+      /* 面板贴左、让出右侧两列按钮;**不**贴底:左下角是浮动摇杆的拇指区,面板压在那里,打开面板时手指落下就被 UI 吃掉、
+         摇杆起不来。
+         顶边固定在 y=92:横屏血条卡底边是 y=84,面板正好落在它下方;竖屏下血条卡被顶部触摸条
+         挤到 y=62..136,面板会盖住它的下半截(实测相交 179×44px,面板开着时看不到血条)。
+         这是已知取舍:固定偏移无法同时贴合两种朝向,根治要像 `touch_bar.layoutTouchBar`
+         那样按视口算布局。
+         高度取 100vh-200px 且不超过 400px:竖屏 844 高时底边在 y≈492,横屏 390 高时在 y≈282
+         (快捷栏顶在 y=283,横屏只差 1px),两种朝向的左下角都留出拇指区。 */
+      const panel = mk(`${S_CARD}left:calc(8px + env(safe-area-inset-left,0px));`
+        + 'top:calc(92px + env(safe-area-inset-top,0px));'
+        + 'width:min(calc(100vw - 148px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)),320px);'
+        + 'max-height:min(calc(100vh - 200px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)),400px);'
+        + 'display:none;flex-direction:column;pointer-events:auto;', layer);
+      panel.id = 'touch_craft_panel';
+      panel.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
+      const head = mk('display:flex;align-items:center;gap:6px;padding:2px 2px 2px 10px;flex:none;', panel);
+      const summaryEl = mk('flex:1;font-size:13px;font-weight:700;', head);
+      const close = mk('width:44px;height:44px;flex:none;display:flex;align-items:center;justify-content:center;'
+        + 'font-size:20px;font-weight:800;cursor:pointer;', head, '✕');
+      close.dataset.touchAction = 'craft-close';
+      close.setAttribute('role', 'button');
+      close.setAttribute('aria-label', '关闭合成面板');
+      press(close, () => setOpen(false));
+      /* 列表自己滚;用 click 触发(滚动手势不会误合成),pointerdown 已在面板上挡掉冒泡。 */
+      const list = mk('flex:1 1 auto;overflow-y:auto;min-height:0;touch-action:pan-y;'
+        + 'overscroll-behavior:contain;-webkit-overflow-scrolling:touch;', panel);
+      list.addEventListener('click', (ev) => {
+        const row = (ev.target as HTMLElement).closest<HTMLElement>('[data-craft-id]');
+        if (row !== null) onCraftRow(Number(row.dataset.craftId));
+      });
+      const status = mk('flex:none;font-size:12px;padding:6px 10px;min-height:30px;box-sizing:border-box;'
+        + 'border-top:1px solid rgba(246,217,168,.45);color:#ffe9b8;', panel);
+
+      const notice = mk(`${S_CARD}right:calc(12px + env(safe-area-inset-right,0px));`
+        + 'bottom:calc(240px + env(safe-area-inset-bottom,0px));max-width:60vw;padding:6px 10px;'
+        + 'font-size:13px;text-align:center;display:none;', layer);
+      notice.id = 'touch_notice';
+
+      els = { layer, craftBtn, placeBtn, badge, panel, summary: summaryEl, list, status, close, notice };
+    },
+
+    hitAt(x, y): boolean {
+      if (els === null) return false;
+      const inside = (el: HTMLElement): boolean => {
+        const r = el.getBoundingClientRect();
+        return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      };
+      return inside(els.craftBtn) || inside(els.placeBtn) || (open && inside(els.panel));
+    },
+
+    update(): void {
+      if (els === null) return;
+      refresh();
+      paintStatus();
+    },
+
+    dispose(): void {
+      if (noticeTimer !== null) clearTimeout(noticeTimer);
+      els?.layer.remove();
+      els = null;
+    },
+  };
+}
