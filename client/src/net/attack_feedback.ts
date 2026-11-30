@@ -87,3 +87,12 @@ export function describeAttackMiss(r: AttackResultWire): string {
   if (rep.outOfReach) return `够不着「${name}」,再靠近一点`;
   return '';
 }
+
+/**
+ * 「已发攻击」那句话(WS-FND-236):点名目标而不是露出线上口径的内部 id(`boss:boss_jelly_king` / `mob_sheep#1`)。
+ * 名字的查法与「够不着」同一份(`targetName`);`source` 是入口(mouse / tap / button),让「这一刀是哪条入口打出来的」可读;
+ * 距离取一位小数(客户端预测位置到目标的距离,仅供玩家参考,命中与否仍由服务端判)。
+ */
+export function describeAttackSent(source: string, mobId: string, dist: number): string {
+  return `已发攻击(${source}) → 「${targetName(mobId)}」(${dist.toFixed(1)} 格)`;
+}

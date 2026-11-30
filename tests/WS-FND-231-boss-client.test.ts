@@ -265,7 +265,7 @@ test('FND231-6 main.ts 真的消费它(注入验证):收帧 → 交给 boot → 
     /onBossAt:\s*\(items\)\s*=>\s*\{\s*bossList = items;\s*handle\.setBossPlaces\(items\);\s*\}/,
     /const target = pickAttackTarget\(w,\s*bossList,\s*predictor\.pos\);\s*if \(target === null\) \{ lastHit = '附近没有怪'; return; \}/,
     /session\.sendAttack\(\{ mobId: target\.id \}\);/,
-    /lastHit = `已发攻击\(\$\{source\}\) → \$\{target\.id\}\(\$\{target\.d\.toFixed\(1\)\} 格\)`;/,
+    /lastHit = describeAttackSent\(source,\s*target\.id,\s*target\.d\);/,
   ];
   const detector = (c: string): boolean => must.every((r) => r.test(c));
   ok(detector(code), 'main.ts 应当:收帧记表并交给 boot、攻击先在小怪与 Boss 里选目标、发出的是选中的目标 id');

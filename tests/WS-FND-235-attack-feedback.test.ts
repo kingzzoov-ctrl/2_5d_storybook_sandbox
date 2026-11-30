@@ -288,7 +288,7 @@ test('FND235-5 session.ts / main.ts 真的接上了(注入验证):删掉任一�
     /攻击回执帧解码失败/,
   ];
   const mainMust: readonly RegExp[] = [
-    /import \{ describeAttackMiss \} from '\.\/net\/attack_feedback\.ts'/,
+    /import \{[^}]*describeAttackMiss[^}]*\} from '\.\/net\/attack_feedback\.ts'/,
     /onAttackResult: \(r\) => \{\s*const line = describeAttackMiss\(r\);\s*if \(line !== ''\) lastHit = line;\s*\}/,
   ];
   const sDet = (c: string): boolean => sessionMust.every((r) => r.test(c));

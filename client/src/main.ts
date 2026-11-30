@@ -30,7 +30,7 @@ import { pickAttackTarget, type BossPlaceWire } from './stage/boss_places.ts';
 /* ★ WS-FND-233(G10):触屏「使用祭品」—— 背着祭品站在它自己的祭坛旁,提示卡写「点这里献上祭品」,点它就发 USE_ITEM(纯函数在 `stage/`,有判据)。 */
 import { nearestAltarOffering, offeringHintLine } from './stage/altar_offering.ts';
 /* ★ WS-FND-235(G10):「没打出去」的人话 —— 点「攻」够不着 / 被拒时,屏幕上读到原因(伤害数字仍只认快照,纯函数在 `net/`,有判据)。 */
-import { describeAttackMiss } from './net/attack_feedback.ts';
+import { describeAttackMiss, describeAttackSent } from './net/attack_feedback.ts';
 import { createGameHud } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
 /* NPC 表的**线上形状** —— 与 `boot.setNpcs` 的入参是同一个类型(共享协议层)。 */
@@ -751,7 +751,7 @@ function main(): void {
     /* 服务端按**实例 id**(`mob_sheep#1`)找目标;发物种 id(`mob_sheep`)会得到 NO_TARGET_MOB,
        攻击静默落空(实测:触屏「攻」24 回合一下没打中)。 */
     session.sendAttack({ mobId: target.id });
-    lastHit = `已发攻击(${source}) → ${target.id}(${target.d.toFixed(1)} 格)`;
+    lastHit = describeAttackSent(source, target.id, target.d);
   }
   /**
    * 攻击的**指针入口**(★ WS-FND-166)。
