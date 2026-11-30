@@ -46,6 +46,8 @@ import { glideNpcInto, type NpcShown } from '../stage/npc_glide.ts';
 import { pickNpcMark, type NpcQuestFacts } from '../stage/npc_marks.ts';
 /* ★ WS-FND-228(G13):地面掉落物的立牌计划(纯函数在 `stage/`)。 */
 import { planGroundSprites, type GroundItemWire } from '../stage/ground_items.ts';
+/* ★ WS-FND-231(G10 第三刀):Boss 的立牌计划(纯函数在 `stage/`)。 */
+import { planBossSprites, type BossPlaceWire } from '../stage/boss_places.ts';
 import { createContactShadows } from './contact_shadows.ts';
 import { createSpriteFx } from './sprite_fx_layer.ts';
 import { createNpcMarkLayer } from './npc_mark_layer.ts';
@@ -235,6 +237,8 @@ const CHARACTER_SIZE_WORLD = SPRITE_CELL_WORLD * 2.4;
 const MOB_SIZE_WORLD = SPRITE_CELL_WORLD * 2.0;
 /** ★ WS-FND-228:地上掉落物立牌的边长(世界单位):它是一件东西、不是一个人,约一格宽。 */
 const GROUND_SPRITE_WORLD = SPRITE_CELL_WORLD * 0.7;
+/** ★ WS-FND-231:Boss 立牌的边长(世界单位):比小怪(2.0)大,玩家一眼分得出「那是 Boss」。 */
+const BOSS_SPRITE_WORLD = SPRITE_CELL_WORLD * 3.5;
 
 /** 模块级缓存:整页只加载一次图集(3 个以上精灵共享同一 Image) */
 let atlasImagePromise: Promise<HTMLImageElement | null> | null = null;
@@ -372,6 +376,11 @@ export interface BootHandle {
    * 画成地上的立牌;空数组 = 地上没东西了(立牌全摘)。
    */
   setGroundItems: (items: readonly GroundItemWire[]) => void;
+  /**
+   * ★ WS-FND-231(G10 第三刀):Boss 站位表(服务端 `{t:'bossAt'}` 帧,整表替换)——
+   * 画成站在祭坛上的大立牌;空数组 = 场上没有 Boss 了(立牌全摘)。
+   */
+  setBossPlaces: (items: readonly BossPlaceWire[]) => void;
 }
 
 
@@ -1037,6 +1046,7 @@ export function boot(container: HTMLElement): BootHandle {
       const c = propChunks.get(key);
       if (c !== undefined) buildPropsOf(c);
     }
+    refreshBossSprites();
     refreshNpcSprites();
     refreshGroundSprites();
   });
@@ -1249,6 +1259,48 @@ export function boot(container: HTMLElement): BootHandle {
   const setGroundItems = (list: readonly GroundItemWire[]): void => {
     groundList = [...list];
     refreshGroundSprites();
+  };
+
+  /* ══════════ ★ WS-FND-231(G10 第三刀):Boss 立牌 ══════════
+   *
+   * 召唤成功(224)与打得到(225)之后,玩家屏幕上仍只有一条血条:线上 `BossState` 没有 Boss 自己的坐标。
+   * 服务端现在另发站位整表(`{t:'bossAt'}`,230);这里按与地面物品同一套纪律对齐:
+   * 缺的建、多的删、键(`boss:<bossId>`)不变的立牌原地移动。坐标是线上口径(格角),立牌画在格心(+0.5),
+   * z 取那一格的高程(`zAt`)。图集还没到就先不建,图集就绪时补(见上面的 `.then`)。
+   * 刻意不进 `spriteFx` / `contactShadows`:这两处的调用点个数有源码判据钉着(WS-FND-214),Boss 的步态与阴影另起一刀。 */
+  let bossList: readonly BossPlaceWire[] = [];
+  const bossSprites = new Map<string, THREE.Sprite>();
+  function refreshBossSprites(): void {
+    if (!propAtlasReady || propAtlasImg === null) return;
+    const seen = new Set<string>();
+    for (const b of planBossSprites(bossList)) {
+      seen.add(b.key);
+      const material = propMaterialOf(propAtlasImg, b.atlasCell);
+      if (material === null) continue;
+      let sp = bossSprites.get(b.key);
+      if (sp === undefined) {
+        sp = new THREE.Sprite(material);
+        sp.center.set(SPRITE_CENTER_X, SPRITE_CENTER_Y);
+        sp.name = b.key;
+        sp.scale.set(BOSS_SPRITE_WORLD, BOSS_SPRITE_WORLD, 1);
+        scene.add(sp);
+        bossSprites.set(b.key, sp);
+      }
+      const bz = zAt.get(`${Math.floor(b.x)},${Math.floor(b.y)}`) ?? 0;
+      sp.position.set(b.x + 0.5, b.y + 0.5, bz);
+      sp.visible = true;
+    }
+    for (const [key, sp] of bossSprites) {
+      if (seen.has(key)) continue;
+      scene.remove(sp);
+      bossSprites.delete(key);
+    }
+  }
+
+  /** `main.ts` 的端口:Boss 站位表到了(`session.onBossAt`)。整表替换,不合并。 */
+  const setBossPlaces = (list: readonly BossPlaceWire[]): void => {
+    bossList = [...list];
+    refreshBossSprites();
   };
 
   /** `main.ts` 的端口:把一句台词写到 HUD 那一行(`''` = 清掉)。 */
@@ -3303,6 +3355,8 @@ export function boot(container: HTMLElement): BootHandle {
     showTalk: (text) => { showTalk(text); },
     /* ★ WS-FND-228:地面掉落物表的入口(`main.ts` 的 `onGround` 调它)。 */
     setGroundItems: (items) => { setGroundItems(items); },
+    /* ★ WS-FND-231:Boss 站位表的入口(`main.ts` 的 `onBossAt` 调它)。 */
+    setBossPlaces: (items) => { setBossPlaces(items); },
     summary: () => ({
       cells: WORLD_CELLS,
       chunks: meshes.size,
@@ -3462,6 +3516,9 @@ export function boot(container: HTMLElement): BootHandle {
       /* ★ WS-FND-228:地面掉落物 —— 表里几堆、立牌几个、立牌此刻画在哪(世界单位)。两个数不等 ⇒ 表到了但没画。 */
       groundCount: groundList.length,
       groundSpriteAt: [...groundSprites].map(([key, sp]) => ({ key, x: sp.position.x, y: sp.position.y })),
+      /* ★ WS-FND-231:Boss —— 表里几只、立牌几个、立牌此刻画在哪(世界单位)。两个数不等 ⇒ 表到了但没画。 */
+      bossCount: bossList.length,
+      bossSpriteAt: [...bossSprites].map(([key, sp]) => ({ key, x: sp.position.x, y: sp.position.y })),
       spriteIds: sprites.map((s) => s.name),
       /* 锚点实测值:必须是 0.15(不是 0.85),差 0.70 会让立牌陷进地里 */
       spriteCenterY: sprites[0]?.center.y ?? null,
@@ -3751,6 +3808,8 @@ export function boot(container: HTMLElement): BootHandle {
       npcShown.clear();
       for (const sp of groundSprites.values()) scene.remove(sp);
       groundSprites.clear();
+      for (const sp of bossSprites.values()) scene.remove(sp);
+      bossSprites.clear();
       for (const m of propMaterials.values()) {
         m.map?.dispose();
         m.dispose();

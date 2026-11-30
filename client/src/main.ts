@@ -25,6 +25,8 @@ import { boot, type BootHandle } from './three/boot.ts';
 import { NPC_TALK_KEY, nearbyNpc, npcTalkTextOf } from './three/boot.ts';
 /* ★ WS-FND-228(G13):地面掉落物 —— 离玩家最近的一堆、提示卡文案、拾取键(纯函数在 `stage/`,有判据)。 */
 import { GROUND_PICKUP_KEY, groundHintLine, nearestGroundItem, type GroundItemWire } from './stage/ground_items.ts';
+/* ★ WS-FND-231(G10 第三刀):Boss 站位 —— 点「攻」时在最近的小怪与够得着的 Boss 之间选目标(纯函数在 `stage/`,有判据)。 */
+import { pickAttackTarget, type BossPlaceWire } from './stage/boss_places.ts';
 import { createGameHud } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
 /* NPC 表的**线上形状** —— 与 `boot.setNpcs` 的入参是同一个类型(共享协议层)。 */
@@ -220,6 +222,8 @@ function main(): void {
   let lastNpcNote: string | null = null;
   /** ★ WS-FND-228:服务端下发的地面掉落物(整表;`session.onGround` → 这里 → `handle.setGroundItems`)。 */
   let groundList: readonly GroundItemWire[] = [];
+  /** ★ WS-FND-231:服务端下发的 Boss 站位(整表;`session.onBossAt` → 这里 → `handle.setBossPlaces`)。 */
+  let bossList: readonly BossPlaceWire[] = [];
   let lastNpcTalk = '';
   /**
    * ★ WS-FND-167:最近一条 `onState` 的 **detail**(状态本身的具名原因)。
@@ -448,6 +452,9 @@ function main(): void {
         /* ★ WS-FND-228(G13):地面掉落物表到了(整表,含空表)⇒ 记下来给提示卡用,并交给 boot 画立牌。
            漏掉后者:提示卡说「按 F 拾取」、地上却什么都看不见;漏掉前者:地上看得见、却没有任何提示。 */
         onGround: (items) => { groundList = items; handle.setGroundItems(items); },
+        /* ★ WS-FND-231(G10):Boss 站位表到了(整表,含空表)⇒ 记下来给「攻」选目标用,并交给 boot 画立牌。
+           漏掉后者:Boss 召出来了、屏幕上却只有一条血条;漏掉前者:看得见 Boss、点「攻」却只会去打小怪。 */
+        onBossAt: (items) => { bossList = items; handle.setBossPlaces(items); },
         /* ★ 第十轮 P3:**拒因不许被 close 盖掉**。修前这里只对 `'failed'` 告警,
            而服务端的拒绝随即把状态推成 `'closed'`(带同一条拒因)⇒ 「为什么被拒」
            只留在一次瞬时 `failed` 上,现场只剩「断了」。⇒ `closed` 带 detail 时也打。
@@ -713,11 +720,14 @@ function main(): void {
   function attackNearest(source: 'mouse' | 'tap' | 'button' = 'mouse'): void {
     if (session === null) { lastHit = `未联机,打不了(${source})`; return; }
     const w = nearestWildlife(predictor.pos);
-    if (w === null) { lastHit = '附近没有怪'; return; }
+    /* ★ WS-FND-231(G10):除了最近的小怪,还有「够得着的 Boss」—— Boss 严格比最近的小怪更近才打 Boss
+       (范围与服务端 AOI 唤醒半径同一个数,见 `stage/boss_places.ts`);目标 id 是 `boss:<bossId>`,服务端 `bossTargetOf` 认它。 */
+    const target = pickAttackTarget(w, bossList, predictor.pos);
+    if (target === null) { lastHit = '附近没有怪'; return; }
     /* 服务端按**实例 id**(`mob_sheep#1`)找目标;发物种 id(`mob_sheep`)会得到 NO_TARGET_MOB,
        攻击静默落空(实测:触屏「攻」24 回合一下没打中)。 */
-    session.sendAttack({ mobId: w.id });
-    lastHit = `已发攻击(${source}) → ${w.id}(${w.d.toFixed(1)} 格)`;
+    session.sendAttack({ mobId: target.id });
+    lastHit = `已发攻击(${source}) → ${target.id}(${target.d.toFixed(1)} 格)`;
   }
   /**
    * 攻击的**指针入口**(★ WS-FND-166)。
