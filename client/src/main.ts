@@ -466,6 +466,13 @@ function main(): void {
           const line = describeAttackMiss(r);
           if (line !== '') lastHit = line;
         },
+        /* ★ WS-FND-239(G10):服务端给玩家读的一句话到了(Boss 击败结算:名字 / 经验 / 升级 / 战利品样数)⇒ 记下并把序号加一,
+           飘字条按序号判断有没有新话(不比文本:连着两场击败的话可能一字不差,比文本会吞掉第二句)。
+           一帧多句用空格连起来(几场击败攒在一起时一次读完)。 */
+        onNotice: (lines) => {
+          lastNotice = lines.join(' ');
+          noticeSeq += 1;
+        },
         /* ★ 第十轮 P3:**拒因不许被 close 盖掉**。修前这里只对 `'failed'` 告警,
            而服务端的拒绝随即把状态推成 `'closed'`(带同一条拒因)⇒ 「为什么被拒」
            只留在一次瞬时 `failed` 上,现场只剩「断了」。⇒ `closed` 带 detail 时也打。
@@ -568,6 +575,9 @@ function main(): void {
   /* ── 攻击与 HUD(2026-11-14:让「能玩」在屏幕上可见)── */
   const statusEl = document.getElementById('status');
   let lastHit = '还没打过';
+  /* ★ WS-FND-239:最近一次服务端「给玩家读的话」与它的序号(飘字条用序号判定有没有新话)。 */
+  let lastNotice = '';
+  let noticeSeq = 0;
   const lastHp = new Map<string, number>();
   /* ── ★ WS-FND-167:加载指示 + 面板文本镜像(a11y)──
      修前两件事都不可见:
@@ -647,7 +657,7 @@ function main(): void {
     if (ev.key === '`') setDebugHud(!document.body.classList.contains('debug'));
   });
   /** 飘字来源的上一次取值(哪一条变了就飘哪一条)。 */
-  const toastSeen = { talk: '', action: '', hit: '' };
+  const toastSeen = { talk: '', action: '', hit: '', notice: 0 };
   let toastText = '';
   let toastPrimed = false;
   /* 挂到 `#app`(与摇杆同一层):`position:fixed` 的镜像面板不参与画布布局。 */
@@ -883,13 +893,14 @@ function main(): void {
       const meState = playerId === null
         ? undefined
         : handle.store.state.players.find((p) => p.id === playerId);
-      const cur = { talk: lastNpcTalk, action: actionEntry.status, hit: lastHit };
+      const cur = { talk: lastNpcTalk, action: actionEntry.status, hit: lastHit, notice: noticeSeq };
       if (!toastPrimed) {
         toastPrimed = true;                       /* 开局那几句占位文案不飘 */
-      } else if (cur.talk !== toastSeen.talk) toastText = cur.talk;
+      } else if (cur.notice !== toastSeen.notice) toastText = lastNotice;
+      else if (cur.talk !== toastSeen.talk) toastText = cur.talk;
       else if (cur.action !== toastSeen.action) toastText = cur.action;
       else if (cur.hit !== toastSeen.hit) toastText = cur.hit;
-      toastSeen.talk = cur.talk; toastSeen.action = cur.action; toastSeen.hit = cur.hit;
+      toastSeen.talk = cur.talk; toastSeen.action = cur.action; toastSeen.hit = cur.hit; toastSeen.notice = cur.notice;
       const npcNear = nearbyNpc(npcList, pos.x, pos.y);
       gameHud.update({
         me: meState === undefined ? null : {

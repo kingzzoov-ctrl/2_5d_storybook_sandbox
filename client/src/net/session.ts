@@ -49,6 +49,8 @@ import { parseGroundFrame, type GroundItemWire } from '../stage/ground_items.ts'
 import { parseBossFrame, type BossPlaceWire } from '../stage/boss_places.ts';
 /* ★ WS-FND-235:攻击回执下行帧的解码(纯函数在 `net/attack_feedback.ts`,有判据)。 */
 import { parseAttackResultFrame, type AttackResultWire } from './attack_feedback.ts';
+/* ★ WS-FND-239:提示下行帧(服务端给玩家读的一句话)的解码(纯函数在 `net/notice_feedback.ts`,有判据)。 */
+import { parseNoticeFrame } from './notice_feedback.ts';
 
 /* ═══ ★ WS-FND-167:连接 / 握手**具名超时** + 重连**指数退避**(纯常量 + 纯函数) ═══
  *
@@ -181,8 +183,14 @@ interface AttackResultFrame {
   report: unknown;
 }
 
-/** 下行**文本**报文的几种形态 —— `t` 是判别式(修前只认前两种;现在还有背包、地面物品、Boss 站位与攻击回执)。 */
-type DownlinkText = WelcomeFrame | ActionResultFrame | RejectFrame | InventoryFrame | GroundFrame | BossAtFrame | AttackResultFrame;
+/** 提示下行(服务端 `t:'notice'`,`ws_server.pushNotice`,WS-FND-238 / 239):`lines` 的形状由 `parseNoticeFrame` 校验,这里只声明判别式。 */
+interface NoticeFrame {
+  t: 'notice';
+  lines: unknown;
+}
+
+/** 下行**文本**报文的几种形态 —— `t` 是判别式(修前只认前两种;现在还有背包、地面物品、Boss 站位、攻击回执与提示)。 */
+type DownlinkText = WelcomeFrame | ActionResultFrame | RejectFrame | InventoryFrame | GroundFrame | BossAtFrame | AttackResultFrame | NoticeFrame;
 
 /** 背包下行(服务端 `t:'inventory'`):物品 id → 件数,加总件数容量。内容变了才会发。 */
 export interface InventoryFrame {
@@ -276,6 +284,12 @@ export interface SessionEvents {
    * 坏帧不进这里(走 `onDrop`),不把连接判死。
    */
   onAttackResult?: (r: AttackResultWire) => void;
+  /**
+   * ★ WS-FND-239(G10):服务端给玩家读的一句话到了(Boss 击败结算等;`lines` 按先后排,至少一句)。
+   * 这是事件不是整表:话只说一次,上层自己决定怎么给玩家看(`main.ts` 记下并飘字)。
+   * 坏帧不进这里(走 `onDrop`),不把连接判死。
+   */
+  onNotice?: (lines: string[]) => void;
   /**
    * ★ WS-FND-134(P1):服务端**拒绝报文**到了(`{t:'reject', code?, reason?}`)。
    *
@@ -885,6 +899,19 @@ export function createSession(opts: SessionOptions): SessionHandle {
     opts.events.onAttackResult?.(r);
   };
 
+  /**
+   * ★ WS-FND-239:落一帧**提示**(服务端给玩家读的话)。好帧 ⇒ `onNotice`;
+   * 坏帧(形状不对)⇒ `onDrop` 留痕,**不抛**、不把连接判死。
+   */
+  const applyNoticeFrame = (raw: unknown): void => {
+    const lines = parseNoticeFrame(raw);
+    if (lines === null) {
+      opts.events.onDrop?.('提示帧解码失败:形状不对(整帧丢弃)');
+      return;
+    }
+    opts.events.onNotice?.(lines);
+  };
+
   /** 取消待重连(重连已经建立 / 调用方收尾时都要调,否则定时器会再拨一次)。 */
   const clearRetry = (): void => {
     if (retryTimer === null) return;
@@ -1126,6 +1153,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
             applyBossFrame(w);
           } else if (w.t === 'attackResult') {
             applyAttackResultFrame(w);
+          } else if (w.t === 'notice') {
+            applyNoticeFrame(w);
           } else if (w.t === 'reject') {
             /* ★ WS-FND-134(P1):**服务端拒绝报文**。三处同时暴露(状态 / 字段 /
                回调)—— 任一处单独存在时,"为什么被拒"都可能在现场丢失
