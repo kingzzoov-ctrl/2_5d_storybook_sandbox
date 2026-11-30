@@ -27,6 +27,8 @@ import { NPC_TALK_KEY, nearbyNpc, npcTalkTextOf } from './three/boot.ts';
 import { GROUND_PICKUP_KEY, groundHintLine, nearestGroundItem, type GroundItemWire } from './stage/ground_items.ts';
 /* ★ WS-FND-231(G10 第三刀):Boss 站位 —— 点「攻」时在最近的小怪与够得着的 Boss 之间选目标(纯函数在 `stage/`,有判据)。 */
 import { pickAttackTarget, type BossPlaceWire } from './stage/boss_places.ts';
+/* ★ WS-FND-233(G10):触屏「使用祭品」—— 背着祭品站在它自己的祭坛旁,提示卡写「点这里献上祭品」,点它就发 USE_ITEM(纯函数在 `stage/`,有判据)。 */
+import { nearestAltarOffering, offeringHintLine } from './stage/altar_offering.ts';
 import { createGameHud } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
 /* NPC 表的**线上形状** —— 与 `boot.setNpcs` 的入参是同一个类型(共享协议层)。 */
@@ -604,8 +606,21 @@ function main(): void {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: GROUND_PICKUP_KEY, bubbles: true, cancelable: true }));
     return true;
   };
+  /**
+   * ★ WS-FND-233(G10):背着祭品站在它自己的祭坛旁时,点提示卡 = 献上祭品(召唤 Boss)。
+   * 够不够近用**权威**位置判(与服务端 `useOffering` 比的是同一套数);发的是 `ActionEntry.useItem`,
+   * 与键盘 T 同一个出口(参数不对 / 未连接 / 发,三支分流都在那里),不新增动作。
+   * 点提示卡的顺序是「说话 → 拾取 → 献祭」,与提示卡文案的优先级一致(见 `gameHud.update` 的 prompt)。
+   */
+  const summonAtAltar = (): void => {
+    const center = telegraphCenterOf(handle.store.state, handle.store.localPlayerId);
+    const near = center === null ? null : nearestAltarOffering(bag, center.cx, center.cy);
+    if (near === null) return;
+    const out = actionEntry.useItem({ itemId: near.offeringId });
+    lastAction = `献上祭品(${near.bossId}) ${out.sent ? '→ 已发' : `✗ ${out.status}`}`;
+  };
   gameHud.mount(root, {
-    onPrompt: () => { if (!talkToNearbyNpc()) pickUpNearbyGround(); },
+    onPrompt: () => { if (!talkToNearbyNpc() && !pickUpNearbyGround()) summonAtAltar(); },
     onSelectItem: (id) => { lastItemId = id; },
     /* 触屏才有互动按钮:派发与键盘相同的 keydown,走既有的动作键位链路(不另写一套)。 */
     ...(coarsePointer ? {
@@ -876,7 +891,7 @@ function main(): void {
         target: near === null || near.d > TARGET_SHOW_RANGE ? null : {
           name: MOB_BY_ID.get(near.mobId)?.name ?? near.mobId, hp: near.hp, maxHp: near.maxHp,
         },
-        prompt: npcNear === null ? groundHintLine(nearestGroundItem(groundList, pos.x, pos.y), coarsePointer) : (coarsePointer
+        prompt: npcNear === null ? groundHintLine(nearestGroundItem(groundList, pos.x, pos.y), coarsePointer) || offeringHintLine(nearestAltarOffering(bag, pos.x, pos.y)) : (coarsePointer
           ? `点这里与「${npcNear.name}」说话`
           : `按 ${NPC_TALK_KEY.toUpperCase()} 与「${npcNear.name}」说话`),
         toast: toastText,
