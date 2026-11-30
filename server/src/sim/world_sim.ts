@@ -44,7 +44,7 @@ import { ItemCategory as ContentCategory } from '../../../shared/types/entities.
 import {
   canEnter, groundZOf, isDeepWater, isSolidObj, slideMove, type CellView,
 } from '../../../shared/world/passable.ts';
-import { unpackTile, type WireColor } from '../../../shared/types/tile.ts';
+import { unpackTile, OBJ_MASK, OBJ_SHIFT, type WireColor } from '../../../shared/types/tile.ts';
 import { WorldGrid } from '../world/grid.ts';
 /* ★ WS-FND-164:`encodeRoofRle` / `decodeRoofRle` 是屋顶旁路层的**唯一**编解码器
    (屋顶不在 32 位单元里 ⇒ 它必须与地形分开存,见 `db/schema_world_persistence.sql`)。
@@ -104,7 +104,7 @@ import { TelegraphShape } from '../../../shared/types/wire.ts';
 import { SignalGraph, createComponent, type ComponentNode } from '../wiring/graph.ts';
 /* task-36 接线:WS-03 的建造 / 房间识别 / 蓝图接力。此前本文件对 `build/**`
    只在注释里提过一句,没有任何 import ⇒ 整目录不可达、被门禁挂白名单。 */
-import { scanRooms, identifyRoom, DEFAULT_SCAN_OPTIONS, type RoomIdentity } from '../build/rooms.ts';
+import { scanRooms, identifyRoom, isRoomNeutralObj, DEFAULT_SCAN_OPTIONS, type RoomIdentity } from '../build/rooms.ts';
 import { RelayQueue, buildRelayQueue, type Blueprint } from '../build/blueprint.ts';
 /* task-48 房间效果消费点:把识别结果变成玩家身上的可观测增益。 */
 import {
@@ -1159,6 +1159,9 @@ type PendingSkillTick = {
   attack: Omit<PipelineAttackInput, 'target' | 'critRoll' | 'dodgeRoll'>;
 };
 
+/** 自然资源再生队列的一条:`(x,y)` 这一格在帧号 `due` 起长回 `obj`(见 `WorldSim.regrowQueue`)。 */
+type RegrowEntry = { x: number; y: number; obj: number; due: number };
+
 /**
  * 可运行的世界。
  *
@@ -1322,10 +1325,26 @@ export class WorldSim {
   soloRespawns = 0;
   private readonly regrowFrames: number;
   private readonly nativeObjAt: ((x: number, y: number) => number) | null;
-  /** 待再生的资源格(按到期帧升序:延迟是常数,先采的先到期)。 */
-  private readonly regrowQueue: { x: number; y: number; obj: number; due: number }[] = [];
-  /** 累计长回来几件(自检读数)。 */
+  /**
+   * 待再生的资源格,**始终按 `due` 升序**(同 `due` 保持入队先后)。
+   *
+   * 修前的假设「延迟是常数,先采的先到期」只在「从不重试」时成立:被占着的条目会被
+   * 推到队尾重试,于是队头被后到期的条目挡住(实测应 130 秒长回的格被拖到 180 秒);
+   * 玩家在被采空的原生格放回同 id 方块再拆,还会让同一格出现两条。现在两条都由
+   * `enqueueRegrow` 一处维护:**同一格只留一条**、按 `due` 有序插入。
+   * `tickRegrow` 依赖这个序摘取整段到期前缀。
+   */
+  private readonly regrowQueue: RegrowEntry[] = [];
+  /**
+   * 累计长回来几件(自检读数)。
+   * 语义:**累计值,不随世界世代清零**(与 `soloRespawns` / `despawnedFarMobs` 同类);
+   * 重置只清队列,不动它。
+   */
   regrownCount = 0;
+  /** 再生队列的只读副本(自检 / 判据读数;改副本不影响世界)。 */
+  get regrowPending(): readonly RegrowEntry[] {
+    return this.regrowQueue.map((e) => ({ ...e }));
+  }
   /** 因远离所有玩家而离场的生物数(累计)。 */
   despawnedFarMobs = 0;
   /** 刷怪预算的小数累加器(见 `tickSpawn()`)。 */
@@ -2217,7 +2236,7 @@ export class WorldSim {
     }
     this.setCell(gx, gy, { obj: 0 });
     if (this.regrowFrames > 0 && this.nativeObjAt !== null && this.nativeObjAt(gx, gy) === obj) {
-      this.regrowQueue.push({ x: gx, y: gy, obj, due: this.frameCount + this.regrowFrames });
+      this.enqueueRegrow({ x: gx, y: gy, obj, due: this.frameCount + this.regrowFrames });
     }
     /* 只有给了 actor 才把采集乘子带上(不给 ⇒ 回执与接线前**逐位相同**)。 */
     if (typeof actorId === 'string' && actorId.length > 0) {
@@ -2408,9 +2427,17 @@ export class WorldSim {
    * 缓慢地变得不合理,所以要在这里一次性对齐。
    */
   setCell(x: number, y: number, fields: Partial<TileFields>): void {
-    const c = this.chunkAt(x, y);
+    /* 块在写之前是否已存在:`chunkAt` 会建块,必须在它之前问(见下面房间脏标记的豁免条件)。
+       只查一次块表:已存在就直接用,不存在才走 `chunkAt` 建块。 */
+    const known = this.grid.getChunk(Math.floor(x / 16), Math.floor(y / 16));
+    const c = known ?? this.chunkAt(x, y);
     const lx = x - c.cx * 16;
     const ly = y - c.cy * 16;
+    /* 房间中性写入:没给 floor,且新旧 obj 都是「房间中性值」(空 / 非配方的自然资源,
+       见 `build/rooms.ts#isRoomNeutralObj`)。旧值必须在 `c.set` 之前读。
+       新值直接按传入值判(超过 12 位的非法值不在中性集里 ⇒ 保守地置脏,不会漏扫)。 */
+    const roomNeutral = known !== undefined && fields.obj !== undefined && fields.floor === undefined
+      && isRoomNeutralObj(fields.obj) && isRoomNeutralObj((c.get(lx, ly) & OBJ_MASK) >>> OBJ_SHIFT);
     c.set(lx, ly, fields);
     c.markDirtyIndex(ly * 16 + lx);
 
@@ -2433,8 +2460,14 @@ export class WorldSim {
     /* task-36:地形变了 ⇒ 房间识别结果作废。
        只有 `obj` / `floor` 变化才影响房间判定(墙/门/核心件都在 OBJ 层,
        地砖用于 `floorSet` 评分),`elev` / `wire` / `meta` 与房间无关 ——
-       不加这个条件的话,铺一条电线就会触发整轮全图扫描。 */
-    if (fields.obj !== undefined || fields.floor !== undefined) this.roomsDirty = true;
+       不加这个条件的话,铺一条电线就会触发整轮全图扫描。
+
+       ★ WS-FND-229:`obj` 的新旧值都是「房间中性值」(空 / 非配方的自然资源 101..130)时
+       识别输出不会变 ⇒ 不置脏。居民采集 / 自然再生让这类写入涨到每秒约 1.7 次,
+       若每次都置脏,每个慢帧都要整图重扫(实测一次约 554 ms)。
+       只在「块已存在」时豁免:往还不存在的块里写会改变按块簇划的扫描窗口,保守地仍置脏。
+       证据链与判据见 `build/rooms.ts#isRoomNeutralObj`、`tests/WS-FND-229`。 */
+    if ((fields.obj !== undefined || fields.floor !== undefined) && !roomNeutral) this.roomsDirty = true;
   }
 
   /* ═══════════════ task-36:房间识别 / 蓝图接力的生产入口 ═══════════════ */
@@ -7154,6 +7187,9 @@ export class WorldSim {
     }
     this.fluidSavedSignature = this.fluid.levelsSignature();
     if (state !== undefined) this.frameCount = Math.max(0, Math.trunc(state.frame));
+    /* ★ WS-FND-229:存档不序列化再生队列 ⇒ 存档时刻「已采、未长回」的原生格在这里重新入队
+       (到期点从**读回来的帧号**起算,必须在帧号恢复之后)。只在读档时扫这一次,不进慢帧。 */
+    this.rebuildRegrowQueue();
 
     /* 读回来的块是**干净的**:刚写的库不该被当成脏页再写一遍。
        (`setCell` 的投影会顺带把每块都标脏 —— 这里把位图与水位一起归零。) */
@@ -8133,6 +8169,10 @@ export class WorldSim {
        `frameCount` **派生**的(不存累加器,见 `hourOfDay` 的注释)⇒ 重建世界
        就是让帧序归零。这也是"喷射意图窗口"之类以帧序计的窗口一起失效的原因。 */
     this.frameCount = 0;
+    /* ★ WS-FND-229:再生队列里的到期点是**旧世界帧序**,新世界帧号归零后它们毫无意义;
+       不清的话,到期帧一到就会在空世界里凭空长出树。读档 / 归档回滚会在地形读回之后
+       重建它(`rebuildRegrowQueue`),这里只负责换代。`regrownCount` 是累计读数,不清。 */
+    this.regrowQueue.length = 0;
 
     /* 5 玩家**保留**:回出生点、**满血**、非倒地。
        `addPlayer` 一次做全四件事(物理刚体 / AOI / `playerIds` / `vitals.register`),
@@ -10651,14 +10691,67 @@ export class WorldSim {
     }
   }
 
-  /** 到期的资源格长回来;那一格被占着(有物件或站着人)就再等 10 秒。 */
+  /**
+   * 把一条再生条目放进队列:按 `due` 有序插入(同 `due` 排在已有条目之后,保持入队先后),
+   * **同一格只留一条**。
+   *
+   * 同一格已有条目时:新条目**顶替**旧条目,即采用最近一次入队的到期点(= 最近一次清空 +
+   * 再生延迟)。理由:玩家把被采空的原生格放回同 id 方块再拆,「再等 regrowSec」的起点是
+   * 最近一次清空;保留旧条目会让它按更早的到期点提前把树长出来(FND229-3 钉住)。
+   * `tickRegrow` 的「占着重试」是先把条目摘出队列再插回,同一格此时没有别的条目,不会撞上去重。
+   */
+  private enqueueRegrow(entry: RegrowEntry): void {
+    const q = this.regrowQueue;
+    const same = q.findIndex((o) => o.x === entry.x && o.y === entry.y);
+    if (same >= 0) q.splice(same, 1);
+    let at = q.length;
+    while (at > 0 && q[at - 1]!.due > entry.due) at -= 1;
+    q.splice(at, 0, entry);
+  }
+
+  /**
+   * 读档 / 归档回滚之后重建再生队列(只在那两处调用一次,**不进慢帧**:全图约 26 万格扫描)。
+   *
+   * 存档不序列化队列,所以「已采、未长回」的原生格重启后会永久为空。重建口径:
+   * 已存在的块里,`nativeObjAt` 给出**自然资源**(与 `breakBlock` 能入队的集合一致)、
+   * 而当前格是空的 ⇒ 入队;到期点 = 现在起算的 `regrowFrames`(不记得原到期点)。
+   * 玩家自己放过再拆的格 `nativeObjAt` 为 0、非自然的原生物(墙/家具)拆不掉,都不入队。
+   * 不存在的块不扫(没读回来 ≠ 被采空)。顺序按 `(y, x)` 定死,结果与块的加载顺序无关。
+   */
+  private rebuildRegrowQueue(): void {
+    const native = this.nativeObjAt;
+    if (this.regrowFrames <= 0 || native === null) return;
+    const due = this.frameCount + this.regrowFrames;
+    const found: RegrowEntry[] = [];
+    for (const c of this.grid.chunks.values()) {
+      for (let i = 0; i < c.cells.length; i += 1) {
+        if ((c.cells[i] & OBJ_MASK) !== 0) continue;
+        const gx = c.cx * CHUNK_W + (i & (CHUNK_W - 1));
+        const gy = c.cy * CHUNK_W + (i >> 4);
+        const obj = native(gx, gy);
+        if (obj === 0 || CONTENT_ITEM_BY_ID.get(obj)?.category !== ContentCategory.NATURAL) continue;
+        found.push({ x: gx, y: gy, obj, due });
+      }
+    }
+    found.sort((a, b) => a.y - b.y || a.x - b.x);
+    for (const e of found) this.regrowQueue.push(e);
+  }
+
+  /**
+   * 到期的资源格长回来;那一格被占着(有物件或站着人)就再等 10 秒。
+   *
+   * 队列按 `due` 有序(见 `regrowQueue`)⇒ 先摘下**整段**到期前缀再逐条处理;
+   * 「占着」的条目按新到期点有序插回(`enqueueRegrow`),不推到队尾、也不挡后面的条目。
+   * 摘下之后才重新插入,所以本轮重试的条目不会在同一次调用里被再次处理。
+   */
   private tickRegrow(): void {
     const q = this.regrowQueue;
-    while (q.length > 0 && q[0]!.due <= this.frameCount) {
-      const e = q.shift()!;
+    let n = 0;
+    while (n < q.length && q[n]!.due <= this.frameCount) n += 1;
+    for (const e of q.splice(0, n)) {
       const occupied = this.grid.objIdAt(e.x, e.y) !== 0 || this.physics.occupantsAt(e.x, e.y).length > 0;
       if (occupied) {
-        q.push({ ...e, due: this.frameCount + secondsToTicks(10) });
+        this.enqueueRegrow({ ...e, due: this.frameCount + secondsToTicks(10) });
         continue;
       }
       this.setCell(e.x, e.y, { obj: e.obj });
@@ -11862,6 +11955,9 @@ export class WorldSim {
     /* 7 时钟:帧号是**世界时钟的唯一来源**(`hourOfDay` 由它派生)⇒ 写回去,
        钟点自动跟上(D-07 不存累加器,这里也不写第二份)。 */
     this.frameCount = Math.max(0, Math.trunc(gate.frame));
+    /* ★ WS-FND-229:`rebuildWorld` 已清空再生队列;归档同样不带队列 ⇒ 地形与帧号都落定之后
+       重建(到期点 = 归档帧 + 再生延迟),口径与读档一致。 */
+    this.rebuildRegrowQueue();
     this.syncPlayers();
     /* 地形变了 ⇒ 房间识别必须重算。 */
     this.roomsDirty = true;

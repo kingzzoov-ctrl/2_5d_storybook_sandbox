@@ -186,6 +186,33 @@ export const ALL_REQUIRED_IDS: readonly number[] = Object.freeze(
   [...new Set(NORMALIZED_RECIPES.flatMap((r) => [...r.required]))].sort((a, b) => a - b),
 );
 
+/** 全部配方出现过的物品 ID(必需件 ∪ 可选件);从 `NORMALIZED_RECIPES` 派生,配方表改了它自动跟着变。 */
+const ALL_RECIPE_IDS: ReadonlySet<number> = new Set(
+  NORMALIZED_RECIPES.flatMap((r) => [...r.required, ...r.optional]),
+);
+
+/**
+ * 「房间中性」的 OBJ 值:这一格是它还是别的中性值,**房间识别的输出都一样**。
+ *
+ * 证据链(识别输出 = `lastRoomScan` + `lastRoomCells`):
+ *   1 内部格集合与面积/长宽比/填充率/门窗墙计数,只由泛洪决定,而泛洪只认
+ *     `isBarrier`(351..371 与半高篱笆 357,见 `autotile.ts#isBarrier`)—— 空格与自然资源
+ *     (101..130)都不是围合件,泛洪对它们一视同仁;
+ *   2 配方评分只读 `inventory`,而 `inventory` 里只有 `ROOM_RECIPES` 出现过的 id 才会被
+ *     查到(`scoreRoom`);`RoomMatch` 里也只带配方 id,没有别的 OBJ 值漏进识别输出;
+ *   3 唯一落在 101..130 里的配方物品是 109(白玉温泉石,`SAKURA_ONSEN.optional`)——
+ *     它会改变得分,所以**不中性**。这里不写死 109,而是从配方表派生,配方表以后再加
+ *     自然资源 id 时判定自动收紧。
+ *
+ * 用途:`WorldSim.setCell` 在「旧值与新值都中性」时不置房间脏标记,居民采集/再生
+ * (每秒约 1.7 次地形写入)就不会让每个慢帧整图重扫(实测一次约 554 ms)。
+ */
+export function isRoomNeutralObj(objId: number): boolean {
+  const id = objId | 0;
+  if (id === 0) return true;
+  return id >= 101 && id <= 130 && !ALL_RECIPE_IDS.has(id);
+}
+
 /* ─────────────────── 数据抽取 ─────────────────── */
 
 /**
