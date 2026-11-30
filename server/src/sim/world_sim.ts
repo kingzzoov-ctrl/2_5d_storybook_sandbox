@@ -6184,7 +6184,12 @@ export class WorldSim {
     }
     return {
       applied: true, consume: true, reason: 'ok',
-      effect: { bossId: def.id, altarId: altar.id, maxHp: out.scaledHp, players: playerCount },
+      /* `line` = 给玩家读的一句话:客户端 `describeEntryReceipt` 有它就只显示它(不再把 bossId / altarId 等内部键值拼进飘字条)。
+         客户端零依赖、认不得 Boss 名,所以名字在这里随回执带出(WS-FND-234)。 */
+      effect: {
+        bossId: def.id, altarId: altar.id, maxHp: out.scaledHp, players: playerCount,
+        line: `献上祭品,「${def.name}」现身了`,
+      },
     };
   }
 

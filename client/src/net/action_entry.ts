@@ -706,7 +706,14 @@ function inlinePayload(payload: Record<string, unknown>): string {
  */
 export function describeEntryReceipt(r: EntryReceipt): string {
   const what = LABELS[r.action] ?? r.action;
-  if (r.ok) return `${what} ✓${inlinePayload(r.effect ?? {})}`;
+  if (r.ok) {
+    /* ★ WS-FND-234:服务端在回执 `effect.line` 里带了一句给玩家读的话(如召唤 Boss 的「献上祭品,「…」现身了」)⇒ 只显示它,
+       不再把 bossId / altarId / consumed 这类内部键值拼进飘字条(两行封顶下,有用的那句还会被挤掉)。
+       不是非空字符串 ⇒ 退回老行为,合成 / 派对 / 急单评级的回执一字不变。失败回执不看它:失败只说失败原因。 */
+    const line = r.effect?.line;
+    if (typeof line === 'string' && line.trim() !== '') return `${what} ✓ ${line}`;
+    return `${what} ✓${inlinePayload(r.effect ?? {})}`;
+  }
   switch (r.kind) {
     case 'PERMISSION':
       return `${what} ✗ 你没有这个权限`;
