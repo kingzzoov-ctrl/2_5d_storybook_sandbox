@@ -400,7 +400,7 @@ import { COMBAT_WIRING_LEDGER, type CombatWiringRow } from '../combat/wiring_led
    会被孤儿门禁判红,而它回答的正是「本世界跑的这套东西里哪些还是占位」。
    ⚠️ 纯数据 + 纯函数,**不改变任何结算**(见该文件头「这个文件不做什么」)。 */
 import { WORLD_DEBTS, type WorldDebtRow } from './world_debts.ts';
-import { statsAtLevel, REVIVE_HP_RATIO } from '../../../shared/types/entities.ts';
+import { statsAtLevel, REVIVE_HP_RATIO, PARTY_BONUS, PARTY_BONUS_THRESHOLD } from '../../../shared/types/entities.ts';
 import {
   createDowned,
   /* ★ 第六轮 P1:幽灵期动作权限的唯一规则(ghostControl.canAttack)。 */
@@ -537,7 +537,7 @@ import type {
 } from '../bosses/raid.ts';
 import type { BreakResult } from '../bosses/breaks.ts';
 /* ★ WS-FND-224:祭品召唤入口(`useOffering`)要用的两样:参与半径(就是经验共享半径,不另抄一个数)与 Boss 内容表(祭品 ↔ Boss ↔ 群系)。 */
-import { RAID_PARTICIPATION_RADIUS } from '../bosses/raid.ts';
+import { RAID_PARTICIPATION_RADIUS, type RaidParticipant } from '../bosses/raid.ts';
 import { BOSS_LIST } from '../../../shared/constants/bosses.ts';
 /* ★ D3(Boss 技能对玩家的特殊效果):Boss 的**地面预警几何**由 `phases.ts` 按
    阶段产出(每阶段半径/角度/时长都是内容值,`phases.ts:156`)。编排层拿它当
@@ -1274,6 +1274,15 @@ export class WorldSim {
    * 挂快帧会让护盾/眩晕以 16 倍速流失 —— 不报错,但行为全错。
    */
   bossRaid: BossRaidRuntime;
+
+  /**
+   * ★ WS-FND-237:Boss 的**贡献账**(`bossId → 玩家 → 累计伤害`),击败结算按它分经验与战利品。
+   *
+   * 为什么记在世界侧而不是 `BossState`:`BossState` 属冻结层 / 内容层的运行时状态,不带「谁打的」;
+   * 这本账只有 `damageBoss(…, actorId)` 一个写口(不给出手者的伤害没有名字可记)。
+   * 账随击败清零、随 `rebuildWorld` 清零 —— 属于世界世代,不能留到下一场 / 下一世代。
+   */
+  private readonly bossLedger = new Map<string, Map<string, number>>();
 
   readonly sizeCells: number;
   /**
@@ -3334,9 +3343,12 @@ export class WorldSim {
    * - **只在真的掉了伤害时才调 `damageBoss`**:落空 / 闪避不发主线事件(与生物「命中才算」同口径)。
    * - **打到 0 血 ⇒ 立刻退场**并在 `events` 里记 `boss:defeated:<id>`;否则 0 血的 Boss 会永远占着名额、也召不出第二只。
    *
+   * ## 击败之后(★ WS-FND-237 已接)
+   * 打到 0 血时先 `settleBossDefeat`(按贡献账给参战者发经验、把战利品落到地面),再退场、记 `boss:defeated:<id>`。
+   * 地面掉落物的下行与立牌早已补上(WS-FND-227 / 228,见 GAME-VISION G13);客户端的 Boss 立牌与「点 Boss 发攻击」也已补(230 / 231)。
+   *
    * ## 仍没做的(别当成已接线)
-   * 击败后的**掉落与经验结算**(`bossRaid.rollLoot` 仍无生产调用,且地面掉落物没有下行,见 GAME-VISION G13);
-   * 客户端的 Boss 立牌与「点 Boss 发攻击」。
+   * 战利品落地后附近的人都捡得到(地面物没有归属字段,`LootOrb.personal` 在落地时丢了);Boss 没有专属美术。
    */
   private attackBossAuthorized(
     playerId: string,
@@ -3392,6 +3404,7 @@ export class WorldSim {
         const taken = this.damageBoss(bossId, result.finalDamage, playerId);
         hpLoss = taken === null ? 0 : taken.toHp;
         if (st.hp <= 0) {
+          this.settleBossDefeat(bossId, st.x, st.y);
           this.bossRaid.despawn(bossId);
           events.push(`boss:defeated:${bossId}`);
         }
@@ -4752,13 +4765,23 @@ export class WorldSim {
    * (含「打了一下但还早」的那种)—— 世界侧只报**事实**(现在是多少),
    * 「算不算打到一半」由状态机判;在这里再判一次就是两份阈值。
    *
-   * ⚠️ 接线状态如实记:今天**没有生产调用点**(`net/**` 不在本轮写域),
-   * 线上要等那一处把 `ctx.actorId` 传进来(与 `placeBlock` 同一条待办)。
+   * ⚠️ 接线状态如实记:生产调用点是 `attackBossAuthorized`(WS-FND-225,玩家点「攻」打 Boss,带出手者);
+   * 其余路径(陷阱、机关等)今天仍没有调到这里。
+   *
+   * ## 贡献账(★ WS-FND-237)
+   * 带 `actorId` 的伤害同时记进 `bossLedger`(记**真正落在护盾与血条上的数**,不记被截掉的溢出),
+   * 击败时按它分经验与战利品。不带 `actorId` 的伤害没有名字可记 ⇒ 不进账(也就不会让任何人白拿份额)。
    */
   damageBoss(bossId: string, amount: number, actorId?: string): { toShield: number; toHp: number } | null {
     const r = this.bossRaid.damage(bossId, amount);
     if (r === null) return null;
     if (actorId !== undefined) {
+      const dealt = r.toShield + r.toHp;
+      if (dealt > 0) {
+        const book = this.bossLedger.get(bossId) ?? new Map<string, number>();
+        book.set(actorId, (book.get(actorId) ?? 0) + dealt);
+        this.bossLedger.set(bossId, book);
+      }
       const st = this.bossRaid.stateOf(bossId);
       /* 比值口径与 `bosses/phases.ts:324` 逐字相同(`maxHp === 0 ⇒ 0`),
          不另写一份「血条怎么算」。 */
@@ -4768,6 +4791,61 @@ export class WorldSim {
       }
     }
     return r;
+  }
+
+  /**
+   * ★ WS-FND-237:某 Boss 的贡献账只读快照(`playerId` + 累计伤害,按首次出手顺序)。
+   * 没有账(没人出过手 / 已击败清零 / 世界已重置)⇒ 空数组。供断言与运输层读,不给写口。
+   */
+  bossDamageLedgerOf(bossId: string): { playerId: string; damage: number }[] {
+    const book = this.bossLedger.get(bossId);
+    if (book === undefined) return [];
+    return [...book].map(([playerId, damage]) => ({ playerId, damage }));
+  }
+
+  /**
+   * ★ WS-FND-237:Boss 被打到 0 血之后的**掉落与经验结算**(修前 `bossRaid.rollLoot` 生产零调用,打赢了什么也没有)。
+   *
+   * ## 谁算参战者
+   * 贡献账里的人,且**击败那一刻**站在参战半径(`RAID_PARTICIPATION_RADIUS` = 冻结层 `SHARE_EXP_RADIUS`)内、没在打盹。
+   * 出了手但已离开半径 / 打盹的人不拿(与 `rollPersonalLoot` 注释里「未参与者不产出光球」同口径);
+   * 没出手的人不在账里,档案也不会被凭空建出来。份额按**参战者之间**的伤害占比算(没资格的人的伤害不稀释别人)。
+   *
+   * ## 怎么落账(两个落点都是世界侧已有的权威写口,与 `grantPartyRewards` 同一条纪律)
+   * · 经验 → `gainExp(progressOf(id), exp)` 写回 `progresses`,升级通知进 `pendingLevelUps`;
+   * · 战利品 → `dropItem(x, y, …)`(地面的唯一写口,地面帧已有下行与立牌)。
+   * 算法本体全在 `bossRaid.rollLoot`(份额、数量、翻倍抖动、组队加成),这里只做「谁参战」与「落到哪」。
+   *
+   * ## 有意没做的(别当成已接线)
+   * · `LootOrb.personal` 在落地时丢了:地面物没有归属字段,战利品落在各人脚边 2.5 格内,但附近的人**都捡得到**;
+   * · 不乘料理的经验加成(`expMul`)、不吃打盹折扣:Boss 档位按 `rollPersonalLoot` 的口径(全额 × 份额 × 组队加成)。
+   * 账在这里**先取出再清**:无论结算中途发生什么,同一场的账都不会被第二次结算。
+   */
+  private settleBossDefeat(bossId: string, bx: number, by: number): void {
+    const book = this.bossLedger.get(bossId);
+    this.bossLedger.delete(bossId);
+    if (book === undefined) return;
+    const participants: RaidParticipant[] = [];
+    for (const [id, damage] of book) {
+      const body = this.physics.bodies.get(id);
+      if (body === undefined) continue; /* 已离开房间:没有位置可算,也没有人可发 */
+      const inRange = Math.hypot(body.x - bx, body.y - by) <= RAID_PARTICIPATION_RADIUS;
+      participants.push({ id, contributed: inRange && !this.afkPlayers.has(id), damageDealt: damage, x: body.x, y: body.y });
+    }
+    const crowd = participants.filter((p) => p.contributed).length;
+    const orbs = this.bossRaid.rollLoot(bossId, participants, { partyBonus: crowd >= PARTY_BONUS_THRESHOLD ? PARTY_BONUS : 0 });
+    for (const orb of orbs) {
+      const res = gainExp(this.progressOf(orb.ownerId), orb.exp);
+      this.progresses.set(orb.ownerId, res.progress);
+      if (res.levelUps.length > 0) {
+        const list = this.pendingLevelUps.get(orb.ownerId) ?? [];
+        for (const lu of res.levelUps) list.push({ from: lu.from, to: lu.to });
+        this.pendingLevelUps.set(orb.ownerId, list);
+      }
+      /* 不另设「坐标有限」检查:能出光球的人都在参战半径内,而半径判断对 NaN / ±Infinity 恒为假,
+         所以光球坐标 = 有限的参战者坐标 + 有限的散布偏移,不可能是 NaN(判据 FND237-12 钉着)。 */
+      for (const e of orb.entries) this.dropItem(orb.x, orb.y, e.itemId, e.count);
+    }
   }
 
   /** 尝试破防(八条沙盒机关破防的唯一入口)。 */
@@ -8084,6 +8162,9 @@ export class WorldSim {
     this.bus = new EventBus();
     this.mobHost = new MobHost(this.mobWorldAdapter(), { bus: this.bus, rng: this.rng });
     this.bossRaid = new BossRaidRuntime();
+    /* ★ WS-FND-237:Boss 换新的同时贡献账必须清:账里记的是上一世代某只 Boss 的出手者,
+       留着会让新世代里的同名 Boss 被击败时,把旧账里的人也算成参战者。 */
+    this.bossLedger.clear();
     /* vitals 换新 ⇒ 玩家"满血 + 非倒地"是**结构上**的结果(register 恒满血),
        不靠"把 hp 写回去"那种漏一个字段就静默失效的写法。 */
     this.vitals = new VitalsSystem();
