@@ -43,6 +43,8 @@ import { isTerrainFrame } from '../../../shared/net/terrain.ts';
 import { ClientStateStore, type ApplyResult } from './state_store.ts';
 /* ★ WS-FND-182:块存储 —— 与 `state_store.ts` 同一纪律(纯数据,不 import three)。 */
 import { ClientChunkStore } from './chunk_store.ts';
+/* ★ WS-FND-228:地面掉落物下行帧的解码(纯函数在 `stage/`,有判据)。 */
+import { parseGroundFrame, type GroundItemWire } from '../stage/ground_items.ts';
 
 /* ═══ ★ WS-FND-167:连接 / 握手**具名超时** + 重连**指数退避**(纯常量 + 纯函数) ═══
  *
@@ -156,8 +158,14 @@ export function describeReject(r: RejectFrame): string {
   return `服务端拒绝(${tag}):${r.reason ?? '没给理由'}`;
 }
 
-/** 下行**文本**报文的三种形态 —— `t` 是判别式(修前只认前两种)。 */
-type DownlinkText = WelcomeFrame | ActionResultFrame | RejectFrame | InventoryFrame;
+/** 地面掉落物下行(服务端 `t:'ground'`,WS-FND-227):`items` 的形状由 `parseGroundFrame` 校验,这里只声明判别式。 */
+interface GroundFrame {
+  t: 'ground';
+  items: unknown;
+}
+
+/** 下行**文本**报文的几种形态 —— `t` 是判别式(修前只认前两种;现在还有背包与地面物品)。 */
+type DownlinkText = WelcomeFrame | ActionResultFrame | RejectFrame | InventoryFrame | GroundFrame;
 
 /** 背包下行(服务端 `t:'inventory'`):物品 id → 件数,加总件数容量。内容变了才会发。 */
 export interface InventoryFrame {
@@ -235,6 +243,11 @@ export interface SessionEvents {
   onActionResult?: (r: ActionResultFrame) => void;
   /** 背包明细到了(进场一次,之后每次变化一次)。 */
   onInventory?: (inv: InventoryFrame) => void;
+  /**
+   * ★ WS-FND-228(G13):地面掉落物表到了(整表,**含空表**:捡走之后服务端发一帧空表,上层据此摘立牌)。
+   * 坏帧不进这里(走 `onDrop` + `lastGroundError`),旧表保持原样 —— 不画出一半。
+   */
+  onGround?: (items: GroundItemWire[]) => void;
   /**
    * ★ WS-FND-134(P1):服务端**拒绝报文**到了(`{t:'reject', code?, reason?}`)。
    *
@@ -348,6 +361,10 @@ export interface SessionHandle {
    * 把"协议内容坏了"混进去会让 `binaryType` 那一类判据失去分辨力。
    */
   readonly lastNpcError: string | null;
+  /** ★ WS-FND-228:已落地的**地面物品帧**数(单调;坏帧不计)。 */
+  readonly groundFrames: number;
+  /** ★ WS-FND-228:最近一次地面物品帧解码失败的原因(`null` = 没失败过 / 后来又收到了好帧)。 */
+  readonly lastGroundError: string | null;
   /**
    * ★ WS-FND-134(P1):最近一次**服务端拒绝报文**(`null` = 本次连接没被拒过)。
    *
@@ -724,6 +741,9 @@ export function createSession(opts: SessionOptions): SessionHandle {
   let npcFrames = 0;
   /** 最近一次 NPC 帧解码失败的原因(`null` = 没失败过)。 */
   let lastNpcError: string | null = null;
+  /* ★ WS-FND-228:地面物品通道的两个读数(见 `SessionHandle.groundFrames` / `lastGroundError`)。 */
+  let groundFrames = 0;
+  let lastGroundError: string | null = null;
 
   const setState = (s: SessionState, detail?: string): void => {
     state = s;
@@ -783,6 +803,22 @@ export function createSession(opts: SessionOptions): SessionHandle {
     }
     npcFrames += 1;
     opts.events.onNpcs?.(d.npcs);
+  };
+
+  /**
+   * ★ WS-FND-228:落一帧**地面物品表**(整表替换)。与 NPC 帧同纪律:好帧 ⇒ 计数 + `onGround`;
+   * 坏帧(任何一行形状不对)⇒ `lastGroundError` + `onDrop`,**不抛**、不动旧表、不把连接判死。
+   */
+  const applyGroundFrame = (raw: unknown): void => {
+    const items = parseGroundFrame(raw);
+    if (items === null) {
+      lastGroundError = '地面物品帧形状不对(整帧丢弃,旧表保持原样)';
+      opts.events.onDrop?.(`地面帧解码失败:${lastGroundError}`);
+      return;
+    }
+    lastGroundError = null;
+    groundFrames += 1;
+    opts.events.onGround?.(items);
   };
 
   /** 取消待重连(重连已经建立 / 调用方收尾时都要调,否则定时器会再拨一次)。 */
@@ -1019,6 +1055,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
             opts.events.onActionResult?.(w);
           } else if (w.t === 'inventory') {
             opts.events.onInventory?.(w);
+          } else if (w.t === 'ground') {
+            applyGroundFrame(w);
           } else if (w.t === 'reject') {
             /* ★ WS-FND-134(P1):**服务端拒绝报文**。三处同时暴露(状态 / 字段 /
                回调)—— 任一处单独存在时,"为什么被拒"都可能在现场丢失
@@ -1135,6 +1173,9 @@ export function createSession(opts: SessionOptions): SessionHandle {
     /* ★ WS-FND-188:NPC 通道的两个读数(**分开**计 —— 地形分批、NPC 一次性)。 */
     get npcFrames() { return npcFrames; },
     get lastNpcError() { return lastNpcError; },
+    /* ★ WS-FND-228:地面物品通道的两个读数。 */
+    get groundFrames() { return groundFrames; },
+    get lastGroundError() { return lastGroundError; },
     get state() { return state; },
     get serverContentClaim() { return serverClaim; },
     /* ★ WS-FND-167:超时与退避的四个读数 —— 界面 / 自检脚本都读它们,不靠看日志。 */

@@ -44,6 +44,8 @@ import { contactShadowRadius } from '../stage/sprite_fx.ts';
 /* ★ WS-FND-223:居民立牌每帧朝下行坐标滑过去(下行最多 5Hz,直接摆位会一顿一顿)。纯函数在 `stage/`。 */
 import { glideNpcInto, type NpcShown } from '../stage/npc_glide.ts';
 import { pickNpcMark, type NpcQuestFacts } from '../stage/npc_marks.ts';
+/* ★ WS-FND-228(G13):地面掉落物的立牌计划(纯函数在 `stage/`)。 */
+import { planGroundSprites, type GroundItemWire } from '../stage/ground_items.ts';
 import { createContactShadows } from './contact_shadows.ts';
 import { createSpriteFx } from './sprite_fx_layer.ts';
 import { createNpcMarkLayer } from './npc_mark_layer.ts';
@@ -231,6 +233,8 @@ const TOUCH_DEFAULT_ZOOM = 1.5;
 const CHARACTER_SIZE_WORLD = SPRITE_CELL_WORLD * 2.4;
 /** 野生动物立牌边长。 */
 const MOB_SIZE_WORLD = SPRITE_CELL_WORLD * 2.0;
+/** ★ WS-FND-228:地上掉落物立牌的边长(世界单位):它是一件东西、不是一个人,约一格宽。 */
+const GROUND_SPRITE_WORLD = SPRITE_CELL_WORLD * 0.7;
 
 /** 模块级缓存:整页只加载一次图集(3 个以上精灵共享同一 Image) */
 let atlasImagePromise: Promise<HTMLImageElement | null> | null = null;
@@ -363,6 +367,11 @@ export interface BootHandle {
    * 与服务端认为它该听到的那句不同",两端都不报错)。
    */
   showTalk: (text: string) => void;
+  /**
+   * ★ WS-FND-228(G13):地面掉落物表(服务端 `{t:'ground'}` 帧,整表替换)——
+   * 画成地上的立牌;空数组 = 地上没东西了(立牌全摘)。
+   */
+  setGroundItems: (items: readonly GroundItemWire[]) => void;
 }
 
 
@@ -1029,6 +1038,7 @@ export function boot(container: HTMLElement): BootHandle {
       if (c !== undefined) buildPropsOf(c);
     }
     refreshNpcSprites();
+    refreshGroundSprites();
   });
 
   /* ══════════ ★ WS-FND-188:NPC 立牌(看得见)+ 说话那两行(能按住) ══════════
@@ -1198,6 +1208,47 @@ export function boot(container: HTMLElement): BootHandle {
   const setNpcs = (list: readonly NpcWireDef[]): void => {
     npcList = [...list];
     refreshNpcSprites();
+  };
+
+  /* ══════════ ★ WS-FND-228(G13):地面掉落物立牌 ══════════
+   *
+   * 怪被打死后的掉落此前只在服务端的 `mobGround` 里,玩家屏幕上一个像素都没有(真浏览器取证)。
+   * 服务端现在下发视野内的整表(最多 64 堆);这里按「表即场景的一份索引」的纪律对齐:
+   * 缺的建、多的删、键(物品号@坐标[#n])不变的立牌原地不动。坐标是线上口径(格角),立牌画在格心(+0.5),
+   * z 取那一格的高程(`zAt`)—— 与 NPC / 野怪立牌同一套摆法。图集还没到就先不建,图集就绪时补(见上面的 `.then`)。 */
+  let groundList: readonly GroundItemWire[] = [];
+  const groundSprites = new Map<string, THREE.Sprite>();
+  function refreshGroundSprites(): void {
+    if (!propAtlasReady || propAtlasImg === null) return;
+    const seen = new Set<string>();
+    for (const g of planGroundSprites(groundList)) {
+      seen.add(g.key);
+      const material = propMaterialOf(propAtlasImg, g.atlasCell);
+      if (material === null) continue;
+      let sp = groundSprites.get(g.key);
+      if (sp === undefined) {
+        sp = new THREE.Sprite(material);
+        sp.center.set(SPRITE_CENTER_X, SPRITE_CENTER_Y);
+        sp.name = `ground_${g.key}`;
+        sp.scale.set(GROUND_SPRITE_WORLD, GROUND_SPRITE_WORLD, 1);
+        scene.add(sp);
+        groundSprites.set(g.key, sp);
+      }
+      const gz = zAt.get(`${Math.floor(g.x)},${Math.floor(g.y)}`) ?? 0;
+      sp.position.set(g.x + 0.5, g.y + 0.5, gz);
+      sp.visible = true;
+    }
+    for (const [key, sp] of groundSprites) {
+      if (seen.has(key)) continue;
+      scene.remove(sp);
+      groundSprites.delete(key);
+    }
+  }
+
+  /** `main.ts` 的端口:地面物品表到了(`session.onGround`)。整表替换,不合并。 */
+  const setGroundItems = (list: readonly GroundItemWire[]): void => {
+    groundList = [...list];
+    refreshGroundSprites();
   };
 
   /** `main.ts` 的端口:把一句台词写到 HUD 那一行(`''` = 清掉)。 */
@@ -3250,6 +3301,8 @@ export function boot(container: HTMLElement): BootHandle {
        与 `setPoseSource` / `setPartyModeSink` 同一条手法)。 */
     setNpcs: (npcs) => { setNpcs(npcs); },
     showTalk: (text) => { showTalk(text); },
+    /* ★ WS-FND-228:地面掉落物表的入口(`main.ts` 的 `onGround` 调它)。 */
+    setGroundItems: (items) => { setGroundItems(items); },
     summary: () => ({
       cells: WORLD_CELLS,
       chunks: meshes.size,
@@ -3406,6 +3459,9 @@ export function boot(container: HTMLElement): BootHandle {
       })),
       /* 立牌此刻真正画在哪(滑过的位置,世界单位)。与上面的 npcPlacements(下行给的目标)对着看,就知道有没有在滑。 */
       npcSpriteAt: [...npcSprites].map(([id, sp]) => ({ id, x: sp.position.x, y: sp.position.y })),
+      /* ★ WS-FND-228:地面掉落物 —— 表里几堆、立牌几个、立牌此刻画在哪(世界单位)。两个数不等 ⇒ 表到了但没画。 */
+      groundCount: groundList.length,
+      groundSpriteAt: [...groundSprites].map(([key, sp]) => ({ key, x: sp.position.x, y: sp.position.y })),
       spriteIds: sprites.map((s) => s.name),
       /* 锚点实测值:必须是 0.15(不是 0.85),差 0.70 会让立牌陷进地里 */
       spriteCenterY: sprites[0]?.center.y ?? null,
@@ -3693,6 +3749,8 @@ export function boot(container: HTMLElement): BootHandle {
       for (const sp of npcSprites.values()) scene.remove(sp);
       npcSprites.clear();
       npcShown.clear();
+      for (const sp of groundSprites.values()) scene.remove(sp);
+      groundSprites.clear();
       for (const m of propMaterials.values()) {
         m.map?.dispose();
         m.dispose();

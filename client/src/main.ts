@@ -23,6 +23,8 @@ import { boot, type BootHandle } from './three/boot.ts';
    与 `planTerrainRebuild` 同一层(零依赖、node 里可直接断言)。
    ⚠️ 本文件只做**装配**:接上 `session.onNpcs`、把 `T` 交给 NPC 或道具、把台词写进 HUD。 */
 import { NPC_TALK_KEY, nearbyNpc, npcTalkTextOf } from './three/boot.ts';
+/* ★ WS-FND-228(G13):地面掉落物 —— 离玩家最近的一堆、提示卡文案、拾取键(纯函数在 `stage/`,有判据)。 */
+import { GROUND_PICKUP_KEY, groundHintLine, nearestGroundItem, type GroundItemWire } from './stage/ground_items.ts';
 import { createGameHud } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
 /* NPC 表的**线上形状** —— 与 `boot.setNpcs` 的入参是同一个类型(共享协议层)。 */
@@ -216,6 +218,8 @@ function main(): void {
    * `lastNpcTalk` 最近一句台词(与 `#hint` 上那行是**同一个字符串**)。 */
   let npcList: readonly NpcWireDef[] = [];
   let lastNpcNote: string | null = null;
+  /** ★ WS-FND-228:服务端下发的地面掉落物(整表;`session.onGround` → 这里 → `handle.setGroundItems`)。 */
+  let groundList: readonly GroundItemWire[] = [];
   let lastNpcTalk = '';
   /**
    * ★ WS-FND-167:最近一条 `onState` 的 **detail**(状态本身的具名原因)。
@@ -441,6 +445,9 @@ function main(): void {
           lastNpcNote = `NPC 表到了:${npcs.length} 个`
             + (npcs.length === 0 ? '(这个世界没有人 —— 不是"帧没到")' : '');
         },
+        /* ★ WS-FND-228(G13):地面掉落物表到了(整表,含空表)⇒ 记下来给提示卡用,并交给 boot 画立牌。
+           漏掉后者:提示卡说「按 F 拾取」、地上却什么都看不见;漏掉前者:地上看得见、却没有任何提示。 */
+        onGround: (items) => { groundList = items; handle.setGroundItems(items); },
         /* ★ 第十轮 P3:**拒因不许被 close 盖掉**。修前这里只对 `'failed'` 告警,
            而服务端的拒绝随即把状态推成 `'closed'`(带同一条拒因)⇒ 「为什么被拒」
            只留在一次瞬时 `failed` 上,现场只剩「断了」。⇒ `closed` 带 detail 时也打。
@@ -577,8 +584,21 @@ function main(): void {
     lastAction = `与「${near.name}」说话 ${out.sent ? '→ 已发' : `✗ ${out.status}`}`;
     return true;
   };
+  /**
+   * ★ WS-FND-228(G13):拾取离玩家最近的一堆地面物品(点提示卡用)。够不够得着用权威位置判
+   * (与服务端 `PICKUP_RADIUS` 同一个数);够得着就派发与键盘 F 相同的 keydown ⇒ 走既有的动作键位链路
+   * (回执文案 / 最近物品登记都不另写一套,与触屏「拾取」圆钮同一手法)。
+   */
+  const pickUpNearbyGround = (): boolean => {
+    if (groundList.length === 0) return false;
+    const center = telegraphCenterOf(handle.store.state, handle.store.localPlayerId);
+    const near = center === null ? null : nearestGroundItem(groundList, center.cx, center.cy);
+    if (near === null) return false;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: GROUND_PICKUP_KEY, bubbles: true, cancelable: true }));
+    return true;
+  };
   gameHud.mount(root, {
-    onPrompt: () => { talkToNearbyNpc(); },
+    onPrompt: () => { if (!talkToNearbyNpc()) pickUpNearbyGround(); },
     onSelectItem: (id) => { lastItemId = id; },
     /* 触屏才有互动按钮:派发与键盘相同的 keydown,走既有的动作键位链路(不另写一套)。 */
     ...(coarsePointer ? {
@@ -846,7 +866,7 @@ function main(): void {
         target: near === null || near.d > TARGET_SHOW_RANGE ? null : {
           name: MOB_BY_ID.get(near.mobId)?.name ?? near.mobId, hp: near.hp, maxHp: near.maxHp,
         },
-        prompt: npcNear === null ? '' : (coarsePointer
+        prompt: npcNear === null ? groundHintLine(nearestGroundItem(groundList, pos.x, pos.y), coarsePointer) : (coarsePointer
           ? `点这里与「${npcNear.name}」说话`
           : `按 ${NPC_TALK_KEY.toUpperCase()} 与「${npcNear.name}」说话`),
         toast: toastText,
