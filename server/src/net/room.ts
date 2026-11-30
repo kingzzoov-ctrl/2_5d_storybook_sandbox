@@ -1275,6 +1275,14 @@ export interface WorldSaveHost {
    */
   playerPosition?(playerId: string): { x: number; y: number; z?: number } | null;
   /**
+   * ★ WS-FND-222:活 NPC 的**线上位置**(名册顺序;格角口径,与 `NpcDef.home` 同一套坐标)。
+   * `null` / 方法缺席 = 这个世界的居民是静态表(`npc/defs.ts` 的 `home`)。
+   * 下行(`npcFrame()`)与对话判距(`actions/npc_talk.ts`)读的是同一份,所以「看得见的人」和「能说话的人」在一处。
+   */
+  npcWirePositions?(): readonly { id: string; x: number; y: number }[] | null;
+  /** 离 `(x, y)` 最近、在 `radius`(含边界)以内的居民;只在 `npcWirePositions()` 非 null 时有意义。 */
+  npcNearestWire?(x: number, y: number, radius: number): { id: string; x: number; y: number } | null;
+  /**
    * 把玩家**登记进世界**(进场)。与 `applyPlayerMove` 是**一对**。
    *
    * ## 为什么它必须与移动转发同时存在(task-58 实测发现的第四条链路)
@@ -6621,6 +6629,10 @@ export class RoomRuntime {
   /**
    * NPC 帧 —— `hello`/`welcome` 之后由运输层调**一次**。
    *
+   * ★ WS-FND-222 更新:主世界挂了活 NPC 之后居民会走动,运输层在**位置变了**时还会再取一帧发更新
+   *   (`ws_server.ts` 的 `pushNpcUpdate`,内容不变就不发)。下面「为什么是一次性」说的是**静态表**
+   *   (默认世界 / 设计图世界),那条取舍对它们仍然成立:位置不会变 ⇒ 更新帧一帧都不会发。
+   *
    * ## 为什么是一次性的(而不是进每帧快照)
    * ```text
    * NPC 是静态数据:坐标写死在设计图里,没有血量/状态/移动
@@ -6639,15 +6651,21 @@ export class RoomRuntime {
    * 客户端用**同一对**数字摆立牌与判距离 —— 两端各换算一次就是"人站在半格外"。
    */
   npcFrame(): Uint8Array {
+    /* ★ WS-FND-222:世界挂了活 NPC ⇒ 位置取他们现在站的地方;没挂 / 名册里没有的 id ⇒ 名册 home(静态表,逐字不变)。 */
+    const live = new Map(
+      (this.worldSaveHost?.npcWirePositions?.() ?? []).map((p) => [p.id, p] as const),
+    );
     const wire: NpcWireDef[] = activeNpcs().map((n) => {
       const q = n.quest;
+      const x = live.get(n.id)?.x ?? n.home.x;
+      const y = live.get(n.id)?.y ?? n.home.y;
       return q === undefined
-        ? { id: n.id, name: n.name, x: n.home.x, y: n.home.y }
+        ? { id: n.id, name: n.name, x, y }
         : {
           id: n.id,
           name: n.name,
-          x: n.home.x,
-          y: n.home.y,
+          x,
+          y,
           quest: {
             id: q.id,
             title: q.title,

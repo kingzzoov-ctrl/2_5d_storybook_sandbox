@@ -53,7 +53,7 @@
  * 连续说 5 次话,账本与背包一个字节都不变)。
  */
 
-import { NPC_TALK_RADIUS, npcAt, npcById } from '../../npc/defs.ts';
+import { NPC_TALK_RADIUS, npcAt, npcById, type NpcDef } from '../../npc/defs.ts';
 import { acceptQuest, talk, type NpcPlayerState, type QuestStatus } from '../../npc/dialogue.ts';
 import { ItemSourcePurpose } from '../anticheat.ts';
 import { authoritativeStock, bindItemSource, missingItemReadPort, unbindItemSource } from './item_source.ts';
@@ -112,6 +112,25 @@ function npcIdOf(ctx: ActionContext): string | null {
   return typeof v === 'string' && v.length > 0 ? v : null;
 }
 
+/**
+ * ★ WS-FND-222:与玩家说话的对象。世界挂了活 NPC ⇒ 按他们**现在**站的地方判距;没挂 ⇒ 按静态表的 `home`。
+ * 返回的 `x / y` 就是判距用的那一对坐标(回执里报给客户端的也是它)。
+ * 为什么不能一直读 `home`:居民走开之后,「看得见的人」在别处,「能说话的人」还在出生点 ——
+ * 提示卡写着能说话、按下去被拒,而且两端都不报错。
+ */
+function nearbyNpc(ctx: ActionContext, x: number, y: number): { def: NpcDef; x: number; y: number } | null {
+  /* `?? null`:手搓的最小 ctx(`tests/WS-FND-188` 的夹具)不带 `host` 字段,值是 `undefined` 而不是 `null`;
+     两种「没有世界」都要走静态表那一支,不能只防其中一种。 */
+  const host = ctx.host ?? null;
+  if (host !== null && typeof host.npcNearestWire === 'function' && (host.npcWirePositions?.() ?? null) !== null) {
+    const hit = host.npcNearestWire(x, y, NPC_TALK_RADIUS);
+    const def = hit === null ? null : npcById(hit.id);
+    return hit === null || def === null ? null : { def, x: hit.x, y: hit.y };
+  }
+  const def = npcAt(x, y);
+  return def === null ? null : { def, x: def.home.x, y: def.home.y };
+}
+
 /** `NPC_TALK`:跟身边那个 NPC 说话,把台词经回执送回客户端。 */
 export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   /* ── 1 权限(动作表登记的 baseline;游客也能问路)── */
@@ -138,17 +157,18 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   if (at === null) return { ok: false, kind: 'INVALID', reason: '拿不到该玩家的权威位置(不在世界里)' };
 
   /* ── 4 半径 + 对账(距离门的本体)── */
-  const near = npcAt(at.x, at.y);
-  if (near === null) {
+  const found = nearbyNpc(ctx, at.x, at.y);
+  if (found === null) {
     return {
       ok: false, kind: 'INVALID',
       reason: `附近 ${NPC_TALK_RADIUS} 格内没有人(你站在 ${at.x.toFixed(1)},${at.y.toFixed(1)})⇒ 走近一点`,
     };
   }
+  const near = found.def;
   if (near.id !== requested) {
     /* 两个 NPC 同时在半径内时,以**最近的**那个为准:否则玩家能站在 A 面前跟 B 说话
        (而 B 在几十格外的农田里)。d 用权威坐标算,报给客户端便于定位。 */
-    const d = Math.hypot(at.x - near.home.x, at.y - near.home.y);
+    const d = Math.hypot(at.x - found.x, at.y - found.y);
     return {
       ok: false, kind: 'INVALID',
       reason: `你离「${near.name}」更近(${d.toFixed(2)} 格)—— 报文里写的是 ${requested}`,
@@ -164,7 +184,7 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   const ledger = npcTalkLedgerOf(roomId, ctx.actorId);
   const state: NpcPlayerState = { inventory: stock, quests: ledger.quests };
   const said = talk(requested, state);
-  const distance = Math.hypot(at.x - near.home.x, at.y - near.home.y);
+  const distance = Math.hypot(at.x - found.x, at.y - found.y);
 
   /* ── 6b 说话即推进差事 ──
      第一次搭话 = 接下(台词是开价那句);之后东西带够了再搭话 = 交差:
@@ -216,8 +236,8 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     npcId: near.id,
     npc: near.name,
     line,
-    x: near.home.x,
-    y: near.home.y,
+    x: found.x,
+    y: found.y,
     distance: Math.round(distance * 1000) / 1000,
     /* 有任务时才带的那几项(键缺席 = 没任务,而不是"未知")。 */
     ...(near.quest === undefined ? {} : {

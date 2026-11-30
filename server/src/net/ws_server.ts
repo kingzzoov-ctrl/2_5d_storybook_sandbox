@@ -593,6 +593,8 @@ export type WsConn = {
   terrainKnown: Record<string, number>;
   /** 上次下发的背包指纹(内容没变就不重发);握手时为空串 ⇒ 首次必发。 */
   inventorySig: string;
+  /** 最近一次发给这个连接的 NPC 帧(字节);更新帧只在内容变了才发(WS-FND-222)。 */
+  npcSeen: Uint8Array | null;
   /**
    * ★ WS-FND-182:**待发的地形帧队列**(本轮没发完的)。
    *
@@ -955,6 +957,8 @@ export type WsServerHandle = {
    * 两者在外部若同形,排障方向会指错(本仓反复记的「症状名 ≠ 成因名」)。
    */
   npcFrameErrors(): number;
+  /** ★ WS-FND-222:NPC 更新帧(居民位置变了才发)累计发了几次;与握手那一帧的 `npcFramesSent` 分开计。 */
+  npcUpdatesSent(): number;
   /** 最近收到的上行载荷(**已剥 tag**)—— 供断言证明剥对了。 */
   lastUplink(): Uint8Array | null;
   /**
@@ -1255,6 +1259,8 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
      `npcFrameErrors` = `npcFrame()` 抛错的次数("房间实现了但坏了"与"房间没实现"必须分得开)。 */
   let npcFramesSent = 0;
   let npcFrameErrors = 0;
+  /** ★ WS-FND-222:NPC **更新帧**发了几次(握手那 1 帧另计在 `npcFramesSent`;静态表的世界恒为 0)。 */
+  let npcUpdatesSent = 0;
   /** 下一轮地形下发的**最早时刻**(墙钟;见 `TERRAIN_RESEND_MIN_INTERVAL_MS`)。 */
   let nextTerrainAtMs = 0;
   /** 待握手连接数上限(默认 `MAX_PENDING_HELLO_CONNS`)。 */
@@ -1586,7 +1592,38 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       return false;
     }
     sendBinary(c, frame);
+    c.npcSeen = frame;
     npcFramesSent += 1;
+    return true;
+  };
+
+  /* ══════════ ★ WS-FND-222:NPC 表的**更新**下发 ══════════
+   *
+   * 主世界挂了活 NPC 之后居民会走,「一次性」不够了。更新搭在地形 / 背包那条 200ms 的门里
+   * (广播循环里的 `nowTerrainMs >= nextTerrainAtMs`,最多 5Hz),**一轮只编一次**,
+   * 再逐连接和它上次收到的字节比:没变就不发。所以静态表的世界(默认 / 设计图)一帧都不会多发,
+   * 居民不走位(玩家离得远、LOD 降级)时也不发。握手那一帧走 `pushNpcFrame`,仍是每连接恰好 1 帧。 */
+  const makeNpcFrame = (): Uint8Array | null => {
+    const make = opts.room.npcFrame;
+    if (typeof make !== 'function') return null;
+    try {
+      return make.call(opts.room);
+    } catch (e) {
+      npcFrameErrors += 1;
+      if (npcFrameErrors % 100 === 1) log('npc', `npcFrame 抛错(本轮不发更新,累计 ${npcFrameErrors} 次):${(e as Error).message}`);
+      return null;
+    }
+  };
+  const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
+    if (a.byteLength !== b.byteLength) return false;
+    for (let i = 0; i < a.byteLength; i += 1) if (a[i] !== b[i]) return false;
+    return true;
+  };
+  const pushNpcUpdate = (c: WsConn, frame: Uint8Array): boolean => {
+    if (c.npcSeen !== null && sameBytes(c.npcSeen, frame)) return false;
+    c.npcSeen = frame;
+    sendBinary(c, frame);
+    npcUpdatesSent += 1;
     return true;
   };
 
@@ -1639,7 +1676,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       /* ★ WS-FND-161:握手成功才进广播集(`onHello` 置 true);背压计数从 0 起。 */
       /* ★ WS-FND-161:握手成功才进广播集(`onHello` 置 true);背压计数从 0 起。
          ★ WS-FND-182:地形基线与待发队列也从空起 ⇒ 握手后是**全量**地形。 */
-      inRoom: false, writeStalls: 0, terrainKnown: {}, terrainPending: [], inventorySig: '',
+      inRoom: false, writeStalls: 0, terrainKnown: {}, terrainPending: [], inventorySig: '', npcSeen: null,
     };
     conns.add(conn);
     log('conn', `upgrade ok,conns=${conns.size}${conn.urlUserId ? `,urlUserId=${conn.urlUserId}` : ''}`);
@@ -2229,10 +2266,12 @@ function onMove(c: WsConn, msg: {
     const nowTerrainMs = Date.now();
     if (nowTerrainMs >= nextTerrainAtMs) {
       nextTerrainAtMs = nowTerrainMs + TERRAIN_RESEND_MIN_INTERVAL_MS;
+      const npcNow = makeNpcFrame();
       for (const c of conns) {
         if (!isBroadcastTarget(c)) continue;
         pushTerrain(c, TERRAIN_FRAMES_PER_WINDOW);
         pushInventory(c);
+        if (npcNow !== null) pushNpcUpdate(c, npcNow);
       }
     }
     /* ★★★ 基准快照**无条件**更新 —— 这一行是引导期的关键。
@@ -2283,6 +2322,7 @@ function onMove(c: WsConn, msg: {
     /* ★ WS-FND-188:NPC 通道的两个读数(与地形那三个并列 —— 两条通道分开计)。 */
     npcFramesSent: (): number => npcFramesSent,
     npcFrameErrors: (): number => npcFrameErrors,
+    npcUpdatesSent: (): number => npcUpdatesSent,
     lastUplink: (): Uint8Array | null => lastUplink,
     /* ★ 2026-11-14(分片 2)上行解析的累计计数 + 最近结果。
        两个计数**分开** ⇒ 可分别断言"该接的接住了 / 该拦的拦住了"。 */

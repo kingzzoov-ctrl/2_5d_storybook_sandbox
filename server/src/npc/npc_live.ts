@@ -24,7 +24,8 @@
 
  * ## 两套坐标
  * 内核坐标是**格心**(出生点 = `home + 0.5`);线上下行与对话判距沿用名册口径(`home` 是整数格角,立牌画在 +0.5)。
- * `positions()` / `nearestTo()` 是内核口径;`wirePositions()` / `nearestWire()` 是线上口径(内核 − 0.5)。
+ * `positions()` / `nearestTo()` 是内核口径;`wirePositions()` / `nearestWire()` 是线上口径(内核 − 0.5,再落到下行编码的
+ * 1/1024 定点格上:服务端判距读的数与客户端解码出的数逐位相同,2.5 格的边界两端不会差半个量化格)。
  * 下行和对话判距只许用线上这一对,两端才在同一个半径上:提示能说话、按下去不被拒。
  *
  * ## 存储
@@ -34,6 +35,7 @@
 
 import { createMemoryLivingWorldStore } from '../db/livingworld_memory_store.ts';
 import { tickDueAtRate } from '../mobs/host.ts';
+import { dequantizePos, quantizePos } from '../../../shared/net/delta.ts';
 import type { NpcDef } from './defs.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, seedNpcsFromDefs,
@@ -89,6 +91,11 @@ const NO_RECIPES: readonly NpcRecipe[] = [];
 /** 内核坐标(格心)到线上坐标(格角)的偏移。 */
 const WIRE_OFFSET = 0.5;
 
+/** 落到下行编码的定点格上(`quantizePos` / `dequantizePos` 与 NPC 帧同一口径,不另立一种取整)。 */
+function onWireGrid(v: number): number {
+  return dequantizePos(quantizePos(v));
+}
+
 /** 离 `(x, y)` 最近、且在 `radius`(含边界)以内的一项;读数不是有限数 ⇒ `null`。返回副本。 */
 function nearestIn(list: readonly NpcLivePosition[], x: number, y: number, radius: number): NpcLivePosition | null {
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius)) return null;
@@ -140,7 +147,7 @@ export function createNpcLive(
       /* 没载入内核的居民(超人口硬帽)留在出生点:内核口径 = home + 0.5。 */
       return v === undefined ? { id: d.id, x: d.home.x + WIRE_OFFSET, y: d.home.y + WIRE_OFFSET } : { id: d.id, x: v.x, y: v.y };
     });
-    wireCache = cache.map((p) => ({ id: p.id, x: p.x - WIRE_OFFSET, y: p.y - WIRE_OFFSET }));
+    wireCache = cache.map((p) => ({ id: p.id, x: onWireGrid(p.x - WIRE_OFFSET), y: onWireGrid(p.y - WIRE_OFFSET) }));
   };
   refresh();
 

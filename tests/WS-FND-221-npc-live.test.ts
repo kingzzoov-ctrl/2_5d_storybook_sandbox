@@ -20,6 +20,7 @@ import type { NpcDef } from '../server/src/npc/defs.ts';
 import { LIVING_NPC_MAX_ACTIVE } from '../server/src/npc/livingworld_limits.ts';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { TICK_HZ } from '../shared/types/physics.ts';
+import { POS_SCALE } from '../shared/net/delta.ts';
 
 const SIZE = 160;
 const TOWN = { x: 80, y: 80 };
@@ -205,7 +206,7 @@ test('FND221-11 快脑的钟不倒流:帧号回到 0(世界重置 / 读档)后,�
   eq(rewound.stateHash(), straight.stateHash(), '帧号回绕不改变快脑的钟 ⇒ 状态与连续跑一致');
 });
 
-test('FND221-12 线上口径:出生时线上坐标 = 名册 home(格角整数),走动后 = 内核坐标 − 0.5;判距也按这个口径', () => {
+test('FND221-12 线上口径:出生时线上坐标 = 名册 home(格角整数),走动后 ≈ 内核坐标 − 0.5 且落在下行定点格上;判距也按这个口径', () => {
   /* 内核坐标是格心(出生点 = home + 0.5);线上与对话判距沿用名册的口径(home 是整数格,立牌画在 +0.5)。
      两端都按线上口径算距离,「提示能说话」与「按下去不被拒」才在同一个半径上。 */
   const fresh = createNpcLive(worldOf(NEAR_PLAYER), DEFS, 'r_fnd221', 1);
@@ -218,7 +219,10 @@ test('FND221-12 线上口径:出生时线上坐标 = 名册 home(格角整数),�
   const kernel = new Map(live.positions().map((p) => [p.id, p]));
   for (const w of live.wirePositions()) {
     const k = kernel.get(w.id)!;
-    eq([w.x, w.y], [k.x - 0.5, k.y - 0.5], `${w.id} 线上坐标 = 内核坐标 − 0.5`);
+    /* 差不超过半个量化格;且恰好落在 1/1024 的格上(客户端解码出的就是这个数,服务端判距读它才与客户端同一个值)。 */
+    ok(Math.abs(w.x - (k.x - 0.5)) <= 0.5 / POS_SCALE + 1e-12 && Math.abs(w.y - (k.y - 0.5)) <= 0.5 / POS_SCALE + 1e-12,
+      `${w.id} 线上坐标应≈内核坐标 − 0.5:线上 ${w.x},${w.y} 内核 ${k.x},${k.y}`);
+    ok(Number.isInteger(w.x * POS_SCALE) && Number.isInteger(w.y * POS_SCALE), `${w.id} 线上坐标没落在 1/${POS_SCALE} 的定点格上:${w.x},${w.y}`);
   }
   /* 边界:t_a 的 home 是 (76,78);查询点离它恰好 2.5(线上口径),含边界。 */
   eq(fresh.nearestWire(78.5, 78, 2.5)?.id, 'npc_t_a', '线上口径恰好 2.5 ⇒ 在身边');

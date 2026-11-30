@@ -93,7 +93,7 @@ import { FluidField, FLUID_CELL_BUDGET, FLUID_RATE_HZ, packFluidAmounts, readFlu
 import { PhysicsWorld, safeMass, type StepReport } from '../physics/world.ts';
 import { CarrySystem, CarryReject, JUMP_VZ, type CarryActor, type ChainNode, type ThrowResult } from '../physics/carry.ts';
 import { AoiManager, AOI_WAKE_DISTANCE, type AoiPlayer } from '../mobs/aoi.ts';
-import { MobSpawner, inSafeZone, spawnableMobs, spawnsPerCheck, mobInstanceId, mobDefOf, mobSpeciesId, MOB_INSTANCE_SEP, type SpawnContext, type SpawnWorld } from '../mobs/spawner.ts';
+import { MobSpawner, inSafeZone, townSafeRadiusFor, spawnableMobs, spawnsPerCheck, mobInstanceId, mobDefOf, mobSpeciesId, MOB_INSTANCE_SEP, type SpawnContext, type SpawnWorld } from '../mobs/spawner.ts';
 import { CAMP_RESPAWN_SEC, CAMP_SPAWN_MIN_PLAYER_DIST, CAMP_SPAWN_TRIES, CAMP_WAKE_DIST, campSeatsOf, type CampSeat, type MobCamp } from '../mobs/camps.ts';
 import { rollMobDrops, type MobDropResult } from '../mobs/drops.ts';
 import type { WildlifeState } from '../../../shared/types/wire.ts';
@@ -908,6 +908,17 @@ export interface SimFrameReport {
   spawned: number;
 }
 
+/**
+ * 活 NPC 的挂钩(WS-FND-222):`npc/npc_live.ts` 的 `NpcLive` 结构上满足它。
+ * 这里只声明世界需要的三件事,不 import npc 模块(编排层不反向依赖玩法层);
+ * 装配层(`index.ts`)负责造出来并 `attachNpcLive`。
+ */
+export interface NpcLiveHook {
+  tick(frame: number): void;
+  wirePositions(): { id: string; x: number; y: number }[];
+  nearestWire(x: number, y: number, radius: number): { id: string; x: number; y: number } | null;
+}
+
 /** 确定性 PRNG(mulberry32)。相同种子必然给出相同序列。 */
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -1281,6 +1292,8 @@ export class WorldSim {
   private readonly biomeLookup: (x: number, y: number) => string | null;
   private readonly townCenterPos: { x: number; y: number } | null;
   private readonly collisionOn: boolean;
+  /** 活 NPC(WS-FND-222):装配层挂上才有;没挂 = 居民是 `npc/defs.ts` 的静态表。 */
+  private npcLive: NpcLiveHook | null = null;
   /** 野怪营地;`null` = 不用营地(全图均匀撒点,见 `WorldSimOptions.camps`)。 */
   private readonly campList: readonly MobCamp[] | null;
   /** 各营地的名额(下标与 `campList` 一一对应);世界重置时重建(名额上的怪属于旧世界)。 */
@@ -5450,6 +5463,57 @@ export class WorldSim {
       this.zSeen.set(playerId, b.z);
     }
     return true;
+  }
+
+  /**
+   * ★ WS-FND-222:挂上活 NPC(装配层调;`null` = 摘掉,居民回到静态表)。
+   * `tick()` 每个快帧喂它一次;它自己量化成 8Hz,所以这里不再判频率。
+   */
+  attachNpcLive(live: NpcLiveHook | null): void {
+    this.npcLive = live;
+  }
+
+  /**
+   * 给活 NPC 的**世界读口**(五个,别的一概不给:居民碰不到资源、怪、背包 —— 见 `npc/npc_live.ts`)。
+   * 阻挡 = 世界外 / 深水 / 实心物件 / 不属于任何分区(海);草丛、花这类可踩过去的物件不挡
+   * (与开了碰撞的世界里怪的 `probe` 同一口径)。
+   */
+  npcLiveWorld(): {
+    mapSize(): number;
+    townCenter(): { x: number; y: number };
+    townRadius(): number;
+    players(): readonly { id: string; x: number; y: number }[];
+    blocked(x: number, y: number): boolean;
+  } {
+    return {
+      mapSize: () => this.sizeCells,
+      townCenter: () => this.townCenterPos ?? { x: (this.sizeCells / 2) | 0, y: (this.sizeCells / 2) | 0 },
+      townRadius: () => townSafeRadiusFor(this.roomId),
+      players: () => {
+        const out: { id: string; x: number; y: number }[] = [];
+        for (const id of this.playerIds) {
+          const b = this.physics.bodies.get(id);
+          if (b !== undefined) out.push({ id, x: b.x, y: b.y });
+        }
+        return out;
+      },
+      blocked: (x, y) => {
+        const cx = Math.floor(x);
+        const cy = Math.floor(y);
+        const c = this.cellView(cx, cy);
+        return c === null || isDeepWater(c) || isSolidObj(c.obj) || this.regionLookup(cx, cy) === null;
+      },
+    };
+  }
+
+  /** 活 NPC 的线上位置(名册顺序,格角口径);没挂活 NPC ⇒ `null`(居民是静态表)。 */
+  npcWirePositions(): { id: string; x: number; y: number }[] | null {
+    return this.npcLive === null ? null : this.npcLive.wirePositions();
+  }
+
+  /** 离 `(x, y)` 最近、在 `radius`(含边界)以内的活 NPC;没挂 ⇒ `null`。对话判距用它。 */
+  npcNearestWire(x: number, y: number, radius: number): { id: string; x: number; y: number } | null {
+    return this.npcLive === null ? null : this.npcLive.nearestWire(x, y, radius);
   }
 
   /** 玩家当前的**权威位置**(读 `physics.bodies`,不是派生视图)。 */
@@ -11698,6 +11762,8 @@ export class WorldSim {
   tick(): SimFrameReport {
     this.frameCount += 1;
     const frame = this.frameCount;
+    /* ★ WS-FND-222:活 NPC 每快帧喂一次(它自己量化成 8Hz);放在最前面,后面任何早退都挡不住它。 */
+    this.npcLive?.tick(frame);
     const isSlow = frame % FAST_PER_SLOW === 0;
     /* ★ 独立速率门控(owner 裁决 2026-11-21):流体 / 生物 AI / Boss 各自 8Hz,
        与慢帧(2Hz)解耦 —— 量化器唯一住在 `mobs/host.ts#tickDueAtRate`。 */

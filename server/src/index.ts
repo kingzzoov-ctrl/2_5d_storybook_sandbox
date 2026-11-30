@@ -114,6 +114,7 @@ import {
 } from '../../shared/world/overworld.ts';
 import { setActiveNpcs } from './npc/defs.ts';
 import { OVERWORLD_NPCS } from './npc/overworld_npcs.ts';
+import { createNpcLive } from './npc/npc_live.ts';
 import { addScore, partyStateOf } from './net/actions/start_party.ts';
 import { scoreOfPartyEvent } from './party/scoring.ts';
 import { sleepStateOf } from './net/actions/sleep.ts';
@@ -507,6 +508,14 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
      那一刻订阅会随之消失 ⇒ 重置/读档之后主线不再推进。补齐的做法是在 `rebuildWorld`
      里重新 `attachMainline(this.bus)` —— 那需要 `world_sim` 反向持有订阅器,属下一刀。 */
   attachMainline(sim.bus);
+  /* ★ WS-FND-222:主世界的居民会走动 —— 快脑内核(`npc/npc_live.ts`)接在世界的五个读口上,
+     由 `tick()` 每快帧喂一次(内部量化成 8Hz);位置经 `npcWirePositions()` 进下行与对话判距。
+     只接主世界:设计图 / 空世界的居民仍是静态表(判据 FND222-4 钉着)。
+     种子 = 世界种子异或一个常量:居民的随机流与怪的随机流互不相关,同种子仍可复现。
+     ⚠️ 居民的位置不进存档:进程重启后回到名册出生点;世界重置(`rebuildWorld`)不动他们。 */
+  if (ow !== null) {
+    sim.attachNpcLive(createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, (sim.worldSeed ^ 0x6e7063) >>> 0));
+  }
   return sim;
 }
 
