@@ -179,7 +179,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       const layer = mk(S_ROOT, root);
       layer.id = 'touch_actions';
 
-      const craftBtn = mk(btnCss(76, 172), layer, '合成');
+      const craftBtn = mk(btnCss(76, 180), layer, '合成');
       craftBtn.dataset.touchAction = 'craft';
       craftBtn.setAttribute('role', 'button');
       craftBtn.setAttribute('aria-label', '合成面板');
@@ -188,7 +188,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         + 'background:#ff7a7a;color:#fff;border:2px solid #3e2723;box-sizing:border-box;padding:0 4px;', craftBtn);
       press(craftBtn, () => setOpen(!open));
 
-      const placeBtn = mk(btnCss(76, 104), layer, '放置');
+      const placeBtn = mk(btnCss(76, 116), layer, '放置');
       placeBtn.dataset.touchAction = 'place';
       placeBtn.setAttribute('role', 'button');
       placeBtn.setAttribute('aria-label', ACTION_KEYS.q.label);
@@ -227,8 +227,12 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       const status = mk('flex:none;font-size:12px;padding:6px 10px;min-height:30px;box-sizing:border-box;'
         + 'border-top:1px solid rgba(246,217,168,.45);color:#ffe9b8;', panel);
 
-      const notice = mk(`${S_CARD}right:calc(12px + env(safe-area-inset-right,0px));`
-        + 'bottom:calc(240px + env(safe-area-inset-bottom,0px));max-width:60vw;padding:6px 10px;'
+      /* ★ WS-FND-226:合成飘字靠左放进圆钮列左边的带里,叠在提示卡(bottom:124)上方、飘字条(bottom:244)下方;
+         两行封顶并裁掉多余(理由写不下的部分状态行里还有一份)。修前它贴右 + 60vw 宽,压着飘字条与圆钮。 */
+      const notice = mk(`${S_CARD}left:calc(8px + env(safe-area-inset-left,0px));`
+        + 'bottom:calc(186px + env(safe-area-inset-bottom,0px));'
+        + 'max-width:calc(100vw - 148px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));'
+        + 'max-height:56px;overflow:hidden;line-height:18px;padding:6px 10px;'
         + 'font-size:13px;text-align:center;display:none;', layer);
       notice.id = 'touch_notice';
 

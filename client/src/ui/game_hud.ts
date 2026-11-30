@@ -95,6 +95,8 @@ const S_ROOT = 'position:fixed;inset:0;pointer-events:none;z-index:20;'
   + "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans-serif;color:#fff8ec;";
 const S_CARD = 'position:absolute;background:rgba(62,39,35,.82);border:2px solid #f6d9a8;'
   + 'border-radius:14px;padding:8px 12px;box-shadow:0 3px 0 rgba(62,39,35,.5);';
+/** 文字卡两行封顶:2×18 行高 + 内边距 16 + 边框 4 = 56px;超出的裁掉(版面判据 WS-FND-226 按这个最坏高度量)。 */
+const S_TEXT_CAP = 'max-height:56px;overflow:hidden;line-height:18px;';
 const S_BAR = 'height:12px;border-radius:6px;background:rgba(0,0,0,.35);overflow:hidden;margin-top:5px;';
 
 export function createGameHud(): GameHud {
@@ -135,12 +137,21 @@ export function createGameHud(): GameHud {
       const targetName = mk('font-size:13px;font-weight:700;', target);
       const targetFill = mk('height:100%;background:#ffb347;border-radius:6px;width:0;', mk(S_BAR, target));
 
-      const toast = mk(`${S_CARD}bottom:176px;left:50%;transform:translateX(-50%);max-width:88vw;`
-        + 'font-size:14px;text-align:center;display:none;', layer);
-      const prompt = mk(`${S_CARD}bottom:124px;left:50%;transform:translateX(-50%);max-width:88vw;`
+      /* ★ WS-FND-226 版面分工(手机上这几张卡此前互相压、也压按钮):
+         - 飘字条(NPC 台词最长约 42 字)要整行宽 ⇒ 放在两列圆钮的**上方**(bottom:244 = 钮列顶边 236 + 8),
+           `width:max-content` 才会按 max-width 折行(`left:50%` 的收缩宽度只有半屏,修前就是这样被压成 195px 宽的);
+         - 提示卡很短 ⇒ 靠左放在圆钮列**左边的带**里(右缘离圆钮 8px),与飘字条、合成飘字上下叠开;
+         三张卡都两行封顶并裁掉多余(S_TEXT_CAP),内容再长也涨不到压住别的东西。
+         横屏的挪位在 `client/index.html` 的 `(pointer: coarse) and (min-width: 641px)` 段。 */
+      const toast = mk(`${S_CARD}${S_TEXT_CAP}bottom:244px;left:50%;transform:translateX(-50%);`
+        + 'width:max-content;max-width:92vw;font-size:13px;text-align:center;display:none;', layer);
+      const prompt = mk(`${S_CARD}${S_TEXT_CAP}bottom:124px;left:calc(8px + env(safe-area-inset-left,0px));`
+        + 'max-width:calc(100vw - 148px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));'
         + 'font-size:14px;font-weight:700;text-align:center;background:rgba(255,248,236,.94);'
         + 'color:#3e2723;border-color:#3e2723;display:none;', layer);
 
+      toast.id = 'gh_toast';
+      prompt.id = 'gh_prompt';
       prompt.style.pointerEvents = 'auto';
       prompt.style.cursor = 'pointer';
       prompt.addEventListener('pointerdown', (ev) => { ev.preventDefault(); events?.onPrompt?.(); });
@@ -161,8 +172,8 @@ export function createGameHud(): GameHud {
       const onAction = events?.onAction;
       if (onAction !== undefined) {
         const defs: readonly { key: 'e' | 'f'; text: string; bottom: number }[] = [
-          { key: 'e', text: '采集', bottom: 104 },
-          { key: 'f', text: '拾取', bottom: 172 },
+          { key: 'e', text: '采集', bottom: 116 },
+          { key: 'f', text: '拾取', bottom: 180 },
         ];
         for (const d of defs) {
           const b = mk(`position:absolute;right:12px;bottom:${d.bottom}px;width:56px;height:56px;`

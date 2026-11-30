@@ -87,6 +87,23 @@
   @media (max-width: 640px) {
     #gh_me { top: 62px !important; }
     #gh_target { top: 62px !important; left: auto !important; right: 10px !important; transform: none !important; }
+    /* ★ WS-FND-226:合成面板顶边让到血条卡(62..136)下面;高度封到飘字条(顶边在屏底往上 300px)之上 —— 否则面板盖住血条卡、
+       打开时还会压住三张文字卡。`max(120px, …)` 兜底:极矮的屏上面板宁可小一点,也不能被压成 0。 */
+    #touch_craft_panel {
+      top: calc(144px + env(safe-area-inset-top, 0px)) !important;
+      max-height: max(120px, calc(100vh - 452px)) !important;
+    }
+  }
+  /* ★ WS-FND-226:横屏 / 宽屏的触屏设备:左侧是合成面板(宽 ≤ 320,右缘 328),三张文字卡挪到它右边(左缘 344),
+     各自最宽 300 ⇒ 不压面板,也到不了右侧圆钮列(左缘 ≥ 700)。 */
+  @media (pointer: coarse) and (min-width: 641px) {
+    #gh_prompt, #gh_toast, #touch_notice { left: 344px !important; transform: none !important; max-width: 300px !important; }
+  }
+  /* ★ WS-FND-226:宽屏触屏上目标卡不再居中 —— 居中时它(宽 240)右缘到 542,压到右上触摸条(条的左缘 = 视口宽 − 340 = 504);
+     挪到血条卡右边(血条卡右缘 230 ⇒ 左缘 238),右缘 478 离触摸条左缘 ≥ 8px。
+     只在 ≥826px 生效:再窄时触摸条左缘 < 486,这个位置放不下 240 宽的目标卡(那一段仍是居中,尚未量过,见 GAME-VISION 的 G10)。 */
+  @media (pointer: coarse) and (min-width: 826px) {
+    #gh_target { left: 238px !important; transform: none !important; }
   }
   body:not(.debug) #hud,
   body:not(.debug) #bootstatus { display: none !important; }
