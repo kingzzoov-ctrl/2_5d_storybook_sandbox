@@ -536,6 +536,9 @@ import type {
   SummonWithOfferingResult,
 } from '../bosses/raid.ts';
 import type { BreakResult } from '../bosses/breaks.ts';
+/* ★ WS-FND-224:祭品召唤入口(`useOffering`)要用的两样:参与半径(就是经验共享半径,不另抄一个数)与 Boss 内容表(祭品 ↔ Boss ↔ 群系)。 */
+import { RAID_PARTICIPATION_RADIUS } from '../bosses/raid.ts';
+import { BOSS_LIST } from '../../../shared/constants/bosses.ts';
 /* ★ D3(Boss 技能对玩家的特殊效果):Boss 的**地面预警几何**由 `phases.ts` 按
    阶段产出(每阶段半径/角度/时长都是内容值,`phases.ts:156`)。编排层拿它当
    第三条 strike 通道 ⇒ 此前 Boss 的招式只对着空气(没有任何玩家侧结算)。 */
@@ -670,6 +673,11 @@ export interface WorldSimOptions {
    * 一级玩家刚走出镇子就被围殴 —— 2026-11-27 真浏览器实测倒地复活 4 次。)
    */
   camps?: readonly MobCamp[];
+  /**
+   * 祭坛(WS-FND-224):祭品召唤 Boss 的地点。`biome` 与 `BossDef.biome` 同一套词。
+   * 缺省 / 空 = 这个世界没有祭坛:对祭品按「使用」被拒,动作层把祭品退回。
+   */
+  altars?: readonly AltarSite[];
   /**
    * 独自倒地的自动复活:倒地满这么多秒、且没有队友在救 ⇒ 送回 `respawnPoint` 并按半血复活。
    * 缺省 0 = 关(倒地只能等队友或复活旗,单人会永久卡死 —— 既有判据按这个行为写的)。
@@ -917,6 +925,14 @@ export interface NpcLiveHook {
   tick(frame: number): void;
   wirePositions(): { id: string; x: number; y: number }[];
   nearestWire(x: number, y: number, radius: number): { id: string; x: number; y: number } | null;
+}
+
+/** 一座祭坛(WS-FND-224):格坐标 + 它属于哪个群系(与 `BossDef.biome` 对得上才能召唤那个群系的 Boss)。 */
+export interface AltarSite {
+  id: string;
+  x: number;
+  y: number;
+  biome: string;
 }
 
 /** 确定性 PRNG(mulberry32)。相同种子必然给出相同序列。 */
@@ -1294,6 +1310,8 @@ export class WorldSim {
   private readonly collisionOn: boolean;
   /** 活 NPC(WS-FND-222):装配层挂上才有;没挂 = 居民是 `npc/defs.ts` 的静态表。 */
   private npcLive: NpcLiveHook | null = null;
+  /** 祭坛(WS-FND-224);空 = 这个世界没有祭坛。 */
+  private readonly altarList: readonly AltarSite[];
   /** 野怪营地;`null` = 不用营地(全图均匀撒点,见 `WorldSimOptions.camps`)。 */
   private readonly campList: readonly MobCamp[] | null;
   /** 各营地的名额(下标与 `campList` 一一对应);世界重置时重建(名额上的怪属于旧世界)。 */
@@ -1946,6 +1964,7 @@ export class WorldSim {
     this.townCenterPos = opts.townCenter ?? null;
     this.collisionOn = opts.collision === true;
     this.campList = opts.camps ?? null;
+    this.altarList = opts.altars ?? [];
     this.campSeats = campSeatsOf(this.campList);
     this.soloRespawnSec = Number.isFinite(opts.soloRespawnSec) && (opts.soloRespawnSec as number) > 0
       ? (opts.soloRespawnSec as number) : 0;
@@ -4933,6 +4952,8 @@ export class WorldSim {
    * `useItem`(分派)两个消费点都要它 —— 原先只在 `useItem` 里当局部量。
    */
   private static readonly FEATHER_PEN_ITEM_ID = 733;
+  /** 站多近(格)算「在祭坛旁」:祭坛是一块台子,不是一个点;太小手机上摇杆站不准,太大隔着半个台子就能召。 */
+  private static readonly ALTAR_USE_RADIUS = 4;
 
   /**
    * 生效中的击退:玩家 → 剩余位移(格)。**由慢帧推进**,推进期间拒绝位置搬家。
@@ -5932,27 +5953,82 @@ export class WorldSim {
    * 那张表与 `useItem` 的分支**必然漂移**(本仓陷阱 31/41)。
    * ⇒ 语义只在这里定义一次:动作层查它做前置门,`useItem` 用它做分派。
    *
-   * ## 四种语义 + `null`
+   * ## 五种语义 + `null`
    *
    * ```
    * FEATHER  733 复苏天使羽毛笔(救幽灵泡泡)
    * BUBBLE   227 泡泡连发水枪(叠/困人)
    * DEVICE   227 / 212 大铁铲 —— 浇灭料理站炉火(与 BUBBLE 同一件道具,两条语义)
    * FOOD     内容表 `FOOD_BY_ID` 里的料理
+   * OFFERING 内容表 `BOSS_LIST[].summonItem` 的祭品(734..741):在自己群系的祭坛旁召唤 Boss(`useOffering`)
    * null     没有使用语义(调用方必须**拒绝**,不是"什么都不做但扣掉")
    * ```
    *
    * ⚠️ 这里**不判目标**:「227 对玩家是泡泡枪,对炉子是灭火器」由调用方按
    * `targetDeviceId` 选分支(报文里两者互斥)。
    */
-  itemUseKind(itemId: number): 'FEATHER' | 'BUBBLE' | 'DEVICE' | 'FOOD' | null {
+  itemUseKind(itemId: number): 'FEATHER' | 'BUBBLE' | 'DEVICE' | 'FOOD' | 'OFFERING' | null {
     if (!Number.isFinite(itemId)) return null;
     const id = Math.trunc(itemId);
     if (id === WorldSim.FEATHER_PEN_ITEM_ID) return 'FEATHER';
     if (id === WorldSim.BUBBLE_GUN_ITEM_ID) return 'BUBBLE';
     if (id === WorldSim.SHOVEL_ITEM_ID) return 'DEVICE';
     if (FOOD_BY_ID.has(id)) return 'FOOD';
+    if (BOSS_LIST.some((b) => b.summonItem === id)) return 'OFFERING';
     return null;
+  }
+
+  /**
+   * ★ WS-FND-224:祭品的使用语义 = 站在自己群系的祭坛旁召唤那个群系的 Boss,Boss 落在祭坛上。
+   *
+   * 动作层(`actions/use_item.ts`)已经**先扣**了这一件祭品;这里把所有前置判完才登记 Boss,
+   * 任何一步不过都回 `applied:false` ⇒ 动作层把祭品退回(与 733 超距同一条路)。
+   * 所以交给召唤运行时的祭品端口是「已预付」的:库存的真账在动作层,这里不能再扣第二次。
+   * 同一只 Boss 已在场由运行时自己拒(`BOSS_ALIVE`),不登记、不重置血量。
+   */
+  private useOffering(actorId: string, itemId: number): {
+    applied: boolean;
+    consume: boolean;
+    reason: string;
+    effect?: Record<string, string | number | boolean>;
+  } {
+    const no = (reason: string) => ({ applied: false, consume: false, reason });
+    const def = BOSS_LIST.find((b) => b.summonItem === itemId);
+    if (def === undefined) return no(`道具 ${itemId} 不是祭品`);
+    if (this.altarList.length === 0) return no('这个世界没有祭坛');
+    const me = this.physics.bodies.get(actorId);
+    if (me === undefined) return no('拿不到你的位置(不在世界里)');
+    const altar = this.altarList.find(
+      (a) => a.biome === def.biome && Math.hypot(me.x - a.x, me.y - a.y) <= WorldSim.ALTAR_USE_RADIUS,
+    );
+    if (altar === undefined) return no(`要站在召唤「${def.name}」的祭坛旁(${WorldSim.ALTAR_USE_RADIUS} 格内)`);
+    let playerCount = 0;
+    for (const id of this.playerIds) {
+      const b = this.physics.bodies.get(id);
+      if (b !== undefined && Math.hypot(b.x - altar.x, b.y - altar.y) <= RAID_PARTICIPATION_RADIUS) playerCount += 1;
+    }
+    const center = this.townCenterPos ?? { x: (this.sizeCells / 2) | 0, y: (this.sizeCells / 2) | 0 };
+    const prepaid: OfferingPort = { countOf: () => 1, consume: () => true };
+    const out = this.summonBoss({
+      bossId: def.id, itemId, hasAltar: true, altarX: altar.x, altarY: altar.y,
+      townCenterX: center.x, townCenterY: center.y, playerCount,
+      alreadyAlive: this.bossRaid.stateOf(def.id) !== undefined, ownerId: actorId,
+    }, prepaid);
+    if (!out.ok) {
+      const why: Record<string, string> = {
+        BOSS_ALIVE: '它已经在场了', SAFE_ZONE: '祭坛在城镇安全区内', TOO_MANY_PLAYERS: '祭坛旁的人数不符',
+      };
+      return no(`召唤被拒:${why[out.reason] ?? out.reason}`);
+    }
+    /* `createBossState` 不知道自己在哪(x/y 恒 0):落点由这里给,Boss 才会出现在祭坛上、预警几何才朝着玩家所在的地方画。 */
+    if (out.state !== undefined) {
+      out.state.x = altar.x;
+      out.state.y = altar.y;
+    }
+    return {
+      applied: true, consume: true, reason: 'ok',
+      effect: { bossId: def.id, altarId: altar.id, maxHp: out.scaledHp, players: playerCount },
+    };
   }
 
   /**
@@ -5993,6 +6069,8 @@ export class WorldSim {
     if (req.targetDeviceId !== undefined) {
       return this.extinguishDeviceByHand(actorId, itemId, Math.trunc(req.targetDeviceId));
     }
+
+    if (kind === 'OFFERING') return this.useOffering(actorId, itemId);
 
     if (kind === 'FEATHER') {
       const d = this.downedStates.get(targetId);

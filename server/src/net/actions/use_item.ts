@@ -58,7 +58,7 @@ import type { ActionHandler } from './types.ts';
  *
  * ## 为什么在这里 import(而不是让世界侧再分派一次)
  * `use_item` 的语义门读的是世界侧 `itemUseKind`,而那张表**不认** 221..255
- * (`itemUseKind` 只覆盖 733/227/212/料理)⇒ 玩家对着队友用整蛊玩具时,
+ * (`itemUseKind` 只覆盖 733/227/212/料理/祭品 734..741)⇒ 玩家对着队友用整蛊玩具时,
  * 动作层在**扣道具之前**就回「没有使用语义」,而 `prank/actions.ts` 的
  * `resolvePrankAction` / `gatePrank` 生产零调用 ⇒ 「玩家→玩家整蛊」不存在。
  *
@@ -149,7 +149,7 @@ export const useItem: ActionHandler = (ctx): ActionOutcome => {
    * 整蛊玩具 221..255  →  prank/toys.ts#PRANK_TOYS(35 件,含半径/眩晕/冲量)
    * 218 和平盾          →  穿戴件:开关状态在世界侧(`setShieldOn` / `shieldOnOf`)
    * ```
-   * ⚠️ 这两类**不能**交给 `itemUseKind` 判:它只覆盖 733/227/212/料理,
+   * ⚠️ 这两类**不能**交给 `itemUseKind` 判:它只覆盖 733/227/212/料理/祭品 734..741,
    *    `null` 分支会让「对队友用整蛊玩具」在扣道具之前就回「没有使用语义」——
    *    而那不是「没有语义」,是**语义在另一张表里**。
    *

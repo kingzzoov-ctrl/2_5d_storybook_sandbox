@@ -439,6 +439,10 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
          取代此前「围着玩家 13..34 格现刷」—— 那样怪没有地盘,一级玩家刚出镇就被围殴
          (2026-11-27 真浏览器实测倒地复活 4 次,一只绵羊都没打到)。 */
       camps: planCamps(ow),
+      /* 祭坛:祭品在自己群系的祭坛旁「使用」才能召出那个群系的 Boss(`WorldSim.useOffering`)。 */
+      altars: ow.sites
+        .filter((s) => s.kind === 'altar')
+        .map((s) => ({ id: s.id, x: s.x, y: s.y, biome: REGION_DEFS.find((r) => r.id === s.region)!.biome })),
       soloRespawnSec: 5,
       respawnPoint: { x: SPAWN_POINT.x + 0.5, y: SPAWN_POINT.y + 0.5 },
       regrowSec: OVERWORLD_REGROW_SEC,
