@@ -41,6 +41,8 @@ import { adaptPixelRatio } from '../stage/adaptive_quality.ts';
 /* ★ WS-FND-214 / 215:立牌表现层与昼夜色温。曲线 / 选择 / 调色是 `stage/` 里的纯函数,三个 `three/` 层只管往场景里写。 */
 import { dayNightLookInto, hourFromLocalClock, makeDayNightLook } from '../stage/day_night.ts';
 import { contactShadowRadius } from '../stage/sprite_fx.ts';
+/* ★ WS-FND-223:居民立牌每帧朝下行坐标滑过去(下行最多 5Hz,直接摆位会一顿一顿)。纯函数在 `stage/`。 */
+import { glideNpcInto, type NpcShown } from '../stage/npc_glide.ts';
 import { pickNpcMark, type NpcQuestFacts } from '../stage/npc_marks.ts';
 import { createContactShadows } from './contact_shadows.ts';
 import { createSpriteFx } from './sprite_fx_layer.ts';
@@ -1045,6 +1047,8 @@ export function boot(container: HTMLElement): BootHandle {
   let npcList: readonly NpcWireDef[] = [];
   /** id → Sprite(与 `propsByChunk` 同一纪律:表即场景的一份索引)。 */
   const npcSprites = new Map<string, THREE.Sprite>();
+  /** id → 立牌此刻画在哪(格角口径)。`npcList` 里的坐标只是**目标**,这里才是屏幕上的位置(`endSpriteFx` 每帧滑一次)。 */
+  const npcShown = new Map<string, NpcShown>();
   /** 建 / 删的累计数(自检口径:`moves === 0` 而 `npcCount > 0` ⇒ 表到了但没画)。 */
   const npcSpriteOps = { spawns: 0, removes: 0 };
   /** 最近一句台词(HUD 那一行;由 `main.ts` 从动作回执里喂进来)。 */
@@ -1171,11 +1175,13 @@ export function boot(container: HTMLElement): BootHandle {
         scene.add(sp);
         npcSprites.set(p.id, sp);
         npcSpriteOps.spawns += 1;
+        /* NPC 的坐标是**格**;立牌站在格心(+0.5),z 取那一格的高程(`zAt` 表,
+           与玩家/实体立牌同源)⇒ 脚踩在地上,不悬空。新建时直接站在下行给的位置(不从 (0,0) 滑过来);
+           此后的位置由 `endSpriteFx` 每帧滑,更新帧到达时**不再**重摆(重摆 = 每 200ms 瞬移一次)。 */
+        npcShown.set(p.id, { x: p.x, y: p.y });
+        const z = zAt.get(`${Math.floor(p.x)},${Math.floor(p.y)}`) ?? 0;
+        sp.position.set(p.x + 0.5, p.y + 0.5, z);
       }
-      /* NPC 的坐标是**格**;立牌站在格心(+0.5),z 取那一格的高程(`zAt` 表,
-         与玩家/实体立牌同源)⇒ 脚踩在地上,不悬空。 */
-      const z = zAt.get(`${Math.floor(p.x)},${Math.floor(p.y)}`) ?? 0;
-      sp.position.set(p.x + 0.5, p.y + 0.5, z);
       sp.scale.set(CHARACTER_SIZE_WORLD, CHARACTER_SIZE_WORLD, 1);
       sp.visible = true;
     }
@@ -1183,6 +1189,7 @@ export function boot(container: HTMLElement): BootHandle {
       if (seen.has(id)) continue;
       scene.remove(sp);
       npcSprites.delete(id);
+      npcShown.delete(id);
       npcSpriteOps.removes += 1;
     }
   }
@@ -2891,9 +2898,18 @@ export function boot(container: HTMLElement): BootHandle {
       const n = npcList[i];
       const sp = npcSprites.get(n.id);
       if (sp === undefined || !sp.visible) continue;
-      /* NPC 站桩不走动 ⇒ 步态恒为 0,不会往 position.z 上累加弹跳;站位仍由 `refreshNpcSprites` 一次摆好。 */
-      const gz = sp.position.z;
-      const baseW = spriteFx.step(`npc:${n.id}`, sp, n.x, n.y, Number.NaN, frameNowMs, frameDtSec);
+      /* 居民会走(WS-FND-222),下行最多 5Hz:立牌不直接摆到下行坐标,而是每帧朝它滑一点(WS-FND-223)。
+         滑过的位置同时喂给立牌、脚底阴影与步态 ⇒ 步态读的是屏幕上真正在走的速度,而不是 5Hz 的跳变。
+         地面高度按滑过的那一格取;走过高程台阶的那一帧 z 会跳一格(镇里基本是平地,暂不平滑)。 */
+      let shown = npcShown.get(n.id);
+      if (shown === undefined) {
+        shown = { x: n.x, y: n.y };
+        npcShown.set(n.id, shown);
+      }
+      glideNpcInto(shown, n.x, n.y, frameDtSec);
+      const gz = zAt.get(`${Math.floor(shown.x)},${Math.floor(shown.y)}`) ?? 0;
+      sp.position.set(shown.x + 0.5, shown.y + 0.5, gz);
+      const baseW = spriteFx.step(`npc:${n.id}`, sp, shown.x, shown.y, Number.NaN, frameNowMs, frameDtSec);
       contactShadows?.add(sp.position.x, sp.position.y, gz, contactShadowRadius(baseW));
       /* 线上 NPC 表只告诉客户端「这个 NPC 有任务」;每个玩家的进度(已接 / 已凑齐)没有下行,
          所以现在只认得出「可接」(黄叹号)。问号 / 卷轴 / 锁要等任务状态下行,见汇报。 */
@@ -3388,6 +3404,8 @@ export function boot(container: HTMLElement): BootHandle {
       npcPlacements: planNpcSprites(npcList).map((p) => ({
         id: p.id, x: p.x + 0.5, y: p.y + 0.5, atlasCell: p.atlasCell,
       })),
+      /* 立牌此刻真正画在哪(滑过的位置,世界单位)。与上面的 npcPlacements(下行给的目标)对着看,就知道有没有在滑。 */
+      npcSpriteAt: [...npcSprites].map(([id, sp]) => ({ id, x: sp.position.x, y: sp.position.y })),
       spriteIds: sprites.map((s) => s.name),
       /* 锚点实测值:必须是 0.15(不是 0.85),差 0.70 会让立牌陷进地里 */
       spriteCenterY: sprites[0]?.center.y ?? null,
@@ -3674,6 +3692,7 @@ export function boot(container: HTMLElement): BootHandle {
       propSpriteTotal = 0;
       for (const sp of npcSprites.values()) scene.remove(sp);
       npcSprites.clear();
+      npcShown.clear();
       for (const m of propMaterials.values()) {
         m.map?.dispose();
         m.dispose();
