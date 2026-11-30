@@ -47,6 +47,8 @@ import { ClientChunkStore } from './chunk_store.ts';
 import { parseGroundFrame, type GroundItemWire } from '../stage/ground_items.ts';
 /* ★ WS-FND-231:Boss 站位下行帧的解码(纯函数在 `stage/`,有判据)。 */
 import { parseBossFrame, type BossPlaceWire } from '../stage/boss_places.ts';
+/* ★ WS-FND-235:攻击回执下行帧的解码(纯函数在 `net/attack_feedback.ts`,有判据)。 */
+import { parseAttackResultFrame, type AttackResultWire } from './attack_feedback.ts';
 
 /* ═══ ★ WS-FND-167:连接 / 握手**具名超时** + 重连**指数退避**(纯常量 + 纯函数) ═══
  *
@@ -172,8 +174,15 @@ interface BossAtFrame {
   items: unknown;
 }
 
-/** 下行**文本**报文的几种形态 —— `t` 是判别式(修前只认前两种;现在还有背包、地面物品与 Boss 站位)。 */
-type DownlinkText = WelcomeFrame | ActionResultFrame | RejectFrame | InventoryFrame | GroundFrame | BossAtFrame;
+/** 攻击回执下行(服务端 `t:'attackResult'`,`ws_server.onAttack`,WS-FND-235):`report` 的形状由 `parseAttackResultFrame` 校验,这里只声明判别式。 */
+interface AttackResultFrame {
+  t: 'attackResult';
+  mobId: unknown;
+  report: unknown;
+}
+
+/** 下行**文本**报文的几种形态 —— `t` 是判别式(修前只认前两种;现在还有背包、地面物品、Boss 站位与攻击回执)。 */
+type DownlinkText = WelcomeFrame | ActionResultFrame | RejectFrame | InventoryFrame | GroundFrame | BossAtFrame | AttackResultFrame;
 
 /** 背包下行(服务端 `t:'inventory'`):物品 id → 件数,加总件数容量。内容变了才会发。 */
 export interface InventoryFrame {
@@ -261,6 +270,12 @@ export interface SessionEvents {
    * 坏帧不进这里(走 `onDrop` + `lastBossError`),旧表保持原样 —— 不画出一半。
    */
   onBossAt?: (items: BossPlaceWire[]) => void;
+  /**
+   * ★ WS-FND-235(G10):攻击回执到了(每次 `attack` 一帧;`report` 为 `null` = 没走到世界,冷却 / 没目标)。
+   * 伤害数字仍只认快照里血量的下降;这里给的是快照看不到的那一半 —— 为什么没打出去(够不着 / 被拒)。
+   * 坏帧不进这里(走 `onDrop`),不把连接判死。
+   */
+  onAttackResult?: (r: AttackResultWire) => void;
   /**
    * ★ WS-FND-134(P1):服务端**拒绝报文**到了(`{t:'reject', code?, reason?}`)。
    *
@@ -857,6 +872,19 @@ export function createSession(opts: SessionOptions): SessionHandle {
     opts.events.onBossAt?.(items);
   };
 
+  /**
+   * ★ WS-FND-235:落一帧**攻击回执**。好帧 ⇒ `onAttackResult`(含 `report:null`,由文案层决定说不说话);
+   * 坏帧(形状不对)⇒ `onDrop` 留痕,**不抛**、不把连接判死。
+   */
+  const applyAttackResultFrame = (raw: unknown): void => {
+    const r = parseAttackResultFrame(raw);
+    if (r === null) {
+      opts.events.onDrop?.('攻击回执帧解码失败:形状不对(整帧丢弃)');
+      return;
+    }
+    opts.events.onAttackResult?.(r);
+  };
+
   /** 取消待重连(重连已经建立 / 调用方收尾时都要调,否则定时器会再拨一次)。 */
   const clearRetry = (): void => {
     if (retryTimer === null) return;
@@ -1086,8 +1114,9 @@ export function createSession(opts: SessionOptions): SessionHandle {
                PERMISSION / NOT_IMPLEMENTED / ROOM_CLOSED,以及 WS-FND-134 新增的
                INTERNAL = 服务端执行抛错)—— 客户端据此区分"被拒"与
                "服务器没听见"(见 `ws_server` 的 `onAction`)。
-               ⚠️ 这里**只**加动作回执,不加 `attackResult`:攻击的反馈走
-                  快照里那只怪的血量下降(见 `main.ts` 的 HUD 注释)—— 一条真值来源。 */
+               ⚠️ 这一支**只**是动作回执,不含攻击:伤害数字仍只认快照里那只怪的血量下降
+                  (见 `main.ts` 的 HUD 注释)—— 一条真值来源。`attackResult` 另有分支(WS-FND-235),
+                  只带快照看不到的那一半:为什么没打出去(够不着 / 被拒)。 */
             opts.events.onActionResult?.(w);
           } else if (w.t === 'inventory') {
             opts.events.onInventory?.(w);
@@ -1095,6 +1124,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
             applyGroundFrame(w);
           } else if (w.t === 'bossAt') {
             applyBossFrame(w);
+          } else if (w.t === 'attackResult') {
+            applyAttackResultFrame(w);
           } else if (w.t === 'reject') {
             /* ★ WS-FND-134(P1):**服务端拒绝报文**。三处同时暴露(状态 / 字段 /
                回调)—— 任一处单独存在时,"为什么被拒"都可能在现场丢失

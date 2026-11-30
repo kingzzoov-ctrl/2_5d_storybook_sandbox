@@ -29,6 +29,8 @@ import { GROUND_PICKUP_KEY, groundHintLine, nearestGroundItem, type GroundItemWi
 import { pickAttackTarget, type BossPlaceWire } from './stage/boss_places.ts';
 /* ★ WS-FND-233(G10):触屏「使用祭品」—— 背着祭品站在它自己的祭坛旁,提示卡写「点这里献上祭品」,点它就发 USE_ITEM(纯函数在 `stage/`,有判据)。 */
 import { nearestAltarOffering, offeringHintLine } from './stage/altar_offering.ts';
+/* ★ WS-FND-235(G10):「没打出去」的人话 —— 点「攻」够不着 / 被拒时,屏幕上读到原因(伤害数字仍只认快照,纯函数在 `net/`,有判据)。 */
+import { describeAttackMiss } from './net/attack_feedback.ts';
 import { createGameHud } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
 /* NPC 表的**线上形状** —— 与 `boot.setNpcs` 的入参是同一个类型(共享协议层)。 */
@@ -457,6 +459,13 @@ function main(): void {
         /* ★ WS-FND-231(G10):Boss 站位表到了(整表,含空表)⇒ 记下来给「攻」选目标用,并交给 boot 画立牌。
            漏掉后者:Boss 召出来了、屏幕上却只有一条血条;漏掉前者:看得见 Boss、点「攻」却只会去打小怪。 */
         onBossAt: (items) => { bossList = items; handle.setBossPlaces(items); },
+        /* ★ WS-FND-235(G10):攻击回执到了 ⇒ 够不着 / 被拒时把原因写进 `lastHit`(飘字条与诊断面板读它)。
+           只在「有话说」时写:冷却期的 `report:null`、打中了、没说清原因都是空串,不能把上一句「命中 -N HP」冲掉。
+           伤害数字仍只认快照里血量的下降(上面 `命中 … -N HP`),这里只补快照看不到的那一半。 */
+        onAttackResult: (r) => {
+          const line = describeAttackMiss(r);
+          if (line !== '') lastHit = line;
+        },
         /* ★ 第十轮 P3:**拒因不许被 close 盖掉**。修前这里只对 `'failed'` 告警,
            而服务端的拒绝随即把状态推成 `'closed'`(带同一条拒因)⇒ 「为什么被拒」
            只留在一次瞬时 `failed` 上,现场只剩「断了」。⇒ `closed` 带 detail 时也打。
