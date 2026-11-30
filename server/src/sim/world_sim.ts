@@ -4748,6 +4748,22 @@ export class WorldSim {
   }
 
   /**
+   * ★ WS-FND-230(G10 第三刀):在场 Boss 的**站位**(`bossId` + 世界格坐标),给运输层下发立牌位置用。
+   *
+   * 为什么单开一个读口:线上 `BossState`(冻结层)只有血量 / 阶段 / 地面预警锚点,预警锚点是「朝最近玩家」的落点、
+   * 不是 Boss 站的位置;`bossSnapshots()` 又是内部快照、不含坐标。坐标只在运行时状态里,这里原样读出来,不做任何换算。
+   * 没有 Boss ⇒ 空数组(世界读得了,只是没有)。坐标是不是有限数、精度、排序由房间读口负责。
+   */
+  bossPlaces(): { bossId: string; x: number; y: number }[] {
+    const out: { bossId: string; x: number; y: number }[] = [];
+    for (const id of this.bossRaid.aliveIds()) {
+      const st = this.bossRaid.stateOf(id);
+      if (st !== undefined) out.push({ bossId: id, x: st.x, y: st.y });
+    }
+    return out;
+  }
+
+  /**
    * ★ WS-FND-123:在场 Boss 的**线格式**投影(`BOSS_FIELD_TABLE` 的 10 个字段)。
    *
    * ## 修前:10 个字段 0 个写端

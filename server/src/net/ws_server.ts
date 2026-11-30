@@ -595,6 +595,8 @@ export type WsConn = {
   inventorySig: string;
   /** ★ WS-FND-227:上次下发的地面物品指纹;握手时是 `'[]'`(客户端起手就是「地上没东西」)⇒ 空表不广播,有东西才发。 */
   groundSig: string;
+  /** ★ WS-FND-230:上次下发的 Boss 站位指纹;握手时是 `'[]'`(客户端起手就是「没有 Boss」)⇒ 空表不广播,有 Boss 才发。 */
+  bossSig: string;
   /** 最近一次发给这个连接的 NPC 帧(字节);更新帧只在内容变了才发(WS-FND-222)。 */
   npcSeen: Uint8Array | null;
   /**
@@ -789,6 +791,8 @@ export type WsRoomLike = {
   inventoryOf?(userId: string): { items: Record<number, number>; capacity: number } | null;
   /** ★ WS-FND-227:玩家视野内的地面掉落物(可选)—— 见 `RoomRuntime.groundItemsOf`;缺它就不下发地面物品。 */
   groundItemsOf?(userId: string): { itemId: number; count: number; x: number; y: number }[] | null;
+  /** ★ WS-FND-230:在场 Boss 的站位(可选)—— 见 `RoomRuntime.bossPlacesOf`;缺它就不下发 Boss 位置。 */
+  bossPlacesOf?(userId: string): { bossId: string; x: number; y: number }[] | null;
   /** 入场首帧(整房全量,可选)—— 见 `RoomRuntime.joinSnapshotFor`;缺它退回 `snapshotFor`。 */
   joinSnapshotFor?(userId: string): Uint8Array;
   /**
@@ -965,6 +969,8 @@ export type WsServerHandle = {
   npcUpdatesSent(): number;
   /** ★ WS-FND-227:地面物品帧(玩家视野内的掉落物变了才发)累计发了几次。 */
   groundFramesSent(): number;
+  /** ★ WS-FND-230:累计下发了多少帧 Boss 站位(`{t:'bossAt'}`;计数恒为 0 的话「没变化不重发」会恒真)。 */
+  bossFramesSent(): number;
   /** 最近收到的上行载荷(**已剥 tag**)—— 供断言证明剥对了。 */
   lastUplink(): Uint8Array | null;
   /**
@@ -1269,6 +1275,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
   let npcUpdatesSent = 0;
   /** ★ WS-FND-227:地面物品帧(`{t:'ground'}`)累计发了几次。 */
   let groundFramesSent = 0;
+  let bossFramesSent = 0;
   /** 下一轮地形下发的**最早时刻**(墙钟;见 `TERRAIN_RESEND_MIN_INTERVAL_MS`)。 */
   let nextTerrainAtMs = 0;
   /** 待握手连接数上限(默认 `MAX_PENDING_HELLO_CONNS`)。 */
@@ -1662,6 +1669,29 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     return true;
   };
 
+  /* ★ WS-FND-230(G10 第三刀):Boss 站位下行 —— 线上 `BossState` 没有 Boss 自己的坐标,客户端没处可摆立牌、没处可点。
+   * 形状:`{t:'bossAt', items:[[bossId, x, y], …]}`,整表;内容与上次不同才发,Boss 退场后发一帧空表(客户端据此摘立牌)。
+   * 握手时指纹起手就是空表 ⇒ 没有 Boss 时一帧都不发。推送点与地面物品同三处。读口抛错只吞掉本次、不冲垮广播循环。 */
+  const pushBoss = (c: WsConn): boolean => {
+    const read = opts.room.bossPlacesOf;
+    if (typeof read !== 'function' || c.userId === null) return false;
+    let list: { bossId: string; x: number; y: number }[] | null;
+    try {
+      list = read.call(opts.room, c.userId);
+    } catch (e) {
+      log('action', `bossPlacesOf 抛错(本次不下发 Boss 位置):${(e as Error).message}`);
+      return false;
+    }
+    if (list === null) return false;
+    const items = list.map((b) => [b.bossId, b.x, b.y]);
+    const sig = JSON.stringify(items);
+    if (sig === c.bossSig) return false;
+    c.bossSig = sig;
+    sendJson(c, { t: 'bossAt', items });
+    bossFramesSent += 1;
+    return true;
+  };
+
   /* ── HTTP upgrade 握手 ── */
   const server: Server = createServer((_req, res) => {
     res.writeHead(426, { 'content-type': 'text/plain; charset=utf-8' });
@@ -1711,7 +1741,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       /* ★ WS-FND-161:握手成功才进广播集(`onHello` 置 true);背压计数从 0 起。 */
       /* ★ WS-FND-161:握手成功才进广播集(`onHello` 置 true);背压计数从 0 起。
          ★ WS-FND-182:地形基线与待发队列也从空起 ⇒ 握手后是**全量**地形。 */
-      inRoom: false, writeStalls: 0, terrainKnown: {}, terrainPending: [], inventorySig: '', groundSig: '[]', npcSeen: null,
+      inRoom: false, writeStalls: 0, terrainKnown: {}, terrainPending: [], inventorySig: '', groundSig: '[]', bossSig: '[]', npcSeen: null,
     };
     conns.add(conn);
     log('conn', `upgrade ok,conns=${conns.size}${conn.urlUserId ? `,urlUserId=${conn.urlUserId}` : ''}`);
@@ -2058,6 +2088,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     pushNpcFrame(c);
     pushInventory(c);
     pushGround(c);
+    pushBoss(c);
   }
 
 /**
@@ -2176,6 +2207,7 @@ function onAction(c: WsConn, msg: { action?: unknown }): void {
   sendJson(c, { t: 'actionResult', action, ...(out as Record<string, unknown>) });
   pushInventory(c);
   pushGround(c);
+  pushBoss(c);
   try {
     opts.onActionDone?.({
       userId: c.userId, action, payload: msg as Record<string, unknown>,
@@ -2309,6 +2341,7 @@ function onMove(c: WsConn, msg: {
         pushTerrain(c, TERRAIN_FRAMES_PER_WINDOW);
         pushInventory(c);
         pushGround(c);
+        pushBoss(c);
         if (npcNow !== null) pushNpcUpdate(c, npcNow);
       }
     }
@@ -2362,6 +2395,7 @@ function onMove(c: WsConn, msg: {
     npcFrameErrors: (): number => npcFrameErrors,
     npcUpdatesSent: (): number => npcUpdatesSent,
     groundFramesSent: (): number => groundFramesSent,
+    bossFramesSent: (): number => bossFramesSent,
     lastUplink: (): Uint8Array | null => lastUplink,
     /* ★ 2026-11-14(分片 2)上行解析的累计计数 + 最近结果。
        两个计数**分开** ⇒ 可分别断言"该接的接住了 / 该拦的拦住了"。 */

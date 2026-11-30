@@ -1557,6 +1557,12 @@ export interface WorldSaveHost {
     telegraphEndTick: number;
   }[];
 
+  /**
+   * ★ WS-FND-230:在场 Boss 的站位(`bossId` + 世界格坐标)。线上 `BossState` 没有 Boss 自己的坐标
+   * (只有地面预警锚点),`shared/**` 又是冻结层 ⇒ 站位走 `{t:'bossAt'}` JSON 帧;缺这个读口 ⇒ 不下发。
+   */
+  bossPlaces?(): readonly { bossId: string; x: number; y: number }[];
+
   /** 派对相位(`IDLE` / `BUILD` / `RACE` / `PLAY` / `SETTLED`);没有派对 ⇒ `'IDLE'`。 */
   partyPhase?(): string;
 
@@ -4920,6 +4926,27 @@ export class RoomRuntime {
       .slice(0, RoomRuntime.GROUND_FRAME_MAX)
       .map((g) => ({ itemId: g.itemId, count: g.count, x: r2(g.x), y: r2(g.y) }));
     out.sort((a, b) => a.x - b.x || a.y - b.y || a.itemId - b.itemId || a.count - b.count);
+    return out;
+  }
+
+  /**
+   * ★ WS-FND-230(G10 第三刀):在场 Boss 的站位,给运输层下发 `{t:'bossAt'}` 用。
+   *
+   * 修前 Boss 在客户端只有一条血条:线上没有它站在哪,屏幕上没有 Boss 本体,也就没有东西可点、可打。
+   *
+   * - 不在成员表里 ⇒ `null`(不给外人看);宿主没有读口 ⇒ `null`(如实「读不了」,不是「没有 Boss」)。
+   * - 站位不是有限数的不下发:客户端只能把它画在 (NaN, NaN) 或原点,那是一个看起来合法的错误位置。
+   * - 按 `bossId` 升序输出(与召唤先后无关),坐标保留两位小数 ⇒ 下行指纹稳定,不因顺序 / 浮点尾数反复重发。
+   */
+  bossPlacesOf(userId: string): { bossId: string; x: number; y: number }[] | null {
+    if (!this.members.has(userId)) return null;
+    const host = this.worldSaveHost;
+    if (host === null || typeof host.bossPlaces !== 'function') return null;
+    const r2 = (v: number): number => Math.round(v * 100) / 100;
+    const out = host.bossPlaces()
+      .filter((b) => Number.isFinite(b.x) && Number.isFinite(b.y))
+      .map((b) => ({ bossId: b.bossId, x: r2(b.x), y: r2(b.y) }));
+    out.sort((a, b) => (a.bossId < b.bossId ? -1 : a.bossId > b.bossId ? 1 : 0));
     return out;
   }
 
