@@ -793,6 +793,8 @@ export type WsRoomLike = {
   groundItemsOf?(userId: string): { itemId: number; count: number; x: number; y: number }[] | null;
   /** ★ WS-FND-230:在场 Boss 的站位(可选)—— 见 `RoomRuntime.bossPlacesOf`;缺它就不下发 Boss 位置。 */
   bossPlacesOf?(userId: string): { bossId: string; x: number; y: number }[] | null;
+  /** ★ WS-FND-238:读走某位玩家的待读话(可选,读走即清)—— 见 `RoomRuntime.takeNoticesOf`;缺它就不下发 `{t:'notice'}`。 */
+  takeNoticesOf?(userId: string): string[] | null;
   /** 入场首帧(整房全量,可选)—— 见 `RoomRuntime.joinSnapshotFor`;缺它退回 `snapshotFor`。 */
   joinSnapshotFor?(userId: string): Uint8Array;
   /**
@@ -971,6 +973,8 @@ export type WsServerHandle = {
   groundFramesSent(): number;
   /** ★ WS-FND-230:累计下发了多少帧 Boss 站位(`{t:'bossAt'}`;计数恒为 0 的话「没变化不重发」会恒真)。 */
   bossFramesSent(): number;
+  /** ★ WS-FND-238:累计下发了多少帧 `{t:'notice'}`(给玩家读的一句话;计数恒为 0 的话「读走即清、不重复下发」会恒真)。 */
+  noticeFramesSent(): number;
   /** 最近收到的上行载荷(**已剥 tag**)—— 供断言证明剥对了。 */
   lastUplink(): Uint8Array | null;
   /**
@@ -1276,6 +1280,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
   /** ★ WS-FND-227:地面物品帧(`{t:'ground'}`)累计发了几次。 */
   let groundFramesSent = 0;
   let bossFramesSent = 0;
+  let noticeFramesSent = 0;
   /** 下一轮地形下发的**最早时刻**(墙钟;见 `TERRAIN_RESEND_MIN_INTERVAL_MS`)。 */
   let nextTerrainAtMs = 0;
   /** 待握手连接数上限(默认 `MAX_PENDING_HELLO_CONNS`)。 */
@@ -1689,6 +1694,27 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     c.bossSig = sig;
     sendJson(c, { t: 'bossAt', items });
     bossFramesSent += 1;
+    return true;
+  };
+
+  /* ★ WS-FND-238(G10):给玩家读的一句话下行 —— Boss 击败结算等把句子排进世界侧的待读队列,这里读走并下发。
+   * 形状:`{t:'notice', lines:['…', …]}`,按先后排的整批句子。与地面 / Boss 站位帧不同,这是**事件队列**不是整表快照:
+   * 话只说一次,所以不靠指纹去重,而是读走即清(房间读口 `takeNoticesOf` 清队列),没有话就一帧都不发。
+   * 推送点两处:攻击回执之后(击败那一刀的人立刻读到)、广播循环里 200ms 那道门(同场其他参战者、非攻击路径的结算)。
+   * 读口抛错只吞掉本次、不冲垮广播循环。 */
+  const pushNotice = (c: WsConn): boolean => {
+    const take = opts.room.takeNoticesOf;
+    if (typeof take !== 'function' || c.userId === null) return false;
+    let lines: string[] | null;
+    try {
+      lines = take.call(opts.room, c.userId);
+    } catch (e) {
+      log('action', `takeNoticesOf 抛错(本次不下发话):${(e as Error).message}`);
+      return false;
+    }
+    if (lines === null || lines.length === 0) return false;
+    sendJson(c, { t: 'notice', lines });
+    noticeFramesSent += 1;
     return true;
   };
 
@@ -2154,6 +2180,8 @@ function onAttack(c: WsConn, msg: { mobId?: unknown; bonus?: unknown; useSkill?:
   sendJson(c, {
     t: 'attackResult', report: opts.room.lastAttackReport ?? null, mobId, useSkill,
   });
+  /* ★ WS-FND-238:击败那一刀的人在回执之后立刻读到「击败了……」那句话(不必等广播循环那道 200ms 的门)。 */
+  pushNotice(c);
 }
 
 /**
@@ -2342,6 +2370,7 @@ function onMove(c: WsConn, msg: {
         pushInventory(c);
         pushGround(c);
         pushBoss(c);
+        pushNotice(c);
         if (npcNow !== null) pushNpcUpdate(c, npcNow);
       }
     }
@@ -2396,6 +2425,7 @@ function onMove(c: WsConn, msg: {
     npcUpdatesSent: (): number => npcUpdatesSent,
     groundFramesSent: (): number => groundFramesSent,
     bossFramesSent: (): number => bossFramesSent,
+    noticeFramesSent: (): number => noticeFramesSent,
     lastUplink: (): Uint8Array | null => lastUplink,
     /* ★ 2026-11-14(分片 2)上行解析的累计计数 + 最近结果。
        两个计数**分开** ⇒ 可分别断言"该接的接住了 / 该拦的拦住了"。 */

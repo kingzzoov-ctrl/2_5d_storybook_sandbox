@@ -1563,6 +1563,12 @@ export interface WorldSaveHost {
    */
   bossPlaces?(): readonly { bossId: string; x: number; y: number }[];
 
+  /**
+   * ★ WS-FND-238:读走某位玩家的待读话(Boss 击败结算等给玩家读的一句人话),读走即清。
+   * 缺这个读口 ⇒ 不下发 `{t:'notice'}`(如实「读不了」,不是「没有话」)。
+   */
+  drainNotices?(playerId: string): string[];
+
   /** 派对相位(`IDLE` / `BUILD` / `RACE` / `PLAY` / `SETTLED`);没有派对 ⇒ `'IDLE'`。 */
   partyPhase?(): string;
 
@@ -4948,6 +4954,22 @@ export class RoomRuntime {
       .map((b) => ({ bossId: b.bossId, x: r2(b.x), y: r2(b.y) }));
     out.sort((a, b) => (a.bossId < b.bossId ? -1 : a.bossId > b.bossId ? 1 : 0));
     return out;
+  }
+
+  /**
+   * ★ WS-FND-238:读走某位玩家的待读话(Boss 击败结算等),给运输层下发 `{t:'notice'}` 用,**读走即清**。
+   *
+   * 与 `groundItemsOf` / `bossPlacesOf` 不同,这里不是「整表快照」而是「事件队列」:话只说一次,
+   * 所以不能靠下行指纹去重,必须读走即清,否则每一轮广播都会重复下发同一句。
+   * - 不在成员表里 ⇒ `null`(不给外人读别人的话,也不替他清队列);
+   * - 宿主没有读口 ⇒ `null`(如实「读不了」,不是「没有话」);
+   * - 没有话 ⇒ 空数组。
+   */
+  takeNoticesOf(userId: string): string[] | null {
+    if (!this.members.has(userId)) return null;
+    const host = this.worldSaveHost;
+    if (host === null || typeof host.drainNotices !== 'function') return null;
+    return host.drainNotices(userId);
   }
 
   /** 本地总量记账(仅 `db === null` 时参与计算;有库时以库为准)。 */

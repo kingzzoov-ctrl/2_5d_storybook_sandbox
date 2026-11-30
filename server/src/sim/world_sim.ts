@@ -1284,6 +1284,15 @@ export class WorldSim {
    */
   private readonly bossLedger = new Map<string, Map<string, number>>();
 
+  /**
+   * ★ WS-FND-238:**给玩家读的话**的待读队列(`playerId → 按先后排的句子`),目前只有 Boss 击败结算往里写。
+   *
+   * 为什么记在世界侧:句子要用结算那一刻的数(拿了多少经验、升没升级),事后从档案里反推不出「这一场」拿了多少。
+   * 读口 `drainNotices` 读走即清;玩家离开 / 世界重置时一并清掉(见 `removePlayer` / `rebuildWorld`),
+   * 免得重进的同名玩家读到上一轮的话。没人读(没有连接)的话会一直留到那时 —— Boss 击败是低频事件,不另设上限。
+   */
+  private readonly notices = new Map<string, string[]>();
+
   readonly sizeCells: number;
   /**
    * 确定性随机流。★ D-06 起**可被重置**(`resetWorld` 用新种子重造),
@@ -4803,6 +4812,24 @@ export class WorldSim {
     return [...book].map(([playerId, damage]) => ({ playerId, damage }));
   }
 
+  /** ★ WS-FND-238:给某位玩家排一句话(写口只有世界侧自己用,没有对外写口)。 */
+  private pushNotice(playerId: string, line: string): void {
+    const list = this.notices.get(playerId) ?? [];
+    list.push(line);
+    this.notices.set(playerId, list);
+  }
+
+  /**
+   * ★ WS-FND-238:读走某位玩家的待读话(按先后排),读走即清;没有话 / 不认识的人 ⇒ 空数组(不抛)。
+   * 返回的是副本:调用方怎么改都碰不到队列。
+   */
+  drainNotices(playerId: string): string[] {
+    const list = this.notices.get(playerId);
+    if (list === undefined) return [];
+    this.notices.delete(playerId);
+    return [...list];
+  }
+
   /**
    * ★ WS-FND-237:Boss 被打到 0 血之后的**掉落与经验结算**(修前 `bossRaid.rollLoot` 生产零调用,打赢了什么也没有)。
    *
@@ -4834,6 +4861,7 @@ export class WorldSim {
     }
     const crowd = participants.filter((p) => p.contributed).length;
     const orbs = this.bossRaid.rollLoot(bossId, participants, { partyBonus: crowd >= PARTY_BONUS_THRESHOLD ? PARTY_BONUS : 0 });
+    const bossName = this.bossRaid.defOf(bossId)?.name ?? bossId;
     for (const orb of orbs) {
       const res = gainExp(this.progressOf(orb.ownerId), orb.exp);
       this.progresses.set(orb.ownerId, res.progress);
@@ -4842,6 +4870,11 @@ export class WorldSim {
         for (const lu of res.levelUps) list.push({ from: lu.from, to: lu.to });
         this.pendingLevelUps.set(orb.ownerId, list);
       }
+      /* ★ WS-FND-238:给这位参战者排一句话 —— 数都取这一刻的真值(经验取 `gainExp` 真发出去的,升级取这一场新升到的等级),
+         战利品样数取真落地的条数(不是内容表里的条数:`effectiveLoot` 会剔掉手册里不算战利品的那几件)。 */
+      const upTo = res.levelUps.at(-1)?.to;
+      const up = upTo === undefined ? '' : `,升到 Lv.${upTo}`;
+      this.pushNotice(orb.ownerId, `击败了「${bossName}」!经验 +${res.gained}${up},战利品 ${orb.entries.length} 样落在脚边`);
       /* 不另设「坐标有限」检查:能出光球的人都在参战半径内,而半径判断对 NaN / ±Infinity 恒为假,
          所以光球坐标 = 有限的参战者坐标 + 有限的散布偏移,不可能是 NaN(判据 FND237-12 钉着)。 */
       for (const e of orb.entries) this.dropItem(orb.x, orb.y, e.itemId, e.count);
@@ -5912,6 +5945,8 @@ export class WorldSim {
     /* 出生点一并清掉:留着会让**重新加入**的同名玩家被重置送到上一局的出生点
        (房间把出生点按席位排开,席位是会变的)。与上面两条是同一类残留。 */
     this.spawnPoints.delete(id);
+    /* ★ WS-FND-238:没读走的话也是「上一轮」的东西,重进的同名玩家不该读到。 */
+    this.notices.delete(id);
     /* ★ 按 id 索引的瞬态/玩法表(见 docblock):漏任何一张都是"重连继承上一轮"。 */
     this.foodBuffs.delete(id);
     this.liveBubbles.delete(id);
@@ -8165,6 +8200,8 @@ export class WorldSim {
     /* ★ WS-FND-237:Boss 换新的同时贡献账必须清:账里记的是上一世代某只 Boss 的出手者,
        留着会让新世代里的同名 Boss 被击败时,把旧账里的人也算成参战者。 */
     this.bossLedger.clear();
+    /* ★ WS-FND-238:没读走的话属于上一世代,同样不留给下一世代。 */
+    this.notices.clear();
     /* vitals 换新 ⇒ 玩家"满血 + 非倒地"是**结构上**的结果(register 恒满血),
        不靠"把 hp 写回去"那种漏一个字段就静默失效的写法。 */
     this.vitals = new VitalsSystem();
