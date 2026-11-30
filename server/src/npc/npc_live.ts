@@ -18,8 +18,14 @@
  * 所以在内核真的走过一步之后刷新一次缓存(8Hz),其余时间只读缓存。
  *
  * ## 确定性
- * 不读 `Date.now` / `Math.random`:时间 = `frame × TICK_MS`,随机 = 由 `seed` 播的 mulberry32。
- * 同种子同帧数 ⇒ 位置与内核状态哈希逐字一致(读档 / 回放对得上)。
+ * 不读 `Date.now` / `Math.random`:随机 = 由 `seed` 播的 mulberry32;时间 = 本层自己数的拍数 × `NPC_TICK_MS`。
+ * 钟不取帧号:世界重置 / 读档会把帧号清零,快脑的最短停留、写回间隔都按「已过去多久」算,钟倒流就会卡住。
+ * 同种子同拍数 ⇒ 位置与内核状态哈希逐字一致(读档 / 回放对得上)。
+
+ * ## 两套坐标
+ * 内核坐标是**格心**(出生点 = `home + 0.5`);线上下行与对话判距沿用名册口径(`home` 是整数格角,立牌画在 +0.5)。
+ * `positions()` / `nearestTo()` 是内核口径;`wirePositions()` / `nearestWire()` 是线上口径(内核 − 0.5)。
+ * 下行和对话判距只许用线上这一对,两端才在同一个半径上:提示能说话、按下去不被拒。
  *
  * ## 存储
  * 本刀用内存参考实现(`createMemoryLivingWorldStore`):居民的位置进程内续跑,重启后从名册重来。
@@ -28,10 +34,9 @@
 
 import { createMemoryLivingWorldStore } from '../db/livingworld_memory_store.ts';
 import { tickDueAtRate } from '../mobs/host.ts';
-import { TICK_MS } from '../../../shared/types/physics.ts';
 import type { NpcDef } from './defs.ts';
 import {
-  NPC_TICK_HZ, createNpcSim, seedNpcsFromDefs,
+  NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, seedNpcsFromDefs,
   type NpcRecipe, type NpcSimStats, type NpcWorldPort,
 } from './npc_sim.ts';
 
@@ -54,6 +59,10 @@ export interface NpcLive {
   positions(): NpcLivePosition[];
   /** 离 `(x, y)` 最近、且在 `radius`(含边界)以内的居民;读数不是有限数 ⇒ `null`。 */
   nearestTo(x: number, y: number, radius: number): NpcLivePosition | null;
+  /** 同 `positions()`,但是**线上口径**(格角:内核 − 0.5);下行按它编码。 */
+  wirePositions(): NpcLivePosition[];
+  /** 同 `nearestTo()`,但按线上口径判距、返回线上坐标;对话判距用它。 */
+  nearestWire(x: number, y: number, radius: number): NpcLivePosition | null;
   /** 内核状态哈希(确定性判据用)。 */
   stateHash(): string;
   /** 内核统计的只读副本:判据用它数「内核真的推进了几拍」「端口有没有出过货」。 */
@@ -76,6 +85,24 @@ function rngOf(seed: number): () => number {
 }
 
 const NO_RECIPES: readonly NpcRecipe[] = [];
+
+/** 内核坐标(格心)到线上坐标(格角)的偏移。 */
+const WIRE_OFFSET = 0.5;
+
+/** 离 `(x, y)` 最近、且在 `radius`(含边界)以内的一项;读数不是有限数 ⇒ `null`。返回副本。 */
+function nearestIn(list: readonly NpcLivePosition[], x: number, y: number, radius: number): NpcLivePosition | null {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius)) return null;
+  let best: NpcLivePosition | null = null;
+  let bestD = Infinity;
+  for (const p of list) {
+    const d = Math.hypot(x - p.x, y - p.y);
+    if (d <= radius && d < bestD) {
+      best = p;
+      bestD = d;
+    }
+  }
+  return best === null ? null : { ...best };
+}
 
 export function createNpcLive(
   world: NpcLiveWorld,
@@ -104,36 +131,37 @@ export function createNpcLive(
   sim.load(roomId, 0);
 
   let cache: NpcLivePosition[] = [];
+  let wireCache: NpcLivePosition[] = [];
+  let clockMs = 0;
   const refresh = (): void => {
     const views = new Map(sim.agentViews().map((v) => [v.npcId, v]));
     cache = defs.map((d) => {
       const v = views.get(d.id);
-      return v === undefined ? { id: d.id, x: d.home.x, y: d.home.y } : { id: d.id, x: v.x, y: v.y };
+      /* 没载入内核的居民(超人口硬帽)留在出生点:内核口径 = home + 0.5。 */
+      return v === undefined ? { id: d.id, x: d.home.x + WIRE_OFFSET, y: d.home.y + WIRE_OFFSET } : { id: d.id, x: v.x, y: v.y };
     });
+    wireCache = cache.map((p) => ({ id: p.id, x: p.x - WIRE_OFFSET, y: p.y - WIRE_OFFSET }));
   };
   refresh();
 
   return {
     tick(frame: number): void {
       if (!tickDueAtRate(frame, NPC_LIVE_TICK_HZ)) return;
-      sim.tick(frame * TICK_MS, rng);
+      clockMs += NPC_TICK_MS;
+      sim.tick(clockMs, rng);
       refresh();
     },
     positions(): NpcLivePosition[] {
       return cache.map((p) => ({ ...p }));
     },
     nearestTo(x: number, y: number, radius: number): NpcLivePosition | null {
-      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius)) return null;
-      let best: NpcLivePosition | null = null;
-      let bestD = Infinity;
-      for (const p of cache) {
-        const d = Math.hypot(x - p.x, y - p.y);
-        if (d <= radius && d < bestD) {
-          best = p;
-          bestD = d;
-        }
-      }
-      return best === null ? null : { ...best };
+      return nearestIn(cache, x, y, radius);
+    },
+    wirePositions(): NpcLivePosition[] {
+      return wireCache.map((p) => ({ ...p }));
+    },
+    nearestWire(x: number, y: number, radius: number): NpcLivePosition | null {
+      return nearestIn(wireCache, x, y, radius);
     },
     stateHash(): string {
       return sim.stateHash();

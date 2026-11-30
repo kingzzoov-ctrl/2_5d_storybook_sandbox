@@ -17,6 +17,7 @@
  */
 import { createNpcLive, NPC_LIVE_TICK_HZ, type NpcLiveWorld } from '../server/src/npc/npc_live.ts';
 import type { NpcDef } from '../server/src/npc/defs.ts';
+import { LIVING_NPC_MAX_ACTIVE } from '../server/src/npc/livingworld_limits.ts';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { TICK_HZ } from '../shared/types/physics.ts';
 
@@ -152,6 +153,13 @@ test('FND221-7 positions():与名册同序;返回的是副本,外面改它不会
   got[0]!.x = -999;
   got.pop();
   eq(snap(live), before, '改返回值不许影响内部');
+  /* 线上口径(下行按它编码)也一样:同序、返回副本。 */
+  const wire = live.wirePositions();
+  const wireBefore = JSON.stringify(live.wirePositions());
+  wire[0]!.x = -999;
+  wire.pop();
+  eq(JSON.stringify(live.wirePositions()), wireBefore, '线上口径的返回值也是副本');
+  eq(live.wirePositions().map((p) => p.id), DEFS.map((d) => d.id), '线上口径同样按名册顺序');
 });
 
 test('FND221-8 世界读数是坏的(玩家坐标 NaN / 无穷)也不毒化居民', () => {
@@ -180,6 +188,65 @@ test('FND221-10 这一刀不动世界:120 秒里没有采集 / 狩猎 / 合成 /
     '四类端口先一律回答「没有」:居民不许从世界里拿走资源、不许打怪(物品守恒留给后面的一刀)',
   );
   eq(s.ticks, NPC_LIVE_TICK_HZ * 120, '前提:内核确实在跑(没跑也会得到全 0,那样这条判据什么都证明不了)');
+});
+
+test('FND221-11 快脑的钟不倒流:帧号回到 0(世界重置 / 读档)后,状态与「一直往下跑」逐字一致', () => {
+  /* 世界重置会把帧号清零。若钟直接取 帧号 × TICK_MS,快脑会看到时间倒退:最短停留、写回间隔
+     都按「已过去多久」算,倒退之后要等钟追回原来的读数才会再动。
+     这里跑 60 秒,让帧号从 1 重新数 60 秒,与「连续跑 120 秒」比 —— 两边驱动的次数相同,
+     钟也该相同;1920 是 4 的倍数,所以 8Hz 的整拍对得上。 */
+  const w = worldOf(NEAR_PLAYER);
+  const rewound = createNpcLive(w, DEFS, 'r_fnd221', 7);
+  for (let f = 1; f <= frames(60); f += 1) rewound.tick(f);
+  for (let f = 1; f <= frames(60); f += 1) rewound.tick(f);
+  const straight = createNpcLive(w, DEFS, 'r_fnd221', 7);
+  for (let f = 1; f <= frames(120); f += 1) straight.tick(f);
+  eq(rewound.stats().ticks, NPC_LIVE_TICK_HZ * 120, '重置后内核仍然每拍都推进');
+  eq(rewound.stateHash(), straight.stateHash(), '帧号回绕不改变快脑的钟 ⇒ 状态与连续跑一致');
+});
+
+test('FND221-12 线上口径:出生时线上坐标 = 名册 home(格角整数),走动后 = 内核坐标 − 0.5;判距也按这个口径', () => {
+  /* 内核坐标是格心(出生点 = home + 0.5);线上与对话判距沿用名册的口径(home 是整数格,立牌画在 +0.5)。
+     两端都按线上口径算距离,「提示能说话」与「按下去不被拒」才在同一个半径上。 */
+  const fresh = createNpcLive(worldOf(NEAR_PLAYER), DEFS, 'r_fnd221', 1);
+  eq(
+    fresh.wirePositions().map((p) => `${p.id}@${p.x},${p.y}`),
+    DEFS.map((d) => `${d.id}@${d.home.x},${d.home.y}`),
+    '还没走动:线上坐标逐个等于名册 home',
+  );
+  const { live } = run(worldOf(NEAR_PLAYER), 7, 60);
+  const kernel = new Map(live.positions().map((p) => [p.id, p]));
+  for (const w of live.wirePositions()) {
+    const k = kernel.get(w.id)!;
+    eq([w.x, w.y], [k.x - 0.5, k.y - 0.5], `${w.id} 线上坐标 = 内核坐标 − 0.5`);
+  }
+  /* 边界:t_a 的 home 是 (76,78);查询点离它恰好 2.5(线上口径),含边界。 */
+  eq(fresh.nearestWire(78.5, 78, 2.5)?.id, 'npc_t_a', '线上口径恰好 2.5 ⇒ 在身边');
+  eq(fresh.nearestWire(78.5, 78, 2.5 - 1e-9), null, '差一点点 ⇒ 不在身边');
+  const hit = fresh.nearestWire(76, 78, 2.5);
+  eq([hit?.x, hit?.y], [76, 78], '返回的坐标也是线上口径(与 home 一致)');
+  eq(fresh.nearestWire(Number.NaN, 78, 2.5), null, '非有限读数 ⇒ null');
+});
+
+test('FND221-13 超出人口硬帽的居民不载入内核:留在出生点,内核口径 = home + 0.5,线上口径 = home', () => {
+  /* 内核只载入 npcId 字典序前 LIVING_NPC_MAX_ACTIVE(24)位。名册 26 人时,最后两位(x24 / x25)不进内核,
+     适配器要自己给他们一个位置:出生点。这条分支 6 人名册走不到,所以单独造一份超员名册。 */
+  const big: NpcDef[] = Array.from({ length: LIVING_NPC_MAX_ACTIVE + 2 }, (_, i) => ({
+    id: `npc_x${String(i).padStart(2, '0')}`, name: `居民${i}`,
+    home: { x: 60 + (i % 6) * 4, y: 62 + Math.floor(i / 6) * 4 }, lines: ['一', '二', '三'],
+  }));
+  const live = createNpcLive(worldOf(NEAR_PLAYER), big, 'r_fnd221_big', 2);
+  for (let f = 1; f <= frames(30); f += 1) live.tick(f);
+  eq(live.positions().length, big.length, '超员名册也要为每个居民报一个位置(下行按名册条数编码)');
+  const left = big.slice(LIVING_NPC_MAX_ACTIVE);
+  eq(left.map((d) => d.id), ['npc_x24', 'npc_x25'], '前提:被挡下的是字典序最后两位');
+  for (const d of left) {
+    const k = live.positions().find((p) => p.id === d.id)!;
+    const w = live.wirePositions().find((p) => p.id === d.id)!;
+    eq([k.x, k.y], [d.home.x + 0.5, d.home.y + 0.5], `${d.id} 没载入内核 ⇒ 内核口径留在 home + 0.5`);
+    eq([w.x, w.y], [d.home.x, d.home.y], `${d.id} 没载入内核 ⇒ 线上口径 = home`);
+  }
+  eq(live.stats().ticks, NPC_LIVE_TICK_HZ * 30, '前提:内核确实在跑');
 });
 
 report('WS-FND-221');
