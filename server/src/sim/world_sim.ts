@@ -5652,9 +5652,17 @@ export class WorldSim {
   }
 
   /**
-   * 给活 NPC 的**世界读口**(五个,别的一概不给:居民碰不到资源、怪、背包 —— 见 `npc/npc_live.ts`)。
+   * 给活 NPC 的**世界口**:五个读口,外加两个**可选**的采集口(★ WS-FND-232);别的一概不给 ——
+   * 居民碰不到怪、背包与地面掉落物(见 `npc/npc_live.ts`),碰得到的只有「原生自然资源」这一类。
    * 阻挡 = 世界外 / 深水 / 实心物件 / 不属于任何分区(海);草丛、花这类可踩过去的物件不挡
    * (与开了碰撞的世界里怪的 `probe` 同一口径)。
+   *
+   * ## 采集口(两个都可选:世界没给 ⇒ 居民什么也不采,与 WS-FND-221 的行为逐位相同)
+   * - `resourceAt(x, y)`:这一格上**原生**物件的 obj id;空格、玩家或居民造的物件一律 0
+   *   (`nativeAt` 的口径,与 `breakBlock` 能入再生队列的集合一致 ⇒ 居民不会拆掉玩家的建筑);
+   * - `harvestCell(x, y)`:拆掉这一格,走 `breakBlock(x, y)` 且**不带 actorId** —— 于是不发主线
+   *   事件、不带采集乘子、不落地面掉落物、不碰任何玩家背包;被采走的自然资源由再生队列
+   *   (WS-FND-229)按原生 id 长回来。`ok` 是调用方出货的**唯一**凭据。
    */
   npcLiveWorld(): {
     mapSize(): number;
@@ -5662,6 +5670,8 @@ export class WorldSim {
     townRadius(): number;
     players(): readonly { id: string; x: number; y: number }[];
     blocked(x: number, y: number): boolean;
+    resourceAt?(x: number, y: number): number;
+    harvestCell?(x: number, y: number): { ok: true; objId: number } | { ok: false; reason?: string };
   } {
     return {
       mapSize: () => this.sizeCells,
@@ -5680,6 +5690,19 @@ export class WorldSim {
         const cy = Math.floor(y);
         const c = this.cellView(cx, cy);
         return c === null || isDeepWater(c) || isSolidObj(c.obj) || this.regionLookup(cx, cy) === null;
+      },
+      /* 只认「原生的自然资源」:`nativeAt` 要求这一格的物件 === 世界生成器摆的那一件,所以玩家 / 居民放的墙、
+         换过 id 的格、没有原生地图的世界(`nativeObjAt === null`)都回 0;世界外由 `nativeAt` 自己挡。
+         类别再收一道(与 `breakBlock` 的「原生非自然资源拆不掉」同一条规则):镇上的墙、家具、地标回 0。 */
+      resourceAt: (x, y) => {
+        if (!this.nativeAt(x, y)) return 0;
+        const obj = this.grid.objIdAt(Math.floor(x), Math.floor(y));
+        return CONTENT_ITEM_BY_ID.get(obj)?.category === ContentCategory.NATURAL ? obj : 0;
+      },
+      /* 不带 actorId:见本方法 docblock。只把 `ok` 与实际拆下的 obj id 交出去,不泄露采集乘子等玩家语义。 */
+      harvestCell: (x, y) => {
+        const r = this.breakBlock(x, y);
+        return r.ok ? { ok: true, objId: r.objId } : { ok: false, reason: r.reason };
       },
     };
   }
