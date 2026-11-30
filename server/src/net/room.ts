@@ -4893,6 +4893,36 @@ export class RoomRuntime {
     return { items, capacity: this.carryCapacityOf(userId) };
   }
 
+  /** ★ WS-FND-227:地面物品下行的视野半径(格)。与「拾取半径 2 格」是两回事:这里是「看得见」,那里是「够得着」。 */
+  static readonly GROUND_VIEW_RADIUS = 24;
+  /** ★ WS-FND-227:单帧最多下发多少堆地面物品(超出时保留离玩家最近的)。 */
+  static readonly GROUND_FRAME_MAX = 64;
+
+  /**
+   * ★ WS-FND-227(G13):某个玩家**视野内**的地面掉落物,给运输层下发用。
+   *
+   * 修前怪被打死后掉在 `mobGround`,但下行里没有地面物品 ⇒ 玩家看不到地上有东西
+   * (真浏览器取证:地上 3 件 vs 拾完 0 件,世界区差分像素 = 0)。
+   *
+   * - 不在成员表里 ⇒ `null`(不给外人看别人身边有什么);世界源没有物质层 / 拿不到位置 ⇒ `null`(如实「读不了」,不是「没有」)。
+   * - 只给 `GROUND_VIEW_RADIUS` 格内的;AI 产物的占位项(`itemId <= 0`)不下发 —— 它不是图集里的东西,客户端画不出。
+   * - 最多 `GROUND_FRAME_MAX` 堆:先按离玩家的距离取最近的,再按 x、y、物品号排序输出 ⇒ 顺序与玩家怎么动无关,
+   *   下行指纹才稳定(不因顺序抖动反复重发)。坐标保留两位小数,理由同上。
+   */
+  groundItemsOf(userId: string): { itemId: number; count: number; x: number; y: number }[] | null {
+    if (!this.members.has(userId)) return null;
+    const at = this.hostPositionOf(userId);
+    const mat = this.materialsOf();
+    if (at === null || mat === null) return null;
+    const r2 = (v: number): number => Math.round(v * 100) / 100;
+    const out = mat.groundItemsNear(at.x, at.y, RoomRuntime.GROUND_VIEW_RADIUS)
+      .filter((g) => g.itemId > 0 && Number.isFinite(g.x) && Number.isFinite(g.y))
+      .slice(0, RoomRuntime.GROUND_FRAME_MAX)
+      .map((g) => ({ itemId: g.itemId, count: g.count, x: r2(g.x), y: r2(g.y) }));
+    out.sort((a, b) => a.x - b.x || a.y - b.y || a.itemId - b.itemId || a.count - b.count);
+    return out;
+  }
+
   /** 本地总量记账(仅 `db === null` 时参与计算;有库时以库为准)。 */
   private readonly inventoryTotals = new Map<string, number>();
   /**
