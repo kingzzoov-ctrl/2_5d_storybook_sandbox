@@ -3093,7 +3093,9 @@ export class WorldSim {
    *          是哪种看 `rejected`);
    *          `rejected` = 显式拒绝的理由(`null` = 未被拒绝),取值:
    *          `NOT_A_PLAYER` / `DOWNED` / `STUNNED` / `TRAPPED` /
-   *          `LOS_BLOCKED`(隔墙,与 PvP / 生物→玩家同一条射线)/ `OUT_OF_AOI`。
+   *          `LOS_BLOCKED`(隔墙,与 PvP / 生物→玩家同一条射线)/ `OUT_OF_AOI` / `BOSS_NO_SKILL`。
+   *          ★ WS-FND-225:`mobId` 是在场的 Boss(`boss_*`,或快照里下行的 `boss:boss_*`)⇒ 转给
+   *          `attackBossAuthorized`:同样的 AOI / 视线闸、同一条八步公式,伤害落在 Boss 的护盾与血条上。
    *
    *          ⚠️ 为什么不新造 `outcome` 的成员(`'DOWNED'` / `'STUNNED'` ...):
    *          该联合类型是**对外契约**(`server/src/net/room.ts` 的
@@ -3145,7 +3147,7 @@ export class WorldSim {
      *   (那是「打不到」,这里是「没得放」),也不能静默退回普攻
      *   (客户端会以为技能生效了)。
      */
-    rejected: 'NOT_A_PLAYER' | 'DOWNED' | 'STUNNED' | 'TRAPPED' | 'LOS_BLOCKED' | 'NO_SKILL' | 'OUT_OF_AOI' | null;
+    rejected: 'NOT_A_PLAYER' | 'DOWNED' | 'STUNNED' | 'TRAPPED' | 'LOS_BLOCKED' | 'NO_SKILL' | 'BOSS_NO_SKILL' | 'OUT_OF_AOI' | null;
   } {
     /* 闸 0:`playerId` 必须是**登记过的玩家**,不是生物。
        否则攻击者可用一只生物当「玩家」去打另一只(它同样在
@@ -3208,6 +3210,11 @@ export class WorldSim {
       }
     }
 
+    /* ★ WS-FND-225:Boss 不在生物宿主里(`runtimeOf` 取不到)⇒ 修前一律落到下面的「没有这只生物」,
+       玩家怎么点都打不到 Boss。认出它就走 Boss 的结算;Boss 没召出来则仍按「没有这个目标」走老路径。 */
+    const bossId = this.bossTargetOf(mobId);
+    if (bossId !== null) return this.attackBossAuthorized(playerId, bossId, opts);
+
     const rt = this.mobHost.runtimeOf(mobId);
     if (rt === null) return { outcome: 'OK', hit: null, rejected: null };
 
@@ -3261,6 +3268,107 @@ export class WorldSim {
       this.combos.set(playerId, combo.state);
     }
     return { outcome: 'OK', hit, rejected: null };
+  }
+
+  /**
+   * ★ WS-FND-225:`attackMobAuthorized` 的目标是不是 Boss;是 ⇒ 返回 Boss id,不是 ⇒ `null`。
+   *
+   * 认两种写法:内容表的 `boss_jelly_king`,与 Boss 快照里下行给客户端的 `boss:boss_jelly_king`
+   * (客户端从 `state.bosses[].id` 取到的是后者,见 `bossHudSnapshots`)。
+   * 只认**在场**的 Boss:没召出来就按「没有这个目标」走老路径(不凭空造伤害)。
+   */
+  private bossTargetOf(targetId: string): string | null {
+    const id = targetId.startsWith('boss:') ? targetId.slice('boss:'.length) : targetId;
+    return this.bossRaid.stateOf(id) !== undefined ? id : null;
+  }
+
+  /**
+   * ★ WS-FND-225(G10 第二刀):**玩家 → Boss** 的伤害入口。
+   *
+   * ## 修前
+   * 召唤链(WS-FND-224)之后 Boss 在世界里了,可 `attackMobAuthorized` 只认生物宿主里的目标,
+   * Boss 取不到 ⇒ 「没有这只生物」;`damageBoss` 生产零调用 ⇒ 血条永远不掉、主线第 6 步无人能走到。
+   *
+   * ## 闸的顺序与 `attackMobAuthorized` 对生物的一致
+   * 玩家身份 / 倒地 / 眩晕 / 困泡已在调用方的闸 0..0e 过完(本方法只会在它们之后被调到);这里补:
+   * [Q] 技 ⇒ 显式拒 → AOI 距离 → 视线 → 八步公式(射程 / 闪避 / 暴击 / 致盲同一套)→ `damageBoss`。
+   *
+   * ## 几个有意的取舍
+   * - **[Q] 技显式拒(`BOSS_NO_SKILL`)**:技能的多段时序、控制效果、辅助技都挂在生物运行时上,没有对接 Boss;
+   *   静默退回普攻会让客户端以为技能生效了(与 `NO_SKILL` 同一条理由)。
+   * - **护盾不进公式**:Boss 的护盾由 `damageBoss` 统一「护盾优先」吃掉。公式的破盾步骤是给晶甲怪设计的
+   *   (溢出折算转入 HP),两边都算就是两套护盾语义。所以受击方档案的 `shield` 恒 0。
+   * - **只在真的掉了伤害时才调 `damageBoss`**:落空 / 闪避不发主线事件(与生物「命中才算」同口径)。
+   * - **打到 0 血 ⇒ 立刻退场**并在 `events` 里记 `boss:defeated:<id>`;否则 0 血的 Boss 会永远占着名额、也召不出第二只。
+   *
+   * ## 仍没做的(别当成已接线)
+   * 击败后的**掉落与经验结算**(`bossRaid.rollLoot` 仍无生产调用,且地面掉落物没有下行,见 GAME-VISION G13);
+   * 客户端的 Boss 立牌与「点 Boss 发攻击」。
+   */
+  private attackBossAuthorized(
+    playerId: string,
+    bossId: string,
+    opts: { useSkill?: boolean },
+  ): ReturnType<WorldSim['attackMobAuthorized']> {
+    const st = this.bossRaid.stateOf(bossId);
+    if (st === undefined) return { outcome: 'OK', hit: null, rejected: null };
+    if (opts.useSkill === true) return { outcome: 'OUT_OF_AOI', hit: null, rejected: 'BOSS_NO_SKILL' };
+
+    const body = this.physics.bodies.get(playerId);
+    const distance = body === undefined ? Number.POSITIVE_INFINITY : Math.hypot(st.x - body.x, st.y - body.y);
+    if (!Number.isFinite(distance) || distance > AOI_WAKE_DISTANCE) {
+      return { outcome: 'OUT_OF_AOI', hit: null, rejected: 'OUT_OF_AOI' };
+    }
+    if (body !== undefined && losBlocked(body.x, body.y, st.x, st.y, (cx, cy) => this.grid.isSolidAt(cx, cy))) {
+      return { outcome: 'OUT_OF_AOI', hit: null, rejected: 'LOS_BLOCKED' };
+    }
+
+    /* 攻击方面板:与 `attackMob` 同一套(等级 / 装备 / 料理 buff / 档案倍率),不另写一份。 */
+    const rawLevel = this.levelOf(playerId);
+    const level = Number.isNaN(rawLevel) ? 1 : Math.trunc(rawLevel);
+    const attacker = combatantStats(level, [...this.wearingOf(playerId)], foodCombatInput(this.buffsOf(playerId)));
+    const weaponId = attacker.flags.weaponId;
+    const weapon = weaponId > 0 ? weaponById(weaponId) : null;
+    const progress = this.progresses.get(playerId);
+    const damageMul = progress !== undefined && progress.level === level ? progress.dmgMul : undefined;
+    const combo = nextComboState(this.combos.get(playerId) ?? null, this.frameCount * DT);
+    /* 致盲只打得到贴身的东西(与打生物同一条规则:落空走公式自己的第 0a 步)。 */
+    const blindMiss = this.vitals.blindOf(playerId) > 0 && distance > TOUCH_RADIUS;
+
+    const result = computeDamage({
+      attacker,
+      target: mobCombatProfile(
+        { id: bossId, name: st.def.name, level: st.def.level, hp: st.hp },
+        { maxHp: st.maxHp, isBoss: true },
+      ),
+      weapon,
+      skill: null,
+      comboMul: combo.mul,
+      critRoll: this.combatRng(),
+      dodgeRoll: this.combatRng(),
+      distance: blindMiss ? Number.POSITIVE_INFINITY : distance,
+      source: DamageSource.NORMAL_ATTACK,
+      ...(damageMul !== undefined ? { damageMul } : {}),
+    });
+
+    let hpLoss = 0;
+    const events: string[] = [];
+    if (!result.outOfReach && !result.dodged) {
+      this.combos.set(playerId, combo.state);
+      if (result.finalDamage > 0) {
+        const taken = this.damageBoss(bossId, result.finalDamage, playerId);
+        hpLoss = taken === null ? 0 : taken.toHp;
+        if (st.hp <= 0) {
+          this.bossRaid.despawn(bossId);
+          events.push(`boss:defeated:${bossId}`);
+        }
+      }
+    }
+    return {
+      outcome: 'OK',
+      hit: { result, hpLoss, events, segments: 1, totalDamage: result.finalDamage },
+      rejected: null,
+    };
   }
 
   /**
