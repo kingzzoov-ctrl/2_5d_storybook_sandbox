@@ -9,9 +9,11 @@
  * 夜的界线与服务端同一口径(`server/src/wiring/components.ts` 的 `NIGHT_WINDOW`:19:00–06:00),
  * 它们落在黄昏 / 黎明的过渡中段,而不是过渡的终点。
  *
- * 服务端目前**没有**把昼夜时钟下行给客户端,所以 `hourFromLocalClock` 是本地占位钟:
- * 一天长度与服务端 `WORLD_DAY_SEC` 同值,但相位与服务端**不同步**。等服务端下行钟点后,
- * 调用方改喂真钟点即可,本文件不用动。内核不读 Date.now(),时间由调用方注入。
+ * 钟点有两个来源(WS-FND-254):服务端把世界钟(`WorldSim.hourOfDay`)用 `{t:'clock', hour}` 下行,
+ * 客户端用下面的 `serverClockPush` / `serverClockAt` 在帧间外推并平滑,这才是与服务端「夜」同步的真钟点;
+ * 从没收到过服务端钟(旧服务端 / 刚进页面还没握手完)时才退回 `hourFromLocalClock` 这个本地占位钟:
+ * 一天长度与服务端 `WORLD_DAY_SEC` 同值,但相位与服务端**不同步**。取舍顺序见 `pickDayHour`。
+ * 内核不读 Date.now(),时间由调用方注入。
  */
 
 /** 与服务端 `WorldSim.WORLD_DAY_SEC` 同值(一整天 20 分钟);有判据盯着两边相等。 */
@@ -179,4 +181,124 @@ export function dayNightLook(hour: number): DayNightLook {
 export function hourFromLocalClock(elapsedMs: number): number {
   if (!Number.isFinite(elapsedMs)) return LOCAL_CLOCK_START_HOUR;
   return wrapHour(LOCAL_CLOCK_START_HOUR + (elapsedMs / 1000 / LOCAL_DAY_SEC) * 24);
+}
+
+/* ═════════════ ★ WS-FND-254:服务端钟(下行钟点的外推 / 追赶 / 回退)═════════════
+ *
+ * 服务端每个广播时间门(约 5Hz)下行一帧 `{t:'clock', hour}`,而渲染是每帧一次 ⇒ 帧间必须外推;
+ * 新读数到达时屏幕上的钟点与它总会差一点(网络抖动、服务端世界在高负载下跑得比墙钟慢),
+ * 这个差不许变成天色的「啪」一下。取舍:
+ *
+ *   差 < `CLOCK_SNAP_HOURS`(0.25 游戏小时 = 12.5 秒世界时间)⇒ 平滑追:
+ *     屏幕落后 ⇒ 最快 `CLOCK_CATCHUP_MAX_RATE` 倍速赶上;屏幕超前 ⇒ 停摆等服务端追上。
+ *     两种都**不倒退**(倒退比跳变更糟:天会先亮一下再暗回来),也不越过服务端。
+ *   差 ≥ 阈值 ⇒ 直接对齐:这么大的差不是抖动而是世界换了(读档 / 换房 / 重置),
+ *     追 12 秒以上等于让玩家看着错的天色继续走;而一次对齐只发生在世界本来就变了的那一刻。
+ *   `fresh`(断线重连后的第一帧)⇒ 无论差多少都对齐:断线期间我们只能自己外推,
+ *     服务端那边可能已经读档,「差得少」不能证明「没换世界」。
+ *
+ * 阈值为什么是 0.25:正常抖动 < 1 秒真实时间 = 0.02 小时,比阈值小一个数量级(不会误对齐);
+ * 而读档 / 换房的差通常是小时级。追赶倍速取 2:最快 5 秒内 0.1 小时的差被吃掉,而肉眼可见的
+ * 「昼夜加速」要到 3 倍以上才明显(一天本来就是 20 分钟)。
+ *
+ * 全部是纯函数 + 一个纯数据状态:时间由调用方注入(`boot.ts` 传 `performance.now()` / rAF 时间戳),
+ * 不读 Date.now(),不依赖 three / DOM,node 下可测。
+ */
+
+/** 差 ≥ 这么多游戏小时就直接对齐,不再平滑(取舍见上)。 */
+export const CLOCK_SNAP_HOURS = 0.25;
+/** 屏幕落后服务端时的最快追赶倍速(1 = 不追)。 */
+export const CLOCK_CATCHUP_MAX_RATE = 2;
+
+/** 钟点每个真实秒走多少小时:一天 `LOCAL_DAY_SEC` 秒走 24 小时(与服务端 `WORLD_DAY_SEC` 同值,见 FND215-8)。 */
+const HOURS_PER_SEC = 24 / LOCAL_DAY_SEC;
+
+/**
+ * 服务端钟的状态(纯数据)。
+ *
+ * 不存「每帧累加的钟点」:每个时刻的读数都由锚点**闭式**算出(`serverClockAt`),
+ * 所以查询频率、帧率抖动、同一时刻查两次,都得到同一个答案。
+ */
+export interface ServerClock {
+  /** 收到过服务端读数了吗(`false` ⇒ 调用方退回本地占位钟)。 */
+  seen: boolean;
+  /** 锚点时刻屏幕上的钟点 [0,24)。 */
+  shown: number;
+  /** 锚点时刻「服务端 − 屏幕」的带符号差(小时,[-12,12));> 0 = 屏幕落后。 */
+  gap: number;
+  /** 锚点的本地时刻(毫秒;最近一次 `serverClockPush` 的 `nowMs`)。 */
+  anchorMs: number;
+}
+
+export function makeServerClock(): ServerClock {
+  return { seen: false, shown: 0, gap: 0, anchorMs: 0 };
+}
+
+/**
+ * 带符号的最短钟点差 `a − b`,落在 [-12,12)。
+ *
+ * 为什么不是 `Math.abs(a - b)`:23.9 点与 0.1 点只差 0.2 小时,朴素的差是 23.8 —— 会被当成「大差」而对齐,
+ * 天色在每天午夜都跳一次。
+ */
+export function signedHourDiff(a: number, b: number): number {
+  const d = (((a - b) % 24) + 24) % 24;
+  return d >= 12 ? d - 24 : d;
+}
+
+/**
+ * `nowMs` 时刻屏幕上该显示的钟点 [0,24);从没收到过服务端读数 ⇒ `null`(调用方退回占位钟)。
+ *
+ * - 屏幕落后(`gap > 0`):按 `1 + (MAX_RATE − 1)` 倍速走,直到差被吃完,之后与服务端外推逐位一致;
+ * - 屏幕超前(`gap < 0`):停在原地,直到服务端追上,之后与服务端外推逐位一致;
+ * - 查询时刻早于锚点(rAF 时间戳比事件回调早一点点)⇒ 不外推负时长,钟不倒退。
+ */
+export function serverClockAt(c: ServerClock, nowMs: number): number | null {
+  if (!c.seen) return null;
+  const dtMs = Number.isFinite(nowMs) ? Math.max(0, nowMs - c.anchorMs) : 0;
+  const run = (dtMs / 1000) * HOURS_PER_SEC;
+  if (c.gap >= 0) return wrapHour(c.shown + run + Math.min(c.gap, (CLOCK_CATCHUP_MAX_RATE - 1) * run));
+  return wrapHour(c.shown + Math.max(0, c.gap + run));
+}
+
+/**
+ * 收到一帧服务端读数(`hour` 是服务端在**此刻**的钟点)。
+ *
+ * 新读数是跟「屏幕此刻的钟点」比(`serverClockAt`),不是跟「上一次服务端读数」比:
+ * 追赶到一半又来一帧时,从屏幕当前位置接着追,天色不会因为换了目标而抖。
+ * 坏数(非有限)整帧忽略,不动状态。
+ */
+export function serverClockPush(c: ServerClock, hour: number, nowMs: number, fresh: boolean): void {
+  if (!Number.isFinite(hour) || !Number.isFinite(nowMs)) return;
+  const cur = serverClockAt(c, nowMs);
+  const gap = cur === null ? 0 : signedHourDiff(hour, cur);
+  if (cur === null || fresh || Math.abs(gap) >= CLOCK_SNAP_HOURS) {
+    c.shown = wrapHour(hour);
+    c.gap = 0;
+  } else {
+    c.shown = cur;
+    c.gap = gap;
+  }
+  c.anchorMs = nowMs;
+  c.seen = true;
+}
+
+/**
+ * 解析服务端 `{t:'clock', hour}`:形状对才返回钟点,否则 `null`(整帧作废,由调用方 `onDrop` 留痕)。
+ * `hour` 必须是 [0,24) 的有限数:0 点是合法值(不能被当成「没有」),24 不是(服务端取模后不会发)。
+ */
+export function parseClockFrame(raw: unknown): number | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const f = raw as { t?: unknown; hour?: unknown };
+  if (f.t !== 'clock') return null;
+  const h = f.hour;
+  if (typeof h !== 'number' || !Number.isFinite(h) || h < 0 || h >= 24) return null;
+  return h;
+}
+
+/**
+ * 每帧取钟点的**唯一**口径:调试口 `override` 永远最优先(截图差分靠它,`0` 点也是合法值)⇒
+ * 其次服务端钟 ⇒ 从没收到过服务端读数(旧服务端 / 刚进页面)才退回 `localHour`(占位钟,逐位不变)。
+ */
+export function pickDayHour(override: number | null, c: ServerClock, nowMs: number, localHour: number): number {
+  return override ?? serverClockAt(c, nowMs) ?? localHour;
 }

@@ -51,6 +51,8 @@ import { parseBossFrame, type BossPlaceWire } from '../stage/boss_places.ts';
 import { parseAttackResultFrame, type AttackResultWire } from './attack_feedback.ts';
 /* ★ WS-FND-239:提示下行帧(服务端给玩家读的一句话)的解码(纯函数在 `net/notice_feedback.ts`,有判据)。 */
 import { parseNoticeFrame } from './notice_feedback.ts';
+/* ★ WS-FND-254:世界钟点下行帧的解码(纯函数在 `stage/day_night.ts`,有判据;外推 / 追赶也在那里)。 */
+import { parseClockFrame } from '../stage/day_night.ts';
 
 /* ═══ ★ WS-FND-167:连接 / 握手**具名超时** + 重连**指数退避**(纯常量 + 纯函数) ═══
  *
@@ -189,8 +191,14 @@ interface NoticeFrame {
   lines: unknown;
 }
 
-/** 下行**文本**报文的几种形态 —— `t` 是判别式(修前只认前两种;现在还有背包、地面物品、Boss 站位、攻击回执与提示)。 */
-type DownlinkText = WelcomeFrame | ActionResultFrame | RejectFrame | InventoryFrame | GroundFrame | BossAtFrame | AttackResultFrame | NoticeFrame;
+/** 世界钟点下行(服务端 `t:'clock'`,`ws_server.pushClock`,WS-FND-254):`hour` 的形状由 `parseClockFrame` 校验,这里只声明判别式。 */
+interface ClockFrame {
+  t: 'clock';
+  hour: unknown;
+}
+
+/** 下行**文本**报文的几种形态 —— `t` 是判别式(修前只认前两种;现在还有背包、地面物品、Boss 站位、攻击回执、提示与世界钟点)。 */
+type DownlinkText = WelcomeFrame | ActionResultFrame | RejectFrame | InventoryFrame | GroundFrame | BossAtFrame | AttackResultFrame | NoticeFrame | ClockFrame;
 
 /** 背包下行(服务端 `t:'inventory'`):物品 id → 件数,加总件数容量。内容变了才会发。 */
 export interface InventoryFrame {
@@ -290,6 +298,14 @@ export interface SessionEvents {
    * 坏帧不进这里(走 `onDrop`),不把连接判死。
    */
   onNotice?: (lines: string[]) => void;
+  /**
+   * ★ WS-FND-254:服务端世界钟点到了(`{t:'clock', hour}`,`hour` ∈ [0,24))。
+   *
+   * `first` = 这条连接(每次握手之后)的**第一个好帧**:上层据此直接对齐、不平滑
+   * (断线期间只能自己外推,服务端那边可能已经读档,「差得少」不能证明「没换世界」)。
+   * 坏帧不进这里(走 `onDrop`),也**不吃掉** `first`:下一个好帧仍然是第一帧。
+   */
+  onClock?: (hour: number, first: boolean) => void;
   /**
    * ★ WS-FND-134(P1):服务端**拒绝报文**到了(`{t:'reject', code?, reason?}`)。
    *
@@ -411,6 +427,8 @@ export interface SessionHandle {
   readonly bossFrames: number;
   /** ★ WS-FND-231:最近一次 Boss 站位帧解码失败的原因(`null` = 没失败过 / 后来又收到了好帧)。 */
   readonly lastBossError: string | null;
+  /** ★ WS-FND-254:已落地的**世界钟点帧**数(单调;坏帧不计;重连不清零)。 */
+  readonly clockFrames: number;
   /**
    * ★ WS-FND-134(P1):最近一次**服务端拒绝报文**(`null` = 本次连接没被拒过)。
    *
@@ -793,6 +811,10 @@ export function createSession(opts: SessionOptions): SessionHandle {
   /* ★ WS-FND-231:Boss 站位通道的两个读数(见 `SessionHandle.bossFrames` / `lastBossError`)。 */
   let bossFrames = 0;
   let lastBossError: string | null = null;
+  /* ★ WS-FND-254:世界钟点通道。`clockFirstPending` = 这条连接还没收到过好钟点帧 ⇒ 下一个好帧带 `first=true`
+     (每次握手完成都重新置位:断线期间客户端只能自己外推,重连后的第一帧必须直接对齐)。 */
+  let clockFrames = 0;
+  let clockFirstPending = true;
 
   const setState = (s: SessionState, detail?: string): void => {
     state = s;
@@ -910,6 +932,23 @@ export function createSession(opts: SessionOptions): SessionHandle {
       return;
     }
     opts.events.onNotice?.(lines);
+  };
+
+  /**
+   * ★ WS-FND-254:落一帧**世界钟点**。好帧 ⇒ 计数 + `onClock(hour, first)`;
+   * 坏帧(形状不对 / 越界)⇒ `onDrop` 留痕,**不抛**、不把连接判死、**不吃掉** `first`
+   * (下一个好帧仍是这条连接的第一帧)。
+   */
+  const applyClockFrame = (raw: unknown): void => {
+    const hour = parseClockFrame(raw);
+    if (hour === null) {
+      opts.events.onDrop?.('钟点帧解码失败:形状不对(整帧丢弃)');
+      return;
+    }
+    const first = clockFirstPending;
+    clockFirstPending = false;
+    clockFrames += 1;
+    opts.events.onClock?.(hour, first);
   };
 
   /** 取消待重连(重连已经建立 / 调用方收尾时都要调,否则定时器会再拨一次)。 */
@@ -1132,6 +1171,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
             }
             serverClaim = w.contentClaim;
             store.setLocalPlayerId(w.playerId);
+            /* ★ WS-FND-254:每次握手完成都重置:重连后的第一个好钟点帧必须直接对齐。 */
+            clockFirstPending = true;
             opts.events.onWelcome?.(w);
             /* ★ WS-FND-167:握手真的完成了 ⇒ "等 welcome"的超时作废。 */
             clearTimeouts();
@@ -1155,6 +1196,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
             applyAttackResultFrame(w);
           } else if (w.t === 'notice') {
             applyNoticeFrame(w);
+          } else if (w.t === 'clock') {
+            applyClockFrame(w);
           } else if (w.t === 'reject') {
             /* ★ WS-FND-134(P1):**服务端拒绝报文**。三处同时暴露(状态 / 字段 /
                回调)—— 任一处单独存在时,"为什么被拒"都可能在现场丢失
@@ -1277,6 +1320,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
     /* ★ WS-FND-231:Boss 站位通道的两个读数。 */
     get bossFrames() { return bossFrames; },
     get lastBossError() { return lastBossError; },
+    /* ★ WS-FND-254:世界钟点通道的读数(只数好帧)。 */
+    get clockFrames() { return clockFrames; },
     get state() { return state; },
     get serverContentClaim() { return serverClaim; },
     /* ★ WS-FND-167:超时与退避的四个读数 —— 界面 / 自检脚本都读它们,不靠看日志。 */

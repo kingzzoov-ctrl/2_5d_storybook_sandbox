@@ -468,6 +468,10 @@ function main(): void {
         /* ★ WS-FND-231(G10):Boss 站位表到了(整表,含空表)⇒ 记下来给「攻」选目标用,并交给 boot 画立牌。
            漏掉后者:Boss 召出来了、屏幕上却只有一条血条;漏掉前者:看得见 Boss、点「攻」却只会去打小怪。 */
         onBossAt: (items) => { bossList = items; handle.setBossPlaces(items); },
+        /* ★ WS-FND-254:服务端昼夜钟点到了(握手后第一帧 `first=true`,之后约 5Hz)⇒ 原样交给 boot 的服务端钟。
+           漏掉这一行:服务端的钟点永远到不了屏幕,天色仍由本地占位钟走,与服务端夜行怪出没的时段对不上
+           (屏幕上是白天、怪却按夜里刷)。`first` 不能丢:boot 靠它在断线重连后的第一帧直接对齐,而不是慢慢追。 */
+        onClock: (hour, first) => { handle.setServerClockHour(hour, first); },
         /* ★ WS-FND-235(G10):攻击回执到了 ⇒ 够不着 / 被拒时把原因写进 `lastHit`(飘字条与诊断面板读它)。
            只在「有话说」时写:冷却期的 `report:null`、打中了、没说清原因都是空串,不能把上一句「命中 -N HP」冲掉。
            伤害数字仍只认快照里血量的下降(上面 `命中 … -N HP`),这里只补快照看不到的那一半。 */

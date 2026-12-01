@@ -39,7 +39,7 @@ import { planObjSprites, planVegetationSprites, type ObjSpriteInput } from '../s
 import { isBuildingObj, planBuildingBoxes } from '../stage/building_boxes.ts';
 import { adaptPixelRatio } from '../stage/adaptive_quality.ts';
 /* ★ WS-FND-214 / 215:立牌表现层与昼夜色温。曲线 / 选择 / 调色是 `stage/` 里的纯函数,三个 `three/` 层只管往场景里写。 */
-import { dayNightLookInto, hourFromLocalClock, makeDayNightLook } from '../stage/day_night.ts';
+import { dayNightLookInto, hourFromLocalClock, makeDayNightLook, makeServerClock, pickDayHour, serverClockAt, serverClockPush } from '../stage/day_night.ts';
 import { bossLiftOf, bossShadowRadius, contactShadowRadius } from '../stage/sprite_fx.ts';
 /* ★ WS-FND-223:居民立牌每帧朝下行坐标滑过去(下行最多 5Hz,直接摆位会一顿一顿)。纯函数在 `stage/`。 */
 import { glideNpcInto, type NpcShown } from '../stage/npc_glide.ts';
@@ -381,6 +381,12 @@ export interface BootHandle {
    * 画成站在祭坛上的大立牌;空数组 = 场上没有 Boss 了(立牌全摘)。
    */
   setBossPlaces: (items: readonly BossPlaceWire[]) => void;
+  /**
+   * ★ WS-FND-254:服务端世界钟点(`session.onClock` → `main.ts` → 这里;`hour` ∈ [0,24))。
+   * `first` = 这条连接的第一个好帧(重连后同样为 true)⇒ 直接对齐,不平滑。
+   * 从没调用过 ⇒ 昼夜钟退回本地占位钟(旧服务端 / 刚进页面,行为与接线前逐位相同)。
+   */
+  setServerClockHour: (hour: number, first: boolean) => void;
 }
 
 
@@ -2943,18 +2949,24 @@ export function boot(container: HTMLElement): BootHandle {
    *   2 把每个立牌的位置、血量交给表现层(步态摇摆 / 受击闪白)与阴影层(整层一个 InstancedMesh);
    *   3 给带任务的 NPC 登记头顶标识(每种标识一个 InstancedMesh)。
    *
-   * ⚠️ 昼夜钟目前是**本地占位钟**(`hourFromLocalClock`):服务端有世界钟(`WorldSim.hourOfDay`),
-   * 但没有下行给客户端,所以这里的「夜」与服务端的夜(刷夜行怪的那个夜)**不同步**。
-   * 等服务端把钟点下行,把 `hourFromLocalClock(...)` 换成真钟点即可,其余不用动。
+   * ★ WS-FND-254:昼夜钟的钟点现在来自服务端世界钟(`WorldSim.hourOfDay`):服务端把它用
+   * `{t:'clock', hour}` 下行,`session.onClock` → `main.ts` → `setServerClockHour` 推进下面的 `serverClock`,
+   * 两帧之间由 `stage/day_night.ts` 按「一天 = 1200 秒」外推,新读数到达不让天色跳变
+   * (小差平滑追、大差 / 重连后第一帧直接对齐)。于是这里的「夜」与服务端刷夜行怪的那个夜是同一个夜。
+   *
+   * 取值顺序(`pickDayHour`):调试口 `dayHourOverride` 永远最优先 ⇒ 服务端钟 ⇒ 从没收到过服务端钟
+   * (旧服务端 / 刚进页面还没握手完)才退回本地占位钟 `hourFromLocalClock`(行为与接线前逐位相同)。
    */
   const dayLook = makeDayNightLook();
   const clockStartMs = performance.now();
-  /** 调试用:钉死钟点方便截图差分;`null` = 走占位钟。 */
+  /** 服务端世界钟的外推状态(纯数据,逻辑在 `stage/day_night.ts`);从没收到过读数 ⇒ `seen === false`。 */
+  const serverClock = makeServerClock();
+  /** 调试用:钉死钟点方便截图差分;`null` = 走服务端钟(没收到过则走占位钟)。 */
   let dayHourOverride: number | null = null;
   let dayHourNow = 0;
   const propTint = new THREE.Color();
   const applyDayNight = (): void => {
-    dayHourNow = dayHourOverride ?? hourFromLocalClock(frameNowMs - clockStartMs);
+    dayHourNow = pickDayHour(dayHourOverride, serverClock, frameNowMs, hourFromLocalClock(frameNowMs - clockStartMs));
     const l = dayNightLookInto(dayLook, dayHourNow);
     key.color.setRGB(l.key[0], l.key[1], l.key[2], THREE.SRGBColorSpace);
     key.intensity = l.keyIntensity;
@@ -3060,6 +3072,8 @@ export function boot(container: HTMLElement): BootHandle {
       return dayHourNow;
     },
     hour: (): number => dayHourNow,
+    /** ★ WS-FND-254:服务端钟此刻的读数;`null` = 从没收到过服务端钟(屏幕上走的是本地占位钟)。取证时靠它分清来源。 */
+    serverHour: (): number | null => serverClockAt(serverClock, frameNowMs),
     look: (): unknown => JSON.parse(JSON.stringify(dayLook)),
   };
   (window as unknown as { __fxDebug?: unknown }).__fxDebug = {
@@ -3384,6 +3398,9 @@ export function boot(container: HTMLElement): BootHandle {
     setGroundItems: (items) => { setGroundItems(items); },
     /* ★ WS-FND-231:Boss 站位表的入口(`main.ts` 的 `onBossAt` 调它)。 */
     setBossPlaces: (items) => { setBossPlaces(items); },
+    /* ★ WS-FND-254:服务端世界钟点的入口(`main.ts` 的 `onClock` 调它)。时间用 `performance.now()`:
+       与 rAF 时间戳(`frameNowMs`)同一时基;rAF 时间戳偶尔比事件回调早几毫秒,`serverClockAt` 对此有保护(不倒退)。 */
+    setServerClockHour: (hour, first) => { serverClockPush(serverClock, hour, performance.now(), first); },
     summary: () => ({
       cells: WORLD_CELLS,
       chunks: meshes.size,

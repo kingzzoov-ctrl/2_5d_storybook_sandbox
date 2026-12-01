@@ -795,6 +795,8 @@ export type WsRoomLike = {
   bossPlacesOf?(userId: string): { bossId: string; x: number; y: number }[] | null;
   /** ★ WS-FND-238:读走某位玩家的待读话(可选,读走即清)—— 见 `RoomRuntime.takeNoticesOf`;缺它就不下发 `{t:'notice'}`。 */
   takeNoticesOf?(userId: string): string[] | null;
+  /** ★ WS-FND-254:世界钟点(0..24,带小数;可选)—— 见 `RoomRuntime.worldHour`;缺它(或返回 `null`)就不下发 `{t:'clock'}`,客户端继续用本地占位钟。 */
+  worldHour?(): number | null;
   /** 入场首帧(整房全量,可选)—— 见 `RoomRuntime.joinSnapshotFor`;缺它退回 `snapshotFor`。 */
   joinSnapshotFor?(userId: string): Uint8Array;
   /**
@@ -975,6 +977,8 @@ export type WsServerHandle = {
   bossFramesSent(): number;
   /** ★ WS-FND-238:累计下发了多少帧 `{t:'notice'}`(给玩家读的一句话;计数恒为 0 的话「读走即清、不重复下发」会恒真)。 */
   noticeFramesSent(): number;
+  /** ★ WS-FND-254:累计下发了多少帧 `{t:'clock'}`(世界钟点;计数恒为 0 的话「读口缺席 ⇒ 不推帧」会恒真)。 */
+  clockFramesSent(): number;
   /** 最近收到的上行载荷(**已剥 tag**)—— 供断言证明剥对了。 */
   lastUplink(): Uint8Array | null;
   /**
@@ -1281,6 +1285,8 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
   let groundFramesSent = 0;
   let bossFramesSent = 0;
   let noticeFramesSent = 0;
+  /** ★ WS-FND-254:世界钟点帧(`{t:'clock'}`)累计发了几次。 */
+  let clockFramesSent = 0;
   /** 下一轮地形下发的**最早时刻**(墙钟;见 `TERRAIN_RESEND_MIN_INTERVAL_MS`)。 */
   let nextTerrainAtMs = 0;
   /** 待握手连接数上限(默认 `MAX_PENDING_HELLO_CONNS`)。 */
@@ -1718,6 +1724,40 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     return true;
   };
 
+  /**
+   * ★ WS-FND-254:世界钟点下发 `{t:'clock', hour}`(`hour` ∈ [0,24),带小数,逐位等于宿主 `hourOfDay()`)。
+   *
+   * ## 为什么**不**做「没变就不发」(与 `pushInventory` / `pushGround` 的指纹去重不同)
+   * 钟每个世界帧都在走,「没变化」从不成立;去重只会让这帧永远发不出去。
+   * 频率就是广播时间门(`TERRAIN_RESEND_MIN_INTERVAL_MS` = 200ms ⇒ 约 5Hz)+ 握手那一推:
+   * 一帧约 28 字节(`{"t":"clock","hour":9.703125}` + 2~4 字节帧头),每连接 5Hz ≈ 150 B/s,
+   * 20 人在线也只有 3 KB/s;客户端在两帧之间自己按「一天 = 1200 秒」外推,所以 5Hz 只是在
+   * 校正漂移,远超需要(世界钟 20 分钟走一天,0.2 秒只走 0.004 小时)。
+   *
+   * ## 为什么握手时也推一次
+   * 客户端「重连后第一帧直接对齐」靠它:不然要等到下一个时间门(最多 200ms)天色才对,
+   * 而那 200ms 里屏幕上是本地占位钟 / 断线前外推的钟点。
+   *
+   * ## 读口三态(与 `pushBoss` 同纪律)
+   * 缺席(`typeof !== 'function'`)或返回 `null` ⇒ 不推、不计数、不报错(旧房间 / 测试桩没有世界钟,
+   * 客户端继续用本地占位钟);抛错 ⇒ 记一行日志、不推、**不冲垮广播循环**(别的连接照常)。
+   */
+  const pushClock = (c: WsConn): boolean => {
+    const read = opts.room.worldHour;
+    if (typeof read !== 'function' || c.userId === null) return false;
+    let hour: number | null;
+    try {
+      hour = read.call(opts.room);
+    } catch (e) {
+      log('action', `worldHour 抛错(本次不下发钟点):${(e as Error).message}`);
+      return false;
+    }
+    if (hour === null) return false;
+    sendJson(c, { t: 'clock', hour });
+    clockFramesSent += 1;
+    return true;
+  };
+
   /* ── HTTP upgrade 握手 ── */
   const server: Server = createServer((_req, res) => {
     res.writeHead(426, { 'content-type': 'text/plain; charset=utf-8' });
@@ -2115,6 +2155,8 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     pushInventory(c);
     pushGround(c);
     pushBoss(c);
+    /* ★ WS-FND-254:世界钟点也在握手时推一次 ⇒ 重连后的第一帧天色立刻对(不必等下一个 200ms 时间门)。 */
+    pushClock(c);
   }
 
 /**
@@ -2371,6 +2413,8 @@ function onMove(c: WsConn, msg: {
         pushGround(c);
         pushBoss(c);
         pushNotice(c);
+        /* ★ WS-FND-254:世界钟点与背包 / 地面物品同一个时间门(约 5Hz);不做「没变就不发」,理由见 `pushClock`。 */
+        pushClock(c);
         if (npcNow !== null) pushNpcUpdate(c, npcNow);
       }
     }
@@ -2426,6 +2470,7 @@ function onMove(c: WsConn, msg: {
     groundFramesSent: (): number => groundFramesSent,
     bossFramesSent: (): number => bossFramesSent,
     noticeFramesSent: (): number => noticeFramesSent,
+    clockFramesSent: (): number => clockFramesSent,
     lastUplink: (): Uint8Array | null => lastUplink,
     /* ★ 2026-11-14(分片 2)上行解析的累计计数 + 最近结果。
        两个计数**分开** ⇒ 可分别断言"该接的接住了 / 该拦的拦住了"。 */

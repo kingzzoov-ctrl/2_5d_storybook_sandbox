@@ -1577,6 +1577,12 @@ export interface WorldSaveHost {
    */
   drainNotices?(playerId: string): string[];
 
+  /**
+   * ★ WS-FND-254:世界钟点(0..24,带小数)= `WorldSim.hourOfDay()`,给运输层下发 `{t:'clock'}` 用。
+   * 缺这个读口 ⇒ 不下发钟点(如实「读不了」,客户端继续用本地占位钟)。
+   */
+  hourOfDay?(): number;
+
   /** 派对相位(`IDLE` / `BUILD` / `RACE` / `PLAY` / `SETTLED`);没有派对 ⇒ `'IDLE'`。 */
   partyPhase?(): string;
 
@@ -4987,6 +4993,21 @@ export class RoomRuntime {
     const host = this.worldSaveHost;
     if (host === null || typeof host.drainNotices !== 'function') return null;
     return host.drainNotices(userId);
+  }
+
+  /**
+   * ★ WS-FND-254:世界钟点(0..24,带小数),给运输层下发 `{t:'clock'}` 用。
+   *
+   * 现读、不缓存:钟点由宿主的帧号派生(`WorldSim.hourOfDay`,读档后帧号被读回来,钟点随之一致),
+   * 房间只做搬运,**不另存一份钟**(两份钟必然漂)。
+   * - 宿主没有读口 ⇒ `null`(如实「读不了」,运输层据此整帧不推,客户端继续用本地占位钟);
+   * - 读到的不是 [0,24) 的有限数 ⇒ `null`:客户端解析器会把它整帧作废,与其下发再被丢,不如不发。
+   */
+  worldHour(): number | null {
+    const host = this.worldSaveHost;
+    if (host === null || typeof host.hourOfDay !== 'function') return null;
+    const h = host.hourOfDay();
+    return Number.isFinite(h) && h >= 0 && h < 24 ? h : null;
   }
 
   /** 本地总量记账(仅 `db === null` 时参与计算;有库时以库为准)。 */
