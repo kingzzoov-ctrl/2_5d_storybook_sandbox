@@ -29,6 +29,8 @@ import { GROUND_PICKUP_KEY, groundHintLine, nearestGroundItem, type GroundItemWi
 import { pickAttackTarget, type BossPlaceWire } from './stage/boss_places.ts';
 /* ★ WS-FND-233(G10):触屏「使用祭品」—— 背着祭品站在它自己的祭坛旁,提示卡写「点这里献上祭品」,点它就发 USE_ITEM(纯函数在 `stage/`,有判据)。 */
 import { nearestAltarOffering, offeringHintLine } from './stage/altar_offering.ts';
+/* ★ WS-FND-242(G10):触屏「整蛊」—— 手里是整蛊玩具、半径内有别的玩家时,提示卡写「点这里用「玩具」整蛊「某人」」,点它就发带 targetId 的 USE_ITEM(纯函数在 `stage/`,有判据)。 */
+import { nearestPrankTarget, prankHintLine } from './stage/prank_target.ts';
 /* ★ WS-FND-235(G10):「没打出去」的人话 —— 点「攻」够不着 / 被拒时,屏幕上读到原因(伤害数字仍只认快照,纯函数在 `net/`,有判据)。 */
 import { describeAttackMiss, describeAttackSent } from './net/attack_feedback.ts';
 import { createGameHud } from './ui/game_hud.ts';
@@ -631,15 +633,35 @@ function main(): void {
    * 与键盘 T 同一个出口(参数不对 / 未连接 / 发,三支分流都在那里),不新增动作。
    * 点提示卡的顺序是「说话 → 拾取 → 献祭」,与提示卡文案的优先级一致(见 `gameHud.update` 的 prompt)。
    */
-  const summonAtAltar = (): void => {
+  const summonAtAltar = (): boolean => {
     const center = telegraphCenterOf(handle.store.state, handle.store.localPlayerId);
     const near = center === null ? null : nearestAltarOffering(bag, center.cx, center.cy);
-    if (near === null) return;
+    if (near === null) return false;
     const out = actionEntry.useItem({ itemId: near.offeringId });
     lastAction = `献上祭品(${near.bossId}) ${out.sent ? '→ 已发' : `✗ ${out.status}`}`;
+    return true;
+  };
+  /**
+   * ★ WS-FND-242(G10):手里(最近碰过的那件)是整蛊玩具、半径内有别的玩家时的整蛊目标;位置用**权威**坐标(与献祭同口径)。
+   * 提示卡与点击都读它,两边不会各判一遍而漂开。
+   */
+  const prankNow = () => {
+    const center = telegraphCenterOf(handle.store.state, handle.store.localPlayerId);
+    return center === null ? null : nearestPrankTarget(lastItemId, handle.store.localPlayerId, center.cx, center.cy, handle.store.state.players);
+  };
+  /**
+   * ★ WS-FND-242:点提示卡 = 对那位玩家用手里的整蛊玩具。发的是 `ActionEntry.useItem` 并带 `targetId`
+   * (服务端整蛊必须有目标,缺目标不会退回「对自己用」);队友 / 和平盾 / 超半径等拒绝由服务端回执告诉玩家。
+   * 点提示卡的顺序是「说话 → 拾取 → 献祭 → 整蛊」,与提示卡文案的优先级一致。
+   */
+  const prankNearby = (): void => {
+    const target = prankNow();
+    if (target === null) return;
+    const out = actionEntry.useItem({ itemId: lastItemId, targetId: target.id });
+    lastAction = `整蛊「${target.name}」${out.sent ? '→ 已发' : `✗ ${out.status}`}`;
   };
   gameHud.mount(root, {
-    onPrompt: () => { if (!talkToNearbyNpc() && !pickUpNearbyGround()) summonAtAltar(); },
+    onPrompt: () => { if (!talkToNearbyNpc() && !pickUpNearbyGround() && !summonAtAltar()) prankNearby(); },
     onSelectItem: (id) => { lastItemId = id; },
     /* 触屏才有互动按钮:派发与键盘相同的 keydown,走既有的动作键位链路(不另写一套)。 */
     ...(coarsePointer ? {
@@ -911,7 +933,7 @@ function main(): void {
         target: near === null || near.d > TARGET_SHOW_RANGE ? null : {
           name: MOB_BY_ID.get(near.mobId)?.name ?? near.mobId, hp: near.hp, maxHp: near.maxHp,
         },
-        prompt: npcNear === null ? groundHintLine(nearestGroundItem(groundList, pos.x, pos.y), coarsePointer) || offeringHintLine(nearestAltarOffering(bag, pos.x, pos.y)) : (coarsePointer
+        prompt: npcNear === null ? groundHintLine(nearestGroundItem(groundList, pos.x, pos.y), coarsePointer) || offeringHintLine(nearestAltarOffering(bag, pos.x, pos.y)) || prankHintLine(prankNow()) : (coarsePointer
           ? `点这里与「${npcNear.name}」说话`
           : `按 ${NPC_TALK_KEY.toUpperCase()} 与「${npcNear.name}」说话`),
         toast: toastText,

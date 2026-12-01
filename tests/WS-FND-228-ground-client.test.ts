@@ -241,14 +241,14 @@ test('FND228-6 main.ts 真的消费它(注入验证):收帧 → 交给 boot → 
     /onGround:\s*\(items\)\s*=>\s*\{\s*groundList = items;\s*handle\.setGroundItems\(items\);\s*\}/,
     /nearestGroundItem\(groundList,\s*pos\.x,\s*pos\.y\)/,
     /nearestGroundItem\(groundList,\s*center\.cx,\s*center\.cy\)/,
-    /onPrompt:\s*\(\)\s*=>\s*\{\s*if \(!talkToNearbyNpc\(\) && !pickUpNearbyGround\(\)\) summonAtAltar\(\);\s*\}/,
+    /onPrompt:\s*\(\)\s*=>\s*\{\s*if \(!talkToNearbyNpc\(\) && !pickUpNearbyGround\(\) && !summonAtAltar\(\)\) prankNearby\(\);\s*\}/,
     /prompt: npcNear === null \? groundHintLine\(nearestGroundItem\(groundList,\s*pos\.x,\s*pos\.y\),\s*coarsePointer\)/,
     /telegraphCenterOf\(handle\.store\.state,\s*handle\.store\.localPlayerId\);\s*const near = center === null \? null : nearestGroundItem\(/,
     /if \(near === null\) return false;\s*window\.dispatchEvent\(new KeyboardEvent\('keydown',\s*\{\s*key:\s*GROUND_PICKUP_KEY,/,
   ];
   const detector = (c: string): boolean => must.every((r) => r.test(c));
   ok(detector(code), 'main.ts 应当:收帧记表并交给 boot、HUD 提示读它、点提示卡先说话再拾取');
-  for (const victim of ['groundList = items;', 'handle.setGroundItems(items);', 'nearestGroundItem(groundList, pos.x, pos.y)', 'nearestGroundItem(groundList, center.cx, center.cy)', 'pickUpNearbyGround())']) {
+  for (const victim of ['groundList = items;', 'handle.setGroundItems(items);', 'nearestGroundItem(groundList, pos.x, pos.y)', 'nearestGroundItem(groundList, center.cx, center.cy)', '!pickUpNearbyGround() &&']) {
     ok(code.includes(victim), `前提:源码里有 \`${victim}\``);
     ok(!detector(code.split(victim).join('XX_removed_XX')), `注入(删掉 \`${victim}\`)后判据必须转红`);
   }

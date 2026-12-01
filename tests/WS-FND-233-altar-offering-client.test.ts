@@ -119,8 +119,8 @@ test('FND233-5 main.ts 真的消费它(注入验证):提示卡 → 点提示卡�
   const must: readonly RegExp[] = [
     /import \{[^}]*nearestAltarOffering[^}]*offeringHintLine[^}]*\} from '\.\/stage\/altar_offering\.ts'/,
     /prompt: npcNear === null \? groundHintLine\(nearestGroundItem\(groundList,\s*pos\.x,\s*pos\.y\),\s*coarsePointer\) \|\| offeringHintLine\(nearestAltarOffering\(bag,\s*pos\.x,\s*pos\.y\)\)/,
-    /const summonAtAltar = \(\): void => \{\s*const center = telegraphCenterOf\(handle\.store\.state,\s*handle\.store\.localPlayerId\);\s*const near = center === null \? null : nearestAltarOffering\(bag,\s*center\.cx,\s*center\.cy\);\s*if \(near === null\) return;\s*const out = actionEntry\.useItem\(\{ itemId: near\.offeringId \}\);/,
-    /onPrompt:\s*\(\)\s*=>\s*\{\s*if \(!talkToNearbyNpc\(\) && !pickUpNearbyGround\(\)\) summonAtAltar\(\);\s*\}/,
+    /const summonAtAltar = \(\): boolean => \{\s*const center = telegraphCenterOf\(handle\.store\.state,\s*handle\.store\.localPlayerId\);\s*const near = center === null \? null : nearestAltarOffering\(bag,\s*center\.cx,\s*center\.cy\);\s*if \(near === null\) return false;\s*const out = actionEntry\.useItem\(\{ itemId: near\.offeringId \}\);/,
+    /onPrompt:\s*\(\)\s*=>\s*\{\s*if \(!talkToNearbyNpc\(\) && !pickUpNearbyGround\(\) && !summonAtAltar\(\)\) prankNearby\(\);\s*\}/,
     /lastAction = `献上祭品\(\$\{near\.bossId\}\) \$\{out\.sent/,
   ];
   const detector = (c: string): boolean => must.every((r) => r.test(c));
@@ -129,7 +129,7 @@ test('FND233-5 main.ts 真的消费它(注入验证):提示卡 → 点提示卡�
     'nearestAltarOffering(bag, pos.x, pos.y)',
     'nearestAltarOffering(bag, center.cx, center.cy)',
     'actionEntry.useItem({ itemId: near.offeringId })',
-    'summonAtAltar();',
+    '!summonAtAltar()',
     'offeringHintLine(nearestAltarOffering',
     'lastAction = `献上祭品(${near.bossId})',
   ]) {
