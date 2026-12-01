@@ -435,10 +435,10 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
   /* ★ WS-FND-252:炼金服务的生产装配。此前 `WorldSim` 缺省是内存配方库 + Stub,「首次合成之后路线固定」只在进程内成立。
      手里的库是 `SqliteDb` ⇒ 配方落进同一条连接(同一个文件、同一个事务域;`:memory:` 下另开连接会是另一个库);
      注入的 `MemoryDb` / `null`(内存模式)没有底层连接 ⇒ 内存配方库,与接线前逐位相同。装配本身零副作用(不建表)。 */
-  const alchemy = assembleAlchemy({
+  const alchemyAssembly = assembleAlchemy({
     conn: archiveDb instanceof SqliteDb ? archiveDb.connection() : null,
     env: deps.alchemyEnv ?? process.env,
-  }).service;
+  });
   const sim = new WorldSim({
     /* 键**总是出现**(与房间侧 rtOpts 同一纪律:不靠条件展开省键)。 */
     sizeCells: ow === null ? deps.sizeCells : WORLD_SIZE,
@@ -481,8 +481,11 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
     seed: deps.worldSeed,
     /* ★ D-06:归档口。`null` = 没有库 ⇒ 重置回 `archiveError`(如实)。 */
     archiveSink,
-    /* ★ WS-FND-252:炼金服务(配方库落盘 + 真 LLM 客户端),见上面 `assembleAlchemy` 的注释。 */
-    alchemy,
+    /* ★ WS-FND-252:炼金服务(配方库落盘 + 真 LLM 客户端),见上面 `assembleAlchemy` 的注释。
+       ★ WS-FND-248:`alchemyStore` 必须是 `alchemy` 背后的**同一个**配方库实例 ——
+       世界靠它同步命中「已知路线」;只给 `alchemy` 不给它,世界就没有已知路线,每次都走异步 `forge()`。 */
+    alchemy: alchemyAssembly.service,
+    alchemyStore: alchemyAssembly.recipes,
   } as ConstructorParameters<typeof WorldSim>[0]);
   /* ★ WS-FND-164(B1 审计 P0):**库里有本房间的世界 ⇒ 读回来**,不按 seed 重生成。
    *

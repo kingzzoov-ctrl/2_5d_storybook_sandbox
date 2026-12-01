@@ -22,6 +22,44 @@ import type { InventoryCheckResult, InventoryOp } from '../anticheat.ts';
 import type { RoomState } from '../schema.ts';
 import type { ActionOutcome, ActionPayload, RoomAction, WorldSaveHost } from '../room.ts';
 
+/**
+ * 炼金「已知 / 未知」两条路线的世界端口(**可选**)。
+ *
+ * 与居民端口同一做法:动作层**不** import `alchemy/**`(那会凭空多一条 `net → alchemy`
+ * 依赖边),而是由世界交出这份**结构类型**;宿主没有它(老宿主 / 手搓桩)⇒ 动作层回答
+ * 「没有」,旧 `{ itemId }` 形态与修前逐位相同。
+ *
+ * 时间不在这里传:job 账本的超时由**世界**用自己的帧计数换算后喂给纯逻辑
+ * (`alchemy/forge_jobs.ts` 不读时钟),动作层不碰时间。
+ */
+export type AlchemyForgeOutcome =
+  | { ok: true; itemId: number; itemName: string; firstDiscovery: boolean }
+  | { ok: false; message: string };
+
+/** `collect` 取走的一条已完结 job。`ref` 是提交时动作层留的不透明备注(订单预占键)。 */
+export interface AlchemyForgeSettled {
+  jobId: string;
+  itemIds: readonly number[];
+  ref: string | null;
+  outcome: AlchemyForgeOutcome;
+}
+
+export interface AlchemyForgePort {
+  /** 已知路线:配方库里这组材料已有配方 ⇒ 稳定的产物 itemId 与名字;未命中 ⇒ `null`。只读,不计数。 */
+  lookupKnown(itemIds: readonly number[]): { itemId: number; itemName: string; craftCount: number } | null;
+  /** 已知路线**发货成功后**记一次合成,返回累加后的 `craft_count`。 */
+  recordKnownCraft(itemIds: readonly number[]): number;
+  /** 未知路线:登记一个在炉 job 并在后台调 LLM;全局或本人炉位满 ⇒ `ok:false` 且 reason 含「炉子正忙」。 */
+  submitDiscovery(req: {
+    actorId: string;
+    playerName: string;
+    itemIds: readonly number[];
+    ref: string | null;
+  }): { ok: true; jobId: string } | { ok: false; reason: string };
+  /** 同步取走该玩家的已完结 job(取走即清);顺带把超时的在炉 job 转成失败。 */
+  collect(actorId: string): { phase: 'idle' | 'brewing' | 'done'; results: readonly AlchemyForgeSettled[] };
+}
+
 /** 一次动作分派交给处理器的全部上下文。 */
 export interface ActionContext {
   /** 发起本次动作的玩家。 */
@@ -95,6 +133,11 @@ export interface ActionContext {
    * 「这条链没接撤销口」,而不是静默当作撤销成功。
    */
   revokeItemSource?(userId: string, source: string): void;
+  /**
+   * 炼金「已知 / 未知」路线的世界端口。可选:宿主没有它 ⇒ 动作层只走内容表路线,
+   * 旧 `{ itemId }` 形态与修前逐位相同(与居民端口同一做法)。
+   */
+  readonly alchemyForge?: AlchemyForgePort;
   /** 角色变更;宿主方法**自带**权限闸。 */
   setMemberRole(actorId: string, targetId: string, role: RoomRole): { ok: boolean; reason?: string };
   /** 踢人;宿主方法**自带**权限闸。 */

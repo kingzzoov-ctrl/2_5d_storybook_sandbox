@@ -517,7 +517,8 @@ import {
   type AlchemyService,
   type ForgeResult,
 } from '../alchemy/index.ts';
-import { MemoryRecipeStore, StubLlmClient } from '../alchemy/cache.ts';
+import { MemoryRecipeStore, StubLlmClient, type RecipeStore } from '../alchemy/cache.ts';
+import { createForgeJobBook, createForgeRoute, type ForgeRoute } from '../alchemy/forge_jobs.ts';
 /*
  * ── Boss 副本(WS-05)—— 2026-11-12 接线 ──
  *
@@ -758,6 +759,13 @@ export interface WorldSimOptions {
    * 真网关实现由部署层注入。
    */
   alchemy?: AlchemyService;
+  /**
+   * ★ WS-FND-248:配方库的**同步读口**(「已知路线」要在动作里同步命中,而 `AlchemyService` 没有读库口)。
+   * 部署层注入 `alchemy` 时必须把**同一个** store 也交进来;只给 `alchemy` 不给它 ⇒ 没有「已知路线」,
+   * 每次未命中内容表都走异步 `forge()`(缓存命中仍是 0 次 LLM,只是多一次轮询)。
+   * 两者都缺省时,世界自造的 `MemoryRecipeStore` 同时交给默认服务与本口。
+   */
+  alchemyStore?: RecipeStore;
   /**
    * **世界归档口** —— 重置时把旧世界交出去的唯一通路(★ D-06)。
    *
@@ -1262,6 +1270,10 @@ export class WorldSim {
    * 每一步都真实执行,产物带完整中间量(`breakdown` / `icon` / `reaction`)。
    */
   readonly alchemy: AlchemyService;
+  /** ★ WS-FND-248:配方库读口(见 `WorldSimOptions.alchemyStore`);`null` = 没有「已知路线」。 */
+  private alchemyStore: RecipeStore | null;
+  /** ★ WS-FND-248:炼金路线端口(在炉 job 账本在它里面);懒建,世界重置时丢弃。 */
+  private forgeRoute: ForgeRoute | null = null;
   /**
    * Boss 副本运行时(WS-05)—— 2026-11-12 接线。
    *
@@ -2063,8 +2075,10 @@ export class WorldSim {
      * 于是**不联网也能出产物**,且六条链路都被真实执行过。
      * 若将来接了真网关,从 `opts.alchemy` 注入即可,此处无需改动。
      */
+    const defaultRecipeStore = new MemoryRecipeStore();
+    this.alchemyStore = opts.alchemyStore ?? (opts.alchemy === undefined ? defaultRecipeStore : null);
     this.alchemy = opts.alchemy ?? createAlchemyService({
-      store: new MemoryRecipeStore(),
+      store: defaultRecipeStore,
       llm: new StubLlmClient(),
       allowDegrade: true,
     });
@@ -2986,6 +3000,24 @@ export class WorldSim {
         def: craftedRolled.def,
       },
     };
+  }
+
+  /**
+   * ★ WS-FND-248:炼金「已知 / 未知」两条路线的世界端口(宿主可选成员,动作层经 `ActionContext` 拿)。
+   *
+   * 时间由这里用**帧计数**换算成毫秒喂给账本(`frameCount / TICK_HZ`),账本自己不读时钟;
+   * 服务与配方库都是**现取**(`this.alchemy` / `this.alchemyStore`),部署层换装后立即生效。
+   */
+  alchemyForgePort(): ForgeRoute {
+    if (this.forgeRoute === null) {
+      this.forgeRoute = createForgeRoute({
+        service: () => this.alchemy,
+        store: () => this.alchemyStore,
+        book: createForgeJobBook(),
+        nowMs: () => (this.frameCount / TICK_HZ) * 1000,
+      });
+    }
+    return this.forgeRoute;
   }
 
   /** 地面某件材料的**总件数**(单一计数实现:`forgeAlchemy` 的早退与原子扣料共用)。 */
@@ -8379,6 +8411,10 @@ export class WorldSim {
        `frameCount` **派生**的(不存累加器,见 `hourOfDay` 的注释)⇒ 重建世界
        就是让帧序归零。这也是"喷射意图窗口"之类以帧序计的窗口一起失效的原因。 */
     this.frameCount = 0;
+    /* ★ WS-FND-248:在炉 job 的提交时刻是**旧世界帧序**换算的毫秒,帧号归零后它们永远「未到期」;
+       整个路线端口(含账本与邮箱)随世界换代丢弃,下次取端口时重建。旧 job 的后台 promise 仍会
+       完成,但它们只写进旧账本,新世界读不到。 */
+    this.forgeRoute = null;
     /* ★ WS-FND-229:再生队列里的到期点是**旧世界帧序**,新世界帧号归零后它们毫无意义;
        不清的话,到期帧一到就会在空世界里凭空长出树。读档 / 归档回滚会在地形读回之后
        重建它(`rebuildRegrowQueue`),这里只负责换代。`regrownCount` 是累计读数,不清。 */

@@ -4,7 +4,7 @@
  *
  * 修前:服务端整蛊玩具(221..255)必须带 `targetId`(缺目标不退回「对自己用」,见 `use_item.ts`),
  * 而客户端 `useItem` 只传 `itemId` ⇒ 整蛊在键盘 T 上本来就是死键,触屏上更是连入口都没有。
- * 炼金台(`publicStorage`)与开派对(`party`)只有 OWNER / ADMIN 有权限,手机默认 MEMBER 点了只会被拒,所以这一刀只做整蛊(权限位 baseline)。
+ * 开派对(`party`)只有 OWNER / ADMIN 有权限,手机默认 MEMBER 点了只会被拒;炼金台的服务端权限位已由 `publicStorage` 改为 `build`(WS-FND-248,MEMBER 起可用),它的触屏入口是 WS-FND-249 那一条线的事,所以这一刀只做整蛊(权限位 baseline)。
  *
  * 守的是「玩家屏幕上多了什么」:
  *   1 表:客户端的「玩具 → 作用半径」表与服务端 `prank/toys.ts` 逐项对账(表一旦漂开,提示说能整蛊、服务端说够不着)

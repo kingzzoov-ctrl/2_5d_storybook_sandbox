@@ -15,6 +15,8 @@
  *   启动摘要  8 摘要里能一眼看出配方库是 SQLite 还是内存、LLM 是网关还是 Stub,且不含 key
  *   环境变量  9 不传 `alchemyEnv` 时读 `process.env`(外呼与摘要一致),显式传 `{}` 赢过它
  *   落盘装配 10 `createHost` 只拿到 `deps.db`(没有第二个参数,B 路 / 直接调用的形态)时也落库:关库重开后同一组合命中缓存
+ *   已知路线 11 世界的「已知路线」读口(`alchemyForgePort().lookupKnown`)读的是 `alchemy` 背后**同一个**配方库:内存模式 forge 后命中,
+ *             落盘模式重开后不必 forge 就命中(合并 248 时发现装配只传了 `alchemy`、漏传 `alchemyStore` ⇒ 世界没有已知路线,每次都走异步 `forge()`)
  *
  * 全部走 127.0.0.1 随机端口的 `node:http` 假网关,不外呼。
  *
@@ -348,6 +350,38 @@ await atest('FND252-10 createHost 只拿到 deps.db(没有第二个参数)时也
       eq(fake.calls(), 1, '★ 重开后 0 次外呼');
       eq(r2.row.discoverer_name, PLAYER_A, '冠名仍是首发现者');
       b.close();
+    });
+  } finally {
+    await fake.close();
+  }
+});
+
+await atest('FND252-11 世界的「已知路线」读口读的是同一个配方库:forge 入库后 lookupKnown 命中;落盘时关库重开后仍命中(不必再 forge)', async () => {
+  const fake = await startFake();
+  try {
+    /* 内存模式:`memory: true` 没有连接 ⇒ 内存配方库;读口与 `alchemy` 必须是同一个实例,
+       只把 `alchemy` 交给世界、不交配方库 ⇒ 世界没有已知路线,每次都走异步 `forge()`(WS-FND-248)。 */
+    const m = assemble({
+      roomId: 'room_fnd252', ownerId: OWNER, clock: fixedClock(T0).clock, sizeCells: 8, memory: true, alchemyEnv: envFor(fake),
+    } as Parameters<typeof assemble>[0]);
+    eq(simOf(m).alchemyForgePort().lookupKnown(SHOT.inputIds), null, '前提:还没合成过 ⇒ 读口未命中');
+    const r1 = await forgeOk(simOf(m).alchemy, { itemIds: SHOT.inputIds, playerName: PLAYER_A });
+    const hit = simOf(m).alchemyForgePort().lookupKnown(SHOT.inputIds);
+    ok(hit !== null, '★ 内存模式:forge 入库后世界读口命中(读口与 alchemy 是同一个配方库)');
+    eq(hit?.itemName, r1.row.item_name, '★ 读口给的名字就是 forge 入库的那件');
+    m.runtime.close();
+
+    /* 落盘模式:读口读的是同一条连接上的 `alchemy_recipe`,重开后无需 forge 就命中。 */
+    await withTmp(async (dir) => {
+      const path = join(dir, 'known.db');
+      const a = bootWithFile(path, envFor(fake));
+      const r2 = await forgeOk(simOf(a).alchemy, { itemIds: SHOT.inputIds, playerName: PLAYER_A });
+      a.runtime.close();
+      const b = bootWithFile(path, envFor(fake));
+      const hit2 = simOf(b).alchemyForgePort().lookupKnown(SHOT.inputIds);
+      ok(hit2 !== null, '★ 落盘模式:重开后没有 forge 过,世界读口仍命中');
+      eq(hit2?.itemName, r2.row.item_name, '★ 重开后读口给的名字 = 第一次入库的那件');
+      b.runtime.close();
     });
   } finally {
     await fake.close();

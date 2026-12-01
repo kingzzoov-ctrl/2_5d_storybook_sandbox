@@ -33,6 +33,12 @@ export interface AlchemyAssemblyInput {
 
 export interface AlchemyAssembly {
   service: AlchemyService;
+  /**
+   * 与 `service` 同一个配方库实例。世界要用它做「已知路线」的**同步**命中(`AlchemyService` 没有读库口),
+   * 所以装配层必须把它和 `service` 一起交给 `WorldSim`(`WorldSimOptions.alchemy` + `alchemyStore`):
+   * 只给 `service` 不给它 ⇒ 世界没有已知路线,每次都走异步 `forge()`(WS-FND-248)。
+   */
+  recipes: RecipeStore;
   /** 配方库落在哪:`sqlite` = 关库重开后路线仍固定,`memory` = 进程退出即忘。 */
   store: 'sqlite' | 'memory';
   llm: LlmClientFromEnv;
@@ -43,6 +49,7 @@ export function assembleAlchemy(input: AlchemyAssemblyInput): AlchemyAssembly {
   const store: RecipeStore = input.conn === null ? new MemoryRecipeStore() : new SqliteRecipeStore(input.conn);
   return {
     service: createAlchemyService({ store, llm: llm.client, allowDegrade: true }),
+    recipes: store,
     store: input.conn === null ? 'memory' : 'sqlite',
     llm,
   };

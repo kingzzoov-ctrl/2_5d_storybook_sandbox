@@ -24,7 +24,7 @@
 
 | 目录 | 职责 / 公开入口 | 依赖谁 | 被谁依赖 | 文件 / 行 | 套件数 | V / G | 车道 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `server/src/alchemy/` | AI 炼金:属性、配方缓存(`recipe_hash`)、降级、门禁、提示词、像素图标;入口 `index.ts` | — | index、sim、systems | 10 / 4190 | 7 | 炼金,见 `ALCHEMY-GAPS.md` | — |
+| `server/src/alchemy/` | AI 炼金:属性、配方缓存(`recipe_hash`)、降级、门禁、提示词、像素图标;入口 `index.ts` | — | index、sim、systems | 11 / 4492 | 8 | 炼金,见 `ALCHEMY-GAPS.md` | — |
 | `server/src/bosses/` | Boss 运行时、阶段、破防、团本;入口 `runtime.ts` | mobs | net、sim | 4 / 1710 | 9 | V7 | — |
 | `server/src/build/` | 建造:网格、自动贴边、蓝图、房间判定、接线视图 | world | npc、sim | 5 / 2495 | 10 | V7 | — |
 | `server/src/combat/` | 武器、伤害、血量、复活、成长、料理、直播气泡、接线账本;入口 `weapons.ts` | mobs | coop、net、npc、rooms、sim | 8 / 5950 | 33 | V7 | — |
@@ -34,14 +34,14 @@
 | `server/src/events/` | 事件总线 `bus.ts` | — | mobs、quests、sim | 1 / 414 | 2 | V7 | — |
 | `server/src/gm/` | GM 页与 GM 服务 | npc | — | 2 / 222 | 0 | — | — |
 | `server/src/mobs/` | 怪:AOI、行为、营地、掉落、状态机、几何、宿主、刷怪、驯服、领地;入口 `behaviors.ts` / `host.ts` | events | bosses、combat、index、net、npc、sim | 10 / 4671 | 42 | V5 / G9 G11 G12 | H 地盘 |
-| `server/src/net/` | 房间 `room.ts`、WebSocket 服务 `ws_server.ts`、反作弊、Colyseus 房间与 schema、`actions/` | bosses、combat、db、index、mobs、npc、party、prank、systems、wiring、world | index、sim | 30 / 19574 | 128 | V3 | A 世界下行 |
+| `server/src/net/` | 房间 `room.ts`、WebSocket 服务 `ws_server.ts`、反作弊、Colyseus 房间与 schema、`actions/` | bosses、combat、db、index、mobs、npc、party、prank、systems、wiring、world | index、sim | 30 / 19873 | 129 | V3 | A 世界下行 |
 | `server/src/npc/` | 居民:定义、对话、AI、快脑 `npc_sim.ts`、成长、繁衍、采集扫描、狩猎扫描 `hunt_scan.ts`、居民经济、世界读写口 `npc_live.ts`、名册、活态世界类型与上限 | build、combat、db、mobs | db、gm、index、net、quests、sim | 13 / 4570 | 29 | V6 / G4 | N 快脑、B 繁衍 |
 | `server/src/party/` | 派对:模式、计分、动作 | coop、prank | index、net、sim、social | 3 / 2152 | 14 | G10 | — |
 | `server/src/physics/` | 携带与刚体世界 | world | sim | 2 / 2201 | 9 | G11 | — |
 | `server/src/prank/` | 整蛊:动作、免疫、玩具 | — | net、party | 3 / 1132 | 5 | G10 | — |
 | `server/src/quests/` | 主线状态机 `mainline.ts`、主线接线、估值、动态悬赏 | events、npc | index、sim | 4 / 1570 | 5 | V7 | Q 估值托管 |
 | `server/src/rooms/` | 房间效果 `effects.ts` | combat、systems | sim | 1 / 493 | 7 | — | — |
-| `server/src/sim/` | 世界模拟总装 `world_sim.ts`(全仓最大),世界债务、演示 | alchemy、bosses、build、combat、coop、db、events、mobs、net、npc、party、physics、quests、rooms、social、systems、wiring、world | index | 4 / 13556 | 100 | V3 V5 V6 V7 | — |
+| `server/src/sim/` | 世界模拟总装 `world_sim.ts`(全仓最大),世界债务、演示 | alchemy、bosses、build、combat、coop、db、events、mobs、net、npc、party、physics、quests、rooms、social、systems、wiring、world | index | 4 / 13592 | 101 | V3 V5 V6 V7 | — |
 | `server/src/social/` | 挂机(AFK)判定 | coop、party | sim | 1 / 570 | 5 | — | — |
 | `server/src/systems/` | 炼金台、仓库、温室、幂等、进料、牧场、接线系统 | alchemy | net、rooms、sim | 7 / 2302 | 9 | 炼金 | — |
 | `server/src/wiring/` | 接线:组件、图、物流 | — | net、sim | 3 / 2851 | 20 | — | — |

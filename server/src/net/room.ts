@@ -132,7 +132,7 @@ import { notImplemented } from './actions/not-implemented.ts';
    `dispatchAction` 的 RESET_WORLD 成功那一刻,见那里的注释)。
    ⚠️ 不引入运行时环:`actions/sleep.ts` 只 `import type` 本文件的类型(擦除)。 */
 import { bumpSleepGeneration, forgetSleepWorldClock, noteSleepWorldSeconds } from './actions/sleep.ts';
-import type { ActionContext } from './actions/types.ts';
+import type { ActionContext, AlchemyForgePort } from './actions/types.ts';
 /* 物质层的模块级常量(`PICKUP_RADIUS` / `ITEM_ID_SET`)与 `numField` 随那 4 个动作
    一起搬去了 `net/actions/material.ts` —— 它们只为那 4 个 case 存在,留在这里就是死代码。 */
 
@@ -447,7 +447,10 @@ export const ACTION_PERMISSION: Readonly<Record<RoomAction, keyof RolePermission
   PLACE_AUTOMATION: 'wiring',
   WIRE_EDIT: 'wiring',
   OPEN_CHEST: 'publicStorage',
-  USE_ALCHEMY_FURNACE: 'publicStorage',
+  /* ★ WS-FND-248:炼金台改认 `build`(MEMBER 起可炼,GUEST 不可)。修前是 `publicStorage`,
+     而 MEMBER 没有那一位 ⇒ 只有 OWNER / ADMIN 能炼,「人人能炼金」落空。
+     只换这一个动作的权限位;`PERMISSION_MATRIX` 不动(`OPEN_CHEST` 仍是 `publicStorage`)。 */
+  USE_ALCHEMY_FURNACE: 'build',
   MODIFY_TOWN: 'town',
   START_PARTY: 'party',
   SET_PARTY_MODE: 'party',
@@ -1804,6 +1807,12 @@ export interface WorldSaveHost {
    * `playerId` / `roomKey`)。`roomKey === null` = 不在任何具名房间。
    */
   lastRoomEffects?: readonly { readonly playerId: string; readonly roomKey: string | null }[];
+  /**
+   * ★ WS-FND-248:炼金「已知 / 未知」两条路线的世界端口(**可选**,与居民端口同一做法)。
+   * 宿主没有它 ⇒ 动作层只走内容表路线,旧 `{ itemId }` 形态与修前逐位相同。
+   * 形状见 `actions/types.ts` 的 `AlchemyForgePort`(结构类型 ⇒ 动作层不 import `alchemy/**`)。
+   */
+  alchemyForgePort?(): AlchemyForgePort;
 }
 
 /**
@@ -4140,6 +4149,8 @@ export class RoomRuntime {
        两个绑定函数独立挂在上下文上,而不是给 `ActionContext` 接口加成员 ——
        `actions/types.ts` 是跨动作契约(另一条线在改),而读口只有这一个动作消费。
        用交叉类型交出:处理器侧 `Partial<ItemReadPort>` 窄化即可。 */
+    /* ★ WS-FND-248:炼金端口可选;宿主没有 ⇒ 不挂这个键(与修前逐位相同)。 */
+    const forgePort = rt.worldSaveHost?.alchemyForgePort?.();
     const ctx: ActionContext & ItemReadPort = {
       actorId,
       action,
@@ -4161,6 +4172,7 @@ export class RoomRuntime {
       close: () => rt.close(),
       itemCountOf: (userId, itemId) => rt.authoritativeItemCount(userId, itemId),
       itemIdsOf: (userId) => rt.authoritativeItemIds(userId),
+      ...(forgePort === undefined ? {} : { alchemyForge: forgePort }),
     };
     return ctx;
   }

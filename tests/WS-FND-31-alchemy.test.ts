@@ -111,8 +111,8 @@ function makeRoom(where: RoomKind, asGuest = false): Fixture {
   const actor = asGuest ? 'p_guest' : owner;
   const a = assemble({
     roomId: 'r_alchemy',
-    /* `ACTION_PERMISSION.USE_ALCHEMY_FURNACE = 'publicStorage'`,而 MEMBER 也没有
-       这一位(见 `PERMISSION_MATRIX`)⇒ 正常路径必须由 OWNER 走。 */
+    /* ★ WS-FND-248:`ACTION_PERMISSION.USE_ALCHEMY_FURNACE` 已由 `publicStorage` 改为 `build`,
+       MEMBER 起即可炼金(MEMBER 真分派的判据在 WS-FND-248);本套件测台面事务,仍由房主 OWNER 走。 */
     ownerId: owner,
     clock: { nowMs: () => 0 },
     sizeCells: 24,
@@ -321,7 +321,7 @@ test('FND31-4 产物收不下 ⇒ 材料**退回**,东西不被吞', () => {
 /* ───────────────────────── 5 ───────────────────────── */
 
 test('FND31-5 越权 ⇒ PERMISSION(不是 INVALID),且背包零变化', () => {
-  /* `ACTION_PERMISSION.USE_ALCHEMY_FURNACE = 'publicStorage'`,而 GUEST 无该位。 */
+  /* `ACTION_PERMISSION.USE_ALCHEMY_FURNACE = 'build'`(WS-FND-248 起,修前是 `publicStorage`),而 GUEST 无该位。 */
   const fx = makeRoom('LAB', true);
   seed(fx, SAND, 4);
   const calls = spyInventory(fx);

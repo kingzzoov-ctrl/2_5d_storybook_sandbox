@@ -73,11 +73,12 @@
  *   只有 537 陈列被世界侧拒掉;现在预占失败 ⇒ 直接拒且**零副作用**。
  */
 import { ITEM_BY_ID, matchRecipeByTags } from '../../../../shared/constants/items.ts';
+import { DEW_ITEM_ID } from '../../../../shared/types/alchemy.ts';
 import { SETTLEMENT_LEDGER_CAPACITY, SETTLEMENT_ROOMS, settleKeyOf } from '../../systems/idempotency.ts';
 import { ItemSourcePurpose } from '../anticheat.ts';
 import { authoritativeStock, bindItemSource, missingItemReadPort, unbindItemSource } from './item_source.ts';
 import type { ActionOutcome, EffectRecord, EffectValue, WorldSaveHost } from '../room.ts';
-import type { ActionContext, ActionHandler } from './types.ts';
+import type { ActionContext, ActionHandler, AlchemyForgePort, AlchemyForgeSettled } from './types.ts';
 
 /**
  * 炼金实验室的房间 key(内容层 `ROOM_RECIPES` 里 `required: [536, 537]` 的那条)。
@@ -317,32 +318,20 @@ export const useAlchemyFurnace: ActionHandler = (ctx: ActionContext): ActionOutc
     };
   }
 
-  /* 3/4 站位:只认世界源慢帧的房间判定,不自己识别房间。
-     ★ 第五轮 P2:`lastRoomEffects` 现在**声明在 `WorldSaveHost` 里** ⇒ 直接读宿主的,
-     不再 `as unknown as AlchemyLabReadPort`(那个局部窄类型已删:它的存在本身就是
-     「接口漏声明」的证据)。能力缺失(宿主没这个成员 / 还没跑到慢帧)仍走下面那条
-     显式 `INVALID`,不静默跳过。 */
-  const rows = ctx.host.lastRoomEffects;
-  if (!Array.isArray(rows)) {
-    return {
-      ok: false, kind: 'INVALID',
-      reason: '世界源不提供房间效果判定(lastRoomEffects)⇒ 无法确认是否站在炼金台上',
-    };
+  /* ★ WS-FND-248 新形态:`{ collect: true }` 取回 / `{ itemIds: [...] }` 材料合成(三层路线)。
+     端口可选:宿主没给(老宿主 / 手搓桩)⇒ 这两种报文原样落到下面的旧路径,
+     与修前逐位相同(照样回「需要 itemId」)。两者同时出现时 `collect` 优先。
+     取回**不**判站位:结果在按玩家的邮箱里,人走出炼金室 / 离线再回来都得取得到。 */
+  const forgePort = ctx.alchemyForge;
+  if (forgePort !== undefined) {
+    const p = ctx.payload as { collect?: unknown; itemIds?: unknown };
+    if (p.collect === true) return collectForge(ctx, forgePort);
+    if (p.itemIds !== undefined) return submitForge(ctx, ctx.host, forgePort);
   }
-  const row = rows.find((r) => r.playerId === ctx.actorId);
-  if (row === undefined) {
-    return {
-      ok: false, kind: 'INVALID',
-      reason: '拿不到该玩家的房间归属(不在世界里,或房间效果慢帧还没跑到)⇒ 无法确认是否站在炼金台上',
-    };
-  }
-  if (row.roomKey !== ALCHEMY_LAB_ROOM_KEY) {
-    return {
-      ok: false, kind: 'INVALID',
-      reason: `只有站在炼金室(${ALCHEMY_LAB_ROOM_KEY})里才能用炼金台`
-        + `(当前所在房间:${row.roomKey ?? '无'})`,
-    };
-  }
+
+  /* 3/4 站位:只认世界源慢帧的房间判定(判定本体与理由见 `labStandingRejection`)。 */
+  const standing = labStandingRejection(ctx.host, ctx.actorId);
+  if (standing !== null) return standing;
 
   /* 5 参数:缺项/形状不对一律显式拒绝(不猜默认值)。 */
   const itemId = numField(ctx.payload.itemId);
@@ -358,6 +347,21 @@ export const useAlchemyFurnace: ActionHandler = (ctx: ActionContext): ActionOutc
   const stock = authoritativeStock(ctx);
   if (stock === null) return missingItemReadPort(ctx);
 
+  return brewTemplateProduct(ctx, ctx.host, itemId, orderId, stock);
+};
+
+/**
+ * 内容表(固定模板)路线的整笔事务:产物与配方校验 → 匹配 → 订单预占 → 扣料 → 发货 →
+ * 陈列记账,以及每一步失败的回滚。**旧 `{ itemId }` 形态与新 `{ itemIds }` 的模板路线共用这一份**
+ * (不抄第二遍 ⇒ 预占 / 回滚 / 重放判重只有一处实现)。
+ */
+function brewTemplateProduct(
+  ctx: ActionContext,
+  host: WorldSaveHost,
+  itemId: number,
+  orderId: string | null,
+  stock: Record<number, number>,
+): ActionOutcome {
   /* 5' 产物必须在冻结内容表里、且有配方 —— 「编号空投」与「无配方产物」都拒。 */
   const def = ITEM_BY_ID.get(itemId);
   if (def === undefined) {
@@ -488,9 +492,9 @@ export const useAlchemyFurnace: ActionHandler = (ctx: ActionContext): ActionOutc
   let certificate: EffectRecord | null = null;
   let display: readonly EffectValue[] = [];
   let brewReason: string | null = null;
-  const brew = ctx.host.brewAtFurnace as FurnaceBrewWithOrder | undefined;
+  const brew = host.brewAtFurnace as FurnaceBrewWithOrder | undefined;
   if (typeof brew === 'function') {
-    const out = brew.call(ctx.host, ctx.actorId, consumedIds, { orderId: claimOrderId });
+    const out = brew.call(host, ctx.actorId, consumedIds, { orderId: claimOrderId });
     if (out.ok) {
       certificate = {
         ...(out.entry ?? {}),
@@ -543,4 +547,243 @@ export const useAlchemyFurnace: ActionHandler = (ctx: ActionContext): ActionOutc
     galleryNote: brewReason,
   };
   return { ok: true, kind: 'OK', effect };
-};
+}
+
+/**
+ * 站位判定:玩家当前必须在炼金室(`ALCHEMY_LAB`)里;通过 ⇒ `null`,否则返回要原样交出的拒绝回执。
+ * 旧 `{ itemId }` 形态与新 `{ itemIds }` 合成共用这一份(取回 `{ collect }` 不判站位)。
+ */
+function labStandingRejection(host: WorldSaveHost, actorId: string): ActionOutcome | null {
+  /* 3/4 站位:只认世界源慢帧的房间判定,不自己识别房间。
+     ★ 第五轮 P2:`lastRoomEffects` 现在**声明在 `WorldSaveHost` 里** ⇒ 直接读宿主的,
+     不再 `as unknown as AlchemyLabReadPort`(那个局部窄类型已删:它的存在本身就是
+     「接口漏声明」的证据)。能力缺失(宿主没这个成员 / 还没跑到慢帧)仍走下面那条
+     显式 `INVALID`,不静默跳过。 */
+  const rows = host.lastRoomEffects;
+  if (!Array.isArray(rows)) {
+    return {
+      ok: false, kind: 'INVALID',
+      reason: '世界源不提供房间效果判定(lastRoomEffects)⇒ 无法确认是否站在炼金台上',
+    };
+  }
+  const row = rows.find((r) => r.playerId === actorId);
+  if (row === undefined) {
+    return {
+      ok: false, kind: 'INVALID',
+      reason: '拿不到该玩家的房间归属(不在世界里,或房间效果慢帧还没跑到)⇒ 无法确认是否站在炼金台上',
+    };
+  }
+  if (row.roomKey !== ALCHEMY_LAB_ROOM_KEY) {
+    return {
+      ok: false, kind: 'INVALID',
+      reason: `只有站在炼金室(${ALCHEMY_LAB_ROOM_KEY})里才能用炼金台`
+        + `(当前所在房间:${row.roomKey ?? '无'})`,
+    };
+  }
+
+  return null;
+}
+
+/* ═══════ 新形态:`{ itemIds }` 材料合成 / `{ collect }` 取回(三层路线,见 `AlchemyForgePort`)═══════ */
+
+/** 一次投炉的材料件数范围(与 536 / `alchemy/gate.ts` 的 2~4 件一致)。 */
+const FORGE_MIN_ITEMS = 2;
+const FORGE_MAX_ITEMS = 4;
+
+/** 把材料 id 列表数成 `id → 件数`。 */
+function countOf(ids: readonly number[]): Record<number, number> {
+  const m: Record<number, number> = {};
+  for (const id of ids) m[id] = (m[id] ?? 0) + 1;
+  return m;
+}
+
+/** 两张 `id → 件数` 表是否相同(忽略 0 件项)。 */
+function sameCounts(a: Record<number, number>, b: Record<number, number>): boolean {
+  const nz = (m: Record<number, number>): string =>
+    Object.entries(m).filter(([, n]) => n > 0).sort((x, y) => Number(x[0]) - Number(y[0])).map(([k, n]) => `${k}:${n}`).join(',');
+  return nz(a) === nz(b);
+}
+
+/** 背包里这几样不够时说清缺哪几件;够 ⇒ `null`。 */
+function shortageOf(stock: Record<number, number>, need: Record<number, number>): string | null {
+  const parts: string[] = [];
+  for (const [k, n] of Object.entries(need)) {
+    const id = Number(k);
+    const have = stock[id] ?? 0;
+    if (have < n) parts.push(`${ITEM_BY_ID.get(id)?.name ?? '未知物品'}(#${id})缺 ${n - have} 件`);
+  }
+  return parts.length === 0 ? null : parts.join('、');
+}
+
+/**
+ * 路线 1(固定模板):这组材料**恰好**是内容表里某件产物的配方 ⇒ 该产物 id;否则 `null`。
+ *
+ * 匹配只走内容层那一份 `matchRecipeByTags`(确定件 + 留白槽),再要求「它实际消耗的」与「玩家投的」
+ * 是同一张表 —— 多投的料不会被悄悄吞掉。多件产物配方相同时取 id 最小的,结果与遍历顺序无关。
+ */
+function templateProducerFor(offered: Record<number, number>): number | null {
+  let best: number | null = null;
+  for (const def of ITEM_BY_ID.values()) {
+    if (def.recipe === undefined && def.recipeAnyTag === undefined) continue;
+    if (best !== null && def.id > best) continue;
+    const m = matchRecipeByTags(def.id, offered);
+    if (m.ok && sameCounts(m.consumed, offered)) best = def.id;
+  }
+  return best;
+}
+
+/** 取 `payload.itemIds`:2~4 个正整数,不含梦境露水;升序拷贝(同一组合恒同序)。 */
+function forgeIdsField(payload: unknown): { ok: true; ids: number[] } | { ok: false; reason: string } {
+  const raw = (payload as { itemIds?: unknown }).itemIds;
+  if (!Array.isArray(raw) || raw.length < FORGE_MIN_ITEMS || raw.length > FORGE_MAX_ITEMS) {
+    return { ok: false, reason: `itemIds 需要 ${FORGE_MIN_ITEMS}~${FORGE_MAX_ITEMS} 件材料的 id(整数,同 id 重复表示多件)` };
+  }
+  for (const v of raw) {
+    if (typeof v !== 'number' || !Number.isInteger(v) || v <= 0) {
+      return { ok: false, reason: 'itemIds 里每一项都必须是正整数物品 id' };
+    }
+  }
+  if (raw.includes(DEW_ITEM_ID)) {
+    return { ok: false, reason: `梦境露水(#${DEW_ITEM_ID})不能当材料投炉:门禁里它走单独的露水登记,这个入口还没接` };
+  }
+  return { ok: true, ids: (raw as number[]).slice().sort((a, b) => a - b) };
+}
+
+/** 玩家在房间里的显示名(冠名首发现用);取不到退回 id。 */
+function playerNameOf(ctx: ActionContext): string {
+  const state = ctx.state as unknown as { players?: readonly { id: string; name?: string }[] } | null | undefined;
+  const found = state?.players?.find((p) => p.id === ctx.actorId);
+  return typeof found?.name === 'string' && found.name !== '' ? found.name : ctx.actorId;
+}
+
+type ForgedPay = { ok: true } | { ok: false; short: boolean; reason: string };
+
+/**
+ * 已知 / 未知路线的**原子结算**:一批 ops 里同时扣料 + 带凭证发产物,要么全过要么全拒,
+ * 所以不存在「扣了没发」,也就不需要退料。
+ *
+ * 先自己查按件账:料不够是**正常的业务结局**(结算时料可能已被花掉),不能走 `applyInventory` 被
+ * 反作弊按 `NEGATIVE` 记一笔违规 ⇒ 够才提交。提交仍被拒(例:背包装不下)⇒ 撤销凭证,什么都没动。
+ */
+function settleForged(ctx: ActionContext, ids: readonly number[], productId: number): ForgedPay {
+  const need = countOf(ids);
+  const stock = authoritativeStock(ctx);
+  if (stock === null) return { ok: false, short: false, reason: '读不到按件背包账' };
+  const lack = shortageOf(stock, need);
+  if (lack !== null) return { ok: false, short: true, reason: lack };
+  const src = bindItemSource(ctx, productId, ItemSourcePurpose.CRAFT);
+  const spend = Object.entries(need).map(([k, n]) => ({ itemId: Number(k), delta: -n }));
+  const r = ctx.applyInventory(ctx.actorId, { ops: [...spend, { itemId: productId, delta: 1, source: src }] });
+  if (!r.allowed) {
+    unbindItemSource(ctx, src);
+    return { ok: false, short: false, reason: r.rejectCode ?? '被拒' };
+  }
+  return { ok: true };
+}
+
+/** 模板路线的回执改成 §2 的形状(`phase:'done'`);失败回执原样交出。 */
+function templateReceipt(out: ActionOutcome, itemId: number): ActionOutcome {
+  if (!out.ok || out.effect === undefined) return out;
+  const cert = out.effect.certificate;
+  const cc = typeof cert === 'object' && cert !== null ? (cert as EffectRecord).craftCount : undefined;
+  const effect: EffectRecord = {
+    phase: 'done',
+    route: 'template',
+    itemId,
+    itemName: ITEM_BY_ID.get(itemId)?.name ?? '',
+    count: typeof out.effect.produced === 'number' ? out.effect.produced : 1,
+    /* 世界源没有陈列记账能力时没有计数 ⇒ 0(不编造),原因在 `note`。 */
+    craftCount: typeof cc === 'number' ? cc : 0,
+    note: typeof out.effect.galleryNote === 'string' ? out.effect.galleryNote : null,
+  };
+  return { ok: true, kind: 'OK', effect };
+}
+
+/**
+ * `{ itemIds, orderId? }`:三层路线的提交。判别顺序固定,**同步判、异步生**:
+ *   1 内容表命中  ⇒ 同步出货(`route:'template'`,走旧事务);
+ *   2 配方库命中  ⇒ 同步出**同一件**(`route:'known'`),0 次 LLM,`craft_count + 1`;
+ *   3 都没有      ⇒ 登记在炉 job 立刻回 `brewing`,**一件料都不预扣**,结算在 `collect` 时做。
+ * 订单预占在 2 / 3 的任何副作用之前;失败一律释放(同单号补齐条件后仍可再投)。
+ */
+function submitForge(ctx: ActionContext, host: WorldSaveHost, port: AlchemyForgePort): ActionOutcome {
+  const standing = labStandingRejection(host, ctx.actorId);
+  if (standing !== null) return standing;
+
+  const parsed = forgeIdsField(ctx.payload);
+  if (!parsed.ok) return { ok: false, kind: 'INVALID', reason: parsed.reason };
+  const ids = parsed.ids;
+  const orderId = orderIdField((ctx.payload as { orderId?: unknown }).orderId);
+  const stock = authoritativeStock(ctx);
+  if (stock === null) return missingItemReadPort(ctx);
+  const offered = countOf(ids);
+  const lack = shortageOf(stock, offered);
+  if (lack !== null) return { ok: false, kind: 'INVALID', reason: `材料不足:${lack}` };
+
+  const template = templateProducerFor(offered);
+  if (template !== null) return templateReceipt(brewTemplateProduct(ctx, host, template, orderId, stock), template);
+
+  const tick = tickOf(ctx);
+  const claim = claimFurnaceOrder(ctx.state, furnaceClaimKeyOf(ctx.actorId, ids, tick, orderId), tick);
+  if (!claim.ok) {
+    return { ok: false, kind: 'INVALID', reason: `${claim.reason} ⇒ 未消耗任何材料、未产出任何东西` };
+  }
+
+  const known = port.lookupKnown(ids);
+  if (known !== null) {
+    const paid = settleForged(ctx, ids, known.itemId);
+    if (!paid.ok) {
+      releaseFurnaceOrder(ctx.state, claim.key);
+      return { ok: false, kind: 'INVALID', reason: `产物没能入包(${paid.reason})⇒ 材料未扣` };
+    }
+    const craftCount = port.recordKnownCraft(ids);
+    const effect: EffectRecord = {
+      phase: 'done', route: 'known', itemId: known.itemId, itemName: known.itemName,
+      count: 1, craftCount, note: null,
+    };
+    return { ok: true, kind: 'OK', effect };
+  }
+
+  const sub = port.submitDiscovery({ actorId: ctx.actorId, playerName: playerNameOf(ctx), itemIds: ids, ref: claim.key });
+  if (!sub.ok) {
+    releaseFurnaceOrder(ctx.state, claim.key);
+    return { ok: false, kind: 'INVALID', reason: sub.reason };
+  }
+  const effect: EffectRecord = { phase: 'brewing', route: 'discovering', jobId: sub.jobId, itemName: null };
+  return { ok: true, kind: 'OK', effect };
+}
+
+/** 一条已完结 job 的结算:成功 ⇒ 原子扣料发货;失败 / 料不够 / 装不下 ⇒ 不动背包并告知。订单预占随结局释放或保留。 */
+function settleCollected(ctx: ActionContext, s: AlchemyForgeSettled): EffectRecord {
+  const o = s.outcome;
+  if (!o.ok) {
+    if (s.ref !== null) releaseFurnaceOrder(ctx.state, s.ref);
+    return { jobId: s.jobId, ok: false, route: 'discovered', itemId: null, itemName: '', firstDiscovery: false, message: o.message };
+  }
+  const paid = settleForged(ctx, s.itemIds, o.itemId);
+  if (!paid.ok) {
+    if (s.ref !== null) releaseFurnaceOrder(ctx.state, s.ref);
+    return {
+      jobId: s.jobId, ok: false, route: 'discovered', itemId: null, itemName: o.itemName,
+      firstDiscovery: o.firstDiscovery,
+      message: paid.short
+        ? `材料不够了(${paid.reason}),这一炉没有发货;「${o.itemName}」的配方已记下,备齐材料再投一次即得`
+        : `炼成了「${o.itemName}」,但产物没能入包(${paid.reason}),材料没动;腾出位置再投一次即得`,
+    };
+  }
+  return {
+    jobId: s.jobId, ok: true, route: 'discovered', itemId: o.itemId, itemName: o.itemName,
+    firstDiscovery: o.firstDiscovery,
+    message: o.firstDiscovery ? `炼成了「${o.itemName}」,你是它的首发现者!` : `炼成了「${o.itemName}」`,
+  };
+}
+
+/** `{ collect: true }`:同步取走该玩家邮箱里的全部结果并逐条结算;没有结果时回 `idle` / `brewing`。 */
+function collectForge(ctx: ActionContext, port: AlchemyForgePort): ActionOutcome {
+  /* 取走即清:读不到按件账就先别取,否则结果会被吞掉而没有结算。 */
+  if (authoritativeStock(ctx) === null) return missingItemReadPort(ctx);
+  const got = port.collect(ctx.actorId);
+  const results = got.results.map((r) => settleCollected(ctx, r));
+  const effect: EffectRecord = { phase: got.phase, results };
+  return { ok: true, kind: 'OK', effect };
+}
