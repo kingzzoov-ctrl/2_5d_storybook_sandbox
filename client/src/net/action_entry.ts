@@ -216,8 +216,12 @@ export interface BuyItemInput {
 
 /** `USE_ALCHEMY_FURNACE` 的入参(站在炼金台上用一份材料)。 */
 export interface AlchemyFurnaceInput {
-  /** 投进去的材料 id(内容表编号,正整数)。 */
+  /** 投进去的材料 id(内容表编号,正整数)。旧形态:只投一件。 */
   itemId?: unknown;
+  /** 新形态:一炉 2~4 件材料的 id 数组,同一材料多件就重复写(与 `itemId` / `collect` 三选一)。 */
+  itemIds?: unknown;
+  /** 取回:只认布尔 `true`(与 `itemId` / `itemIds` 三选一;取回不带 `orderId`)。 */
+  collect?: unknown;
   /** 客户端请求号(可选幂等键;世界侧拿它防"同一单炼出第二炉")。 */
   orderId?: unknown;
 }
@@ -543,6 +547,31 @@ export function buyItemRequest(input: BuyItemInput = {}): BuildOutcome {
  * 客户端**不报坐标**:报了也没人读,而"报一个没人读的字段"会让后来者以为它是契约。
  */
 export function useAlchemyFurnaceRequest(input: AlchemyFurnaceInput = {}): BuildOutcome {
+  /* 取回:只认布尔 true;和投料键混着给是在猜,不猜,入口就拒。 */
+  if (input.collect === true) {
+    if (input.itemId !== undefined || input.itemIds !== undefined || input.orderId !== undefined) {
+      return { ok: false, reason: 'USE_ALCHEMY_FURNACE 的 collect 不能和 itemId / itemIds / orderId 同时给(取回就只取回)' };
+    }
+    return { ok: true, request: { action: 'USE_ALCHEMY_FURNACE', payload: { collect: true } } };
+  }
+  /* 新形态:一炉 2~4 件,同 id 重复表示多件。 */
+  if (input.itemIds !== undefined) {
+    if (input.itemId !== undefined) {
+      return { ok: false, reason: 'USE_ALCHEMY_FURNACE 的 itemId 与 itemIds 只能给一个' };
+    }
+    const ids = input.itemIds;
+    if (!Array.isArray(ids) || ids.length < 2 || ids.length > 4 || !ids.every((v) => isInt(v) && v > 0)) {
+      return { ok: false, reason: 'USE_ALCHEMY_FURNACE 的 itemIds 必须是 2~4 个正整数(同一材料多件就重复写)' };
+    }
+    const payload: Record<string, unknown> = { itemIds: [...ids] };
+    if (input.orderId !== undefined) {
+      if (typeof input.orderId !== 'string' || input.orderId.length === 0) {
+        return { ok: false, reason: 'USE_ALCHEMY_FURNACE 的 orderId 若给出必须是非空字符串(幂等请求号)' };
+      }
+      payload.orderId = input.orderId;
+    }
+    return { ok: true, request: { action: 'USE_ALCHEMY_FURNACE', payload } };
+  }
   if (!isInt(input.itemId) || input.itemId <= 0) {
     return {
       ok: false,
@@ -733,6 +762,19 @@ export function describeEntryReceipt(r: EntryReceipt): string {
     default:
       return `${what} ✗ 未知回执 ${r.kind}${r.reason === undefined ? '' : `(${r.reason})`}`;
   }
+}
+
+/**
+ * 触屏上炼金面板自己说人话(`ui/alchemy_panel.ts` 的飘字条),所以炼金的「已发 / ✓」状态串
+ * (`炼金台 ✓ (phase=brewing route=discovering jobId=… itemName=null)` 这种键值串)不该再进 HUD 飘字。
+ * 触屏 ⇒ 这类状态串换成空串:`main.ts` 里「变了才飘」把空串当一次变化 ⇒ 当前飘字收起;
+ * 之后同一句被拒的话(`炼金台 ✗ …`)与空串不同 ⇒ 照样能再飘出来
+ * (换成「原样交回上一句」会把「被拒 → 已发 → 同一句被拒」里的第二次拒绝吞掉,而面板对拒绝不说话)。
+ * 被拒 / 没发出去 / 别的动作的话、以及桌面(热键 3 没有面板)一字不变。
+ */
+export function toastActionOf(status: string, coarse: boolean): string {
+  const what = LABELS['USE_ALCHEMY_FURNACE'];
+  return coarse && (status.startsWith(`${what} ✓`) || status.startsWith(`${what} → 已发`)) ? '' : status;
 }
 
 /* ═══════════════════════════ 5. 入口(纯逻辑 + 注入端口) ═══════════════════════════ */

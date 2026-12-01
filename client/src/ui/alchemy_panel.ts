@@ -1,0 +1,619 @@
+/**
+ * 触屏炼金面板的**纯逻辑**:选材 reducer / 轮询调度 / 回执转一行话。
+ *
+ * 报文合约见仓外 `alch_lanes.md` §2(动作仍是 `USE_ALCHEMY_FURNACE`,不新增 `RoomAction`):
+ * ```
+ *   合成  { itemIds: number[2..4], orderId? }     同 id 重复表示多件
+ *   取回  { collect: true }
+ *   回执  { phase:'done', route:'template'|'known', itemId, itemName, count, craftCount, note }
+ *         { phase:'brewing', route:'discovering', jobId, itemName:null }
+ *         { phase:'idle'|'brewing'|'done', results:[{ jobId, ok, route:'discovered', itemId, itemName, firstDiscovery, message }] }
+ * ```
+ *
+ * 本文件**不 import 任何别的模块**:回执形状用下面的结构类型声明,
+ * 于是 `ui/` 不会凭空多出一条指向 `net/` 的依赖边(依赖倒置)。
+ * 也**不读时钟**:定时器由调用方经端口注入,判据用假时钟确定性驱动。
+ */
+
+/** 一次合成要几件材料(含重复件):下限。 */
+export const ALCHEMY_MIN_PICK = 2;
+/** 一次合成要几件材料(含重复件):上限。 */
+export const ALCHEMY_MAX_PICK = 4;
+/** 收到「炼制中」之后,隔多久发一次 `collect`。 */
+export const ALCHEMY_POLL_INTERVAL_MS = 1500;
+/** 至多发几次 `collect`(≈2 分钟,与服务端 120 秒超时对齐)。 */
+export const ALCHEMY_POLL_MAX = 80;
+/** 触控目标的最小边长(px)。 */
+export const ALCHEMY_TOUCH_MIN_PX = 44;
+
+const isPosInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** 取非空字符串(去首尾空白),否则退回 `fallback`:服务端字段缺了 / 类型不对时,一行话里不漏占位。 */
+const textOr = (v: unknown, fallback: string): string => (typeof v === 'string' && v.trim() !== '' ? v.trim() : fallback);
+
+/* ═══════════════════════════ 1. 选材 reducer ═══════════════════════════ */
+
+/** 已选的材料:`itemIds` 同 id 重复表示多件;`refused` 是最近一次被拒的原因(没被拒为 `null`)。 */
+export interface AlchemyPick {
+  readonly itemIds: readonly number[];
+  readonly refused: string | null;
+}
+
+export const EMPTY_PICK: AlchemyPick = { itemIds: [], refused: null };
+
+export type AlchemyPickAction =
+  | { readonly kind: 'add'; readonly itemId: number; readonly owned: number }
+  | { readonly kind: 'remove'; readonly itemId: number }
+  | { readonly kind: 'clear' };
+
+const refuse = (state: AlchemyPick, why: string): AlchemyPick => ({ itemIds: state.itemIds, refused: why });
+
+/**
+ * 选材 reducer(纯,不改入参)。
+ * `add` 带上背包里的持有数 `owned`:已选的同 id 件数达到持有数就拒(服务端也会拒,但按钮当场说比等一趟往返有用)。
+ */
+export function pickReduce(state: AlchemyPick, action: AlchemyPickAction): AlchemyPick {
+  switch (action.kind) {
+    case 'clear':
+      return EMPTY_PICK;
+    case 'remove': {
+      const at = state.itemIds.lastIndexOf(action.itemId);
+      if (at < 0) return { itemIds: state.itemIds, refused: null };
+      return { itemIds: state.itemIds.filter((_, i) => i !== at), refused: null };
+    }
+    case 'add': {
+      if (!isPosInt(action.itemId)) return refuse(state, '这不是可用的材料');
+      if (!isPosInt(action.owned)) return refuse(state, '背包里没有这种材料');
+      if (state.itemIds.length >= ALCHEMY_MAX_PICK) return refuse(state, `一炉最多放 ${ALCHEMY_MAX_PICK} 件材料`);
+      const picked = state.itemIds.filter((id) => id === action.itemId).length;
+      if (picked >= action.owned) return refuse(state, `背包里只有 ${action.owned} 件,已全部选上`);
+      return { itemIds: [...state.itemIds, action.itemId], refused: null };
+    }
+  }
+}
+
+/** 已选件数在 2~4 之间,「投炉」才可点。 */
+export function pickReady(pick: AlchemyPick): boolean {
+  return pick.itemIds.length >= ALCHEMY_MIN_PICK && pick.itemIds.length <= ALCHEMY_MAX_PICK;
+}
+
+/** 面板里的一行材料。 */
+export interface AlchemyRow {
+  readonly itemId: number;
+  readonly name: string;
+  readonly owned: number;
+  readonly picked: number;
+  readonly canAdd: boolean;
+}
+
+/**
+ * 背包 → 材料行(纯):行序就是背包顺序,名字查不到 / 为空串 ⇒ 退回「物品 id」(不漏 undefined)。
+ * `canAdd` 与 `pickReduce` 的 `add` 同口径(件数没满 4、已选没到持有数),否则会出现按钮亮着、点了却被拒。
+ */
+export function materialRows(
+  bag: readonly { readonly id: number; readonly count: number }[],
+  pick: AlchemyPick,
+  nameOf: (id: number) => string | undefined,
+): AlchemyRow[] {
+  return bag.map((b) => {
+    const picked = pick.itemIds.filter((id) => id === b.id).length;
+    return {
+      itemId: b.id,
+      name: textOr(nameOf(b.id), `物品 ${b.id}`),
+      owned: b.count,
+      picked,
+      canAdd: isPosInt(b.id) && isPosInt(b.count) && pick.itemIds.length < ALCHEMY_MAX_PICK && picked < b.count,
+    };
+  });
+}
+
+/**
+ * 背包变了(出炉扣了料 / 丢了东西)之后,把已选材料修剪到背包放得下:保留先点的、顺序不乱。
+ * 没有任何修剪 ⇒ 原样返回(连同上一次的拒绝原因);修剪过 ⇒ 清掉已经过期的拒绝原因。
+ */
+export function pickPrune(pick: AlchemyPick, bag: readonly { readonly id: number; readonly count: number }[]): AlchemyPick {
+  const have = new Map<number, number>(bag.map((b) => [b.id, b.count]));
+  const used = new Map<number, number>();
+  const kept: number[] = [];
+  for (const id of pick.itemIds) {
+    const n = used.get(id) ?? 0;
+    if (n >= (have.get(id) ?? 0)) continue;
+    used.set(id, n + 1);
+    kept.push(id);
+  }
+  return kept.length === pick.itemIds.length ? pick : { itemIds: kept, refused: null };
+}
+
+/* ═══════════════════════════ 2. 回执 → 一行话 ═══════════════════════════ */
+
+/** 回执的结构类型(只取本文件要读的字段)。 */
+export interface AlchemyReceiptLike {
+  readonly ok: boolean;
+  readonly kind?: string;
+  readonly reason?: string;
+  readonly effect?: Readonly<Record<string, unknown>> | null;
+}
+
+function synthLine(e: Readonly<Record<string, unknown>>): string {
+  const name = textOr(e.itemName, '物品');
+  const count = isPosInt(e.count) ? ` ×${e.count}` : '';
+  const note = textOr(e.note, '');
+  const tail = note === '' ? '' : `(${note})`;
+  if (e.route === 'known') {
+    const nth = isPosInt(e.craftCount) ? `(第 ${e.craftCount} 次)` : '';
+    return `已知配方:炼成 ${name}${count}${nth}${tail}`;
+  }
+  return `固定配方:炼成 ${name}${count}${tail}`;
+}
+
+function resultLine(r: Readonly<Record<string, unknown>>): string {
+  if (r.ok !== true) return `没炼成:${textOr(r.message, '炉子出了点岔子,材料没动')}`;
+  const name = textOr(r.itemName, '一件新东西');
+  /* 只有服务端明说 firstDiscovery === true 才说「新发现」:非首发现的冠名是别人的,不能冒领。 */
+  return r.firstDiscovery === true ? `新发现:${name}(你是首发现者)` : `炼成 ${name}`;
+}
+
+function resultsLine(results: readonly unknown[]): string {
+  const parts = results.filter(isRecord).map(resultLine);
+  return parts.length === 0 ? '这一炉没有可取的结果' : parts.join(';');
+}
+
+/** 回执转一行话(纯);不是炼金回执 / 失败回执 / 看不懂 ⇒ `null`(失败交给通用回执文案,不造第二份)。 */
+export function alchemyReceiptLine(receipt: AlchemyReceiptLike): string | null {
+  const e = receipt.effect;
+  if (!receipt.ok || !isRecord(e)) return null;
+  switch (e.phase) {
+    case 'brewing':
+      return '炼制中…出炉后会自动取回,也可以点「取回」看看';
+    case 'idle':
+      return '炉子是空的:先选 2~4 件材料再投炉';
+    case 'done':
+      if (Array.isArray(e.results)) return resultsLine(e.results);
+      if (e.route === 'template' || e.route === 'known') return synthLine(e);
+      return null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * 投炉回执到了之后,已选材料要不要清掉。
+ * 只有「合成」回执清空:同步出货(route 为 template / known)或登记了炼制(route 为 discovering)。
+ * 取回回执(带 results)、被拒、看不懂的回执都不动 —— 没投进去时,玩家改一改还能再投。
+ * 判别看 `route` 而不是 `results` 有无:取回回 brewing 时同样带 `results`。
+ */
+export function pickAfterReceipt(pick: AlchemyPick, receipt: AlchemyReceiptLike): AlchemyPick {
+  const e = receipt.effect;
+  if (!receipt.ok || !isRecord(e)) return pick;
+  const synth = (e.phase === 'done' && (e.route === 'template' || e.route === 'known'))
+    || (e.phase === 'brewing' && e.route === 'discovering');
+  return synth ? EMPTY_PICK : pick;
+}
+
+/* ═══════════════════════════ 2b. 奇物取名 ═══════════════════════════ */
+
+/** 奇物(玩家炼出来的、不在内容表里的物品)的 id 下限。实测奇物 id 形如 151212035。 */
+export const ODDITY_ID_MIN = 10_000_000;
+/** 内容表与回执都查不到名字的奇物显示成这个。 */
+export const ODDITY_FALLBACK_NAME = '未命名奇物';
+
+export interface ItemNames {
+  /** 从炼金回执里记名字(只认 §2 的两种形状;被拒 / 失败 / 缺字段的不记)。 */
+  remember(receipt: AlchemyReceiptLike): void;
+  /** 物品 id → 显示名:内容表优先,再查回执记下的,再给奇物兜底;都没有 ⇒ `undefined`。 */
+  nameOf(id: number): string | undefined;
+}
+
+/**
+ * 物品名字表:内容表优先 ⇒ 回执里记下的 ⇒ 奇物兜底 ⇒ 其余 `undefined`(调用方自己退回「物品 id」/「#id」,现状不变)。
+ * 奇物的名字只存在于回执里(同步完成的 `effect.itemName`、取回的 `results[].itemName`),内容表里没有;
+ * 只记成功的:被拒 / 结果 `ok` 不是布尔 true / `itemId` 不是正整数 / 名字不是非空串的一概不记。
+ * 刷新页面后这张表是空的(背包帧只有 id、没有名字),奇物回到「未命名奇物」直到下一条带名字的回执 —— 已知缺口,不为此动服务端。
+ */
+export function createItemNames(builtin: (id: number) => string | undefined): ItemNames {
+  const learned = new Map<number, string>();
+  const learn = (id: unknown, name: unknown): void => {
+    const n = textOr(name, '');
+    if (isPosInt(id) && n !== '') learned.set(id, n);
+  };
+  return {
+    remember(receipt) {
+      const e = receipt.effect;
+      if (!receipt.ok || !isRecord(e)) return;
+      if (Array.isArray(e.results)) {
+        for (const r of e.results) if (isRecord(r) && r.ok === true) learn(r.itemId, r.itemName);
+      } else if (e.phase === 'done' && (e.route === 'template' || e.route === 'known')) {
+        learn(e.itemId, e.itemName);
+      }
+    },
+    nameOf(id) {
+      const b = builtin(id);
+      if (typeof b === 'string' && b.trim() !== '') return b;
+      const l = learned.get(id);
+      if (l !== undefined) return l;
+      return isPosInt(id) && id >= ODDITY_ID_MIN ? ODDITY_FALLBACK_NAME : undefined;
+    },
+  };
+}
+
+/* ═══════════════════════════ 3. 轮询调度 ═══════════════════════════ */
+
+/** 轮询状态:`active` 表示有一炉在等取回;`collectsSent` 是本轮已安排发出的 `collect` 次数。 */
+export interface AlchemyBrewState {
+  readonly active: boolean;
+  readonly collectsSent: number;
+}
+
+export const IDLE_BREW: AlchemyBrewState = { active: false, collectsSent: 0 };
+
+export interface AlchemyBrewStep {
+  readonly state: AlchemyBrewState;
+  /** 给玩家读的一行话;没有新话说为 `null`。 */
+  readonly line: string | null;
+  /** `true` ⇒ 调用方应在 `ALCHEMY_POLL_INTERVAL_MS` 之后发一次 `collect`。 */
+  readonly poll: boolean;
+}
+
+const POLL_CAPPED_LINE = '炼制还没出炉:过一会儿点「取回」再看';
+
+/**
+ * 轮询调度(纯):收一条炼金回执,给出新状态、一行话、要不要再取一次。
+ *
+ * - `brewing` ⇒ 继续轮询(已在轮询时不重复刷「炼制中」,免得 80 次把飘字条刷满);发满 80 次就封顶并让玩家手点「取回」
+ * - `idle` / `done`(取回的结果)⇒ 停并清零
+ * - 任何拒绝 ⇒ 停并清零(话由通用回执文案说)
+ * - 看不懂的回执(含旧形态)⇒ 状态不动、不新排轮询
+ */
+export function brewStep(state: AlchemyBrewState, receipt: AlchemyReceiptLike): AlchemyBrewStep {
+  const unchanged: AlchemyBrewStep = { state, line: null, poll: false };
+  if (!receipt.ok) return state.active ? { state: IDLE_BREW, line: null, poll: false } : unchanged;
+  const e = receipt.effect;
+  if (!isRecord(e)) return unchanged;
+  const line = alchemyReceiptLine(receipt);
+  switch (e.phase) {
+    case 'brewing': {
+      const sent = state.active ? state.collectsSent : 0;
+      if (sent >= ALCHEMY_POLL_MAX) return { state: { active: false, collectsSent: sent }, line: POLL_CAPPED_LINE, poll: false };
+      return { state: { active: true, collectsSent: sent + 1 }, line: state.active ? null : line, poll: true };
+    }
+    case 'idle':
+      return { state: IDLE_BREW, line, poll: false };
+    case 'done':
+      /* 带 results 的是「取回」的结果 ⇒ 这一炉了结;同步出货(template / known)不碰在途的炼制。 */
+      return Array.isArray(e.results) ? { state: IDLE_BREW, line, poll: false } : { state, line, poll: false };
+    default:
+      return unchanged;
+  }
+}
+
+/** 轮询驱动的注入端口:时间与发送都由调用方给,本文件不读时钟。 */
+export interface AlchemyBrewPorts {
+  /** 发一次 `collect`;返回 `false` ⇒ 链路没开,轮询据此停。 */
+  readonly sendCollect: () => boolean;
+  readonly setTimer: (fn: () => void, ms: number) => unknown;
+  readonly clearTimer: (handle: unknown) => void;
+  readonly onLine: (line: string) => void;
+}
+
+export interface AlchemyBrew {
+  /** 喂一条炼金回执(`ok` 与否都喂)。 */
+  onResult(receipt: AlchemyReceiptLike): void;
+  /** 断线 / 关面板:停掉定时器。 */
+  cancel(): void;
+  readonly active: boolean;
+  readonly collectsSent: number;
+}
+
+/** 把 `brewStep` 接上定时器与发送端口。任一时刻至多一个在排的定时器,回执没到不抢发下一次。 */
+export function createAlchemyBrew(ports: AlchemyBrewPorts): AlchemyBrew {
+  let state: AlchemyBrewState = IDLE_BREW;
+  let timer: unknown = null;
+
+  const stopTimer = (): void => {
+    if (timer === null) return;
+    ports.clearTimer(timer);
+    timer = null;
+  };
+  const fire = (): void => {
+    timer = null;
+    if (!state.active) return;
+    if (!ports.sendCollect()) {
+      state = IDLE_BREW;
+      ports.onLine('连接断了:重连后点「取回」看炼制结果');
+    }
+  };
+
+  return {
+    onResult(receipt) {
+      const step = brewStep(state, receipt);
+      state = step.state;
+      if (step.line !== null) ports.onLine(step.line);
+      if (step.poll) {
+        stopTimer();
+        timer = ports.setTimer(fire, ALCHEMY_POLL_INTERVAL_MS);
+      } else if (!state.active) {
+        stopTimer();
+      }
+    },
+    cancel() {
+      stopTimer();
+      state = IDLE_BREW;
+    },
+    get active() { return state.active; },
+    get collectsSent() { return state.collectsSent; },
+  };
+}
+
+/* ═══════════════════════════ 4. DOM 薄壳 ═══════════════════════════ */
+
+/**
+ * 装配根(main.ts)递进来的端口:本文件不读任何全局会话。
+ * ⚠️ 「能不能点 / 点了拒不拒 / 回执怎么读」全在上面的纯函数里,这里不许再判一遍,
+ * 否则面板亮着、点下去被拒(与 `touch_actions.ts` 同一条纪律)。
+ */
+export interface AlchemyPanelPorts {
+  /** 背包(按物品 id 升序),与键盘链路是同一份。 */
+  readonly bag: () => readonly { readonly id: number; readonly count: number }[];
+  /** 物品 id → 显示名;查不到返回 `undefined`。 */
+  readonly nameOf: (id: number) => string | undefined;
+  /** 投炉:与键盘 `3` 是同一个 `ActionEntry.useAlchemyFurnace`;返回「是否真的发出」。 */
+  readonly brew: (itemIds: readonly number[]) => boolean;
+  /** 取回:`{ collect: true }`;返回「是否真的发出」。 */
+  readonly collect: () => boolean;
+  /** 写进 main 的 `lastAction`(调试 HUD / 自检读它)。 */
+  readonly say: (text: string) => void;
+}
+
+export interface AlchemyPanel {
+  mount(root: HTMLElement): void;
+  /** 屏幕点是否落在本组控件上(给「UI 先于摇杆 / 攻击」的互斥判定用)。 */
+  hitAt(x: number, y: number): boolean;
+  /** 每个 HUD 帧调一次:背包换了才重画,没换几乎零开销。 */
+  update(): void;
+  /** 喂一条 `USE_ALCHEMY_FURNACE` 回执(成功 / 被拒都喂)。 */
+  onResult(receipt: AlchemyReceiptLike): void;
+  /** 物品 id → 显示名(内容表优先,再查回执记下的;给热键栏共用)。空桩:只查内容表。 */
+  nameOf(id: number): string | undefined;
+  dispose(): void;
+}
+
+const NOTICE_MS = 3500;
+const S_LAYER = 'position:fixed;inset:0;pointer-events:none;z-index:22;'
+  + "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans-serif;color:#fff8ec;";
+const S_CARD = 'position:absolute;background:rgba(62,39,35,.92);border:2px solid #f6d9a8;'
+  + 'border-radius:14px;box-shadow:0 3px 0 rgba(62,39,35,.5);box-sizing:border-box;';
+const S_ENTRY = 'position:absolute;right:calc(148px + env(safe-area-inset-right,0px));'
+  + 'bottom:calc(150px + env(safe-area-inset-bottom,0px));width:56px;height:56px;'
+  + 'border-radius:50%;display:flex;align-items:center;justify-content:center;'
+  + 'font-size:15px;font-weight:800;background:rgba(255,248,236,.94);color:#3e2723;'
+  + 'border:3px solid #3e2723;box-shadow:0 3px 0 rgba(62,39,35,.5);'
+  + 'pointer-events:auto;cursor:pointer;-webkit-user-select:none;user-select:none;touch-action:none;';
+/**
+ * 一行材料:≥48px 高,整行都是点击热区。
+ * `touch-action:pan-y`:手指落在行上竖向拖动时列表要能滚(与 `touch_actions.ts` 的合成列表同一做法);
+ * 行用 `click` 触发(见 `onClick`),拖动滚动不会误选。
+ */
+const S_ROW = 'min-height:48px;box-sizing:border-box;padding:6px 10px;display:flex;align-items:center;'
+  + 'justify-content:space-between;gap:8px;border-top:1px solid rgba(246,217,168,.25);cursor:pointer;'
+  + 'touch-action:pan-y;';
+/** 按钮的共同样式:高度取 `ALCHEMY_TOUCH_MIN_PX`,宽度不小于它。 */
+const S_BTN_BASE = `min-height:${ALCHEMY_TOUCH_MIN_PX}px;min-width:${ALCHEMY_TOUCH_MIN_PX}px;box-sizing:border-box;`
+  + 'padding:0 10px;display:flex;align-items:center;justify-content:center;border-radius:10px;'
+  + 'font-size:15px;font-weight:800;background:#f6d9a8;color:#3e2723;cursor:pointer;'
+  + '-webkit-user-select:none;user-select:none;';
+/** 面板底部的按钮:`pointerdown` 即触发,用不着滚动手势。 */
+const S_BTN = S_BTN_BASE + 'touch-action:none;';
+/** 列表行里的「−」:抬手(click)才算点,所以手指落在它上面时列表仍要能竖向滚。 */
+const S_BTN_IN_LIST = S_BTN_BASE + 'touch-action:pan-y;';
+
+function el(css: string, text = ''): HTMLElement {
+  const e = document.createElement('div');
+  e.style.cssText = css;
+  e.textContent = text;
+  return e;
+}
+
+/** 按下即触发(按钮用):吃掉事件,别让它穿到摇杆 / 攻击那一层。 */
+function onTap(target: HTMLElement, fn: () => void): void {
+  target.addEventListener('pointerdown', (ev) => {
+    ev.stopPropagation();
+    ev.preventDefault();
+    fn();
+  });
+}
+
+/**
+ * 抬手才算点(列表行用):浏览器只在「按下、抬起且没被当成拖动」时才合成 `click`,
+ * 手指在长列表上竖向拖动滚动就不会误选(与 `touch_actions.ts` 的合成列表同一做法,不另造位移阈值)。
+ * 要 `stopPropagation`:行里的「−」抬手时 `click` 会冒泡到整行,否则减一件的同时又加一件。
+ */
+function onClick(target: HTMLElement, fn: () => void): void {
+  target.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    fn();
+  });
+}
+
+export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
+  let els: {
+    layer: HTMLElement; entry: HTMLElement; panel: HTMLElement; picked: HTMLElement; list: HTMLElement;
+    status: HTMLElement; brewBtn: HTMLElement; notice: HTMLElement;
+  } | null = null;
+  let open = false;
+  /**
+   * 投炉已发出、炼金回执还没到。`brew.active` 要等 brewing 回执才为真,回执前的连点会发出第二条,
+   * 它会被服务端拒「炉子正忙」,而任何拒绝都会让轮询停下 —— 等于丢了在炼的那一炉。
+   * 收到任何炼金回执(成功 / 被拒都算)或卸载时清零;没发出去(断线)不置位。
+   */
+  let inflight = false;
+  let pick: AlchemyPick = EMPTY_PICK;
+  let line = '';
+  let bagSig = '';
+  let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 材料行与(经 `nameOf` 对外交给)热键栏共用的名字表。 */
+  const names = createItemNames(ports.nameOf);
+
+  /** 收掉飘字条并停掉它的计时。 */
+  const hideNotice = (): void => {
+    if (noticeTimer !== null) clearTimeout(noticeTimer);
+    noticeTimer = null;
+    if (els !== null) els.notice.style.display = 'none';
+  };
+
+  /**
+   * 展开 / 收起面板。展开时飘字条立刻收掉:面板里的状态行已经是同一句话,
+   * 而飘字条水平居中(宽 ~195px 起),在窄屏上会压进面板(left 8..226)的材料行。
+   */
+  const setOpen = (next: boolean): void => {
+    open = next;
+    if (els !== null) els.panel.style.display = open ? 'block' : 'none';
+    if (open) hideNotice();
+    render();
+  };
+
+  const say = (text: string): void => {
+    line = text;
+    ports.say(text);
+    if (els !== null) {
+      els.notice.textContent = text;
+      if (open) {
+        hideNotice();
+      } else {
+        els.notice.style.display = 'block';
+        if (noticeTimer !== null) clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => { if (els !== null) els.notice.style.display = 'none'; }, NOTICE_MS);
+      }
+    }
+    render();
+  };
+
+  const brew = createAlchemyBrew({
+    sendCollect: ports.collect,
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+    onLine: say,
+  });
+
+  function rowEl(r: AlchemyRow): HTMLElement {
+    const row = el(S_ROW + (r.canAdd ? '' : 'opacity:.5;'));
+    const text = el('flex:1;min-width:0;');
+    text.append(
+      el('font-size:15px;font-weight:700;', r.name),
+      el('font-size:12px;opacity:.8;', r.picked > 0 ? `持有 ${r.owned} · 已选 ${r.picked}` : `持有 ${r.owned}`),
+    );
+    row.append(text);
+    if (r.picked > 0) {
+      const minus = el(S_BTN_IN_LIST, '−');
+      onClick(minus, () => { pick = pickReduce(pick, { kind: 'remove', itemId: r.itemId }); render(); });
+      row.append(minus);
+    }
+    onClick(row, () => { pick = pickReduce(pick, { kind: 'add', itemId: r.itemId, owned: r.owned }); render(); });
+    return row;
+  }
+
+  function render(): void {
+    if (els === null) return;
+    els.entry.textContent = brew.active ? '炼中' : '炼';
+    if (!open) return;
+    const bag = ports.bag();
+    pick = pickPrune(pick, bag);
+    bagSig = bag.map((b) => `${b.id}:${b.count}`).join(',');
+    els.list.replaceChildren(...materialRows(bag, pick, names.nameOf).map(rowEl));
+    els.picked.textContent = pick.itemIds.length === 0
+      ? `选 ${ALCHEMY_MIN_PICK}~${ALCHEMY_MAX_PICK} 件材料`
+      : `已选 ${pick.itemIds.length} 件(点一行加一件)`;
+    els.status.textContent = pick.refused ?? line;
+    els.brewBtn.style.opacity = pickReady(pick) && !brew.active && !inflight ? '1' : '.45';
+  }
+
+  /** 投炉:炉子在炼时不再发第二炉 —— 否则服务端回「炉子正忙」,而任何拒绝都会让轮询停下,等于丢了在炼的那一炉。 */
+  function brewTap(): void {
+    if (brew.active || inflight) { say('炉子还在炼,等它出炉'); return; }
+    if (!pickReady(pick)) { say(`先选 ${ALCHEMY_MIN_PICK}~${ALCHEMY_MAX_PICK} 件材料`); return; }
+    if (!ports.brew(pick.itemIds)) { say('连接断了:重连后再投炉'); return; }
+    inflight = true;
+    render();
+  }
+
+  function collectTap(): void {
+    if (!ports.collect()) say('连接断了:重连后再取回');
+  }
+
+  function build(): NonNullable<typeof els> {
+    const layer = el(S_LAYER);
+    const entry = el(S_ENTRY, '炼');
+    const panel = el(
+      S_CARD + 'display:none;pointer-events:auto;left:8px;top:56px;width:min(340px,calc(100vw - 172px));'
+      + 'max-height:calc(100vh - 140px);overflow-y:auto;touch-action:pan-y;',
+    );
+    /* 按在面板任何地方都不穿到摇杆 / 攻击那一层(材料行改成 click 触发后,行自己不再吃 pointerdown;与 `touch_actions.ts` 的面板同一做法)。 */
+    panel.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
+    const picked = el('padding:8px 10px;font-size:14px;font-weight:700;');
+    const list = el('');
+    const status = el('padding:6px 10px;font-size:13px;min-height:20px;opacity:.9;');
+    const buttons = el('display:flex;gap:6px;padding:8px;');
+    const brewBtn = el(S_BTN + 'flex:2;', '投炉');
+    const collectBtn = el(S_BTN + 'flex:1;', '取回');
+    const clearBtn = el(S_BTN + 'flex:1;', '清空');
+    const closeBtn = el(S_BTN + 'flex:1;', '关');
+    /* 飘字条 top:140 —— 要在顶栏(触摸条 8+44=52px)与窄屏血条卡(index.html 里 top:62px + `WS-FND-226` 实测卡高 74px = 136px)之下,
+       修前 top:12 压在顶栏按钮上。数的来源与对拍见 `WS-FND-249` 的 FND249-23(读 index.html 的 62、`layoutTouchBar` 的按钮矩形)。
+       两行封顶并裁掉多余(与 `game_hud.ts` 的 S_TEXT_CAP 同一做法),矩形才有上界。 */
+    const notice = el(
+      S_CARD + 'display:none;left:50%;transform:translateX(-50%);top:calc(140px + env(safe-area-inset-top,0px));'
+      + 'max-width:calc(100vw - 24px);max-height:56px;overflow:hidden;line-height:18px;'
+      + 'padding:8px 12px;font-size:14px;font-weight:700;',
+    );
+    buttons.append(brewBtn, collectBtn, clearBtn, closeBtn);
+    panel.append(picked, list, status, buttons);
+    layer.append(entry, panel, notice);
+
+    onTap(entry, () => { setOpen(!open); });
+    onTap(brewBtn, brewTap);
+    onTap(collectBtn, collectTap);
+    onTap(clearBtn, () => { pick = pickReduce(pick, { kind: 'clear' }); render(); });
+    onTap(closeBtn, () => { setOpen(false); });
+    return { layer, entry, panel, picked, list, status, brewBtn, notice };
+  }
+
+  const inside = (e: HTMLElement, x: number, y: number): boolean => {
+    if (e.style.display === 'none') return false;
+    const r = e.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  };
+
+  return {
+    mount(root) {
+      if (els !== null) return;
+      els = build();
+      root.append(els.layer);
+      render();
+    },
+    hitAt(x, y) {
+      return els !== null && (inside(els.entry, x, y) || inside(els.panel, x, y));
+    },
+    update() {
+      if (els === null || !open) return;
+      const sig = ports.bag().map((b) => `${b.id}:${b.count}`).join(',');
+      if (sig !== bagSig) render();
+    },
+    nameOf(id) { return names.nameOf(id); },
+    onResult(receipt) {
+      /* 任何炼金回执(成功 / 被拒 / 看不懂)都算「投炉有了下文」:不清的话被拒之后「投炉」永远点不动。 */
+      inflight = false;
+      brew.onResult(receipt);
+      pick = pickAfterReceipt(pick, receipt);
+      names.remember(receipt);
+      render();
+    },
+    dispose() {
+      inflight = false;
+      brew.cancel();
+      if (noticeTimer !== null) clearTimeout(noticeTimer);
+      noticeTimer = null;
+      els?.layer.remove();
+      els = null;
+      open = false;
+    },
+  };
+}

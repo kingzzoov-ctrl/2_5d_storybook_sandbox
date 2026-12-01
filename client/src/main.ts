@@ -35,6 +35,7 @@ import { nearestPrankTarget, prankHintLine, useItemInputOf } from './stage/prank
 import { describeAttackMiss, describeAttackSent } from './net/attack_feedback.ts';
 import { createGameHud } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
+import { ITEM_BY_ID } from '../../shared/constants/items.ts';
 /* NPC 表的**线上形状** —— 与 `boot.setNpcs` 的入参是同一个类型(共享协议层)。 */
 import { type NpcWireDef } from '../../shared/net/delta.ts';
 import {
@@ -51,7 +52,7 @@ import {
 /* ★ 2026-11-15:动作入口层(合成 / 睡觉 / 开箱 / 派对开局)。
    纯逻辑在 `net/action_entry.ts`(0 import、可单测),键位薄绑定在 `net/action_binding.ts`;
    本文件只做**装配根**:把真 `SessionHandle` 注进端口,再挂到 `window`。 */
-import { ActionEntry } from './net/action_entry.ts';
+import { ActionEntry, toastActionOf } from './net/action_entry.ts';
 import { createActionBinding, entryKeyHints, hotbarKeyHints, sessionPorts } from './net/action_binding.ts';
 /* ★ 第七轮审计 P2:输入避让 —— 搜索框里打字时动作键必须让路。
    判定在 `net/key_guard.ts`(纯、可单测):修前搜索态下打 `e` 会**同时**
@@ -88,6 +89,7 @@ import { resolveUserId, withUserId } from './net/identity.ts';
 import { TAP_MAX_MS, TAP_MAX_TRAVEL_PX, tapAttackVerdict } from './net/touch_intent.ts';
 import { createTouchBar, panelOfButtonId, touchButtons, type TouchButtonId } from './ui/touch_bar.ts';
 import { createTouchActions } from './ui/touch_actions.ts';
+import { createAlchemyPanel } from './ui/alchemy_panel.ts';
 import { SUPPRESSED_GESTURES, suppressNativeGestures } from './ui/mobile_shell.ts';
 /* `UiPanel` 在本仓同时是**值**(词表)与**类型**(同名的 `type`)—— 一次 import 都拿得到。 */
 import { UiPanel } from './ui/state_machine.ts';
@@ -542,6 +544,8 @@ function main(): void {
         onActionResult: (r) => {
           lastAction = describeActionResult(r);
           actionEntry.onActionResult(r);
+          /* 炼金回执(含被拒)都递给触屏炼金面板:被拒也要让它的轮询停下。`alchemyPanel` 在下面才创建,回执是异步到的,那时早已初始化。 */
+          if (r.action === 'USE_ALCHEMY_FURNACE') alchemyPanel.onResult(r);
           const e = r.effect;
           if (e !== undefined && !bagFromServer) {
             const id = e.objId ?? e.itemId;
@@ -674,6 +678,9 @@ function main(): void {
         window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
       },
     } : {}),
+    /* 热键栏的 title / 「手持:」与炼金面板的材料行共用同一个查名函数(奇物的名字只在回执里,面板记着)。
+       `alchemyPanel` 在下面才创建:查名发生在逐帧 update,那时早已初始化。 */
+    itemName: (id) => alchemyPanel.nameOf(id),
   });
   const setDebugHud = (on: boolean): void => {
     document.body.classList.toggle('debug', on);
@@ -755,6 +762,16 @@ function main(): void {
     say: (text) => { lastAction = text; },
   });
   if (coarsePointer) touchActions.mount(root);
+  /* 触屏炼金:桌面有热键 3(只投一件),手机没有入口;选材 / 轮询 / 回执一行话全在 ui/alchemy_panel.ts(判据 WS-FND-249),这里只接端口。
+     背包与发送走与键盘同一份 `bag` / `actionEntry`;站在不在炼金房间由服务端判(客户端没有房间效果信号),回执会告诉玩家。 */
+  const alchemyPanel = createAlchemyPanel({
+    bag: () => bag,
+    nameOf: (id) => ITEM_BY_ID.get(id)?.name,
+    brew: (itemIds) => actionEntry.useAlchemyFurnace({ itemIds }).sent,
+    collect: () => actionEntry.useAlchemyFurnace({ collect: true }).sent,
+    say: (text) => { lastAction = text; },
+  });
+  if (coarsePointer) alchemyPanel.mount(root);
 
   /**
    * ★ WS-FND-166:**UI 与摇杆 / 攻击的互斥** —— 先判 UI,再判摇杆。
@@ -771,7 +788,7 @@ function main(): void {
    * 面板容器也算)加上触摸条自己的命中(`hitTouchBar`) ⇒ 与事件注册顺序无关。
    */
   function pointerConsumedByUi(x: number, y: number): boolean {
-    return touchBar.hitAt(x, y) !== null || handle.uiHitAt(x, y) || gameHud.hitAt(x, y) || touchActions.hitAt(x, y);
+    return touchBar.hitAt(x, y) !== null || handle.uiHitAt(x, y) || gameHud.hitAt(x, y) || touchActions.hitAt(x, y) || alchemyPanel.hitAt(x, y);
   }
 
   /**
@@ -921,6 +938,8 @@ function main(): void {
         ? undefined
         : handle.store.state.players.find((p) => p.id === playerId);
       const cur = { talk: lastNpcTalk, action: actionEntry.status, hit: lastHit, notice: noticeSeq };
+      /* 触屏上炼金回执由面板自己说人话:炼金的「已发 / ✓」键值串不进 HUD 飘字(桌面热键 3 不变)。 */
+      cur.action = toastActionOf(cur.action, coarsePointer);
       if (!toastPrimed) {
         toastPrimed = true;                       /* 开局那几句占位文案不飘 */
       } else if (cur.notice !== toastSeen.notice) toastText = lastNotice;
@@ -947,6 +966,7 @@ function main(): void {
         offlineText: session === null ? '单机模式' : '连接中…',
       }, nowMs());
       touchActions.update();
+      alchemyPanel.update();
     }
     /* ★ WS-FND-167:a11y —— 同一份文本按面板归档(读屏器 / Tab 到 `#a11y_panels` 时念)。
        `panel` 那块给的是"当前面板 + 站在哪",`hint` 那块直接取 `#hint` 的文本(一处文案)。 */
@@ -1440,6 +1460,7 @@ function main(): void {
     /* ★ WS-FND-166:触屏按钮条与手势抑制器也必须卸干净(否则第二次 `main()` 会叠加) */
     touchBar.dispose();
     touchActions.dispose();
+    alchemyPanel.dispose();
     detachGestures();
     /* ★ WS-FND-167:镜像面板的 DOM 也归零(节点与引用都不留)。 */
     a11y.dispose();

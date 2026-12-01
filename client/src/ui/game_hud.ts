@@ -10,6 +10,7 @@ import {
   ATLAS_CELL, ATLAS_IMAGE_H, ATLAS_IMAGE_W, cellCoordsOf, cellIndexFromId,
 } from '../stage/assembly_math.ts';
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
+import { ODDITY_ID_MIN } from './alchemy_panel.ts';
 
 /** HUD 一帧的输入。字段缺失一律用 `null`,不编数字。 */
 export interface GameHudView {
@@ -50,6 +51,8 @@ export interface GameHudEvents {
   onSelectItem?: (itemId: number) => void;
   /** 触屏互动按钮被点(传对应的键名 `e` 采集 / `f` 拾取);不给 ⇒ 不显示按钮(键盘设备) */
   onAction?: (key: 'e' | 'f') => void;
+  /** 物品 id → 显示名(热键栏 title / 「手持:」共用);不给 ⇒ 只查内容表 */
+  itemName?: (itemId: number) => string | undefined;
 }
 
 /** 快捷栏格数。 */
@@ -84,6 +87,32 @@ export function itemIconStyle(itemId: number, px: number): string {
     + `background-position:-${col * px}px -${row * px}px;image-rendering:pixelated;`;
 }
 
+/**
+ * 物品显示名(热键栏 title / 「手持:」共用的唯一入口):调用方给的查名端口优先(奇物的名字只在回执里),
+ * 其次内容表,都没有 ⇒ `#id`(与修前一字不差)。端口回空串 / 空白视为没有。
+ */
+export function itemLabelOf(itemId: number, nameOf?: (id: number) => string | undefined): string {
+  const named = nameOf?.(itemId);
+  if (typeof named === 'string' && named.trim() !== '') return named;
+  return ITEM_BY_ID.get(itemId)?.name ?? `#${itemId}`;
+}
+
+/**
+ * 图集外的物品在格子里的兜底:居中一个字 + 一块主色底(修前这类格子只剩半透明底色,看上去是空格)。
+ * 图集里有 ⇒ `null`(老图标一点不变);奇物 ⇒ 「奇」;其余 ⇒ 名字首字,没有名字(`#id`)⇒ 「?」。
+ */
+export function iconFallback(itemId: number, label: string, px: number): { text: string; style: string } | null {
+  if (cellIndexFromId(itemId) >= 0) return null;
+  const first = label.startsWith('#') ? undefined : Array.from(label.trim())[0];
+  const text = itemId >= ODDITY_ID_MIN ? '奇' : (first ?? '?');
+  const font = Math.max(14, Math.round(px * 0.55));
+  return {
+    text,
+    style: 'display:flex;align-items:center;justify-content:center;box-sizing:border-box;'
+      + `font-size:${font}px;font-weight:800;color:#3e2723;background:#f6d9a8;border-radius:6px;`,
+  };
+}
+
 export interface GameHud {
   mount: (root: HTMLElement, events?: GameHudEvents) => void;
   /** 这个屏幕点是不是落在提示卡上(给「UI 先于摇杆/攻击」的互斥判定用)。 */
@@ -109,6 +138,7 @@ export function createGameHud(): GameHud {
   } | null = null;
   let hotbarSig = '';
   let onSelect: ((itemId: number) => void) | undefined;
+  let nameOf: ((itemId: number) => string | undefined) | undefined;
   let lastToast = '';
   let toastUntil = 0;
 
@@ -156,6 +186,7 @@ export function createGameHud(): GameHud {
       prompt.style.cursor = 'pointer';
       prompt.addEventListener('pointerdown', (ev) => { ev.preventDefault(); events?.onPrompt?.(); });
       onSelect = events?.onSelectItem;
+      nameOf = events?.itemName;
 
       /* 快捷栏:背包里前 8 种物品,点一下 = 拿在手上。 */
       const bar = mk('position:absolute;bottom:8px;left:50%;transform:translateX(-50%);'
@@ -225,7 +256,9 @@ export function createGameHud(): GameHud {
 
       /* 快捷栏只在内容变了的时候重建(每帧重建会吞掉点击)。 */
       const cellPx = hotbarCellPx(els.hotbar.ownerDocument.defaultView?.innerWidth ?? 0);
-      const sig = `${cellPx}|${view.heldItemId}|${view.bagCapacity}|${view.bag.map((b) => `${b.id}x${b.count}`).join(',')}`;
+      /* 名字也进签名:奇物的名字只在回执里,回执可能晚于背包帧到 ⇒ 名字变了要重建(否则 title / 「手持:」停在旧名字上)。 */
+      const labels = [...view.bag.slice(0, HOTBAR_SLOTS).map((b) => b.id), view.heldItemId].map((id) => itemLabelOf(id, nameOf)).join(',');
+      const sig = `${cellPx}|${view.heldItemId}|${view.bagCapacity}|${view.bag.map((b) => `${b.id}x${b.count}`).join(',')}|${labels}`;
       if (sig !== hotbarSig) {
         hotbarSig = sig;
         const doc = els.hotbar.ownerDocument;
@@ -240,7 +273,10 @@ export function createGameHud(): GameHud {
             + (on ? 'box-shadow:0 0 0 2px #3e2723;' : '') + (it === undefined ? '' : 'cursor:pointer;');
           if (it !== undefined) {
             const icon = doc.createElement('div');
-            icon.style.cssText = `position:absolute;inset:0;${itemIconStyle(it.id, cellPx - 4)}`;
+            const label = itemLabelOf(it.id, nameOf);
+            const fb = iconFallback(it.id, label, cellPx - 4);
+            icon.style.cssText = `position:absolute;inset:0;${fb === null ? itemIconStyle(it.id, cellPx - 4) : fb.style}`;
+            if (fb !== null) icon.textContent = fb.text;
             cell.appendChild(icon);
             if (it.count > 1) {
               const n = doc.createElement('div');
@@ -249,7 +285,7 @@ export function createGameHud(): GameHud {
                 + 'color:#fff;text-shadow:0 1px 0 #3e2723,1px 0 0 #3e2723,-1px 0 0 #3e2723,0 -1px 0 #3e2723;';
               cell.appendChild(n);
             }
-            cell.title = ITEM_BY_ID.get(it.id)?.name ?? `#${it.id}`;
+            cell.title = label;
             const id = it.id;
             cell.addEventListener('pointerdown', (ev) => { ev.preventDefault(); onSelect?.(id); });
           }
@@ -259,7 +295,7 @@ export function createGameHud(): GameHud {
         const more = view.bag.length > HOTBAR_SLOTS ? ` · 另有 ${view.bag.length - HOTBAR_SLOTS} 种在包里` : '';
         els.bagText.textContent = view.bagCapacity > 0 ? `背包 ${total} / ${view.bagCapacity} 件${more}` : '';
         els.heldText.textContent = view.heldItemId > 0
-          ? `手持:${ITEM_BY_ID.get(view.heldItemId)?.name ?? `#${view.heldItemId}`}`
+          ? `手持:${itemLabelOf(view.heldItemId, nameOf)}`
           : '';
       }
 
