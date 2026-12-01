@@ -33,7 +33,7 @@
  * 连接的 PRAGMA(WAL / busy_timeout)由持有连接的一方配置;跨进程共用同一文件时需要它设置 busy_timeout。
  */
 
-import { SQLITE_DDL, SQL_BUMP_COUNT, SQL_GET_RECIPE, SQL_UPSERT_RECIPE, type RecipeStore } from './cache.ts';
+import { SQLITE_DDL, SQL_BUMP_COUNT, SQL_GET_RECIPE, SQL_UPSERT_RECIPE, type RecipeKey, type RecipeStore } from './cache.ts';
 import { AlchemyCategory, type AlchemyRecipeRow } from '../../../shared/types/alchemy.ts';
 
 /** 本模块需要的最小同步连接形状。 */
@@ -50,6 +50,9 @@ const TEXT_COLUMNS = ['discoverer_name', 'item_name', 'item_category', 'llm_sche
 
 /** 配方表与它的索引;不含 `alchemy_dew_usage`(别的存储的表)。 */
 const RECIPE_DDL: readonly string[] = SQLITE_DDL.filter((sql) => sql.includes('alchemy_recipe'));
+
+/** 只读两列、不读 schema 大字段;按 created_at、recipe_hash 升序 ⇒ 列出顺序确定(WS-FND-253)。 */
+const SQL_RECIPE_KEYS = 'SELECT recipe_hash, created_at FROM alchemy_recipe ORDER BY created_at ASC, recipe_hash ASC';
 
 /**
  * SQLite 报「表不存在」的文本(已在 node:sqlite 上验证;better-sqlite3 未验证),只认本表。
@@ -141,6 +144,28 @@ export class SqliteRecipeStore implements RecipeStore {
   bumpCount(hash: string): void {
     this.ensureTable();
     this.conn.run(SQL_BUMP_COUNT, [hash]);
+  }
+
+  /**
+   * 列出全部配方的键(WS-FND-253):只读两列,不读 schema 大字段,不建表。
+   * 表缺失按「没有配方」返回空数组(与 `get` 的未命中同口径,读口不顺手建表,先例 168);别的错误原样抛出。
+   * 行的两列一旦类型不对就抛带 recipe_hash 的错,不静默丢行 ⇒ 不会因为一行坏数据让某件奇物悄悄「消失」。
+   */
+  recipeKeys(): readonly RecipeKey[] {
+    let rows: Record<string, unknown>[];
+    try {
+      rows = this.conn.all(SQL_RECIPE_KEYS, []);
+    } catch (e) {
+      if (isNoRecipeTable(e)) return [];
+      throw e;
+    }
+    return rows.map((r) => {
+      const hash = r.recipe_hash;
+      if (typeof hash !== 'string' || hash === '') throw corrupt(String(hash), 'recipe_hash', '不是非空文本');
+      const at = r.created_at;
+      if (typeof at !== 'number' || !Number.isFinite(at)) throw corrupt(hash, 'created_at', `不是有限数:${String(at)}`);
+      return { recipe_hash: hash, created_at: at };
+    });
   }
 
   /** 第一次写才补表(`IF NOT EXISTS`,库里已有则空转);成功后不再发 DDL。 */

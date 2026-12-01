@@ -22,6 +22,7 @@
 import { MemoryRecipeStore, type RecipeStore } from './cache.ts';
 import { llmClientFromEnv, type LlmClientFromEnv } from './http_llm.ts';
 import { createAlchemyService, type AlchemyService } from './index.ts';
+import { createOddityResolver } from './oddity.ts';
 import { SqliteRecipeStore, type RecipeSqlConnection } from './sqlite_store.ts';
 
 export interface AlchemyAssemblyInput {
@@ -48,7 +49,9 @@ export function assembleAlchemy(input: AlchemyAssemblyInput): AlchemyAssembly {
   const llm = llmClientFromEnv(input.env);
   const store: RecipeStore = input.conn === null ? new MemoryRecipeStore() : new SqliteRecipeStore(input.conn);
   return {
-    service: createAlchemyService({ store, llm: llm.client, allowDegrade: true }),
+    /* ★ WS-FND-253:奇物解析器读的就是这个 `store`(同一个实例)⇒ 炼出来的奇物在库里一落地就能当材料。
+       内存库 / SQLite 库都实现了 `recipeKeys`;解析器只读,不建表、不写库,装配仍零副作用。 */
+    service: createAlchemyService({ store, llm: llm.client, allowDegrade: true, materials: createOddityResolver(store) }),
     recipes: store,
     store: input.conn === null ? 'memory' : 'sqlite',
     llm,

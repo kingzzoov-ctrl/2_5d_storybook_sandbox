@@ -30,6 +30,7 @@ import {
 } from '../../../shared/types/alchemy.ts';
 import { ITEM_BY_ID, itemName, itemTags, itemValue } from '../../../shared/constants/items.ts';
 import { checkGate, collectTags, type GateResult } from './gate.ts';
+import { materialInfoOf, memoResolver, type MaterialInfo, type MaterialResolver } from './materials.ts';
 import {
   RecipeCache,
   buildRecipeRow,
@@ -119,6 +120,11 @@ export interface AlchemyServiceOptions {
   allowDegrade?: boolean;
   /** 实例 id 生成器;缺省用 hash + 序号 */
   instanceIdFactory?: (hash: string, seq: number) => string;
+  /**
+   * 内容表之外的材料(炼出来的奇物)怎么认(WS-FND-253)。缺省 = 只认内容表:
+   * 奇物当材料仍被门禁按「未知物品」拒,与修前逐位相同。
+   */
+  materials?: MaterialResolver;
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -135,13 +141,21 @@ export function fnv1a32(s: string): number {
   return h >>> 0;
 }
 
-export function promptMaterialsOf(itemIds: readonly number[]): PromptMaterial[] {
-  return itemIds.map((id) => ({
-    id,
-    name: itemName(id),
-    tags: itemTags(id),
-    value: itemValue(id),
-  }));
+/**
+ * 材料 → 交给提示词 / 降级器的四字段。内容表优先;内容表不认的 id(炼出来的奇物)问 `resolver`;
+ * 两边都不认才回落到 `itemName / itemTags / itemValue` 的老口径(`未知物品#id` / 空 / 0)。
+ * `resolver` 缺省 ⇒ 与修前逐位相同(WS-FND-253)。
+ */
+export function promptMaterialsOf(itemIds: readonly number[], resolver?: MaterialResolver): PromptMaterial[] {
+  return itemIds.map((id) => {
+    const info = materialInfoOf(id, resolver);
+    return {
+      id,
+      name: info?.name ?? itemName(id),
+      tags: info?.tags ?? itemTags(id),
+      value: info?.value ?? itemValue(id),
+    };
+  });
 }
 
 /** 产物的对外标签(与材料标签合并后用于化学反应判定) */
@@ -269,6 +283,11 @@ export interface AlchemyService {
   stats(): CacheStats;
   /** 缓存里已登记的配方数 */
   recipeCount(): number;
+  /**
+   * 一件材料的名字 / 标签 / 价值(WS-FND-253):内容表优先,其次注入的解析器(炼出来的奇物),都不认 ⇒ `undefined`。
+   * 纯读、不计数、不建表。动作层的缺料提示靠它说出奇物的真名,而不必自己再去查配方库。
+   */
+  materialInfo(itemId: number): MaterialInfo | undefined;
 }
 
 export function createAlchemyService(opts: AlchemyServiceOptions): AlchemyService {
@@ -284,16 +303,20 @@ export function createAlchemyService(opts: AlchemyServiceOptions): AlchemyServic
       offerDew: useDew,
       hasDewInBag: useDew,
       dewAlreadyUsed: h ? dewLedger.used(h) : false,
+      materials: opts.materials,
     });
   };
 
   const forge = async (req: ForgeRequest): Promise<ForgeResult> => {
+    /* 本次 forge 共用的材料解析器(带本次调用内的记忆);缺省 undefined ⇒ 只认内容表(WS-FND-253) */
+    const resolve = memoResolver(opts.materials);
     /* ① 门禁 */
     const gate = checkGate({
       itemIds: req.itemIds,
       offerDew: req.useDew === true,
       hasDewInBag: req.useDew === true,
       dewAlreadyUsed: false,
+      materials: resolve,
     });
     if (!gate.pass) return { ok: false, stage: 'GATE', gate, message: gate.message };
 
@@ -301,9 +324,9 @@ export function createAlchemyService(opts: AlchemyServiceOptions): AlchemyServic
     const hash = recipeHash(materialIds);
     if (gate.dewRelease) dewLedger.mark(hash, req.playerName ?? '无名炉灵');
 
-    const materials = promptMaterialsOf(materialIds);
+    const materials = promptMaterialsOf(materialIds, resolve);
     const lvProf = Math.max(0, Math.min(30, Math.trunc(req.lvProf ?? 0)));
-    const tags = collectTags(materialIds);
+    const tags = collectTags(materialIds, resolve);
     const seed = req.seed ?? fnv1a32(hash);
     const allowDegrade = req.allowDegrade ?? defaultAllowDegrade;
 
@@ -358,6 +381,7 @@ export function createAlchemyService(opts: AlchemyServiceOptions): AlchemyServic
         tags: [...tags, ...productTags(schema)],
         primaryMechanic: schema.primary_mechanic,
         rng: req.rng ?? seededRng(seed),
+        materials: resolve,
       });
     } catch (err) {
       return { ok: false, stage: 'ROLL', gate, message: err instanceof Error ? err.message : String(err), errors };
@@ -421,6 +445,7 @@ export function createAlchemyService(opts: AlchemyServiceOptions): AlchemyServic
       const s = opts.store as unknown as { size?: number };
       return typeof s.size === 'number' ? s.size : -1;
     },
+    materialInfo: (itemId) => materialInfoOf(itemId, opts.materials),
   };
 }
 

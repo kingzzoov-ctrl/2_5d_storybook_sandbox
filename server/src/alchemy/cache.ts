@@ -26,11 +26,23 @@ export interface LlmClient {
   generateJson(prompt: string, schema: object): Promise<unknown>;
 }
 
+/** 配方库里一行的「键」:只含反查奇物 id 所需的两列(WS-FND-253),不读 schema 大字段。 */
+export interface RecipeKey {
+  recipe_hash: string;
+  created_at: number;
+}
+
 /** 配方存取。默认实现见 `MemoryRecipeStore`;生产侧接 SQLite。 */
 export interface RecipeStore {
   get(hash: string): AlchemyRecipeRow | undefined;
   put(row: AlchemyRecipeRow): void;
   bumpCount(hash: string): void;
+  /**
+   * 列出全部配方的键(WS-FND-253,可选)。奇物 id 是 `fnv1a32(recipe_hash)` 派生的、SQL 里算不出来,
+   * 想「按奇物 id 找配方」只能列键后在内存里逐个派生比对。不实现 ⇒ 奇物当材料的解析器认不出任何奇物。
+   * 只读、不建表、不动计数。
+   */
+  recipeKeys?(): readonly RecipeKey[];
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -110,6 +122,11 @@ export class MemoryRecipeStore implements RecipeStore {
     this.bumpCountCalls += 1;
     const r = this.rows.get(hash);
     if (r) this.rows.set(hash, { ...r, craft_count: r.craft_count + 1 });
+  }
+
+  /** 只读:列出全部配方的键(WS-FND-253)。不计入 get / put / bump 的计数,返回副本。 */
+  recipeKeys(): readonly RecipeKey[] {
+    return [...this.rows.values()].map((r) => ({ recipe_hash: r.recipe_hash, created_at: r.created_at }));
   }
 
   get size(): number {

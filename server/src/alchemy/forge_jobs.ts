@@ -209,11 +209,16 @@ export interface ForgeRoute {
   }): { ok: true; jobId: string } | { ok: false; reason: string };
   /** 同步取走该玩家的已完结 job(取走即清);顺带把超时的在炉 job 转成失败。 */
   collect(actorId: string): ForgeCollectResult;
+  /**
+   * 材料的显示名(WS-FND-253,可选):内容表物品给原名,炼出来的奇物给真名;认不出 ⇒ `undefined`。
+   * 动作层的缺料提示靠它说出奇物名字;服务没有 `materialInfo`(手搓桩)时恒 `undefined`,不抛。
+   */
+  itemNameOf?(itemId: number): string | undefined;
 }
 
 export interface ForgeRouteDeps {
-  /** 当前炼金服务。每次调用现取:世界换装(测试 / 生产注入)后立即生效。 */
-  service(): Pick<AlchemyService, 'forge' | 'preview'>;
+  /** 当前炼金服务。每次调用现取:世界换装(测试 / 生产注入)后立即生效。`materialInfo` 缺省 ⇒ 路由的 `itemNameOf` 恒 `undefined`。 */
+  service(): Pick<AlchemyService, 'forge' | 'preview'> & Partial<Pick<AlchemyService, 'materialInfo'>>;
   /** 配方库读口;`null` = 世界没拿到配方库 ⇒ 没有「已知路线」,一律走异步。 */
   store(): RecipeStore | null;
   book: ForgeJobBook;
@@ -289,6 +294,10 @@ export function createForgeRoute(deps: ForgeRouteDeps): ForgeRoute {
 
     collect(actorId) {
       return deps.book.collect(actorId, deps.nowMs());
+    },
+
+    itemNameOf(itemId) {
+      return deps.service().materialInfo?.(itemId)?.name;
     },
   };
 }

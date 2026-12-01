@@ -24,8 +24,9 @@ import {
   DEW_ITEM_ID,
   MECHANIC_TAGS,
 } from '../../../shared/types/alchemy.ts';
-import { ITEM_BY_ID, itemName } from '../../../shared/constants/items.ts';
+import { itemName } from '../../../shared/constants/items.ts';
 import { S_LOGIC_MAX, S_LOGIC_MIN } from './attributes.ts';
+import { materialInfoOf, materialNameOf, memoResolver, type MaterialResolver } from './materials.ts';
 
 const CARRIER_SET: ReadonlySet<string> = new Set(CARRIER_TAGS);
 const MECHANIC_SET: ReadonlySet<string> = new Set(MECHANIC_TAGS);
@@ -73,6 +74,8 @@ export interface GateRequest {
   dewAlreadyUsed?: boolean;
   /** 玩家背包里是否真有露水(默认按 offerDew 推断) */
   hasDewInBag?: boolean;
+  /** 内容表之外的材料(炼出来的奇物)怎么认;缺省 = 只认内容表,与修前逐位相同(WS-FND-253) */
+  materials?: MaterialResolver;
 }
 
 export type GateCode =
@@ -142,25 +145,25 @@ function uniqueSorted(list: readonly string[]): string[] {
   return [...new Set(list)].sort();
 }
 
-/** 取出某物品命中 CARRIER_TAGS 的标签 */
-export function carrierTagsOf(itemId: number): string[] {
-  const def = ITEM_BY_ID.get(itemId);
+/** 取出某物品命中 CARRIER_TAGS 的标签;`resolver` 缺省 = 只认内容表(WS-FND-253) */
+export function carrierTagsOf(itemId: number, resolver?: MaterialResolver): string[] {
+  const def = materialInfoOf(itemId, resolver);
   if (!def) return [];
   return def.tags.filter((t) => CARRIER_SET.has(t));
 }
 
-/** 取出某物品命中 MECHANIC_TAGS 的标签 */
-export function mechanicTagsOf(itemId: number): string[] {
-  const def = ITEM_BY_ID.get(itemId);
+/** 取出某物品命中 MECHANIC_TAGS 的标签;`resolver` 缺省 = 只认内容表(WS-FND-253) */
+export function mechanicTagsOf(itemId: number, resolver?: MaterialResolver): string[] {
+  const def = materialInfoOf(itemId, resolver);
   if (!def) return [];
   return def.tags.filter((t) => MECHANIC_SET.has(t));
 }
 
-/** 跨材料共享标签:出现在 ≥2 个不同材料上的标签 */
-export function resonanceTagsOf(materialIds: readonly number[]): string[] {
+/** 跨材料共享标签:出现在 ≥2 个不同材料上的标签;`resolver` 缺省 = 只认内容表(WS-FND-253) */
+export function resonanceTagsOf(materialIds: readonly number[], resolver?: MaterialResolver): string[] {
   const counts = new Map<string, number>();
   for (const id of materialIds) {
-    const tags = ITEM_BY_ID.get(id)?.tags ?? [];
+    const tags = materialInfoOf(id, resolver)?.tags ?? [];
     for (const t of new Set(tags)) counts.set(t, (counts.get(t) ?? 0) + 1);
   }
   const out: string[] = [];
@@ -241,22 +244,25 @@ export function checkGate(req: GateRequest): GateResult {
   const rawIds = [...new Set(req.itemIds.map((n) => Math.trunc(n)))];
   if (rawIds.length !== req.itemIds.length) reasons.push('REPEATED_ITEM');
 
-  const unknown = rawIds.filter((id) => !ITEM_BY_ID.has(id));
-  const materialIds = rawIds.filter((id) => ITEM_BY_ID.has(id) && id !== DEW_ITEM_ID).sort((a, b) => a - b);
+  /* 内容表之外的材料(炼出来的奇物)由调用方注入的解析器认;一次门禁里同一个 id 会被问很多次,
+     套一层本次调用内的记忆。缺省(没注入)⇒ `resolve` 为 undefined ⇒ 只认内容表,与修前逐位相同。 */
+  const resolve = memoResolver(req.materials);
+  const unknown = rawIds.filter((id) => materialInfoOf(id, resolve) === undefined);
+  const materialIds = rawIds.filter((id) => materialInfoOf(id, resolve) !== undefined && id !== DEW_ITEM_ID).sort((a, b) => a - b);
   const dewStripped = rawIds.filter((id) => id === DEW_ITEM_ID).length;
   const k = materialIds.length;
   /* 价值分为 0 的物品是「系统开关/标记物」(如 #218 工程安全帽),不是材料 */
-  const nonAlchemable = materialIds.filter((id) => (ITEM_BY_ID.get(id)?.value ?? 0) <= 0);
+  const nonAlchemable = materialIds.filter((id) => (materialInfoOf(id, resolve)?.value ?? 0) <= 0);
 
   const carrierHits: string[] = [];
   const mechanicHits: string[] = [];
   for (const id of materialIds) {
-    carrierHits.push(...carrierTagsOf(id));
-    mechanicHits.push(...mechanicTagsOf(id));
+    carrierHits.push(...carrierTagsOf(id, resolve));
+    mechanicHits.push(...mechanicTagsOf(id, resolve));
   }
   const carriers = uniqueSorted(carrierHits);
   const mechanics = uniqueSorted(mechanicHits);
-  const resonance = resonanceTagsOf(materialIds);
+  const resonance = resonanceTagsOf(materialIds, resolve);
   const hasCarrier = carriers.length > 0;
   const hasMechanic = mechanics.length > 0;
 
@@ -265,7 +271,7 @@ export function checkGate(req: GateRequest): GateResult {
     code: 'PASS',
     k,
     materialIds,
-    materialNames: materialIds.map((id) => itemName(id)),
+    materialNames: materialIds.map((id) => materialNameOf(id, resolve)),
     usesDew: false,
     dewStripped,
     carrierHits: carriers,
@@ -291,7 +297,7 @@ export function checkGate(req: GateRequest): GateResult {
   }
   if (nonAlchemable.length > 0) {
     reasons.push('NON_ALCHEMABLE');
-    const names = nonAlchemable.map((id) => itemName(id)).join('、');
+    const names = nonAlchemable.map((id) => materialNameOf(id, resolve)).join('、');
     return base({
       code: 'NON_ALCHEMABLE',
       message: `【元素排斥】${names} 是随身开关/功能件,它不是材料,炉子怎么烧都不会化。请换一件真正的材料。`,
@@ -372,9 +378,9 @@ export function checkGate(req: GateRequest): GateResult {
  * 6. 标签工具(供 prompt / degrade 复用)
  * ══════════════════════════════════════════════════════════════ */
 
-export function collectTags(materialIds: readonly number[]): string[] {
+export function collectTags(materialIds: readonly number[], resolver?: MaterialResolver): string[] {
   const out = new Set<string>();
-  for (const id of materialIds) for (const t of ITEM_BY_ID.get(id)?.tags ?? []) out.add(t);
+  for (const id of materialIds) for (const t of materialInfoOf(id, resolver)?.tags ?? []) out.add(t);
   return [...out].sort();
 }
 

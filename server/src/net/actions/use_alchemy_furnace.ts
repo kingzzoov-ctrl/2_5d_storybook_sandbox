@@ -604,13 +604,21 @@ function sameCounts(a: Record<number, number>, b: Record<number, number>): boole
   return nz(a) === nz(b);
 }
 
-/** 背包里这几样不够时说清缺哪几件;够 ⇒ `null`。 */
-function shortageOf(stock: Record<number, number>, need: Record<number, number>): string | null {
+/**
+ * 背包里这几样不够时说清缺哪几件;够 ⇒ `null`。
+ * 名字:内容表优先;内容表不认的 id(炼出来的奇物)再问 `nameOf`(WS-FND-253);都不认才写「未知物品」。
+ * `nameOf` 缺省 ⇒ 与修前逐位相同。
+ */
+function shortageOf(
+  stock: Record<number, number>,
+  need: Record<number, number>,
+  nameOf?: (itemId: number) => string | undefined,
+): string | null {
   const parts: string[] = [];
   for (const [k, n] of Object.entries(need)) {
     const id = Number(k);
     const have = stock[id] ?? 0;
-    if (have < n) parts.push(`${ITEM_BY_ID.get(id)?.name ?? '未知物品'}(#${id})缺 ${n - have} 件`);
+    if (have < n) parts.push(`${ITEM_BY_ID.get(id)?.name ?? nameOf?.(id) ?? '未知物品'}(#${id})缺 ${n - have} 件`);
   }
   return parts.length === 0 ? null : parts.join('、');
 }
@@ -717,7 +725,10 @@ function submitForge(ctx: ActionContext, host: WorldSaveHost, port: AlchemyForge
   const stock = authoritativeStock(ctx);
   if (stock === null) return missingItemReadPort(ctx);
   const offered = countOf(ids);
-  const lack = shortageOf(stock, offered);
+  /* 端口的取名读口是可选成员(`AlchemyForgePort` 在 types.ts,不在本车道;WS-FND-253):
+     有 ⇒ 缺料提示能说出奇物真名;没有(老宿主 / 手搓桩)⇒ 与修前逐位相同。 */
+  const namer = port as { itemNameOf?: (itemId: number) => string | undefined };
+  const lack = shortageOf(stock, offered, (id) => namer.itemNameOf?.(id));
   if (lack !== null) return { ok: false, kind: 'INVALID', reason: `材料不足:${lack}` };
 
   const template = templateProducerFor(offered);

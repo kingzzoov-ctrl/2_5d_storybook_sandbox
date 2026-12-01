@@ -22,7 +22,7 @@ import {
   type SecondaryElement,
   type StatWeights,
 } from '../../../shared/types/alchemy.ts';
-import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
+import { materialInfoOf, type MaterialResolver } from './materials.ts';
 
 /* ══════════════════════════════════════════════════════════════
  * 1. 参数配表(全部魔法数字集中于此,文档 §5 逐项标注出处)
@@ -178,9 +178,9 @@ export function effectiveValue(values: readonly number[]): number {
 }
 
 /** 材料 ID → 价值分数组(顺序即输入顺序,内部会按哈希无关的顺序取值;露水由调用方剥离)。 */
-export function materialValues(itemIds: readonly number[]): number[] {
+export function materialValues(itemIds: readonly number[], resolver?: MaterialResolver): number[] {
   return itemIds.map((id) => {
-    const def = ITEM_BY_ID.get(id);
+    const def = materialInfoOf(id, resolver);
     if (!def) throw new Error(`未知物品 ID: ${id}`);
     return def.value;
   });
@@ -537,6 +537,8 @@ export interface RollRequest {
   rng?: () => number;
   /** 随机种子(仅当 rng 缺省时生效) */
   seed?: number;
+  /** 内容表之外的材料(炼出来的奇物)怎么认;缺省 = 只认内容表,未知 id 仍抛错(WS-FND-253) */
+  materials?: MaterialResolver;
 }
 
 export interface RollBreakdown {
@@ -568,7 +570,7 @@ export interface RollOutcome {
  */
 export function rollStats(req: RollRequest): RollOutcome {
   const rng = req.rng ?? seededRng(req.seed ?? 1);
-  const pm = powerMeanBreakdown(materialValues(req.materialIds));
+  const pm = powerMeanBreakdown(materialValues(req.materialIds, req.materials));
   const epsilon = sampleTruncatedNormal(EPSILON_SPEC, rng);
   const quality = qualityBreakdown(req.logicSynergyScore, req.lvProf, req.useDew, epsilon);
   const tier = rarityTierOf(quality.q);
