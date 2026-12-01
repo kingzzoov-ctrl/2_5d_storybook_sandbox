@@ -24,7 +24,7 @@ import {
   type LLMAlchemyOutputSchema,
   type StatWeights,
 } from '../../../shared/types/alchemy.ts';
-import { itemName } from '../../../shared/constants/items.ts';
+import { ITEM_BY_ID, ITEM_LIST, itemName } from '../../../shared/constants/items.ts';
 import {
   ICON_SIZE,
   PALETTE_KEYS,
@@ -237,6 +237,14 @@ export const SYSTEM_PROMPT = [
   '2. 形体尽量来自材料本身的质感:铁的东西做刀剑、木的东西做长杆、布的东西做头饰。',
   '3. 机制尽量贴合材料的词条:带「极滑」的就让人摔跤,带「火焰」的就冒火,带「音乐」的就想办法让它响。',
   '4. 越说得通,logic_synergy_score 越高;硬凑的组合请老老实实给低分,不要讨好玩家。',
+  '5. 产物的名字和描述必须能追溯到材料的词条或质感:读的人要看得出它是哪几样东西变来的,不许凭空捏一个毫不相干的东西。',
+  '6. 不要直接拿某个材料名当产物名(材料叫什么,产物就别叫什么),要给合成出的新物件起一个新名字。',
+  '7. 材料互相冲突时(比如冰和火、治愈和伤害)不要硬编一个和谐的故事:选一边做主角,或让它们互相抵消变成一件滑稽的小东西,并把 logic_synergy_score 压到低分(0.9 以下)。',
+  '',
+  '【类别与机制必须这样搭配】',
+  'item_category 与 primary_mechanic 只能按下表搭配,表外的组合会被炉子直接改掉:',
+  ...Object.entries(CATEGORY_MECHANIC_ALLOWED).map(([cat, mechs]) => `  · ${cat}:${mechs.join('、')}`),
+  'base_silhouette 要画这件东西真正的形状,别拿 SWORD 去画一顶帽子。',
   '',
   '【说话语气】',
   'lore_description 要像绘本里那一行手写小字:轻、软、有点傻气、有一点点诗意。',
@@ -441,9 +449,11 @@ export function buildUserPrompt(opts: BuildUserPromptOptions): string {
   lines.push('');
   lines.push(`炉子的算盘先替你估了一下:这堆东西的「亲和度」是 ${opts.affinity.toFixed(3)}(0~1),`);
   lines.push(`所以你给的 logic_synergy_score 应该围绕 ${opts.suggestedSLogic.toFixed(3)} 上下浮动一点点。`);
+  lines.push(`但亲和度只数词条、不懂语义:如果这几样东西互相冲突、或者只能硬凑在一起,logic_synergy_score 请明显低于 ${opts.suggestedSLogic.toFixed(3)}。`);
   if ((opts.lvProf ?? 0) > 0) lines.push(`炼金的人已经练到专精 ${opts.lvProf} 级了,锅里的火候很稳。`);
   if (opts.useDew) lines.push('有一滴梦境露水掉进去了,炉子里飘着好闻的困意。');
   lines.push('');
+  lines.push(`产物的名字和描述要能追溯到上面材料的词条;不要直接拿材料名(${opts.materials.map((m) => `「${m.name}」`).join('')})当产物名。`);
   lines.push('请按 JSON Schema 生成一个全新的奇物,记住:不要输出任何属性数值,只给倾向权重。');
 
   if (opts.attempt && opts.attempt > 0) {
@@ -475,6 +485,138 @@ export function buildFewShotMessages(): { role: 'user' | 'assistant'; content: s
       content: buildUserPrompt({ materials, affinity: 0.7, suggestedSLogic: fs.output.logic_synergy_score }),
     });
     out.push({ role: 'assistant', content: JSON.stringify(fs.output) });
+  }
+  return out;
+}
+
+/** 反例的两种场景:硬凑的组合 / 材料语义互相冲突。 */
+export type CounterExampleKind = 'FORCED_COMBO' | 'CLASHING_MATERIALS';
+
+export interface CounterExample extends FewShot {
+  kind: CounterExampleKind;
+  /** 门禁给这堆材料的真实亲和度(0~1),取自 checkGate,247 逐位对账 */
+  affinity: number;
+  /** 门禁给的建议契合度,取自 checkGate;反例里模型给的分数刻意低于它 */
+  suggestedSLogic: number;
+}
+
+/** 反例用的帽子立牌:砖红帽身 + 莓粉点缀。 */
+const COUNTER_HAT_ART: readonly string[] = [
+  '0000000000000000',
+  '0000000000000000',
+  '0000000000000000',
+  '0000003333000000',
+  '0000031111300000',
+  '0000311411130000',
+  '0000311111130000',
+  '0000321212130000',
+  '0003333333333000',
+  '0032222222222300',
+  '0033333333333300',
+  '0000000000000000',
+  '0000000000000000',
+  '0000000000000000',
+  '0000000000000000',
+  '0000000000000000',
+];
+
+/**
+ * 反例 few-shot,教模型两件事:
+ *  · 词条凑得上、语义却说不通(硬凑)⇒ 老实给低分,描述里别硬夸;
+ *  · 材料互相冲突 ⇒ 选一边做主角或让它们互相抵消,不硬编一个和谐的故事。
+ * 亲和度 / 建议契合度取自 checkGate 的真实值(门禁放行下限是 0.62,所以「低」只落在模型给的分上)。
+ * 刻意不并入 FEW_SHOTS —— WS-06 钉着正例数量为 3。
+ */
+export const COUNTER_EXAMPLES: readonly CounterExample[] = [
+  {
+    kind: 'FORCED_COMBO',
+    inputIds: [153, 121],
+    inputNames: ['窑烧红砖块', '露水甜莓'],
+    affinity: 0.66,
+    suggestedSLogic: 1.047,
+    output: {
+      item_name: '红砖莓帽',
+      lore_description: '一块砖头硬顶着一颗莓,两边都不太自在,不过戴久了好像也能凑合。',
+      item_category: 'WEARABLE_HAT',
+      primary_mechanic: 'HEAL_AURA',
+      secondary_element: 'NONE',
+      logic_synergy_score: 0.84,
+      stat_weights: { atk_weight: 0.125, def_weight: 0.5, impulse_weight: 0.125, utility_weight: 0.25 },
+      visual_style: {
+        base_silhouette: 'HAT',
+        primary_color_hex: '#b5533c',
+        secondary_color_hex: '#d94f6f',
+        outline_color_hex: '#2e1a16',
+        particle_aura: 'NONE',
+        pixel_icon_16x16: [...COUNTER_HAT_ART],
+      },
+    },
+  },
+  {
+    kind: 'CLASHING_MATERIALS',
+    inputIds: [129, 126],
+    inputNames: ['冰晶薄荷叶', '爆裂火椒'],
+    affinity: 0.71,
+    suggestedSLogic: 1.07,
+    output: {
+      item_name: '吵架冷热泡泡弹',
+      lore_description: '冷的和辣的在里头吵了一架,谁也没赢,最后只好一起吐泡泡。',
+      item_category: 'PRANK_TOY',
+      primary_mechanic: 'BUBBLE_TRAP',
+      secondary_element: 'NONE',
+      logic_synergy_score: 0.88,
+      stat_weights: { atk_weight: 0.125, def_weight: 0.125, impulse_weight: 0.25, utility_weight: 0.5 },
+      visual_style: {
+        base_silhouette: 'BOMB',
+        primary_color_hex: '#7fd1e8',
+        secondary_color_hex: '#e8553a',
+        outline_color_hex: '#1d2a33',
+        particle_aura: 'BUBBLES',
+        pixel_icon_16x16: [...FEW_SHOT_BOMB_ART],
+      },
+    },
+  },
+  {
+    kind: 'CLASHING_MATERIALS',
+    inputIds: [732, 324],
+    inputNames: ['甜莓瞬回生命药水', '倒刺荆棘地垫'],
+    affinity: 0.66,
+    suggestedSLogic: 1.047,
+    output: {
+      item_name: '刺莓嗷呜药水',
+      lore_description: '药水一心想让你好起来,荆棘却想让你嗷一声,结果两边各让了一半。',
+      item_category: 'CONSUMABLE',
+      primary_mechanic: 'HEAL_AURA',
+      secondary_element: 'NONE',
+      logic_synergy_score: 0.86,
+      stat_weights: { atk_weight: 0.125, def_weight: 0.25, impulse_weight: 0.125, utility_weight: 0.5 },
+      visual_style: {
+        base_silhouette: 'POTION',
+        primary_color_hex: '#c94f6d',
+        secondary_color_hex: '#5f7a3a',
+        outline_color_hex: '#2a1a20',
+        particle_aura: 'SPARKLE',
+        pixel_icon_16x16: [...FEW_SHOT_POTION_ART],
+      },
+    },
+  },
+];
+
+/** 把反例装配成 messages 数组:材料带真实词条,亲和度 / 建议值取门禁真实值。 */
+export function buildCounterExampleMessages(): { role: 'user' | 'assistant'; content: string }[] {
+  const out: { role: 'user' | 'assistant'; content: string }[] = [];
+  for (const c of COUNTER_EXAMPLES) {
+    const materials: PromptMaterial[] = c.inputIds.map((id, i) => ({
+      id,
+      name: c.inputNames[i] ?? itemName(id),
+      tags: ITEM_BY_ID.get(id)?.tags ?? [],
+      value: 0,
+    }));
+    out.push({
+      role: 'user',
+      content: buildUserPrompt({ materials, affinity: c.affinity, suggestedSLogic: c.suggestedSLogic }),
+    });
+    out.push({ role: 'assistant', content: JSON.stringify(c.output) });
   }
   return out;
 }
@@ -514,6 +656,22 @@ function normHex(v: unknown): string | undefined {
 }
 
 const KNOWN_KEYS = new Set(Object.keys(ALCHEMY_JSON_SCHEMA.properties as Record<string, unknown>));
+
+/* ── 合理性校验(可判定):validateAlchemyOutput 拿不到材料,所以「抄材料名」对照整张物品表 ── */
+
+const NAME_TEXT_PATTERN = /\p{L}/u;
+const NAME_STRIP_PATTERN = /[^\p{L}\p{N}]/gu;
+
+/** 去掉空白 / 标点 / 括号后的名称核心,用来判「是不是在抄材料名」。 */
+function nameCore(s: string): string {
+  return s.replace(NAME_STRIP_PATTERN, '');
+}
+
+const MATERIAL_NAME_CORES: ReadonlySet<string> = new Set(ITEM_LIST.map((i) => nameCore(i.name)));
+
+/** 描述里「属性词 + 阿拉伯数字」或「数字 + 属性词」——数值只能由 attributes.ts 算,不许写进描述。 */
+const STAT_WORDS = '攻击力?|防御力?|血量|生命值?|击退|推力|实用度?|伤害';
+const LORE_STAT_PATTERN = new RegExp(`(?:${STAT_WORDS})\\s*[+\\-＋－:：]?\\s*\\d|\\d\\s*点?\\s*(?:${STAT_WORDS})`);
 
 /**
  * 全量校验。结果分三类:
@@ -558,6 +716,13 @@ export function validateAlchemyOutput(raw: unknown): ValidationResult {
       hard('item_name', 'LENGTH', `item_name 长度应∈[${MIN_ITEM_NAME_LEN},${MAX_ITEM_NAME_LEN}],实际 ${trimmed.length}:「${trimmed}」`);
     }
     if (/[《》"“”\n\t]/.test(trimmed)) hard('item_name', 'BAD_CHARS', `item_name 不应含书名号/引号/换行:「${trimmed}」`);
+    if (trimmed.length > 0 && !NAME_TEXT_PATTERN.test(trimmed)) {
+      hard('item_name', 'NAME_NO_TEXT', `item_name 里没有任何文字(纯符号/数字):「${trimmed}」`);
+    }
+    const core = nameCore(trimmed);
+    if (core !== '' && MATERIAL_NAME_CORES.has(core)) {
+      hard('item_name', 'NAME_IS_MATERIAL', `item_name 直接复制了材料名「${trimmed}」,请给合成出的新物件起一个新名字`);
+    }
   }
 
   /* lore_description */
@@ -567,6 +732,9 @@ export function validateAlchemyOutput(raw: unknown): ValidationResult {
     const t = lore.trim();
     if (t.length < MIN_LORE_LEN || t.length > MAX_LORE_LEN) {
       hard('lore_description', 'LENGTH', `lore_description 长度应∈[${MIN_LORE_LEN},${MAX_LORE_LEN}],实际 ${t.length}`);
+    }
+    if (LORE_STAT_PATTERN.test(t)) {
+      hard('lore_description', 'LORE_HAS_STATS', 'lore_description 里不许写属性数值(攻击/防御/血量等),数字由炉子自己算');
     }
   }
 
