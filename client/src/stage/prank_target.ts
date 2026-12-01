@@ -3,9 +3,11 @@
  *
  * ## 为什么需要它
  * 整蛊玩具(221..255)走 `USE_ITEM`,服务端**必须**带 `targetId`(缺目标不退回「对自己用」,见 `net/actions/use_item.ts`:
- * 那会让一次报文失误变成自伤),而客户端的 `useItem` 此前只传 `itemId` ⇒ 整蛊在键盘 T 上本来就发不出去,手机上更是没有入口。
- * 本模块只做三件事:认出「手里是整蛊玩具、半径内有别的玩家」、给提示卡一句话、给点击一个目标。
- * 真正发 `USE_ITEM` 是 `main.ts` 的事(走 `ActionEntry.useItem`,与献祭同一个出口,不新增动作)。
+ * 那会让一次报文失误变成自伤),而客户端的 `useItem` 此前只传 `itemId` ⇒ 整蛊在键盘 T 上发出去也会被服务端拒,手机上更是没有入口。
+ * 本模块做四件事:认出「手里是整蛊玩具、半径内有别的玩家」、给提示卡一句话、给点击一个目标、
+ * (★ WS-FND-245)把目标映射成键盘 T 的 `USE_ITEM` 入参(`useItemInputOf`)。
+ * 真正发 `USE_ITEM` 是 `main.ts` 的事(走 `ActionEntry.useItem`,与献祭同一个出口,不新增动作);
+ * 触屏点提示卡(242)与键盘 T(245)读的是同一个 `prankNow()`,两边不会各判一遍而漂开。
  *
  * ## 为什么客户端带一张 35 行的半径表
  * 作用半径只在服务端 `prank/toys.ts`;客户端从不 import `server/`;`shared/**` 是冻结层不能加。
@@ -67,6 +69,17 @@ export function nearestPrankTarget(
     }
   }
   return best;
+}
+
+/**
+ * ★ WS-FND-245:键盘 T 落到 `USE_ITEM` 分支时的入参(`main.ts` 的 `useItem` 端口调它)。
+ * 有整蛊目标 ⇒ 带 `targetId`;没有 ⇒ **整个键不出现**(不写 `targetId: undefined`:理由见 `useItemRequest`,
+ * 线上会多出 `"targetId":null`,服务端也只认「非空字符串」或「没有这个键」两种形态)。
+ * 目标由调用方用 `nearestPrankTarget` 选好再交进来(与提示卡读同一个 `prankNow()`),所以这里不再重判半径、不碰坐标:
+ * 手里不是整蛊玩具 / 半径内没人 / 拿不到权威位置 ⇒ 目标是 `null` ⇒ 与修前逐位相同。
+ */
+export function useItemInputOf(itemId: number, target: PrankTarget | null): { itemId: number; targetId?: string } {
+  return target === null ? { itemId } : { itemId, targetId: target.id };
 }
 
 /** 提示卡那一行(`null` ⇒ 空串 = 不显示)。点提示卡就是整蛊,所以文案不分键盘 / 触屏。 */

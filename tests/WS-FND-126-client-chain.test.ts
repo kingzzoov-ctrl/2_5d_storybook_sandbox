@@ -351,7 +351,7 @@ test('FND126-11 main.ts 接上了朝向 / 守卫 / 两个端口(注入验证:改
     src.includes('facing = nextFacing({')
     && src.includes('keyGuard.setTextInput(handle.textInputActive())')
     && src.includes('keyGuard.handles(ev.key)')
-    && src.includes('useItem: () => ({ itemId: lastItemId })')
+    && src.includes('useItem: () => useItemInputOf(lastItemId, prankNow())')
     && src.includes('have: haveDetail')
     && src.includes("from './net/have_ledger.ts'")
     && !src.includes('const facing: Facing = { dx: 0, dy: 1 }')
@@ -362,7 +362,7 @@ test('FND126-11 main.ts 接上了朝向 / 守卫 / 两个端口(注入验证:改
   /* ── 注入验证:逐条改回修前形态,检测器必须转假 ── */
   const injections = [
     mainSrc.replace('facing = nextFacing({', 'void 0;'),
-    mainSrc.replace('useItem: () => ({ itemId: lastItemId }),', ''),
+    mainSrc.replace('useItem: () => useItemInputOf(lastItemId, prankNow()),', ''),
     mainSrc.replace('have: haveDetail', 'have: undefined'),
     mainSrc.replace('keyGuard.handles(ev.key)', 'true'),
   ];

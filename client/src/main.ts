@@ -30,7 +30,7 @@ import { pickAttackTarget, type BossPlaceWire } from './stage/boss_places.ts';
 /* ★ WS-FND-233(G10):触屏「使用祭品」—— 背着祭品站在它自己的祭坛旁,提示卡写「点这里献上祭品」,点它就发 USE_ITEM(纯函数在 `stage/`,有判据)。 */
 import { nearestAltarOffering, offeringHintLine } from './stage/altar_offering.ts';
 /* ★ WS-FND-242(G10):触屏「整蛊」—— 手里是整蛊玩具、半径内有别的玩家时,提示卡写「点这里用「玩具」整蛊「某人」」,点它就发带 targetId 的 USE_ITEM(纯函数在 `stage/`,有判据)。 */
-import { nearestPrankTarget, prankHintLine } from './stage/prank_target.ts';
+import { nearestPrankTarget, prankHintLine, useItemInputOf } from './stage/prank_target.ts';
 /* ★ WS-FND-235(G10):「没打出去」的人话 —— 点「攻」够不着 / 被拒时,屏幕上读到原因(伤害数字仍只认快照,纯函数在 `net/`,有判据)。 */
 import { describeAttackMiss, describeAttackSent } from './net/attack_feedback.ts';
 import { createGameHud } from './ui/game_hud.ts';
@@ -315,8 +315,13 @@ function main(): void {
        * ⇒ 键盘路径按 `{}` 调构建器 ⇒ 恒回"需要 itemId" ⇒ 按 T **永远不发**(死键)。
        * 与 `CRAFT` 同理,物品 id 用「最近真的碰过的那件」(`lastItemId`,来源是回执的 `effect`)。
        * 一件都没有时仍然是"有话说"的拒绝(`actionEntry.status` 会写出来),不是静默。
+       *
+       * ★ WS-FND-245:手里(最近碰过的那件)是整蛊玩具、半径内有别的玩家时,带上最近那位的 `targetId`
+       * (服务端整蛊必须有目标,缺目标不退回「对自己用」)。目标读 `prankNow()`,与提示卡、触屏点击是**同一个**判定,
+       * 不各判一遍;不是整蛊玩具 / 半径内没人 / 拿不到权威位置 ⇒ 目标为空 ⇒ 与修前逐位相同(只给 `itemId`)。
+       * `prankNow` 在下面才定义:这里是闭包,只在按键时才被调用,那时它早已初始化。
        */
-      useItem: () => ({ itemId: lastItemId }),
+      useItem: () => useItemInputOf(lastItemId, prankNow()),
       /*
        * ★ 第十轮(WS-FND-138):四个此前**玩家按不到**的动作,现在有了宿主参数来源。
        * 参数一律取**权威快照**里的东西(最近的生物 / 最近碰过的物品),不编造:
