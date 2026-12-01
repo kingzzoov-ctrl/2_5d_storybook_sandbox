@@ -107,7 +107,9 @@ test('FND223-6 boot.ts 真的消费它(注入验证):删掉任一接线点,判�
     /import \{[^}]*glideNpcInto[^}]*\} from '\.\.\/stage\/npc_glide\.ts'/,
     /glideNpcInto\(\s*shown,\s*n\.x,\s*n\.y,\s*frameDtSec\s*\)/,
     /spriteFx\.step\(`npc:\$\{n\.id\}`,\s*sp,\s*shown\.x,\s*shown\.y,/,
-    /sp\.position\.set\(\s*shown\.x \+ 0\.5,\s*shown\.y \+ 0\.5,\s*gz\s*\)/,
+    /* 锚在居民的滑行语句之后:Boss 循环(WS-FND-243)里有一行逐字相同的摆位,只认「滑行 → 取地面高度 → 摆位」这一串,
+       否则删掉 / 改坏居民那一行时,Boss 那一行会让判据继续成立(注入没牙)。 */
+    /glideNpcInto\(\s*shown,\s*n\.x,\s*n\.y,\s*frameDtSec\s*\);\s*const gz = [^;]*;\s*sp\.position\.set\(\s*shown\.x \+ 0\.5,\s*shown\.y \+ 0\.5,\s*gz\s*\)/,
     /npcShown\.delete\(/,
     /npcShown\.clear\(\)/,
   ];

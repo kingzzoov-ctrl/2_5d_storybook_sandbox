@@ -762,7 +762,7 @@ test('FND214-21 立牌特效层的收尾:摘走 / 整体释放时克隆的材质
 
 test('FND214-22 boot.ts 接线细节(注入验证):每个登记点与每帧的先后次序都在,少一处判据必须转红', () => {
   const code = bootCode();
-  /** [片段, 至少出现几次]:同一个调用在三处登记(本地玩家 / 远端实体与野怪 / NPC)时,少一处就该红。 */
+  /** [片段, 至少出现几次]:同一个调用在四处登记(本地玩家 / 远端实体与野怪 / NPC / Boss,Boss 是 WS-FND-243 加的)时,少一处就该红。 */
   const need: ReadonlyArray<readonly [string, number]> = [
     ['frameNowMs = now', 1],
     ['frameDtSec = dt / 1000', 1],
@@ -770,13 +770,13 @@ test('FND214-22 boot.ts 接线细节(注入验证):每个登记点与每帧的�
     ['stepLocalPlayerFx(baseShown.gz);', 1],
     ['endSpriteFx();', 1],
     ['contactShadows?.begin()', 1],
-    ['contactShadows?.add(', 3],
+    ['contactShadows?.add(', 4],
     /* 阴影贴地:起跳时立牌升空、影子必须留在地面,所以高度取地面(调用方传入的 groundZ / base.gz),不取立牌当前的 z */
     ['contactShadows?.add(playerMarker.position.x, playerMarker.position.y, groundZ,', 1],
     ['contactShadows?.add(sp.position.x, sp.position.y, base.gz,', 1],
     ['contactShadows?.end()', 1],
     ['spriteFx.beginFrame()', 1],
-    ['spriteFx.step(', 3],
+    ['spriteFx.step(', 4],
     ['spriteFx.endFrame()', 1],
     ['markLayer?.begin()', 1],
     ['markLayer?.add(', 1],

@@ -40,7 +40,7 @@ import { isBuildingObj, planBuildingBoxes } from '../stage/building_boxes.ts';
 import { adaptPixelRatio } from '../stage/adaptive_quality.ts';
 /* ★ WS-FND-214 / 215:立牌表现层与昼夜色温。曲线 / 选择 / 调色是 `stage/` 里的纯函数,三个 `three/` 层只管往场景里写。 */
 import { dayNightLookInto, hourFromLocalClock, makeDayNightLook } from '../stage/day_night.ts';
-import { contactShadowRadius } from '../stage/sprite_fx.ts';
+import { bossLiftOf, bossShadowRadius, contactShadowRadius } from '../stage/sprite_fx.ts';
 /* ★ WS-FND-223:居民立牌每帧朝下行坐标滑过去(下行最多 5Hz,直接摆位会一顿一顿)。纯函数在 `stage/`。 */
 import { glideNpcInto, type NpcShown } from '../stage/npc_glide.ts';
 import { pickNpcMark, type NpcQuestFacts } from '../stage/npc_marks.ts';
@@ -1267,9 +1267,18 @@ export function boot(container: HTMLElement): BootHandle {
    * 服务端现在另发站位整表(`{t:'bossAt'}`,230);这里按与地面物品同一套纪律对齐:
    * 缺的建、多的删、键(`boss:<bossId>`)不变的立牌原地移动。坐标是线上口径(格角),立牌画在格心(+0.5),
    * z 取那一格的高程(`zAt`)。图集还没到就先不建,图集就绪时补(见上面的 `.then`)。
-   * 刻意不进 `spriteFx` / `contactShadows`:这两处的调用点个数有源码判据钉着(WS-FND-214),Boss 的步态与阴影另起一刀。 */
+   * ★ WS-FND-243:Boss 现在与小怪 / 居民走同一条表现层(`spriteFx` 步态 + `contactShadows` 脚底阴影),登记在 `endSpriteFx`。
+   *   231 当时没把 Boss 接进这两处(214 的调用点个数判据钉着三处),所以 Boss 像一张贴在地上的纸;现在是四处,214 的判据已同步。
+   *   - 下行是整表快照、不是每帧坐标:立牌每帧朝最新目标滑过去(与居民同一个 `glideNpcInto`),
+   *     滑过的位置同时喂给立牌、步态与阴影 ⇒ 步态读的是屏幕上真正在走的速度,不是下行的跳变;
+   *   - 步态键 = 立牌名 `boss:<bossId>`,自成一族,不与 `mob:` / `npc:` / `player:` 串用;
+   *   - 阴影半径用 `bossShadowRadius`:小怪那条 `contactShadowRadius` 封顶 0.9 格,Boss 立牌约 5.5 格宽,会被夹成脚下一个小点;
+   *     弹跳用 `bossLiftOf` 按立牌宽度放大(0.1 格的绝对弹高对 Boss 只有零点几个像素);阴影落在地面高度,不跟着弹起来。 */
   let bossList: readonly BossPlaceWire[] = [];
   const bossSprites = new Map<string, THREE.Sprite>();
+  /** key → 立牌此刻画在哪(`x / y`,格角口径,`endSpriteFx` 每帧滑)与最新的下行目标(`tx / ty`)。 */
+  interface BossShown extends NpcShown { tx: number; ty: number; }
+  const bossShown = new Map<string, BossShown>();
   function refreshBossSprites(): void {
     if (!propAtlasReady || propAtlasImg === null) return;
     const seen = new Set<string>();
@@ -1289,11 +1298,15 @@ export function boot(container: HTMLElement): BootHandle {
       const bz = zAt.get(`${Math.floor(b.x)},${Math.floor(b.y)}`) ?? 0;
       sp.position.set(b.x + 0.5, b.y + 0.5, bz);
       sp.visible = true;
+      /* 记下最新的下行目标(WS-FND-243):新来的立牌直接落在目标上(不从原点滑过来),已有的只更新目标,位置交给 `endSpriteFx` 每帧滑。 */
+      const shown = bossShown.get(b.key);
+      if (shown === undefined) bossShown.set(b.key, { x: b.x, y: b.y, tx: b.x, ty: b.y });
+      else { shown.tx = b.x; shown.ty = b.y; }
     }
     for (const [key, sp] of bossSprites) {
       if (seen.has(key)) continue;
       scene.remove(sp);
-      bossSprites.delete(key);
+      bossSprites.delete(key); bossShown.delete(key);
     }
   }
 
@@ -3020,6 +3033,20 @@ export function boot(container: HTMLElement): BootHandle {
       const lift = sp.scale.y * NAMEPLATE_HEAD_RATIO + NPC_MARK_LIFT;
       markLayer?.add(pickNpcMark(npcFacts), sp.position.x + cam[4] * lift, sp.position.y + cam[5] * lift, gz + cam[6] * lift, i * 1.7);
     }
+    /* ★ WS-FND-243:Boss 立牌与居民同一套做法(滑行 → 摆位 → 步态 → 阴影),必须夹在 NPC 登记之后、阴影层收尾之前:
+       晚了 ⇒ 阴影层这一帧已提交,Boss 的影子晚一帧。
+       阴影圆心取滑过的位置、高度取地面 `gz`(不取立牌当前 z):Boss 蹦起来时影子留在地上;
+       弹跳在 `spriteFx.step` 里叠出来之后再按立牌宽度放大(`bossLiftOf`),放大发生在阴影登记之前,但阴影不读 z,所以不受影响。 */
+    for (const [key, sp] of bossSprites) {
+      const shown = bossShown.get(key);
+      if (shown === undefined || !sp.visible) continue;
+      glideNpcInto(shown, shown.tx, shown.ty, frameDtSec);
+      const gz = zAt.get(`${Math.floor(shown.x)},${Math.floor(shown.y)}`) ?? 0;
+      sp.position.set(shown.x + 0.5, shown.y + 0.5, gz);
+      const baseW = spriteFx.step(key, sp, shown.x, shown.y, Number.NaN, frameNowMs, frameDtSec);
+      sp.position.z = gz + bossLiftOf(sp.position.z - gz);
+      contactShadows?.add(sp.position.x, sp.position.y, gz, bossShadowRadius(baseW));
+    }
     contactShadows?.end();
     spriteFx.endFrame();
     markLayer?.end(cam, frameNowMs);
@@ -3809,7 +3836,7 @@ export function boot(container: HTMLElement): BootHandle {
       for (const sp of groundSprites.values()) scene.remove(sp);
       groundSprites.clear();
       for (const sp of bossSprites.values()) scene.remove(sp);
-      bossSprites.clear();
+      bossSprites.clear(); bossShown.clear();
       for (const m of propMaterials.values()) {
         m.map?.dispose();
         m.dispose();

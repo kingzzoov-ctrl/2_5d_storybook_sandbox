@@ -31,6 +31,20 @@ const SHADOW_MIN_RADIUS = 0.15;
 const SHADOW_MAX_RADIUS = 0.9;
 /** 尺寸非法时的兜底半径,相当于一个 1.25 格宽的立牌。 */
 const SHADOW_FALLBACK_RADIUS = 0.4;
+/**
+ * Boss 脚底阴影的半径上限(格)。小怪那条的上限 `SHADOW_MAX_RADIUS`(0.9)是按 ≤ 2.8 格宽的立牌定的:
+ * Boss 立牌约 5.5 格宽,走那条路会被夹成 0.9(直径 1.8 格,只有立牌宽的三分之一),像脚下一个小点。
+ * 取舍:系数不变(半径 = 宽 × 0.32 ⇒ 直径约占立牌宽的 64%,与小怪同一视觉比例),只抬封顶;
+ * 2.4 格要 7.5 格宽的立牌才会顶到,现有 Boss 由宽度决定、不被截断,再大的立牌也不让影子盖住半个屏幕。
+ */
+export const BOSS_SHADOW_MAX_RADIUS = 2.4;
+/**
+ * Boss 弹跳的放大倍数 = Boss 立牌宽 / 小怪立牌宽(3.5 / 2.0)。
+ * 取舍:`BOB_MAX_CELLS`(0.1 格)是绝对高度,对 2 格宽的小怪是 ≈ 2px 的蹦,对 5.5 格宽的 Boss 只有零点几个像素、看不出来;
+ * 按宽度等比放大,弹高占立牌宽的比例才与小怪一致(判据钉着这个比例,改了 Boss 立牌倍数它会红)。
+ * 摇摆角与压扁拉长本来就是比例量,不用放大。
+ */
+export const BOSS_BOB_SCALE = 1.75;
 /** 阴影贴图边长(像素):软边圆盘,32×32 足够,整张只有 4KB。 */
 export const SHADOW_TEX_SIZE = 32;
 
@@ -100,13 +114,35 @@ export function hitFlash(elapsedMs: number): number {
   return k * k;
 }
 
-/** 接触阴影半径(格):随立牌尺寸单调增长,夹在合理区间,坏数给兜底。 */
-export function contactShadowRadius(spriteWorldSize: number): number {
+/** 半径 = 立牌世界尺寸 × 系数,夹到 [MIN, maxRadius],坏数给兜底。小怪与 Boss 共用这一处,只有上限不同。 */
+function shadowRadiusOf(spriteWorldSize: number, maxRadius: number): number {
   if (!Number.isFinite(spriteWorldSize) || spriteWorldSize <= 0) return SHADOW_FALLBACK_RADIUS;
   const r = spriteWorldSize * SHADOW_RADIUS_PER_SIZE;
   if (r < SHADOW_MIN_RADIUS) return SHADOW_MIN_RADIUS;
-  if (r > SHADOW_MAX_RADIUS) return SHADOW_MAX_RADIUS;
+  if (r > maxRadius) return maxRadius;
   return r;
+}
+
+/** 接触阴影半径(格):随立牌尺寸单调增长,夹在合理区间,坏数给兜底。 */
+export function contactShadowRadius(spriteWorldSize: number): number {
+  return shadowRadiusOf(spriteWorldSize, SHADOW_MAX_RADIUS);
+}
+
+/**
+ * Boss 的脚底阴影半径(格):系数与兜底同小怪,只抬上限(`BOSS_SHADOW_MAX_RADIUS`)。
+ * 宽度 ≤ 2.8 格(小怪量级)时与 `contactShadowRadius` 逐点相等,不改既有观感。
+ */
+export function bossShadowRadius(spriteWorldSize: number): number {
+  return shadowRadiusOf(spriteWorldSize, BOSS_SHADOW_MAX_RADIUS);
+}
+
+/**
+ * Boss 的弹跳高度(格):把特效层叠进 z 的弹高(`BOB_MAX_CELLS` 封顶)按 `BOSS_BOB_SCALE` 放大。
+ * 坏数 / 非正 ⇒ 0:无穷不该让 Boss 飞起来,所以不取封顶值而取 0。
+ */
+export function bossLiftOf(liftCells: number): number {
+  if (!Number.isFinite(liftCells) || liftCells <= 0) return 0;
+  return Math.min(liftCells, BOB_MAX_CELLS) * BOSS_BOB_SCALE;
 }
 
 /**
