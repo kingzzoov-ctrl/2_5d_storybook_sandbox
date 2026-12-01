@@ -152,6 +152,21 @@ export class SqliteDb implements DbLike {
   }
 
   /**
+   * 交出**同一条**底层连接(不是新开的,也不是每次包一层),给要自带表、又需要带参写入的子系统用
+   * (目前只有炼金配方库 `alchemy/sqlite_store.ts`:`RecipeStore` 是同步接口,要 `run` / `get` 带参读写)。
+   *
+   * 为什么不另开连接:同一个文件两条连接会争写锁,而 `:memory:` 下第二条连接是**另一个库**,
+   * 配方会写进一个没人读的库里 —— 静默错。为什么不往 `DbLike` 里加方法:`DbLike` 是全仓的库抽象,
+   * 为一个子系统扩它会让 `MemoryDb` 也得实现带参 `run`。
+   *
+   * ⚠️ 调用本方法**零副作用**:不建表、不写库。装配后的库表数被 WS-FND-165 / 156 / 168 钉着,
+   * 拿到连接的子系统要建表只能在**第一次写**时就地建,不能在拿连接或构造时建。
+   */
+  connection(): SqlConnection {
+    return this.conn;
+  }
+
+  /**
    * 建表 + 迁移登记。`failClosed` 时 checksum 漂移直接抛错。
    *
    * ## 归档迁移也在这里(审计 P1:归档 drift 必须 fail-closed)
