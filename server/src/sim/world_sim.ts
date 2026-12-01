@@ -547,6 +547,8 @@ import { skillWarnGeoms } from '../bosses/phases.ts';
    `WarnShape` 是 `mobs/geometry.ts` 的五值词表(POINTER 是其中一个),`TelegraphShape`
    是 wire 的五值数字表(0..4);两侧都**不在这里重抄数字**。 */
 import { WarnShape, type WarnGeom } from '../mobs/geometry.ts';
+import type { NpcRecipe } from '../npc/npc_sim.ts';
+import { RESIDENT_RECIPES, residentFoodValue } from '../npc/resident_economy.ts';
 
 /**
  * 快帧与慢帧的固定比例 = **一个慢帧跨越多少快帧**。
@@ -5763,8 +5765,10 @@ export class WorldSim {
   }
 
   /**
-   * 给活 NPC 的**世界口**:五个读口,外加两个**可选**的采集口(★ WS-FND-232);别的一概不给 ——
-   * 居民碰不到怪、背包与地面掉落物(见 `npc/npc_live.ts`),碰得到的只有「原生自然资源」这一类。
+   * 给活 NPC 的**世界口**:五个读口,外加两个**可选**的采集口(★ WS-FND-232)与两个**可选**的经济口
+   * (★ WS-FND-241:`recipes` / `foodValue`,静态表,见 `npc/resident_economy.ts`);狩猎口仍不给 ——
+   * 居民碰不到怪、背包与地面掉落物(见 `npc/npc_live.ts`),碰得到的只有「原生自然资源」这一类;
+   * 合成与进食只动居民自己的库存。
    * 阻挡 = 世界外 / 深水 / 实心物件 / 不属于任何分区(海);草丛、花这类可踩过去的物件不挡
    * (与开了碰撞的世界里怪的 `probe` 同一口径)。
    *
@@ -5783,6 +5787,8 @@ export class WorldSim {
     blocked(x: number, y: number): boolean;
     resourceAt?(x: number, y: number): number;
     harvestCell?(x: number, y: number): { ok: true; objId: number } | { ok: false; reason?: string };
+    recipes?(): readonly NpcRecipe[];
+    foodValue?(itemId: number): number;
   } {
     return {
       mapSize: () => this.sizeCells,
@@ -5815,6 +5821,10 @@ export class WorldSim {
         const r = this.breakBlock(x, y);
         return r.ok ? { ok: true, objId: r.objId } : { ok: false, reason: r.reason };
       },
+      /* 经济口(WS-FND-241):静态表,不读世界状态 —— 居民合成扣的是居民自己的库存、吃的是居民自己的库存,
+         守恒由内核保证;表的取舍见 `npc/resident_economy.ts`。 */
+      recipes: () => RESIDENT_RECIPES,
+      foodValue: (itemId) => residentFoodValue(itemId),
     };
   }
 

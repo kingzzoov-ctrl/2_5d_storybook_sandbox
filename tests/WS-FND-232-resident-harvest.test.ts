@@ -30,6 +30,7 @@ import {
 } from '../server/src/npc/harvest_scan.ts';
 import { GATHER_TOOL_RULES } from '../server/src/net/actions/gather.ts';
 import { createNpcLive, type NpcLiveWorld } from '../server/src/npc/npc_live.ts';
+import { RESIDENT_RECIPES } from '../server/src/npc/resident_economy.ts';
 import { assemble } from '../server/src/index.ts';
 import { WorldSim } from '../server/src/sim/world_sim.ts';
 import { OVERWORLD_NPCS } from '../server/src/npc/overworld_npcs.ts';
@@ -711,18 +712,29 @@ test('FND232-19 主世界端到端:挂着活居民推进 90 秒,居民库存里�
 
     /* 三端对账:内核账本 / 居民库存 / 世界(各自独立读) */
     const inv = new Map<number, number>();
-    let invTotal = 0;
     for (const d of OVERWORLD_NPCS) {
-      for (const s of live.inventoryOf(d.id)) {
-        inv.set(s.itemId, (inv.get(s.itemId) ?? 0) + s.count);
-        invTotal += s.count;
-      }
+      for (const s of live.inventoryOf(d.id)) inv.set(s.itemId, (inv.get(s.itemId) ?? 0) + s.count);
     }
     eq(cells.length, st.harvests, '世界少掉的格数 = 内核记的采集次数');
-    eq(invTotal, st.harvests, '居民库存总件数 = 内核记的采集次数');
-    const ids = new Set([...gone.keys(), ...inv.keys(), ...Object.keys(st.harvested).map(Number)]);
+    /* WS-FND-241 起居民也会合成与进食(主世界的世界口交出了配方与食物表),库存不再只是「采到的」:
+       库存逐项 = 采集 + 掉落 + 合成产出 − 合成消耗 − 吃掉(账本是内核记的流水,配方来自居民配方表)。
+       旧写法「库存总件数 = 采集次数」在居民把 1 件原木换成 2 块木板之后必然对不上,不是放宽而是换成完整的账。 */
+    const ledger = new Map<number, number>();
+    const post = (id: number, n: number): void => { ledger.set(id, (ledger.get(id) ?? 0) + n); };
+    for (const [id, n] of Object.entries(st.harvested)) post(Number(id), n);
+    for (const [id, n] of Object.entries(st.dropped)) post(Number(id), n);
+    for (const [rid, runs] of Object.entries(st.craftRuns)) {
+      const r = RESIDENT_RECIPES.find((x) => x.recipeId === rid);
+      ok(r !== undefined, `合成账里的配方 ${rid} 在居民配方表里`);
+      for (const s of r!.inputs) post(s.itemId, -s.count * runs);
+      for (const s of r!.outputs) post(s.itemId, s.count * runs);
+    }
+    for (const [id, n] of Object.entries(st.eaten)) post(Number(id), -n);
+    for (const id of new Set([...inv.keys(), ...ledger.keys()])) {
+      eq(inv.get(id) ?? 0, ledger.get(id) ?? 0, `物品 ${id}:居民库存 = 采集 + 掉落 + 合成产出 − 合成消耗 − 吃掉`);
+    }
+    const ids = new Set([...gone.keys(), ...Object.keys(st.harvested).map(Number)]);
     for (const id of ids) {
-      eq(inv.get(id) ?? 0, gone.get(id) ?? 0, `物品 ${id}:居民库存增量 = 世界少掉的件数`);
       eq(st.harvested[id] ?? 0, gone.get(id) ?? 0, `物品 ${id}:内核账本 = 世界少掉的件数`);
       ok(CAN.includes(id), `采到的物品 ${id} 在可采清单里(没有稀有物 / 要镐铲的 / 建造物)`);
     }

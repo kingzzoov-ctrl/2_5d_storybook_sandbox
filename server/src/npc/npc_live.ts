@@ -1,14 +1,17 @@
 /**
  * 活 NPC 适配器(第二波第一刀,WS-FND-221):把快脑内核(`npc_sim.ts`)接到世界的**最窄一层**。
  *
- * ## 世界口:五个读口 + 两个可选的采集口
+ * ## 世界口:五个读口 + 两个可选的采集口 + 两个可选的经济口
  * 内核对世界的全部认知是 `NpcWorldPort`(十一个方法)。居民会走动只需要五样东西:
  * 地图边长、镇心、镇半径、玩家位置、阻挡(WS-FND-221)。
  * ★ WS-FND-232 起,世界还可以再给两个**可选**的采集口(`resourceAt` / `harvestCell`):
  * 两个都给 ⇒ 居民真的去砍树 / 采集(目标选择、预订、出货见 `harvest_scan.ts`),物品经内核的
  * `receive` 进居民库存;少给任何一个 ⇒ 采集端口回答「没有」,与 WS-FND-221 逐位相同。
- * 狩猎 / 合成 / 进食三类端口仍一律回答「没有」(找不到怪、没有配方、没有可吃的):
- * 采集那一类的资源会不会被采空,由世界的再生队列(WS-FND-229)兜住;狩猎还没有这样的兜底。
+ * ★ WS-FND-241 起,世界还可以再给两个**可选**的经济口(`recipes` / `foodValue`,表见 `resident_economy.ts`):
+ * 各自独立 —— 给了 `recipes` ⇒ 居民会把库存里的料合成半成品 / 料理(内核扣料、加成品,守恒由内核保证);
+ * 给了 `foodValue` ⇒ 饿了会吃库存里能吃的东西;不给 ⇒ 各自回答「没有配方」/「0」,与此前逐位相同。
+ * 狩猎端口仍一律回答「没有」(找不到怪):采集那一类的资源会不会被采空,由世界的再生队列(WS-FND-229)兜住;
+ * 狩猎还没有这样的兜底。
  *
  * ## 谁来调、多久调一次
  * 调用方每个**快帧**(32Hz)调一次 `tick(frame)`;本层用 `mobs/host.ts#tickDueAtRate`
@@ -51,11 +54,14 @@ export const NPC_LIVE_TICK_HZ = NPC_TICK_HZ;
 
 /**
  * 世界要提供的五个读口(`NpcWorldPort` 的子集),外加两个**可选**的采集口(WS-FND-232):
- * 两个都给 ⇒ 采集端口接通;少给任何一个 ⇒ 采集端口回答「没有」。其余端口由本层固定回答「没有」。
+ * 两个都给 ⇒ 采集端口接通;少给任何一个 ⇒ 采集端口回答「没有」。
+ * 再加两个**可选**的经济口(WS-FND-241):`recipes` / `foodValue` 各自独立,不给 ⇒ 回答「没有配方」/「0」。
+ * 狩猎端口由本层固定回答「没有」。
  */
 export type NpcLiveWorld =
   & Pick<NpcWorldPort, 'mapSize' | 'townCenter' | 'townRadius' | 'players' | 'blocked'>
-  & Partial<Pick<HarvestRead, 'resourceAt' | 'harvestCell'>>;
+  & Partial<Pick<HarvestRead, 'resourceAt' | 'harvestCell'>>
+  & Partial<Pick<NpcWorldPort, 'recipes' | 'foodValue'>>;
 
 export interface NpcLivePosition {
   id: string;
@@ -178,8 +184,8 @@ export function createNpcLive(
     harvest: (resourceId) => (scanner === null ? null : scanner.harvest(resourceId)),
     nearestMob: () => null,
     hunt: () => ({ won: false, drops: [], xp: 0, hpLossRatio: 0 }),
-    recipes: () => NO_RECIPES,
-    foodValue: () => 0,
+    recipes: () => (world.recipes === undefined ? NO_RECIPES : world.recipes()),
+    foodValue: (itemId) => (world.foodValue === undefined ? 0 : world.foodValue(itemId)),
   };
   const sim = createNpcSim(store, port);
   sim.load(roomId, 0);
