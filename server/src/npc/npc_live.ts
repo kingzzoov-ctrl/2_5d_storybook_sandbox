@@ -85,6 +85,8 @@ export interface NpcLive {
   wirePositions(): NpcLivePosition[];
   /** 同 `nearestTo()`,但按线上口径判距、返回线上坐标;对话判距用它。 */
   nearestWire(x: number, y: number, radius: number): NpcLivePosition | null;
+  /** 玩家搭话成功:这位居民站住 `NPC_TALK_HOLD_MS`;没有这个居民 ⇒ `false`。 */
+  engage(npcId: string): boolean;
   /** 内核状态哈希(确定性判据用)。 */
   stateHash(): string;
   /** 内核统计的只读副本:判据用它数「内核真的推进了几拍」「端口有没有出过货」。 */
@@ -241,6 +243,10 @@ export function createNpcLive(
     },
     nearestWire(x: number, y: number, radius: number): NpcLivePosition | null {
       return nearestIn(wireCache, x, y, radius);
+    },
+    engage(npcId: string): boolean {
+      /* 用本层自己数的钟:与 `tick` 喂给内核的是同一条时间线(不读墙上时钟,保持确定性)。 */
+      return sim.engage(npcId, clockMs);
     },
     stateHash(): string {
       return sim.stateHash();

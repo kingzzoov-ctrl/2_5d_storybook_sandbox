@@ -1283,6 +1283,11 @@ export interface WorldSaveHost {
   /** 离 `(x, y)` 最近、在 `radius`(含边界)以内的居民;只在 `npcWirePositions()` 非 null 时有意义。 */
   npcNearestWire?(x: number, y: number, radius: number): { id: string; x: number; y: number } | null;
   /**
+   * ★ WS-FND-251:玩家搭话成功,让这位居民原地站住(时长由内核的 `NPC_TALK_HOLD_MS` 定)。
+   * 没挂活 NPC / 不认得这个 id ⇒ `false`,什么都不改;方法缺席 = 这个世界的居民是静态表,本来就不会走开。
+   */
+  npcEngage?(npcId: string): boolean;
+  /**
    * 把玩家**登记进世界**(进场)。与 `applyPlayerMove` 是**一对**。
    *
    * ## 为什么它必须与移动转发同时存在(task-58 实测发现的第四条链路)

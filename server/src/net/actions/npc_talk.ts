@@ -251,5 +251,9 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     }),
     ...extra,
   };
+  /* ★ WS-FND-251:说话成功 ⇒ 让他站住,免得玩家读台词的几秒里对方走开(提示卡里的名字与眼前的人不在一处)。
+     只放在成功出口:上面任何一条拒绝都在这之前返回,所以被拒的搭话零副作用。
+     `?? null`:手搓的最小 ctx 不带 `host`,值是 `undefined`;口子缺席(静态表居民)同理视为「没人会走」。 */
+  (ctx.host ?? null)?.npcEngage?.(near.id);
   return { ok: true, kind: 'OK', effect };
 };

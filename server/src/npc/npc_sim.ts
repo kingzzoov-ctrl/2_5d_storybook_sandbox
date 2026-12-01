@@ -50,6 +50,11 @@ export const NPC_MIN_DWELL_MS = 4000;
 export const NPC_STICKINESS = 0.15;
 /** 决策间隔:每个 NPC 最多每 500ms 重新评分一次(决策会查库存、问端口,比步进贵)。 */
 export const NPC_THINK_MS = 500;
+/**
+ * 玩家搭话成功后,被搭话的居民原地站住多久(毫秒)。站住期间不决策、不挪步,需求照常衰减;
+ * 再次被搭话从**那一刻**重新计时(不叠加),所以无界连点也只会多站 8 秒。
+ */
+export const NPC_TALK_HOLD_MS = 8000;
 /** 目标等级 − NPC 等级 ≥ 此值,且血量低于下一条,就必须逃回镇子安全半径内。 */
 export const NPC_FLEE_LEVEL_GAP = 5;
 export const NPC_FLEE_HP_RATIO = 0.4;
@@ -408,6 +413,11 @@ export interface NpcSim {
   load(roomId: string, nowMs: number): NpcLoadReport;
   /** 推进一个 8Hz tick。`nowMs` 必须是调用方的单调时间,`rng` 是调用方注入的随机源。 */
   tick(nowMs: number, rng: () => number): void;
+  /**
+   * 玩家搭话成功:这位居民原地站住 `NPC_TALK_HOLD_MS`(从 `nowMs` 起算,再次搭话重新计时、不叠加)。
+   * 没有这个居民 ⇒ `false` 且什么都不改。
+   */
+  engage(npcId: string, nowMs: number): boolean;
   /** 把所有已加载 NPC 的进度写回(关服 / 换房前调用)。 */
   flush(nowMs: number): void;
   agentViews(): NpcAgentView[];
@@ -470,6 +480,8 @@ interface Agent {
   persistedX: number;
   persistedY: number;
   levelUpDirty: boolean;
+  /** 被玩家搭话后站住,直到这个时刻(毫秒,内核钟);0 = 没被搭话。 */
+  holdUntilMs: number;
   gone: boolean;
 }
 
@@ -664,7 +676,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort): NpcSi
       target: null, done: false,
       waitUntilMs: 0, stuckTicks: 0, stallTicks: 0, bestDist: Infinity, avoid: keep ? prev.avoid : [],
       mode: 'NEAR', lastSummaryMs: nowMs, workAccumMs: 0,
-      lastPersistMs: nowMs, persistedX: x, persistedY: y, levelUpDirty: false, gone: false,
+      lastPersistMs: nowMs, persistedX: x, persistedY: y, levelUpDirty: false, holdUntilMs: keep ? prev.holdUntilMs : 0, gone: false,
     };
   }
 
@@ -1188,6 +1200,9 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort): NpcSi
   function nearStep(a: Agent, nowMs: number, rng: () => number): void {
     stats.nearSteps++;
     decayNeeds(a, NPC_TICK_MS / 1000);
+    /* 被玩家搭话:站住到 `holdUntilMs`。只挡「决策」与「行动」,不挡上面的需求衰减 ——
+       站着说话不等于时间冻结,饿了照样饿;期满后带着原来的目标接着干。 */
+    if (nowMs < a.holdUntilMs) return;
     const sinceThink = nowMs - a.lastThinkMs;
     const interval = a.hp < NPC_FLEE_HP_RATIO ? NPC_THINK_MS : NPC_MIN_DWELL_MS;
     if (sinceThink >= NPC_THINK_MS && (a.done || sinceThink >= interval)) think(a, nowMs);
@@ -1300,6 +1315,15 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort): NpcSi
         if (!a.gone) maybePersist(a, nowMs);
       }
       if (agents.some((a) => a.gone)) agents = agents.filter((a) => !a.gone);
+    },
+
+    engage(npcId: string, nowMs: number): boolean {
+      if (!Number.isFinite(nowMs)) return false;
+      const a = agents.find((x) => x.npcId === npcId && !x.gone);
+      if (a === undefined) return false;
+      /* 赋值而不是取最大:再次搭话从**那一刻**重新计时,连点也只会多站 `NPC_TALK_HOLD_MS`。 */
+      a.holdUntilMs = nowMs + NPC_TALK_HOLD_MS;
+      return true;
     },
 
     flush(nowMs: number): void {

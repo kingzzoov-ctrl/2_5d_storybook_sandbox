@@ -929,6 +929,8 @@ export interface NpcLiveHook {
   tick(frame: number): void;
   wirePositions(): { id: string; x: number; y: number }[];
   nearestWire(x: number, y: number, radius: number): { id: string; x: number; y: number } | null;
+  /** 玩家搭话成功:这位居民站住(★ WS-FND-251);不认得 ⇒ `false`。 */
+  engage(npcId: string): boolean;
 }
 
 /** 一座祭坛(WS-FND-224):格坐标 + 它属于哪个群系(与 `BossDef.biome` 对得上才能召唤那个群系的 Boss)。 */
@@ -5883,6 +5885,11 @@ export class WorldSim {
   /** 离 `(x, y)` 最近、在 `radius`(含边界)以内的活 NPC;没挂 ⇒ `null`。对话判距用它。 */
   npcNearestWire(x: number, y: number, radius: number): { id: string; x: number; y: number } | null {
     return this.npcLive === null ? null : this.npcLive.nearestWire(x, y, radius);
+  }
+
+  /** 玩家搭话成功 ⇒ 让这位活 NPC 站住(★ WS-FND-251);没挂活 NPC ⇒ `false`。`NPC_TALK` 的成功出口调用。 */
+  npcEngage(npcId: string): boolean {
+    return this.npcLive === null ? false : this.npcLive.engage(npcId);
   }
 
   /** 玩家当前的**权威位置**(读 `physics.bodies`,不是派生视图)。 */
