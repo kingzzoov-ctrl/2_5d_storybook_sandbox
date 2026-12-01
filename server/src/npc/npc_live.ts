@@ -1,7 +1,7 @@
 /**
  * 活 NPC 适配器(第二波第一刀,WS-FND-221):把快脑内核(`npc_sim.ts`)接到世界的**最窄一层**。
  *
- * ## 世界口:五个读口 + 两个可选的采集口 + 两个可选的经济口
+ * ## 世界口:五个读口 + 两个可选的采集口 + 两个可选的经济口 + 三个可选的狩猎口
  * 内核对世界的全部认知是 `NpcWorldPort`(十一个方法)。居民会走动只需要五样东西:
  * 地图边长、镇心、镇半径、玩家位置、阻挡(WS-FND-221)。
  * ★ WS-FND-232 起,世界还可以再给两个**可选**的采集口(`resourceAt` / `harvestCell`):
@@ -10,8 +10,10 @@
  * ★ WS-FND-241 起,世界还可以再给两个**可选**的经济口(`recipes` / `foodValue`,表见 `resident_economy.ts`):
  * 各自独立 —— 给了 `recipes` ⇒ 居民会把库存里的料合成半成品 / 料理(内核扣料、加成品,守恒由内核保证);
  * 给了 `foodValue` ⇒ 饿了会吃库存里能吃的东西;不给 ⇒ 各自回答「没有配方」/「0」,与此前逐位相同。
- * 狩猎端口仍一律回答「没有」(找不到怪):采集那一类的资源会不会被采空,由世界的再生队列(WS-FND-229)兜住;
- * 狩猎还没有这样的兜底。
+ * ★ WS-FND-240 起,世界还可以再给三个**可选**的狩猎口(`mobsWithin` / `mobOf` / `slayMob`,目标选择、预订与胜负见 `hunt_scan.ts`):
+ * 三个都给 ⇒ 居民会去打怪,战利品经内核的 `receive` 进居民库存;少给任何一个 ⇒ 狩猎端口回答「没有」(找不到怪),
+ * 与此前逐位相同。采集那一类的资源会不会被采空,由世界的再生队列(WS-FND-229)兜住;怪被居民打死后由营地补员
+ * (45 秒后补一只)兜住,所以居民不会把一个营地打光。
  *
  * ## 谁来调、多久调一次
  * 调用方每个**快帧**(32Hz)调一次 `tick(frame)`;本层用 `mobs/host.ts#tickDueAtRate`
@@ -43,6 +45,7 @@ import { tickDueAtRate } from '../mobs/host.ts';
 import { dequantizePos, quantizePos } from '../../../shared/net/delta.ts';
 import type { NpcDef } from './defs.ts';
 import { createHarvestScanner, type HarvestRead, type HarvestReservation } from './harvest_scan.ts';
+import { createHuntScanner, type HuntRead, type HuntReservation } from './hunt_scan.ts';
 import type { ItemStack } from './livingworld_types.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, seedNpcsFromDefs,
@@ -56,12 +59,14 @@ export const NPC_LIVE_TICK_HZ = NPC_TICK_HZ;
  * 世界要提供的五个读口(`NpcWorldPort` 的子集),外加两个**可选**的采集口(WS-FND-232):
  * 两个都给 ⇒ 采集端口接通;少给任何一个 ⇒ 采集端口回答「没有」。
  * 再加两个**可选**的经济口(WS-FND-241):`recipes` / `foodValue` 各自独立,不给 ⇒ 回答「没有配方」/「0」。
- * 狩猎端口由本层固定回答「没有」。
+ * 再加三个**可选**的狩猎口(WS-FND-240):`mobsWithin` / `mobOf` / `slayMob` 三个都给 ⇒ 狩猎端口接通;
+ * 少给任何一个 ⇒ 狩猎端口回答「没有」(找不到怪、打不赢)。
  */
 export type NpcLiveWorld =
   & Pick<NpcWorldPort, 'mapSize' | 'townCenter' | 'townRadius' | 'players' | 'blocked'>
   & Partial<Pick<HarvestRead, 'resourceAt' | 'harvestCell'>>
-  & Partial<Pick<NpcWorldPort, 'recipes' | 'foodValue'>>;
+  & Partial<Pick<NpcWorldPort, 'recipes' | 'foodValue'>>
+  & Partial<Pick<HuntRead, 'mobsWithin' | 'mobOf' | 'slayMob'>>;
 
 export interface NpcLivePosition {
   id: string;
@@ -91,6 +96,8 @@ export interface NpcLive {
   inventoryOf(npcId: string): ItemStack[];
   /** 采集预订表的只读副本((y, x) 升序;没接采集口 ⇒ `[]`):判据用它证明「两位居民不挑同一格」。 */
   harvestReservations(): HarvestReservation[];
+  /** 狩猎预订表的只读副本(按 mobKey 升序;没接狩猎口 ⇒ `[]`):判据用它证明「两位居民不挑同一只」与到期点跟着内核的钟走。 */
+  huntReservations(): HuntReservation[];
 }
 
 /**
@@ -158,6 +165,13 @@ export function createNpcLive(
     })
     : null;
 
+  /* 狩猎口(WS-FND-240):世界三个都给才接通;少一个 ⇒ `hunter === null`,狩猎端口回答「没有」(与 240 之前逐位相同)。
+     玩家位置沿用五个读口里的 `players`:狩猎扫描器拿它避让「玩家身边的怪」。 */
+  const { mobsWithin, mobOf, slayMob } = world;
+  const hunter = mobsWithin !== undefined && mobOf !== undefined && slayMob !== undefined
+    ? createHuntScanner({ mobsWithin, mobOf, slayMob, players: () => world.players() })
+    : null;
+
   /**
    * 端口的 `nearestResource` 不带「谁在问」,预订表却要按人记 ⇒ 按问话点反查:内核查询时传的就是
    * 该居民此刻的 `(x, y)`(同一个数,逐位相等)。两位居民恰好站在同一个点时反查到的是名册里靠前的那位:
@@ -182,8 +196,14 @@ export function createNpcLive(
       return owner === null ? null : scanner.nearest(owner, x, y, maxDist, exclude ?? [], clockMs);
     },
     harvest: (resourceId) => (scanner === null ? null : scanner.harvest(resourceId)),
-    nearestMob: () => null,
-    hunt: () => ({ won: false, drops: [], xp: 0, hpLossRatio: 0 }),
+    /* 狩猎口与采集口同一条纪律:没接通 ⇒ 回答「没有」;问话点反查居民 id(理由见 `askerOf`)。 */
+    nearestMob: (x, y, maxDist, exclude) => {
+      if (hunter === null) return null;
+      const owner = askerOf(x, y);
+      return owner === null ? null : hunter.nearest(owner, x, y, maxDist, exclude, clockMs);
+    },
+    hunt: (mobKey, npcLevel, hpRatio) =>
+      (hunter === null ? { won: false, drops: [], xp: 0, hpLossRatio: 0 } : hunter.hunt(mobKey, npcLevel, hpRatio)),
     recipes: () => (world.recipes === undefined ? NO_RECIPES : world.recipes()),
     foodValue: (itemId) => (world.foodValue === undefined ? 0 : world.foodValue(itemId)),
   };
@@ -233,6 +253,9 @@ export function createNpcLive(
     },
     harvestReservations(): HarvestReservation[] {
       return scanner === null ? [] : scanner.reservations();
+    },
+    huntReservations(): HuntReservation[] {
+      return hunter === null ? [] : hunter.reservations();
     },
   };
 }

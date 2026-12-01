@@ -35,7 +35,7 @@
 | `server/src/gm/` | GM 页与 GM 服务 | npc | — | 2 / 222 | 0 | — | — |
 | `server/src/mobs/` | 怪:AOI、行为、营地、掉落、状态机、几何、宿主、刷怪、驯服、领地;入口 `behaviors.ts` / `host.ts` | events | bosses、combat、index、net、npc、sim | 10 / 4671 | 41 | V5 / G9 G11 G12 | H 地盘 |
 | `server/src/net/` | 房间 `room.ts`、WebSocket 服务 `ws_server.ts`、反作弊、Colyseus 房间与 schema、`actions/` | bosses、combat、db、index、mobs、npc、party、prank、systems、wiring、world | index、sim | 30 / 19565 | 126 | V3 | A 世界下行 |
-| `server/src/npc/` | 居民:定义、对话、AI、快脑 `npc_sim.ts`、成长、繁衍、采集扫描、居民经济、世界读写口 `npc_live.ts`、名册、活态世界类型与上限 | build、combat、db、mobs | db、gm、index、net、quests、sim | 12 / 4310 | 27 | V6 / G4 | N 快脑、B 繁衍 |
+| `server/src/npc/` | 居民:定义、对话、AI、快脑 `npc_sim.ts`、成长、繁衍、采集扫描、狩猎扫描 `hunt_scan.ts`、居民经济、世界读写口 `npc_live.ts`、名册、活态世界类型与上限 | build、combat、db、mobs | db、gm、index、net、quests、sim | 13 / 4540 | 28 | V6 / G4 | N 快脑、B 繁衍 |
 | `server/src/party/` | 派对:模式、计分、动作 | coop、prank | index、net、sim、social | 3 / 2152 | 14 | G10 | — |
 | `server/src/physics/` | 携带与刚体世界 | world | sim | 2 / 2201 | 9 | G11 | — |
 | `server/src/prank/` | 整蛊:动作、免疫、玩具 | — | net、party | 3 / 1132 | 5 | G10 | — |

@@ -547,6 +547,8 @@ import { skillWarnGeoms } from '../bosses/phases.ts';
    `WarnShape` 是 `mobs/geometry.ts` 的五值词表(POINTER 是其中一个),`TelegraphShape`
    是 wire 的五值数字表(0..4);两侧都**不在这里重抄数字**。 */
 import { WarnShape, type WarnGeom } from '../mobs/geometry.ts';
+import type { HuntMobView } from '../npc/hunt_scan.ts';
+import type { ItemStack as NpcItemStack } from '../npc/livingworld_types.ts';
 import type { NpcRecipe } from '../npc/npc_sim.ts';
 import { RESIDENT_RECIPES, residentFoodValue } from '../npc/resident_economy.ts';
 
@@ -5766,11 +5768,21 @@ export class WorldSim {
 
   /**
    * 给活 NPC 的**世界口**:五个读口,外加两个**可选**的采集口(★ WS-FND-232)与两个**可选**的经济口
-   * (★ WS-FND-241:`recipes` / `foodValue`,静态表,见 `npc/resident_economy.ts`);狩猎口仍不给 ——
-   * 居民碰不到怪、背包与地面掉落物(见 `npc/npc_live.ts`),碰得到的只有「原生自然资源」这一类;
+   * (★ WS-FND-241:`recipes` / `foodValue`,静态表,见 `npc/resident_economy.ts`),再加三个**可选**的狩猎口
+   * (★ WS-FND-240:`mobsWithin` / `mobOf` / `slayMob`,目标选择与胜负见 `npc/hunt_scan.ts`)。
+   * 居民碰不到背包与地面掉落物(见 `npc/npc_live.ts`),碰得到的是「原生自然资源」与「活着的怪」两类;
    * 合成与进食只动居民自己的库存。
    * 阻挡 = 世界外 / 深水 / 实心物件 / 不属于任何分区(海);草丛、花这类可踩过去的物件不挡
    * (与开了碰撞的世界里怪的 `probe` 同一口径)。
+   *
+   * ## 狩猎口(三个都给居民才会去打怪;`npc_live.ts` 少一个就回答「没有」)
+   * - `mobsWithin(x, y, maxDist)`:以 (x, y) 为心、`maxDist`(含边界)以内**活着**的怪,读宿主的运行时,
+   *   等级 / 行为 / 经验取自怪定义;坐标是世界口径(格心);
+   * - `mobOf(id)`:同上口径的单只视图,死了 / 没有 ⇒ `null`;
+   * - `slayMob(id)`:居民打赢后摘怪的**唯一**出口。**不走** `damageMob` / `settleKill`:那条路会给玩家发经验、
+   *   在地上落战利品、记击杀账 —— 居民打怪与玩家无关。这里只把怪置死并登记待收(`deadMobs`,与 `damageMob`
+   *   同一张表、同一个收尸流程,营地 45 秒后补员),战利品按与玩家击杀**同一张表**(`rollMobDrops`)掷出后
+   *   交给调用方放进居民库存;已死 / 不存在 ⇒ `null`(同一只怪不会被摘两次、也不会出两次货)。
    *
    * ## 采集口(两个都可选:世界没给 ⇒ 居民什么也不采,与 WS-FND-221 的行为逐位相同)
    * - `resourceAt(x, y)`:这一格上**原生**物件的 obj id;空格、玩家或居民造的物件一律 0
@@ -5789,7 +5801,14 @@ export class WorldSim {
     harvestCell?(x: number, y: number): { ok: true; objId: number } | { ok: false; reason?: string };
     recipes?(): readonly NpcRecipe[];
     foodValue?(itemId: number): number;
+    mobsWithin?(x: number, y: number, maxDist: number): readonly HuntMobView[];
+    mobOf?(mobId: string): HuntMobView | null;
+    slayMob?(mobId: string): { drops: NpcItemStack[]; exp: number } | null;
   } {
+    /* 怪的只读视图:读宿主运行时,等级 / 行为 / 经验取自怪定义(`rt.def`);坐标是世界口径(格心)。 */
+    const viewOf = (rt: { id: string; x: number; y: number; def: { level: number; behavior: HuntMobView['behavior']; exp: number } }): HuntMobView => ({
+      mobId: rt.id, x: rt.x, y: rt.y, level: rt.def.level, behavior: rt.def.behavior, exp: rt.def.exp,
+    });
     return {
       mapSize: () => this.sizeCells,
       townCenter: () => this.townCenterPos ?? { x: (this.sizeCells / 2) | 0, y: (this.sizeCells / 2) | 0 },
@@ -5825,6 +5844,34 @@ export class WorldSim {
          守恒由内核保证;表的取舍见 `npc/resident_economy.ts`。 */
       recipes: () => RESIDENT_RECIPES,
       foodValue: (itemId) => residentFoodValue(itemId),
+      /* 狩猎口(WS-FND-240):`runtimes()` 已按实例 id 升序,遍历顺序与世界状态无关,同一份世界两次问答案一致。 */
+      mobsWithin: (x, y, maxDist) => {
+        const out: HuntMobView[] = [];
+        for (const rt of this.mobHost.runtimes()) {
+          if (!rt.alive) continue;
+          if (Math.hypot(rt.x - x, rt.y - y) <= maxDist) out.push(viewOf(rt));
+        }
+        return out;
+      },
+      mobOf: (mobId) => {
+        const rt = this.mobHost.runtimeOf(mobId);
+        return rt !== null && rt.alive ? viewOf(rt) : null;
+      },
+      /* 居民打赢后摘怪的唯一出口,理由见本方法 docblock「狩猎口」:不走 `damageMob` / `settleKill`。
+         置死 + 登记 `deadMobs` 与 `damageMob` 的致死分支同一对动作,之后收尸、营地补员走既有流程。 */
+      slayMob: (mobId) => {
+        const rt = this.mobHost.runtimeOf(mobId);
+        if (rt === null || !rt.alive) return null;
+        const def = mobDefOf(mobId);
+        if (def === undefined) return null;
+        rt.hp = 0;
+        rt.alive = false;
+        this.deadMobs.set(mobId, this.frameCount);
+        const drops: NpcItemStack[] = rollMobDrops(def.id, this.worldSeed, mobId)
+          .filter((d) => d.count > 0)
+          .map((d) => ({ itemId: d.itemId, count: d.count }));
+        return { drops, exp: def.exp };
+      },
     };
   }
 
