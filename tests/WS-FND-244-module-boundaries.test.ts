@@ -171,7 +171,7 @@ const SERVER_EDGES: Record<string, readonly string[]> = {
   coop: ['combat'],
   db: ['npc', 'world'],
   gm: ['npc'],
-  index: ['db', 'mobs', 'net', 'npc', 'party', 'quests', 'sim'],
+  index: ['alchemy', 'db', 'mobs', 'net', 'npc', 'party', 'quests', 'sim'],
   mobs: ['events'],
   net: ['bosses', 'combat', 'db', 'index', 'mobs', 'npc', 'party', 'prank', 'systems', 'wiring', 'world'],
   npc: ['build', 'combat', 'db', 'mobs'],

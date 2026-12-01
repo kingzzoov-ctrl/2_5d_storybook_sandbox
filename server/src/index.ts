@@ -131,7 +131,10 @@ import type { DbLike } from './db/repo.ts';
    (`memory_db` 由测试直接 new,`driver` 亦然)⇒ 生产跑起来永远纯内存
    ⇒ 与「读档恢复」直接冲突(没有库就没有档)。
    ⇒ 见 `AssembleDeps.dbPath` 与 `resolveDb`。 */
-import { openNodeSqlite } from './db/driver.sqlite.ts';
+import { openNodeSqlite, SqliteDb } from './db/driver.sqlite.ts';
+/* ★ WS-FND-252:炼金服务的生产装配(配方库落 SQLite + LLM 走环境变量)。依赖方向 `index → alchemy`,
+   alchemy 自己不 import `db/`:连接以结构类型传进去。 */
+import { alchemySummary, assembleAlchemy } from './alchemy/assembly.ts';
 import type { Clock } from './net/anticheat.ts';
 /* ★ owner 裁定 2026-11-20(自动存档):默认文件库**先建目录再开库** ——
    `node:sqlite` 的 `DatabaseSync(path)` 不会替调用方建父目录,而默认路径
@@ -218,6 +221,11 @@ export interface AssembleDeps {
    * 不许被环境变量静默推翻(与 `db: null` 的负对照同一纪律)。
    */
   memory?: boolean;
+  /**
+   * ★ WS-FND-252:炼金 LLM 的环境变量(`ALCHEMY_LLM_BASE_URL` / `ALCHEMY_LLM_MODEL` / `ALCHEMY_LLM_API_KEY`,可选 `ALCHEMY_LLM_TIMEOUT_MS`)。
+   * 缺省读 `process.env`;测试传字面量,免得环境里碰巧有这些变量时套件去外呼。三个必需项缺任一 ⇒ Stub(确定性降级,不外呼)。
+   */
+  alchemyEnv?: Readonly<Record<string, string | undefined>>;
   /** 世界边长(格),直接透传给 `WorldSim`。 */
   sizeCells?: number;
   /** 模拟随机流;注入后同种子完全可复现(测试用)。 */
@@ -424,6 +432,13 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
     const r = ow.region[y * ow.size + x]!;
     return r === REGION_SEA ? null : REGION_DEFS[r]!.id;
   };
+  /* ★ WS-FND-252:炼金服务的生产装配。此前 `WorldSim` 缺省是内存配方库 + Stub,「首次合成之后路线固定」只在进程内成立。
+     手里的库是 `SqliteDb` ⇒ 配方落进同一条连接(同一个文件、同一个事务域;`:memory:` 下另开连接会是另一个库);
+     注入的 `MemoryDb` / `null`(内存模式)没有底层连接 ⇒ 内存配方库,与接线前逐位相同。装配本身零副作用(不建表)。 */
+  const alchemy = assembleAlchemy({
+    conn: archiveDb instanceof SqliteDb ? archiveDb.connection() : null,
+    env: deps.alchemyEnv ?? process.env,
+  }).service;
   const sim = new WorldSim({
     /* 键**总是出现**(与房间侧 rtOpts 同一纪律:不靠条件展开省键)。 */
     sizeCells: ow === null ? deps.sizeCells : WORLD_SIZE,
@@ -466,6 +481,8 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
     seed: deps.worldSeed,
     /* ★ D-06:归档口。`null` = 没有库 ⇒ 重置回 `archiveError`(如实)。 */
     archiveSink,
+    /* ★ WS-FND-252:炼金服务(配方库落盘 + 真 LLM 客户端),见上面 `assembleAlchemy` 的注释。 */
+    alchemy,
   } as ConstructorParameters<typeof WorldSim>[0]);
   /* ★ WS-FND-164(B1 审计 P0):**库里有本房间的世界 ⇒ 读回来**,不按 seed 重生成。
    *
@@ -774,6 +791,8 @@ export function createServer(deps: AssembleDeps = {}): AssembledServer {
       ? 'null(内存模式:不落盘,退出即丢)'
       : '已开库(周期/离场/销毁/重置自动存档生效)'}`,
     `  运行时字段 worldSaveHost:${assembled.runtime.worldSaveHost === null ? 'null(异常)' : '非 null'}`,
+    /* ★ WS-FND-252:配方库落在哪、LLM 是网关还是 Stub —— 一眼看出「路线固定」跨不跨重启(不含 key)。 */
+    alchemySummary(assembled.runtime.db instanceof SqliteDb, deps.alchemyEnv ?? process.env),
   ].join('\n');
 
   return { assembled, rooms, summary };
