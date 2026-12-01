@@ -1,0 +1,112 @@
+# 模块地图(MODULES)
+
+> 这份文件回答三个问题:**每个目录管什么、依赖谁、改它要动哪些车道与套件**。
+> 目录与依赖边由 `tests/WS-FND-244-module-boundaries.test.ts` 钉死:新增目录、新增跨目录依赖、
+> 新增环,都会让它变红,**要在同一提交里更新本文件与判据里的边表**(见 §6)。
+> 一个功能 / 一个系统 = 一个目录;按目录推进,不再往 `world_sim.ts` / `room.ts` / `boot.ts` 里塞。
+
+起算点:`42b8efa`(2026-12-01)。表里的文件数 / 行数 / 套件数是当时的实测,会漂移,**只供导航,不是判据**;
+判据只钉「目录集合」与「目录 → 目录的依赖边」。
+
+## 1 口径(与 244 完全一致)
+
+- 只数**相对导入**(`import`、`import type`、`export … from`、副作用 `import '…'`、动态 `import('…')`、多行 import),**先去掉注释再扫**。
+- 按「目录 → 目录」聚合,只看每个根的第一层;`server/src/net/actions/` 算 `net`,不是独立模块。
+- 根目录文件(`server/src/index.ts`、`client/src/main.ts` 等)当作按文件名命名的节点,见 §3。
+- `shared/contracts/` 只有 `FREEZE.md`,不含 `.ts`,不算模块。
+- 套件数 = `tests/*.test.ts` 里**出现该目录路径文本**的文件数,复现命令:
+  `grep -lF 'server/src/combat/' tests/*.test.ts | wc -l`(把路径换成要查的目录)。
+
+## 2 目录表
+
+「依赖谁 / 被谁依赖」只列**同一个根内**的目录(判据钉的就是这些边);所有 server / client 目录都可以依赖 `shared`,
+`shared` 不得依赖别的根。`V / G` 与 `车道` 两列是人工维护的导航(对应 `GAME-VISION.md` §1、§2.2、§5.1),**不是判据**,没有归属写 `—`。
+
+| 目录 | 职责 / 公开入口 | 依赖谁 | 被谁依赖 | 文件 / 行 | 套件数 | V / G | 车道 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `server/src/alchemy/` | AI 炼金:属性、配方缓存(`recipe_hash`)、降级、门禁、提示词、像素图标;入口 `index.ts` | — | sim、systems | 7 / 3639 | 4 | 炼金,见 `ALCHEMY-GAPS.md` | — |
+| `server/src/bosses/` | Boss 运行时、阶段、破防、团本;入口 `runtime.ts` | mobs | net、sim | 4 / 1710 | 9 | V7 | — |
+| `server/src/build/` | 建造:网格、自动贴边、蓝图、房间判定、接线视图 | world | npc、sim | 5 / 2495 | 10 | V7 | — |
+| `server/src/combat/` | 武器、伤害、血量、复活、成长、料理、直播气泡、接线账本;入口 `weapons.ts` | mobs | coop、net、npc、rooms、sim | 8 / 5950 | 33 | V7 | — |
+| `server/src/content/` | 内容基线 `content.baseline.json`、握手、注册表 | — | — | 3 / 1235 | 10 | — | — |
+| `server/src/coop/` | 合作急单:订单与动作 | combat | party、sim、social | 2 / 1488 | 11 | V7 | — |
+| `server/src/db/` | 仓储 `repo.ts`、SQLite 驱动、内存库、居民世界 schema 与两种存储、SQL 模式文件 | npc、world | index、net、npc、sim | 6 / 5775 | 44 | V3 | D 持久化 |
+| `server/src/events/` | 事件总线 `bus.ts` | — | mobs、quests、sim | 1 / 414 | 2 | V7 | — |
+| `server/src/gm/` | GM 页与 GM 服务 | npc | — | 2 / 222 | 0 | — | — |
+| `server/src/mobs/` | 怪:AOI、行为、营地、掉落、状态机、几何、宿主、刷怪、驯服、领地;入口 `behaviors.ts` / `host.ts` | events | bosses、combat、index、net、npc、sim | 10 / 4671 | 41 | V5 / G9 G11 G12 | H 地盘 |
+| `server/src/net/` | 房间 `room.ts`、WebSocket 服务 `ws_server.ts`、反作弊、Colyseus 房间与 schema、`actions/` | bosses、combat、db、index、mobs、npc、party、prank、systems、wiring、world | index、sim | 30 / 19565 | 126 | V3 | A 世界下行 |
+| `server/src/npc/` | 居民:定义、对话、AI、快脑 `npc_sim.ts`、成长、繁衍、采集扫描、居民经济、世界读写口 `npc_live.ts`、名册、活态世界类型与上限 | build、combat、db、mobs | db、gm、index、net、quests、sim | 12 / 4310 | 27 | V6 / G4 | N 快脑、B 繁衍 |
+| `server/src/party/` | 派对:模式、计分、动作 | coop、prank | index、net、sim、social | 3 / 2152 | 14 | G10 | — |
+| `server/src/physics/` | 携带与刚体世界 | world | sim | 2 / 2201 | 9 | G11 | — |
+| `server/src/prank/` | 整蛊:动作、免疫、玩具 | — | net、party | 3 / 1132 | 5 | G10 | — |
+| `server/src/quests/` | 主线状态机 `mainline.ts`、主线接线、估值、动态悬赏 | events、npc | index、sim | 4 / 1570 | 5 | V7 | Q 估值托管 |
+| `server/src/rooms/` | 房间效果 `effects.ts` | combat、systems | sim | 1 / 493 | 7 | — | — |
+| `server/src/sim/` | 世界模拟总装 `world_sim.ts`(全仓最大),世界债务、演示 | alchemy、bosses、build、combat、coop、db、events、mobs、net、npc、party、physics、quests、rooms、social、systems、wiring、world | index | 4 / 13502 | 97 | V3 V5 V6 V7 | — |
+| `server/src/social/` | 挂机(AFK)判定 | coop、party | sim | 1 / 570 | 5 | — | — |
+| `server/src/systems/` | 炼金台、仓库、温室、幂等、进料、牧场、接线系统 | alchemy | net、rooms、sim | 7 / 2302 | 9 | 炼金 | — |
+| `server/src/wiring/` | 接线:组件、图、物流 | — | net、sim | 3 / 2851 | 20 | — | — |
+| `server/src/world/` | 世界存档、块 `chunk.ts`、流体、网格、视野 | — | build、db、net、physics、sim | 5 / 4851 | 24 | V2 V3 | E 地形设计 |
+| `client/src/net/` | 会话 `session.ts`、状态库、预测、输入、摇杆、块存储、行动绑定、攻击与通知反馈 | stage | main、three、ui | 19 / 5536 | 42 | V3 V7 | T 触屏 |
+| `client/src/stage/` | 舞台:地形几何与顶点色、精灵、昼夜、相机、地面物、NPC 滑动、粒子、屋顶透明 | — | main、net、three、ui | 24 / 7541 | 28 | V4 / G2 G7 | V 视觉 |
+| `client/src/three/` | Three.js 装配 `boot.ts`(全客户端最大)、接触阴影、精灵特效层、批绘制、界面绑定、音频输出 | audio、net、stage、ui、wiring_ledger | main | 10 / 6813 | 25 | V4 / G7 | V 视觉 |
+| `client/src/ui/` | DOM 界面:HUD、合成面板、背包、触屏动作条、Boss 血条、NPC 面板、派对面板 | audio、net、stage | main、three | 23 / 6928 | 21 | V7 / G10 | T 触屏 |
+| `shared/constants/` | 内容常量:物品 `items.ts`、怪、Boss、料理、染料、起始背包(**冻结层**) | — | client、server 的大部分目录 | 6 / 1468 | 73 | — | — |
+| `shared/net/` | 下行增量 `delta.ts` 与地形块 `terrain.ts`(**冻结层**) | — | client 的 main、net、three;server 的 net、npc | 2 / 1784 | 42 | V3 | A 世界下行 |
+| `shared/testing/` | 套件共用夹具 `harness.ts` | — | 只被 `tests/` 引用 | 1 / 199 | 246 | — | — |
+| `shared/types/` | 线协议与实体类型(**冻结层**,叶子:不依赖任何目录) | — | client、server 几乎全部目录 | 7 / 1517 | 98 | — | — |
+| `shared/world/` | 世界设计与程序化:设计图 `design.ts`、主世界 `overworld.ts`、地标、噪声、可通行、镇子(**冻结层**) | — | client 的 stage;server 的 index、mobs、npc、physics、quests、sim | 6 / 2891 | 23 | V2 | E 地形设计 |
+
+`shared` 内部只有三条边:`constants → types`、`net → types`、`world → types`。
+
+## 3 根目录文件
+
+这几个文件不在任何目录里,判据把它们当按文件名命名的节点:
+
+- `server/src/index.ts`:服务端入口,装配 db、mobs、net、npc、party、quests、sim。**只有根文件能 import `sim`**。
+- `server/src/invariants.ts`:不依赖任何目录,也没人依赖它。
+- `client/src/main.ts`:客户端入口,装配 net、stage、three、ui。
+- `client/src/audio.ts`、`client/src/wiring_ledger.ts`:被 three(audio 还被 ui)引用的叶子文件。
+
+## 4 硬规则(244 已钉)
+
+1. **三个根之间**:`shared` 不依赖 `server` / `client`;`client` 与 `server` 只依赖 `shared`,彼此不依赖。
+2. **服务端分层**:只有 `sim` 与根文件(`index.ts`、`invariants.ts`)能 import `net`;只有根文件能 import `sim`。
+   也就是说,玩法目录(combat、mobs、npc……)**不许**反过来依赖网络层或总装层。
+3. **客户端分层**:`stage` 不依赖 client 的其它目录;`net` 不依赖 `ui` / `three`;`ui` 不依赖 `three`。
+4. **边表快照**:服务端与客户端各有一张「目录 → 依赖目录」字面量表,与扫描结果必须逐项相等(多一条或少一条都红)。
+5. **环快照**:互相依赖的目录集合也是字面量,新增环 ⇒ 红。
+
+## 5 已知债(如实登记,不是已解决)
+
+**两处环**(判据把它们当前状态钉成字面量,拆掉后要同一提交里删表项):
+
+- `db ↔ npc`:`server/src/db/livingworld_sqlite_store.ts:66`、`db/livingworld_memory_store.ts:27` 引用 `../npc/livingworld_types.ts`;
+  `server/src/npc/npc_live.ts:41` 引用 `../db/livingworld_memory_store.ts`。
+  拆法:把 `livingworld_types.ts` 里存储接口用到的类型挪到不依赖任何一边的位置,或让 `npc_live` 只收接口不 import 具体存储。
+- `index → net → index → sim`(`index / net / sim` 三者成环):`server/src/net/room.colyseus.ts:31` 反向引用根文件 `index.ts`。
+  拆法:把它要的东西改成由 `index.ts` 构造时传入。
+
+**三个巨型文件**(都在「按目录推进」之外,是最大的耦合点):
+
+| 文件 | 行数 | 读它源码文本做判据的套件 |
+| :--- | :--- | :--- |
+| `server/src/sim/world_sim.ts` | 12563 | 27 |
+| `server/src/net/room.ts` | 7108 | 27 |
+| `client/src/three/boot.ts` | 3898 | 9 |
+
+读源码文本的判据(正则抓函数体、钉调用点个数)会因为文件被拆而失效,**拆之前要先列清单给用户确认**,不能边拆边改期望。
+`ws_server.ts` 10 个、`main.ts` 9 个、`session.ts` 12 个套件也读源码文本,同理。
+建议的拆分顺序(**尚未动手,需用户拍板**):Boss 结算 → 居民经济 → 炼金,各自先抽成 `world_sim.ts` 之外的纯函数模块,再改调用点。
+
+## 6 操作规程
+
+**新增一个目录**:先写判据(新目录的职责对应的行为测试),再建目录;同一提交里
+① 在 §2 补一行(目录名放在反引号里、以 `/` 结尾,第一列格式照抄已有行);
+② 如果它有跨目录 import,在 `tests/WS-FND-244-module-boundaries.test.ts` 的边表里补对应项(依赖它的目录也要补)。
+
+**新增一条跨目录依赖**:判据会红并指出是哪个文件的哪条 import。先问一句「这条依赖方向对不对」(§4 的分层规则),
+对 ⇒ 在同一提交里改边表并更新 §2 的「依赖谁 / 被谁依赖」;不对 ⇒ 改代码,**不许放宽判据**。
+
+**删掉或改名一个目录**:同一提交里删(改)§2 的行与边表里的项,否则 FND244-9 与边表判据会红。
+
+**复现**:`npx tsx tests/WS-FND-244-module-boundaries.test.ts`(只读源码文本,不起服务,几秒内跑完)。
