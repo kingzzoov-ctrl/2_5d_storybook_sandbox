@@ -132,6 +132,7 @@ import type { DbLike } from './db/repo.ts';
    ⇒ 与「读档恢复」直接冲突(没有库就没有档)。
    ⇒ 见 `AssembleDeps.dbPath` 与 `resolveDb`。 */
 import { openNodeSqlite, SqliteDb } from './db/driver.sqlite.ts';
+import { createLazyLivingWorldStore } from './db/livingworld_lazy_store.ts';
 /* ★ WS-FND-252:炼金服务的生产装配(配方库落 SQLite + LLM 走环境变量)。依赖方向 `index → alchemy`,
    alchemy 自己不 import `db/`:连接以结构类型传进去。 */
 import { alchemySummary, assembleAlchemy } from './alchemy/assembly.ts';
@@ -536,9 +537,31 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
      由 `tick()` 每快帧喂一次(内部量化成 8Hz);位置经 `npcWirePositions()` 进下行与对话判距。
      只接主世界:设计图 / 空世界的居民仍是静态表(判据 FND222-4 钉着)。
      种子 = 世界种子异或一个常量:居民的随机流与怪的随机流互不相关,同种子仍可复现。
-     ⚠️ 居民的位置不进存档:进程重启后回到名册出生点;世界重置(`rebuildWorld`)不动他们。 */
+     ★ WS-FND-255:手里的库是 `SqliteDb` ⇒ 居民的行与库存落进**同一个档案库**(惰性居民库 `db/livingworld_lazy_store.ts`:
+       装配本身零副作用,第一次写居民才就地建七张表并登记 v7,所以 156 / 165 / 168 钉的库表数不受影响),
+       重启后位置 / 等级 / 经验 / 库存接着用;注入的 `MemoryDb` / `null`(没有底层连接)⇒ 内存居民,
+       与接线前逐位相同(进程重启后回到名册出生点)。世界重置(`rebuildWorld`)不动他们。
+     ⚠️ 居民存档与世界存档**各走各的钟**:居民采集会真的拆世界格子,库存每次入账即时落居民库,而世界存档按自己的节奏落盘。
+       进程被杀(没走 `close()` 的那次存档)后,世界回到上一次存档、居民库存不回滚 ⇒ 存档之后被采走的资源格会重新长出来,
+       而居民已经收进库存的东西还在(2026-12-02 实测:崩溃序列下 55 格长回、居民多留 73 件;正常关服序列两边一致)。
+       落库只改变了这件事的形态(接线之前是居民库存整体丢失),没有消掉它。
+     ⚠️ 启动期居民库不可用(只读 / 损坏 / 迁移漂移 / I/O 错)⇒ 不拖垮装配:降级为内存居民并 `console.warn` 如实说明
+       (这一轮居民不落盘;库修好后下次启动自然恢复)。运行期的库故障由 `createNpcLive` 的 tick 自己兜(见它的头注释)。 */
   if (ow !== null) {
-    sim.attachNpcLive(createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, (sim.worldSeed ^ 0x6e7063) >>> 0));
+    const npcSeed = (sim.worldSeed ^ 0x6e7063) >>> 0;
+    let live: ReturnType<typeof createNpcLive>;
+    if (archiveDb instanceof SqliteDb) {
+      const lazyStore = createLazyLivingWorldStore(archiveDb, () => deps.clock?.nowMs() ?? Date.now());
+      try {
+        live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed, lazyStore);
+      } catch (e) {
+        console.warn(`[index] 居民库不可用,居民降级为内存存档(本次启动不落盘):${e instanceof Error ? e.message : String(e)}`);
+        live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed);
+      }
+    } else {
+      live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed);
+    }
+    sim.attachNpcLive(live);
   }
   return sim;
 }

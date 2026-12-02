@@ -35,9 +35,20 @@
  * 1/1024 定点格上:服务端判距读的数与客户端解码出的数逐位相同,2.5 格的边界两端不会差半个量化格)。
  * 下行和对话判距只许用线上这一对,两端才在同一个半径上:提示能说话、按下去不被拒。
  *
- * ## 存储
- * 本刀用内存参考实现(`createMemoryLivingWorldStore`):居民的位置进程内续跑,重启后从名册重来。
- * 接 SQLite 周期存档是后面单独的一刀。
+ * ## 存储(WS-FND-255)
+ * 第五个参数 `store` 是**可选**的居民库:
+ * - 不给 ⇒ 内存参考实现(`createMemoryLivingWorldStore`),进程内续跑、重启后从名册重来,与存档接线之前逐位相同
+ *   (连「库抛错就从 `tick` 冒出去」的行为也不变:内存库没有 I/O,抛出来的只会是真 bug,不该被吞);
+ * - 给了(装配层在手里的库是 `SqliteDb` 时给 `db/livingworld_lazy_store.ts` 的惰性居民库)⇒ 居民的行与库存落进同一个档案库,
+ *   重启后位置 / 等级 / 经验 / 库存接着用。播种幂等(已有行不覆盖、不重发物资),所以重开不会把居民打回出生点。
+ *   快脑写进库的脑状态里只有位置与需求、**没有绝对时间**,所以本层的钟每次进程启动从 0 数起也不会把居民卡住。
+ * 写回节奏仍由内核的节流常量定(`NPC_PERSIST_*`),本层不另加写。
+ *
+ * ## 库出错时(只对注入的持久库生效)
+ * `world_sim.ts` 的 `tick()` 外面没有 try/catch,库的一次 I/O 错误若从这里冒出去就会拖垮整个世界帧。所以持久库路径上
+ * `tick` 捕获存储抛出的错误:居民**冻结在最后一次成功读数上**(位置缓存不动),计一次失败、记下原因,
+ * 之后每 `NPC_STORE_RETRY_TICKS` 拍重试一次(退避,不逐拍砸库),重试成功即恢复并接着走。读 `storeHealth()` 看现状;
+ * 进入 / 退出故障态各 `console.warn` 一行,不会逐拍刷屏。启动期(构造里播种)的错误**不吞**,原样抛给装配层去降级。
  */
 
 import { createMemoryLivingWorldStore } from '../db/livingworld_memory_store.ts';
@@ -46,7 +57,7 @@ import { dequantizePos, quantizePos } from '../../../shared/net/delta.ts';
 import type { NpcDef } from './defs.ts';
 import { createHarvestScanner, type HarvestRead, type HarvestReservation } from './harvest_scan.ts';
 import { createHuntScanner, type HuntRead, type HuntReservation } from './hunt_scan.ts';
-import type { ItemStack } from './livingworld_types.ts';
+import type { ItemStack, LivingWorldStore } from './livingworld_types.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, seedNpcsFromDefs,
   type NpcRecipe, type NpcSimStats, type NpcWorldPort,
@@ -54,6 +65,22 @@ import {
 
 /** 快脑的运行频率(Hz);与内核的 `NPC_TICK_HZ` 同值,在这里再导出一份是因为调用方只认本模块。 */
 export const NPC_LIVE_TICK_HZ = NPC_TICK_HZ;
+
+/**
+ * 持久库故障态下,每隔多少个**到点的拍**重试一次(WS-FND-255)。8 拍 = 1 秒(内核 8Hz):
+ * 库好了最多 1 秒就接着走;库一直坏时每秒只多试一次,不逐拍砸一个已经在报错的库。
+ */
+export const NPC_STORE_RETRY_TICKS = 8;
+
+/** 居民库的健康读数(只对注入的持久库有意义;内存库恒为 `{ failing: false, failures: 0, lastError: null }`)。 */
+export interface NpcStoreHealth {
+  /** 此刻是否处在故障态(居民冻结在最后一次好读数上,按 `NPC_STORE_RETRY_TICKS` 重试)。 */
+  failing: boolean;
+  /** 累计失败的拍数(只增不减;重试成功不清零,运维要看「出过几次」)。 */
+  failures: number;
+  /** 最近一次失败的原因文本;从没失败过 ⇒ `null`。 */
+  lastError: string | null;
+}
 
 /**
  * 世界要提供的五个读口(`NpcWorldPort` 的子集),外加两个**可选**的采集口(WS-FND-232):
@@ -93,9 +120,11 @@ export interface NpcLive {
   stats(): NpcSimStats;
   /**
    * 某位居民的库存(★ WS-FND-232 只读口):按 itemId 升序的副本,没有这个居民 / 空库存 ⇒ `[]`。
-   * 居民库存目前是内存库,进程重启即清空(存档接线是后面单独的一刀);判据与观测靠它对账。
+   * 库存跟着居民库走(WS-FND-255):注入了持久库 ⇒ 重启后仍在;没注入(内存库)⇒ 进程重启即清空。判据与观测靠它对账。
    */
   inventoryOf(npcId: string): ItemStack[];
+  /** 居民库的健康读数(WS-FND-255):内存库恒为健康;持久库出过错时看这里的失败计数与原因。 */
+  storeHealth(): NpcStoreHealth;
   /** 采集预订表的只读副本((y, x) 升序;没接采集口 ⇒ `[]`):判据用它证明「两位居民不挑同一格」。 */
   harvestReservations(): HarvestReservation[];
   /** 狩猎预订表的只读副本(按 mobKey 升序;没接狩猎口 ⇒ `[]`):判据用它证明「两位居民不挑同一只」与到期点跟着内核的钟走。 */
@@ -147,8 +176,19 @@ export function createNpcLive(
   defs: readonly NpcDef[],
   roomId: string,
   seed: number,
+  persistentStore?: LivingWorldStore,
 ): NpcLive {
-  const store = createMemoryLivingWorldStore();
+  /* 给了持久库才走「库出错不拖垮 tick」的兜底;不给 ⇒ 内存库,tick 的行为与存档接线之前逐位相同(见头注释「存储」)。 */
+  const persistent = persistentStore !== undefined;
+  const base = persistentStore ?? createMemoryLivingWorldStore();
+  /* 名册视图:内核 `load` 用 `listNpcs(room)` 取「这个房间的全部居民」,而持久库里可能躺着名册已经拿掉的人
+     (改名册 / 回滚了代码)。放着不管,他们会作为看不见的幽灵继续走、继续拆世界格子、把东西装进库存;
+     所以内核只看得到名册里的人。库里的行不删不改(名册改回来就接着用)。内存库里本来只有名册里的人,这一层是恒等。 */
+  const roster = new Set(defs.map((d) => d.id));
+  const store: LivingWorldStore = {
+    ...base,
+    listNpcs: (room, stage) => base.listNpcs(room, stage).filter((r) => roster.has(r.npcId)),
+  };
   const rng = rngOf(seed);
   seedNpcsFromDefs(store, defs, roomId, rng, () => []);
 
@@ -225,12 +265,45 @@ export function createNpcLive(
   };
   refresh();
 
+  /* 持久库的故障态(只在注入了持久库时才会被改动;内存库路径永远是初值)。 */
+  const health: NpcStoreHealth = { failing: false, failures: 0, lastError: null };
+  /** 故障态下还要跳过几个到点的拍才重试一次。 */
+  let retrySkip = 0;
+
+  /** 跑一个内核拍并刷新位置缓存。持久库路径上,拍内任何一次库读写抛错都会从这里冒出去(由 `tick` 兜)。 */
+  const step = (): void => {
+    sim.tick(clockMs, rng);
+    refresh();
+  };
+
   return {
     tick(frame: number): void {
       if (!tickDueAtRate(frame, NPC_LIVE_TICK_HZ)) return;
       clockMs += NPC_TICK_MS;
-      sim.tick(clockMs, rng);
-      refresh();
+      if (!persistent) {
+        step();
+        return;
+      }
+      if (health.failing && retrySkip > 0) {
+        retrySkip -= 1;
+        return;
+      }
+      try {
+        step();
+        if (health.failing) {
+          health.failing = false;
+          console.warn(`[npc_live] 居民库恢复,居民接着走(累计失败 ${health.failures} 拍)`);
+        }
+      } catch (e) {
+        /* 位置缓存没刷新:居民冻结在最后一次成功读数上。内核内部可能已经走了半拍,恢复后的下一次 `refresh` 会对齐。 */
+        health.failures += 1;
+        health.lastError = e instanceof Error ? e.message : String(e);
+        retrySkip = NPC_STORE_RETRY_TICKS;
+        if (!health.failing) {
+          health.failing = true;
+          console.warn(`[npc_live] 居民库出错,居民冻结在最后位置并每 ${NPC_STORE_RETRY_TICKS} 拍重试:${health.lastError}`);
+        }
+      }
     },
     positions(): NpcLivePosition[] {
       return cache.map((p) => ({ ...p }));
@@ -256,6 +329,9 @@ export function createNpcLive(
     },
     inventoryOf(npcId: string): ItemStack[] {
       return store.npcItems(npcId).map((s) => ({ itemId: s.itemId, count: s.count }));
+    },
+    storeHealth(): NpcStoreHealth {
+      return { ...health };
     },
     harvestReservations(): HarvestReservation[] {
       return scanner === null ? [] : scanner.reservations();
