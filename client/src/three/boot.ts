@@ -676,7 +676,6 @@ export function boot(container: HTMLElement): BootHandle {
   /* ── 相机:35° 俯角 / 45° 方位角正交 ── */
   const isoCam: IsoCamera = createCamera(window.innerWidth, window.innerHeight);
   /* createCamera 的 focus 默认 (0,0) 是世界角落,不是中心 ——
-  /* createCamera 的 focus 默认 (0,0) 是世界角落,不是中心 ——
      不显式搬过去视野会偏到边上(实测偏右下)。
      ★ w85:世界换成**设计图**(192×192,营地在中点)⇒ 焦点必须跟世界边长走 */
   isoCam.focusX = DESIGN_WORLD_CELLS / 2;
@@ -850,6 +849,14 @@ export function boot(container: HTMLElement): BootHandle {
    * 从不产出任何 sprite。于是设计图里写的路灯(522)、广场四角承重墙(352)、
    * 储物箱(513)、工作台一条街(502~506)、纯金纪念碑(750)**一个都看不见**,
    * 玩家看到的只有地面 ⇒ 「这不是游戏,是一堆色块」。
+   *
+   * 上面是 w90 **之前**的状态,不是现状。现状按这几件分开看(读码 + 用真函数在合成块上跑
+   * `planObjSprites` / `admitPropItem` 核实;预算与植被上限放满后只看 id 本身,实际摆出多少仍受 `SPRITE_BUDGET` 封顶约束):
+   *   - 储物箱 513、工作台一条街 502~506、路灯 522:号段表(`assembly_math.cellIndexFromId`)里有自家格号
+   *     (513→220、502~506→209~213、522→229,w90 提交里就已是这些值),准入裁决为 `ok`,由本段画成立牌;
+   *   - 承重墙 352:落在 `isBuildingObj`(351~376)里,后来改由 `building_boxes.ts` 画成实心盒子,不再走立牌;
+   *   - 纯金纪念碑 750:w90 时号段表里没有它(`atlasCell = -1` ⇒ `noCell`),当时仍然看不见;
+   *     WS-FND-285 起借图集第 238 格(借图表 `OBJ_ATLAS_STANDINS`,在 `stage/obj_sprites.ts`)才画出。
    *
    * ## 判定与绘制分开
    *
