@@ -20,7 +20,7 @@ import { readFileSync } from 'node:fs';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { PRANK_TOYS, PRANK_TOY_BY_ID } from '../server/src/prank/toys.ts';
 import { ITEM_BY_ID } from '../shared/constants/items.ts';
-import { PRANK_TOY_RADIUS, nearestPrankTarget, prankHintLine } from '../client/src/stage/prank_target.ts';
+import { PRANK_TOY_RADIUS, decidePrompt, nearestPrankTarget, prankHintLine, type PromptInput } from '../client/src/stage/prank_target.ts';
 
 const src = (rel: string): string => readFileSync(new URL(rel, import.meta.url), 'utf8');
 /** 先去注释再判:说明文字会引用这些名字,拿原文 includes 会让判据恒真。 */
@@ -71,34 +71,60 @@ test('FND242-3 文案:点明用哪件玩具、整蛊谁;名字为空或等于 id
   eq(prankHintLine({ id: 'p9', name: '小明', toyId: 999999, dist: 1 }), '点这里用「物品 999999」整蛊「小明」', '内容表里没有 ⇒ 如实写号');
 });
 
-test('FND242-4 main.ts 真的接上了(注入验证):提示卡读它、点提示卡先让位给说话 / 拾取 / 献祭,其余才整蛊,发出去的带 targetId', () => {
+/** ★ WS-FND-257:决策函数的入参底板(本判据只改它关心的几项)。位置站在祭坛 (212,312) 上。 */
+const PROMPT_BASE: PromptInput = {
+  center: { x: 212, y: 312 }, npcAt: () => null, talkKey: 't', groundList: [], bag: [], heldItemId: 0,
+  selfId: 'me', players: [], coarsePointer: true,
+};
+/** 注入:被替换的原文必须在源码里恰好出现一次(出现 0 次 = 注入没打中,恒红是假红;出现多次 = 打错了地方)。 */
+const inject = (c: string, from: string, to: string): string => {
+  ok(c.split(from).length === 2, `前提:源码里恰有一处 \`${from}\``);
+  return c.replace(from, () => to);
+};
+
+test('FND242-4 main.ts 真的接上了(注入验证):提示卡读 .text、点提示卡发 .action;整蛊排在 说话 → 拾取 → 献祭 之后,发出去的带 targetId', () => {
   const code = strip(src('../client/src/main.ts'));
   const must: readonly RegExp[] = [
-    /lastAction = `献上祭品\(\$\{near\.bossId\}\) \$\{out\.sent \? '→ 已发' : `✗ \$\{out\.status\}`\}`;\s*return true;\s*\};/,
-    /import \{[^}]*nearestPrankTarget[^}]*prankHintLine[^}]*\} from '\.\/stage\/prank_target\.ts'/,
-    /const prankNow = \(\) => \{\s*const center = telegraphCenterOf\(handle\.store\.state,\s*handle\.store\.localPlayerId\);\s*return center === null \? null : nearestPrankTarget\(lastItemId,\s*handle\.store\.localPlayerId,\s*center\.cx,\s*center\.cy,\s*handle\.store\.state\.players\);\s*\};/,
-    /const prankNearby = \(\): void => \{\s*const target = prankNow\(\);\s*if \(target === null\) return;\s*const out = actionEntry\.useItem\(\{ itemId: lastItemId,\s*targetId: target\.id \}\);/,
-    /offeringHintLine\(nearestAltarOffering\(bag,\s*pos\.x,\s*pos\.y\)\) \|\| prankHintLine\(prankNow\(\)\)/,
-    /onPrompt:\s*\(\)\s*=>\s*\{\s*if \(!talkToNearbyNpc\(\) && !pickUpNearbyGround\(\) && !summonAtAltar\(\)\) prankNearby\(\);\s*\}/,
-    /lastAction = `整蛊「\$\{target\.name\}」/,
+    /case 'offer': \{\s*const out = actionEntry\.useItem\(\{ itemId: a\.place\.offeringId \}\);\s*lastAction = `献上祭品\(\$\{a\.place\.bossId\}\) \$\{out\.sent \? '→ 已发' : `✗ \$\{out\.status\}`\}`;\s*return true;\s*\}/,
+    /import \{[^}]*\bdecidePrompt\b[^}]*\bnearestPrankTarget\b[^}]*\} from '\.\/stage\/prank_target\.ts'/,
+    /const prankNow = \(\) => \{\s*const center = authoritativeCenter\(\);\s*return center === null \? null : nearestPrankTarget\(lastItemId,\s*handle\.store\.localPlayerId,\s*center\.x,\s*center\.y,\s*handle\.store\.state\.players\);\s*\};/,
+    /case 'prank': \{\s*const out = actionEntry\.useItem\(\{ itemId: lastItemId,\s*targetId: a\.target\.id \}\);/,
+    /prompt: promptNow\(\)\.text,/,
+    /onPrompt:\s*\(\)\s*=>\s*\{\s*performPrompt\(promptNow\(\)\.action\);\s*\}/,
+    /lastAction = `整蛊「\$\{a\.target\.name\}」/,
   ];
   const detector = (c: string): boolean => must.every((r) => r.test(c));
-  ok(detector(code), 'main.ts 应当:提示卡在祭坛提示之后读整蛊目标;点提示卡 说话 → 拾取 → 献祭 → 整蛊;整蛊发 useItem 且带 targetId');
+  ok(detector(code), 'main.ts 应当:提示卡读 .text;点提示卡发 .action;献祭与整蛊各自 return(不落空);整蛊发 useItem 且带 targetId');
   for (const victim of [
-    'prankHintLine(prankNow())',
+    'prompt: promptNow().text,',
     'nearestPrankTarget(lastItemId,',
-    'targetId: target.id',
-    'prankNearby();',
-    '!summonAtAltar()',
+    'targetId: a.target.id',
+    'performPrompt(promptNow().action)',
     'lastAction = `整蛊「',
+    "case 'prank':",
   ]) {
     ok(code.includes(victim), `前提:源码里有 \`${victim}\``);
     ok(!detector(code.split(victim).join('XX_removed_XX')), `注入(删掉 \`${victim}\`)后判据必须转红`);
   }
-  ok(!detector(code.replace('targetId: target.id', 'targetId: handle.store.localPlayerId')), '注入(整蛊对自己用)后判据必须转红');
-  ok(!detector(code.replace('nearestPrankTarget(lastItemId,', 'nearestPrankTarget(0,')), '注入(忘了传手里的玩具)后判据必须转红');
-  ok(!detector(code.replace('!pickUpNearbyGround() && !summonAtAltar()', '!summonAtAltar()')), '注入(点提示卡不先让位给拾取)后判据必须转红');
-  ok(!detector(code.replace('!summonAtAltar()', 'summonAtAltar()')), '注入(献祭成功了还接着整蛊)后判据必须转红');
+  ok(!detector(inject(code, 'targetId: a.target.id', 'targetId: handle.store.localPlayerId')), '注入(整蛊对自己用)后判据必须转红');
+  ok(!detector(inject(code, 'nearestPrankTarget(lastItemId,', 'nearestPrankTarget(0,')), '注入(忘了传手里的玩具)后判据必须转红');
+  // 献祭这一支不 return ⇒ 落到下一支(整蛊)⇒ 一次点击发两条 USE_ITEM:原先靠 `!summonAtAltar() &&` 链钉,现在靠每支各自 return 钉
+  const noReturn = code.replace(/(献上祭品\(\$\{a\.place\.bossId\}\)[^\n]*\n\s*)return true;/, '$1');
+  ok(noReturn !== code && !detector(noReturn), '注入(献祭之后不 return、落到整蛊)后判据必须转红');
+  ok(!detector(inject(code, 'prompt: promptNow().text,', "prompt: nearestPrankTarget(lastItemId, '', pos.x, pos.y, []) === null ? '' : promptNow().text,")), '注入(提示卡又自己读预测位置判整蛊)后判据必须转红');
+
+  // 顺序:原先钉在 main.ts 的 `!talk && !pickup && !summon` 链上,现在住在 `decidePrompt` 里 ⇒ 改钉行为(每一项都在场时先中先得)
+  const evB = { id: 'evB', name: '', x: 212.5, y: 312 };
+  const toy: PromptInput = { ...PROMPT_BASE, heldItemId: 222, players: [evB] };
+  const kind = (i: PromptInput): string => decidePrompt(i).action.kind;
+  eq(kind(toy), 'prank', '只有整蛊对象在 ⇒ 整蛊');
+  eq(decidePrompt(toy).action, { kind: 'prank', target: { id: 'evB', name: '旅人', toyId: 222, dist: 0.5 } }, '整蛊动作带的就是那位玩家(targetId 的来源)');
+  const withOffer: PromptInput = { ...toy, bag: [{ id: 734, count: 1 }] };
+  eq(kind(withOffer), 'offer', '再背着祭品站在它的祭坛上 ⇒ 先献祭(点提示卡不先让位给献祭就红)');
+  const withGround: PromptInput = { ...withOffer, groundList: [{ itemId: 119, count: 1, x: 212, y: 312 }] };
+  eq(kind(withGround), 'pickup', '脚下再有一堆地面物 ⇒ 先拾取(点提示卡不先让位给拾取就红)');
+  const withNpc: PromptInput = { ...withGround, npcAt: () => ({ id: 'npc_mayor', name: '镇长' }) };
+  eq(kind(withNpc), 'talk', '身边再有 NPC ⇒ 先说话(整蛊排在最后)');
 });
 
 report('WS-FND-242');

@@ -29,6 +29,7 @@ import {
   planGroundSprites,
   type GroundItemWire,
 } from '../client/src/stage/ground_items.ts';
+import { decidePrompt, type PromptInput } from '../client/src/stage/prank_target.ts';
 import { ACTION_KEYS } from '../client/src/net/action_target.ts';
 import { createSession, type WebSocketLike } from '../client/src/net/session.ts';
 import { ClientChunkStore } from '../client/src/net/chunk_store.ts';
@@ -234,24 +235,37 @@ test('FND228-5 boot.ts 真的消费它(注入验证):删掉任一接线点,判�
   ok(Number(mult![1]) >= 0.3 && Number(mult![1]) <= 1.2, `地上的东西比角色小(倍数 0.3..1.2 个格宽,实得 ${mult![1]};角色立牌是 2.0)`);
 });
 
-test('FND228-6 main.ts 真的消费它(注入验证):收帧 → 交给 boot → 提示卡 → 点提示卡拾取;删掉任一接线点,判据必须转红', () => {
+test('FND228-6 main.ts 真的消费它(注入验证):收帧 → 交给 boot → 提示卡读 .text → 点提示卡发 .action 拾取;删掉任一接线点,判据必须转红;先说话再拾取改钉行为', () => {
   const code = strip(src('../client/src/main.ts'));
   const must: readonly RegExp[] = [
-    /import \{[^}]*nearestGroundItem[^}]*\} from '\.\/stage\/ground_items\.ts'/,
+    /import \{[^}]*\bGROUND_PICKUP_KEY\b[^}]*\} from '\.\/stage\/ground_items\.ts'/,
     /onGround:\s*\(items\)\s*=>\s*\{\s*groundList = items;\s*handle\.setGroundItems\(items\);\s*\}/,
-    /nearestGroundItem\(groundList,\s*pos\.x,\s*pos\.y\)/,
-    /nearestGroundItem\(groundList,\s*center\.cx,\s*center\.cy\)/,
-    /onPrompt:\s*\(\)\s*=>\s*\{\s*if \(!talkToNearbyNpc\(\) && !pickUpNearbyGround\(\) && !summonAtAltar\(\)\) prankNearby\(\);\s*\}/,
-    /prompt: npcNear === null \? groundHintLine\(nearestGroundItem\(groundList,\s*pos\.x,\s*pos\.y\),\s*coarsePointer\)/,
-    /telegraphCenterOf\(handle\.store\.state,\s*handle\.store\.localPlayerId\);\s*const near = center === null \? null : nearestGroundItem\(/,
-    /if \(near === null\) return false;\s*window\.dispatchEvent\(new KeyboardEvent\('keydown',\s*\{\s*key:\s*GROUND_PICKUP_KEY,/,
+    /npcAt: \(x, y\) => nearbyNpc\(npcList, x, y\),\s*talkKey: NPC_TALK_KEY,\s*groundList,\s*bag,/,
+    /prompt: promptNow\(\)\.text,/,
+    /onPrompt:\s*\(\)\s*=>\s*\{\s*performPrompt\(promptNow\(\)\.action\);\s*\}/,
+    /case 'pickup':\s*window\.dispatchEvent\(new KeyboardEvent\('keydown',\s*\{\s*key:\s*GROUND_PICKUP_KEY,[^}]*\}\)\);\s*return true;/,
   ];
   const detector = (c: string): boolean => must.every((r) => r.test(c));
-  ok(detector(code), 'main.ts 应当:收帧记表并交给 boot、HUD 提示读它、点提示卡先说话再拾取');
-  for (const victim of ['groundList = items;', 'handle.setGroundItems(items);', 'nearestGroundItem(groundList, pos.x, pos.y)', 'nearestGroundItem(groundList, center.cx, center.cy)', '!pickUpNearbyGround() &&']) {
+  ok(detector(code), 'main.ts 应当:收帧记表并交给 boot、把表交给决策、HUD 提示读 .text、点提示卡发 .action 并派发拾取键');
+  for (const victim of ['groundList = items;', 'handle.setGroundItems(items);', 'prompt: promptNow().text,', "case 'pickup':", 'performPrompt(promptNow().action)', 'key: GROUND_PICKUP_KEY']) {
     ok(code.includes(victim), `前提:源码里有 \`${victim}\``);
     ok(!detector(code.split(victim).join('XX_removed_XX')), `注入(删掉 \`${victim}\`)后判据必须转红`);
   }
+  const noList = code.replace(/(talkKey: NPC_TALK_KEY,\s*)groundList,/, '$1groundList: [],');
+  ok(noList !== code && !detector(noList), '注入(地面表不交给决策 ⇒ 永远没有拾取提示)后判据必须转红');
+
+  // 顺序原先钉在 main.ts 的 `!talkToNearbyNpc() && !pickUpNearbyGround()` 链与提示卡的 `||` 链上;现在住在 decidePrompt 里 ⇒ 改钉行为
+  const heap = { itemId: 119, count: 1, x: 50, y: 50 };
+  const at: PromptInput = {
+    center: { x: 50.5, y: 50 }, npcAt: () => null, talkKey: 't', groundList: [heap], bag: [],
+    heldItemId: 0, selfId: 'me', players: [], coarsePointer: true,
+  };
+  eq(decidePrompt(at).text, '点这里拾取「云朵棉花」', '脚下有一堆 ⇒ 拾取文案');
+  eq(decidePrompt(at).action, { kind: 'pickup', item: heap }, '拾取动作带的就是那一堆');
+  eq(decidePrompt({ ...at, npcAt: () => ({ id: 'npc_mayor', name: '镇长' }) }).action.kind, 'talk', '身边再有 NPC ⇒ 先说话(点提示卡不先让位给说话就红)');
+  eq(decidePrompt({ ...at, center: { x: 52, y: 50 } }).action.kind, 'pickup', '恰在 2 格(含边界)⇒ 拾取');
+  eq(decidePrompt({ ...at, center: { x: 52.001, y: 50 } }).action.kind, 'none', '刚过 2 格 ⇒ 没有');
+  eq(decidePrompt({ ...at, coarsePointer: false }).text, '按 F 拾取「云朵棉花」', '键盘文案');
 });
 
 report('WS-FND-228');

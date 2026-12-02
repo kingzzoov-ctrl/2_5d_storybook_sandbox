@@ -645,14 +645,14 @@ test('FND188-16 `main.ts`:NPC 表 → boot(画)与按键(判)两件事都接上;
   ok(mainCode.includes('npcList = npcs;'), '★ 留在本文件给按键判定(点得到)');
   ok(mainCode.includes('npcTalkTextOf(r.effect)'), '★ 台词从回执的 effect 拼出来(不自己编台词)');
   ok(mainCode.includes('handle.showTalk(said);'), '★ 台词写进 HUD');
-  ok(mainCode.includes('actionEntry.npcTalk({ npcId: near.id })'), '★ 走**同一条**动作入口(三支分流)');
+  ok(mainCode.includes('actionEntry.npcTalk({ npcId: a.npcId })'), '★ 走**同一条**动作入口(三支分流)');
   ok(mainCode.includes('nearbyNpc(npcList,'), '★ 按键判定用同一份表与同一个纯函数');
   ok(mainCode.includes('ev.key.toLowerCase() === NPC_TALK_KEY'), '★ `T` 分派存在');
   ok(mainCode.indexOf('actionEntry.npcTalk({') < mainCode.indexOf('const spec = ACTION_KEYS'),
     '★ 分派必须在 `USE_ITEM` 那一条**之前**(否则永远走不到)');
 
   for (const frag of ['handle.setNpcs(npcs);', 'npcList = npcs;', 'handle.showTalk(said);',
-    'actionEntry.npcTalk({ npcId: near.id })']) {
+    'actionEntry.npcTalk({ npcId: a.npcId })']) {
     const broken = mainCode.replace(frag, '');
     ok(broken !== mainCode, `前提:源码里确实有 ${frag}`);
     ok(!broken.includes(frag), `★ 删掉 ${frag} ⇒ 对应那条判据当场红`);

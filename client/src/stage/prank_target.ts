@@ -25,6 +25,8 @@
  */
 
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
+import { groundHintLine, nearestGroundItem, type GroundItemWire } from './ground_items.ts';
+import { nearestAltarOffering, offeringHintLine, type AltarPlace } from './altar_offering.ts';
 
 /** 一个可被整蛊的目标。 */
 export interface PrankTarget {
@@ -87,4 +89,87 @@ export function prankHintLine(target: PrankTarget | null): string {
   if (target === null) return '';
   const toy = ITEM_BY_ID.get(target.toyId)?.name ?? `物品 ${target.toyId}`;
   return `点这里用「${toy}」整蛊「${target.name}」`;
+}
+
+/* ═══ ★ WS-FND-257:提示卡与点击的唯一决策 ═══
+ *
+ * ## 修前的毛病
+ * 提示卡(`main.ts` 的 `gameHud.update`)与点击(`onPrompt`)各判了一遍:
+ * 卡片的 NPC / 地面 / 祭坛三项读 `paintStatus` 的 `pos`(预测器的**预测位置**),整蛊与点击四项读 `telegraphCenterOf`(**权威位置**)。
+ * 优先级两边本来一致(说话 → 拾取 → 献祭 → 整蛊),所以不是「点击有意先让位」;差在位置口径 ——
+ * 预测位置在被挡住 / 回弹时会与权威位置差出一两格,卡片写「整蛊」(预测位置在 NPC 半径外)的同一帧,
+ * 点击却发 `NPC_TALK`(权威位置在 NPC 半径内)。两边都不报错,屏幕上只是「写的和做的不是一件事」。
+ *
+ * ## 修后
+ * 位置只有一个(`center` = 权威位置),四项判定、卡片文案、点击动作一次算出 `{ text, action }`;
+ * `main.ts` 卡片读 `.text`、点击读 `.action`,不再各判一遍。键盘 T 的 NPC 分支也读它(`action.kind === 'talk'`)。
+ * 纯函数、零 DOM:NPC 的「够不够近」住在 `three/boot.ts#nearbyNpc`,而 `stage` 不能依赖 `three`,所以以 `npcAt` 注入。
+ */
+
+/** 点提示卡会做的那一件事(`none` = 卡片不显示、点了也不发东西)。 */
+export type PromptAction =
+  | { kind: 'talk'; npcId: string; npcName: string }
+  | { kind: 'pickup'; item: GroundItemWire }
+  | { kind: 'offer'; place: AltarPlace }
+  | { kind: 'prank'; target: PrankTarget }
+  | { kind: 'none' };
+
+/** 决策结果:卡片上写什么(`text`)与点它发什么(`action`)必然成对出现。 */
+export interface PromptDecision {
+  text: string;
+  action: PromptAction;
+}
+
+/** 决策的全部入参;位置只有一个(`center`),四项判定都用它。 */
+export interface PromptInput {
+  /** 权威位置;`null` ⇒ 不知道在哪,不猜(一律 `none`)。 */
+  center: { x: number; y: number } | null;
+  /** 在 `(x, y)` 附近的 NPC(调用方传 `three/boot.ts#nearbyNpc`;stage 不能依赖 three,所以注入)。 */
+  npcAt: (x: number, y: number) => { id: string; name: string } | null;
+  /** 说话键(小写,如 `t`),只用于键盘文案。 */
+  talkKey: string;
+  groundList: readonly GroundItemWire[];
+  bag: readonly { id: number; count: number }[];
+  /** 手持物(最近碰过的那件),整蛊用。 */
+  heldItemId: number;
+  selfId: string;
+  players: readonly { id: string; name: string; x: number; y: number }[];
+  coarsePointer: boolean;
+}
+
+/**
+ * 提示卡与点击的唯一决策:优先级 说话 → 拾取 → 献祭 → 整蛊 → 没有,先中先得。
+ * 位置只认 `center`(权威位置):`null` / 非有限数 ⇒ 一律 `none` 且**不去问 NPC**(不知道在哪时不猜)。
+ * `text` 与 `action` 在同一个分支里成对写出,所以「写的是整蛊、点下去发的是说话」这种组合在构造上就不存在。
+ */
+export function decidePrompt(input: PromptInput): PromptDecision {
+  const c = input.center;
+  if (c === null || !Number.isFinite(c.x) || !Number.isFinite(c.y)) return { text: '', action: { kind: 'none' } };
+
+  const npc = input.npcAt(c.x, c.y);
+  if (npc !== null) {
+    return {
+      text: input.coarsePointer
+        ? `点这里与「${npc.name}」说话`
+        : `按 ${input.talkKey.toUpperCase()} 与「${npc.name}」说话`,
+      action: { kind: 'talk', npcId: npc.id, npcName: npc.name },
+    };
+  }
+
+  const item = nearestGroundItem(input.groundList, c.x, c.y);
+  if (item !== null) {
+    return { text: groundHintLine(item, input.coarsePointer), action: { kind: 'pickup', item } };
+  }
+
+  const place = nearestAltarOffering(input.bag, c.x, c.y);
+  if (place !== null) {
+    return { text: offeringHintLine(place), action: { kind: 'offer', place } };
+  }
+
+  const target = nearestPrankTarget(input.heldItemId, input.selfId, c.x, c.y, input.players);
+  if (target !== null) {
+    return { text: prankHintLine(target), action: { kind: 'prank', target } };
+  }
+
+  return { text: '', action: { kind: 'none' } };
 }

@@ -24,13 +24,13 @@ import { boot, type BootHandle } from './three/boot.ts';
    ⚠️ 本文件只做**装配**:接上 `session.onNpcs`、把 `T` 交给 NPC 或道具、把台词写进 HUD。 */
 import { NPC_TALK_KEY, nearbyNpc, npcTalkTextOf } from './three/boot.ts';
 /* ★ WS-FND-228(G13):地面掉落物 —— 离玩家最近的一堆、提示卡文案、拾取键(纯函数在 `stage/`,有判据)。 */
-import { GROUND_PICKUP_KEY, groundHintLine, nearestGroundItem, type GroundItemWire } from './stage/ground_items.ts';
+import { GROUND_PICKUP_KEY, type GroundItemWire } from './stage/ground_items.ts';
 /* ★ WS-FND-231(G10 第三刀):Boss 站位 —— 点「攻」时在最近的小怪与够得着的 Boss 之间选目标(纯函数在 `stage/`,有判据)。 */
 import { pickAttackTarget, type BossPlaceWire } from './stage/boss_places.ts';
 /* ★ WS-FND-233(G10):触屏「使用祭品」—— 背着祭品站在它自己的祭坛旁,提示卡写「点这里献上祭品」,点它就发 USE_ITEM(纯函数在 `stage/`,有判据)。 */
-import { nearestAltarOffering, offeringHintLine } from './stage/altar_offering.ts';
+/* ★ WS-FND-257:上一条说的祭坛判定与提示文案(`nearestAltarOffering` / `offeringHintLine`)已并入 `stage/prank_target.ts#decidePrompt`,main.ts 不再直接引用它们。 */
 /* ★ WS-FND-242(G10):触屏「整蛊」—— 手里是整蛊玩具、半径内有别的玩家时,提示卡写「点这里用「玩具」整蛊「某人」」,点它就发带 targetId 的 USE_ITEM(纯函数在 `stage/`,有判据)。 */
-import { nearestPrankTarget, prankHintLine, useItemInputOf } from './stage/prank_target.ts';
+import { decidePrompt, nearestPrankTarget, useItemInputOf, type PromptAction, type PromptDecision } from './stage/prank_target.ts';
 /* ★ WS-FND-235(G10):「没打出去」的人话 —— 点「攻」够不着 / 被拒时,屏幕上读到原因(伤害数字仍只认快照,纯函数在 `net/`,有判据)。 */
 import { describeAttackMiss, describeAttackSent } from './net/attack_feedback.ts';
 import { createGameHud } from './ui/game_hud.ts';
@@ -616,65 +616,84 @@ function main(): void {
   const coarsePointer = typeof window.matchMedia === 'function'
     && window.matchMedia('(pointer: coarse)').matches;
   const gameHud = createGameHud();
-  /** 与最近的 NPC 说话(键盘 T 与提示卡点击共用;够不够近用权威位置判)。 */
+  /**
+   * ★ WS-FND-257:**权威位置**的唯一取数点 —— 提示卡文案、点击动作、键盘 T 的整蛊目标读的都是它,
+   * 不再有第二处 `telegraphCenterOf`。修前提示卡的 NPC / 地面 / 祭坛三项读 `paintStatus` 的 `pos`(预测器的预测位置),
+   * 点击读权威位置:预测位置在被挡住 / 回弹时与权威位置差出一两格,卡片写「整蛊」的同一帧点击却发 `NPC_TALK`。
+   * 拿不到(`null` = 第一帧还没到)⇒ 决策一律 `none`,不猜。
+   */
+  const authoritativeCenter = (): { x: number; y: number } | null => {
+    const c = telegraphCenterOf(handle.store.state, handle.store.localPlayerId);
+    return c === null ? null : { x: c.cx, y: c.cy };
+  };
+  /**
+   * ★ WS-FND-257:提示卡与点击的**唯一**决策(`stage/prank_target.ts#decidePrompt`):一次算出 `{ text, action }`,
+   * 卡片读 `.text`、点击读 `.action`,「写的是整蛊、点下去发说话」在构造上不可能。
+   * 优先级 说话 → 拾取 → 献祭 → 整蛊(WS-FND-242 / 233 / 228 的判据钉着,优先级没变,只是不再各判一遍)。
+   * NPC 的「够不够近」住在 `three/boot.ts#nearbyNpc`(stage 不能依赖 three),以 `npcAt` 注入。
+   */
+  const promptNow = (): PromptDecision => decidePrompt({
+    center: authoritativeCenter(),
+    npcAt: (x, y) => nearbyNpc(npcList, x, y),
+    talkKey: NPC_TALK_KEY,
+    groundList,
+    bag,
+    heldItemId: lastItemId,
+    selfId: handle.store.localPlayerId,
+    players: handle.store.state.players,
+    coarsePointer,
+  });
+  /**
+   * 做 `promptNow().action` 说的那件事;返回是否做了(`none` ⇒ `false`)。四支各自的来历:
+   * - 说话(键盘 T 与提示卡点击共用;够不够近用权威位置判):走**同一条**入口(`ActionEntry` 的三支分流):参数不对 / 未连接 / 发。
+   * - ★ WS-FND-228(G13)拾取:够不够得着用权威位置判(与服务端 `PICKUP_RADIUS` 同一个数);够得着就派发与键盘 F 相同的 keydown
+   *   ⇒ 走既有的动作键位链路(回执文案 / 最近物品登记都不另写一套,与触屏「拾取」圆钮同一手法)。
+   * - ★ WS-FND-233(G10)献祭:背着祭品站在它自己的祭坛旁时,点提示卡 = 献上祭品(召唤 Boss)。
+   *   够不够近用**权威**位置判(与服务端 `useOffering` 比的是同一套数);发的是 `ActionEntry.useItem`,
+   *   与键盘 T 同一个出口(参数不对 / 未连接 / 发,三支分流都在那里),不新增动作。
+   * - ★ WS-FND-242(G10)整蛊:点提示卡 = 对那位玩家用手里的整蛊玩具。发的是 `ActionEntry.useItem` 并带 `targetId`
+   *   (服务端整蛊必须有目标,缺目标不会退回「对自己用」);队友 / 和平盾 / 超半径等拒绝由服务端回执告诉玩家。
+   */
+  const performPrompt = (a: PromptAction): boolean => {
+    switch (a.kind) {
+      case 'talk': {
+        const out = actionEntry.npcTalk({ npcId: a.npcId });
+        lastAction = `与「${a.npcName}」说话 ${out.sent ? '→ 已发' : `✗ ${out.status}`}`;
+        return true;
+      }
+      case 'pickup':
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: GROUND_PICKUP_KEY, bubbles: true, cancelable: true }));
+        return true;
+      case 'offer': {
+        const out = actionEntry.useItem({ itemId: a.place.offeringId });
+        lastAction = `献上祭品(${a.place.bossId}) ${out.sent ? '→ 已发' : `✗ ${out.status}`}`;
+        return true;
+      }
+      case 'prank': {
+        const out = actionEntry.useItem({ itemId: lastItemId, targetId: a.target.id });
+        lastAction = `整蛊「${a.target.name}」${out.sent ? '→ 已发' : `✗ ${out.status}`}`;
+        return true;
+      }
+      case 'none':
+        return false;
+    }
+  };
+  /** 与最近的 NPC 说话(键盘 T 的 NPC 分支):决策说「说话」才做,其余一律不动(让 T 回到「使用道具」)。 */
   const talkToNearbyNpc = (): boolean => {
-    if (npcList.length === 0) return false;
-    const center = telegraphCenterOf(handle.store.state, handle.store.localPlayerId);
-    const near = center === null ? null : nearbyNpc(npcList, center.cx, center.cy);
-    if (near === null) return false;
-    /* 走**同一条**入口(`ActionEntry` 的三支分流):参数不对 / 未连接 / 发。 */
-    const out = actionEntry.npcTalk({ npcId: near.id });
-    lastAction = `与「${near.name}」说话 ${out.sent ? '→ 已发' : `✗ ${out.status}`}`;
-    return true;
-  };
-  /**
-   * ★ WS-FND-228(G13):拾取离玩家最近的一堆地面物品(点提示卡用)。够不够得着用权威位置判
-   * (与服务端 `PICKUP_RADIUS` 同一个数);够得着就派发与键盘 F 相同的 keydown ⇒ 走既有的动作键位链路
-   * (回执文案 / 最近物品登记都不另写一套,与触屏「拾取」圆钮同一手法)。
-   */
-  const pickUpNearbyGround = (): boolean => {
-    if (groundList.length === 0) return false;
-    const center = telegraphCenterOf(handle.store.state, handle.store.localPlayerId);
-    const near = center === null ? null : nearestGroundItem(groundList, center.cx, center.cy);
-    if (near === null) return false;
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: GROUND_PICKUP_KEY, bubbles: true, cancelable: true }));
-    return true;
-  };
-  /**
-   * ★ WS-FND-233(G10):背着祭品站在它自己的祭坛旁时,点提示卡 = 献上祭品(召唤 Boss)。
-   * 够不够近用**权威**位置判(与服务端 `useOffering` 比的是同一套数);发的是 `ActionEntry.useItem`,
-   * 与键盘 T 同一个出口(参数不对 / 未连接 / 发,三支分流都在那里),不新增动作。
-   * 点提示卡的顺序是「说话 → 拾取 → 献祭」,与提示卡文案的优先级一致(见 `gameHud.update` 的 prompt)。
-   */
-  const summonAtAltar = (): boolean => {
-    const center = telegraphCenterOf(handle.store.state, handle.store.localPlayerId);
-    const near = center === null ? null : nearestAltarOffering(bag, center.cx, center.cy);
-    if (near === null) return false;
-    const out = actionEntry.useItem({ itemId: near.offeringId });
-    lastAction = `献上祭品(${near.bossId}) ${out.sent ? '→ 已发' : `✗ ${out.status}`}`;
-    return true;
+    const a = promptNow().action;
+    return a.kind === 'talk' && performPrompt(a);
   };
   /**
    * ★ WS-FND-242(G10):手里(最近碰过的那件)是整蛊玩具、半径内有别的玩家时的整蛊目标;位置用**权威**坐标(与献祭同口径)。
-   * 提示卡与点击都读它,两边不会各判一遍而漂开。
+   * 键盘 T 的 `useItem` 端口读它(★ WS-FND-245:带 `targetId`);提示卡与点击读 `promptNow()`,
+   * 两者背后是同一个 `nearestPrankTarget` 与同一个 `authoritativeCenter()`,不会各判一遍而漂开。
    */
   const prankNow = () => {
-    const center = telegraphCenterOf(handle.store.state, handle.store.localPlayerId);
-    return center === null ? null : nearestPrankTarget(lastItemId, handle.store.localPlayerId, center.cx, center.cy, handle.store.state.players);
-  };
-  /**
-   * ★ WS-FND-242:点提示卡 = 对那位玩家用手里的整蛊玩具。发的是 `ActionEntry.useItem` 并带 `targetId`
-   * (服务端整蛊必须有目标,缺目标不会退回「对自己用」);队友 / 和平盾 / 超半径等拒绝由服务端回执告诉玩家。
-   * 点提示卡的顺序是「说话 → 拾取 → 献祭 → 整蛊」,与提示卡文案的优先级一致。
-   */
-  const prankNearby = (): void => {
-    const target = prankNow();
-    if (target === null) return;
-    const out = actionEntry.useItem({ itemId: lastItemId, targetId: target.id });
-    lastAction = `整蛊「${target.name}」${out.sent ? '→ 已发' : `✗ ${out.status}`}`;
+    const center = authoritativeCenter();
+    return center === null ? null : nearestPrankTarget(lastItemId, handle.store.localPlayerId, center.x, center.y, handle.store.state.players);
   };
   gameHud.mount(root, {
-    onPrompt: () => { if (!talkToNearbyNpc() && !pickUpNearbyGround() && !summonAtAltar()) prankNearby(); },
+    onPrompt: () => { performPrompt(promptNow().action); },
     onSelectItem: (id) => { lastItemId = id; },
     /* 触屏才有互动按钮:派发与键盘相同的 keydown,走既有的动作键位链路(不另写一套)。 */
     ...(coarsePointer ? {
@@ -951,7 +970,6 @@ function main(): void {
       else if (cur.action !== toastSeen.action) toastText = cur.action;
       else if (cur.hit !== toastSeen.hit) toastText = cur.hit;
       toastSeen.talk = cur.talk; toastSeen.action = cur.action; toastSeen.hit = cur.hit; toastSeen.notice = cur.notice;
-      const npcNear = nearbyNpc(npcList, pos.x, pos.y);
       gameHud.update({
         me: meState === undefined ? null : {
           /* 没起过名的玩家,服务端拿 userId 当名字;那串字符不该上血条。 */
@@ -961,9 +979,7 @@ function main(): void {
         target: near === null || near.d > TARGET_SHOW_RANGE ? null : {
           name: MOB_BY_ID.get(near.mobId)?.name ?? near.mobId, hp: near.hp, maxHp: near.maxHp,
         },
-        prompt: npcNear === null ? groundHintLine(nearestGroundItem(groundList, pos.x, pos.y), coarsePointer) || offeringHintLine(nearestAltarOffering(bag, pos.x, pos.y)) || prankHintLine(prankNow()) : (coarsePointer
-          ? `点这里与「${npcNear.name}」说话`
-          : `按 ${NPC_TALK_KEY.toUpperCase()} 与「${npcNear.name}」说话`),
+        prompt: promptNow().text,
         toast: toastText,
         bag, bagCapacity, heldItemId: lastItemId,
         online: st === 'live',

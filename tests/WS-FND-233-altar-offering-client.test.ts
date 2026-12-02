@@ -27,6 +27,7 @@ import {
   offeringHintLine,
   type AltarPlace,
 } from '../client/src/stage/altar_offering.ts';
+import { decidePrompt, type PromptInput } from '../client/src/stage/prank_target.ts';
 import { BOSS_BY_ID, BOSS_LIST } from '../shared/constants/bosses.ts';
 import { REGION_DEFS, overworld } from '../shared/world/overworld.ts';
 
@@ -114,31 +115,50 @@ test('FND233-4 文案:点明是「献上祭品」与要召唤谁;内容表之外
   eq(offeringHintLine(ghost), '点这里献上祭品,召唤「boss_not_in_table」', '内容表里没有的 Boss ⇒ 如实写号,不编名字');
 });
 
-test('FND233-5 main.ts 真的消费它(注入验证):提示卡 → 点提示卡献祭;删掉任一接线点,判据必须转红', () => {
+test('FND233-5 main.ts 真的消费它(注入验证):提示卡读 .text → 点提示卡发 .action 献祭;删掉任一接线点,判据必须转红;先让位顺序改钉行为', () => {
   const code = strip(src('../client/src/main.ts'));
   const must: readonly RegExp[] = [
-    /import \{[^}]*nearestAltarOffering[^}]*offeringHintLine[^}]*\} from '\.\/stage\/altar_offering\.ts'/,
-    /prompt: npcNear === null \? groundHintLine\(nearestGroundItem\(groundList,\s*pos\.x,\s*pos\.y\),\s*coarsePointer\) \|\| offeringHintLine\(nearestAltarOffering\(bag,\s*pos\.x,\s*pos\.y\)\)/,
-    /const summonAtAltar = \(\): boolean => \{\s*const center = telegraphCenterOf\(handle\.store\.state,\s*handle\.store\.localPlayerId\);\s*const near = center === null \? null : nearestAltarOffering\(bag,\s*center\.cx,\s*center\.cy\);\s*if \(near === null\) return false;\s*const out = actionEntry\.useItem\(\{ itemId: near\.offeringId \}\);/,
-    /onPrompt:\s*\(\)\s*=>\s*\{\s*if \(!talkToNearbyNpc\(\) && !pickUpNearbyGround\(\) && !summonAtAltar\(\)\) prankNearby\(\);\s*\}/,
-    /lastAction = `献上祭品\(\$\{near\.bossId\}\) \$\{out\.sent/,
+    /import \{[^}]*\bdecidePrompt\b[^}]*\} from '\.\/stage\/prank_target\.ts'/,
+    /prompt: promptNow\(\)\.text,/,
+    /case 'offer': \{\s*const out = actionEntry\.useItem\(\{ itemId: a\.place\.offeringId \}\);\s*lastAction = `献上祭品\(\$\{a\.place\.bossId\}\) \$\{out\.sent \? '→ 已发' : `✗ \$\{out\.status\}`\}`;\s*return true;\s*\}/,
+    /onPrompt:\s*\(\)\s*=>\s*\{\s*performPrompt\(promptNow\(\)\.action\);\s*\}/,
+    /groundList,\s*bag,\s*heldItemId: lastItemId,\s*selfId:/,
   ];
   const detector = (c: string): boolean => must.every((r) => r.test(c));
-  ok(detector(code), 'main.ts 应当:提示卡读祭坛表(NPC → 地面物品 → 祭坛)、点提示卡先说话再拾取再献祭、献祭走 ActionEntry.useItem');
+  ok(detector(code), 'main.ts 应当:提示卡读 .text、点提示卡发 .action、献祭走 ActionEntry.useItem 且各支自己 return、背包交给决策');
   for (const victim of [
-    'nearestAltarOffering(bag, pos.x, pos.y)',
-    'nearestAltarOffering(bag, center.cx, center.cy)',
-    'actionEntry.useItem({ itemId: near.offeringId })',
-    '!summonAtAltar()',
-    'offeringHintLine(nearestAltarOffering',
-    'lastAction = `献上祭品(${near.bossId})',
+    'actionEntry.useItem({ itemId: a.place.offeringId })',
+    "case 'offer':",
+    'lastAction = `献上祭品(${a.place.bossId})',
+    'performPrompt(promptNow().action)',
+    'prompt: promptNow().text,',
   ]) {
     ok(code.includes(victim), `前提:源码里有 \`${victim}\``);
     ok(!detector(code.split(victim).join('XX_removed_XX')), `注入(删掉 \`${victim}\`)后判据必须转红`);
   }
-  ok(!detector(code.replace('near.offeringId }', '0 }')), '注入(献祭发出去的不是这件祭品)后判据必须转红');
-  ok(!detector(code.replace('!talkToNearbyNpc() && !pickUpNearbyGround()', '!talkToNearbyNpc()')), '注入(点提示卡不先让位给拾取)后判据必须转红');
-  ok(!detector(code.replace('groundHintLine(nearestGroundItem(groundList, pos.x, pos.y), coarsePointer) || ', '')), '注入(提示卡不再先看地面物品 ⇒ 与点击顺序不一致)后判据必须转红');
+  const once = (c: string, from: string, to: string): string => {
+    ok(c.split(from).length === 2, `前提:源码里恰有一处 \`${from}\``);
+    return c.replace(from, () => to);
+  };
+  ok(!detector(once(code, 'a.place.offeringId }', '0 }')), '注入(献祭发出去的不是这件祭品)后判据必须转红');
+  const noBag = code.replace(/(groundList,\s*)bag,/, '$1bag: [],');
+  ok(noBag !== code && !detector(noBag), '注入(背包不交给决策 ⇒ 永远没有祭坛提示)后判据必须转红');
+  const noReturn = code.replace(/(献上祭品\(\$\{a\.place\.bossId\}\)[^\n]*\n\s*)return true;/, '$1');
+  ok(noReturn !== code && !detector(noReturn), '注入(献祭之后不 return、落到整蛊 ⇒ 一次点击两条 USE_ITEM)后判据必须转红');
+
+  // 顺序原先钉在 main.ts 的 `!talk && !pickup && !summon` 链与提示卡三元式上;现在住在 decidePrompt 里 ⇒ 改钉行为(同一个站位,逐项加码)
+  const at: PromptInput = {
+    center: { x: 212, y: 312 }, npcAt: () => null, talkKey: 't', groundList: [], bag: [{ id: 734, count: 1 }],
+    heldItemId: 0, selfId: 'me', players: [], coarsePointer: true,
+  };
+  eq(decidePrompt(at).text, '点这里献上祭品,召唤「果冻国王·波波大帝」', '背着 734 站在它的祭坛上 ⇒ 献祭文案');
+  eq(decidePrompt(at).action, { kind: 'offer', place: { offeringId: 734, bossId: 'boss_jelly_king', x: 212, y: 312 } }, '献祭动作带的就是那座祭坛(发的是这件祭品)');
+  eq(decidePrompt({ ...at, groundList: [{ itemId: 119, count: 1, x: 212, y: 312 }] }).action.kind, 'pickup', '脚下再有地面物 ⇒ 先拾取(点提示卡不先让位给拾取就红)');
+  eq(decidePrompt({ ...at, npcAt: () => ({ id: 'npc_mayor', name: '镇长' }) }).action.kind, 'talk', '身边再有 NPC ⇒ 先说话');
+  eq(decidePrompt({ ...at, center: { x: 216, y: 312 } }).action.kind, 'offer', '恰在 4 格(含边界)⇒ 献祭');
+  eq(decidePrompt({ ...at, center: { x: 216.001, y: 312 } }).action.kind, 'none', '刚过 4 格 ⇒ 没有');
+  eq(decidePrompt({ ...at, bag: [] }).action.kind, 'none', '背包里没有祭品 ⇒ 没有');
+  eq(decidePrompt({ ...at, bag: [{ id: 735, count: 1 }] }).action.kind, 'none', '背着别的群系的祭品站在 734 的祭坛上 ⇒ 没有(只认自己群系的祭坛)');
 });
 
 report('WS-FND-233');

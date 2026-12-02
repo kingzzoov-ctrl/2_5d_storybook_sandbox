@@ -22,7 +22,7 @@ import { readFileSync } from 'node:fs';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { ActionEntry } from '../client/src/net/action_entry.ts';
 import { createActionBinding } from '../client/src/net/action_binding.ts';
-import { nearestPrankTarget, useItemInputOf } from '../client/src/stage/prank_target.ts';
+import { decidePrompt, nearestPrankTarget, useItemInputOf, type PromptInput } from '../client/src/stage/prank_target.ts';
 
 const src = (rel: string): string => readFileSync(new URL(rel, import.meta.url), 'utf8');
 /** 先去注释再判:说明文字会引用这些名字,拿原文 includes 会让判据恒真。 */
@@ -90,28 +90,46 @@ test('FND245-3 端到端:真的按 T(`ActionBinding.handleKey`)⇒ 假 socket �
   ok(!('targetId' in (notToy.sent[0] ?? {})), '手里是普通物品、身边有人 ⇒ 不带 targetId(不会把别的物品对人用)');
 });
 
-test('FND245-4 main.ts 真的接上了(注入验证):useItem 端口读与提示卡同一个 prankNow();T 的 NPC 优先分支没动', () => {
+test('FND245-4 main.ts 真的接上了(注入验证):useItem 端口读 prankNow();提示卡与点击读 promptNow();两处共用同一个 authoritativeCenter();T 的 NPC 优先分支没动', () => {
   const code = strip(src('../client/src/main.ts'));
   const must: RegExp[] = [
     /useItem:\s*\(\)\s*=>\s*useItemInputOf\(lastItemId,\s*prankNow\(\)\)/,
     /import \{[^}]*\buseItemInputOf\b[^}]*\} from '\.\/stage\/prank_target\.ts'/,
     /ev\.key\.toLowerCase\(\) === NPC_TALK_KEY && talkToNearbyNpc\(\)/,
-    /prankHintLine\(prankNow\(\)\)/,
+    /const prankNow = \(\) => \{\s*const center = authoritativeCenter\(\);\s*return center === null \? null : nearestPrankTarget\(/,
+    /prompt: promptNow\(\)\.text,/,
   ];
   const detector = (c: string): boolean => must.every((r) => r.test(c));
-  ok(detector(code), 'main.ts 应当:useItem 端口 = useItemInputOf(lastItemId, prankNow());提示卡仍读 prankNow();T 的 NPC 分支仍在');
+  ok(detector(code), 'main.ts 应当:useItem 端口 = useItemInputOf(lastItemId, prankNow());prankNow 与提示卡同读 authoritativeCenter();T 的 NPC 分支仍在');
   ok(!/useItem:\s*\(\)\s*=>\s*\(\{\s*itemId:\s*lastItemId\s*\}\)/.test(code), '修前那行裸的 `useItem: () => ({ itemId: lastItemId })` 已消失');
 
   for (const victim of [
     'useItemInputOf(lastItemId, prankNow())',
     'ev.key.toLowerCase() === NPC_TALK_KEY && talkToNearbyNpc()',
-    'prankHintLine(prankNow())',
+    'prompt: promptNow().text,',
+    'const center = authoritativeCenter();',
   ]) {
     ok(code.includes(victim), `前提:源码里有 \`${victim}\``);
     ok(!detector(code.split(victim).join('XX_removed_XX')), `注入(删掉 \`${victim}\`)后判据必须转红`);
   }
   ok(!detector(code.replace('useItemInputOf(lastItemId, prankNow())', 'useItemInputOf(lastItemId, null)')), '注入(目标恒空)后判据必须转红');
   ok(!detector(code.replace('useItemInputOf(lastItemId, prankNow())', '({ itemId: lastItemId })')), '注入(改回修前形态)后判据必须转红');
+  ok(!detector(code.replace('const center = authoritativeCenter();', 'const center = null as { x: number; y: number } | null;')), '注入(prankNow 不再读权威位置)后判据必须转红');
+
+  // 行为:同一个位置上,提示卡 / 点击要整蛊的那位 = 键盘 T 带的 targetId(两条入口不会各挑各的人)
+  const players = [
+    { id: 'me', name: '我', x: 300, y: 300 },
+    { id: 'evB', name: '', x: 301, y: 300 },
+    { id: 'evC', name: '丙', x: 300, y: 300.5 },
+  ];
+  const input: PromptInput = {
+    center: { x: 300, y: 300 }, npcAt: () => null, talkKey: 't', groundList: [], bag: [], heldItemId: 222,
+    selfId: 'me', players, coarsePointer: true,
+  };
+  const target = nearestPrankTarget(222, 'me', 300, 300, players);
+  if (target === null) throw new Error('前提:手持 222、0.5 格内有别的玩家 ⇒ 必有整蛊对象');
+  eq(decidePrompt(input).action, { kind: 'prank', target },'提示卡 / 点击的整蛊对象 = 键盘 T 的整蛊对象(都是离得最近的 evC)');
+  eq(useItemInputOf(222, target), { itemId: 222, targetId: 'evC' }, '键盘 T 带的 targetId 就是那位(evC,0.5 格)');
 });
 
 report('WS-FND-245');
