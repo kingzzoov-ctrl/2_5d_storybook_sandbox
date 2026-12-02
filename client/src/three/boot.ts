@@ -37,7 +37,10 @@ import { buildDesignChunks, DESIGN_WORLD_CELLS } from '../stage/design_world.ts'
 /* ★ WS-FND-256:`zAt` 的建表与立牌站姿高度(纯函数)。修前 `zAt` 只在启动时按设计图占位块建一次,服务器块落地后没人写它。 */
 import { fillGroundZ, standZOf } from '../stage/ground_height.ts';
 /* ★ w90:`obj` 层与植被的立牌计划(纯函数)。改前 `obj` 层**完全不渲染** —— 见挂载点的长注释。 */
-import { planObjSprites, planVegetationSprites, type ObjSpriteInput } from '../stage/obj_sprites.ts';
+import {
+  admitPropItem, planObjSprites, planPropLayout, planVegetationSprites, propItemsSig,
+  type ObjSpriteInput,
+} from '../stage/obj_sprites.ts';
 import { isBuildingObj, planBuildingBoxes } from '../stage/building_boxes.ts';
 import { adaptPixelRatio } from '../stage/adaptive_quality.ts';
 /* ★ WS-FND-214 / 215:立牌表现层与昼夜色温。曲线 / 选择 / 调色是 `stage/` 里的纯函数,三个 `three/` 层只管往场景里写。 */
@@ -912,6 +915,8 @@ export function boot(container: HTMLElement): BootHandle {
   /* ── 立牌表:key → 块数据(立牌的**来源**)与 key → 已建的 Sprite ── */
   const propChunks = new Map<string, ChunkInput>();
   const propsByChunk = new Map<string, THREE.Sprite[]>();
+  /** key → 屏幕上这一块立牌的签名(`propItemsSig`);缺省 = 没有立牌。`rebalancePropsAround` 靠它只动变了的块。 */
+  const propSigByChunk = new Map<string, string>();
   /** 当前屏幕上的立牌总数(预算与 `summary().propSpriteCount` 的**唯一**来源)。 */
   let propSpriteTotal = 0;
   /** 因预算被丢掉的立牌数(累计)。> 0 说明"该看见的东西没看见",必须有读数。 */
@@ -925,6 +930,8 @@ export function boot(container: HTMLElement): BootHandle {
 
   /** 立牌总数上限(与 `PROP_SPRITE_BUDGET` **同一个数**,不写第二份)。 */
   const SPRITE_BUDGET = PROP_SPRITE_BUDGET;
+  /** 入场裁决的口径(`admitPropItem` / `planPropLayout` 共用这一份,不在别处再写一遍数)。 */
+  const PROP_ADMIT_LIMITS = { budget: SPRITE_BUDGET, vegCap: VEG_SPRITE_CAP };
   /**
    * 植被用哪几个物品当"树/草"。
    *
@@ -954,12 +961,11 @@ export function boot(container: HTMLElement): BootHandle {
 
   /** 一条立牌计划 + 它属于哪一块(摘除按块走 ⇒ 必须记住来源 key)。 */
   type PropSpriteInput = ObjSpriteInput & { chunkKey: string };
-  /** 把一条计划变成场景里的 Sprite;预算满了 ⇒ `false`(调用方计数,不静默丢)。 */
-  const addPropSprite = (img: HTMLImageElement, it: PropSpriteInput): boolean => {
-    /* 墙 / 门窗 / 屋顶已是实心盒子(`addBuildingMesh`),不再画成平的立牌,也不占立牌预算。 */
-    if (it.kind === 'obj' && isBuildingObj(it.id)) return false;
-    if (propSpriteTotal >= SPRITE_BUDGET) { propDroppedByBudget += 1; return false; }
-    if (it.kind === 'vegetation' && propVegTotal >= VEG_SPRITE_CAP) { propDroppedByBudget += 1; return false; }
+  /**
+   * 把一条**已通过入场裁决**的计划变成场景里的 Sprite(不再查预算:裁决由调用方负责)。
+   * 材质拿不到(图集格不在图集内)⇒ `false`。
+   */
+  const placePropSprite = (img: HTMLImageElement, it: PropSpriteInput): boolean => {
     const material = propMaterialOf(img, it.atlasCell);
     if (material === null) return false;
     const sp = new THREE.Sprite(material);
@@ -989,6 +995,7 @@ export function boot(container: HTMLElement): BootHandle {
    */
   const removePropsForChunk = (key: string): number => {
     propChunks.delete(key);
+    propSigByChunk.delete(key);
     const list = propsByChunk.get(key);
     if (list === undefined) return 0;
     for (const sp of list) {
@@ -1012,9 +1019,15 @@ export function boot(container: HTMLElement): BootHandle {
        客户端再随机撒一遍装饰植被,就是在真资源旁边多画一批采不到的假东西,还白占预算。
        ⇒ 只在设计图占位阶段(还没有服务器地形)才撒。 */
     const decorIds = terrainFromServer ? [] : VEGETATION_IDS;
+    const placed: ObjSpriteInput[] = [];
     for (const it of planChunkProps(chunk, decorIds, VEG_SEED)) {
-      addPropSprite(img, { ...it, chunkKey: chunk.key });
+      const verdict = admitPropItem(it, propSpriteTotal, propVegTotal, PROP_ADMIT_LIMITS, isBuildingObj);
+      /* 墙 / 门窗 / 屋顶(`building`)是实心盒子,不占预算也不算"被丢";预算 / 植被上限挡掉的必须计数,不静默丢。 */
+      if (verdict === 'budget' || verdict === 'vegCap') propDroppedByBudget += 1;
+      if (verdict !== 'ok') continue;
+      if (placePropSprite(img, { ...it, chunkKey: chunk.key })) placed.push(it);
     }
+    if (placed.length > 0) propSigByChunk.set(chunk.key, propItemsSig(placed));
     return propsByChunk.get(chunk.key)?.length ?? 0;
   };
 
@@ -1025,24 +1038,40 @@ export function boot(container: HTMLElement): BootHandle {
    * 立牌预算按**离焦点块的距离**分配(总数仍封顶 `PROP_SPRITE_BUDGET`)。
    *
    * 修前预算按块 key 字典序用掉,与玩家在哪无关:主世界约 2 万个物件、预算 600,
-   * 出生点所在的镇子排在后面 ⇒ 被丢光,画面里只有野地。现在先全摘、再从近到远建,
+   * 出生点所在的镇子排在后面 ⇒ 被丢光,画面里只有野地。现在从近到远分配预算,
    * 预算满了之后的块只登记来源(不规划、不建),玩家换块或地形更新后重排一次。
+   *
+   * ★ WS-FND-276:重排**不再全摘全建**。旧实现把屏幕上全部块的立牌拆掉重建(只改了一块、
+   *   或玩家只是走进邻块,也要几百次 `new Sprite`),而没变的块建出来与拆掉的逐项相同。
+   *   现在由纯函数 `planPropLayout` 算出每块**应有**的立牌与签名,和屏幕上那批的签名
+   *   (`propSigByChunk`)对账:**签名相同的块原样留着**,只有变了的块才摘、才建。
    */
   let propFocusKey = '';
   let propFocusDirty = true;
   let propRebalanceAtMs = 0;
   const rebalancePropsAround = (fcx: number, fcy: number): void => {
+    const img = propAtlasImg;
+    if (!propAtlasReady || img === null) return;
     const all = [...propChunks.values()];
-    for (const c of all) removePropsForChunk(c.key);
     const dist = (c: ChunkInput): number => Math.hypot(c.cx - fcx, c.cy - fcy);
     all.sort((a, b) => dist(a) - dist(b) || (a.key < b.key ? -1 : 1));
-    for (const c of all) {
-      if (propSpriteTotal >= SPRITE_BUDGET) {
-        propChunks.set(c.key, c);
-        propDroppedByBudget += 1;
-        continue;
+    const decorIds = terrainFromServer ? [] : VEGETATION_IDS;
+    const layout = planPropLayout(
+      all,
+      (c) => planChunkProps(c, decorIds, VEG_SEED),
+      PROP_ADMIT_LIMITS,
+      isBuildingObj,
+    );
+    propDroppedByBudget += layout.dropped;
+    for (const e of layout.entries) {
+      if ((propSigByChunk.get(e.chunk.key) ?? '') === e.sig) continue;   /* 没变 ⇒ 原样留着 */
+      removePropsForChunk(e.chunk.key);
+      propChunks.set(e.chunk.key, e.chunk);
+      let placed = 0;
+      for (const it of e.items) {
+        if (placePropSprite(img, { ...it, chunkKey: e.chunk.key })) placed += 1;
       }
-      buildPropsOf(c);
+      if (placed > 0) propSigByChunk.set(e.chunk.key, e.sig);
     }
   };
 
@@ -3865,6 +3894,7 @@ export function boot(container: HTMLElement): BootHandle {
          (three 报不报错取决于时机,而"黑块"/残留是最常见的表现)。 */
       for (const list of propsByChunk.values()) for (const sp of list) scene.remove(sp);
       propsByChunk.clear();
+      propSigByChunk.clear();
       propChunks.clear();
       propSpriteTotal = 0;
       for (const sp of npcSprites.values()) scene.remove(sp);

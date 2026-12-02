@@ -663,3 +663,119 @@ export function propBatchInstanceCount(batches: readonly PropBatch[]): number {
   for (const b of batches) n += b.count;
   return n;
 }
+
+/* ═══════════ ★ WS-FND-276:立牌**预算布局**(块更新 / 焦点换块之后,哪些块的立牌真的要重建)═══════════
+ *
+ * ## 要修的是什么
+ *
+ * `three/boot.ts` 的 `rebalancePropsAround` 改前是「全摘、再从近到远全建」:地形帧只改了一块、
+ * 或玩家只是走进邻块,**屏幕上全部 ≤600 个立牌**(含根本没变的那些块)都被拆掉重建。
+ * 画面看不出差别(新旧一样),所以不报错;代价是每次几百次 `new Sprite` + `scene.add/remove`,
+ * 以及「同步靠整张表重来,而不是只动变了的块」这条与 V4「立牌跟着服务器块更新」要的口径不符。
+ *
+ * ## 做法:纯计划 + 对账
+ *
+ * 1 `planPropLayout` 按「从近到远」的预算口径**纯函数**地算出每块**应有**的立牌(不碰场景);
+ * 2 装配层拿每块的签名(`propItemsSig`)与屏幕上那批的签名对账,**签名相同的块原样留着**;
+ * 3 只有签名变了的块才摘、才建。
+ *
+ * 入场裁决 `admitPropItem` 与装配层 `addPropSprite` **共用这一个函数**(检查顺序是契约:
+ * 实心建筑 → 总预算 → 植被上限 → 不在图集)—— 两处各写一份迟早漂,而漂的表现是
+ * 「增量重排出来的画面与全摘全建不一样」,不报错。
+ */
+
+/** 立牌预算口径(装配层的 `SPRITE_BUDGET` / `VEG_SPRITE_CAP` 传进来,这里不写第二份数)。 */
+export interface PropAdmitLimits {
+  /** 立牌总数上限 */
+  budget: number;
+  /** 其中**植被**立牌的上限 */
+  vegCap: number;
+}
+
+/** 一条立牌计划的入场裁决;`ok` 以外都不画。`budget` / `vegCap` 是「该看见的东西被预算挡了」,调用方要计数。 */
+export type PropAdmitVerdict = 'ok' | 'building' | 'budget' | 'vegCap' | 'noCell';
+
+/**
+ * 一条立牌计划能不能入场(**纯函数**,检查顺序即契约)。
+ *
+ * - `building`:墙 / 门窗 / 屋顶已是实心盒子,不再画成平的立牌,也不占预算;
+ * - `budget`:屏幕上的立牌总数已到上限;
+ * - `vegCap`:植被立牌已到植被上限(否则近处的草丛会把名额吃光);
+ * - `noCell`:图集里没有这个 id(`atlasCell < 0`),画出来只会是错位的图。
+ *
+ * @param total 此刻已入场的立牌总数
+ * @param veg   其中植被立牌数
+ */
+export function admitPropItem(
+  it: ObjSpriteInput,
+  total: number,
+  veg: number,
+  limits: PropAdmitLimits,
+  isBuilding: (obj: number) => boolean,
+): PropAdmitVerdict {
+  if (it.kind === 'obj' && isBuilding(it.id)) return 'building';
+  if (total >= limits.budget) return 'budget';
+  if (it.kind === 'vegetation' && veg >= limits.vegCap) return 'vegCap';
+  if (it.atlasCell < 0) return 'noCell';
+  return 'ok';
+}
+
+/**
+ * 一批立牌的签名:**决定 Sprite 长什么样的全部字段**(种类 / id / 格 / 抬升 z / 图集格 / 高度)按序拼接。
+ * 签名相同 ⇒ 装配层会建出逐项相同的 Sprite ⇒ 这一块可以原样留着。空批 = `''`。
+ */
+export function propItemsSig(items: readonly ObjSpriteInput[]): string {
+  return items.map((i) => `${i.kind}:${i.id}:${i.x},${i.y},${i.z}:${i.atlasCell}:${i.heightPx}`).join('|');
+}
+
+/** 一块在预算口径下**应有**的立牌。 */
+export interface PropLayoutEntry {
+  chunk: ChunkInput;
+  /** 已通过入场裁决的立牌计划(顺序 = 计划顺序) */
+  items: ObjSpriteInput[];
+  /** `propItemsSig(items)` */
+  sig: string;
+}
+
+/** `planPropLayout` 的产出。 */
+export interface PropLayout {
+  /** 与入参 `order` 同序、同长 */
+  entries: PropLayoutEntry[];
+  /** 本次计划里被预算 / 植被上限挡掉的条数(整块被挡 = 记 1,与改前 `rebalancePropsAround` 口径一致) */
+  dropped: number;
+}
+
+/**
+ * 按 `order`(调用方已排好:离焦点由近到远)分配预算,算出**每一块应有的立牌**(**纯函数**,不碰场景)。
+ *
+ * 预算已满之后的块不再规划(`itemsOf` 不调用 ⇒ 不白花 `planChunkProps` 的 256 格扫描),
+ * 它们的 `items` 是空数组,`dropped` 记 1。
+ */
+export function planPropLayout(
+  order: readonly ChunkInput[],
+  itemsOf: (chunk: ChunkInput) => readonly ObjSpriteInput[],
+  limits: PropAdmitLimits,
+  isBuilding: (obj: number) => boolean,
+): PropLayout {
+  const entries: PropLayoutEntry[] = [];
+  let total = 0;
+  let veg = 0;
+  let dropped = 0;
+  for (const chunk of order) {
+    const items: ObjSpriteInput[] = [];
+    if (total >= limits.budget) {
+      dropped += 1;
+    } else {
+      for (const it of itemsOf(chunk)) {
+        const verdict = admitPropItem(it, total, veg, limits, isBuilding);
+        if (verdict === 'budget' || verdict === 'vegCap') dropped += 1;
+        if (verdict !== 'ok') continue;
+        items.push(it);
+        total += 1;
+        if (it.kind === 'vegetation') veg += 1;
+      }
+    }
+    entries.push({ chunk, items, sig: propItemsSig(items) });
+  }
+  return { entries, dropped };
+}
