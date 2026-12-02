@@ -312,7 +312,7 @@ interface DyeEntry { key: string; tintIndex: number; strength: number; maskRect:
 
 ```
 世界 (gx, gy, gz) → 屏幕:
-  sx = (gx − gy) · cos45° · zoom + cx
+  sx = (gy − gx) · cos45° · zoom + cx
   sy = (gx + gy) · cos45° · sin35° · zoom − gz · cos35° · zoom + cy
 ```
 

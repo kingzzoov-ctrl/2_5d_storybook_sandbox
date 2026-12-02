@@ -222,7 +222,7 @@ const { canvas = createCanvasElement(), context = null, depth = true, stencil = 
 仓库 [iso_camera.ts](../client/src/stage/iso_camera.ts) 的公式(原文):
 
 ```
-ux = (gx − gy) · cos45°
+ux = (gy − gx) · cos45°      ← ★ WS-FND-288 之后;此前这里写成 (gx − gy),横向符号与真相机相反
 uy = (gx + gy) · sin45° · sin35° − gz · cos35°
 sx = originX + ux · k
 sy = originY + uy · k        (k = scale × zoom,像素/格)
@@ -230,7 +230,7 @@ sy = originY + uy · k        (k = scale × zoom,像素/格)
 
 **我没有直接采信,而是独立实现了同一公式再逐点比对**(自证,见 §3.6):6 个采样点最大误差 **2.27e-13** ⇒ 公式一致,工具自证通过。
 
-> ⚠️ 这里有一个**容易写错的细节**:`(gx − gy) · cos45°` 里两个轴用的是**同一个** `cos45°`。
+> ⚠️ 这里有一个**容易写错的细节**:`(gy − gx) · cos45°` 里两个轴用的是**同一个** `cos45°`。
 > 因为 `cos45° = sin45° = 0.7071067811865476`,所以写成 `cos45°` 或 `sin45°` 数值上等价。
 > 但**语义上**第一项是「屏幕横向」,第二项是「屏幕纵向」,不要因为数值相等就随手抄错。
 > 实测:两者之差 `1.1e-16`(浮点误差级),确认相等。
@@ -368,12 +368,12 @@ export function screenToGrid(
   const cos35 = Math.cos((35 * Math.PI) / 180);
   const ux = (sx - opts.originX) / k;         // 屏幕横 → 世界横
   const uy = (sy - opts.originY) / k;         // 屏幕纵 → 世界纵
-  // 由 ux = (dx - dy)·cos45 与 uy = (dx + dy)·sin45·sin35 - dz·cos35 反解
+  // 由 ux = (dy - dx)·cos45 与 uy = (dx + dy)·sin45·sin35 - dz·cos35 反解
   const dz = targetZ - opts.focusZ;
   const s = (uy + dz * cos35) / (cos45 * sin35); // = dx + dy
-  const t = ux / cos45;                          // = dx - dy
-  const dx = (s + t) / 2;
-  const dy = (s - t) / 2;
+  const t = ux / cos45;                          // = dy - dx
+  const dx = (s - t) / 2;
+  const dy = (s + t) / 2;
   return { gx: dx + opts.focusX, gy: dy + opts.focusY };
 }
 ```
