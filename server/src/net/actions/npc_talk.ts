@@ -85,6 +85,25 @@ export function npcTalkLedgerOf(roomId: string, actorId: string): NpcPlayerState
     ?? { inventory: {}, quests: {} };
 }
 
+/**
+ * ★ WS-FND-284(G19-⑨):某玩家对「每位带固定差事的居民」的差事状态(`居民 id → QuestStatus`)。
+ *
+ * 只读:不写账本、不碰背包、不掷骰,所以可以放心在运输层的节拍里反复调。
+ * 只回答账本那一半;「材料够不够」不在这里算 ——
+ * 背包是权威账的事(见上面的 `QUEST_LEDGER` 注释:不在这里缓存背包),客户端已有同一份背包明细,
+ * 拿 `accepted` + 自己的件数对 `needCount` 比一次就够,服务端不必为此在 200ms 门里重算背包。
+ * 没有差事的居民(镇长)不出现在结果里;账本里没有这位的记录 = `available`(与 `npcTalk` 回执的 `questStatus` 同一口径)。
+ * `npcs` 由调用方传(房间传 `activeNpcs()`):本文件不去读「当前名册」,免得和下行的 NPC 帧各取一份。
+ */
+export function npcQuestStatesOf(roomId: string, actorId: string, npcs: readonly NpcDef[]): Record<string, QuestStatus> {
+  const quests = npcTalkLedgerOf(roomId, actorId).quests;
+  const out: Record<string, QuestStatus> = {};
+  for (const n of npcs) {
+    if (n.quest !== undefined) out[n.id] = quests[n.quest.id] ?? 'available';
+  }
+  return out;
+}
+
 /** 落账(只有"状态真的变了"才写;`talk` 本身不改状态,留给领奖那条路用)。 */
 export function setNpcTalkLedger(roomId: string, actorId: string, state: NpcPlayerState): void {
   QUEST_LEDGER.set(npcTalkStateKeyOf(roomId, actorId), state);

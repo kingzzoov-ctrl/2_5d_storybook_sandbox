@@ -92,6 +92,7 @@ import { createTouchActions } from './ui/touch_actions.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
 import { createBountyPanel } from './ui/bounty_panel.ts';
 import { bountyFactsOf, bountyPollDue, bountyReceiptOf, issuerHintOf, type BountyRowView } from './stage/bounty_marks.ts';
+import { staticQuestOffer, type NpcQuestProgress } from './stage/npc_quest_progress.ts';
 import { SUPPRESSED_GESTURES, suppressNativeGestures } from './ui/mobile_shell.ts';
 /* `UiPanel` 在本仓同时是**值**(词表)与**类型**(同名的 `type`)—— 一次 import 都拿得到。 */
 import { UiPanel } from './ui/state_machine.ts';
@@ -242,6 +243,9 @@ function main(): void {
   let bountyRows: readonly BountyRowView[] = [];
   let bountyAvailable = true;
   let lastBountyPollMs: number | null = null;
+  /* ★ WS-FND-284(G19-⑨):居民固定差事的逐玩家进度(`session.onNpcQuests` → 这里 → boot 逐帧经 `setNpcQuestOfferSource` 读)。
+     `null` = 还没收到过好帧(刚连上、握手到第一帧之间 / 断开后 / 房间实现没有读口,例如测试桩;三种世界的 `RoomRuntime` 都有读口)⇒ 保持「有差事就亮叹号」。 */
+  let npcQuestProgress: NpcQuestProgress | null = null;
   /**
    * ★ WS-FND-167:最近一条 `onState` 的 **detail**(状态本身的具名原因)。
    *
@@ -478,6 +482,9 @@ function main(): void {
         /* ★ WS-FND-231(G10):Boss 站位表到了(整表,含空表)⇒ 记下来给「攻」选目标用,并交给 boot 画立牌。
            漏掉后者:Boss 召出来了、屏幕上却只有一条血条;漏掉前者:看得见 Boss、点「攻」却只会去打小怪。 */
         onBossAt: (items) => { bossList = items; handle.setBossPlaces(items); },
+        /* ★ WS-FND-284(G19-⑨):居民固定差事的逐玩家进度到了(整表替换)⇒ 记下,boot 逐帧经 `setNpcQuestOfferSource` 读它折叠头顶的叹号 / 问号。
+           漏掉这一行:进度永远到不了头顶,叹号照旧恒亮(完成后、材料不够时都亮)。 */
+        onNpcQuests: (progress) => { npcQuestProgress = progress; },
         /* ★ WS-FND-254:服务端昼夜钟点到了(握手后第一帧 `first=true`,之后约 5Hz)⇒ 原样交给 boot 的服务端钟。
            漏掉这一行:服务端的钟点永远到不了屏幕,天色仍由本地占位钟走,与服务端夜行怪出没的时段对不上
            (屏幕上是白天、怪却按夜里刷)。`first` 不能丢:boot 靠它在断线重连后的第一帧直接对齐,而不是慢慢追。 */
@@ -502,6 +509,9 @@ function main(): void {
            ★ WS-FND-167:同一句话也进 HUD(`lastStateDetail`)—— 超时/拒因/版本不符
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
+          /* ★ WS-FND-284:不在 live ⇒ 清空居民差事进度。重连(也可能是换了人 / 服务端重启)后,旧进度不能留着说话:
+             握手会再发一帧(服务端指纹起手为空串,必发),帧到之前回到「有差事就亮叹号」,比亮着上一个连接的进度诚实。 */
+          if (s !== 'live') npcQuestProgress = null;
           if (detail !== undefined && detail !== '') lastStateDetail = detail;
           if (s === 'failed' || (s === 'closed' && detail !== undefined)) {
             console.warn(`[session] ${s}:`, detail);
@@ -838,6 +848,9 @@ function main(): void {
   if (coarsePointer) bountyPanel.mount(root);
   /* 头顶标识的悬赏事实(卷轴 / 锁 / 问号)由最近一次 LIST 的行折出来;`boot` 逐帧逐居民问一次,所以这里只做 O(行数 ≤ 8) 的读。 */
   handle.setBountyFactsSource((npcId) => bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0));
+  /* ★ WS-FND-284(G19-⑨):固定差事的叹号 / 问号。进度帧没到(`npcQuestProgress === null`)⇒ 纯函数回落到「有差事就亮叹号」;
+     「材料够」用与悬赏同一份背包明细(`haveDetail`),每次现读,所以背包变了问号同帧跟着变。 */
+  handle.setNpcQuestOfferSource((n) => staticQuestOffer(npcQuestProgress, n, (id) => haveDetail[String(id)] ?? 0));
 
   /**
    * ★ WS-FND-166:**UI 与摇杆 / 攻击的互斥** —— 先判 UI,再判摇杆。

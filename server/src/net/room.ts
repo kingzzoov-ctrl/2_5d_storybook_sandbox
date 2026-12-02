@@ -31,6 +31,7 @@ import {
 /* ★ WS-FND-188:静态 NPC 表(`NPCS` 是**唯一**一份)—— 房间只把它投影上线上的形状,
    不另立第二份名单(两份名单迟早漂,而漂的表现是"某个 NPC 只在一个端存在")。 */
 import { activeNpcs } from '../npc/defs.ts';
+import type { QuestStatus } from '../npc/dialogue.ts';
 import type { BountyHostPort } from '../npc/bounty_port.ts';
 /* ★ WS-FND-182:地形帧的编码口(单块 1032 字节 = 1024 格 + 8 字节块头)。 */
 import {
@@ -129,6 +130,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lookupActionHandler } from './actions/action_table.ts';
 import { tameOwnerOf } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
+import { npcQuestStatesOf } from './actions/npc_talk.ts';
 /* ★ WS-FND-131:世界换代时**顺带**给玩家睡眠登记换代(唯一的换代点在
    `dispatchAction` 的 RESET_WORLD 成功那一刻,见那里的注释)。
    ⚠️ 不引入运行时环:`actions/sleep.ts` 只 `import type` 本文件的类型(擦除)。 */
@@ -5085,6 +5087,20 @@ export class RoomRuntime {
       .map((b) => ({ bossId: b.bossId, x: r2(b.x), y: r2(b.y) }));
     out.sort((a, b) => (a.bossId < b.bossId ? -1 : a.bossId > b.bossId ? 1 : 0));
     return out;
+  }
+
+  /**
+   * ★ WS-FND-284(G19-⑨):这个玩家对每位带固定差事的居民的差事状态(`居民 id → available | accepted | completed`),
+   * 给运输层下发 `{t:'npcQuests'}` 用 —— 头顶的叹号 / 问号只在「真能接 / 真能交」时亮。
+   *
+   * 为什么不放进 NPC 帧:`npcFrame()` 不收 userId,一帧对所有连接字节相同(进度是逐玩家的);
+   * 进了 NPC 帧就得升 `NPC_WIRE_VERSION`(冻结层)且每连接各编一份。
+   * - 不在成员表里 ⇒ `null`(不给外人看别人的差事);
+   * - 名册取 `activeNpcs()`(与 `npcFrame()` 同一份);账本是进程内的(`actions/npc_talk.ts`),本方法只读、不写、不碰背包。
+   */
+  npcQuestsOf(userId: string): Record<string, QuestStatus> | null {
+    if (!this.members.has(userId)) return null;
+    return npcQuestStatesOf(this.id, userId, activeNpcs());
   }
 
   /**

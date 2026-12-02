@@ -51,6 +51,7 @@ import { glideNpcInto, type NpcShown } from '../stage/npc_glide.ts';
 import { pickNpcMark, type NpcQuestFacts } from '../stage/npc_marks.ts';
 /* ★ WS-FND-269:悬赏的头顶标识折叠(纯函数在 `stage/`):静态差事与悬赏事实的四个字段每位居民都写一遍。 */
 import { foldNpcFacts, type BountyNpcFacts } from '../stage/bounty_marks.ts';
+import { staticQuestOffer, type StaticQuestOffer } from '../stage/npc_quest_progress.ts';
 /* ★ WS-FND-228(G13):地面掉落物的立牌计划(纯函数在 `stage/`)。 */
 import { planGroundSprites, type GroundItemWire } from '../stage/ground_items.ts';
 /* ★ WS-FND-231(G10 第三刀):Boss 的立牌计划(纯函数在 `stage/`)。 */
@@ -380,6 +381,8 @@ export interface BootHandle {
   showTalk: (text: string) => void;
   /** ★ WS-FND-269:悬赏事实源的注入口(`main.ts` 调;逐帧逐居民被问一次)。 */
   setBountyFactsSource: (fn: (npcId: string) => BountyNpcFacts | undefined) => void;
+  /** ★ WS-FND-284:固定差事对头顶标识的贡献(叹号 / 问号)的注入口(`main.ts` 调;逐帧逐居民被问一次,实现要 O(1))。不注入 = 帧未到的口径(有差事就按可接)。 */
+  setNpcQuestOfferSource: (fn: (n: NpcWireDef) => StaticQuestOffer) => void;
   /**
    * ★ WS-FND-228(G13):地面掉落物表(服务端 `{t:'ground'}` 帧,整表替换)——
    * 画成地上的立牌;空数组 = 地上没东西了(立牌全摘)。
@@ -3069,6 +3072,8 @@ export function boot(container: HTMLElement): BootHandle {
   const npcFacts: NpcQuestFacts = { canTurnIn: false, canAccept: false, hasBounty: false, hasLockedBounty: false };
   /** ★ WS-FND-269:悬赏事实的来源(`main.ts` 经 handle 注入;缺省 = 没有悬赏数据)。逐帧逐居民调用,实现要 O(行数 ≤ 8)。 */
   let bountyFactsFor: (npcId: string) => BountyNpcFacts | undefined = () => undefined;
+  /** ★ WS-FND-284:固定差事对头顶标识的贡献(叹号 / 问号)的来源(`main.ts` 经 handle 注入)。缺省 = 「帧未到」的口径:有差事就按可接,即修前的行为。 */
+  let npcQuestOfferFor: (n: NpcWireDef) => StaticQuestOffer = (n) => staticQuestOffer(null, n, () => 0);
   /** 标识中心比头顶(名牌锚点)再高出多少(世界单位):给名牌那一行留出位置。 */
   const NPC_MARK_LIFT = 1.45;
   /** 本帧收尾:NPC 的脚底阴影与头顶标识,再让三个层各自提交。 */
@@ -3092,11 +3097,15 @@ export function boot(container: HTMLElement): BootHandle {
       sp.position.set(shown.x + 0.5, shown.y + 0.5, gz);
       const baseW = spriteFx.step(`npc:${n.id}`, sp, shown.x, shown.y, Number.NaN, frameNowMs, frameDtSec);
       contactShadows?.add(sp.position.x, sp.position.y, gz, contactShadowRadius(baseW));
-      /* 线上 NPC 表只告诉客户端「这个 NPC 有任务」;每个玩家的进度(已接 / 已凑齐)没有下行,
-         所以静态差事只认得出「可接」(黄叹号)。★ WS-FND-269:悬赏的卷轴 / 锁 / 问号不走 NPC 表,
-         由 `BOUNTY_BOARD` 的 LIST 回执在 `stage/bounty_marks.ts` 折叠、经 `bountyFactsFor` 注入;
-         四个字段每位居民都写一遍(`npcFacts` 是循环外共用的同一个对象,只写一部分会让上一位的标识留到下一位头上)。 */
-      foldNpcFacts(npcFacts, n.quest !== undefined, bountyFactsFor(n.id));
+      /* 线上 NPC 表只告诉客户端「这个 NPC 有任务」,不带每个玩家的进度(NPC 帧不收 userId)。
+         ★ WS-FND-284:进度走独立的 `{t:'npcQuests'}` 帧,由 `stage/npc_quest_progress.ts` 折成「可接(叹号)/ 已接且材料够(问号)/ 不亮」,
+         经 `npcQuestOfferFor` 注入;帧未到 / 房间没有读口时那个函数回落到「有差事就按可接」(即修前只认得出「可接」的口径)。
+         ★ WS-FND-269:悬赏的卷轴 / 锁 / 问号不走 NPC 表,由 `BOUNTY_BOARD` 的 LIST 回执在 `stage/bounty_marks.ts` 折叠、经 `bountyFactsFor` 注入;
+         四个字段每位居民都写一遍(`npcFacts` 是循环外共用的同一个对象,只写一部分会让上一位的标识留到下一位头上)。
+         固定差事的「可交」与悬赏的「可交」是同一个问号:`foldNpcFacts` 之后并入,而不是覆盖。 */
+      const questOffer = npcQuestOfferFor(n);
+      foldNpcFacts(npcFacts, questOffer.canAccept, bountyFactsFor(n.id));
+      if (questOffer.canTurnIn) npcFacts.canTurnIn = true;
       const lift = sp.scale.y * NAMEPLATE_HEAD_RATIO + NPC_MARK_LIFT;
       markLayer?.add(pickNpcMark(npcFacts), sp.position.x + cam[4] * lift, sp.position.y + cam[5] * lift, gz + cam[6] * lift, i * 1.7);
     }
@@ -3456,6 +3465,8 @@ export function boot(container: HTMLElement): BootHandle {
     setNpcs: (npcs) => { setNpcs(npcs); },
     showTalk: (text) => { showTalk(text); },
     setBountyFactsSource: (fn) => { bountyFactsFor = fn; },
+    /* ★ WS-FND-284:固定差事叹号 / 问号的事实源入口(`main.ts` 调它)。 */
+    setNpcQuestOfferSource: (fn) => { npcQuestOfferFor = fn; },
     /* ★ WS-FND-228:地面掉落物表的入口(`main.ts` 的 `onGround` 调它)。 */
     setGroundItems: (items) => { setGroundItems(items); },
     /* ★ WS-FND-231:Boss 站位表的入口(`main.ts` 的 `onBossAt` 调它)。 */

@@ -206,8 +206,10 @@ test('FND271-9 悬赏板的「已发 / ✓ / ✗」状态串不进 HUD 飘字(�
 
 test('FND271-10 boot.ts 接线:头顶标识走 foldNpcFacts(四个字段每位居民都写一遍),事实源经 handle 注入', () => {
   const boot = strip(src('client/src/three/boot.ts'));
-  ok(/foldNpcFacts\(\s*npcFacts\s*,\s*n\.quest !== undefined\s*,\s*bountyFactsFor\(\s*n\.id\s*\)\s*\)/.test(boot),
-    'boot.ts 必须 foldNpcFacts(npcFacts, n.quest !== undefined, bountyFactsFor(n.id))');
+  /* ★ WS-FND-284(有意改期望):第二参从 `n.quest !== undefined`(有静态差事就当可接,叹号恒亮)换成逐玩家进度折出来的 `questOffer.canAccept`。
+     仍是同一个正则形状的精确钉(foldNpcFacts 四个字段每位居民都写一遍这一条没动),只是换了第二参的字面量。 */
+  ok(/foldNpcFacts\(\s*npcFacts\s*,\s*questOffer\.canAccept\s*,\s*bountyFactsFor\(\s*n\.id\s*\)\s*\)/.test(boot),
+    'boot.ts 必须 foldNpcFacts(npcFacts, questOffer.canAccept, bountyFactsFor(n.id))');
   ok(!/npcFacts\.canAccept\s*=\s*n\.quest/.test(boot),
     'boot.ts 还留着孤立的 npcFacts.canAccept = …:其余三个字段不会被复位,上一位居民的标识会留到下一位头上');
   ok(/setBountyFactsSource\s*:\s*\(fn\s*:[^;]*=>\s*void/.test(boot) && /setBountyFactsSource\s*:\s*\(fn\)\s*=>\s*\{\s*bountyFactsFor\s*=\s*fn/.test(boot),

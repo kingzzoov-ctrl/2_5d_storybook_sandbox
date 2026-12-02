@@ -597,6 +597,8 @@ export type WsConn = {
   groundSig: string;
   /** ★ WS-FND-230:上次下发的 Boss 站位指纹;握手时是 `'[]'`(客户端起手就是「没有 Boss」)⇒ 空表不广播,有 Boss 才发。 */
   bossSig: string;
+  /** ★ WS-FND-284:上次下发的居民差事进度指纹;握手时是空串(不是 `'{}'`)⇒ 首帧必发,哪怕是空表 —— 客户端靠第一帧从「帧未到(保持现状)」切到「按进度亮」。 */
+  npcQuestsSig: string;
   /** 最近一次发给这个连接的 NPC 帧(字节);更新帧只在内容变了才发(WS-FND-222)。 */
   npcSeen: Uint8Array | null;
   /**
@@ -791,6 +793,8 @@ export type WsRoomLike = {
   inventoryOf?(userId: string): { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null;
   /** ★ WS-FND-227:玩家视野内的地面掉落物(可选)—— 见 `RoomRuntime.groundItemsOf`;缺它就不下发地面物品。 */
   groundItemsOf?(userId: string): { itemId: number; count: number; x: number; y: number }[] | null;
+  /** ★ WS-FND-284(G19-⑨):某玩家对每位带固定差事的居民的差事状态(可选)—— 见 `RoomRuntime.npcQuestsOf`;缺它就不下发 `{t:'npcQuests'}`(客户端保持「有差事就亮叹号」)。 */
+  npcQuestsOf?(userId: string): Record<string, 'available' | 'accepted' | 'completed'> | null;
   /** ★ WS-FND-230:在场 Boss 的站位(可选)—— 见 `RoomRuntime.bossPlacesOf`;缺它就不下发 Boss 位置。 */
   bossPlacesOf?(userId: string): { bossId: string; x: number; y: number }[] | null;
   /** ★ WS-FND-238:读走某位玩家的待读话(可选,读走即清)—— 见 `RoomRuntime.takeNoticesOf`;缺它就不下发 `{t:'notice'}`。 */
@@ -975,6 +979,8 @@ export type WsServerHandle = {
   groundFramesSent(): number;
   /** ★ WS-FND-230:累计下发了多少帧 Boss 站位(`{t:'bossAt'}`;计数恒为 0 的话「没变化不重发」会恒真)。 */
   bossFramesSent(): number;
+  /** ★ WS-FND-284:累计下发了多少帧 `{t:'npcQuests'}`(居民差事进度;计数恒为 0 的话「内容不变不重发」会恒真)。 */
+  npcQuestsFramesSent(): number;
   /** ★ WS-FND-238:累计下发了多少帧 `{t:'notice'}`(给玩家读的一句话;计数恒为 0 的话「读走即清、不重复下发」会恒真)。 */
   noticeFramesSent(): number;
   /** ★ WS-FND-254:累计下发了多少帧 `{t:'clock'}`(世界钟点;计数恒为 0 的话「读口缺席 ⇒ 不推帧」会恒真)。 */
@@ -1284,6 +1290,8 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
   /** ★ WS-FND-227:地面物品帧(`{t:'ground'}`)累计发了几次。 */
   let groundFramesSent = 0;
   let bossFramesSent = 0;
+  /** ★ WS-FND-284:居民差事进度帧(`{t:'npcQuests'}`)累计发了几次(计数恒为 0 的话「内容不变不重发」会恒真)。 */
+  let npcQuestsFramesSent = 0;
   let noticeFramesSent = 0;
   /** ★ WS-FND-254:世界钟点帧(`{t:'clock'}`)累计发了几次。 */
   let clockFramesSent = 0;
@@ -1704,6 +1712,38 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     return true;
   };
 
+  /* ★ WS-FND-284(G19-⑨):居民固定差事的**逐玩家进度**下行 —— NPC 帧不收 userId(一帧对所有连接字节相同),
+   * 完成差事后居民的 `quest` 仍在帧里,客户端无从知道「这个人已经接过 / 交过」,头顶叹号就恒亮。
+   * 形状:`{t:'npcQuests', s:{居民id: 1|2, …}}`,**稀疏**:只放有进度的居民,`1` = 已接(accepted),`2` = 已完成(completed),
+   * 不出现 = 可接(available)。新玩家一帧 24 字节,接下一位后约 55 字节;18 位全完成约 300 字节。
+   * 「材料够不够」不在这里:服务端只发账本那一半,客户端用 NPC 帧里的 `needItemId / needCount` 对自己的背包明细比。
+   * 握手时指纹是空串(不是 `'{}'`)⇒ **首帧必发,哪怕是空表** —— 客户端靠第一帧从「帧未到(保持现状)」切到「按进度亮」。
+   * 推送点与背包同三处(握手、动作回执后、200ms 门);读口缺席 / 返回 null / 抛错 ⇒ 一帧都不发(客户端保持现状)。 */
+  const NPC_QUEST_CODE: Readonly<Record<string, number>> = { accepted: 1, completed: 2 };
+  const pushNpcQuests = (c: WsConn): boolean => {
+    const read = opts.room.npcQuestsOf;
+    if (typeof read !== 'function' || c.userId === null) return false;
+    let states: Record<string, 'available' | 'accepted' | 'completed'> | null;
+    try {
+      states = read.call(opts.room, c.userId);
+    } catch (e) {
+      log('action', `npcQuestsOf 抛错(本次不下发居民差事进度):${(e as Error).message}`);
+      return false;
+    }
+    if (states === null) return false;
+    const s: Record<string, number> = {};
+    for (const id of Object.keys(states)) {
+      const code = NPC_QUEST_CODE[states[id]!];
+      if (code !== undefined) s[id] = code;
+    }
+    const sig = JSON.stringify(s);
+    if (sig === c.npcQuestsSig) return false;
+    c.npcQuestsSig = sig;
+    sendJson(c, { t: 'npcQuests', s });
+    npcQuestsFramesSent += 1;
+    return true;
+  };
+
   /* ★ WS-FND-238(G10):给玩家读的一句话下行 —— Boss 击败结算等把句子排进世界侧的待读队列,这里读走并下发。
    * 形状:`{t:'notice', lines:['…', …]}`,按先后排的整批句子。与地面 / Boss 站位帧不同,这是**事件队列**不是整表快照:
    * 话只说一次,所以不靠指纹去重,而是读走即清(房间读口 `takeNoticesOf` 清队列),没有话就一帧都不发。
@@ -1808,7 +1848,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       /* ★ WS-FND-161:握手成功才进广播集(`onHello` 置 true);背压计数从 0 起。 */
       /* ★ WS-FND-161:握手成功才进广播集(`onHello` 置 true);背压计数从 0 起。
          ★ WS-FND-182:地形基线与待发队列也从空起 ⇒ 握手后是**全量**地形。 */
-      inRoom: false, writeStalls: 0, terrainKnown: {}, terrainPending: [], inventorySig: '', groundSig: '[]', bossSig: '[]', npcSeen: null,
+      inRoom: false, writeStalls: 0, terrainKnown: {}, terrainPending: [], inventorySig: '', groundSig: '[]', bossSig: '[]', npcQuestsSig: '', npcSeen: null,
     };
     conns.add(conn);
     log('conn', `upgrade ok,conns=${conns.size}${conn.urlUserId ? `,urlUserId=${conn.urlUserId}` : ''}`);
@@ -2154,6 +2194,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
        也没有世界(首帧快照)—— 静态数据早到只能等着,而顺序错时**没有任何东西会红**。 */
     pushNpcFrame(c);
     pushInventory(c);
+    pushNpcQuests(c);
     pushGround(c);
     pushBoss(c);
     /* ★ WS-FND-254:世界钟点也在握手时推一次 ⇒ 重连后的第一帧天色立刻对(不必等下一个 200ms 时间门)。 */
@@ -2277,6 +2318,7 @@ function onAction(c: WsConn, msg: { action?: unknown }): void {
      (否则客户端"我发的是哪个"只能靠猜)。 */
   sendJson(c, { t: 'actionResult', action, ...(out as Record<string, unknown>) });
   pushInventory(c);
+  pushNpcQuests(c);
   pushGround(c);
   pushBoss(c);
   try {
@@ -2411,6 +2453,7 @@ function onMove(c: WsConn, msg: {
         if (!isBroadcastTarget(c)) continue;
         pushTerrain(c, TERRAIN_FRAMES_PER_WINDOW);
         pushInventory(c);
+        pushNpcQuests(c);
         pushGround(c);
         pushBoss(c);
         pushNotice(c);
@@ -2470,6 +2513,7 @@ function onMove(c: WsConn, msg: {
     npcUpdatesSent: (): number => npcUpdatesSent,
     groundFramesSent: (): number => groundFramesSent,
     bossFramesSent: (): number => bossFramesSent,
+    npcQuestsFramesSent: (): number => npcQuestsFramesSent,
     noticeFramesSent: (): number => noticeFramesSent,
     clockFramesSent: (): number => clockFramesSent,
     lastUplink: (): Uint8Array | null => lastUplink,
