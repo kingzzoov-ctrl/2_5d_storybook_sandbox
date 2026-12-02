@@ -23,6 +23,7 @@ import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { HOTBAR_SLOTS, createGameHud, hotbarCellPx } from '../client/src/ui/game_hud.ts';
 import { createTouchActions } from '../client/src/ui/touch_actions.ts';
 import { createAlchemyPanel } from '../client/src/ui/alchemy_panel.ts';
+import { createBountyPanel } from '../client/src/ui/bounty_panel.ts';
 import { layoutTouchBar } from '../client/src/ui/touch_bar.ts';
 
 /* ───────────── 假 DOM(与 WS-FND-216 同一手法;只留挂载用得到的部分)───────────── */
@@ -96,6 +97,16 @@ function mountAll(): FakeEl {
       nameOf: () => undefined,
       brew: () => true,
       collect: () => true,
+      say: () => undefined,
+    }).mount(root as unknown as HTMLElement);
+    /* ★ 悬赏板接线(WS-FND-268):悬赏入口钮也要进相交判据(与炼金钮同一教训:新入口钮最容易压住既有元素)。
+       端口全是假的:这里只量版面,不发请求。 */
+    createBountyPanel({
+      list: () => true,
+      accept: () => true,
+      turnIn: () => true,
+      nameOf: () => undefined,
+      have: () => 0,
       say: () => undefined,
     }).mount(root as unknown as HTMLElement);
   } finally {
@@ -257,6 +268,11 @@ function layoutAt(root: FakeEl, vw: number, vh: number): Record<string, Rect> {
   const entryW = px(effective('alchemy_entry', css(entry), 'width', vw) ?? '0', vw, vh);
   const entryH = px(effective('alchemy_entry', css(entry), 'height', vw) ?? '0', vw, vh);
   L['炼金入口钮'] = anchored('alchemy_entry', css(entry), vw, vh, entryW, entryH);
+  /* ★ 悬赏入口钮(WS-FND-268):竖屏叠在炼金钮正上方、横屏放它左边,位置同样由 index.html 的媒体覆盖决定,所以也按 id 走 effective。 */
+  const bounty = byId('bounty_entry');
+  const bountyW = px(effective('bounty_entry', css(bounty), 'width', vw) ?? '0', vw, vh);
+  const bountyH = px(effective('bounty_entry', css(bounty), 'height', vw) ?? '0', vw, vh);
+  L['悬赏入口钮'] = anchored('bounty_entry', css(bounty), vw, vh, bountyW, bountyH);
 
   const cell = hotbarCellPx(vw);
   const hw = HOTBAR_SLOTS * cell + (HOTBAR_SLOTS - 1) * HOTBAR_GAP + HOTBAR_FRAME;
@@ -320,7 +336,8 @@ test('FND226-2 四个视口(竖屏三种 + 横屏)下,所有元素最坏尺寸�
   for (const [vw, vh] of VIEWPORTS) {
     const L = layoutAt(root, vw, vh);
     const names = Object.keys(L);
-    eq(names.length, 13, `${vw}×${vh}:13 个元素都量到了(少一个 ⇒ 那个元素没被检查)`);
+    /* ★ 悬赏板接线(WS-FND-268):多了「悬赏入口钮」,元素计数 13 → 14(原断言是 13,这里只换数,不放宽)。 */
+    eq(names.length, 14, `${vw}×${vh}:14 个元素都量到了(少一个 ⇒ 那个元素没被检查)`);
     for (let i = 0; i < names.length; i += 1) {
       for (let j = i + 1; j < names.length; j += 1) {
         const a = L[names[i]!]!;

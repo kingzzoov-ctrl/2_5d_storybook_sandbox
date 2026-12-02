@@ -1,0 +1,238 @@
+/**
+ * 触屏悬赏面板(WS-FND-268,方案 T6):右侧圆钮列里的「悬」入口钮 + 一张列出悬赏的卡片。
+ *
+ * 为什么单独一个面板,而不是塞进炼金面板:悬赏与炼金是两条互不相干的玩法,各有各的回执与刷新节奏;
+ * 合在一起,改一边就得动另一边的文件(两个车道各自独占一份),所以各写各的、只在 `main.ts` 里并排挂载。
+ *
+ * 为什么客户端不判锁:每行的 `locked` / `why` 来自服务端 `LIST` 回执,这里只翻译成人话。
+ * 「已接的单够不够交付」用客户端自己的背包读数做预览,真正放不放行仍由服务端判
+ * (所以按钮写「交付」、提示写「回到发布者身边点交付」:服务端要求站在发布者身边)。
+ *
+ * 为什么只给品阶:行视图里**根本没有**报酬物品字段,面板只打印「报酬品阶」;
+ * 交付成功之后的回执才带具体报酬,由回执文案(WS-FND-269)显示。
+ *
+ * 为什么样式常量与炼金面板各一份:炼金面板那份是模块私有的,抽成公共文件要改别的车道的文件;
+ * 第三份出现时再抽。下面几条常量刻意与它对齐(圆钮外观、图层 z-index、卡片配色)。
+ *
+ * 请求能力(发 LIST / ACCEPT / TURN_IN)一律经**注入的端口**,本文件只 import 标识文件:
+ * 于是 `ui/` 不会凭空多出指向 `net/` 的依赖边(依赖倒置,与炼金面板同一做法)。
+ * 也**不读时钟**:到期时间由回执里服务端算好的 `leftMs` 给出。
+ *
+ * 版面:入口钮竖屏叠在炼金钮正上方,横屏位置由 `client/index.html` 的媒体规则覆盖;
+ * 与其它元素的相交由 WS-FND-226 的判据看守,数字来源由 WS-FND-268 钉住。
+ */
+import { BOUNTY_REASON_TEXT, BOUNTY_ROWS_CAP, tierLabel, type BountyRowView } from '../stage/bounty_marks.ts';
+
+export interface BountyPanelPorts {
+  /** 请求最新的悬赏列表;返回「是否真的发出」(断线为 `false`)。 */
+  list(): boolean;
+  /** 接取一张悬赏;返回「是否真的发出」。 */
+  accept(questId: string): boolean;
+  /** 交付一张已接的悬赏;返回「是否真的发出」。 */
+  turnIn(questId: string): boolean;
+  nameOf(itemId: number): string | undefined;
+  /** 背包里这种物品现有多少(只用来预览「材料够不够」)。 */
+  have(itemId: number): number;
+  /** 写给玩家看的一行提示(飘字条)。 */
+  say(text: string): void;
+}
+
+export interface BountyPanel {
+  mount(root: HTMLElement): void;
+  /** 屏幕点是否落在本组控件上(给「UI 先于摇杆 / 攻击」的互斥判定用)。 */
+  hitAt(x: number, y: number): boolean;
+  /** 换上最新的悬赏行并重画(回执回来后由调用方调用);只画前 `BOUNTY_ROWS_CAP` 行。 */
+  setRows(rows: readonly BountyRowView[]): void;
+  isOpen(): boolean;
+  close(): void;
+  dispose(): void;
+}
+
+export interface BountyRowText {
+  title: string;
+  tier: string;
+  deadline: string;
+  action: 'ACCEPT' | 'TURN_IN' | null;
+  actionLabel: string;
+  hint: string;
+}
+
+/* 热区一律 48px(项目约定不小于 48):炼金面板的按钮取 `ALCHEMY_TOUCH_MIN_PX`(44)、行取 48,
+   这里按钮与行统一取 48,所以它不是与炼金面板「同名常量对齐」。下面图层 / 卡片 / 入口钮的样式串才与炼金面板逐字对齐
+   (入口钮只有 bottom 不同),见文件头:第三份出现时再抽。 */
+const TOUCH_MIN_PX = 48;
+const S_LAYER = 'position:fixed;inset:0;pointer-events:none;z-index:22;'
+  + "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans-serif;color:#fff8ec;";
+const S_CARD = 'position:absolute;background:rgba(62,39,35,.92);border:2px solid #f6d9a8;'
+  + 'border-radius:14px;box-shadow:0 3px 0 rgba(62,39,35,.5);box-sizing:border-box;';
+/* 竖屏:炼金钮(bottom 308..364)正上方 8px;横屏的位置由 client/index.html 的媒体规则覆盖(见 WS-FND-226 / 268)。 */
+const S_ENTRY = 'position:absolute;right:calc(12px + env(safe-area-inset-right,0px));'
+  + 'bottom:calc(372px + env(safe-area-inset-bottom,0px));width:56px;height:56px;'
+  + 'border-radius:50%;display:flex;align-items:center;justify-content:center;'
+  + 'font-size:15px;font-weight:800;background:rgba(255,248,236,.94);color:#3e2723;'
+  + 'border:3px solid #3e2723;box-shadow:0 3px 0 rgba(62,39,35,.5);'
+  + 'pointer-events:auto;cursor:pointer;-webkit-user-select:none;user-select:none;touch-action:none;';
+const S_ROW = `min-height:${TOUCH_MIN_PX}px;box-sizing:border-box;padding:6px 10px;display:flex;align-items:center;`
+  + 'justify-content:space-between;gap:8px;border-top:1px solid rgba(246,217,168,.25);touch-action:pan-y;';
+const S_BTN_IN_LIST = `min-height:${TOUCH_MIN_PX}px;min-width:${TOUCH_MIN_PX}px;box-sizing:border-box;`
+  + 'padding:0 10px;display:flex;align-items:center;justify-content:center;border-radius:10px;'
+  + 'font-size:15px;font-weight:800;background:#f6d9a8;color:#3e2723;cursor:pointer;'
+  + '-webkit-user-select:none;user-select:none;touch-action:pan-y;';
+
+const EMPTY_TEXT = '板上暂时没有悬赏(居民每隔一阵会发布新的)';
+const OFFLINE_OPEN = '连接断了:重连后再看悬赏板';
+const OFFLINE_ACT = '连接断了:重连后再试';
+const UNKNOWN_WHY = '暂时不能接';
+
+function el(css: string, text = ''): HTMLElement {
+  const e = document.createElement('div');
+  e.style.cssText = css;
+  e.textContent = text;
+  return e;
+}
+
+function onTap(target: HTMLElement, fn: () => void): void {
+  target.addEventListener('pointerdown', (ev) => {
+    ev.stopPropagation();
+    ev.preventDefault();
+    fn();
+  });
+}
+
+/* 抬手才算点:行在可滚动的列表里,手指竖向拖动不该误触(与炼金面板的材料行同一做法)。 */
+function onClick(target: HTMLElement, fn: () => void): void {
+  target.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    fn();
+  });
+}
+
+/**
+ * 一行悬赏的人话(纯函数)。四种状态:
+ * - 已接且材料够 ⇒ 「交付」;已接但不够 ⇒ 灰着的「材料不够」+ 差多少
+ * - 没接且服务端说锁着 ⇒ 灰着的「接不了」+ 原因(只认码表里的码,没见过的码不回显)
+ * - 其余 ⇒ 「接取」
+ * 已接优先于锁定:锁标说的是「能不能接」,接都接了就只剩够不够交。
+ */
+export function bountyRowText(
+  row: BountyRowView, have: number, nameOf: (itemId: number) => string | undefined,
+): BountyRowText {
+  const name = nameOf(row.itemId) ?? `物品 ${row.itemId}`;
+  const base = {
+    title: `交付 ${name} ×${row.need}`,
+    tier: `报酬品阶:${tierLabel(row.rewardTier)}`,
+    deadline: row.leftMs <= 0 ? '已到期' : `约剩 ${Math.ceil(row.leftMs / 60_000)} 分钟`,
+  };
+  if (row.mine) {
+    const enough = have >= row.need;
+    return {
+      ...base,
+      action: enough ? 'TURN_IN' : null,
+      actionLabel: enough ? '交付' : '材料不够',
+      hint: enough ? '回到发布者身边点交付' : `还差 ${row.need - have} 件`,
+    };
+  }
+  if (row.locked) {
+    /* 服务端给的码是线上数据:用自有属性判断,免得 `constructor` 之类的串从原型链上取出一个函数来。 */
+    const known = Object.prototype.hasOwnProperty.call(BOUNTY_REASON_TEXT, row.why) ? BOUNTY_REASON_TEXT[row.why] : undefined;
+    const hint = row.why === 'LEVEL_TOO_LOW' ? `需要 Lv.${row.minLevel}` : (known ?? UNKNOWN_WHY);
+    return { ...base, action: null, actionLabel: '接不了', hint };
+  }
+  return { ...base, action: 'ACCEPT', actionLabel: '接取', hint: `门槛 Lv.${row.minLevel}` };
+}
+
+export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
+  let open = false;
+  let rows: readonly BountyRowView[] = [];
+  let els: { layer: HTMLElement; entry: HTMLElement; panel: HTMLElement; list: HTMLElement; status: HTMLElement } | null = null;
+
+  function render(): void {
+    if (els === null) return;
+    els.list.textContent = '';
+    const shown = rows.slice(0, BOUNTY_ROWS_CAP);
+    els.status.textContent = shown.length === 0 ? EMPTY_TEXT : '';
+    for (const row of shown) {
+      const t = bountyRowText(row, ports.have(row.itemId), (id) => ports.nameOf(id));
+      const info = el('flex:1;min-width:0;');
+      info.append(
+        el('font-size:14px;font-weight:700;', t.title),
+        el('font-size:12px;opacity:.85;', `${t.tier} · ${t.deadline}`),
+        el('font-size:12px;opacity:.85;', t.hint),
+      );
+      const btn = el(t.action === null ? `${S_BTN_IN_LIST}opacity:.5;` : S_BTN_IN_LIST, t.actionLabel);
+      const action = t.action;
+      /* 灰着的行不挂点击处理:点了没有任何动作(也不会发一条注定被服务端拒掉的请求)。 */
+      if (action !== null) {
+        onClick(btn, () => {
+          const sent = action === 'ACCEPT' ? ports.accept(row.questId) : ports.turnIn(row.questId);
+          if (!sent) ports.say(OFFLINE_ACT);
+        });
+      }
+      const box = el(S_ROW);
+      box.append(info, btn);
+      els.list.append(box);
+    }
+  }
+
+  function setOpen(v: boolean): void {
+    open = v;
+    if (els === null) return;
+    els.panel.style.display = v ? 'block' : 'none';
+    if (!v) return;
+    /* 重开先按最新背包数画一遍旧行:材料刚凑够时不用等列表回执,「交付」就能点。 */
+    render();
+    if (!ports.list()) ports.say(OFFLINE_OPEN);
+  }
+
+  function build(): NonNullable<typeof els> {
+    const layer = el(S_LAYER);
+    const entry = el(S_ENTRY, '悬');
+    /* id 给 `client/index.html` 的横屏位置覆盖用,也是 WS-FND-226 量它的依据。 */
+    entry.id = 'bounty_entry';
+    const panel = el(
+      `${S_CARD}pointer-events:auto;left:8px;top:56px;width:min(340px,calc(100vw - 172px));`
+      + 'max-height:calc(100vh - 140px);overflow-y:auto;touch-action:pan-y;',
+    );
+    panel.id = 'bounty_panel';
+    /* 显式写 display 而不靠样式串:收起 / 展开都改同一个属性,读写一致。 */
+    panel.style.display = 'none';
+    panel.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
+    const status = el('padding:6px 10px;font-size:13px;min-height:20px;opacity:.9;');
+    const list = el('');
+    const closeBtn = el(`${S_BTN_IN_LIST}margin:8px;`, '关');
+    onClick(closeBtn, () => { setOpen(false); });
+    panel.append(status, list, closeBtn);
+    layer.append(entry, panel);
+    onTap(entry, () => { setOpen(!open); });
+    return { layer, entry, panel, list, status };
+  }
+
+  const inside = (e: HTMLElement, x: number, y: number): boolean => {
+    const r = e.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  };
+
+  return {
+    mount(root) {
+      if (els !== null) return;
+      els = build();
+      root.append(els.layer);
+      render();
+    },
+    hitAt(x, y) {
+      /* 面板只在打开着时认:收起后它的矩形不该再吃掉左上一大块的点击。 */
+      return els !== null && (inside(els.entry, x, y) || (open && inside(els.panel, x, y)));
+    },
+    setRows(next) {
+      rows = next;
+      render();
+    },
+    isOpen: () => open,
+    close: () => { setOpen(false); },
+    dispose() {
+      els?.layer.remove();
+      els = null;
+      open = false;
+    },
+  };
+}
