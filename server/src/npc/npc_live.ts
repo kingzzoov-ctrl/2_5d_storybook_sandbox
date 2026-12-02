@@ -123,6 +123,13 @@ export interface NpcLive {
    * 库存跟着居民库走(WS-FND-255):注入了持久库 ⇒ 重启后仍在;没注入(内存库)⇒ 进程重启即清空。判据与观测靠它对账。
    */
   inventoryOf(npcId: string): ItemStack[];
+  /**
+   * 居民库的出口(★ WS-FND-263,悬赏板的前置):返回内核自己读写的那个**名册视图**,不是新建的库。
+   * 悬赏提案器要从居民库存里托管报酬、板端口要在到期时退还,必须与居民内核看到的是同一个库,
+   * 否则泵与居民各看各的(板永远 `NO_CANDIDATE`、托管物凭空消失)。名册视图只让调用方看见名册里的人,
+   * 库里名册外的行不可见;每次调用返回同一个对象。注入了持久库 ⇒ 写进去的东西落在注入的库里。
+   */
+  livingStore(): LivingWorldStore;
   /** 居民库的健康读数(WS-FND-255):内存库恒为健康;持久库出过错时看这里的失败计数与原因。 */
   storeHealth(): NpcStoreHealth;
   /** 采集预订表的只读副本((y, x) 升序;没接采集口 ⇒ `[]`):判据用它证明「两位居民不挑同一格」。 */
@@ -329,6 +336,9 @@ export function createNpcLive(
     },
     inventoryOf(npcId: string): ItemStack[] {
       return store.npcItems(npcId).map((s) => ({ itemId: s.itemId, count: s.count }));
+    },
+    livingStore(): LivingWorldStore {
+      return store;
     },
     storeHealth(): NpcStoreHealth {
       return { ...health };
