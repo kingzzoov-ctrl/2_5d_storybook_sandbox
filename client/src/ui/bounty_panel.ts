@@ -167,18 +167,42 @@ export function bountyRowText(
   return { ...base, action: 'ACCEPT', actionLabel: '接取', hint: `门槛 Lv.${row.minLevel}` };
 }
 
+/** 画在屏幕上的一行:签名 + 它的几个节点(`render` 按签名认领旧行,认到就原样保留,见 WS-FND-282)。 */
+interface DrawnRow {
+  sig: string;
+  npcId: string;
+  box: HTMLElement;
+  /** 「发布者」那一行(1 Hz 定时器与每次 `render` 只改它的文字)。 */
+  issuer: HTMLElement;
+  /** 「报酬品阶 · 剩余时间」那一行(每次 `render` 只改文字)。 */
+  meta: HTMLElement;
+}
+
+/**
+ * 行签名:凡是会改变这一行「长相」或「点了发什么」的字段都在里面 ——
+ * questId 与动作类型(按钮的点击闭包捕获的就是这两个,变了必须重建按钮,不能留着旧闭包)、发布者 id、
+ * 标题 / 品阶 / 提示 / 按钮文字(接取 · 交付 · 材料不够 · 接不了,以及门槛、锁的原因、还差几件都落在提示与按钮文字里)。
+ * **不含**剩余时间与发布者方位:两者每次回执都可能变,放进签名等于每次回执都重建行(= 回到整表重建);
+ * 它们是纯展示文字,按原节点改字就行(与 272 的 1 Hz 定时器同一思路)。
+ * 用 JSON 拼接:字段里即便出现分隔符,两行不同的内容也不会撞出同一个签名。
+ */
+function rowSig(row: BountyRowView, t: BountyRowText): string {
+  return JSON.stringify([row.questId, row.npcId, t.title, t.tier, t.hint, t.action, t.actionLabel]);
+}
+
 export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
   let open = false;
   let rows: readonly BountyRowView[] = [];
   let els: { layer: HTMLElement; entry: HTMLElement; panel: HTMLElement; list: HTMLElement; status: HTMLElement } | null = null;
-  /* 当前画出来的每行「发布者」节点(与行同寿命:每次 `render` 重建)。1 Hz 定时器只改它们的文字,不碰按钮所在的行。 */
-  let issuerEls: Array<{ npcId: string; node: HTMLElement }> = [];
+  /* 当前画在列表里的每一行(与屏幕上的节点一一对应,顺序 = 屏幕顺序;`render` 对账后立刻与之同步)。
+     1 Hz 定时器只改其中「发布者」节点的文字,不碰按钮所在的行;行被移除时必须同时出表,否则定时器会去刷一个已摘下的节点。 */
+  let drawn: DrawnRow[] = [];
   /* 1 Hz 重画的定时器句柄;`null` = 没在跑。只在「打开着且已挂载」时跑,收起 / 卸载必须清掉。 */
   let ticker: unknown = null;
 
   /* 发布者那一行按**此刻**的名册与玩家位置重算(`ports.issuerOf` 不缓存),只改文字。 */
   function refreshIssuers(): void {
-    for (const it of issuerEls) it.node.textContent = issuerLineText(ports.issuerOf(it.npcId));
+    for (const d of drawn) d.issuer.textContent = issuerLineText(ports.issuerOf(d.npcId));
   }
 
   function startTicker(): void {
@@ -194,36 +218,72 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
     ticker = null;
   }
 
+  /* 新建一行。按钮的点击闭包捕获的是 `row.questId` 与 `t.action`,它们都在行签名里(见 `rowSig`):
+     所以「复用旧行」永远不会留着过期闭包 —— 动作类型或 questId 变了,签名就变,这一行(连按钮)整行重建。 */
+  function buildRow(row: BountyRowView, t: BountyRowText, sig: string): DrawnRow {
+    const info = el('flex:1;min-width:0;');
+    const issuer = el(S_ISSUER, issuerLineText(ports.issuerOf(row.npcId)));
+    const meta = el('font-size:12px;opacity:.85;', `${t.tier} · ${t.deadline}`);
+    info.append(
+      el('font-size:14px;font-weight:700;', t.title),
+      issuer,
+      meta,
+      el('font-size:12px;opacity:.85;', t.hint),
+    );
+    const btn = el(t.action === null ? `${S_BTN_IN_LIST}opacity:.5;` : S_BTN_IN_LIST, t.actionLabel);
+    const action = t.action;
+    /* 灰着的行不挂点击处理:点了没有任何动作(也不会发一条注定被服务端拒掉的请求)。 */
+    if (action !== null) {
+      onClick(btn, () => {
+        const sent = action === 'ACCEPT' ? ports.accept(row.questId) : ports.turnIn(row.questId);
+        if (!sent) ports.say(OFFLINE_ACT);
+      });
+    }
+    const box = el(S_ROW);
+    box.append(info, btn);
+    return { sig, npcId: row.npcId, box, issuer, meta };
+  }
+
+  /**
+   * 按行对账,不整表重建(WS-FND-282):签名没变的行原样保留(含「接取 / 交付」按钮节点),
+   * 只改它的「剩余时间」与「发布者」两处文字;签名变了的行重建那一行;多出的行摘掉,新增的行插到该在的位置。
+   * 为什么:列表回执约每 20 秒一次,以前每次都清空整列再重建,手指按下到抬起之间恰好遇到回执,
+   * 按下的按钮节点已被摘掉,抬起落在新节点上 ⇒ 这次点击丢了。
+   */
   function render(): void {
     if (els === null) return;
-    els.list.textContent = '';
-    issuerEls = [];
+    const list = els.list;
     const shown = rows.slice(0, BOUNTY_ROWS_CAP);
     els.status.textContent = shown.length === 0 ? EMPTY_TEXT : '';
+    /* 旧行按签名排队认领:同签名出现多行(服务端重复发同一张)时按先后顺序一对一认领,
+       一个旧节点只会被认领一次(不会一行对两处),认不到的新行才重建。 */
+    const pool = new Map<string, DrawnRow[]>();
+    for (const d of drawn) pool.set(d.sig, [...(pool.get(d.sig) ?? []), d]);
+    const kept = new Set<DrawnRow>();
+    const next: DrawnRow[] = [];
     for (const row of shown) {
       const t = bountyRowText(row, ports.have(row.itemId), (id) => ports.nameOf(id));
-      const info = el('flex:1;min-width:0;');
-      const issuer = el(S_ISSUER, issuerLineText(ports.issuerOf(row.npcId)));
-      issuerEls.push({ npcId: row.npcId, node: issuer });
-      info.append(
-        el('font-size:14px;font-weight:700;', t.title),
-        issuer,
-        el('font-size:12px;opacity:.85;', `${t.tier} · ${t.deadline}`),
-        el('font-size:12px;opacity:.85;', t.hint),
-      );
-      const btn = el(t.action === null ? `${S_BTN_IN_LIST}opacity:.5;` : S_BTN_IN_LIST, t.actionLabel);
-      const action = t.action;
-      /* 灰着的行不挂点击处理:点了没有任何动作(也不会发一条注定被服务端拒掉的请求)。 */
-      if (action !== null) {
-        onClick(btn, () => {
-          const sent = action === 'ACCEPT' ? ports.accept(row.questId) : ports.turnIn(row.questId);
-          if (!sent) ports.say(OFFLINE_ACT);
-        });
+      const sig = rowSig(row, t);
+      const hit = pool.get(sig)?.shift();
+      if (hit === undefined) {
+        next.push(buildRow(row, t, sig));
+        continue;
       }
-      const box = el(S_ROW);
-      box.append(info, btn);
-      els.list.append(box);
+      kept.add(hit);
+      /* 剩余时间不进签名(每次回执都可能变,进了就等于每次都重建):只改文字节点。发布者方位同理,按此刻位置重算。 */
+      hit.meta.textContent = `${t.tier} · ${t.deadline}`;
+      hit.issuer.textContent = issuerLineText(ports.issuerOf(row.npcId));
+      next.push(hit);
     }
+    for (const d of drawn) if (!kept.has(d)) d.box.remove();
+    /* 摘完多余行后,列表里只剩复用的旧行(保持旧的相对顺序);逐位核对,位置对的不动,不对的才移动 / 插入。 */
+    next.forEach((d, i) => {
+      const at = list.children[i];
+      if (at === d.box) return;
+      if (at === undefined) list.append(d.box);
+      else list.insertBefore(d.box, at);
+    });
+    drawn = next;
   }
 
   function setOpen(v: boolean): void {
@@ -290,7 +350,7 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
     dispose() {
       /* 先停表再摘 DOM:面板开着时卸载,定时器若不清,会在已卸载的节点上一直跑下去(并让 node 测试进程挂着不退出)。 */
       stopTicker();
-      issuerEls = [];
+      drawn = [];
       els?.layer.remove();
       els = null;
       open = false;
