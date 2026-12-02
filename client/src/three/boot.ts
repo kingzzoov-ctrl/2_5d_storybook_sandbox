@@ -1457,7 +1457,8 @@ export function boot(container: HTMLElement): BootHandle {
     /**
      * 立牌会不会被前方地形挡住。
      *
-     * 判据来自投影式 `ux = (dx−dy)·cos45`、`uy = (dx+dy)·G − dz·Z`:
+     * 判据来自投影式 `ux = (dy−dx)·cos45`(真相机的横向符号,★ WS-FND-288 之前这里写的是反的 `dx−dy`;
+     * 纵向与下面的遮挡判断都只用 `dx + dy`,不受横向符号影响)、`uy = (dx+dy)·G − dz·Z`:
      * 屏幕 **y 越大越靠近相机** ⇒ 遮挡者必须满足 `dx + dy ≥ 1`,
      * 且屏幕上要横向重叠 ⇒ `|dx − dy|` 不能太大。
      *
@@ -2972,6 +2973,9 @@ export function boot(container: HTMLElement): BootHandle {
     c.focusX = pan.x;
     c.focusY = pan.y;
     c.focusZ = cameraFocusZ;
+    /* ★ WS-FND-288:缩放也在这里写。预警圈 / 蓝图框选用的就是这台相机,漏写则恒按 zoom = 1 算
+       (触屏默认 1.5 ⇒ 预警圈半宽只有真值的 2/3,蓝图框选圈住 225 格而真值 441 格)。 */
+    c.zoom = isoCam.zoom;
     return c;
   }
 

@@ -18,10 +18,12 @@
  * 真相机里世界格方向落在屏幕的哪里(+x/+y 是世界格方向,sx 向右为正、sy 向下为正):
  *   +x 落在屏幕**左下**,+y 落在**右下**,+x+y 正下,+x−y 正左;
  *   屏幕向量(略去公共因子 cos45°·k)sx = dy − dx、sy = (dx + dy) · sin35°。
- * ⚠️ 与本文件代码的关系:`projectGridToScreen` / `unprojectScreenToGrid` 目前实现的横向符号是**反的**
- *   (`ux = (dx − dy) · COS_AZ`,即 +x 落在右下)。两处的纵向(sy)与 Z 项与真相机一致,只有 sx 左右镜像。
- *   所以别拿这两个纯数学函数去推「真相机里东西南北在屏幕哪一侧」;要写方位,以上面这段真相机读数为准。
- *   (本轮只改注释,没有动公式 —— 代码的横向符号归主代理裁决。)
+ * 与本文件代码的关系:`projectGridToScreen` / `unprojectScreenToGrid` 的横向符号与上面的真相机读数**一致**
+ *   (`ux = (dy − dx) · COS_AZ`,即 +x 落在左下、+y 落在右下)。★ WS-FND-288 之前它们的横向符号是反的
+ *   (+x 落在右下,sx 左右镜像;纵向 sy 与 Z 项一直一致),Boss 预警圈与蓝图框选因此画在 / 圈在玩家画面的另一侧。
+ *   现在由 `tests/WS-FND-288-iso-camera-truth.test.ts` 用真 three 相机(`buildOrthographicCamera` + `Vector3.project`)逐点对拍,
+ *   残差 < 1e-9 px;这两个纯数学函数可以直接拿来推「真相机里东西南北在屏幕哪一侧」。
+ *   覆盖层的原点(`createCamera` 的 originX / originY)也与真相机的焦点屏幕位置一致:都在视口正中 (W/2, H/2)。
  *
  * 其中 sy 向下为正(HTML Canvas / WebGL 视口约定)。**Z 高度偏移**:
  *   ∂sy/∂gz = −cos35° · k  ⇒ 世界 Z 每升 1 格,屏幕 y 上移 cos35°·k 像素
@@ -127,8 +129,11 @@ export function createCamera(viewportW: number, viewportH: number, scale = TILE_
     focusY: 0,
     focusZ: 0,
     originX: w / 2,
-    /* 纵向 0.55:上方多留 5% 给屋顶与 Boss 血条,下方给地面装饰 */
-    originY: h * 0.55,
+    /* 纵向 0.5:与真相机对齐。three 正交相机(`stage_assembly.ts#buildOrthographicCamera`)没有 viewOffset,
+       焦点恒落在视口正中 (W/2, H/2);这里若取 0.55,覆盖层(Boss 预警圈、蓝图框选)就会比 three 画面整体低 0.05H
+       (390×844 下 42.2 px)。曾经的注释说「0.55:上方多留 5% 给屋顶与 Boss 血条」,那只是这个纯数学相机的意图,
+       渲染从来没有照它做;想要 0.55 的构图要改渲染相机(加 viewOffset),并同步改这里,两处必须同值。 */
+    originY: h * 0.5,
   };
 }
 
@@ -142,7 +147,7 @@ export function projectGridToScreen(gx: number, gy: number, gz: number, cam: Iso
   const dx = gx - cam.focusX;
   const dy = gy - cam.focusY;
   const dz = gz - cam.focusZ;
-  const ux = (dx - dy) * COS_AZ;
+  const ux = (dy - dx) * COS_AZ;
   const uy = (dx + dy) * GROUND_Y_PER_CELL - dz * Z_Y_PER_LEVEL;
   return { x: cam.originX + ux * k, y: cam.originY + uy * k };
 }
@@ -152,12 +157,12 @@ export function unprojectScreenToGrid(sx: number, sy: number, cam: IsoCamera, gz
   const k = pixelScale(cam);
   const ux = (sx - cam.originX) / k;
   const uy = (sy - cam.originY) / k;
-  /* ux = (dx − dy)·cos45° */
+  /* ux = (dy − dx)·cos45°(真相机的横向符号;故这里的 diff = dy − dx,不是 dx − dy) */
   const diff = ux / COS_AZ;
   /* uy = (dx + dy)·sin45°·sin35° − dz·cos35° */
   const sum = (uy + (gz - cam.focusZ) * Z_Y_PER_LEVEL) / GROUND_Y_PER_CELL;
-  const dx = (sum + diff) / 2;
-  const dy = (sum - diff) / 2;
+  const dx = (sum - diff) / 2;
+  const dy = (sum + diff) / 2;
   return { gx: cam.focusX + dx, gy: cam.focusY + dy };
 }
 

@@ -460,10 +460,10 @@ test('gx+1 与 gy-1 在屏幕上水平同向;gx+1 与 gy+1 竖直同向', () => 
   const ex = projectGridToScreen(1, 0, 0, cam);
   const ey = projectGridToScreen(0, 1, 0, cam);
   const diag = projectGridToScreen(1, -1, 0, cam);
-  near(ex.x - o.x, Math.SQRT1_2, 1e-12, '+gx 水平分量');
-  near(ey.x - o.x, -Math.SQRT1_2, 1e-12, '+gy 水平反向');
+  near(ex.x - o.x, -Math.SQRT1_2, 1e-12, '+gx 水平分量');
+  near(ey.x - o.x, Math.SQRT1_2, 1e-12, '+gy 水平反向');
   near(diag.y - o.y, 0, 1e-12, '对角 (1,-1) 纵向抵消');
-  near(diag.x - o.x, 2 * Math.SQRT1_2, 1e-12, '对角水平加倍');
+  near(diag.x - o.x, -2 * Math.SQRT1_2, 1e-12, '对角水平加倍');
   ok(projectGridToScreen(1, 1, 0, cam).y > o.y, '(1,1) 在屏幕下方');
   ok(isoDepth(0, 0, 0) < isoDepth(1, 0, 0), '画家算法深度单调');
   ok(isoDepth(0, 0, 0) < isoDepth(0, 0, 1), '高层深度更大');
@@ -3033,11 +3033,13 @@ test('装配纯数学:立牌图集环绕、缩放与染色 uniform 负载', () =
     `玩家 x 5→9 后,立牌屏幕落点必须改变(实测 (${p55.x},${p55.y}) → (${p95.x},${p95.y}))`);
 
   /*
-   * 独立算一遍期望像素:等轴投影下 dx=+4 格 ⇒ 屏幕 Δx = 4*COS_AZ*k、Δy = 4*GROUND_Y_PER_CELL*k。
+   * 独立算一遍期望像素:等轴投影下 dx=+4 格 ⇒ 屏幕 Δx = −4*COS_AZ*k、Δy = 4*GROUND_Y_PER_CELL*k。
    * 期望值是**手推**的,不是从被测代码里读的。
+   * ★ WS-FND-288:横向符号取真 three 相机的读数(+x 落在屏幕左下 ⇒ Δx 为负);修前这里沿用了反的符号(+4*COS_AZ*k),
+   * 它与当时的反符号实现互相印证,从没对过真相机。现在由 `tests/WS-FND-288-iso-camera-truth.test.ts` 独立对拍真相机。
    */
   const k = pixelScale(camM);
-  near(p95.x - p55.x, 4 * COS_AZ * k, 1e-9, 'x 位移 4 格 ⇒ 屏幕 Δx = 4·COS_AZ·像素比例');
+  near(p95.x - p55.x, -4 * COS_AZ * k, 1e-9, 'x 位移 4 格 ⇒ 屏幕 Δx = −4·COS_AZ·像素比例');
   near(p95.y - p55.y, 4 * GROUND_Y_PER_CELL * k, 1e-9, 'x 位移 4 格 ⇒ 屏幕 Δy = 4·SIN_AZ·SIN_PITCH·像素比例');
 
   /* ── 4 只改 y 时高程跟着表走(脚踩在面上,不浮在 0) ── */

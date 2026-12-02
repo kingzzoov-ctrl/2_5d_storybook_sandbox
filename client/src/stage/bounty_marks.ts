@@ -268,8 +268,10 @@ export interface IssuerHint {
  * ⚠️ 必须先落到屏幕上再分扇区,不能按世界角度分:世界位移 (10, 5) 在世界里更靠「+x+y」那一格(会说「下方」),
  * 可它在屏幕上偏离正下方 30° ⇒ 玩家看到的是「左下方」。
  *
- * ⚠️ 与 `stage/iso_camera.ts` 的投影公式(ux = (dx − dy)·cos45°,+x 在屏幕**右**下)横向符号相反,纵向一致:
- * 这里取真相机(玩家看到的那一个)。因此**只说屏幕方向,不说东西南北**:世界 y 向下而 z 向上,
+ * 与 `stage/iso_camera.ts` 的投影公式(ux = (dy − dx)·cos45°,+x 在屏幕**左**下)现在是同一口径:
+ * ★ WS-FND-288 之前 iso_camera 的横向符号是反的(+x 在屏幕右下),本文件当时因此特意取真相机、不取它的公式;
+ * 现在 iso_camera 已改正并由 `tests/WS-FND-288-iso-camera-truth.test.ts` 对拍真相机,两处读数一致。
+ * 这里仍取真相机(玩家看到的那一个)。因此**只说屏幕方向,不说东西南北**:世界 y 向下而 z 向上,
  * 这套轴在屏幕上并不对应罗盘方位,说「东」「北」就是在猜。
  * 俯仰角与 `iso_camera.PITCH_DEG` / `assembly_math.CAM_PITCH_DEG` 同值;本文件按 269 的边界只 import `./npc_marks.ts`,
  * 所以这里再写一份,漂移与方位词本身都由 `tests/WS-FND-272-bounty-issuer.test.ts` 对拍真相机。
