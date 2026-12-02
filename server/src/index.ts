@@ -122,6 +122,7 @@ import { setTownRadiusProvider } from './mobs/spawner.ts';
 import { planCamps } from './mobs/camps.ts';
 /* ★ w97:主线订阅器 —— 见下方装配处那条长注释(为什么必须有人调、以及 rebuildWorld 的缺口)。 */
 import { attachMainline } from './quests/mainline_wiring.ts';
+import { createBountyService } from './quests/bounty_pump.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
 import { RoomRuntime, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
 import { AccessMode, archiveWorldSnapshot, createUser, getUser } from './db/repo.ts';
@@ -562,6 +563,12 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
       live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed);
     }
     sim.attachNpcLive(live);
+    /* ★ WS-FND-267 悬赏板接线:与居民**同一个** store(`live.livingStore()`;三条装配路径都经它),
+       时钟是墙钟口径(与惰性居民库同源),**不是**居民内核自己数的 clockMs —— 后者重启归零,
+       已发布悬赏的 expiresAt 会变成「遥远的未来」永不过期。种子与居民的随机流互不相关。 */
+    sim.attachBounty(createBountyService(
+      live.livingStore(), roomId, (sim.worldSeed ^ 0x626f756e) >>> 0, () => deps.clock?.nowMs() ?? Date.now(),
+    ));
   }
   return sim;
 }
