@@ -28,7 +28,7 @@
  * | 量 | 唯一来源 | 各写一份的下场 |
  * |----|----------|----------------|
  * | 海拔 → 世界 z | `tile_mesh.ELEV_TO_Z` | 立牌与地形面**不在同一层**:立牌悬空或埋进地里 |
- * | id → 图集格 | `assembly_math.cellIndexFromId` | id 不是下标(跨度 758 / 帧 358,缺 400)⇒ 静默错位 97 格 |
+ * | id → 图集格 | `assembly_math.cellIndexFromId`(号段表之外的 750 / 地标 760~777 再查本文件的 `objAtlasCellOf` 借图表,WS-FND-285) | id 不是下标(跨度 758 / 帧 358,缺 400)⇒ 静默错位 97 格 |
  * | 世界格坐标 | `chunk.cx * CHUNK_SIZE + lx` | 与 `chunk_geometry` 的恒等映射脱节,整块偏移 |
  *
  * ## 不抛异常(逐条兜底)
@@ -37,7 +37,7 @@
  * 打断整帧,而「少画一个路灯」是可接受的降级。所以:
  *   - `tiles` 长度不足 256 ⇒ 缺的格按 `0`(空气)算,不越界读;
  *   - `elev` 越界或非整数 ⇒ `elevToZSafe` 回落到地平面 `0`;
- *   - 未知 id ⇒ `atlasCell = -1`(**`cellIndexFromId` 的原样返回值**,表示「图集里没有这一格」)
+ *   - 未知 id ⇒ `atlasCell = -1`(号段表与借图表都查不到时 `objAtlasCellOf` 的返回值,表示「图集里没有这一格」)
  *     + 高度走兜底档;是否跳过由装配层决定,**不在纯函数里偷偷丢记录**。
  */
 
@@ -45,6 +45,71 @@ import { unpackTile } from '../../../shared/types/tile.ts';
 
 import { ATLAS_PX_PER_CELL, SPRITE_CELL_WORLD, cellIndexFromId } from './assembly_math.ts';
 import { CHUNK_CELLS, CHUNK_SIZE, ELEV_TO_Z, type ChunkInput } from './tile_mesh.ts';
+
+/* ───────────────── 号段表之外的借图(WS-FND-285)───────────────── */
+
+/**
+ * 一条借图记录:`id` 自己没有图,借图集里 `donor` 号实体的那一格来画。
+ *
+ * ## 为什么需要它
+ *
+ * `cellIndexFromId` 的号段表只覆盖图集里**真有画**的 358 个实体(701 段只到 745、
+ * 没有 746~754,也没有地标 760~799)。而世界生成器照样会把 750 纯金通关纪念碑
+ * (设计图广场北 7 格、主世界镇子里各一座)与地标 760~777(8 座 Boss 祭坛、花丛、云团……)
+ * 写进 `obj` 层 ⇒ 号段表查不到 ⇒ `atlasCell = -1` ⇒ `admitPropItem` 判 `noCell` ⇒
+ * 玩家屏幕上**没有**纪念碑、**没有**祭坛(祭坛是献祭唤醒 Boss 的入口,看不见就找不到)。
+ *
+ * ## 为什么不改 `cellIndexFromId`
+ *
+ * 号段表是「图集里有哪些实体」的事实(`atlas_sprites.json` 的键集,`ATLAS_ID_SEGMENT_TOTAL`
+ * 必须等于 `ATLAS_SPRITE_COUNT`)。往里塞 750 会让「号段总长 = 帧数」这条互锁失真。
+ * 「这个世界物件没有自己的图、暂借谁的」是**立牌计划**的事,放在本文件里。
+ *
+ * ## 借图是**猜的**,不是图集的语义
+ *
+ * 图集不带语义,这里的每一项都是「选图集里长得最接近的一格」的人工判断,
+ * 没有任何美术资源被新增。**哪天美术补了真图**:把号段表补上该 id,并删掉这里对应的项
+ * (`WS-FND-285` 的判据会要求「号段表自己没有它」,不删就红,免得借图盖住自家图)。
+ *
+ * ## 没有被收进来的(「需要美术」,逐个钉在 `WS-FND-285`)
+ *
+ * 路标 761、帐篷 762、残破石柱 763、仙人掌 764、云团 766、钟乳石 767、水井 768、干草垛 769、
+ * 鸟居 770、树桩 772、花丛 773、灯塔 774 —— 图集里没有语义相近、又不会误导玩家的格
+ * (借 113 寒铁矿 / 119 云朵棉花 / 101 原木会被当成「能采 / 能砍」的可采集物,地标是拆不掉的)。
+ * 宁缺勿错借:它们仍是 `atlasCell = -1`、不画,等美术。
+ */
+export interface ObjAtlasStandin {
+  /** 世界里的 obj id(号段表里没有它) */
+  id: number;
+  /** 借用的图集实体 id(号段表里有它) */
+  donor: number;
+  /** 借它的依据;**必须写明「猜的」** */
+  why: string;
+}
+
+export const OBJ_ATLAS_STANDINS: readonly ObjAtlasStandin[] = [
+  { id: 750, donor: 531, why: '纯金通关纪念碑:531「Boss荣耀战利品金雕像」是立在底座上的金色像,造型与「终极 Boss 战利品」同一语义;是猜的。' },
+  { id: 760, donor: 535, why: '远古共鸣祭坛:535「岛主领地守护图腾」是带翼的石柱,远看像一座立着的祭坛 / 图腾;图集里没有祭坛,是猜的。' },
+  { id: 765, donor: 615, why: '棒棒糖树:615「森灵最爱彩虹糖」是一根彩虹棒棒糖,正是这棵树的树冠;是猜的(图集不带语义)。' },
+  { id: 775, donor: 526, why: '石灯笼:526「露天温泉石灯笼」就是一盏石灯笼,语义相同;仍记为猜的(没有对照过 526 自己的朝向 / 尺寸)。' },
+  { id: 776, donor: 158, why: '齿轮残骸:158「精密发条齿轮」是嵌在底座上的蓝色齿轮,与「巨型齿轮残骸」同一母题;是猜的。' },
+  { id: 777, donor: 615, why: '糖果手杖:图集里没有手杖,615 彩虹棒棒糖是最接近的糖果造型,与 765 共用同一格;是猜的。' },
+];
+
+/** 借图表的查表形式:id → 被借实体在图集里的格号(`cellIndexFromId(donor)`,模块加载时算一次) */
+const STANDIN_CELL_BY_ID: ReadonlyMap<number, number> = new Map(
+  OBJ_ATLAS_STANDINS.map((s) => [s.id, cellIndexFromId(s.donor)] as const),
+);
+
+/**
+ * obj id → 图集格号:**先查号段表(自家有图,格号一律不变),再查借图表,都没有 ⇒ `-1`**。
+ * 自家有图的 id 永远走号段表,借图表只补「号段表里没有」的那几个。不抛:坏 id(NaN / 负 / 非整数)⇒ `-1`。
+ */
+export function objAtlasCellOf(id: number): number {
+  const own = cellIndexFromId(id);
+  if (own >= 0) return own;
+  return STANDIN_CELL_BY_ID.get(id) ?? -1;
+}
 
 /* ───────────────────────────── 数据结构 ───────────────────────────── */
 
@@ -244,8 +309,9 @@ export function planObjSprites(chunk: ChunkInput, opts?: { maxPerChunk?: number 
         x: originX + x,
         y: originY + y,
         z: elevToZSafe(u.elev),
-        /* 唯一来源:`assembly_math.cellIndexFromId`(id ≠ 下标);未知 id ⇒ -1 */
-        atlasCell: cellIndexFromId(u.obj),
+        /* 先查号段表 `assembly_math.cellIndexFromId`(id ≠ 下标),再查本文件的借图表(WS-FND-285:
+           750 纪念碑 / 地标 760~777 号段表里没有,借图集里最接近的一格);都没有 ⇒ -1 */
+        atlasCell: objAtlasCellOf(u.obj),
         heightPx: objSpriteHeightPx(u.obj),
       });
       if (out.length >= cap) return out;
