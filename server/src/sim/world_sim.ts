@@ -551,6 +551,7 @@ import { skillWarnGeoms } from '../bosses/phases.ts';
 import { WarnShape, type WarnGeom } from '../mobs/geometry.ts';
 import type { HuntMobView } from '../npc/hunt_scan.ts';
 import type { ItemStack as NpcItemStack } from '../npc/livingworld_types.ts';
+import type { BountyHostPort } from '../npc/bounty_port.ts';
 import type { NpcRecipe } from '../npc/npc_sim.ts';
 import { RESIDENT_RECIPES, residentFoodValue } from '../npc/resident_economy.ts';
 
@@ -940,6 +941,16 @@ export interface NpcLiveHook {
   nearestWire(x: number, y: number, radius: number): { id: string; x: number; y: number } | null;
   /** 玩家搭话成功:这位居民站住(★ WS-FND-251);不认得 ⇒ `false`。 */
   engage(npcId: string): boolean;
+}
+
+/**
+ * 悬赏板挂钩(悬赏板接线,WS-FND-267):`quests/bounty_pump.ts` 的 `BountyService` 结构上满足它。
+ * 与 `NpcLiveHook` 同一理由:编排层不反向依赖玩法层,装配层(`index.ts`)造出来并 `attachBounty`。
+ * `host` 是交给动作层的端口(板端口 + 毫秒时钟);`tick()` 每个快帧调一次,节流(到期每 30 秒、提案每 120 秒)由泵自己做。
+ */
+export interface BountyHook {
+  readonly host: BountyHostPort;
+  tick(): void;
 }
 
 /** 一座祭坛(WS-FND-224):格坐标 + 它属于哪个群系(与 `BossDef.biome` 对得上才能召唤那个群系的 Boss)。 */
@@ -1350,6 +1361,8 @@ export class WorldSim {
   private readonly collisionOn: boolean;
   /** 活 NPC(WS-FND-222):装配层挂上才有;没挂 = 居民是 `npc/defs.ts` 的静态表。 */
   private npcLive: NpcLiveHook | null = null;
+  /** 悬赏板(WS-FND-267):装配层挂上才有;没挂 = 这个世界没有悬赏板(设计图 / 空世界),动作层回 NOT_IMPLEMENTED。 */
+  private bounty: BountyHook | null = null;
   /** 祭坛(WS-FND-224);空 = 这个世界没有祭坛。 */
   private readonly altarList: readonly AltarSite[];
   /** 野怪营地;`null` = 不用营地(全图均匀撒点,见 `WorldSimOptions.camps`)。 */
@@ -5815,6 +5828,16 @@ export class WorldSim {
    */
   attachNpcLive(live: NpcLiveHook | null): void {
     this.npcLive = live;
+  }
+
+  /** ★ WS-FND-267:挂上悬赏板(装配层调;`null` = 摘掉)。`tick()` 每个快帧调一次它的 `tick()`。 */
+  attachBounty(hook: BountyHook | null): void {
+    this.bounty = hook;
+  }
+
+  /** `WorldSaveHost.bountyBoardPort` 的实现:没有挂钩(设计图 / 空世界)⇒ `null`,动作层据此回 NOT_IMPLEMENTED。 */
+  bountyBoardPort(): BountyHostPort | null {
+    return this.bounty === null ? null : this.bounty.host;
   }
 
   /**
@@ -12361,6 +12384,8 @@ export class WorldSim {
     const frame = this.frameCount;
     /* ★ WS-FND-222:活 NPC 每快帧喂一次(它自己量化成 8Hz);放在最前面,后面任何早退都挡不住它。 */
     this.npcLive?.tick(frame);
+    /* ★ WS-FND-267:悬赏泵紧跟居民之后(泵读居民库存,顺序反了会读到上一拍的库);节流由泵自己做,这里不判频率。 */
+    this.bounty?.tick();
     const isSlow = frame % FAST_PER_SLOW === 0;
     /* ★ 独立速率门控(owner 裁决 2026-11-21):流体 / 生物 AI / Boss 各自 8Hz,
        与慢帧(2Hz)解耦 —— 量化器唯一住在 `mobs/host.ts#tickDueAtRate`。 */
