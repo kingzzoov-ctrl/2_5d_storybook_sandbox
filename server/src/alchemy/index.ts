@@ -30,7 +30,7 @@ import {
 } from '../../../shared/types/alchemy.ts';
 import { ITEM_BY_ID, itemName, itemTags, itemValue } from '../../../shared/constants/items.ts';
 import { checkGate, collectTags, type GateResult } from './gate.ts';
-import { materialInfoOf, memoResolver, type MaterialInfo, type MaterialResolver } from './materials.ts';
+import { materialInfoOf, materialInfosOf, memoResolver, type MaterialInfo, type MaterialResolver } from './materials.ts';
 import {
   RecipeCache,
   buildRecipeRow,
@@ -288,6 +288,12 @@ export interface AlchemyService {
    * 纯读、不计数、不建表。动作层的缺料提示靠它说出奇物的真名,而不必自己再去查配方库。
    */
   materialInfo(itemId: number): MaterialInfo | undefined;
+  /**
+   * `materialInfo` 的批量版(WS-FND-275):一批 id 一次解析,返回「认得的 id → 信息」,认不得的不在结果里;重复 id 只出现一次,空批 ⇒ 空表。
+   * 语义与「对批里每个 id 各调一次 `materialInfo`」逐项相等,但奇物解析器整批只列一次配方键、只建一次 id 索引
+   * (逐件问是 N 次 O(配方数));纯读、不计数、不建表。背包下行补发奇物名字走它(`net/room.ts` 的 `inventoryOf`,经路线端口 `itemNamesOf`)。
+   */
+  materialInfos(itemIds: readonly number[]): Map<number, MaterialInfo>;
 }
 
 export function createAlchemyService(opts: AlchemyServiceOptions): AlchemyService {
@@ -446,6 +452,7 @@ export function createAlchemyService(opts: AlchemyServiceOptions): AlchemyServic
       return typeof s.size === 'number' ? s.size : -1;
     },
     materialInfo: (itemId) => materialInfoOf(itemId, opts.materials),
+    materialInfos: (itemIds) => materialInfosOf(itemIds, opts.materials),
   };
 }
 

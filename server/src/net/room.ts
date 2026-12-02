@@ -4981,8 +4981,10 @@ export class RoomRuntime {
 
   /**
    * 奇物名字缓存的有效期(毫秒)。
-   * `inventoryOf` 被广播循环按约 5Hz 对每条连接调一次,而奇物解析器每次取名都重建 O(配方数) 的索引(`alchemy/oddity.ts`),
-   * 背包里每件奇物各付一次 ⇒ 20 件 × 1 万行配方一次读约 60ms。故:背包里的奇物 id 集合没变、且上次全部认得 ⇒ 有效期内直接用上次的名字表。
+   * `inventoryOf` 被广播循环按约 5Hz 对每条连接调一次,而奇物解析器每次调用都重建 O(配方数) 的索引(`alchemy/oddity.ts`)。
+   * WS-FND-275 之前背包里每件奇物各付一次 ⇒ 20 件 × 1 万行配方一次读约 60ms(SQLite 约 1 秒);
+   * 之后整批奇物经端口的批量口 `itemNamesOf` 只付一次,但这一次仍是 O(配方数)(同口径实测:内存库约 2~5ms、SQLite 约 30~75ms),
+   * 所以缓存照旧要留:背包里的奇物 id 集合没变、且上次全部认得 ⇒ 有效期内直接用上次的名字表。
    * 取舍:已认得的名字,库里被改写 / 撞号改判之后最多 `ODDITY_NAMES_TTL_MS` 才反映;没认出的奇物从不缓存(入库后下一次读就认得)。
    */
   static readonly ODDITY_NAMES_TTL_MS = 10_000;
@@ -5013,10 +5015,16 @@ export class RoomRuntime {
       if (hit !== undefined && hit.key === key && nowMs - hit.atMs < RoomRuntime.ODDITY_NAMES_TTL_MS) {
         names = { ...hit.names };
       } else {
-        const namer = this.worldSaveHost?.alchemyForgePort?.() as { itemNameOf?: (itemId: number) => string | undefined } | undefined;
+        const namer = this.worldSaveHost?.alchemyForgePort?.() as {
+          itemNameOf?: (itemId: number) => string | undefined;
+          itemNamesOf?: (itemIds: readonly number[]) => Map<number, string>;
+        } | undefined;
+        /* ★ WS-FND-275:端口有批量口 itemNamesOf ⇒ 整批奇物只问一次(配方库只扫一次);
+           端口只带单件口 itemNameOf(手搓桩)⇒ 逐件问,与批量口之前逐项相等。认不出的 id 两条路都取到 undefined。 */
+        const batch = namer?.itemNamesOf?.(oddIds);
         let complete = true;
         for (const id of oddIds) {
-          const name = namer?.itemNameOf?.(id);
+          const name = batch !== undefined ? batch.get(id) : namer?.itemNameOf?.(id);
           if (name === undefined) complete = false;
           else names[id] = name;
         }

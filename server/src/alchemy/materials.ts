@@ -25,14 +25,50 @@ export interface MaterialInfo {
   value: number;
 }
 
-/** 内容表之外的 id 查名字 / 标签 / 价值;认不得就回 `undefined`。必须是纯读、同步。 */
-export type MaterialResolver = (itemId: number) => MaterialInfo | undefined;
+/**
+ * 内容表之外的 id 查名字 / 标签 / 价值;认不得就回 `undefined`。必须是纯读、同步。
+ *
+ * 可选的 `many`(WS-FND-275)是**批量口**:一次传入一批 id,返回「认得的 id → 信息」,认不得的不在结果里。
+ * 它存在的理由是单件口每次调用都可能付一次 O(配方数) 的建索引成本(奇物解析器,见 `oddity.ts`),
+ * 一批 N 件奇物逐件问就付 N 次;批量口让整批共用一次。语义必须与「对批里每个 id 各调一次单件口」逐项相等。
+ * 没有 `many` 的解析器(手搓桩)照旧逐件问,见 `materialInfosOf`。
+ */
+export interface MaterialResolver {
+  (itemId: number): MaterialInfo | undefined;
+  many?(itemIds: readonly number[]): Map<number, MaterialInfo>;
+}
 
 /** 先查内容表,再问解析器;都不认 ⇒ `undefined`。 */
 export function materialInfoOf(itemId: number, resolver?: MaterialResolver): MaterialInfo | undefined {
   const def = ITEM_BY_ID.get(itemId);
   if (def !== undefined) return { name: def.name, tags: def.tags, value: def.value };
   return resolver?.(itemId);
+}
+
+/**
+ * `materialInfoOf` 的批量版(WS-FND-275):对批里每个 id,内容表优先,内容表之外的整批一次交给解析器。
+ * 返回「认得的 id → 信息」,认不得的不在结果里;重复 id 只出现一次;空批 ⇒ 空表。
+ * 解析器有 `many` ⇒ 整批只调它一次;没有 ⇒ 逐件调单件口(与逐件 `materialInfoOf` 逐项相等)。
+ * 内容表命中的 id 不会被递给解析器,所以全是内容表物品的批不会触发任何配方库读取。
+ */
+export function materialInfosOf(itemIds: readonly number[], resolver?: MaterialResolver): Map<number, MaterialInfo> {
+  const out = new Map<number, MaterialInfo>();
+  const rest: number[] = [];
+  for (const id of new Set(itemIds)) {
+    const def = ITEM_BY_ID.get(id);
+    if (def !== undefined) out.set(id, { name: def.name, tags: def.tags, value: def.value });
+    else rest.push(id);
+  }
+  if (resolver === undefined || rest.length === 0) return out;
+  if (resolver.many !== undefined) {
+    for (const [id, info] of resolver.many(rest)) out.set(id, info);
+  } else {
+    for (const id of rest) {
+      const info = resolver(id);
+      if (info !== undefined) out.set(id, info);
+    }
+  }
+  return out;
 }
 
 /** 材料名;都不认时与 `itemName` 同口径(`未知物品#id`)。 */

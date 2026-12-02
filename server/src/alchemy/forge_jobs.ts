@@ -214,11 +214,20 @@ export interface ForgeRoute {
    * 动作层的缺料提示靠它说出奇物名字;服务没有 `materialInfo`(手搓桩)时恒 `undefined`,不抛。
    */
   itemNameOf?(itemId: number): string | undefined;
+  /**
+   * `itemNameOf` 的批量版(WS-FND-275,可选):一批 id 一次取名,返回「认得的 id → 名字」,认不出的不在结果里;重复 id 只出现一次,空批 ⇒ 空表。
+   * 与「对批里每个 id 各调一次 `itemNameOf`」逐项相等,但奇物那一半整批只扫一次配方库(逐件是 N 次)。
+   * 背包下行补发奇物名字走它(`net/room.ts` 的 `inventoryOf`);服务既没有 `materialInfos` 也没有 `materialInfo`(手搓桩)时恒空表,不抛。
+   */
+  itemNamesOf?(itemIds: readonly number[]): Map<number, string>;
 }
 
 export interface ForgeRouteDeps {
-  /** 当前炼金服务。每次调用现取:世界换装(测试 / 生产注入)后立即生效。`materialInfo` 缺省 ⇒ 路由的 `itemNameOf` 恒 `undefined`。 */
-  service(): Pick<AlchemyService, 'forge' | 'preview'> & Partial<Pick<AlchemyService, 'materialInfo'>>;
+  /**
+   * 当前炼金服务。每次调用现取:世界换装(测试 / 生产注入)后立即生效。
+   * `materialInfo` 缺省 ⇒ 路由的 `itemNameOf` 恒 `undefined`;`materialInfos` 缺省 ⇒ 路由的 `itemNamesOf` 退回逐件问 `materialInfo`(手搓桩只带单件口时与修前一致)。
+   */
+  service(): Pick<AlchemyService, 'forge' | 'preview'> & Partial<Pick<AlchemyService, 'materialInfo' | 'materialInfos'>>;
   /** 配方库读口;`null` = 世界没拿到配方库 ⇒ 没有「已知路线」,一律走异步。 */
   store(): RecipeStore | null;
   book: ForgeJobBook;
@@ -298,6 +307,22 @@ export function createForgeRoute(deps: ForgeRouteDeps): ForgeRoute {
 
     itemNameOf(itemId) {
       return deps.service().materialInfo?.(itemId)?.name;
+    },
+
+    itemNamesOf(itemIds) {
+      const svc = deps.service();
+      const out = new Map<number, string>();
+      const infos = svc.materialInfos?.(itemIds);
+      if (infos !== undefined) {
+        for (const [id, info] of infos) out.set(id, info.name);
+        return out;
+      }
+      /* 服务只带单件口(手搓桩)⇒ 逐件问,与修前 `inventoryOf` 的做法逐项相等。 */
+      for (const id of new Set(itemIds)) {
+        const name = svc.materialInfo?.(id)?.name;
+        if (name !== undefined) out.set(id, name);
+      }
+      return out;
     },
   };
 }

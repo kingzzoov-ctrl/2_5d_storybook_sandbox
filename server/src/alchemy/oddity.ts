@@ -124,10 +124,27 @@ function resolveOddity(
 /**
  * 以配方库为数据源的奇物解析器。库不支持 `recipeKeys`(旧实现 / 手搓桩)⇒ 什么奇物都不认,与不注入等价。
  * 每次调用只列一次键(一次建好 id 索引),链上递归共用同一份索引。
+ *
+ * ★ WS-FND-275:另带批量口 `many`。单件口每次调用各付一次「列键 + 逐键 fnv1a32 建索引」(O(配方数)),
+ * 背包里 N 件奇物逐件问就付 N 次;批量口整批只列一次键、只建一次索引,再对每个 id 走同一个 `resolveOddity`,
+ * 所以撞号裁决 / 链深 / 认不出就不认都与单件口逐项相等(判据:`tests/WS-FND-275`)。
+ * 整批里没有一个 ≥ `FORGED_ITEM_ID_BASE` 的 id ⇒ 一次键也不列(与单件口的早退同口径)。
  */
 export function createOddityResolver(store: RecipeStore): MaterialResolver {
-  return (itemId) => {
+  const one = (itemId: number): MaterialInfo | undefined => {
     if (itemId < FORGED_ITEM_ID_BASE || store.recipeKeys === undefined) return undefined;
     return resolveOddity(store, oddityIdIndex(store.recipeKeys()), itemId, new Set());
   };
+  const many = (itemIds: readonly number[]): Map<number, MaterialInfo> => {
+    const out = new Map<number, MaterialInfo>();
+    const odd = [...new Set(itemIds)].filter((id) => id >= FORGED_ITEM_ID_BASE);
+    if (odd.length === 0 || store.recipeKeys === undefined) return out;
+    const index = oddityIdIndex(store.recipeKeys());
+    for (const id of odd) {
+      const info = resolveOddity(store, index, id, new Set());
+      if (info !== undefined) out.set(id, info);
+    }
+    return out;
+  };
+  return Object.assign(one, { many });
 }
