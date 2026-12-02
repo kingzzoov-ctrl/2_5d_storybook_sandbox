@@ -91,7 +91,7 @@ import { createTouchBar, panelOfButtonId, touchButtons, type TouchButtonId } fro
 import { createTouchActions } from './ui/touch_actions.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
 import { createBountyPanel } from './ui/bounty_panel.ts';
-import { bountyFactsOf, bountyPollDue, bountyReceiptOf, type BountyRowView } from './stage/bounty_marks.ts';
+import { bountyFactsOf, bountyPollDue, bountyReceiptOf, issuerHintOf, type BountyRowView } from './stage/bounty_marks.ts';
 import { SUPPRESSED_GESTURES, suppressNativeGestures } from './ui/mobile_shell.ts';
 /* `UiPanel` 在本仓同时是**值**(词表)与**类型**(同名的 `type`)—— 一次 import 都拿得到。 */
 import { UiPanel } from './ui/state_machine.ts';
@@ -224,8 +224,10 @@ function main(): void {
   let lastTerrainNote: string | null = null;
   /* ── ★ WS-FND-188:NPC 的三个读数(「看得见 + 能对话」在装配层也要读得出来)──
    *
-   * `npcList`  服务端那张静态表(`session.onNpcs` → 这里 → `handle.setNpcs`)。
-   *            按键判定与 `boot` 的 HUD 用**同一份**,不存在第二份名单。
+   * `npcList`  服务端下发的居民表(`session.onNpcs` → 这里 → `handle.setNpcs`)。握手后一帧,主世界的居民会走,
+   *            位置变了服务端再发更新帧(WS-FND-222,最多 5Hz,没变不发),每次都是整表替换 ⇒ 它的坐标是**活的**
+   *            (默认 / 设计图世界居民不动,表恒为握手那一份)。
+   *            按键判定、`boot` 的 HUD 与悬赏板的发布者方位(WS-FND-272)用**同一份**,不存在第二份名单。
    * `lastNpcNote` 最近一次**表到了**的读数(`null` = 还没到过)。
    * `lastNpcTalk` 最近一句台词(与 `#hint` 上那行是**同一个字符串**)。 */
   let npcList: readonly NpcWireDef[] = [];
@@ -462,7 +464,8 @@ function main(): void {
          * 只做后者:按 T 能发,但屏幕上没有人 ⇒ "我在跟谁说话"没人答得上来。
          *
          * ⚠️ 用事件里的 `npcs` 而不是去问 `session.lastNpcs`:后者不存在 ——
-         *   静态表是**一次性**的,推送即事实(与地形"分批"不同,见 `session.onNpcs`)。 */
+         *   每一帧都是**整表**,推送即事实(握手一帧;主世界居民走位后服务端再发更新帧,见 WS-FND-222,
+         *   每次整表替换 `npcList`;与地形"分批"不同,见 `session.onNpcs`)。 */
         onNpcs: (npcs) => {
           npcList = npcs;
           handle.setNpcs(npcs);
@@ -824,6 +827,12 @@ function main(): void {
     turnIn: (questId) => actionEntry.bountyBoard({ op: 'TURN_IN', questId }).sent,
     nameOf: (id) => alchemyPanel.nameOf(id),
     have: (id) => haveDetail[String(id)] ?? 0,
+    /* ★ WS-FND-272:发布者的名字与方位。居民表读 `npcList`(与按 T 说话同一份,居民走位的更新帧也会换掉它),
+       玩家位置读 `authoritativeCenter()`(同样与按 T 说话同源);位置还没到(`null`)⇒ 传 NaN,纯函数据此只印名字、不猜方位。 */
+    issuerOf: (npcId) => {
+      const c = authoritativeCenter();
+      return issuerHintOf(npcList, npcId, c === null ? Number.NaN : c.x, c === null ? Number.NaN : c.y);
+    },
     say: (text) => { lastNotice = text; noticeSeq += 1; },
   });
   if (coarsePointer) bountyPanel.mount(root);

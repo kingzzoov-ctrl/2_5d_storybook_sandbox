@@ -21,7 +21,17 @@
  * 版面:入口钮竖屏叠在炼金钮正上方,横屏位置由 `client/index.html` 的媒体规则覆盖;
  * 与其它元素的相交由 WS-FND-226 的判据看守,数字来源由 WS-FND-268 钉住。
  */
-import { BOUNTY_REASON_TEXT, BOUNTY_ROWS_CAP, tierLabel, type BountyRowView } from '../stage/bounty_marks.ts';
+import {
+  BOUNTY_REASON_TEXT, BOUNTY_ROWS_CAP, issuerLineText, tierLabel, type BountyRowView, type IssuerHint,
+} from '../stage/bounty_marks.ts';
+
+/**
+ * 面板打开期间「发布者方位」的重画间隔(毫秒)= 最多 1 Hz。
+ * 位置提示会过时(玩家在走、居民也在走),但它不值得每帧重画:所以只在「打开时、每次列表回执、打开期间每秒一次」刷新,
+ * 关闭 / 卸载时停表。每秒这一下**只改发布者那一行的文字**、不重建行 DOM:整行重建会把正在按下的「接取 / 交付」按钮换成新节点,
+ * 手指抬起时 `click` 就落不到按钮上(每秒一次重建 ≈ 十次点击里丢一两次)。
+ */
+export const ISSUER_REDRAW_MS = 1000;
 
 export interface BountyPanelPorts {
   /** 请求最新的悬赏列表;返回「是否真的发出」(断线为 `false`)。 */
@@ -33,8 +43,21 @@ export interface BountyPanelPorts {
   nameOf(itemId: number): string | undefined;
   /** 背包里这种物品现有多少(只用来预览「材料够不够」)。 */
   have(itemId: number): number;
+  /**
+   * 这一行悬赏的发布者:名字(名册里查不到 ⇒ 兜底句,不印 id)与方位提示(不知道在哪 ⇒ 空串)。
+   * 居民表与玩家位置都在调用方手里(`main.ts` 注入,读的是与按 T 说话同一份权威位置),面板只负责画;
+   * 每次调用都按**此刻**的位置重算,所以面板不缓存它的返回值。
+   */
+  issuerOf(npcId: string): IssuerHint;
   /** 写给玩家看的一行提示(飘字条)。 */
   say(text: string): void;
+  /**
+   * 「发布者方位」1 Hz 重画用的**重复**定时器(缺省 = 真 `setInterval` / `clearInterval`;语义是 interval,
+   * 不是炼金面板里 `setTimeout` 语义的 `setTimer`,所以不同名)。
+   * 只为让测试接管:面板打开着就有一个活定时器,测试若用真的,没卸载的用例会让 node 进程挂着不退出。
+   */
+  setTicker?(fn: () => void, ms: number): unknown;
+  clearTicker?(handle: unknown): void;
 }
 
 export interface BountyPanel {
@@ -78,6 +101,9 @@ const S_BTN_IN_LIST = `min-height:${TOUCH_MIN_PX}px;min-width:${TOUCH_MIN_PX}px;
   + 'padding:0 10px;display:flex;align-items:center;justify-content:center;border-radius:10px;'
   + 'font-size:15px;font-weight:800;background:#f6d9a8;color:#3e2723;cursor:pointer;'
   + '-webkit-user-select:none;user-select:none;touch-action:pan-y;';
+/* 发布者那一行:允许折行(`overflow-wrap:anywhere` 兜长名字 / 长提示),`min-width:0` 让它在 flex 的信息列里能收缩,
+   不把右边 48px 的按钮挤出去、也不把卡片撑出屏幕;颜色略亮于其余小字,玩家一眼找到「往哪走」。 */
+const S_ISSUER = 'font-size:12px;color:#f6d9a8;min-width:0;overflow-wrap:anywhere;word-break:break-word;';
 
 const EMPTY_TEXT = '板上暂时没有悬赏(居民每隔一阵会发布新的)';
 const OFFLINE_OPEN = '连接断了:重连后再看悬赏板';
@@ -145,17 +171,43 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
   let open = false;
   let rows: readonly BountyRowView[] = [];
   let els: { layer: HTMLElement; entry: HTMLElement; panel: HTMLElement; list: HTMLElement; status: HTMLElement } | null = null;
+  /* 当前画出来的每行「发布者」节点(与行同寿命:每次 `render` 重建)。1 Hz 定时器只改它们的文字,不碰按钮所在的行。 */
+  let issuerEls: Array<{ npcId: string; node: HTMLElement }> = [];
+  /* 1 Hz 重画的定时器句柄;`null` = 没在跑。只在「打开着且已挂载」时跑,收起 / 卸载必须清掉。 */
+  let ticker: unknown = null;
+
+  /* 发布者那一行按**此刻**的名册与玩家位置重算(`ports.issuerOf` 不缓存),只改文字。 */
+  function refreshIssuers(): void {
+    for (const it of issuerEls) it.node.textContent = issuerLineText(ports.issuerOf(it.npcId));
+  }
+
+  function startTicker(): void {
+    if (ticker !== null) return;
+    const set = ports.setTicker ?? ((fn: () => void, ms: number): unknown => setInterval(fn, ms));
+    ticker = set(refreshIssuers, ISSUER_REDRAW_MS);
+  }
+
+  function stopTicker(): void {
+    if (ticker === null) return;
+    const clear = ports.clearTicker ?? ((h: unknown): void => { clearInterval(h as ReturnType<typeof setInterval>); });
+    clear(ticker);
+    ticker = null;
+  }
 
   function render(): void {
     if (els === null) return;
     els.list.textContent = '';
+    issuerEls = [];
     const shown = rows.slice(0, BOUNTY_ROWS_CAP);
     els.status.textContent = shown.length === 0 ? EMPTY_TEXT : '';
     for (const row of shown) {
       const t = bountyRowText(row, ports.have(row.itemId), (id) => ports.nameOf(id));
       const info = el('flex:1;min-width:0;');
+      const issuer = el(S_ISSUER, issuerLineText(ports.issuerOf(row.npcId)));
+      issuerEls.push({ npcId: row.npcId, node: issuer });
       info.append(
         el('font-size:14px;font-weight:700;', t.title),
+        issuer,
         el('font-size:12px;opacity:.85;', `${t.tier} · ${t.deadline}`),
         el('font-size:12px;opacity:.85;', t.hint),
       );
@@ -178,9 +230,15 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
     open = v;
     if (els === null) return;
     els.panel.style.display = v ? 'block' : 'none';
-    if (!v) return;
-    /* 重开先按最新背包数画一遍旧行:材料刚凑够时不用等列表回执,「交付」就能点。 */
+    if (!v) {
+      /* 收起后不再有人看方位:停表,关着的面板不做任何重画。 */
+      stopTicker();
+      return;
+    }
+    /* 重开先按最新背包数画一遍旧行:材料刚凑够时不用等列表回执,「交付」就能点。
+       同一次 `render` 也按此刻的位置重算发布者方位;之后每秒只刷新那一行字(见 `ISSUER_REDRAW_MS`)。 */
     render();
+    startTicker();
     if (!ports.list()) ports.say(OFFLINE_OPEN);
   }
 
@@ -230,6 +288,9 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
     isOpen: () => open,
     close: () => { setOpen(false); },
     dispose() {
+      /* 先停表再摘 DOM:面板开着时卸载,定时器若不清,会在已卸载的节点上一直跑下去(并让 node 测试进程挂着不退出)。 */
+      stopTicker();
+      issuerEls = [];
       els?.layer.remove();
       els = null;
       open = false;

@@ -20,6 +20,12 @@
  * 服务端对已知拒绝码写成 `BOUNTY_<码>`;这里只认**整串**匹配 `BOUNTY_<大写码>` 且码在 `BOUNTY_REASON_TEXT` 里的,
  * 其余(开发者长句、坐标、未知新码)一律回一句通用中文,**不回显原文**:玩家屏幕上不许出现英文码或调试句子。
  * 已知码顺带要求刷新板面(板面本来就可能过期);未知码不刷新,免得一个坏码把 LIST 刷成死循环。
+ *
+ * ## 发布者提示(WS-FND-272)
+ * 接取与交付都要站在发布者身边(服务端拒码 `BOUNTY_TOO_FAR`,半径 `NPC_TALK_RADIUS = 2.5`,含边界),
+ * 所以板面每行要告诉玩家「发布者是谁、在屏幕的哪个方向、还有多远」。`issuerHintOf` 只做判断:
+ * 在居民名册里按 id 查名字、算距离、给屏幕方向;读哪份名册 / 哪个玩家位置由 `main.ts` 注入
+ * (与按 T 说话的 `nearbyNpc` 同源:`npcList` + 权威位置)。名册里查不到 ⇒ 印一句中文兜底,**不印 id**。
  */
 import type { NpcQuestFacts } from './npc_marks.ts';
 
@@ -220,4 +226,82 @@ export function bountyPollDue(lastMs: number | null, nowMs: number, connected: b
   if (!connected) return false;
   if (lastMs === null || nowMs < lastMs) return true;
   return nowMs - lastMs >= BOUNTY_POLL_MS;
+}
+
+/**
+ * 发布者的「够得着」半径(格,含边界)。与 `three/boot.ts#NPC_TALK_RADIUS_CELLS`、服务端 `npc/defs.ts#NPC_TALK_RADIUS` **同值**。
+ * 为什么这里再写一个数:`stage/` 不能 import `three/`(客户端包也不能 import 服务端),所以三处各写一份是已知代价;
+ * 漂移由 `tests/WS-FND-272-bounty-issuer.test.ts` 的逐值相等判据当场抓(同时 import 三边)。
+ * 「身边」的判定与 `nearbyNpc` 同一个表达式(`Math.hypot(...) <= 半径`):板面写「就在你身边」而按钮点下去被拒(`BOUNTY_TOO_FAR`),两端都不报错。
+ */
+export const BOUNTY_ISSUER_RADIUS = 2.5;
+
+/** 名册里查不到这位发布者时印的话:**不印 id**(玩家屏幕上不该出现 npc id),也不假装知道在哪。 */
+export const ISSUER_UNKNOWN_NAME = '一位还没见过的居民';
+export const ISSUER_NEAR_TEXT = '就在你身边';
+
+/** 居民名册里本函数用到的字段(`NpcWireDef` 的子集;`stage/` 不 import `shared/net`,结构类型即可)。 */
+export interface IssuerNpc {
+  readonly id: string;
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+/** 板面每行「发布者」那一行的两段话:`name` 永远是人话(查不到 ⇒ 兜底句),`hint` 为空 = 不知道在哪、不猜。 */
+export interface IssuerHint {
+  name: string;
+  hint: string;
+}
+
+/**
+ * 屏幕方向词:下标 k = round(屏幕角 / 45°) 取模 8,屏幕角 = atan2(sy, sx),sx 向右为正、sy 向下为正(与 DOM 一致)。
+ * 0 右 · 1 右下 · 2 下 · 3 左下 · 4 左 · 5 左上 · 6 上 · 7 右上。
+ *
+ * ## 依据(读的是真正画出来的相机,不是猜的东西南北)
+ * `three/stage_assembly.ts#buildOrthographicCamera` 把相机放在焦点的 (+x, +y, +z) 一侧、up = +z、看向焦点,
+ * 右手系推出:屏幕右 = (−x, +y),屏幕下 = (+x, +y)。仓外探针 `/root/review/.tools/probe_bounty_camdir.mts` 用真 three 相机量过:
+ * +x ⇒ 屏幕左下、+y ⇒ 右下、−x ⇒ 右上、−y ⇒ 左上、+x+y ⇒ 正下、+x−y ⇒ 正左。
+ * 一个世界位移 (dx, dy)(居民 − 玩家,格坐标 y 向下:`net/input.ts` 里 S = moveY +1)落在屏幕上的位置,约掉公共因子 cos45° 后是
+ *   sx = dy − dx                      (横向)
+ *   sy = (dx + dy) · sin(俯仰角)       (纵向,被俯仰角压扁)
+ * ⚠️ 必须先落到屏幕上再分扇区,不能按世界角度分:世界位移 (10, 5) 在世界里更靠「+x+y」那一格(会说「下方」),
+ * 可它在屏幕上偏离正下方 30° ⇒ 玩家看到的是「左下方」。
+ *
+ * ⚠️ 与 `stage/iso_camera.ts` 的投影公式(ux = (dx − dy)·cos45°,+x 在屏幕**右**下)横向符号相反,纵向一致:
+ * 这里取真相机(玩家看到的那一个)。因此**只说屏幕方向,不说东西南北**:世界 y 向下而 z 向上,
+ * 这套轴在屏幕上并不对应罗盘方位,说「东」「北」就是在猜。
+ * 俯仰角与 `iso_camera.PITCH_DEG` / `assembly_math.CAM_PITCH_DEG` 同值;本文件按 269 的边界只 import `./npc_marks.ts`,
+ * 所以这里再写一份,漂移与方位词本身都由 `tests/WS-FND-272-bounty-issuer.test.ts` 对拍真相机。
+ */
+export const ISSUER_SCREEN_PITCH_DEG = 35;
+const SCREEN_DIR: readonly string[] = ['右方', '右下方', '下方', '左下方', '左方', '左上方', '上方', '右上方'];
+
+/**
+ * 发布者提示(纯函数)。`(px, py)` 是本地玩家的权威位置(与按 T 说话的判定同源),`npcs` 是客户端手上的居民表。
+ * - 名册里没有这个 id(含空串)⇒ 兜底句,`hint` 为空;
+ * - 任一读数非有限(玩家位置还没到 / 坏帧)⇒ 只有名字、不印方位,不猜;
+ * - 距离 ≤ 半径(含边界)⇒「就在你身边」;
+ * - 否则印屏幕方向与取整距离(格)。
+ */
+export function issuerHintOf(npcs: readonly IssuerNpc[], npcId: string, px: number, py: number): IssuerHint {
+  const npc = npcId === '' ? undefined : npcs.find((n) => n.id === npcId);
+  if (npc === undefined) return { name: ISSUER_UNKNOWN_NAME, hint: '' };
+  if (!Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(npc.x) || !Number.isFinite(npc.y)) {
+    return { name: npc.name, hint: '' };
+  }
+  const dx = npc.x - px;
+  const dy = npc.y - py;
+  const d = Math.hypot(dx, dy);
+  if (d <= BOUNTY_ISSUER_RADIUS) return { name: npc.name, hint: ISSUER_NEAR_TEXT };
+  /* 先落到真相机的屏幕上再分扇区(推导见 `SCREEN_DIR` 上方):横向 sx 向右为正,纵向 sy 向下为正、被俯仰角压扁。 */
+  const sx = dy - dx;
+  const sy = (dx + dy) * Math.sin((ISSUER_SCREEN_PITCH_DEG * Math.PI) / 180);
+  const k = ((Math.round(Math.atan2(sy, sx) / (Math.PI / 4)) % 8) + 8) % 8;
+  return { name: npc.name, hint: `往屏幕${SCREEN_DIR[k]}走,约 ${Math.round(d)} 格` };
+}
+
+/** 板面上那一整行字:「发布者:<名字>」,有方位时后接「 · <提示>」。 */
+export function issuerLineText(h: IssuerHint): string {
+  return h.hint === '' ? `发布者:${h.name}` : `发布者:${h.name} · ${h.hint}`;
 }

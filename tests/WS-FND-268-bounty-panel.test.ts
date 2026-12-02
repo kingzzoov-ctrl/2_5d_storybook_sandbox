@@ -96,7 +96,10 @@ const row = (over: Partial<BountyRowView> = {}): BountyRowView => ({
 });
 const nameOf = (id: number): string | undefined => (id === LOG ? '暖松原木' : undefined);
 const ports = (over: Partial<BountyPanelPorts> = {}): BountyPanelPorts => ({
-  list: () => true, accept: () => true, turnIn: () => true, nameOf, have: () => 0, say: () => undefined, ...over,
+  list: () => true, accept: () => true, turnIn: () => true, nameOf, have: () => 0, say: () => undefined,
+  /* WS-FND-272:发布者端口与 1 Hz 定时器端口。268 不测方位(那是 272 的事),所以发布者恒为兜底、定时器空转:
+     打开面板会起定时器,用真 `setInterval` 会让没卸载的用例把 node 进程挂住,所以夹具一律注入空转的。 */
+  issuerOf: () => ({ name: '某位居民', hint: '' }), setTicker: () => 0, clearTicker: () => undefined, ...over,
 });
 function mounted(over: Partial<BountyPanelPorts> = {}): { panel: BountyPanel; root: FakeEl } {
   const root = new FakeEl();

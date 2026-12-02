@@ -107,6 +107,8 @@ function mountAll(): FakeEl {
       turnIn: () => true,
       nameOf: () => undefined,
       have: () => 0,
+      /* WS-FND-272:发布者端口是必填的;这里只量版面,恒回兜底。226 只挂载、不打开面板,1 Hz 定时器不会起,所以不用注入定时器端口。 */
+      issuerOf: () => ({ name: '某位居民', hint: '' }),
       say: () => undefined,
     }).mount(root as unknown as HTMLElement);
   } finally {
