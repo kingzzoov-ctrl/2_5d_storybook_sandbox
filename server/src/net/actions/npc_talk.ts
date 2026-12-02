@@ -203,29 +203,29 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
       questNow = 'accepted';
       extra.accepted = true;
     } else if (step.outcome === 'COMPLETED' && step.awarded !== null) {
-      const spend = ctx.applyInventory(ctx.actorId, { ops: [{ itemId: quest.needItemId, delta: -quest.needCount }] });
-      if (spend.allowed) {
-        const src = bindItemSource(ctx, step.awarded.itemId, ItemSourcePurpose.QUEST_REWARD);
-        const gain = ctx.applyInventory(ctx.actorId, {
-          ops: [{ itemId: step.awarded.itemId, delta: step.awarded.count, source: src }],
-        });
-        if (gain.allowed) {
-          setNpcTalkLedger(roomId, ctx.actorId, { inventory: {}, quests: step.state.quests });
-          questNow = 'completed';
-          line = talk(requested, { inventory: stock, quests: step.state.quests }).line;
-          extra.turnedIn = true;
-          extra.rewardItemId = step.awarded.itemId;
-          extra.rewardCount = step.awarded.count;
-        } else {
-          /* 谢礼收不下 ⇒ 把交上去的东西退回来,差事不封账(腾出地方再来)。 */
-          unbindItemSource(ctx, src);
-          const back = bindItemSource(ctx, quest.needItemId, ItemSourcePurpose.QUEST_REFUND);
-          const refund = ctx.applyInventory(ctx.actorId, {
-            ops: [{ itemId: quest.needItemId, delta: quest.needCount, source: back }],
-          });
-          if (!refund.allowed) unbindItemSource(ctx, back);
-          extra.note = '背包装不下谢礼,先腾点地方再来交';
-        }
+      /* ★ WS-FND-283:扣材料与发谢礼是**同一批** `applyInventory`(扣料 delta<0 + 谢礼 delta>0 带凭证)。
+         `checkInventory` 对一批整批裁决:容量按净变化 `beforeTotal + net` 判,材料够不够按件判,
+         放行 ⇒ 两条一起落账,拒绝 ⇒ 一条都不落。所以谢礼放不下时材料根本没动,不存在「退料」这一步。
+         修前是两批(先扣料 → 再发谢礼 → 谢礼被拒再退料):退料自己也要过一次容量判,
+         持有量已经超过容量时(容量被调低之后)退料同样被拒 ⇒ 交上去的材料凭空消失,回执却还说「先腾点地方再来交」。 */
+      const src = bindItemSource(ctx, step.awarded.itemId, ItemSourcePurpose.QUEST_REWARD);
+      const turnIn = ctx.applyInventory(ctx.actorId, {
+        ops: [
+          { itemId: quest.needItemId, delta: -quest.needCount },
+          { itemId: step.awarded.itemId, delta: step.awarded.count, source: src },
+        ],
+      });
+      if (turnIn.allowed) {
+        setNpcTalkLedger(roomId, ctx.actorId, { inventory: {}, quests: step.state.quests });
+        questNow = 'completed';
+        line = talk(requested, { inventory: stock, quests: step.state.quests }).line;
+        extra.turnedIn = true;
+        extra.rewardItemId = step.awarded.itemId;
+        extra.rewardCount = step.awarded.count;
+      } else {
+        /* 整批被拒(背包装不下谢礼)⇒ 背包原样、差事不封账(腾出地方再来);没落账的谢礼凭证要撤,免得它留到 tick 末。 */
+        unbindItemSource(ctx, src);
+        extra.note = '背包装不下谢礼,先腾点地方再来交';
       }
     }
   }
