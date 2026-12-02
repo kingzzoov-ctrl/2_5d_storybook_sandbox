@@ -1789,7 +1789,15 @@ export class WorldSim {
    */
   lastMobDrops: readonly MobDropResult[] = [];
 
-  /** 本帧新产生的升级事件(玩家 ID → 升级详情),供网络层播动画。 */
+  /**
+   * 升级事件(玩家 ID → 升级详情)。击杀结算、Boss 结算、赛局结算三处写入。
+   * ★ 现状(WS-FND-259 调查,只读码、没写探针):**全仓没有消费者** ——
+   * `server` / `client` / `shared` 里 `world_sim.ts` 之外零读取,只有 WS-FND-237 的判据在断言;
+   * 也不是「本帧」语义:唯一清空点是世界重置,所以会一直累积。
+   * Boss 击败那一路已改走 `pushNotice` → `drainNotices`(WS-FND-238 / 239 的下行),不读这张表;
+   * 击杀结算与赛局结算产生的升级仍然没人读。要么加「读走即清」的口子并下行播动画,
+   * 要么把另两处也改成 `pushNotice` 后删掉这张表 —— 见 `docs/GAME-VISION.md` 的 G16。
+   */
   readonly pendingLevelUps = new Map<string, { from: number; to: number }[]>();
 
   /**
