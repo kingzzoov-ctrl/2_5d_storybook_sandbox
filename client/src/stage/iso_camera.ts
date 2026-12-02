@@ -8,12 +8,20 @@
  *  - 投影为线性变换,故 `project(g) - project(focus)` 与 `project(g - focus)` 等价,
  *    这一点是跟随相机与视锥包围盒推导的基础。
  *
- * 投影公式(记 k = scale × zoom,像素/格):
+ * 投影公式(记 k = scale × zoom,像素/格;这是**真 three 正交相机**(`stage_assembly.ts` 的 `buildOrthographicCamera`)量出来的符号):
  *
- *   ux = (gx − gy) · cos45°
+ *   ux = (gy − gx) · cos45°
  *   uy = (gx + gy) · sin45° · sin35° − gz · cos35°
  *   sx = originX + ux · k
  *   sy = originY + uy · k
+ *
+ * 真相机里世界格方向落在屏幕的哪里(+x/+y 是世界格方向,sx 向右为正、sy 向下为正):
+ *   +x 落在屏幕**左下**,+y 落在**右下**,+x+y 正下,+x−y 正左;
+ *   屏幕向量(略去公共因子 cos45°·k)sx = dy − dx、sy = (dx + dy) · sin35°。
+ * ⚠️ 与本文件代码的关系:`projectGridToScreen` / `unprojectScreenToGrid` 目前实现的横向符号是**反的**
+ *   (`ux = (dx − dy) · COS_AZ`,即 +x 落在右下)。两处的纵向(sy)与 Z 项与真相机一致,只有 sx 左右镜像。
+ *   所以别拿这两个纯数学函数去推「真相机里东西南北在屏幕哪一侧」;要写方位,以上面这段真相机读数为准。
+ *   (本轮只改注释,没有动公式 —— 代码的横向符号归主代理裁决。)
  *
  * 其中 sy 向下为正(HTML Canvas / WebGL 视口约定)。**Z 高度偏移**:
  *   ∂sy/∂gz = −cos35° · k  ⇒ 世界 Z 每升 1 格,屏幕 y 上移 cos35°·k 像素

@@ -246,7 +246,7 @@ export interface SessionEvents {
    */
   onTerrain?: (e: TerrainFrameEvent) => void;
   /**
-   * ★ WS-FND-188:**NPC 表到了**(静态数据,`hello`/`welcome` 之后一次性下发)。
+   * ★ WS-FND-188:**NPC 表到了**(整表;`hello`/`welcome` 之后下发一帧,★ WS-FND-222 起主世界的居民会走动,位置变了还会收到更新帧)。
    *
    * ## 为什么必须有这个回调(而不是让调用方去猜)
    * 修前 `server/src/npc/defs.ts` 有 4 个 NPC、`dialogue.talk` 有纯函数、
@@ -255,8 +255,11 @@ export interface SessionEvents {
    * 都成立,只是世界里没有人)。
    * ⇒ 与 `onTerrain` 同一理由:把"服务端发了什么"变成调用方**可观测**的一件事。
    * ## 与 `onTerrain` 的区别
-   * 地形是**分批**、会重复下发的;NPC 表是**一次性**的静态表 ⇒ 每次收到都是**整表**
-   * (不是增量,客户端不需要合并 —— 合并两份静态表只会多出一个漂移点)。
+   * 地形是**分批**、会重复下发的;NPC 表每次收到都是**整表**
+   * (不是增量,客户端不需要合并 —— 合并两份表只会多出一个漂移点)。
+   * ★ WS-FND-222:主世界的居民会走动,服务端在位置变了时还会发更新帧(最多 5Hz,内容不变不发),
+   * 它与握手那一帧走**同一个标签**、同样进 `applyNpcFrame` → 本回调,调用方整表替换 `npcList`。
+   * 「握手后一次性的静态表」只对默认世界 / 设计图世界成立(位置不会变 ⇒ 更新帧一帧都不会发)。
    */
   onNpcs?: (npcs: NpcWireDef[]) => void;
   /** 状态机变化(供 UI / 自检)。 */
@@ -409,7 +412,9 @@ export interface SessionHandle {
   /**
    * ★ WS-FND-188:已落地的 **NPC 帧**数(单调)。
    *
-   * 与 `terrainFrames` 分开计:两条通道是**两件事**(地形分批、NPC 一次性)。
+   * 与 `terrainFrames` 分开计:两条通道是**两件事**(地形分批、NPC 整表)。
+   * ★ WS-FND-222 起主世界的居民会走动,位置变了还会再收到更新帧,每一帧都 +1;
+   *   默认世界 / 设计图世界的表不变 ⇒ 握手那一帧之后不会再涨。
    * `0` 一直不变 ⇒ `hello`/`welcome` 之后那一帧没到(而屏幕上只会是"世界里没有人")。
    */
   readonly npcFrames: number;
@@ -803,7 +808,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
   /** 最近一次地形帧解码失败的原因(`null` = 没失败过)。 */
   let lastTerrainError: string | null = null;
   /* ★ WS-FND-188:NPC 通道的两个读数(见 `SessionHandle.npcFrames` / `lastNpcError`)。 */
-  /** 已落地的 NPC 帧数(单调;`hello`/`welcome` 之后那一帧到了才 +1)。 */
+  /** 已落地的 NPC 帧数(单调;`hello`/`welcome` 之后那一帧到了才 +1,★ WS-FND-222 的位置更新帧每来一帧再 +1)。 */
   let npcFrames = 0;
   /** 最近一次 NPC 帧解码失败的原因(`null` = 没失败过)。 */
   let lastNpcError: string | null = null;
@@ -854,7 +859,9 @@ export function createSession(opts: SessionOptions): SessionHandle {
   };
 
   /**
-   * ★ WS-FND-188:落一帧 **NPC 表**(静态数据的一次性下发)。
+   * ★ WS-FND-188:落一帧 **NPC 表**(整表;握手那一帧与 ★ WS-FND-222 的位置更新帧走同一个标签、同一条路)。
+   * 默认世界 / 设计图世界的表不会变 ⇒ 只有握手那一帧;主世界的居民会走动 ⇒ 位置变了还会再来,
+   * 每一帧都整表交给 `events.onNpcs`,由调用方整表替换(不合并)。
    *
    * ## 两条出口都留痕(与 `applyTerrainFrame` 同纪律)
    * ```text
@@ -1257,7 +1264,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
          会以「协议版本不匹配:78」的形态报出来,而那个原因指向的是**编码器**,
          不是它真的错在哪(与地形那一处的「症状名 ≠ 成因名」逐字同款)。
          ⚠️ 与地形不同的是:这一条**不抛**(见 `applyNpcFrame`)——
-            静态表坏一帧不该把整条连接带走。 */
+            NPC 表坏一帧(握手帧或 ★ WS-FND-222 的位置更新帧,二者同一个标签)不该把整条连接带走。 */
       if (isNpcFrame(cls.payload)) {
         applyNpcFrame(cls.payload);
         return;
@@ -1313,7 +1320,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
     get chunks() { return chunkStore; },
     get terrainFrames() { return terrainFrames; },
     get lastTerrainError() { return lastTerrainError; },
-    /* ★ WS-FND-188:NPC 通道的两个读数(**分开**计 —— 地形分批、NPC 一次性)。 */
+    /* ★ WS-FND-188:NPC 通道的两个读数(**分开**计 —— 地形分批、NPC 整表;★ WS-FND-222 起主世界的居民走位还会再来更新帧)。 */
     get npcFrames() { return npcFrames; },
     get lastNpcError() { return lastNpcError; },
     /* ★ WS-FND-228:地面物品通道的两个读数。 */
