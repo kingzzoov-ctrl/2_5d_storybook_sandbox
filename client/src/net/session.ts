@@ -205,6 +205,8 @@ export interface InventoryFrame {
   t: 'inventory';
   items: Record<string, number>;
   capacity: number;
+  /** 奇物 id(十进制串)→ 名字:服务端只给背包里的奇物补发;没有奇物 / 服务端没接炼金 ⇒ 不带这个键。 */
+  names?: Record<string, string>;
 }
 
 export type SessionState = 'idle' | 'connecting' | 'live' | 'closed' | 'failed';

@@ -544,6 +544,8 @@ function main(): void {
           bagFromServer = true;
           haveDetail = Object.fromEntries(bag.map((b) => [String(b.id), b.count]));
           if (!bag.some((b) => b.id === lastItemId)) lastItemId = bag[0]?.id ?? 0;
+          /* 服务端补发的奇物名字表(只含背包里的奇物);`alchemyPanel` 在下面才创建,背包帧是异步到的,那时早已初始化。 */
+          if (inv.names !== undefined) alchemyPanel.learnNames(inv.names);
         },
         onActionResult: (r) => {
           lastAction = describeActionResult(r);
@@ -793,6 +795,8 @@ function main(): void {
     brew: (itemIds) => actionEntry.useAlchemyFurnace({ itemIds }).sent,
     collect: () => actionEntry.useAlchemyFurnace({ collect: true }).sent,
     say: (text) => { lastAction = text; },
+    /* 奇物名字刷新后不丢:按「服务端地址 + userId」存 localStorage(WS-FND-260);单机(url 为 null)不存。 */
+    oddityStore: { storage: identityStore, serverUrl: url, userId: identity.userId },
   });
   if (coarsePointer) alchemyPanel.mount(root);
 

@@ -4943,14 +4943,52 @@ export class RoomRuntime {
   }
 
   /**
+   * 奇物名字缓存的有效期(毫秒)。
+   * `inventoryOf` 被广播循环按约 5Hz 对每条连接调一次,而奇物解析器每次取名都重建 O(配方数) 的索引(`alchemy/oddity.ts`),
+   * 背包里每件奇物各付一次 ⇒ 20 件 × 1 万行配方一次读约 60ms。故:背包里的奇物 id 集合没变、且上次全部认得 ⇒ 有效期内直接用上次的名字表。
+   * 取舍:已认得的名字,库里被改写 / 撞号改判之后最多 `ODDITY_NAMES_TTL_MS` 才反映;没认出的奇物从不缓存(入库后下一次读就认得)。
+   */
+  static readonly ODDITY_NAMES_TTL_MS = 10_000;
+  /** userId → 上次「全部认得」的奇物名字表。键 = 排序后的奇物 id 串:背包里换了任何一件奇物,整条失效。 */
+  private readonly oddityNamesCache = new Map<string, { key: string; names: Record<number, string>; atMs: number }>();
+
+  /**
    * 某个玩家的背包明细(物品 id → 件数)与容量,给运输层下发用。
    * 不在成员表里 ⇒ `null`(不给外人看别人的包)。
+   *
+   * 背包里的奇物(id ≥ 10_000_000 = `forge_jobs.ts` 的 `FORGED_ITEM_ID_BASE`)只有 id、没有内容表名字 ⇒ 另带 `names`(id → 名字)补发;
+   * 没有奇物 / 没接炼金 / 全查不到名 ⇒ 不带 `names` 键(不是空表)。缓存与新鲜度取舍见 `ODDITY_NAMES_TTL_MS`。
    */
-  inventoryOf(userId: string): { items: Record<number, number>; capacity: number } | null {
+  inventoryOf(userId: string): { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null {
     if (!this.members.has(userId)) return null;
     const items: Record<number, number> = {};
     for (const id of this.authoritativeItemIds(userId)) items[id] = this.authoritativeItemCount(userId, id);
-    return { items, capacity: this.carryCapacityOf(userId) };
+    /* 奇物(id ≥ 10_000_000 = forge_jobs.ts 的 FORGED_ITEM_ID_BASE)只有 id、没有内容表名字:背包下行补发名字。
+       不 import alchemy/**(免得多一条 net → alchemy 依赖边),与 use_alchemy_furnace.ts 同一手法:经炼金端口的可选 itemNameOf 取。 */
+    const oddIds = Object.keys(items).map(Number).filter((id) => id >= 10_000_000).sort((a, b) => a - b);
+    let names: Record<number, string> = {};
+    if (oddIds.length === 0) {
+      this.oddityNamesCache.delete(userId);
+    } else {
+      const key = oddIds.join(',');
+      const nowMs = this.clock.nowMs();
+      const hit = this.oddityNamesCache.get(userId);
+      if (hit !== undefined && hit.key === key && nowMs - hit.atMs < RoomRuntime.ODDITY_NAMES_TTL_MS) {
+        names = { ...hit.names };
+      } else {
+        const namer = this.worldSaveHost?.alchemyForgePort?.() as { itemNameOf?: (itemId: number) => string | undefined } | undefined;
+        let complete = true;
+        for (const id of oddIds) {
+          const name = namer?.itemNameOf?.(id);
+          if (name === undefined) complete = false;
+          else names[id] = name;
+        }
+        /* 只缓存「全部认得」的结果:有一件没认出 ⇒ 不缓存,下一次读照旧去问(入库后下一帧就认得)。 */
+        if (complete) this.oddityNamesCache.set(userId, { key, names: { ...names }, atMs: nowMs });
+        else this.oddityNamesCache.delete(userId);
+      }
+    }
+    return { items, capacity: this.carryCapacityOf(userId), ...(Object.keys(names).length === 0 ? {} : { names }) };
   }
 
   /** ★ WS-FND-227:地面物品下行的视野半径(格)。与「拾取半径 2 格」是两回事:这里是「看得见」,那里是「够得着」。 */

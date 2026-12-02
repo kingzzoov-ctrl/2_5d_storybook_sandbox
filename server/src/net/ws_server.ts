@@ -788,7 +788,7 @@ export type WsRoomLike = {
   step(prevSnapshot: unknown): Uint8Array;
   snapshotFor(userId: string): Uint8Array;
   /** 某玩家的背包明细与容量(可选)—— 见 `RoomRuntime.inventoryOf`;缺它就不下发背包。 */
-  inventoryOf?(userId: string): { items: Record<number, number>; capacity: number } | null;
+  inventoryOf?(userId: string): { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null;
   /** ★ WS-FND-227:玩家视野内的地面掉落物(可选)—— 见 `RoomRuntime.groundItemsOf`;缺它就不下发地面物品。 */
   groundItemsOf?(userId: string): { itemId: number; count: number; x: number; y: number }[] | null;
   /** ★ WS-FND-230:在场 Boss 的站位(可选)—— 见 `RoomRuntime.bossPlacesOf`;缺它就不下发 Boss 位置。 */
@@ -1565,15 +1565,16 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
   };
 
   /**
-   * 背包下发:内容与上次不同才发一帧 `{t:'inventory', items, capacity}`。
+   * 背包下发:内容与上次不同才发一帧 `{t:'inventory', items, capacity[, names]}`(`names` = 背包里奇物的名字表,没有奇物就不带这个键)。
    *
    * 背包会在动作之外变(击杀掉落、任务奖励、起始包)⇒ 除了握手与动作回执之后各推一次,
-   * 广播循环还按地形那条节拍兜底比对一次。比对用整份 JSON 当指纹:一个人最多几十种物品。
+   * 广播循环还按地形那条节拍兜底比对一次。比对用整份 JSON 当指纹(含 `names`:
+   * 配方后入库、名字从无到有也会补发一帧):一个人最多几十种物品。
    */
   const pushInventory = (c: WsConn): boolean => {
     const read = opts.room.inventoryOf;
     if (typeof read !== 'function' || c.userId === null) return false;
-    let inv: { items: Record<number, number>; capacity: number } | null;
+    let inv: { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null;
     try {
       inv = read.call(opts.room, c.userId);
     } catch (e) {
@@ -1584,7 +1585,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     const sig = JSON.stringify(inv);
     if (sig === c.inventorySig) return false;
     c.inventorySig = sig;
-    sendJson(c, { t: 'inventory', items: inv.items, capacity: inv.capacity });
+    sendJson(c, { t: 'inventory', items: inv.items, capacity: inv.capacity, ...(inv.names === undefined ? {} : { names: inv.names }) });
     return true;
   };
 
