@@ -1428,6 +1428,15 @@ export class WorldSim {
    * 不会出现「基线缺失 ⇒ 回拖窗口恰好落在开局」。
    */
   private readonly zSeen = new Map<string, number>();
+  /**
+   * ★ WS-FND-286:玩家 → 「客户端上行的 z 已被判为**陈旧偏高**」的粘性标记(在场 = 是)。
+   *
+   * 为什么要状态:传送 / 击退落崖之后,客户端预测器停在旧的高 z 不再更新,每包都报着它;
+   * 刚体落地、`b.z === zSeen`、`vz === 0` 时,无状态的「静止 ⇒ 采纳声明值」会把它写回去,
+   * 刚体悬空 ⇒ 再落 ⇒ 再写回,周期约 0.5 秒不收敛。粘性标记让「这个玩家的声明还没认到权威高度」
+   * 这件事跨包保留,直到客户端报出不高于权威的 z 才放开(见 `applyPlayerMove` 的 z 段)。
+   */
+  private readonly zStaleClaim = new Set<string>();
   /** 起跳冷却(秒)。帧数由它派生,不写死(不引挂钟,D-26)。 */
   private static readonly JUMP_COOLDOWN_SEC = 1.2;
   /**
@@ -5114,6 +5123,8 @@ export class WorldSim {
        否则「服务端动过 z 没有」在**第一条报文**上无从判断,而那个窗口恰好是开局
        (玩家一落地就会被回拖)。重入(spawn 覆盖)同样重置:那时 z 又回到 0。 */
     this.zSeen.set(id, 0);
+    /* ★ WS-FND-286:陈旧回声标记与基线同一时机重置(重入 / 读档重建后刚体 z 回到 0,旧标记不再成立)。 */
+    this.zStaleClaim.delete(id);
     /* ★ 格位唯一(WS-FND-130 P2):出生 / 传送的落点与**别的**刚体同格时**记账**。
        只记不挪 —— `occupantsAt` 是查询口,「同格就强制挪开」属玩法裁决,这里不替它决定
        (口径见 `spawnCellClash` 的 docblock)。 */
@@ -5260,6 +5271,7 @@ export class WorldSim {
    * 空中(b.vz !== 0)或 服务端自上次报文以来动过 b.z ⇒ z 归服务端:声明值**不写入**
    *                                                    `lastZAuthority.source = 'SERVER'`
    * 静止且服务端没动过                             ⇒ 沿用旧口径写声明值('CLIENT')
+   * 例外(WS-FND-286):声明值是「陈旧回声」(`zStaleClaim` 在场)⇒ 同样不写入,见采纳段注释
    * ```
    * 为什么**保留**第二段(而不是一律服务端说了算):`tests/WS-FND-49` 的 FND49-3
    * (「带 z 的移动必须被接受」)与 FND49-5(「省略 z 不改高度」)已把这两条钉成**对外契约**,
@@ -5802,15 +5814,28 @@ export class WorldSim {
       this.emitRegionChange(playerId, fromX, fromY, x, y);
     }
     /* ★ WS-FND-147:z 的**服务端权威判定**(修前这里是 `if (z !== undefined) b.z = z;`)。
-       两段判,依据与代价都写在方法 docblock 的「z 由谁拥有」一节:
+       两段判(WS-FND-286 在其上又加了一条「陈旧回声」例外,见下方注释),依据与代价都写在方法 docblock 的「z 由谁拥有」一节:
        - 空中(`vz !== 0`)或服务端自上次报文以来动过 `b.z` ⇒ **不写**声明值
          (否则物理刚积分出来的高度会被客户端旧报文回拖一个 RTT);
-       - 静止且权威没变 ⇒ 照旧写声明值(WS-FND-49 的 FND49-3/FND49-5 契约)。
+       - 静止且权威没变 ⇒ 照旧写声明值(WS-FND-49 的 FND49-3/FND49-5 契约),**除非**该声明是陈旧回声。
        ⚠️ 不做成「一律拒绝」:那会静默撕掉两条既有对外契约,属 owner 裁决范围。 */
     if (z !== undefined) {
       const last = this.zSeen.get(playerId);
       const serverOwnsZ = b.vz !== 0 || (last !== undefined && b.z !== last);
-      if (serverOwnsZ) {
+      /* ★ WS-FND-286:**陈旧回声**的粘性标记(`zStaleClaim`)。
+         回声 = 声明值高于刚体、却**不高于**服务端上次确认的高度(`z <= last`):客户端报的是
+         「服务端把刚体降下去之前」的高度(传送 / 击退落崖 / 倒地重生后,预测器停在旧高 z)。
+         这种声明在刚体着地后仍满足「静止且权威没变」,无状态的旧口径会把它写回去 ⇒ 悬空 ⇒ 再落 ⇒
+         再写回,周期约 0.5 秒不收敛。所以:
+         - 声明 <= 刚体:客户端已认到(或低于)权威 ⇒ 清标记,其余按旧口径(采纳或不变);
+         - 声明 > 刚体 且 <= `last`:回声 ⇒ 置标记;
+         - 标记在场 ⇒ 声明高于刚体的包一律不采纳,直到客户端报出不高于刚体的 z。
+         不受影响的路径:从没被接管过的玩家(`last` 与刚体一致)报出的**新**高度(声明 > `last`)
+         不是回声,照旧采纳 —— WS-FND-147 的 FND147-2/5 与 WS-FND-49 的 FND49-3/5 钉着;
+         起跳(声明 ≈ 空中权威)与走上台阶(声明 = 新格 gz,而 `last` 还是旧高度)同样不是回声。 */
+      if (z <= b.z) this.zStaleClaim.delete(playerId);
+      else if (last !== undefined && z <= last) this.zStaleClaim.add(playerId);
+      if (serverOwnsZ || this.zStaleClaim.has(playerId)) {
         this.lastZAuthority = { declared: z, applied: b.z, source: 'SERVER' };
       } else {
         b.z = z;
@@ -6086,6 +6111,8 @@ export class WorldSim {
     /* ★ 按 id 索引的瞬态/玩法表(见 docblock):漏任何一张都是"重连继承上一轮"。 */
     this.foodBuffs.delete(id);
     this.liveBubbles.delete(id);
+    /* ★ WS-FND-286:陈旧回声标记也是按 id 索引的跨包状态,同名重连不许继承上一轮的「声明偏高」判定。 */
+    this.zStaleClaim.delete(id);
     this.sprayUntil.delete(id);
     this.tendUntil.delete(id);
     /* ★ 第四条:打盹玩法表(与上面那条连接态标记**不是**同一张,见 docblock)。 */
@@ -6725,8 +6752,19 @@ export class WorldSim {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const fromX = b.x;
     const fromY = b.y;
+    const fromZ = b.z;
     b.x = x;
     b.y = y;
+    /* ★ WS-FND-286(可独立回退:整块删掉即回到「只搬 x/y」):传送 = 落到目标格地面,不带着旧高度与旧竖直速度。
+       修前只写 x/y ⇒ 从台地传到平地时刚体在平地上空悬着旧 z 再下坠约 0.5 秒(没有客户端也如此)。
+       刚体 z 的下限是 0(冻结层 `integrateVertical` 硬钳),深沟格 gz=-1 ⇒ 取 0;
+       `zSeen` 同步到新 z,否则下一包会把「搬家带来的 z 变化」误读成「物理动过 z」。
+       落点比原来低 ⇒ 客户端手里的高度必然比落点高,是**陈旧回声**,直接置 `zStaleClaim`
+       (客户端一报出不高于刚体的 z 就由 `applyPlayerMove` 清掉);落点不低于原来则不置。 */
+    b.z = Math.max(0, this.physics.groundZAt(x, y));
+    b.vz = 0;
+    this.zSeen.set(id, b.z);
+    if (fromZ > b.z) this.zStaleClaim.add(id);
     this.syncPlayers();
     this.emitRegionChange(id, fromX, fromY, x, y);
   }
