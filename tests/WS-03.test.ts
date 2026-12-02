@@ -1289,6 +1289,11 @@ test('WT-03-63 [房间效果] 森系茶歇卧室:站在房里应按手册恢复 
 
   /* 先把血打掉一截,否则 hp 已是满值,「不回血」与「回血被上限吃掉」分不开。 */
   sim.vitals.get('p1')!.hp = 50;
+  /* ★ WS-FND-289:`mobs: false` 的世界里玩家计时器现在会流失,自然回血(1 点/秒,受伤后延迟 6 秒才开始)随之生效。
+     这里直接改 hp 而没有「挨打」,`sinceHurtSec` 还停在初值(= 延迟已满)⇒ 自然回血会立刻混进读数,
+     把「房间增益」与「自然回血」混在一起(正向断言 `hp > 50` 也会被自然回血单独满足,失去区分力)。
+     置 0 = 模拟「刚挨过打」;本判据只推 1 秒 < 6 秒延迟 ⇒ 自然回血不出场,断言的口径与精确值(拆核心件后恰好 50)不变。 */
+  sim.vitals.get('p1')!.sinceHurtSec = 0;
   ok(sim.rooms().some((r) => r.key === 'COZY_BEDROOM'),
     '前置条件:应识别出 COZY_BEDROOM(实测应为真)');
 
@@ -1305,6 +1310,8 @@ test('WT-03-63 [房间效果] 森系茶歇卧室:站在房里应按手册恢复 
   const r2 = makeRoomWith(sim2, [517]);
   sim2.addPlayer('p1', r2.cx + 0.5, r2.cy + 0.5);
   sim2.vitals.get('p1')!.hp = 50;
+  /* ★ WS-FND-289:同上,负对照也要「刚挨过打」,否则 1 秒内的自然回血(+1)会冒充房间增益,下面「恰好 50」的精确断言失去意义。 */
+  sim2.vitals.get('p1')!.sinceHurtSec = 0;
   /* 核心件位置 = makeRoomWith 里放的那格(x0+2, y0+2),不是随手挑一格 ——
      删错格子(比如删一块空地)会让房间仍成立,负对照就失去区分力。 */
   eq(sim2.grid.objIdAt(5, 5), 517, '前置条件:517 应在 (5,5)');
@@ -1379,6 +1386,9 @@ test('WT-03-66 [房间效果] 房间远离原点时增益仍生效(钉住格坐�
   const rf = makeRoomWith(far, [517], { x0: 30, y0: 30 });
   far.addPlayer('p1', rf.cx + 0.5, rf.cy + 0.5);
   far.vitals.get('p1')!.hp = 50;
+  /* ★ WS-FND-289:`mobs: false` 的玩家计时器现在会流失;直接改 hp 没有「挨打」,`sinceHurtSec` 停在初值(延迟已满)
+     ⇒ 自然回血(1 点/秒)会混进读数。置 0 = 刚挨过打;推 1 秒 < 6 秒延迟,自然回血不出场,下面的断言不变。 */
+  far.vitals.get('p1')!.sinceHurtSec = 0;
   ok(far.rooms().some((r) => r.key === 'COZY_BEDROOM'), '远处(30,30)置房的识别(前置)');
   tickInRoom(far, 'p1', rf.cx, rf.cy, 1);
   ok(far.vitals.get('p1')!.hp > 50,
@@ -1391,6 +1401,8 @@ test('WT-03-66 [房间效果] 房间远离原点时增益仍生效(钉住格坐�
   makeRoomWith(out, [517], { x0: 30, y0: 30 });
   out.addPlayer('p1', 40.5, 40.5);
   out.vitals.get('p1')!.hp = 50;
+  /* ★ WS-FND-289:同上,反向对照也要「刚挨过打」(20 帧 < 6 秒延迟 ⇒ 自然回血不出场),否则 20 帧里的自然回血(+0.625)会让「恰好 50」红。 */
+  out.vitals.get('p1')!.sinceHurtSec = 0;
   for (let i = 0; i < 20; i += 1) out.tick();
   eq(out.vitals.get('p1')!.hp, 50,
     '站在远处空地(房外)不得回血 —— 换算错位会在这里暴露');

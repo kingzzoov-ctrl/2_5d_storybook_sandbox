@@ -148,11 +148,19 @@ test('FND49-9 ★ 倒在复活旗旁 ⇒ 自己读条、半血复活', () => {
   const v = sim.vitals.get('p1')!;
   v.hp = 0;
   v.downed = true;
-  /* 4 个慢帧 = 2.0 s = `FLAG_REVIVE_TIME`;给 400 快帧留足余量。 */
-  for (let i = 0; i < 400; i += 1) sim.tick();
+  /* 4 个慢帧 = 2.0 s = `FLAG_REVIVE_TIME`;给 400 快帧留足余量。
+     ★ WS-FND-289:`mobs: false` 的玩家计时器现在会流失 ⇒ 复活后自然回血(1 点/秒,复活写的 `sinceHurtSec`
+     已满延迟)立刻开始。修前这里推满 400 帧再读 hp,读到的恰好是「`mobs: false` 永不回血」的假象(50);
+     修后同样读法会读到 50 + 复活后若干秒的自然回血(实测 59.625)。判据钉的是「复活**那一刻**的血量」,
+     所以改成复活的那一帧就读(`downed` 翻 false 的第一帧),精确值 50 与 `downed === false` 两条断言都原样保留。 */
+  let revivedHp = -1;
+  for (let i = 0; i < 400; i += 1) {
+    sim.tick();
+    if (!sim.vitals.get('p1')!.downed) { revivedHp = sim.vitals.get('p1')!.hp; break; }
+  }
 
   eq(sim.vitals.get('p1')!.downed, false, '★★ 站在旗旁读条必须复活(此前生产调用点 0 ⇒ 永远躺在地上)');
-  eq(sim.vitals.get('p1')!.hp, 50, '★ 半血复活(手册口径;1 级上限 100 的一半)');
+  eq(revivedHp, 50, '★ 半血复活(手册口径;1 级上限 100 的一半)');
 });
 
 test('FND49-10 负对照:半径外没有旗 ⇒ 不复活(旗的判定只认距离)', () => {

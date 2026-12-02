@@ -12509,6 +12509,17 @@ export class WorldSim {
       } else {
         activeMobs = this.aoi.activeMobs.size;
       }
+    } else if (aiDue) {
+      /* ★ WS-FND-289:`mobs: false` 的世界(`design` / `plain` / 一批测试装配)也要推进玩家计时器。
+         `vitals.stepTimers` 是眩晕 / 无敌帧 / 回血延迟 / 致盲的**唯一**流失点,而它只在
+         `resolveMobStrikes()` 里被调,后者又只在上面 `mobsOn` 的 8Hz 块里跑 ⇒ 修前 `mobs: false`
+         的世界里这四个计时器**永不流失**:被整蛊的人 `stunOf` 恒 > 0,`applyPlayerMove` 永远拒绝 MOVE。
+         ⚠️ 与 `mobsOn` 分支**互斥**(`else if`)是刻意的:`mobs: true` 时 `resolveMobStrikes` 里已经推进
+         过一次,这里再推就是「同一个 8Hz 块推两次」(历史上同族的 4 倍速缺陷见 `tests/WS-FND-71` FND71-11)。
+         量纲同 `resolveMobStrikes`:8Hz 块 ⇒ dt = `MOB_AI_DT_SEC`(0.125s),不是 `SIM_SLOW_DT`。
+         `beginFrame()` 清「本帧已命中」集合:这里没有结算,但与 `resolveMobStrikes` 的无攻击早退分支同一套写法。 */
+      this.vitals.beginFrame();
+      this.vitals.stepTimers(MOB_AI_DT_SEC);
     }
 
     /* ── 事件投递:**已移到本方法末尾(慢帧块之后)** —— ★ WS-FND-135(P2) ──
