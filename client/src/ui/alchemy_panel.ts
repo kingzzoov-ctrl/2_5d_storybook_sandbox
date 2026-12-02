@@ -95,11 +95,12 @@ export function materialRows(
   pick: AlchemyPick,
   nameOf: (id: number) => string | undefined,
 ): AlchemyRow[] {
-  return bag.map((b) => {
+  const labels = disambiguateNames(bag.map((b) => ({ id: b.id, name: textOr(nameOf(b.id), `物品 ${b.id}`) })));
+  return bag.map((b, i) => {
     const picked = pick.itemIds.filter((id) => id === b.id).length;
     return {
       itemId: b.id,
-      name: textOr(nameOf(b.id), `物品 ${b.id}`),
+      name: labels[i]!,
       owned: b.count,
       picked,
       canAdd: isPosInt(b.id) && isPosInt(b.count) && pick.itemIds.length < ALCHEMY_MAX_PICK && picked < b.count,
@@ -197,9 +198,94 @@ export const ODDITY_ID_MIN = 10_000_000;
 /** 内容表与回执都查不到名字的奇物显示成这个。 */
 export const ODDITY_FALLBACK_NAME = '未命名奇物';
 
+/** 同名奇物的区分后缀从 id 十进制的尾几位取起;尾数撞了才加长(见 `disambiguateNames`)。 */
+export const ODDITY_SUFFIX_DIGITS = 4;
+
+const isOddityId = (id: number): boolean => isPosInt(id) && id >= ODDITY_ID_MIN;
+const idTail = (id: number, width: number): string => String(id).slice(-width);
+
+/**
+ * 同名奇物的区分(纯,不改入参):返回与入参等长等序的显示名。
+ *
+ * 为什么需要:奇物 id 是 `forgedItemIdOf(配方哈希)`,不同配方的 id 不同;可名字由 LLM 起(降级取名器也是确定性的),
+ * 不同配方完全可能同名。面板按 id 列行、行上只写名字 ⇒ 玩家分不出哪行是哪个,点错一行就把另一件奇物投进炉子。
+ *
+ * 规则:
+ * - 只给**奇物**加后缀:同名组里(按 id 去重后)有 2 件以上、且其中有奇物时,每件奇物写成「名字·id 尾 4 位」。
+ *   内容表物品永远原名(内容表名字全表唯一,实测 329 件 0 个重名组),所以奇物撞了内容表物品的名字时,是奇物让步。
+ * - 后缀只由 **id 本身**决定,与行序、背包里还有谁无关 ⇒ 同一个 id 刷新 / 重排后仍是同一后缀。
+ *   唯一会变的是同名的另一件用完了(不再同名 ⇒ 回到原名),或另一件的尾 4 位恰与自己相同(这一组一起加长到分得开为止,
+ *   保留前导 0;长度只与这一组的 id 有关,不与行序有关)。
+ * - 不同名不加后缀;只有一件也不加。
+ */
+export function disambiguateNames(entries: readonly { readonly id: number; readonly name: string }[]): string[] {
+  const idsByName = new Map<string, number[]>();
+  for (const e of entries) {
+    const ids = idsByName.get(e.name);
+    if (ids === undefined) idsByName.set(e.name, [e.id]);
+    else ids.push(e.id);
+  }
+  const widthByName = new Map<string, number>();
+  for (const [name, ids] of idsByName) {
+    const distinct = [...new Set(ids)];
+    const oddities = distinct.filter(isOddityId);
+    if (distinct.length < 2 || oddities.length === 0) continue;
+    const longest = Math.max(...oddities.map((id) => String(id).length));
+    let width = ODDITY_SUFFIX_DIGITS;
+    /* `width < longest` 兜住终止:取满整串 id 时必然互不相同。 */
+    while (width < longest && new Set(oddities.map((id) => idTail(id, width))).size < oddities.length) width += 1;
+    widthByName.set(name, width);
+  }
+  return entries.map((e) => {
+    const width = widthByName.get(e.name);
+    return width !== undefined && isOddityId(e.id) ? `${e.name}·${idTail(e.id, width)}` : e.name;
+  });
+}
+
+/** 存储里至多留多少条奇物名字:超出挤掉最早学到的,免得无限增长撑爆浏览器配额。 */
+export const ODDITY_NAMES_MAX = 500;
+/** 一个奇物名字至多多少字:服务端 `MAX_ITEM_NAME_LEN` 是 16,这里留一倍余量;更长的一律当脏数据丢掉,不往屏上画。 */
+export const ODDITY_NAME_MAX_LEN = 32;
+const ODDITY_NAMES_KEY_PREFIX = 'alchemy-oddity-names:v1:';
+
+/** `window.localStorage` 的最小子集:本文件不碰任何全局,由装配根把存储对象递进来。 */
+export interface OddityStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** 奇物名字表的持久化口:名字存哪、按谁存。 */
+export interface OddityStoreOpts {
+  /** 存储对象;取不到(手机私密模式会抛)/ 没有 ⇒ 名字只活在本场内存里。 */
+  readonly storage: OddityStorage | null;
+  /** 联机的服务端地址(带不带 `?userId=` 都行,查询串不进键);单机为 `null` ⇒ 不存。 */
+  readonly serverUrl: string | null;
+  /** 身份模块给的 userId;不写玩家姓名之类的个人信息进键。 */
+  readonly userId: string;
+}
+
+/**
+ * 奇物名字表在存储里的键(纯):只由「服务端地址(去掉查询串与片段)+ userId」决定;缺任何一个 ⇒ `null`(不存)。
+ * 奇物 id 是各服务端自己按配方哈希派生的,所以换服务端必须换键;两个号的背包不同,所以换 userId 也换键。
+ */
+export function oddityNamesKey(serverUrl: string | null, userId: string): string | null {
+  const base = (serverUrl ?? '').split(/[?#]/, 1)[0]!.trim();
+  if (base === '' || userId === '') return null;
+  return `${ODDITY_NAMES_KEY_PREFIX}${base}|${userId}`;
+}
+
+/** 存储 / 服务端补发表里的键:纯十进制正整数(不认 "1e9" / "-5" / "1.5" / "0x10"),且落在奇物段内;否则 `null`。 */
+const oddityIdOfKey = (k: string): number | null => {
+  if (!/^[1-9]\d*$/.test(k)) return null;
+  const id = Number(k);
+  return Number.isSafeInteger(id) && id >= ODDITY_ID_MIN ? id : null;
+};
+
 export interface ItemNames {
   /** 从炼金回执里记名字(只认 §2 的两种形状;被拒 / 失败 / 缺字段的不记)。 */
   remember(receipt: AlchemyReceiptLike): void;
+  /** 一次学一批「奇物 id(十进制串)→ 名字」(服务端补发的名字表):只认合格条目,垃圾入参不崩。 */
+  learnTable(table: unknown): void;
   /** 物品 id → 显示名:内容表优先,再查回执记下的,再给奇物兜底;都没有 ⇒ `undefined`。 */
   nameOf(id: number): string | undefined;
 }
@@ -207,24 +293,77 @@ export interface ItemNames {
 /**
  * 物品名字表:内容表优先 ⇒ 回执里记下的 ⇒ 奇物兜底 ⇒ 其余 `undefined`(调用方自己退回「物品 id」/「#id」,现状不变)。
  * 奇物的名字只存在于回执里(同步完成的 `effect.itemName`、取回的 `results[].itemName`),内容表里没有;
- * 只记成功的:被拒 / 结果 `ok` 不是布尔 true / `itemId` 不是正整数 / 名字不是非空串的一概不记。
- * 刷新页面后这张表是空的(背包帧只有 id、没有名字),奇物回到「未命名奇物」直到下一条带名字的回执 —— 已知缺口,不为此动服务端。
+ * 只记成功的:被拒 / 结果 `ok` 不是布尔 true / `itemId` 不是正整数 / 名字不是非空串(或超 `ODDITY_NAME_MAX_LEN` 字)的一概不记。
+ *
+ * 刷新页面后背包帧只有 id、没有名字(`{t:'inventory'}` 只带 id → 件数)。给了 `store` 就把奇物名字按 id 存进存储
+ * (键 = 服务端地址 + userId,见 `oddityNamesKey`),下次建表时读回;没给 / 存储坏 / 读到脏数据 ⇒ 空表,奇物回到「未命名奇物」
+ * 直到下一条带名字的回执。存储里至多留最近学到的 `ODDITY_NAMES_MAX` 条(同场内按学到的先后挤;
+ * ⚠️ JSON 对象的整数键读回来是按 id 升序的,所以跨刷新后「谁更早」退化成「谁的 id 更小」—— 只在超过上限时才有影响,id 是哈希,等同随机挤)。
+ *
+ * ⚠️ 这条兜底只覆盖**自己炼出来的**奇物:`DROP_ITEM` / `PICKUP_ITEM` 只验背包账面、不验内容表,奇物能流进别人的背包,
+ * 别人的客户端永远收不到那条回执。要补齐得服务端在背包下行里带名字表,客户端那头的落点就是 `learnTable`(WS-FND-260 汇报里有补丁文本)。
  */
-export function createItemNames(builtin: (id: number) => string | undefined): ItemNames {
+export function createItemNames(builtin: (id: number) => string | undefined, store?: OddityStoreOpts): ItemNames {
   const learned = new Map<number, string>();
-  const learn = (id: unknown, name: unknown): void => {
+  const storage = store?.storage ?? null;
+  const key = store === undefined ? null : oddityNamesKey(store.serverUrl, store.userId);
+  /** 合格的名字:非空串(去首尾空白)且不超长;否则 `''`。 */
+  const cleanName = (name: unknown): string => {
     const n = textOr(name, '');
-    if (isPosInt(id) && n !== '') learned.set(id, n);
+    return n.length <= ODDITY_NAME_MAX_LEN ? n : '';
   };
+  /** 学一条;返回「奇物段的表是不是真的变了」(决定要不要写存储)。同 id 同名 ⇒ 没变,也不挪位置;换名 ⇒ 挪到最新。 */
+  const learn = (id: unknown, name: unknown): boolean => {
+    const n = cleanName(name);
+    if (!isPosInt(id) || n === '' || learned.get(id) === n) return false;
+    learned.delete(id);
+    learned.set(id, n);
+    return isOddityId(id);
+  };
+  /** 把奇物段的表写回存储(最近学到的至多 `ODDITY_NAMES_MAX` 条)。没有存储 / 没有键 ⇒ 不写;写抛(满了 / 被禁)⇒ 名字只活在本场内存里。 */
+  const persist = (): void => {
+    if (storage === null || key === null) return;
+    const table: Record<string, string> = {};
+    for (const [id, n] of [...learned].filter(([i]) => isOddityId(i)).slice(-ODDITY_NAMES_MAX)) table[String(id)] = n;
+    try {
+      storage.setItem(key, JSON.stringify(table));
+    } catch {
+      /* 写满 / 被禁:不影响本场显示 */
+    }
+  };
+  if (storage !== null && key !== null) {
+    try {
+      const parsed: unknown = JSON.parse(storage.getItem(key) ?? 'null');
+      if (isRecord(parsed)) {
+        for (const [k, v] of Object.entries(parsed)) {
+          const id = oddityIdOfKey(k);
+          if (id !== null) learn(id, v);
+        }
+      }
+    } catch {
+      /* 读抛(私密模式)/ 不是 JSON ⇒ 空表 */
+    }
+  }
   return {
     remember(receipt) {
       const e = receipt.effect;
       if (!receipt.ok || !isRecord(e)) return;
+      let changed = false;
       if (Array.isArray(e.results)) {
-        for (const r of e.results) if (isRecord(r) && r.ok === true) learn(r.itemId, r.itemName);
+        for (const r of e.results) if (isRecord(r) && r.ok === true && learn(r.itemId, r.itemName)) changed = true;
       } else if (e.phase === 'done' && (e.route === 'template' || e.route === 'known')) {
-        learn(e.itemId, e.itemName);
+        changed = learn(e.itemId, e.itemName);
       }
+      if (changed) persist();
+    },
+    learnTable(table) {
+      if (!isRecord(table)) return;
+      let changed = false;
+      for (const [k, v] of Object.entries(table)) {
+        const id = oddityIdOfKey(k);
+        if (id !== null && learn(id, v)) changed = true;
+      }
+      if (changed) persist();
     },
     nameOf(id) {
       const b = builtin(id);
@@ -362,6 +501,11 @@ export interface AlchemyPanelPorts {
   readonly collect: () => boolean;
   /** 写进 main 的 `lastAction`(调试 HUD / 自检读它)。 */
   readonly say: (text: string) => void;
+  /**
+   * 奇物名字的持久化口(可选,缺省 ⇒ 名字只活在本场内存里,与 WS-FND-249 / 253 的行为逐位相同)。
+   * 给了它,回执里学到的奇物名字会按「服务端地址 + userId」存进 `storage`,刷新页面后读回。
+   */
+  readonly oddityStore?: OddityStoreOpts;
 }
 
 export interface AlchemyPanel {
@@ -374,6 +518,11 @@ export interface AlchemyPanel {
   onResult(receipt: AlchemyReceiptLike): void;
   /** 物品 id → 显示名(内容表优先,再查回执记下的;给热键栏共用)。空桩:只查内容表。 */
   nameOf(id: number): string | undefined;
+  /**
+   * 一次学一批「奇物 id(十进制串)→ 名字」(服务端在背包下行里补发的名字表,见 WS-FND-260 汇报的补丁文本):
+   * 只认合格条目,垃圾入参不崩;面板开着就立刻重画。
+   */
+  learnNames(table: unknown): void;
   dispose(): void;
 }
 
@@ -457,7 +606,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
   let bagSig = '';
   let noticeTimer: ReturnType<typeof setTimeout> | null = null;
   /** 材料行与(经 `nameOf` 对外交给)热键栏共用的名字表。 */
-  const names = createItemNames(ports.nameOf);
+  const names = createItemNames(ports.nameOf, ports.oddityStore);
 
   /** 收掉飘字条并停掉它的计时。 */
   const hideNotice = (): void => {
@@ -606,6 +755,10 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       if (sig !== bagSig) render();
     },
     nameOf(id) { return names.nameOf(id); },
+    learnNames(table) {
+      names.learnTable(table);
+      render();
+    },
     onResult(receipt) {
       /* 任何炼金回执(成功 / 被拒 / 看不懂)都算「投炉有了下文」:不清的话被拒之后「投炉」永远点不动。 */
       inflight = false;
