@@ -10,7 +10,7 @@ import {
   ATLAS_CELL, ATLAS_IMAGE_H, ATLAS_IMAGE_W, cellCoordsOf, cellIndexFromId,
 } from '../stage/assembly_math.ts';
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
-import { ODDITY_ID_MIN } from './alchemy_panel.ts';
+import { ODDITY_ID_MIN, disambiguateNames } from './alchemy_panel.ts';
 
 /** HUD 一帧的输入。字段缺失一律用 `null`,不编数字。 */
 export interface GameHudView {
@@ -88,13 +88,38 @@ export function itemIconStyle(itemId: number, px: number): string {
 }
 
 /**
- * 物品显示名(热键栏 title / 「手持:」共用的唯一入口):调用方给的查名端口优先(奇物的名字只在回执里),
+ * 单件物品的显示名(不带区分后缀):调用方给的查名端口优先(奇物的名字只在回执里),
  * 其次内容表,都没有 ⇒ `#id`(与修前一字不差)。端口回空串 / 空白视为没有。
+ * 热键栏 title / 「手持:」/ 重建签名**不直接用它**,一律走 `hotbarLabelsOf`(同名奇物要带后缀才分得开)。
  */
 export function itemLabelOf(itemId: number, nameOf?: (id: number) => string | undefined): string {
   const named = nameOf?.(itemId);
   if (typeof named === 'string' && named.trim() !== '') return named;
   return ITEM_BY_ID.get(itemId)?.name ?? `#${itemId}`;
+}
+
+/**
+ * 热键栏 title / 「手持:」/ 重建签名共用的显示名表(纯,不改入参):物品 id → 屏上写的名字。
+ *
+ * 为什么需要:炼出的奇物每件有独立 id,名字却可能相同(LLM 起名会撞),热键栏只印名字 ⇒ 玩家分不出哪格是哪件。
+ * 规则复用面板的 `disambiguateNames`(`alchemy_panel.ts`,WS-FND-260 钉着):同名的奇物各写成「名字·id 尾 4 位」,
+ * 名字唯一的物品、内容表物品一个字不变;所以热键栏与炼金面板里同一件奇物写法一致。
+ *
+ * 参与计数的是**整个背包 + 手持物**,不是只有前 `HOTBAR_SLOTS` 格:背包按 id 升序,拾取一件小 id 的无关物品会把
+ * 奇物整体右移一格,若只数可见格,恰在边界上的同名那件被挤出去就会让这件的后缀凭空消失 / 出现。
+ * 数整个背包 ⇒ 后缀只由「这件奇物自己的 id + 背包里是否还有同名的另一件」决定,与无关物品、与排序位置都无关
+ * (代价:可见的奇物可能带着一个搭档在溢出区的后缀,那恰好也提示了「另有 N 种在包里」)。
+ * 手持物不在背包里(快照错位)也参与,保证「手持:」与格子写法一致;`heldItemId <= 0`(没选)不是物品,不进表。
+ * 同一个 id 出现多次按一件算(`disambiguateNames` 按 id 去重)。
+ */
+export function hotbarLabelsOf(
+  bag: readonly { readonly id: number }[],
+  heldItemId: number,
+  nameOf?: (id: number) => string | undefined,
+): Map<number, string> {
+  const ids = [...new Set([...bag.map((b) => b.id), ...(heldItemId > 0 ? [heldItemId] : [])])];
+  const shown = disambiguateNames(ids.map((id) => ({ id, name: itemLabelOf(id, nameOf) })));
+  return new Map(ids.map((id, i) => [id, shown[i]!]));
 }
 
 /**
@@ -256,8 +281,11 @@ export function createGameHud(): GameHud {
 
       /* 快捷栏只在内容变了的时候重建(每帧重建会吞掉点击)。 */
       const cellPx = hotbarCellPx(els.hotbar.ownerDocument.defaultView?.innerWidth ?? 0);
-      /* 名字也进签名:奇物的名字只在回执里,回执可能晚于背包帧到 ⇒ 名字变了要重建(否则 title / 「手持:」停在旧名字上)。 */
-      const labels = [...view.bag.slice(0, HOTBAR_SLOTS).map((b) => b.id), view.heldItemId].map((id) => itemLabelOf(id, nameOf)).join(',');
+      /* 名字也进签名:奇物的名字只在回执里,回执可能晚于背包帧到 ⇒ 名字变了要重建(否则 title / 「手持:」停在旧名字上)。
+         签名里写的是带后缀的显示名,且覆盖整个背包(不止可见 8 格):后缀由整包里的同名关系决定,
+         溢出区的某件改名 / 到齐会改变可见奇物的后缀,签名不看它就会停在旧后缀上。 */
+      const shownNames = hotbarLabelsOf(view.bag, view.heldItemId, nameOf);
+      const labels = [...shownNames.values()].join(',');
       const sig = `${cellPx}|${view.heldItemId}|${view.bagCapacity}|${view.bag.map((b) => `${b.id}x${b.count}`).join(',')}|${labels}`;
       if (sig !== hotbarSig) {
         hotbarSig = sig;
@@ -273,7 +301,7 @@ export function createGameHud(): GameHud {
             + (on ? 'box-shadow:0 0 0 2px #3e2723;' : '') + (it === undefined ? '' : 'cursor:pointer;');
           if (it !== undefined) {
             const icon = doc.createElement('div');
-            const label = itemLabelOf(it.id, nameOf);
+            const label = shownNames.get(it.id)!;
             const fb = iconFallback(it.id, label, cellPx - 4);
             icon.style.cssText = `position:absolute;inset:0;${fb === null ? itemIconStyle(it.id, cellPx - 4) : fb.style}`;
             if (fb !== null) icon.textContent = fb.text;
@@ -295,7 +323,7 @@ export function createGameHud(): GameHud {
         const more = view.bag.length > HOTBAR_SLOTS ? ` · 另有 ${view.bag.length - HOTBAR_SLOTS} 种在包里` : '';
         els.bagText.textContent = view.bagCapacity > 0 ? `背包 ${total} / ${view.bagCapacity} 件${more}` : '';
         els.heldText.textContent = view.heldItemId > 0
-          ? `手持:${itemLabelOf(view.heldItemId, nameOf)}`
+          ? `手持:${shownNames.get(view.heldItemId)!}`
           : '';
       }
 
