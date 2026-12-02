@@ -34,6 +34,8 @@ import { makeDemoWorld, WORLD_CELLS, WORLD_CHUNKS } from '../stage/demo_world.ts
 /* ★ w85:画**设计过的世界** —— 与服务器同一张图(`shared/world/design.ts`)。 */
 import { CHUNK_SIZE, ELEV_TO_Z, type ChunkInput } from '../stage/tile_mesh.ts';
 import { buildDesignChunks, DESIGN_WORLD_CELLS } from '../stage/design_world.ts';
+/* ★ WS-FND-256:`zAt` 的建表与立牌站姿高度(纯函数)。修前 `zAt` 只在启动时按设计图占位块建一次,服务器块落地后没人写它。 */
+import { fillGroundZ, standZOf } from '../stage/ground_height.ts';
 /* ★ w90:`obj` 层与植被的立牌计划(纯函数)。改前 `obj` 层**完全不渲染** —— 见挂载点的长注释。 */
 import { planObjSprites, planVegetationSprites, type ObjSpriteInput } from '../stage/obj_sprites.ts';
 import { isBuildingObj, planBuildingBoxes } from '../stage/building_boxes.ts';
@@ -1408,16 +1410,12 @@ export function boot(container: HTMLElement): BootHandle {
    * 屏幕 y 增大 = 靠近相机 = 格坐标 `(gx + t, gy + t)` 方向。
    * 故判据是:沿 `(+t, +t)` 前方 6 格之内,不得有比立牌更高的地形。
    */
+  /* ★ WS-FND-256:建表走 `fillGroundZ`(纯函数,`stage/ground_height.ts`)。启动时只有**设计图占位块**(192×192);
+     服务器块落地后(`applyTerrainChunks`)会再喂一次本批要重建的块 —— 修前这里是手写循环、只跑启动这一次,
+     主世界(512×512)里横坐标 ≥ 192 的格全部查空后被调用方兜底成 0:Boss 立牌 z = 0、脚底阴影 z = 0.04,
+     而台地(elev=2)的地形顶面是 1,阴影在地形里面,被盖住。 */
   const zAt = new Map<string, number>();
-  for (const chunk of chunks) {
-    for (let by = 0; by < CHUNK_SIZE; by += 1) {
-      for (let bx = 0; bx < CHUNK_SIZE; bx += 1) {
-        const v = (chunk.tiles as Uint32Array)[by * CHUNK_SIZE + bx]!;
-        const f = unpackTile(v);
-        zAt.set(`${chunk.cx * CHUNK_SIZE + bx},${chunk.cy * CHUNK_SIZE + by}`, ELEV_TO_Z[f.elev] ?? 0);
-      }
-    }
-  }
+  fillGroundZ(zAt, chunks);
   const placements: { gx: number; gy: number; gz: number }[] = [];
   {
     const mid = Math.floor(WORLD_CELLS / 2);
@@ -1650,7 +1648,10 @@ export function boot(container: HTMLElement): BootHandle {
         }
         sp.userData.skinned = true;
       }
-      sp.position.set(mount.sprite.x, mount.sprite.y, mount.sprite.z);
+      /* ★ WS-FND-256:z 走 `standZOf(地面, 权威 z)`,不再是 `mount.sprite.z`(= 地面 + 权威 z)。
+         服务端权威 z 是**绝对海拔**(静止站在台地上的刚体 z = 1,不是 0),`zAt` 修好之后再相加,台地上的人会多抬一格。
+         x / y 仍取 `mount.sprite`;相机高度分量也仍由 `placementForHeight` 吃权威 z,不受这里影响。 */
+      sp.position.set(mount.sprite.x, mount.sprite.y, standZOf(base.gz, spec.z));
       sp.visible = base.visible;
       entitySpriteOps.moves += 1;
       /* ★ WS-FND-214:步态 / 闪白 / 昼夜乘色 + 脚底阴影。阴影落在脚下那一格的地面(`base.gz`),
@@ -1792,6 +1793,10 @@ export function boot(container: HTMLElement): BootHandle {
     for (const key of propPlan.remove) removePropsForChunk(key);
     for (const chunk of propPlan.add) addPropsForChunk(chunk);
     propFocusDirty = true;   /* 块变了 ⇒ 预算分配要按玩家位置重排(主循环里节流执行) */
+    /* ★ WS-FND-256:地面高度表跟着同一批块走(与上面的立牌、下面的地形用同一份 `plan.rebuild`,不另算一份「哪些块变了」)。
+       修前这张表只在启动时按设计图占位块建一次,这里没人写它 ⇒ 主世界横坐标 ≥ 192 的格查空后兜底成 0,
+       Boss 立牌 / 脚底阴影落在 z=0,而台地的地形顶面是 1。必须在摘旧块之前写:后面任何一帧读表都已是新高度。 */
+    fillGroundZ(zAt, plan.rebuild);
     for (const chunk of plan.rebuild) {
       removeTerrainMesh(chunk.key);   /* 先摘旧的(含 dispose) */
       addTerrainMesh(chunk);          /* 再建新的 */
@@ -3189,6 +3194,10 @@ export function boot(container: HTMLElement): BootHandle {
      * 在屏幕上**真的看得见** —— 接线前 `z` 没有任何读者,跳与站是同一张图且不报错.
      * 两件事都由纯函数 `placementForHeight` 合成:`z = 0` 时 `mount.sprite` 与 `base`
      * 的 `gx/gy/gz` **逐字段相同**(既有表现不变).
+     * ★ WS-FND-256 订正:上面「地形高程 + 权威 z」只对 x / y 与相机高度分量(`mount.cameraFocus`)仍成立。
+     *   立牌的 z 现在走 `standZOf(地面, 权威 z)`:服务端权威 z 是**绝对海拔**(静止站在台地上的刚体 z = 1,不是 0),
+     *   `zAt` 修好(服务器块落地后会写表)之后再做「地面 + z」,台地上的玩家会多抬一格(1 + 1 = 2)。
+     *   地面 ≤ 0 的格(平地 / 深沟)与修前逐位相同;`mount.sprite.z` 不再被任何人读。
      *
      * `visible` 仍由 `playerMarkerPlacement` 决定:`center === null` ⇒ 不可见.
      * ⇒ 权威没到时**不画**,而不是画到世界原点(那会是一个看起来合法的错误位置).
@@ -3220,8 +3229,10 @@ export function boot(container: HTMLElement): BootHandle {
     const mount = placementForHeight({ x: baseShown.gx, y: baseShown.gy, z: playerGz }, baseShown.gz);
     /* ⚠️ 下面三行**刻意保留原来的字面写法**(`cell.gx/gy/gz` 与 `cell.visible`):
        `tests/WS-09` 用源码文本钉住「每帧写入立牌位置」与「可见性由 pure 层裁决」,
-       它们守的正是「本块不许被绕过」。`cell.gz` 已含 z(`mount.sprite.z = base.gz + z`)。 */
-    const cell = { gx: mount.sprite.x, gy: mount.sprite.y, gz: mount.sprite.z, visible: base.visible };
+       它们守的正是「本块不许被绕过」。★ WS-FND-256:`cell.gz` 现在是 `standZOf(地面, 权威 z)`,不再是 `mount.sprite.z`(= 地面 + 权威 z):
+       权威 z 是**绝对海拔**(静止站在台地上的刚体 z = 1),`zAt` 修好之后再相加会把台地上的玩家多抬一格。
+       `mount` 仍管 x / y 与相机高度(`mount.cameraFocus`)。 */
+    const cell = { gx: mount.sprite.x, gy: mount.sprite.y, gz: standZOf(baseShown.gz, playerGz), visible: base.visible };
     playerMarker.position.set(cell.gx, cell.gy, cell.gz);
     playerMarker.visible = cell.visible;
     /* 本地玩家同样换成角色帧(需要图集与自己的 id 都到位)。 */
