@@ -10,7 +10,7 @@ import {
   ATLAS_CELL, ATLAS_IMAGE_H, ATLAS_IMAGE_W, cellCoordsOf, cellIndexFromId,
 } from '../stage/assembly_math.ts';
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
-import { ODDITY_ID_MIN, disambiguateNames } from './alchemy_panel.ts';
+import { ODDITY_ID_MIN, ODDITY_SUFFIX_DIGITS, disambiguateNames } from './alchemy_panel.ts';
 
 /** HUD 一帧的输入。字段缺失一律用 `null`,不编数字。 */
 export interface GameHudView {
@@ -120,6 +120,34 @@ export function hotbarLabelsOf(
   const ids = [...new Set([...bag.map((b) => b.id), ...(heldItemId > 0 ? [heldItemId] : [])])];
   const shown = disambiguateNames(ids.map((id) => ({ id, name: itemLabelOf(id, nameOf) })));
   return new Map(ids.map((id, i) => [id, shown[i]!]));
+}
+
+/**
+ * 热键栏格内角标的文字(纯):该格的显示名 `label`(取自 `hotbarLabelsOf` 那张表)与不带后缀的名字 `baseName`
+ * 相同 ⇒ 名字唯一、没有后缀 ⇒ `null`(不画角标);不同 ⇒ 带了「·id 尾几位」后缀 ⇒ 取 `label` 的末 `ODDITY_SUFFIX_DIGITS` 位。
+ *
+ * 为什么存在:触屏没有 title 气泡,同名两件奇物的格子不手持时图标都只写「奇」,肉眼分不出(WS-FND-278 留下的缺口);
+ * 把后缀的尾号直接画在格子里就能分开。尾号**只从 `label` 里切**、不碰 id:角标与 title / 「手持:」永远是同一张表的同一个后缀,
+ * 不会另算出一份而彼此对不上。后缀被 278 的规则加长到 5 位 / 9 位(同名组里尾 4 位撞了)时仍只取末 4 位,
+ * 这时两格角标可能相同,区分靠 title 与「手持:」(已知取舍,WS-FND-287 钉着)。
+ * 不能靠找「·」判后缀:名字本身可以带「·」。
+ */
+export function hotbarBadgeOf(label: string, baseName: string): string | null {
+  return label === baseName ? null : label.slice(-ODDITY_SUFFIX_DIGITS);
+}
+
+/**
+ * 格内角标的样式串(纯):锚在格子**左上角**,数量角标锚在右下角(`right:2px;bottom:0`)⇒ 两者对角,
+ * 4 位尾号 + 3 位数量也不会相交;图标主体在中间,左上角只盖掉图标的一角。
+ * 深色小药丸 + 金色字:与数量角标(白字描边)配色不同,一眼分得出「这是尾号、那是数量」。
+ * 字号随格边长缩放(30px 的窄屏格 8px、390 宽的 40px 格 11px、46px 格 12px),宽度估计 4 位数字 × 0.6em + 内边距 4px
+ * 始终装得进格子内框;`line-height` 取字号本身,保证到数量角标上沿之前收住。
+ * `pointer-events:none`:角标不吞点击,按在它上面仍落到格子上(选中的是这一格的物品)。
+ */
+export function hotbarBadgeStyle(cellPx: number): string {
+  const font = Math.floor(cellPx * 0.28);
+  return `position:absolute;left:1px;top:0;padding:0 2px;font-size:${font}px;line-height:${font}px;font-weight:800;`
+    + 'color:#ffd166;background:rgba(62,39,35,.88);border-radius:4px;white-space:nowrap;pointer-events:none;';
 }
 
 /**
@@ -312,6 +340,15 @@ export function createGameHud(): GameHud {
               n.style.cssText = 'position:absolute;right:2px;bottom:0;font-size:12px;font-weight:800;'
                 + 'color:#fff;text-shadow:0 1px 0 #3e2723,1px 0 0 #3e2723,-1px 0 0 #3e2723,0 -1px 0 #3e2723;';
               cell.appendChild(n);
+            }
+            /* 同名奇物的尾号角标:文字只从 label(hotbarLabelsOf 那张表)里切,名字唯一的格子不加节点(DOM 与改前逐字相同)。 */
+            const badgeText = hotbarBadgeOf(label, itemLabelOf(it.id, nameOf));
+            if (badgeText !== null) {
+              const badge = doc.createElement('div');
+              badge.dataset.hotbarBadge = '';
+              badge.textContent = badgeText;
+              badge.style.cssText = hotbarBadgeStyle(cellPx);
+              cell.appendChild(badge);
             }
             cell.title = label;
             const id = it.id;
