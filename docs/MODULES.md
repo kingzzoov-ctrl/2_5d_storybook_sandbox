@@ -30,18 +30,18 @@
 | `server/src/combat/` | 武器、伤害、血量、复活、成长、料理、直播气泡、接线账本;入口 `weapons.ts` | mobs | coop、net、npc、rooms、sim | 8 / 5950 | 33 | V7 | — |
 | `server/src/content/` | 内容基线 `content.baseline.json`、握手、注册表 | — | — | 3 / 1235 | 10 | — | — |
 | `server/src/coop/` | 合作急单:订单与动作 | combat | party、sim、social | 2 / 1488 | 11 | V7 | — |
-| `server/src/db/` | 仓储 `repo.ts`、SQLite 驱动、内存库、居民世界 schema 与两种存储、SQL 模式文件 | npc、world | index、net、npc、sim | 6 / 5790 | 50 | V3 | D 持久化 |
+| `server/src/db/` | 仓储 `repo.ts`、SQLite 驱动、内存库、居民世界 schema 与两种存储(含惰性居民库 `livingworld_lazy_store.ts`)、SQL 模式文件 | npc、world | index、net、npc、sim | 7 / 5891 | 51 | V3 | D 持久化 |
 | `server/src/events/` | 事件总线 `bus.ts` | — | mobs、quests、sim | 1 / 414 | 2 | V7 | — |
 | `server/src/gm/` | GM 页与 GM 服务 | npc | — | 2 / 222 | 0 | — | — |
 | `server/src/mobs/` | 怪:AOI、行为、营地、掉落、状态机、几何、宿主、刷怪、驯服、领地;入口 `behaviors.ts` / `host.ts` | events | bosses、combat、index、net、npc、sim | 10 / 4671 | 42 | V5 / G9 G11 G12 | H 地盘 |
 | `server/src/net/` | 房间 `room.ts`、WebSocket 服务 `ws_server.ts`、反作弊、Colyseus 房间与 schema、`actions/` | bosses、combat、db、index、mobs、npc、party、prank、systems、wiring、world | index、sim | 30 / 19950 | 131 | V3 | A 世界下行 |
-| `server/src/npc/` | 居民:定义、对话、AI、快脑 `npc_sim.ts`、成长、繁衍、采集扫描、狩猎扫描 `hunt_scan.ts`、居民经济、世界读写口 `npc_live.ts`、名册、活态世界类型与上限 | build、combat、db、mobs | db、gm、index、net、quests、sim | 13 / 4570 | 29 | V6 / G4 | N 快脑、B 繁衍 |
+| `server/src/npc/` | 居民:定义、对话、AI、快脑 `npc_sim.ts`、成长、繁衍、采集扫描、狩猎扫描 `hunt_scan.ts`、居民经济、世界读写口 `npc_live.ts`、名册、活态世界类型与上限 | build、combat、db、mobs | db、gm、index、net、quests、sim | 13 / 4646 | 30 | V6 / G4 | N 快脑、B 繁衍 |
 | `server/src/party/` | 派对:模式、计分、动作 | coop、prank | index、net、sim、social | 3 / 2152 | 14 | G10 | — |
 | `server/src/physics/` | 携带与刚体世界 | world | sim | 2 / 2201 | 9 | G11 | — |
 | `server/src/prank/` | 整蛊:动作、免疫、玩具 | — | net、party | 3 / 1132 | 5 | G10 | — |
 | `server/src/quests/` | 主线状态机 `mainline.ts`、主线接线、估值、动态悬赏 | events、npc | index、sim | 4 / 1570 | 5 | V7 | Q 估值托管 |
 | `server/src/rooms/` | 房间效果 `effects.ts` | combat、systems | sim | 1 / 493 | 7 | — | — |
-| `server/src/sim/` | 世界模拟总装 `world_sim.ts`(全仓最大),世界债务、演示 | alchemy、bosses、build、combat、coop、db、events、mobs、net、npc、party、physics、quests、rooms、social、systems、wiring、world | index | 4 / 13592 | 103 | V3 V5 V6 V7 | — |
+| `server/src/sim/` | 世界模拟总装 `world_sim.ts`(全仓最大),世界债务、演示 | alchemy、bosses、build、combat、coop、db、events、mobs、net、npc、party、physics、quests、rooms、social、systems、wiring、world | index | 4 / 13592 | 104 | V3 V5 V6 V7 | — |
 | `server/src/social/` | 挂机(AFK)判定 | coop、party | sim | 1 / 570 | 5 | — | — |
 | `server/src/systems/` | 炼金台、仓库、温室、幂等、进料、牧场、接线系统 | alchemy | net、rooms、sim | 7 / 2302 | 9 | 炼金 | — |
 | `server/src/wiring/` | 接线:组件、图、物流 | — | net、sim | 3 / 2851 | 20 | — | — |
@@ -51,8 +51,8 @@
 | `client/src/three/` | Three.js 装配 `boot.ts`(全客户端最大)、接触阴影、精灵特效层、批绘制、界面绑定、音频输出 | audio、net、stage、ui、wiring_ledger | main | 10 / 6857 | 27 | V4 / G7 | V 视觉 |
 | `client/src/ui/` | DOM 界面:HUD、合成面板、背包、触屏动作条、Boss 血条、NPC 面板、派对面板 | audio、net、stage | main、three | 24 / 7592 | 22 | V7 / G10 | T 触屏 |
 | `shared/constants/` | 内容常量:物品 `items.ts`、怪、Boss、料理、染料、起始背包(**冻结层**) | — | client、server 的大部分目录 | 6 / 1468 | 78 | — | — |
-| `shared/net/` | 下行增量 `delta.ts` 与地形块 `terrain.ts`(**冻结层**) | — | client 的 main、net、three;server 的 net、npc | 2 / 1784 | 44 | V3 | A 世界下行 |
-| `shared/testing/` | 套件共用夹具 `harness.ts` | — | 只被 `tests/` 引用 | 1 / 199 | 258 | — | — |
+| `shared/net/` | 下行增量 `delta.ts` 与地形块 `terrain.ts`(**冻结层**) | — | client 的 main、net、three;server 的 net、npc | 2 / 1784 | 45 | V3 | A 世界下行 |
+| `shared/testing/` | 套件共用夹具 `harness.ts` | — | 只被 `tests/` 引用 | 1 / 199 | 259 | — | — |
 | `shared/types/` | 线协议与实体类型(**冻结层**,叶子:不依赖任何目录) | — | client、server 几乎全部目录 | 7 / 1517 | 104 | — | — |
 | `shared/world/` | 世界设计与程序化:设计图 `design.ts`、主世界 `overworld.ts`、地标、噪声、可通行、镇子(**冻结层**) | — | client 的 stage;server 的 index、mobs、npc、physics、quests、sim | 6 / 2891 | 23 | V2 | E 地形设计 |
 
@@ -80,8 +80,8 @@
 
 **两处环**(判据把它们当前状态钉成字面量,拆掉后要同一提交里删表项):
 
-- `db ↔ npc`:`server/src/db/livingworld_sqlite_store.ts:66`、`db/livingworld_memory_store.ts:27` 引用 `../npc/livingworld_types.ts`;
-  `server/src/npc/npc_live.ts:41` 引用 `../db/livingworld_memory_store.ts`。
+- `db ↔ npc`:`server/src/db/livingworld_sqlite_store.ts:66`、`db/livingworld_memory_store.ts:27`、`db/livingworld_lazy_store.ts:37` 引用 `../npc/livingworld_types.ts`;
+  `server/src/npc/npc_live.ts:54` 引用 `../db/livingworld_memory_store.ts`。
   拆法:把 `livingworld_types.ts` 里存储接口用到的类型挪到不依赖任何一边的位置,或让 `npc_live` 只收接口不 import 具体存储。
 - `index → net → index → sim`(`index / net / sim` 三者成环):`server/src/net/room.colyseus.ts:31` 反向引用根文件 `index.ts`。
   拆法:把它要的东西改成由 `index.ts` 构造时传入。
