@@ -274,6 +274,20 @@ export interface NpcTalkInput {
 }
 
 /**
+ * `BOUNTY_BOARD` 的入参(★ WS-FND-266 / 270)。
+ *
+ * `questId` 取 `LIST` 回执里的 `q<i>_id`(服务端发的任务号),不是客户端自己编的。
+ * 「离发布者够不够近」由服务端用权威坐标判,这里不预判(同 `npcTalkRequest` 的口径:预判一次就是第二份距离口径)。
+ */
+export type BountyBoardOp = 'LIST' | 'ACCEPT' | 'TURN_IN';
+export interface BountyBoardInput {
+  /** 操作:列板 / 接取 / 交付。 */
+  op?: BountyBoardOp;
+  /** 任务号(`ACCEPT` / `TURN_IN` 必填;`LIST` 带了也会被丢掉)。 */
+  questId?: string;
+}
+
+/**
  * `SET_PARTY_MODE` 的入参(★ WS-FND-151)。
  *
  * `partyMode` 是**冻结层 `PARTY_MODES` 的 key**(`BRIDGE_CTF` 等),不是下标 ——
@@ -664,6 +678,29 @@ export function npcTalkRequest(input: NpcTalkInput = {}): BuildOutcome {
 }
 
 /**
+ * `BOUNTY_BOARD` —— 悬赏板:列板 / 接取 / 交付(★ WS-FND-266 / 270)。
+ *
+ * ## 本层只做三件事
+ * 1 `op` 只认三种(大小写敏感),别的在客户端就拒,不发一条注定 INVALID 的报文;
+ * 2 `LIST` 只带 `op`:服务端 `LIST` 不看 `questId`,带了只会让回执对账变难,所以多余的被丢掉;
+ * 3 `ACCEPT` / `TURN_IN` 必须带非空 `questId`,缺了在这里就拒。
+ * 「离发布者够不够近」「发布者是谁」由服务端按权威坐标与板端口判(`net/actions/bounty_board.ts`),
+ * 这里不预判 —— 预判一次就是第二份距离口径(同 `npcTalkRequest`)。
+ */
+export function bountyBoardRequest(input: BountyBoardInput = {}): BuildOutcome {
+  const op = input.op;
+  if (op !== 'LIST' && op !== 'ACCEPT' && op !== 'TURN_IN') {
+    return { ok: false, reason: 'BOUNTY_BOARD 需要 op(LIST / ACCEPT / TURN_IN)' };
+  }
+  if (op === 'LIST') return { ok: true, request: { action: 'BOUNTY_BOARD', payload: { op } } };
+  const id = input.questId;
+  if (typeof id !== 'string' || id.length === 0) {
+    return { ok: false, reason: `BOUNTY_BOARD ${op} 需要 questId(非空字符串:LIST 回执里的 q<i>_id)` };
+  }
+  return { ok: true, request: { action: 'BOUNTY_BOARD', payload: { op, questId: id } } };
+}
+
+/**
  * `SET_PARTY_MODE` —— **设模式**(改的是全房"这一局玩什么",不是开局)。
  *
  * ## 与 `START_PARTY` 的分工(别弄反)
@@ -713,6 +750,8 @@ const LABELS: Readonly<Record<string, string>> = {
   /* ★ WS-FND-188:与 NPC 说话。没有这一行,被拒时状态行会显示原始动作名
      (`NPC_TALK ✗ ...`),对玩家等于没提示。 */
   NPC_TALK: '与 NPC 说话',
+  /* ★ WS-FND-266 / 270:悬赏板。没有这一行,被拒时状态行会显示原始动作名(`BOUNTY_BOARD ✗ ...`)。 */
+  BOUNTY_BOARD: '悬赏板',
 };
 
 /** 把载荷压成一小段可读文本(对象/数组跳过 —— 一行 HUD 塞不下嵌套明细)。 */
@@ -888,6 +927,14 @@ export class ActionEntry {
    */
   npcTalk(input: NpcTalkInput = {}): EntryOutcome {
     return this.submit(npcTalkRequest(input));
+  }
+
+  /**
+   * 悬赏板:列板 / 接取 / 交付(★ WS-FND-266 / 270)。面板由别的车道接入,本方法只发一条报文,
+   * 走同一条三支分流(参数不对 / 未连接 / 恰好发一次)。
+   */
+  bountyBoard(input: BountyBoardInput = {}): EntryOutcome {
+    return this.submit(bountyBoardRequest(input));
   }
 
   /**

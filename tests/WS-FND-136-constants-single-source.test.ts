@@ -351,10 +351,12 @@ test('FND136-10 action_table 的注释与表实况一致(26 条;旧话不许复�
   const actual = Object.keys(ACTION_HANDLERS).length;
   /* ★ WS-FND-188:`NPC_TALK` 进来后实况是 26(= 25 + NPC_TALK)。
      数字与 `tests/WS-FND-154` 的动作总数断言同源,改一处必须改另一处。 */
-  eq(actual, 26, '实况:表里 26 条动作(★ WS-FND-154 补了 GATHER,WS-FND-188 补了 NPC_TALK)');
+  /* ★ WS-FND-266:悬赏板接线,`BOUNTY_BOARD` 进来后实况是 27(= 26 + BOUNTY_BOARD)。
+     与 `tests/WS-FND-154` 的动作总数同步改;`action_table.ts` 头注释里的「N 个动作」也同步到 27 / 25(下面的注释对账兜底)。 */
+  eq(actual, 27, '实况:表里 27 条动作(★ WS-FND-154 补了 GATHER,WS-FND-188 补了 NPC_TALK,WS-FND-266 补了 BOUNTY_BOARD)');
   eq(
     Object.keys(ACTION_HANDLERS).filter((k) => typeof (ACTION_HANDLERS as unknown as Record<string, unknown>)[k] === 'function').length,
-    26,
+    27,
     '每个键都必须绑到一个处理器函数(没有占位空实现)',
   );
 

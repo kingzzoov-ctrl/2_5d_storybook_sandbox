@@ -496,6 +496,15 @@ export const CLIENT_ENTRY_LEDGER: readonly ClientEntryRow[] = [
       + '仍是使用道具");报文经 `net/action_entry.npcTalk` 走**同一条**三支分流。'
       + '台词随回执的 `effect.line` 回到 HUD(台词由服务端 `dialogue.talk` 按任务状态选)。',
   },
+  {
+    action: 'BOUNTY_BOARD', serverPath: 'net/actions/bounty_board.ts(★ WS-FND-266 新增)',
+    entry: '专用报文(net/action_entry.bountyBoard;面板由 WS-FND-268 车道接入)',
+    status: ClientEntryStatus.WIRED,
+    reason: '★ WS-FND-266 / 270 补:列板 / 接取 / 交付都走 `net/action_entry.bountyBoard` 这一条报文,'
+      + '经**同一条**三支分流(参数不对 / 未连接 / 恰好发一次);`LIST` 只带 `op`,`ACCEPT` / `TURN_IN` 必带 `questId`。'
+      + '没有键位:`T` 已归 `NPC_TALK` / `USE_ITEM`,入口是屏幕上的按钮(面板见 WS-FND-268)。'
+      + '「离发布者够不够近」由服务端按权威坐标判,客户端不预判。',
+  },
   /* ── ★ WS-FND-145:剩下的 8 条**全部**裁决为「服务端已实现、客户端刻意不提供」──
      逐条的「为什么」与「解锁它的那一件事」在 `CLIENT_ENTRY_HOLDS`(同一份数据;
      别在这里再写一遍 —— 两处写同一段理由,迟早漂成两句不同的话)。 */
@@ -767,6 +776,9 @@ export const CLIENT_ENTRY_WITNESS: Readonly<Record<string, string>> = {
   /* ★ WS-FND-188:与 NPC 说话。见证取**构建器里的动作名**(同上:定义行永远存在,
      等于没声明"接上了")。 */
   NPC_TALK: "action: 'NPC_TALK'",
+  /* ★ WS-FND-266 / 270:悬赏板。见证取**构建器里的动作名**(同上:定义行永远存在,
+     等于没声明"接上了")。 */
+  BOUNTY_BOARD: "action: 'BOUNTY_BOARD'",
 };
 
 /** 某动作的见证片段(`''` = 它应当仍是 `missing`:客户端代码里一次都不该出现) */

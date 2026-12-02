@@ -1,7 +1,7 @@
 /**
  * **动作 → 处理器**的唯一一张表(`RoomAction` 全部动作的**执行层归属**)。
- * ⚠️ 计数随 `RoomAction` 走:`NPC_TALK`(WS-FND-188)进来后是 26 个动作
- *   (其中 24 个各有真实现,`MOVE` / `ATTACK` 仍回 `NOT_IMPLEMENTED`)。
+ * ⚠️ 计数随 `RoomAction` 走:`NPC_TALK`(WS-FND-188)、`BOUNTY_BOARD`(WS-FND-266)进来后是 27 个动作
+ *   (其中 25 个各有真实现,`MOVE` / `ATTACK` 仍回 `NOT_IMPLEMENTED`)。
  *
  * ## 为什么是 `Readonly<Record<RoomAction, ActionHandler>>` 而不是手搓 `switch`
  *
@@ -50,9 +50,11 @@ import { buyItem } from './buy_item.ts';
 import { gather } from './gather.ts';
 /* ★ WS-FND-188:与 NPC 说话(静态 NPC 表 → 立牌 → 对话的最后一环)。 */
 import { npcTalk } from './npc_talk.ts';
+/* ★ WS-FND-266:悬赏板(列板 / 接取 / 交付居民发布的悬赏)。 */
+import { bountyBoard } from './bounty_board.ts';
 
 /**
- * 26 个动作的执行层。键序与 `RoomAction` 的声明序一致(便于逐行对表)。
+ * 27 个动作的执行层(★ WS-FND-266:`BOUNTY_BOARD` 进来后由 26 变 27)。键序与 `RoomAction` 的声明序一致(便于逐行对表)。
  *
  * ★ 「接线缺口」的历史清单见 `docs/TASK-96-action-landing-gaps.md`(当时记的 13 处未接线,
  *   现已全部接线);今天仍回 `NOT_IMPLEMENTED` 的只剩 `MOVE` / `ATTACK`,这是**刻意**的
@@ -90,6 +92,8 @@ export const ACTION_HANDLERS: Readonly<Record<RoomAction, ActionHandler>> = {
   /* ★ WS-FND-188:与 NPC 说话。只读动作(不改世界、不改背包)—— `dialogue.talk`
      是纯函数,本表只接线;领奖那条写路径(`acceptQuest`)不在本轮。 */
   NPC_TALK: npcTalk,
+  /* ★ WS-FND-266:悬赏板。写路径(背包 + 居民库存 + 托管)都在 `bounty_board.ts`,本表只接线。 */
+  BOUNTY_BOARD: bountyBoard,
 };
 
 /**

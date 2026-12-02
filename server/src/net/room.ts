@@ -31,6 +31,7 @@ import {
 /* ★ WS-FND-188:静态 NPC 表(`NPCS` 是**唯一**一份)—— 房间只把它投影上线上的形状,
    不另立第二份名单(两份名单迟早漂,而漂的表现是"某个 NPC 只在一个端存在")。 */
 import { activeNpcs } from '../npc/defs.ts';
+import type { BountyHostPort } from '../npc/bounty_port.ts';
 /* ★ WS-FND-182:地形帧的编码口(单块 1032 字节 = 1024 格 + 8 字节块头)。 */
 import {
   encodeTerrainFrames,
@@ -374,6 +375,12 @@ export const RoomAction = {
      距离与"附近到底是谁"由 `npcAt()` 在权威坐标上重算
      (见 `actions/npc_talk.ts` 的判序)—— 客户端报的只用来对账。 */
   NPC_TALK: 'NPC_TALK',
+  /* ★ WS-FND-266:悬赏板。接取 / 交付居民发布的悬赏,`payload.op` = LIST / ACCEPT / TURN_IN。
+     为什么是**一条**动作带 `op`,而不是三条:三者共享同一套前置(权限 / 宿主板口 / 等级口 / 发布者对账),
+     拆开就是三份判序;而且动作个数是 18 / 38 / 136 / 154 逐个钉着的数,多一条是「动作面长了一条」的显式信号。
+     ⚠️ 发布者以**板端口**的 `issuerOf(questId)` 为准,报文里的 `npcId` 不参与
+     (防「站在 A 旁边替 B 的单交付」;见 `actions/bounty_board.ts`)。 */
+  BOUNTY_BOARD: 'BOUNTY_BOARD',
 } as const;
 export type RoomAction = (typeof RoomAction)[keyof typeof RoomAction];
 
@@ -462,6 +469,9 @@ export const ACTION_PERMISSION: Readonly<Record<RoomAction, keyof RolePermission
      「附近有没有人」「站得够不够近」两件事在动作层用权威坐标判
      (`actions/npc_talk.ts`),不由权限位表达 —— 权限位只回答「你是谁」。 */
   NPC_TALK: 'baseline',
+  /* ★ WS-FND-266:悬赏板同样是**基础生存动作**(游客也能接单交付,与 NPC_TALK / BUY_ITEM / GATHER 同档;方案裁定项 R4)。
+     「站得够不够近」「发布者是谁」在动作层用权威坐标与板端口判(`actions/bounty_board.ts`),不由权限位表达。 */
+  BOUNTY_BOARD: 'baseline',
   CLOSE_ROOM: 'destructive',
 };
 
@@ -1290,6 +1300,12 @@ export interface WorldSaveHost {
    * 没挂活 NPC / 不认得这个 id ⇒ `false`,什么都不改;方法缺席 = 这个世界的居民是静态表,本来就不会走开。
    */
   npcEngage?(npcId: string): boolean;
+  /**
+   * ★ WS-FND-266:悬赏板口(板端口 + 毫秒时钟,类型见 `npc/bounty_port.ts`)。
+   * `null` / 方法缺席 = 这个世界没有悬赏板(设计图 / 空世界;只有主世界的居民会发布悬赏),动作层回 `NOT_IMPLEMENTED`,不假装有板。
+   * 到期泵与动作处理器必须读**同一个** `nowMs`(动作层手里没有时钟),由装配处一处注入。
+   */
+  bountyBoardPort?(): BountyHostPort | null;
   /**
    * 把玩家**登记进世界**(进场)。与 `applyPlayerMove` 是**一对**。
    *
@@ -2150,6 +2166,13 @@ export interface ActionPayload {
    *   不这么做的后果:站在营地也能隔着半张地图跟农田里的老农对话。
    */
   npcId?: unknown;
+  /**
+   * ★ WS-FND-266:`BOUNTY_BOARD` 的 `ACCEPT` / `TURN_IN`:要接 / 要交哪一张悬赏(`LIST` 回执里的 `q<i>_id`,服务端发的任务号)。
+   *
+   * ⚠️ 与 `npcId` 不同,它不是「对账用」的:它就是要操作的那张单。发布者由板端口 `issuerOf(questId)` 给出,
+   *   距离按权威坐标判(见 `actions/bounty_board.ts`);报文里即便带了 `npcId` 也不参与。
+   */
+  questId?: unknown;
 }
 
 /**
@@ -2193,6 +2216,19 @@ export interface ItemReadPort {
   itemCountOf(userId: string, itemId: number): number;
   /** 该玩家按 itemId 升序的持有清单(`slot` 报文体据此翻译)。 */
   itemIdsOf(userId: string): number[];
+}
+
+/**
+ * ★ WS-FND-266:**背包容量读口**(`BOUNTY_BOARD` 的 `TURN_IN` 预检「放不放得下报酬」用)。
+ *
+ * 与 `ItemReadPort` 并排而不是塞进它:读口只管「这个人有什么」,这里问的是「这个人最多装多少」——
+ * 两件事的出处不同(后者是 `RoomRuntime.carryCapacityOf`,与容量闸同源,本文件第 4900 行附近)。
+ * 同样用结构化类型接线:`actions/types.ts` 不动,处理器侧用 `Partial<CarryCapacityPort>` 窄化,
+ * 缺口时走 `NOT_IMPLEMENTED`(链路没接好),不猜一个容量。
+ */
+export interface CarryCapacityPort {
+  /** 某玩家的背包件数上限(与容量闸同一出处)。 */
+  carryCapacityOf(userId: string): number;
 }
 
 /**
@@ -4182,7 +4218,7 @@ export class RoomRuntime {
        用交叉类型交出:处理器侧 `Partial<ItemReadPort>` 窄化即可。 */
     /* ★ WS-FND-248:炼金端口可选;宿主没有 ⇒ 不挂这个键(与修前逐位相同)。 */
     const forgePort = rt.worldSaveHost?.alchemyForgePort?.();
-    const ctx: ActionContext & ItemReadPort = {
+    const ctx: ActionContext & ItemReadPort & CarryCapacityPort = {
       actorId,
       action,
       payload,
@@ -4203,6 +4239,7 @@ export class RoomRuntime {
       close: () => rt.close(),
       itemCountOf: (userId, itemId) => rt.authoritativeItemCount(userId, itemId),
       itemIdsOf: (userId) => rt.authoritativeItemIds(userId),
+      carryCapacityOf: (userId) => rt.carryCapacityOf(userId),
       ...(forgePort === undefined ? {} : { alchemyForge: forgePort }),
     };
     return ctx;

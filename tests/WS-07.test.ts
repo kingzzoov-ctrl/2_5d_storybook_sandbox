@@ -4480,7 +4480,11 @@ test('task-38:taming/modes 需要的动作**权限标签已存在**,缺的只是
     'USE_ITEM', 'BUY_ITEM',
     /* ★ WS-FND-188:与 NPC 说话(`net/actions/npc_talk.ts`)。按本表注释的纪律:
        加动作就在这里加一行 —— 那是**有意的信号**,不是"忘了同步"。 */
-    'NPC_TALK'];
+    'NPC_TALK',
+    /* ★ WS-FND-266:悬赏板(`net/actions/bounty_board.ts`)。同上一条纪律:这是手抄名单,
+       「有没有执行者」是语义判断、派生不出来;集合相等的强度不变(漏登记 / 写错名 / 重复照样红),
+       只是动作面又长了一条,所以追加一行而不是放宽。 */
+    'BOUNTY_BOARD'];
   eq(executable.slice().sort(), declared.slice().sort(),
     '逐条枚举必须**逐个等于** RoomAction 的键集,而不只是数量相等(漏登记/写错名/重复都红)');
 });
