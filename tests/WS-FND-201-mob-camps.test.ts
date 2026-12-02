@@ -20,7 +20,7 @@ import {
 } from '../server/src/mobs/camps.ts';
 import { circleWarn } from '../server/src/mobs/geometry.ts';
 import { GRAZE_RADIUS, MobFsm, MobFsmState } from '../server/src/mobs/fsm.ts';
-import { TOWN_SAFE_RADIUS, spawnableMobs } from '../server/src/mobs/spawner.ts';
+import { TOWN_SAFE_RADIUS, isNocturnal, spawnableMobs } from '../server/src/mobs/spawner.ts';
 import { FAST_PER_SLOW, WorldSim } from '../server/src/sim/world_sim.ts';
 
 /* ═════════════════════ 规划器(纯函数,读主世界地图)═════════════════════ */
@@ -74,7 +74,9 @@ test('FND201-2 分层:离安全点近的营地只放本群系最温顺的一种,
   let lairs = 0;
   for (const c of camps) {
     const ladder = spawnableMobs(c.biome).slice().sort((a, b) => a.level - b.level);
-    const gentlest = ladder[0]!.id;
+    /* WS-FND-274:层 0 的「最温顺」只在昼行物种里取(夜行怪白天补不上名额,层 0 排到它就是白天的空营地;
+       樱花:狸猫夜行,层 0 住的是竹林剑客傀儡)。断言强度不变:近处营地仍只许这一种、且只许这一种。 */
+    const gentlest = ladder.find((m) => !isNocturnal(m.id))!.id;
     const fiercest = ladder[ladder.length - 1]!.id;
     const cx = Math.floor(c.x);
     const cy = Math.floor(c.y);

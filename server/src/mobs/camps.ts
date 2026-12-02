@@ -25,9 +25,11 @@
  * ⚠️ 「温顺 → 凶」**只按 `level` 排**,不去手标哪种算温顺:群系里新增物种时自动落到合适的层,
  *   不会有人忘了改这张表而让野猪蹲在镇门口。
  * ⚠️ 层只由距离定,**不做「某区没有巢穴就把最远的一处升级」的补丁**:那会让两头野猪的营地
- *   出现在离镇 78 格的地方,与「离安全点近的只放温顺怪」互相打架。某区真的没有巢穴 ⇒ 去调距离阈值。
- * ⚠️ 夜行怪(`NOCTURNAL_MOBS`)按物种照常排名:白天它们的名额补不上(刷怪器的夜行门不放行),
- *   天黑才补。这是既有规则(WS-FND-153),营地不绕过它。
+ *   出现在离镇 78 格的地方,与「离安全点近的只放温顺怪」互相打架。某区缺哪一层的营地 ⇒
+ *   **在那一层的距离带里补摆一处**(WS-FND-274,见 `planCamps` 的「保底」),而不是把别层的营地升级。
+ * ⚠️ 层 0 白天也得有怪(WS-FND-274):夜行怪(`spawner.ts#isNocturnal`,刷怪器的夜行门读的就是这张名单)
+ *   白天补不上名额,樱花层 0 原先住的是夜行狸猫 ⇒ 白天是空营地。所以层 0 的名次表只排白天补得上的物种;
+ *   层 1 / 2 里的夜行怪照旧按物种排名,白天补不上、天黑才补(既有规则 WS-FND-153,营地不绕过它)。
  * ⚠️ 本模块是**纯函数**:只读主世界地图,不碰模拟层;同一张图永远得到同一批营地
  *   (抽签用格坐标的哈希,不用随机数,也不引入第二个 PRNG)。
  *
@@ -44,7 +46,7 @@ import {
   REGION_DEFS, SPAWN_POINT, WORLD_CENTER, overworldCell, walkableFrom, type Overworld,
 } from '../../../shared/world/overworld.ts';
 import { isDeepWater } from '../../../shared/world/passable.ts';
-import { spawnableMobs } from './spawner.ts';
+import { isNocturnal, spawnableMobs } from './spawner.ts';
 
 /** 危险层:0 温顺 / 1 普通 / 2 巢穴。 */
 export type CampTier = 0 | 1 | 2;
@@ -118,9 +120,15 @@ export const CAMP_SPAWN_TRIES = 6;
  */
 const CAMP_COMPOSITION: readonly (readonly number[])[] = [[3], [2, 2], [1, 1, 2]];
 
-/** 某群系某一层的常驻名单。 */
+/**
+ * 某群系某一层的常驻名单。
+ * 层 0 的名次表**只排昼行物种**(WS-FND-274):夜行怪白天补不上名额,层 0 若排到夜行怪就是白天的空营地
+ * (樱花可刷的只有夜行狸猫与昼行竹林剑客傀儡,修前层 0 = 狸猫 ×3)。层 1 / 2 不过滤。
+ */
 export function campRoster(biome: string, tier: CampTier): CampSlot[] {
-  const ladder = spawnableMobs(biome).slice().sort((a, b) => a.level - b.level);
+  const ladder = spawnableMobs(biome)
+    .filter((m) => tier !== 0 || !isNocturnal(m.id))
+    .sort((a, b) => a.level - b.level);
   const out = new Map<string, number>();
   CAMP_COMPOSITION[tier]!.forEach((n, rank) => {
     const m = ladder[Math.min(rank, ladder.length - 1)];
@@ -172,10 +180,42 @@ export function campTierOf(distToSafe: number): CampTier {
 
 const planned = new WeakMap<Overworld, readonly MobCamp[]>();
 
+/** 候选圆心的确定性顺序:先按格抽签,抽签相同按 y、x(同一张图永远同一个顺序)。 */
+function byRoll(a: { x: number; y: number; roll: number }, b: { x: number; y: number; roll: number }): number {
+  return a.roll - b.roll || a.y - b.y || a.x - b.x;
+}
+
+/** 候选圆心(整数格)与它的抽签值。 */
+interface CampCand {
+  x: number;
+  y: number;
+  roll: number;
+}
+
+/** 一处已定的营地落点:整数格圆心、离最近安全点的距离、怪能落脚的格。 */
+interface CampSpot {
+  x: number;
+  y: number;
+  ds: number;
+  cells: [number, number][];
+}
+
 /**
  * 在主世界上摆营地。每个陆地区域(镇和灯塔岛除外)按面积摊 2..12 处;
  * 候选圆心必须:出生点走得到、是空地、不在路上、整圆不跨区不碰深水、圆里落脚格 ≥ `CAMP_FREE_MIN`,
  * 且离镇心 ≥ `CAMP_MIN_TOWN_DIST`、离任何场地 ≥ `CAMP_MIN_SITE_DIST`、离已摆的营地 ≥ `CAMP_MIN_GAP`。
+ *
+ * ## 两步摆法(WS-FND-274)
+ * 修前只有「按抽签顺序在步长 3 的网格上摆满 `want` 处」这一步:樱花 / 云海 / 遗迹摆满之后一处层 2 都没有
+ * (候选圆心被别区、别层的营地占掉间距;云海层 2 在整张图上只剩一个合格圆心,还落不在步长 3 的网格上)。
+ * 现在分两步:
+ *   ① **保底**:依次给层 2、层 1、层 0 的距离带,为每个陆地区域各摆一处(带里放得下的话)。
+ *      层 2 / 层 1 的候选取步长 1 的全部可达格;各区按「该层带里合格圆心数」升序排队(最稀缺的区先摆,
+ *      同数按区域下标)——云海层 2 整张图只剩一个合格圆心,必须排在候选一大把的绿洲前面,
+ *      否则它会被绿洲的层 2 营地占掉间距。层 0 的带最宽,候选照旧取步长 3 的网格、按区域下标排队。
+ *   ② **补满**:每区按面积摊到 `want` 处(保底摆下的算在内,保底多于 `want` 时不再追加),候选取步长 3 的网格。
+ * 两步共用同一个 `tryPlace`,所以镇心距离、场地距离、营地间距、落脚格占比对保底同样生效,
+ * **不放宽任何一条**:某区某层的带里真的没有满足全部约束的圆心,那一层就空着(不硬凑;`WS-FND-274` 逐区钉着)。
  * 结果按 `ow` 对象缓存(`overworld()` 本身是单例)。
  */
 export function planCamps(ow: Overworld): readonly MobCamp[] {
@@ -185,8 +225,7 @@ export function planCamps(ow: Overworld): readonly MobCamp[] {
   const n = ow.size;
   const reach = walkableFrom(ow, SPAWN_POINT.x, SPAWN_POINT.y);
   const safe = campSafePoints(ow);
-  const out: MobCamp[] = [];
-  /** 已摆的圆心(整数格),跨区也要互相留间距。 */
+  /** 已摆的圆心(整数格),跨区、跨层也要互相留间距。 */
   const placed: { x: number; y: number }[] = [];
 
   /** 以 (x,y) 为心的圆合格 ⇒ 返回怪能落脚的格;不合格 ⇒ `null`。 */
@@ -212,37 +251,92 @@ export function planCamps(ow: Overworld): readonly MobCamp[] {
     return cells.length >= total * CAMP_FREE_MIN ? cells : null;
   };
 
-  REGION_DEFS.forEach((def, ri) => {
-    if (def.id === 'town' || def.id === 'islet') return;
-    let reachCells = 0;
-    const cand: { x: number; y: number; roll: number }[] = [];
-    for (let y = 0; y < n; y += 1) {
-      for (let x = 0; x < n; x += 1) {
-        const i = y * n + x;
-        if (ow.region[i] !== ri || reach[i] !== 1) continue;
-        reachCells += 1;
-        if (x % CAMP_GRID_STEP === 0 && y % CAMP_GRID_STEP === 0) cand.push({ x, y, roll: cellRoll(x, y) });
-      }
-    }
-    cand.sort((a, b) => a.roll - b.roll || a.y - b.y || a.x - b.x);
-    const want = Math.min(CAMP_MAX_PER_REGION, Math.max(2, Math.round(reachCells / CAMP_AREA_PER)));
+  /** 离镇心、离任何场地都够远(便宜的距离判定,先过它再扫整圆)。 */
+  const farFromSites = (x: number, y: number): boolean => {
+    if (Math.hypot(x - WORLD_CENTER, y - WORLD_CENTER) < CAMP_MIN_TOWN_DIST) return false;
+    return !ow.sites.some((s) => Math.hypot(x - s.x, y - s.y) < CAMP_MIN_SITE_DIST);
+  };
 
-    const picked: { x: number; y: number; ds: number; cells: [number, number][] }[] = [];
-    for (const c of cand) {
-      if (picked.length >= want) break;
-      /* 先过便宜的距离判定,最后才扫整圆。 */
-      if (Math.hypot(c.x - WORLD_CENTER, c.y - WORLD_CENTER) < CAMP_MIN_TOWN_DIST) continue;
-      if (ow.sites.some((s) => Math.hypot(c.x - s.x, c.y - s.y) < CAMP_MIN_SITE_DIST)) continue;
-      if (placed.some((o) => Math.hypot(c.x - o.x, c.y - o.y) < CAMP_MIN_GAP)) continue;
-      const cells = freeCellsOf(ri, c.x, c.y);
-      if (cells === null) continue;
-      picked.push({ x: c.x, y: c.y, ds: nearestDist(c.x, c.y, safe), cells });
-      placed.push({ x: c.x, y: c.y });
+  /** 在 (x,y) 摆一处营地:镇心 / 场地 / 营地间距 / 落脚格全部合格才摆下并登记圆心;否则 `null`。 */
+  const tryPlace = (ri: number, x: number, y: number): CampSpot | null => {
+    if (!farFromSites(x, y)) return null;
+    if (placed.some((o) => Math.hypot(x - o.x, y - o.y) < CAMP_MIN_GAP)) return null;
+    const cells = freeCellsOf(ri, x, y);
+    if (cells === null) return null;
+    placed.push({ x, y });
+    return { x, y, ds: nearestDist(x, y, safe), cells };
+  };
+
+  const lands = REGION_DEFS.flatMap((def, ri) => (def.id === 'town' || def.id === 'islet' ? [] : [{ def, ri }]));
+  /** 每个陆地区域的可达格(格下标),一趟扫完。 */
+  const reachOf = new Map<number, number[]>(lands.map(({ ri }) => [ri, []]));
+  for (let i = 0; i < n * n; i += 1) {
+    if (reach[i] === 1) reachOf.get(ow.region[i]!)?.push(i);
+  }
+
+  /** 区域里步长 `CAMP_GRID_STEP` 的网格候选,按抽签顺序。 */
+  const gridOf = (ri: number): CampCand[] => {
+    const cand: CampCand[] = [];
+    for (const i of reachOf.get(ri)!) {
+      const x = i % n;
+      const y = (i - x) / n;
+      if (x % CAMP_GRID_STEP === 0 && y % CAMP_GRID_STEP === 0) cand.push({ x, y, roll: cellRoll(x, y) });
     }
+    return cand.sort(byRoll);
+  };
+  const grids = new Map<number, CampCand[]>(lands.map(({ ri }) => [ri, gridOf(ri)]));
+
+  /** 层 `tier` 的距离带里、除营地间距外的全部约束都过的圆心(步长 1),按抽签顺序。 */
+  const viableOf = (ri: number, tier: CampTier): CampCand[] => {
+    const pool: CampCand[] = [];
+    for (const i of reachOf.get(ri)!) {
+      const x = i % n;
+      const y = (i - x) / n;
+      if (campTierOf(nearestDist(x, y, safe)) !== tier) continue;
+      if (!farFromSites(x, y)) continue;
+      if (freeCellsOf(ri, x, y) === null) continue;
+      pool.push({ x, y, roll: cellRoll(x, y) });
+    }
+    return pool.sort(byRoll);
+  };
+
+  const picked = new Map<number, CampSpot[]>(lands.map(({ ri }) => [ri, []]));
+  /** 按顺序试候选,摆下第一个能摆的(摆下就登记进该区,一处为止);一个都摆不下 ⇒ 什么也不做。 */
+  const placeFirst = (ri: number, cands: readonly CampCand[]): void => {
+    for (const c of cands) {
+      const spot = tryPlace(ri, c.x, c.y);
+      if (spot === null) continue;
+      picked.get(ri)!.push(spot);
+      return;
+    }
+  };
+
+  /* ① 保底:层 2、层 1 先摆(带窄、稀缺的区先排),层 0 最后。 */
+  for (const tier of [2, 1] as const) {
+    const queue = lands.map(({ ri }) => ({ ri, pool: viableOf(ri, tier) }))
+      .sort((a, b) => a.pool.length - b.pool.length || a.ri - b.ri);
+    for (const { ri, pool } of queue) placeFirst(ri, pool);
+  }
+  for (const { ri } of lands) {
+    placeFirst(ri, grids.get(ri)!.filter((c) => campTierOf(nearestDist(c.x, c.y, safe)) === 0));
+  }
+
+  /* ② 补满:每区摊到 want 处。 */
+  for (const { ri } of lands) {
+    const mine = picked.get(ri)!;
+    const want = Math.min(CAMP_MAX_PER_REGION, Math.max(2, Math.round(reachOf.get(ri)!.length / CAMP_AREA_PER)));
+    for (const c of grids.get(ri)!) {
+      if (mine.length >= want) break;
+      const spot = tryPlace(ri, c.x, c.y);
+      if (spot !== null) mine.push(spot);
+    }
+  }
+
+  const out: MobCamp[] = [];
+  for (const { def, ri } of lands) {
     /* 编号按位置(自上而下、自左而右),别按抽签顺序:读起来才对得上地图。 */
-    picked.sort((a, b) => a.y - b.y || a.x - b.x);
-
-    picked.forEach((p, i) => {
+    const mine = picked.get(ri)!.slice().sort((a, b) => a.y - b.y || a.x - b.x);
+    mine.forEach((p, i) => {
       const tier = campTierOf(p.ds);
       out.push({
         id: `camp_${def.id}_${i + 1}`,
@@ -257,7 +351,7 @@ export function planCamps(ow: Overworld): readonly MobCamp[] {
         cells: p.cells,
       });
     });
-  });
+  }
 
   planned.set(ow, out);
   return out;
