@@ -810,9 +810,15 @@ export function describeEntryReceipt(r: EntryReceipt): string {
  * 之后同一句被拒的话(`炼金台 ✗ …`)与空串不同 ⇒ 照样能再飘出来
  * (换成「原样交回上一句」会把「被拒 → 已发 → 同一句被拒」里的第二次拒绝吞掉,而面板对拒绝不说话)。
  * 被拒 / 没发出去 / 别的动作的话、以及桌面(热键 3 没有面板)一字不变。
+ *
+ * ★ WS-FND-271:悬赏板的状态串(`悬赏板 → 已发 …` / `悬赏板 ✓ …` / `悬赏板 ✗ BOUNTY_TOO_FAR` 等)在触屏与桌面都让位,
+ * 因为 20 秒一次的轮询桌面也会跑,不让位就是每 20 秒闪一行键值串,失败时还会把 `BOUNTY_` 英文码原样飘给玩家。
+ * 悬赏的人话走 `bountyReceiptOf` 的文案 + `lastNotice` / `noticeSeq`(与炼金面板的 `say` 同一条路),不走这里。
+ * 让位只能改在本函数体里:249 钉着 `main.ts` 里 `toastActionOf(` 恰好一处。
  */
 export function toastActionOf(status: string, coarse: boolean): string {
   const what = LABELS['USE_ALCHEMY_FURNACE'];
+  if (status.startsWith(LABELS['BOUNTY_BOARD']!)) return '';
   return coarse && (status.startsWith(`${what} ✓`) || status.startsWith(`${what} → 已发`)) ? '' : status;
 }
 

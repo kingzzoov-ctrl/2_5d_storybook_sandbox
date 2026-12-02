@@ -781,7 +781,7 @@ test('FND214-22 boot.ts 接线细节(注入验证):每个登记点与每帧的�
     ['markLayer?.begin()', 1],
     ['markLayer?.add(', 1],
     ['markLayer?.end(cam, frameNowMs)', 1],
-    ['npcFacts.canAccept = n.quest !== undefined', 1],
+    ['foldNpcFacts(npcFacts, n.quest !== undefined, bountyFactsFor(n.id))', 1],
     ['n.quest !== undefined && markLayer === null', 1],
   ];
   /** 每帧的先后:开张(含本地玩家)在远端实体登记之前;收尾在渲染之前(放到渲染之后 ⇒ 阴影 / 标识晚一帧)。 */

@@ -90,6 +90,8 @@ import { TAP_MAX_MS, TAP_MAX_TRAVEL_PX, tapAttackVerdict } from './net/touch_int
 import { createTouchBar, panelOfButtonId, touchButtons, type TouchButtonId } from './ui/touch_bar.ts';
 import { createTouchActions } from './ui/touch_actions.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
+import { createBountyPanel } from './ui/bounty_panel.ts';
+import { bountyFactsOf, bountyPollDue, bountyReceiptOf, type BountyRowView } from './stage/bounty_marks.ts';
 import { SUPPRESSED_GESTURES, suppressNativeGestures } from './ui/mobile_shell.ts';
 /* `UiPanel` 在本仓同时是**值**(词表)与**类型**(同名的 `type`)—— 一次 import 都拿得到。 */
 import { UiPanel } from './ui/state_machine.ts';
@@ -233,6 +235,11 @@ function main(): void {
   /** ★ WS-FND-231:服务端下发的 Boss 站位(整表;`session.onBossAt` → 这里 → `handle.setBossPlaces`)。 */
   let bossList: readonly BossPlaceWire[] = [];
   let lastNpcTalk = '';
+  /* ★ WS-FND-269:悬赏板的客户端状态。`bountyRows` 是最近一次 LIST 回执折出来的行(头顶标识与面板共用);
+     `bountyAvailable` 为假 = 服务端说这个世界没有板(设计图 / 空世界),轮询停掉;`lastBountyPollMs` 给 `bountyPollDue` 做节拍。 */
+  let bountyRows: readonly BountyRowView[] = [];
+  let bountyAvailable = true;
+  let lastBountyPollMs: number | null = null;
   /**
    * ★ WS-FND-167:最近一条 `onState` 的 **detail**(状态本身的具名原因)。
    *
@@ -552,6 +559,16 @@ function main(): void {
           actionEntry.onActionResult(r);
           /* 炼金回执(含被拒)都递给触屏炼金面板:被拒也要让它的轮询停下。`alchemyPanel` 在下面才创建,回执是异步到的,那时早已初始化。 */
           if (r.action === 'USE_ALCHEMY_FURNACE') alchemyPanel.onResult(r);
+          /* ★ WS-FND-269:悬赏回执。LIST 成功 ⇒ 整体替换板面(面板与头顶标识共用 `bountyRows`);「这个世界没有板」⇒ 停轮询;
+             ACCEPT / TURN_IN 的话走飘字序号(连续两句相同文案也不会被吞);成功的接取 / 交付要立刻再要一次板面。
+             `bountyPanel` 在下面才创建,回执是异步到的,那时早已初始化(与 `alchemyPanel` 同一写法)。 */
+          if (r.action === 'BOUNTY_BOARD') {
+            const got = bountyReceiptOf(r, (id) => alchemyPanel.nameOf(id));
+            if (got.rows !== null) { bountyRows = got.rows; bountyPanel.setRows(got.rows); }
+            if (got.unavailable) bountyAvailable = false;
+            if (got.text !== '' && (!got.unavailable || bountyPanel.isOpen())) { lastNotice = got.text; noticeSeq += 1; }
+            if (got.refreshList) actionEntry.bountyBoard({ op: 'LIST' });
+          }
           const e = r.effect;
           if (e !== undefined && !bagFromServer) {
             const id = e.objId ?? e.itemId;
@@ -799,6 +816,19 @@ function main(): void {
     oddityStore: { storage: identityStore, serverUrl: url, userId: identity.userId },
   });
   if (coarsePointer) alchemyPanel.mount(root);
+  /* ★ WS-FND-268 / 269:触屏悬赏面板。列板 / 接取 / 交付走与键盘同一个 `actionEntry`(`.sent` 才算发出去);
+     物品名与「手上有几件」读与炼金面板同一份名字表与背包明细。桌面没有入口(与炼金面板同一条规矩只在触屏挂)。 */
+  const bountyPanel = createBountyPanel({
+    list: () => { bountyAvailable = true; return actionEntry.bountyBoard({ op: 'LIST' }).sent; },
+    accept: (questId) => actionEntry.bountyBoard({ op: 'ACCEPT', questId }).sent,
+    turnIn: (questId) => actionEntry.bountyBoard({ op: 'TURN_IN', questId }).sent,
+    nameOf: (id) => alchemyPanel.nameOf(id),
+    have: (id) => haveDetail[String(id)] ?? 0,
+    say: (text) => { lastNotice = text; noticeSeq += 1; },
+  });
+  if (coarsePointer) bountyPanel.mount(root);
+  /* 头顶标识的悬赏事实(卷轴 / 锁 / 问号)由最近一次 LIST 的行折出来;`boot` 逐帧逐居民问一次,所以这里只做 O(行数 ≤ 8) 的读。 */
+  handle.setBountyFactsSource((npcId) => bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0));
 
   /**
    * ★ WS-FND-166:**UI 与摇杆 / 攻击的互斥** —— 先判 UI,再判摇杆。
@@ -815,7 +845,7 @@ function main(): void {
    * 面板容器也算)加上触摸条自己的命中(`hitTouchBar`) ⇒ 与事件注册顺序无关。
    */
   function pointerConsumedByUi(x: number, y: number): boolean {
-    return touchBar.hitAt(x, y) !== null || handle.uiHitAt(x, y) || gameHud.hitAt(x, y) || touchActions.hitAt(x, y) || alchemyPanel.hitAt(x, y);
+    return touchBar.hitAt(x, y) !== null || handle.uiHitAt(x, y) || gameHud.hitAt(x, y) || touchActions.hitAt(x, y) || alchemyPanel.hitAt(x, y) || bountyPanel.hitAt(x, y);
   }
 
   /**
@@ -991,6 +1021,11 @@ function main(): void {
       }, nowMs());
       touchActions.update();
       alchemyPanel.update();
+      /* ★ WS-FND-269:悬赏板轮询。连上了才问、没有板(设计图 / 空世界)就停;节拍与边界在 `bountyPollDue`(有判据)。 */
+      if (bountyAvailable && bountyPollDue(lastBountyPollMs, nowMs(), st === 'live')) {
+        lastBountyPollMs = nowMs();
+        actionEntry.bountyBoard({ op: 'LIST' });
+      }
     }
     /* ★ WS-FND-167:a11y —— 同一份文本按面板归档(读屏器 / Tab 到 `#a11y_panels` 时念)。
        `panel` 那块给的是"当前面板 + 站在哪",`hint` 那块直接取 `#hint` 的文本(一处文案)。 */
@@ -1500,6 +1535,7 @@ function main(): void {
     touchBar.dispose();
     touchActions.dispose();
     alchemyPanel.dispose();
+    bountyPanel.dispose();
     detachGestures();
     /* ★ WS-FND-167:镜像面板的 DOM 也归零(节点与引用都不留)。 */
     a11y.dispose();
