@@ -31,8 +31,8 @@ import type {
 } from '../npc/livingworld_types.ts';
 import { postQuest, type QuestProposal } from './dynamic_quest.ts';
 import {
-  estimateDifficulty, isPricedItem, maxFairRewardValue, minPlayerLevelForDifficulty, npcTierCap, playerRewardCap,
-  playerTierCap, tierOfValue,
+  estimateDifficulty, isPricedItem, maxFairRewardValue, minPlayerLevelForDifficulty, npcTierCap, PLAYER_LEVEL_BANDS,
+  playerRewardCap, playerTierCap, tierOfValue,
 } from './valuation.ts';
 
 /** 悬赏有效期:40 分钟(2 个游戏日)。必须远短于 `RETIRE_IDLE_MS`,见文件头。 */
@@ -55,6 +55,25 @@ const WANT_ID_MAX = 130;
 const MAX_TRIES = 6;
 /** 仍占着托管的任务状态:它们算「在册」。 */
 const OPEN_STATUSES: readonly QuestStatus[] = ['POSTED', 'ACCEPTED', 'READY_TO_TURN_IN'];
+/** 目标件数在「配到难度 ≥ 报酬估值」之上最多随机多要几件(`buildProposal` 抽 0..此值,保底枚举扫同一区间)。 */
+const WANT_EXTRA_MAX = 1;
+/**
+ * 新手可接的最高门槛 = 玩家等级段表里最低一段的起始等级(`PLAYER_LEVEL_BANDS`,不写字面量:估值表改了段,
+ * 「新手」跟着改)。门槛 ≤ 它的单,刚进游戏的玩家就接得了。
+ */
+const NEWBIE_MIN_LEVEL = Math.min(...PLAYER_LEVEL_BANDS.map((b) => b.fromLevel));
+
+function isNewbieLevel(minPlayerLevel: number): boolean {
+  return minPlayerLevel <= NEWBIE_MIN_LEVEL;
+}
+
+/**
+ * 「板上现在有一张新手接得了的单」:必须还挂在板上(POSTED,已被接走的别的新手看不到)且没到期
+ * (到期口径同 `dynamic_quest.ts#isDue`:`nowMs >= expiresAt`,到期后接不了、只等 `expireDue` 退托管)。
+ */
+function isNewbieQuest(q: QuestRow, nowMs: number): boolean {
+  return q.status === 'POSTED' && (q.expiresAt === null || nowMs < q.expiresAt) && isNewbieLevel(q.minPlayerLevel);
+}
 
 export type ProposeSkip = 'ROOM_FULL' | 'GAP' | 'NO_ISSUER' | 'NO_CANDIDATE' | 'ALL_REJECTED';
 export type ProposeOutcome =
@@ -88,10 +107,10 @@ function skip(skipped: ProposeSkip, rejected: Record<string, number> = {}): Prop
 }
 
 /**
- * 给某位发布者配一份提案;配不出(没有富余、没有合适目标、越级、件数不合算)返回 null。
- * 只读存储,不写任何东西。
+ * 发布者手里的物品分池:可作报酬的(超出自留量、有价,按 id 升序)与可作目标的。
+ * 只读存储。随机提案(`buildProposal`)与新手保底的枚举(`newbieCandidates`)共用,两条路的候选空间因此一致。
  */
-function buildProposal(store: LivingWorldStore, issuer: NpcRow, rng: () => number, nowMs: number): QuestProposal | null {
+function poolsOf(store: LivingWorldStore, issuer: NpcRow): { rewardPool: [number, number][]; wantPool: number[] } {
   const held = new Map<number, number>();
   for (const st of store.npcItems(issuer.npcId)) held.set(st.itemId, (held.get(st.itemId) ?? 0) + st.count);
   const rewardPool = [...held.entries()]
@@ -99,14 +118,22 @@ function buildProposal(store: LivingWorldStore, issuer: NpcRow, rng: () => numbe
     .sort((a, b) => a[0] - b[0]);
   /* 目标物品自己手里已有足够多的话,就不必悬赏去要。 */
   const wantPool = WANT_POOL.filter((id) => (held.get(id) ?? 0) < KEEP_PER_ITEM);
-  if (rewardPool.length === 0 || wantPool.length === 0) return null;
-  const [rewardId, rewardHeld] = pick(rewardPool, rng);
-  const wantId = pick(wantPool, rng);
-  /* 报酬件数:至少 1,至多不动自留量(rewardHeld - KEEP_PER_ITEM ≥ 1 由 rewardPool 的过滤保证)。 */
-  const rewardCount = 1 + Math.floor(rng() * Math.min(rewardHeld - KEEP_PER_ITEM, REWARD_COUNT_MAX));
+  return { rewardPool, wantPool };
+}
+
+/** 目标件数配到「难度 ≥ 报酬估值」,再多要 `extra`(0..`WANT_EXTRA_MAX`)件让单子有些变化。 */
+function wantCountFor(rewardId: number, rewardCount: number, wantId: number, extra: number): number {
+  return Math.ceil((itemValue(rewardId) * rewardCount) / itemValue(wantId)) + extra;
+}
+
+/**
+ * 把已选定的(发布者、报酬、目标)校验成一份提案;件数不合算、估值失败、越级返回 null。
+ * 不碰随机流、只读存储:随机路径与保底枚举共用这一处,「越级自己筛」「报酬不超过难度」的约束在两条路上完全相同。
+ */
+function composeProposal(
+  issuer: NpcRow, rewardId: number, rewardCount: number, wantId: number, wantCount: number, nowMs: number,
+): QuestProposal | null {
   const rewardValue = itemValue(rewardId) * rewardCount;
-  /* 目标件数配到「难度 ≥ 报酬估值」,再随机多要 0–1 件让单子有些变化。 */
-  const wantCount = Math.ceil(rewardValue / itemValue(wantId)) + Math.floor(rng() * 2);
   if (wantCount > WANT_COUNT_MAX) return null;
   const objectives: QuestObjective[] = [{ type: 'DELIVER_ITEM', itemId: wantId, count: wantCount }];
   const difficulty = estimateDifficulty(objectives);
@@ -125,12 +152,68 @@ function buildProposal(store: LivingWorldStore, issuer: NpcRow, rng: () => numbe
 }
 
 /**
+ * 随机提案:按随机流抽报酬、目标、件数,再交给 `composeProposal` 校验成单;配不出返回 null。
+ * 只读存储,不写任何东西。随机流的消耗顺序(报酬 → 目标 → 报酬件数 → 多要的件数)是对外契约:
+ * 同一个种子必须得到同一张单,改顺序会让既有的回放全部漂移。
+ */
+function buildProposal(store: LivingWorldStore, issuer: NpcRow, rng: () => number, nowMs: number): QuestProposal | null {
+  const { rewardPool, wantPool } = poolsOf(store, issuer);
+  if (rewardPool.length === 0 || wantPool.length === 0) return null;
+  const [rewardId, rewardHeld] = pick(rewardPool, rng);
+  const wantId = pick(wantPool, rng);
+  /* 报酬件数:至少 1,至多不动自留量(rewardHeld - KEEP_PER_ITEM ≥ 1 由 rewardPool 的过滤保证)。 */
+  const rewardCount = 1 + Math.floor(rng() * Math.min(rewardHeld - KEEP_PER_ITEM, REWARD_COUNT_MAX));
+  const wantCount = wantCountFor(rewardId, rewardCount, wantId, Math.floor(rng() * (WANT_EXTRA_MAX + 1)));
+  return composeProposal(issuer, rewardId, rewardCount, wantId, wantCount, nowMs);
+}
+
+/**
+ * 新手保底的枚举路径:把发布者按随机流洗牌,取第一位「配得出新手单」的发布者,返回他全部的新手单候选。
+ * 一位发布者都配不出才返回空数组 —— 这是保底唯一的失败口,而且只取决于居民库存,不取决于运气。
+ * 候选一律走 `composeProposal`,所以自留量、越级、报酬 ≤ 难度的约束与随机路径逐项相同,没有放松。
+ * 只读存储。
+ */
+function newbieCandidates(
+  store: LivingWorldStore, issuers: readonly NpcRow[], rng: () => number, nowMs: number,
+): QuestProposal[] {
+  const order = [...issuers];
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [order[i], order[j]] = [order[j] as NpcRow, order[i] as NpcRow];
+  }
+  for (const issuer of order) {
+    const { rewardPool, wantPool } = poolsOf(store, issuer);
+    const found: QuestProposal[] = [];
+    for (const [rewardId, rewardHeld] of rewardPool) {
+      for (const wantId of wantPool) {
+        for (let rewardCount = 1; rewardCount <= Math.min(rewardHeld - KEEP_PER_ITEM, REWARD_COUNT_MAX); rewardCount += 1) {
+          for (let extra = 0; extra <= WANT_EXTRA_MAX; extra += 1) {
+            const proposal = composeProposal(
+              issuer, rewardId, rewardCount, wantId, wantCountFor(rewardId, rewardCount, wantId, extra), nowMs,
+            );
+            if (proposal !== null && isNewbieLevel(proposal.minPlayerLevel)) found.push(proposal);
+          }
+        }
+      }
+    }
+    if (found.length > 0) return found;
+  }
+  return [];
+}
+
+/**
  * 尝试在 `roomId` 发布一张悬赏。成功返回新任务行;不发布时 `skipped` 说明原因:
  *  - `ROOM_FULL`:全房在册悬赏已达 `MAX_OPEN_PER_ROOM`;
  *  - `GAP`:距上一次发布不足 `MIN_POST_GAP_MS`;
  *  - `NO_ISSUER`:没有可发布的成年居民(每人同时只能有 1 张在册单);
  *  - `NO_CANDIDATE`:试了 `MAX_TRIES` 次都配不出提案(库存没有超过自留量的物品、越级等),存储分毫未动;
+ *    新手保底生效时,这也包括「居民库存里一张新手单都配不出」(保底宁可不发也不发非新手单);
  *  - `ALL_REJECTED`:配出了提案但全被 `postQuest` 拒绝(`rejected` 按拒绝原因计数)。
+ *
+ * 新手保底(硬保证,不是概率改善):这次发布若会占掉最后一个空位(在册单数 = `MAX_OPEN_PER_ROOM - 1`),
+ * 而板上又没有一张新手现在接得了的单(`isNewbieQuest`),就只发新手单。于是板上凑满 `MAX_OPEN_PER_ROOM` 张时,
+ * 其中至少有一张是新手单 —— 除非居民库存连一张新手单都配不出(此时 `NO_CANDIDATE`,板上不会被塞满高阶单)。
+ * 其余情况(空位多于一个,或板上已有新手单)的提案、随机流消耗与保底引入之前逐位一致。
  */
 export function proposeOne(store: LivingWorldStore, roomId: string, seed: number, nowMs: number): ProposeOutcome {
   const dynamic = store.listQuests(roomId).filter((q) => q.sourceType === 'NPC_DYNAMIC');
@@ -145,15 +228,28 @@ export function proposeOne(store: LivingWorldStore, roomId: string, seed: number
     .filter((r) => !busy.has(r.npcId))
     .sort((a, b) => (a.npcId < b.npcId ? -1 : 1));
   if (issuers.length === 0) return skip('NO_ISSUER');
+  const needNewbie = open.length === MAX_OPEN_PER_ROOM - 1 && !open.some((q) => isNewbieQuest(q, nowMs));
   const rng = rngOf((seed ^ Math.imul(dynamic.length + 1, 0x9e3779b1) ^ Math.floor(nowMs / MIN_POST_GAP_MS)) >>> 0);
   const rejected: Record<string, number> = {};
   for (let attempt = 0; attempt < MAX_TRIES; attempt += 1) {
     const issuer = pick(issuers, rng);
     const proposal = buildProposal(store, issuer, rng, nowMs);
     if (proposal === null) continue;
+    /* 保底生效时,随机抽到的非新手单在交给 `postQuest` 之前就丢掉,存储不受影响。 */
+    if (needNewbie && !isNewbieLevel(proposal.minPlayerLevel)) continue;
     const res = postQuest(store, proposal, nowMs);
     if (res.ok) return { posted: true, quest: res.quest };
     rejected[res.reason] = (rejected[res.reason] ?? 0) + 1;
+  }
+  if (needNewbie) {
+    /* 随机路径没抽中新手单:改走枚举,只要库存里配得出一张就一定发得出。 */
+    const pool = newbieCandidates(store, issuers, rng, nowMs);
+    for (let attempt = 0; attempt < MAX_TRIES && pool.length > 0; attempt += 1) {
+      const [proposal] = pool.splice(Math.floor(rng() * pool.length), 1);
+      const res = postQuest(store, proposal as QuestProposal, nowMs);
+      if (res.ok) return { posted: true, quest: res.quest };
+      rejected[res.reason] = (rejected[res.reason] ?? 0) + 1;
+    }
   }
   return skip(Object.keys(rejected).length > 0 ? 'ALL_REJECTED' : 'NO_CANDIDATE', rejected);
 }
