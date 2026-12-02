@@ -215,7 +215,7 @@ test('FND228-5 boot.ts 真的消费它(注入验证):删掉任一接线点,判�
     /sp\.center\.set\(SPRITE_CENTER_X, SPRITE_CENTER_Y\);\s*sp\.name = `ground_\$\{g\.key\}`;/,
     /sp\.scale\.set\(GROUND_SPRITE_WORLD, GROUND_SPRITE_WORLD, 1\)/,
     /scene\.add\(sp\);\s*groundSprites\.set\(g\.key, sp\);/,
-    /const gz = zAt\.get\(`\$\{Math\.floor\(g\.x\)\},\$\{Math\.floor\(g\.y\)\}`\) \?\? 0;/,
+    /const gz = groundItemZ\(zAt, g\.x, g\.y\);/,
     /if \(seen\.has\(key\)\) continue;\s*scene\.remove\(sp\);\s*groundSprites\.delete\(key\);/,
     /groundList = \[\.\.\.list\];\s*refreshGroundSprites\(\);/,
     /for \(const sp of groundSprites\.values\(\)\) scene\.remove\(sp\);\s*groundSprites\.clear\(\);/,
