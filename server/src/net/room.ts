@@ -37,7 +37,7 @@ import {
   terrainChunkKey,
   type TerrainChunkInput,
 } from '../../../shared/net/terrain.ts';
-import { EntityKind, TelegraphShape, type BossState } from '../../../shared/types/wire.ts';
+import { EntityKind, STATE_FLAG_NAMES, TelegraphShape, type BossState } from '../../../shared/types/wire.ts';
 /* ★ WS-FND-174:世界钟(秒)的慢帧网格(共享冻结层 SLOW_TICK_HZ = 2,即 0.5s = 世界慢帧 dt)。
    worldSecondsOf() 用它把世界的 frameCount / TICK_HZ 读数换算成世界侧逻辑真正比较的那个数。 */
 import { SLOW_TICK_HZ } from '../../../shared/types/physics.ts';
@@ -1506,6 +1506,11 @@ export interface WorldSaveHost {
   /** 位置权威(`physics.bodies`,含 z —— 与 `playerPosition` 的 x/y 版并存)。 */
   poseOf?(playerId: string): { x: number; y: number; z: number } | null;
   /**
+   * ★ WS-FND-261:身体状态名(`BodyState` 的名字:眩晕 `STUNNED` / 被泡泡困住 `BUBBLED` / 其余 `NORMAL`)。
+   * 真值与世界侧移动闸同源(见 `WorldSim.bodyStateOf`);不实现 ⇒ 不投影 `stateFlag`(老世界源行为不变)。
+   */
+  bodyStateOf?(playerId: string): string;
+  /**
    * 装备权威武器 id。`undefined` = 该玩家没有武器/没有装备数据。
    *
    * ⚠️ 类型是 `number`(U16),**不是**契约里写的 `string` —— 见上表。
@@ -1848,7 +1853,10 @@ function worldSecondsOf(host: WorldSaveHost | null): number | null {
   return Math.floor(sec * SLOW_TICK_HZ) / SLOW_TICK_HZ;
 }
 
-/** 投影输出的 7 个状态字段(第 8 项 `inventory` 不落在 `PlayerState` 上,见下)。 */
+/**
+ * 投影输出的 7 个状态字段(第 8 项 `inventory` 不落在 `PlayerState` 上,见下)
+ * + ★ WS-FND-261 的 `stateFlag`(身体状态下标;可选 ⇒ 不带它的旧夹具 / 旧调用方不受影响)。
+ */
 export interface PlayerProjection {
   level: number;
   hp: number;
@@ -1857,6 +1865,7 @@ export interface PlayerProjection {
   y: number;
   z: number;
   weaponId: number;
+  stateFlag?: number;
 }
 
 /**
@@ -1882,6 +1891,11 @@ export interface SimReadView {
   vitalsOf(playerId: string): { hp: number; maxHp: number; downed: boolean } | null;
   poseOf(playerId: string): { x: number; y: number; z: number } | null;
   weaponOf(playerId: string): number | undefined;
+  /**
+   * ★ WS-FND-261:身体状态名;`undefined` = 世界源没有这个读口 ⇒ `stateFlag` 不投影(保留旧值)。
+   * 可选,理由同 `PlayerProjection.stateFlag`:不带它的旧夹具照常编译、行为不变。
+   */
+  bodyStateOf?(playerId: string): string | undefined;
 }
 
 /**
@@ -1959,6 +1973,17 @@ export function projectPlayer(view: SimReadView, playerId: string, out: PlayerPr
   if (w !== undefined && Number.isFinite(w) && out.weaponId !== w) {
     out.weaponId = w;
     changed = true;
+  }
+
+  /* ── 8 stateFlag(★ WS-FND-261;权威 = 世界侧移动闸:眩晕 STUNNED / 被泡泡困住 BUBBLED)──
+     下标取自 `STATE_FLAG_NAMES`(`wire.ts` 的离线词表),不手抄数字:客户端 `predictParamsOf`
+     用的是同一张表,各抄一份就会出现「服务端说眩晕、客户端画成别的」的静默错判。
+     ⚠️ `undefined` = 世界源没有 `bodyStateOf` ⇒ 不投影;词表里查无此名(`indexOf` 为 -1)⇒ 也不投影、
+        保留旧值,不写 0:写 0 会把「协议漂移」表现成「解冻」,客户端于是重新每拍上行 MOVE。 */
+  const bodyState = view.bodyStateOf?.(playerId);
+  if (bodyState !== undefined) {
+    const idx = STATE_FLAG_NAMES.indexOf(bodyState);
+    if (idx >= 0 && out.stateFlag !== idx) { out.stateFlag = idx; changed = true; }
   }
 
   return changed;
@@ -6278,6 +6303,7 @@ export class RoomRuntime {
       vitalsOf: (id) => (typeof host.vitalsOf === 'function' ? host.vitalsOf(id) : null),
       poseOf: (id) => (typeof host.poseOf === 'function' ? host.poseOf(id) : null),
       weaponOf: (id) => (typeof host.weaponOf === 'function' ? host.weaponOf(id) : undefined),
+      bodyStateOf: (id) => (typeof host.bodyStateOf === 'function' ? host.bodyStateOf(id) : undefined),
 
     };
   }

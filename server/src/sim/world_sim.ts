@@ -6121,6 +6121,34 @@ export class WorldSim {
   }
 
   /**
+   * ★ WS-FND-261:身体状态读口(供房间投影进 `PlayerState.stateFlag`)。
+   *
+   * ## 为什么要有它
+   *
+   * 修前服务端除 schema 默认值外**没有任何 `stateFlag` 写入点** ⇒ 客户端 `predictParamsOf`
+   * 的 `frozen`(读 `MOVE_BLOCKING_FLAGS`)永远是 false ⇒ 眩晕 / 被困期间客户端照样每 tick
+   * 上行 MOVE,每条换一条 `WORLD_REJECTED`(WS-FND-258 取证:每次整蛊约 70~80 条)。
+   *
+   * ## 真值来源:与 `applyPlayerMove` 的 STUNNED / TRAPPED 两闸**逐条同源**
+   *
+   * ```text
+   * 'STUNNED'  vitals.stunOf(id) > 0               —— 移动闸的 STUNNED
+   * 'BUBBLED'  isTrapped(liveBubbleOf(id))         —— 移动闸的 TRAPPED(227 泡泡)
+   * 'NORMAL'   其余
+   * ```
+   * ⇒ 不新造第二套状态:眩晕期满 / 泡泡解困的同一帧,这里与移动闸一起回到 NORMAL。
+   * 两态在写入点互斥(`stunVetoReason`),判定顺序与移动闸一致(先 STUNNED 后 TRAPPED)。
+   *
+   * ⚠️ 只投这两态,**不投** DOWNED / FROZEN / GHOST_BUBBLE:本方法的承诺是「移动闸里
+   *    STUNNED 与 TRAPPED 两闸的可见面」,别的态各有各的真值来源与消费者,不在本车道范围。
+   */
+  bodyStateOf(playerId: string): 'NORMAL' | 'STUNNED' | 'BUBBLED' {
+    if (this.vitals.stunOf(playerId) > 0) return 'STUNNED';
+    if (isTrapped(this.liveBubbleOf(playerId))) return 'BUBBLED';
+    return 'NORMAL';
+  }
+
+  /**
    * 位置权威(含 `z`)。
    *
    * ## 与已有的 `playerPosition()` 的关系:不是重复

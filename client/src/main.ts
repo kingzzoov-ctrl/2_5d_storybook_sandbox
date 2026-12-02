@@ -1205,7 +1205,7 @@ function main(): void {
   handle.setPoseSource(() => (seeded ? predictor.poseView() : null));
   const inputStep = (): void => {
     /* 摇杆推了就用摇杆,否则回落到 WASD —— 优先级只写在这一处(`mergeCmd`)。 */
-    const cmd = mergeCmd(input.nextCmd(), stick.vector());
+    const rawCmd = mergeCmd(input.nextCmd(), stick.vector());
     /* ★ WS-FND-113 第 1 处:`frozen` / `mu` / `speedMul` 必须**从权威状态推**出来,
        而且**先于这一步**生效(判定在 `predictor.ts` 的 `predictParamsOf`,零 DOM、可单测)。
        修前这里一个参数都不传 ⇒ 眩晕/冰冻禁步、击退、装备加速时客户端**必然**与权威分歧,
@@ -1213,7 +1213,22 @@ function main(): void {
     const me = playerId === null
       ? undefined
       : handle.store.state.players.find((p) => p.id === playerId);
-    predictor.setParams(predictParamsOf(me));
+    /* ★ WS-FND-261:冻结(眩晕 STUNNED / 被泡泡困住 BUBBLED / 冰冻 / 幽灵泡泡)期间**不上行 MOVE**,
+       并且**把本 tick 的命令清零**(移动与跳跃)。
+       服务端对眩晕 / 被困一律在 `applyPlayerMove` 的 STUNNED / TRAPPED 闸整包拒收,客户端照发只会
+       每 tick 换一条 `{t:'reject',kind:'MOVE',code:'WORLD_REJECTED'}`(WS-FND-258 取证:每次整蛊约 70~80 条)。
+       ⚠️ 只停发不清零**更糟**:冻结期间没发出去的命令仍留在预测器的待确认队列里,解冻那一帧
+          整批重演 ⇒ 预测领先权威 ⇒ 每包判 `AC:TELEPORT`(模型探针读数:198 条)。所以「清零」不能省;
+          命令照常进预测器(`seq` 不断,服务端按它记 ack),只是内容是「原地不动」。
+       前提:服务端把 STUNNED / BUBBLED 投影进 `stateFlag`(`room.ts#projectPlayer` 的 stateFlag 投影段,契约 §2.3 之外新增的字段),
+          否则 `frozen` 恒 false,本段不生效。权威姿态还没到(`me` 缺席)⇒ `predictParamsOf` 回空对象 ⇒
+          不冻结,首个快照前的行为与修前一致。
+       取舍:`nextFacing` 继续读**未清零的原始输入**(`rawCmd`)—— 本车道的目标是「别再上行」,
+          不是改转向手感;修前眩晕时转向本来就生效,这里保持。 */
+    const params = predictParamsOf(me);
+    predictor.setParams(params);
+    const frozen = params.frozen === true;
+    const cmd = frozen ? { ...rawCmd, moveX: 0, moveY: 0, jump: false } : rawCmd;
     const p = predictor.step(cmd);
     localTick += 1;
     /* 权威姿态喂回预测器。第一次先**播种** —— 预测器必须从权威值起步,
@@ -1225,7 +1240,7 @@ function main(): void {
      * ⚠️ 只在**这一处**写 `facing`:分散到按键回调里会让"松开方向键之后朝向回哪"没人说得清。 */
     facing = nextFacing({
       prev: facing,
-      input: { moveX: cmd.moveX, moveY: cmd.moveY },
+      input: { moveX: rawCmd.moveX, moveY: rawCmd.moveY },
       from: lastAuthPos,
       to: pose === null ? null : { x: pose.cx, y: pose.cy },
     });
@@ -1254,7 +1269,7 @@ function main(): void {
        ★ D-14(2026-11-17):上行**必须带 `cmd.seq`** —— 服务端只把**应用成功**的
        `seq` 写进下行包头 `ackedSeq`,客户端据此剪 `pending`。漏了它的症状是
        「移动照常、永不剪枝」,而两端**都不报错**(TASK-100 实测:生产者此前不存在)。 */
-    if (session !== null) {
+    if (session !== null && !frozen) {
       /* ★ WS-FND-113:`jump` 在这里**有出口**(此前 `InputSource` 的锁存永远发不出去);
          末端也已接通:`parseMoveIntent`(只收字面 `true`)→ `applyJumpIntent`
          → `tryPlayerJump`,被拒写进 `lastJumpReport`(判据 `tests/WS-FND-122-protocol-exits.test.ts`)。
