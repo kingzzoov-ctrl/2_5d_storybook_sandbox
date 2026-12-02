@@ -519,6 +519,7 @@ import {
 } from '../alchemy/index.ts';
 import { MemoryRecipeStore, StubLlmClient, type RecipeStore } from '../alchemy/cache.ts';
 import { createForgeJobBook, createForgeRoute, type ForgeRoute } from '../alchemy/forge_jobs.ts';
+import { createOddityResolver } from '../alchemy/oddity.ts';
 /*
  * ── Boss 副本(WS-05)—— 2026-11-12 接线 ──
  *
@@ -2077,10 +2078,18 @@ export class WorldSim {
      */
     const defaultRecipeStore = new MemoryRecipeStore();
     this.alchemyStore = opts.alchemyStore ?? (opts.alchemy === undefined ? defaultRecipeStore : null);
+    /* ★ WS-FND-259:缺省服务也带**奇物解析器**(与生产装配 `alchemy/assembly.ts` 同一件事,WS-FND-253)。
+       修前缺省构造下奇物 id(≥ `FORGED_ITEM_ID_BASE`)当材料会被门禁按 `UNKNOWN_ITEM` 拒收,
+       于是离线套件 / 单机房间里「拿上一次炼出来的东西继续炼」走不通,而生产装配里走得通 ——
+       两条装配路径行为分叉,且没有东西会红。
+       解析器读的是**本实例的** `defaultRecipeStore`(构造函数内的局部常量,每个 `WorldSim` 各一份,
+       不是模块级全局库)⇒ 实例 A 炼出的奇物,实例 B 不认,不会跨实例串味(判据钉在 WS-FND-259)。
+       显式注入 `opts.alchemy` 时原样使用注入方的服务,不替它补解析器。 */
     this.alchemy = opts.alchemy ?? createAlchemyService({
       store: defaultRecipeStore,
       llm: new StubLlmClient(),
       allowDegrade: true,
+      materials: createOddityResolver(defaultRecipeStore),
     });
 
     /* Boss 副本运行时(WS-05)。构造即接线 —— 没有开关:
@@ -6643,10 +6652,18 @@ export class WorldSim {
    * ★ WS-FND-189:坐标真变了就按「玩家所在格换区」发一条主线事实 ——
    * 传送(以及 `importPlayerProfile` 之后的落位)同样算「到了另一个区」,
    * 与 `applyPlayerMove` 共用同一个判定(`emitRegionChange`)。
+   *
+   * ★ WS-FND-259:**非有限坐标一概拒收 ⇒ 保持原位置**(不搬、不同步、不发换区事实)。
+   * 口径与 `applyPlayerMove` 的 `NON_FINITE` 门同一份:`NaN` 的比较恒 false,写进刚体后
+   * 距离闸永久失效;而且生产装配的 `regionIdAt` 里 `NaN` 绕过 `x < 0 || x >= size` 两道比较,
+   * `ow.region[NaN]` 为 `undefined` ⇒ `REGION_DEFS[undefined]!.id` 抛 TypeError(修前实测)。
+   * 本方法是 `void` 的传送口,没有回执字段可记(`lastMoveRejection` 是 `applyPlayerMove` 的回执),
+   * 所以拒收的可观察表现就是「坐标没动」。
    */
   setPlayerPos(id: string, x: number, y: number): void {
     const b = this.physics.bodies.get(id);
     if (b === undefined) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const fromX = b.x;
     const fromY = b.y;
     b.x = x;
