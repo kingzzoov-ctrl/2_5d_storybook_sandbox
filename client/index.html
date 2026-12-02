@@ -98,6 +98,9 @@
      各自最宽 300 ⇒ 不压面板,也到不了右侧圆钮列(左缘 ≥ 700)。 */
   @media (pointer: coarse) and (min-width: 641px) {
     #gh_prompt, #gh_toast, #touch_notice { left: 344px !important; transform: none !important; max-width: 300px !important; }
+    /* ★ WS-FND-249 / 226:炼金入口钮竖屏放在 bottom 308(飘字条之上),横屏会顶进右上触摸条(实测相交 56×26px);
+       横屏改放圆钮列(顶边 236)正上方 8px。横屏文字卡都在 x≤644,入口钮在 x≥视口宽−68,视口宽 ≥712 时两者不同列。 */
+    #alchemy_entry { bottom: calc(244px + env(safe-area-inset-bottom, 0px)) !important; }
   }
   /* ★ WS-FND-226:宽屏触屏上目标卡不再居中 —— 居中时它(宽 240)右缘到 542,压到右上触摸条(条的左缘 = 视口宽 − 340 = 504);
      挪到血条卡右边(血条卡右缘 230 ⇒ 左缘 238),右缘 478 离触摸条左缘 ≥ 8px。

@@ -49,7 +49,7 @@
 | `client/src/net/` | 会话 `session.ts`、状态库、预测、输入、摇杆、块存储、行动绑定、攻击与通知反馈 | stage | main、three、ui | 19 / 5623 | 45 | V3 V7 | T 触屏 |
 | `client/src/stage/` | 舞台:地形几何与顶点色、精灵、昼夜、相机、地面物、NPC 滑动、粒子、屋顶透明 | — | main、net、three、ui | 24 / 7712 | 32 | V4 / G2 G7 | V 视觉 |
 | `client/src/three/` | Three.js 装配 `boot.ts`(全客户端最大)、接触阴影、精灵特效层、批绘制、界面绑定、音频输出 | audio、net、stage、ui、wiring_ledger | main | 10 / 6857 | 27 | V4 / G7 | V 视觉 |
-| `client/src/ui/` | DOM 界面:HUD、合成面板、背包、触屏动作条、Boss 血条、NPC 面板、派对面板 | audio、net、stage | main、three | 24 / 7584 | 22 | V7 / G10 | T 触屏 |
+| `client/src/ui/` | DOM 界面:HUD、合成面板、背包、触屏动作条、Boss 血条、NPC 面板、派对面板 | audio、net、stage | main、three | 24 / 7592 | 22 | V7 / G10 | T 触屏 |
 | `shared/constants/` | 内容常量:物品 `items.ts`、怪、Boss、料理、染料、起始背包(**冻结层**) | — | client、server 的大部分目录 | 6 / 1468 | 78 | — | — |
 | `shared/net/` | 下行增量 `delta.ts` 与地形块 `terrain.ts`(**冻结层**) | — | client 的 main、net、three;server 的 net、npc | 2 / 1784 | 44 | V3 | A 世界下行 |
 | `shared/testing/` | 套件共用夹具 `harness.ts` | — | 只被 `tests/` 引用 | 1 / 199 | 258 | — | — |

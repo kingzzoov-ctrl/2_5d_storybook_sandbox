@@ -382,8 +382,14 @@ const S_LAYER = 'position:fixed;inset:0;pointer-events:none;z-index:22;'
   + "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans-serif;color:#fff8ec;";
 const S_CARD = 'position:absolute;background:rgba(62,39,35,.92);border:2px solid #f6d9a8;'
   + 'border-radius:14px;box-shadow:0 3px 0 rgba(62,39,35,.5);box-sizing:border-box;';
-const S_ENTRY = 'position:absolute;right:calc(148px + env(safe-area-inset-right,0px));'
-  + 'bottom:calc(150px + env(safe-area-inset-bottom,0px));width:56px;height:56px;'
+/*
+ * ★ 入口钮的位置(WS-FND-249 起,版面由 WS-FND-226 的相交判据看守):
+ *   此前挂在 right:148 / bottom:150,正好落进「提示卡(bottom 124..180)与合成飘字(186..242)」靠左的那条带的右端,
+ *   带与圆钮列只隔 8px,所以同高就必相交 —— 真浏览器 390×844 / 360×640 量到压住整蛊提示卡 56×30px,点被遮处打开了炼金面板。
+ *   现在放在圆钮列正上方、飘字条(bottom 244..300)再往上 8px(bottom 308),右锚与圆钮列对齐。
+ */
+const S_ENTRY = 'position:absolute;right:calc(12px + env(safe-area-inset-right,0px));'
+  + 'bottom:calc(308px + env(safe-area-inset-bottom,0px));width:56px;height:56px;'
   + 'border-radius:50%;display:flex;align-items:center;justify-content:center;'
   + 'font-size:15px;font-weight:800;background:rgba(255,248,236,.94);color:#3e2723;'
   + 'border:3px solid #3e2723;box-shadow:0 3px 0 rgba(62,39,35,.5);'
@@ -542,6 +548,8 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
   function build(): NonNullable<typeof els> {
     const layer = el(S_LAYER);
     const entry = el(S_ENTRY, '炼');
+    /* id 给 `client/index.html` 的横屏位置覆盖用(竖屏 bottom 308 会顶进横屏右上触摸条,见 S_ENTRY 的注释)。 */
+    entry.id = 'alchemy_entry';
     const panel = el(
       S_CARD + 'display:none;pointer-events:auto;left:8px;top:56px;width:min(340px,calc(100vw - 172px));'
       + 'max-height:calc(100vh - 140px);overflow-y:auto;touch-action:pan-y;',

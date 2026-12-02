@@ -22,6 +22,7 @@ import { readFileSync } from 'node:fs';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { HOTBAR_SLOTS, createGameHud, hotbarCellPx } from '../client/src/ui/game_hud.ts';
 import { createTouchActions } from '../client/src/ui/touch_actions.ts';
+import { createAlchemyPanel } from '../client/src/ui/alchemy_panel.ts';
 import { layoutTouchBar } from '../client/src/ui/touch_bar.ts';
 
 /* ───────────── 假 DOM(与 WS-FND-216 同一手法;只留挂载用得到的部分)───────────── */
@@ -84,6 +85,22 @@ function mountAll(): FakeEl {
     sendAction: () => true,
     say: () => undefined,
   }).mount(root as unknown as HTMLElement);
+  /* ★ 炼金入口钮(WS-FND-249)也要进相交判据:修前 226 只挂了上面几件,249 加的「炼」钮压住 NPC 提示卡
+     (真浏览器 390×844 / 360×640 相交 56×30px)却没有任何判据拦它。面板用全局 `document` 造元素,挂载期间临时设上、挂完还原。 */
+  const g = globalThis as unknown as { document?: unknown };
+  const savedDocument = g.document;
+  g.document = doc;
+  try {
+    createAlchemyPanel({
+      bag: () => [],
+      nameOf: () => undefined,
+      brew: () => true,
+      collect: () => true,
+      say: () => undefined,
+    }).mount(root as unknown as HTMLElement);
+  } finally {
+    g.document = savedDocument;
+  }
   return root;
 }
 
@@ -235,6 +252,11 @@ function layoutAt(root: FakeEl, vw: number, vh: number): Record<string, Rect> {
   button('拾取钮', findEl(root, (x) => x.dataset.actionKey === 'f', '拾取钮'));
   button('合成钮', findEl(root, (x) => x.dataset.touchAction === 'craft', '合成钮'));
   button('放置钮', findEl(root, (x) => x.dataset.touchAction === 'place', '放置钮'));
+  /* 入口钮的横屏位置由 index.html 的媒体覆盖决定(竖屏 bottom 308 会顶进横屏右上触摸条),所以按 id 走 effective,不能只读内联样式。 */
+  const entry = byId('alchemy_entry');
+  const entryW = px(effective('alchemy_entry', css(entry), 'width', vw) ?? '0', vw, vh);
+  const entryH = px(effective('alchemy_entry', css(entry), 'height', vw) ?? '0', vw, vh);
+  L['炼金入口钮'] = anchored('alchemy_entry', css(entry), vw, vh, entryW, entryH);
 
   const cell = hotbarCellPx(vw);
   const hw = HOTBAR_SLOTS * cell + (HOTBAR_SLOTS - 1) * HOTBAR_GAP + HOTBAR_FRAME;
@@ -298,7 +320,7 @@ test('FND226-2 四个视口(竖屏三种 + 横屏)下,所有元素最坏尺寸�
   for (const [vw, vh] of VIEWPORTS) {
     const L = layoutAt(root, vw, vh);
     const names = Object.keys(L);
-    eq(names.length, 12, `${vw}×${vh}:12 个元素都量到了(少一个 ⇒ 那个元素没被检查)`);
+    eq(names.length, 13, `${vw}×${vh}:13 个元素都量到了(少一个 ⇒ 那个元素没被检查)`);
     for (let i = 0; i < names.length; i += 1) {
       for (let j = i + 1; j < names.length; j += 1) {
         const a = L[names[i]!]!;
