@@ -24,7 +24,7 @@
 
 | 目录 | 职责 / 公开入口 | 依赖谁 | 被谁依赖 | 文件 / 行 | 套件数 | V / G | 车道 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `server/src/alchemy/` | AI 炼金:属性、配方缓存(`recipe_hash`)、降级、门禁、提示词、像素图标、奇物当材料的解析器(`materials.ts` / `oddity.ts`);入口 `index.ts` | — | index、sim、systems | 13 / 4771 | 10 | 炼金,见 `ALCHEMY-GAPS.md` | — |
+| `server/src/alchemy/` | AI 炼金:属性、配方缓存(`recipe_hash`)、降级、门禁、提示词、像素图标、奇物当材料的解析器(`materials.ts` / `oddity.ts`);入口 `index.ts` | — | index、sim、systems | 13 / 4771 | 11 | 炼金,见 `ALCHEMY-GAPS.md` | — |
 | `server/src/bosses/` | Boss 运行时、阶段、破防、团本;入口 `runtime.ts` | mobs | net、sim | 4 / 1710 | 9 | V7 | — |
 | `server/src/build/` | 建造:网格、自动贴边、蓝图、房间判定、接线视图 | world | npc、sim | 5 / 2495 | 10 | V7 | — |
 | `server/src/combat/` | 武器、伤害、血量、复活、成长、料理、直播气泡、接线账本;入口 `weapons.ts` | mobs | coop、net、npc、rooms、sim | 8 / 5950 | 33 | V7 | — |
@@ -37,7 +37,7 @@
 | `server/src/net/` | 房间 `room.ts`、WebSocket 服务 `ws_server.ts`、反作弊、Colyseus 房间与 schema、`actions/` | bosses、combat、db、index、mobs、npc、party、prank、systems、wiring、world | index、sim | 30 / 19950 | 131 | V3 | A 世界下行 |
 | `server/src/npc/` | 居民:定义、对话、AI、快脑 `npc_sim.ts`、成长、繁衍、采集扫描、狩猎扫描 `hunt_scan.ts`、居民经济、世界读写口 `npc_live.ts`、名册、活态世界类型与上限 | build、combat、db、mobs | db、gm、index、net、quests、sim | 13 / 4646 | 30 | V6 / G4 | N 快脑、B 繁衍 |
 | `server/src/party/` | 派对:模式、计分、动作 | coop、prank | index、net、sim、social | 3 / 2152 | 14 | G10 | — |
-| `server/src/physics/` | 携带与刚体世界 | world | sim | 2 / 2201 | 9 | G11 | — |
+| `server/src/physics/` | 携带与刚体世界 | world | sim | 2 / 2201 | 10 | G11 | — |
 | `server/src/prank/` | 整蛊:动作、免疫、玩具 | — | net、party | 3 / 1132 | 5 | G10 | — |
 | `server/src/quests/` | 主线状态机 `mainline.ts`、主线接线、估值、动态悬赏 | events、npc | index、sim | 4 / 1570 | 5 | V7 | Q 估值托管 |
 | `server/src/rooms/` | 房间效果 `effects.ts` | combat、systems | sim | 1 / 493 | 7 | — | — |
@@ -47,14 +47,14 @@
 | `server/src/wiring/` | 接线:组件、图、物流 | — | net、sim | 3 / 2851 | 20 | — | — |
 | `server/src/world/` | 世界存档、块 `chunk.ts`、流体、网格、视野 | — | build、db、net、physics、sim | 5 / 4851 | 24 | V2 V3 | E 地形设计 |
 | `client/src/net/` | 会话 `session.ts`、状态库、预测、输入、摇杆、块存储、行动绑定、攻击与通知反馈 | stage | main、three、ui | 19 / 5623 | 45 | V3 V7 | T 触屏 |
-| `client/src/stage/` | 舞台:地形几何与顶点色、精灵、昼夜、相机、地面物、NPC 滑动、粒子、屋顶透明 | — | main、net、three、ui | 24 / 7712 | 32 | V4 / G2 G7 | V 视觉 |
-| `client/src/three/` | Three.js 装配 `boot.ts`(全客户端最大)、接触阴影、精灵特效层、批绘制、界面绑定、音频输出 | audio、net、stage、ui、wiring_ledger | main | 10 / 6857 | 27 | V4 / G7 | V 视觉 |
-| `client/src/ui/` | DOM 界面:HUD、合成面板、背包、触屏动作条、Boss 血条、NPC 面板、派对面板 | audio、net、stage | main、three | 24 / 7592 | 22 | V7 / G10 | T 触屏 |
+| `client/src/stage/` | 舞台:地形几何与顶点色、精灵、昼夜、相机、地面物、NPC 滑动、粒子、屋顶透明 | — | main、net、three、ui | 25 / 7854 | 34 | V4 / G2 G7 | V 视觉 |
+| `client/src/three/` | Three.js 装配 `boot.ts`(全客户端最大)、接触阴影、精灵特效层、批绘制、界面绑定、音频输出 | audio、net、stage、ui、wiring_ledger | main | 10 / 6868 | 29 | V4 / G7 | V 视觉 |
+| `client/src/ui/` | DOM 界面:HUD、合成面板、背包、触屏动作条、Boss 血条、NPC 面板、派对面板 | audio、net、stage | main、three | 24 / 7745 | 23 | V7 / G10 | T 触屏 |
 | `shared/constants/` | 内容常量:物品 `items.ts`、怪、Boss、料理、染料、起始背包(**冻结层**) | — | client、server 的大部分目录 | 6 / 1468 | 78 | — | — |
 | `shared/net/` | 下行增量 `delta.ts` 与地形块 `terrain.ts`(**冻结层**) | — | client 的 main、net、three;server 的 net、npc | 2 / 1784 | 45 | V3 | A 世界下行 |
-| `shared/testing/` | 套件共用夹具 `harness.ts` | — | 只被 `tests/` 引用 | 1 / 199 | 259 | — | — |
-| `shared/types/` | 线协议与实体类型(**冻结层**,叶子:不依赖任何目录) | — | client、server 几乎全部目录 | 7 / 1517 | 104 | — | — |
-| `shared/world/` | 世界设计与程序化:设计图 `design.ts`、主世界 `overworld.ts`、地标、噪声、可通行、镇子(**冻结层**) | — | client 的 stage;server 的 index、mobs、npc、physics、quests、sim | 6 / 2891 | 23 | V2 | E 地形设计 |
+| `shared/testing/` | 套件共用夹具 `harness.ts` | — | 只被 `tests/` 引用 | 1 / 199 | 262 | — | — |
+| `shared/types/` | 线协议与实体类型(**冻结层**,叶子:不依赖任何目录) | — | client、server 几乎全部目录 | 7 / 1517 | 105 | — | — |
+| `shared/world/` | 世界设计与程序化:设计图 `design.ts`、主世界 `overworld.ts`、地标、噪声、可通行、镇子(**冻结层**) | — | client 的 stage;server 的 index、mobs、npc、physics、quests、sim | 6 / 2891 | 24 | V2 | E 地形设计 |
 
 `shared` 内部只有三条边:`constants → types`、`net → types`、`world → types`。
 
@@ -92,7 +92,7 @@
 | :--- | :--- | :--- |
 | `server/src/sim/world_sim.ts` | 12688 | 27 |
 | `server/src/net/room.ts` | 7147 | 27 |
-| `client/src/three/boot.ts` | 3943 | 10 |
+| `client/src/three/boot.ts` | 3953 | 10 |
 
 读源码文本的判据(正则抓函数体、钉调用点个数)会因为文件被拆而失效,**拆之前要先列清单给用户确认**,不能边拆边改期望。
 `ws_server.ts` 10 个、`main.ts` 10 个、`session.ts` 12 个套件也读源码文本,同理。
