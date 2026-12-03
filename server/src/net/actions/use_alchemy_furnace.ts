@@ -732,7 +732,20 @@ function submitForge(ctx: ActionContext, host: WorldSaveHost, port: AlchemyForge
   if (lack !== null) return { ok: false, kind: 'INVALID', reason: `材料不足:${lack}` };
 
   const template = templateProducerFor(offered);
-  if (template !== null) return templateReceipt(brewTemplateProduct(ctx, host, template, orderId, stock), template);
+  if (template !== null) {
+    const out = brewTemplateProduct(ctx, host, template, orderId, stock);
+    /* ★ G27(WS-FND-313):模板路线是「用材料合成出内容表里的某件东西」,与 `craft.ts` 同一类事实 ⇒ 成功点同样把
+       「该玩家合成出了 `template`」推给世界,由主线状态机按内容表判算不算第 2 步(工具类才算)。
+       只在 `out.ok` 之后推:材料不足 / 订单重放被拒 / 产物收不下退回 / 世界侧重放回滚都是 `ok:false`,一律不推。
+       `host` 与 `ctx.host` 是同一个对象(`useAlchemyFurnace` 判过非 null 后把 `ctx.host` 传进来),守卫照 `craft.ts`
+       写 `ctx.host`;宿主没有该方法(老世界源)⇒ 跳过,不抛。
+       ★ **只推模板路线**:已知 / 未知路线(下面)产出的是奇物,id 从 `FORGED_ITEM_ID_BASE`(10_000_000)起,而内容表
+       最大 id 约 754,状态机会按「非工具」拒掉 ⇒ 推过去只会发一条指向不存在物品的事件,所以不推。 */
+    if (out.ok && ctx.host !== null && typeof ctx.host.noteCraftSuccess === 'function') {
+      ctx.host.noteCraftSuccess(ctx.actorId, template);
+    }
+    return templateReceipt(out, template);
+  }
 
   const tick = tickOf(ctx);
   const claim = claimFurnaceOrder(ctx.state, furnaceClaimKeyOf(ctx.actorId, ids, tick, orderId), tick);
