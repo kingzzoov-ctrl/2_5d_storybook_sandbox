@@ -16,7 +16,8 @@
  * 「材料够不够」服务端不发:客户端用 NPC 帧里本来就有的 `quest.needItemId / needCount` 对自己的背包明细比一次(与服务端交差的门槛 `have >= needCount` 同口径)。
  *
  * ## 帧未到 / 房间没有读口 ⇒ 保持现状(有静态差事就亮叹号)
- * `progress === null` 表示「还没收到过好帧」(刚连上、握手到第一帧之间 / 断开后 / 房间实现没有读口,例如测试桩)。
+ * `progress === null` 表示「还没收到过好帧」(首次进房、握手到第一帧之间 / 重连 welcome 判定换了人 / 房间实现没有读口,例如测试桩)。
+ * ★ WS-FND-294:**同一个玩家**断线重连不再回到 `null`:旧进度留到握手的 `npcQuests` 帧整表替换它(见 `foldProgressOnWelcome`)。
  * 默认世界与设计图世界的房间同样有读口(实测 `typeof npcQuestsOf === 'function'`),所以它们也会收到这条帧、叹号同样按进度亮灭。
  * 这时 `staticQuestOffer` 回到修前的行为:有 `quest` 就是可接。取舍与替代(改成「不亮」)的位置见 `staticQuestOffer` 的注释。
  *
@@ -50,6 +51,34 @@ export function parseNpcQuestsFrame(raw: unknown): NpcQuestProgress | null {
     out.set(id, code);
   }
   return out;
+}
+
+/**
+ * ★ WS-FND-294:重连握手的 `welcome` 到了,上一个连接留下的进度还算不算数。
+ *
+ * 只有「有旧进度 ∧ 有旧身份 ∧ 身份没变」才把旧进度原样(同一个对象)留着,其余一律 `null`(= 回落成「有差事就亮叹号」)。
+ * 「身份」取 `welcome.playerId`(服务端回的是**已认证**的 userId,见 `ws_server.ts` 的 welcome),不取客户端自己声明的那个串。
+ *
+ * ## 为什么留着
+ * 修前断线即清空(`main.ts#onState`),重连窗口(断线 → 退避 → 拨号 → welcome → 握手的 `npcQuests` 帧)里
+ * 已交付的居民全部回落成叹号,真浏览器读数约 2 秒(1927~2186 ms)。同一个玩家重连后账本通常没变,
+ * 窗口里显示断线前的进度,比显示「全部叹号」更接近真相。
+ *
+ * ## 取舍(与 G19-⑨「取舍②」的关系)
+ * 取舍②:帧未到 / 断线 / 无读口 ⇒ 回落成「有差事就亮叹号」。本函数只收窄其中「断线」一项里的**同一玩家**:
+ * - 首次进房、进度帧未到:`prev` 与 `prevPlayerId` 都是 `null` ⇒ 仍返回 `null` ⇒ 仍回落成叹号(FND284-7 / 8 / 9 钉着)。
+ * - 无读口(测试桩 / 旧房间):从没有过好帧,`prev` 为 `null` ⇒ 同上。
+ * - 换人(`playerId` 变了):旧进度属于另一个人,立刻清空,不替新玩家说话。
+ * - 服务端重启(同身份):账本可能已变空,但握手的 `npcQuests` 帧(服务端指纹起手为空串,首帧必发,空表也发)整表替换旧进度;
+ *   留着只影响 welcome 到握手帧之间那一小段,那段里显示的是断线前的进度而不是「全部叹号」。代价:重启丢账本时,那一小段里木匠之类
+ *   已交付的居民仍不亮,而账本其实已空。这一条是明确接受的取舍,不是遗漏。
+ * 断线本身(`onState` 非 live)不再清空:此刻还没见到新身份,无从判断是不是同一个人,留到 welcome 再裁决。
+ */
+export function foldProgressOnWelcome(
+  prev: NpcQuestProgress | null, prevPlayerId: string | null, playerId: string,
+): NpcQuestProgress | null {
+  /* 一个比较就够:`prev` 是 null 时原样返回就是 null;`prevPlayerId` 是 null(从没握过手)时与任何字符串都不相等 ⇒ null。 */
+  return prevPlayerId === playerId ? prev : null;
 }
 
 /** 折叠需要的居民字段(`NpcWireDef` 的子集;`quest` 缺席 = 没有固定差事,如镇长)。 */

@@ -92,7 +92,7 @@ import { createTouchActions } from './ui/touch_actions.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
 import { createBountyPanel } from './ui/bounty_panel.ts';
 import { bountyFactsOf, bountyPollDue, bountyReceiptOf, issuerHintOf, type BountyRowView } from './stage/bounty_marks.ts';
-import { staticQuestOffer, type NpcQuestProgress } from './stage/npc_quest_progress.ts';
+import { foldProgressOnWelcome, staticQuestOffer, type NpcQuestProgress } from './stage/npc_quest_progress.ts';
 import { SUPPRESSED_GESTURES, suppressNativeGestures } from './ui/mobile_shell.ts';
 /* `UiPanel` 在本仓同时是**值**(词表)与**类型**(同名的 `type`)—— 一次 import 都拿得到。 */
 import { UiPanel } from './ui/state_machine.ts';
@@ -244,7 +244,8 @@ function main(): void {
   let bountyAvailable = true;
   let lastBountyPollMs: number | null = null;
   /* ★ WS-FND-284(G19-⑨):居民固定差事的逐玩家进度(`session.onNpcQuests` → 这里 → boot 逐帧经 `setNpcQuestOfferSource` 读)。
-     `null` = 还没收到过好帧(刚连上、握手到第一帧之间 / 断开后 / 房间实现没有读口,例如测试桩;三种世界的 `RoomRuntime` 都有读口)⇒ 保持「有差事就亮叹号」。 */
+     `null` = 还没收到过好帧(首次进房、握手到第一帧之间 / 重连后 welcome 里判定换了人 / 房间实现没有读口,例如测试桩;三种世界的 `RoomRuntime` 都有读口)⇒ 保持「有差事就亮叹号」。
+     ★ WS-FND-294:**同一个玩家**断线 / 重连中不再变回 `null`(旧进度留到握手的 `npcQuests` 帧整表替换它),见 `onWelcome` 与 `onState` 的说明。 */
   let npcQuestProgress: NpcQuestProgress | null = null;
   /**
    * ★ WS-FND-167:最近一条 `onState` 的 **detail**(状态本身的具名原因)。
@@ -509,9 +510,14 @@ function main(): void {
            ★ WS-FND-167:同一句话也进 HUD(`lastStateDetail`)—— 超时/拒因/版本不符
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
-          /* ★ WS-FND-284:不在 live ⇒ 清空居民差事进度。重连(也可能是换了人 / 服务端重启)后,旧进度不能留着说话:
-             握手会再发一帧(服务端指纹起手为空串,必发),帧到之前回到「有差事就亮叹号」,比亮着上一个连接的进度诚实。 */
-          if (s !== 'live') npcQuestProgress = null;
+          /* ★ WS-FND-294(改正 WS-FND-284 的旧说法):断线 / 重连中 / 失败**不再**在这里清空居民差事进度。
+             284 当时的理由是「重连(也可能换了人 / 服务端重启)后旧进度不能留着说话,帧到之前回到『有差事就亮叹号』更诚实」;
+             实测它的代价是:同一个玩家断线重连的窗口里(断线 → 退避 → 拨号 → welcome → 握手的 `npcQuests` 帧,真浏览器读数约 2 秒),
+             已交付的居民全部重新亮起叹号,玩家肉眼可见。现在的裁决挪到 `onWelcome`(见那里):
+             同一个 playerId ⇒ 旧进度留到握手帧整表替换它(窗口里显示断线前的进度);换了人 ⇒ 清空。
+             断线这一刻还没见到新身份,无从判断是不是同一个人,所以这里一律不动。
+             与「取舍②」的关系:帧未到 / 断线 / 无读口 ⇒ 回落成叹号,这一条只收窄「同一玩家的断线重连」;
+             首次进房(进度从没到过)与无读口的回落不变。已接受的代价:服务端重启丢账本时,窗口里仍显示断线前的进度,直到握手帧(空表也发)替换它。 */
           if (detail !== undefined && detail !== '') lastStateDetail = detail;
           if (s === 'failed' || (s === 'closed' && detail !== undefined)) {
             console.warn(`[session] ${s}:`, detail);
@@ -541,6 +547,10 @@ function main(): void {
           if (epoch > 1) resetLocalChain();
         },
         onWelcome: (w) => {
+          /* ★ WS-FND-294:重连握手的 welcome 到了 ⇒ 先裁决上一个连接留下的居民差事进度还算不算数,**再**记下新 playerId
+             (顺序反了 = 永远拿新 id 比新 id,换人也会留着上个人的进度)。同一个玩家(playerId 没变)⇒ 原样留着,
+             直到随后的 `npcQuests` 握手帧整表替换它;换了人 ⇒ 清空,回落成「有差事就亮叹号」。 */
+          npcQuestProgress = foldProgressOnWelcome(npcQuestProgress, playerId, w.playerId);
           playerId = w.playerId;
           console.info(`[session] 已加入房间 ${w.roomId}(玩家 ${w.playerId})`);
         },

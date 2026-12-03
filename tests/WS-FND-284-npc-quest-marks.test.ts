@@ -559,11 +559,12 @@ test('FND284-15 boot.ts 接线:第二参读折叠结果(不再是 n.quest !== un
   ok(/import \{ staticQuestOffer, type StaticQuestOffer \} from '\.\.\/stage\/npc_quest_progress\.ts';/.test(boot), 'import 带 .ts 后缀、来自 stage/');
 });
 
-test('FND284-16 main.ts 接线:收帧 → 存;非 live 清空(重连后不留着上个连接的进度);折叠读与悬赏同一份背包明细', () => {
+test('FND284-16 main.ts 接线:收帧 → 存;换人时清空(WS-FND-294 把裁决时刻从「非 live」挪到重连 welcome:同一玩家留着、换人清空);折叠读与悬赏同一份背包明细', () => {
   const main = strip(src('client/src/main.ts'));
   ok(/let npcQuestProgress: NpcQuestProgress \| null = null;/.test(main), '进度状态起手是 null(帧未到)');
   ok(/onNpcQuests: \(progress\) => \{ npcQuestProgress = progress; \}/.test(main), 'onNpcQuests 把帧存进状态');
-  ok(/if \(s !== 'live'\) npcQuestProgress = null;/.test(main), '状态不是 live ⇒ 清空(断开 / 重连中 / 失败)');
+  ok(/npcQuestProgress = foldProgressOnWelcome\(npcQuestProgress, playerId, w\.playerId\);/.test(main),
+    'welcome 到了 ⇒ 由 foldProgressOnWelcome 裁决旧进度(同一玩家留着 / 换人清空;旧的「状态不是 live ⇒ 清空」已由 WS-FND-294 取代,细则见 tests/WS-FND-294-*)');
   ok(/handle\.setNpcQuestOfferSource\(\(n\) => staticQuestOffer\(npcQuestProgress, n, \(id\) => haveDetail\[String\(id\)\] \?\? 0\)\);/.test(main),
     '折叠函数注入 boot,材料读 haveDetail(与悬赏事实源同一份背包明细,背包变了问号同帧跟着变)');
   ok(count(main, 'setNpcQuestOfferSource(') === 1, '只注入一次');
