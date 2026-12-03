@@ -3528,7 +3528,15 @@ export function boot(container: HTMLElement): BootHandle {
        与 rAF 时间戳(`frameNowMs`)同一时基;rAF 时间戳偶尔比事件回调早几毫秒,`serverClockAt` 对此有保护(不倒退)。 */
     setServerClockHour: (hour, first) => { serverClockPush(serverClock, hour, performance.now(), first); },
     summary: () => ({
-      cells: WORLD_CELLS,
+      /* ★ WS-FND-301:`cells` 与 HUD 那行**同一来源**,逐分支镜像 HUD 的写入(不造第二份状态):
+         服务器块已落地 ⇒ `terrainCellsNow()`(`hud.setWorld(terrainCellsNow(), …)` 读的那个数),
+         否则 ⇒ `worldCells`(启动初值与回落分支 `hud.setWorld(worldCells, …)` 读的那个数,设计图 192)。
+         修前这里写的是 `WORLD_CELLS`(`stage/demo_world.ts` 已废弃的 64),真浏览器里 `__stageReady().cells`
+         恒为 64 而 HUD 显示 512 —— 与 w85 同类的「标签与实际不符」。
+         ⚠️ 读数口径是「**已落地块**的最大边」,不是世界总边长:块按 8 块/帧下行,过渡期会读到 192、256、384……,
+         到齐后才是 512(与 HUD 同口径,判据 `WS-FND-301` 把过渡读数逐帧钉死)。
+         `worldCells` / `terrainFromServer` / `terrainCellsNow` 都声明在 `return` 之前,且本函数只在被调用时求值 ⇒ 无 TDZ。 */
+      cells: terrainFromServer ? terrainCellsNow() : worldCells,
       chunks: meshes.size,
       verts: totalVerts,
       faces: Math.round(totalFaces),
