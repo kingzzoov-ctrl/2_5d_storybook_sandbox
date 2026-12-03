@@ -32,7 +32,7 @@ import {
 } from './stage_assembly.ts';
 import { makeDemoWorld, WORLD_CELLS, WORLD_CHUNKS } from '../stage/demo_world.ts';
 /* ★ w85:画**设计过的世界** —— 与服务器同一张图(`shared/world/design.ts`)。 */
-import { CHUNK_SIZE, ELEV_TO_Z, type ChunkInput } from '../stage/tile_mesh.ts';
+import { CHUNK_SIZE, type ChunkInput } from '../stage/tile_mesh.ts';
 import { buildDesignChunks, DESIGN_WORLD_CELLS } from '../stage/design_world.ts';
 /* ★ WS-FND-256:`zAt` 的建表与立牌站姿高度(纯函数)。修前 `zAt` 只在启动时按设计图占位块建一次,服务器块落地后没人写它。 */
 import { fillGroundZ, groundItemZ, regroundItemsZ, standZOf } from '../stage/ground_height.ts';
@@ -61,7 +61,6 @@ import { planBossSprites, type BossPlaceWire } from '../stage/boss_places.ts';
 import { createContactShadows } from './contact_shadows.ts';
 import { createSpriteFx } from './sprite_fx_layer.ts';
 import { createNpcMarkLayer } from './npc_mark_layer.ts';
-import { packTile, unpackTile } from '../../../shared/types/tile.ts';
 /* ★ WS-FND-188:NPC 表的**线上形状** —— 类型来自共享协议层(客户端不内置 NPC 名单)。 */
 import { type NpcWireDef } from '../../../shared/net/delta.ts';
 import {
@@ -71,7 +70,7 @@ import {
   playerMarkerPlacement, playerMarkerScale, PLAYER_MARKER_NAME, ORTHO_DISTANCE,
 } from '../stage/assembly_math.ts';
 
-/* ── 以下 8 个模块此前**从未被浏览器加载**(有测试、零 DOM 依赖,但无装配入口)──
+/* ── 以下 7 个模块此前**从未被浏览器加载**(有测试、零 DOM 依赖,但无装配入口)──
  *
  * 现在它们在 boot.ts 里真的被调用,而不是只 import:
  *   state_machine  → 按键开/关面板,驱动打开动画与合法迁移
@@ -79,7 +78,6 @@ import {
  *   recipe_tree    → buildRecipeTree()/checkCraft() 出配方树与缺料提示
  *   boss_hud       → layoutHpBar()/buildTelegraph() 出 Boss 血条与地面预警圈
  *   audio          → resolveNote()/musicBoxSfx() 经 audio_out 接成可听见的声音
- *   roof_transparency → 玩家走进屋顶连通域时整片淡出
  *   pixel_easel    → 16×16 画架 + 32 色盘,可点可画
  *   blueprint      → 拖拽框选 → 收集蓝图并显示格数;拖拽中画选区轮廓(WS-FND-298,覆盖层)
  */
@@ -151,16 +149,6 @@ import {
    把"哪些装配函数仍未接"变成自检口径里的读数;只有测试读它的话,
    这块信息在真机上就又不可见了(那正是本轮要消灭的形态)。 */
 import { WIRING_LEDGER, validateLedger } from '../wiring_ledger.ts';
-import {
-  buildRoofMask,
-  labelRoofComponents,
-  componentAt,
-  advanceFade,
-  isRoofTile,
-  type RoofComponents,
-  type RoofFadeState,
-  ROOF_MIN_ALPHA,
-} from '../stage/roof_transparency.ts';
 import { PixelEasel } from '../ui/pixel_easel.ts';
 import {
   clampCellRange,
@@ -2092,55 +2080,17 @@ export function boot(container: HTMLElement): BootHandle {
     };
   };
 
-  /* ── roof_transparency:玩家进屋顶时整片淡出 ──
-   * 调用点:主循环里 `roofFades` 按玩家格 `setPlayerCellByPos()` 的结果推进 */
-  const roofMask = (() => {
-    /* 把 demo 世界的 chunk 拼成一张连续网格(4×4 chunk = 64×64) */
-    const W = WORLD_CELLS;
-    const tiles = new Uint32Array(W * W);
-    for (const c of chunks) {
-      const arr = c.tiles as Uint32Array;
-      for (let y = 0; y < CHUNK_SIZE; y += 1) {
-        for (let x = 0; x < CHUNK_SIZE; x += 1) {
-          const gx = c.cx * CHUNK_SIZE + x;
-          const gy = c.cy * CHUNK_SIZE + y;
-          tiles[gy * W + gx] = arr[y * CHUNK_SIZE + x]!;
-        }
-      }
-    }
-    return { tiles, W };
-  })();
-  /* demo 地形默认没有 obj 层(全 0),屋顶掩码会是空的 —— 那「屋顶透明」就永远测不到。
-     所以在这里**真的放一片屋顶方块**:9×9 格的暖红陶瓦斜屋顶(372)。
-     这不是为了让测试通过而伪造数据,而是让 demo 世界具备「有屋顶的房子」这个场景,
-     否则 roof_transparency 接进来也没有任何可观察效果。
-
-     ⚠ 位置**故意偏出生点**:出生点是世界中心 (32,32),屋顶放在 (44,44) 附近。
-     这样开局看不到屋顶、走过去才淡出 —— 「进入」这个动作才可观察。
-     若盖在出生点正上方,开屏即透明,反而分不清「一开始就透明」和「走进去才透明」。 */
-  const ROOF_ORIGIN = { x: Math.floor(WORLD_CELLS / 2) + 12, y: Math.floor(WORLD_CELLS / 2) + 12 };
-  const ROOF_HALF = 4; /* 9×9 */
-  {
-    for (let y = ROOF_ORIGIN.y - ROOF_HALF; y <= ROOF_ORIGIN.y + ROOF_HALF; y += 1) {
-      for (let x = ROOF_ORIGIN.x - ROOF_HALF; x <= ROOF_ORIGIN.x + ROOF_HALF; x += 1) {
-        if (x < 0 || y < 0 || x >= WORLD_CELLS || y >= WORLD_CELLS) continue;
-        const i = y * WORLD_CELLS + x;
-        const u = unpackTile(roofMask.tiles[i]!);
-        roofMask.tiles[i] = packTile({
-          elev: u.elev, base: u.base, floor: u.floor, wire: u.wire,
-          obj: 372, meta: u.meta,
-        });
-      }
-    }
-  }
-  const roofComponents: RoofComponents = labelRoofComponents(
-    buildRoofMask(roofMask.tiles, roofMask.W, roofMask.W),
-  );
-  let roofFades: RoofFadeState[] = Array.from({ length: roofComponents.count }, (_, i) => ({
-    component: i,
-    progress: 0,
-    entering: false,
-  }));
+  /* ── 屋顶掩码 / 屋顶淡出:已整条摘除(WS-FND-308,G24)──
+   *
+   * 这里曾经有一套废弃 demo 世界(64×64)的遗留链路:`roofMask`(按 `WORLD_CELLS` 宽铺块,写侧不检查 gx < 64 而回绕)、
+   * (44,44) 周围 9×9 的人造 obj=372 印章、连通域建表、`roofFades` / `updateRoof` 淡出驱动、
+   * 以及 81 个红色四边形的 `roof_plane` mesh。它在 192 / 512 世界里按 64 宽别名读标签图,
+   * 误触「屋顶淡出」(192 世界 243 格、512 世界 648 格);而真屋顶是 `stage/building_boxes.ts` 的不透明实心盒子
+   * (从不淡出),`shared/world/passable.ts` 又把 372..376 列为实心(玩家站不进这些格)。
+   *
+   * `stage/roof_transparency.ts` 的纯函数原样保留(判据钉了哈希):日后要把「进屋顶淡出」做成真功能时,
+   * 标签图应从**真块表**(服务器块)建,不要再在这里造一份本地拷贝。
+   * 判据:`tests/WS-FND-308-roof-mask-removed.test.ts`。 */
   /**
    * 玩家所在格 —— ★ task-67 阶段 3:来源已改为**权威状态**(不再是 `pan`)。
    *
@@ -2190,111 +2140,6 @@ export function boot(container: HTMLElement): BootHandle {
   let poseSource: (() => PredictedPose | null) | null = null;
   /** 最近一帧真的用上的预测姿态(自检口径;`null` = 这一帧画的是权威值)。 */
   let lastPredicted: PredictedPose | null = null;
-  /**
-   * 当前激活的屋顶分片。
-   *
-   * ⚠ **初值必须是 −1(未评估),不能是出生点处的真实分片号**。
-   * 初版写成 `componentAt(..., 出生点)` 导致:若玩家出生点恰在某片屋顶下,
-   * 首次 `updateRoof` 时 `id === roofActive` ⇒ 那条设置 `entering` 的分支**永不进入**
-   * ⇒ 该片 `entering` 一直是 false ⇒ 屋顶永远不透明。
-   * 这是个只在「出生在屋顶下」时才暴露的静默缺陷(实测 CDP 抓到 alpha 恒为 1)。
-   * 用 −1 让**第一次 update 必定走一遍**状态同步。
-   */
-  let roofActive = -1;
-  let roofVersion = 0;
-
-  const updateRoof = (dtSec: number): void => {
-    const id = componentAt(roofComponents, Math.floor(playerGx), Math.floor(playerGy), roofMask.W);
-    if (id !== roofActive) {
-      roofActive = id;
-      roofVersion += 1;
-      for (const f of roofFades) {
-        const shouldEnter = id >= 0 && f.component === id;
-        if (f.entering !== shouldEnter) f.entering = shouldEnter;
-      }
-    }
-    roofFades = roofFades.map((f) => advanceFade(f, dtSec));
-  };
-  /** 某屋顶分片当前 alpha(供 three 侧材质/自检读取) */
-  const roofAlphaOf = (component: number): number => {
-    if (component < 0 || component >= roofFades.length) return 1;
-    const p = roofFades[component]!.progress;
-    /* fadeAlpha 的等价式(与 roof_transparency 同源,避免再 import 一个符号) */
-    const s = p * p * (3 - 2 * p);
-    return 1 - (1 - ROOF_MIN_ALPHA) * s;
-  };
-
-  /* ── 屋顶实体网格 ──
-   *
-   * ## 为什么屋顶必须单独建一个 mesh(这一步不做,整个接线就是空的)
-   *
-   * `chunk_geometry` 只从 **elev 层**产出地形侧面+顶面,
-   * `obj` 层(我们写进去的 372 屋顶)**它根本不读**。
-   * 所以只改数据的话:掩码算得对、alpha 算得对、CDP 读回来全对,
-   * **但屏幕上什么都没有** —— 一个「所有指标都绿、玩家什么都看不到」的假接线,
-   * 正是本轮要消灭的那种缺陷。
-   *
-   * 这里为每个 roof 格生成一块**水平四边形**(贴在格子的顶层高度),
-   * 用独立材质以便按分片单独调 `opacity`。
-   */
-  const roofMesh = (() => {
-    const W = WORLD_CELLS;
-    const positions: number[] = [];
-    const indices: number[] = [];
-    let vi = 0;
-    for (let gy = 0; gy < W; gy += 1) {
-      for (let gx = 0; gx < W; gx += 1) {
-        if (!isRoofTile(roofMask.tiles[gy * W + gx]!)) continue;
-        const lvl = ELEV_TO_Z[unpackTile(roofMask.tiles[gy * W + gx]!).elev] ?? 0;
-        /* 抬一点点避免与地形顶面 z-fighting */
-        const h = lvl + 0.004;
-        /*
-         * ⚠ **轴顺序必须与 `chunk_geometry` 一致:(x, y=行, z=层高)**。
-         *
-         * 这不是 three.js 惯常的「y 朝上」—— 但 `chunk_geometry.pushVertex` 写的是
-         * `(cellX + dx, cellY + dy, z)`,即**第二分量是行、第三分量才是高度**。
-         * 相机 `buildOrthographicCamera` 就是按这套约定摆的,地形因此显示正常。
-         *
-         * 我第一版按常理写成 `(gx, 高度, gy)`,结果屋顶平面被放到了
-         * 「行轴 = 高度」的错误位置 —— 在等距视角下完全跑到视野外/被地形遮住,
-         * 表现依然是「alpha 全对、屏幕上看不见」。
-         * 实测手段:`emitChunkGeometry(chunk(2,2))` 的 y 值集合是 32..48(行号),
-         * 一眼看出第二分量是行不是高度。
-         */
-        positions.push(
-          gx, gy, h,
-          gx + 1, gy, h,
-          gx, gy + 1, h,
-          gx + 1, gy + 1, h,
-        );
-        /* 缠绕顺序与 `chunk_geometry` 的顶面一致:[0,1,2, 2,1,3] → 法线 +z */
-        indices.push(vi, vi + 1, vi + 2, vi + 2, vi + 1, vi + 3);
-        vi += 4;
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    g.setIndex(indices);
-    g.computeVertexNormals();
-    const m = new THREE.MeshLambertMaterial({
-      color: 0xc4674a,
-      transparent: true,
-      opacity: 1,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(g, m);
-    mesh.name = 'roof_plane';
-    mesh.renderOrder = 2;
-    scene.add(mesh);
-    return mesh;
-  })();
-  /** 屋顶当前整体透明度(取最不透明的分片 —— 单分片时即该片的 alpha) */
-  const roofOpacity = (): number => {
-    if (roofFades.length === 0) return 1;
-    return Math.max(...roofFades.map((f) => roofAlphaOf(f.component)));
-  };
-  const roofVertexCount = roofMesh.geometry.getAttribute('position').count;
 
   /* ── blueprint:拖拽框选 → 蓝图 ── */
   let bpDrag: ScreenRect | null = null;
@@ -2388,7 +2233,7 @@ export function boot(container: HTMLElement): BootHandle {
    * 相机跟随的**显式覆写**(默认关闭,生产路径永不设置它)。
    *
    * 为什么需要:`?at=` 与 `__uiDebug.teleport()` 是**自检截图**用的 —— 它们要把镜头
-   * 搬到要看的地方(例如世界边上的那片屋顶)。若跟随每帧把相机拉回玩家,这两个钩子
+   * 搬到要看的地方(例如世界边上的某处建筑)。若跟随每帧把相机拉回玩家,这两个钩子
    * 就**静默失效**(截图拍到的是出生点,而"为什么没搬过去"没有任何提示)。
    * ⇒ 覆写非 `null` 时暂停跟随、相机停在指定点;`__uiDebug.resumeFollow()` 清掉它。
    *
@@ -3235,7 +3080,7 @@ export function boot(container: HTMLElement): BootHandle {
     /* ── 每帧子系统推进(这些调用就是「模块真的在跑」的证据)── */
     /* 1. state_machine:推进打开动画(OPENING → OPEN) */
     uiFsm.tick(dt / 1000);
-    /* 2. roof_transparency:玩家所在格 → 屋顶连通域 → 淡入淡出
+    /* 2. 玩家所在格(此前它还喂 roof_transparency 的屋顶淡出,WS-FND-308 已摘除;现在读它的是相机跟随与预警圈)
      *
      * ★ task-67 阶段 3(S2)在此**从权威状态取玩家位置**。
      *   (S1 删掉了原来的 `playerGx = pan.x; playerGy = pan.y;` —— 见文件内注释)
@@ -3255,7 +3100,7 @@ export function boot(container: HTMLElement): BootHandle {
     /* ⚠️ `playerGx/playerGy` 仍然是**权威值**:`tests/WS-12` 把它的赋值点钉成
      * 「恰好 1 处且等式右边是 `center.cx`」,`tests/WS-FND-23` 又把相机那一行
      * (`cameraTargetFor(authoritySeen ? { x: playerGx, ... })`)逐字钉住。
-     * ⇒ 本轮的取舍:**立牌**画预测位置(见下面的 `baseShown`),**镜头/屋顶/预警圈**
+     * ⇒ 本轮的取舍:**立牌**画预测位置(见下面的 `baseShown`),**镜头/预警圈**
      *   仍跟权威值。代价是角色比镜头略前(≈ 一个 RTT 的位移,≤1 格),肉眼不可辨;
      *   要连镜头一起提前,必须同时改那两条判据 —— 不在本轮偷改。 */
     if (center !== null) {
@@ -3394,7 +3239,7 @@ export function boot(container: HTMLElement): BootHandle {
       if (target !== null) {
         const next = stepCamera(pan, target, dt / 1000, CAMERA_SMOOTHING_SEC);
         /* ★ WS-FND-51:高度分量在这里**按 dt 推进**(不再直接赋值)。
-           时间步 = 本帧的 `dt / 1000`(与 `uiFsm.tick` / `updateRoof` 同一个来源,
+           时间步 = 本帧的 `dt / 1000`(与 `uiFsm.tick` 同一个来源,
            没有再引第二个时钟)。`dt ≤ 0` / 非有限时 `stepCameraHeight` **原样返回**。 */
         cameraFocusZTarget = mount.cameraFocus.z;
         const focusZPrev = cameraFocusZ;
@@ -3425,9 +3270,6 @@ export function boot(container: HTMLElement): BootHandle {
      * **高度分量**必须用**同一帧**的摆放结果(`mount.cameraFocus.z`),
      * 留在原处会给镜头引入一帧滞后(60Hz 下 16ms 的抖动)。
      * 入口仍是同一句:`playerMarkerPlacement(center, zAt)`(高程来源没换)。 */
-    updateRoof(dt / 1000);
-    /* 把算出来的 alpha 真的喂给材质 —— 否则「淡出」只是内存里的一个数 */
-    (roofMesh.material as THREE.MeshLambertMaterial).opacity = roofOpacity();
     /* 3. boss_hud:残影条按**权威**比例指数回落 —— 血量本身**不在这里改**
      *
      * 修前这里是两行本地伪造:
@@ -3905,21 +3747,6 @@ export function boot(container: HTMLElement): BootHandle {
              「没接线」/「接线了但浏览器拒绝播放」两种不同的失败 */
           contextState: audioOut.contextState,
           contextAvailable: typeof (window as unknown as { AudioContext?: unknown }).AudioContext === 'function',
-        },
-        /* roof_transparency:连通域数、激活分片、当前 alpha */
-        roof: {
-          components: roofComponents.count,
-          roofCells: buildRoofMask(roofMask.tiles, roofMask.W, roofMask.W).roofCells,
-          /** 屋顶网格真的建出来了吗(顶点数 = 0 说明没画出来) */
-          meshVertices: roofVertexCount,
-          /** 实际喂给材质的透明度 —— 不是内存里的中间量 */
-          materialOpacity: Math.round((roofMesh.material as THREE.MeshLambertMaterial).opacity * 1000) / 1000,
-          visible: roofMesh.visible,
-          activeComponent: roofActive,
-          activeAlpha: Math.round(roofAlphaOf(roofActive) * 1000) / 1000,
-          version: roofVersion,
-          /** 全部屋顶分片的 alpha(供脚本断言「走进屋顶后确实变透明了」) */
-          alphas: roofFades.map((f) => Math.round(roofAlphaOf(f.component) * 1000) / 1000),
         },
         /* pixel_easel:覆盖度/撤销栈来自画架本身 */
         easel: {
