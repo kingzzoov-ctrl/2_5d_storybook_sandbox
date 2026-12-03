@@ -1474,6 +1474,22 @@ export class WorldSim {
    */
   private readonly mobPlayerBuf: WorldPlayer[] = [];
   /**
+   * ★ WS-FND-306(G12):交给 `aoi.setPlayers` 的**真玩家**池缓冲。
+   *
+   * 为什么要有它:`syncPlayers()` 的 `list` 取自 `physics.bodies`,**怪也在里面**(afk 恒 false)。
+   * 修前整张 `list` 直接交给 AOI ⇒ 每只怪都是「自己的玩家」,永远在自己的唤醒距离里 ⇒ 休眠对怪失效
+   * (玩家离怪 184 格,怪照样醒着、照样走)。现在只把 `playerIds` 里的元素交过去。
+   *
+   * ⚠️ 只过滤**交给 AOI 的这一份**,`this.players`(含怪)不动:`resolveMobStrikes` 仍读它,
+   * 改它会改变伤害结算的对象(那是另一件事,不在 G12 里)。
+   *
+   * 为什么是池缓冲而不是每快帧 `filter`:`syncPlayers()` 跑在 32Hz(见 `playerElemPool` 的 WS-FND-137 注释),
+   * 每帧新建数组是稳定的垃圾流。这里数组复用(`length = 0` 后重填),元素对象仍是 `playerElemPool` 里的同一批 ——
+   * WS-FND-137 钉的是元素对象的分配数与身份,不钉 `setPlayers` 的入参数组;FND306-9 钉「每帧同一个数组、只含真玩家」。
+   * AOI 只读不持有它(`aoi.setPlayers` 内部自己 `filter` 出新数组),所以复用是安全的。
+   */
+  private readonly aoiPlayerBuf: AoiPlayer[] = [];
+  /**
    * `syncPlayers()` 至今**新建**过多少个投影元素对象(AoiPlayer + WorldPlayer 合计)。
    *
    * 存在的理由:「每帧分配次数下降」必须**可测**,否则只能靠读代码相信。
@@ -7971,6 +7987,10 @@ export class WorldSim {
           if (Number.isFinite(Number(m.y))) rt.y = Number(m.y);
           if (Number.isFinite(Number(m.z))) rt.z = Number(m.z);
           if (Number.isFinite(Number(m.facingDeg))) rt.facingDeg = Number(m.facingDeg);
+          /* ★ WS-FND-306(G12):活坐标刚被直接改写,AOI 登记坐标要同步跟上。睡着的怪不会进 `tickMobs`,
+             也就等不到 8Hz 块里的同步 —— 不在这里同步,玩家走到恢复后的位置旁,怪仍按旧登记点判睡(误睡)。
+             只对仍活着的怪调:`aoi.moveMob` 对未登记的 id 会重新登记(尸体由帧末收尸摘掉登记)。 */
+          if (rt.alive) this.aoi.moveMob(rt.id, rt.x, rt.y);
           mobs += 1;
         }
       }
@@ -8624,6 +8644,10 @@ export class WorldSim {
   private syncPlayers(): void {
     const list = this.players;
     list.length = 0;
+    /* ★ WS-FND-306(G12):交给 AOI 的**真玩家**子集(池缓冲,见 `aoiPlayerBuf`)。与 `list` 同一遍遍历里填,
+       元素对象就是 `list` 里的同一批(不另造对象)。 */
+    const aoiList = this.aoiPlayerBuf;
+    aoiList.length = 0;
     const pool = this.playerElemPool;
     /*
      * `PhysicsWorld.bodies` 是 **Map<string, DynamicBody>**,不是数组。
@@ -8654,12 +8678,15 @@ export class WorldSim {
         p.afk = this.afkPlayers.has(b.id);
       }
       list.push(p);
+      /* ★ WS-FND-306(G12):只有真玩家才进 AOI 的玩家表;怪(也在 `bodies` 里)不是「唤醒能量」的来源。 */
+      if (this.playerIds.has(b.id)) aoiList.push(p);
     }
     /* 池随名册收缩:离场的 id 不留残项(尺寸不等才扫一遍,稳态零成本)。 */
     if (pool.size !== list.length) {
       for (const id of pool.keys()) if (!this.physics.bodies.has(id)) pool.delete(id);
     }
-    this.aoi.setPlayers(list);
+    /* ★ WS-FND-306(G12):AOI 只看真玩家。`shareMobPlayers` 仍吃整张 `list`(它自己按 `playerIds` 过滤)。 */
+    this.aoi.setPlayers(aoiList);
     this.shareMobPlayers(list);
   }
 
@@ -12508,6 +12535,18 @@ export class WorldSim {
         this.lastMobTicks = this.mobHost.tickMobs([...this.aoi.activeMobs], MOB_AI_DT_SEC);
         activeMobs = this.aoi.activeMobs.size;
         this.mobErrors += this.lastMobTicks.filter((t) => t.error !== null).length;
+        /* ★ WS-FND-306(G12):把 AOI 里登记的怪坐标**跟着怪的活坐标**(`rt.x / rt.y`)走。
+           修前全仓没有任何生产调用 `aoi.moveMob` ⇒ 登记坐标永远是刷出点:怪追人追出 190 格,AOI 仍当它在刷出点,
+           睡醒按刷出点判。位置只会在 `tickMobs` 里被改(各 AI 的 `tick` 与宿主的防穿墙 / 拴绳夹回),
+           所以放在它**之后**、只对本拍被推进的怪(`lastMobTicks`)同步 —— 下一拍 `aoi.update()` 读到的就是本拍落点。
+           ⚠️ 跟 `rt` 不跟 `physics.bodies` 刚体:生物 FSM 直接写 `rt.x`,刚体 200 帧不动(见「玩家移动的权威写入点(task-58)」那段 docblock 的第 3 条理由,它讲的是 `applyPlayerMove`,但如今与该方法声明之间隔着别的成员;刚体不跟怪走是 G11,不在这里修)。
+           ⚠️ 只对仍活着的怪调:`aoi.moveMob` 对**未登记**的 id 会**重新登记**(aoi.ts),
+           而尸体由帧末 `reapDeadMobs` 摘登记 —— 对一只已被摘掉的怪再调它就是复活尸体(FND306-5 逐相位钉着)。 */
+        for (const t of this.lastMobTicks) {
+          const rt = this.mobHost.runtimeOf(t.id);
+          if (rt === null || !rt.alive) continue;
+          this.aoi.moveMob(t.id, rt.x, rt.y);
+        }
         /* ── 独立速率 8Hz:预警几何 → 玩家伤害结算 ──
            AI 在 `tick` 里产出的 `WarnGeom` 是「将要打哪里、多大范围、多久后生效」。
            此前没有任何地方结算它们 —— 16 只敌对/捣蛋生物的攻击打不到玩家。
