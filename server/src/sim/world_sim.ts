@@ -4821,7 +4821,9 @@ export class WorldSim {
    * 只是把「不可达」换成了「可达但不调用」,缺陷形态不变。
    *
    * 所以这三个方法就是**真实的调用点**:网络层 / 交互层调用它们,
-   * 它们再转发到 `bossRaid`。`tickBosses` 已由 `tick()` 每慢帧自动调用。
+   * 它们再转发到 `bossRaid`。`tickBosses` 由 `tick()` 在每个 8Hz 块(`bossDue`,`BOSS_AI_RATE_HZ`)自动调用,
+   * 不是每慢帧:`mobs: true` 时在 `mobsOn` 的 `aiDue` 块里推进,`mobs: false` 的世界由紧随其后的
+   * `else if (aiDue)` 分支推进(WS-FND-292);两处互斥,一个 8Hz 块只推一次。
    */
 
   /**
