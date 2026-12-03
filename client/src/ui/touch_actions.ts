@@ -12,6 +12,7 @@
  * 竖屏 390×844 与横屏 844×390 都不与既有圆钮、快捷栏、右上角触摸条相交。
  * 面板贴左、宽度让出右侧两列按钮(≈148px),所以打开时也不盖住动作键。
  */
+import { ENTRY_IDLE_STATUS, panelStatusOf } from '../net/action_entry.ts';
 import { ACTION_KEYS, facingLabel } from '../net/action_target.ts';
 import type { HaveDetail } from '../net/have_ledger.ts';
 import { craftRows, craftSummary, craftTap, type CraftRow } from './craft_panel.ts';
@@ -25,7 +26,11 @@ export interface TouchActionsPorts {
   have: () => HaveDetail;
   /** 发 `CRAFT`:与键盘 N 是同一个 `ActionEntry.craft`。 */
   craft: (input: { itemId: number; have: Record<string, number> }) => unknown;
-  /** 最近一次动作的状态行(`ActionEntry.status`:已发 / 回执 ✓ / ✗ 理由)。 */
+  /**
+   * 最近一次动作的状态行(`ActionEntry.status`:已发 / 回执 ✓ / ✗ 理由)。
+   * 交的是**原始值**:悬赏板轮询回执的让位由本文件的 `paintStatus` 经 `panelStatusOf` 做(WS-FND-312),
+   * 装配根不要在端口里预先过滤 —— WS-FND-216 钉着 main.ts 里 `status: () => actionEntry.status` 这一行。
+   */
   status: () => string;
   /** 放置判定所需的视图(联机态 / 本机位置 / 朝向 / 手持物)。 */
   placeView: () => PlaceView;
@@ -90,6 +95,13 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
   const openedSubs: Array<() => void> = [];
   /** 点了「不能合成」的行时的理由(不发报文,所以状态行得由本文件自己说话)。 */
   let note = '';
+  /**
+   * 状态行上一次展示的「非悬赏」状态(WS-FND-312 / G31)。`ActionEntry.status` 是全局唯一的一行,
+   * 悬赏板 20 秒一次的 `LIST` 轮询回执会把它改写成键值串;本面板问的是「我刚才点的合成怎么样了」,
+   * 悬赏轮询与此无关,所以悬赏串到达时保持这一条(取舍与兜底文案见 `panelStatusOf`)。
+   * 初值是入口的初始文案:从没有过非悬赏状态时与「没有任何动作发生过」逐字相同。
+   */
+  let lastShown = ENTRY_IDLE_STATUS;
   let lastHave: HaveDetail | null = null;
   let rows: readonly CraftRow[] = [];
   let summary = '';
@@ -103,10 +115,19 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     noticeTimer = setTimeout(() => { if (els !== null) els.notice.style.display = 'none'; }, NOTICE_MS);
   };
 
-  /** 状态行:本地理由优先(没发报文就没有回执可读),否则读 `ActionEntry.status`。 */
+  /**
+   * 状态行:本地理由优先(没发报文就没有回执可读),否则读 `ActionEntry.status` 经 `panelStatusOf` 过滤后的值
+   * (悬赏板的轮询回执让位给上一条非悬赏状态,WS-FND-312)。
+   * ⚠️ 「记 `lastShown`」必须排在「面板是否展开」的判断**之前**:`update()` 每个 HUD 帧都会走到这里,
+   * 面板收起期间到达的合成回执才记得下来,重开时显示的才是关着时最后一条合成状态;
+   * 记在展开判断之后,关着时到达的回执会被后来的悬赏串盖过而漏记。
+   * 悬赏串当帧就让位,所以只要「合成回执」与「随后的悬赏回执」不落在同一个 HUD 帧里,就不会丢。
+   */
   const paintStatus = (): void => {
-    if (els === null || !open) return;
-    const text = note !== '' ? note : ports.status();
+    if (els === null) return;
+    lastShown = panelStatusOf(ports.status(), lastShown);
+    if (!open) return;
+    const text = note !== '' ? note : lastShown;
     if (els.status.textContent !== text) els.status.textContent = text;
   };
 

@@ -815,11 +815,46 @@ export function describeEntryReceipt(r: EntryReceipt): string {
  * 因为 20 秒一次的轮询桌面也会跑,不让位就是每 20 秒闪一行键值串,失败时还会把 `BOUNTY_` 英文码原样飘给玩家。
  * 悬赏的人话走 `bountyReceiptOf` 的文案 + `lastNotice` / `noticeSeq`(与炼金面板的 `say` 同一条路),不走这里。
  * 让位只能改在本函数体里:249 钉着 `main.ts` 里 `toastActionOf(` 恰好一处。
+ *
+ * ⚠️ 「让位」只管飘字这一条路(WS-FND-312 订正):触屏合成面板的状态行读的是原始 `ActionEntry.status`
+ * (main.ts 的 `status` 端口,WS-FND-216 钉着那一行),不经过本函数,它的让位走下面的 `panelStatusOf`。
+ * 本函数也只拦以显示名「悬赏板」开头的串,不拦以原始动作名 `BOUNTY_BOARD` 开头的(入参被拒那一档)—— 既有行为,WS-FND-312 不改。
  */
 export function toastActionOf(status: string, coarse: boolean): string {
   const what = LABELS['USE_ALCHEMY_FURNACE'];
   if (status.startsWith(LABELS['BOUNTY_BOARD']!)) return '';
   return coarse && (status.startsWith(`${what} ✓`) || status.startsWith(`${what} → 已发`)) ? '' : status;
+}
+
+/**
+ * 入口刚建好、还没有任何动作发生过时的状态文案(`ActionEntry` 的初始值)。
+ * 抽成常量是因为 `panelStatusOf` 的调用方需要「从没有过非悬赏状态」时的兜底文案,
+ * 两处必须逐字相同,否则面板兜底与入口初始会各说各话(WS-FND-312)。
+ */
+export const ENTRY_IDLE_STATUS = '动作入口:待命';
+
+/**
+ * ★ WS-FND-312:触屏合成面板状态行用的「让位」过滤(G31)。
+ *
+ * 为什么需要:`ActionEntry.status` 是**全局唯一**的一行,悬赏板每 20 秒轮询一次 `LIST`(`main.ts` 的 `bountyPollDue`),
+ * 回执一到它就被改写成 `悬赏板 ✓ (op=LIST n=1 …)`。合成面板的状态行读的就是它(main.ts 的 `status` 端口,
+ * WS-FND-216 钉着那一行,不许改),于是玩家刚点出的「合成 ✓」几秒后被悬赏板键值串盖掉,
+ * 失败时还会露出 `BOUNTY_TOO_FAR` 这类英文码;悬赏面板可能一次都没开过。
+ * `toastActionOf` 只管飘字那一条路,合成面板没经过它,所以这里单独给面板一个过滤。
+ *
+ * 取舍:悬赏板状态串到达时**保持上一条非悬赏的状态**(`lastShown`),而不是显示空串或悬赏串 ——
+ * 面板底部这一行回答的是「我刚才点的合成怎么样了」,悬赏板的轮询不是玩家对合成面板做的事,
+ * 它与这个问题无关;保持上一条等于诚实地说「合成面板这边最后发生的事就是它」。
+ * 从没有过非悬赏状态时 `lastShown` 由调用方给 `ENTRY_IDLE_STATUS`(入口的初始文案):
+ * 它与「没有任何动作发生过」逐字相同,不是空白(空白会让玩家以为面板坏了),也不会暗示发生过什么。
+ *
+ * 认的是以显示名「悬赏板」开头的串(已发 / ✓ / ✗ 各档),以及以原始动作名 `BOUNTY_BOARD` 开头的串
+ * (入参被拒那一档:`submit` 把 `built.reason` 原样当状态,不带显示名)。其他动作的状态串一字不拦。
+ * 纯函数:调用方负责把返回值记成下一次的 `lastShown`。
+ */
+export function panelStatusOf(status: string, lastShown: string): string {
+  const yields = status.startsWith(LABELS['BOUNTY_BOARD']!) || status.startsWith('BOUNTY_BOARD');
+  return yields ? lastShown : status;
 }
 
 /* ═══════════════════════════ 5. 入口(纯逻辑 + 注入端口) ═══════════════════════════ */
@@ -834,7 +869,7 @@ export function toastActionOf(status: string, coarse: boolean): string {
 export class ActionEntry {
   private readonly ports: ActionPorts;
   /** 最近一行可读状态(UI 直接显示)。 */
-  private statusText = '动作入口:待命';
+  private statusText = ENTRY_IDLE_STATUS;
   /** 最近真的发出去的那份请求(诊断/自检用,不参与任何判定)。 */
   private lastSent: ActionRequest | null = null;
   /** 真的发出去过几条(断言"没发"用)。 */
