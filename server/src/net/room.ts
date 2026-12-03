@@ -130,7 +130,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lookupActionHandler } from './actions/action_table.ts';
 import { tameOwnerOf } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
-import { npcQuestStatesOf, npcTalkQuestCodesOf, restoreNpcTalkQuests } from './actions/npc_talk.ts';
+import { knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcTalkQuestCodesOf, restoreNpcTalkQuests } from './actions/npc_talk.ts';
 /* ★ WS-FND-131:世界换代时**顺带**给玩家睡眠登记换代(唯一的换代点在
    `dispatchAction` 的 RESET_WORLD 成功那一刻,见那里的注释)。
    ⚠️ 不引入运行时环:`actions/sleep.ts` 只 `import type` 本文件的类型(擦除)。 */
@@ -5262,7 +5262,12 @@ export class RoomRuntime {
       const total = this.inventoryTotals.get(userId) ?? sum;
       const quests = npcTalkQuestCodesOf(this.id, userId);
       if (sum === 0 && total === 0 && Object.keys(quests).length === 0) continue;
-      out.set(userId, { counts, total, quests });
+      /* ★ WS-FND-304:差事账入场时没读回来的玩家,进程内 `quests` 可能是空的(「真没有」与「没读回来」在这里分不开),
+         所以带上名册 id 集,让库层在写事务里把库里现有的 `$q` 并进去再写,而不是整行覆盖抹掉。
+         没有标记的玩家快照里**没有**这个键,落盘字节与改前逐字节相同。 */
+      out.set(userId, this.questUnread.has(userId)
+        ? { counts, total, quests, mergeStoredQuests: knownQuestIds() }
+        : { counts, total, quests });
     }
     return out;
   }
@@ -5351,16 +5356,39 @@ export class RoomRuntime {
   /** 差事账本读回的读数(诊断;`error` 非空 = 读库失败,本次入场按「没接过」处理)。 */
   lastQuestRestore: { userId: string; restored: number; error: string | null } | null = null;
 
-  /** 入场时把 `users.inventory_json.$q` 读回进程内差事账本;读库失败不抛,但留 `lastQuestRestore.error`。 */
+  /**
+   * ★ WS-FND-304:「差事账入场时没读回来」的玩家集合(读库抛错的那一次入场记入)。
+   *
+   * 为什么要有:读失败后进程内差事账是空的,而 `exportPlayerLedgers` 看到的「空」与「库里真的没有」一模一样,
+   * 第一次存档的整行 UPDATE 会把库里原有的 `$q` 抹掉。带标记的玩家导出时多带 `mergeStoredQuests`,
+   * 让 `savePlayerLedgers` 在写事务里把库里现有的 `$q` 并回去(见 repo.ts 的 `mergeStoredQuestsInto`)。
+   *
+   * 生命周期:**离场不清**(离场后背包非空的玩家仍在导出集合里,下一次存档还会整行重写);
+   * **成功读回并把库里的账并进进程内账之后才清**(见 `restorePlayerQuests`)。
+   */
+  private readonly questUnread = new Set<string>();
+
+  /**
+   * 入场时把 `users.inventory_json.$q` 读回进程内差事账本;读库失败不抛,但留 `lastQuestRestore.error`,
+   * 并给该玩家记「差事账未读回」标记(`questUnread`),保证之后的存档不会把库里的 `$q` 抹掉。
+   *
+   * 带标记的玩家这次读回成功时,进程内可能已有账(读失败那一局里接 / 交过差事),`restoreNpcTalkQuests` 因
+   * 「进程内已有账」不覆盖,单靠它对不齐库里那份 ⇒ 再对已有账做一次逐键取大并入(`mergeNpcTalkQuests`),并入完成才清标记。
+   */
   restorePlayerQuests(userId: string): number {
     const db = this.db;
     if (db === null) return 0;
     try {
       const row = loadPlayerLedger(db, userId);
-      const restored = row === undefined ? 0 : restoreNpcTalkQuests(this.id, userId, row.quests);
+      let restored = row === undefined ? 0 : restoreNpcTalkQuests(this.id, userId, row.quests);
+      if (this.questUnread.has(userId)) {
+        if (row !== undefined) restored += mergeNpcTalkQuests(this.id, userId, row.quests);
+        this.questUnread.delete(userId);
+      }
       this.lastQuestRestore = { userId, restored, error: null };
       return restored;
     } catch (e) {
+      this.questUnread.add(userId);
       this.lastQuestRestore = { userId, restored: 0, error: ((e as Error)?.message ?? String(e)).slice(0, 120) };
       return 0;
     }

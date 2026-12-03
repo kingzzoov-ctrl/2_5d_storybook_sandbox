@@ -2075,6 +2075,14 @@ export interface PlayerLedgerSnapshot {
   readonly total: number;
   /** 差事账本(`差事id → 1 已接 | 2 已交`);省略或空 ⇒ 不写 `$q`,JSON 与改前逐字节相同。 */
   readonly quests?: Readonly<Record<string, number>>;
+  /**
+   * ★ WS-FND-304:「这位玩家的差事账入场时没读回来」的标记,值 = 名册里认得的差事 id 集。
+   *
+   * 带它 ⇒ `savePlayerLedgers` 在写事务里把库里现有的 `$q`(只认这个集合里的 id)与 `quests` **逐键取大**并入再写;
+   * 省略 ⇒ 整行覆盖,落盘字节与改前逐字节相同。库层不 import 名册,所以「哪些 id 是真差事」由调用方(房间)带进来。
+   * 读失败时进程内差事账是空的,「真的没有」与「没读回来」在导出那一步分不开,不并入就会把库里的 `$q` 整行重写抹掉。
+   */
+  readonly mergeStoredQuests?: ReadonlySet<string>;
 }
 
 /** 一个玩家的落库结果。`row === 0` = 库里没有这个 `users` 行 ⇒ 这次**没落地**。 */
@@ -2189,6 +2197,27 @@ function parsePlayerLedger(raw: unknown): PlayerLedgerRead | undefined {
 }
 
 /**
+ * ★ WS-FND-304:带 `mergeStoredQuests` 标记的快照,把库里现有行的 `$q` 与快照自己的 `quests` **逐键取大**并成新快照;
+ * 无标记 ⇒ 原样返回同一个对象(不读行里的 `inventory_json`,落盘字节与改前逐字节相同)。
+ *
+ * - 只并「标记集合里认得的差事 id」:库层不 import 名册,垃圾键 / 名册外 id 不会借并入上盘、也挤不掉真差事(64 条兜底按键序截断)。
+ * - 库里整行读不懂(坏 JSON / `$v` 不认识 / 没有行)⇒ `parsePlayerLedger` 返回 `undefined` ⇒ 没有可并入的,按快照原样写
+ *   (整行读坏后的覆盖是 WS-FND-163 的既有行为,本函数不声称能救它)。
+ * - 差事码单调(1 已接 < 2 已交),取大永远不会把一次真的回退当成脏数据。
+ */
+function mergeStoredQuestsInto(ledger: PlayerLedgerSnapshot, row: PlayerRecord): PlayerLedgerSnapshot {
+  const known = ledger.mergeStoredQuests;
+  if (known === undefined) return ledger;
+  const stored = parsePlayerLedger(row.inventory_json);
+  if (stored === undefined) return ledger;
+  const merged: Record<string, number> = { ...(ledger.quests ?? {}) };
+  for (const [id, code] of Object.entries(stored.quests)) {
+    if (known.has(id) && code > (merged[id] ?? 0)) merged[id] = code;
+  }
+  return { ...ledger, quests: merged };
+}
+
+/**
  * 批量落库玩家背包账(唯一写口;一次调用 = **一个事务**)。
  *
  * ## 与 `saveVitalsToUsers`(§11)**逐条同款**的三点
@@ -2219,11 +2248,14 @@ export function savePlayerLedgers(
         skipped += 1;
         continue;
       }
-      if (!getUser(db, userId)) {
+      const stored = getUser(db, userId);
+      if (!stored) {
         skipped += 1;
         continue;
       }
-      const ser = serializePlayerLedger(ledger);
+      /* ★ WS-FND-304:带「差事账未读回」标记的玩家,用这次本来就要做的 `getUser` 读到的行并入库里现有的 `$q`
+         (读与写在同一个事务里);无标记 ⇒ 原样整行覆盖,落盘字节与改前逐字节相同。 */
+      const ser = serializePlayerLedger(mergeStoredQuestsInto(ledger, stored));
       rows += db.update('users', { id: userId }, {
         inventory_json: ser.json,
         updated_at: nowMs,

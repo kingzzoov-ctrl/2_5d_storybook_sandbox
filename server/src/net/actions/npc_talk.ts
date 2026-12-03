@@ -126,8 +126,10 @@ const QUEST_BY_CODE: Readonly<Record<number, QuestStatus>> = { 1: 'accepted', 2:
  *   · 读回:`quest_ghost:1` 这类未知 id 被还原进账本,又随下一次存档原样写回 ⇒ 反复重存、永不消失;
  *   · 落盘:库层的 64 条上限按键排序截断,垃圾键(如 `a00`)排在 `quest_*` 之前会先吃光名额,把真差事挤出去。
  * 名册每次现取(名册可被 `setActiveNpcs` 换掉,不缓存成第二份真值)。
+ * ★ WS-FND-304:房间在「差事账读失败」玩家的存档快照里带上这份 id 集(`mergeStoredQuests`),库层按它过滤库里要并入的旧账,
+ *   所以导出这一份给房间用;库层依旧不 import 名册。
  */
-function knownQuestIds(): Set<string> {
+export function knownQuestIds(): Set<string> {
   const ids = new Set<string>();
   for (const n of activeNpcs()) if (n.quest !== undefined) ids.add(n.quest.id);
   return ids;
@@ -158,6 +160,34 @@ export function restoreNpcTalkQuests(roomId: string, actorId: string, codes: Rea
   }
   if (n === 0) return 0;
   QUEST_LEDGER.set(npcTalkStateKeyOf(roomId, actorId), { inventory: {}, quests });
+  return n;
+}
+
+/**
+ * ★ WS-FND-304:把库里的差事码**逐键取大**并进进程内账(只抬不降),返回「真的被抬高」的条数。
+ *
+ * 用在「上一次入场差事账读失败」的玩家身上:读失败那一局内存账从空开始,可能已经接 / 交了别的差事;
+ * 这时 `restoreNpcTalkQuests` 因「进程内已有账」不覆盖,单靠它对不齐库里那份。差事状态单调
+ * (available → accepted 1 → completed 2,`dialogue.ts` 没有任何回退转移),所以逐键取大永远不会把一次真的回退当成脏数据:
+ *   库 2 / 内存 1 ⇒ 2(已交不回退);库 1 / 内存 2 ⇒ 2(新进度赢);库里有、内存没有 ⇒ 并入。
+ *
+ * - 进程内没有这位的账 ⇒ 返回 0 且**不建账**(建账是 `restoreNpcTalkQuests` 的事,两条路不重叠)。
+ * - 只认名册里认得的差事 id、只认 1 / 2 两个码(与 `restoreNpcTalkQuests` 同一口径);名册外 id 与坏码丢弃。
+ */
+export function mergeNpcTalkQuests(roomId: string, actorId: string, codes: Readonly<Record<string, number>>): number {
+  const key = npcTalkStateKeyOf(roomId, actorId);
+  const cur = QUEST_LEDGER.get(key);
+  if (cur === undefined) return 0;
+  const known = knownQuestIds();
+  const quests: Record<string, QuestStatus> = { ...cur.quests };
+  let n = 0;
+  for (const [id, c] of Object.entries(codes)) {
+    if (!known.has(id)) continue;
+    const st = QUEST_BY_CODE[c];
+    if (st === undefined) continue;
+    if (c > (QUEST_CODE_OF[quests[id] ?? 'available'] ?? 0)) { quests[id] = st; n += 1; }
+  }
+  if (n > 0) QUEST_LEDGER.set(key, { inventory: cur.inventory, quests });
   return n;
 }
 
