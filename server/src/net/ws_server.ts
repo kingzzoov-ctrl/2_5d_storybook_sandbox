@@ -2356,19 +2356,38 @@ function onMove(c: WsConn, msg: {
   const intent = parsed.intent;
   try {
     const verdict = apply.call(opts.room, c.userId, intent) as
-      | { worldRejected?: boolean; corrected?: { x: number; y: number; z: number } }
+      | { allowed?: boolean; worldRejected?: boolean; corrected?: { x: number; y: number; z: number } }
       | null
       | undefined;
     /* ★ 第十轮 P2:`worldRejected` 的**出口**。修前该字段在运输层零消费:
        客户端只拿到「被纠正」,分不出「世界侧回退到权威坐标(原地不动)」
        与「反作弊拒绝」——两者同形。这里把它单独下发,code 给出稳定档位,
-       客户端据 `code==='WORLD_REJECTED'` 与反作弊拒绝分开读(至少日志/状态)。 */
+       客户端据 `code==='WORLD_REJECTED'` 与反作弊拒绝分开读(至少日志/状态)。
+
+       ★ WS-FND-300:两种拒收的回执**都带 `seq` 与 `corrected`**,客户端据此把预测基准重锚到权威
+       (`LocalPredictor.onRejected`)。修前 AC 拒收什么都不发、而下面的 ack 照推进 ⇒ 客户端的上行位置
+       = 权威 + 在途命令步长,一旦有一包被拒就永远 ≥ 2 步 > 单包上界(1.6 步)⇒ 包包 `AC:TELEPORT`
+       的吸收态(复活 / 击退后「客户端每秒上行 24~33 条、服务端位置不动」,实测见 WS-FND-300 判据)。
+       AC 拒收用**独立的 code `AC_REJECTED`**(不复用 `WORLD_REJECTED`):两档必须可区分
+       (WS-FND-141-6 的负对照只数 `WORLD_REJECTED`)。`kind` 仍是 `MOVE` ⇒ 只留痕、不把会话打成
+       failed(`session.ts` 的 reject 分支按 `kind` 判,WS-FND-179-10)。`verdict.allowed` 缺席(老世界源 /
+       桩房间)按「未拒绝」处理,只有明确的 `allowed === false` 才算 AC 拒收。 */
     if (verdict !== null && verdict !== undefined && verdict.worldRejected === true) {
       sendJson(c, {
         t: 'reject',
         kind: 'MOVE',
         code: 'WORLD_REJECTED',
         reason: '世界侧拒收本次移动 ⇒ 回退到权威坐标(不是反作弊拒绝)',
+        seq: intent.seq,
+        corrected: verdict.corrected ?? null,
+      });
+    } else if (verdict !== null && verdict !== undefined && verdict.allowed === false) {
+      sendJson(c, {
+        t: 'reject',
+        kind: 'MOVE',
+        code: 'AC_REJECTED',
+        reason: '反作弊拒收本次移动 ⇒ 回退到权威坐标(不是世界侧拒收)',
+        seq: intent.seq,
         corrected: verdict.corrected ?? null,
       });
     }

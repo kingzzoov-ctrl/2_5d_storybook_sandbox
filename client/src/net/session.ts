@@ -146,6 +146,9 @@ export interface WelcomeFrame {
  * kind  分类(两处来源:ws_server 的 actionResult 用 kind;装配层的 join 拒用 kind:'JOIN')
  * reason 散文描述(给人读;`code` 缺席时的兜底说明)
  * note  ⚠️ code/kind 都可能缺席(老服务端只发 reason)⇒ 展示层必须容忍
+ * seq / corrected  ★ WS-FND-300:`kind:'MOVE'` 的拒收回执(`WORLD_REJECTED` / `AC_REJECTED`)带上
+ *       被拒那一包的命令序号与服务端权威坐标,客户端据此把预测器重锚到权威(`LocalPredictor.onRejected`)。
+ *       两个字段都可能缺席或为 null(老服务端 / 世界源没给出权威)⇒ 消费方必须容忍,缺了就不重锚。
  * ```
  */
 export interface RejectFrame {
@@ -154,6 +157,8 @@ export interface RejectFrame {
   kind?: string;
   reason?: string;
   action?: string;
+  seq?: number;
+  corrected?: { x: number; y: number; z: number } | null;
 }
 
 /**

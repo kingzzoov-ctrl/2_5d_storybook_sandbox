@@ -184,6 +184,18 @@ export class LocalPredictor {
   /** 被 `pruneCmds` 剪掉的命令**累计**条数(证明"剪枝真的发生"的计数器)。 */
   private pruned = 0;
   /**
+   * ★ WS-FND-300:最近一次 `step` 入队的命令序号(`-1` = 还没走过)。
+   * 只给 `onRejected` 的 seq 门用:重锚那一刻「已发出的最大 seq」就是它
+   * (`main.ts#inputStep` 先 `step` 再 `sendMove`,同步完成,不会有「入队了但没发」的间隙)。
+   */
+  private lastStepSeq = -1;
+  /**
+   * ★ WS-FND-300:最近一次 `onRejected` 重锚时的 `lastStepSeq`(`-1` = 还没重锚过)。
+   * `seq <= rebasedThrough` 的拒收回执一律忽略:那些包是从**旧路径**发出的,在途期间必然还会陆续被拒,
+   * 每个都重锚会把已被接受的新路径又拉回旧点(重锚后的第一步就会被下一条旧回执吃掉)。
+   */
+  private rebasedThrough = -1;
+  /**
    * ★ WS-FND-113:`step` / `onAuthoritative` 用的**默认**预测参数。
    *
    * 由 `main.ts` 每 tick 用权威状态推一次(`setParams(predictParamsOf(me))`)。
@@ -291,6 +303,7 @@ export class LocalPredictor {
    */
   step(cmd: InputCmd, params: PredictParams = this.params): Vec3 {
     this.pending.push(cmd);
+    this.lastStepSeq = cmd.seq;
     if (this.pending.length > MAX_PENDING) {
       this.truncated += this.pending.length - MAX_PENDING;
       this.pending = this.pending.slice(-MAX_PENDING);
@@ -340,6 +353,42 @@ export class LocalPredictor {
     return r;
   }
 
+  /**
+   * ★ WS-FND-300:服务端**拒收回执**(`kind:'MOVE'` 的 `WORLD_REJECTED` / `AC_REJECTED`)到了 ⇒ 把预测基准重锚到权威。
+   *
+   * 为什么 `onAuthoritative` 解不了这件事:它比的是 predicted 与 `resimulate(权威, pending)`,
+   * 二者由**同一份** pending 推出,差恒小 ⇒ 永不 SNAP。而上行位置 = 权威 + 所有在途未确认命令的步长,
+   * 服务端一旦拒了一包(权威没跟上),此后每包距权威都 ≥ 2 步 > 单包上界(4.5 × DT × 1.6 = 1.6 步)
+   * ⇒ 包包被拒、自我维持(复活 / 击退后「客户端在发、服务端位置不动」的吸收态)。
+   * 回执是客户端唯一能知道「服务端没跟上」的信号。
+   *
+   * 动作与 `onAuthoritative` 的 SNAP 分支同一件事:位置 = `corrected`、待确认队列清空、视觉偏移清零
+   * (`acked` 保留:它是服务端确认过的事实,与重锚无关)。
+   *
+   * ⚠️ seq 门:重锚时「已发出的最大 seq」= `lastStepSeq`。`seq <= rebasedThrough` 的回执一律忽略 ——
+   * 那些包从**旧路径**发出,在途期间必然还会陆续被拒,每个都重锚会把已被接受的新路径又拉回旧点。
+   *
+   * 坏帧(缺 seq / seq 非有限 / 缺 corrected / corrected 的 x、y 非有限)⇒ 忽略且不抛:
+   * 回执来自网络,老服务端也可能不带这两个字段。z 缺省沿用当前预测高度。
+   *
+   * @returns 是否真的重锚了(坏帧或被 seq 门挡掉 ⇒ false)
+   */
+  onRejected(frame: { seq?: unknown; corrected?: unknown }): boolean {
+    const seq = frame.seq;
+    if (typeof seq !== 'number' || !Number.isFinite(seq)) return false;
+    const c = frame.corrected as { x?: unknown; y?: unknown; z?: unknown } | null | undefined;
+    if (c === null || c === undefined || typeof c !== 'object') return false;
+    if (typeof c.x !== 'number' || !Number.isFinite(c.x)) return false;
+    if (typeof c.y !== 'number' || !Number.isFinite(c.y)) return false;
+    if (seq <= this.rebasedThrough) return false;
+    const z = typeof c.z === 'number' && Number.isFinite(c.z) ? c.z : this.predicted.z;
+    this.predicted = { x: c.x, y: c.y, z };
+    this.pending = [];
+    this.visualOffset = { x: 0, y: 0, z: 0 };
+    this.rebasedThrough = this.lastStepSeq;
+    return true;
+  }
+
   /** 每帧收回视觉偏移(收敛窗口见 `prediction.ts` 的 `SMOOTH_WINDOW_S`)。 */
   absorbVisual(dt: number = DT): void {
     if (this.visualOffset.x === 0 && this.visualOffset.y === 0) return;
@@ -369,6 +418,9 @@ export class LocalPredictor {
     this.truncated = 0;
     this.acked = -1;
     this.pruned = 0;
+    /* ★ WS-FND-300:seq 门的两个水位随命令序号一起回零(重连后序号从 1 重来,留着旧水位会把新会话的回执全挡掉)。 */
+    this.lastStepSeq = -1;
+    this.rebasedThrough = -1;
     this.params = {};
   }
 }

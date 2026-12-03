@@ -533,9 +533,19 @@ function main(): void {
            `WORLD_REJECTED`(世界侧回退权威坐标)是**游戏内事件**——「原地不动」,
            不是连接级失败;其余(反作弊/入场)才按失败告警。 */
         onReject: (r) => {
+          /* ★ WS-FND-300:先重锚、再分档(下面的分档分支里有 `return`,放后面就吃不到)。
+             `kind:'MOVE'` 的拒收回执(`WORLD_REJECTED` / `AC_REJECTED`)带被拒包的 `seq` 与权威坐标,
+             预测器据此把基准拉回权威;否则一包被拒之后上行位置 = 权威 + 在途步长 ≥ 2 步 > 单包上界,
+             包包被拒、自我维持(复活 / 击退后「在发、位置不动」的吸收态)。
+             其余 reject(握手 / 入场)不带这两个字段,`onRejected` 会当坏帧忽略。 */
+          predictor.onRejected(r);
           const code = r.code ?? r.kind ?? 'UNKNOWN';
           if (code === 'WORLD_REJECTED') {
             lastReject = '移动被世界侧拒收 ⇒ 回退权威坐标(非反作弊)';
+            return;
+          }
+          if (code === 'AC_REJECTED') {
+            lastReject = '移动被反作弊拒收 ⇒ 回退权威坐标(游戏内事件,不是连接级失败)';
             return;
           }
           lastReject = `服务端拒绝 ${code}:${r.reason ?? '没给理由'}`;
