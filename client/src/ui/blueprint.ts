@@ -17,7 +17,7 @@
  */
 
 import { CHUNK_SIZE } from '../../../shared/types/tile.ts';
-import { unprojectScreenToGrid, type IsoCamera } from '../stage/iso_camera.ts';
+import { projectGridToScreen, unprojectScreenToGrid, type IsoCamera, type ProjectedPoint } from '../stage/iso_camera.ts';
 
 /** 单次框选的最大格数(超过则按中心裁剪,并在 UI 上提示) */
 export const MAX_SELECT_CELLS = 64 * 64;
@@ -228,14 +228,49 @@ export function blueprintSummary(bp: Blueprint): string {
     + (bp.clipped ? '|已按上限裁剪' : '');
 }
 
-/** 框选边框的世界四角(装配层画虚线框用) */
-export function blueprintOutline(bp: Blueprint, z = 0): { x: number; y: number; z: number }[] {
+/** 选区的格范围(闭区间,与 `Blueprint.minX..maxY` 同口径);轮廓只需要这四个数,不需要整份蓝图 */
+export type BlueprintBounds = Pick<Blueprint, 'minX' | 'minY' | 'maxX' | 'maxY'>;
+
+/**
+ * 框选边框的世界四角(右 / 下边界取 `max + 1`,即格的外沿)。
+ *
+ * ★ WS-FND-298:读者是 `blueprintOutlineScreen`(再往下是 `UiOverlay.drawBlueprintOutline`,
+ * 在覆盖层画选区轮廓)。修前这里的说明写成由装配层来画虚线框,而全仓没有任何装配层读它 ——
+ * 玩家拖蓝图时画面里没有框,只有顶条文字。
+ */
+export function blueprintOutline(bp: BlueprintBounds, z = 0): { x: number; y: number; z: number }[] {
   return [
     { x: bp.minX, y: bp.minY, z },
     { x: bp.maxX + 1, y: bp.minY, z },
     { x: bp.maxX + 1, y: bp.maxY + 1, z },
     { x: bp.minX, y: bp.maxY + 1, z },
   ];
+}
+
+/**
+ * 选区 → 覆盖层的**屏幕多边形**(4 个顶点,顺序同 `blueprintOutline`)。
+ *
+ * 投影只走 `iso_camera.projectGridToScreen`,相机由调用方给(`boot.ts#cameraAtFocus()`,
+ * 与 Boss 预警圈、蓝图取格同一台:WS-FND-288 已把它的原点、zoom 对齐到真 three 相机)。
+ * 这里**不许**写自己的相机公式 / 原点 / 视口 —— 那正是 288 修掉的三处偏差的来源。
+ * 空选区(`max < min`)返回 `[]`,覆盖层见到少于 3 个顶点就不画。
+ */
+export function blueprintOutlineScreen(bp: BlueprintBounds, cam: IsoCamera, z = 0): ProjectedPoint[] {
+  if (bp.maxX < bp.minX || bp.maxY < bp.minY) return [];
+  return blueprintOutline(bp, z).map((p) => projectGridToScreen(p.x, p.y, p.z, cam));
+}
+
+/**
+ * 拖拽中的屏幕矩形 → 选区轮廓(屏幕多边形)。
+ *
+ * 取格与抬手时的 `collectBlueprint` 是**同一套**:`screenRectToWorldRect` → `clampCellRange`
+ * (含 `MAX_SELECT_CELLS` 居中裁剪),所以玩家松手前看到的框就是松手后收集的那一块。
+ * 没有拖拽(`null`)或只是点击(`isDrag` 不成立)⇒ `[]`,不画。
+ */
+export function dragOutlineScreen(rect: ScreenRect | null, cam: IsoCamera, z = 0): ProjectedPoint[] {
+  if (rect === null || !isDrag(rect)) return [];
+  const range = clampCellRange(screenRectToWorldRect(rect, cam, z));
+  return blueprintOutlineScreen({ minX: range.x0, minY: range.y0, maxX: range.x1, maxY: range.y1 }, cam, z);
 }
 
 /** 单层采集便捷入口 */

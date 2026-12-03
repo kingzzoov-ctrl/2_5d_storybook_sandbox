@@ -79,7 +79,7 @@ import {
  *   audio          → resolveNote()/musicBoxSfx() 经 audio_out 接成可听见的声音
  *   roof_transparency → 玩家走进屋顶连通域时整片淡出
  *   pixel_easel    → 16×16 画架 + 32 色盘,可点可画
- *   blueprint      → 拖拽框选 → 收集蓝图并显示格数
+ *   blueprint      → 拖拽框选 → 收集蓝图并显示格数;拖拽中画选区轮廓(WS-FND-298,覆盖层)
  */
 import { UiPanel, UiStateMachine, DragController } from '../ui/state_machine.ts';
 import {
@@ -164,6 +164,7 @@ import {
   clampCellRange,
   collectBlueprint,
   blueprintSummary,
+  dragOutlineScreen,
   isDrag,
   normalizeScreenRect,
   screenRectToWorldRect,
@@ -2287,6 +2288,12 @@ export function boot(container: HTMLElement): BootHandle {
 
   /* ── blueprint:拖拽框选 → 蓝图 ── */
   let bpDrag: ScreenRect | null = null;
+  /**
+   * ★ WS-FND-298:落指那一刻的面板迁移序号(`uiFsm.transitionSeq`)。
+   * 拖拽期间面板被切换 / 关闭(序号变了)⇒ 选区作废、轮廓清掉,不留一个悬在画面里的框;
+   * 抬手 / 取消走 `onUiPointerUp` 的 `bpDrag = null`(`pointercancel` 与 `pointerup` 同一出口)。
+   */
+  let bpDragSeq = 0;
   let bpSummary = '';
   let bpCells = 0;
   /** 地形每一格的 obj 值查表(蓝图收集要用真实的 getTile) */
@@ -2543,6 +2550,9 @@ export function boot(container: HTMLElement): BootHandle {
          这里给空数组,保证 `UiDrawState` 在构造时就是完整的形状。 */
       telegraphRing: [],
       telegraphInner: [],
+      /* ★ WS-FND-298:蓝图选区轮廓同预警圈,由主循环在 `ui.draw(st)` 之前用本帧相机填入;
+         没有选区 ⇒ 空数组 ⇒ 覆盖层不画。 */
+      blueprintOutline: [],
       panel: uiFsm.activePanel,
       openProgress: uiFsm.state === 'OPEN' ? 1 : uiFsm.openingProgress,
       dragging: dragCtl.isDragging,
@@ -2692,6 +2702,7 @@ export function boot(container: HTMLElement): BootHandle {
     }
     /* 面板外:开始世界拖动,同时记录蓝图框选起点 */
     drag = { x: e.clientX, y: e.clientY };
+    bpDragSeq = uiFsm.transitionSeq;
     bpDrag = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
   };
 
@@ -3434,6 +3445,11 @@ export function boot(container: HTMLElement): BootHandle {
     const tg = telegraphGeometry();
     st.telegraphRing = tg.outer;
     st.telegraphInner = tg.inner;
+    /* ★ WS-FND-298:蓝图选区轮廓。拖拽期间面板被切换 / 关闭(迁移序号变了)⇒ 选区作废;
+       轮廓用**本帧**的覆盖层相机(`cameraAtFocus()`,与预警圈同一台、288 已对齐真相机)算,
+       没有选区时 `dragOutlineScreen` 返回 `[]`,覆盖层不画。 */
+    if (bpDrag !== null && uiFsm.transitionSeq !== bpDragSeq) bpDrag = null;
+    st.blueprintOutline = dragOutlineScreen(bpDrag, cameraAtFocus());
     ui.draw(st);
     /* ── `#hint`:底部那行提示的**唯一**写点(缩放档位/搜索串/拖拽成交/派对比分)──
        放这里而不是在事件回调里:`#hint` 的内容是**状态的函数**(缩放、查询串、

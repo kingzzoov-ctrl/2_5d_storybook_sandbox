@@ -178,6 +178,15 @@ export interface UiDrawState {
    * 这才是「环形果冻波」该有的样子。
    */
   telegraphInner: { x: number; y: number }[];
+  /**
+   * ★ WS-FND-298:蓝图拖拽选区的**屏幕多边形**(空数组 = 没有选区 / 不画)。
+   *
+   * 与预警圈同一口径:顶点由 `ui/blueprint.ts#dragOutlineScreen(bpDrag, cameraAtFocus())` 在主循环里
+   * 用**本帧**的覆盖层相机算好(经 `iso_camera.projectGridToScreen`,288 已把这台相机的原点与 zoom
+   * 对齐真 three 相机),本层只负责 `moveTo / lineTo`,不在画布层重算几何。
+   * 修前玩家拖蓝图只会在顶条看到「W×H / 格数」文字,画面里没有框。
+   */
+  blueprintOutline: { x: number; y: number }[];
   /** 蓝图提示(空串 = 不画) */
   blueprintNote: string;
   /** 组合键提示 */
@@ -341,6 +350,8 @@ export class UiOverlay {
 
     /* 预警圈画在最底层:它属于世界,不属于面板 */
     this.drawTelegraphRing(s, a);
+    /* ★ WS-FND-298:蓝图选区轮廓同属世界,画在预警圈之后、面板之前(面板盖得住它) */
+    this.drawBlueprintOutline(s);
     if (s.panel === 'INVENTORY' || s.panel === 'RECIPE_TREE') {
       this.lastInvLayout = this.inv;
       this.drawInventory(s, a);
@@ -382,6 +393,29 @@ export class UiOverlay {
       trace(s.telegraphInner);
       ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  /**
+   * ★ WS-FND-298:蓝图拖拽选区的轮廓 —— 半透明填充 + 描边,顶点全部来自 `UiDrawState.blueprintOutline`。
+   *
+   * 色取蓝图顶条(`drawNotes` 里 `rgba(140,190,255,…)`)那一组蓝,不新增色表;
+   * 不乘面板淡入的 `a`:轮廓属于世界、随拖拽出现,与面板开合无关。
+   * 少于 3 个顶点 = 没有选区,什么都不画(`dragOutlineScreen` 对点击 / 空选区返回 `[]`)。
+   */
+  private drawBlueprintOutline(s: Pick<UiDrawState, 'blueprintOutline'>): void {
+    const poly = s.blueprintOutline;
+    if (poly.length < 3) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.beginPath();
+    poly.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(140,190,255,.22)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(140,190,255,.95)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
     ctx.restore();
   }
 
