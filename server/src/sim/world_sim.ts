@@ -6181,20 +6181,38 @@ export class WorldSim {
    * 的 `frozen`(读 `MOVE_BLOCKING_FLAGS`)永远是 false ⇒ 眩晕 / 被困期间客户端照样每 tick
    * 上行 MOVE,每条换一条 `WORLD_REJECTED`(WS-FND-258 取证:每次整蛊约 70~80 条)。
    *
-   * ## 真值来源:与 `applyPlayerMove` 的 STUNNED / TRAPPED 两闸**逐条同源**
+   * ## 真值来源:与 `applyPlayerMove` 的 DOWNED / STUNNED / TRAPPED 三闸**逐条同源**
    *
    * ```text
-   * 'STUNNED'  vitals.stunOf(id) > 0               —— 移动闸的 STUNNED
-   * 'BUBBLED'  isTrapped(liveBubbleOf(id))         —— 移动闸的 TRAPPED(227 泡泡)
-   * 'NORMAL'   其余
+   * 'GHOST_BUBBLE' vitals.get(id).downed === true  —— 移动闸的 DOWNED(★ WS-FND-295 补)
+   * 'STUNNED'      vitals.stunOf(id) > 0           —— 移动闸的 STUNNED
+   * 'BUBBLED'      isTrapped(liveBubbleOf(id))     —— 移动闸的 TRAPPED(227 泡泡)
+   * 'NORMAL'       其余
    * ```
-   * ⇒ 不新造第二套状态:眩晕期满 / 泡泡解困的同一帧,这里与移动闸一起回到 NORMAL。
-   * 两态在写入点互斥(`stunVetoReason`),判定顺序与移动闸一致(先 STUNNED 后 TRAPPED)。
+   * ⇒ 不新造第二套状态:眩晕期满 / 泡泡解困 / 复活的同一帧,这里与移动闸一起回到 NORMAL(或仍在的下一态)。
    *
-   * ⚠️ 只投这两态,**不投** DOWNED / FROZEN / GHOST_BUBBLE:本方法的承诺是「移动闸里
-   *    STUNNED 与 TRAPPED 两闸的可见面」,别的态各有各的真值来源与消费者,不在本车道范围。
+   * ## ★ WS-FND-295:倒地也要投影(261 漏的一态)
+   *
+   * 修前 261 只投 STUNNED / BUBBLED,倒地(`vitals.downed`)没有任何 `stateFlag` 写入点 ⇒ 倒地期间
+   * 客户端 `predictParamsOf.frozen` 仍是 false,照样每 tick 上行 MOVE、每条换一条 `WORLD_REJECTED('DOWNED')`
+   * (与 261 修的眩晕同一形态)。客户端 `MOVE_BLOCKING_FLAGS` 本来就含 `GHOST_BUBBLE`(倒地泡泡),
+   * 缺的只是这里从不返回它 ⇒ 补一行,客户端零改动。
+   *
+   * ⚠️ 倒地读 `vitals.downed`,**不读** `downedStates`(见 `tickDowned`):后者是 2Hz 慢帧派生状态机,
+   *    倒地后最多晚半秒才建账、复活后最多晚半秒才清账;读它会让「刚被救起」的玩家再被冻半秒。
+   *
+   * ## 优先级:倒地 > 泡泡 > 眩晕(单字节只能择一)
+   *
+   * 倒地与眩晕 / 泡泡**可以并存**:眩晕中被打倒,`stunnedSec` 在倒地期间被 `stepTimers` 冻住(不走);
+   * 被困中被打倒,`trapSec` 照走、`revive` 也不清它。所以判定顺序必须与移动闸一致(先 DOWNED、再 STUNNED、
+   * 后 TRAPPED),也与 `physics/world.ts#BODY_STATE_PRIORITY` 里 GHOST_BUBBLE 最高一致。
+   * 复活:`revive` 清 `downed` 与 `stunnedSec`、不清泡泡 ⇒ 复活后泡泡未散回到 BUBBLED,否则回 NORMAL。
+   * 倒地后再被整蛊会被 `stunVetoReason` 的 DOWNED 否决(不会产生新眩晕)。
+   *
+   * ⚠️ 仍不投 SLIPPING / FROZEN / AFK_SHIELD:它们各有各的真值来源与消费者,不在本修范围。
    */
-  bodyStateOf(playerId: string): 'NORMAL' | 'STUNNED' | 'BUBBLED' {
+  bodyStateOf(playerId: string): 'NORMAL' | 'STUNNED' | 'BUBBLED' | 'GHOST_BUBBLE' {
+    if (this.vitals.get(playerId)?.downed === true) return 'GHOST_BUBBLE';
     if (this.vitals.stunOf(playerId) > 0) return 'STUNNED';
     if (isTrapped(this.liveBubbleOf(playerId))) return 'BUBBLED';
     return 'NORMAL';
