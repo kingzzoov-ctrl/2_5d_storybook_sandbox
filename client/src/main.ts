@@ -1297,7 +1297,7 @@ function main(): void {
        ⚠️ 只停发不清零**更糟**:冻结期间没发出去的命令仍留在预测器的待确认队列里,解冻那一帧
           整批重演 ⇒ 预测领先权威 ⇒ 每包判 `AC:TELEPORT`(模型探针读数:198 条)。所以「清零」不能省;
           命令照常进预测器(`seq` 不断,服务端按它记 ack),只是内容是「原地不动」。
-       前提:服务端把 STUNNED / BUBBLED 投影进 `stateFlag`(`room.ts#projectPlayer` 的 stateFlag 投影段,契约 §2.3 之外新增的字段),
+       前提:服务端把 STUNNED / BUBBLED / 倒地(GHOST_BUBBLE,★ WS-FND-295 补)投影进 `stateFlag`(`room.ts#projectPlayer` 的 stateFlag 投影段,契约 §2.3 之外新增的字段),
           否则 `frozen` 恒 false,本段不生效。权威姿态还没到(`me` 缺席)⇒ `predictParamsOf` 回空对象 ⇒
           不冻结,首个快照前的行为与修前一致。
        取舍:`nextFacing` 继续读**未清零的原始输入**(`rawCmd`)—— 本车道的目标是「别再上行」,

@@ -1993,7 +1993,7 @@ export function projectPlayer(view: SimReadView, playerId: string, out: PlayerPr
     changed = true;
   }
 
-  /* ── 8 stateFlag(★ WS-FND-261;权威 = 世界侧移动闸:眩晕 STUNNED / 被泡泡困住 BUBBLED)──
+  /* ── 8 stateFlag(★ WS-FND-261;权威 = 世界侧移动闸:眩晕 STUNNED / 被泡泡困住 BUBBLED / 倒地 GHOST_BUBBLE,倒地由 ★ WS-FND-295 补)──
      下标取自 `STATE_FLAG_NAMES`(`wire.ts` 的离线词表),不手抄数字:客户端 `predictParamsOf`
      用的是同一张表,各抄一份就会出现「服务端说眩晕、客户端画成别的」的静默错判。
      ⚠️ `undefined` = 世界源没有 `bodyStateOf` ⇒ 不投影;词表里查无此名(`indexOf` 为 -1)⇒ 也不投影、
