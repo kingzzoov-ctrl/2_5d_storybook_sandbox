@@ -8,6 +8,8 @@
  * ## 这一支的真实顺序(`server/src/net/actions/npc_talk.ts` 的交差分支,以读到的为准)
  * ```text
  *   裁决     acceptQuest(纯函数)只看「材料够不够」,不看背包容量                 ⇒ COMPLETED 才往下走
+ *   预检     ★ WS-FND-291:用一次性空状态把同一份 ops 喂给 checkInventory,拒因是 OVERFLOW ⇒ 放不下:
+ *            不铸凭证、不进闸、不封账、不记违规,只回 note(下面「拒绝」那一支只剩「预检放行而闸仍拒」才会走到)
  *   发凭证   bindItemSource(QUEST_REWARD):为谢礼铸一张绑定凭证并登记
  *   落账     **一批** applyInventory(ops 两条:−needCount 扣料、+rewardCount 谢礼带凭证)
  *            整批裁决:容量按净变化「持有量 + 谢礼 − 材料 ≤ 容量」判,材料够不够按件判;
@@ -33,18 +35,20 @@
  *
  * ## 守的是(每条都走真房间 + 真动作处理器 `RoomAction.NPC_TALK`,不自写桩)
  *   2 恰好放得下:交差前 CAP−3 件 ⇒ 交差后 = CAP,成功、封账、无违规
- *   3 差一格放不下:CAP−2 件 ⇒ 背包原样(材料一件没动)、不封账、回执 note、一条 ITEM_OVERFLOW 违规;发奖凭证被撤
+ *   3 差一格放不下:CAP−2 件 ⇒ 背包原样(材料一件没动)、不封账、回执 note、零违规(★ WS-FND-291:预检在闸前拦下,旧期望是一条 ITEM_OVERFLOW 违规);名下无发奖凭证
  *   4 腾出空间再交差:成功、封账、只发一次;封账后空手 / 带够材料再交都不再扣不再发
  *   5 对账守恒:整段脚本按 itemId 对账(背包 + 报酬发放量 − 交上去的),发放量取自回执而不是常量
- *   6 连续交差:隔帧 / 同帧各 3 次,每次都原样被拒,不重复扣、不凭空多料、不封账;违规逐次 +1
+ *   6 连续交差:隔帧 / 同帧各 3 次,每次都原样被拒,不重复扣、不凭空多料、不封账;零违规、kicked 恒不置位(★ WS-FND-291:旧期望是违规逐次 +1)
  *   7 居民库存:播下非空库存,四条分支走完逐字不动
- *   8 持有量已超容量、净变化 0:容量调到 140、持有 160 ⇒ 整批被拒,背包 / 账本不动、不发奖、回执有 note、一条违规
+ *   8 持有量已超容量、净变化 0:容量调到 140、持有 160 ⇒ 被拦,背包 / 账本不动、不发奖、回执有 note、零违规(★ WS-FND-291:旧期望是一条违规)
  *   9 持有量超容量 1 件(141 > 140)时:材料必须仍在包里、账本不动、不发奖(修前为红 = 材料被吞,见上「修前的真缺陷」)
- *  10 同场景的其余登记:一条 OVERFLOW 违规、发奖凭证已撤;再搭话原样再拒,不吞材料、不发奖、违规逐次 +1
+ *  10 同场景的其余登记:零违规、名下无发奖凭证;再搭话原样再拒,不吞材料、不发奖、违规仍为 0(★ WS-FND-291:旧期望是一条 OVERFLOW 违规、再拒违规逐次 +1)
  *
- * ## 钉住的现状(不是赞成,是登记;改了请同轮更新这里)
- * 每一次「放不下」的被拒都会给玩家记一条权重 5 的 INVENTORY 违规,第 3 次累计 15 ≥ `VIOLATION_SCORE_KICK`(12)⇒ `kicked` 置位。
+ * ## 曾经钉住的现状(★ WS-FND-291 已修;保留作历史登记,现行读数见 `tests/WS-FND-291-npc-precheck.test.ts`)
+ * 修前每一次「放不下」的被拒都会给玩家记一条权重 5 的 INVENTORY 违规,第 3 次累计 15 ≥ `VIOLATION_SCORE_KICK`(12)⇒ `kicked` 置位。
  * 这是诚实玩家的正常操作(包满了来交差),却被记成作弊证据;房间层目前没人消费 `kickedPlayers()`,所以没有后果。
+ * 现状:交差前先预检(复用 `checkInventory`、拒因 OVERFLOW 才拦),放不下不进闸 ⇒ 本套件里所有「放不下」场景违规恒 0、`kicked` 恒不置位;
+ * 只有「预检放行而闸仍拒」(容量读口缺失 / 两处读数不同步)才仍会记违规,那一支由 FND291-7 / FND291-8 钉住。
  *
  * 没覆盖的:并发交差(两条连接同时交)、真 WS、真浏览器、AI 对话分支(`WS-FND-196`)、野怪掉落 / 合成这些材料来源;
  * 差事账本是进程内 Map、没有落库路径(`npc_talk.ts` 里没有任何持久化调用),所以「写库失败」这一类不存在,无从测。
@@ -218,7 +222,6 @@ function scenario(name: string, held: Items, fn: (uid: string) => void): void {
 /** 交差前 `CAP − 2` 件(净 +3 ⇒ 交差后 CAP + 1,差一格放不下)/ `CAP − 3` 件(恰好放得下)。 */
 const heldOver: Items = { [FILL]: CAP - 2 - NEEDN, [NEED]: NEEDN };
 const heldFit: Items = { [FILL]: CAP - 3 - NEEDN, [NEED]: NEEDN };
-const OVERFLOW_AT_161 = `5|[ITEM_OVERFLOW] 容量溢出 — 总量 ${CAP + 1} 超容量 ${CAP}`;
 
 test('FND283-1 前置:炼金师差事 116×2 换 130×2、一级容量 160、调低到 7 格 = 140、居民库存已播种且非空(夹具的数是对的)', () => {
   eq([QUEST_ID, NEED, NEEDN, PAY, baseQuest.rewardCount], ['quest_feed_furnace', 116, 2, 130, 2], '差事数据口径');
@@ -258,7 +261,7 @@ test('FND283-3 差一格放不下:交差前 CAP−2 件 ⇒ 整批被拒、材�
     eq(receipt(out), REFUSED, '回执:ok 仍是 true,但没交成(turnedIn / 发奖字段都缺席),note 是「先腾点地方」');
     eq(snap(uid), before, '背包逐 itemId 逐数量与交差前相等(整批没落账,材料根本没动)');
     eq(ledgerOf(uid), 'accepted', '差事不封账');
-    eq(violationsOf(uid), [OVERFLOW_AT_161], '整批净变化 −2 + 5 = +3 ⇒ 持有 CAP−2 件时总量 CAP+1 超容量:恰一条 5 分违规(整批只裁决一次;修前两批时也是这一条,退料那一步不另记)');
+    eq(violationsOf(uid), [], '整批净变化 −2 + 5 = +3 ⇒ 持有 CAP−2 件时总量 CAP+1 超容量:WS-FND-291 起交差前先预检,放不下不进反作弊闸 ⇒ 零违规(旧期望:恰一条 5 分违规 = 整批被闸拒绝的记账;闸仍在,「预检放行而闸拒」的回落分支由 FND291-7 钉)');
     eq(tokensOf(uid), [], '发奖凭证已撤,名下不留未用的令牌(修前还留着一张已用掉的退料凭证,现在没有退料这一步)');
     eq(residentNow(), RESIDENT_SEED, '居民库存不动');
   }));
@@ -300,7 +303,7 @@ test('FND283-4 腾出空间再交差:成功、封账、谢礼只发一次;封账
       turnedIn: undefined, rewardItemId: undefined, rewardCount: undefined, note: undefined,
     }, '第 4 次:曾被拒过的差事,封账后带够材料再交也不再领');
     eq(snap(uid), beforeAgain, '第 4 次背包不动(不扣料、不发奖)');
-    eq(violationsOf(uid), [OVERFLOW_AT_161], '全程只有第 1 次那一条违规');
+    eq(violationsOf(uid), [], '全程零违规(旧期望:只有第 1 次那一条 = 整批被闸拒绝的记账;WS-FND-291 起放不下在预检处就被拦下,不进闸)');
     eq(residentNow(), RESIDENT_SEED, '居民库存不动');
   }));
 });
@@ -339,7 +342,7 @@ test('FND283-5 对账守恒:整段脚本里「背包末态 = 初态 − 取走 +
   }));
 });
 
-test('FND283-6 连续交差:隔帧 3 次 / 同帧 3 次,每次都原样被拒,不重复扣、不凭空多料、不封账;违规逐次 +1,第 3 次累计 15 分越过踢线(登记现状)', () => {
+test('FND283-6 连续交差:隔帧 3 次 / 同帧 3 次,每次都原样被拒,不重复扣、不凭空多料、不封账;WS-FND-291 起零违规、kicked 恒不置位(旧期望:违规逐次 +1,第 3 次累计 15 分越过踢线 = 登记的现状)', () => {
   withReward(REWARD, () => {
     scenario('seq', heldOver, (uid) => {
       const before = snap(uid);
@@ -348,8 +351,8 @@ test('FND283-6 连续交差:隔帧 3 次 / 同帧 3 次,每次都原样被拒,�
         eq(receipt(talk(uid)), REFUSED, `隔帧第 ${i} 次回执`);
         eq(snap(uid), before, `隔帧第 ${i} 次背包原样`);
         eq(ledgerOf(uid), 'accepted', `隔帧第 ${i} 次不封账`);
-        eq(violationsOf(uid), Array<string>(i).fill(OVERFLOW_AT_161), `隔帧第 ${i} 次违规累计 ${i} 条`);
-        eq(kicked(uid), i >= 3, `隔帧第 ${i} 次后 kicked 位(5 × 3 = 15 ≥ 12)`);
+        eq(violationsOf(uid), [], `隔帧第 ${i} 次违规 0 条(旧期望:累计 ${i} 条;WS-FND-291 起放不下在预检处被拦,不进闸)`);
+        eq(kicked(uid), false, `隔帧第 ${i} 次后 kicked 位恒未置(旧期望:i >= 3 即第 3 次 5 × 3 = 15 ≥ 12 越线)`);
       }
     });
     scenario('same', heldOver, (uid) => {
@@ -359,8 +362,8 @@ test('FND283-6 连续交差:隔帧 3 次 / 同帧 3 次,每次都原样被拒,�
         eq(receipt(talk(uid)), REFUSED, `同帧第 ${i} 次回执`);
         eq(snap(uid), before, `同帧第 ${i} 次背包原样`);
         eq(ledgerOf(uid), 'accepted', `同帧第 ${i} 次不封账`);
-        eq(violationsOf(uid), Array<string>(i).fill(OVERFLOW_AT_161), `同帧第 ${i} 次违规累计 ${i} 条`);
-        eq(kicked(uid), i >= 3, `同帧第 ${i} 次后 kicked 位`);
+        eq(violationsOf(uid), [], `同帧第 ${i} 次违规 0 条(旧期望:累计 ${i} 条;WS-FND-291 起放不下在预检处被拦,不进闸)`);
+        eq(kicked(uid), false, `同帧第 ${i} 次后 kicked 位恒未置(旧期望:i >= 3 越线)`);
       }
     });
   });
@@ -396,7 +399,7 @@ test('FND283-8 持有量已超容量(净变化 0):持有 160 件、容量调到 
     eq([r.ok, r.questStatus, r.questNow, r.turnedIn, r.rewardItemId, r.rewardCount, r.note], [true, 'accepted', 'accepted', undefined, undefined, undefined, MSG_FULL], '回执:没交成、没发奖、note 说「先腾点地方」(修前这一档没有 note:扣料就被拒时静默)');
     eq(snap(uid), before, '背包原样(整批被拒,材料没动)');
     eq(ledgerOf(uid), 'accepted', '账本不动');
-    eq(violationsOf(uid), [`5|[ITEM_OVERFLOW] 容量溢出 — 总量 ${CAP} 超容量 140`], '整批净变化 −2 + 2 = 0 ⇒ 总量仍 160 > 140:一条违规(修前是扣料那一批单独判,总量写 158)');
+    eq(violationsOf(uid), [], '整批净变化 −2 + 2 = 0 ⇒ 总量仍 160 > 140:WS-FND-291 起预检在闸前拦下,零违规(旧期望:一条 `5|[ITEM_OVERFLOW] 容量溢出 — 总量 160 超容量 140` = 整批被闸拒绝的记账)');
     eq(residentNow(), RESIDENT_SEED, '居民库存不动');
   });
 });
@@ -420,17 +423,16 @@ test('FND283-9 持有量超容量 1 件(修前为红 = 材料被吞):持有 141 
 test('FND283-10 持有量超容量 1 件的其余登记(与 FND283-9 同场景):整批被拒 ⇒ 材料仍在包里、一条 OVERFLOW 违规、凭证已撤、账本不动;再搭话原样再拒(违规逐次 +1)、不吞材料、不发奖', () => {
   scenario('over_by_one', { [FILL]: 139, [NEED]: NEEDN }, (uid) => {
     const held = { [FILL]: 139, [NEED]: NEEDN };
-    const OVER_141 = `5|[ITEM_OVERFLOW] 容量溢出 — 总量 ${139 + NEEDN} 超容量 140`;
     const out = withSlots(LOW_SLOTS, () => { rt.step(null); return talk(uid); });
     eq(receipt(out), REFUSED, '回执:没交成,note 说「先腾点地方」');
     eq(snap(uid), held, '背包:116 仍在,谢礼没进');
     eq(ledgerOf(uid), 'accepted', '账本不动');
     eq(tokensOf(uid), [], '谢礼凭证已撤,名下不留未用的令牌');
-    eq(violationsOf(uid), [OVER_141], '整批净变化 −2 + 2 = 0 ⇒ 总量仍 141 > 140:恰一条违规(修前是发奖、退料各被拒一次 = 两条)');
+    eq(violationsOf(uid), [], '整批净变化 −2 + 2 = 0 ⇒ 总量仍 141 > 140:WS-FND-291 起预检在闸前拦下,零违规(旧期望:恰一条 `5|[ITEM_OVERFLOW] 容量溢出 — 总量 141 超容量 140` = 整批被闸拒绝的记账;再旧的是发奖、退料各被拒一次 = 两条)');
     const again = withSlots(LOW_SLOTS, () => { rt.step(null); return talk(uid); });
     eq(receipt(again), REFUSED, '再搭话:材料还在,照样是「放不下」');
     eq(snap(uid), held, '再搭话背包不动(修前材料已被吞,这一次回执是 have=0 的「不够」)');
-    eq(violationsOf(uid), [OVER_141, OVER_141], '再拒一次 ⇒ 违规 +1');
+    eq(violationsOf(uid), [], '再拒一次 ⇒ 仍零违规(旧期望:[OVER_141, OVER_141] = 违规逐次 +1;WS-FND-291 起放不下在预检处被拦,不进闸)');
     eq(residentNow(), RESIDENT_SEED, '居民库存不动');
   });
 });

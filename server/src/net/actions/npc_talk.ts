@@ -55,9 +55,9 @@
 
 import { NPC_TALK_RADIUS, npcAt, npcById, type NpcDef } from '../../npc/defs.ts';
 import { acceptQuest, talk, type NpcPlayerState, type QuestStatus } from '../../npc/dialogue.ts';
-import { ItemSourcePurpose } from '../anticheat.ts';
+import { checkInventory, createAcState, InventoryReject, ItemSourcePurpose } from '../anticheat.ts';
 import { authoritativeStock, bindItemSource, missingItemReadPort, unbindItemSource } from './item_source.ts';
-import type { ActionOutcome } from '../room.ts';
+import type { ActionOutcome, CarryCapacityPort } from '../room.ts';
 import type { ActionContext, ActionHandler } from './types.ts';
 
 /**
@@ -222,29 +222,57 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
       questNow = 'accepted';
       extra.accepted = true;
     } else if (step.outcome === 'COMPLETED' && step.awarded !== null) {
-      /* ★ WS-FND-283:扣材料与发谢礼是**同一批** `applyInventory`(扣料 delta<0 + 谢礼 delta>0 带凭证)。
-         `checkInventory` 对一批整批裁决:容量按净变化 `beforeTotal + net` 判,材料够不够按件判,
-         放行 ⇒ 两条一起落账,拒绝 ⇒ 一条都不落。所以谢礼放不下时材料根本没动,不存在「退料」这一步。
-         修前是两批(先扣料 → 再发谢礼 → 谢礼被拒再退料):退料自己也要过一次容量判,
-         持有量已经超过容量时(容量被调低之后)退料同样被拒 ⇒ 交上去的材料凭空消失,回执却还说「先腾点地方再来交」。 */
-      const src = bindItemSource(ctx, step.awarded.itemId, ItemSourcePurpose.QUEST_REWARD);
-      const turnIn = ctx.applyInventory(ctx.actorId, {
+      /* ★ WS-FND-291:交差前先预检「扣料 + 谢礼」放不放得下,放不下就**不进闸**。
+         `WS-FND-283` 之后放不下的整批会被反作弊闸拒绝,而被拒就是一条权重 5 的 INVENTORY 违规:
+         包满了来交差是诚实玩家的正常操作,却被记成作弊证据,连交 3 次累计越过 `VIOLATION_SCORE_KICK`。
+         预检**复用 `checkInventory` 本身**(同一个函数、同一条 `beforeTotal + net > capacity` 判法,不另写一份容量算法):
+         喂它一次性的空状态,所以拒了也不会往房间的违规流水里记一笔;只认拒因码 `OVERFLOW`,
+         别的拒因(形状 / 凭证 / 单帧上限……)预检一概不管,留给真正的闸去裁决。
+         `beforeTotal` 取按件账之和(本调用开头已读的 `stock`,与闸的总量基准同源,见 `RoomRuntime.authoritativeItemTotal`);
+         容量读口 `carryCapacityOf` 缺席 ⇒ **不预检、直接走原路径**(fail-open:不许因读口没接而卡住交差,交给真正的闸)。
+         预检放行而闸仍拒(两处读数不同步)⇒ 落回下面的整批被拒分支,行为与 283 一致:预检只是把常见的「放不下」挡在闸外,闸仍是唯一的裁决者。 */
+      const BAG_FULL_NOTE = '背包装不下谢礼,先腾点地方再来交';
+      const PRECHECK_SOURCE = 'npc-turn-in-precheck';
+      const capacityPort: ActionContext & Partial<CarryCapacityPort> = ctx;
+      const capacity = capacityPort.carryCapacityOf?.(ctx.actorId);
+      const wontFit = capacity !== undefined && checkInventory(createAcState(ctx.actorId), {
+        tick: 0,
         ops: [
           { itemId: quest.needItemId, delta: -quest.needCount },
-          { itemId: step.awarded.itemId, delta: step.awarded.count, source: src },
+          { itemId: step.awarded.itemId, delta: step.awarded.count, source: PRECHECK_SOURCE },
         ],
-      });
-      if (turnIn.allowed) {
-        setNpcTalkLedger(roomId, ctx.actorId, { inventory: {}, quests: step.state.quests });
-        questNow = 'completed';
-        line = talk(requested, { inventory: stock, quests: step.state.quests }).line;
-        extra.turnedIn = true;
-        extra.rewardItemId = step.awarded.itemId;
-        extra.rewardCount = step.awarded.count;
+        allowedSources: new Set([PRECHECK_SOURCE]),
+        beforeTotal: Object.values(stock).reduce((sum, n) => sum + n, 0),
+        capacity,
+      }).rejectCode === InventoryReject.OVERFLOW;
+      if (wontFit) {
+        /* 放不下 ⇒ 不铸凭证、不进闸、不封账、不记违规,背包 / 账本原样;腾出地方再来交。 */
+        extra.note = BAG_FULL_NOTE;
       } else {
-        /* 整批被拒(背包装不下谢礼)⇒ 背包原样、差事不封账(腾出地方再来);没落账的谢礼凭证要撤,免得它留到 tick 末。 */
-        unbindItemSource(ctx, src);
-        extra.note = '背包装不下谢礼,先腾点地方再来交';
+        /* ★ WS-FND-283:扣材料与发谢礼是**同一批** `applyInventory`(扣料 delta<0 + 谢礼 delta>0 带凭证)。
+           `checkInventory` 对一批整批裁决:容量按净变化 `beforeTotal + net` 判,材料够不够按件判,
+           放行 ⇒ 两条一起落账,拒绝 ⇒ 一条都不落。所以谢礼放不下时材料根本没动,不存在「退料」这一步。
+           修前是两批(先扣料 → 再发谢礼 → 谢礼被拒再退料):退料自己也要过一次容量判,
+           持有量已经超过容量时(容量被调低之后)退料同样被拒 ⇒ 交上去的材料凭空消失,回执却还说「先腾点地方再来交」。 */
+        const src = bindItemSource(ctx, step.awarded.itemId, ItemSourcePurpose.QUEST_REWARD);
+        const turnIn = ctx.applyInventory(ctx.actorId, {
+          ops: [
+            { itemId: quest.needItemId, delta: -quest.needCount },
+            { itemId: step.awarded.itemId, delta: step.awarded.count, source: src },
+          ],
+        });
+        if (turnIn.allowed) {
+          setNpcTalkLedger(roomId, ctx.actorId, { inventory: {}, quests: step.state.quests });
+          questNow = 'completed';
+          line = talk(requested, { inventory: stock, quests: step.state.quests }).line;
+          extra.turnedIn = true;
+          extra.rewardItemId = step.awarded.itemId;
+          extra.rewardCount = step.awarded.count;
+        } else {
+          /* 整批被拒(预检放行而闸仍拒:读口缺失 / 两处读数不同步)⇒ 背包原样、差事不封账(腾出地方再来);没落账的谢礼凭证要撤,免得它留到 tick 末。 */
+          unbindItemSource(ctx, src);
+          extra.note = BAG_FULL_NOTE;
+        }
       }
     }
   }
