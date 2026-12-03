@@ -41,6 +41,22 @@ export interface TouchActions {
   hitAt: (x: number, y: number) => boolean;
   /** 每个 HUD 帧调一次:背包换了才重算,没换就几乎零开销。 */
   update: () => void;
+  /** 合成面板此刻是否展开(与炼金 / 悬赏面板同形;给装配根做互斥判断)。 */
+  isOpen: () => boolean;
+  /**
+   * 收起合成面板(幂等;关着时无副作用、不通知订阅者)。与 ✕ 钮同一条 `setOpen(false)` 路径:只改显示,
+   * 配方行 / 摘要 / 徽标与背包快照都不动,重开后与收起前逐行相同(「点了不能合成」的那句理由 `note` 沿用
+   * `setOpen` 既有口径:每次开合都清,与是否被互斥收起无关)。
+   * 合成面板没有「选中的配方」这个状态:点一行即合成(能合成就直接发 `CRAFT`),所以没有未提交的选择可丢。
+   */
+  close: () => void;
+  /**
+   * 登记「收起 → 展开」通知(只在那一刻同步调,收起 / ✕ / `close()` 都不调;可登记多个)。
+   * 装配根(main.ts)用它让炼金 / 悬赏面板收起:合成面板的矩形 [8,144,250,536] 与炼金 [8,56,226,488] / 悬赏 [8,56,226,515]
+   * 重叠 25724~51448 px²,叠着开时重叠区命中后挂载的那张(WS-FND-296 真浏览器取证 §E)。
+   * 互斥放在装配根接线层,面板模块之间不互相 import(`ui/` 的依赖边不变)。
+   */
+  subscribeOpened: (fn: () => void) => void;
   dispose: () => void;
 }
 
@@ -70,6 +86,8 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     close: HTMLElement; notice: HTMLElement;
   } | null = null;
   let open = false;
+  /** 「收起 → 展开」通知的订阅者(装配根登记,用来收起占同一位置的炼金 / 悬赏面板;WS-FND-307)。 */
+  const openedSubs: Array<() => void> = [];
   /** 点了「不能合成」的行时的理由(不发报文,所以状态行得由本文件自己说话)。 */
   let note = '';
   let lastHave: HaveDetail | null = null;
@@ -137,7 +155,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     note = '';
     els.panel.style.display = open ? 'flex' : 'none';
     els.craftBtn.style.borderColor = open ? '#ff9f43' : '#3e2723';
-    if (open) { paintList(); paintStatus(); }
+    if (open) { paintList(); paintStatus(); for (const fn of openedSubs) fn(); }
   };
 
   const onCraftRow = (itemId: number): void => {
@@ -238,6 +256,10 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
 
       els = { layer, craftBtn, placeBtn, badge, panel, summary: summaryEl, list, status, close, notice };
     },
+
+    isOpen() { return open; },
+    close() { if (open) setOpen(false); },
+    subscribeOpened(fn) { openedSubs.push(fn); },
 
     hitAt(x, y): boolean {
       if (els === null) return false;

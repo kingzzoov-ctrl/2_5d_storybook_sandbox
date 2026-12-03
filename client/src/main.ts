@@ -872,6 +872,13 @@ function main(): void {
     onOpened: () => { alchemyPanel.close(); },
   });
   if (coarsePointer) bountyPanel.mount(root);
+  /* ★ WS-FND-307:触屏合成面板(left 8 / top 92)与炼金 / 悬赏卡片(left 8 / top 56)叠在同一块屏幕上,
+     390×844 真浏览器读到重叠 25724~51448 px²、重叠区命中后挂载的那张 ⇒ 三张任意一张由收起变展开时,另两张收起(同一时刻只展开一张)。
+     与上面两个字面量里的 WS-FND-296 互斥是同一个机制(展开那一刻同步互关、只收起不清状态),登记口另名 `subscribeOpened`:
+     296 / 305 逐字钉着上面两个字面量与它们之间那一段,新接线只能放在这里;三个面板在上面都已创建,面板模块之间仍不互相 import。 */
+  alchemyPanel.subscribeOpened(() => { touchActions.close(); });
+  bountyPanel.subscribeOpened(() => { touchActions.close(); });
+  touchActions.subscribeOpened(() => { alchemyPanel.close(); bountyPanel.close(); });
   /* 头顶标识的悬赏事实(卷轴 / 锁 / 问号)由最近一次 LIST 的行折出来;`boot` 逐帧逐居民问一次,所以这里只做 O(行数 ≤ 8) 的读。 */
   handle.setBountyFactsSource((npcId) => bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0));
   /* ★ WS-FND-284(G19-⑨):固定差事的叹号 / 问号。进度帧没到(`npcQuestProgress === null`)⇒ 纯函数回落到「有差事就亮叹号」;

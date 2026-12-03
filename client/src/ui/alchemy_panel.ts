@@ -528,6 +528,12 @@ export interface AlchemyPanel {
    * 被悬赏面板互斥收起后再打开,「已选几件」还在(WS-FND-296)。
    */
   close(): void;
+  /**
+   * 登记「收起 → 展开」通知(只在那一刻同步调,收起 / `close()` 都不调;可登记多个),与 `ports.onOpened` 是同一时刻的同一事件。
+   * 给装配根接「炼金展开 ⇒ 收起触屏合成面板」(WS-FND-307):合成面板与本面板、悬赏面板叠在同一块屏幕上。
+   * 另开一个登记口而不是再塞进 `onOpened`:`onOpened` 的接线(悬赏)被 WS-FND-296 / 305 逐字钉住。
+   */
+  subscribeOpened(fn: () => void): void;
   /** 喂一条 `USE_ALCHEMY_FURNACE` 回执(成功 / 被拒都喂)。 */
   onResult(receipt: AlchemyReceiptLike): void;
   /** 物品 id → 显示名(内容表优先,再查回执记下的;给热键栏共用)。空桩:只查内容表。 */
@@ -609,6 +615,8 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     status: HTMLElement; brewBtn: HTMLElement; notice: HTMLElement;
   } | null = null;
   let open = false;
+  /** 「收起 → 展开」通知的订阅者(装配根登记,用来收起触屏合成面板;WS-FND-307)。 */
+  const openedSubs: Array<() => void> = [];
   /**
    * 投炉已发出、炼金回执还没到。`brew.active` 要等 brewing 回执才为真,回执前的连点会发出第二条,
    * 它会被服务端拒「炉子正忙」,而任何拒绝都会让轮询停下 —— 等于丢了在炼的那一炉。
@@ -633,12 +641,14 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
    * 展开 / 收起面板。展开时飘字条立刻收掉:面板里的状态行已经是同一句话,
    * 而飘字条水平居中(宽 ~195px 起),在窄屏上会压进面板(left 8..226)的材料行。
    * 展开时再通知装配根(`ports.onOpened`,只在展开路径上调一次,收起不调),由它收起占同一位置的悬赏面板(WS-FND-296)。
+   * 同一时刻还会通知 `subscribeOpened` 登记的订阅者(装配根用它收起触屏合成面板,WS-FND-307;同样只在展开路径上调)。
    * 收起只改显示,不清 `pick`:被互斥收起后重开,未提交的选材还在。
    */
   const setOpen = (next: boolean): void => {
     open = next;
     if (els !== null) els.panel.style.display = open ? 'block' : 'none';
     if (open) { hideNotice(); ports.onOpened?.(); }
+    if (open) { for (const fn of openedSubs) fn(); }
     render();
   };
 
@@ -773,6 +783,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     nameOf(id) { return names.nameOf(id); },
     isOpen: () => open,
     close: () => { setOpen(false); },
+    subscribeOpened(fn) { openedSubs.push(fn); },
     learnNames(table) {
       names.learnTable(table);
       render();

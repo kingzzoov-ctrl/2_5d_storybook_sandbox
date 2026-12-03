@@ -78,6 +78,12 @@ export interface BountyPanel {
   setRows(rows: readonly BountyRowView[]): void;
   isOpen(): boolean;
   close(): void;
+  /**
+   * 登记「收起 → 展开」通知(只在那一刻同步调,收起 / `close()` 都不调;可登记多个),与 `ports.onOpened` 是同一时刻的同一事件。
+   * 给装配根接「悬赏展开 ⇒ 收起触屏合成面板」(WS-FND-307):合成面板与本面板、炼金面板叠在同一块屏幕上。
+   * 另开一个登记口而不是再塞进 `onOpened`:`onOpened` 的接线(炼金)被 WS-FND-296 / 305 逐字钉住。
+   */
+  subscribeOpened(fn: () => void): void;
   dispose(): void;
 }
 
@@ -202,6 +208,8 @@ function rowSig(row: BountyRowView, t: BountyRowText): string {
 
 export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
   let open = false;
+  /** 「收起 → 展开」通知的订阅者(装配根登记,用来收起触屏合成面板;WS-FND-307)。 */
+  const openedSubs: Array<() => void> = [];
   let rows: readonly BountyRowView[] = [];
   let els: { layer: HTMLElement; entry: HTMLElement; panel: HTMLElement; list: HTMLElement; status: HTMLElement } | null = null;
   /* 当前画在列表里的每一行(与屏幕上的节点一一对应,顺序 = 屏幕顺序;`render` 对账后立刻与之同步)。
@@ -307,6 +315,8 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
     }
     /* 展开的这一刻通知装配根(收起支路已在上面 return,所以收起不通知),由它收起占同一位置的炼金面板(WS-FND-296)。 */
     ports.onOpened?.();
+    /* 另一个登记口(WS-FND-307):装配根用它收起触屏合成面板;同样只在展开路径上调。 */
+    for (const fn of openedSubs) fn();
     /* 重开先按最新背包数画一遍旧行:材料刚凑够时不用等列表回执,「交付」就能点。
        同一次 `render` 也按此刻的位置重算发布者方位;之后每秒只刷新那一行字(见 `ISSUER_REDRAW_MS`)。 */
     render();
@@ -359,6 +369,7 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
     },
     isOpen: () => open,
     close: () => { setOpen(false); },
+    subscribeOpened(fn) { openedSubs.push(fn); },
     dispose() {
       /* 先停表再摘 DOM:面板开着时卸载,定时器若不清,会在已卸载的节点上一直跑下去(并让 node 测试进程挂着不退出)。 */
       stopTicker();
