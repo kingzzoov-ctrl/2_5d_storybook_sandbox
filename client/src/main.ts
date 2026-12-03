@@ -91,6 +91,10 @@ import { createTouchBar, panelOfButtonId, touchButtons, type TouchButtonId } fro
 import { createTouchActions } from './ui/touch_actions.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
 import { createBountyPanel } from './ui/bounty_panel.ts';
+/* ★ WS-FND-311(G27):主线指引那一行 —— 文案纯函数在 `ui/mainline_hud.ts`,DOM 在 `ui/mainline_line.ts`,数据来自服务端 `{t:'mainline'}` 帧。 */
+import { planMainlineHud } from './ui/mainline_hud.ts';
+import { createMainlineLine } from './ui/mainline_line.ts';
+import type { MainlineWire } from './net/mainline_feedback.ts';
 import { bountyFactsOf, bountyPollDue, bountyReceiptOf, issuerHintOf, type BountyRowView } from './stage/bounty_marks.ts';
 import { foldProgressOnWelcome, staticQuestOffer, type NpcQuestProgress } from './stage/npc_quest_progress.ts';
 import { SUPPRESSED_GESTURES, suppressNativeGestures } from './ui/mobile_shell.ts';
@@ -247,6 +251,10 @@ function main(): void {
      `null` = 还没收到过好帧(首次进房、握手到第一帧之间 / 重连后 welcome 里判定换了人 / 房间实现没有读口,例如测试桩;三种世界的 `RoomRuntime` 都有读口)⇒ 保持「有差事就亮叹号」。
      ★ WS-FND-294:**同一个玩家**断线 / 重连中不再变回 `null`(旧进度留到握手的 `npcQuests` 帧整表替换它),见 `onWelcome` 与 `onState` 的说明。 */
   let npcQuestProgress: NpcQuestProgress | null = null;
+  /* ★ WS-FND-311(G27):主线进度视图(`session.onMainline` → 这里 → 逐帧 `planMainlineHud` → `mainlineLine.update`)。
+     `null` = 还没收到过好帧(握手到第一帧之间 / 房间实现没有读口)⇒ 主线那一行不显示,不猜「第 1 步」。
+     同一个玩家重连时旧视图留到握手的 `mainline` 帧整份替换它(服务端握手后第一帧一定有)。 */
+  let mainlineView: MainlineWire | null = null;
   /**
    * ★ WS-FND-167:最近一条 `onState` 的 **detail**(状态本身的具名原因)。
    *
@@ -486,6 +494,9 @@ function main(): void {
         /* ★ WS-FND-284(G19-⑨):居民固定差事的逐玩家进度到了(整表替换)⇒ 记下,boot 逐帧经 `setNpcQuestOfferSource` 读它折叠头顶的叹号 / 问号。
            漏掉这一行:进度永远到不了头顶,叹号照旧恒亮(完成后、材料不够时都亮)。 */
         onNpcQuests: (progress) => { npcQuestProgress = progress; },
+        /* ★ WS-FND-311(G27):主线进度视图到了(整份替换)⇒ 记下,逐帧经 `planMainlineHud` 画成 HUD 上的一行字。
+           漏掉这一行:服务端的主线进度永远到不了屏幕,玩家看不到「现在该做什么」。 */
+        onMainline: (view) => { mainlineView = view; },
         /* ★ WS-FND-254:服务端昼夜钟点到了(握手后第一帧 `first=true`,之后约 5Hz)⇒ 原样交给 boot 的服务端钟。
            漏掉这一行:服务端的钟点永远到不了屏幕,天色仍由本地占位钟走,与服务端夜行怪出没的时段对不上
            (屏幕上是白天、怪却按夜里刷)。`first` 不能丢:boot 靠它在断线重连后的第一帧直接对齐,而不是慢慢追。 */
@@ -884,6 +895,13 @@ function main(): void {
   /* ★ WS-FND-284(G19-⑨):固定差事的叹号 / 问号。进度帧没到(`npcQuestProgress === null`)⇒ 纯函数回落到「有差事就亮叹号」;
      「材料够」用与悬赏同一份背包明细(`haveDetail`),每次现读,所以背包变了问号同帧跟着变。 */
   handle.setNpcQuestOfferSource((n) => staticQuestOffer(npcQuestProgress, n, (id) => haveDetail[String(id)] ?? 0));
+  /* ★ WS-FND-311(G27):主线指引那一行。键盘与触屏都挂(文案按 `coarsePointer` 选表,见逐帧的 `planMainlineHud`);整层 `pointer-events:none`,
+     不进 `pointerConsumedByUi`(它不吃任何触点,摇杆 / 按钮条 / 圆钮列的命中判定不受影响)。
+     ⚠️ 位置是契约:必须在 WS-FND-296 / 305(`const alchemyPanel = createAlchemyPanel({` → `if (coarsePointer) bountyPanel.mount(root);`)与
+     WS-FND-307(`const touchActions = createTouchActions({` → `handle.setBountyFactsSource(`)摘取的两段**之外**:
+     那两个套件把真源码摘出来在假环境里执行,段里多出 `createMainlineLine` 就是 `is not defined`(307 曾因此从 11/11 掉到 3/11)。 */
+  const mainlineLine = createMainlineLine();
+  mainlineLine.mount(root);
 
   /**
    * ★ WS-FND-166:**UI 与摇杆 / 攻击的互斥** —— 先判 UI,再判摇杆。
@@ -1076,6 +1094,9 @@ function main(): void {
       }, nowMs());
       touchActions.update();
       alchemyPanel.update();
+      /* ★ WS-FND-311(G27):主线指引。`mainlineView === null`(帧没到 / 房间没有读口)⇒ 传 `null` 让那一行整张隐藏,不猜「第 1 步」;
+         触屏设备用按钮名文案,键盘设备用键位文案(与 `toastActionOf(…, coarsePointer)` 同一个判据)。`update` 内部文字没变就不碰 DOM。 */
+      mainlineLine.update(mainlineView === null ? null : planMainlineHud(mainlineView, { touch: coarsePointer }));
       /* ★ WS-FND-269:悬赏板轮询。连上了才问、没有板(设计图 / 空世界)就停;节拍与边界在 `bountyPollDue`(有判据)。 */
       if (bountyAvailable && bountyPollDue(lastBountyPollMs, nowMs(), st === 'live')) {
         lastBountyPollMs = nowMs();
@@ -1591,6 +1612,7 @@ function main(): void {
     touchActions.dispose();
     alchemyPanel.dispose();
     bountyPanel.dispose();
+    mainlineLine.dispose();
     detachGestures();
     /* ★ WS-FND-167:镜像面板的 DOM 也归零(节点与引用都不留)。 */
     a11y.dispose();

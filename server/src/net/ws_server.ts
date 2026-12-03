@@ -599,6 +599,8 @@ export type WsConn = {
   bossSig: string;
   /** ★ WS-FND-284:上次下发的居民差事进度指纹;握手时是空串(不是 `'{}'`)⇒ 首帧必发,哪怕是空表 —— 客户端靠第一帧从「帧未到(保持现状)」切到「按进度亮」。 */
   npcQuestsSig: string;
+  /** ★ WS-FND-311(G27):上次下发的主线进度指纹;握手时是空串 ⇒ 首帧必发(第 1 步的新玩家也发),之后只在内容变了才发。 */
+  mainlineSig: string;
   /** 最近一次发给这个连接的 NPC 帧(字节);更新帧只在内容变了才发(WS-FND-222)。 */
   npcSeen: Uint8Array | null;
   /**
@@ -795,6 +797,13 @@ export type WsRoomLike = {
   groundItemsOf?(userId: string): { itemId: number; count: number; x: number; y: number }[] | null;
   /** ★ WS-FND-284(G19-⑨):某玩家对每位带固定差事的居民的差事状态(可选)—— 见 `RoomRuntime.npcQuestsOf`;缺它就不下发 `{t:'npcQuests'}`(客户端保持「有差事就亮叹号」)。 */
   npcQuestsOf?(userId: string): Record<string, 'available' | 'accepted' | 'completed'> | null;
+  /**
+   * ★ WS-FND-311(G27):某玩家的主线进度视图(可选)—— 见 `RoomRuntime.mainlineOf`;缺它(或返回 `null`)就不下发 `{t:'mainline'}`,
+   * 客户端 HUD 不画主线那一行。
+   * 返回形状是**结构类型**,字段与 `server/src/quests/mainline.ts#MainlineView` 逐字一致(`step` / `stepId` / `done` / `progress`)——
+   * 刻意不 import 那个模块:`net/` 不为一个只读视图新增对 `quests/` 的依赖边(与 `client/src/ui/mainline_hud.ts#MainlineHudView` 同一手法)。
+   */
+  mainlineOf?(userId: string): { readonly step: number; readonly stepId: string; readonly done: boolean; readonly progress: number } | null;
   /** ★ WS-FND-230:在场 Boss 的站位(可选)—— 见 `RoomRuntime.bossPlacesOf`;缺它就不下发 Boss 位置。 */
   bossPlacesOf?(userId: string): { bossId: string; x: number; y: number }[] | null;
   /** ★ WS-FND-238:读走某位玩家的待读话(可选,读走即清)—— 见 `RoomRuntime.takeNoticesOf`;缺它就不下发 `{t:'notice'}`。 */
@@ -981,6 +990,8 @@ export type WsServerHandle = {
   bossFramesSent(): number;
   /** ★ WS-FND-284:累计下发了多少帧 `{t:'npcQuests'}`(居民差事进度;计数恒为 0 的话「内容不变不重发」会恒真)。 */
   npcQuestsFramesSent(): number;
+  /** ★ WS-FND-311:累计下发了多少帧 `{t:'mainline'}`(主线进度;计数恒为 0 的话「内容不变不重发」会恒真)。 */
+  mainlineFramesSent(): number;
   /** ★ WS-FND-238:累计下发了多少帧 `{t:'notice'}`(给玩家读的一句话;计数恒为 0 的话「读走即清、不重复下发」会恒真)。 */
   noticeFramesSent(): number;
   /** ★ WS-FND-254:累计下发了多少帧 `{t:'clock'}`(世界钟点;计数恒为 0 的话「读口缺席 ⇒ 不推帧」会恒真)。 */
@@ -1292,6 +1303,8 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
   let bossFramesSent = 0;
   /** ★ WS-FND-284:居民差事进度帧(`{t:'npcQuests'}`)累计发了几次(计数恒为 0 的话「内容不变不重发」会恒真)。 */
   let npcQuestsFramesSent = 0;
+  /** ★ WS-FND-311:主线进度帧(`{t:'mainline'}`)累计发了几次(计数恒为 0 的话「内容不变不重发」会恒真)。 */
+  let mainlineFramesSent = 0;
   let noticeFramesSent = 0;
   /** ★ WS-FND-254:世界钟点帧(`{t:'clock'}`)累计发了几次。 */
   let clockFramesSent = 0;
@@ -1744,6 +1757,33 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     return true;
   };
 
+  /* ★ WS-FND-311(G27):主线进度的**逐玩家**下行 —— 服务端状态机(`quests/mainline_wiring.ts`)一直在记账,
+   * 但此前没有任何帧把「现在到第几步」送到客户端,`client/src/ui/mainline_hud.ts` 因此没有数据可画。
+   * 形状:`{t:'mainline', s:{step, stepId, done, progress}}`,四个字段与 `MainlineView` 逐字一致:
+   * `step` 1..6(全通时停在 6)、`stepId` 步骤 id、`done` 六步全通、`progress` 0..1。实测整帧 72~92 字节(第 1 步 75、第 6 步 72、第 2 步 92:`progress` 是 1/6 的长小数),步骤变化时才再发。
+   * 只拷这四个字段进线上帧(读口多带的字段不外泄,线格式不随服务端内部视图漂移)。
+   * 握手时指纹是空串 ⇒ **首帧必发**(第 1 步的新玩家也发)—— 客户端靠第一帧从「没有主线数据(HUD 不画那一行)」切到「按进度画」。
+   * 推送点与背包 / 居民差事同三处(握手、动作回执后、200ms 门);读口缺席 / 返回 null / 抛错 ⇒ 一帧都不发(抛错只记日志、不冲垮后面的帧)。 */
+  const pushMainline = (c: WsConn): boolean => {
+    const read = opts.room.mainlineOf;
+    if (typeof read !== 'function' || c.userId === null) return false;
+    let view: ReturnType<NonNullable<WsRoomLike['mainlineOf']>>;
+    try {
+      view = read.call(opts.room, c.userId);
+    } catch (e) {
+      log('action', `mainlineOf 抛错(本次不下发主线进度):${(e as Error).message}`);
+      return false;
+    }
+    if (view === null) return false;
+    const s = { step: view.step, stepId: view.stepId, done: view.done, progress: view.progress };
+    const sig = JSON.stringify(s);
+    if (sig === c.mainlineSig) return false;
+    c.mainlineSig = sig;
+    sendJson(c, { t: 'mainline', s });
+    mainlineFramesSent += 1;
+    return true;
+  };
+
   /* ★ WS-FND-238(G10):给玩家读的一句话下行 —— Boss 击败结算等把句子排进世界侧的待读队列,这里读走并下发。
    * 形状:`{t:'notice', lines:['…', …]}`,按先后排的整批句子。与地面 / Boss 站位帧不同,这是**事件队列**不是整表快照:
    * 话只说一次,所以不靠指纹去重,而是读走即清(房间读口 `takeNoticesOf` 清队列),没有话就一帧都不发。
@@ -1848,7 +1888,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       /* ★ WS-FND-161:握手成功才进广播集(`onHello` 置 true);背压计数从 0 起。 */
       /* ★ WS-FND-161:握手成功才进广播集(`onHello` 置 true);背压计数从 0 起。
          ★ WS-FND-182:地形基线与待发队列也从空起 ⇒ 握手后是**全量**地形。 */
-      inRoom: false, writeStalls: 0, terrainKnown: {}, terrainPending: [], inventorySig: '', groundSig: '[]', bossSig: '[]', npcQuestsSig: '', npcSeen: null,
+      inRoom: false, writeStalls: 0, terrainKnown: {}, terrainPending: [], inventorySig: '', groundSig: '[]', bossSig: '[]', mainlineSig: '', npcQuestsSig: '', npcSeen: null,
     };
     conns.add(conn);
     log('conn', `upgrade ok,conns=${conns.size}${conn.urlUserId ? `,urlUserId=${conn.urlUserId}` : ''}`);
@@ -2195,6 +2235,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     pushNpcFrame(c);
     pushInventory(c);
     pushNpcQuests(c);
+    pushMainline(c);
     pushGround(c);
     pushBoss(c);
     /* ★ WS-FND-254:世界钟点也在握手时推一次 ⇒ 重连后的第一帧天色立刻对(不必等下一个 200ms 时间门)。 */
@@ -2319,6 +2360,7 @@ function onAction(c: WsConn, msg: { action?: unknown }): void {
   sendJson(c, { t: 'actionResult', action, ...(out as Record<string, unknown>) });
   pushInventory(c);
   pushNpcQuests(c);
+  pushMainline(c);
   pushGround(c);
   pushBoss(c);
   try {
@@ -2473,6 +2515,7 @@ function onMove(c: WsConn, msg: {
         pushTerrain(c, TERRAIN_FRAMES_PER_WINDOW);
         pushInventory(c);
         pushNpcQuests(c);
+        pushMainline(c);
         pushGround(c);
         pushBoss(c);
         pushNotice(c);
@@ -2533,6 +2576,7 @@ function onMove(c: WsConn, msg: {
     groundFramesSent: (): number => groundFramesSent,
     bossFramesSent: (): number => bossFramesSent,
     npcQuestsFramesSent: (): number => npcQuestsFramesSent,
+    mainlineFramesSent: (): number => mainlineFramesSent,
     noticeFramesSent: (): number => noticeFramesSent,
     clockFramesSent: (): number => clockFramesSent,
     lastUplink: (): Uint8Array | null => lastUplink,

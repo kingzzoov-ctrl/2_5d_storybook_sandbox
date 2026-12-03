@@ -1,0 +1,88 @@
+/**
+ * 主线 HUD 的那一行字(WS-FND-311,G27 客户端半边):把 `planMainlineHud` 算出的一行话画到屏幕上。
+ *
+ * 文案是纯函数的事(`mainline_hud.ts`,键盘 / 触屏两张表);本文件只管 DOM:建一张小卡片、改文字、隐藏。
+ * 数据从哪来:服务端 `{t:'mainline'}` 下行帧 → `net/session.ts#onMainline` → `main.ts` 逐帧 `update(plan)`。
+ * `update(null)` = 还没收到过主线帧(或房间没有读口)⇒ 整张卡片不显示,不画一行「第 1 步」之类的猜测。
+ *
+ * ## 位置为什么在这里(版面数字都来自已有元素,不是量出来的)
+ *
+ * - 顶栏(触屏按钮条)在右上 `8..52px`;窄屏(≤640px)的血条卡 / 目标卡在 `top:62px`、实测高 74px ⇒ 底边 136px(`client/index.html`、WS-FND-226);
+ *   所以这一行放在 `top:144px`(与窄屏合成面板顶边 144px 同一个数)。宽屏血条卡 `top:10px` 底边约 84px,同一位置更宽松。
+ * - `pointer-events:none`:整层与卡片都不吃指针 ⇒ 摇杆起手、按钮条、圆钮列的命中判定一个字节都不受影响,`main.ts#pointerConsumedByUi` 不需要认识它。
+ * - `z-index:19`:比 HUD 根(20)和各面板层(22)都低 ⇒ 合成 / 炼金 / 悬赏面板打开时盖住它,而不是它盖住面板。
+ * - 字号 12px、行高 16px、最多三行(`max-height:48px` 裁掉多余):触屏最长一行文案 53 个汉字,390 宽下约两行。
+ *
+ * ⚠️ 诚实边界:以上是读版面常量推出来的布局,**没有真浏览器画面**;炼金面板的飘字条(`top:140px`,3.5 秒一闪)与本行有几像素重叠窗口,
+ * 飘字条在更高的层(22)所以是它盖住本行,不是反过来。需要真浏览器取证确认。
+ */
+
+import type { MainlineHudPlan } from './mainline_hud.ts';
+
+const S_LAYER = 'position:fixed;inset:0;pointer-events:none;z-index:19;'
+  + "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans-serif;color:#fff8ec;";
+const S_CARD = 'position:absolute;left:calc(8px + env(safe-area-inset-left,0px));'
+  + 'top:calc(144px + env(safe-area-inset-top,0px));'
+  + 'max-width:calc(100vw - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));'
+  + 'max-height:48px;overflow:hidden;line-height:16px;font-size:12px;font-weight:700;'
+  + 'padding:4px 10px;border-radius:12px;background:rgba(62,39,35,.82);border:2px solid #f6d9a8;'
+  + 'box-shadow:0 2px 0 rgba(62,39,35,.5);display:none;pointer-events:none;';
+/** 六步全通后的边框色(与待办的米黄区分开;文字里还有 `✓` 兜底,不只靠颜色)。 */
+const C_DONE = '#a8e6a1';
+const C_TODO = '#f6d9a8';
+
+export interface MainlineLine {
+  /** 把卡片挂到容器里。幂等(重复调用不重复建 DOM)。 */
+  mount: (root: HTMLElement) => void;
+  /** 画一行;`null` ⇒ 隐藏。文字与完成态都没变时不碰 DOM。 */
+  update: (plan: MainlineHudPlan | null) => void;
+  /** 卸掉 DOM(`main()` 卸载链调用;之后可再 `mount`)。 */
+  dispose: () => void;
+}
+
+/** 构造**不碰 document**(node 里 import 必须不抛);DOM 只在 `mount` 里建。 */
+export function createMainlineLine(): MainlineLine {
+  let layer: HTMLElement | null = null;
+  let card: HTMLElement | null = null;
+  /** 上一次画下去的内容:`null` = 隐藏。 */
+  let shown: { text: string; done: boolean } | null = null;
+
+  return {
+    mount(root): void {
+      if (layer !== null) return;
+      const l = document.createElement('div');
+      l.style.cssText = S_LAYER;
+      l.id = 'mainline_layer';
+      const c = document.createElement('div');
+      c.style.cssText = S_CARD;
+      c.id = 'mainline_line';
+      c.setAttribute('role', 'status');
+      c.setAttribute('aria-label', '主线指引');
+      l.appendChild(c);
+      root.appendChild(l);
+      layer = l;
+      card = c;
+      shown = null;
+    },
+
+    update(plan): void {
+      if (card === null) return;
+      if (plan === null) {
+        if (shown !== null) { card.style.display = 'none'; shown = null; }
+        return;
+      }
+      if (shown !== null && shown.text === plan.text && shown.done === plan.done) return;
+      card.textContent = plan.text;
+      card.style.borderColor = plan.done ? C_DONE : C_TODO;
+      card.style.display = 'block';
+      shown = { text: plan.text, done: plan.done };
+    },
+
+    dispose(): void {
+      if (layer !== null && layer.parentNode !== null) layer.parentNode.removeChild(layer);
+      layer = null;
+      card = null;
+      shown = null;
+    },
+  };
+}

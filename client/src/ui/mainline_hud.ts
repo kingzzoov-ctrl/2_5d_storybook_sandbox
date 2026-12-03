@@ -27,6 +27,18 @@
  *
  * 线上 `stepId` 被污染 / `step` 越界(快照跨版本、老客户端读到新步号)时**必须有一行字**
  * ——空串在 HUD 上等于「这一行不存在」,而玩家**正**需要指引。判据 FND187-16。
+ *
+ * ## 键盘文案与触屏文案(WS-FND-311,G27)
+ *
+ * 上面那六行写的是**键位**(「按 5」「按 N」「按空格」),手机上没有键盘,照着读什么也做不了。
+ * 所以另有一张**触屏文案表**(`MAINLINE_HUD_TOUCH_ROWS` / `MAINLINE_HUD_TOUCH_DONE_TEXT`),`planMainlineHud(view, { touch: true })` 才用它;
+ * 不传第二参 ⇒ 仍是键盘文案(旧调用点与 FND187 的断言一字不动)。触屏文案里出现的按钮名都是屏幕上真实存在的标签,
+ * 出处逐项写在 `MAINLINE_HUD_TOUCH_ROWS` 上方,判据 WS-FND-311 会去源文件里核对它们还在;摇杆没有文字标签,所以只写「拖出摇杆」。
+ *
+ * ## 谁在用它
+ *
+ * 服务端经 `{t:'mainline'}` 下行帧(`ws_server.ts#pushMainline`)送来当前步,`client/src/net/session.ts` 解码成 `onMainline`,
+ * `main.ts` 逐帧把 `planMainlineHud(view, { touch: coarsePointer })` 的结果交给 `ui/mainline_line.ts` 画成一行字。
  */
 
 /** 一步的文案行。 */
@@ -98,6 +110,61 @@ export const MAINLINE_HUD_ROWS: readonly MainlineHudRow[] = [
 export const MAINLINE_HUD_DONE_TEXT =
   '主线六步全通:采 → 造 → 建 → 打 → 打疼 Boss 都做到了,接下来去炼金台试试 AI 万物炼金';
 
+/**
+ * ★ WS-FND-311(G27):**触屏文案表**(顺序 / `stepId` / `order` 与 `MAINLINE_HUD_ROWS` 逐行对应;`planMainlineHud(view, { touch: true })` 才用它)。
+ *
+ * 文案里出现的每个按钮名都是屏幕上真实存在的标签(判据 WS-FND-311 会去源文件里核对它们还在,改名即红):
+ * ```text
+ * 「采集」  client/src/ui/game_hud.ts          `{ key: 'e', text: '采集', bottom: 116 }`   右侧圆钮列
+ * 「合成」  client/src/ui/touch_actions.ts     `mk(btnCss(76, 180), layer, '合成')`          右侧圆钮列(点开面板,点一行造一件)
+ * 「放置」  client/src/ui/touch_actions.ts     `mk(btnCss(76, 116), layer, '放置')`          右侧圆钮列(放在面前那格)
+ * 「攻」    client/src/ui/touch_bar.ts         `{ id: 'attack', label: '攻', … }`            右上角按钮条
+ * 「炼」    client/src/ui/alchemy_panel.ts     `el(S_ENTRY, '炼')`                          右侧入口钮(只在触屏挂)
+ * ```
+ * 两处**没有文字标签**的操作只写动作、不编按钮名:走路(浮动摇杆落在手指底下,没有固定的钮)与选方块(底部快捷栏的格子是图标,不是文字钮)。
+ *
+ * 与键盘表的区别:不写「站到工作台旁」,也不写任何键名。
+ * 「不写工作台」的依据只有读码:`server/src/net/actions/craft.ts` 里除了 `station === 505` 的「已解锁高级锻造」闸(判的是玩家解锁状态,不是站位),
+ * 没有任何按站位 / 距离判工作台的代码,201 的 `station` 是 502(内容表元数据)。**没有真浏览器的站位对照**:G27 那次 `CRAFT ok`
+ * 的读数没有记玩家当时站在哪,所以这里不断言「站在营地外也能合成」,只是不替服务端编一个它没有的前置。
+ */
+export const MAINLINE_HUD_TOUCH_ROWS: readonly MainlineHudRow[] = [
+  {
+    stepId: 'gather',
+    order: 1,
+    hint: '采集:走到树 / 矿脉 / 灌木前,点右侧「采集」钮,拿到 1 份自然材料',
+  },
+  {
+    stepId: 'craft',
+    order: 2,
+    hint: '合成:点右侧「合成」钮,在面板里点一件工具来造,例:暖松石刃斧',
+  },
+  {
+    stepId: 'place',
+    order: 3,
+    hint: '建造:点底部快捷栏选中一块,再点右侧「放置」钮,放在面前那格',
+  },
+  {
+    stepId: 'travel',
+    order: 4,
+    hint: '出发:按住屏幕拖出摇杆走路,走出中央营地,进入另一个区(草原 / 竹林 ...)',
+  },
+  {
+    stepId: 'hunt',
+    order: 5,
+    hint: '狩猎:走近野猪 / 野狼,点右上角「攻」钮,击杀 1 只野生动物',
+  },
+  {
+    stepId: 'boss',
+    order: 6,
+    hint: '变强:在 Boss 房点右上角「攻」钮,把 1 只 Boss 打到半血以下(≤ 50%)',
+  },
+];
+
+/** 触屏版收尾文案(**必须与触屏六行都不同**;「炼」钮是触屏上 AI 万物炼金的入口,键盘版说的「炼金台」在手机上没有对应物)。 */
+export const MAINLINE_HUD_TOUCH_DONE_TEXT =
+  '主线六步全通:采造建打都做到了,接下来点右侧「炼」钮试试 AI 万物炼金';
+
 /** 未完成行的行首标记(`□` = 待办)。 */
 export const MAINLINE_HUD_TODO_MARK = '□';
 /** 全通行首标记(`✓` = 那个勾)。 */
@@ -128,12 +195,18 @@ function normalizeView(view: MainlineHudView | null | undefined): { step: number
   return { step, stepId, done: raw.done === true };
 }
 
-/** 取那一步的文案:先按 `stepId` 认,`stepId` 不认识再按步号认,都认不出 ⇒ 第 1 步。 */
-function rowFor(stepId: string, step: number): MainlineHudRow {
-  const byId = MAINLINE_HUD_ROWS.find((r) => r.stepId === stepId);
+/** 取那一步的文案:先按 `stepId` 认,`stepId` 不认识再按步号认,都认不出 ⇒ 第 1 步。`rows` 是键盘表或触屏表(两张表逐行对应)。 */
+function rowFor(rows: readonly MainlineHudRow[], stepId: string, step: number): MainlineHudRow {
+  const byId = rows.find((r) => r.stepId === stepId);
   if (byId !== undefined) return byId;
-  const byOrder = MAINLINE_HUD_ROWS[step - 1];
-  return byOrder ?? MAINLINE_HUD_ROWS[0];
+  const byOrder = rows[step - 1];
+  return byOrder ?? rows[0];
+}
+
+/** `planMainlineHud` 的可选第二参。 */
+export interface MainlineHudOptions {
+  /** `true` ⇒ 用触屏文案表(按钮名);缺省 / `false` ⇒ 键盘文案表(键位名),与 WS-FND-311 之前逐字一致。 */
+  readonly touch?: boolean;
 }
 
 /**
@@ -142,16 +215,23 @@ function rowFor(stepId: string, step: number): MainlineHudRow {
  * 语义:
  *   · 每一步一句**不同**的指引,句首是 `□ 主线 n/6`;
  *   · `done === true` ⇒ 换成收尾文案(`✓` 开头),`done` 照实回 `true`;
- *   · 未知 `stepId` / 越界 `step` / `null` ⇒ 退到第 1 步文案,**不抛**,`done` 仍照实判。
+ *   · 未知 `stepId` / 越界 `step` / `null` ⇒ 退到第 1 步文案,**不抛**,`done` 仍照实判;
+ *   · ★ WS-FND-311:`options.touch === true` ⇒ 六步与收尾都换成触屏文案(按钮名),其余语义(句首标记、兜底、`done`)与键盘版一致;
+ *     不传第二参 ⇒ 键盘文案,旧调用点与 FND187 的断言一字不动。
  */
-export function planMainlineHud(view: MainlineHudView | null | undefined): MainlineHudPlan {
+export function planMainlineHud(
+  view: MainlineHudView | null | undefined,
+  options?: MainlineHudOptions,
+): MainlineHudPlan {
+  const touch = options?.touch === true;
+  const rows = touch ? MAINLINE_HUD_TOUCH_ROWS : MAINLINE_HUD_ROWS;
   const safe = normalizeView(view);
   if (safe.done) {
-    return { text: `${MAINLINE_HUD_DONE_MARK} ${MAINLINE_HUD_DONE_TEXT}`, done: true };
+    return { text: `${MAINLINE_HUD_DONE_MARK} ${touch ? MAINLINE_HUD_TOUCH_DONE_TEXT : MAINLINE_HUD_DONE_TEXT}`, done: true };
   }
-  const row = rowFor(safe.stepId, safe.step);
+  const row = rowFor(rows, safe.stepId, safe.step);
   return {
-    text: `${MAINLINE_HUD_TODO_MARK} 主线 ${row.order}/${MAINLINE_HUD_ROWS.length} ${row.hint}`,
+    text: `${MAINLINE_HUD_TODO_MARK} 主线 ${row.order}/${rows.length} ${row.hint}`,
     done: false,
   };
 }

@@ -48,6 +48,8 @@ import { parseGroundFrame, type GroundItemWire } from '../stage/ground_items.ts'
 /* ★ WS-FND-231:Boss 站位下行帧的解码(纯函数在 `stage/`,有判据)。 */
 import { parseBossFrame, type BossPlaceWire } from '../stage/boss_places.ts';
 import { parseNpcQuestsFrame, type NpcQuestProgress } from '../stage/npc_quest_progress.ts';
+/* ★ WS-FND-311(G27):主线进度下行帧的解码(纯函数在 `net/mainline_feedback.ts`,有判据)。 */
+import { parseMainlineFrame, type MainlineWire } from './mainline_feedback.ts';
 /* ★ WS-FND-235:攻击回执下行帧的解码(纯函数在 `net/attack_feedback.ts`,有判据)。 */
 import { parseAttackResultFrame, type AttackResultWire } from './attack_feedback.ts';
 /* ★ WS-FND-239:提示下行帧(服务端给玩家读的一句话)的解码(纯函数在 `net/notice_feedback.ts`,有判据)。 */
@@ -190,6 +192,12 @@ interface NpcQuestsFrame {
   s: unknown;
 }
 
+/** 主线进度下行(服务端 `t:'mainline'`,WS-FND-311):`s` 的形状由 `parseMainlineFrame` 校验,这里只声明判别式。 */
+interface MainlineFrame {
+  t: 'mainline';
+  s: unknown;
+}
+
 /** 攻击回执下行(服务端 `t:'attackResult'`,`ws_server.onAttack`,WS-FND-235):`report` 的形状由 `parseAttackResultFrame` 校验,这里只声明判别式。 */
 interface AttackResultFrame {
   t: 'attackResult';
@@ -210,7 +218,7 @@ interface ClockFrame {
 }
 
 /** 下行**文本**报文的几种形态 —— `t` 是判别式(修前只认前两种;现在还有背包、地面物品、Boss 站位、攻击回执、提示与世界钟点)。 */
-type DownlinkText = WelcomeFrame | ActionResultFrame | RejectFrame | InventoryFrame | GroundFrame | BossAtFrame | NpcQuestsFrame | AttackResultFrame | NoticeFrame | ClockFrame;
+type DownlinkText = WelcomeFrame | ActionResultFrame | RejectFrame | InventoryFrame | GroundFrame | BossAtFrame | NpcQuestsFrame | MainlineFrame | AttackResultFrame | NoticeFrame | ClockFrame;
 
 /** 背包下行(服务端 `t:'inventory'`):物品 id → 件数,加总件数容量。内容变了才会发。 */
 export interface InventoryFrame {
@@ -310,6 +318,12 @@ export interface SessionEvents {
    * 或还没握手完成时这条帧不会来 ⇒ 上层保持「有差事就亮叹号」。
    */
   onNpcQuests?: (progress: NpcQuestProgress) => void;
+  /**
+   * ★ WS-FND-311(G27):主线进度视图到了(`{t:'mainline'}`;握手后第一帧一定有,之后内容变了才来)。
+   * 整份替换,不合并。坏帧(`step` / `stepId` / `done` / `progress` 任一项类型或范围不对)不进这里
+   * (走 `onDrop` + `lastMainlineError`),旧视图保持原样。房间实现没有读口(测试桩)或读口返回 `null` 时这条帧不会来 ⇒ 上层不画主线那一行。
+   */
+  onMainline?: (view: MainlineWire) => void;
   /**
    * ★ WS-FND-235(G10):攻击回执到了(每次 `attack` 一帧;`report` 为 `null` = 没走到世界,冷却 / 没目标)。
    * 伤害数字仍只认快照里血量的下降;这里给的是快照看不到的那一半 —— 为什么没打出去(够不着 / 被拒)。
@@ -457,6 +471,10 @@ export interface SessionHandle {
   readonly npcQuestsFrames: number;
   /** ★ WS-FND-284:最近一次居民差事进度帧解码失败的原因(`null` = 没失败过 / 后来又收到了好帧)。 */
   readonly lastNpcQuestsError: string | null;
+  /** ★ WS-FND-311:已落地的**主线进度帧**数(`{t:'mainline'}`;单调;坏帧不计)。 */
+  readonly mainlineFrames: number;
+  /** ★ WS-FND-311:最近一次主线进度帧解码失败的原因(`null` = 没失败过 / 后来又收到了好帧)。 */
+  readonly lastMainlineError: string | null;
   /** ★ WS-FND-254:已落地的**世界钟点帧**数(单调;坏帧不计;重连不清零)。 */
   readonly clockFrames: number;
   /**
@@ -844,6 +862,9 @@ export function createSession(opts: SessionOptions): SessionHandle {
   /* ★ WS-FND-284:居民差事进度通道的两个读数(见 `SessionHandle.npcQuestsFrames` / `lastNpcQuestsError`)。 */
   let npcQuestsFrames = 0;
   let lastNpcQuestsError: string | null = null;
+  /* ★ WS-FND-311:主线进度通道的两个读数(见 `SessionHandle.mainlineFrames` / `lastMainlineError`)。 */
+  let mainlineFrames = 0;
+  let lastMainlineError: string | null = null;
   /* ★ WS-FND-254:世界钟点通道。`clockFirstPending` = 这条连接还没收到过好钟点帧 ⇒ 下一个好帧带 `first=true`
      (每次握手完成都重新置位:断线期间客户端只能自己外推,重连后的第一帧必须直接对齐)。 */
   let clockFrames = 0;
@@ -957,6 +978,23 @@ export function createSession(opts: SessionOptions): SessionHandle {
     lastNpcQuestsError = null;
     npcQuestsFrames += 1;
     opts.events.onNpcQuests?.(progress);
+  };
+
+  /**
+   * ★ WS-FND-311(G27):落一帧**主线进度视图**(整份替换)。与居民差事帧同纪律:好帧 ⇒ 计数 + `onMainline`;
+   * 坏帧(`s` 不是对象、`step` / `stepId` / `done` / `progress` 任一项类型或范围不对)⇒ `lastMainlineError` + `onDrop`,
+   * **不抛**、不动旧视图、不把连接判死,坏帧不计数。
+   */
+  const applyMainlineFrame = (raw: unknown): void => {
+    const view = parseMainlineFrame(raw);
+    if (view === null) {
+      lastMainlineError = '主线进度帧形状不对(整帧丢弃,旧视图保持原样)';
+      opts.events.onDrop?.(`主线进度帧解码失败:${lastMainlineError}`);
+      return;
+    }
+    lastMainlineError = null;
+    mainlineFrames += 1;
+    opts.events.onMainline?.(view);
   };
 
   /**
@@ -1245,6 +1283,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
             applyBossFrame(w);
           } else if (w.t === 'npcQuests') {
             applyNpcQuestsFrame(w);
+          } else if (w.t === 'mainline') {
+            applyMainlineFrame(w);
           } else if (w.t === 'attackResult') {
             applyAttackResultFrame(w);
           } else if (w.t === 'notice') {
@@ -1375,6 +1415,9 @@ export function createSession(opts: SessionOptions): SessionHandle {
     get lastBossError() { return lastBossError; },
     get npcQuestsFrames() { return npcQuestsFrames; },
     get lastNpcQuestsError() { return lastNpcQuestsError; },
+    /* ★ WS-FND-311:主线进度通道的两个读数(只数好帧)。 */
+    get mainlineFrames() { return mainlineFrames; },
+    get lastMainlineError() { return lastMainlineError; },
     /* ★ WS-FND-254:世界钟点通道的读数(只数好帧)。 */
     get clockFrames() { return clockFrames; },
     get state() { return state; },
