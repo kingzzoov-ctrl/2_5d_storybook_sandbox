@@ -224,5 +224,13 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
      ★ 第五轮 P1:它是嵌套对象,而 `EffectRecord` 现在**自己就允许嵌套**
      ⇒ 不需要 `as unknown as`(修前那一句就是「契约说标量、实现塞对象」的绕过)。 */
   const effect: EffectRecord = { itemId, produced: made, consumed: match.consumed };
+  /* ★ G27:成功点 —— 材料已扣、产物已入包(上面两道失败分支都在它之前 return 了)。
+     把「该玩家合成出了 `itemId`」推给世界,由主线状态机按内容表判算不算第 2 步(工具类才算)。
+     `itemId` 是已过内容表与配方校验的**真产出物**,不是配方表里的材料。
+     背包账在房间、模拟层看不见合成,所以只能在这里推;宿主没有这个方法(老世界源)⇒ 跳过,
+     与接线前逐位相同。修前没有任何调用点 ⇒ 线上合成再多斧头,主线也停在第 2 步「合成」。 */
+  if (ctx.host !== null && typeof ctx.host.noteCraftSuccess === 'function') {
+    ctx.host.noteCraftSuccess(ctx.actorId, itemId);
+  }
   return { ok: true, kind: 'OK', effect };
 };

@@ -530,10 +530,12 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
   /* ★ w97:**主线订阅**。`world_sim` 在六个成功点(采集/合成/放置/换区/击杀/Boss)把事件发到
      自己的 `bus` 上,这里把状态机挂上去 —— 不挂的话 `applyEvent` 永远不被调用,
      主线会**静静停在第一步**(没有任何报错,玩家也看不出)。
-     ⚠️ 已知缺口:`WorldSim.rebuildWorld()` 会 `new EventBus()`(换代),
-     那一刻订阅会随之消失 ⇒ 重置/读档之后主线不再推进。补齐的做法是在 `rebuildWorld`
-     里重新 `attachMainline(this.bus)` —— 那需要 `world_sim` 反向持有订阅器,属下一刀。 */
-  attachMainline(sim.bus);
+     ★ G27:`WorldSim.rebuildWorld()` 不再 `new EventBus()`,而是 `bus.reset()`(只清队列 / 日志 / 统计,
+     **不清订阅**)⇒ 这里挂的订阅跨重置 / 读档存活,账本(订阅器闭包里的 `Map`)也不会被清,
+     所以这一处只挂一次就够,不需要在换代时重挂(重挂会新建一份账本、清掉玩家已有进度)。
+     返回值**不再丢弃**:账本在它的闭包里,交给世界(`attachMainlineView`)之后,房间才能经
+     `mainlineOf` 把某玩家的进度读出来给 HUD。 */
+  sim.attachMainlineView(attachMainline(sim.bus));
   /* ★ WS-FND-222:主世界的居民会走动 —— 快脑内核(`npc/npc_live.ts`)接在世界的五个读口上,
      由 `tick()` 每快帧喂一次(内部量化成 8Hz);位置经 `npcWirePositions()` 进下行与对话判距。
      只接主世界:设计图 / 空世界的居民仍是静态表(判据 FND222-4 钉着)。

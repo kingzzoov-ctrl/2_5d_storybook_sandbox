@@ -1226,7 +1226,9 @@ export interface WorldSaveHost {
    */
   materials(): {
     blockAt(x: number, y: number): number;
-    placeBlock(x: number, y: number, objId: number): { ok: true } | { ok: false; reason: string };
+    /* ★ G27:`actorId` 可选 —— 与 `MaterialApi.placeBlock` 同形。动作层给了它,世界才发主线第 3 步的事件;
+       不给 ⇒ 与接线前逐位相同(只实现三参的旧世界源 / 夹具仍满足本声明)。 */
+    placeBlock(x: number, y: number, objId: number, actorId?: string): { ok: true } | { ok: false; reason: string };
     breakBlock(
       x: number, y: number, actorId?: string,
     ): { ok: true; objId: number; gatherMul?: number } | { ok: false; reason: string };
@@ -1599,6 +1601,22 @@ export interface WorldSaveHost {
    * 缺这个读口 ⇒ 不下发 `{t:'notice'}`(如实「读不了」,不是「没有话」)。
    */
   drainNotices?(playerId: string): string[];
+
+  /**
+   * ★ G27:房间把「该玩家合成出了 `itemId`」这条事实推给世界(= `WorldSim.noteCraftSuccess`),世界转发到事件总线,
+   * 由主线状态机判「算不算第 2 步」。背包账在房间、模拟层看不见,所以这一条只能由动作层在合成成功点推。
+   * 可选:老世界源没有它 ⇒ 动作层跳过(与接线前逐位相同),不假装推过。
+   */
+  noteCraftSuccess?(userId: string, itemId: number): void;
+
+  /**
+   * ★ G27:某玩家的主线进度(= `WorldSim.mainlineOf`,账本在装配层挂的订阅器闭包里),给运输层下发主线 HUD 用。
+   * 形状与 `quests/mainline.ts` 的 `MainlineView` 逐字段相同,这里**再写一遍**是刻意的 —— 与 `materials()` 同一取舍:
+   * 本接口只描述形状、不 import 具体层(`net → quests` 不在模块边表里)。两侧若分叉,`createHost()` 里那句 `return sim`
+   * 会**编译期**报错。`stepId` 在这里放宽成 `string`(`MainlineStepId` 是它的子集,赋值方向安全)。
+   * 没挂账本(没经 `createHost` 装配的手搓世界源,或被 `attachMainlineView(null)` 摘掉;经 `createHost` 造的世界含设计图 / 空世界都会挂)⇒ `null`(如实「读不了」,不编造「第 1 步」)。缺这个读口 ⇒ 不下发主线帧。
+   */
+  mainlineOf?(userId: string): { readonly step: number; readonly stepId: string; readonly done: boolean; readonly progress: number } | null;
 
   /**
    * ★ WS-FND-254:世界钟点(0..24,带小数)= `WorldSim.hourOfDay()`,给运输层下发 `{t:'clock'}` 用。
@@ -5126,6 +5144,24 @@ export class RoomRuntime {
   npcQuestsOf(userId: string): Record<string, QuestStatus> | null {
     if (!this.members.has(userId)) return null;
     return npcQuestStatesOf(this.id, userId, activeNpcs());
+  }
+
+  /**
+   * ★ G27:这个玩家的主线进度(六步 HUD 的只读视图),给运输层下发主线帧用。
+   *
+   * - 不在成员表里 ⇒ `null`(不给外人看别人的进度);宿主没有读口 / 没挂账本 ⇒ `null`
+   *   (如实「读不了」,不是「第 1 步」:编造一个起点会让 HUD 在读不到时也画出 `□ 主线 1/6`)。
+   * - 只读:账本在装配层挂的订阅器闭包里(`quests/mainline_wiring.ts`),本方法既不写也不碰背包;
+   *   总线跨世界重置存活(`WorldSim.rebuildWorld`),所以重置 / 读档之后这里读到的仍是玩家已有进度。
+   * - 返回形状与 `quests/mainline.ts` 的 `MainlineView` 逐字段相同(`stepId` 放宽成 `string`),
+   *   不 import 它:`net → quests` 不在模块边表里(见 `WorldSaveHost.mainlineOf`)。
+   * - 账本**没有落库**:进程重启后所有玩家回到第 1 步(本方法的读数随之回到起点),见汇报「发现但没动」。
+   */
+  mainlineOf(userId: string): { readonly step: number; readonly stepId: string; readonly done: boolean; readonly progress: number } | null {
+    if (!this.members.has(userId)) return null;
+    const host = this.worldSaveHost;
+    if (host === null || typeof host.mainlineOf !== 'function') return null;
+    return host.mainlineOf(userId);
   }
 
   /**

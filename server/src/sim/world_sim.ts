@@ -314,6 +314,8 @@ import {
   placePayload,
   type MainlineBusPayload,
 } from '../quests/mainline_wiring.ts';
+/* ★ G27:主线 HUD 读口的返回类型(只当类型用;与上面同属 `quests/`,`sim → quests` 这条边本来就在)。 */
+import type { MainlineView } from '../quests/mainline.ts';
 import { MOB_CORPSE_FRAMES, MobHost, MOB_AI_RATE_HZ, BOSS_AI_RATE_HZ, MOB_AI_DT_SEC, BOSS_AI_DT_SEC, tickDueAtRate, type MobHostWorld, type MobTickResult } from '../mobs/host.ts';
 import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, warnHitsPlayer, BLIND_VIEW_MUL, type MobHitResult, type PendingStrike } from '../combat/vitals.ts';
 /* ★ D2(视线遮挡):纯函数模块(`server/src/world/vision.ts`)。
@@ -595,8 +597,8 @@ export interface MaterialApi {
    * 放一个块(玩家语义:判世界内 / 该格空 / 该格无实体)。
    *
    * `actorId` **可选**(★ WS-FND-189):给了才把「谁放下的」发到事件总线(主线第 3 步);
-   * 不传 ⇒ 形状与行为都与接线前逐位相同(旧世界源假件、`actions/material.ts` 的
-   * 三参写法都不受影响)。
+   * 不传 ⇒ 形状与行为都与接线前逐位相同(只实现三参的旧世界源假件不受影响);
+   * ★ G27:`actions/material.ts` 的 `PLACE_BLOCK` 现已传第四实参 `ctx.actorId`,线上放块会发事件。
    */
   placeBlock(
     x: number,
@@ -951,6 +953,16 @@ export interface NpcLiveHook {
 export interface BountyHook {
   readonly host: BountyHostPort;
   tick(): void;
+}
+
+/**
+ * 主线账本的只读挂钩(★ G27):`quests/mainline_wiring.ts#attachMainline` 的返回值
+ * (`MainlineWiring`)结构上满足它。与 `NpcLiveHook` / `BountyHook` 同一理由:编排层不反向依赖玩法层,
+ * 装配层(`index.ts`)造出来并 `attachMainlineView`。
+ * 只要读口一件事:账本在订阅器的闭包里,房间要把某玩家的进度下发给 HUD,只能问它。
+ */
+export interface MainlineViewHook {
+  mainlineOf(userId: string): MainlineView;
 }
 
 /** 一座祭坛(WS-FND-224):格坐标 + 它属于哪个群系(与 `BossDef.biome` 对得上才能召唤那个群系的 Boss)。 */
@@ -1363,6 +1375,8 @@ export class WorldSim {
   private npcLive: NpcLiveHook | null = null;
   /** 悬赏板(WS-FND-267):装配层挂上才有;没挂 = 这个世界没有悬赏板(设计图 / 空世界),动作层回 NOT_IMPLEMENTED。 */
   private bounty: BountyHook | null = null;
+  /** 主线账本读口(★ G27):装配层挂上才有;没挂 = 这个世界的主线进度读不了(`mainlineOf` 回 `null`,不编造「第 1 步」)。 */
+  private mainlineView: MainlineViewHook | null = null;
   /** 祭坛(WS-FND-224);空 = 这个世界没有祭坛。 */
   private readonly altarList: readonly AltarSite[];
   /** 野怪营地;`null` = 不用营地(全图均匀撒点,见 `WorldSimOptions.camps`)。 */
@@ -2266,10 +2280,10 @@ export class WorldSim {
    * 给了才发一条「谁放下的」到事件总线(主线第 3 步);**不给 ⇒ 形状与行为与
    * 接线前逐位相同**(旧世界源假件与旧调用点全部不受影响)。
    *
-   * ⚠️ 生产接线状态如实记:`actions/material.ts` 的 `PLACE_BLOCK` 今天调的是
-   * 三参形式(`ctx.actorId` 在那一层是现成的)⇒ 线上要等 `net/**` 补第四个实参。
-   * 对照:`breakBlock` 的 `actorId?` **早就有了**(WS-FND-77 为 `gatherMul` 加的),
-   * 所以**采集那一条线上是通的**,建造这一条还差一行。
+   * 生产接线状态(★ G27 已补):`actions/material.ts` 的 `PLACE_BLOCK` 现在传第四个实参
+   * `ctx.actorId` ⇒ 线上放下一个块就会发 `mainline_place`。修前那里调的是三参形式,
+   * 事件永远不发,主线停在第 3 步「建造」之前。
+   * 对照:`breakBlock` 的 `actorId?` 早就有了(WS-FND-77 为 `gatherMul` 加的),采集那一条一直是通的。
    */
   placeBlock(
     x: number,
@@ -2463,10 +2477,21 @@ export class WorldSim {
    * 房间推来的镜像),由**房间在合成成功后**调用。它只转发、不判定:
    * 「算不算主线第 2 步」由 `quests/mainline.ts` 按内容表的 `category === TOOL` 判。
    *
-   * ⚠️ 接线状态如实记:本方法今天**还没有生产调用点** —— `net/**` 不在本轮写域
-   * (房间/动作路由由另一条车道负责),所以线上要等那一处补一行
-   * `sim.noteCraftSuccess(ctx.actorId, itemId)`。判据里它是可调的、也是被断言的
-   * (见 `tests/WS-FND-189`),但「线上真的会调」这件事**尚未成立**。
+   * 生产接线状态(★ G27 已补):`actions/craft.ts` 的 `CRAFT` 在合成成功点(材料已扣、产物已入包之后;
+   * 缺料 / 产物收不下而退回的分支都在它之前 return)经 `WorldSaveHost.noteCraftSuccess` 调到这里,
+   * `itemId` 取回执里的真产出物。修前本方法没有生产调用点 ⇒ 线上合成再多斧头,主线也停在第 2 步「合成」。
+   *
+   * 炼金炉(`USE_ALCHEMY_FURNACE`)**不**推,理由三条:
+   * 1 状态机把第 2 步定义为「合成动作成功回执后喂」(`quests/mainline.ts`),且它的头注释把「合成」与「炼金」
+   *   并列成两件事,炼金炉的回执不是合成动作的回执;
+   * 2 `CRAFT` 不要求站位(只有 505 高级锻造台的配方要锻造解锁),玩家不进炼金室也能走完第 2 步 ⇒ 炼金不是断点;
+   * 3 炼金炉**发现 / 取回**路线出的奇物 id = `FORGED_ITEM_ID_BASE`(10_000_000)+ 配方哈希,而冻结内容表
+   *   最大 id 只有 754 ⇒ 它们不在内容表里,推了也会被状态机按「非工具」拒掉。
+   * ⚠️ 例外如实记:炼金炉的**模板路线**(`{ itemId }`)产物是内容表里的物品,且该路线没有类别限制,
+   *   理论上可以是工具。只在炼金室里用模板路线造出工具的玩家不会因此推进第 2 步(同一配方也能走 `CRAFT`,
+   *   505 配方除外:要先解锁高级锻造)。这是按理由 1 做的取舍,**没有**被判据验证为「无影响」,是否让模板路线也推
+   *   留给派工方裁。
+   * 判据见 `tests/WS-FND-189`(状态机侧)与 `tests/WS-FND-310`(生产调用点)。
    */
   noteCraftSuccess(userId: string, itemId: number): void {
     if (!Number.isInteger(itemId)) return;
@@ -5878,6 +5903,23 @@ export class WorldSim {
     this.bounty = hook;
   }
 
+  /**
+   * ★ G27:挂上主线账本的读口(装配层调;`null` = 摘掉)。
+   * 挂的是 `attachMainline(sim.bus)` 的返回值 —— 账本(`Map<userId, state>`)就在它的闭包里,
+   * 总线跨 `rebuildWorld` 存活(见那里的注释)⇒ 这个读口也不需要随世界换代重挂。
+   */
+  attachMainlineView(hook: MainlineViewHook | null): void {
+    this.mainlineView = hook;
+  }
+
+  /**
+   * `WorldSaveHost.mainlineOf` 的实现:某玩家的主线进度(HUD 只读视图)。
+   * 没挂读口(没经 `createHost` 装配的手搓世界,或被 `attachMainlineView(null)` 摘掉)⇒ `null` —— 如实「读不了」,不编造「第 1 步」。
+   */
+  mainlineOf(userId: string): MainlineView | null {
+    return this.mainlineView === null ? null : this.mainlineView.mainlineOf(userId);
+  }
+
   /** `WorldSaveHost.bountyBoardPort` 的实现:没有挂钩(设计图 / 空世界)⇒ `null`,动作层据此回 NOT_IMPLEMENTED。 */
   bountyBoardPort(): BountyHostPort | null {
     return this.bounty === null ? null : this.bounty.host;
@@ -8444,7 +8486,15 @@ export class WorldSim {
     this.spawner = new MobSpawner();
     this.physics = this.makePhysicsWorld();
     this.carry = new CarrySystem(this.carryActors());
-    this.bus = new EventBus();
+    /* ★ G27:总线**跨世代存活** —— 只清队列 / 投递日志 / 统计(那些属于上一世代),**不清订阅**。
+       修前这里写 `this.bus = new EventBus()`:订阅随旧总线一起消失,而订阅方有两个
+       (装配层挂的主线订阅器、房间挂的 `party_broadcast`),都不会自动重挂 ⇒ 重置 / 读档之后
+       主线不再推进、派对播报也送不到房间(`worldBusAttached` 已是 true,不会重挂)。
+       选「总线存活」而不是「重订阅」的取舍:主线账本(`Map<userId, state>`)在订阅器的闭包里,
+       重订阅若新建一份订阅器就会把玩家已有进度清掉,若不新建则要让 `world_sim` 反向持有订阅器
+       并保证只挂一次;存活则**零新状态、不可能双挂**。代价:`sim.bus` 的对象身份从此跨世代不变,
+       任何持有它的订阅方都要接受「世代切换时未投递的事件被丢弃」(与修前新建总线同一语义)。 */
+    this.bus.reset();
     this.mobHost = new MobHost(this.mobWorldAdapter(), { bus: this.bus, rng: this.rng });
     this.bossRaid = new BossRaidRuntime();
     /* ★ WS-FND-237:Boss 换新的同时贡献账必须清:账里记的是上一世代某只 Boss 的出手者,

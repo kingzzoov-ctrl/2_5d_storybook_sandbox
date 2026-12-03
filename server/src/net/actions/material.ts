@@ -131,7 +131,9 @@ export const placeBlock: ActionHandler = (ctx: ActionContext) => {
       reason: `背包里没有可放置的 ${itemId}(${spend.rejectCode ?? '被拒'})`,
     };
   }
-  const r = mat.placeBlock(x, y, itemId);
+  /* ★ G27:第四个实参 `ctx.actorId` 是主线第 3 步的归属口 —— 世界侧只在拿到它时才发
+     `mainline_place`。修前这里写三参 ⇒ 线上放再多块,主线也永远停在「建造」之前。 */
+  const r = mat.placeBlock(x, y, itemId, ctx.actorId);
   if (!r.ok) {
     /* 扣了东西却没放下 ⇒ **退回**。退回是正 delta ⇒ 必须先铸**绑定**凭证
        (绑定 itemId:它只换回这一件,不能拿去铸别的)。 */
