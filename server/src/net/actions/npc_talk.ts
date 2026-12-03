@@ -53,7 +53,7 @@
  * 连续说 5 次话,账本与背包一个字节都不变)。
  */
 
-import { NPC_TALK_RADIUS, npcAt, npcById, type NpcDef } from '../../npc/defs.ts';
+import { activeNpcs, NPC_TALK_RADIUS, npcAt, npcById, type NpcDef } from '../../npc/defs.ts';
 import { acceptQuest, talk, type NpcPlayerState, type QuestStatus } from '../../npc/dialogue.ts';
 import { checkInventory, createAcState, InventoryReject, ItemSourcePurpose } from '../anticheat.ts';
 import { authoritativeStock, bindItemSource, missingItemReadPort, unbindItemSource } from './item_source.ts';
@@ -112,6 +112,53 @@ export function setNpcTalkLedger(roomId: string, actorId: string, state: NpcPlay
 /** 清一份账(退房 / 测试夹具用;幂等)。 */
 export function forgetNpcTalk(roomId: string, actorId: string): boolean {
   return QUEST_LEDGER.delete(npcTalkStateKeyOf(roomId, actorId));
+}
+
+const QUEST_CODE_OF: Readonly<Record<string, number>> = { accepted: 1, completed: 2 };
+const QUEST_BY_CODE: Readonly<Record<number, QuestStatus>> = { 1: 'accepted', 2: 'completed' };
+
+/**
+ * 名册里「有人带着」的差事 id 集(`activeNpcs()` 里各居民的 `quest.id`;现行 18 条)。
+ *
+ * 落库与读回**都只认这一份**:库层(`repo.ts`)不能也不该 import 名册(新的跨目录依赖),
+ * 它只做形状清洗与一行不被撑爆的兜底上限;「哪些 id 是真差事」只有这里答得出。
+ * 不过滤的两种后果(设计员原型实测):
+ *   · 读回:`quest_ghost:1` 这类未知 id 被还原进账本,又随下一次存档原样写回 ⇒ 反复重存、永不消失;
+ *   · 落盘:库层的 64 条上限按键排序截断,垃圾键(如 `a00`)排在 `quest_*` 之前会先吃光名额,把真差事挤出去。
+ * 名册每次现取(名册可被 `setActiveNpcs` 换掉,不缓存成第二份真值)。
+ */
+function knownQuestIds(): Set<string> {
+  const ids = new Set<string>();
+  for (const n of activeNpcs()) if (n.quest !== undefined) ids.add(n.quest.id);
+  return ids;
+}
+
+/** 导出落库形状:`差事id → 1 已接 | 2 已交`(与下行帧 `npcQuests` 同码;`available` 不入账;只导出名册里认得的差事 id)。 */
+export function npcTalkQuestCodesOf(roomId: string, actorId: string): Record<string, number> {
+  const known = knownQuestIds();
+  const out: Record<string, number> = {};
+  for (const [id, st] of Object.entries(npcTalkLedgerOf(roomId, actorId).quests)) {
+    if (!known.has(id)) continue;
+    const c = QUEST_CODE_OF[st];
+    if (c !== undefined) out[id] = c;
+  }
+  return out;
+}
+
+/** 入场读回:进程内已有这位的账 ⇒ 不覆盖(内存比库新);否则按码还原,只还原名册里认得的差事 id。返回还原条数。 */
+export function restoreNpcTalkQuests(roomId: string, actorId: string, codes: Readonly<Record<string, number>>): number {
+  if (QUEST_LEDGER.has(npcTalkStateKeyOf(roomId, actorId))) return 0;
+  const known = knownQuestIds();
+  const quests: Record<string, QuestStatus> = {};
+  let n = 0;
+  for (const [id, c] of Object.entries(codes)) {
+    if (!known.has(id)) continue;
+    const st = QUEST_BY_CODE[c];
+    if (st !== undefined) { quests[id] = st; n += 1; }
+  }
+  if (n === 0) return 0;
+  QUEST_LEDGER.set(npcTalkStateKeyOf(roomId, actorId), { inventory: {}, quests });
+  return n;
 }
 
 /** 当前账本条数(自检读数:它证明"这条链真的写过东西",而不是只在内存里声明过)。 */

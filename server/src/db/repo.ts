@@ -2030,6 +2030,36 @@ export const PLAYER_LEDGER_TOTAL_KEY = '$total';
 /** 账格式版本在 JSON 里的保留键。 */
 export const PLAYER_LEDGER_VERSION_KEY = '$v';
 
+/** 背包账 JSON 里的差事账本键:`{ 差事id: 1(已接) | 2(已交) }`,与背包同一行同一条 UPDATE。 */
+export const PLAYER_LEDGER_QUESTS_KEY = '$q';
+/** 差事账本条目上限(现行 18 条差事;留一倍余量,超限如实丢弃而不是撑大行)。 */
+export const PLAYER_LEDGER_QUEST_MAX = 64;
+
+/**
+ * 清洗差事账本:只收 `1 | 2` 的整数码、非空且不超长的键,按键排序 ⇒ 同一份账两次落库逐字节相同。
+ *
+ * `limit` = 最多收几条(按键序,**先过形状、后数条数**)。
+ * - 写口传 `PLAYER_LEDGER_QUEST_MAX`:这是「别把一行撑爆」的兜底,不是挑差事的办法。
+ *   认得出哪些 id 是真差事的是名册(`actions/npc_talk.ts` 的 `knownQuestIds`),调用方在交进来之前已经把垃圾键滤掉;
+ *   若这里替它挑,垃圾键按字典序排在 `quest_*` 之前,会先吃光名额把真差事挤掉(设计员原型实测的缺陷 1)。
+ * - 读口传无穷:库里已有的行读回来时**不在这里截断**。「先排序截断、后过滤已知 id」就是缺陷 1 的形状;
+ *   读回的过滤与限量交给 `restoreNpcTalkQuests`(它只认名册里的差事,条数天然 ≤ 名册差事数)。
+ */
+function sanitizeQuestCodes(raw: unknown, limit: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const keys = Object.keys(raw as Record<string, unknown>).sort();
+  let n = 0;
+  for (const k of keys) {
+    if (n >= limit) break;
+    const v = (raw as Record<string, unknown>)[k];
+    if (k.length === 0 || k.length > 64 || (v !== 1 && v !== 2)) continue;
+    out[k] = v;
+    n += 1;
+  }
+  return out;
+}
+
 /** 单玩家**落库条目上限**(防「一个玩家把库写爆」)。超出按 itemId 升序截断。 */
 export const PLAYER_LEDGER_ITEM_MAX = 4096;
 
@@ -2043,6 +2073,8 @@ export const PLAYER_LEDGER_ITEM_MAX = 4096;
 export interface PlayerLedgerSnapshot {
   readonly counts: ReadonlyMap<number, number>;
   readonly total: number;
+  /** 差事账本(`差事id → 1 已接 | 2 已交`);省略或空 ⇒ 不写 `$q`,JSON 与改前逐字节相同。 */
+  readonly quests?: Readonly<Record<string, number>>;
 }
 
 /** 一个玩家的落库结果。`row === 0` = 库里没有这个 `users` 行 ⇒ 这次**没落地**。 */
@@ -2065,6 +2097,8 @@ export interface PlayerLedgerRead {
   /** `true` = 库里两账**不一致**(总量账漂了)。读口如实报,不替它圆场。 */
   readonly drift: boolean;
   readonly version: number;
+  /** 库里的差事账本(没有 `$q` ⇒ 空对象)。 */
+  readonly quests: Record<string, number>;
 }
 
 /**
@@ -2094,7 +2128,7 @@ function serializePlayerLedger(
   }
   const rawTotal = ledger.total;
   const total = Number.isFinite(rawTotal) && rawTotal >= 0 ? Math.trunc(rawTotal) : 0;
-  const obj: Record<string, number> = {
+  const obj: Record<string, number | Record<string, number>> = {
     [PLAYER_LEDGER_VERSION_KEY]: PLAYER_LEDGER_VERSION,
     [PLAYER_LEDGER_TOTAL_KEY]: total,
   };
@@ -2103,6 +2137,8 @@ function serializePlayerLedger(
     obj[String(id)] = qty;
     kept += 1;
   }
+  const quests = sanitizeQuestCodes(ledger.quests, PLAYER_LEDGER_QUEST_MAX);
+  if (Object.keys(quests).length > 0) obj[PLAYER_LEDGER_QUESTS_KEY] = quests;
   return { json: JSON.stringify(obj), kept, dropped, total };
 }
 
@@ -2148,6 +2184,7 @@ function parsePlayerLedger(raw: unknown): PlayerLedgerRead | undefined {
     total: readable ? storedTotal : sum,
     drift: readable ? storedTotal !== sum : false,
     version,
+    quests: sanitizeQuestCodes(obj[PLAYER_LEDGER_QUESTS_KEY], Number.POSITIVE_INFINITY),
   };
 }
 

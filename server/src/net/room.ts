@@ -130,7 +130,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lookupActionHandler } from './actions/action_table.ts';
 import { tameOwnerOf } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
-import { npcQuestStatesOf } from './actions/npc_talk.ts';
+import { npcQuestStatesOf, npcTalkQuestCodesOf, restoreNpcTalkQuests } from './actions/npc_talk.ts';
 /* ★ WS-FND-131:世界换代时**顺带**给玩家睡眠登记换代(唯一的换代点在
    `dispatchAction` 的 RESET_WORLD 成功那一刻,见那里的注释)。
    ⚠️ 不引入运行时环:`actions/sleep.ts` 只 `import type` 本文件的类型(擦除)。 */
@@ -3112,6 +3112,7 @@ export class RoomRuntime {
          这条闸(闸 2)看到的还是空账 ⇒ 老玩家会被再发一次起始包;
          也必须在 `restoreFromProfile` **之后**(容量按恢复后的档案算,与起始包同一理由)。 */
       this.restorePlayerLedger(input.userId);
+      this.restorePlayerQuests(input.userId);
       /* ★ WS-FND-165(B1):**成长档案**读回(经验 / 天赋 / 等级)。
          位置:紧挨着背包账读回 —— 两者都是「库里的玩家存档 → 权威层」,
          且都必须在 `grantStartingInventory` 之前(那条路的闸 2 看的是「他有没有东西」)。
@@ -5096,7 +5097,10 @@ export class RoomRuntime {
    * 为什么不放进 NPC 帧:`npcFrame()` 不收 userId,一帧对所有连接字节相同(进度是逐玩家的);
    * 进了 NPC 帧就得升 `NPC_WIRE_VERSION`(冻结层)且每连接各编一份。
    * - 不在成员表里 ⇒ `null`(不给外人看别人的差事);
-   * - 名册取 `activeNpcs()`(与 `npcFrame()` 同一份);账本是进程内的(`actions/npc_talk.ts`),本方法只读、不写、不碰背包。
+   * - 名册取 `activeNpcs()`(与 `npcFrame()` 同一份);账本的运行时形态是进程内的(`actions/npc_talk.ts` 的 Map),本方法只读、不写、不碰背包。
+   * - ★ WS-FND-297:账本**不再只活在进程里** —— 存档时随背包账同一条 UPDATE 落进 `users.inventory_json` 的 `$q` 键(`exportPlayerLedgers`),
+   *   入场时在 `join` 里由 `restorePlayerQuests` 读回(读回排在握手首帧推送之前)。所以重启后同一玩家重新进来,这里读到的是读回后的状态
+   *   (已完成的仍是 `completed`),而不是修前的「全部 `available`」。读不回来(读库失败)才退回「没接过」,并在 `lastQuestRestore.error` 留痕。
    */
   npcQuestsOf(userId: string): Record<string, QuestStatus> | null {
     if (!this.members.has(userId)) return null;
@@ -5244,14 +5248,15 @@ export class RoomRuntime {
    */
   exportPlayerLedgers(): Map<string, PlayerLedgerSnapshot> {
     const out = new Map<string, PlayerLedgerSnapshot>();
-    const ids = new Set<string>([...this.itemCounts.keys(), ...this.inventoryTotals.keys()]);
+    const ids = new Set<string>([...this.itemCounts.keys(), ...this.inventoryTotals.keys(), ...this.members.keys()]);
     for (const userId of ids) {
       const counts = this.itemCounts.get(userId) ?? new Map<number, number>();
       let sum = 0;
       for (const n of counts.values()) if (n > 0) sum += n;
       const total = this.inventoryTotals.get(userId) ?? sum;
-      if (sum === 0 && total === 0) continue;
-      out.set(userId, { counts, total });
+      const quests = npcTalkQuestCodesOf(this.id, userId);
+      if (sum === 0 && total === 0 && Object.keys(quests).length === 0) continue;
+      out.set(userId, { counts, total, quests });
     }
     return out;
   }
@@ -5336,6 +5341,23 @@ export class RoomRuntime {
       userId, applied: true, counts: counts.size, total: row.total, drift: row.drift,
     };
     return true;
+  }
+  /** 差事账本读回的读数(诊断;`error` 非空 = 读库失败,本次入场按「没接过」处理)。 */
+  lastQuestRestore: { userId: string; restored: number; error: string | null } | null = null;
+
+  /** 入场时把 `users.inventory_json.$q` 读回进程内差事账本;读库失败不抛,但留 `lastQuestRestore.error`。 */
+  restorePlayerQuests(userId: string): number {
+    const db = this.db;
+    if (db === null) return 0;
+    try {
+      const row = loadPlayerLedger(db, userId);
+      const restored = row === undefined ? 0 : restoreNpcTalkQuests(this.id, userId, row.quests);
+      this.lastQuestRestore = { userId, restored, error: null };
+      return restored;
+    } catch (e) {
+      this.lastQuestRestore = { userId, restored: 0, error: ((e as Error)?.message ?? String(e)).slice(0, 120) };
+      return 0;
+    }
   }
   drainViolations(): Violation[] {
     const out = this.pendingViolations;
