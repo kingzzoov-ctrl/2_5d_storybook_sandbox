@@ -20,7 +20,7 @@
  */
 
 import * as THREE from 'three';
-import { createCamera, stepZoom, ZOOM_LEVELS, type IsoCamera, Z_Y_PER_LEVEL } from '../stage/iso_camera.ts';
+import { createCamera, screenDeltaToPanDelta, stepZoom, ZOOM_LEVELS, type IsoCamera, Z_Y_PER_LEVEL } from '../stage/iso_camera.ts';
 import {
   buildChunkGeometry,
   buildOrthographicCamera,
@@ -2913,10 +2913,13 @@ export function boot(container: HTMLElement): BootHandle {
        `tick` 在 `drag !== null` 期间跳过跟随(见那里的注释),松手后跟随把相机
        自动拉回权威位置。`client/index.html` 的「单指拖动视角」指的就是它。
        ⚠️ 键盘那条路**已删**:相机与角色共用一批按键是"看着像跟随"的根源。 */
-    /* 屏幕位移换算成格:每格约 TILE_PX 像素,斜向除以根号 2 */
-    const k = 1 / (16 * 1.414);
-    pan.x += (-dx + dy) * k;
-    pan.y += (-dx - dy) * k;
+    /* ★ WS-FND-290:屏幕位移换算成焦点的世界位移 —— 手指拖多少像素,画面里的东西就跟着走多少像素。
+       换算在 `stage/iso_camera.ts#screenDeltaToPanDelta`(含 zoom、含纵向 sin35° 压缩,由真 three 相机逐点对拍)。
+       修前这里是固定系数的裸换算(`k = 1 / (16 * 1.414)`,屏幕 x / y 位移与世界 (a−b) / (a+b) 方向对调,
+       且不随 `isoCam.zoom` 变),右拖时画面竖着走、上拖时画面横着走。 */
+    const d = screenDeltaToPanDelta(dx, dy, isoCam.zoom, isoCam.scale);
+    pan.x += d.x;
+    pan.y += d.y;
     pan.x = Math.max(-8, Math.min(WORLD_CELLS + 8, pan.x));
     pan.y = Math.max(-8, Math.min(WORLD_CELLS + 8, pan.y));
     syncCamera();

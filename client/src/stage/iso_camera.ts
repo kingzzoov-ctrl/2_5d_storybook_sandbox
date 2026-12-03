@@ -172,6 +172,36 @@ export function unprojectToGround(sx: number, sy: number, cam: IsoCamera): GridP
 }
 
 /**
+ * ★ WS-FND-290:单指拖动视角 —— 手指的屏幕位移(像素)→ 相机焦点的世界位移(格,只含 gx / gy)。
+ *
+ * 目标:手指拖 (dxPx, dyPx) 像素,画面里**所有**东西(不论高度)整体平移同样的 (dxPx, dyPx) 像素。
+ * 相机平移让每个点的屏幕位移相同,所以只需让焦点位移 (a, b) 的屏幕投影等于 (−dxPx, −dyPx)。
+ * 由文件头的投影公式(记 k = scale × zoom,像素 / 格):
+ *   sx 位移 = (b − a) · cos45° · k          = −dxPx  ⇒  b − a = −dxPx / (cos45° · k)
+ *   sy 位移 = (a + b) · sin45° · sin35° · k = −dyPx  ⇒  a + b = −dyPx / (sin45° · sin35° · k)
+ * 解出 a = ((a + b) − (b − a)) / 2、b = ((a + b) + (b − a)) / 2。
+ *
+ * 与修前的裸换算 `k = 1 / (16 * 1.414); a = (−dx + dy) · k; b = (−dx − dy) · k` 的区别(三处,见 WS-FND-290):
+ *  - 轴没互换:手指的屏幕 x 位移决定 b − a、屏幕 y 位移决定 a + b(修前反了,右拖时画面竖着走、上拖时画面横着走);
+ *  - 比例随缩放:k 含 zoom(修前固定,触屏默认 zoom = 1.5 时画面比手指多走 1.5 倍);
+ *  - 纵向有 sin35° 压缩:真相机里地面一格在屏幕纵向只占 sin45° · sin35° 格(修前没有)。
+ *
+ * `scale` 缺省为 `TILE_PX`(`createCamera` 的缺省);拖动代码传 `isoCam.scale`,与 `pixelScale(cam)` 同口径。
+ * 返回的 `x` / `y` 直接加到 `pan.x` / `pan.y` 上(clamp 在调用方)。线性、零位移不动、手指反向则位移反号。
+ */
+export function screenDeltaToPanDelta(
+  dxPx: number,
+  dyPx: number,
+  zoom: number,
+  scale: number = TILE_PX,
+): { x: number; y: number } {
+  const k = scale * zoom;
+  const diff = -dxPx / (COS_AZ * k);
+  const sum = -dyPx / (GROUND_Y_PER_CELL * k);
+  return { x: (sum - diff) / 2, y: (sum + diff) / 2 };
+}
+
+/**
  * Z 高度屏幕偏移(以「屏幕格」为单位,再乘 k 得像素)。
  * 世界 Z 每升 1 格 → 屏幕 y 偏移 −cos35° 格(向上为负)。
  */
