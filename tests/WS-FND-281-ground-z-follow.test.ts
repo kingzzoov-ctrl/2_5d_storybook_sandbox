@@ -39,6 +39,9 @@ import { SPRITE_CELL_WORLD, SPRITE_CENTER_X, SPRITE_CENTER_Y } from '../client/s
 import { CHUNK_SIZE, ELEV_TO_Z, type ChunkInput } from '../client/src/stage/tile_mesh.ts';
 /* 命名空间引入:被测的新纯函数缺了是「功能缺失」的断言失败,不是加载期的 SyntaxError。 */
 import * as GH from '../client/src/stage/ground_height.ts';
+/* ★ WS-FND-299 之后 `applyTerrainChunks` 的挂接段里多了一句 `putBlueprintChunks(bpTable, plan.rebuild);`,
+   摘出来执行时必须把它和块表一并注入(与 WS-FND-299 的 APPLY_PARAMS 同一做法),否则挂接段在第一行就抛 ReferenceError。 */
+import { putBlueprintChunks } from '../client/src/stage/blueprint_tiles.ts';
 
 /* ═════════════════════ 夹具 ═════════════════════ */
 
@@ -143,7 +146,7 @@ function compileRig(): string {
   const glue = sliceBetween('fillGroundZ(zAt, plan.rebuild);', 'for (const chunk of plan.rebuild) {');
   const source = `
 function __f(THREE: any, scene: any, zAt: Map<string, number>, deps: any) {
-  const { planGroundSprites, fillGroundZ, groundItemZ, regroundItemsZ, standZOf, SPRITE_CELL_WORLD, SPRITE_CENTER_X, SPRITE_CENTER_Y } = deps;
+  const { planGroundSprites, fillGroundZ, groundItemZ, regroundItemsZ, standZOf, SPRITE_CELL_WORLD, SPRITE_CENTER_X, SPRITE_CENTER_Y, putBlueprintChunks, bpTable } = deps;
   const GROUND_SPRITE_WORLD = SPRITE_CELL_WORLD * 0.7;
   let propAtlasReady = false;
   let propAtlasImg: any = null;
@@ -189,6 +192,7 @@ function makeRig(landed: readonly ChunkInput[] = [], atlas = true): Rig {
     regroundItemsZ: GH.regroundItemsZ,
     standZOf: GH.standZOf,
     SPRITE_CELL_WORLD, SPRITE_CENTER_X, SPRITE_CENTER_Y,
+    putBlueprintChunks, bpTable: new Map(),
   });
   if (atlas) api.setAtlas(true);
   return {
