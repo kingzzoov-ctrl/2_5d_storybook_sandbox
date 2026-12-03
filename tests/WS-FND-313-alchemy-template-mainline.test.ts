@@ -22,6 +22,12 @@
  * | FND313-9  | 产物收不下(背包装满,#159 扣 2 发 10)⇒ 退回材料、被拒、0 条事件 |
  * | FND313-10 | 未知路线(discovering → collect 的 discovered)与已知路线(known)都**不**推 `mainline_craft` |
  * | FND313-11 | 宿主没有 `noteCraftSuccess`(老世界源)⇒ 不抛、回执与有该方法的宿主逐字相同、不推事件;没有世界源 ⇒ 不抛 |
+ * | FND313-12 | 旧形态 `{ itemId }`(键盘热键 3 发的就是它,不经 `submitForge`)炼出工具 #201 ⇒ 恰 1 条 `mainline_craft`,采集后 `mainlineOf` 2 → 3 |
+ * | FND313-13 | 旧形态的失败分支一律不推:材料不足 / 同 orderId 重放 / 世界侧判重回滚 |
+ * | FND313-14 | 旧形态 + 宿主没有 `noteCraftSuccess` ⇒ 不抛、回执与有该方法的宿主逐字相同、不推事件 |
+ *
+ * 推送只有一处:`brewTemplateProduct` 的成功出口(新旧两种形态共用)。第一版只加在 `submitForge`,
+ * FND313-12 在那一版上是红的(旧形态仍卡在第 2 步),所以判据 12~14 是后补的。
  *
  * ## 夹具里的人为条件(如实写)
  * - 房间走生产入口 `assemble()` + `rt.dispatchAction(USE_ALCHEMY_FURNACE)`,不用假读口。
@@ -409,6 +415,79 @@ test('FND313-11 宿主没有 noteCraftSuccess(老世界源)⇒ 不抛、回执�
   eq(b.ok, false, 'B 没有世界源 ⇒ 被拒');
   eq(b.kind, 'NOT_IMPLEMENTED', 'B 与 `ctx.host === null` 的既有契约一致');
   eq(craftEvents(sim).length, 0, 'B 没有世界 ⇒ 没有总线可推');
+});
+
+/* ══════════════════════ 旧形态 { itemId }(键盘热键 3)══════════════════════ */
+
+/** 旧形态 `{ itemId }`:键盘热键 3 发的就是它(`main.ts` 把「最近碰过的物品」当 itemId);不经 `submitForge`,直接进 `brewTemplateProduct`。 */
+const legacy = (rt: RoomRt, itemId: number, extra: Record<string, unknown> = {}) => {
+  const payload: Record<string, unknown> = { itemId, ...extra };
+  return rt.dispatchAction(ME, RoomAction.USE_ALCHEMY_FURNACE, payload);
+};
+
+test('FND313-12 ★★ 旧形态 { itemId } 炼出工具 #201 ⇒ 恰 1 条 mainline_craft、载荷是真产出物;采集后 mainlineOf 2 → 3', () => {
+  const { rt, sim } = makeLab();
+  gatherOnce(rt, sim);
+  give(rt, LOG, 2);
+  give(rt, MAT_B, 2);
+  const r = legacy(rt, AXE);
+  ok(r.ok, `前置:旧形态炼金成功(kind=${r.kind} reason=${r.reason ?? '-'})`);
+  eq(effOf(r).itemId, AXE, '前置:产出 201');
+  eq(countOf(rt, AXE), 1, '前置:产物真的入包');
+  const recs = craftEvents(sim);
+  eq(recs.length, 1, '★ 修前 0 条(旧形态不经 submitForge,推送只加在了模板路线的提交入口)');
+  eq(recs[0]!.event.payload, { userId: ME, itemId: AXE }, '载荷 = 谁 + 真产出物(不是材料 101)');
+  eq(recs[0]!.event.source, ME, '发出者 = 炼制者');
+  eq(rt.mainlineOf(ME)?.step, 3, '★ 炼出工具后 → 第 3 步(修前卡在第 2 步)');
+});
+
+test('FND313-13 旧形态的失败分支一律不推:材料不足 / 同 orderId 重放 / 世界侧判重回滚', () => {
+  /* 材料不足 */
+  const a = makeLab();
+  give(a.rt, LOG, 2);
+  give(a.rt, MAT_B, 1);
+  const short = legacy(a.rt, AXE);
+  eq(short.ok, false, '缺 1 件 106 ⇒ 被拒');
+  eq(craftEvents(a.sim).length, 0, '★ 材料不足不推');
+  eq(countOf(a.rt, AXE), 0, '没有产物');
+
+  /* 同一 orderId 重放:第一次成功推 1 条,第二次被拒、不再推 */
+  const b = makeLab();
+  give(b.rt, LOG, 4);
+  give(b.rt, MAT_B, 4);
+  const first = legacy(b.rt, AXE, { orderId: 'o313-legacy' });
+  ok(first.ok, `前置:第一次成功(kind=${first.kind} reason=${first.reason ?? '-'})`);
+  const again = legacy(b.rt, AXE, { orderId: 'o313-legacy' });
+  eq(again.ok, false, '★ 同单号第二次被拒');
+  eq(craftEvents(b.sim).length, 1, '★ 重放被拒不推:仍只有第一次那 1 条');
+  eq(countOf(b.rt, AXE), 1, '只有 1 件产物');
+
+  /* 世界侧判重(重放)⇒ 整笔回滚 */
+  const c = makeLab();
+  give(c.rt, LOG, 2);
+  give(c.rt, MAT_B, 2);
+  const rolled = withHost(c.rt, { brewAtFurnace: () => ({ ok: false, reason: '订单已结算过(重放)', display: [] }) },
+    () => legacy(c.rt, AXE));
+  eq(rolled.ok, false, '世界侧判重 ⇒ 整笔失败');
+  eq(craftEvents(c.sim).length, 0, '★ 回滚的一炉不推');
+  eq(countOf(c.rt, AXE), 0, '产物已收回');
+});
+
+test('FND313-14 旧形态 + 宿主没有 noteCraftSuccess(老世界源)⇒ 不抛、回执与有该方法的宿主逐字相同、不推事件', () => {
+  const ref = makeLab();
+  give(ref.rt, LOG, 2);
+  give(ref.rt, MAT_B, 2);
+  const refOut = legacy(ref.rt, AXE);
+  ok(refOut.ok, '前置:对照房间旧形态炼金成功');
+
+  const { rt, sim } = makeLab();
+  give(rt, LOG, 2);
+  give(rt, MAT_B, 2);
+  const a = withHost(rt, { noteCraftSuccess: undefined }, () => legacy(rt, AXE));
+  ok(a.ok, `★ 宿主缺 noteCraftSuccess 时旧形态炼金仍成功(kind=${a.kind} reason=${a.reason ?? '-'};去掉 typeof 守卫会抛 TypeError)`);
+  eq(JSON.stringify(a.effect), JSON.stringify(refOut.effect), '★ 回执与有该方法的宿主逐字相同');
+  eq(countOf(rt, AXE), 1, '产物照发');
+  eq(craftEvents(sim).length, 0, '没有方法可调 ⇒ 不假装推过');
 });
 
 /* ══════════════════════ 收尾 ══════════════════════ */
