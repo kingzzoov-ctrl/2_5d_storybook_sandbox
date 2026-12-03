@@ -506,6 +506,13 @@ export interface AlchemyPanelPorts {
    * 给了它,回执里学到的奇物名字会按「服务端地址 + userId」存进 `storage`,刷新页面后读回。
    */
   readonly oddityStore?: OddityStoreOpts;
+  /**
+   * 面板由「收起」变「展开」的那一刻调一次(收起不调):给装配根做「同一时刻只展开一张」的互斥。
+   * 触屏悬赏面板的卡片与本面板同一个位置(left 8 / top 56 / 宽 min(340, 100vw - 172)),叠着打开时
+   * 后挂载的盖在上面、被盖住的那张仍 `pointer-events:auto`(WS-FND-296 修前实测两张同为 display:block、`hitAt` 同真)。
+   * 缺省 ⇒ 无人通知,行为与加这个端口之前逐位相同。
+   */
+  readonly onOpened?: () => void;
 }
 
 export interface AlchemyPanel {
@@ -514,6 +521,13 @@ export interface AlchemyPanel {
   hitAt(x: number, y: number): boolean;
   /** 每个 HUD 帧调一次:背包换了才重画,没换几乎零开销。 */
   update(): void;
+  /** 面板此刻是否展开(与悬赏面板同形;给装配根做互斥判断)。 */
+  isOpen(): boolean;
+  /**
+   * 收起面板(幂等;关着时无副作用、不触发 `onOpened`)。只改显示,**不清**未提交的选材:
+   * 被悬赏面板互斥收起后再打开,「已选几件」还在(WS-FND-296)。
+   */
+  close(): void;
   /** 喂一条 `USE_ALCHEMY_FURNACE` 回执(成功 / 被拒都喂)。 */
   onResult(receipt: AlchemyReceiptLike): void;
   /** 物品 id → 显示名(内容表优先,再查回执记下的;给热键栏共用)。空桩:只查内容表。 */
@@ -618,11 +632,13 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
   /**
    * 展开 / 收起面板。展开时飘字条立刻收掉:面板里的状态行已经是同一句话,
    * 而飘字条水平居中(宽 ~195px 起),在窄屏上会压进面板(left 8..226)的材料行。
+   * 展开时再通知装配根(`ports.onOpened`,只在展开路径上调一次,收起不调),由它收起占同一位置的悬赏面板(WS-FND-296)。
+   * 收起只改显示,不清 `pick`:被互斥收起后重开,未提交的选材还在。
    */
   const setOpen = (next: boolean): void => {
     open = next;
     if (els !== null) els.panel.style.display = open ? 'block' : 'none';
-    if (open) hideNotice();
+    if (open) { hideNotice(); ports.onOpened?.(); }
     render();
   };
 
@@ -755,6 +771,8 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       if (sig !== bagSig) render();
     },
     nameOf(id) { return names.nameOf(id); },
+    isOpen: () => open,
+    close: () => { setOpen(false); },
     learnNames(table) {
       names.learnTable(table);
       render();

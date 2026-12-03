@@ -837,6 +837,9 @@ function main(): void {
     say: (text) => { lastAction = text; },
     /* 奇物名字刷新后不丢:按「服务端地址 + userId」存 localStorage(WS-FND-260);单机(url 为 null)不存。 */
     oddityStore: { storage: identityStore, serverUrl: url, userId: identity.userId },
+    /* ★ WS-FND-296:两张卡片同在 left 8 / top 56,叠着开会互相盖住且被盖的仍吃点击 ⇒ 炼金展开时收起悬赏。
+       `bountyPanel` 在下面才创建:展开发生在点击里,那时早已初始化(与 `alchemyPanel.nameOf` 同一写法)。 */
+    onOpened: () => { bountyPanel.close(); },
   });
   if (coarsePointer) alchemyPanel.mount(root);
   /* ★ WS-FND-268 / 269:触屏悬赏面板。列板 / 接取 / 交付走与键盘同一个 `actionEntry`(`.sent` 才算发出去);
@@ -854,6 +857,9 @@ function main(): void {
       return issuerHintOf(npcList, npcId, c === null ? Number.NaN : c.x, c === null ? Number.NaN : c.y);
     },
     say: (text) => { lastNotice = text; noticeSeq += 1; },
+    /* ★ WS-FND-296:与炼金面板对称 —— 悬赏展开时收起炼金(两张卡片同一位置)。互斥放在本接线层,面板之间不互相 import。
+       `alchemyPanel` 在上面已创建;只收起、不清炼金未提交的选材(重开仍在)。 */
+    onOpened: () => { alchemyPanel.close(); },
   });
   if (coarsePointer) bountyPanel.mount(root);
   /* 头顶标识的悬赏事实(卷轴 / 锁 / 问号)由最近一次 LIST 的行折出来;`boot` 逐帧逐居民问一次,所以这里只做 O(行数 ≤ 8) 的读。 */

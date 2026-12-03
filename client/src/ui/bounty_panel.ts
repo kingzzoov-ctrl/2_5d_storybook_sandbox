@@ -60,6 +60,14 @@ export interface BountyPanelPorts {
    */
   setTicker?(fn: () => void, ms: number): unknown;
   clearTicker?(handle: unknown): void;
+  /**
+   * 面板由「收起」变「展开」的那一刻调一次(收起不调):给装配根做「同一时刻只展开一张」的互斥。
+   * 本面板的卡片与炼金面板同一个位置(left 8 / top 56 / 宽 min(340, 100vw - 172)),叠着打开时
+   * 后挂载的盖在上面、被盖住的那张仍 `pointer-events:auto`(WS-FND-296 修前实测两张同为 display:block、`hitAt` 同真)。
+   * 互斥放在 `main.ts` 接线层而不是面板互相 import:`ui/` 的依赖边不变,两个面板也不必互相认识。
+   * 缺省 ⇒ 无人通知,行为与加这个端口之前逐位相同。
+   */
+  onOpened?(): void;
 }
 
 export interface BountyPanel {
@@ -297,6 +305,8 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
       stopTicker();
       return;
     }
+    /* 展开的这一刻通知装配根(收起支路已在上面 return,所以收起不通知),由它收起占同一位置的炼金面板(WS-FND-296)。 */
+    ports.onOpened?.();
     /* 重开先按最新背包数画一遍旧行:材料刚凑够时不用等列表回执,「交付」就能点。
        同一次 `render` 也按此刻的位置重算发布者方位;之后每秒只刷新那一行字(见 `ISSUER_REDRAW_MS`)。 */
     render();
