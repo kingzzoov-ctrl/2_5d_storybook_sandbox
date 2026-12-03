@@ -201,6 +201,29 @@ export function screenDeltaToPanDelta(
   return { x: (sum - diff) / 2, y: (sum + diff) / 2 };
 }
 
+/** 拖动平移的夹界边距(格):相机焦点最多越过世界边缘这么远(修前 `boot.ts` 里内联的 ±8)。 */
+const PAN_EDGE_MARGIN = 8;
+
+/**
+ * ★ WS-FND-293:单指拖动后的相机焦点夹界 —— 焦点夹在 `[−8, worldCells + 8]`(x、y 共用同一区间)。
+ *
+ * `worldCells` 必须是**客户端当前真实渲染的世界边长**(格),不是某个写死的常量:
+ * 修前 `boot.ts` 夹的是已废弃 demo 世界的 `WORLD_CELLS`(64 格 ⇒ 区间 [−8, 72]),而客户端渲染的是设计图(192)
+ * 或服务端下发的主世界(512);相机跟随写 `pan` 时不走这条夹界 ⇒ 玩家站在 x 或 y > 72 处第一次拖 1 像素,
+ * 焦点被夹回 72,镜头瞬间跳到世界一角(站 (150,150) 跳约 110 格)。
+ *
+ * 纯函数:返回**新对象**,不改入参;`worldCells` 为 0 时区间退化为 [−8, 8](不特判,调用方保证 > 0)。
+ */
+export function clampPanToWorld(
+  x: number,
+  y: number,
+  worldCells: number,
+): { x: number; y: number } {
+  const lo = -PAN_EDGE_MARGIN;
+  const hi = worldCells + PAN_EDGE_MARGIN;
+  return { x: Math.max(lo, Math.min(hi, x)), y: Math.max(lo, Math.min(hi, y)) };
+}
+
 /**
  * Z 高度屏幕偏移(以「屏幕格」为单位,再乘 k 得像素)。
  * 世界 Z 每升 1 格 → 屏幕 y 偏移 −cos35° 格(向上为负)。

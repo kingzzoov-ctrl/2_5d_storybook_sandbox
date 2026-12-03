@@ -20,7 +20,7 @@
  */
 
 import * as THREE from 'three';
-import { createCamera, screenDeltaToPanDelta, stepZoom, ZOOM_LEVELS, type IsoCamera, Z_Y_PER_LEVEL } from '../stage/iso_camera.ts';
+import { clampPanToWorld, createCamera, screenDeltaToPanDelta, stepZoom, ZOOM_LEVELS, type IsoCamera, Z_Y_PER_LEVEL } from '../stage/iso_camera.ts';
 import {
   buildChunkGeometry,
   buildOrthographicCamera,
@@ -2153,9 +2153,12 @@ export function boot(container: HTMLElement): BootHandle {
    *   之后一直用权威值。这样「未知」不会被误当成「位置是 0,0」。
    */
   const authority = new ClientStateStore();
-  /* 出生点:第一帧权威值到达前的占位(与 `pan` 初值一致,视觉上不跳) */
-  let playerGx = WORLD_CELLS / 2;
-  let playerGy = WORLD_CELLS / 2;
+  /* 出生点:第一帧权威值到达前的占位(与 `pan` 初值一致,视觉上不跳)。
+     ★ WS-FND-293:与 `pan` 同取 `worldCells / 2`(设计图中点 96)。改前两处都是已废弃 demo 世界的
+     `WORLD_CELLS / 2` = 32;`pan` 改成真实世界中点后,这里若仍是 32,「与 `pan` 一致」就不成立,
+     且 `cameraLagCells` 在权威位置到达前会读出 ≈ 90.5 格的假滞后。 */
+  let playerGx = worldCells / 2;
+  let playerGy = worldCells / 2;
   /**
    * 本地玩家的**高度** `z`(权威状态里的第三个分量,单位「格」)。`0` = 站在地面。
    *
@@ -2342,7 +2345,10 @@ export function boot(container: HTMLElement): BootHandle {
    * 变量名保留 `pan` 是**故意的**:`telegraphGeometry()` / 蓝图框选 / 拖拽都从它读
    * 「相机在哪」,改名只增加噪声(那些读点与"谁推进它"无关)。
    */
-  const pan = { x: WORLD_CELLS / 2, y: WORLD_CELLS / 2 };
+  /* ★ WS-FND-293:初值取**真实世界**的中点(`worldCells` = 设计图块范围 192 ⇒ 96,与上面 `isoCam` 初焦点同口径)。
+     改前是已废弃 demo 世界的 `WORLD_CELLS / 2` = 32,与相机初焦点(96)不是一个点;
+     它只在第一帧跟随接管前被读到,但「初值与相机不同源」正是夹界也用 demo 常量的同一处遗留。 */
+  const pan = { x: worldCells / 2, y: worldCells / 2 };
   /**
    * 相机跟随的边界(世界格)与参数 —— 与 `stage/iso_camera.ts` 的 `DEFAULT_FOLLOW`
    * 同口径(边缘留白 8 格)。
@@ -2920,8 +2926,14 @@ export function boot(container: HTMLElement): BootHandle {
     const d = screenDeltaToPanDelta(dx, dy, isoCam.zoom, isoCam.scale);
     pan.x += d.x;
     pan.y += d.y;
-    pan.x = Math.max(-8, Math.min(WORLD_CELLS + 8, pan.x));
-    pan.y = Math.max(-8, Math.min(WORLD_CELLS + 8, pan.y));
+    /* ★ WS-FND-293:夹界的边长取 `CAMERA_BOUNDS.maxX` —— **客户端当前真实渲染的世界边长**:
+       启动时按设计图块范围建(192),`applyTerrainChunks` 每次服务端块落地后按已建块的真实范围改写(主世界 512)。
+       修前这里夹的是已废弃 demo 世界的 `WORLD_CELLS`(64 格 ⇒ [−8, 72]),而相机跟随写 `pan` 不走这条夹界 ⇒
+       玩家站在 x 或 y > 72 处(设计图出生点 96 就是)第一次拖 1 像素,`pan` 被夹回 72,镜头瞬间跳到世界一角。
+       边距 ±8 与换算同在 `stage/iso_camera.ts#clampPanToWorld`。 */
+    const clamped = clampPanToWorld(pan.x, pan.y, CAMERA_BOUNDS.maxX);
+    pan.x = clamped.x;
+    pan.y = clamped.y;
     syncCamera();
   };
   const onPointerUp = (): void => {

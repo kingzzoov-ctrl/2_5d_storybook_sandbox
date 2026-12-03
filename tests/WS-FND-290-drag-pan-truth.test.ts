@@ -146,12 +146,14 @@ type MoveRigFactory = (
   createCameraFn: unknown,
   buildOrthographicCameraFn: unknown,
   screenDeltaToPanDeltaFn: unknown,
+  clampPanToWorldFn: unknown,
   pan: { x: number; y: number },
   cameraFocusZ: number,
   isoCam: unknown,
   camera: unknown,
   win: { innerWidth: number; innerHeight: number },
   worldCells: number,
+  cameraBounds: { minX: number; minY: number; maxX: number; maxY: number },
   onUiPointerMove: (e: unknown) => void,
   startDrag: { x: number; y: number } | null,
 ) => {
@@ -165,7 +167,7 @@ function compileRig(): MoveRigFactory {
   if (rigFactory !== null) return rigFactory;
   /* 参数名与 boot.ts 闭包里的自由变量同名;`drag` 是闭包里的 let,这里在包装函数里声明并由 getDrag 读出 */
   const wrapped =
-    'function __rig(createCamera: any, buildOrthographicCamera: any, screenDeltaToPanDelta: any, pan: any, cameraFocusZ: any, isoCam: any, camera: any, window: any, WORLD_CELLS: any, onUiPointerMove: any, startDrag: any) {\n' +
+    'function __rig(createCamera: any, buildOrthographicCamera: any, screenDeltaToPanDelta: any, clampPanToWorld: any, pan: any, cameraFocusZ: any, isoCam: any, camera: any, window: any, WORLD_CELLS: any, CAMERA_BOUNDS: any, onUiPointerMove: any, startDrag: any) {\n' +
     'let drag: any = startDrag;\n' +
     `${cameraFnSources()}\n${onPointerMoveSource()}\n` +
     'return { onPointerMove, syncCamera, getDrag: () => drag };\n}';
@@ -193,12 +195,14 @@ function makeDragRig(zoom: number, panX: number, panY: number): DragRig {
     ISO.createCamera,
     buildOrthographicCamera,
     (ISO as any).screenDeltaToPanDelta,
+    (ISO as any).clampPanToWorld,
     pan,
     FZ,
     isoCam,
     camera,
     { innerWidth: W, innerHeight: H },
     WORLD_CELLS,
+    { minX: 0, minY: 0, maxX: WORLD_CELLS, maxY: WORLD_CELLS },
     () => {},
     { x: START_X, y: START_Y },
   );
@@ -423,8 +427,8 @@ test('FND290-8 源码钉:onPointerMove 不再有裸换算、调用纯函数且�
   eq(count(code, 'screenDeltaToPanDelta('), 1, 'onPointerMove 里必须恰好调用一次 screenDeltaToPanDelta');
   ok(/screenDeltaToPanDelta\(\s*dx\s*,\s*dy\s*,\s*isoCam\.zoom\s*,\s*isoCam\.scale\s*\)/.test(code), '调用必须传 (dx, dy, isoCam.zoom, isoCam.scale)');
   /* 原样保留的逻辑 */
-  ok(code.includes('pan.x = Math.max(-8, Math.min(WORLD_CELLS + 8, pan.x));'), 'pan.x 的 clamp 必须原样保留');
-  ok(code.includes('pan.y = Math.max(-8, Math.min(WORLD_CELLS + 8, pan.y));'), 'pan.y 的 clamp 必须原样保留');
+  ok(code.includes('const clamped = clampPanToWorld(pan.x, pan.y, CAMERA_BOUNDS.maxX);'), 'clamp 必须保留(WS-FND-293 起走 clampPanToWorld,边长取 CAMERA_BOUNDS.maxX)');
+  ok(code.includes('pan.x = clamped.x;') && code.includes('pan.y = clamped.y;'), 'clamp 的结果必须写回 pan.x / pan.y');
   ok(code.includes('syncCamera();'), 'onPointerMove 必须仍调 syncCamera()');
   ok(code.includes('drag = { x: e.clientX, y: e.clientY };'), 'drag 起点逐段更新必须保留');
   ok(code.includes('if (!drag) return;'), '「没在拖动就不动」的早退必须保留');
