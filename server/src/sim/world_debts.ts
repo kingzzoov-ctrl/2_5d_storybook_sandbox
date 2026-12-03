@@ -98,7 +98,15 @@ export const WORLD_DEBTS: readonly WorldDebtRow[] = [
       + '因为 `tests/WS-FND-49` 的 FND49-3 / FND49-5 把「带 z 的移动必须被接受」「省略 z 不改高度」'
       + '钉死为对外契约。⇒ **回拖那一段被切断**;「停在地上时客户端仍可声明高度」这一段'
       + '**明确保留并登记在此**(见 owner):它要改成服务端单调判定,必须同时改 FND49 的两条判据,'
-      + '属契约变更,不在本批。',
+      + '属契约变更,不在本批。'
+      + '(c) ★ WS-FND-286 在 (b) 上加了一条**陈旧回声**例外,没有碰上面的契约:声明 z 高于刚体、'
+      + '却不高于服务端上次确认的高度(`z <= zSeen`)⇒ 判为回声并置 `zStaleClaim` 粘性标记,'
+      + '标记在场时声明高于刚体的包不采纳(`source === \'SERVER\'`),直到客户端报出不高于刚体的 z;'
+      + '传送 / 击退落崖 / 倒地重生后预测器停在旧高 z 就是这种情形(修前:刚体着地约 0.5 秒后被写回高 z、再次下落,'
+      + '周期不收敛)。从没被接管过的玩家报出的**新**高度(声明 > `zSeen`)不是回声,仍按 (b) 采纳,'
+      + 'FND147-2 / 5 与 FND49-3 / 5 因此一条没动。`setPlayerPos` 另落到 `max(0, groundZAt)` 并置 `vz = 0`、同步 `zSeen`。'
+      + '**已知残余**(`tests/WS-FND-286` 的 FND286-9 钉着):台地上从未发过包就被击退落崖的玩家,'
+      + '服务端没有可比的 `zSeen`,首个声明会被采纳一次。',
     owner: 'owner(z 轴契约:停地状态下的高度是否由服务端单调裁决)',
     evidence: [
       { file: 'server/src/sim/world_sim.ts', needle: "lastZAuthority: { declared: number; applied: number; source: 'CLIENT' | 'SERVER' } | null = null;" },
