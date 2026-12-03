@@ -36,6 +36,8 @@ import { CHUNK_SIZE, ELEV_TO_Z, type ChunkInput } from '../stage/tile_mesh.ts';
 import { buildDesignChunks, DESIGN_WORLD_CELLS } from '../stage/design_world.ts';
 /* ★ WS-FND-256:`zAt` 的建表与立牌站姿高度(纯函数)。修前 `zAt` 只在启动时按设计图占位块建一次,服务器块落地后没人写它。 */
 import { fillGroundZ, groundItemZ, regroundItemsZ, standZOf } from '../stage/ground_height.ts';
+/* ★ WS-FND-299:蓝图框选读**真地形**(块表 + 按 (gx, gy, z) 取格,纯函数)。修前 `tileAt` 读启动时拼的本地 64 宽 `roofMask` 拷贝。 */
+import { blueprintTileAt, putBlueprintChunks, type BlueprintTileTable } from '../stage/blueprint_tiles.ts';
 /* ★ w90:`obj` 层与植被的立牌计划(纯函数)。改前 `obj` 层**完全不渲染** —— 见挂载点的长注释。 */
 import {
   admitPropItem, planObjSprites, planPropLayout, planVegetationSprites, propItemsSig,
@@ -1461,6 +1463,11 @@ export function boot(container: HTMLElement): BootHandle {
      而台地(elev=2)的地形顶面是 1,阴影在地形里面,被盖住。 */
   const zAt = new Map<string, number>();
   fillGroundZ(zAt, chunks);
+  /* ★ WS-FND-299:蓝图框选读**真地形**的块表(`stage/blueprint_tiles.ts`)。启动时同样只有设计图占位块(192×192),
+     服务器块落地后由 `applyTerrainChunks` 按同一份 `plan.rebuild` 整块覆盖。修前 `tileAt` 读的是 `roofMask.tiles`
+     (启动时拼的 64 宽本地拷贝,被回绕污染、盖了人造印章,读侧越界恒 0)。 */
+  const bpTable: BlueprintTileTable = new Map();
+  putBlueprintChunks(bpTable, chunks);
   const placements: { gx: number; gy: number; gz: number }[] = [];
   {
     const mid = Math.floor(WORLD_CELLS / 2);
@@ -1843,6 +1850,9 @@ export function boot(container: HTMLElement): BootHandle {
        修前这张表只在启动时按设计图占位块建一次,这里没人写它 ⇒ 主世界 x ≥ 192 或 y ≥ 192 的格(占 85.9%)查空后兜底成 0,
        Boss 立牌 / 脚底阴影落在 z=0,而台地的地形顶面是 1。必须在摘旧块之前写:后面任何一帧读表都已是新高度。 */
     fillGroundZ(zAt, plan.rebuild);
+    /* ★ WS-FND-299:蓝图框选的块表跟着同一份 `plan.rebuild` 走(整块覆盖,不合并;回落时上面已 return,表保持设计图占位)。
+       修前 `tileAt` 读启动时拼的本地 64 宽 `roofMask`,服务器块落地后它不会变。 */
+    putBlueprintChunks(bpTable, plan.rebuild);
     /* ★ WS-FND-281:地面掉落物立牌的 z 在建出时只算一次(`refreshGroundSprites`),而服务器块是后到的 ——
        建出时表往往还是设计图占位(192×192),立牌就停在占位读数上不再动(真浏览器 25 秒不变)。
        这里在表写完之后,只回头改**落在本批重建块里**的立牌:取高口径与建立时同一个 `groundItemZ`,
@@ -2296,10 +2306,14 @@ export function boot(container: HTMLElement): BootHandle {
   let bpDragSeq = 0;
   let bpSummary = '';
   let bpCells = 0;
-  /** 地形每一格的 obj 值查表(蓝图收集要用真实的 getTile) */
-  const tileAt = (gx: number, gy: number): number => {
-    if (gx < 0 || gy < 0 || gx >= WORLD_CELLS || gy >= WORLD_CELLS) return 0;
-    return roofMask.tiles[gy * WORLD_CELLS + gx]!;
+  /**
+   * 蓝图收集用的 `getTile(gx, gy, z)`(`collectBlueprint` 的契约:32 位单元值,缺失返回 0)。
+   * ★ WS-FND-299:读**真地形块表**(`bpTable`:启动时是设计图占位,服务器块落地后由 `applyTerrainChunks` 整块覆盖),
+   * 且**按 z 取层**:一格只在自己的海拔层 `ELEV_TO_Z[elev]` 返回整格值,别的层返回 0 ⇒ 多层采集不再把同一格数成 3 倍。
+   * 修前这里读 `roofMask.tiles`(启动时拼的 64 宽本地拷贝,被回绕污染、盖了人造印章,越界恒 0),并且是两参函数、z 被忽略。
+   */
+  const tileAt = (gx: number, gy: number, z: number): number => {
+    return blueprintTileAt(bpTable, gx, gy, z);
   };
 
   /* ── 覆盖层 ── */
@@ -2727,7 +2741,8 @@ export function boot(container: HTMLElement): BootHandle {
         const cam = cameraAtFocus();
         const world = screenRectToWorldRect(rect, cam, 0);
         const range = clampCellRange(world);
-        const bp = collectBlueprint(range, tileAt, [0, 1, 2]);
+        /* ★ WS-FND-299:走默认层 `[-1,0,1,2]`(修前写 `[0,1,2]` 丢了 z=-1 即 elev 0 那一层);`tileAt` 按 z 取层,每格只收一次。 */
+        const bp = collectBlueprint(range, tileAt);
         bpSummary = blueprintSummary(bp);
         bpCells = bp.filled;
       }
