@@ -12520,6 +12520,19 @@ export class WorldSim {
          `beginFrame()` 清「本帧已命中」集合:这里没有结算,但与 `resolveMobStrikes` 的无攻击早退分支同一套写法。 */
       this.vitals.beginFrame();
       this.vitals.stepTimers(MOB_AI_DT_SEC);
+      /* ★ WS-FND-292:`mobs: false` 的世界里 Boss 副本的时间驱动计时同样要推进。
+         `bossRaid.tickBosses` 是破防眩晕倒计时 / 阶段切换 / P2 时间护盾「8 秒未破盾则回血」的**唯一**推进点,
+         修前它只写在上面 `mobsOn` 的 8Hz 块里,而 `summonBoss` / `damageBoss` / `tryBreakBoss` 三个入口没有 `mobsOn` 守卫 ⇒
+         `mobs: false` 的世界里 Boss 一旦被召唤:`stunnedSec` 永远停在起点、`shieldSec` 永远 8 秒、`healedBack` 恒 0、永不切阶段。
+         ⚠️ 与 `mobsOn` 分支互斥(同一个 `else if`)同样是刻意的:`mobs: true` 时上面已经推进过一次,这里再推就是「一块推两次」。
+         节拍与量纲同 `mobsOn` 分支那一处:`bossDue` 的 8Hz 块 ⇒ dt = `BOSS_AI_DT_SEC`(0.125s),不是 `SIM_SLOW_DT`;
+         嵌在 `aiDue` 里也与 `mobsOn` 分支同形(`MOB_AI_RATE_HZ` 与 `BOSS_AI_RATE_HZ` 现在同为 8Hz,逐帧取值恒等;
+         日后两个旋钮若被分开调,两个分支的耦合方式仍然一致,要改须两处一起改)。
+         放在玩家计时器之后:与 `mobsOn` 分支「先结算生物与玩家、再推进 Boss」同序。
+         没有 Boss 时 `tickBosses` 只是一次空 `aliveIds()` + 两个空数组 + 一个报告对象,每秒 8 次,可忽略。 */
+      if (bossDue) {
+        this.lastBossTick = this.bossRaid.tickBosses(BOSS_AI_DT_SEC);
+      }
     }
 
     /* ── 事件投递:**已移到本方法末尾(慢帧块之后)** —— ★ WS-FND-135(P2) ──
