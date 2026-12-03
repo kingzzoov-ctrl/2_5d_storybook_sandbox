@@ -4050,6 +4050,19 @@ export class RoomRuntime {
     if (handler === undefined) return notImplemented(action);
     const overBudget = this.consumeActionBudget(actorId, action);
     if (overBudget !== null) return { ok: false, kind: 'THROTTLED', reason: overBudget };
+    /* ★ WS-FND-309:NPC_TALK 入口闸 —— 入场时差事账没读回来的玩家(`questUnread`),搭话前先重试一次读回。
+       为什么要有:WS-FND-304 保住了**库里**的账,但读失败的那一局内进程内差事账是空的,
+       此时放行搭话会走 available → accepted → completed,一次性谢礼(130)被重领,与存档无关。
+       重试成功(标记已清,库里的账已并入进程内账)⇒ 继续走处理器,按读回后的账处理;
+       重试仍失败 ⇒ 拒绝本次搭话(零副作用:不接取、不交付、不发谢礼、不记违规),不放行。
+       代价:读库故障期间该玩家无法接 / 交固定差事;背包 / 采集 / 合成 / 战斗等其它动作不受影响。
+       判的是**标记还在不在**,不看 `restorePlayerQuests` 的返回值(它成功读回 0 条也是成功)。
+       只在 NPC_TALK 到达时判,且排在预算扣减之后:无标记玩家只多一次 Set 查询,其它动作不进这个分支,
+       不在 tick / 慢帧里调。回执用 `INVALID` + 人话 `reason`:客户端状态条显示成「与 NPC 说话 ✗ <reason>」,不是静默。 */
+    if (action === RoomAction.NPC_TALK && this.questUnread.has(actorId)) {
+      this.restorePlayerQuests(actorId);
+      if (this.questUnread.has(actorId)) return { ok: false, kind: 'INVALID', reason: '账本暂时读不出来,稍后再试' };
+    }
     const outcome = handler(this.actionContextFor(actorId, action, payload));
     /* ★ WS-FND-123(P1-2):记账建好之后,把**赛局**也开起来。
        `START_PARTY` 的处理器只写 `PartyRecord`,世界的 contest 必须由这条钩子开
@@ -5107,6 +5120,8 @@ export class RoomRuntime {
    * - ★ WS-FND-297:账本**不再只活在进程里** —— 存档时随背包账同一条 UPDATE 落进 `users.inventory_json` 的 `$q` 键(`exportPlayerLedgers`),
    *   入场时在 `join` 里由 `restorePlayerQuests` 读回(读回排在握手首帧推送之前)。所以重启后同一玩家重新进来,这里读到的是读回后的状态
    *   (已完成的仍是 `completed`),而不是修前的「全部 `available`」。读不回来(读库失败)才退回「没接过」,并在 `lastQuestRestore.error` 留痕。
+   *   ★ WS-FND-309:读不回来的那一局里,这里仍报 `available`(读口只读、不替账本编造),但 `dispatchAction` 的 NPC_TALK 入口闸会先重试读回、
+   *   仍失败就拒绝搭话,所以该玩家在这段时间里接不了也交不了固定差事,不会因为「账本是空的」而重领谢礼。
    */
   npcQuestsOf(userId: string): Record<string, QuestStatus> | null {
     if (!this.members.has(userId)) return null;
@@ -5374,6 +5389,9 @@ export class RoomRuntime {
    *
    * 带标记的玩家这次读回成功时,进程内可能已有账(读失败那一局里接 / 交过差事),`restoreNpcTalkQuests` 因
    * 「进程内已有账」不覆盖,单靠它对不齐库里那份 ⇒ 再对已有账做一次逐键取大并入(`mergeNpcTalkQuests`),并入完成才清标记。
+   *
+   * ★ WS-FND-309:本方法有两个调用点 —— 入场(`join`)与 NPC_TALK 入口闸(`dispatchAction`,只对带标记的玩家重试一次)。它幂等:
+   * 进程内已有账不覆盖,所以重试不会改写已读回的账;重试成功清标记,失败则标记原样、`lastQuestRestore.error` 刷新。
    */
   restorePlayerQuests(userId: string): number {
     const db = this.db;

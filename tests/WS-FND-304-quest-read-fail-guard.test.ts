@@ -34,9 +34,13 @@
  *   9  `mergeNpcTalkQuests`:逐键取大、名册外 id 与坏码丢弃、没有进程内账时不建账
  *  10  存档写口读 users 行也失败:整个存档失败(不写坏行),下一次存档仍保住库里的 `$q`
  *
- * 没覆盖的(写进汇报):真 better-sqlite3 的自然读失败(这里是 Proxy 注入)、读失败那一局内的重领
- * (内存账是空的,同局再找炼金师仍会走 available → accepted → completed;本车道只保库里的账,不拦同局重领)、
+ * 没覆盖的(写进汇报):真 better-sqlite3 的自然读失败(这里是 Proxy 注入)、
  * 整行读坏(坏 JSON)后的覆盖(WS-FND-163 既有行为,没有可并入的 `$q`)。
+ *
+ * 读失败那一局内的重领(WS-FND-309 之后已拦,不再是缺口):本车道当年只保库里的账、不拦同局重领
+ * (内存账是空的,同局再找炼金师会走 available → accepted → completed,背包 130 由 2 变 4);
+ * 现在读失败那一局搭话被 WS-FND-309 的 NPC_TALK 入口闸拒绝(重试读回仍失败就拒),由 `tests/WS-FND-309-quest-retry-gate.test.ts` 钉住。
+ * 所以本套件 FND304-6 / 7 不再靠「故障局里搭话」造内存账,改用 `setNpcTalkLedger` 直接种(与 FND304-4 b 同写法);并入断言一字未动。
  *
  * 运行:`tsx tests/WS-FND-304-quest-read-fail-guard.test.ts`
  */
@@ -354,7 +358,8 @@ test('FND304-6 (vi) 取舍:带标记的玩家存档前交付了新差事 ⇒ 并
   const other = activeNpcs().find((n) => n.quest !== undefined && n.id !== ALCH);
   if (other === undefined || other.quest === undefined) throw new Error('名册里没有第二位带差事的居民');
   const OTHER_QUEST = other.quest.id;
-  /* a:库里 A=已交;读失败那一局又真交付了另一位居民的差事 B ⇒ 落 {A:2, B:2}。「只保留旧值」会丢 B。 */
+  /* a:库里 A=已交;内存账里已有另一位居民的差事 B 已交 ⇒ 落 {A:2, B:2}。「只保留旧值」会丢 B。
+     内存账用 `setNpcTalkLedger` 直接种(与 FND304-4 b 同写法):读失败那一局的搭话会被 WS-FND-309 的入口闸拒绝,不能再靠「故障局里搭话」造出它。 */
   {
     const path = freshDbPath();
     const u = 'q304_vi_a';
@@ -362,14 +367,14 @@ test('FND304-6 (vi) 取舍:带标记的玩家存档前交付了新差事 ⇒ 并
     const { r, fault } = processB(path, [u]);
     try {
       r.join(u);
-      const t = r.complete(u, other.id);
-      eq(t.turnIn.turnedIn, true, `前置:读失败那一局真交付了 ${OTHER_QUEST}`);
+      setNpcTalkLedger(r.roomId, u, { inventory: {}, quests: { [OTHER_QUEST]: 'completed' } });
+      eq(r.rt.npcQuestsOf(u)?.[other.id], 'completed', `前置:内存里已有 ${OTHER_QUEST} 的已交`);
       fault.ids.clear();
       eq(r.rt.saveWorldNow('manual'), true, '存档');
       eq(questsOfJson(rowOf(r.db, u)), { [ALCH_QUEST]: 2, [OTHER_QUEST]: 2 }, '落 {A 已交, B 已交}:库里旧的保住,新交付的并入');
     } finally { r.shutdown([u]); processDies(r.roomId, [u]); }
   }
-  /* b:库里 A=已交;读失败后重新接了 A(内存 1)⇒ 仍 2(已交不回退)。 */
+  /* b:库里 A=已交;内存里把 A 种成已接(1)⇒ 仍 2(已交不回退)。内存账直接种,理由同 a。 */
   {
     const path = freshDbPath();
     const u = 'q304_vi_b';
@@ -377,14 +382,14 @@ test('FND304-6 (vi) 取舍:带标记的玩家存档前交付了新差事 ⇒ 并
     const { r, fault } = processB(path, [u]);
     try {
       r.join(u);
-      r.talk(u);
+      setNpcTalkLedger(r.roomId, u, { inventory: {}, quests: { [ALCH_QUEST]: 'accepted' } });
       eq(r.rt.npcQuestsOf(u)?.[ALCH], 'accepted', '前置:内存里把 A 重新接成了已接(1)');
       fault.ids.clear();
       eq(r.rt.saveWorldNow('manual'), true, '存档');
       eq(questsOfJson(rowOf(r.db, u)), { [ALCH_QUEST]: 2 }, '库里 2 > 内存 1 ⇒ 仍 2,不回退');
     } finally { r.shutdown([u]); processDies(r.roomId, [u]); }
   }
-  /* c:库里 A=已接(1);读失败后内存里真交了(2)⇒ 2(新进度赢)。 */
+  /* c:库里 A=已接(1);内存里把 A 种成已交(2)⇒ 2(新进度赢)。内存账直接种,理由同 a。 */
   {
     const path = freshDbPath();
     const u = 'q304_vi_c';
@@ -392,8 +397,8 @@ test('FND304-6 (vi) 取舍:带标记的玩家存档前交付了新差事 ⇒ 并
     const { r, fault } = processB(path, [u]);
     try {
       r.join(u);
-      const t = r.complete(u);
-      eq(t.turnIn.turnedIn, true, '前置:读失败那一局把 A 交了');
+      setNpcTalkLedger(r.roomId, u, { inventory: {}, quests: { [ALCH_QUEST]: 'completed' } });
+      eq(r.rt.npcQuestsOf(u)?.[ALCH], 'completed', '前置:内存里已把 A 交了(2)');
       fault.ids.clear();
       eq(r.rt.saveWorldNow('manual'), true, '存档');
       eq(questsOfJson(rowOf(r.db, u)), { [ALCH_QUEST]: 2 }, '库里 1 < 内存 2 ⇒ 2(新进度赢)');
@@ -408,7 +413,7 @@ test('FND304-7 标记生命周期:离场不清(离场后再存仍保留);成功�
   const { r, fault } = processB(path, [u]);
   try {
     r.join(u);
-    r.talk(u);
+    setNpcTalkLedger(r.roomId, u, { inventory: {}, quests: { [ALCH_QUEST]: 'accepted' } });
     eq(r.rt.npcQuestsOf(u)?.[ALCH], 'accepted', '前置:读失败那一局内存里是已接(1)');
     fault.ids.clear();
     r.rt.leave(u);
