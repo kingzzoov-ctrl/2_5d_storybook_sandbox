@@ -5839,7 +5839,10 @@ export class WorldSim {
     const fromY = b.y;
     if (this.collisionOn) {
       /* 贴着障碍滑到走不动为止;落点与申报不同 ⇒ 这一包按「世界拒收」回执,
-         房间据此把基准锚回权威位置(客户端用同一份规则预测,正常情况下两边一致)。 */
+         房间据此把基准锚回权威位置。
+         ⚠️ 客户端**没有**用同一份规则预测:`client/src` 不引用 `shared/world/passable.ts`(grep 核对),预测器 `predictStep`
+         是纯运动学、不含地形碰撞,所以顶着河岸 / 树 / 墙推摇杆时每个包都会越过边界、每包一个世界拒收
+         (`lane/g34river` 进程内实测:`WORLD_REJECTED` / `BLOCKED` 每包一个,不是反作弊拒收)。 */
       const s = slideMove(fromX, fromY, x, y, b.radius, b.z, (cx, cy) => this.cellView(cx, cy));
       b.x = s.x;
       b.y = s.y;
