@@ -66,6 +66,7 @@ import type { EventBus, EventPayload, GameEvent } from '../events/bus.ts';
 import {
   applyEvent,
   createMainline,
+  MAINLINE_STEP_COUNT,
   mainlineState,
   onBossProgress,
   onCraft,
@@ -222,7 +223,12 @@ function eventOf(e: GameEvent): MainlineEvent | null {
 
 /* ═══════════════════════ 3. 订阅器 ═══════════════════════ */
 
-/** 只读口 + 收尾口。**没有写口**:进度只由事件推进,外部改不进来。 */
+/**
+ * 只读口 + 收尾口 + 一个**只许抬高**的读档回填口(`restore`)。
+ *
+ * 进度只由事件推进;唯一的外部写入是 `restore`:存档读回(`users.inventory_json` 的 `$m`,WS-FND-318)把重启前的
+ * 「已完成步数」补回账本。它**取大**(只抬不压、越界 / 非整数一概不理),所以外部既不能把进度改小、也不能越过六步。
+ */
 export interface MainlineWiring {
   /**
    * 该玩家的只读视图。
@@ -233,6 +239,12 @@ export interface MainlineWiring {
   mainlineOf(userId: string): MainlineView;
   /** 已完成步数 0..6(诊断 / 断言用;不存在 ⇒ 0)。 */
   completedOf(userId: string): number;
+  /**
+   * 读档回填(WS-FND-318):把存档里的「已完成步数」补回账本,**只抬不压**。
+   * 返回回填后该玩家的已完成步数;非整数 / 越界(<0 或 >六步)/ 不高于现有进度 ⇒ 不改账、返回现有值。
+   * 不经过 `applyEvent`:存档里的步数是已经发生过的事实,重放事件既不可能(事件没存)也不该(会重复触发步骤判定)。
+   */
+  restore(userId: string, completed: number): number;
   /** 已经**真推进过**的玩家数(只统计落过账的,见 `attachMainline` 的注释)。 */
   readonly size: number;
   /** 取消全部订阅 + 清空账本(测试收尾与热重载用)。 */
@@ -295,6 +307,13 @@ export function attachMainline(bus: Pick<EventBus, 'on'>): MainlineWiring {
     },
     completedOf(userId: string): number {
       return states.get(userId)?.completed ?? 0;
+    },
+    restore(userId: string, completed: number): number {
+      const have = states.get(userId)?.completed ?? 0;
+      /* 只抬不压:非整数 / 越界 / 不高于现有进度一概不改账(外部改不小、也越不过六步)。 */
+      if (!Number.isInteger(completed) || completed <= have || completed > MAINLINE_STEP_COUNT) return have;
+      states.set(userId, { completed });
+      return completed;
     },
     get size(): number {
       return states.size;

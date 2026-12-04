@@ -42,7 +42,7 @@ import { biomeAt, regionAt } from '../../../shared/world/design.ts';
 import { ITEM_BY_ID as CONTENT_ITEM_BY_ID } from '../../../shared/constants/items.ts';
 import { ItemCategory as ContentCategory } from '../../../shared/types/entities.ts';
 import {
-  canEnter, groundZOf, isDeepWater, isSolidObj, slideMove, type CellView,
+  blockedAt, canEnter, groundZOf, isDeepWater, isSolidObj, slideMove, type CellView,
 } from '../../../shared/world/passable.ts';
 import { unpackTile, OBJ_MASK, OBJ_SHIFT, type WireColor } from '../../../shared/types/tile.ts';
 import { WorldGrid } from '../world/grid.ts';
@@ -963,6 +963,10 @@ export interface BountyHook {
  */
 export interface MainlineViewHook {
   mainlineOf(userId: string): MainlineView;
+  /** ★ WS-FND-318:已完成步数 0..6(存档导出用;不存在 ⇒ 0)。 */
+  completedOf(userId: string): number;
+  /** ★ WS-FND-318:读档回填,只抬不压;返回回填后的已完成步数(见 `MainlineWiring.restore`)。 */
+  restore(userId: string, completed: number): number;
 }
 
 /** 一座祭坛(WS-FND-224):格坐标 + 它属于哪个群系(与 `BossDef.biome` 对得上才能召唤那个群系的 Boss)。 */
@@ -5921,6 +5925,22 @@ export class WorldSim {
     return this.mainlineView === null ? null : this.mainlineView.mainlineOf(userId);
   }
 
+  /**
+   * ★ WS-FND-318 · `WorldSaveHost.mainlineCompletedOf` 的实现:某玩家主线「已完成步数」(0..6),存档导出用。
+   * 没挂读口 ⇒ `null`(如实「读不了」:导出端据此不写 `$m`,不把「没挂账本」写成「0 步」)。
+   */
+  mainlineCompletedOf(userId: string): number | null {
+    return this.mainlineView === null ? null : this.mainlineView.completedOf(userId);
+  }
+
+  /**
+   * ★ WS-FND-318 · `WorldSaveHost.restoreMainline` 的实现:把存档里的已完成步数补回账本(只抬不压)。
+   * 没挂读口 ⇒ `null`(读不回来,调用方记标记,不假装回填过)。
+   */
+  restoreMainline(userId: string, completed: number): number | null {
+    return this.mainlineView === null ? null : this.mainlineView.restore(userId, completed);
+  }
+
   /** `WorldSaveHost.bountyBoardPort` 的实现:没有挂钩(设计图 / 空世界)⇒ `null`,动作层据此回 NOT_IMPLEMENTED。 */
   bountyBoardPort(): BountyHostPort | null {
     return this.bounty === null ? null : this.bounty.host;
@@ -6826,9 +6846,23 @@ export class WorldSim {
    * 所以拒收的可观察表现就是「坐标没动」。
    */
   setPlayerPos(id: string, x: number, y: number): void {
+    const from = this.relocateBody(id, x, y);
+    if (from !== null) this.emitRegionChange(id, from.x, from.y, x, y);
+  }
+
+  /**
+   * ★ WS-FND-319:传送的**搬家本体**(`setPlayerPos` 与读档落位共用,不发换区事实)。
+   *
+   * 读档落位不能走 `setPlayerPos` 的换区事实:`restoreFromProfile` 在入场时先于主线读回(`$m`)执行,
+   * 它发的 `mainline_enter_region` 要到下一帧才投递,届时账本已被读回抬到存档里的步数 ⇒ 若存档停在第 4 步,
+   * 这条「进了新区」会让玩家**凭空多走一步**。读档是「回到原地」,不是「到了另一个区」。
+   *
+   * @returns 搬家前的坐标;没有刚体 / 非有限坐标 ⇒ `null`(什么都没动)。
+   */
+  private relocateBody(id: string, x: number, y: number): { x: number; y: number } | null {
     const b = this.physics.bodies.get(id);
-    if (b === undefined) return;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (b === undefined) return null;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
     const fromX = b.x;
     const fromY = b.y;
     const fromZ = b.z;
@@ -6845,7 +6879,66 @@ export class WorldSim {
     this.zSeen.set(id, b.z);
     if (fromZ > b.z) this.zStaleClaim.add(id);
     this.syncPlayers();
-    this.emitRegionChange(id, fromX, fromY, x, y);
+    return { x: fromX, y: fromY };
+  }
+
+  /**
+   * ★ WS-FND-319:最近一次读档落位的回执(诊断与判据;与 `lastMoveRejection` 同类,只读)。
+   *
+   * 读档落位是 `void` 口,「落了」与「退回了」在外面看都是「坐标在某处」,分不开;
+   * 所以把结果记成可读的数。`x/y` 是落位**之后**刚体所在的格内坐标(`no-body` 时为 `null`)。
+   *  - `placed`     落到了存档坐标
+   *  - `kept`       存档坐标在开着碰撞的世界里站不住人 ⇒ 刚体原地不动(房间入场时那是出生点)
+   *  - `non-finite` 存档坐标不是有限数 ⇒ 刚体原地不动
+   *  - `no-body`    没有这个刚体 ⇒ 什么都没做
+   */
+  lastPositionRestore: {
+    userId: string;
+    outcome: 'placed' | 'kept' | 'non-finite' | 'no-body';
+    wantX: number;
+    wantY: number;
+    x: number | null;
+    y: number | null;
+  } | null = null;
+
+  /**
+   * ★ WS-FND-319:读档落位 —— 「可站立校验 + 直接落位」。
+   *
+   * 为什么不再走 `applyPlayerMove`:它按「这一帧走了一小段」设计,在开碰撞的世界里等于从当前点沿直线
+   * `slideMove` 到存档坐标。存档坐标是玩家走远后的位置时,途中有树 / 深水就停在半路(基底实测停在 221.43);
+   * 存档坐标本身已不可站立(重启期间那格被放了墙,或本来就在水里)时更没有「退回」的口径。
+   * 读档不是移动,不该过移动的闸。
+   *
+   * 口径:
+   *  - 开碰撞(主世界):用冻结层 `blockedAt`(`from=null` ⇒ 深水不可进)+ `cellView`,与 `slideMove` 同一份判定,
+   *    不另立口径。站不住人 ⇒ 刚体原地不动,不卡死、不半路停。
+   *  - 不开碰撞(设计图 / 平地世界):没有「站不住人」这回事,直接落位。
+   *  - 高度不信存档里的 z:落点取该格地面(与 `setPlayerPos` / 传送同口径),存档 z 只是上一次的陈旧回声。
+   *
+   * 不发换区事实(走 `relocateBody` 而非 `setPlayerPos`),理由见 `relocateBody`。
+   */
+  private restorePosition(id: string, x: number, y: number): void {
+    const b = this.physics.bodies.get(id);
+    if (b === undefined) {
+      this.lastPositionRestore = { userId: id, outcome: 'no-body', wantX: x, wantY: y, x: null, y: null };
+      return;
+    }
+    const keep = (outcome: 'kept' | 'non-finite'): void => {
+      this.lastPositionRestore = { userId: id, outcome, wantX: x, wantY: y, x: b.x, y: b.y };
+    };
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      keep('non-finite');
+      return;
+    }
+    if (this.collisionOn) {
+      const bodyZ = Math.max(0, this.physics.groundZAt(x, y));
+      if (blockedAt(x, y, b.radius, bodyZ, null, (cx, cy) => this.cellView(cx, cy))) {
+        keep('kept');
+        return;
+      }
+    }
+    this.relocateBody(id, x, y);
+    this.lastPositionRestore = { userId: id, outcome: 'placed', wantX: x, wantY: y, x: b.x, y: b.y };
   }
 
   /**
@@ -7067,7 +7160,7 @@ export class WorldSim {
    * 1 addPlayer            —— 未登记则 vitals/physics 都不知道此人,
    *                          后续 importVitals 会因 `this.vitals.get(id)` 为
    *                          undefined 而**静默跳过**(importVitals 的既有取舍)
-   * 2 applyPlayerMove      —— 位置先落位,免得后续投影读到旧坐标
+   * 2 restorePosition      —— 位置先落位(可站立校验 + 直接落位,不走移动闸),免得后续投影读到旧坐标
    * 3 ★ syncMaxHp(**必须**在 importVitals 之前)
    *      钳制**唯一**在 `VitalsSystem.revive`(裁决 4;`importVitals` 已摘除自己那份)。
    *      若此时 maxHp 还是构造缺省值 100,30 级玩家的 535 血会被**钳成 100**。
@@ -7093,8 +7186,8 @@ export class WorldSim {
     /* 1 登记:未登记时 applyPlayerMove/importVitals 都会静默 no-op。 */
     if (!this.playerIds.has(playerId)) this.addPlayer(playerId, profile.x, profile.y);
 
-    /* 2 位置(刚体) —— 已获准的写入,与 `applyPlayerMove` 同一语义。 */
-    this.applyPlayerMove(playerId, profile.x, profile.y);
+    /* 2 位置(刚体) —— ★ WS-FND-319:落位 + 可站立校验(见 `restorePosition`),不再走会沿直线滑行的 `applyPlayerMove`。 */
+    this.restorePosition(playerId, profile.x, profile.y);
 
     /* 3 ★ 先抬上限:必须在灌 hp 之前,否则 535 会被旧上限 100 钳住。 */
     const level = Number.isFinite(profile.level) ? profile.level : 1;

@@ -2036,6 +2036,25 @@ export const PLAYER_LEDGER_QUESTS_KEY = '$q';
 export const PLAYER_LEDGER_QUEST_MAX = 64;
 
 /**
+ * 背包账 JSON 里的主线进度键:`$m` = 主线「已完成步数」整数(1..`PLAYER_LEDGER_MAINLINE_MAX`),与背包同一行同一条 UPDATE。
+ *
+ * - 沿 `$q` 的先例:不新开表、不加迁移、**不升 `$v`**(旧代码遇到不认识的 `$v` 会把整个背包读成「没有账」,
+ *   而遇到不认识的 `$` 开头键只是跳过 ⇒ 回滚到旧代码时主线回第 1 步、背包与差事照旧)。
+ * - 没推进过(0)⇒ **不写**这个键,落盘字节与改前逐字节相同。
+ */
+export const PLAYER_LEDGER_MAINLINE_KEY = '$m';
+/**
+ * 主线步数上限。库层不 import 玩法层(`quests/mainline.ts#MAINLINE_STEP_COUNT`),所以这里是一份**有判据钉住的同值常量**
+ * (`tests/WS-FND-318` 断言两者相等):玩法层加了步数而这里没跟,那条判据当场红。
+ */
+export const PLAYER_LEDGER_MAINLINE_MAX = 6;
+
+/** 主线进度的合法形状:0..上限的整数(0 = 没推进,读口接受、写口不落)。 */
+function isMainlineCode(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= PLAYER_LEDGER_MAINLINE_MAX;
+}
+
+/**
  * 清洗差事账本:只收 `1 | 2` 的整数码、非空且不超长的键,按键排序 ⇒ 同一份账两次落库逐字节相同。
  *
  * `limit` = 最多收几条(按键序,**先过形状、后数条数**)。
@@ -2075,10 +2094,13 @@ export interface PlayerLedgerSnapshot {
   readonly total: number;
   /** 差事账本(`差事id → 1 已接 | 2 已交`);省略或空 ⇒ 不写 `$q`,JSON 与改前逐字节相同。 */
   readonly quests?: Readonly<Record<string, number>>;
+  /** 主线「已完成步数」(0..`PLAYER_LEDGER_MAINLINE_MAX`);省略或 0 ⇒ 不写 `$m`,JSON 与改前逐字节相同。 */
+  readonly mainline?: number;
   /**
    * ★ WS-FND-304:「这位玩家的差事账入场时没读回来」的标记,值 = 名册里认得的差事 id 集。
    *
    * 带它 ⇒ `savePlayerLedgers` 在写事务里把库里现有的 `$q`(只认这个集合里的 id)与 `quests` **逐键取大**并入再写;
+   * ★ WS-FND-318:主线进度 `$m` 与 `$q` 在入场时是**同一次读**,读失败的标记因此同时覆盖它 ⇒ 同一个标记也把库里现有的 `$m` 与 `mainline` 取大并入;
    * 省略 ⇒ 整行覆盖,落盘字节与改前逐字节相同。库层不 import 名册,所以「哪些 id 是真差事」由调用方(房间)带进来。
    * 读失败时进程内差事账是空的,「真的没有」与「没读回来」在导出那一步分不开,不并入就会把库里的 `$q` 整行重写抹掉。
    */
@@ -2107,6 +2129,10 @@ export interface PlayerLedgerRead {
   readonly version: number;
   /** 库里的差事账本(没有 `$q` ⇒ 空对象)。 */
   readonly quests: Record<string, number>;
+  /** 库里的主线「已完成步数」(没有 `$m`、或 `$m` 形状不合法 ⇒ 0)。 */
+  readonly mainline: number;
+  /** `$m` 键**在场但形状不合法**(非 0..上限的整数)⇒ true;没有这个键 ⇒ false。读口如实报,不把坏值悄悄当成「没有」。 */
+  readonly mainlineInvalid: boolean;
 }
 
 /**
@@ -2147,6 +2173,8 @@ function serializePlayerLedger(
   }
   const quests = sanitizeQuestCodes(ledger.quests, PLAYER_LEDGER_QUEST_MAX);
   if (Object.keys(quests).length > 0) obj[PLAYER_LEDGER_QUESTS_KEY] = quests;
+  /* ★ WS-FND-318:主线进度。0 / 缺省 / 非法 ⇒ 不写,没推进过的玩家落盘字节与改前逐字节相同。 */
+  if (isMainlineCode(ledger.mainline) && ledger.mainline > 0) obj[PLAYER_LEDGER_MAINLINE_KEY] = ledger.mainline;
   return { json: JSON.stringify(obj), kept, dropped, total };
 }
 
@@ -2187,12 +2215,19 @@ function parsePlayerLedger(raw: unknown): PlayerLedgerRead | undefined {
   }
   const storedTotal = Number(obj[PLAYER_LEDGER_TOTAL_KEY]);
   const readable = Number.isInteger(storedTotal) && storedTotal >= 0;
+  /* ★ WS-FND-318:主线进度。键在场但形状不合法(字符串 / 越界 / 小数 / null / 数组 / 对象)⇒ 当「没有」(0)并如实标 `mainlineInvalid`,
+     背包账与 `$q` 照常读,不因一个坏键连坐。没有这个键(旧库)⇒ 0 且不标坏。 */
+  const rawMainline = obj[PLAYER_LEDGER_MAINLINE_KEY];
+  const mainlineAbsent = !Object.prototype.hasOwnProperty.call(obj, PLAYER_LEDGER_MAINLINE_KEY);
+  const mainlineOk = isMainlineCode(rawMainline);
   return {
     counts,
     total: readable ? storedTotal : sum,
     drift: readable ? storedTotal !== sum : false,
     version,
     quests: sanitizeQuestCodes(obj[PLAYER_LEDGER_QUESTS_KEY], Number.POSITIVE_INFINITY),
+    mainline: mainlineOk ? rawMainline : 0,
+    mainlineInvalid: !mainlineAbsent && !mainlineOk,
   };
 }
 
@@ -2214,7 +2249,9 @@ function mergeStoredQuestsInto(ledger: PlayerLedgerSnapshot, row: PlayerRecord):
   for (const [id, code] of Object.entries(stored.quests)) {
     if (known.has(id) && code > (merged[id] ?? 0)) merged[id] = code;
   }
-  return { ...ledger, quests: merged };
+  /* ★ WS-FND-318:主线进度与 `$q` 同一次入场读、同一个未读回标记 ⇒ 同样取大并入(步数单调,取大不会把真回退当脏数据)。 */
+  const mainline = Math.max(isMainlineCode(ledger.mainline) ? ledger.mainline : 0, stored.mainline);
+  return { ...ledger, quests: merged, mainline };
 }
 
 /**
@@ -2579,6 +2616,9 @@ export function loadRoomSystemsState(db: DbLike, roomId: string): RoomSystemsRea
  * users.level / pos_x / pos_y / hp 只在 join / 断线那一刻定格(走重连快照那条路)
  * ⇒ 进程崩在两次入场之间:这一段期间的经验、等级、位置、血量**全丢**
  * ```
+ * ★ 现状(WS-FND-319 订正):上面是 165 之前的形态。`users.*` 现在由房间的 10 秒轨经本节写入;
+ * 重连入场读的则是 `room_players.snapshot_blob`(另一张表),同一轨与 `leave()` / `close()`
+ * 现在也会刷新它,所以重启后的落位不再是入场那一刻的出生点。
  * 本节是**周期存档**要用的批量写口:等级 / 经验 / 天赋 / 位置 / 血量 一次事务落库。
  *
  * ## 为什么不另写一份 UPDATE

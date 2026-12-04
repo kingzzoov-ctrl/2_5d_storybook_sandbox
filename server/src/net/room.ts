@@ -193,6 +193,11 @@ export const AUTOSAVE_FRAME_INTERVAL = 20;
  * ```
  * ⇒ 进程崩在两次入场之间,这一段期间的等级 / 经验 / 位置 / 血量**全丢**。
  *
+ * ★ 现状(WS-FND-319 订正):上面是 165 之前的形态。`users.*` 现在由本轨每 10 秒写;
+ * 而重连入场读的是另一张表的 `room_players.snapshot_blob`(不是 `users.*`),
+ * 它原先同样只在 join / 断线时写 ⇒ 重启后位置回出生点。现在同一轨(以及 `leave()` / `close()`)
+ * 也刷新该 blob(`refreshReconnectSnapshots`),两张表的位置最多相差一个周期。
+ *
  * ## 为什么是独立的一条轨,而不是合并进 `AUTOSAVE_INTERVAL_MS`
  * 两者是**不同性质**的写:自动存档写的是「世界」(生物 mem / 背包账 / 台账),
  * 这条写的是「人」(等级 / 经验 / 天赋 / 位置 / 血量)。合成一条的后果是
@@ -1617,6 +1622,19 @@ export interface WorldSaveHost {
    * 没挂账本(没经 `createHost` 装配的手搓世界源,或被 `attachMainlineView(null)` 摘掉;经 `createHost` 造的世界含设计图 / 空世界都会挂)⇒ `null`(如实「读不了」,不编造「第 1 步」)。缺这个读口 ⇒ 不下发主线帧。
    */
   mainlineOf?(userId: string): { readonly step: number; readonly stepId: string; readonly done: boolean; readonly progress: number } | null;
+
+  /**
+   * ★ WS-FND-318(G30):某玩家主线「已完成步数」0..6(= `WorldSim.mainlineCompletedOf`),存档导出 `users.inventory_json.$m` 用。
+   * 只返回一个整数,不 import 玩法层类型(与 `mainlineOf` 同一取舍)。没挂账本 / 老世界源缺这个读口 ⇒ `null` 或缺失 ⇒ 不导出 `$m`
+   * (如实「读不了」,不把「没挂账本」写成「0 步」)。
+   */
+  mainlineCompletedOf?(userId: string): number | null;
+
+  /**
+   * ★ WS-FND-318(G30):读档回填,把存档里的已完成步数补回主线账本,**只抬不压**(= `WorldSim.restoreMainline`)。
+   * 返回回填后的已完成步数;没挂账本 / 缺这个读口 ⇒ `null` / 缺失 ⇒ 调用方记「没回填」标记,不假装回填过。
+   */
+  restoreMainline?(userId: string, completed: number): number | null;
 
   /**
    * ★ WS-FND-254:世界钟点(0..24,带小数)= `WorldSim.hourOfDay()`,给运输层下发 `{t:'clock'}` 用。
@@ -3536,7 +3554,12 @@ export class RoomRuntime {
        与命令式 `CLOSE_ROOM` 都落到本方法 —— 这是「房间实例即将消失」的
        **唯一**存档时机。放在改状态**之前**:存档会写 `last_active_at`,
        它描述的是「最后一帧世界还活着」,不该被「已关闭」抢先盖掉。
-       幂等:第 2 次 `close()` 在上一行就早退了,不会重复存。 */
+       幂等:第 2 次 `close()` 在上一行就早退了,不会重复存。
+       ★ WS-FND-319(G35):终存除了世界账(`saveWorldNow`)之外,还要把「人」也落住 ——
+       玩家快照轨(等级 / 经验 / 位置,`users.*`)与在线成员的重连快照(`room_players.snapshot_blob`,入场位置只读它)。
+       修前这里只存世界账,SIGTERM / 销毁时位置回不来(重连快照停在入场那一刻)。两步都不抛,失败只留痕。 */
+    this.savePlayerSnapshotsNow('dispose');
+    this.refreshReconnectSnapshots('dispose');
     this.saveWorldNow('dispose');
     this.status = RoomStatus.CLOSED;
     /* ★ WS-FND-123:退订世界总线 —— 房间关闭后世界可能还活着(装配层可能复用
@@ -3764,6 +3787,9 @@ export class RoomRuntime {
        (库里留着的是上一版的旧值,而没有任何东西会报错)。
        `purgeSeat` 之后的下一次存档(周期 / 销毁)因此**不含这个幽灵实体**。 */
     this.saveWorldNow('leave');
+    /* ★ WS-FND-319(G35):离场前把这一个人的重连快照也刷成「此刻」(摘席位之后 `snapshotFor` 就编不出他了)。
+       修前正常离场再回来,位置只回到上一次入场点。失败不抛,只留 `lastReconnectRefresh`。 */
+    this.refreshReconnectSnapshots('leave', userId);
     this.purgeSeat(userId);
     if (s.role === RoomRole.OWNER && this.members.size > 0) {
       /* 房主走了:把 OWNER 传给最早的在线 ADMIN/MEMBER。 */
@@ -3785,7 +3811,22 @@ export class RoomRuntime {
     s.token = null;
     s.disconnectedAtMs = now;
     const snapshot = this.snapshotFor(userId);
-    if (this.db) saveReconnectSnapshot(this.db, this.id, userId, snapshot, now);
+    /* ★ WS-FND-322(G35):停机序列里传输层收尾(socket 'close' ⇒ 本方法)可能晚于关库,
+       库已关时 `saveReconnectSnapshot` 会抛 `database is not open`。修前这里没有任何兜底,
+       只靠 `ws_server` 外面那层 try/catch 吞 ⇒ 房间自己对「关库之后被调用」的行为是抛。
+       与 `refreshReconnectSnapshots` 同一口径:席位照常标成掉线,写库失败不抛、只留 `lastReconnectRefresh`。 */
+    if (this.db) {
+      try {
+        saveReconnectSnapshot(this.db, this.id, userId, snapshot, now);
+      } catch (e) {
+        this.lastReconnectRefresh = {
+          reason: 'disconnect',
+          refreshed: 0,
+          failed: 1,
+          error: `重连快照刷新失败(disconnect · ${userId}):${((e as Error)?.message ?? String(e)).slice(0, 120)}`,
+        };
+      }
+    }
     this.touch(now);
     return true;
   }
@@ -5332,13 +5373,18 @@ export class RoomRuntime {
       for (const n of counts.values()) if (n > 0) sum += n;
       const total = this.inventoryTotals.get(userId) ?? sum;
       const quests = npcTalkQuestCodesOf(this.id, userId);
-      if (sum === 0 && total === 0 && Object.keys(quests).length === 0) continue;
+      /* ★ WS-FND-318(G30):主线进度也是「非空账」的一项 —— 背包清空、没接差事、只剩主线进度的玩家同样要落盘,
+         否则这类玩家的进度只活在内存里(修前的形态)。没推进过 / 没挂账本 ⇒ 0 ⇒ 快照里**没有** `mainline` 键,落盘字节与改前相同。 */
+      const mainline = this.mainlineCompletedFor(userId);
+      if (sum === 0 && total === 0 && Object.keys(quests).length === 0 && mainline === 0) continue;
+      const mainlinePart = mainline > 0 ? { mainline } : {};
       /* ★ WS-FND-304:差事账入场时没读回来的玩家,进程内 `quests` 可能是空的(「真没有」与「没读回来」在这里分不开),
          所以带上名册 id 集,让库层在写事务里把库里现有的 `$q` 并进去再写,而不是整行覆盖抹掉。
+         ★ WS-FND-318:`$m` 与 `$q` 是同一次入场读、同一个标记 ⇒ 同一个标记也让库层把库里现有的 `$m` 取大并入。
          没有标记的玩家快照里**没有**这个键,落盘字节与改前逐字节相同。 */
       out.set(userId, this.questUnread.has(userId)
-        ? { counts, total, quests, mergeStoredQuests: knownQuestIds() }
-        : { counts, total, quests });
+        ? { counts, total, quests, ...mainlinePart, mergeStoredQuests: knownQuestIds() }
+        : { counts, total, quests, ...mainlinePart });
     }
     return out;
   }
@@ -5428,6 +5474,45 @@ export class RoomRuntime {
   lastQuestRestore: { userId: string; restored: number; error: string | null } | null = null;
 
   /**
+   * ★ WS-FND-318(G30):主线进度读回的读数(诊断)。与 `lastQuestRestore` **同一次入场读**、同一个未读回标记(`questUnread`)。
+   *
+   * ```text
+   * restored  这次读回把账本抬高了几步(库里没有 / 不高于在途进度 ⇒ 0)
+   * invalid   库里 `$m` 在场但形状不合法(当「没有」处理,背包与 `$q` 照读)
+   * error     读库失败的原因(与 `lastQuestRestore.error` 同源);世界源没有回填口而库里有进度 ⇒ 'no-capability'(不假装回填过)
+   * ```
+   */
+  lastMainlineRestore: { userId: string; restored: number; invalid: boolean; error: string | null } | null = null;
+
+  /**
+   * ★ WS-FND-318:某玩家主线「已完成步数」(存档导出用)。没有世界源 / 没挂账本 / 老世界源缺读口 ⇒ 0(导出端据此不写 `$m`,
+   * 落盘字节与改前相同)。
+   */
+  private mainlineCompletedFor(userId: string): number {
+    const host = this.worldSaveHost;
+    if (host === null || typeof host.mainlineCompletedOf !== 'function') return 0;
+    const n = host.mainlineCompletedOf(userId);
+    return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0;
+  }
+
+  /** ★ WS-FND-318:把库里的 `$m` 补回主线账本(只抬不压),并记 `lastMainlineRestore`。库读本身由 `restorePlayerQuests` 做。 */
+  private restorePlayerMainline(userId: string, row: ReturnType<typeof loadPlayerLedger>): void {
+    const host = this.worldSaveHost;
+    let restored = 0;
+    let error: string | null = null;
+    if (row !== undefined && row.mainline > 0) {
+      if (host !== null && typeof host.restoreMainline === 'function') {
+        const before = this.mainlineCompletedFor(userId);
+        const after = host.restoreMainline(userId, row.mainline);
+        restored = after === null ? 0 : Math.max(0, after - before);
+      } else {
+        error = 'no-capability';
+      }
+    }
+    this.lastMainlineRestore = { userId, restored, invalid: row?.mainlineInvalid === true, error };
+  }
+
+  /**
    * ★ WS-FND-304:「差事账入场时没读回来」的玩家集合(读库抛错的那一次入场记入)。
    *
    * 为什么要有:读失败后进程内差事账是空的,而 `exportPlayerLedgers` 看到的「空」与「库里真的没有」一模一样,
@@ -5460,10 +5545,14 @@ export class RoomRuntime {
         this.questUnread.delete(userId);
       }
       this.lastQuestRestore = { userId, restored, error: null };
+      /* ★ WS-FND-318:主线进度与 `$q` 同一次读、同一个 try ⇒ 读失败时两者一起走下面的 catch(不会出现「差事读到了、主线没读」的半截状态)。 */
+      this.restorePlayerMainline(userId, row);
       return restored;
     } catch (e) {
       this.questUnread.add(userId);
-      this.lastQuestRestore = { userId, restored: 0, error: ((e as Error)?.message ?? String(e)).slice(0, 120) };
+      const message = ((e as Error)?.message ?? String(e)).slice(0, 120);
+      this.lastQuestRestore = { userId, restored: 0, error: message };
+      this.lastMainlineRestore = { userId, restored: 0, invalid: false, error: message };
       return 0;
     }
   }
@@ -5599,10 +5688,12 @@ export class RoomRuntime {
    * ## 它补的是哪一段
    * ```text
    * users.exp / talent_json        生产 **0 写入**(createUser 之后再没有写点)
-   * users.level / pos_x / pos_y    只在 join / 断线那一刻定格
+   * users.level / pos_x / pos_y    只在 join / 断线那一刻定格(165 之前的形态;现在由本轨每 10 秒写)
    * ```
    * ⇒ 两次入场之间的一切(打怪涨的经验、走到哪里、掉了多少血)在崩溃时**全丢**。
    * 本轨按 `PLAYER_SNAPSHOT_INTERVAL_MS` 落库,把「定格在入场那一刻」变成「最近 10 秒」。
+   * 重连入场读的是 `room_players.snapshot_blob` 而不是 `users.*`,同一轨在 `users.*` 之后
+   * 另刷该 blob(`refreshReconnectSnapshots`,WS-FND-319),否则重启后位置仍回出生点。
    *
    * ## 状态是**字段**而不是局部变量
    * 与 `lastSaveAt` / `maybeTrimEvents` 同一取舍:调度状态 приватно,但必须**可观测**
@@ -5790,7 +5881,62 @@ export class RoomRuntime {
     }
     if (now - this.lastPlayerSnapshotAtMs < PLAYER_SNAPSHOT_INTERVAL_MS) return false;
     this.lastPlayerSnapshotAtMs = now;
-    return this.savePlayerSnapshotsNow('interval');
+    const saved = this.savePlayerSnapshotsNow('interval');
+    /* ★ WS-FND-319(G35):同一个 10 秒节拍也把在线成员的**重连快照**刷新一遍(入场位置只读它)。
+       放在 `users.*` 那条轨**之后**、且互不影响:刷新失败不拖垮上一行,上一行退避也不挡它。 */
+    this.refreshReconnectSnapshots('interval');
+    return saved;
+  }
+
+  /**
+   * ★ WS-FND-319(G35):最近一次**重连快照刷新**的读数(诊断;`failed > 0` 时 `error` 非空)。
+   *
+   * ```text
+   * reason     触发原因:interval(10 秒轨)/ leave / dispose(close 终存)
+   * refreshed  这次真写进 `room_players.snapshot_blob` 的行数
+   * failed     写失败(或编码超 1 MiB 被拒)的成员数;失败不抛、不拖垮同一帧里的别的轨
+   * ```
+   */
+  lastReconnectRefresh: { reason: string; refreshed: number; failed: number; error: string | null } | null = null;
+
+  /**
+   * ★ WS-FND-319(G35):把在线成员的重连快照(`room_players.snapshot_blob`)刷新成「此刻」。
+   *
+   * ## 为什么需要它(修前)
+   * 入场位置只读这一行(`restoreFromSnapshot`),而它只在入场 upsert、重连 resume、`disconnect()` 三处写 ——
+   * 进程被杀 / 正常离场 / 销毁时它停在「上一次入场那一刻」,位置因此回出生点;10 秒轨写的 `users.pos_x/pos_y` 重连不读。
+   *
+   * ## 为什么**每个成员各编一次**
+   * `snapshotFor(userId)` 是按人裁剪的(AOI 半径内、自己恒在),整房共用一份会把别人的视野写进某人的行。
+   * blob 格式、读回路径一个字节不改 ⇒ 旧库照读;回滚到旧代码后旧代码读到的仍是同一种 blob(位置只会比旧行为新)。
+   *
+   * ## 范围
+   * 只刷在线(`connected`)成员:断线待重连的席位已在 `disconnect()` 时定格,世界里的它不再走动。
+   * `only` 给了 ⇒ 只刷这一个(`leave()` 在摘席位之前用)。没有库 ⇒ 什么都不做。
+   *
+   * @returns 真写进库的行数。
+   */
+  refreshReconnectSnapshots(reason: string, only?: string): number {
+    const db = this.db;
+    if (db === null) return 0;
+    const now = this.clock.nowMs();
+    let refreshed = 0;
+    let failed = 0;
+    let error: string | null = null;
+    for (const [userId, session] of this.members) {
+      if (only !== undefined && userId !== only) continue;
+      if (!session.connected) continue;
+      try {
+        const snapshot = this.snapshotFor(userId);
+        if (snapshot.byteLength === 0) continue;
+        if (saveReconnectSnapshot(db, this.id, userId, snapshot, now) > 0) refreshed += 1;
+      } catch (e) {
+        failed += 1;
+        error = `重连快照刷新失败(${reason} · ${userId}):${((e as Error)?.message ?? String(e)).slice(0, 120)}`;
+      }
+    }
+    this.lastReconnectRefresh = { reason, refreshed, failed, error };
+    return refreshed;
   }
 
   /**
@@ -5902,6 +6048,10 @@ export class RoomRuntime {
    */
   maybeTrimEvents(): number {
     if (this.db === null) return 0;
+    /* ★ WS-FND-322(G35):房间已 CLOSED ⇒ 停机序列随后就会关库,`step()` 却在 `status !== OPEN` 早退**之前**调本方法。
+       修前传输层超时后若广播定时器还在跑,每 30 秒会去 trim 一个已关的库并留一条噪声错因。
+       与 `maybeSavePlayerSnapshots` 的 CLOSED 守卫同款:关闭之后不再碰库。 */
+    if (this.status === RoomStatus.CLOSED) return 0;
     const now = this.clock.nowMs();
     if (now - this.lastEventTrimAtMs < EVENT_TRIM_INTERVAL_MS) return 0;
     this.lastEventTrimAtMs = now;

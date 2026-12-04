@@ -833,6 +833,104 @@ export function createServer(deps: AssembleDeps = {}): AssembledServer {
   return { assembled, rooms, summary };
 }
 
+/* ═══════════════════════ 停机序列(WS-FND-322 · G35)═══════════════════════
+ *
+ * 为什么要有一条「序列」,而不是在入口里随手 `runtime.close()`:
+ * 修前 `scripts/play.ts` 的 shutdown 是「`close()` 终存 → `void srv.close()` → 50ms 后 `process.exit`」,
+ *   1 传输层没人等:socket 的 `'close'` 事件会走 `room.disconnect()`(写重连快照),它赶不赶得上 `exit`
+ *     全靠那 50ms 的赛跑 —— 321 在基底上位置恰好赢了,多人 / 机器忙时没有任何东西保证它赢;
+ *   2 库连接没关:WAL 尾巴靠进程退出时由 OS 收,不是一次受控的 checkpoint;
+ *   3 没有防重入:SIGINT + SIGTERM 连发会把 `close()` 与收尾日志打两遍。
+ *
+ * 顺序是硬约束(换序会静默出错):
+ *   ① 先停传输层并等它收完 —— 从此没有人再推帧 / 发动作 / 入场,终存看到的是冻结的世界;
+ *      被摘掉的连接触发的 `disconnect()`(写重连快照)也在这一步里跑完;
+ *   ② 再 `runtime.close()` —— 终存世界账、玩家快照、在线成员的重连快照(`close()` 自己负责,不依赖 ① 的 disconnect);
+ *   ③ 最后关库 —— 终存之后不再有写;库关在 ② 之前会让终存整个落空。
+ *
+ * 本函数**接管** `runtime.db` 的生命周期(只关 `SqliteDb`;内存库 / 外部注入的非 sqlite 实现不动),
+ * 所以只该由「自己开库的入口」(`scripts/play.ts` 以 `dbPath` 装配)调用,不要对测试里别人传进来的库调用。
+ */
+
+/** 等传输层关完的上限(毫秒)。socket 迟迟不收尾也不能把停机卡死 —— 终存比等它更重要,超时照做 ②③。 */
+export const SHUTDOWN_TRANSPORT_TIMEOUT_MS = 5_000;
+
+/** 一次停机的回执:每一步成没成都留读数,调用方据此打日志,判据据此断言。 */
+export interface ShutdownReport {
+  /** ① 传输层在上限内收完(false = 超时或抛错;② ③ 照做)。 */
+  readonly transportClosed: boolean;
+  readonly transportError: string | null;
+  /** ② `runtime.close()` 抛了什么(null = 没抛)。 */
+  readonly closeError: string | null;
+  /** ③ 库连接真的关了(内存模式 / 非 sqlite ⇒ false)。 */
+  readonly dbClosed: boolean;
+  readonly dbError: string | null;
+}
+
+const shutdownInFlight = new WeakMap<RoomRuntime, Promise<ShutdownReport>>();
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 160);
+
+async function runShutdown(
+  runtime: RoomRuntime,
+  stopTransport: () => Promise<void>,
+  transportTimeoutMs: number,
+): Promise<ShutdownReport> {
+  let transportClosed = false;
+  let transportError: string | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`传输层 ${transportTimeoutMs}ms 内没关完`)), transportTimeoutMs);
+    });
+    await Promise.race([stopTransport(), timeout]);
+    /* 让 socket 的 `'close'` 事件(它们排在 nextTick 里)全部跑完 ⇒ 被摘连接的 `disconnect()` 落在 ② 之前。 */
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
+    transportClosed = true;
+  } catch (e) {
+    transportError = errorText(e);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+
+  let closeError: string | null = null;
+  try {
+    runtime.close();
+  } catch (e) {
+    closeError = errorText(e);
+  }
+
+  let dbClosed = false;
+  let dbError: string | null = null;
+  const db = runtime.db;
+  if (db instanceof SqliteDb) {
+    try {
+      db.close();
+      dbClosed = true;
+    } catch (e) {
+      dbError = errorText(e);
+    }
+  }
+  return { transportClosed, transportError, closeError, dbClosed, dbError };
+}
+
+/**
+ * 优雅停机:停传输层并等待 → `runtime.close()` 终存 → 关库。**从不 reject**(每一步的失败都进回执)。
+ * 防重入:同一个 `runtime` 重复调用返回**同一个** promise,不会二次终存、二次关库。
+ *
+ * @param stopTransport 停传输层的口(`scripts/play.ts` 传 `() => srv.close()`);必须在连接全部摘掉后才 resolve。
+ */
+export function shutdownServer(
+  runtime: RoomRuntime,
+  stopTransport: () => Promise<void>,
+  transportTimeoutMs: number = SHUTDOWN_TRANSPORT_TIMEOUT_MS,
+): Promise<ShutdownReport> {
+  const running = shutdownInFlight.get(runtime);
+  if (running !== undefined) return running;
+  const started = runShutdown(runtime, stopTransport, transportTimeoutMs);
+  shutdownInFlight.set(runtime, started);
+  return started;
+}
+
 /* ═══════════════════════ 直接执行时:只打印摘要,不监听 ═══════════════════════
  *
  * `process.argv[1]` 与 `import.meta.filename` 比较是 Node 里判断

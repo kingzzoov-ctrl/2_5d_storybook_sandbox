@@ -59,7 +59,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_DB_PATH, assemble } from '../server/src/index.ts';
+import { DEFAULT_DB_PATH, assemble, shutdownServer } from '../server/src/index.ts';
 import { DESIGN_SIZE } from '../shared/world/design.ts';
 import { WORLD_SIZE } from '../shared/world/overworld.ts';
 import { startWsServer } from '../server/src/net/ws_server.ts';
@@ -380,26 +380,30 @@ async function main(): Promise<void> {
   console.log('  ══════════════════════════════════════════════');
   console.log('');
 
+  /* ★ WS-FND-322(G35):停机走 `shutdownServer` —— 先停传输层并**等它收完**,再 `runtime.close()` 终存,最后关库。
+     「最后存一次」(owner 裁定:关闭不该丢最后一段进度)由 `close()` 负责:它同时是「房间销毁」的语义
+     (colyseus 的 `onDispose` 也是这条),存档 + 状态置 CLOSED 一起完成,不会留下「进程要没了而库里房间还标着 OPEN」。
+     修前这里是「终存 → `void srv.close()` → 50ms 后 exit」:位置落库靠一个没人等的赛跑,库也没关。
+     `shuttingDown` 只管收尾日志不打两遍;终存 / 关库的幂等由 `shutdownServer` 自己保证。 */
+  let shuttingDown = false;
   const shutdown = (): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     log('正在关闭...');
-    /* ★ **最后存一次**(owner 裁定:关闭不该丢最后一段进度)。
-       走 `close()` 而不是直接 `saveWorldNow()`:它同时是「房间销毁」的语义
-       (colyseus 的 `onDispose` 也是这条),于是存档 + 状态置 CLOSED 一起完成,
-       不会留下「进程要没了而库里房间还标着 OPEN」。 */
-    try {
-      assembled.runtime.close();
-    } catch (e) {
-      log(`⚠️ 关闭时存档失败:${(e as Error).message}`);
-    }
-    const rt = assembled.runtime;
-    log(`存档统计:成功 ${rt.saveCount} 次 · 失败 ${rt.saveFailCount} 次`
-      + ` · 最近 ${rt.lastSaveAt === null ? '从未' : new Date(rt.lastSaveAt).toLocaleTimeString()}`
-      + (rt.lastSaveError === null ? '' : ` · 最近错因:${rt.lastSaveError}`));
     clearInterval(saveWatch);
     clearTimeout(tickWatch);
     try { web?.kill(); } catch { /* 已退出 */ }
-    void srv.close();
-    setTimeout(() => process.exit(0), 50);
+    void shutdownServer(assembled.runtime, () => srv.close()).then((r) => {
+      if (!r.transportClosed) log(`⚠️ 传输层没有按时收完(终存照做):${r.transportError ?? '未知'}`);
+      if (r.closeError !== null) log(`⚠️ 关闭时存档失败:${r.closeError}`);
+      if (r.dbError !== null) log(`⚠️ 关库失败:${r.dbError}`);
+      const rt = assembled.runtime;
+      log(`存档统计:成功 ${rt.saveCount} 次 · 失败 ${rt.saveFailCount} 次`
+        + ` · 最近 ${rt.lastSaveAt === null ? '从未' : new Date(rt.lastSaveAt).toLocaleTimeString()}`
+        + (rt.lastSaveError === null ? '' : ` · 最近错因:${rt.lastSaveError}`)
+        + (r.dbClosed ? ' · 库已关闭' : ''));
+      process.exit(0);
+    });
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);

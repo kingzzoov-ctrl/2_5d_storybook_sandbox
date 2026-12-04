@@ -30,18 +30,18 @@
 | `server/src/combat/` | 武器、伤害、血量、复活、成长、料理、直播气泡、接线账本;入口 `weapons.ts` | mobs | coop、net、npc、rooms、sim | 8 / 5950 | 33 | V7 | — |
 | `server/src/content/` | 内容基线 `content.baseline.json`、握手、注册表 | — | — | 3 / 1235 | 10 | — | — |
 | `server/src/coop/` | 合作急单:订单与动作 | combat | party、sim、social | 2 / 1488 | 11 | V7 | — |
-| `server/src/db/` | 仓储 `repo.ts`、SQLite 驱动、内存库、居民世界 schema 与两种存储(含惰性居民库 `livingworld_lazy_store.ts`)、SQL 模式文件 | npc、world | index、net、npc、sim | 7 / 5891 | 55 | V3 | D 持久化 |
+| `server/src/db/` | 仓储 `repo.ts`、SQLite 驱动、内存库、居民世界 schema 与两种存储(含惰性居民库 `livingworld_lazy_store.ts`)、SQL 模式文件 | npc、world | index、net、npc、sim | 7 / 5993 | 55 | V3 | D 持久化 |
 | `server/src/events/` | 事件总线 `bus.ts` | — | mobs、quests、sim | 1 / 414 | 2 | V7 | — |
 | `server/src/gm/` | GM 页与 GM 服务 | npc | — | 2 / 222 | 0 | — | — |
 | `server/src/mobs/` | 怪:AOI、行为、营地、掉落、状态机、几何、宿主、刷怪、驯服、领地;入口 `behaviors.ts` / `host.ts` | events | bosses、combat、index、net、npc、sim | 10 / 4671 | 42 | V5 / G9 G11 G12 | H 地盘 |
-| `server/src/net/` | 房间 `room.ts`、WebSocket 服务 `ws_server.ts`、反作弊、Colyseus 房间与 schema、`actions/`、主线进度读口 `RoomRuntime.mainlineOf` 与 `{t:'mainline'}` 下行帧、握手帧 `welcome.collision`(`RoomRuntime.terrainCollisionOn`) | bosses、combat、db、index、mobs、npc、party、prank、systems、wiring、world | index、sim | 31 / 20278 | 137 | V3 | A 世界下行 |
+| `server/src/net/` | 房间 `room.ts`、WebSocket 服务 `ws_server.ts`、反作弊、Colyseus 房间与 schema、`actions/`、主线进度读口 `RoomRuntime.mainlineOf` 与 `{t:'mainline'}` 下行帧、握手帧 `welcome.collision`(`RoomRuntime.terrainCollisionOn`) | bosses、combat、db、index、mobs、npc、party、prank、systems、wiring、world | index、sim | 31 / 20812 | 137 | V3 | A 世界下行 |
 | `server/src/npc/` | 居民:定义、对话、AI、快脑 `npc_sim.ts`、成长、繁衍、采集扫描、狩猎扫描 `hunt_scan.ts`、居民经济、世界读写口 `npc_live.ts`、名册、活态世界类型与上限、悬赏端口契约 `bounty_port.ts`(只有类型) | build、combat、db、mobs | db、gm、index、net、quests、sim | 14 / 4726 | 37 | V6 / G4 | N 快脑、B 繁衍 |
 | `server/src/party/` | 派对:模式、计分、动作 | coop、prank | index、net、sim、social | 3 / 2152 | 14 | G10 | — |
 | `server/src/physics/` | 携带与刚体世界 | world | sim | 2 / 2201 | 10 | G11 | — |
 | `server/src/prank/` | 整蛊:动作、免疫、玩具 | — | net、party | 3 / 1132 | 5 | G10 | — |
-| `server/src/quests/` | 主线状态机 `mainline.ts`、主线接线、估值、动态悬赏、悬赏提案器 `bounty_proposer.ts`、悬赏板端口 `bounty_board.ts`、悬赏泵 `bounty_pump.ts` | events、npc | index、sim | 7 / 1965 | 8 | V7 | Q 估值托管 |
+| `server/src/quests/` | 主线状态机 `mainline.ts`、主线接线、估值、动态悬赏、悬赏提案器 `bounty_proposer.ts`、悬赏板端口 `bounty_board.ts`、悬赏泵 `bounty_pump.ts` | events、npc | index、sim | 7 / 2087 | 8 | V7 | Q 估值托管 |
 | `server/src/rooms/` | 房间效果 `effects.ts` | combat、systems | sim | 1 / 493 | 7 | — | — |
-| `server/src/sim/` | 世界模拟总装 `world_sim.ts`(全仓最大),世界债务、演示 | alchemy、bosses、build、combat、coop、db、events、mobs、net、npc、party、physics、quests、rooms、social、systems、wiring、world | index | 4 / 13670 | 108 | V3 V5 V6 V7 | — |
+| `server/src/sim/` | 世界模拟总装 `world_sim.ts`(全仓最大),世界债务、演示 | alchemy、bosses、build、combat、coop、db、events、mobs、net、npc、party、physics、quests、rooms、social、systems、wiring、world | index | 4 / 13947 | 108 | V3 V5 V6 V7 | — |
 | `server/src/social/` | 挂机(AFK)判定 | coop、party | sim | 1 / 570 | 5 | — | — |
 | `server/src/systems/` | 炼金台、仓库、温室、幂等、进料、牧场、接线系统 | alchemy | net、rooms、sim | 7 / 2302 | 9 | 炼金 | — |
 | `server/src/wiring/` | 接线:组件、图、物流 | — | net、sim | 3 / 2851 | 20 | — | — |
@@ -90,11 +90,11 @@
 
 | 文件 | 行数 | 读它源码文本做判据的套件 |
 | :--- | :--- | :--- |
-| `server/src/sim/world_sim.ts` | 12741 | 27 |
-| `server/src/net/room.ts` | 7247 | 27 |
+| `server/src/sim/world_sim.ts` | 13014 | 27 |
+| `server/src/net/room.ts` | 7552 | 27 |
 | `client/src/three/boot.ts` | 3974 | 10 |
 
-上表行数是 2026-12-02 用 `wc -l` 重量的,「读它源码文本做判据的套件」一列没有重量、沿用旧数(`WS-FND-261` / `267` / `271` 又新增了读 `main.ts` / `boot.ts` / `index.ts` 源码文本的判据)。**2026-12-04 例外**:`client/src/net` / `stage` / `three` / `ui` 四行的文件 / 行与 `boot.ts` 一行,在合入 `WS-FND-330` ~ `332` 时按 `wc -l` 重量过(与 12-02 的差里含不是画面车道造成的历史漂移,原因没查);其余行仍是 12-02 的数,没有重量。
+上表行数是 2026-12-02 用 `wc -l` 重量的,「读它源码文本做判据的套件」一列没有重量、沿用旧数(`WS-FND-261` / `267` / `271` 又新增了读 `main.ts` / `boot.ts` / `index.ts` 源码文本的判据)。**2026-12-04 例外**:`client/src/net` / `stage` / `three` / `ui` 四行的文件 / 行与 `boot.ts` 一行,在合入 `WS-FND-330` ~ `332` 时按 `wc -l` 重量过(与 12-02 的差里含不是画面车道造成的历史漂移,原因没查);其余行仍是 12-02 的数,没有重量。**2026-12-04 存档车道合入再补**(`WS-FND-318` ~ `322`):`server/src/db` / `net` / `quests` / `sim` 四行的文件 / 行与 `world_sim.ts`、`room.ts` 两行重量,按 `wc -l`(`find ... -name '*.ts'` 合计)重量过;存档车道只改了 `repo.ts` / `room.ts` / `mainline_wiring.ts` / `world_sim.ts` 四个文件,与 12-02 的差里含不是它造成的历史漂移,原因没查;「读它源码文本做判据的套件」一列仍沿用旧数、没有重量。
 
 读源码文本的判据(正则抓函数体、钉调用点个数)会因为文件被拆而失效,**拆之前要先列清单给用户确认**,不能边拆边改期望。
 `ws_server.ts` 10 个、`main.ts` 10 个、`session.ts` 12 个套件也读源码文本,同理。
