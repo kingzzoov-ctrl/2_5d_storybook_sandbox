@@ -38,13 +38,13 @@ node scripts/coverage-matrix.ts --write    # 重写 §1/§2/§3 三块(保留人
 三档判据的**定义**在 `scripts/coverage-matrix.ts` 文件头(含优先级与边界),这里只抄结果:
 
 <!-- GEN:STATS:BEGIN -->
-total = 2940
-behavior = 1592
+total = 2958
+behavior = 1606
 symbol-only = 22
-none = 1326
+none = 1330
 none-prodref-positive = 338
-none-prodref-zero = 988
-src-files = 138
+none-prodref-zero = 992
+src-files = 140
 <!-- GEN:STATS:END -->
 
 读法:
@@ -746,6 +746,12 @@ server/src/npc/npc_sim.ts | t | behavior | BehaviorScore NpcNeeds NpcRecipe NpcS
 server/src/npc/npc_sim.ts | t | none | NpcAgentView NpcBehaviorId NpcBrainState NpcLoadReport NpcSeedReport NpcSim NpcSimEvent NpcSimStats
 server/src/npc/overworld_npcs.ts | v | behavior | OVERWORLD_NPCS
 server/src/npc/resident_economy.ts | v | behavior | RESIDENT_RECIPES residentFoodValue
+server/src/npc/story_npcs.ts | v | behavior | STORY_NPCS STORY_NPC_SPOTS STORY_ROWS buildStoryNpcs
+server/src/npc/story_npcs.ts | t | behavior | StoryRow
+server/src/npc/story_quests.ts | v | behavior | currentQuestOf missingStoryItemIds questsOf relayDueAt storyGateOpen storyQuestIds
+server/src/npc/story_quests.ts | v | none | assertStoryQuests
+server/src/npc/story_quests.ts | t | behavior | QuestView StoryGate StoryQuest
+server/src/npc/story_quests.ts | t | none | StoryChapter StoryQuestKind StoryQuestStatus
 server/src/party/actions.ts | v | behavior | GATE_REJECT PARTY_ACTION deskModeKey gateBridgeCapture gateBridgePlace gateCrownPickup gatePartyStart gatePartyStop gatePrank gateRushDelivery gateRushStart unwiredActions wiredActions
 server/src/party/actions.ts | v | symbol-only | gateCrownKnock
 server/src/party/actions.ts | v | none | CROWN_COOLDOWN_SEC PARTY_ACTION_LEDGER REFEREE_DESK_STOP_MODE
