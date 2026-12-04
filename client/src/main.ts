@@ -1230,6 +1230,14 @@ function main(): void {
   stickUI.mount(root);
   let stickPointerId: number | null = null;
   /**
+   * ★ WS-FND-336(G42):重连复位(`resetLocalChain`)清摇杆时,**复位前那一根手指**的指针号。
+   * 复位必须清 `stickPointerId`(否则第二根手指点不动),可手指本身还按在屏幕上:不记下它,
+   * `onStickMove` 首行的指针号比对会把这根手指此后所有的 `pointermove` 都挡掉,摇杆死到抬手再按。
+   * 资格只给这一根、只用一次(见 `onStickMove`),抬起 / 取消即作废 —— 不是「谁动都接管」,
+   * 否则落在 UI 上的手指、别的手指都会被误吞。
+   */
+  let stickRetakeId: number | null = null;
+  /**
    * ★ WS-FND-166:落指读数(轻点判定用)—— `null` = 这一指针没在摇杆上。
    * 只有**真的开了摇杆**的落指才记,被 UI 吃掉的那些不参与(否则"按面板"会被判成轻点攻击)。
    */
@@ -1258,7 +1266,19 @@ function main(): void {
     ev.preventDefault();
   };
   const onStickMove = (ev: PointerEvent): void => {
-    if (stickPointerId !== ev.pointerId) return;
+    if (stickPointerId !== ev.pointerId) {
+      /* ★ WS-FND-336(G42):重连复位清掉了摇杆,但那一根手指还按在屏幕上 ⇒ 它的下一次 `pointermove` 重新接管。
+         三道门缺一不可:① 摇杆此刻没人占着(别的手指已落下就不抢);② 这根指针正是复位前的那一根
+         (没落过指的指针、落在别处的手指都不接管);③ 资格用一次就清(UI 吃掉 / 鼠标过滤之后不再每次 move 都去试)。
+         接管走 `onStickDown`:UI 互斥闸、鼠标过滤、`show` / `begin` 仍各只有一处,基点 = 接管点(向量为零,
+         重连瞬间角色不会按旧基点的偏移猛冲)。接管不是一次新落指 ⇒ `stickTap` 置空,抬手不判轻点(复位时清它的同一个理由)。 */
+      if (stickPointerId === null && stickRetakeId === ev.pointerId) {
+        stickRetakeId = null;
+        onStickDown(ev);
+        stickTap = null;
+      }
+      return;
+    }
     stick.moveTo(ev.clientX, ev.clientY);
     /* 帽的位移**从基点算**,基点只有一个出处(`stick.origin`)⇒ 视觉与判定用同一对坐标。
        帽的夹取/死区在 `ui/joystick_ui.ts` 的 `knobOffset`(与 `stickVector` 同口径)。 */
@@ -1270,6 +1290,9 @@ function main(): void {
      ★ 摇杆视觉必须走**同一条**出口:漏掉的话来电之后屏幕上永远挂着一个手柄
        (帽停在最后那一点),而逻辑早已归零 —— 玩家会以为还在走。 */
   const onStickEnd = (ev: PointerEvent): void => {
+    /* ★ WS-FND-336(G42):复位前那一根手指抬起 / 被取消 ⇒ 接管资格作废(指针号可能被复用,迟到的 move 不许接管)。
+       必须放在下面的指针号比对之前:资格期间 `stickPointerId` 是 null,比对会直接 return。 */
+    if (stickRetakeId === ev.pointerId) stickRetakeId = null;
     if (stickPointerId !== ev.pointerId) return;
     const tap = stickTap;
     stickPointerId = null;
@@ -1318,6 +1341,10 @@ function main(): void {
     /* 3 摇杆:逻辑与视觉一起归零,指针也不再认作"第一根手指"(否则第二根手指点不动)。
        ★ WS-FND-166:落指读数(`stickTap`)也必须清 —— 否则重连后抬手会把上一轮的
        落指当成"轻点"而白挥一刀。 */
+    /* ★ WS-FND-336(G42):清指针之前先记下它 —— 手指没抬,`onStickMove` 凭这个号让它重新接管摇杆。
+       只在摇杆上有指针时才记:连续两次重连之间手指没动,第二次复位时 `stickPointerId` 已是 null,
+       不能把第一次记下的号覆盖成 null。 */
+    if (stickPointerId !== null) stickRetakeId = stickPointerId;
     stickPointerId = null;
     stickTap = null;
     stick.end();
@@ -1353,11 +1380,18 @@ function main(): void {
     predictor.setParams(params);
     const frozen = params.frozen === true;
     const cmd = frozen ? { ...rawCmd, moveX: 0, moveY: 0, jump: false } : rawCmd;
-    const p = predictor.step(cmd);
+    let p = predictor.step(cmd);
     localTick += 1;
     /* 权威姿态喂回预测器。第一次先**播种** —— 预测器必须从权威值起步,
        否则它从 (0,0) 出发一路追,表现是「角色从世界原点滑过来」。 */
-    const pose = playerId === null ? null : telegraphCenterOf(handle.store.state, playerId);
+    /* ★ WS-FND-334(G43 c):重连后、新连接第一帧权威帧合入之前,`store.state` 里的本地玩家姿态是
+       **上一条连接**最后一帧的(`resetForNewConnection` 置 `authorityStale`)。拿它播种并上行,服务端新刚体在
+       出生点 ⇒ 一个几十格的跳变包(`AC:TELEPORT`)。⇒ 这段时间当作「还没有权威姿态」(`pose === null`)。
+       只读 store 上的一个属性、不引入新标识符:261 / 295 / 300 把本函数摘进固定标识符的 `new Function`;
+       它们的桩 store 没有这个属性,`undefined === true` 为假 ⇒ 视为不陈旧,行为不变。 */
+    const pose = playerId === null || handle.store.authorityStale === true
+      ? null
+      : telegraphCenterOf(handle.store.state, playerId);
     /* ── ★ 第七轮审计 P1:**朝向**每 tick 更新一次(修前是写死的常量) ──
      * 优先级在 `net/action_target.nextFacing` 里(纯函数、可单测):
      * 本地输入非零 ⇒ 立刻转向;否则权威位置动了 ⇒ 按位移转向;都没有 ⇒ 保持。
@@ -1378,6 +1412,9 @@ function main(): void {
       if (!seeded) {
         predictor.reset({ x: pose.cx, y: pose.cy, z: authoritativeZ });
         seeded = true;
+        /* ★ WS-FND-334(G43 b):播种那一拍上行的必须是**播种后**的位置。`p` 是上面播种之前取的
+           (首连是预测器默认 (0,0,0)、重连是旧位置),不重取的话这一拍照样发出一个跳变包。 */
+        p = predictor.pos;
       } else {
         /* ★ D-14(2026-11-17):ack 是**这一帧包头**带回来的数(`store` 解码时落账),
            不是本地推出来的 —— 否则"剪枝真的发生"会变成一条本地可以伪造的断言。
@@ -1393,7 +1430,11 @@ function main(): void {
        ★ D-14(2026-11-17):上行**必须带 `cmd.seq`** —— 服务端只把**应用成功**的
        `seq` 写进下行包头 `ackedSeq`,客户端据此剪 `pending`。漏了它的症状是
        「移动照常、永不剪枝」,而两端**都不报错**(TASK-100 实测:生产者此前不存在)。 */
-    if (session !== null && !frozen) {
+    /* ★ WS-FND-334(G43 a):**没播种就不上行**。未播种时 `p` 是预测器的默认位置(首连 (0,0,0)),
+       服务端新刚体在出生点 ⇒ 单包位移几百格 ⇒ `AC:TELEPORT`(socket open 之后到首个权威帧合入之前,
+       每拍一个,个数随往返线性增长)。命令照常进预测器、`seq` 不断,只是这几拍不发;
+       播种那一拍由上面的 `p = predictor.pos` 保证发出的是播种后的位置。 */
+    if (session !== null && !frozen && seeded) {
       /* ★ WS-FND-113:`jump` 在这里**有出口**(此前 `InputSource` 的锁存永远发不出去);
          末端也已接通:`parseMoveIntent`(只收字面 `true`)→ `applyJumpIntent`
          → `tryPlayerJump`,被拒写进 `lastJumpReport`(判据 `tests/WS-FND-122-protocol-exits.test.ts`)。

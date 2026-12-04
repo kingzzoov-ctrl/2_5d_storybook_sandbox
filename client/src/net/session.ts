@@ -1160,6 +1160,12 @@ export function createSession(opts: SessionOptions): SessionHandle {
            顺序不能反:调用方(重连)据 `epoch` 复位本地预测链,而复位必须在
            **第一条上行之前**完成,否则新一代命令会带着上一代的 `seq` 发出去。 */
         epoch += 1;
+        /* ★ WS-FND-333(G41)/ WS-FND-334(G43):连接**换代** ⇒ store 的 ack 回到 `-1`、并标记
+           「里面的玩家姿态是上一条连接留下的」。必须在 `onOpen`(调用方复位本地预测链)与第一条上行**之前**:
+           服务端新连接的 ack 从 -1 重来、命令序号从 1 重来,留着旧 ack 会把预测器的剪枝压住。
+           首连也调:此时 store 本来就是空的、ack 本来就是 -1,调用没有副作用,省掉一条 `epoch > 1` 分支。
+           ⚠️ 这是 `ackedSeq_` 倒退的**唯一**入口;`apply` 里「只进不退」(WS-FND-113-12)一字未动。 */
+        store.resetForNewConnection();
         /* ★ WS-FND-134(P1):新连接开始 ⇒ 清掉**上一条连接**的拒因
            (否则本次断开会把上一轮的 reject 当成这次的原因报出来)。 */
         lastReject = null;

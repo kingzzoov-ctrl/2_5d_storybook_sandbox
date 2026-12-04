@@ -416,11 +416,16 @@ ta('FND261-c4 冻结期间朝向仍跟随原始输入(取舍:本车道只停上�
   eq(JSON.stringify(u.rig.peek().facing), JSON.stringify({ dx: 0, dy: -1 }), '按上 ⇒ 朝北');
 });
 
-ta('FND261-c5 权威姿态还没到(me 缺席)⇒ 不冻结:照常上行(首个快照前的行为与修前一致)', async () => {
+/* me 缺席 = 权威姿态没到 = 预测器没播种:此时手里的位置是预测器默认的 (0,0,0),不属于本连接,
+   上行它只会换来一个 AC:TELEPORT(GAME-VISION G43(a);g40_findings 节 58),所以这里不上行。
+   本条要钉的仍是「缺席时 predictParamsOf 回空对象 ⇒ 不冻结」,观察口是命令不被清零。
+   「权威姿态到了以后首拍播种并开始上行、缺席若干拍后出现也不会永久静默」由 WS-FND-334 的 334-7 / 334-8 对照。 */
+ta('FND261-c5 权威姿态还没到(me 缺席)⇒ 命令不清零(不冻结),但没播种就不上行', async () => {
   const u = unitRig({ withMe: false });
   u.ctl.x = 1;
   for (let i = 0; i < 5; i += 1) u.rig.inputStep();
-  eq(u.sent.length, 5, '上行条数');
+  eq(u.sent.length, 0, '上行条数:没播种不上行');
+  eq(u.cmds.length, 5, '命令照常进预测器(5 拍 5 条;防止下一行的 every 在空数组上恒真)');
   ok(u.cmds.every((c) => c.moveX === 1), '命令不清零');
 });
 

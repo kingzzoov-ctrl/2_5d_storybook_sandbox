@@ -130,6 +130,16 @@ export class ClientStateStore {
    * "剪枝真的发生"变成一条本地可以伪造的断言 —— 见 WS-FND-63 的负对照)。
    */
   private ackedSeq_ = -1;
+  /**
+   * ★ WS-FND-334(G43):`state_` 里的玩家姿态是不是**上一条连接**留下的(新连接建立后、
+   * 第一帧权威帧合入之前为真)。
+   *
+   * 为什么要有它:重连时 `state_` 不能清空(`boot.ts` 的渲染循环每帧直接读它,清空会让整个世界闪空一下),
+   * 可里面的本地玩家位置是旧连接最后一帧的;预测链若拿它播种并上行,服务端新刚体在出生点,
+   * 就是一个几十格的跳变包(`AC:TELEPORT`)。⇒ 预测链读姿态前先看这一位。
+   * 只在 `resetForNewConnection` 置真、在 `apply` 真正合入一帧时撤销;全新 store 为假(首连前没有旧连接的东西)。
+   */
+  private authorityStale_ = false;
 
   /** 当前权威状态。**只读**:调用方不得就地改它(`applyPacket` 每帧返回新对象)。 */
   get state(): RoomState {
@@ -164,9 +174,37 @@ export class ClientStateStore {
     return this.ackedSeq_;
   }
 
+  /**
+   * ★ WS-FND-334(G43):`state_` 里的玩家姿态是不是上一条连接留下的(见 `authorityStale_`)。
+   * 预测链读权威姿态播种前先看它:为真 ⇒ 当作「本连接还没有权威姿态」。
+   */
+  get authorityStale(): boolean {
+    return this.authorityStale_;
+  }
+
   /** 握手拿到自己的 id 时调一次。空串表示未知(圆心会因此返回 `null`)。 */
   setLocalPlayerId(id: string): void {
     this.localId_ = id;
+  }
+
+  /**
+   * ★ WS-FND-333(G41)+ WS-FND-334(G43):**新连接边界**专用的显式复位 —— 只有 `session.ts` 在
+   * `open` 事件里(`epoch += 1` 之后、`onOpen` 之前)调,别处不许调。
+   *
+   * 做两件事:
+   * 1 `ackedSeq_` 回到 `-1`。服务端新连接的 ack 从 -1 重新开始、客户端命令序号从 1 重来,
+   *   留着旧连接的最高 ack,预测器的「`a > acked` 才剪队列」会被压住,直到新序号追上旧 ack
+   *   (期间待确认队列卡满、预测被周期性重锚、玩家走得慢)。
+   * 2 `authorityStale_` 置真:`state_` 里还是旧连接最后一帧(见 `authorityStale_` 的说明)。
+   *
+   * ⚠️ 与 `apply` 里的「只进不退」**不矛盾**:那道门防的是**同一条连接内**乱序帧的 ack 倒退
+   * (WS-FND-113-12 钉着),这里是**连接换代**,两件事不是一件事 ⇒ 不放宽那道门,另开一个显式入口。
+   * ⚠️ 原地复位而不是换对象:`boot.ts` 的 `authority` 是闭包常量、渲染层直接读它;换对象会出现
+   * 「字节写进 A、渲染读 B」。`state_` 也不清:清空会让重连瞬间整个世界闪空。
+   */
+  resetForNewConnection(): void {
+    this.ackedSeq_ = -1;
+    this.authorityStale_ = true;
   }
 
   /**
@@ -240,6 +278,10 @@ export class ClientStateStore {
     if (Number.isFinite(pkt.ackedSeq) && pkt.ackedSeq > this.ackedSeq_) {
       this.ackedSeq_ = pkt.ackedSeq;
     }
+
+    /* ★ WS-FND-334(G43):走到这里 = 这一帧**真的合入**了(空帧 / 坏包 / 旧 DELTA 都在上面提前返回了),
+       `state_` 从此是本连接的东西 ⇒ 撤销「姿态是旧连接留下的」标记。 */
+    this.authorityStale_ = false;
 
     return { changed: true, tick: this.state_.meta.tick, skipped: null, ackedSeq: pkt.ackedSeq };
   }

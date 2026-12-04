@@ -377,8 +377,18 @@ export class LocalPredictor {
       this.visualOffset = r.offset;
       return r;
     }
-    /* IGNORE:预测与重演结果同在死区内 ⇒ 不动,也不产生视觉偏移。 */
+    /* IGNORE:预测与重演结果同在死区内 ⇒ x / y 不动,也不产生视觉偏移。
+       ★ WS-FND-335(G39):z 例外,**只向下**追随权威。`reconcile` 只比 x / y,IGNORE 分支又不动 `predicted`,
+       所以 `onRejected` 写进来的滞空高度(`corrected.z`)在站着不动 / 贴崖面走不动时没有任何回喂路径,
+       落地后预测 z 卡在空中、上行照发该 z(真页面 0.809 / 0.882)。SMOOTH / SNAP 分支以权威 z 为重演起点,本来就会顺带修好。
+       ⚠️ 不向上追随:`world_sim.ts` 的 z 采纳段对「滞后的高值回声」没有防护(只防 `z <= last` 那一类),
+       双向跟随在落崖 + 下行滞后的探针里比现状更会把落地后的刚体重新抬起(findings 节 9 / 13);
+       预测器本身不预测起跳 z(`predictStep` 的 z 恒等),所以向下收回不丢任何本地预测信息。
+       非有限的权威 z(NaN / ±Infinity)不吃,免得把非有限数写进预测。 */
     this.visualOffset = { x: 0, y: 0, z: 0 };
+    if (Number.isFinite(pose.z) && pose.z < this.predicted.z) {
+      this.predicted = { ...this.predicted, z: pose.z };
+    }
     return r;
   }
 
