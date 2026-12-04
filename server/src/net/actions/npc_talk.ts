@@ -53,9 +53,14 @@
  * 连续说 5 次话,账本与背包一个字节都不变)。
  */
 
-import { activeNpcs, NPC_TALK_RADIUS, npcAt, npcById, type NpcDef } from '../../npc/defs.ts';
-import { acceptQuest, talk, type NpcPlayerState, type QuestStatus } from '../../npc/dialogue.ts';
-import { checkInventory, createAcState, InventoryReject, ItemSourcePurpose } from '../anticheat.ts';
+import { activeNpcs, NPC_TALK_RADIUS, npcAt, npcById, type NpcDef, type NpcQuest } from '../../npc/defs.ts';
+import {
+  acceptQuest, itemCountOf, questStatusOf, talk,
+  type NpcPlayerState, type QuestOutcome, type QuestReward, type QuestStatus,
+} from '../../npc/dialogue.ts';
+import { currentQuestOf, relayDueAt, storyQuestIds, type QuestView } from '../../npc/story_quests.ts';
+import { storySpots, storyTable } from '../../npc/story_wiring.ts';
+import { checkInventory, createAcState, InventoryReject, ItemSourcePurpose, type InventoryOp } from '../anticheat.ts';
 import { authoritativeStock, bindItemSource, missingItemReadPort, unbindItemSource } from './item_source.ts';
 import type { ActionOutcome, CarryCapacityPort } from '../room.ts';
 import type { ActionContext, ActionHandler } from './types.ts';
@@ -128,10 +133,13 @@ const QUEST_BY_CODE: Readonly<Record<number, QuestStatus>> = { 1: 'accepted', 2:
  * 名册每次现取(名册可被 `setActiveNpcs` 换掉,不缓存成第二份真值)。
  * ★ WS-FND-304:房间在「差事账读失败」玩家的存档快照里带上这份 id 集(`mergeStoredQuests`),库层按它过滤库里要并入的旧账,
  *   所以导出这一份给房间用;库层依旧不 import 名册。
+ * ★ WS-FND-360:并入故事差事表(`npc/story_wiring.ts` 注入口,默认空)里「发布者与收话人都在 `activeNpcs()` 里」的差事 id
+ *   (过滤由 `storyQuestIds` 做)。不并入的话存档读回会把新 id 当垃圾清掉。表空 ⇒ 并入零项,与改前逐元素相同。
  */
 export function knownQuestIds(): Set<string> {
   const ids = new Set<string>();
   for (const n of activeNpcs()) if (n.quest !== undefined) ids.add(n.quest.id);
+  for (const id of storyQuestIds(activeNpcs(), storyTable())) ids.add(id);
   return ids;
 }
 
@@ -209,6 +217,25 @@ function npcIdOf(ctx: ActionContext): string | null {
 }
 
 /**
+ * ★ WS-FND-360:新居民的静态兜底。活态内核(`createNpcLive`)只收 19 位旧居民,`npcNearestWire` 永远找不到新居民,
+ * 所以活态分支要另凭「站位表」(`npc/story_wiring.ts` 注入口,默认空)认人。
+ * 只认 `activeNpcs()` 里的居民:站位表里有、名册里没有的 id 一律跳过(未激活的人叫不到,也不能顶掉身边别人);
+ * 按名册顺序遍历,所以并列时取名册靠前者,与 `npcAt` 的平局口径一致、与站位表的键序无关。
+ * 站位表空 ⇒ 恒返回 `null`,调用方的结果与改前逐字段相同。
+ */
+function nearestStoryNpc(x: number, y: number): { def: NpcDef; x: number; y: number; d: number } | null {
+  const spots = storySpots();
+  let best: { def: NpcDef; x: number; y: number; d: number } | null = null;
+  for (const def of activeNpcs()) {
+    if (!Object.hasOwn(spots, def.id)) continue;
+    const p = spots[def.id]!;
+    const d = Math.hypot(x - p.x, y - p.y);
+    if (d <= NPC_TALK_RADIUS && (best === null || d < best.d)) best = { def, x: p.x, y: p.y, d };
+  }
+  return best;
+}
+
+/**
  * ★ WS-FND-222:与玩家说话的对象。世界挂了活 NPC ⇒ 按他们**现在**站的地方判距;没挂 ⇒ 按静态表的 `home`。
  * 返回的 `x / y` 就是判距用的那一对坐标(回执里报给客户端的也是它)。
  * 为什么不能一直读 `home`:居民走开之后,「看得见的人」在别处,「能说话的人」还在出生点 ——
@@ -221,10 +248,86 @@ function nearbyNpc(ctx: ActionContext, x: number, y: number): { def: NpcDef; x: 
   if (host !== null && typeof host.npcNearestWire === 'function' && (host.npcWirePositions?.() ?? null) !== null) {
     const hit = host.npcNearestWire(x, y, NPC_TALK_RADIUS);
     const def = hit === null ? null : npcById(hit.id);
-    return hit === null || def === null ? null : { def, x: hit.x, y: hit.y };
+    const live = hit === null || def === null ? null : { def, x: hit.x, y: hit.y };
+    /* ★ WS-FND-360:新居民不在活态内核里,另凭站位表兜底;更近者胜,平局保留活态命中(站位表空 ⇒ 恒走 `live`,与改前相同)。 */
+    const story = nearestStoryNpc(x, y);
+    if (story === null) return live;
+    return live !== null && Math.hypot(x - live.x, y - live.y) <= story.d ? live : { def: story.def, x: story.x, y: story.y };
   }
   const def = npcAt(x, y);
   return def === null ? null : { def, x: def.home.x, y: def.home.y };
+}
+
+/**
+ * ★ WS-FND-360:一次搭话的裁决结果。旧路径(`dialogue.acceptQuest`)与新路径(`storyStep`)同形,
+ * 这样 6b 之后的预检、同批 `applyInventory`、封账、回执只写一份。
+ * 只有 `ACCEPTED` 与带 `awarded` 的 `COMPLETED` 会落账;其余(含 `PENDING`:账本没变、也没到交差的时候)原样不动。
+ * `consume`:交差时要扣的东西。旧差事与新 deliver 非空;show / relay / report 为 `null` ⇒ 批里只有谢礼一条。
+ */
+type StepOutcome = QuestOutcome | 'PENDING';
+interface QuestStep {
+  readonly outcome: StepOutcome;
+  readonly quests: Readonly<Record<string, QuestStatus>>;
+  readonly awarded: QuestReward | null;
+  readonly consume: { readonly itemId: number; readonly count: number } | null;
+}
+
+/** 旧差事(`NpcDef.quest` 单槽):裁决原样交给 `acceptQuest`,只把结论改成 `QuestStep` 的形状。 */
+function legacyStep(quest: NpcQuest, npcId: string, state: NpcPlayerState): QuestStep {
+  const r = acceptQuest(npcId, state);
+  return {
+    outcome: r.outcome, quests: r.state.quests, awarded: r.awarded,
+    consume: { itemId: quest.needItemId, count: quest.needCount },
+  };
+}
+
+/**
+ * ★ WS-FND-360:这位居民此刻该办的**新**差事;没有 ⇒ `null`(照旧走 `near.quest`)。
+ * 先看收话人(`relayDueAt`:账本里 accepted、`to` 是他的 relay),再按出牌顺序(`currentQuestOf`)。
+ * 当前差事就是他的旧 `quest` ⇒ `null`:旧差事继续走 `acceptQuest`,字节不变。
+ * 差事表空(默认)⇒ 恒 `null`。
+ */
+function storyViewFor(near: NpcDef, quests: Readonly<Record<string, QuestStatus>>): QuestView | null {
+  const table = storyTable();
+  if (table.length === 0) return null;
+  const due = relayDueAt(near.id, quests, table);
+  if (due !== null) return due;
+  const cur = currentQuestOf(near, quests, table);
+  return cur === null || cur.id === near.quest?.id ? null : cur;
+}
+
+/**
+ * ★ WS-FND-360:新差事的裁决(与 `dialogue.acceptQuest` 同构:available → accepted → completed,已交绝不再发奖)。
+ *   deliver / show   available → ACCEPTED;accepted 且 `have >= need.count` → COMPLETED,否则 NOT_ENOUGH_ITEMS
+ *                    (deliver 扣 `need`,show 只出示不扣:区别全在 `view.consume`)
+ *   relay            发布者处:available → ACCEPTED,accepted → PENDING(只听催办);收话人处(`near.id === view.to`):COMPLETED
+ *   report           一次搭话直接 COMPLETED(账本缺席 → completed)
+ * 导出只为让 `WS-FND-360` 直接钉两条纵深防线:`storyViewFor` 只递 accepted / available 的差事与 accepted 的 relay,
+ * 所以「已交绝不再发奖」与「relay 在收话人处只认 accepted」从搭话入口走不到,不导出就测不到。
+ */
+export function storyStep(view: QuestView, near: NpcDef, state: NpcPlayerState): QuestStep {
+  const status = questStatusOf(state, view.id);
+  const same = { quests: state.quests, awarded: null, consume: view.consume };
+  const accepted = (): QuestStep => ({ outcome: 'ACCEPTED', ...same, quests: { ...state.quests, [view.id]: 'accepted' } });
+  const completed = (): QuestStep => ({
+    outcome: 'COMPLETED', consume: view.consume,
+    quests: { ...state.quests, [view.id]: 'completed' },
+    awarded: { itemId: view.reward.itemId, count: view.reward.count },
+  });
+  if (status === 'completed') return { outcome: 'ALREADY_COMPLETED', ...same };
+  if (view.kind === 'report') return completed();
+  if (view.kind === 'relay') {
+    if (near.id === view.to) return status === 'accepted' ? completed() : { outcome: 'PENDING', ...same };
+    return status === 'available' ? accepted() : { outcome: 'PENDING', ...same };
+  }
+  if (status === 'available') return accepted();
+  const have = view.need === null ? 0 : itemCountOf(state, view.need.itemId);
+  return view.need !== null && have >= view.need.count ? completed() : { outcome: 'NOT_ENOUGH_ITEMS', ...same };
+}
+
+/** 交差批里「扣料」那一条(`consume` 为空 ⇒ 没有);每次现造,预检与真批不共用同一个对象。 */
+function consumeOpsOf(step: QuestStep): InventoryOp[] {
+  return step.consume === null ? [] : [{ itemId: step.consume.itemId, delta: -step.consume.count }];
 }
 
 /** `NPC_TALK`:跟身边那个 NPC 说话,把台词经回执送回客户端。 */
@@ -286,16 +389,27 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
      第一次搭话 = 接下(台词是开价那句);之后东西带够了再搭话 = 交差:
      扣掉要的东西、发谢礼、封账。裁决仍是 `dialogue.acceptQuest`(纯函数),
      这里只把它的结论落到背包与账本上。`questStatus` 报的是**这次说话之前**的状态,
-     `questNow` 是之后的。 */
+     `questNow` 是之后的。
+     ★ WS-FND-360:差事表非空(`npc/story_wiring.ts` 注入口,默认空)且这位居民此刻有新差事可办(`storyViewFor`)时,
+     裁决改由 `storyStep` 给,台词取该差事自己的三句(开价 / 催办 / 道谢);否则一律走旧 `quest` 单槽 + `acceptQuest`,
+     与改前逐字节相同。两条路给出同形的 `QuestStep`,下面的预检、同批 `applyInventory`、封账、回执只写一份。 */
   let line = said.line;
   let questNow: QuestStatus | undefined;
   const extra: Record<string, string | number | boolean> = {};
   const quest = near.quest;
-  if (quest !== undefined) {
-    const step = acceptQuest(requested, state);
+  const story = storyViewFor(near, ledger.quests);
+  const step: QuestStep | null = story !== null
+    ? storyStep(story, near, state)
+    : quest !== undefined ? legacyStep(quest, requested, state) : null;
+  if (story !== null) {
+    questNow = ledger.quests[story.id] ?? 'available';
+    line = story.lines[questNow === 'accepted' ? 1 : 0];
+  } else if (quest !== undefined) {
     questNow = ledger.quests[quest.id] ?? 'available';
+  }
+  if (step !== null) {
     if (step.outcome === 'ACCEPTED') {
-      setNpcTalkLedger(roomId, ctx.actorId, { inventory: {}, quests: step.state.quests });
+      setNpcTalkLedger(roomId, ctx.actorId, { inventory: {}, quests: step.quests });
       questNow = 'accepted';
       extra.accepted = true;
     } else if (step.outcome === 'COMPLETED' && step.awarded !== null) {
@@ -315,7 +429,7 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
       const wontFit = capacity !== undefined && checkInventory(createAcState(ctx.actorId), {
         tick: 0,
         ops: [
-          { itemId: quest.needItemId, delta: -quest.needCount },
+          ...consumeOpsOf(step),
           { itemId: step.awarded.itemId, delta: step.awarded.count, source: PRECHECK_SOURCE },
         ],
         allowedSources: new Set([PRECHECK_SOURCE]),
@@ -334,14 +448,14 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
         const src = bindItemSource(ctx, step.awarded.itemId, ItemSourcePurpose.QUEST_REWARD);
         const turnIn = ctx.applyInventory(ctx.actorId, {
           ops: [
-            { itemId: quest.needItemId, delta: -quest.needCount },
+            ...consumeOpsOf(step),
             { itemId: step.awarded.itemId, delta: step.awarded.count, source: src },
           ],
         });
         if (turnIn.allowed) {
-          setNpcTalkLedger(roomId, ctx.actorId, { inventory: {}, quests: step.state.quests });
+          setNpcTalkLedger(roomId, ctx.actorId, { inventory: {}, quests: step.quests });
           questNow = 'completed';
-          line = talk(requested, { inventory: stock, quests: step.state.quests }).line;
+          line = story !== null ? story.lines[2] : talk(requested, { inventory: stock, quests: step.quests }).line;
           extra.turnedIn = true;
           extra.rewardItemId = step.awarded.itemId;
           extra.rewardCount = step.awarded.count;
@@ -364,13 +478,27 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     y: found.y,
     distance: Math.round(distance * 1000) / 1000,
     /* 有任务时才带的那几项(键缺席 = 没任务,而不是"未知")。 */
-    ...(near.quest === undefined ? {} : {
+    ...(story !== null || near.quest === undefined ? {} : {
       questId: near.quest.id,
       questTitle: near.quest.title,
       questStatus: (ledger.quests[near.quest.id] ?? 'available') satisfies QuestStatus,
       needItemId: near.quest.needItemId,
       needCount: near.quest.needCount,
       have: stock[near.quest.needItemId] ?? 0,
+      ...(questNow === undefined ? {} : { questNow }),
+    }),
+    /* ★ WS-FND-360:新差事的回执。多带 `questKind`(旧回执不带这个键);需求物三项只在有需求物(deliver / show)时带,
+       relay / report 没有需求物 ⇒ 键缺席(客户端对搭话回执只读 line / npc,背包估计只认 `consumed` 等键,缺席无影响)。 */
+    ...(story === null ? {} : {
+      questId: story.id,
+      questTitle: story.title,
+      questStatus: (ledger.quests[story.id] ?? 'available') satisfies QuestStatus,
+      questKind: story.kind,
+      ...(story.need === null ? {} : {
+        needItemId: story.need.itemId,
+        needCount: story.need.count,
+        have: stock[story.need.itemId] ?? 0,
+      }),
       ...(questNow === undefined ? {} : { questNow }),
     }),
     ...extra,

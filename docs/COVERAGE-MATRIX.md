@@ -38,13 +38,13 @@ node scripts/coverage-matrix.ts --write    # 重写 §1/§2/§3 三块(保留人
 三档判据的**定义**在 `scripts/coverage-matrix.ts` 文件头(含优先级与边界),这里只抄结果:
 
 <!-- GEN:STATS:BEGIN -->
-total = 2960
-behavior = 1607
+total = 2967
+behavior = 1611
 symbol-only = 21
-none = 1332
-none-prodref-positive = 338
-none-prodref-zero = 994
-src-files = 140
+none = 1335
+none-prodref-positive = 339
+none-prodref-zero = 996
+src-files = 141
 <!-- GEN:STATS:END -->
 
 读法:
@@ -324,131 +324,132 @@ none-prodref-zero      连生产引用也没有 ⇒ 多是"本文件内部用"�
 | 232 | `server/src/net/actions/item_source.ts:ownedItemIds` | value | 5 | 待补 |
 | 233 | `server/src/net/actions/material.ts:pickupItem` | value | 2 | 待补 |
 | 234 | `server/src/net/actions/modify_town.ts:modifyTown` | value | 2 | 待补 |
-| 235 | `server/src/net/actions/npc_talk.ts:knownQuestIds` | value | 2 | 待补 |
-| 236 | `server/src/net/actions/npc_talk.ts:npcTalkQuestCodesOf` | value | 2 | 待补 |
-| 237 | `server/src/net/actions/npc_talk.ts:restoreNpcTalkQuests` | value | 2 | 待补 |
-| 238 | `server/src/net/actions/open_chest.ts:ownChestContainers` | value | 2 | 待补 |
-| 239 | `server/src/net/actions/open_chest.ts:runChestAction` | value | 2 | 待补 |
-| 240 | `server/src/net/actions/plant_crop.ts:plantSeedAt` | value | 2 | 待补 |
-| 241 | `server/src/net/actions/sleep.ts:forgetSleepWorldClock` | value | 2 | 待补 |
-| 242 | `server/src/net/actions/sleep.ts:noteSleepWorldSeconds` | value | 2 | 待补 |
-| 243 | `server/src/net/actions/types.ts:ActionHandler` | type | 51 | 无需(类型导出:函数类型别名无运行时可断言行为,47 处生产引用全是类型位;契约由注册表与各处理器判,见 WS-FND-154 FND154-1) |
-| 244 | `server/src/net/actions/types.ts:AlchemyForgePort` | type | 5 | 待补 |
-| 245 | `server/src/net/actions/types.ts:AlchemyForgeSettled` | type | 2 | 待补 |
-| 246 | `server/src/net/actions/use_alchemy_furnace.ts:forgetFurnaceClaims` | value | 2 | 待补 |
-| 247 | `server/src/net/actions/wire_edit.ts:wireEdit` | value | 2 | 待补 |
-| 248 | `server/src/net/anticheat.ts:Clock` | type | 24 | 待补 |
-| 249 | `server/src/net/anticheat.ts:InventoryCheckResult` | type | 2 | 待补 |
-| 250 | `server/src/net/anticheat.ts:InventoryOp` | type | 6 | 待补 |
-| 251 | `server/src/net/anticheat.ts:Verdict` | type | 3 | 待补 |
-| 252 | `server/src/net/anticheat.ts:Violation` | type | 3 | 待补 |
-| 253 | `server/src/net/anticheat.ts:mintItemSourceToken` | value | 2 | 待补 |
-| 254 | `server/src/net/room.ts:CarryCapacityPort` | type | 4 | 待补 |
-| 255 | `server/src/net/room.ts:EffectValue` | type | 2 | 待补 |
-| 256 | `server/src/net/room.ts:ItemReadPort` | type | 7 | 待补 |
-| 257 | `server/src/net/schema.ts:removeBoss` | value | 2 | 待补 |
-| 258 | `server/src/net/schema.ts:removeWildlife` | value | 2 | 待补 |
-| 259 | `server/src/net/schema.ts:upsertBoss` | value | 2 | 待补 |
-| 260 | `server/src/npc/ai.ts:GmConfig` | type | 3 | 待补 |
-| 261 | `server/src/npc/ai.ts:saveGmConfig` | value | 3 | 待补 |
-| 262 | `server/src/npc/bounty_port.ts:BountyAcceptOutcome` | type | 2 | 待补 |
-| 263 | `server/src/npc/bounty_port.ts:BountyTurnInOutcome` | type | 2 | 待补 |
-| 264 | `server/src/npc/harvest_scan.ts:HarvestReservation` | type | 3 | 待补 |
-| 265 | `server/src/npc/hunt_scan.ts:HuntMobView` | type | 6 | 待补 |
-| 266 | `server/src/npc/hunt_scan.ts:HuntReservation` | type | 3 | 待补 |
-| 267 | `server/src/npc/livingworld_limits.ts:LIVING_NPC_FAR_DISTANCE` | value | 2 | 待补 |
-| 268 | `server/src/npc/livingworld_types.ts:ChronicleRow` | type | 9 | 待补 |
-| 269 | `server/src/npc/livingworld_types.ts:NpcClassId` | type | 20 | 待补 |
-| 270 | `server/src/npc/livingworld_types.ts:NpcGenealogyRow` | type | 12 | 待补 |
-| 271 | `server/src/npc/livingworld_types.ts:NpcRelationRow` | type | 9 | 待补 |
-| 272 | `server/src/npc/livingworld_types.ts:NpcStage` | type | 9 | 待补 |
-| 273 | `server/src/npc/livingworld_types.ts:PlayerInventoryPort` | type | 9 | 待补 |
-| 274 | `server/src/npc/livingworld_types.ts:QuestEscrowRow` | type | 8 | 待补 |
-| 275 | `server/src/npc/npc_sim.ts:NPC_TICK_HZ` | value | 2 | 待补 |
-| 276 | `server/src/npc/npc_sim.ts:NpcSimStats` | type | 3 | 待补 |
-| 277 | `server/src/party/actions.ts:REFEREE_DESK_STOP_MODE` | value | 3 | 待补 |
-| 278 | `server/src/party/modes.ts:BRIDGE_BOARD_ITEM_ID` | value | 3 | 待补 |
-| 279 | `server/src/party/modes.ts:PartyContest` | type | 3 | 待补 |
-| 280 | `server/src/party/modes.ts:PartyModeRuntime` | type | 2 | 待补 |
-| 281 | `server/src/party/scoring.ts:Broadcast` | type | 2 | 待补 |
-| 282 | `server/src/party/scoring.ts:Broadcaster` | type | 3 | 待补 |
-| 283 | `server/src/party/scoring.ts:PaintGrid` | type | 3 | 待补 |
-| 284 | `server/src/party/scoring.ts:RaceTimer` | type | 6 | 待补 |
-| 285 | `server/src/party/scoring.ts:RewardLine` | type | 3 | 待补 |
-| 286 | `server/src/party/scoring.ts:TeamKey` | type | 33 | 待补 |
-| 287 | `server/src/party/scoring.ts:TeamScore` | type | 2 | 待补 |
-| 288 | `server/src/party/scoring.ts:modeEndLine` | value | 6 | 待补 |
-| 289 | `server/src/party/scoring.ts:modeStartLine` | value | 2 | 待补 |
-| 290 | `server/src/party/scoring.ts:podiumBroadcast` | value | 2 | 待补 |
-| 291 | `server/src/party/scoring.ts:rankByDescending` | value | 2 | 待补 |
-| 292 | `server/src/physics/carry.ts:ChainNode` | type | 2 | 待补 |
-| 293 | `server/src/physics/carry.ts:JUMP_VZ` | value | 2 | 待补 |
-| 294 | `server/src/physics/carry.ts:ThrowResult` | type | 2 | 待补 |
-| 295 | `server/src/physics/world.ts:KNOCKBACK_STUN_SEC` | value | 2 | 待补 |
-| 296 | `server/src/physics/world.ts:StepReport` | type | 3 | 待补 |
-| 297 | `server/src/physics/world.ts:applyTimedBodyState` | value | 3 | 待补 |
-| 298 | `server/src/prank/actions.ts:CrownKnockOutcome` | type | 2 | 待补 |
-| 299 | `server/src/prank/actions.ts:PrankActionOutcome` | type | 2 | 待补 |
-| 300 | `server/src/prank/immunity.ts:EffectOrigin` | type | 2 | 待补 |
-| 301 | `server/src/prank/immunity.ts:ShieldResolution` | type | 2 | 待补 |
-| 302 | `server/src/prank/toys.ts:PrankToyDef` | type | 3 | 待补 |
-| 303 | `server/src/prank/toys.ts:ToyStateFlag` | type | 5 | 待补 |
-| 304 | `server/src/quests/mainline.ts:MainlineEventKind` | type | 2 | 待补 |
-| 305 | `server/src/quests/mainline.ts:MainlineView` | type | 6 | 待补 |
-| 306 | `server/src/quests/mainline_wiring.ts:MainlineBusPayload` | type | 2 | 待补 |
-| 307 | `server/src/quests/mainline_wiring.ts:attachMainline` | value | 2 | 待补 |
-| 308 | `server/src/quests/mainline_wiring.ts:bossProgressPayload` | value | 2 | 待补 |
-| 309 | `server/src/quests/mainline_wiring.ts:craftPayload` | value | 2 | 待补 |
-| 310 | `server/src/quests/mainline_wiring.ts:enterRegionPayload` | value | 2 | 待补 |
-| 311 | `server/src/quests/mainline_wiring.ts:gatherPayload` | value | 2 | 待补 |
-| 312 | `server/src/quests/mainline_wiring.ts:killPayload` | value | 2 | 待补 |
-| 313 | `server/src/quests/mainline_wiring.ts:placePayload` | value | 2 | 待补 |
-| 314 | `server/src/rooms/effects.ts:RoomEffectState` | type | 3 | 待补 |
-| 315 | `server/src/sim/world_debts.ts:WorldDebtRow` | type | 2 | 待补 |
-| 316 | `server/src/sim/world_sim.ts:WorldArchiveReceipt` | type | 3 | 待补 |
-| 317 | `server/src/sim/world_sim.ts:WorldArchiveRequest` | type | 2 | 待补 |
-| 318 | `server/src/sim/world_sim.ts:WorldArchiveSink` | type | 4 | 待补 |
-| 319 | `server/src/social/afk.ts:AfkPlayer` | type | 2 | 待补 |
-| 320 | `server/src/systems/alchemy_lab.ts:ALCHEMY_LAB_SYSTEM` | value | 2 | 待补 |
-| 321 | `server/src/systems/alchemy_lab.ts:BrewInput` | type | 3 | 待补 |
-| 322 | `server/src/systems/alchemy_lab.ts:BrewOutcome` | type | 3 | 待补 |
-| 323 | `server/src/systems/alchemy_lab.ts:Gallery` | type | 2 | 待补 |
-| 324 | `server/src/systems/alchemy_lab.ts:GalleryEntry` | type | 2 | 待补 |
-| 325 | `server/src/systems/depot.ts:BuyResult` | type | 2 | 待补 |
-| 326 | `server/src/systems/depot.ts:DEPOT_SYSTEM` | value | 2 | 待补 |
-| 327 | `server/src/systems/depot.ts:PriceTable` | type | 3 | 待补 |
-| 328 | `server/src/systems/greenhouse.ts:GREENHOUSE_SYSTEM` | value | 2 | 待补 |
-| 329 | `server/src/systems/greenhouse.ts:Weather` | value | 6 | 待补 |
-| 330 | `server/src/systems/idempotency.ts:mergeSettlementLedger` | value | 2 | 待补 |
-| 331 | `server/src/systems/idempotency.ts:settlementEntries` | value | 2 | 待补 |
-| 332 | `server/src/systems/intake.ts:roomSystemsPortOf` | value | 6 | 待补 |
-| 333 | `server/src/systems/ranch.ts:RANCH_SYSTEM` | value | 2 | 待补 |
-| 334 | `server/src/systems/ranch.ts:RanchAnimal` | type | 16 | 待补 |
-| 335 | `server/src/systems/ranch.ts:RanchDayResult` | type | 7 | 待补 |
-| 336 | `server/src/systems/ranch.ts:RanchOnceOutcome` | type | 2 | 待补 |
-| 337 | `server/src/systems/wiring.ts:CropCellState` | type | 6 | 待补 |
-| 338 | `server/src/systems/wiring.ts:GalleryDisplayRow` | type | 4 | 待补 |
-| 339 | `server/src/systems/wiring.ts:GrowInput` | type | 2 | 待补 |
-| 340 | `server/src/systems/wiring.ts:HarvestRow` | type | 7 | 待补 |
-| 341 | `server/src/systems/wiring.ts:gatherMulOf` | value | 1 | 待补 |
-| 342 | `server/src/systems/wiring.ts:producedItemIdOf` | value | 2 | 待补 |
-| 343 | `server/src/wiring/components.ts:SPEC_BY_KIND` | value | 2 | 待补 |
-| 344 | `server/src/wiring/graph.ts:ComponentContext` | type | 2 | 待补 |
-| 345 | `server/src/wiring/graph.ts:ComponentNode` | type | 6 | 待补 |
-| 346 | `server/src/wiring/graph.ts:registerComponentKind` | value | 41 | 待补 |
-| 347 | `server/src/wiring/logistics.ts:ARM_BATCH` | value | 2 | 待补 |
-| 348 | `server/src/wiring/logistics.ts:ArmState` | type | 2 | 待补 |
-| 349 | `server/src/wiring/logistics.ts:ConveyorState` | type | 2 | 待补 |
-| 350 | `server/src/wiring/logistics.ts:DIR_DX` | value | 6 | 待补 |
-| 351 | `server/src/wiring/logistics.ts:DIR_DY` | value | 6 | 待补 |
-| 352 | `server/src/wiring/logistics.ts:DrillState` | type | 2 | 待补 |
-| 353 | `server/src/wiring/logistics.ts:LogisticsLine` | type | 6 | 待补 |
-| 354 | `server/src/wiring/logistics.ts:LogisticsTickReport` | type | 2 | 待补 |
-| 355 | `server/src/world/chunk.ts:CHUNK_W` | value | 7 | 待补 |
-| 356 | `server/src/world/chunk.ts:FLOOR_UGC_FIRST` | value | 3 | 待补 |
-| 357 | `server/src/world/chunk.ts:FLOOR_UGC_ID` | value | 3 | 待补 |
-| 358 | `server/src/world/chunk.ts:toBytes` | value | 3 | 待补 |
-| 359 | `server/src/world/fluid.ts:applyFluidAmounts` | value | 2 | 待补 |
+| 235 | `server/src/net/actions/open_chest.ts:ownChestContainers` | value | 2 | 待补 |
+| 236 | `server/src/net/actions/open_chest.ts:runChestAction` | value | 2 | 待补 |
+| 237 | `server/src/net/actions/plant_crop.ts:plantSeedAt` | value | 2 | 待补 |
+| 238 | `server/src/net/actions/sleep.ts:forgetSleepWorldClock` | value | 2 | 待补 |
+| 239 | `server/src/net/actions/sleep.ts:noteSleepWorldSeconds` | value | 2 | 待补 |
+| 240 | `server/src/net/actions/types.ts:ActionHandler` | type | 51 | 无需(类型导出:函数类型别名无运行时可断言行为,47 处生产引用全是类型位;契约由注册表与各处理器判,见 WS-FND-154 FND154-1) |
+| 241 | `server/src/net/actions/types.ts:AlchemyForgePort` | type | 5 | 待补 |
+| 242 | `server/src/net/actions/types.ts:AlchemyForgeSettled` | type | 2 | 待补 |
+| 243 | `server/src/net/actions/use_alchemy_furnace.ts:forgetFurnaceClaims` | value | 2 | 待补 |
+| 244 | `server/src/net/actions/wire_edit.ts:wireEdit` | value | 2 | 待补 |
+| 245 | `server/src/net/anticheat.ts:Clock` | type | 24 | 待补 |
+| 246 | `server/src/net/anticheat.ts:InventoryCheckResult` | type | 2 | 待补 |
+| 247 | `server/src/net/anticheat.ts:InventoryOp` | type | 8 | 待补 |
+| 248 | `server/src/net/anticheat.ts:Verdict` | type | 3 | 待补 |
+| 249 | `server/src/net/anticheat.ts:Violation` | type | 3 | 待补 |
+| 250 | `server/src/net/anticheat.ts:mintItemSourceToken` | value | 2 | 待补 |
+| 251 | `server/src/net/room.ts:CarryCapacityPort` | type | 4 | 待补 |
+| 252 | `server/src/net/room.ts:EffectValue` | type | 2 | 待补 |
+| 253 | `server/src/net/room.ts:ItemReadPort` | type | 7 | 待补 |
+| 254 | `server/src/net/schema.ts:removeBoss` | value | 2 | 待补 |
+| 255 | `server/src/net/schema.ts:removeWildlife` | value | 2 | 待补 |
+| 256 | `server/src/net/schema.ts:upsertBoss` | value | 2 | 待补 |
+| 257 | `server/src/npc/ai.ts:GmConfig` | type | 3 | 待补 |
+| 258 | `server/src/npc/ai.ts:saveGmConfig` | value | 3 | 待补 |
+| 259 | `server/src/npc/bounty_port.ts:BountyAcceptOutcome` | type | 2 | 待补 |
+| 260 | `server/src/npc/bounty_port.ts:BountyTurnInOutcome` | type | 2 | 待补 |
+| 261 | `server/src/npc/dialogue.ts:QuestOutcome` | type | 2 | 待补 |
+| 262 | `server/src/npc/dialogue.ts:QuestReward` | type | 2 | 待补 |
+| 263 | `server/src/npc/harvest_scan.ts:HarvestReservation` | type | 3 | 待补 |
+| 264 | `server/src/npc/hunt_scan.ts:HuntMobView` | type | 6 | 待补 |
+| 265 | `server/src/npc/hunt_scan.ts:HuntReservation` | type | 3 | 待补 |
+| 266 | `server/src/npc/livingworld_limits.ts:LIVING_NPC_FAR_DISTANCE` | value | 2 | 待补 |
+| 267 | `server/src/npc/livingworld_types.ts:ChronicleRow` | type | 9 | 待补 |
+| 268 | `server/src/npc/livingworld_types.ts:NpcClassId` | type | 20 | 待补 |
+| 269 | `server/src/npc/livingworld_types.ts:NpcGenealogyRow` | type | 12 | 待补 |
+| 270 | `server/src/npc/livingworld_types.ts:NpcRelationRow` | type | 9 | 待补 |
+| 271 | `server/src/npc/livingworld_types.ts:NpcStage` | type | 9 | 待补 |
+| 272 | `server/src/npc/livingworld_types.ts:PlayerInventoryPort` | type | 9 | 待补 |
+| 273 | `server/src/npc/livingworld_types.ts:QuestEscrowRow` | type | 8 | 待补 |
+| 274 | `server/src/npc/npc_sim.ts:NPC_TICK_HZ` | value | 2 | 待补 |
+| 275 | `server/src/npc/npc_sim.ts:NpcSimStats` | type | 3 | 待补 |
+| 276 | `server/src/npc/story_wiring.ts:storySpots` | value | 2 | 待补 |
+| 277 | `server/src/npc/story_wiring.ts:storyTable` | value | 3 | 待补 |
+| 278 | `server/src/party/actions.ts:REFEREE_DESK_STOP_MODE` | value | 3 | 待补 |
+| 279 | `server/src/party/modes.ts:BRIDGE_BOARD_ITEM_ID` | value | 3 | 待补 |
+| 280 | `server/src/party/modes.ts:PartyContest` | type | 3 | 待补 |
+| 281 | `server/src/party/modes.ts:PartyModeRuntime` | type | 2 | 待补 |
+| 282 | `server/src/party/scoring.ts:Broadcast` | type | 2 | 待补 |
+| 283 | `server/src/party/scoring.ts:Broadcaster` | type | 3 | 待补 |
+| 284 | `server/src/party/scoring.ts:PaintGrid` | type | 3 | 待补 |
+| 285 | `server/src/party/scoring.ts:RaceTimer` | type | 6 | 待补 |
+| 286 | `server/src/party/scoring.ts:RewardLine` | type | 3 | 待补 |
+| 287 | `server/src/party/scoring.ts:TeamKey` | type | 33 | 待补 |
+| 288 | `server/src/party/scoring.ts:TeamScore` | type | 2 | 待补 |
+| 289 | `server/src/party/scoring.ts:modeEndLine` | value | 6 | 待补 |
+| 290 | `server/src/party/scoring.ts:modeStartLine` | value | 2 | 待补 |
+| 291 | `server/src/party/scoring.ts:podiumBroadcast` | value | 2 | 待补 |
+| 292 | `server/src/party/scoring.ts:rankByDescending` | value | 2 | 待补 |
+| 293 | `server/src/physics/carry.ts:ChainNode` | type | 2 | 待补 |
+| 294 | `server/src/physics/carry.ts:JUMP_VZ` | value | 2 | 待补 |
+| 295 | `server/src/physics/carry.ts:ThrowResult` | type | 2 | 待补 |
+| 296 | `server/src/physics/world.ts:KNOCKBACK_STUN_SEC` | value | 2 | 待补 |
+| 297 | `server/src/physics/world.ts:StepReport` | type | 3 | 待补 |
+| 298 | `server/src/physics/world.ts:applyTimedBodyState` | value | 3 | 待补 |
+| 299 | `server/src/prank/actions.ts:CrownKnockOutcome` | type | 2 | 待补 |
+| 300 | `server/src/prank/actions.ts:PrankActionOutcome` | type | 2 | 待补 |
+| 301 | `server/src/prank/immunity.ts:EffectOrigin` | type | 2 | 待补 |
+| 302 | `server/src/prank/immunity.ts:ShieldResolution` | type | 2 | 待补 |
+| 303 | `server/src/prank/toys.ts:PrankToyDef` | type | 3 | 待补 |
+| 304 | `server/src/prank/toys.ts:ToyStateFlag` | type | 5 | 待补 |
+| 305 | `server/src/quests/mainline.ts:MainlineEventKind` | type | 2 | 待补 |
+| 306 | `server/src/quests/mainline.ts:MainlineView` | type | 6 | 待补 |
+| 307 | `server/src/quests/mainline_wiring.ts:MainlineBusPayload` | type | 2 | 待补 |
+| 308 | `server/src/quests/mainline_wiring.ts:attachMainline` | value | 2 | 待补 |
+| 309 | `server/src/quests/mainline_wiring.ts:bossProgressPayload` | value | 2 | 待补 |
+| 310 | `server/src/quests/mainline_wiring.ts:craftPayload` | value | 2 | 待补 |
+| 311 | `server/src/quests/mainline_wiring.ts:enterRegionPayload` | value | 2 | 待补 |
+| 312 | `server/src/quests/mainline_wiring.ts:gatherPayload` | value | 2 | 待补 |
+| 313 | `server/src/quests/mainline_wiring.ts:killPayload` | value | 2 | 待补 |
+| 314 | `server/src/quests/mainline_wiring.ts:placePayload` | value | 2 | 待补 |
+| 315 | `server/src/rooms/effects.ts:RoomEffectState` | type | 3 | 待补 |
+| 316 | `server/src/sim/world_debts.ts:WorldDebtRow` | type | 2 | 待补 |
+| 317 | `server/src/sim/world_sim.ts:WorldArchiveReceipt` | type | 3 | 待补 |
+| 318 | `server/src/sim/world_sim.ts:WorldArchiveRequest` | type | 2 | 待补 |
+| 319 | `server/src/sim/world_sim.ts:WorldArchiveSink` | type | 4 | 待补 |
+| 320 | `server/src/social/afk.ts:AfkPlayer` | type | 2 | 待补 |
+| 321 | `server/src/systems/alchemy_lab.ts:ALCHEMY_LAB_SYSTEM` | value | 2 | 待补 |
+| 322 | `server/src/systems/alchemy_lab.ts:BrewInput` | type | 3 | 待补 |
+| 323 | `server/src/systems/alchemy_lab.ts:BrewOutcome` | type | 3 | 待补 |
+| 324 | `server/src/systems/alchemy_lab.ts:Gallery` | type | 2 | 待补 |
+| 325 | `server/src/systems/alchemy_lab.ts:GalleryEntry` | type | 2 | 待补 |
+| 326 | `server/src/systems/depot.ts:BuyResult` | type | 2 | 待补 |
+| 327 | `server/src/systems/depot.ts:DEPOT_SYSTEM` | value | 2 | 待补 |
+| 328 | `server/src/systems/depot.ts:PriceTable` | type | 3 | 待补 |
+| 329 | `server/src/systems/greenhouse.ts:GREENHOUSE_SYSTEM` | value | 2 | 待补 |
+| 330 | `server/src/systems/greenhouse.ts:Weather` | value | 6 | 待补 |
+| 331 | `server/src/systems/idempotency.ts:mergeSettlementLedger` | value | 2 | 待补 |
+| 332 | `server/src/systems/idempotency.ts:settlementEntries` | value | 2 | 待补 |
+| 333 | `server/src/systems/intake.ts:roomSystemsPortOf` | value | 6 | 待补 |
+| 334 | `server/src/systems/ranch.ts:RANCH_SYSTEM` | value | 2 | 待补 |
+| 335 | `server/src/systems/ranch.ts:RanchAnimal` | type | 16 | 待补 |
+| 336 | `server/src/systems/ranch.ts:RanchDayResult` | type | 7 | 待补 |
+| 337 | `server/src/systems/ranch.ts:RanchOnceOutcome` | type | 2 | 待补 |
+| 338 | `server/src/systems/wiring.ts:CropCellState` | type | 6 | 待补 |
+| 339 | `server/src/systems/wiring.ts:GalleryDisplayRow` | type | 4 | 待补 |
+| 340 | `server/src/systems/wiring.ts:GrowInput` | type | 2 | 待补 |
+| 341 | `server/src/systems/wiring.ts:HarvestRow` | type | 7 | 待补 |
+| 342 | `server/src/systems/wiring.ts:gatherMulOf` | value | 1 | 待补 |
+| 343 | `server/src/systems/wiring.ts:producedItemIdOf` | value | 2 | 待补 |
+| 344 | `server/src/wiring/components.ts:SPEC_BY_KIND` | value | 2 | 待补 |
+| 345 | `server/src/wiring/graph.ts:ComponentContext` | type | 2 | 待补 |
+| 346 | `server/src/wiring/graph.ts:ComponentNode` | type | 6 | 待补 |
+| 347 | `server/src/wiring/graph.ts:registerComponentKind` | value | 41 | 待补 |
+| 348 | `server/src/wiring/logistics.ts:ARM_BATCH` | value | 2 | 待补 |
+| 349 | `server/src/wiring/logistics.ts:ArmState` | type | 2 | 待补 |
+| 350 | `server/src/wiring/logistics.ts:ConveyorState` | type | 2 | 待补 |
+| 351 | `server/src/wiring/logistics.ts:DIR_DX` | value | 6 | 待补 |
+| 352 | `server/src/wiring/logistics.ts:DIR_DY` | value | 6 | 待补 |
+| 353 | `server/src/wiring/logistics.ts:DrillState` | type | 2 | 待补 |
+| 354 | `server/src/wiring/logistics.ts:LogisticsLine` | type | 6 | 待补 |
+| 355 | `server/src/wiring/logistics.ts:LogisticsTickReport` | type | 2 | 待补 |
+| 356 | `server/src/world/chunk.ts:CHUNK_W` | value | 7 | 待补 |
+| 357 | `server/src/world/chunk.ts:FLOOR_UGC_FIRST` | value | 3 | 待补 |
+| 358 | `server/src/world/chunk.ts:FLOOR_UGC_ID` | value | 3 | 待补 |
+| 359 | `server/src/world/chunk.ts:toBytes` | value | 3 | 待补 |
+| 360 | `server/src/world/fluid.ts:applyFluidAmounts` | value | 2 | 待补 |
 <!-- GEN:ROWS:END -->
 
 ## 3 导出普查(逐符号)
@@ -653,8 +654,8 @@ server/src/net/actions/modify_town.ts | v | none | DEFAULT_TOWN_NAME modifyTown 
 server/src/net/actions/modify_town.ts | t | none | TownCell TownConfig
 server/src/net/actions/move.ts | v | behavior | move
 server/src/net/actions/not-implemented.ts | v | symbol-only | notImplemented
-server/src/net/actions/npc_talk.ts | v | behavior | forgetNpcTalk mergeNpcTalkQuests npcQuestStatesOf npcTalk npcTalkLedgerOf npcTalkLedgerSize setNpcTalkLedger
-server/src/net/actions/npc_talk.ts | v | none | knownQuestIds npcTalkQuestCodesOf npcTalkStateKeyOf restoreNpcTalkQuests
+server/src/net/actions/npc_talk.ts | v | behavior | forgetNpcTalk knownQuestIds mergeNpcTalkQuests npcQuestStatesOf npcTalk npcTalkLedgerOf npcTalkLedgerSize npcTalkQuestCodesOf restoreNpcTalkQuests setNpcTalkLedger storyStep
+server/src/net/actions/npc_talk.ts | v | none | npcTalkStateKeyOf
 server/src/net/actions/open_chest.ts | v | behavior | CHEST_MAX_ITEMS CHEST_SLOTS openChest ownChestContents publicChestContents registerChest
 server/src/net/actions/open_chest.ts | v | symbol-only | forgetChests
 server/src/net/actions/open_chest.ts | v | none | CHEST_REACH PUBLIC_CHEST ownChestContainers runChestAction
@@ -750,6 +751,8 @@ server/src/npc/story_quests.ts | v | behavior | currentQuestOf missingStoryItemI
 server/src/npc/story_quests.ts | v | none | assertStoryQuests
 server/src/npc/story_quests.ts | t | behavior | QuestView StoryGate StoryQuest
 server/src/npc/story_quests.ts | t | none | StoryChapter StoryQuestKind StoryQuestStatus
+server/src/npc/story_wiring.ts | v | none | resetStoryWiring setStoryWiring storySpots storyTable
+server/src/npc/story_wiring.ts | t | none | StorySpot StoryWiring
 server/src/party/actions.ts | v | behavior | GATE_REJECT PARTY_ACTION deskModeKey gateBridgeCapture gateBridgePlace gateCrownPickup gatePartyStart gatePartyStop gatePrank gateRushDelivery gateRushStart unwiredActions wiredActions
 server/src/party/actions.ts | v | symbol-only | gateCrownKnock
 server/src/party/actions.ts | v | none | CROWN_COOLDOWN_SEC PARTY_ACTION_LEDGER REFEREE_DESK_STOP_MODE
