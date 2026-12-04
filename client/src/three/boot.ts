@@ -44,6 +44,12 @@ import {
   type ObjSpriteInput,
 } from '../stage/obj_sprites.ts';
 import { isBuildingObj, planBuildingBoxes } from '../stage/building_boxes.ts';
+/* ★ WS-FND-420(G24):屋顶透明做成真功能。纯函数在 `stage/roof_fade.ts`:判「玩家在哪座房子门前 / 占地上」、淡入淡出驱动、
+   墙 / 屋顶几何分离与屋顶顶点 alpha。读的是**真块表**(`bpTable`),不是人造 demo 掩码。 */
+import {
+  applyHouseRoofAlpha, createHouseRoofFader, findHouseRoof, houseRoofTileAt, planHouseRoofSkin, splitHouseRoofChunk,
+  type HouseRoofSkin,
+} from '../stage/roof_fade.ts';
 import { adaptPixelRatio } from '../stage/adaptive_quality.ts';
 /* ★ WS-FND-214 / 215:立牌表现层与昼夜色温。曲线 / 选择 / 调色是 `stage/` 里的纯函数,三个 `three/` 层只管往场景里写。 */
 import { dayNightLookInto, hourFromLocalClock, makeDayNightLook, makeServerClock, pickDayHour, serverClockAt, serverClockPush } from '../stage/day_night.ts';
@@ -773,8 +779,58 @@ export function boot(container: HTMLElement): BootHandle {
      每块地形一个 mesh,与地形 mesh 同生同灭。 */
   const buildingMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   const buildingMeshes = new Map<string, THREE.Mesh>();
+  /* ── 屋顶透明(WS-FND-420,G24)──
+   * 墙与屋顶原先同一个 mesh、同一个材质,只改 opacity 会把墙一起淡掉。这里把屋顶格从墙块里分出去,
+   * 单独成「屋顶皮肤」mesh:颜色属性是 RGBA(itemSize 4,three 走 USE_COLOR_ALPHA),逐格写顶点 alpha,
+   * 一块里有几座房子就各淡各的。没有任何一格在淡出时用不透明材质(与淡出前同一画面同一性能);
+   * 淡出中换成 transparent + depthWrite:false 的材质(半透明屋顶写深度会遮没它后面的玩家与立牌)。
+   * 状态声明必须在 `addBuildingMesh` 之前:启动期 `addTerrainMesh` 就会调到它(早于 `bpTable` / `playerGx` 的声明),
+   * 所以这里只放不依赖它们的东西;读块表与玩家格的闭包只在 `tick` 里造。
+   * 驱动每帧只在「某格 alpha 变了」(版本号变)时才重写顶点色;淡完后站着不动不碰 GPU。 */
+  const houseRoofFader = createHouseRoofFader();
+  const houseRoofFadeMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  const houseRoofOpaqueMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  /* 表项字段不叫 `mesh`:WS-FND-184-4 对源码里「第一处」mesh 点 geometry 点 dispose 做删除注入,
+     它必须落在地形 mesh 的摘除处(`removeTerrainMesh`),屋顶皮肤这一处排在它前面,叫 `mesh` 就会被误删、让那条判据失去牙。 */
+  const houseRoofSkins = new Map<string, { skinMesh: THREE.Mesh; skin: HouseRoofSkin; color: THREE.BufferAttribute }>();
+  let houseRoofShownVersion = 0;
+  const addHouseRoofSkin = (roofChunk: ChunkInput): void => {
+    const skin = planHouseRoofSkin(roofChunk);
+    if (skin.faceCount === 0) return;
+    /* 新建(含增量重建)时按驱动当前 alpha 上色:正在淡出的房子所在块被重建,不会闪回不透明 */
+    const r = applyHouseRoofAlpha(skin.colors, skin.faceCells, (k) => houseRoofFader.alphaOf(k));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(skin.positions, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(skin.normals, 3));
+    const color = new THREE.BufferAttribute(skin.colors, 4);
+    color.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('color', color);
+    g.setIndex(new THREE.BufferAttribute(skin.indices, 1));
+    const m = new THREE.Mesh(g, r.faded ? houseRoofFadeMat : houseRoofOpaqueMat);
+    m.name = `houseroof_${roofChunk.key}`;
+    scene.add(m);
+    houseRoofSkins.set(roofChunk.key, { skinMesh: m, skin, color });
+  };
+  const removeHouseRoofSkin = (key: string): void => {
+    const e = houseRoofSkins.get(key);
+    if (e === undefined) return;
+    scene.remove(e.skinMesh);
+    e.skinMesh.geometry.dispose();
+    houseRoofSkins.delete(key);
+  };
+  const paintHouseRoofs = (): void => {
+    if (houseRoofFader.version === houseRoofShownVersion) return;
+    houseRoofShownVersion = houseRoofFader.version;
+    for (const e of houseRoofSkins.values()) {
+      const r = applyHouseRoofAlpha(e.skin.colors, e.skin.faceCells, (k) => houseRoofFader.alphaOf(k));
+      if (r.changed) e.color.needsUpdate = true;
+      e.skinMesh.material = r.faded ? houseRoofFadeMat : houseRoofOpaqueMat;
+    }
+  };
   const addBuildingMesh = (chunk: ChunkInput): void => {
-    const b = planBuildingBoxes(chunk);
+    const split = splitHouseRoofChunk(chunk);
+    if (split.roofs !== null) addHouseRoofSkin(split.roofs);
+    const b = planBuildingBoxes(split.walls);
     if (b.faceCount === 0) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(b.positions, 3));
@@ -787,6 +843,8 @@ export function boot(container: HTMLElement): BootHandle {
     buildingMeshes.set(chunk.key, m);
   };
   const removeBuildingMesh = (key: string): void => {
+    /* 屋顶皮肤与墙 mesh 各有各的表项:一块可能只有屋顶没有墙(或反之),所以先摘屋顶,再按墙 mesh 是否存在决定是否提前返回 */
+    removeHouseRoofSkin(key);
     const m = buildingMeshes.get(key);
     if (m === undefined) return;
     scene.remove(m);
@@ -2158,9 +2216,14 @@ export function boot(container: HTMLElement): BootHandle {
    * 误触「屋顶淡出」(192 世界 243 格、512 世界 648 格);而真屋顶是 `stage/building_boxes.ts` 的不透明实心盒子
    * (从不淡出),`shared/world/passable.ts` 又把 372..376 列为实心(玩家站不进这些格)。
    *
-   * `stage/roof_transparency.ts` 的纯函数原样保留(判据钉了哈希):日后要把「进屋顶淡出」做成真功能时,
-   * 标签图应从**真块表**(服务器块)建,不要再在这里造一份本地拷贝。
-   * 判据:`tests/WS-FND-308-roof-mask-removed.test.ts`。 */
+   * `stage/roof_transparency.ts` 的纯函数原样保留(判据钉了哈希):它的 `advanceFade` / `fadeAlpha` 仍是淡入淡出的唯一公式源。
+   *
+   * ★ WS-FND-420:「进屋顶淡出」已做成真功能,但**不是**把上面那条人造链路装回来。新实现在 `stage/roof_fade.ts`,
+   * 读的是**真块表**(`bpTable`,服务器块落地后由 `applyTerrainChunks` 整块覆盖),不在这里造本地拷贝;
+   * 接线只有两处(都不在本注释块里):`addBuildingMesh` 把屋顶格从墙块里分出去成单独的屋顶皮肤 mesh,
+   * 以及 `tick` 里 `endSpriteFx()` 之前每帧推进一次淡出驱动。
+   * 触发条件是「站在房子门前 / 占地上」而不是「站在屋顶格里」:`passable.ts` 把门与屋顶格都列为实心,玩家物理上进不了街景房。
+   * 判据:`tests/WS-FND-308-roof-mask-removed.test.ts`(人造 demo 掩码仍已摘除)、`tests/WS-FND-420-roof-fade.test.ts`(真功能)。 */
   /**
    * 玩家所在格 —— ★ task-67 阶段 3:来源已改为**权威状态**(不再是 `pan`)。
    *
@@ -3355,6 +3418,14 @@ export function boot(container: HTMLElement): BootHandle {
       const bv = bossView();
       bossGhost = decayGhost(bossGhost, bv === null ? 0 : bv.ratio, dt / 1000);
     }
+
+    /* ── 屋顶透明(WS-FND-420,G24):每帧一次,位置在收尾与渲染之前 ──
+     * 输入是**权威**玩家格 `playerGx / playerGy`(不是相机 `pan`,它可以离开玩家)与**真块表** `bpTable`
+     * (服务器块落地后由 `applyTerrainChunks` 整块覆盖,这里不另存一份拷贝)。块没到的格 `houseRoofTileAt` 返回 undefined,
+     * 判定按「不淡」。每帧最坏读格数上界见 `stage/roof_fade.ts` 的 `HOUSE_ROOF_MAX_READS`(525,与世界大小无关)。
+     * 必须放在 `endSpriteFx();` 之前:214 钉着「收尾 → 地形相机 → 名牌 → 渲染」四句只隔空白相邻。 */
+    houseRoofFader.step(findHouseRoof((x, y) => houseRoofTileAt(bpTable, x, y), playerGx, playerGy), frameDtSec);
+    paintHouseRoofs();
 
     /* ── ★ WS-FND-89:地形顶点色材质的矩阵上传 ──
      *

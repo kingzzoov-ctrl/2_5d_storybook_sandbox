@@ -14,11 +14,24 @@
  *   ⚠️ 诚实说明:修后三段锚点不存在 ⇒ `makeRig` 返回 `null` ⇒ 读数按「没有淡出」计 0。所以 6~8 在**修后**的牙来自 1~5 的源码钉,
  *   以及改坏验证里的「整文件回退到修前」变异(旧链路重新出现时 6~8 必红);6~8 在**修前**是真执行旧链路读出误触格数,红因就是 G24。
  * 9 summary 不再有假 `roof` 字段 / `roofCells`(用 TypeScript AST 取 `summary: () => ({…})` 的顶层键,不靠正则)。
- * 10 `roof_transparency.ts` 纯函数文件逐字节未变(sha256 钉;日后做成真功能时要复用它)。
+ * 10 `roof_transparency.ts` 纯函数文件逐字节未变(sha256 钉;`stage/roof_fade.ts` 复用它的 `advanceFade` / `fadeAlpha`)。
  * 11 其余 boot.ts 行为不被误伤:299 的 `tileAt` 真源码仍可摘出执行、301 的 `summary` cells 锚点、298 的相机 / 轮廓锚点、299 的 `applyTerrainChunks` 锚点。
  * 12 图集立牌与别的 `WORLD_CELLS` 读者不在本车道范围 ⇒ 原文一律不动。
+ *
+ * ## WS-FND-420 之后(2026-12-04,G24「屋顶透明做成真功能」)
+ * 屋顶淡出已作为真功能回来,但**不是**把上面那条人造 demo 链路装回来:1~12 一条不删、一条不放宽,
+ * 「人造 demo 掩码 / 印章 / roof_plane / 64 宽别名读」仍然整条摘除。本文件新增 13、14a、14b 三条,把「回来的东西是另一个东西」钉死:
+ * 13 全仓 `client/src` 的**代码**里(去注释后)任何文件都不许再有人造印章 / `roof_plane` / 暖红屋顶平面色 / 人造屋顶掩码与淡出驱动的标识
+ *    (不只看 boot.ts:否则有人把旧链路搬进别的 stage 文件就漏了;`readdirSync` 就用在这次全目录遍历上);
+ *    且新模块 `stage/roof_fade.ts` 不依赖 demo 世界、不含写死的 64。检测器先自检(每个标识单独出现都抓得到、注释里的字样不算命中)。
+ * 14a 新模块基于真世界数据:喂**设计图 192 与主世界 512 的真块表**(走生产的 `putBlueprintChunks`)、玩家逐格站一遍,
+ *    触发格集合与一份独立判法逐格一致(误触 0、漏触 0;旧链路在同样的扫描里 192 世界误触 243 格、512 世界误触 648 格,其中大半是 64 宽回绕),
+ *    触发格数 > 0 且等于独立判法的格数(不是「什么都不淡」的恒真),且一格也不落在旧人造印章 (40..48,40..48) 里。
+ * 14b boot.ts 接线读口:每帧推进驱动的读口恰是真块表 `bpTable`(启动占位块与服务器块落地都写这一张)、玩家格取权威 `playerGx / playerGy`。
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
 // @ts-expect-error three 没有类型声明文件(与 WS-FND-243 / 256 / 276 同一处理,不是笔误)
@@ -33,6 +46,7 @@ import {
   advanceFade, buildRoofMask, componentAt, isRoofTile, labelRoofComponents, ROOF_MIN_ALPHA,
 } from '../client/src/stage/roof_transparency.ts';
 import { blueprintTileAt, putBlueprintChunks, type BlueprintTileTable } from '../client/src/stage/blueprint_tiles.ts';
+import { findHouseRoof, houseRoofTileAt } from '../client/src/stage/roof_fade.ts';
 
 const bootSrc = readFileSync(new URL('../client/src/three/boot.ts', import.meta.url), 'utf8');
 const strip = (s: string): string =>
@@ -260,7 +274,7 @@ test('FND308-9 summary():wiring 里不再有假 roof 块 / roofCells,wiring 与�
 
 const ROOF_TRANSPARENCY_SHA256 = '23c93c78450db134f6739e0397c0216f79ffb8ba0a95cd9c900112d50db1b45e';
 
-test('FND308-10 stage/roof_transparency.ts 逐字节未变(日后做成真功能时要复用,本车道不许动)', () => {
+test('FND308-10 stage/roof_transparency.ts 逐字节未变(stage/roof_fade.ts 复用它的 advanceFade / fadeAlpha,本车道不许动)', () => {
   const bytes = readFileSync(new URL('../client/src/stage/roof_transparency.ts', import.meta.url));
   const sha = createHash('sha256').update(bytes).digest('hex');
   eq(sha, ROOF_TRANSPARENCY_SHA256, 'roof_transparency.ts 的 sha256 与基底 da6dfeb 不一致');
@@ -351,6 +365,145 @@ test('FND308-12 图集立牌与其余 WORLD_CELLS 读者原文不动(不属于�
     '  let chunkCount = world?.chunks ?? WORLD_CHUNKS ** 2;',
     '      return makeDemoWorld();',
   ]) eq(count(bootSrc, a), 1, `原文必须恰好一处、不许被顺手改动:${a}`);
+});
+
+/* ───────────────────── 13 人造 demo 掩码仍整条摘除(WS-FND-420 之后) ───────────────────── */
+
+/** 旧人造链路的标识。全仓 `client/src` 的代码(去注释后)里一个都不许再有:屋顶淡出回来了,但回来的不是它。 */
+const LEGACY_MARKERS: readonly string[] = [
+  'ROOF_ORIGIN', 'ROOF_HALF', 'roof_plane', '0xc4674a', 'roofMask', 'roofMesh', 'roofFades', 'roofComponents',
+  'roofActive', 'roofVersion', 'roofOpacity', 'roofAlphaOf', 'roofVertexCount', 'updateRoof',
+];
+/** 在一段**已去注释**的代码里找旧链路标识;`obj: 372` 是 (44,44) 印章往本地掩码里写屋顶格的写法。 */
+const legacyHitsIn = (code: string): string[] => {
+  const hits = LEGACY_MARKERS.filter((m) => code.includes(m));
+  if (/obj:\s*372\b/.test(code)) hits.push('obj: 372');
+  return hits;
+};
+const CLIENT_SRC = fileURLToPath(new URL('../client/src', import.meta.url));
+const walkTs = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => (
+    e.isDirectory() ? walkTs(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []
+  ));
+
+test('FND308-13 人造 demo 掩码仍整条摘除:全仓 client/src 去注释后的代码里没有印章 / roof_plane / 人造掩码 / 淡出驱动的任何标识(屋顶淡出回来了,但回来的不是它)', () => {
+  /* 检测器自检:每个标识单独出现都必须被抓到;注释里的字样不算命中(否则判据是恒真) */
+  for (const m of LEGACY_MARKERS) ok(legacyHitsIn(`const x = ${m};`).includes(m), `检测器抓不到 ${m}(检测器自己失效)`);
+  ok(legacyHitsIn('stamp.push({ x: 1, y: 2, obj: 372 });').includes('obj: 372'), '检测器抓不到印章写法 obj: 372');
+  eq(legacyHitsIn(strip('/* roofMask ROOF_ORIGIN */\n// roof_plane\nconst a = 1;')), [], '注释里的字样不算命中');
+  const files = walkTs(CLIENT_SRC).sort();
+  ok(files.length >= 80, `client/src 只扫到 ${files.length} 个 .ts,扫描范围不对`);
+  const rel = files.map((f) => relative(CLIENT_SRC, f).replace(/\\/g, '/'));
+  ok(rel.includes('three/boot.ts') && rel.includes('stage/roof_fade.ts') && rel.includes('stage/roof_transparency.ts'),
+    '扫描必须覆盖 boot.ts、新模块与保留的纯函数文件');
+  const bad: string[] = [];
+  for (let i = 0; i < files.length; i += 1) {
+    const hits = legacyHitsIn(strip(readFileSync(files[i]!, 'utf8')));
+    if (hits.length > 0) bad.push(`${rel[i]}: ${hits.join(' / ')}`);
+  }
+  eq(bad, [], '旧人造链路的标识回来了');
+  /* 旧链路的读者(建掩码、连通域、按 64 宽读标签图)boot.ts 仍然一个都不调 */
+  ok(!has('buildRoofMask(') && !has('labelRoofComponents(') && !has('componentAt('), 'boot.ts 不许再调旧链路的建表 / 查表函数');
+  /* 新模块自己也不许走回 demo 世界:不读 demo_world、不含写死的 64(旧链路的 64 宽别名就是 G24 的根因) */
+  const fadeCode = strip(readFileSync(new URL('../client/src/stage/roof_fade.ts', import.meta.url), 'utf8'));
+  ok(fadeCode.length > 0, 'stage/roof_fade.ts 读不到或为空');
+  for (const bad of ['demo_world', 'WORLD_CELLS', 'WORLD_CHUNKS']) ok(!fadeCode.includes(bad), `roof_fade.ts 不许引用 demo 世界的 ${bad}`);
+  ok(!/\b64\b/.test(fadeCode), 'roof_fade.ts 的代码里不许出现写死的 64(demo 世界宽度)');
+});
+
+/* ───────────────────── 14 新模块基于真世界数据 ───────────────────── */
+
+/** 块表:走**生产**的 `putBlueprintChunks`(写读两侧同一个键口径,不是测试自己造的一张)。 */
+const realTable = (chunks: readonly ChunkInput[]): BlueprintTileTable => {
+  const t: BlueprintTileTable = new Map();
+  putBlueprintChunks(t, chunks);
+  return t;
+};
+/** 块拼回行主序整图:独立判法读它,不走块表读口(不借被测的读法)。 */
+function flatOfChunks(chunks: readonly ChunkInput[], side: number): Uint32Array {
+  const flat = new Uint32Array(side * side);
+  for (const c of chunks) {
+    for (let y = 0; y < CHUNK_SIZE; y += 1) {
+      for (let x = 0; x < CHUNK_SIZE; x += 1) {
+        const gx = c.cx * CHUNK_SIZE + x;
+        const gy = c.cy * CHUNK_SIZE + y;
+        if (gx < side && gy < side) flat[gy * side + gx] = c.tiles[y * CHUNK_SIZE + x]!;
+      }
+    }
+  }
+  return flat;
+}
+/** 独立判法:格 (x,y) 该触发 ⇔ Chebyshev ≤ 1 内有屋顶成员(372..376 / 384),或 Chebyshev ≤ 2 内有门格(363..369)且该门 4 邻里有屋顶成员。 */
+function expectedZone(flat: ArrayLike<number>, side: number): Uint8Array {
+  const objAt = (x: number, y: number): number => (x < 0 || y < 0 || x >= side || y >= side ? 0 : unpackTile(flat[y * side + x]!).obj);
+  const isMemberObj = (o: number): boolean => (o >= 372 && o <= 376) || o === 384;
+  const zone = new Uint8Array(side * side);
+  const mark = (cx: number, cy: number, r: number): void => {
+    for (let y = Math.max(0, cy - r); y <= Math.min(side - 1, cy + r); y += 1) {
+      for (let x = Math.max(0, cx - r); x <= Math.min(side - 1, cx + r); x += 1) zone[y * side + x] = 1;
+    }
+  };
+  for (let y = 0; y < side; y += 1) {
+    for (let x = 0; x < side; x += 1) {
+      const o = objAt(x, y);
+      if (isMemberObj(o)) mark(x, y, 1);
+      else if (o >= 363 && o <= 369 && (isMemberObj(objAt(x, y - 1)) || isMemberObj(objAt(x + 1, y)) || isMemberObj(objAt(x, y + 1)) || isMemberObj(objAt(x - 1, y)))) mark(x, y, 2);
+    }
+  }
+  return zone;
+}
+/** 玩家逐格站一遍(格心):触发格数、独立判法格数、误触 / 漏触样例、落在旧印章 (40..48,40..48) 里的触发格数。 */
+function scanWorld(chunks: readonly ChunkInput[], side: number): {
+  triggered: number; zone: number; falsePos: string[]; falseNeg: string[]; inOldStamp: number;
+} {
+  const table = realTable(chunks);
+  const zone = expectedZone(flatOfChunks(chunks, side), side);
+  const read = (x: number, y: number): number | undefined => houseRoofTileAt(table, x, y);
+  let triggered = 0;
+  let zoneCells = 0;
+  let inOldStamp = 0;
+  const falsePos: string[] = [];
+  const falseNeg: string[] = [];
+  for (let gy = 0; gy < side; gy += 1) {
+    for (let gx = 0; gx < side; gx += 1) {
+      const fired = findHouseRoof(read, gx + 0.5, gy + 0.5).cells.length > 0;
+      const want = zone[gy * side + gx] === 1;
+      if (want) zoneCells += 1;
+      if (fired) {
+        triggered += 1;
+        if (gx >= 40 && gx <= 48 && gy >= 40 && gy <= 48) inOldStamp += 1;
+      }
+      if (fired && !want && falsePos.length < 4) falsePos.push(`(${gx},${gy})`);
+      if (!fired && want && falseNeg.length < 4) falseNeg.push(`(${gx},${gy})`);
+    }
+  }
+  return { triggered, zone: zoneCells, falsePos, falseNeg, inOldStamp };
+}
+
+test('FND308-14a 新模块基于真世界数据:喂设计图 192 / 主世界 512 的真块表、玩家逐格站一遍 ⇒ 触发格与独立判法逐格一致(误触 0、漏触 0)、触发 > 0、一格也不在旧印章上', () => {
+  const d = scanWorld(DESIGN, DESIGN_WORLD_CELLS);
+  const m = scanWorld(chunksOfTiles(overworld().tiles, MAIN_SIDE), MAIN_SIDE);
+  console.log(`[308 读数] 新实现(真块表):设计图 ${DESIGN_WORLD_CELLS} 触发 ${d.triggered} 格(独立判法 ${d.zone} 格,误触 ${d.falsePos.length}、漏触 ${d.falseNeg.length}、旧印章内 ${d.inOldStamp});`
+    + `主世界 ${MAIN_SIDE} 触发 ${m.triggered} 格(独立判法 ${m.zone} 格,误触 ${m.falsePos.length}、漏触 ${m.falseNeg.length}、旧印章内 ${m.inOldStamp})`);
+  eq(d.falsePos, [], '设计图 192:不该触发的格触发了(旧链路在这张图上误触 243 格)');
+  eq(d.falseNeg, [], '设计图 192:该触发的格没触发');
+  eq(m.falsePos, [], '主世界 512:不该触发的格触发了(旧链路在这张图上误触 648 格)');
+  eq(m.falseNeg, [], '主世界 512:该触发的格没触发');
+  ok(d.triggered > 0 && d.triggered === d.zone, `设计图触发格数 ${d.triggered} 必须 > 0 且等于独立判法 ${d.zone}(不是「什么都不淡」的恒真)`);
+  ok(m.triggered > 0 && m.triggered === m.zone, `主世界触发格数 ${m.triggered} 必须 > 0 且等于独立判法 ${m.zone}`);
+  eq([d.inOldStamp, m.inOldStamp], [0, 0], '触发格里没有一格落在旧人造印章 (40..48,40..48) 里');
+});
+
+test('FND308-14b boot.ts 接线读口:每帧推进驱动的读口恰是真块表 bpTable(启动占位块与服务器块落地都写这一张)、玩家格取权威值,不是人造掩码 / 本地拷贝', () => {
+  const STEP = 'houseRoofFader.step(findHouseRoof((x, y) => houseRoofTileAt(bpTable, x, y), playerGx, playerGy), frameDtSec);';
+  eq(count(CODE, STEP), 1, '每帧推进:读口 = bpTable、玩家格 = 权威 playerGx / playerGy、dt = frameDtSec');
+  eq(count(CODE, 'houseRoofTileAt('), 1, '屋顶读格只有这一处,且读的就是 bpTable');
+  eq(count(CODE, 'const bpTable: BlueprintTileTable = new Map();'), 1, '块表只声明一次(不许再造第二张屋顶专用的拷贝)');
+  eq(count(CODE, 'putBlueprintChunks(bpTable, chunks);'), 1, '启动:设计图占位块入这张表');
+  eq(count(CODE, 'putBlueprintChunks(bpTable, plan.rebuild);'), 1, '服务器块落地:本次重建的块整块覆盖这张表(与 fillGroundZ 同一份 plan.rebuild)');
+  const iDecl = CODE.indexOf('const bpTable: BlueprintTileTable = new Map();');
+  const iStep = CODE.indexOf(STEP);
+  ok(iDecl > 0 && iStep > iDecl, '块表先声明、每帧推进在其后(tick 内读的是已存在的表)');
 });
 
 report('WS-FND-308');
