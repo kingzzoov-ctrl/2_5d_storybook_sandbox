@@ -26,7 +26,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -71,12 +71,21 @@ interface Proc {
 }
 const live = new Set<ChildProcess>();
 
+/* ★ `--dist` 的作用是让 play.ts 不起 vite dev(dev 模式首屏会撞 8 秒看门狗)。但开发机上若有一份(gitignored 的)`dist/client`,
+   play.ts 会改去 `npm run preview:client` 真起 vite preview;本套件要的只是服务端 + 真 WS,不该因「本机有没有构建产物」而红
+   (修前这里是一条前置断言,开发机上整套 0/2,干净导出树里 2/2)。
+   做法:给子进程一个把 `npm` 解析成「立即成功退出」的桩并放在 PATH 最前面,有没有 `dist/client` 都不会真起任何客户端;
+   既不删本机的 dist,也不放宽任何断言。桩放在 TMP_ROOT 下,套件末尾随临时目录一起删。 */
+const NPM_STUB_DIR = join(TMP_ROOT, 'stub-bin');
+mkdirSync(NPM_STUB_DIR, { recursive: true });
+writeFileSync(join(NPM_STUB_DIR, 'npm'), '#!/bin/sh\nexit 0\n');
+chmodSync(join(NPM_STUB_DIR, 'npm'), 0o755);
+
 async function startServer(port: number, db: string): Promise<Proc> {
-  ok(!existsSync(join(TREE, 'dist', 'client', 'index.html')), '前置:不能有 dist/client(否则 `--dist` 会去起 vite preview)');
   const child = spawn(process.execPath, [
     ...process.execArgv, 'scripts/play.ts',
     '--port', String(port), '--gm-port', '0', '--dist', '--warmup', '0', '--db', db,
-  ], { cwd: TREE, stdio: ['ignore', 'pipe', 'pipe'] });
+  ], { cwd: TREE, env: { ...process.env, PATH: `${NPM_STUB_DIR}:${process.env.PATH ?? ''}` }, stdio: ['ignore', 'pipe', 'pipe'] });
   live.add(child);
   let text = '';
   child.stdout?.on('data', (d) => { text += String(d); });
