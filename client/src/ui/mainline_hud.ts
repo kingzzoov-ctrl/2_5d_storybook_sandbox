@@ -92,7 +92,7 @@ export const MAINLINE_HUD_ROWS: readonly MainlineHudRow[] = [
   {
     stepId: 'travel',
     order: 4,
-    hint: '出发:走出中央营地,踏进另一个区(草原 / 竹林 / 矿丘 / 农田 / 遗迹 ...)',
+    hint: '出发:走出出生的营地 / 镇子,踏进另一个区域',
   },
   {
     stepId: 'hunt',
@@ -147,7 +147,7 @@ export const MAINLINE_HUD_TOUCH_ROWS: readonly MainlineHudRow[] = [
   {
     stepId: 'travel',
     order: 4,
-    hint: '出发:按住屏幕拖出摇杆走路,走出中央营地,进入另一个区(草原 / 竹林 ...)',
+    hint: '出发:按住屏幕拖出摇杆走路,走出出生的营地 / 镇子,进入另一个区域',
   },
   {
     stepId: 'hunt',

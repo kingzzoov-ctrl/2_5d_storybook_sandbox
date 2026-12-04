@@ -4,6 +4,8 @@
  * 文案是纯函数的事(`mainline_hud.ts`,键盘 / 触屏两张表);本文件只管 DOM:建一张小卡片、改文字、隐藏。
  * 数据从哪来:服务端 `{t:'mainline'}` 下行帧 → `net/session.ts#onMainline` → `main.ts` 逐帧 `update(plan)`。
  * `update(null)` = 还没收到过主线帧(或房间没有读口)⇒ 整张卡片不显示,不画一行「第 1 步」之类的猜测。
+ * ★ WS-FND-315(G36):**断线也走 `null`**——`main.ts` 逐帧里会话不是 `live`(closed / failed / connecting / idle / 没有会话)时先把视图清成 `null`,
+ * 所以断线那一刻这一行整张隐藏,重连握手后首个主线帧(服务端一定先发,WS-FND-311)到达才再显示;本文件自己不认识会话状态。
  *
  * ## 位置为什么在这里(版面数字都来自已有元素,不是量出来的)
  *

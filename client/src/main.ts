@@ -253,7 +253,7 @@ function main(): void {
   let npcQuestProgress: NpcQuestProgress | null = null;
   /* ★ WS-FND-311(G27):主线进度视图(`session.onMainline` → 这里 → 逐帧 `planMainlineHud` → `mainlineLine.update`)。
      `null` = 还没收到过好帧(握手到第一帧之间 / 房间实现没有读口)⇒ 主线那一行不显示,不猜「第 1 步」。
-     同一个玩家重连时旧视图留到握手的 `mainline` 帧整份替换它(服务端握手后第一帧一定有)。 */
+     ★ WS-FND-315(G36):会话不是 `live` 时逐帧把它清回 `null`(断线那一行整张隐藏);重连握手后由第一个 `mainline` 帧整份重新写入(服务端握手后第一帧一定有)。 */
   let mainlineView: MainlineWire | null = null;
   /**
    * ★ WS-FND-167:最近一条 `onState` 的 **detail**(状态本身的具名原因)。
@@ -1094,7 +1094,11 @@ function main(): void {
       }, nowMs());
       touchActions.update();
       alchemyPanel.update();
-      /* ★ WS-FND-311(G27):主线指引。`mainlineView === null`(帧没到 / 房间没有读口)⇒ 传 `null` 让那一行整张隐藏,不猜「第 1 步」;
+      /* ★ WS-FND-315(G36):会话不是 `live`(closed / failed / connecting / idle / 没有会话)⇒ 把视图清成 `null`,下面 `update(null)` 整张隐藏。
+         修前只看 `mainlineView`:杀服务端后会话 0.1 秒内变 closed,那一行却一直停在旧步数(实测第 4 步文案),直到重连后首个主线帧才被替换
+         (旧页面收到的帧序列 1,2,3,4,1)。握手后服务端一定先发一帧主线(WS-FND-311),所以清了不会「再也不显示」;位置在 296 / 305 / 307 摘取段之外。 */
+      if (st !== 'live') mainlineView = null;
+      /* ★ WS-FND-311(G27):主线指引。`mainlineView === null`(帧没到 / 房间没有读口 / 会话不是 live)⇒ 传 `null` 让那一行整张隐藏,不猜「第 1 步」;
          触屏设备用按钮名文案,键盘设备用键位文案(与 `toastActionOf(…, coarsePointer)` 同一个判据)。`update` 内部文字没变就不碰 DOM。 */
       mainlineLine.update(mainlineView === null ? null : planMainlineHud(mainlineView, { touch: coarsePointer }));
       /* ★ WS-FND-269:悬赏板轮询。连上了才问、没有板(设计图 / 空世界)就停;节拍与边界在 `bountyPollDue`(有判据)。 */
