@@ -33,6 +33,14 @@
  *
  * 没覆盖的(写进汇报):真 better-sqlite3 的自然读失败(这里是 Proxy 注入)、真浏览器里拒绝文案的显示(这里只验文案函数)。
  *
+ * ## ★ WS-FND-430 订正(上面「修法」「守的是」两段写的是 309 合入时的口径,保留作历史;现行口径以本段为准)
+ * 入口闸已收窄:不再对所有 NPC_TALK 一刀切,而是按 `payload.npcId` 只拦「目标居民有差事」的搭话 ——
+ * 带 `questUnread` 标记 **且** `npcHasQuestFor(payload.npcId)` 为 true(居民有差事,或证明不了他没有差事:npcId 缺失 / 非串 / 空串 / 名册里找不到)
+ * 才重试一次、仍失败就拒。没有差事的居民(现行名册里只有镇长)在读库故障那一局里放行,他们的搭话路径不读写差事账。
+ * 因此上文「搭话先重试读回,仍读不回来就拒绝」「读失败的玩家搭话 ⇒ 被拒」说的是**对有差事居民**的搭话;本套件的 12 条断言全部搭炼金师
+ * (`payload.npcId` 恒为 `npc_alchemist`,有差事),所以收窄前后都成立,一条没改。收窄后的新口径(无差事居民放行、证明不了就拦、已完成也拦、
+ * 站位绕过无效、谓词接缝)由 `tests/WS-FND-430-quest-gate-narrow.test.ts` 钉住。
+ *
  * 运行:`tsx tests/WS-FND-309-quest-retry-gate.test.ts`
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';

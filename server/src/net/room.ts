@@ -4125,10 +4125,15 @@ export class RoomRuntime {
        代价:读库故障期间该玩家无法接 / 交固定差事;背包 / 采集 / 合成 / 战斗等其它动作不受影响。
        判的是**标记还在不在**,不看 `restorePlayerQuests` 的返回值(它成功读回 0 条也是成功)。
        只在 NPC_TALK 到达时判,且排在预算扣减之后:无标记玩家只多一次 Set 查询,其它动作不进这个分支,
-       不在 tick / 慢帧里调。回执用 `INVALID` + 人话 `reason`:客户端状态条显示成「与 NPC 说话 ✗ <reason>」,不是静默。 */
+       不在 tick / 慢帧里调。回执用 `INVALID` + 人话 `reason`:客户端状态条显示成「与 NPC 说话 ✗ <reason>」,不是静默。
+       ★ WS-FND-430 收窄:闸只拦「目标居民有差事」的搭话(目标取自 `payload.npcId`,判据见 `npcHasQuestFor`,证明不了就当有)。
+       没有差事的居民只闲聊:处理器那条路径不读写差事账、不发谢礼、不扣料、不记违规,放行后背包 / 账本 / 违规计数与搭话前逐字相同,
+       所以读库故障那一局里玩家仍能和他们说话;放行路径不调 `restorePlayerQuests`,标记原样保留(清标记只由一次成功的读回来做)。 */
     if (action === RoomAction.NPC_TALK && this.questUnread.has(actorId)) {
-      this.restorePlayerQuests(actorId);
-      if (this.questUnread.has(actorId)) return { ok: false, kind: 'INVALID', reason: '账本暂时读不出来,稍后再试' };
+      if (this.npcHasQuestFor(payload.npcId)) {
+        this.restorePlayerQuests(actorId);
+        if (this.questUnread.has(actorId)) return { ok: false, kind: 'INVALID', reason: '账本暂时读不出来,稍后再试' };
+      }
     }
     const outcome = handler(this.actionContextFor(actorId, action, payload));
     /* ★ WS-FND-123(P1-2):记账建好之后,把**赛局**也开起来。
@@ -4150,6 +4155,31 @@ export class RoomRuntime {
     /* ★ WS-FND-123(P1-4/P1-5):回执出口。只在**成功**回执上加新键,
        失败回执的形状一个字节都不动(既有断言不受影响)。 */
     return outcome.ok ? this.withPartyReceipt(outcome) : outcome;
+  }
+
+  /**
+   * ★ WS-FND-430:NPC_TALK 入口闸的「目标居民有没有差事」判据 —— 闸只拦答案为 `true` 的搭话。
+   *
+   * 口径是 fail-closed:返回 `false` 必须**能证明**这位居民没有差事,即 `npcId` 是非空字符串、
+   * 在 `activeNpcs()` 里找得到、且他没有 `quest` 字段。缺失 / 非串 / 空串 / 名册里找不到 ⇒ `true`(证明不了就当有,走旧闸:重试一次,仍失败就拒)。
+   * 已完成的差事同样算「有差事」:账本没读回来时「已完成」是推出来的,放行会重领一次性谢礼,所以不看账本状态、只看居民身上有没有差事。
+   * 名册每次现取(`setActiveNpcs` 可换名册),不缓存成第二份真值;本方法纯读,不碰标记、不读库。
+   *
+   * ⚠️ L5 接缝(激活故事差事时**必须**改这里,否则收窄会把闸开成漏洞):
+   * 故事居民没有 `NpcDef.quest` 字段(`npc/story_quests.ts` 的说明:新差事放在差事表里,不占「一人一槽」),
+   * 只看 `quest` 会把他们全判成「无差事」而放行。激活时把最后那个 `return` 并上差事表:
+   * `npc.quest !== undefined || STORY_QUESTS.some((q) => q.giver === npcId || q.to === npcId)`。
+   * `STORY_QUESTS` 是 L4 数据文件里导出的那张 `readonly StoryQuest[]`(`story_quests.ts` 只导出类型与纯函数,不导出数据表)。
+   * 必须同时判 `giver` 与 `to`:relay 的收话人 `to` 不是 `giver`,`questsOf` 不收他,但送达与谢礼都落在收话人那一次搭话上。
+   * 不要用 `questsOf(...).length > 0` 或 `storyQuestIds`:前者漏收话人,后者按差事 id 过滤、语义是「该进账本的 id」。
+   * requires 暂未满足的差事也算有差事(判 requires 要读账本,账本没读回来时判不了)。
+   * 其余三条 fail-closed 分支不要动。`tests/WS-FND-430` 的全名册扫描钉着「名册里只有镇长无差事」,L5 加了故事居民后它会红,届时先扩本方法、再改那条预期。
+   */
+  private npcHasQuestFor(npcId: unknown): boolean {
+    if (typeof npcId !== 'string' || npcId.length === 0) return true;
+    const npc = activeNpcs().find((n) => n.id === npcId);
+    if (npc === undefined) return true;
+    return npc.quest !== undefined;
   }
 
   /* ── ★ WS-FND-135(P2):单帧动作预算的状态与执行点 ── */
@@ -5189,6 +5219,9 @@ export class RoomRuntime {
    *   (已完成的仍是 `completed`),而不是修前的「全部 `available`」。读不回来(读库失败)才退回「没接过」,并在 `lastQuestRestore.error` 留痕。
    *   ★ WS-FND-309:读不回来的那一局里,这里仍报 `available`(读口只读、不替账本编造),但 `dispatchAction` 的 NPC_TALK 入口闸会先重试读回、
    *   仍失败就拒绝搭话,所以该玩家在这段时间里接不了也交不了固定差事,不会因为「账本是空的」而重领谢礼。
+   *   ★ WS-FND-430 订正:上一条里「仍失败就拒绝搭话」现在只对**目标居民有差事**的搭话成立。入口闸已收窄为按 `payload.npcId` 判:
+   *   `npcHasQuestFor(npcId)` 为 `true`(居民有差事,或证明不了他没有差事)才重试 + 拒绝;没有差事的居民(现行名册里只有镇长)
+   *   在读库故障那一局里仍能闲聊,因为他们的搭话路径不读写差事账、不发谢礼、不扣料。本读口的口径不变:读不回来的那一局里仍报 `available`。
    */
   npcQuestsOf(userId: string): Record<string, QuestStatus> | null {
     if (!this.members.has(userId)) return null;
