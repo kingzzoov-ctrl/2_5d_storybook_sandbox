@@ -41,6 +41,7 @@ import {
   type InputCmd,
   type PredictParams,
   type ReconcileResult,
+  type TerrainSlide,
   type Vec3,
 } from './prediction.ts';
 
@@ -204,6 +205,12 @@ export class LocalPredictor {
    * 表现为"偶发橡皮筋",而没有任何断言会红。
    */
   private params: PredictParams = {};
+  /**
+   * ★ WS-FND-317:地形滑动(握手帧 `collision` 为真时由 `setTerrain` 挂上;`null` = 纯运动学)。
+   * 独立于 `params` 保存,再并进 `params.slide`:`setParams` 每 tick 整体覆盖 `params`、`reset` 在首个权威帧播种时清它,
+   * 而 welcome 早于播种 ⇒ 若只存在 `params` 里,读口会在第一帧就丢。`step` 与 `onAuthoritative`(重演)读的仍是**同一个** `this.params`。
+   */
+  private terrain: TerrainSlide | null = null;
 
   constructor(spawn: Vec3 = { x: 0, y: 0, z: 0 }) {
     this.predicted = { ...spawn };
@@ -242,7 +249,10 @@ export class LocalPredictor {
    * 自检口径用:否则"参数到底喂进去了没有"只能靠读代码。
    */
   get lastParams(): PredictParams {
-    return { ...this.params };
+    /* ★ WS-FND-317:`slide` 是 `setTerrain` 挂上去的,不是 `setParams` 喂进来的 ⇒ 不回显。 */
+    const out = { ...this.params };
+    delete out.slide;
+    return out;
   }
 
   /**
@@ -252,7 +262,26 @@ export class LocalPredictor {
    * "这一帧冻结、下一帧没冻结"的成因不可复现。
    */
   setParams(params: PredictParams): void {
-    this.params = { ...params };
+    this.params = this.withTerrain({ ...params });
+  }
+
+  /**
+   * ★ WS-FND-317:挂上 / 撤掉地形滑动(`null` = 纯运动学)。
+   *
+   * 由握手帧 `welcome.collision` 驱动(重连后新 welcome 会再来一次,按最新一帧覆盖)。
+   * 立刻并进当前的 `this.params`:`step` 与 `onAuthoritative`(重演)读的是同一份,所以两条路同时生效。
+   */
+  setTerrain(slide: TerrainSlide | null): void {
+    this.terrain = slide;
+    const next: PredictParams = { ...this.params };
+    delete next.slide;
+    this.params = this.withTerrain(next);
+  }
+
+  /** 把已挂的地形滑动并进一份参数(没挂 ⇒ 原样返回,不留 `slide` 键)。 */
+  private withTerrain(params: PredictParams): PredictParams {
+    if (this.terrain !== null) params.slide = this.terrain;
+    return params;
   }
 
   /**
@@ -421,6 +450,7 @@ export class LocalPredictor {
     /* ★ WS-FND-300:seq 门的两个水位随命令序号一起回零(重连后序号从 1 重来,留着旧水位会把新会话的回执全挡掉)。 */
     this.lastStepSeq = -1;
     this.rebasedThrough = -1;
-    this.params = {};
+    /* ★ WS-FND-317:参数清空,但地形滑动不清 —— welcome(挂读口)早于首个权威帧(播种 ⇒ reset),清了读口就白接。 */
+    this.params = this.withTerrain({});
   }
 }

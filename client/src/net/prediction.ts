@@ -53,6 +53,13 @@ export function normalizeInput(moveX: number, moveY: number): { x: number; y: nu
   return { x: moveX / len, y: moveY / len, len };
 }
 
+/**
+ * ★ WS-FND-317:按地形滑动后的落点。入参 = 起点 / 申报点 / 身体高度 z,返回落点的 x / y。
+ * 由调用方注入(生产里是 `terrain_cells.ts#terrainSlideOf`,包的是 `shared/world/passable.ts#slideMove`):
+ * 本文件只许有 1 条 import(`WS-07` task-40 判定把它钉成「唯一依赖是 shared 的物理常量」),所以不在这里直接 import `passable.ts`。
+ */
+export type TerrainSlide = (x0: number, y0: number, x1: number, y1: number, z: number) => { x: number; y: number };
+
 export interface PredictParams {
   /** 移动速度倍率(装备/料理/叠罗汉),默认 1。 */
   speedMul?: number;
@@ -60,6 +67,11 @@ export interface PredictParams {
   mu?: number;
   /** 状态是否禁止移动(眩晕/冰冻/泡泡)。 */
   frozen?: boolean;
+  /**
+   * ★ WS-FND-317:地形滑动(可选)。给了 ⇒ `predictStep` 先算申报点、再取它的落点,与服务端 `applyPlayerMove` 的 `slideMove` 同口径;
+   * 缺省 ⇒ 纯运动学,与改前逐字一致(服务端没开地形碰撞的世界必须走这条,否则客户端比服务端更严)。
+   */
+  slide?: TerrainSlide;
 }
 
 export function maxSpeed(mul = 1): number {
@@ -71,6 +83,10 @@ export function maxSpeed(mul = 1): number {
  * 故意**不含**摩擦衰减 —— 客户端预测要与服务端 `integrateHorizontal` 的
  * 速度项一致:连续输入时速度项主导,摩擦只在松手时起作用,
  * 因此松手衰减交给服务的权威态 + 校正吸收,预测侧只负责「按键期间的位移」。
+ *
+ * ★ WS-FND-317:`params.slide` 缺省 ⇒ 上面这条纯运动学公式,逐字不变;给了 ⇒ 先按公式算出申报点,
+ * 再取 `slide(起点, 申报点, p.z)` 的落点(与服务端 `applyPlayerMove` 的 `slideMove` 同口径),z 不变。
+ * `resimulate` 逐条走本函数,所以重演自然带上同一个 `slide`,不需要第二条路。
  */
 export function predictStep(p: Vec3, cmd: InputCmd, params: PredictParams = {}): Vec3 {
   if (params.frozen) return { x: p.x, y: p.y, z: p.z };
@@ -78,7 +94,14 @@ export function predictStep(p: Vec3, cmd: InputCmd, params: PredictParams = {}):
   if (dir.len === 0) return { x: p.x, y: p.y, z: p.z };
   const v = maxSpeed(params.speedMul ?? 1);
   const step = v * DT;
-  return { x: p.x + dir.x * step, y: p.y + dir.y * step, z: p.z };
+  const nx = p.x + dir.x * step;
+  const ny = p.y + dir.y * step;
+  /* ★ WS-FND-317:有地形滑动 ⇒ 落点取 `slide(起点, 申报点, p.z)`,z 不变;没有 ⇒ 申报点原样(与改前逐字一致)。 */
+  if (params.slide !== undefined) {
+    const s = params.slide(p.x, p.y, nx, ny, p.z);
+    return { x: s.x, y: s.y, z: p.z };
+  }
+  return { x: nx, y: ny, z: p.z };
 }
 
 export function dist3(a: Vec3, b: Vec3): number {

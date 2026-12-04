@@ -1624,6 +1624,14 @@ export interface WorldSaveHost {
    */
   hourOfDay?(): number;
 
+  /**
+   * ★ WS-FND-317:这个世界的服务端是否开着**地形碰撞**(`WorldSim.terrainCollision`,只有主世界装配为 true)。
+   * 给运输层写进 `welcome.collision`:客户端据此决定预测要不要带同一份 `slideMove`。
+   * 写成属性而不是方法:`WorldSim` 上的实现是 getter(同 `simSeconds` 的取舍)。
+   * 缺它(手写 host 假件 / 老世界源)⇒ `RoomRuntime.terrainCollisionOn()` 回 `false`,客户端保持纯运动学预测(与改前一致)。
+   */
+  readonly terrainCollision?: boolean;
+
   /** 派对相位(`IDLE` / `BUILD` / `RACE` / `PLAY` / `SETTLED`);没有派对 ⇒ `'IDLE'`。 */
   partyPhase?(): string;
 
@@ -5193,6 +5201,18 @@ export class RoomRuntime {
     if (host === null || typeof host.hourOfDay !== 'function') return null;
     const h = host.hourOfDay();
     return Number.isFinite(h) && h >= 0 && h < 24 ? h : null;
+  }
+
+  /**
+   * ★ WS-FND-317:宿主的服务端是否开着地形碰撞,给运输层写进 `welcome.collision`。
+   *
+   * 现读、不缓存(与 `worldHour` 同一取舍:房间只搬运,不另存一份会漂的状态)。
+   * 宿主没有这个读口(手写 host 假件 / 老世界源 / 无宿主)⇒ `false`:客户端保持纯运动学预测,与改前逐字一致。
+   * 只认字面 `true`:宿主给出的任何别的值都当「没开」,免得客户端比服务端更严、把玩家卡死在自己的预测里。
+   */
+  terrainCollisionOn(): boolean {
+    const host = this.worldSaveHost;
+    return host !== null && host.terrainCollision === true;
   }
 
   /** 本地总量记账(仅 `db === null` 时参与计算;有库时以库为准)。 */

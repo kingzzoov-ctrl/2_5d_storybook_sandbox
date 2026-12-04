@@ -1,0 +1,52 @@
+/**
+ * WS-FND-317 · 客户端预测用的地形读口(纯函数,不 import three / document)。
+ *
+ * ## 它解决什么
+ * 服务端 `applyPlayerMove` 在主世界带地形碰撞(`slideMove`),上行带的又是预测器的**绝对位置**;
+ * 客户端预测若不带同一份规则,顶着树 / 河岸推摇杆时每包都越界、每包一个世界拒收。
+ * 这里把客户端块存储(`ClientChunkStore`)包成 `shared/world/passable.ts` 要的 `CellReader`,
+ * 再包一层 `slideMove`,由 `prediction.ts#PredictParams.slide` 注入。
+ *
+ * ## 「块没到」≠「世界外」
+ * `passable.ts#blockedAt` 对读口返回 `null` 的格一律当障碍(服务端的 `null` 只代表世界外)。
+ * 客户端的块是分批下发的,没到的块也读不到 ⇒ 如果在这里返回 `null`,玩家会被一堵看不见的墙挡在块边界上。
+ * 所以块没到 ⇒ 返回一格**开阔平地**(放行,等于回到改前的纯运动学);服务端稀疏块里没创建的块读到的
+ * `EMPTY_TILE`(GROUND / VOID / 无物件)在通行判定上与它等价。
+ * 客户端不知道世界边长,世界外仍由服务端拒、客户端重锚,与改前一样,这里不去猜。
+ */
+
+import { terrainChunkKey } from '../../../shared/net/terrain.ts';
+import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
+import { BaseFluid, CHUNK_SIZE, Elevation, unpackTile } from '../../../shared/types/tile.ts';
+import { slideMove, type CellReader, type CellView } from '../../../shared/world/passable.ts';
+import type { ClientChunkStore } from './chunk_store.ts';
+import type { TerrainSlide } from './prediction.ts';
+
+/** 块没到时给的那一格:开阔平地(不挡路、不是水、不高于身体)。每次返回新对象,调用方改它不会污染别处。 */
+function openCell(): CellView {
+  return { elev: Elevation.GROUND, base: BaseFluid.GRASS, floor: 0, obj: 0 };
+}
+
+/**
+ * 把块存储包成通行读口。入参是**格坐标**(整数,可为负);块 = `floor(格 / CHUNK_SIZE)`,
+ * 块内下标 = `by * CHUNK_SIZE + bx`(行优先,与 `stage/ground_height.ts` 和线上编码同口径)。
+ * 块内坐标用「格 − 块 × CHUNK_SIZE」取,而不是 `%`:`%` 对负数给负余数,会读到块外。
+ */
+export function cellReaderOf(store: Pick<ClientChunkStore, 'get'>): CellReader {
+  return (wx: number, wy: number): CellView => {
+    const cx = Math.floor(wx / CHUNK_SIZE);
+    const cy = Math.floor(wy / CHUNK_SIZE);
+    const chunk = store.get(terrainChunkKey(cx, cy));
+    if (chunk === undefined) return openCell();
+    const f = unpackTile(chunk.tiles[(wy - cy * CHUNK_SIZE) * CHUNK_SIZE + (wx - cx * CHUNK_SIZE)] ?? 0);
+    return { elev: f.elev, base: f.base, floor: f.floor, obj: f.obj };
+  };
+}
+
+/** 与服务端 `applyPlayerMove` 同一份 `slideMove`(玩家半径取 `RADIUS_PLAYER`,与服务端刚体默认半径同值)。 */
+export function terrainSlideOf(cellAt: CellReader): TerrainSlide {
+  return (x0, y0, x1, y1, z) => {
+    const s = slideMove(x0, y0, x1, y1, RADIUS_PLAYER, z, cellAt);
+    return { x: s.x, y: s.y };
+  };
+}

@@ -810,6 +810,8 @@ export type WsRoomLike = {
   takeNoticesOf?(userId: string): string[] | null;
   /** ★ WS-FND-254:世界钟点(0..24,带小数;可选)—— 见 `RoomRuntime.worldHour`;缺它(或返回 `null`)就不下发 `{t:'clock'}`,客户端继续用本地占位钟。 */
   worldHour?(): number | null;
+  /** ★ WS-FND-317:服务端是否开着地形碰撞(可选)—— 见 `RoomRuntime.terrainCollisionOn`;缺它按 `false` 写进 `welcome.collision`,客户端保持纯运动学预测。 */
+  terrainCollisionOn?(): boolean;
   /** 入场首帧(整房全量,可选)—— 见 `RoomRuntime.joinSnapshotFor`;缺它退回 `snapshotFor`。 */
   joinSnapshotFor?(userId: string): Uint8Array;
   /**
@@ -2217,6 +2219,9 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
          占位串,**不声称**它是真校验过的。 */
       contentClaim: 'v1-unverified',
       resumed: res.resumed === true,
+      /* ★ WS-FND-317:服务端是否开着地形碰撞。键永远发(值为布尔),房间没有这个读口 ⇒ false;
+         客户端只认字面 true 才在预测里带同一份 `slideMove`,所以 design / plain 世界不会比服务端更严。 */
+      collision: opts.room.terrainCollisionOn?.() === true,
     });
     /* 首次快照:用 room 的 encodeFull 出口 ⇒ **裸字节**(契约 §12.1) */
     /* 首次快照:用 room 的 encodeFull 出口 ⇒ **裸字节**(契约 §12.1)。

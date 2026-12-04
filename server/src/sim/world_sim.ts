@@ -5840,9 +5840,10 @@ export class WorldSim {
     if (this.collisionOn) {
       /* 贴着障碍滑到走不动为止;落点与申报不同 ⇒ 这一包按「世界拒收」回执,
          房间据此把基准锚回权威位置。
-         ⚠️ 客户端**没有**用同一份规则预测:`client/src` 不引用 `shared/world/passable.ts`(grep 核对),预测器 `predictStep`
-         是纯运动学、不含地形碰撞,所以顶着河岸 / 树 / 墙推摇杆时每个包都会越过边界、每包一个世界拒收
-         (`lane/g34river` 进程内实测:`WORLD_REJECTED` / `BLOCKED` 每包一个,不是反作弊拒收)。 */
+         客户端在握手帧 `welcome.collision` 为真(= 本开关)时,预测用的是同一份 `slideMove`(`client/src/net/terrain_cells.ts`,WS-FND-317),
+         上行带的又是预测器的绝对位置 ⇒ 正常走路不会触发这里的 `BLOCKED`。
+         ⚠️ 仍可能被拒一次:客户端的块是分批下发的,块没到的格客户端按「开阔平地」放行,而这里读到的是真格;
+         世界外也是这里才知道(客户端不知道世界边长)。拒了之后客户端按回执里的 `corrected` 重锚。 */
       const s = slideMove(fromX, fromY, x, y, b.radius, b.z, (cx, cy) => this.cellView(cx, cy));
       b.x = s.x;
       b.y = s.y;
@@ -12888,6 +12889,14 @@ export class WorldSim {
   /** 当前模拟时间(秒)。 */
   get simSeconds(): number {
     return this.frameCount / TICK_HZ;
+  }
+
+  /**
+   * ★ WS-FND-317:这个世界是否开着地形碰撞(`collisionOn` 的只读口;只有主世界装配会开)。
+   * 房间经 `WorldSaveHost.terrainCollision` 读它、写进 `welcome.collision`,客户端据此决定预测要不要带同一份 `slideMove`。
+   */
+  get terrainCollision(): boolean {
+    return this.collisionOn;
   }
 
   /** 一份便于断言与调试的快照。 */

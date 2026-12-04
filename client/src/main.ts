@@ -63,6 +63,7 @@ import { ActionKeyGuard } from './net/key_guard.ts';
 import { applyReceiptToHave, haveEntryCount, type HaveDetail } from './net/have_ledger.ts';
 import { InputSource, attachKeyboard } from './net/input.ts';
 import { LocalPredictor, predictParamsOf } from './net/predictor.ts';
+import { cellReaderOf, terrainSlideOf } from './net/terrain_cells.ts';
 /* ★ 2026-11-16(D-08 第一步):虚拟摇杆的**判定**住在这里(零 DOM、可单测)。
    `main.ts` 只把触屏指针喂进去 —— 判定留在事件回调里就没人测得到。 */
 import {
@@ -575,6 +576,9 @@ function main(): void {
           playerId = w.playerId;
           console.info(`[session] 已加入房间 ${w.roomId}(玩家 ${w.playerId})`);
         },
+        /* ★ WS-FND-317:握手帧 `collision` 为真(服务端开着地形碰撞,只有主世界)⇒ 预测带同一份 `slideMove`;否则撤掉(纯运动学)。
+           重连后的新 welcome 再调一次,按最新一帧覆盖。刻意放在 `onWelcome` 体外:那一段被 WS-FND-294 / 305 整段摘出执行。 */
+        onTerrainCollision: (on) => predictor.setTerrain(on ? terrainSlideOf(cellReaderOf(chunkStore)) : null),
         /* ★ 2026-11-14:动作回执。三件事:
            1 变成玩家能读的一句话(分类不同,话不同 —— 见 `action_target.ts`);
            2 **记下那次动过的物品 id** —— 快照里没有背包明细,而回执的 `effect`

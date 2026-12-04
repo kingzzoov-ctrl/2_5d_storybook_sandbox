@@ -133,6 +133,11 @@ export interface WelcomeFrame {
    * 阶段 3 **只收不发** ⇒ 存下来、可显示,**不**据此拒绝进场(因为客户端无从自核)。
    */
   contentClaim: string;
+  /**
+   * ★ WS-FND-317:服务端是否开着地形碰撞(只有主世界装配为 true;design / plain 世界不开)。
+   * **可选**:老服务端不发这个键 ⇒ 当 `false`(预测保持纯运动学,与改前逐字一致)。只认字面 `true`。
+   */
+  collision?: boolean;
 }
 
 /**
@@ -286,6 +291,12 @@ export interface SessionEvents {
   onState?: (s: SessionState, detail?: string) => void;
   /** 握手的 welcome 到了。 */
   onWelcome?: (w: WelcomeFrame) => void;
+  /**
+   * ★ WS-FND-317:握手帧里的地形碰撞标志(`welcome.collision === true` ⇒ `true`;缺省 / 非 true ⇒ `false`)。
+   * 每收到一次 welcome 调一次(重连后的新 welcome 也调),调用方按**最新一帧**覆盖。
+   * 独立于 `onWelcome`:`main.ts` 的 `onWelcome` 体被 WS-FND-294 / 305 的夹具整段摘出执行,往里加东西会让它们抛 ReferenceError。
+   */
+  onTerrainCollision?: (on: boolean) => void;
   /**
    * 载荷形态不对、帧被丢弃时调用(见 `SessionHandle.droppedFrames`)。
    * ★ 这个回调存在的唯一目的:**让静默丢帧变成可观测**。
@@ -1263,6 +1274,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
             /* ★ WS-FND-254:每次握手完成都重置:重连后的第一个好钟点帧必须直接对齐。 */
             clockFirstPending = true;
             opts.events.onWelcome?.(w);
+            /* ★ WS-FND-317:地形碰撞标志(只认字面 `true`,老服务端不发该键 ⇒ false)。每次握手都调,重连后按最新一帧覆盖。 */
+            opts.events.onTerrainCollision?.(w.collision === true);
             /* ★ WS-FND-167:握手真的完成了 ⇒ "等 welcome"的超时作废。 */
             clearTimeouts();
             setState('live');
