@@ -44,7 +44,8 @@ createSession(opts: { url, store?, makeSocket?, events }): SessionHandle
 上行帧 = [u8 tag][payload]        tag: 0x01 文本(握手 JSON) / 0x02 二进制(协议包)
 下行帧 = **服务端发裸协议字节(无 tag)**;客户端四种形态都认(见下方分派)
 HelloFrame   = { t:'hello', protocolVersion, contentClaim: null }
-WelcomeFrame = { t:'welcome', playerId, roomId, protocolVersion, contentClaim: string }
+WelcomeFrame = { t:'welcome', playerId, roomId, protocolVersion, contentClaim: string, collision?: boolean }
+(collision 是 WS-FND-317 加的可选字段:服务端开着地形碰撞才为 true,缺省按 false;服务端还发 resumed,客户端类型没声明)
 ```
 
 **★ 下行分派不能用 tag 判 —— 这里有一个**值碰撞**(实测抓到过的真缺陷):**

@@ -385,7 +385,7 @@ Lead 预测:「删后 `pan.x/pan.y` 没人读了 ⇒ 相机平移变死写」
 ⇒ ★ 服务端不要把 0 字节当成"编码失败"去重试或补发 —— 那会改变协议语义
 ```
 
-### 12.4 握手字段的**两侧来源**(已核对,4 个字段无缺)
+### 12.4 握手字段的**两侧来源**(已核对,4 个字段无缺;2026-12-04 起另有可选字段 `collision`,见表末;服务端还发 `resumed`,客户端 `WelcomeFrame` 没声明它)
 
 | 字段 | 服务端从哪来 | 实测 |
 | :--- | :--- | :--- |
@@ -393,6 +393,7 @@ Lead 预测:「删后 `pan.x/pan.y` 没人读了 ⇒ 相机平移变死写」
 | `roomId` | `RoomRuntimeOptions.roomId` | `room.ts:259` |
 | `protocolVersion` | `PROTOCOL_VERSION` 常量 | `shared/net/delta.ts` |
 | `contentClaim` | `encodeContentClaim`(在 `server/content/`) | `handshake.ts` |
+| `collision`(**可选**,`WS-FND-317` 加) | `WorldSim.terrainCollision`(= `collisionOn`,只有主世界为 true)→ `RoomRuntime.terrainCollisionOn()` | `ws_server.ts` welcome 对象 `collision: opts.room.terrainCollisionOn?.() === true`;客户端 `session.ts` 只认字面 `true`;`WS-FND-317` 的 4a / 4c / 4d 钉着 |
 
 **★ 客户端侧 `hello.contentClaim` 阶段 3 恒为 `null`**(实测 `session.ts:210`),
 因为指纹算法仍在 `server/`(CR-26 已裁:上移但排后)⇒ 见 §12.5。
