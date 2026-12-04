@@ -18,7 +18,7 @@
  * 1  gather  onGather(itemId, count)        count ≥ 1 且 ITEM_BY_ID[itemId].category === NATURAL(§3.1)
  * 2  craft   onCraft(itemId)                ITEM_BY_ID[itemId].category === TOOL(§3.3 生产工具表)
  * 3  place   onPlace(objId)                 ITEM_BY_ID 里有 objId(方块 / 家具 / 建筑都在表里)
- * 4  travel  onEnterRegion(regionId)        regionId ∈ REGIONS[].id(design.ts,= regionAt 的返回值)
+ * 4  travel  onEnterRegion(regionId)        regionId ∈ MAINLINE_REGION_IDS(= design.ts 的 REGIONS[].id ∪ overworld.ts 的 REGION_DEFS[].id − 生产出生区 town;两个世界的 regionAt 各返回自己那张表的 id)
  * 5  hunt    onKill(mobId)                  mobId ∈ MOB_BY_ID(§4.2 野生动物 24 种;Boss 不算)
  * 6  boss    onBossProgress(bossId, hpRatio) bossId ∈ BOSS_BY_ID 且 hpRatio ≤ BOSS_HP_THRESHOLD(0.5)
  * ```
@@ -58,6 +58,7 @@ import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
 import { MOB_BY_ID } from '../../../shared/constants/mobs.ts';
 import { ItemCategory } from '../../../shared/types/entities.ts';
 import { REGIONS } from '../../../shared/world/design.ts';
+import { REGION_DEFS } from '../../../shared/world/overworld.ts';
 
 /** 六步的 id,**顺序即推进顺序**(下标 0 = 第 1 步)。 */
 export const MAINLINE_STEP_IDS = ['gather', 'craft', 'place', 'travel', 'hunt', 'boss'] as const;
@@ -101,8 +102,19 @@ export const MAINLINE_STEPS: readonly MainlineStepSpec[] = [
  */
 export const BOSS_HP_THRESHOLD = 0.5;
 
-/** 设计图里所有区的 id(`regionAt` 的返回值域)。穿越目标必须落在这里面。 */
-export const MAINLINE_REGION_IDS: readonly string[] = REGIONS.map((r) => r.id);
+/**
+ * 第 4 步认的区 id:设计图 `REGIONS[].id`(设计图 / plain 世界的 `regionAt` 返回值域)
+ * ∪ 生产世界 `REGION_DEFS[].id`(`index.ts#regionIdAt` 返回值域),**去掉生产出生区 `town`**。穿越目标必须落在这里面。
+ *
+ * - 两个世界的区 id 只交 `meadow` / `ruins`;修前只认设计图那张表 ⇒ 生产世界里被传送 / 乘坐类手段带进
+ *   valley / sakura / bamboo / cavern / oasis / dessert / skysea / islet 时,事件发出了、第 4 步不认,HUD 永远停在「出发」。
+ * - 「出发」= 离开家:生产世界的家是 `town`(`SPAWN_POINT` 就在 town),返回 town 不算出发 ⇒ 排除放在生产这一侧;
+ *   设计图的家 `camp` 照旧认(见 `onEnterRegion` 的注释,`WS-FND-187` 钉着)。
+ * - 两张权威表各自派生、不手抄第二份清单(`WS-FND-314` 往表里塞探针区重载本模块验证)。
+ */
+export const MAINLINE_REGION_IDS: readonly string[] = [
+  ...new Set([...REGIONS.map((r) => r.id), ...REGION_DEFS.map((r) => r.id).filter((id) => id !== 'town')]),
+];
 
 /* ═══════════════════════════ 1. 事件 ═══════════════════════════ */
 
@@ -166,7 +178,9 @@ export function onPlace(objId: number): MainlinePlaceEvent {
 }
 
 /**
- * 进入区 `regionId`(区变化时喂;值取 `shared/world/design.ts#regionAt(x, y)`)。
+ * 进入区 `regionId`(区变化时喂;值取该世界注入的 `regionAt(x, y)`:设计图 / plain 世界是
+ * `shared/world/design.ts#regionAt`,生产世界是 `index.ts#regionIdAt`,即 `overworld.ts#REGION_DEFS` 的 id;
+ * 第 4 步认哪些见 `MAINLINE_REGION_IDS`)。
  *
  * ⚠️ `camp`(中央营地)**也是**一个区:出生即在 camp ⇒ 接线方若在「区变化」时喂,
  * 玩家一进游戏就会收到 `onEnterRegion('camp')`。这是**刻意**的 —— 第 4 步不在出生点
