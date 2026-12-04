@@ -8127,6 +8127,8 @@ export class WorldSim {
              也就等不到 8Hz 块里的同步 —— 不在这里同步,玩家走到恢复后的位置旁,怪仍按旧登记点判睡(误睡)。
              只对仍活着的怪调:`aoi.moveMob` 对未登记的 id 会重新登记(尸体由帧末收尸摘掉登记)。 */
           if (rt.alive) this.aoi.moveMob(rt.id, rt.x, rt.y);
+          /* ★ WS-FND-440(G11):刚体同样要跟上刚被改写的活坐标(睡着的怪等不到 8Hz 块里的同步)。 */
+          if (rt.alive) this.followMobBody(rt);
           mobs += 1;
         }
       }
@@ -9057,6 +9059,33 @@ export class WorldSim {
    * 说得出来 —— 修前它是**静默**的(序号水位那一族缺陷就靠它现形)。
    */
   mobAddDuplicates = 0;
+
+  /**
+   * ★ WS-FND-440(G11):怪的物理刚体被「搬到怪的活坐标」的累计次数(自检 / 判据读数)。
+   * 语义:累计值,不随世界世代清零(与 `mobAddDuplicates` / `despawnedFarMobs` 同类)。
+   */
+  mobBodySyncs = 0;
+
+  /**
+   * ★ WS-FND-440(G11,方案 ①「刚体跟着怪走」):把怪的物理刚体 x / y 搬到怪的活坐标 `rt.x / rt.y`。
+   *
+   * 为什么刚体要跟:怪的位置权威是宿主运行时 `rt`(`listWildlife` / 命中距离 / AOI 登记都读它),生物 FSM 直接写
+   * `rt.x`、不碰刚体;修前刚体永远留在刷出点 ⇒ 玩家被一个看不见的鬼影顶开(`resolvePairs` 两两互推),
+   * 补员的「同格占位」(`occupantsAt`)判的也是鬼影。`rt` 仍是权威,刚体只是它的跟随影子:
+   * 玩家把怪刚体顶开不回写 `rt`,下一次同步把它拉回。
+   *
+   * 只搬 x / y、不搬 z:`rt.z` 是跳跃 / 飞行高度,刚体 z > 0 且 vz = 0 会被积分当成腾空落下。
+   * 只在差超过 1e-6 时搬(并记 `mobBodySyncs`):每个 8Hz 块里只对本拍被推进的怪(= 醒着的)调用,
+   * 单次开销是一次 Map 查找加两次比较,上界 = 醒着的怪数,睡着的怪零开销。
+   */
+  private followMobBody(rt: MobRuntime): void {
+    const body = this.physics.bodies.get(rt.id);
+    if (body === undefined) return;
+    if (Math.abs(body.x - rt.x) <= 1e-6 && Math.abs(body.y - rt.y) <= 1e-6) return;
+    body.x = rt.x;
+    body.y = rt.y;
+    this.mobBodySyncs += 1;
+  }
 
   /**
    * 某物种的实例序号**水位**(已经发到几号;从没发过 = 0)。
@@ -12683,13 +12712,15 @@ export class WorldSim {
            修前全仓没有任何生产调用 `aoi.moveMob` ⇒ 登记坐标永远是刷出点:怪追人追出 190 格,AOI 仍当它在刷出点,
            睡醒按刷出点判。位置只会在 `tickMobs` 里被改(各 AI 的 `tick` 与宿主的防穿墙 / 拴绳夹回),
            所以放在它**之后**、只对本拍被推进的怪(`lastMobTicks`)同步 —— 下一拍 `aoi.update()` 读到的就是本拍落点。
-           ⚠️ 跟 `rt` 不跟 `physics.bodies` 刚体:生物 FSM 直接写 `rt.x`,刚体 200 帧不动(见「玩家移动的权威写入点(task-58)」那段 docblock 的第 3 条理由,它讲的是 `applyPlayerMove`,但如今与该方法声明之间隔着别的成员;刚体不跟怪走是 G11,不在这里修)。
+           ⚠️ AOI 登记坐标跟 `rt`(怪位置的权威),不跟 `physics.bodies` 刚体:生物 FSM 直接写 `rt.x`、不碰刚体(见「玩家移动的权威写入点(task-58)」那段 docblock 的第 3 条理由,它讲的是 `applyPlayerMove`,但如今与该方法声明之间隔着别的成员)。
+           刚体不跟怪走曾是 G11:现由下面循环里紧随其后的 `followMobBody(rt)` 把刚体搬到 `rt`(WS-FND-440,只搬本拍被推进的怪、只在位置变了时搬;刚体是 `rt` 的跟随影子,不是另一份权威)。
            ⚠️ 只对仍活着的怪调:`aoi.moveMob` 对**未登记**的 id 会**重新登记**(aoi.ts),
            而尸体由帧末 `reapDeadMobs` 摘登记 —— 对一只已被摘掉的怪再调它就是复活尸体(FND306-5 逐相位钉着)。 */
         for (const t of this.lastMobTicks) {
           const rt = this.mobHost.runtimeOf(t.id);
           if (rt === null || !rt.alive) continue;
           this.aoi.moveMob(t.id, rt.x, rt.y);
+          this.followMobBody(rt);
         }
         /* ── 独立速率 8Hz:预警几何 → 玩家伤害结算 ──
            AI 在 `tick` 里产出的 `WarnGeom` 是「将要打哪里、多大范围、多久后生效」。

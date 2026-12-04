@@ -2,8 +2,11 @@
  * WS-04:区块粒度 AOI(Area of Interest)管理器。
  *
  * 核心契约:
- *  - 唤醒:任一「非挂机」玩家与生物的中心距离 ≤ 32 格 → 该生物进入 `activeMobs`;
- *  - 休眠:距离 > 32 格(无迟滞,离开立即冻结)→ 从 `activeMobs` 移除,后续帧零调用;
+ *  - 唤醒:任一「非挂机」玩家与**睡着的**生物的中心距离 ≤ 32 格 → 该生物进入 `activeMobs`;
+ *  - 休眠(迟滞,WS-FND-441 / G28):**醒着的**生物要离所有「非挂机」玩家都 > 入睡半径
+ *    (`AOI_SLEEP_DISTANCE` = 38 格)才从 `activeMobs` 移除,后续帧零调用;32~38 格这一带保持原状态
+ *    (醒着的继续醒、睡着的继续睡),玩家在边界上来回走不会让怪反复睡醒;
+ *  - 初始状态:新登记的生物不在 `activeMobs` ⇒ 按唤醒半径判,迟滞带里新登记的怪睡着(不是缺陷:没醒过的怪没有「保持」可言);
  *  - 零 CPU:休眠生物不进入任何 tick 循环,`stepActive` 的调用计数不增长。
  *
  * 坐标单位为「格」,区块 16×16 格(见 `shared/types/tile.ts#CHUNK_SIZE`)。
@@ -15,6 +18,20 @@ import { CHUNK_SIZE } from '../../../shared/types/tile.ts';
 export const AOI_WAKE_DISTANCE = 32;
 /** 唤醒半径的平方,避免每帧 sqrt。 */
 export const AOI_WAKE_DISTANCE_SQ = AOI_WAKE_DISTANCE * AOI_WAKE_DISTANCE;
+
+/**
+ * 迟滞余量(格,WS-FND-441 / G28):醒着的怪要离所有非挂机玩家都超过「唤醒半径 + 余量」才睡。
+ *
+ * 为什么是 6:它等于营地开张半径 `CAMP_WAKE_DIST`(38,`camps.ts`)减唤醒半径 32。
+ * 修前营地 38 格开张、AOI 32 格才醒,玩家从营地跟前退几步到 32~38 格,醒着的怪立刻站桩;
+ * 余量取 6 ⇒ 入睡半径 = 38 = 营地开张半径:营地还开着(站在圆心的怪)时,醒着的怪不会因为玩家退几步就睡。
+ * 不取更大:入睡半径越大,醒着的怪越多、越晚睡(G12 的代价是「醒着的怪数」),6 格是刚好把「营地开着却站桩」
+ * 这一圈补上的最小值。余量 = 营地开张半径 − 唤醒半径这条等式由 `tests/WS-FND-441` 钉住(改了任一边都会红)。
+ * 本文件不 import `camps.ts`:两个常量各自独立,靠判据互锁。
+ */
+export const AOI_SLEEP_MARGIN = 6;
+/** 入睡半径(格):醒着的怪离所有非挂机玩家都 > 它才睡(含边界仍醒)。 */
+export const AOI_SLEEP_DISTANCE = AOI_WAKE_DISTANCE + AOI_SLEEP_MARGIN;
 
 /** 浮点边界容差:恰好 32.000000000 格仍算在圈内。 */
 export const AOI_EPS = 1e-9;
@@ -199,7 +216,10 @@ export class AoiManager {
         continue;
       }
       scannedMobs += 1;
-      const inside = isInsideAoi(rec.x, rec.y, this.players) || isNearAnyPlayer(rec.x, rec.y, this.players);
+      /* 迟滞(WS-FND-441 / G28):醒着的怪按入睡半径保持,睡着的 / 新登记的怪按唤醒半径判。 */
+      const inside = this.activeMobs.has(id)
+        ? isWithinSleepRadius(rec.x, rec.y, this.players)
+        : isInsideAoi(rec.x, rec.y, this.players) || isNearAnyPlayer(rec.x, rec.y, this.players);
       if (inside) {
         if (!this.activeMobs.has(id)) {
           this.activeMobs.add(id);
@@ -244,6 +264,23 @@ function isNearAnyPlayer(x: number, y: number, players: readonly AoiPlayer[]): b
   const r = AOI_WAKE_DISTANCE * (1 + AOI_EPS);
   const lim = r * r;
   for (const p of players) {
+    const dx = x - p.x;
+    const dy = y - p.y;
+    if (dx * dx + dy * dy <= lim) return true;
+  }
+  return false;
+}
+
+/**
+ * 醒着的怪是否仍在「入睡半径」内(任一非挂机玩家 ≤ `AOI_SLEEP_DISTANCE`,含边界,带 `AOI_EPS` 容差)。
+ * 只用于 `update()` 里**已在 `activeMobs` 的怪**;睡着的 / 新登记的怪仍走 `isInsideAoi` 的唤醒半径。
+ * 与 `isInsideAoi` 同样跳过 `afk`:挂机玩家不提供「保持醒着」的能量。
+ */
+function isWithinSleepRadius(x: number, y: number, players: readonly AoiPlayer[]): boolean {
+  const r = AOI_SLEEP_DISTANCE * (1 + AOI_EPS);
+  const lim = r * r;
+  for (const p of players) {
+    if (p.afk) continue;
     const dx = x - p.x;
     const dy = y - p.y;
     if (dx * dx + dy * dy <= lim) return true;

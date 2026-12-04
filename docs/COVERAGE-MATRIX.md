@@ -38,12 +38,12 @@ node scripts/coverage-matrix.ts --write    # 重写 §1/§2/§3 三块(保留人
 三档判据的**定义**在 `scripts/coverage-matrix.ts` 文件头(含优先级与边界),这里只抄结果:
 
 <!-- GEN:STATS:BEGIN -->
-total = 2958
+total = 2960
 behavior = 1606
 symbol-only = 22
-none = 1330
+none = 1332
 none-prodref-positive = 338
-none-prodref-zero = 992
+none-prodref-zero = 994
 src-files = 140
 <!-- GEN:STATS:END -->
 
@@ -298,7 +298,7 @@ none-prodref-zero      连生产引用也没有 ⇒ 多是"本文件内部用"�
 | 206 | `server/src/events/bus.ts:GameEvent` | type | 3 | 待补 |
 | 207 | `server/src/gm/gm_page.ts:GM_PAGE_HTML` | value | 2 | 待补 |
 | 208 | `server/src/mobs/behaviors.ts:BaseMobAi` | value | 2 | 待补 |
-| 209 | `server/src/mobs/behaviors.ts:MobRuntime` | type | 14 | 待补 |
+| 209 | `server/src/mobs/behaviors.ts:MobRuntime` | type | 15 | 待补 |
 | 210 | `server/src/mobs/behaviors.ts:MobWorld` | type | 2 | 待补 |
 | 211 | `server/src/mobs/camps.ts:CAMP_SPAWN_MIN_PLAYER_DIST` | value | 2 | 待补 |
 | 212 | `server/src/mobs/camps.ts:CAMP_SPAWN_TRIES` | value | 2 | 待补 |
@@ -599,7 +599,7 @@ server/src/invariants.ts | v | none | registryProblems
 server/src/invariants.ts | t | behavior | InvariantCheck InvariantCode
 server/src/invariants.ts | t | none | InvBody InvContainer InvLedger InvLedgerEntry InvSideTable InvSnapshot InvVec3 InvariantOptions InvariantResult InvariantSummary
 server/src/mobs/aoi.ts | v | behavior | AOI_WAKE_DISTANCE AoiManager chunkKeyOf estimateAoiScanCost isInsideAoi
-server/src/mobs/aoi.ts | v | none | AOI_EPS AOI_WAKE_DISTANCE_SQ DORMANT_TICK_HZ
+server/src/mobs/aoi.ts | v | none | AOI_EPS AOI_SLEEP_DISTANCE AOI_SLEEP_MARGIN AOI_WAKE_DISTANCE_SQ DORMANT_TICK_HZ
 server/src/mobs/aoi.ts | t | behavior | AoiPlayer
 server/src/mobs/aoi.ts | t | none | AoiMobRecord AoiStats
 server/src/mobs/behaviors.ts | v | behavior | BEETLE_FRONT_DR BOAR_CHARGE_TILES BOAR_SELF_STUN_SEC BOAR_WINDUP_SEC CHOCOBO_TAME_WHEAT CHOCO_MELT_FLOOR DamageKind GINGER_ESCAPE_SEC HARPY_ENSEMBLE_SEC ITEM SAMURAI_FRONT_ARC_DEG SCORPION_BURROW_SEC TANUKI_REVEAL_DISTANCE createMobAi isHostile
