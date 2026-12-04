@@ -46,10 +46,10 @@
 | `server/src/systems/` | 炼金台、仓库、温室、幂等、进料、牧场、接线系统 | alchemy | net、rooms、sim | 7 / 2302 | 9 | 炼金 | — |
 | `server/src/wiring/` | 接线:组件、图、物流 | — | net、sim | 3 / 2851 | 20 | — | — |
 | `server/src/world/` | 世界存档、块 `chunk.ts`、流体、网格、视野 | — | build、db、net、physics、sim | 5 / 4851 | 24 | V2 V3 | E 地形设计 |
-| `client/src/net/` | 会话 `session.ts`、状态库、预测、输入、摇杆、块存储、行动绑定、攻击与通知反馈、主线进度帧解析 `mainline_feedback.ts`、预测用的地形读口 `terrain_cells.ts` | stage | main、three、ui | 19 / 5678 | 49 | V3 V7 | T 触屏 |
-| `client/src/stage/` | 舞台:地形几何与顶点色、精灵、昼夜、相机、地面物、NPC 滑动、粒子、屋顶透明、悬赏标识折叠与回执人话 `bounty_marks.ts` | — | main、net、three、ui | 26 / 8078 | 37 | V4 / G2 G7 | V 视觉 |
-| `client/src/three/` | Three.js 装配 `boot.ts`(全客户端最大)、接触阴影、精灵特效层、批绘制、界面绑定、音频输出 | audio、net、stage、ui、wiring_ledger | main | 10 / 6877 | 30 | V4 / G7 | V 视觉 |
-| `client/src/ui/` | DOM 界面:HUD、合成面板、背包、触屏动作条、Boss 血条、NPC 面板、派对面板、悬赏面板 `bounty_panel.ts`、主线指引一行字 `mainline_line.ts` | audio、net、stage | main、three | 25 / 7984 | 25 | V7 / G10 | T 触屏 |
+| `client/src/net/` | 会话 `session.ts`、状态库、预测、输入、摇杆、块存储、行动绑定、攻击与通知反馈、主线进度帧解析 `mainline_feedback.ts`、预测用的地形读口 `terrain_cells.ts`、「这件物品是不是工具」读口 `item_tool_flag.ts` | stage | main、three、ui | 22 / 6075 | 49 | V3 V7 | T 触屏 |
+| `client/src/stage/` | 舞台:地形几何与顶点色、精灵、昼夜、相机、地面物、NPC 滑动、粒子、屋顶透明、悬赏标识折叠与回执人话 `bounty_marks.ts`、名牌层层序与怪头顶牌纯函数 `nameplates.ts` | — | main、net、three、ui | 29 / 8738 | 37 | V4 / G2 G7 | V 视觉 |
+| `client/src/three/` | Three.js 装配 `boot.ts`(全客户端最大)、接触阴影、精灵特效层、批绘制、界面绑定、音频输出 | audio、net、stage、ui、wiring_ledger | main | 10 / 6913 | 30 | V4 / G7 | V 视觉 |
+| `client/src/ui/` | DOM 界面:HUD、合成面板、背包、触屏动作条、Boss 血条、NPC 面板、派对面板、悬赏面板 `bounty_panel.ts`、主线指引一行字 `mainline_line.ts` | audio、net、stage | main、three | 26 / 8456 | 25 | V7 / G10 | T 触屏 |
 | `shared/constants/` | 内容常量:物品 `items.ts`、怪、Boss、料理、染料、起始背包(**冻结层**) | — | client、server 的大部分目录 | 6 / 1468 | 80 | — | — |
 | `shared/net/` | 下行增量 `delta.ts` 与地形块 `terrain.ts`(**冻结层**) | — | client 的 main、net、three;server 的 net、npc | 2 / 1784 | 45 | V3 | A 世界下行 |
 | `shared/testing/` | 套件共用夹具 `harness.ts` | — | 只被 `tests/` 引用 | 1 / 199 | 272 | — | — |
@@ -92,9 +92,9 @@
 | :--- | :--- | :--- |
 | `server/src/sim/world_sim.ts` | 12741 | 27 |
 | `server/src/net/room.ts` | 7247 | 27 |
-| `client/src/three/boot.ts` | 3962 | 10 |
+| `client/src/three/boot.ts` | 3974 | 10 |
 
-上表行数是 2026-12-02 用 `wc -l` 重量的,「读它源码文本做判据的套件」一列没有重量、沿用旧数(`WS-FND-261` / `267` / `271` 又新增了读 `main.ts` / `boot.ts` / `index.ts` 源码文本的判据)。
+上表行数是 2026-12-02 用 `wc -l` 重量的,「读它源码文本做判据的套件」一列没有重量、沿用旧数(`WS-FND-261` / `267` / `271` 又新增了读 `main.ts` / `boot.ts` / `index.ts` 源码文本的判据)。**2026-12-04 例外**:`client/src/net` / `stage` / `three` / `ui` 四行的文件 / 行与 `boot.ts` 一行,在合入 `WS-FND-330` ~ `332` 时按 `wc -l` 重量过(与 12-02 的差里含不是画面车道造成的历史漂移,原因没查);其余行仍是 12-02 的数,没有重量。
 
 读源码文本的判据(正则抓函数体、钉调用点个数)会因为文件被拆而失效,**拆之前要先列清单给用户确认**,不能边拆边改期望。
 `ws_server.ts` 10 个、`main.ts` 10 个、`session.ts` 12 个套件也读源码文本,同理。

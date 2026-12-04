@@ -12,7 +12,9 @@
  * - 顶栏(触屏按钮条)在右上 `8..52px`;窄屏(≤640px)的血条卡 / 目标卡在 `top:62px`、实测高 74px ⇒ 底边 136px(`client/index.html`、WS-FND-226);
  *   所以这一行放在 `top:144px`(与窄屏合成面板顶边 144px 同一个数)。宽屏血条卡 `top:10px` 底边约 84px,同一位置更宽松。
  * - `pointer-events:none`:整层与卡片都不吃指针 ⇒ 摇杆起手、按钮条、圆钮列的命中判定一个字节都不受影响,`main.ts#pointerConsumedByUi` 不需要认识它。
- * - `z-index:19`:比 HUD 根(20)和各面板层(22)都低 ⇒ 合成 / 炼金 / 悬赏面板打开时盖住它,而不是它盖住面板。
+ * - `z-index:18`:比 HUD 根(20)和各面板层(22)都低 ⇒ 合成 / 炼金 / 悬赏面板打开时盖住它,而不是它盖住面板。
+ *   ★ WS-FND-330(G37):修前是层 19,而 NPC 名牌层是 15,两者相交时本行盖住名牌;现在名牌层抬到 19、本行降到 18(名牌在本行之上),
+ *   名牌仍低于 HUD 根 20 与各面板层 22。整数层号下 19 与 20 之间没有空位,所以只能是「本行 18、名牌 19」;层序全表与理由写在 `stage/nameplates.ts` 文件头。
  * - 字号 12px、行高 16px、`max-height:48px` + `overflow:hidden`:**实际只有 2 行完整可见,第 3 行会被腰斩**(不是「三行都看得见」)。
  *   `lane/evid-g27` 任务 G 的几何读数(自报,两遍一致):62 字的自造探针文案折 3 行,`scrollHeight` 56 > `clientHeight` 44,第 3 行只露约半行;
  *   现有 7 句触屏文案(38~53 字,最长 53 字)在 390 宽下都是 2 行、没被裁。窄屏(如 320 宽,每行约 23 字)53 字那句会折 3 行、被腰斩,
@@ -23,13 +25,14 @@
  * - 合成 / 炼金 / 悬赏三张面板展开时都盖住本行(层 22 > 19):相交 10648 / 9592 / 6540~9592 px²(悬赏面板高度随内容变)。
  * - 炼金面板的飘字条(`top:140px`,3.5 秒一闪)与本行相交**不是几像素,而是 8580 px²**(本行面积的约一半),飘字条在更高的层(22)盖住本行;
  *   这个数是**强制显示**飘字条量的,没有自然触发过(被拒回执与空的取回回执都不出话),所以只能说「出现时的几何」,不能说「多常出现」。
- * - NPC 名牌(层 15)与本行相交时被本行盖住,相交面积随 NPC 游走变化(实测 148.8~1372.8 px²)。
+ * - 【修前读数,G37 已改】当时 NPC 名牌层是 15、本行是 19,两者相交时名牌被本行盖住,相交面积随 NPC 游走变化(自报 76~1372.8 px²,不同读数取自不同取样);
+ *   现在名牌层是 19、本行是 18,相交处名牌在上(判据 WS-FND-330;真页面 `elementFromPoint` 读数见 `lane/g37visual` 的 findings,不在本注释里重述)。
  * 没验到:真机、非 390×844 视口、横屏、桌面键盘视口。
  */
 
 import type { MainlineHudPlan } from './mainline_hud.ts';
 
-const S_LAYER = 'position:fixed;inset:0;pointer-events:none;z-index:19;'
+const S_LAYER = 'position:fixed;inset:0;pointer-events:none;z-index:18;'
   + "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans-serif;color:#fff8ec;";
 const S_CARD = 'position:absolute;left:calc(8px + env(safe-area-inset-left,0px));'
   + 'top:calc(144px + env(safe-area-inset-top,0px));'

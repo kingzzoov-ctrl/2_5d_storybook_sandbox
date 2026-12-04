@@ -51,6 +51,9 @@ import { bossLiftOf, bossShadowRadius, contactShadowRadius } from '../stage/spri
 /* ★ WS-FND-223:居民立牌每帧朝下行坐标滑过去(下行最多 5Hz,直接摆位会一顿一顿)。纯函数在 `stage/`。 */
 import { glideNpcInto, type NpcShown } from '../stage/npc_glide.ts';
 import { pickNpcMark, type NpcQuestFacts } from '../stage/npc_marks.ts';
+import {
+  MOB_PLATE_BAR_FILL_CSS, MOB_PLATE_BAR_TRACK_CSS, MOB_PLATE_MAX, MOB_PLATE_STYLE, NAMEPLATE_LAYER_CSS, planMobPlates,
+} from '../stage/nameplates.ts';
 /* ★ WS-FND-269:悬赏的头顶标识折叠(纯函数在 `stage/`):静态差事与悬赏事实的四个字段每位居民都写一遍。 */
 import { foldNpcFacts, type BountyNpcFacts } from '../stage/bounty_marks.ts';
 import { staticQuestOffer, type StaticQuestOffer } from '../stage/npc_quest_progress.ts';
@@ -1126,7 +1129,9 @@ export function boot(container: HTMLElement): BootHandle {
    */
   const nameplateLayer = document.createElement('div');
   nameplateLayer.id = 'nameplates';
-  nameplateLayer.style.cssText = 'position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:15;';
+  /* ★ WS-FND-330(G37):层号与「为什么是 19」写在 `stage/nameplates.ts` 的 NAMEPLATE_LAYER_CSS 上(名牌 19 > 主线行 18,仍低于 HUD 根 20 与面板层 22);
+     这里只在创建时写这一次,运行期不许另改层号(330-5 钉着)。 */
+  nameplateLayer.style.cssText = NAMEPLATE_LAYER_CSS;
   container.appendChild(nameplateLayer);
   const nameplates = new Map<string, HTMLDivElement>();
   /** 头顶位置 = 立牌边长 × 本系数(沿相机上方向)。0.85 是整帧顶端;人物只占下半部分,取 0.55。 */
@@ -1138,41 +1143,88 @@ export function boot(container: HTMLElement): BootHandle {
     me: 'color:#fff8ec;background:rgba(62,39,35,.78);border-color:#ffd166;',
     player: 'color:#e8f6ff;background:rgba(30,70,110,.78);border-color:#9bd3ff;',
     npc: 'color:#fff8ec;background:rgba(62,39,35,.78);border-color:#f6d9a8;',
+    /* ★ WS-FND-331:怪牌的两种边框(字 / 底与 me、npc 同一家族;取舍与配色出处见 `stage/nameplates.ts` 文件头)。 */
+    mobHostile: MOB_PLATE_STYLE.hostile,
+    mobCalm: MOB_PLATE_STYLE.calm,
   } as const;
+  /** 怪牌的子元素:字、血条轨道、血条填充(键同 `nameplates`;牌子被摘掉时一起删)。 */
+  const nameplateParts = new Map<string, { label: HTMLDivElement; track: HTMLDivElement; fill: HTMLDivElement }>();
   const nameplateSeen = new Set<string>();
   /** 本帧牌子允许出现的最低屏幕 y(快捷栏上沿);没有快捷栏 ⇒ 屏幕底。 */
   let nameplateBottomLimit = Number.POSITIVE_INFINITY;
   /** 本帧要摆的牌子;摆完统一做一次「防重叠 + 夹进屏幕」。 */
   const nameplateQueue: { el: HTMLDivElement; x: number; y: number; me: boolean }[] = [];
+  /**
+   * 摆一块牌:返回「这一块是否真的进了本帧队列」(不在屏幕内 / 落在快捷栏后面 / 立牌不可见 ⇒ `false`)。
+   * ★ WS-FND-331:怪牌的封顶按这个返回值数,被挡掉的候选不占名额,由下一只更近的补上。
+   * `ratio` 只有怪牌用:`null` = 不画血条;数 = 血条比例(字在上、条在下,同一块牌子里,所以防重叠 / 夹屏是一起算的)。
+   */
   const placeNameplate = (
-    key: string, text: string, kind: keyof typeof NAMEPLATE_STYLE, sp: THREE.Sprite,
-  ): void => {
-    if (!sp.visible || text === '') return;
+    key: string, text: string, kind: keyof typeof NAMEPLATE_STYLE, sp: THREE.Sprite, ratio: number | null = null,
+  ): boolean => {
+    if (!sp.visible || text === '') return false;
     npUp.setFromMatrixColumn(camera.matrixWorld, 1);
     /* 图集帧上下有留白,人物本体只占下半部分:按整帧顶端(0.85)算会让牌子飘在空地里。 */
     npHead.copy(sp.position).addScaledVector(npUp, sp.scale.y * NAMEPLATE_HEAD_RATIO);
     npVec.copy(npHead).project(camera);
     const x = ((npVec.x + 1) / 2) * window.innerWidth;
     const y = ((1 - npVec.y) / 2) * window.innerHeight;
-    if (!(x > -80 && x < window.innerWidth + 80 && y > -30 && y < window.innerHeight + 30)) return;
+    if (!(x > -80 && x < window.innerWidth + 80 && y > -30 && y < window.innerHeight + 30)) return false;
     /* 落在底部快捷栏后面的牌子不画:否则名字被快捷栏盖掉一半,比不画更糟。
        快捷栏的位置取自 DOM 实时读数(它的高度随屏宽变),每帧最多读一次。 */
-    if (y > nameplateBottomLimit) return;
+    if (y > nameplateBottomLimit) return false;
+    const isMob = kind === 'mobHostile' || kind === 'mobCalm';
     let el = nameplates.get(key);
     if (el === undefined) {
       el = document.createElement('div');
       el.style.cssText = 'position:absolute;left:0;top:0;padding:1px 7px;border:1.5px solid;'
         + 'border-radius:9px;font:700 12px/1.35 -apple-system,"Noto Sans SC",sans-serif;'
-        + 'white-space:nowrap;will-change:transform;' + NAMEPLATE_STYLE[kind];
-      el.textContent = text;
+        + 'white-space:nowrap;will-change:transform;' + (isMob ? 'text-align:center;' : '') + NAMEPLATE_STYLE[kind];
+      if (isMob) {
+        /* 怪牌 = 字 + 血条轨道(轨道里一条填充);`textContent` 不能再整块覆写,否则子元素会被抹掉,所以字单独一个元素。 */
+        const label = document.createElement('div');
+        label.textContent = text;
+        const track = document.createElement('div');
+        track.style.cssText = MOB_PLATE_BAR_TRACK_CSS;
+        const fill = document.createElement('div');
+        fill.style.cssText = MOB_PLATE_BAR_FILL_CSS;
+        track.appendChild(fill);
+        el.appendChild(label);
+        el.appendChild(track);
+        nameplateParts.set(key, { label, track, fill });
+      } else {
+        el.textContent = text;
+      }
       nameplateLayer.appendChild(el);
       nameplates.set(key, el);
-    } else if (el.textContent !== text) {
+    } else if (!isMob && el.textContent !== text) {
       el.textContent = text;
+    }
+    if (isMob) {
+      const parts = nameplateParts.get(key);
+      if (parts !== undefined) {
+        if (parts.label.textContent !== text) parts.label.textContent = text;
+        const show = ratio === null ? 'none' : 'block';
+        if (parts.track.style.display !== show) parts.track.style.display = show;
+        if (ratio !== null) {
+          const w = `${(ratio * 100).toFixed(1)}%`;
+          if (parts.fill.style.width !== w) parts.fill.style.width = w;
+        }
+      }
     }
     el.style.display = 'block';
     nameplateSeen.add(key);
     nameplateQueue.push({ el, x, y, me: kind === 'me' });
+    return true;
+  };
+  /** 怪立牌的格坐标(复用同一个草稿对象,`planMobPlates` 读完 x / y 就丢引用):没有立牌 / 不可见 ⇒ `null`(不画,不猜位置)。 */
+  const mobPlatePos = { x: 0, y: 0 };
+  const mobPlatePosOf = (id: string): { x: number; y: number } | null => {
+    const sp = entitySprites.get(`mob:${id}`);
+    if (sp === undefined || !sp.visible) return null;
+    mobPlatePos.x = sp.position.x;
+    mobPlatePos.y = sp.position.y;
+    return mobPlatePos;
   };
   const updateNameplates = (): void => {
     camera.updateMatrixWorld();
@@ -1192,6 +1244,23 @@ export function boot(container: HTMLElement): BootHandle {
       const who = authority.state.players.find((q) => q.id === id);
       const nm = who === undefined || who.name === '' || who.name === who.id ? '旅人' : who.name;
       placeNameplate(key, nm, 'player', sp);
+    }
+    /* ★ WS-FND-331:怪头顶名字 + 血条。排在「你 / NPC / 其他玩家」之后入队 ⇒ 同一个队列、同一套防重叠 / 夹屏 / 快捷栏下沿,
+       叠到别的牌子上时是怪牌往上让,不会把「你」与 NPC 的牌挤走。候选(最近的 MOB_PLATE_SCAN_MAX 只)由纯函数 `planMobPlates` 给,
+       屏幕上最终最多画 MOB_PLATE_MAX 个:按 `placeNameplate` 返回的「真摆进队列」数,被屏幕外 / 快捷栏挡掉的不占名额,由下一只近的补上。
+       玩家自己的立牌还没摆好(权威没到)时不画怪牌:此时 `playerMarker.position` 只是个默认值,拿它算距离会把整张图的怪都标错。
+       Boss 不在 `wildlife` 里(独立的 bossSprites,另有 boss_hud 血条),这里只认 `mob:` 立牌键。 */
+    if (playerMarker.visible) {
+      const mobPlates = planMobPlates(authority.state.wildlife, playerMarker.position, mobPlatePosOf);
+      let mobDrawn = 0;
+      for (const m of mobPlates) {
+        const sp = entitySprites.get(`mob:${m.id}`);
+        if (sp === undefined) continue;
+        if (placeNameplate(`mob:${m.id}`, m.text, m.hostile ? 'mobHostile' : 'mobCalm', sp, m.ratio)) {
+          mobDrawn += 1;
+          if (mobDrawn >= MOB_PLATE_MAX) break;
+        }
+      }
     }
     /* 防重叠 + 夹进屏幕:「你」先摆、位置不动;其余的牌子压到已摆的牌子上就往上错开一格,
        横向夹进屏幕内(靠边的 NPC 不会被切掉半个字)。 */
@@ -1216,6 +1285,7 @@ export function boot(container: HTMLElement): BootHandle {
       if (nameplateSeen.has(key)) continue;
       el.remove();
       nameplates.delete(key);
+      nameplateParts.delete(key);
     }
   };
 

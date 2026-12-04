@@ -765,6 +765,36 @@ function inlinePayload(payload: Record<string, unknown>): string {
 }
 
 /**
+ * 回执语境(WS-FND-332,G38):回执本身是服务端的事,「这件产物对主线意味着什么」是客户端才知道的,所以由调用方以**可选入参**递进来。
+ * 本文件保持零 import(类别查询在 `net/item_tool_flag.ts#toolFlagOf`,主线步号来自 `main.ts` 里的 `mainlineView`),
+ * 两个字段都缺省 / 不确定 ⇒ 一句都不加,回执与改前逐字相同。
+ */
+export interface ReceiptContext {
+  /** 主线当前步号;还没收到主线帧 / 不知道 ⇒ `undefined`(只有恰好是整数 2 才会触发提示)。 */
+  mainlineStep?: number;
+  /** 产物是不是工具:`true` / `false`;内容表里不认识 ⇒ `undefined`(不知道就不替它说「不是工具」)。 */
+  isTool?: (itemId: number) => boolean | undefined;
+}
+
+/**
+ * 主线第 2 步在服务端只认 `ItemCategory.TOOL`(`server/src/quests/mainline.ts#isTool`):合成了精刨松木板(#151)不推进,
+ * 玩家只看到 `合成 ✓ (itemId=151 produced=2)`,不知道为什么没动(G38)。措辞与 `ui/mainline_hud.ts` 第 2 步两张表同口吻(都说「工具」),
+ * 举例的「斧 / 镐」在内容表里确有以这两个字结尾的工具(332-7 钉着),不写内容表里没有的物品名。
+ */
+const NOT_TOOL_HINT = '这件不是工具,主线第 2 步要造一件工具(斧 / 镐之类)';
+
+/**
+ * 合成成功的回执后面要不要接那一句:主线**正停在第 2 步**、动作是合成、产物确知不是工具,三者同时成立才接(带前导空格);
+ * 其余一律空串(不刷屏:别的步、工具、失败回执、别的动作都不加)。入参脏(`itemId` 缺 / 字符串 / NaN / 小数)一律不猜。
+ */
+function notToolHint(r: EntryReceipt, ctx: ReceiptContext | undefined): string {
+  if (ctx === undefined || r.action !== 'CRAFT' || ctx.mainlineStep !== 2 || typeof ctx.isTool !== 'function') return '';
+  const id = r.effect?.itemId;
+  if (typeof id !== 'number' || !Number.isInteger(id)) return '';
+  return ctx.isTool(id) === false ? ` ${NOT_TOOL_HINT}` : '';
+}
+
+/**
  * 把一次 `actionResult` 回执变成**一行玩家能读的话**。
  *
  * 四种失败分类给四句**不同**的话:`PERMISSION`(越权)与 `INVALID`(参数/状态不对)
@@ -772,7 +802,7 @@ function inlinePayload(payload: Record<string, unknown>): string {
  * `INVALID` 会把服务端给的 `reason` 带出来 —— 那是**可操作**的信息
  * ("只有站在卧室里才能睡觉" / "材料不足:…" / "格 (3,4) 不是箱子")。
  */
-export function describeEntryReceipt(r: EntryReceipt): string {
+export function describeEntryReceipt(r: EntryReceipt, ctx?: ReceiptContext): string {
   const what = LABELS[r.action] ?? r.action;
   if (r.ok) {
     /* ★ WS-FND-234:服务端在回执 `effect.line` 里带了一句给玩家读的话(如召唤 Boss 的「献上祭品,「…」现身了」)⇒ 只显示它,
@@ -780,7 +810,7 @@ export function describeEntryReceipt(r: EntryReceipt): string {
        不是非空字符串 ⇒ 退回老行为,合成 / 派对 / 急单评级的回执一字不变。失败回执不看它:失败只说失败原因。 */
     const line = r.effect?.line;
     if (typeof line === 'string' && line.trim() !== '') return `${what} ✓ ${line}`;
-    return `${what} ✓${inlinePayload(r.effect ?? {})}`;
+    return `${what} ✓${inlinePayload(r.effect ?? {})}${notToolHint(r, ctx)}`;
   }
   switch (r.kind) {
     case 'PERMISSION':
@@ -868,6 +898,12 @@ export function panelStatusOf(status: string, lastShown: string): string {
  */
 export class ActionEntry {
   private readonly ports: ActionPorts;
+  /**
+   * ★ WS-FND-332(G38):回执语境读口(可选)。**每次回执到达时现读**,不在构造时捕获:
+   * 主线步号会变(第 2 步走到第 3 步后同一件产物就不该再提示),捕获一次等于永远停在构造那一刻的步号。
+   * 不给 ⇒ 回执与改前逐字相同。
+   */
+  private readonly receiptContext: (() => ReceiptContext) | undefined;
   /** 最近一行可读状态(UI 直接显示)。 */
   private statusText = ENTRY_IDLE_STATUS;
   /** 最近真的发出去的那份请求(诊断/自检用,不参与任何判定)。 */
@@ -875,8 +911,9 @@ export class ActionEntry {
   /** 真的发出去过几条(断言"没发"用)。 */
   private sends = 0;
 
-  constructor(ports: ActionPorts) {
+  constructor(ports: ActionPorts, receiptContext?: () => ReceiptContext) {
     this.ports = ports;
+    this.receiptContext = receiptContext;
   }
 
   /** 最近一行可读状态。 */
@@ -994,7 +1031,7 @@ export class ActionEntry {
    * 返回值就是新的 `status`,调用方不必再读一次 getter。
    */
   onActionResult(r: EntryReceipt): string {
-    this.statusText = describeEntryReceipt(r);
+    this.statusText = describeEntryReceipt(r, this.receiptContext?.());
     return this.statusText;
   }
 

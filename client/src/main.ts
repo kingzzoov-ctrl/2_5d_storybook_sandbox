@@ -54,6 +54,7 @@ import {
    本文件只做**装配根**:把真 `SessionHandle` 注进端口,再挂到 `window`。 */
 import { ActionEntry, toastActionOf } from './net/action_entry.ts';
 import { createActionBinding, entryKeyHints, hotbarKeyHints, sessionPorts } from './net/action_binding.ts';
+import { toolFlagOf } from './net/item_tool_flag.ts';
 /* ★ 第七轮审计 P2:输入避让 —— 搜索框里打字时动作键必须让路。
    判定在 `net/key_guard.ts`(纯、可单测):修前搜索态下打 `e` 会**同时**
    追加查询字符并发出 `BREAK_BLOCK`,两条监听各自都"工作正常"。 */
@@ -311,7 +312,7 @@ function main(): void {
        全在 `net/action_entry.ts`(零 import、`tests/WS-FND-35-client-entry.test.ts` 有断言);
         键位表在 `net/action_binding.ts`。本文件只做**装配根**:把真会话注进端口。
         —— 把判定留在不可测的入口里,正是本仓反复记的"改坏了没人知道"。 */
-  const actionEntry = new ActionEntry(sessionPorts(() => session));
+  const actionEntry = new ActionEntry(sessionPorts(() => session), () => ({ mainlineStep: mainlineView?.step, isTool: toolFlagOf }));
   const actionBinding = createActionBinding({
     entry: actionEntry,
     inputs: {
