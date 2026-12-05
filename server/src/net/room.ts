@@ -131,7 +131,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lookupActionHandler } from './actions/action_table.ts';
 import { tameOwnerOf } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
-import { knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcTalkQuestCodesOf, restoreNpcTalkQuests } from './actions/npc_talk.ts';
+import { knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, type NpcStoryMarks } from './actions/npc_talk.ts';
 /* ★ WS-FND-131:世界换代时**顺带**给玩家睡眠登记换代(唯一的换代点在
    `dispatchAction` 的 RESET_WORLD 成功那一刻,见那里的注释)。
    ⚠️ 不引入运行时环:`actions/sleep.ts` 只 `import type` 本文件的类型(擦除)。 */
@@ -5227,6 +5227,24 @@ export class RoomRuntime {
   npcQuestsOf(userId: string): Record<string, QuestStatus> | null {
     if (!this.members.has(userId)) return null;
     return npcQuestStatesOf(this.id, userId, activeNpcs());
+  }
+
+  /**
+   * ★ WS-FND-391(L6 / G48):这个玩家头顶标记的**新差事**半边(`a` 可接 / `d` relay 收话人待送信 / `n` 已接 deliver·show 的需求对),
+   * 给运输层下发 `{t:'npcStory'}` 用。与上面的 `npcQuestsOf` 并列、互不牵连:旧读口只认带 `quest` 字段的 18 位旧居民(键集合与码值被
+   * WS-FND-284 钉着),新居民没有 `quest` 字段、客户端也不持有差事表,所以另开一个读口,旧读口一个字符不动。
+   * 为什么不放进 NPC 帧:同 `npcQuestsOf`——NPC 帧不收 userId、一帧对所有连接字节相同,进帧要升冻结的 `NPC_WIRE_VERSION`。
+   * - 不在成员表里 ⇒ `null`(不给外人看别人的差事);
+   * - 差事账「入场没读回来」(`questUnread`)的那一局 ⇒ `null`:如实「读不了」,不替账本编造。旧读口在那一局仍报 `available`
+   *   (WS-FND-309 / 430 钉着,不动),旧居民的叹号因此照亮、搭话被入口闸拒;新读口若照抄,16 位新居民会在这一局里按「可接」视角多亮、
+   *   按 E 又全被闸拒,比旧居民更糟。读回成功(标记清除)后下一次读就是非 `null`,运输层的首帧因此自然补发(客户端这段时间只是晚亮,不会错亮);
+   * - 差事表空(默认 / 设计图世界)⇒ `null`(由 `npcStoryMarksOf` 判),运输层一帧不发,下行字节与改前相同;
+   * - 名册取 `activeNpcs()`(与 `npcFrame()` 同一份);只读,不写账本、不碰背包。
+   */
+  npcStoryOf(userId: string): NpcStoryMarks | null {
+    if (!this.members.has(userId)) return null;
+    if (this.questUnread.has(userId)) return null;
+    return npcStoryMarksOf(this.id, userId, activeNpcs());
   }
 
   /**

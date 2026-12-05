@@ -510,7 +510,7 @@ export function missingStoryItemIds(): number[];           // 对应 defs.ts 的
 1. 【读码】头顶标记由客户端 `staticQuestOffer`(`npc_quest_progress.ts:118-140`)读 `npc.quest`(线格式里的那一槽)加 `progress.get(npc.id)` 算出。
 2. 【推断】后果:新居民没有 wire quest ⇒ **头顶永远没有标记**;旧居民的旧差事交完之后标记熄灭,即使他名下还有新差事也不会再亮。
 3. 【推断】第一波的补偿:玩家靠名牌与台词找人,所以每条差事的第三句(道谢句)必须带下一站线索(居民名 + 方位词);落地车道的台词判据要钉这一点。
-4. 【推断】第二期做法:服务端按 `currentQuestOf` 算出每位居民的「亮感叹号 / 亮问号」,放进 `npcQuests` JSON 帧的新字段(该帧不在冻结层);客户端 `npc_quest_progress.ts` 读新字段。要碰 `stage/**` ⇒ **等 g37visual 合入后再开**(§9 车道 L6)。
+4. 【推断】第二期做法:服务端按 `currentQuestOf` 算出每位居民的「亮感叹号 / 亮问号」,放进 `npcQuests` JSON 帧的新字段(该帧不在冻结层);客户端 `npc_quest_progress.ts` 读新字段。要碰 `stage/**` ⇒ **等 g37visual 合入后再开**(§9 车道 L6)。(后补 2026-12-05:L6 已合入,**实际没有走「`npcQuests` 帧新字段」这条路**,而是另开 `{t:'npcStory'}` 帧——车道读码核出扩旧帧的做法会撞 `WS-FND-284` / `311` / `235` 的字面钉(`t: 'npcQuests'` 恰 1 次、`sendJson(c, { t: 'npcQuests', s });`、回调签名、连接初值字面等),见 `GAME-VISION.md` §5.4「故事 L6 合入」条)
 5. 【没验到】`deliver / show` 的「?」需要背包件数,服务端注释写明不在 200ms 门里重算背包(`TALK` 的 `npcQuestStatesOf` 头注释),所以第二期那一类标记要么保持客户端算、要么只让 `relay / report` 走服务端字段;待裁见 §10。
 
 ---
@@ -670,7 +670,7 @@ export function missingStoryItemIds(): number[];           // 对应 defs.ts 的
 | L3 | 搭话结算接线(`npc_talk.ts`) | 360-369 | L1、L2 | 无独占冲突,但见 L3 备注 | L1、L2 合入后 |
 | L4 | 65 条差事数据与 195 句台词 | 370-379 | L1、L2 | 无 | L1、L2 合入后,可与 L3 并行 |
 | L5 | 激活 + 账本上限 + 三处旧判据期望 | 380-389 | L1~L4 | `index.ts`、`db/**`(g35save) | **等 g35save 合入后再开**(后补:g35save 已于 `286c91e` 合入,L5 已于 2026-12-05 落地,实际用了 380 / 381 两个编号,见 `GAME-VISION.md` §5.4「故事 L5 合入」条) |
-| L6 | 头顶感叹号 / 问号(第二期) | 390-399 | L2、L5 | `net/room.ts`(g35save)、`stage/**`(g37visual) | **等 g35save 与 g37visual 都合入后再开** |
+| L6 | 头顶感叹号 / 问号(第二期) | 390-399 | L2、L5 | `net/room.ts`(g35save)、`stage/**`(g37visual) | **等 g35save 与 g37visual 都合入后再开**(后补:两者与 L5 都已合入,L6 已于 2026-12-05 合入,见 `GAME-VISION.md` §5.4「故事 L6 合入」条) |
 | L7 | 章末须打倒 Boss(第二期,条件) | 400-409 | L5 | `quests/**`、`db/**`(g35save) | **等 g35save 合入后再开**,且须待裁 3 选中 |
 | L8 | 世界形态多样化(第二期,条件,先走 CR) | 410-419 | CR 批准 | `world/archive.ts`(g35save) | 待裁 3 + CR 批准后 |
 
@@ -711,9 +711,9 @@ export function missingStoryItemIds(): number[];           // 对应 defs.ts 的
 
 **L6 头顶感叹号 / 问号(`WS-FND-390..399`)**
 - 独占:`tests/WS-FND-390-story-marks.test.ts`;要改的文件分属三处:`server/src/net/actions/npc_talk.ts`(`npcQuestStatesOf` 按 `currentQuestOf` 多出一个「亮什么」读口)、`server/src/net/room.ts`(`npcQuests` JSON 帧拼装,g35save)、`client/src/stage/npc_quest_progress.ts`(读新字段,g37visual)。
-- 做什么:`npcQuests` 帧(`{t:'npcQuests', s:{居民id:1|2}}`,不在冻结层,读码)新增一个**可选**字段,只对新居民与「有新差事待出牌的旧居民」亮;旧字段 `s` 的键集合与值码不变,所以 `WS-FND-284` 的 `ALL18` 不动(推断)。
-- 判据:390-1 旧帧字节不变(不带新字段时);390-2 新居民有差事待接时亮感叹号;390-3 `relay` 的收信人在账本 `accepted` 时亮问号;390-4 旧居民旧差事交完、新差事待出牌时重新亮;390-5 客户端对名册外 id 照收(读码已知 `parseNpcQuestsFrame` 不拒,见 findings 71 节)。
-- 冲突点:**`net/room.ts`(g35save)与 `stage/**`(g37visual)都要碰 ⇒ 等 g35save 与 g37visual 都合入后再开**。【没验到】`WS-FND-284` 里是否有「整帧 JSON 逐字节」的断言(我只核了键集合与计数);L6 开工第一步先读 284 全文。
+- 做什么:`npcQuests` 帧(`{t:'npcQuests', s:{居民id:1|2}}`,不在冻结层,读码)新增一个**可选**字段,只对新居民与「有新差事待出牌的旧居民」亮;旧字段 `s` 的键集合与值码不变,所以 `WS-FND-284` 的 `ALL18` 不动(推断)。(后补:**这条「新字段进旧帧」的做法没有采用**,旧帧 `s` 的键集合与值码、`npcQuestStatesOf` 的 18 键都没动,新数据走独立帧 `{t:'npcStory', s:{a?, d?, n?}}`,见 `GAME-VISION.md` §5.4「故事 L6 合入」条)
+- 判据:390-1 旧帧字节不变(不带新字段时);390-2 新居民有差事待接时亮感叹号;390-3 `relay` 的收信人在账本 `accepted` 时亮问号;390-4 旧居民旧差事交完、新差事待出牌时重新亮;390-5 客户端对名册外 id 照收(读码已知 `parseNpcQuestsFrame` 不拒,见 findings 71 节)。(后补:实际判据编号与上面不同,以 `WS-FND-390` ~ `399` 十个套件为准:390 读口、391 房间读口、392 运输层、393 旧帧不变、394 解帧、395 折叠、396 note 显示、397 客户端会话、398 接线源码钉、399 真进程端到端;「对名册外 id 照收」这一条没有单独判据:`parseNpcStoryFrame` 对线上给的任意非空 id 照收,`394-5` 钉的是 `constructor` / `toString` 不撞原型)
+- 冲突点:**`net/room.ts`(g35save)与 `stage/**`(g37visual)都要碰 ⇒ 等 g35save 与 g37visual 都合入后再开**。【没验到】`WS-FND-284` 里是否有「整帧 JSON 逐字节」的断言(我只核了键集合与计数);L6 开工第一步先读 284 全文。(后补:L6 已读;284 里没有帧逐字节断言,但有一批源码字面钉——`t: 'npcQuests'` 恰 1 次、`sendJson(c, { t: 'npcQuests', s });`、`pushNpcQuests(c);` 恰 3 次、连接初值 `npcSeen: null,` 字面、`onNpcQuests` 回调签名、`main.ts` 注入句等,车道读码;新代码因此全部只追加在这些字面之后、不夹进它们之间,`WS-FND-398` 把「放在哪」也钉住)
 - 取舍(推断):`deliver / show` 的问号需要背包件数,服务端不在 200ms 门里重算背包,所以只让 `relay / report` 走服务端字段,`deliver / show` 的问号仍由客户端用背包算;这一条见 §10.5 待裁 3 的选项。
 
 **L7 章末须打倒 Boss(`WS-FND-400..409`,条件)**
@@ -733,12 +733,12 @@ export function missingStoryItemIds(): number[];           // 对应 defs.ts 的
 | 在跑车道 | 独占文件 | 第一波(L1~L4)是否碰 | 哪条车道碰、碰哪 | 处理 |
 | :--- | :--- | :-: | :--- | :--- |
 | g35save | `index.ts` | 否 | L5:`index.ts:523` 一行(并集名册) | 等其合入后再开 L5 |
-| g35save | `net/room.ts` | 否 | L6:`npcQuests` 帧拼装 | 等其合入后再开 L6;`npcFrame()`(`room.ts:7032`)零 diff |
+| g35save | `net/room.ts` | 否 | L6:`npcQuests` 帧拼装 | 等其合入后再开 L6;`npcFrame()`(`room.ts:7032`)零 diff(后补:g35save 已合入、L6 已落地;`npcFrame()` 与 `npcQuestsOf` 没动,L6 在 `room.ts` 只加了 `npcStoryOf` 读口) |
 | g35save | `quests/**` | 否 | L7:订阅 Boss 见证 | 等其合入后再开 L7;本稿所有章都不碰 `mainline.ts`(§4.1) |
 | g35save | `db/**` | 否 | L5:`repo.ts:2036` 常量;L7:`$qp` 新键 | 等其合入后再开 |
 | g35save | `world/archive.ts` | 否 | L8:旧块与新地形接缝 | 等其合入后再开 |
 | g37visual | `boot.ts` | 否 | 无(新居民立牌靠 `characterAtlasId` 稳定取图,零改动,读码 `boot.ts:521-535`) | 零 diff |
-| g37visual | `stage/**` | 否 | L6:`npc_quest_progress.ts` | 等其合入后再开 L6 |
+| g37visual | `stage/**` | 否 | L6:`npc_quest_progress.ts` | 等其合入后再开 L6(后补:g37visual 已合入、L6 已落地,只在 `npc_quest_progress.ts` 尾部追加纯函数) |
 | g37visual | `ui/**` | 否 | L3 备注:`npc_panel.ts:206` 对无 `needItemId` 回执的容忍度【没验到】 | 先读;不容忍就服务端补合法占位,不动 `ui/**` |
 | g37visual | `action_entry.ts`、`main.ts` | 否 | 无;`AGENTS.md` 禁止往 `main.ts` 指定的两段加东西 | 零 diff |
 | g40 | 只读调查 | 否 | 无写冲突;结论可能影响 §10 | 开 L8 前读结论 |

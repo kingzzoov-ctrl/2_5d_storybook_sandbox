@@ -63,6 +63,7 @@ import {
 /* ★ WS-FND-269:悬赏的头顶标识折叠(纯函数在 `stage/`):静态差事与悬赏事实的四个字段每位居民都写一遍。 */
 import { foldNpcFacts, type BountyNpcFacts } from '../stage/bounty_marks.ts';
 import { staticQuestOffer, type StaticQuestOffer } from '../stage/npc_quest_progress.ts';
+import { storyQuestOffer } from '../stage/npc_quest_progress.ts';
 /* ★ WS-FND-228(G13):地面掉落物的立牌计划(纯函数在 `stage/`)。 */
 import { planGroundSprites, type GroundItemWire } from '../stage/ground_items.ts';
 /* ★ WS-FND-231(G10 第三刀):Boss 的立牌计划(纯函数在 `stage/`)。 */
@@ -383,6 +384,8 @@ export interface BootHandle {
   setBountyFactsSource: (fn: (npcId: string) => BountyNpcFacts | undefined) => void;
   /** ★ WS-FND-284:固定差事对头顶标识的贡献(叹号 / 问号)的注入口(`main.ts` 调;逐帧逐居民被问一次,实现要 O(1))。不注入 = 帧未到的口径(有差事就按可接)。 */
   setNpcQuestOfferSource: (fn: (n: NpcWireDef) => StaticQuestOffer) => void;
+  /** ★ WS-FND-397(L6 / G48):新居民(没有 `quest` 字段)头顶叹号 / 问号的事实源,由 `main.ts` 注入;与上面那个互不牵连,逐帧逐居民读一次、「或」进 `npcFacts`。 */
+  setNpcStoryOfferSource: (fn: (n: NpcWireDef) => StaticQuestOffer) => void;
   /**
    * ★ WS-FND-228(G13):地面掉落物表(服务端 `{t:'ground'}` 帧,整表替换)——
    * 画成地上的立牌;空数组 = 地上没东西了(立牌全摘)。
@@ -601,6 +604,11 @@ export function npcHintLine(npc: NpcWireDef | null): string {
  * 认为它该听到的那句不同」,两者都不报错。
  *
  * 缺 `line`(老服务端 / 别的动作的回执)⇒ 空串,调用方不写这一行。
+ *
+ * ★ WS-FND-396(L6 / G49):回执里有非空白的 `note`(服务端原文,如谢礼放不下时的「背包装不下谢礼,先腾点地方再来交」)⇒ 作前缀 `【note】`。
+ * 为什么是前缀:飘字条两行封顶(`S_TEXT_CAP`)、新差事台词常有 40 字以上,note 放在台词后面会被裁掉,而它是玩家知道「为什么没交成」的唯一线索。
+ * 限定:本函数不收动作名,「只对 NPC_TALK」由唯一的调用点保证(`main.ts` 里在 `r.action === 'NPC_TALK' && r.ok` 之内);
+ * `line` 为空仍先返回空串(note 不能让它变成非空)。客户端只拼服务端原文、不造文案;`action_entry.ts#describeEntryReceipt` 写了同样的片段(两处各写一遍,漂移靠 WS-FND-396 对拍)。
  */
 export function npcTalkTextOf(effect: Record<string, unknown> | undefined | null): string {
   if (effect === undefined || effect === null) return '';
@@ -608,7 +616,9 @@ export function npcTalkTextOf(effect: Record<string, unknown> | undefined | null
   if (typeof line !== 'string' || line.length === 0) return '';
   const who = effect.npc;
   const name = typeof who === 'string' && who.length > 0 ? who : 'NPC';
-  return `${name}:${line}`;
+  const note = effect.note;
+  const lead = typeof note === 'string' && note.trim() !== '' ? `【${note.trim()}】` : '';
+  return `${lead}${name}:${line}`;
 }
 
 /** 立牌跟块的**表结构**计划(见上面「一个刻意的不对称」)。 */
@@ -3100,6 +3110,8 @@ export function boot(container: HTMLElement): BootHandle {
   let bountyFactsFor: (npcId: string) => BountyNpcFacts | undefined = () => undefined;
   /** ★ WS-FND-284:固定差事对头顶标识的贡献(叹号 / 问号)的来源(`main.ts` 经 handle 注入)。缺省 = 「帧未到」的口径:有差事就按可接,即修前的行为。 */
   let npcQuestOfferFor: (n: NpcWireDef) => StaticQuestOffer = (n) => staticQuestOffer(null, n, () => 0);
+  /** ★ WS-FND-397(L6 / G48):新居民(没有 `quest` 字段)的叹号 / 问号事实源(`main.ts` 经 handle 注入)。缺省 = 帧未到口径:**不亮**(与上面那个旧默认故意相反:新居民没有 `quest` 字段、客户端也没有差事表,没有依据就不亮,硬亮是假标记)。 */
+  let npcStoryOfferFor: (n: NpcWireDef) => StaticQuestOffer = (n) => storyQuestOffer(null, n.id, () => 0);
   /** 标识中心比头顶(名牌锚点)再高出多少(世界单位):给名牌那一行留出位置。 */
   const NPC_MARK_LIFT = 1.45;
   /** 本帧收尾:NPC 的脚底阴影与头顶标识,再让三个层各自提交。 */
@@ -3132,6 +3144,11 @@ export function boot(container: HTMLElement): BootHandle {
       const questOffer = npcQuestOfferFor(n);
       foldNpcFacts(npcFacts, questOffer.canAccept, bountyFactsFor(n.id));
       if (questOffer.canTurnIn) npcFacts.canTurnIn = true;
+      /* ★ WS-FND-397(L6 / G48):新居民(没有 `quest` 字段)的叹号 / 问号并进来,只置 true、不覆盖:旧路与悬赏已经把四个字段写过一遍,
+         这里不会把上一位居民的标记带到下一位头上。优先级仍由 `pickNpcMark` 裁决(问号 > 叹号 > 卷轴 > 锁)。 */
+      const storyOffer = npcStoryOfferFor(n);
+      if (storyOffer.canAccept) npcFacts.canAccept = true;
+      if (storyOffer.canTurnIn) npcFacts.canTurnIn = true;
       const lift = sp.scale.y * NAMEPLATE_HEAD_RATIO + NPC_MARK_LIFT;
       markLayer?.add(pickNpcMark(npcFacts), sp.position.x + cam[4] * lift, sp.position.y + cam[5] * lift, gz + cam[6] * lift, i * 1.7);
     }
@@ -3503,6 +3520,7 @@ export function boot(container: HTMLElement): BootHandle {
     setBountyFactsSource: (fn) => { bountyFactsFor = fn; },
     /* ★ WS-FND-284:固定差事叹号 / 问号的事实源入口(`main.ts` 调它)。 */
     setNpcQuestOfferSource: (fn) => { npcQuestOfferFor = fn; },
+    setNpcStoryOfferSource: (fn) => { npcStoryOfferFor = fn; },
     /* ★ WS-FND-228:地面掉落物表的入口(`main.ts` 的 `onGround` 调它)。 */
     setGroundItems: (items) => { setGroundItems(items); },
     /* ★ WS-FND-231:Boss 站位表的入口(`main.ts` 的 `onBossAt` 调它)。 */

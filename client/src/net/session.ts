@@ -48,6 +48,7 @@ import { parseGroundFrame, type GroundItemWire } from '../stage/ground_items.ts'
 /* ★ WS-FND-231:Boss 站位下行帧的解码(纯函数在 `stage/`,有判据)。 */
 import { parseBossFrame, type BossPlaceWire } from '../stage/boss_places.ts';
 import { parseNpcQuestsFrame, type NpcQuestProgress } from '../stage/npc_quest_progress.ts';
+import { parseNpcStoryFrame, type NpcStoryProgress } from '../stage/npc_quest_progress.ts';
 /* ★ WS-FND-311(G27):主线进度下行帧的解码(纯函数在 `net/mainline_feedback.ts`,有判据)。 */
 import { parseMainlineFrame, type MainlineWire } from './mainline_feedback.ts';
 /* ★ WS-FND-235:攻击回执下行帧的解码(纯函数在 `net/attack_feedback.ts`,有判据)。 */
@@ -197,6 +198,12 @@ interface NpcQuestsFrame {
   s: unknown;
 }
 
+/** 新居民头顶标记的逐玩家下行(服务端 `t:'npcStory'`,WS-FND-392):`s` 的形状由 `parseNpcStoryFrame` 校验,这里只声明判别式。 */
+interface NpcStoryFrame {
+  t: 'npcStory';
+  s: unknown;
+}
+
 /** 主线进度下行(服务端 `t:'mainline'`,WS-FND-311):`s` 的形状由 `parseMainlineFrame` 校验,这里只声明判别式。 */
 interface MainlineFrame {
   t: 'mainline';
@@ -223,7 +230,7 @@ interface ClockFrame {
 }
 
 /** 下行**文本**报文的几种形态 —— `t` 是判别式(修前只认前两种;现在还有背包、地面物品、Boss 站位、攻击回执、提示与世界钟点)。 */
-type DownlinkText = WelcomeFrame | ActionResultFrame | RejectFrame | InventoryFrame | GroundFrame | BossAtFrame | NpcQuestsFrame | MainlineFrame | AttackResultFrame | NoticeFrame | ClockFrame;
+type DownlinkText = WelcomeFrame | ActionResultFrame | RejectFrame | InventoryFrame | GroundFrame | BossAtFrame | NpcQuestsFrame | MainlineFrame | AttackResultFrame | NoticeFrame | ClockFrame | NpcStoryFrame;
 
 /** 背包下行(服务端 `t:'inventory'`):物品 id → 件数,加总件数容量。内容变了才会发。 */
 export interface InventoryFrame {
@@ -329,6 +336,13 @@ export interface SessionEvents {
    * 或还没握手完成时这条帧不会来 ⇒ 上层保持「有差事就亮叹号」。
    */
   onNpcQuests?: (progress: NpcQuestProgress) => void;
+  /**
+   * ★ WS-FND-397(L6 / G48):新居民头顶标记到了(`{t:'npcStory'}`;表非空的世界握手后第一帧一定有,哪怕三组全空;之后内容变了才来)。
+   * 整表替换,不合并。与上面的 `onNpcQuests` 是**两条互不牵连的通道**:旧回调的签名 / 分支 / 计数一个字符不动(WS-FND-284 钉着),
+   * 新数据走这个独立回调。坏帧(任何一格形状不对)不进这里(走 `onDrop` + `lastNpcStoryError`),旧标记保持原样。
+   * 默认 / 设计图世界(差事表空)与差事账读失败的那一局服务端不发这条帧 ⇒ 上层保持「新居民不亮」。
+   */
+  onNpcStory?: (progress: NpcStoryProgress) => void;
   /**
    * ★ WS-FND-311(G27):主线进度视图到了(`{t:'mainline'}`;握手后第一帧一定有,之后内容变了才来)。
    * 整份替换,不合并。坏帧(`step` / `stepId` / `done` / `progress` 任一项类型或范围不对)不进这里
@@ -482,6 +496,10 @@ export interface SessionHandle {
   readonly npcQuestsFrames: number;
   /** ★ WS-FND-284:最近一次居民差事进度帧解码失败的原因(`null` = 没失败过 / 后来又收到了好帧)。 */
   readonly lastNpcQuestsError: string | null;
+  /** ★ WS-FND-397:已落地的**新居民头顶标记帧**数(`{t:'npcStory'}`;单调;坏帧不计)。 */
+  readonly npcStoryFrames: number;
+  /** ★ WS-FND-397:最近一次新居民头顶标记帧解码失败的原因(`null` = 没失败过 / 后来又收到了好帧)。 */
+  readonly lastNpcStoryError: string | null;
   /** ★ WS-FND-311:已落地的**主线进度帧**数(`{t:'mainline'}`;单调;坏帧不计)。 */
   readonly mainlineFrames: number;
   /** ★ WS-FND-311:最近一次主线进度帧解码失败的原因(`null` = 没失败过 / 后来又收到了好帧)。 */
@@ -873,6 +891,9 @@ export function createSession(opts: SessionOptions): SessionHandle {
   /* ★ WS-FND-284:居民差事进度通道的两个读数(见 `SessionHandle.npcQuestsFrames` / `lastNpcQuestsError`)。 */
   let npcQuestsFrames = 0;
   let lastNpcQuestsError: string | null = null;
+  /* ★ WS-FND-397:新居民头顶标记通道的两个读数(见 `SessionHandle.npcStoryFrames` / `lastNpcStoryError`)。 */
+  let npcStoryFrames = 0;
+  let lastNpcStoryError: string | null = null;
   /* ★ WS-FND-311:主线进度通道的两个读数(见 `SessionHandle.mainlineFrames` / `lastMainlineError`)。 */
   let mainlineFrames = 0;
   let lastMainlineError: string | null = null;
@@ -989,6 +1010,22 @@ export function createSession(opts: SessionOptions): SessionHandle {
     lastNpcQuestsError = null;
     npcQuestsFrames += 1;
     opts.events.onNpcQuests?.(progress);
+  };
+
+  /**
+   * ★ WS-FND-397(L6 / G48):落一帧**新居民头顶标记**(整表替换)。与上面的居民差事进度帧同纪律、但是另一条互不牵连的通道:
+   * 好帧 ⇒ 计数 + `onNpcStory`;坏帧(任何一格形状不对、`s` 不是对象)⇒ `lastNpcStoryError` + `onDrop`,**不抛**、不动旧标记、不把连接判死。
+   */
+  const applyNpcStoryFrame = (raw: unknown): void => {
+    const progress = parseNpcStoryFrame(raw);
+    if (progress === null) {
+      lastNpcStoryError = '居民故事标记帧形状不对(整帧丢弃,旧标记保持原样)';
+      opts.events.onDrop?.(`居民故事帧解码失败:${lastNpcStoryError}`);
+      return;
+    }
+    lastNpcStoryError = null;
+    npcStoryFrames += 1;
+    opts.events.onNpcStory?.(progress);
   };
 
   /**
@@ -1310,6 +1347,10 @@ export function createSession(opts: SessionOptions): SessionHandle {
             applyNoticeFrame(w);
           } else if (w.t === 'clock') {
             applyClockFrame(w);
+          } else if (w.t === 'npcStory') {
+            /* ★ WS-FND-397:新居民头顶标记帧。必须排在链尾 `else` 之前,否则新服务端的帧会落进 `onDrop` 的「未知文本报文」;
+               与 `npcQuests` 分支并列、互不牵连(那一支一字不动)。 */
+            applyNpcStoryFrame(w);
           } else if (w.t === 'reject') {
             /* ★ WS-FND-134(P1):**服务端拒绝报文**。三处同时暴露(状态 / 字段 /
                回调)—— 任一处单独存在时,"为什么被拒"都可能在现场丢失
@@ -1434,6 +1475,9 @@ export function createSession(opts: SessionOptions): SessionHandle {
     get lastBossError() { return lastBossError; },
     get npcQuestsFrames() { return npcQuestsFrames; },
     get lastNpcQuestsError() { return lastNpcQuestsError; },
+    /* ★ WS-FND-397:新居民头顶标记通道的两个读数(只数好帧)。 */
+    get npcStoryFrames() { return npcStoryFrames; },
+    get lastNpcStoryError() { return lastNpcStoryError; },
     /* ★ WS-FND-311:主线进度通道的两个读数(只数好帧)。 */
     get mainlineFrames() { return mainlineFrames; },
     get lastMainlineError() { return lastMainlineError; },

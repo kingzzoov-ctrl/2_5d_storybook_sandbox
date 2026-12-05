@@ -601,6 +601,8 @@ export type WsConn = {
   npcQuestsSig: string;
   /** ★ WS-FND-311(G27):上次下发的主线进度指纹;握手时是空串 ⇒ 首帧必发(第 1 步的新玩家也发),之后只在内容变了才发。 */
   mainlineSig: string;
+  /** ★ WS-FND-392(L6 / G48):上次下发的「新居民故事标记」指纹(整个 `s` 的 JSON,a / d / n 全进指纹);握手时是空串 ⇒ 表非空的世界首帧必发,哪怕三组全空(客户端靠它把断线前的旧标记整表清掉)。 */
+  npcStorySig: string;
   /** 最近一次发给这个连接的 NPC 帧(字节);更新帧只在内容变了才发(WS-FND-222)。 */
   npcSeen: Uint8Array | null;
   /**
@@ -797,6 +799,15 @@ export type WsRoomLike = {
   groundItemsOf?(userId: string): { itemId: number; count: number; x: number; y: number }[] | null;
   /** ★ WS-FND-284(G19-⑨):某玩家对每位带固定差事的居民的差事状态(可选)—— 见 `RoomRuntime.npcQuestsOf`;缺它就不下发 `{t:'npcQuests'}`(客户端保持「有差事就亮叹号」)。 */
   npcQuestsOf?(userId: string): Record<string, 'available' | 'accepted' | 'completed'> | null;
+  /**
+   * ★ WS-FND-392(L6 / G48):某玩家头顶标记的「新差事」半边(可选)—— 见 `RoomRuntime.npcStoryOf`;缺它 / 返回 `null` 就不下发 `{t:'npcStory'}`
+   * (默认 / 设计图世界的差事表为空、差事账读失败的那一局都是 `null`)。结构类型内联在这里:`ws_server` 不 import `npc/`(311 钉着不新增这类边)。
+   */
+  npcStoryOf?(userId: string): {
+    readonly a: readonly string[];
+    readonly d: readonly string[];
+    readonly n: Readonly<Record<string, readonly [number, number]>>;
+  } | null;
   /**
    * ★ WS-FND-311(G27):某玩家的主线进度视图(可选)—— 见 `RoomRuntime.mainlineOf`;缺它(或返回 `null`)就不下发 `{t:'mainline'}`,
    * 客户端 HUD 不画主线那一行。
@@ -1759,6 +1770,43 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     return true;
   };
 
+  /* ★ WS-FND-392(L6 / G48):新居民的头顶标记(叹号 / 问号)的**逐玩家**下行 —— 另开一种帧,不碰上面那条旧帧的任何一个字符:
+   * 旧帧的 `s` 只认 18 位旧居民、码值只有 1 / 2(客户端 `parseNpcQuestsFrame` 见到陌生码值会整帧作废,所有居民的标记一起退回修前),
+   * 新居民没有 `quest` 字段、客户端也不持有差事表,「可接 / 待交」只能由服务端给,所以新数据不能塞进旧帧。
+   * 形状:`{t:'npcStory', s:{a?, d?, n?}}`,**稀疏**:三组「空则缺席」。
+   *   a  有新差事可接的居民 id(叹号)
+   *   d  relay 收话人 id(问号;服务端是这一类的唯一真值,relay 没有需求物)
+   *   n  已接的 deliver / show:`{居民id:[物品id,件数]}`(客户端拿自己的背包比,够了才亮问号 ⇒ 背包变了问号同帧跟着变,服务端不为此读背包)
+   * 指纹 = 整个 `s` 的 JSON(a / d / n 全进指纹:只对其中一组取串,另两组变了就永远不重发)。
+   * 握手时指纹是空串 ⇒ 表非空的世界首帧必发,哪怕三组全空(23 字节)—— 客户端靠它把断线前的旧标记整表清掉;
+   * 读口缺席 / 返回 `null` / 抛错 ⇒ 一帧都不发:差事表空的世界(默认 / 设计图)与差事账读失败的那一局都是 `null`,所以那些连接的下行字节与改前相同。
+   * 推送点与背包同三处(握手、动作回执后、200ms 门),每处都紧跟在主线帧之后(不插进旧帧之间的相邻顺序)。 */
+  const pushNpcStory = (c: WsConn): boolean => {
+    const read = opts.room.npcStoryOf;
+    if (typeof read !== 'function' || c.userId === null) return false;
+    let marks: ReturnType<NonNullable<WsRoomLike['npcStoryOf']>>;
+    try {
+      marks = read.call(opts.room, c.userId);
+    } catch (e) {
+      log('action', `npcStoryOf 抛错(本次不下发居民故事标记):${(e as Error).message}`);
+      return false;
+    }
+    if (marks === null) return false;
+    const s: {
+      a?: readonly string[];
+      d?: readonly string[];
+      n?: Readonly<Record<string, readonly [number, number]>>;
+    } = {};
+    if (marks.a.length > 0) s.a = marks.a;
+    if (marks.d.length > 0) s.d = marks.d;
+    if (Object.keys(marks.n).length > 0) s.n = marks.n;
+    const sig = JSON.stringify(s);
+    if (sig === c.npcStorySig) return false;
+    c.npcStorySig = sig;
+    sendJson(c, { t: 'npcStory', s });
+    return true;
+  };
+
   /* ★ WS-FND-311(G27):主线进度的**逐玩家**下行 —— 服务端状态机(`quests/mainline_wiring.ts`)一直在记账,
    * 但此前没有任何帧把「现在到第几步」送到客户端,`client/src/ui/mainline_hud.ts` 因此没有数据可画。
    * 形状:`{t:'mainline', s:{step, stepId, done, progress}}`,四个字段与 `MainlineView` 逐字一致:
@@ -1890,7 +1938,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       /* ★ WS-FND-161:握手成功才进广播集(`onHello` 置 true);背压计数从 0 起。 */
       /* ★ WS-FND-161:握手成功才进广播集(`onHello` 置 true);背压计数从 0 起。
          ★ WS-FND-182:地形基线与待发队列也从空起 ⇒ 握手后是**全量**地形。 */
-      inRoom: false, writeStalls: 0, terrainKnown: {}, terrainPending: [], inventorySig: '', groundSig: '[]', bossSig: '[]', mainlineSig: '', npcQuestsSig: '', npcSeen: null,
+      inRoom: false, writeStalls: 0, terrainKnown: {}, terrainPending: [], inventorySig: '', groundSig: '[]', bossSig: '[]', mainlineSig: '', npcQuestsSig: '', npcSeen: null, npcStorySig: '',
     };
     conns.add(conn);
     log('conn', `upgrade ok,conns=${conns.size}${conn.urlUserId ? `,urlUserId=${conn.urlUserId}` : ''}`);
@@ -2241,6 +2289,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     pushInventory(c);
     pushNpcQuests(c);
     pushMainline(c);
+    pushNpcStory(c);
     pushGround(c);
     pushBoss(c);
     /* ★ WS-FND-254:世界钟点也在握手时推一次 ⇒ 重连后的第一帧天色立刻对(不必等下一个 200ms 时间门)。 */
@@ -2366,6 +2415,7 @@ function onAction(c: WsConn, msg: { action?: unknown }): void {
   pushInventory(c);
   pushNpcQuests(c);
   pushMainline(c);
+  pushNpcStory(c);
   pushGround(c);
   pushBoss(c);
   try {
@@ -2521,6 +2571,7 @@ function onMove(c: WsConn, msg: {
         pushInventory(c);
         pushNpcQuests(c);
         pushMainline(c);
+        pushNpcStory(c);
         pushGround(c);
         pushBoss(c);
         pushNotice(c);

@@ -21,7 +21,7 @@
 | 「无物品」差事(`relay` / `report`) | 否 | 另开 `StoryQuest`,不扩 `NpcQuest` | `missingItemIds` 用 `ITEM_BY_ID.has` 校验 `needItemId`(`server/src/npc/defs.ts:207`),无物品差事塞不进旧形状 |
 | 加「章」、门 A / B / C | 否 | 章 = 差事前置图,完成态派生自 `$q`;不进 `mainline.ts`,不加第七步 | `MAINLINE_STEP_IDS` 六步(`mainline.ts:64`);`WS-FND-311` 逐字节钉 `progress=2/6` 的帧;主线账本是内存 Map(G30) |
 | 抬 `PLAYER_LEDGER_QUEST_MAX` 64 → 128 | 否(不属 shared) | 改 `REPO:2036` 常量 | 常量在 `server/src/db/`,属 g35save 的领地,走他们的合入流程,**不是冻结层 CR** |
-| 新居民头顶感叹号 / 问号 | 否 | 第二期放进 `npcQuests` JSON 帧的新可选字段 | 该帧是 `{t:'npcQuests', s:{居民id:1\|2}}` 的 JSON,不在冻结层;客户端 `parseNpcQuestsFrame` 对名册外 id 照收(findings 71 节) |
+| 新居民头顶感叹号 / 问号 | 否 | 第二期放进 `npcQuests` JSON 帧的新可选字段 | 该帧是 `{t:'npcQuests', s:{居民id:1\|2}}` 的 JSON,不在冻结层;客户端 `parseNpcQuestsFrame` 对名册外 id 照收(findings 71 节)(后补:L6 实际另开了 `{t:'npcStory'}` 帧、没有扩 `npcQuests`,见 `CONTENT-PLAN.md` §9.3 L6 的后补句;仍不在冻结层、没走 CR) |
 | 新增物品(「音」、凭证物) | 否 | 本稿**不新增任何物品**:「音」只是故事概念,进度由差事完成态推出 | 圣经 §10 第 2 条;`shared/constants/**` 的改动会漂内容指纹(CR-16 教训,`CHANGE_REQUESTS.md` 历史) |
 | 下行名册 19 → 35 条 | 否 | 无 | `NPC_MAX_PER_FRAME = 0xffff`(`delta.ts:1290`,我跑了 sed 读到字面值) |
 

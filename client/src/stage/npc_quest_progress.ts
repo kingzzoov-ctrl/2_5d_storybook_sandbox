@@ -123,3 +123,104 @@ export function staticQuestOffer(
   if (code === NPC_QUEST_COMPLETED) return OFFER_NONE;
   return have(q.needItemId) >= q.needCount ? OFFER_TURN_IN : OFFER_NONE;
 }
+
+/* ═══════════ ★ WS-FND-394 / 395(L6 / G48):新居民的头顶标记 —— `{t:'npcStory'}` 帧的解析与折叠 ═══════════
+ *
+ * 为什么另开一条帧、另写一套纯函数,而不是扩上面的 `npcQuests` / `staticQuestOffer`:
+ *   · 新居民在线格式里没有 `quest` 字段(NPC 帧冻结),`staticQuestOffer` 第一行 `npc.quest === undefined ⇒ 不亮` 就是他们头顶没有标记的直接成因;
+ *     客户端也不持有差事表,「有新差事可接 / 收话人手里有信」只能由服务端经帧告知;
+ *   · 旧帧 `s` 里塞陌生码值会让旧客户端 `parseNpcQuestsFrame` 整帧作废(所有居民的标记一起退回修前),同帧加键 / 回调加参数都撞 WS-FND-284 的字面钉。
+ * 形状(服务端 `ws_server.ts#pushNpcStory` 写、这里读,两端各一份,漂移靠 392 / 398 对拍):
+ *   `{t:'npcStory', s:{a?: string[], d?: string[], n?: {居民id: [物品id, 件数]}}}`,三个键「空则缺席」,每位居民至多在一组里。
+ *   a 有新差事可接 ⇒ 叹号;d relay 收话人手里有待送的信 ⇒ 问号;n 已接的 deliver / show 的需求对 ⇒ 客户端拿背包比,够了才亮问号。
+ */
+
+/** 解出来的新居民标记:用 Set / Map 而不是对象 —— 居民 id 是线上数据,`constructor` 之类的键不能撞到原型上(同 `NpcQuestProgress`)。 */
+export interface NpcStoryProgress {
+  /** 有新差事可接的居民 id(叹号)。 */
+  readonly accept: ReadonlySet<string>;
+  /** relay 收话人 id(问号;服务端是这一类的唯一真值,relay 没有需求物)。 */
+  readonly due: ReadonlySet<string>;
+  /** 已接的 deliver / show:居民 id → `[物品 id, 件数]`(够了才亮问号,背包是客户端自己手里那一份真值)。 */
+  readonly need: ReadonlyMap<string, readonly [number, number]>;
+}
+
+/** `a` / `d`:缺席 = 空;存在则必须是「非空字符串」的数组,否则 `null`(整帧作废由调用方处理)。 */
+function idSetOf(v: unknown): Set<string> | null {
+  if (v === undefined) return new Set();
+  if (!Array.isArray(v)) return null;
+  const out = new Set<string>();
+  for (const id of v as unknown[]) {
+    if (typeof id !== 'string' || id === '') return null;
+    out.add(id);
+  }
+  return out;
+}
+
+/**
+ * 解一帧 `{t:'npcStory', s:{…}}`。形状全对才收;**任何一格不对整帧作废**(返回 `null`,由调用方留痕、旧标记保持原样):
+ * 悄悄丢掉坏格 = 那位居民的标记凭空消失,而没有任何东西会红(与 `parseNpcQuestsFrame` 同纪律)。
+ * `s` 里别的键、帧上别的顶层键一律忽略(前向兼容,不是坏帧);`t` 不是 `'npcStory'`、`s` 不是对象(数组 / `null` / 标量)⇒ `null`。
+ * 空 `s` 是合法帧:三组皆空(服务端全空账本握手首帧 = 23 字节,客户端靠它把断线前的旧标记整表清掉)。
+ */
+export function parseNpcStoryFrame(raw: unknown): NpcStoryProgress | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const f = raw as { t?: unknown; s?: unknown };
+  if (f.t !== 'npcStory') return null;
+  const s = f.s;
+  if (typeof s !== 'object' || s === null || Array.isArray(s)) return null;
+  const body = s as { a?: unknown; d?: unknown; n?: unknown };
+  const accept = idSetOf(body.a);
+  const due = idSetOf(body.d);
+  if (accept === null || due === null) return null;
+  const need = new Map<string, readonly [number, number]>();
+  if (body.n !== undefined) {
+    const n = body.n;
+    if (typeof n !== 'object' || n === null || Array.isArray(n)) return null;
+    for (const [id, v] of Object.entries(n)) {
+      if (!Array.isArray(v) || v.length !== 2) return null;
+      const itemId: unknown = v[0];
+      const count: unknown = v[1];
+      if (typeof itemId !== 'number' || !Number.isInteger(itemId) || itemId <= 0) return null;
+      if (typeof count !== 'number' || !Number.isInteger(count) || count <= 0) return null;
+      need.set(id, [itemId, count]);
+    }
+  }
+  return { accept, due, need };
+}
+
+/**
+ * 这位居民的「新差事」对头顶标识的贡献(与 `staticQuestOffer` 同形:`canAccept` → 叹号、`canTurnIn` → 问号,所以 boot 只需把它「或」进 `npcFacts`)。
+ *
+ * | 帧里的位置             | 结果                                              |
+ * | :--------------------- | :------------------------------------------------ |
+ * | 帧未到(`null`)/ 不在任何组 | 不亮                                          |
+ * | `d`                    | 问号(不看背包)                                   |
+ * | `n` = [物品, 件数]     | `have(物品) >= 件数` 问号,否则不亮(边界含等号,与服务端交差门槛同口径) |
+ * | `a`                    | 叹号                                              |
+ *
+ * 与 `staticQuestOffer` **故意相反**的一点:帧未到时旧函数「有差事就按可接亮」(旧居民的 `quest` 在 NPC 帧里,有依据),
+ * 这里不亮 —— 新居民没有 `quest` 字段、客户端也没有差事表,帧未到时没有任何依据,硬亮就是假标记。
+ * `have` 只在查到 `need` 时才被调用;结果是三个共用的冻结对象(逐帧逐居民调用,不分配)。
+ */
+export function storyQuestOffer(
+  progress: NpcStoryProgress | null, npcId: string, have: (itemId: number) => number,
+): StaticQuestOffer {
+  if (progress === null) return OFFER_NONE;
+  if (progress.due.has(npcId)) return OFFER_TURN_IN;
+  const need = progress.need.get(npcId);
+  if (need !== undefined) return have(need[0]) >= need[1] ? OFFER_TURN_IN : OFFER_NONE;
+  return progress.accept.has(npcId) ? OFFER_ACCEPT : OFFER_NONE;
+}
+
+/**
+ * 新居民标记属于哪个玩家:同一个玩家(`owner === playerId`,都非 `null`)⇒ 原样留着(同一个对象),直到握手帧整表替换;
+ * 换了人 / 还没握手 / 从没收过帧 ⇒ `null`(不替新玩家说话)。裁决写成纯函数、挂在读的闭包上,而不是塞进 `main.ts#onWelcome` 体:
+ * 那一段被 WS-FND-294 / 305 摘进 `new Function` 执行,体内不许出现注入清单之外的标识符。
+ * `owner` 是收帧那一刻的 `playerId`(`welcome` 回的已认证 userId),`playerId` 是此刻的;两个都是 `null` 不能因为 `null === null` 就放行。
+ */
+export function storyProgressFor(
+  progress: NpcStoryProgress | null, owner: string | null, playerId: string | null,
+): NpcStoryProgress | null {
+  return progress !== null && owner !== null && playerId !== null && owner === playerId ? progress : null;
+}

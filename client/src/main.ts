@@ -99,6 +99,7 @@ import { createMainlineLine } from './ui/mainline_line.ts';
 import type { MainlineWire } from './net/mainline_feedback.ts';
 import { bountyFactsOf, bountyPollDue, bountyReceiptOf, issuerHintOf, type BountyRowView } from './stage/bounty_marks.ts';
 import { foldProgressOnWelcome, staticQuestOffer, type NpcQuestProgress } from './stage/npc_quest_progress.ts';
+import { storyProgressFor, storyQuestOffer, type NpcStoryProgress } from './stage/npc_quest_progress.ts';
 import { SUPPRESSED_GESTURES, suppressNativeGestures } from './ui/mobile_shell.ts';
 /* `UiPanel` 在本仓同时是**值**(词表)与**类型**(同名的 `type`)—— 一次 import 都拿得到。 */
 import { UiPanel } from './ui/state_machine.ts';
@@ -253,6 +254,12 @@ function main(): void {
      `null` = 还没收到过好帧(首次进房、握手到第一帧之间 / 重连后 welcome 里判定换了人 / 房间实现没有读口,例如测试桩;三种世界的 `RoomRuntime` 都有读口)⇒ 保持「有差事就亮叹号」。
      ★ WS-FND-294:**同一个玩家**断线 / 重连中不再变回 `null`(旧进度留到握手的 `npcQuests` 帧整表替换它),见 `onWelcome` 与 `onState` 的说明。 */
   let npcQuestProgress: NpcQuestProgress | null = null;
+  /* ★ WS-FND-397(L6 / G48):新居民头顶标记(`session.onNpcStory` → 这里 → boot 逐帧经 `setNpcStoryOfferSource` 折叠)。与上面那份是两条互不牵连的通道:
+     `null` = 还没收到过好帧(表空的世界 / 差事账读失败的那一局服务端不发这条帧)⇒ 新居民不亮(他们没有 `quest` 字段、客户端也没有差事表,没有依据就不亮)。
+     `npcStoryOwner` 是收帧那一刻的 `playerId`:同一玩家重连时 `playerId` 不变 ⇒ 旧标记留到握手首帧整表替换;换了人 ⇒ `storyProgressFor` 立刻判为失效。
+     重连裁决落在「读」的闭包上,不进 `onWelcome` 体(那一段被 WS-FND-294 / 305 摘进 `new Function`)。 */
+  let npcStoryProgress: NpcStoryProgress | null = null;
+  let npcStoryOwner: string | null = null;
   /* ★ WS-FND-311(G27):主线进度视图(`session.onMainline` → 这里 → 逐帧 `planMainlineHud` → `mainlineLine.update`)。
      `null` = 还没收到过好帧(握手到第一帧之间 / 房间实现没有读口)⇒ 主线那一行不显示,不猜「第 1 步」。
      ★ WS-FND-315(G36):会话不是 `live` 时逐帧把它清回 `null`(断线那一行整张隐藏);重连握手后由第一个 `mainline` 帧整份重新写入(服务端握手后第一帧一定有)。 */
@@ -496,6 +503,9 @@ function main(): void {
         /* ★ WS-FND-284(G19-⑨):居民固定差事的逐玩家进度到了(整表替换)⇒ 记下,boot 逐帧经 `setNpcQuestOfferSource` 读它折叠头顶的叹号 / 问号。
            漏掉这一行:进度永远到不了头顶,叹号照旧恒亮(完成后、材料不够时都亮)。 */
         onNpcQuests: (progress) => { npcQuestProgress = progress; },
+        /* ★ WS-FND-397(L6 / G48):新居民头顶标记到了(整表替换)⇒ 记下并记主人(收帧那一刻的 `playerId`),boot 逐帧经 `setNpcStoryOfferSource` 读它折叠头顶的叹号 / 问号。
+           漏掉这一行:16 位新居民头顶永远没有标记,65 条新差事只能靠走近按 E 发现(G48)。 */
+        onNpcStory: (p) => { npcStoryProgress = p; npcStoryOwner = playerId; },
         /* ★ WS-FND-311(G27):主线进度视图到了(整份替换)⇒ 记下,逐帧经 `planMainlineHud` 画成 HUD 上的一行字。
            漏掉这一行:服务端的主线进度永远到不了屏幕,玩家看不到「现在该做什么」。 */
         onMainline: (view) => { mainlineView = view; },
@@ -907,6 +917,10 @@ function main(): void {
      那两个套件把真源码摘出来在假环境里执行,段里多出 `createMainlineLine` 就是 `is not defined`(307 曾因此从 11/11 掉到 3/11)。 */
   const mainlineLine = createMainlineLine();
   mainlineLine.mount(root);
+  /* ★ WS-FND-397(L6 / G48):新居民头顶标记的事实源(叹号 / 问号)。位置是契约:必须在 `mainlineLine.mount(root);` 之后、
+     WS-FND-296 / 305 与 307 摘取的两段之外、`setNpcQuestOfferSource` 那一整句与 `mainlineLine` 创建 / 挂载之间不许插东西(311 钉着只许空白)。
+     「材料够」与悬赏、旧差事同一份背包明细(`haveDetail`),每次现读,所以背包变了问号同帧跟着变;换人由 `storyProgressFor` 裁决。 */
+  handle.setNpcStoryOfferSource((n) => storyQuestOffer(storyProgressFor(npcStoryProgress, npcStoryOwner, playerId), n.id, (id) => haveDetail[String(id)] ?? 0));
 
   /**
    * ★ WS-FND-166:**UI 与摇杆 / 攻击的互斥** —— 先判 UI,再判摇杆。

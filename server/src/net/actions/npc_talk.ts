@@ -330,6 +330,52 @@ function consumeOpsOf(step: QuestStep): InventoryOp[] {
   return step.consume === null ? [] : [{ itemId: step.consume.itemId, delta: -step.consume.count }];
 }
 
+/** ★ WS-FND-390:一位玩家头顶标记的「新差事」半边(三组,每位居民至多在一组;组内顺序 = 调用方传入的名册序)。 */
+export interface NpcStoryMarks {
+  /** 有新差事可接 ⇒ 叹号。 */
+  readonly a: readonly string[];
+  /** relay 收话人手里有待送的信 ⇒ 问号。 */
+  readonly d: readonly string[];
+  /** 已接的 deliver / show:`居民 id → [物品 id, 件数]`;客户端拿自己的背包比,够了才亮问号。 */
+  readonly n: Readonly<Record<string, readonly [number, number]>>;
+}
+
+/**
+ * ★ WS-FND-390(L6 / G48):某玩家头顶标记的**新差事**半边,给运输层下发 `{t:'npcStory'}` 用。
+ *
+ * 为什么另开一个读口而不是扩 `npcQuestStatesOf`:后者只遍历带 `quest` 字段的居民(18 键,WS-FND-284 钉着键集与码值),
+ * 新居民没有 `quest` 字段(新差事放在差事表里,见 `npc/story_quests.ts`),客户端也不持有差事表 ⇒ 「可接 / 待交」只能由服务端给。
+ * 判定一律复用搭话用的 `storyViewFor`(`relayDueAt` 先、`currentQuestOf` 后、当前就是旧单槽的排除),不另写一套:
+ * 读口说亮叹号的居民,搭话必得 ACCEPTED;说亮问号的 relay 收话人,搭话必交付(对拍见 WS-FND-390-12)。
+ *   a  账本里 available 的当前差事(requires / 章节门已在 `currentQuestOf` 里判过)⇒ 叹号
+ *   d  `relayDueAt` 递来的 relay(只在收话人处、账本里 accepted)⇒ 问号;服务端是这一类的唯一真值(relay 没有需求物)
+ *   n  账本里 accepted 且有需求物的当前差事(deliver / show)⇒ 值 = 需求对。服务端**不读背包**:背包是客户端手里同一份真值,
+ *      由客户端比 `have >= 件数`,所以背包变了问号同帧跟着变,不会出现服务端快照滞后 ≤200ms 造成的假亮 / 漏亮
+ *   report 没有「已接」态(搭话一次直接完成)、relay 发布者已接只等收话人 ⇒ 都不进任何组
+ * 差事表空(默认 / 设计图世界)⇒ `null`:运输层据此一帧不发,下行字节与改前相同。表非空 ⇒ 恒非 `null`,哪怕三组全空
+ * (握手首帧必发,客户端靠它把断线前的旧标记整表清掉)。
+ * 只读:不写账本、不读背包、不给没有账本的玩家建账(`npcTalkLedgerOf` 缺项返回一份新对象,不入库)。名册由调用方传(同 `npcQuestStatesOf`)。
+ */
+export function npcStoryMarksOf(roomId: string, actorId: string, npcs: readonly NpcDef[]): NpcStoryMarks | null {
+  if (storyTable().length === 0) return null;
+  const quests = npcTalkLedgerOf(roomId, actorId).quests;
+  const a: string[] = [];
+  const d: string[] = [];
+  const n: Record<string, readonly [number, number]> = {};
+  for (const npc of npcs) {
+    const view = storyViewFor(npc, quests);
+    if (view === null) continue;
+    if (view.kind === 'relay' && view.to === npc.id) {
+      d.push(npc.id);
+      continue;
+    }
+    const st = quests[view.id] ?? 'available';
+    if (st === 'available') a.push(npc.id);
+    else if (st === 'accepted' && view.need !== null) n[npc.id] = [view.need.itemId, view.need.count];
+  }
+  return { a, d, n };
+}
+
 /** `NPC_TALK`:跟身边那个 NPC 说话,把台词经回执送回客户端。 */
 export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   /* ── 1 权限(动作表登记的 baseline;游客也能问路)── */

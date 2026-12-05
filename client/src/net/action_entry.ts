@@ -809,7 +809,16 @@ export function describeEntryReceipt(r: EntryReceipt, ctx?: ReceiptContext): str
        不再把 bossId / altarId / consumed 这类内部键值拼进飘字条(两行封顶下,有用的那句还会被挤掉)。
        不是非空字符串 ⇒ 退回老行为,合成 / 派对 / 急单评级的回执一字不变。失败回执不看它:失败只说失败原因。 */
     const line = r.effect?.line;
-    if (typeof line === 'string' && line.trim() !== '') return `${what} ✓ ${line}`;
+    if (typeof line === 'string' && line.trim() !== '') {
+      /* ★ WS-FND-396(L6 / G49):搭话回执里有非空白的 `note`(服务端原文,如谢礼放不下时的「背包装不下谢礼,先腾点地方再来交」)⇒ 作前缀 `【note】`。
+         它是玩家知道「为什么没交成」的唯一线索(此时 `line` 仍是催办 / 开价句、`turnedIn` 缺席)。
+         限定 `NPC_TALK`:别的动作的 `effect.note` 另有含义(如采集的备注),无差别地「有 note 就拼」会把它们拼进飘字 / 状态行;
+         限定 `line` 非空:note 只在这个分支里读,`line` 为空仍走下面的老行为。
+         片段格式与 `three/boot.ts#npcTalkTextOf` 逐字相同(本文件零 import,两处各写一遍,漂移靠 WS-FND-396 对拍)。 */
+      const note = r.action === 'NPC_TALK' ? r.effect?.note : undefined;
+      const lead = typeof note === 'string' && note.trim() !== '' ? `【${note.trim()}】` : '';
+      return `${what} ✓ ${lead}${line}`;
+    }
     return `${what} ✓${inlinePayload(r.effect ?? {})}${notToolHint(r, ctx)}`;
   }
   switch (r.kind) {
