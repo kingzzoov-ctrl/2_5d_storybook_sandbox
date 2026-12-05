@@ -403,7 +403,17 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     : quest !== undefined ? legacyStep(quest, requested, state) : null;
   if (story !== null) {
     questNow = ledger.quests[story.id] ?? 'available';
-    line = story.lines[questNow === 'accepted' ? 1 : 0];
+    /* ★ WS-FND-381:relay 的三句台词是**发布者**写的(开价 / 催办 / 道谢)。玩家在**收话人**处搭话时账本已是 accepted,
+       按「accepted ⇒ 催办」取会让收话人念发布者的话,而且那句话在谈论他自己;谢礼放不下 / 闸拒时 `line` 不会被下面换成道谢句,
+       错话就留在回执里。所以收话人处未送达时念他自己的第 0 句:`talk(requested, 空账本).line` = `lineFor(npc, 'available')`;
+       谢礼真发出去时下面仍换成第 2 句(道谢)。发布者处与 deliver / show / report(发布者即收话人)的催办句不变。
+       为什么不取旧差事状态那句(`said.line`):收话人自带旧差事时 `talk()` 走旧差事分支,句子随旧差事状态变成开价 / 催办 / 收尾,
+       旧差事 completed 那一档的收尾句(「果茶省着点喝」「竿子拿好」「瓶子收好」……)会被玩家读成「信收下了、礼给了」,
+       而客户端不显示搭话回执的 `note`,玩家没有第二条线索知道要腾地方;所以传空账本,三态统一念第 0 句。
+       为什么不取 `lines[2]`:道谢先于谢礼,没发礼就说谢是撒谎。预检放不下与闸拒两条路径共用这一处,都不会把 `line` 换掉。 */
+    line = story.kind === 'relay' && near.id === story.to
+      ? talk(requested, { inventory: stock, quests: {} }).line
+      : story.lines[questNow === 'accepted' ? 1 : 0];
   } else if (quest !== undefined) {
     questNow = ledger.quests[quest.id] ?? 'available';
   }

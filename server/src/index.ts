@@ -114,6 +114,9 @@ import {
 } from '../../shared/world/overworld.ts';
 import { setActiveNpcs } from './npc/defs.ts';
 import { OVERWORLD_NPCS } from './npc/overworld_npcs.ts';
+import { STORY_NPCS, STORY_NPC_SPOTS } from './npc/story_npcs.ts';
+import { STORY_QUESTS } from './npc/story_quest_data.ts';
+import { setStoryWiring } from './npc/story_wiring.ts';
 import { createNpcLive } from './npc/npc_live.ts';
 import { addScore, partyStateOf } from './net/actions/start_party.ts';
 import { scoreOfPartyEvent } from './party/scoring.ts';
@@ -520,7 +523,12 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
         sim.setCell(x, y, { elev: c.elev, base: c.base, floor: c.floor, obj: c.obj });
       }
     }
-    setActiveNpcs(OVERWORLD_NPCS);
+    /* ★ WS-FND-380 故事激活:名册并成 35 位(旧 19 在前,顺序决定下行帧顺序),差事表与站位表同处灌入。
+       两个调用必须相邻:只并名册不灌表,新居民搭话没有差事可办;只灌表不并名册,`knownQuestIds` 只认「发布者与收话人都在名册里」的差事,
+       存档读回会把新差事码当垃圾静默清掉。`createNpcLive` 仍只收 `OVERWORLD_NPCS`:新居民是静态站桩,
+       活态内核的上限 `LIVING_NPC_MAX_ACTIVE = 24` 也装不下 35 位。 */
+    setActiveNpcs([...OVERWORLD_NPCS, ...STORY_NPCS]);
+    setStoryWiring({ table: STORY_QUESTS, spots: STORY_NPC_SPOTS });
   } else if (deps.design === true) applyWorldDesign(sim, { size: sim.sizeCells });
   sim.restoreWorldFromDb(archiveDb, roomId);
   wireHost(sim, roomId);

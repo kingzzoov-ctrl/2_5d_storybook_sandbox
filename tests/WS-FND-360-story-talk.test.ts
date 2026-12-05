@@ -45,8 +45,9 @@ import {
 /* `storyStep` 用命名空间取:改前的 npc_talk.ts 没有这个导出,命名导入会让整个套件在加载期就挂掉,
    那样红基线树上只剩「缺导出」这一种红;命名空间取值缺席只让 360-12 一条红,其余判据仍能跑出行为红。 */
 import * as talkMod from '../server/src/net/actions/npc_talk.ts';
-import { activeNpcs, NPC_TALK_RADIUS, setActiveNpcs, type NpcDef } from '../server/src/npc/defs.ts';
+import { NPC_TALK_RADIUS, setActiveNpcs, type NpcDef } from '../server/src/npc/defs.ts';
 import type { NpcPlayerState } from '../server/src/npc/dialogue.ts';
+import { OVERWORLD_NPCS } from '../server/src/npc/overworld_npcs.ts';
 import { assertStoryQuests, questsOf, type QuestView, type StoryQuest } from '../server/src/npc/story_quests.ts';
 import { STORY_NPCS, STORY_NPC_SPOTS } from '../server/src/npc/story_npcs.ts';
 import { resetStoryWiring, setStoryWiring } from '../server/src/npc/story_wiring.ts';
@@ -63,8 +64,15 @@ type Out = ReturnType<typeof rt.dispatchAction>;
 const roomId = rt.state.roomId;
 rt.step(null);
 
-const OLD = activeNpcs();
+/* 「旧名册」= 基础 19 位,直接取 `OVERWORLD_NPCS`,不能再从 `activeNpcs()` 取:
+   L5 激活之后 `assemble({ overworld: true })` 已把 16 位新居民并进 `activeNpcs()`(35 位)并灌了差事表,
+   在装配之后取到的是 35 位,「未激活」对照态与 `FULL = OLD + STORY_NPCS` 都会错(51 位、邮差 / 画师早已在册)。 */
+const OLD = OVERWORLD_NPCS;
 const FULL = [...OLD, ...STORY_NPCS];
+/* 本套件的基线是「基础 19 位名册 + 空接线」(`wired()` 的 finally 也还原到它)。装配已经把进程态改成 35 位 + 全量差事表,
+   所以在这里显式还原一次;不还原的话,第一次 `wired()` 之前的用例(360-0 读 `knownQuestIds()`、360-1 的「空接线」态)跑在激活态上。 */
+setActiveNpcs(OLD);
+resetStoryWiring();
 const CAP = rt.carryCapacityOf('p360_not_in_room'); /* 不在房间里的 id ⇒ 回落到 1 级口径 */
 const FILL = 101; /* 与差事无关的填充物,只用来把背包垫到指定件数 */
 const MSG_FULL = '背包装不下谢礼,先腾点地方再来交';
@@ -105,7 +113,9 @@ const TABLE_NEW_ONLY: readonly StoryQuest[] = TABLE.filter((q) => q.giver !== AL
 assertStoryQuests(FULL, TABLE);
 
 type Spots = Readonly<Record<string, { readonly x: number; readonly y: number }>>;
-/** 临时换名册并灌入差事表 / 站位跑 `fn`,无论成败都还原(默认接线 = 空,名册 = 旧 19 位)。 */
+/** 临时换名册并灌入差事表 / 站位跑 `fn`,无论成败都还原到「基础 19 位名册 + 空接线」。
+ *  还原目标取 `OLD`(= `OVERWORLD_NPCS`),不取 `activeNpcs()`:L5 激活后 `assemble({ overworld: true })` 已并入 35 位与全量差事表,
+ *  从 `activeNpcs()` 取到的就不是旧名册了。 */
 function wired<T>(table: readonly StoryQuest[], roster: readonly NpcDef[], spots: Spots, fn: () => T): T {
   setActiveNpcs(roster);
   setStoryWiring({ table, spots });

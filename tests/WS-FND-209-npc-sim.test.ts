@@ -782,7 +782,7 @@ test('FND209-14 人口硬帽:24 个全载入;25 个只载入 npcId 字典序前 
 
 /* ═════════════════════ 名册播种 ═════════════════════ */
 
-test('FND209-15 名册播种:19 位主世界居民落库;幂等、不覆盖既有行、出生物资只来自回调且只发一次、已归档 id 不复活、非法物资整体拒绝', () => {
+test('FND209-15 名册播种:基础 19 位主世界居民(OVERWORLD_NPCS,不含 16 位故事新居民)落库;幂等、不覆盖既有行、出生物资只来自回调且只发一次、已归档 id 不复活、非法物资整体拒绝', () => {
   const flat = (m: Map<number, number>): [number, number][] => [...m.entries()].sort((a, b) => a[0] - b[0]);
   const kitFor = (def: NpcDef): ItemStack[] => [{ itemId: 121, count: 2 }, { itemId: 101 + (fnv1a(def.id) % 3), count: 1 }];
   let calls = 0;

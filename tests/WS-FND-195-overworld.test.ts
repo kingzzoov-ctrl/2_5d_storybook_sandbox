@@ -20,6 +20,7 @@ import { assemble } from '../server/src/index.ts';
 import { RoomAction } from '../server/src/net/room.ts';
 import { NPCS, activeNpcs, missingItemIds, setActiveNpcs } from '../server/src/npc/defs.ts';
 import { OVERWORLD_NPCS } from '../server/src/npc/overworld_npcs.ts';
+import { STORY_NPCS } from '../server/src/npc/story_npcs.ts';
 import { defaultGmConfig } from '../server/src/npc/ai.ts';
 import { gatherToolFor } from '../server/src/net/actions/gather.ts';
 import type { WorldSim } from '../server/src/sim/world_sim.ts';
@@ -192,7 +193,10 @@ function findNear(x0: number, y0: number, r: number, want: (c: CellView, x: numb
 test('FND195-7 ★ 装配:出生在镇广场、只带起始包、名册换成主世界、镇里不刷怪而镇外的怪住在营地里', () => {
   const { rt, sim } = world();
   try {
-    eq(activeNpcs().length, 19, '名册换成主世界的 19 位');
+    /* L5 激活后装配出的名册是并集:基础 19 位在前、16 位故事新居民在后(字面量 35 / 19 / 16 由 `WS-FND-380-1` 钉);
+       基础名册本身仍是 19 位(FND195-6 钉),所以这里只比「基础 + 新居民」的总数,并钉基础 19 位仍全在、仍在最前。 */
+    eq(activeNpcs().length, OVERWORLD_NPCS.length + STORY_NPCS.length, '名册换成主世界的并集:基础 19 位 + 故事新居民 16 位');
+    eq(activeNpcs().slice(0, OVERWORLD_NPCS.length).map((n) => n.id), OVERWORLD_NPCS.map((n) => n.id), '基础 19 位 id 仍全在 activeNpcs() 里,且排在最前(相对顺序不变)');
     const p = sim.playerPosition('p1')!;
     eq([Math.floor(p.x), Math.floor(p.y)], [SPAWN_POINT.x, SPAWN_POINT.y], '出生点 = 镇广场');
     eq(rt.inventoryOf('p1')!.items, { 101: 2, 106: 2, 118: 2, 201: 1 }, '只有起始包');

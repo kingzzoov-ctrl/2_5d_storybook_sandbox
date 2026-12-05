@@ -23,6 +23,7 @@ import { startWsServer } from '../server/src/net/ws_server.ts';
 import { PROTOCOL_VERSION, decodeNpcFrame, isNpcFrame } from '../shared/net/delta.ts';
 import { NPCS, NPC_TALK_RADIUS, setActiveNpcs } from '../server/src/npc/defs.ts';
 import { OVERWORLD_NPCS } from '../server/src/npc/overworld_npcs.ts';
+import { STORY_NPC_SPOTS } from '../server/src/npc/story_npcs.ts';
 import { isDeepWater, isSolidObj } from '../shared/world/passable.ts';
 import { REGION_SEA, WORLD_CENTER, WORLD_SIZE, overworld, overworldCell } from '../shared/world/overworld.ts';
 import { townSafeRadiusFor } from '../server/src/mobs/spawner.ts';
@@ -52,11 +53,21 @@ test('FND222-1 居民在下行里真的会走:出生点 40 格内的居民 60 �
   const { rt, sim } = world();
   try {
     const me = sim.playerPosition('p1')!;
-    const before = wireOf(rt);
+    /* L5 激活后下行是 35 条:基础 19 位(活态内核,会走)在前、16 位故事新居民(静态站桩)在后。
+       名册比对与「会走 / 不走」只在基础 19 位里数;新居民另有一条:坐标恒等于 `STORY_NPC_SPOTS`。 */
+    const BASE_IDS = new Set(OVERWORLD_NPCS.map((n) => n.id));
+    const wholeBefore = wireOf(rt);
+    const before = wholeBefore.filter((n) => BASE_IDS.has(n.id));
     eq(before.map((n) => [n.x, n.y]), OVERWORLD_NPCS.map((n) => [n.home.x, n.home.y]), '前提:还没走时,下行 = 名册 home');
     run(rt, 60);
-    const after = wireOf(rt);
+    const wholeAfter = wireOf(rt);
+    const after = wholeAfter.filter((n) => BASE_IDS.has(n.id));
     eq(after.map((n) => n.id), OVERWORLD_NPCS.map((n) => n.id), '条数与顺序不变(客户端按名册对号)');
+    const storyWire = (w: typeof wholeAfter): [string, number, number][] => w.filter((n) => !BASE_IDS.has(n.id)).map((n) => [n.id, n.x, n.y]);
+    const spotRows: [string, number, number][] = Object.entries(STORY_NPC_SPOTS).map(([id, s]) => [id, s.x, s.y]);
+    eq(spotRows.length, 16, '前提:站位表 16 位');
+    eq(storyWire(wholeBefore), spotRows, '16 位新居民是静态站桩:一开始坐标 = 站位表');
+    eq(storyWire(wholeAfter), spotRows, '16 位新居民走了 60 秒仍恒等于站位表(不进活态内核)');
     /* LOD:只有离玩家 48 格内的居民才按 8Hz 走位,所以「会走」只能对身边的居民要求;远处的要求不动。 */
     const idx = before.map((_, i) => i);
     const near = idx.filter((i) => dist(before[i]!, me) <= 40);

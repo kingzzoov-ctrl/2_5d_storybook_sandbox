@@ -2032,8 +2032,12 @@ export const PLAYER_LEDGER_VERSION_KEY = '$v';
 
 /** 背包账 JSON 里的差事账本键:`{ 差事id: 1(已接) | 2(已交) }`,与背包同一行同一条 UPDATE。 */
 export const PLAYER_LEDGER_QUESTS_KEY = '$q';
-/** 差事账本条目上限(现行 18 条差事;留一倍余量,超限如实丢弃而不是撑大行)。 */
-export const PLAYER_LEDGER_QUEST_MAX = 64;
+/**
+ * 差事账本条目上限(现行 83 条差事 = 旧 18 + 故事 65;留约一半余量,超限如实丢弃而不是撑大行)。
+ * 它只是写口「别把一行撑爆」的兜底,必须不小于名册里差事 id 的总数:小了,按键序截断会把排在后面的真差事挤出存档
+ * (`WS-FND-380` 钉着 127 / 128 / 129 的边界,以及 83 条全做完往返不丢)。
+ */
+export const PLAYER_LEDGER_QUEST_MAX = 128;
 
 /**
  * 背包账 JSON 里的主线进度键:`$m` = 主线「已完成步数」整数(1..`PLAYER_LEDGER_MAINLINE_MAX`),与背包同一行同一条 UPDATE。

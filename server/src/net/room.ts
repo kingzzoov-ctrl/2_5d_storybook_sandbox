@@ -32,6 +32,7 @@ import {
    不另立第二份名单(两份名单迟早漂,而漂的表现是"某个 NPC 只在一个端存在")。 */
 import { activeNpcs } from '../npc/defs.ts';
 import type { QuestStatus } from '../npc/dialogue.ts';
+import { storyTable } from '../npc/story_wiring.ts';
 import type { BountyHostPort } from '../npc/bounty_port.ts';
 /* ★ WS-FND-182:地形帧的编码口(单块 1032 字节 = 1024 格 + 8 字节块头)。 */
 import {
@@ -4165,21 +4166,21 @@ export class RoomRuntime {
    * 已完成的差事同样算「有差事」:账本没读回来时「已完成」是推出来的,放行会重领一次性谢礼,所以不看账本状态、只看居民身上有没有差事。
    * 名册每次现取(`setActiveNpcs` 可换名册),不缓存成第二份真值;本方法纯读,不碰标记、不读库。
    *
-   * ⚠️ L5 接缝(激活故事差事时**必须**改这里,否则收窄会把闸开成漏洞):
-   * 故事居民没有 `NpcDef.quest` 字段(`npc/story_quests.ts` 的说明:新差事放在差事表里,不占「一人一槽」),
-   * 只看 `quest` 会把他们全判成「无差事」而放行。激活时把最后那个 `return` 并上差事表:
-   * `npc.quest !== undefined || STORY_QUESTS.some((q) => q.giver === npcId || q.to === npcId)`。
-   * `STORY_QUESTS` 是 L4 数据文件里导出的那张 `readonly StoryQuest[]`(`story_quests.ts` 只导出类型与纯函数,不导出数据表)。
+   * ★ L5 已并入故事差事表(`WS-FND-380`):故事居民没有 `NpcDef.quest` 字段(`npc/story_quests.ts` 的说明:新差事放在差事表里,不占「一人一槽」),
+   * 只看 `quest` 会把他们全判成「无差事」而放行,把收窄开成漏洞。所以最后那个 `return` 在 `quest` 之外再问差事表
+   * (`STORY_QUESTS` 经 `npc/story_wiring.ts#storyTable()` 现取;本文件不直接 import 数据常量,表空 ⇒ 这一项恒为 `false`,与并入前逐字相同)。
    * 必须同时判 `giver` 与 `to`:relay 的收话人 `to` 不是 `giver`,`questsOf` 不收他,但送达与谢礼都落在收话人那一次搭话上。
    * 不要用 `questsOf(...).length > 0` 或 `storyQuestIds`:前者漏收话人,后者按差事 id 过滤、语义是「该进账本的 id」。
    * requires 暂未满足的差事也算有差事(判 requires 要读账本,账本没读回来时判不了)。
-   * 其余三条 fail-closed 分支不要动。`tests/WS-FND-430` 的全名册扫描钉着「名册里只有镇长无差事」,L5 加了故事居民后它会红,届时先扩本方法、再改那条预期。
+   * 其余三条 fail-closed 分支不要动。
+   * 代价:激活后 35 位居民都在差事表里(镇长是三条 relay 的收话人),主世界上已没有任何一位居民能在读库故障那一局被闲聊放行;
+   * 这条收窄在主世界上暂时只剩「没有差事的夹具居民」可守,行为由 `tests/WS-FND-430`(夹具名册 / 夹具差事表)与 `WS-FND-380-10` 钉住。
    */
   private npcHasQuestFor(npcId: unknown): boolean {
     if (typeof npcId !== 'string' || npcId.length === 0) return true;
     const npc = activeNpcs().find((n) => n.id === npcId);
     if (npc === undefined) return true;
-    return npc.quest !== undefined;
+    return npc.quest !== undefined || storyTable().some((q) => q.giver === npcId || q.to === npcId);
   }
 
   /* ── ★ WS-FND-135(P2):单帧动作预算的状态与执行点 ── */

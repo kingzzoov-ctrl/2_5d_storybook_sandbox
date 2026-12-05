@@ -14,7 +14,7 @@
  * ```text
  *   落盘  `exportPlayerLedgers` 把账本码(1 已接 / 2 已交)随背包同一条 UPDATE 写进 `$q`(原子,不新增表、不加迁移)
  *   读回  `join` 里背包账读回之后读 `$q` 还原进程内账本(进程内已有这位的账 ⇒ 不覆盖)
- *   过滤  导出与读回都只认「名册里有人带着的差事 id」:未知 id 不入账、不被反复重存、更不会在 64 条上限处挤掉真差事
+ *   过滤  导出与读回都只认「名册里有人带着的差事 id」:未知 id 不入账、不被反复重存、更不会在 128 条上限处挤掉真差事
  * ```
  *
  * ## 守的是(判据 ↔ 设计文档 §6.5 的 QL 编号)
@@ -25,9 +25,9 @@
  *   5  QL-4  旧串(无 `$q`)入场不崩、全部 available、背包原样
  *   6  QL-4  字节兼容:没差事的玩家写出的串与改前逐字节相同;`$q` 不污染数字键账;旧读者(基底逐字摘录)读新串得同样的背包账
  *   7  QL-5  坏码 / 未知 id / 数组 / 字符串 / 负数 / 小数 / 空键:丢、不抛,重存后只剩合法项
- *   8  QL-5  库里 `$q` 超 64 条且混垃圾键:读回时真差事不被挤掉
- *   9  QL-5  进程内账本混了 70 个垃圾键:落盘时真差事不被挤掉、垃圾不上盘
- *  10  QL-5  仓库层兜底:直接交 70 条给 `savePlayerLedgers`,行里 `$q` 恰好 64 条;非法码 / 空键不写
+ *   8  QL-5  库里 `$q` 超 128 条且混垃圾键:读回时真差事不被挤掉
+ *   9  QL-5  进程内账本混了 130 个垃圾键:落盘时真差事不被挤掉、垃圾不上盘
+ *  10  QL-5  仓库层兜底:直接交 130 条给 `savePlayerLedgers`,行里 `$q` 恰好 128 条;非法码 / 空键不写
  *  11  QL-5  主世界 18 位居民的差事 id 全部能往返(已接 / 已交混排)
  *  12  QL-6  进程内已有这位的账本时入场读回不覆盖
  *  13  QL-7  握手读口:`join` 一返回(不用等任何一帧)`npcQuestsOf` 就是读回后的状态;握手里 `join` 排在首帧推送之前
@@ -393,45 +393,46 @@ test('FND297-7 坏码 / 未知 id / 数组 / 字符串 / 负数 / 小数 / 空�
   } finally { r.shutdown(all); processDies(r.roomId, all); }
 });
 
-const junkKeys = (n: number): string[] => Array.from({ length: n }, (_, i) => `a${String(i).padStart(2, '0')}`);
+/* 补零宽度 3:垃圾键最多 130 条,两位补零时 `a100` 会排在 `a11` 之前,「按键序保留前 N 个」就对不上生成序。 */
+const junkKeys = (n: number): string[] => Array.from({ length: n }, (_, i) => `a${String(i).padStart(3, '0')}`);
 
-test('FND297-8 库里 $q 超 64 条且混垃圾键:读回时真差事不被挤掉(垃圾键按序排在真键前面)', () => {
+test('FND297-8 库里 $q 超 128 条且混垃圾键:读回时真差事不被挤掉(垃圾键按序排在真键前面)', () => {
   const many: Record<string, number> = {};
-  for (const k of junkKeys(70)) many[k] = 1;
+  for (const k of junkKeys(130)) many[k] = 1;
   many[ALCH_QUEST] = 2;
-  eq(Object.keys(many).sort()[0], 'a00', '前置:垃圾键按字典序排在 quest_* 之前(先排序后截断会先吃掉真键)');
+  eq(Object.keys(many).sort()[0], 'a000', '前置:垃圾键按字典序排在 quest_* 之前(先排序后截断会先吃掉真键)');
   const db = openDb(freshDbPath());
   seedUser(db, 'q297_many', JSON.stringify({ $v: 1, $total: 0, $q: many }));
   const r = boot(db);
   try {
     r.join('q297_many');
-    eq(npcTalkLedgerOf(r.roomId, 'q297_many').quests, { [ALCH_QUEST]: 'completed' }, '71 条里只有 1 条是已知差事:恰好它被读回,垃圾键一条都不进账');
+    eq(npcTalkLedgerOf(r.roomId, 'q297_many').quests, { [ALCH_QUEST]: 'completed' }, '131 条里只有 1 条是已知差事:恰好它被读回,垃圾键一条都不进账');
     eq(r.rt.npcQuestsOf('q297_many')?.[ALCH], 'completed', '炼金师 completed');
   } finally { r.shutdown(['q297_many']); processDies(r.roomId, ['q297_many']); }
 });
 
-test('FND297-9 进程内账本混了 70 个垃圾键:落盘时真差事不被挤掉、垃圾不上盘', () => {
+test('FND297-9 进程内账本混了 130 个垃圾键:落盘时真差事不被挤掉、垃圾不上盘', () => {
   const db = openDb(freshDbPath());
   seedUser(db, 'q297_mem');
   const r = boot(db);
   try {
     r.join('q297_mem'); r.rt.step(null);
     const quests: Record<string, 'accepted' | 'completed'> = {};
-    for (const k of junkKeys(70)) quests[k] = 'completed';
+    for (const k of junkKeys(130)) quests[k] = 'completed';
     quests[ALCH_QUEST] = 'accepted';
     setNpcTalkLedger(r.roomId, 'q297_mem', { inventory: {}, quests });
     eq(r.rt.saveWorldNow('manual'), true, '存档成功');
-    eq(questsOfRow(db, 'q297_mem'), { [ALCH_QUEST]: 1 }, '落盘的 $q 恰好只有那条已知差事(码 1);垃圾键 70 条一条都没上盘');
+    eq(questsOfRow(db, 'q297_mem'), { [ALCH_QUEST]: 1 }, '落盘的 $q 恰好只有那条已知差事(码 1);垃圾键 130 条一条都没上盘');
   } finally { r.shutdown(['q297_mem']); processDies(r.roomId, ['q297_mem']); }
 });
 
-test('FND297-10 仓库层兜底:直接交 70 条给 savePlayerLedgers ⇒ $q 恰好 64 条;非法码 / 空键 / 超长键不写', () => {
+test('FND297-10 仓库层兜底:直接交 130 条给 savePlayerLedgers ⇒ $q 恰好 128 条;非法码 / 空键 / 超长键不写', () => {
   const db = openDb(freshDbPath());
   try {
     seedUser(db, 'q297_cap'); seedUser(db, 'q297_shape');
     const many: Record<string, number> = {};
-    /* 倒序插入:不排序的实现会保留先插入的 a69..a06,排序后保留 a00..a63 ⇒ 这一步让「按键排序」有牙。 */
-    for (const k of junkKeys(70).reverse()) many[k] = 2;
+    /* 倒序插入:不排序的实现会保留先插入的 a129..a002,排序后保留 a000..a127 ⇒ 这一步让「按键排序」有牙。 */
+    for (const k of junkKeys(130).reverse()) many[k] = 2;
     const counts = new Map<number, number>([[101, 1]]);
     repo.savePlayerLedgers(db, new Map([
       ['q297_cap', { counts, total: 1, quests: many }],
@@ -441,8 +442,8 @@ test('FND297-10 仓库层兜底:直接交 70 条给 savePlayerLedgers ⇒ $q 恰
       }],
     ]), T0);
     const capped = questsOfRow(db, 'q297_cap') as Record<string, number>;
-    eq(Object.keys(capped).length, 64, '70 条 ⇒ 恰好 64 条(PLAYER_LEDGER_QUEST_MAX)');
-    eq(Object.keys(capped), junkKeys(64), '兜底的截断是按键排序保留前 64 个(落盘字节稳定);认得出差事 id 的一侧另有过滤,见 FND297-9');
+    eq(Object.keys(capped).length, 128, '130 条 ⇒ 恰好 128 条(PLAYER_LEDGER_QUEST_MAX)');
+    eq(Object.keys(capped), junkKeys(128), '兜底的截断是按键排序保留前 128 个(落盘字节稳定);认得出差事 id 的一侧另有过滤,见 FND297-9');
     eq(questsOfRow(db, 'q297_shape'), { ok1: 1, ok2: 2 }, '只收整数码 1 / 2、非空且不超过 64 字符的键');
   } finally { db.close(); }
 });
@@ -562,10 +563,10 @@ test('FND297-15 取舍钉:RESET_WORLD 不清账(与起始包台账「重置不�
   } finally { r.shutdown(['u_owner', 'q297_rs']); processDies(r.roomId, ['u_owner', 'q297_rs']); }
 });
 
-test('FND297-16 新常量的字面值:键名 $q、条目上限 64', () => {
+test('FND297-16 新常量的字面值:键名 $q、条目上限 128', () => {
   const k = repo as unknown as Record<string, unknown>;
   eq(k['PLAYER_LEDGER_QUESTS_KEY'], '$q', '差事账本键名');
-  eq(k['PLAYER_LEDGER_QUEST_MAX'], 64, '差事账本条目上限(现行 18 条差事,留一倍多余量)');
+  eq(k['PLAYER_LEDGER_QUEST_MAX'], 128, '差事账本条目上限(现行 83 条差事 = 旧 18 + 故事 65,留约一半余量)');
 });
 
 test('FND297-17 无库房间(db: null):入场不抛、不把「没有库」报成读库失败、不凭空造账;导出口照常可调', () => {
