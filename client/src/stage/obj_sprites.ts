@@ -491,6 +491,11 @@ export const OBJ_SPRITE_FALLBACK_HEIGHT_WORLD =
  *
  * ⚠️ 本常量与 `three/boot.ts` 里的 `VEG_HEIGHT_WORLD` **当前同值(2.6)**。接线时应把
  * 那一处改成 import 本常量 —— 两处各写 2.6 不会有任何判据变红(漂了只能靠眼睛发现)。
+ *
+ * ★ WS-FND-471 订正:上面「改成 import」做不得 —— `WS-FND-276` 的 FND276-10 用正则
+ * `const VEG_HEIGHT_WORLD = ([0-9.]+);` 从 `boot.ts` 里读那个**字面量**来与批绘制逐项对拍,改成 import
+ * 就读不到、判据当场红(期望值不许改)。所以两份同值常量保留,改由 `WS-FND-471` 的 FND471-8
+ * 钉「两者相等」:漂了不再只能靠眼睛发现。
  */
 export const PROP_VEG_HEIGHT_WORLD = 2.6;
 

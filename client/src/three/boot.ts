@@ -40,9 +40,11 @@ import { fillGroundZ, groundItemZ, regroundItemsZ, standZOf } from '../stage/gro
 import { blueprintTileAt, putBlueprintChunks, type BlueprintTileTable } from '../stage/blueprint_tiles.ts';
 /* ★ w90:`obj` 层与植被的立牌计划(纯函数)。改前 `obj` 层**完全不渲染** —— 见挂载点的长注释。 */
 import {
-  admitPropItem, planObjSprites, planPropLayout, planVegetationSprites, propItemsSig,
+  admitPropItem, planObjSprites, planPropLayout, planVegetationSprites, propItemsSig, PROP_INSTANCE_BUDGET,
   type ObjSpriteInput,
 } from '../stage/obj_sprites.ts';
+/* ★ WS-FND-471:立牌批绘制(`InstancedMesh`)装配器。启用与回落见立牌段之后的「批层接线块」。 */
+import { createPropBatchLayer, type PropBatchLayer, type PropBatchLayerStats } from './prop_batch.ts';
 import { isBuildingObj, planBuildingBoxes } from '../stage/building_boxes.ts';
 /* ★ WS-FND-420(G24):屋顶透明做成真功能。纯函数在 `stage/roof_fade.ts`:判「玩家在哪座房子门前 / 占地上」、淡入淡出驱动、
    墙 / 屋顶几何分离与屋顶顶点 alpha。读的是**真块表**(`bpTable`),不是人造 demo 掩码。 */
@@ -928,6 +930,9 @@ export function boot(container: HTMLElement): BootHandle {
    *   ② **按图集格缓存材质** —— 一个 Sprite 一个 draw call,每格 new 一个纹理是自杀;
    *   ③ 给总数封顶(`SPRITE_BUDGET`),超了就不再摆。下一步应换成 InstancedMesh
    *      (现在 6% 密度的植被在 192×192 上会到四位数,靠封顶先控住)。
+   *      ★ WS-FND-471 订正:「下一步」已经做了 —— 图集就绪后默认走批层(`InstancedMesh`,一个图集格一次 draw call,
+   *      封顶口径换成实例总数 `PROP_INSTANCE_BUDGET`);600 条的 `SPRITE_BUDGET` 只剩 Sprite 路径用
+   *      (批层建不起来 / 程序链接失败 / 超封顶时回落,原因写进 `summary().propBatchFallback`)。接线见立牌段之后的「批层接线块」。
    */
   /**
    * ══════════ ★ WS-FND-188:立牌**跟块走**(改前它们只按首帧的设计图块算)══════════
@@ -999,6 +1004,15 @@ export function boot(container: HTMLElement): BootHandle {
   const VEG_SPRITE_CAP = Math.floor(PROP_SPRITE_BUDGET / 4);
   /** 真的摘过几次块(累计;`0` 而地形重建过 ⇒ 跟块这条链断了)。 */
   let propRemovedChunks = 0;
+  /**
+   * ★ WS-FND-471:立牌**批层**(`InstancedMesh`,一个图集格一次 draw call)。`null` = 走原 Sprite 路径。
+   *
+   * 为什么声明在这一段里:`placePropSprite` / `removePropsForChunk` 是立牌「建 / 摘」仅有的两个出口,
+   * 批模式只需在这两处各先问它一次,预算计数(`propSpriteTotal` / `propVegTotal`)的口径不变;
+   * WS-FND-276 的假环境只摘这一段执行,那里它恒为 `null` ⇒ 恒走 Sprite 路径,期望值不用动。
+   * 安装 / 回落 / 每帧 flush / 探针放在这一段之后的「批层接线块」。
+   */
+  let propLayer: PropBatchLayer | null = null;
 
   /** 立牌总数上限(与 `PROP_SPRITE_BUDGET` **同一个数**,不写第二份)。 */
   const SPRITE_BUDGET = PROP_SPRITE_BUDGET;
@@ -1038,6 +1052,15 @@ export function boot(container: HTMLElement): BootHandle {
    * 材质拿不到(图集格不在图集内)⇒ `false`。
    */
   const placePropSprite = (img: HTMLImageElement, it: PropSpriteInput): boolean => {
+    /* ★ WS-FND-471:批层在线 ⇒ 登记成一个实例(不建 Sprite、不碰场景,flush 时才按图集格合批);
+       计数口径与 Sprite 路径同一份(`propSpriteTotal` / `propVegTotal` 数的是「已登记的立牌条数」)。
+       `place` 返回 false = 图集格非法或超实例封顶,与「材质拿不到」同样表现为「这条没摆出来」。 */
+    if (propLayer !== null) {
+      if (!propLayer.place(it.chunkKey, it)) return false;
+      propSpriteTotal += 1;
+      if (it.kind === 'vegetation') propVegTotal += 1;
+      return true;
+    }
     const material = propMaterialOf(img, it.atlasCell);
     if (material === null) return false;
     const sp = new THREE.Sprite(material);
@@ -1059,6 +1082,21 @@ export function boot(container: HTMLElement): BootHandle {
   };
 
   /**
+   * ★ WS-FND-471:批模式下摘一整块 —— 只改批层的内存表(场景里的批 mesh 到 `flush` 才按图集格重建),
+   * 并按批层返回的条数 / 植被数扣两个计数,口径与 Sprite 路径的 `removePropsForChunk` 一致。
+   * 声明在 `removePropsForChunk` 之前,让那个函数体里只多一行、不把 188 / 276 钉的文本窗口挤出去。
+   */
+  const removeLayerChunk = (key: string): number => {
+    if (propLayer === null) return 0;
+    const gone = propLayer.removeChunk(key);
+    if (gone.count === 0) return 0;
+    propVegTotal -= gone.veg;
+    propSpriteTotal -= gone.count;
+    propRemovedChunks += 1;
+    return gone.count;
+  };
+
+  /**
    * **摘掉一整块的立牌**(顺序不可换:`scene.remove` 之后才从表里删)。
    *
    * ⚠️ 这里**绝不** `material.dispose()`:材质按图集格缓存在 `propMaterials` 里,
@@ -1068,6 +1106,7 @@ export function boot(container: HTMLElement): BootHandle {
   const removePropsForChunk = (key: string): number => {
     propChunks.delete(key);
     propSigByChunk.delete(key);
+    if (propLayer !== null) return removeLayerChunk(key);
     const list = propsByChunk.get(key);
     if (list === undefined) return 0;
     for (const sp of list) {
@@ -1135,9 +1174,18 @@ export function boot(container: HTMLElement): BootHandle {
       isBuildingObj,
     );
     propDroppedByBudget += layout.dropped;
+    /* ★ WS-FND-471:**两趟**——先收集并摘掉全部「变了」的块,再逐块登记。
+       改前是「摘一块、建一块」交错:窗口平移时近块排在前面、远块排在后面,近块登记时远块的旧立牌还没摘,
+       批层会在中途看到「新旧并存」而超实例封顶 ⇒ 误判失败、整层回落成 Sprite(主世界预算会被用满,一步平移就触发)。
+       先摘后建以后,登记前的总数 = 没变的块的条数 ≤ 封顶 − 变了的块的条数(布局是按「从零分配」算的),永远放得下。
+       Sprite 路径下两趟与交错结果相同(入场裁决已在布局里算好,不看当前总数)。 */
+    const changed: typeof layout.entries = [];
     for (const e of layout.entries) {
       if ((propSigByChunk.get(e.chunk.key) ?? '') === e.sig) continue;   /* 没变 ⇒ 原样留着 */
-      removePropsForChunk(e.chunk.key);
+      changed.push(e);
+    }
+    for (const e of changed) removePropsForChunk(e.chunk.key);
+    for (const e of changed) {
       propChunks.set(e.chunk.key, e.chunk);
       let placed = 0;
       for (const it of e.items) {
@@ -1149,9 +1197,101 @@ export function boot(container: HTMLElement): BootHandle {
 
   /* 首帧:按**设计图占位**登记(图集还没到 ⇒ 只登记,不建 Sprite)。 */
   for (const chunk of chunks) addPropsForChunk(chunk);
+
+  /* ══════════ ★ WS-FND-471:立牌批层接线块(安装 / 回落 / 每帧 flush / 渲染后探针 / 读数)══════════
+   *
+   * ## 要修的是什么
+   * 世界里的立牌是「一个 `THREE.Sprite` 一个 draw call」,`SPRITE_BUDGET = 600` 按**条数**封顶;
+   * WS-FND-276 只省下了「没变的块」,预算窗口平移时邻块一步仍要新建 470~576 个立牌。
+   * `three/prop_batch.ts` 的批层(`InstancedMesh`,**一个图集格一次 draw call**)接进来以后,
+   * 封顶口径换成**实例总数**(`PROP_INSTANCE_BUDGET`),draw call 数 = 批数。
+   *
+   * ## 谁建、谁销毁、脏块怎么通知
+   * ```text
+   * 建    图集回调里 `propAtlasReady = true` 之前调 `installPropBatch`(此前 `buildPropsOf` / 重排都是空操作
+   *       ⇒ 批层在线期间 `propsByChunk` 恒空,是构造出来的不变量,不靠自觉)
+   * 登记  `placePropSprite` / `removePropsForChunk` 先问 `propLayer`(只改内存表、不碰场景)= 脏块通知
+   * 重建  `stepPropBatch` 每帧 `flush()`:只重建被改动涉及的图集格,没涉及的格 mesh 对象原样不动
+   * 乘色  `applyDayNight` 里 `propLayer?.setTint(propTint)`(批材质不在 `propMaterials` 里,得另接)
+   * 探针  `probePropBatch` 在 `renderer.render` 之后读 WebGL 程序诊断
+   * 销毁  `dispose()` 里 `propLayer?.dispose()`;批层自己的材质 / 贴图它自己释放,与 `propMaterials` 无关
+   * ```
+   *
+   * ## 回落(不许静默黑屏)
+   * 建层抛错 / 层自报失败(超封顶、材质或批 mesh 建不出来)/ 批材质的 WebGL 程序链接失败
+   * ⇒ `fallbackPropBatch(原因)`:摘层、口径改回 600 / 150、把已登记的块重建成 Sprite,
+   * 原因写进 `propBatchFallback`(进 `summary()`);空串 = 没回落过。
+   * 超封顶是「层的实例数与入场裁决的计数对不上」的保险:正常情况下两者同数,先被 `admitPropItem` 的 `budget`
+   * 判定拦下并计入 `propDroppedByBudget`,走不到层里。
+   */
+  let propBatchFallback = '';
+  /** 回落时摘下的批层的最后一份读数(层已 dispose,但「它曾经画了多少」还要读得出来)。 */
+  let propBatchLastStats: PropBatchLayerStats | null = null;
+  const installPropBatch = (img: HTMLImageElement): void => {
+    try {
+      /* 显式传封顶:层的实例封顶与下面 `PROP_ADMIT_LIMITS.budget` 取同一个常量,不让层读自己的默认值(两处各一份会漂)。 */
+      propLayer = createPropBatchLayer({ parent: scene, image: img, budget: PROP_INSTANCE_BUDGET });
+    } catch {
+      propLayer = null;
+      propBatchFallback = 'create-failed';
+      return;
+    }
+    /* 就地改字段、不改 `PROP_ADMIT_LIMITS` 那行声明:276-9 钉着它的原文;`PROP_SPRITE_BUDGET === 600` 由 188 钉着。 */
+    PROP_ADMIT_LIMITS.budget = PROP_INSTANCE_BUDGET;
+    PROP_ADMIT_LIMITS.vegCap = Math.floor(PROP_INSTANCE_BUDGET / 4);
+  };
+  const fallbackPropBatch = (reason: string): void => {
+    const layer = propLayer;
+    if (layer === null) return;
+    propBatchFallback = reason;
+    propBatchLastStats = layer.stats();
+    propLayer = null;
+    layer.dispose();
+    PROP_ADMIT_LIMITS.budget = SPRITE_BUDGET;
+    PROP_ADMIT_LIMITS.vegCap = VEG_SPRITE_CAP;
+    /* 批模式下这两个数数的是「已登记的实例」,Sprite 路径要从 0 数起;签名表同理(它记的是批模式下的块)。 */
+    propSpriteTotal = 0;
+    propVegTotal = 0;
+    propSigByChunk.clear();
+    for (const key of [...propChunks.keys()].sort()) {
+      const c = propChunks.get(key);
+      if (c !== undefined) buildPropsOf(c);
+    }
+    propFocusDirty = true;
+  };
+  /** 每帧一次:把脏格重建掉;层自报失败就回落。没脏 ⇒ O(1)。 */
+  const stepPropBatch = (): void => {
+    const layer = propLayer;
+    if (layer === null) return;
+    layer.flush();
+    const why = layer.failure();
+    if (why !== '') fallbackPropBatch(why);
+  };
+  /** 渲染之后读程序诊断:批材质链接失败 ⇒ 回落。还没画过的材质留到下一帧。 */
+  const probePropBatch = (): void => {
+    const layer = propLayer;
+    if (layer === null || !layer.probePending()) return;
+    const why = layer.probe((m) => renderer.properties.get(m));
+    if (why !== '') fallbackPropBatch(why);
+  };
+  const propBatchReadout = (): Record<string, unknown> => {
+    const st = propLayer !== null ? propLayer.stats() : propBatchLastStats;
+    return {
+      propBatchActive: propLayer !== null,
+      propBatchFallback,
+      propBatchMeshCount: st?.meshCount ?? 0,
+      propBatchInstanceCount: st?.instanceCount ?? 0,
+      propBatchRebuilds: st?.rebuilds ?? 0,
+      propBatchOverCap: st?.overCap ?? 0,
+      propBatchBudget: st?.budget ?? 0,
+    };
+  };
+  /* ══════════ ★ WS-FND-471 批层接线块结束 ══════════ */
+
   void loadAtlasImage().then((img) => {
     if (img === null) return;
     propAtlasImg = img;
+    installPropBatch(img);
     propAtlasReady = true;
     /* 图集就绪 ⇒ 给**已登记**的块补齐立牌,顺序按 key 升序(**确定性**:
        预算截断的结果只取决于有哪些块,与"谁先到达"无关)。 */
@@ -3080,6 +3220,9 @@ export function boot(container: HTMLElement): BootHandle {
     spriteFx.setTint(l.spriteTint[0], l.spriteTint[1], l.spriteTint[2]);
     propTint.setRGB(l.spriteTint[0], l.spriteTint[1], l.spriteTint[2], THREE.SRGBColorSpace);
     for (const m of propMaterials.values()) m.color.copy(propTint);
+    /* ★ WS-FND-471:批层的材质是它自己建的(不在 `propMaterials` 里),夜里得另接一句,否则批里的树夜里仍是白亮度。
+       上面那句原样保留(188 / 215 钉着它的文本)。层会记住最近一次乘色,新建的格以它出生。 */
+    propLayer?.setTint(propTint);
   };
 
   const beginSpriteFx = (): void => {
@@ -3285,6 +3428,10 @@ export function boot(container: HTMLElement): BootHandle {
         rebalancePropsAround(fcx, fcy);
       }
     }
+    /* ★ WS-FND-471:批层每帧 flush 一次(块下行 / 重排只登记、不碰场景,这里才按图集格重建;没脏 ⇒ O(1))。
+       放在重排块之外:图集刚到时的首批登记发生在 `authoritySeen` 之前,也要在这里落到场景里。
+       位置在 `endSpriteFx → syncTerrainCamera → updateNameplates → renderer.render` 那四句(214 钉着相邻)之前。 */
+    stepPropBatch();
 
     /* ── task-83 + ★ WS-FND-48:把玩家画出来,并让它跟着 32Hz 快照动 ──
      *
@@ -3454,6 +3601,10 @@ export function boot(container: HTMLElement): BootHandle {
     syncTerrainCamera(mat, camera);
     updateNameplates();
     renderer.render(scene, camera);
+    /* ★ WS-FND-471:渲染之后读批材质的 WebGL 程序诊断(three 在第一次画某材质时才编译并链接它,
+       所以只能放在 render 之后;链接失败 ⇒ 回落到 Sprite 路径,不许静默黑屏)。没有待查材质 ⇒ O(1)。
+       放在那四句(214 钉着相邻)**之后**,不插进它们中间。 */
+    probePropBatch();
 
     /* ── 覆盖层:把上面各模块的状态画出来 ── */
     const st = uiState();
@@ -3666,7 +3817,10 @@ export function boot(container: HTMLElement): BootHandle {
       propChunkCount: propChunks.size,
       propRemovedChunks,
       propDroppedByBudget,
-      propBudget: SPRITE_BUDGET,
+      /* ★ WS-FND-471:封顶读**当前生效**的口径(批模式 = 实例总数封顶,回落后 = 600 条立牌),不再恒读 600;
+         批层的启用 / 回落原因 / 批数 / 实例数 / 累计重建 / 超封顶次数 / 实例封顶在 `propBatch*` 里。 */
+      propBudget: PROP_ADMIT_LIMITS.budget,
+      ...propBatchReadout(),
       /** 立牌表为空 ⇒ **看得见**(改前"空表"与"没接线"在读数上同形)。 */
       propTableEmpty: propChunks.size === 0,
       /* ── ★ WS-FND-188:NPC 自检口径(「看得见 + 能对话」两条都要读得出来)──
@@ -3964,6 +4118,9 @@ export function boot(container: HTMLElement): BootHandle {
          —— 逐个 Sprite `material.dispose()` 会在第二个立牌上 dispose 同一份材质
          (three 报不报错取决于时机,而"黑块"/残留是最常见的表现)。 */
       for (const list of propsByChunk.values()) for (const sp of list) scene.remove(sp);
+      /* ★ WS-FND-471:批层自己的 mesh / geometry / 材质 / 贴图由它自己释放一次;与下面的 `propMaterials`(Sprite 路径共享)无关。 */
+      propLayer?.dispose();
+      propLayer = null;
       propsByChunk.clear();
       propSigByChunk.clear();
       propChunks.clear();
