@@ -101,6 +101,7 @@ import { createBountyPanel } from './ui/bounty_panel.ts';
 import { planMainlineHud } from './ui/mainline_hud.ts';
 import { createMainlineLine } from './ui/mainline_line.ts';
 import type { MainlineWire } from './net/mainline_feedback.ts';
+import { PROGRESS_MEMORY_EMPTY, judgeProgressRegress, type ProgressMemory } from './net/progress_regress.ts';
 import { bountyFactsOf, bountyPollDue, bountyReceiptOf, issuerHintOf, type BountyRowView } from './stage/bounty_marks.ts';
 import { foldProgressOnWelcome, staticQuestOffer, type NpcQuestProgress } from './stage/npc_quest_progress.ts';
 import { storyProgressFor, storyQuestOffer, type NpcStoryProgress } from './stage/npc_quest_progress.ts';
@@ -268,6 +269,9 @@ function main(): void {
      `null` = 还没收到过好帧(握手到第一帧之间 / 房间实现没有读口)⇒ 主线那一行不显示,不猜「第 1 步」。
      ★ WS-FND-315(G36):会话不是 `live` 时逐帧把它清回 `null`(断线那一行整张隐藏);重连握手后由第一个 `mainline` 帧整份重新写入(服务端握手后第一帧一定有)。 */
   let mainlineView: MainlineWire | null = null;
+  /* ★ WS-FND-500 / 501(G36 后半):主线进度「回退」的记忆(上一份视图 / 主人 / 名次)。必须是另一个变量:315 在会话非 live 时把上面那个清成 `null`,
+     记忆若跟着清,断线重连就永远比不出「回退」。只在逐帧里读 `mainlineView`、写自己,不碰 `onMainline` 的存帧。刷新页面整份丢失 ⇒ 首帧只记不报(范围边界,不是缺陷)。 */
+  let progressMemory: ProgressMemory = PROGRESS_MEMORY_EMPTY;
   /**
    * ★ WS-FND-167:最近一条 `onState` 的 **detail**(状态本身的具名原因)。
    *
@@ -1237,6 +1241,13 @@ function main(): void {
       /* ★ WS-FND-311(G27):主线指引。`mainlineView === null`(帧没到 / 房间没有读口 / 会话不是 live)⇒ 传 `null` 让那一行整张隐藏,不猜「第 1 步」;
          触屏设备用按钮名文案,键盘设备用键位文案(与 `toastActionOf(…, coarsePointer)` 同一个判据)。`update` 内部文字没变就不碰 DOM。 */
       mainlineLine.update(mainlineView === null ? null : planMainlineHud(mainlineView, { touch: coarsePointer }));
+      /* ★ WS-FND-500 / 501(G36 后半):重连后主线名次比断线前低 ⇒ 飘一句「进度回到第 N 步(之前到过第 M 步)」。
+         放在 315 清视图与 311 更新句**之后**(它们的摘取段不含这几句);飘字赋值独立于上面 239 / 249 钉着的 toast 链,
+         所以同一帧若有 notice / talk / action / hit 变化,下一帧的链会把它顶掉(回退是低频运维事件,可接受)。
+         `mainlineView === null`(断线)时判定不读不写记忆;记忆变量与 `mainlineView` 分开,断线清不掉它。 */
+      const progressVerdict = judgeProgressRegress(progressMemory, mainlineView, playerId);
+      progressMemory = progressVerdict.memory;
+      if (progressVerdict.notice !== null) toastText = progressVerdict.notice;
       /* ★ WS-FND-269:悬赏板轮询。连上了才问、没有板(设计图 / 空世界)就停;节拍与边界在 `bountyPollDue`(有判据)。 */
       if (bountyAvailable && bountyPollDue(lastBountyPollMs, nowMs(), st === 'live')) {
         lastBountyPollMs = nowMs();
