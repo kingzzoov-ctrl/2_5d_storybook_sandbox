@@ -16,8 +16,10 @@ import { ODDITY_ID_MIN, ODDITY_SUFFIX_DIGITS, disambiguateNames } from './alchem
 export interface GameHudView {
   /** 本地玩家;`null` = 权威第一帧还没到 */
   me: { name: string; level: number; hp: number; maxHp: number } | null;
-  /** 当前目标(最近的生物);`null` = 附近没有 */
-  target: { name: string; hp: number; maxHp: number } | null;
+  /** 当前目标(最近的生物,或玩家点选的那只);`null` = 附近没有。
+   *  `selected` 为真 = 这是玩家点中的目标(WS-FND-484):名字前挂「◎ 」,让人看得出「打的是我点的那只」而不是最近的。
+   *  可选字段,缺省 = 未选中,旧调用点不用改。 */
+  target: { name: string; hp: number; maxHp: number; selected?: boolean } | null;
   /** 情境提示(如「按 T 与镇长说话」);空串 = 不显示 */
   prompt: string;
   /** 最近一条反馈(动作回执 / 台词);空串 = 不显示 */
@@ -28,6 +30,9 @@ export interface GameHudView {
   bagCapacity: number;
   /** 手上选中的物品 id(0 = 没选) */
   heldItemId: number;
+  /** 触屏「点地放置」模式开着(WS-FND-484):手持行补一句「点地放置中」,让人看得出下一次轻点空地会放东西而不是攻击。
+   *  可选字段,缺省 = 没开,旧调用点不用改。 */
+  placeMode?: boolean;
   /** 是否在线;离线时血条位置显示连接状态 */
   online: boolean;
   /** 离线/连接中时的那句话 */
@@ -41,6 +46,26 @@ export const TOAST_MS = 3500;
 export function hpRatio(hp: number, maxHp: number): number {
   if (!(maxHp > 0) || !Number.isFinite(hp)) return 0;
   return Math.max(0, Math.min(1, hp / maxHp));
+}
+
+/**
+ * 目标卡里「这是你点中的那只」的前缀(WS-FND-484)。
+ * 与 `stage/nameplates.ts#MOB_PLATE_SELECTED_PREFIX` 是同一个字面量、各自定义一份:
+ * `ui/` 不 import `stage/` 的运行期值(依赖边不变),两处一致由 484-1 钉住。
+ */
+export const TARGET_SELECTED_PREFIX = '◎ ';
+
+/** 目标卡的名字:选中的挂前缀,没选中原样返回(与改前逐字一致)。纯函数。 */
+export function targetNameOf(name: string, selected: boolean): string {
+  return selected ? `${TARGET_SELECTED_PREFIX}${name}` : name;
+}
+
+/**
+ * 手持行那句话:「手持:<名字>」;点放模式开着时补「(点地放置中)」,让玩家看得出下一次轻点空地会放东西而不是攻击。
+ * 不在点放模式时必须与改前同一写法(WS-FND-278 钉着 `手持:` + 名字)。纯函数。
+ */
+export function heldLineOf(name: string, placeMode: boolean): string {
+  return placeMode ? `手持:${name}(点地放置中)` : `手持:${name}`;
 }
 
 /** HUD 上玩家能点的东西。 */
@@ -303,7 +328,7 @@ export function createGameHud(): GameHud {
         els.target.style.display = 'none';
       } else {
         els.target.style.display = 'block';
-        els.targetName.textContent = view.target.name;
+        els.targetName.textContent = targetNameOf(view.target.name, view.target.selected === true);
         els.targetFill.style.width = `${(hpRatio(view.target.hp, view.target.maxHp) * 100).toFixed(1)}%`;
       }
 
@@ -360,7 +385,7 @@ export function createGameHud(): GameHud {
         const more = view.bag.length > HOTBAR_SLOTS ? ` · 另有 ${view.bag.length - HOTBAR_SLOTS} 种在包里` : '';
         els.bagText.textContent = view.bagCapacity > 0 ? `背包 ${total} / ${view.bagCapacity} 件${more}` : '';
         els.heldText.textContent = view.heldItemId > 0
-          ? `手持:${shownNames.get(view.heldItemId)!}`
+          ? heldLineOf(shownNames.get(view.heldItemId)!, view.placeMode === true)
           : '';
       }
 

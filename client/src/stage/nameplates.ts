@@ -96,6 +96,29 @@ export interface MobPlate {
 }
 
 /**
+ * 选中态(WS-FND-484,G10 / V5 剩项):玩家点中的那只怪,牌上字前缀「◎ 」。
+ * 前缀与 HUD 目标卡(`ui/game_hud.ts#TARGET_SELECTED_PREFIX`)是同一个字面 —— `stage/` 不许 import `ui/`,所以两处各持一份,由 484-1 / 484-10 钉住一致。
+ */
+export const MOB_PLATE_SELECTED_PREFIX = '◎ ';
+
+/**
+ * 当前选中的怪实例 id;`null` = 没选。
+ * 为什么是模块级读口而不是 `planMobPlates` 的入参:`boot.ts` 是 cbatch 车道独占,本车道改不了它对 `planMobPlates(…)` 的那一次调用
+ * (331 钉着「每帧只调一次」);`main.ts` 每 tick 把「有效的选中」写进来,`boot.ts` 照旧调用就自动画出选中牌。
+ */
+let selectedMobId: string | null = null;
+
+/** 写选中的怪 id;`null` 与空串都算「没选」。失效的 id(不在册 / 已死 / 驯养 / 没有立牌)不在这里判,`planMobPlates` 照常跳过。 */
+export function setSelectedMob(id: string | null): void {
+  selectedMobId = id === null || id === '' ? null : id;
+}
+
+/** 读回选中的怪 id;没选 ⇒ `null`。 */
+export function selectedMob(): string | null {
+  return selectedMobId;
+}
+
+/**
  * 算出本帧该给哪些怪画头顶牌:范围内、活着、非宠物、有立牌的怪,由近到远,同距离按 id 升序(逐帧稳定),最多 `MOB_PLATE_SCAN_MAX` 个。
  *
  * - `origin`:玩家立牌的格坐标;`posOf(id)`:该怪立牌的格坐标,**没有立牌 / 不可见给 `null`**(那就不画,不去猜位置)。
@@ -116,20 +139,28 @@ export function planMobPlates(
     const p = posOf(w.id);
     if (p === null) continue;
     const dist = Math.hypot(p.x - origin.x, p.y - origin.y);
-    if (!(dist <= MOB_PLATE_RANGE)) continue;
+    /* 选中的怪不受 14 格限制:玩家点中之后它走远了,牌不能凭空消失(失效的在上面几道闸已经跳过)。 */
+    const selected = selectedMobId !== null && w.id === selectedMobId;
+    if (!selected && !(dist <= MOB_PLATE_RANGE)) continue;
     const def = MOB_BY_ID.get(w.mobId);
     const hostile = def !== undefined
       && (def.behavior === MobBehavior.HOSTILE || def.behavior === MobBehavior.HOSTILE_ELITE);
-    const showBar = w.maxHp > 0 && (w.hp < w.maxHp || dist <= MOB_PLATE_BAR_NEAR);
+    const showBar = w.maxHp > 0 && (selected || w.hp < w.maxHp || dist <= MOB_PLATE_BAR_NEAR);
+    const name = def === undefined ? w.mobId : def.name;
     out.push({
       id: w.id,
-      text: def === undefined ? w.mobId : def.name,
+      text: selected ? `${MOB_PLATE_SELECTED_PREFIX}${name}` : name,
       hostile,
       ratio: showBar ? mobHpRatio(w.hp, w.maxHp) : null,
       dist,
     });
   }
-  out.sort((a, b) => (a.dist - b.dist) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  /* 选中的排第一:`boot.ts` 按这个顺序摆进队列、最多 `MOB_PLATE_MAX` 块,置顶就不会被近处的怪挤掉;其余仍由近到远。 */
+  out.sort((a, b) => {
+    const sa = selectedMobId !== null && a.id === selectedMobId ? 0 : 1;
+    const sb = selectedMobId !== null && b.id === selectedMobId ? 0 : 1;
+    return (sa - sb) || (a.dist - b.dist) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  });
   if (out.length > MOB_PLATE_SCAN_MAX) out.length = MOB_PLATE_SCAN_MAX;
   return out;
 }

@@ -26,7 +26,11 @@ import { NPC_TALK_KEY, nearbyNpc, npcTalkTextOf } from './three/boot.ts';
 /* ★ WS-FND-228(G13):地面掉落物 —— 离玩家最近的一堆、提示卡文案、拾取键(纯函数在 `stage/`,有判据)。 */
 import { GROUND_PICKUP_KEY, type GroundItemWire } from './stage/ground_items.ts';
 /* ★ WS-FND-231(G10 第三刀):Boss 站位 —— 点「攻」时在最近的小怪与够得着的 Boss 之间选目标(纯函数在 `stage/`,有判据)。 */
-import { pickAttackTarget, type BossPlaceWire } from './stage/boss_places.ts';
+import { BOSS_TARGET_PREFIX, pickAttackTarget, resolveSelection, targetLabelOf, type BossPlaceWire } from './stage/boss_places.ts';
+import { selectedMob, setSelectedMob } from './stage/nameplates.ts';
+import { ELEV_TO_Z } from './stage/tile_mesh.ts';
+import { cameraFromSummary, decideTap, nextPlaceMode, pickableTargets, placeModeOn } from './ui/tap_pick.ts';
+import { occupantNameAt, placeTapAt } from './ui/place_tap.ts';
 /* ★ WS-FND-233(G10):触屏「使用祭品」—— 背着祭品站在它自己的祭坛旁,提示卡写「点这里献上祭品」,点它就发 USE_ITEM(纯函数在 `stage/`,有判据)。 */
 /* ★ WS-FND-257:上一条说的祭坛判定与提示文案(`nearestAltarOffering` / `offeringHintLine`)已并入 `stage/prank_target.ts#decidePrompt`,main.ts 不再直接引用它们。 */
 /* ★ WS-FND-242(G10):触屏「整蛊」—— 手里是整蛊玩具、半径内有别的玩家时,提示卡写「点这里用「玩具」整蛊「某人」」,点它就发带 targetId 的 USE_ITEM(纯函数在 `stage/`,有判据)。 */
@@ -772,7 +776,7 @@ function main(): void {
   };
   gameHud.mount(root, {
     onPrompt: () => { performPrompt(promptNow().action); },
-    onSelectItem: (id) => { lastItemId = id; },
+    onSelectItem: (id) => { tapPlaceMode = nextPlaceMode(tapPlaceMode, lastItemId, id); lastItemId = id; },
     /* 触屏才有互动按钮:派发与键盘相同的 keydown,走既有的动作键位链路(不另写一套)。 */
     ...(coarsePointer ? {
       onAction: (key: 'e' | 'f') => {
@@ -940,12 +944,124 @@ function main(): void {
     return touchBar.hitAt(x, y) !== null || handle.uiHitAt(x, y) || gameHud.hitAt(x, y) || touchActions.hitAt(x, y) || alchemyPanel.hitAt(x, y) || bountyPanel.hitAt(x, y);
   }
 
+  /* ═══ ★ WS-FND-485(G10 / V5 剩项):触屏轻点的分派、点放模式与「攻」指定目标的接线 ═══
+     纯规则在 `ui/tap_pick.ts` / `ui/place_tap.ts` / `stage/boss_places.ts`(判据 WS-FND-480 ~ 484),这里只取数与发送。
+     落点坐标:`attackNearest('tap')` 由 `onStickEnd` 同步调用,而 `onStickEnd` 只判「是不是轻点」、拿不到抬手的屏幕坐标
+     (它被 WS-FND-336 摘成源码钉住,不在那里加东西),所以在**捕获相**记一份最近一次抬手点:捕获相先于任何冒泡监听,
+     与 `onStickEnd` 的注册先后无关;每一次抬手都会覆盖,拖动后抬手留下的点不会被下一次轻点误用。 */
+  let lastTapPoint: { x: number; y: number } | null = null;
+  const recordTapPoint = (ev: PointerEvent): void => { lastTapPoint = { x: ev.clientX, y: ev.clientY }; };
+  window.addEventListener('pointerup', recordTapPoint, true);
+  /** 点放模式:状态 = 开启时手上那件物品的 id,0 = 关(`ui/tap_pick.ts#nextPlaceMode`);手持物被别的路径改掉 ⇒ `placeModeOn` 自动判关。 */
+  let tapPlaceMode = 0;
+  /** 点地放置要避开的占格(玩家 / 怪 / 居民 / Boss),取数同一份权威快照;服务端 `placeBlock` 也判「该格无实体」,这里只是提前说人话。 */
+  const tapOccupants = (): { x: number; y: number; name: string }[] => {
+    const out: { x: number; y: number; name: string }[] = [];
+    for (const p of handle.store.state.players) out.push({ x: p.x, y: p.y, name: p.name });
+    for (const w of handle.store.state.wildlife) out.push({ x: w.x, y: w.y, name: MOB_BY_ID.get(w.mobId)?.name ?? w.mobId });
+    for (const n of npcList) out.push({ x: n.x, y: n.y, name: n.name });
+    for (const b of bossList) out.push({ x: b.x, y: b.y, name: targetLabelOf(`${BOSS_TARGET_PREFIX}${b.bossId}`) });
+    return out;
+  };
+  /**
+   * 一次触屏轻点先过这里:点中怪 / Boss ⇒ 选中它(`true`);点放模式开着、点的是空地 ⇒ 点地放置(`true`);
+   * 其余(没点中 / 相机读不到 / 没开点放 / 没记到落点)⇒ `false`,调用方落回老链路。
+   * 地面高度取客户端区块库里的海拔层(与 `boot.ts` 的 `zAt` 同一份 `ELEV_TO_Z`),块没到 ⇒ 按 0。
+   */
+  function dispatchTap(): boolean {
+    const pt = lastTapPoint;
+    lastTapPoint = null;
+    if (pt === null || session === null) return false;
+    const cellAt = cellReaderOf(chunkStore);
+    const groundZOf = (cx: number, cy: number): number => {
+      const c = cellAt(cx, cy);
+      return c === null ? 0 : (ELEV_TO_Z[c.elev & 0x3] ?? 0);
+    };
+    const decision = decideTap({
+      sx: pt.x, sy: pt.y,
+      cam: cameraFromSummary(handle.summary()),
+      targets: pickableTargets(handle.store.state.wildlife, bossList),
+      groundZOf,
+      placeMode: placeModeOn(tapPlaceMode, lastItemId),
+    });
+    if (decision.kind === 'select') {
+      setSelectedMob(decision.id);
+      lastHit = `已选中「${targetLabelOf(decision.id)}」,点「攻」打它`;
+      return true;
+    }
+    if (decision.kind === 'place') {
+      const out = placeTapAt({
+        connected: session.state === 'live',
+        me: handle.store.state.players.find((p) => p.id === handle.store.localPlayerId) ?? null,
+        heldItemId: lastItemId,
+        worldCells: null,
+        entityAt: (cell) => occupantNameAt(cell, tapOccupants()),
+        objAt: (cell) => cellAt(cell.x, cell.y)?.obj ?? 0,
+      }, decision.cell);
+      if (!out.send) { lastAction = out.reason; return true; }
+      const sent = session.sendAction(out.request);
+      lastAction = sent
+        ? `点地放置 → 格(${out.cell.x},${out.cell.y})`
+        : `点地放置 ✗ 没发出去(连接不可用)`;
+      return true;
+    }
+    return false;
+  }
+  /**
+   * HUD 目标卡的取数:玩家点选的目标仍然有效 ⇒ 卡上画它(名字前挂「◎ 」,见 `ui/game_hud.ts#targetNameOf`);
+   * 没选 / 选中失效 ⇒ 退回最近的怪(与基线逐字段相同)。
+   * ⚠️ 这里**只读**:不清选中、不写 `lastAction`。清选中与原因句只在 `selectedAttackTarget`(挥刀那一刻)做,
+   * 否则每帧都会改一次提示,而「目标卡显示什么」与「这一刀打谁」必须由同一个 `resolveSelection` 裁决,不能各算各的。
+   * 血量取权威快照:小怪读 `store.state.wildlife`,Boss 读 `store.state.bosses`(线上 `BossState.hp / maxHp`)。
+   */
+  function targetCardView(
+    near: { mobId: string; hp: number; maxHp: number; d: number } | null,
+  ): { name: string; hp: number; maxHp: number; selected?: boolean } | null {
+    const sel = selectedMob();
+    if (sel !== null) {
+      const v = resolveSelection(sel, handle.store.state.wildlife, bossList, predictor.pos);
+      if (v.kind === 'keep') {
+        if (v.target.boss) {
+          const b = handle.store.state.bosses.find((x) => `${BOSS_TARGET_PREFIX}${x.bossId}` === sel);
+          if (b !== undefined) return { name: targetLabelOf(sel), hp: b.hp, maxHp: b.maxHp, selected: true };
+        } else {
+          const w = handle.store.state.wildlife.find((x) => x.id === sel);
+          if (w !== undefined) return { name: targetLabelOf(sel), hp: w.hp, maxHp: w.maxHp, selected: true };
+        }
+      }
+    }
+    return near === null || near.d > TARGET_SHOW_RANGE ? null : {
+      name: MOB_BY_ID.get(near.mobId)?.name ?? near.mobId, hp: near.hp, maxHp: near.maxHp,
+    };
+  }
+  /**
+   * 玩家点选过目标 ⇒ 「攻」打的是它:返回 `{ id, d }`(与最近目标同形,id 是发给服务端的实例 id / `boss:<id>`)。
+   * 没选 ⇒ `null`;选中失效(死了 / 走出范围 / 不在册)⇒ 清选中、把原因写进 `lastAction`(不写 `lastHit`:
+   * 调用方回落到最近目标后会马上写「已发攻击」那一句,会把原因盖掉)、返回 `null`。
+   */
+  function selectedAttackTarget(): { id: string; d: number } | null {
+    const v = resolveSelection(selectedMob(), handle.store.state.wildlife, bossList, predictor.pos);
+    if (v.kind === 'none') return null;
+    if (v.kind === 'drop') { setSelectedMob(null); lastAction = v.reason; return null; }
+    return v.target;
+  }
   /**
    * 左键 / 轻点 / 「攻」按钮:打**最近**那只(距离与伤害都由服务端判,客户端只给目标)。
    * `source` 只进那句话 —— 让「这一刀是哪条入口打出来的」可读(`__stageReady.lastTouchIntent`)。
    */
   function attackNearest(source: 'mouse' | 'tap' | 'button' = 'mouse'): void {
     if (session === null) { lastHit = `未联机,打不了(${source})`; return; }
+    /* ★ WS-FND-485(G10 / V5 剩项):触屏轻点先过一遍分派 —— 点中怪 / Boss ⇒ 选中它;点放模式开着点空地 ⇒ 点地放置;
+       其余(没点中 / 相机读不到 / 没开点放)⇒ 落回下面的老链路,行为与基线逐项相同。鼠标左键与「攻」按钮不走分派。 */
+    if (source === 'tap' && dispatchTap()) return;
+    /* 玩家点选过目标 ⇒ 「攻」打的是它,不是最近那只;选中失效(死了 / 走出范围 / 不在册)⇒ 清选中、把原因写进 `lastHit`、回落到最近目标。
+       下面两行与老链路的发送口径一致(`describeAttackSent` 同一句话,点名选中的那一位)。 */
+    const chosen = selectedAttackTarget();
+    if (chosen !== null) {
+      session.sendAttack({ mobId: chosen.id });
+      lastHit = describeAttackSent(source, chosen.id, chosen.d);
+      return;
+    }
     const w = nearestWildlife(predictor.pos);
     /* ★ WS-FND-231(G10):除了最近的小怪,还有「够得着的 Boss」—— Boss 严格比最近的小怪更近才打 Boss
        (范围与服务端 AOI 唤醒半径同一个数,见 `stage/boss_places.ts`);目标 id 是 `boss:<bossId>`,服务端 `bossTargetOf` 认它。 */
@@ -1102,12 +1218,13 @@ function main(): void {
           name: meState.name === '' || meState.name === meState.id ? '旅人' : meState.name,
           level: meState.level, hp: meState.hp, maxHp: meState.maxHp,
         },
-        target: near === null || near.d > TARGET_SHOW_RANGE ? null : {
-          name: MOB_BY_ID.get(near.mobId)?.name ?? near.mobId, hp: near.hp, maxHp: near.maxHp,
-        },
+        /* ★ WS-FND-485:选中的目标仍然有效 ⇒ 卡上画它(名字前挂「◎ 」);否则与基线一样取最近的怪。 */
+        target: targetCardView(near),
         prompt: promptNow().text,
         toast: toastText,
         bag, bagCapacity, heldItemId: lastItemId,
+        /* ★ WS-FND-485:点放模式开着 ⇒ 手持行补「点地放置中」(`ui/game_hud.ts#heldLineOf`),让人看得出下一次轻点空地会放东西而不是攻击。 */
+        placeMode: placeModeOn(tapPlaceMode, lastItemId),
         online: st === 'live',
         offlineText: session === null ? '单机模式' : '连接中…',
       }, nowMs());
@@ -1670,6 +1787,8 @@ function main(): void {
   window.addEventListener('beforeunload', () => {
     detachInput();
     detachStick();
+    /* ★ WS-FND-485:捕获相的抬手记点监听与 `detachStick` 同批卸掉(否则第二次 `main()` 会叠加,旧闭包里的落点会被新一轮读到)。 */
+    window.removeEventListener('pointerup', recordTapPoint, true);
     stickUI.dispose();
     /* ★ WS-FND-166:触屏按钮条与手势抑制器也必须卸干净(否则第二次 `main()` 会叠加) */
     touchBar.dispose();

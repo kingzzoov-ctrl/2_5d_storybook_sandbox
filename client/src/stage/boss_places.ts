@@ -16,6 +16,8 @@
  * 与地面物品 / 野怪同一套:线上给的是格角坐标,立牌画在 +0.5(格心);判距用线上坐标直接比。
  */
 
+import { BOSS_BY_ID } from '../../../shared/constants/bosses.ts';
+import { MOB_BY_ID } from '../../../shared/constants/mobs.ts';
 import { cellIndexFromId } from './assembly_math.ts';
 import { entityAtlasId } from './entity_sprites.ts';
 
@@ -130,4 +132,59 @@ export function pickAttackTarget(
   if (best === null) return mobPick;
   if (mobPick !== null && mobPick.d <= best.d) return mobPick;
   return best;
+}
+
+/**
+ * ★ WS-FND-483:目标的显示名。口径与 `net/attack_feedback.ts#targetName`(「已发攻击」「够不着」两句用的那份)一致:
+ * Boss(`boss:<id>` 或 `boss_*`)查 Boss 表,小怪实例 id `mob_x#3` 去掉序号查小怪表,认不得 ⇒ 如实写号。
+ * ⚠️ 这里不能 import `net/`(`stage` 只依赖 `shared`,WS-FND-244 钉着;`attack_feedback` 反过来还 import 本文件),
+ * 所以照抄一份,由 `WS-FND-483` 的 FND483-8 逐个 id 钉死两处同值。
+ */
+export function targetLabelOf(id: string): string {
+  if (id.startsWith(BOSS_TARGET_PREFIX)) return BOSS_BY_ID.get(id.slice(BOSS_TARGET_PREFIX.length))?.name ?? id;
+  if (id.startsWith('boss_')) return BOSS_BY_ID.get(id)?.name ?? id;
+  return MOB_BY_ID.get(id.replace(/#\d+$/, ''))?.name ?? id;
+}
+
+/** 选中目标的判定结局:没选中 / 仍有效 / 失效(带一句人话,调用方清掉选中并回落到最近目标)。 */
+export type SelectionVerdict =
+  | { kind: 'none' }
+  | { kind: 'keep'; target: AttackTarget }
+  | { kind: 'drop'; reason: string };
+
+/**
+ * ★ WS-FND-483(G10 / V5 剩项:点「攻」打的是最近的怪,不是玩家点的那只):选中的目标还作不作数。
+ *
+ * - `sel` 为 `null` ⇒ `none`:调用方照旧走 `pickAttackTarget`(与基线逐项相同)。
+ * - 玩家位置或范围不是有限数 ⇒ `none`:算不出距离就不猜(与 `pickAttackTarget` 同一条纪律),不让一次坏读数清掉玩家的选择。
+ * - 选中的是 Boss(id 以 `boss:` 开头)⇒ 只认站位表里**那一只**,不取最近的 Boss;否则按实例 id 找小怪。
+ * - 失效三种:不在快照 / 站位表里、血量不是正有限数、坐标不是有限数 ⇒ 同一句「不在了」(玩家眼里它们都是「没了」);
+ *   离玩家超过 `range`(含边界,默认与服务端 AOI 唤醒半径同值)⇒ 「太远了」,带实际距离与上限。
+ * 纯函数:不修改入参;距离是到玩家的真实欧氏距离,与 `pickAttackTarget` 同口径。
+ */
+export function resolveSelection(
+  sel: string | null,
+  mobs: readonly { id: string; x: number; y: number; hp: number }[],
+  bosses: readonly BossPlaceWire[],
+  from: { x: number; y: number },
+  range: number = BOSS_TARGET_RANGE,
+): SelectionVerdict {
+  if (sel === null) return { kind: 'none' };
+  if (!Number.isFinite(from.x) || !Number.isFinite(from.y) || !Number.isFinite(range)) return { kind: 'none' };
+  const name = targetLabelOf(sel);
+  const gone: SelectionVerdict = { kind: 'drop', reason: `选中的「${name}」已经不在了,改打最近的目标` };
+  let pos: { x: number; y: number } | undefined;
+  if (sel.startsWith(BOSS_TARGET_PREFIX)) {
+    const bossId = sel.slice(BOSS_TARGET_PREFIX.length);
+    pos = bosses.find((b) => b.bossId === bossId);
+  } else {
+    const m = mobs.find((w) => w.id === sel);
+    pos = m !== undefined && Number.isFinite(m.hp) && m.hp > 0 ? m : undefined;
+  }
+  if (pos === undefined || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return gone;
+  const d = Math.hypot(pos.x - from.x, pos.y - from.y);
+  if (d > range) {
+    return { kind: 'drop', reason: `选中的「${name}」太远了(${d.toFixed(1)} 格,上限 ${range} 格),改打最近的目标` };
+  }
+  return { kind: 'keep', target: { id: sel, d, boss: sel.startsWith(BOSS_TARGET_PREFIX) } };
 }
