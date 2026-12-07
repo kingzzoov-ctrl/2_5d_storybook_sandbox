@@ -54,6 +54,7 @@
 import { createMemoryLivingWorldStore } from '../db/livingworld_memory_store.ts';
 import { tickDueAtRate } from '../mobs/host.ts';
 import { dequantizePos, quantizePos } from '../../../shared/net/delta.ts';
+import { createBreedDriver, type BreedDriverOptions, type BreedDriverStats } from './breed_driver.ts';
 import type { NpcDef } from './defs.ts';
 import { createHarvestScanner, type HarvestRead, type HarvestReservation } from './harvest_scan.ts';
 import { createHuntScanner, type HuntRead, type HuntReservation } from './hunt_scan.ts';
@@ -136,6 +137,18 @@ export interface NpcLive {
   harvestReservations(): HarvestReservation[];
   /** 狩猎预订表的只读副本(按 mobKey 升序;没接狩猎口 ⇒ `[]`):判据用它证明「两位居民不挑同一只」与到期点跟着内核的钟走。 */
   huntReservations(): HuntReservation[];
+  /**
+   * 终存(只给优雅关服用,`index.ts` 的 `shutdownServer` 在 `runtime.close()` 之前调):
+   * 把内核里每位在世居民的位置 / 经验 / 库存无条件落库一次,不看 `NPC_PERSIST_*` 的节拍 ——
+   * 否则最后一个节拍落盘点之后走过的路、攒下的经验在重启后全丢。用本层 `clockMs`,不读墙钟。
+   * **不吞错**:库抛错原样冒出去,由停机序列记进回执;关服时没有 `tick` 的退避可兜。
+   */
+  flush(): void;
+  /**
+   * 繁衍调度者的统计副本:只有「持久库 + breed 选项」两者齐备才有调度者,否则 `null`。
+   * 调度者的错误被吞(不许拖垮快脑那一帧),判据与观测靠这里的 `errors / lastError` 看见它。
+   */
+  breedStats(): BreedDriverStats | null;
 }
 
 /**
@@ -184,6 +197,8 @@ export function createNpcLive(
   roomId: string,
   seed: number,
   persistentStore?: LivingWorldStore,
+  /** 繁衍调度者的世界读口(房间格集 / 格内物品 / 墙钟 / 名册回调);只有与 `persistentStore` 同时给才建调度者,缺省 ⇒ 与不接繁衍逐位相同。 */
+  breed?: BreedDriverOptions,
 ): NpcLive {
   /* 给了持久库才走「库出错不拖垮 tick」的兜底;不给 ⇒ 内存库,tick 的行为与存档接线之前逐位相同(见头注释「存储」)。 */
   const persistent = persistentStore !== undefined;
@@ -259,6 +274,18 @@ export function createNpcLive(
   const sim = createNpcSim(store, port);
   sim.load(roomId, 0);
 
+  /* 繁衍调度者:只有持久库与 `breed` 两者齐备才建。它拿**未过滤的 `base` 库**(要看见孩子),内核仍只看名册里的人,
+     所以孩子不会被当巡逻居民满镇走;随机流自带一条(种子异或常量),不动内核的 `rng`,缺省时内核逐位不变。 */
+  const driver = persistent && breed !== undefined
+    ? createBreedDriver({
+      store: base,
+      roomId,
+      rng: rngOf(seed ^ 0x62726564),
+      options: breed,
+      residents: () => sim.agentViews(),
+    })
+    : null;
+
   let cache: NpcLivePosition[] = [];
   let wireCache: NpcLivePosition[] = [];
   const refresh = (): void => {
@@ -311,6 +338,8 @@ export function createNpcLive(
           console.warn(`[npc_live] 居民库出错,居民冻结在最后位置并每 ${NPC_STORE_RETRY_TICKS} 拍重试:${health.lastError}`);
         }
       }
+      /* 繁衍调度者与内核写同一个库:本拍内核没出错才驱动它(故障态里连同「跳过的拍」一起不驱动)。它自己永不外抛。 */
+      if (driver !== null && !health.failing) driver.tick();
     },
     positions(): NpcLivePosition[] {
       return cache.map((p) => ({ ...p }));
@@ -325,8 +354,11 @@ export function createNpcLive(
       return nearestIn(wireCache, x, y, radius);
     },
     engage(npcId: string): boolean {
-      /* 用本层自己数的钟:与 `tick` 喂给内核的是同一条时间线(不读墙上时钟,保持确定性)。 */
-      return sim.engage(npcId, clockMs);
+      /* 用本层自己数的钟:与 `tick` 喂给内核的是同一条时间线(不读墙上时钟,保持确定性)。
+         返回值只看内核;调度者另记「它认识的孩子」的互动墙钟(孩子不在内核里,内核对他们回 false)。 */
+      const hit = sim.engage(npcId, clockMs);
+      if (driver !== null) driver.noteEngage(npcId);
+      return hit;
     },
     stateHash(): string {
       return sim.stateHash();
@@ -348,6 +380,12 @@ export function createNpcLive(
     },
     huntReservations(): HuntReservation[] {
       return hunter === null ? [] : hunter.reservations();
+    },
+    flush(): void {
+      sim.flush(clockMs);
+    },
+    breedStats(): BreedDriverStats | null {
+      return driver === null ? null : driver.stats();
     },
   };
 }

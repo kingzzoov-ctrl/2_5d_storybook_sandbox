@@ -393,8 +393,9 @@ async function main(): Promise<void> {
     clearInterval(saveWatch);
     clearTimeout(tickWatch);
     try { web?.kill(); } catch { /* 已退出 */ }
-    void shutdownServer(assembled.runtime, () => srv.close()).then((r) => {
+    void shutdownServer(assembled.runtime, () => srv.close(), undefined, assembled.npcFlush).then((r) => {
       if (!r.transportClosed) log(`⚠️ 传输层没有按时收完(终存照做):${r.transportError ?? '未知'}`);
+      if (r.npcFlushError !== null) log(`⚠️ 居民终存失败(世界终存照做):${r.npcFlushError}`);
       if (r.closeError !== null) log(`⚠️ 关闭时存档失败:${r.closeError}`);
       if (r.dbError !== null) log(`⚠️ 关库失败:${r.dbError}`);
       const rt = assembled.runtime;

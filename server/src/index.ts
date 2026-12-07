@@ -118,6 +118,8 @@ import { STORY_NPCS, STORY_NPC_SPOTS } from './npc/story_npcs.ts';
 import { STORY_QUESTS } from './npc/story_quest_data.ts';
 import { setStoryWiring } from './npc/story_wiring.ts';
 import { createNpcLive } from './npc/npc_live.ts';
+import { breedChildDef, listBredChildren } from './npc/breed_driver.ts';
+import type { BreedChild, BreedDriverOptions } from './npc/breed_driver.ts';
 import { addScore, partyStateOf } from './net/actions/start_party.ts';
 import { scoreOfPartyEvent } from './party/scoring.ts';
 import { sleepStateOf } from './net/actions/sleep.ts';
@@ -300,7 +302,18 @@ export interface Assembled {
   rtOpts: RoomRuntimeOptions;
   /** 已装配好的运行时(测试与 `createServer` 都用它)。 */
   runtime: RoomRuntime;
+  /**
+   * 居民库终存口(优雅关服时传给 `shutdownServer` 的第 4 参,在 `runtime.close()` 之前调)。
+   * 没有居民库的装配(设计图 / 空世界)⇒ 恒为可调用的空函数,调用方不必判空。抛错原样冒出,由停机序列记进回执。
+   */
+  npcFlush: () => void;
 }
+
+/**
+ * `createHost()` 的返回形状不能改(`net/room.colyseus.ts` 的 `resolveRoomHost()` 也调它),
+ * 所以居民终存口按「世界对象 → 口」登记在模块内,`assemble()` 查表后放进 `Assembled`。
+ */
+const npcFlushOf = new WeakMap<object, () => void>();
 
 /**
  * 构造世界存档源。
@@ -561,10 +574,31 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
   if (ow !== null) {
     const npcSeed = (sim.worldSeed ^ 0x6e7063) >>> 0;
     let live: ReturnType<typeof createNpcLive>;
+    /* 繁衍出来的孩子:站在床格不走动、不进快脑,只进静态名册与站位表(对话认人凭这两处)。
+       两个调用必须相邻、且每次都从「旧 35 位 + 全量孩子」重算(同 WS-FND-380 的纪律);启动期与出生 / 退隐时共用这一个函数。 */
+    const applyRoster = (children: readonly BreedChild[]): void => {
+      setActiveNpcs([...OVERWORLD_NPCS, ...STORY_NPCS, ...children.map(breedChildDef)]);
+      setStoryWiring({
+        table: STORY_QUESTS,
+        spots: { ...STORY_NPC_SPOTS, ...Object.fromEntries(children.map((c) => [c.npcId, { x: c.home.x, y: c.home.y }])) },
+      });
+    };
+    /* 繁衍调度者的世界读口:房间格集与 `rooms()` 按下标一一对应(先 `rooms()` 触发重算,再取同下标的格集)。 */
+    const breedOptions: BreedDriverOptions = {
+      houses: () => {
+        const n = Math.min(sim.rooms().length, sim.lastRoomCells.length);
+        return sim.lastRoomCells.slice(0, n);
+      },
+      objAt: (x, y) => sim.blockAt(x, y),
+      nowMs: () => deps.clock?.nowMs() ?? Date.now(),
+      onRoster: applyRoster,
+    };
     if (archiveDb instanceof SqliteDb) {
       const lazyStore = createLazyLivingWorldStore(archiveDb, () => deps.clock?.nowMs() ?? Date.now());
       try {
-        live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed, lazyStore);
+        live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed, lazyStore, breedOptions);
+        /* 重启后不必等第一个调度周期:库里已有的孩子立刻进名册。 */
+        applyRoster(listBredChildren(lazyStore, roomId));
       } catch (e) {
         console.warn(`[index] 居民库不可用,居民降级为内存存档(本次启动不落盘):${e instanceof Error ? e.message : String(e)}`);
         live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed);
@@ -573,6 +607,7 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
       live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed);
     }
     sim.attachNpcLive(live);
+    npcFlushOf.set(sim, () => live.flush());
     /* ★ WS-FND-267 悬赏板接线:与居民**同一个** store(`live.livingStore()`;三条装配路径都经它),
        时钟是墙钟口径(与惰性居民库同源),**不是**居民内核自己数的 clockMs —— 后者重启归零,
        已发布悬赏的 expiresAt 会变成「遥远的未来」永不过期。种子与居民的随机流互不相关。 */
@@ -646,7 +681,7 @@ export function assemble(deps: AssembleDeps = {}): Assembled {
      ⚠️ 只**读**事实("这人正在睡吗"),不改变任何回血数值 —— 平衡性改动是产品裁决,不是接线。 */
   const sleepHost = host as unknown as { attachSleepSource?: (fn: (u: string) => boolean) => void };
   sleepHost.attachSleepSource?.((userId: string) => sleepStateOf(rtOpts.roomId, userId).sleeping);
-  return { host, rtOpts, runtime };
+  return { host, rtOpts, runtime, npcFlush: npcFlushOf.get(host) ?? (() => {}) };
 }
 
 /**
@@ -853,6 +888,9 @@ export function createServer(deps: AssembleDeps = {}): AssembledServer {
  * 顺序是硬约束(换序会静默出错):
  *   ① 先停传输层并等它收完 —— 从此没有人再推帧 / 发动作 / 入场,终存看到的是冻结的世界;
  *      被摘掉的连接触发的 `disconnect()`(写重连快照)也在这一步里跑完;
+ *   ①½ 居民终存 `npcFlush` —— 把快脑里每位居民的位置 / 经验 / 库存无条件落库一次(平时只按 `NPC_PERSIST_*` 节拍落,
+ *      最后一个节拍之后走过的路会丢)。居民库与世界存档在同一个文件里,所以必须在 ③ 关库之前;放在 ② 之后则
+ *      「世界已终存、居民还停在更早位置」的两本账在优雅关服时仍然错开。它抛错只进回执,不拦 ② ③;
  *   ② 再 `runtime.close()` —— 终存世界账、玩家快照、在线成员的重连快照(`close()` 自己负责,不依赖 ① 的 disconnect);
  *   ③ 最后关库 —— 终存之后不再有写;库关在 ② 之前会让终存整个落空。
  *
@@ -868,6 +906,8 @@ export interface ShutdownReport {
   /** ① 传输层在上限内收完(false = 超时或抛错;② ③ 照做)。 */
   readonly transportClosed: boolean;
   readonly transportError: string | null;
+  /** ①½ 居民终存 `npcFlush` 抛了什么(null = 没抛,或调用方没传;抛了不拦 ② ③)。 */
+  readonly npcFlushError: string | null;
   /** ② `runtime.close()` 抛了什么(null = 没抛)。 */
   readonly closeError: string | null;
   /** ③ 库连接真的关了(内存模式 / 非 sqlite ⇒ false)。 */
@@ -882,6 +922,7 @@ async function runShutdown(
   runtime: RoomRuntime,
   stopTransport: () => Promise<void>,
   transportTimeoutMs: number,
+  npcFlush: (() => void) | undefined,
 ): Promise<ShutdownReport> {
   let transportClosed = false;
   let transportError: string | null = null;
@@ -898,6 +939,16 @@ async function runShutdown(
     transportError = errorText(e);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+  }
+
+  /* ①½ 居民终存:先于 `runtime.close()` 与关库;抛错只记回执,不拦后面两步。没传 ⇒ 不做(回执 null)。 */
+  let npcFlushError: string | null = null;
+  if (npcFlush !== undefined) {
+    try {
+      npcFlush();
+    } catch (e) {
+      npcFlushError = errorText(e);
+    }
   }
 
   let closeError: string | null = null;
@@ -918,23 +969,25 @@ async function runShutdown(
       dbError = errorText(e);
     }
   }
-  return { transportClosed, transportError, closeError, dbClosed, dbError };
+  return { transportClosed, transportError, npcFlushError, closeError, dbClosed, dbError };
 }
 
 /**
- * 优雅停机:停传输层并等待 → `runtime.close()` 终存 → 关库。**从不 reject**(每一步的失败都进回执)。
+ * 优雅停机:停传输层并等待 → 居民终存 → `runtime.close()` 终存 → 关库。**从不 reject**(每一步的失败都进回执)。
  * 防重入:同一个 `runtime` 重复调用返回**同一个** promise,不会二次终存、二次关库。
  *
  * @param stopTransport 停传输层的口(`scripts/play.ts` 传 `() => srv.close()`);必须在连接全部摘掉后才 resolve。
+ * @param npcFlush 居民终存的口(`Assembled.npcFlush`);不传 ⇒ 不做居民终存,回执 `npcFlushError` 为 null。
  */
 export function shutdownServer(
   runtime: RoomRuntime,
   stopTransport: () => Promise<void>,
   transportTimeoutMs: number = SHUTDOWN_TRANSPORT_TIMEOUT_MS,
+  npcFlush?: () => void,
 ): Promise<ShutdownReport> {
   const running = shutdownInFlight.get(runtime);
   if (running !== undefined) return running;
-  const started = runShutdown(runtime, stopTransport, transportTimeoutMs);
+  const started = runShutdown(runtime, stopTransport, transportTimeoutMs, npcFlush);
   shutdownInFlight.set(runtime, started);
   return started;
 }
