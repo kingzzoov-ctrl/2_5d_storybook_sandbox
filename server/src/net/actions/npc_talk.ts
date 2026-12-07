@@ -180,7 +180,12 @@ export function attachStoryWitness(bus: StoryWitnessBusLike, roomId: string): ()
   });
 }
 
-/** 清一份账(退房 / 测试夹具用;幂等)。★ L7:一并清见证账(夹具「进程被杀」要清干净);返回值仍只表示差事账本有没有被清掉。 */
+/**
+ * 清一份账(测试夹具用:模拟「进程被杀」;幂等)。★ L7:一并清见证账(夹具要清干净);返回值仍只表示差事账本有没有被清掉。
+ *
+ * 生产里**没有**调用点:退房(`purgeSeat`)有意不清这两本账 —— 进程内账比库新,读回(`restoreNpcTalkQuests`)靠「已有账就不覆盖」
+ * 保住存盘失败那一局的在途进度(WS-FND-297-12 / 304-7)。代价是账随进程存活只增不减(每个进过房的「房间 + 玩家」一条)。
+ */
 export function forgetNpcTalk(roomId: string, actorId: string): boolean {
   const key = npcTalkStateKeyOf(roomId, actorId);
   WITNESS_LEDGER.delete(key);
