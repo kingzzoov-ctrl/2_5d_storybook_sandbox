@@ -31,7 +31,7 @@
  * | FND310-11 | 房间侧:重置后 `party_broadcast` 仍送得到房间,且每条只记一次 | ③ 房间挂的那条订阅 |
  * | FND310-12 | `mainlineOf` 读口:成员得到视图;非成员 / 宿主无读口 / 未挂账本 ⇒ `null`;玩家之间互不串 | ④ |
  * | FND310-13 | 宿主没有 `noteCraftSuccess`(老世界源)或没有世界源(`host === null`)时 CRAFT 照常成功、不抛、不推事件 | ① 两道守卫 |
- * | FND310-14 | 装配出来的房间:开局订阅 = 主线六条 + `party_broadcast` 各一条;重置 3 次后逐项相同;重置后一次采集只被 1 个处理器收到 | ③④ 整体不双挂 |
+ * | FND310-14 | 装配出来的房间:开局订阅 = 主线六条 + `party_broadcast` + `story_boss_witness` 各一条;重置 3 次后逐项相同;重置后一次采集只被 1 个处理器收到 | ③④ 整体不双挂 |
  *
  * ## 夹具里的人为条件(如实写)
  * - 模拟层判据(7 / 8 / 9)用 `new WorldSim` + `attachMainline(sim.bus)`(与 189 同款),不经房间。
@@ -402,18 +402,18 @@ test('FND310-13 宿主没有 noteCraftSuccess(老世界源)或没有世界源 �
   eq(sim.bus.countOf(MAINLINE_BUS_KIND.craft), 1, '还原后事件照发(守卫没有把正常路径也挡掉)');
 });
 
-test('FND310-14 ★★ 装配出来的房间:订阅 = 主线六条 + party_broadcast 各一条;重置 3 次逐项相同;重置后一次采集只被 1 个处理器收到', () => {
+test('FND310-14 ★★ 装配出来的房间:订阅 = 主线六条 + party_broadcast + story_boss_witness 各一条;重置 3 次逐项相同;重置后一次采集只被 1 个处理器收到', () => {
   const { rt, sim } = makeRoom();
-  const expected = [...Object.values(MAINLINE_BUS_KIND), 'party_broadcast'].sort().join(',');
-  eq(patterns(busOf(sim)), expected, '前置:开局订阅明细(装配层只挂一次主线订阅器,房间只挂一次播报)');
+  const expected = [...Object.values(MAINLINE_BUS_KIND), 'party_broadcast', 'story_boss_witness'].sort().join(',');
+  eq(patterns(busOf(sim)), expected, '前置:开局订阅明细(装配层只挂一次主线订阅器,房间只挂一次播报,装配层只挂一次章末 Boss 见证订阅)');
   const startCount = busOf(sim).subscriptionCount;
-  eq(startCount, 7, '前置:开局订阅总数 7');
+  eq(startCount, 8, '前置:开局订阅总数 8');
 
   for (let i = 0; i < 3; i += 1) {
     eq(sim.resetWorld({ seed: 31 + i }).applied, true, `前置:第 ${i + 1} 次重置生效`);
     rt.step(null);
     rt.step(null);
-    eq(busOf(sim).subscriptionCount, startCount, `★ 第 ${i + 1} 次重置(并推 2 帧)后订阅总数 = 开局(修前 0;重订阅写坏会 > 7)`);
+    eq(busOf(sim).subscriptionCount, startCount, `★ 第 ${i + 1} 次重置(并推 2 帧)后订阅总数 = 开局(修前 0;重订阅写坏会 > 8)`);
     eq(patterns(busOf(sim)), expected, `第 ${i + 1} 次重置后订阅明细逐项相同`);
   }
 

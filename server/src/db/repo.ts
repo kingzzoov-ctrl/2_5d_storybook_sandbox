@@ -2053,6 +2053,37 @@ export const PLAYER_LEDGER_MAINLINE_KEY = '$m';
  */
 export const PLAYER_LEDGER_MAINLINE_MAX = 6;
 
+/**
+ * ★ L7「章末 Boss 见证」:背包账 JSON 里的见证键 `$qp` = 「亲眼见证过哪些 Boss 被打倒」的 Boss id 升序数组,与背包同一行同一条 UPDATE。
+ *
+ * - 照 `$m` 的先例:不新开表、不加迁移、**不升 `$v`**(旧代码遇到不认识的 `$` 开头键只是跳过 ⇒ 回滚到旧代码时见证丢失、背包 / `$q` / `$m` 照旧)。
+ * - 没见证过(空 / 缺省 / 非数组 / 全是垃圾)⇒ **不写**这个键,落盘字节与改前逐字节相同。
+ * - 范围只是**记账**:库里有这个键并不改变任何居民的出牌、头顶标记或回执(没有任何读它的门)。
+ */
+export const PLAYER_LEDGER_WITNESS_KEY = '$qp';
+/**
+ * 见证条数上限。库层不 import 内容表(`shared/constants/bosses.ts`),所以这是「别把一行撑爆」的兜底,必须不小于 Boss 总数(现行 8 只,留一倍余量);
+ * 超限按 id 升序截断,与 `$q` 的按键序截断同口径。
+ */
+export const PLAYER_LEDGER_WITNESS_MAX = 16;
+/** 单个 Boss id 的长度上限(内容表里最长的 id 不到 20 个字符;这只是形状兜底)。 */
+const PLAYER_LEDGER_WITNESS_ID_MAX_LEN = 64;
+
+/**
+ * 清洗见证数组:只收非空且不超长的字符串,去重、按 id 升序、最多 `limit` 条(**先过形状、后数条数**)。
+ * 非数组一律返回空数组(调用方另判「键在场但形状不对」)。同一份账两次落库逐字节相同,靠的就是这里的升序去重。
+ * 「哪些 id 是真 Boss」库层答不出,由调用方(房间的读回 / `mergeStoredWitness` 标记)过滤。
+ */
+function sanitizeWitnessIds(raw: unknown, limit: number): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  for (const v of raw) {
+    if (typeof v === 'string' && v.length > 0 && v.length <= PLAYER_LEDGER_WITNESS_ID_MAX_LEN) seen.add(v);
+  }
+  const sorted = [...seen].sort();
+  return sorted.length > limit ? sorted.slice(0, limit) : sorted;
+}
+
 /** 主线进度的合法形状:0..上限的整数(0 = 没推进,读口接受、写口不落)。 */
 function isMainlineCode(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= PLAYER_LEDGER_MAINLINE_MAX;
@@ -2109,6 +2140,14 @@ export interface PlayerLedgerSnapshot {
    * 读失败时进程内差事账是空的,「真的没有」与「没读回来」在导出那一步分不开,不并入就会把库里的 `$q` 整行重写抹掉。
    */
   readonly mergeStoredQuests?: ReadonlySet<string>;
+  /** ★ L7:见证过的 Boss id 数组(`$qp`);省略 / 空 / 非数组 / 全是垃圾 ⇒ 不写这个键,JSON 与改前逐字节相同。 */
+  readonly witness?: readonly string[];
+  /**
+   * ★ L7:「见证账入场时没读回来」的标记,值 = 内容表里认得的 Boss id 集。与 `mergeStoredQuests` **各管各的**:
+   * 带它 ⇒ 在写事务里把库里现有的 `$qp`(只认这个集合里的 id)与 `witness` 取**并集**再写(见证只增不减,并集不会把真见证当脏数据);
+   * 省略 ⇒ 整行覆盖。库层不 import 内容表,所以「哪些 id 是真 Boss」由调用方(房间)带进来。
+   */
+  readonly mergeStoredWitness?: ReadonlySet<string>;
 }
 
 /** 一个玩家的落库结果。`row === 0` = 库里没有这个 `users` 行 ⇒ 这次**没落地**。 */
@@ -2137,6 +2176,10 @@ export interface PlayerLedgerRead {
   readonly mainline: number;
   /** `$m` 键**在场但形状不合法**(非 0..上限的整数)⇒ true;没有这个键 ⇒ false。读口如实报,不把坏值悄悄当成「没有」。 */
   readonly mainlineInvalid: boolean;
+  /** ★ L7:库里的见证账(`$qp`;升序去重的 Boss id;没有这个键 ⇒ 空数组)。 */
+  readonly witness: string[];
+  /** ★ L7:`$qp` 键**在场但不是数组** ⇒ true;没有这个键 ⇒ false。读口如实报,不把坏值悄悄当成「没有」。 */
+  readonly witnessInvalid: boolean;
 }
 
 /**
@@ -2166,7 +2209,7 @@ function serializePlayerLedger(
   }
   const rawTotal = ledger.total;
   const total = Number.isFinite(rawTotal) && rawTotal >= 0 ? Math.trunc(rawTotal) : 0;
-  const obj: Record<string, number | Record<string, number>> = {
+  const obj: Record<string, number | Record<string, number> | string[]> = {
     [PLAYER_LEDGER_VERSION_KEY]: PLAYER_LEDGER_VERSION,
     [PLAYER_LEDGER_TOTAL_KEY]: total,
   };
@@ -2179,6 +2222,9 @@ function serializePlayerLedger(
   if (Object.keys(quests).length > 0) obj[PLAYER_LEDGER_QUESTS_KEY] = quests;
   /* ★ WS-FND-318:主线进度。0 / 缺省 / 非法 ⇒ 不写,没推进过的玩家落盘字节与改前逐字节相同。 */
   if (isMainlineCode(ledger.mainline) && ledger.mainline > 0) obj[PLAYER_LEDGER_MAINLINE_KEY] = ledger.mainline;
+  /* ★ L7:见证账。空 / 缺省 / 非数组 / 全是垃圾 ⇒ 不写,没见证过的玩家落盘字节与改前逐字节相同;排在 `$q`、`$m` 之后(末尾追加)。 */
+  const witness = sanitizeWitnessIds(ledger.witness, PLAYER_LEDGER_WITNESS_MAX);
+  if (witness.length > 0) obj[PLAYER_LEDGER_WITNESS_KEY] = witness;
   return { json: JSON.stringify(obj), kept, dropped, total };
 }
 
@@ -2224,6 +2270,10 @@ function parsePlayerLedger(raw: unknown): PlayerLedgerRead | undefined {
   const rawMainline = obj[PLAYER_LEDGER_MAINLINE_KEY];
   const mainlineAbsent = !Object.prototype.hasOwnProperty.call(obj, PLAYER_LEDGER_MAINLINE_KEY);
   const mainlineOk = isMainlineCode(rawMainline);
+  /* ★ L7:见证账。键在场但不是数组 ⇒ 当「没有」(空)并如实标 `witnessInvalid`,背包 / `$q` / `$m` 照常读;数组里夹垃圾 ⇒ 只收好的。
+     没有这个键(旧库)⇒ 空且不标坏。读口不在这里截断条数:读回的过滤交给房间(只认内容表里的 Boss)。 */
+  const rawWitness = obj[PLAYER_LEDGER_WITNESS_KEY];
+  const witnessAbsent = !Object.prototype.hasOwnProperty.call(obj, PLAYER_LEDGER_WITNESS_KEY);
   return {
     counts,
     total: readable ? storedTotal : sum,
@@ -2232,6 +2282,8 @@ function parsePlayerLedger(raw: unknown): PlayerLedgerRead | undefined {
     quests: sanitizeQuestCodes(obj[PLAYER_LEDGER_QUESTS_KEY], Number.POSITIVE_INFINITY),
     mainline: mainlineOk ? rawMainline : 0,
     mainlineInvalid: !mainlineAbsent && !mainlineOk,
+    witness: sanitizeWitnessIds(rawWitness, Number.POSITIVE_INFINITY),
+    witnessInvalid: !witnessAbsent && !Array.isArray(rawWitness),
   };
 }
 
@@ -2256,6 +2308,27 @@ function mergeStoredQuestsInto(ledger: PlayerLedgerSnapshot, row: PlayerRecord):
   /* ★ WS-FND-318:主线进度与 `$q` 同一次入场读、同一个未读回标记 ⇒ 同样取大并入(步数单调,取大不会把真回退当脏数据)。 */
   const mainline = Math.max(isMainlineCode(ledger.mainline) ? ledger.mainline : 0, stored.mainline);
   return { ...ledger, quests: merged, mainline };
+}
+
+/**
+ * ★ L7:带 `mergeStoredWitness` 标记的快照,把库里现有行的 `$qp` 与快照自己的 `witness` 取**并集**成新快照;
+ * 无标记(或标记不是 `Set`)⇒ 原样返回同一个对象(不读行里的 `inventory_json`,落盘字节与改前逐字节相同)。
+ *
+ * - 与 `mergeStoredQuestsInto` **各管各的**:只带 `mergeStoredQuests` 不并见证,反之亦然;本函数不改它的任何一个字节。
+ * - 只并「标记集合里认得的 Boss id」:库层不 import 内容表,垃圾 id 不会借并入上盘、也挤不掉真见证(上限按 id 升序截断)。
+ * - 见证只增不减(Boss 被打倒是已发生的事实),并集不会把一次真的见证当脏数据抹掉。
+ * - 库里整行读不懂 ⇒ 没有可并入的,按快照原样写(整行读坏后的覆盖是 WS-FND-163 的既有行为,本函数不声称能救它)。
+ */
+function mergeStoredWitnessInto(ledger: PlayerLedgerSnapshot, row: PlayerRecord): PlayerLedgerSnapshot {
+  const known = ledger.mergeStoredWitness;
+  if (!(known instanceof Set)) return ledger;
+  const stored = parsePlayerLedger(row.inventory_json);
+  if (stored === undefined) return ledger;
+  const merged = new Set<string>(Array.isArray(ledger.witness) ? ledger.witness : []);
+  for (const id of stored.witness) {
+    if (known.has(id)) merged.add(id);
+  }
+  return { ...ledger, witness: [...merged] };
 }
 
 /**
@@ -2296,7 +2369,8 @@ export function savePlayerLedgers(
       }
       /* ★ WS-FND-304:带「差事账未读回」标记的玩家,用这次本来就要做的 `getUser` 读到的行并入库里现有的 `$q`
          (读与写在同一个事务里);无标记 ⇒ 原样整行覆盖,落盘字节与改前逐字节相同。 */
-      const ser = serializePlayerLedger(mergeStoredQuestsInto(ledger, stored));
+      /* ★ L7:见证账同理(各管各的标记 `mergeStoredWitness`),取并集;无标记 ⇒ 原样返回同一对象,字节不变。 */
+      const ser = serializePlayerLedger(mergeStoredWitnessInto(mergeStoredQuestsInto(ledger, stored), stored));
       rows += db.update('users', { id: userId }, {
         inventory_json: ser.json,
         updated_at: nowMs,

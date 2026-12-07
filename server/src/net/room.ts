@@ -33,6 +33,7 @@ import {
 import { activeNpcs } from '../npc/defs.ts';
 import type { QuestStatus } from '../npc/dialogue.ts';
 import { storyTable } from '../npc/story_wiring.ts';
+import { knownWitnessIds } from '../npc/story_witness.ts';
 import type { BountyHostPort } from '../npc/bounty_port.ts';
 /* ★ WS-FND-182:地形帧的编码口(单块 1032 字节 = 1024 格 + 8 字节块头)。 */
 import {
@@ -131,7 +132,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lookupActionHandler } from './actions/action_table.ts';
 import { tameOwnerOf } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
-import { knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, type NpcStoryMarks } from './actions/npc_talk.ts';
+import { knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, restoreStoryWitness, storyWitnessOf, type NpcStoryMarks } from './actions/npc_talk.ts';
 /* ★ WS-FND-131:世界换代时**顺带**给玩家睡眠登记换代(唯一的换代点在
    `dispatchAction` 的 RESET_WORLD 成功那一刻,见那里的注释)。
    ⚠️ 不引入运行时环:`actions/sleep.ts` 只 `import type` 本文件的类型(擦除)。 */
@@ -5493,15 +5494,21 @@ export class RoomRuntime {
       /* ★ WS-FND-318(G30):主线进度也是「非空账」的一项 —— 背包清空、没接差事、只剩主线进度的玩家同样要落盘,
          否则这类玩家的进度只活在内存里(修前的形态)。没推进过 / 没挂账本 ⇒ 0 ⇒ 快照里**没有** `mainline` 键,落盘字节与改前相同。 */
       const mainline = this.mainlineCompletedFor(userId);
-      if (sum === 0 && total === 0 && Object.keys(quests).length === 0 && mainline === 0) continue;
+      /* ★ L7:见证过 Boss 也是「非空账」的一项 —— 背包清空、没接差事、没推进主线、只见证过 Boss 的玩家同样要落盘。
+         没见证 ⇒ 空数组 ⇒ 判据与快照都与改前相同。 */
+      const witness = storyWitnessOf(this.id, userId);
+      if (sum === 0 && total === 0 && Object.keys(quests).length === 0 && mainline === 0 && witness.length === 0) continue;
       const mainlinePart = mainline > 0 ? { mainline } : {};
+      const witnessPart = witness.length > 0 ? { witness } : {};
       /* ★ WS-FND-304:差事账入场时没读回来的玩家,进程内 `quests` 可能是空的(「真没有」与「没读回来」在这里分不开),
          所以带上名册 id 集,让库层在写事务里把库里现有的 `$q` 并进去再写,而不是整行覆盖抹掉。
          ★ WS-FND-318:`$m` 与 `$q` 是同一次入场读、同一个标记 ⇒ 同一个标记也让库层把库里现有的 `$m` 取大并入。
-         没有标记的玩家快照里**没有**这个键,落盘字节与改前逐字节相同。 */
+         没有标记的玩家快照里**没有**这个键,落盘字节与改前逐字节相同。
+         ★ L7:见证账与 `$q` / `$m` 是同一次入场读(`restorePlayerQuests`)、同一个标记 ⇒ 带标记的玩家同时多带 `mergeStoredWitness`(内容表里认得的 Boss id 集),
+         让库层把库里现有的 `$qp` 取并集并入;读失败那一局内存见证账可能是空的,不并入就会整行覆盖抹掉库里的见证。 */
       out.set(userId, this.questUnread.has(userId)
-        ? { counts, total, quests, ...mainlinePart, mergeStoredQuests: knownQuestIds() }
-        : { counts, total, quests, ...mainlinePart });
+        ? { counts, total, quests, ...mainlinePart, ...witnessPart, mergeStoredQuests: knownQuestIds(), mergeStoredWitness: knownWitnessIds() }
+        : { counts, total, quests, ...mainlinePart, ...witnessPart });
     }
     return out;
   }
@@ -5602,6 +5609,17 @@ export class RoomRuntime {
   lastMainlineRestore: { userId: string; restored: number; invalid: boolean; error: string | null } | null = null;
 
   /**
+   * ★ L7:见证账读回的读数(诊断)。与 `lastQuestRestore` / `lastMainlineRestore` **同一次入场读**、同一个未读回标记(`questUnread`)。
+   *
+   * ```text
+   * restored  这次读回并进进程内见证账的条数(库里没有 / 都已在账里 ⇒ 0)
+   * invalid   库里 `$qp` 在场但不是数组(当「没有」处理,背包 / `$q` / `$m` 照读)
+   * error     读库失败的原因(与 `lastQuestRestore.error` 同源)
+   * ```
+   */
+  lastWitnessRestore: { userId: string; restored: number; invalid: boolean; error: string | null } | null = null;
+
+  /**
    * ★ WS-FND-318:某玩家主线「已完成步数」(存档导出用)。没有世界源 / 没挂账本 / 老世界源缺读口 ⇒ 0(导出端据此不写 `$m`,
    * 落盘字节与改前相同)。
    */
@@ -5627,6 +5645,15 @@ export class RoomRuntime {
       }
     }
     this.lastMainlineRestore = { userId, restored, invalid: row?.mainlineInvalid === true, error };
+  }
+
+  /**
+   * ★ L7:把库里的 `$qp` 并进进程内见证账(只做并集,不覆盖、不压掉在途见证),并记 `lastWitnessRestore`。库读本身由 `restorePlayerQuests` 做。
+   * 与差事账不同,见证单调(Boss 被打倒是已发生的事实),所以「首次读回」与「读失败后补读」是同一条路,不需要另一个并入分支。
+   */
+  private restorePlayerWitness(userId: string, row: ReturnType<typeof loadPlayerLedger>): void {
+    const restored = row === undefined ? 0 : restoreStoryWitness(this.id, userId, row.witness);
+    this.lastWitnessRestore = { userId, restored, invalid: row?.witnessInvalid === true, error: null };
   }
 
   /**
@@ -5664,12 +5691,15 @@ export class RoomRuntime {
       this.lastQuestRestore = { userId, restored, error: null };
       /* ★ WS-FND-318:主线进度与 `$q` 同一次读、同一个 try ⇒ 读失败时两者一起走下面的 catch(不会出现「差事读到了、主线没读」的半截状态)。 */
       this.restorePlayerMainline(userId, row);
+      /* ★ L7:见证账同一次读、同一个 try ⇒ 读失败时与 `$q` / `$m` 一起走下面的 catch;并集读回,标记清除与否仍只由上面那一处决定。 */
+      this.restorePlayerWitness(userId, row);
       return restored;
     } catch (e) {
       this.questUnread.add(userId);
       const message = ((e as Error)?.message ?? String(e)).slice(0, 120);
       this.lastQuestRestore = { userId, restored: 0, error: message };
       this.lastMainlineRestore = { userId, restored: 0, invalid: false, error: message };
+      this.lastWitnessRestore = { userId, restored: 0, invalid: false, error: message };
       return 0;
     }
   }

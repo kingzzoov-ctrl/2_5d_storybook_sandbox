@@ -560,6 +560,7 @@ import type { ItemStack as NpcItemStack } from '../npc/livingworld_types.ts';
 import type { BountyHostPort } from '../npc/bounty_port.ts';
 import type { NpcRecipe } from '../npc/npc_sim.ts';
 import { RESIDENT_RECIPES, residentFoodValue } from '../npc/resident_economy.ts';
+import { STORY_BOSS_WITNESS_KIND, storyBossWitnessPayload } from '../npc/story_witness.ts';
 
 /**
  * 快帧与慢帧的固定比例 = **一个慢帧跨越多少快帧**。
@@ -2452,6 +2453,19 @@ export class WorldSim {
   private emitMainline(kind: string, userId: string, payload: MainlineBusPayload): void {
     if (typeof userId !== 'string' || userId.length === 0) return;
     this.bus.emit(kind, payload, userId);
+  }
+
+  /**
+   * ★ L7「章末 Boss 见证」(只记账):发一条「`userId` 见证了 `bossId` 被打倒」。
+   *
+   * 与 `emitMainline` 同形:`userId` 同时当负载字段与发出者(`source`),空 userId ⇒ 不发。
+   * 不借 `mainline_boss_progress`:那条只在**最后一击者**身上发一次,合打时其余的人看不见它;
+   * 见证按 `settleBossDefeat` 的参战者名单逐人各发一条(口径与经验、战利品相同)。
+   * 订阅方在 `net/actions/npc_talk.ts#attachStoryWitness`,由装配层(`index.ts`)挂到同一条总线上。
+   */
+  private emitStoryWitness(userId: string, bossId: string): void {
+    if (typeof userId !== 'string' || userId.length === 0) return;
+    this.bus.emit(STORY_BOSS_WITNESS_KIND, storyBossWitnessPayload(userId, bossId), userId);
   }
 
   /**
@@ -4985,6 +4999,11 @@ export class WorldSim {
       participants.push({ id, contributed: inRange && !this.afkPlayers.has(id), damageDealt: damage, x: body.x, y: body.y });
     }
     const crowd = participants.filter((p) => p.contributed).length;
+    /* ★ L7:见证只记账 —— 与经验、战利品同一份参战者名单(击败那一刻在半径内、不在打盹名单、仍在房内),按人各发一条;
+       已离房的人在上面被 `continue` 跳过,不会进名单。账在订阅方(`attachStoryWitness`),这里不读它、也不据此改任何结算。 */
+    for (const p of participants) {
+      if (p.contributed) this.emitStoryWitness(p.id, bossId);
+    }
     const orbs = this.bossRaid.rollLoot(bossId, participants, { partyBonus: crowd >= PARTY_BONUS_THRESHOLD ? PARTY_BONUS : 0 });
     const bossName = this.bossRaid.defOf(bossId)?.name ?? bossId;
     for (const orb of orbs) {

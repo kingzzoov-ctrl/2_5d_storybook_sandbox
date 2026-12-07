@@ -60,6 +60,10 @@ import {
 } from '../../npc/dialogue.ts';
 import { currentQuestOf, relayDueAt, storyQuestIds, type QuestView } from '../../npc/story_quests.ts';
 import { storySpots, storyTable } from '../../npc/story_wiring.ts';
+import {
+  isWitnessableBoss, STORY_BOSS_WITNESS_KIND, witnessOfEvent,
+  type StoryWitnessBusLike,
+} from '../../npc/story_witness.ts';
 import { checkInventory, createAcState, InventoryReject, ItemSourcePurpose, type InventoryOp } from '../anticheat.ts';
 import { authoritativeStock, bindItemSource, missingItemReadPort, unbindItemSource } from './item_source.ts';
 import type { ActionOutcome, CarryCapacityPort } from '../room.ts';
@@ -114,9 +118,73 @@ export function setNpcTalkLedger(roomId: string, actorId: string, state: NpcPlay
   QUEST_LEDGER.set(npcTalkStateKeyOf(roomId, actorId), state);
 }
 
-/** 清一份账(退房 / 测试夹具用;幂等)。 */
+/**
+ * ★ L7「章末 Boss 见证」(只记账):进程内的见证账(`键 → 见证过的 Boss id 集`),键与 `QUEST_LEDGER` 同形(房间 + 玩家)。
+ *
+ * 为什么与差事账本分开放:`QUEST_LEDGER` 的值是 `dialogue` 的 `NpcPlayerState`(`inventory` + `quests`),装不下「见证」,
+ * 硬塞会让 `npcTalkLedgerOf` 的回执形状变化;分开放则回执、头顶标记、出牌与改前逐位相同(没有任何读它的门,本文件没有开门的代码)。
+ * 值只增不减(Boss 被打倒是已发生的事实),所以读回只做并集。
+ */
+const WITNESS_LEDGER = new Map<string, Set<string>>();
+
+/**
+ * 记一次见证:`userId` 在 `roomId` 里亲眼见证了 `bossId` 被打倒。返回「是不是真的新增了一条」(重复 ⇒ false,不多记)。
+ * 垃圾一律不入账也不建账:空 `roomId` / `actorId`、非字符串、内容表之外的 Boss id(含原型链键)。
+ */
+export function recordStoryWitness(roomId: string, actorId: string, bossId: string): boolean {
+  if (typeof roomId !== 'string' || roomId.length === 0) return false;
+  if (typeof actorId !== 'string' || actorId.length === 0) return false;
+  if (!isWitnessableBoss(bossId)) return false;
+  const key = npcTalkStateKeyOf(roomId, actorId);
+  let seen = WITNESS_LEDGER.get(key);
+  if (seen === undefined) {
+    seen = new Set<string>();
+    WITNESS_LEDGER.set(key, seen);
+  }
+  if (seen.has(bossId)) return false;
+  seen.add(bossId);
+  return true;
+}
+
+/** 某玩家见证过的 Boss id:升序去重的**副本**(改它不动账);没见证 / 没账 ⇒ 空数组。 */
+export function storyWitnessOf(roomId: string, actorId: string): string[] {
+  const seen = WITNESS_LEDGER.get(npcTalkStateKeyOf(roomId, actorId));
+  return seen === undefined ? [] : [...seen].sort();
+}
+
+/**
+ * 入场读回 / 读失败后补读:把库里的见证并进进程内账(只做并集,不覆盖、不压掉在途见证),返回「真的新增」的条数。
+ * 与 `restoreNpcTalkQuests` 不同,这里**不**因「进程内已有账」而跳过:见证单调,并集永远不会把一次真的见证当脏数据,
+ * 所以「首次读回」与「读失败后补读」是同一条路。认不得的 id 与坏入参(非数组、数组里夹垃圾)丢弃,不抛。
+ */
+export function restoreStoryWitness(roomId: string, actorId: string, bossIds: readonly string[]): number {
+  if (!Array.isArray(bossIds)) return 0;
+  let added = 0;
+  for (const id of bossIds) {
+    if (recordStoryWitness(roomId, actorId, id)) added += 1;
+  }
+  return added;
+}
+
+/**
+ * 把见证账挂到房间的世界总线上:只订 `story_boss_witness` 一个种类(不订通配、不订主线事件);返回取消订阅函数。
+ *
+ * 一个房间装配时挂一次就够:总线的订阅跨 `rebuildWorld` 存活(`bus.reset()` 不清订阅),账在本文件的模块级 Map 里,不在订阅器闭包里。
+ * 总线形状用 `npc/story_witness.ts` 的结构类型:`net` 的允许依赖里没有 `events`,直接 import `EventBus` 会新增一条边。
+ * 垃圾负载在 `witnessOfEvent` 处拦下,订阅方不抛;总线单帧超上限丢事件时订阅方不会收到,也就不会崩。
+ */
+export function attachStoryWitness(bus: StoryWitnessBusLike, roomId: string): () => void {
+  return bus.on(STORY_BOSS_WITNESS_KIND, (e) => {
+    const w = witnessOfEvent(e);
+    if (w !== null) recordStoryWitness(roomId, w.userId, w.bossId);
+  });
+}
+
+/** 清一份账(退房 / 测试夹具用;幂等)。★ L7:一并清见证账(夹具「进程被杀」要清干净);返回值仍只表示差事账本有没有被清掉。 */
 export function forgetNpcTalk(roomId: string, actorId: string): boolean {
-  return QUEST_LEDGER.delete(npcTalkStateKeyOf(roomId, actorId));
+  const key = npcTalkStateKeyOf(roomId, actorId);
+  WITNESS_LEDGER.delete(key);
+  return QUEST_LEDGER.delete(key);
 }
 
 const QUEST_CODE_OF: Readonly<Record<string, number>> = { accepted: 1, completed: 2 };

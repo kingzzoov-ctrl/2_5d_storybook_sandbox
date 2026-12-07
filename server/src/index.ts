@@ -129,6 +129,7 @@ import { planCamps } from './mobs/camps.ts';
 import { attachMainline } from './quests/mainline_wiring.ts';
 import { createBountyService } from './quests/bounty_pump.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
+import { attachStoryWitness } from './net/actions/npc_talk.ts';
 import { RoomRuntime, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
 import { AccessMode, archiveWorldSnapshot, createUser, getUser } from './db/repo.ts';
 import type { DbLike } from './db/repo.ts';
@@ -557,6 +558,7 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
      返回值**不再丢弃**:账本在它的闭包里,交给世界(`attachMainlineView`)之后,房间才能经
      `mainlineOf` 把某玩家的进度读出来给 HUD。 */
   sim.attachMainlineView(attachMainline(sim.bus));
+  attachStoryWitness(sim.bus, roomId);
   /* ★ WS-FND-222:主世界的居民会走动 —— 快脑内核(`npc/npc_live.ts`)接在世界的五个读口上,
      由 `tick()` 每快帧喂一次(内部量化成 8Hz);位置经 `npcWirePositions()` 进下行与对话判距。
      只接主世界:设计图 / 空世界的居民仍是静态表(判据 FND222-4 钉着)。
