@@ -145,6 +145,11 @@ export interface HitKnockbackPlan {
  *
  * 两点重合时返回 `len = 0`(**没有方向可言**),由调用方判 `applied:false` ——
  * 随便挑一个方向是编造,不是默认值。
+ *
+ * 非有限几何(任一坐标为 ±Infinity / NaN,或有限坐标相减溢出)同样没有方向:
+ * `Math.hypot` 遇到 ±Infinity 返回 Infinity,`Infinity > 0` 为真,只写 `!(len > 0)` 会把它放行成
+ * `len = Infinity`、`dirX = NaN`,`hitKnockbackOf` 只看 `len === 0` 就会判 `applied:true` 并把 NaN 位移交给调用方。
+ * 所以守卫必须显式要求 `len` 有限。
  */
 export function knockbackDirection(
   fromX: number,
@@ -155,7 +160,7 @@ export function knockbackDirection(
   const dx = toX - fromX;
   const dy = toY - fromY;
   const len = Math.hypot(dx, dy);
-  if (!(len > 0)) return { dirX: 0, dirY: 0, len: 0 };
+  if (!Number.isFinite(len) || !(len > 0)) return { dirX: 0, dirY: 0, len: 0 };
   return { dirX: dx / len, dirY: dy / len, len };
 }
 

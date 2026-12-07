@@ -32,11 +32,11 @@
  * | FND520-10 | 每条音符的包络都接到 master;setMaster 夹在 0..1 | 包络直连 destination 绕过音量 ⇒ 红 |
  * | FND520-11 | 振荡器 onended 后自己与包络都断开 | 去掉 onended 清理 ⇒ 长跑节点泄漏 ⇒ 红 |
  * | FND520-12 | uiClick 默认返回 musicBoxSfx 的 Hz,其他音高与 pitchFrequency 一致;dispose 断开 master 并关 ctx | 公式偏一个半音 / 不关 ctx ⇒ 红 |
- * | FND520-13 | 包络峰值 = 音色峰值 × 力度 × 增益(uiClick 三因子精确);noteOn 下四个音色的峰值比例一致,轻弹小于重弹 | 忽略力度 / 忽略音色增益表 ⇒ 力度键失效、音量与音色表脱钩 ⇒ 红 |
+ * | FND520-13 | 包络峰值 = 音色峰值 × 力度 × 增益(uiClick 三因子精确);noteOn 下四个音色的峰值比例一致且精确等于力度,轻弹小于重弹 | 忽略力度 / 忽略音色增益表 ⇒ 力度键失效、音量与音色表脱钩 ⇒ 红 |
  * | FND520-14 | 云钟分音与基频同刻起音、不早于音符结束才停、电平为正且明显低于基频峰值 | 分音提前起音 / 一开始就停 / 电平盖过基频 ⇒ 红 |
  *
- * 已知口径(不在本套件里钉死):`noteOn` 把 `resolved.gain`(已含力度)与 `velocity` 一起交给 `play()`,
- * 经 noteOn 的峰值里力度实际乘了两次。是设计还是缺陷由协调者裁决,所以 FND520-13 对 noteOn 只守方向与跨音色比例。
+ * 已知口径:`resolveNote().gain` 已含力度,`play()` 不再另乘 velocity(修前 noteOn 的力度乘了两次,力度 0.9 听感 0.81;
+ * 已修,用户授权)。FND520-13 对 noteOn 钉「峰值 ÷ (adsr.peak × 音色 gain) 精确等于力度」,全矩阵由 WS-FND-514 钉。
  *
  * 写法:`test()` 回调一律同步;`resume()` 是 async,先在顶层 await 里收集结果,再同步断言。
  * 假环境只在 `createAudio()` 构造期间挂 `globalThis.window`,构造完立刻撤掉。
@@ -383,9 +383,9 @@ test('FND520-13 包络峰值 = 音色峰值 × 力度 × 增益:uiClick 三个�
   const sfx = musicBoxSfx();
   near(peakCall.v, timbreOf(0).adsr.peak * 0.9 * sfx.gain, 1e-9, '点击音峰值 = adsr.peak × 力度 0.9 × sfx.gain;忽略力度或增益任一项都会红');
 
-  /* noteOn 路径:不钉力度的指数(见 findings:resolved.gain 已含力度,play 又乘一次),
-     只守「峰值 ÷ (adsr.peak × 音色 gain)」在四个音色之间是同一个数,
-     音色增益表被忽略时这个比值会随音色漂移。 */
+  /* noteOn 路径:`resolveNote().gain` 已含力度,`play()` 不再另乘 velocity(WS-FND-514 钉全矩阵),
+     所以「峰值 ÷ (adsr.peak × 音色 gain)」在四个音色之间是同一个数,且精确等于力度本身(0.8)。
+     音色增益表被忽略时这个比值会随音色漂移;力度被重复乘时它变成 0.64。 */
   const ks = [0, 1, 2, 3].map((timbre) => {
     const { oscs } = playNote(timbre, { velocity: 0.8 });
     const e = oscs[0].connected[0] as FakeNode;
@@ -394,6 +394,7 @@ test('FND520-13 包络峰值 = 音色峰值 × 力度 × 增益:uiClick 三个�
   });
   for (const k of ks) near(k, ks[0], 1e-9, `四个音色的峰值比例必须一致,实际 ${ks.join(' / ')}`);
   ok(ks[0] > 0 && ks[0] <= 1, `比例落在 (0, 1],实际 ${ks[0]}`);
+  near(ks[0], 0.8, 1e-12, `★ 比例必须精确等于力度 0.8(力度只乘一次);实得 ${ks[0]}(0.64 = 力度被乘了两次)`);
 
   /* 力度越大峰值越大(只守方向,不守指数) */
   const soft = (playNote(0, { velocity: 0.3 }).oscs[0].connected[0] as FakeNode).gain.calls[1].v;

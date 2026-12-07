@@ -59,7 +59,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_DB_PATH, assemble, shutdownServer } from '../server/src/index.ts';
+import { DEFAULT_DB_PATH, assemble, errorText, shutdownServer } from '../server/src/index.ts';
 import { DESIGN_SIZE } from '../shared/world/design.ts';
 import { WORLD_SIZE } from '../shared/world/overworld.ts';
 import { startWsServer } from '../server/src/net/ws_server.ts';
@@ -404,6 +404,12 @@ async function main(): Promise<void> {
         + (rt.lastSaveError === null ? '' : ` · 最近错因:${rt.lastSaveError}`)
         + (r.dbClosed ? ' · 库已关闭' : ''));
       process.exit(0);
+    }).catch((e: unknown) => {
+      /* `shutdownServer` 自己承诺从不 reject,但 `.then` 体里的日志 / 统计读取也可能抛;
+         没有这一层,失败会变成未处理拒绝:进程不是被 `process.exit` 收掉的,原因也没进日志。
+         取因走 `errorText`(对任何值都不抛):这里不能再用会抛的 `String(e)`。 */
+      log(`⚠️ 关服失败:${errorText(e)}`);
+      process.exit(1);
     });
   };
   process.on('SIGINT', shutdown);

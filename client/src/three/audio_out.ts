@@ -51,6 +51,9 @@ export interface AudioHandle {
 /** 单音符最大时长上限(秒),防止某个坏事件挂住一个振荡器 */
 const MAX_NOTE_SEC = 4;
 
+/** UI 点击音的固定力度(`musicBoxSfx().gain` 不含力度,所以由 uiClick 自己折进 gain 恰好乘一次) */
+const UI_CLICK_VELOCITY = 0.9;
+
 export function createAudio(): AudioHandle {
   /* `AudioContext` 在 headless Chrome 里也存在;若宿主完全没有则降级为空实现,
      但**保留 playedCount 语义**(播放请求被接受并处理),否则「有没有接线」无法区分。 */
@@ -68,7 +71,10 @@ export function createAudio(): AudioHandle {
   let awake = false;
   let played = 0;
 
-  const play = (hz: number, gain: number, spec: TimbreSpec, startSec: number, durSec: number, velocity: number): void => {
+  /* `gain` 是**最终线性增益,已含力度**:noteOn 传 `resolveNote().gain`(= 音色 gain × 力度,见 audio.ts),
+     uiClick 传 `sfx.gain × 固定点击力度`。这里不再有单独的 velocity 参数 —— 修前 noteOn 把 `resolved.velocity`
+     也传进来再乘一次,力度成了平方(生产里力度固定 0.9 ⇒ 听感 0.81)。 */
+  const play = (hz: number, gain: number, spec: TimbreSpec, startSec: number, durSec: number): void => {
     if (!ctx || !master) return;
     const t0 = ctx.currentTime + Math.max(0, startSec);
     const dur = Math.min(MAX_NOTE_SEC, Math.max(0.02, durSec));
@@ -83,7 +89,7 @@ export function createAudio(): AudioHandle {
 
     const env = ctx.createGain();
     const { adsr } = spec;
-    const peak = Math.max(0.0001, adsr.peak * velocity * gain);
+    const peak = Math.max(0.0001, adsr.peak * gain);
     const a = Math.max(0.001, adsr.attack);
     const d = Math.max(0.001, adsr.decay);
     const sus = Math.max(0.0001, adsr.sustain) * peak;
@@ -145,7 +151,7 @@ export function createAudio(): AudioHandle {
       /* resolveNote 是 audio.ts 的权威解析(含音高→Hz、音色→ADSR) */
       const resolved = resolveNote(ev);
       played += 1;
-      play(resolved.hz, resolved.gain, timbreOf(resolved.timbre), resolved.startSec, resolved.durationSec, resolved.velocity);
+      play(resolved.hz, resolved.gain, timbreOf(resolved.timbre), resolved.startSec, resolved.durationSec);
       return resolved;
     },
 
@@ -154,7 +160,7 @@ export function createAudio(): AudioHandle {
       const sfx = musicBoxSfx();
       const hz = pitch === 24 ? sfx.hz : A4_HZ * Math.pow(2, (pitch - 9) / 12);
       played += 1;
-      play(hz, sfx.gain, timbreOf(0), 0, sfx.decaySec, 0.9);
+      play(hz, sfx.gain * UI_CLICK_VELOCITY, timbreOf(0), 0, sfx.decaySec);
       return hz;
     },
 

@@ -918,7 +918,29 @@ export interface ShutdownReport {
 }
 
 const shutdownInFlight = new WeakMap<RoomRuntime, Promise<ShutdownReport>>();
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 160);
+/**
+ * 关服各步 catch 里取错因的口,**对任何被抛出的值都不抛**,输出截到 160 字。
+ *
+ * 为什么不能直接 `String(e)`:`runShutdown` 的承诺是「从不 reject、每一步失败都进回执」,而它的四个 catch
+ * 都调本函数 —— 这里自己抛,后面的 `runtime.close()`(世界终存)就不会执行。`String(Object.create(null))`
+ * (没有 toString)、toString 抛错的对象、message 的 getter 抛错的 Error、被撤销的 Proxy 都能触发。
+ * 取不出文本就退到 `Object.prototype.toString`(只给类型标签),它也抛才给固定占位串;message 不是字符串同样当取不出。
+ */
+export const errorText = (e: unknown): string => {
+  let text: string;
+  try {
+    const raw: unknown = e instanceof Error ? e.message : String(e);
+    if (typeof raw !== 'string') throw new TypeError('错因不是字符串');
+    text = raw;
+  } catch {
+    try {
+      text = Object.prototype.toString.call(e);
+    } catch {
+      text = '[无法取得错因]';
+    }
+  }
+  return text.slice(0, 160);
+};
 
 async function runShutdown(
   runtime: RoomRuntime,
