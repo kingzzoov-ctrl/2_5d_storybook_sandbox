@@ -20,8 +20,10 @@
 
 import {
   A4_HZ,
+  BELL_PARTIAL_RATIOS,
   type NoteEvent,
   type ResolvedNote,
+  Timbre,
   type TimbreSpec,
   musicBoxSfx,
   resolveNote,
@@ -73,8 +75,10 @@ export function createAudio(): AudioHandle {
     /* 基频振荡器 + 谐波叠加:幅度直接来自 audio.ts 的 TIMBRES 表 */
     const osc = ctx.createOscillator();
     osc.type = 'sine';
-    /* 双振荡器失谐:detuneCents 来自音色表 */
-    osc.frequency.value = hz * spec.pitchRatio;
+    /* 双振荡器失谐:detuneCents 来自音色表。
+       `hz` 已经是 audio.ts 的权威频率(noteOn 传入的 resolveNote().hz 内含音色 pitchRatio),
+       这里不许再乘一次,否则 pitchRatio 非 1 的音色(暖松木吉他 0.5)会低两个八度。 */
+    osc.frequency.value = hz;
     osc.detune.value = spec.detuneCents;
 
     const env = ctx.createGain();
@@ -97,9 +101,11 @@ export function createAudio(): AudioHandle {
     osc.stop(t0 + dur + r + 0.02);
     osc.onended = () => { osc.disconnect(); env.disconnect(); };
 
-    /* 非谐和分音(云钟等):BELL_PARTIAL_RATIOS 的元素 × 基频 */
-    if (spec.harmonics.length === 0) {
-      for (const ratio of [2.76, 5.4]) {
+    /* 非谐和分音(云钟):BELL_PARTIAL_RATIOS 的元素 × 基频。
+       判据必须按音色 id,不能看 `harmonics.length`:云钟的整数倍谐波表是 `[1.0]`(只留基频),
+       长度恒为 1,按长度为 0 判断会让分音永远不出;比例只认 audio.ts 这一份真源。 */
+    if (spec.id === Timbre.CLOUD_BELL) {
+      for (const ratio of BELL_PARTIAL_RATIOS) {
         const p = ctx.createOscillator();
         p.type = 'sine';
         p.frequency.value = hz * ratio;
