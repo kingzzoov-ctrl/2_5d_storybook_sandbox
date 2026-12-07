@@ -44,7 +44,7 @@ import {
 import { EntityKind, STATE_FLAG_NAMES, TelegraphShape, type BossState } from '../../../shared/types/wire.ts';
 /* ★ WS-FND-174:世界钟(秒)的慢帧网格(共享冻结层 SLOW_TICK_HZ = 2,即 0.5s = 世界慢帧 dt)。
    worldSecondsOf() 用它把世界的 frameCount / TICK_HZ 读数换算成世界侧逻辑真正比较的那个数。 */
-import { SLOW_TICK_HZ } from '../../../shared/types/physics.ts';
+import { SLOW_TICK_HZ, TICK_HZ } from '../../../shared/types/physics.ts';
 /* ★ WS-FND-123:Boss 投影的两个容器写口。修前 `upsertBoss` 是全仓**唯一**定义且
    **零调用**(`room.ts` 没有 `projectBosses`,`bossSnapshots()` 只有测试调)⇒
    `state.bosses` 恒空,客户端血条与地面预警只能走 demo 兜底。 */
@@ -306,6 +306,38 @@ export const SAVE_ERROR_LOG_MAX = 32;
  * 多一条与判据无关的行;判据读 `autosaveState()` 的读数。
  */
 const AUTOSAVE_BACKOFF_MAX_FRAMES = 600;
+
+/**
+ * 两条**短周期落库轨**(玩家快照轨 WS-FND-165、账轨 WS-FND-450)失败退避窗的单位是**墙钟毫秒**。
+ *
+ * ## 为什么不再按帧
+ * 修前这两条轨的窗按 `state.meta.tick` 计,而 `meta.tick` 只在 `status === OPEN` 时前进:
+ * 轨失败一次后房间休眠,窗永不过期,休眠期间账与人物状态不再落库。可这两条轨被特意放在
+ * `step()` 里 `status !== OPEN` 早退**之前**(为的就是休眠房里也要落住),失败一次就把这个意图自己取消了。
+ * 墙钟(`this.clock.nowMs()`:生产缺省 `Date.now()`,判据注入 `fixedClock`)在休眠时照常走。
+ *
+ * ## 数值来源(不另立常数,只是把既有两个帧常量按标称 `TICK_HZ` 换成毫秒)
+ * ```text
+ * 首窗  TRACK_BACKOFF_FIRST_MS = AUTOSAVE_FRAME_INTERVAL × 1000 / TICK_HZ     = 20 × 1000 / 32  =    625
+ * 封顶  TRACK_BACKOFF_MAX_MS   = AUTOSAVE_BACKOFF_MAX_FRAMES × 1000 / TICK_HZ = 600 × 1000 / 32 = 18750
+ * ```
+ * 标称帧率下与修前的退避等价;两个帧常量的**值不动**(自动存档轨仍按帧用它们:它在
+ * `status !== OPEN` 早退之后,休眠房里根本不跑,不属于同一个缺陷)。
+ *
+ * ⚠️ 首窗(625ms)比账轨周期(`LEDGER_TRACK_INTERVAL_MS` 5 秒)与快照周期(10 秒)都短:
+ * 前几次失败时真正限速的是周期闸,窗只在连续失败翻到比周期长之后才成为约束
+ * (账轨第 5 次、快照轨第 6 次起)。这与修前在 32Hz 下的行为一致,不是本次引入的变化。
+ *
+ * ⚠️ 刻意**不导出**(与 `AUTOSAVE_BACKOFF_MAX_FRAMES` 同一理由):调度内部量,判据读
+ * `ledgerTrackState()` 与私有字段的读数。
+ */
+const TRACK_BACKOFF_FIRST_MS = (AUTOSAVE_FRAME_INTERVAL * 1000) / TICK_HZ;
+const TRACK_BACKOFF_MAX_MS = (AUTOSAVE_BACKOFF_MAX_FRAMES * 1000) / TICK_HZ;
+
+/** 一次失败之后的退避窗(毫秒):`0`(之前没在退避)⇒ 首窗;之后每次翻倍、封顶。成功时由调用方归零。 */
+function nextTrackBackoffMs(prevMs: number): number {
+  return prevMs === 0 ? TRACK_BACKOFF_FIRST_MS : Math.min(prevMs * 2, TRACK_BACKOFF_MAX_MS);
+}
 
 /**
  * 每帧**每名在线玩家**的动作份额下限。
@@ -5853,9 +5885,10 @@ export class RoomRuntime {
 
   /** 周期快照的水位(建房即「刚存过」,否则首帧就会因为 `now - 0 >= 10s` 误触发)。 */
   private lastPlayerSnapshotAtMs: number;
-  /** 偶发写库失败时的退避窗(帧);成功即归零。 */
-  private playerSnapshotBackoffFrames = 0;
-  private lastPlayerSnapshotAttemptTick = -1;
+  /** 偶发写库失败时的退避窗(墙钟毫秒,换算与理由见 `TRACK_BACKOFF_FIRST_MS`);成功即归零。 */
+  private playerSnapshotBackoffMs = 0;
+  /** 上一次**尝试**的墙钟(`-1` = 还没试过);只在 `playerSnapshotBackoffMs > 0` 时参与闸。 */
+  private lastPlayerSnapshotAttemptMs = -1;
   /** 成功落盘次数(**失败不计**:与 `saveCount` 同一口径)。 */
   playerSnapshotCount = 0;
   /** 最近一次**成功**落盘的时刻;`null` = 还没成功过。 */
@@ -5880,9 +5913,10 @@ export class RoomRuntime {
 
   /** 新轨的水位(建房即「刚存过」,与 `lastPlayerSnapshotAtMs` 同一口径)。 */
   private lastLedgerTrackAtMs: number;
-  /** 偶发写库失败时的退避窗(帧);成功即归零。 */
-  private ledgerTrackBackoffFrames = 0;
-  private lastLedgerTrackAttemptTick = -1;
+  /** 偶发写库失败时的退避窗(墙钟毫秒,换算与理由见 `TRACK_BACKOFF_FIRST_MS`);成功即归零。 */
+  private ledgerTrackBackoffMs = 0;
+  /** 上一次**尝试**的墙钟(`-1` = 还没试过);只在 `ledgerTrackBackoffMs > 0` 时参与闸。 */
+  private lastLedgerTrackAttemptMs = -1;
   /** 成功落盘次数(**失败不计**:与 `saveCount` / `playerSnapshotCount` 同一口径)。 */
   ledgerTrackCount = 0;
   /** 最近一次**成功**落盘的时刻;`null` = 还没成功过。 */
@@ -6007,7 +6041,7 @@ export class RoomRuntime {
         : (host === null ? 'no-host' : 'no-capability');
       return false;
     }
-    this.lastPlayerSnapshotAttemptTick = this.state.meta.tick;
+    this.lastPlayerSnapshotAttemptMs = now;
     try {
       /* ★ WS-FND-168:把**朝向 / 手持物**并进快照行 —— 它们是 `PlayerState` 的字段
          (模拟层没有它们的落点),由持有 `state` 的房间补上;装备由宿主导出。
@@ -6025,17 +6059,16 @@ export class RoomRuntime {
       this.playerSnapshotCount += 1;
       this.lastPlayerSnapshotError = null;
       this.lastPlayerSnapshotSkipReason = null;
-      this.playerSnapshotBackoffFrames = 0;
+      this.playerSnapshotBackoffMs = 0;
       return r.saved > 0;
     } catch (e) {
       const message = ((e as Error)?.message ?? String(e)).slice(0, 160);
       this.lastPlayerSnapshotError = `玩家快照落库失败(${reason}):${message}`;
       this.playerSnapshotErrors.push({ at: now, reason, message });
       if (this.playerSnapshotErrors.length > 8) this.playerSnapshotErrors.shift();
-      /* 退避:与自动存档同一取法(第一次失败 ⇒ 一个周期窗,之后翻倍、封顶)。 */
-      this.playerSnapshotBackoffFrames = this.playerSnapshotBackoffFrames === 0
-        ? AUTOSAVE_FRAME_INTERVAL
-        : Math.min(this.playerSnapshotBackoffFrames * 2, AUTOSAVE_BACKOFF_MAX_FRAMES);
+      /* 退避:与自动存档同一取法(第一次失败 ⇒ 一个首窗,之后翻倍、封顶),单位换成墙钟毫秒
+         (为什么不按帧、数值怎么换算见 `TRACK_BACKOFF_FIRST_MS`)。 */
+      this.playerSnapshotBackoffMs = nextTrackBackoffMs(this.playerSnapshotBackoffMs);
       return false;
     }
   }
@@ -6050,8 +6083,7 @@ export class RoomRuntime {
     if (this.db === null) return false;
     if (this.status === RoomStatus.CLOSED) return false;
     const now = this.clock.nowMs();
-    const sinceAttempt = this.state.meta.tick - this.lastPlayerSnapshotAttemptTick;
-    if (this.playerSnapshotBackoffFrames > 0 && sinceAttempt < this.playerSnapshotBackoffFrames) {
+    if (this.playerSnapshotBackoffMs > 0 && now - this.lastPlayerSnapshotAttemptMs < this.playerSnapshotBackoffMs) {
       return false;
     }
     if (now - this.lastPlayerSnapshotAtMs < PLAYER_SNAPSHOT_INTERVAL_MS) return false;
@@ -6077,7 +6109,8 @@ export class RoomRuntime {
    *
    * ## 失败
    * 不抛(与快照轨同款):写库抛错 ⇒ 事务已回滚、水位一个都没推(脏标记保留,下一轮重写),
-   * 留 `lastLedgerTrackError` + 环形 `ledgerTrackErrors`,并按帧退避(第一次一个帧节流窗,之后翻倍封顶)。
+   * 留 `lastLedgerTrackError` + 环形 `ledgerTrackErrors`,并按墙钟毫秒退避(第一次一个首窗,之后翻倍封顶;
+   * 数值来源与「为什么不按帧」见 `TRACK_BACKOFF_FIRST_MS`)。
    *
    * @returns `true` = 这一次真的写进了库;`false` = 跳过或失败。
    */
@@ -6100,7 +6133,7 @@ export class RoomRuntime {
       return false;
     }
     this.autosaveInFlight = true;
-    this.lastLedgerTrackAttemptTick = this.state.meta.tick;
+    this.lastLedgerTrackAttemptMs = now;
     try {
       /* 快照行的 `dir / heldItemId` 由房间补(与 `savePlayerSnapshotsNow` 同一分工)。 */
       const snapshotRows = host.exportPlayerSnapshots().map((r) => {
@@ -6117,16 +6150,14 @@ export class RoomRuntime {
       this.ledgerTrackCount += 1;
       this.lastLedgerTrackError = null;
       this.lastLedgerTrackSkipReason = null;
-      this.ledgerTrackBackoffFrames = 0;
+      this.ledgerTrackBackoffMs = 0;
       return true;
     } catch (e) {
       const message = ((e as Error)?.message ?? String(e)).slice(0, 160);
       this.lastLedgerTrackError = `短周期落库轨失败(${reason}):${message}`;
       this.ledgerTrackErrors.push({ at: now, reason, message });
       if (this.ledgerTrackErrors.length > 8) this.ledgerTrackErrors.shift();
-      this.ledgerTrackBackoffFrames = this.ledgerTrackBackoffFrames === 0
-        ? AUTOSAVE_FRAME_INTERVAL
-        : Math.min(this.ledgerTrackBackoffFrames * 2, AUTOSAVE_BACKOFF_MAX_FRAMES);
+      this.ledgerTrackBackoffMs = nextTrackBackoffMs(this.ledgerTrackBackoffMs);
       return false;
     } finally {
       this.autosaveInFlight = false;
@@ -6144,8 +6175,7 @@ export class RoomRuntime {
     if (this.db === null) return false;
     if (this.status === RoomStatus.CLOSED) return false;
     const now = this.clock.nowMs();
-    const sinceAttempt = this.state.meta.tick - this.lastLedgerTrackAttemptTick;
-    if (this.ledgerTrackBackoffFrames > 0 && sinceAttempt < this.ledgerTrackBackoffFrames) {
+    if (this.ledgerTrackBackoffMs > 0 && now - this.lastLedgerTrackAttemptMs < this.ledgerTrackBackoffMs) {
       return false;
     }
     if (now - this.lastLedgerTrackAtMs < LEDGER_TRACK_INTERVAL_MS) return false;
@@ -6153,8 +6183,14 @@ export class RoomRuntime {
        被调用,不让路就会同一帧写两遍(整档一遍、新轨一遍)。让路时**不推水位**:世界存档成功会把新轨
        水位推到此刻,世界存档失败则下一帧新轨自己接上(世界存档的退避窗内 `autosaveDue()` 返回 null)。
        ⚠️ 只对 `'interval'` 让路:`'frame'` 是冷启动(`saveCount === 0`)的帧节流触发,它只在
-       第一次存档之前出现一次,让路会把新轨在冷启动窗里整个挡掉(旧库首次写迁移的判据因此红过)。 */
-    if (this.autosaveDue() === 'interval') return false;
+       第一次存档之前出现一次,让路会把新轨在冷启动窗里整个挡掉(旧库首次写迁移的判据因此红过)。
+       ⚠️ 休眠房里只在**没有待重试的失败**时才让路:世界存档在 `step()` 里位于 `status !== OPEN` 早退之后,
+       休眠房里它永不到来;而 `autosaveDue()` 的 `'interval'` 只比墙钟(`now - lastAutosaveAtMs ≥ 30s`),
+       休眠期间这个差值只增不减 ⇒ 失败过的账轨(`ledgerTrackBackoffMs > 0`)若仍让路,就永久让给一个不会来的存档
+       (WS-FND-550 的 FND550-3 钉着)。反过来**健康**的休眠房(退避为 0)必须保持让路 = 静默:
+       账不会变、整档也不会来,不让路就是每 `LEDGER_TRACK_INTERVAL_MS` 一次空转事务
+       (实测 600 秒 120 次 vs 修前 5 次;FND550-13 / 14 钉着)。重试成功一次后退避归零,自然回到静默。 */
+    if (this.autosaveDue() === 'interval' && (this.status === RoomStatus.OPEN || this.ledgerTrackBackoffMs === 0)) return false;
     this.lastLedgerTrackAtMs = now;
     return this.saveLedgerTrackNow('interval');
   }
@@ -6163,14 +6199,14 @@ export class RoomRuntime {
    * ★ WS-FND-450 新轨的**调度读数**(判据专用;形状与 `autosaveState` 同款)。
    */
   ledgerTrackState(): {
-    inFlight: boolean; backoffFrames: number; lastAttemptTick: number; untilBackoffOver: number;
+    inFlight: boolean; backoffMs: number; lastAttemptMs: number; untilBackoffOverMs: number;
   } {
-    const since = this.state.meta.tick - this.lastLedgerTrackAttemptTick;
+    const since = this.clock.nowMs() - this.lastLedgerTrackAttemptMs;
     return {
       inFlight: this.autosaveInFlight,
-      backoffFrames: this.ledgerTrackBackoffFrames,
-      lastAttemptTick: this.lastLedgerTrackAttemptTick,
-      untilBackoffOver: Math.max(0, this.ledgerTrackBackoffFrames - since),
+      backoffMs: this.ledgerTrackBackoffMs,
+      lastAttemptMs: this.lastLedgerTrackAttemptMs,
+      untilBackoffOverMs: Math.max(0, this.ledgerTrackBackoffMs - since),
     };
   }
 
@@ -6388,7 +6424,7 @@ export class RoomRuntime {
     /* ★ WS-FND-450:短周期落库轨(背包账 + 差事账 + 玩家快照 + 结算台账 + 运行时五段 + 地形脏块,
        **同一事务**,每 `LEDGER_TRACK_INTERVAL_MS` 一次)。与上面那行同款:在 `status !== OPEN`
        早退**之前**(休眠房里账也要落住);与 `saveWorldNow` 共用在途闸,不会同时写库;
-       失败不抛、按帧退避,脏标记保留、下一轮重写。 */
+       失败不抛、按墙钟毫秒退避(休眠房里 `meta.tick` 冻结,窗不能按帧计),脏标记保留、下一轮重写。 */
     this.maybeSaveLedgerTrack();
     if (this.status !== RoomStatus.CLOSED) this.reapExpiredDisconnects();
     if (this.status !== RoomStatus.OPEN) return new Uint8Array(0);

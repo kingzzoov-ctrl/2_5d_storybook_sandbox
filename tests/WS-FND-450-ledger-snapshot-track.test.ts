@@ -8,7 +8,7 @@
  * 3  同刻:账、玩家快照、结算台账、运行时五段、世界状态、脏块的写入时刻是同一个 `nowMs`
  * 4  五段整行不被抹(只写一段会把另四段清成空串 —— 不许用那种写法)
  * 5  放置 / 拆除:新轨写完之后「重启」,背包账与格子是**同一时刻**(撕裂窗口 = 修前的丢件 / 复制)
- * 6  回滚:事务里最后一个写口抛错 ⇒ 库里全部还是旧值、脏标记与水位签名不前进、不抛但不静默、按帧退避并翻倍,过了窗重试成功
+ * 6  回滚:事务里最后一个写口抛错 ⇒ 库里全部还是旧值、脏标记与水位签名不前进、不抛但不静默、按墙钟毫秒退避并翻倍,过了窗重试成功
  * 7  与 `saveWorldNow` 共用在途闸(两个方向的重入都被挡),世界存档成功后新轨水位推到「此刻」,同帧世界存档到点不双写
  * 8  `$q` / `$m`:差事账入场没读回的玩家,新轨与 30 秒轨同一口径(逐键取大);没有标记的玩家原样覆盖
  * 9  旧库(没装过迁移)首次写:迁移全在事务之前,事务内 0 次 exec、0 次迁移登记写入,嵌套事务深度 ≥ 2
@@ -45,6 +45,8 @@ const IV = 5_000;
 const R: any = roomMod;
 const RoomAction = roomMod.RoomAction;
 const FRAMES = roomMod.AUTOSAVE_FRAME_INTERVAL;
+/** 失败退避的首窗(墙钟毫秒)= `AUTOSAVE_FRAME_INTERVAL` × 1000 / `TICK_HZ` = 20 × 1000 / 32;换算的来源与封顶由 WS-FND-550 钉。 */
+const FIRST_MS = 625;
 
 const TMP_ROOT = ((): string => {
   const dir = join(process.cwd(), '.data', `wsfnd450-${process.pid}`);
@@ -254,7 +256,7 @@ for (const b of BACKENDS) {
 /* ═══════════════════════ 6 回滚、失败不抛、退避 ═══════════════════════ */
 
 for (const b of BACKENDS) {
-  test(`FND450-6 [${b.name}] 事务里最后一个写口抛错 ⇒ 全部回滚、脏标记与水位签名保留、不抛但不静默、按帧退避,过窗重试成功`, () => {
+  test(`FND450-6 [${b.name}] 事务里最后一个写口抛错 ⇒ 全部回滚、脏标记与水位签名保留、不抛但不静默、按墙钟毫秒退避,过窗重试成功`, () => {
     const g = prime(b.open());
     g.sim.setCell(10, 10, { floor: 2 });
     g.sim.fluid.setCell(5, 5, { amount: 3000 });
@@ -280,15 +282,20 @@ for (const b of BACKENDS) {
     eq(rowOf(g.db, 'room_world_state', { room_id: g.roomId })?.updated_at, preWs, '★ 回滚:世界状态还是旧值');
     eq(g.sim.dirtyChunkCount(), 1, '★ 回滚:脏标记保留(下一轮重写)');
     eq(g.sim.fluidSavedSignature, sig0, '★ 回滚:水位签名不前进');
-    eq(g.rt.ledgerTrackState().backoffFrames, FRAMES, '第一次失败:退避一个帧节流窗');
+    eq(g.rt.ledgerTrackState().backoffMs, FIRST_MS, '第一次失败:退避一个首窗(墙钟毫秒)');
+    const tf = g.clock.nowMs();
     undo();
-    g.clock.advance(IV);
+    /* 首窗(625ms)比周期闸(5 秒)短:不把周期闸水位退回失败之前,周期闸会盖住退避窗,
+       「窗内不重试」就钉不到。退回之后只剩退避窗一道闸(私有字段经 any 戳,先例见 FND450-7a)。 */
+    g.rt.lastLedgerTrackAtMs = tf - IV;
+    g.clock.advance(FIRST_MS - 1);
     g.rt.step(null);
-    eq(g.rt.ledgerTrackCount, 0, '退避窗(按帧)内即使到点也不重试');
-    for (let i = 0; i < FRAMES; i += 1) g.rt.step(null);
+    eq(g.rt.ledgerTrackCount, 0, '退避窗(按墙钟毫秒)内即使周期闸已开也不重试');
+    g.clock.advance(1);
+    g.rt.step(null);
     eq(g.rt.ledgerTrackCount, 1, '过了退避窗,到点重试成功');
     eq(g.rt.lastLedgerTrackError, null, '成功清掉错因');
-    eq(g.rt.ledgerTrackState().backoffFrames, 0, '成功退避归零');
+    eq(g.rt.ledgerTrackState().backoffMs, 0, '成功退避归零');
     eq(g.sim.dirtyChunkCount(), 0, '重试成功后脏块写进去了');
     ok(rawInv(g.db) !== preInv, '重试成功后背包账落库');
   });
@@ -300,13 +307,16 @@ test('FND450-6b 连续失败退避翻倍,过窗才再试', () => {
   failWorldStateWrites(g.db);
   tick(g, IV);
   eq(g.rt.ledgerTrackErrors.length, 1, '第一次失败');
-  eq(g.rt.ledgerTrackState().backoffFrames, FRAMES, '退避 = 一个帧节流窗');
-  g.clock.advance(IV);
-  for (let i = 0; i < FRAMES - 1; i += 1) g.rt.step(null);
+  eq(g.rt.ledgerTrackState().backoffMs, FIRST_MS, '退避 = 一个首窗(墙钟毫秒)');
+  /* 周期闸水位退回失败之前:首窗(625ms)比周期闸(5 秒)短,不退回就只看得到周期闸(理由同 FND450-6)。 */
+  g.rt.lastLedgerTrackAtMs = g.clock.nowMs() - IV;
+  g.clock.advance(FIRST_MS - 1);
+  g.rt.step(null);
   eq(g.rt.ledgerTrackErrors.length, 1, '窗内不试');
+  g.clock.advance(1);
   g.rt.step(null);
   eq(g.rt.ledgerTrackErrors.length, 2, '窗过了再试,再失败');
-  eq(g.rt.ledgerTrackState().backoffFrames, FRAMES * 2, '退避翻倍');
+  eq(g.rt.ledgerTrackState().backoffMs, FIRST_MS * 2, '退避翻倍');
 });
 
 /* ═══════════════════════ 7 与 saveWorldNow 互斥 ═══════════════════════ */
