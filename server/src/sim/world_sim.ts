@@ -477,6 +477,10 @@ import {
   loadChunkCells,
   loadChunkRoofs,
   migrateWorldPersistence,
+  /* ★ WS-FND-450(短周期落库轨):三段迁移(房间系统台账 / 运行时五段 / 世界存档)
+     必须在外层事务**之前**做完,所以宿主方法需要直接持有它们。 */
+  migrateRoomSystems,
+  migrateRoomRuntime,
   worldPersistenceInstalled,
   saveWorldState,
   loadWorldState,
@@ -7315,8 +7319,11 @@ export class WorldSim {
     /** 本次落库的运行时状态段 JSON 总字节(五段之和)。 */
     runtimeBytes: number;
   } {
-    /* 顺序固定(HP → mem → 背包账 → 房间系统台账 → **地形脏页**)⇒ 返回值可复现,
-       且各段一个事务。 */
+    /* 顺序固定(HP → mem → 背包账 → 房间系统台账 → **地形脏页**)⇒ 返回值可复现。
+       ⚠️ 旧注释曾写「各段一个事务」:与现实不符 —— 各写口自带的事务边界并不一致
+       (有的自带 `db.transaction`,有的没有),本方法整体也**不在**同一个事务里,
+       进程死在两段之间,库里就是「前几段新、后几段旧」。要「账与格同一事务」走
+       `saveLedgerTrackToDb`(★ WS-FND-450)。 */
     const v = saveVitalsToUsers(db, this.exportVitals(), nowMs);
     const memRow = saveRoomMobMem(db, roomId, this.exportMobMem(), nowMs);
     const led = playerLedgers
@@ -7371,6 +7378,94 @@ export class WorldSim {
     const hpApplied = this.importVitals(loadVitalsFromUsers(db, this.vitals.ids()));
     const mem = this.importMobMem(loadRoomMobMem(db, roomId));
     return { hpApplied, memApplied: mem.applied, memSkipped: mem.skipped };
+  }
+
+  /* ═══════ ★ WS-FND-450:短周期落库轨(背包账 / 玩家快照 / 台账 / 运行时 / 地形脏页 **同一事务**)═══════
+   *
+   * ## 它补的是哪一段
+   * 30 秒世界存档(`saveToDb`)里背包账、玩家快照、房间系统台账、运行时五段、地形脏页
+   * 各自落库、各自带(或不带)事务,而且只每 30 秒一次 ⇒ SIGKILL / 断电最多丢 30 秒的账。
+   * 把这一轮的账单独提速而地形仍 30 秒,会造出「放置丢件 / 拆除复制」:
+   * 放置先扣背包账再改格子、拆除先改格子再加背包账(`actions/material.ts`),账与格不同轨
+   * 时,进程死在两轨之间,库里的账与格就差了一个动作。所以**六类写入必须同一个事务**。
+   *
+   * ## 事务边界与顺序
+   * ```text
+   * 事务之前   migrateRoomSystems / migrateRoomRuntime / migrateWorldPersistence
+   *            (DDL 与 `schema_migrations` 写入不许出现在写事务里;漂移 ⇒ fail-closed 抛)
+   * 事务之内   savePlayerLedgers → savePlayerSnapshots → saveRoomSystemsState
+   *            → saveRoomRuntimeState → saveDirtyChunksToDb(inTxn)
+   *            四个写口各自的 `preMigrated = true` / `inTxn` 都是「别再迁移」的开关
+   * 事务之后   `deferred` 里的水位推进(`Chunk.markSaved` / `fluidSavedSignature`)
+   * ```
+   * 水位推进**只在提交成功之后**执行:回滚 ⇒ 一个都不执行、脏标记保留、下一轮整批重写。
+   * (若像 `saveToDb` 那样写一块推一块,事务回滚后库里没有、内存却当成已存,
+   * 那一块地形就永远不会再被写 —— 比晚 30 秒更坏。)
+   *
+   * ## 嵌套事务
+   * `savePlayerLedgers` / `savePlayerSnapshots` / `saveChunkBatch` 自带 `db.transaction`,
+   * 放进外层事务后走驱动的嵌套语义(`memory_db.ts` / `driver.sqlite.ts` 同一口径:
+   * 内层不单独提交,外层回滚时一并回滚)。判据 `WS-FND-450` 在两条驱动路径上各钉一遍。
+   *
+   * ## 调用方传什么
+   * 背包账在房间(`exportPlayerLedgers`)、玩家快照行的朝向 / 手持物也由房间补,
+   * 所以二者由调用方传入(与 `saveToDb` 的 `playerLedgers` 参数同一取舍)。
+   * `$q` / `$m` 的「取大」合并在 `savePlayerLedgers` 里(`mergeStoredQuestsInto`),
+   * 与 30 秒轨落盘的字节相同。
+   *
+   * ⚠️ 本方法**不动 HP / 生物 mem**(那是 `saveToDb` 的活):它们不进「账与格」的撕裂面。
+   */
+  saveLedgerTrackToDb(
+    db: DbLike,
+    roomId: string,
+    nowMs: number,
+    input: {
+      playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot>;
+      snapshotRows: readonly PlayerSnapshotRow[];
+    },
+  ) {
+    /* 迁移全部放在事务**之前**(DDL 不该出现在一个写事务里;漂移 ⇒ 拒写,与各写口自己的口径一致)。 */
+    const sysMig = migrateRoomSystems(db, nowMs);
+    if (sysMig.drift) {
+      throw new Error('房间系统台账迁移 checksum 漂移 ⇒ 拒绝写入(不静默降级)');
+    }
+    const rtMig = migrateRoomRuntime(db, nowMs);
+    if (rtMig.drift) {
+      throw new Error('房间运行时状态迁移 checksum 漂移 ⇒ 拒绝写入(不静默降级)');
+    }
+    const wpMig = migrateWorldPersistence(db, nowMs);
+    if (wpMig.drift) {
+      throw new Error('世界存档迁移 checksum 漂移 ⇒ 拒绝写入(不静默降级)');
+    }
+    const deferred: Array<() => void> = [];
+    const out = db.transaction(() => {
+      const led = savePlayerLedgers(db, input.playerLedgers, nowMs);
+      const snap = savePlayerSnapshots(db, input.snapshotRows, nowMs, true);
+      const sys = saveRoomSystemsState(db, roomId, this.exportRoomSystemsSnapshot(), nowMs, true);
+      const rt = saveRoomRuntimeState(db, roomId, this.exportRoomRuntimeSnapshot(), nowMs, true);
+      const ck = this.saveDirtyChunksToDb(db, roomId, nowMs, false, { deferred });
+      return {
+        ledgerSaved: led.saved,
+        ledgerSkipped: led.skipped,
+        snapshotsSaved: snap.saved,
+        snapshotsSkipped: snap.skipped,
+        snapshotsDropped: snap.dropped,
+        systemsRow: sys.row,
+        systemsKeys: sys.keys,
+        runtimeRow: rt.row,
+        runtimeBytes: rt.bytes,
+        chunksSaved: ck.chunksSaved,
+        chunkBytes: ck.chunkBytes,
+        roofsBytes: ck.roofsBytes,
+        dirtyChunks: ck.dirtyChunks,
+        totalChunks: ck.totalChunks,
+        worldStateRow: ck.worldStateRow,
+        worldStateBytes: ck.worldStateBytes,
+      };
+    });
+    /* 提交成功之后才推水位;事务抛错时走不到这里(回滚 ⇒ 水位一个都不动)。 */
+    for (const advance of deferred) advance();
+    return out;
   }
 
   /* ═══════ ★ WS-FND-164:世界存档(chunk 脏页 + 屋顶旁路层 + 水位表)═══════
@@ -7442,12 +7537,22 @@ export class WorldSim {
    * `migrateWorldPersistence` 报 checksum 漂移 ⇒ 抛。写进去的脏页属于哪一版
    * 结构说不清,而它正是**读档原料**(与归档写入同一条纪律)。抛出去让自动存档
    * 走它自己的退避(`room.ts` 的 `autosaveBackoffFrames`),不静默降级。
+   *
+   * ## `inTxn`(★ WS-FND-450,短周期落库轨)
+   * 给了 ⇒ 调用方已经开了外层事务,本方法**不再自己迁移**(DDL 与漂移判定由调用方
+   * 在开事务之前做完,与 `savePlayerSnapshots` 等写口的 `preMigrated` 同一纪律),
+   * 且**不立刻推水位**:`markSaved` 与 `fluidSavedSignature` 的推进收进
+   * `inTxn.deferred`,由调用方在**提交成功之后**统一执行;回滚则一个都不执行 ⇒
+   * 脏标记保留、下一轮重写(水位只在字节真的落地之后才前进,与上面「只在写库成功
+   * 之后推水位」是同一条纪律,只是「成功」的含义从「本次写入返回」收紧为「外层事务提交」)。
+   * 不给 ⇒ 行为与此前逐字相同。
    */
   saveDirtyChunksToDb(
     db: DbLike,
     roomId: string,
     nowMs: number,
     forceAll = false,
+    inTxn?: { deferred: Array<() => void> },
   ): {
     chunksSaved: number;
     chunkBytes: number;
@@ -7470,8 +7575,10 @@ export class WorldSim {
        一个字节都不写,也不建表。 */
     if (typeof roomId !== 'string' || roomId.length === 0) return empty;
 
-    const mig = migrateWorldPersistence(db, nowMs);
-    if (mig.drift) {
+    /* ★ WS-FND-450:给了 `inTxn` ⇒ DDL 与漂移判定已由调用方在开事务之前做完,这里不再迁移
+       (事务里不出现 `CREATE TABLE` / `schema_migrations` 写入)。 */
+    const mig = inTxn === undefined ? migrateWorldPersistence(db, nowMs) : undefined;
+    if (mig?.drift) {
       throw new Error(
         `世界存档迁移 checksum 漂移(schema_migrations.version=${'5'} 的登记与 `
         + 'schema_world_persistence.sql 对不上)⇒ 拒绝写入(不静默降级):'
@@ -7510,11 +7617,17 @@ export class WorldSim {
     }
     if (items.length > 0) {
       saveChunkBatch(db, roomId, items, nowMs);
-      /* ★ 只在**写库成功之后**推水位 —— 抛错那一轮不算存过(下一轮还要写)。 */
-      for (const it of items) {
-        const c = this.grid.getChunk(it.cx, it.cy);
-        if (c !== undefined) c.markSaved(it.version);
-      }
+      /* ★ 只在**写库成功之后**推水位 —— 抛错那一轮不算存过(下一轮还要写)。
+         ★ WS-FND-450:给了 `inTxn` ⇒ 「成功」= 外层事务提交;推进动作收进 `deferred`,
+         由调用方在提交之后统一执行,回滚则一个都不执行(脏标记保留)。 */
+      const advance = (): void => {
+        for (const it of items) {
+          const c = this.grid.getChunk(it.cx, it.cy);
+          if (c !== undefined) c.markSaved(it.version);
+        }
+      };
+      if (inTxn === undefined) advance();
+      else inTxn.deferred.push(advance);
     }
 
     /* 世界状态:身份 + 水位。没有脏块、水位也没动、且库里已经有行 ⇒ 一行都不写。 */
@@ -7549,7 +7662,12 @@ export class WorldSim {
       worldStateRow = 1;
       worldStateBytes = 12 + 4 * this.fluid.width * this.fluid.height;
     }
-    if (fluidChanged && fluidSkipped === 0) this.fluidSavedSignature = sig;
+    if (fluidChanged && fluidSkipped === 0) {
+      /* ★ WS-FND-450:与上面的 `markSaved` 同一纪律 —— 给了 `inTxn` 就等外层事务提交之后再推水位签名,
+         回滚则不推(下一轮 `fluidChanged` 仍为真,水位表会被重写)。 */
+      if (inTxn === undefined) this.fluidSavedSignature = sig;
+      else inTxn.deferred.push(() => { this.fluidSavedSignature = sig; });
+    }
 
     return {
       chunksSaved: items.length,

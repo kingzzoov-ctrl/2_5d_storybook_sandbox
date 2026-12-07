@@ -2525,24 +2525,33 @@ function serializeRoomSystems(snapshot: RoomSystemsSnapshot): {
  * dropped  输入侧被丢掉的条目数(空键 / 重复键 / 超上限)
  * ```
  * 漂移 ⇒ **fail-closed 抛错**:判据建在没核对过的结构上,比「这一次没存」更坏。
+ *
+ * ## `preMigrated`(★ WS-FND-450,短周期落库轨)
+ * 调用方已经在**事务之前**自己跑过 `migrateRoomSystems` 并判过漂移 ⇒ 这里跳过迁移
+ * (DDL 不该出现在写事务里;`MemoryDb` 回滚只还原表数据、不还原索引集合)。
+ * 默认 `false` ⇒ 既有调用点逐字不变。**传 `true` 却没迁移过**不是合法用法:
+ * 表不存在时 `db.get` 会抛 `no such table`(真库)或凭空建空表(`MemoryDb`)。
  */
 export function saveRoomSystemsState(
   db: DbLike,
   roomId: string,
   snapshot: RoomSystemsSnapshot,
   nowMs: number,
+  preMigrated = false,
 ): { row: number; keys: number; dropped: number } {
   if (typeof roomId !== 'string' || roomId.length === 0) {
     throw new Error('房间系统台账需要非空 roomId');
   }
   if (!Number.isFinite(nowMs)) throw new Error('房间系统台账需要 nowMs(Unix 毫秒)');
-  const migration = migrateRoomSystems(db, nowMs);
-  if (migration.drift) {
-    throw new Error(
-      `房间系统台账迁移 checksum 漂移(schema_migrations.version=${ROOM_SYSTEMS_MIGRATION_VERSION}`
-      + ' 的登记与 schema_room_systems.sql 对不上)⇒ 拒绝写入(不静默降级):'
-      + '它记的是「哪几张单已结算」,结构没判清就写,重启后会变成可重复结算',
-    );
+  if (!preMigrated) {
+    const migration = migrateRoomSystems(db, nowMs);
+    if (migration.drift) {
+      throw new Error(
+        `房间系统台账迁移 checksum 漂移(schema_migrations.version=${ROOM_SYSTEMS_MIGRATION_VERSION}`
+        + ' 的登记与 schema_room_systems.sql 对不上)⇒ 拒绝写入(不静默降级):'
+        + '它记的是「哪几张单已结算」,结构没判清就写,重启后会变成可重复结算',
+      );
+    }
   }
   const ser = serializeRoomSystems(snapshot);
   const patch: Row = {
@@ -2683,12 +2692,16 @@ export function savePlayerSnapshots(
   db: DbLike,
   rows: readonly PlayerSnapshotRow[],
   nowMs: number,
+  /* ★ WS-FND-450(短周期落库轨):`true` = 调用方已在**外层事务之前**迁移并判过漂移,
+     这里不再迁移(外层事务里不许出现 DDL 与 `schema_migrations` 写入)。
+     默认 `false` ⇒ 现有调用点逐字不变。 */
+  preMigrated = false,
 ): { saved: number; skipped: number; dropped: number } {
   if (!Number.isFinite(nowMs)) throw new Error('玩家快照需要 nowMs(Unix 毫秒)');
   /* ★ WS-FND-168:装备那一段要 `player_equipment_state`(§20)。迁移**放在事务之前**
      —— DDL 不该出现在一个写事务里(那是两个不同层级的操作)。只在**确实带了
      equipment** 时才动库:老调用方(不带装备)逐字兼容,连迁移都不触发。 */
-  if (rows.some((r) => r?.equipment !== undefined)) {
+  if (!preMigrated && rows.some((r) => r?.equipment !== undefined)) {
     const m = migrateRoomRuntime(db, nowMs);
     if (m.drift) {
       throw new Error(
@@ -3373,24 +3386,32 @@ function unpackSection(raw: unknown): unknown {
  *
  * 返回值都是判据:`row` = 影响行数(1 = 落地;0 = 行在读-写之间消失,不该发生);
  * `bytes` = 本次写入的段 JSON 总字节;`written` = 真正写下的段数(给了载荷的段)。
+ *
+ * ## `preMigrated`(★ WS-FND-450,短周期落库轨)
+ * 与 `saveRoomSystemsState` 同一口径:调用方已在**事务之前**自己跑过
+ * `migrateRoomRuntime` 并判过漂移 ⇒ 这里跳过迁移(DDL 不进写事务)。
+ * 默认 `false` ⇒ 既有调用点逐字不变。**传 `true` 却没迁移过**不是合法用法。
  */
 export function saveRoomRuntimeState(
   db: DbLike,
   roomId: string,
   snapshot: RoomRuntimeSnapshot,
   nowMs: number,
+  preMigrated = false,
 ): { row: number; bytes: number; written: number } {
   if (typeof roomId !== 'string' || roomId.length === 0) {
     throw new Error('房间运行时状态需要非空 roomId');
   }
   if (!Number.isFinite(nowMs)) throw new Error('房间运行时状态需要 nowMs(Unix 毫秒)');
-  const migration = migrateRoomRuntime(db, nowMs);
-  if (migration.drift) {
-    throw new Error(
-      `房间运行时状态迁移 checksum 漂移(schema_migrations.version=${ROOM_RUNTIME_MIGRATION_VERSION}`
-      + ' 的登记与 schema_room_runtime.sql 对不上)⇒ 拒绝写入(不静默降级):'
-      + '这些状态是读档原料,结构没判清就写,重启后读回来的是坏状态',
-    );
+  if (!preMigrated) {
+    const migration = migrateRoomRuntime(db, nowMs);
+    if (migration.drift) {
+      throw new Error(
+        `房间运行时状态迁移 checksum 漂移(schema_migrations.version=${ROOM_RUNTIME_MIGRATION_VERSION}`
+        + ' 的登记与 schema_room_runtime.sql 对不上)⇒ 拒绝写入(不静默降级):'
+        + '这些状态是读档原料,结构没判清就写,重启后读回来的是坏状态',
+      );
+    }
   }
   const snap = (snapshot ?? {}) as Record<string, unknown>;
   const patch: Row = { saved_at: nowMs };

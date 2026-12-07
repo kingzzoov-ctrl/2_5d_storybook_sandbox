@@ -212,6 +212,28 @@ export const AUTOSAVE_FRAME_INTERVAL = 20;
 export const PLAYER_SNAPSHOT_INTERVAL_MS = 10_000;
 
 /**
+ * ★ WS-FND-450(短周期落库轨):**背包账与它的撕裂搭档**同一事务落库的周期 —— 具名间隔(5 秒)。
+ *
+ * ## 它补的是哪一段
+ * 背包账(`users.inventory_json`,含 `$q` 差事账 / `$m` 主线)原先只随 `saveWorldNow`
+ * (`AUTOSAVE_INTERVAL_MS` = 30 秒)落库 ⇒ SIGKILL / 断电最多丢最近 30 秒的账。
+ * 又不能只把账单独提速:放置 / 拆除 / 拾起 / 丢弃同时改「背包账」与「格子 / 地面掉落」,
+ * 账 5 秒落一次、地形仍 30 秒落一次,就会造出**放置丢件 / 拆除复制**(现状没有的回归)。
+ * ⇒ 本轨在**同一个事务**里写:背包账 + `$q` / `$m`、玩家快照、地形脏块(含世界状态行)、
+ * 结算台账、运行时五段整行;提交成功后才推进各处水位(回滚则一个都不推进、脏标记保留)。
+ *
+ * ## 为什么是独立常量,而不是改 `AUTOSAVE_INTERVAL_MS`
+ * `AUTOSAVE_INTERVAL_MS`(30 秒)与 `PLAYER_SNAPSHOT_INTERVAL_MS`(10 秒)的**值与文档注释都不动**:
+ * 它们各自钉着既有判据与调度口径。本轨与它们并列、互不联动,与玩家快照轨同款
+ * 可观测字段(`lastLedgerTrackAt` / `ledgerTrackCount` / `ledgerTrackErrors` / …)。
+ *
+ * ## 退回口径
+ * 若用户裁定退回「只写账 + 玩家快照 + 地面掉落」三段:去掉地形与台账两段即可,
+ * 代价是「账 5 秒 / 地形 30 秒」的撕裂窗口重新出现。
+ */
+export const LEDGER_TRACK_INTERVAL_MS = 5_000;
+
+/**
  * ★ WS-FND-163(A1):`room_events` **有界保留的周期轨** —— 具名间隔(30 秒)。
  *
  * ## 修前缺陷
@@ -307,6 +329,31 @@ const REMOVAL_CONFLICT_LOG_MAX = 64;
  * —— 而这两件事在排查「为什么这一版存档里少了一个人」时是完全不同的答案。
  */
 export type AutosaveReason = 'frame' | 'interval' | 'leave' | 'dispose' | 'reset' | 'manual';
+
+/**
+ * ★ WS-FND-450(短周期落库轨):宿主 `saveLedgerTrackToDb` 的返回读数(同一事务里六类写入各落了多少)。
+ *
+ * 声明在房间侧而不是从 `WorldSim` 导入:房间只依赖 `WorldSaveHost` 这个窄接口,
+ * 不为了一个返回类型多拉一条跨目录 import(模块边界判据 WS-FND-244 的边表不动)。
+ */
+export interface LedgerTrackHostReport {
+  ledgerSaved: number;
+  ledgerSkipped: number;
+  snapshotsSaved: number;
+  snapshotsSkipped: number;
+  snapshotsDropped: number;
+  systemsRow: number;
+  systemsKeys: number;
+  runtimeRow: number;
+  runtimeBytes: number;
+  chunksSaved: number;
+  chunkBytes: number;
+  roofsBytes: number;
+  dirtyChunks: number;
+  totalChunks: number;
+  worldStateRow: number;
+  worldStateBytes: number;
+}
 
 /**
  * `meta.partyTimer` 的上界:24 小时。
@@ -1087,6 +1134,22 @@ export interface WorldSaveHost {
     roomId: string,
   ): { applied: boolean; added: number; keys: number; dayIndex: number; dropped: number; reason: string };
   exportPlayerSnapshots?(): readonly PlayerSnapshotRow[];
+  /**
+   * ★ WS-FND-450(短周期落库轨):背包账($q / $m 随账) + 玩家快照 + 结算台账 + 运行时五段 +
+   * 地形脏块,**同一个事务**落库(`WorldSim.saveLedgerTrackToDb`)。可选:手写宿主假件
+   * (`tests/**` / `scripts/**`)不实现它本来就合法 —— 那种宿主走「能力缺失」分支
+   * (`lastLedgerTrackSkipReason = 'no-capability'`),**不许**静默假装做过。
+   * 入参里的账本与快照行由房间导出(背包账的持有者是房间,朝向 / 手持物也由房间补)。
+   */
+  saveLedgerTrackToDb?(
+    db: DbLike,
+    roomId: string,
+    nowMs: number,
+    input: {
+      playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot>;
+      snapshotRows: readonly PlayerSnapshotRow[];
+    },
+  ): LedgerTrackHostReport;
   /**
    * ★ WS-FND-168:房间运行时状态(**房间系统状态 / 百货机库存 / 地面掉落 / 电路件 /
    * 生物位置朝向**)的读口。可选:没有它的宿主不存在这条读路(这是**显式的边界**,
@@ -2772,6 +2835,8 @@ export class RoomRuntime {
        ② **冷启动恢复结算台账**:必须在建房之后、任何人入场之前
        (位置理由见 `restoreRoomSystems` 的 docblock)。 */
     this.lastPlayerSnapshotAtMs = this.lastActivityMs;
+    /* ★ WS-FND-450:短周期落库轨的水位,建房即「刚存过」(理由同上:否则首帧就会写一次库)。 */
+    this.lastLedgerTrackAtMs = this.lastActivityMs;
     this.restoreRoomSystems();
   }
 
@@ -5686,6 +5751,9 @@ export class RoomRuntime {
       };
       this.lastSaveAt = now;
       this.lastAutosaveAtMs = now;
+      /* ★ WS-FND-450:整档刚写完 ⇒ 短周期落库轨的水位推到此刻(整档已含账、快照、台账、
+         运行时五段与地形脏块,紧接着再写一遍只是重复劳动)。 */
+      this.lastLedgerTrackAtMs = now;
       this.lastSaveReason = reason;
       this.saveCount += 1;
       this.lastSaveError = null;
@@ -5772,6 +5840,31 @@ export class RoomRuntime {
   lastPlayerSnapshotSkipReason: string | null = null;
   /** 最近的失败(环形,最多 8 条)—— 与 `saveErrors` 同一处置。 */
   readonly playerSnapshotErrors: { at: number; reason: string; message: string }[] = [];
+
+  /* ══════════ ★ WS-FND-450:短周期落库轨(背包账 + 快照 + 台账 + 运行时五段 + 地形脏块,同一事务)══════════
+   *
+   * 状态是**字段**而不是局部变量,理由与玩家快照轨同源:调度状态私有,但必须可观测
+   * (`lastLedgerTrackAt` / `ledgerTrackCount` / `ledgerTrackErrors` / …),
+   * 否则「轨没跑」与「轨在失败」从外面看不出区别。
+   * 与 `autosaveInFlight` **共用**同一把在途闸:两条轨不会同时写库。 */
+
+  /** 新轨的水位(建房即「刚存过」,与 `lastPlayerSnapshotAtMs` 同一口径)。 */
+  private lastLedgerTrackAtMs: number;
+  /** 偶发写库失败时的退避窗(帧);成功即归零。 */
+  private ledgerTrackBackoffFrames = 0;
+  private lastLedgerTrackAttemptTick = -1;
+  /** 成功落盘次数(**失败不计**:与 `saveCount` / `playerSnapshotCount` 同一口径)。 */
+  ledgerTrackCount = 0;
+  /** 最近一次**成功**落盘的时刻;`null` = 还没成功过。 */
+  lastLedgerTrackAt: number | null = null;
+  /** 最近一次成功落盘的报告(六类写入各写了多少);`null` = 还没成功过。 */
+  lastLedgerTrackReport: ({ tick: number; reason: string } & LedgerTrackHostReport) | null = null;
+  /** 最近一次失败的错因;`null` = 没有失败。 */
+  lastLedgerTrackError: string | null = null;
+  /** 跳过原因(`no-db` / `no-host` / `no-capability`);成功时归 `null`。 */
+  lastLedgerTrackSkipReason: string | null = null;
+  /** 最近的失败(环形,最多 8 条)—— 与 `playerSnapshotErrors` 同一处置。 */
+  readonly ledgerTrackErrors: { at: number; reason: string; message: string }[] = [];
   /**
    * ★ 冷启动恢复房间系统台账的读数(`null` = 本房间还没试过)。
    *
@@ -5938,6 +6031,117 @@ export class RoomRuntime {
        放在 `users.*` 那条轨**之后**、且互不影响:刷新失败不拖垮上一行,上一行退避也不挡它。 */
     this.refreshReconnectSnapshots('interval');
     return saved;
+  }
+
+  /**
+   * ★ WS-FND-450(短周期落库轨):**立刻**把「背包账 + 差事账 + 玩家快照 + 结算台账 +
+   * 运行时五段 + 地形脏块」在**同一个事务**里写进库(调度入口是 `maybeSaveLedgerTrack`)。
+   *
+   * ## 为什么六类写入必须同事务
+   * 放置先扣背包账再改格子、拆除先改格子再加背包账(`actions/material.ts`):账与格不同轨时,
+   * 进程死在两轨之间,库里的账与格就差一个动作(放置丢件 / 拆除复制)。同事务 ⇒ 要么全新要么全旧。
+   *
+   * ## 与 `saveWorldNow` 的互斥
+   * 与 `autosaveInFlight` **共用**同一把在途闸:两条轨不会同时写库。闸被占着 ⇒ 本次直接跳过
+   * (`lastLedgerTrackSkipReason = 'in-flight'`),不算失败、不退避。
+   *
+   * ## 失败
+   * 不抛(与快照轨同款):写库抛错 ⇒ 事务已回滚、水位一个都没推(脏标记保留,下一轮重写),
+   * 留 `lastLedgerTrackError` + 环形 `ledgerTrackErrors`,并按帧退避(第一次一个帧节流窗,之后翻倍封顶)。
+   *
+   * @returns `true` = 这一次真的写进了库;`false` = 跳过或失败。
+   */
+  saveLedgerTrackNow(reason: string = 'manual'): boolean {
+    const db = this.db;
+    const host = this.worldSaveHost;
+    const now = this.clock.nowMs();
+    if (
+      db === null || host === null
+      || typeof host.saveLedgerTrackToDb !== 'function'
+      || typeof host.exportPlayerSnapshots !== 'function'
+    ) {
+      this.lastLedgerTrackSkipReason = db === null
+        ? 'no-db'
+        : (host === null ? 'no-host' : 'no-capability');
+      return false;
+    }
+    if (this.autosaveInFlight) {
+      this.lastLedgerTrackSkipReason = 'in-flight';
+      return false;
+    }
+    this.autosaveInFlight = true;
+    this.lastLedgerTrackAttemptTick = this.state.meta.tick;
+    try {
+      /* 快照行的 `dir / heldItemId` 由房间补(与 `savePlayerSnapshotsNow` 同一分工)。 */
+      const snapshotRows = host.exportPlayerSnapshots().map((r) => {
+        const ps = this.state.players.find((p) => p.id === r.userId);
+        if (ps === undefined) return r;
+        return { ...r, dir: ps.dir, heldItemId: ps.heldItemId };
+      });
+      const r = host.saveLedgerTrackToDb(db, this.id, now, {
+        playerLedgers: this.exportPlayerLedgers(),
+        snapshotRows,
+      });
+      this.lastLedgerTrackReport = { tick: this.state.meta.tick, reason, ...r };
+      this.lastLedgerTrackAt = now;
+      this.ledgerTrackCount += 1;
+      this.lastLedgerTrackError = null;
+      this.lastLedgerTrackSkipReason = null;
+      this.ledgerTrackBackoffFrames = 0;
+      return true;
+    } catch (e) {
+      const message = ((e as Error)?.message ?? String(e)).slice(0, 160);
+      this.lastLedgerTrackError = `短周期落库轨失败(${reason}):${message}`;
+      this.ledgerTrackErrors.push({ at: now, reason, message });
+      if (this.ledgerTrackErrors.length > 8) this.ledgerTrackErrors.shift();
+      this.ledgerTrackBackoffFrames = this.ledgerTrackBackoffFrames === 0
+        ? AUTOSAVE_FRAME_INTERVAL
+        : Math.min(this.ledgerTrackBackoffFrames * 2, AUTOSAVE_BACKOFF_MAX_FRAMES);
+      return false;
+    } finally {
+      this.autosaveInFlight = false;
+    }
+  }
+
+  /**
+   * 本帧该不该写短周期落库轨(`step()` 调用,与 `maybeSavePlayerSnapshots` 逐字同款的闸)。
+   *
+   * 闸:无库 / `CLOSED` ⇒ 不写;退避窗未过 ⇒ 不写;距上次水位不足 `LEDGER_TRACK_INTERVAL_MS` ⇒ 不写。
+   * **先推水位再写**:失败那一轮也不会在下一帧立刻重试(退避另算)。`saveWorldNow` 成功后会把
+   * 本水位推到此刻(整档刚写过 ⇒ 5 秒内不再双写)。
+   */
+  maybeSaveLedgerTrack(): boolean {
+    if (this.db === null) return false;
+    if (this.status === RoomStatus.CLOSED) return false;
+    const now = this.clock.nowMs();
+    const sinceAttempt = this.state.meta.tick - this.lastLedgerTrackAttemptTick;
+    if (this.ledgerTrackBackoffFrames > 0 && sinceAttempt < this.ledgerTrackBackoffFrames) {
+      return false;
+    }
+    if (now - this.lastLedgerTrackAtMs < LEDGER_TRACK_INTERVAL_MS) return false;
+    /* 本帧**周期世界存档**(`'interval'`,30 秒墙钟轨)也到点 ⇒ 新轨让路:`step()` 里新轨在世界存档之前
+       被调用,不让路就会同一帧写两遍(整档一遍、新轨一遍)。让路时**不推水位**:世界存档成功会把新轨
+       水位推到此刻,世界存档失败则下一帧新轨自己接上(世界存档的退避窗内 `autosaveDue()` 返回 null)。
+       ⚠️ 只对 `'interval'` 让路:`'frame'` 是冷启动(`saveCount === 0`)的帧节流触发,它只在
+       第一次存档之前出现一次,让路会把新轨在冷启动窗里整个挡掉(旧库首次写迁移的判据因此红过)。 */
+    if (this.autosaveDue() === 'interval') return false;
+    this.lastLedgerTrackAtMs = now;
+    return this.saveLedgerTrackNow('interval');
+  }
+
+  /**
+   * ★ WS-FND-450 新轨的**调度读数**(判据专用;形状与 `autosaveState` 同款)。
+   */
+  ledgerTrackState(): {
+    inFlight: boolean; backoffFrames: number; lastAttemptTick: number; untilBackoffOver: number;
+  } {
+    const since = this.state.meta.tick - this.lastLedgerTrackAttemptTick;
+    return {
+      inFlight: this.autosaveInFlight,
+      backoffFrames: this.ledgerTrackBackoffFrames,
+      lastAttemptTick: this.lastLedgerTrackAttemptTick,
+      untilBackoffOver: Math.max(0, this.ledgerTrackBackoffFrames - since),
+    };
   }
 
   /**
@@ -6151,6 +6355,11 @@ export class RoomRuntime {
         本轨自带 `PLAYER_SNAPSHOT_INTERVAL_MS` 水位 + 失败退避)。
        ⚠️ 与自动存档轨**无关**:存档在退避 / 没有世界源时本轨照跑。 */
     this.maybeSavePlayerSnapshots();
+    /* ★ WS-FND-450:短周期落库轨(背包账 + 差事账 + 玩家快照 + 结算台账 + 运行时五段 + 地形脏块,
+       **同一事务**,每 `LEDGER_TRACK_INTERVAL_MS` 一次)。与上面那行同款:在 `status !== OPEN`
+       早退**之前**(休眠房里账也要落住);与 `saveWorldNow` 共用在途闸,不会同时写库;
+       失败不抛、按帧退避,脏标记保留、下一轮重写。 */
+    this.maybeSaveLedgerTrack();
     if (this.status !== RoomStatus.CLOSED) this.reapExpiredDisconnects();
     if (this.status !== RoomStatus.OPEN) return new Uint8Array(0);
     this.state.meta.tick += 1;
