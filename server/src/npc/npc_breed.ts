@@ -4,7 +4,7 @@
  * ## 为什么是"纯确定性内核 + 世界端口"
  * 繁衍是服务器内存与实体数量的最大风险点(设计文档 §3.4):人口硬帽、食物扣除、床位占用任何一环
  * 漏了就是刷人口或刷物资。所以这里只对 `LivingWorldStore`(事务与库存不透支由存储机制保证)与
- * `BreedWorldPort`(世界侧事实:床位 / 健康 / 战斗 / 玩家互动)编程;不读 `Date.now()`、不用
+ * `BreedWorldPort`(世界侧事实:床位 / 健康 / 战斗)编程;不读 `Date.now()`、不用
  * `Math.random()` —— 时间 `nowMs` 与随机 `rng` 都由调用方注入,同种子同输入逐字节同结果。
  * 接线(把端口绑到房间系统与 world_sim)是第二波的事,本文件不碰网络、不碰客户端。
  *
@@ -50,13 +50,6 @@ export const CHILD_GROWTH_MS = 3 * GAME_DAY_MS;
  * 没有 `bornAtMs` 的初始名册 NPC 没有"年龄"可算,**不按年龄退隐**(宁可不退,也不误退任务发布者)。
  */
 export const RETIRE_AGE_MS = 30 * GAME_DAY_MS;
-
-/**
- * 长期无玩家互动的退隐门槛:游戏内 14 天(现实约 4 小时 40 分)。
- * 取值依据:是冷却(7 天)的两倍 —— 一个 NPC 连续两个繁衍周期都没被任何玩家碰过,
- * 说明没有玩家关心它,把名额让给新生代代价最小。
- */
-export const RETIRE_IDLE_MS = 14 * GAME_DAY_MS;
 
 /**
  * 每次 `retireDue` 最多退隐几个。
@@ -159,7 +152,10 @@ export interface BreedWorldPort {
   isHealthy(npcId: string): boolean;
   /** 此刻是否在战斗中。 */
   isInCombat(npcId: string): boolean;
-  /** 最近一次被玩家互动的毫秒时间;从未被互动 ⇒ null(退隐的空闲判定用)。 */
+  /**
+   * 最近一次被玩家互动的毫秒时间;从未被互动 ⇒ null。**内核不再读它**:「无人搭话即退隐」规则已整体删除
+   * (用户 12-07 第五批裁决)。口子留着只因 `bed_port.ts` 转发它、WS-FND-505 钉着转发,与它们同轮移除。
+   */
   lastPlayerInteractionMs(npcId: string): number | null;
 }
 
@@ -204,7 +200,8 @@ export type BreedResult =
   | { ok: true; child: NpcRow; consumed: ItemStack[]; bed: BedRef }
   | { ok: false; reason: BreedRejectReason; gate: number };
 
-export type RetireReason = 'AGE' | 'IDLE';
+/** 退隐原因。目前只有高龄一种:「无人搭话」规则已删除,见 `retireReasonOf`。 */
+export type RetireReason = 'AGE';
 
 export interface RetiredRecord {
   npcId: string;
@@ -589,24 +586,19 @@ const EPITAPHS: Readonly<Record<RetireReason, readonly string[]>> = {
     '走遍了群岛,在海边小屋安度晚年',
     '把一生的故事讲给了每个过路人,然后安静地隐退了',
   ],
-  IDLE: [
-    '无人问津的日子里,悄悄收拾行囊云游四方',
-    '听说去了很远的地方寻访故友,再没回来',
-    '在某个清晨留下一盏灯,独自远行',
-  ],
 };
 
 /**
- * 退隐原因。年龄只认 `state.breed.bornAtMs`(没有 ⇒ 不按年龄退);
- * 空闲取"最近一次被玩家互动",从未被互动则以出生时刻为起点 —— 两者都没有(初始名册、从没人碰过)
- * 就没有可比较的起点,**不退**:服务器刚启动时所有人"从未互动",按 0 起算会一夜退光整个镇子。
+ * 退隐原因:**只有带 `state.breed.bornAtMs` 的行(繁衍出的孩子)才可能退隐**,且只因高龄(满 `RETIRE_AGE_MS`)。
+ * 没有 `bornAtMs` 的行(初始名册的原居民)无论多老都返回 null —— 这是内核契约,不靠端口回 null 来豁免
+ * (用户 12-07 第五批裁决「初始居民也不隐退」)。
+ * 「无人搭话即退隐」规则已整体删除;它当年需要互动墙钟,而服务器刚启动时所有人"从未互动",
+ * 按 0 起算会一夜退光整个镇子,所以曾靠端口回 null 豁免 —— 规则没了,这层依赖也跟着没了。
  */
-function retireReasonOf(row: NpcRow, port: BreedWorldPort, nowMs: number): RetireReason | null {
+function retireReasonOf(row: NpcRow, nowMs: number): RetireReason | null {
   const born = readBreedState(row.state).bornAtMs;
-  if (born !== undefined && nowMs - born >= RETIRE_AGE_MS) return 'AGE';
-  const lastSeen = port.lastPlayerInteractionMs(row.npcId) ?? born;
-  if (lastSeen !== undefined && nowMs - lastSeen >= RETIRE_IDLE_MS) return 'IDLE';
-  return null;
+  if (born === undefined) return null;
+  return nowMs - born >= RETIRE_AGE_MS ? 'AGE' : null;
 }
 
 /**
@@ -663,6 +655,7 @@ function bequeath(store: LivingWorldStore, row: NpcRow, heirs: readonly string[]
 
 /**
  * 退隐到期的 ADULT,每次最多 `MAX_RETIRE_PER_CALL` 个(按 npcId 字典序挑)。
+ * **只处理带 `bornAtMs` 的行**(见 `retireReasonOf`):原居民没有出生记录,无论多老、多久没人搭话都不归档。
  * 每个人各自一个 `store.atomic`:遗赠 + `archiveNpc` 要么全成要么全不成,互不牵连。
  * 名下有未结托管 ⇒ `archiveNpc` 抛 `ESCROW_OUTSTANDING`,事务回滚(遗赠随之撤销),
  * 记入 `skipped` 且**不占名额**,免得一个卡住的 NPC 永远堵住队伍;任务撤单属于 Q 车道。
@@ -674,7 +667,7 @@ export function retireDue(
   const result: RetireResult = { retired: [], skipped: [] };
   for (const row of store.listNpcs(roomId, 'ADULT')) {
     if (result.retired.length >= MAX_RETIRE_PER_CALL) break;
-    const reason = retireReasonOf(row, port, nowMs);
+    const reason = retireReasonOf(row, nowMs);
     if (reason === null) continue;
     const epitaph = pickOne(EPITAPHS[reason], rng);
     const heirs = findHeirs(store, row);

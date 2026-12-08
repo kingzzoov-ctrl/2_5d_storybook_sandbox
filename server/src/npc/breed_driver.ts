@@ -3,7 +3,7 @@
  *
  * ## 一个周期做什么(顺序固定)
  * ```text
- *   advanceStages(孩子成年)→ retireDue(满龄 / 久无人理的退隐)→ 同住累积亲密度(α)
+ *   advanceStages(孩子成年)→ retireDue(满龄的孩子退隐)→ 同住累积亲密度(α)
  *   → 至多一次出生 → 刷新孩子名册(变了才回调)
  * ```
  *
@@ -15,7 +15,7 @@
  * ## 边界
  *  - 世界数据(房间格集、格内物品、居民视图、墙钟)全部经形参进来;本文件只依赖 `npc/` 内部,不碰 `sim/`(模块边界 244)。
  *  - 孩子**不进快脑**:内核 `load` 经 `listNpcs` 取人,孩子进去会被当巡逻居民满镇走;他们只进静态名册并站在床格上。
- *    所以 `residents()`(= 内核视图)里只有原居民,孩子的「互动墙钟」由 `noteEngage` 单独记。
+ *    所以 `residents()`(= 内核视图)里只有原居民。
  *  - `tick()` 永不外抛:调度者出错只进 `stats().lastError`,不许拖垮快脑那一帧。
  *
  * ## 调参常量(下面六个数没有出处,是本层的取值,改它们不动内核契约)
@@ -104,8 +104,6 @@ export interface BreedDriver {
   tick(): void;
   /** 立刻推一轮(判据与 `tick` 用);出错会外抛,由 `tick` 兜底。 */
   runCycle(nowMs: number): void;
-  /** 玩家搭话了某位居民:只有名册里的孩子才记互动墙钟(原居民不记 ⇒ 永不因久无人理退隐)。 */
-  noteEngage(npcId: string): void;
   /** 当前已交付的孩子名册(副本)。 */
   children(): BreedChild[];
   stats(): BreedDriverStats;
@@ -208,14 +206,7 @@ function bumpAffinity(store: LivingWorldStore, from: string, to: string): void {
 
 export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
   const { store, roomId, rng, options, residents } = deps;
-  /**
-   * 互动墙钟:只记名册里的孩子。进程内存。内核的空闲起点在没有互动记录时回退到出生时刻(`retireReasonOf`),
-   * 所以建好的那一刻先把在世的孩子都记作「刚互动过」(重启宽限):否则一次重启就会把出生已超过
-   * `RETIRE_IDLE_MS` 的孩子在第一个周期当场按 IDLE 退光。代价:每个 `RETIRE_IDLE_MS` 内重启一次就推迟一次 IDLE 退隐。
-   */
-  const engagedAt = new Map<string, number>();
   let delivered = listBredChildren(store, roomId);
-  for (const c of delivered) engagedAt.set(c.npcId, options.nowMs());
   let nextAt: number | null = null;
   const st: BreedDriverStats = { cycles: 0, births: 0, grown: 0, retired: 0, errors: 0, lastError: null };
 
@@ -253,7 +244,8 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
         const v = byId.get(id);
         return v !== undefined && (v.behavior === 'FLEE' || v.behavior === 'HUNT');
       },
-      lastPlayerInteractionMs: (id) => engagedAt.get(id) ?? null,
+      /* 内核已不读互动墙钟(「无人搭话即退隐」规则已删);`BedPortHooks` 仍要求这个口子,见 `BreedWorldPort` 的注释。 */
+      lastPlayerInteractionMs: () => null,
     };
 
     st.grown += advanceStages(store, roomId, nowMs).length;
@@ -283,9 +275,6 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
       }
     },
     runCycle,
-    noteEngage(npcId: string): void {
-      if (delivered.some((c) => c.npcId === npcId)) engagedAt.set(npcId, options.nowMs());
-    },
     children: () => delivered.map((c) => ({ npcId: c.npcId, name: c.name, home: { ...c.home } })),
     stats: () => ({ ...st }),
   };

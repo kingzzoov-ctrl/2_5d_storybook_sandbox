@@ -355,10 +355,8 @@ export function createNpcLive(
     },
     engage(npcId: string): boolean {
       /* 用本层自己数的钟:与 `tick` 喂给内核的是同一条时间线(不读墙上时钟,保持确定性)。
-         返回值只看内核;调度者另记「它认识的孩子」的互动墙钟(孩子不在内核里,内核对他们回 false)。 */
-      const hit = sim.engage(npcId, clockMs);
-      if (driver !== null) driver.noteEngage(npcId);
-      return hit;
+         返回值只看内核(孩子不在内核里,内核对他们回 false)。 */
+      return sim.engage(npcId, clockMs);
     },
     stateHash(): string {
       return sim.stateHash();

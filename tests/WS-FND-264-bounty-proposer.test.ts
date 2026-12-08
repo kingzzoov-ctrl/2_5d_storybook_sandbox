@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { ITEM_LIST, itemValue } from '../shared/constants/items.ts';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { createMemoryLivingWorldStore } from '../server/src/db/livingworld_memory_store.ts';
-import { RETIRE_IDLE_MS } from '../server/src/npc/npc_breed.ts';
+import { RETIRE_AGE_MS } from '../server/src/npc/npc_breed.ts';
 import type {
   ItemStack, LivingWorldStore, NpcRow, NpcStage, QuestRow, QuestStatus,
 } from '../server/src/npc/livingworld_types.ts';
@@ -170,8 +170,8 @@ test('FND264-8 确定性:同种子同结果,不同种子不全相同;代码里�
   }
 });
 
-test('FND264-9 有效期必须远短于居民的退隐判据,否则有未结托管的居民会被无限期挡在退隐之外', () => {
-  ok(BOUNTY_TTL_MS * 4 <= RETIRE_IDLE_MS, `TTL ${BOUNTY_TTL_MS} 的 4 倍超过 RETIRE_IDLE_MS ${RETIRE_IDLE_MS}`);
+test('FND264-9 有效期必须远短于居民剩下的唯一退隐线(高龄 RETIRE_AGE_MS),否则有未结托管的居民会被无限期挡在退隐之外', () => {
+  ok(BOUNTY_TTL_MS * 4 <= RETIRE_AGE_MS, `TTL ${BOUNTY_TTL_MS} 的 4 倍超过 RETIRE_AGE_MS ${RETIRE_AGE_MS}`);
 });
 
 test('FND264-10 多种子扫描:每一张发布出去的单都不动自留量、托管等于报酬、报酬估值不超过难度', () => {

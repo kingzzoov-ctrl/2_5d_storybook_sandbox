@@ -17,8 +17,8 @@
  *  - 报酬先定、目标后配:先定报酬,再把目标件数配到「难度 ≥ 报酬估值」,让「报酬 ≤ 难度」恒成立,
  *    被内核拒绝的概率很低;越级(发布者阶位够不到、玩家阶位够不到)由本文件自己筛,
  *    被筛掉的候选不会走到 `postQuest`,内核的校验只作兜底。
- *  - 有效期 `BOUNTY_TTL_MS` 必须远短于居民的退隐判据(`RETIRE_IDLE_MS`):有未结托管的居民会被挡在
- *    退隐之外,悬赏要是活得比判据还久,居民就被无限期挡住。判据见测试 264-9。
+ *  - 有效期 `BOUNTY_TTL_MS` 必须有限且远短于居民的高龄退隐线(`RETIRE_AGE_MS`):有未结托管的居民会被挡在
+ *    退隐之外(`ESCROW_OUTSTANDING`),悬赏要是活得比退隐线还久,居民就被无限期挡住。判据见测试 264-9。
  *
  * 数值(`BOUNTY_TTL_MS` 等)是设计取值,不是源码里别处的常量。
  *
@@ -35,7 +35,7 @@ import {
   playerRewardCap, playerTierCap, tierOfValue,
 } from './valuation.ts';
 
-/** 悬赏有效期:40 分钟(2 个游戏日)。必须远短于 `RETIRE_IDLE_MS`,见文件头。 */
+/** 悬赏有效期:40 分钟(2 个游戏日)。必须远短于 `RETIRE_AGE_MS`,见文件头。 */
 export const BOUNTY_TTL_MS = 2_400_000;
 /** 全房两次发布之间的最短间隔。 */
 export const MIN_POST_GAP_MS = 120_000;

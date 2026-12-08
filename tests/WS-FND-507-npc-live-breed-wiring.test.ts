@@ -6,7 +6,7 @@
  *   createNpcLive(world, defs, room, seed, persistentStore?, breed?)
  *     · 只有「持久库 + breed」两者齐备才建调度者;缺省(不传 breed)与步 1 之后逐位相同,breedStats() === null
  *     · 调度者拿未过滤的居民库(看得到孩子),内核仍只看名册里的人:孩子不进快脑、不会被当巡逻居民满镇走
- *     · engage:返回值只看内核;调度者只记「它认识的孩子」的互动墙钟(原居民没有出生记录,永不因久无人理退隐)
+ *     · engage:返回值只看内核;调度者不记任何互动(「无人搭话即退隐」规则已删),搭话与否都不影响退隐
  *     · 调度者出错不冻快脑;居民库处在故障态时不驱动调度者(它和内核写的是同一个库)
  * ```
  *
@@ -16,8 +16,8 @@
  *   3  持久库 + breed ⇒ 调度者在位:起始 cycles = 0、errors = 0
  *   4  无房子的世界里带 breed 与不带逐位相同(stateHash / 位置哈希 / persists),且调度者真的跑了 ≥ 10 周期
  *   5  孩子不进快脑:不在 positions()、不在 livingStore().listNpcs()、flush() 后行里没有 state.brain、床位原样
- *   6  engage:孩子返回 false、居民返回 true;搭过话的孩子留下,没搭话的孩子满 RETIRE_IDLE_MS 退隐;
- *      原居民一个不退;退隐后名册回调只剩留下的孩子
+ *   6  engage:孩子返回 false、居民返回 true;搭没搭话的孩子都越过旧「无人搭话」线(14 游戏日)仍在,满 RETIRE_AGE_MS 才一起退隐;
+ *      原居民一个不退;退隐后名册回调为空
  *   7  调度者抛错不冻快脑:storeHealth().failing === false、errors ≥ 1、内核照常推进
  *   8  居民库故障态时不驱动调度者(周期数不涨),库恢复后接着跑
  *
@@ -35,7 +35,7 @@ import type { NpcLive, NpcLiveWorld } from '../server/src/npc/npc_live.ts';
 import type { NpcDef } from '../server/src/npc/defs.ts';
 import type { BreedDriverOptions } from '../server/src/npc/breed_driver.ts';
 import type { LivingWorldStore, NpcRow } from '../server/src/npc/livingworld_types.ts';
-import { GAME_DAY_MS, RETIRE_IDLE_MS, readBreedState, withBreedState } from '../server/src/npc/npc_breed.ts';
+import { GAME_DAY_MS, RETIRE_AGE_MS, readBreedState, withBreedState } from '../server/src/npc/npc_breed.ts';
 
 /* 动态引入并兜底「模块不存在」:改前代码没有这个文件,要红在具名断言上,而不是整进程崩(照 WS-FND-311)。 */
 const drvMod = await import('../server/src/npc/breed_driver.ts').then((m) => m, () => null);
@@ -188,26 +188,38 @@ test('FND507-5 孩子不进快脑:不在 positions()、不在名册视图、flus
   eq(row?.stage, 'CHILD', '30 分钟远不到成长期,仍是孩子');
 });
 
-/* ---------- 6 engage 与互动墙钟 ---------- */
+/* ---------- 6 engage 不影响退隐 ---------- */
 
-test('FND507-6 engage:孩子 false、居民 true;搭过话的孩子留下,没搭话的满 RETIRE_IDLE_MS 退隐,居民不退', () => {
+test('FND507-6 engage:孩子 false、居民 true;engage 不影响退隐 —— 搭没搭话的孩子都留到满龄才一起退,居民一个不退', () => {
   const base = createMemoryLivingWorldStore();
   seedKid(base, 'npc_kid_1', T0, 'bed@6,6#0');
   seedKid(base, 'npc_kid_2', T0, 'bed@8,6#0');
   const r = mk({ store: base, breed: true });
   const iv = IV();
   r.beat(2, iv);
-  r.clock.t = T0 + RETIRE_IDLE_MS - 10 * iv;
+  /* 旧「无人搭话」线 = 14 个游戏日:在线前 10 拍搭 kid_1 与居民各一次,再走到线上。 */
+  const oldIdleLine = T0 + 14 * GAME_DAY_MS;
+  r.clock.t = oldIdleLine - 10 * iv;
   eq(r.live.engage('npc_kid_1'), false, '孩子不在内核里:返回值只看内核');
   eq(r.live.engage('npc_w_a'), true, '居民:内核认,返回 true');
   r.beat(1, 10 * iv);
-  eq(r.clock.t, T0 + RETIRE_IDLE_MS, '时钟恰在 kid_2 的退隐线上');
-  eq(base.getNpc('npc_kid_2'), null, '没搭话的孩子:满 RETIRE_IDLE_MS 退隐(行已归档)');
-  ok(base.getGenealogy('npc_kid_2') !== null, '族谱里留了档');
-  eq(base.getNpc('npc_kid_1')?.stage, 'ADULT', '搭过话的孩子留下,且已长成');
+  eq(r.clock.t, oldIdleLine, '时钟恰在旧「无人搭话」退隐线上');
+  for (const id of ['npc_kid_1', 'npc_kid_2']) eq(base.getNpc(id)?.stage, 'ADULT', `${id}:过了旧线仍在(没搭话的也不退),且已长成`);
+  eq(r.rosters.length, 0, '没有任何退隐 ⇒ 名册不回调');
+
+  /* 满龄:两个孩子一起按 AGE 退隐;差一拍仍在。 */
+  r.clock.t = T0 + RETIRE_AGE_MS - 2 * iv;
+  r.beat(1, iv);
+  for (const id of ['npc_kid_1', 'npc_kid_2']) eq(base.getNpc(id)?.stage, 'ADULT', `${id}:满龄前一拍仍在`);
+  r.beat(1, iv);
+  eq(r.clock.t, T0 + RETIRE_AGE_MS, '时钟恰在满龄线上');
+  for (const id of ['npc_kid_1', 'npc_kid_2']) {
+    eq(base.getNpc(id), null, `${id}:满 RETIRE_AGE_MS 退隐(行已归档)`);
+    ok(base.getGenealogy(id) !== null, `${id}:族谱里留了档`);
+  }
   for (const d of DEFS) eq(base.getNpc(d.id)?.stage, 'ADULT', `${d.id} 原居民一个不退`);
   eq(r.rosters.length, 1, '名册只回调一次(退隐那一刻)');
-  eq((r.rosters[0] as { npcId: string }[]).map((c) => c.npcId), ['npc_kid_1'], '回调的名册只剩留下的孩子');
+  eq(r.rosters[0], [], '回调的名册为空');
 });
 
 /* ---------- 7 调度者抛错不冻快脑 ---------- */

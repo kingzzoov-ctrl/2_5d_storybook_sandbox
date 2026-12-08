@@ -3,7 +3,7 @@
  *
  * 守的是「退隐不能弄丢物资、不能留下半截状态」:
  *  - CHILD 满成长期才转 ADULT(差 1 毫秒不转),一批转换同一个事务;
- *  - 退隐的年龄 / 空闲门槛各有差 1 毫秒的反例,每次最多退隐 `MAX_RETIRE_PER_CALL` 个;
+ *  - 退隐只认年龄(满 `RETIRE_AGE_MS`,差 1 毫秒有反例),互动记录对结果没有任何影响;每次最多退隐 `MAX_RETIRE_PER_CALL` 个;
  *  - 遗赠 = 先减后加:继承人顺序(在世成年子女 → 在世双亲或兄弟姐妹 → 房间遗产池),
  *    余数给字典序最前者;任何一步抛错 ⇒ 整体回滚且床位不放;
  *  - 托管未结 ⇒ 跳过且不占名额;退隐释放人口名额与床位;
@@ -19,7 +19,7 @@ import { LIVING_NPC_MAX_ACTIVE } from '../server/src/npc/livingworld_limits.ts';
 import type { LivingWorldStore, NpcRow } from '../server/src/npc/livingworld_types.ts';
 import {
   BREED_COOLDOWN_MS, BREED_FOOD_COST, BREED_MIN_AFFINITY, CHILD_GROWTH_MS, GAME_DAY_MS, MAX_RETIRE_PER_CALL,
-  RETIRE_AGE_MS, RETIRE_IDLE_MS,
+  RETIRE_AGE_MS,
   activePopulation, advanceStages, estateHolderId, isFoodItem, readBreedState, retireDue, tryBreed,
   type BedRef, type BreedRejectReason, type BreedWorldPort, type RetireReason, type RetireResult,
 } from '../server/src/npc/npc_breed.ts';
@@ -226,7 +226,7 @@ test('FND213-3 门槛·年龄:满 RETIRE_AGE_MS 退隐(原因 AGE),差 1 毫秒�
     const store = createMemoryLivingWorldStore();
     const world = new FakeWorld(2);
     store.upsertNpc(mkNpc('npc_old', { state: { breed: { bornAtMs: NOW - age } } }));
-    world.interaction.set('npc_old', NOW); /* 刚被玩家互动过 ⇒ 空闲门槛不会抢先,这里只测年龄 */
+    world.interaction.set('npc_old', 0); /* 互动记录是「再旧不过」的 0:互动已不参与退隐判定,这里只测年龄 */
     const r = retireDue(store, world, ROOM, NOW, mulberry32(1));
     if (due) {
       eq(retiredIds(r), ['npc_old'], `年龄 ${age} 应退隐`);
@@ -246,36 +246,35 @@ test('FND213-3 门槛·年龄:满 RETIRE_AGE_MS 退隐(原因 AGE),差 1 毫秒�
   eq(retireDue(store, world, ROOM, NOW + 5000 * GAME_DAY_MS, mulberry32(1)), { retired: [], skipped: [] }, '无 bornAtMs 不按年龄退');
 });
 
-test('FND213-4 门槛·空闲:距上次玩家互动满 RETIRE_IDLE_MS 退隐(原因 IDLE),差 1 毫秒不退;从未互动以出生时刻起算', () => {
-  eq(RETIRE_IDLE_MS, 14 * GAME_DAY_MS, '空闲门槛 = 游戏内 14 天');
-  const young = (id: string): NpcRow => mkNpc(id, { state: { breed: { bornAtMs: NOW - 2 * GAME_DAY_MS } } });
-  for (const [idle, due] of [[RETIRE_IDLE_MS - 1, false], [RETIRE_IDLE_MS, true]] as const) {
-    const store = createMemoryLivingWorldStore();
-    const world = new FakeWorld(2);
-    store.upsertNpc(young('npc_x'));
-    world.interaction.set('npc_x', NOW - idle);
-    const r = retireDue(store, world, ROOM, NOW, mulberry32(1));
-    if (due) {
-      eq(retiredIds(r), ['npc_x'], '空闲满门槛应退隐');
-      eq(r.retired[0].reason, 'IDLE', '原因是 IDLE');
-    } else {
-      eq(r, { retired: [], skipped: [] }, '空闲差 1 毫秒不退');
+test('FND213-4 门槛·互动无关:没有「无人搭话即退隐」规则 —— 互动记录再旧、从未互动、刚互动过,孩子都只在满 RETIRE_AGE_MS 才退(原因 AGE)', () => {
+  /* 旧规则的空闲线是 14 个游戏日;下面的出生年龄跨过它,并停在满龄前 1 毫秒。 */
+  const OLD_IDLE_LINE_MS = 14 * GAME_DAY_MS;
+  const regimes: ReadonlyArray<{ name: string; interaction: number | undefined }> = [
+    { name: '从未互动', interaction: undefined },
+    { name: '互动记录是 0(再旧不过)', interaction: 0 },
+    { name: '刚互动过', interaction: NOW },
+  ];
+  const ages = [2 * GAME_DAY_MS, OLD_IDLE_LINE_MS - 1, OLD_IDLE_LINE_MS, OLD_IDLE_LINE_MS + 1, RETIRE_AGE_MS - 1, RETIRE_AGE_MS];
+  for (const age of ages) {
+    for (const g of regimes) {
+      const store = createMemoryLivingWorldStore();
+      const world = new FakeWorld(2);
+      store.upsertNpc(mkNpc('npc_x', { state: { breed: { bornAtMs: NOW - age } } }));
+      if (g.interaction !== undefined) world.interaction.set('npc_x', g.interaction);
+      const r = retireDue(store, world, ROOM, NOW, mulberry32(1));
+      if (age >= RETIRE_AGE_MS) {
+        eq(retiredIds(r), ['npc_x'], `出生 ${age} 毫秒前、${g.name}:满龄退隐`);
+        eq(r.retired[0].reason, 'AGE', `${g.name}:原因是 AGE`);
+      } else {
+        eq(r, { retired: [], skipped: [] }, `出生 ${age} 毫秒前、${g.name}:未满龄不退`);
+      }
     }
   }
-  /* 从未被互动:以出生时刻起算(年龄 < RETIRE_AGE_MS,所以原因只能是 IDLE) */
-  for (const [age, due] of [[RETIRE_IDLE_MS - 1, false], [RETIRE_IDLE_MS, true]] as const) {
-    const store = createMemoryLivingWorldStore();
-    const world = new FakeWorld(2);
-    store.upsertNpc(mkNpc('npc_y', { state: { breed: { bornAtMs: NOW - age } } }));
-    const r = retireDue(store, world, ROOM, NOW, mulberry32(1));
-    eq(retiredIds(r), due ? ['npc_y'] : [], `从未互动、出生 ${age} 毫秒前:${due ? '退隐' : '不退'}`);
-    if (due) eq(r.retired[0].reason, 'IDLE', '从未互动的退隐原因是 IDLE');
-  }
-  /* 没有 bornAtMs 也从没互动过:没有起点,不退 —— 服务器刚启动时所有人都\"从未互动\",按 0 起算会一夜退光 */
+  /* 没有 bornAtMs:没有起点,不退,与互动记录无关(内核契约另在 WS-FND-580 直接钉在 retireDue 上) */
   {
     const store = createMemoryLivingWorldStore();
     store.upsertNpc(mkNpc('npc_z'));
-    eq(retireDue(store, new FakeWorld(1), ROOM, NOW + 9999 * GAME_DAY_MS, mulberry32(1)), { retired: [], skipped: [] }, '没有起点不退');
+    eq(retireDue(store, new FakeWorld(1), ROOM, NOW + 9999 * GAME_DAY_MS, mulberry32(1)), { retired: [], skipped: [] }, '没有 bornAtMs 不退');
   }
   /* 只有 ADULT 才会退隐:CHILD / RETIRED 即使互动记录再旧也不碰 */
   {
@@ -542,7 +541,7 @@ test('FND213-13 退隐释放名额与床位:满额时繁衍被拒,退隐一个�
   const world = new FakeWorld(2);
   seedCouple(store);
   fillTo(store, cap);
-  /* 路人甲 npc_f000 住在 bed_000,年龄到期;双亲与其余路人没有出生时间也没有互动记录 ⇒ 不会被退 */
+  /* 路人甲 npc_f000 住在 bed_000,年龄到期;双亲与其余路人没有出生时间 ⇒ 不会被退 */
   world.reserveBed({ homeRoomId: 'house_0', bedKey: 'bed_000' });
   const oldF = store.getNpc('npc_f000');
   if (oldF === null) throw new Error('前置:npc_f000 应存在');
@@ -603,7 +602,7 @@ interface MixedStats {
   maxActive: number;
 }
 
-/** 一步 = 半个游戏日;400 步 = 200 个游戏日(冷却 7 天、成长 3 天、年龄退隐 30 天、空闲退隐 14 天都会走到)。 */
+/** 一步 = 半个游戏日;400 步 = 200 个游戏日(冷却 7 天、成长 3 天、年龄退隐 30 天都会走到)。 */
 const MIXED_STEP_MS = GAME_DAY_MS / 2;
 const MIXED_STEPS = 400;
 const FOOD_POOL = [121, 122, 123, 601];
@@ -628,7 +627,7 @@ function runMixed(seed: number): MixedStats {
   const brains = new Map<string, unknown>();
   const lastBirthAt = new Map<string, number>();
   const stats: MixedStats = {
-    hash: '', births: 0, grown: 0, retiredBy: { AGE: 0, IDLE: 0 }, toEstate: 0, toHeirs: 0,
+    hash: '', births: 0, grown: 0, retiredBy: { AGE: 0 }, toEstate: 0, toHeirs: 0,
     escrowSkips: 0, rejects: {}, maxActive: 0,
   };
   const credit = (holder: string, itemId: number, n: number): void => {
@@ -638,6 +637,11 @@ function runMixed(seed: number): MixedStats {
   const toggle = (s: Set<string>, id: string): void => { if (!s.delete(id)) s.add(id); };
 
   const ROSTER = 16;
+  /* 无亲孤老:带出生记录、已满龄、没有在世的子女 / 双亲 / 兄弟姐妹。「无人搭话」规则与原居民退隐删除之后,
+     孩子的双亲(原居民)永远在世,混合序列里再没有任何一行会走到「遗赠进遗产池」;补这两位是为了让这条分支仍被走到
+     (人为条件,见 lifea_findings.md),`agg.estate >= 1` 的断言一个字没放宽。 */
+  const ORPHANS = 2;
+  const orphanId = (i: number): string => `npc_o${String(i).padStart(2, '0')}`;
   const rosterId = (i: number): string => `npc_r${String(i).padStart(2, '0')}`;
   for (let i = 0; i < ROSTER; i++) {
     const brain = { init: rosterId(i), n: 0 };
@@ -645,6 +649,11 @@ function runMixed(seed: number): MixedStats {
     brains.set(rosterId(i), brain);
     credit(rosterId(i), FOOD_POOL[i % FOOD_POOL.length], 3);
     credit(rosterId(i), LOG, 2);
+  }
+  for (let i = 0; i < ORPHANS; i++) {
+    store.upsertNpc(mkNpc(orphanId(i), { state: { breed: { bornAtMs: NOW - RETIRE_AGE_MS } } }));
+    credit(orphanId(i), FOOD_POOL[i % FOOD_POOL.length], 2);
+    credit(orphanId(i), LOG, 1);
   }
   for (let i = 0; i < ROSTER; i += 2) {
     relate(store, rosterId(i), rosterId(i + 1), 90);
@@ -666,6 +675,7 @@ function runMixed(seed: number): MixedStats {
     if (adults.length > 0 && rng() < 0.2) credit(adults[rand(adults.length)].npcId, LOG, 1 + rand(3));
     for (const r of living) {
       const popular = r.npcId.charCodeAt(r.npcId.length - 1) % 3 === 0;
+      /* 互动记录照旧随机写:退隐已不看它,写它是为了证明它不改变结果。整段序列因「无人搭话」退隐消失,本就与改前不同,不求与改前逐位对齐。 */
       if (rng() < (popular ? 0.35 : 0.04)) world.interaction.set(r.npcId, nowMs);
     }
     if (adults.length >= 2 && rng() < 0.25) {
@@ -725,6 +735,10 @@ function runMixed(seed: number): MixedStats {
     stats.grown += advanceStages(store, ROOM, nowMs).length;
     const rr = retireDue(store, world, ROOM, nowMs, rng);
     for (const x of rr.retired) {
+      /* 退隐的只能是「带出生记录且已满龄」的行:没有出生记录的原居民、没满龄的孩子都不许进来(「无人搭话」规则已删)。 */
+      const was = living.find((r) => r.npcId === x.npcId);
+      const bornAt = was === undefined ? undefined : readBreedState(was.state).bornAtMs;
+      ok(bornAt !== undefined && nowMs - bornAt >= RETIRE_AGE_MS, `${where}:${x.npcId} 退隐时必须带出生记录且已满 RETIRE_AGE_MS`);
       stats.retiredBy[x.reason]++;
       if (x.toEstate) stats.toEstate++;
       else stats.toHeirs++;
@@ -765,7 +779,7 @@ function runMixed(seed: number): MixedStats {
     const active = activePopulation(store, ROOM);
     ok(active <= LIVING_NPC_MAX_ACTIVE, `${where}:活跃人口 ${active} 超过硬帽 ${LIVING_NPC_MAX_ACTIVE}`);
     stats.maxActive = Math.max(stats.maxActive, active);
-    eq(nowLiving.length + archived.length, ROSTER + stats.births, `${where}:在世 + 已归档 = 初始 + 累计出生`);
+    eq(nowLiving.length + archived.length, ROSTER + ORPHANS + stats.births, `${where}:在世 + 已归档 = 初始 + 累计出生`);
     eq(new Set([...nowLiving.map((n) => n.npcId), ...archived.map((g) => g.npcId)]).size, nowLiving.length + archived.length,
       `${where}:id 不许复用,在世与已归档也不许重叠`);
     const bedKeys = nowLiving.map((r) => readBreedState(r.state).bed?.bedKey).filter((k): k is string => k !== undefined);
@@ -780,15 +794,14 @@ function runMixed(seed: number): MixedStats {
 }
 
 test('FND213-14 守恒性质:固定种子跑 200 个游戏日的繁衍 / 成长 / 退隐混合序列,每一步独立对账', () => {
-  const agg = { births: 0, grown: 0, age: 0, idle: 0, estate: 0, heirs: 0, escrow: 0, full: 0, kin: 0, cooldown: 0, maxActive: 0 };
+  const agg = { births: 0, grown: 0, age: 0, estate: 0, heirs: 0, escrow: 0, full: 0, kin: 0, cooldown: 0, maxActive: 0 };
   for (const seed of [11, 22, 33]) {
     const s = runMixed(seed);
-    console.log(`  [WS-FND-213] seed ${seed}:出生 ${s.births} 成年 ${s.grown} 退隐 AGE ${s.retiredBy.AGE}/IDLE ${s.retiredBy.IDLE}`
+    console.log(`  [WS-FND-213] seed ${seed}:出生 ${s.births} 成年 ${s.grown} 退隐 AGE ${s.retiredBy.AGE}`
       + ` 进遗产池 ${s.toEstate} 有继承人 ${s.toHeirs} 托管跳过 ${s.escrowSkips} 峰值活跃 ${s.maxActive} 拒绝 ${JSON.stringify(s.rejects)}`);
     agg.births += s.births;
     agg.grown += s.grown;
     agg.age += s.retiredBy.AGE;
-    agg.idle += s.retiredBy.IDLE;
     agg.estate += s.toEstate;
     agg.heirs += s.toHeirs;
     agg.escrow += s.escrowSkips;
@@ -801,7 +814,6 @@ test('FND213-14 守恒性质:固定种子跑 200 个游戏日的繁衍 / 成长 
   ok(agg.births >= 1, `应有出生:${agg.births}`);
   ok(agg.grown >= 1, `应有孩童成年:${agg.grown}`);
   ok(agg.age >= 1, `应有按年龄退隐:${agg.age}`);
-  ok(agg.idle >= 1, `应有按空闲退隐:${agg.idle}`);
   ok(agg.estate >= 1, `应有遗赠进遗产池:${agg.estate}`);
   ok(agg.heirs >= 1, `应有遗赠给继承人:${agg.heirs}`);
   ok(agg.escrow >= 1, `应有因托管被跳过:${agg.escrow}`);

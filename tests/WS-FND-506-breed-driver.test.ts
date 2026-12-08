@@ -235,17 +235,13 @@ test('FND506-6 床位绑定:孩子占字典序第一张空床;占用从库里现
   r.cycles(cyclesToGate());
   const bedsOf = (): string[] => bred(r.store).map((c) => readBreedState(c.state).bed?.bedKey ?? '?');
   eq(readBreedState(bred(r.store)[0]!.state).bed, { homeRoomId: HOUSE_ID, bedKey: 'bed@6,6#0' }, '第一个孩子:第一张床');
-  /* 内核的 IDLE 规则(npc_breed.ts retireReasonOf):有出生时刻的孩子满 RETIRE_IDLE_MS 无人搭话就退隐、床位放回。
-     本条只看床位绑定,所以每轮出生前先把时钟拨到该轮时刻、搭话所有在世的孩子;退隐放床另在 509 单独钉。 */
-  const engageKids = (at: number): void => {
-    r.clock.t = at;
-    for (const c of r.driver.children()) r.driver.noteEngage(c.npcId);
-  };
+  /* 本条只看床位绑定:每轮出生前把时钟拨到该轮时刻。到最后一次(第四次)尝试时,最老的孩子也才 21 个游戏日(3 个冷却期),
+     远不到 RETIRE_AGE_MS(30 个游戏日),不会有退隐;退隐放床另在 509 单独钉。 */
   for (let round = 2; round <= 3; round += 1) {
     r.store.adjustNpcItem('npc_a', BERRY, BREED_FOOD_COST);
     const last = Math.max(...bred(r.store).map((c) => readBreedState(c.state).bornAtMs ?? 0));
     const at = last + BREED_COOLDOWN_MS;
-    engageKids(at);
+    r.clock.t = at;
     r.driver.runCycle(at);
   }
   eq(bedsOf(), ['bed@6,6#0', 'bed@8,6#0', 'bed@8,6#1'], '三个孩子依次占三张床(成年了的前一个孩子仍占着床)');
