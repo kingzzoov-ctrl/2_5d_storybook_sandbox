@@ -3,9 +3,15 @@
  *
  * ## 一个周期做什么(顺序固定)
  * ```text
- *   advanceStages(孩子成年)→ retireDue(满龄的孩子退隐)→ 同住累积亲密度(α)
- *   → 至多一次出生 → 刷新孩子名册(变了才回调)
+ *   advanceStages(孩子成年)→ 生命周期一拍(席位补初值、至多更替一位到寿的席位;`npc_life.ts`)
+ *   → retireDue(满龄的孩子退隐)→ 同住累积亲密度(α)
+ *   → 至多一次出生(候补孩子池已满则不生)→ 刷新孩子名册(变了才回调)
  * ```
+ *
+ * ## 候补孩子池
+ * 在世的繁衍孩子(CHILD + ADULT)达到 `LIVING_HEIR_POOL_TARGET` 就不再出生:稳态人口 = 席位数 + 池目标,
+ * 恒低于人口硬帽,`POPULATION_FULL`(闸 1)只当最后一道保险丝。判定放在驱动层,不在 `tryBreed` 里加第 8 道闸
+ * (`BREED_GATE_OF` 的闸序号被 WS-FND-212 钉着)。
  *
  * ## 亲密度只来自「同住」
  * 成年居民的家点离某间**含床**的闭合房间不超过 `HOUSING_RADIUS_CELLS` 格,就算住在那一间(取最近的一间);
@@ -27,8 +33,10 @@ import type { BedCell, BedSpot } from './bed_scan.ts';
 import { createBedPort } from './bed_port.ts';
 import type { BedPortHooks } from './bed_port.ts';
 import type { NpcDef } from './defs.ts';
+import { LIVING_HEIR_POOL_TARGET } from './livingworld_limits.ts';
 import type { LivingWorldStore } from './livingworld_types.ts';
 import { advanceStages, readBreedState, retireDue, tryBreed } from './npc_breed.ts';
+import { heirPoolSize, lifeBeat } from './npc_life.ts';
 import type { NpcAgentView } from './npc_sim.ts';
 
 /** 调度间隔(墙钟毫秒)。定时钟的测试永不到点。 */
@@ -95,6 +103,8 @@ export interface BreedDriverStats {
   births: number;
   grown: number;
   retired: number;
+  /** 席位更替次数(`npc_life.ts`:到寿的席位换在位者)。 */
+  successions: number;
   errors: number;
   lastError: string | null;
 }
@@ -208,7 +218,7 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
   const { store, roomId, rng, options, residents } = deps;
   let delivered = listBredChildren(store, roomId);
   let nextAt: number | null = null;
-  const st: BreedDriverStats = { cycles: 0, births: 0, grown: 0, retired: 0, errors: 0, lastError: null };
+  const st: BreedDriverStats = { cycles: 0, births: 0, grown: 0, retired: 0, successions: 0, errors: 0, lastError: null };
 
   function syncRoster(): void {
     const next = listBredChildren(store, roomId);
@@ -217,8 +227,9 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
     delivered = next;
   }
 
-  /** 至多一次出生:按(民居 id、npcId)字典序逐对试,被闸挡下的试探无副作用;人口满直接收手。 */
+  /** 至多一次出生:按(民居 id、npcId)字典序逐对试,被闸挡下的试探无副作用;人口满直接收手;候补孩子池已满则不试。 */
   function tryOneBirth(nowMs: number, groups: readonly Housing[], hooks: BedPortHooks): void {
+    if (heirPoolSize(store, roomId) >= LIVING_HEIR_POOL_TARGET) return;
     const occupied = occupiedBeds(store, roomId);
     for (const g of groups) {
       const port = createBedPort(roomId, g.house.spots, occupied, hooks);
@@ -249,6 +260,7 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
     };
 
     st.grown += advanceStages(store, roomId, nowMs).length;
+    if (lifeBeat(store, roomId, nowMs).succession !== null) st.successions += 1;
     st.retired += retireDue(store, createBedPort(roomId, [], new Set(), hooks), roomId, nowMs, rng).retired.length;
 
     const groups = housingGroups(bedHouses(options), residents());

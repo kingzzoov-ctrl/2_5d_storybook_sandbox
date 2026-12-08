@@ -14,3 +14,11 @@ export const LIVING_NPC_FAR_DISTANCE = 48;
 
 /** 摘要模拟的频率(Hz)。 */
 export const LIVING_NPC_FAR_RATE_HZ = 1;
+
+/**
+ * 候补孩子池目标:在世的繁衍孩子(CHILD + ADULT,不含席位居民)达到这个数就不再出生。
+ * 稳态人口 = 席位数 + 它(19 + 3 = 22),恒低于 `LIVING_NPC_MAX_ACTIVE`,所以硬帽在稳态下不会触发,只当最后一道保险丝。
+ * 取值依据是设计稿第 58 节的模型读数:3 在「孩子少占名额」与「几乎不必用学徒接位」之间取中。
+ * 占位,待用户裁:用户第六批裁决只定了寿命基准与墙钟,没有定这个数。
+ */
+export const LIVING_HEIR_POOL_TARGET = 3;

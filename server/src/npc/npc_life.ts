@@ -1,0 +1,281 @@
+/**
+ * 居民生命周期内核(LIFE-B):寿数、暮年标志、席位更替事务、继任者选择与学徒生成。
+ *
+ * ## 模型:席位 + 在位者
+ * 19 位 OVERWORLD 居民是 19 个**席位**:行(npcId、名字、库存、关系、托管、差事进度、`state.brain`)永不归档,
+ * 到寿时换的是「在位者」——`state.life.generation + 1`,等级 / 性格 / 双亲 / 基因换成继任者的。
+ * 所以没有遗赠、没有托管转移,也没有 `ESCROW_OUTSTANDING` 否决席位;被卡住的只可能是继任的孩子(见下)。
+ * 席位 = 「ADULT 且没有 `state.breed.bornAtMs`」的行,与 `retireReasonOf` 的「无出生记录不退隐」同口径;
+ * 繁衍出的孩子(带 `bornAtMs`)不在这里,他们仍走 `npc_breed.retireDue`。
+ *
+ * ## 史册落在哪里(玩家屏幕上看不到,N1 静默)
+ *  - `state.life = { generation, bornAtMs, spanMs }`:当前在位者的代数、出生时刻与寿数(席位行里,不升 `$v`、不改 DDL;
+ *    旧代码读到不认识的键当缺失,回滚无残留);
+ *  - `world_chronicle` 一行:每次更替的一句话(生产里 `appendChronicle` 此前零调用方,这是它的第一个写入者);
+ *  - `npc_genealogy`:被继任的孩子的归档行,epitaph 写「接过了 X 的位置」。
+ *
+ * ## 时间与确定性
+ * 年龄只按调用方注入的墙钟 `nowMs` 计(与 `bornAtMs`、`CHILD_GROWTH_MS` 同口径,关服期间也在变老);
+ * 本文件不读 `Date.now()`、不用 `Math.random()`,**也不取 `rng`**:寿数、继任者、学徒、史册事件 id 全由 sha256 得出,
+ * 所以同输入逐字节同结果,事务失败重试不会挪动调用方那条随机流的位置。
+ *
+ * ## 边界
+ * 只 import `node:crypto` 与 `npc/` 内部(`npc_breed.ts`、类型);**不 import `npc_sim.ts`**(`docs/MODULES.md` 的 `db ↔ npc` 边不变)。
+ * 每个周期至多一次席位更替:长时间停服后重启,多位席位同时到寿也会按「到点最早的先换」每周期一位摊开,不会同屏集体换人。
+ */
+
+import { createHash } from 'node:crypto';
+import { BREED_TRAIT_POOL, GAME_DAY_MS, readBreedState, withBreedState } from './npc_breed.ts';
+import type { BreedGenes } from './npc_breed.ts';
+import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
+
+/** 席位寿命基准:960 游戏日(现实约 320 小时);用户 12-07 第六批裁决(没选推荐的 480)。 */
+export const LIFE_SPAN_BASE_MS = 960 * GAME_DAY_MS;
+
+/** 个人寿数 = 基准 × (下限系数 + 跨度系数 × u),u ∈ [0,1) 由哈希给出;所以寿数落在基准的 0.7 ~ 1.3 倍。 */
+export const LIFE_SPAN_MIN_FACTOR = 0.7;
+export const LIFE_SPAN_SPREAD_FACTOR = 0.6;
+
+/** 年龄 / 寿数 ≥ 这个比例算「暮年」。只派生一个标志,不新增阶段值(回滚后旧代码的 `stage === 'ADULT'` 过滤才不会漏人)。 */
+export const LIFE_ELDER_RATIO = 0.85;
+
+/**
+ * 旧档补初值时把年龄错开:补出来的年龄 = 这个比例 × u2 × 寿数,即 0 ~ 0.6 个寿命,
+ * 19 位席位不会在同一天到寿;且恒低于暮年线,升级当天不会有人立刻更替。
+ */
+export const LIFE_BACKFILL_MAX_AGE_RATIO = 0.6;
+
+/** 继任等级 = 前任等级 × 这个系数向下取整,且不低于继任孩子的等级,至少 1(调参项,占位)。 */
+export const LIFE_HEIR_LEVEL_KEEP = 0.7;
+
+/** 史册行的 `era`(表里没有别的写入者,没有既有取值可沿用)。 */
+export const LIFE_CHRONICLE_ERA = 'LIFE';
+
+/** `state.life`:当前在位者。 */
+export interface LifeState {
+  /** 第几任在位者;旧档补初值得 0,每次更替 +1。 */
+  generation: number;
+  /** 在位者的出生(上任)墙钟毫秒。 */
+  bornAtMs: number;
+  /** 这位在位者的寿数(毫秒),写进库后固定,不随常量调参漂移。 */
+  spanMs: number;
+}
+
+export interface SuccessionRecord {
+  seatId: string;
+  /** 更替后的代数。 */
+  generation: number;
+  /** 继任的孩子;由学徒接任则为 null。 */
+  heirId: string | null;
+}
+
+export interface LifeBeatResult {
+  /** 本拍补了初值的席位 id(升序)。 */
+  backfilled: string[];
+  /** 本拍的席位更替(至多一次)。 */
+  succession: SuccessionRecord | null;
+}
+
+/* ═════════════════════ 纯函数:哈希、寿数、年龄 ═════════════════════ */
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** sha256 的前两个 32 位无符号整数,各映射到 [0,1);两段互不相关。 */
+function unitPair(text: string): [number, number] {
+  const h = createHash('sha256').update(text).digest();
+  return [h.readUInt32BE(0) / 4294967296, h.readUInt32BE(4) / 4294967296];
+}
+
+/** 第 `generation` 任在位者的个人寿数(毫秒,整数)。 */
+export function lifeSpanMs(roomId: string, npcId: string, generation: number): number {
+  const [u] = unitPair(`${roomId}|${npcId}|${generation}|life`);
+  return Math.floor(LIFE_SPAN_BASE_MS * (LIFE_SPAN_MIN_FACTOR + LIFE_SPAN_SPREAD_FACTOR * u));
+}
+
+/** 旧档补初值:第 0 任,年龄由 u2 错开到 0 ~ 0.6 个寿命。 */
+export function initialLife(roomId: string, npcId: string, nowMs: number): LifeState {
+  const spanMs = lifeSpanMs(roomId, npcId, 0);
+  const [, u2] = unitPair(`${roomId}|${npcId}|0|life`);
+  return { generation: 0, bornAtMs: nowMs - Math.floor(LIFE_BACKFILL_MAX_AGE_RATIO * u2 * spanMs), spanMs };
+}
+
+/** 到寿:年龄 ≥ 寿数(含恰好相等)。 */
+export function isLifeDue(life: LifeState, nowMs: number): boolean {
+  return nowMs - life.bornAtMs >= life.spanMs;
+}
+
+/** 暮年标志:年龄 / 寿数 ≥ `LIFE_ELDER_RATIO`。 */
+export function isElder(life: LifeState, nowMs: number): boolean {
+  return nowMs - life.bornAtMs >= life.spanMs * LIFE_ELDER_RATIO;
+}
+
+/** 读 `state.life`;缺失或脏值(非对象、非有限数、代数非自然数、寿数非正)一律当「没有这条记录」,绝不抛错。 */
+export function readLifeState(state: Record<string, unknown>): LifeState | undefined {
+  const raw = state.life;
+  if (!isRecord(raw)) return undefined;
+  const { generation, bornAtMs, spanMs } = raw;
+  if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 0) return undefined;
+  if (typeof bornAtMs !== 'number' || !Number.isFinite(bornAtMs)) return undefined;
+  if (typeof spanMs !== 'number' || !Number.isFinite(spanMs) || spanMs <= 0) return undefined;
+  return { generation, bornAtMs, spanMs };
+}
+
+/** 返回新的 `state`:展开旧 state(`brain`、`breed` 等别人的键原样保留),只覆盖 `life`。 */
+export function withLifeState(state: Record<string, unknown>, life: LifeState): Record<string, unknown> {
+  return { ...state, life: { generation: life.generation, bornAtMs: life.bornAtMs, spanMs: life.spanMs } };
+}
+
+/* ═════════════════════ 席位与候补池 ═════════════════════ */
+
+/** 席位:ADULT 且没有出生记录的行(初始名册里有行的居民),npcId 升序。 */
+export function seatRows(store: LivingWorldStore, roomId: string): NpcRow[] {
+  return store.listNpcs(roomId, 'ADULT').filter((r) => readBreedState(r.state).bornAtMs === undefined);
+}
+
+/** 候补孩子数:在世(CHILD + ADULT)且带出生记录的行;席位不算。驱动用它限制出生。 */
+export function heirPoolSize(store: LivingWorldStore, roomId: string): number {
+  let n = 0;
+  for (const r of store.listNpcs(roomId)) {
+    if ((r.stage === 'CHILD' || r.stage === 'ADULT') && readBreedState(r.state).bornAtMs !== undefined) n += 1;
+  }
+  return n;
+}
+
+const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * 继任候选,按优先级排好:先亲子(`parents` 含该席位 id)的成年孩子,再任一成年孩子;
+ * 同一档内出生早的先、npcId 字典序破平。CHILD 不够格(孩童不接位),没有出生记录的行不是孩子。
+ */
+function heirCandidates(store: LivingWorldStore, seat: NpcRow): NpcRow[] {
+  const kids = store.listNpcs(seat.roomId, 'ADULT').filter((r) => readBreedState(r.state).bornAtMs !== undefined);
+  const tier = (r: NpcRow): number => (r.parents.includes(seat.npcId) ? 0 : 1);
+  const born = (r: NpcRow): number => readBreedState(r.state).bornAtMs ?? 0;
+  return kids.sort((a, b) => (tier(a) - tier(b)) || (born(a) - born(b)) || byString(a.npcId, b.npcId));
+}
+
+/** 学徒:由 (房间, 席位, 新代数) 哈希出 1~2 个性格词条与一组基因,没有双亲。 */
+function apprenticeOf(roomId: string, seatId: string, generation: number): { traits: string[]; genes: BreedGenes } {
+  const h = createHash('sha256').update(`${roomId}|${seatId}|${generation}|apprentice`).digest();
+  const pool = BREED_TRAIT_POOL;
+  const first = h[3] % pool.length;
+  const traits = [pool[first]];
+  if (h[4] % 2 === 1) traits.push(pool[(first + 1 + (h[5] % (pool.length - 1))) % pool.length]);
+  return { traits, genes: { skin: h[0], hair: h[1], outfit: h[2] } };
+}
+
+/* ═════════════════════ 补初值 ═════════════════════ */
+
+/**
+ * 缺 `state.life`(或脏值)的席位补初值并写回,一个事务;返回补了谁(升序)。补后固定,重启不改任何人的年龄与寿数。
+ * 展开旧 `state` 只覆盖 `life`,不冲掉 `brain`(快脑)与 `breed`(繁衍)。
+ */
+export function backfillLives(store: LivingWorldStore, roomId: string, nowMs: number): string[] {
+  const missing = seatRows(store, roomId).filter((r) => readLifeState(r.state) === undefined);
+  if (missing.length === 0) return [];
+  store.atomic(() => {
+    for (const r of missing) store.upsertNpc({ ...r, state: withLifeState(r.state, initialLife(roomId, r.npcId, nowMs)) });
+  });
+  return missing.map((r) => r.npcId);
+}
+
+/* ═════════════════════ 席位更替 ═════════════════════ */
+
+/**
+ * 一次交接(调用方包在 `store.atomic` 里;`atomic` 不可嵌套,所以这里不开事务)。
+ * `seat` 与 `heir` 是调用方在同一次同步调用里刚列出的行:快脑落库与本函数同线程串行,中间插不进别的写者,所以就是最新行。
+ *
+ * 继任的孩子:库存全部转给席位 → 归档(epitaph「接过了 X 的位置」)。归档遇未结托管会抛 `ESCROW_OUTSTANDING`,
+ * 整个事务随之回滚,由调用方换下一位候选。学徒不占行,没有这一步。
+ *
+ * 席位行:id、名字、阶段、`homeRoomId`、`classes`(传艺)、`state.brain`、`state.breed` 里自己的键都原样;
+ * 只换 `level`(前任 × 0.7 与孩子等级取大)、`xp`(归零)、`traits`、`parents`(继任者的双亲去掉本席位 id)、
+ * `state.life`,并且**只从孩子身上取 `genes` 写进 `state.breed`**。绝不拷 `bornAtMs`、`bed`、`lastBredAtMs`:
+ * `listBredChildren` 以「同时有 `bornAtMs` 与 `bed`」认孩子,席位行一旦带上就会被塞进孩子名册、被 `retireDue` 当孩子退隐。
+ */
+function handOver(
+  store: LivingWorldStore, seat: NpcRow, life: LifeState, heir: NpcRow | null, nowMs: number,
+): SuccessionRecord {
+  const generation = life.generation + 1;
+  const roomId = seat.roomId;
+  const heirState = heir === null ? null : readBreedState(heir.state);
+  const apprentice = heir === null ? apprenticeOf(roomId, seat.npcId, generation) : null;
+
+  if (heir !== null) {
+    const bequest: ItemStack[] = store.npcItems(heir.npcId);
+    for (const s of bequest) {
+      store.adjustNpcItem(heir.npcId, s.itemId, -s.count);
+      store.adjustNpcItem(seat.npcId, s.itemId, s.count);
+    }
+    store.archiveNpc({
+      npcId: heir.npcId,
+      roomId,
+      name: heir.name,
+      level: heir.level,
+      classes: { ...heir.classes },
+      parents: [...heir.parents],
+      children: [...(heirState?.children ?? [])],
+      bequest,
+      archivedAt: nowMs,
+      epitaph: `接过了${seat.name}的位置`,
+    });
+  }
+
+  const genes = heirState === null ? apprentice?.genes : heirState.genes;
+  const state = genes === undefined ? seat.state : withBreedState(seat.state, { genes });
+  store.upsertNpc({
+    ...seat,
+    level: Math.max(1, heir?.level ?? 1, Math.floor(seat.level * LIFE_HEIR_LEVEL_KEEP)),
+    xp: 0,
+    traits: heir === null ? [...(apprentice?.traits ?? [])] : [...heir.traits],
+    parents: heir === null ? [] : heir.parents.filter((p) => p !== seat.npcId),
+    state: withLifeState(state, { generation, bornAtMs: nowMs, spanMs: lifeSpanMs(roomId, seat.npcId, generation) }),
+  });
+
+  /* 事件 id 含上一任的出生时刻:席位 `state.life` 万一丢过一次、代数从头数起,也不会撞上旧史册行(`CHRONICLE_EXISTS`)。 */
+  const eventId = `life_${createHash('sha256').update(`${roomId}|${seat.npcId}|${generation}|${life.bornAtMs}|chronicle`).digest('hex').slice(0, 16)}`;
+  store.appendChronicle({
+    eventId,
+    roomId,
+    era: LIFE_CHRONICLE_ERA,
+    summary: heir === null
+      ? `${seat.name}的在位者到寿,一位学徒接过了位置(第${generation}任)`
+      : `${seat.name}的在位者到寿,${heir.name}接过了位置(第${generation}任)`,
+    actors: heir === null ? [seat.npcId] : [seat.npcId, heir.npcId],
+    createdAt: nowMs,
+  });
+  return { seatId: seat.npcId, generation, heirId: heir === null ? null : heir.npcId };
+}
+
+/**
+ * 至多更替一位到寿的席位:到点最早的先(再按 npcId),积压的下个周期接着换,不丢。
+ * 候选按 `heirCandidates` 的顺序逐个试,每个候选一个事务;被未结托管卡住(`archiveNpc` 抛 `ESCROW_OUTSTANDING`)
+ * 的候选整体回滚、换下一位,候选耗尽由学徒接位。别的错误原样外抛(事务已回滚,下个周期重试)。
+ */
+export function succeedOneSeat(store: LivingWorldStore, roomId: string, nowMs: number): SuccessionRecord | null {
+  const due: Array<{ row: NpcRow; life: LifeState }> = [];
+  for (const row of seatRows(store, roomId)) {
+    const life = readLifeState(row.state);
+    if (life !== undefined && isLifeDue(life, nowMs)) due.push({ row, life });
+  }
+  if (due.length === 0) return null;
+  due.sort((a, b) => ((a.life.bornAtMs + a.life.spanMs) - (b.life.bornAtMs + b.life.spanMs)) || byString(a.row.npcId, b.row.npcId));
+  const { row, life } = due[0];
+  for (const heir of heirCandidates(store, row)) {
+    try {
+      return store.atomic(() => handOver(store, row, life, heir, nowMs));
+    } catch (e) {
+      if (e instanceof Error && e.message === 'ESCROW_OUTSTANDING') continue;
+      throw e;
+    }
+  }
+  return store.atomic(() => handOver(store, row, life, null, nowMs));
+}
+
+/** 驱动每个周期调一次的生命周期一拍:先给缺初值的席位补初值,再至多更替一位。 */
+export function lifeBeat(store: LivingWorldStore, roomId: string, nowMs: number): LifeBeatResult {
+  const backfilled = backfillLives(store, roomId, nowMs);
+  return { backfilled, succession: succeedOneSeat(store, roomId, nowMs) };
+}
