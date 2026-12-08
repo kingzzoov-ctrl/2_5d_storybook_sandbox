@@ -5,8 +5,10 @@
  * ```text
  *   createNpcLive(world, defs, room, seed, persistentStore?, breed?)
  *     · 只有「持久库 + breed」两者齐备才建调度者;缺省(不传 breed)与步 1 之后逐位相同,breedStats() === null
- *     · 调度者拿未过滤的居民库(看得到孩子),内核仍只看名册里的人:孩子不进快脑、不会被当巡逻居民满镇走
- *     · engage:返回值只看内核;调度者不记任何互动(「无人搭话即退隐」规则已删),搭话与否都不影响退隐
+ *     · 调度者拿未过滤的居民库(看得到孩子);原居民的内核仍只看名册里的人,对外的 livingStore() 也只列原居民
+ *     · 旧口径(WALK 车道前):孩子不进快脑、不会被当巡逻居民满镇走。WALK 车道改为:孩子由第二个内核实例带着走,
+ *       在 positions() 里、engage 对孩子返回 true;依据是用户第三批裁决「要让孩子走动」(进名册会满镇巡逻那条取舍被推翻)。
+ *     · engage:原居民内核与孩子内核都认才返回 true;调度者不记任何互动(「无人搭话即退隐」规则已删),搭话与否都不影响退隐
  *     · 调度者出错不冻快脑;居民库处在故障态时不驱动调度者(它和内核写的是同一个库)
  * ```
  *
@@ -15,9 +17,10 @@
  *   2  传了 breed 没传库 ⇒ breedStats() === null,房间读口从不被调
  *   3  持久库 + breed ⇒ 调度者在位:起始 cycles = 0、errors = 0
  *   4  无房子的世界里带 breed 与不带逐位相同(stateHash / 位置哈希 / persists),且调度者真的跑了 ≥ 10 周期
- *   5  孩子不进快脑:不在 positions()、不在 livingStore().listNpcs()、flush() 后行里没有 state.brain、床位原样
- *   6  engage:孩子返回 false、居民返回 true;搭没搭话的孩子都越过旧「无人搭话」线(14 游戏日)仍在,满 RETIRE_AGE_MS 才一起退隐;
- *      原居民一个不退;退隐后名册回调为空
+ *   5  孩子在孩子内核里:在 positions()(排在原居民之后)、不在 livingStore().listNpcs()、flush() 后行里有床格出发的 state.brain、床位原样
+ *      (旧口径:孩子不在 positions()、flush 后没有 state.brain;WALK 车道依据用户第三批裁决「要让孩子走动」改向)
+ *   6  engage:孩子与居民都返回 true;搭没搭话的孩子都越过旧「无人搭话」线(14 游戏日)仍在,满 RETIRE_AGE_MS 才一起退隐;
+ *      原居民一个不退;退隐后名册回调为空(旧口径:孩子 engage 返回 false;同上依据改向)
  *   7  调度者抛错不冻快脑:storeHealth().failing === false、errors ≥ 1、内核照常推进
  *   8  居民库故障态时不驱动调度者(周期数不涨),库恢复后接着跑
  *
@@ -171,26 +174,26 @@ test('FND507-4 无房子的世界里带 breed 与不带逐位相同,且调度者
   ok(b.houseCalls.n >= 10, '每个周期都读了房间');
 });
 
-/* ---------- 5 孩子不进快脑 ---------- */
+/* ---------- 5 孩子在孩子内核里(旧口径「不进快脑」,WALK 车道改向) ---------- */
 
-test('FND507-5 孩子不进快脑:不在 positions()、不在名册视图、flush 后没有 state.brain', () => {
+test('FND507-5 孩子在孩子内核里:在 positions()(排在原居民之后)、不在 livingStore() 视图、flush 后有 state.brain', () => {
   const base = createMemoryLivingWorldStore();
   seedKid(base, 'npc_kid_a', T0, 'bed@6,6#0');
   const r = mk({ store: base, breed: true });
   r.beat(30, IV());
-  eq(r.live.positions().map((p) => p.id), DEFS.map((d) => d.id), '位置表只有名册里的六位居民');
-  eq(r.live.livingStore().listNpcs(ROOM).some((x) => x.npcId === 'npc_kid_a'), false, '名册视图看不到孩子');
+  eq(r.live.positions().map((p) => p.id), [...DEFS.map((d) => d.id), 'npc_kid_a'], '位置表是六位居民,孩子排在最后');
+  eq(r.live.livingStore().listNpcs(ROOM).some((x) => x.npcId === 'npc_kid_a'), false, '对外的名册视图仍只列原居民,看不到孩子');
   r.live.flush();
   const row = base.getNpc('npc_kid_a');
   ok(row !== null, '孩子行还在库里');
-  eq((row?.state as Record<string, unknown>).brain, undefined, '终存没给孩子写快脑状态');
+  ok((row?.state as Record<string, unknown>).brain !== undefined, '终存给孩子写了快脑状态');
   eq(readBreedState(row!.state).bed, { homeRoomId: 'room@4,4', bedKey: 'bed@6,6#0' }, '床位原样');
   eq(row?.stage, 'CHILD', '30 分钟远不到成长期,仍是孩子');
 });
 
 /* ---------- 6 engage 不影响退隐 ---------- */
 
-test('FND507-6 engage:孩子 false、居民 true;engage 不影响退隐 —— 搭没搭话的孩子都留到满龄才一起退,居民一个不退', () => {
+test('FND507-6 engage:孩子 true、居民 true;engage 不影响退隐 —— 搭没搭话的孩子都留到满龄才一起退,居民一个不退', () => {
   const base = createMemoryLivingWorldStore();
   seedKid(base, 'npc_kid_1', T0, 'bed@6,6#0');
   seedKid(base, 'npc_kid_2', T0, 'bed@8,6#0');
@@ -200,7 +203,7 @@ test('FND507-6 engage:孩子 false、居民 true;engage 不影响退隐 —— �
   /* 旧「无人搭话」线 = 14 个游戏日:在线前 10 拍搭 kid_1 与居民各一次,再走到线上。 */
   const oldIdleLine = T0 + 14 * GAME_DAY_MS;
   r.clock.t = oldIdleLine - 10 * iv;
-  eq(r.live.engage('npc_kid_1'), false, '孩子不在内核里:返回值只看内核');
+  eq(r.live.engage('npc_kid_1'), true, '孩子在孩子内核里:原居民内核不认、孩子内核认,返回 true');
   eq(r.live.engage('npc_w_a'), true, '居民:内核认,返回 true');
   r.beat(1, 10 * iv);
   eq(r.clock.t, oldIdleLine, '时钟恰在旧「无人搭话」退隐线上');

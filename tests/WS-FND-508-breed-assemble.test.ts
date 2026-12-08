@@ -6,8 +6,9 @@
  *   · 原版主世界没有含床的闭合房间 ⇒ 调度者在跑,但零出生,名册仍是 35 位、站位表仍是 16 键。
  *   · 玩家在农夫 / 渔夫家点旁盖一间屋、摆 517 + 518 ⇒ 两人「同住」,亲密度每周期 +2,
  *     攒到闸 3(80)才出生:差一个周期不出生,第 40 个周期恰好一次出生。
- *   · 孩子站在床格不走动,不进快脑:`npcWirePositions()` / `positions()` 里没有他,终存也不给他写 state.brain;
- *     但名册(activeNpcs)与站位表(storySpots)两处都认他 ⇒ NPC 帧里有他、玩家站到床格旁能搭上话。
+ *   · 孩子由第二个内核实例带着走(WALK 车道,依据用户第三批裁决「要让孩子走动」;旧口径是「站床格不走动、不进快脑」):
+ *     `npcWirePositions()` / `positions()` 里有他(排在 19 位原居民之后),终存给他写 state.brain;
+ *     名册(activeNpcs)与站位表(storySpots)两处也认他 ⇒ NPC 帧里有他、玩家站到床格旁能搭上话。
  *   · 重启(同库重装配)不跑任何周期,名册就已含孩子(启动期从库重建)。
  *   · 内存居民库的主世界没有调度者(`breedStats() === null`),名册仍是 35 位。
  * ```
@@ -19,7 +20,7 @@
  *   2  原版主世界:零出生、名册 35、站位表 16、居民行 19
  *   3  闸 3 真生效:38 / 39 个周期不出生(亲密度 76 / 78),第 40 个周期恰好一次出生
  *   4  出生后名册两处都认:activeNpcs 36(旧 35 在前)、站位 = 床格、原 16 个站位不变、NPC 帧 36 条
- *   5  孩子不进快脑:不在位置表、终存无 state.brain、床位 / 双亲原样
+ *   5  孩子在孩子内核里:在位置表(排在 19 位原居民之后)、终存有 state.brain、床位 / 双亲原样(旧口径:不在位置表、终存无 state.brain;WALK 车道依据用户第三批裁决改向)
  *   6  对话认人:站到床格旁搭话 ok,站远被拒
  *   7  重启重建:不跑周期名册即含孩子,站位与 NPC 帧也在
  *   8  内存居民库的主世界:无调度者、名册仍 35
@@ -285,14 +286,15 @@ test('FND508-4 出生后名册两处都认:activeNpcs 36、站位 = 床格、原
   eq([last?.id, last?.x, last?.y, last?.hasQuest], [p.kidId, 151, 261, false], '帧里的孩子:站在床格、不带 quest');
 });
 
-test('FND508-5 孩子不进快脑:不在位置表、终存无 state.brain、床位与双亲原样', () => {
+test('FND508-5 孩子在孩子内核里:在位置表(排在 19 位原居民之后)、终存有 state.brain、床位与双亲原样', () => {
   const p = B().post;
   ok(p.kidId !== null, '前置:库里有出生的孩子');
-  eq(p.wireIds.includes(p.kidId!), false, 'npcWirePositions() 里没有孩子');
-  eq(p.posIds.length, 19, '快脑位置表仍是 19 位原居民');
-  eq(p.posIds.includes(p.kidId!), false, 'positions() 里没有孩子');
+  eq(p.wireIds.includes(p.kidId!), true, 'npcWirePositions() 里有孩子');
+  eq(p.posIds.length, 20, '快脑位置表是 19 位原居民加这一个孩子');
+  eq(p.posIds.includes(p.kidId!), true, 'positions() 里有孩子');
+  eq(p.posIds[19], p.kidId, '孩子排在 19 位原居民之后');
   ok(p.kidRow !== null, '孩子行在库里');
-  eq((p.kidRow?.state as Record<string, unknown>).brain, undefined, '终存没给孩子写快脑状态');
+  ok((p.kidRow?.state as Record<string, unknown>).brain !== undefined, '终存给孩子写了快脑状态');
   eq(p.kidRow?.stage, 'CHILD', '刚出生是 CHILD');
   eq(readBreedState(p.kidRow!.state).bed, { homeRoomId: 'room@149,259', bedKey: 'bed@151,261#0' }, '床位 = 这间屋的第一张床');
   eq([...(p.kidRow?.parents ?? [])].sort(), ['npc_farmer', 'npc_fisher'], '双亲是农夫与渔夫');

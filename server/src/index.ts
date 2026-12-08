@@ -576,7 +576,8 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
   if (ow !== null) {
     const npcSeed = (sim.worldSeed ^ 0x6e7063) >>> 0;
     let live: ReturnType<typeof createNpcLive>;
-    /* 繁衍出来的孩子:站在床格不走动、不进快脑,只进静态名册与站位表(对话认人凭这两处)。
+    /* 繁衍出来的孩子:进静态名册与站位表(对话认人、下行帧序凭这两处);会走动由 `createNpcLive` 里的孩子内核管(用户裁决「要让孩子走动」),
+       位置经 `npcWirePositions()` 下行,站位表里写的床格只是他们的出生点。
        两个调用必须相邻、且每次都从「旧 35 位 + 全量孩子」重算(同 WS-FND-380 的纪律);启动期与出生 / 退隐时共用这一个函数。 */
     const applyRoster = (children: readonly BreedChild[]): void => {
       setActiveNpcs([...OVERWORLD_NPCS, ...STORY_NPCS, ...children.map(breedChildDef)]);

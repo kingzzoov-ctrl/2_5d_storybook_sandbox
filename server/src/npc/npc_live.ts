@@ -44,6 +44,22 @@
  *   快脑写进库的脑状态里只有位置与需求、**没有绝对时间**,所以本层的钟每次进程启动从 0 数起也不会把居民卡住。
  * 写回节奏仍由内核的节流常量定(`NPC_PERSIST_*`),本层不另加写。
  *
+ * ## 孩子也在走(WALK:用户裁决「要让孩子走动」)
+ * 持久库与 `breed` 齐备(= 有调度者)时,繁衍出的孩子(`listBredChildren`:CHILD 与 ADULT)由**第二个内核实例**带着走:
+ * 同一份 `createNpcSim`、同一个世界口与同一对采集 / 狩猎扫描器(预订表共用,大人与孩子不抢同一格),
+ * 名册视图只放此刻入册的孩子,随机流与原居民那一条分开(种子异或常量)。孩子走起来的样子全由内核既有逻辑决定:
+ * 孩子巡逻 / 采集限在家点(= 床格)`NPC_CHILD_HOME_RADIUS` 以内、不合成、不狩猎;成年的孩子同大人。
+ * 为什么是第二个实例而不是把孩子并进原居民那个内核:内核增减居民只有 `load` 一条路,重载会让每位居民丢掉当前目标,
+ * 而且 19 位原居民与孩子共用内核的一条随机流 —— 孩子一入册,原居民的随机序列与路径都会变。拆开之后原居民的内核一字不动。
+ *  - 出生当下:调度者的名册回调先到这里(再转给装配层的静态名册),孩子的 `state.brain` 先落在床格(不掷骰、不动任何随机流),
+ *    再重载孩子内核;重启后构造时就按库里的孩子建名册。被世代更替归档 / 退隐的孩子随同一次回调离开名册。
+ *  - 只在入册的孩子集合变了才重载孩子内核;没有孩子(内存库路径 / 没有 `breed` / 库里没有孩子)时一次都不载、不 tick,
+ *    原居民的内核、随机流、位置缓存与改前逐位相同。
+ *  - 人口硬帽:孩子的名额 = `LIVING_NPC_MAX_ACTIVE` − 原居民数,两个内核的在册人数合计不超硬帽,**原居民优先**;
+ *    多出来的孩子留在床格站桩(位置缓存里仍有他们,对话照常)。
+ *  - 繁衍调度者的 `residents()` 仍只给原居民的视图:同住分组、亲密度、双亲候选、健康 / 战斗读口与孩子走动之前同一口径。
+ *    对外的 `livingStore()` 也仍只列原居民(悬赏发布者取自它);孩子作双亲 / 作悬赏发布者都是新玩法,未裁。
+ *
  * ## 库出错时(只对注入的持久库生效)
  * `world_sim.ts` 的 `tick()` 外面没有 try/catch,库的一次 I/O 错误若从这里冒出去就会拖垮整个世界帧。所以持久库路径上
  * `tick` 捕获存储抛出的错误:居民**冻结在最后一次成功读数上**(位置缓存不动),计一次失败、记下原因,
@@ -54,14 +70,18 @@
 import { createMemoryLivingWorldStore } from '../db/livingworld_memory_store.ts';
 import { tickDueAtRate } from '../mobs/host.ts';
 import { dequantizePos, quantizePos } from '../../../shared/net/delta.ts';
-import { createBreedDriver, type BreedDriverOptions, type BreedDriverStats } from './breed_driver.ts';
+import {
+  createBreedDriver, listBredChildren,
+  type BreedChild, type BreedDriverOptions, type BreedDriverStats,
+} from './breed_driver.ts';
 import type { NpcDef } from './defs.ts';
 import { createHarvestScanner, type HarvestRead, type HarvestReservation } from './harvest_scan.ts';
 import { createHuntScanner, type HuntRead, type HuntReservation } from './hunt_scan.ts';
+import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore } from './livingworld_types.ts';
 import {
-  NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, seedNpcsFromDefs,
-  type NpcRecipe, type NpcSimStats, type NpcWorldPort,
+  NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
+  type NpcAgentView, type NpcBrainState, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
 } from './npc_sim.ts';
 
 /** 快脑的运行频率(Hz);与内核的 `NPC_TICK_HZ` 同值,在这里再导出一份是因为调用方只认本模块。 */
@@ -191,6 +211,25 @@ function nearestIn(list: readonly NpcLivePosition[], x: number, y: number, radiu
   return best === null ? null : { ...best };
 }
 
+/**
+ * 孩子第一次入册:给还没有 `state.brain` 的孩子在**床格**落一份脑状态(家点 = 床格)。
+ * 为什么不让内核自己懒初始化:内核对没有脑状态的行取「镇心附近的确定性散点」当位置与家点,孩子会一出生就被传送到镇子中央,
+ * 还把「家」安在那里(孩子的活动半径以家为圆心)。这里不掷骰、不取任何随机流:需求取值与内核懒初始化的缺省相同。
+ * 已有脑状态的(重启后、被挤出名额又回来)原样不动;只替换 `state.brain`,`state.breed` 等其它键展开保留。
+ */
+function seedKidBrains(store: LivingWorldStore, kids: readonly BreedChild[]): void {
+  for (const c of kids) {
+    const row = store.getNpc(c.npcId);
+    if (row === null || readBrain(row.state) !== null) continue;
+    const x = c.home.x + WIRE_OFFSET;
+    const y = c.home.y + WIRE_OFFSET;
+    const brain: NpcBrainState = {
+      v: 1, x, y, homeX: x, homeY: y, hp: 1, hunger: 0.3, energy: 0.9, social: 0.3, behavior: 'PATROL',
+    };
+    store.upsertNpc({ ...row, state: { ...row.state, brain } });
+  }
+}
+
 export function createNpcLive(
   world: NpcLiveWorld,
   defs: readonly NpcDef[],
@@ -211,7 +250,26 @@ export function createNpcLive(
     ...base,
     listNpcs: (room, stage) => base.listNpcs(room, stage).filter((r) => roster.has(r.npcId)),
   };
+  /* WALK:孩子由**另一个**内核实例带着走(见头注释「孩子也在快脑里」),它的名册视图只放此刻入册的孩子。
+     `store`(上面这份)仍是对外视图:`livingStore()`、悬赏发布者、`inventoryOf` 都读它,名册恒为 `defs`,孩子不在里面 ——
+     孩子当悬赏发布者是新玩法,未裁。 */
+  const kidRoster = new Set<string>();
+  const kidStore: LivingWorldStore = {
+    ...base,
+    listNpcs: (room, stage) => base.listNpcs(room, stage).filter((r) => kidRoster.has(r.npcId)),
+  };
+  /* 孩子入册的名额 = 人口硬帽 − 原居民数(19 位时是 5):两个内核的在册人数合计不超过 `LIVING_NPC_MAX_ACTIVE`,
+     硬帽是 1GB 服务器与 32Hz 广播的保险丝,拆成两个内核不能让它变松。多出来的孩子留在床格站桩(位置缓存里仍有他们)。 */
+  const kidSlots = Math.max(0, LIVING_NPC_MAX_ACTIVE - defs.length);
+  /** 库里全部的孩子(位置缓存按它出位置:没名额走动的留在床格);只有调度者在位才会非空。 */
+  let kids: readonly BreedChild[] = [];
+  /** 入了孩子内核、真在走的那一批(`kids` 的前 `kidSlots` 个,npcId 升序)。 */
+  let walkers: readonly BreedChild[] = [];
+  /** 孩子内核上一次成功载入时的名册指纹;载入抛错时不更新,下一次回调会再试一遍。 */
+  let walkersKey = '';
   const rng = rngOf(seed);
+  /* 孩子内核自己的随机流(种子异或常量):与原居民那一条互不相干,孩子入册 / 出册不挪动原居民的随机序列。 */
+  const kidRng = rngOf(seed ^ 0x6b696473);
   seedNpcsFromDefs(store, defs, roomId, rng, () => []);
 
   /* 本层自己数的钟(毫秒):内核 8Hz 一拍加一拍的时长;采集预订的到期点按它算(不读墙上时钟,保持确定性)。 */
@@ -243,12 +301,16 @@ export function createNpcLive(
    * 不能缓存位置:内核一拍之内居民是逐个走的,缓存会在拍中失效。
    * (`sim` 在下面才创建:这里只在端口被调用时才读它,而端口只会在 `sim.tick` 里被调用。)
    */
-  function askerOf(x: number, y: number): string | null {
-    for (const v of sim.agentViews()) if (v.x === x && v.y === y) return v.npcId;
+  const askerIn = (viewsOf: () => readonly NpcAgentView[]) => (x: number, y: number): string | null => {
+    for (const v of viewsOf()) if (v.x === x && v.y === y) return v.npcId;
     return null;
-  }
+  };
 
-  const port: NpcWorldPort = {
+  /**
+   * 一个内核实例的世界口。两个实例(原居民 / 孩子)共用同一份读口、同一对扫描器 ⇒ 采集 / 狩猎的预订表也共用,
+   * 大人与孩子不会挑中同一格、同一只;只有「谁在问」的反查各读各自实例的视图(孩子与大人的 id 互不相交)。
+   */
+  const portOf = (askerOf: (x: number, y: number) => string | null): NpcWorldPort => ({
     mapSize: () => world.mapSize(),
     townCenter: () => world.townCenter(),
     townRadius: () => world.townRadius(),
@@ -270,18 +332,43 @@ export function createNpcLive(
       (hunter === null ? { won: false, drops: [], xp: 0, hpLossRatio: 0 } : hunter.hunt(mobKey, npcLevel, hpRatio)),
     recipes: () => (world.recipes === undefined ? NO_RECIPES : world.recipes()),
     foodValue: (itemId) => (world.foodValue === undefined ? 0 : world.foodValue(itemId)),
-  };
-  const sim = createNpcSim(store, port);
+  });
+  /* 类型标注不能省:两个实例的「谁在问」反查都引用自己(惰性,只在 tick 里被调用),没有标注 TS 推不出类型。 */
+  const sim: NpcSim = createNpcSim(store, portOf(askerIn(() => sim.agentViews())));
   sim.load(roomId, 0);
+  /* 孩子内核:名册视图 `kidStore` 一开始是空的,所以这里不 `load`;孩子入册(`admit`)才载入,没有孩子就一拍都不跑。 */
+  const kidSim: NpcSim = createNpcSim(kidStore, portOf(askerIn(() => kidSim.agentViews())));
 
-  /* 繁衍调度者:只有持久库与 `breed` 两者齐备才建。它拿**未过滤的 `base` 库**(要看见孩子),内核仍只看名册里的人,
-     所以孩子不会被当巡逻居民满镇走;随机流自带一条(种子异或常量),不动内核的 `rng`,缺省时内核逐位不变。 */
+  /**
+   * 孩子名册变了(出生 / 退隐 / 被世代更替归档)或启动时:给新入册的孩子落脑状态、重载孩子内核、刷新位置缓存。
+   * 名册指纹没变就什么都不做(孩子内核一次都不重载);载入抛错时 `walkersKey` / `kids` 不更新,
+   * 调度者的 `delivered` 也因回调抛错而不更新,下个周期会再来一遍。
+   * 只重载孩子内核:原居民的内核、随机流、目标一概不动。
+   */
+  const admitKids = (children: readonly BreedChild[]): void => {
+    const next = children.slice(0, kidSlots);
+    const key = next.map((c) => c.npcId).join('|');
+    if (key !== walkersKey) {
+      seedKidBrains(base, next);
+      kidRoster.clear();
+      for (const c of next) kidRoster.add(c.npcId);
+      kidSim.load(roomId, clockMs);
+      walkers = next;
+      walkersKey = key;
+    }
+    kids = children;
+    refresh();
+  };
+
+  /* 繁衍调度者:只有持久库与 `breed` 两者齐备才建。它拿**未过滤的 `base` 库**(要看见孩子);`residents()` 仍只读原居民那个内核的视图
+     (同住 / 亲密度 / 双亲候选 / 健康读口的口径与孩子走动之前相同),孩子由 `kidSim` 带着走。名册回调先进本层(孩子入册),再转给装配层;
+     随机流自带一条(种子异或常量),不动内核的 `rng`,缺省时内核逐位不变。 */
   const driver = persistent && breed !== undefined
     ? createBreedDriver({
       store: base,
       roomId,
       rng: rngOf(seed ^ 0x62726564),
-      options: breed,
+      options: { ...breed, onRoster: (children) => { admitKids(children); breed.onRoster(children); } },
       residents: () => sim.agentViews(),
     })
     : null;
@@ -295,18 +382,30 @@ export function createNpcLive(
       /* 没载入内核的居民(超人口硬帽)留在出生点:内核口径 = home + 0.5。 */
       return v === undefined ? { id: d.id, x: d.home.x + WIRE_OFFSET, y: d.home.y + WIRE_OFFSET } : { id: d.id, x: v.x, y: v.y };
     });
+    if (kids.length > 0) {
+      /* 孩子排在原居民之后(名册顺序 = 原居民、孩子 npcId 升序)。没名额走动的孩子留在床格:口径同原居民的「超人口硬帽」那一支。 */
+      const kidViews = new Map(kidSim.agentViews().map((v) => [v.npcId, v]));
+      for (const c of kids) {
+        const v = kidViews.get(c.npcId);
+        cache.push(v === undefined ? { id: c.npcId, x: c.home.x + WIRE_OFFSET, y: c.home.y + WIRE_OFFSET } : { id: c.npcId, x: v.x, y: v.y });
+      }
+    }
     wireCache = cache.map((p) => ({ id: p.id, x: onWireGrid(p.x - WIRE_OFFSET), y: onWireGrid(p.y - WIRE_OFFSET) }));
   };
   refresh();
+  /* 重启后库里已有的孩子立刻入册,不等第一个调度周期(与装配层 `applyRoster(listBredChildren(...))` 同一时刻)。 */
+  if (driver !== null) admitKids(driver.children());
 
   /* 持久库的故障态(只在注入了持久库时才会被改动;内存库路径永远是初值)。 */
   const health: NpcStoreHealth = { failing: false, failures: 0, lastError: null };
   /** 故障态下还要跳过几个到点的拍才重试一次。 */
   let retrySkip = 0;
 
-  /** 跑一个内核拍并刷新位置缓存。持久库路径上,拍内任何一次库读写抛错都会从这里冒出去(由 `tick` 兜)。 */
+  /** 跑一个内核拍并刷新位置缓存。持久库路径上,拍内任何一次库读写抛错都会从这里冒出去(由 `tick` 兜)。
+   *  孩子内核排在原居民内核之后、各用各的随机流;没有孩子入册就一拍都不跑(不碰 `kidRng`、不读库)。 */
   const step = (): void => {
     sim.tick(clockMs, rng);
+    if (walkers.length > 0) kidSim.tick(clockMs, kidRng);
     refresh();
   };
 
@@ -355,8 +454,9 @@ export function createNpcLive(
     },
     engage(npcId: string): boolean {
       /* 用本层自己数的钟:与 `tick` 喂给内核的是同一条时间线(不读墙上时钟,保持确定性)。
-         返回值只看内核(孩子不在内核里,内核对他们回 false)。 */
-      return sim.engage(npcId, clockMs);
+         先问原居民内核,再问孩子内核:搭话成功的孩子也原地站住 `NPC_TALK_HOLD_MS`(内核既有逻辑)。
+         没入册走动的孩子(超名额站桩)两个内核都不认,回 false。 */
+      return sim.engage(npcId, clockMs) || kidSim.engage(npcId, clockMs);
     },
     stateHash(): string {
       return sim.stateHash();
@@ -381,6 +481,8 @@ export function createNpcLive(
     },
     flush(): void {
       sim.flush(clockMs);
+      /* 孩子内核也要终存:没有孩子入册时 `agents` 为空,这一步什么都不写。 */
+      kidSim.flush(clockMs);
     },
     breedStats(): BreedDriverStats | null {
       return driver === null ? null : driver.stats();
