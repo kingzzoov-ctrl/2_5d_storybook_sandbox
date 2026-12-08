@@ -164,7 +164,7 @@ test('P168-3 ★ 空态往返:五段全空也能存能读(applied:true 且逐段
   }
   eq(b.crops().length, 0, '空态:耕地为空');
   eq(b.galleryProjection().length, 0, '空态:陈列为空');
-  eq(Object.keys(b.stallStockOf()).length, 0, '空态:百货机库存为空');
+  eq(Object.keys(b.stallStockOf()).length, 14, '空态:百货机库存 = 默认货架 14 件(CR-33 S2 构造时播种,存了再读回来仍是它)');
 });
 
 /* ══════════ 2 百货机库存 / 地面掉落 / 电路件 / 生物位置 ══════════ */
@@ -184,7 +184,8 @@ test('P168-4 depotStock(百货机库存)往返;负对照:另一间房读不到�
 
   const other = host(db, ROOM2);
   eq(other.restoreRoomRuntimeFromDb(db, ROOM2).depot, 0, '负对照:另一间房没有库存');
-  eq(Object.keys(other.stallStockOf()).length, 0, '负对照:另一间房库存为空');
+  eq(other.stallStockOf()[704], 5, '负对照:另一间房只有默认货架(704×5),读不到本房存的 704×3');
+  eq(other.stallStockOf()[729], 5, '负对照:另一间房只有默认货架(729×5),读不到本房存的 729×1');
 });
 
 test('P168-5 地面掉落往返;负对照:没落货的格子仍为空', () => {
@@ -266,7 +267,7 @@ test('P168-8 ★ 坏行逐段容错:一段 JSON 坏只丢那一段,好段照常�
   eq(r.applied, true, '★ 一段坏不拖垮整次读档');
   eq(r.corrupt.includes('depot'), true, '★ 坏段如实标 corrupt(depot)');
   eq(r.depot, 0, '坏段没有任何一位被应用');
-  eq(Object.keys(b.stallStockOf()).length, 0, '坏段:库存落空');
+  eq(b.stallStockOf()[704], 5, '坏段:库存退回默认货架(704×5,不是存档里的 704×2)');
   eq(b.mobHost.runtimeOf('mob_boar#1'), null, '夹具:新 host 还没造怪');
   ok(r.corrupt.length === 1, `★ 只有那一段坏(实得 ${r.corrupt.join(',')})`);
 });
@@ -274,15 +275,15 @@ test('P168-8 ★ 坏行逐段容错:一段 JSON 坏只丢那一段,好段照常�
 test('P168-9 版本标记:不认识的 $v ⇒ 该段 corrupt(不猜成「没有」)', () => {
   const db = freshDb();
   const a = host(db);
-  a.setStallStock({ 704: 5 });
+  a.setStallStock({ 704: 3 });
   a.saveToDb(db, ROOM, T0 + 1);
   /* 把段信封的 $v 改成一个本程序不认识的版本。 */
-  db.update(ROOM_RUNTIME_TABLE, { room_id: ROOM }, { depot_json: '{"$v":99,"data":{"stock":{"704":5}}}' });
+  db.update(ROOM_RUNTIME_TABLE, { room_id: ROOM }, { depot_json: '{"$v":99,"data":{"stock":{"704":3}}}' });
 
   const b = host(db);
   const r = b.restoreRoomRuntimeFromDb(db, ROOM);
   eq(r.corrupt.includes('depot'), true, '★ 不认识的 $v ⇒ depot 标 corrupt');
-  eq(Object.keys(b.stallStockOf()).length, 0, '★ 不猜(不把 99 版硬读成 5 件)');
+  eq(b.stallStockOf()[704], 5, '★ 不猜(不把 99 版硬读成 3 件):库存留在默认货架 704×5(CR-33 S2 构造时播种)');
 });
 
 test('P168-10 整行缺失的两种成因分得清;负对照:没装过迁移的库 ⇒ no-table', () => {

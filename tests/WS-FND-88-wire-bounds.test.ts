@@ -11,7 +11,7 @@
  * | 4 | u8 与 u16/u32 **同一 round 口径**;u8 越界也抛 | 旧 u8 用 `Math.trunc` ⇒ 3.6 → 3(vs u16 的 4) |
  * | 5 | 解码**恰好消耗完**输入,尾部垃圾 ⇒ 抛错 | 旧实现尾部 69990B 垃圾照样返回成功 |
  * | 6 | 宽单元 `floor/obj=-1` 归 0,不回绕成 65535;`isValid*Id` 被生产调用 | 旧 `(-1 >>> 6)&0x3ff` ⇒ 65535 |
- * | 7 | `FREEZE.md` 与实测一致(329 项 / 11 表 / 746~754 + wire/delta 登记) | 旧文档写 320 项 / 十大分表 / ID ≤ 745 |
+ * | 7 | `FREEZE.md` 与实测一致(330 项 / 11 表 / 746~755 + wire/delta 登记) | 旧文档写 320 项 / 十大分表 / ID ≤ 745 |
  * | 8 | ≤255 字节的老包**逐字节不变**、同输入同输出(无需协议 bump) | —— 保证 v3 老包不被本修破坏 |
  */
 import { readFileSync } from 'node:fs';
@@ -359,15 +359,15 @@ test('FND88-6 宽单元 floor/obj 非法值归 0;-1 不再回绕成 65535;isVali
 
 /* ═════════════ 7. FREEZE.md 与实测一致 ═════════════ */
 
-test('FND88-7 FREEZE.md:329 项 / 11 表 / 746-754,且登记 wire.ts 与 delta.ts', () => {
+test('FND88-7 FREEZE.md:330 项 / 11 表 / 746-755,且登记 wire.ts 与 delta.ts', () => {
   const md = readFileSync(join(ROOT, 'shared/contracts/FREEZE.md'), 'utf8');
 
   /* 数字必须与**代码实测**对齐(不是抄文档)。 */
-  eq(TOTAL_ITEM_COUNT, 329, '实测物品总数');
+  eq(TOTAL_ITEM_COUNT, 330, '实测物品总数');
   eq(ITEM_TABLES.length, 11, '实测分表数');
-  ok(md.includes('329'), 'FREEZE.md 必须写 329 项');
+  ok(md.includes('330'), 'FREEZE.md 必须写 330 项');
   ok(md.includes('十一分表'), 'FREEZE.md 必须写「十一分表」');
-  ok(md.includes('746-754'), 'FREEZE.md 必须写明 3.11 区段 746-754');
+  ok(md.includes('746-755'), 'FREEZE.md 必须写明 3.11 区段 746-755');
   ok(md.includes('3.11'), 'FREEZE.md 必须点名 §3.11 补录表');
 
   /* 两个文件必须进目录树 + API 表。 */

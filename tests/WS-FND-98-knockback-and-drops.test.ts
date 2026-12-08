@@ -325,11 +325,11 @@ test('FND98-14 ★ 生产接线:打死怪 ⇒ `lastMobDrops`(同种子同一次�
   };
 
   const s7 = kill(7, 'mob_squirrel#1');
-  eq(JSON.stringify(s7.lastMobDrops.map((d) => d.itemId)), '[101,753]',
-    '★ 种子 7 + 实例 #1 ⇒ 101 与 753 都掉(稀有树种抽中;字面量锚:0.15 的概率)');
+  eq(JSON.stringify(s7.lastMobDrops.map((d) => d.itemId)), '[101,753,755]',
+    '★ 种子 7 + 实例 #1 ⇒ 101 与 753 都掉(稀有树种抽中;字面量锚:0.15 的概率),外加必掉的 755 金币(CR-33,升序排末)');
   const s17 = kill(17, 'mob_squirrel#1');
-  eq(JSON.stringify(s17.lastMobDrops.map((d) => d.itemId)), '[101]',
-    '★ 种子 17 + 实例 #1 ⇒ 只掉必掉的 101(同一只怪、另一个世界:稀有树种没抽中)');
+  eq(JSON.stringify(s17.lastMobDrops.map((d) => d.itemId)), '[101,755]',
+    '★ 种子 17 + 实例 #1 ⇒ 只掉必掉的 101 与 755 金币(同一只怪、另一个世界:稀有树种没抽中)');
   const same = kill(7, 'mob_squirrel#1');
   eq(JSON.stringify(same.lastMobDrops), JSON.stringify(s7.lastMobDrops),
     '★ 同种子 + **同一次击杀**(同实例 id)⇒ 同一份掉落(可复现)');
@@ -343,12 +343,12 @@ test('FND98-14 ★ 生产接线:打死怪 ⇒ `lastMobDrops`(同种子同一次�
     '★ 没抽中那一次也逐位相同');
 
   const golem = kill(7, 'mob_choco_golem#1');
-  eq(JSON.stringify(golem.lastMobDrops.map((d) => d.itemId)), '[105,603,751]',
-    '★ 种子 7 的巧克力盾卫 ⇒ 751 抽中(同一个字段在另一只怪上同样生效)');
+  eq(JSON.stringify(golem.lastMobDrops.map((d) => d.itemId)), '[105,603,751,755]',
+    '★ 种子 7 的巧克力盾卫 ⇒ 751 抽中(同一个字段在另一只怪上同样生效),外加必掉的 755 金币(CR-33,升序排末)');
   eq(golem.lastMobDrops.find((d) => d.itemId === 105)?.count, 5, '件数按手册 ×5 传下去');
   const golem1 = kill(1, 'mob_choco_golem#1');
-  eq(JSON.stringify(golem1.lastMobDrops.map((d) => d.itemId)), '[105,603]',
-    '★ 种子 1 ⇒ 必掉的 105/603 在,稀有甜点食谱 751 不在');
+  eq(JSON.stringify(golem1.lastMobDrops.map((d) => d.itemId)), '[105,603,755]',
+    '★ 种子 1 ⇒ 必掉的 105/603 与 755 金币(CR-33)在,稀有甜点食谱 751 不在');
 
   /* 没发生过击杀 ⇒ 空(与 `lastKillSettle === null` 一起可区分)。 */
   const quiet = bareSim();

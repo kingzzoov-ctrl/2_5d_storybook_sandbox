@@ -142,7 +142,8 @@ function slowFrame(sim: SimHandle): void {
 const ITEM_BERRY = 121;   // 露水甜莓(可播种的水果)
 const ITEM_PEACH = 122;   // 金秋蜜桃(水豚饲料)
 const ITEM_WHEAT = 123;   // 黄金小麦(绵羊饲料)
-const ITEM_BOSS_RELIC = 704; // 果冻王凝露皇冠(Boss遗物,V=250,无定价)
+const ITEM_BOSS_RELIC = 704; // 果冻王凝露皇冠(Boss遗物,V=250,CR-33 之后 price=25 金币)
+const ITEM_UNPRICED = 119;   // 云朵棉花(普通材料,V=25,没写 price ⇒ 照实「无定价」)
 const SOIL = 301;         // 肥沃农田耕地
 const TROUGH = 529;       // 牧场动物自动饲育槽
 const FURNITURE = 351;    // 暖松原木圆墙 · 任意可拆的 obj
@@ -329,22 +330,23 @@ test('FND77-4 跨日结算按**整数天**:0.4 + 0.6 天 ⇒ 恰好结 1 天;花
 
 /* ═══════════ 5. 百货店:`BUY_ITEM` 走生产分派链 ═══════════ */
 
-test('FND77-5 ★负对照:内容表没有价格 ⇒ `BUY_ITEM` 被拒且摊位库存一件不少', () => {
-  /* 出处:`systems/depot.ts` 的纪律 —— 内容表只有 `value`(价值分),没有 `price`。
+test('FND77-5 ★负对照:内容表没写价格 ⇒ `BUY_ITEM` 被拒且摊位库存一件不少', () => {
+  /* 出处:`systems/depot.ts` 的纪律 —— 价格只认内容表的 `price`,不拿 `value`(价值分)当价。
+     CR-33 之后 14 件上架物品写了 `price`,「没写价」的负对照改用 119(云朵棉花,value=25、没有 price)。
      怎么变红:
        · 动作工厂把 `purchaseQuote` 当摆设(直接成交)⇒ 第 3 条;
-       · 拿 `value`(704 = 250)当价格 ⇒ 第 2 条(会成交)。 */
+       · 拿 `value`(119 = 25)当价格 ⇒ 第 2 条(会成交)。 */
   const { rt, sim } = newWorld();
-  sim.setStallStock({ [ITEM_BOSS_RELIC]: 5 });
-  eq(sim.purchaseQuote(ITEM_BOSS_RELIC, 2).ok, false, '锚:704 在内容表里没有定价');
+  sim.setStallStock({ [ITEM_UNPRICED]: 5 });
+  eq(sim.purchaseQuote(ITEM_UNPRICED, 2).ok, false, '锚:119 在内容表里没有定价');
 
   const out = rt.dispatchAction(
-    'p1', RoomAction.BUY_ITEM, { itemId: ITEM_BOSS_RELIC, qty: 2 } as unknown as ActionPayload,
+    'p1', RoomAction.BUY_ITEM, { itemId: ITEM_UNPRICED, qty: 2 } as unknown as ActionPayload,
   );
   eq(out.ok, false, '★ 没有定价 ⇒ 不能成交');
   eq(out.kind, 'INVALID', '状态不对是 INVALID,不是 PERMISSION');
   ok((out.reason ?? '').includes('无定价'), `理由必须说「无定价」(${out.reason ?? ''})`);
-  eq(sim.stallStockOf(), { [ITEM_BOSS_RELIC]: 5 }, '★ 被拒时库存一件不少');
+  eq(sim.stallStockOf(), { [ITEM_UNPRICED]: 5 }, '★ 被拒时库存一件不少');
 
   /* ★ 负对照 2:动作确实登记在表里(不是掉进 NOT_IMPLEMENTED) */
   ok(out.kind !== 'NOT_IMPLEMENTED', 'BUY_ITEM 必须有执行者(登记在 ACTION_HANDLERS)');
@@ -393,6 +395,8 @@ test('FND77-5b 有价时成交:单价 30 × 2 件 = 60,背包 +2,库存 5 → 3(
     classifyFailure: () => ({ ok: false, kind: 'INVALID' }),
     materialsOf: () => null,
     hostPositionOf: () => null,
+    /* CR-33:买货先判币够不够(按件读口);755 = 金币,身上有 100 枚,够付 60。 */
+    itemCountOf: (_userId: string, itemId: number) => (itemId === 755 ? 100 : 0),
     applyInventory: (_userId: string, input: { ops: readonly { itemId: number; delta: number }[] }) => {
       applied.push(input);
       return { allowed: true, afterTotal: 2 };

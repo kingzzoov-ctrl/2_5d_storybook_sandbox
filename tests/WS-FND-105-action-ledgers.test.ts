@@ -285,7 +285,8 @@ test('FND105-1 BUY_ITEM 同一帧的第二单不再被判重放;显式 orderId �
   /* 注入:只传 `{ actorId }`(不传 `orderId`)⇒ 世界侧键退化成 `actor#item#frame`
      ⇒ 第二单 `replayed:true` ⇒ 第 3 行红。 */
   const depot = makeDepot({ [LOG]: 5 });
-  const rig = makeRig({ roomId: 'wsfnd105_buy', tick: 9, host: depot.host });
+  /* CR-33:买货要在同一批里扣金币(755);夹具每件报价 10 枚,这条一共成交 4 单,预置 60 枚足够。 */
+  const rig = makeRig({ roomId: 'wsfnd105_buy', tick: 9, host: depot.host, owns: { 755: 60 } });
 
   const first = disp(rig, RoomAction.BUY_ITEM, { itemId: LOG, qty: 1 });
   const second = disp(rig, RoomAction.BUY_ITEM, { itemId: LOG, qty: 1 });
@@ -315,8 +316,8 @@ test('FND105-1 BUY_ITEM 同一帧的第二单不再被判重放;显式 orderId �
 test('FND105-2 负对照:同一帧两个玩家买同一件 ⇒ 键不同、各自成交', () => {
   /* 注入:把 `actorId` 从 opts 里删掉 ⇒ 退化键 `#item#frame` 撞同一把 ⇒ 第二个玩家红。 */
   const depot = makeDepot({ [LOG]: 5 });
-  const rigA = makeRig({ roomId: 'wsfnd105_two', tick: 3, actorId: 'p1', host: depot.host });
-  const rigB = makeRig({ roomId: 'wsfnd105_two', tick: 3, actorId: 'p2', host: depot.host });
+  const rigA = makeRig({ roomId: 'wsfnd105_two', tick: 3, actorId: 'p1', host: depot.host, owns: { 755: 20 } });
+  const rigB = makeRig({ roomId: 'wsfnd105_two', tick: 3, actorId: 'p2', host: depot.host, owns: { 755: 20 } });
 
   const a = disp(rigA, RoomAction.BUY_ITEM, { itemId: LOG, qty: 1 });
   const b = disp(rigB, RoomAction.BUY_ITEM, { itemId: LOG, qty: 1 });

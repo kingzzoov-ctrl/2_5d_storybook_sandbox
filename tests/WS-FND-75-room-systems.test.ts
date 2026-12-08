@@ -413,17 +413,22 @@ test('FND75-17 冠名净化复用同一处规则:空名回落,超长截断,换�
 
 /* ═══════════ 5. 百货店:上架与购买结算(depot) ═══════════ */
 
-test('FND75-18 内容表没有 `price` ⇒ 照实「无定价」(不拿 value 当价格)', () => {
-  /* 出处:内容表只有 `value`(炼金价值分),没有 `price`。
-     怎么变红:把 value 当价格 ⇒ 第 1 条(704 的 value=250 会被报成有价);
-     写一个默认价(比如 1 金)⇒ 第 2 条。 */
-  ok(!ITEM_LIST.some((i) => 'price' in (i as unknown as Record<string, unknown>)),
-    '锚:内容表当前没有任何 price 字段');
+test('FND75-18 只有 14 件上架物品写了 `price`(金币);价不是 value,没写价的照实「无定价」', () => {
+  /* 出处:CR-33 之后内容表只给 14 件可上架物品(Boss遗物 / 奇物)写了 `price`(单位 755 金币),
+     其余物品仍没有 `price` 字段;`value` 是炼金价值分,不是售价。
+     怎么变红:把 value 当价格 ⇒ 第 4 条(704 会被报成 250);
+     给没写价的物品编一个默认价(比如 1 金)⇒ 第 5 条。 */
+  const withPrice = ITEM_LIST.filter((i) => 'price' in (i as unknown as Record<string, unknown>)).map((i) => i.id);
+  eq(withPrice.length, 14, '锚:内容表只有 14 件写了 price');
+  ok(!withPrice.includes(101), '锚:101(不可上架)没有 price 字段');
   eq(ITEM_BY_ID.get(704)?.value, 250, '锚:704 的 value 是 250(价值分,不是售价)');
 
   const p = priceOf(704);
-  eq(p.kind, 'UNPRICED', '★ 没有定价就是没有定价');
-  ok(p.kind === 'UNPRICED' && p.reason.includes('无定价'), '理由必须明说"无定价"');
+  eq(p.kind, 'PRICED', '★ 704 写了价就是有价');
+  ok(p.kind === 'PRICED' && p.price === 25, '★ 售价是内容表写的 25 金币,不是 value 的 250');
+  const q = priceOf(101);
+  eq(q.kind, 'UNPRICED', '★ 没写价的 101 就是没有定价');
+  ok(q.kind === 'UNPRICED' && q.reason.includes('无定价'), '理由必须明说"无定价"');
   eq(priceOf(99999).kind, 'UNPRICED', '内容表里没有的物品也不可能定价');
 });
 
@@ -448,10 +453,11 @@ test('FND75-20 ★负对照:库存不足 ⇒ 购买被拒且库存**一件不少
 });
 
 test('FND75-21 ★负对照:无定价 ⇒ 购买被拒且库存不变(不编一个价卖出去)', () => {
-  /* 怎么变红:缺省价回落成 1 或 value ⇒ 第 1 条。 */
-  const out = buy({ itemId: 704, qty: 1, stock: { 704: 3 } });
+  /* 怎么变红:缺省价回落成 1 或 value ⇒ 第 1 条。
+     CR-33:704 等 14 件上架物品现在写了 `price`,所以「没写价」的负对照改用 119(云朵棉花,普通材料,没有 price)。 */
+  const out = buy({ itemId: 119, qty: 1, stock: { 119: 3 } });
   eq(out.ok, false, '内容表没定价 ⇒ 不能成交');
-  eq(out.stock, { 704: 3 }, '库存不变');
+  eq(out.stock, { 119: 3 }, '库存不变');
   eq(out.cost, 0);
   ok(out.reason.includes('无定价'), '理由必须说"无定价"');
 });

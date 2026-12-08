@@ -25,7 +25,7 @@ export const STORY_QUESTS: readonly StoryQuest[] = [
   {
     id: 'quest_town_main1', title: '要一点红', chapter: 'town', kind: 'show',
     giver: 'npc_painter', to: 'npc_painter',
-    need: { itemId: 121, count: 3 }, reward: { itemId: 160, count: 2 },
+    need: { itemId: 121, count: 3 }, reward: { itemId: 755, count: 15 },
     requires: [],
     lines: [
       '我的《彩虹画集》缺一点红。拿三颗露水甜莓来给我瞧瞧,只瞧不吃 —— 上回我说只瞧不吃,结果把画笔啃掉了半截。',
@@ -36,7 +36,7 @@ export const STORY_QUESTS: readonly StoryQuest[] = [
   {
     id: 'quest_town_main2', title: '差半个音', chapter: 'town', kind: 'relay',
     giver: 'npc_watchman', to: 'npc_mayor',
-    reward: { itemId: 151, count: 2 },
+    reward: { itemId: 755, count: 15 },
     requires: [],
     lines: [
       '我是更夫梆子,三更敲三下,从没错过。可这几夜总觉得差了半下,敲完心里空落落的。你替我跑一趟,告诉镇长阿岭:镇上的更声差了半个音。',

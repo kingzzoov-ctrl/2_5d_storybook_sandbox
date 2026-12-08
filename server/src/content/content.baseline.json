@@ -3,14 +3,14 @@
   "baselineFormat": 1,
   "fingerprints": {
     "version": 2,
-    "items": "a008a5e6",
-    "mobs": "487f4515",
+    "items": "419a90d3",
+    "mobs": "cfef5613",
     "bosses": "cf4bd9dc",
     "modes": "b854dbfe",
-    "overall": "0afe5562"
+    "overall": "0f7f3e7c"
   },
   "counts": {
-    "items": 329,
+    "items": 330,
     "mobs": 24,
     "bosses": 8,
     "modes": 4,
@@ -345,7 +345,8 @@
     "751": 325,
     "752": 326,
     "753": 327,
-    "754": 328
+    "754": 328,
+    "755": 329
   },
   "names": {
     "101": "暖松原木",
@@ -676,7 +677,8 @@
     "751": "稀有甜点食谱",
     "752": "蓬松彩羽",
     "753": "稀有树种",
-    "754": "城堡图纸"
+    "754": "城堡图纸",
+    "755": "金币"
   },
   "mobIds": [
     "mob_sheep",

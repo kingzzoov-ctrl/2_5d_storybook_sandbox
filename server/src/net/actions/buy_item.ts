@@ -16,9 +16,11 @@
  * 3 世界源没有摊位能力         ⇒ NOT_IMPLEMENTED(显式能力缺失,不静默放行)
  * 4 itemId / qty 形状不对      ⇒ INVALID
  * 5 报价不成立(无定价/库存不足)⇒ INVALID,库存一件不少
- * 6 背包收不下                 ⇒ INVALID,库存不动(还没提交)
- * 7 提交被拒                   ⇒ INVALID,背包退回去(不吞东西)
- * 8 成交                       ⇒ OK + effect(itemId / qty / cost / 剩余库存)
+ * 5b 扣币前置(CR-33)          ⇒ 报价金额非正整数 / 读口没接(NOT_IMPLEMENTED)/ 金币不够 /
+ *                                同批净变化越单帧上限,一律 INVALID,背包与库存零副作用
+ * 6 背包收不下(货 +qty 与币 -cost 同一批)⇒ INVALID,币没扣、库存不动(还没提交)
+ * 7 提交被拒                   ⇒ INVALID,货与币一起退回去(不吞东西)
+ * 8 成交                       ⇒ OK + effect(itemId / qty / cost / 剩余库存 / charged: true)
  * ```
  *
  * ## ★ 同帧多单不再被判重放(审计 P2,见下文 `derivedOrderIdOf`)
@@ -28,13 +30,12 @@
  * 回 `replayed: true` 被退回,回执写成 `INVALID`「成交提交被拒」。
  * 现在:报文带 `orderId` 就用它;不带则由服务端派生 `actor#item#tick#序号`。
  *
- * ## ⚠️ 本仓**没有货币账本**(这是如实边界,不是遗漏)
+ * ## 货币:755「金币」是一件背包物品(CR-33)
  *
- * 内容表里**没有「金币」这件物品**(`ITEM_LIST` 101~745 里没有),`PlayerState`
- * 也没有货币字段。⇒ 本动作把 `cost`(单价 × 数量)**算出来并回执**,
- * 但**不扣任何货币** —— 扣不了的东西不许假装扣了。
- * 货币化(用哪件物品当钱?还是新加一个玩家字段?)是 owner 裁决,
- * 见本文件末尾的「仍未接」清单。
+ * 币就是内容表里的 755(`COIN_ITEM_ID`),没有独立的货币账本,也没有玩家字段:
+ * 成交时在**同一次** `applyInventory` 里「货 +qty、币 -cost」,账只有背包按件账这一份。
+ * 买得起与否用按件读口 `ownedItemCount` 在碰背包**之前**预判(闸里扣不够会记违规流水)。
+ * 回执的 `cost` 是实扣的币数,`charged: true`。
  *
  * ## 零副作用的地基
  *
@@ -42,9 +43,9 @@
  * 动世界;成交后才 `purchaseCommit`。这段拆分的唯一理由就是第 6/7 步:
  * 背包与库存必须**要么都变、要么都不变**。
  */
-import { ITEM_BY_ID } from '../../../../shared/constants/items.ts';
-import { ItemSourcePurpose } from '../anticheat.ts';
-import { bindItemSource, unbindItemSource } from './item_source.ts';
+import { COIN_ITEM_ID, ITEM_BY_ID } from '../../../../shared/constants/items.ts';
+import { ItemSourcePurpose, MAX_ITEM_DELTA_PER_TICK } from '../anticheat.ts';
+import { bindItemSource, missingItemReadPort, ownedItemCount, unbindItemSource } from './item_source.ts';
 import type { ActionOutcome } from '../room.ts';
 import type { ActionContext, ActionHandler } from './types.ts';
 
@@ -200,19 +201,49 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     return { ok: false, kind: 'INVALID', reason: quote.reason };
   }
 
-  /* 6 先收进背包(产出侧必须先铸**绑定凭证**再 `applyInventory`,否则按「凭空产出」拒)。 */
+  /* 5b 扣币的前置判定(CR-33)。三项都在碰背包之前做,零副作用:
+     ① 报价金额必须是正整数:0 / 小数 / NaN / 负数不许当成扣币增量送进反作弊闸;
+     ② 币够不够用**按件读口**预判:闸里负 delta 不够会判 NEGATIVE 并**记违规流水**,
+        诚实玩家点多了会被累计踢出,所以买不起必须在调用 `applyInventory` 之前就拒。
+        读口没接(`null`)不等于没钱,如实报「链路没接」;
+     ③ 同批净变化 = qty - cost,闸口要求 |净变化| ≤ `MAX_ITEM_DELTA_PER_TICK`,
+        越了就在这里拒并说清上限,不让闸判 BURST 去记违规。 */
+  const charge = quote.cost;
+  if (!Number.isInteger(charge) || charge <= 0) {
+    return {
+      ok: false, kind: 'INVALID',
+      reason: `报价金额必须是正整数金币(实得 ${String(charge)})⇒ 未成交`,
+    };
+  }
+  const coins = ownedItemCount(ctx, COIN_ITEM_ID);
+  if (coins === null) return missingItemReadPort(ctx);
+  if (coins < charge) {
+    return {
+      ok: false, kind: 'INVALID',
+      reason: `金币不够:要 ${charge} 枚,身上只有 ${coins} 枚 ⇒ 未成交`,
+    };
+  }
+  if (Math.abs(qty - charge) > MAX_ITEM_DELTA_PER_TICK) {
+    return {
+      ok: false, kind: 'INVALID',
+      reason: `一次买 ${qty} 件要 ${charge} 枚金币,同批背包净变化 ${qty - charge} 超过单帧上限 ${MAX_ITEM_DELTA_PER_TICK} ⇒ 请少买几件、分次买`,
+    };
+  }
+
+  /* 6 收货并扣币,**同一批**(`applyInventory` 整批放行或整批拒 ⇒ 要么都变、要么都不变)。
+     产出侧(货 +qty)必须先铸**绑定凭证**,否则按「凭空产出」拒;币是负 delta,不需要凭证。 */
   const src = bindItemSource(ctx, itemId, ItemSourcePurpose.PURCHASE);
   const gain = ctx.applyInventory(ctx.actorId, {
-    ops: [{ itemId, delta: qty, source: src }],
+    ops: [{ itemId, delta: qty, source: src }, { itemId: COIN_ITEM_ID, delta: -charge }],
   });
   if (!gain.allowed) {
-    /* 背包收不下 ⇒ 库存**还没动**(提交在第 7 步)⇒ 无需回滚,直接拒。
+    /* 背包收不下 ⇒ 整批被拒,币没扣,库存**还没动**(提交在第 7 步)⇒ 无需回滚,直接拒。
        ★ 审计 P3:这张凭证已经**登记**过了,而它没有被用掉 ⇒ **显式撤销**,
        否则本 tick 内它一直是「服务端认可过的来源」(靠「消耗侧不读」兜是巧合,不是判据)。 */
     unbindItemSource(ctx, src);
     return {
       ok: false, kind: 'INVALID',
-      reason: `背包收不下 ${qty} 件(${gain.rejectCode ?? '被拒'})⇒ 未成交,摊位库存不变`,
+      reason: `背包收不下 ${qty} 件(${gain.rejectCode ?? '被拒'})⇒ 未成交,金币与摊位库存都不变`,
     };
   }
 
@@ -221,29 +252,36 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   const tick = tickOf(ctx);
   const seq = nextOrderSeq(seqBucketOf(ctx, tick), itemId);
   const orderId = givenOrderId ?? derivedOrderIdOf(ctx, itemId, tick, seq);
+  /* ★ 必须 `.call(host, …)` 把 `this` 绑回宿主:`WorldSim.purchaseCommit` 内部读 `this.frameCount` /
+     `this.depotStock`,摘成裸函数调用会 `Cannot read properties of undefined`。内容表没写价之前
+     流程走不到这一步,所以这个缺口一直没暴露;写了价之后,生产路径每次成交都会崩(WS-FND-545 实测)。 */
   const commitFn = host.purchaseCommit as PurchaseCommitWithKey;
-  const commit = commitFn(itemId, qty, { actorId: ctx.actorId, orderId });
+  const commit = commitFn.call(host, itemId, qty, { actorId: ctx.actorId, orderId });
   if (!commit.ok) {
-    /* ★ 审计 P0-2:退回是**负 delta**(把这 qty 件拿回去),不是产出 ⇒
+    /* ★ 审计 P0-2:退货是**负 delta**(把这 qty 件拿回去),不是产出 ⇒
        **不发凭证**。修前这里 `grantItemSource(refundSrc)` ⇒ 一张退款凭证凭空多出来,
-       而且和正向那条一样不绑 itemId。负 delta 也不需要 source(凭证链只约束产出侧)。 */
+       而且和正向那条一样不绑 itemId。负 delta 也不需要 source(凭证链只约束产出侧)。
+       CR-33:币要**一起退**。退币是 +charge,属产出侧 ⇒ 必须先铸一张**绑到 755** 的购买凭证
+       (与收货那张是两张:令牌绑 行为人 / 物品 / 用途 / tick,换物品即伪造)。 */
+    const coinSrc = bindItemSource(ctx, COIN_ITEM_ID, ItemSourcePurpose.PURCHASE);
     const refund = ctx.applyInventory(ctx.actorId, {
-      ops: [{ itemId, delta: -qty }],
+      ops: [{ itemId, delta: -qty }, { itemId: COIN_ITEM_ID, delta: charge, source: coinSrc }],
     });
+    if (!refund.allowed) unbindItemSource(ctx, coinSrc);
     return {
       ok: false, kind: 'INVALID',
-      reason: `成交提交被拒(${commit.reason})⇒ 已退回背包那 ${qty} 件`
+      reason: `成交提交被拒(${commit.reason})⇒ 已退回背包那 ${qty} 件与 ${charge} 枚金币`
         + (refund.allowed ? '' : `(退回也被拒:${refund.rejectCode ?? '被拒'})`),
     };
   }
 
-  /* 8 成交回执。`cost` 只是**算出来的**成本(本仓没有货币账本,见文件头)。 */
+  /* 8 成交回执。`cost` 是**实际扣掉**的金币数(与第 6 步那条 -charge 同值),`charged: true`。 */
   return {
     ok: true, kind: 'OK',
     effect: {
       itemId,
       qty,
-      cost: commit.cost,
+      cost: charge,
       /* ★ 提交时的实测库存(权威),不是 `quote.stock` 那张报价快照 ——
          两者在「报价之后、提交之前库存又被动过」时会分叉。
          `?? quote...` 只是给**不返回该字段的老世界源/测试桩**兜底:它们连
@@ -253,7 +291,7 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
          是可判定事实,不该只活在服务端内存里。 */
       orderId,
       roomKey: 'CLOUD_DEPOT',
-      charged: false,
+      charged: true,
     },
   };
 };

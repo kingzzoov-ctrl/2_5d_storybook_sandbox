@@ -104,13 +104,13 @@ node scripts/verify.ts --all
 `AlchemyCategory`(7)· `PrimaryMechanic`(10)· `SecondaryElement`(8)· `BaseSilhouette`(9)· `ParticleAura`(7)·
 `StatWeights` · `VisualStyle` · `LLMAlchemyOutputSchema` · `RarityTier` + `RARITY_LABEL`(四档阈值 1.00 / 1.25 / 1.55)· `RolledStats` · `ItemInstanceStats` · `AlchemyRecipeRow` · `recipeHash()` · `DEW_ITEM_ID=130` `ALCHEMY_FURNACE_ID=536` `BETA_DEW=0.15`。
 
-### 2.5 `shared/constants/items.ts` — 329 项配表
+### 2.5 `shared/constants/items.ts` — 330 项配表
 
-`ITEM_LIST: readonly ItemDef[]`(329 条)· `ITEM_BY_ID: ReadonlyMap<number, ItemDef>` · `TOTAL_ITEM_COUNT=329` · `ITEM_TABLES`(十一分表 key/range/count)· `itemName(id)` `itemValue(id)` `itemTags(id)` `expandRecipe()`。
+`ITEM_LIST: readonly ItemDef[]`(330 条)· `ITEM_BY_ID: ReadonlyMap<number, ItemDef>` · `TOTAL_ITEM_COUNT=330` · `ITEM_TABLES`(十一分表 key/range/count)· `itemName(id)` `itemValue(id)` `itemTags(id)` `expandRecipe()`。
 
 ID 分段(与手册 §3 完全一致,**任何写手不得新增或改号**):
-`101-130` 自然(30) · `151-170` 半成品(20) · `201-218` 工具(18) · `221-255` 整蛊玩具(35) · `301-330` 地砖(30) · `351-385` 建筑构件(35) · `401-440` 电路物流竞技(40) · `501-537` 家具设备(37) · `601-630` 料理时装(30) · `701-745` 战利品武器护甲祭品(45) · **`746-754` 3.11 手册补录:牧场产出 2 + 无 ID 抽象奖励 7(9)**。
-合计 **329 项 / 11 张分表**(320 原有 + 9 扩编,由 `tests/WS-FND-79-content-expansion.test.ts` 钉住)。
+`101-130` 自然(30) · `151-170` 半成品(20) · `201-218` 工具(18) · `221-255` 整蛊玩具(35) · `301-330` 地砖(30) · `351-385` 建筑构件(35) · `401-440` 电路物流竞技(40) · `501-537` 家具设备(37) · `601-630` 料理时装(30) · `701-745` 战利品武器护甲祭品(45) · **`746-755` 3.11 手册补录:牧场产出 2 + 无 ID 抽象奖励 7 + 货币 1(10)**。
+合计 **330 项 / 11 张分表**(320 原有 + 10 扩编,由 `tests/WS-FND-79-content-expansion.test.ts` 钉住)。
 
 ### 2.6 `shared/constants/mobs.ts` / `bosses.ts`
 

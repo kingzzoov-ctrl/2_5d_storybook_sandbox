@@ -22,7 +22,7 @@
  *   1   厨娘·桂姨(有自己的旧差事)作收话人、背包恰好装满:念她自己的第 0 句,不是邮差的催办句也不是道谢句;note 在;账本 / 背包 / 违规原样;
  *       连搭两遍同样;腾出地方后念道谢句并发谢礼 160 ×3
  *   2   邮差·鸽哨(发布者)处的催办句仍是第 1 句,没被一刀切改掉
- *   3   镇长·阿岭(没有 quest 字段、只当收话人)作收话人、背包装满:念他自己的第 0 句;腾出地方后道谢并发 151 ×2
+ *   3   镇长·阿岭(没有 quest 字段、只当收话人)作收话人、背包装满:念他自己的第 0 句;腾出地方后道谢并发 755 ×15
  *   4   预检放行而闸仍拒(注入:谢礼那一批 `applyInventory` 被拒):同样念收话人自己的话,不封账;撤掉注入后能正常交
  *   5   非 relay 的差事(画师·阿绘 show)发布者即收话人,缺料时催办句仍是第 1 句 —— 修法只动 relay 的收话人
  *   6   ★ 全矩阵 45 格(12 条「收话人自带旧差事」的 relay × 旧差事三态 + 9 条「收话人没有旧差事」的 relay):背包装满时 `line` 都等于收话人自己的第 0 句,
@@ -76,8 +76,8 @@ const ownLinesOf = (id: string): readonly string[] => {
   return n.lines;
 };
 const POST1 = linesOfQuest('quest_town_post1'); /* 邮差·鸽哨 → 厨娘·桂姨,谢 160 ×3 */
-const MAIN2 = linesOfQuest('quest_town_main2'); /* 更夫·梆子 → 镇长·阿岭,谢 151 ×2 */
-const MAIN1 = linesOfQuest('quest_town_main1'); /* 画师·阿绘 show,需 121 ×3,谢 160 ×2 */
+const MAIN2 = linesOfQuest('quest_town_main2'); /* 更夫·梆子 → 镇长·阿岭,谢 755 ×15 */
+const MAIN1 = linesOfQuest('quest_town_main1'); /* 画师·阿绘 show,需 121 ×3,谢 755 ×15 */
 const COOK_OWN = ownLinesOf('npc_cook')[0]!;
 const MAYOR_OWN = ownLinesOf('npc_mayor')[0]!;
 const BAG_FULL_KEYWORD = '背包装不下谢礼';
@@ -209,7 +209,7 @@ test('FND381-2 relay 发布者(邮差·鸽哨)处的催办句仍是第 1 句:修
   } finally { r.shutdown([u]); }
 });
 
-test('FND381-3 relay 收话人是没有 quest 字段的镇长·阿岭:背包装满时念他自己的话;腾地方后道谢并发 151 ×2', () => {
+test('FND381-3 relay 收话人是没有 quest 字段的镇长·阿岭:背包装满时念他自己的话;腾地方后道谢并发 755 ×15', () => {
   const r = boot();
   const u = 'q381_3';
   try {
@@ -226,10 +226,11 @@ test('FND381-3 relay 收话人是没有 quest 字段的镇长·阿岭:背包装�
     ok(e.line !== MAIN2[1], '★ 不是更夫的催办句');
     eq(e.line, MAYOR_OWN, '念镇长自己的第 0 句');
     eq(r.bag(u), before, '背包逐字不变');
-    r.take(u, 101, 5);
+    /* CR-33:main2 的谢礼是 755 ×15,背包要腾出 15 格才放得下(预检按件数判)。 */
+    r.take(u, 101, 15);
     const done = eff(r.talk(u, 'npc_mayor'));
-    eq([done.questNow, done.turnedIn, done.rewardItemId, done.rewardCount, done.line], ['completed', true, 151, 2, MAIN2[2]], '腾出地方后:送达、发 151 ×2、念道谢句');
-    eq(r.bag(u)['151'], 2, '谢礼落进背包');
+    eq([done.questNow, done.turnedIn, done.rewardItemId, done.rewardCount, done.line], ['completed', true, 755, 15, MAIN2[2]], '腾出地方后:送达、发 755 ×15、念道谢句');
+    eq(r.bag(u)['755'], 15, '谢礼落进背包');
   } finally { r.shutdown([u]); }
 });
 
@@ -325,7 +326,8 @@ const CELLS: readonly Cell[] = (() => {
         const violations = r.rt.drainViolations().length;
         const bagSame = JSON.stringify(r.bag(u)) === bag0;
         const ledgerSame = JSON.stringify(npcTalkLedgerOf(r.roomId, u).quests) === ledger0;
-        r.take(u, 101, 5);
+        /* CR-33:relay 里 main2 的谢礼是 755 ×15,统一腾出 15 格。 */
+        r.take(u, 101, 15);
         const g = eff(r.talk(u, q.to));
         out.push({
           relay: q.id, recv: q.to, legacy: st,

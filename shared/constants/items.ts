@@ -1,9 +1,9 @@
 /**
- * 冻结层:329 项全量物品配表(设计手册 §3.1 ~ §3.10 逐行落地 + §3.11 手册补录 9 项)。
+ * 冻结层:330 项全量物品配表(设计手册 §3.1 ~ §3.10 逐行落地 + §3.11 手册补录 10 项)。
  *
  * 这是全仓库唯一的 ID 事实源。任何模块引用物品一律通过 `ITEM_BY_ID` / `ITEM_LIST`,
  * 不得自行硬编码名称。表格 ID 与手册完全对齐(101~745,共 320 项),
- * 另加 §3.11 补录 746~754(9 项,见 `APPENDED` 的说明)。
+ * 另加 §3.11 补录 746~755(10 项,见 `APPENDED` 的说明)。
  *
  * 价值分 V 的标定规则(手册 §5.3 只给了少量锚点,其余按锚点插值):
  *   锚点:寒铁金属锭 V=45  ·  秘银魔导锭 V=85  ·  Boss 遗物 V=250
@@ -361,11 +361,11 @@ const COMBAT: ItemDef[] = [
   { id: 701, name: '鲜嫩野味肉块', category: C, tags: ['狩猎掉落', '食材', '肉类'], value: 30, note: '击杀野猪、沙蝎、甲虫等野生动物通用掉落。烤肉与熬制加攻大锅汤的核心肉材。' },
   { id: 702, name: '坚韧野兽毛皮', category: C, tags: ['狩猎掉落', '皮革', '护甲材料'], value: 45, note: '击杀森林野猪、穿山甲等野生动物掉落。缝制轻便皮甲、猎人箭袋与战鼓鼓面。' },
   { id: 703, name: '河狸钢牙切片', category: C, tags: ['狩猎掉落', '金属', '锋利', '破甲'], value: 120, note: '击败淘气造坝河狸掉落。锻造高破甲锯齿武器与高级伐木锯。' },
-  { id: 704, name: '果冻王凝露皇冠', category: C, tags: ['Boss遗物', '魔导', '高弹'], value: 250, note: '击败【草甸Boss:果冻国王】必定掉落。锻造果冻王传奇武器与高弹果冻护甲的核心遗物。' },
-  { id: 705, name: '千年绯樱妖木心', category: C, tags: ['Boss遗物', '木材', '治愈'], value: 250, note: '击败【绯樱Boss:千年垂枝妖狐】必定掉落。蕴含生机魔力,用于锻造落英法杖与全团回血图腾。' },
-  { id: 706, name: '深渊紫晶重甲壳', category: C, tags: ['Boss遗物', '石材', '反伤', '抗爆'], value: 250, note: '击败【溶洞Boss:深渊晶甲巨蟹】必定掉落。坚不可摧的紫晶壳,用于锻造反伤重盾与破城重锤。' },
-  { id: 707, name: '黄金法老毒尾针', category: C, tags: ['Boss遗物', '金属', '剧毒', '破甲'], value: 250, note: '击败【绿洲Boss:黄金沙暴法老蝎】必定掉落。用于锻造附带流沙漩涡与剧毒词条的传奇刺剑与长弓。' },
-  { id: 708, name: '永动发条太阳核', category: C, tags: ['Boss遗物', '机械', '魔导', '终极动力'], value: 250, note: '击败【遗迹Boss:远古发条时间巨像】掉落。终极魔导动力源,用于锻造磁暴齿轮炮与时停怀表。' },
+  { id: 704, name: '果冻王凝露皇冠', category: C, tags: ['Boss遗物', '魔导', '高弹'], value: 250, price: 25, note: '击败【草甸Boss:果冻国王】必定掉落。锻造果冻王传奇武器与高弹果冻护甲的核心遗物。' },
+  { id: 705, name: '千年绯樱妖木心', category: C, tags: ['Boss遗物', '木材', '治愈'], value: 250, price: 25, note: '击败【绯樱Boss:千年垂枝妖狐】必定掉落。蕴含生机魔力,用于锻造落英法杖与全团回血图腾。' },
+  { id: 706, name: '深渊紫晶重甲壳', category: C, tags: ['Boss遗物', '石材', '反伤', '抗爆'], value: 250, price: 25, note: '击败【溶洞Boss:深渊晶甲巨蟹】必定掉落。坚不可摧的紫晶壳,用于锻造反伤重盾与破城重锤。' },
+  { id: 707, name: '黄金法老毒尾针', category: C, tags: ['Boss遗物', '金属', '剧毒', '破甲'], value: 250, price: 25, note: '击败【绿洲Boss:黄金沙暴法老蝎】必定掉落。用于锻造附带流沙漩涡与剧毒词条的传奇刺剑与长弓。' },
+  { id: 708, name: '永动发条太阳核', category: C, tags: ['Boss遗物', '机械', '魔导', '终极动力'], value: 250, price: 25, note: '击败【遗迹Boss:远古发条时间巨像】掉落。终极魔导动力源,用于锻造磁暴齿轮炮与时停怀表。' },
   { id: 709, name: '萤光蝙蝠超声波翼', category: C, tags: ['狩猎掉落', '飞行', '声波', '魔导'], value: 110, note: '击败溶洞萤光蝙蝠掉落。制作吸血披风、夜间暴击饰品与滑翔翼。' },
   { id: 710, name: '熔岩炽热火灵核', category: C, tags: ['狩猎掉落', '火焰', '魔导', '燃料'], value: 130, note: '击败地下熔岩火灵掉落。免燃料永久加热高炉,或锻造烈焰附魔武器。' },
   { id: 711, name: '初心冒险者木剑', category: C, tags: ['武器', '近战轻剑', '木材'], value: 60, recipe: { 101: 4, 160: 1 }, station: 502, note: 'ATK +12;普攻三连挥砍,主动技 [Q] 旋风斩:旋转一圈击退周围小怪。' },
@@ -376,18 +376,18 @@ const COMBAT: ItemDef[] = [
   { id: 716, name: '秘银追星神弓', category: C, tags: ['武器', '远程猎弓', '金属', '穿透'], value: 420, recipe: { 157: 4, 120: 3, 116: 2 }, station: 504, note: 'ATK +42;箭矢穿透 2 个目标,主动技 [Q] 箭雨天降:在目标 4×4 区域降下持续 3 秒的星光箭雨。' },
   { id: 717, name: '晨露新芽魔杖', category: C, tags: ['武器', '元素法杖', '木材', '治疗'], value: 150, recipe: { 104: 3, 116: 2 }, station: 504, note: 'MATK +20;发射自动微追踪的星光弹,主动技 [Q] 治愈春风圈:为周围 5 格内所有队友恢复 60 HP。' },
   { id: 718, name: '极光星辰魔导师杖', category: C, tags: ['武器', '元素法杖', '魔能', '陨星'], value: 520, recipe: { 117: 3, 157: 3 }, station: 504, note: 'MATK +52;主动技 [Q] 陨石星落:1 秒预警后召唤一颗Q版彩色流星砸向怪群,造成巨额范围伤害与弹飞。' },
-  { id: 719, name: '【Boss传奇】果冻王弹跳皇冠锤', category: C, tags: ['武器', '传奇重锤', 'Boss遗物', '高弹'], value: 460, recipe: { 704: 1, 156: 4 }, station: 504, note: 'ATK +40,击退 +200%;主动技 [Q] 果冻王泰山压顶:高高跃起至 Z=3 猛砸地面,召唤 4 只友好小果冻帮全队咬怪。' },
-  { id: 720, name: '【Boss传奇】绯月落英吹雪扇', category: C, tags: ['武器', '传奇法器', 'Boss遗物', '治疗'], value: 470, recipe: { 705: 1, 152: 4 }, station: 504, note: 'MATK +46;普攻扇出三道回旋樱花风刃,主动技 [Q] 落英幻境:全队获得 5 秒花瓣护盾(吸收伤害并移速 +40%)。' },
-  { id: 721, name: '【Boss传奇】深渊紫晶破城盾锤', category: C, tags: ['武器', '传奇盾武', 'Boss遗物', '反伤'], value: 500, recipe: { 706: 1, 110: 4 }, station: 504, note: 'ATK +45,DEF +35;按住技能键架起绝对防御紫晶盾,将 Boss 的冲撞与弹幕 100% 反弹回去。' },
-  { id: 722, name: '【Boss传奇】法老流沙毒刺枪', category: C, tags: ['武器', '传奇长枪', 'Boss遗物', '聚怪'], value: 510, recipe: { 707: 1, 115: 4 }, station: 504, note: 'ATK +50;攻击附带中毒破甲,主动技 [Q] 流沙星璇:在枪尖生成流沙漩涡把周围 5 格怪物全部聚拢到一起供队友群殴。' },
-  { id: 723, name: '【Boss传奇】克洛诺斯磁暴齿轮炮', category: C, tags: ['武器', '传奇重炮', 'Boss遗物', '雷电'], value: 650, recipe: { 708: 1, 158: 8 }, station: 504, note: 'ATK +65;发射在怪物之间弹射 5 次的金色电弧齿轮,主动技 [Q] 时间凝滞力场:展开 6×6 钟表结界,冻结圈内所有怪物与弹幕 3 秒。' },
+  { id: 719, name: '【Boss传奇】果冻王弹跳皇冠锤', category: C, tags: ['武器', '传奇重锤', 'Boss遗物', '高弹'], value: 460, price: 46, recipe: { 704: 1, 156: 4 }, station: 504, note: 'ATK +40,击退 +200%;主动技 [Q] 果冻王泰山压顶:高高跃起至 Z=3 猛砸地面,召唤 4 只友好小果冻帮全队咬怪。' },
+  { id: 720, name: '【Boss传奇】绯月落英吹雪扇', category: C, tags: ['武器', '传奇法器', 'Boss遗物', '治疗'], value: 470, price: 47, recipe: { 705: 1, 152: 4 }, station: 504, note: 'MATK +46;普攻扇出三道回旋樱花风刃,主动技 [Q] 落英幻境:全队获得 5 秒花瓣护盾(吸收伤害并移速 +40%)。' },
+  { id: 721, name: '【Boss传奇】深渊紫晶破城盾锤', category: C, tags: ['武器', '传奇盾武', 'Boss遗物', '反伤'], value: 500, price: 50, recipe: { 706: 1, 110: 4 }, station: 504, note: 'ATK +45,DEF +35;按住技能键架起绝对防御紫晶盾,将 Boss 的冲撞与弹幕 100% 反弹回去。' },
+  { id: 722, name: '【Boss传奇】法老流沙毒刺枪', category: C, tags: ['武器', '传奇长枪', 'Boss遗物', '聚怪'], value: 510, price: 51, recipe: { 707: 1, 115: 4 }, station: 504, note: 'ATK +50;攻击附带中毒破甲,主动技 [Q] 流沙星璇:在枪尖生成流沙漩涡把周围 5 格怪物全部聚拢到一起供队友群殴。' },
+  { id: 723, name: '【Boss传奇】克洛诺斯磁暴齿轮炮', category: C, tags: ['武器', '传奇重炮', 'Boss遗物', '雷电'], value: 650, price: 65, recipe: { 708: 1, 158: 8 }, station: 504, note: 'ATK +65;发射在怪物之间弹射 5 次的金色电弧齿轮,主动技 [Q] 时间凝滞力场:展开 6×6 钟表结界,冻结圈内所有怪物与弹幕 3 秒。' },
   { id: 724, name: '森之游侠软皮甲', category: C, tags: ['护甲', '皮革', '闪避'], value: 180, recipe: { 702: 4, 160: 2 }, station: 504, note: 'HP上限 +40,DEF +8,闪避率 +10%;轻便灵活,翻滚冷却缩减 20%。' },
   { id: 725, name: '寒铁重装骑士甲', category: C, tags: ['护甲', '金属', '重甲'], value: 300, recipe: { 156: 6, 161: 2 }, station: 504, note: 'HP上限 +100,DEF +22;受击硬直减半,最适合在前面顶住 Boss 吸引仇恨。' },
   { id: 726, name: '秘银星辉魔导袍', category: C, tags: ['护甲', '金属', '布', '冷却缩减'], value: 380, recipe: { 157: 4, 120: 4 }, station: 504, note: 'HP上限 +60,DEF +14,技能冷却 -25%;释放治疗或护盾技能时范围扩大 50%。' },
-  { id: 727, name: '【Boss传奇】果冻王Q弹软糖甲', category: C, tags: ['护甲', '传奇', 'Boss遗物', '高弹'], value: 480, recipe: { 704: 1, 162: 6 }, station: 504, note: 'HP上限 +120,DEF +18;被动:受到近战攻击时,直接把攻击你的怪物像皮球一样弹飞 4 格。' },
-  { id: 728, name: '【Boss传奇】紫晶荆棘反伤甲', category: C, tags: ['护甲', '传奇', 'Boss遗物', '反伤'], value: 540, recipe: { 706: 1, 156: 6 }, station: 504, note: 'HP上限 +160,DEF +32;被动:减免 30% 伤害,并将所受伤害的 150% 化作紫晶尖刺反伤周围敌人。' },
-  { id: 729, name: '夜影吸血蝙蝠斗篷', category: C, tags: ['背饰', '奇物', '吸血', '飞行'], value: 260, recipe: { 709: 2, 161: 3 }, station: 504, note: '移速 +10%;每次武器或技能命中野生怪物时,恢复自身 3 HP。' },
-  { id: 730, name: '疾风二段跳羽戒', category: C, tags: ['饰品', '奇物', '敏捷', '位移'], value: 330, recipe: { 117: 1, 157: 2 }, station: 504, note: '允许角色在空中额外进行一次翻滚冲刺或二段跳,轻松越过 Boss 激光环。' },
+  { id: 727, name: '【Boss传奇】果冻王Q弹软糖甲', category: C, tags: ['护甲', '传奇', 'Boss遗物', '高弹'], value: 480, price: 48, recipe: { 704: 1, 162: 6 }, station: 504, note: 'HP上限 +120,DEF +18;被动:受到近战攻击时,直接把攻击你的怪物像皮球一样弹飞 4 格。' },
+  { id: 728, name: '【Boss传奇】紫晶荆棘反伤甲', category: C, tags: ['护甲', '传奇', 'Boss遗物', '反伤'], value: 540, price: 54, recipe: { 706: 1, 156: 6 }, station: 504, note: 'HP上限 +160,DEF +32;被动:减免 30% 伤害,并将所受伤害的 150% 化作紫晶尖刺反伤周围敌人。' },
+  { id: 729, name: '夜影吸血蝙蝠斗篷', category: C, tags: ['背饰', '奇物', '吸血', '飞行'], value: 260, price: 26, recipe: { 709: 2, 161: 3 }, station: 504, note: '移速 +10%;每次武器或技能命中野生怪物时,恢复自身 3 HP。' },
+  { id: 730, name: '疾风二段跳羽戒', category: C, tags: ['饰品', '奇物', '敏捷', '位移'], value: 330, price: 33, recipe: { 117: 1, 157: 2 }, station: 504, note: '允许角色在空中额外进行一次翻滚冲刺或二段跳,轻松越过 Boss 激光环。' },
   { id: 731, name: '同伴共鸣友爱徽章', category: C, tags: ['饰品', '团队', '光环', '精华'], value: 290, recipe: { 115: 2, 130: 3 }, station: 504, note: '周围 8 格内每有 1 名同房间队友,自身攻击力与防御力各提升 +5%(最高叠加至 +40%)。' },
   { id: 732, name: '甜莓瞬回生命药水', category: C, tags: ['药水瓶', '消耗品', '恢复'], value: 70, recipe: { 165: 1, 164: 1 }, station: 505, note: '饮用后瞬间恢复 100 HP(冷却 8 秒);也可直接扔向残血队友触发范围溅射治疗。' },
   { id: 733, name: '复苏天使羽毛笔', category: C, tags: ['团战消耗', '布', '复活', '精华'], value: 190, recipe: { 119: 2, 130: 1 }, station: 505, note: '扔向变成“幽灵泡泡”倒地的队友,哪怕隔着 6 格远也能瞬间将其满血复活并赋予 3 秒无敌。' },
@@ -405,10 +405,10 @@ const COMBAT: ItemDef[] = [
   { id: 745, name: '怪物生态诱捕笼', category: C, tags: ['沙盒机关', '金属', '木材', '捕捉'], value: 160, recipe: { 156: 4, 151: 4 }, station: 504, note: '放在地上装入甜莓诱饵;野生小怪走进笼子吃果子时自动落锁将其活捉,可连笼子一起抱回自建动物园展示。' },
 ];
 
-/* ─────────── §3.11 手册补录:牧场产出 + 无 ID 抽象奖励 746 ~ 754 (9 项) ─────────── */
+/* ─────────── §3.11 手册补录:牧场产出 + 无 ID 抽象奖励 + 货币 746 ~ 755 (10 项) ─────────── */
 
 /**
- * 这 9 件**不在手册 §3.1~§3.10 的表格里**,而是「手册别处写了、内容表却没有 ID」的两类东西:
+ * 这 10 件**不在手册 §3.1~§3.10 的表格里**,而是「手册别处写了、内容表却没有 ID」的两类东西,外加 CR-33 的一件货币:
  *
  *   1. **牧场产出(2 件)** —— `docs/WS-04-mob-ai.md:559` 与
  *      `shared/constants/bosses.ts` 的 `ECO_RANCH` bonus 都写「圈养动物每日产出**毛团/温泉橘**」。
@@ -421,6 +421,9 @@ const COMBAT: ItemDef[] = [
  *      `BossDef.lootAbstract`(CR-16)。现在补成**有 ID 的物品**,
  *      但**不改任何 Boss 的 `loot`**(那会动内容指纹与写域外的冻结快照)——
  *      详见 `docs/CHANGE_REQUESTS.md` [CR-27]。
+ *   3. **货币(1 件,CR-33)** —— 755 金币。野怪掉落与新手差事谢礼产出它,
+ *      百货摊位买货时在同一批背包变更里扣除。`value` 写 0 的读法:币本身不计价值分,
+ *      其他物品的价值与价格以金币衡量(上架物品的 `price` 以金币计,见 `systems/depot.ts`)。
  *
  * ⚠️ **数值一律中性/留空(数值待平衡)**:`value` 是 `ItemDef` 的**必填**字段,
  *   所以只能写 `0`(与 `218 工程安全帽` 同款的「零价值功能件」,炼金门禁按
@@ -439,7 +442,12 @@ const APPENDED: ItemDef[] = [
   { id: 752, name: '蓬松彩羽', category: N, tags: ['纤维', '蓬松'], value: 0, note: '手册写「彩虹陆行鸟掉蓬松彩羽」,此前 320 表内 0 命中(见 `scripts/data-conformance.ts` 的已知偏差表)。数值待平衡。' },
   { id: 753, name: '稀有树种', category: N, tags: ['木材', '催熟'], value: 0, note: '手册写园艺嫁接「结出稀有变异种子/树种」,此前 320 表内 0 命中。数值待平衡。' },
   { id: 754, name: '城堡图纸', category: T, tags: ['墙体', '屋顶'], value: 0, note: '手册 L500 甜点 Boss 战利品列的抽象奖励「皇家甜点主题全套城堡图纸」。数值待平衡。' },
+  /* CR-33:货币物品。`value` 写 0:币本身没有价值分,其他物品的价值以金币衡量(`price` 字段以金币计)。 */
+  { id: 755, name: '金币', category: N, tags: ['货币'], value: 0, note: '游戏内货币:野怪掉落与新手差事谢礼产出,在百货摊位买货时与货同一批背包变更里扣除。本身不计价值分,不可上架、不写价。' },
 ];
+
+/** 货币物品「金币」的编号(CR-33)。动作层扣币 / 退币引用它,不在别处写字面量。 */
+export const COIN_ITEM_ID = 755;
 
 /* ─────────────────────────── 汇总与查询索引 ─────────────────────────── */
 
@@ -451,7 +459,7 @@ export const ITEM_LIST: readonly ItemDef[] = [
 
 export const ITEM_BY_ID: ReadonlyMap<number, ItemDef> = new Map(ITEM_LIST.map((i) => [i.id, i]));
 
-export const TOTAL_ITEM_COUNT = 329;
+export const TOTAL_ITEM_COUNT = 330;
 
 /** 十一张分表的结构化清单(§3.1~§3.10 手册 + §3.11 补录),供验证脚本核对。 */
 export const ITEM_TABLES: readonly { key: string; title: string; range: [number, number]; count: number; ids: readonly number[] }[] = [
@@ -468,7 +476,7 @@ export const ITEM_TABLES: readonly { key: string; title: string; range: [number,
   /* CR-27:§3.11 **不是手册章节**,而是「手册别处写了、§3 表内没有 ID」的 9 件补录(见 `APPENDED`)。
      单独成表而不是塞进 §3.10,是为了不篡改手册 §3.1~§3.10 的区间号段与项数
      (那两份字面量是 `scripts/data-conformance.ts` / `tests/WS-FND-06` 的对照锚点)。 */
-  { key: '3.11', title: '手册补录:牧场产出与无 ID 抽象奖励表', range: [746, 754], count: 9, ids: APPENDED.map((i) => i.id) },
+  { key: '3.11', title: '手册补录:牧场产出与无 ID 抽象奖励表', range: [746, 755], count: 10, ids: APPENDED.map((i) => i.id) },
 ];
 
 export function itemName(id: number): string {

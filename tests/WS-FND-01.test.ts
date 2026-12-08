@@ -83,9 +83,9 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
 
 /** 现场推导的实测事实(供多条断言共用,避免重复写死)。 */
-const ITEM_COUNT = ITEM_LIST.length;                                    // 实测 329
+const ITEM_COUNT = ITEM_LIST.length;                                    // 实测 330
 const ITEM_IDS = ITEM_LIST.map((i) => i.id);
-const MAX_ITEM_ID = Math.max(...ITEM_IDS);                              // 实测 754
+const MAX_ITEM_ID = Math.max(...ITEM_IDS);                              // 实测 755
 const MIN_ITEM_ID = Math.min(...ITEM_IDS);                              // 实测 101
 
 /** 写文件,供往返/畸形用例复用。 */
@@ -204,19 +204,19 @@ test('A13 overall 由四分区与算法版本合成,可独立复现', () => {
   const f = contentFingerprints();
   /* 期望值写字面量 2,不引 `CONTENT_FINGERPRINT_VERSION`。
      `contentFingerprints()` 返回的 `version` **就是**该常量,故引用它恒真。
-     2 的**独立来源**:`node scripts/content-lock.ts` 实测指纹串 = `v2-0afe5562`
+     2 的**独立来源**:`node scripts/content-lock.ts` 实测指纹串 = `v2-0f7f3e7c`
      (CR-30:content-lock 改为**整字段投影**,算法版本 1 → 2),指纹串格式是
      `v{version}-{8hex}` ⇒ 首段 `v2` 即 version = 2。下方
      `eq(CONTENT_FINGERPRINT_VERSION, 2)` 继续锚定常量本身(双向锚定)。 */
-  eq(f.version, 2, '算法版本 = 2(CR-30 起整字段投影,指纹串形如 v2-0afe5562)');
+  eq(f.version, 2, '算法版本 = 2(CR-30 起整字段投影,指纹串形如 v2-0f7f3e7c)');
   eq(CONTENT_FINGERPRINT_VERSION, 2);
   /* 手工按实现公式重算,确认 overall 可复现 —— 而不是「某个神秘数字」。 */
   const expect = fnv1a32(`${f.version}|${f.items}|${f.mobs}|${f.bosses}|${f.modes}`);
   eq(f.overall, expect);
-  eq(f.overall, '0afe5562', '当前内容的总体指纹(CR-30 实测基准)');
+  eq(f.overall, '0f7f3e7c', '当前内容的总体指纹(CR-30 实测基准)');
   /* 分区指纹实测基准。 */
-  eq(f.items, 'a008a5e6');
-  eq(f.mobs, '487f4515');
+  eq(f.items, '419a90d3');
+  eq(f.mobs, 'cfef5613');
   eq(f.bosses, 'cf4bd9dc', 'CR-30 起按整字段投影哈希 ⇒ 与 v1 的分区值不可比');
   eq(f.modes, 'b854dbfe');
 });
@@ -225,7 +225,7 @@ test('A14 contentFingerprintLine() 形如 v2-xxxxxxxx,8 位 hex', () => {
   const line = contentFingerprintLine();
   ok(/^v2-[0-9a-f]{8}$/.test(line), `格式应为 v2-8hex,实际 ${line}`);
   eq(line, `v2-${contentFingerprints().overall}`);
-  eq(line, 'v2-0afe5562');
+  eq(line, 'v2-0f7f3e7c');
 });
 
 test('A15 指纹只反映内容数据:等价的规范输入得到等价指纹', () => {
@@ -295,11 +295,11 @@ test('A18 contentCapacity() 返回 6 条,空间名互异', () => {
   eq(new Set(spaces).size, 6, '空间名应互异');
 });
 
-test('A19 物品容量条目:used === 329、capacity === 4095、headroom/freeCount 分离', () => {
+test('A19 物品容量条目:used === 330、capacity === 4095、headroom/freeCount 分离', () => {
   const obj = contentCapacity().find((c) => c.space.includes('OBJ'));
   ok(obj !== undefined, '应有 OBJ 层条目');
   eq(obj.used, ITEM_COUNT, '已用应等于 ITEM_LIST 长度');
-  eq(obj.used, 329);
+  eq(obj.used, 330);
   eq(obj.capacity, FIELD_MAX.OBJ);
   eq(obj.capacity, 4095);
   near(obj.ratio ?? -1, MAX_ITEM_ID / 4095, 1e-9, 'ratio 应为 最大ID/4095');
@@ -307,13 +307,13 @@ test('A19 物品容量条目:used === 329、capacity === 4095、headroom/freeCou
   eq('remaining' in obj, false, '不应再有含义含混的 remaining');
 });
 
-test('A20 物品最大 ID 实测为 754(从 ITEM_LIST 现场算出,不硬编码来源)', () => {
-  eq(MAX_ITEM_ID, 754);
+test('A20 物品最大 ID 实测为 755(从 ITEM_LIST 现场算出,不硬编码来源)', () => {
+  eq(MAX_ITEM_ID, 755);
   eq(MIN_ITEM_ID, 101);
-  eq(ITEM_COUNT, 329);
+  eq(ITEM_COUNT, 330);
   const fromTables = ITEM_TABLES.reduce((s, t) => s + t.count, 0);
   eq(fromTables, ITEM_COUNT, '分表 count 之和应等于 ITEM_LIST 长度');
-  eq(fromTables, 329);
+  eq(fromTables, 330);
 });
 
 test('A21 FLOOR 条目:capacity === 63、used === 30(headroom 与 freeCount 恰好相等)', () => {
@@ -355,19 +355,19 @@ test('A23 headroom 与 freeCount 是**两个不同概念**,不能共用一个字
    *   - `headroom`  = 值域上界 − 最高已用值(值域顶端余量)
    *   - `freeCount` = 真实空闲号数(含中间空档)
    *
-   * 关键证据:OBJ 行两者**必须不等**(3341 vs 3766),差额恰为
+   * 关键证据:OBJ 行两者**必须不等**(3340 vs 3765),差额恰为
    * 「中间空档中高于最大已用 ID 的部分之外」的全部空档 —— 即 425 个号。
    * FLOOR 行两者相等(密集槽位)。
    * 若将来有人把它们合并回一个字段,这条断言会立刻失败。 */
   const cap = contentCapacity();
   const obj = cap.find((c) => c.space.includes('OBJ'));
   ok(obj !== undefined);
-  eq(obj.headroom, 3341, '值域上界 4095 − 最大 ID 754');
+  eq(obj.headroom, 3340, '值域上界 4095 − 最大 ID 755');
   eq(obj.headroom, obj.capacity! - MAX_ITEM_ID);
-  eq(obj.freeCount, 3766, '真实空闲号数(含中间空档)');
+  eq(obj.freeCount, 3765, '真实空闲号数(含中间空档)');
   eq(obj.freeCount, freeIdCount(), '应与 freeIdCount() 一致 —— 单一事实源');
   ok(obj.headroom !== obj.freeCount, 'OBJ 行两者必须不同,否则说明字段又被合并了');
-  eq(obj.freeCount! - obj.headroom!, 425, '差额 = 755 以下未被占用的空档总数');
+  eq(obj.freeCount! - obj.headroom!, 425, '差额 = 756 以下未被占用的空档总数');
 
   /* 逐条字段存在性:不能有 remaining。 */
   for (const c of cap) {
@@ -461,7 +461,7 @@ test('A28 freeIdSegments() 默认过滤器生效:每段长度 ≥ 8,slackInside 
   }
   const lens = free.map((f) => f.to - f.from + 1);
   eq(Math.min(...lens), 15, '最短空闲段实测 15(386~400)');
-  eq(Math.max(...lens), 3341, '最长空闲段实测 3341(755~4095)');
+  eq(Math.max(...lens), 3340, '最长空闲段实测 3340(756~4095)');
 });
 
 test('A29 空闲段连续、与用段交替、升序,且首尾覆盖 1 与 4095', () => {
@@ -501,14 +501,14 @@ test('A30 minLength 参数:过滤器可调,且短段确实存在于数据中(219
   const total = (n: number): number => freeIdSegments(n).reduce((s, x) => s + (x.to - x.from + 1), 0);
   ok(total(1) >= total(2), '阈值 1 报出的号应不少于阈值 2');
   ok(total(2) >= total(8), '阈值 2 报出的号应不少于阈值 8');
-  eq(total(1), 3766, 'minLength=1 时报出的号数恰为全部空闲数');
-  eq(total(8), 3764, '默认阈值漏掉 219~220 两个号');
+  eq(total(1), 3765, 'minLength=1 时报出的号数恰为全部空闲数');
+  eq(total(8), 3763, '默认阈值漏掉 219~220 两个号');
 });
 
 test('A31 freeIdCount() 给出精确空闲数,不受 minLength 过滤影响', () => {
   /* 这是「看起来精确的偏差」的修复点:早先 CLI 用默认输出求和报了 3773,
    * 而真实空闲是 3766。差的就是 219~220 —— 数字看着精确,反而更危险。 */
-  eq(freeIdCount(), 3766);
+  eq(freeIdCount(), 3765);
   eq(freeIdCount(), FIELD_MAX.OBJ - ITEM_COUNT);
   const defSum = freeIdSegments().reduce((s, x) => s + (x.to - x.from + 1), 0);
   ok(freeIdCount() > defSum, '精确值应大于默认输出求和');
@@ -665,7 +665,7 @@ test('A39 capacityReport() 对无上限条目用「—」占位,不打印 null/N
 
 test('B01 buildBaseline() 的 counts 与冻结层内容数量一致', () => {
   const b = buildBaseline();
-  eq(b.counts.items, 329);
+  eq(b.counts.items, 330);
   eq(b.counts.mobs, 24);
   eq(b.counts.bosses, 8);
   eq(b.counts.items, ITEM_LIST.length);
@@ -675,10 +675,10 @@ test('B01 buildBaseline() 的 counts 与冻结层内容数量一致', () => {
   eq(b.counts.rooms, ROOM_RECIPES.length);
 });
 
-test('B02 buildBaseline().slots 有 329 个键;slots["101"] === 0;slots["745"] === 319', () => {
+test('B02 buildBaseline().slots 有 330 个键;slots["101"] === 0;slots["745"] === 319', () => {
   const b = buildBaseline();
   eq(Object.keys(b.slots).length, ITEM_COUNT);
-  eq(Object.keys(b.slots).length, 329);
+  eq(Object.keys(b.slots).length, 330);
   eq(b.slots['101'], 0, '首个物品槽位为 0');
   eq(b.slots[String(MAX_ITEM_ID)], ITEM_COUNT - 1, '末个物品槽位为 count-1');
   eq(b.slots['745'], 319);
@@ -847,8 +847,8 @@ test('B13 【漂移-数量】基线 counts.items 不同 → changes 含「数量
   eq(countChanges.length, 1, `应有 1 条数量差异,实际 ${JSON.stringify(d.changes)}`);
   ok(countChanges[0].includes('items'), '应点名 items');
   ok(countChanges[0].includes('319'), '应含基线值');
-  ok(countChanges[0].includes('329'), '应含当前值');
-  ok(countChanges[0].includes('+10'), '应含增量符号');
+  ok(countChanges[0].includes('330'), '应含当前值');
+  ok(countChanges[0].includes('+11'), '应含增量符号');
   /* 只改 counts、不动物品表 → 增删改名平移都为 0,证明各检查项互不串扰。 */
   eq(d.addedIds.length, 0);
   eq(d.removedIds.length, 0);
@@ -968,7 +968,7 @@ test('B17 漂移检测不修改输入基线(纯函数)', () => {
   diffBaseline(real);
   eq(JSON.stringify(real), realSnapshot);
   /* 再确认真实内容没被污染。 */
-  eq(buildBaseline().counts.items, 329);
+  eq(buildBaseline().counts.items, 330);
 });
 
 /* ═══════════════ B. baseline.ts — 读写往返 ═══════════════ */

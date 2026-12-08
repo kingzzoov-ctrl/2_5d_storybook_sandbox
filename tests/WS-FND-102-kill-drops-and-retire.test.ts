@@ -59,11 +59,14 @@ const SEED = 4242;
 const KILL_X = 10.5;
 const KILL_Y = 12.5;
 
-/** `mob_boar` 的两条掉落(内容表 `drops: { 701: 2, 702: 2 }`;无 `dropChance` ⇒ 必掉)。 */
+/** `mob_boar` 的三条掉落(内容表 `drops: { 701: 2, 702: 2, 755: 2 }`;无 `dropChance` ⇒ 必掉;
+ *  755 是 CR-33 挂上的金币,L4 ⇒ ceil(4/3) = 2 枚)。 */
 const BOAR_ITEM_A = 701;
 const BOAR_ITEM_A_COUNT = 2;
 const BOAR_ITEM_B = 702;
 const BOAR_ITEM_B_COUNT = 2;
+const BOAR_ITEM_C = 755;
+const BOAR_ITEM_C_COUNT = 2;
 
 /** 602 庆典蛋糕:最大生命 +30(`foodBuffFrom` 的 `hpFlat`)。 */
 const FOOD_MAX_HP_UP = 602;
@@ -131,11 +134,11 @@ test('FND102-1 ★P1 击杀掉落落地:地面 = 内容表那两件,坐标 = 击
 
   eq(
     groundAtKill(sim),
-    { [BOAR_ITEM_A]: BOAR_ITEM_A_COUNT, [BOAR_ITEM_B]: BOAR_ITEM_B_COUNT },
-    '★ 地面必须真的有两件货(修前:空)',
+    { [BOAR_ITEM_A]: BOAR_ITEM_A_COUNT, [BOAR_ITEM_B]: BOAR_ITEM_B_COUNT, [BOAR_ITEM_C]: BOAR_ITEM_C_COUNT },
+    '★ 地面必须真的有三件货(修前:空)',
   );
   const near = sim.groundItemsNear(KILL_X, KILL_Y, 0.01);
-  eq(near.length, 2, '两件掉落物(各自一条,不是合并成一条)');
+  eq(near.length, 3, '三件掉落物(各自一条,不是合并成一条)');
   for (const g of near) {
     eq({ x: g.x, y: g.y }, { x: KILL_X, y: KILL_Y }, '★ 落在**击杀点**(怪倒下的地方)');
   }
@@ -143,10 +146,14 @@ test('FND102-1 ★P1 击杀掉落落地:地面 = 内容表那两件,坐标 = 击
   /* 诊断镜像**保留**(不是被地面取代掉的):顺序 = `mobDropTableOf` 的 itemId 升序。 */
   eq(
     sim.lastMobDrops.map((d) => d.itemId),
-    [BOAR_ITEM_A, BOAR_ITEM_B],
+    [BOAR_ITEM_A, BOAR_ITEM_B, BOAR_ITEM_C],
     '`lastMobDrops` 仍是诊断镜像(itemId 升序)',
   );
-  eq(sim.lastMobDrops.map((d) => d.count), [BOAR_ITEM_A_COUNT, BOAR_ITEM_B_COUNT], '镜像件数一致');
+  eq(
+    sim.lastMobDrops.map((d) => d.count),
+    [BOAR_ITEM_A_COUNT, BOAR_ITEM_B_COUNT, BOAR_ITEM_C_COUNT],
+    '镜像件数一致',
+  );
 });
 
 test('FND102-2 ★掉落走 `dropItem`/`mobGround` 口径(可拾取);尸体再打不再掉', () => {

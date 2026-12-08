@@ -87,8 +87,11 @@ function badItems(t: readonly StoryQuest[]): string[] {
   for (const id of missingStoryItemIds(t)) out.push(`物品 ${id} 不在冻结内容表`);
   for (const q of t) {
     const r = ITEM_BY_ID.get(q.reward.itemId);
-    if (r !== undefined && (r.value <= 0 || (q.reward.itemId >= 746 && q.reward.itemId <= 754))) {
-      out.push(`${q.id} 的谢礼 ${q.reward.itemId} 价值为 0 或属 746..754`);
+    /* CR-33:755 金币是唯一允许 value 为 0 的谢礼(币本身不计价值分,见 items.ts 文件头);
+       746..754 的无价抽象奖励仍一律不许当谢礼。 */
+    const isCoin = q.reward.itemId === 755;
+    if (r !== undefined && ((r.value <= 0 && !isCoin) || (q.reward.itemId >= 746 && q.reward.itemId <= 754))) {
+      out.push(`${q.id} 的谢礼 ${q.reward.itemId} 价值为 0(755 金币除外)或属 746..754`);
     }
     if (!Number.isInteger(q.reward.count) || q.reward.count <= 0) out.push(`${q.id} 谢礼件数 ${q.reward.count} 不是正整数`);
     if (q.need === undefined) continue;
@@ -281,8 +284,8 @@ function badCoverage(t: readonly StoryQuest[]): string[] {
  * 其余判据只查「自洽」(引用存在、kind 与字段相容、门能开),换一位合法居民、改一个件数、少一条前置它们都看不出,这里才咬得住。
  */
 const SPEC: readonly string[] = [
-  'quest_town_main1 | npc_painter>npc_painter | show | 121x3 | 160x2 | -',
-  'quest_town_main2 | npc_watchman>npc_mayor | relay | - | 151x2 | -',
+  'quest_town_main1 | npc_painter>npc_painter | show | 121x3 | 755x15 | -',
+  'quest_town_main2 | npc_watchman>npc_mayor | relay | - | 755x15 | -',
   'quest_town_main3 | npc_painter>npc_painter | report | - | 164x2 | quest_town_main1,quest_town_main2,quest_first_pick',
   'quest_town_post1 | npc_postman>npc_cook | relay | - | 160x3 | -',
   'quest_town_post2 | npc_postman>npc_merchant | relay | - | 151x2 | quest_town_post1',

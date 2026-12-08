@@ -1566,10 +1566,10 @@ test('背包拖拽控制器:拿起/悬停/放下/取消与非法操作', () => {
   eq(dc.drop(9), null, '未拖拽时 drop 返回 null');
 });
 
-/* ══════════════════ 16. 背包 329 格分类 ══════════════════ */
+/* ══════════════════ 16. 背包 330 格分类 ══════════════════ */
 
 test('背包:容量与内容解耦、12 分类计数闭合、格位↔物品双射', () => {
-  eq(TOTAL_ITEM_COUNT, 329, '冻结层物品总数 329');
+  eq(TOTAL_ITEM_COUNT, 330, '冻结层物品总数 330');
   eq(SLOTS_PER_ROW, 16, '每行 16 格');
 
   /*
@@ -1578,14 +1578,14 @@ test('背包:容量与内容解耦、12 分类计数闭合、格位↔物品双�
    * 现在容量由「行数 × 每行格数」反推,行数 = ceil(内容/每行) + 余量。
    */
   eq(INVENTORY_SPARE_ROWS, 1, '固定余量 1 行');
-  eq(INVENTORY_ROWS, 22, '行数 = ceil(329/16) + 1 = 22');
+  eq(INVENTORY_ROWS, 22, '行数 = ceil(330/16) + 1 = 22');
   eq(INVENTORY_SLOTS, 352, '容量 = 22 × 16 = 352');
   eq(INVENTORY_SLOTS % SLOTS_PER_ROW, 0, '容量恒为每行格数整数倍(永不半行)');
   eq(INVENTORY_SLOTS / SLOTS_PER_ROW, INVENTORY_ROWS, '容量行数自洽');
   ok(Number.isInteger(INVENTORY_SLOTS / SLOTS_PER_ROW), '行数为整数');
   ok(INVENTORY_SLOTS >= TOTAL_ITEM_COUNT, '容量装得下全部内容');
   ok(INVENTORY_SLOTS > TOTAL_ITEM_COUNT, '容量严格大于内容数(留出扩容余量)');
-  eq(INVENTORY_SLOTS - TOTAL_ITEM_COUNT, 23, '余量 = 352 − 329 = 23(1 整行 + 7 格)');
+  eq(INVENTORY_SLOTS - TOTAL_ITEM_COUNT, 22, '余量 = 352 − 330 = 22(1 整行 + 6 格)');
   ok(INVENTORY_SLOTS !== TOTAL_ITEM_COUNT, '容量已与内容数量解耦');
 
   /* 分页非退化:每页明显小于总容量,分页路径日常即被走到 */
@@ -1626,7 +1626,7 @@ test('背包:容量与内容解耦、12 分类计数闭合、格位↔物品双�
     if (n > 0) ok((b?.firstSlot ?? -1) >= 0, `${c} firstSlot 有效`);
     else eq(b?.firstSlot, -1, `空桶 ${c} 的 firstSlot 应为 −1`);
   }
-  eq(sum, 329, 'Σ 分类 = 329');
+  eq(sum, 330, 'Σ 分类 = 330');
 
   /* 双射:槽位是 ITEM_LIST 下标,与容量扩容无关 */
   let checked = 0;
@@ -1636,10 +1636,10 @@ test('背包:容量与内容解耦、12 分类计数闭合、格位↔物品双�
     eq(itemAt(i)?.id, it.id, `格位 ${i} 的物品 ID`);
     checked += 1;
   }
-  eq(checked, 329, '329 组双射校验');
+  eq(checked, 330, '330 组双射校验');
   eq(slotOf(-1), -1, '未知 ID 返回 −1');
 
-  /* 容量内的空格:329..351 共 23 格是扩容余量,合法存在但无物品 */
+  /* 容量内的空格:330..351 共 22 格是扩容余量,合法存在但无物品 */
   eq(itemAt(TOTAL_ITEM_COUNT), null, '内容之后的余量格无物品');
   eq(itemAt(INVENTORY_SLOTS - 1), null, '最后一格余量格无物品');
   for (let s = TOTAL_ITEM_COUNT; s < INVENTORY_SLOTS; s += 1) {
@@ -1765,8 +1765,8 @@ test('背包过滤/排序/分页:查询命中、分页边界、排序稳定', ()
   ok(matchesQuery(ITEM_LIST[slotOf(101)], '木材'), '词条命中');
   ok(!matchesQuery(ITEM_LIST[slotOf(101)], '绝不可能出现的词'), '不命中');
 
-  eq(filterItems({ category: 'ALL' }).length, 329, 'ALL 返回全部');
-  eq(filterItems({ category: null }).length, 329, 'null 返回全部');
+  eq(filterItems({ category: 'ALL' }).length, 330, 'ALL 返回全部');
+  eq(filterItems({ category: null }).length, 330, 'null 返回全部');
   eq(filterItems({ category: ItemCategory.FLOOR }).length, 30, '地砖 30');
   eq(filterItems({ query: '像素' }).length > 0, true, '关键词「像素」有命中');
   /*
@@ -1797,16 +1797,16 @@ test('背包过滤/排序/分页:查询命中、分页边界、排序稳定', ()
 
   const v = buildView({});
   eq(v.page, 0, '默认第 0 页');
-  eq(v.pageCount, Math.ceil(329 / SLOTS_PER_PAGE), '页数 = ceil(内容/每页)');
-  eq(v.pageCount, 3, '329 件内容分 3 页(分页路径被真正走到)');
+  eq(v.pageCount, Math.ceil(330 / SLOTS_PER_PAGE), '页数 = ceil(内容/每页)');
+  eq(v.pageCount, 3, '330 件内容分 3 页(分页路径被真正走到)');
   ok(v.pageCount >= 2, '分页非退化');
-  eq(v.visibleCount, 329, '可见 329');
+  eq(v.visibleCount, 330, '可见 330');
   ok(v.slots.length <= SLOTS_PER_PAGE, '页内不超页容量');
-  eq(v.slots.length, SLOTS_PER_PAGE, '首页被填满(329 > 160)');
+  eq(v.slots.length, SLOTS_PER_PAGE, '首页被填满(330 > 160)');
   eq(v.buckets.length, 12, '视图携带 12 桶');
   const lastPage = buildView({ page: 999 });
   eq(lastPage.page, v.pageCount - 1, '超界页夹到最后一页');
-  eq(lastPage.slots.length, 329 - 2 * SLOTS_PER_PAGE, '末页只剩余数 9 格(329 − 2×160)');
+  eq(lastPage.slots.length, 330 - 2 * SLOTS_PER_PAGE, '末页只剩余数 10 格(330 − 2×160)');
   const secondPage = buildView({ page: 1 });
   eq(secondPage.page, 1, '第 2 页可取');
   eq(secondPage.slots.length, 320 - SLOTS_PER_PAGE, '第 2 页格数');
@@ -2800,7 +2800,7 @@ test('与 WS-06 炼金契约同构:16×16 像素矩阵直接可用', () => {
 
 test('冻结层只读性:所有导入符号存在且类型符合预期', () => {
   eq(typeof packTile, 'function', 'packTile 可导入');
-  eq(ITEM_LIST.length, 329, '物品表 329');
+  eq(ITEM_LIST.length, 330, '物品表 330');
   eq(BOSS_LIST.length, 8, 'Boss 表 8');
   eq(typeof itemName, 'function', 'itemName 可调用');
   /* 分类常量齐全 */

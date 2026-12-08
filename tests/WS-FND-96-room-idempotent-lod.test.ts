@@ -379,8 +379,8 @@ test('FND96-5 百货:同一订单号只扣一次库存;失败不占订单号,补
   const keysAfterRestock = settlementKeyCount(ledger);
   eq(keysAfterRestock, 3);
 
-  /* 无定价(内容表今天没有 price)同样不占键 */
-  const unpriced = buyOnce(ledger, { itemId: 704, qty: 1, stock: { 704: 3 }, orderId: 'ORD-D' });
+  /* 无定价(CR-33 之后只有 14 件上架物品写了 price;119 云朵棉花没写)同样不占键 */
+  const unpriced = buyOnce(ledger, { itemId: 119, qty: 1, stock: { 119: 3 }, orderId: 'ORD-D' });
   eq(unpriced.accepted, false);
   if (unpriced.accepted) return;
   eq(settlementKeyCount(ledger), keysAfterRestock, '无定价不得占用订单号');

@@ -238,7 +238,7 @@ await atest('FND227-6 广播循环一直不跑:握手后就带上地上已有的
   }
 });
 
-test('FND227-7 杀怪链路:打死一只绵羊,掉落物出现在下行读口里(119×2 + 701×1)', () => {
+test('FND227-7 杀怪链路:打死一只绵羊,掉落物出现在下行读口里(119×2 + 701×1 + 755×1)', () => {
   const a = assemble({ memory: true, db: null, archiveSink: null, sizeCells: 48 });
   a.runtime.join({ userId: 'p1' });
   const sim = a.host as unknown as WorldSim;
@@ -249,7 +249,7 @@ test('FND227-7 杀怪链路:打死一只绵羊,掉落物出现在下行读口里
   const g = a.runtime.groundItemsOf('p1') ?? [];
   const tally: Record<number, number> = {};
   for (const i of g) tally[i.itemId] = (tally[i.itemId] ?? 0) + i.count;
-  eq(tally, { 119: 2, 701: 1 }, '绵羊掉落表(必掉)119×2 + 701×1 都在地面读口里');
+  eq(tally, { 119: 2, 701: 1, 755: 1 }, '绵羊掉落表(必掉)119×2 + 701×1 + 755×1(CR-33 金币,L1 ⇒ ceil(1/3) = 1)都在地面读口里');
 });
 
 await atest('FND227-9 读口一直抛错 ⇒ 地面帧一帧都不发,连接与别的下行照常', async () => {

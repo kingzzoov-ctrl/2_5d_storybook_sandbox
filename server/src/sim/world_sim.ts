@@ -39,7 +39,7 @@ import { TICK_HZ, DT, SIM_DT, SLOW_DT, BASE_MOVE_SPEED, secondsToTicks } from '.
 /* ★ WS-FND-185:每格群系。**只读设计意图**(12 个区 → `REGION_BIOME` → 8 个群系键),
    不读世界本身 —— 与 `regionAt` 同一份事实源,刷怪不会自己发明第二张群系地图。 */
 import { biomeAt, regionAt } from '../../../shared/world/design.ts';
-import { ITEM_BY_ID as CONTENT_ITEM_BY_ID } from '../../../shared/constants/items.ts';
+import { ITEM_BY_ID as CONTENT_ITEM_BY_ID, ITEM_LIST as CONTENT_ITEM_LIST } from '../../../shared/constants/items.ts';
 import { ItemCategory as ContentCategory } from '../../../shared/types/entities.ts';
 import {
   blockedAt, canEnter, groundZOf, isDeepWater, isSolidObj, slideMove, type CellView,
@@ -72,7 +72,7 @@ import {
 } from '../systems/wiring.ts';
 import { sprinklerCells, type Weather } from '../systems/greenhouse.ts';
 import { feedItemOf, type RanchAnimal, type RanchDayResult } from '../systems/ranch.ts';
-import { buy, buyOnce, CONTENT_PRICE_TABLE, type BuyResult, type PriceTable } from '../systems/depot.ts';
+import { buy, buyOnce, CONTENT_PRICE_TABLE, listable, priceOf, type BuyResult, type PriceTable } from '../systems/depot.ts';
 /* ★ WS-FND-165(B1):结算台账的**跨进程**那一半 —— 导出/合并走
    `systems/idempotency.ts` 的既有纯函数(唯一写 `claims` 的入口),本文件只搬运。 */
 import { mergeSettlementLedger, settlementEntries } from '../systems/idempotency.ts';
@@ -2164,6 +2164,9 @@ export class WorldSim {
     /* Boss 副本运行时(WS-05)。构造即接线 —— 没有开关:
        「默认关着」正是这个缺陷能潜伏五轮的原因。 */
     this.bossRaid = new BossRaidRuntime();
+
+    /* ★ CR-33(S2):百货机默认货架。构造与 `rebuildWorld` 各播一次,见 `seedStallStock`。 */
+    this.seedStallStock();
   }
 
   /**
@@ -8834,6 +8837,8 @@ export class WorldSim {
        两者都不报错,只是跨世代残留(与 `killLedger` / `mobOrdinals` 同一纪律)。 */
     this.roomSystemsState = createRoomSystemsState();
     this.depotStock = {};
+    /* ★ CR-33(S2):换代之后立刻补默认货架(不补则重置后摊位永远是空的)。 */
+    this.seedStallStock();
     /* ★ 幂等键表**不再单独清**:三把键(牧场日 / 炼金订单 / 百货订单)都住在
        `roomSystemsState.settled` 里,而它在上面刚被换成一张空台账 ⇒ 换代即清空。
        `roomDayIndex` 是键的一维,同样归零(否则新世界第一天被当成旧世界的重放)。 */
@@ -12201,7 +12206,28 @@ export class WorldSim {
     return { ...this.depotStock };
   }
 
+  /** 默认货架里每件上架物品的件数(CR-33 平衡占位,不做补货)。 */
+  private static readonly STALL_SEED_QTY = 5;
+
   /**
+   * ★ CR-33(S2)默认货架:把「可上架 ∧ 有价」的物品各播 `STALL_SEED_QTY` 件。
+   *
+   * 为什么在 `WorldSim` 里自己播:修前生产代码里 `setStallStock` 的调用点是 0 个,`depotStock`
+   * 初值恒为空表 ⇒ 就算写了价、买货会扣币,玩家在摊位上也什么都买不到。
+   * 只在两处调用:构造器末尾与 `rebuildWorld` 清库存之后(换代)。读档恢复仍走 `setStallStock`
+   * 整表替换,不经过这里,所以不会冲掉已被买走的库存。
+   * 口径取内容表实测(`listable` ∧ `priceOf` 为 PRICED),不写 id 清单:币(755)不可上架、无价,天然不在货架上。
+   */
+  private seedStallStock(): void {
+    const seeded: Record<number, number> = {};
+    for (const def of CONTENT_ITEM_LIST) {
+      if (listable(def.id).ok && priceOf(def.id).kind === 'PRICED') {
+        seeded[def.id] = WorldSim.STALL_SEED_QTY;
+      }
+    }
+    this.setStallStock(seeded);
+  }
+
   /**
    * **报价**(纯判定,**零副作用**):用 `depot.buy` 在库存**副本**上算一遍。
    *

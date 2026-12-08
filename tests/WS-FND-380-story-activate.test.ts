@@ -394,7 +394,7 @@ test('FND380-7 ★ 活态内核仍只收旧 19 位(新居民是静态站桩,不�
   } finally { r.shutdown([]); }
 });
 
-test('FND380-8 ★ 站在新居民身边搭话:接取 → 交付 → 谢礼落背包 → 已交不再发奖(画师·阿绘 · show · 露水甜莓 ×3 → 160 ×2)', () => {
+test('FND380-8 ★ 站在新居民身边搭话:接取 → 交付 → 谢礼落背包 → 已交不再发奖(画师·阿绘 · show · 露水甜莓 ×3 → 755 金币 ×15)', () => {
   const u = 'q380_8';
   const db = openDb(freshDbPath());
   seedUser(db, u);
@@ -407,12 +407,12 @@ test('FND380-8 ★ 站在新居民身边搭话:接取 → 交付 → 谢礼落�
     const f = eff(first);
     eq([f.questId, f.questKind, f.questStatus, f.questNow, f.accepted], ['quest_town_main1', 'show', 'available', 'accepted', true], '接取:available → accepted');
     eq([f.needItemId, f.needCount, f.have], [121, 3, 0], '需求物 121 ×3,手里 0');
-    eq(r.bag(u)['160'], undefined, '接取时没有谢礼');
+    eq(r.bag(u)['755'], undefined, '接取时没有谢礼');
     r.give(u, 121, 3);
     const second = r.talk(u, 'npc_painter');
     const s = eff(second);
-    eq([s.questNow, s.turnedIn, s.rewardItemId, s.rewardCount], ['completed', true, 160, 2], '交付:accepted → completed,谢礼 160 ×2');
-    eq(r.bag(u)['160'], 2, '谢礼 160 ×2 落进背包');
+    eq([s.questNow, s.turnedIn, s.rewardItemId, s.rewardCount], ['completed', true, 755, 15], '交付:accepted → completed,谢礼 755 金币 ×15(CR-33)');
+    eq(r.bag(u)['755'], 15, '谢礼 755 金币 ×15 落进背包');
     eq(r.bag(u)['121'], 3, 'show 只看一眼不收走:121 仍 ×3');
     const before = r.bag(u);
     const third = r.talk(u, 'npc_painter');

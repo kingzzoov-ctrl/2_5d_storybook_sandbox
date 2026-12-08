@@ -365,7 +365,7 @@ test('FND87-9 BUY_ITEM 成交失败:退回是负 delta ⇒ 不发凭证(op 也�
   const grants: string[] = [];
   /** 注入一个"提交必失败"的摊位:走的是第 7 步的退款分支。 */
   const host = {
-    purchaseQuote: () => ({ ok: true, stock: { [DEPOT]: 5 } }),
+    purchaseQuote: () => ({ ok: true, cost: 50, stock: { [DEPOT]: 5 } }),
     purchaseCommit: () => ({ ok: false, reason: '库存被 ConcurrentModification 掉了' }),
   };
   const ctx = {
@@ -378,6 +378,8 @@ test('FND87-9 BUY_ITEM 成交失败:退回是负 delta ⇒ 不发凭证(op 也�
     classifyFailure: () => ({ ok: false, kind: 'INVALID', reason: 'x' }),
     materialsOf: () => null,
     hostPositionOf: () => null,
+    /* CR-33:买货先判币够不够,按件读口只认 755(金币)有 100 枚,其余 0。 */
+    itemCountOf: (_userId: string, id: number) => (id === 755 ? 100 : 0),
     applyInventory: (_userId: string, input: { ops: readonly { itemId: number; delta: number; source?: string }[] }) => {
       batches.push(input.ops.map((o) => ({ itemId: o.itemId, delta: o.delta, source: o.source })));
       return { allowed: true, afterTotal: 0 };
@@ -393,15 +395,23 @@ test('FND87-9 BUY_ITEM 成交失败:退回是负 delta ⇒ 不发凭证(op 也�
   const out: ActionOutcome = buyItem(ctx);
   eq(out.ok, false, '前置:提交被拒 ⇒ 动作失败');
 
-  eq(batches.length, 2, '两批 ops:先入包(成交前)+ 再退回');
-  eq(batches[0][0].delta, 2, '第一批是 +2');
-  eq(batches[1][0].delta, -2, '第二批是 -2(退回是**负** delta)');
-  eq(batches[1][0].source, undefined, '★ 退回 op 不带 source(负 delta 不需要凭证)');
-  eq(grants.length, 1, '★ 只该有成交那一张凭证;修前退款分支会多发一张');
-  const tok = parseItemSourceToken(grants[0]);
-  ok(tok !== null, '成交凭证必须是绑定令牌(不是裸字符串)');
-  eq(tok?.itemId, DEPOT, '★ 凭证绑的是这次成交的 itemId');
-  eq(tok?.actorId, 'p1', '★ 凭证绑的是这个行为人');
+  /* CR-33:成交是「货 + 币」同一批,退回也是「货 + 币」同一批。按 itemId 取 op,不依赖先后顺序。 */
+  eq(batches.length, 2, '两批 ops:先「收货 + 扣币」(成交前)+ 再「退货 + 退币」');
+  const opOf = (batch: number, id: number) => batches[batch].find((o) => o.itemId === id);
+  eq(batches[0].length, 2, '第一批恰好两条:货与币同批');
+  eq(opOf(0, DEPOT)?.delta, 2, '第一批:货 +2');
+  eq(opOf(0, 755)?.delta, -50, '第一批:币 -50(报价 cost)');
+  eq(opOf(0, 755)?.source, undefined, '第一批的扣币是负 delta,不带 source');
+  eq(batches[1].length, 2, '第二批恰好两条:退货与退币同批');
+  eq(opOf(1, DEPOT)?.delta, -2, '第二批:退货是**负** delta');
+  eq(opOf(1, DEPOT)?.source, undefined, '★ 退货 op 不带 source(负 delta 不需要凭证)');
+  eq(opOf(1, 755)?.delta, 50, '第二批:退币 +50(产出侧)');
+  ok(typeof opOf(1, 755)?.source === 'string', '★ 退币是产出侧 ⇒ 必须带凭证');
+  eq(grants.length, 2, '★ 恰好两张凭证:成交收货一张 + 退币一张;退货那条负 delta 不多发');
+  const toks = grants.map((g) => parseItemSourceToken(g));
+  ok(toks.every((t) => t !== null), '两张凭证都必须是绑定令牌(不是裸字符串)');
+  eq(toks.map((t) => t?.itemId).sort((a, b) => (a ?? 0) - (b ?? 0)), [DEPOT, 755].sort((a, b) => a - b), '★ 凭证各自绑的是收货物品与金币');
+  ok(toks.every((t) => t?.actorId === 'p1'), '★ 凭证绑的是这个行为人');
 });
 
 /* ───────────────────────── 10 静态:裸调用 0 处 ───────────────────────── */

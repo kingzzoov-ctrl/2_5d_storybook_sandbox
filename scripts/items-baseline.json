@@ -1,9 +1,9 @@
 {
   "_readme": "内容计数基线(物品 / 十大分表)。判据见 scripts/items-baseline.ts 顶部注释。有意扩容时:node scripts/items-baseline.ts --update;并同步 README 与手册。",
-  "generated": "2026-11-17",
-  "itemCount": 329,
+  "generated": "2026-12-07",
+  "itemCount": 330,
   "tableCount": 11,
-  "tableSum": 329,
+  "tableSum": 330,
   "tables": {
     "3.1": {
       "count": 30,
@@ -46,8 +46,8 @@
       "ids": 45
     },
     "3.11": {
-      "count": 9,
-      "ids": 9
+      "count": 10,
+      "ids": 10
     }
   }
 }

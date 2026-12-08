@@ -71,9 +71,9 @@ const APPENDED_EXPECT: readonly [number, string][] = [
   [754, '城堡图纸'],
 ];
 
-test('FND79-1 内容表 329 件:9 件按名查到唯一 ID,且旧 320 件的 ID 一个没动', () => {
-  eq(ITEM_LIST.length, 329, '本批扩容后的物品总数');
-  eq(TOTAL_ITEM_COUNT, 329, 'TOTAL_ITEM_COUNT 必须与 ITEM_LIST 同步');
+test('FND79-1 内容表 330 件:9 件按名查到唯一 ID,且旧 320 件的 ID 一个没动', () => {
+  eq(ITEM_LIST.length, 330, '本批扩容后的物品总数');
+  eq(TOTAL_ITEM_COUNT, 330, 'TOTAL_ITEM_COUNT 必须与 ITEM_LIST 同步');
 
   /* 负对照的内建:ID 唯一(重复 ID 会让 ITEM_BY_ID 静默吞掉一件)。 */
   const ids = ITEM_LIST.map((i) => i.id);
@@ -90,11 +90,11 @@ test('FND79-1 内容表 329 件:9 件按名查到唯一 ID,且旧 320 件的 ID 
   eq(ITEM_BY_ID.get(746)?.category, 'NATURAL', '746 毛团是自然产物(无配方)');
   eq(ITEM_BY_ID.get(746)?.recipe, undefined, '数值/配方待平衡 ⇒ 不写 recipe');
 
-  /* 记账:§3.1~§3.10 的号段一个字不动,新增单独成 §3.11(746~754)。 */
+  /* 记账:§3.1~§3.10 的号段一个字不动,新增单独成 §3.11(746~755)。 */
   const t311 = ITEM_TABLES.find((t) => t.key === '3.11');
   ok(t311 !== undefined, '§3.11 补录表必须在 ITEM_TABLES 里');
-  eq(t311!.count, 9, '§3.11 声明 9 项');
-  eq(t311!.range, [746, 754], '§3.11 号段 746~754');
+  eq(t311!.count, 10, '§3.11 声明 10 项');
+  eq(t311!.range, [746, 755], '§3.11 号段 746~755');
   eq(ITEM_TABLES.find((t) => t.key === '3.10')?.range, [701, 745], '§3.10 号段未被篡改');
   eq(ITEM_TABLES.find((t) => t.key === '3.10')?.count, 45, '§3.10 项数未被篡改');
 });
@@ -103,9 +103,9 @@ test('FND79-1 内容表 329 件:9 件按名查到唯一 ID,且旧 320 件的 ID 
 
 test('FND79-2 计数与 items-baseline.json 差 0(负对照:假基线必须报差)', () => {
   const measured = measureItemCounts();
-  eq(measured.itemCount, 329, '实测物品数');
+  eq(measured.itemCount, 330, '实测物品数');
   eq(measured.tableCount, 11, '实测分表数(§3.1~§3.10 + §3.11)');
-  eq(measured.tableSum, 329, 'Σcount 必须等于物品总数');
+  eq(measured.tableSum, 330, 'Σcount 必须等于物品总数');
 
   const baseline = readItemBaseline();
   ok(baseline !== null, '基线文件必须存在且可解析(缺失 ≠ 通过)');
@@ -136,7 +136,7 @@ test('FND79-3 内容指纹与 content-lock 基线一致,且 bosses 分区未被�
   eq(raw.fingerprints.bosses, f.bosses, 'bosses 分区指纹(本批不该动)');
   eq(raw.fingerprints.modes, f.modes, 'modes 分区指纹(本批不该动)');
   eq(raw.fingerprints.overall, f.overall, 'overall 指纹');
-  eq(raw.counts.items, 329, '基线记录的内容件数');
+  eq(raw.counts.items, 330, '基线记录的内容件数');
 
   /* ★ 负对照(结构性的):`loot` 是**唯一**能让 bosses 分区漂移的字段。
      CR-27 时它仍是 e6bd03cc(746~754 只补进物品表,一件都没接进 Boss 的 `loot`)。

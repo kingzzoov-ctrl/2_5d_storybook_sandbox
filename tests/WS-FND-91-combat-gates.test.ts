@@ -246,10 +246,12 @@ test('FND91-10 ★★ 提交返回的是**提交时**的实测库存,不是报�
   eq(commit.stockOfItem, 2, '★★ 实测:4 − 2 = 2');
   ok(commit.stockOfItem !== quote.stock[704], '★★ 与报价旧值(3)分叉 —— 返回值取自提交那一刻');
   eq(commit.stock, { 704: 2 }, '★ 快照与实测同源');
-  /* 负对照:不传价格表 ⇒ 内容表无价 ⇒ 拒,且库存不变(缺省语义一字未改)。 */
-  const unpriced = sim.purchaseCommit(704, 1, { orderId: 'Z' });
-  eq(unpriced.ok, false, '负对照:缺省价格表无定价 ⇒ 拒');
-  eq(unpriced.stockOfItem, 2, '负对照:库存不变');
+  /* 负对照:不传价格表 ⇒ 走内容表;CR-33 之后 704 已写价,所以换一件没写价的 119(云朵棉花)
+     ⇒ 内容表无价 ⇒ 拒,且库存不变(缺省语义一字未改)。 */
+  sim.setStallStock({ ...sim.stallStockOf(), 119: 3 });
+  const unpriced = sim.purchaseCommit(119, 1, { orderId: 'Z' });
+  eq(unpriced.ok, false, '负对照:缺省价格表下没写价的 119 ⇒ 无定价 ⇒ 拒');
+  eq(unpriced.stockOfItem, 3, '负对照:库存不变');
 });
 
 report('WS-FND-91-combat-gates');
