@@ -710,7 +710,7 @@ export function settlePaintWar(r: PaintWarRuntime): PartySettlement {
     rank: s.rank, team: s.team, label: TEAM_LABEL[s.team], value: s.tiles,
   }));
   const text = modeEndLine(r.mode.name, paintStandingLine(rank));
-  pushBroadcast(r.mode.broadcaster, BROADCAST_KIND.PAINT, text, r.mode.clock.now());
+  pushBroadcast(r.mode.broadcaster, BROADCAST_KIND.MODE_END, text, r.mode.clock.now());
   const settlement: PartySettlement = {
     mode: r.mode.key,
     modeName: r.mode.name,
