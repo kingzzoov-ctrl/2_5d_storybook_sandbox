@@ -1661,7 +1661,7 @@ const CLIENT_HTML_ENTRY = './src/main.ts';
  *
  * ## 本表的两个条数是**可被代码算出来的数** —— 故必须写成「自称」
  *
- * 可达性白名单 10 条(= 本 `Map` 的 `size`)与 `ORPHAN_KNOWN`(9)(生产零引用清单,
+ * 可达性白名单 10 条(= 本 `Map` 的 `size`)与 `ORPHAN_KNOWN`(10)(生产零引用清单,
  * 定义在 `scripts/orphan-audit.ts`)写在这里,由 `scripts/count-audit.ts` 与
  * **运行时** `Map.size` 双向比对:改了名单却忘了同步这两处 ⇒ 当场红在
  * 「文档自称与代码正解不一致」上,而不是让两条注释各自腐烂。

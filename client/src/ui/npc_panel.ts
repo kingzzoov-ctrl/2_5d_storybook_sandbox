@@ -79,6 +79,13 @@ export interface NpcPanelInput {
    * (内容表在 `shared/constants/items.ts`);本函数只保证「抛错/返回空串也画得出字」。
    */
   readonly itemName: (id: number) => string;
+  /**
+   * 奖励读数是不是**真的**(缺省 = `true`,与此字段出现之前逐字相同)。
+   *
+   * 线上 NPC 表与进度帧都不带奖励,奖励只在交差成功那一次的回执里出现;接线侧拿不到真值时传 `false`,
+   * 面板就**省略**奖励那几句,而不是写出「物品 #0 ×0」那种假数(判据见 `tests/WS-FND-521-*`)。
+   */
+  readonly rewardKnown?: boolean;
 }
 
 /** 面板要画的东西:一行标题 + 若干正文行 + 一行键位提示。 */
@@ -213,6 +220,8 @@ export function planNpcPanel(input: NpcPanelInput): NpcPanelView {
   const need = itemName(quest.needItemId);
   const reward = itemName(quest.rewardItemId);
   const status = statusOf(raw.status);
+  /* 奖励读数不是真的(接线侧没见过交差回执)⇒ 省略奖励那几句,不写「物品 #0 ×0」。缺省 = 真,与此字段出现之前逐字相同。 */
+  const rewardKnown = raw.rewardKnown !== false;
 
   if (status === 'unknown') {
     return {
@@ -220,7 +229,7 @@ export function planNpcPanel(input: NpcPanelInput): NpcPanelView {
       rows: [
         NPC_PANEL_UNKNOWN_STATUS_TEXT,
         `需要:${need} ×${quest.needCount}`,
-        `奖励:${reward} ×${quest.rewardCount}`,
+        ...(rewardKnown ? [`奖励:${reward} ×${quest.rewardCount}`] : []),
       ],
       hint: NPC_PANEL_UNKNOWN_STATUS_HINT,
     };
@@ -229,7 +238,9 @@ export function planNpcPanel(input: NpcPanelInput): NpcPanelView {
   if (status === 'available') {
     return {
       title: who,
-      rows: [`需要:${need} ×${quest.needCount}`, `奖励:${reward} ×${quest.rewardCount}`],
+      rows: rewardKnown
+        ? [`需要:${need} ×${quest.needCount}`, `奖励:${reward} ×${quest.rewardCount}`]
+        : [`需要:${need} ×${quest.needCount}`],
       hint: NPC_PANEL_ACCEPT_HINT,
     };
   }
@@ -242,7 +253,9 @@ export function planNpcPanel(input: NpcPanelInput): NpcPanelView {
     rows.push(
       missing > 0
         ? `还差 ${missing} 件 ${need}`
-        : `够了:交给他就能拿到 ${reward} ×${quest.rewardCount}`,
+        : rewardKnown
+          ? `够了:交给他就能拿到 ${reward} ×${quest.rewardCount}`
+          : '够了:交给他就能领到谢礼',
     );
     /* 读数不干净 ⇒ 正文里说清「这个数字是怎么来的」,不用一个假数字冒充背包。 */
     if (!isCleanCount(haveRaw)) {
@@ -266,7 +279,7 @@ export function planNpcPanel(input: NpcPanelInput): NpcPanelView {
     title: who,
     rows: [
       `已完成:${quest.title}`,
-      `奖励已发:${reward} ×${quest.rewardCount}(不会重复发)`,
+      rewardKnown ? `奖励已发:${reward} ×${quest.rewardCount}(不会重复发)` : '奖励已发(不会重复发)',
     ],
     hint: NPC_PANEL_COMPLETED_HINT,
   };

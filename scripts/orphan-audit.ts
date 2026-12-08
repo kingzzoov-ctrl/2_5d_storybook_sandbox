@@ -196,6 +196,7 @@ export const ORPHAN_KNOWN = new Map<string, string>([
   ['shared/types/events.ts', '契约先行(D-19 第 2 条 / RULINGS-DRAFT EVENT-BUS U6):29 种事件名的命名空间 SSoT。属 gate-only 家族:判据反向扫生产文本防过期(WS-FND-66 第 7 组);生产侧事件名仍是扁平字符串 ⇒ **等编排层接线**,不是缺文件。措辞与 `verify.ts` 的 UNREACHABLE_EXEMPT 同条一致(2026-11-17 登记)。'],
   ['shared/constants/cooking.ts', '契约先行(D-19 第 2 条):FOOD_PARAM_SLOTS 中性值表(刻意不含平衡数字,只留待平衡注记)。属 gate-only 家族:判据真消费(WS-FND-66),生产侧由 `shared/types/cooking.ts` 的合并函数间接消费 ⇒ **不是欠账**。措辞与 `verify.ts` 的 UNREACHABLE_EXEMPT 同条一致(2026-11-17 登记)。'],
   ['server/src/net/room.colyseus.ts', 'colyseus 入口家族:Colyseus 房间,由 server 装配层(`server/src/index.ts` 的 `createHost`/`assemble`)实例化,**不靠相对 import 引用** ⇒ 本扫描器按构造判它孤儿。同一文件在可达性侧是 `verify.ts` 的 `PROD_ENTRIES` 第 3 项(口径:从入口做 import 闭包)⇒ 两侧结论都对但含义不同,见上方跨门禁注释。接入条件:**不接** —— 给它加一个相对 importer 才是缺陷(把入口塞进闭包 = 假可达)。'],
+  ['server/src/gm/gm_server.ts', '死文件(无任何生产 importer):GM 配置页的本机 HTTP 服务(`startGmServer`),只被 `scripts/play.ts` 的第 66 行 import、第 283 行调用(试玩脚本用它起 GM 页),`server/src/**` 与 `client/src/**` 都不引用。**用户未裁决删留**,本轮只登记不删。接入条件:服务端装配层(`server/src/index.ts`)要把它挂进正式启动流程时才算「接线」;删除条件:**需要用户点头**,且删之前必须同步改 `scripts/play.ts`(否则试玩脚本直接崩),并连带处理只服务于它的 `server/src/gm/gm_page.ts`。'],
 ]);
 
 /**

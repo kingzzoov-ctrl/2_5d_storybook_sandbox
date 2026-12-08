@@ -100,6 +100,7 @@ import { createBountyPanel } from './ui/bounty_panel.ts';
 /* ★ WS-FND-311(G27):主线指引那一行 —— 文案纯函数在 `ui/mainline_hud.ts`,DOM 在 `ui/mainline_line.ts`,数据来自服务端 `{t:'mainline'}` 帧。 */
 import { planMainlineHud } from './ui/mainline_hud.ts';
 import { createMainlineLine } from './ui/mainline_line.ts';
+import { createNpcPanel } from './ui/npc_panel_shell.ts';
 import type { MainlineWire } from './net/mainline_feedback.ts';
 import { PROGRESS_MEMORY_EMPTY, judgeProgressRegress, type ProgressMemory } from './net/progress_regress.ts';
 import { bountyFactsOf, bountyPollDue, bountyReceiptOf, issuerHintOf, type BountyRowView } from './stage/bounty_marks.ts';
@@ -658,6 +659,8 @@ function main(): void {
               lastNpcTalk = said;
               handle.showTalk(said);
             }
+            /* ★ WS-FND-521(pnl):同一条成功回执再喂给任务面板(它自己判断是不是搭话回执、有没有差事;不是就原样不动)。 */
+            npcPanel.onTalk(r.effect);
           }
         },
       },
@@ -929,6 +932,28 @@ function main(): void {
      WS-FND-296 / 305 与 307 摘取的两段之外、`setNpcQuestOfferSource` 那一整句与 `mainlineLine` 创建 / 挂载之间不许插东西(311 钉着只许空白)。
      「材料够」与悬赏、旧差事同一份背包明细(`haveDetail`),每次现读,所以背包变了问号同帧跟着变;换人由 `storyProgressFor` 裁决。 */
   handle.setNpcStoryOfferSource((n) => storyQuestOffer(storyProgressFor(npcStoryProgress, npcStoryOwner, playerId), n.id, (id) => haveDetail[String(id)] ?? 0));
+  /* ★ WS-FND-521 / 522(pnl):任务面板(`ui/npc_panel_shell.ts`)。搭话成功的回执(`NPC_TALK`)到了就把「这位居民要什么、你有几件、能不能交」摆出来;
+     键盘与触屏都挂(不进 `if (coarsePointer)`),触屏的「再说一次」入口就是提示卡。
+     头顶标识的两路事实(固定差事 / 新居民)与世界里的叹号 / 问号同源,所以面板脚注里的「谁有事找你」不会与头顶打架。
+     位置是契约:在 `setNpcStoryOfferSource` 那一句之后,避开 WS-FND-296 / 305 / 307 / 311 / 398 摘取与钉住的段落。 */
+  const npcPanel = createNpcPanel({
+    itemName: (id) => alchemyPanel.nameOf(id),
+    have: (id) => haveDetail[String(id)] ?? 0,
+    npcs: () => npcList,
+    offerOf: (n) => {
+      const wire = npcList.find((w) => w.id === n.id);
+      const fixed = wire === undefined
+        ? { canAccept: false, canTurnIn: false }
+        : staticQuestOffer(npcQuestProgress, wire, (id) => haveDetail[String(id)] ?? 0);
+      const story = storyQuestOffer(storyProgressFor(npcStoryProgress, npcStoryOwner, playerId), n.id, (id) => haveDetail[String(id)] ?? 0);
+      return { canAccept: fixed.canAccept || story.canAccept, canTurnIn: fixed.canTurnIn || story.canTurnIn };
+    },
+    touch: coarsePointer,
+    othersOpen: () => touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen(),
+    onShow: () => { touchActions.close(); alchemyPanel.close(); bountyPanel.close(); },
+    keyTarget: window,
+  });
+  npcPanel.mount(root);
 
   /**
    * ★ WS-FND-166:**UI 与摇杆 / 攻击的互斥** —— 先判 UI,再判摇杆。
@@ -945,7 +970,7 @@ function main(): void {
    * 面板容器也算)加上触摸条自己的命中(`hitTouchBar`) ⇒ 与事件注册顺序无关。
    */
   function pointerConsumedByUi(x: number, y: number): boolean {
-    return touchBar.hitAt(x, y) !== null || handle.uiHitAt(x, y) || gameHud.hitAt(x, y) || touchActions.hitAt(x, y) || alchemyPanel.hitAt(x, y) || bountyPanel.hitAt(x, y);
+    return touchBar.hitAt(x, y) !== null || handle.uiHitAt(x, y) || gameHud.hitAt(x, y) || touchActions.hitAt(x, y) || alchemyPanel.hitAt(x, y) || bountyPanel.hitAt(x, y) || npcPanel.hitAt(x, y);
   }
 
   /* ═══ ★ WS-FND-485(G10 / V5 剩项):触屏轻点的分派、点放模式与「攻」指定目标的接线 ═══
@@ -1253,6 +1278,9 @@ function main(): void {
         lastBountyPollMs = nowMs();
         actionEntry.bountyBoard({ op: 'LIST' });
       }
+      /* ★ WS-FND-521(pnl):任务面板逐帧刷新(背包变了件数跟着变;别的面板展开了就收起本面板)。
+         放在 HUD 块末尾:216 钉着 `gameHud.update(…)` 后紧跟 `touchActions.update()`、311 / 315 / 501 钉着主线那几句的相邻关系,插在它们中间都会红。 */
+      npcPanel.update();
     }
     /* ★ WS-FND-167:a11y —— 同一份文本按面板归档(读屏器 / Tab 到 `#a11y_panels` 时念)。
        `panel` 那块给的是"当前面板 + 站在哪",`hint` 那块直接取 `#hint` 的文本(一处文案)。 */
@@ -1802,6 +1830,7 @@ function main(): void {
     window.removeEventListener('pointerup', recordTapPoint, true);
     stickUI.dispose();
     /* ★ WS-FND-166:触屏按钮条与手势抑制器也必须卸干净(否则第二次 `main()` 会叠加) */
+    npcPanel.dispose();
     touchBar.dispose();
     touchActions.dispose();
     alchemyPanel.dispose();
