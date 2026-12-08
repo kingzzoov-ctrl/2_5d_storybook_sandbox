@@ -10,11 +10,14 @@
  * 1 海岸与群系    极角谐波 + 噪声定陆地;带噪声扭曲的加权 Voronoi 定群系
  * 2 地势          各群系按自己的规则抬台地 / 围山 / 起丘,再做一次中值滤波去毛刺
  * 3 水            河沿折线下切并留出河岸;湖、熔岩池、巧克力池
+ * 3′ 形态地貌     仅 'v2':水落笔之后、场地之前追加新地貌(按批加入);'v1' 整步跳过
  * 4 场地          镇子、八个营地、八座祭坛:先整平,再盖东西,盖过的格子上锁
  * 5 路            沿折线铺路;遇水架栈桥;沿路把高差整理成「一次一层」,落差处放台阶
  * 6 资源与点缀    按群系撒树 / 矿 / 作物;挡路的物件互不相邻,林子里永远有路可走
  * ```
- * 结果缓存在模块里(`overworld()`),重复调用不重算。
+ * 结果按形态各缓存一份在模块里(`overworld(form)`),重复调用不重算;无参恒等于 `'v1'`。
+ * `'v1'` 是改动前的生成器,逐字节冻结(`tests/WS-FND-490`);新地貌只许加在 `'v2'` 的
+ * `shapeFeatures` 里,并且只用 200 号以上的新噪声种子,免得碰到 v1 已经用掉的号。
  */
 
 import { BaseFluid, Elevation, packTile } from '../types/tile.ts';
@@ -1090,13 +1093,334 @@ function scatter(b: Builder): void {
   }
 }
 
-function generate(): Overworld {
+/**
+ * 世界形态。`'v1'` 是改动前的生成器,逐字节冻结(`tests/WS-FND-490` 钉三个数组的完整 sha256);
+ * `'v2'` = v1 的全部步骤 + `shapeFeatures` 里按批追加的地貌。缺省恒为 `'v1'`:
+ * 只有调用方显式传 `'v2'` 才会出现新地貌,读主世界的既有套件与调用点因此一个字都不用改。
+ */
+export type WorldForm = 'v1' | 'v2';
+
+/** 批 1 的三个开关:各管一个群系,关掉哪个就整段撤回哪个,其余两批与 v1 不受牵连。 */
+const FEATURE_BATCH1: Readonly<{ meadow: boolean; valley: boolean; bamboo: boolean }> = {
+  meadow: true, valley: true, bamboo: true,
+};
+
+/** 形态地貌的新噪声种子(200 号以上;`fbm` 每层再加 17,实际占 201 ~ 256,v1 最高只用到 164)。 */
+const FEAT_SEED = { meadow: 201, valley: 203, bamboo: 205 } as const;
+
+/** 一块新抬起的地至少要有这么多格,更碎的丢掉(免得满地小土包)。 */
+const FEATURE_MIN_AREA = 30;
+/** 两处台阶口之间的最小间隔(切比雪夫距离)。 */
+const FEATURE_STAIR_GAP = 9;
+
+/** 形态地貌留给「路网之后的收口」的现场。 */
+interface FeatureState {
+  /** 1 = 这一格是形态地貌新抬起来的 */
+  raised: Uint8Array;
+  /** 抬起之前的底面,撤回时还原 */
+  baseBefore: Uint8Array;
+  /** 避让圈:镇、营地、祭坛周围,抬地与开台阶口都不进去 */
+  keep: Uint8Array;
+}
+
+/** 形态地貌的避让圈:镇、营地、祭坛周围不动,场地整平与居民站位都在这些圈里。 */
+function featureKeepOut(): Uint8Array {
+  const keep = new Uint8Array(N * N);
+  const circles: (readonly [number, number, number])[] = [[C, C, TOWN_RADIUS + 18]];
+  for (const o of OUTPOSTS) circles.push([o.x, o.y, 22]);
+  for (const a of ALTARS) circles.push([a.x, a.y, 28]);
+  for (const [cx, cy, r] of circles) {
+    for (let y = Math.max(0, cy - r); y <= Math.min(N - 1, cy + r); y += 1) {
+      for (let x = Math.max(0, cx - r); x <= Math.min(N - 1, cx + r); x += 1) {
+        if (Math.hypot(x - cx, y - cy) <= r) keep[y * N + x] = 1;
+      }
+    }
+  }
+  return keep;
+}
+
+/** 到最近一格水(含海)的四连通距离,只算到 `max`,更远的记 255。 */
+function waterDistance(b: Builder, max: number): Uint8Array {
+  const dist = new Uint8Array(N * N).fill(255);
+  let frontier: number[] = [];
+  for (let i = 0; i < N * N; i += 1) {
+    if (b.isWater(i)) { dist[i] = 0; frontier.push(i); }
+  }
+  for (let d = 1; d <= max && frontier.length > 0; d += 1) {
+    const next: number[] = [];
+    for (const i of frontier) {
+      const x = i % N;
+      for (const j of [x > 0 ? i - 1 : -1, x < N - 1 ? i + 1 : -1, i - N, i + N]) {
+        if (j < 0 || j >= N * N || dist[j] !== 255) continue;
+        dist[j] = d;
+        next.push(j);
+      }
+    }
+    frontier = next;
+  }
+  return dist;
+}
+
+/** 形态学开运算(3×3):只留下能整块装进 3×3 的部分,所以结果里的每一块都至少 3 格宽。 */
+function openThree(mask: Uint8Array): Uint8Array {
+  const eroded = new Uint8Array(N * N);
+  for (let y = 1; y < N - 1; y += 1) {
+    for (let x = 1; x < N - 1; x += 1) {
+      const i = y * N + x;
+      if (mask[i] === 0) continue;
+      let all = true;
+      for (let dy = -1; dy <= 1 && all; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) if (mask[i + dy * N + dx] === 0) { all = false; break; }
+      }
+      if (all) eroded[i] = 1;
+    }
+  }
+  const out = new Uint8Array(N * N);
+  for (let i = 0; i < N * N; i += 1) {
+    if (eroded[i] === 0) continue;
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) out[i + dy * N + dx] = 1;
+  }
+  return out;
+}
+
+/** 一种台地的取法。 */
+interface TerraceSpec {
+  region: number;
+  /** 通过通用门槛(同区、地面层、陆地、没上锁、不在避让圈、不是沙滩)的格,要不要抬 */
+  pick: (x: number, y: number, i: number) => boolean;
+  /** 抬起后改成的底面;不给就不改 */
+  base?: number;
+}
+
+/**
+ * 抬一批台地:先按 `pick` 取候选,开运算保证每块至少 3 格宽,再丢掉小于 `FEATURE_MIN_AREA` 的块。
+ * 这里只抬,不开台阶口:路网在它之后铺,会改写路面格的高程、抹掉路上的台阶,
+ * 入口要等路铺完才知道哪些台地走得上去(见 `settleFeatures`)。
+ */
+function raiseTerraces(b: Builder, st: FeatureState, spec: TerraceSpec): void {
+  const cand = new Uint8Array(N * N);
+  for (let y = 2; y < N - 2; y += 1) {
+    for (let x = 2; x < N - 2; x += 1) {
+      const i = y * N + x;
+      if (st.keep[i] === 1 || b.region[i] !== spec.region || b.lock[i] !== 0) continue;
+      if (b.elev[i] !== GROUND || b.base[i] === GOLD_SAND || b.base[i]! >= SHALLOW_WATER) continue;
+      if (spec.pick(x, y, i)) cand[i] = 1;
+    }
+  }
+  const mask = openThree(cand);
+  const seen = new Uint8Array(N * N);
+  const queue = new Int32Array(N * N);
+  for (let s = 0; s < N * N; s += 1) {
+    if (mask[s] === 0 || seen[s] === 1) continue;
+    let head = 0;
+    let tail = 0;
+    queue[tail] = s;
+    tail += 1;
+    seen[s] = 1;
+    while (head < tail) {
+      const i = queue[head]!;
+      head += 1;
+      const x = i % N;
+      for (const j of [x > 0 ? i - 1 : -1, x < N - 1 ? i + 1 : -1, i - N, i + N]) {
+        if (j < 0 || j >= N * N || mask[j] === 0 || seen[j] === 1) continue;
+        seen[j] = 1;
+        queue[tail] = j;
+        tail += 1;
+      }
+    }
+    if (tail < FEATURE_MIN_AREA) continue;
+    for (let k = 0; k < tail; k += 1) {
+      const i = queue[k]!;
+      b.elev[i] = PLATFORM;
+      if (spec.base !== undefined) b.base[i] = spec.base;
+      st.raised[i] = 1;
+    }
+  }
+}
+
+/**
+ * 第 3′ 步:形态地貌(仅 `'v2'`)。批 1:草甸大缓丘、河谷沿河阶地、竹林岩壁台脊。
+ *
+ * 为什么放在 `shapeWater` 之后:阶地要贴着真实的水面走,河的摆动幅度能到 9 格,在水之前只能猜;
+ * 水落笔后再抬,按「到水的距离」取带,不会盖到水,也用不着让水替我们收口。
+ * 为什么放在 `shapeTerrain` 的中值滤波之后:新特征不会被滤掉,所以由 `raiseTerraces` 的开运算保证
+ * 每块至少 3 格宽,不留单格尖刺。为什么放在 `buildSites` 之前:场地整平、路面高程整理与撒点都建立在
+ * 它的结果之上(树和矿按新高程重算),不手改 `obj`;避让圈保证镇、营地、祭坛周围一格不动。
+ * 新噪声种子见 `FEAT_SEED`。路铺完之后由 `settleFeatures` 收口。
+ */
+function shapeFeatures(b: Builder, form: WorldForm): FeatureState | null {
+  if (form === 'v1') return null;
+  const st: FeatureState = { raised: new Uint8Array(N * N), baseBefore: b.base.slice(), keep: featureKeepOut() };
+  const dw = waterDistance(b, 16);
+  /* 大缓丘:草甸里大片的缓坡台地,比 v1 那条噪声门槛多得多,离水远一点。 */
+  if (FEATURE_BATCH1.meadow) {
+    raiseTerraces(b, st, {
+      region: RG.meadow,
+      pick: (x, y, i) => b.inland[i]! > 9 && dw[i]! > 4 && fbm(x / 28, y / 28, FEAT_SEED.meadow) > 0.6,
+    });
+  }
+  /* 沿河阶地:河岸整平带(2.5 格)之外,离水 5 ~ 13 格的一条条台地,断断续续。 */
+  if (FEATURE_BATCH1.valley) {
+    raiseTerraces(b, st, {
+      region: RG.valley,
+      pick: (x, y, i) => b.inland[i]! > 6 && dw[i]! >= 5 && dw[i]! <= 13 && fbm(x / 26, y / 26, FEAT_SEED.valley) > 0.44,
+    });
+  }
+  /* 岩壁台脊:顺着噪声的等值线抬起一道道台地,面上是岩石,台阶口处才翻得过去。 */
+  if (FEATURE_BATCH1.bamboo) {
+    raiseTerraces(b, st, {
+      region: RG.bamboo,
+      base: ROCK,
+      pick: (x, y, i) => b.inland[i]! > 10 && dw[i]! > 4 && Math.abs(fbm(x / 36, y / 36, FEAT_SEED.bamboo) - 0.5) < 0.05,
+    });
+  }
+  return st;
+}
+
+/** 按生成中的格子(而不是成品)算「不跳也走得到」:与 `walkableFrom` 同一条通行规则、同一个出发点。 */
+function builderReach(b: Builder): Uint8Array {
+  const view = (i: number): CellView => ({ elev: b.elev[i]!, base: b.base[i]!, floor: b.floor[i]!, obj: b.obj[i]! });
+  const seen = new Uint8Array(N * N);
+  const queue = new Int32Array(N * N);
+  const start = SPAWN_POINT.y * N + SPAWN_POINT.x;
+  seen[start] = 1;
+  queue[0] = start;
+  let head = 0;
+  let tail = 1;
+  while (head < tail) {
+    const i = queue[head]!;
+    head += 1;
+    const x = i % N;
+    const from = view(i);
+    const z = Math.max(0, (from.elev & 3) - 1);
+    for (const j of [x > 0 ? i - 1 : -1, x < N - 1 ? i + 1 : -1, i - N, i + N]) {
+      if (j < 0 || j >= N * N || seen[j] === 1) continue;
+      const to = view(j);
+      if (isDeepWater(from) && isDeepWater(to)) continue;
+      if (!canEnter(from, to, z)) continue;
+      seen[j] = 1;
+      queue[tail] = j;
+      tail += 1;
+    }
+  }
+  return seen;
+}
+
+/**
+ * 第 5′ 步:形态地貌收口(仅 `'v2'`,在 `buildRoads` 之后、`scatter` 之前)。返回放下的台阶数。
+ *
+ * 路网在地貌之后铺,会把路面格的高程整理成「一次一层」,路从台地边上切过去时就把一角切窄、
+ * 把路上的台阶抹掉。所以台地的最终形状要等路铺完才定,这一步按成品几何收口三件事:
+ * ① 撤回窄格:新抬的格子不在任何 3×3 台面窗口里的,降回地面层(逐轮做到不再有);
+ * ② 开台阶口:新台地凡是从出生点走不上去的,在它紧贴的、走得到的一格同区空地上放台阶并上锁
+ *    (上锁:撒点不会盖掉它,也不会在落脚的台面格上长树堵住);
+ * ③ 开不了口的整块撤回,免得留下一块走不上去的死台。
+ * 路格和建筑格(`lock === 2`)一律不碰:它们的高程是路网与场地自己定的。
+ */
+function settleFeatures(b: Builder, st: FeatureState): number {
+  const { raised, baseBefore, keep } = st;
+  const lower = (i: number): void => {
+    b.elev[i] = GROUND;
+    b.base[i] = baseBefore[i]!;
+  };
+  const movable = (i: number): boolean => raised[i] === 1 && b.elev[i] === PLATFORM && b.road[i] === 0 && b.lock[i] !== 2;
+
+  /* ① 窄格。 */
+  for (let reverted = 1; reverted > 0;) {
+    reverted = 0;
+    const plat = new Uint8Array(N * N);
+    for (let i = 0; i < N * N; i += 1) if (b.elev[i] === PLATFORM) plat[i] = 1;
+    for (let y = 0; y < N; y += 1) {
+      for (let x = 0; x < N; x += 1) {
+        const i = y * N + x;
+        if (!movable(i)) continue;
+        let fit = false;
+        for (let oy = -2; oy <= 0 && !fit; oy += 1) {
+          for (let ox = -2; ox <= 0 && !fit; ox += 1) {
+            const x0 = x + ox;
+            const y0 = y + oy;
+            if (x0 < 0 || y0 < 0 || x0 + 2 >= N || y0 + 2 >= N) continue;
+            let all = true;
+            for (let dy = 0; dy <= 2 && all; dy += 1) {
+              for (let dx = 0; dx <= 2; dx += 1) if (plat[(y0 + dy) * N + x0 + dx] === 0) { all = false; break; }
+            }
+            if (all) fit = true;
+          }
+        }
+        if (!fit) { lower(i); reverted += 1; }
+      }
+    }
+  }
+
+  /* ②③ 逐块看走不走得上去。 */
+  const reach = builderReach(b);
+  const seen = new Uint8Array(N * N);
+  const queue = new Int32Array(N * N);
+  const stairAt = new Uint8Array(N * N);
+  let stairs = 0;
+  for (let s = 0; s < N * N; s += 1) {
+    if (raised[s] === 0 || b.elev[s] !== PLATFORM || seen[s] === 1) continue;
+    let head = 0;
+    let tail = 0;
+    queue[tail] = s;
+    tail += 1;
+    seen[s] = 1;
+    let connected = false;
+    while (head < tail) {
+      const i = queue[head]!;
+      head += 1;
+      if (reach[i] === 1) connected = true;
+      const x = i % N;
+      for (const j of [x > 0 ? i - 1 : -1, x < N - 1 ? i + 1 : -1, i - N, i + N]) {
+        if (j < 0 || j >= N * N || seen[j] === 1 || raised[j] === 0 || b.elev[j] !== PLATFORM) continue;
+        seen[j] = 1;
+        queue[tail] = j;
+        tail += 1;
+      }
+    }
+    if (connected) continue;
+    let opened = 0;
+    for (let k = 0; k < tail; k += 1) {
+      const i = queue[k]!;
+      if (b.lock[i] === 2) continue;
+      const x = i % N;
+      for (const j of [x > 0 ? i - 1 : -1, x < N - 1 ? i + 1 : -1, i - N, i + N]) {
+        if (j < 0 || j >= N * N || reach[j] === 0 || keep[j] === 1) continue;
+        if (b.region[j] !== b.region[i] || b.elev[j] !== GROUND || b.isWater(j)) continue;
+        if (b.base[j]! >= SHALLOW_WATER || b.obj[j] !== 0 || b.lock[j] !== 0 || b.road[j] === 1) continue;
+        const jx = j % N;
+        const jy = (j - jx) / N;
+        let crowded = false;
+        for (let dy = -FEATURE_STAIR_GAP; dy <= FEATURE_STAIR_GAP && !crowded; dy += 1) {
+          for (let dx = -FEATURE_STAIR_GAP; dx <= FEATURE_STAIR_GAP; dx += 1) {
+            const q = (jy + dy) * N + jx + dx;
+            if (jy + dy >= 0 && jy + dy < N && jx + dx >= 0 && jx + dx < N && stairAt[q] === 1) { crowded = true; break; }
+          }
+        }
+        if (crowded) continue;
+        stairAt[j] = 1;
+        b.obj[j] = 377;
+        b.lock[j] = 1;
+        b.lock[i] = 1;
+        opened += 1;
+        stairs += 1;
+      }
+    }
+    if (opened > 0) continue;
+    for (let k = 0; k < tail; k += 1) if (movable(queue[k]!)) lower(queue[k]!);
+  }
+  return stairs;
+}
+
+function generate(form: WorldForm): Overworld {
   const b = new Builder();
   shapeLand(b);
   shapeTerrain(b);
   shapeWater(b);
+  const feat = shapeFeatures(b, form);
   const sites = buildSites(b);
-  const stairCells = buildRoads(b);
+  let stairCells = buildRoads(b);
+  if (feat !== null) stairCells += settleFeatures(b, feat);
   scatter(b);
 
   const tiles = new Uint32Array(N * N);
@@ -1123,12 +1447,17 @@ function generate(): Overworld {
   };
 }
 
-let cached: Overworld | null = null;
+/** 每种形态各一份缓存:两种形态共用一份会让先取到的那种污染后取的(`tests/WS-FND-490` 的缓存隔离判据)。 */
+const cachedByForm: Partial<Record<WorldForm, Overworld>> = {};
 
-/** 主世界(首次调用时生成,之后复用同一份)。 */
-export function overworld(): Overworld {
-  if (cached === null) cached = generate();
-  return cached;
+/** 主世界(按形态首次调用时生成,之后复用同一份);缺省 `'v1'`。 */
+export function overworld(form: WorldForm = 'v1'): Overworld {
+  let ow = cachedByForm[form];
+  if (ow === undefined) {
+    ow = generate(form);
+    cachedByForm[form] = ow;
+  }
+  return ow;
 }
 
 /** 读主世界的一格(世界外 ⇒ `null`)。 */
