@@ -263,7 +263,11 @@ export function pullBreakReady(i: PullInput): PullResult {
   for (let k = 0; k < i.forces.length; k += 1) {
     if (!i.anchored[k]) continue;
     if (!i.aligned[k]) continue;
-    total += Math.min(PULL_FORCE_PER_PLAYER, Math.max(0, i.forces[k]));
+    /* 非数字(NaN / undefined:未发力的玩家上报脏值)记 0,与负值同口径,但**仍计入人数**(已挂稳且共线)。
+       修前 `Math.min(1, Math.max(0, NaN))` 为 NaN,合力变 NaN,而 `NaN < 阈值` 为假 ⇒ `force_low` 被绕过,
+       没有人真正发力也会「拽出」。Infinity 仍封顶到单人上限,不改既有读数。 */
+    const f = i.forces[k];
+    total += typeof f === 'number' && !Number.isNaN(f) ? Math.min(PULL_FORCE_PER_PLAYER, Math.max(0, f)) : 0;
     n += 1;
   }
   if (n < PULL_MIN_PLAYERS) return { ok: false, totalForce: total, pullers: n, reason: 'too_few' };

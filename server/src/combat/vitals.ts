@@ -430,7 +430,9 @@ export function explainMiss(g: WarnGeom, px: number, py: number, pz: number): st
       const deg = headingOfPlayer(g, dx, dy);
       const diff = angleDiffDeg(deg, g.centerDeg);
       if (dist > g.radius + MOB_HIT_RADIUS_SLACK) return `扇形未命中:距离 ${dist.toFixed(3)} 超出半径 ${g.radius}`;
-      return `扇形未命中:方位差 ${diff.toFixed(1)}° > 半角 ${g.halfDeg}°(玩家方位 ${deg.toFixed(1)}°,扇形朝 ${g.centerDeg.toFixed(1)}°)`;
+      /* 方位差按**绝对值**打印:玩家在轴线负侧时 `diff` 是负数,「-40.0° > 半角 30°」是数字互相打架
+         (判定本身取的就是 `Math.abs`);玩家方位与扇形朝向仍带符号,方便对照。 */
+      return `扇形未命中:方位差 ${Math.abs(diff).toFixed(1)}° > 半角 ${g.halfDeg}°(玩家方位 ${deg.toFixed(1)}°,扇形朝 ${g.centerDeg.toFixed(1)}°)`;
     }
     case 'RECT': {
       const rad = (g.centerDeg * Math.PI) / 180;
@@ -444,8 +446,12 @@ export function explainMiss(g: WarnGeom, px: number, py: number, pz: number): st
     case 'POINTER': {
       const rad = (g.centerDeg * Math.PI) / 180;
       const along = dx * Math.cos(rad) + dy * Math.sin(rad);
+      const across = -dx * Math.sin(rad) + dy * Math.cos(rad);
       if (along < 0) return `指针未命中:玩家在攻击方向背后(沿轴 ${along.toFixed(3)} < 0)`;
-      return `指针未命中:沿轴 ${along.toFixed(3)} > 半长 ${g.halfLen}`;
+      /* 与 `warnHitsPlayer` 同口径:沿轴要超过「半长 + 宽容」才算沿轴越界,否则真正的原因是横向偏出半宽。
+         修前这里对所有 `along >= 0` 的未命中一律报「沿轴 X > 半长 Y」,X 小于 Y 时数字自相矛盾。 */
+      if (along > g.halfLen + MOB_HIT_RADIUS_SLACK) return `指针未命中:沿轴 ${along.toFixed(3)} > 半长 ${g.halfLen}`;
+      return `指针未命中:横向 ${Math.abs(across).toFixed(3)} > 半宽 ${g.halfWidth}`;
     }
     default:
       return `未知形状 ${String(g.kind)}`;
