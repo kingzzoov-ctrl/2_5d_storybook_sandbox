@@ -25,7 +25,9 @@
  * 读真实导出:布局来自 `ui/panel_layout.ts`,标签序列来自 `three/ui_binding.ts#inventoryTabCategories()`,
  * 断言的期望值由布局矩形的字段与字面量偏移算出,不从 `panel_hit.ts` 取。
  *
- * ⚠️ 不钉的东西(钉了就是把缺陷写成期望):配方树开着时背包标题栏 / 格间空隙算不算 UI(见 cg4_findings.md 第 2.7 节)。
+ * ⚠️ 本套件不钉的东西:配方树开着时背包标题栏 / 格间空隙算不算 UI。修前它是缺陷(`uiConsumesPoint` 只取配方矩形,返回 false;
+ *    钉了就是把缺陷写成期望,见 cg4_findings.md 第 2.7 节);WS-FND-597 已修成「并上背包矩形,返回 true」,并由 WS-FND-597 单独钉住,
+ *    本套件的既有断言(含第一道闸「配方树开着点背包格」)不受影响。
  *
  * 运行:`tsx tests/WS-FND-573-panel-hit-edges.test.ts`(Node 22 不能直接跑 .ts)
  */

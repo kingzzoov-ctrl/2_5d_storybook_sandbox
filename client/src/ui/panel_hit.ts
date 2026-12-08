@@ -211,6 +211,12 @@ export function hitUiPanel(
  * **按在面板空白处**返回 `none` ⇒ 世界拖动与虚拟摇杆同时吃掉这一下:
  * 表现就是「单指拖背包时角色一边走」。这里把"面板容器"也算进去 ——
  * 面板开着时,它的矩形内一寸都不给世界。
+ *
+ * ★ WS-FND-597:配方树开着时背包**也在同屏绘制并可点**,所以容器是**两块**的并集:
+ * `panelRectOf(RECIPE_TREE)`(配方矩形)∪ `layouts.inv.panel`(背包矩形)。
+ * 修前只取配方矩形,背包的标题栏与格间空白落在两块之外 ⇒ 世界拖动 / 摇杆照吃
+ * (WS-FND-573 当时因此刻意没钉这个现状)。只有 `RECIPE_TREE` 才并背包;
+ * 其它面板各画各的,不并入。
  */
 export function uiConsumesPoint(
   args: UiHitArgs,
@@ -232,5 +238,11 @@ export function uiConsumesPoint(
     args.recipeNodes ?? RECIPE_MAX_ROWS,
     Math.max(1, args.partyPanel.rows.length),
   );
-  return rect !== null && inRect(rect, px, py);
+  if (rect !== null && inRect(rect, px, py)) return true;
+  /* 配方树开着时背包**同屏绘制并可点**(`ui_binding.draw` 对 INVENTORY / RECIPE_TREE 都画背包,
+     `hitUiPanel` 也同样认背包的格 / 标签 / 分页),但 `panelRectOf(RECIPE_TREE)` 只给配方矩形 ⇒
+     背包的标题栏与格间空白不在任何一个矩形里,摇杆 / 世界拖动会同时吃掉这一下。
+     所以这里再并上背包容器;取入参 `layouts.inv`(`boot.uiHitAt` 传的是 `ui.invLayout`,即 resize 时缓存的那一份),
+     与同一次调用里 `hitUiPanel` 的部件命中是同一个矩形,不按视口另算。 */
+  return args.panel === UiPanel.RECIPE_TREE && inRect(layouts.inv.panel, px, py);
 }
