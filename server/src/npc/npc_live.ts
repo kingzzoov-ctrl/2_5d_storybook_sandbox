@@ -48,7 +48,9 @@
  * 持久库与 `breed` 齐备(= 有调度者)时,繁衍出的孩子(`listBredChildren`:CHILD 与 ADULT)由**第二个内核实例**带着走:
  * 同一份 `createNpcSim`、同一个世界口与同一对采集 / 狩猎扫描器(预订表共用,大人与孩子不抢同一格),
  * 名册视图只放此刻入册的孩子,随机流与原居民那一条分开(种子异或常量)。孩子走起来的样子全由内核既有逻辑决定:
- * 孩子巡逻 / 采集限在家点(= 床格)`NPC_CHILD_HOME_RADIUS` 以内、不合成、不狩猎;成年的孩子同大人。
+ * 孩子巡逻 / 采集限在家点(= 床格)`NPC_CHILD_HOME_RADIUS` 以内、不合成、不狩猎;成年的孩子合成 / 狩猎 / 逃跑同大人,
+ * 但仍被拴在床格 `NPC_CHILD_HOME_RADIUS` 以内:孩子内核以 `createNpcSim(kidStore, port, { leashAll: true })` 建成(名册里全是孩子),
+ * 原居民内核不传第三参 ⇒ 成年人恒不被拴(CR 草案 `docs/CR-DRAFT-CHILD-TETHER.md`,方案 C)。
  * 为什么是第二个实例而不是把孩子并进原居民那个内核:内核增减居民只有 `load` 一条路,重载会让每位居民丢掉当前目标,
  * 而且 19 位原居民与孩子共用内核的一条随机流 —— 孩子一入册,原居民的随机序列与路径都会变。拆开之后原居民的内核一字不动。
  *  - 出生当下:调度者的名册回调先到这里(再转给装配层的静态名册),孩子的 `state.brain` 先落在床格(不掷骰、不动任何随机流),
@@ -337,7 +339,7 @@ export function createNpcLive(
   const sim: NpcSim = createNpcSim(store, portOf(askerIn(() => sim.agentViews())));
   sim.load(roomId, 0);
   /* 孩子内核:名册视图 `kidStore` 一开始是空的,所以这里不 `load`;孩子入册(`admit`)才载入,没有孩子就一拍都不跑。 */
-  const kidSim: NpcSim = createNpcSim(kidStore, portOf(askerIn(() => kidSim.agentViews())));
+  const kidSim: NpcSim = createNpcSim(kidStore, portOf(askerIn(() => kidSim.agentViews())), { leashAll: true });
 
   /**
    * 孩子名册变了(出生 / 退隐 / 被世代更替归档)或启动时:给新入册的孩子落脑状态、重载孩子内核、刷新位置缓存。

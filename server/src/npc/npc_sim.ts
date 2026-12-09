@@ -63,7 +63,7 @@ export const NPC_PERSIST_INTERVAL_MS = 60000;
 export const NPC_PERSIST_DRIFT = 8;
 /** 漂移触发的写回之间的最小间隔:否则一个持续赶路的 NPC 每走 8 格就写一次(约每 3 秒)。 */
 export const NPC_PERSIST_MIN_GAP_MS = 15000;
-/** 孩子的活动半径(格,以家为圆心)。 */
+/** 被家点拴绳拴住者的活动半径(格,以家为圆心):孩子阶段恒被拴;`createNpcSim` 第三参 `leashAll` 为真时,实例里的成年人也被拴。 */
 export const NPC_CHILD_HOME_RADIUS = 12;
 /** 事件环形缓冲上限:日志类集合必须有界(判据钉住)。 */
 export const NPC_EVENT_LOG_CAP = 64;
@@ -79,7 +79,7 @@ export const NPC_AVOID_TTL_MS = 60000;
 /** 血量地板:快脑里的 NPC 不会死(死亡与遗产是繁衍 / 慢脑车道的事),只会虚弱。 */
 export const NPC_HP_FLOOR = 0.05;
 /**
- * 成人 NPC 的「拴绳」:狩猎 / 采集目标必须落在以家为圆心这么多格之内(孩子用 `NPC_CHILD_HOME_RADIUS`)。
+ * 成人 NPC 的「拴绳」:狩猎 / 采集目标必须落在以家为圆心这么多格之内(孩子,以及 `leashAll` 实例里的成年人,用 `NPC_CHILD_HOME_RADIUS`)。
  * 没有它,NPC 每次都挑「离自己最近」的资源点,沿着资源一路漂出家园:漂到玩家 48 格之外就被降级成
  * 摘要模拟,远近 LOD 的划分随之失真(判据 FND209-19 钉住)。24 = 与探测半径同量级,一个村子的地盘。
  */
@@ -509,7 +509,14 @@ function validRecipe(r: NpcRecipe): boolean {
   );
 }
 
-export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort): NpcSim {
+/**
+ * 第三参 `opts.leashAll`(**整个内核实例**一刀切,不是逐人):严格为 `true` 时,实例里的成年人也被家点拴绳拴住
+ * (巡逻 / 采集 / 社交都限在家点 `NPC_CHILD_HOME_RADIUS` 以内);缺省(不传 / `{}` / 非严格 `true`)⇒ 成年人恒不被拴,
+ * 与没有这个参数之前逐位相同 —— 原居民内核不传它。孩子阶段(`stage === 'CHILD'`)恒被拴,与 `leashAll` 无关。
+ * 它只管「离家多远」,不管「做什么」:合成 / 狩猎 / 逃跑仍只由 `stage === 'CHILD'` 决定,
+ * 所以被拴的成年人照样合成、照样在绳内狩猎、照样逃跑。内核只读 `opts`,不改写它。
+ */
+export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: { leashAll?: boolean } = {}): NpcSim {
   let roomId = '';
   let agents: Agent[] = [];
   let lodAtTick = -1;
@@ -746,7 +753,19 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort): NpcSi
     return true;
   }
 
-  /** 朝目标走一步:直行 → 轴向滑动 → 垂直侧移;全被堵 ⇒ STUCK。不做 A*:逐步贪心 + 超时放弃。 */
+  /** 被家点拴绳拴住:孩子阶段恒被拴;其余人只在本实例的 `opts.leashAll` 严格为 `true` 时才被拴(缺省 ⇒ 不被拴,与旧行为逐位相同)。 */
+  function tethered(a: Agent): boolean {
+    return a.stage === 'CHILD' || opts.leashAll === true;
+  }
+
+  /**
+   * 朝目标走一步:直行 → 轴向滑动 → 垂直侧移;全被堵 ⇒ STUCK。不做 A*:逐步贪心 + 超时放弃。
+   * 硬绳(被拴的人不许走到家点 `NPC_CHILD_HOME_RADIUS` 以外)有两处放行,都只对「被拴的成年人」生效,孩子阶段的判断与旧写法字面相同:
+   *  - 逃跑中不受绳约束:逃跑目标是镇心,家在镇外 12 格以上时,绳会把逃跑路线堵死在绳的边缘;
+   *  - 已在绳外的成年人,朝家(不更远)的步放行:逃进镇之后他离家 > 12 格,「离家 > 12」的步一律丢弃会把回家的每一步都丢掉。
+   * 孩子阶段从不逃跑(`think` 里孩子的威胁恒为 false),所以第一条放行对孩子不触发(判据 WS-FND-622 钉住);
+   * 第二条对孩子也不放行:孩子出生在床格、步步不出绳,不会在绳外。
+   */
   function moveToward(a: Agent, tx: number, ty: number, step: number, eps: number): 'ARRIVED' | 'MOVED' | 'STUCK' {
     const dx = tx - a.x, dy = ty - a.y;
     const dist = Math.hypot(dx, dy);
@@ -757,10 +776,17 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort): NpcSi
     if (Math.abs(ux) > 1e-6) cands.push([Math.sign(ux), 0]);
     if (Math.abs(uy) > 1e-6) cands.push([0, Math.sign(uy)]);
     cands.push([-uy, ux], [uy, -ux]);
+    const leashed = tethered(a);
+    const adult = a.stage !== 'CHILD';
+    const fleeing = adult && a.behavior === 'FLEE';
+    const homeNow = Math.hypot(a.x - a.homeX, a.y - a.homeY);
     for (const [cx, cy] of cands) {
       const nx = a.x + cx * s, ny = a.y + cy * s;
       if (!canEnter(a.x, a.y, nx, ny)) continue;
-      if (a.stage === 'CHILD' && Math.hypot(nx - a.homeX, ny - a.homeY) > NPC_CHILD_HOME_RADIUS) continue;
+      if (leashed && !fleeing) {
+        const homeNext = Math.hypot(nx - a.homeX, ny - a.homeY);
+        if (homeNext > NPC_CHILD_HOME_RADIUS && !(adult && homeNext <= homeNow)) continue;
+      }
       a.x = nx;
       a.y = ny;
       a.stuckTicks = 0;
@@ -803,7 +829,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort): NpcSi
   }
 
   function pickPatrolTarget(a: Agent, rng: () => number): Target {
-    const radius = a.stage === 'CHILD' ? NPC_CHILD_HOME_RADIUS - 1 : NPC_PATROL_RADIUS;
+    const radius = tethered(a) ? NPC_CHILD_HOME_RADIUS - 1 : NPC_PATROL_RADIUS;
     const ang = rng() * Math.PI * 2;
     const r = Math.sqrt(rng()) * radius;
     const lim = limit();
@@ -830,7 +856,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort): NpcSi
    * (目标离 NPC ≤ reach ⇒ 离家 ≤ 离家距离 + reach = 拴绳),不必靠回避环兜底。
    */
   function leashReach(a: Agent): number {
-    const leash = a.stage === 'CHILD' ? NPC_CHILD_HOME_RADIUS - 1 : NPC_WORK_LEASH;
+    const leash = tethered(a) ? NPC_CHILD_HOME_RADIUS - 1 : NPC_WORK_LEASH;
     return Math.max(0, leash - Math.hypot(a.x - a.homeX, a.y - a.homeY));
   }
 
@@ -924,6 +950,8 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort): NpcSi
     a.lastThinkMs = nowMs;
     pruneAvoid(a, nowMs);
     const child = a.stage === 'CHILD';
+    /* 拴绳(离家多远)与孩子专属行为(不威胁 / 不狩猎 / 不合成)是两件事:前者看 `leashed`,后者仍只看 `child`。 */
+    const leashed = tethered(a);
     const exclude = a.avoid.map((e) => e.id);
     let total = 0;
     let edible = false;
@@ -960,7 +988,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort): NpcSi
 
     let gatherTarget: Target | null = null;
     if (reach >= NPC_MIN_REACH) {
-      const res = findResource(a, Math.min(child ? NPC_CHILD_HOME_RADIUS : NPC_GATHER_RANGE, reach), exclude, nowMs);
+      const res = findResource(a, Math.min(leashed ? NPC_CHILD_HOME_RADIUS : NPC_GATHER_RANGE, reach), exclude, nowMs);
       if (res !== null) gatherTarget = { x: res.x, y: res.y, refId: res.resourceId };
     }
 
@@ -971,7 +999,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort): NpcSi
     for (const p of playerSnap) {
       const d = Math.hypot(p.x - a.x, p.y - a.y);
       if (d > NPC_SOCIAL_RANGE || d >= nearest) continue;
-      if (child && Math.hypot(p.x - a.homeX, p.y - a.homeY) > NPC_CHILD_HOME_RADIUS) continue;
+      if (leashed && Math.hypot(p.x - a.homeX, p.y - a.homeY) > NPC_CHILD_HOME_RADIUS) continue;
       nearest = d;
       socialTarget = { x: p.x, y: p.y, refId: p.id };
     }
@@ -1238,7 +1266,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort): NpcSi
     const reach = leashReach(a);
     if (reach < NPC_MIN_REACH) return;
     const res = findResource(
-      a, Math.min(a.stage === 'CHILD' ? NPC_CHILD_HOME_RADIUS : NPC_GATHER_RANGE, reach), a.avoid.map((e) => e.id), nowMs,
+      a, Math.min(tethered(a) ? NPC_CHILD_HOME_RADIUS : NPC_GATHER_RANGE, reach), a.avoid.map((e) => e.id), nowMs,
     );
     if (res === null) return;
     if (!alive(a)) return;
