@@ -149,11 +149,6 @@ export const ITEM = {
   LANTERN_GLOW: 506,
 } as const;
 
-/** 生物被列为「夜行怪」的群系集合(受 309/522 光照抑制)。 */
-export const NOCTURNAL_MOBS: readonly string[] = [
-  'mob_bat_sonic', 'mob_lantern', 'mob_tanuki', 'mob_lava_elem',
-];
-
 /* ───────────────────────── 抽象基类 ───────────────────────── */
 
 export abstract class BaseMobAi {
@@ -397,7 +392,6 @@ export class SquirrelAi extends BaseMobAi {
 
 /* ═════════════════════ 5. 淘气造坝河狸 ═════════════════════ */
 
-export const BEAVER_STEAL_TILES = 6;
 export const BEAVER_DAM_MAX = 8;
 
 export class BeaverAi extends BaseMobAi {
@@ -923,6 +917,9 @@ export class GingerImpAi extends BaseMobAi {
 
 /* ═════════════════════ 17. 焦糖布丁法师 ═════════════════════ */
 
+/* 为什么暂无读取:设计文本是「远程发射粘性焦糖球困住玩家」,3.0 是「困住秒数」的预留参数,
+   服务端还没有「被焦糖粘住」的生产者。它不是施法冷却:真实冷却是下面 tick 里的字面量
+   `castCd = 4.0`,两个数不同,不许互相替换(WS-FND-632 钉住了 4.0 秒与两数不等)。 */
 export const PUDDING_CARAMEL_SEC = 3.0;
 export const PUDDING_HEAL_RADIUS = 6;
 export const PUDDING_HEAL_AMOUNT = 40;
@@ -1131,8 +1128,12 @@ export class ThunderSpriteAi extends BaseMobAi {
     if ((rt.mem.dischargeCd ?? 0) <= 0) {
       rt.mem.dischargeCd = 3.0;
       rt.mem.discharges = (rt.mem.discharges ?? 0) + 1;
-      /* 只链接金属物体(标签含「金属」的地砖/家具)。 */
-      const metals = world.groundItems().filter((g) => g.id === 522 || g.id === 155 || g.id === 243);
+      /* 只链接金属物体(标签含「金属」的地砖/家具),且只数以自己为圆心、红圈半径以内的(边界含)。
+         距离口径与红圈同一把尺子(欧氏);地面金属是一个点,没有身体体积,所以不加 MOB_HIT_RADIUS_SLACK。
+         封顶 THUNDER_LINK_TARGETS 发生在过滤之后:半径外的既不占名额也不顶替。 */
+      const metals = world.groundItems().filter((g) =>
+        (g.id === 522 || g.id === 155 || g.id === 243)
+        && Math.hypot(g.x - rt.x, g.y - rt.y) <= THUNDER_LINK_RADIUS);
       rt.mem.metalLinks = Math.min(THUNDER_LINK_TARGETS, metals.length);
       out.push(circleWarn(rt.x, rt.y, THUNDER_LINK_RADIUS, 1.0));
       /* 队伍里的引雷铁锅头盔把闪电吸收成攻速。 */
@@ -1159,7 +1160,6 @@ export class ThunderSpriteAi extends BaseMobAi {
 /* ═════════════════════ 22. 发条伪装宝箱 ═════════════════════ */
 
 export const MIMIC_BITE_RANGE = 1.5;
-export const MIMIC_EXPOSE_SEC = 8;
 
 export class MimicCogAi extends BaseMobAi {
   tick(rt: MobRuntime, world: MobWorld, dt: number): WarnGeom[] {
@@ -1199,6 +1199,9 @@ export class MimicCogAi extends BaseMobAi {
 
 /* ═════════════════════ 23. 熔炉赤焰火灵 ═════════════════════ */
 
+/* 为什么暂无读取:设计文本是「泡泡水枪 / 引水浇它可直接秒杀其护盾并固化为黑曜石」,400 是火灵护盾池的设计值。
+   护盾的读口已通(world_sim 的 `mobShieldOf` 读 `rt.mem.shield`),缺的是写点:火灵首帧没人把
+   `rt.mem.shield` 初始化成它。直接接线会让火灵凭空多 400 点护盾,是玩法改动,等用户裁决(WS-FND-630 钉住值与「仍导出」)。 */
 export const LAVA_SHIELD_HP = 400;
 export const LAVA_BURN_RADIUS = 1;
 
