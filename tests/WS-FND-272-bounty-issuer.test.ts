@@ -202,7 +202,8 @@ test('FND272-4 半径三端对齐:stage 常量 = boot.ts 的 NPC_TALK_RADIUS_CEL
   }
   ok(checked >= 4 * 7, `前提:至少对了 ${4 * 7} 个点(实际 ${checked})`);
   const board = strip(src('server/src/net/actions/bounty_board.ts'));
-  ok(/host\.npcNearestWire\(at\.x, at\.y, NPC_TALK_RADIUS\)/.test(board), '服务端发布者够得着的判定还是 npcNearestWire(权威坐标, NPC_TALK_RADIUS)');
+  ok(/host\.npcWirePositions\??\.\(\)/.test(board) && /Math\.hypot\(at\.x - issuer\.x, at\.y - issuer\.y\) <= NPC_TALK_RADIUS/.test(board),
+    '服务端发布者够得着的判定是「发布者本人的线上位置与权威坐标的距离 <= NPC_TALK_RADIUS」(与板面 issuerHintOf 同判)');
 });
 
 /* ── 5 非有限读数 ── */

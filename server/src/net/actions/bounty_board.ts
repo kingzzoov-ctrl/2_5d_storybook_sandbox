@@ -15,7 +15,7 @@
  * 5 LIST            直接返回,不判距离
  * 6 questId 形状    非空字符串且 ≤ 64                      ⇒ INVALID
  * 7 发布者对账      board.issuerOf(questId)               ⇒ 未知单 INVALID
- * 8 距离            权威坐标上最近的居民必须就是发布者    ⇒ BOUNTY_TOO_FAR
+ * 8 距离            权威坐标离发布者本人不超过 NPC_TALK_RADIUS    ⇒ BOUNTY_TOO_FAR
  * 9 读口            仅 TURN_IN:按件账 + 容量口            ⇒ 缺口 NOT_IMPLEMENTED
  * 10 业务           board.accept / board.turnIn
  * ```
@@ -24,8 +24,11 @@
  *
  * ## 为什么发布者以板为准、报文里的 `npcId` 不参与
  * 「站在 A 旁边替 B 的单交付」是这条动作最直接的攻击面:发布者取 `board.issuerOf(questId)`,
- * 再与 `npcNearestWire(权威坐标, NPC_TALK_RADIUS)` 的**最近者**对账;最近的是别人就拒
- * (与 `NPC_TALK` 同一口径:谎报 npcId 没有用,以服务端重算为准)。
+ * 再在 `npcWirePositions()` 里找到**发布者本人**的线上位置,与权威坐标比距离(`NPC_TALK_RADIUS`,含边界);
+ * 发布者本人不在半径内就拒。站在 A 旁边时 B 必然在半径外,攻击面不变(谎报 npcId 没有用,以服务端重算为准)。
+ * 半径内还有没有别的居民、谁更近都不看:「最近者」不是安全属性,只会让孩子或别的大人把真在身边的发布者挡住,
+ * 而客户端板面(`stage/bounty_marks.ts#issuerHintOf`)问的本来就是「发布者本人在不在半径内」。
+ * `NPC_TALK` 搭话仍取最近者(它要选「和谁说话」),两者在「别人更近」时结论不同,是知情的分叉。
  *
  * ## 回执口径
  * 业务拒绝的 `reason` 是机器码 `BOUNTY_<CODE>`(客户端按码翻译);距离 / 载荷 / 位置类拒绝里,
@@ -145,17 +148,22 @@ export function inventoryPortOf(ctx: BountyCtx): PlayerInventoryPort {
 }
 
 /**
- * 发布者够得着吗:权威坐标上、`NPC_TALK_RADIUS` 以内**最近**的居民必须就是 `issuerId`。
+ * 发布者够得着吗:**发布者本人**(`issuerId`)的线上位置离玩家权威坐标不超过 `NPC_TALK_RADIUS`(含边界)。
+ * 半径内还有没有别的居民、谁更近都不看(理由见头注释「为什么发布者以板为准」)。
  * 够得着 ⇒ `null`;否则返回要回的拒绝。
  */
 function issuerOutOfReach(ctx: ActionContext, host: WorldSaveHost, issuerId: string): ActionOutcome | null {
-  if (typeof host.npcNearestWire !== 'function' || (host.npcWirePositions?.() ?? null) === null) {
+  const wire = host.npcWirePositions?.() ?? null;
+  /* 本函数不再调用 `npcNearestWire`,但仍要求它在:`WS-FND-266` 钉着「缺任一口 ⇒ NOT_IMPLEMENTED」,
+     `NPC_TALK` 也以这一对口判「活 NPC 已接线」,两处用同一个接线判据,不各立一套。 */
+  if (typeof host.npcNearestWire !== 'function' || wire === null) {
     return notImplemented('悬赏需要活 NPC 的权威位置(npcNearestWire / npcWirePositions 未接线)');
   }
   const at = ctx.hostPositionOf(ctx.actorId);
   if (at === null) return invalid('拿不到该玩家的权威位置(不在世界里)');
-  const hit = host.npcNearestWire(at.x, at.y, NPC_TALK_RADIUS);
-  if (hit === null || hit.id !== issuerId) {
+  const issuer = wire.find((p) => p.id === issuerId);
+  /* 写成 `!(d <= R)` 而不是 `d > R`:坐标是 NaN 时距离也是 NaN,两种写法只有前者会拒。 */
+  if (issuer === undefined || !(Math.hypot(at.x - issuer.x, at.y - issuer.y) <= NPC_TALK_RADIUS)) {
     /* 机器码:玩家屏幕上不该出现 npc id 与坐标;客户端按码翻译。 */
     return invalid('BOUNTY_TOO_FAR');
   }

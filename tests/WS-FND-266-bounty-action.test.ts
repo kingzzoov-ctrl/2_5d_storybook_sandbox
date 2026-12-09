@@ -390,16 +390,24 @@ test('FND266-5 ACCEPT 距离与对账:3 格外拒(零副作用);边界内成;更
   const edgeOut = edge.call({ op: 'ACCEPT', questId: edge.q1, npcId: OTHER } as ActionPayload);
   ok(edgeOut.ok, `半径边界(含)应成功,且报文里写别的 npcId 不影响:${JSON.stringify(edgeOut)}`);
 
+  /* SAGE 与 OTHER 都在半径内、最近的是 OTHER:发布者本人在半径内 ⇒ 放行(最近者不是安全属性,见 bounty_board.ts 头注释)。 */
   const crowd = rig({ at: { x: 50, y: 51.4 }, crowd: true });
-  eq(crowd.call({ op: 'ACCEPT', questId: crowd.q1 } as ActionPayload).kind, 'INVALID',
-    'SAGE 与 OTHER 都在半径内,最近的是 OTHER ⇒ 不是发布者,拒绝');
-  eq(crowd.call({ op: 'ACCEPT', questId: crowd.q1 } as ActionPayload).reason, 'BOUNTY_TOO_FAR');
-  eq(crowd.fake.quests.get(crowd.q1)?.status, 'POSTED');
-  eq(crowd.fake.calls.accept.length, 0);
+  const crowdOut = crowd.call({ op: 'ACCEPT', questId: crowd.q1 } as ActionPayload);
+  ok(crowdOut.ok, `SAGE 在 1.4 格内、OTHER 更近:发布者本人够得着就放行:${JSON.stringify(crowdOut)}`);
+  eq(crowd.fake.calls.accept.length, 1, '放行 ⇒ 板端口被叫到一次');
+  eq(crowd.stats.engaged, [SAGE], '被叫住的是发布者,不是更近的 OTHER');
 
-  const spoof = rig({ at: { x: 50, y: 51.4 }, crowd: true });
+  /* 攻击面:玩家站在 OTHER 身边(0.2+1.2 格内)、发布者 SAGE 在半径外 ⇒ 仍拒,零副作用。 */
+  const beside = rig({ at: { x: 50, y: 50 + NPC_TALK_RADIUS + 0.1 }, crowd: true });
+  eq(beside.call({ op: 'ACCEPT', questId: beside.q1 } as ActionPayload), { ok: false, kind: 'INVALID', reason: 'BOUNTY_TOO_FAR' },
+    'OTHER 在半径内、SAGE 在 2.6 格外:站在别人身边不能接发布者的单');
+  eq(beside.fake.quests.get(beside.q1)?.status, 'POSTED');
+  eq(beside.fake.calls.accept.length, 0);
+  eq(beside.stats.engaged, [], '被拒零副作用:居民不该被叫住');
+
+  const spoof = rig({ at: { x: 50, y: 50 + NPC_TALK_RADIUS + 0.1 }, crowd: true });
   eq(spoof.call({ op: 'ACCEPT', questId: spoof.q1, npcId: SAGE } as ActionPayload).kind, 'INVALID',
-    '报文里谎称 npcId = 发布者也不行:以服务端重算的最近者为准');
+    '报文里谎称 npcId = 发布者也不行:以服务端重算的发布者本人位置为准');
 
   const nope = rig();
   eq(nope.call({ op: 'ACCEPT', questId: 'dyn_nope' } as ActionPayload), { ok: false, kind: 'INVALID', reason: 'BOUNTY_QUEST_NOT_FOUND' });
@@ -550,11 +558,22 @@ test('FND266-13 TURN_IN 距离:远了 / 更近的是别人 ⇒ BOUNTY_TOO_FAR,�
   eq(r.fake.calls.turnIn.length, 0, '板的 turnIn 一次都没被叫到');
   eq(r.stats.engaged, []);
 
+  /* 发布者 SAGE 在 1.4 格内、OTHER 更近:发布者本人够得着就放行(最近者不是安全属性)。 */
   const crowd = rig({ bag: [s(LOG, 5)], crowd: true, at: { x: 50, y: 51.4 } });
   accept(crowd);
-  eq(crowd.call({ op: 'TURN_IN', questId: crowd.q1 } as ActionPayload).reason, 'BOUNTY_TOO_FAR', '最近的是别人 ⇒ 不许替他人的单交付');
-  eq(crowd.stats.applied, 0);
-  eq(crowd.fake.calls.turnIn.length, 0);
+  const crowdOut = crowd.call({ op: 'TURN_IN', questId: crowd.q1 } as ActionPayload);
+  ok(crowdOut.ok, `发布者本人在半径内、别人更近:TURN_IN 放行:${JSON.stringify(crowdOut)}`);
+  eq(crowd.fake.calls.turnIn.length, 1, '放行 ⇒ 板的 turnIn 被叫到一次');
+  eq(crowd.stats.engaged, [SAGE], '被叫住的是发布者');
+
+  /* 攻击面:玩家站在 OTHER 身边、发布者 SAGE 在半径外 ⇒ 仍拒,背包与任务零变化(不许替他人的单交付)。 */
+  const beside = rig({ bag: [s(LOG, 5)], crowd: true, at: { x: 50, y: 50 + NPC_TALK_RADIUS + 0.1 } });
+  accept(beside);
+  eq(beside.call({ op: 'TURN_IN', questId: beside.q1 } as ActionPayload).reason, 'BOUNTY_TOO_FAR', '发布者在半径外 ⇒ 不许替他人的单交付');
+  eq(beside.bag.get(LOG), 5, '背包分毫不动');
+  eq(beside.stats.applied, 0);
+  eq(beside.fake.calls.turnIn.length, 0);
+  eq(beside.stats.engaged, []);
 });
 
 test('FND266-14 TURN_IN 缺读口 / 缺容量口 ⇒ NOT_IMPLEMENTED(链路没接好,不是玩家错),一次背包写入都没有', () => {
