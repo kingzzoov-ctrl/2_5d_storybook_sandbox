@@ -22,7 +22,8 @@
  *      reason 与 (人数, 合力) 一一对应、增大任一合法拉力不会让成立变成不成立;入参不被改写。
  *
  * 不钉的:`CRAB_UNCONTROLLED_DISTANCE` / `CRAB_SHATTER_SPEED` 的边界 WS-05:519-535 已用字面数字钉过;
- * `PULL_COOP_WINDOW_SEC` / `WHALE_CRYSTAL_WINDOW_SEC` 全仓零使用点(死常量,钉值没有行为意义),见 cg3_findings。
+ * `PULL_COOP_WINDOW_SEC` / `WHALE_CRYSTAL_WINDOW_SEC` 全仓零读取:它们是留给「构造破防输入的调用方」的契约参数,
+ * `pullBreakReady` / `whaleBreakReady` 本身不读窗口秒数(原因写在 `breaks.ts` 两个常量的定义处注释),钉值没有行为意义。
  *
  * 运行:`tsx tests/WS-FND-593-boss-pull-break.test.ts`(Node 22 不能直接跑 .ts)
  */

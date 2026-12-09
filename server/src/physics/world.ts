@@ -182,8 +182,6 @@ export const BELT_FORCE: ReadonlyMap<number, number> = new Map<number, number>([
 
 /** 传送带 / 加速带是否只在通电时生效。 */
 export const BELT_REQUIRES_POWER: ReadonlySet<number> = new Set<number>([330]);
-/** 重复踩踏 / 已通电时的额外推力倍率。 */
-export const BELT_POWERED_BONUS = 1.0;
 
 /**
  * 蹦床砖 318:落地时把垂直速度设为该值,峰值直达 Z=2。
@@ -259,11 +257,14 @@ export const COLLISION_RESTITUTION = 1.0;
  */
 export const MU_MUL_NEUTRAL = 1;
 
-/** 单帧最大子步数,防止实体速度爆表时穿透。 */
+/**
+ * 单帧最大子步数,防止实体速度爆表时穿透。
+ *
+ * 拆分口径写在 `step()` 里:`clamp(ceil(vmax·dt / 0.25), 1, MAX_SUBSTEPS)`,
+ * 即「单帧位移超过 0.25 格」才拆(0.25 < 最小半径 0.35,单步位移不超过它就不会穿过一格厚的墙)。
+ * 它是位移判据而不是速度阈值:DT = 1/32 下边界落在 8 / 16 / 24 格/秒,没有独立的速度常量。
+ */
 export const MAX_SUBSTEPS = 4;
-
-/** 超过该速度的实体拆分成子步积分。 */
-export const SUBSTEP_SPEED_THRESHOLD = 6.0;
 
 /** 位置兜底钳制:任何坐标超出这个量级都视为数值异常并复位。 */
 export const FINITE_LIMIT = 1e6;

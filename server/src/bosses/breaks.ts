@@ -61,11 +61,25 @@ export const PULL_MIN_PLAYERS = 2;
 export const PULL_MAX_PLAYERS = 4;
 export const PULL_FORCE_PER_PLAYER = 1.0;
 export const PULL_FORCE_THRESHOLD = 2.0;
-/** 拔河判定窗口(秒):必须同窗口内共同发力。 */
+/**
+ * 拔河判定窗口(秒):必须同窗口内共同发力。
+ *
+ * 为什么本文件暂无读取:`pullBreakReady` 的输入只有已聚合好的 `forces[]`,没有时间维度,
+ * 「哪些拉力落在同一个窗口里」是构造 `PullInput` 的调用方的事(WS-05 §8:输入由 WS-07 提供);
+ * 生产侧目前没有人构造八条破防的输入(`tryBreakBoss` 只有测试调用),所以这个窗口还没有消费者。
+ * 它是待接线的调用方契约参数,不是本函数的判定条件。
+ */
 export const PULL_COOP_WINDOW_SEC = 1.0;
 
 /** 云鲸背脊寄生雷晶数量与击破窗口。 */
 export const WHALE_CRYSTAL_COUNT = 3;
+/**
+ * 云鲸三颗雷晶的同窗口击破时长(秒)。
+ *
+ * 为什么本文件暂无读取:`whaleBreakReady` 只收调用方折算好的布尔 `withinWindow`,
+ * 「第一颗到第三颗是否在 6 秒内碎完」由构造 `WhaleBreakInput` 的一侧计时(WS-05 §3、§8);
+ * 生产侧尚无这个构造者,窗口秒数因此暂时没有消费者。
+ */
 export const WHALE_CRYSTAL_WINDOW_SEC = 6.0;
 
 /** 克洛诺斯时间护盾需要的四色电路齐备数。 */

@@ -27,7 +27,8 @@
  *   8. `lastFreeAlong` 默认二分 12 次,非有限 / 非正的 `steps` 回落到 12;
  *   9. `DEFAULT_PLAYER_MASS` = `MASS_PLAYER`、`SERVER_TICK_HZ` = `TICK_HZ`(别名,只钉相等、不改值)。
  *
- * 不钉的:`BELT_POWERED_BONUS`、`SUBSTEP_SPEED_THRESHOLD` 全仓零使用点(死常量,钉值没有行为意义),见 cg3_findings。
+ * 不钉的:子步拆分口径(`step()` 里按「单帧位移 > 0.25 格」拆,不存在独立的速度阈值常量)与「通电只是开关、没有额外推力倍率」,
+ * 这两条由 `tests/WS-FND-635-dead-physics-constants.test.ts` 用边界表和逐帧 vx 钉住;本套件只钉 330 通电与否与四个朝向。
  *
  * 运行:`tsx tests/WS-FND-590-physics-timed-state-hazards.test.ts`(Node 22 不能直接跑 .ts)
  */
