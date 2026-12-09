@@ -576,14 +576,17 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
   if (ow !== null) {
     const npcSeed = (sim.worldSeed ^ 0x6e7063) >>> 0;
     let live: ReturnType<typeof createNpcLive>;
-    /* 繁衍出来的孩子:进静态名册与站位表(对话认人、下行帧序凭这两处);会走动由 `createNpcLive` 里的孩子内核管(用户裁决「要让孩子走动」),
-       位置经 `npcWirePositions()` 下行,站位表里写的床格只是他们的出生点。
-       两个调用必须相邻、且每次都从「旧 35 位 + 全量孩子」重算(同 WS-FND-380 的纪律);启动期与出生 / 退隐时共用这一个函数。 */
+    /* 繁衍出来的孩子:只进静态名册(对话认人靠 `npcById`、下行帧序都读它);会走动由 `createNpcLive` 里的孩子内核管(用户裁决「要让孩子走动」),
+       位置经 `npcWirePositions()` 下行,搭话按内核里的**实时位置**判距(`npc_talk.ts#nearbyNpc` 的 `npcNearestWire`)。
+       ★ WS-FND-600:孩子**不进站位表**。站位表是 WS-FND-360 为「活态内核不收新居民」加的静态兜底,孩子进了孩子内核之后,
+       把床格写进去只剩副作用 —— 孩子走开后玩家站到空床格旁仍能搭上看不见的孩子(幽灵)。站位表只留 `STORY_NPC_SPOTS`。
+       两个调用必须相邻、且每次都从「旧 35 位 + 全量孩子」重算(同 WS-FND-380 的纪律);启动期与出生 / 退隐时共用这一个函数。
+       `setStoryWiring` 保持多行写法:WS-FND-405 钉着启动期那一行单行字面恰出现一次。 */
     const applyRoster = (children: readonly BreedChild[]): void => {
       setActiveNpcs([...OVERWORLD_NPCS, ...STORY_NPCS, ...children.map(breedChildDef)]);
       setStoryWiring({
         table: STORY_QUESTS,
-        spots: { ...STORY_NPC_SPOTS, ...Object.fromEntries(children.map((c) => [c.npcId, { x: c.home.x, y: c.home.y }])) },
+        spots: STORY_NPC_SPOTS,
       });
     };
     /* 繁衍调度者的世界读口:房间格集与 `rooms()` 按下标一一对应(先 `rooms()` 触发重算,再取同下标的格集)。 */

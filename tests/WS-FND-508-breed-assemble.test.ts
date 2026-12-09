@@ -8,7 +8,8 @@
  *     攒到闸 3(80)才出生:差一个周期不出生,第 40 个周期恰好一次出生。
  *   · 孩子由第二个内核实例带着走(WALK 车道,依据用户第三批裁决「要让孩子走动」;旧口径是「站床格不走动、不进快脑」):
  *     `npcWirePositions()` / `positions()` 里有他(排在 19 位原居民之后),终存给他写 state.brain;
- *     名册(activeNpcs)与站位表(storySpots)两处也认他 ⇒ NPC 帧里有他、玩家站到床格旁能搭上话。
+ *     名册(activeNpcs)认他、站位表(storySpots)不收他(WS-FND-600:站位表只留 STORY_NPC_SPOTS,孩子走开后床格旁不留幽灵)
+ *     ⇒ NPC 帧里有他、玩家站到他的实时位置旁能搭上话(刚出生那一刻他就在床格上)。
  *   · 重启(同库重装配)不跑任何周期,名册就已含孩子(启动期从库重建)。
  *   · 内存居民库的主世界没有调度者(`breedStats() === null`),名册仍是 35 位。
  * ```
@@ -19,10 +20,10 @@
  *   1  breedChildDef:三条互异台词、无 quest、id / 名字 / 站位 = 名册项
  *   2  原版主世界:零出生、名册 35、站位表 16、居民行 19
  *   3  闸 3 真生效:38 / 39 个周期不出生(亲密度 76 / 78),第 40 个周期恰好一次出生
- *   4  出生后名册两处都认:activeNpcs 36(旧 35 在前)、站位 = 床格、原 16 个站位不变、NPC 帧 36 条
+ *   4  出生后名册认孩子、站位表不收孩子:activeNpcs 36(旧 35 在前)、站位表仍 16 键且不含孩子(WS-FND-600)、原 16 个站位不变、NPC 帧 36 条
  *   5  孩子在孩子内核里:在位置表(排在 19 位原居民之后)、终存有 state.brain、床位 / 双亲原样(旧口径:不在位置表、终存无 state.brain;WALK 车道依据用户第三批裁决改向)
  *   6  对话认人:站到床格旁搭话 ok,站远被拒
- *   7  重启重建:不跑周期名册即含孩子,站位与 NPC 帧也在
+ *   7  重启重建:不跑周期名册即含孩子,站位表仍不含孩子(WS-FND-600),NPC 帧里有他
  *   8  内存居民库的主世界:无调度者、名册仍 35
  *   9  源码文本:只有 lazyStore 那一条 createNpcLive 调用带第 6 参,另两条仍是 4 参
  *
@@ -271,13 +272,13 @@ test('FND508-3 闸 3 真生效:38 / 39 个周期不出生,第 40 个周期恰好
   eq(B().at40.births, 1, '第 40 个周期恰好一次出生');
 });
 
-test('FND508-4 出生后名册两处都认:activeNpcs 36、站位 = 床格、原 16 个站位不变、NPC 帧 36 条', () => {
+test('FND508-4 出生后名册认孩子、站位表不收孩子:activeNpcs 36、站位表无孩子、原 16 个站位不变、NPC 帧 36 条', () => {
   const p = B().post;
   ok(p.kidId !== null, '前置:库里有出生的孩子');
   eq(p.active.length, 36, '名册 36');
   eq(p.active.slice(0, 35), OLD35_IDS, '旧 35 位在前、顺序不变');
   eq(p.active[35], p.kidId, '孩子排在最后');
-  eq(p.kidSpot, { x: 151, y: 261 }, '站位表里孩子站在第一张床(517 @ 151,261)');
+  eq(p.kidSpot, null, '站位表里没有孩子(WS-FND-600:站位表只留 STORY_NPC_SPOTS,孩子位置由孩子内核给)');
   eq(p.kidDef?.home, { x: 151, y: 261 }, '名册里的 home 也是床格');
   eq(p.origSpotsKept, true, '原 16 个站位一个没动');
   eq(p.frame.length, 36, 'NPC 帧 36 条');
@@ -303,18 +304,18 @@ test('FND508-5 孩子在孩子内核里:在位置表(排在 19 位原居民之�
 test('FND508-6 对话认人:站到床格旁搭话 ok,站远被拒', () => {
   const p = B().post;
   ok(p.kidId !== null, '前置:库里有出生的孩子');
-  eq(p.near?.ok, true, '站在孩子旁边:搭话成功(名册与站位表两处都认)');
+  eq(p.near?.ok, true, '站在孩子旁边:搭话成功(名册认人 + 内核实时位置判距;刚出生那一刻他在床格上)');
   eq(p.far?.ok, false, '站到 10 格外:被拒');
 });
 
-test('FND508-7 重启重建:不跑周期名册即含孩子,站位与 NPC 帧也在', () => {
+test('FND508-7 重启重建:不跑周期名册即含孩子,站位表仍不含孩子,NPC 帧里有他', () => {
   const p = B().post;
   const s = B().restart;
   ok(p.kidId !== null, '前置:库里有出生的孩子');
   eq(s.cycles, 0, '前置:重启后一个周期都没跑');
   eq(s.active.length, 36, '名册 36');
   eq(s.active[35], p.kidId, '孩子排在最后');
-  eq(s.kidSpot, { x: 151, y: 261 }, '站位表里有孩子');
+  eq(s.kidSpot, null, '站位表里没有孩子(WS-FND-600:重启后启动期重建同样只灌 STORY_NPC_SPOTS)');
   eq(s.frame.length, 36, 'NPC 帧 36 条');
   eq(s.frame[35]?.id, p.kidId, '帧里最后一条是孩子');
 });

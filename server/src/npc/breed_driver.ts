@@ -73,7 +73,7 @@ export function breedChildDef(child: BreedChild): NpcDef {
     home: { x: child.home.x, y: child.home.y },
     lines: [
       `我是${child.name}。我还小,你可以常来看看我。`,
-      `${child.name}今天乖乖待在家里,哪儿也不去。`,
+      `${child.name}在镇子里走走看看,天黑前要回家。`,
       '大人们说,等我长大了,也要帮镇子做点事。',
     ],
   };
