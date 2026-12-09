@@ -1,6 +1,6 @@
 # CR 草案:成年孩子「家点拴绳」(把 12 格拴绳从 `stage === 'CHILD'` 里拆出来)
 
-> 状态:**草案,补丁不合入**。起点 `6fbba7a`,分支 `lane/cr5`,2026-12-09。
+> 状态:**草案,补丁不合入**。起点 `6fbba7a`,分支 `lane/cr5`,2026-12-09。 **后续(2026-12-09):已由 `cr5impl` 以方案 C 落地(`fe1f07b`,判据 `WS-FND-620` ~ `624` 已改写合入);本文里 621 钉端口方法 `tethered` 的描述与变异表 K18 ~ K20 的对应物已不存在,以合入后的代码与 G63 一行为准。**
 > 补丁预览(源码两个文件 + 新判据 WS-FND-620 到 624)导出在 `/root/review/.tools/cr5.patch`(1318 行);方案 C 与方案 A 的差异在 `/root/review/.tools/cr5_c.diff`。
 > 样板见 [HARNESS-ASYNC-CR-DRAFT](HARNESS-ASYNC-CR-DRAFT.md);北极星与差距表见 [GAME-VISION](GAME-VISION.md);模块边界见 [MODULES](MODULES.md);覆盖矩阵见 [COVERAGE-MATRIX](COVERAGE-MATRIX.md)。
 
