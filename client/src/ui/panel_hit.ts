@@ -22,7 +22,7 @@
 
 import type { EaselPanelLayout, InventoryPanelLayout, PanelRect, PitchPanelLayout, PartyPanelLayout } from './panel_layout.ts';
 import {
-  layoutEaselPanel, layoutPartyPanel, panelRectOf, RECIPE_MAX_ROWS,
+  INVENTORY_PAGE_SLOTS, layoutEaselPanel, layoutPartyPanel, panelRectOf, RECIPE_MAX_ROWS,
 } from './panel_layout.ts';
 import type { InventoryView } from './inventory.ts';
 import type { PixelEasel } from './pixel_easel.ts';
@@ -79,7 +79,7 @@ export function hitInventoryPanel(
   const row = Math.floor((py - L.gridY) / L.cell);
   if (col >= 0 && col < L.cols && row >= 0 && row < L.rows) {
     const i = row * L.cols + col;
-    return { kind: 'slot', indexInPage: i, slot: Math.max(0, Math.trunc(page)) * 160 + i };
+    return { kind: 'slot', indexInPage: i, slot: Math.max(0, Math.trunc(page)) * INVENTORY_PAGE_SLOTS + i };
   }
   return { kind: 'none' };
 }

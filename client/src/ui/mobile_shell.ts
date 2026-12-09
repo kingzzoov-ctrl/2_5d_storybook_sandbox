@@ -70,8 +70,14 @@ function clamp01(v: number): number {
  * 为什么不是"把动画时长改小":`reduced-motion` 要的是**没有运动**;
  * 缩短时长仍然在动。而 alpha 只在 0.35→1 之间(位置不动)—— 那是可接受的降级。
  *
- * 负对照:`openProgress = NaN` / 越界值一律夹到 `[0,1]`,
- * 否则 `globalAlpha = NaN` 会让整个面板**消失**,而控制台一句话都不说。
+ * 负对照:`clamp01` 对两类坏进度走**不同**的分支,不能说成一回事:
+ * ```
+ * 非有限数(NaN / +Infinity / -Infinity) ⇒ 一律归 0 ⇒ alpha = 最淡值 0.35(+Infinity 也是 0.35,不是 1)
+ * 越界的有限数(2、-1、1e9 …)            ⇒ 才夹到 [0,1] 的端点(2 得 1,-1 得 0.35)
+ * ```
+ * 否则 `globalAlpha = NaN` 会让整个面板**消失**,而控制台一句话都不说;归 0 是"最淡但仍可见"的降级。
+ * 可达性:生产里进度只来自状态机的 0、1 与 `tick` 里 `Math.min(1, …)` 的夹取值,`+Infinity` 不可达;
+ * 但 `dt` 为 NaN 时 `tick` 能产出 NaN,它会落进归 0 分支,所以非有限数的守卫不能删。
  */
 export function panelAnimAlpha(openProgress: number, reduceMotion: boolean): number {
   if (reduceMotion) return 1;
