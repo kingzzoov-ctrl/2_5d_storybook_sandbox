@@ -477,6 +477,10 @@ icon = canonicalArt(rule.silhouette)                    // 规范美术
 | `ICON_SIZE` | 16 | 手册 §5.5 16×16 |
 | `ICON_BYTES` | 1024 | `16×16×4` |
 | `MIN_INK_PIXELS` | 12 | 少于 12 个墨点视为废图 |
+| `ICON_MAX_INK_PIXELS` | 192 | 非透明像素超过 192 个视为整块色砖(`ICON_TOO_SOLID`);`checkIconVisible` 在结构校验通过之后由 `validateAlchemyOutput` 调用 |
+| `ICON_MIN_MAIN_BLOB_SHARE` | 0.5 | 最大 8 连通块不到非透明点的一半视为散点(`ICON_SCATTERED`) |
+| `ICON_MIN_PALETTE_KEYS` | 2 | 少于 2 种颜色字符视为单色(`ICON_FLAT`) |
+| `ICON_MIN_COLOR_DISTANCE` | 40 | 已用主 / 副 / 描边色两两 RGB 距离低于 40 视为分不出层次(`ICON_LOW_CONTRAST`,不含高光键 4) |
 | `HIGHLIGHT_WHITE_LERP` | 0.35 | 高光 = 副色向白 lerp 35% |
 | `TEXTURE_PIXEL_RATIO` | 3 | UI 建议整数放大倍数 |
 | `MAX_RETRY` | 2 | 共 3 次 LLM 调用 |
