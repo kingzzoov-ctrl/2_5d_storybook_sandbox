@@ -76,6 +76,14 @@ export const NPC_LOD_RECHECK_TICKS = NPC_TICK_HZ;
  */
 export const NPC_AVOID_CAP = 16;
 export const NPC_AVOID_TTL_MS = 60000;
+/**
+ * 「家点」(REST / CRAFT 的目标,同一个点)走不到而放弃后的冷却。家点没有 `refId`,进不了回避环;
+ * 没有冷却时,放弃的下一次决策又把同一个家点设成目标,居民在凹口 / 闭合屋里每 ~5 秒放弃一次、原地循环(stuck 车道 M2)。
+ * 冷却期内:REST 不再往家走,改走「无目标」的原地恢复(`actRest` 既有分支);CRAFT 不可用(必须走到家点才合成的旧语义不变)。
+ * 取值与 `NPC_AVOID_TTL_MS` 同量级:世界会变(门被开、墙被拆),太长居民久不回家,太短等于没修;
+ * 60 秒也够原地恢复体力(energy 由 0 回满约 40 秒),冷却结束时 REST 分数已落下去,PATROL / GATHER 早已接手。
+ */
+export const NPC_HOME_COOL_MS = 60000;
 /** 血量地板:快脑里的 NPC 不会死(死亡与遗产是繁衍 / 慢脑车道的事),只会虚弱。 */
 export const NPC_HP_FLOOR = 0.05;
 /**
@@ -473,6 +481,8 @@ interface Agent {
   stallTicks: number;
   bestDist: number;
   avoid: AvoidEntry[];
+  /** 家点(REST / CRAFT 的目标)放弃后的冷却截止时刻(毫秒,内核钟);0 = 没在冷却。见 `NPC_HOME_COOL_MS`。 */
+  homeCoolUntilMs: number;
   mode: 'NEAR' | 'FAR';
   lastSummaryMs: number;
   workAccumMs: number;
@@ -682,6 +692,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
       lastThinkMs: nowMs - 1e9,
       target: null, done: false,
       waitUntilMs: 0, stuckTicks: 0, stallTicks: 0, bestDist: Infinity, avoid: keep ? prev.avoid : [],
+      homeCoolUntilMs: keep ? prev.homeCoolUntilMs : 0,
       mode: 'NEAR', lastSummaryMs: nowMs, workAccumMs: 0,
       lastPersistMs: nowMs, persistedX: x, persistedY: y, levelUpDirty: false, holdUntilMs: keep ? prev.holdUntilMs : 0, gone: false,
     };
@@ -953,6 +964,8 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     /* 拴绳(离家多远)与孩子专属行为(不威胁 / 不狩猎 / 不合成)是两件事:前者看 `leashed`,后者仍只看 `child`。 */
     const leashed = tethered(a);
     const exclude = a.avoid.map((e) => e.id);
+    /* 家点放弃后的冷却(`NPC_HOME_COOL_MS`):REST 与 CRAFT 的目标是同一个家点,冷却期内两者都不再往那里走。 */
+    const homeCooling = nowMs < a.homeCoolUntilMs;
     let total = 0;
     let edible = false;
     for (const s of store.npcItems(a.npcId)) {
@@ -997,6 +1010,8 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     let socialTarget: Target | null = null;
     let nearest = Infinity;
     for (const p of playerSnap) {
+      /* 够不着的玩家(隔墙 / 屋内)放弃后记进回避环:否则贴墙侧移每拍都成功,SOCIAL 永远是最高分(stuck 车道 M3)。 */
+      if (exclude.includes(p.id)) continue;
       const d = Math.hypot(p.x - a.x, p.y - a.y);
       if (d > NPC_SOCIAL_RANGE || d >= nearest) continue;
       if (leashed && Math.hypot(p.x - a.homeX, p.y - a.homeY) > NPC_CHILD_HOME_RADIUS) continue;
@@ -1011,7 +1026,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
       canEat: edible,
       canGather: gatherTarget !== null,
       canHunt: huntTarget !== null,
-      canCraft: recipe !== null,
+      canCraft: recipe !== null && !homeCooling,
       canSocial: socialTarget !== null,
       combatBias: pc === 'SWORDSMAN' || pc === 'MAGE',
     });
@@ -1045,7 +1060,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
         break;
       }
       case 'REST': {
-        const site = restSite(a);
+        const site = homeCooling ? null : restSite(a);
         if (site !== null) setTarget(a, site);
         break;
       }
@@ -1145,6 +1160,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     if (a.target !== null) {
       const r = approach(a, a.target, NPC_WALK_STEP, 1.2, nowMs);
       if (r === 'ARRIVED') a.target = null;
+      else if (r === 'GAVE_UP') a.homeCoolUntilMs = nowMs + NPC_HOME_COOL_MS;
       return;
     }
     const dt = NPC_TICK_MS / 1000;
@@ -1164,9 +1180,12 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
 
   function actCraft(a: Agent, nowMs: number): void {
     if (a.target !== null) {
-      if (approach(a, a.target, NPC_WALK_STEP, 1.5, nowMs) === 'ARRIVED') {
+      const r = approach(a, a.target, NPC_WALK_STEP, 1.5, nowMs);
+      if (r === 'ARRIVED') {
         a.target = null;
         a.waitUntilMs = nowMs + NPC_CRAFT_WORK_MS;
+      } else if (r === 'GAVE_UP') {
+        a.homeCoolUntilMs = nowMs + NPC_HOME_COOL_MS;
       }
       return;
     }
@@ -1174,12 +1193,20 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     if (alive(a)) craftNow(a, nowMs);
   }
 
-  function actSocial(a: Agent): void {
+  /**
+   * 追玩家搭话。放弃口径与 `approach` 对齐(堵死 / 沿墙打转),放弃时把玩家 id 记进回避环:
+   * 玩家在屋内 / 隔墙时贴墙侧移每拍都成功(`stuckTicks` 恒 0),`social` 又只在抵达时下降,
+   * 没有 stall 检测 SOCIAL 就永远是最高分(stuck 车道 M3)。
+   * 抵达时必须重置 `bestDist` / `stallTicks`:目标不清,玩家走开后追上去的第一拍不能拿「抵达时的距离」当基准,
+   * 否则追得上的玩家会被误判成够不着。
+   */
+  function actSocial(a: Agent, nowMs: number): void {
     if (a.target === null || a.target.refId === null) {
       a.done = true;
       return;
     }
-    const p = playerSnap.find((q) => q.id === a.target!.refId);
+    const playerId = a.target.refId;
+    const p = playerSnap.find((q) => q.id === playerId);
     if (p === undefined) {
       a.target = null;
       a.done = true;
@@ -1188,12 +1215,24 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     a.target.x = p.x;
     a.target.y = p.y;
     const r = moveToward(a, p.x, p.y, NPC_WALK_STEP, 2.5);
-    if (r === 'STUCK' && a.stuckTicks >= NPC_STUCK_TICKS) {
+    if (r === 'MOVED') {
+      const d = Math.hypot(p.x - a.x, p.y - a.y);
+      if (d < a.bestDist - 0.25) {
+        a.bestDist = d;
+        a.stallTicks = 0;
+      } else {
+        a.stallTicks++;
+      }
+    }
+    if ((r === 'STUCK' && a.stuckTicks >= NPC_STUCK_TICKS) || a.stallTicks >= NPC_STALL_TICKS) {
+      addAvoid(a, playerId, nowMs);
       a.target = null;
       a.done = true;
       return;
     }
     if (r === 'ARRIVED') {
+      a.bestDist = Infinity;
+      a.stallTicks = 0;
       a.social = clamp01(a.social - NPC_TICK_MS / 1000 / 10);
       if (a.social < 0.2) {
         a.target = null;
@@ -1221,7 +1260,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
       case 'REST': return actRest(a, nowMs);
       case 'EAT': return actEat(a, nowMs);
       case 'CRAFT': return actCraft(a, nowMs);
-      case 'SOCIAL': return actSocial(a);
+      case 'SOCIAL': return actSocial(a, nowMs);
     }
   }
 
