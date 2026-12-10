@@ -29,7 +29,7 @@ import { ITEM_LIST, itemValue } from '../../../shared/constants/items.ts';
 import type {
   LivingWorldStore, NpcRow, QuestObjective, QuestRewards, QuestRow, QuestStatus,
 } from '../npc/livingworld_types.ts';
-import { postQuest, type QuestProposal } from './dynamic_quest.ts';
+import { postQuest, questIdPrefix, type QuestProposal } from './dynamic_quest.ts';
 import {
   estimateDifficulty, isPricedItem, maxFairRewardValue, minPlayerLevelForDifficulty, npcTierCap, PLAYER_LEVEL_BANDS,
   playerRewardCap, playerTierCap, tierOfValue,
@@ -216,11 +216,16 @@ function newbieCandidates(
  * 其余情况(空位多于一个,或板上已有新手单)的提案、随机流消耗与保底引入之前逐位一致。
  */
 export function proposeOne(store: LivingWorldStore, roomId: string, seed: number, nowMs: number): ProposeOutcome {
-  const dynamic = store.listQuests(roomId).filter((q) => q.sourceType === 'NPC_DYNAMIC');
-  const open = dynamic.filter((q) => OPEN_STATUSES.includes(q.status));
+  /* 取数不读全部历史(`quests` 只增不减,全读随历史线性变慢,而泵每 120 秒在世界 tick 里同步调一次):
+     在册行按三个在册状态各读一次(与 `expireDue` 同形),只有它们参与「占用 / 满员 / 新手保底」;
+     「历史动态任务数」与「最近一次发布时间」要数终态行,由存储层聚合给出,口径与旧的全读现算逐位相同(650 / 654 钉着)。 */
+  const open = OPEN_STATUSES.flatMap((status) => store.listQuests(roomId, status))
+    .filter((q) => q.sourceType === 'NPC_DYNAMIC');
   if (open.length >= MAX_OPEN_PER_ROOM) return skip('ROOM_FULL');
-  let lastPostMs = Number.NEGATIVE_INFINITY;
-  for (const q of dynamic) if (q.expiresAt !== null) lastPostMs = Math.max(lastPostMs, q.expiresAt - BOUNTY_TTL_MS);
+  const stats = store.dynamicQuestStats(roomId, questIdPrefix(roomId));
+  const lastPostMs = stats.dynamicLastExpiresAt === null
+    ? Number.NEGATIVE_INFINITY
+    : stats.dynamicLastExpiresAt - BOUNTY_TTL_MS;
   if (nowMs - lastPostMs < MIN_POST_GAP_MS) return skip('GAP');
   /* 每人同时最多 1 张在册单:手里已有在册单的人不再入选。 */
   const busy = new Set(open.map((q) => q.issuerNpcId));
@@ -229,7 +234,7 @@ export function proposeOne(store: LivingWorldStore, roomId: string, seed: number
     .sort((a, b) => (a.npcId < b.npcId ? -1 : 1));
   if (issuers.length === 0) return skip('NO_ISSUER');
   const needNewbie = open.length === MAX_OPEN_PER_ROOM - 1 && !open.some((q) => isNewbieQuest(q, nowMs));
-  const rng = rngOf((seed ^ Math.imul(dynamic.length + 1, 0x9e3779b1) ^ Math.floor(nowMs / MIN_POST_GAP_MS)) >>> 0);
+  const rng = rngOf((seed ^ Math.imul(stats.dynamicCount + 1, 0x9e3779b1) ^ Math.floor(nowMs / MIN_POST_GAP_MS)) >>> 0);
   const rejected: Record<string, number> = {};
   for (let attempt = 0; attempt < MAX_TRIES; attempt += 1) {
     const issuer = pick(issuers, rng);

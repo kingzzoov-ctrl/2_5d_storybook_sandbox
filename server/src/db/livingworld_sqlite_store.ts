@@ -55,6 +55,7 @@ import type { SqlConnection } from './driver.sqlite.ts';
 import { ensureLivingWorldTables } from './livingworld_schema.ts';
 import type {
   ChronicleRow,
+  DynamicQuestStats,
   LivingWorldStore,
   NpcGenealogyRow,
   NpcRelationRow,
@@ -258,6 +259,34 @@ function questFrom(r: Row): QuestRow {
     expiresAt: (r['expires_at'] ?? null) as number | null,
   };
 }
+
+/**
+ * `dynamicQuestStats` 的单语句聚合:一次扫描得出三个量,连接上只交出 1 行(不解析 JSON、不建对象、不排序)。
+ * 参数顺序:前缀、前缀、前缀、房间(只用匿名 `?`:`node:sqlite` 对 `?NNN` 编号参数的位置绑定有歧义)。
+ *
+ * `maxSeq` 与 JS 口径(`startsWith` + `/^\d+$/` + `Number.isSafeInteger` + 取数值最大)逐位对应:
+ *  - 前缀用 `SUBSTR(...) = ?` 做字节相等,不用 LIKE / GLOB,房间名里的 `_` `%` `*` `[` 因此不会被当通配符;
+ *  - 尾巴必须非空且 `NOT GLOB '*[^0-9]*'`:只认 ASCII 十进制数字(`٣`、全角数字、`+7`、`1e3`、`0x20`、换行都被挡在外面);
+ *  - 去前导 0 后位数 < 16,或恰为 16 位且 ≤ '9007199254740991'(等长字符串的字典序即数值序)才是安全整数;
+ *    不能直接 `CAST`:超过 2^63 的串会饱和成 9223372036854775807,仍大于安全整数;
+ *  - 去零后为空(全 0)记 0,与 JS 里 `0 > max` 恒假等价。
+ */
+const SELECT_DYNAMIC_QUEST_STATS = `SELECT
+  COUNT(*) FILTER (WHERE source_type = 'NPC_DYNAMIC') AS dyn_count,
+  MAX(expires_at) FILTER (WHERE source_type = 'NPC_DYNAMIC') AS dyn_last,
+  MAX(CASE
+    WHEN d = '' THEN 0
+    WHEN LENGTH(d) < 16 OR (LENGTH(d) = 16 AND d <= '9007199254740991') THEN CAST(d AS INTEGER)
+  END) AS max_seq
+FROM (
+  SELECT source_type, expires_at,
+    CASE WHEN tail <> '' AND tail NOT GLOB '*[^0-9]*' THEN LTRIM(tail, '0') END AS d
+  FROM (
+    SELECT source_type, expires_at,
+      CASE WHEN SUBSTR(quest_id, 1, LENGTH(?)) = ? THEN SUBSTR(quest_id, LENGTH(?) + 1) END AS tail
+    FROM quests WHERE room_id = ?
+  )
+)`;
 
 const INSERT_ESCROW = `INSERT INTO quest_escrow
   (escrow_id, quest_id, npc_id, items_json, gold, locked_at) VALUES (?, ?, ?, ?, ?, ?)`;
@@ -520,6 +549,16 @@ export function createSqliteLivingWorldStore(rawConn: SqlConnection): LivingWorl
         ? conn.all('SELECT * FROM quests WHERE room_id = ?', [roomId])
         : conn.all('SELECT * FROM quests WHERE room_id = ? AND status = ?', [roomId, status]);
       return rows.map(questFrom).sort((a, b) => cmpStr(a.questId, b.questId));
+    },
+    /* 三个聚合量一次算出(见 SELECT_DYNAMIC_QUEST_STATS 的注释);连接上只交出 1 行。MAX 在无行 / 全 NULL 时给 NULL。 */
+    dynamicQuestStats(roomId: string, idPrefix: string): DynamicQuestStats {
+      const r = conn.get(SELECT_DYNAMIC_QUEST_STATS, [idPrefix, idPrefix, idPrefix, roomId]);
+      if (r === undefined) return { dynamicCount: 0, dynamicLastExpiresAt: null, maxSeq: 0 };
+      return {
+        dynamicCount: Number(r['dyn_count'] ?? 0),
+        dynamicLastExpiresAt: r['dyn_last'] === null || r['dyn_last'] === undefined ? null : Number(r['dyn_last']),
+        maxSeq: r['max_seq'] === null || r['max_seq'] === undefined ? 0 : Number(r['max_seq']),
+      };
     },
 
     /* ── 托管 ── */

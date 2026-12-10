@@ -135,6 +135,13 @@ export interface QuestRow {
   expiresAt: number | null;
 }
 
+/** `LivingWorldStore.dynamicQuestStats` 的返回:悬赏提案器与任务序号要的三个聚合量,口径见该方法的注释。 */
+export interface DynamicQuestStats {
+  dynamicCount: number;
+  dynamicLastExpiresAt: number | null;
+  maxSeq: number;
+}
+
 /** 表 `quest_escrow`:动态任务的报酬托管。一个任务至多一份托管。 */
 export interface QuestEscrowRow {
   escrowId: string;
@@ -233,6 +240,16 @@ export interface LivingWorldStore {
    * 没有删除任务的方法,只增不减)⇒ 公告板、过期扫描这类热路径一律带 `status`。
    */
   listQuests(roomId: string, status?: QuestStatus): QuestRow[];
+  /**
+   * 悬赏提案器与任务序号要的三个聚合量,由存储层一次算出,不把全部历史行读进 JS(`quests` 只增不减,
+   * 全表读随历史线性变慢,而提案器每 120 秒在世界 tick 里同步调一次)。口径与「`listQuests(roomId)` 全读后现算」逐位相同:
+   *  - `dynamicCount`:本房间 `sourceType === 'NPC_DYNAMIC'` 的行数,**全部状态**(终态行也数;进随机种子,差一个就发另一张单);
+   *  - `dynamicLastExpiresAt`:同口径行里 `expiresAt` 非空者的最大值,没有则 `null`(0 与负数是合法值);
+   *  - `maxSeq`:本房间**全部来源**的行里,`questId` 以 `idPrefix` 开头、尾巴匹配 `/^\d+$/` 且 `Number.isSafeInteger`
+   *    的**数值**最大值,没有则 0(不是字符串序;前缀不当通配符)。
+   * 只读;缺表时(懒 store)回 `{0, null, 0}`。
+   */
+  dynamicQuestStats(roomId: string, idPrefix: string): DynamicQuestStats;
 
   /* ── 托管 ── */
   /** 同一 `questId`(或 `escrowId`)已有托管 ⇒ 抛 `Error('ESCROW_EXISTS')`。 */

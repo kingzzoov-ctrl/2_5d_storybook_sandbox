@@ -284,24 +284,36 @@ test('FND267-14 到期扫描每 EXPIRE_EVERY_MS 一次:两次扫描之间到期�
 
 test('FND267-16 泵自己的两道闸:同一毫秒连 tick 5 次,提案器只被问 1 次、到期只扫 1 轮(提案器内部的 GAP 会遮住泵的闸,所以数调用而不是数发布)', () => {
   const store = world();
-  let scans = 0; // 到期扫描带 status 参数;提案器的 listQuests(room) 不带
+  /* qfix 之后提案器与到期扫描读库的形状一样(都是带 status 的 listQuests),不能再按「有没有 status 参数」分两道闸;
+     改按调用栈里的函数名归属:栈上有 expireDue 的算到期扫描,有 proposeOne 的算提案器。
+     函数改名会让归属落空,下面两条夹具前提(首拍两边都 >= 1)会先红,不会悄悄变成空转。 */
+  let scans = 0;
   let asks = 0;
+  const prevStackLimit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 64;
   const counting: LivingWorldStore = {
     ...store,
     listQuests: (room, status) => {
-      if (status === undefined) asks += 1;
-      else scans += 1;
+      const stack = new Error().stack ?? '';
+      if (stack.includes('expireDue')) scans += 1;
+      else if (stack.includes('proposeOne')) asks += 1;
       return store.listQuests(room, status);
     },
   };
   const svc = createBountyService(counting, ROOM, 7, () => T0);
-  svc.tick();
-  /* 差分而不是绝对值:发布一张单内部(postQuest)自己也会读一次不带状态的 listQuests,所以只比「首拍之后」的增量。 */
-  const asksAfterFirst = asks;
-  const scansAfterFirst = scans;
+  let asksAfterFirst = 0;
+  let scansAfterFirst = 0;
+  try {
+    svc.tick();
+    /* 差分而不是绝对值:发布一张单内部也会读库,所以只比「首拍之后」的增量。 */
+    asksAfterFirst = asks;
+    scansAfterFirst = scans;
+    for (let i = 0; i < 4; i += 1) svc.tick();
+  } finally {
+    Error.stackTraceLimit = prevStackLimit;
+  }
   ok(asksAfterFirst >= 1, '夹具前提:首拍提案器确实读了库');
   ok(scansAfterFirst >= 1, '夹具前提:首拍到期扫描确实读了库');
-  for (let i = 0; i < 4; i += 1) svc.tick();
   eq(asks, asksAfterFirst, '同一毫秒再 tick 4 次:提案器一次都不该再被问(泵的提案闸被去掉,这里每拍至少多读 1 次)');
   eq(scans, scansAfterFirst, '同一毫秒再 tick 4 次:到期一轮都不该再扫(泵的到期闸被去掉会多读)');
   eq(svc.stats().skipped, {}, '被泵挡在门外的拍不会出现在提案器的跳过计数里');

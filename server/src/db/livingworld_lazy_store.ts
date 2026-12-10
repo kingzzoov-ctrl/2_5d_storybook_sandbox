@@ -85,6 +85,9 @@ export function createLazyLivingWorldStore(db: SqliteDb, nowMs: () => number): L
     upsertQuest: (row) => forWrite().upsertQuest(row),
     getQuest: (questId) => forRead()?.getQuest(questId) ?? null,
     listQuests: (roomId, status) => forRead()?.listQuests(roomId, status) ?? [],
+    /* 缺表 ⇒ 回「没有」(中性值),与 `listQuests` 缺表回 `[]` 同一条读路径约定:读不建表。 */
+    dynamicQuestStats: (roomId, idPrefix) =>
+      forRead()?.dynamicQuestStats(roomId, idPrefix) ?? { dynamicCount: 0, dynamicLastExpiresAt: null, maxSeq: 0 },
 
     putEscrow: (row) => forWrite().putEscrow(row),
     getEscrowByQuest: (questId) => forRead()?.getEscrowByQuest(questId) ?? null,

@@ -16,6 +16,7 @@
 
 import type {
   ChronicleRow,
+  DynamicQuestStats,
   LivingWorldStore,
   NpcGenealogyRow,
   NpcRelationRow,
@@ -139,6 +140,27 @@ export function createMemoryLivingWorldStore(): LivingWorldStore {
         .filter((r) => r.roomId === roomId && (status === undefined || r.status === status))
         .sort((a, b) => cmpStr(a.questId, b.questId))
         .map((r) => copy(r));
+    },
+    /* 口径与 `listQuests(roomId)` 全读后现算逐位相同(见类型文件里的注释);这里直接遍历 Map,不拷贝行。 */
+    dynamicQuestStats(roomId: string, idPrefix: string): DynamicQuestStats {
+      let dynamicCount = 0;
+      let dynamicLastExpiresAt: number | null = null;
+      let maxSeq = 0;
+      for (const r of st.quests.values()) {
+        if (r.roomId !== roomId) continue;
+        if (r.sourceType === 'NPC_DYNAMIC') {
+          dynamicCount += 1;
+          if (r.expiresAt !== null && (dynamicLastExpiresAt === null || r.expiresAt > dynamicLastExpiresAt)) {
+            dynamicLastExpiresAt = r.expiresAt;
+          }
+        }
+        if (!r.questId.startsWith(idPrefix)) continue;
+        const tail = r.questId.slice(idPrefix.length);
+        if (!/^\d+$/.test(tail)) continue;
+        const n = Number(tail);
+        if (Number.isSafeInteger(n) && n > maxSeq) maxSeq = n;
+      }
+      return { dynamicCount, dynamicLastExpiresAt, maxSeq };
     },
 
     /* ── 托管 ── */

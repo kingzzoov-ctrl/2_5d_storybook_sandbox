@@ -210,18 +210,21 @@ export function escrowIdOf(questId: string): string {
   return `esc_${questId}`;
 }
 
-/** 该房间下一个任务 id(只读存储,不改任何东西)。 */
+/** 该房间动态任务 id 的前缀;`nextQuestId` 与提案器读 `dynamicQuestStats` 时共用,两处不会各写各的。 */
+export function questIdPrefix(roomId: string): string {
+  return `dyn_${roomId}_`;
+}
+
+/**
+ * 该房间下一个任务 id(只读存储,不改任何东西)。
+ * 序号口径:本房间行里 `questId` 以前缀开头、尾巴是纯十进制且在安全整数内的**数值**最大值 + 1。
+ * 这个最大值由存储层的 `dynamicQuestStats` 聚合算出(口径与旧的「`listQuests(roomId)` 全读后现算」逐位相同,
+ * 207 / 654 钉着),不再把全部历史行读进 JS:`quests` 只增不减,全读随历史线性变慢。
+ */
 export function nextQuestId(store: LivingWorldStore, roomId: string): string {
-  const prefix = `dyn_${roomId}_`;
-  let max = 0;
-  for (const q of store.listQuests(roomId)) {
-    if (!q.questId.startsWith(prefix)) continue;
-    const tail = q.questId.slice(prefix.length);
-    if (!/^\d+$/.test(tail)) continue;
-    const n = Number(tail);
-    if (Number.isSafeInteger(n) && n > max) max = n;
-  }
-  return `${prefix}${String(max + 1).padStart(QUEST_SEQ_WIDTH, '0')}`;
+  const prefix = questIdPrefix(roomId);
+  const { maxSeq } = store.dynamicQuestStats(roomId, prefix);
+  return `${prefix}${String(maxSeq + 1).padStart(QUEST_SEQ_WIDTH, '0')}`;
 }
 
 /** 托管全额退回发布者库存、删托管、把任务关成终态。托管不存在返回 false(孤儿任务)。 */
