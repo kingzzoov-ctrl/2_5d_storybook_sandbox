@@ -27,8 +27,10 @@ import {
 import { ITEM_BY_ID, ITEM_LIST, itemName } from '../../../shared/constants/items.ts';
 import {
   ICON_SIZE,
+  PALETTE_CHAR,
   PALETTE_KEYS,
   describePixelProblems,
+  parseHexColor,
   validatePixelMatrix,
   type PixelMatrixCheck,
 } from './pixel_icon.ts';
@@ -657,6 +659,135 @@ function normHex(v: unknown): string | undefined {
 
 const KNOWN_KEYS = new Set(Object.keys(ALCHEMY_JSON_SCHEMA.properties as Record<string, unknown>));
 
+/* ══════════════════════════════════════════════════════════════
+ * 图标「可见合格」
+ *
+ * `validatePixelMatrix` 只管形状(16×16、字符在调色盘内、非透明点 ≥ MIN_INK_PIXELS),
+ * 不管「像不像个东西」:12 个孤立点、整面实心方块、三色全白都能过它,
+ * 玩家在背包 / 立牌上看到的却是一粒灰尘、一块色砖或一团隐形。
+ * 这里在结构合法之后再补四条可判定的规则;它们只在 validateAlchemyOutput 里调用,
+ * 不进 `validatePixelMatrix`(那里还被 buildIcon / selfCheckArt 共用,
+ * `MIN_INK_PIXELS` 与 `EMPTY_ART` 的口径必须原封不动)。
+ *
+ * 阈值用 213 件既有图标标定(9 规范美术 + 3 few-shot + 3 反例 + 降级器 22 色 × 9 剪影),
+ * 每条都与参照极值留出余量,不许为了让某个样本过而放宽到失去意义。
+ * ══════════════════════════════════════════════════════════════ */
+
+/** 非透明像素上沿(3/4 画面):整面实心是一块色砖;参照最大 131。 */
+export const ICON_MAX_INK_PIXELS = 192;
+/** 最大 8 连通块占全部非透明像素的比例下沿:撒一地的点不成形;参照最小 0.625。 */
+export const ICON_MIN_MAIN_BLOB_SHARE = 0.5;
+/** 实际用到的非透明调色盘字符种数下沿:单字符只有一块纯色剪影;参照最小 3。 */
+export const ICON_MIN_PALETTE_KEYS = 2;
+/**
+ * 已用到的主 / 副 / 描边色两两 RGB 欧氏距离下沿;参照最小 62.6。
+ * 高光 "4" 由副色向白 lerp 得来,天然贴近副色(降级器「精华」色最近只有 11.2),所以不参与比较。
+ */
+export const ICON_MIN_COLOR_DISTANCE = 40;
+
+export interface IconVisibilityProblem {
+  code: 'ICON_TOO_SOLID' | 'ICON_SCATTERED' | 'ICON_FLAT' | 'ICON_LOW_CONTRAST';
+  detail: string;
+}
+
+/** 8 连通块里最大一块的像素数。8 连通是因为像素画斜线靠对角相接,4 连通会把合法斜剑判成碎片。 */
+function largestBlob(matrix: readonly string[]): number {
+  const seen = new Uint8Array(ICON_SIZE * ICON_SIZE);
+  let best = 0;
+  for (let start = 0; start < seen.length; start += 1) {
+    if (seen[start] || matrix[Math.floor(start / ICON_SIZE)][start % ICON_SIZE] === PALETTE_CHAR.TRANSPARENT) continue;
+    let size = 0;
+    const stack = [start];
+    seen[start] = 1;
+    while (stack.length > 0) {
+      const cur = stack.pop() as number;
+      size += 1;
+      const cy = Math.floor(cur / ICON_SIZE);
+      const cx = cur % ICON_SIZE;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= ICON_SIZE || ny >= ICON_SIZE) continue;
+          const ni = ny * ICON_SIZE + nx;
+          if (seen[ni] || matrix[ny][nx] === PALETTE_CHAR.TRANSPARENT) continue;
+          seen[ni] = 1;
+          stack.push(ni);
+        }
+      }
+    }
+    if (size > best) best = size;
+  }
+  return best;
+}
+
+/**
+ * 判一张已通过 `validatePixelMatrix` 的图标是否「可见合格」,返回全部不合格项(空数组 = 合格)。
+ * 前置条件:matrix 是 16 行 × 16 列、字符全在调色盘内;colors 若给出必须是规范化后的 #RRGGBB
+ * (validateAlchemyOutput 里由 normHex 保证)。某个颜色缺省时,涉及它的色距比较直接跳过。
+ */
+export function checkIconVisible(
+  matrix: readonly string[],
+  colors: { primary?: string; secondary?: string; outline?: string },
+): IconVisibilityProblem[] {
+  const problems: IconVisibilityProblem[] = [];
+  const used = new Set<string>();
+  let ink = 0;
+  for (const row of matrix) {
+    for (const ch of row) {
+      if (ch === PALETTE_CHAR.TRANSPARENT) continue;
+      ink += 1;
+      used.add(ch);
+    }
+  }
+
+  if (ink > ICON_MAX_INK_PIXELS) {
+    problems.push({
+      code: 'ICON_TOO_SOLID',
+      detail: `非透明像素 ${ink} 个,超过上限 ${ICON_MAX_INK_PIXELS}:整张图被填满成了一块色砖;物品只该占画面中央一部分,四周留 "0" 透明`,
+    });
+  }
+
+  const blob = largestBlob(matrix);
+  if (blob < ICON_MIN_MAIN_BLOB_SHARE * ink) {
+    problems.push({
+      code: 'ICON_SCATTERED',
+      detail: `最大的一块相连图案只有 ${blob} 个像素,不到全部 ${ink} 个非透明像素的 ${Math.round(ICON_MIN_MAIN_BLOB_SHARE * 100)}%:图案散成了零碎的点;请把主体画成相连的一整块,再点缀细节`,
+    });
+  }
+
+  if (used.size < ICON_MIN_PALETTE_KEYS) {
+    problems.push({
+      code: 'ICON_FLAT',
+      detail: `只用了 ${used.size} 种颜色字符(${[...used].join('/') || '无'}),至少要 ${ICON_MIN_PALETTE_KEYS} 种:轮廓 "3"、主体 "1"、细节 "2" 要配合着用,别整张图只用一个字符`,
+    });
+  }
+
+  const named: Array<[string, string, string | undefined]> = [
+    [PALETTE_CHAR.PRIMARY, '主色', colors.primary],
+    [PALETTE_CHAR.SECONDARY, '副色', colors.secondary],
+    [PALETTE_CHAR.OUTLINE, '描边色', colors.outline],
+  ];
+  const inUse = named.filter(([key, , hex]) => used.has(key) && hex !== undefined);
+  const close: string[] = [];
+  for (let i = 0; i < inUse.length; i += 1) {
+    for (let j = i + 1; j < inUse.length; j += 1) {
+      const a = parseHexColor(inUse[i][2] as string);
+      const b = parseHexColor(inUse[j][2] as string);
+      /* 比平方和而不是 Math.hypot:色值是整数,恰好等于下限的颜色对不能被浮点误差判成「低于」 */
+      const d2 = (a.r - b.r) ** 2 + (a.g - b.g) ** 2 + (a.b - b.b) ** 2;
+      if (d2 < ICON_MIN_COLOR_DISTANCE ** 2) close.push(`${inUse[i][1]}与${inUse[j][1]}(RGB 距离 ${Math.sqrt(d2).toFixed(1)})`);
+    }
+  }
+  if (close.length > 0) {
+    problems.push({
+      code: 'ICON_LOW_CONTRAST',
+      detail: `图里用到的颜色太接近:${close.join('、')},低于下限 ${ICON_MIN_COLOR_DISTANCE},玩家分不出轮廓与层次;请把这几种颜色的明暗或色相拉开`,
+    });
+  }
+  return problems;
+}
+
 /* ── 合理性校验(可判定):validateAlchemyOutput 拿不到材料,所以「抄材料名」对照整张物品表 ── */
 
 const NAME_TEXT_PATTERN = /\p{L}/u;
@@ -675,7 +806,8 @@ const LORE_STAT_PATTERN = new RegExp(`(?:${STAT_WORDS})\\s*[+\\-＋－:：]?\\s*
 
 /**
  * 全量校验。结果分三类:
- *  - 硬失败(重试):缺字段、枚举非法、额外字段、像素矩阵非法、名称超长。
+ *  - 硬失败(重试):缺字段、枚举非法、额外字段、像素矩阵非法、图标不「可见合格」
+ *    (整面实心 / 散成碎点 / 只用单一字符 / 三色太接近,见 `checkIconVisible`)、名称超长。
  *    「结构性问题」——产物根本没法用,必须让模型重来。
  *  - 可修复/可忽略(不重试):契合度越界(钳制)、权重和≠1(归一化)。
  *    玩家对这些无感知,没必要烧掉一次 Token 往返。
@@ -843,6 +975,11 @@ export function validateAlchemyOutput(raw: unknown): ValidationResult {
     iconCheck = validatePixelMatrix(vs.pixel_icon_16x16);
     if (!iconCheck.ok) {
       hard('visual_style.pixel_icon_16x16', 'PIXEL_MATRIX', describePixelProblems(iconCheck, 4));
+    } else {
+      /* 结构合法才判「可见合格」:checkIconVisible 的前置条件是 16×16 且字符全在调色盘内 */
+      for (const p of checkIconVisible(vs.pixel_icon_16x16 as string[], { primary: pHex, secondary: sHex, outline: oHex })) {
+        hard('visual_style.pixel_icon_16x16', p.code, p.detail);
+      }
     }
   }
 
