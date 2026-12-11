@@ -35,7 +35,7 @@
 | 运行时依赖 | **0 个**(`dependencies = {}`) |
 | 开发依赖 | `typescript` · `vite`(仅客户端构建用) |
 | 远端 | `https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox.git` |
-| 层 | 服务端 `server/src` **101** `.ts` · 客户端 `client/src` **52** · 共享 `shared` **15** ⇒ **生产 .ts 合计 168** |
+| 层 | 服务端 `server/src` **147** `.ts` · 客户端 `client/src` **94** · 共享 `shared` **22** ⇒ **生产 .ts 合计 263** |
 | 测试 | `tests/*.test.ts` **187** 个套件 |
 | 工具 | `scripts/*.ts`(个数**不在这里手抄**:读 README「全仓规模」行的「脚本 N」,由 `sync-docs --write` 写回;口径 = `scripts/` 下全部 `.ts`) |
 | 文档 | `docs/` **89** 个 `.md` + 3 个 `.png` = 92 文件 / **3.13 MB** |
@@ -113,8 +113,8 @@ node scripts/verify.ts --all                     # 旧 --strict-* 已并入默�
 | 门禁自检 | **29/29** | 2026-11-14:28→29 修 T37 锚点 bug → 加 T38×2 成 31 → 移除 1 条过期用例成 30 → **2026-11-22(w79):两条 N1 合并成一条**(跑的是同一条 `--integration`、同一处(没有)变异 ⇒ 删的是重复**执行**,不是任何一条断言)成 **29** |
 | 跨 WS 集成 | 38/38 | |
 | 冻结层不变量 | 17 | |
-| 生产可达性 | **158 / 168**(不可达 10 = 白名单 10 + 未登记 0) | 欠账构成:等客户端入口 0 / 等编排层接线 1 / 等服务端机制 1 / 等客户端机制 1 / 等裁决 0(2026-11-19 第六轮:`prank/immunity.ts` 与 `prank/toys.ts` 已经 `party/actions.ts` 值导入可达 ⇒ 白名单 12→10、欠账分母 12→10;第八轮:`server/src/invariants.ts` 以 gate-only 入白名单 10→11、非欠账 6→7) |
-| 同义反复候选 | **0 条**(白名单 0) | ★ 2026-11-25 新增 2 条候选**已当场归零**(`WS-FND-172-anticheat-clock::SPEED_WINDOW_TICKS` 期望侧改字面量 20 / `WS-FND-174-cross-clock::SLEEP_DURATION_SEC` 期望侧改字面量 60,共两处;常量全部留在 actual 侧);历史:34 → 9 → 5 → **0**(2026-11-17 最后两条期望值改字面量 + 常量锚点) |
+| 生产可达性 | **250 / 263**(不可达 13 = 白名单 10 + 未登记 3) | 2026-12-11 实测:未登记 3 个是 `server/src/gm/gm_page.ts` / `server/src/gm/gm_server.ts` / `server/src/npc/ai.ts`,开工前基线 `d9f872d` 上读数相同,是既有欠账;以下是 2026-11-19 当时的读数,欠账构成:等客户端入口 0 / 等编排层接线 1 / 等服务端机制 1 / 等客户端机制 1 / 等裁决 0(2026-11-19 第六轮:`prank/immunity.ts` 与 `prank/toys.ts` 已经 `party/actions.ts` 值导入可达 ⇒ 白名单 12→10、欠账分母 12→10;第八轮:`server/src/invariants.ts` 以 gate-only 入白名单 10→11、非欠账 6→7) |
+| 同义反复候选 | **71 条**(白名单 0) | 2026-12-11 实测命中 71 条,开工前基线 `d9f872d` 上读数相同,是既有欠账;以下是 2026-11-25 当时的读数:★ 2026-11-25 新增 2 条候选**已当场归零**(`WS-FND-172-anticheat-clock::SPEED_WINDOW_TICKS` 期望侧改字面量 20 / `WS-FND-174-cross-clock::SLEEP_DURATION_SEC` 期望侧改字面量 60,共两处;常量全部留在 actual 侧);历史:34 → 9 → 5 → **0**(2026-11-17 最后两条期望值改字面量 + 常量锚点) |
 | 类型检查基线 | **257 条 / 指纹 126** | 2026-11-14:267/132 → 265/131 → 261/129(`TS2304` 归零后继续下降);2026-11-18 第四轮实测 **260**(`scripts/data-conformance.ts` 的 1 条 `TS2367` 已修);2026-11-19 第五轮实测 **259**(`tests/WS-FND-10-restore.test.ts` 的 1 条 `TS2339` 已修);2026-11-19 第六轮实测 **257 / 126** ⇒ 比锁 261 **好 4 条**。★ 2026-11-19 第七轮**已按实测重钉**(`node scripts/typecheck-baseline-audit.ts --update`)⇒ 锁文件 = 257 条 / 126 指纹。⚠️ 重钉理由(不是「抬水位」):本锁指纹**含归一化消息文本**(不含行号/绝对路径),而 tsc 打印**字面量联合的成员顺序**按字面量类型 id 排 ⇒ 新增文件即让同一处错误的文本漂移：实测 `tests/WS-FND-08.test.ts` 的 1 条 `TS2339` 从 `GATE`|`LLM`|`ROLL`|`INVENTORY`漂成 `INVENTORY`|`GATE`|`LLM`|`ROLL`,而总错误数**下降**(261→257)⇒ 那条「新增」是文本漂移、不是回归。根治要让 `normalizeMsg` 对联合成员排序(不在本轮写域)。 |
 | 未决台账 | **133 条**(0 未关闭 / **0 阻塞** / 133 已关闭) | 2026-11-17 关闭判据收紧(关闭 = 标记 ∧ 可查证据)⇒ 37 条仅标记无据的退回;2026-11-18 全部补齐证据 ⇒ 133/133 有据关闭 |
 | PROGRESS 陷阱 | **51 节 / 94..144** | 严格递增 ✓ / 无缺号 ✓ / 无 BOM ✓ / 455146 字节 |
@@ -425,7 +425,7 @@ node scripts/count-audit.ts        # 数字自称与实测是否一致
 ### 查验本文是否被篡改(sha256 前 12 位)
 
 ```
-c6e721156579  README.md
+63b5e174efda  README.md
 8009b71b0684  docs/PROGRESS.md
 b387930e1082  docs/LEAD-PLAN.md
 db1e4e335354  docs/ARCH-GAPS.md
