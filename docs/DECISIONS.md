@@ -343,22 +343,22 @@
 
 | # | 量 | 口径 | 现状(文件:行) | 那一行里的 needle |
 | :- | :--- | :--- | :--- | :--- |
-| 1 | 自动存档周期(30 秒,墙钟轨) | 墙钟 | `server/src/net/room.ts:163` | `AUTOSAVE_INTERVAL_MS = 30_000` |
-| 2 | 心跳 / 离线超时 | 墙钟 | `server/src/net/room.ts:136` | `HEARTBEAT_TIMEOUT_MS = 5_000` |
-| 3 | 连接超时 | 墙钟 | `client/src/net/session.ts:54` | `CONNECT_TIMEOUT_MS = 8000` |
-| 4 | 握手超时 | 墙钟 | `client/src/net/session.ts:56` | `HANDSHAKE_TIMEOUT_MS = 8000` |
-| 5 | 重连宽限上限(退避封顶) | 墙钟 | `client/src/net/session.ts:58` | `RECONNECT_MAX_MS = 30000` |
-| 6 | 世界侧墙钟来源(装配) | 墙钟 | `server/src/index.ts:469` | `nowMs: () => Date.now()` |
-| 7 | 炼金缓存时效 | 墙钟 | `server/src/alchemy/cache.ts:385` | `at = Date.now()` |
-| 8 | 跳跃冷却(帧数门) | 游戏秒 | `server/src/sim/world_sim.ts:10678` | `this.frameCount < ready` |
-| 9 | 跳跃冷却帧数 | 游戏秒 | `server/src/sim/world_sim.ts:1229` | `JUMP_COOLDOWN_FRAMES = secondsToTicks(WorldSim.JUMP_COOLDOWN_SEC)` |
-| 10 | DoT 每段结算 | 游戏秒 | `server/src/sim/world_sim.ts:4207` | `tickDot(task, DT)` |
-| 11 | 料理 buff 到期 | 游戏秒 | `server/src/sim/world_sim.ts:5507` | `tickFoodBuff(b, dt)` |
-| 12 | 昼夜 / 世界日长度 | 游戏秒 | `server/src/sim/world_sim.ts:4686` | `FRAMES_PER_DAY = WorldSim.WORLD_DAY_SEC / DT` |
-| 13 | 昼夜判定 | 游戏秒 | `server/src/sim/world_sim.ts:4876` | `this.frameCount % WorldSim.FRAMES_PER_DAY` |
-| 14 | 赛局时长(逻辑秒) | 游戏秒 | `server/src/sim/world_sim.ts:8978` | `this.partyClock.advance(SIM_SLOW_DT)` |
-| 15 | 打盹 / 露水累计 | 游戏秒 | `server/src/sim/world_sim.ts:9044` | `tickAfk(p, nowSec, SIM_SLOW_DT)` |
-| 16 | 世界内时间戳(接力) | 游戏秒 | `server/src/sim/world_sim.ts:2326` | `(this.frameCount / TICK_HZ) * 1000` |
+| 1 | 自动存档周期(30 秒,墙钟轨) | 墙钟 | `server/src/net/room.ts:183` | `AUTOSAVE_INTERVAL_MS = 30_000` |
+| 2 | 心跳 / 离线超时 | 墙钟 | `server/src/net/room.ts:156` | `HEARTBEAT_TIMEOUT_MS = 5_000` |
+| 3 | 连接超时 | 墙钟 | `client/src/net/session.ts:77` | `CONNECT_TIMEOUT_MS = 8000` |
+| 4 | 握手超时 | 墙钟 | `client/src/net/session.ts:79` | `HANDSHAKE_TIMEOUT_MS = 8000` |
+| 5 | 重连宽限上限(退避封顶) | 墙钟 | `client/src/net/session.ts:81` | `RECONNECT_MAX_MS = 30000` |
+| 6 | 世界侧墙钟来源(装配) | 墙钟 | `server/src/index.ts:663` | `nowMs: () => Date.now()` |
+| 7 | 炼金缓存时效 | 墙钟 | `server/src/alchemy/cache.ts:402` | `at = Date.now()` |
+| 8 | 跳跃冷却(帧数门) | 游戏秒 | `server/src/sim/world_sim.ts:12406` | `this.frameCount < ready` |
+| 9 | 跳跃冷却帧数 | 游戏秒 | `server/src/sim/world_sim.ts:1472` | `JUMP_COOLDOWN_FRAMES = secondsToTicks(WorldSim.JUMP_COOLDOWN_SEC)` |
+| 10 | DoT 每段结算 | 游戏秒 | `server/src/sim/world_sim.ts:4845` | `tickDot(task, DT)` |
+| 11 | 料理 buff 到期 | 游戏秒 | `server/src/sim/world_sim.ts:6547` | `tickFoodBuff(b, dt)` |
+| 12 | 昼夜 / 世界日长度 | 游戏秒 | `server/src/sim/world_sim.ts:5465` | `FRAMES_PER_DAY = WorldSim.WORLD_DAY_SEC / DT` |
+| 13 | 昼夜判定 | 游戏秒 | `server/src/sim/world_sim.ts:5655` | `this.frameCount % WorldSim.FRAMES_PER_DAY` |
+| 14 | 赛局时长(逻辑秒) | 游戏秒 | `server/src/sim/world_sim.ts:10366` | `this.partyClock.advance(SIM_SLOW_DT)` |
+| 15 | 打盹 / 露水累计 | 游戏秒 | `server/src/sim/world_sim.ts:10432` | `tickAfk(p, nowSec, SIM_SLOW_DT)` |
+| 16 | 世界内时间戳(接力) | 游戏秒 | `server/src/sim/world_sim.ts:2816` | `(this.frameCount / TICK_HZ) * 1000` |
 | 17 | 打盹秒累计(纯函数) | 游戏秒 | `server/src/social/afk.ts:148` | `p.dozedSec += dt` |
 
 - **帧数 → 秒值 → 新帧数**(换 tick 率时**只有帧数动,秒值不动**):源头一律是**秒**,帧数由 `secondsToTicks(n)`(=`round(n × TICK_HZ)`)派生;下表是 20 → 32Hz 的实测换算(旧 20Hz 那一列只作对照,生产里已不留):
