@@ -228,6 +228,22 @@ export function correctMechanic(category: string, mechanic: string): MechanicCor
  * 2. 系统提示词(中文绘本童话语气)
  * ══════════════════════════════════════════════════════════════ */
 
+/* 图标「可见合格」的四个阈值。定义在这里而不是紧挨 `checkIconVisible`,是因为下面的提示词
+ * 模板字符串在模块求值时就要读它们(放在后面会撞暂时性死区);同时让提示词里告诉模型的数字
+ * 与 `checkIconVisible` 实际用的数字只有一个来源(WS-FND-696 钉着)。规则全文见 `checkIconVisible` 上方。 */
+
+/** 非透明像素上沿(3/4 画面):整面实心是一块色砖;参照最大 131。 */
+export const ICON_MAX_INK_PIXELS = 192;
+/** 最大 8 连通块占全部非透明像素的比例下沿:撒一地的点不成形;参照最小 0.625。 */
+export const ICON_MIN_MAIN_BLOB_SHARE = 0.5;
+/** 实际用到的非透明调色盘字符种数下沿:单字符只有一块纯色剪影;参照最小 3。 */
+export const ICON_MIN_PALETTE_KEYS = 2;
+/**
+ * 已用到的主 / 副 / 描边色两两 RGB 欧氏距离下沿;参照最小 62.6。
+ * 高光 "4" 由副色向白 lerp 得来,天然贴近副色(降级器「精华」色最近只有 11.2),所以不参与比较。
+ */
+export const ICON_MIN_COLOR_DISTANCE = 40;
+
 export const SYSTEM_PROMPT = [
   '你是一只住在「万物奇想炼金炉」里的小小炉灵,名字叫咕噜。',
   '炉子里每天都在咕嘟咕嘟地冒泡,玩家会把几样风马牛不相及的东西丢进来,',
@@ -264,6 +280,11 @@ export const SYSTEM_PROMPT = [
   '  "0" = 透明,"1" = 主色,"2" = 副色,"3" = 描边（深色轮廓）,"4" = 高光。',
   '先画一圈 "3" 当轮廓,里面填 "1",细节用 "2",左上角点几个 "4" 当反光,外面全留 "0"。',
   '一共 16 行,每行不多不少 16 个字符,不要加空格,不要加逗号以外的任何符号。',
+  '画完要自己数一遍,下面四条红线踩到任何一条,这张立牌会被炉子退回来重画:',
+  `  · 别涂满:非 "0" 的格子不超过 ${ICON_MAX_INK_PIXELS} 个,整张方格纸涂成一块色砖就看不出是什么了。`,
+  `  · 要连成形:所有非 "0" 的格子里,连成最大一块的至少占 ${Math.round(ICON_MIN_MAIN_BLOB_SHARE * 100)}%(斜着挨着也算连着),别撒一地碎点。`,
+  `  · 别只用一种:非 "0" 的颜色字符至少用 ${ICON_MIN_PALETTE_KEYS} 种,轮廓和填充要分得开。`,
+  `  · 颜色要拉开:主色、副色、描边色任意两种的 RGB 距离不小于 ${ICON_MIN_COLOR_DISTANCE},三个差不多的颜色会糊成一团。`,
   '',
   '【输出格式】',
   '严格输出符合给定 JSON Schema 的单个 JSON 对象。所有 require 的字段都要有,不要多出任何字段。',
@@ -673,17 +694,9 @@ const KNOWN_KEYS = new Set(Object.keys(ALCHEMY_JSON_SCHEMA.properties as Record<
  * 每条都与参照极值留出余量,不许为了让某个样本过而放宽到失去意义。
  * ══════════════════════════════════════════════════════════════ */
 
-/** 非透明像素上沿(3/4 画面):整面实心是一块色砖;参照最大 131。 */
-export const ICON_MAX_INK_PIXELS = 192;
-/** 最大 8 连通块占全部非透明像素的比例下沿:撒一地的点不成形;参照最小 0.625。 */
-export const ICON_MIN_MAIN_BLOB_SHARE = 0.5;
-/** 实际用到的非透明调色盘字符种数下沿:单字符只有一块纯色剪影;参照最小 3。 */
-export const ICON_MIN_PALETTE_KEYS = 2;
-/**
- * 已用到的主 / 副 / 描边色两两 RGB 欧氏距离下沿;参照最小 62.6。
- * 高光 "4" 由副色向白 lerp 得来,天然贴近副色(降级器「精华」色最近只有 11.2),所以不参与比较。
- */
-export const ICON_MIN_COLOR_DISTANCE = 40;
+/* 四个阈值常量(ICON_MAX_INK_PIXELS / ICON_MIN_MAIN_BLOB_SHARE / ICON_MIN_PALETTE_KEYS /
+ * ICON_MIN_COLOR_DISTANCE)定义在 `SYSTEM_PROMPT` 之前:提示词的模板字符串在模块求值时就要读它们,
+ * 放在这里会撞暂时性死区;同时让提示词里告诉模型的数字与 `checkIconVisible` 实际用的数字只有一个来源。 */
 
 export interface IconVisibilityProblem {
   code: 'ICON_TOO_SOLID' | 'ICON_SCATTERED' | 'ICON_FLAT' | 'ICON_LOW_CONTRAST';
