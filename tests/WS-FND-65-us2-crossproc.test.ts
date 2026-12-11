@@ -62,7 +62,8 @@ import { assemble } from '../server/src/index.ts';
 import { startWsServer, type WsServerHandle } from '../server/src/net/ws_server.ts';
 import { createSession, type WelcomeFrame } from '../client/src/net/session.ts';
 import { ClientStateStore } from '../client/src/net/state_store.ts';
-import { applyPacket, decodePacket } from '../shared/net/delta.ts';
+import { applyPacket, decodePacket, isNpcFrame } from '../shared/net/delta.ts';
+import { isTerrainFrame } from '../shared/net/terrain.ts';
 import { createRoomState, type RoomState } from '../server/src/net/schema.ts';
 import type { WorldSim } from '../server/src/sim/world_sim.ts';
 
@@ -232,12 +233,24 @@ async function rawConnect(roomId: string, userId: string): Promise<Raw> {
   });
   ws.addEventListener('message', ((ev: { data: unknown }) => {
     const d = ev.data;
-    if (typeof d === 'string') { out.welcome = JSON.parse(d) as WelcomeFrame; return; }
+    if (typeof d === 'string') {
+      /* ★ 2026-12-11:服务端在 welcome 之后还会推 inventory / ground / mainline / notice / clock 等文本帧。
+         旧写法「来一个文本帧就当 welcome」会被后到的帧覆盖,playerId 读成 undefined。
+         只认 welcome;reject 也留下(握手被拒时失败消息里要看得见真因)。 */
+      const f = JSON.parse(d) as WelcomeFrame & { t?: string };
+      if (f.t === 'welcome' || f.t === 'reject') out.welcome = f;
+      return;
+    }
     if (!(d instanceof ArrayBuffer) && !ArrayBuffer.isView(d)) return;
     const bytes = d instanceof ArrayBuffer
       ? new Uint8Array(d)
       : new Uint8Array((d as ArrayBufferView).buffer, (d as ArrayBufferView).byteOffset, (d as ArrayBufferView).byteLength);
     if (bytes.byteLength === 0) return;
+    /* ★ 2026-12-11:下行二进制帧在 decodePacket 之前必须先分流(与 client/src/net/session.ts 同序)。
+       地形帧(首字节 0x54)与 NPC 帧(首字节 0x4e)不是世界快照包,直接交给 decodePacket
+       会抛「协议版本不匹配:78」,整个套件在握手后就崩,连汇总行都打不出来(verify --all 里
+       表现为「退出码 1」且没有 N/M 通过)。本套件只核对世界快照包,这两类帧跳过即可。 */
+    if (isTerrainFrame(bytes) || isNpcFrame(bytes)) return;
     const pkt = decodePacket(bytes);
     out.client = applyPacket(out.client, pkt);
     out.packets.count += 1;
