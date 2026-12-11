@@ -34,13 +34,23 @@
 import type { SqliteDb } from './driver.sqlite.ts';
 import { LIVING_WORLD_TABLE_NAMES, migrateLivingWorld } from './livingworld_schema.ts';
 import { createSqliteLivingWorldStore } from './livingworld_sqlite_store.ts';
+import type { SqliteLivingWorldStoreOptions } from './livingworld_sqlite_store.ts';
+import { QUEST_COUNTERS_TABLE, QUEST_COUNTERS_TABLE_EXISTS_SQL, migrateQuestCounters } from './quest_counters.ts';
 import type { LivingWorldStore } from '../npc/livingworld_types.ts';
 
 /** 七张表里有没有任何一张。表名走绑参,不在 SQL 文本里出现。 */
 const ANY_LIVING_TABLE_SQL =
   `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${LIVING_WORLD_TABLE_NAMES.map(() => '?').join(', ')}) LIMIT 1`;
 
-export function createLazyLivingWorldStore(db: SqliteDb, nowMs: () => number): LivingWorldStore {
+/**
+ * @param options 透传给内层 SQLite 实现。宿主在这里注入 `questIdPrefix`:动态任务持久计数(`quest_counters.ts`,v8)
+ *   的 `max_seq` 要知道每个房间的 id 前缀,而 db 层不反向依赖 quests 目录。
+ */
+export function createLazyLivingWorldStore(
+  db: SqliteDb,
+  nowMs: () => number,
+  options: SqliteLivingWorldStoreOptions = {},
+): LivingWorldStore {
   const conn = db.connection();
   /** 内层 SQLite 实现;建出它就意味着七张表齐了(它的工厂幂等地补表)。 */
   let inner: LivingWorldStore | null = null;
@@ -50,8 +60,31 @@ export function createLazyLivingWorldStore(db: SqliteDb, nowMs: () => number): L
   function forRead(): LivingWorldStore | null {
     if (inner !== null) return inner;
     if (conn.get(ANY_LIVING_TABLE_SQL, LIVING_WORLD_TABLE_NAMES) === undefined) return null;
-    inner = createSqliteLivingWorldStore(conn);
+    inner = createSqliteLivingWorldStore(conn, options);
     return inner;
+  }
+
+  /** 本实例是否已对 v8 做过「版本行 + checksum」核对。只缓存核对结果,不缓存「表在不在」(见下)。 */
+  let countersVerified = false;
+
+  /**
+   * 第一次写任务时才补 v8 计数表(读路径与居民写入都不建它,`255-4a` 的「库表数只多七张」原样成立)。
+   * 表在不在每次现查、不缓存:迁移跑在调用方的 `atomic` 里,事务回滚会把 DDL 与登记行一起收回,
+   * 缓存下来的「已迁移」就成了谎话;表不在 ⇒ 重新迁移。表在时只多一次 `sqlite_master` 小查询,
+   * 外加每个实例一次的版本行核对(表在但没核对过,也要查 checksum 漂移,与 v7 每实例核对一次同口径)。
+   * 漂移 ⇒ 拒写任务:计数不可信时不能一边写行、一边不维护计数。
+   */
+  function ensureQuestCounters(): void {
+    const present = conn.get(QUEST_COUNTERS_TABLE_EXISTS_SQL, [QUEST_COUNTERS_TABLE]) !== undefined;
+    if (present && countersVerified) return;
+    const r = migrateQuestCounters(db, nowMs());
+    if (r.drift) {
+      throw new Error(
+        `QUEST_COUNTERS_MIGRATION_DRIFT:库里登记的 v${r.version} 任务计数迁移与本程序的 DDL 不一致(checksum 漂移)`
+        + ' ⇒ 拒绝写任务;请核对 schema_migrations 后再启动',
+      );
+    }
+    countersVerified = true;
   }
 
   function forWrite(): LivingWorldStore {
@@ -65,8 +98,15 @@ export function createLazyLivingWorldStore(db: SqliteDb, nowMs: () => number): L
       }
       registered = true;
     }
-    if (inner === null) inner = createSqliteLivingWorldStore(conn);
+    if (inner === null) inner = createSqliteLivingWorldStore(conn, options);
     return inner;
+  }
+
+  /** 写任务:先过 `forWrite()`(建七张表并登记 v7),再补 v8 计数表,最后才由内层写行并维护计数。 */
+  function forQuestWrite(): LivingWorldStore {
+    const store = forWrite();
+    ensureQuestCounters();
+    return store;
   }
 
   return {
@@ -82,7 +122,7 @@ export function createLazyLivingWorldStore(db: SqliteDb, nowMs: () => number): L
     upsertRelation: (row) => forWrite().upsertRelation(row),
     getRelation: (npcId, targetId) => forRead()?.getRelation(npcId, targetId) ?? null,
 
-    upsertQuest: (row) => forWrite().upsertQuest(row),
+    upsertQuest: (row) => forQuestWrite().upsertQuest(row),
     getQuest: (questId) => forRead()?.getQuest(questId) ?? null,
     listQuests: (roomId, status) => forRead()?.listQuests(roomId, status) ?? [],
     /* 缺表 ⇒ 回「没有」(中性值),与 `listQuests` 缺表回 `[]` 同一条读路径约定:读不建表。 */

@@ -53,6 +53,7 @@
 
 import type { SqlConnection } from './driver.sqlite.ts';
 import { ensureLivingWorldTables } from './livingworld_schema.ts';
+import { QUEST_COUNTERS_TABLE, QUEST_COUNTERS_TABLE_EXISTS_SQL, parseQuestSeq } from './quest_counters.ts';
 import type {
   ChronicleRow,
   DynamicQuestStats,
@@ -288,6 +289,27 @@ FROM (
   )
 )`;
 
+/**
+ * 持久计数表(`quest_counters.ts`)的读写。列别名与 `SELECT_DYNAMIC_QUEST_STATS` 的输出一致(`dyn_count` / `dyn_last` /
+ * `max_seq`),所以计数行与聚合结果走同一个 `statsFrom`。
+ */
+const SELECT_QUEST_COUNTER = 'SELECT id_prefix, dyn_count, dyn_last, max_seq FROM quest_counters WHERE room_id = ?';
+const UPSERT_QUEST_COUNTER = `INSERT OR REPLACE INTO quest_counters
+  (room_id, id_prefix, dyn_count, dyn_last, max_seq) VALUES (?, ?, ?, ?, ?)`;
+/** 没有前缀注入的写口无法维护 `max_seq`,只能让该房间的计数行失效(读口回到全扫,下一次带前缀的写再重建)。 */
+const DELETE_QUEST_COUNTER = 'DELETE FROM quest_counters WHERE room_id = ?';
+/** 覆盖写前读旧行里决定计数的三个键;主键查找。 */
+const SELECT_QUEST_COUNT_KEYS = 'SELECT room_id, source_type, expires_at FROM quests WHERE quest_id = ?';
+
+function statsFrom(r: Row | undefined): DynamicQuestStats {
+  if (r === undefined) return { dynamicCount: 0, dynamicLastExpiresAt: null, maxSeq: 0 };
+  return {
+    dynamicCount: Number(r['dyn_count'] ?? 0),
+    dynamicLastExpiresAt: r['dyn_last'] === null || r['dyn_last'] === undefined ? null : Number(r['dyn_last']),
+    maxSeq: r['max_seq'] === null || r['max_seq'] === undefined ? 0 : Number(r['max_seq']),
+  };
+}
+
 const INSERT_ESCROW = `INSERT INTO quest_escrow
   (escrow_id, quest_id, npc_id, items_json, gold, locked_at) VALUES (?, ?, ?, ?, ?, ?)`;
 
@@ -418,13 +440,27 @@ function isUniqueViolation(e: unknown): boolean {
 
 /* ═════════════════════ 工厂 ═════════════════════ */
 
+export interface SqliteLivingWorldStoreOptions {
+  /**
+   * 某房间动态任务 id 的前缀(宿主注入 `quests/dynamic_quest.ts` 的 `questIdPrefix`,db 层不反向依赖 quests)。
+   * 缺省 ⇒ 写口算不出 `max_seq`,只能让该房间的计数行失效(读口回到全扫,结果相同),不会写出错的计数。
+   */
+  questIdPrefix?: (roomId: string) => string;
+}
+
 /**
  * @param rawConn 同步连接。工厂会幂等地补建七张表(裸连接 / 单测可直接用);
  *   生产路径请另外调 `migrateLivingWorld()` 登记迁移版本。
+ * @param options 见 `SqliteLivingWorldStoreOptions`。库里有 `quest_counters`(`quest_counters.ts`,v8)时,
+ *   `upsertQuest` 在同一个保存点里维护它,`dynamicQuestStats` 命中即 O(1);没有这张表时两者都是原来的行为。
  */
-export function createSqliteLivingWorldStore(rawConn: SqlConnection): LivingWorldStore {
+export function createSqliteLivingWorldStore(
+  rawConn: SqlConnection,
+  options: SqliteLivingWorldStoreOptions = {},
+): LivingWorldStore {
   const conn = guarded(rawConn);
   ensureLivingWorldTables(conn);
+  const questIdPrefix = options.questIdPrefix;
   let inAtomic = false;
 
   /** 清理类语句失败不许遮住原错误:磁盘满 / IO 错误时引擎已自动回滚,此时再 ROLLBACK 会报「没有活动事务」。 */
@@ -450,6 +486,66 @@ export function createSqliteLivingWorldStore(rawConn: SqlConnection): LivingWorl
   }
 
   const exists = (sql: string, ...params: unknown[]): boolean => conn.get(sql, params) !== undefined;
+
+  /**
+   * 计数表在不在:每次现查、不缓存。迁移跑在调用方的 `atomic` 里,事务回滚会把 DDL 一起收回,
+   * 缓存下来的「在」就成了谎话。
+   */
+  const counterTableExists = (): boolean => exists(QUEST_COUNTERS_TABLE_EXISTS_SQL, QUEST_COUNTERS_TABLE);
+
+  /** 全扫一次并把结果落成该房间的计数行;口径就是 `SELECT_DYNAMIC_QUEST_STATS`,与读口的全扫路径同一条 SQL。 */
+  function rebuildQuestCounter(roomId: string, prefix: string): void {
+    const s = statsFrom(conn.get(SELECT_DYNAMIC_QUEST_STATS, [prefix, prefix, prefix, roomId]));
+    conn.run(UPSERT_QUEST_COUNTER, [roomId, prefix, s.dynamicCount, s.dynamicLastExpiresAt, s.maxSeq]);
+  }
+
+  /**
+   * 覆盖写之后维护计数行(调用方已把 `row` 写进 `quests`,且整段在一个保存点里)。
+   * `old` 是写前按主键读到的旧行(没有则为 undefined)。
+   *  - 没有前缀注入 ⇒ 算不出 `max_seq`,只能删掉计数行,读口回到全扫;
+   *  - 旧行的房间 / 来源 / 到期任一变了 ⇒ `MAX` 不可逆,涉及的房间整体重算(今天的调用方只改状态,走不到这里,
+   *    但接口契约允许任意 `QuestRow` 覆盖写,逐位等价靠这条兜底);
+   *  - 该房间还没有计数行,或行里的前缀与注入的不同 ⇒ 全扫重建(第一次写任务时就是这条路,等价于回填);
+   *  - 其余:新增行做增量,状态改写三个量都不变,什么都不写。
+   */
+  function maintainQuestCounter(row: QuestRow, old: Row | undefined): void {
+    if (questIdPrefix === undefined) {
+      conn.run(DELETE_QUEST_COUNTER, [row.roomId]);
+      if (old !== undefined && old['room_id'] !== row.roomId) conn.run(DELETE_QUEST_COUNTER, [old['room_id']]);
+      return;
+    }
+    const prefix = questIdPrefix(row.roomId);
+    if (old !== undefined) {
+      const oldExpires = old['expires_at'] === null || old['expires_at'] === undefined ? null : Number(old['expires_at']);
+      const keysChanged = old['room_id'] !== row.roomId
+        || old['source_type'] !== row.sourceType
+        || oldExpires !== (row.expiresAt ?? null);
+      if (keysChanged) {
+        const oldRoom = String(old['room_id']);
+        if (oldRoom !== row.roomId && exists(SELECT_QUEST_COUNTER, oldRoom)) {
+          rebuildQuestCounter(oldRoom, questIdPrefix(oldRoom));
+        }
+        rebuildQuestCounter(row.roomId, prefix);
+        return;
+      }
+    }
+    const c = conn.get(SELECT_QUEST_COUNTER, [row.roomId]);
+    if (c === undefined || c['id_prefix'] !== prefix) {
+      rebuildQuestCounter(row.roomId, prefix);
+      return;
+    }
+    if (old !== undefined) return;
+    const cur = statsFrom(c);
+    const dynamic = row.sourceType === 'NPC_DYNAMIC';
+    const expires = row.expiresAt ?? null;
+    const last = dynamic && expires !== null && (cur.dynamicLastExpiresAt === null || expires > cur.dynamicLastExpiresAt)
+      ? expires
+      : cur.dynamicLastExpiresAt;
+    const seq = parseQuestSeq(row.questId, prefix);
+    conn.run(UPSERT_QUEST_COUNTER, [
+      row.roomId, prefix, cur.dynamicCount + (dynamic ? 1 : 0), last, seq !== null && seq > cur.maxSeq ? seq : cur.maxSeq,
+    ]);
+  }
 
   return {
     atomic<T>(fn: () => T): T {
@@ -538,7 +634,17 @@ export function createSqliteLivingWorldStore(rawConn: SqlConnection): LivingWorl
 
     /* ── 任务 ── */
     upsertQuest(row: QuestRow): void {
-      conn.run(INSERT_QUEST, questParams(row));
+      if (!counterTableExists()) {
+        conn.run(INSERT_QUEST, questParams(row));
+        return;
+      }
+      /* 行写入与计数维护在同一个保存点里:任何一步抛错都整体回滚,计数不会和行失同步。
+         用 SAVEPOINT 而不是 `conn.transaction`:任务结算本来就跑在调用方的 `atomic`(BEGIN IMMEDIATE)里。 */
+      inSavepoint(() => {
+        const old = conn.get(SELECT_QUEST_COUNT_KEYS, [row.questId]);
+        conn.run(INSERT_QUEST, questParams(row));
+        maintainQuestCounter(row, old);
+      });
     },
     getQuest(questId: string): QuestRow | null {
       const r = conn.get('SELECT * FROM quests WHERE quest_id = ?', [questId]);
@@ -550,15 +656,15 @@ export function createSqliteLivingWorldStore(rawConn: SqlConnection): LivingWorl
         : conn.all('SELECT * FROM quests WHERE room_id = ? AND status = ?', [roomId, status]);
       return rows.map(questFrom).sort((a, b) => cmpStr(a.questId, b.questId));
     },
-    /* 三个聚合量一次算出(见 SELECT_DYNAMIC_QUEST_STATS 的注释);连接上只交出 1 行。MAX 在无行 / 全 NULL 时给 NULL。 */
+    /* 三个聚合量。库里有 `quest_counters` 且该房间的计数行前缀与入参相同 ⇒ 一次主键查找直接返回;
+       否则(没迁移 / 该房间还没写过任务 / 前缀不同)回到单语句聚合,口径见 SELECT_DYNAMIC_QUEST_STATS 的注释。
+       读路径不写、不建表:「没有计数行」不等于「没有任务」(行是第一次写任务时才建的),所以不回零。 */
     dynamicQuestStats(roomId: string, idPrefix: string): DynamicQuestStats {
-      const r = conn.get(SELECT_DYNAMIC_QUEST_STATS, [idPrefix, idPrefix, idPrefix, roomId]);
-      if (r === undefined) return { dynamicCount: 0, dynamicLastExpiresAt: null, maxSeq: 0 };
-      return {
-        dynamicCount: Number(r['dyn_count'] ?? 0),
-        dynamicLastExpiresAt: r['dyn_last'] === null || r['dyn_last'] === undefined ? null : Number(r['dyn_last']),
-        maxSeq: r['max_seq'] === null || r['max_seq'] === undefined ? 0 : Number(r['max_seq']),
-      };
+      if (counterTableExists()) {
+        const c = conn.get(SELECT_QUEST_COUNTER, [roomId]);
+        if (c !== undefined && c['id_prefix'] === idPrefix) return statsFrom(c);
+      }
+      return statsFrom(conn.get(SELECT_DYNAMIC_QUEST_STATS, [idPrefix, idPrefix, idPrefix, roomId]));
     },
 
     /* ── 托管 ── */

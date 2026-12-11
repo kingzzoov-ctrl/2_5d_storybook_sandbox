@@ -247,7 +247,10 @@ export interface LivingWorldStore {
    *  - `dynamicLastExpiresAt`:同口径行里 `expiresAt` 非空者的最大值,没有则 `null`(0 与负数是合法值);
    *  - `maxSeq`:本房间**全部来源**的行里,`questId` 以 `idPrefix` 开头、尾巴匹配 `/^\d+$/` 且 `Number.isSafeInteger`
    *    的**数值**最大值,没有则 0(不是字符串序;前缀不当通配符)。
-   * 只读;缺表时(懒 store)回 `{0, null, 0}`。
+   * 只读(不写、不建表、不登记迁移);缺表时(懒 store)回 `{0, null, 0}`。
+   * SQLite 实现的两条路径结果逐位相同(WS-FND-654 / 697 对拍钉着):库里有持久计数表 `quest_counters`(v8,
+   * `db/quest_counters.ts`)且该房间的计数行前缀与入参相同 ⇒ 一次主键查找;否则回到单语句聚合全扫。
+   * 「没有计数行」不等于「没有任务」(计数行是该房间第一次写任务时才建的),所以不回零。
    */
   dynamicQuestStats(roomId: string, idPrefix: string): DynamicQuestStats;
 

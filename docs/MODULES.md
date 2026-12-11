@@ -80,7 +80,7 @@
 
 **两处环**(判据把它们当前状态钉成字面量,拆掉后要同一提交里删表项):
 
-- `db ↔ npc`:`server/src/db/livingworld_sqlite_store.ts:66`、`db/livingworld_memory_store.ts:27`、`db/livingworld_lazy_store.ts:37` 引用 `../npc/livingworld_types.ts`;
+- `db ↔ npc`:`server/src/db/livingworld_sqlite_store.ts:68`、`db/livingworld_memory_store.ts:28`、`db/livingworld_lazy_store.ts:39` 引用 `../npc/livingworld_types.ts`;
   `server/src/npc/npc_live.ts:54` 引用 `../db/livingworld_memory_store.ts`。
   拆法:把 `livingworld_types.ts` 里存储接口用到的类型挪到不依赖任何一边的位置,或让 `npc_live` 只收接口不 import 具体存储。
 - `index → net → index → sim`(`index / net / sim` 三者成环):`server/src/net/room.colyseus.ts:31` 反向引用根文件 `index.ts`。

@@ -154,6 +154,13 @@ export const MIGRATION_BASELINE_NAME = 'ws07_baseline_net_persist';
 export const LIVING_WORLD_MIGRATION_VERSION = 7;
 
 /**
+ * 动态任务持久计数表(WS-FND-697,DDL 与迁移函数在 `quest_counters.ts`)的迁移版本号。
+ * 常量放在这里的理由与上一条相同:`knownMigrationVersions()` 要读它,而 `quest_counters.ts` 反过来要用本文件的
+ * `checksumOf` / `readMigrationRows`,让本文件去 import 它会成环。
+ */
+export const QUEST_COUNTERS_MIGRATION_VERSION = 8;
+
+/**
  * 本程序认识的 `schema_migrations.version` 全集。
  *
  * 惰性函数而不是模块级常量:归档迁移的版本号在 §13 才声明,
@@ -181,6 +188,9 @@ export function knownMigrationVersions(): number[] {
        与上几条同一理由:老库(v1..v6 任意组合)照样过护栏,这一段只在宿主显式调
        `migrateLivingWorld()` 时就地补表并登记 v7(见 `livingworld_schema.ts`)。 */
     LIVING_WORLD_MIGRATION_VERSION,
+    /* ★ WS-FND-697:动态任务持久计数表。与上几条同一理由:老库(v1..v7 任意组合)照样过护栏,
+       这一段只在懒居民库**第一次写任务时**就地补表并登记 v8(见 `quest_counters.ts`)。 */
+    QUEST_COUNTERS_MIGRATION_VERSION,
   ];
 }
 

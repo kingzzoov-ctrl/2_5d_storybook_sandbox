@@ -1,8 +1,8 @@
 # CR 草案:`quests` 动态任务三个聚合量改为持久计数(收掉 G69 里「读路径仍随行数线性」的那一半)
 
-> 状态:草案,**补丁不合入、没写补丁**,本稿只出方案与读数,等用户裁决(GAME-VISION §5.4「quests 持久计数:先出提案再批」)。基线 `9835a45`(`host` 主树,无车道分支)。
+> 状态:**已按用户 2026-12-11 的裁决实现**(D1 选 A、前缀构造时注入、登记点第一次 `upsertQuest`),判据 `WS-FND-697` ~ `699` 已落树;下面的方案正文是实现前写的推演,与最终实现不一致的地方以文末「实现落地」为准。基线 `9835a45`(`host` 主树,无车道分支)。
 > 探针与原始读数备份 `/root/review/.tools/quest_counters_probe_src/`(`bench.mjs` / `bench2.mjs` / `trigger_probe.mjs` / `savepoint_probe.mjs` / `bs3_probe.cjs` / `quest_counters_bench_run2.txt` / `quest_counters_bench2_raw.txt`)。
-> 判据名 `WS-FND-697` ~ `699` 只是预览名,**不落树**(当前树里最大的判据号是 696)。
+> 判据 `WS-FND-697` / `698` / `699` 已落树(`tests/WS-FND-697-quest-counter-differential.test.ts`、`698-quest-counter-atomic`、`699-quest-counter-migration`),下一个空闲判据号是 700。
 > 标注约定:[读码] 读源码所得;[我跑了] 跑过命令并看到输出;[推断] 由读码或读数推出、未实测;[没验到] 没有读到。
 
 ## [CR-QUEST-COUNTERS-1] 2026-12-11 host
@@ -124,9 +124,19 @@
 
 - **D1 方案**:A 持久计数(推荐;一次性全扫、之后跨重启 O(1),代价是 v8 与回滚走备份)/ E 进程内计数(零 schema,每次启动全扫一次)/ 暂不做(线上行数还没读到,可先量再定)。**2026-12-11 用户裁决:选 A。**
 - **D2 前缀来源与登记点**(读码时发现的设计缺口,不是用户裁决过的):前缀 (i) 存储层写死 `dyn_${roomId}_` / (ii) 构造注入 `questIdPrefix`(倾向)/ (iii) 读口首次登记(违反「读不写」判据,不推荐);登记点 (a) 第一次 `upsertQuest`(倾向,`255-4a` 不动)/ (b) 并进 `forWrite()` 的第一次写(要改 `255:439`)。读口保持只读,所以不再有「新增显式登记口」这个选项。**2026-12-11 用户裁决:前缀选 (ii) 构造时注入 `questIdPrefix`;登记点选 (a) 第一次 `upsertQuest` 时(`255:439` 不动)。**
-- **D3 是否加 `nextQuestId` 的存在性核对**:倾向加。它是 A 方案防静默覆盖的第二道闸,每次发单多一次主键查找。
-- **D4 版本号**:与 `CR-DRAFT-HOME-ACCESS` 谁先占 v8。
-- **D5 旧行归档 / 删除**:本稿不含。它会改变 `dynamicCount`、进而改变随机种子与发单结果,需要单独的玩法裁决。
+- **D3 是否加 `nextQuestId` 的存在性核对**:倾向加。它是 A 方案防静默覆盖的第二道闸,每次发单多一次主键查找。**用户没选;实现按保守默认「不加」**,所以静默覆盖的第二道闸目前没有,只靠计数与行同保存点、同原子。要加再裁。
+- **D4 版本号**:与 `CR-DRAFT-HOME-ACCESS` 谁先占 v8。**用户没选;实现先占了 v8**(`CR-DRAFT-HOME-ACCESS` 仍是草案),那份草案落地时要顺延为 v9。
+- **D5 旧行归档 / 删除**:本稿不含。它会改变 `dynamicCount`、进而改变随机种子与发单结果,需要单独的玩法裁决。**用户没选;实现没动旧行。**
+
+### 实现落地(2026-12-11,与上面方案正文不一致处以本节为准)
+
+- **文件**:新增 `server/src/db/quest_counters.ts`(DDL、`migrateQuestCounters`、`parseQuestSeq`、表存在查询);`repo.ts` 加 `QUEST_COUNTERS_MIGRATION_VERSION = 8` 并进 `knownMigrationVersions()`;`livingworld_sqlite_store.ts` 的 `upsertQuest` 与 `dynamicQuestStats`;`livingworld_lazy_store.ts` 的 `forQuestWrite()`;`index.ts` 注入 `questIdPrefix`;`livingworld_types.ts` 的接口注释。
+- **与正文第 5 条的两处不同**:读口命中计数行且前缀相同才直接返回;**房间没有计数行时回到全扫,不回 `{0, null, 0}`**,因为计数行是该房间第一次写任务时才建的,「没有行」不等于「没有任务」。因此**没有单独的回填**:第一次写任务时,该房间用原聚合 SQL 全扫重建计数行,等价于回填。
+- **漂移**:`lazy_store` 每个实例核对一次 v8 的 checksum,漂移则抛 `QUEST_COUNTERS_MIGRATION_DRIFT` 拒写任务;表在不在每次现查、不缓存,因为迁移跑在调用方的 `atomic` 里,回滚会把 DDL 一并收回。
+- **没有前缀注入的 store**(单测直接构造):写口删掉该房间的计数行,读口回全扫,不会写出错的计数。
+- **判据**:`WS-FND-697`(随机序列对拍,含覆盖写四种形状)、`698`(原子性)、`699`(迁移与登记,在每个可加载的驱动上各跑一遍)。基线拷贝上三个都整体加载失败(rc=1);树上 Node 24 为 3/3、4/4、7/7,Node 22 为 3/3、4/4、14/14 [我跑了]。变异检验 14 个全被抓、0 存活、锚点全部命中 [我跑了,`/root/review/.tools/qc_mutate.py`]。
+- **牵动套件**:Node 24 上 255 / 277 / 380 / 508 / 600 / 650 ~ 654 / 133 / 143 / 244 与基线读数相同;Node 22 上 210 为 31/31、211 为 136/136。`WS-FND-175` 一度红在 `DECISIONS.md` D-26 表的 `index.ts:663`(`index.ts` 多了三行,该行挪到 666),已改文档行号、没动代码与判据,回到 9/9。`MODULES.md:83` 三处导入行号同样随文件挪动而订正。
+- **没验到**:没有在真实体量的表上量过落地后的读写耗时,10 万行 415.59 ms 与每次写多约 4.6 µs 仍是仓外合成读数;`upsertQuest` 现在每次多一次 `sqlite_master` 查询、一次主键读旧行,生产里的泵与结算路径没跑真浏览器 / 真 `play.ts`;服务器 Node 24 上 `better-sqlite3` 是否加载失败没核。
 
 ### 复现命令
 

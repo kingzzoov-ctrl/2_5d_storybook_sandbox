@@ -128,6 +128,7 @@ import { planCamps } from './mobs/camps.ts';
 /* ★ w97:主线订阅器 —— 见下方装配处那条长注释(为什么必须有人调、以及 rebuildWorld 的缺口)。 */
 import { attachMainline } from './quests/mainline_wiring.ts';
 import { createBountyService } from './quests/bounty_pump.ts';
+import { questIdPrefix } from './quests/dynamic_quest.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
 import { attachStoryWitness } from './net/actions/npc_talk.ts';
 import { RoomRuntime, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
@@ -600,7 +601,9 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
       onRoster: applyRoster,
     };
     if (archiveDb instanceof SqliteDb) {
-      const lazyStore = createLazyLivingWorldStore(archiveDb, () => deps.clock?.nowMs() ?? Date.now());
+      /* ★ WS-FND-697:注入 `questIdPrefix`,动态任务持久计数(db/quest_counters.ts)的 `max_seq` 要它;
+         db 层不 import quests 目录,约定只有 `dynamic_quest.ts` 这一个来源。 */
+      const lazyStore = createLazyLivingWorldStore(archiveDb, () => deps.clock?.nowMs() ?? Date.now(), { questIdPrefix });
       try {
         live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed, lazyStore, breedOptions);
         /* 重启后不必等第一个调度周期:库里已有的孩子立刻进名册。 */

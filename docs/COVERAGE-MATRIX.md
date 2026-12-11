@@ -38,13 +38,13 @@ node scripts/coverage-matrix.ts --write    # 重写 §1/§2/§3 三块(保留人
 三档判据的**定义**在 `scripts/coverage-matrix.ts` 文件头(含优先级与边界),这里只抄结果:
 
 <!-- GEN:STATS:BEGIN -->
-total = 3034
-behavior = 1789
+total = 3043
+behavior = 1793
 symbol-only = 27
-none = 1218
-none-prodref-positive = 307
-none-prodref-zero = 911
-src-files = 147
+none = 1223
+none-prodref-positive = 311
+none-prodref-zero = 912
+src-files = 148
 <!-- GEN:STATS:END -->
 
 读法:
@@ -250,180 +250,184 @@ none-prodref-zero      连生产引用也没有 ⇒ 多是"本文件内部用"�
 | 158 | `server/src/coop/rush_order.ts:RushOrderState` | type | 3 | 待补 |
 | 159 | `server/src/coop/rush_order.ts:RushSessionSettlement` | type | 4 | 待补 |
 | 160 | `server/src/db/driver.sqlite.ts:SqlConnection` | type | 5 | 待补 |
-| 161 | `server/src/db/repo.ts:KeyParts` | type | 11 | 待补 |
-| 162 | `server/src/db/repo.ts:OrderBy` | type | 4 | 待补 |
-| 163 | `server/src/db/repo.ts:PlayerSnapshotRow` | type | 8 | 待补 |
-| 164 | `server/src/db/repo.ts:RoomRuntimeRead` | type | 2 | 待补 |
-| 165 | `server/src/db/repo.ts:RoomRuntimeSection` | type | 2 | 待补 |
-| 166 | `server/src/db/repo.ts:RoomRuntimeSnapshot` | type | 2 | 待补 |
-| 167 | `server/src/db/repo.ts:RoomSystemsBootCheck` | type | 2 | 待补 |
-| 168 | `server/src/db/repo.ts:RoomSystemsRead` | type | 2 | 待补 |
-| 169 | `server/src/db/repo.ts:RoomSystemsSnapshot` | type | 2 | 待补 |
-| 170 | `server/src/db/repo.ts:Row` | type | 37 | 待补 |
-| 171 | `server/src/db/repo.ts:StartingInventoryBootCheck` | type | 2 | 待补 |
-| 172 | `server/src/db/repo.ts:StartingInventoryGrantRecord` | type | 2 | 待补 |
-| 173 | `server/src/db/repo.ts:WorldArchiveBootCheck` | type | 2 | 待补 |
-| 174 | `server/src/db/repo.ts:assertMigrationVersionSupported` | value | 2 | 待补 |
-| 175 | `server/src/db/repo.ts:forgetRoomWorldSave` | value | 3 | 待补 |
-| 176 | `server/src/db/repo.ts:listRoomChunkCoords` | value | 2 | 待补 |
-| 177 | `server/src/db/repo.ts:loadRoomRuntimeState` | value | 2 | 待补 |
-| 178 | `server/src/db/repo.ts:migrateRoomRuntime` | value | 2 | 待补 |
-| 179 | `server/src/db/repo.ts:migrateRoomSystems` | value | 2 | 待补 |
-| 180 | `server/src/db/repo.ts:migrateRoomSystemsIfInstalled` | value | 4 | 待补 |
-| 181 | `server/src/db/repo.ts:migrateStartingInventoryIfInstalled` | value | 2 | 待补 |
-| 182 | `server/src/db/repo.ts:migrateWorldPersistence` | value | 3 | 待补 |
-| 183 | `server/src/db/repo.ts:releaseStartingInventoryGrant` | value | 2 | 待补 |
-| 184 | `server/src/db/repo.ts:saveWorldState` | value | 2 | 待补 |
-| 185 | `server/src/db/repo.ts:worldPersistenceInstalled` | value | 2 | 待补 |
-| 186 | `server/src/events/bus.ts:EventPayload` | type | 3 | 待补 |
-| 187 | `server/src/events/bus.ts:GameEvent` | type | 3 | 待补 |
-| 188 | `server/src/gm/gm_page.ts:GM_PAGE_HTML` | value | 2 | 待补 |
-| 189 | `server/src/mobs/behaviors.ts:BaseMobAi` | value | 2 | 待补 |
-| 190 | `server/src/mobs/camps.ts:CAMP_SPAWN_MIN_PLAYER_DIST` | value | 2 | 待补 |
-| 191 | `server/src/mobs/camps.ts:CAMP_SPAWN_TRIES` | value | 2 | 待补 |
-| 192 | `server/src/mobs/camps.ts:CampSeat` | type | 3 | 待补 |
-| 193 | `server/src/mobs/camps.ts:campSeatsOf` | value | 3 | 待补 |
-| 194 | `server/src/mobs/drops.ts:MobDropResult` | type | 2 | 待补 |
-| 195 | `server/src/mobs/fsm.ts:FsmConfig` | type | 1 | 待补 |
-| 196 | `server/src/mobs/fsm.ts:PROBE_LEN` | value | 1 | 待补 |
-| 197 | `server/src/mobs/geometry.ts:DEG` | value | 15 | 待补 |
-| 198 | `server/src/mobs/host.ts:MobHostWorld` | type | 2 | 待补 |
-| 199 | `server/src/mobs/host.ts:MobTickResult` | type | 2 | 待补 |
-| 200 | `server/src/mobs/spawner.ts:MOB_INSTANCE_SEP` | value | 2 | 待补 |
-| 201 | `server/src/mobs/spawner.ts:SpawnContext` | type | 3 | 待补 |
-| 202 | `server/src/mobs/spawner.ts:mobDefOf` | value | 11 | 待补 |
-| 203 | `server/src/mobs/spawner.ts:mobSpeciesId` | value | 9 | 待补 |
-| 204 | `server/src/mobs/spawner.ts:spawnsPerCheck` | value | 2 | 待补 |
-| 205 | `server/src/net/actions/item_source.ts:ownedItemIds` | value | 5 | 待补 |
-| 206 | `server/src/net/actions/material.ts:pickupItem` | value | 2 | 待补 |
-| 207 | `server/src/net/actions/modify_town.ts:modifyTown` | value | 2 | 待补 |
-| 208 | `server/src/net/actions/open_chest.ts:ownChestContainers` | value | 2 | 待补 |
-| 209 | `server/src/net/actions/open_chest.ts:runChestAction` | value | 2 | 待补 |
-| 210 | `server/src/net/actions/plant_crop.ts:plantSeedAt` | value | 2 | 待补 |
-| 211 | `server/src/net/actions/sleep.ts:forgetSleepWorldClock` | value | 2 | 待补 |
-| 212 | `server/src/net/actions/sleep.ts:noteSleepWorldSeconds` | value | 2 | 待补 |
-| 213 | `server/src/net/actions/types.ts:ActionHandler` | type | 51 | 无需(类型导出:函数类型别名无运行时可断言行为,47 处生产引用全是类型位;契约由注册表与各处理器判,见 WS-FND-154 FND154-1) |
-| 214 | `server/src/net/actions/types.ts:AlchemyForgePort` | type | 5 | 待补 |
-| 215 | `server/src/net/actions/types.ts:AlchemyForgeSettled` | type | 2 | 待补 |
-| 216 | `server/src/net/actions/use_alchemy_furnace.ts:forgetFurnaceClaims` | value | 2 | 待补 |
-| 217 | `server/src/net/actions/wire_edit.ts:wireEdit` | value | 2 | 待补 |
-| 218 | `server/src/net/anticheat.ts:Clock` | type | 24 | 待补 |
-| 219 | `server/src/net/anticheat.ts:InventoryCheckResult` | type | 2 | 待补 |
-| 220 | `server/src/net/anticheat.ts:InventoryOp` | type | 8 | 待补 |
-| 221 | `server/src/net/anticheat.ts:Violation` | type | 3 | 待补 |
-| 222 | `server/src/net/anticheat.ts:mintItemSourceToken` | value | 2 | 待补 |
-| 223 | `server/src/net/room.ts:CarryCapacityPort` | type | 4 | 待补 |
-| 224 | `server/src/net/room.ts:EffectValue` | type | 2 | 待补 |
-| 225 | `server/src/net/room.ts:ItemReadPort` | type | 7 | 待补 |
-| 226 | `server/src/net/schema.ts:removeBoss` | value | 2 | 待补 |
-| 227 | `server/src/net/schema.ts:removeWildlife` | value | 2 | 待补 |
-| 228 | `server/src/net/schema.ts:upsertBoss` | value | 2 | 待补 |
-| 229 | `server/src/npc/ai.ts:GmConfig` | type | 3 | 待补 |
-| 230 | `server/src/npc/ai.ts:saveGmConfig` | value | 3 | 待补 |
-| 231 | `server/src/npc/bed_port.ts:BedPortHooks` | type | 3 | 待补 |
-| 232 | `server/src/npc/bed_port.ts:createBedPort` | value | 3 | 待补 |
-| 233 | `server/src/npc/bed_scan.ts:BedCell` | type | 3 | 待补 |
-| 234 | `server/src/npc/bed_scan.ts:BedSpot` | type | 4 | 待补 |
-| 235 | `server/src/npc/bounty_port.ts:BountyAcceptOutcome` | type | 2 | 待补 |
-| 236 | `server/src/npc/bounty_port.ts:BountyTurnInOutcome` | type | 2 | 待补 |
-| 237 | `server/src/npc/breed_driver.ts:BreedChild` | type | 7 | 待补 |
-| 238 | `server/src/npc/breed_driver.ts:BreedDriverOptions` | type | 4 | 待补 |
-| 239 | `server/src/npc/breed_driver.ts:BreedDriverStats` | type | 3 | 待补 |
-| 240 | `server/src/npc/dialogue.ts:QuestOutcome` | type | 2 | 待补 |
-| 241 | `server/src/npc/dialogue.ts:QuestReward` | type | 2 | 待补 |
-| 242 | `server/src/npc/harvest_scan.ts:HarvestReservation` | type | 3 | 待补 |
-| 243 | `server/src/npc/hunt_scan.ts:HuntMobView` | type | 6 | 待补 |
-| 244 | `server/src/npc/hunt_scan.ts:HuntReservation` | type | 3 | 待补 |
-| 245 | `server/src/npc/livingworld_limits.ts:LIVING_HEIR_POOL_TARGET` | value | 2 | 待补 |
-| 246 | `server/src/npc/livingworld_limits.ts:LIVING_NPC_FAR_DISTANCE` | value | 2 | 待补 |
-| 247 | `server/src/npc/livingworld_types.ts:ChronicleRow` | type | 9 | 待补 |
-| 248 | `server/src/npc/livingworld_types.ts:DynamicQuestStats` | type | 4 | 待补 |
-| 249 | `server/src/npc/livingworld_types.ts:NpcClassId` | type | 20 | 待补 |
-| 250 | `server/src/npc/livingworld_types.ts:NpcGenealogyRow` | type | 12 | 待补 |
-| 251 | `server/src/npc/livingworld_types.ts:NpcRelationRow` | type | 9 | 待补 |
-| 252 | `server/src/npc/livingworld_types.ts:PlayerInventoryPort` | type | 9 | 待补 |
-| 253 | `server/src/npc/livingworld_types.ts:QuestEscrowRow` | type | 8 | 待补 |
-| 254 | `server/src/npc/npc_breed.ts:BedRef` | type | 6 | 待补 |
-| 255 | `server/src/npc/npc_breed.ts:BreedGenes` | type | 2 | 待补 |
-| 256 | `server/src/npc/npc_breed.ts:BreedWorldPort` | type | 2 | 待补 |
-| 257 | `server/src/npc/npc_sim.ts:NPC_TICK_HZ` | value | 2 | 待补 |
-| 258 | `server/src/npc/npc_sim.ts:NpcAgentView` | type | 5 | 待补 |
-| 259 | `server/src/npc/npc_sim.ts:NpcBrainState` | type | 2 | 待补 |
-| 260 | `server/src/npc/npc_sim.ts:NpcSim` | type | 3 | 待补 |
-| 261 | `server/src/npc/npc_sim.ts:NpcSimStats` | type | 3 | 待补 |
-| 262 | `server/src/npc/story_witness.ts:StoryWitnessBusLike` | type | 2 | 待补 |
-| 263 | `server/src/party/actions.ts:REFEREE_DESK_STOP_MODE` | value | 3 | 待补 |
-| 264 | `server/src/party/modes.ts:BRIDGE_BOARD_ITEM_ID` | value | 3 | 待补 |
-| 265 | `server/src/party/modes.ts:PartyContest` | type | 3 | 待补 |
-| 266 | `server/src/party/modes.ts:PartyModeRuntime` | type | 2 | 待补 |
-| 267 | `server/src/party/scoring.ts:Broadcast` | type | 2 | 待补 |
-| 268 | `server/src/party/scoring.ts:Broadcaster` | type | 3 | 待补 |
-| 269 | `server/src/party/scoring.ts:PaintGrid` | type | 3 | 待补 |
-| 270 | `server/src/party/scoring.ts:RaceTimer` | type | 6 | 待补 |
-| 271 | `server/src/party/scoring.ts:RewardLine` | type | 3 | 待补 |
-| 272 | `server/src/party/scoring.ts:TeamKey` | type | 33 | 待补 |
-| 273 | `server/src/party/scoring.ts:TeamScore` | type | 2 | 待补 |
-| 274 | `server/src/party/scoring.ts:podiumBroadcast` | value | 2 | 待补 |
-| 275 | `server/src/physics/carry.ts:ChainNode` | type | 2 | 待补 |
-| 276 | `server/src/physics/carry.ts:JUMP_VZ` | value | 2 | 待补 |
-| 277 | `server/src/physics/carry.ts:ThrowResult` | type | 2 | 待补 |
-| 278 | `server/src/physics/world.ts:StepReport` | type | 3 | 待补 |
-| 279 | `server/src/prank/actions.ts:CrownKnockOutcome` | type | 2 | 待补 |
-| 280 | `server/src/prank/actions.ts:PrankActionOutcome` | type | 2 | 待补 |
-| 281 | `server/src/prank/immunity.ts:EffectOrigin` | type | 2 | 待补 |
-| 282 | `server/src/prank/immunity.ts:ShieldResolution` | type | 2 | 待补 |
-| 283 | `server/src/prank/toys.ts:PrankToyDef` | type | 3 | 待补 |
-| 284 | `server/src/prank/toys.ts:ToyStateFlag` | type | 5 | 待补 |
-| 285 | `server/src/quests/dynamic_quest.ts:questIdPrefix` | value | 2 | 待补 |
-| 286 | `server/src/quests/mainline.ts:MainlineEventKind` | type | 2 | 待补 |
-| 287 | `server/src/quests/mainline.ts:MainlineView` | type | 6 | 待补 |
-| 288 | `server/src/quests/mainline_wiring.ts:MainlineBusPayload` | type | 2 | 待补 |
-| 289 | `server/src/rooms/effects.ts:RoomEffectState` | type | 3 | 待补 |
-| 290 | `server/src/sim/world_debts.ts:WorldDebtRow` | type | 2 | 待补 |
-| 291 | `server/src/sim/world_sim.ts:WorldArchiveReceipt` | type | 3 | 待补 |
-| 292 | `server/src/sim/world_sim.ts:WorldArchiveRequest` | type | 2 | 待补 |
-| 293 | `server/src/sim/world_sim.ts:WorldArchiveSink` | type | 4 | 待补 |
-| 294 | `server/src/social/afk.ts:AfkPlayer` | type | 2 | 待补 |
-| 295 | `server/src/systems/alchemy_lab.ts:ALCHEMY_LAB_SYSTEM` | value | 2 | 待补 |
-| 296 | `server/src/systems/alchemy_lab.ts:BrewInput` | type | 3 | 待补 |
-| 297 | `server/src/systems/alchemy_lab.ts:BrewOutcome` | type | 3 | 待补 |
-| 298 | `server/src/systems/alchemy_lab.ts:Gallery` | type | 2 | 待补 |
-| 299 | `server/src/systems/alchemy_lab.ts:GalleryEntry` | type | 2 | 待补 |
-| 300 | `server/src/systems/depot.ts:BuyResult` | type | 2 | 待补 |
-| 301 | `server/src/systems/depot.ts:DEPOT_SYSTEM` | value | 2 | 待补 |
-| 302 | `server/src/systems/depot.ts:PriceTable` | type | 3 | 待补 |
-| 303 | `server/src/systems/greenhouse.ts:GREENHOUSE_SYSTEM` | value | 2 | 待补 |
-| 304 | `server/src/systems/greenhouse.ts:Weather` | value | 6 | 待补 |
-| 305 | `server/src/systems/idempotency.ts:mergeSettlementLedger` | value | 2 | 待补 |
-| 306 | `server/src/systems/idempotency.ts:settlementEntries` | value | 2 | 待补 |
-| 307 | `server/src/systems/intake.ts:roomSystemsPortOf` | value | 6 | 待补 |
-| 308 | `server/src/systems/ranch.ts:RANCH_SYSTEM` | value | 2 | 待补 |
-| 309 | `server/src/systems/ranch.ts:RanchAnimal` | type | 16 | 待补 |
-| 310 | `server/src/systems/ranch.ts:RanchDayResult` | type | 7 | 待补 |
-| 311 | `server/src/systems/ranch.ts:RanchOnceOutcome` | type | 2 | 待补 |
-| 312 | `server/src/systems/wiring.ts:CropCellState` | type | 6 | 待补 |
-| 313 | `server/src/systems/wiring.ts:GalleryDisplayRow` | type | 4 | 待补 |
-| 314 | `server/src/systems/wiring.ts:GrowInput` | type | 2 | 待补 |
-| 315 | `server/src/systems/wiring.ts:HarvestRow` | type | 7 | 待补 |
-| 316 | `server/src/systems/wiring.ts:gatherMulOf` | value | 1 | 待补 |
-| 317 | `server/src/systems/wiring.ts:producedItemIdOf` | value | 2 | 待补 |
-| 318 | `server/src/wiring/components.ts:SPEC_BY_KIND` | value | 2 | 待补 |
-| 319 | `server/src/wiring/graph.ts:ComponentContext` | type | 2 | 待补 |
-| 320 | `server/src/wiring/graph.ts:ComponentNode` | type | 6 | 待补 |
-| 321 | `server/src/wiring/graph.ts:registerComponentKind` | value | 41 | 待补 |
-| 322 | `server/src/wiring/logistics.ts:ARM_BATCH` | value | 2 | 待补 |
-| 323 | `server/src/wiring/logistics.ts:ArmState` | type | 2 | 待补 |
-| 324 | `server/src/wiring/logistics.ts:ConveyorState` | type | 2 | 待补 |
-| 325 | `server/src/wiring/logistics.ts:DIR_DX` | value | 6 | 待补 |
-| 326 | `server/src/wiring/logistics.ts:DIR_DY` | value | 6 | 待补 |
-| 327 | `server/src/wiring/logistics.ts:DrillState` | type | 2 | 待补 |
-| 328 | `server/src/wiring/logistics.ts:LogisticsLine` | type | 6 | 待补 |
-| 329 | `server/src/wiring/logistics.ts:LogisticsTickReport` | type | 2 | 待补 |
-| 330 | `server/src/world/chunk.ts:CHUNK_W` | value | 7 | 待补 |
-| 331 | `server/src/world/chunk.ts:FLOOR_UGC_FIRST` | value | 3 | 待补 |
-| 332 | `server/src/world/chunk.ts:FLOOR_UGC_ID` | value | 3 | 待补 |
-| 333 | `server/src/world/chunk.ts:toBytes` | value | 3 | 待补 |
-| 334 | `server/src/world/fluid.ts:applyFluidAmounts` | value | 2 | 待补 |
+| 161 | `server/src/db/livingworld_sqlite_store.ts:SqliteLivingWorldStoreOptions` | type | 2 | 待补 |
+| 162 | `server/src/db/quest_counters.ts:QUEST_COUNTERS_TABLE` | value | 4 | 待补 |
+| 163 | `server/src/db/quest_counters.ts:QUEST_COUNTERS_TABLE_EXISTS_SQL` | value | 4 | 待补 |
+| 164 | `server/src/db/quest_counters.ts:parseQuestSeq` | value | 2 | 待补 |
+| 165 | `server/src/db/repo.ts:KeyParts` | type | 11 | 待补 |
+| 166 | `server/src/db/repo.ts:OrderBy` | type | 4 | 待补 |
+| 167 | `server/src/db/repo.ts:PlayerSnapshotRow` | type | 8 | 待补 |
+| 168 | `server/src/db/repo.ts:QUEST_COUNTERS_MIGRATION_VERSION` | value | 5 | 待补 |
+| 169 | `server/src/db/repo.ts:RoomRuntimeRead` | type | 2 | 待补 |
+| 170 | `server/src/db/repo.ts:RoomRuntimeSection` | type | 2 | 待补 |
+| 171 | `server/src/db/repo.ts:RoomRuntimeSnapshot` | type | 2 | 待补 |
+| 172 | `server/src/db/repo.ts:RoomSystemsBootCheck` | type | 2 | 待补 |
+| 173 | `server/src/db/repo.ts:RoomSystemsRead` | type | 2 | 待补 |
+| 174 | `server/src/db/repo.ts:RoomSystemsSnapshot` | type | 2 | 待补 |
+| 175 | `server/src/db/repo.ts:Row` | type | 39 | 待补 |
+| 176 | `server/src/db/repo.ts:StartingInventoryBootCheck` | type | 2 | 待补 |
+| 177 | `server/src/db/repo.ts:StartingInventoryGrantRecord` | type | 2 | 待补 |
+| 178 | `server/src/db/repo.ts:WorldArchiveBootCheck` | type | 2 | 待补 |
+| 179 | `server/src/db/repo.ts:assertMigrationVersionSupported` | value | 4 | 待补 |
+| 180 | `server/src/db/repo.ts:forgetRoomWorldSave` | value | 3 | 待补 |
+| 181 | `server/src/db/repo.ts:listRoomChunkCoords` | value | 2 | 待补 |
+| 182 | `server/src/db/repo.ts:loadRoomRuntimeState` | value | 2 | 待补 |
+| 183 | `server/src/db/repo.ts:migrateRoomRuntime` | value | 2 | 待补 |
+| 184 | `server/src/db/repo.ts:migrateRoomSystems` | value | 2 | 待补 |
+| 185 | `server/src/db/repo.ts:migrateRoomSystemsIfInstalled` | value | 4 | 待补 |
+| 186 | `server/src/db/repo.ts:migrateStartingInventoryIfInstalled` | value | 2 | 待补 |
+| 187 | `server/src/db/repo.ts:migrateWorldPersistence` | value | 3 | 待补 |
+| 188 | `server/src/db/repo.ts:releaseStartingInventoryGrant` | value | 2 | 待补 |
+| 189 | `server/src/db/repo.ts:saveWorldState` | value | 2 | 待补 |
+| 190 | `server/src/db/repo.ts:worldPersistenceInstalled` | value | 2 | 待补 |
+| 191 | `server/src/events/bus.ts:EventPayload` | type | 3 | 待补 |
+| 192 | `server/src/events/bus.ts:GameEvent` | type | 3 | 待补 |
+| 193 | `server/src/gm/gm_page.ts:GM_PAGE_HTML` | value | 2 | 待补 |
+| 194 | `server/src/mobs/behaviors.ts:BaseMobAi` | value | 2 | 待补 |
+| 195 | `server/src/mobs/camps.ts:CAMP_SPAWN_MIN_PLAYER_DIST` | value | 2 | 待补 |
+| 196 | `server/src/mobs/camps.ts:CAMP_SPAWN_TRIES` | value | 2 | 待补 |
+| 197 | `server/src/mobs/camps.ts:CampSeat` | type | 3 | 待补 |
+| 198 | `server/src/mobs/camps.ts:campSeatsOf` | value | 3 | 待补 |
+| 199 | `server/src/mobs/drops.ts:MobDropResult` | type | 2 | 待补 |
+| 200 | `server/src/mobs/fsm.ts:FsmConfig` | type | 1 | 待补 |
+| 201 | `server/src/mobs/fsm.ts:PROBE_LEN` | value | 1 | 待补 |
+| 202 | `server/src/mobs/geometry.ts:DEG` | value | 15 | 待补 |
+| 203 | `server/src/mobs/host.ts:MobHostWorld` | type | 2 | 待补 |
+| 204 | `server/src/mobs/host.ts:MobTickResult` | type | 2 | 待补 |
+| 205 | `server/src/mobs/spawner.ts:MOB_INSTANCE_SEP` | value | 2 | 待补 |
+| 206 | `server/src/mobs/spawner.ts:SpawnContext` | type | 3 | 待补 |
+| 207 | `server/src/mobs/spawner.ts:mobDefOf` | value | 11 | 待补 |
+| 208 | `server/src/mobs/spawner.ts:mobSpeciesId` | value | 9 | 待补 |
+| 209 | `server/src/mobs/spawner.ts:spawnsPerCheck` | value | 2 | 待补 |
+| 210 | `server/src/net/actions/item_source.ts:ownedItemIds` | value | 5 | 待补 |
+| 211 | `server/src/net/actions/material.ts:pickupItem` | value | 2 | 待补 |
+| 212 | `server/src/net/actions/modify_town.ts:modifyTown` | value | 2 | 待补 |
+| 213 | `server/src/net/actions/open_chest.ts:ownChestContainers` | value | 2 | 待补 |
+| 214 | `server/src/net/actions/open_chest.ts:runChestAction` | value | 2 | 待补 |
+| 215 | `server/src/net/actions/plant_crop.ts:plantSeedAt` | value | 2 | 待补 |
+| 216 | `server/src/net/actions/sleep.ts:forgetSleepWorldClock` | value | 2 | 待补 |
+| 217 | `server/src/net/actions/sleep.ts:noteSleepWorldSeconds` | value | 2 | 待补 |
+| 218 | `server/src/net/actions/types.ts:ActionHandler` | type | 51 | 无需(类型导出:函数类型别名无运行时可断言行为,47 处生产引用全是类型位;契约由注册表与各处理器判,见 WS-FND-154 FND154-1) |
+| 219 | `server/src/net/actions/types.ts:AlchemyForgePort` | type | 5 | 待补 |
+| 220 | `server/src/net/actions/types.ts:AlchemyForgeSettled` | type | 2 | 待补 |
+| 221 | `server/src/net/actions/use_alchemy_furnace.ts:forgetFurnaceClaims` | value | 2 | 待补 |
+| 222 | `server/src/net/actions/wire_edit.ts:wireEdit` | value | 2 | 待补 |
+| 223 | `server/src/net/anticheat.ts:Clock` | type | 24 | 待补 |
+| 224 | `server/src/net/anticheat.ts:InventoryCheckResult` | type | 2 | 待补 |
+| 225 | `server/src/net/anticheat.ts:InventoryOp` | type | 8 | 待补 |
+| 226 | `server/src/net/anticheat.ts:Violation` | type | 3 | 待补 |
+| 227 | `server/src/net/anticheat.ts:mintItemSourceToken` | value | 2 | 待补 |
+| 228 | `server/src/net/room.ts:CarryCapacityPort` | type | 4 | 待补 |
+| 229 | `server/src/net/room.ts:EffectValue` | type | 2 | 待补 |
+| 230 | `server/src/net/room.ts:ItemReadPort` | type | 7 | 待补 |
+| 231 | `server/src/net/schema.ts:removeBoss` | value | 2 | 待补 |
+| 232 | `server/src/net/schema.ts:removeWildlife` | value | 2 | 待补 |
+| 233 | `server/src/net/schema.ts:upsertBoss` | value | 2 | 待补 |
+| 234 | `server/src/npc/ai.ts:GmConfig` | type | 3 | 待补 |
+| 235 | `server/src/npc/ai.ts:saveGmConfig` | value | 3 | 待补 |
+| 236 | `server/src/npc/bed_port.ts:BedPortHooks` | type | 3 | 待补 |
+| 237 | `server/src/npc/bed_port.ts:createBedPort` | value | 3 | 待补 |
+| 238 | `server/src/npc/bed_scan.ts:BedCell` | type | 3 | 待补 |
+| 239 | `server/src/npc/bed_scan.ts:BedSpot` | type | 4 | 待补 |
+| 240 | `server/src/npc/bounty_port.ts:BountyAcceptOutcome` | type | 2 | 待补 |
+| 241 | `server/src/npc/bounty_port.ts:BountyTurnInOutcome` | type | 2 | 待补 |
+| 242 | `server/src/npc/breed_driver.ts:BreedChild` | type | 7 | 待补 |
+| 243 | `server/src/npc/breed_driver.ts:BreedDriverOptions` | type | 4 | 待补 |
+| 244 | `server/src/npc/breed_driver.ts:BreedDriverStats` | type | 3 | 待补 |
+| 245 | `server/src/npc/dialogue.ts:QuestOutcome` | type | 2 | 待补 |
+| 246 | `server/src/npc/dialogue.ts:QuestReward` | type | 2 | 待补 |
+| 247 | `server/src/npc/harvest_scan.ts:HarvestReservation` | type | 3 | 待补 |
+| 248 | `server/src/npc/hunt_scan.ts:HuntMobView` | type | 6 | 待补 |
+| 249 | `server/src/npc/hunt_scan.ts:HuntReservation` | type | 3 | 待补 |
+| 250 | `server/src/npc/livingworld_limits.ts:LIVING_HEIR_POOL_TARGET` | value | 2 | 待补 |
+| 251 | `server/src/npc/livingworld_limits.ts:LIVING_NPC_FAR_DISTANCE` | value | 2 | 待补 |
+| 252 | `server/src/npc/livingworld_types.ts:ChronicleRow` | type | 9 | 待补 |
+| 253 | `server/src/npc/livingworld_types.ts:DynamicQuestStats` | type | 5 | 待补 |
+| 254 | `server/src/npc/livingworld_types.ts:NpcClassId` | type | 20 | 待补 |
+| 255 | `server/src/npc/livingworld_types.ts:NpcGenealogyRow` | type | 12 | 待补 |
+| 256 | `server/src/npc/livingworld_types.ts:NpcRelationRow` | type | 9 | 待补 |
+| 257 | `server/src/npc/livingworld_types.ts:PlayerInventoryPort` | type | 9 | 待补 |
+| 258 | `server/src/npc/livingworld_types.ts:QuestEscrowRow` | type | 8 | 待补 |
+| 259 | `server/src/npc/npc_breed.ts:BedRef` | type | 6 | 待补 |
+| 260 | `server/src/npc/npc_breed.ts:BreedGenes` | type | 2 | 待补 |
+| 261 | `server/src/npc/npc_breed.ts:BreedWorldPort` | type | 2 | 待补 |
+| 262 | `server/src/npc/npc_sim.ts:NPC_TICK_HZ` | value | 2 | 待补 |
+| 263 | `server/src/npc/npc_sim.ts:NpcAgentView` | type | 5 | 待补 |
+| 264 | `server/src/npc/npc_sim.ts:NpcBrainState` | type | 2 | 待补 |
+| 265 | `server/src/npc/npc_sim.ts:NpcSim` | type | 3 | 待补 |
+| 266 | `server/src/npc/npc_sim.ts:NpcSimStats` | type | 3 | 待补 |
+| 267 | `server/src/npc/story_witness.ts:StoryWitnessBusLike` | type | 2 | 待补 |
+| 268 | `server/src/party/actions.ts:REFEREE_DESK_STOP_MODE` | value | 3 | 待补 |
+| 269 | `server/src/party/modes.ts:BRIDGE_BOARD_ITEM_ID` | value | 3 | 待补 |
+| 270 | `server/src/party/modes.ts:PartyContest` | type | 3 | 待补 |
+| 271 | `server/src/party/modes.ts:PartyModeRuntime` | type | 2 | 待补 |
+| 272 | `server/src/party/scoring.ts:Broadcast` | type | 2 | 待补 |
+| 273 | `server/src/party/scoring.ts:Broadcaster` | type | 3 | 待补 |
+| 274 | `server/src/party/scoring.ts:PaintGrid` | type | 3 | 待补 |
+| 275 | `server/src/party/scoring.ts:RaceTimer` | type | 6 | 待补 |
+| 276 | `server/src/party/scoring.ts:RewardLine` | type | 3 | 待补 |
+| 277 | `server/src/party/scoring.ts:TeamKey` | type | 33 | 待补 |
+| 278 | `server/src/party/scoring.ts:TeamScore` | type | 2 | 待补 |
+| 279 | `server/src/party/scoring.ts:podiumBroadcast` | value | 2 | 待补 |
+| 280 | `server/src/physics/carry.ts:ChainNode` | type | 2 | 待补 |
+| 281 | `server/src/physics/carry.ts:JUMP_VZ` | value | 2 | 待补 |
+| 282 | `server/src/physics/carry.ts:ThrowResult` | type | 2 | 待补 |
+| 283 | `server/src/physics/world.ts:StepReport` | type | 3 | 待补 |
+| 284 | `server/src/prank/actions.ts:CrownKnockOutcome` | type | 2 | 待补 |
+| 285 | `server/src/prank/actions.ts:PrankActionOutcome` | type | 2 | 待补 |
+| 286 | `server/src/prank/immunity.ts:EffectOrigin` | type | 2 | 待补 |
+| 287 | `server/src/prank/immunity.ts:ShieldResolution` | type | 2 | 待补 |
+| 288 | `server/src/prank/toys.ts:PrankToyDef` | type | 3 | 待补 |
+| 289 | `server/src/prank/toys.ts:ToyStateFlag` | type | 5 | 待补 |
+| 290 | `server/src/quests/mainline.ts:MainlineEventKind` | type | 2 | 待补 |
+| 291 | `server/src/quests/mainline.ts:MainlineView` | type | 6 | 待补 |
+| 292 | `server/src/quests/mainline_wiring.ts:MainlineBusPayload` | type | 2 | 待补 |
+| 293 | `server/src/rooms/effects.ts:RoomEffectState` | type | 3 | 待补 |
+| 294 | `server/src/sim/world_debts.ts:WorldDebtRow` | type | 2 | 待补 |
+| 295 | `server/src/sim/world_sim.ts:WorldArchiveReceipt` | type | 3 | 待补 |
+| 296 | `server/src/sim/world_sim.ts:WorldArchiveRequest` | type | 2 | 待补 |
+| 297 | `server/src/sim/world_sim.ts:WorldArchiveSink` | type | 4 | 待补 |
+| 298 | `server/src/social/afk.ts:AfkPlayer` | type | 2 | 待补 |
+| 299 | `server/src/systems/alchemy_lab.ts:ALCHEMY_LAB_SYSTEM` | value | 2 | 待补 |
+| 300 | `server/src/systems/alchemy_lab.ts:BrewInput` | type | 3 | 待补 |
+| 301 | `server/src/systems/alchemy_lab.ts:BrewOutcome` | type | 3 | 待补 |
+| 302 | `server/src/systems/alchemy_lab.ts:Gallery` | type | 2 | 待补 |
+| 303 | `server/src/systems/alchemy_lab.ts:GalleryEntry` | type | 2 | 待补 |
+| 304 | `server/src/systems/depot.ts:BuyResult` | type | 2 | 待补 |
+| 305 | `server/src/systems/depot.ts:DEPOT_SYSTEM` | value | 2 | 待补 |
+| 306 | `server/src/systems/depot.ts:PriceTable` | type | 3 | 待补 |
+| 307 | `server/src/systems/greenhouse.ts:GREENHOUSE_SYSTEM` | value | 2 | 待补 |
+| 308 | `server/src/systems/greenhouse.ts:Weather` | value | 6 | 待补 |
+| 309 | `server/src/systems/idempotency.ts:mergeSettlementLedger` | value | 2 | 待补 |
+| 310 | `server/src/systems/idempotency.ts:settlementEntries` | value | 2 | 待补 |
+| 311 | `server/src/systems/intake.ts:roomSystemsPortOf` | value | 6 | 待补 |
+| 312 | `server/src/systems/ranch.ts:RANCH_SYSTEM` | value | 2 | 待补 |
+| 313 | `server/src/systems/ranch.ts:RanchAnimal` | type | 16 | 待补 |
+| 314 | `server/src/systems/ranch.ts:RanchDayResult` | type | 7 | 待补 |
+| 315 | `server/src/systems/ranch.ts:RanchOnceOutcome` | type | 2 | 待补 |
+| 316 | `server/src/systems/wiring.ts:CropCellState` | type | 6 | 待补 |
+| 317 | `server/src/systems/wiring.ts:GalleryDisplayRow` | type | 4 | 待补 |
+| 318 | `server/src/systems/wiring.ts:GrowInput` | type | 2 | 待补 |
+| 319 | `server/src/systems/wiring.ts:HarvestRow` | type | 7 | 待补 |
+| 320 | `server/src/systems/wiring.ts:gatherMulOf` | value | 1 | 待补 |
+| 321 | `server/src/systems/wiring.ts:producedItemIdOf` | value | 2 | 待补 |
+| 322 | `server/src/wiring/components.ts:SPEC_BY_KIND` | value | 2 | 待补 |
+| 323 | `server/src/wiring/graph.ts:ComponentContext` | type | 2 | 待补 |
+| 324 | `server/src/wiring/graph.ts:ComponentNode` | type | 6 | 待补 |
+| 325 | `server/src/wiring/graph.ts:registerComponentKind` | value | 41 | 待补 |
+| 326 | `server/src/wiring/logistics.ts:ARM_BATCH` | value | 2 | 待补 |
+| 327 | `server/src/wiring/logistics.ts:ArmState` | type | 2 | 待补 |
+| 328 | `server/src/wiring/logistics.ts:ConveyorState` | type | 2 | 待补 |
+| 329 | `server/src/wiring/logistics.ts:DIR_DX` | value | 6 | 待补 |
+| 330 | `server/src/wiring/logistics.ts:DIR_DY` | value | 6 | 待补 |
+| 331 | `server/src/wiring/logistics.ts:DrillState` | type | 2 | 待补 |
+| 332 | `server/src/wiring/logistics.ts:LogisticsLine` | type | 6 | 待补 |
+| 333 | `server/src/wiring/logistics.ts:LogisticsTickReport` | type | 2 | 待补 |
+| 334 | `server/src/world/chunk.ts:CHUNK_W` | value | 7 | 待补 |
+| 335 | `server/src/world/chunk.ts:FLOOR_UGC_FIRST` | value | 3 | 待补 |
+| 336 | `server/src/world/chunk.ts:FLOOR_UGC_ID` | value | 3 | 待补 |
+| 337 | `server/src/world/chunk.ts:toBytes` | value | 3 | 待补 |
+| 338 | `server/src/world/fluid.ts:applyFluidAmounts` | value | 2 | 待补 |
 <!-- GEN:ROWS:END -->
 
 ## 3 导出普查(逐符号)
@@ -554,11 +558,15 @@ server/src/db/livingworld_memory_store.ts | v | behavior | createMemoryLivingWor
 server/src/db/livingworld_schema.ts | v | behavior | LIVING_WORLD_DDL LIVING_WORLD_MIGRATION_NAME LIVING_WORLD_TABLE_NAMES ensureLivingWorldTables migrateLivingWorld
 server/src/db/livingworld_schema.ts | t | none | LivingWorldMigrateResult
 server/src/db/livingworld_sqlite_store.ts | v | behavior | HOT_SQL createSqliteLivingWorldStore
+server/src/db/livingworld_sqlite_store.ts | t | none | SqliteLivingWorldStoreOptions
 server/src/db/memory_db.ts | v | behavior | FOREIGN_KEYS MemoryDb checkExprUnsupported checkPasses parseCheckExpr splitStatements
 server/src/db/memory_db.ts | v | none | blankComments splitTopLevel
 server/src/db/memory_db.ts | t | none | CheckExpr
+server/src/db/quest_counters.ts | v | behavior | QUEST_COUNTERS_DDL QUEST_COUNTERS_MIGRATION_NAME migrateQuestCounters
+server/src/db/quest_counters.ts | v | none | QUEST_COUNTERS_TABLE QUEST_COUNTERS_TABLE_EXISTS_SQL parseQuestSeq
+server/src/db/quest_counters.ts | t | none | QuestCountersMigrateResult
 server/src/db/repo.ts | v | behavior | AccessMode BLOB_MAX_BYTES CHUNK_ROOFS_TABLE EquipSlot LIVING_WORLD_MIGRATION_VERSION MAX_LEVEL MIGRATION_BASELINE_VERSION PLAYER_EQUIPMENT_TABLE PLAYER_LEDGER_MAINLINE_KEY PLAYER_LEDGER_MAINLINE_MAX PLAYER_LEDGER_QUEST_MAX PLAYER_LEDGER_VERSION PartyMode RECONNECT_SNAPSHOT_MAX_BYTES ROOM_EVENT_LIST_FETCH_MAX ROOM_EVENT_LIST_MAX ROOM_EVENT_LIST_OVERFETCH ROOM_EVENT_RETAIN_LOW_WATER ROOM_EVENT_RETAIN_MAX ROOM_RUNTIME_MIGRATION_VERSION ROOM_RUNTIME_TABLE ROOM_SYSTEMS_MIGRATION_VERSION ROOM_SYSTEMS_TABLE RoomRole RoomStatus STARTING_INVENTORY_MIGRATION_VERSION STARTING_INVENTORY_TABLE STARTING_INVENTORY_VERSION TABLE_PRIMARY_KEYS WORLD_ARCHIVE_MIGRATION_VERSION WORLD_ARCHIVE_TABLE addItemInstance archiveWorldSnapshot badQuantityRowCount checksumOf chunksUpdatedSince claimStartingInventoryGrant clampInt consumeItem countRoomChunks countStartingInventoryGrants countWorldArchives createRoom createUser eventIdRetryCount getRecipe getRoom getUser incrementCraftCount knownMigrationVersions listEvents listItems listRooms listTopRecipes listWorldArchives loadChunk loadChunkCells loadChunkRoofs loadPlayerLedger loadPlayerSnapshots loadReconnectSnapshot loadRoomMobMem loadRoomSystemsState loadVitalsFromUsers loadWorldArchive loadWorldState migrate migrateStartingInventory migrateWorldArchives migrateWorldArchivesIfInstalled packChunkBlob readMigrationRows readSchemaSql readStartingInventoryGrant readStartingInventorySql readWorldArchiveSql resetBadQuantityRowCount resetEventIdRetryCount saveChunk saveChunkBatch saveChunkRoofs savePlayerLedgers savePlayerSnapshots savePlayerState saveReconnectSnapshot saveRoomMobMem saveRoomRuntimeState saveRoomSystemsState saveVitalsToUsers schemaSqlPath setPartyMode setRoomStatus startingInventoryMigrationInstalled totalItemsOf trimEvents unpackChunkBlob upsertRecipe upsertRoomPlayer worldArchiveSqlPath writeEvent
-server/src/db/repo.ts | v | none | MIGRATION_BASELINE_NAME PLAYER_EQUIPMENT_MAX PLAYER_EQUIPMENT_MAX_BYTES PLAYER_LEDGER_ITEM_MAX PLAYER_LEDGER_QUESTS_KEY PLAYER_LEDGER_TOTAL_KEY PLAYER_LEDGER_VERSION_KEY PLAYER_LEDGER_WITNESS_KEY PLAYER_LEDGER_WITNESS_MAX PLAYER_SNAPSHOT_MAX_TALENTS ROOFS_BLOB_MAX_BYTES ROOM_RUNTIME_DATA_KEY ROOM_RUNTIME_MAX_BYTES ROOM_RUNTIME_MIGRATION_NAME ROOM_RUNTIME_SCHEMA_FILE_NAME ROOM_RUNTIME_SECTIONS ROOM_RUNTIME_STATE_VERSION ROOM_RUNTIME_VERSION_KEY ROOM_SYSTEMS_MAX_KEYS ROOM_SYSTEMS_MIGRATION_NAME ROOM_SYSTEMS_SCHEMA_FILE_NAME ROOM_SYSTEMS_STATE_VERSION ROOM_SYSTEMS_VERSION_KEY SCHEMA_FILE_NAME STARTING_INVENTORY_MIGRATION_NAME STARTING_INVENTORY_SCHEMA_FILE_NAME WORLD_ARCHIVE_KEEP_PER_ROOM WORLD_ARCHIVE_MAX_BYTES WORLD_ARCHIVE_MIGRATION_NAME WORLD_ARCHIVE_SCHEMA_FILE_NAME WORLD_PERSISTENCE_MIGRATION_NAME WORLD_PERSISTENCE_MIGRATION_VERSION WORLD_PERSISTENCE_SCHEMA_FILE_NAME WORLD_STATE_TABLE assertChunkBlob assertMigrationVersionSupported assertRoofsBlob clampIntQuiet countRoomChunkRoofs forgetRoomWorldSave listRoomChunkCoords listRoomPlayers loadPlayerEquipmentState loadRoomRuntimeState migrateRoomRuntime migrateRoomRuntimeIfInstalled migrateRoomSystems migrateRoomSystemsIfInstalled migrateStartingInventoryIfInstalled migrateWorldPersistence pruneWorldArchives readRoomRuntimeSql readRoomSystemsSql readWorldPersistenceSql releaseStartingInventoryGrant removeRoomPlayer roomRuntimeInstalled roomRuntimeSqlPath roomSystemsMigrationInstalled roomSystemsSqlPath savePlayerEquipmentState saveWorldState startingInventorySqlPath touchRoom worldArchiveMigrationInstalled worldPersistenceInstalled worldPersistenceSqlPath
+server/src/db/repo.ts | v | none | MIGRATION_BASELINE_NAME PLAYER_EQUIPMENT_MAX PLAYER_EQUIPMENT_MAX_BYTES PLAYER_LEDGER_ITEM_MAX PLAYER_LEDGER_QUESTS_KEY PLAYER_LEDGER_TOTAL_KEY PLAYER_LEDGER_VERSION_KEY PLAYER_LEDGER_WITNESS_KEY PLAYER_LEDGER_WITNESS_MAX PLAYER_SNAPSHOT_MAX_TALENTS QUEST_COUNTERS_MIGRATION_VERSION ROOFS_BLOB_MAX_BYTES ROOM_RUNTIME_DATA_KEY ROOM_RUNTIME_MAX_BYTES ROOM_RUNTIME_MIGRATION_NAME ROOM_RUNTIME_SCHEMA_FILE_NAME ROOM_RUNTIME_SECTIONS ROOM_RUNTIME_STATE_VERSION ROOM_RUNTIME_VERSION_KEY ROOM_SYSTEMS_MAX_KEYS ROOM_SYSTEMS_MIGRATION_NAME ROOM_SYSTEMS_SCHEMA_FILE_NAME ROOM_SYSTEMS_STATE_VERSION ROOM_SYSTEMS_VERSION_KEY SCHEMA_FILE_NAME STARTING_INVENTORY_MIGRATION_NAME STARTING_INVENTORY_SCHEMA_FILE_NAME WORLD_ARCHIVE_KEEP_PER_ROOM WORLD_ARCHIVE_MAX_BYTES WORLD_ARCHIVE_MIGRATION_NAME WORLD_ARCHIVE_SCHEMA_FILE_NAME WORLD_PERSISTENCE_MIGRATION_NAME WORLD_PERSISTENCE_MIGRATION_VERSION WORLD_PERSISTENCE_SCHEMA_FILE_NAME WORLD_STATE_TABLE assertChunkBlob assertMigrationVersionSupported assertRoofsBlob clampIntQuiet countRoomChunkRoofs forgetRoomWorldSave listRoomChunkCoords listRoomPlayers loadPlayerEquipmentState loadRoomRuntimeState migrateRoomRuntime migrateRoomRuntimeIfInstalled migrateRoomSystems migrateRoomSystemsIfInstalled migrateStartingInventoryIfInstalled migrateWorldPersistence pruneWorldArchives readRoomRuntimeSql readRoomSystemsSql readWorldPersistenceSql releaseStartingInventoryGrant removeRoomPlayer roomRuntimeInstalled roomRuntimeSqlPath roomSystemsMigrationInstalled roomSystemsSqlPath savePlayerEquipmentState saveWorldState startingInventorySqlPath touchRoom worldArchiveMigrationInstalled worldPersistenceInstalled worldPersistenceSqlPath
 server/src/db/repo.ts | t | behavior | DbLike ItemInstanceRecord PlayerLedgerSnapshot RecipeRecord
 server/src/db/repo.ts | t | none | ChunkRecord EventWriteReport KeyParts MigrateResult MigrationRow OrderBy PlayerEquipmentRead PlayerLedgerRead PlayerLedgerWriteReport PlayerRecord PlayerSnapshotRow RoomRecord RoomRuntimeBootCheck RoomRuntimeLoaded RoomRuntimeMigrateResult RoomRuntimeRead RoomRuntimeSection RoomRuntimeSnapshot RoomSystemsBootCheck RoomSystemsKeyEntry RoomSystemsMigrateResult RoomSystemsRead RoomSystemsSnapshot Row StartingInventoryBootCheck StartingInventoryGrantRecord StartingInventoryMigrateResult VitalsSaveReport WorldArchiveBootCheck WorldArchiveMigrateResult WorldArchiveRecord WorldArchiveSummary WorldArchiveWriteResult WorldPersistenceMigrateResult WorldStateRecord
 server/src/events/bus.ts | v | behavior | EventBus HISTORY_CAPACITY MAX_EVENTS_PER_FRAME MAX_HANDLERS_PER_EVENT MAX_REENTRY_DEPTH
@@ -777,8 +785,7 @@ server/src/quests/bounty_proposer.ts | t | behavior | ProposeOutcome
 server/src/quests/bounty_proposer.ts | t | none | ProposeSkip
 server/src/quests/bounty_pump.ts | v | behavior | EXPIRE_EVERY_MS createBountyService
 server/src/quests/bounty_pump.ts | t | none | BountyPumpStats BountyService
-server/src/quests/dynamic_quest.ts | v | behavior | QUEST_CATEGORIES acceptQuest cancelQuest escrowIdOf expireDue listBoard nextQuestId postQuest recordProgress turnIn
-server/src/quests/dynamic_quest.ts | v | none | questIdPrefix
+server/src/quests/dynamic_quest.ts | v | behavior | QUEST_CATEGORIES acceptQuest cancelQuest escrowIdOf expireDue listBoard nextQuestId postQuest questIdPrefix recordProgress turnIn
 server/src/quests/dynamic_quest.ts | t | behavior | QuestProposal
 server/src/quests/dynamic_quest.ts | t | none | AcceptReject AcceptResult BoardEntry CancelReject CancelResult ExpireResult PostReject PostResult ProgressReject ProgressResult TurnInReject TurnInResult
 server/src/quests/mainline.ts | v | behavior | BOSS_HP_THRESHOLD MAINLINE_REGION_IDS MAINLINE_STEPS MAINLINE_STEP_COUNT MAINLINE_STEP_IDS applyEvent createMainline mainlineAccepts mainlineState onBossProgress onCraft onEnterRegion onGather onKill onPlace

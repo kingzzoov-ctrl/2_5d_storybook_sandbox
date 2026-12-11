@@ -348,7 +348,7 @@
 | 3 | 连接超时 | 墙钟 | `client/src/net/session.ts:77` | `CONNECT_TIMEOUT_MS = 8000` |
 | 4 | 握手超时 | 墙钟 | `client/src/net/session.ts:79` | `HANDSHAKE_TIMEOUT_MS = 8000` |
 | 5 | 重连宽限上限(退避封顶) | 墙钟 | `client/src/net/session.ts:81` | `RECONNECT_MAX_MS = 30000` |
-| 6 | 世界侧墙钟来源(装配) | 墙钟 | `server/src/index.ts:663` | `nowMs: () => Date.now()` |
+| 6 | 世界侧墙钟来源(装配) | 墙钟 | `server/src/index.ts:666` | `nowMs: () => Date.now()` |
 | 7 | 炼金缓存时效 | 墙钟 | `server/src/alchemy/cache.ts:402` | `at = Date.now()` |
 | 8 | 跳跃冷却(帧数门) | 游戏秒 | `server/src/sim/world_sim.ts:12406` | `this.frameCount < ready` |
 | 9 | 跳跃冷却帧数 | 游戏秒 | `server/src/sim/world_sim.ts:1472` | `JUMP_COOLDOWN_FRAMES = secondsToTicks(WorldSim.JUMP_COOLDOWN_SEC)` |
