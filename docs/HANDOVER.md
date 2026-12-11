@@ -429,7 +429,7 @@ c6e721156579  README.md
 8009b71b0684  docs/PROGRESS.md
 b387930e1082  docs/LEAD-PLAN.md
 db1e4e335354  docs/ARCH-GAPS.md
-cd3caf974d04  docs/CHANGE_REQUESTS.md
+38b2f3e53a4b  docs/CHANGE_REQUESTS.md
 c5794ee63fba  docs/COMPLETION-CRITERIA.md
 6c70cf13ebf7  docs/TASK-83-wasd-three-options.md
 # ★ 本文件(HANDOVER.md)不进表 —— 它自己就是被校验的对象,任何写入都会改变它自己的哈希。
