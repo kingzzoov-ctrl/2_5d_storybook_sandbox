@@ -68,6 +68,8 @@
 import { RoomRuntime } from '../net/room.ts';
 import { fixedClock } from '../net/anticheat.ts';
 import { startWsServer, PROTOCOL_VERSION } from '../net/ws_server.ts';
+import { isNpcFrame } from '../../../shared/net/delta.ts';
+import { isTerrainFrame } from '../../../shared/net/terrain.ts';
 
 const args = process.argv.slice(2);
 const portArg = args.indexOf('--port');
@@ -304,9 +306,19 @@ async function selfCheck(): Promise<void> {
     ws.addEventListener('message', (e: MessageEvent) => {
       const d: unknown = e.data;
       if (typeof d === 'string') {
-        try { got.welcome = JSON.parse(d) as Record<string, unknown>; } catch { /* 非 JSON */ }
+        /* ★ 2026-12-11:只认 welcome / reject。welcome 之后服务端还会推 inventory / ground /
+           mainline / notice / clock 等文本帧,「收到什么都当 welcome」会让后到的帧把它覆盖掉
+           (症状:protocolVersion / playerId 读出 undefined,与 WS-FND-65 同源)。 */
+        try {
+          const j = JSON.parse(d) as Record<string, unknown>;
+          if (j.t === 'welcome' || j.t === 'reject') got.welcome = j;
+        } catch { /* 非 JSON */ }
       } else if (d instanceof ArrayBuffer) {
-        got.frames.push(new Uint8Array(d));
+        const b = new Uint8Array(d);
+        /* ★ 2026-12-11:地形帧(首字节 0x54)与 NPC 帧(首字节 0x4e)是线上契约里**另一类**下行帧,
+           客户端在 decodePacket 之前先分流(client/src/net/session.ts);下面「首字节必须是
+           PROTOCOL_VERSION」只约束世界快照帧,不该把这两类也算进去。 */
+        if (!isTerrainFrame(b) && !isNpcFrame(b)) got.frames.push(b);
       }
     });
     ws.addEventListener('close', () => resolve());
