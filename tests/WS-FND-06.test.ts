@@ -1005,7 +1005,7 @@ test('[README] 内容指纹与容量锚点未漂移', () => {
      故本文件顶部用静态 `import` 引入 registry(见文件头 import 段)。 */
   const f = contentFingerprints();
   eq(f.version, 2, '版本号(CR-30 起整字段投影)');
-  eq(f.overall, '0f7f3e7c', '内容指纹 overall');
+  eq(f.overall, '2d16a2d6', '内容指纹 overall(2026-12-10 recfix 后由 0f7f3e7c 更新,依据见 docs/CR-DRAFT-RECIPES.md)');
   const objs = contentCapacity().filter((c) => c.space.includes('OBJ'));
   ok(objs.length > 0, '存在 OBJ 容量账本');
   eq(objs[0].freeCount, 3765, 'OBJ 可用号');

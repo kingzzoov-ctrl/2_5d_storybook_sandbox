@@ -2069,7 +2069,7 @@ node scripts/verify.ts --all --strict-reach --strict-taut --strict-inert
 | 连带点 | 处理 | 证据 |
 | :--- | :--- | :--- |
 | `content.baseline.json` 锁 | 跑 `--update` | 指纹未变;基线文件字节未变 |
-| `items` 分区指纹 | **无需改** | 已核对 `registry.ts:265`:只哈希 `{id,name,category,tags,value}` ⇒ `recipe` 不入哈希 |
+| `items` 分区指纹 | **无需改** | 已核对 `registry.ts:265`:只哈希 `{id,name,category,tags,value}` ⇒ `recipe` 不入哈希(★ 2026-12-10 订正:这是 CR-17 当时的口径,CR-30 起已改整字段投影,只剔 `note`,`recipe` / `station` / `output` / `drops` 都入哈希,见 CR-34 与 `registry.ts` 的 `FINGERPRINT_EXCLUDED`) |
 | `WS-FND-06.test.ts:700-712`(237/245 具体键断言) | **无需改** | 键未删,仍 `'165,166'` / `'103,126,166'` |
 | `verify.ts` 的 `item#N.recipe` 引用闭合 | **无需改** | 键未删 |
 | `WS-FND-06` 的 32 条对照表 | **无需改** | `356` 本来就不在表内 |
@@ -3735,3 +3735,82 @@ $ node scripts/backlog.ts
 - `shared/constants/mobs.ts`(概率字段)· `server/src/mobs/drops.ts`(判定入口)
 - `server/src/rooms/effects.ts`(`ROOM_ELEMENT_RESIST` / `PENDING_ELEMENT_RESIST_MUL`)
 - `tests/WS-FND-97-room-element-semantics.test.ts` · `tests/WS-FND-98-knockback-and-drops.test.ts`
+
+## [CR-34] 2026-12-10 recfix — 预设合成配方「不动结构、补配方」:4 个死端原料并入 5 条现有配方(冻结层 `shared/constants/items.ts`)+ 指纹/基线同步
+
+**编号说明**:本文件最后一个标题是 CR-31,但源码与测试注释里已经引用了 CR-32(世界形态 v2)和 CR-33(货币化),两者在本文件里**没有**对应标题。本条取 34 以免撞号;CR-32 / CR-33 的登记欠账不在本条范围内,另行补。
+
+**触发**:用户要求「物品合成系统需要重点打磨,一定要有合理性,要有丰富的预设合成路线」。`recaudit` 取证发现 746 毛团 / 747 温泉橘 / 752 蓬松彩羽 / 753 稀有树种四件玩家拿得到的自然物**没有任何配方用它**(死端原料)。用户裁决「预设路线选 B:不动结构、补配方」;合入口径 A(同提交刷新基线并登记 CR)是协调者提的倾向,用户对「按倾向走」的提议回复了「继续」,按此执行。详细依据见 [`docs/CR-DRAFT-RECIPES.md`](./CR-DRAFT-RECIPES.md)。
+
+### 1. 变更内容(冻结层,只动 5 行数据)
+
+`shared/constants/items.ts` 的 5 条配方各加 **1 个键、件数 1**,其余字段(名称 / 类别 / 词条 / 价值 / 价格 / 工作站 / 产量 / note)逐字不动:
+
+| 产物 | 并入 | 原配方 | 新配方 | 工作站 |
+| :--- | :--- | :--- | :--- | :--- |
+| 613 庆典三层奶油蛋糕 | 747 温泉橘 | `{163:4,121:4,128:2}` | `{163:4,121:4,128:2,747:1}` | 508 |
+| 619 溜冰鞋与护膝套 | 746 毛团 | `{156:2,161:1}` | `{156:2,161:1,746:1}` | 504 |
+| 717 晨露新芽魔杖 | 753 稀有树种 | `{104:3,116:2}` | `{104:3,116:2,753:1}` | 504 |
+| 730 疾风二段跳羽戒 | 752 蓬松彩羽 | `{117:1,157:2}` | `{117:1,157:2,752:1}` | 504 |
+| 733 复苏天使羽毛笔 | 752 蓬松彩羽 | `{119:2,130:1}` | `{119:2,130:1,752:1}` | 505 |
+
+不改 `ItemDef` 结构、不加 `recipeAlt`、不新增物品、不动 `craft.ts` 与炉子逻辑。
+
+### 2. 内容指纹与基线(算法版本仍为 2)
+
+CR-30 起指纹按整字段投影,`FINGERPRINT_EXCLUDED` 只剔 `note`,所以 `recipe` 变动**必然**改 items 与 overall 指纹(`mobs` / `bosses` / `modes` 逐位不变):
+
+| 指纹 | 旧 | 新 |
+| :--- | :--- | :--- |
+| items | `419a90d3` | `bf7d56a2` |
+| overall | `0f7f3e7c` | `2d16a2d6`(`v2-2d16a2d6`) |
+
+`node scripts/content-lock.ts --update` 已刷新 `server/src/content/content.baseline.json`。握手按 overall 比对,**客户端与服务端须同发**,否则旧客户端会被拒。
+
+### 3. 同步落点(同提交)
+
+| 落点 | 旧 → 新 |
+| :--- | :--- |
+| `server/src/content/content.baseline.json` | `items 419a90d3 → bf7d56a2`、`overall 0f7f3e7c → 2d16a2d6` |
+| `tests/WS-FND-01.test.ts`(A13 / A14 / B08 / C03 一带) | `v2-0f7f3e7c` / `'0f7f3e7c'` → `v2-2d16a2d6` / `'2d16a2d6'`;`items '419a90d3' → 'bf7d56a2'` |
+| `tests/WS-FND-06.test.ts:1008` | `overall '0f7f3e7c'` → `'2d16a2d6'` |
+| `tests/WS-FND-84-abstract-loot.test.ts:28/538/546` | `overall 0f7f3e7c → 2d16a2d6`(`bosses` / `mobs` 不变) |
+| `README.md:423` | `指纹 v2-0f7f3e7c` → `v2-2d16a2d6` |
+| `tests/WS-09.test.ts`(配方反向索引) | 被引用材料种数 `idx.size` **60 → 64**(746 / 747 / 752 / 753 从此被配方引用;断言没删、阈值没放宽) |
+| `docs/HANDOVER.md §九 sha256 表` | `README.md` / `docs/CHANGE_REQUESTS.md` 两行按 LF 归一重算 |
+
+旧值都保留在各处注释里作溯源,没有抹掉「为什么」。
+
+### 4. 玩家可见的行为变化
+
+- 5 件产物各多一个材料需求;752 / 753 来自击杀(`mob_chocobo` / `mob_squirrel`),746 / 747 来自牧场日结。
+- 619、730 修前后都在炼金炉可达集合内(件数变 4,键集仍唯一),但它们的**旧**输入组合(`{156:2,161:1}`、`{117:1,157:2}`)在炉子里**不再**出这两件,玩家要多投 1 件新原料。这是并入原料的必然后果,`WS-FND-678` 钉着。
+- 613、717 修前修后都因件数超过 4 而够不着炉子;733 含梦境露水 130,炉子拒收,不变。
+- 存档里已有的 613 / 619 / 717 / 730 / 733 实物不受影响,受影响的只是「以后怎么做出它们」。
+
+### 5. 不变量
+
+配方条数 267、最长链 4 层、无环、炉子可达 142 件(集合逐位相同)、撞车 18 组 41 件、居民可做的 18 件、505 闸口径,都与修前相同;依赖边 493 → 498。
+
+### 6. 验证(本地,读数来自本轮实际运行)
+
+- 新增判据 `WS-FND-675`(原料皆有用途)/ `676`(图形态)/ `677`(其余 325 行逐字不变)/ `678`(炉子可达集合不变、旧组合不再命中)/ `679`(5 条新配方逐键逐量与真实来源),用例数 4 / 5 / 5 / 4 / 5。
+- **判据有牙**:把 `shared/constants/items.ts` 临时换回 HEAD 版,五个套件全红(2/4、4/5、3/5、2/4、3/5 通过,rc=1);还原后 SHA-256 与改动版一致,五个套件全绿(4/4、5/5、5/5、4/4、5/5)。车道另自报 35 个变异全被抓、0 存活,我没重跑那批变异。
+- 牵动面回归 80 行(WS-06、WS-09、WS-FND-01 / 06 / 79 / 84 / 90 / 133 / 143 / 244 / 546、675 ~ 679 等):只有 `WS-FND-112` 是 13/14,基线拷贝上同样 13/14(既有欠账,非本批引入)。
+- tsc 错误数 257,与基线 diff 0 行;`\r` 为 0。
+
+### 7. 刻意**没做**的事
+
+- **没跑** `node scripts/verify.ts --all` 与 `data-conformance`(仓外手册不在本机);牧场日结、击杀掉落的真实入包也没跑,只核了配方与掉落表的数据层。
+- 8 件无生产者物品(218、225、531、625 ~ 629)、505 闸口径、18 组撞车、523 的 `163:0`、165 / 504 / 605 / 730 / 733 名实不符:不进本批,处理建议在草案与 `GAME-VISION` G76。
+- 没改 `craft.ts`、没动 `ItemDef`、没碰 `.pi/`。
+
+### 8. 回滚
+
+把 §1 表里「新配方」改回「原配方」(5 行),`node scripts/content-lock.ts --update`,把 §3 里被改过的期望还原。只动了 5 行数据、没有结构变更,不涉及存档迁移。
+
+### 9. 关联
+
+- 前置:CR-30(指纹 v1 → v2,整字段投影)· CR-17(订正了它「recipe 不入哈希」的过期口径)
+- 草案:`docs/CR-DRAFT-RECIPES.md` · 判据:`tests/WS-FND-675` ~ `679`
+- `shared/constants/items.ts` · `server/src/content/registry.ts`(`FINGERPRINT_EXCLUDED`)· `scripts/content-lock.ts`

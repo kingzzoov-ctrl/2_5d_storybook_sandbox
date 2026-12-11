@@ -25,7 +25,7 @@
  * | 3 | 既有 Boss 的原有战利品**一个不丢、一位不挪**(逐 Boss 与 CR-28 前快照比);新增只允许是 748~754,总数 = 4 | 假表删掉 703 ⇒ 红;把 748 插到队首 ⇒ 红 |
  * | 4 | 归属与手册逐条一致(748→河狸 / 754·749→姜饼巨魔 / 750→克洛诺斯 / 751→golem / 752→chocobo / 753→squirrel);`lootAbstract` 的手册原文保留 | 假表把 748 挪到克洛诺斯 / 把 751 挂到松鼠 / 把 751 又塞回 Boss loot ⇒ 报「挂错」 |
  * | 5 | 生产路径真发:Boss 侧 4 件的 `rollPersonalLoot` 光球都含该件;mob 侧 3 件在 `drops` 里且**不是首项**(`taming.ts` 的驯服回赠取 `drops` 第一项,新件不得顶掉特色产出) | 被标 `lootDeviations` 的 `437` / `440` 仍被过滤;mob 掉落引用闭合(`auditContent`) |
- * | 6 | 指纹与基线同步:`bosses = cf4bd9dc`、`overall = 0f7f3e7c`、`mobs = cfef5613`(CR-30 起整字段投影,mob 的 `drops` 也进 mobs 分区哈希),且与 `content.baseline.json` 一致 | 断言 `bosses ∉ {1fb56d39, 8f50dc95, e6bd03cc}`(否则「什么都没改也能过」) |
+ * | 6 | 指纹与基线同步:`bosses = cf4bd9dc`、`overall = 2d16a2d6`(2026-12-10 recfix 后由 0f7f3e7c 更新)、`mobs = cfef5613`(CR-30 起整字段投影,mob 的 `drops` 也进 mobs 分区哈希),且与 `content.baseline.json` 一致 | 断言 `bosses ∉ {1fb56d39, 8f50dc95, e6bd03cc}`(否则「什么都没改也能过」) |
  *
  * ## 期望值来源
  *
@@ -535,7 +535,7 @@ test('FND84-5 生产路径:4 件由 Boss 光球真发、3 件落在 mob drops(�
 
 /* ═════════════════ 6. 指纹与基线同步 ═════════════════ */
 
-test('FND84-6 指纹/基线同步:bosses = cf4bd9dc、overall = 0f7f3e7c(负对照:不许等于 CR-29 旧值)', () => {
+test('FND84-6 指纹/基线同步:bosses = cf4bd9dc、overall = 2d16a2d6(负对照:不许等于 CR-29 旧值;overall 2026-12-10 recfix 后由 0f7f3e7c 更新)', () => {
   const f = contentFingerprints();
   const raw = JSON.parse(readFileSync(join(ROOT, 'server/src/content/content.baseline.json'), 'utf8')) as {
     fingerprints: Record<string, unknown>;
@@ -543,7 +543,7 @@ test('FND84-6 指纹/基线同步:bosses = cf4bd9dc、overall = 0f7f3e7c(负对�
   eq(raw.fingerprints.bosses, f.bosses, '基线 bosses 分区必须与当前内容同步(node scripts/content-lock.ts --update)');
   eq(raw.fingerprints.overall, f.overall, '基线的 overall 分区同理');
   eq(f.bosses, 'cf4bd9dc', '★ CR-30(v2 整字段投影)之后 bosses 分区的字面值');
-  eq(f.overall, '0f7f3e7c', '★ CR-33(755 入表 + 怪掉落挂币)之后 overall 的字面值');
+  eq(f.overall, '2d16a2d6', '★ CR-33(755 入表 + 怪掉落挂币)之后 overall 的字面值(2026-12-10 recfix 把 746 / 747 / 752 / 753 并入现有配方后由 0f7f3e7c 更新,依据见 docs/CR-DRAFT-RECIPES.md)');
 
   /* CR-30 起投影改成**整字段**:mob 记录里连 `drops` 一起进 mobs 分区哈希
      (`server/src/content/registry.ts` 的 `contentFingerprints`)⇒ mobs 的分区值也从
