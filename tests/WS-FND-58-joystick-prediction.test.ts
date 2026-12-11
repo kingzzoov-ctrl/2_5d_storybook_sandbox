@@ -278,10 +278,18 @@ test('FND58-8 服务端**每连接**记账;冻结层**已解锁**(包头带 `ack
 
 test('FND58-9 `?server=off` 不发包;`main.ts` 真把摇杆接进了预测链(代码态)', () => {
   const main = readCode('client/src/main.ts');
-  /* 1 关闭联机的**唯一**开关:显式 off ⇒ null;没有这行,截图自检会被重连噪音淹掉。 */
-  ok(/q === 'off' \? null : q/.test(main), '`?server=off` 必须映射成 null(不建会话)');
-  /* 2 上行被 `session !== null` 闸住 —— 且**只有这一处**上行发送。 */
-  ok(/if \(session !== null\) \{\s*session\.sendMove\(/.test(main), 'sendMove 必须在 session !== null 里');
+  /* 1 关闭联机的**唯一**开关:显式 off ⇒ null;没有这行,截图自检会被重连噪音淹掉。
+   *   (2026-12-11 订正:w82 的 `1af9e0f` 把非 off 分支从 `q` 改成 `withUserId(q, userId)`,
+   *    本断言的正则停在改前的写法上而红;现在钉的是**现行**写法,约束只增不减:
+   *    仍要求 off ⇒ null,并额外要求非 off 分支必须带身份。) */
+  ok(/q === 'off' \? null : withUserId\(q, userId\)/.test(main), '`?server=off` 必须映射成 null(不建会话),非 off 分支必须带 userId');
+  /* 2 上行被 `session !== null` 闸住 —— 且**只有这一处**上行发送。
+   *   (2026-12-11 订正:WS-FND-334 给这道闸加了 `!frozen && seeded`(首个权威帧合入之前不发包,
+   *    否则服务端新刚体在出生点会被判 `AC:TELEPORT`),本断言的正则停在改前的写法上而红;
+   *    现在钉的是**现行**写法,约束只增不减:仍要求在 `session !== null` 里,并额外要求
+   *    `!frozen && seeded` 两道守卫都在。) */
+  ok(/if \(session !== null && !frozen && seeded\) \{\s*session\.sendMove\(/.test(main),
+    'sendMove 必须在 session !== null && !frozen && seeded 里');
   eq((main.match(/session\.sendMove\(/g) ?? []).length, 1, '上行发送点必须唯一(两处就会两倍速率)');
 
   /* 3 摇杆真的接进了同一条链:指针 → AnalogStick → mergeCmd → predictor.step */
