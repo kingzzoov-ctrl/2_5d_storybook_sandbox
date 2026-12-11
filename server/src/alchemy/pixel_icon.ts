@@ -482,6 +482,13 @@ export interface IconBuildResult {
 /**
  * 校验 + 光栅化 + 打包。矩阵不合法时**自动回退到该剪影的规范美术**,
  * 并把问题保留在返回值里供上层记日志 —— 玩家永远看不到「空气立牌」。
+ *
+ * 入参来自已入库的配方缓存行(JSON,可能来自旧版本或被写脏),所以三个入参都不能信:
+ *   · 剪影不是九个枚举值之一(含 undefined / 原型链键名):回退 `GIZMO`,与降级器 `FALLBACK_RULE` 同口径;
+ *     返回值里的 `silhouette` 报的是**实际使用**的剪影;
+ *   · 样式缺失或不是对象:三色全用默认值(单个颜色字段非法本来就由 `normalizeHexColor` 兜底);
+ *   · 矩阵不合法:回退到(归一后)剪影的规范美术。
+ * 矩阵合法时一律用矩阵本身,不因为剪影或样式有问题就丢掉玩家的图。
  */
 export function buildIcon(
   matrix: readonly string[] | undefined,
@@ -489,12 +496,20 @@ export function buildIcon(
   style: VisualStyle | (Pick<VisualStyle, 'primary_color_hex' | 'secondary_color_hex' | 'outline_color_hex'> & { pixel_icon_16x16?: string[] }),
   keySource = '',
 ): IconBuildResult {
+  /* 用 hasOwn 而不是 in / 直接取值:`'constructor'`、`'__proto__'` 在原型链上取得到东西,会骗过存在性判断 */
+  const usedSilhouette: BaseSilhouette = typeof silhouette === 'string' && Object.hasOwn(SILHOUETTE_ART, silhouette)
+    ? silhouette
+    : BaseSilhouette.GIZMO;
+  const safeStyle = (style !== null && typeof style === 'object' ? style : {}) as Pick<
+    VisualStyle,
+    'primary_color_hex' | 'secondary_color_hex' | 'outline_color_hex'
+  >;
   const check = validatePixelMatrix(matrix);
-  const art = check.ok && matrix ? matrix : SILHOUETTE_ART[silhouette];
-  const palette = paletteFrom(style);
+  const art = check.ok && matrix ? matrix : SILHOUETTE_ART[usedSilhouette];
+  const palette = paletteFrom(safeStyle);
   const raster = rasterizePixelIcon(art, palette);
-  const payload = buildCanvasTexturePayload(raster, style, keySource);
-  return { check, raster, payload, silhouette };
+  const payload = buildCanvasTexturePayload(raster, safeStyle, keySource);
+  return { check, raster, payload, silhouette: usedSilhouette };
 }
 
 /** 取剪影的规范美术(深拷贝,防外部改写常量)。 */

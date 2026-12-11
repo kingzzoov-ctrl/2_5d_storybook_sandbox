@@ -39,11 +39,11 @@ node scripts/coverage-matrix.ts --write    # 重写 §1/§2/§3 三块(保留人
 
 <!-- GEN:STATS:BEGIN -->
 total = 3034
-behavior = 1781
+behavior = 1784
 symbol-only = 27
-none = 1226
+none = 1223
 none-prodref-positive = 307
-none-prodref-zero = 919
+none-prodref-zero = 916
 src-files = 147
 <!-- GEN:STATS:END -->
 
@@ -463,8 +463,8 @@ server/src/alchemy/index.ts | t | none | AlchemyService AlchemyServiceOptions Fo
 server/src/alchemy/materials.ts | v | behavior | materialInfoOf materialInfosOf materialNameOf memoResolver
 server/src/alchemy/materials.ts | t | none | MaterialInfo MaterialResolver
 server/src/alchemy/oddity.ts | v | behavior | MAX_ODDITY_CHAIN_DEPTH ODDITY_TAG createOddityResolver oddityIdIndex
-server/src/alchemy/pixel_icon.ts | v | behavior | ICON_BYTES ICON_SIZE MIN_INK_PIXELS SILHOUETTE_ART buildCanvasTexturePayload buildIcon canonicalArt describePixelProblems matrixFromRgba paletteFrom pixelAt rasterizePixelIcon selfCheckArt validatePixelMatrix
-server/src/alchemy/pixel_icon.ts | v | none | DEFAULT_OUTLINE DEFAULT_PRIMARY DEFAULT_SECONDARY HIGHLIGHT_WHITE_LERP PALETTE_CHAR PALETTE_KEYS PALETTE_MEANING TEXTURE_PIXEL_RATIO normalizeHexColor parseHexColor
+server/src/alchemy/pixel_icon.ts | v | behavior | DEFAULT_OUTLINE DEFAULT_PRIMARY DEFAULT_SECONDARY ICON_BYTES ICON_SIZE MIN_INK_PIXELS SILHOUETTE_ART buildCanvasTexturePayload buildIcon canonicalArt describePixelProblems matrixFromRgba paletteFrom pixelAt rasterizePixelIcon selfCheckArt validatePixelMatrix
+server/src/alchemy/pixel_icon.ts | v | none | HIGHLIGHT_WHITE_LERP PALETTE_CHAR PALETTE_KEYS PALETTE_MEANING TEXTURE_PIXEL_RATIO normalizeHexColor parseHexColor
 server/src/alchemy/pixel_icon.ts | t | none | CanvasTexturePayload IconBuildResult PaletteChar PixelMatrixCheck PixelMatrixProblem RasterResult Rgba
 server/src/alchemy/prompt.ts | v | behavior | ALCHEMY_JSON_SCHEMA CATEGORY_MECHANIC_ALLOWED COUNTER_EXAMPLES FEW_SHOTS MAX_ITEM_NAME_LEN MAX_RETRY SYSTEM_PROMPT buildUserPrompt correctMechanic defaultMechanicFor extractJsonObject isMechanicAllowed issueMessages selfCheckFewShots validateAlchemyOutput
 server/src/alchemy/prompt.ts | v | none | ICON_MAX_INK_PIXELS ICON_MIN_COLOR_DISTANCE ICON_MIN_MAIN_BLOB_SHARE ICON_MIN_PALETTE_KEYS MAX_LORE_LEN MIN_ITEM_NAME_LEN MIN_LORE_LEN SCHEMA_INVARIANTS buildCounterExampleMessages buildFewShotMessages checkIconVisible describeMaterials
