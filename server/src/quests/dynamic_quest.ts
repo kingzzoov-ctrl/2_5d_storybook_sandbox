@@ -220,11 +220,28 @@ export function questIdPrefix(roomId: string): string {
  * 序号口径:本房间行里 `questId` 以前缀开头、尾巴是纯十进制且在安全整数内的**数值**最大值 + 1。
  * 这个最大值由存储层的 `dynamicQuestStats` 聚合算出(口径与旧的「`listQuests(roomId)` 全读后现算」逐位相同,
  * 207 / 654 钉着),不再把全部历史行读进 JS:`quests` 只增不减,全读随历史线性变慢。
+ *
+ * ★ WS-FND-697 / D3(用户 2026-12-12 裁决):持久计数万一偏低(例如手改库、迁移回滚后重放),算出来的 id 会撞上
+ * 一条历史任务,`upsertQuest` 是整行覆盖 ⇒ 历史任务被静默吃掉。所以算出 id 后再做一次主键存在性核对,
+ * 已存在就回到旧的全扫重算(`listQuests(roomId)` 现算最大序号 + 1)。正常路径只多一次主键查找;
+ * 全扫只在撞号时发生,不会让读路径重新随行数线性。
+ * 全扫的序号解析在本文件里写一份,不去 import `db/quest_counters.ts` 的 `parseQuestSeq`:`quests` 目录不引用 `db`
+ * (模块边界,`WS-FND-244` 钉着);两份的口径(前缀开头 + 纯十进制尾巴 + 安全整数)必须一致,由 697 对拍。
  */
 export function nextQuestId(store: LivingWorldStore, roomId: string): string {
   const prefix = questIdPrefix(roomId);
   const { maxSeq } = store.dynamicQuestStats(roomId, prefix);
-  return `${prefix}${String(maxSeq + 1).padStart(QUEST_SEQ_WIDTH, '0')}`;
+  const candidate = `${prefix}${String(maxSeq + 1).padStart(QUEST_SEQ_WIDTH, '0')}`;
+  if (store.getQuest(candidate) === null) return candidate;
+  let scanned = 0;
+  for (const q of store.listQuests(roomId)) {
+    if (!q.questId.startsWith(prefix)) continue;
+    const tail = q.questId.slice(prefix.length);
+    if (!/^[0-9]+$/.test(tail)) continue;
+    const n = Number(tail);
+    if (Number.isSafeInteger(n) && n > scanned) scanned = n;
+  }
+  return `${prefix}${String(scanned + 1).padStart(QUEST_SEQ_WIDTH, '0')}`;
 }
 
 /** 托管全额退回发布者库存、删托管、把任务关成终态。托管不存在返回 false(孤儿任务)。 */
