@@ -93,7 +93,12 @@ test('FND647-1 `RoomState` 仍只有五个字段、`RoomMetaState` 仍只有六�
 
 test('FND647-2 boot.ts 的 `rushAuthorityInput()` 恰一处;键 = 三条件 id(同序),值全是 null', () => {
   const block = codeLines(slice(boot, 'const rushAuthorityInput = (): RushReadinessInput => ({', '});'));
-  const entries = [...block.matchAll(/^\s*(\w+):\s*([^,\n]+),?\s*$/gm)].map((m) => [m[1]!, m[2]!.trim()] as const);
+  /* 键提取同时收 `k: v` 与简写 `k,`(简写没有值,用 `<简写>` 占位)⇒ 往 `rushAuthorityInput()` 里
+     塞一个简写键会让下面逐字的 eq 变红,而不是被「只认 k:」的正则悄悄漏掉。 */
+  const entries = [
+    ...[...block.matchAll(/^\s*(\w+):\s*([^,\n]+),?\s*$/gm)].map((m) => [m[1]!, m[2]!.trim()] as const),
+    ...[...block.matchAll(/^\s*(\w+)\s*,\s*$/gm)].map((m) => [m[1]!, '<简写>'] as const),
+  ];
   eq(entries, [['canteen', 'null'], ['stations', 'null'], ['actorAtStation', 'null']], '三项键值逐字:全部是 null(= 未知)');
   eq(entries.map((e) => e[0]), RUSH_START_CONDITIONS.map((c) => c.id), '键与条件表的 id 同序同名(不会喂错位)');
 

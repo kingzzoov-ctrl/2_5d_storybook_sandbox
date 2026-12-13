@@ -123,11 +123,17 @@ function sessionOptionNames(): Set<string> {
   return names;
 }
 
-/** `main.ts` 里 `createSession` 实参的键名(6 空格缩进那一层)。 */
+/**
+ * `main.ts` 里 `createSession` 实参的键名(6 空格缩进那一层)。
+ *
+ * ★ 既收 `key: value`,也收简写 `key,`(`main.ts` 里的 `url,` 就是简写)。
+ *   只认带冒号的写法时,简写键整个落在「选项名对得上 SessionOptions」这条检查之外 ——
+ *   `url` 改名成不存在的字段,这里也看不见。形态审计(检测器 A)就是因此报的。
+ */
 function sessionCallKeys(): string[] {
   const block = sessionCallOf(mainCode);
   const keys: string[] = [];
-  for (const m of block.matchAll(/^ {6}(\w+):/gm)) keys.push(m[1]!);
+  for (const m of block.matchAll(/^ {6}(\w+)(?::|,[ \t]*$)/gm)) keys.push(m[1]!);
   return keys;
 }
 

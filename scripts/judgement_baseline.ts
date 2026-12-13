@@ -418,6 +418,63 @@ export const JUDGEMENT_BASELINE: readonly BaselineEntry[] = [
       + '⇒ 唯一的例外是 `expect` 为空数组(`every` 恒真),实测本仓 `expect: []` **0 处**。'
       + '2026-11-13 用实跑确认,非缺陷。',
   },
+  {
+    detector: 'C',
+    file: 'tests/WS-FND-501-progress-regress-wiring.test.ts',
+    needle: "ok(!/\\bimport\\b/.test(code)",
+    verdict: '假阳性',
+    reason:
+      '2026-12-13 逐条核过:该处的 `code` 是上一行 `const code = strip(readRepo(f))` 得来的,'
+      + '`strip` 是本文件第 27 行定义的去注释函数,所以判的是**去注释后**的源码,'
+      + '注释里出现 import 字样不会被算进去。检测器只看见 `.test(code)`,没追到 `code` 的来源。',
+  },
+  {
+    detector: 'D',
+    file: 'tests/WS-FND-271-bounty-wire.test.ts',
+    needle: "const unions = [...port.matchAll(",
+    verdict: '已定性无害',
+    reason:
+      '2026-12-13 核过:这里读的是 `src(server/src/npc/bounty_port.ts)` 的**未剥注释**原文,'
+      + '取两个拒绝码联合类型里带引号的大写词。当前这两个联合类型的原文里没有 `//` 也没有 `/*`,'
+      + '所以注释夹带大写词的风险**现在不成立**;且紧随其后有 `eq(unions.length, 2, ...)` 钉住联合类型个数。'
+      + '⚠️ 这是「当前源码恰好没有」,不是结构性保证:若将来有人在联合类型里加行内注释并带引号大写词,'
+      + '会多收拒绝码。真遇到就把 `port` 先过一遍去注释再取。',
+  },
+  {
+    detector: 'D',
+    file: 'tests/WS-FND-370-story-quest-data.test.ts',
+    needle: "(code.match(/^export\\b/gm)",
+    verdict: '假阳性',
+    reason:
+      '2026-12-13 核过:该处的 `code` 在 `badSource` 里先用内联 `replace` 剥过注释才计数,'
+      + '所以「导出恰好一个」数的是去注释后的 `export`。'
+      + '且该套件有自证:真源码过 `badSource`、坏源码必须被报(见 `badSource(src)` 与 `坏源码必须被报` 两处断言)。'
+      + '检测器没认出这种内联 `replace` 写法。',
+  },
+  {
+    detector: 'D',
+    file: 'tests/WS-FND-640-panel-hit-page-slots.test.ts',
+    needle: "[...code.matchAll(/import\\s+(type\\s+)?",
+    verdict: '已定性无害',
+    reason:
+      '2026-12-13 核过:`imports(code)` 在本文件只有 `imports(CODE)` 两处调用(第 67 / 72 行),'
+      + '`CODE` 是第 51 行 `strip(raw(panel_hit.ts))`,已去注释。该正则只认花括号具名 import,'
+      + '不认裸 import / 命名空间 import / 动态 import,但第 66-68 行另数了 `INVENTORY_PAGE_SLOTS` 在全文的出现次数,'
+      + '减去 import 里的次数后断言恰为 1,动态 import 带着这个名字出现会让这条变红。'
+      + '⇒ 有独立的计数断言兜底,判定无害。',
+  },
+  {
+    detector: 'F',
+    file: 'tests/WS-FND-399-e2e-story-marks.test.ts',
+    needle: "const proc = spawn(process.execPath",
+    verdict: '假阳性',
+    reason:
+      "2026-12-13 核过:子进程退出码**被读也被断言**。`proc.on('exit')` 把退出码记下(第 221 行附近),"
+      + "`exited()` 返回它,`killChild` 里 `const code = await c.exited()` 再 `return code`,"
+      + "调用方 `const code = await killChild(s1)` 后断言 `eq(code, 0, '服务端进程干净退出')`。"
+      + '检测器只在 spawn 之后 20 行内找 status / error / signal / killed,'
+      + '这套件用事件回调加 Promise 把退出码送到了更远处,不是静默假绿。',
+  },
 ];
 
 /**
