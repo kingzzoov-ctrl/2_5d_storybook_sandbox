@@ -33,6 +33,17 @@ const ENTRY = 'client/src/ui/panel_hit.ts';
 const LAYOUT = 'client/src/ui/panel_layout.ts';
 const ANCHOR = 'export const INVENTORY_PAGE_SLOTS = SLOTS_PER_PAGE;';
 
+/**
+ * 探针子进程用的 Node:必须能原生擦除类型(`--experimental-strip-types`)。
+ * 整轮 `verify --all` 跑在 Node 22 上(better-sqlite3 只有 22 能加载),而 Debian 的 `/usr/bin/node` 22.22.1 没编进 TS 支持
+ * (`process.features.typescript === false`),子进程一起就崩,于是「对照」那条断言红(2026-12-12 第五、六轮读数)。
+ * 所以:当前进程自己能擦类型就用自己;否则退到 Node 24 的固定安装位。两个都不行时仍用 `process.execPath`,
+ * 让子进程的真实报错原样进断言消息 —— 这里**没有**「没找到就跳过」的分支,断言一条没动。
+ */
+const FALLBACK_TS_NODE = '/opt/node24/bin/node';
+const SELF_STRIPS_TYPES = Boolean((process.features as unknown as { typescript?: unknown }).typescript);
+const PROBE_NODE = SELF_STRIPS_TYPES || !existsSync(FALLBACK_TS_NODE) ? process.execPath : FALLBACK_TS_NODE;
+
 /** 入口的相对 import 闭包(只跟 `./`、`../` 开头的说明符;不存在的跳过,真缺文件时子进程会自己报错) */
 function closureOf(entryRel: string): string[] {
   const seen = new Set<string>();
@@ -88,7 +99,7 @@ function runCopy(files: string[], pageSlots: number | null): Run {
       writeFileSync(p, text.replace(ANCHOR, `export const INVENTORY_PAGE_SLOTS = ${pageSlots};`));
     }
     writeFileSync(join(dir, 'probe.ts'), PROBE);
-    const r = spawnSync(process.execPath, ['--experimental-strip-types', 'probe.ts'], {
+    const r = spawnSync(PROBE_NODE, ['--experimental-strip-types', 'probe.ts'], {
       cwd: dir,
       encoding: 'utf8',
       timeout: 60_000,
