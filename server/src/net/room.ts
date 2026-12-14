@@ -5233,6 +5233,10 @@ export class RoomRuntime {
       if (hit !== undefined && hit.key === key && nowMs - hit.atMs < RoomRuntime.ODDITY_NAMES_TTL_MS) {
         names = { ...hit.names };
       } else {
+        /* ⚠ 依赖说明(CR-38 小事 3,2026-12-14 用户裁 B):`itemNameOf` / `itemNamesOf` 不在 `AlchemyForgePort` 里,
+           这里和 `net/actions/use_alchemy_furnace.ts` 的取名那段都是靠**转型**读它们 ⇒ 编译器不检查这两个名字。
+           宿主侧改名或删掉它们时 tsc 不会报,这里只会取不到读口、奇物名字不再补发;
+           改名要同时改两处(grep `itemNameOf` / `itemNamesOf`),并跑 WS-FND-253 / 275 等行为套件。 */
         const namer = this.worldSaveHost?.alchemyForgePort?.() as {
           itemNameOf?: (itemId: number) => string | undefined;
           itemNamesOf?: (itemIds: readonly number[]) => Map<number, string>;

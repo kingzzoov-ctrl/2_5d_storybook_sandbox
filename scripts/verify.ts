@@ -5536,11 +5536,18 @@ function checkJudgementAudit(): void {
      ⚠️ 为什么必须分开报:两者的**处置动作不同**——
        ① 去修代码;② 去判断"这是不是层间有意传递",是则登记 baseline。 */
   const wm = out.match(/✗\s*([A-Z]):候选\s*(\d+)\s*条\s*\*{0,2}超过水位\s*(\d+)/);
+  /* ★ 2026-12-14(CR-36 D4 / CR-38 小事 1,用户已裁「做」):下面两条红**同轮都报**,不再互相遮挡。
+     旧写法是 `added > 0` 分支先 `return`,于是只要还有未登记新增,水位红就永远印不出来:
+     整轮 `verify --all` 的 6 份日志里「判据形态审计发现未登记」都是 7 行、「超过水位」都是 0 行,
+     而同一时刻审计自己印的是 `G:候选 159 条 超过水位 97`(遮蔽是已发生的事实,不是推测)。
+     处置动作本来就不同(见上面「为什么必须分开报」),所以两条各自 fail、最后统一 return,
+     **不放宽任何阈值**:两条红的触发条件一字没动,只是不再因为前一条红而看不见后一条。 */
+  let reported = false;
   if (added > 0) {
     const lines = out.split('\n').filter((l) => /^\s*\[新增\]/.test(l)).slice(0, 8);
     for (const l of lines) fail(`判据形态审计发现**未登记**的命中${l.slice(0, 150)}`);
     if (lines.length === 0) fail(`判据形态审计报新增 ${added} 处,但未列出位置`);
-    return;
+    reported = true;
   }
   if (wm !== null) {
     fail(
@@ -5550,8 +5557,9 @@ function checkJudgementAudit(): void {
         + `(如请求/响应对);若是,登记进 \`scripts/judgement_baseline.ts\`(每条必填 reason);`
         + `若否,那是**真缺陷**。`,
     );
-    return;
+    reported = true;
   }
+  if (reported) return;
   if (spawnStatus !== 0) {
     /* 走到这里:既无未登记新增、也无水位超限,却非零退出 ⇒ 这才是真的不一致。 */
     fail(`判据形态审计 exit=${String(spawnStatus)} 但既无未登记新增、也无水位超限 ⇒ 退回码与判据不一致`);

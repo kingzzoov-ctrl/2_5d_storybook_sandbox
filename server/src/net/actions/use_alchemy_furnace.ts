@@ -738,7 +738,11 @@ function submitForge(ctx: ActionContext, host: WorldSaveHost, port: AlchemyForge
   if (stock === null) return missingItemReadPort(ctx);
   const offered = countOf(ids);
   /* 端口的取名读口是可选成员(`AlchemyForgePort` 在 types.ts,不在本车道;WS-FND-253):
-     有 ⇒ 缺料提示能说出奇物真名;没有(老宿主 / 手搓桩)⇒ 与修前逐位相同。 */
+     有 ⇒ 缺料提示能说出奇物真名;没有(老宿主 / 手搓桩)⇒ 与修前逐位相同。
+     ⚠ 依赖说明(CR-38 小事 3,2026-12-14 用户裁 B):`itemNameOf` / `itemNamesOf` 不在 `AlchemyForgePort` 里,
+     这里和 `net/room.ts` 的取名那段都是靠**转型**读它 ⇒ 编译器不检查这个名字。
+     宿主侧改名或删掉它时 tsc 不会报,这里只会取不到读口、按「没有取名读口」走;
+     改名要同时改两处(grep `itemNameOf` / `itemNamesOf`),并跑 WS-FND-253 等行为套件。 */
   const namer = port as { itemNameOf?: (itemId: number) => string | undefined };
   const lack = shortageOf(stock, offered, (id) => namer.itemNameOf?.(id));
   if (lack !== null) return { ok: false, kind: 'INVALID', reason: `材料不足:${lack}` };

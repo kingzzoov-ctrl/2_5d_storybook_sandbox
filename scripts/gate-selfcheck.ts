@@ -1407,6 +1407,111 @@ let passed = 0;
   dropLab(labRoot);
 }
 
+/* ── T36:「未登记新增」红与「水位超限」红必须在**同一轮**都报出来(CR-36 D4 / CR-38 小事 1)──
+ *
+ * ## 为什么要守它
+ * 2026-12-14 之前 `judgement_audit.ts` 收尾是互斥链:水位超限先打印,
+ * 「未登记新增」的逐条处置就被吞掉(`verify.ts` 的方向相反,`added > 0` 先 `return`,水位红被吞)。
+ * 两条红互相遮挡 ⇒ 修掉其一之后另一条才冒出来,每次都像一条「新红」。
+ * 改后两条在同一轮都打印。本用例在临时副本里**同时**制造两条红,断言两条都在输出里。
+ *
+ * ## 实测依据(仓外变异检验,2026-12-14)
+ * 改后:探针 + 水位 158 ⇒ 输出同时有 `[新增]`、`超过水位`、`逐条处置`;
+ * 换回改前的 `judgement_audit.ts`:输出只剩水位那条尾行,缺「逐条处置」。
+ * 所以断言钉在「三样同轮出现」上 —— 换回改前的收尾它会变红。
+ *
+ * ## 本用例**没有**覆盖的
+ * 只跑 `judgement_audit.ts`,不跑整条 `verify`。`verify.ts` 里 `added > 0` 不再先 `return`
+ * 那一处**没有**自检保护,改回去这里不会红。
+ *
+ * ## 水位降到 0 而不是 N-1
+ * 水位将来若出现空位(总数 < 水位),N-1 就压不红;0 不依赖当前总数。 */
+{
+  console.log('\n[T36 水位红与未登记新增红同轮都报]');
+  const labRoot = makeLab();
+  const labProbe = join(labRoot, 'tests', 'T36_PROBE.test.ts');
+  const labBaseline = join(labRoot, 'scripts', 'judgement_baseline.ts');
+  const WATERMARK_RE = /^(export const G_CANDIDATE_WATERMARK = )(\d+)(;)/m;
+  const runAudit = (): { exit: number; added: number; listed: boolean; out: string } => {
+    const r = spawnSync(process.execPath, ['scripts/judgement_audit.ts', '--baseline'], {
+      cwd: labRoot, encoding: 'utf8', timeout: 180_000,
+    });
+    const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+    const m = out.match(/其中\s*\*{0,2}新增\s*(\d+)\s*\*{0,2}\s*处/);
+    return { exit: r.status ?? -1, added: m === null ? -1 : Number(m[1]), listed: /\[新增\]/.test(out), out };
+  };
+  try {
+    const before = runAudit();
+    const beforeClean = before.added === 0 && !/超过水位/.test(before.out);
+    console.log(`  注入前:exit=${before.exit} 新增=${before.added < 0 ? '**解析不到**' : String(before.added)} 超过水位=${/超过水位/.test(before.out) ? '有' : '无'}`);
+
+    /* 注入 1:与 T35 同形的 A 形态探针(T35 已实测它会被报成新增)。 */
+    writeFileSync(
+      labProbe,
+      [
+        '/* T36 探针 —— gate-selfcheck 在临时副本里创建,跑完即删。 */',
+        'export function keysOf(body: string): string[] {',
+        '  return [...body.matchAll(/^\\s*(\\w+):/gm)].map((m) => m[1]!);',
+        '}',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    /* 注入 2:副本里把水位降到 0;写后读回自证,防「空操作探针」假证据。 */
+    const baselineSrc = readFileSync(labBaseline, 'utf8');
+    const wm = WATERMARK_RE.exec(baselineSrc);
+    let lowered = false;
+    if (wm !== null) {
+      writeFileSync(labBaseline, baselineSrc.replace(wm[0], `${wm[1]}0${wm[3]}`), 'utf8');
+      lowered = /^export const G_CANDIDATE_WATERMARK = 0;/m.test(readFileSync(labBaseline, 'utf8'));
+    }
+    console.log(`  注入:探针=${existsSync(labProbe) ? '✓' : '✗✗'} 水位降到 0=${lowered ? '✓' : '✗✗ **没改成**'}`);
+
+    const after = runAudit();
+    const redOk = after.exit !== 0;
+    const addedOk = after.added > 0 && after.listed;
+    const waterOk = /超过水位/.test(after.out);
+    const handleOk = /逐条处置/.test(after.out);
+    console.log(`  注入后:exit=${after.exit} 新增=${after.added < 0 ? '**解析不到**' : String(after.added)} 列出位置=${after.listed ? '✓' : '✗'} 超过水位=${waterOk ? '✓' : '✗'} 逐条处置=${handleOk ? '✓' : '✗'}`);
+
+    /* ★ verify 层(2026-12-14 补):同一份注入下再跑 `verify --frozen`,两条 fail 必须**同轮**都出现。
+       ⚠️ 只钉审计层不够 —— 把 `verify.ts` 里「未登记新增」分支改回先 `return`,上面的审计层断言照样全绿
+       (T36 变异实测:把副本里的 verify.ts 换回改前版本,T36 仍是绿的)。
+       取 `fails`(含 ✗ 的行),不取整段输出:只认真正被打成红的那两行。 */
+    const vr = await runVerifyIn(labRoot, ['--frozen']);
+    const vFails = vr.fails.join('\n');
+    const vAddedOk = /判据形态审计[^\n]*未登记/.test(vFails);
+    const vWaterOk = /判据形态审计[^\n]*超过水位/.test(vFails);
+    console.log(`  verify --frozen:exit=${vr.exit} 「未登记」红=${vAddedOk ? '✓' : '✗'} 「超过水位」红=${vWaterOk ? '✓' : '✗'}`);
+
+    if (beforeClean && lowered && redOk && addedOk && waterOk && handleOk && vAddedOk && vWaterOk) {
+      console.log('  ⇒ ✓ 有牙:注入前干净;注入后审计层与 verify 层都是「新增」与「超过水位」同轮都报,且给出逐条处置');
+      passed += 1;
+    } else if (!beforeClean) {
+      console.log('  ⇒ ✗✗ 注入前就有新增或超过水位 ⇒ 对照不成立(不是「同轮报」坏了,是基线不干净,两者要分开报)');
+      failures += 1;
+    } else if (!lowered) {
+      console.log('  ⇒ ✗✗ 水位常量没能在副本里改成 0(常量写法变了?)⇒ 注入不生效,不是判据没牙');
+      failures += 1;
+    } else {
+      console.log('  ⇒ ✗✗ 两条红没有同轮都报 —— 审计收尾又被改回互斥链,会再次出现「修一条冒一条」');
+      failures += 1;
+    }
+  } finally {
+    try { if (existsSync(labProbe)) rmSync(labProbe, { force: true }); } catch { /* 忽略 */ }
+    const restored = !existsSync(labProbe);
+    /* 自证没污染真仓库:真仓库里不该有探针,真水位也不该被改成 0。 */
+    let realBaselineOk = false;
+    try {
+      realBaselineOk = !/^export const G_CANDIDATE_WATERMARK = 0;/m.test(readFileSync(join(ROOT, 'scripts', 'judgement_baseline.ts'), 'utf8'));
+    } catch { /* 读不到按未通过算 */ }
+    const realClean = !existsSync(join(ROOT, 'tests', 'T36_PROBE.test.ts')) && realBaselineOk;
+    console.log(`  还原:临时副本探针已清=${restored ? '✓' : '✗✗'}  真仓库未被污染=${realClean ? '✓' : '✗✗ **污染了真仓库!**'}`);
+    if (!restored || !realClean) failures += 1;
+  }
+  dropLab(labRoot);
+}
+
 /* ── 基线:干净副本 ──
    若基线有红(通常是队友在飞的改动),**不中止**,而是把它当作差值基准 ——
    见 `deltaFails` 的说明。这样本脚本在多人并行时依然能给出有效结论。 */

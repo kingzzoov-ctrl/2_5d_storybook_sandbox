@@ -712,7 +712,16 @@ export function findBaseline(detector: string, where: string): BaselineEntry | u
      字段集互相包含 —— 即本文件反复记过的「层间有意传递 / 同名夹具各声明一份」,不是生产侧的两份实现。
   ⚠️ 抬水位**不是**关告警:守卫比的仍是**总命中数**,下一次再出现这类配对它照样会响 —— 先看是哪一对容器。
   ★★ **逐条明细仍是主判据**:`judgement_audit.ts` 的 `i` 行逐对打印 [共享]/[独有];只读水位 = 拿汇总数替代逐条判定。 */
-export const G_CANDIDATE_WATERMARK = 97; /*
+export const G_CANDIDATE_WATERMARK = 159; /*
+  2026-12-14(CR-36 D1,用户 12-13 已裁「水位上调到实现日实测值」):97 → 159。
+  改前读数(干净的 6029be8 上 `node scripts/judgement_audit.ts --baseline`):
+  `✗ G:候选 159 条 超过水位 97`,退出 1,已登记 39 处。
+  ⚠️ 这次上调是**承认存量**,不是**确认无害**:比 97 多出的 62 对没有逐对定性
+  (G 候选分诊 14 批的记录是按组写的,没有逐对表),所以本注释不写「全部是层间有意传递」。
+  ⚠️ 水位比的是**含已登记的总命中数**(见 `judgement_audit.ts` 的水位守卫),
+  所以逐条登记 baseline 不会让 159 下降;要让登记能压低水位得改口径,那是另一件事,
+  见 `docs/CR-DRAFT-G-WATERMARK.md` 的 D2(本次未做)。
+  ⚠️ 抬水位仍不是关告警:守卫比的是总命中数,再多一对它照样会响 —— 先看是哪一对容器。
   2026-11-19(第九轮):`node scripts/judgement_audit.ts --baseline` 实测 **75** > 水位 74
    —— ⚠️ **多出的那一条与本轮改动无关,A/B 已证明**(Q4):
    把本批新增的文件移走后再跑同一条命令,**仍是 75** ⇒ 增量不来自本次改动面,

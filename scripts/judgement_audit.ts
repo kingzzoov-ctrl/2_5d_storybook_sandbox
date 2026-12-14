@@ -1877,7 +1877,12 @@ if (USE_BASELINE && (bad || blockNew.length > 0 || watermarkBreach)) {
     console.log('\n[--baseline] ✗ 检测器自检失败或只读被破坏 ⇒ exit 1');
   } else if (watermarkBreach) {
     console.log('\n[--baseline] ✗ 候选型检测器**超过水位** ⇒ exit 1(见上方水位守卫)');
-  } else {
+  }
+  /* ★ 2026-12-14(CR-36 D4 / CR-38 小事 1,用户已裁「做」):水位红与「未登记新增」红**同轮都印**。
+     原先这里是 if / else if / else 互斥链,水位红在前、未登记在后 ⇒ 两条同时红时只看得到水位那条,
+     处置 1/2/3 与逐条清单被遮住;修掉水位后下一轮才冒出来(与 `scripts/verify.ts` 的早退顺序对称,
+     两处要一起改,不然只改一头仍是互相遮挡)。自检失败(bad)仍独占:那时命中数本身不可信。 */
+  if (!bad && blockNew.length > 0) {
     console.log(`\n[--baseline] ✗ 有 ${blockNew.length} 处**未登记**的新增命中 ⇒ exit 1`);
     console.log('  逐条处置:1 修 2 定性后登记进 scripts/judgement_baseline.ts 3 修检测器(若是假阳性)');
     for (const h of blockNew) {
@@ -1906,4 +1911,3 @@ if (USE_BASELINE) {
 } else {
   console.log('\n✓ 审计完成(未加 --strict / --baseline,命中不导致失败)');
 }
-
