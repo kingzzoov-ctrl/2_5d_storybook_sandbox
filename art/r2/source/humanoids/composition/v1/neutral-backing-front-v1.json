@@ -1,0 +1,810 @@
+{
+  "schema": "r2.neutral-backing-front.candidate@1",
+  "status": "source-art-candidate-not-engine-integrated",
+  "source": {
+    "file": "neutral-composition-source-v1.json",
+    "sha256": "615c570b7477099b7845db0587c1f2127dc09f38a510f2dfff8b311af19fc0c7",
+    "originalSvgCount": 32
+  },
+  "pinnedRig": {
+    "file": "../../v2/r2-directional-layer-manifest-v2.json",
+    "version": "r2.art.proof.directional.v2",
+    "sha256": "0fdcf90eaf24e50839fe384726372c2cf1ed0ae4361346a7401871a14ffc5457"
+  },
+  "artContract": {
+    "stages": [
+      "ADULT",
+      "CHILD"
+    ],
+    "directions": [
+      "S",
+      "E",
+      "N",
+      "W"
+    ],
+    "pose": "idle",
+    "planes": [
+      "back",
+      "front"
+    ],
+    "stack": [
+      "back",
+      "face",
+      "front"
+    ],
+    "facePlane": "reserved-unfilled",
+    "identityAssignment": false,
+    "gear": false,
+    "fallback": "none",
+    "sourceSize": {
+      "w": 128,
+      "h": 128
+    },
+    "footPx": {
+      "x": 64,
+      "y": 109
+    }
+  },
+  "page": {
+    "file": "neutral-backing-front-v1.png",
+    "w": 512,
+    "h": 512,
+    "cell": {
+      "w": 128,
+      "h": 128
+    },
+    "cols": 4,
+    "rows": 4,
+    "format": "RGBA8888",
+    "minTransparentRimPx": 4,
+    "byteLength": 60925,
+    "sha256": "2b1512cc8e7108e4212e51fb629d90374a1dd2f64ae9ef8a11c14f6c3a633aac",
+    "decodedRgbaBytes": 1048576,
+    "sampler": {
+      "mag": "nearest",
+      "min": "nearest",
+      "flipY": true,
+      "generateMipmaps": false,
+      "srgb": true,
+      "alpha": "straight"
+    }
+  },
+  "frames": [
+    {
+      "key": "r2.neutralBacking.v1.ADULT.S.back",
+      "stage": "ADULT",
+      "direction": "S",
+      "plane": "back",
+      "pose": "idle",
+      "palette": "skin-sand-a",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "body",
+          "artRef": "body-adult-01",
+          "file": "parts/body-adult-01--S.svg",
+          "anchor": "source.canvas",
+          "at": {
+            "x": 0,
+            "y": 0
+          },
+          "scale": 1
+        },
+        {
+          "role": "head",
+          "artRef": "head-oval-01",
+          "file": "parts/head-oval-01--S.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 64,
+            "y": 43
+          },
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.ADULT.S.front",
+      "stage": "ADULT",
+      "direction": "S",
+      "plane": "front",
+      "pose": "idle",
+      "palette": "skin-sand-a",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 128,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "hair",
+          "artRef": "hair-pinesweep-01",
+          "file": "parts/hair-pinesweep-01--S.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 64,
+            "y": 43
+          },
+          "scale": 1
+        },
+        {
+          "role": "outer",
+          "artRef": "outer-tide-jacket-01",
+          "file": "parts/outer-tide-jacket-01--S.svg",
+          "anchor": "wardrobe.chest",
+          "at": {
+            "x": 64,
+            "y": 53
+          },
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.ADULT.E.back",
+      "stage": "ADULT",
+      "direction": "E",
+      "plane": "back",
+      "pose": "idle",
+      "palette": "skin-sand-a",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "body",
+          "artRef": "body-adult-01",
+          "file": "parts/body-adult-01--E.svg",
+          "anchor": "source.canvas",
+          "at": {
+            "x": 0,
+            "y": 0
+          },
+          "scale": 1
+        },
+        {
+          "role": "head",
+          "artRef": "head-oval-01",
+          "file": "parts/head-oval-01--E.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 65,
+            "y": 43
+          },
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.ADULT.E.front",
+      "stage": "ADULT",
+      "direction": "E",
+      "plane": "front",
+      "pose": "idle",
+      "palette": "skin-sand-a",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 384,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "hair",
+          "artRef": "hair-pinesweep-01",
+          "file": "parts/hair-pinesweep-01--E.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 65,
+            "y": 43
+          },
+          "scale": 1
+        },
+        {
+          "role": "outer",
+          "artRef": "outer-tide-jacket-01",
+          "file": "parts/outer-tide-jacket-01--E.svg",
+          "anchor": "wardrobe.chest",
+          "at": {
+            "x": 65,
+            "y": 53
+          },
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.ADULT.N.back",
+      "stage": "ADULT",
+      "direction": "N",
+      "plane": "back",
+      "pose": "idle",
+      "palette": "skin-sand-a",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 0,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "body",
+          "artRef": "body-adult-01",
+          "file": "parts/body-adult-01--N.svg",
+          "anchor": "source.canvas",
+          "at": {
+            "x": 0,
+            "y": 0
+          },
+          "scale": 1
+        },
+        {
+          "role": "head",
+          "artRef": "head-oval-01",
+          "file": "parts/head-oval-01--N.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 64,
+            "y": 43
+          },
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.ADULT.N.front",
+      "stage": "ADULT",
+      "direction": "N",
+      "plane": "front",
+      "pose": "idle",
+      "palette": "skin-sand-a",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 128,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "hair",
+          "artRef": "hair-pinesweep-01",
+          "file": "parts/hair-pinesweep-01--N.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 64,
+            "y": 43
+          },
+          "scale": 1
+        },
+        {
+          "role": "outer",
+          "artRef": "outer-tide-jacket-01",
+          "file": "parts/outer-tide-jacket-01--N.svg",
+          "anchor": "wardrobe.chest",
+          "at": {
+            "x": 64,
+            "y": 53
+          },
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.ADULT.W.back",
+      "stage": "ADULT",
+      "direction": "W",
+      "plane": "back",
+      "pose": "idle",
+      "palette": "skin-sand-a",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 256,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "body",
+          "artRef": "body-adult-01",
+          "file": "parts/body-adult-01--W.svg",
+          "anchor": "source.canvas",
+          "at": {
+            "x": 0,
+            "y": 0
+          },
+          "scale": 1
+        },
+        {
+          "role": "head",
+          "artRef": "head-oval-01",
+          "file": "parts/head-oval-01--W.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 63,
+            "y": 43
+          },
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.ADULT.W.front",
+      "stage": "ADULT",
+      "direction": "W",
+      "plane": "front",
+      "pose": "idle",
+      "palette": "skin-sand-a",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 384,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "hair",
+          "artRef": "hair-pinesweep-01",
+          "file": "parts/hair-pinesweep-01--W.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 63,
+            "y": 43
+          },
+          "scale": 1
+        },
+        {
+          "role": "outer",
+          "artRef": "outer-tide-jacket-01",
+          "file": "parts/outer-tide-jacket-01--W.svg",
+          "anchor": "wardrobe.chest",
+          "at": {
+            "x": 63,
+            "y": 53
+          },
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.CHILD.S.back",
+      "stage": "CHILD",
+      "direction": "S",
+      "plane": "back",
+      "pose": "idle",
+      "palette": "skin-clay-b",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 0,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "body",
+          "artRef": "body-child-01",
+          "file": "parts/body-child-01--S.svg",
+          "anchor": "source.canvas",
+          "at": {
+            "x": 0,
+            "y": 0
+          },
+          "scale": 1
+        },
+        {
+          "role": "head",
+          "artRef": "head-round-01",
+          "file": "parts/head-round-01--S.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 64,
+            "y": 59
+          },
+          "scale": 0.91
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.CHILD.S.front",
+      "stage": "CHILD",
+      "direction": "S",
+      "plane": "front",
+      "pose": "idle",
+      "palette": "skin-clay-b",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 128,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "hair",
+          "artRef": "hair-sidecap-01",
+          "file": "parts/hair-sidecap-01--S.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 64,
+            "y": 59
+          },
+          "scale": 0.91
+        },
+        {
+          "role": "outer",
+          "artRef": "outer-gold-apron-01",
+          "file": "parts/outer-gold-apron-01--S.svg",
+          "anchor": "wardrobe.chest",
+          "at": {
+            "x": 64,
+            "y": 68
+          },
+          "scale": 0.78
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.CHILD.E.back",
+      "stage": "CHILD",
+      "direction": "E",
+      "plane": "back",
+      "pose": "idle",
+      "palette": "skin-clay-b",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 256,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "body",
+          "artRef": "body-child-01",
+          "file": "parts/body-child-01--E.svg",
+          "anchor": "source.canvas",
+          "at": {
+            "x": 0,
+            "y": 0
+          },
+          "scale": 1
+        },
+        {
+          "role": "head",
+          "artRef": "head-round-01",
+          "file": "parts/head-round-01--E.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 65,
+            "y": 59
+          },
+          "scale": 0.91
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.CHILD.E.front",
+      "stage": "CHILD",
+      "direction": "E",
+      "plane": "front",
+      "pose": "idle",
+      "palette": "skin-clay-b",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 384,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "hair",
+          "artRef": "hair-sidecap-01",
+          "file": "parts/hair-sidecap-01--E.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 65,
+            "y": 59
+          },
+          "scale": 0.91
+        },
+        {
+          "role": "outer",
+          "artRef": "outer-gold-apron-01",
+          "file": "parts/outer-gold-apron-01--E.svg",
+          "anchor": "wardrobe.chest",
+          "at": {
+            "x": 65,
+            "y": 68
+          },
+          "scale": 0.78
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.CHILD.N.back",
+      "stage": "CHILD",
+      "direction": "N",
+      "plane": "back",
+      "pose": "idle",
+      "palette": "skin-clay-b",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 0,
+        "y": 384,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "body",
+          "artRef": "body-child-01",
+          "file": "parts/body-child-01--N.svg",
+          "anchor": "source.canvas",
+          "at": {
+            "x": 0,
+            "y": 0
+          },
+          "scale": 1
+        },
+        {
+          "role": "head",
+          "artRef": "head-round-01",
+          "file": "parts/head-round-01--N.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 64,
+            "y": 59
+          },
+          "scale": 0.91
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.CHILD.N.front",
+      "stage": "CHILD",
+      "direction": "N",
+      "plane": "front",
+      "pose": "idle",
+      "palette": "skin-clay-b",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 128,
+        "y": 384,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "hair",
+          "artRef": "hair-sidecap-01",
+          "file": "parts/hair-sidecap-01--N.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 64,
+            "y": 59
+          },
+          "scale": 0.91
+        },
+        {
+          "role": "outer",
+          "artRef": "outer-gold-apron-01",
+          "file": "parts/outer-gold-apron-01--N.svg",
+          "anchor": "wardrobe.chest",
+          "at": {
+            "x": 64,
+            "y": 68
+          },
+          "scale": 0.78
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.CHILD.W.back",
+      "stage": "CHILD",
+      "direction": "W",
+      "plane": "back",
+      "pose": "idle",
+      "palette": "skin-clay-b",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 256,
+        "y": 384,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "body",
+          "artRef": "body-child-01",
+          "file": "parts/body-child-01--W.svg",
+          "anchor": "source.canvas",
+          "at": {
+            "x": 0,
+            "y": 0
+          },
+          "scale": 1
+        },
+        {
+          "role": "head",
+          "artRef": "head-round-01",
+          "file": "parts/head-round-01--W.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 63,
+            "y": 59
+          },
+          "scale": 0.91
+        }
+      ]
+    },
+    {
+      "key": "r2.neutralBacking.v1.CHILD.W.front",
+      "stage": "CHILD",
+      "direction": "W",
+      "plane": "front",
+      "pose": "idle",
+      "palette": "skin-clay-b",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 384,
+        "y": 384,
+        "w": 128,
+        "h": 128
+      },
+      "parts": [
+        {
+          "role": "hair",
+          "artRef": "hair-sidecap-01",
+          "file": "parts/hair-sidecap-01--W.svg",
+          "anchor": "neck",
+          "at": {
+            "x": 63,
+            "y": 59
+          },
+          "scale": 0.91
+        },
+        {
+          "role": "outer",
+          "artRef": "outer-gold-apron-01",
+          "file": "parts/outer-gold-apron-01--W.svg",
+          "anchor": "wardrobe.chest",
+          "at": {
+            "x": 63,
+            "y": 68
+          },
+          "scale": 0.78
+        }
+      ]
+    }
+  ]
+}
