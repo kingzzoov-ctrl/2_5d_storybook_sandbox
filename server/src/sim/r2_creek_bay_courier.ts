@@ -106,6 +106,17 @@ type Trip = {
   readonly requestId: string;
   phase: 'to-checkpoint' | 'to-gate' | 'received';
 };
+/** Local observed installation fact. It is neither sent to seats nor
+ * reconstructed from a historical SQLite receipt. */
+export interface R2CreekBayCourierDelivery {
+  readonly actorId: string;
+  readonly claimId: string;
+  readonly requestId: string;
+  readonly consumedCustodyRev: number;
+  readonly receiptKey: string;
+  readonly publicRev: number;
+  readonly scope: ReturnType<typeof reopenCreekBayCourier>['scope'];
+}
 type Denial =
   | 'FOREIGN_SEAT' | 'D2_ROUTE_REQUIRED' | 'D2_OUT_OF_REACH' | 'D2_ALREADY_CARRYING'
   | 'D2_NO_READY_SEAL' | 'D2_STORE_UNAVAILABLE' | 'D2_STALE_TRIP' | 'D2_WRONG_STAGE';
@@ -118,10 +129,12 @@ export function attachCreekBayCourier(
   seatOwners: readonly { readonly actorId: string; readonly seat: R2CreekBayPreviewSeat }[],
   chosenCourier: (actorId: string) => boolean,
   store: ReturnType<typeof reopenCreekBayCourier>,
+  readPublicRev?: () => number,
 ) {
   const roomSeats = new Map(seatOwners.map(({ actorId, seat }) => [seat, actorId]));
   const dbSeats = new Map(store.seats.map(({ actorId, seat }) => [actorId, seat]));
   const trips = new Map<R2CreekBayPreviewSeat, Trip>();
+  const deliveries = new Map<R2CreekBayPreviewSeat, R2CreekBayCourierDelivery>();
   const firstLeg = footprint(world.sizeCells, 'R04'), secondLeg = footprint(world.sizeCells, 'R11');
   const [width, height] = CREEK_BAY_GRAYBOX.size;
   const inMap = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height;
@@ -171,6 +184,20 @@ export function attachCreekBayCourier(
   }
 
   return {
+    readDelivery(seat: R2CreekBayPreviewSeat, publicRev: number): R2CreekBayCourierDelivery | null {
+      const actor = member(seat), fact = deliveries.get(seat);
+      if (!actor || !fact || actor.actorId !== fact.actorId || fact.publicRev !== publicRev ||
+          readPublicRev?.() !== publicRev || !chosenCourier(actor.actorId)) return null;
+      const data = ownView(actor.storeSeat);
+      // Read-only corroboration with the durable receipt that this instance
+      // actually committed. An old/replayed record cannot create a fact.
+      if (!data?.claims.some(c => c.claimId === fact.claimId && c.stage === 'consumed' &&
+          c.revision === fact.consumedCustodyRev) ||
+          !data.receipts.some(r => r.actorId === fact.actorId && r.claimId === fact.claimId &&
+          r.requestId === fact.requestId && r.consumedCustodyRev === fact.consumedCustodyRev &&
+          r.receiptKey === fact.receiptKey)) return null;
+      return fact;
+    },
     /** Read the actual post-collision body, including a partially blocked move. */
     afterMove(seat: R2CreekBayPreviewSeat) {
       const actor = member(seat), trip = trips.get(seat);
@@ -210,6 +237,7 @@ export function attachCreekBayCourier(
         if (carrier.trip.phase === 'to-checkpoint') return deny('D2_WRONG_STAGE');
         if (!atStation(carrier.position, stations[2], RECEIVE_AT)) return deny('D2_OUT_OF_REACH');
         const { claimId, requestId, custodyRev } = carrier.trip;
+        const priorPublicRev = readPublicRev?.();
         try {
           const result = store.receive(carrier.storeSeat, { scope: store.scope, requestId, claimId, expectedCustodyRev: custodyRev });
           if (result.status === 'denied') {
@@ -217,6 +245,15 @@ export function attachCreekBayCourier(
             return deny('D2_NO_READY_SEAL');
           }
           carrier.trip.phase = 'received';
+          const r = result.receipt;
+          if (result.status === 'committed' && priorPublicRev !== undefined &&
+              readPublicRev?.() === priorPublicRev && trips.get(seat) === carrier.trip &&
+              r.actorId === carrier.actorId && r.claimId === claimId && r.requestId === requestId &&
+              r.priorCustodyRev === custodyRev && r.consumedCustodyRev === custodyRev + 1) {
+            deliveries.set(seat, Object.freeze({ actorId: r.actorId, claimId, requestId,
+              consumedCustodyRev: r.consumedCustodyRev, receiptKey: r.receiptKey,
+              scope: store.scope, publicRev: priorPublicRev }));
+          }
           return result;
         } catch {
           // The connection remains caller-owned. Retrying our same key at
