@@ -1,6 +1,6 @@
 # 2.5D 绘本风·高自由度多人欢笑沙盒
 
-手机浏览器打开一个网址就能玩。四条支柱:**自由造物 × 实时欢笑互坑 × 奇幻狩猎 × AI 万物炼金** ——
+目标是用手机浏览器打开一个网址就能玩。四条支柱:**自由造物 × 实时欢笑互坑 × 奇幻狩猎 × AI 万物炼金** ——
 采集、合成、建造、改地形;同屏多人用刚体举投和整蛊玩具互相捣乱;野外有按群系常驻的怪和 Boss;
 随便丢几样东西进炼金炉,由 LLM 定性、本地算法定量,造出一件新东西。
 愿景原文是仓外的设计手册 `2_5d_cartoon_sandbox_plan.md`,工程化细化见 `docs/LEAD-PLAN.md`。
@@ -8,7 +8,20 @@
 > 这份 README 只做入口:**是什么、怎么玩、做到哪了、去哪找文档**。
 > 门禁读数(用例数 / 可达性 / 欠账构成等)是机器生成的,收在文末的附录 A,不要在别处手抄。
 
+
+## 当前进度 / 交付清单
+
+**晨曦群岛 R2 开发中，尚未开放试玩。** 当前工程快照：[65e4217](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/65e42170c7eb1632007af4bcfecd5c07b0ed99f7)（2026-12-16）。从[交付清单](docs/DELIVERY-BOARD.md)看完成项、未验收项和下一步，从[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)看玩法与内容。
+
+- **九地已完成作者设计**（[PR #24](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/24)）。晨曦镇首班、双叉溪湾水务与邮袋、果园河原磨坊、绯樱风廊校准返程已有各自的隔离工程验证（[镇 #26](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/26)、[溪湾 #29](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/29)、[河原 #28](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/28)、[风廊 #30](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/30)），还没有连成可从手机入口游玩的九地流程。
+- **溪湾两条工程证据分开。** 私有试流可签发待提交的水力证据（[PR #23](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/23)）；真实地点的邮袋交接会产出本人的 SQLite 托管收据（[PR #29](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/29)）。公共供水、任务与库存的联合提交仍待接入。
+- **构建与验收分开。** 现有客户端已通过隔离 Vite 构建；R2 模块化素材仍在入库验收。受控手机入口、完整章流程、全量发布门禁及真机体验还未签收。R2 使用新测试域和独立数据库，不依赖迁移旧测试档；开发和验收完成前不对外开放。
+
+能力真正接通、素材入库或设备验收等结果合并后，同步更新本节和[交付清单](docs/DELIVERY-BOARD.md)；分项的具体 SHA 与复验口径以清单为准。
+
 ## 怎么玩
+
+以下是现有 **v1 本地开发入口**与历史运行方式，不是已开放的 R2 地址或上线许可。请只在获准的开发环境运行；不要用这组命令开放 R2。
 
 ```bash
 npm install                                   # 只需要一次(玩与构建客户端要用到可选依赖和 vite)
@@ -25,8 +38,7 @@ node scripts/play.ts --host 0.0.0.0 --dist    # 让别的机器 / 手机连进�
 
 ## 工程进度
 
-判断有没有跑偏的**唯一尺子**是 `docs/GAME-VISION.md` §1 的七条体验验收(V1..V7:玩家屏幕上能看到什么)。
-逐项的状态、证据和差距只在那份文件里维护,这里只给一眼能看懂的概况(2026-11-29):
+**保留的 v1 历史快照（2026-11-29）。** 当时按 [七条体验验收](docs/GAME-VISION.md)记录如下。R2 现状、可复验证据和未完成项见[交付清单](docs/DELIVERY-BOARD.md)，不沿用以下达成状态。
 
 | 体验 | 一句话 | 概况 |
 | :--- | :--- | :--- |
@@ -38,7 +50,7 @@ node scripts/play.ts --host 0.0.0.0 --dist    # 让别的机器 / 手机连进�
 | V6 | 城镇与 NPC(对话 / 领任务 / 交易) | 🔧 对话与差事已通,交易未接 |
 | V7 | 玩法循环(采集 → 合成 → 建造 → 打怪 → 变强) | 🔧 状态机与 HUD 已落,采集一步在浏览器里走通,其余步与触屏入口待补 |
 
-正在推进的「活态世界扩展」(NPC 自主 AI 与繁衍、物品估值与托管任务、持久化、视觉、触屏玩法循环)按并行车道开工,车道、文件所有权与计划见 `docs/GAME-VISION.md` §5。
+当时的「活态世界扩展」(NPC 自主 AI 与繁衍、物品估值与托管任务、持久化、视觉、触屏玩法循环)按并行车道开工,历史车道、文件所有权与计划见 `docs/GAME-VISION.md` §5。
 
 ## 技术栈
 
@@ -52,7 +64,7 @@ node scripts/play.ts --host 0.0.0.0 --dist    # 让别的机器 / 手机连进�
 | 想知道 | 看 |
 | :--- | :--- |
 | 怎么玩:键位、存档、昼夜、触屏 | `PLAY.md` |
-| 做到哪了、差在哪、下一步(每轮开工前必读) | `docs/GAME-VISION.md` |
+| R2 做到哪了、差在哪、下一步 | [交付清单](docs/DELIVERY-BOARD.md)、[设计索引](docs/GAME-DESIGN-INDEX.md)、[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md) |
 | 世界长什么样:分区、地标、营地、群系 | `docs/WORLD-DESIGN.md` |
 | 工程怎么拆、里程碑、门禁口径 | `docs/LEAD-PLAN.md`、`docs/COMPLETION-CRITERIA.md` |
 | 新接手要先知道什么 | `docs/HANDOVER.md` |
