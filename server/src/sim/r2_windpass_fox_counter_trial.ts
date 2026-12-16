@@ -11,6 +11,8 @@ import {
 import { WorldSim } from './world_sim.ts';
 
 const MODE='in-process-windpass-fox-counter-trial@1';
+const PHASE_MODE='in-process-windpass-fox-phase-training@2';
+const PHASE_TRAINING_HP=160;
 const BOSS_ID='boss_fox_kitsune';
 const successCount=3;
 const counterFrames=Math.ceil(1.75/DT);
@@ -27,11 +29,16 @@ export interface WindpassFoxCounterTrialOptions {
   readonly mapVersion:typeof FOX_COURT_VERSION;
   readonly authorizedActors:readonly string[];
 }
+export type WindpassFoxPhaseTrainingOptions=Readonly<
+  Omit<WindpassFoxCounterTrialOptions,'mode'>&{mode:typeof PHASE_MODE}
+>;
 type Foot={x:number;y:number;z:number};
 type Result='cleared-p1-trial'|'knocked-out'|'withdrew'|'time-ended'|'unavailable';
-type Warning={readonly shape:readonly WarnGeom[];readonly until:number;readonly beganInside:boolean};
+type Warning={readonly shape:readonly WarnGeom[];readonly until:number;readonly beganInside:boolean;readonly phase:0|1};
+type RingResult=Readonly<{round:number;outcome:'hit'|'dodged'|'clear-ground'|'inside-no-damage';hpLost:number}>;
 type Attempt={ readonly key:FoxCounterAttempt;readonly boss:BossState;frames:number;casts:number;
-  counters:number;landedDamage:number;tookDamage:number;warning:Warning|null;counterUntil:number; };
+  counters:number;landedDamage:number;tookDamage:number;warning:Warning|null;counterUntil:number;
+  thresholdHit:boolean;phaseTwo:boolean;ringRound:number; };
 const keys=['mode','backend','contentKey','mapVersion','authorizedActors'] as const;
 const results:Readonly<Record<Result,string>>=Object.freeze({
   'cleared-p1-trial':'绯月收扇。三次反击已记；去门边或避让位可再练。',
@@ -53,8 +60,19 @@ const affordableStep=(x:number,y:number)=>Number.isFinite(x)&&Number.isFinite(y)
  * Vitals decide the hit when those exact visible frames have elapsed.
  */
 export function createWindpassFoxCounterTrial(o:WindpassFoxCounterTrialOptions) {
+  return install(o,false).legacy;
+}
+
+/** Explicitly scaled practice, never a campaign boss or loot route. */
+export function createWindpassFoxPhaseTraining(o:WindpassFoxPhaseTrainingOptions) {
+  const built=install(o,true);
+  return Object.freeze({...built.legacy,viewPhases:built.viewPhases});
+}
+
+function install(o:WindpassFoxCounterTrialOptions|WindpassFoxPhaseTrainingOptions,training:boolean) {
+  const mode=training?PHASE_MODE:MODE;
   if(!o||typeof o!=='object'||Reflect.ownKeys(o).length!==keys.length||!keys.every(k=>Object.hasOwn(o,k))||
-    o.mode!==MODE||o.backend!=='memory'||o.contentKey!==WINDPASS_CONTENT||o.mapVersion!==FOX_COURT_VERSION||
+    o.mode!==mode||o.backend!=='memory'||o.contentKey!==WINDPASS_CONTENT||o.mapVersion!==FOX_COURT_VERSION||
     !Array.isArray(o.authorizedActors)||o.authorizedActors.length<1||o.authorizedActors.length>2||
     !Array.from(o.authorizedActors).every(allowed)||new Set(o.authorizedActors).size!==o.authorizedActors.length) {
     throw new Error('Explicit isolated Windpass Fox counter trial required');
@@ -69,7 +87,7 @@ export function createWindpassFoxCounterTrial(o:WindpassFoxCounterTrialOptions) 
   function makeMember(actor:string) {
     let serial=0;
     const fresh=(p:Readonly<Foot>)=>{
-      const sim=new WorldSim({sizeCells:map.engineSize,roomId:JSON.stringify([MODE,actor,serial++]),seed:829,
+      const sim=new WorldSim({sizeCells:map.engineSize,roomId:JSON.stringify([mode,actor,serial++]),seed:829,
         collision:true,mobs:false,wiring:false,camps:[],altars:[altar],archiveSink:null,
         townCenter:{x:1,y:1},regionAt:()=> 'crimson-windpass',biomeAt:()=> 'SAKURA'});
       for(let y=0;y<map.engineSize;y++)for(let x=0;x<map.engineSize;x++)sim.setCell(x,y,map.tiles[y*map.engineSize+x]!);
@@ -82,6 +100,7 @@ export function createWindpassFoxCounterTrial(o:WindpassFoxCounterTrialOptions) 
     let trial:Attempt|null=null;
     let prior:Readonly<{outcome:Result;counters:number;landedDamage:number;tookDamage:number;remainingBossHp:number}>|null=null;
     let clearCount=0,cleanBest=0;
+    let lastRing:RingResult|null=null;
     const position=()=>world.playerPosition(actor);
     const vitals=()=>world.vitalsOf(actor);
     function footing(p:Foot|null) {
@@ -93,7 +112,8 @@ export function createWindpassFoxCounterTrial(o:WindpassFoxCounterTrialOptions) 
         world.fluid.amountAt(x,y)===0;
     }
     const inside=(g:readonly WarnGeom[],p:Foot)=>g.some(w=>insideWarn3D(w,p.x,p.y,p.z));
-    const canSee=(b:BossState,p:Foot)=>!losBlocked(b.x,b.y,p.x,p.y,(x,y)=>world.grid.isSolidAt(x,y));
+    const hasSight=(x:number,y:number,p:Foot)=>!losBlocked(x,y,p.x,p.y,(cx,cy)=>world.grid.isSolidAt(cx,cy));
+    const canSee=(b:BossState,p:Foot)=>hasSight(b.x,b.y,p);
     function finish(t:Attempt,outcome:Result) {
       prior=Object.freeze({outcome,counters:t.counters,landedDamage:t.landedDamage,tookDamage:t.tookDamage,
         remainingBossHp:t.boss.hp});
@@ -111,39 +131,61 @@ export function createWindpassFoxCounterTrial(o:WindpassFoxCounterTrialOptions) 
         if(hp.downed)return finish(t,'knocked-out');
         if(p.x<n.threshold[0]+1)return finish(t,'withdrew');
         if(t.frames>=maxFrames)return finish(t,'time-ended');
-        if(t.boss.phaseIndex!==0||t.boss.hp<=0)return finish(t,'unavailable');
+        if(t.boss.hp<=0)return finish(t,'unavailable');
+        const phase=t.boss.phaseIndex;
+        if(phase!==0&&(!training||phase!==1||!t.thresholdHit||t.boss.clones.length!==4))return finish(t,'unavailable');
+        if(phase===1&&!t.phaseTwo){
+          // A real counter crosses the HP threshold before a native tick
+          // creates the clones. Neither old fan nor its counter survives.
+          t.phaseTwo=true;t.warning=null;t.counterUntil=0;t.casts=t.boss.casts;
+        }
         const w=t.warning;
         if(w&&t.frames>=w.until){
           t.warning=null;
-          if(inside(w.shape,p)&&canSee(t.boss,p)){
-            world.vitals.applyHit(BOSS_ID,actor,t.boss.def.level,1,Math.hypot(t.boss.x-p.x,t.boss.y-p.y));
+          const standingInside=inside(w.shape,p);
+          const ring=w.phase===1?w.shape.find(g=>insideWarn3D(g,p.x,p.y,p.z)&&hasSight(g.cx,g.cy,p)):undefined;
+          const fan=w.phase===0&&standingInside&&canSee(t.boss,p);
+          let lost=0,downed=false;
+          if(fan||ring){
+            const origin=ring?{x:ring.cx,y:ring.cy}:t.boss;
+            world.vitals.applyHit(BOSS_ID,actor,t.boss.def.level,1,Math.hypot(origin.x-p.x,origin.y-p.y));
             const after=vitals();
-            if(after)t.tookDamage+=Math.max(0,hp.hp-after.hp);
-            if(after?.downed)return finish(t,'knocked-out');
-          }else if(w.beganInside&&!inside(w.shape,p)){
+            if(after){lost=Math.max(0,hp.hp-after.hp);t.tookDamage+=lost;downed=after.downed;}
+          }
+          if(w.phase===1){
+            lastRing=Object.freeze({round:t.ringRound,hpLost:lost,
+              outcome:lost>0?'hit':standingInside?'inside-no-damage':w.beganInside?'dodged':'clear-ground'});
+          }else if(!fan&&w.beganInside&&!standingInside){
             t.counterUntil=t.frames+counterFrames;
           }
+          if(downed)return finish(t,'knocked-out');
         }
         if(t.boss.casts!==t.casts){
           t.casts=t.boss.casts;
           if(t.warning)return finish(t,'unavailable');
-          const fans=skillWarnGeoms(t.boss,p,t.frames*DT);
-          if(fans.length!==3||fans.some(g=>g.kind!=='SECTOR'||g.halfDeg!==15||g.radius!==8||g.warnSec!==.9)) {
+          const geoms=skillWarnGeoms(t.boss,p,t.frames*DT);
+          if(phase===1){
+            if(geoms.length!==4||geoms.some((g,i)=>g.kind!=='CIRCLE'||g.radius!==2||g.warnSec!==1||
+                g.cx!==t.boss.clones[i]!.x||g.cy!==t.boss.clones[i]!.y))return finish(t,'unavailable');
+            t.ringRound++;
+          }else if(geoms.length!==3||geoms.some(g=>g.kind!=='SECTOR'||g.halfDeg!==15||g.radius!==8||g.warnSec!==.9)) {
             return finish(t,'unavailable');
           }
-          const shape=Object.freeze(fans.map(g=>Object.freeze({...g})));
+          const shape=Object.freeze(geoms.map(g=>Object.freeze({...g})));
           t.counterUntil=0;
-          t.warning={shape,until:t.frames+Math.ceil(fans[0]!.warnSec/DT),beganInside:inside(shape,p)&&canSee(t.boss,p)};
+          t.warning={shape,phase:phase===1?1:0,until:t.frames+Math.ceil(geoms[0]!.warnSec/DT),
+            beganInside:inside(shape,p)&&(phase===1||canSee(t.boss,p))};
         }
       }
     }
     function frame() {
-      const t=trial,p=position(),v=vitals(),w=t?.warning;
+      const t=trial,p=position(),v=vitals(),w=t?.warning?.phase===0?t.warning:null;
       return Object.freeze({status:'view' as const,position:p&&Object.freeze(p),vitals:v&&Object.freeze(v),
         stage:t?'active' as const:prior?'finished' as const:'approach' as const,
         boss:t&&Object.freeze({hp:t.boss.hp,maxHp:t.boss.maxHp,phase:t.boss.phaseIndex}),
         guide:prior?results[prior.outcome]:w?'三扇已定，侧步避开再反击。':
           t&&t.counterUntil>t.frames?'扇声落了。靠近绯月，反击一次。':
+          t?.phaseTwo?'分身只在圈内蓄力。读圈、侧退，门口始终可退。':
           t?'等绯月举扇。门口始终可退。':'从下钟沿山道到狐苑试演印，自选是否入场。',
         counter:t&&Object.freeze({earned:t.counters,target:successCount,remainingFrames:Math.max(0,t.counterUntil-t.frames)}),
         warning:w&&t?Object.freeze({cast:t.casts,remainingFrames:w.until-t.frames,
@@ -153,6 +195,15 @@ export function createWindpassFoxCounterTrial(o:WindpassFoxCounterTrialOptions) 
         last:prior,personal:Object.freeze({clearCount,bestUnhurtCounters:cleanBest}),
       });
     }
+    function viewPhases() {
+      const t=trial,w=t?.warning?.phase===1?t.warning:null;
+      return Object.freeze({status:'phase-training-view' as const,frame:frame(),
+        profile:'隔离双相校场：练习血量160，不计主线或掉落' as const,
+        phase:t?.phaseTwo?1 as const:t?0 as const:null,
+        rings:w&&t?Object.freeze({round:t.ringRound,remainingFrames:w.until-t.frames,
+          circles:Object.freeze(w.shape.map(g=>Object.freeze({x:g.cx,y:g.cy,radius:g.radius}))) }):null,
+        lastRing});
+    }
     function moveFoot(dx:number,dy:number) {
       const before=position();
       if(!before||!affordableStep(dx,dy))return 'invalid-step' as const;
@@ -161,7 +212,7 @@ export function createWindpassFoxCounterTrial(o:WindpassFoxCounterTrialOptions) 
       return 'moved' as const;
     }
     return {
-      frame,
+      frame,viewPhases,
       walk(dx:number,dy:number) {
         if(trial)return deny('use-current-attempt');
         if(vitals()?.downed)return deny('recover-at-entrance');
@@ -181,8 +232,12 @@ export function createWindpassFoxCounterTrial(o:WindpassFoxCounterTrialOptions) 
           world.bossRaid.despawn(BOSS_ID);
           return deny('native-fox-unavailable');
         }
+        // A private initial training profile, never a damage operation. The
+        // frozen Fox phase thresholds and each later HP delta are native.
+        if(training)boss.hp=boss.maxHp=PHASE_TRAINING_HP;
         const key=Object.freeze({[attemptTag]:true as const});
-        trial={key,boss,frames:0,casts:boss.casts,warning:null,counterUntil:0,counters:0,landedDamage:0,tookDamage:0};
+        trial={key,boss,frames:0,casts:boss.casts,warning:null,counterUntil:0,counters:0,landedDamage:0,tookDamage:0,
+          thresholdHit:false,phaseTwo:false,ringRound:0};
         return Object.freeze({status:'started-p1-trial' as const,attempt:key,frame:frame()});
       },
       step(key:FoxCounterAttempt,dx:number,dy:number) {
@@ -196,6 +251,7 @@ export function createWindpassFoxCounterTrial(o:WindpassFoxCounterTrialOptions) 
       counter(key:FoxCounterAttempt) {
         const t=trial;
         if(!t||t.key!==key)return deny('wrong-or-retired-attempt');
+        if(t.thresholdHit||t.phaseTwo)return deny('phase-two-dodge-only');
         if(t.warning||t.counterUntil<=t.frames)return deny('no-counter-window');
         const p=position(),hp=vitals();
         if(!p||!hp||hp.downed||!footing(p)||!canSee(t.boss,p))return deny('no-own-clear-footing');
@@ -204,8 +260,10 @@ export function createWindpassFoxCounterTrial(o:WindpassFoxCounterTrialOptions) 
         const loss=Math.max(0,before-t.boss.hp);
         if(strike.outcome!=='OK'||!strike.hit||loss===0||strike.hit.hpLoss!==loss)return deny('counter-did-not-land');
         t.counters++;t.landedDamage+=loss;t.counterUntil=0;
-        if(phaseIndexFor(t.boss.def,t.boss.hp/t.boss.maxHp)!==0)finish(t,'unavailable');
-        else if(t.counters===successCount)finish(t,'cleared-p1-trial');
+        if(phaseIndexFor(t.boss.def,t.boss.hp/t.boss.maxHp)!==0) {
+          if(training&&t.boss.hp>0)t.thresholdHit=true;
+          else finish(t,'unavailable');
+        }else if(!training&&t.counters===successCount)finish(t,'cleared-p1-trial');
         return Object.freeze({status:'counter-landed' as const,bossHpLost:loss,frame:frame()});
       },
       reset() {
@@ -213,7 +271,7 @@ export function createWindpassFoxCounterTrial(o:WindpassFoxCounterTrialOptions) 
         const p=position(),hp=vitals();
         const rescue=prior.outcome==='knocked-out'&&hp?.downed===true;
         if(!rescue&&(!p||!footing(p)||![n.threshold,n.northRefuge,n.southRefuge].some(mark=>at(p,mark))))return deny('return-to-marked-rest');
-        world=fresh(rescue?evacuation:p!);prior=null;
+        world=fresh(rescue?evacuation:p!);prior=null;lastRing=null;
         return Object.freeze({status:rescue?'recovered-at-entrance' as const:'ready-for-rematch' as const,frame:frame()});
       },
     };
@@ -222,7 +280,7 @@ export function createWindpassFoxCounterTrial(o:WindpassFoxCounterTrialOptions) 
     const seat=Object.freeze({[seatTag]:true as const});
     members.set(seat,makeMember(actor));return Object.freeze({actor,seat});
   }));
-  return Object.freeze({seats,
+  const legacy=Object.freeze({seats,
     view:(s:FoxCounterSeat)=>members.get(s)?.frame()??deny('foreign-seat'),
     walk:(s:FoxCounterSeat,dx:number,dy:number)=>members.get(s)?.walk(dx,dy)??deny('foreign-seat'),
     begin:(s:FoxCounterSeat)=>members.get(s)?.begin()??deny('foreign-seat'),
@@ -230,4 +288,5 @@ export function createWindpassFoxCounterTrial(o:WindpassFoxCounterTrialOptions) 
     counter:(s:FoxCounterSeat,k:FoxCounterAttempt)=>members.get(s)?.counter(k)??deny('foreign-seat'),
     reset:(s:FoxCounterSeat)=>members.get(s)?.reset()??deny('foreign-seat'),
   });
+  return {legacy,viewPhases:(s:FoxCounterSeat)=>members.get(s)?.viewPhases()??deny('foreign-seat')};
 }
