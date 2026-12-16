@@ -1,0 +1,47 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="128" viewBox="0 0 512 128" version="1.1">
+  <title>Jelly King reviewed visual cues</title>
+  <desc>Visual diagram cues only; no simulation-coordinate coverage.</desc>
+  <defs>
+    <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(40)">
+      <path d="M0 0V8" stroke="#87543c" stroke-width="2" />
+    </pattern>
+    <marker id="pull" orient="auto" markerWidth="7" markerHeight="7" refX="6" refY="3.5">
+      <path d="M0 0 7 3.5 0 7Z" fill="#442d25" />
+    </marker>
+  </defs>
+  <g id="cue-split-windup" transform="translate(64 64) scale(1.18)">
+    <g>
+      <circle cx="-32" cy="-15" r="10" fill="#fcf5e6" stroke="#775746" stroke-width="3" stroke-dasharray="5 4" />
+      <circle cx="-32" cy="15" r="10" fill="#fcf5e6" stroke="#775746" stroke-width="3" stroke-dasharray="5 4" />
+      <circle cx="0" cy="-15" r="10" fill="#fcf5e6" stroke="#775746" stroke-width="3" stroke-dasharray="5 4" />
+      <circle cx="0" cy="15" r="10" fill="#fcf5e6" stroke="#775746" stroke-width="3" stroke-dasharray="5 4" />
+      <circle cx="32" cy="-15" r="10" fill="#fcf5e6" stroke="#775746" stroke-width="3" stroke-dasharray="5 4" />
+      <circle cx="32" cy="15" r="10" fill="#fcf5e6" stroke="#775746" stroke-width="3" stroke-dasharray="5 4" />
+    </g>
+  </g>
+  <g id="cue-split-active" transform="translate(192 64) scale(1.18)">
+    <g>
+      <circle cx="-32" cy="-15" r="10" fill="url(#hatch)" stroke="#442d25" stroke-width="4" />
+      <circle cx="-32" cy="15" r="10" fill="url(#hatch)" stroke="#442d25" stroke-width="4" />
+      <circle cx="0" cy="-15" r="10" fill="url(#hatch)" stroke="#442d25" stroke-width="4" />
+      <circle cx="0" cy="15" r="10" fill="url(#hatch)" stroke="#442d25" stroke-width="4" />
+      <circle cx="32" cy="-15" r="10" fill="url(#hatch)" stroke="#442d25" stroke-width="4" />
+      <circle cx="32" cy="15" r="10" fill="url(#hatch)" stroke="#442d25" stroke-width="4" />
+    </g>
+  </g>
+  <g id="cue-inhale-windup" transform="translate(320 64) scale(1.18)">
+    <g>
+      <path d="M0 28-28-27Q0-41 28-27Z" fill="#fcf5e6" stroke="#775746" stroke-linejoin="round" stroke-width="3" stroke-dasharray="5 4" />
+      <path d="M-16-20-5 6M0-25V4M16-20 5 6" fill="none" stroke="#442d25" stroke-width="1.8" marker-end="url(#pull)" />
+      <circle cx="0" cy="35" r="3.3" fill="#442d25" />
+    </g>
+  </g>
+  <g id="cue-inhale-active" transform="translate(448 64) scale(1.18)">
+    <g>
+      <path d="M0 28-28-27Q0-41 28-27Z" fill="url(#hatch)" stroke="#442d25" stroke-linejoin="round" stroke-width="4" />
+      <path d="M-16-20-5 6M0-25V4M16-20 5 6" fill="none" stroke="#442d25" stroke-width="1.8" marker-end="url(#pull)" />
+      <circle cx="0" cy="35" r="3.3" fill="#442d25" />
+    </g>
+  </g>
+</svg>

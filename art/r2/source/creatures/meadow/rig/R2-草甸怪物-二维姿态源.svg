@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="720" height="512" viewBox="0 0 720 512" role="img" aria-labelledby="title desc">
+<title id="title">Meadow jellies · reusable 2D pose source</title>
+<desc id="desc">Four pose snapshots for a common berry jelly, an elite concept reusing the same 2D rig and silhouette attachments, and a separate Jelly King rig concept. The source is editable and shows artwork only, no combat geometry.</desc>
+<metadata id="source-provenance"><![CDATA[
+{
+  "label": "Meadow jellies: reusable 2D pose source",
+  "compositor": "Original hand-authored SVG parts and masks; conceptual only. No embedded bitmap, texture copy, remote assets, animations or scripts.",
+  "designReadRevision": "0290cb1d1e3ec3f691d0ae36dc0f5a3068e88ca9",
+  "designRefs": [
+    "docs/DESIGN-ART-AND-MOBILE.md §3",
+    "docs/DESIGN-COMBAT-AND-PROGRESSION.md §2",
+    "shared/constants/mobs.ts",
+    "shared/constants/bosses.ts"
+  ],
+  "canonicalAnchors": {
+    "ordinary": "mob_slime_green",
+    "boss": "boss_jelly_king",
+    "elite": null
+  },
+  "scope": {
+    "kind": "isolated art proof",
+    "previewCssPx": 360,
+    "pivotGroundLocal": [
+      0,
+      0
+    ],
+    "smallSample": "Same preview scale for each row; no crop or final hitbox."
+  },
+  "palette": {
+    "ink": "#493227",
+    "moss": "#79a54f",
+    "darkGel": "#488450",
+    "light": "#e9efae",
+    "mid": "#accd70",
+    "gold": "#d5a04a",
+    "berry": "#b9574b",
+    "berryDark": "#783e38",
+    "paper": "#fff6e3",
+    "shadow": "#75604f",
+    "ridge": "#e9d99d",
+    "black": "#382621"
+  },
+  "pieces": {
+    "common": [
+      "gel-shell",
+      "berry-core",
+      "gel-face",
+      "gel-sheen"
+    ],
+    "elite": [
+      "gel-shell",
+      "berry-core",
+      "gel-face",
+      "gel-sheen",
+      "elite-ridges",
+      "elite-fold"
+    ],
+    "boss": [
+      "king-shell",
+      "king-lobes",
+      "king-crown",
+      "king-side-berries",
+      "king-face"
+    ]
+  },
+  "states": [
+    {
+      "key": "idle",
+      "smallFamilyTransform": "translate(0 0)",
+      "bossTransform": "translate(0 0)",
+      "bossCrownTransform": "translate(0 0)"
+    },
+    {
+      "key": "tell",
+      "smallFamilyTransform": "scale(1.23 .69)",
+      "bossTransform": "translate(0 -13) scale(.93 1.04)",
+      "bossCrownTransform": "rotate(-6 0 -66)"
+    },
+    {
+      "key": "active",
+      "smallFamilyTransform": "translate(6 -11) rotate(-11) scale(.91 1.13)",
+      "bossTransform": "scale(1.19 .72)",
+      "bossCrownTransform": "rotate(-8 0 -66)"
+    },
+    {
+      "key": "recover",
+      "smallFamilyTransform": "scale(1.27 .54)",
+      "bossTransform": "scale(1.27 .52)",
+      "bossCrownTransform": "rotate(18 0 -66)"
+    }
+  ],
+  "handoff": "Common and elite share 2D group coordinates, pose transforms, shadow and material roles; the elite works as attachable silhouette parts and two-bubble tell accents. King uses a separate crown/body/face stack; only phase-one pose work shown. Concept is not a production atlas, skeleton, final license clearance, collision, telegraph timing, combat logic, or integration."
+}
+]]></metadata>
+<style>
+text {font-family:DejaVu Sans,sans-serif; fill:#493227}
+.row-name {font-size:14px;font-weight:700}
+.caption {font-size:11px;fill:#6c5042}
+.head {font-size:13px;font-weight:700;letter-spacing:.35px}
+</style>
+<defs>
+  <linearGradient id="gel-color" x1="0" y1="0" x2="0%" y2="100%"><stop stop-color="#e9efae"/><stop offset=".43" stop-color="#accd70"/><stop offset="1" stop-color="#79a54f"/></linearGradient>
+  <linearGradient id="king-color" x1="0" y1="0" x2="0%" y2="100%"><stop stop-color="#accd70"/><stop offset="1" stop-color="#488450"/></linearGradient>
+  <linearGradient id="crown-color" x1="0" y1="0" x2="42%" y2="100%"><stop stop-color="#f9d27a"/><stop offset="1" stop-color="#d5a04a"/></linearGradient>
+  <g id="small-shadow"><ellipse cy="1.5" rx="24" ry="3.2" fill="#75604f" opacity=".31"/></g>
+  <g id="king-shadow"><ellipse cy="2" rx="41" ry="4.2" fill="#75604f" opacity=".36"/></g>
+  <path id="gel-shell" d="M-25-2C-31-5-30-15-25-24C-20-36-10-46 0-45C11-44 22-35 27-22C31-14 32-6 26-3C20 1-17 2-25-2Z" fill="url(#gel-color)" stroke="#493227" stroke-width="2.45" stroke-linejoin="round"/>
+  <g id="gel-sheen"><path d="M-21-18C-15-30-8-35-1-34C-5-33-9-29-12-25C-15-21-17-19-21-18Z" fill="#fff9d5" opacity=".82"/><path d="M-23-6Q-2-2 23-6" fill="none" stroke="#488450" stroke-width="2" stroke-linecap="round" opacity=".66"/></g>
+  <g id="berry-core"><path d="M6-24c-3-5-6-5-8-5 3-2 6-1 8 2 3-2 5-2 8-1-2 .4-5 1.6-7 5" fill="#488450"/><circle cx="7" cy="-18.5" r="5.1" fill="#b9574b" stroke="#783e38" stroke-width="1.05"/><path d="M4-20q.4-1.6 2.6-1.8" fill="none" stroke="#ffd5a3" stroke-width="1.5" stroke-linecap="round"/></g>
+  <g id="gel-face" fill="#382621"><ellipse cx="-7" cy="-14" rx="1.8" ry="2.7"/><ellipse cx="-.7" cy="-13.1" rx="1.65" ry="2.55"/></g>
+  <g id="slime-shared-rig" data-ground-pivot="0 0"><use href="#gel-shell" xlink:href="#gel-shell" /><use href="#gel-sheen" xlink:href="#gel-sheen" /><use href="#berry-core" xlink:href="#berry-core" /><use href="#gel-face" xlink:href="#gel-face" /></g>
+  <g id="elite-ridges"><path d="M-30-23Q-24-36-16-52Q-13-56-10-53Q-3-45 0-38Q7-47 14-50Q18-51 21-46Q23-40 23-33Q33-32 36-25L25-12L-23-13Z" fill="#e9d99d" stroke="#493227" stroke-width="2.5" stroke-linejoin="round"/><path d="M-19-39-13-50-6-40M10-43 17-47 20-36" fill="none" stroke="#ffefbf" stroke-width="2.5" stroke-linecap="round"/></g>
+  <g id="elite-fold"><path d="M23-33Q36-30 39-21L26-22Q23-18 15-20L18-27Z" fill="#e9d99d" stroke="#493227" stroke-width="1.95" stroke-linejoin="round"/><path d="M-22-5Q2-2 25-7" stroke="#d5a04a" stroke-width="2.65" stroke-linecap="round" fill="none"/></g>
+  <g id="bubble"><circle cx="0" cy="0" r="4.1" fill="#dfeaa7" stroke="#493227" stroke-width="1.6"/><path d="M-2 0q0-1.8 1.7-2" stroke="#fff8ce" stroke-width="1.15" fill="none" stroke-linecap="round"/></g>
+  <g id="king-shell"><path d="M-39-2Q-48-6-43-15Q-45-26-38-32Q-38-43-30-48Q-22-61 0-61Q22-61 30-48Q39-43 39-31Q46-23 42-14Q48-8 39-2Q26 3 0 2Q-26 3-39-2Z" fill="url(#king-color)" stroke="#493227" stroke-width="2.7" stroke-linejoin="round"/></g>
+  <g id="king-lobes"><path d="M-39-30Q-23-23-7-26Q-3-26 2-22Q8-27 15-27Q26-25 39-32" fill="none" stroke="#e9efae" stroke-width="3.8" stroke-linecap="round" opacity=".87"/><path d="M-43-13Q-30-9-13-14Q-3-14 0-10Q8-14 15-14Q31-10 43-13" fill="none" stroke="#c4d689" stroke-width="3.5" stroke-linecap="round"/><path d="M-30-42Q-23-48-13-50" fill="none" stroke="#fff6d5" stroke-width="2.65" opacity=".67" stroke-linecap="round"/></g>
+  <g id="king-side-berries"><circle cx="-30" cy="-36" r="5.5" fill="#b9574b" stroke="#783e38" stroke-width="1.4"/><circle cx="29" cy="-36" r="5.5" fill="#b9574b" stroke="#783e38" stroke-width="1.4"/><circle cx="-31.5" cy="-37.8" r="1.45" fill="#ffcda0"/><circle cx="27.4" cy="-37.7" r="1.45" fill="#ffcda0"/></g>
+  <g id="king-face"><ellipse cx="-7" cy="-40" rx="2.2" ry="3.25" fill="#382621"/><ellipse cx="7" cy="-40" rx="2.2" ry="3.25" fill="#382621"/><path d="M-2-34q2 2 4 0" stroke="#382621" stroke-width="1.4" stroke-linecap="round" fill="none"/></g>
+  <g id="king-crown" data-attachment="0 -66"><path d="M-25-65Q-24-73-15-72L-6-67Q-7-77 0-84Q8-78 8-67L16-73Q23-75 26-66Q20-55 0-56Q-20-55-25-65Z" fill="url(#crown-color)" stroke="#493227" stroke-width="2.5" stroke-linejoin="round"/><path d="M-17-67-7-63M0-77V-62M17-68 7-63" stroke="#fff0ad" stroke-width="2" stroke-linecap="round"/></g>
+  <g id="king-specific-rig" data-ground-pivot="0 0"><use href="#king-shell" xlink:href="#king-shell" /><use href="#king-lobes" xlink:href="#king-lobes" /><use href="#king-side-berries" xlink:href="#king-side-berries" /><use href="#king-face" xlink:href="#king-face" /></g>
+  <g id="ground-anchor"><path d="M-48 0H-38M38 0H48" stroke="#b59b81" stroke-width="1.2" stroke-dasharray="2 2" fill="none"/></g>
+  <g id="speed-mark" fill="none" stroke="#493227" stroke-opacity=".63" stroke-width="1.8" stroke-linecap="round"><path d="M-38-17q-4 3-6 7M-40-24q-4 2-7 6"/></g>
+</defs>
+<rect width="720" height="512" rx="0" fill="#fff6e3"/>
+<rect x="19" y="69" width="682" height="124" rx="12" fill="#fffaf0" stroke="#d1b99b"/>
+<rect x="19" y="194" width="682" height="118" rx="12" fill="#f4f3df" stroke="#d1b99b"/>
+<rect x="19" y="313" width="682" height="135" rx="12" fill="#faf0dc" stroke="#d1b99b"/>
+<text x="25" y="36" style="font-family:DejaVu Serif,serif;font-weight:700;font-size:27px">Meadow · Creature pose source</text>
+<text x="28" y="58" class="caption">Side-lit storybook art · planted shadow, fixed ground pivot, four editable poses</text>
+<text x="190" y="88" text-anchor="middle" class="head">Idle</text><text x="335" y="88" text-anchor="middle" class="head">Wind-up</text><text x="480" y="88" text-anchor="middle" class="head">Action</text><text x="625" y="88" text-anchor="middle" class="head">Recover</text>
+<g id="row-standard"><text x="37" y="140" class="row-name">Berry jelly</text><text x="37" y="161" class="caption">Common</text><g id="standard-idle" data-ground-pivot="0 0" transform="translate(190 167)"><use href="#ground-anchor" xlink:href="#ground-anchor" /><use href="#small-shadow" xlink:href="#small-shadow" /><g class="pose" transform="translate(0 0)"><use href="#slime-shared-rig" xlink:href="#slime-shared-rig" /></g></g>
+<g id="standard-tell" data-ground-pivot="0 0" transform="translate(335 167)"><use href="#ground-anchor" xlink:href="#ground-anchor" /><use href="#small-shadow" xlink:href="#small-shadow" /><g class="pose" transform="scale(1.23 .69)"><use href="#slime-shared-rig" xlink:href="#slime-shared-rig" /></g><use href="#bubble" xlink:href="#bubble" x="0" y="-40"/></g>
+<g id="standard-active" data-ground-pivot="0 0" transform="translate(480 167)"><use href="#ground-anchor" xlink:href="#ground-anchor" /><use href="#small-shadow" xlink:href="#small-shadow" /><g class="pose" transform="translate(6 -11) rotate(-11) scale(.91 1.13)"><use href="#slime-shared-rig" xlink:href="#slime-shared-rig" /></g><use href="#speed-mark" xlink:href="#speed-mark" /></g>
+<g id="standard-recover" data-ground-pivot="0 0" transform="translate(625 167)"><use href="#ground-anchor" xlink:href="#ground-anchor" /><use href="#small-shadow" xlink:href="#small-shadow" /><g class="pose" transform="scale(1.27 .54)"><use href="#slime-shared-rig" xlink:href="#slime-shared-rig" /></g></g></g>
+<g id="row-elite"><text x="37" y="256" class="row-name">Foldback</text><text x="37" y="277" class="caption">Elite study</text><g id="elite-idle" data-ground-pivot="0 0" transform="translate(190 283)"><use href="#ground-anchor" xlink:href="#ground-anchor" /><use href="#small-shadow" xlink:href="#small-shadow" /><g class="pose" transform="translate(0 0)"><use href="#elite-ridges" xlink:href="#elite-ridges" /><use href="#slime-shared-rig" xlink:href="#slime-shared-rig" /><use href="#elite-fold" xlink:href="#elite-fold" /></g></g>
+<g id="elite-tell" data-ground-pivot="0 0" transform="translate(335 283)"><use href="#ground-anchor" xlink:href="#ground-anchor" /><use href="#small-shadow" xlink:href="#small-shadow" /><g class="pose" transform="scale(1.23 .69)"><use href="#elite-ridges" xlink:href="#elite-ridges" /><use href="#slime-shared-rig" xlink:href="#slime-shared-rig" /><use href="#elite-fold" xlink:href="#elite-fold" /></g><use href="#bubble" xlink:href="#bubble" x="-18" y="-38"/><use href="#bubble" xlink:href="#bubble" x="16" y="-39"/></g>
+<g id="elite-active" data-ground-pivot="0 0" transform="translate(480 283)"><use href="#ground-anchor" xlink:href="#ground-anchor" /><use href="#small-shadow" xlink:href="#small-shadow" /><g class="pose" transform="translate(6 -11) rotate(-11) scale(.91 1.13)"><use href="#elite-ridges" xlink:href="#elite-ridges" /><use href="#slime-shared-rig" xlink:href="#slime-shared-rig" /><use href="#elite-fold" xlink:href="#elite-fold" /></g><use href="#speed-mark" xlink:href="#speed-mark" /><use href="#speed-mark" xlink:href="#speed-mark" transform="translate(10 4)"/></g>
+<g id="elite-recover" data-ground-pivot="0 0" transform="translate(625 283)"><use href="#ground-anchor" xlink:href="#ground-anchor" /><use href="#small-shadow" xlink:href="#small-shadow" /><g class="pose" transform="scale(1.27 .54)"><use href="#elite-ridges" xlink:href="#elite-ridges" /><use href="#slime-shared-rig" xlink:href="#slime-shared-rig" /><use href="#elite-fold" xlink:href="#elite-fold" /></g></g></g>
+<g id="row-king"><text x="37" y="396" class="row-name">Jelly King</text><text x="37" y="417" class="caption">Boss · P1</text><g id="king-idle" data-ground-pivot="0 0" transform="translate(190 423)"><use href="#ground-anchor" xlink:href="#ground-anchor" /><use href="#king-shadow" xlink:href="#king-shadow" /><g class="pose" transform="translate(0 0)"><use href="#king-specific-rig" xlink:href="#king-specific-rig" /><g transform="translate(0 0)"><use href="#king-crown" xlink:href="#king-crown" /></g></g></g>
+<g id="king-tell" data-ground-pivot="0 0" transform="translate(335 423)"><use href="#ground-anchor" xlink:href="#ground-anchor" /><use href="#king-shadow" xlink:href="#king-shadow" /><g class="pose" transform="translate(0 -13) scale(.93 1.04)"><use href="#king-specific-rig" xlink:href="#king-specific-rig" /><g transform="rotate(-6 0 -66)"><use href="#king-crown" xlink:href="#king-crown" /></g></g><path d="M-44-23l-2 7M44-23l2 7" stroke="#846444"/></g>
+<g id="king-active" data-ground-pivot="0 0" transform="translate(480 423)"><use href="#ground-anchor" xlink:href="#ground-anchor" /><use href="#king-shadow" xlink:href="#king-shadow" /><g class="pose" transform="scale(1.19 .72)"><use href="#king-specific-rig" xlink:href="#king-specific-rig" /><g transform="rotate(-8 0 -66)"><use href="#king-crown" xlink:href="#king-crown" /></g></g><path d="M-46-10l-8-3M-47-4l-8 1M46-10l8-3M47-4l8 1" fill="none" stroke="#493227" stroke-width="2" stroke-linecap="round"/></g>
+<g id="king-recover" data-ground-pivot="0 0" transform="translate(625 423)"><use href="#ground-anchor" xlink:href="#ground-anchor" /><use href="#king-shadow" xlink:href="#king-shadow" /><g class="pose" transform="scale(1.27 .52)"><use href="#king-specific-rig" xlink:href="#king-specific-rig" /><g transform="rotate(18 0 -66)"><use href="#king-crown" xlink:href="#king-crown" /></g></g></g></g>
+<text x="28" y="474" style="font-size:12.5px;font-weight:700">Shared shape + material + pivot for common and elite · separate crown/body rig for King.</text>
+<text x="28" y="494" class="caption">Elite proposal, not a new creature ID. Poses do not define telegraphs, timing, or hits.</text>
+</svg>

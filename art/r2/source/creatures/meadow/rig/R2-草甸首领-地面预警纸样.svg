@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1036" height="648" viewBox="0 0 1036 648" role="img" aria-labelledby="title desc">
+<title id="title">Meadow encounter: ground-cue study</title>
+<desc id="desc">Three phase drawings for the optional jelly king. A centered ring, six separate circles, and a wedge with arrows aimed back toward the king. Dashed forecast, hatched active cues, then clearing. Original vector concept only, not game physics or collision data.</desc>
+<style>
+text {font-family: system-ui, sans-serif; fill:#442d25}
+.phase {font-size:21px;font-weight:740}
+.mode {font-size:13px;font-weight:740;letter-spacing:1px}
+.small {font-size:12.5px;fill:#624739}
+</style>
+<defs>
+<pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(40)"><path d="M0 0V8" stroke="#87543c" stroke-width="2"/></pattern>
+<marker id="pull" orient="auto" markerWidth="7" markerHeight="7" refX="6" refY="3.5"><path d="M0 0 7 3.5 0 7Z" fill="#442d25"/></marker>
+</defs>
+<rect width="1036" height="648" fill="#fcf5e6"/>
+<path d="M34 96H1002" stroke="#925e41" stroke-width="2"/>
+<text x="34" y="48" style="font-family:Georgia,serif;font-weight:800;font-size:34px">Meadow encounter · ground-cue study</text>
+<text x="34" y="74" style="font-size:14px">Jelly King · optional encounter · shape, stroke and pattern remain distinct without color.</text>
+<g id="ring-panel" transform="translate(34 0)">
+<rect x="0" y="109" width="302" height="441" rx="17" fill="#fff9ed" stroke="#bca789" stroke-width="1.5"/>
+<text class="phase" x="18" y="142">P1 · Landing pulse</text>
+<text class="small" x="18" y="166">Centered cue with an outer ring.</text>
+<g id="ring-windup">
+<path d="M18 188H284" stroke="#dccbb2" stroke-width="1"/>
+<text class="mode" x="18" y="210">1  WIND-UP</text><text class="small" x="18" y="226">Dashed line predicts the area.</text>
+<g transform="translate(237 246)"><circle r="30" fill="#fcf5e6" stroke="#775746" stroke-width="3" stroke-dasharray="5 4"/><circle r="4" fill="#442d25"/></g></g>
+<g id="ring-active">
+<path d="M18 298H284" stroke="#dccbb2" stroke-width="1"/>
+<text class="mode" x="18" y="320">2  ACTIVE</text><text class="small" x="18" y="336">Heavy outline + hatch marks.</text>
+<g transform="translate(237 356)"><circle r="30" fill="url(#hatch)" stroke="#442d25" stroke-width="4"/><circle r="4" fill="#442d25"/></g></g>
+<g id="ring-clear">
+<path d="M18 408H284" stroke="#dccbb2" stroke-width="1"/>
+<text class="mode" x="18" y="430">3  CLEAR</text><text class="small" x="18" y="446">Area removed; anchor only.</text>
+<g transform="translate(237 466)"><circle r="6" fill="#442d25"/><path d="M-19 2-15 6-8-4" fill="none" stroke="#774f43" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></g></g>
+</g>
+<g id="split-panel" transform="translate(369 0)">
+<rect x="0" y="109" width="302" height="441" rx="17" fill="#fff9ed" stroke="#bca789" stroke-width="1.5"/>
+<text class="phase" x="18" y="142">P2 · Six split bodies</text>
+<text class="small" x="18" y="166">Six separate, equal start marks.</text>
+<g id="split-windup">
+<path d="M18 188H284" stroke="#dccbb2" stroke-width="1"/>
+<text class="mode" x="18" y="210">1  WIND-UP</text><text class="small" x="18" y="226">Dashed line predicts the area.</text>
+<g transform="translate(237 246)"><circle cx="-32" cy="-15" r="10" fill="#fcf5e6" stroke="#775746" stroke-width="3" stroke-dasharray="5 4"/><circle cx="-32" cy="15" r="10" fill="#fcf5e6" stroke="#775746" stroke-width="3" stroke-dasharray="5 4"/><circle cx="0" cy="-15" r="10" fill="#fcf5e6" stroke="#775746" stroke-width="3" stroke-dasharray="5 4"/><circle cx="0" cy="15" r="10" fill="#fcf5e6" stroke="#775746" stroke-width="3" stroke-dasharray="5 4"/><circle cx="32" cy="-15" r="10" fill="#fcf5e6" stroke="#775746" stroke-width="3" stroke-dasharray="5 4"/><circle cx="32" cy="15" r="10" fill="#fcf5e6" stroke="#775746" stroke-width="3" stroke-dasharray="5 4"/></g></g>
+<g id="split-active">
+<path d="M18 298H284" stroke="#dccbb2" stroke-width="1"/>
+<text class="mode" x="18" y="320">2  ACTIVE</text><text class="small" x="18" y="336">Heavy outline + hatch marks.</text>
+<g transform="translate(237 356)"><circle cx="-32" cy="-15" r="10" fill="url(#hatch)" stroke="#442d25" stroke-width="4"/><circle cx="-32" cy="15" r="10" fill="url(#hatch)" stroke="#442d25" stroke-width="4"/><circle cx="0" cy="-15" r="10" fill="url(#hatch)" stroke="#442d25" stroke-width="4"/><circle cx="0" cy="15" r="10" fill="url(#hatch)" stroke="#442d25" stroke-width="4"/><circle cx="32" cy="-15" r="10" fill="url(#hatch)" stroke="#442d25" stroke-width="4"/><circle cx="32" cy="15" r="10" fill="url(#hatch)" stroke="#442d25" stroke-width="4"/></g></g>
+<g id="split-clear">
+<path d="M18 408H284" stroke="#dccbb2" stroke-width="1"/>
+<text class="mode" x="18" y="430">3  CLEAR</text><text class="small" x="18" y="446">Area removed; anchor only.</text>
+<g transform="translate(237 466)"><circle r="6" fill="#442d25"/><path d="M-19 2-15 6-8-4" fill="none" stroke="#774f43" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></g></g>
+</g>
+<g id="inhale-panel" transform="translate(704 0)">
+<rect x="0" y="109" width="302" height="441" rx="17" fill="#fff9ed" stroke="#bca789" stroke-width="1.5"/>
+<text class="phase" x="18" y="142">P3 · Pull inward</text>
+<text class="small" x="18" y="166">Read danger from the wide edge.</text>
+<g id="inhale-windup">
+<path d="M18 188H284" stroke="#dccbb2" stroke-width="1"/>
+<text class="mode" x="18" y="210">1  WIND-UP</text><text class="small" x="18" y="226">Dashed line predicts the area.</text>
+<g transform="translate(237 246)"><path d="M0 28-28-27Q0-41 28-27Z" fill="#fcf5e6" stroke="#775746" stroke-linejoin="round" stroke-width="3" stroke-dasharray="5 4"/><path d="M-16-20-5 6M0-25V4M16-20 5 6" fill="none" stroke="#442d25" stroke-width="1.8" marker-end="url(#pull)"/><circle cx="0" cy="35" r="3.3" fill="#442d25"/></g></g>
+<g id="inhale-active">
+<path d="M18 298H284" stroke="#dccbb2" stroke-width="1"/>
+<text class="mode" x="18" y="320">2  ACTIVE</text><text class="small" x="18" y="336">Heavy outline + hatch marks.</text>
+<g transform="translate(237 356)"><path d="M0 28-28-27Q0-41 28-27Z" fill="url(#hatch)" stroke="#442d25" stroke-linejoin="round" stroke-width="4"/><path d="M-16-20-5 6M0-25V4M16-20 5 6" fill="none" stroke="#442d25" stroke-width="1.8" marker-end="url(#pull)"/><circle cx="0" cy="35" r="3.3" fill="#442d25"/></g></g>
+<g id="inhale-clear">
+<path d="M18 408H284" stroke="#dccbb2" stroke-width="1"/>
+<text class="mode" x="18" y="430">3  CLEAR</text><text class="small" x="18" y="446">Area removed; anchor only.</text>
+<g transform="translate(237 466)"><circle r="6" fill="#442d25"/><path d="M-19 2-15 6-8-4" fill="none" stroke="#774f43" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></g></g>
+</g>
+<text x="34" y="587" style="font-size:15px;font-weight:700">Design proof only: not an exact collision map, damage result, timer, or live asset.</text>
+<text x="34" y="614" class="small">Game authority owns phase, location, lifetime, and hit confirmation. Visual clearance never changes game state.</text>
+</svg>
