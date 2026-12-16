@@ -1,10 +1,11 @@
-import { installDawnCreekRoomBindings, type DawnCreekRoomBindingOptions } from './r2_dawn_creek_room_binding.ts';
+import { installDawnCreekJournalRoomBindings, installDawnCreekRoomBindings, type DawnCreekJournalRoomBindingOptions, type DawnCreekRoomBindingOptions } from './r2_dawn_creek_room_binding.ts';
 import type { R2CreekBayCourierBacking } from './r2_creek_bay_courier.ts';
 
 const MODE = 'in-process-r2-dawn-creek-browser-host@1';
+const JOURNAL_MODE = 'in-process-r2-dawn-creek-journal-browser-host@1';
 const closed = Object.freeze({ status: 'denied' as const, reason: 'closed' as const });
 const used = Object.freeze({ status: 'denied' as const, reason: 'grant-used' as const });
-type Binding = ReturnType<typeof installDawnCreekRoomBindings>[number];
+type Binding = ReturnType<typeof installDawnCreekRoomBindings>[number] | ReturnType<typeof installDawnCreekJournalRoomBindings>[number];
 type Lease = Extract<ReturnType<Binding['redeem']>, { status: 'bound' }>;
 type Frame = Extract<ReturnType<Lease['port']['read']>, { status: 'live' }>;
 type Area = Frame['area'];
@@ -20,7 +21,27 @@ export function installDawnCreekBrowserHosts(
   if (mode !== MODE) throw new Error('Explicit R2 captive browser host required');
   const members = installDawnCreekRoomBindings(options, scopedMemory);
   const { profile, passage: { worldSaveId, saveEpoch } } = options;
+  return installStableHosts(members, profile, worldSaveId, saveEpoch, Object.freeze({ ...options.rooms }));
+}
+
+/** Opt-in captive journal host. Only the installer sees either SQLite store
+ * and the separate operator callback; the stable port is pose/status only. */
+export function installDawnCreekJournalBrowserHosts(
+  mode: typeof JOURNAL_MODE, options: DawnCreekJournalRoomBindingOptions,
+  memory: Parameters<typeof installDawnCreekJournalRoomBindings>[1],
+  archive: Parameters<typeof installDawnCreekJournalRoomBindings>[2],
+  installOperators: Parameters<typeof installDawnCreekJournalRoomBindings>[3],
+) {
+  if (mode !== JOURNAL_MODE) throw new Error('Explicit R2 captive journal browser host required');
+  const { profile, journal: { passage: { worldSaveId, saveEpoch } } } = options;
   const rooms = Object.freeze({ ...options.rooms });
+  const members = installDawnCreekJournalRoomBindings(options, memory, archive, installOperators);
+  return installStableHosts(members, profile, worldSaveId, saveEpoch, rooms);
+}
+
+function installStableHosts(members: readonly Binding[], profile: Lease['scope']['profile'],
+  worldSaveId: string, saveEpoch: string, rooms: Readonly<Record<Area, string>>,
+) {
   function bind(member: Binding) {
     let opened = false, retired = false;
     let active: Lease | null = null;
