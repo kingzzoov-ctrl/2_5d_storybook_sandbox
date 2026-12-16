@@ -5,6 +5,7 @@ import { isSolidObj } from '../../../shared/world/passable.ts';
 import { createR2StarterForageLedger, type R2StarterForageWrite } from '../db/r2_first_tool_ledger.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { DAWN_TOWN_CHAPTER, DAWN_TOWN_SITES } from '../world/chapters/dawn_town_scene.ts';
+import { DAWN_BERRY_POTION_SITES } from '../world/chapters/dawn_berry_potion_scene.ts';
 import {
   buildDawnStarterEconomyScene, buildDawnStarterForagingScene, DAWN_STARTER_ECONOMY_MAP, DAWN_STARTER_FORAGE, DAWN_STARTER_SOURCE_KEYS, DAWN_STARTER_FORAGE_MAP,
   isDawnStarterSource, type DawnStarterSource,
@@ -105,6 +106,73 @@ function assembleStarterForage(ledger:R2StarterForageWrite, db:SqlConnection,
   return {world,seats:Object.freeze(seats)};
 }
 
+const ECONOMY_VISUAL = 'r2-dawn-starter-economy-visual@1';
+type TileMark = 'road' | 'wall';
+type FixtureMark = 'fountain' | 'notice' | 'workbench' | 'lamp' | 'potion-vat' | 'practice-post' | 'branch' | 'pebble';
+type Point = Readonly<{ x: number; y: number }>;
+type VisualFixture = Point & Readonly<{ kind: FixtureMark }>;
+type EconomyMap = Readonly<{ profile: typeof ECONOMY_VISUAL; mapVersion: typeof DAWN_STARTER_ECONOMY_MAP;
+  width: number; height: number; ground: readonly TileMark[]; fixtures: readonly VisualFixture[] }>;
+type EconomyVisualFrame = Readonly<{ status: 'present'; foot: Point & Readonly<{ z: number }>;
+  health: Readonly<{ hp: number; maxHp: number; downed: boolean }>;
+  carried: Readonly<{ firstAxe: boolean; berryPotion: boolean }>;
+  sources: readonly (Point & Readonly<{ kind: 'branch' | 'pebble'; unrecorded: boolean }>)[] }>;
+interface EconomyVisualSource {
+  readonly map: EconomyMap;
+  read(): EconomyVisualFrame | Readonly<{ status: 'unavailable' }>;
+}
+const hiddenVisual = Object.freeze({ status: 'unavailable' as const });
+const visualForPort = new WeakMap<object, () => EconomyVisualSource>();
+
+/** Only a genuine existing local #803 port can be used by its trusted
+ * embedder to ask for the separate passive view. The view never owns input,
+ * identity, closing, inventory receipts, recipe or world mutation. */
+export function dawnStarterEconomyVisualOf(port: unknown): EconomyVisualSource | null {
+  return typeof port === 'object' && port !== null ? visualForPort.get(port)?.() ?? null : null;
+}
+
+function economyVisualMap(scene: ReturnType<typeof buildDawnStarterEconomyScene>, world: WorldSim): EconomyMap {
+  const ground: TileMark[] = [];
+  const fixtures: VisualFixture[] = [];
+  const known = new Set<number>();
+  function mark(at: readonly [number, number], obj: number, kind: FixtureMark) {
+    const [x, y] = at, i = y * scene.engineSize + x, tile = scene.tiles[i];
+    if (!tile || known.has(i) || tile.obj !== obj || world.blockAt(x, y) !== obj ||
+      tile.elev !== Elevation.GROUND || tile.base !== BaseFluid.GRASS || tile.floor !== 2) {
+      throw new Error('Dawn visual fixture does not match its authored world');
+    }
+    known.add(i);
+    fixtures.push(Object.freeze({ x, y, kind }));
+  }
+  const townMarks = { bucket: 'fountain', briefing: 'notice', bench: 'workbench',
+    dispatch: 'notice', relay: 'notice', lamp: 'lamp', returnBoard: 'notice' } as const;
+  for (const key of Object.keys(townMarks) as (keyof typeof townMarks)[]) {
+    const { at, obj } = DAWN_TOWN_SITES[key];
+    mark(at, obj, townMarks[key]);
+  }
+  mark(DAWN_BERRY_POTION_SITES.dyeVat.at, DAWN_BERRY_POTION_SITES.dyeVat.obj, 'potion-vat');
+  mark(DAWN_BERRY_POTION_SITES.practicePost.at, DAWN_BERRY_POTION_SITES.practicePost.obj, 'practice-post');
+  for (const { at, kind, itemId } of Object.values(DAWN_STARTER_FORAGE)) {
+    if (kind === 'hand-pebble') mark(at, itemId, 'pebble');
+    else {
+      const drops = world.groundItemsNear(at[0] + 0.5, at[1] + 0.5, 0);
+      if (drops.length !== 1 || drops[0]?.itemId !== itemId || drops[0]?.count !== 1) {
+        throw new Error('Dawn loose branch missing from engine terrain');
+      }
+      mark(at, 0, 'branch');
+    }
+  }
+  for (let y = 0; y < scene.height; y++) for (let x = 0; x < scene.width; x++) {
+    const i = y * scene.engineSize + x, t = scene.tiles[i];
+    if (!t || t.elev !== Elevation.GROUND) throw new Error('Unmapped Dawn visual terrain');
+    if (t.base === BaseFluid.ROCK && t.floor === 0 && t.obj === 351) ground.push('wall');
+    else if (t.base === BaseFluid.GRASS && t.floor === 2 && (t.obj === 0 || known.has(i))) ground.push('road');
+    else throw new Error('Unmapped Dawn visual terrain');
+  }
+  return Object.freeze({ profile: ECONOMY_VISUAL, mapVersion: scene.mapVersion, width: scene.width, height: scene.height,
+    ground: Object.freeze(ground), fixtures: Object.freeze(fixtures) });
+}
+
 export interface DawnStarterEconomyOptions {
   readonly mode:typeof ECONOMY;
   readonly ledger:R2StarterForageWrite;
@@ -125,12 +193,13 @@ export function installDawnStarterEconomy(o:DawnStarterEconomyOptions,db:SqlConn
     throw new Error('Dawn economy potion and ledger actors must match exactly');
   const scene=buildDawnStarterEconomyScene(),{world,seats}=assembleStarterForage(o.ledger,db,scene,ECONOMY);
   const {worldSaveId,saveEpoch,contentKey}=o.ledger.scope;
+  let visualMap: EconomyMap | undefined;
   const bound=seats.map(({actorId,port:forage})=>{
     const seed=portions.find(x=>x.actorId===actorId);
     if(!seed)throw new Error('Missing own potion fixture stock');
     const potion=bindDawnBerryPotionOnBody(world,scene,seed);
     let closed=false;
-    return Object.freeze({actorId,port:Object.freeze({
+    const port=Object.freeze({
       move:forage.move,gatherOwn:forage.gatherOwn,craftOwn:forage.craftOwn,
       view() {
         if(closed)return deny('seat-closed');
@@ -146,7 +215,29 @@ export function installDawnStarterEconomy(o:DawnStarterEconomyOptions,db:SqlConn
       tryPracticeOwn(...extra:never[]) {return closed?deny('seat-closed'):potion.tryPracticeOwn(...extra);},
       drinkOwn(...extra:never[]) {return closed?deny('seat-closed'):potion.drinkOwn(...extra);},
       close() {if(closed)return false;closed=true;return forage.close();},
-    })});
+    });
+    let visual: EconomyVisualSource | undefined;
+    visualForPort.set(port, () => visual ??= Object.freeze({
+      map: visualMap ??= economyVisualMap(scene, world),
+      read() {
+        try {
+          const f = port.view();
+          if (f.status !== 'view') return hiddenVisual;
+          return Object.freeze({
+            status: 'present' as const,
+            foot: Object.freeze({ x: f.position.x, y: f.position.y, z: f.position.z }),
+            health: Object.freeze({ hp: f.health.hp, maxHp: f.health.maxHp, downed: f.health.downed }),
+            carried: Object.freeze({ firstAxe: f.stock[201] > 0, berryPotion: f.potionStock[732] > 0 }),
+            sources: Object.freeze((f.health.downed ? [] : f.near).map(n => {
+              const [x, y] = DAWN_STARTER_FORAGE[n.site].at;
+              return Object.freeze({ x, y, kind: n.kind === 'loose-windfall' ? 'branch' as const : 'pebble' as const,
+                unrecorded: n.available });
+            })),
+          });
+        } catch { return hiddenVisual; }
+      },
+    }));
+    return Object.freeze({actorId,port});
   });
   return Object.freeze({
     scope:Object.freeze({mode:ECONOMY,contentKey,mapVersion:DAWN_STARTER_ECONOMY_MAP,worldSaveId,saveEpoch}),
