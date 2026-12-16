@@ -15,6 +15,95 @@ const movementKeys = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowleft', 'arrow
 const unavailable: Readonly<{ state: 'unavailable' }> = Object.freeze({ state: 'unavailable' });
 const safely = (work: () => unknown) => { try { work(); } catch { /* still unwind other owned handles */ } };
 
+type BrewPort = NonNullable<ReturnType<typeof claimDawnStarterJourney>>['brew'];
+type BrewView = ReturnType<BrewPort['read']>;
+type BrewResult = ReturnType<BrewPort['activate']>;
+const potionName = '甜莓瞬回生命药水';
+
+function brewText(view: BrewView) {
+  switch (view.state) {
+    case 'ready': return '需甜莓浓缩果酱 ×1、陶瓷空药水瓶 ×1。';
+    case 'out-of-reach': return '走到甜莓药缸旁才能酿制。';
+    case 'full': return '这次行程的药水袋已满。';
+    case 'downed': return '现在无法站立，不能酿制。';
+    case 'closed': return '这次药剂行程已结束。';
+    case 'missing-ingredients': {
+      const missing: string[] = [];
+      if (view.missingJam) missing.push('甜莓浓缩果酱');
+      if (view.missingBottle) missing.push('陶瓷空药水瓶');
+      return '还缺' + missing.join('、') + '。';
+    }
+    default: return '暂时无法查看酿制条件。';
+  }
+}
+
+function mountBrew(host: HTMLElement, port: BrewPort) {
+  const doc = host.ownerDocument, section = doc.createElement('section');
+  section.setAttribute('aria-label', '甜莓药缸');
+  const title = doc.createElement('h2'), note = doc.createElement('p'), status = doc.createElement('p');
+  title.textContent = '甜莓药缸';
+  note.textContent = '使用本场配给的练习材料，药水不写入长期存档。';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  status.setAttribute('aria-atomic', 'true');
+  status.tabIndex = -1;
+  const button = doc.createElement('button');
+  button.type = 'button';
+  button.textContent = '酿制' + potionName;
+  button.style.minBlockSize = '44px';
+  button.style.minInlineSize = '44px';
+  button.style.maxInlineSize = '100%';
+  button.style.whiteSpace = 'normal';
+  button.hidden = button.disabled = true;
+  section.append(title, note, status, button);
+  host.append(section);
+  let ticket: object | null = null, disposed = false, inAction = false, revision = 0;
+
+  function render(feedback?: string) {
+    if (disposed) return;
+    const request = ++revision;
+    ticket = null;
+    let v: BrewView = unavailable;
+    try { v = port.read(); } catch { /* No previous offer survives a failed read. */ }
+    if (disposed || request !== revision) return;
+    if (v.state === 'ready') ticket = v.ticket;
+    const hadFocus = doc.activeElement === button;
+    button.hidden = button.disabled = ticket === null;
+    const text = feedback ?? brewText(v);
+    if (status.textContent !== text) status.textContent = text;
+    if (hadFocus && button.disabled) status.focus({ preventScroll: true });
+  }
+  function click() {
+    if (disposed || inAction || ticket === null || !host.isConnected
+      || section.parentNode !== host || button.parentNode !== section) return;
+    const own = ticket, request = revision;
+    ticket = null;
+    inAction = true;
+    let result: BrewResult = 'unconfirmed';
+    try { result = port.activate(own); } catch { /* Show only that the outcome was unconfirmed. */ }
+    finally { inAction = false; }
+    if (disposed || request !== revision) return;
+    render(result === 'brewed' ? '已酿成' + potionName + '。'
+      : result === 'unconfirmed' ? '本次酿制未确认，请查看本场药水。'
+      : '现在不能酿制，请查看药缸和材料。');
+  }
+  button.addEventListener('click', click);
+  render();
+  return Object.freeze({
+    refresh: () => render(),
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      revision++;
+      ticket = null;
+      button.disabled = button.hidden = true;
+      button.removeEventListener('click', click);
+      status.textContent = '';
+      section.remove();
+    },
+  });
+}
+
 interface Options {
   readonly profile: typeof PROFILE;
   readonly host: HTMLElement;
@@ -31,13 +120,14 @@ export function mountDawnStarterJourney(options: Options) {
   const doc = host.ownerDocument;
   const shell = doc.createElement('section'), heading = doc.createElement('h2'), warning = doc.createElement('p');
   const motion = doc.createElement('div'), pickupHost = doc.createElement('div'), workbenchHost = doc.createElement('div');
+  const brewHost = doc.createElement('div');
   shell.setAttribute('aria-label', '晨曦镇 · 做一把斧');
   shell.tabIndex = 0;  // Keyboard only while focus belongs to this journey.
   shell.style.maxInlineSize = '100%';
   heading.textContent = '晨曦镇：第一把斧';
   warning.setAttribute('role', 'status');
   warning.setAttribute('aria-live', 'polite');
-  shell.append(heading, warning, motion, pickupHost, workbenchHost);
+  shell.append(heading, warning, motion, pickupHost, workbenchHost, brewHost);
   const claimed = claimDawnStarterJourney(seat);
   if (!claimed) throw new Error('An available same-seat Dawn journey reference is required');
   const lease = claimed;
@@ -47,11 +137,12 @@ export function mountDawnStarterJourney(options: Options) {
   let scene: ReturnType<typeof mountDawnStarterEconomySceneView> | undefined;
   let pickup: ReturnType<typeof mountR2DawnStarterPickupControls> | undefined;
   let workbench: ReturnType<typeof mountR2DawnStarterWorkbenchControls> | undefined;
+  let brew: ReturnType<typeof mountBrew> | undefined;
   let touch: ReturnType<typeof mountDawnCreekTouchPad> | undefined;
   let disposed = false, visible = false;
   const attached = () => !disposed && host.isConnected && !doc.hidden
     && shell.parentNode === host && motion.parentNode === shell
-    && pickupHost.parentNode === shell && workbenchHost.parentNode === shell;
+    && pickupHost.parentNode === shell && workbenchHost.parentNode === shell && brewHost.parentNode === shell;
   const active = () => visible && attached() && lease.current();
 
   function releaseInput() {
@@ -67,6 +158,7 @@ export function mountDawnStarterJourney(options: Options) {
     safely(() => life.abort());
     safely(releaseInput);
     safely(() => touch?.dispose());
+    safely(() => brew?.dispose());
     safely(() => workbench?.dispose());
     safely(() => pickup?.dispose());
     safely(() => scene?.dispose());
@@ -86,6 +178,7 @@ export function mountDawnStarterJourney(options: Options) {
     updateView();
     pickup?.refresh();
     workbench?.refresh();
+    brew?.refresh();
     return visible ? 'present' : 'unavailable';
   }
   function key(event: KeyboardEvent, down: boolean) {
@@ -113,6 +206,7 @@ export function mountDawnStarterJourney(options: Options) {
         updateView();
         // The clicked panel displays its own result after this call returns.
         workbench?.refresh();
+        brew?.refresh();
         return outcome;
       },
     });
@@ -123,6 +217,18 @@ export function mountDawnStarterJourney(options: Options) {
         const outcome = lease.workbench.activate(ticket);
         updateView();
         pickup?.refresh();
+        brew?.refresh();
+        return outcome;
+      },
+    });
+    brew = mountBrew(brewHost, {
+      read: () => active() ? lease.brew.read() : unavailable,
+      activate(ticket) {
+        if (!active()) return 'expired';
+        const outcome = lease.brew.activate(ticket);
+        updateView();
+        pickup?.refresh();
+        workbench?.refresh();
         return outcome;
       },
     });
