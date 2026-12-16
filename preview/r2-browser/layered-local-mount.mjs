@@ -64,9 +64,32 @@ async function packageFiles() {
   } finally {clearTimeout(timer);deadline.abort();}
 }
 
-/** Existing trusted host supplies its port and roots; this module cannot open a room. */
-export async function mountR2LayeredLocalPackage(mode,{port,keyboard,roots,terrain}={}) {
+const touchContainers=new Set(['div','section','aside','main','article','nav']);
+function currentTouchHost(host) {
+  if (typeof host!=='object'||host===null) return false;
+  const doc=globalThis.document,node=globalThis.Node?.prototype,element=globalThis.Element?.prototype;
+  if (!doc||!node||!element||!['setPointerCapture','hasPointerCapture','releasePointerCapture']
+      .every(name=>typeof element[name]==='function')) return false;
+  // Invoke the platform getters directly. A lookalike object or its own
+  // ownerDocument/isConnected getters cannot stand in for this page's node.
+  const read=(prototype,name)=>Object.getOwnPropertyDescriptor(prototype,name)?.get?.call(host);
+  try {
+    return read(node,'ownerDocument')===doc&&read(node,'isConnected')===true&&
+      read(element,'namespaceURI')==='http://www.w3.org/1999/xhtml'&&touchContainers.has(read(element,'localName'));
+  } catch { return false; }
+}
+
+/** Existing trusted host supplies its port and roots; this module cannot open
+ * a room. An optional own touchHost value is only a current HTML container
+ * in this page, never room authority, dispatch timing or a reconnect signal. */
+export async function mountR2LayeredLocalPackage(mode,options={}) {
   if(mode!==MODE)throw new Error('Explicit layered R2 package mount required');
+  const {port,keyboard,roots,terrain}=options;
+  const property=Object.getOwnPropertyDescriptor(options,'touchHost');
+  if (property&&!Object.hasOwn(property,'value')) throw new Error('touchHost must be an explicit data option');
+  const touchHost=property?.value;
+  if (touchHost!==undefined&&!currentTouchHost(touchHost))
+    throw new Error('touchHost must be a connected same-page HTML container with pointer capture');
   if(typeof port?.read!=='function'||typeof port.send!=='function'||typeof port.close!=='function'||
       typeof keyboard?.addEventListener!=='function'||typeof keyboard.removeEventListener!=='function'||
       !roots?.['dawn-town']?.isGroup||!roots?.['creek-bay']?.isGroup||roots['dawn-town']===roots['creek-bay']) {
@@ -74,10 +97,14 @@ export async function mountR2LayeredLocalPackage(mode,{port,keyboard,roots,terra
   }
   const before=port.read();
   if(before.status!=='live')return null;
+  const {visit,area}=before;
   const files=await packageFiles();
+  if (touchHost!==undefined&&!currentTouchHost(touchHost)) return null;
   const after=port.read();
-  if(after.status!=='live'||after.visit!==before.visit||after.area!==before.area)return null;
-  return mountDawnCreekLayeredScene('in-process-r2-dawn-creek-layered-scene@1',{three,port,keyboard,roots,terrain,files,decode});
+  if(after.status!=='live'||after.visit!==visit||after.area!==area)return null;
+  const scene={three,port,keyboard,roots,terrain,files,decode};
+  return mountDawnCreekLayeredScene('in-process-r2-dawn-creek-layered-scene@1',touchHost===undefined
+    ?scene:{...scene,touchHost,touchHostStillCurrent:currentTouchHost});
 }
 
 /** An explicit art-only CPU diagnostic, not a browser/room connection or game. */
