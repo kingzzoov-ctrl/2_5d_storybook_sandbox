@@ -1,0 +1,158 @@
+import { types } from 'node:util';
+import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
+import { secondsToTicks } from '../../../shared/types/physics.ts';
+import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
+import { isSolidObj } from '../../../shared/world/passable.ts';
+import { CONSUMABLE_BY_ID, ConsumableKind } from '../combat/weapons.ts';
+import { DAWN_TOWN_CONTENT, DAWN_TOWN_CHAPTER } from '../world/chapters/dawn_town_scene.ts';
+import {
+  buildDawnBerryPotionScene, DAWN_BERRY_POTION_MAP, DAWN_BERRY_POTION_SITES, DAWN_BERRY_POTION_TEXT,
+} from '../world/chapters/dawn_berry_potion_scene.ts';
+import { losBlocked } from '../world/vision.ts';
+import { WorldSim } from './world_sim.ts';
+
+const MODE = 'in-process-dawn-berry-potion@1';
+const POTION = 732, JAM = 164, BOTTLE = 165;
+const OWNER_CAPACITY = 3;
+const PRACTICE_BUMP = 35;
+const deny = <R extends string>(reason:R) => Object.freeze({status:'denied' as const,reason});
+const identifier = (v:unknown): v is string => typeof v==='string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(v);
+const provisionCount = (n:unknown): n is number => typeof n==='number' && Number.isSafeInteger(n) && n>=0 && n<=9;
+const plain = (v:unknown,keys:readonly string[]) => !!v && typeof v==='object' && !types.isProxy(v) &&
+  (Object.getPrototypeOf(v)===Object.prototype || Object.getPrototypeOf(v)===null) &&
+  Reflect.ownKeys(v).length===keys.length && keys.every(k => {
+    const d=Object.getOwnPropertyDescriptor(v,k);
+    return !!d && 'value' in d;
+  });
+
+export interface DawnBerryPotionOptions {
+  readonly mode:typeof MODE;
+  readonly backend:'memory';
+  readonly contentKey:typeof DAWN_TOWN_CONTENT;
+  readonly mapVersion:typeof DAWN_BERRY_POTION_MAP;
+  readonly worldSaveId:string;
+  readonly saveEpoch:string;
+  /** Trusted exercise stock, neither natural gathering nor persistent inventory. */
+  readonly provisioned:readonly {readonly actorId:string;readonly jam:number;readonly bottles:number}[];
+}
+const keys=['mode','backend','contentKey','mapVersion','worldSaveId','saveEpoch','provisioned'] as const;
+
+function authoredPotion() {
+  const item=ITEM_BY_ID.get(POTION), effect=CONSUMABLE_BY_ID.get(POTION);
+  if (!item || item.station!==DAWN_BERRY_POTION_SITES.dyeVat.obj || !plain(item.recipe,[String(JAM),String(BOTTLE)]) ||
+      item.recipe?.[JAM]!==1 || item.recipe?.[BOTTLE]!==1 || item.recipeAnyTag?.length || (item.output??1)!==1 ||
+      !effect || effect.kind!==ConsumableKind.HEAL_POTION || effect.healHp!==100 || effect.cooldownSec!==8) {
+    throw new Error('Unreviewed change to authored Dawn berry potion');
+  }
+  return Object.freeze({jam:item.recipe[JAM],bottles:item.recipe[BOTTLE],heal:effect.healHp,
+    cooldown:secondsToTicks(effect.cooldownSec)});
+}
+
+/** Captive, single-process rehearsal; no generic item use, quest, production
+ * HP/storage, provider, party splash, revive or outgoing network. Simulator
+ * and tiny personal bag are owned here with no injected action callbacks. */
+export function installDawnBerryPotion(o:DawnBerryPotionOptions) {
+  if (!plain(o,keys) || o.mode!==MODE || o.backend!=='memory' || o.contentKey!==DAWN_TOWN_CONTENT ||
+      o.mapVersion!==DAWN_BERRY_POTION_MAP || !identifier(o.worldSaveId) || !identifier(o.saveEpoch) ||
+      types.isProxy(o.provisioned) || !Array.isArray(o.provisioned) || o.provisioned.length<1 || o.provisioned.length>4) {
+    throw new Error('Explicit Dawn berry potion rehearsal required');
+  }
+  const roster=Array.from(o.provisioned);
+  if (roster.some(r => !plain(r,['actorId','jam','bottles']) || !identifier(r.actorId) || !provisionCount(r.jam) || !provisionCount(r.bottles)) ||
+      new Set(roster.map(r=>r.actorId)).size!==roster.length) throw new Error('Expected unique personal potion stock');
+  const recipe=authoredPotion(), scene=buildDawnBerryPotionScene();
+  const inside=(x:number,y:number)=>x>=0&&y>=0&&x<scene.width&&y<scene.height;
+  const world=new WorldSim({
+    roomId:JSON.stringify([MODE,o.worldSaveId,o.saveEpoch]),seed:793,sizeCells:scene.engineSize,
+    collision:true,mobs:false,wiring:false,camps:[],altars:[],archiveSink:null,
+    regionAt:(x,y)=>inside(x,y)?DAWN_TOWN_CHAPTER:null,
+    biomeAt:(x,y)=>inside(x,y)?'MEADOW':null,
+  });
+  for (let y=0;y<scene.engineSize;y++) for(let x=0;x<scene.engineSize;x++) world.setCell(x,y,scene.tiles[y*scene.engineSize+x]!);
+  function ground(x:number,y:number) {
+    if (!inside(x,y)) return false;
+    const t=world.grid.fieldsAt(x,y);
+    return t.elev===Elevation.GROUND&&t.base===BaseFluid.GRASS&&t.floor===2&&world.fluid.amountAt(x,y)===0;
+  }
+  const sites=DAWN_BERRY_POTION_SITES;
+  type Site=(typeof sites)[keyof typeof sites];
+  function reaches(actor:string,site:Site) {
+    const p=world.playerPosition(actor),[x,y]=site.at;
+    if (!p || p.z!==0 || !ground(Math.floor(p.x),Math.floor(p.y)) || !ground(x,y) ||
+        world.blockAt(x,y)!==site.obj || Math.hypot(p.x-x-.5,p.y-y-.5)>1.65) return false;
+    return !losBlocked(p.x,p.y,x+.5,y+.5,(qx,qy)=>(qx!==x||qy!==y)&&(!inside(qx,qy)||isSolidObj(world.blockAt(qx,qy))));
+  }
+  const seats=Object.freeze(roster.map(({actorId,jam,bottles},i)=>{
+    world.addPlayer(actorId,scene.entry[0]+.5+(i%2)*.25,scene.entry[1]+.5+Math.floor(i/2)*.25);
+    let doses=0, ready=0, practice=false;
+    const stock=()=>Object.freeze({[JAM]:jam,[BOTTLE]:bottles,[POTION]:doses});
+    const vitals=()=>world.vitals.get(actorId);
+    const view=()=>{
+      const v=vitals(), position=world.playerPosition(actorId);
+      if (!v || !position) return deny('no-actor');
+      return Object.freeze({status:'view' as const,position:Object.freeze(position),frame:world.frame,stock:stock(),
+        health:Object.freeze({hp:v.hp,maxHp:v.maxHp,downed:v.downed}),practice,waitFrames:Math.max(0,ready-world.frame)});
+    };
+    return Object.freeze({actorId,port:Object.freeze({
+      view,
+      move(dx:number,dy:number) {
+        const p=world.playerPosition(actorId);
+        if (!p || !Number.isFinite(dx) || !Number.isFinite(dy) || Math.hypot(dx,dy)>.25) return deny('invalid-step');
+        const moved=world.applyPlayerMove(actorId,p.x+dx,p.y+dy);
+        return {status:moved?'moved' as const:'blocked' as const,position:world.playerPosition(actorId)};
+      },
+      brewOwn(...args:never[]) {
+        if (args.length) return deny('unexpected-target');
+        if (!vitals() || vitals()!.downed) return deny('actor-not-standing');
+        if (!reaches(actorId,sites.dyeVat)) return deny('out-of-vat-reach');
+        if (doses>=OWNER_CAPACITY) return deny('own-bag-full');
+        if (jam<recipe.jam || bottles<recipe.bottles) return deny('missing-own-ingredients');
+        jam-=recipe.jam; bottles-=recipe.bottles; doses++;
+        return Object.freeze({status:'brewed-own' as const,itemId:POTION,quantity:1,stock:stock()});
+      },
+      choosePractice(wanted:boolean,...extra:never[]) {
+        if (typeof wanted!=='boolean' || extra.length) return deny('invalid-practice-choice');
+        if (!reaches(actorId,sites.practicePost)) return deny('out-of-practice-reach');
+        if (!vitals() || vitals()!.downed) return deny('actor-not-standing');
+        practice=wanted;
+        return Object.freeze({status:wanted?'practice-opted-in' as const:'practice-declined' as const});
+      },
+      tryPracticeOwn(...args:never[]) {
+        if (args.length) return deny('unexpected-target');
+        if (!practice) return deny('opt-in-first');
+        if (!reaches(actorId,sites.practicePost)) return deny('out-of-practice-reach');
+        const v=vitals();
+        if (!v || v.downed) return deny('actor-not-standing');
+        const before=v.hp;
+        const hit=world.vitals.applyDamage(actorId,PRACTICE_BUMP);
+        if (hit.applied<=0) return deny('practice-not-applied');
+        if (hit.downed) practice=false;
+        return Object.freeze({status:'practice-hit-own' as const,lostHp:before-v.hp,hp:v.hp,downed:v.downed});
+      },
+      drinkOwn(...args:never[]) {
+        if (args.length) return deny('unexpected-target');
+        const v=vitals();
+        if (!v || v.downed || v.hp<=0) return deny('actor-not-standing');
+        if (doses===0) return deny('no-own-potion');
+        if (world.frame<ready) return deny('own-cooldown');
+        if (v.hp>=v.maxHp) return deny('hp-already-full');
+        // One synchronous, captive operation: no caller callbacks or async
+        // between the engine heal and the nonthrowing bag/cooldown writes.
+        // No durable/cross-store atomicity, or healing another actor.
+        const healed=world.healPlayer(actorId,recipe.heal);
+        if (healed<=0) return deny('heal-not-applied');
+        doses--; ready=world.frame+recipe.cooldown;
+        return Object.freeze({status:'drank-own' as const,itemId:POTION,healed,hp:v.hp,
+          remaining:doses,waitFrames:recipe.cooldown});
+      },
+    })});
+  }));
+  return Object.freeze({scope:Object.freeze({mode:MODE,contentKey:o.contentKey,mapVersion:o.mapVersion,
+    worldSaveId:o.worldSaveId,saveEpoch:o.saveEpoch}),text:DAWN_BERRY_POTION_TEXT,seats,
+    advanceOwnFixture(frames:number) {
+      if (!Number.isSafeInteger(frames) || frames<1 || frames>secondsToTicks(8)) return deny('invalid-fixture-frames');
+      world.run(frames);
+      return Object.freeze({status:'advanced-fixture' as const,frame:world.frame});
+    },
+  });
+}
