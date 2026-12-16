@@ -7,6 +7,9 @@ import {
   buildSaltTideBeaconStoryScene, SALT_BEACON_STORY_MAP, SALT_BEACON_STORY_EVIDENCE, SALT_BEACON_STORY_ORIGINALS,
   SALT_BEACON_STORY_SITES, SALT_BEACON_STORY_TEXT, SALT_STORY_DIAL, SALT_STORY_WATER,
 } from '../world/chapters/salt_tide_beacon_story_scene.ts';
+import {
+  buildSaltArchiveLandingScene, SALT_ARCHIVE_CUT, SALT_ARCHIVE_LANDING_MAP, SALT_ARCHIVE_POST,
+} from '../world/chapters/salt_archive_landing_scene.ts';
 import { WorldSim } from './world_sim.ts';
 
 const seatTag: unique symbol = Symbol('owned salt beacon story');
@@ -41,6 +44,11 @@ export interface SaltBeaconStoryOptions {
   /** Optional invitation only. Both parties must still explicitly opt in, work, and read their own sources. */
   readonly invitedPair:readonly [string,string] | null;
 }
+export interface SaltBeaconArchiveLandingOptions extends Omit<SaltBeaconStoryOptions, 'mode' | 'mapVersion' | 'entry'> {
+  readonly mode:'in-process-salt-beacon-archive-landing@1';
+  readonly mapVersion:typeof SALT_ARCHIVE_LANDING_MAP;
+  readonly entry:'archiveLanding';
+}
 const KEYS=['mode','backend','contentKey','mapVersion','worldSaveId','saveEpoch','entry','authorizedActors','invitedPair'];
 const key=(x:unknown):x is string=>typeof x==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(x);
 const denied=<R extends string>(reason:R)=>({status:'denied' as const,reason});
@@ -51,9 +59,19 @@ const text = SALT_BEACON_STORY_TEXT, ideals = SALT_BEACON_STORY_ORIGINALS, sites
  * There is no listener, clock, public route/quest write, transport grant,
  * party batch credit, combined Clockwork evidence or persistence. */
 export function createSaltBeaconStory(o:SaltBeaconStoryOptions) {
+  return installBeaconStory(o,false).story;
+}
+
+/** The paired case installer parks this exact body at the dry T10 cut. */
+export function createSaltBeaconArchiveLanding(o:SaltBeaconArchiveLandingOptions) {
+  return Object.freeze(installBeaconStory(o,true));
+}
+
+function installBeaconStory<O extends SaltBeaconStoryOptions|SaltBeaconArchiveLandingOptions>(o:O, landing:boolean) {
   if (!o || typeof o!=='object' || Reflect.ownKeys(o).length!==KEYS.length || KEYS.some(k=>!Object.hasOwn(o,k)) ||
-      o.mode!=='in-process-salt-beacon-story' || o.backend!=='memory' || o.contentKey!==SALT_TIDE_CONTENT ||
-      o.mapVersion!==SALT_BEACON_STORY_MAP || (o.entry!=='riverBank'&&o.entry!=='cliffPath') || !key(o.worldSaveId) || !key(o.saveEpoch) ||
+      o.mode!==(landing?'in-process-salt-beacon-archive-landing@1':'in-process-salt-beacon-story') || o.backend!=='memory' || o.contentKey!==SALT_TIDE_CONTENT ||
+      o.mapVersion!==(landing?SALT_ARCHIVE_LANDING_MAP:SALT_BEACON_STORY_MAP) ||
+      (landing?o.entry!=='archiveLanding':o.entry!=='riverBank'&&o.entry!=='cliffPath') || !key(o.worldSaveId) || !key(o.saveEpoch) ||
       !Array.isArray(o.authorizedActors) || o.authorizedActors.length<1 || o.authorizedActors.length>3 ||
       !Array.from(o.authorizedActors).every(key) || new Set(o.authorizedActors).size!==o.authorizedActors.length) {
     throw new Error('Explicit isolated Salt Beacon story required');
@@ -61,9 +79,9 @@ export function createSaltBeaconStory(o:SaltBeaconStoryOptions) {
   const actors=Array.from(o.authorizedActors);
   const pair = o.invitedPair===null?null:Array.isArray(o.invitedPair)?[...o.invitedPair]:[];
   if(pair!==null&&(pair.length!==2||pair[0]===pair[1]||!pair.every(actor=>actors.includes(actor)))) throw new Error('Wrong local Salt Beacon invitation');
-  const scope=Object.freeze({contentKey:o.contentKey,mapVersion:o.mapVersion,worldSaveId:o.worldSaveId,saveEpoch:o.saveEpoch,
-    entry:o.entry,chapter:SALT_TIDE_CHAPTER});
-  const scene=buildSaltTideBeaconStoryScene();
+  const scope=Object.freeze({contentKey:o.contentKey,mapVersion:o.mapVersion as O['mapVersion'],worldSaveId:o.worldSaveId,saveEpoch:o.saveEpoch,
+    entry:o.entry as O['entry'],chapter:SALT_TIDE_CHAPTER});
+  const scene=landing?buildSaltArchiveLandingScene():buildSaltTideBeaconStoryScene();
   const inside=(x:number,y:number)=>x>=0&&y>=0&&x<scene.width&&y<scene.height;
   const world=new WorldSim({
     sizeCells:scene.engineSize,roomId:JSON.stringify([o.mode,scope.worldSaveId,scope.saveEpoch,scope.entry]),seed:786,
@@ -73,7 +91,8 @@ export function createSaltBeaconStory(o:SaltBeaconStoryOptions) {
   for(let y=0;y<scene.engineSize;y++)for(let x=0;x<scene.engineSize;x++)world.setCell(x,y,scene.tiles[y*scene.engineSize+x]!);
   world.fluid.setCell(...SALT_STORY_WATER.at,{base:BaseFluid.SHALLOW_WATER,amount:SALT_STORY_WATER.amount});
   const members=new Map<SaltBeaconStorySeat,Member>(), byActor=new Map<string,Member>();
-  const [sx,sy]=SALT_TIDE_NODES[scope.entry];
+  const entry:SaltBeaconStoryOptions['entry']|SaltBeaconArchiveLandingOptions['entry']=scope.entry;
+  const [sx,sy]=entry==='archiveLanding'?SALT_ARCHIVE_CUT:SALT_TIDE_NODES[entry];
   const seats=Object.freeze(actors.map((actor,slot)=>{
     const seat=Object.freeze({[seatTag]:true as const});
     const m:Member={actor,slot,route:null,gauge:false,bank:false,opt:false,job:null,contributed:false,ownWork:null,outboundRead:null,islandRead:null,record:null};
@@ -118,7 +137,7 @@ export function createSaltBeaconStory(o:SaltBeaconStoryOptions) {
     if(m.ownWork)return !m.outboundRead||!m.islandRead?'read-originals':'file-own-log';
     return m.route===null?'notice':!m.gauge||!m.bank?'read-shore':!m.job?'choose-work':m.job.phase;
   }
-  return Object.freeze({
+  const story=Object.freeze({
     scope,seats,
     view(seat:SaltBeaconStorySeat){
       const m=members.get(seat);
@@ -281,4 +300,14 @@ export function createSaltBeaconStory(o:SaltBeaconStoryOptions) {
         {status:'filed-own-beacon-log' as const,key:SALT_BEACON_STORY_EVIDENCE,record:m.record,notice:text.conclusion}:denied('stale-beacon-log');
     },
   });
+  function verifyOwnArchiveCut(seat:SaltBeaconStorySeat) {
+    const member=members.get(seat);
+    if(!landing||!member)return denied('foreign-seat');
+    const p=position(member),[x,y]=SALT_ARCHIVE_CUT;
+    if(!p||p.z!==0||!Number.isFinite(p.x)||!Number.isFinite(p.y)||
+      Math.abs(p.x-x-.5)>.25||Math.abs(p.y-y-.5)>.25||
+      !near(member,SALT_ARCHIVE_POST.at,SALT_ARCHIVE_POST.obj))return denied('out-of-reach');
+    return {status:'own-dry-t10-footing' as const};
+  }
+  return {story,verifyOwnArchiveCut};
 }
