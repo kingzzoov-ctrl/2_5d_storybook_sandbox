@@ -18,16 +18,17 @@ import { createR2FixedState, decideR2FixedQuest, R2_FIXED_CREEK_BAY_ID } from '.
 import { WorldSim } from './world_sim.ts';
 import {
   attachCreekBayCourier, reopenCreekBayCourier, withCreekBayCourierStations,
-  type R2CreekBayCourierBacking, type R2CreekBayCourierDelivery,
+  type R2CreekBayCourierBacking, type R2CreekBayCourierDelivery, type R2CreekBayCourierTrip,
 } from './r2_creek_bay_courier.ts';
+import { planCreekPersonal, projectCreekPersonal, type R2CreekPersonalFact } from './r2_creek_bay_personal.ts';
 
 /**
  * Explicitly in-process only. Does not construct RoomRuntime or install any
  * transport/registry, because even legacy join() grants its starting pack.
  * Reuses the engine's tile and movement APIs, not the legacy assembly or a
- * graph masquerading as collision. No game clock or adapter for physical
- * progress. The @1 entry writes only private bulletin consent. The separately
- * opted-in @2 entry below can run private, nonpublishable valve candidates.
+ * graph masquerading as collision. No game clock or production progress.
+ * The @1 entry writes only private bulletin consent. Separately opted-in
+ * @2 entries add captive hydraulics, custody, and own readback experiments.
  * The trusted installer owns the seats; these capabilities are not network
  * authentication, portable credentials, save handles, or client DTOs.
  */
@@ -79,7 +80,9 @@ type PreviewDenial = 'FOREIGN_SEAT' | 'INVALID_PROBE' | 'INVALID_ROUTE'
   | 'VALVE_OPERATOR_REQUIRED' | 'VALVE_ROUTE_REQUIRED' | 'VALVE_OUT_OF_REACH' | 'VALVE_TRIAL_ACTIVE'
   | 'VALVE_BASELINE_UNAVAILABLE' | 'VALVE_TRIAL_PHASE' | 'STALE_VALVE_TRIAL'
   | 'STALE_HYDRAULIC_HANDOFF' | 'INVALID_HYDRAULIC_REV' | 'HYDRAULIC_ALREADY_SUPPLIED'
-  | 'D2_WATER_COMMISSIONER_REQUIRED' | 'D2_WATER_DELIVERY_REQUIRED' | 'D2_WATER_PREPARE_FAILED';
+  | 'D2_WATER_COMMISSIONER_REQUIRED' | 'D2_WATER_DELIVERY_REQUIRED' | 'D2_WATER_PREPARE_FAILED'
+  | 'D2_STORY_ROUTE_UNAVAILABLE' | 'D2_PERSONAL_PICKUP_UNVERIFIED' | 'D2_PERSONAL_DELIVERY_REQUIRED'
+  | 'D2_WITNESS_OUT_OF_REACH' | 'D2_WITNESS_WATER_UNAVAILABLE';
 const denied = <R extends PreviewDenial>(reason: R) => ({ status: 'denied' as const, reason });
 
 export function createR2CreekBayPreview(options: R2CreekBayPreviewOptions) {
@@ -100,7 +103,8 @@ function buildPreview(options: Omit<R2CreekBayPreviewOptions, 'mode'> & {
   // Structured, R2-domain identity; never room_main, play, or a pathname.
   const roomId = JSON.stringify([options.mode === 'in-process-preview' ? 'r2-in-process-preview'
     : options.mode === 'in-process-courier-preview' ? 'r2-courier-preview'
-    : options.mode === 'in-process-courier-water-preview' ? 'r2-courier-water-preview' : 'r2-hydraulic-preview',
+    : options.mode === 'in-process-courier-water-preview' ? 'r2-courier-water-preview'
+    : options.mode === 'in-process-courier-story-preview' ? 'r2-courier-story-preview' : 'r2-hydraulic-preview',
   scope.contentKey, scope.worldSaveId, scope.saveEpoch]);
   const inLayout = (x: number, y: number) => x >= 0 && x < terrain.width && y >= 0 && y < terrain.height;
   const world = new WorldSim({
@@ -266,7 +270,19 @@ function buildPreview(options: Omit<R2CreekBayPreviewOptions, 'mode'> & {
       };
     },
   };
-  return { preview, locate, projectFixed, world, chapter, publicState: () => chapter.current.public };
+  return {
+    preview, locate, projectFixed, world, chapter, publicState: () => chapter.current.public,
+    personalView: (actorId: string) => projectCreekPersonal(fixed, actorId),
+    applyCourierPersonal(actorId: string, fact: R2CreekPersonalFact) {
+      const proposal = planCreekPersonal(scope, fixed, chapter.current, actorId, fact);
+      if (proposal.status !== 'recorded') return proposal;
+      // Both verified private projections are ready. No callbacks or await
+      // can expose one projection without the other.
+      fixed = proposal.fixed;
+      chapter.current = proposal.chapter;
+      return { status: 'recorded' as const };
+    },
+  };
 }
 
 /** Only the trusted in-process installer supplies these roles. A route
@@ -283,7 +299,11 @@ export interface R2CreekBayCourierWaterOptions extends Omit<R2CreekBayHydraulicP
   /** A subset of the trusted installer-approved hydraulic operators. */
   readonly waterPublishers: readonly string[];
 }
-type HydraulicInstallOptions = R2CreekBayHydraulicPreviewOptions | R2CreekBayCourierPreviewOptions | R2CreekBayCourierWaterOptions;
+export interface R2CreekBayCourierStoryOptions extends Omit<R2CreekBayCourierWaterOptions, 'mode'> {
+  readonly mode: 'in-process-courier-story-preview';
+}
+type WaterInstallOptions = R2CreekBayCourierWaterOptions | R2CreekBayCourierStoryOptions;
+type HydraulicInstallOptions = R2CreekBayHydraulicPreviewOptions | R2CreekBayCourierPreviewOptions | WaterInstallOptions;
 const HYDRAULIC_FIELDS = new Set([...CONFIG_FIELDS, 'hydraulicOperators']);
 const COMMISSION_FIELDS = new Set([...HYDRAULIC_FIELDS, 'waterPublishers']);
 const trialBrand: unique symbol = Symbol('r2-creek-bay-valve-trial');
@@ -386,8 +406,86 @@ export function createR2CreekBayCourierWaterPreview(
   options: R2CreekBayCourierWaterOptions, backing: R2CreekBayCourierBacking,
   installCommissioner: (controller: R2CreekBayWaterCommissioner) => void,
 ) {
+  return assembleCourierWater(options, 'in-process-courier-water-preview', backing, installCommissioner).api;
+}
+
+/** Explicit separate story rehearsal. Only actual #742 custody and an own
+ * read at the installed #746 water can advance one's private D2 rehearsal. */
+export function createR2CreekBayCourierStoryPreview(
+  options: R2CreekBayCourierStoryOptions, backing: R2CreekBayCourierBacking,
+  installCommissioner: (controller: R2CreekBayWaterCommissioner) => void,
+) {
+  const { api, assembled, courier } = assembleCourierWater(options, 'in-process-courier-story-preview', backing, installCommissioner);
+  function deliveryAtReturn(seat: R2CreekBayPreviewSeat, actorId: string) {
+    const delivered = courier.readPersonalDelivery(seat);
+    if (delivered === null || delivered.actorId !== actorId || delivered.scope.chapter !== R2_CH01_CHAPTER ||
+        delivered.scope.worldSaveId !== api.scope.worldSaveId || delivered.scope.saveEpoch !== api.scope.saveEpoch ||
+        delivered.scope.contentKey !== api.scope.contentKey || delivered.scope.mapVersion !== api.scope.mapVersion) return null;
+    return {
+      pickupRequestId: delivered.requestId, receiptKey: delivered.receiptKey,
+      mode: delivered.minimumSupplyAtDelivery ? 'equivalent' as const : 'original' as const,
+    };
+  }
+  return {
+    ...api,
+    view(seat: R2CreekBayPreviewSeat) {
+      const current = api.view(seat);
+      return current.status === 'view' ? { ...current, courierStory: assembled.personalView(current.actorId) } : current;
+    },
+    acceptFixedCh01(seat: R2CreekBayPreviewSeat, route: R2Ch01Route) {
+      if (assembled.locate(seat) === null) return denied('FOREIGN_SEAT');
+      if (route !== 'courier') return denied('D2_STORY_ROUTE_UNAVAILABLE');
+      return api.acceptFixedCh01(seat, route);
+    },
+    beginCourierTrip(seat: R2CreekBayPreviewSeat) {
+      const result = api.beginCourierTrip(seat);
+      if (result.status !== 'carrying') return result;
+      const picked = courier.readPersonalPickup(seat, result.trip);
+      if (picked !== null) {
+        const decided = assembled.applyCourierPersonal(picked.actorId, { kind: 'prepare', pickupRequestId: picked.pickupRequestId });
+        if (decided.status !== 'denied') return result;
+      }
+      // No DB write at pickup. An unusable rehearsal cannot consume the bag
+      // or strand its owner with an unpreparable but active trip.
+      api.cancelCourierTrip(seat, result.trip);
+      return denied('D2_PERSONAL_PICKUP_UNVERIFIED');
+    },
+    receiveCourierTrip(seat: R2CreekBayPreviewSeat, trip: R2CreekBayCourierTrip) {
+      if (assembled.locate(seat) === null) return denied('FOREIGN_SEAT');
+      if (!courier.atPersonalReturn(seat)) return denied('D2_WITNESS_OUT_OF_REACH');
+      return api.receiveCourierTrip(seat, trip);
+    },
+    recordCourierWork(seat: R2CreekBayPreviewSeat) {
+      const member = assembled.locate(seat);
+      if (member === null) return denied('FOREIGN_SEAT');
+      if (!courier.atPersonalReturn(seat)) return denied('D2_WITNESS_OUT_OF_REACH');
+      const done = deliveryAtReturn(seat, member.actorId);
+      if (done === null) return denied('D2_PERSONAL_DELIVERY_REQUIRED');
+      const recorded = assembled.applyCourierPersonal(member.actorId, { kind: 'work', ...done });
+      return recorded.status === 'denied' ? recorded : { ...recorded, mode: done.mode };
+    },
+    witnessCourierMinimum(seat: R2CreekBayPreviewSeat) {
+      const member = assembled.locate(seat);
+      if (member === null) return denied('FOREIGN_SEAT');
+      if (!courier.atPersonalReturn(seat)) return denied('D2_WITNESS_OUT_OF_REACH');
+      const done = deliveryAtReturn(seat, member.actorId);
+      if (done === null) return denied('D2_PERSONAL_DELIVERY_REQUIRED');
+      const observed = assembled.readObservedSupply(seat);
+      if (observed === null) return denied('D2_WITNESS_WATER_UNAVAILABLE');
+      const recorded = assembled.applyCourierPersonal(member.actorId, {
+        kind: 'witness', ...done, installedPublicRev: observed.publicRev,
+      });
+      return recorded.status === 'denied' ? recorded : { ...recorded, ...observed };
+    },
+  };
+}
+
+function assembleCourierWater(
+  options: WaterInstallOptions, mode: WaterInstallOptions['mode'], backing: R2CreekBayCourierBacking,
+  installCommissioner: (controller: R2CreekBayWaterCommissioner) => void,
+) {
   if (typeof installCommissioner !== 'function') throw new Error('Missing trusted D2 water commissioner installer');
-  checkHydraulicInstall(options, 'in-process-courier-water-preview');
+  checkHydraulicInstall(options, mode);
   if (!Array.isArray(options.waterPublishers) || options.waterPublishers.length === 0 ||
       [...options.waterPublishers].some(id => !options.hydraulicOperators.includes(id)) ||
       new Set(options.waterPublishers).size !== options.waterPublishers.length) {
@@ -403,13 +501,14 @@ export function createR2CreekBayCourierWaterPreview(
   courier = attachCreekBayCourier(assembled.world, assembled.api.seats, actorId => {
     const selected = assembled.projectFixed(actorId);
     return selected.status === 'accepted' && selected.route === 'courier';
-  }, store, () => assembled.publicState().publicRev);
+  }, store, assembled.publicState);
   installCommissioner(assembled.commissioner);
-  return withCourierApi(assembled.api, courier);
+  return { api: withCourierApi(assembled.api, courier), assembled, courier };
 }
 
 function checkHydraulicInstall(options: HydraulicInstallOptions, mode: HydraulicInstallOptions['mode']) {
-  const fields = mode === 'in-process-courier-water-preview' ? COMMISSION_FIELDS : HYDRAULIC_FIELDS;
+  const fields = mode === 'in-process-courier-water-preview' || mode === 'in-process-courier-story-preview'
+    ? COMMISSION_FIELDS : HYDRAULIC_FIELDS;
   if (options === null || typeof options !== 'object' || Object.keys(options).length !== fields.size ||
       [...fields].some(k => !Object.hasOwn(options, k)) ||
       options.mode !== mode || options.backend !== 'memory') {
@@ -432,7 +531,9 @@ function assembleHydraulicPreview(
   commissionPolicy?: WaterCommissionPolicy,
 ) {
   const operators = new Set(options.hydraulicOperators);
-  const { preview, world, locate, projectFixed, publicState, chapter } = buildPreview(options, terrain, terrain.initialAmounts);
+  const { preview, world, locate, projectFixed, publicState, chapter, applyCourierPersonal, personalView } =
+    buildPreview(options, terrain, terrain.initialAmounts);
+  const installsPersonalWater = options.mode === 'in-process-courier-story-preview';
   type Active = {
     readonly handle: R2CreekBayValveTrial;
     readonly route: R2Ch01Route;
@@ -444,6 +545,10 @@ function assembleHydraulicPreview(
   // These are private trials on independent clones, not concurrent active
   // world valves. Neither gains a way to publish to the live world.
   const trials = new Map<R2CreekBayPreviewSeat, Active>();
+  let publishedWater: {
+    readonly grid: WorldSim['grid']; readonly field: WorldSim['fluid'];
+    readonly publicRev: number; readonly gauges: ReturnType<typeof readCreekBayHydraulicGauges>;
+  } | null = null;
   let commissioned = new Map<R2CreekBayHydraulicHandoff, {
     readonly seat: R2CreekBayPreviewSeat; readonly expectedPublicRev: number; readonly receipt: CommissionReceipt;
   }>();
@@ -648,6 +753,9 @@ function assembleHydraulicPreview(
       const receipt: CommissionReceipt = Object.freeze({ currentPublicRev: decision.state.public.publicRev, minimumSupply: true });
       const remembered = new Map(commissioned).set(handoff, { seat, expectedPublicRev, receipt });
       const result = { status: 'commissioned' as const, ...receipt };
+      const observedImage = installsPersonalWater ? {
+        ...image, publicRev: receipt.currentPublicRev, gauges: readCreekBayHydraulicGauges(image.field),
+      } : null;
 
       // Everything that can reject, read storage, allocate, or call an
       // adapter is above. These are synchronous assignments to private
@@ -656,6 +764,7 @@ function assembleHydraulicPreview(
       world.fluid = image.field;
       chapter.current = decision.state;
       commissioned = remembered;
+      publishedWater = observedImage;
       return result;
     },
   });
@@ -725,5 +834,20 @@ function assembleHydraulicPreview(
       return { status: 'cancelled' as const };
     },
   };
-  return { api, world, projectFixed, publicState, commissioner };
+  return {
+    api, world, locate, projectFixed, publicState, commissioner, applyCourierPersonal, personalView,
+    readObservedSupply(seat: R2CreekBayPreviewSeat) {
+      const member = locate(seat), current = publicState(), image = publishedWater;
+      if (member === null || image === null || !current.minimumSupply || current.supplyRoute !== 'courier' ||
+          current.publicRev !== image.publicRev || world.grid !== image.grid || world.fluid !== image.field ||
+          !atDryControl(member.position, 'courier')) return null;
+      // Read both endpoints from the still-installed, independently
+      // verified at-rest field. Baseline water, a private trial, or
+      // a public flag cannot stand in for these actual samples.
+      const now = readCreekBayHydraulicGauges(world.fluid), old = image.gauges;
+      if (now.inlet !== old.inlet || now.split !== old.split ||
+          now.homes !== old.homes || now.nursery !== old.nursery || now.nest !== old.nest) return null;
+      return { publicRev: image.publicRev, gauges: { homes: now.homes, nursery: now.nursery } };
+    },
+  };
 }

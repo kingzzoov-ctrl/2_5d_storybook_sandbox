@@ -4,6 +4,7 @@ import { isSolidObj } from '../../../shared/world/passable.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { createR2CreekBayStore, type R2CreekBayStoreOptions, type R2CreekBayStoreSeat } from '../db/r2_creek_bay_store.ts';
 import { losBlocked } from '../world/vision.ts';
+import type { R2Ch01Public } from '../quests/r2_ch01_progress.ts';
 import { CREEK_BAY_GRAYBOX, type GrayboxCell } from '../world/chapters/creek_bay_graybox.ts';
 import { type CreekBayHydraulicTerrain } from '../world/chapters/creek_bay_hydraulics.ts';
 import type { R2CreekBayPreviewSeat } from './r2_creek_bay_preview.ts';
@@ -115,6 +116,7 @@ export interface R2CreekBayCourierDelivery {
   readonly consumedCustodyRev: number;
   readonly receiptKey: string;
   readonly publicRev: number;
+  readonly minimumSupplyAtDelivery: boolean;
   readonly scope: ReturnType<typeof reopenCreekBayCourier>['scope'];
 }
 type Denial =
@@ -129,7 +131,7 @@ export function attachCreekBayCourier(
   seatOwners: readonly { readonly actorId: string; readonly seat: R2CreekBayPreviewSeat }[],
   chosenCourier: (actorId: string) => boolean,
   store: ReturnType<typeof reopenCreekBayCourier>,
-  readPublicRev?: () => number,
+  readPublic?: () => R2Ch01Public,
 ) {
   const roomSeats = new Map(seatOwners.map(({ actorId, seat }) => [seat, actorId]));
   const dbSeats = new Map(store.seats.map(({ actorId, seat }) => [actorId, seat]));
@@ -146,7 +148,7 @@ export function attachCreekBayCourier(
     const storeSeat = dbSeats.get(actorId);
     return position === null || storeSeat === undefined ? null : { actorId, position, storeSeat };
   }
-  function atStation(pos: Point, station: typeof stations[number], stand: GrayboxCell) {
+  function atStation(pos: Point, station: typeof stations[number], stand: GrayboxCell, checkSolidEndpoint = false) {
     if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y) || pos.z !== 0) return false;
     const x = Math.floor(pos.x), y = Math.floor(pos.y);
     const [mx, my] = station.marker;
@@ -156,7 +158,8 @@ export function attachCreekBayCourier(
     return isGround(c) && !isSolidObj(c.obj) && world.fluid.amountAt(x, y) === 0 &&
       isGround(marker) && marker.obj === station.object && world.fluid.amountAt(mx, my) === 0 &&
       !losBlocked(pos.x, pos.y, mx + 0.5, my + 0.5,
-        (gx, gy) => !inMap(gx, gy) || isSolidObj(world.blockAt(gx, gy)));
+        (gx, gy) => !(checkSolidEndpoint && gx === mx && gy === my) &&
+          (!inMap(gx, gy) || isSolidObj(world.blockAt(gx, gy))));
   }
   function withinLeg(pos: Point, leg: ReadonlySet<number>) {
     const x = Math.floor(pos.x), y = Math.floor(pos.y);
@@ -183,20 +186,45 @@ export function attachCreekBayCourier(
     } catch { return null; }
   }
 
+  function verifiedDelivery(seat: R2CreekBayPreviewSeat) {
+    const actor = member(seat), fact = deliveries.get(seat);
+    if (!actor || !fact || actor.actorId !== fact.actorId || !chosenCourier(actor.actorId)) return null;
+    const data = ownView(actor.storeSeat);
+    // A matching SQL row corroborates the event, not a substitute for the
+    // genuine physical trip actually committed by this captive installation.
+    if (!data?.claims.some(c => c.claimId === fact.claimId && c.stage === 'consumed' &&
+        c.revision === fact.consumedCustodyRev) ||
+        !data.receipts.some(r => r.actorId === fact.actorId && r.claimId === fact.claimId &&
+        r.requestId === fact.requestId && r.consumedCustodyRev === fact.consumedCustodyRev &&
+        r.receiptKey === fact.receiptKey)) return null;
+    return fact;
+  }
+
+  function atPersonalReturn(seat: R2CreekBayPreviewSeat) {
+    const actor = member(seat);
+    return actor !== null && atStation(actor.position, stations[2], RECEIVE_AT, true);
+  }
+
   return {
     readDelivery(seat: R2CreekBayPreviewSeat, publicRev: number): R2CreekBayCourierDelivery | null {
-      const actor = member(seat), fact = deliveries.get(seat);
-      if (!actor || !fact || actor.actorId !== fact.actorId || fact.publicRev !== publicRev ||
-          readPublicRev?.() !== publicRev || !chosenCourier(actor.actorId)) return null;
-      const data = ownView(actor.storeSeat);
-      // Read-only corroboration with the durable receipt that this instance
-      // actually committed. An old/replayed record cannot create a fact.
-      if (!data?.claims.some(c => c.claimId === fact.claimId && c.stage === 'consumed' &&
-          c.revision === fact.consumedCustodyRev) ||
-          !data.receipts.some(r => r.actorId === fact.actorId && r.claimId === fact.claimId &&
-          r.requestId === fact.requestId && r.consumedCustodyRev === fact.consumedCustodyRev &&
-          r.receiptKey === fact.receiptKey)) return null;
-      return fact;
+      if (deliveries.get(seat)?.publicRev !== publicRev || readPublic?.().publicRev !== publicRev) return null;
+      return verifiedDelivery(seat);
+    },
+    // Story-only checks. A solid verified notice can be the endpoint,
+    // but letting the LOS rescue skip intervening obstructions is unsafe.
+    atPersonalReturn,
+    readPersonalPickup(seat: R2CreekBayPreviewSeat, handle: R2CreekBayCourierTrip) {
+      const m = member(seat), trip = trips.get(seat);
+      if (!m || !trip || trip.handle !== handle || trip.phase !== 'to-checkpoint' || !chosenCourier(m.actorId) ||
+          !atStation(m.position, stations[0], anchor('post-office'), true)) return null;
+      // Same synchronous successful pickup, whose ready row was read
+      // by beginCourierTrip. Only the actual local issued handle matches.
+      return { actorId: m.actorId, pickupRequestId: trip.requestId };
+    },
+    readPersonalDelivery(seat: R2CreekBayPreviewSeat) {
+      // An early delivery keeps its original witnessable status if the
+      // public revision advanced. The separate commission gate above does not.
+      return atPersonalReturn(seat) ? verifiedDelivery(seat) : null;
     },
     /** Read the actual post-collision body, including a partially blocked move. */
     afterMove(seat: R2CreekBayPreviewSeat) {
@@ -237,7 +265,7 @@ export function attachCreekBayCourier(
         if (carrier.trip.phase === 'to-checkpoint') return deny('D2_WRONG_STAGE');
         if (!atStation(carrier.position, stations[2], RECEIVE_AT)) return deny('D2_OUT_OF_REACH');
         const { claimId, requestId, custodyRev } = carrier.trip;
-        const priorPublicRev = readPublicRev?.();
+        const priorPublic = readPublic?.();
         try {
           const result = store.receive(carrier.storeSeat, { scope: store.scope, requestId, claimId, expectedCustodyRev: custodyRev });
           if (result.status === 'denied') {
@@ -246,13 +274,13 @@ export function attachCreekBayCourier(
           }
           carrier.trip.phase = 'received';
           const r = result.receipt;
-          if (result.status === 'committed' && priorPublicRev !== undefined &&
-              readPublicRev?.() === priorPublicRev && trips.get(seat) === carrier.trip &&
+          if (result.status === 'committed' && priorPublic !== undefined &&
+              readPublic?.() === priorPublic && trips.get(seat) === carrier.trip &&
               r.actorId === carrier.actorId && r.claimId === claimId && r.requestId === requestId &&
               r.priorCustodyRev === custodyRev && r.consumedCustodyRev === custodyRev + 1) {
             deliveries.set(seat, Object.freeze({ actorId: r.actorId, claimId, requestId,
               consumedCustodyRev: r.consumedCustodyRev, receiptKey: r.receiptKey,
-              scope: store.scope, publicRev: priorPublicRev }));
+              scope: store.scope, publicRev: priorPublic.publicRev, minimumSupplyAtDelivery: priorPublic.minimumSupply }));
           }
           return result;
         } catch {
