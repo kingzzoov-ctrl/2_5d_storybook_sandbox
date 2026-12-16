@@ -231,20 +231,45 @@ interface DownstreamTransfer {
   readonly downstreamGain: number;
 }
 type DiagnosticFault = 'safety' | 'source-timeout' | 'tail-timeout';
+type DiagnosticScope = NonNullable<ReturnType<typeof diagnosticScope>>;
+type TrialPhase = 'ready' | 'source-flow' | 'source-ready' | 'tail-flow' | 'observed' | 'inconclusive';
+
+export function readCreekBayHydraulicGauges(field: FluidField) {
+  return {
+    inlet: field.amountAt(...HEAD_GAUGE), split: field.amountAt(...SPLIT),
+    homes: field.amountAt(...HOMES), nursery: field.amountAt(...NURSERY), nest: field.amountAt(70, 56),
+  };
+}
+
+/** Trusted in-process assembler boundary. The caller's installed field is
+ * only checked and cloned, never stepped, opened, written, or returned. */
+export function createCreekBayHydraulicTrial(options: CreekBayHydraulicDiagnosticOptions, installedField: FluidField) {
+  const scope = diagnosticScope(options);
+  if (scope === null || !(installedField instanceof FluidField)) return null;
+  return buildTrial(scope, installedField);
+}
 
 /**
  * One captive fresh trial, not authentication or a public transition. No
  * injection of field state, sample values or elapsed time by the caller.
  */
 export function inspectCreekBayHydraulics(options: CreekBayHydraulicDiagnosticOptions) {
-  const candidateScope = diagnosticScope(options);
-  if (candidateScope === null) return { status: 'denied', reason: 'incompatible-scope' } as const;
-  const scope = candidateScope;
+  const scope = diagnosticScope(options);
+  if (scope === null) return { status: 'denied', reason: 'incompatible-scope' } as const;
+  const trial = buildTrial(scope);
+  trial.openSource();
+  while (trial.phase() === 'source-flow') trial.step();
+  trial.openTail();
+  while (trial.phase() === 'tail-flow') trial.step();
+  return trial.diagnostic();
+}
+
+function buildTrial(scope: DiagnosticScope, installedField?: FluidField) {
   const { terrain, routes, wet, gates, head, nest, minimumRuns, downstream, gauges } = buildLayout();
   const { engineSize, initialAmounts } = terrain;
   const route = routes[scope.route];
   const grid = new WorldGrid();
-  const field = new FluidField(engineSize, engineSize);
+  const field = installedField?.clone() ?? new FluidField(engineSize, engineSize);
   const xOf = (i: number) => i % engineSize;
   const yOf = (i: number) => Math.floor(i / engineSize);
   const amount = (i: number) => field.amountAt(xOf(i), yOf(i));
@@ -252,29 +277,39 @@ export function inspectCreekBayHydraulics(options: CreekBayHydraulicDiagnosticOp
   const sum = (region: readonly number[]) => region.reduce((n, i) => n + amount(i), 0);
   const unchanged = (region: readonly number[]) => region.every(i => amount(i) === initialAmounts[i]);
   const still = ROUTES.filter(r => r !== scope.route).flatMap(r => routes[r].active).concat(nest);
-  function project(i: number, tile: Readonly<TileFields>, startAmount?: number) {
-    const x = xOf(i), y = yOf(i);
-    grid.setCell(x, y, tile);
-    field.setCell(x, y, { elev: grid.elevAt(x, y), base: tile.base, solid: grid.isSolidAt(x, y), amount: startAmount });
-  }
+  const fits = field.width === engineSize && field.height === engineSize;
   for (let i = 0; i < terrain.cells.length; i += 1) {
-    // Dry cells remain zero without queuing thousands of active cells.
-    project(i, terrain.cells[i]!, initialAmounts[i] === 0 ? undefined : initialAmounts[i]);
+    const x = xOf(i), y = yOf(i), tile = terrain.cells[i]!;
+    grid.setCell(x, y, tile);
+    if (installedField === undefined) {
+      // Dry cells remain zero without queuing thousands of active cells.
+      field.setCell(x, y, { elev: grid.elevAt(x, y), base: tile.base, solid: grid.isSolidAt(x, y),
+        amount: initialAmounts[i] === 0 ? undefined : initialAmounts[i] });
+    }
   }
 
+  let phase: TrialPhase = 'ready';
+  let fault: DiagnosticFault | null = null;
   let frame = 0;
-  let ticksBeforeTail = 0;
+  let tailOpenedAt: number | null = null;
   let sourceTransfer: SourceTransfer | null = null;
   let downstreamTransfer: DownstreamTransfer | null = null;
   let samples: HydraulicLevelSample[] = [];
+  let headBefore = 0, routeBefore = 0, bodyBefore = 0, upstreamBefore = 0, downstreamBefore = 0;
   const open = new Set<number>();
   const isWithin = (v: number, low: number, high: number) => v >= low && v <= high;
+  function fail(reason: DiagnosticFault): false {
+    phase = 'inconclusive';
+    fault = reason;
+    return false;
+  }
   function openGate(i: number) {
-    if (!gates.has(i) || open.has(i) || amount(i) !== 0 || !grid.isSolidAt(xOf(i), yOf(i))) {
-      throw new Error('Invalid candidate gate transition');
-    }
-    project(i, BED);
+    const x = xOf(i), y = yOf(i);
+    if (!gates.has(i) || open.has(i) || amount(i) !== 0 || !grid.isSolidAt(x, y)) return fail('safety');
+    grid.setCell(x, y, BED);
+    field.setCell(x, y, { elev: grid.elevAt(x, y), base: BED.base, solid: grid.isSolidAt(x, y) });
     open.add(i);
+    return true;
   }
   function hardSafe() {
     if (!nest.every(i => isWithin(amount(i), 280, 650)) || !unchanged(still) ||
@@ -301,63 +336,93 @@ export function inspectCreekBayHydraulics(options: CreekBayHydraulicDiagnosticOp
       sample.nest.every(n => isWithin(n, 280, 650)) &&
       [...route.active, ...minimumRuns].every(i => amount(i) >= 200 && kind(i) === FluidKind.WATER);
   }
-  function advance() {
-    frame += 1;
-    const report = field.step(FLUID_CELL_BUDGET);
-    if (report.deferredCells > 0) samples = [];
-    return { safe: report.phaseChanges === 0 && hardSafe(), unDeferred: report.deferredCells === 0 };
-  }
-  function finish(fault: DiagnosticFault | null) {
+  const tailFrames = () => tailOpenedAt === null ? 0 : frame - tailOpenedAt;
+  function trace() {
     return {
-      status: fault === null ? 'observed' as const : 'inconclusive' as const, fault, scope,
-      frame, tailFrames: open.has(route.tail) ? frame - ticksBeforeTail : 0, sourceTransfer, downstreamTransfer, stableSamples: samples,
+      fault, frame, tailFrames: tailFrames(),
+      sourceTransfer: sourceTransfer === null ? null : { ...sourceTransfer },
+      downstreamTransfer: downstreamTransfer === null ? null : { ...downstreamTransfer },
+      stableSamples: samples.map(sample => ({ ...sample, nest: [...sample.nest] })),
       lastReading: read(), totalMilli: field.total(),
     };
   }
 
-  if (!hardSafe() || initialAmounts.some((value, i) => amount(i) !== value)) return finish('safety');
-  const headBefore = sum(head), routeBefore = sum(route.active), bodyBefore = sum(route.body);
-  openGate(route.source);
-  for (let n = 0; n < SOURCE_STEPS; n += 1) {
-    const { safe, unDeferred } = advance();
-    if (!safe || !unchanged(downstream)) return finish('safety');
-    const headLoss = headBefore - sum(head);
-    const routeGain = sum(route.active) - routeBefore;
-    const routeBedGain = sum(route.body) - bodyBefore;
-    if (unDeferred && headLoss >= 128 && headLoss === routeGain && routeBedGain >= 64) {
-      sourceTransfer = { frame, headLoss, routeGain, routeBedGain };
-      break;
-    }
-  }
-  ticksBeforeTail = frame;
-  if (sourceTransfer === null) return finish('source-timeout');
-
-  const upstreamBefore = sum(head) + sum(route.active), downstreamBefore = sum(downstream);
-  openGate(route.tail);
-  for (let n = 1; n <= TAIL_STEPS; n += 1) {
-    const { safe, unDeferred } = advance();
-    if (!safe) return finish('safety');
-    const upstreamLoss = upstreamBefore - sum(head) - sum(route.active);
-    const downstreamGain = sum(downstream) - downstreamBefore;
-    if (unDeferred && downstreamGain >= 192 && downstreamGain === upstreamLoss) {
-      downstreamTransfer = { frame, upstreamLoss, downstreamGain };
-    } else {
-      downstreamTransfer = null;
-      samples = [];
-    }
-    if (n % SAMPLE_EVERY !== 0 || !unDeferred) continue;
-    const sample = read();
-    if (downstreamTransfer === null || !inSupplyRange(sample)) {
-      samples = [];
-      continue;
-    }
-    const previous = samples.at(-1);
-    if (previous !== undefined && (frame - previous.frame !== SAMPLE_EVERY ||
-        sampleLevels(previous).some((v, i) => Math.abs(v - sampleLevels(sample)[i]!) > MAX_LEVEL_CHANGE))) {
-      samples = [];
-    }
-    samples.push(sample);
-    if (samples.length === SAMPLE_COUNT) return finish(null);
-  }
-  return finish('tail-timeout');
+  return {
+    phase: () => phase,
+    diagnostic() {
+      return { status: phase === 'observed' ? 'observed' as const : 'inconclusive' as const, scope, ...trace() };
+    },
+    read() {
+      const gate = (i: number) => ({ at: [xOf(i), yOf(i)] as const, object: grid.objIdAt(xOf(i), yOf(i)), amount: amount(i) });
+      return { phase, sourceGate: gate(route.source), tailGate: gate(route.tail), ...trace() };
+    },
+    openSource() {
+      if (phase !== 'ready') return false;
+      const unmodified = fits && initialAmounts.every((value, i) => {
+        const tile = terrain.cells[i]!;
+        return amount(i) === value && field.elev[i] === tile.elev && field.base[i] === tile.base &&
+          field.solid[i] === (grid.isSolidAt(xOf(i), yOf(i)) ? 1 : 0);
+      });
+      if (!unmodified || !hardSafe() || field.pendingObj.length !== 0) return fail('safety');
+      headBefore = sum(head);
+      routeBefore = sum(route.active);
+      bodyBefore = sum(route.body);
+      if (!openGate(route.source)) return false;
+      phase = 'source-flow';
+      return true;
+    },
+    openTail() {
+      if (phase !== 'source-ready') return false;
+      upstreamBefore = sum(head) + sum(route.active);
+      downstreamBefore = sum(downstream);
+      if (!openGate(route.tail)) return false;
+      tailOpenedAt = frame;
+      phase = 'tail-flow';
+      return true;
+    },
+    step() {
+      if (phase !== 'source-flow' && phase !== 'tail-flow') return false;
+      frame += 1;
+      const report = field.step(FLUID_CELL_BUDGET);
+      if (report.deferredCells > 0) samples = [];
+      if (report.phaseChanges !== 0 || !hardSafe()) return fail('safety');
+      const current = report.deferredCells === 0;
+      if (phase === 'source-flow') {
+        if (!unchanged(downstream)) return fail('safety');
+        const headLoss = headBefore - sum(head), routeGain = sum(route.active) - routeBefore;
+        const routeBedGain = sum(route.body) - bodyBefore;
+        if (current && headLoss >= 128 && headLoss === routeGain && routeBedGain >= 64) {
+          sourceTransfer = { frame, headLoss, routeGain, routeBedGain };
+          phase = 'source-ready';
+        } else if (frame >= SOURCE_STEPS) return fail('source-timeout');
+        return true;
+      }
+      const upstreamLoss = upstreamBefore - sum(head) - sum(route.active);
+      const downstreamGain = sum(downstream) - downstreamBefore;
+      if (current && downstreamGain >= 192 && downstreamGain === upstreamLoss) {
+        downstreamTransfer = { frame, upstreamLoss, downstreamGain };
+      } else {
+        downstreamTransfer = null;
+        samples = [];
+      }
+      if (tailFrames() % SAMPLE_EVERY === 0 && current) {
+        const sample = read();
+        if (downstreamTransfer === null || !inSupplyRange(sample)) {
+          samples = [];
+        } else {
+          const previous = samples.at(-1);
+          if (previous !== undefined && (frame - previous.frame !== SAMPLE_EVERY ||
+              sampleLevels(previous).some((v, i) => Math.abs(v - sampleLevels(sample)[i]!) > MAX_LEVEL_CHANGE))) {
+            samples = [];
+          }
+          samples.push(sample);
+          if (samples.length === SAMPLE_COUNT) {
+            phase = 'observed';
+            return true;
+          }
+        }
+      }
+      return tailFrames() >= TAIL_STEPS ? fail('tail-timeout') : true;
+    },
+  };
 }

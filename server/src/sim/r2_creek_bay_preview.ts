@@ -1,6 +1,13 @@
+import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
+import { isSolidObj } from '../../../shared/world/passable.ts';
+import { losBlocked } from '../world/vision.ts';
+import {
+  buildCreekBayHydraulicTerrain, CREEK_BAY_HYDRAULIC_MAP_VERSION, createCreekBayHydraulicTrial,
+  readCreekBayHydraulicGauges,
+} from '../world/chapters/creek_bay_hydraulics.ts';
 import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
 import {
-  buildCreekBayPreviewTerrain, CREEK_BAY_PREVIEW_MAP_VERSION, CREEK_BAY_WORKSHOP_BOARD,
+  buildCreekBayPreviewTerrain, CREEK_BAY_PREVIEW_MAP_VERSION, CREEK_BAY_WORKSHOP_BOARD, type CreekBayPreviewTerrain,
 } from '../world/chapters/creek_bay_terrain.ts';
 import { resolveR2NpcContact, type R2NpcContactSnapshot, type R2NpcContactTarget } from '../npc/r2_role_contact.ts';
 import { createR2Ch01State, r2Ch01PersonalOf, type R2Ch01Route } from '../quests/r2_ch01_progress.ts';
@@ -12,7 +19,8 @@ import { WorldSim } from './world_sim.ts';
  * transport/registry, because even legacy join() grants its starting pack.
  * Reuses the engine's tile and movement APIs, not the legacy assembly or a
  * graph masquerading as collision. No game clock or adapter for physical
- * progress. Only a private, in-memory bulletin opt-in is writable.
+ * progress. The @1 entry writes only private bulletin consent. The separately
+ * opted-in @2 entry below can run private, nonpublishable valve candidates.
  * The trusted installer owns the seats; these capabilities are not network
  * authentication, portable credentials, save handles, or client DTOs.
  */
@@ -47,6 +55,10 @@ function checkOptions(options: R2CreekBayPreviewOptions): void {
   if (options.contentKey !== CREEK_BAY_GRAYBOX.contentKey || options.mapVersion !== CREEK_BAY_PREVIEW_MAP_VERSION) {
     throw new Error('Unknown Creek Bay manifest or incompatible preview map');
   }
+  checkMembers(options);
+}
+
+function checkMembers(options: Omit<R2CreekBayPreviewOptions, 'mode'>): void {
   if (!validKey(options.worldSaveId) || !validKey(options.saveEpoch)) throw new Error('Missing preview save identity');
   if (!Array.isArray(options.authorizedActors) || options.authorizedActors.length < 1 ||
       options.authorizedActors.length > CAPACITY ||
@@ -56,13 +68,20 @@ function checkOptions(options: R2CreekBayPreviewOptions): void {
   }
 }
 type PreviewDenial = 'FOREIGN_SEAT' | 'INVALID_PROBE' | 'INVALID_ROUTE'
-  | 'FIXED_BOARD_UNAVAILABLE' | 'FIXED_BOARD_OUT_OF_REACH' | 'FIXED_ACCEPT_REJECTED';
+  | 'FIXED_BOARD_UNAVAILABLE' | 'FIXED_BOARD_OUT_OF_REACH' | 'FIXED_ACCEPT_REJECTED'
+  | 'VALVE_OPERATOR_REQUIRED' | 'VALVE_ROUTE_REQUIRED' | 'VALVE_OUT_OF_REACH' | 'VALVE_TRIAL_ACTIVE'
+  | 'VALVE_BASELINE_UNAVAILABLE' | 'VALVE_TRIAL_PHASE' | 'STALE_VALVE_TRIAL';
 const denied = <R extends PreviewDenial>(reason: R) => ({ status: 'denied' as const, reason });
 
 export function createR2CreekBayPreview(options: R2CreekBayPreviewOptions) {
   // Reject bad scope and options before constructing any engine objects.
   checkOptions(options);
-  const terrain = buildCreekBayPreviewTerrain();
+  return buildPreview(options, buildCreekBayPreviewTerrain()).preview;
+}
+
+function buildPreview(options: Omit<R2CreekBayPreviewOptions, 'mode'> & {
+  mode: R2CreekBayPreviewOptions['mode'] | 'in-process-hydraulic-preview';
+}, terrain: CreekBayPreviewTerrain, initialAmounts?: readonly number[]) {
   const scope = Object.freeze({
     contentKey: options.contentKey,
     mapVersion: options.mapVersion,
@@ -70,7 +89,8 @@ export function createR2CreekBayPreview(options: R2CreekBayPreviewOptions) {
     saveEpoch: options.saveEpoch,
   });
   // Structured, R2-domain identity; never room_main, play, or a pathname.
-  const roomId = JSON.stringify(['r2-in-process-preview', scope.contentKey, scope.worldSaveId, scope.saveEpoch]);
+  const roomId = JSON.stringify([options.mode === 'in-process-preview' ? 'r2-in-process-preview' : 'r2-hydraulic-preview',
+    scope.contentKey, scope.worldSaveId, scope.saveEpoch]);
   const inLayout = (x: number, y: number) => x >= 0 && x < terrain.width && y >= 0 && y < terrain.height;
   const world = new WorldSim({
     sizeCells: terrain.engineSize,
@@ -89,7 +109,12 @@ export function createR2CreekBayPreview(options: R2CreekBayPreviewOptions) {
   // 96x72 authored area remain real collision, never default empty ground.
   for (let y = 0; y < terrain.engineSize; y += 1) {
     for (let x = 0; x < terrain.engineSize; x += 1) {
-      world.setCell(x, y, terrain.cells[y * terrain.engineSize + x]!);
+      const i = y * terrain.engineSize + x;
+      const tile = terrain.cells[i]!;
+      world.setCell(x, y, tile);
+      if (initialAmounts !== undefined) world.fluid.setCell(x, y, {
+        base: tile.base, amount: initialAmounts[i] === 0 ? undefined : initialAmounts[i],
+      });
     }
   }
   const chapter = createR2Ch01State(scope);
@@ -146,7 +171,7 @@ export function createR2CreekBayPreview(options: R2CreekBayPreviewOptions) {
       : { status: 'available' as const, questId: R2_FIXED_CREEK_BAY_ID };
   }
 
-  return {
+  const preview = {
     scope,
     roomId,
     /** Issuance for the trusted in-process installer, never a client view. */
@@ -228,6 +253,144 @@ export function createR2CreekBayPreview(options: R2CreekBayPreviewOptions) {
         status: accepted.status === 'recorded' ? 'accepted' as const : 'unchanged' as const,
         fixedQuest: projectFixed(actorId),
       };
+    },
+  };
+  return { preview, locate, projectFixed, world };
+}
+
+/** Only the trusted in-process installer supplies these roles. A route
+ * consent, seat, or read-only meter view alone never grants valve access. */
+export interface R2CreekBayHydraulicPreviewOptions extends Omit<R2CreekBayPreviewOptions, 'mode'> {
+  readonly mode: 'in-process-hydraulic-preview';
+  readonly hydraulicOperators: readonly string[];
+}
+const HYDRAULIC_FIELDS = new Set([...CONFIG_FIELDS, 'hydraulicOperators']);
+const trialBrand: unique symbol = Symbol('r2-creek-bay-valve-trial');
+export interface R2CreekBayValveTrial {
+  readonly [trialBrand]: true;
+}
+
+export function createR2CreekBayHydraulicPreview(options: R2CreekBayHydraulicPreviewOptions) {
+  if (options === null || typeof options !== 'object' || Object.keys(options).length !== HYDRAULIC_FIELDS.size ||
+      [...HYDRAULIC_FIELDS].some(k => !Object.hasOwn(options, k)) ||
+      options.mode !== 'in-process-hydraulic-preview' || options.backend !== 'memory') {
+    throw new Error('Hydraulics requires its explicit in-process memory preview');
+  }
+  if (options.contentKey !== CREEK_BAY_GRAYBOX.contentKey || options.mapVersion !== CREEK_BAY_HYDRAULIC_MAP_VERSION) {
+    throw new Error('Incompatible Creek Bay hydraulic map');
+  }
+  checkMembers(options);
+  if (!Array.isArray(options.hydraulicOperators) || options.hydraulicOperators.length < 1 ||
+      [...options.hydraulicOperators].some(id => !options.authorizedActors.includes(id)) ||
+      new Set(options.hydraulicOperators).size !== options.hydraulicOperators.length) {
+    throw new Error('Hydraulics requires distinct explicitly installed operator seats');
+  }
+  const operators = new Set(options.hydraulicOperators);
+  const terrain = buildCreekBayHydraulicTerrain();
+  const { preview, world, locate, projectFixed } = buildPreview(options, terrain, terrain.initialAmounts);
+  type Active = {
+    readonly handle: R2CreekBayValveTrial;
+    readonly route: R2Ch01Route;
+    readonly engine: NonNullable<ReturnType<typeof createCreekBayHydraulicTrial>>;
+  };
+  // These are private trials on independent clones, not concurrent active
+  // world valves. Neither gains a way to publish to the live world.
+  const trials = new Map<R2CreekBayPreviewSeat, Active>();
+  const control = (route: R2Ch01Route) => CREEK_BAY_GRAYBOX.water.routes.find(r => r.id === route);
+  const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < terrain.width && y < terrain.height;
+  function atDryControl(position: { x: number; y: number; z: number }, route: R2Ch01Route) {
+    const target = control(route);
+    const node = CREEK_BAY_GRAYBOX.nodes.find(n => n.domain === 'public' && n.id === target?.operatingNode);
+    if (!target || !node || position.z !== 0 || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return false;
+    const px = Math.floor(position.x), py = Math.floor(position.y);
+    const [dx, dy] = target.device;
+    const dry = (x: number, y: number) => {
+      if (!inside(x, y)) return false;
+      const tile = world.grid.fieldsAt(x, y);
+      return tile.elev === Elevation.GROUND && tile.base === BaseFluid.GRASS && tile.floor === 2 &&
+        tile.obj === 0 && world.fluid.amountAt(x, y) === 0;
+    };
+    return dry(px, py) && dry(dx, dy) &&
+      Math.abs(px - node.at[0]) <= 2 && Math.abs(py - node.at[1]) <= 2 &&
+      Math.hypot(position.x - dx - 0.5, position.y - dy - 0.5) <= 2.5 &&
+      !losBlocked(position.x, position.y, dx + 0.5, dy + 0.5,
+        (x, y) => !inside(x, y) || isSolidObj(world.blockAt(x, y)));
+  }
+  function owned(seat: R2CreekBayPreviewSeat, handle: R2CreekBayValveTrial) {
+    const member = locate(seat);
+    if (member === null) return denied('FOREIGN_SEAT');
+    const active = trials.get(seat);
+    if (active === undefined || active.handle !== handle) return denied('STALE_VALVE_TRIAL');
+    return { status: 'owned' as const, active, member };
+  }
+  function atTrial(seat: R2CreekBayPreviewSeat, handle: R2CreekBayValveTrial) {
+    const owner = owned(seat, handle);
+    if (owner.status === 'denied') return owner;
+    if (!atDryControl(owner.member.position, owner.active.route)) {
+      trials.delete(seat);
+      return denied('VALVE_OUT_OF_REACH');
+    }
+    return owner;
+  }
+  const trialView = (active: Active) => ({ status: 'trial' as const, hydraulic: active.engine.read() });
+
+  return {
+    ...preview,
+    move(seat: R2CreekBayPreviewSeat, dx: number, dy: number) {
+      const result = preview.move(seat, dx, dy);
+      const active = trials.get(seat);
+      const member = locate(seat);
+      // A blocked move can still have slid away from the dry apron.
+      if (active !== undefined && (member === null || !atDryControl(member.position, active.route))) trials.delete(seat);
+      return result;
+    },
+    readValve(seat: R2CreekBayPreviewSeat, route: R2Ch01Route) {
+      const member = locate(seat);
+      if (member === null) return denied('FOREIGN_SEAT');
+      if (!control(route)) return denied('INVALID_ROUTE');
+      if (!atDryControl(member.position, route)) return denied('VALVE_OUT_OF_REACH');
+      return { status: 'meter' as const, hydraulic: readCreekBayHydraulicGauges(world.fluid) };
+    },
+    beginValveTrial(seat: R2CreekBayPreviewSeat, route: R2Ch01Route) {
+      const member = locate(seat);
+      if (member === null) return denied('FOREIGN_SEAT');
+      if (!control(route)) return denied('INVALID_ROUTE');
+      if (!operators.has(member.actorId)) return denied('VALVE_OPERATOR_REQUIRED');
+      const chosen = projectFixed(member.actorId);
+      if (chosen.status !== 'accepted' || chosen.route !== route) return denied('VALVE_ROUTE_REQUIRED');
+      if (!atDryControl(member.position, route)) return denied('VALVE_OUT_OF_REACH');
+      if (trials.has(seat)) return denied('VALVE_TRIAL_ACTIVE');
+      const engine = createCreekBayHydraulicTrial({ ...preview.scope, mode: 'in-process-hydraulics', backend: 'memory', route }, world.fluid);
+      if (engine === null || !engine.openSource()) return denied('VALVE_BASELINE_UNAVAILABLE');
+      const handle: R2CreekBayValveTrial = Object.freeze({ [trialBrand]: true as const });
+      const active = { handle, route, engine };
+      trials.set(seat, active);
+      return { status: 'started' as const, handle, hydraulic: engine.read() };
+    },
+    readValveTrial(seat: R2CreekBayPreviewSeat, handle: R2CreekBayValveTrial) {
+      const owner = atTrial(seat, handle);
+      return owner.status === 'denied' ? owner : trialView(owner.active);
+    },
+    stepValveTrial(seat: R2CreekBayPreviewSeat, handle: R2CreekBayValveTrial) {
+      const owner = atTrial(seat, handle);
+      if (owner.status === 'denied') return owner;
+      const phase = owner.active.engine.phase();
+      if (phase !== 'source-flow' && phase !== 'tail-flow') return denied('VALVE_TRIAL_PHASE');
+      owner.active.engine.step();
+      return trialView(owner.active);
+    },
+    openValveTail(seat: R2CreekBayPreviewSeat, handle: R2CreekBayValveTrial) {
+      const owner = atTrial(seat, handle);
+      if (owner.status === 'denied') return owner;
+      if (owner.active.engine.phase() !== 'source-ready') return denied('VALVE_TRIAL_PHASE');
+      owner.active.engine.openTail();
+      return trialView(owner.active);
+    },
+    cancelValveTrial(seat: R2CreekBayPreviewSeat, handle: R2CreekBayValveTrial) {
+      const owner = owned(seat, handle);
+      if (owner.status === 'denied') return owner;
+      trials.delete(seat);
+      return { status: 'cancelled' as const };
     },
   };
 }
