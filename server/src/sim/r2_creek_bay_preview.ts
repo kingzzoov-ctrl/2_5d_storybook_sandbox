@@ -3,14 +3,16 @@ import {
   buildCreekBayPreviewTerrain, CREEK_BAY_PREVIEW_MAP_VERSION, CREEK_BAY_WORKSHOP_BOARD,
 } from '../world/chapters/creek_bay_terrain.ts';
 import { resolveR2NpcContact, type R2NpcContactSnapshot, type R2NpcContactTarget } from '../npc/r2_role_contact.ts';
-import { createR2Ch01State, r2Ch01PersonalOf } from '../quests/r2_ch01_progress.ts';
+import { createR2Ch01State, r2Ch01PersonalOf, type R2Ch01Route } from '../quests/r2_ch01_progress.ts';
+import { createR2FixedState, decideR2FixedQuest, R2_FIXED_CREEK_BAY_ID } from '../quests/r2_fixed_quest.ts';
 import { WorldSim } from './world_sim.ts';
 
 /**
  * Explicitly in-process only. Does not construct RoomRuntime or install any
  * transport/registry, because even legacy join() grants its starting pack.
  * Reuses the engine's tile and movement APIs, not the legacy assembly or a
- * graph masquerading as collision. No game clock or write-side R2 adapter.
+ * graph masquerading as collision. No game clock or adapter for physical
+ * progress. Only a private, in-memory bulletin opt-in is writable.
  * The trusted installer owns the seats; these capabilities are not network
  * authentication, portable credentials, save handles, or client DTOs.
  */
@@ -35,6 +37,7 @@ const validKey = (value: unknown): value is string =>
 const CAPACITY = 2;
 const MAX_STEP_CELLS = 0.25;
 const BOARD_REACH_CELLS = 2.5;
+const WORKSHOP_APRON_RADIUS = 2;
 
 function checkOptions(options: R2CreekBayPreviewOptions): void {
   if (!options || Object.keys(options).some(k => !CONFIG_FIELDS.has(k)) ||
@@ -52,7 +55,9 @@ function checkOptions(options: R2CreekBayPreviewOptions): void {
     throw new Error('Preview requires one or two distinct, pre-authorized actors');
   }
 }
-const denied = (reason: 'FOREIGN_SEAT' | 'INVALID_PROBE') => ({ status: 'denied' as const, reason });
+type PreviewDenial = 'FOREIGN_SEAT' | 'INVALID_PROBE' | 'INVALID_ROUTE'
+  | 'FIXED_BOARD_UNAVAILABLE' | 'FIXED_BOARD_OUT_OF_REACH' | 'FIXED_ACCEPT_REJECTED';
+const denied = <R extends PreviewDenial>(reason: R) => ({ status: 'denied' as const, reason });
 
 export function createR2CreekBayPreview(options: R2CreekBayPreviewOptions) {
   // Reject bad scope and options before constructing any engine objects.
@@ -88,6 +93,7 @@ export function createR2CreekBayPreview(options: R2CreekBayPreviewOptions) {
     }
   }
   const chapter = createR2Ch01State(scope);
+  let fixed = createR2FixedState(scope);
   const members = new Map<R2CreekBayPreviewSeat, string>();
   const seats = Object.freeze(options.authorizedActors.map((actorId, index) => {
     const seat: R2CreekBayPreviewSeat = Object.freeze({ [seatBrand]: true as const });
@@ -100,6 +106,8 @@ export function createR2CreekBayPreview(options: R2CreekBayPreviewOptions) {
   // The board is the only supported contact. No invented occupant, timer,
   // inherited NPC roster, or recipient rights from the mere presence of it.
   const board = CREEK_BAY_WORKSHOP_BOARD;
+  const workshop = CREEK_BAY_GRAYBOX.nodes.find(node => node.domain === 'public' && node.id === board.anchor);
+  if (!workshop) throw new Error('Missing public workshop apron');
   const roster: R2NpcContactSnapshot = {
     people: [],
     seats: [{ roleId: board.roleId, actingPersonId: null, publishedBoardId: board.id }],
@@ -110,6 +118,32 @@ export function createR2CreekBayPreview(options: R2CreekBayPreviewOptions) {
     const position = world.playerPosition(actorId);
     if (position === null) return null;
     return { actorId, position };
+  }
+
+  function contactAt(memberPosition: { x: number; y: number }, target: R2NpcContactTarget) {
+    const projection = resolveR2NpcContact(roster, target);
+    if (projection.kind !== 'public-board' || projection.boardId !== board.id) {
+      return { status: 'unavailable' as const, reason: projection.kind === 'unavailable' ? projection.reason : 'no-live-contact' };
+    }
+    if (world.blockAt(board.at[0], board.at[1]) !== board.obj) {
+      return { status: 'unavailable' as const, reason: 'board-unavailable' };
+    }
+    const position = { x: board.at[0] + 0.5, y: board.at[1] + 0.5 };
+    return {
+      status: 'located' as const,
+      contact: projection,
+      anchorId: board.anchor,
+      position,
+      // Proximity from the real body is a read hint, not an action permission.
+      nearby: Math.hypot(memberPosition.x - position.x, memberPosition.y - position.y) <= BOARD_REACH_CELLS,
+    };
+  }
+
+  function projectFixed(actorId: string) {
+    const own = fixed.players.get(actorId);
+    return own
+      ? { status: 'accepted' as const, questId: R2_FIXED_CREEK_BAY_ID, route: own.route }
+      : { status: 'available' as const, questId: R2_FIXED_CREEK_BAY_ID };
   }
 
   return {
@@ -131,6 +165,7 @@ export function createR2CreekBayPreview(options: R2CreekBayPreviewOptions) {
           contributedRoutes: [...personal.contributedRoutes],
           witnessedMinimum: personal.witnessedMinimum,
         },
+        fixedQuest: projectFixed(member.actorId),
         // An individual's initial guide is not gated by a shared service.
         guide: { status: 'on-ramp' as const, contactRoleId: board.roleId, contactAnchorId: board.anchor },
         available: { waterCompletion: false as const, economy: false as const, claim: false as const },
@@ -162,22 +197,36 @@ export function createR2CreekBayPreview(options: R2CreekBayPreviewOptions) {
     },
     contact(seat: R2CreekBayPreviewSeat, target: R2NpcContactTarget) {
       const member = locate(seat);
+      return member === null ? denied('FOREIGN_SEAT') : contactAt(member.position, target);
+    },
+    /** Preview consent, not a P0/P1 observation or an attestation of physical work. */
+    acceptFixedCh01(seat: R2CreekBayPreviewSeat, route: R2Ch01Route) {
+      const member = locate(seat);
       if (member === null) return denied('FOREIGN_SEAT');
-      const projection = resolveR2NpcContact(roster, target);
-      if (projection.kind !== 'public-board' || projection.boardId !== board.id) {
-        return { status: 'unavailable' as const, reason: projection.kind === 'unavailable' ? projection.reason : 'no-live-contact' };
+      if (route !== 'repair' && route !== 'courier' && route !== 'ecology') return denied('INVALID_ROUTE');
+      const advertised = contactAt(member.position, { kind: 'role', id: board.roleId });
+      if (advertised.status !== 'located') return denied('FIXED_BOARD_UNAVAILABLE');
+      // Use the real seat body on the board's authored dry, unobstructed
+      // 5x5 apron. This static preview cannot move the board or build walls;
+      // this is deliberately not a reusable production visibility/permission rule.
+      if (!advertised.nearby || member.position.z !== 0
+        || Math.abs(Math.floor(member.position.x) - workshop.at[0]) > WORKSHOP_APRON_RADIUS
+        || Math.abs(Math.floor(member.position.y) - workshop.at[1]) > WORKSHOP_APRON_RADIUS) {
+        return denied('FIXED_BOARD_OUT_OF_REACH');
       }
-      if (world.blockAt(board.at[0], board.at[1]) !== board.obj) {
-        return { status: 'unavailable' as const, reason: 'board-unavailable' };
-      }
-      const position = { x: board.at[0] + 0.5, y: board.at[1] + 0.5 };
+      const quest = { source: 'fixed', id: R2_FIXED_CREEK_BAY_ID } as const;
+      const action = { kind: 'accept', route } as const;
+      const requestId = 'preview-bulletin-accept';
+      const actorId = member.actorId;
+      const accepted = decideR2FixedQuest(fixed, { scope, quest, requestId, action }, {
+        actorId, authorized: true, compatibleMaps: [scope.mapVersion], chapter,
+        proof: { id: requestId, scope, actorId, requestId, fixedQuestId: quest.id, action },
+      });
+      if (accepted.status === 'denied') return denied('FIXED_ACCEPT_REJECTED');
+      fixed = accepted.state;
       return {
-        status: 'located' as const,
-        contact: projection,
-        anchorId: board.anchor,
-        position,
-        // Proximity on the real body is a hint, never authorization to act.
-        nearby: Math.hypot(member.position.x - position.x, member.position.y - position.y) <= BOARD_REACH_CELLS,
+        status: accepted.status === 'recorded' ? 'accepted' as const : 'unchanged' as const,
+        fixedQuest: projectFixed(actorId),
       };
     },
   };
