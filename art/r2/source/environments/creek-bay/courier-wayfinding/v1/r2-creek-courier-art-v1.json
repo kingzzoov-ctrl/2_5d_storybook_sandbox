@@ -1,0 +1,348 @@
+{
+  "schema": "r2.creek-courier-wayfinding-art.candidate@1",
+  "status": "original-region-art-candidate-only",
+  "source": {
+    "file": "creek-courier-originals-v1.svg",
+    "sha256": "1a625aab90214396c3608c55f0a367b20e1fb8dcc6d9dc399b673ce5dba0fb64",
+    "exporter": "build-creek-courier-art.mjs",
+    "engine": "Inkscape 1.4 (e7c3feb100, 2024-10-09)",
+    "provenance": "project-original vector; no external art inputs or baked sources"
+  },
+  "page": {
+    "file": "r2-creek-courier-alpha-v1.png",
+    "size": {
+      "w": 512,
+      "h": 512
+    },
+    "format": "RGBA8888",
+    "bytes": 51087,
+    "baseDecodeBytes": 1048576,
+    "sha256": "394c0b9f4a1d5ece0fe2f35f9cbf776dbaa22bf59e70b8b910f954827b0da92e",
+    "alphaTransparentRimMinPx": 12,
+    "coordinates": "top-left-pixels",
+    "samplerProposal": {
+      "mag": "nearest",
+      "min": "nearest",
+      "generateMipmaps": false,
+      "srgb": true,
+      "flipY": true,
+      "alpha": "straight"
+    }
+  },
+  "art": {
+    "frameSize": {
+      "w": 256,
+      "h": 256
+    },
+    "visualAnchorPx": {
+      "x": 128,
+      "y": 208
+    },
+    "authorPalette": "pine-copper-quiet-slate-on-river-stone",
+    "constraints": "Only static painted landmarks. No map IDs/placement, collision, route/safety information, post queue or receipt, NPC/operator authority, valve/gauge/water change, light emission, or renderer attachment."
+  },
+  "frames": [
+    {
+      "key": "r2.creekCourier.art.v1.workshop-board",
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "brief": "twin pine piers, discreet blank work panel and a peaked hood",
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "components": [
+        {
+          "role": "pine-piers-and-rail",
+          "sourceGroup": "workshop-board-pine-piers-and-rail",
+          "shapes": 10
+        },
+        {
+          "role": "map-panel-and-trim",
+          "sourceGroup": "workshop-board-map-panel-and-trim",
+          "shapes": 10
+        },
+        {
+          "role": "gabled-pine-cap",
+          "sourceGroup": "workshop-board-gabled-pine-cap",
+          "shapes": 8
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 39,
+        "y": 48,
+        "w": 180,
+        "h": 164,
+        "marginPx": 37,
+        "nonzeroPixels": 18858,
+        "solidPixels": 18283,
+        "connectedPixels": 18283
+      },
+      "paintedBaseSample": 67
+    },
+    {
+      "key": "r2.creekCourier.art.v1.echo-post-board",
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "brief": "broad rounded postal canopy and a fixed note tray profile, no stock/queue display",
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "components": [
+        {
+          "role": "river-stone-footing",
+          "sourceGroup": "echo-post-board-river-stone-footing",
+          "shapes": 8
+        },
+        {
+          "role": "postal-tray-and-blank-face",
+          "sourceGroup": "echo-post-board-postal-tray-and-blank-face",
+          "shapes": 8
+        },
+        {
+          "role": "rounded-copper-hood",
+          "sourceGroup": "echo-post-board-rounded-copper-hood",
+          "shapes": 8
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 39,
+        "y": 92,
+        "w": 183,
+        "h": 119,
+        "marginPx": 34,
+        "nonzeroPixels": 19409,
+        "solidPixels": 18906,
+        "connectedPixels": 18906
+      },
+      "paintedBaseSample": 155
+    },
+    {
+      "key": "r2.creekCourier.art.v1.fork-lantern",
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "brief": "low capped fork lantern with no emitted light or route indication",
+      "frame": {
+        "x": 0,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "components": [
+        {
+          "role": "low-stone-and-copper-base",
+          "sourceGroup": "fork-lantern-low-stone-and-copper-base",
+          "shapes": 6
+        },
+        {
+          "role": "dormant-amber-housing",
+          "sourceGroup": "fork-lantern-dormant-amber-housing",
+          "shapes": 8
+        },
+        {
+          "role": "low-bent-metal-loop",
+          "sourceGroup": "fork-lantern-low-bent-metal-loop",
+          "shapes": 5
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 85,
+        "y": 147,
+        "w": 88,
+        "h": 64,
+        "marginPx": 45,
+        "nonzeroPixels": 3528,
+        "solidPixels": 3273,
+        "connectedPixels": 3273
+      },
+      "paintedBaseSample": 78
+    },
+    {
+      "key": "r2.creekCourier.art.v1.upper-gate-handoff-board",
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "brief": "thin offset slate and single post; no valve, gauge or working control",
+      "frame": {
+        "x": 256,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "components": [
+        {
+          "role": "single-post-and-stone-saddle",
+          "sourceGroup": "upper-gate-handoff-board-single-post-and-stone-saddle",
+          "shapes": 7
+        },
+        {
+          "role": "tilted-slate-and-blank-slip",
+          "sourceGroup": "upper-gate-handoff-board-tilted-slate-and-blank-slip",
+          "shapes": 9
+        },
+        {
+          "role": "offside-bracket-and-paper-clip",
+          "sourceGroup": "upper-gate-handoff-board-offside-bracket-and-paper-clip",
+          "shapes": 8
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 79,
+        "y": 63,
+        "w": 105,
+        "h": 148,
+        "marginPx": 45,
+        "nonzeroPixels": 10831,
+        "solidPixels": 10344,
+        "connectedPixels": 10344
+      },
+      "paintedBaseSample": 61
+    }
+  ],
+  "offlineSilhouetteChecks": {
+    "bySize": [
+      {
+        "framePixels": 60,
+        "alphaSolidThreshold": 192,
+        "pairs": [
+          {
+            "a": "workshop-board",
+            "b": "echo-post-board",
+            "differentPixels": 593,
+            "unionPixels": 1311
+          },
+          {
+            "a": "workshop-board",
+            "b": "fork-lantern",
+            "differentPixels": 1129,
+            "unionPixels": 1155
+          },
+          {
+            "a": "workshop-board",
+            "b": "upper-gate-handoff-board",
+            "differentPixels": 650,
+            "unionPixels": 1113
+          },
+          {
+            "a": "echo-post-board",
+            "b": "fork-lantern",
+            "differentPixels": 848,
+            "unionPixels": 1026
+          },
+          {
+            "a": "echo-post-board",
+            "b": "upper-gate-handoff-board",
+            "differentPixels": 669,
+            "unionPixels": 1134
+          },
+          {
+            "a": "fork-lantern",
+            "b": "upper-gate-handoff-board",
+            "differentPixels": 495,
+            "unionPixels": 623
+          }
+        ]
+      },
+      {
+        "framePixels": 90,
+        "alphaSolidThreshold": 192,
+        "pairs": [
+          {
+            "a": "workshop-board",
+            "b": "echo-post-board",
+            "differentPixels": 1381,
+            "unionPixels": 2979
+          },
+          {
+            "a": "workshop-board",
+            "b": "fork-lantern",
+            "differentPixels": 2530,
+            "unionPixels": 2592
+          },
+          {
+            "a": "workshop-board",
+            "b": "upper-gate-handoff-board",
+            "differentPixels": 1468,
+            "unionPixels": 2500
+          },
+          {
+            "a": "echo-post-board",
+            "b": "fork-lantern",
+            "differentPixels": 1923,
+            "unionPixels": 2330
+          },
+          {
+            "a": "echo-post-board",
+            "b": "upper-gate-handoff-board",
+            "differentPixels": 1541,
+            "unionPixels": 2578
+          },
+          {
+            "a": "fork-lantern",
+            "b": "upper-gate-handoff-board",
+            "differentPixels": 1112,
+            "unionPixels": 1402
+          }
+        ]
+      },
+      {
+        "framePixels": 120,
+        "alphaSolidThreshold": 192,
+        "pairs": [
+          {
+            "a": "workshop-board",
+            "b": "echo-post-board",
+            "differentPixels": 2397,
+            "unionPixels": 5266
+          },
+          {
+            "a": "workshop-board",
+            "b": "fork-lantern",
+            "differentPixels": 4521,
+            "unionPixels": 4626
+          },
+          {
+            "a": "workshop-board",
+            "b": "upper-gate-handoff-board",
+            "differentPixels": 2616,
+            "unionPixels": 4464
+          },
+          {
+            "a": "echo-post-board",
+            "b": "fork-lantern",
+            "differentPixels": 3404,
+            "unionPixels": 4115
+          },
+          {
+            "a": "echo-post-board",
+            "b": "upper-gate-handoff-board",
+            "differentPixels": 2703,
+            "unionPixels": 4555
+          },
+          {
+            "a": "fork-lantern",
+            "b": "upper-gate-handoff-board",
+            "differentPixels": 1983,
+            "unionPixels": 2493
+          }
+        ]
+      }
+    ],
+    "workshopPierGap": 918,
+    "lampHandleGap": 114,
+    "gateSinglePostClear": 335,
+    "postalTrayOpaque": 1974
+  }
+}
