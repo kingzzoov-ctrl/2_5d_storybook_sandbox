@@ -352,6 +352,21 @@ function buildTrial(scope: DiagnosticScope, installedField?: FluidField) {
     diagnostic() {
       return { status: phase === 'observed' ? 'observed' as const : 'inconclusive' as const, scope, ...trace() };
     },
+    /** Trusted installer only; never included in a seat view or water receipt.
+     * The installed volume/terrain come from this actual solved field. */
+    cloneObservedCandidate() {
+      if (scope.route !== 'courier' || phase !== 'observed' || sourceTransfer === null ||
+          downstreamTransfer === null || samples.length !== SAMPLE_COUNT || open.size !== 2 ||
+          !open.has(route.source) || !open.has(route.tail) || !hardSafe() || field.pendingObj.length !== 0 ||
+          !inSupplyRange(read())) return null;
+      return {
+        scope,
+        field: field.clone(),
+        gates: [route.source, route.tail].map(i => ({
+          at: [xOf(i), yOf(i)] as const, before: terrain.cells[i]!, after: grid.fieldsAt(xOf(i), yOf(i)),
+        })),
+      };
+    },
     read() {
       const gate = (i: number) => ({ at: [xOf(i), yOf(i)] as const, object: grid.objIdAt(xOf(i), yOf(i)), amount: amount(i) });
       return { phase, sourceGate: gate(route.source), tailGate: gate(route.tail), ...trace() };
