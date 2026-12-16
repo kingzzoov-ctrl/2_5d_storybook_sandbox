@@ -41,6 +41,33 @@ import { MobBehavior } from '../../../shared/types/entities.ts';
 /** 名牌层(`#nameplates`)的样式串。层号见上表;`boot.ts` 只在创建时写这一次,运行期不许另改。 */
 export const NAMEPLATE_LAYER_CSS = 'position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:19;';
 
+/** G37：改层号只是改变哪一行被挡。按本帧实测卡片留白，名牌和指引才都读得清。
+ * y 是名牌下边；优先排在指引下方（上面是体力卡），很矮的屏幕再试上方。
+ * 原来不相交的牌不动。不改层号、文字或玩家输入命中区。 */
+export function clearMainlineY(
+  cx: number, y: number, w: number, h: number,
+  card: { left: number; right: number; top: number; bottom: number } | undefined,
+  placed: readonly { l: number; r: number; t: number; b: number }[],
+  bottomLimit: number,
+): number | null {
+  if (!card || card.right <= card.left || card.bottom <= card.top) return y;
+  // DOM 的 offsetWidth/Height 与 transform 各有一次取整，边界留 1px 余量。
+  const l = cx - w / 2 - 1;
+  const r = cx + w / 2 + 1;
+  if (r <= card.left || l >= card.right || y + 1 <= card.top || y - h - 1 >= card.bottom) return y;
+
+  // 每次只越过真正挡住本列的一块牌，单向走，至多跨过 placed.length 块。
+  for (const below of [true, false]) {
+    let next = below ? Math.ceil(card.bottom) + 4 + h : Math.floor(card.top) - 4;
+    for (let i = 0; i <= placed.length && next <= bottomLimit && next >= h; i++) {
+      const blocker = placed.find(p => l < p.r && r > p.l && next - h - 1 < p.b && next + 1 > p.t);
+      if (!blocker) return next;
+      next = below ? Math.ceil(blocker.b) + 2 + h : Math.floor(blocker.t) - 2;
+    }
+  }
+  return null; // 极矮视口里两侧都没有一整行。只避让这一帧，下帧重新测。
+}
+
 /** 离玩家多少格以内才画怪牌(含边界)。 */
 export const MOB_PLATE_RANGE = 14;
 /** 满血的怪离玩家多少格以内才显示血条(含边界);受伤的怪任何距离都显示。 */

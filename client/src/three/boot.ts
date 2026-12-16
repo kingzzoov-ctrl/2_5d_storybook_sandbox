@@ -60,7 +60,7 @@ import { bossLiftOf, bossShadowRadius, contactShadowRadius } from '../stage/spri
 import { glideNpcInto, type NpcShown } from '../stage/npc_glide.ts';
 import { pickNpcMark, type NpcQuestFacts } from '../stage/npc_marks.ts';
 import {
-  MOB_PLATE_BAR_FILL_CSS, MOB_PLATE_BAR_TRACK_CSS, MOB_PLATE_MAX, MOB_PLATE_STYLE, NAMEPLATE_LAYER_CSS, planMobPlates,
+  clearMainlineY, MOB_PLATE_BAR_FILL_CSS, MOB_PLATE_BAR_TRACK_CSS, MOB_PLATE_MAX, MOB_PLATE_STYLE, NAMEPLATE_LAYER_CSS, planMobPlates,
 } from '../stage/nameplates.ts';
 /* ★ WS-FND-269:悬赏的头顶标识折叠(纯函数在 `stage/`):静态差事与悬赏事实的四个字段每位居民都写一遍。 */
 import { foldNpcFacts, type BountyNpcFacts } from '../stage/bounty_marks.ts';
@@ -1438,6 +1438,7 @@ export function boot(container: HTMLElement): BootHandle {
     camera.updateMatrixWorld();
     nameplateSeen.clear();
     nameplateQueue.length = 0;
+    const mainlineRect = document.getElementById('mainline_line')?.getBoundingClientRect();
     const hotbarEl = document.getElementById('gh_hotbar');
     nameplateBottomLimit = hotbarEl === null ? Number.POSITIVE_INFINITY : hotbarEl.getBoundingClientRect().top - 4;
     placeNameplate('me', '你', 'me', playerMarker);
@@ -1484,6 +1485,13 @@ export function boot(container: HTMLElement): BootHandle {
         if (!hit) break;
         y -= h + 2;
       }
+      const clearY = clearMainlineY(cx, y, w, h, mainlineRect, placed, nameplateBottomLimit);
+      if (clearY === null) {
+        // 两侧都放不下时移出视口而不删除节点，读屏仍能读名字，下帧还能量原尺寸。
+        q.el.style.transform = 'translate(-110%,-110%)';
+        continue;
+      }
+      y = clearY;
       q.el.style.zIndex = q.me ? '2' : '1';
       q.el.style.transform = `translate(${Math.round(cx)}px,${Math.round(y)}px) translate(-50%,-100%)`;
       placed.push({ l: cx - w / 2, r: cx + w / 2, t: y - h, b: y });

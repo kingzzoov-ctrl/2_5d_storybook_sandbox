@@ -94,16 +94,24 @@
       max-height: max(120px, calc(100vh - 452px)) !important;
     }
   }
-  /* ★ WS-FND-226:横屏 / 宽屏的触屏设备:左侧是合成面板(宽 ≤ 320,右缘 328),三张文字卡挪到它右边(左缘 344),
-     各自最宽 300 ⇒ 不压面板,也到不了右侧圆钮列(左缘 ≥ 700)。 */
+  /* Compact landscape: text cards start at x=344, to the right of the craft panel.
+     Reserve 132px for the two right control columns, plus an 8px gap and the right safe area. */
   @media (pointer: coarse) and (min-width: 641px) {
-    #gh_prompt, #gh_toast, #touch_notice { left: 344px !important; transform: none !important; max-width: 300px !important; }
+    #gh_prompt, #gh_toast, #touch_notice { left: 344px !important; transform: none !important; max-width: min(300px, calc(100vw - 484px - env(safe-area-inset-right, 0px))) !important; }
     /* ★ WS-FND-249 / 226:炼金入口钮竖屏放在 bottom 308(飘字条之上),横屏会顶进右上触摸条(实测相交 56×26px);
        横屏改放圆钮列(顶边 236)正上方 8px。横屏文字卡都在 x≤644,入口钮在 x≥视口宽−68,视口宽 ≥712 时两者不同列。 */
     #alchemy_entry { bottom: calc(244px + env(safe-area-inset-bottom, 0px)) !important; }
     /* ★ WS-FND-268:悬赏入口钮竖屏叠在炼金钮正上方(bottom 372);横屏炼金钮已在 bottom 244,再往上 308 会顶进右上触摸条,
        所以放在炼金钮左边 12px(right 80 = 炼金钮占右缘 12..68 + 间隔 12)。版面由 WS-FND-226 的相交判据看守。 */
     #bounty_entry { right: calc(80px + env(safe-area-inset-right, 0px)) !important; bottom: calc(244px + env(safe-area-inset-bottom, 0px)) !important; }
+  }
+  /* Compact touch view: split the top-left space into two status columns.
+     From the left: 10px margin, two equal cards with an 8px gap, then at
+     least 8px before the 340px toolbar. Keep room for display cutouts. */
+  @media (pointer: coarse) and (min-width: 641px) and (max-width: 825px) {
+    #gh_me, #gh_target { width: min(220px, calc((100vw - 372px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) / 2)) !important; }
+    #gh_me { left: calc(10px + env(safe-area-inset-left, 0px)) !important; }
+    #gh_target { left: calc(18px + env(safe-area-inset-left, 0px) + min(220px, calc((100vw - 372px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) / 2))) !important; transform: none !important; }
   }
   /* ★ WS-FND-226:宽屏触屏上目标卡不再居中 —— 居中时它(宽 240)右缘到 542,压到右上触摸条(条的左缘 = 视口宽 − 340 = 504);
      挪到血条卡右边(血条卡右缘 230 ⇒ 左缘 238),右缘 478 离触摸条左缘 ≥ 8px。
