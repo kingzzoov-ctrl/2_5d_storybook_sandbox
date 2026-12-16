@@ -890,8 +890,8 @@ test('6 个 shader 全部导出,GLSL 括号/圆括号平衡', () => {
     eq(braceBalance(prog.fragment), 0, `${name} 片元着色器花括号平衡`);
     eq(parenBalance(prog.vertex), 0, `${name} 顶点着色器圆括号平衡`);
     eq(parenBalance(prog.fragment), 0, `${name} 片元着色器圆括号平衡`);
-    includes(prog.vertex, 'void main(', `${name} 顶点入口`);
-    includes(prog.fragment, 'void main(', `${name} 片元入口`);
+    ok(prog.vertex.includes('void main('), `${name} 顶点入口`);
+    ok(prog.fragment.includes('void main('), `${name} 片元入口`);
     eq(duplicateDeclarations(prog.vertex).length, 0, `${name} 顶点无重复声明`);
     eq(duplicateDeclarations(prog.fragment).length, 0, `${name} 片元无重复声明`);
     /*
@@ -947,8 +947,8 @@ test('染色 shader 用覆盖通道:uniform 齐备且不含「重建材质」语
     includes(names, u, `染色 shader 缺少 ${u}`);
   }
   const frag = SHADER_PROGRAMS.dye_overlay.fragment;
-  includes(frag, 'uDyeMaskRect', '片元必须用 mask 矩形做局部覆盖');
-  includes(frag, 'mix(', '必须用 mix 做覆盖混合而非替换材质');
+  ok(frag.includes('uDyeMaskRect'), '片元必须用 mask 矩形做局部覆盖');
+  ok(frag.includes('mix('), '必须用 mix 做覆盖混合而非替换材质');
   /* 覆盖通道的定义:只改 uniform,不在片元里重新采样第二套贴图 */
   eq((frag.match(/texture2D\(/g) ?? []).length, 1, '染色只采样 1 次 albedo,不引入第二套材质贴图');
 });
@@ -2215,11 +2215,15 @@ test('像素画架:矩形填充、洪水填充、变换、序列化往返', () =
 
   /* 行导出/载入 */
   const e7 = new PixelEasel();
-  e7.fromRows;
+  e7.paint(1, 2, 7);
   const rows = e7.toRows();
   eq(rows.length, 16, '16 行导出');
   eq(rows[0].length, 16, '每行 16 字符');
   ok(rows[0].includes('.'), '透明用 . 表示');
+  const fromRows = PixelEasel.fromRows(rows);
+  eq(fromRows.get(1, 2), 7, '应按行恢复指定的像素颜色');
+  eq(fromRows.get(2, 1), TRANSPARENT_INDEX, '转置坐标仍应透明');
+  eq(fromRows.toRows(), rows, '有色与透明像素按行往返一致');
 
   /* 调色盘 */
   const c0 = paletteColor(0);
@@ -2278,7 +2282,8 @@ test('蓝图框选:屏幕矩形 → 世界 AABB 必须取 4 角(而非 2 角)', 
     ok(g.gx > w.minX - 1 || g.gx < w.maxX + 1, '无角点落在 AABB 之外');
   }
   /* 平行四边形必然比其 AABB 小(除非恰为轴对齐),面积比 ≤1 */
-  const shoelace = (a, b, c, d) => {
+  type GroundPoint = Pick<ReturnType<typeof unprojectScreenToGrid>, 'gx' | 'gy'>;
+  const shoelace = (a: GroundPoint, b: GroundPoint, c: GroundPoint, d: GroundPoint) => {
     const pts = [a, b, c, d];
     let s = 0;
     for (let i = 0; i < 4; i += 1) {
@@ -2346,7 +2351,7 @@ test('蓝图:格范围夹紧、Chunk 集合、镜像、摘要', () => {
    * 原断言写「1 个构件」是按「cell 数 = 格子数」理解的,与采集口径不符。
    * 有意义的判据是「镜像后不同 (x,y) 坐标数仍为 1,且落到镜像位置」。
    */
-  const xyOf = (b) => [...new Set(b.cells.map((c) => `${c.x},${c.y}`))];
+  const xyOf = (b: ReturnType<typeof collectBlueprint>) => [...new Set(b.cells.map((c) => `${c.x},${c.y}`))];
   eq(m.cells.length, src.cells.length, '镜像不增不减 cell 数');
   eq(xyOf(m).length, 1, '镜像后仍是 1 个平面坐标位置');
   eq(xyOf(m)[0], '4,2', 'x=1 关于中心 x=2.5 镜像到 4,y 不变');
@@ -2738,7 +2743,7 @@ test('音高砖编辑面板与 408 共鸣传感器掩码', () => {
   eq(pitchesOfMask(mask).join(','), '0,4,7', '掩码反解');
   eq(pitchesOfMask(0).length, 0, '空掩码');
   eq(pitchesOfMask(pitchMaskOf([0, 31])).length, 2, '边界音位');
-  eq(pitchMaskOf([-1, 99]).length ?? 0, pitchMaskOf([-1, 99]) === 0 ? 0 : 1, '越界音高不入掩码');
+  eq(pitchMaskOf([-1, 99]), 0, '越界音高不入掩码');
   eq(pitchMaskOf([0, 32, -5]), 1, '越界全部忽略');
 
   ok(matchesArpeggio(mask, [0, 4, 7]), '正确琶音命中');
@@ -3640,6 +3645,7 @@ function makeSlopedChunk(): { key: string; cx: number; cy: number; tiles: Uint32
         floor: 1,
         wire: 0,
         obj: 0,
+        meta: 0,
       });
     }
   }
@@ -3784,6 +3790,7 @@ import {
   paletteRect,
   rectVisible,
   slotRect,
+  type RecipeRowLayout,
 } from '../client/src/ui/panel_layout.ts';
 
 const VW = 1280;
@@ -3802,7 +3809,7 @@ test('面板布局:所有面板都完整落在视口内', () => {
     layoutPitchPanel(VW, VH).panel,
     layoutRecipePanel(VW, VH, 20).panel,
     layoutBossHudBand(VW, VH),
-    layoutBlueprintHud(VW, VH).hint,
+    layoutBlueprintHud(VW, VH, true).hint,
   ];
   for (const p of rects) {
     ok(rectVisible(p, VW, VH), `矩形 (${p.x},${p.y},${p.w},${p.h}) 完整可见`);
@@ -3913,7 +3920,10 @@ test('面板布局:画布与调色盘都不超出面板', () => {
 });
 
 test('面板布局:配方行缩进随深度单调递增', () => {
-  const rows = indentRecipeRows([0, 0, 0, 0], [0, 1, 2, 3]);
+  const fixtureRows: RecipeRowLayout[] = Array.from({ length: 4 }, (_, i) => ({
+    rect: { x: 0, y: i * 20, w: 100, h: 20 }, depth: 0, indent: 0,
+  }));
+  const rows = indentRecipeRows(fixtureRows, [0, 1, 2, 3]);
   /*
    * ⚠ `indentRecipeRows` 返回的是 `{...row, depth, indent}` —— 偏移量在 **`indent`**,
    * 不是 `x`。我第一版按 `x` 断言,4 条全红且报 `undefined`。
@@ -3934,10 +3944,10 @@ test('面板布局:配方行缩进随深度单调递增', () => {
   /* 反向对照:常量本身必须等于设计档 —— 否则上面两条会与实现「一起错」。 */
   eq(RECIPE_INDENT_PX, 16, 'RECIPE_INDENT_PX 应等于设计档 16px(此条把常量钉在字面量上)');
   /* 深度相同则缩进相同 */
-  const same = indentRecipeRows([0, 0], [2, 2]);
+  const same = indentRecipeRows(fixtureRows.slice(0, 2), [2, 2]);
   eq(same[0]!.indent, same[1]!.indent, '同深度同缩进');
   /* 负深度与小数必须被规范化(否则会算出负缩进 / 半像素) */
-  const weird = indentRecipeRows([0, 0, 0], [-3, 1.7, 2.2]);
+  const weird = indentRecipeRows(fixtureRows.slice(0, 3), [-3, 1.7, 2.2]);
   eq(weird[0]!.depth, 0, '负深度夹到 0');
   eq(weird[1]!.depth, 1, '1.7 截断为 1');
   eq(weird[2]!.depth, 2, '2.2 截断为 2');
@@ -3969,7 +3979,7 @@ test('面板布局:Boss 血条带宽度随视口收窄,标签在窄屏隐藏', (
 
 test('面板布局:蓝图提示条居中且不超出视口', () => {
   /* `layoutBlueprintHud` 返回 `{hint}` —— 提示条本身是 `hint`,不是顶层矩形 */
-  const p = layoutBlueprintHud(VW, VH).hint;
+  const p = layoutBlueprintHud(VW, VH, true).hint;
   ok(p.x >= 0 && p.x + p.w <= VW + 1, '蓝图提示条水平不越界');
   ok(p.y >= 0 && p.y + p.h <= VH + 1, '蓝图提示条垂直不越界');
   /* 居中:左右留白应相等 */
@@ -3977,7 +3987,7 @@ test('面板布局:蓝图提示条居中且不超出视口', () => {
   const right = VW - (p.x + p.w);
   ok(Math.abs(left - right) <= 1, `居中(左 ${left} ≈ 右 ${right})`);
   /* 窄屏也必须在视口内 —— 提示条宽度固定 260,窄屏最容易越界 */
-  const narrow = layoutBlueprintHud(360, 640).hint;
+  const narrow = layoutBlueprintHud(360, 640, true).hint;
   ok(narrow.x >= 0, `窄屏左边界 ${narrow.x} >= 0`);
   ok(narrow.x + narrow.w <= 360 + 1, `窄屏右边界 ${narrow.x + narrow.w} <= 360`);
 });
