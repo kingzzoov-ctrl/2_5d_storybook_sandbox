@@ -1,0 +1,1759 @@
+{
+  "schema": "r2.private-art-import@1",
+  "artifact": "R2 meadow creature authoring candidate",
+  "version": "0.1.0",
+  "status": "isolated-import-candidate-not-integrated",
+  "testReadRevision": "0290cb1d1e3ec3f691d0ae36dc0f5a3068e88ca9",
+  "source": {
+    "filename": "R2-草甸怪物-二维姿态源.svg",
+    "sha256": "37f8380f60f412288f0969ad5536cb631e126080ba047a86828d20dc412a2600",
+    "provenance": "Original 2D path shapes derived from the editable SVG created for this user. The generated concept PNG was not used as input or modified.",
+    "compiledSvg": "r2-meadow-creatures-assembly-v0.1.0.svg",
+    "designReferences": [
+      "docs/DESIGN-ART-AND-MOBILE.md §3",
+      "docs/DESIGN-COMBAT-AND-PROGRESSION.md §2",
+      "shared/constants/mobs.ts",
+      "shared/constants/bosses.ts"
+    ],
+    "renderPlan": "Orthographic three-quarter front art, baked flat albedo and gradients only",
+    "assemblySha256": "2eac538e591fd2c7e1beb909a253d9c149cfd92b67ce32470d85a40c3326ade6"
+  },
+  "pages": {
+    "creatures": {
+      "file": "r2-meadow-creatures-v0.1.0.png",
+      "format": "RGBA8888",
+      "size": {
+        "w": 1024,
+        "h": 1024
+      },
+      "layout": "explicit-rects",
+      "baseSlotGrid": {
+        "cellSize": {
+          "w": 128,
+          "h": 128
+        },
+        "cols": 8,
+        "rows": 8,
+        "fixedFrameSize": false
+      },
+      "sampler": {
+        "mag": "nearest",
+        "min": "nearest",
+        "generateMipmaps": false,
+        "srgb": true,
+        "flipY": true,
+        "alpha": "straight"
+      },
+      "transparentGuardPxMin": 4,
+      "trim": false,
+      "extrusion": false,
+      "gpuRgbaBaseBytes": 4194304,
+      "sha256": "2d380eebab6a8eefbdf9a7722fac26448ec39db1a5aa173891bc1a8c67da3437",
+      "bytes": 216843,
+      "observedMinimumCleanGuardPx": 8
+    }
+  },
+  "coordinateConvention": {
+    "frame": "top-left origin, integer pixel rectangle [x,x+w) × [y,y+h)",
+    "footPx": "inside frame, top-left; fixed per profile across airborne artwork",
+    "anchor": "footPx divided by frame size; threeSpriteCenter flips vertical normalized origin",
+    "uv": "bottom-left origin assuming explicit flipY=true and untrimmed frames"
+  },
+  "contentRefs": {
+    "berry-jelly": {
+      "existingDefinition": "mob_slime_green",
+      "motionProfile": "berry-gel@1",
+      "candidateOnly": true
+    },
+    "foldback": {
+      "existingDefinition": null,
+      "motionProfile": "berry-gel@1",
+      "candidateOnly": true
+    },
+    "jelly-king": {
+      "existingDefinition": "boss_jelly_king",
+      "motionProfile": "king-p1@1",
+      "candidateOnly": true,
+      "coveredArts": [
+        "idle",
+        "P1 landing pulse poses"
+      ]
+    }
+  },
+  "motionProfiles": {
+    "berry-gel@1": {
+      "localFoot": [
+        0,
+        0
+      ],
+      "compiledPixelScale": 1.1,
+      "actions": {
+        "idle": [
+          "translate(0 0)",
+          "scale(1.025 .973)",
+          "scale(.98 1.015)"
+        ],
+        "windup": [
+          "scale(1.08 .86)",
+          "scale(1.16 .76)",
+          "scale(1.23 .69)"
+        ],
+        "action": [
+          "translate(2 -5) rotate(-4) scale(.95 1.02)",
+          "translate(6 -11) rotate(-11) scale(.91 1.13)",
+          "translate(5 -2) rotate(-5) scale(1.07 .91)"
+        ],
+        "recover": [
+          "scale(1.27 .54)",
+          "scale(1.14 .73)",
+          "scale(1.06 .91)"
+        ]
+      },
+      "sharedLayers": [
+        "gel-shell",
+        "berry-core",
+        "gel-face",
+        "gel-sheen"
+      ],
+      "eliteAdditions": [
+        "elite-ridges",
+        "elite-fold",
+        "two-bubble windup"
+      ]
+    },
+    "king-p1@1": {
+      "localFoot": [
+        0,
+        0
+      ],
+      "compiledPixelScale": 1.9,
+      "actions": {
+        "idle": [
+          {
+            "body": "translate(0 0)",
+            "crown": "translate(0 0)"
+          },
+          {
+            "body": "scale(1.035 .96)",
+            "crown": "rotate(-3 0 -66)"
+          }
+        ],
+        "p1-windup": [
+          {
+            "body": "scale(1.10 .83)",
+            "crown": "rotate(-9 0 -66)"
+          },
+          {
+            "body": "translate(0 -13) scale(.93 1.04)",
+            "crown": "rotate(-6 0 -66)"
+          }
+        ],
+        "p1-impact": [
+          {
+            "body": "scale(1.19 .72)",
+            "crown": "rotate(-8 0 -66)"
+          },
+          {
+            "body": "scale(1.21 .67)",
+            "crown": "rotate(-1 0 -66)"
+          }
+        ],
+        "p1-recover": [
+          {
+            "body": "scale(1.26 .53)",
+            "crown": "rotate(18 0 -66)"
+          },
+          {
+            "body": "scale(1.14 .78)",
+            "crown": "rotate(9 0 -66)"
+          }
+        ]
+      },
+      "bespokeLayers": [
+        "king-shell",
+        "king-lobes",
+        "king-side-berries",
+        "king-face",
+        "king-crown"
+      ]
+    }
+  },
+  "timingAuthority": {
+    "manifestMeaning": "frame order is visual only; action keys are symbolic, not simulation/network callbacks",
+    "windupAndRecovery": "a future authority adapter selects art poses; animation order never awards, changes collision, or signals a hit",
+    "notBaked": [
+      "collisions",
+      "attack warning rings/cones",
+      "damage volumes",
+      "phase, event or cooldown times",
+      "contact shadows"
+    ]
+  },
+  "unknownOrOutOfScope": [
+    "four directions",
+    "Boss P2/P3 actor frames",
+    "production animation cadence",
+    "real collision and hurt-shape bounds",
+    "normal/height/specular/roughness maps",
+    "3D model or skeletal weights",
+    "texture rights beyond this original candidate",
+    "legacy numeric cell references",
+    "runtime WebGL, mobile performance or integration"
+  ],
+  "frames": [
+    {
+      "key": "berry-jelly.idle.00",
+      "actorRef": "berry-jelly",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "idle",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 0,
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.0,
+        "offsetV": 0.875,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "translate(0 0)",
+      "alphaBoundsPxInFrame": {
+        "x": 30,
+        "y": 53,
+        "w": 69,
+        "h": 53
+      }
+    },
+    {
+      "key": "berry-jelly.idle.01",
+      "actorRef": "berry-jelly",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "idle",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 1,
+      "frame": {
+        "x": 0,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.0,
+        "offsetV": 0.75,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(1.025 .973)",
+      "alphaBoundsPxInFrame": {
+        "x": 29,
+        "y": 54,
+        "w": 71,
+        "h": 52
+      }
+    },
+    {
+      "key": "berry-jelly.idle.02",
+      "actorRef": "berry-jelly",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "idle",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 2,
+      "frame": {
+        "x": 0,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.0,
+        "offsetV": 0.625,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(.98 1.015)",
+      "alphaBoundsPxInFrame": {
+        "x": 31,
+        "y": 52,
+        "w": 67,
+        "h": 54
+      }
+    },
+    {
+      "key": "berry-jelly.windup.00",
+      "actorRef": "berry-jelly",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "windup",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 0,
+      "frame": {
+        "x": 128,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.125,
+        "offsetV": 0.875,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(1.08 .86)",
+      "alphaBoundsPxInFrame": {
+        "x": 27,
+        "y": 57,
+        "w": 75,
+        "h": 49
+      }
+    },
+    {
+      "key": "berry-jelly.windup.01",
+      "actorRef": "berry-jelly",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "windup",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 1,
+      "frame": {
+        "x": 128,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.125,
+        "offsetV": 0.75,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(1.16 .76)",
+      "alphaBoundsPxInFrame": {
+        "x": 25,
+        "y": 56,
+        "w": 80,
+        "h": 50
+      }
+    },
+    {
+      "key": "berry-jelly.windup.02",
+      "actorRef": "berry-jelly",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "windup",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 2,
+      "frame": {
+        "x": 128,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.125,
+        "offsetV": 0.625,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(1.23 .69)",
+      "alphaBoundsPxInFrame": {
+        "x": 22,
+        "y": 54,
+        "w": 85,
+        "h": 52
+      }
+    },
+    {
+      "key": "berry-jelly.action.00",
+      "actorRef": "berry-jelly",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "action",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 0,
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.25,
+        "offsetV": 0.875,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "translate(2 -5) rotate(-4) scale(.95 1.02)",
+      "alphaBoundsPxInFrame": {
+        "x": 33,
+        "y": 46,
+        "w": 66,
+        "h": 55
+      }
+    },
+    {
+      "key": "berry-jelly.action.01",
+      "actorRef": "berry-jelly",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "action",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 1,
+      "frame": {
+        "x": 256,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.25,
+        "offsetV": 0.75,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "translate(6 -11) rotate(-11) scale(.91 1.13)",
+      "alphaBoundsPxInFrame": {
+        "x": 37,
+        "y": 35,
+        "w": 63,
+        "h": 62
+      }
+    },
+    {
+      "key": "berry-jelly.action.02",
+      "actorRef": "berry-jelly",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "action",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 2,
+      "frame": {
+        "x": 256,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.25,
+        "offsetV": 0.625,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "translate(5 -2) rotate(-5) scale(1.07 .91)",
+      "alphaBoundsPxInFrame": {
+        "x": 32,
+        "y": 55,
+        "w": 74,
+        "h": 50
+      }
+    },
+    {
+      "key": "berry-jelly.recover.00",
+      "actorRef": "berry-jelly",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "recover",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 0,
+      "frame": {
+        "x": 384,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.375,
+        "offsetV": 0.875,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(1.27 .54)",
+      "alphaBoundsPxInFrame": {
+        "x": 21,
+        "y": 76,
+        "w": 87,
+        "h": 29
+      }
+    },
+    {
+      "key": "berry-jelly.recover.01",
+      "actorRef": "berry-jelly",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "recover",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 1,
+      "frame": {
+        "x": 384,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.375,
+        "offsetV": 0.75,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(1.14 .73)",
+      "alphaBoundsPxInFrame": {
+        "x": 25,
+        "y": 66,
+        "w": 79,
+        "h": 40
+      }
+    },
+    {
+      "key": "berry-jelly.recover.02",
+      "actorRef": "berry-jelly",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "recover",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 2,
+      "frame": {
+        "x": 384,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.375,
+        "offsetV": 0.625,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(1.06 .91)",
+      "alphaBoundsPxInFrame": {
+        "x": 28,
+        "y": 57,
+        "w": 73,
+        "h": 49
+      }
+    },
+    {
+      "key": "foldback.idle.00",
+      "actorRef": "foldback",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "idle",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 0,
+      "frame": {
+        "x": 512,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.5,
+        "offsetV": 0.875,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "translate(0 0)",
+      "alphaBoundsPxInFrame": {
+        "x": 29,
+        "y": 42,
+        "w": 79,
+        "h": 64
+      }
+    },
+    {
+      "key": "foldback.idle.01",
+      "actorRef": "foldback",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "idle",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 1,
+      "frame": {
+        "x": 512,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.5,
+        "offsetV": 0.75,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(1.025 .973)",
+      "alphaBoundsPxInFrame": {
+        "x": 28,
+        "y": 44,
+        "w": 82,
+        "h": 62
+      }
+    },
+    {
+      "key": "foldback.idle.02",
+      "actorRef": "foldback",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "idle",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 2,
+      "frame": {
+        "x": 512,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.5,
+        "offsetV": 0.625,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(.98 1.015)",
+      "alphaBoundsPxInFrame": {
+        "x": 30,
+        "y": 42,
+        "w": 78,
+        "h": 64
+      }
+    },
+    {
+      "key": "foldback.windup.00",
+      "actorRef": "foldback",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "windup",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 0,
+      "frame": {
+        "x": 640,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.625,
+        "offsetV": 0.875,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(1.08 .86)",
+      "alphaBoundsPxInFrame": {
+        "x": 26,
+        "y": 51,
+        "w": 86,
+        "h": 55
+      }
+    },
+    {
+      "key": "foldback.windup.01",
+      "actorRef": "foldback",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "windup",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 1,
+      "frame": {
+        "x": 640,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.625,
+        "offsetV": 0.75,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(1.16 .76)",
+      "alphaBoundsPxInFrame": {
+        "x": 24,
+        "y": 55,
+        "w": 91,
+        "h": 51
+      }
+    },
+    {
+      "key": "foldback.windup.02",
+      "actorRef": "foldback",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "windup",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 2,
+      "frame": {
+        "x": 640,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.625,
+        "offsetV": 0.625,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(1.23 .69)",
+      "alphaBoundsPxInFrame": {
+        "x": 21,
+        "y": 53,
+        "w": 98,
+        "h": 53
+      }
+    },
+    {
+      "key": "foldback.action.00",
+      "actorRef": "foldback",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "action",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 0,
+      "frame": {
+        "x": 768,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.75,
+        "offsetV": 0.875,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "translate(2 -5) rotate(-4) scale(.95 1.02)",
+      "alphaBoundsPxInFrame": {
+        "x": 31,
+        "y": 37,
+        "w": 76,
+        "h": 64
+      }
+    },
+    {
+      "key": "foldback.action.01",
+      "actorRef": "foldback",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "action",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 1,
+      "frame": {
+        "x": 768,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.75,
+        "offsetV": 0.75,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "translate(6 -11) rotate(-11) scale(.91 1.13)",
+      "alphaBoundsPxInFrame": {
+        "x": 34,
+        "y": 26,
+        "w": 71,
+        "h": 71
+      }
+    },
+    {
+      "key": "foldback.action.02",
+      "actorRef": "foldback",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "action",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 2,
+      "frame": {
+        "x": 768,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.75,
+        "offsetV": 0.625,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "translate(5 -2) rotate(-5) scale(1.07 .91)",
+      "alphaBoundsPxInFrame": {
+        "x": 30,
+        "y": 47,
+        "w": 85,
+        "h": 58
+      }
+    },
+    {
+      "key": "foldback.recover.00",
+      "actorRef": "foldback",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "recover",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 0,
+      "frame": {
+        "x": 896,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.875,
+        "offsetV": 0.875,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(1.27 .54)",
+      "alphaBoundsPxInFrame": {
+        "x": 20,
+        "y": 71,
+        "w": 100,
+        "h": 34
+      }
+    },
+    {
+      "key": "foldback.recover.01",
+      "actorRef": "foldback",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "recover",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 1,
+      "frame": {
+        "x": 896,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.875,
+        "offsetV": 0.75,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(1.14 .73)",
+      "alphaBoundsPxInFrame": {
+        "x": 24,
+        "y": 59,
+        "w": 91,
+        "h": 47
+      }
+    },
+    {
+      "key": "foldback.recover.02",
+      "actorRef": "foldback",
+      "page": "creatures",
+      "profile": "berry-gel@1",
+      "actionKey": "recover",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 2,
+      "frame": {
+        "x": 896,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.875,
+        "offsetV": 0.625,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "artTransform": "scale(1.06 .91)",
+      "alphaBoundsPxInFrame": {
+        "x": 27,
+        "y": 48,
+        "w": 84,
+        "h": 58
+      }
+    },
+    {
+      "key": "jelly-king.idle.00",
+      "actorRef": "jelly-king",
+      "page": "creatures",
+      "profile": "king-p1@1",
+      "actionKey": "idle",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 0,
+      "frame": {
+        "x": 0,
+        "y": 512,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.0,
+        "offsetV": 0.25,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "artTransform": "translate(0 0)",
+      "crownTransform": "translate(0 0)",
+      "alphaBoundsPxInFrame": {
+        "x": 40,
+        "y": 54,
+        "w": 175,
+        "h": 169
+      }
+    },
+    {
+      "key": "jelly-king.idle.01",
+      "actorRef": "jelly-king",
+      "page": "creatures",
+      "profile": "king-p1@1",
+      "actionKey": "idle",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 1,
+      "frame": {
+        "x": 0,
+        "y": 768,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.0,
+        "offsetV": 0.0,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "artTransform": "scale(1.035 .96)",
+      "crownTransform": "rotate(-3 0 -66)",
+      "alphaBoundsPxInFrame": {
+        "x": 37,
+        "y": 60,
+        "w": 181,
+        "h": 163
+      }
+    },
+    {
+      "key": "jelly-king.p1-windup.00",
+      "actorRef": "jelly-king",
+      "page": "creatures",
+      "profile": "king-p1@1",
+      "actionKey": "p1-windup",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 0,
+      "frame": {
+        "x": 256,
+        "y": 512,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.25,
+        "offsetV": 0.25,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "artTransform": "scale(1.10 .83)",
+      "crownTransform": "rotate(-9 0 -66)",
+      "alphaBoundsPxInFrame": {
+        "x": 31,
+        "y": 81,
+        "w": 193,
+        "h": 141
+      }
+    },
+    {
+      "key": "jelly-king.p1-windup.01",
+      "actorRef": "jelly-king",
+      "page": "creatures",
+      "profile": "king-p1@1",
+      "actionKey": "p1-windup",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 1,
+      "frame": {
+        "x": 256,
+        "y": 768,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.25,
+        "offsetV": 0.0,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "artTransform": "translate(0 -13) scale(.93 1.04)",
+      "crownTransform": "rotate(-6 0 -66)",
+      "alphaBoundsPxInFrame": {
+        "x": 46,
+        "y": 23,
+        "w": 163,
+        "h": 176
+      }
+    },
+    {
+      "key": "jelly-king.p1-impact.00",
+      "actorRef": "jelly-king",
+      "page": "creatures",
+      "profile": "king-p1@1",
+      "actionKey": "p1-impact",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 0,
+      "frame": {
+        "x": 512,
+        "y": 512,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.5,
+        "offsetV": 0.25,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "artTransform": "scale(1.19 .72)",
+      "crownTransform": "rotate(-8 0 -66)",
+      "alphaBoundsPxInFrame": {
+        "x": 23,
+        "y": 99,
+        "w": 209,
+        "h": 122
+      }
+    },
+    {
+      "key": "jelly-king.p1-impact.01",
+      "actorRef": "jelly-king",
+      "page": "creatures",
+      "profile": "king-p1@1",
+      "actionKey": "p1-impact",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 1,
+      "frame": {
+        "x": 512,
+        "y": 768,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.5,
+        "offsetV": 0.0,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "artTransform": "scale(1.21 .67)",
+      "crownTransform": "rotate(-1 0 -66)",
+      "alphaBoundsPxInFrame": {
+        "x": 21,
+        "y": 107,
+        "w": 213,
+        "h": 114
+      }
+    },
+    {
+      "key": "jelly-king.p1-recover.00",
+      "actorRef": "jelly-king",
+      "page": "creatures",
+      "profile": "king-p1@1",
+      "actionKey": "p1-recover",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 0,
+      "frame": {
+        "x": 768,
+        "y": 512,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.75,
+        "offsetV": 0.25,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "artTransform": "scale(1.26 .53)",
+      "crownTransform": "rotate(18 0 -66)",
+      "alphaBoundsPxInFrame": {
+        "x": 17,
+        "y": 131,
+        "w": 221,
+        "h": 89
+      }
+    },
+    {
+      "key": "jelly-king.p1-recover.01",
+      "actorRef": "jelly-king",
+      "page": "creatures",
+      "profile": "king-p1@1",
+      "actionKey": "p1-recover",
+      "visualDirection": "front-three-quarter",
+      "orderInClip": 1,
+      "frame": {
+        "x": 768,
+        "y": 768,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.75,
+        "offsetV": 0.0,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "artTransform": "scale(1.14 .78)",
+      "crownTransform": "rotate(9 0 -66)",
+      "alphaBoundsPxInFrame": {
+        "x": 28,
+        "y": 90,
+        "w": 200,
+        "h": 132
+      }
+    }
+  ],
+  "clips": {
+    "berry-jelly": {
+      "idle": {
+        "mode": "loop-preview",
+        "frames": [
+          "berry-jelly.idle.00",
+          "berry-jelly.idle.01",
+          "berry-jelly.idle.02"
+        ]
+      },
+      "windup": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "berry-jelly.windup.00",
+          "berry-jelly.windup.01",
+          "berry-jelly.windup.02"
+        ]
+      },
+      "action": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "berry-jelly.action.00",
+          "berry-jelly.action.01",
+          "berry-jelly.action.02"
+        ]
+      },
+      "recover": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "berry-jelly.recover.00",
+          "berry-jelly.recover.01",
+          "berry-jelly.recover.02"
+        ]
+      }
+    },
+    "foldback": {
+      "idle": {
+        "mode": "loop-preview",
+        "frames": [
+          "foldback.idle.00",
+          "foldback.idle.01",
+          "foldback.idle.02"
+        ]
+      },
+      "windup": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "foldback.windup.00",
+          "foldback.windup.01",
+          "foldback.windup.02"
+        ]
+      },
+      "action": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "foldback.action.00",
+          "foldback.action.01",
+          "foldback.action.02"
+        ]
+      },
+      "recover": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "foldback.recover.00",
+          "foldback.recover.01",
+          "foldback.recover.02"
+        ]
+      }
+    },
+    "jelly-king": {
+      "idle": {
+        "mode": "loop-preview",
+        "frames": [
+          "jelly-king.idle.00",
+          "jelly-king.idle.01"
+        ]
+      },
+      "p1-windup": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "jelly-king.p1-windup.00",
+          "jelly-king.p1-windup.01"
+        ]
+      },
+      "p1-impact": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "jelly-king.p1-impact.00",
+          "jelly-king.p1-impact.01"
+        ]
+      },
+      "p1-recover": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "jelly-king.p1-recover.00",
+          "jelly-king.p1-recover.01"
+        ]
+      }
+    }
+  },
+  "qa": {
+    "raster": {
+      "width": 1024,
+      "height": 1024,
+      "mode": "RGBA",
+      "countByActor": {
+        "berry-jelly": 12,
+        "foldback": 12,
+        "jelly-king": 8
+      },
+      "frames": 32
+    },
+    "edges": "Verified source extents and nonoverlap, 4 px contractual transparency. Offline 2x/4x/8x BOX downsample retained a clear one-pixel rim for each cell. This is not a GPU mip certification.",
+    "sharedMotion": "Common and elite same 12 transforms, same fixed actor pivot and matching clip order. Low-size alpha signatures distinct.",
+    "smallScale": "Independent 48×48-pixel exact-frame preview from the baked PNG. Sprite visibility checked for all 32 crops. No runtime validation.",
+    "minimumVisibleAlphaBoundsByActorAt48px": {
+      "berry-jelly": {
+        "w": 23,
+        "h": 11
+      },
+      "foldback": {
+        "w": 26,
+        "h": 12
+      },
+      "jelly-king": {
+        "w": 30,
+        "h": 16
+      }
+    },
+    "preview": {
+      "file": "r2-meadow-creatures-48px-proof.png",
+      "width": 420,
+      "height": 300,
+      "cellPx": 48,
+      "visualReview": "12 representative cells reviewed; explicit crop isolation checked (zero green creature pixels outside sample cells).",
+      "sha256": "e2403d203ed998a748a8a188eb71c8ae042531129ebfd1570b2caa88269e4a1c"
+    }
+  }
+}

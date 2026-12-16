@@ -1,0 +1,310 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024" version="1.1">
+  <title>R2 meadow creature alpha atlas v0.1.0</title>
+  <desc>Authoring candidate compiled from the original editable 2D rig. No geometry or runtime timing.</desc>
+  <defs>
+    <linearGradient id="gel-color" x1="0" y1="0" x2="0%" y2="100%">
+      <stop stop-color="#e9efae" />
+      <stop offset=".43" stop-color="#accd70" />
+      <stop offset="1" stop-color="#79a54f" />
+    </linearGradient>
+    <linearGradient id="king-color" x1="0" y1="0" x2="0%" y2="100%">
+      <stop stop-color="#accd70" />
+      <stop offset="1" stop-color="#488450" />
+    </linearGradient>
+    <linearGradient id="crown-color" x1="0" y1="0" x2="42%" y2="100%">
+      <stop stop-color="#f9d27a" />
+      <stop offset="1" stop-color="#d5a04a" />
+    </linearGradient>
+    <path id="gel-shell" d="M-25-2C-31-5-30-15-25-24C-20-36-10-46 0-45C11-44 22-35 27-22C31-14 32-6 26-3C20 1-17 2-25-2Z" fill="url(#gel-color)" stroke="#493227" stroke-width="2.45" stroke-linejoin="round" />
+    <g id="gel-sheen">
+      <path d="M-21-18C-15-30-8-35-1-34C-5-33-9-29-12-25C-15-21-17-19-21-18Z" fill="#fff9d5" opacity=".82" />
+      <path d="M-23-6Q-2-2 23-6" fill="none" stroke="#488450" stroke-width="2" stroke-linecap="round" opacity=".66" />
+    </g>
+    <g id="berry-core">
+      <path d="M6-24c-3-5-6-5-8-5 3-2 6-1 8 2 3-2 5-2 8-1-2 .4-5 1.6-7 5" fill="#488450" />
+      <circle cx="7" cy="-18.5" r="5.1" fill="#b9574b" stroke="#783e38" stroke-width="1.05" />
+      <path d="M4-20q.4-1.6 2.6-1.8" fill="none" stroke="#ffd5a3" stroke-width="1.5" stroke-linecap="round" />
+    </g>
+    <g id="gel-face" fill="#382621">
+      <ellipse cx="-7" cy="-14" rx="1.8" ry="2.7" />
+      <ellipse cx="-.7" cy="-13.1" rx="1.65" ry="2.55" />
+    </g>
+    <g id="slime-shared-rig" data-ground-pivot="0 0">
+      <use href="#gel-shell" xlink:href="#gel-shell" />
+      <use href="#gel-sheen" xlink:href="#gel-sheen" />
+      <use href="#berry-core" xlink:href="#berry-core" />
+      <use href="#gel-face" xlink:href="#gel-face" />
+    </g>
+    <g id="elite-ridges">
+      <path d="M-30-23Q-24-36-16-52Q-13-56-10-53Q-3-45 0-38Q7-47 14-50Q18-51 21-46Q23-40 23-33Q33-32 36-25L25-12L-23-13Z" fill="#e9d99d" stroke="#493227" stroke-width="2.5" stroke-linejoin="round" />
+      <path d="M-19-39-13-50-6-40M10-43 17-47 20-36" fill="none" stroke="#ffefbf" stroke-width="2.5" stroke-linecap="round" />
+    </g>
+    <g id="elite-fold">
+      <path d="M23-33Q36-30 39-21L26-22Q23-18 15-20L18-27Z" fill="#e9d99d" stroke="#493227" stroke-width="1.95" stroke-linejoin="round" />
+      <path d="M-22-5Q2-2 25-7" stroke="#d5a04a" stroke-width="2.65" stroke-linecap="round" fill="none" />
+    </g>
+    <g id="bubble">
+      <circle cx="0" cy="0" r="4.1" fill="#dfeaa7" stroke="#493227" stroke-width="1.6" />
+      <path d="M-2 0q0-1.8 1.7-2" stroke="#fff8ce" stroke-width="1.15" fill="none" stroke-linecap="round" />
+    </g>
+    <g id="king-shell">
+      <path d="M-39-2Q-48-6-43-15Q-45-26-38-32Q-38-43-30-48Q-22-61 0-61Q22-61 30-48Q39-43 39-31Q46-23 42-14Q48-8 39-2Q26 3 0 2Q-26 3-39-2Z" fill="url(#king-color)" stroke="#493227" stroke-width="2.7" stroke-linejoin="round" />
+    </g>
+    <g id="king-lobes">
+      <path d="M-39-30Q-23-23-7-26Q-3-26 2-22Q8-27 15-27Q26-25 39-32" fill="none" stroke="#e9efae" stroke-width="3.8" stroke-linecap="round" opacity=".87" />
+      <path d="M-43-13Q-30-9-13-14Q-3-14 0-10Q8-14 15-14Q31-10 43-13" fill="none" stroke="#c4d689" stroke-width="3.5" stroke-linecap="round" />
+      <path d="M-30-42Q-23-48-13-50" fill="none" stroke="#fff6d5" stroke-width="2.65" opacity=".67" stroke-linecap="round" />
+    </g>
+    <g id="king-side-berries">
+      <circle cx="-30" cy="-36" r="5.5" fill="#b9574b" stroke="#783e38" stroke-width="1.4" />
+      <circle cx="29" cy="-36" r="5.5" fill="#b9574b" stroke="#783e38" stroke-width="1.4" />
+      <circle cx="-31.5" cy="-37.8" r="1.45" fill="#ffcda0" />
+      <circle cx="27.4" cy="-37.7" r="1.45" fill="#ffcda0" />
+    </g>
+    <g id="king-face">
+      <ellipse cx="-7" cy="-40" rx="2.2" ry="3.25" fill="#382621" />
+      <ellipse cx="7" cy="-40" rx="2.2" ry="3.25" fill="#382621" />
+      <path d="M-2-34q2 2 4 0" stroke="#382621" stroke-width="1.4" stroke-linecap="round" fill="none" />
+    </g>
+    <g id="king-crown" data-attachment="0 -66">
+      <path d="M-25-65Q-24-73-15-72L-6-67Q-7-77 0-84Q8-78 8-67L16-73Q23-75 26-66Q20-55 0-56Q-20-55-25-65Z" fill="url(#crown-color)" stroke="#493227" stroke-width="2.5" stroke-linejoin="round" />
+      <path d="M-17-67-7-63M0-77V-62M17-68 7-63" stroke="#fff0ad" stroke-width="2" stroke-linecap="round" />
+    </g>
+    <g id="king-specific-rig" data-ground-pivot="0 0">
+      <use href="#king-shell" xlink:href="#king-shell" />
+      <use href="#king-lobes" xlink:href="#king-lobes" />
+      <use href="#king-side-berries" xlink:href="#king-side-berries" />
+      <use href="#king-face" xlink:href="#king-face" />
+    </g>
+  </defs>
+  <g id="berry-jelly.idle.00" transform="translate(64 104) scale(1.1)" data-actor="berry-jelly" data-art-action="idle">
+    <g transform="translate(0 0)" data-layer="pose">
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+    </g>
+  </g>
+  <g id="berry-jelly.idle.01" transform="translate(64 232) scale(1.1)" data-actor="berry-jelly" data-art-action="idle">
+    <g transform="scale(1.025 .973)" data-layer="pose">
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+    </g>
+  </g>
+  <g id="berry-jelly.idle.02" transform="translate(64 360) scale(1.1)" data-actor="berry-jelly" data-art-action="idle">
+    <g transform="scale(.98 1.015)" data-layer="pose">
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+    </g>
+  </g>
+  <g id="berry-jelly.windup.00" transform="translate(192 104) scale(1.1)" data-actor="berry-jelly" data-art-action="windup">
+    <g transform="scale(1.08 .86)" data-layer="pose">
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+    </g>
+    <g data-layer="bubble-tell">
+      <use href="#bubble" x="0" y="-37.0" xlink:href="#bubble" />
+    </g>
+  </g>
+  <g id="berry-jelly.windup.01" transform="translate(192 232) scale(1.1)" data-actor="berry-jelly" data-art-action="windup">
+    <g transform="scale(1.16 .76)" data-layer="pose">
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+    </g>
+    <g data-layer="bubble-tell">
+      <use href="#bubble" x="0" y="-38.4" xlink:href="#bubble" />
+    </g>
+  </g>
+  <g id="berry-jelly.windup.02" transform="translate(192 360) scale(1.1)" data-actor="berry-jelly" data-art-action="windup">
+    <g transform="scale(1.23 .69)" data-layer="pose">
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+    </g>
+    <g data-layer="bubble-tell">
+      <use href="#bubble" x="0" y="-39.8" xlink:href="#bubble" />
+    </g>
+  </g>
+  <g id="berry-jelly.action.00" transform="translate(320 104) scale(1.1)" data-actor="berry-jelly" data-art-action="action">
+    <g transform="translate(2 -5) rotate(-4) scale(.95 1.02)" data-layer="pose">
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+    </g>
+  </g>
+  <g id="berry-jelly.action.01" transform="translate(320 232) scale(1.1)" data-actor="berry-jelly" data-art-action="action">
+    <g transform="translate(6 -11) rotate(-11) scale(.91 1.13)" data-layer="pose">
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+    </g>
+  </g>
+  <g id="berry-jelly.action.02" transform="translate(320 360) scale(1.1)" data-actor="berry-jelly" data-art-action="action">
+    <g transform="translate(5 -2) rotate(-5) scale(1.07 .91)" data-layer="pose">
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+    </g>
+  </g>
+  <g id="berry-jelly.recover.00" transform="translate(448 104) scale(1.1)" data-actor="berry-jelly" data-art-action="recover">
+    <g transform="scale(1.27 .54)" data-layer="pose">
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+    </g>
+  </g>
+  <g id="berry-jelly.recover.01" transform="translate(448 232) scale(1.1)" data-actor="berry-jelly" data-art-action="recover">
+    <g transform="scale(1.14 .73)" data-layer="pose">
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+    </g>
+  </g>
+  <g id="berry-jelly.recover.02" transform="translate(448 360) scale(1.1)" data-actor="berry-jelly" data-art-action="recover">
+    <g transform="scale(1.06 .91)" data-layer="pose">
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+    </g>
+  </g>
+  <g id="foldback.idle.00" transform="translate(576 104) scale(1.1)" data-actor="foldback" data-art-action="idle">
+    <g transform="translate(0 0)" data-layer="pose">
+      <use href="#elite-ridges" xlink:href="#elite-ridges" />
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+      <use href="#elite-fold" xlink:href="#elite-fold" />
+    </g>
+  </g>
+  <g id="foldback.idle.01" transform="translate(576 232) scale(1.1)" data-actor="foldback" data-art-action="idle">
+    <g transform="scale(1.025 .973)" data-layer="pose">
+      <use href="#elite-ridges" xlink:href="#elite-ridges" />
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+      <use href="#elite-fold" xlink:href="#elite-fold" />
+    </g>
+  </g>
+  <g id="foldback.idle.02" transform="translate(576 360) scale(1.1)" data-actor="foldback" data-art-action="idle">
+    <g transform="scale(.98 1.015)" data-layer="pose">
+      <use href="#elite-ridges" xlink:href="#elite-ridges" />
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+      <use href="#elite-fold" xlink:href="#elite-fold" />
+    </g>
+  </g>
+  <g id="foldback.windup.00" transform="translate(704 104) scale(1.1)" data-actor="foldback" data-art-action="windup">
+    <g transform="scale(1.08 .86)" data-layer="pose">
+      <use href="#elite-ridges" xlink:href="#elite-ridges" />
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+      <use href="#elite-fold" xlink:href="#elite-fold" />
+    </g>
+    <g data-layer="bubble-tell">
+      <use href="#bubble" x="-16" y="-37.0" xlink:href="#bubble" />
+      <use href="#bubble" x="16" y="-38.0" xlink:href="#bubble" />
+    </g>
+  </g>
+  <g id="foldback.windup.01" transform="translate(704 232) scale(1.1)" data-actor="foldback" data-art-action="windup">
+    <g transform="scale(1.16 .76)" data-layer="pose">
+      <use href="#elite-ridges" xlink:href="#elite-ridges" />
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+      <use href="#elite-fold" xlink:href="#elite-fold" />
+    </g>
+    <g data-layer="bubble-tell">
+      <use href="#bubble" x="-16" y="-38.4" xlink:href="#bubble" />
+      <use href="#bubble" x="16" y="-39.4" xlink:href="#bubble" />
+    </g>
+  </g>
+  <g id="foldback.windup.02" transform="translate(704 360) scale(1.1)" data-actor="foldback" data-art-action="windup">
+    <g transform="scale(1.23 .69)" data-layer="pose">
+      <use href="#elite-ridges" xlink:href="#elite-ridges" />
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+      <use href="#elite-fold" xlink:href="#elite-fold" />
+    </g>
+    <g data-layer="bubble-tell">
+      <use href="#bubble" x="-16" y="-39.8" xlink:href="#bubble" />
+      <use href="#bubble" x="16" y="-40.8" xlink:href="#bubble" />
+    </g>
+  </g>
+  <g id="foldback.action.00" transform="translate(832 104) scale(1.1)" data-actor="foldback" data-art-action="action">
+    <g transform="translate(2 -5) rotate(-4) scale(.95 1.02)" data-layer="pose">
+      <use href="#elite-ridges" xlink:href="#elite-ridges" />
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+      <use href="#elite-fold" xlink:href="#elite-fold" />
+    </g>
+  </g>
+  <g id="foldback.action.01" transform="translate(832 232) scale(1.1)" data-actor="foldback" data-art-action="action">
+    <g transform="translate(6 -11) rotate(-11) scale(.91 1.13)" data-layer="pose">
+      <use href="#elite-ridges" xlink:href="#elite-ridges" />
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+      <use href="#elite-fold" xlink:href="#elite-fold" />
+    </g>
+  </g>
+  <g id="foldback.action.02" transform="translate(832 360) scale(1.1)" data-actor="foldback" data-art-action="action">
+    <g transform="translate(5 -2) rotate(-5) scale(1.07 .91)" data-layer="pose">
+      <use href="#elite-ridges" xlink:href="#elite-ridges" />
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+      <use href="#elite-fold" xlink:href="#elite-fold" />
+    </g>
+  </g>
+  <g id="foldback.recover.00" transform="translate(960 104) scale(1.1)" data-actor="foldback" data-art-action="recover">
+    <g transform="scale(1.27 .54)" data-layer="pose">
+      <use href="#elite-ridges" xlink:href="#elite-ridges" />
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+      <use href="#elite-fold" xlink:href="#elite-fold" />
+    </g>
+  </g>
+  <g id="foldback.recover.01" transform="translate(960 232) scale(1.1)" data-actor="foldback" data-art-action="recover">
+    <g transform="scale(1.14 .73)" data-layer="pose">
+      <use href="#elite-ridges" xlink:href="#elite-ridges" />
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+      <use href="#elite-fold" xlink:href="#elite-fold" />
+    </g>
+  </g>
+  <g id="foldback.recover.02" transform="translate(960 360) scale(1.1)" data-actor="foldback" data-art-action="recover">
+    <g transform="scale(1.06 .91)" data-layer="pose">
+      <use href="#elite-ridges" xlink:href="#elite-ridges" />
+      <use href="#slime-shared-rig" xlink:href="#slime-shared-rig" />
+      <use href="#elite-fold" xlink:href="#elite-fold" />
+    </g>
+  </g>
+  <g id="jelly-king.idle.00" transform="translate(128 728) scale(1.9)" data-actor="jelly-king" data-art-action="idle">
+    <g transform="translate(0 0)" data-layer="pose">
+      <use href="#king-specific-rig" xlink:href="#king-specific-rig" />
+      <g transform="translate(0 0)">
+        <use href="#king-crown" xlink:href="#king-crown" />
+      </g>
+    </g>
+  </g>
+  <g id="jelly-king.idle.01" transform="translate(128 984) scale(1.9)" data-actor="jelly-king" data-art-action="idle">
+    <g transform="scale(1.035 .96)" data-layer="pose">
+      <use href="#king-specific-rig" xlink:href="#king-specific-rig" />
+      <g transform="rotate(-3 0 -66)">
+        <use href="#king-crown" xlink:href="#king-crown" />
+      </g>
+    </g>
+  </g>
+  <g id="jelly-king.p1-windup.00" transform="translate(384 728) scale(1.9)" data-actor="jelly-king" data-art-action="p1-windup">
+    <g transform="scale(1.10 .83)" data-layer="pose">
+      <use href="#king-specific-rig" xlink:href="#king-specific-rig" />
+      <g transform="rotate(-9 0 -66)">
+        <use href="#king-crown" xlink:href="#king-crown" />
+      </g>
+    </g>
+  </g>
+  <g id="jelly-king.p1-windup.01" transform="translate(384 984) scale(1.9)" data-actor="jelly-king" data-art-action="p1-windup">
+    <g transform="translate(0 -13) scale(.93 1.04)" data-layer="pose">
+      <use href="#king-specific-rig" xlink:href="#king-specific-rig" />
+      <g transform="rotate(-6 0 -66)">
+        <use href="#king-crown" xlink:href="#king-crown" />
+      </g>
+    </g>
+  </g>
+  <g id="jelly-king.p1-impact.00" transform="translate(640 728) scale(1.9)" data-actor="jelly-king" data-art-action="p1-impact">
+    <g transform="scale(1.19 .72)" data-layer="pose">
+      <use href="#king-specific-rig" xlink:href="#king-specific-rig" />
+      <g transform="rotate(-8 0 -66)">
+        <use href="#king-crown" xlink:href="#king-crown" />
+      </g>
+    </g>
+  </g>
+  <g id="jelly-king.p1-impact.01" transform="translate(640 984) scale(1.9)" data-actor="jelly-king" data-art-action="p1-impact">
+    <g transform="scale(1.21 .67)" data-layer="pose">
+      <use href="#king-specific-rig" xlink:href="#king-specific-rig" />
+      <g transform="rotate(-1 0 -66)">
+        <use href="#king-crown" xlink:href="#king-crown" />
+      </g>
+    </g>
+  </g>
+  <g id="jelly-king.p1-recover.00" transform="translate(896 728) scale(1.9)" data-actor="jelly-king" data-art-action="p1-recover">
+    <g transform="scale(1.26 .53)" data-layer="pose">
+      <use href="#king-specific-rig" xlink:href="#king-specific-rig" />
+      <g transform="rotate(18 0 -66)">
+        <use href="#king-crown" xlink:href="#king-crown" />
+      </g>
+    </g>
+  </g>
+  <g id="jelly-king.p1-recover.01" transform="translate(896 984) scale(1.9)" data-actor="jelly-king" data-art-action="p1-recover">
+    <g transform="scale(1.14 .78)" data-layer="pose">
+      <use href="#king-specific-rig" xlink:href="#king-specific-rig" />
+      <g transform="rotate(9 0 -66)">
+        <use href="#king-crown" xlink:href="#king-crown" />
+      </g>
+    </g>
+  </g>
+</svg>

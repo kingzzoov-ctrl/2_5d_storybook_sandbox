@@ -1,0 +1,361 @@
+{
+  "version": "r2.actor-atlas@1",
+  "pages": [
+    {
+      "id": "human",
+      "filename": "human-flat.png",
+      "sha256": "06ab914d8c97a5d9f449d1a2a1b8a3e77460b4eeb3aed80242eeb8367cee4a65",
+      "byteLength": 95835,
+      "width": 512,
+      "height": 512,
+      "guard": 4
+    },
+    {
+      "id": "creatures",
+      "filename": "creatures.png",
+      "sha256": "2d380eebab6a8eefbdf9a7722fac26448ec39db1a5aa173891bc1a8c67da3437",
+      "byteLength": 216843,
+      "width": 1024,
+      "height": 1024,
+      "guard": 8
+    }
+  ],
+  "frames": [
+    {
+      "key": "r2.look.d4.idle.v2.ADULT.tide.S",
+      "page": "human",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.ADULT.tide.E",
+      "page": "human",
+      "rect": {
+        "x": 128,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.ADULT.tide.N",
+      "page": "human",
+      "rect": {
+        "x": 256,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.ADULT.tide.W",
+      "page": "human",
+      "rect": {
+        "x": 384,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.ADULT.kiln.S",
+      "page": "human",
+      "rect": {
+        "x": 0,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.ADULT.kiln.E",
+      "page": "human",
+      "rect": {
+        "x": 128,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.ADULT.kiln.N",
+      "page": "human",
+      "rect": {
+        "x": 256,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.ADULT.kiln.W",
+      "page": "human",
+      "rect": {
+        "x": 384,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.CHILD.tide.S",
+      "page": "human",
+      "rect": {
+        "x": 0,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.CHILD.tide.E",
+      "page": "human",
+      "rect": {
+        "x": 128,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.CHILD.tide.N",
+      "page": "human",
+      "rect": {
+        "x": 256,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.CHILD.tide.W",
+      "page": "human",
+      "rect": {
+        "x": 384,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.CHILD.kiln.S",
+      "page": "human",
+      "rect": {
+        "x": 0,
+        "y": 384,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.CHILD.kiln.E",
+      "page": "human",
+      "rect": {
+        "x": 128,
+        "y": 384,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.CHILD.kiln.N",
+      "page": "human",
+      "rect": {
+        "x": 256,
+        "y": 384,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "r2.look.d4.idle.v2.CHILD.kiln.W",
+      "page": "human",
+      "rect": {
+        "x": 384,
+        "y": 384,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 109
+      }
+    },
+    {
+      "key": "berry-jelly.idle.00",
+      "page": "creatures",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 104
+      }
+    },
+    {
+      "key": "berry-jelly.idle.01",
+      "page": "creatures",
+      "rect": {
+        "x": 0,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 104
+      }
+    },
+    {
+      "key": "berry-jelly.idle.02",
+      "page": "creatures",
+      "rect": {
+        "x": 0,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 104
+      }
+    },
+    {
+      "key": "foldback.idle.00",
+      "page": "creatures",
+      "rect": {
+        "x": 512,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 104
+      }
+    },
+    {
+      "key": "foldback.idle.01",
+      "page": "creatures",
+      "rect": {
+        "x": 512,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 104
+      }
+    },
+    {
+      "key": "foldback.idle.02",
+      "page": "creatures",
+      "rect": {
+        "x": 512,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "foot": {
+        "x": 64,
+        "y": 104
+      }
+    },
+    {
+      "key": "jelly-king.idle.00",
+      "page": "creatures",
+      "rect": {
+        "x": 0,
+        "y": 512,
+        "w": 256,
+        "h": 256
+      },
+      "foot": {
+        "x": 128,
+        "y": 216
+      }
+    },
+    {
+      "key": "jelly-king.idle.01",
+      "page": "creatures",
+      "rect": {
+        "x": 0,
+        "y": 768,
+        "w": 256,
+        "h": 256
+      },
+      "foot": {
+        "x": 128,
+        "y": 216
+      }
+    }
+  ]
+}

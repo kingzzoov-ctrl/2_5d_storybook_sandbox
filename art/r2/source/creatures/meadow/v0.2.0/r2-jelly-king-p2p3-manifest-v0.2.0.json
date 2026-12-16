@@ -1,0 +1,1170 @@
+{
+  "schema": "r2.private-art-import@1",
+  "version": "0.2.0",
+  "artifact": "R2 Jelly King P2/P3 visual addendum",
+  "status": "isolated-import-candidate-not-integrated",
+  "base": {
+    "version": "0.1.0",
+    "file": "r2-meadow-creatures-v0.1.0.png",
+    "sha256": "2d380eebab6a8eefbdf9a7722fac26448ec39db1a5aa173891bc1a8c67da3437",
+    "manifestSha256": "0d617b9e6c9389f7ebd0c7a4a18202a504d15ec2a32b2847bd73a97a85fdae02",
+    "policy": "Append only. Keep base PNG bytes and P1 frame/action keys. Reject duplicate keys; extend jelly-king art clips, do not replace the existing actor or page."
+  },
+  "source": {
+    "rigFile": "R2-草甸怪物-二维姿态源.svg",
+    "rigSha256": "37f8380f60f412288f0969ad5536cb631e126080ba047a86828d20dc412a2600",
+    "reviewedCueFile": "R2-草甸首领-地面预警纸样.svg",
+    "reviewedCueSha256": "c4ec6ac93a0d1b861316941ae0063295addafb9b3544b52fea6ed48beab087b1",
+    "provenance": "First-party original SVG parts and additions, no concept-raster input or edit.",
+    "designReadRevision": "0290cb1d1e3ec3f691d0ae36dc0f5a3068e88ca9"
+  },
+  "pages": {
+    "king-p2p3": {
+      "file": "r2-jelly-king-p2p3-v0.2.0.png",
+      "assembly": "r2-jelly-king-p2p3-assembly-v0.2.0.svg",
+      "format": "RGBA8888",
+      "size": {
+        "w": 1024,
+        "h": 1024
+      },
+      "layout": "explicit-rects",
+      "role": "actor-art-only",
+      "sampler": {
+        "mag": "nearest",
+        "min": "nearest",
+        "generateMipmaps": false,
+        "srgb": true,
+        "flipY": true,
+        "alpha": "straight"
+      },
+      "transparentGuardPxMin": 4,
+      "trim": false,
+      "extrusion": false,
+      "gpuRgbaBaseBytes": 4194304,
+      "baseSlotGrid": {
+        "cellSize": {
+          "w": 128,
+          "h": 128
+        },
+        "cols": 8,
+        "rows": 8,
+        "fixedFrameSize": false
+      },
+      "sha256": "2fcf8c824fafe1f491aab57cf4efc9dc8ab3728548f2928b46ec07aadbc68fd7",
+      "fileSizeBytes": 244685,
+      "assemblySha256": "0ce3041e8bef1e997d4556e803afedce133b4d35da0aaaa0571fc578e959bcfc"
+    },
+    "king-cue-icons": {
+      "file": "r2-jelly-king-visual-cues-v0.2.0.png",
+      "assembly": "r2-jelly-king-visual-cues-assembly-v0.2.0.svg",
+      "format": "RGBA8888",
+      "size": {
+        "w": 512,
+        "h": 128
+      },
+      "layout": "explicit-rects",
+      "role": "optional separate visual cue symbols",
+      "sampler": {
+        "mag": "nearest",
+        "min": "nearest",
+        "generateMipmaps": false,
+        "srgb": true,
+        "flipY": true,
+        "alpha": "straight"
+      },
+      "transparentGuardPxMin": 4,
+      "trim": false,
+      "extrusion": false,
+      "gpuRgbaBaseBytes": 262144,
+      "baseSlotGrid": {
+        "cellSize": {
+          "w": 128,
+          "h": 128
+        },
+        "cols": 4,
+        "rows": 1,
+        "fixedFrameSize": true
+      },
+      "sha256": "a261021ae4c83470edbdc9ce1b09647cc0bf82c989a13279ef84ab3060296003",
+      "fileSizeBytes": 23822,
+      "assemblySha256": "0b31949faaabcaf7dc2f4ff0e6e81c0831086775c24a59621cecf0fb10e49cf9"
+    }
+  },
+  "contentRefs": {
+    "jelly-king": {
+      "existingDefinition": "boss_jelly_king",
+      "artDirection": "front-three-quarter"
+    },
+    "king-split-fragment": {
+      "existingDefinition": null,
+      "role": "one reusable fragment visual for each actual authoritative body, not six fixed render positions"
+    }
+  },
+  "frames": [
+    {
+      "key": "jelly-king.p2-split-windup.00",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.0,
+        "offsetV": 0.75,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p2-split-windup",
+      "orderInClip": 0,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "scale(1.13 .78)",
+      "alphaBoundsPxInFrame": {
+        "x": 28,
+        "y": 90,
+        "w": 199,
+        "h": 132
+      }
+    },
+    {
+      "key": "jelly-king.p2-split-windup.01",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.25,
+        "offsetV": 0.75,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p2-split-windup",
+      "orderInClip": 1,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "scale(1.22 .61)",
+      "alphaBoundsPxInFrame": {
+        "x": 21,
+        "y": 111,
+        "w": 214,
+        "h": 110
+      }
+    },
+    {
+      "key": "jelly-king.p2-split-release.00",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 512,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.5,
+        "offsetV": 0.75,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p2-split-release",
+      "orderInClip": 0,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "translate(0 -9) scale(.91 1.03)",
+      "alphaBoundsPxInFrame": {
+        "x": 48,
+        "y": 13,
+        "w": 160,
+        "h": 193
+      }
+    },
+    {
+      "key": "jelly-king.p2-split-release.01",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 768,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.75,
+        "offsetV": 0.75,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p2-split-release",
+      "orderInClip": 1,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "scale(.64 .44)",
+      "alphaBoundsPxInFrame": {
+        "x": 71,
+        "y": 139,
+        "w": 113,
+        "h": 80
+      }
+    },
+    {
+      "key": "jelly-king.p2-rejoin.00",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 0,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.0,
+        "offsetV": 0.5,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p2-rejoin",
+      "orderInClip": 0,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "scale(.50 .49)",
+      "alphaBoundsPxInFrame": {
+        "x": 84,
+        "y": 132,
+        "w": 88,
+        "h": 88
+      }
+    },
+    {
+      "key": "jelly-king.p2-rejoin.01",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 256,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.25,
+        "offsetV": 0.5,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p2-rejoin",
+      "orderInClip": 1,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "scale(.72 .68)",
+      "alphaBoundsPxInFrame": {
+        "x": 64,
+        "y": 99,
+        "w": 127,
+        "h": 122
+      }
+    },
+    {
+      "key": "jelly-king.p2-rejoin.02",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 512,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.5,
+        "offsetV": 0.5,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p2-rejoin",
+      "orderInClip": 2,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "scale(1.08 .79)",
+      "alphaBoundsPxInFrame": {
+        "x": 33,
+        "y": 88,
+        "w": 189,
+        "h": 134
+      }
+    },
+    {
+      "key": "jelly-king.p3-inhale-windup.00",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 768,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.75,
+        "offsetV": 0.5,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p3-inhale-windup",
+      "orderInClip": 0,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "skewX(4) scale(.97 .87)",
+      "alphaBoundsPxInFrame": {
+        "x": 41,
+        "y": 75,
+        "w": 171,
+        "h": 147
+      }
+    },
+    {
+      "key": "jelly-king.p3-inhale-windup.01",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 0,
+        "y": 512,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.0,
+        "offsetV": 0.25,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p3-inhale-windup",
+      "orderInClip": 1,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "skewX(8) scale(1.05 .92)",
+      "alphaBoundsPxInFrame": {
+        "x": 33,
+        "y": 67,
+        "w": 185,
+        "h": 156
+      }
+    },
+    {
+      "key": "jelly-king.p3-inhale.00",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 256,
+        "y": 512,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.25,
+        "offsetV": 0.25,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p3-inhale",
+      "orderInClip": 0,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "skewX(9) scale(1.04 .87)",
+      "alphaBoundsPxInFrame": {
+        "x": 33,
+        "y": 75,
+        "w": 184,
+        "h": 147
+      }
+    },
+    {
+      "key": "jelly-king.p3-inhale.01",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 512,
+        "y": 512,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.5,
+        "offsetV": 0.25,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p3-inhale",
+      "orderInClip": 1,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "skewX(12) scale(.97 1.02)",
+      "alphaBoundsPxInFrame": {
+        "x": 36,
+        "y": 51,
+        "w": 173,
+        "h": 172
+      }
+    },
+    {
+      "key": "jelly-king.p3-inhale.02",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 768,
+        "y": 512,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.75,
+        "offsetV": 0.25,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p3-inhale",
+      "orderInClip": 2,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "skewX(7) scale(1.08 .94)",
+      "alphaBoundsPxInFrame": {
+        "x": 31,
+        "y": 64,
+        "w": 189,
+        "h": 159
+      }
+    },
+    {
+      "key": "jelly-king.p3-recover.00",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 0,
+        "y": 768,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.0,
+        "offsetV": 0.0,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p3-recover",
+      "orderInClip": 0,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "scale(1.15 .62)",
+      "alphaBoundsPxInFrame": {
+        "x": 27,
+        "y": 116,
+        "w": 201,
+        "h": 105
+      }
+    },
+    {
+      "key": "jelly-king.p3-recover.01",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 256,
+        "y": 768,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.25,
+        "offsetV": 0.0,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p3-recover",
+      "orderInClip": 1,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "skewX(-3) scale(1.10 .73)",
+      "alphaBoundsPxInFrame": {
+        "x": 32,
+        "y": 98,
+        "w": 193,
+        "h": 123
+      }
+    },
+    {
+      "key": "jelly-king.p3-recover.02",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 512,
+        "y": 768,
+        "w": 256,
+        "h": 256
+      },
+      "sourceSize": {
+        "w": 256,
+        "h": 256
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.84375
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.15625
+      },
+      "uv": {
+        "offsetU": 0.5,
+        "offsetV": 0.0,
+        "repeatU": 0.25,
+        "repeatV": 0.25
+      },
+      "actorRef": "jelly-king",
+      "actionKey": "p3-recover",
+      "orderInClip": 2,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "scale(1.025 .93)",
+      "alphaBoundsPxInFrame": {
+        "x": 38,
+        "y": 65,
+        "w": 180,
+        "h": 158
+      }
+    },
+    {
+      "key": "king-split-fragment.p2-fragment.00",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 768,
+        "y": 768,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.75,
+        "offsetV": 0.125,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "actorRef": "king-split-fragment",
+      "actionKey": "p2-fragment",
+      "orderInClip": 0,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "scale(.82 .88)",
+      "alphaBoundsPxInFrame": {
+        "x": 36,
+        "y": 55,
+        "w": 57,
+        "h": 51
+      }
+    },
+    {
+      "key": "king-split-fragment.p2-fragment.01",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 896,
+        "y": 768,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.875,
+        "offsetV": 0.125,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "actorRef": "king-split-fragment",
+      "actionKey": "p2-fragment",
+      "orderInClip": 1,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "scale(.90 .69)",
+      "alphaBoundsPxInFrame": {
+        "x": 33,
+        "y": 65,
+        "w": 63,
+        "h": 41
+      }
+    },
+    {
+      "key": "king-split-fragment.p2-fragment.02",
+      "page": "king-p2p3",
+      "frame": {
+        "x": 768,
+        "y": 896,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8125
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.75,
+        "offsetV": 0.0,
+        "repeatU": 0.125,
+        "repeatV": 0.125
+      },
+      "actorRef": "king-split-fragment",
+      "actionKey": "p2-fragment",
+      "orderInClip": 2,
+      "visualDirection": "front-three-quarter",
+      "pivotKind": "foot",
+      "artTransform": "translate(3 -6) rotate(-9) scale(.74 1.02)",
+      "alphaBoundsPxInFrame": {
+        "x": 40,
+        "y": 42,
+        "w": 51,
+        "h": 59
+      }
+    }
+  ],
+  "clips": {
+    "jelly-king": {
+      "p2-split-windup": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "jelly-king.p2-split-windup.00",
+          "jelly-king.p2-split-windup.01"
+        ]
+      },
+      "p2-split-release": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "jelly-king.p2-split-release.00",
+          "jelly-king.p2-split-release.01"
+        ]
+      },
+      "p2-rejoin": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "jelly-king.p2-rejoin.00",
+          "jelly-king.p2-rejoin.01",
+          "jelly-king.p2-rejoin.02"
+        ]
+      },
+      "p3-inhale-windup": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "jelly-king.p3-inhale-windup.00",
+          "jelly-king.p3-inhale-windup.01"
+        ]
+      },
+      "p3-inhale": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "jelly-king.p3-inhale.00",
+          "jelly-king.p3-inhale.01",
+          "jelly-king.p3-inhale.02"
+        ]
+      },
+      "p3-recover": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "jelly-king.p3-recover.00",
+          "jelly-king.p3-recover.01",
+          "jelly-king.p3-recover.02"
+        ]
+      }
+    },
+    "king-split-fragment": {
+      "p2-fragment": {
+        "mode": "ordered-hold-last-art-only",
+        "frames": [
+          "king-split-fragment.p2-fragment.00",
+          "king-split-fragment.p2-fragment.01",
+          "king-split-fragment.p2-fragment.02"
+        ]
+      }
+    }
+  },
+  "cueFrames": [
+    {
+      "key": "cue.split-windup",
+      "page": "king-cue-icons",
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "uv": {
+        "offsetU": 0.0,
+        "offsetV": 0.0,
+        "repeatU": 0.25,
+        "repeatV": 1.0
+      },
+      "cueKey": "split-windup",
+      "pivotKind": "diagram-reference-only-not-a-foot",
+      "visualOnly": true,
+      "graphicPivotPx": {
+        "x": 64,
+        "y": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 12,
+        "y": 32,
+        "w": 104,
+        "h": 64
+      }
+    },
+    {
+      "key": "cue.split-active",
+      "page": "king-cue-icons",
+      "frame": {
+        "x": 128,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "uv": {
+        "offsetU": 0.25,
+        "offsetV": 0.0,
+        "repeatU": 0.25,
+        "repeatV": 1.0
+      },
+      "cueKey": "split-active",
+      "pivotKind": "diagram-reference-only-not-a-foot",
+      "visualOnly": true,
+      "graphicPivotPx": {
+        "x": 64,
+        "y": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 12,
+        "y": 32,
+        "w": 104,
+        "h": 64
+      }
+    },
+    {
+      "key": "cue.inhale-windup",
+      "page": "king-cue-icons",
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "uv": {
+        "offsetU": 0.5,
+        "offsetV": 0.0,
+        "repeatU": 0.25,
+        "repeatV": 1.0
+      },
+      "cueKey": "inhale-windup",
+      "pivotKind": "diagram-reference-only-not-a-foot",
+      "visualOnly": true,
+      "graphicPivotPx": {
+        "x": 64,
+        "y": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 30,
+        "y": 22,
+        "w": 69,
+        "h": 88
+      }
+    },
+    {
+      "key": "cue.inhale-active",
+      "page": "king-cue-icons",
+      "frame": {
+        "x": 384,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "uv": {
+        "offsetU": 0.75,
+        "offsetV": 0.0,
+        "repeatU": 0.25,
+        "repeatV": 1.0
+      },
+      "cueKey": "inhale-active",
+      "pivotKind": "diagram-reference-only-not-a-foot",
+      "visualOnly": true,
+      "graphicPivotPx": {
+        "x": 64,
+        "y": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 28,
+        "y": 21,
+        "w": 72,
+        "h": 89
+      }
+    }
+  ],
+  "contract": {
+    "coordinates": "top-left pixels. UV V and threeSpriteCenter Y use the same flipY=true convention as v0.1.0.",
+    "artOrderOnly": "These frames have no game timings; any preview sequencing is non-authoritative; no damage, collision, entity placement, invulnerability, transition, cooldown, player choice, or payout derives from art.",
+    "cueDomain": "Reviewed six-point cluster and inward wedge are visual diagrams at an arbitrary SVG scale. Future renderer positions cue instances only from authority. No inferred coverage, radius, duration, or six fixed positions; clear is no draw. Not a damage mask.",
+    "unknown": [
+      "8-direction artwork beyond one three-quarter camera family",
+      "engine facing and scaling calibration",
+      "frame timings, phase/hit authority mapping",
+      "shadows and author-provided lighting",
+      "3D geometry and maps",
+      "mobile and GPU tests"
+    ]
+  },
+  "qa": {
+    "king-p2p3": {
+      "frames": 18,
+      "rawGuardPxActualMin": 13,
+      "offlineBoxPowersWithClearRim": [
+        2,
+        4,
+        8
+      ],
+      "min48pxAlphaFootprint": {
+        "w": 16,
+        "h": 15
+      }
+    },
+    "king-cue-icons": {
+      "frames": 4,
+      "rawGuardPxActualMin": 12,
+      "offlineBoxPowersWithClearRim": [
+        2,
+        4,
+        8
+      ],
+      "min48pxAlphaFootprint": {
+        "w": 26,
+        "h": 24
+      }
+    }
+  },
+  "preview": {
+    "file": "r2-jelly-king-48px-proof.png",
+    "sha256": "f344c7a0135163a618de741b9b825f1a85f0e03440533e1cea6e224350844b76",
+    "atlasSampleCellPx": 48,
+    "verified": "Visual review; 12 explicitly clipped samples from actual actor and cue PNGs, no leaking green creature pixels outside actor samples."
+  },
+  "directionPlan": "EIGHT-DIRECTION-PLAN.zh-CN.md"
+}
