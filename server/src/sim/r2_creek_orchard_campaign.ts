@@ -7,19 +7,23 @@ import { createDawnCreekJournalPassage, type DawnCreekJournalPassageOptions } fr
 import { createR2SugarFirstCarryChapter } from './r2_orchard_sugar_passage.ts';
 
 const MODE = 'in-process-r2-creek-orchard-campaign@1';
+const SUGAR_MODE = 'in-process-r2-creek-orchard-sugar-campaign@1';
 const denied = <R extends string>(reason: R) => Object.freeze({status:'denied' as const,reason});
 const badInput = denied('unexpected-campaign-input');
 const cancelled = Object.freeze({status:'cancelled' as const});
-type Area = 'dawn-town' | 'creek-bay' | 'orchard-valley';
+type Area = 'dawn-town' | 'creek-bay' | 'orchard-valley' | 'sugar-tide-shoal';
 type Cell = readonly [number,number];
 type Foot = Readonly<{x:number;y:number;z:number}>;
 type Denied = ReturnType<typeof denied<string>>;
 type Options = Readonly<{mode:typeof MODE;journal:DawnCreekJournalPassageOptions}>;
+type SugarOptions = Readonly<{mode:typeof SUGAR_MODE;journal:DawnCreekJournalPassageOptions}>;
 type Connection = Parameters<typeof createDawnCreekJournalPassage>[1];
 type DawnMember = ReturnType<typeof createDawnCreekJournalPassage>['seats'][number];
 type DawnVisit = ReturnType<DawnMember['current']>;
 type NativeTicket = Extract<ReturnType<DawnVisit['prepare']>,{status:'ready'}>;
 type OrchardMember = ReturnType<typeof createR2SugarFirstCarryChapter>[number];
+type OrchardVisit = ReturnType<OrchardMember['current']>;
+type FerryTicket = Extract<ReturnType<OrchardVisit['prepare']>,{status:'ready'}>;
 type NativeOperators = Parameters<Parameters<typeof createDawnCreekJournalPassage>[3]>[0];
 type NativeOperator = NativeOperators[number]['port'];
 type Operator = Readonly<{actorId:string;port:{
@@ -64,14 +68,34 @@ function feet<V extends {status:string;position?:Foot|null}>(v:V) {
 const lean = (s:{status:string;reason?:string}) => Object.freeze(s.reason === undefined
   ? {status:s.status}: {status:s.status,reason:s.reason});
 
-/** Trusted, in-process composition of existing authored worlds. It retains
- * each owner's parked body, not a new global room or saved campaign. The
- * Sugar side of the native Orchard assembly is not accessible here.
- */
+type InstallOperators = (ports:readonly Operator[])=>void;
+
+/** The original trusted local campaign deliberately has no Sugar outlet. */
 export function createR2CreekOrchardCampaign(o:Options,memory:Connection,archive:Connection,
-  installOperators:(ports:readonly Operator[])=>void) {
+  installOperators:InstallOperators) {
+  const game=installCampaign(o,memory,archive,installOperators,false);
+  return Object.freeze({seats:Object.freeze(game.seats.map(({actorId,current,close})=>Object.freeze({actorId,close,current(){
+    const port=current();
+    if(port.area==='sugar-tide-shoal')throw Error('Sugar visit not installed in the original profile');
+    return port;
+  }})))});
+}
+
+/** Explicitly adds only the native paired ferry to the local expedition.
+ * It does not run a second Orchard scene, move a profile, grant a cargo,
+ * or open a public route. Receipts still belong to their actual own port.
+ */
+export function createR2CreekOrchardSugarCampaign(o:SugarOptions,memory:Connection,archive:Connection,
+  installOperators:InstallOperators) {
+  return installCampaign(o,memory,archive,installOperators,true);
+}
+function sugarOnly<B extends boolean,T extends object>(enabled:B,extra:T) {
+  return (enabled?extra:{}) as B extends true ? T : Record<never,never>;
+}
+function installCampaign<Sugar extends boolean>(o:Options|SugarOptions,memory:Connection,archive:Connection,
+  installOperators:InstallOperators,withSugar:Sugar) {
   if(!o||typeof o!=='object'||Reflect.ownKeys(o).length!==2||!Object.hasOwn(o,'mode')||
-    !Object.hasOwn(o,'journal')||o.mode!==MODE||typeof installOperators!=='function') {
+    !Object.hasOwn(o,'journal')||o.mode!==(withSugar?SUGAR_MODE:MODE)||typeof installOperators!=='function') {
     throw Error('Explicit private Creek–Orchard campaign required');
   }
   const north=confirmAuthoredPads(), gate=ORCHARD_NODES.gate;
@@ -112,7 +136,7 @@ export function createR2CreekOrchardCampaign(o:Options,memory:Connection,archive
       if(there.batch!==null||held.disposition==='held')return denied('orchard-local-custody-active');
       return null;
     }
-    function prepare(from:Area,to:Area,visit:number,nativeTicket?:NativeTicket):Ticket {
+    function prepare(from:Area,to:Area,visit:number,nativeTicket?:NativeTicket|FerryTicket):Ticket {
       let settled:Crossing|'cancelled'|null=null;
       const t:Ticket=Object.freeze({status:'ready',destination:to,
         cross(...extra:never[]){
@@ -154,6 +178,22 @@ export function createR2CreekOrchardCampaign(o:Options,memory:Connection,archive
         const blocked=branchGate(to);
         return blocked??prepare(now,to,visit);
       });
+      const nativeFerry=(ask:()=>ReturnType<OrchardVisit['prepare']>)=>act(0,()=>{
+        if(!withSugar)return denied('sugar-ferry-not-installed');
+        const t=ask();
+        return t.status==='ready'?prepare(now,t.destination,visit,t):t;
+      });
+      if(now==='sugar-tide-shoal'){
+        const body=orchard.current();
+        if(!withSugar||body.area!==now)throw Error('Sugar side lost its own paired body');
+        return Object.freeze({
+          area:now,view:act(0,()=>feet(body.view())),move:act(2,body.move),custody:act(0,body.custody),
+          carryNotice:act(0,body.carryNotice),readShore:act(0,body.readShore),chooseCarryRoute:act(1,body.chooseCarryRoute),
+          takeBatch:act(0,body.takeBatch),bake:act(0,body.bake),checkSeal:act(1,body.checkSeal),
+          receive:act(0,()=>lean(body.receive())),returnBatch:act(0,body.returnBatch),
+          readTransfer:act(0,()=>lean(body.readTransfer())),prepare:nativeFerry(body.prepare),
+        });
+      }
       if(now==='orchard-valley'){
         const body=orchard.current();
         if(body.area!==now)throw Error('Orchard side lost its own parked body');
@@ -162,6 +202,10 @@ export function createR2CreekOrchardCampaign(o:Options,memory:Connection,archive
           observeTerrace:act(1,body.observeTerrace),takeBatch:act(1,body.takeBatch),
           mill:act(2,body.mill),returnBatch:act(0,body.returnBatch),
           deposit:act(0,()=>lean(body.deposit())),prepare:connect('creek-bay'),
+          ...sugarOnly(withSugar,{
+            custody:act(0,body.custody),prepareSugar:nativeFerry(body.prepare),
+            fileSugarReturn:act(0,()=>Object.freeze(body.fileSugarReturn())),
+          }),
         });
       }
       const body=dawn.current();
