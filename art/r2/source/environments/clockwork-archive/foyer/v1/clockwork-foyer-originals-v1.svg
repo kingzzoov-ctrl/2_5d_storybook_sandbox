@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<g id="page-plaque" transform="translate(0 0)">
+  <g id="page-plaque-stone-frame">
+    <path d="M102 130 L117 122 L133 126 L135 182 L149 191 L151 205 L132 208 L105 208 L99 199 L102 190 L114 181 L113 139 Z" fill="#6b7472" stroke="#433538" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M129 132 L139 128 L141 180 L156 188 L160 200 L151 205 L148 192 L135 188 Z" fill="#505c5e" stroke="#433538" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M103 187 L117 183 L136 187 L149 191 L144 196 L119 199 L102 195 Z" fill="#a0a29a" stroke="#433538" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M122 145 L127 143 L128 184 L124 184 Z" fill="#a0a29a"/>
+    <path d="M108 198 L119 202 L139 199 M109 205 L120 206 M138 200 L146 198" fill="none" stroke="#b5ae98" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="page-plaque-copper-fold">
+    <path d="M78 49 L94 38 L159 37 L177 51 L177 119 L166 141 L84 146 L69 132 L69 65 Z" fill="#b98952" stroke="#433538" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M158 37 L176 45 L187 54 L186 121 L168 143 L159 137 L170 119 L171 56 Z" fill="#856748" stroke="#433538" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M78 51 L89 46 L157 46 L168 55 L167 116 L157 132 L89 137 L77 128 L77 63 Z" fill="#43615b" stroke="#433538" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M80 55 L91 51 L155 50 L165 57 L165 64 L151 56 L94 56 L79 65 Z" fill="#97a697"/>
+    <path d="M76 52 L84 43 L153 42 M70 65 L70 126 L82 137 M158 135 L167 121" fill="none" stroke="#edd09b" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M175 69 L181 68 M174 101 L180 100 M173 110 L179 109" fill="none" stroke="#dbb071" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="80" cy="65" rx="2.5" ry="2.5" fill="#edd09b"/>
+    <ellipse cx="162" cy="58" rx="2.2" ry="2.2" fill="#edd09b"/>
+    <ellipse cx="86" cy="125" rx="2.6" ry="2.6" fill="#dbb071"/>
+    <ellipse cx="158" cy="122" rx="2.4" ry="2.4" fill="#dbb071"/>
+  </g>
+  <g id="page-plaque-blank-paper">
+    <path d="M91 63 L141 60 L153 71 L151 108 L144 119 L90 122 L88 109 Z" fill="#f5e8cb" stroke="#433538" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M141 60 L153 71 L141 73 Z" fill="#bfa381" stroke="#433538" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M91 111 L132 109 L144 104 L149 108 L143 117 L91 120 Z" fill="#e3ceaa"/>
+    <path d="M94 67 Q115 64 132 65 M92 116 Q121 115 137 111" fill="none" stroke="#edd09b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M94 87 Q93 94 94 102" fill="none" stroke="#d1bb94" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</g>
+<g id="roster-lectern" transform="translate(256 0)">
+  <g id="roster-lectern-trestle">
+    <path d="M75 119 L98 125 L99 161 L87 194 L87 205 L75 208 L67 204 L67 191 L75 155 Z" fill="#654a3e" stroke="#433538" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M144 135 L163 134 L166 168 L174 190 L173 200 L161 203 L153 199 L143 173 L146 158 Z" fill="#654a3e" stroke="#433538" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M116 141 L132 143 L130 170 L128 193 L136 200 L136 205 L128 208 L113 208 L106 205 L109 193 L110 172 Z" fill="#805d49" stroke="#433538" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M92 156 L153 157 L156 166 L127 171 L91 167 Z" fill="#a68061" stroke="#433538" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M83 155 L89 155 L81 193 L74 197 L74 190 Z" fill="#a68061"/>
+    <path d="M113 176 L118 175 L115 196 M119 203 L127 202 M153 164 L159 179" fill="none" stroke="#b98952" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="108" cy="163" rx="2" ry="2.25" fill="#edd09b"/>
+    <ellipse cx="139" cy="164" rx="2" ry="2.15" fill="#dbb071"/>
+  </g>
+  <g id="roster-lectern-slanted-desk">
+    <path d="M55 103 L88 74 L154 76 L188 105 L169 129 L143 147 L71 138 L53 118 Z" fill="#505c5e" stroke="#433538" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M55 103 L87 76 L151 77 L184 103 L157 125 L86 122 Z" fill="#b98952" stroke="#433538" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M61 106 L89 81 L151 81 L178 104 L154 120 L87 117 Z" fill="#5d7f71" stroke="#433538" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M65 106 L87 87 L95 84 L147 85 L162 92 L150 90 L98 89 L81 101 L88 112 L84 114 Z" fill="#97a697"/>
+    <path d="M53 111 L87 123 L155 125 L183 104 L190 112 L169 131 L155 139 L82 134 L55 122 Z" fill="#856748" stroke="#433538" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M59 114 L85 125 L153 128 L174 113 M90 79 L148 80" fill="none" stroke="#edd09b" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="75" cy="116" rx="2.4" ry="1.9" fill="#dbb071"/>
+    <ellipse cx="141" cy="129" rx="2.6" ry="1.9" fill="#dbb071"/>
+    <ellipse cx="166" cy="120" rx="2" ry="1.8" fill="#edd09b"/>
+  </g>
+  <g id="roster-lectern-blank-folio">
+    <path d="M89 93 Q101 83 114 84 L124 89 Q135 85 151 91 L163 102 L144 113 L123 110 L103 114 L78 105 Z" fill="#bfa381" stroke="#433538" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M90 90 Q102 81 114 83 L126 87 Q137 83 151 88 L163 99 L146 110 L125 107 L104 111 L79 102 Z" fill="#f5e8cb" stroke="#433538" stroke-width="2.45" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M84 102 L103 107 L125 103 L146 107 L158 100 L145 109 L125 106 L104 110 Z" fill="#e3ceaa"/>
+    <path d="M126 87 L125 105" fill="none" stroke="#bfa381" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M96 91 Q105 85 115 87 M134 89 Q142 86 151 91" fill="none" stroke="#edd09b" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</g>
+<g id="return-drawer" transform="translate(0 256)">
+  <g id="return-drawer-feet-and-shell">
+    <path d="M67 127 L97 106 L165 107 L195 122 L192 185 L174 200 L91 193 L67 175 Z" fill="#654a3e" stroke="#433538" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M71 178 L91 183 L94 196 L91 202 L73 202 L69 196 Z" fill="#505c5e" stroke="#433538" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M103 185 L118 188 L118 201 L112 208 L100 208 L96 204 L97 193 Z" fill="#505c5e" stroke="#433538" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M170 181 L187 175 L189 192 L177 204 L163 202 L160 195 Z" fill="#505c5e" stroke="#433538" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M80 128 L159 133 L160 192 L147 199 L87 192 L70 181 L70 134 Z" fill="#43615b" stroke="#433538" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M158 134 L193 119 L195 178 L170 197 L156 193 Z" fill="#465357" stroke="#433538" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M165 138 L187 127 L187 175 L167 189 Z" fill="#97a697"/>
+    <path d="M170 140 L185 134 L183 174 L170 185 Z" fill="#5d7f71"/>
+    <path d="M74 178 L88 185 L147 191 L156 188 M169 187 L186 173" fill="none" stroke="#b98952" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M73 197 L82 198 M101 204 L110 204" fill="none" stroke="#a0a29a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="return-drawer-top-and-slot">
+    <path d="M62 123 L97 99 L164 101 L198 118 L172 140 L154 144 L76 137 L62 133 Z" fill="#b98952" stroke="#433538" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M69 123 L99 104 L162 106 L190 118 L168 136 L153 139 L79 132 Z" fill="#a68061" stroke="#433538" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M72 123 L99 107 L161 109 L178 114 L158 112 L103 112 L88 122 L89 128 L78 129 Z" fill="#dbb071"/>
+    <path d="M112 113 L150 115 L158 120 L145 125 L108 123 L101 120 Z" fill="#654a3e" stroke="#433538" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M111 115 L149 116 L153 120 L145 123 L109 121 L106 119 Z" fill="#433538"/>
+    <path d="M121 102 L143 105 L144 118 L121 118 L116 113 Z" fill="#e3ceaa" stroke="#433538" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M121 103 L140 106 L141 111 L121 110 L120 108 Z" fill="#f5e8cb"/>
+    <path d="M70 128 L80 134 L152 140 L167 138 L188 121" fill="none" stroke="#edd09b" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="83" cy="131" rx="2.1" ry="1.45" fill="#edd09b"/>
+    <ellipse cx="158" cy="136" rx="2.3" ry="1.55" fill="#dbb071"/>
+  </g>
+  <g id="return-drawer-drawer-insets">
+    <path d="M81 145 L151 149 L151 169 L145 176 L94 171 L80 164 Z" fill="#5d7f71" stroke="#433538" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M83 168 L94 174 L147 179 L148 187 L90 182 L81 177 Z" fill="#856748" stroke="#433538" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M109 152 L131 153 L131 160 L126 165 L113 164 L107 160 Z" fill="#b98952" stroke="#433538" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M113 155 L126 156 M87 148 L98 151 M139 153 L146 153" fill="none" stroke="#edd09b" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="90" cy="158" rx="1.65" ry="1.65" fill="#97a697"/>
+    <ellipse cx="143" cy="161" rx="1.65" ry="1.65" fill="#97a697"/>
+  </g>
+</g>
+<g id="relief-floor-lamp" transform="translate(256 256)">
+  <g id="relief-floor-lamp-low-stand">
+    <path d="M102 193 L110 187 L144 187 L155 193 L159 201 L154 207 L143 209 L111 208 L99 203 Z" fill="#505c5e" stroke="#433538" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M103 194 L112 188 L144 188 L154 193 L147 199 L112 200 Z" fill="#6b7472" stroke="#433538" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M109 195 L116 191 L143 191 L149 194 L145 197 L114 198 Z" fill="#a0a29a"/>
+    <path d="M102 201 L113 205 L142 206 L153 204" fill="none" stroke="#97a697" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="relief-floor-lamp-base-and-hood">
+    <path d="M109 187 L110 181 L117 178 L139 179 L147 184 L146 191 L137 194 L115 193 Z" fill="#b98952" stroke="#433538" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M112 172 L117 163 L136 161 L144 169 L144 185 L142 187 L114 187 Z" fill="#856748" stroke="#433538" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M110 165 L114 159 L119 156 L137 155 L146 161 L150 167 L142 171 L117 170 Z" fill="#b98952" stroke="#433538" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M115 160 L121 157 L136 157 L143 160 L138 164 L121 164 Z" fill="#edd09b"/>
+    <path d="M111 187 L116 190 L142 190 L145 187 M112 165 L119 167 L141 167" fill="none" stroke="#edd09b" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="117" cy="186" rx="1.5" ry="1.15" fill="#edd09b"/>
+    <ellipse cx="141" cy="185" rx="1.45" ry="1.15" fill="#dbb071"/>
+  </g>
+  <g id="relief-floor-lamp-frosted-glass">
+    <path d="M117 170 L125 170 L125 185 L116 184 Z" fill="#d89a66" stroke="#433538" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M125 170 L135 169 L136 185 L125 185 Z" fill="#f9d799" stroke="#433538" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M135 169 L141 170 L141 184 L136 185 Z" fill="#d89a66" stroke="#433538" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M128 173 L129 180 M119 172 L119 177" fill="none" stroke="#ffecbd" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</g>
+</svg>
