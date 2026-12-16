@@ -11,7 +11,7 @@
 
 ## 当前进度 / 交付清单
 
-**晨曦群岛 R2 开发中，尚未开放试玩。** 当前工程快照：[603f332](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/603f3321fdcd89db42866742f9c6367a19624061)（2026-12-16）。从[交付清单](docs/DELIVERY-BOARD.md)看完成项、未验收项和下一步，从[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)看玩法与内容。
+**晨曦群岛 R2 开发中，尚未开放试玩。** 当前工程快照：[603f332](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/603f3321fdcd89db42866742f9c6367a19624061)（2026-12-17，UTC+8）。从[交付清单](docs/DELIVERY-BOARD.md)看完成项、未验收项和下一步，从[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)看玩法与内容。
 
 - **九处都有独立工程场景。** [晨曦镇↔溪湾](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/52)、[果园↔糖汐](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/50)、[风廊↔云缆](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/61)和[夜窑↔发条前庭](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/66)已各自实测私人往返。[云缆两处退路已修](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/67)；正式运输、区域互通与终局还未接成。
 - **晨曦镇：同一个隔离角色走、拾、做、用。** [本人采制用](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/70)含实走采枝石、工位制首斧和用预配料练药；只有斧和斧料收据可重开。[同体视图](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/77)对准本人身体、枝石和工位，[显式拾取按钮](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/79)在模拟页面事件里由点按请求本人真实拾取，未接默认客户端。
