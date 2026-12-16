@@ -3,7 +3,7 @@ import { types } from 'node:util';
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
 import { DAWN_TOWN_CONTENT, DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import type { SqlConnection } from './driver.sqlite.ts';
-import { DAWN_STARTER_FORAGE, DAWN_STARTER_FORAGE_MAP, isDawnStarterSource, type DawnStarterSource } from '../world/chapters/dawn_starter_foraging_scene.ts';
+import { DAWN_STARTER_ECONOMY_MAP, DAWN_STARTER_FORAGE, DAWN_STARTER_FORAGE_MAP, isDawnStarterSource, type DawnStarterSource } from '../world/chapters/dawn_starter_foraging_scene.ts';
 
 const VERSION = 'r2-first-tool@1';
 const RECIPE = Object.freeze({ station: 502, product: 201, logs: 2, stones: 2, quantity: 1 });
@@ -234,7 +234,7 @@ const forageFields=(v:unknown,fields:readonly string[])=>!!v&&typeof v==='object
 const isolatedV2=new WeakSet<SqlConnection>();
 interface ForageConfig {
   readonly exactDisposablePath:string;
-  readonly scope:{readonly contentKey:typeof DAWN_TOWN_CONTENT;readonly mapVersion:typeof DAWN_STARTER_FORAGE_MAP;
+  readonly scope:{readonly contentKey:typeof DAWN_TOWN_CONTENT;readonly mapVersion:typeof DAWN_STARTER_FORAGE_MAP|typeof DAWN_STARTER_ECONOMY_MAP;
     readonly worldSaveId:string;readonly saveEpoch:string};
   readonly authorizedActors:readonly string[];
 }
@@ -243,7 +243,7 @@ export type R2StarterForageRead=ForageConfig&{readonly mode:'read-first-tool-for
 function forageConfig(o:ForageConfig) {
   const s=o.scope,path=o.exactDisposablePath;
   if(!forageFields(o,keys)||!forageFields(s,['contentKey','mapVersion','worldSaveId','saveEpoch'])||
-      s.contentKey!==DAWN_TOWN_CONTENT||s.mapVersion!==DAWN_STARTER_FORAGE_MAP||!identifier(s.worldSaveId)||!identifier(s.saveEpoch)||
+      s.contentKey!==DAWN_TOWN_CONTENT||(s.mapVersion!==DAWN_STARTER_FORAGE_MAP&&s.mapVersion!==DAWN_STARTER_ECONOMY_MAP)||!identifier(s.worldSaveId)||!identifier(s.saveEpoch)||
       typeof path!=='string'||!isAbsolute(path)||path.includes('\0')||
       types.isProxy(o.authorizedActors)||!Array.isArray(o.authorizedActors)||
       o.authorizedActors.length<1||o.authorizedActors.length>4)throw new Error('Explicit first-tool foraging file/roster required');

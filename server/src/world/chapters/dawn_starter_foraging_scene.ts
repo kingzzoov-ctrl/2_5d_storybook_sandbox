@@ -1,5 +1,6 @@
-import { BaseFluid, Elevation } from '../../../../shared/types/tile.ts';
+import { BaseFluid, Elevation, packTile } from '../../../../shared/types/tile.ts';
 import { buildDawnTownScene, DAWN_TOWN_ROADS, DAWN_TOWN_SITES, type DawnTownCell } from './dawn_town_scene.ts';
+import { buildDawnBerryPotionScene, DAWN_BERRY_POTION_SITES } from './dawn_berry_potion_scene.ts';
 
 export const DAWN_STARTER_FORAGE_MAP = 'dawn-town-starter-foraging@2';
 const cell=(x:number,y:number):DawnTownCell=>Object.freeze([x,y] as const);
@@ -36,4 +37,23 @@ export function buildDawnStarterForagingScene() {
   const bench=DAWN_TOWN_SITES.bench.at;
   if(tiles[bench[1]*base.engineSize+bench[0]]?.obj!==502)throw new Error('Expected original Dawn workbench');
   return Object.freeze({...base,mapVersion:DAWN_STARTER_FORAGE_MAP,tiles:Object.freeze(tiles)});
+}
+
+
+/** Exact union of the existing trainer and foraging fixtures, not an alias
+ * for either prior scene revision or the default Dawn room. */
+export const DAWN_STARTER_ECONOMY_MAP = 'dawn-town-starter-economy@1';
+export function buildDawnStarterEconomyScene() {
+  const forage=buildDawnStarterForagingScene(), potion=buildDawnBerryPotionScene();
+  if(forage.width!==potion.width||forage.height!==potion.height||forage.engineSize!==potion.engineSize)
+    throw new Error('Incompatible Dawn economy scene sizes');
+  const tiles=forage.tiles.slice();
+  const sources=new Set(Object.values(DAWN_STARTER_FORAGE).map(s=>s.at[0]+','+s.at[1]));
+  for(const {at:[x,y],obj} of Object.values(DAWN_BERRY_POTION_SITES)){
+    const i=y*forage.engineSize+x, before=tiles[i], after=potion.tiles[i];
+    if(!before||!after||before.obj!==0||sources.has(x+','+y)||after.obj!==obj||
+        packTile(before)!==packTile({...after,obj:0}))throw new Error('Dawn economy authored fixtures overlap');
+    tiles[i]=after;
+  }
+  return Object.freeze({...forage,mapVersion:DAWN_STARTER_ECONOMY_MAP,tiles:Object.freeze(tiles)});
 }

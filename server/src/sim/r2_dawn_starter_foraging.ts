@@ -1,17 +1,20 @@
 import { types } from 'node:util';
+import { secondsToTicks } from '../../../shared/types/physics.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
 import { createR2StarterForageLedger, type R2StarterForageWrite } from '../db/r2_first_tool_ledger.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { DAWN_TOWN_CHAPTER, DAWN_TOWN_SITES } from '../world/chapters/dawn_town_scene.ts';
 import {
-  buildDawnStarterForagingScene, DAWN_STARTER_FORAGE, DAWN_STARTER_SOURCE_KEYS, DAWN_STARTER_FORAGE_MAP,
+  buildDawnStarterEconomyScene, buildDawnStarterForagingScene, DAWN_STARTER_ECONOMY_MAP, DAWN_STARTER_FORAGE, DAWN_STARTER_SOURCE_KEYS, DAWN_STARTER_FORAGE_MAP,
   isDawnStarterSource, type DawnStarterSource,
 } from '../world/chapters/dawn_starter_foraging_scene.ts';
 import { losBlocked } from '../world/vision.ts';
+import { bindDawnBerryPotionOnBody, copyDawnBerryPotionStock, type DawnBerryPotionStock } from './r2_dawn_berry_potion.ts';
 import { WorldSim } from './world_sim.ts';
 
 const MODE='in-process-r2-dawn-starter-foraging@2';
+const ECONOMY='in-process-r2-dawn-starter-economy@1';
 const deny=<R extends string>(reason:R)=>Object.freeze({status:'denied' as const,reason});
 type Install=Readonly<{mode:typeof MODE;ledger:R2StarterForageWrite}>;
 const ownField=(x:object,k:string)=>{const d=Object.getOwnPropertyDescriptor(x,k);return !!d&&'value' in d;};
@@ -23,12 +26,19 @@ const ownField=(x:object,k:string)=>{const d=Object.getOwnPropertyDescriptor(x,k
 export function installDawnStarterForaging(o:Install, db:SqlConnection) {
   if(!o||typeof o!=='object'||types.isProxy(o)||Reflect.ownKeys(o).length!==2||!ownField(o,'mode')||!ownField(o,'ledger')||
       o.mode!==MODE||!o.ledger)throw new Error('Explicit starter foraging capsule required');
-  const scene=buildDawnStarterForagingScene();
-  const lots=createR2StarterForageLedger(db,o.ledger);
+  if(o.ledger.scope?.mapVersion!==DAWN_STARTER_FORAGE_MAP)throw new Error('Expected standalone starter foraging version');
+  const {seats}=assembleStarterForage(o.ledger,db,buildDawnStarterForagingScene(),MODE);
   const {worldSaveId,saveEpoch,contentKey}=o.ledger.scope;
+  return Object.freeze({scope:Object.freeze({mode:MODE,contentKey,mapVersion:DAWN_STARTER_FORAGE_MAP,worldSaveId,saveEpoch}),seats});
+}
+
+function assembleStarterForage(ledger:R2StarterForageWrite, db:SqlConnection,
+  scene:ReturnType<typeof buildDawnStarterForagingScene>|ReturnType<typeof buildDawnStarterEconomyScene>, mode:typeof MODE|typeof ECONOMY) {
+  const lots=createR2StarterForageLedger(db,ledger);
+  const {worldSaveId,saveEpoch}=ledger.scope;
   const inside=(x:number,y:number)=>x>=0&&x<scene.width&&y>=0&&y<scene.height;
   const world=new WorldSim({
-    roomId:JSON.stringify([MODE,worldSaveId,saveEpoch]),seed:797,sizeCells:scene.engineSize,collision:true,mobs:false,wiring:false,
+    roomId:JSON.stringify([mode,worldSaveId,saveEpoch]),seed:797,sizeCells:scene.engineSize,collision:true,mobs:false,wiring:false,
     camps:[],altars:[],archiveSink:null,regionAt:(x,y)=>inside(x,y)?DAWN_TOWN_CHAPTER:null,biomeAt:(x,y)=>inside(x,y)?'MEADOW':null,
   });
   for(let y=0;y<scene.engineSize;y++)for(let x=0;x<scene.engineSize;x++)world.setCell(x,y,scene.tiles[y*scene.engineSize+x]!);
@@ -77,12 +87,14 @@ export function installDawnStarterForaging(o:Install, db:SqlConnection) {
       gatherOwn(site:DawnStarterSource,...extra:never[]) {
         if(closed)return deny('seat-closed');
         if(extra.length||!isDawnStarterSource(site))return deny('unknown-own-source');
+        if(world.vitals.get(actor)?.downed===true)return deny('actor-not-standing');
         if(!sourceThere(site)||!reaches(actor,DAWN_STARTER_FORAGE[site].at,1.65))return deny('starter-source-out-of-reach');
         return lot.gatherOwn(site);
       },
       craftOwn(...extra:never[]) {
         if(closed)return deny('seat-closed');
         if(extra.length)return deny('unexpected-craft-target');
+        if(world.vitals.get(actor)?.downed===true)return deny('actor-not-standing');
         const bench=DAWN_TOWN_SITES.bench;
         if(world.blockAt(...bench.at)!==502||!reaches(actor,bench.at,2.35))return deny('workbench-out-of-reach');
         return lot.craftOwn();
@@ -90,6 +102,59 @@ export function installDawnStarterForaging(o:Install, db:SqlConnection) {
       close() {if(closed)return false;closed=true;return true;},
     })});
   });
-  return Object.freeze({scope:Object.freeze({mode:MODE,contentKey,mapVersion:DAWN_STARTER_FORAGE_MAP,worldSaveId,saveEpoch}),
-    seats:Object.freeze(seats)});
+  return {world,seats:Object.freeze(seats)};
+}
+
+export interface DawnStarterEconomyOptions {
+  readonly mode:typeof ECONOMY;
+  readonly ledger:R2StarterForageWrite;
+  /** Same trusted roster only. These potion ingredients are still test provisions. */
+  readonly potionProvisions:readonly DawnBerryPotionStock[];
+}
+
+/** Captive route on one actual world, never an alias for #740's story, a
+ * live room, or a durable transaction spanning archive inventory and HP. */
+export function installDawnStarterEconomy(o:DawnStarterEconomyOptions,db:SqlConnection) {
+  if(!o||typeof o!=='object'||types.isProxy(o)||Reflect.ownKeys(o).length!==3||
+      !['mode','ledger','potionProvisions'].every(k=>ownField(o,k))||o.mode!==ECONOMY||
+      !o.ledger||o.ledger.scope?.mapVersion!==DAWN_STARTER_ECONOMY_MAP)
+    throw new Error('Explicit combined Dawn economy version required');
+  const portions=copyDawnBerryPotionStock(o.potionProvisions), roster=o.ledger.authorizedActors;
+  if(types.isProxy(roster)||!Array.isArray(roster)||roster.length!==portions.length||
+      !portions.every(r=>Array.prototype.includes.call(roster,r.actorId)))
+    throw new Error('Dawn economy potion and ledger actors must match exactly');
+  const scene=buildDawnStarterEconomyScene(),{world,seats}=assembleStarterForage(o.ledger,db,scene,ECONOMY);
+  const {worldSaveId,saveEpoch,contentKey}=o.ledger.scope;
+  const bound=seats.map(({actorId,port:forage})=>{
+    const seed=portions.find(x=>x.actorId===actorId);
+    if(!seed)throw new Error('Missing own potion fixture stock');
+    const potion=bindDawnBerryPotionOnBody(world,scene,seed);
+    let closed=false;
+    return Object.freeze({actorId,port:Object.freeze({
+      move:forage.move,gatherOwn:forage.gatherOwn,craftOwn:forage.craftOwn,
+      view() {
+        if(closed)return deny('seat-closed');
+        const f=forage.view();
+        if(f.status!=='view')return f;
+        const p=potion.view();
+        if(p.status!=='view')return p;
+        return Object.freeze({...f,health:p.health,frame:p.frame,potionStock:p.stock,
+          practice:p.practice,waitFrames:p.waitFrames});
+      },
+      brewOwn(...extra:never[]) {return closed?deny('seat-closed'):potion.brewOwn(...extra);},
+      choosePractice(wanted:boolean,...extra:never[]) {return closed?deny('seat-closed'):potion.choosePractice(wanted,...extra);},
+      tryPracticeOwn(...extra:never[]) {return closed?deny('seat-closed'):potion.tryPracticeOwn(...extra);},
+      drinkOwn(...extra:never[]) {return closed?deny('seat-closed'):potion.drinkOwn(...extra);},
+      close() {if(closed)return false;closed=true;return forage.close();},
+    })});
+  });
+  return Object.freeze({
+    scope:Object.freeze({mode:ECONOMY,contentKey,mapVersion:DAWN_STARTER_ECONOMY_MAP,worldSaveId,saveEpoch}),
+    seats:Object.freeze(bound),
+    advanceOwnFixture(frames:number) {
+      if(!Number.isSafeInteger(frames)||frames<1||frames>secondsToTicks(8))return deny('invalid-fixture-frames');
+      world.run(frames);
+      return Object.freeze({status:'advanced-fixture' as const,frame:world.frame});
+    },
+  });
 }
