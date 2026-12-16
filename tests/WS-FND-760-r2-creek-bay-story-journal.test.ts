@@ -28,10 +28,10 @@ type Road = readonly [number, number];
 const deny = <R extends string>(reason: R) => ({ status: 'denied' as const, reason });
 const unavailable = deny('STORY_JOURNAL_UNAVAILABLE');
 const order = deny('STORY_ORDER_REQUIRED');
-function open(path: string) {
+function open(path: string, readOnly = false) {
   type Native = Parameters<typeof nodeSqliteConnection>[0];
-  const sqlite = process.getBuiltinModule('node:sqlite') as unknown as { DatabaseSync: new (p: string) => Native };
-  return nodeSqliteConnection(new sqlite.DatabaseSync(path));
+  const sqlite = process.getBuiltinModule('node:sqlite') as unknown as { DatabaseSync: new (p: string, o: { readOnly: boolean }) => Native };
+  return nodeSqliteConnection(new sqlite.DatabaseSync(path, { readOnly }));
 }
 function schema(db: SqlConnection) {
   return db.all('SELECT type,name,sql FROM main.sqlite_schema ORDER BY name', []);
@@ -178,10 +178,15 @@ test('FND760-2 actual route and both private stories persist; same witness repla
     eq(archive.all("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name", []).map(r => r.name),
       ['r2_creek_story_actor', 'r2_creek_story_identity', 'r2_creek_story_step']);
     closeArchive();
-    const reopened = open(path);
+    const reopened = open(path, true);
     try {
-      let writes = 0;
-      const strictlyRead: SqlConnection = { ...reopened, exec() { writes++; throw new Error('Write attempted'); },
+      let writes = 0, readQueries = 0;
+      const strictlyRead: SqlConnection = { ...reopened,
+        exec(sql) {
+          if (sql === 'BEGIN') readQueries++;
+          if (sql === 'BEGIN' || sql === 'END' || sql === 'ROLLBACK') return reopened.exec(sql);
+          writes++; throw new Error('Write attempted');
+        },
         run() { writes++; throw new Error('Write attempted'); } };
       const [oldA, oldB] = reopenR2CreekStoryJournal(strictlyRead, readOpts(path));
       eq(oldA.actorId, 'alder'); eq(oldB.actorId, 'birch');
@@ -189,10 +194,11 @@ test('FND760-2 actual route and both private stories persist; same witness repla
       eq(Reflect.apply(oldB.readOwn, oldA, ['alder', witness.receipt]), { status: 'owned-milestones', milestones: bBefore });
       ok(!Object.hasOwn(oldA, 'witness') && !Object.hasOwn(oldA, 'position'));
       eq(writes, 0);
+      ok(readQueries >= 3);
     } finally { reopened.close(); }
   }));
 
-test('FND760-3 a real INSERT rolls back on failure; a lost committed response replays once from exact reopened rows', () =>
+test('FND760-3 a real INSERT rolls back; a lost committed response is recovered only by exact fresh native read', () =>
   fixture((path, archive, memory) => {
     let fault: 'none' | 'prepared-insert' | 'after-commit' = 'none';
     const injected: SqlConnection = { ...archive,
@@ -217,20 +223,22 @@ test('FND760-3 a real INSERT rolls back on failure; a lost committed response re
     eq(a.check(), deny('NO_ACTIVE_STORY_TRIP'));
     eq(memory.get('SELECT stage FROM r2_creek_custody WHERE actor_id = ?', ['alder']), { stage: 'ready' });
     function freshOwn() {
-      const reopened = open(path);
-      try { return read(reopenR2CreekStoryJournal(reopened, readOpts(path))[0]); }
+      const reopened = open(path, true);
+      try { return reopenR2CreekStoryJournal(reopened, readOpts(path)).map(read); }
       finally { reopened.close(); }
     }
-    eq(freshOwn().map(r => r.stage), ['accepted']);
+    eq(freshOwn()[0].map(r => r.stage), ['accepted']);
     eq(a.pickup().status, 'saved'); deliver(a);
     fault = 'after-commit';
     eq(a.recordWork(), unavailable);
-    const retained = freshOwn();
+    const [retained, other] = freshOwn();
     eq(retained.map(r => r.stage), ['accepted', 'prepared-checkpoint', 'work']);
-    eq(a.recordWork(), { status: 'replayed', receipt: retained[2] });
+    eq(other, []);
+    eq(a.recordWork(), unavailable); // the lost reply quarantined this writer
+    eq(a.readOwn(), unavailable); eq(b.readOwn(), unavailable);
+    mustThrow(() => reopenR2CreekStoryJournal(injected, readOpts(path)), 'Quarantined');
     eq(archive.get('SELECT count(*) AS n FROM r2_creek_story_step', [])?.n, 3);
     eq(memory.get('SELECT count(*) AS n FROM r2_creek_work_receipt', [])?.n, 1);
-    eq(read(b), []);
   }));
 
 test('FND760-4 reject mismatched world/epoch/roster, and replay cannot start a new in-memory writer or grant', () =>
@@ -251,6 +259,54 @@ test('FND760-4 reject mismatched world/epoch/roster, and replay cannot start a n
     eq(a.readOwn(), unavailable); // Existing bound reader also fails closed.
     eq(a.accept(), unavailable);
     eq(archive.get('SELECT count(*) AS n FROM r2_creek_story_step', [])?.n, 1);
+  }));
+
+test('FND804-1 a COMMIT+ROLLBACK fault cannot turn a genuinely uncommitted private checkpoint into a durable one', () =>
+  fixture((path, archive, memory, closeArchive) => {
+    let fault = false;
+    const blocked: string[] = [];
+    const writer: SqlConnection = { ...archive,
+      exec(sql) {
+        if (fault && (sql === 'COMMIT' || sql === 'ROLLBACK')) {
+          blocked.push(sql);
+          throw new Error('Fixture stops before native statement ' + sql);
+        }
+        archive.exec(sql);
+      },
+    };
+    const { a, b } = start(path, writer, memory);
+    const accepted = accept(a); post(a);
+    fault = true;
+    eq(a.pickup(), unavailable);
+    eq(blocked, ['COMMIT', 'ROLLBACK']);
+    // This is really a local, uncommitted native row, not a fake result.
+    eq(archive.all('SELECT ordinal FROM r2_creek_story_step ORDER BY ordinal', []), [{ ordinal: 1 }, { ordinal: 2 }]);
+    eq(a.readOwn(), unavailable); eq(b.readOwn(), unavailable);
+    eq(a.pickup(), unavailable); eq(a.receive(), unavailable); eq(a.witness(), unavailable);
+    eq(a.check(), deny('NO_ACTIVE_STORY_TRIP'));
+    eq(memory.get('SELECT stage FROM r2_creek_custody WHERE actor_id = ?', ['alder']), { stage: 'ready' });
+    mustThrow(() => reopenR2CreekStoryJournal(writer, readOpts(path)), 'Quarantined');
+    eq(blocked, ['COMMIT', 'ROLLBACK']);
+    const fresh = open(path, true);
+    try {
+      const [alder, birch] = reopenR2CreekStoryJournal(fresh, readOpts(path));
+      eq(read(alder), [accepted]); eq(read(birch), []);
+      closeArchive();
+      eq(read(alder), [accepted]); eq(read(birch), []);
+    } finally { fresh.close(); }
+  }));
+
+test('FND804-2 an ambient host transaction cannot impersonate an owned snapshot or be rolled back on failed read', () =>
+  fixture((path, archive, memory) => {
+    const { a, b } = start(path, archive, memory);
+    const accepted = accept(a);
+    archive.exec('BEGIN IMMEDIATE');
+    eq(a.readOwn(), unavailable); eq(b.readOwn(), unavailable);
+    eq(a.accept(), unavailable);
+    mustThrow(() => reopenR2CreekStoryJournal(archive, readOpts(path)), 'transaction');
+    // The journal did not roll back the host's currently owned transaction.
+    archive.exec('ROLLBACK');
+    eq(read(a), [accepted]); eq(read(b), []);
   }));
 
 report('WS-FND-760');

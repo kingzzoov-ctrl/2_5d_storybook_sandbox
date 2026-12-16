@@ -140,9 +140,13 @@ test('FND766-1 close writer, reopen real native read-only archive and expose onl
       // This approval covers only the fresh fixture; the native gate itself
       // must refuse a write even independent of the adapter.
       throws(() => db.run('INSERT INTO r2_creek_story_actor(actor_id) VALUES (?)', ['unexpected']), 'readonly');
-      let attemptedWrites = 0;
+      let attemptedWrites = 0, readTransactions = 0;
       const guard: SqlConnection = { ...db,
-        exec() { attemptedWrites++; throw new Error('Resume attempted a write'); },
+        exec(sql) {
+          if (sql === 'BEGIN') readTransactions++;
+          if (sql === 'BEGIN' || sql === 'END' || sql === 'ROLLBACK') return db.exec(sql);
+          attemptedWrites++; throw new Error('Resume attempted a write');
+        },
         run() { attemptedWrites++; throw new Error('Resume attempted a write'); },
       };
       const [ga, gb] = installR2CreekStoryResume(MODE, guard, readOptions(path));
@@ -165,6 +169,7 @@ test('FND766-1 close writer, reopen real native read-only archive and expose onl
       eq(view(first).acknowledged, true);
       eq(view(second).acknowledged, false);
       eq(attemptedWrites, 0);
+      ok(readTransactions >= 3);
     } finally { db.close(); }
   }));
 
