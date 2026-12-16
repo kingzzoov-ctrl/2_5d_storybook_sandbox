@@ -1,0 +1,1474 @@
+{
+  "artRigVersion": "r2.art.proof.directional.v2",
+  "lifecycleIntegration": "none",
+  "stagePolicy": "ADULT and CHILD authored. Unsupported TEEN unavailable; never auto-fit to an adult silhouette.",
+  "directions": "S faces camera, N away, E screen-right, W screen-left. Physical equipment hand never changes when a variant is reflected.",
+  "cell": [
+    128,
+    128
+  ],
+  "pivot": [
+    64,
+    109
+  ],
+  "paletteIds": {
+    "skin-sand-a": "#d79b71",
+    "skin-clay-b": "#9c664d"
+  },
+  "stablePartIds": [
+    "body-adult-01",
+    "body-child-01",
+    "head-oval-01",
+    "head-round-01",
+    "face-calm-01",
+    "face-smile-01",
+    "hair-pinesweep-01",
+    "hair-sidecap-01",
+    "outer-tide-jacket-01",
+    "outer-gold-apron-01",
+    "gear-field-satchel-01",
+    "gear-workshop-square-01"
+  ],
+  "roles": {
+    "ADULT": {
+      "idleDirections": {
+        "S": {
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "foot.left": [
+              75,
+              108
+            ],
+            "foot.right": [
+              53,
+              108
+            ],
+            "neck": [
+              64,
+              43
+            ],
+            "head.center": [
+              64,
+              28
+            ],
+            "hairline": [
+              64,
+              19
+            ],
+            "eye.left": [
+              69.5,
+              28.5
+            ],
+            "eye.right": [
+              58.5,
+              28.5
+            ],
+            "mouth": [
+              64,
+              34
+            ],
+            "wardrobe.chest": [
+              64,
+              53
+            ],
+            "wardrobe.waist": [
+              64,
+              69
+            ],
+            "shoulder.left": [
+              76,
+              47
+            ],
+            "shoulder.right": [
+              52,
+              47
+            ],
+            "grip.left": [
+              89,
+              74
+            ],
+            "grip.right": [
+              39,
+              74
+            ],
+            "back.attach": [
+              64,
+              53
+            ]
+          },
+          "handDepth": {
+            "left": "near",
+            "right": "near"
+          },
+          "carryOrientation": {
+            "left": 1,
+            "right": -1
+          },
+          "drawOrder": [
+            "contact-shadow",
+            "far-equipment",
+            "body",
+            "head",
+            "face-if-visible",
+            "hair",
+            "outer",
+            "near-equipment"
+          ],
+          "equipmentVisibility": {
+            "satchelHip": "anatomical-left",
+            "satchelDepth": "near"
+          },
+          "body": "body-adult-01",
+          "headScale": 1,
+          "outerScale": 1,
+          "handScale": 1
+        },
+        "E": {
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "foot.left": [
+              62,
+              108
+            ],
+            "foot.right": [
+              71,
+              108
+            ],
+            "neck": [
+              65,
+              43
+            ],
+            "head.center": [
+              65,
+              28
+            ],
+            "hairline": [
+              65,
+              19
+            ],
+            "eye.left": null,
+            "eye.right": [
+              73.4,
+              27.7
+            ],
+            "mouth": [
+              74,
+              34
+            ],
+            "wardrobe.chest": [
+              65,
+              53
+            ],
+            "wardrobe.waist": [
+              65,
+              69
+            ],
+            "shoulder.left": [
+              59,
+              48
+            ],
+            "shoulder.right": [
+              69,
+              48
+            ],
+            "grip.left": [
+              59,
+              71
+            ],
+            "grip.right": [
+              76,
+              76
+            ],
+            "back.attach": [
+              65,
+              53
+            ]
+          },
+          "handDepth": {
+            "left": "far",
+            "right": "near"
+          },
+          "carryOrientation": {
+            "left": 1,
+            "right": 1
+          },
+          "drawOrder": [
+            "contact-shadow",
+            "far-equipment",
+            "body",
+            "head",
+            "face-if-visible",
+            "hair",
+            "outer",
+            "near-equipment"
+          ],
+          "equipmentVisibility": {
+            "satchelHip": "anatomical-left",
+            "satchelDepth": "far"
+          },
+          "body": "body-adult-01",
+          "headScale": 1,
+          "outerScale": 1,
+          "handScale": 1
+        },
+        "N": {
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "foot.left": [
+              53,
+              108
+            ],
+            "foot.right": [
+              75,
+              108
+            ],
+            "neck": [
+              64,
+              43
+            ],
+            "head.center": [
+              64,
+              28
+            ],
+            "hairline": [
+              64,
+              19
+            ],
+            "eye.left": null,
+            "eye.right": null,
+            "mouth": null,
+            "wardrobe.chest": [
+              64,
+              53
+            ],
+            "wardrobe.waist": [
+              64,
+              69
+            ],
+            "shoulder.left": [
+              52,
+              47
+            ],
+            "shoulder.right": [
+              76,
+              47
+            ],
+            "grip.left": [
+              39,
+              74
+            ],
+            "grip.right": [
+              89,
+              74
+            ],
+            "back.attach": [
+              64,
+              53
+            ]
+          },
+          "handDepth": {
+            "left": "near",
+            "right": "near"
+          },
+          "carryOrientation": {
+            "left": -1,
+            "right": 1
+          },
+          "drawOrder": [
+            "contact-shadow",
+            "far-equipment",
+            "body",
+            "head",
+            "face-if-visible",
+            "hair",
+            "outer",
+            "near-equipment"
+          ],
+          "equipmentVisibility": {
+            "satchelHip": "anatomical-left",
+            "satchelDepth": "near"
+          },
+          "body": "body-adult-01",
+          "headScale": 1,
+          "outerScale": 1,
+          "handScale": 1
+        },
+        "W": {
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "foot.left": [
+              57,
+              108
+            ],
+            "foot.right": [
+              66,
+              108
+            ],
+            "neck": [
+              63,
+              43
+            ],
+            "head.center": [
+              63,
+              28
+            ],
+            "hairline": [
+              63,
+              19
+            ],
+            "eye.left": [
+              54.6,
+              27.7
+            ],
+            "eye.right": null,
+            "mouth": [
+              54,
+              34
+            ],
+            "wardrobe.chest": [
+              63,
+              53
+            ],
+            "wardrobe.waist": [
+              63,
+              69
+            ],
+            "shoulder.left": [
+              59,
+              48
+            ],
+            "shoulder.right": [
+              69,
+              48
+            ],
+            "grip.left": [
+              52,
+              76
+            ],
+            "grip.right": [
+              69,
+              71
+            ],
+            "back.attach": [
+              63,
+              53
+            ]
+          },
+          "handDepth": {
+            "left": "near",
+            "right": "far"
+          },
+          "carryOrientation": {
+            "left": -1,
+            "right": -1
+          },
+          "drawOrder": [
+            "contact-shadow",
+            "far-equipment",
+            "body",
+            "head",
+            "face-if-visible",
+            "hair",
+            "outer",
+            "near-equipment"
+          ],
+          "equipmentVisibility": {
+            "satchelHip": "anatomical-left",
+            "satchelDepth": "near"
+          },
+          "body": "body-adult-01",
+          "headScale": 1,
+          "outerScale": 1,
+          "handScale": 1
+        }
+      },
+      "authoredTestPoses": {
+        "measure": {
+          "direction": "S",
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "foot.left": [
+              75,
+              108
+            ],
+            "foot.right": [
+              53,
+              108
+            ],
+            "neck": [
+              64,
+              43
+            ],
+            "head.center": [
+              64,
+              28
+            ],
+            "hairline": [
+              64,
+              19
+            ],
+            "eye.left": [
+              69.5,
+              28.5
+            ],
+            "eye.right": [
+              58.5,
+              28.5
+            ],
+            "mouth": [
+              64,
+              34
+            ],
+            "wardrobe.chest": [
+              64,
+              53
+            ],
+            "wardrobe.waist": [
+              64,
+              69
+            ],
+            "shoulder.left": [
+              76,
+              47
+            ],
+            "shoulder.right": [
+              52,
+              47
+            ],
+            "grip.left": [
+              89,
+              74
+            ],
+            "grip.right": [
+              37,
+              60
+            ],
+            "back.attach": [
+              64,
+              53
+            ]
+          },
+          "hand": "right",
+          "compatibleGear": "gear-workshop-square-01",
+          "bodySymbol": "body-adult-01--S--measure",
+          "inGame": false,
+          "durationMs": null,
+          "meaning": "right hand lifts a workshop square to compare a dry gauge, no assertion of real interaction or progress"
+        }
+      }
+    },
+    "CHILD": {
+      "idleDirections": {
+        "S": {
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "foot.left": [
+              72,
+              108
+            ],
+            "foot.right": [
+              56,
+              108
+            ],
+            "neck": [
+              64,
+              59
+            ],
+            "head.center": [
+              64,
+              45.35
+            ],
+            "hairline": [
+              64,
+              37.16
+            ],
+            "eye.left": [
+              69.005,
+              45.805
+            ],
+            "eye.right": [
+              58.995,
+              45.805
+            ],
+            "mouth": [
+              64,
+              50.81
+            ],
+            "wardrobe.chest": [
+              64,
+              68
+            ],
+            "wardrobe.waist": [
+              64,
+              80.5
+            ],
+            "shoulder.left": [
+              74,
+              64
+            ],
+            "shoulder.right": [
+              54,
+              64
+            ],
+            "grip.left": [
+              83,
+              84
+            ],
+            "grip.right": [
+              45,
+              84
+            ],
+            "back.attach": [
+              64,
+              68
+            ]
+          },
+          "handDepth": {
+            "left": "near",
+            "right": "near"
+          },
+          "carryOrientation": {
+            "left": 1,
+            "right": -1
+          },
+          "drawOrder": [
+            "contact-shadow",
+            "far-equipment",
+            "body",
+            "head",
+            "face-if-visible",
+            "hair",
+            "outer",
+            "near-equipment"
+          ],
+          "equipmentVisibility": {
+            "satchelHip": "anatomical-left",
+            "satchelDepth": "near"
+          },
+          "body": "body-child-01",
+          "headScale": 0.91,
+          "outerScale": 0.78,
+          "handScale": 0.8
+        },
+        "E": {
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "foot.left": [
+              61,
+              108
+            ],
+            "foot.right": [
+              69,
+              108
+            ],
+            "neck": [
+              65,
+              59
+            ],
+            "head.center": [
+              65,
+              45.35
+            ],
+            "hairline": [
+              65,
+              37.16
+            ],
+            "eye.left": null,
+            "eye.right": [
+              72.644,
+              45.077
+            ],
+            "mouth": [
+              73.19,
+              50.81
+            ],
+            "wardrobe.chest": [
+              65,
+              68
+            ],
+            "wardrobe.waist": [
+              65,
+              80.5
+            ],
+            "shoulder.left": [
+              59,
+              63
+            ],
+            "shoulder.right": [
+              69,
+              63
+            ],
+            "grip.left": [
+              58,
+              82
+            ],
+            "grip.right": [
+              74,
+              84
+            ],
+            "back.attach": [
+              65,
+              68
+            ]
+          },
+          "handDepth": {
+            "left": "far",
+            "right": "near"
+          },
+          "carryOrientation": {
+            "left": 1,
+            "right": 1
+          },
+          "drawOrder": [
+            "contact-shadow",
+            "far-equipment",
+            "body",
+            "head",
+            "face-if-visible",
+            "hair",
+            "outer",
+            "near-equipment"
+          ],
+          "equipmentVisibility": {
+            "satchelHip": "anatomical-left",
+            "satchelDepth": "far"
+          },
+          "body": "body-child-01",
+          "headScale": 0.91,
+          "outerScale": 0.78,
+          "handScale": 0.8
+        },
+        "N": {
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "foot.left": [
+              56,
+              108
+            ],
+            "foot.right": [
+              72,
+              108
+            ],
+            "neck": [
+              64,
+              59
+            ],
+            "head.center": [
+              64,
+              45.35
+            ],
+            "hairline": [
+              64,
+              37.16
+            ],
+            "eye.left": null,
+            "eye.right": null,
+            "mouth": null,
+            "wardrobe.chest": [
+              64,
+              68
+            ],
+            "wardrobe.waist": [
+              64,
+              80.5
+            ],
+            "shoulder.left": [
+              54,
+              64
+            ],
+            "shoulder.right": [
+              74,
+              64
+            ],
+            "grip.left": [
+              45,
+              84
+            ],
+            "grip.right": [
+              83,
+              84
+            ],
+            "back.attach": [
+              64,
+              68
+            ]
+          },
+          "handDepth": {
+            "left": "near",
+            "right": "near"
+          },
+          "carryOrientation": {
+            "left": -1,
+            "right": 1
+          },
+          "drawOrder": [
+            "contact-shadow",
+            "far-equipment",
+            "body",
+            "head",
+            "face-if-visible",
+            "hair",
+            "outer",
+            "near-equipment"
+          ],
+          "equipmentVisibility": {
+            "satchelHip": "anatomical-left",
+            "satchelDepth": "near"
+          },
+          "body": "body-child-01",
+          "headScale": 0.91,
+          "outerScale": 0.78,
+          "handScale": 0.8
+        },
+        "W": {
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "foot.left": [
+              59,
+              108
+            ],
+            "foot.right": [
+              67,
+              108
+            ],
+            "neck": [
+              63,
+              59
+            ],
+            "head.center": [
+              63,
+              45.35
+            ],
+            "hairline": [
+              63,
+              37.16
+            ],
+            "eye.left": [
+              55.356,
+              45.077
+            ],
+            "eye.right": null,
+            "mouth": [
+              54.81,
+              50.81
+            ],
+            "wardrobe.chest": [
+              63,
+              68
+            ],
+            "wardrobe.waist": [
+              63,
+              80.5
+            ],
+            "shoulder.left": [
+              59,
+              63
+            ],
+            "shoulder.right": [
+              69,
+              63
+            ],
+            "grip.left": [
+              54,
+              84
+            ],
+            "grip.right": [
+              70,
+              82
+            ],
+            "back.attach": [
+              63,
+              68
+            ]
+          },
+          "handDepth": {
+            "left": "near",
+            "right": "far"
+          },
+          "carryOrientation": {
+            "left": -1,
+            "right": -1
+          },
+          "drawOrder": [
+            "contact-shadow",
+            "far-equipment",
+            "body",
+            "head",
+            "face-if-visible",
+            "hair",
+            "outer",
+            "near-equipment"
+          ],
+          "equipmentVisibility": {
+            "satchelHip": "anatomical-left",
+            "satchelDepth": "near"
+          },
+          "body": "body-child-01",
+          "headScale": 0.91,
+          "outerScale": 0.78,
+          "handScale": 0.8
+        }
+      },
+      "authoredTestPoses": {
+        "measure": {
+          "direction": "S",
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "foot.left": [
+              72,
+              108
+            ],
+            "foot.right": [
+              56,
+              108
+            ],
+            "neck": [
+              64,
+              59
+            ],
+            "head.center": [
+              64,
+              45.35
+            ],
+            "hairline": [
+              64,
+              37.16
+            ],
+            "eye.left": [
+              69.005,
+              45.805
+            ],
+            "eye.right": [
+              58.995,
+              45.805
+            ],
+            "mouth": [
+              64,
+              50.81
+            ],
+            "wardrobe.chest": [
+              64,
+              68
+            ],
+            "wardrobe.waist": [
+              64,
+              80.5
+            ],
+            "shoulder.left": [
+              74,
+              64
+            ],
+            "shoulder.right": [
+              54,
+              64
+            ],
+            "grip.left": [
+              83,
+              84
+            ],
+            "grip.right": [
+              41,
+              75
+            ],
+            "back.attach": [
+              64,
+              68
+            ]
+          },
+          "hand": "right",
+          "compatibleGear": "gear-workshop-square-01",
+          "bodySymbol": "body-child-01--S--measure",
+          "inGame": false,
+          "durationMs": null,
+          "meaning": "right hand lifts a workshop square to compare a dry gauge, no assertion of real interaction or progress"
+        }
+      }
+    }
+  },
+  "parts": {
+    "body-adult-01": {
+      "slot": "body",
+      "compatibleStages": [
+        "ADULT"
+      ],
+      "variants": {
+        "S": {
+          "file": "parts/body-adult-01--S.svg",
+          "symbol": "body-adult-01--S",
+          "origin": [
+            0,
+            0
+          ],
+          "bake": "authored",
+          "measure": {
+            "file": "parts/body-adult-01--S--measure.svg",
+            "symbol": "body-adult-01--S--measure",
+            "origin": [
+              0,
+              0
+            ],
+            "bake": "authored-right-arm-raised"
+          }
+        },
+        "E": {
+          "file": "parts/body-adult-01--E.svg",
+          "symbol": "body-adult-01--E",
+          "origin": [
+            0,
+            0
+          ],
+          "bake": "authored"
+        },
+        "N": {
+          "file": "parts/body-adult-01--N.svg",
+          "symbol": "body-adult-01--N",
+          "origin": [
+            0,
+            0
+          ],
+          "bake": "authored"
+        },
+        "W": {
+          "file": "parts/body-adult-01--W.svg",
+          "symbol": "body-adult-01--W",
+          "origin": [
+            0,
+            0
+          ],
+          "bake": "explicit-side-reflection"
+        }
+      }
+    },
+    "body-child-01": {
+      "slot": "body",
+      "compatibleStages": [
+        "CHILD"
+      ],
+      "variants": {
+        "S": {
+          "file": "parts/body-child-01--S.svg",
+          "symbol": "body-child-01--S",
+          "origin": [
+            0,
+            0
+          ],
+          "bake": "authored",
+          "measure": {
+            "file": "parts/body-child-01--S--measure.svg",
+            "symbol": "body-child-01--S--measure",
+            "origin": [
+              0,
+              0
+            ],
+            "bake": "authored-right-arm-raised"
+          }
+        },
+        "E": {
+          "file": "parts/body-child-01--E.svg",
+          "symbol": "body-child-01--E",
+          "origin": [
+            0,
+            0
+          ],
+          "bake": "authored"
+        },
+        "N": {
+          "file": "parts/body-child-01--N.svg",
+          "symbol": "body-child-01--N",
+          "origin": [
+            0,
+            0
+          ],
+          "bake": "authored"
+        },
+        "W": {
+          "file": "parts/body-child-01--W.svg",
+          "symbol": "body-child-01--W",
+          "origin": [
+            0,
+            0
+          ],
+          "bake": "explicit-side-reflection"
+        }
+      }
+    },
+    "head-oval-01": {
+      "slot": "head",
+      "compatibleStages": [
+        "ADULT",
+        "CHILD"
+      ],
+      "variants": {
+        "S": {
+          "file": "parts/head-oval-01--S.svg",
+          "symbol": "head-oval-01--S",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "E": {
+          "file": "parts/head-oval-01--E.svg",
+          "symbol": "head-oval-01--E",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "N": {
+          "file": "parts/head-oval-01--N.svg",
+          "symbol": "head-oval-01--N",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "W": {
+          "file": "parts/head-oval-01--W.svg",
+          "symbol": "head-oval-01--W",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "explicit-side-reflection"
+        }
+      }
+    },
+    "head-round-01": {
+      "slot": "head",
+      "compatibleStages": [
+        "ADULT",
+        "CHILD"
+      ],
+      "variants": {
+        "S": {
+          "file": "parts/head-round-01--S.svg",
+          "symbol": "head-round-01--S",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "E": {
+          "file": "parts/head-round-01--E.svg",
+          "symbol": "head-round-01--E",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "N": {
+          "file": "parts/head-round-01--N.svg",
+          "symbol": "head-round-01--N",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "W": {
+          "file": "parts/head-round-01--W.svg",
+          "symbol": "head-round-01--W",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "explicit-side-reflection"
+        }
+      }
+    },
+    "face-calm-01": {
+      "slot": "face",
+      "compatibleStages": [
+        "ADULT",
+        "CHILD"
+      ],
+      "variants": {
+        "S": {
+          "file": "parts/face-calm-01--S.svg",
+          "symbol": "face-calm-01--S",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "E": {
+          "file": "parts/face-calm-01--E.svg",
+          "symbol": "face-calm-01--E",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "N": {
+          "hidden": true,
+          "reason": "rear-facing face occluded"
+        },
+        "W": {
+          "file": "parts/face-calm-01--W.svg",
+          "symbol": "face-calm-01--W",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "explicit-side-reflection"
+        }
+      }
+    },
+    "face-smile-01": {
+      "slot": "face",
+      "compatibleStages": [
+        "ADULT",
+        "CHILD"
+      ],
+      "variants": {
+        "S": {
+          "file": "parts/face-smile-01--S.svg",
+          "symbol": "face-smile-01--S",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "E": {
+          "file": "parts/face-smile-01--E.svg",
+          "symbol": "face-smile-01--E",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "N": {
+          "hidden": true,
+          "reason": "rear-facing face occluded"
+        },
+        "W": {
+          "file": "parts/face-smile-01--W.svg",
+          "symbol": "face-smile-01--W",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "explicit-side-reflection"
+        }
+      }
+    },
+    "hair-pinesweep-01": {
+      "slot": "hair",
+      "compatibleStages": [
+        "ADULT",
+        "CHILD"
+      ],
+      "variants": {
+        "S": {
+          "file": "parts/hair-pinesweep-01--S.svg",
+          "symbol": "hair-pinesweep-01--S",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "E": {
+          "file": "parts/hair-pinesweep-01--E.svg",
+          "symbol": "hair-pinesweep-01--E",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "N": {
+          "file": "parts/hair-pinesweep-01--N.svg",
+          "symbol": "hair-pinesweep-01--N",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "W": {
+          "file": "parts/hair-pinesweep-01--W.svg",
+          "symbol": "hair-pinesweep-01--W",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "explicit-side-reflection"
+        }
+      }
+    },
+    "hair-sidecap-01": {
+      "slot": "hair",
+      "compatibleStages": [
+        "ADULT",
+        "CHILD"
+      ],
+      "variants": {
+        "S": {
+          "file": "parts/hair-sidecap-01--S.svg",
+          "symbol": "hair-sidecap-01--S",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "E": {
+          "file": "parts/hair-sidecap-01--E.svg",
+          "symbol": "hair-sidecap-01--E",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "N": {
+          "file": "parts/hair-sidecap-01--N.svg",
+          "symbol": "hair-sidecap-01--N",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "W": {
+          "file": "parts/hair-sidecap-01--W.svg",
+          "symbol": "hair-sidecap-01--W",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "explicit-side-reflection"
+        }
+      }
+    },
+    "outer-tide-jacket-01": {
+      "slot": "outer",
+      "compatibleStages": [
+        "ADULT",
+        "CHILD"
+      ],
+      "variants": {
+        "S": {
+          "file": "parts/outer-tide-jacket-01--S.svg",
+          "symbol": "outer-tide-jacket-01--S",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "E": {
+          "file": "parts/outer-tide-jacket-01--E.svg",
+          "symbol": "outer-tide-jacket-01--E",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "N": {
+          "file": "parts/outer-tide-jacket-01--N.svg",
+          "symbol": "outer-tide-jacket-01--N",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "W": {
+          "file": "parts/outer-tide-jacket-01--W.svg",
+          "symbol": "outer-tide-jacket-01--W",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "explicit-side-reflection"
+        }
+      }
+    },
+    "outer-gold-apron-01": {
+      "slot": "outer",
+      "compatibleStages": [
+        "ADULT",
+        "CHILD"
+      ],
+      "variants": {
+        "S": {
+          "file": "parts/outer-gold-apron-01--S.svg",
+          "symbol": "outer-gold-apron-01--S",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "E": {
+          "file": "parts/outer-gold-apron-01--E.svg",
+          "symbol": "outer-gold-apron-01--E",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "N": {
+          "file": "parts/outer-gold-apron-01--N.svg",
+          "symbol": "outer-gold-apron-01--N",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "W": {
+          "file": "parts/outer-gold-apron-01--W.svg",
+          "symbol": "outer-gold-apron-01--W",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "explicit-side-reflection"
+        }
+      }
+    },
+    "gear-field-satchel-01": {
+      "slot": "gear",
+      "compatibleStages": [
+        "ADULT",
+        "CHILD"
+      ],
+      "variants": {
+        "S": {
+          "file": "parts/gear-field-satchel-01--S.svg",
+          "symbol": "gear-field-satchel-01--S",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "E": {
+          "file": "parts/gear-field-satchel-01--E.svg",
+          "symbol": "gear-field-satchel-01--E",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "N": {
+          "file": "parts/gear-field-satchel-01--N.svg",
+          "symbol": "gear-field-satchel-01--N",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "W": {
+          "file": "parts/gear-field-satchel-01--W.svg",
+          "symbol": "gear-field-satchel-01--W",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "explicit-side-reflection"
+        }
+      }
+    },
+    "gear-workshop-square-01": {
+      "slot": "gear",
+      "compatibleStages": [
+        "ADULT",
+        "CHILD"
+      ],
+      "variants": {
+        "S": {
+          "file": "parts/gear-workshop-square-01--S.svg",
+          "symbol": "gear-workshop-square-01--S",
+          "origin": [
+            64,
+            64
+          ],
+          "bake": "authored"
+        },
+        "E": {
+          "reuse": "S",
+          "flag": "canonical-sided-gear; transform by explicit physical hand"
+        },
+        "N": {
+          "reuse": "S",
+          "flag": "canonical-sided-gear; transform by explicit physical hand"
+        },
+        "W": {
+          "reuse": "S",
+          "flag": "canonical-sided-gear; transform by explicit physical hand"
+        }
+      }
+    }
+  },
+  "presets": {
+    "tide": {
+      "head": "head-oval-01",
+      "hair": "hair-pinesweep-01",
+      "face": "face-calm-01",
+      "outer": "outer-tide-jacket-01",
+      "gear": "gear-field-satchel-01",
+      "palette": "skin-sand-a"
+    },
+    "kiln": {
+      "head": "head-round-01",
+      "hair": "hair-sidecap-01",
+      "face": "face-smile-01",
+      "outer": "outer-gold-apron-01",
+      "gear": "gear-workshop-square-01",
+      "palette": "skin-clay-b"
+    }
+  },
+  "limitations": [
+    "Editable offline proof, no moving clips, production atlas or registry IDs.",
+    "Pose measure is authored for South/right square only. No server transitions or age changes.",
+    "A split human face layer, expanded equipment palettes, author identity art and actual camera integration need art and versioned adapter review."
+  ]
+}
