@@ -1,0 +1,346 @@
+{
+  "schema": "r2.cloud-dock-landmark-art.candidate@1",
+  "status": "original-region-art-candidate-only",
+  "source": {
+    "file": "cloud-dock-originals-v1.svg",
+    "sha256": "a559fac25021a3ca2e0ecb05c96a4ac4844af7bcdf949ee6d08f2decbfdbc4de",
+    "exporter": "build-cloud-dock-art.mjs",
+    "engine": "Inkscape 1.4 (e7c3feb100, 2024-10-09)",
+    "provenance": "project-original vector; no external art inputs or baked sources"
+  },
+  "page": {
+    "file": "r2-cloud-dock-alpha-v1.png",
+    "size": {
+      "w": 512,
+      "h": 512
+    },
+    "format": "RGBA8888",
+    "bytes": 54520,
+    "baseDecodeBytes": 1048576,
+    "sha256": "fb8b26359e674d96f5799234280968a96627922442a1fb04bb60a878d0b3dde5",
+    "alphaTransparentRimMinPx": 12,
+    "coordinates": "top-left-pixels",
+    "samplerProposal": {
+      "mag": "nearest",
+      "min": "nearest",
+      "generateMipmaps": false,
+      "srgb": true,
+      "flipY": true,
+      "alpha": "straight"
+    }
+  },
+  "art": {
+    "frameSize": {
+      "w": 256,
+      "h": 256
+    },
+    "visualAnchorPx": {
+      "x": 128,
+      "y": 208
+    },
+    "authorPalette": "salt-air-blue-pale-sail-weathered-wood",
+    "constraints": "No route direction authority, registered IDs, coordinates, hit geometry, collision, obstruction changes, gate state, switch, wind, weather, timetable, light emitter or renderer attachment. Art only."
+  },
+  "frames": [
+    {
+      "key": "r2.cloudDock.art.v1.windward-fan-board",
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "brief": "tall twin posts and folded sail crest, no active signal",
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "components": [
+        {
+          "role": "twin-post-footing",
+          "sourceGroup": "windward-fan-board-twin-post-footing",
+          "shapes": 11
+        },
+        {
+          "role": "suspended-sail-shape",
+          "sourceGroup": "windward-fan-board-suspended-sail-shape",
+          "shapes": 8
+        },
+        {
+          "role": "rope-trims",
+          "sourceGroup": "windward-fan-board-rope-trims",
+          "shapes": 6
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 66,
+        "y": 40,
+        "w": 126,
+        "h": 170,
+        "marginPx": 40,
+        "nonzeroPixels": 14398,
+        "solidPixels": 13792,
+        "connectedPixels": 13792
+      },
+      "paintedBaseSample": 76
+    },
+    {
+      "key": "r2.cloudDock.art.v1.leeward-stone-board",
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "brief": "squat square stone board with anchor carving",
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "components": [
+        {
+          "role": "squared-stone-base",
+          "sourceGroup": "leeward-stone-board-squared-stone-base",
+          "shapes": 5
+        },
+        {
+          "role": "stone-square-plaque",
+          "sourceGroup": "leeward-stone-board-stone-square-plaque",
+          "shapes": 10
+        },
+        {
+          "role": "fixed-anchor-relief",
+          "sourceGroup": "leeward-stone-board-fixed-anchor-relief",
+          "shapes": 5
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 61,
+        "y": 88,
+        "w": 131,
+        "h": 122,
+        "marginPx": 46,
+        "nonzeroPixels": 14677,
+        "solidPixels": 14309,
+        "connectedPixels": 14309
+      },
+      "paintedBaseSample": 95
+    },
+    {
+      "key": "r2.cloudDock.art.v1.low-rope-return-lamp",
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "brief": "low rope-wrapped floor lantern, no light effect",
+      "frame": {
+        "x": 0,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "components": [
+        {
+          "role": "low-round-footing",
+          "sourceGroup": "low-rope-return-lamp-low-round-footing",
+          "shapes": 4
+        },
+        {
+          "role": "wrapped-rope-and-cap",
+          "sourceGroup": "low-rope-return-lamp-wrapped-rope-and-cap",
+          "shapes": 6
+        },
+        {
+          "role": "quiet-frosted-glass",
+          "sourceGroup": "low-rope-return-lamp-quiet-frosted-glass",
+          "shapes": 5
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 91,
+        "y": 152,
+        "w": 75,
+        "h": 59,
+        "marginPx": 45,
+        "nonzeroPixels": 2815,
+        "solidPixels": 2626,
+        "connectedPixels": 2626
+      },
+      "paintedBaseSample": 68
+    },
+    {
+      "key": "r2.cloudDock.art.v1.fixed-wind-screen",
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "brief": "solid slatted wind screen with no door",
+      "frame": {
+        "x": 256,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "components": [
+        {
+          "role": "stone-weight-feet",
+          "sourceGroup": "fixed-wind-screen-stone-weight-feet",
+          "shapes": 5
+        },
+        {
+          "role": "unbroken-slat-wall",
+          "sourceGroup": "fixed-wind-screen-unbroken-slat-wall",
+          "shapes": 9
+        },
+        {
+          "role": "cap-and-ties",
+          "sourceGroup": "fixed-wind-screen-cap-and-ties",
+          "shapes": 8
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 46,
+        "y": 57,
+        "w": 165,
+        "h": 153,
+        "marginPx": 45,
+        "nonzeroPixels": 21860,
+        "solidPixels": 21374,
+        "connectedPixels": 21374
+      },
+      "paintedBaseSample": 63
+    }
+  ],
+  "offlineSilhouetteChecks": {
+    "bySize": [
+      {
+        "framePixels": 60,
+        "alphaSolidThreshold": 192,
+        "pairs": [
+          {
+            "a": "windward-fan-board",
+            "b": "leeward-stone-board",
+            "differentPixels": 479,
+            "unionPixels": 1012
+          },
+          {
+            "a": "windward-fan-board",
+            "b": "low-rope-return-lamp",
+            "differentPixels": 792,
+            "unionPixels": 845
+          },
+          {
+            "a": "windward-fan-board",
+            "b": "fixed-wind-screen",
+            "differentPixels": 602,
+            "unionPixels": 1262
+          },
+          {
+            "a": "leeward-stone-board",
+            "b": "low-rope-return-lamp",
+            "differentPixels": 647,
+            "unionPixels": 789
+          },
+          {
+            "a": "leeward-stone-board",
+            "b": "fixed-wind-screen",
+            "differentPixels": 505,
+            "unionPixels": 1230
+          },
+          {
+            "a": "low-rope-return-lamp",
+            "b": "fixed-wind-screen",
+            "differentPixels": 1140,
+            "unionPixels": 1224
+          }
+        ]
+      },
+      {
+        "framePixels": 90,
+        "alphaSolidThreshold": 192,
+        "pairs": [
+          {
+            "a": "windward-fan-board",
+            "b": "leeward-stone-board",
+            "differentPixels": 1056,
+            "unionPixels": 2243
+          },
+          {
+            "a": "windward-fan-board",
+            "b": "low-rope-return-lamp",
+            "differentPixels": 1770,
+            "unionPixels": 1886
+          },
+          {
+            "a": "windward-fan-board",
+            "b": "fixed-wind-screen",
+            "differentPixels": 1321,
+            "unionPixels": 2808
+          },
+          {
+            "a": "leeward-stone-board",
+            "b": "low-rope-return-lamp",
+            "differentPixels": 1460,
+            "unionPixels": 1771
+          },
+          {
+            "a": "leeward-stone-board",
+            "b": "fixed-wind-screen",
+            "differentPixels": 1105,
+            "unionPixels": 2740
+          },
+          {
+            "a": "low-rope-return-lamp",
+            "b": "fixed-wind-screen",
+            "differentPixels": 2547,
+            "unionPixels": 2747
+          }
+        ]
+      },
+      {
+        "framePixels": 120,
+        "alphaSolidThreshold": 192,
+        "pairs": [
+          {
+            "a": "windward-fan-board",
+            "b": "leeward-stone-board",
+            "differentPixels": 1908,
+            "unionPixels": 4055
+          },
+          {
+            "a": "windward-fan-board",
+            "b": "low-rope-return-lamp",
+            "differentPixels": 3201,
+            "unionPixels": 3406
+          },
+          {
+            "a": "windward-fan-board",
+            "b": "fixed-wind-screen",
+            "differentPixels": 2382,
+            "unionPixels": 5064
+          },
+          {
+            "a": "leeward-stone-board",
+            "b": "low-rope-return-lamp",
+            "differentPixels": 2591,
+            "unionPixels": 3153
+          },
+          {
+            "a": "leeward-stone-board",
+            "b": "fixed-wind-screen",
+            "differentPixels": 2040,
+            "unionPixels": 4945
+          },
+          {
+            "a": "low-rope-return-lamp",
+            "b": "fixed-wind-screen",
+            "differentPixels": 4597,
+            "unionPixels": 4928
+          }
+        ]
+      }
+    ],
+    "fanTwinPostTransparentPixels": 718,
+    "screenOpaqueFacePixels": 4905
+  }
+}
