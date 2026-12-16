@@ -46,7 +46,7 @@ function assertPage(name, bytes) {
   }
 }
 
-export function verifyR2BrowserArtifacts(artifact) {
+export function verifyR2BrowserArtifacts(artifact, { includeLocalMount = false } = {}) {
   const files = new Map();
   for (const item of artifact) {
     if (!safeFile(item.fileName) || files.has(item.fileName) ||
@@ -64,10 +64,21 @@ export function verifyR2BrowserArtifacts(artifact) {
     || refs.some(ref => !ref.startsWith('./') || !files.has(ref.slice(2)))) {
     throw new Error('R2 HTML contains an unscoped or missing resource');
   }
-  const entry = JSON.parse(String(meta.source))?.['index.html']?.file;
+  const manifest = JSON.parse(String(meta.source));
+  const entry = manifest?.['index.html']?.file;
   if (typeof entry !== 'string' || !refs.includes('./' + entry) || files.get(entry)?.type !== 'chunk') {
     throw new Error('R2 HTML must reference its emitted module entry');
   }
+  const mount = manifest?.['local-mount.mjs'];
+  const mountEntry = mount?.file;
+  if (includeLocalMount) {
+    if (mount?.isEntry !== true || typeof mountEntry !== 'string' || mountEntry === entry ||
+        files.get(mountEntry)?.type !== 'chunk' || refs.includes('./' + mountEntry) ||
+        !Array.isArray(files.get(mountEntry).exports) ||
+        !files.get(mountEntry).exports.includes('mountR2BrowserLocalActor')) {
+      throw new Error('R2 requires a separate explicit mount export, not an HTML startup');
+    }
+  } else if (mount) throw new Error('The asset-only R2 package must not expose a mount entry');
   let pagesFound = 0;
   for (const name of Object.keys(pages)) {
     const matches = [...files.values()].filter(o => o.fileName.startsWith('assets/' + name + '-') && o.fileName.endsWith('.png'));
@@ -93,19 +104,40 @@ export function verifyR2BrowserArtifacts(artifact) {
       throw new Error('R2 package did not include its real art adapter: ' + required);
     }
   }
-  return { files: [...files.keys()].sort(), entry, pages: pagesFound };
+  if (includeLocalMount) {
+    const seen = new Set(), mountedModules = new Set();
+    function inspect(file) {
+      if (seen.has(file)) return;
+      seen.add(file);
+      const item = files.get(file);
+      if (item?.type !== 'chunk') return;
+      for (const id of Object.keys(item.modules)) mountedModules.add(normal(id));
+      for (const dependency of [...item.imports, ...item.dynamicImports]) inspect(dependency);
+    }
+    inspect(mountEntry);
+    for (const required of [
+      'client/src/net/r2_dawn_creek_local_controls.ts',
+      'client/src/three/r2_dawn_creek_local_actor.ts',
+    ]) if (!mountedModules.has(normal(join(repo, required)))) throw new Error('R2 mount closure missing existing local actor/controls');
+  }
+  return { files: [...files.keys()].sort(), entry, pages: pagesFound, ...(includeLocalMount ? { mountEntry } : {}) };
 }
 
-export async function buildR2BrowserCandidate() {
+export async function buildR2BrowserCandidate({ includeLocalMount = false } = {}) {
   for (const name of Object.keys(pages)) assertPage(name, await readFile(join(atlas, name + '.png')));
   if (sha(await readFile(join(atlas, 'rects.json'))) !== manifestSha) throw new Error('R2 atlas manifest differs from reviewed source');
   const result = await build({ root, configFile: false, envDir: false, publicDir: false,
     base: './', cacheDir: join(tmpdir(), 'r2-candidate-vite-' + process.pid), logLevel: 'silent',
     plugins: [r2BrowserModuleGuard()],
     build: { target: 'es2022', assetsInlineLimit: 0, sourcemap: false,
-      write: false, emptyOutDir: false, manifest: true } });
+      write: false, emptyOutDir: false, manifest: true,
+      ...(includeLocalMount ? { rollupOptions: {
+        input: { index: join(root, 'index.html'), 'local-mount': join(root, 'local-mount.mjs') },
+        preserveEntrySignatures: 'strict',
+      } } : {}),
+    } });
   const output = (Array.isArray(result) ? result : [result]).flatMap(r => r.output ?? []);
-  return { output, evidence: verifyR2BrowserArtifacts(output) };
+  return { output, evidence: verifyR2BrowserArtifacts(output, { includeLocalMount }) };
 }
 
 async function newExternalDestination(input) {
@@ -124,12 +156,14 @@ async function newExternalDestination(input) {
 }
 
 async function run(args) {
+  const includeLocalMount = args.at(-1) === '--with-local-mount';
+  if (includeLocalMount) args = args.slice(0, -1);
   if (!(args.length === 1 && args[0] === '--check')
     && !(args.length === 2 && args[0] === '--out-dir')) {
-    throw new Error('Usage: node scripts/build-r2-browser-candidate.mjs --check OR --out-dir ABSOLUTE_NEW_DIRECTORY');
+    throw new Error('Usage: node scripts/build-r2-browser-candidate.mjs --check OR --out-dir ABSOLUTE_NEW_DIRECTORY; optional suffix --with-local-mount');
   }
   const folder = args.length === 2 ? await newExternalDestination(args[1]) : null;
-  const { output, evidence } = await buildR2BrowserCandidate();
+  const { output, evidence } = await buildR2BrowserCandidate({ includeLocalMount });
   if (folder) {
     await mkdir(folder, { mode: 0o700 }); // Never empty, clean, or reuse a previous destination.
     for (const file of output) {
