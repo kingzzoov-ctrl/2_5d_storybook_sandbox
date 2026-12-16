@@ -1,14 +1,19 @@
 import { types } from 'node:util';
-import { createDawnCreekPassage, type DawnCreekPassageOptions } from './r2_dawn_creek_passage.ts';
+import {
+  createDawnCreekJournalPassage, createDawnCreekPassage,
+  type DawnCreekJournalPassageOptions, type DawnCreekPassageOptions,
+} from './r2_dawn_creek_passage.ts';
 import type { R2CreekBayCourierBacking } from './r2_creek_bay_courier.ts';
 
 const MODE = 'in-process-dawn-creek-controls@1';
+const STORY_MODE = 'in-process-dawn-creek-journal-controls@1';
 const ACTIONS = [
   'bucket', 'choose-workshop', 'choose-postal', 'take-shift', 'set-stop', 'press',
   'finish-shift', 'return-shift', 'lamp', 'sign', 'accept-courier', 'collect', 'check', 'receive',
   'cancel-trip', 'prepare-crossing', 'cross', 'cancel-crossing',
 ] as const;
-type Action = typeof ACTIONS[number];
+const STORY_ACTIONS = ['record-courier-work', 'witness-minimum'] as const;
+type Action = typeof ACTIONS[number] | typeof STORY_ACTIONS[number];
 type Command = Readonly<{ seq: number; visit: number }> &
   (Readonly<{ op: 'move'; x: number; y: number }> | Readonly<{ op: Action }>);
 const denial = <R extends string>(reason: R) => Object.freeze({ status: 'denied' as const, reason });
@@ -16,7 +21,7 @@ const bodyStatus = (status: string) => ({ status });
 const coord = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1;
 const nat = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
-function commandOf(input: unknown): Command | null {
+function commandOf(input: unknown, story: boolean): Command | null {
   // Even apparently passive reflection can call arbitrary Proxy traps. Do
   // not let parsing execute caller code inside the connection's sequence gate.
   if (typeof input !== 'object' || input === null || types.isProxy(input) ||
@@ -33,7 +38,8 @@ function commandOf(input: unknown): Command | null {
     if (keys.length !== 5 || !coord(x) || !coord(y)) return null;
     return { seq, visit, op, x, y };
   }
-  return keys.length === 3 && typeof op === 'string' && (ACTIONS as readonly string[]).includes(op)
+  return keys.length === 3 && typeof op === 'string' &&
+      ((ACTIONS as readonly string[]).includes(op) || (story && (STORY_ACTIONS as readonly string[]).includes(op)))
     ? { seq, visit, op: op as Action } : null;
 }
 
@@ -46,10 +52,58 @@ export function installDawnCreekLocalSessions(
   mode: typeof MODE, options: DawnCreekPassageOptions, connection: R2CreekBayCourierBacking['connection'],
 ) {
   if (mode !== MODE) throw new Error('Explicit Dawn/Creek controls installer required');
-  const actors = createDawnCreekPassage(options, connection);
-  type Port = ReturnType<typeof actors[number]['current']>;
+  return bindLocalSessions(createDawnCreekPassage(options, connection), false);
+}
+
+type StoryOperators = Parameters<Parameters<typeof createDawnCreekJournalPassage>[3]>[0];
+type StoryOperatorPort = StoryOperators[number]['port'];
+const inactiveOperator = denial('operator-session-inactive');
+type SessionOperator = Readonly<{ actorId: string; port: {
+  readonly [K in keyof StoryOperatorPort]: (...extra: never[]) =>
+    ReturnType<StoryOperatorPort[K]> | typeof inactiveOperator;
+} }>;
+type Member = ReturnType<typeof createDawnCreekPassage>[number] |
+  ReturnType<typeof createDawnCreekJournalPassage>['seats'][number];
+
+/** Explicit trusted local chapter assembly, not network authentication.
+ * Ordinary grants only control their own positioned seat. Live water
+ * operation is never a command or a grant field; its separate trusted
+ * callback holds the designated actor's native authority only while that
+ * actor's own session is open. Neither path exposes the chapter archive.
+ */
+export function installDawnCreekJournalLocalSessions(
+  mode: typeof STORY_MODE, options: DawnCreekJournalPassageOptions,
+  memory: R2CreekBayCourierBacking['connection'], archive: R2CreekBayCourierBacking['connection'],
+  installOperators: (operators: readonly SessionOperator[]) => void,
+) {
+  if (mode !== STORY_MODE || typeof installOperators !== 'function') {
+    throw new Error('Explicit Dawn/Creek journal controls installer required');
+  }
+  const active = new Set<string>();
+  const captured: { operators?: StoryOperators } = {};
+  const game = createDawnCreekJournalPassage(options, memory, archive, operators => {
+    captured.operators = operators;
+  });
+  if (!captured.operators) throw new Error('Missing trusted Dawn/Creek journal operators');
+  const operators = Object.freeze(captured.operators.map(({ actorId, port }): SessionOperator => {
+    const use = (action: keyof typeof port) => (...extra: never[]) =>
+      active.has(actorId) ? port[action](...extra) : inactiveOperator;
+    return Object.freeze({ actorId, port: Object.freeze({
+      begin: use('begin'), step: use('step'), openTail: use('openTail'), installMinimum: use('installMinimum'),
+    }) });
+  }));
+  const grants = bindLocalSessions(game.seats, true, (actorId, opened) => {
+    if (opened) active.add(actorId);
+    else active.delete(actorId);
+  });
+  installOperators(operators);
+  return grants;
+}
+
+function bindLocalSessions(actors: readonly Member[], story: boolean, activation?: (actorId: string, opened: boolean) => void) {
+  type Port = ReturnType<Member['current']>;
   type Ticket = Extract<ReturnType<Port['prepare']>, { status: 'ready' }>;
-  function bind(member: typeof actors[number]) {
+  function bind(member: Member) {
     let opened = false;
     return Object.freeze({ actorId: member.actorId, open() {
       if (opened) return denial('grant-used');
@@ -116,12 +170,14 @@ export function installDawnCreekLocalSessions(
           case 'check': return port.check();
           case 'receive': return port.receive();
           case 'cancel-trip': return port.cancelTrip();
+          case 'record-courier-work': return story && 'recordWork' in port ? port.recordWork() : denial('wrong-area');
+          case 'witness-minimum': return story && 'witness' in port ? port.witness() : denial('wrong-area');
           default: return denial('wrong-area');
         }
       }
       function send(input: unknown) {
         if (closed) return denial('closed');
-        const cmd = commandOf(input);
+        const cmd = commandOf(input, story);
         if (!cmd) return denial('invalid-command');
         const key = JSON.stringify(cmd);
         // Exact retransmission of only the last processed command. Replaying a
@@ -134,7 +190,7 @@ export function installDawnCreekLocalSessions(
         if (cmd.visit !== visit) return denial('stale-visit');
         const out = run(cmd);
         // Drop underlying scope, actor id, scene/seat/ticket, route rows and
-        // SQLite receipt payload (the reported success is from #750/742).
+        // SQLite receipt payload (the result is from the actual current seat).
         const result: Result = Object.freeze(out.reason === undefined
           ? { status: out.status } : { status: out.status, reason: out.reason });
         ack = cmd.seq;
@@ -143,11 +199,13 @@ export function installDawnCreekLocalSessions(
       }
       const session = Object.freeze({ read: snapshot, send, close() {
         if (closed) return;
+        activation?.(member.actorId, false);
         ticket?.cancel();
         ticket = null;
         closed = true;
         last = null;
       } });
+      activation?.(member.actorId, true);
       return Object.freeze({ status: 'connected' as const, session });
     } });
   }
