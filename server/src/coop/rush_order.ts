@@ -807,7 +807,7 @@ export function reclaimWood(b: BeaverRuntime, stock: Record<number, number>): nu
  *   PAT    拍下地基
  */
 export const RELAY_STAGES = ['CHOP', 'THROW_A', 'CATCH', 'CUT', 'THROW_B', 'PAT'] as const;
-export type RelayStage = (typeof RELAY_STAGES)[keyof typeof RELAY_STAGES];
+export type RelayStage = (typeof RELAY_STAGES)[number];
 
 /** 每一环的时限(秒),超时即链中断。 */
 export const RELAY_STAGE_TIMEOUT_SEC: Readonly<Record<RelayStage, number>> = {
