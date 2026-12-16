@@ -3,7 +3,7 @@ import {
   WIND_CLOUD_SURVEY, createWindCloudPassage, type WindCloudPassageOptions,
 } from '../server/src/sim/r2_wind_cloud_passage.ts';
 import {
-  CLOUD_DOCK_CONTENT, CLOUD_DOCK_MAP, CLOUD_DOCK_NODES as cloud, CLOUD_DOCK_ROADS as cloudRoad,
+  CLOUD_DOCK_CONTENT, CLOUD_DOCK_MAP, CLOUD_DOCK_NODES as cloud, CLOUD_DOCK_ROADS as cloudRoad, CLOUD_DOCK_SITES,
   buildCloudCableIslesScene,
 } from '../server/src/world/chapters/cloud_cable_isles_scene.ts';
 import {
@@ -229,5 +229,53 @@ test('FND792-4 explicit private install only, no old map, untrusted controls or 
   cross(v, 'cloud');
   bothDocks(local.current());
   eq(local.current().fileSurvey().status, 'private-access-survey');
+});
+test('FND801-1 real sheltered return lamp allows stepping off, without conferring contact or passage; the structural screen still blocks', () => {
+  const [a] = make(), w = a.current(); up(w);
+  walk(w, ...path.shelter.slice(1)); cross(w, 'cloud');
+  const c = a.current(); walk(c, ...cloudRoad.windEntry);
+  let screenBlocked = false;
+  for (let i = 0; i < 5; i++) screenBlocked ||= c.move(0, -.25).status === 'denied';
+  ok(screenBlocked && position(c).y >= 14);
+  const [x, y] = CLOUD_DOCK_SITES.returnBay.at;
+  walk(c, ...cloudRoad.shelteredWalk.slice(0, 3), [x, y - 1]);
+  eq(c.move(0, .25).status, 'moved');
+  eq(c.move(0, .25).status, 'moved');
+  eq(position(c), { x: x+.5, y, z: 0 }); // real #522 tile; previously the next step denied and trapped
+  eq(c.readCloudMark('returnBay'), denied('out-of-reach'));
+  eq(c.prepareCrossing(), denied('out-of-reach'));
+  eq(c.move(0, -.25).status, 'moved');
+  walk(c, [x, y-1], cloud.returnBay);
+  eq(c.readCloudMark('returnBay').status, 'mark-read');
+  walk(c, ...reverse(cloudRoad.shelteredWalk.slice(0, 3)).slice(1), ...reverse(cloudRoad.windEntry).slice(1));
+  cross(c, 'wind');
+  const back = a.current();
+  eq(position(back), { x: 70.5, y: 13.5, z: 0 });
+  walk(back, ...reverse(path.shelter).slice(1));
+  eq(a.journal().page, null);
+});
+
+test('FND801-2 actual Wind lever pads permit retreat, not remote work or an unchecked shortcut', () => {
+  const [a] = make(), v = a.current(); up(v);
+  eq(v.volunteerAtUpper().status, 'on-grate-duty');
+  for (const side of ['west', 'east'] as const) {
+    if (side === 'east')
+      walk(v, ...path.shelter.slice(1), [68, 13], [68, 20]);
+    const fixture = sites[side], [x, y] = fixture.at;
+    walk(v, fixture.anchor);
+    eq(v.move(0, .25).status, 'moved');
+    eq(v.move(0, .25).status, 'moved');
+    eq(position(v), { x: x+.5, y, z: 0 });
+    eq(v.checkAnchor(side), denied('out-of-reach'));
+    eq(v.move(0, -.25).status, 'moved');
+    walk(v, fixture.anchor);
+    if (side === 'west') {
+      eq(v.checkAnchor('west').status, 'anchor-checked');
+      eq(v.liftGrate('west'), denied('missing-local-checks'));
+    }
+  }
+  const view = v.view();
+  ok(view.status === 'present' && view.grateOpen === false);
+  eq(a.journal().walkedCourse, false);
 });
 report('WS-FND-792');

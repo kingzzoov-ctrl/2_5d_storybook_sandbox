@@ -1,4 +1,5 @@
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
+import { canEnter } from '../../../shared/world/passable.ts';
 import {
   CLOUD_DOCK_CONTENT, CLOUD_DOCK_MAP, CLOUD_DOCK_MARKS, CLOUD_DOCK_NODES, CLOUD_DOCK_SITES,
   buildCloudCableIslesScene,
@@ -87,12 +88,22 @@ export function createWindCloudPassage(o: WindCloudPassageOptions) {
   const inside = (land: Land, x: number, y: number) =>
     x >= 0 && y >= 0 && x < scenes[land].width && y < scenes[land].height;
 
-  function dry(land: Land, b: Position | null): b is Position {
+  const movementFixtures = {
+    wind: [WIND_CLOUD_SITES.west, WIND_CLOUD_SITES.east],
+    cloud: [CLOUD_DOCK_SITES.returnBay],
+  } as const;
+  function dry(land: Land, b: Position | null, movement = false): b is Position {
     if (!b || b.z !== 0 || !Number.isFinite(b.x) || !Number.isFinite(b.y)) return false;
     const x = Math.floor(b.x), y = Math.floor(b.y);
     if (!inside(land, x, y)) return false;
-    const t = worlds[land].grid.fieldsAt(x, y);
-    return t.elev === Elevation.GROUND && t.base === BaseFluid.GRASS && t.floor === 2 && t.obj === 0;
+    const world = worlds[land], t = world.grid.fieldsAt(x, y);
+    if (t.elev !== Elevation.GROUND || t.base !== BaseFluid.GRASS || t.floor !== 2 ||
+      world.fluid.amountAt(x, y) !== 0) return false;
+    // The engine permits feet on these exact dry fixtures. Let a player step
+    // off without turning furniture into a contact, crossing or proof apron.
+    return t.obj === 0 || (movement &&
+      movementFixtures[land].some(f => f.at[0] === x && f.at[1] === y && f.obj === t.obj) &&
+      canEnter(null, t, b.z));
   }
   const at = (land: Land, b: Position | null, [x, y]: Cell) =>
     dry(land, b) && Math.hypot(b.x - x - .5, b.y - y - .5) <= .2;
@@ -147,7 +158,7 @@ export function createWindCloudPassage(o: WindCloudPassageOptions) {
           const step = Math.hypot(dx, dy);
           if (step <= 0 || step > .25) return denied('invalid-step');
           const b = body(land);
-          if (!dry(land, b)) return denied('no-dry-footing');
+          if (!dry(land, b, true)) return denied('no-dry-footing');
           const tx = b.x + dx, ty = b.y + dy;
           if (!inside(land, Math.floor(tx), Math.floor(ty))) return denied('outside-authoring');
           const moved = worlds[land].applyPlayerMove(actor, tx, ty);
