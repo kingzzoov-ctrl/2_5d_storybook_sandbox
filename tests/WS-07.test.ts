@@ -1,7 +1,7 @@
 /**
  * WS-07 测试(SQLite 存档 · 20Hz 差量协议 · 房间生命周期)。
  *
- * 硬约束:本文件只 import `node:*` 与 `shared/**` 与本 WS 的零依赖实现。
+ * 硬约束:只依赖 Node、共享契约和受测实现；真实客户端握手仅使用注入的假 socket。
  *
  * ⚠️ **唯一例外(FND-142)**:`server/src/net/schema.colyseus.ts` 是**被 import 真跑**的
  *    —— H11/H12 原本「抽源码体 + `includes`」,于是「只打印不抛错」「对账漏一个类」
@@ -15,7 +15,7 @@
  */
 
 import { carryItemCapacity, ITEMS_PER_CARRY_SLOT } from '../server/src/combat/progression.ts';
-import { test, ok, eq, near, includes, inRange, report } from '../shared/testing/harness.ts';
+import { test, ok as harnessOk, eq, near, includes, inRange, report } from '../shared/testing/harness.ts';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,11 @@ import { MAX_LEVEL } from '../shared/types/entities.ts';
    引用相等断言在文件末尾 —— 它是「只有一份实现」的机器判据。 */
 import * as SC from '../server/src/net/schema.ts';
 import * as SH from '../shared/types/wire.ts';
+import { createSession, decodeClientFrame, type WebSocketLike } from '../client/src/net/session.ts';
+
+function ok(cond: unknown, msg?: string): asserts cond {
+  harnessOk(cond, msg);
+}
 /* task-59:帧数算术的**外部标尺**(独立于接线路径)与双频常量。 */
 import { WorldSim, FAST_PER_SLOW, SIM_FAST_DT } from '../server/src/sim/world_sim.ts';
 /* ★ FND-142:装配层的对账 / 自检**真 import**(见文件头「唯一例外」)。 */
@@ -584,6 +589,7 @@ test('A14 saveChunk/loadChunk:落库后 1024 字节逐字节一致,version 自�
 
   saveChunk(db, 'r1', 3, -2, blob, 3000);
   rec = loadChunk(db, 'r1', 3, -2);
+  ok(rec !== undefined);
   eq(rec.version, 2, '再写 version+1');
   eq(db.count('room_chunks'), 1, '同坐标不应产生第二行');
 
@@ -2680,7 +2686,7 @@ test('F13 权限矩阵表结构完整:4 角色 × 9 权限位 × **全动作覆�
   /* 越权语义:GUEST 只有 baseline。 */
   eq(can(RoomRole.GUEST, RoomAction.ATTACK), true);
   eq(can(RoomRole.GUEST, RoomAction.PLACE_BLOCK), false);
-  eq(can(RoomRole.UNKNOWN_ROLE ?? 'NOPE' as RoomRole, RoomAction.ATTACK), false, '未知角色一律拒');
+  eq(Reflect.apply(can, undefined, ['NOPE', RoomAction.ATTACK]), false, '未知角色一律拒');
 });
 
 test('F14 越权操作无副作用:kick 被拒后目标仍在房间', () => {
@@ -3246,7 +3252,7 @@ const EXPECTED_COLYSEUS_TYPE: Readonly<Record<string, string>> = {
 };
 
 /** 4 个实体类 ↔ 4 张字段表的配对。 */
-const PARITY_PAIRS: readonly [string, string, () => readonly { key: string; type: string }[]][] = [
+const PARITY_PAIRS: readonly [string, string, () => readonly SH.FieldSpec[]][] = [
   ['PlayerSchema', 'PlayerSchema', () => FIELD_TABLE],
   ['WildlifeSchema', 'WildlifeSchema', () => WILDLIFE_FIELD_TABLE],
   ['BossSchema', 'BossSchema', () => BOSS_FIELD_TABLE],
@@ -3753,7 +3759,7 @@ test('WR-14 U2-b 【首要】非数字声明不得让 TELEPORT 检查失效', ()
    * 修完之前它们就已是绿的 —— 钉在这里防止修法把安全输入误伤成放行。 */
   for (const safe of [null, [], true, undefined]) {
     const st = createAcState('safe', 0, 0, 0);
-    eq(checkMove(st, { tick: 1, x: 200, y: 0, z: 0, speedMul: safe as number }).allowed, false,
+    eq(Reflect.apply(checkMove, undefined, [st, { tick: 1, x: 200, y: 0, z: 0, speedMul: safe }]).allowed, false,
       `安全输入 ${String(safe)} 应仍被拒(不得因修 NaN 而放行)`);
   }
 });
@@ -4057,10 +4063,37 @@ test('task-37 判定5:`handshake.ts` 是**真欠账**,但接线被 3 个前提�
   const strictNull = exactSameRejectsNull();
   ok(strictNull, 'STRICT + 无指纹 ⇒ 拒绝进场(故无条件接线会让所有客户端进不来)');
 
-  /* 前提3:客户端没有网络层,发不出声明。 */
-  const mainSrc = readFileSync(join(ROOT_DIR, 'client', 'src', 'main.ts'), 'utf8');
-  ok(!/WebSocket|colyseus|fetch\(/.test(mainSrc),
-    'client/src/main.ts 无任何网络能力 —— 无法发送 contentClaim');
+  /* 前提3:现在有传输，但实际发出的 hello 仍不带有效内容指纹。只用假 socket。 */
+  const frames: Uint8Array[] = [];
+  const openListeners: (() => void)[] = [];
+  const socket: WebSocketLike = {
+    binaryType: 'blob',
+    readyState: 1,
+    send(frame) { frames.push(frame); },
+    close() {},
+    addEventListener(type, listener) {
+      if (type === 'open') openListeners.push(() => Reflect.apply(listener, undefined, [{}]));
+    },
+  };
+  const session = createSession({
+    url: 'ws://ws07-invalid.invalid/', makeSocket: () => socket,
+    connectTimeoutMs: 0, handshakeTimeoutMs: 0,
+    events: { onFrame() {} },
+  });
+  try {
+    eq(frames.length, 0, '连接前不发握手');
+    for (const onOpen of openListeners) onOpen();
+    eq(frames.length, 1, '连接后发出一帧握手');
+    const sent = decodeClientFrame(frames[0]);
+    ok(sent?.kind === 'text', '首帧是文本握手');
+    const hello: unknown = JSON.parse(new TextDecoder().decode(sent.payload));
+    ok(typeof hello === 'object' && hello !== null && 't' in hello && 'contentClaim' in hello,
+      'hello 必须显式携带 contentClaim 字段');
+    eq(hello.t, 'hello');
+    eq(hello.contentClaim, null, '传输已接通，但尚不能提交内容指纹');
+  } finally {
+    session.close();
+  }
 });
 
 /** 复刻 handshake 的 STRICT-无指纹分支(纯函数,避免 import 其模块带来的耦合)。 */
@@ -4154,14 +4187,24 @@ test('task-40 判定:prediction 是**客户端**模块,已搬到 client/src/net/
    *    D-08 裁决要**预测链真的接进输入**(虚拟摇杆与 WASD 都走它)⇒ 可达是**要的**,
    *    旧断言(`!mainSrc.includes('prediction')`)与裁决相反,已按裁决改写。
    *    现判据:1 经 `predictor.ts` 用到预测链;2 仍**不直接**依赖 `prediction.ts`
-   *    (实现细节留在 predictor 门面后,main 不认具体实现);3 main 自身无网络原语(下一条)。 */
+   *    (实现细节留在 predictor 门面后,main 不认具体实现);3 main 只装配会话，由 session 持有原始传输。 */
   const mainSrc = readFileSync(join(ROOT_DIR, 'client', 'src', 'main.ts'), 'utf8');
   ok(mainSrc.includes("./net/predictor.ts"),
     'client/src/main.ts 经 predictor.ts 用到预测链(D-08:可达是**要的**)');
   ok(!mainSrc.includes('./net/prediction.ts'),
     'main.ts 仍不直接依赖 prediction.ts —— 门面在 predictor.ts,实现可换');
-  ok(!/WebSocket|colyseus|fetch\(/.test(mainSrc),
-    '客户端仍无网络层 ⇒ 它等的是「客户端网络层」,不是「服务端接线」');
+  const stripComments = (src: string): string => src
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+  const mainCode = stripComments(mainSrc);
+  const sessionCode = stripComments(readFileSync(join(ROOT_DIR, 'client', 'src', 'net', 'session.ts'), 'utf8'));
+  ok(/^import\s*\{[^}]*\bcreateSession\b[^}]*\}\s*from\s*['"]\.\/net\/session\.ts['"]/m.test(mainCode)
+    && /^\s*session\s*=\s*createSession\(/m.test(mainCode),
+  'main 导入会话门面并实际装配');
+  ok(/^\s*\?\?\s*\(\(u: string\)\s*=>\s*new WebSocket\(u\)/m.test(sessionCode),
+    '浏览器 WebSocket 的默认构造由 session 持有');
+  ok(!/\b(?:new\s+(?:WebSocket|EventSource|XMLHttpRequest)\s*\(|fetch\s*\()/.test(mainCode),
+    'main 不绕过会话门面直接构造传输或发起 fetch');
 });
 
 /* 注:「旧路径必须从两套清单消失」**不在本套件断言** —— 理由有二:
@@ -5782,7 +5825,7 @@ test('PROJ-5 W5:总量 = 明细的**纯重算**,不是累加', () => {
   /* 非数组 ⇒ 0,而**不是** NaN/undefined。 */
   eq(projectInventoryTotal(null), 0, 'null ⇒ 0(不是 NaN)');
   eq(projectInventoryTotal([]), 0, '空明细 ⇒ 0');
-  eq(projectInventoryTotal('nope'), 0, '非数组 ⇒ 0');
+  eq(Reflect.apply(projectInventoryTotal, undefined, ['nope']), 0, '非数组 ⇒ 0');
   /* 单项坏值不污染整串。 */
   eq(projectInventoryTotal([{ quantity: Number.NaN }, { quantity: 5 }]), 5,
     '一项 NaN 不把合计毁成 NaN');
