@@ -70,7 +70,12 @@ function rosterOf(source: readonly string[]) {
       !Array.from(source).every(validId) || new Set(source).size !== source.length) throw new Error('Wrong story journal roster');
   return Object.freeze([...source].sort());
 }
+const quarantined = new WeakSet<SqlConnection>();
+function requireUsable(conn: SqlConnection) {
+  if (quarantined.has(conn)) throw new Error('Quarantined story journal connection; use a fresh native reader');
+}
 function requireTarget(conn: SqlConnection, path: string) {
+  requireUsable(conn);
   if (typeof path !== 'string' || !isAbsolute(path) || path.includes('\0')) throw new Error('An exact disposable story file is required');
   const files = conn.all('PRAGMA database_list', []);
   const journal = conn.get('PRAGMA journal_mode', [])?.journal_mode;
@@ -83,15 +88,23 @@ function requireTarget(conn: SqlConnection, path: string) {
   }
 }
 const catalog = (conn: SqlConnection) => conn.all('SELECT type,name,tbl_name,sql FROM main.sqlite_schema ORDER BY name', []);
-function transaction<T>(conn: SqlConnection, work: () => T) {
-  conn.exec('BEGIN IMMEDIATE');
+function transaction<T>(conn: SqlConnection, work: () => T, write = true) {
+  requireUsable(conn);
+  // BEGIN must belong to us. A failed start is not permission to roll back
+  // somebody else's transaction or read their uncommitted state.
+  conn.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
   try {
     const result = work();
-    conn.exec('COMMIT');
+    conn.exec(write ? 'COMMIT' : 'END');
     return result;
   } catch (failure) {
     try { conn.exec('ROLLBACK'); }
-    catch (rollback) { throw new AggregateError([failure, rollback], 'Uncertain story journal; inspect same scope after reopen'); }
+    catch (rollback) {
+      // A lost successful COMMIT reply and a still-uncommitted local write
+      // can look alike to this handle. Neither may be published from it.
+      quarantined.add(conn);
+      throw new AggregateError([failure, rollback], 'Uncertain story journal; inspect same scope on a fresh native reader');
+    }
     throw failure;
   }
 }
@@ -142,8 +155,10 @@ function receipt(scope: Scope, actorId: string, step: Step) {
 function reader(conn: SqlConnection, path: string, scope: Scope, roster: readonly string[], actorId: string) {
   return () => {
     try {
-      verifyArchive(conn, path, scope, roster);
-      return { status: 'owned-milestones' as const, milestones: ownSteps(conn, scope, actorId).map(step => receipt(scope, actorId, step)) };
+      return transaction(conn, () => {
+        verifyArchive(conn, path, scope, roster);
+        return { status: 'owned-milestones' as const, milestones: ownSteps(conn, scope, actorId).map(step => receipt(scope, actorId, step)) };
+      }, false);
     } catch { return unavailable(); }
   };
 }
@@ -153,7 +168,11 @@ export function reopenR2CreekStoryJournal(conn: SqlConnection, options: R2CreekS
   if (!exact(options, ['mode', 'exactDisposablePath', 'scope', 'authorizedActors']) || options.mode !== 'read-creek-story-journal@1' ||
       !exact(options.scope, scopeFields)) throw new Error('Explicit read-only story journal options required');
   const { exactDisposablePath: path } = options, scope = scopeOf(options.scope), roster = rosterOf(options.authorizedActors);
+  // Preflight without SQL writes; then obtain a fresh read fence before
+  // handing out any capabilities. Caller owns a distinct native connection
+  // for recovery, not a new adapter over the same uncertain writer.
   verifyArchive(conn, path, scope, roster);
+  transaction(conn, () => verifyArchive(conn, path, scope, roster), false);
   return Object.freeze(roster.map(actorId => Object.freeze({ actorId, readOwn: reader(conn, path, scope, roster, actorId) })));
 }
 
@@ -263,8 +282,9 @@ export function startR2CreekStoryJournal(
         const saved = own?.courierStory.prepared && own.personal.preparedRoutes.includes(ROUTE)
           ? append({ stage: 'prepared-checkpoint', evidence: null }) : denied('STORY_FACT_UNAVAILABLE');
         if (saved.status === 'denied') {
-          // No durable confirmation and no consumed consignment. The actor
-          // can safely try the same checkout again at the real post office.
+          // No durable confirmation was returned. Release this provisional
+          // in-memory checkout. A quarantined archive remains unavailable;
+          // only a separate reader establishes what actually persisted.
           preview.cancelCourierTrip(seat, lodged.trip);
           return saved;
         }

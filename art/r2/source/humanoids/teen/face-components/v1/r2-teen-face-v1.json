@@ -1,0 +1,1345 @@
+{
+  "schema": "r2.teen-face-components.candidate@1",
+  "status": "offline-original-fit-candidate-only",
+  "source": {
+    "file": "teen-face-originals-v1.svg",
+    "sha256": "b9dcaeed9f4b2ea01d1cebe83ff56dd2c808baa29a52a8fcfe10fd0db2abfc33",
+    "exporter": "build-teen-face-art.mjs",
+    "engine": "Inkscape 1.4 (e7c3feb100, 2024-10-09)"
+  },
+  "rig": {
+    "key": "r2.teen.neutral.d4.v1",
+    "stage": "TEEN",
+    "sourceSize": {
+      "w": 128,
+      "h": 128
+    },
+    "footPx": {
+      "x": 64,
+      "y": 109
+    },
+    "cropOnActor": {
+      "x": 32,
+      "y": 16,
+      "w": 64,
+      "h": 64
+    },
+    "manifest": {
+      "file": "../../v1/r2-teen-neutral-v1.json",
+      "sha256": "f61b56055a1121bbdf58aa8f769039eb4c702d24aaf0798abdc9f37c1892e990"
+    },
+    "page": {
+      "file": "../../v1/r2-teen-neutral-alpha-v1.png",
+      "sha256": "d93ba7385f9aaef9864aaba35e7752c7edfe5ead06527c65f774291693eb0b25"
+    }
+  },
+  "art": {
+    "families": [
+      "arched",
+      "round"
+    ],
+    "visualRoles": [
+      "eyes",
+      "brows",
+      "nose",
+      "mouth"
+    ],
+    "optionalMouthStudies": [
+      "rest",
+      "smile"
+    ],
+    "order": [
+      "body",
+      "head",
+      "eyes",
+      "brows",
+      "nose",
+      "mouth",
+      "hair",
+      "coat"
+    ],
+    "directions": {
+      "S": "both-anatomical-sides",
+      "E": "R-only",
+      "N": "no-face-frames",
+      "W": "L-only"
+    },
+    "limits": "No skin or rig selection, no saved families, no gear or inheritance, no stage authority, no compatible live actor registry/loader."
+  },
+  "page": {
+    "file": "r2-teen-face-alpha-v1.png",
+    "size": {
+      "w": 512,
+      "h": 256
+    },
+    "format": "RGBA8888",
+    "bytes": 3660,
+    "baseDecodeBytes": 524288,
+    "sha256": "8aa2b185fbce21bd3804abe38765ce442f46842111076001d300dc0dd85a0ba0",
+    "minimumAlphaGuardPx": 10,
+    "unusedTransparentFrames": [
+      30,
+      31
+    ],
+    "samplerProposal": {
+      "mag": "nearest",
+      "min": "nearest",
+      "generateMipmaps": false,
+      "srgb": true,
+      "flipY": true,
+      "alpha": "straight"
+    }
+  },
+  "frames": [
+    {
+      "key": "r2.teenFace.v1.arched.S.eyes",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "S",
+      "mode": "eyes",
+      "slot": "eyes",
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-S-eyes",
+      "anatomySockets": [
+        {
+          "key": "face.eyes.R",
+          "x": 58.72,
+          "y": 37.08
+        },
+        {
+          "key": "face.eyes.L",
+          "x": 69.28,
+          "y": 37.08
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 24,
+        "y": 20,
+        "w": 16,
+        "h": 2,
+        "minimumRimPx": 20,
+        "nonzeroPixels": 20,
+        "visiblePixels": 18
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.arched.S.brows",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "S",
+      "mode": "brows",
+      "slot": "brows",
+      "frame": {
+        "x": 64,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-S-brows",
+      "anatomySockets": [
+        {
+          "key": "face.brows.R",
+          "x": 58.72,
+          "y": 33.8
+        },
+        {
+          "key": "face.brows.L",
+          "x": 69.28,
+          "y": 33.8
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 24,
+        "y": 16,
+        "w": 16,
+        "h": 3,
+        "minimumRimPx": 16,
+        "nonzeroPixels": 27,
+        "visiblePixels": 17
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.arched.S.nose",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "S",
+      "mode": "nose",
+      "slot": "nose",
+      "frame": {
+        "x": 128,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-S-nose",
+      "anatomySockets": [
+        {
+          "key": "face.nose",
+          "x": 64,
+          "y": 39.9
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 30,
+        "y": 23,
+        "w": 4,
+        "h": 2,
+        "minimumRimPx": 23,
+        "nonzeroPixels": 8,
+        "visiblePixels": 4
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.arched.S.mouth-rest",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "S",
+      "mode": "mouth-rest",
+      "slot": "mouth",
+      "frame": {
+        "x": 192,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-S-mouth-rest",
+      "anatomySockets": [
+        {
+          "key": "face.mouth",
+          "x": 64,
+          "y": 42.36
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 29,
+        "y": 25,
+        "w": 6,
+        "h": 3,
+        "minimumRimPx": 25,
+        "nonzeroPixels": 14,
+        "visiblePixels": 9
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.arched.S.mouth-smile",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "S",
+      "mode": "mouth-smile",
+      "slot": "mouth",
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-S-mouth-smile",
+      "anatomySockets": [
+        {
+          "key": "face.mouth",
+          "x": 64,
+          "y": 42.36
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 28,
+        "y": 25,
+        "w": 7,
+        "h": 3,
+        "minimumRimPx": 25,
+        "nonzeroPixels": 15,
+        "visiblePixels": 14
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.arched.E.eyes",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "E",
+      "mode": "eyes",
+      "slot": "eyes",
+      "frame": {
+        "x": 320,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-E-eyes",
+      "anatomySockets": [
+        {
+          "key": "face.eyes.R",
+          "x": 73.7,
+          "y": 37.1
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 39,
+        "y": 20,
+        "w": 5,
+        "h": 2,
+        "minimumRimPx": 20,
+        "nonzeroPixels": 10,
+        "visiblePixels": 9
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.arched.E.brows",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "E",
+      "mode": "brows",
+      "slot": "brows",
+      "frame": {
+        "x": 384,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-E-brows",
+      "anatomySockets": [
+        {
+          "key": "face.brows.R",
+          "x": 73.3,
+          "y": 33.6
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 38,
+        "y": 16,
+        "w": 6,
+        "h": 3,
+        "minimumRimPx": 16,
+        "nonzeroPixels": 14,
+        "visiblePixels": 9
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.arched.E.nose",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "E",
+      "mode": "nose",
+      "slot": "nose",
+      "frame": {
+        "x": 448,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-E-nose",
+      "anatomySockets": [
+        {
+          "key": "face.nose",
+          "x": 76.4,
+          "y": 40.1
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 43,
+        "y": 23,
+        "w": 3,
+        "h": 2,
+        "minimumRimPx": 18,
+        "nonzeroPixels": 6,
+        "visiblePixels": 5
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.arched.E.mouth-rest",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "E",
+      "mode": "mouth-rest",
+      "slot": "mouth",
+      "frame": {
+        "x": 0,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-E-mouth-rest",
+      "anatomySockets": [
+        {
+          "key": "face.mouth",
+          "x": 74.2,
+          "y": 44
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 40,
+        "y": 27,
+        "w": 4,
+        "h": 2,
+        "minimumRimPx": 20,
+        "nonzeroPixels": 8,
+        "visiblePixels": 8
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.arched.E.mouth-smile",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "E",
+      "mode": "mouth-smile",
+      "slot": "mouth",
+      "frame": {
+        "x": 64,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-E-mouth-smile",
+      "anatomySockets": [
+        {
+          "key": "face.mouth",
+          "x": 74.2,
+          "y": 44
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 39,
+        "y": 26,
+        "w": 6,
+        "h": 4,
+        "minimumRimPx": 19,
+        "nonzeroPixels": 14,
+        "visiblePixels": 11
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.arched.W.eyes",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "W",
+      "mode": "eyes",
+      "slot": "eyes",
+      "frame": {
+        "x": 128,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-W-eyes",
+      "anatomySockets": [
+        {
+          "key": "face.eyes.L",
+          "x": 54.3,
+          "y": 37.1
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 20,
+        "y": 20,
+        "w": 5,
+        "h": 2,
+        "minimumRimPx": 20,
+        "nonzeroPixels": 10,
+        "visiblePixels": 9
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.arched.W.brows",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "W",
+      "mode": "brows",
+      "slot": "brows",
+      "frame": {
+        "x": 192,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-W-brows",
+      "anatomySockets": [
+        {
+          "key": "face.brows.L",
+          "x": 54.7,
+          "y": 33.6
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 20,
+        "y": 16,
+        "w": 6,
+        "h": 3,
+        "minimumRimPx": 16,
+        "nonzeroPixels": 13,
+        "visiblePixels": 9
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.arched.W.nose",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "W",
+      "mode": "nose",
+      "slot": "nose",
+      "frame": {
+        "x": 256,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-W-nose",
+      "anatomySockets": [
+        {
+          "key": "face.nose",
+          "x": 51.599999999999994,
+          "y": 40.1
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 18,
+        "y": 23,
+        "w": 3,
+        "h": 2,
+        "minimumRimPx": 18,
+        "nonzeroPixels": 6,
+        "visiblePixels": 5
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.arched.W.mouth-rest",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "W",
+      "mode": "mouth-rest",
+      "slot": "mouth",
+      "frame": {
+        "x": 320,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-W-mouth-rest",
+      "anatomySockets": [
+        {
+          "key": "face.mouth",
+          "x": 53.8,
+          "y": 44
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 20,
+        "y": 27,
+        "w": 4,
+        "h": 2,
+        "minimumRimPx": 20,
+        "nonzeroPixels": 8,
+        "visiblePixels": 8
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.arched.W.mouth-smile",
+      "stage": "TEEN",
+      "family": "arched",
+      "direction": "W",
+      "mode": "mouth-smile",
+      "slot": "mouth",
+      "frame": {
+        "x": 384,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-arched-W-mouth-smile",
+      "anatomySockets": [
+        {
+          "key": "face.mouth",
+          "x": 53.8,
+          "y": 44
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 19,
+        "y": 27,
+        "w": 6,
+        "h": 3,
+        "minimumRimPx": 19,
+        "nonzeroPixels": 14,
+        "visiblePixels": 11
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.S.eyes",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "S",
+      "mode": "eyes",
+      "slot": "eyes",
+      "frame": {
+        "x": 448,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-S-eyes",
+      "anatomySockets": [
+        {
+          "key": "face.eyes.R",
+          "x": 58.72,
+          "y": 37.08
+        },
+        {
+          "key": "face.eyes.L",
+          "x": 69.28,
+          "y": 37.08
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 25,
+        "y": 19,
+        "w": 14,
+        "h": 4,
+        "minimumRimPx": 19,
+        "nonzeroPixels": 29,
+        "visiblePixels": 21
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.S.brows",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "S",
+      "mode": "brows",
+      "slot": "brows",
+      "frame": {
+        "x": 0,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-S-brows",
+      "anatomySockets": [
+        {
+          "key": "face.brows.R",
+          "x": 58.72,
+          "y": 33.8
+        },
+        {
+          "key": "face.brows.L",
+          "x": 69.28,
+          "y": 33.8
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 24,
+        "y": 16,
+        "w": 16,
+        "h": 3,
+        "minimumRimPx": 16,
+        "nonzeroPixels": 25,
+        "visiblePixels": 22
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.S.nose",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "S",
+      "mode": "nose",
+      "slot": "nose",
+      "frame": {
+        "x": 64,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-S-nose",
+      "anatomySockets": [
+        {
+          "key": "face.nose",
+          "x": 64,
+          "y": 39.9
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 30,
+        "y": 23,
+        "w": 4,
+        "h": 2,
+        "minimumRimPx": 23,
+        "nonzeroPixels": 8,
+        "visiblePixels": 7
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.S.mouth-rest",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "S",
+      "mode": "mouth-rest",
+      "slot": "mouth",
+      "frame": {
+        "x": 128,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-S-mouth-rest",
+      "anatomySockets": [
+        {
+          "key": "face.mouth",
+          "x": 64,
+          "y": 42.36
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 29,
+        "y": 25,
+        "w": 6,
+        "h": 3,
+        "minimumRimPx": 25,
+        "nonzeroPixels": 17,
+        "visiblePixels": 11
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.S.mouth-smile",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "S",
+      "mode": "mouth-smile",
+      "slot": "mouth",
+      "frame": {
+        "x": 192,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-S-mouth-smile",
+      "anatomySockets": [
+        {
+          "key": "face.mouth",
+          "x": 64,
+          "y": 42.36
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 29,
+        "y": 25,
+        "w": 6,
+        "h": 3,
+        "minimumRimPx": 25,
+        "nonzeroPixels": 12,
+        "visiblePixels": 10
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.E.eyes",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "E",
+      "mode": "eyes",
+      "slot": "eyes",
+      "frame": {
+        "x": 256,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-E-eyes",
+      "anatomySockets": [
+        {
+          "key": "face.eyes.R",
+          "x": 73.7,
+          "y": 37.1
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 40,
+        "y": 19,
+        "w": 4,
+        "h": 4,
+        "minimumRimPx": 19,
+        "nonzeroPixels": 14,
+        "visiblePixels": 11
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.E.brows",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "E",
+      "mode": "brows",
+      "slot": "brows",
+      "frame": {
+        "x": 320,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-E-brows",
+      "anatomySockets": [
+        {
+          "key": "face.brows.R",
+          "x": 73.3,
+          "y": 33.6
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 38,
+        "y": 17,
+        "w": 6,
+        "h": 2,
+        "minimumRimPx": 17,
+        "nonzeroPixels": 12,
+        "visiblePixels": 11
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.E.nose",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "E",
+      "mode": "nose",
+      "slot": "nose",
+      "frame": {
+        "x": 384,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-E-nose",
+      "anatomySockets": [
+        {
+          "key": "face.nose",
+          "x": 76.4,
+          "y": 40.1
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 42,
+        "y": 23,
+        "w": 4,
+        "h": 3,
+        "minimumRimPx": 18,
+        "nonzeroPixels": 8,
+        "visiblePixels": 5
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.E.mouth-rest",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "E",
+      "mode": "mouth-rest",
+      "slot": "mouth",
+      "frame": {
+        "x": 448,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-E-mouth-rest",
+      "anatomySockets": [
+        {
+          "key": "face.mouth",
+          "x": 74.2,
+          "y": 44
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 39,
+        "y": 27,
+        "w": 6,
+        "h": 2,
+        "minimumRimPx": 19,
+        "nonzeroPixels": 12,
+        "visiblePixels": 9
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.E.mouth-smile",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "E",
+      "mode": "mouth-smile",
+      "slot": "mouth",
+      "frame": {
+        "x": 0,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-E-mouth-smile",
+      "anatomySockets": [
+        {
+          "key": "face.mouth",
+          "x": 74.2,
+          "y": 44
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 39,
+        "y": 27,
+        "w": 6,
+        "h": 3,
+        "minimumRimPx": 19,
+        "nonzeroPixels": 10,
+        "visiblePixels": 7
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.W.eyes",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "W",
+      "mode": "eyes",
+      "slot": "eyes",
+      "frame": {
+        "x": 64,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-W-eyes",
+      "anatomySockets": [
+        {
+          "key": "face.eyes.L",
+          "x": 54.3,
+          "y": 37.1
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 20,
+        "y": 19,
+        "w": 4,
+        "h": 4,
+        "minimumRimPx": 19,
+        "nonzeroPixels": 14,
+        "visiblePixels": 12
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.W.brows",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "W",
+      "mode": "brows",
+      "slot": "brows",
+      "frame": {
+        "x": 128,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-W-brows",
+      "anatomySockets": [
+        {
+          "key": "face.brows.L",
+          "x": 54.7,
+          "y": 33.6
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 20,
+        "y": 16,
+        "w": 6,
+        "h": 3,
+        "minimumRimPx": 16,
+        "nonzeroPixels": 13,
+        "visiblePixels": 11
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.W.nose",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "W",
+      "mode": "nose",
+      "slot": "nose",
+      "frame": {
+        "x": 192,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-W-nose",
+      "anatomySockets": [
+        {
+          "key": "face.nose",
+          "x": 51.599999999999994,
+          "y": 40.1
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 18,
+        "y": 23,
+        "w": 4,
+        "h": 3,
+        "minimumRimPx": 18,
+        "nonzeroPixels": 8,
+        "visiblePixels": 5
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.W.mouth-rest",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "W",
+      "mode": "mouth-rest",
+      "slot": "mouth",
+      "frame": {
+        "x": 256,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-W-mouth-rest",
+      "anatomySockets": [
+        {
+          "key": "face.mouth",
+          "x": 53.8,
+          "y": 44
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 19,
+        "y": 27,
+        "w": 6,
+        "h": 2,
+        "minimumRimPx": 19,
+        "nonzeroPixels": 12,
+        "visiblePixels": 9
+      }
+    },
+    {
+      "key": "r2.teenFace.v1.round.W.mouth-smile",
+      "stage": "TEEN",
+      "family": "round",
+      "direction": "W",
+      "mode": "mouth-smile",
+      "slot": "mouth",
+      "frame": {
+        "x": 320,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "sourceGroup": "teen-round-W-mouth-smile",
+      "anatomySockets": [
+        {
+          "key": "face.mouth",
+          "x": 53.8,
+          "y": 44
+        }
+      ],
+      "cropOnActor": {
+        "x": 32,
+        "y": 16,
+        "w": 64,
+        "h": 64
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 19,
+        "y": 27,
+        "w": 6,
+        "h": 3,
+        "minimumRimPx": 19,
+        "nonzeroPixels": 10,
+        "visiblePixels": 6
+      }
+    }
+  ],
+  "offlineFit": {
+    "fitAlphaThreshold": 32,
+    "shapeThresholds": [
+      32,
+      96,
+      160
+    ],
+    "visibleInkSamples": 303,
+    "slotSwapsAndExpressions": [
+      {
+        "direction": "S",
+        "fullLookPixels": 85,
+        "slotDifferences": [
+          {
+            "part": "eyes",
+            "changedPixels": 33,
+            "differentShapeThresholdSamples": 22
+          },
+          {
+            "part": "brows",
+            "changedPixels": 26,
+            "differentShapeThresholdSamples": 11
+          },
+          {
+            "part": "nose",
+            "changedPixels": 8,
+            "differentShapeThresholdSamples": 6
+          },
+          {
+            "part": "mouth-rest",
+            "changedPixels": 18,
+            "differentShapeThresholdSamples": 6
+          }
+        ],
+        "smileOnly": [
+          {
+            "family": "arched",
+            "changedPixels": 15
+          },
+          {
+            "family": "round",
+            "changedPixels": 18
+          }
+        ]
+      },
+      {
+        "direction": "E",
+        "fullLookPixels": 52,
+        "slotDifferences": [
+          {
+            "part": "eyes",
+            "changedPixels": 16,
+            "differentShapeThresholdSamples": 9
+          },
+          {
+            "part": "brows",
+            "changedPixels": 15,
+            "differentShapeThresholdSamples": 7
+          },
+          {
+            "part": "nose",
+            "changedPixels": 9,
+            "differentShapeThresholdSamples": 7
+          },
+          {
+            "part": "mouth-rest",
+            "changedPixels": 12,
+            "differentShapeThresholdSamples": 4
+          }
+        ],
+        "smileOnly": [
+          {
+            "family": "arched",
+            "changedPixels": 14
+          },
+          {
+            "family": "round",
+            "changedPixels": 14
+          }
+        ]
+      },
+      {
+        "direction": "W",
+        "fullLookPixels": 52,
+        "slotDifferences": [
+          {
+            "part": "eyes",
+            "changedPixels": 16,
+            "differentShapeThresholdSamples": 9
+          },
+          {
+            "part": "brows",
+            "changedPixels": 15,
+            "differentShapeThresholdSamples": 7
+          },
+          {
+            "part": "nose",
+            "changedPixels": 9,
+            "differentShapeThresholdSamples": 7
+          },
+          {
+            "part": "mouth-rest",
+            "changedPixels": 12,
+            "differentShapeThresholdSamples": 10
+          }
+        ],
+        "smileOnly": [
+          {
+            "family": "arched",
+            "changedPixels": 14
+          },
+          {
+            "family": "round",
+            "changedPixels": 14
+          }
+        ]
+      }
+    ],
+    "backViewAddedPixels": 0
+  }
+}

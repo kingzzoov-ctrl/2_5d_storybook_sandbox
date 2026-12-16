@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="256" viewBox="0 0 512 256">
+<g id="teen-arched-S-eyes" transform="translate(-32 -16)">
+  <path d="M56.39 37.08 q1.26 -0.97 2.67 -0.99 q1.27 0.10 1.96 0.88 q-0.91 0.85 -2.28 0.89 q-1.56 -0.04 -2.35 -0.78 z" fill="#493431"/>
+  <ellipse cx="58.97" cy="36.68" rx="0.4" ry="0.29" fill="#f0d09d"/>
+  <path d="M66.95 37.08 q1.26 -0.97 2.67 -0.99 q1.27 0.10 1.96 0.88 q-0.91 0.85 -2.28 0.89 q-1.56 -0.04 -2.35 -0.78 z" fill="#493431"/>
+  <ellipse cx="69.03" cy="36.68" rx="0.4" ry="0.29" fill="#f0d09d"/>
+</g>
+<g id="teen-arched-S-brows" transform="translate(32 -16)">
+  <path d="M56.81 34.03 q1.87 -1.1 3.75 -0.04" fill="none" stroke="#694840" stroke-width="1.04" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M57.43 33.84 q0.69 -0.4 1.25 -0.31" fill="none" stroke="#a16b53" stroke-width="0.48" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M67.37 34.03 q1.56 -1.14 3.64 -0.1" fill="none" stroke="#694840" stroke-width="1.04" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M67.99 33.84 q0.69 -0.4 1.25 -0.31" fill="none" stroke="#a16b53" stroke-width="0.48" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="teen-arched-S-nose" transform="translate(96 -16)">
+  <path d="M63.41 39.72 q-0.44 0.77 1.33 0.52" fill="none" stroke="#a16b53" stroke-width="0.89" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="63.65" cy="39.6" rx="0.31" ry="0.26" fill="#f0d09d"/>
+</g>
+<g id="teen-arched-S-mouth-rest" transform="translate(160 -16)">
+  <path d="M62.09 42.33 q1.56 0.64 3.77 -0.08" fill="none" stroke="#925a51" stroke-width="1.11" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M63.41 43.02 l1.17 0.06" fill="none" stroke="#b47460" stroke-width="0.55" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="teen-arched-S-mouth-smile" transform="translate(224 -16)">
+  <path d="M61.55 41.9 q2.36 2.30 4.77 -0.15" fill="none" stroke="#925a51" stroke-width="1.22" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="64.55" cy="43.28" rx="0.66" ry="0.34" fill="#f0d09d"/>
+</g>
+<g id="teen-arched-E-eyes" transform="translate(288 -16)">
+  <path d="M71.37 37.1 q1.26 -0.97 2.67 -0.99 q1.27 0.10 1.96 0.88 q-0.91 0.85 -2.28 0.89 q-1.56 -0.04 -2.35 -0.78 z" fill="#493431"/>
+  <ellipse cx="73.93" cy="36.7" rx="0.4" ry="0.29" fill="#f0d09d"/>
+</g>
+<g id="teen-arched-E-brows" transform="translate(352 -16)">
+  <path d="M71.39 33.83 q1.87 -1.1 3.75 -0.04" fill="none" stroke="#694840" stroke-width="1.04" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M72.01 33.64 q0.69 -0.4 1.25 -0.31" fill="none" stroke="#a16b53" stroke-width="0.48" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="teen-arched-E-nose" transform="translate(416 -16)">
+  <path d="M75.74 39.65 q1.38 0.41 1.36 0.92" fill="none" stroke="#a16b53" stroke-width="0.88" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="75.86" cy="40.3" rx="0.36" ry="0.24" fill="#f0d09d"/>
+</g>
+<g id="teen-arched-E-mouth-rest" transform="translate(-32 48)">
+  <path d="M72.55 44.05 q1.27 0.24 2.78 -0.32" fill="none" stroke="#925a51" stroke-width="1.08" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M73.66 44.77 l0.91 -0.03" fill="none" stroke="#b47460" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="teen-arched-E-mouth-smile" transform="translate(32 48)">
+  <path d="M71.85 43.66 q1.94 1.95 3.71 -0.15" fill="none" stroke="#925a51" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="74.08" cy="44.92" rx="0.68" ry="0.32" fill="#f0d09d"/>
+</g>
+<g id="teen-arched-W-eyes" transform="translate(96 48)">
+  <path d="M51.97 37.1 q1.26 -0.97 2.67 -0.99 q1.27 0.10 1.96 0.88 q-0.91 0.85 -2.28 0.89 q-1.56 -0.04 -2.35 -0.78 z" fill="#493431"/>
+  <ellipse cx="54.07" cy="36.7" rx="0.4" ry="0.29" fill="#f0d09d"/>
+</g>
+<g id="teen-arched-W-brows" transform="translate(160 48)">
+  <path d="M52.79 33.83 q1.87 -1.1 3.75 -0.04" fill="none" stroke="#694840" stroke-width="1.04" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M53.41 33.64 q0.69 -0.4 1.25 -0.31" fill="none" stroke="#a16b53" stroke-width="0.48" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="teen-arched-W-nose" transform="translate(224 48)">
+  <path d="M52.26 39.65 q-1.38 0.41 -1.36 0.92" fill="none" stroke="#a16b53" stroke-width="0.88" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="52.14" cy="40.3" rx="0.36" ry="0.24" fill="#f0d09d"/>
+</g>
+<g id="teen-arched-W-mouth-rest" transform="translate(288 48)">
+  <path d="M52.71 44.05 q1.46 0.5 2.74 0.11" fill="none" stroke="#925a51" stroke-width="1.08" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M53.26 44.77 l0.91 -0.03" fill="none" stroke="#b47460" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="teen-arched-W-mouth-smile" transform="translate(352 48)">
+  <path d="M52.48 43.66 q1.64 2.14 3.69 0.11" fill="none" stroke="#925a51" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="53.92" cy="44.92" rx="0.68" ry="0.32" fill="#f0d09d"/>
+</g>
+<g id="teen-round-S-eyes" transform="translate(416 48)">
+  <ellipse cx="58.72" cy="37.12" rx="1.42" ry="1.33" fill="#493431"/>
+  <path d="M57.33 36.56 q1.58 -1.13 2.52 -0.38" fill="none" stroke="#493431" stroke-width="0.59" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="58.41" cy="36.65" rx="0.43" ry="0.35" fill="#f0d09d"/>
+  <ellipse cx="69.28" cy="37.12" rx="1.42" ry="1.33" fill="#493431"/>
+  <path d="M67.89 36.56 q1.58 -1.13 2.52 -0.38" fill="none" stroke="#493431" stroke-width="0.59" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="68.97" cy="36.65" rx="0.43" ry="0.35" fill="#f0d09d"/>
+</g>
+<g id="teen-round-S-brows" transform="translate(-32 112)">
+  <path d="M56.6 33.86 q1.44 -0.58 4.23 -0.15" fill="none" stroke="#694840" stroke-width="1.14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M58.35 33.62 l1.58 0.11" fill="none" stroke="#a16b53" stroke-width="0.48" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M67.16 33.86 q2.05 -0.27 4.16 0.03" fill="none" stroke="#694840" stroke-width="1.14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M68.91 33.62 l1.58 0.11" fill="none" stroke="#a16b53" stroke-width="0.48" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="teen-round-S-nose" transform="translate(32 112)">
+  <path d="M63.05 39.87 q0.98 0.92 1.97 0.04" fill="none" stroke="#a16b53" stroke-width="0.98" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="64.07" cy="39.44" rx="0.48" ry="0.31" fill="#f0d09d"/>
+</g>
+<g id="teen-round-S-mouth-rest" transform="translate(96 112)">
+  <path d="M61.86 42.52 q2.03 -0.50 4.25 0.03" fill="none" stroke="#925a51" stroke-width="1.14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M63.43 43.09 l1.51 0.02" fill="none" stroke="#b47460" stroke-width="0.52" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="teen-round-S-mouth-smile" transform="translate(160 112)">
+  <path d="M61.22 41.84 q2.82 1.67 5.62 0.02 q-1.62 2.27 -3.03 2.04 q-1.24 -0.20 -2.59 -2.06 z" fill="#925a51"/>
+  <path d="M62.67 42.75 q1.35 0.66 2.67 -0.08" fill="none" stroke="#b47460" stroke-width="0.59" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="63.76" cy="42.99" rx="0.68" ry="0.3" fill="#f0d09d"/>
+</g>
+<g id="teen-round-E-eyes" transform="translate(224 112)">
+  <ellipse cx="73.9" cy="37.14" rx="1.33" ry="1.33" fill="#493431"/>
+  <path d="M72.31 36.58 q1.58 -1.13 2.52 -0.38" fill="none" stroke="#493431" stroke-width="0.59" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="73.39" cy="36.67" rx="0.43" ry="0.35" fill="#f0d09d"/>
+</g>
+<g id="teen-round-E-brows" transform="translate(288 112)">
+  <path d="M71.18 33.76 q2.05 -0.27 4.16 0.03" fill="none" stroke="#694840" stroke-width="1.14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M72.93 33.42 l1.58 0.11" fill="none" stroke="#a16b53" stroke-width="0.48" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="teen-round-E-nose" transform="translate(352 112)">
+  <path d="M77.07 40.22 q-0.76 0.74 -1.69 0.51" fill="none" stroke="#a16b53" stroke-width="0.96" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="76.61" cy="39.74" rx="0.49" ry="0.34" fill="#f0d09d"/>
+</g>
+<g id="teen-round-E-mouth-rest" transform="translate(416 112)">
+  <path d="M72.25 43.96 q1.33 -0.17 3.31 0.19" fill="none" stroke="#925a51" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M73.45 44.75 l1.32 -0.07" fill="none" stroke="#b47460" stroke-width="0.48" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="teen-round-E-mouth-smile" transform="translate(-32 176)">
+  <path d="M71.69 43.49 q2.07 1.47 4.52 0.01 q-1.18 2.01 -2.15 1.82 q-1.17 -0.16 -2.37 -1.83 z" fill="#925a51"/>
+  <path d="M73.05 44.5 q1.06 0.41 2.18 -0.03" fill="none" stroke="#b47460" stroke-width="0.61" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="73.93" cy="44.5" rx="0.59" ry="0.28" fill="#f0d09d"/>
+</g>
+<g id="teen-round-W-eyes" transform="translate(32 176)">
+  <ellipse cx="54.1" cy="37.14" rx="1.33" ry="1.33" fill="#493431"/>
+  <path d="M52.91 36.58 q1.58 -1.13 2.52 -0.38" fill="none" stroke="#493431" stroke-width="0.59" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="54.61" cy="36.67" rx="0.43" ry="0.35" fill="#f0d09d"/>
+</g>
+<g id="teen-round-W-brows" transform="translate(96 176)">
+  <path d="M52.58 33.66 q2.05 -0.27 4.16 0.03" fill="none" stroke="#694840" stroke-width="1.14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M54.33 33.42 l1.58 0.11" fill="none" stroke="#a16b53" stroke-width="0.48" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="teen-round-W-nose" transform="translate(160 176)">
+  <path d="M50.93 40.22 q0.76 0.74 1.69 0.51" fill="none" stroke="#a16b53" stroke-width="0.96" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="51.39" cy="39.74" rx="0.49" ry="0.34" fill="#f0d09d"/>
+</g>
+<g id="teen-round-W-mouth-rest" transform="translate(224 176)">
+  <path d="M52.39 43.96 q1.71 -0.3 3.31 -0.15" fill="none" stroke="#925a51" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M53.05 44.75 l1.32 -0.07" fill="none" stroke="#b47460" stroke-width="0.48" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="teen-round-W-mouth-smile" transform="translate(288 176)">
+  <path d="M51.75 43.49 q2.07 1.47 4.52 0.01 q-1.18 2.01 -2.15 1.82 q-1.17 -0.16 -2.37 -1.83 z" fill="#925a51"/>
+  <path d="M52.65 44.5 q1.06 0.41 2.18 -0.03" fill="none" stroke="#b47460" stroke-width="0.61" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="54.07" cy="44.5" rx="0.59" ry="0.28" fill="#f0d09d"/>
+</g>
+</svg>
