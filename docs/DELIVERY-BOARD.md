@@ -1,6 +1,6 @@
 # 晨曦群岛交付板｜把主线从“有模块”推进到可发布
 
-**快照 [7d7c4eb](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/7d7c4ebf832e06a0a6e03d47f4a58795a1edb964)，GitHub 主线（2026-12-16）。** 本页只登记执行与签收，不替代[README 当前进度](../README.md)、[设计索引](GAME-DESIGN-INDEX.md)、[九地主线](DESIGN-R2-MAINLINE-SPINE.md)、[30 系统规格](DESIGN-SYSTEMS-AND-RELEASE.md)、[玩法愿景](GAME-VISION.md)、[历史盘点](PROJECT-READINESS.md)、[路线图](PROJECT-ROADMAP.md)。按能力记录，连通真实路径、素材入库或验收改变状态时才同步 README 与清单。每个里程碑贴准确 SHA 或 PR、复验命令／环境、结果与未覆盖项；并行工作由最后一列的负责角色继续交接。
+**快照 [dd6c9f0](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/dd6c9f05a5dc3f9a3f957b7084d8be0830df806f)，GitHub 主线（2026-12-16）。** 本页只登记执行与签收，不替代[README 当前进度](../README.md)、[设计索引](GAME-DESIGN-INDEX.md)、[九地主线](DESIGN-R2-MAINLINE-SPINE.md)、[30 系统规格](DESIGN-SYSTEMS-AND-RELEASE.md)、[玩法愿景](GAME-VISION.md)、[历史盘点](PROJECT-READINESS.md)、[路线图](PROJECT-ROADMAP.md)。按能力记录，连通真实路径、素材入库或验收改变状态时才同步 README 与清单。每个里程碑贴准确 SHA 或 PR、复验命令／环境、结果与未覆盖项；并行工作由最后一列的负责角色继续交接。
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
@@ -10,35 +10,37 @@
 
 ## 现在卡在哪条路
 
-**下一关：让章间动作、真实岗位和水务进入同一个受控 R2 房间。** [#34](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/34) 的晨曦镇↔溪湾往返已由 [#37](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/37) 的本地键盘和摇杆驱动；另一隔离入口把真实 D2 交件、内存两闸/水势及本人现场见证分别核验。仍没有手机发起的真实房间会话、现场 NPC 值班读源或可恢复的世界/作业/任务/库存联合提交。首章 Boss 不锁非战主线，发条城练习不替代正式终局凭据。
+**下一关：让章间动作、真实岗位和水务进入同一个受控 R2 房间。** [#40](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/40) 已让本人实走位置驱动隔离角色；[#43](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/43) 已能独立构建素材核验页，但尚无可信房间连接。[#42](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/42) 可重开读取本人已记录的里程碑，不恢复活动房间；D2 的共享水仍属独立内存态。认证手机会话、现场 NPC 值班读源和可恢复的世界/任务/库存联合提交仍缺。首章 Boss 不锁非战主线，发条城练习不替代正式终局凭据。
 
 | 已能出示的切片 / PR | 当前证据与边界 |
 | --- | --- |
 | v1 同源 WSS、横屏／HUD [#1](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1)，手机炼金回执 [#20](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/20) 与普通制作提示 [#22](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/22) | C/E：历史隔离 Chromium 同源连接和移动，加定向工程回归。没有 R2 目标手机、新人自然开局或公开 TLS 验收。 |
 | 九地作者稿 [#24](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/24)；地区切片 [#26](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/26) [#28](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/28) [#30](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/30) [#33](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/33) [#34](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/34) [#37](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/37) | I/E：九处皆有独立工程场景。夜窑槽为班表手册，潮盐海隘为现代灯塔演练，糖汐滩为干运演练，云缆为双码头演练，发条城为前庭样页分类。未获得历史原件、跨区货运、正式终局或九区全流程验收。 |
-| 首条章间往返 [#34](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/34)，本地控制 [#37](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/37)（[隔离口径](R2-750-DAWN-CREEK-PASSAGE.md)、[控制边界](R2-754-DAWN-CREEK-LOCAL-CONTROLS.md)） | I/E：实际走到晨曦镇和溪湾边界，本人席位的首班签章、接受与私有交件回执可再进重读。本地键盘/摇杆用合成输入验证，经同一席位仅一个有效控制口、过期输入无效。未接默认客户端、网络或手机体验，不签发公共水务与奖。 |
+| 首条章间往返 [#34](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/34)，控制 [#37](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/37) 与角色绑定 [#40](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/40)（[隔离口径](R2-750-DAWN-CREEK-PASSAGE.md)、[控制边界](R2-754-DAWN-CREEK-LOCAL-CONTROLS.md)、[角色边界](R2-757-DAWN-CREEK-LOCAL-ACTOR.md)） | I/E：本人首班签章、接受与私有交件回执可再进重读；合成键盘/摇杆输入驱动真实位置和朝向，绑定到对应区域的脱离场景 Three 对象。未接默认客户端、渲染、网络或手机体验，不发公共水务与奖。 |
 | 溪湾固定个人及队伍判据 [#12](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/12)，实流 [#17](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/17)、私人试闸 [#21](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/21) 和水证 [#23](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/23) | I/E：真实三路试流、桥和回程；私有水力证据绑定席位、场景和当前公共版本。试流未提交公共水位，固定任务及个人/队伍奖励仍是隔离合同。 |
 | 溪湾 D2 私账 [#25](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/25) [#29](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/29)、隔离共享水 [#33](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/33) 与本人见证 [#37](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/37) | I/E：同一席位实际发件/核验/接收才有可重读和检验回滚的私有 SQLite 收据。另一隔离入口安装实际两闸、水位与公共版本；同席还须现场读取恢复后的实流，才记录个人见证，晚到不能沿用他人凭据。公共水与个人见证是内存态，不发奖，不改普通库存，不等于永久公共供水。 |
+| 溪湾个人里程碑日志 [#42](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/42)、果园→糖汐配对供货 [#41](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/41) | I/E：独立 SQLite 日志只记录本人经过核验的里程碑，重开按序只读，重复不增记、故障回滚；不恢复活动房间、不持久化公水。另一路须同一席位磨制、核验并托管两批实料，干退可返、湿损不补，只有私人演练凭据，没有正式补给交接、跨图交通或普通库存发放。 |
 | NPC 接待 [#21](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/21)、模块化外观 [#25](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/25)、新生外观意图 [#27](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/27) | I/E：实际静态公牌可读；人物、岗位与牌用注入的同帧事实投影，没有运行中的 NPC 时钟或实体读源。外观有分阶段描述和重放规则，不执行出生、入库或渲染。 |
 | R2 图集与原稿 [#32](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/32) [#35](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/35)，隔离美术样台 [#38](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/38) | I/E：[两张真 PNG 和 24 个审核待机格](../assets/r2/actor-atlas-v1/rects.json)、草甸怪物/首领的可编辑原件、[45 个分层人物 SVG 和两张人形/路标概念原图](../art/r2/source/humanoids/v2/README.md)已入库。候选图集的真实 Three 对象可在脱离默认场景的 CPU 样台校验脚底锚点、近邻取样与资源释放；动态穿戴、少年、动作、缺图回退和 GPU/真机未签收。 |
+| 方形页解码 [#41](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/41)、独立五官原件 [#42](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/42)、素材核验包 [#43](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/43) | I/E：新解码器只接收调用方提供的 512×512 和 1024×1024 方形页，不隐式加载；30 个五官裁片属独立矩形美术源，不被该解码器接纳。离线执行 [候选包命令](../scripts/build-r2-browser-candidate.mjs) `--check`，真实打包为相对路径 HTML/模块、两张匹配摘要的 PNG 与清单，五份产物重建逐字节一致。页只写「房间未连接」，未执行浏览器、渲染或体验。 |
 | 炼金兼容提案 [#13](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/13)、A0 [#16](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/16)、界面 A1 [#20](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/20) | D＋I/E＋C/E，各在本范围：既有奇物读口保持，不把缓存当首创；正式发现的登记和扣发事务仍待接。 |
-| 客户端构建 [8204ec5](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/8204ec5c1533bac7899d0ca908998f886ed9c951)，TypeScript 基线 [#19](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/19) 及 [#37](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/37) | 无网只读源码环境执行 `npm run build:client` 成功，产物引用有效、图集字节一致；Three.js 分包约 675 kB（压缩前）触发体积提示。现行 `node scripts/typecheck.ts` 实测仍有 95 个既有诊断，新增合并未改变这些输出。构建产物未启动、发放或部署；没有全门禁或真机通过结论。 |
+| 客户端构建 [8204ec5](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/8204ec5c1533bac7899d0ca908998f886ed9c951)，TypeScript 基线 [#19](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/19) 及 [#43](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/43) | 无网只读源码环境执行 `npm run build:client` 成功，产物引用有效、图集字节一致；Three.js 分包约 675 kB（压缩前）触发体积提示。现行 `node scripts/typecheck.ts` 实测仍有 95 个既有诊断，新增合并未改变这些输出。构建产物未启动、发放或部署；没有全门禁或真机通过结论。 |
 
 ## V1–V7：把覆盖缺口变成验收样本
 
 | 愿景 | 最强证据和状态 | 下一条能签的证据 / 主责 |
 | --- | --- | --- |
-| V1 能开、能连、能动 | C/E v1 历史同源隔离场景；I/E R2 本地输入和客户端模块可封闭构建，手机入口未接 | 同一签名构建 iOS/Android：初开→已连→可操作，后台归来和弱网有准确出错/恢复；联机＋发布 |
+| V1 能开、能连、能动 | C/E v1 历史同源隔离场景；I/E R2 本地控制与独立素材页可复验，手机房间未接 | 同一签名构建 iOS/Android：初开→已连→可操作，后台归来和弱网有准确出错/恢复；联机＋发布 |
 | V2 分区可辨、走得到 | C/E v1 旧图；I/E R2 九处场景，唯一已验证的隔离章间线仍是镇↔溪湾 | 按地区步行/远眺辨识，双回路；九张版本化走线图、互通点和失败出口；地图＋区域内容 |
-| V3 服务端世界一致 | C/E v1 差量口径；I/E R2 私有 SQLite、D2 隔离共享水；正式恢复事务待接 | 两位真实独立访客看同一变更、断线/重启后复原且账本守恒；网络＋数据 |
-| V4 物件与素材可读 | C/E v1 图集随构建产物；I/E R2 真实图集和可编辑原件入库，隔离 CPU 绑定已试，实际渲染待签 | 客户端实装图集、遮挡/缺图回退，九区特征与资产清单逐项图证；美术技术 |
+| V3 服务端世界一致 | C/E v1 差量口径；I/E R2 私有收据与个人日志可重开，D2 共享水只在隔离内存，正式恢复事务待接 | 两位真实独立访客看同一变更、断线/重启后复原且账本守恒；网络＋数据 |
+| V4 物件与素材可读 | C/E v1 图集随构建产物；I/E R2 原件、隔离 CPU 角色与真实素材打包，动态及实际渲染待签 | 客户端实装图集、遮挡/缺图回退，九区特征与资产清单逐项图证；美术技术 |
 | V5 生态与战斗 | C/E v1 有营地与规则探针，不算全区玩家验证 | 自然走路触发普通、精英、任选 Boss，撤退/重试/掉落守恒且不挡非战路径；战斗＋世界 |
 | V6 城镇与居民可办事 | C/E v1 脚本；R2 静态公牌与隔离接待投影，活 NPC 尚未接 | 当面、代办、公牌三者用真实位置与班表，任务能失效/接任不跨房；NPC＋叙事 |
-| V7 自然循环和成长 | C/E 旧六步及手机制作提示；I/E R2 首班、私有交件、本人见证与章间往返，未接采集/制作完整闭环 | 玩家采/捡→亲手制作→实际使用/建造→可选挑战→回报/返程；同账号、另队员、迟到与崩溃各有账；主线＋物品＋数据 |
+| V7 自然循环和成长 | C/E 旧六步及手机制作提示；I/E R2 首班、私有交件/见证/日志和双批供货演练，未接采集/制作完整闭环 | 玩家采/捡→亲手制作→实际使用/建造→可选挑战→回报/返程；同账号、另队员、迟到与崩溃各有账；主线＋物品＋数据 |
 
 ## 30 系统的执行检查点
 
-当前行状态基于 7d7c4eb 所含源码或上表具体证据；无专门新探针的 C 只表示现有在线路径，不等于整行完成。下列验收交失败、重登、回滚反例才算关票。
+当前行状态基于 dd6c9f0 所含源码或上表具体证据；无专门新探针的 C 只表示现有在线路径，不等于整行完成。下列验收交失败、重登、回滚反例才算关票。
 
 | SYS 与现状 | 下一出件 → 签收证据 | 主责 |
 | --- | --- | --- |
@@ -66,7 +68,7 @@
 | 绯樱风廊 | 作者稿已入库；I/E 非音频校准与外侧返程 | 地形高程、实际班表/气象及选修狐影仍待接；山地组 |
 | 夜窑槽 | 作者稿已入库；I/E 实走退路、局部视线与私人班表手册 | 真实通风/深矿仍待接；亮安全线、矿车和撤回井不锁非战主线；山地组 |
 | 潮盐海隘 | 作者稿已入库；I/E 两处实地检查与现代灯塔演练，没有历史原件 | 潮窗与全时高岸、灯塔回陆，不靠蝎王；海岸组 |
-| 糖汐滩 | 作者稿已入库；I/E 正常烘炉配方、真实积水与私人干运演练 | 冷热物流与厨房两价，过期不重复内容物；海岸组 |
+| 糖汐滩 | 作者稿已入库；I/E 烘炉、积水和配对托管的河原双批供料演练 | 冷热物流与厨房两价，过期不重复内容物；海岸组 |
 | 云缆群岛 | 作者稿已入库；I/E 两码头实地核对及避风返程 | 真实缆车/天气尚未实现；不登空也可撤、云鲸选修；高空组 |
 | 回页发条城 | 作者稿已入库；I/E 前庭两份公开教学样页、比较和私人回程，不签正式交接/结局 | 补给交接、地方时刻、事故双证三组终局凭据，潮序钟各模式与可回访结局；高空组＋主线 |
 
@@ -74,8 +76,8 @@
 
 ## 立即并行的五张交付票
 
-1. **房间适配 / 世界与联机。** 保留已验证的本地键盘/摇杆及镇↔溪湾往返，在受控房间接认证玩家动作、同帧工棚人/板和当前图修订的服务器授权。不把本地适配器当联网传输；验证两人、迟到和旧输入重放，不接受客户端自证。
-2. **材料与任务账 / 数据和主线。** 接采集、亲手制作工具、工单交件、水位和回程。D2 私有 SQLite、内存共享水与本人读尺分别已验证；待同一有效版本下作业、持久水位、普通库存和个人／公共任务的可恢复决定。用重登、并发、半提交核对迟到等价与重读，不发重复回报。
+1. **房间适配 / 世界与联机。** 在独立素材页与本人位置/角色隔离证据之上，接认证玩家动作、同帧工棚人/板和当前图修订的服务器授权。不能把无连接的素材页或本地适配器当可信房间；验证两人、迟到和旧输入重放，不接受客户端自证。
+2. **材料与任务账 / 数据和主线。** 接采集、亲手制作工具、工单交件、水位和回程。D2 私有 SQLite、内存共享水、本人读尺与可重开的个人日志已分别验证；待同一有效版本下作业、持久水位、普通库存和个人／公共任务的可恢复决定。用重登、并发和半提交核对迟到等价与重读，不发重复回报。
 3. **地图/场景包 / 三个区域制作组与遭遇组。** 九区同一模板换的是地理能力与玩法，不换皮。分别出可加载的节点、道具站、固定任务脚本、动态模板、真实 NPC/怪点、退路线与可选挑战；主章一并给能实际走的完整回环。隔离资产路径与 v1，使用新 R2 测试域与独立测试数据库。
 4. **生产素材实装 / 美术、渲染与无障碍。** 从已入库的候选图集、分层原件与概念板出发，在 R2 构建真正加载镇/溪湾角色及读招图层。交来源、图集/LOD、颜色之外语义、静音/减弱动效、破图回退与版本锁，随后九区同验，不把源稿归档当作加载或设备验收。
 5. **签发的候选发布包 / 安全、客户端与发布。** 先在独立身份和空/合成档的非公开环境建立最小大厅、限域游客凭证、举报/静音/退出、HTTPS 同源升级和版本兼容。锁 build SHA、素材和回滚点，消减 tsc 95 且跑全库门禁；产物在授权 iOS/Android 过真机音频、横竖屏、弱网、后台、异常恢复，附基础性能、观察和备份恢复证据后才谈发布。开发与验收完成前不开放服务、不打开公网入口、不导入既有档。
