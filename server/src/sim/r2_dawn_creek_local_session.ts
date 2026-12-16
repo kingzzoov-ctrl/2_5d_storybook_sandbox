@@ -12,7 +12,7 @@ const ACTIONS = [
   'finish-shift', 'return-shift', 'lamp', 'sign', 'accept-courier', 'collect', 'check', 'receive',
   'cancel-trip', 'prepare-crossing', 'cross', 'cancel-crossing',
 ] as const;
-const STORY_ACTIONS = ['record-courier-work', 'witness-minimum'] as const;
+const STORY_ACTIONS = ['record-courier-work', 'witness-minimum', 'report-courier-return'] as const;
 type Action = typeof ACTIONS[number] | typeof STORY_ACTIONS[number];
 type Command = Readonly<{ seq: number; visit: number }> &
   (Readonly<{ op: 'move'; x: number; y: number }> | Readonly<{ op: Action }>);
@@ -162,6 +162,8 @@ function bindLocalSessions(actors: readonly Member[], story: boolean, activation
           case 'return-shift': return port.returnShift();
           case 'lamp': return port.verifyLamp();
           case 'sign': return port.sign();
+          case 'report-courier-return': return story && 'reportCourierReturn' in port &&
+            typeof port.reportCourierReturn === 'function' ? port.reportCourierReturn() : denial('wrong-area');
           default: return denial('wrong-area');
         }
         switch (cmd.op) {

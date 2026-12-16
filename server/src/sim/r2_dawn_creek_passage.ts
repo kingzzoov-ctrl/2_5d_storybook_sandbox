@@ -40,9 +40,16 @@ type Guard = <T>(run: () => T) => T | ReturnType<typeof deny<'stale-visit' | 'pa
 type ScopeForCreek = Omit<Parameters<typeof createR2CreekBayCourierPreview>[0], 'mode'>;
 type Connection = R2CreekBayCourierBacking['connection'];
 type Exit = () => Pending | ReturnType<typeof deny<'stale-visit' | 'bookmark-required' | 'gate-unavailable'>>;
-type InstallAway<A extends object> = (scope:ScopeForCreek) => {
+const ownReturnBoard = Object.freeze({status:'at-own-return-board' as const});
+const ownReturnConfirmed = Object.freeze({status:'return-confirmed' as const});
+type ReturnBoardCheck = typeof ownReturnBoard |
+  ReturnType<typeof deny<'physical-return-required' | 'return-board-out-of-reach'>>;
+type InstallAway<A extends object,H extends object> = (scope:ScopeForCreek) => {
   creek:CreekBase;
-  bind(actorId:string, seat:R2CreekBayPreviewSeat): (guard:Guard, exit:Exit) => A;
+  bind(actorId:string, seat:R2CreekBayPreviewSeat): {
+    inCreek(guard:Guard, exit:Exit): A;
+    inTown(guard:Guard, board:()=>ReturnBoardCheck): H;
+  };
 };
 
 /**
@@ -56,7 +63,7 @@ export function createDawnCreekPassage(options:DawnCreekPassageOptions, memoryCo
       { connection:memoryConnection, storage:{ kind:'memory' } });
     return { creek, bind(_actorId, seat) {
       let trip:R2CreekBayCourierTrip|null = null;
-      return own => ({
+      return { inTown: () => ({}), inCreek: own => ({
         acceptCourier: () => own(() => creek.acceptFixedCh01(seat,'courier')),
         collect: () => own(() => {
           const r = creek.beginCourierTrip(seat);
@@ -68,12 +75,12 @@ export function createDawnCreekPassage(options:DawnCreekPassageOptions, memoryCo
         receive: () => own(() => trip ? creek.receiveCourierTrip(seat,trip) : deny('missing-trip')),
         cancelTrip: () => own(() => trip ? creek.cancelCourierTrip(seat,trip) : deny('missing-trip')),
         receipts: () => own(() => creek.readCourierReceipts(seat)),
-      });
+      }) };
     } };
   });
 }
 
-function assembleDawnCreek<A extends object>(options:DawnCreekPassageOptions, install:InstallAway<A>) {
+function assembleDawnCreek<A extends object,H extends object>(options:DawnCreekPassageOptions, install:InstallAway<A,H>) {
   if (!options || typeof options !== 'object' || Reflect.ownKeys(options).length !== fields.length ||
       fields.some(k => !Object.hasOwn(options, k))) throw new Error('Explicit Dawn/Creek scope required');
   const { mode, backend, contentKey, townVersion, creekVersion, worldSaveId, saveEpoch, authorizedActors, hydraulicOperators } = options;
@@ -123,7 +130,8 @@ function assembleDawnCreek<A extends object>(options:DawnCreekPassageOptions, in
 
     let bookmark: DawnTownBookmark | null = null;
     let shift: DawnTownShift | null = null;
-    const awayCommands = bindAway(actorId,b);
+    const chapters = bindAway(actorId,b);
+    let returnedFromCreek = false;
     let pending: Pending | null = null;
     let revision = 0;
     function gatesReady() {
@@ -158,6 +166,7 @@ function assembleDawnCreek<A extends object>(options:DawnCreekPassageOptions, in
           state = 'crossed';
           pending = null;
           revision++;
+          if (destination === 'dawn-town') returnedFromCreek = true;
           current = destination === 'creek-bay' ? creekVisit(revision) : townVisit(revision);
           return receipt;
         },
@@ -169,6 +178,16 @@ function assembleDawnCreek<A extends object>(options:DawnCreekPassageOptions, in
       if (revision !== visit) return deny('stale-visit');
       if (pending) return deny('passage-pending');
       return action();
+    }
+    function checkReturnBoard():ReturnBoardCheck {
+      if (!returnedFromCreek || !bookmark) return deny('physical-return-required');
+      const current = town.view(a);
+      // The arrival pad is two cells west. Standing there after crossing
+      // is not the same as visiting the physical board at the A approach.
+      if (current.status !== 'view' || !onPad(current.position, ax, ay)) return deny('return-board-out-of-reach');
+      const board = town.signPersonalBookmark(a);
+      return board.status === 'personal-bookmark' && board.bookmark === bookmark
+        ? ownReturnBoard : deny('return-board-out-of-reach');
     }
     function townVisit(visit: number) {
       return Object.freeze({
@@ -195,6 +214,7 @@ function assembleDawnCreek<A extends object>(options:DawnCreekPassageOptions, in
           return { status: r.status };
         }),
         prepare: () => prepare(visit, 'creek-bay'),
+        ...chapters.inTown(run => guard(visit, run), checkReturnBoard),
       });
     }
     function creekVisit(visit: number) {
@@ -204,7 +224,7 @@ function assembleDawnCreek<A extends object>(options:DawnCreekPassageOptions, in
         view: () => guard(visit, () => creek.view(b)),
         move: (dx: number, dy: number) => guard(visit, () => creek.move(b, dx, dy)),
         prepare: exit,
-        ...awayCommands(run => guard(visit, run), exit),
+        ...chapters.inCreek(run => guard(visit, run), exit),
       });
     }
     let current: ReturnType<typeof townVisit> | ReturnType<typeof creekVisit> = townVisit(revision);
@@ -314,32 +334,50 @@ export function createDawnCreekJournalPassage(o:DawnCreekJournalPassageOptions, 
       const bound=host.preview.seats.find(r=>r.seat===seat);
       if(!kept || bound?.actorId!==actorId)throw new Error('Expected own authored Creek custody and journal seat');
       const p=kept.port, water:HeldWater={trial:null};
-      return (own,exit) => {
-        if(publishers.includes(actorId))controls.set(actorId,ownWater(host,seat,own,water));
-        const action=<R>(run:()=>R) => (...extra:never[])=>own(()=>extra.length ? badInput : run());
-        return {
-          view:action(()=>{
-            const r=host.preview.view(seat);
-            if(r.status!=='view')return r;
-            return Object.freeze({status:r.status,position:Object.freeze({...r.position}),
-              minimumSupply:r.public.minimumSupply,publicRev:r.public.publicRev});
-          }),
-          move(dx:number,dy:number,...extra:never[]) {
-            return own(()=>extra.length ? badInput : host.preview.move(seat,dx,dy));
+      return {
+        inTown:(own,board)=>({
+          reportCourierReturn(...extra:never[]) {
+            return own(()=>{
+              if (extra.length) return badInput;
+              const visited = board();
+              if (visited.status === 'denied') return visited;
+              // Read only the already paired member's durable evidence after
+              // qualifying the real current Dawn body. No new receipt, reward,
+              // public transition, branch unlock or persistence of the return.
+              const history = p.readOwn();
+              if (history.status === 'denied') return history;
+              return history.milestones.at(-1)?.stage === 'witnessed'
+                ? ownReturnConfirmed : deny('own-witness-required');
+            });
           },
-          prepare(...extra:never[]) { return extra.length ? badInput : exit(); },
-          acceptCourier:action(()=>ownStage(p.accept())),
-          collect:action(()=>ownStage(p.pickup())),
-          check:action(p.check), receive:action(p.receive), cancelTrip:action(p.cancel),
-          recordWork:action(()=>ownStage(p.recordWork())),
-          witness:action(()=>ownStage(p.witness())),
-          readOwnMilestones:action(()=>{
-            const known=p.readOwn();
-            if(known.status!=='owned-milestones')return known;
-            return Object.freeze({ status:'own-milestones' as const, milestones:Object.freeze(known.milestones.map(
-              ({stage,route,workMode})=>Object.freeze({stage,route,workMode}))) });
-          }),
-        };
+        }),
+        inCreek:(own,exit) => {
+          if(publishers.includes(actorId))controls.set(actorId,ownWater(host,seat,own,water));
+          const action=<R>(run:()=>R) => (...extra:never[])=>own(()=>extra.length ? badInput : run());
+          return {
+            view:action(()=>{
+              const r=host.preview.view(seat);
+              if(r.status!=='view')return r;
+              return Object.freeze({status:r.status,position:Object.freeze({...r.position}),
+                minimumSupply:r.public.minimumSupply,publicRev:r.public.publicRev});
+            }),
+            move(dx:number,dy:number,...extra:never[]) {
+              return own(()=>extra.length ? badInput : host.preview.move(seat,dx,dy));
+            },
+            prepare(...extra:never[]) { return extra.length ? badInput : exit(); },
+            acceptCourier:action(()=>ownStage(p.accept())),
+            collect:action(()=>ownStage(p.pickup())),
+            check:action(p.check), receive:action(p.receive), cancelTrip:action(p.cancel),
+            recordWork:action(()=>ownStage(p.recordWork())),
+            witness:action(()=>ownStage(p.witness())),
+            readOwnMilestones:action(()=>{
+              const known=p.readOwn();
+              if(known.status!=='owned-milestones')return known;
+              return Object.freeze({ status:'own-milestones' as const, milestones:Object.freeze(known.milestones.map(
+                ({stage,route,workMode})=>Object.freeze({stage,route,workMode}))) });
+            }),
+          };
+        },
       };
     } };
   });
