@@ -8,7 +8,7 @@
  * 因此每一条 Roll 断言都可逐位复现。
  */
 
-import { test, ok, eq, near, includes, inRange, mulberry32, report } from '../shared/testing/harness.ts';
+import { ok as harnessOk, eq, near, includes, inRange, mulberry32, report, results } from '../shared/testing/harness.ts';
 
 import {
   ALCHEMY_MAX_INPUTS,
@@ -30,7 +30,7 @@ import * as itemsMod from '../shared/constants/items.ts';
 const ITEM_BY_ID = itemsMod.ITEM_BY_ID;
 const satisfiesAnyTagSlot = (id: number, slot: string[]): boolean =>
   itemsMod.satisfiesAnyTagSlot(id, slot);
-const matchRecipeByTags = (id, have) => itemsMod.matchRecipeByTags(id, have);
+const matchRecipeByTags: typeof itemsMod.matchRecipeByTags = (id, have) => itemsMod.matchRecipeByTags(id, have);
 import {
   THROW_SPEED_XY, THROW_SPEED_Z, throwVelocity, resolveCircleBounce,
 } from '../shared/types/physics.ts';
@@ -67,6 +67,17 @@ import {
 /* ══════════════════════════════════════════════════════════════
  * 夹具
  * ══════════════════════════════════════════════════════════════ */
+
+// Preserve the harness assertion and expose real narrowing to TypeScript.
+function ok(cond: unknown, message?: string): asserts cond {
+  harnessOk(cond, message);
+}
+
+// Register all cases before running them; preserve source order and await every result.
+const cases: { name: string; run: () => void | Promise<void> }[] = [];
+const test = (name: string, run: () => void | Promise<void>): void => {
+  cases.push({ name, run });
+};
 
 const SWORD_ART_156 = [...SILHOUETTE_ART.SWORD];
 
@@ -869,7 +880,7 @@ test('H1 降级器:标签组合拼名字 + 选剪影,输出与 LLM 同构', () =
   near(d.output.logic_synergy_score, 1.074, 1e-9, '契合度直接取门禁建议值(确定性)');
 
   const v = validateAlchemyOutput(d.output);
-  ok(v.ok, `降级产物必须能通过 LLM 校验器(同构性):${v.errors?.join?.(' ') ?? issueMessages(v.issues).join(' / ')}`);
+  ok(v.ok, `降级产物必须能通过 LLM 校验器(同构性):${issueMessages(v.issues).join(' / ')}`);
 });
 
 test('H2 降级器确定性:同输入两次调用结果逐字节相同', () => {
@@ -1345,38 +1356,45 @@ test('L6【U4】降级与 few-shot 也必须满足交叉矩阵(离线路径不�
       `few-shot「${fs.output.item_name}」的 ${fs.output.item_category} + ${fs.output.primary_mechanic} 必须合法`);
   }
 
-  /* 降级器:对每个剪影规则都构造一次,断言类别×机制合法 */
-  const silhouettes = ['SWORD', 'HAMMER', 'BOW', 'WAND', 'POTION', 'BOMB', 'HAT', 'SHIELD', 'GIZMO'];
-  const gate = checkGate({ itemIds: [156, 125, 116] });
-  let seen = 0;
-  for (const sil of silhouettes) {
+  /* Each fixed mix must really produce its documented silhouette; no override field. */
+  const mixes: ReadonlyArray<readonly [
+    LLMAlchemyOutputSchema['visual_style']['base_silhouette'], readonly number[],
+  ]> = [
+    ['SWORD', [101, 603]], ['HAMMER', [101, 111]], ['BOW', [101, 103]],
+    ['WAND', [101, 104]], ['POTION', [101, 102]], ['BOMB', [101, 126]],
+    ['HAT', [101, 119]], ['SHIELD', [101, 106]], ['GIZMO', [101, 117]],
+  ];
+  const seen = new Set<LLMAlchemyOutputSchema['visual_style']['base_silhouette']>();
+  for (const [sil, ids] of mixes) {
+    const gate = checkGate({ itemIds: ids });
+    ok(gate.pass, `${sil} fixture must pass the gate: ${gate.message}`);
     const g = degradeGenerate({
-      materials: mats([156, 125, 116]),
+      materials: mats(ids),
       affinity: gate.affinity,
-      suggestedSLogic: gate.suggestedSLogic,
-      silhouette: sil,
+      suggestedSLogic: gate.suggested_s_logic,
     });
+    eq(g.output.visual_style.base_silhouette, sil, `${ids.join(',')} must produce ${sil}`);
+    seen.add(g.output.visual_style.base_silhouette);
     eq(isMechanicAllowed(g.output.item_category, g.output.primary_mechanic), true,
       `降级产物 ${sil}(${g.output.item_category} + ${g.output.primary_mechanic}) 必须合法`);
     const v = validateAlchemyOutput(g.output);
     eq(v.ok, true, `降级产物 ${sil} 必须能通过完整校验器`);
-    near(weightsSum(v.value!.stat_weights), 1, 1e-9, `${sil} 降级权重归一化后应为 1`);
-    seen += 1;
+    ok(v.value, `${sil} must have a validated result`);
+    near(weightsSum(v.value.stat_weights), 1, 1e-9, `${sil} 降级权重归一化后应为 1`);
   }
-  eq(seen, silhouettes.length, '9 套剪影全部被检查');
+  eq(seen.size, 9, '必须实际获得 9 套不同剪影');
 
-  /* 缺省入参守卫:不传 affinity / suggestedSLogic 时必须给出可用产物,而不是 NaN 权重。
-     这是端到端路径上真实会踩的坑 —— 门禁被 NON_ALCHEMABLE/元素排斥拦下时,
-     上层仍可能兜底调降级器,此时它拿不到亲和度。 */
-  const bare = degradeGenerate({
-    materials: mats([156, 125, 116]),
-    silhouette: 'SWORD',
-  } as never);
+  /* Deliberately call the JS boundary with affinity / suggestedSLogic missing.
+     The typed API requires both; its fallback still has to handle malformed calls. */
+  const bare: ReturnType<typeof degradeGenerate> = Reflect.apply(
+    degradeGenerate, undefined, [{ materials: mats([156, 125, 116]) }],
+  );
   const bv = validateAlchemyOutput(bare.output);
   eq(bv.ok, true, '缺省入参的降级产物仍必须通过校验器(不得产出 NaN 权重)');
-  near(weightsSum(bv.value!.stat_weights), 1, 1e-9, '缺省入参时权重仍须归一');
-  ok(Number.isFinite(bv.value!.logic_synergy_score), '缺省入参时契合度必须为有限数');
-  inRange(bv.value!.logic_synergy_score, 0.80, 1.50, '缺省契合度落在手册合法区间');
+  ok(bv.value, 'missing-input fallback must have a validated result');
+  near(weightsSum(bv.value.stat_weights), 1, 1e-9, '缺省入参时权重仍须归一');
+  ok(Number.isFinite(bv.value.logic_synergy_score), '缺省入参时契合度必须为有限数');
+  inRange(bv.value.logic_synergy_score, 0.80, 1.50, '缺省契合度落在手册合法区间');
 });
 
 /* ───────────────────────── 汇总 ───────────────────────── */
@@ -1489,4 +1507,12 @@ test('G-DYE-3 CR-17 留白槽不得放宽固有材料:翡翠森林染料仍是 2
     '声明留白槽的必须**恰好**是手册写「任意染料」的那 3 条');
 });
 
+for (const { name, run } of cases) {
+  try {
+    await run();
+    results.push({ name, ok: true });
+  } catch (err) {
+    results.push({ name, ok: false, msg: err instanceof Error ? err.message : String(err) });
+  }
+}
 report('WS-06');
