@@ -159,4 +159,21 @@ test('FND743-5 option gate forbids old content or persistence and never accepts 
   }
 });
 
+test('FND749 a real Orchard wall blocks a solid sign even inside interaction range', () => {
+  const scene = buildOrchardValleyScene();
+  eq(scene.tiles[18 * scene.engineSize + 18]!.obj, 351);
+  const sign = ORCHARD_SITES.wetSign;
+  eq(scene.tiles[sign.at[1] * scene.engineSize + sign.at[0]]!.obj, 516);
+  const p = createOrchardValleyPreview(options), s = p.seats[0]!.seat;
+  walk(p, s, n.drying);
+  eq(p.observeTerrace(s, 'dry-deck'), { status: 'observed', observation: 'dry-deck' });
+  walk(p, s, [18, 16], [18, 17]);
+  const v = p.view(s);
+  if (v.status !== 'view' || v.position === null) throw new Error('No local body at wall anchor');
+  ok(Math.hypot(v.position.x - sign.at[0] - 0.5, v.position.y - sign.at[1] - 0.5) < 2.3);
+  eq(p.observeTerrace(s, 'closed-low-terrace'), denote('out-of-reach'));
+  walk(p, s, [18, 16], [20, 16], n.floodedEdge);
+  eq(p.observeTerrace(s, 'closed-low-terrace'), { status: 'observed', observation: 'closed-low-terrace' });
+});
+
 report('WS-FND-743');

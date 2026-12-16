@@ -90,7 +90,9 @@ export function createOrchardValleyPreview(options: OrchardValleyPreviewOptions)
     const tile = world.grid.fieldsAt(...here);
     return tile.elev === Elevation.GROUND && tile.base === BaseFluid.GRASS && tile.floor === 2 && tile.obj === 0 &&
       world.blockAt(x, y) === obj && Math.hypot(p.x - x - 0.5, p.y - y - 0.5) <= 2.3 &&
-      !losBlocked(p.x, p.y, x + 0.5, y + 0.5, (a, b) => !inside(a, b) || isSolidObj(world.blockAt(a, b)));
+      // Skip only the verified target so a solid fixture cannot bypass intervening blockers.
+      !losBlocked(p.x, p.y, x + 0.5, y + 0.5,
+        (a, b) => !inside(a, b) || ((a !== x || b !== y) && isSolidObj(world.blockAt(a, b))));
   }
   const owned = (m: SeatState, hold: OrchardBatch) => m.batch?.hold === hold ? m.batch : null;
   const tally = (b: Batch) => ({ stage: b.stage, mill: b.mill, grain: b.grain, flour: b.flour });

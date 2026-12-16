@@ -72,7 +72,9 @@ export function createDawnTownPreview(options: DawnTownPreviewOptions) {
     return tile.elev === Elevation.GROUND && tile.base === BaseFluid.GRASS && tile.floor === 2 && tile.obj === 0 &&
       world.blockAt(tx, ty) === obj && world.fluid.amountAt(...here) === 0 && world.fluid.amountAt(tx, ty) === 0 &&
       Math.hypot(position.x - tx - 0.5, position.y - ty - 0.5) <= 2.35 &&
-      !losBlocked(position.x, position.y, tx + 0.5, ty + 0.5, (x, y) => !inside(x, y) || isSolidObj(world.blockAt(x, y)));
+      // Skip only the verified target so a solid fixture cannot bypass intervening blockers.
+      !losBlocked(position.x, position.y, tx + 0.5, ty + 0.5,
+        (x, y) => !inside(x, y) || ((x !== tx || y !== ty) && isSolidObj(world.blockAt(x, y))));
   }
   function view(seat: DawnTownSeat) {
     const m = people.get(seat);

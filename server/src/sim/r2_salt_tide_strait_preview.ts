@@ -84,7 +84,9 @@ export function createSaltTideStraitPreview(o: SaltTidePreviewOptions) {
     const t = world.grid.fieldsAt(hx, hy);
     return t.elev === Elevation.GROUND && t.base === BaseFluid.GRASS && t.floor === 2 && t.obj === 0 &&
       world.blockAt(x, y) === obj && Math.hypot(p.x - x - 0.5, p.y - y - 0.5) <= 2.35 &&
-      !losBlocked(p.x, p.y, x + 0.5, y + 0.5, (a, b) => !inside(a, b) || isSolidObj(world.blockAt(a, b)));
+      // Skip only the verified target so a solid fixture cannot bypass intervening blockers.
+      !losBlocked(p.x, p.y, x + 0.5, y + 0.5,
+        (a, b) => !inside(a, b) || ((a !== x || b !== y) && isSolidObj(world.blockAt(a, b))));
   }
   function owned(m: Member, hold: SaltTideTrial) { return m.trial?.hold === hold ? m.trial : null; }
   return Object.freeze({
