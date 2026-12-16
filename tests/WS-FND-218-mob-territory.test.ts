@@ -424,4 +424,75 @@ test('FND218-12 拴绳圈与安全区贴着或重叠(安全半径被调大后营
   }
 });
 
+test('FND825 creature facing follows retained FSM displacement, not blocked or idle intent', () => {
+  function run(dx: number, dy: number, blocked: boolean) {
+    const { world, players } = stubWorld();
+    const h = new MobHost(blocked ? { ...world, probe: () => true } : world, { rng: mulberry32(1) });
+    const id = 'facing#1';
+    h.addMob(id, hunterDef(), HOME.x, HOME.y);
+    const rt = h.runtimeOf(id)!;
+    rt.facingDeg = 37;
+    players.push(player(HOME.x + dx, HOME.y + dy));
+    let steps = 0, still = 0;
+    for (let i = 0; i < 16; i++) {
+      const { x, y, facingDeg } = rt;
+      eq(h.tickMobs([id], MOB_AI_DT_SEC)[0]?.error, null);
+      if (Math.hypot(rt.x - x, rt.y - y) > EPS) {
+        steps++;
+        const actual = Math.atan2(rt.y - y, rt.x - x) * 180 / Math.PI;
+        ok(Number.isFinite(rt.facingDeg) && Math.abs(rt.facingDeg - actual) < EPS,
+          'Facing must be finite and follow the actual displacement');
+      } else {
+        still++;
+        eq(rt.facingDeg, facingDeg, 'No confirmed displacement leaves the heading alone');
+      }
+    }
+    if (blocked) {
+      eq(steps, 0);
+      eq(rt.facingDeg, 37);
+    } else {
+      ok(steps > 0 && still > 0, 'Fixture exercises movement and a still frame');
+      ok(Math.abs(rt.facingDeg - Math.atan2(dy, dx) * 180 / Math.PI) < EPS, 'Fixture walks its axis');
+    }
+  }
+  run(8, 0, false);
+  run(0, -8, false);
+  run(8, 0, true);
+});
+
+test('FND825 actual bamboo creature owns its aim even when it repeats the prior value', () => {
+  function setup() {
+    const {world,players}=stubWorld();
+    const h=new MobHost({...world,probe:(x,y)=>x>HOME.x+.7&&Math.abs(y-HOME.y)<.10},{rng:mulberry32(1)});
+    const id='bamboo-facing#1',def=MOB_BY_ID.get('mob_samurai_bamboo');
+    if(!def)throw new Error('Missing real bamboo species');
+    h.addMob(id,def,HOME.x,HOME.y);
+    const rt=h.runtimeOf(id)!;
+    const target=player(HOME.x+8,HOME.y);
+    players.push(target);
+    return {h,id,rt,target};
+  }
+  const a=setup(),b=setup();
+  let divergent=false;
+  for(let i=0;i<20;i++) {
+    const {x,y}=a.rt;
+    eq(a.h.tickMobs([a.id],MOB_AI_DT_SEC)[0]?.error,null);
+    if(Math.hypot(a.rt.x-x,a.rt.y-y)>EPS) {
+      const step=Math.atan2(a.rt.y-y,a.rt.x-x)*180/Math.PI;
+      const aim=Math.atan2(a.target.y-a.rt.y,a.target.x-a.rt.x)*180/Math.PI;
+      if(Math.abs(step-aim)>10) {
+        eq(a.rt.facingDeg,aim);
+        b.rt.facingDeg=aim; // real same-value assignment during the identical tick
+        eq(b.h.tickMobs([b.id],MOB_AI_DT_SEC)[0]?.error,null);
+        eq([b.rt.x,b.rt.y],[a.rt.x,a.rt.y]);
+        eq(b.rt.facingDeg,aim);
+        divergent=true;
+        break;
+      }
+    }
+    eq(b.h.tickMobs([b.id],MOB_AI_DT_SEC)[0]?.error,null);
+  }
+  ok(divergent,'Real species must aim separately on a visibly steered move');
+});
+
 report('WS-FND-218');

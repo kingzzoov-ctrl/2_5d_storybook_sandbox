@@ -47,6 +47,7 @@ import { angleToDeg, circleWarn, type WarnGeom } from './geometry.ts';
 import { leashClampT, zoneEntryClampT } from './territory.ts';
 import {
   createMobAi,
+  DefaultMobAi,
   isHostile,
   type BaseMobAi,
   type MobRuntime,
@@ -526,7 +527,8 @@ export class MobHost implements MobWorld {
            否则史莱姆朝全图最近的甜莓、穿山甲朝最近的玩家,每帧都想把怪从回家的路上拽出去,
            而且它们的攻击预警与事件照发,等于怪一边回家一边打人。AI 自己的计时器停在原地,到家后接着走;
            没拴绳的怪不会 homing,不受影响。 */
-        const warns = rt.fsm.homing ? [] : (ai.tick(rt, this, dt) ?? []);
+        const speciesTick = !rt.fsm.homing;
+        const warns = speciesTick ? (ai.tick(rt, this, dt) ?? []) : [];
         /* AI 是否写了位置?用「与 FSM 落点是否不同」判定,容差 1e-6 防浮点噪声。 */
         const aiWrote = Math.abs(rt.x - baseX) > 1e-6 || Math.abs(rt.y - baseY) > 1e-6;
         if (!aiWrote && fsmMoved) {
@@ -554,6 +556,13 @@ export class MobHost implements MobWorld {
         /* ★ WS-FND-218:怪的地盘(拴绳圈、安全区)在这里硬夹一次 —— 与防穿墙同一口径(从帧初位置沿线段取最远可走点)。
            放在防穿墙之后:几道闸都只会让位移变短,先后不影响结果,放后面是为了拿到已经截过墙的终点。 */
         this.enforceTerritory(rt, px0, py0);
+        // Face only the retained base movement after both positional clamps.
+        // Only the verified fallback (or absence of a species tick) has no
+        // separate facing policy. Never infer ownership from a numeric value.
+        if ((!speciesTick || ai instanceof DefaultMobAi) && !aiWrote && fsmMoved &&
+            (Math.abs(rt.x - px0) > 1e-6 || Math.abs(rt.y - py0) > 1e-6)) {
+          rt.facingDeg = angleToDeg(px0, py0, rt.x, rt.y);
+        }
         /* 预警几何:本帧新产生的覆盖旧值,并强制上限。
            
            FSM 的预警**只作兜底**:AI 若产出了预警,说明它对这个动作的几何
@@ -671,7 +680,6 @@ export class MobHost implements MobWorld {
     if (moved) {
       rt.x = fsm.x;
       rt.y = fsm.y;
-      rt.facingDeg = angleToDeg(fsm.x - (fsm.x - fsm.vx), fsm.y - (fsm.y - fsm.vy));
     }
     return moved;
   }
