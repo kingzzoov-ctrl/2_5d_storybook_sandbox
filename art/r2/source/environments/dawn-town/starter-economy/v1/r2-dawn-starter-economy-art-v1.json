@@ -1,0 +1,496 @@
+{
+  "schema": "r2.dawn-starter-economy-art.candidate@1",
+  "status": "project-original-offline-art-candidate",
+  "source": {
+    "file": "starter-economy-originals-v1.svg",
+    "sha256": "1900d6f70a1eaac509ec9d522d84b927d49160bc06bbf8065c1be0b8f848245f",
+    "exporter": "build-starter-economy-art.mjs",
+    "engine": "Inkscape 1.4 (e7c3feb100, 2024-10-09)",
+    "provenance": "original editable vector; no existing image or external art inputs"
+  },
+  "page": {
+    "file": "r2-dawn-starter-economy-alpha-v1.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 512,
+      "h": 512
+    },
+    "bytes": 59287,
+    "sha256": "0bdcea95dc81f6c2a91c93dc047ed29640438c48228b4d13dc47b679da94dac9",
+    "baseDecodeBytes": 1048576,
+    "coordinates": "top-left-pixels",
+    "layout": "2x256 north row; 4x128 below; last 128px fully transparent",
+    "minimumRimPx": 12,
+    "samplerProposal": {
+      "mag": "nearest",
+      "min": "nearest",
+      "generateMipmaps": false,
+      "srgb": true,
+      "flipY": true,
+      "alpha": "straight"
+    }
+  },
+  "art": {
+    "palette": "sunlit-pine-blue-glaze-starter",
+    "limits": "No current stock/resource hints, gatherable quantities, active ID, position, match, UI or game assignment; nothing grants availability, crafting, recipe, health, combat, permission, animation, terrain or persistence."
+  },
+  "frames": [
+    {
+      "key": "r2.dawnStarter.art.v1.wood-bench",
+      "anchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "anchorRole": "visual-placement-only",
+      "brief": "wooden craft desk, not a forge",
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "components": [
+        {
+          "role": "trestle-and-legs",
+          "sourceGroup": "wood-bench-trestle-and-legs",
+          "shapes": 9
+        },
+        {
+          "role": "table-and-apron",
+          "sourceGroup": "wood-bench-table-and-apron",
+          "shapes": 9
+        },
+        {
+          "role": "workshop-clamp",
+          "sourceGroup": "wood-bench-workshop-clamp",
+          "shapes": 5
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 40,
+        "y": 73,
+        "w": 173,
+        "h": 137,
+        "guardPx": 40,
+        "nonzeroPixels": 15939,
+        "solidPixels": 15214,
+        "connectedPixels": 15214
+      },
+      "paintedBaseSample": 45
+    },
+    {
+      "key": "r2.dawnStarter.art.v1.berry-vat",
+      "anchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "anchorRole": "visual-placement-only",
+      "brief": "rounded open dye vat; illustration, not potion state",
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "components": [
+        {
+          "role": "wet-work-base",
+          "sourceGroup": "berry-vat-wet-work-base",
+          "shapes": 4
+        },
+        {
+          "role": "staved-pot",
+          "sourceGroup": "berry-vat-staved-pot",
+          "shapes": 11
+        },
+        {
+          "role": "recessed-berry-rim",
+          "sourceGroup": "berry-vat-recessed-berry-rim",
+          "shapes": 6
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 53,
+        "y": 93,
+        "w": 153,
+        "h": 117,
+        "guardPx": 46,
+        "nonzeroPixels": 13846,
+        "solidPixels": 13481,
+        "connectedPixels": 13481
+      },
+      "paintedBaseSample": 71
+    },
+    {
+      "key": "r2.dawnStarter.art.v1.forked-windfall",
+      "anchorPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchorRole": "visual-placement-only",
+      "brief": "loose branch visual, not living tree",
+      "frame": {
+        "x": 0,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "components": [
+        {
+          "role": "branch-outline",
+          "sourceGroup": "forked-windfall-branch-outline",
+          "shapes": 4
+        },
+        {
+          "role": "grain-specks",
+          "sourceGroup": "forked-windfall-grain-specks",
+          "shapes": 4
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 17,
+        "y": 66,
+        "w": 92,
+        "h": 40,
+        "guardPx": 17,
+        "nonzeroPixels": 1477,
+        "solidPixels": 1254,
+        "connectedPixels": 1254
+      },
+      "paintedBaseSample": 27
+    },
+    {
+      "key": "r2.dawnStarter.art.v1.mica-pebbles",
+      "anchorPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchorRole": "visual-placement-only",
+      "brief": "barehand round stones, not ore",
+      "frame": {
+        "x": 128,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "components": [
+        {
+          "role": "overlapping-stones",
+          "sourceGroup": "mica-pebbles-overlapping-stones",
+          "shapes": 4
+        },
+        {
+          "role": "mica-faces",
+          "sourceGroup": "mica-pebbles-mica-faces",
+          "shapes": 5
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 22,
+        "y": 70,
+        "w": 80,
+        "h": 38,
+        "guardPx": 20,
+        "nonzeroPixels": 2130,
+        "solidPixels": 1983,
+        "connectedPixels": 1983
+      },
+      "paintedBaseSample": 73
+    },
+    {
+      "key": "r2.dawnStarter.art.v1.soft-practice-post",
+      "anchorPx": {
+        "x": 64,
+        "y": 104
+      },
+      "anchorRole": "visual-placement-only",
+      "brief": "static padded cloth atop a post",
+      "frame": {
+        "x": 256,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "components": [
+        {
+          "role": "wood-footing",
+          "sourceGroup": "soft-practice-post-wood-footing",
+          "shapes": 4
+        },
+        {
+          "role": "wrapped-soft-pad",
+          "sourceGroup": "soft-practice-post-wrapped-soft-pad",
+          "shapes": 6
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 39,
+        "y": 27,
+        "w": 50,
+        "h": 80,
+        "guardPx": 21,
+        "nonzeroPixels": 2609,
+        "solidPixels": 2440,
+        "connectedPixels": 2440
+      },
+      "paintedBaseSample": 32
+    },
+    {
+      "key": "r2.dawnStarter.art.v1.berry-editorial-bottle",
+      "anchorPx": {
+        "x": 64,
+        "y": 64
+      },
+      "anchorRole": "static-icon-center-only",
+      "brief": "standalone sample illustration, not a recipe or reward",
+      "frame": {
+        "x": 384,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "components": [
+        {
+          "role": "blown-glass",
+          "sourceGroup": "berry-editorial-bottle-blown-glass",
+          "shapes": 5
+        },
+        {
+          "role": "stopper-and-blank-band",
+          "sourceGroup": "berry-editorial-bottle-stopper-and-blank-band",
+          "shapes": 6
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 23,
+        "y": 20,
+        "w": 77,
+        "h": 91,
+        "guardPx": 17,
+        "nonzeroPixels": 4735,
+        "solidPixels": 4509,
+        "connectedPixels": 4509
+      }
+    }
+  ],
+  "offlineShapeChecks": {
+    "solidAlphaThreshold": 192,
+    "worldFeatureProof": [
+      {
+        "framePixels": 60,
+        "pairs": [
+          {
+            "a": "wood-bench",
+            "b": "berry-vat",
+            "shapeDifferencePixels": 474,
+            "unionPixels": 1029
+          },
+          {
+            "a": "wood-bench",
+            "b": "forked-windfall",
+            "shapeDifferencePixels": 856,
+            "unionPixels": 983
+          },
+          {
+            "a": "wood-bench",
+            "b": "mica-pebbles",
+            "shapeDifferencePixels": 816,
+            "unionPixels": 1043
+          },
+          {
+            "a": "wood-bench",
+            "b": "soft-practice-post",
+            "shapeDifferencePixels": 591,
+            "unionPixels": 981
+          },
+          {
+            "a": "berry-vat",
+            "b": "forked-windfall",
+            "shapeDifferencePixels": 602,
+            "unionPixels": 811
+          },
+          {
+            "a": "berry-vat",
+            "b": "mica-pebbles",
+            "shapeDifferencePixels": 520,
+            "unionPixels": 850
+          },
+          {
+            "a": "berry-vat",
+            "b": "soft-practice-post",
+            "shapeDifferencePixels": 529,
+            "unionPixels": 905
+          },
+          {
+            "a": "forked-windfall",
+            "b": "mica-pebbles",
+            "shapeDifferencePixels": 310,
+            "unionPixels": 508
+          },
+          {
+            "a": "forked-windfall",
+            "b": "soft-practice-post",
+            "shapeDifferencePixels": 665,
+            "unionPixels": 736
+          },
+          {
+            "a": "mica-pebbles",
+            "b": "soft-practice-post",
+            "shapeDifferencePixels": 651,
+            "unionPixels": 809
+          }
+        ]
+      },
+      {
+        "framePixels": 90,
+        "pairs": [
+          {
+            "a": "wood-bench",
+            "b": "berry-vat",
+            "shapeDifferencePixels": 1056,
+            "unionPixels": 2297
+          },
+          {
+            "a": "wood-bench",
+            "b": "forked-windfall",
+            "shapeDifferencePixels": 1907,
+            "unionPixels": 2196
+          },
+          {
+            "a": "wood-bench",
+            "b": "mica-pebbles",
+            "shapeDifferencePixels": 1867,
+            "unionPixels": 2364
+          },
+          {
+            "a": "wood-bench",
+            "b": "soft-practice-post",
+            "shapeDifferencePixels": 1333,
+            "unionPixels": 2207
+          },
+          {
+            "a": "berry-vat",
+            "b": "forked-windfall",
+            "shapeDifferencePixels": 1351,
+            "unionPixels": 1813
+          },
+          {
+            "a": "berry-vat",
+            "b": "mica-pebbles",
+            "shapeDifferencePixels": 1207,
+            "unionPixels": 1929
+          },
+          {
+            "a": "berry-vat",
+            "b": "soft-practice-post",
+            "shapeDifferencePixels": 1205,
+            "unionPixels": 2038
+          },
+          {
+            "a": "forked-windfall",
+            "b": "mica-pebbles",
+            "shapeDifferencePixels": 706,
+            "unionPixels": 1152
+          },
+          {
+            "a": "forked-windfall",
+            "b": "soft-practice-post",
+            "shapeDifferencePixels": 1516,
+            "unionPixels": 1667
+          },
+          {
+            "a": "mica-pebbles",
+            "b": "soft-practice-post",
+            "shapeDifferencePixels": 1496,
+            "unionPixels": 1845
+          }
+        ]
+      },
+      {
+        "framePixels": 120,
+        "pairs": [
+          {
+            "a": "wood-bench",
+            "b": "berry-vat",
+            "shapeDifferencePixels": 1919,
+            "unionPixels": 4102
+          },
+          {
+            "a": "wood-bench",
+            "b": "forked-windfall",
+            "shapeDifferencePixels": 3403,
+            "unionPixels": 3923
+          },
+          {
+            "a": "wood-bench",
+            "b": "mica-pebbles",
+            "shapeDifferencePixels": 3257,
+            "unionPixels": 4159
+          },
+          {
+            "a": "wood-bench",
+            "b": "soft-practice-post",
+            "shapeDifferencePixels": 2361,
+            "unionPixels": 3919
+          },
+          {
+            "a": "berry-vat",
+            "b": "forked-windfall",
+            "shapeDifferencePixels": 2382,
+            "unionPixels": 3222
+          },
+          {
+            "a": "berry-vat",
+            "b": "mica-pebbles",
+            "shapeDifferencePixels": 2092,
+            "unionPixels": 3386
+          },
+          {
+            "a": "berry-vat",
+            "b": "soft-practice-post",
+            "shapeDifferencePixels": 2148,
+            "unionPixels": 3622
+          },
+          {
+            "a": "forked-windfall",
+            "b": "mica-pebbles",
+            "shapeDifferencePixels": 1226,
+            "unionPixels": 2032
+          },
+          {
+            "a": "forked-windfall",
+            "b": "soft-practice-post",
+            "shapeDifferencePixels": 2740,
+            "unionPixels": 2997
+          },
+          {
+            "a": "mica-pebbles",
+            "b": "soft-practice-post",
+            "shapeDifferencePixels": 2666,
+            "unionPixels": 3269
+          }
+        ]
+      }
+    ],
+    "iconShapeProof": [
+      {
+        "framePixels": 24,
+        "opaque": 157,
+        "neckWidthPx": 4,
+        "bellyWidthPx": 15
+      },
+      {
+        "framePixels": 32,
+        "opaque": 278,
+        "neckWidthPx": 6,
+        "bellyWidthPx": 19
+      },
+      {
+        "framePixels": 48,
+        "opaque": 634,
+        "neckWidthPx": 10,
+        "bellyWidthPx": 28
+      }
+    ]
+  }
+}
