@@ -11,13 +11,13 @@
 
 ## 当前进度 / 交付清单
 
-**晨曦群岛 R2 开发中，尚未开放试玩。** 当前工程快照：[6c0e23d](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/6c0e23d5e5f79f16eeee50fe153e2d5441815cd9)（2026-12-16）。从[交付清单](docs/DELIVERY-BOARD.md)看完成项、未验收项和下一步，从[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)看玩法与内容。
+**晨曦群岛 R2 开发中，尚未开放试玩。** 当前工程快照：[785221e](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/785221e50da88e79cf6c1560c1a75d3e1b0ca090)（2026-12-16）。从[交付清单](docs/DELIVERY-BOARD.md)看完成项、未验收项和下一步，从[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)看玩法与内容。
 
-- **九处都有独立工程场景。** [九地作者设计](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/24)已入库；已各自隔离走通[晨曦镇↔溪湾](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/52)、[果园↔糖汐](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/50)与[风廊↔云缆](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/61)。九区还未接成一套可玩的正式章节，发条城目前只有前庭教学样例。
-- **首章开始拼真实动作。** [晨曦镇↔溪湾](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/52)已隔离验证本人过门，打包模块也能接明确传入的既有本地控制口；[#58](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/58)让已审核的人物层和实际地形随本人走过两个场景（离线 Three 样台）。隔离镇里有真排班与告示，[首把工具](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/53)在工位用预配材料、原子扣料记账；未接自然采集、常规背包或认证联机。
-- **各区有可核验的独立玩法。** [溪湾本人历史卡](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/53)只读；[夜窑槽](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/54)能独自或协作搬箱并核读两份档案；[潮盐海隘](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/58)必须经本人走位和作业、再互相或独立核读两处旧件；[回页发条城](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/59)可在独立前庭试接、拆开继电并安全返回。正式跨区账、共享世界和终局仍待接。
-- **原始素材已入库。** [人物原件](art/r2/source/humanoids/v2/README.md)、[成人工具和背带](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/53)、[河蟹六裁片](art/r2/source/creatures/orchard/river-crab/v1/README.md)和[少年中性四向四层](art/r2/source/humanoids/teen/v1/README.md)均可编辑。少年层未注册成角色。场景与角色样台、[原生离线 PNG 解码](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/48)仍不作手游、GPU 或设备表现验收。
-- **本地分层素材包可单独核验，仍不提供试玩。** [五文件分层扩展](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/60)只有一个闭合 ES 模块和四份签名图像/清单，不含启动页或房间，挂载须已有可信的本地控制口。无网 VM 核验了发出的模块与两张真实 PNG；没有跑浏览器里的游戏。默认 R2 素材核验页保持独立，认证手机、联合恢复、完整章流程和发布门禁未签收，验收完成前不开放。
+- **九处都有独立工程场景。** [晨曦镇↔溪湾](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/52)、[果园↔糖汐](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/50)、[风廊↔云缆](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/61)和[夜窑↔发条前庭](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/66)已各自实测私人往返。[云缆两处退路已修](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/67)；正式运输、区域互通与终局还未接成。
+- **首章已跑通隔离的采集和首把工具。** [晨曦镇首斧](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/65)中，两名角色可以各自从零走到真实枝石位置、在工作台扣掉自己的材料并留收据。另一隔离件支持显式启用触摸摇杆，过门和取消不会让上一根手指继续移动角色。待把素材、输入、普通背包、水务和重连装进同一个认证房间。
+- **城镇与区域事件各有隔离实件。** [商摊](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/62)只出本人可读的游戏币报价；[离线炼金](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/64)能核验首次登记、扣料和本人收据，不调用生成服务。[潮盐旧件](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/58)仍须本人读，[回页发条城](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/66)可独立实地开第一个调查并原路回，未发终局或公共奖励。
+- **原始素材已入库。** [人物原件](art/r2/source/humanoids/v2/README.md)、[河蟹六裁片](art/r2/source/creatures/orchard/river-crab/v1/README.md)、[少年中性四向四层](art/r2/source/humanoids/teen/v1/README.md)和[狐影人物与独立纸扇前景](art/r2/source/creatures/windpass/weeping-fox/v1/README.md)均可编辑，少年没注册、狐影没把画稿绑定攻击。
+- **素材包已有原生浏览器证据，仍不提供试玩。** [分层扩展](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/60)只交一个闭合模块和四份哈希固定的素材/清单；[原生工程探针](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/68)在隔离桌面 Chromium 验证同一产物的像素，拒绝篡改、截断和转址。未启游戏房间、渲染器体验或手机。联合恢复、认证入口、完章与发布门仍待签。
 
 能力真正接通、素材入库或设备验收等结果合并后，同步更新本节和[交付清单](docs/DELIVERY-BOARD.md)；分项的具体 SHA 与复验口径以清单为准。
 
