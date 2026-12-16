@@ -1109,7 +1109,7 @@ export function applyPacket(base: RoomState, pkt: DecodedPacket): RoomState {
 }
 
 function mergeEntity(
-  cur: AnyEntity | undefined,
+  cur: PlayerState | WildlifeState | BossState | undefined,
   table: readonly FieldSpec[],
   id: string,
   fields: Record<string, unknown>,
@@ -1117,7 +1117,11 @@ function mergeEntity(
   const out: AnyEntity = {};
   for (const spec of table) {
     if (spec.key in fields) out[spec.key] = fields[spec.key];
-    else if (cur) out[spec.key] = cur[spec.key];
+    else if (cur) {
+      // The field table supplies the wire key; entities have no string index signature.
+      const value: unknown = Reflect.get(cur, spec.key);
+      out[spec.key] = value;
+    }
     else out[spec.key] = defaultFor(spec);
   }
   out.id = id;
