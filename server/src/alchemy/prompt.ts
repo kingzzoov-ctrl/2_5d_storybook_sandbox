@@ -678,6 +678,22 @@ function normHex(v: unknown): string | undefined {
   return `#${s.toLowerCase()}`;
 }
 
+/** 错误会写回模型提示。只展示有界、单行的标量，不执行外部对象的隐式转换。 */
+const MAX_DIAGNOSTIC_EXCERPT = 64;
+
+function diagnosticValue(value: unknown): string {
+  if (typeof value === 'string') {
+    const sample = value.slice(0, MAX_DIAGNOSTIC_EXCERPT)
+      .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\uD800-\uDFFF]/gu, '�');
+    return value.length > MAX_DIAGNOSTIC_EXCERPT ? sample + '…' : sample;
+  }
+  if (typeof value === 'number' || typeof value === 'boolean' || value === null || value === undefined) {
+    return String(value);
+  }
+  // 对象、数组与其成员的 toString / valueOf 都不属于字段校验。
+  return typeof value;
+}
+
 const KNOWN_KEYS = new Set(Object.keys(ALCHEMY_JSON_SCHEMA.properties as Record<string, unknown>));
 
 /* ══════════════════════════════════════════════════════════════
@@ -846,7 +862,10 @@ export function validateAlchemyOutput(raw: unknown): ValidationResult {
   }
 
   for (const k of Object.keys(raw)) {
-    if (!KNOWN_KEYS.has(k)) hard(k, 'EXTRA_FIELD', `出现了 Schema 未定义的字段 "${k}"(additionalProperties:false)`);
+    if (!KNOWN_KEYS.has(k)) {
+      const key = diagnosticValue(k);
+      hard(key, 'EXTRA_FIELD', `出现了 Schema 未定义的字段 "${key}"(additionalProperties:false)`);
+    }
   }
   for (const k of KNOWN_KEYS) {
     if (!(k in raw)) hard(k, 'MISSING_FIELD', `缺少必填字段 "${k}"`);
@@ -858,15 +877,15 @@ export function validateAlchemyOutput(raw: unknown): ValidationResult {
   else {
     const trimmed = name.trim();
     if (trimmed.length < MIN_ITEM_NAME_LEN || trimmed.length > MAX_ITEM_NAME_LEN) {
-      hard('item_name', 'LENGTH', `item_name 长度应∈[${MIN_ITEM_NAME_LEN},${MAX_ITEM_NAME_LEN}],实际 ${trimmed.length}:「${trimmed}」`);
+      hard('item_name', 'LENGTH', `item_name 长度应∈[${MIN_ITEM_NAME_LEN},${MAX_ITEM_NAME_LEN}],实际 ${trimmed.length}:「${diagnosticValue(trimmed)}」`);
     }
-    if (/[《》"“”\n\t]/.test(trimmed)) hard('item_name', 'BAD_CHARS', `item_name 不应含书名号/引号/换行:「${trimmed}」`);
+    if (/[《》"“”\n\t]/.test(trimmed)) hard('item_name', 'BAD_CHARS', `item_name 不应含书名号/引号/换行:「${diagnosticValue(trimmed)}」`);
     if (trimmed.length > 0 && !NAME_TEXT_PATTERN.test(trimmed)) {
-      hard('item_name', 'NAME_NO_TEXT', `item_name 里没有任何文字(纯符号/数字):「${trimmed}」`);
+      hard('item_name', 'NAME_NO_TEXT', `item_name 里没有任何文字(纯符号/数字):「${diagnosticValue(trimmed)}」`);
     }
     const core = nameCore(trimmed);
     if (core !== '' && MATERIAL_NAME_CORES.has(core)) {
-      hard('item_name', 'NAME_IS_MATERIAL', `item_name 直接复制了材料名「${trimmed}」,请给合成出的新物件起一个新名字`);
+      hard('item_name', 'NAME_IS_MATERIAL', `item_name 直接复制了材料名「${diagnosticValue(trimmed)}」,请给合成出的新物件起一个新名字`);
     }
   }
 
@@ -892,7 +911,7 @@ export function validateAlchemyOutput(raw: unknown): ValidationResult {
   for (const [field, allowed] of enumFields) {
     const v = raw[field];
     if (typeof v !== 'string' || !allowed.includes(v)) {
-      hard(field, 'ENUM', `${field} 取值非法:「${String(v)}」,必须∈{${allowed.join(',')}}`);
+      hard(field, 'ENUM', `${field} 取值非法:「${diagnosticValue(v)}」,必须∈{${allowed.join(',')}}`);
     }
   }
 
@@ -900,7 +919,7 @@ export function validateAlchemyOutput(raw: unknown): ValidationResult {
   let sLogic = S_LOGIC_FLOOR;
   const s = raw.logic_synergy_score;
   if (typeof s !== 'number' || !Number.isFinite(s)) {
-    hard('logic_synergy_score', 'NOT_NUMBER', `logic_synergy_score 必须是数字,实际 ${String(s)}`);
+    hard('logic_synergy_score', 'NOT_NUMBER', `logic_synergy_score 必须是数字,实际 ${diagnosticValue(s)}`);
   } else if (s < S_LOGIC_FLOOR || s > S_LOGIC_CEIL) {
     issues.push({ path: 'logic_synergy_score', code: 'CLAMPED', detail: `logic_synergy_score ${s} 越界,已钳制到 [${S_LOGIC_FLOOR},${S_LOGIC_CEIL}]` });
     sLogic = clampNum(s, S_LOGIC_FLOOR, S_LOGIC_CEIL);
@@ -918,13 +937,16 @@ export function validateAlchemyOutput(raw: unknown): ValidationResult {
     const missing = weightKeys.filter((k) => !(k in w));
     const extra = Object.keys(w).filter((k) => !weightKeys.includes(k));
     for (const k of missing) hard(`stat_weights.${k}`, 'MISSING_FIELD', `缺少 ${k}`);
-    for (const k of extra) hard(`stat_weights.${k}`, 'EXTRA_FIELD', `stat_weights 多出字段 ${k}`);
+    for (const k of extra) {
+      const key = diagnosticValue(k);
+      hard(`stat_weights.${key}`, 'EXTRA_FIELD', `stat_weights 多出字段 ${key}`);
+    }
     const nums: Partial<StatWeights> = {};
     let numericOk = missing.length === 0 && extra.length === 0;
     for (const k of weightKeys) {
       const v = w[k];
       if (typeof v !== 'number' || !Number.isFinite(v)) {
-        hard(`stat_weights.${k}`, 'NOT_NUMBER', `${k} 必须是数字,实际 ${String(v)}`);
+        hard(`stat_weights.${k}`, 'NOT_NUMBER', `${k} 必须是数字,实际 ${diagnosticValue(v)}`);
         numericOk = false;
         continue;
       }
@@ -966,22 +988,26 @@ export function validateAlchemyOutput(raw: unknown): ValidationResult {
     hard('visual_style', 'NOT_OBJECT', 'visual_style 必须是对象');
   } else {
     const vsKeys = ['base_silhouette', 'primary_color_hex', 'secondary_color_hex', 'outline_color_hex', 'particle_aura', 'pixel_icon_16x16'];
-    for (const k of Object.keys(vs)) if (!vsKeys.includes(k)) hard(`visual_style.${k}`, 'EXTRA_FIELD', `visual_style 多出字段 ${k}`);
+    for (const k of Object.keys(vs)) {
+      if (vsKeys.includes(k)) continue;
+      const key = diagnosticValue(k);
+      hard(`visual_style.${key}`, 'EXTRA_FIELD', `visual_style 多出字段 ${key}`);
+    }
     for (const k of vsKeys) if (!(k in vs)) hard(`visual_style.${k}`, 'MISSING_FIELD', `缺少 visual_style.${k}`);
 
-    const silAllowed = Object.values(BaseSilhouette);
+    const silAllowed: readonly string[] = Object.values(BaseSilhouette);
     if (typeof vs.base_silhouette !== 'string' || !silAllowed.includes(vs.base_silhouette)) {
-      hard('visual_style.base_silhouette', 'ENUM', `base_silhouette 取值非法:「${String(vs.base_silhouette)}」`);
+      hard('visual_style.base_silhouette', 'ENUM', `base_silhouette 取值非法:「${diagnosticValue(vs.base_silhouette)}」`);
     } else silhouette = vs.base_silhouette;
 
-    const auraAllowed = Object.values(ParticleAura);
+    const auraAllowed: readonly string[] = Object.values(ParticleAura);
     if (typeof vs.particle_aura !== 'string' || !auraAllowed.includes(vs.particle_aura)) {
-      hard('visual_style.particle_aura', 'ENUM', `particle_aura 取值非法:「${String(vs.particle_aura)}」`);
+      hard('visual_style.particle_aura', 'ENUM', `particle_aura 取值非法:「${diagnosticValue(vs.particle_aura)}」`);
     } else aura = vs.particle_aura;
 
     for (const [field, setter] of [['primary_color_hex', (v: string) => { pHex = v; }], ['secondary_color_hex', (v: string) => { sHex = v; }], ['outline_color_hex', (v: string) => { oHex = v; }]] as [string, (v: string) => void][]) {
       const nv = normHex(vs[field]);
-      if (!nv) hard(`visual_style.${field}`, 'HEX', `${field} 必须是 #RRGGBB,实际「${String(vs[field])}」`);
+      if (!nv) hard(`visual_style.${field}`, 'HEX', `${field} 必须是 #RRGGBB,实际「${diagnosticValue(vs[field])}」`);
       else setter(nv);
     }
 
