@@ -1,0 +1,284 @@
+{
+  "schema": "r2.windpass-weeping-fox-art.candidate@1",
+  "status": "offline-original-art-candidate-only",
+  "source": {
+    "file": "weeping-fox-originals-v1.svg",
+    "sha256": "36d5e794d488636dddc421120452ccd14e1fd94fbb48dd889a5039370fd03a97",
+    "exporter": "build-weeping-fox-art.mjs",
+    "engine": "Inkscape 1.4 (e7c3feb100, 2024-10-09)",
+    "provenance": "original editable project vector; no source bitmap dependencies"
+  },
+  "page": {
+    "file": "r2-windpass-weeping-fox-alpha-v1.png",
+    "bytes": 98984,
+    "sha256": "a798f50bdd6fd365de1c6bf186221837c7deb66a641c964ba2729ab0d900dbce",
+    "size": {
+      "w": 512,
+      "h": 512
+    },
+    "format": "RGBA8888",
+    "baseDecodeBytes": 1048576,
+    "coordinates": "top-left-pixels",
+    "minTransparentRimPx": 8,
+    "samplerProposal": {
+      "mag": "nearest",
+      "min": "nearest",
+      "generateMipmaps": false,
+      "srgb": true,
+      "flipY": true,
+      "alpha": "straight"
+    }
+  },
+  "art": {
+    "version": "r2.windpass.weepingFox.v1",
+    "frameSize": {
+      "w": 256,
+      "h": 256
+    },
+    "registrationPx": {
+      "x": 128,
+      "y": 216
+    },
+    "gripForP1PaperFanPx": {
+      "x": 105,
+      "y": 124
+    },
+    "view": "fixed editorial three-quarter portrait, not authoritative facing",
+    "studies": {
+      "idle": [
+        "idle-art"
+      ],
+      "p1HoistedPaperFan": [
+        "p1-windup-body-art",
+        "p1-paper-fan-art"
+      ],
+      "settleEditorialOnly": [
+        "settle-study-art"
+      ]
+    },
+    "compositing": {
+      "p1HoistedPaperFan": "source-over in listed order; shared registration and no per-layer trimming"
+    },
+    "limitations": "No facing, timing, impact, trajectories, damage, hit geometry, ground warnings, reveal, loot, encounter attachment, deploy or live ID."
+  },
+  "frames": [
+    {
+      "key": "r2.weepingFox.v1.idle-art",
+      "artRole": "idle-art",
+      "plane": "figure",
+      "sourceGroup": "pose-idle",
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "registrationPx": {
+        "x": 128,
+        "y": 216
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "components": [
+        {
+          "role": "tail-bloom",
+          "sourceGroup": "pose-idle-tail-bloom",
+          "shapes": 14
+        },
+        {
+          "role": "stance",
+          "sourceGroup": "pose-idle-stance",
+          "shapes": 12
+        },
+        {
+          "role": "head-and-ears",
+          "sourceGroup": "pose-idle-head-and-ears",
+          "shapes": 11
+        },
+        {
+          "role": "trim",
+          "sourceGroup": "pose-idle-trim",
+          "shapes": 5
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 60,
+        "y": 33,
+        "w": 184,
+        "h": 185,
+        "minimumRimPx": 12,
+        "nonzeroPixels": 21581,
+        "opaquePixels": 20355
+      }
+    },
+    {
+      "key": "r2.weepingFox.v1.p1-windup-body-art",
+      "artRole": "p1-windup-body-art",
+      "plane": "figure",
+      "sourceGroup": "pose-p1-body",
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "registrationPx": {
+        "x": 128,
+        "y": 216
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "components": [
+        {
+          "role": "tail-bloom",
+          "sourceGroup": "pose-p1-body-tail-bloom",
+          "shapes": 14
+        },
+        {
+          "role": "stance",
+          "sourceGroup": "pose-p1-body-stance",
+          "shapes": 13
+        },
+        {
+          "role": "head-and-ears",
+          "sourceGroup": "pose-p1-body-head-and-ears",
+          "shapes": 11
+        },
+        {
+          "role": "trim",
+          "sourceGroup": "pose-p1-body-trim",
+          "shapes": 5
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 64,
+        "y": 19,
+        "w": 180,
+        "h": 199,
+        "minimumRimPx": 12,
+        "nonzeroPixels": 22259,
+        "opaquePixels": 21038
+      }
+    },
+    {
+      "key": "r2.weepingFox.v1.settle-study-art",
+      "artRole": "settle-study-art",
+      "plane": "figure",
+      "sourceGroup": "pose-settle-study",
+      "frame": {
+        "x": 0,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "registrationPx": {
+        "x": 128,
+        "y": 216
+      },
+      "footPx": {
+        "x": 128,
+        "y": 216
+      },
+      "components": [
+        {
+          "role": "tail-bloom",
+          "sourceGroup": "pose-settle-study-tail-bloom",
+          "shapes": 14
+        },
+        {
+          "role": "stance",
+          "sourceGroup": "pose-settle-study-stance",
+          "shapes": 12
+        },
+        {
+          "role": "head-and-ears",
+          "sourceGroup": "pose-settle-study-head-and-ears",
+          "shapes": 11
+        },
+        {
+          "role": "trim",
+          "sourceGroup": "pose-settle-study-trim",
+          "shapes": 5
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 54,
+        "y": 56,
+        "w": 189,
+        "h": 162,
+        "minimumRimPx": 13,
+        "nonzeroPixels": 18391,
+        "opaquePixels": 17344
+      }
+    },
+    {
+      "key": "r2.weepingFox.v1.p1-paper-fan-art",
+      "artRole": "p1-paper-fan-art",
+      "plane": "front-prop-only",
+      "sourceGroup": "pose-p1-fan",
+      "frame": {
+        "x": 256,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "registrationPx": {
+        "x": 128,
+        "y": 216
+      },
+      "footPx": null,
+      "components": [
+        {
+          "role": "paper-leaf",
+          "sourceGroup": "pose-p1-fan-paper-leaf",
+          "shapes": 8
+        },
+        {
+          "role": "ribs-and-handle",
+          "sourceGroup": "pose-p1-fan-ribs-and-handle",
+          "shapes": 6
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 11,
+        "y": 30,
+        "w": 98,
+        "h": 101,
+        "minimumRimPx": 11,
+        "nonzeroPixels": 4452,
+        "opaquePixels": 4048
+      }
+    }
+  ],
+  "offlineRasterProof": {
+    "alphaThreshold": 192,
+    "paperOverFigurePixels": 623,
+    "gripOverlapPixels": 138,
+    "fanAddsSilhouettePixels": 3546,
+    "faceOverlapPixels": 0,
+    "colorFreeNearestMask": [
+      {
+        "framePixels": 60,
+        "idleVsHoisted": 437,
+        "hoistedVsSettle": 800,
+        "visibleFanOnly": 197
+      },
+      {
+        "framePixels": 90,
+        "idleVsHoisted": 973,
+        "hoistedVsSettle": 1792,
+        "visibleFanOnly": 435
+      },
+      {
+        "framePixels": 120,
+        "idleVsHoisted": 1712,
+        "hoistedVsSettle": 3150,
+        "visibleFanOnly": 776
+      }
+    ]
+  }
+}
