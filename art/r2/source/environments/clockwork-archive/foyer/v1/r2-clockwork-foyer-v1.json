@@ -1,0 +1,342 @@
+{
+  "schema": "r2.clockwork-foyer-landmark-art.candidate@1",
+  "status": "original-region-art-candidate-only",
+  "source": {
+    "file": "clockwork-foyer-originals-v1.svg",
+    "sha256": "16684a4c61c79ced8df5748b2e333db80e92a2f9e3010a38d4041fd70228ec2f",
+    "exporter": "build-clockwork-foyer-art.mjs",
+    "engine": "Inkscape 1.4 (e7c3feb100, 2024-10-09)",
+    "provenance": "project-original vector; no external art inputs or baked sources"
+  },
+  "page": {
+    "file": "r2-clockwork-foyer-alpha-v1.png",
+    "size": {
+      "w": 512,
+      "h": 512
+    },
+    "format": "RGBA8888",
+    "bytes": 50794,
+    "baseDecodeBytes": 1048576,
+    "sha256": "46c92b3f777726f9fa2795a4089f5754680cbbeb180fb25a7f40fa46d7edeace",
+    "alphaTransparentRimMinPx": 12,
+    "coordinates": "top-left-pixels",
+    "samplerProposal": {
+      "mag": "nearest",
+      "min": "nearest",
+      "generateMipmaps": false,
+      "srgb": true,
+      "flipY": true,
+      "alpha": "straight"
+    }
+  },
+  "art": {
+    "frameSize": {
+      "w": 256,
+      "h": 256
+    },
+    "visualAnchorPx": {
+      "x": 128,
+      "y": 208
+    },
+    "authorPalette": "slate-brass-old-paper",
+    "constraints": "No UI text, accepted IDs, coordinates, hit geometry, obstruction, state, cues, puzzle mapping, light emitter, route permission or renderer attachment. Art only."
+  },
+  "frames": [
+    {
+      "key": "r2.clockworkFoyer.art.v1.page-plaque",
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "brief": "standing folded-page silhouette",
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "components": [
+        {
+          "role": "stone-frame",
+          "sourceGroup": "page-plaque-stone-frame",
+          "shapes": 5
+        },
+        {
+          "role": "copper-fold",
+          "sourceGroup": "page-plaque-copper-fold",
+          "shapes": 10
+        },
+        {
+          "role": "blank-paper",
+          "sourceGroup": "page-plaque-blank-paper",
+          "shapes": 5
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 67,
+        "y": 35,
+        "w": 122,
+        "h": 175,
+        "marginPx": 35,
+        "nonzeroPixels": 15271,
+        "solidPixels": 14794,
+        "connectedPixels": 14794
+      },
+      "paintedBaseSample": 51
+    },
+    {
+      "key": "r2.clockworkFoyer.art.v1.roster-lectern",
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "brief": "sloped, legged silhouette",
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "components": [
+        {
+          "role": "trestle",
+          "sourceGroup": "roster-lectern-trestle",
+          "shapes": 8
+        },
+        {
+          "role": "slanted-desk",
+          "sourceGroup": "roster-lectern-slanted-desk",
+          "shapes": 9
+        },
+        {
+          "role": "blank-folio",
+          "sourceGroup": "roster-lectern-blank-folio",
+          "shapes": 5
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 51,
+        "y": 72,
+        "w": 141,
+        "h": 138,
+        "marginPx": 46,
+        "nonzeroPixels": 13359,
+        "solidPixels": 12768,
+        "connectedPixels": 12768
+      },
+      "paintedBaseSample": 32
+    },
+    {
+      "key": "r2.clockworkFoyer.art.v1.return-drawer",
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "brief": "low broad archive-drawer silhouette",
+      "frame": {
+        "x": 0,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "components": [
+        {
+          "role": "feet-and-shell",
+          "sourceGroup": "return-drawer-feet-and-shell",
+          "shapes": 10
+        },
+        {
+          "role": "top-and-slot",
+          "sourceGroup": "return-drawer-top-and-slot",
+          "shapes": 10
+        },
+        {
+          "role": "drawer-insets",
+          "sourceGroup": "return-drawer-drawer-insets",
+          "shapes": 6
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 60,
+        "y": 97,
+        "w": 140,
+        "h": 113,
+        "marginPx": 46,
+        "nonzeroPixels": 13148,
+        "solidPixels": 12755,
+        "connectedPixels": 12755
+      },
+      "paintedBaseSample": 18
+    },
+    {
+      "key": "r2.clockworkFoyer.art.v1.relief-floor-lamp",
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "brief": "short floor-level lantern silhouette only",
+      "frame": {
+        "x": 256,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "components": [
+        {
+          "role": "low-stand",
+          "sourceGroup": "relief-floor-lamp-low-stand",
+          "shapes": 4
+        },
+        {
+          "role": "base-and-hood",
+          "sourceGroup": "relief-floor-lamp-base-and-hood",
+          "shapes": 7
+        },
+        {
+          "role": "frosted-glass",
+          "sourceGroup": "relief-floor-lamp-frosted-glass",
+          "shapes": 4
+        }
+      ],
+      "alphaBoundsPxInFrame": {
+        "x": 97,
+        "y": 153,
+        "w": 64,
+        "h": 58,
+        "marginPx": 45,
+        "nonzeroPixels": 2551,
+        "solidPixels": 2376,
+        "connectedPixels": 2376
+      },
+      "paintedBaseSample": 53
+    }
+  ],
+  "offlineSilhouetteChecks": [
+    {
+      "framePixels": 60,
+      "alphaSolidThreshold": 192,
+      "pairs": [
+        {
+          "a": "page-plaque",
+          "b": "roster-lectern",
+          "differentPixels": 521,
+          "unionPixels": 1027
+        },
+        {
+          "a": "page-plaque",
+          "b": "return-drawer",
+          "differentPixels": 751,
+          "unionPixels": 1143
+        },
+        {
+          "a": "page-plaque",
+          "b": "relief-floor-lamp",
+          "differentPixels": 709,
+          "unionPixels": 830
+        },
+        {
+          "a": "roster-lectern",
+          "b": "return-drawer",
+          "differentPixels": 396,
+          "unionPixels": 911
+        },
+        {
+          "a": "roster-lectern",
+          "b": "relief-floor-lamp",
+          "differentPixels": 670,
+          "unionPixels": 756
+        },
+        {
+          "a": "return-drawer",
+          "b": "relief-floor-lamp",
+          "differentPixels": 628,
+          "unionPixels": 736
+        }
+      ]
+    },
+    {
+      "framePixels": 90,
+      "alphaSolidThreshold": 192,
+      "pairs": [
+        {
+          "a": "page-plaque",
+          "b": "roster-lectern",
+          "differentPixels": 1143,
+          "unionPixels": 2269
+        },
+        {
+          "a": "page-plaque",
+          "b": "return-drawer",
+          "differentPixels": 1657,
+          "unionPixels": 2532
+        },
+        {
+          "a": "page-plaque",
+          "b": "relief-floor-lamp",
+          "differentPixels": 1583,
+          "unionPixels": 1851
+        },
+        {
+          "a": "roster-lectern",
+          "b": "return-drawer",
+          "differentPixels": 878,
+          "unionPixels": 2017
+        },
+        {
+          "a": "roster-lectern",
+          "b": "relief-floor-lamp",
+          "differentPixels": 1476,
+          "unionPixels": 1672
+        },
+        {
+          "a": "return-drawer",
+          "b": "relief-floor-lamp",
+          "differentPixels": 1398,
+          "unionPixels": 1639
+        }
+      ]
+    },
+    {
+      "framePixels": 120,
+      "alphaSolidThreshold": 192,
+      "pairs": [
+        {
+          "a": "page-plaque",
+          "b": "roster-lectern",
+          "differentPixels": 2057,
+          "unionPixels": 4054
+        },
+        {
+          "a": "page-plaque",
+          "b": "return-drawer",
+          "differentPixels": 2948,
+          "unionPixels": 4504
+        },
+        {
+          "a": "page-plaque",
+          "b": "relief-floor-lamp",
+          "differentPixels": 2814,
+          "unionPixels": 3293
+        },
+        {
+          "a": "roster-lectern",
+          "b": "return-drawer",
+          "differentPixels": 1563,
+          "unionPixels": 3583
+        },
+        {
+          "a": "roster-lectern",
+          "b": "relief-floor-lamp",
+          "differentPixels": 2617,
+          "unionPixels": 2966
+        },
+        {
+          "a": "return-drawer",
+          "b": "relief-floor-lamp",
+          "differentPixels": 2468,
+          "unionPixels": 2896
+        }
+      ]
+    }
+  ]
+}
