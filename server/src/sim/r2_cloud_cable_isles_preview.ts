@@ -42,6 +42,13 @@ interface Member {
 
 /** Not a safe arrival oracle, freight delivery, weather observation or launch authority. */
 export function createCloudCableIslesPreview(o: CloudCableIslesPreviewOptions) {
+  const { verifyCheckedDock: _practiceCompositionPort, ...standalone } = createCloudDockPractice(o);
+  return Object.freeze(standalone);
+}
+
+/** Private rehearsal composition verifies one checked physical end without
+ * minting a docket or authorizing travel. Keep the port off standalone APIs. */
+export function createCloudDockPractice(o: CloudCableIslesPreviewOptions) {
   if (!o || typeof o !== 'object' || Object.keys(o).length !== optionKeys.length ||
       !optionKeys.every(k => Object.hasOwn(o, k)) || o.mode !== 'in-process-cloud-cable-isles' || o.backend !== 'memory' ||
       (o.entry !== 'windEntry' && o.entry !== 'leeEntry') || o.contentKey !== CLOUD_DOCK_CONTENT || o.mapVersion !== CLOUD_DOCK_MAP ||
@@ -134,6 +141,15 @@ export function createCloudCableIslesPreview(o: CloudCableIslesPreviewOptions) {
       if (shape !== CLOUD_DOCK_MARKS[dock].shape) return deny('wrong-indicator');
       t.checked.add(dock);
       return { status: 'local-empty-check' as const, dock };
+    },
+    verifyCheckedDock(seat: CloudDockSeat, kit: CloudDockKit, dock: Dock) {
+      const m = members.get(seat);
+      if (!m) return deny('foreign-seat');
+      if (!isDock(dock)) return deny('invalid-dock');
+      const t = lookup(m, kit);
+      if (!t || m.receipt) return deny('stale-kit');
+      if (!near(m, dock)) return deny('out-of-reach');
+      return t.checked.has(dock) ? { status: 'verified-checked-dock' as const } : deny('not-checked');
     },
     checkShelteredReturn(seat: CloudDockSeat, kit: CloudDockKit) {
       const m = members.get(seat);
