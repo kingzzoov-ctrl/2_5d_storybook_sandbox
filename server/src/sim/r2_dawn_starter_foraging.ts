@@ -12,7 +12,9 @@ import {
   isDawnStarterSource, type DawnStarterSource,
 } from '../world/chapters/dawn_starter_foraging_scene.ts';
 import { losBlocked } from '../world/vision.ts';
-import { bindDawnBerryPotionOnBody, copyDawnBerryPotionStock, type DawnBerryPotionStock } from './r2_dawn_berry_potion.ts';
+import {
+  bindDawnBerryPotionOnBody, copyDawnBerryPotionStock, dawnBerryBrewReadinessOf, type DawnBerryPotionStock,
+} from './r2_dawn_berry_potion.ts';
 import { WorldSim } from './world_sim.ts';
 
 const MODE='in-process-r2-dawn-starter-foraging@2';
@@ -173,6 +175,47 @@ export function dawnStarterWorkbenchOf(port: unknown) {
   return typeof port === 'object' && port !== null ? workbenchForPort.get(port)?.() ?? null : null;
 }
 
+type BerryBrewReadiness = NonNullable<ReturnType<typeof dawnBerryBrewReadinessOf>>;
+type StarterBrewView = Exclude<BerryBrewReadiness, { state: 'ready' }> |
+  Readonly<{ state: 'closed' | 'unavailable' } | { state: 'ready'; ticket: object }>;
+type StarterBrewResult = 'brewed' | 'expired' | 'not-available' | 'unconfirmed';
+type NativeBrew = ReturnType<typeof bindDawnBerryPotionOnBody>['brewOwn'];
+type OwnBrew = () => ReturnType<NativeBrew> | ReturnType<typeof deny<'seat-closed'>>;
+
+function bindStarterBrew(readiness: () => BerryBrewReadiness | null, closed: () => boolean, brew: OwnBrew) {
+  let offered: object | null = null;
+  return Object.freeze({
+    read(...extra: never[]): StarterBrewView {
+      offered = null;
+      if (extra.length) return Object.freeze({ state: 'unavailable' });
+      if (closed()) return Object.freeze({ state: 'closed' });
+      try {
+        const current = readiness();
+        if (!current) return Object.freeze({ state: 'unavailable' });
+        if (current.state !== 'ready') return current;
+        const ticket = Object.freeze({});
+        offered = ticket;
+        return Object.freeze({ state: 'ready', ticket });
+      } catch { return Object.freeze({ state: 'unavailable' }); }
+    },
+    activate(ticket: unknown, ...extra: never[]): StarterBrewResult {
+      if (extra.length || offered === null || ticket !== offered) return 'expired';
+      offered = null;
+      if (closed()) return 'not-available';
+      try {
+        return brew().status === 'brewed-own' ? 'brewed' : 'not-available';
+      } catch { return 'unconfirmed'; }
+    },
+  });
+}
+
+const brewForPort = new WeakMap<object, () => ReturnType<typeof bindStarterBrew>>();
+/** An optional #505 action from the exact own starter port, not a visual
+ * prop, actor selector, or a grant to any other potion operation. */
+export function dawnStarterBrewOf(port: unknown) {
+  return typeof port === 'object' && port !== null ? brewForPort.get(port)?.() ?? null : null;
+}
+
 const ECONOMY_VISUAL = 'r2-dawn-starter-economy-visual@1';
 type TileMark = 'road' | 'wall';
 type FixtureMark = 'fountain' | 'notice' | 'workbench' | 'lamp' | 'potion-vat' | 'practice-post' | 'branch' | 'pebble';
@@ -283,6 +326,8 @@ export function installDawnStarterEconomy(o:DawnStarterEconomyOptions,db:SqlConn
       drinkOwn(...extra:never[]) {return closed?deny('seat-closed'):potion.drinkOwn(...extra);},
       close() {if(closed)return false;closed=true;return forage.close();},
     });
+    let brew: ReturnType<typeof bindStarterBrew> | undefined;
+    brewForPort.set(port, () => brew ??= bindStarterBrew(() => dawnBerryBrewReadinessOf(potion), () => closed, port.brewOwn));
     let workbench: ReturnType<typeof bindWorkbench> | undefined;
     workbenchForPort.set(port, () => workbench ??= bindWorkbench(() => {
       if (closed) return 'closed';

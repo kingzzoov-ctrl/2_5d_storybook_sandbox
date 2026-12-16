@@ -16,12 +16,19 @@ type WorkbenchView = Readonly<
   | { state: 'ready'; cost: Material; ticket: object }
 >;
 type WorkbenchResult = 'made' | 'already-made' | 'expired' | 'not-available' | 'unconfirmed';
+type BrewView = Readonly<
+  { state: 'downed' | 'out-of-reach' | 'full' | 'closed' | 'unavailable' }
+  | { state: 'missing-ingredients'; missingJam: boolean; missingBottle: boolean }
+  | { state: 'ready'; ticket: object }
+>;
+type BrewResult = 'brewed' | 'expired' | 'not-available' | 'unconfirmed';
 type MoveReceipt = 'moved' | 'blocked' | 'denied' | 'closed';
 
 interface JourneyBinding {
   readonly visual: Readonly<{ map: unknown; read(): unknown }>;
   readonly pickup: Readonly<{ read(): PickupView; activate(ticket: object): PickupResult }>;
   readonly workbench: Readonly<{ read(): WorkbenchView; activate(ticket: object): WorkbenchResult }>;
+  readonly brew: Readonly<{ read(): BrewView; activate(ticket: object): BrewResult }>;
   move(dx: number, dy: number): MoveReceipt;
 }
 
@@ -65,6 +72,10 @@ export function claimDawnStarterJourney(ref: unknown) {
     workbench: Object.freeze({
       read: () => current() ? ports.workbench.read() : closed,
       activate: (ticket: object): WorkbenchResult => current() ? ports.workbench.activate(ticket) : 'expired',
+    }),
+    brew: Object.freeze({
+      read: () => current() ? ports.brew.read() : closed,
+      activate: (ticket: object): BrewResult => current() ? ports.brew.activate(ticket) : 'expired',
     }),
     move(dx: number, dy: number): MoveReceipt { return current() ? ports.move(dx, dy) : 'closed'; },
     release() { if (current()) entry.owner = null; },

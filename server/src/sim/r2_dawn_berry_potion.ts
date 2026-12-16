@@ -62,6 +62,19 @@ function authoredPotion() {
     cooldown:secondsToTicks(effect.cooldownSec)});
 }
 
+type BrewBlock = 'actor-not-standing' | 'out-of-vat-reach' | 'own-bag-full' | 'missing-own-ingredients';
+type BrewReadiness = Readonly<
+  { state: 'ready' } | { state: 'downed' | 'out-of-reach' | 'full' }
+  | { state: 'missing-ingredients'; missingJam: boolean; missingBottle: boolean }
+>;
+const brewReadinessByPort = new WeakMap<object, () => BrewReadiness>();
+
+/** A passive, exact-seat query over the same gate as the native brew action.
+ * Does not expose a map, identity, quantity in the bag, or any other action. */
+export function dawnBerryBrewReadinessOf(port: unknown) {
+  return typeof port === 'object' && port !== null ? brewReadinessByPort.get(port)?.() ?? null : null;
+}
+
 /** Trusted private assembly only. It never opens a room or spawns another
  * body. Actor ownership derives from the captive host's existing bound seat,
  * not any of the player command arguments. */
@@ -88,13 +101,21 @@ export function bindDawnBerryPotionOnBody(world:WorldSim, scene:Readonly<{width:
   let doses=0, ready=0, practice=false;
   const stock=()=>Object.freeze({[JAM]:jam,[BOTTLE]:bottles,[POTION]:doses});
   const vitals=()=>world.vitals.get(actorId);
+  function brewBlocked(): BrewBlock | null {
+    const v = vitals();
+    if (!v || v.downed) return 'actor-not-standing';
+    if (!reaches(actorId, sites.dyeVat)) return 'out-of-vat-reach';
+    if (doses >= OWNER_CAPACITY) return 'own-bag-full';
+    if (jam < recipe.jam || bottles < recipe.bottles) return 'missing-own-ingredients';
+    return null;
+  }
   const view=()=>{
     const v=vitals(), position=world.playerPosition(actorId);
     if (!v || !position) return deny('no-actor');
     return Object.freeze({status:'view' as const,position:Object.freeze(position),frame:world.frame,stock:stock(),
       health:Object.freeze({hp:v.hp,maxHp:v.maxHp,downed:v.downed}),practice,waitFrames:Math.max(0,ready-world.frame)});
   };
-  return Object.freeze({
+  const port = Object.freeze({
     view,
     move(dx:number,dy:number) {
       const p=world.playerPosition(actorId);
@@ -104,10 +125,8 @@ export function bindDawnBerryPotionOnBody(world:WorldSim, scene:Readonly<{width:
     },
     brewOwn(...args:never[]) {
       if (args.length) return deny('unexpected-target');
-      if (!vitals() || vitals()!.downed) return deny('actor-not-standing');
-      if (!reaches(actorId,sites.dyeVat)) return deny('out-of-vat-reach');
-      if (doses>=OWNER_CAPACITY) return deny('own-bag-full');
-      if (jam<recipe.jam || bottles<recipe.bottles) return deny('missing-own-ingredients');
+      const reason = brewBlocked();
+      if (reason !== null) return deny(reason);
       jam-=recipe.jam; bottles-=recipe.bottles; doses++;
       return Object.freeze({status:'brewed-own' as const,itemId:POTION,quantity:1,stock:stock()});
     },
@@ -147,6 +166,17 @@ export function bindDawnBerryPotionOnBody(world:WorldSim, scene:Readonly<{width:
         remaining:doses,waitFrames:recipe.cooldown});
     },
   });
+  brewReadinessByPort.set(port, () => {
+    const reason = brewBlocked();
+    if (reason === null) return Object.freeze({ state: 'ready' });
+    if (reason === 'missing-own-ingredients') return Object.freeze({
+      state: 'missing-ingredients', missingJam: jam < recipe.jam, missingBottle: bottles < recipe.bottles,
+    });
+    return Object.freeze({
+      state: reason === 'actor-not-standing' ? 'downed' : reason === 'out-of-vat-reach' ? 'out-of-reach' : 'full',
+    });
+  });
+  return port;
 }
 
 /** Captive, single-process rehearsal; no generic item use, quest, production
