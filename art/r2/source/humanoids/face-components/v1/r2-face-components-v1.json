@@ -1,0 +1,1953 @@
+{
+  "schema": "r2.face-components.candidate@1",
+  "status": "art-source-and-rgba-candidate-not-engine-integrated",
+  "source": {
+    "file": "face-parts.svg",
+    "sha256": "f681feddb5619be5521a0945c4613112e44f13e9157b488dba55f0d1500cf8fd"
+  },
+  "inheritOnlyArtRig": {
+    "file": "../../v2/r2-directional-layer-manifest-v2.json",
+    "version": "r2.art.proof.directional.v2",
+    "sha256": "0fdcf90eaf24e50839fe384726372c2cf1ed0ae4361346a7401871a14ffc5457",
+    "sourceSize": {
+      "w": 128,
+      "h": 128
+    },
+    "footPx": {
+      "x": 64,
+      "y": 109
+    },
+    "stageAnchors": {
+      "ADULT": {
+        "S": {
+          "face": "visible",
+          "headScale": 1,
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "neck": [
+              64,
+              43
+            ],
+            "head.center": [
+              64,
+              28
+            ],
+            "eye.left": [
+              69.5,
+              28.5
+            ],
+            "eye.right": [
+              58.5,
+              28.5
+            ],
+            "mouth": [
+              64,
+              34
+            ]
+          }
+        },
+        "E": {
+          "face": "visible",
+          "headScale": 1,
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "neck": [
+              65,
+              43
+            ],
+            "head.center": [
+              65,
+              28
+            ],
+            "eye.left": null,
+            "eye.right": [
+              73.4,
+              27.7
+            ],
+            "mouth": [
+              74,
+              34
+            ]
+          }
+        },
+        "N": {
+          "face": "hidden",
+          "headScale": 1,
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "neck": [
+              64,
+              43
+            ],
+            "head.center": [
+              64,
+              28
+            ],
+            "eye.left": null,
+            "eye.right": null,
+            "mouth": null
+          }
+        },
+        "W": {
+          "face": "visible",
+          "headScale": 1,
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "neck": [
+              63,
+              43
+            ],
+            "head.center": [
+              63,
+              28
+            ],
+            "eye.left": [
+              54.6,
+              27.7
+            ],
+            "eye.right": null,
+            "mouth": [
+              54,
+              34
+            ]
+          }
+        }
+      },
+      "CHILD": {
+        "S": {
+          "face": "visible",
+          "headScale": 0.91,
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "neck": [
+              64,
+              59
+            ],
+            "head.center": [
+              64,
+              45.35
+            ],
+            "eye.left": [
+              69.005,
+              45.805
+            ],
+            "eye.right": [
+              58.995,
+              45.805
+            ],
+            "mouth": [
+              64,
+              50.81
+            ]
+          }
+        },
+        "E": {
+          "face": "visible",
+          "headScale": 0.91,
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "neck": [
+              65,
+              59
+            ],
+            "head.center": [
+              65,
+              45.35
+            ],
+            "eye.left": null,
+            "eye.right": [
+              72.644,
+              45.077
+            ],
+            "mouth": [
+              73.19,
+              50.81
+            ]
+          }
+        },
+        "N": {
+          "face": "hidden",
+          "headScale": 0.91,
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "neck": [
+              64,
+              59
+            ],
+            "head.center": [
+              64,
+              45.35
+            ],
+            "eye.left": null,
+            "eye.right": null,
+            "mouth": null
+          }
+        },
+        "W": {
+          "face": "visible",
+          "headScale": 0.91,
+          "anchors": {
+            "foot.center": [
+              64,
+              109
+            ],
+            "neck": [
+              63,
+              59
+            ],
+            "head.center": [
+              63,
+              45.35
+            ],
+            "eye.left": [
+              55.356,
+              45.077
+            ],
+            "eye.right": null,
+            "mouth": [
+              54.81,
+              50.81
+            ]
+          }
+        }
+      }
+    }
+  },
+  "groupPolicy": {
+    "stages": [
+      "ADULT",
+      "CHILD"
+    ],
+    "visibleDirections": [
+      "S",
+      "E",
+      "W"
+    ],
+    "hiddenDirections": [
+      "N"
+    ],
+    "pose": "idle",
+    "fallback": "none",
+    "preservesExistingAtlases": true,
+    "authorIdentityAssignment": false
+  },
+  "page": {
+    "file": "r2-face-components-alpha-v1.png",
+    "w": 512,
+    "h": 256,
+    "format": "RGBA8888",
+    "cell": {
+      "w": 64,
+      "h": 64
+    },
+    "cols": 8,
+    "rows": 4,
+    "minTransparentRimPx": 4,
+    "byteLength": 4821,
+    "sha256": "4c3bc18301e6b34862dd292357d70b0c73c75cd984835dfb202df3ab90c05a44",
+    "decodedRgbaBytes": 524288,
+    "sampler": {
+      "mag": "nearest",
+      "min": "nearest",
+      "flipY": true,
+      "generateMipmaps": false,
+      "srgb": true,
+      "alpha": "straight"
+    }
+  },
+  "roster": [
+    {
+      "key": "r2.face.v1.ADULT.eyes.open-01",
+      "stage": "ADULT",
+      "slot": "eyes",
+      "family": "open-01",
+      "semanticAnchors": [
+        "eye.left",
+        "eye.right"
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.brows.steady-01",
+      "stage": "ADULT",
+      "slot": "brows",
+      "family": "steady-01",
+      "semanticAnchors": [
+        "eye.left",
+        "eye.right"
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.nose.soft-01",
+      "stage": "ADULT",
+      "slot": "nose",
+      "family": "soft-01",
+      "semanticAnchors": [
+        "head.center"
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.mouth.rest-01",
+      "stage": "ADULT",
+      "slot": "mouth",
+      "family": "rest-01",
+      "semanticAnchors": [
+        "mouth"
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.mouth.smile-01",
+      "stage": "ADULT",
+      "slot": "mouth",
+      "family": "smile-01",
+      "semanticAnchors": [
+        "mouth"
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.eyes.open-01",
+      "stage": "CHILD",
+      "slot": "eyes",
+      "family": "open-01",
+      "semanticAnchors": [
+        "eye.left",
+        "eye.right"
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.brows.steady-01",
+      "stage": "CHILD",
+      "slot": "brows",
+      "family": "steady-01",
+      "semanticAnchors": [
+        "eye.left",
+        "eye.right"
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.nose.soft-01",
+      "stage": "CHILD",
+      "slot": "nose",
+      "family": "soft-01",
+      "semanticAnchors": [
+        "head.center"
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.mouth.rest-01",
+      "stage": "CHILD",
+      "slot": "mouth",
+      "family": "rest-01",
+      "semanticAnchors": [
+        "mouth"
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.mouth.smile-01",
+      "stage": "CHILD",
+      "slot": "mouth",
+      "family": "smile-01",
+      "semanticAnchors": [
+        "mouth"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "key": "r2.face.v1.ADULT.eyes.open-01.S",
+      "partKey": "r2.face.v1.ADULT.eyes.open-01",
+      "stage": "ADULT",
+      "slot": "eyes",
+      "family": "open-01",
+      "direction": "S",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "eyes-open-01-front",
+      "placements": [
+        {
+          "anchor": "eye.left",
+          "anchorPx": {
+            "x": 69.5,
+            "y": 28.5
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 69.5,
+            "y": 28.5
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        },
+        {
+          "anchor": "eye.right",
+          "anchorPx": {
+            "x": 58.5,
+            "y": 28.5
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 58.5,
+            "y": 28.5
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.eyes.open-01.E",
+      "partKey": "r2.face.v1.ADULT.eyes.open-01",
+      "stage": "ADULT",
+      "slot": "eyes",
+      "family": "open-01",
+      "direction": "E",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 64,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "eyes-open-01-side",
+      "placements": [
+        {
+          "anchor": "eye.right",
+          "anchorPx": {
+            "x": 73.4,
+            "y": 27.7
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 73.4,
+            "y": 27.7
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.eyes.open-01.W",
+      "partKey": "r2.face.v1.ADULT.eyes.open-01",
+      "stage": "ADULT",
+      "slot": "eyes",
+      "family": "open-01",
+      "direction": "W",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 128,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "eyes-open-01-side",
+      "placements": [
+        {
+          "anchor": "eye.left",
+          "anchorPx": {
+            "x": 54.6,
+            "y": 27.7
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 54.6,
+            "y": 27.7
+          },
+          "scale": {
+            "x": -1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.brows.steady-01.S",
+      "partKey": "r2.face.v1.ADULT.brows.steady-01",
+      "stage": "ADULT",
+      "slot": "brows",
+      "family": "steady-01",
+      "direction": "S",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 192,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "brows-steady-01-front",
+      "placements": [
+        {
+          "anchor": "eye.left",
+          "anchorPx": {
+            "x": 69.5,
+            "y": 28.5
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": -4.25
+          },
+          "originPx": {
+            "x": 69.5,
+            "y": 24.25
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        },
+        {
+          "anchor": "eye.right",
+          "anchorPx": {
+            "x": 58.5,
+            "y": 28.5
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": -4.25
+          },
+          "originPx": {
+            "x": 58.5,
+            "y": 24.25
+          },
+          "scale": {
+            "x": -1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.brows.steady-01.E",
+      "partKey": "r2.face.v1.ADULT.brows.steady-01",
+      "stage": "ADULT",
+      "slot": "brows",
+      "family": "steady-01",
+      "direction": "E",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "brows-steady-01-side",
+      "placements": [
+        {
+          "anchor": "eye.right",
+          "anchorPx": {
+            "x": 73.4,
+            "y": 27.7
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": -4.25
+          },
+          "originPx": {
+            "x": 73.4,
+            "y": 23.45
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.brows.steady-01.W",
+      "partKey": "r2.face.v1.ADULT.brows.steady-01",
+      "stage": "ADULT",
+      "slot": "brows",
+      "family": "steady-01",
+      "direction": "W",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 320,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "brows-steady-01-side",
+      "placements": [
+        {
+          "anchor": "eye.left",
+          "anchorPx": {
+            "x": 54.6,
+            "y": 27.7
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": -4.25
+          },
+          "originPx": {
+            "x": 54.6,
+            "y": 23.45
+          },
+          "scale": {
+            "x": -1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.nose.soft-01.S",
+      "partKey": "r2.face.v1.ADULT.nose.soft-01",
+      "stage": "ADULT",
+      "slot": "nose",
+      "family": "soft-01",
+      "direction": "S",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 384,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "nose-soft-01-front",
+      "placements": [
+        {
+          "anchor": "head.center",
+          "anchorPx": {
+            "x": 64,
+            "y": 28
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 3.15
+          },
+          "originPx": {
+            "x": 64,
+            "y": 31.15
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.nose.soft-01.E",
+      "partKey": "r2.face.v1.ADULT.nose.soft-01",
+      "stage": "ADULT",
+      "slot": "nose",
+      "family": "soft-01",
+      "direction": "E",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 448,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "nose-soft-01-side",
+      "placements": [
+        {
+          "anchor": "head.center",
+          "anchorPx": {
+            "x": 65,
+            "y": 28
+          },
+          "artOffsetPx": {
+            "x": 10.1,
+            "y": 2.65
+          },
+          "originPx": {
+            "x": 75.1,
+            "y": 30.65
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.nose.soft-01.W",
+      "partKey": "r2.face.v1.ADULT.nose.soft-01",
+      "stage": "ADULT",
+      "slot": "nose",
+      "family": "soft-01",
+      "direction": "W",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 0,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "nose-soft-01-side",
+      "placements": [
+        {
+          "anchor": "head.center",
+          "anchorPx": {
+            "x": 63,
+            "y": 28
+          },
+          "artOffsetPx": {
+            "x": -10.1,
+            "y": 2.65
+          },
+          "originPx": {
+            "x": 52.9,
+            "y": 30.65
+          },
+          "scale": {
+            "x": -1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.mouth.rest-01.S",
+      "partKey": "r2.face.v1.ADULT.mouth.rest-01",
+      "stage": "ADULT",
+      "slot": "mouth",
+      "family": "rest-01",
+      "direction": "S",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 64,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "mouth-rest-01-front",
+      "placements": [
+        {
+          "anchor": "mouth",
+          "anchorPx": {
+            "x": 64,
+            "y": 34
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 64,
+            "y": 34
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.mouth.rest-01.E",
+      "partKey": "r2.face.v1.ADULT.mouth.rest-01",
+      "stage": "ADULT",
+      "slot": "mouth",
+      "family": "rest-01",
+      "direction": "E",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 128,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "mouth-rest-01-side",
+      "placements": [
+        {
+          "anchor": "mouth",
+          "anchorPx": {
+            "x": 74,
+            "y": 34
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 74,
+            "y": 34
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.mouth.rest-01.W",
+      "partKey": "r2.face.v1.ADULT.mouth.rest-01",
+      "stage": "ADULT",
+      "slot": "mouth",
+      "family": "rest-01",
+      "direction": "W",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 192,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "mouth-rest-01-side",
+      "placements": [
+        {
+          "anchor": "mouth",
+          "anchorPx": {
+            "x": 54,
+            "y": 34
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 54,
+            "y": 34
+          },
+          "scale": {
+            "x": -1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.mouth.smile-01.S",
+      "partKey": "r2.face.v1.ADULT.mouth.smile-01",
+      "stage": "ADULT",
+      "slot": "mouth",
+      "family": "smile-01",
+      "direction": "S",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 256,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "mouth-smile-01-front",
+      "placements": [
+        {
+          "anchor": "mouth",
+          "anchorPx": {
+            "x": 64,
+            "y": 34
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 64,
+            "y": 34
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.mouth.smile-01.E",
+      "partKey": "r2.face.v1.ADULT.mouth.smile-01",
+      "stage": "ADULT",
+      "slot": "mouth",
+      "family": "smile-01",
+      "direction": "E",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 320,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "mouth-smile-01-side",
+      "placements": [
+        {
+          "anchor": "mouth",
+          "anchorPx": {
+            "x": 74,
+            "y": 34
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 74,
+            "y": 34
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.ADULT.mouth.smile-01.W",
+      "partKey": "r2.face.v1.ADULT.mouth.smile-01",
+      "stage": "ADULT",
+      "slot": "mouth",
+      "family": "smile-01",
+      "direction": "W",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 4,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 384,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "mouth-smile-01-side",
+      "placements": [
+        {
+          "anchor": "mouth",
+          "anchorPx": {
+            "x": 54,
+            "y": 34
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 54,
+            "y": 34
+          },
+          "scale": {
+            "x": -1,
+            "y": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.eyes.open-01.S",
+      "partKey": "r2.face.v1.CHILD.eyes.open-01",
+      "stage": "CHILD",
+      "slot": "eyes",
+      "family": "open-01",
+      "direction": "S",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 448,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "eyes-open-01-front",
+      "placements": [
+        {
+          "anchor": "eye.left",
+          "anchorPx": {
+            "x": 69.005,
+            "y": 45.805
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 69.005,
+            "y": 45.805
+          },
+          "scale": {
+            "x": 0.91,
+            "y": 0.91
+          }
+        },
+        {
+          "anchor": "eye.right",
+          "anchorPx": {
+            "x": 58.995,
+            "y": 45.805
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 58.995,
+            "y": 45.805
+          },
+          "scale": {
+            "x": 0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.eyes.open-01.E",
+      "partKey": "r2.face.v1.CHILD.eyes.open-01",
+      "stage": "CHILD",
+      "slot": "eyes",
+      "family": "open-01",
+      "direction": "E",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 0,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "eyes-open-01-side",
+      "placements": [
+        {
+          "anchor": "eye.right",
+          "anchorPx": {
+            "x": 72.644,
+            "y": 45.077
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 72.644,
+            "y": 45.077
+          },
+          "scale": {
+            "x": 0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.eyes.open-01.W",
+      "partKey": "r2.face.v1.CHILD.eyes.open-01",
+      "stage": "CHILD",
+      "slot": "eyes",
+      "family": "open-01",
+      "direction": "W",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 64,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "eyes-open-01-side",
+      "placements": [
+        {
+          "anchor": "eye.left",
+          "anchorPx": {
+            "x": 55.356,
+            "y": 45.077
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 55.356,
+            "y": 45.077
+          },
+          "scale": {
+            "x": -0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.brows.steady-01.S",
+      "partKey": "r2.face.v1.CHILD.brows.steady-01",
+      "stage": "CHILD",
+      "slot": "brows",
+      "family": "steady-01",
+      "direction": "S",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 128,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "brows-steady-01-front",
+      "placements": [
+        {
+          "anchor": "eye.left",
+          "anchorPx": {
+            "x": 69.005,
+            "y": 45.805
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": -3.8675
+          },
+          "originPx": {
+            "x": 69.005,
+            "y": 41.9375
+          },
+          "scale": {
+            "x": 0.91,
+            "y": 0.91
+          }
+        },
+        {
+          "anchor": "eye.right",
+          "anchorPx": {
+            "x": 58.995,
+            "y": 45.805
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": -3.8675
+          },
+          "originPx": {
+            "x": 58.995,
+            "y": 41.9375
+          },
+          "scale": {
+            "x": -0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.brows.steady-01.E",
+      "partKey": "r2.face.v1.CHILD.brows.steady-01",
+      "stage": "CHILD",
+      "slot": "brows",
+      "family": "steady-01",
+      "direction": "E",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 192,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "brows-steady-01-side",
+      "placements": [
+        {
+          "anchor": "eye.right",
+          "anchorPx": {
+            "x": 72.644,
+            "y": 45.077
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": -3.8675
+          },
+          "originPx": {
+            "x": 72.644,
+            "y": 41.2095
+          },
+          "scale": {
+            "x": 0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.brows.steady-01.W",
+      "partKey": "r2.face.v1.CHILD.brows.steady-01",
+      "stage": "CHILD",
+      "slot": "brows",
+      "family": "steady-01",
+      "direction": "W",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 256,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "brows-steady-01-side",
+      "placements": [
+        {
+          "anchor": "eye.left",
+          "anchorPx": {
+            "x": 55.356,
+            "y": 45.077
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": -3.8675
+          },
+          "originPx": {
+            "x": 55.356,
+            "y": 41.2095
+          },
+          "scale": {
+            "x": -0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.nose.soft-01.S",
+      "partKey": "r2.face.v1.CHILD.nose.soft-01",
+      "stage": "CHILD",
+      "slot": "nose",
+      "family": "soft-01",
+      "direction": "S",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 320,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "nose-soft-01-front",
+      "placements": [
+        {
+          "anchor": "head.center",
+          "anchorPx": {
+            "x": 64,
+            "y": 45.35
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 2.8665
+          },
+          "originPx": {
+            "x": 64,
+            "y": 48.2165
+          },
+          "scale": {
+            "x": 0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.nose.soft-01.E",
+      "partKey": "r2.face.v1.CHILD.nose.soft-01",
+      "stage": "CHILD",
+      "slot": "nose",
+      "family": "soft-01",
+      "direction": "E",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 384,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "nose-soft-01-side",
+      "placements": [
+        {
+          "anchor": "head.center",
+          "anchorPx": {
+            "x": 65,
+            "y": 45.35
+          },
+          "artOffsetPx": {
+            "x": 9.191,
+            "y": 2.4115
+          },
+          "originPx": {
+            "x": 74.191,
+            "y": 47.7615
+          },
+          "scale": {
+            "x": 0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.nose.soft-01.W",
+      "partKey": "r2.face.v1.CHILD.nose.soft-01",
+      "stage": "CHILD",
+      "slot": "nose",
+      "family": "soft-01",
+      "direction": "W",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 448,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "nose-soft-01-side",
+      "placements": [
+        {
+          "anchor": "head.center",
+          "anchorPx": {
+            "x": 63,
+            "y": 45.35
+          },
+          "artOffsetPx": {
+            "x": -9.191,
+            "y": 2.4115
+          },
+          "originPx": {
+            "x": 53.809,
+            "y": 47.7615
+          },
+          "scale": {
+            "x": -0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.mouth.rest-01.S",
+      "partKey": "r2.face.v1.CHILD.mouth.rest-01",
+      "stage": "CHILD",
+      "slot": "mouth",
+      "family": "rest-01",
+      "direction": "S",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 0,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "mouth-rest-01-front",
+      "placements": [
+        {
+          "anchor": "mouth",
+          "anchorPx": {
+            "x": 64,
+            "y": 50.81
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 64,
+            "y": 50.81
+          },
+          "scale": {
+            "x": 0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.mouth.rest-01.E",
+      "partKey": "r2.face.v1.CHILD.mouth.rest-01",
+      "stage": "CHILD",
+      "slot": "mouth",
+      "family": "rest-01",
+      "direction": "E",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 64,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "mouth-rest-01-side",
+      "placements": [
+        {
+          "anchor": "mouth",
+          "anchorPx": {
+            "x": 73.19,
+            "y": 50.81
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 73.19,
+            "y": 50.81
+          },
+          "scale": {
+            "x": 0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.mouth.rest-01.W",
+      "partKey": "r2.face.v1.CHILD.mouth.rest-01",
+      "stage": "CHILD",
+      "slot": "mouth",
+      "family": "rest-01",
+      "direction": "W",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 128,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "mouth-rest-01-side",
+      "placements": [
+        {
+          "anchor": "mouth",
+          "anchorPx": {
+            "x": 54.81,
+            "y": 50.81
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 54.81,
+            "y": 50.81
+          },
+          "scale": {
+            "x": -0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.mouth.smile-01.S",
+      "partKey": "r2.face.v1.CHILD.mouth.smile-01",
+      "stage": "CHILD",
+      "slot": "mouth",
+      "family": "smile-01",
+      "direction": "S",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 192,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "mouth-smile-01-front",
+      "placements": [
+        {
+          "anchor": "mouth",
+          "anchorPx": {
+            "x": 64,
+            "y": 50.81
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 64,
+            "y": 50.81
+          },
+          "scale": {
+            "x": 0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.mouth.smile-01.E",
+      "partKey": "r2.face.v1.CHILD.mouth.smile-01",
+      "stage": "CHILD",
+      "slot": "mouth",
+      "family": "smile-01",
+      "direction": "E",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 256,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "mouth-smile-01-side",
+      "placements": [
+        {
+          "anchor": "mouth",
+          "anchorPx": {
+            "x": 73.19,
+            "y": 50.81
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 73.19,
+            "y": 50.81
+          },
+          "scale": {
+            "x": 0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    },
+    {
+      "key": "r2.face.v1.CHILD.mouth.smile-01.W",
+      "partKey": "r2.face.v1.CHILD.mouth.smile-01",
+      "stage": "CHILD",
+      "slot": "mouth",
+      "family": "smile-01",
+      "direction": "W",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "crop": {
+        "x": 32,
+        "y": 20,
+        "w": 64,
+        "h": 64
+      },
+      "frame": {
+        "x": 320,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "sourceGroup": "mouth-smile-01-side",
+      "placements": [
+        {
+          "anchor": "mouth",
+          "anchorPx": {
+            "x": 54.81,
+            "y": 50.81
+          },
+          "artOffsetPx": {
+            "x": 0,
+            "y": 0
+          },
+          "originPx": {
+            "x": 54.81,
+            "y": 50.81
+          },
+          "scale": {
+            "x": -0.91,
+            "y": 0.91
+          }
+        }
+      ]
+    }
+  ]
+}
