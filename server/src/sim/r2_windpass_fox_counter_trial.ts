@@ -12,6 +12,8 @@ import { WorldSim } from './world_sim.ts';
 
 const MODE='in-process-windpass-fox-counter-trial@1';
 const PHASE_MODE='in-process-windpass-fox-phase-training@2';
+const GATE_P1_MODE='in-process-windpass-fox-gate-p1@1';
+export const FOX_GATE_W9_CELL=Object.freeze([55,42] as const);
 const PHASE_TRAINING_HP=160;
 const BOSS_ID='boss_fox_kitsune';
 const successCount=3;
@@ -31,6 +33,9 @@ export interface WindpassFoxCounterTrialOptions {
 }
 export type WindpassFoxPhaseTrainingOptions=Readonly<
   Omit<WindpassFoxCounterTrialOptions,'mode'>&{mode:typeof PHASE_MODE}
+>;
+export type WindpassFoxGateP1Options=Readonly<
+  Omit<WindpassFoxCounterTrialOptions,'mode'>&{mode:typeof GATE_P1_MODE;worldSaveId:string;saveEpoch:string}
 >;
 type Foot={x:number;y:number;z:number};
 type Result='cleared-p1-trial'|'knocked-out'|'withdrew'|'time-ended'|'unavailable';
@@ -69,9 +74,16 @@ export function createWindpassFoxPhaseTraining(o:WindpassFoxPhaseTrainingOptions
   return Object.freeze({...built.legacy,viewPhases:built.viewPhases});
 }
 
-function install(o:WindpassFoxCounterTrialOptions|WindpassFoxPhaseTrainingOptions,training:boolean) {
-  const mode=training?PHASE_MODE:MODE;
-  if(!o||typeof o!=='object'||Reflect.ownKeys(o).length!==keys.length||!keys.every(k=>Object.hasOwn(o,k))||
+/** Trusted passage receiver, not a second route out of this private W9. */
+export function createWindpassFoxGateP1Trial(o:WindpassFoxGateP1Options) {
+  return install(o,false,true).legacy;
+}
+
+function install(o:WindpassFoxCounterTrialOptions|WindpassFoxPhaseTrainingOptions|WindpassFoxGateP1Options,
+  training:boolean,gated=false) {
+  const mode=gated?GATE_P1_MODE:training?PHASE_MODE:MODE;
+  const expected=gated?[...keys,'worldSaveId','saveEpoch']:keys;
+  if(!o||typeof o!=='object'||Reflect.ownKeys(o).length!==expected.length||!expected.every(k=>Object.hasOwn(o,k))||
     o.mode!==mode||o.backend!=='memory'||o.contentKey!==WINDPASS_CONTENT||o.mapVersion!==FOX_COURT_VERSION||
     !Array.isArray(o.authorizedActors)||o.authorizedActors.length<1||o.authorizedActors.length>2||
     !Array.from(o.authorizedActors).every(allowed)||new Set(o.authorizedActors).size!==o.authorizedActors.length) {
@@ -79,18 +91,35 @@ function install(o:WindpassFoxCounterTrialOptions|WindpassFoxPhaseTrainingOption
   }
   const def=BOSS_BY_ID.get(BOSS_ID);
   if(!def||def.biome!=='SAKURA')throw new Error('Reviewed Windpass Fox definition required');
+  const gateScope=gated&&'worldSaveId' in o&&'saveEpoch' in o&&allowed(o.worldSaveId)&&allowed(o.saveEpoch)
+    ?Object.freeze([o.worldSaveId,o.saveEpoch] as const):null;
+  if(gated&&!gateScope)throw new Error('Explicit W9 passage scope required');
   const map=buildWindpassFoxCourtScene();
+  const [gateX,gateY]=FOX_GATE_W9_CELL;
+  if(gated){
+    const cell=(x:number,y:number)=>map.tiles[y*map.engineSize+x];
+    const dryMark=(x:number,y:number)=>{
+      const t=cell(x,y);return t?.floor===2&&t.elev===Elevation.GROUND&&t.base===BaseFluid.GRASS&&t.obj===0;
+    };
+    if(!dryMark(gateX,gateY)||!dryMark(gateX-1,gateY)||!dryMark(...n.northRefuge)||
+      cell(gateX,gateY-1)?.obj!==351||cell(gateX,gateY+1)?.obj!==351)throw new Error('Authored W9 aperture changed');
+  }
   const altar=Object.freeze({id:'private-fox-court-practice-focus',x:n.focus[0]+.5,y:n.focus[1]+.5,biome:def.biome});
-  const entry=Object.freeze({x:map.entry[0]+.5,y:map.entry[1]+.5,z:0});
-  const evacuation=Object.freeze({x:n.lowerClock[0]+.5,y:n.lowerClock[1]+.5,z:0});
+  const entryCell=gated?FOX_GATE_W9_CELL:map.entry;
+  const entry=Object.freeze({x:entryCell[0]+.5,y:entryCell[1]+.5,z:0});
+  const refuge=gated?n.northRefuge:n.lowerClock;
+  const evacuation=Object.freeze({x:refuge[0]+.5,y:refuge[1]+.5,z:0});
   const members=new Map<FoxCounterSeat,ReturnType<typeof makeMember>>();
   function makeMember(actor:string) {
     let serial=0;
     const fresh=(p:Readonly<Foot>)=>{
-      const sim=new WorldSim({sizeCells:map.engineSize,roomId:JSON.stringify([mode,actor,serial++]),seed:829,
+      const sim=new WorldSim({sizeCells:map.engineSize,roomId:JSON.stringify([mode,...(gateScope??[]),actor,serial++]),seed:829,
         collision:true,mobs:false,wiring:false,camps:[],altars:[altar],archiveSink:null,
         townCenter:{x:1,y:1},regionAt:()=> 'crimson-windpass',biomeAt:()=> 'SAKURA'});
       for(let y=0;y<map.engineSize;y++)for(let x=0;x<map.engineSize;x++)sim.setCell(x,y,map.tiles[y*map.engineSize+x]!);
+      // A real wall in this installed W9 copy alone. The adjacent original
+      // Wind body is still parked on dry ground in its own scene.
+      if(gated)sim.setCell(gateX-1,gateY,{elev:Elevation.GROUND,base:BaseFluid.ROCK,obj:351,floor:0,wire:0,meta:0});
       sim.addPlayer(actor,p.x,p.y);
       // Scene-owned temporary loadout, never put into a bag or a persisted profile.
       sim.setProfile(actor,{wearing:[loanBlade]});
@@ -186,7 +215,8 @@ function install(o:WindpassFoxCounterTrialOptions|WindpassFoxPhaseTrainingOption
         guide:prior?results[prior.outcome]:w?'三扇已定，侧步避开再反击。':
           t&&t.counterUntil>t.frames?'扇声落了。靠近绯月，反击一次。':
           t?.phaseTwo?'分身只在圈内蓄力。读圈、侧退，门口始终可退。':
-          t?'等绯月举扇。门口始终可退。':'从下钟沿山道到狐苑试演印，自选是否入场。',
+          t?'等绯月举扇。门口始终可退。':gated?'沿窄道到狐苑试演印；退出请亲到西侧接续点。':
+          '从下钟沿山道到狐苑试演印，自选是否入场。',
         counter:t&&Object.freeze({earned:t.counters,target:successCount,remainingFrames:Math.max(0,t.counterUntil-t.frames)}),
         warning:w&&t?Object.freeze({cast:t.casts,remainingFrames:w.until-t.frames,
           cue:'raise-paper-fan' as const,label:'纸扇朝向已定，走出扇缘再反击' as const,
