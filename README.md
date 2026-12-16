@@ -11,11 +11,12 @@
 
 ## 当前进度 / 交付清单
 
-**晨曦群岛 R2 开发中，尚未开放试玩。** 当前工程快照：[65e4217](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/65e42170c7eb1632007af4bcfecd5c07b0ed99f7)（2026-12-16）。从[交付清单](docs/DELIVERY-BOARD.md)看完成项、未验收项和下一步，从[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)看玩法与内容。
+**晨曦群岛 R2 开发中，尚未开放试玩。** 当前工程快照：[90917f1](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/90917f13100511d2a9f0d2f03fc541be0e6857fd)（2026-12-16）。从[交付清单](docs/DELIVERY-BOARD.md)看完成项、未验收项和下一步，从[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)看玩法与内容。
 
-- **九地已完成作者设计**（[PR #24](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/24)）。晨曦镇首班、双叉溪湾水务与邮袋、果园河原磨坊、绯樱风廊校准返程已有各自的隔离工程验证（[镇 #26](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/26)、[溪湾 #29](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/29)、[河原 #28](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/28)、[风廊 #30](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/30)），还没有连成可从手机入口游玩的九地流程。
-- **溪湾两条工程证据分开。** 私有试流可签发待提交的水力证据（[PR #23](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/23)）；真实地点的邮袋交接会产出本人的 SQLite 托管收据（[PR #29](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/29)）。公共供水、任务与库存的联合提交仍待接入。
-- **构建与验收分开。** 现有客户端已通过隔离 Vite 构建；R2 模块化素材仍在入库验收。受控手机入口、完整章流程、全量发布门禁及真机体验还未签收。R2 使用新测试域和独立数据库，不依赖迁移旧测试档；开发和验收完成前不对外开放。
+- **九地作者设计已合并**（[#24](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/24)）；八处有各自的隔离工程场景。[晨曦镇→双叉溪湾](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/34)已在隔离进程验证步行、返回及再次进入；首班签章、接单、交件和私人回执归同一席位。其余是地区切片，不是八处或九处可从手机游玩的关卡。
+- **溪湾已有隔离共享水务。** [D2](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/33)把同一席位的真实交件与实流证据接成两道闸、共享水位和公共版本的内存变更。[SQLite](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/29)只持久化私有邮袋回执；正式水务恢复、任务回报和普通库存还没有共同提交，也未挂到章间入口。
+- **原始素材已入库。** 两张 PNG 图集与草甸怪物原稿（[#32](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/32)），以及 45 件可编辑人物 SVG、分层清单、人物和溪湾路标概念原图（[#35](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/35)）均已提交。素材尚未由 R2 默认客户端加载或完成真机验收。
+- **构建与验收分开。** 已有隔离客户端构建；受控手机入口、完整章流程、全量发布门禁与目标设备未签收。R2 使用新测试域和独立数据库，不要求迁移旧测试档；开发和验收完成前不对外开放。
 
 能力真正接通、素材入库或设备验收等结果合并后，同步更新本节和[交付清单](docs/DELIVERY-BOARD.md)；分项的具体 SHA 与复验口径以清单为准。
 
