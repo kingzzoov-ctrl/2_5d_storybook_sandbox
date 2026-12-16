@@ -1,7 +1,8 @@
-import { createCrimsonWindpassPreview, type WindpassCalibrator, type WindpassSeat } from './r2_crimson_windpass_preview.ts';
+import { createCrimsonWindpassPreview, createCrimsonWindpassW8Practice, type WindpassCalibrator, type WindpassSeat } from './r2_crimson_windpass_preview.ts';
 import { createCloudDockPractice, type CloudDockKit, type CloudDockSeat } from './r2_cloud_cable_isles_preview.ts';
 import { WINDPASS_CONTENT, WINDPASS_MAP, WINDPASS_SHIFT_MARKS } from '../world/chapters/crimson_windpass_scene.ts';
 import { CLOUD_DOCK_CONTENT, CLOUD_DOCK_MAP } from '../world/chapters/cloud_cable_isles_scene.ts';
+import { WIND_CLOUD_PASSAGE_MAP } from '../world/chapters/wind_cloud_passage_scene.ts';
 
 export const WIND_CLOUD_REHEARSAL = 'crimson-windpass:cloud-dispatch-rehearsal';
 export interface WindCloudDispatchOptions {
@@ -10,6 +11,11 @@ export interface WindCloudDispatchOptions {
   readonly worldSaveId: string;
   readonly saveEpoch: string;
   readonly authorizedActors: readonly string[];
+}
+export interface WindCloudWalkedInstallOptions extends Omit<WindCloudDispatchOptions, 'mode'> {
+  readonly mode: 'in-process-wind-cloud-walked-dispatch@1';
+  readonly windMap: typeof WIND_CLOUD_PASSAGE_MAP;
+  readonly cloudMap: typeof CLOUD_DOCK_MAP;
 }
 const docketTag = Symbol('wind-cloud-docket'), replyTag = Symbol('wind-cloud-reply');
 const receiptTag = Symbol('wind-cloud-receipt');
@@ -39,10 +45,33 @@ export function createWindCloudDispatch(o: WindCloudDispatchOptions) {
       o.mode !== 'in-process-wind-cloud-dispatch' || o.backend !== 'memory' || !Array.isArray(o.authorizedActors)) {
     throw new Error('Explicit isolated Windpass–Cloud scope required');
   }
-  const {worldSaveId, saveEpoch} = o;
-  const authorizedActors = Array.from(o.authorizedActors);
+  const scope = identity(o);
   const wind = createCrimsonWindpassPreview({mode:'in-process-crimson-windpass', backend:'memory',
-    worldSaveId, saveEpoch, authorizedActors, contentKey:WINDPASS_CONTENT, mapVersion:WINDPASS_MAP});
+    ...scope, contentKey:WINDPASS_CONTENT, mapVersion:WINDPASS_MAP});
+  return assembleDispatch(o.mode, scope, wind);
+}
+
+/** Trusted installation seam for one route. Same #765 proof owners and Cloud
+ * engine; no requests can supply a view, parcel proof, identity or position. */
+export function installWindCloudWalkedDispatch(o: WindCloudWalkedInstallOptions) {
+  const keys = ['mode', 'backend', 'worldSaveId', 'saveEpoch', 'authorizedActors', 'windMap', 'cloudMap'];
+  if (!o || typeof o !== 'object' || Reflect.ownKeys(o).length !== keys.length || !keys.every(k => Object.hasOwn(o, k)) ||
+      o.mode !== 'in-process-wind-cloud-walked-dispatch@1' || o.backend !== 'memory' || !Array.isArray(o.authorizedActors) ||
+      o.windMap !== WIND_CLOUD_PASSAGE_MAP || o.cloudMap !== CLOUD_DOCK_MAP) throw Error('Explicit walked dispatch scope required');
+  const scope = identity(o);
+  const {practice, verifyOwnW8, verifyOwnWindDesk} = createCrimsonWindpassW8Practice({
+    mode:'in-process-crimson-windpass-w8@1', backend:'memory', ...scope, contentKey:WINDPASS_CONTENT, mapVersion:o.windMap,
+  });
+  return Object.freeze({ relay:assembleDispatch(o.mode, scope, practice), verifyOwnW8, verifyOwnWindDesk });
+}
+
+function identity(o: WindCloudDispatchOptions | WindCloudWalkedInstallOptions) {
+  const {worldSaveId,saveEpoch} = o, authorizedActors = Array.from(o.authorizedActors);
+  return {worldSaveId,saveEpoch,authorizedActors};
+}
+type ActualWind = ReturnType<typeof createCrimsonWindpassPreview> | ReturnType<typeof createCrimsonWindpassW8Practice>['practice'];
+function assembleDispatch<Mode extends string, Wind extends ActualWind>(mode:Mode, scope:ReturnType<typeof identity>, wind:Wind) {
+  const {worldSaveId,saveEpoch,authorizedActors} = scope;
   const cloud = createCloudDockPractice({mode:'in-process-cloud-cable-isles', backend:'memory',
     worldSaveId, saveEpoch, authorizedActors, contentKey:CLOUD_DOCK_CONTENT, mapVersion:CLOUD_DOCK_MAP, entry:'windEntry'});
   const byActor = new Map<string, Member>(), windMembers = new Map<WindpassSeat, Member>();
@@ -57,7 +86,7 @@ export function createWindCloudDispatch(o: WindCloudDispatchOptions) {
   const receiptResult = (receipt: WindCloudReceipt) =>
     ({ status:'private-dispatch-rehearsal' as const, key:WIND_CLOUD_REHEARSAL, receipt });
   return Object.freeze({
-    scope: Object.freeze({worldSaveId, saveEpoch, mode:o.mode}),
+    scope: Object.freeze({worldSaveId, saveEpoch, mode}),
     wind: Object.freeze(windWalk), cloud: Object.freeze(cloudWalk),
     fileAtWindDesk(seat: WindpassSeat, hold: WindpassCalibrator) {
       const member = windMembers.get(seat);

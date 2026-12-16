@@ -2,6 +2,9 @@ import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
 import { buildCrimsonWindpassScene, WINDPASS_CHAPTER, WINDPASS_CONTENT, WINDPASS_MAP, WINDPASS_NODES,
   WINDPASS_SHIFT_EVIDENCE, WINDPASS_SHIFT_MARKS, WINDPASS_SITES } from '../world/chapters/crimson_windpass_scene.ts';
+import {
+  buildWindCloudPassageScene, WIND_CLOUD_PASSAGE_MAP, WIND_CLOUD_SITES, WIND_CLOUD_W8,
+} from '../world/chapters/wind_cloud_passage_scene.ts';
 import { losBlocked } from '../world/vision.ts';
 import { WorldSim } from './world_sim.ts';
 
@@ -13,6 +16,10 @@ export interface CrimsonWindpassPreviewOptions {
   readonly worldSaveId: string;
   readonly saveEpoch: string;
   readonly authorizedActors: readonly string[];
+}
+export interface CrimsonWindpassW8Options extends Omit<CrimsonWindpassPreviewOptions, 'mode' | 'mapVersion'> {
+  readonly mode: 'in-process-crimson-windpass-w8@1';
+  readonly mapVersion: typeof WIND_CLOUD_PASSAGE_MAP;
 }
 const seatKey = Symbol('windpass-seat'), holdKey = Symbol('windpass-hold'), resultKey = Symbol('windpass-result');
 export interface WindpassSeat { readonly [seatKey]: true }
@@ -40,16 +47,26 @@ interface Member {
 
 /** Scoped opt-in memory rehearsal: no audio/weather/clock/public transition or WorldSim exposure. */
 export function createCrimsonWindpassPreview(o: CrimsonWindpassPreviewOptions) {
+  return installWindpass(o, false).practice;
+}
+
+/** The walked dispatch reuses the authored W8 terrain, which keeps the
+ * optional grate closed and the permanent sheltered approach walkable. */
+export function createCrimsonWindpassW8Practice(o: CrimsonWindpassW8Options) {
+  return Object.freeze(installWindpass(o, true));
+}
+
+function installWindpass<O extends CrimsonWindpassPreviewOptions | CrimsonWindpassW8Options>(o: O, w8: boolean) {
   if (!o || typeof o !== 'object' || Object.keys(o).length !== KEYS.length || !KEYS.every(k => Object.hasOwn(o, k)) ||
-      o.mode !== 'in-process-crimson-windpass' || o.backend !== 'memory' || o.contentKey !== WINDPASS_CONTENT ||
-      o.mapVersion !== WINDPASS_MAP || !validId(o.worldSaveId) || !validId(o.saveEpoch) ||
+      o.mode !== (w8 ? 'in-process-crimson-windpass-w8@1' : 'in-process-crimson-windpass') || o.backend !== 'memory' || o.contentKey !== WINDPASS_CONTENT ||
+      o.mapVersion !== (w8 ? WIND_CLOUD_PASSAGE_MAP : WINDPASS_MAP) || !validId(o.worldSaveId) || !validId(o.saveEpoch) ||
       !Array.isArray(o.authorizedActors) || o.authorizedActors.length < 1 || o.authorizedActors.length > 4 ||
       !Array.from(o.authorizedActors).every(validId) || new Set(o.authorizedActors).size !== o.authorizedActors.length) {
     throw new Error('Explicit isolated Windpass scope required');
   }
   const { contentKey, mapVersion, worldSaveId, saveEpoch } = o;
-  const scope = Object.freeze({ contentKey, mapVersion, worldSaveId, saveEpoch, chapter: WINDPASS_CHAPTER });
-  const layout = buildCrimsonWindpassScene();
+  const scope = Object.freeze({ contentKey, mapVersion: mapVersion as O['mapVersion'], worldSaveId, saveEpoch, chapter: WINDPASS_CHAPTER });
+  const layout = w8 ? buildWindCloudPassageScene() : buildCrimsonWindpassScene();
   const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < layout.width && y < layout.height;
   const world = new WorldSim({
     sizeCells: layout.engineSize, roomId: JSON.stringify([o.mode, contentKey, mapVersion, worldSaveId, saveEpoch]),
@@ -88,7 +105,7 @@ export function createCrimsonWindpassPreview(o: CrimsonWindpassPreviewOptions) {
     return { seen: stationOrder.filter(s => c?.seen.has(s)), aligned: stationOrder.filter(s => c?.aligned.has(s)),
       returnedViaExterior: c?.returnedViaExterior ?? false };
   }
-  return Object.freeze({
+  const practice = Object.freeze({
     scope, seats,
     view(seat: WindpassSeat) {
       const m = people.get(seat);
@@ -170,4 +187,23 @@ export function createCrimsonWindpassPreview(o: CrimsonWindpassPreviewOptions) {
         : deny('stale-evidence');
     },
   });
+  function verifyOwnW8(seat: WindpassSeat) {
+    const m = people.get(seat);
+    if (!w8 || !m) return deny('foreign-seat');
+    const p = world.playerPosition(m.actor), [x, y] = WIND_CLOUD_W8;
+    if (!p || p.z !== 0 || !Number.isFinite(p.x) || !Number.isFinite(p.y) ||
+        Math.abs(p.x - x - .5) > .25 || Math.abs(p.y - y - .5) > .25) return deny('out-of-reach');
+    const t = world.grid.fieldsAt(x, y), { at: [tx, ty], obj } = WIND_CLOUD_SITES.landing;
+    if (t.elev !== Elevation.GROUND || t.base !== BaseFluid.GRASS || t.floor !== 2 || t.obj !== 0 ||
+        world.fluid.amountAt(x,y) !== 0 || world.blockAt(tx, ty) !== obj ||
+        losBlocked(p.x, p.y, tx + .5, ty + .5,
+          (a, b) => !inside(a, b) || ((a !== tx || b !== ty) && isSolidObj(world.blockAt(a, b))))) return deny('out-of-reach');
+    return { status: 'own-dry-w8' as const };
+  }
+  function verifyOwnWindDesk(seat: WindpassSeat) {
+    const m = people.get(seat);
+    if (!w8 || !m) return deny('foreign-seat');
+    return eligibleAt(m, 'loanDesk') ? { status: 'own-wind-desk' as const } : deny('out-of-reach');
+  }
+  return { practice, verifyOwnW8, verifyOwnWindDesk };
 }
