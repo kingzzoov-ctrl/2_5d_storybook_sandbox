@@ -3,8 +3,10 @@ import { ARCHIVE_CONTENT, ARCHIVE_NODES, ARCHIVE_SITES, type ArchiveCell } from 
 import { CASE_ORIGINALS, CASE_SITES, KILN_ARCHIVE_K9_MAP } from '../world/chapters/kiln_archive_case_scene.ts';
 import { SALT_ARCHIVE_LANDING_MAP } from '../world/chapters/salt_archive_landing_scene.ts';
 import { SALT_BEACON_STORY_EVIDENCE, SALT_BEACON_STORY_ORIGINALS } from '../world/chapters/salt_tide_beacon_story_scene.ts';
-import { buildClockworkCaseRelayScene, CLOCKWORK_CASE_RELAY_MAP } from './r2_clockwork_archive_relay_gallery.ts';
-import { createKilnArchiveCaseRelayWorkshop } from './r2_kiln_archive_case_arrival.ts';
+import { buildClockworkCaseRelayScene, CLOCKWORK_CASE_RELAY_MAP, RELAY_REHEARSAL } from './r2_clockwork_archive_relay_gallery.ts';
+import {
+  ARCHIVE_NIGHT_COMPARISON, CLOCKWORK_CONTROL_ADVICE, createKilnArchiveCaseRelayWorkshop,
+} from './r2_kiln_archive_case_arrival.ts';
 import { createSaltBeaconArchiveLanding, type SaltBeaconStoryRecord, type SaltBeaconStorySeat } from './r2_salt_tide_beacon_story.ts';
 
 export interface SaltArchiveCasePassageOptions {
@@ -19,11 +21,19 @@ export interface SaltArchiveCasePassageOptions {
   readonly authorizedActors:readonly string[];
   readonly invitedPair:readonly [string,string]|null;
 }
+const BASE_MODE='in-process-salt-archive-case-passage@1';
+const HEARING_MODE='in-process-salt-archive-evidence-hearing@1';
+export type ArchiveEvidenceHearingOptions=Readonly<Omit<SaltArchiveCasePassageOptions,'mode'>&{mode:typeof HEARING_MODE}>;
 export const SALT_REPLY_CASE_NOTE='clockwork-archive:salt-reply-working-note';
+export const ARCHIVE_EVIDENCE_DOCKET='clockwork-archive:independent-working-evidence-docket';
 type LeanBody={x:number;y:number;z:number};
 type Area='kiln'|'foyer'|'salt';
 type Inner=ReturnType<typeof createKilnArchiveCaseRelayWorkshop>['members'][number]['local'];
 type ArchiveVisit=ReturnType<Inner['current']>;
+type Foyer=Extract<ArchiveVisit,{land:'foyer'}>;
+type NightPresentation=Extract<ReturnType<Foyer['compareNightShift']>,{status:'own-night-handoff-comparison'}>['note'];
+type RelayPresentation=Extract<ReturnType<Foyer['fileControlAdvice']>,{status:'own-control-recommendation'}>['note'];
+type Answer='independent-evidence'|'same-day-proves-cause';
 type InnerTicket=Extract<ReturnType<ArchiveVisit['prepareCrossing']>,{status:'crossing-prepared'}>['ticket'];
 type Denial=Readonly<{status:'denied';reason:string}>;
 type PassageReceipt=Readonly<{status:'arrived';land:Area}>;
@@ -40,6 +50,16 @@ type SaltNote=Readonly<{
   foyerSource:typeof CASE_ORIGINALS.returns.source;
   observed:string; boundary:string;
 }>;
+type Docket=Readonly<{
+  key:typeof ARCHIVE_EVIDENCE_DOCKET;
+  night:Readonly<{manual:string;revision:string;handoff:string;foyerRoster:typeof CASE_ORIGINALS.roster.source}>;
+  salt:Readonly<{outbound:string;island:string;dayWithinSalt:string;foyerReturns:typeof CASE_ORIGINALS.returns.source}>;
+  present:Readonly<{rehearsal:typeof RELAY_REHEARSAL;priority:RelayPresentation['priority'];scope:'local-rehearsal-only'}>;
+  finding:string;remaining:string;
+}>;
+function hearingOnly<Enabled extends boolean,Actions extends object>(enabled:Enabled,actions:Actions) {
+  return (enabled?actions:{}) as Enabled extends true ? Actions : Record<never,never>;
+}
 const onPad=(p:LeanBody|null,[x,y]:ArchiveCell)=>p!==null&&p.z===0&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&
   Math.abs(p.x-x-.5)<=.25&&Math.abs(p.y-y-.5)<=.25;
 const deny=<R extends string>(reason:R)=>({status:'denied' as const,reason});
@@ -49,8 +69,19 @@ const fields=['mode','backend','contentKey','kilnMap','foyerMap','saltMap','worl
  * private; at P1 the real Archive body parks while its matched Salt body
  * walks. No map transfer, time, cargo, historical merger or gameplay award. */
 export function createSaltArchiveCasePassage(o:SaltArchiveCasePassageOptions) {
+  return assembleCase(o,false);
+}
+
+/** One private hearing from the two distinct originals and the owner's actual
+ * two-terminal teaching rehearsal. Never a repaired public service, causal
+ * finding, city control, formal case reward or new route.
+ */
+export function createArchiveEvidenceHearing(o:ArchiveEvidenceHearingOptions) {
+  return assembleCase(o,true);
+}
+function assembleCase<Hearing extends boolean>(o:SaltArchiveCasePassageOptions|ArchiveEvidenceHearingOptions,hearing:Hearing) {
   if(!o||typeof o!=='object'||Reflect.ownKeys(o).length!==fields.length||!fields.every(key=>Object.hasOwn(o,key))||
-      o.mode!=='in-process-salt-archive-case-passage@1'||o.backend!=='memory'||o.contentKey!==ARCHIVE_CONTENT||
+      o.mode!==(hearing?HEARING_MODE:BASE_MODE)||o.backend!=='memory'||o.contentKey!==ARCHIVE_CONTENT||
       o.kilnMap!==KILN_ARCHIVE_K9_MAP||o.foyerMap!==CLOCKWORK_CASE_RELAY_MAP||o.saltMap!==SALT_ARCHIVE_LANDING_MAP||
       !Array.isArray(o.authorizedActors))throw Error('Explicit private Archive–Salt installation required');
   const authored=buildClockworkCaseRelayScene();
@@ -73,7 +104,9 @@ export function createSaltArchiveCasePassage(o:SaltArchiveCasePassageOptions) {
   function register(inner:Inner, seat:SaltBeaconStorySeat) {
     let active:Area='kiln',rev=0,pending:Crossing|null=null;
     let outbound:Source|null=null,island:Source|null=null,signed:SaltPaper|null=null,carried:SaltPaper|null=null;
-    let note:SaltNote|null=null;
+    let note:SaltNote|null=null,docket:Docket|null=null;
+    let heardNight:NightPresentation|null=null,heardRelay:RelayPresentation|null=null;
+    const unexpected=Object.freeze(deny('unexpected-hearing-input'));
     const stopped=(land:Area,stamp:number)=>
       active!==land||stamp!==rev ? deny('stale-visit') : pending ? deny('crossing-pending') : null;
     function coastGate() {
@@ -170,30 +203,78 @@ export function createSaltArchiveCasePassage(o:SaltArchiveCasePassageOptions) {
           readOwnStory:act(v.readOwnStory),prepareCrossing:throughFreight,
         });
       }
+      const fileSaltReplyNote=act((reading:'documented-reply-gap'|'same-event',...extra:never[])=>{
+        if(hearing&&extra.length)return unexpected;
+        const body=v.view();
+        if(body.status!=='view'||!onPad(body.position,CASE_SITES.petition.anchor))return deny('out-of-reach');
+        const book=inner.caseBook();
+        if(!book.filed||!book.read.includes('returns'))return deny('need-own-case-and-rejected-reply');
+        if(!carried)return deny('need-own-carried-salt-log');
+        if(reading!=='documented-reply-gap')return deny('records-do-not-share-case-date');
+        const r=salt.story.readOwnLog(seat,carried.record);
+        if(r.status!=='filed-own-beacon-log'||r.key!==SALT_BEACON_STORY_EVIDENCE||r.record!==carried.record)
+          return deny('stale-own-salt-log');
+        return {status:'own-salt-reply-case-note' as const,note:note??=Object.freeze({
+          key:SALT_REPLY_CASE_NOTE,outbound:carried.outbound,island:carried.island,
+          foyerSource:CASE_ORIGINALS.returns.source,
+          observed:'两个潮盐原联同在节庆最后一轮：陆岬发了圆环哨，岛塔却没有获准回哨。',
+          boundary:'回页的退信条另有所载，不能证明是同一天或同一事件，也不能证明今天的设施已打开。',
+        } satisfies SaltNote)};
+      });
+      const compareNightShift=act((reading:Parameters<Foyer['compareNightShift']>[0],...extra:never[])=>{
+        if(hearing&&extra.length)return unexpected;
+        const r=v.compareNightShift(reading);
+        if(hearing&&r.status==='own-night-handoff-comparison')heardNight=r.note;
+        return r;
+      });
+      const fileControlAdvice=act((priority:RelayPresentation['priority'],...extra:never[])=>{
+        if(hearing&&extra.length)return unexpected;
+        const r=v.fileControlAdvice(priority);
+        if(hearing&&r.status==='own-control-recommendation')heardRelay=r.note;
+        return r;
+      });
+      const holdHearing=act((answer:Answer,...extra:never[])=>{
+        if(extra.length)return unexpected;
+        const body=v.view();
+        if(body.status!=='view'||!onPad(body.position,CASE_SITES.petition.anchor))return deny('out-of-reach');
+        if(answer!=='independent-evidence')return deny('records-do-not-establish-one-timeline-or-cause');
+        if(!heardNight)return deny('need-own-night-presentation');
+        if(!note)return deny('need-own-salt-presentation');
+        if(!heardRelay)return deny('need-own-relay-presentation');
+        // All three were explicitly presented earlier. These exact calls are
+        // idempotent reads of the same existing notes and their native receipts,
+        // not an alternate path for the hearing to sign earlier steps.
+        const n=v.compareNightShift('different-handoff-rules');
+        const s=fileSaltReplyNote('documented-reply-gap');
+        const present=v.fileControlAdvice(heardRelay.priority);
+        if(n.status!=='own-night-handoff-comparison'||n.note!==heardNight||
+          n.note.key!==ARCHIVE_NIGHT_COMPARISON||n.note.rosterSource!==CASE_ORIGINALS.roster.source||
+          s.status!=='own-salt-reply-case-note'||s.note!==note||
+          s.note.foyerSource!==CASE_ORIGINALS.returns.source||s.note.outbound.source===s.note.island.source||
+          s.note.outbound.day!==s.note.island.day||
+          present.status!=='own-control-recommendation'||present.note!==heardRelay||
+          present.note.key!==CLOCKWORK_CONTROL_ADVICE||present.note.reading!==n.note.key||
+          present.note.exercise!==RELAY_REHEARSAL)return deny('own-hearing-source-unavailable');
+        docket??=Object.freeze({
+          key:ARCHIVE_EVIDENCE_DOCKET,
+          night:Object.freeze({manual:n.note.manual.source,revision:n.note.manual.revision,handoff:n.note.handoff.source,
+            foyerRoster:n.note.rosterSource}),
+          salt:Object.freeze({outbound:s.note.outbound.source,island:s.note.island.source,
+            dayWithinSalt:s.note.outbound.day,foyerReturns:s.note.foyerSource}),
+          present:Object.freeze({rehearsal:present.note.exercise,priority:present.note.priority,scope:'local-rehearsal-only'}),
+          finding:'夜窑交班守则与前庭名册不同；潮盐两联互相说明发出圆环哨却没获准回哨，不与夜窑并成一事。',
+          remaining:'两路旧档不足以断定同日、同因或谁下令；继电教学仅为本人试验，不能证明当代设施已修复或城钟已接通。',
+        } satisfies Docket);
+        return Object.freeze({status:'own-independent-evidence-hearing' as const,docket});
+      });
       return Object.freeze({
         land:v.land,view:act(v.view),move:act(v.move),notice:act(v.notice),openCase:act(v.openCase),
-        readOriginal:act(v.readOriginal),fileLead:act(v.fileLead),compareNightShift:act(v.compareNightShift),
+        readOriginal:act(v.readOriginal),fileLead:act(v.fileLead),compareNightShift,
         relayState:act(v.relayState),startRelay:act(v.startRelay),readRelay:act(v.readRelay),
         isolateRelay:act(v.isolateRelay),selectOtherRelay:act(v.selectOtherRelay),endRelay:act(v.endRelay),
-        abortRelay:act(v.abortRelay),fileRelayStudy:act(v.fileRelayStudy),fileControlAdvice:act(v.fileControlAdvice),
+        abortRelay:act(v.abortRelay),fileRelayStudy:act(v.fileRelayStudy),fileControlAdvice,
         prepareCrossing:throughFreight,prepareSaltLanding:acrossCoast,
-        fileSaltReplyNote:act((reading:'documented-reply-gap'|'same-event')=>{
-          const body=v.view();
-          if(body.status!=='view'||!onPad(body.position,CASE_SITES.petition.anchor))return deny('out-of-reach');
-          const book=inner.caseBook();
-          if(!book.filed||!book.read.includes('returns'))return deny('need-own-case-and-rejected-reply');
-          if(!carried)return deny('need-own-carried-salt-log');
-          if(reading!=='documented-reply-gap')return deny('records-do-not-share-case-date');
-          const r=salt.story.readOwnLog(seat,carried.record);
-          if(r.status!=='filed-own-beacon-log'||r.key!==SALT_BEACON_STORY_EVIDENCE||r.record!==carried.record)
-            return deny('stale-own-salt-log');
-          return {status:'own-salt-reply-case-note' as const,note:note??=Object.freeze({
-            key:SALT_REPLY_CASE_NOTE,outbound:carried.outbound,island:carried.island,
-            foyerSource:CASE_ORIGINALS.returns.source,
-            observed:'两个潮盐原联同在节庆最后一轮：陆岬发了圆环哨，岛塔却没有获准回哨。',
-            boundary:'回页的退信条另有所载，不能证明是同一天或同一事件，也不能证明今天的设施已打开。',
-          } satisfies SaltNote)};
-        }),
+        fileSaltReplyNote,...hearingOnly(hearing,{holdHearing}),
       });
     }
     let current=makeVisit(active,rev);
