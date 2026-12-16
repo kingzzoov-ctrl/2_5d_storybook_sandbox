@@ -41,7 +41,26 @@ const TRAINING_WATER = 260;
  * attached to the authorized body's measured ground cell while held. There is
  * no thermal model, clock, dynamic chocolate, rigid box, inventory or trade.
  */
+interface TransferInput {
+  claimPair(actor: string): boolean;
+  close(actor: string, outcome: 'return-dry' | 'discard-flour' | 'discard-toast' | 'received'): void;
+}
 export function createSugarTideShoalPreview(options: SugarTidePreviewOptions) {
+  const built = makeSugarPreview(options, null);
+  return Object.freeze({ ...built, borrowBatch(seat: SugarTideSeat) {
+    const result = built.borrowBatch(seat);
+    if (result.status === 'denied' && result.reason === 'awaiting-complete-pair') throw new Error('Unexpected standalone transfer');
+    return result;
+  } });
+}
+
+/** Internal composition port. The paired factory, not a seat caller, owns the ledger. */
+export function createSugarTransferReceiver(options: SugarTidePreviewOptions, transfer: TransferInput) {
+  if (options?.entry !== 'orchardQuay') throw new Error('Paired Sugar practice starts at the Orchard quay approach');
+  return makeSugarPreview(options, transfer);
+}
+
+function makeSugarPreview(options: SugarTidePreviewOptions, transfer: TransferInput | null) {
   if (!options || typeof options !== 'object' || Object.keys(options).length !== KEYS.length
     || !KEYS.every(k => Object.hasOwn(options, k)) || options.mode !== 'in-process-sugar-tide-shoal'
     || options.backend !== 'memory' || options.contentKey !== SUGAR_TIDE_CONTENT || options.mapVersion !== SUGAR_TIDE_MAP
@@ -139,6 +158,7 @@ export function createSugarTideShoalPreview(options: SugarTidePreviewOptions) {
       if (!m) return deny('foreign-seat');
       if (!m.surveyed || m.receipt) return deny('wrong-stage');
       if (!near(m, 'dispatch')) return deny('out-of-reach');
+      if (!m.batch && transfer && !transfer.claimPair(m.actor)) return deny('awaiting-complete-pair');
       m.batch ??= { hold: Object.freeze({ [batchTag]: true as const }), stage: 'sealed-flour',
         flour: FLOUR_PER_BATCH, toast: 0, wet: false, checkpoint: null };
       return { status: 'borrowed-practice-lot' as const, hold: m.batch.hold, batch: tally(m.batch) };
@@ -149,6 +169,9 @@ export function createSugarTideShoalPreview(options: SugarTidePreviewOptions) {
       const b = owned(m, hold);
       if (!b || m.receipt) return deny('stale-batch');
       if (!near(m, 'dispatch')) return deny('out-of-reach');
+      if (transfer) {
+        transfer.close(m.actor, b.toast > 0 ? 'discard-toast' : b.wet ? 'discard-flour' : 'return-dry');
+      }
       m.batch = null;
       return { status: 'returned-practice-lot' as const }; // no stock, charge or refund
     },
@@ -190,6 +213,7 @@ export function createSugarTideShoalPreview(options: SugarTidePreviewOptions) {
       if (b.wet) return deny('wet-seal');
       if (!b.checkpoint || b.flour !== 0 || b.toast !== TOAST_PER_BATCH) return deny('need-oven-and-checkpoint');
       if (!near(m, 'receiving')) return deny('out-of-reach');
+      if (transfer && b.stage !== 'received') transfer.close(m.actor, 'received');
       b.stage = 'received';
       m.receipt ??= Object.freeze({ [receiptTag]: true as const });
       return { status: 'private-dry-carry-rehearsal' as const, key: SUGAR_TIDE_REHEARSAL, receipt: m.receipt, batch: tally(b) };

@@ -48,6 +48,22 @@ interface SeatState {
 
 /** Uses the real recipe once; counter entries are captive test custody, not player stock or proof of powered machinery. */
 export function createOrchardValleyPreview(options: OrchardValleyPreviewOptions) {
+  const built = makeOrchardPreview(options, null);
+  return Object.freeze({ ...built, receiveAtFerry(seat: OrchardSeat, hold: OrchardBatch) {
+    const result = built.receiveAtFerry(seat, hold);
+    if (result.status === 'transfer-lot-deposited') throw new Error('Unexpected standalone transfer');
+    return result;
+  } });
+}
+
+/** Internal composition port. The paired factory, not a seat caller, owns the ledger. */
+export function createOrchardTransferSource(options: OrchardValleyPreviewOptions,
+  transfer: { canMill(actor: string): boolean; depositOne(actor: string): number | null }) {
+  return makeOrchardPreview(options, transfer);
+}
+
+function makeOrchardPreview(options: OrchardValleyPreviewOptions,
+  transfer: { canMill(actor: string): boolean; depositOne(actor: string): number | null } | null) {
   if (!options || typeof options !== 'object' || Object.keys(options).length !== KEYS.length ||
       !KEYS.every(k => Object.hasOwn(options, k)) || options.mode !== 'in-process-orchard-valley' ||
       options.backend !== 'memory' || options.contentKey !== ORCHARD_CONTENT || options.mapVersion !== ORCHARD_MAP ||
@@ -60,6 +76,7 @@ export function createOrchardValleyPreview(options: OrchardValleyPreviewOptions)
   const output = recipe?.output ?? 1;
   if (recipe?.station !== MILL || grainPerLot === undefined || !Number.isSafeInteger(grainPerLot) ||
       grainPerLot <= 0 || !Number.isSafeInteger(output) || output <= 0) throw new Error('Missing reviewed single-input mill recipe');
+  if (transfer && (grainPerLot !== 2 || output !== 1)) throw new Error('Orchard transfer requires exact reviewed mill yield');
   const { contentKey, mapVersion, worldSaveId, saveEpoch } = options;
   const scope = Object.freeze({ contentKey, mapVersion, worldSaveId, saveEpoch, chapter: ORCHARD_CHAPTER });
   const scene = buildOrchardValleyScene();
@@ -127,7 +144,7 @@ export function createOrchardValleyPreview(options: OrchardValleyPreviewOptions)
       const m = members.get(seat);
       if (!m) return deny('foreign-seat');
       if (mill !== 'west' && mill !== 'east') return deny('invalid-mill');
-      if (!m.drySeen || !m.wetSeen || m.evidence) return deny('wrong-stage');
+      if (!m.drySeen || !m.wetSeen || m.evidence || (transfer && !transfer.canMill(m.actor))) return deny('wrong-stage');
       if (!near(m, 'farmLedger')) return deny('out-of-reach');
       if (m.batch && (m.batch.mill !== mill || m.batch.stage !== 'sealed')) return deny('wrong-stage');
       m.batch ??= { hold: Object.freeze({ [batchTag]: true as const }), stage: 'sealed', mill, grain: grainPerLot, flour: 0 };
@@ -173,6 +190,13 @@ export function createOrchardValleyPreview(options: OrchardValleyPreviewOptions)
       if (!b) return deny('stale-batch');
       if (b.stage !== 'weighed' && b.stage !== 'received') return deny('wrong-stage');
       if (!near(m, 'ferryLedger')) return deny('out-of-reach');
+      if (transfer) {
+        if (b.stage !== 'weighed' || b.grain !== 0 || b.flour !== 1) return deny('wrong-stage');
+        const deposited = transfer.depositOne(m.actor);
+        if (deposited === null) return deny('wrong-stage');
+        m.batch = null; // debit the physical source batch on the same synchronous turn
+        return { status: 'transfer-lot-deposited' as const, deposited };
+      }
       b.stage = 'received';
       m.evidence ??= Object.freeze({ [evidenceTag]: true as const });
       return { status: 'private-trial-evidence' as const, key: ORCHARD_FIRST_MILL_EVIDENCE, evidence: m.evidence, trial: tally(b) };
