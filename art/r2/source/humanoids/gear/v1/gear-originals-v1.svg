@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="264" height="108" viewBox="0 0 264 108">
+  <title>R2 original gear: post roll sling and valve wrench</title>
+  <desc>Individual local SVG drawing groups; position on this source board is not a character anchor.</desc>
+  <g id="post-roll-01--S" transform="translate(32 40)">
+    <path d="M-13-11-9-14Q-1-9 4-1L15 15 12 18 2 7Q-3 0-13-11Z" fill="#665241" stroke="#49352c" stroke-width="1.45" stroke-linejoin="round"/>
+    <path d="M-10-11 2 1 12 15" fill="none" stroke="#ba9c6c" stroke-width=".82" stroke-linecap="round"/>
+    <path d="M8 13Q12 10 20 13L21 21Q19 25 10 24L6 22Z" fill="#bd9560" stroke="#50392e" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="m9 14 2-6 8 .3 .6 7Z" fill="#f6e3b7" stroke="#75503a" stroke-width="1.1" stroke-linejoin="round"/>
+    <path d="m11 10 3 2.3 4-2.1" fill="none" stroke="#b38a54" stroke-width=".8"/>
+    <path d="M7 15Q14 16 20 14L20 18Q16 20 10 19L7 18Z" fill="#53817b" stroke="#49362d" stroke-width="1.15"/>
+    <path d="M10 22q5 1 8-1" fill="none" stroke="#ead19a" stroke-width=".8" stroke-linecap="round"/>
+  </g>
+  <g id="post-roll-01--E" transform="translate(83 40)">
+    <path d="M4-13Q4-7 .2-.9L-5 7-10 15-13 13-7 4Q-3-.7 1-13Z" fill="#7d644a" stroke="#4c382d" stroke-width="1.35" stroke-linejoin="round"/>
+    <path d="M-15 9Q-20 11-20 19L-16 23Q-10 24-7 19L-7 12Z" fill="#a47f55" stroke="#4b382e" stroke-width="1.5"/>
+    <path d="m-18 11 .9-5.1 6-1.2 2.6 6.2Z" fill="#e8d2a5" stroke="#76513d" stroke-width="1.05" stroke-linejoin="round"/>
+    <path d="M-20 12Q-13 12-8 10L-7 15-13 17-20 16Z" fill="#4a746f" stroke="#513d30" stroke-width="1.1"/>
+    <path d="M-18 20q3.5 1 7-.7" fill="none" stroke="#d6b989" stroke-width=".85" stroke-linecap="round"/>
+  </g>
+  <g id="post-roll-01--N" transform="translate(135 40)">
+    <path d="M11-14 15-10Q7-6 1 2L-7 15-12 14Q-3-4 11-14Z" fill="#65513d" stroke="#4c362c" stroke-width="1.45" stroke-linejoin="round"/>
+    <path d="M11-11Q5-7-.6.7" fill="none" stroke="#c6a571" stroke-width=".85" stroke-linecap="round"/>
+    <path d="M-19 8Q-9 5-2 10L0 19Q-1 25-12 25L-19 22-21 14Z" fill="#c29a65" stroke="#4e382b" stroke-width="1.55" stroke-linejoin="round"/>
+    <path d="m-18 10 .8-9.2 11-1.4 1.8 11.2Z" fill="#f5e4c1" stroke="#75573a" stroke-width="1.12" stroke-linejoin="round"/>
+    <path d="m-17 3 5.1 3.1 5.2-4.3m-10 5.9 3-2" fill="none" stroke="#b69862" stroke-width=".8" stroke-linecap="round"/>
+    <path d="M-20 10Q-10 12-3 9L-.8 14Q-8 18-18 16L-20 15Z" fill="#5a837c" stroke="#4f4030" stroke-width="1.25"/>
+    <path d="M-10 13v4.9l2.6 1 .3-4.5Z" fill="#d2aa62" stroke="#725639" stroke-width=".85"/>
+    <path d="M-17 20q7 3 14 .7" fill="none" stroke="#f0d299" stroke-width=".85" stroke-linecap="round"/>
+  </g>
+  <g id="post-roll-01--W" transform="translate(187 40)">
+    <path d="M-4-13-1-14Q1-6 .6-.25L9 13 7 16 1 10Q-5 .2-4-13Z" fill="#765d47" stroke="#4a382e" stroke-width="1.45" stroke-linejoin="round"/>
+    <path d="M7 11Q12 6 20 10L22 16 20 22 12 24Q8 23 5 19Z" fill="#c4a064" stroke="#4d382e" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="m9 11 1-7.4 8.3-.4 1.5 8.3Z" fill="#f6e2b5" stroke="#765039" stroke-width="1.05" stroke-linejoin="round"/>
+    <path d="m10.4 5 3.5 2.2 3.9-2.5" fill="none" stroke="#af8953" stroke-width=".8"/>
+    <path d="M6 12Q14 13 21 10L22 15Q16 18 8 17L6 16Z" fill="#56847c" stroke="#4f3e30" stroke-width="1.18"/>
+    <path d="M11 21q5 1 8-1.6" fill="none" stroke="#f0d69d" stroke-width=".88" stroke-linecap="round"/>
+    <path d="m12 14 .55 3 2.5.4-.4-3.5Z" fill="#e1b96f" stroke="#73563a" stroke-width=".75"/>
+  </g>
+  <g id="valve-spanner-01--hand" transform="translate(225 66)">
+    <path d="M-5-2.7 10-2.7Q12-7.8 17-8.4L22-7.6 22.4-5.5 17.4-4.6 16.6-1.8 20.6-.2 23-1.6 23.3 1 21.8 3.9Q17.8 6.7 13 3.1L9.7 2.1-5 2.4Q-7 2.4-7 .2-7-2.6-5-2.7Z" fill="#d6ab65" stroke="#49372d" stroke-width="1.55" stroke-linejoin="round"/>
+    <path d="M11-.5Q14-4.5 17.2-6.3L20.6-6.3M14 2.1Q18.2 4.5 21.2 2" fill="none" stroke="#f4d694" stroke-width="1.05" stroke-linecap="round"/>
+    <path d="M-6-2.7 6-2.55 6 .1 5.7 2.5-5 2.65Q-7 2.5-7 .4-7-2.4-6-2.7Z" fill="#5a7d74" stroke="#4d3930" stroke-width="1.2" stroke-linejoin="round"/>
+    <path d="m-4.3-1.65 .6 2.8m1.9-2.8.7 2.8m2-2.8.7 2.8m2-2.8.65 2.8" fill="none" stroke="#adc0a4" stroke-width=".67" stroke-linecap="round"/>
+  </g>
+</svg>

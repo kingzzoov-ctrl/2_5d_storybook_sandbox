@@ -1,0 +1,808 @@
+{
+  "schema": "r2.gear-art.candidate@1",
+  "status": "source-art-only-no-engine-or-item-identity",
+  "source": {
+    "file": "gear-originals-v1.svg",
+    "sha256": "cdbb53e234d810427fe41552c9a9e36c85bd1f62eec21789b43582e5151f8fe2"
+  },
+  "reviewedRig": {
+    "file": "../../v2/r2-directional-layer-manifest-v2.json",
+    "version": "r2.art.proof.directional.v2",
+    "sha256": "0fdcf90eaf24e50839fe384726372c2cf1ed0ae4361346a7401871a14ffc5457",
+    "sourceSize": {
+      "w": 128,
+      "h": 128
+    },
+    "footPx": {
+      "x": 64,
+      "y": 109
+    }
+  },
+  "artContract": {
+    "directions": [
+      "S",
+      "E",
+      "N",
+      "W"
+    ],
+    "pose": "idle",
+    "depthStack": [
+      "far-gear",
+      "back",
+      "face",
+      "front",
+      "near-gear"
+    ],
+    "assignment": "none",
+    "inheritance": false,
+    "fallback": "none",
+    "scopedParts": [
+      {
+        "ref": "post-roll-01",
+        "slot": "back",
+        "stages": [
+          "ADULT",
+          "CHILD"
+        ],
+        "physicalHand": null
+      },
+      {
+        "ref": "valve-spanner-01",
+        "slot": "hand",
+        "stages": [
+          "ADULT"
+        ],
+        "physicalHands": [
+          "left",
+          "right"
+        ]
+      }
+    ]
+  },
+  "page": {
+    "file": "r2-gear-alpha-v1.png",
+    "w": 256,
+    "h": 256,
+    "cell": {
+      "w": 64,
+      "h": 64
+    },
+    "cols": 4,
+    "rows": 4,
+    "format": "RGBA8888",
+    "minTransparentRimPx": 4,
+    "byteLength": 17603,
+    "sha256": "bb92cc613e48d97f242ec4893420180ad7129b7d67e2987c34fe295c9f0ca56f",
+    "decodedRgbaBytes": 262144,
+    "sampler": {
+      "mag": "nearest",
+      "min": "nearest",
+      "flipY": true,
+      "generateMipmaps": false,
+      "srgb": true,
+      "alpha": "straight"
+    }
+  },
+  "frames": [
+    {
+      "key": "r2.gear.v1.post-roll-01.ADULT.S.back",
+      "artRef": "post-roll-01",
+      "stage": "ADULT",
+      "direction": "S",
+      "pose": "idle",
+      "slot": "back",
+      "physicalHand": null,
+      "anchor": "back.attach",
+      "anchorPx": {
+        "x": 64,
+        "y": 53
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": 1,
+      "scale": {
+        "x": 1,
+        "y": 1
+      },
+      "depth": "near",
+      "sourceGroup": "post-roll-01--S",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 32,
+        "y": 21,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.post-roll-01.ADULT.E.back",
+      "artRef": "post-roll-01",
+      "stage": "ADULT",
+      "direction": "E",
+      "pose": "idle",
+      "slot": "back",
+      "physicalHand": null,
+      "anchor": "back.attach",
+      "anchorPx": {
+        "x": 65,
+        "y": 53
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": 1,
+      "scale": {
+        "x": 1,
+        "y": 1
+      },
+      "depth": "far",
+      "sourceGroup": "post-roll-01--E",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 64,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 33,
+        "y": 21,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.post-roll-01.ADULT.N.back",
+      "artRef": "post-roll-01",
+      "stage": "ADULT",
+      "direction": "N",
+      "pose": "idle",
+      "slot": "back",
+      "physicalHand": null,
+      "anchor": "back.attach",
+      "anchorPx": {
+        "x": 64,
+        "y": 53
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": 1,
+      "scale": {
+        "x": 1,
+        "y": 1
+      },
+      "depth": "near",
+      "sourceGroup": "post-roll-01--N",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 128,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 32,
+        "y": 21,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.post-roll-01.ADULT.W.back",
+      "artRef": "post-roll-01",
+      "stage": "ADULT",
+      "direction": "W",
+      "pose": "idle",
+      "slot": "back",
+      "physicalHand": null,
+      "anchor": "back.attach",
+      "anchorPx": {
+        "x": 63,
+        "y": 53
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": 1,
+      "scale": {
+        "x": 1,
+        "y": 1
+      },
+      "depth": "near",
+      "sourceGroup": "post-roll-01--W",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 192,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 31,
+        "y": 21,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.post-roll-01.CHILD.S.back",
+      "artRef": "post-roll-01",
+      "stage": "CHILD",
+      "direction": "S",
+      "pose": "idle",
+      "slot": "back",
+      "physicalHand": null,
+      "anchor": "back.attach",
+      "anchorPx": {
+        "x": 64,
+        "y": 68
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": 1,
+      "scale": {
+        "x": 0.78,
+        "y": 0.78
+      },
+      "depth": "near",
+      "sourceGroup": "post-roll-01--S",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 0,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 32,
+        "y": 36,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.post-roll-01.CHILD.E.back",
+      "artRef": "post-roll-01",
+      "stage": "CHILD",
+      "direction": "E",
+      "pose": "idle",
+      "slot": "back",
+      "physicalHand": null,
+      "anchor": "back.attach",
+      "anchorPx": {
+        "x": 65,
+        "y": 68
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": 1,
+      "scale": {
+        "x": 0.78,
+        "y": 0.78
+      },
+      "depth": "far",
+      "sourceGroup": "post-roll-01--E",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 64,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 33,
+        "y": 36,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.post-roll-01.CHILD.N.back",
+      "artRef": "post-roll-01",
+      "stage": "CHILD",
+      "direction": "N",
+      "pose": "idle",
+      "slot": "back",
+      "physicalHand": null,
+      "anchor": "back.attach",
+      "anchorPx": {
+        "x": 64,
+        "y": 68
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": 1,
+      "scale": {
+        "x": 0.78,
+        "y": 0.78
+      },
+      "depth": "near",
+      "sourceGroup": "post-roll-01--N",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 128,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 32,
+        "y": 36,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.post-roll-01.CHILD.W.back",
+      "artRef": "post-roll-01",
+      "stage": "CHILD",
+      "direction": "W",
+      "pose": "idle",
+      "slot": "back",
+      "physicalHand": null,
+      "anchor": "back.attach",
+      "anchorPx": {
+        "x": 63,
+        "y": 68
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": 1,
+      "scale": {
+        "x": 0.78,
+        "y": 0.78
+      },
+      "depth": "near",
+      "sourceGroup": "post-roll-01--W",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 192,
+        "y": 64,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 31,
+        "y": 36,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.valve-spanner-01.ADULT.S.left",
+      "artRef": "valve-spanner-01",
+      "stage": "ADULT",
+      "direction": "S",
+      "pose": "idle",
+      "slot": "hand",
+      "physicalHand": "left",
+      "anchor": "grip.left",
+      "anchorPx": {
+        "x": 89,
+        "y": 74
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": 1,
+      "scale": {
+        "x": 1,
+        "y": 1
+      },
+      "depth": "near",
+      "sourceGroup": "valve-spanner-01--hand",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 0,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 57,
+        "y": 42,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.valve-spanner-01.ADULT.S.right",
+      "artRef": "valve-spanner-01",
+      "stage": "ADULT",
+      "direction": "S",
+      "pose": "idle",
+      "slot": "hand",
+      "physicalHand": "right",
+      "anchor": "grip.right",
+      "anchorPx": {
+        "x": 39,
+        "y": 74
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": -1,
+      "scale": {
+        "x": -1,
+        "y": 1
+      },
+      "depth": "near",
+      "sourceGroup": "valve-spanner-01--hand",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 64,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 7,
+        "y": 42,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.valve-spanner-01.ADULT.E.left",
+      "artRef": "valve-spanner-01",
+      "stage": "ADULT",
+      "direction": "E",
+      "pose": "idle",
+      "slot": "hand",
+      "physicalHand": "left",
+      "anchor": "grip.left",
+      "anchorPx": {
+        "x": 59,
+        "y": 71
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": 1,
+      "scale": {
+        "x": 1,
+        "y": 1
+      },
+      "depth": "far",
+      "sourceGroup": "valve-spanner-01--hand",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 128,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 27,
+        "y": 39,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.valve-spanner-01.ADULT.E.right",
+      "artRef": "valve-spanner-01",
+      "stage": "ADULT",
+      "direction": "E",
+      "pose": "idle",
+      "slot": "hand",
+      "physicalHand": "right",
+      "anchor": "grip.right",
+      "anchorPx": {
+        "x": 76,
+        "y": 76
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": 1,
+      "scale": {
+        "x": 1,
+        "y": 1
+      },
+      "depth": "near",
+      "sourceGroup": "valve-spanner-01--hand",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 192,
+        "y": 128,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 44,
+        "y": 44,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.valve-spanner-01.ADULT.N.left",
+      "artRef": "valve-spanner-01",
+      "stage": "ADULT",
+      "direction": "N",
+      "pose": "idle",
+      "slot": "hand",
+      "physicalHand": "left",
+      "anchor": "grip.left",
+      "anchorPx": {
+        "x": 39,
+        "y": 74
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": -1,
+      "scale": {
+        "x": -1,
+        "y": 1
+      },
+      "depth": "near",
+      "sourceGroup": "valve-spanner-01--hand",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 0,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 7,
+        "y": 42,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.valve-spanner-01.ADULT.N.right",
+      "artRef": "valve-spanner-01",
+      "stage": "ADULT",
+      "direction": "N",
+      "pose": "idle",
+      "slot": "hand",
+      "physicalHand": "right",
+      "anchor": "grip.right",
+      "anchorPx": {
+        "x": 89,
+        "y": 74
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": 1,
+      "scale": {
+        "x": 1,
+        "y": 1
+      },
+      "depth": "near",
+      "sourceGroup": "valve-spanner-01--hand",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 64,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 57,
+        "y": 42,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.valve-spanner-01.ADULT.W.left",
+      "artRef": "valve-spanner-01",
+      "stage": "ADULT",
+      "direction": "W",
+      "pose": "idle",
+      "slot": "hand",
+      "physicalHand": "left",
+      "anchor": "grip.left",
+      "anchorPx": {
+        "x": 52,
+        "y": 76
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": -1,
+      "scale": {
+        "x": -1,
+        "y": 1
+      },
+      "depth": "near",
+      "sourceGroup": "valve-spanner-01--hand",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 128,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 20,
+        "y": 44,
+        "w": 64,
+        "h": 64
+      }
+    },
+    {
+      "key": "r2.gear.v1.valve-spanner-01.ADULT.W.right",
+      "artRef": "valve-spanner-01",
+      "stage": "ADULT",
+      "direction": "W",
+      "pose": "idle",
+      "slot": "hand",
+      "physicalHand": "right",
+      "anchor": "grip.right",
+      "anchorPx": {
+        "x": 69,
+        "y": 71
+      },
+      "localCropAnchor": {
+        "x": 32,
+        "y": 32
+      },
+      "orientation": -1,
+      "scale": {
+        "x": -1,
+        "y": 1
+      },
+      "depth": "far",
+      "sourceGroup": "valve-spanner-01--hand",
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 192,
+        "y": 192,
+        "w": 64,
+        "h": 64
+      },
+      "crop": {
+        "x": 37,
+        "y": 39,
+        "w": 64,
+        "h": 64
+      }
+    }
+  ]
+}
