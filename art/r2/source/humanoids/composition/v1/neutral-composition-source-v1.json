@@ -1,0 +1,177 @@
+{
+  "schema": "r2.neutral-backing-authoring@1",
+  "rig": {
+    "file": "../../v2/r2-directional-layer-manifest-v2.json",
+    "version": "r2.art.proof.directional.v2",
+    "sha256": "0fdcf90eaf24e50839fe384726372c2cf1ed0ae4361346a7401871a14ffc5457"
+  },
+  "choices": [
+    {
+      "stage": "ADULT",
+      "palette": "skin-sand-a",
+      "body": "body-adult-01",
+      "head": "head-oval-01",
+      "hair": "hair-pinesweep-01",
+      "outer": "outer-tide-jacket-01"
+    },
+    {
+      "stage": "CHILD",
+      "palette": "skin-clay-b",
+      "body": "body-child-01",
+      "head": "head-round-01",
+      "hair": "hair-sidecap-01",
+      "outer": "outer-gold-apron-01"
+    }
+  ],
+  "planes": {
+    "back": [
+      "body",
+      "head"
+    ],
+    "front": [
+      "hair",
+      "outer"
+    ]
+  },
+  "reservedStack": [
+    "back",
+    "face",
+    "front"
+  ],
+  "dirs": [
+    "S",
+    "E",
+    "N",
+    "W"
+  ],
+  "svgInputs": [
+    {
+      "file": "parts/body-adult-01--E.svg",
+      "sha256": "4df0255f0637634bbeb21ae13f6f52c12596953ec0ad5f09b1b232218e00ab0b"
+    },
+    {
+      "file": "parts/body-adult-01--N.svg",
+      "sha256": "a5830886674674a2be03746a662eecd5bac55c22fbf0f466f85c2ac360ef9c1b"
+    },
+    {
+      "file": "parts/body-adult-01--S.svg",
+      "sha256": "4efb9314985700ff84e023837c0a2a92d8beaf86219f4b3c51dd863752db3581"
+    },
+    {
+      "file": "parts/body-adult-01--W.svg",
+      "sha256": "350156f0cbc0d52e15970b916d07a1e092052b1bd54738167bcf8d1893f3cfe0"
+    },
+    {
+      "file": "parts/body-child-01--E.svg",
+      "sha256": "bd513a6bf99bbe539ddb9e736fe71c25c173cdfa6dcc22564db4e4a8fc8f6f88"
+    },
+    {
+      "file": "parts/body-child-01--N.svg",
+      "sha256": "c6ab26d01ca2efd2d1570f85fbcec6cce60362744d8ab97238fa4c820e176946"
+    },
+    {
+      "file": "parts/body-child-01--S.svg",
+      "sha256": "f86a6b171a0a4aa6311f407479c23f3d334a82b53d642cea434e0a53dde74e8e"
+    },
+    {
+      "file": "parts/body-child-01--W.svg",
+      "sha256": "9be87290af112537e3073be0dde2802b38396dfd62ff9ec0a7eb672cb54a478b"
+    },
+    {
+      "file": "parts/hair-pinesweep-01--E.svg",
+      "sha256": "653ba8e66b2268836597f762c97956f6e24d02d81d839c96593afad5649fab07"
+    },
+    {
+      "file": "parts/hair-pinesweep-01--N.svg",
+      "sha256": "6834891a53a5a80c89de05cb46436f7119ff3aada82234b2955c7fa1e8b0ce89"
+    },
+    {
+      "file": "parts/hair-pinesweep-01--S.svg",
+      "sha256": "221dca683a3a986c66cafc857404cb21595bc1006b5017e88a52e771cea08207"
+    },
+    {
+      "file": "parts/hair-pinesweep-01--W.svg",
+      "sha256": "1863475ead75e2ee99a02108f4e91529aa4a416bffaf61c1cce71b7ddd4b89e0"
+    },
+    {
+      "file": "parts/hair-sidecap-01--E.svg",
+      "sha256": "66c835aadfc8038c7dc03dec1ab49382ab4e783cf51239198bb2845ecc990cfc"
+    },
+    {
+      "file": "parts/hair-sidecap-01--N.svg",
+      "sha256": "b65b42b0267a49bbcfdcd1c7dff146fc74a0b54b09b15be648797eb46aa0f58a"
+    },
+    {
+      "file": "parts/hair-sidecap-01--S.svg",
+      "sha256": "5f94ddbbe031eb68f920be944359b0d02a055e2920d9ffd8eba638d4b5102960"
+    },
+    {
+      "file": "parts/hair-sidecap-01--W.svg",
+      "sha256": "f23f110c394af1506fabdab4da90b3c6d51215f3ab3abbc335a470be7c60f09d"
+    },
+    {
+      "file": "parts/head-oval-01--E.svg",
+      "sha256": "9b2e4f7f126a2f007d66a1d4f130682a17c1d1fbd9306fbccd4674476c29f055"
+    },
+    {
+      "file": "parts/head-oval-01--N.svg",
+      "sha256": "306f5cd6db40a09e1a9b8387925b9c15a8a6da32e71033dec11bdf8fcdb26f7d"
+    },
+    {
+      "file": "parts/head-oval-01--S.svg",
+      "sha256": "8f40a0535d44a88f249c4f36c43c3e680bd353ed52c70420c18a11bf9222636b"
+    },
+    {
+      "file": "parts/head-oval-01--W.svg",
+      "sha256": "4f87eb809e001e70f9c410f405a21477a44c2f2eb12b8a927dae4b6feb895f55"
+    },
+    {
+      "file": "parts/head-round-01--E.svg",
+      "sha256": "15a15592161dedbf9feb1c0f495b7e390fa1319d81b167cd9a3c36c8163b0207"
+    },
+    {
+      "file": "parts/head-round-01--N.svg",
+      "sha256": "9805e7f8bd9ebb2d957d29a18e832b3e8026b409831c21e34a6043f1cbefc768"
+    },
+    {
+      "file": "parts/head-round-01--S.svg",
+      "sha256": "1de5eddeaff960fae492cded4b2c88cc1d4cd76a1d97ea58639703c06909678f"
+    },
+    {
+      "file": "parts/head-round-01--W.svg",
+      "sha256": "cec5bae7faba74329d630f50d4c3beae221ce7796847afe1389fab41a507fcc4"
+    },
+    {
+      "file": "parts/outer-gold-apron-01--E.svg",
+      "sha256": "83629edee931684e9efa0ddca65c016185be9fdcda07b41ea33038738e33e100"
+    },
+    {
+      "file": "parts/outer-gold-apron-01--N.svg",
+      "sha256": "6bf246a43011a330561894661681820c35fd4f188de8600c294129f618d095a0"
+    },
+    {
+      "file": "parts/outer-gold-apron-01--S.svg",
+      "sha256": "72b2e4901f3cbf11850287d1d426d1c54bf0fcc212e7c1edff83febd7e1ddafa"
+    },
+    {
+      "file": "parts/outer-gold-apron-01--W.svg",
+      "sha256": "dbc04c37cf88d57969834e0717fe0119c3000bacb59147dc806b998213437aaa"
+    },
+    {
+      "file": "parts/outer-tide-jacket-01--E.svg",
+      "sha256": "fe23a9f4f9a5898054a58574b9a805ce1a888a141daf22ab2c1d3e66dc7c9fa6"
+    },
+    {
+      "file": "parts/outer-tide-jacket-01--N.svg",
+      "sha256": "390e6c7648b68a564d25b95d63e1ad1e78e2b624395d1cc316b9bc0d3cea9055"
+    },
+    {
+      "file": "parts/outer-tide-jacket-01--S.svg",
+      "sha256": "6569725f7be146994f4ca27fa5d09bc0ddcbe60edf2fba9a64e7a81676c6be52"
+    },
+    {
+      "file": "parts/outer-tide-jacket-01--W.svg",
+      "sha256": "d2290bd0b10c1e1ff518d447a1f6b152f0831145cf7daf44dc4a0f9d27849bb1"
+    }
+  ]
+}
