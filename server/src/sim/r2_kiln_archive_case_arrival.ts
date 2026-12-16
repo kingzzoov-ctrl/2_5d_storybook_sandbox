@@ -1,0 +1,195 @@
+import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
+import { canEnter } from '../../../shared/world/passable.ts';
+import { ARCHIVE_CONTENT, ARCHIVE_NODES, ARCHIVE_SITES, type ArchiveCell } from '../world/chapters/clockwork_archive_scene.ts';
+import {
+  ARCHIVE_FIRST_CASE, CASE_NOTICE, CASE_ORIGINALS, CASE_SITES, KILN_ARCHIVE_FOYER_MAP, KILN_ARCHIVE_K9_MAP,
+  buildArchiveOpeningScene, type ArchiveLead,
+} from '../world/chapters/kiln_archive_case_scene.ts';
+import { losBlocked } from '../world/vision.ts';
+import { createNightKilnK9Story, type NightKilnK9Options, type NightKilnShiftSeat } from './r2_night_kiln_shift_story.ts';
+import { WorldSim } from './world_sim.ts';
+
+type Land = 'kiln' | 'foyer';
+type Position = { x: number; y: number; z: number };
+type Fixture = Readonly<{ anchor: ArchiveCell; at: ArchiveCell; obj: number }>;
+export interface KilnArchiveCaseOptions extends Omit<NightKilnK9Options, 'mode' | 'mapVersion'> {
+  readonly mode: 'in-process-kiln-archive-case@1';
+  readonly kilnMap: typeof KILN_ARCHIVE_K9_MAP;
+  readonly foyerMap: typeof KILN_ARCHIVE_FOYER_MAP;
+}
+const deny = <Reason extends string>(reason: Reason) => ({ status: 'denied' as const, reason });
+const slipTag = Symbol('actor-owned first archive inquiry');
+type Slip = Readonly<{
+  key: typeof ARCHIVE_FIRST_CASE; firstLead: ArchiveLead; source: string; next: string; [slipTag]: true;
+}>;
+type Arrival = Readonly<{ status: 'arrived'; land: Land }>;
+type GateRefusal = ReturnType<typeof deny<'stale-visit' | 'no-own-k9' | 'leave-crate-in-kiln' | 'no-own-freight-footing'>>;
+type Ticket = Readonly<{
+  cross(): Arrival | GateRefusal | ReturnType<typeof deny<'cancelled'>>;
+  cancel(): Readonly<{ status: 'cancelled' }> | ReturnType<typeof deny<'already-crossed' | 'stale-visit'>>;
+}>;
+const keys = ['mode', 'backend', 'contentKey', 'worldSaveId', 'saveEpoch', 'kilnMap', 'foyerMap', 'authorizedActors', 'invitedPair'];
+const freight = { anchor: ARCHIVE_NODES.freight, at: ARCHIVE_SITES.freight.pos, obj: ARCHIVE_SITES.freight.obj };
+
+export function createKilnArchiveCaseArrival(o: KilnArchiveCaseOptions) {
+  if (!o || typeof o !== 'object' || Reflect.ownKeys(o).length !== keys.length || !keys.every(k => Object.hasOwn(o, k)) ||
+    o.mode !== 'in-process-kiln-archive-case@1' || o.backend !== 'memory' || o.contentKey !== ARCHIVE_CONTENT ||
+    o.kilnMap !== KILN_ARCHIVE_K9_MAP || o.foyerMap !== KILN_ARCHIVE_FOYER_MAP) {
+    throw new Error('Explicit private K9–Archive installation required');
+  }
+  // This is the real #779 scene and actor capability, not a second model of its
+  // record, inventory, or job. Do not export its seats or unbounded controller.
+  const kiln = createNightKilnK9Story({
+    mode: 'in-process-night-kiln-k9@1', backend: o.backend, contentKey: o.contentKey, mapVersion: o.kilnMap,
+    worldSaveId: o.worldSaveId, saveEpoch: o.saveEpoch, authorizedActors: o.authorizedActors, invitedPair: o.invitedPair,
+  });
+  const terrain = buildArchiveOpeningScene();
+  const foyer = new WorldSim({
+    sizeCells: terrain.engineSize, roomId: JSON.stringify([o.mode, kiln.story.scope.worldSaveId, kiln.story.scope.saveEpoch]),
+    seed: 798, collision: true, mobs: false, wiring: false, camps: [], altars: [], archiveSink: null,
+    regionAt: () => 'clockwork-archive', biomeAt: () => null,
+  });
+  for (let y = 0; y < terrain.engineSize; y++) for (let x = 0; x < terrain.engineSize; x++)
+    foyer.setCell(x, y, terrain.tiles[y * terrain.engineSize + x]!);
+  const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < terrain.width && y < terrain.height;
+  const dryApron = (x: number, y: number, obj: number) => {
+    if (!inside(x, y)) return false;
+    const f = foyer.grid.fieldsAt(x, y);
+    return f.elev === Elevation.GROUND && f.base === BaseFluid.GRASS && f.floor === 2 && f.obj === obj &&
+      foyer.fluid.amountAt(x, y) === 0;
+  };
+  function dryBody(p: Position | null, movement = false): p is Position {
+    if (p === null || p.z !== 0 || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
+    const x = Math.floor(p.x), y = Math.floor(p.y);
+    if (dryApron(x, y, 0)) return true;
+    // The engine can stand on this installed relief lamp. Allow stepping off
+    // it, but keep original-reading and crossing aprons on clear floor.
+    const lamp = ARCHIVE_SITES.relief;
+    return movement && x === lamp.pos[0] && y === lamp.pos[1] && dryApron(x, y, lamp.obj) &&
+      canEnter(null, foyer.grid.fieldsAt(x, y), p.z);
+  }
+  const near = (p: Position | null, f: Fixture) => {
+    if (!dryBody(p)) return false;
+    const [x, y] = f.at, [ax, ay] = f.anchor;
+    return dryApron(x, y, f.obj) && Math.hypot(p.x - ax - .5, p.y - ay - .5) <= 1.25 &&
+      Math.hypot(p.x - x - .5, p.y - y - .5) <= 2.35 &&
+      !losBlocked(p.x, p.y, x + .5, y + .5, (i, j) =>
+        !inside(i, j) || ((i !== x || j !== y) && foyer.grid.isSolidAt(i, j)));
+  };
+
+  function register(actor: string, seat: NightKilnShiftSeat) {
+    const [fx, fy] = freight.anchor;
+    foyer.addPlayer(actor, fx + .5, fy + .5);
+    const body = () => foyer.playerPosition(actor);
+    let active: Land = 'kiln', serial = 0, pending: Ticket | null = null;
+    let lead: ArchiveLead | null = null, filed: Slip | null = null;
+    const read = new Set<ArchiveLead>();
+    const caseBook = () => ({ lead, read: (['roster', 'returns'] as const).filter(key => read.has(key)), filed });
+    const stale = (land: Land, rev: number) => land !== active || rev !== serial;
+    function blocked(land: Land, rev: number) {
+      return stale(land, rev) ? deny('stale-visit') : pending ? deny('crossing-pending') : null;
+    }
+    function gates(): GateRefusal | null {
+      const exit = kiln.verifyK9(seat), b = body();
+      if (exit.status !== 'own-dry-k9-footing')
+        return deny(exit.reason === 'leave-crate-in-kiln' ? 'leave-crate-in-kiln' : 'no-own-k9');
+      if (!dryBody(b) || Math.hypot(b.x - fx - .5, b.y - fy - .5) > .2 || !near(b, freight))
+        return deny('no-own-freight-footing');
+      return null;
+    }
+    function prepare(land: Land, rev: number) {
+      const stopped = blocked(land, rev) ?? gates();
+      if (stopped) return stopped;
+      let end: Arrival | 'cancelled' | null = null;
+      const ticket: Ticket = Object.freeze({
+        cross() {
+          if (end === 'cancelled') return deny('cancelled');
+          if (end) return end;
+          if (stale(land, rev) || pending !== ticket) return deny('stale-visit');
+          const gate = gates();
+          if (gate) return gate;
+          active = land === 'kiln' ? 'foyer' : 'kiln';
+          serial++; pending = null; current = makeVisit(active, serial);
+          end = Object.freeze({ status: 'arrived', land: active });
+          return end;
+        },
+        cancel() {
+          if (end === 'cancelled') return { status: 'cancelled' as const };
+          if (end) return deny('already-crossed');
+          if (stale(land, rev) || pending !== ticket) return deny('stale-visit');
+          end = 'cancelled'; pending = null;
+          return { status: 'cancelled' as const };
+        },
+      });
+      pending = ticket;
+      return { status: 'crossing-prepared' as const, ticket };
+    }
+    function makeVisit(land: Land, rev: number) {
+      if (land === 'kiln') {
+        const s = kiln.story;
+        const bind = <Args extends unknown[], Result>(fn: (own: NightKilnShiftSeat, ...args: Args) => Result) =>
+          (...args: Args) => blocked('kiln', rev) ?? fn(seat, ...args);
+        return Object.freeze({
+          land, prepareCrossing: () => prepare(land, rev),
+          view: () => stale(land, rev) ? deny('stale-visit') : s.view(seat),
+          move: bind(s.move), notice: bind(s.notice), accept: bind(s.accept), inspect: bind(s.inspect),
+          optRelay: bind(s.optRelay), leaveRelay: bind(s.leaveRelay), takeCrate: bind(s.takeCrate),
+          markCrate: bind(s.markCrate), readyRelay: bind(s.readyRelay), passCrate: bind(s.passCrate),
+          deliver: bind(s.deliver), returnToStock: bind(s.returnToStock), confirmSafeReturn: bind(s.confirmSafeReturn),
+          readArchive: bind(s.readArchive), fileStory: bind(s.fileStory), readOwnStory: bind(s.readOwnStory),
+        });
+      }
+      return Object.freeze({
+        land, prepareCrossing: () => prepare(land, rev),
+        view: () => stale(land, rev) ? deny('stale-visit') : { status: 'view' as const, position: body() },
+        move(dx: number, dy: number) {
+          const stopped = blocked(land, rev); if (stopped) return stopped;
+          if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.hypot(dx, dy) > .25) return deny('invalid-step');
+          const b = body();
+          if (!dryBody(b, true)) return deny('no-own-dry-footing');
+          const x = b.x + dx, y = b.y + dy;
+          if (!inside(Math.floor(x), Math.floor(y))) return deny('outside-authoring');
+          const moved = foyer.applyPlayerMove(actor, x, y), after = body();
+          return { status: moved ? 'moved' as const : 'blocked' as const, position: after };
+        },
+        notice() {
+          const stopped = blocked(land, rev); if (stopped) return stopped;
+          if (!near(body(), CASE_SITES.petition)) return deny('out-of-reach');
+          return { status: 'posted-inquiry' as const, notice: CASE_NOTICE,
+            choices: { roster: CASE_ORIGINALS.roster.label, returns: CASE_ORIGINALS.returns.label } };
+        },
+        openCase(first: ArchiveLead) {
+          const stopped = blocked(land, rev); if (stopped) return stopped;
+          if (first !== 'roster' && first !== 'returns') return deny('unknown-lead');
+          if (!near(body(), CASE_SITES.petition)) return deny('out-of-reach');
+          if (filed && filed.firstLead !== first) return deny('first-lead-filed');
+          lead = first;
+          return { status: 'own-case-open' as const, lead, destination: CASE_ORIGINALS[lead].label };
+        },
+        readOriginal(place: ArchiveLead) {
+          const stopped = blocked(land, rev); if (stopped) return stopped;
+          if (place !== 'roster' && place !== 'returns') return deny('unknown-original');
+          if (lead === null) return deny('open-own-case-first');
+          if (!near(body(), CASE_SITES[place])) return deny('out-of-reach');
+          read.add(place);
+          return { status: 'read-own-local-original' as const, original: CASE_ORIGINALS[place] };
+        },
+        fileLead() {
+          const stopped = blocked(land, rev); if (stopped) return stopped;
+          if (!near(body(), CASE_SITES.petition)) return deny('out-of-reach');
+          if (lead === null || !read.has(lead)) return deny('need-own-leading-original');
+          const { source, next } = CASE_ORIGINALS[lead];
+          filed ??= Object.freeze({ key: ARCHIVE_FIRST_CASE, firstLead: lead, source, next, [slipTag]: true as const });
+          return { status: 'own-inquiry-slip' as const, slip: filed };
+        },
+      });
+    }
+    let current = makeVisit(active, serial);
+    return Object.freeze({ current: () => current, caseBook });
+  }
+  // Iterate actual actor/seat identities from #779, rather than using a parallel
+  // positional roster or assuming a paper belongs to a team with the same name.
+  const members = Object.freeze(kiln.story.seats.map(({ actor, seat }) =>
+    Object.freeze({ actor, local: register(actor, seat) })));
+  return Object.freeze({ members });
+}
