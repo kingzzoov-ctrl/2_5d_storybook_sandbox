@@ -1,4 +1,7 @@
 import { types } from 'node:util';
+import type {
+  DawnStarterTrainingPort, DawnTrainingAction, DawnTrainingReadiness, DawnTrainingResult, DawnTrainingView,
+} from '../../../shared/types/dawn_starter_journey_seat.ts';
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
 import { secondsToTicks } from '../../../shared/types/physics.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
@@ -13,7 +16,8 @@ import {
 } from '../world/chapters/dawn_starter_foraging_scene.ts';
 import { losBlocked } from '../world/vision.ts';
 import {
-  bindDawnBerryPotionOnBody, copyDawnBerryPotionStock, dawnBerryBrewReadinessOf, type DawnBerryPotionStock,
+  bindDawnBerryPotionOnBody, copyDawnBerryPotionStock, dawnBerryBrewReadinessOf, dawnBerryTrainingReadinessOf,
+  type DawnBerryPotionStock,
 } from './r2_dawn_berry_potion.ts';
 import { WorldSim } from './world_sim.ts';
 
@@ -216,6 +220,59 @@ export function dawnStarterBrewOf(port: unknown) {
   return typeof port === 'object' && port !== null ? brewForPort.get(port)?.() ?? null : null;
 }
 
+function offeredTrainingActions(view: DawnTrainingReadiness) {
+  const actions: DawnTrainingAction[] = [];
+  if (view.practice === 'invite') actions.push('join');
+  if (view.practice === 'ready') actions.push('practice');
+  if (view.practice === 'ready' || view.practice === 'protected') actions.push('leave');
+  if (view.drink.state === 'ready') actions.push('drink');
+  return actions;
+}
+
+type TrainingOutcome = Exclude<DawnTrainingResult, 'expired' | 'unconfirmed'>;
+const trainingOff = (state: 'closed' | 'unavailable'): DawnTrainingView => Object.freeze({ state });
+
+function bindStarterTraining(readiness: () => DawnTrainingReadiness | null, closed: () => boolean,
+  settle: (action: DawnTrainingAction) => TrainingOutcome): DawnStarterTrainingPort {
+  const offers = new Map<object, DawnTrainingAction>();
+  return Object.freeze({
+    read(...extra: never[]): DawnTrainingView {
+      offers.clear();
+      if (extra.length) return trainingOff('unavailable');
+      if (closed()) return trainingOff('closed');
+      try {
+        const view = readiness();
+        if (!view) return trainingOff('unavailable');
+        const choices = offeredTrainingActions(view).map(action => {
+          const ticket = Object.freeze({});
+          offers.set(ticket, action);
+          return Object.freeze({ action, ticket });
+        });
+        return Object.freeze({ state: 'present', ...view, choices: Object.freeze(choices) });
+      } catch { return trainingOff('unavailable'); }
+    },
+    activate(ticket: object, ...extra: never[]): DawnTrainingResult {
+      const action = offers.get(ticket);
+      if (extra.length || action === undefined) return 'expired';
+      offers.clear();
+      if (closed()) return 'not-available';
+      try {
+        const current = readiness();
+        // This is still an offer, not a promise. Native named actions
+        // finally check the very same body/fixture, vitals and own stock.
+        if (!current || !offeredTrainingActions(current).includes(action)) return 'not-available';
+        return settle(action);
+      } catch { return 'unconfirmed'; }
+    },
+  });
+}
+
+const trainingForPort = new WeakMap<object, () => DawnStarterTrainingPort>();
+/** Private host assembly, never selected by a renderer, key, or actor ID. */
+export function dawnStarterTrainingOf(port: unknown) {
+  return typeof port === 'object' && port !== null ? trainingForPort.get(port)?.() ?? null : null;
+}
+
 const ECONOMY_VISUAL = 'r2-dawn-starter-economy-visual@1';
 type TileMark = 'road' | 'wall';
 type FixtureMark = 'fountain' | 'notice' | 'workbench' | 'lamp' | 'potion-vat' | 'practice-post' | 'branch' | 'pebble';
@@ -326,6 +383,15 @@ export function installDawnStarterEconomy(o:DawnStarterEconomyOptions,db:SqlConn
       drinkOwn(...extra:never[]) {return closed?deny('seat-closed'):potion.drinkOwn(...extra);},
       close() {if(closed)return false;closed=true;return forage.close();},
     });
+    let training: DawnStarterTrainingPort | undefined;
+    trainingForPort.set(port, () => training ??= bindStarterTraining(() => dawnBerryTrainingReadinessOf(potion), () => closed, action => {
+      switch (action) {
+        case 'join': return port.choosePractice(true).status === 'practice-opted-in' ? 'joined' : 'not-available';
+        case 'leave': return port.choosePractice(false).status === 'practice-declined' ? 'left' : 'not-available';
+        case 'practice': return port.tryPracticeOwn().status === 'practice-hit-own' ? 'hit' : 'not-available';
+        case 'drink': return port.drinkOwn().status === 'drank-own' ? 'drank' : 'not-available';
+      }
+    }));
     let brew: ReturnType<typeof bindStarterBrew> | undefined;
     brewForPort.set(port, () => brew ??= bindStarterBrew(() => dawnBerryBrewReadinessOf(potion), () => closed, port.brewOwn));
     let workbench: ReturnType<typeof bindWorkbench> | undefined;

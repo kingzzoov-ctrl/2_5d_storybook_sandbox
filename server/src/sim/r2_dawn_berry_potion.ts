@@ -1,4 +1,5 @@
 import { types } from 'node:util';
+import type { DawnTrainingReadiness } from '../../../shared/types/dawn_starter_journey_seat.ts';
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
 import { secondsToTicks } from '../../../shared/types/physics.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
@@ -68,11 +69,18 @@ type BrewReadiness = Readonly<
   | { state: 'missing-ingredients'; missingJam: boolean; missingBottle: boolean }
 >;
 const brewReadinessByPort = new WeakMap<object, () => BrewReadiness>();
+const trainingReadinessByPort = new WeakMap<object, () => DawnTrainingReadiness | null>();
 
 /** A passive, exact-seat query over the same gate as the native brew action.
  * Does not expose a map, identity, quantity in the bag, or any other action. */
 export function dawnBerryBrewReadinessOf(port: unknown) {
   return typeof port === 'object' && port !== null ? brewReadinessByPort.get(port)?.() ?? null : null;
+}
+
+/** Same exact native potion/body pair as the original actions. This read
+ * neither ticks the simulation nor reserves stock or records practice. */
+export function dawnBerryTrainingReadinessOf(port: unknown) {
+  return typeof port === 'object' && port !== null ? trainingReadinessByPort.get(port)?.() ?? null : null;
 }
 
 /** Trusted private assembly only. It never opens a room or spawns another
@@ -107,6 +115,13 @@ export function bindDawnBerryPotionOnBody(world:WorldSim, scene:Readonly<{width:
     if (!reaches(actorId, sites.dyeVat)) return 'out-of-vat-reach';
     if (doses >= OWNER_CAPACITY) return 'own-bag-full';
     if (jam < recipe.jam || bottles < recipe.bottles) return 'missing-own-ingredients';
+    return null;
+  }
+  function drinkBlocked(v: NonNullable<ReturnType<typeof vitals>>) {
+    if (v.downed || v.hp <= 0) return 'actor-not-standing';
+    if (doses === 0) return 'no-own-potion';
+    if (world.frame < ready) return 'own-cooldown';
+    if (v.hp >= v.maxHp) return 'hp-already-full';
     return null;
   }
   const view=()=>{
@@ -152,10 +167,9 @@ export function bindDawnBerryPotionOnBody(world:WorldSim, scene:Readonly<{width:
     drinkOwn(...args:never[]) {
       if (args.length) return deny('unexpected-target');
       const v=vitals();
-      if (!v || v.downed || v.hp<=0) return deny('actor-not-standing');
-      if (doses===0) return deny('no-own-potion');
-      if (world.frame<ready) return deny('own-cooldown');
-      if (v.hp>=v.maxHp) return deny('hp-already-full');
+      if (!v) return deny('actor-not-standing');
+      const reason = drinkBlocked(v);
+      if (reason !== null) return deny(reason);
       // One synchronous, captive operation: no caller callbacks or async
       // between the engine heal and the nonthrowing bag/cooldown writes.
       // No durable/cross-store atomicity, or healing another actor.
@@ -175,6 +189,18 @@ export function bindDawnBerryPotionOnBody(world:WorldSim, scene:Readonly<{width:
     return Object.freeze({
       state: reason === 'actor-not-standing' ? 'downed' : reason === 'out-of-vat-reach' ? 'out-of-reach' : 'full',
     });
+  });
+  trainingReadinessByPort.set(port, () => {
+    const v = vitals();
+    if (!v || !world.playerPosition(actorId)) return null;
+    const practiceState = v.downed ? 'downed' : !reaches(actorId, sites.practicePost) ? 'out-of-reach'
+      : !practice ? 'invite' : v.iframeSec > 0 ? 'protected' : 'ready';
+    const block = drinkBlocked(v);
+    const drink: DawnTrainingReadiness['drink'] = block === 'own-cooldown'
+      ? Object.freeze({ state: 'cooldown', frames: ready - world.frame })
+      : Object.freeze({ state: block === 'actor-not-standing' ? 'downed'
+        : block === 'no-own-potion' ? 'no-dose' : block === 'hp-already-full' ? 'full' : 'ready' });
+    return Object.freeze({ practice: practiceState, drink, health: Object.freeze({ hp: v.hp, maxHp: v.maxHp }) });
   });
   return port;
 }

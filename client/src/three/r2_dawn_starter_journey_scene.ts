@@ -1,6 +1,8 @@
 /** One opt-in private local scene. The same capability provides every
  * input and view: neither a DOM node nor a Three object selects an actor. */
-import { claimDawnStarterJourney } from '../../../shared/types/dawn_starter_journey_seat.ts';
+import {
+  claimDawnStarterJourney, type DawnStarterTrainingPort, type DawnTrainingAction, type DawnTrainingResult, type DawnTrainingView,
+} from '../../../shared/types/dawn_starter_journey_seat.ts';
 import { InputSource } from '../net/input.ts';
 import { AnalogStick, mergeCmd, STICK_RADIUS_PX } from '../net/joystick.ts';
 import { mountDawnCreekTouchPad } from '../ui/r2_dawn_creek_touch_pad.ts';
@@ -104,6 +106,128 @@ function mountBrew(host: HTMLElement, port: BrewPort) {
   });
 }
 
+const trainingLabels = {
+  join: '同意软垫桩练习',
+  leave: '退出软垫桩练习',
+  practice: '试一次软垫桩',
+  drink: '饮用' + potionName,
+} satisfies Record<DawnTrainingAction, string>;
+const trainingActions = ['join', 'practice', 'leave', 'drink'] as const;
+const practiceText = {
+  'out-of-reach': '走到软垫桩旁才能选择或进行练习。',
+  invite: '练习是自愿的。同意后，还要单独点击才会试练。',
+  ready: '已同意练习。可自行试练或退出。',
+  protected: '角色尚在受击保护中，也可以退出练习。',
+  downed: '角色已倒地，不能练习。',
+};
+const drinkText = {
+  'no-dose': '本场没有可饮用的甜莓药水。',
+  full: '角色生命已满，不会消耗药水。',
+  ready: '可选择饮用一瓶本场甜莓药水。',
+  downed: '角色已倒地，不能饮用药水。',
+};
+const trainingFeedback = {
+  joined: '已同意练习。角色尚未试练。',
+  left: '已退出练习。',
+  hit: '已完成一次自愿试练。',
+  drank: '已饮用本场药水，并恢复角色生命。',
+  expired: '这个操作已失效，请查看当前条件。',
+  'not-available': '现在不能执行，请查看当前条件。',
+  unconfirmed: '本次结果未确认，请查看角色当前状态。',
+} satisfies Record<DawnTrainingResult, string>;
+
+/** This panel has no clock or actor lookup. It offers explicit operations
+ * with normal focusable buttons on the scene's single bound lease. */
+function mountTraining(host: HTMLElement, port: DawnStarterTrainingPort) {
+  const doc = host.ownerDocument, section = doc.createElement('section');
+  section.setAttribute('aria-label', '软垫桩与本场药水');
+  const title = doc.createElement('h2'), health = doc.createElement('p'), practice = doc.createElement('p');
+  const drink = doc.createElement('p'), status = doc.createElement('p');
+  title.textContent = '软垫桩与本场药水';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  status.setAttribute('aria-atomic', 'true');
+  status.tabIndex = -1;
+  section.append(title, health, practice, drink, status);
+  const offered = new Map<DawnTrainingAction, object>();
+  let disposed = false, inAction = false, revision = 0;
+  let receipt = '';
+  const setText = (element: HTMLElement, value: string) => {
+    if (element.textContent !== value) element.textContent = value;
+  };
+  const actions = trainingActions.map(action => {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.textContent = trainingLabels[action];
+    button.style.minBlockSize = '44px';
+    button.style.minInlineSize = '44px';
+    button.style.maxInlineSize = '100%';
+    button.style.whiteSpace = 'normal';
+    button.hidden = button.disabled = true;
+    function click() {
+      const ticket = offered.get(action), request = revision;
+      if (disposed || inAction || !ticket || !host.isConnected
+        || section.parentNode !== host || button.parentNode !== section) return;
+      offered.clear();
+      inAction = true;
+      let outcome: DawnTrainingResult = 'unconfirmed';
+      try { outcome = port.activate(ticket); } catch { /* No guessed damage or healing. */ }
+      finally { inAction = false; }
+      if (!disposed && request === revision) render(trainingFeedback[outcome]);
+    }
+    button.addEventListener('click', click);
+    section.append(button);
+    return { action, button, click };
+  });
+  host.append(section);
+
+  function render(feedback?: string) {
+    if (disposed) return;
+    const request = ++revision;
+    offered.clear();
+    let view: DawnTrainingView = unavailable;
+    try { view = port.read(); } catch { /* No stale private view or offer. */ }
+    if (disposed || request !== revision) return;
+    if (view.state === 'present') {
+      setText(health, '角色生命：' + view.health.hp + '/' + view.health.maxHp);
+      setText(practice, practiceText[view.practice]);
+      // A stationary non-live line: no announced countdown or wall-time promise.
+      setText(drink, view.drink.state === 'cooldown'
+        ? '药水还需等待 ' + view.drink.frames + ' 个模拟帧。' : drinkText[view.drink.state]);
+      if (feedback !== undefined) receipt = feedback;
+      setText(status, receipt);
+      for (const choice of view.choices) offered.set(choice.action, choice.ticket);
+    } else {
+      receipt = '';
+      setText(health, ''); setText(practice, ''); setText(drink, '');
+      setText(status, '这份训练暂不可用。');
+    }
+    let moveFocus = false;
+    for (const { action, button } of actions) {
+      const hidden = !offered.has(action);
+      if (hidden && doc.activeElement === button) moveFocus = true;
+      button.hidden = button.disabled = hidden;
+    }
+    if (moveFocus) status.focus({ preventScroll: true });
+  }
+  render();
+  return Object.freeze({
+    refresh: () => render(),
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      revision++;
+      offered.clear();
+      for (const { button, click } of actions) {
+        button.hidden = button.disabled = true;
+        button.removeEventListener('click', click);
+      }
+      for (const line of [health, practice, drink, status]) line.textContent = '';
+      section.remove();
+    },
+  });
+}
+
 interface Options {
   readonly profile: typeof PROFILE;
   readonly host: HTMLElement;
@@ -130,7 +254,9 @@ export function mountDawnStarterJourney(options: Options) {
   shell.append(heading, warning, motion, pickupHost, workbenchHost, brewHost);
   const claimed = claimDawnStarterJourney(seat);
   if (!claimed) throw new Error('An available same-seat Dawn journey reference is required');
-  const lease = claimed;
+  const lease = claimed, trainingPort = lease.training;
+  const trainingHost = trainingPort ? doc.createElement('div') : undefined;
+  if (trainingHost) shell.append(trainingHost);
   roots.add(host);
 
   const life = new AbortController(), keys = new InputSource(), stick = new AnalogStick({ maxRadius: STICK_RADIUS_PX });
@@ -138,11 +264,13 @@ export function mountDawnStarterJourney(options: Options) {
   let pickup: ReturnType<typeof mountR2DawnStarterPickupControls> | undefined;
   let workbench: ReturnType<typeof mountR2DawnStarterWorkbenchControls> | undefined;
   let brew: ReturnType<typeof mountBrew> | undefined;
+  let training: ReturnType<typeof mountTraining> | undefined;
   let touch: ReturnType<typeof mountDawnCreekTouchPad> | undefined;
   let disposed = false, visible = false;
   const attached = () => !disposed && host.isConnected && !doc.hidden
     && shell.parentNode === host && motion.parentNode === shell
-    && pickupHost.parentNode === shell && workbenchHost.parentNode === shell && brewHost.parentNode === shell;
+    && pickupHost.parentNode === shell && workbenchHost.parentNode === shell && brewHost.parentNode === shell
+    && (!trainingHost || trainingHost.parentNode === shell);
   const active = () => visible && attached() && lease.current();
 
   function releaseInput() {
@@ -158,6 +286,7 @@ export function mountDawnStarterJourney(options: Options) {
     safely(() => life.abort());
     safely(releaseInput);
     safely(() => touch?.dispose());
+    safely(() => training?.dispose());
     safely(() => brew?.dispose());
     safely(() => workbench?.dispose());
     safely(() => pickup?.dispose());
@@ -179,6 +308,7 @@ export function mountDawnStarterJourney(options: Options) {
     pickup?.refresh();
     workbench?.refresh();
     brew?.refresh();
+    training?.refresh();
     return visible ? 'present' : 'unavailable';
   }
   function key(event: KeyboardEvent, down: boolean) {
@@ -207,6 +337,7 @@ export function mountDawnStarterJourney(options: Options) {
         // The clicked panel displays its own result after this call returns.
         workbench?.refresh();
         brew?.refresh();
+        training?.refresh();
         return outcome;
       },
     });
@@ -218,6 +349,7 @@ export function mountDawnStarterJourney(options: Options) {
         updateView();
         pickup?.refresh();
         brew?.refresh();
+        training?.refresh();
         return outcome;
       },
     });
@@ -229,6 +361,19 @@ export function mountDawnStarterJourney(options: Options) {
         updateView();
         pickup?.refresh();
         workbench?.refresh();
+        training?.refresh();
+        return outcome;
+      },
+    });
+    if (trainingHost && trainingPort) training = mountTraining(trainingHost, {
+      read: () => active() ? trainingPort.read() : unavailable,
+      activate(ticket) {
+        if (!active()) return 'expired';
+        const outcome = trainingPort.activate(ticket);
+        updateView();
+        pickup?.refresh();
+        workbench?.refresh();
+        brew?.refresh();
         return outcome;
       },
     });
