@@ -2,7 +2,9 @@ import {attachKeyboard, InputSource, type KeyboardEventTarget} from './input.ts'
 import {AnalogStick, mergeCmd, STICK_RADIUS_PX} from './joystick.ts';
 import type {DawnCreekControlAction,DawnCreekControlFrame} from './r2_dawn_creek_local_controls.ts';
 
-type Intent={op:'move';x:number;y:number}|{op:DawnCreekControlAction};
+const journalMode='r2-dawn-creek-journal-async@1';
+export type DawnCreekJournalAction='record-courier-work'|'witness-minimum';
+type Intent={op:'move';x:number;y:number}|{op:DawnCreekControlAction|DawnCreekJournalAction};
 type Command=Intent&{seq:number;visit:number};
 type Denial=Readonly<{status:'denied';reason:string}>;
 type Result=Readonly<{status:'ack';seq:number;frame:DawnCreekControlFrame;result:string}>|Denial;
@@ -32,6 +34,24 @@ function project(value:unknown):DawnCreekControlFrame|null {
 /** Confirmed control only: the trusted owner supplies a real initial frame
  * and a request function. No fetching, prediction, retry or transport. */
 export function bindDawnCreekAsyncControls(initial:unknown,host:AsyncControlHost,keyboard:KeyboardEventTarget) {
+  return bindConfirmed(initial,host,keyboard).controls;
+}
+
+/** Explicit owner-scoped local journal actions. Only the server confirms
+ * achievement; a reply exposes ordinary pose/ack and a bounded status. */
+export function bindDawnCreekJournalAsyncControls(mode:typeof journalMode, initial:unknown,
+  host:AsyncControlHost,keyboard:KeyboardEventTarget) {
+  if(mode!==journalMode)throw new Error('Explicit R2 journal async mode required');
+  const {controls,emit}=bindConfirmed(initial,host,keyboard);
+  return Object.freeze({...controls,journalAction(op:DawnCreekJournalAction) {
+    if(op!=='record-courier-work'&&op!=='witness-minimum')
+      return Promise.resolve(denied('invalid-journal-action'));
+    return emit({op});
+  }});
+}
+const isJournalAction=(op:unknown):op is DawnCreekJournalAction=>
+  op==='record-courier-work'||op==='witness-minimum';
+function bindConfirmed(initial:unknown,host:AsyncControlHost,keyboard:KeyboardEventTarget) {
   const baseline=project(initial);
   if(!baseline)throw new Error('Expected confirmed live R2 preview frame');
   const keys=new InputSource(),stick=new AnalogStick({maxRadius:STICK_RADIUS_PX});
@@ -69,16 +89,18 @@ export function bindDawnCreekAsyncControls(initial:unknown,host:AsyncControlHost
     } catch {dispose();return terminal;}
     finally {inflight=false;}
   }
-  return Object.freeze({
+  const controls=Object.freeze({
     view:()=>view,
     sample() {
       if(inflight)return Promise.resolve(stopped?terminal:busy);
       const {moveX:x,moveY:y}=mergeCmd(keys.nextCmd(),stick.vector());
       return emit({op:'move',x,y});
     },
-    action:(op:DawnCreekControlAction)=>emit({op}),
+    action:(op:DawnCreekControlAction)=>isJournalAction(op)
+      ?Promise.resolve(denied('invalid-journal-action')):emit({op}),
     startStick(x:number,y:number){if(!stopped)stick.begin(x,y);},
     moveStick(x:number,y:number){if(!stopped)stick.moveTo(x,y);},
     release:clear, dispose,
   });
+  return {controls,emit};
 }
