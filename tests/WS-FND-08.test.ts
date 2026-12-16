@@ -48,7 +48,7 @@ const MATERIALS = [101, 102, 103];
 /** 造一个「地面已有材料」的世界。 */
 function worldWithMaterials(): WorldSim {
   const sim = new WorldSim({ sizeCells: 32 });
-  sim.setGroundItems(MATERIALS.map((id, i) => ({ itemId: id, x: 4 + i, y: 4, count: 4 })));
+  sim.setGroundItems(MATERIALS.map((id, i) => ({ id, x: 4 + i, y: 4, count: 4 })));
   return sim;
 }
 
@@ -59,27 +59,27 @@ function worldWithMaterials(): WorldSim {
 
 /* 1 正常合成 */
 const sim1 = worldWithMaterials();
-const before1 = sim1.groundItems.map((g) => ({ itemId: g.itemId, count: g.count }));
+const before1 = sim1.groundItems.map((g) => ({ id: g.id, count: g.count }));
 const r1 = await sim1.forgeAlchemy(MATERIALS, { playerName: '回归', seed: 7, x: 12, y: 12 });
 
 /* 2 材料不足 */
 const sim2 = new WorldSim({ sizeCells: 32 });
-sim2.setGroundItems([{ itemId: 101, x: 1, y: 1, count: 1 }]);
-const before2 = sim2.groundItems.map((g) => ({ itemId: g.itemId, count: g.count }));
+sim2.setGroundItems([{ id: 101, x: 1, y: 1, count: 1 }]);
+const before2 = sim2.groundItems.map((g) => ({ id: g.id, count: g.count }));
 const r2 = await sim2.forgeAlchemy(MATERIALS, { playerName: '回归', seed: 7 });
 
 /* 3 门禁拒绝(只有 1 件,低于 ALCHEMY_MIN_INPUTS) */
 const sim3 = worldWithMaterials();
-const before3 = sim3.groundItems.map((g) => ({ itemId: g.itemId, count: g.count }));
+const before3 = sim3.groundItems.map((g) => ({ id: g.id, count: g.count }));
 const r3 = await sim3.forgeAlchemy([101], { playerName: '回归' });
 
 /* 4 门禁拒绝(两块石头:有载体、无机制 —— 「元素排斥」的本职) */
 const sim4 = new WorldSim({ sizeCells: 32 });
 sim4.setGroundItems([
-  { itemId: 106, x: 1, y: 1, count: 2 },
-  { itemId: 106, x: 2, y: 1, count: 2 },
+  { id: 106, x: 1, y: 1, count: 2 },
+  { id: 106, x: 2, y: 1, count: 2 },
 ]);
-const before4 = sim4.groundItems.map((g) => ({ itemId: g.itemId, count: g.count }));
+const before4 = sim4.groundItems.map((g) => ({ id: g.id, count: g.count }));
 const r4 = await sim4.forgeAlchemy([106, 106], { playerName: '回归' });
 
 /* 5 缓存:同组合两次 */
@@ -107,7 +107,7 @@ const injected = createAlchemyService({
   allowDegrade: true,
 });
 const sim8b = new WorldSim({ sizeCells: 32, alchemy: injected });
-sim8b.setGroundItems(MATERIALS.map((id, i) => ({ itemId: id, x: 4 + i, y: 4, count: 4 })));
+sim8b.setGroundItems(MATERIALS.map((id, i) => ({ id, x: 4 + i, y: 4, count: 4 })));
 const r8 = await sim8b.forgeAlchemy(MATERIALS, { playerName: '注入', seed: 7 });
 
 /* ══════════════════════════════════════════════════════════════
@@ -171,7 +171,7 @@ test('WG-08-03 原料被真的消耗(不是「返回了对象就算成功」)', 
 
   /* 地面是**权威**:逐件核对剩余量 */
   const left = new Map<number, number>();
-  for (const g of sim1.groundItems) left.set(g.itemId, (left.get(g.itemId) ?? 0) + g.count);
+  for (const g of sim1.groundItems) left.set(g.id, (left.get(g.id) ?? 0) + g.count);
   eq(left.get(101), 3, '101 从 4 扣 1 剩 3');
   eq(left.get(102), 3, '102 从 4 扣 1 剩 3');
   eq(left.get(103), 3, '103 从 4 扣 1 剩 3');
@@ -181,7 +181,7 @@ test('WG-08-04 成品必须真的落地(可对账,而不是只返回一个对象
   ok(r1.ok);
   if (!r1.ok) return;
 
-  const products = sim1.groundItems.filter((g) => g.itemId === -1);
+  const products = sim1.groundItems.filter((g) => g.id === -1);
   eq(products.length, 1, '地面必须有恰好 1 件成品');
   eq(products[0].count, 1, '成品数量 1');
   eq(products[0].x, 12, '成品落在指定 x');
@@ -193,8 +193,8 @@ test('WG-08-04 成品必须真的落地(可对账,而不是只返回一个对象
 test('WG-08-05 总量账:投入 3 件、扣掉 3 件、产出 1 件,差额 = 2 件被「消耗」', () => {
   ok(r1.ok);
   if (!r1.ok) return;
-  const countOf = (items: readonly { itemId: number; count: number }[], pred: (id: number) => boolean) =>
-    items.filter((g) => pred(g.itemId)).reduce((a, g) => a + g.count, 0);
+  const countOf = (items: readonly { id: number; count: number }[], pred: (id: number) => boolean) =>
+    items.filter((g) => pred(g.id)).reduce((a, g) => a + g.count, 0);
 
   const beforeMats = countOf(before1, (id) => MATERIALS.includes(id));
   const afterMats = countOf(sim1.groundItems, (id) => MATERIALS.includes(id));
@@ -217,7 +217,7 @@ test('WG-08-06 材料不足 ⇒ 整体拒绝,且一件都不扣', () => {
   eq(r2.stage, 'INVENTORY', '失败阶段应当是 INVENTORY');
   ok(r2.message.includes('102'), '错误信息应指出缺哪件材料');
 
-  const left = sim2.groundItems.map((g) => ({ itemId: g.itemId, count: g.count }));
+  const left = sim2.groundItems.map((g) => ({ id: g.id, count: g.count }));
   eq(left, before2, '失败时地面必须**逐字节**未变');
 });
 
@@ -226,7 +226,7 @@ test('WG-08-07 门禁拒绝(件数不足)⇒ 零副作用', () => {
   if (r3.ok) return;
   eq(r3.stage, 'GATE', '失败阶段应当是 GATE');
 
-  const left = sim3.groundItems.map((g) => ({ itemId: g.itemId, count: g.count }));
+  const left = sim3.groundItems.map((g) => ({ id: g.id, count: g.count }));
   eq(left, before3, '门禁失败时地面必须逐字节未变');
 });
 
@@ -235,7 +235,7 @@ test('WG-08-08 门禁拒绝(两块石头:有载体无机制)⇒ 零副作用', (
   if (r4.ok) return;
   eq(r4.stage, 'GATE', '失败阶段应当是 GATE');
 
-  const left = sim4.groundItems.map((g) => ({ itemId: g.itemId, count: g.count }));
+  const left = sim4.groundItems.map((g) => ({ id: g.id, count: g.count }));
   eq(left, before4, '门禁失败时地面必须逐字节未变');
 });
 
@@ -288,7 +288,8 @@ test('WG-08-11 换种子必须换结果(否则「种子生效」是空话)', () 
 
 test('WG-08-12 注入口有效:外部 AlchemyService 覆盖默认离线实现', () => {
   ok(r8.ok, '注入的服务应当照常工作');
-  if (!r8.ok) return;
+  ok(r1.ok, '用于比较的默认离线结果必须成功');
+  if (!r8.ok || !r1.ok) return;
   eq(sim8b.alchemy.stats().misses, 1, '走的是注入实例,不是默认实例');
   eq(sim8.alchemy.stats().misses, 0, '默认实例未被这次调用碰过');
   /* 与默认实现同种子 ⇒ 结果应当一致,证明两条路径跑的是同一套算法 */
