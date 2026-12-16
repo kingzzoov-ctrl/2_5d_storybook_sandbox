@@ -5,8 +5,10 @@ import {
   ARCHIVE_FIRST_CASE, CASE_NOTICE, CASE_ORIGINALS, CASE_SITES, KILN_ARCHIVE_FOYER_MAP, KILN_ARCHIVE_K9_MAP,
   buildArchiveOpeningScene, type ArchiveLead,
 } from '../world/chapters/kiln_archive_case_scene.ts';
+import { KILN_ARCHIVE_RECORDS } from '../world/chapters/night_kiln_scene.ts';
+import { KILN_SHIFT_STORY_KEY } from '../world/chapters/night_kiln_shift_story_scene.ts';
 import { losBlocked } from '../world/vision.ts';
-import { createNightKilnK9Story, type NightKilnK9Options, type NightKilnShiftSeat } from './r2_night_kiln_shift_story.ts';
+import { createNightKilnK9Story, type NightKilnK9Options, type NightKilnShiftRecord, type NightKilnShiftSeat } from './r2_night_kiln_shift_story.ts';
 import { WorldSim } from './world_sim.ts';
 
 type Land = 'kiln' | 'foyer';
@@ -17,10 +19,35 @@ export interface KilnArchiveCaseOptions extends Omit<NightKilnK9Options, 'mode' 
   readonly kilnMap: typeof KILN_ARCHIVE_K9_MAP;
   readonly foyerMap: typeof KILN_ARCHIVE_FOYER_MAP;
 }
+export interface KilnArchiveNightComparisonOptions extends Omit<KilnArchiveCaseOptions, 'mode'> {
+  readonly mode: 'in-process-kiln-archive-night-comparison@1';
+}
+export const ARCHIVE_NIGHT_COMPARISON = 'clockwork-archive:night-handoff-working-note';
 const deny = <Reason extends string>(reason: Reason) => ({ status: 'denied' as const, reason });
 const slipTag = Symbol('actor-owned first archive inquiry');
 type Slip = Readonly<{
   key: typeof ARCHIVE_FIRST_CASE; firstLead: ArchiveLead; source: string; next: string; [slipTag]: true;
+}>;
+type Manual = Readonly<{
+  source: typeof KILN_ARCHIVE_RECORDS.manual.source;
+  revision: typeof KILN_ARCHIVE_RECORDS.manual.version;
+}>;
+type Handoff = Readonly<{
+  source: typeof KILN_ARCHIVE_RECORDS.handoff.source;
+  confirms: typeof KILN_ARCHIVE_RECORDS.handoff.confirms;
+}>;
+type FiledNight = Readonly<{ record: NightKilnShiftRecord; manual: Manual; handoff: Handoff }>;
+type Reading = 'different-handoff-rules' | 'same-morning-proves-cause';
+const clue = '夜窑先等上一班回铃，回页末页却把四处一律填作清晨。只记两份规矩不同，不记谁下令。';
+const nextClue = '还要找潮盐自己留下的发、收两联，再实查一项今天可用的修复。';
+type NightComparison = Readonly<{
+  key: typeof ARCHIVE_NIGHT_COMPARISON;
+  manual: Manual;
+  handoff: Handoff;
+  rosterSource: typeof CASE_ORIGINALS.roster.source;
+  firstLead: ArchiveLead;
+  line: string;
+  next: string;
 }>;
 type Arrival = Readonly<{ status: 'arrived'; land: Land }>;
 type GateRefusal = ReturnType<typeof deny<'stale-visit' | 'no-own-k9' | 'leave-crate-in-kiln' | 'no-own-freight-footing'>>;
@@ -32,8 +59,23 @@ const keys = ['mode', 'backend', 'contentKey', 'worldSaveId', 'saveEpoch', 'kiln
 const freight = { anchor: ARCHIVE_NODES.freight, at: ARCHIVE_SITES.freight.pos, obj: ARCHIVE_SITES.freight.obj };
 
 export function createKilnArchiveCaseArrival(o: KilnArchiveCaseOptions) {
+  return installKilnArchiveCase(o, false);
+}
+
+/** Opt-in evidentiary scene. A personal working note, not the independent
+ * Salt Tide source, a contemporary repair proof, or a world conclusion. */
+export function createKilnArchiveNightComparison(o: KilnArchiveNightComparisonOptions) {
+  return installKilnArchiveCase(o, true);
+}
+function whenComparison<B extends boolean, F>(on: B, compareNightShift: F) {
+  return (on ? {compareNightShift} : {}) as B extends true ? {compareNightShift:F} : Record<never,never>;
+}
+
+function installKilnArchiveCase<Comparison extends boolean>(
+  o: KilnArchiveCaseOptions | KilnArchiveNightComparisonOptions, compare: Comparison,
+) {
   if (!o || typeof o !== 'object' || Reflect.ownKeys(o).length !== keys.length || !keys.every(k => Object.hasOwn(o, k)) ||
-    o.mode !== 'in-process-kiln-archive-case@1' || o.backend !== 'memory' || o.contentKey !== ARCHIVE_CONTENT ||
+    o.mode !== (compare ? 'in-process-kiln-archive-night-comparison@1' : 'in-process-kiln-archive-case@1') || o.backend !== 'memory' || o.contentKey !== ARCHIVE_CONTENT ||
     o.kilnMap !== KILN_ARCHIVE_K9_MAP || o.foyerMap !== KILN_ARCHIVE_FOYER_MAP) {
     throw new Error('Explicit private K9–Archive installation required');
   }
@@ -84,6 +126,10 @@ export function createKilnArchiveCaseArrival(o: KilnArchiveCaseOptions) {
     let active: Land = 'kiln', serial = 0, pending: Ticket | null = null;
     let lead: ArchiveLead | null = null, filed: Slip | null = null;
     const read = new Set<ArchiveLead>();
+    let manual: Manual | null = null, handoff: Handoff | null = null;
+    let earnedNight: FiledNight | null = null, carriedNight: FiledNight | null = null;
+    let rosterSource: typeof CASE_ORIGINALS.roster.source | null = null;
+    let comparisonNote: NightComparison | null = null;
     const caseBook = () => ({ lead, read: (['roster', 'returns'] as const).filter(key => read.has(key)), filed });
     const stale = (land: Land, rev: number) => land !== active || rev !== serial;
     function blocked(land: Land, rev: number) {
@@ -108,6 +154,7 @@ export function createKilnArchiveCaseArrival(o: KilnArchiveCaseOptions) {
           if (stale(land, rev) || pending !== ticket) return deny('stale-visit');
           const gate = gates();
           if (gate) return gate;
+          if (compare && land === 'kiln' && earnedNight) carriedNight = earnedNight;
           active = land === 'kiln' ? 'foyer' : 'kiln';
           serial++; pending = null; current = makeVisit(active, serial);
           end = Object.freeze({ status: 'arrived', land: active });
@@ -129,6 +176,30 @@ export function createKilnArchiveCaseArrival(o: KilnArchiveCaseOptions) {
         const s = kiln.story;
         const bind = <Args extends unknown[], Result>(fn: (own: NightKilnShiftSeat, ...args: Args) => Result) =>
           (...args: Args) => blocked('kiln', rev) ?? fn(seat, ...args);
+        const readNight = bind(s.readArchive), fileNight = bind(s.fileStory);
+        function rememberNightSource(row: 'manual' | 'handoff') {
+          const res = readNight(row);
+          if (res.status !== 'read-physical-original') return res;
+          const record = res.record;
+          const originals = KILN_ARCHIVE_RECORDS;
+          // #779 returns a display copy. Retain checked scalars before the
+          // caller can edit that copy; it is never our source of authority.
+          if (row === 'manual' && record.kind === 'original-manual' &&
+            record.source === originals.manual.source && record.version === originals.manual.version)
+            manual = Object.freeze({source:record.source, revision:record.version});
+          if (row === 'handoff' && record.kind === 'signed-handoff' && manual &&
+            record.source === originals.handoff.source && record.confirms === manual.revision)
+            handoff = Object.freeze({source:record.source, confirms:record.confirms});
+          return res;
+        }
+        function rememberSignedNight(conclusion: 'confirm-return-first' | 'ring-together') {
+          const res = fileNight(conclusion);
+          if (res.status === 'filed-own-shift-story' && res.key === KILN_SHIFT_STORY_KEY &&
+              manual && handoff && manual.revision === handoff.confirms) {
+            earnedNight ??= Object.freeze({record:res.record, manual, handoff});
+          }
+          return res;
+        }
         return Object.freeze({
           land, prepareCrossing: () => prepare(land, rev),
           view: () => stale(land, rev) ? deny('stale-visit') : s.view(seat),
@@ -136,11 +207,28 @@ export function createKilnArchiveCaseArrival(o: KilnArchiveCaseOptions) {
           optRelay: bind(s.optRelay), leaveRelay: bind(s.leaveRelay), takeCrate: bind(s.takeCrate),
           markCrate: bind(s.markCrate), readyRelay: bind(s.readyRelay), passCrate: bind(s.passCrate),
           deliver: bind(s.deliver), returnToStock: bind(s.returnToStock), confirmSafeReturn: bind(s.confirmSafeReturn),
-          readArchive: bind(s.readArchive), fileStory: bind(s.fileStory), readOwnStory: bind(s.readOwnStory),
+          readArchive: compare ? rememberNightSource : readNight,
+          fileStory: compare ? rememberSignedNight : fileNight, readOwnStory: bind(s.readOwnStory),
         });
+      }
+      function compareNightShift(reading: Reading) {
+        const stopped = blocked(land, rev); if (stopped) return stopped;
+        if (!near(body(), CASE_SITES.petition)) return deny('out-of-reach');
+        if (!filed || !rosterSource) return deny('need-own-case-and-roster');
+        if (!carriedNight) return deny('need-own-carried-night-copy');
+        if (reading !== 'different-handoff-rules') return deny('records-do-not-prove-cause');
+        const original = kiln.story.readOwnStory(seat, carriedNight.record);
+        if (original.status !== 'filed-own-shift-story' || original.key !== KILN_SHIFT_STORY_KEY ||
+            original.record !== carriedNight.record) return deny('stale-own-night-copy');
+        comparisonNote ??= Object.freeze({
+          key: ARCHIVE_NIGHT_COMPARISON, manual: carriedNight.manual, handoff: carriedNight.handoff,
+          rosterSource, firstLead: filed.firstLead, line: clue, next: nextClue,
+        } satisfies NightComparison);
+        return {status:'own-night-handoff-comparison' as const, note:comparisonNote};
       }
       return Object.freeze({
         land, prepareCrossing: () => prepare(land, rev),
+        ...whenComparison(compare, compareNightShift),
         view: () => stale(land, rev) ? deny('stale-visit') : { status: 'view' as const, position: body() },
         move(dx: number, dy: number) {
           const stopped = blocked(land, rev); if (stopped) return stopped;
@@ -172,6 +260,7 @@ export function createKilnArchiveCaseArrival(o: KilnArchiveCaseOptions) {
           if (lead === null) return deny('open-own-case-first');
           if (!near(body(), CASE_SITES[place])) return deny('out-of-reach');
           read.add(place);
+          if (compare && place === 'roster') rosterSource = CASE_ORIGINALS.roster.source;
           return { status: 'read-own-local-original' as const, original: CASE_ORIGINALS[place] };
         },
         fileLead() {
