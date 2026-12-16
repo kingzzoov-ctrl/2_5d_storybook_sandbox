@@ -239,7 +239,6 @@ export function noteTotalSec(ev: NoteEvent): number {
 export class MusicBus {
   private readonly voices: ResolvedNote[];
   private readonly maxVoices: number;
-  private level: number;
   private readonly mergeWindowSec: number;
 
   constructor(maxVoices = 8, mergeWindowSec = 0.02) {
@@ -255,12 +254,7 @@ export class MusicBus {
   /**
    * 当前削波后的总线电平。
    *
-   * 必须**按需重算**而不是读缓存字段:`push()` / `pushAll()` / `advance()` 都会
-   * 改变音轨集合,若只在 `mix()` 里写 `this.level`,那么在首次 `mix()` 之前
-   * (或任何一次入轨之后、下一次 mix 之前)读该属性会拿到旧的/未初始化的值 ——
-   * 初始状态下甚至是 `undefined`,`bus.masterLevel > 0` 就变成 NaN 比较、
-   * 静默为 false,把「电平异常」伪装成「测试写错」。
-   * 六个音轨以内开销可忽略(一次遍历 + 一次 tanh)。
+   * 按需从当前音轨计算，避免 push() / pushAll() / advance() 后读取过时的电平。
    */
   get masterLevel(): number {
     return this.computeLevel();
@@ -301,8 +295,7 @@ export class MusicBus {
 
   /** 混音求和 + tanh 软削波 */
   mix(): number {
-    this.level = this.computeLevel();
-    return this.level;
+    return this.computeLevel();
   }
 
   /** 推进到 t 秒:移除已结束的音轨 */
@@ -320,7 +313,6 @@ export class MusicBus {
 
   clear(): void {
     this.voices.length = 0;
-    this.level = 0;
   }
 }
 
