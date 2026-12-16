@@ -496,4 +496,43 @@ test('FND216-18 只背着「留白槽合格件」(167 琥珀阳光染料,不在 
   ok(row.reason.includes(nameOf(165)), `理由要点名缺「${nameOf(165)}」:${row.reason}`);
 });
 
+test('FND216-19 材料齐备不等于合成保证，配方工位用真实内容名', () => {
+  const have = { 101: 1, 121: 2 };
+  const rows = craftRows(have);
+  const wood = rows.find((r) => r.itemId === 151);
+  const dye = rows.find((r) => r.itemId === 166);
+  eq(wood?.stationHint, '配方工位：森系木工营造台', '普通工位只说明配方，不猜距离或权限');
+  eq(dye?.stationHint, '配方工位：炼金调色染缸 · 需在大师锻造房内', '工位名与服务器的房间条件不是一件事');
+  eq(dye?.craftable, true, '本地仍只判断材料，不根据工位阻止发送');
+  const ready = rows.filter((r) => r.craftable).length;
+  ok(ready > 0);
+  eq(craftSummary(have), `${ready} 种配方材料齐备 · 点选尝试合成`);
+});
+
+test('FND216-20 手机行展示工位和缺料，通过原入口发送并显示服务器拒绝', () => {
+  const have = { 121: 2 };
+  const r = mountedRig(have);
+  r.action('craft').fire('pointerdown');
+  r.ui.update();
+  const getDye = () => must(find(r.root, (e) => e.dataset.craftId === '166'), '行 166');
+  const hint = '配方工位：炼金调色染缸 · 需在大师锻造房内';
+  eq(getDye().children[2]?.textContent, hint, '直接显示在可点行，不藏在提示气泡里');
+  eq(getDye().attrs['aria-disabled'], 'false', '材料齐备时仍可点选');
+  r.list.fire('click', getDye());
+  eq(r.s.craftCalls, [{ itemId: 166, have }], '不改发送的数据或次数');
+  r.s.status = '合成 ✗ 未解锁高级锻造';
+  r.ui.update();
+  eq(r.status.textContent, r.s.status, '服务器回执仍是最终判定');
+
+  r.s.have = { 121: 1 };
+  r.ui.update();
+  const blocked = getDye();
+  eq(blocked.children[2]?.textContent, hint, '缺料时也看得到工位');
+  ok(blocked.children[1]?.textContent.includes(nameOf(121)), '缺料理由仍保留');
+  eq(blocked.attrs['aria-disabled'], 'true', '缺料仍有无障碍状态');
+  r.list.fire('click', blocked);
+  eq(r.s.craftCalls.length, 1, '缺料仍不发送');
+  r.ui.dispose();
+});
+
 report('WS-FND-216');

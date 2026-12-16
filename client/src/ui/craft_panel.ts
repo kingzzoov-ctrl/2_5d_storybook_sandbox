@@ -2,11 +2,10 @@
  * 触屏合成面板的纯逻辑(阶段 A)。
  *
  * 键盘入口是 N(`net/action_binding.ts` 的 `ENTRY_KEYS.n`),手机没有键盘 ⇒ 玩家背着木头
- * 也只能干看。本文件回答三个问题:当前背包能合成哪些、不能合成的差什么、点一下该发什么。
+ * 也只能干看。本文件回答材料是否齐备、配方工位是什么、点一下该发什么。
  *
- * ⚠️ 「能不能合成」**只**问 `matchRecipeByTags`(服务端 `server/src/net/actions/craft.ts`
- * 用的同一个函数)。面板自己再写一遍配方匹配 = 第二份实现,迟早与服务端漂开:
- * 面板亮着、点下去被拒,比没有面板更糟。
+ * ⚠️ 材料检查只问服务端使用的 `matchRecipeByTags`。工位是配方信息,
+ * 不代服务器判断房间、角色权限、库存容量或最终合成结果。
  *
  * ⚠️ 本文件顶层**不碰 DOM**:判据在 node 里直接 import 它(`tests/WS-FND-216-*`)。
  */
@@ -21,10 +20,12 @@ export interface CraftRow {
   output: number;
   /** 背包材料够不够(只管材料;505 高级锻造台的解锁闸在服务端判,被拒时回执会带理由)。 */
   craftable: boolean;
-  /** 不能合成的理由(全用物品名);可合成时为空串。 */
+  /** 缺少材料的理由(全用物品名);材料齐备时为空串。 */
   reason: string;
   /** 配方的人话:「暖松原木×1」「任意染料×1」。 */
   needs: string;
+  /** 内容表的工位提示，不代表玩家已经满足服务器条件。 */
+  stationHint: string | null;
 }
 
 /** 点一下的结局:要么带着可直接交给 `ActionEntry.craft` 的入参去发,要么不发并说清为什么。 */
@@ -66,6 +67,13 @@ function needsText(def: ItemDef): string {
   return parts.join(' + ');
 }
 
+function stationHintOf(def: ItemDef): string | null {
+  if (def.station === undefined) return null;
+  const station = `配方工位：${nameOf(def.station)}`;
+  // D-11 只在服务端核验。普通工位只展示内容表，不暗示位置或持有要求。
+  return def.station === 505 ? `${station} · 需在大师锻造房内` : station;
+}
+
 /** 背包里有没有这份配方会用到的材料(没有就不必在手机小屏上列出来)。 */
 function touchesBag(def: ItemDef, ownedIds: readonly number[]): boolean {
   return ownedIds.some((id) =>
@@ -91,6 +99,7 @@ export function craftRows(have: HaveDetail): CraftRow[] {
       craftable: m.ok,
       reason: m.ok ? '' : readable(m.reason ?? '材料不足'),
       needs: needsText(def),
+      stationHint: stationHintOf(def),
     };
     (m.ok ? can : blocked).push(row);
   }
@@ -101,7 +110,7 @@ export function craftRows(have: HaveDetail): CraftRow[] {
 export function craftSummary(have: HaveDetail): string {
   const rows = craftRows(have);
   const n = rows.filter((r) => r.craftable).length;
-  if (n > 0) return `能合成 ${n} 种 · 点一下合成一份`;
+  if (n > 0) return `${n} 种配方材料齐备 · 点选尝试合成`;
   if (rows.length > 0) return '材料还不够 · 看灰色项还差什么';
   return '背包里的材料拼不出任何配方 · 先去采集一些';
 }
