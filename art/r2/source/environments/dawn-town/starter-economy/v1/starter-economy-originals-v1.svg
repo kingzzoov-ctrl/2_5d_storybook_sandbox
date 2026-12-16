@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<g id="wood-bench" transform="translate(0 0)">
+  <g id="wood-bench-trestle-and-legs">
+    <path d="M57 117 L82 123 L80 162 L72 187 L74 200 L69 208 L53 208 L48 202 L50 186 L55 150 Z" fill="#80583c" stroke="#463337" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M132 133 L151 132 L157 175 L161 197 L155 207 L141 208 L135 203 L136 187 L132 161 Z" fill="#9f704a" stroke="#463337" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M178 113 L196 107 L196 143 L189 180 L195 191 L189 199 L174 198 L170 194 L173 173 L176 143 Z" fill="#80583c" stroke="#463337" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M59 154 L101 165 L142 160 L152 168 L144 176 L103 181 L61 169 Z" fill="#a56b53" stroke="#463337" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M54 144 L62 147 L60 182 L55 192 L52 190 Z" fill="#cc9b5f"/>
+    <path d="M138 147 L145 147 L148 183 L144 192 L140 185 Z" fill="#cc9b5f"/>
+    <path d="M57 198 L67 199 M142 201 L153 201 M176 185 L182 184 M66 165 Q102 175 137 168" fill="none" stroke="#e1bb83" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round"/>
+    <ellipse cx="68" cy="162" rx="2.1" ry="1.9" fill="#e1bb83"/>
+    <ellipse cx="139" cy="168" rx="2.1" ry="1.9" fill="#e1bb83"/>
+  </g>
+  <g id="wood-bench-table-and-apron">
+    <path d="M42 98 L116 75 L204 89 L211 103 L174 127 L96 138 L45 121 Z" fill="#80583c" stroke="#463337" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M43 99 L115 77 L200 90 L207 100 L167 121 L96 128 L43 113 Z" fill="#cc9b5f" stroke="#463337" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M47 100 L115 81 L198 93 L201 98 L164 116 L94 123 L49 109 Z" fill="#e1bb83"/>
+    <path d="M46 113 L97 128 L167 121 L206 100 L207 115 L174 137 L95 145 L47 129 Z" fill="#a56b53" stroke="#463337" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M64 123 L103 134 L162 130 L162 137 L104 146 L63 134 Z" fill="#557b82" stroke="#463337" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M50 106 L110 88 L155 92 M75 115 L121 103 L175 103 M119 117 L150 112 L177 102" fill="none" stroke="#a56b53" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M49 117 L95 132 L168 125 L198 108 M176 128 L195 116" fill="none" stroke="#e1bb83" stroke-width="2.05" stroke-linejoin="round" stroke-linecap="round"/>
+    <ellipse cx="72" cy="128" rx="2.2" ry="1.6" fill="#8fabac"/>
+    <ellipse cx="152" cy="134" rx="2.4" ry="1.8" fill="#8fabac"/>
+  </g>
+  <g id="wood-bench-workshop-clamp">
+    <path d="M135 91 L152 85 L180 90 L184 98 L168 106 L140 104 Z" fill="#535b61" stroke="#463337" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M140 90 L150 87 L179 91 L173 97 L152 98 L140 95 Z" fill="#839292" stroke="#463337" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M157 95 L164 92 L177 95 L175 103 L165 107 L156 104 Z" fill="#535b61" stroke="#463337" stroke-width="2.05" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M171 103 L178 111 L186 109" fill="none" stroke="#68494b" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M145 93 L153 93 M163 96 L172 96" fill="none" stroke="#f4ddad" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<g id="berry-vat" transform="translate(256 0)">
+  <g id="berry-vat-wet-work-base">
+    <path d="M76 171 L94 159 L159 163 L185 180 L185 195 L167 205 L108 208 L74 195 L70 183 Z" fill="#80583c" stroke="#463337" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M74 180 L91 168 L162 171 L183 181 L170 195 L105 198 L75 190 Z" fill="#9f704a" stroke="#463337" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M79 181 L94 172 L160 175 L175 183 L168 191 L105 194 Z" fill="#cc9b5f"/>
+    <path d="M79 189 L104 196 L163 193 L175 189 M98 201 L126 204" fill="none" stroke="#e1bb83" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+  <g id="berry-vat-staved-pot">
+    <path d="M63 124 Q67 115 85 108 Q111 96 150 101 Q179 104 191 119 L192 141 Q187 164 180 173 Q164 187 128 189 Q82 189 71 172 Q61 153 63 124 Z" fill="#557b82" stroke="#463337" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M68 137 Q90 153 126 152 Q165 152 190 138 L189 151 Q160 168 126 166 Q91 166 70 151 Z" fill="#b47c57" stroke="#463337" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M73 162 Q89 173 126 177 Q162 175 184 165 L182 173 Q166 186 128 189 Q90 187 75 177 Z" fill="#466777" stroke="#463337" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M72 143 Q86 151 98 151 L97 170 Q83 168 78 163 Z" fill="#8fabac"/>
+    <path d="M148 148 Q174 145 190 139 L185 160 L179 170 Q160 177 150 176 Z" fill="#466777"/>
+    <path d="M84 150 L90 168 M112 164 L112 175 M144 166 L142 176 M174 155 L170 165" fill="none" stroke="#466777" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M73 146 Q100 165 145 160 Q169 158 185 149" fill="none" stroke="#dfad75" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M68 139 L58 136 L54 145 L61 154 L71 150 L71 145 L63 147 L61 143 L69 144 Z" fill="#b47c57" stroke="#463337" stroke-width="2.05" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M190 136 L200 133 L205 142 L200 149 L190 149 L191 144 L197 144 L197 140 Z" fill="#b47c57" stroke="#463337" stroke-width="2.05" stroke-linejoin="round" stroke-linecap="round"/>
+    <ellipse cx="98" cy="156" rx="2.1" ry="2" fill="#f4ddad"/>
+    <ellipse cx="164" cy="155" rx="2.1" ry="2" fill="#f4ddad"/>
+  </g>
+  <g id="berry-vat-recessed-berry-rim">
+    <path d="M61 124 Q62 111 84 102 Q109 93 131 95 Q157 95 179 104 Q196 113 193 125 Q184 140 154 145 Q125 151 95 144 Q68 138 61 124 Z" fill="#dfad75" stroke="#463337" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M69 123 Q72 113 91 107 Q110 100 131 101 Q157 101 176 109 Q189 116 185 124 Q175 137 153 140 Q126 144 99 139 Q77 135 69 123 Z" fill="#b47c57" stroke="#463337" stroke-width="2.45" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M76 123 Q82 115 97 112 Q113 106 131 107 Q161 106 176 115 Q183 120 175 126 Q161 135 128 136 Q99 134 86 131 Q80 129 76 123 Z" fill="#78485d" stroke="#463337" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M79 122 Q105 113 129 114 Q159 110 177 119 Q175 125 164 128 Q134 136 105 132 Q86 129 79 122 Z" fill="#a75b66"/>
+    <path d="M90 119 Q103 116 115 117 M116 125 Q138 129 152 123 M159 118 Q164 118 167 119" fill="none" stroke="#d38a86" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M68 118 Q77 108 95 105 Q107 100 127 100 M150 100 Q177 104 188 116" fill="none" stroke="#f4ddad" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<g id="forked-windfall" transform="translate(0 256)">
+  <g id="forked-windfall-branch-outline">
+    <path d="M20 99 L35 92 L43 84 L46 77 L49 75 L51 79 L50 86 L59 84 L71 79 L80 70 L87 67 L90 70 L86 74 L81 78 L100 76 L108 79 L107 83 L98 85 L79 86 L65 91 L57 101 L48 104 L40 102 L44 95 L34 101 L24 105 L18 102 Z" fill="#80614b" stroke="#463337" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M23 99 L36 94 L45 86 L57 87 L71 82 L79 76 L84 73 L80 79 L99 79 L103 81 L93 82 L77 83 L64 89 L55 99 L49 101 L53 92 L43 93 L31 100 Z" fill="#cc9b5f"/>
+    <path d="M23 101 L34 96 L43 87 L46 83 L46 78 L48 77 L50 81 L49 87 L62 87 L67 85 L61 90 L50 91 L42 94 L28 102 Z" fill="#654d40"/>
+    <path d="M55 101 L58 97 L63 96 L62 101 L57 104 L52 105 Z" fill="#e1bb83" stroke="#463337" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+  <g id="forked-windfall-grain-specks">
+    <path d="M34 96 Q51 87 66 87 M70 84 L77 82 M90 81 L102 81 M44 99 L48 94" fill="none" stroke="#e1bb83" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M60 91 L70 88 M26 101 L35 98 M52 88 L57 88" fill="none" stroke="#a56b53" stroke-width="1.04" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M47 91 L53 88 L58 89 L55 92 L51 93 Z" fill="#7a8868" stroke="#463337" stroke-width="0.92" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M51 91 L53 89 L55 89 L54 91 Z" fill="#dec2a0"/>
+  </g>
+</g>
+<g id="mica-pebbles" transform="translate(128 256)">
+  <g id="mica-pebbles-overlapping-stones">
+    <path d="M30 91 Q35 80 49 80 Q53 73 63 72 Q74 70 82 78 L87 87 Q99 89 101 97 Q97 105 89 105 L71 104 Q63 108 47 106 L30 105 Q20 103 25 96 Z" fill="#697986" stroke="#463337" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M26 96 Q31 86 42 85 Q53 85 55 92 L55 102 L48 106 L33 105 Q24 104 26 96 Z" fill="#859398" stroke="#463337" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M50 81 Q54 74 65 73 Q77 72 83 82 Q88 89 85 98 Q81 105 68 106 Q55 106 50 98 Q46 92 50 81 Z" fill="#859398" stroke="#463337" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M81 91 Q84 87 91 89 Q101 92 101 98 Q97 104 89 105 Q83 105 79 100 Q77 95 81 91 Z" fill="#697986" stroke="#463337" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+  <g id="mica-pebbles-mica-faces">
+    <path d="M53 82 Q60 75 67 76 Q77 76 80 84 L75 89 L59 89 L52 86 Z" fill="#b7beb5"/>
+    <path d="M30 94 Q36 87 43 88 Q48 88 51 93 L48 96 L36 96 Z" fill="#b7beb5"/>
+    <path d="M84 92 Q88 90 94 92 L97 95 L92 97 L84 96 Z" fill="#8fabac"/>
+    <path d="M56 83 L65 81 M69 83 L74 83 M32 94 L38 92 M85 95 L89 94" fill="none" stroke="#f4ddad" stroke-width="1.16" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M54 95 Q66 101 78 96 M29 100 Q35 103 43 102 M83 100 L96 98" fill="none" stroke="#839292" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<g id="soft-practice-post" transform="translate(256 256)">
+  <g id="soft-practice-post-wood-footing">
+    <path d="M60 51 L69 50 L72 91 L78 99 L80 103 L75 106 L53 106 L48 103 L50 99 L58 91 Z" fill="#80583c" stroke="#463337" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M56 93 L65 90 L72 92 L78 99 L73 102 L53 102 L50 99 Z" fill="#9f704a" stroke="#463337" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M58 94 L66 92 L72 94 L74 97 L61 99 L55 98 Z" fill="#cc9b5f"/>
+    <path d="M61 69 L61 86 M68 74 L69 88 M54 101 L72 101" fill="none" stroke="#e1bb83" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+  <g id="soft-practice-post-wrapped-soft-pad">
+    <path d="M45 41 Q47 33 57 31 Q63 26 68 30 Q79 31 84 40 L87 51 Q88 64 79 70 Q73 74 64 73 Q53 75 45 68 Q40 62 41 54 Z" fill="#e4c596" stroke="#463337" stroke-width="1.95" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M47 41 Q56 33 64 33 Q76 32 81 40 L78 46 L67 42 L54 47 L43 53 Z" fill="#f4ddad"/>
+    <path d="M81 48 Q87 56 83 64 Q77 72 65 71 L51 70 L47 64 L56 67 L65 66 Q75 60 81 48 Z" fill="#9e7c65"/>
+    <path d="M43 50 Q55 53 65 51 Q76 51 86 48 L87 55 L84 60 Q66 64 45 59 L42 57 Z" fill="#b9735d" stroke="#463337" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M49 55 Q60 57 74 55 M79 54 L84 52" fill="none" stroke="#d99b7e" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M57 36 L59 39 M61 35 L63 38 M66 35 L67 38 M54 65 L57 67 M62 67 L65 68" fill="none" stroke="#9e7c65" stroke-width="1.02" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<g id="berry-editorial-bottle" transform="translate(384 256)">
+  <g id="berry-editorial-bottle-blown-glass">
+    <path d="M53 32 L74 32 L73 43 L75 49 Q84 53 93 65 Q101 80 96 96 Q93 105 81 109 L46 109 Q31 105 27 96 Q23 85 27 73 Q31 64 43 55 L50 49 L53 42 Z" fill="#8fabac" stroke="#463337" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M56 40 L69 39 L68 48 L69 53 Q78 58 83 64 L79 66 Q64 60 48 65 L39 68 Q46 60 52 57 Z" fill="#f4ddad"/>
+    <path d="M34 77 Q47 70 63 72 Q79 71 93 78 Q97 88 92 98 Q89 104 80 106 L48 106 Q35 101 31 94 Q29 86 34 77 Z" fill="#a75b66" stroke="#463337" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M33 89 Q44 99 58 98 L79 99 Q89 96 93 90 Q91 103 80 105 L49 105 Q38 102 33 95 Z" fill="#78485d"/>
+    <path d="M33 72 Q34 68 42 64 M35 78 Q30 87 34 92 M45 100 Q54 103 65 103 M79 75 Q86 77 89 82" fill="none" stroke="#f4ddad" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+  <g id="berry-editorial-bottle-stopper-and-blank-band">
+    <path d="M52 30 L55 22 L71 21 L76 25 L76 34 L68 37 L55 36 Z" fill="#9f704a" stroke="#463337" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M54 27 L57 23 L71 23 L73 25 L70 28 L56 29 Z" fill="#dec2a0"/>
+    <path d="M51 35 Q63 32 75 34 L78 39 L71 42 L56 42 L49 39 Z" fill="#b47c57" stroke="#463337" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M43 79 Q64 75 83 79 L82 91 L77 96 L48 96 L41 91 Z" fill="#f4ddad" stroke="#463337" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M44 89 Q63 92 80 88 L77 95 L48 94 Z" fill="#dec2a0"/>
+    <path d="M47 82 Q63 79 77 82 M54 38 L69 38" fill="none" stroke="#f4ddad" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+</svg>
