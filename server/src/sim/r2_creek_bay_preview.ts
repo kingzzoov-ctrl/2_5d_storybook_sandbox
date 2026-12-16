@@ -1,16 +1,17 @@
-import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
+import { BaseFluid, Elevation, packTile } from '../../../shared/types/tile.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
 import { losBlocked } from '../world/vision.ts';
+import { FluidKind } from '../world/fluid.ts';
 import {
   buildCreekBayHydraulicTerrain, CREEK_BAY_HYDRAULIC_MAP_VERSION, createCreekBayHydraulicTrial,
-  readCreekBayHydraulicGauges,
+  readCreekBayHydraulicGauges, type HydraulicLevelSample,
 } from '../world/chapters/creek_bay_hydraulics.ts';
 import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
 import {
   buildCreekBayPreviewTerrain, CREEK_BAY_PREVIEW_MAP_VERSION, CREEK_BAY_WORKSHOP_BOARD, type CreekBayPreviewTerrain,
 } from '../world/chapters/creek_bay_terrain.ts';
 import { resolveR2NpcContact, type R2NpcContactSnapshot, type R2NpcContactTarget } from '../npc/r2_role_contact.ts';
-import { createR2Ch01State, r2Ch01PersonalOf, type R2Ch01Route } from '../quests/r2_ch01_progress.ts';
+import { createR2Ch01State, R2_CH01_CHAPTER, r2Ch01PersonalOf, type R2Ch01Route } from '../quests/r2_ch01_progress.ts';
 import { createR2FixedState, decideR2FixedQuest, R2_FIXED_CREEK_BAY_ID } from '../quests/r2_fixed_quest.ts';
 import { WorldSim } from './world_sim.ts';
 
@@ -70,7 +71,8 @@ function checkMembers(options: Omit<R2CreekBayPreviewOptions, 'mode'>): void {
 type PreviewDenial = 'FOREIGN_SEAT' | 'INVALID_PROBE' | 'INVALID_ROUTE'
   | 'FIXED_BOARD_UNAVAILABLE' | 'FIXED_BOARD_OUT_OF_REACH' | 'FIXED_ACCEPT_REJECTED'
   | 'VALVE_OPERATOR_REQUIRED' | 'VALVE_ROUTE_REQUIRED' | 'VALVE_OUT_OF_REACH' | 'VALVE_TRIAL_ACTIVE'
-  | 'VALVE_BASELINE_UNAVAILABLE' | 'VALVE_TRIAL_PHASE' | 'STALE_VALVE_TRIAL';
+  | 'VALVE_BASELINE_UNAVAILABLE' | 'VALVE_TRIAL_PHASE' | 'STALE_VALVE_TRIAL'
+  | 'STALE_HYDRAULIC_HANDOFF' | 'INVALID_HYDRAULIC_REV' | 'HYDRAULIC_ALREADY_SUPPLIED';
 const denied = <R extends PreviewDenial>(reason: R) => ({ status: 'denied' as const, reason });
 
 export function createR2CreekBayPreview(options: R2CreekBayPreviewOptions) {
@@ -255,7 +257,7 @@ function buildPreview(options: Omit<R2CreekBayPreviewOptions, 'mode'> & {
       };
     },
   };
-  return { preview, locate, projectFixed, world };
+  return { preview, locate, projectFixed, world, publicState: () => chapter.public };
 }
 
 /** Only the trusted in-process installer supplies these roles. A route
@@ -270,7 +272,50 @@ export interface R2CreekBayValveTrial {
   readonly [trialBrand]: true;
 }
 
-export function createR2CreekBayHydraulicPreview(options: R2CreekBayHydraulicPreviewOptions) {
+const handoffBrand: unique symbol = Symbol('r2-creek-bay-hydraulic-handoff');
+/** Local object identity, not a proof DTO or permission to set minimumSupply. */
+export interface R2CreekBayHydraulicHandoff {
+  readonly [handoffBrand]: true;
+}
+
+type HydraulicTrial = NonNullable<ReturnType<typeof createCreekBayHydraulicTrial>>;
+type TrialDiagnostic = ReturnType<HydraulicTrial['diagnostic']>;
+type HydraulicHandoffResult =
+  | ReturnType<typeof denied<PreviewDenial>>
+  | { readonly status: 'refresh'; readonly reason: 'STALE_PUBLIC_REV'; readonly currentPublicRev: number }
+  | {
+      readonly status: 'hydraulic-ready';
+      readonly handoff: R2CreekBayHydraulicHandoff;
+      readonly scope: R2CreekBayPreviewOptionsScope;
+      readonly chapter: typeof R2_CH01_CHAPTER;
+      readonly route: R2Ch01Route;
+      readonly expectedPublicRev: number;
+      readonly installedGauges: ReturnType<typeof readCreekBayHydraulicGauges>;
+      readonly sourceTransfer: NonNullable<TrialDiagnostic['sourceTransfer']>;
+      readonly downstreamTransfer: NonNullable<TrialDiagnostic['downstreamTransfer']>;
+      readonly stableSamples: readonly HydraulicLevelSample[];
+      readonly totalMilli: number;
+      readonly pending: 'route-proof-and-atomic-world-apply';
+    };
+
+type R2CreekBayPreviewOptionsScope = Pick<R2CreekBayPreviewOptions,
+  'contentKey' | 'mapVersion' | 'worldSaveId' | 'saveEpoch'>;
+
+/** Given only to the trusted assembler. The seat-facing preview never carries
+ * this authority. The eventual room transaction must independently establish
+ * real work and apply the world change, then adjudicate #724/#729 separately. */
+export interface R2CreekBayHydraulicHandoffIssuer {
+  issue(seat: R2CreekBayPreviewSeat, trial: R2CreekBayValveTrial, expectedPublicRev: number): HydraulicHandoffResult;
+  read(seat: R2CreekBayPreviewSeat, handoff: R2CreekBayHydraulicHandoff, expectedPublicRev: number): HydraulicHandoffResult;
+}
+
+export function createR2CreekBayHydraulicPreview(
+  options: R2CreekBayHydraulicPreviewOptions,
+  installHandoffIssuer?: (issuer: R2CreekBayHydraulicHandoffIssuer) => void,
+) {
+  if (installHandoffIssuer !== undefined && typeof installHandoffIssuer !== 'function') {
+    throw new Error('Hydraulic handoff issuer must be installed by the in-process assembler');
+  }
   if (options === null || typeof options !== 'object' || Object.keys(options).length !== HYDRAULIC_FIELDS.size ||
       [...HYDRAULIC_FIELDS].some(k => !Object.hasOwn(options, k)) ||
       options.mode !== 'in-process-hydraulic-preview' || options.backend !== 'memory') {
@@ -287,11 +332,13 @@ export function createR2CreekBayHydraulicPreview(options: R2CreekBayHydraulicPre
   }
   const operators = new Set(options.hydraulicOperators);
   const terrain = buildCreekBayHydraulicTerrain();
-  const { preview, world, locate, projectFixed } = buildPreview(options, terrain, terrain.initialAmounts);
+  const { preview, world, locate, projectFixed, publicState } = buildPreview(options, terrain, terrain.initialAmounts);
   type Active = {
     readonly handle: R2CreekBayValveTrial;
     readonly route: R2Ch01Route;
-    readonly engine: NonNullable<ReturnType<typeof createCreekBayHydraulicTrial>>;
+    readonly engine: HydraulicTrial;
+    readonly startPublicRev: number;
+    handoff: R2CreekBayHydraulicHandoff | null;
   };
   // These are private trials on independent clones, not concurrent active
   // world valves. Neither gains a way to publish to the live world.
@@ -334,6 +381,80 @@ export function createR2CreekBayHydraulicPreview(options: R2CreekBayHydraulicPre
   }
   const trialView = (active: Active) => ({ status: 'trial' as const, hydraulic: active.engine.read() });
 
+  // Compare the actual installed projection, not a copy supplied by a caller.
+  // @2 is static today. This is a non-writing baseline guard, not a replay of
+  // the candidate or a substitute for a future geometry/work transaction.
+  const baselinePacked = terrain.cells.map(packTile);
+  function baselineStillInstalled() {
+    const { fluid, grid } = world;
+    const side = terrain.engineSize;
+    if (fluid.width !== side || fluid.height !== side || fluid.pendingObj.length !== 0 ||
+        fluid.totalConsumedByPhase !== 0 || fluid.totalConsumedLava !== 0) return false;
+    return terrain.initialAmounts.every((amount, i) => {
+      const x = i % side, y = Math.floor(i / side), tile = terrain.cells[i]!;
+      return grid.cellAt(x, y) === baselinePacked[i] && fluid.amountAt(x, y) === amount &&
+        fluid.elev[i] === tile.elev && fluid.base[i] === tile.base &&
+        fluid.solid[i] === (grid.isSolidAt(x, y) ? 1 : 0) &&
+        (amount === 0 || fluid.kindAt(x, y) === FluidKind.WATER);
+    });
+  }
+
+  function handoffRead(
+    seat: R2CreekBayPreviewSeat, active: Active, actorId: string, expectedPublicRev: number,
+  ): HydraulicHandoffResult {
+    if (!Number.isSafeInteger(expectedPublicRev) || expectedPublicRev < 0) return denied('INVALID_HYDRAULIC_REV');
+    const current = publicState();
+    if (current.publicRev !== active.startPublicRev) trials.delete(seat);
+    if (expectedPublicRev !== current.publicRev || current.publicRev !== active.startPublicRev) {
+      return { status: 'refresh', reason: 'STALE_PUBLIC_REV', currentPublicRev: current.publicRev };
+    }
+    if (current.minimumSupply) {
+      trials.delete(seat);
+      return denied('HYDRAULIC_ALREADY_SUPPLIED');
+    }
+    if (!operators.has(actorId)) {
+      trials.delete(seat);
+      return denied('VALVE_OPERATOR_REQUIRED');
+    }
+    const chosen = projectFixed(actorId);
+    if (chosen.status !== 'accepted' || chosen.route !== active.route) {
+      trials.delete(seat);
+      return denied('VALVE_ROUTE_REQUIRED');
+    }
+    const trace = active.engine.diagnostic();
+    if (trace.status !== 'observed' || trace.sourceTransfer === null ||
+        trace.downstreamTransfer === null || trace.stableSamples.length !== 3) return denied('VALVE_TRIAL_PHASE');
+    if (!baselineStillInstalled()) {
+      trials.delete(seat);
+      return denied('VALVE_BASELINE_UNAVAILABLE');
+    }
+    active.handoff ??= Object.freeze({ [handoffBrand]: true as const });
+    return {
+      status: 'hydraulic-ready', handoff: active.handoff, scope: preview.scope, chapter: R2_CH01_CHAPTER,
+      route: active.route, expectedPublicRev, installedGauges: readCreekBayHydraulicGauges(world.fluid),
+      sourceTransfer: trace.sourceTransfer, downstreamTransfer: trace.downstreamTransfer,
+      stableSamples: trace.stableSamples, totalMilli: trace.totalMilli,
+      pending: 'route-proof-and-atomic-world-apply',
+    };
+  }
+
+  if (installHandoffIssuer !== undefined) {
+    const issuer: R2CreekBayHydraulicHandoffIssuer = {
+      issue(seat, trial, expectedPublicRev) {
+        const owner = atTrial(seat, trial);
+        return owner.status === 'denied' ? owner : handoffRead(seat, owner.active, owner.member.actorId, expectedPublicRev);
+      },
+      read(seat, handoff, expectedPublicRev) {
+        if (locate(seat) === null) return denied('FOREIGN_SEAT');
+        const active = trials.get(seat);
+        if (!active || active.handoff === null || active.handoff !== handoff) return denied('STALE_HYDRAULIC_HANDOFF');
+        const owner = atTrial(seat, active.handle);
+        return owner.status === 'denied' ? owner : handoffRead(seat, active, owner.member.actorId, expectedPublicRev);
+      },
+    };
+    installHandoffIssuer(Object.freeze(issuer));
+  }
+
   return {
     ...preview,
     move(seat: R2CreekBayPreviewSeat, dx: number, dy: number) {
@@ -363,7 +484,7 @@ export function createR2CreekBayHydraulicPreview(options: R2CreekBayHydraulicPre
       const engine = createCreekBayHydraulicTrial({ ...preview.scope, mode: 'in-process-hydraulics', backend: 'memory', route }, world.fluid);
       if (engine === null || !engine.openSource()) return denied('VALVE_BASELINE_UNAVAILABLE');
       const handle: R2CreekBayValveTrial = Object.freeze({ [trialBrand]: true as const });
-      const active = { handle, route, engine };
+      const active: Active = { handle, route, engine, startPublicRev: publicState().publicRev, handoff: null };
       trials.set(seat, active);
       return { status: 'started' as const, handle, hydraulic: engine.read() };
     },
