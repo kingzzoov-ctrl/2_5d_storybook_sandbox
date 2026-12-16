@@ -4,7 +4,7 @@ import { losBlocked } from '../world/vision.ts';
 import { FluidKind } from '../world/fluid.ts';
 import {
   buildCreekBayHydraulicTerrain, CREEK_BAY_HYDRAULIC_MAP_VERSION, createCreekBayHydraulicTrial,
-  readCreekBayHydraulicGauges, type HydraulicLevelSample,
+  readCreekBayHydraulicGauges, type CreekBayHydraulicTerrain, type HydraulicLevelSample,
 } from '../world/chapters/creek_bay_hydraulics.ts';
 import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
 import {
@@ -14,6 +14,9 @@ import { resolveR2NpcContact, type R2NpcContactSnapshot, type R2NpcContactTarget
 import { createR2Ch01State, R2_CH01_CHAPTER, r2Ch01PersonalOf, type R2Ch01Route } from '../quests/r2_ch01_progress.ts';
 import { createR2FixedState, decideR2FixedQuest, R2_FIXED_CREEK_BAY_ID } from '../quests/r2_fixed_quest.ts';
 import { WorldSim } from './world_sim.ts';
+import {
+  attachCreekBayCourier, reopenCreekBayCourier, withCreekBayCourierStations, type R2CreekBayCourierBacking,
+} from './r2_creek_bay_courier.ts';
 
 /**
  * Explicitly in-process only. Does not construct RoomRuntime or install any
@@ -82,7 +85,7 @@ export function createR2CreekBayPreview(options: R2CreekBayPreviewOptions) {
 }
 
 function buildPreview(options: Omit<R2CreekBayPreviewOptions, 'mode'> & {
-  mode: R2CreekBayPreviewOptions['mode'] | 'in-process-hydraulic-preview';
+  mode: R2CreekBayPreviewOptions['mode'] | 'in-process-hydraulic-preview' | 'in-process-courier-preview';
 }, terrain: CreekBayPreviewTerrain, initialAmounts?: readonly number[]) {
   const scope = Object.freeze({
     contentKey: options.contentKey,
@@ -91,8 +94,9 @@ function buildPreview(options: Omit<R2CreekBayPreviewOptions, 'mode'> & {
     saveEpoch: options.saveEpoch,
   });
   // Structured, R2-domain identity; never room_main, play, or a pathname.
-  const roomId = JSON.stringify([options.mode === 'in-process-preview' ? 'r2-in-process-preview' : 'r2-hydraulic-preview',
-    scope.contentKey, scope.worldSaveId, scope.saveEpoch]);
+  const roomId = JSON.stringify([options.mode === 'in-process-preview' ? 'r2-in-process-preview'
+    : options.mode === 'in-process-courier-preview' ? 'r2-courier-preview' : 'r2-hydraulic-preview',
+  scope.contentKey, scope.worldSaveId, scope.saveEpoch]);
   const inLayout = (x: number, y: number) => x >= 0 && x < terrain.width && y >= 0 && y < terrain.height;
   const world = new WorldSim({
     sizeCells: terrain.engineSize,
@@ -266,6 +270,10 @@ export interface R2CreekBayHydraulicPreviewOptions extends Omit<R2CreekBayPrevie
   readonly mode: 'in-process-hydraulic-preview';
   readonly hydraulicOperators: readonly string[];
 }
+export interface R2CreekBayCourierPreviewOptions extends Omit<R2CreekBayHydraulicPreviewOptions, 'mode'> {
+  readonly mode: 'in-process-courier-preview';
+}
+type HydraulicInstallOptions = R2CreekBayHydraulicPreviewOptions | R2CreekBayCourierPreviewOptions;
 const HYDRAULIC_FIELDS = new Set([...CONFIG_FIELDS, 'hydraulicOperators']);
 const trialBrand: unique symbol = Symbol('r2-creek-bay-valve-trial');
 export interface R2CreekBayValveTrial {
@@ -316,9 +324,40 @@ export function createR2CreekBayHydraulicPreview(
   if (installHandoffIssuer !== undefined && typeof installHandoffIssuer !== 'function') {
     throw new Error('Hydraulic handoff issuer must be installed by the in-process assembler');
   }
+  checkHydraulicInstall(options, 'in-process-hydraulic-preview');
+  return assembleHydraulicPreview(options, buildCreekBayHydraulicTerrain(), installHandoffIssuer).api;
+}
+
+/** The trusted installer owns a previously staged dedicated store. This
+ * variant cannot expose its connection or the optional hydraulic issuer. */
+export function createR2CreekBayCourierPreview(
+  options: R2CreekBayCourierPreviewOptions, backing: R2CreekBayCourierBacking,
+) {
+  checkHydraulicInstall(options, 'in-process-courier-preview');
+  const terrain = withCreekBayCourierStations(buildCreekBayHydraulicTerrain());
+  const { worldSaveId, saveEpoch, contentKey, mapVersion } = options;
+  // Complete read-only store/actor validation before constructing any bodies or
+  // giving out capabilities. Failed installation does not close caller storage.
+  const store = reopenCreekBayCourier(backing, { worldSaveId, saveEpoch, contentKey, mapVersion }, options.authorizedActors);
+  const { api, world, projectFixed } = assembleHydraulicPreview(options, terrain);
+  const courier = attachCreekBayCourier(world, api.seats, actorId => {
+    const chosen = projectFixed(actorId);
+    return chosen.status === 'accepted' && chosen.route === 'courier';
+  }, store);
+  return {
+    ...api, ...courier.api,
+    move(seat: R2CreekBayPreviewSeat, dx: number, dy: number) {
+      const result = api.move(seat, dx, dy);
+      courier.afterMove(seat);
+      return result;
+    },
+  };
+}
+
+function checkHydraulicInstall(options: HydraulicInstallOptions, mode: HydraulicInstallOptions['mode']) {
   if (options === null || typeof options !== 'object' || Object.keys(options).length !== HYDRAULIC_FIELDS.size ||
       [...HYDRAULIC_FIELDS].some(k => !Object.hasOwn(options, k)) ||
-      options.mode !== 'in-process-hydraulic-preview' || options.backend !== 'memory') {
+      options.mode !== mode || options.backend !== 'memory') {
     throw new Error('Hydraulics requires its explicit in-process memory preview');
   }
   if (options.contentKey !== CREEK_BAY_GRAYBOX.contentKey || options.mapVersion !== CREEK_BAY_HYDRAULIC_MAP_VERSION) {
@@ -330,8 +369,13 @@ export function createR2CreekBayHydraulicPreview(
       new Set(options.hydraulicOperators).size !== options.hydraulicOperators.length) {
     throw new Error('Hydraulics requires distinct explicitly installed operator seats');
   }
+}
+
+function assembleHydraulicPreview(
+  options: HydraulicInstallOptions, terrain: CreekBayHydraulicTerrain,
+  installHandoffIssuer?: (issuer: R2CreekBayHydraulicHandoffIssuer) => void,
+) {
   const operators = new Set(options.hydraulicOperators);
-  const terrain = buildCreekBayHydraulicTerrain();
   const { preview, world, locate, projectFixed, publicState } = buildPreview(options, terrain, terrain.initialAmounts);
   type Active = {
     readonly handle: R2CreekBayValveTrial;
@@ -455,7 +499,7 @@ export function createR2CreekBayHydraulicPreview(
     installHandoffIssuer(Object.freeze(issuer));
   }
 
-  return {
+  const api = {
     ...preview,
     move(seat: R2CreekBayPreviewSeat, dx: number, dy: number) {
       const result = preview.move(seat, dx, dy);
@@ -514,4 +558,5 @@ export function createR2CreekBayHydraulicPreview(
       return { status: 'cancelled' as const };
     },
   };
+  return { api, world, projectFixed };
 }
