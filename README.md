@@ -11,13 +11,13 @@
 
 ## 当前进度 / 交付清单
 
-**晨曦群岛 R2 开发中，尚未开放试玩。** 当前工程快照：[dd6c9f0](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/dd6c9f05a5dc3f9a3f957b7084d8be0830df806f)（2026-12-16）。从[交付清单](docs/DELIVERY-BOARD.md)看完成项、未验收项和下一步，从[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)看玩法与内容。
+**晨曦群岛 R2 开发中，尚未开放试玩。** 当前工程快照：[64d9273](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/64d9273e2d429b191c15496437603764bc2a224f)（2026-12-16）。从[交付清单](docs/DELIVERY-BOARD.md)看完成项、未验收项和下一步，从[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)看玩法与内容。
 
 - **九处都有独立工程场景，不是九个可玩关卡。** [九地作者设计](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/24)已合并；[发条城前庭](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/37)补齐最后一个地区切片，只验证样页分类和私人回程，不解锁终局。
-- **晨曦镇↔溪湾是首条隔离章间往返。** [首班签章和私人交件](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/34)可随本人席位返回及再进。[本地键盘与摇杆](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/37)接了这条往返，且隔离角色会把 [真实位置和朝向](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/40)映射给该区域的 Three 美术样台。没有接默认客户端、手机或联机入口。
-- **溪湾日志能重开只读。** [独立 SQLite 日志](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/42)可回看本人已经核验的里程碑；[两闸与共享水](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/33)仍是独立内存态，不随日志恢复活动房间或发奖。[果园→糖汐供货](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/41)要求两批真实磨制并托管的材料，只产生私人演练凭据，不算正式交接。
-- **原始素材已入库。** 两张 PNG 图集、怪物原稿（[#32](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/32)）和 45 件可编辑人物 SVG（[#35](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/35)）已归档。[#42](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/42) 新增 30 个独立五官裁片，仍不是运行时素材，也不与两张方形图集混用。没有 GPU、默认渲染或真机验收。
-- **可单独构建素材核验页，不提供试玩。** [#43](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/43) 可生成独立 HTML、模块、两张审核 PNG 和清单，页上始终说明「房间未连接」。用 `node scripts/build-r2-browser-candidate.mjs --check` 只验证产物，不开服务。受控手机入口、完整章流程、全量门禁及设备验收仍待；开发验收完成前不对外开放，不依赖迁移旧测试档。
+- **晨曦镇↔溪湾是首条隔离章间往返。** 本人实走坐标已绑定 [脱离场景的角色](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/40)；[可选本地模块](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/46)只接明确给到的既有控制口，[访问凭据](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/47)限定本人及当前访问，过门会停用旧口。这些都是隔离工程，不是手机联网或开放试玩。
+- **溪湾可只读回看本人历史。** [独立 SQLite 日志](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/42)持久记录自己核验过的里程碑；[只读回看](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/47)不复原活动房间、共享水或奖励。果园→糖汐 [双批供料](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/41)和风廊→云缆 [双站回报](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/46)仍各自是私人演练，不是正式跨区交接。
+- **原始素材已入库。** [30 个五官裁片](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/42)与 [成人／儿童四向空脸后层和前景](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/44)均独立存档，不替换已审核两张图集，不绑定角色或默认渲染。[原生离线 PNG 探针](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/48)在 Chromium 安全本地文件中核验了解码，仅为素材工程证据，不是候选页、手机或玩家实测。 [矩形五官解码](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/49)仍是独立候选，不装入默认包。
+- **可单独构建素材核验页，不提供试玩。** [五文件素材包](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/43)默认只验图集；[七文件本地扩展](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/46)也不内置房间。运行 `node scripts/build-r2-browser-candidate.mjs --check` 只校验产物，不开服务。认证手机入口、完整章流程、全量发布门禁和体验均未签收；验收完成前不对外开放，不依赖迁移旧测试档。
 
 能力真正接通、素材入库或设备验收等结果合并后，同步更新本节和[交付清单](docs/DELIVERY-BOARD.md)；分项的具体 SHA 与复验口径以清单为准。
 
