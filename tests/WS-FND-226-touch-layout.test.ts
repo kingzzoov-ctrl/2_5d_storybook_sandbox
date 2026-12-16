@@ -391,6 +391,17 @@ test('FND226-5 text cards clear touch controls on compact landscape and at the b
   }
 });
 
+test('FND226-6 compact landscape keeps both status cards clear of each other and the toolbar', () => {
+  const root = mountAll();
+  for (const [w, h] of [[641, 375], [667, 375], [825, 390], [826, 390]] as const) {
+    const layout = Object.values(layoutAt(root, w, h));
+    const me = layout[7]!, target = layout[8]!, toolbar = layout[9]!;
+    ok(target.r - target.l >= 120, `${w}x${h} target name and health bar need usable width`);
+    ok(target.l - me.r >= 8, `${w}x${h} player and target cards need an 8px gap`);
+    ok(toolbar.l - target.r >= 8, `${w}x${h} target card must not overlap toolbar`);
+  }
+});
+
 test('FND226-4 三张文字卡都带最大高度(两行封顶)与最大宽度:内容再长也不会涨到压住别的东西', () => {
   const root = mountAll();
   for (const id of ['gh_prompt', 'gh_toast', 'touch_notice']) {

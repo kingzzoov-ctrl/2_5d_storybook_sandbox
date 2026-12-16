@@ -105,6 +105,14 @@
        所以放在炼金钮左边 12px(right 80 = 炼金钮占右缘 12..68 + 间隔 12)。版面由 WS-FND-226 的相交判据看守。 */
     #bounty_entry { right: calc(80px + env(safe-area-inset-right, 0px)) !important; bottom: calc(244px + env(safe-area-inset-bottom, 0px)) !important; }
   }
+  /* Compact touch view: split the top-left space into two status columns.
+     From the left: 10px margin, two equal cards with an 8px gap, then at
+     least 8px before the 340px toolbar. Keep room for display cutouts. */
+  @media (pointer: coarse) and (min-width: 641px) and (max-width: 825px) {
+    #gh_me, #gh_target { width: min(220px, calc((100vw - 372px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) / 2)) !important; }
+    #gh_me { left: calc(10px + env(safe-area-inset-left, 0px)) !important; }
+    #gh_target { left: calc(18px + env(safe-area-inset-left, 0px) + min(220px, calc((100vw - 372px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) / 2))) !important; transform: none !important; }
+  }
   /* ★ WS-FND-226:宽屏触屏上目标卡不再居中 —— 居中时它(宽 240)右缘到 542,压到右上触摸条(条的左缘 = 视口宽 − 340 = 504);
      挪到血条卡右边(血条卡右缘 230 ⇒ 左缘 238),右缘 478 离触摸条左缘 ≥ 8px。
      只在 ≥826px 生效:再窄时触摸条左缘 < 486,这个位置放不下 240 宽的目标卡(那一段仍是居中,尚未量过,见 GAME-VISION 的 G10)。 */
