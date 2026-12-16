@@ -16,6 +16,8 @@ export interface R2DawnCreekLayeredSceneOptions {
   readonly keyboard:KeyboardEventTarget;
   /** Caller-owned placement for the opt-in movement pad. Omit for the existing behavior. */
   readonly touchHost?:HTMLElement;
+  /** Optional embedder check run before touching DOM/input, after actual art readback. */
+  readonly touchHostStillCurrent?:(host:HTMLElement)=>boolean;
   readonly roots:Readonly<Record<Area,Root>>;
   readonly three:unknown;
   readonly terrain:unknown;
@@ -65,7 +67,8 @@ function validFrame(f: ReturnType<DawnCreekControlPort['read']>): f is DawnCreek
  * hydraulic snapshot is created. Only this mount's resources are released. */
 export async function mountDawnCreekLayeredScene(mode:typeof MODE,o:R2DawnCreekLayeredSceneOptions) {
   if(mode!==MODE) throw new Error('Explicit detached Dawn–Creek layered scene required');
-  const {port,keyboard,roots,three,terrain,files,decode,touchHost}=o;
+  const {port,keyboard,roots,three,terrain,files,decode,touchHost,touchHostStillCurrent}=o;
+  const canMountTouch=()=>touchHost===undefined||touchHostStillCurrent===undefined||touchHostStillCurrent(touchHost);
   const town=roots?.['dawn-town'],creek=roots?.['creek-bay'];
   if(!port||typeof port.read!=='function'||typeof port.send!=='function'||typeof port.close!=='function'||
       typeof keyboard?.addEventListener!=='function'||typeof keyboard.removeEventListener!=='function'||
@@ -133,10 +136,11 @@ export async function mountDawnCreekLayeredScene(mode:typeof MODE,o:R2DawnCreekL
   try {
     art=await bindR2LayeredActorArt(three,files,decode);
     const f=port.read();
-    if(!art||!validFrame(f)||f.visit!==startingVisit||f.area!==startingArea) {dispose();return null;}
+    if(!art||!validFrame(f)||f.visit!==startingVisit||f.area!==startingArea||!canMountTouch()) {dispose();return null;}
     ground=mountDawnCreekTerrainStage(three,terrain,{'dawn-town':town,'creek-bay':creek});
     if(!show(f)) {dispose();return null;}
     if (touchHost !== undefined) {
+      if (!canMountTouch()) {dispose();return null;}
       // Stage the optional UI before attaching input ownership. If its
       // host cannot mount, the still-unbound port remains usable for a retry.
       touch=mountDawnCreekTouchPad(touchHost,{
