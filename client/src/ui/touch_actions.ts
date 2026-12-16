@@ -150,6 +150,12 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       sub.style.cssText = 'font-size:12px;opacity:.85;';
       sub.textContent = r.craftable ? r.needs : r.reason;
       row.append(title, sub);
+      if (r.stationHint !== null) {
+        const station = doc.createElement('div');
+        station.style.cssText = 'font-size:12px;opacity:.85;';
+        station.textContent = r.stationHint;
+        row.appendChild(station);
+      }
       els.list.appendChild(row);
     }
     els.list.scrollTop = keep;
