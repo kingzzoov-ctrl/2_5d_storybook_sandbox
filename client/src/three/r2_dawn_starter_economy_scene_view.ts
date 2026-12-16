@@ -2,6 +2,8 @@
  * Terrain and fixtures are authored geometry, not collision or availability
  * authority. This view cannot move, acquire, craft, heal, close, or restore a seat.
  */
+import { makeR2DawnStarterPropSprites, type R2DawnStarterPropArt } from './r2_dawn_starter_prop_art.ts';
+
 const PROFILE = 'r2-dawn-starter-economy-visual@1';
 const MAP = 'dawn-town-starter-economy@1';
 const WIDTH = 32, HEIGHT = 24;
@@ -117,13 +119,17 @@ const propShapes: Readonly<Record<Fixture,Shape>> = {
   branch: [.79,.16,.12,.06,0x946346], pebble: [.29,.31,.17,.085,0xa2a8ac],
 };
 
-export function mountDawnStarterEconomySceneView(mode: typeof PROFILE, three: unknown, root: unknown, input: unknown) {
+export function mountDawnStarterEconomySceneView(
+  mode: typeof PROFILE, three: unknown, root: unknown, input: unknown, propArt?: R2DawnStarterPropArt,
+) {
   if (mode !== PROFILE || !isThree(three) || !isRoot(root) || !row(input,['map','read'])) {
     throw new Error('Explicit detached Dawn economy visual source required');
   }
   const map = mapOf(own(input,'map')), read = own(input,'read');
   if (!map || typeof read !== 'function') throw new Error('Wrong Dawn economy visual scope');
   if (mounted.has(root)) throw new Error('Dawn economy root already mounted');
+  // An explicitly supplied but unrecognized pack fails before any scene attaches.
+  const art = propArt === undefined ? null : makeR2DawnStarterPropSprites(three, propArt);
   const t = three, target = root, readSnapshot = read as () => unknown;
   const resources: Disposal[] = [];
   const sources = new Map<string,Fixture>();
@@ -147,6 +153,7 @@ export function mountDawnStarterEconomySceneView(mode: typeof PROFILE, three: un
     safely(hide);
     const retired = group;
     if (retired) { safely(() => retired.removeFromParent()); safely(() => retired.clear()); }
+    art?.dispose();
     for (const item of resources.reverse()) safely(() => item.dispose());
     resources.length = 0;
     highlights.clear();
@@ -200,7 +207,8 @@ export function mountDawnStarterEconomySceneView(mode: typeof PROFILE, three: un
       group.add(batch);
     }
     for (const p of map.props) {
-      const marker = box(p.kind,propShapes[p.kind],p.x+.5,p.y+.5);
+      const shape = propShapes[p.kind];
+      const marker = art?.create(p.kind,p.x+.5,p.y+.5,shape[0],shape[2]) ?? box(p.kind,shape,p.x+.5,p.y+.5);
       group.add(marker);
       if (p.kind === 'branch' || p.kind === 'pebble') {
         const id = key(p.x,p.y), visible = box('own-unrecorded-source',[.20,.20,.05,.24,0xf1d87b],p.x+.5,p.y+.5);
