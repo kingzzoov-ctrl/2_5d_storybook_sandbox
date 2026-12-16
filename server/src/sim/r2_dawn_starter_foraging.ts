@@ -1,4 +1,5 @@
 import { types } from 'node:util';
+import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
 import { secondsToTicks } from '../../../shared/types/physics.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
@@ -56,6 +57,10 @@ function assembleStarterForage(ledger:R2StarterForageWrite, db:SqlConnection,
       Math.hypot(p.x-x-.5,p.y-y-.5)<=reach&&
       !losBlocked(p.x,p.y,x+.5,y+.5,(cx,cy)=>(cx!==x||cy!==y)&&(!inside(cx,cy)||isSolidObj(world.blockAt(cx,cy))));
   }
+  function atWorkbench(actor:string) {
+    const bench=DAWN_TOWN_SITES.bench;
+    return world.blockAt(...bench.at)===502&&reaches(actor,bench.at,2.35);
+  }
   function sourceThere(site:DawnStarterSource) {
     const {at:[x,y],kind,itemId}=DAWN_STARTER_FORAGE[site];
     if(kind==='hand-pebble')return world.blockAt(x,y)===itemId;
@@ -96,14 +101,76 @@ function assembleStarterForage(ledger:R2StarterForageWrite, db:SqlConnection,
         if(closed)return deny('seat-closed');
         if(extra.length)return deny('unexpected-craft-target');
         if(world.vitals.get(actor)?.downed===true)return deny('actor-not-standing');
-        const bench=DAWN_TOWN_SITES.bench;
-        if(world.blockAt(...bench.at)!==502||!reaches(actor,bench.at,2.35))return deny('workbench-out-of-reach');
+        if(!atWorkbench(actor))return deny('workbench-out-of-reach');
         return lot.craftOwn();
       },
       close() {if(closed)return false;closed=true;return true;},
     })});
   });
-  return {world,seats:Object.freeze(seats)};
+  return {world,seats:Object.freeze(seats),atWorkbench};
+}
+
+type ForagePort = ReturnType<typeof assembleStarterForage>['seats'][number]['port'];
+type WorkbenchAmount = Readonly<{ wood: number; stone: number }>;
+type WorkbenchState = 'out-of-reach' | 'downed' | 'closed' | 'unavailable' | 'made';
+type WorkbenchView = Readonly<
+  { state: WorkbenchState }
+  | { state: 'missing-materials'; missing: WorkbenchAmount }
+  | { state: 'ready'; cost: WorkbenchAmount; ticket: object }
+>;
+type WorkbenchResult = 'made' | 'already-made' | 'expired' | 'not-available' | 'unconfirmed';
+const workbenchState = (state: WorkbenchState): WorkbenchView => Object.freeze({ state });
+
+function bindWorkbench(
+  contact: () => 'at-workbench' | 'out-of-reach' | 'downed' | 'closed',
+  inspect: ForagePort['view'], settle: ForagePort['craftOwn'],
+) {
+  const authored = ITEM_BY_ID.get(201);
+  // The existing isolated ledger independently enforces this exact recipe.
+  // A changed content table cannot make this optional control promise a craft.
+  const wood = authored?.recipe?.[101], stone = authored?.recipe?.[106];
+  const cost = authored?.station === 502 && wood === 2 && stone === 2 ? Object.freeze({ wood, stone }) : null;
+  let issued: object | null = null;
+  return Object.freeze({
+    read(...extra: never[]): WorkbenchView {
+      issued = null;
+      if (extra.length || !cost) return workbenchState('unavailable');
+      try {
+        const here = contact();
+        if (here !== 'at-workbench') return workbenchState(here);
+        const account = inspect();
+        if (account.status !== 'view') return workbenchState('unavailable');
+        if (account.crafted !== null) return workbenchState('made');
+        const logs = account.stock[101], stones = account.stock[106];
+        if (logs > cost.wood || stones > cost.stone) return workbenchState('unavailable');
+        if (logs !== cost.wood || stones !== cost.stone)
+          return Object.freeze({ state: 'missing-materials', missing: Object.freeze({ wood: cost.wood - logs, stone: cost.stone - stones }) });
+        const ticket = Object.freeze({});
+        issued = ticket;
+        return Object.freeze({ state: 'ready', cost, ticket });
+      } catch {
+        issued = null;
+        return workbenchState('unavailable');
+      }
+    },
+    activate(ticket: unknown, ...extra: never[]): WorkbenchResult {
+      if (extra.length || issued === null || ticket !== issued) return 'expired';
+      issued = null;
+      try {
+        const result = settle(); // The original gate and native own transaction make the decision.
+        if (result.status === 'crafted') return 'made';
+        if (result.status === 'replayed') return 'already-made';
+        return result.reason === 'ledger-unavailable' ? 'unconfirmed' : 'not-available';
+      } catch { return 'unconfirmed'; }
+    },
+  });
+}
+
+const workbenchForPort = new WeakMap<object, () => ReturnType<typeof bindWorkbench>>();
+/** Optional in-process first-axe control only for the exact original economy
+ * port. Neither its visual projection nor a copied port owns a workbench. */
+export function dawnStarterWorkbenchOf(port: unknown) {
+  return typeof port === 'object' && port !== null ? workbenchForPort.get(port)?.() ?? null : null;
 }
 
 const ECONOMY_VISUAL = 'r2-dawn-starter-economy-visual@1';
@@ -191,7 +258,7 @@ export function installDawnStarterEconomy(o:DawnStarterEconomyOptions,db:SqlConn
   if(types.isProxy(roster)||!Array.isArray(roster)||roster.length!==portions.length||
       !portions.every(r=>Array.prototype.includes.call(roster,r.actorId)))
     throw new Error('Dawn economy potion and ledger actors must match exactly');
-  const scene=buildDawnStarterEconomyScene(),{world,seats}=assembleStarterForage(o.ledger,db,scene,ECONOMY);
+  const scene=buildDawnStarterEconomyScene(),{world,seats,atWorkbench}=assembleStarterForage(o.ledger,db,scene,ECONOMY);
   const {worldSaveId,saveEpoch,contentKey}=o.ledger.scope;
   let visualMap: EconomyMap | undefined;
   const bound=seats.map(({actorId,port:forage})=>{
@@ -216,6 +283,12 @@ export function installDawnStarterEconomy(o:DawnStarterEconomyOptions,db:SqlConn
       drinkOwn(...extra:never[]) {return closed?deny('seat-closed'):potion.drinkOwn(...extra);},
       close() {if(closed)return false;closed=true;return forage.close();},
     });
+    let workbench: ReturnType<typeof bindWorkbench> | undefined;
+    workbenchForPort.set(port, () => workbench ??= bindWorkbench(() => {
+      if (closed) return 'closed';
+      if (world.vitals.get(actorId)?.downed === true) return 'downed';
+      return atWorkbench(actorId) ? 'at-workbench' : 'out-of-reach';
+    }, forage.view, port.craftOwn));
     let visual: EconomyVisualSource | undefined;
     visualForPort.set(port, () => visual ??= Object.freeze({
       map: visualMap ??= economyVisualMap(scene, world),

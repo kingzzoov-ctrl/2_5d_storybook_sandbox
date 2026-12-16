@@ -9,6 +9,10 @@ import { KILN_ARCHIVE_RECORDS } from '../world/chapters/night_kiln_scene.ts';
 import { KILN_SHIFT_STORY_KEY } from '../world/chapters/night_kiln_shift_story_scene.ts';
 import { losBlocked } from '../world/vision.ts';
 import { createNightKilnK9Story, type NightKilnK9Options, type NightKilnShiftRecord, type NightKilnShiftSeat } from './r2_night_kiln_shift_story.ts';
+import {
+  bindClockworkCaseRelayDuty, buildClockworkCaseRelayScene, CLOCKWORK_CASE_RELAY_MAP, RELAY_REHEARSAL, RELAY_SOFT_APRONS,
+  type RelayGalleryReceipt,
+} from './r2_clockwork_archive_relay_gallery.ts';
 import { WorldSim } from './world_sim.ts';
 
 type Land = 'kiln' | 'foyer';
@@ -22,6 +26,16 @@ export interface KilnArchiveCaseOptions extends Omit<NightKilnK9Options, 'mode' 
 export interface KilnArchiveNightComparisonOptions extends Omit<KilnArchiveCaseOptions, 'mode'> {
   readonly mode: 'in-process-kiln-archive-night-comparison@1';
 }
+export interface KilnArchiveCaseRelayWorkshopOptions extends Omit<KilnArchiveNightComparisonOptions, 'mode' | 'foyerMap'> {
+  readonly mode: 'in-process-kiln-archive-case-relay-workshop@1';
+  readonly foyerMap: typeof CLOCKWORK_CASE_RELAY_MAP;
+}
+export const CLOCKWORK_CONTROL_ADVICE = 'clockwork-archive:local-control-recommendation';
+type Priority = 'return-mail' | 'inspection';
+const adviceLines = Object.freeze({
+  'return-mail':'先留一条回信路。北岸等自己的回铃，南岸也能认出自己那一份；不把钟拨成同一个时刻。',
+  inspection:'先留检修窗口。试验廊能把两个记号分别停下，真设备还要等地方验收。',
+});
 export const ARCHIVE_NIGHT_COMPARISON = 'clockwork-archive:night-handoff-working-note';
 const deny = <Reason extends string>(reason: Reason) => ({ status: 'denied' as const, reason });
 const slipTag = Symbol('actor-owned first archive inquiry');
@@ -49,6 +63,13 @@ type NightComparison = Readonly<{
   line: string;
   next: string;
 }>;
+type ControlAdvice = Readonly<{
+  key: typeof CLOCKWORK_CONTROL_ADVICE;
+  priority: Priority;
+  reading: typeof ARCHIVE_NIGHT_COMPARISON;
+  exercise: typeof RELAY_REHEARSAL;
+  line: string;
+}>;
 type Arrival = Readonly<{ status: 'arrived'; land: Land }>;
 type GateRefusal = ReturnType<typeof deny<'stale-visit' | 'no-own-k9' | 'leave-crate-in-kiln' | 'no-own-freight-footing'>>;
 type Ticket = Readonly<{
@@ -59,24 +80,31 @@ const keys = ['mode', 'backend', 'contentKey', 'worldSaveId', 'saveEpoch', 'kiln
 const freight = { anchor: ARCHIVE_NODES.freight, at: ARCHIVE_SITES.freight.pos, obj: ARCHIVE_SITES.freight.obj };
 
 export function createKilnArchiveCaseArrival(o: KilnArchiveCaseOptions) {
-  return installKilnArchiveCase(o, false);
+  return installKilnArchiveCase(o, false, false);
 }
 
 /** Opt-in evidentiary scene. A personal working note, not the independent
  * Salt Tide source, a contemporary repair proof, or a world conclusion. */
 export function createKilnArchiveNightComparison(o: KilnArchiveNightComparisonOptions) {
-  return installKilnArchiveCase(o, true);
+  return installKilnArchiveCase(o, true, false);
 }
-function whenComparison<B extends boolean, F>(on: B, compareNightShift: F) {
-  return (on ? {compareNightShift} : {}) as B extends true ? {compareNightShift:F} : Record<never,never>;
+/** One captively walked Foyer, with the original optional relay exercise
+ * attached to its actual inhabitants. Private advice changes no world device. */
+export function createKilnArchiveCaseRelayWorkshop(o: KilnArchiveCaseRelayWorkshopOptions) {
+  return installKilnArchiveCase(o, true, true);
+}
+function option<B extends boolean, F extends object>(on: B, actions: F) {
+  return (on ? actions : {}) as B extends true ? F : Record<never,never>;
 }
 
-function installKilnArchiveCase<Comparison extends boolean>(
-  o: KilnArchiveCaseOptions | KilnArchiveNightComparisonOptions, compare: Comparison,
+function installKilnArchiveCase<Comparison extends boolean, Relay extends boolean>(
+  o: KilnArchiveCaseOptions | KilnArchiveNightComparisonOptions | KilnArchiveCaseRelayWorkshopOptions,
+  compare: Comparison, relayWorkshop: Relay,
 ) {
   if (!o || typeof o !== 'object' || Reflect.ownKeys(o).length !== keys.length || !keys.every(k => Object.hasOwn(o, k)) ||
-    o.mode !== (compare ? 'in-process-kiln-archive-night-comparison@1' : 'in-process-kiln-archive-case@1') || o.backend !== 'memory' || o.contentKey !== ARCHIVE_CONTENT ||
-    o.kilnMap !== KILN_ARCHIVE_K9_MAP || o.foyerMap !== KILN_ARCHIVE_FOYER_MAP) {
+    o.mode !== (relayWorkshop ? 'in-process-kiln-archive-case-relay-workshop@1' :
+      compare ? 'in-process-kiln-archive-night-comparison@1' : 'in-process-kiln-archive-case@1') || o.backend !== 'memory' || o.contentKey !== ARCHIVE_CONTENT ||
+    o.kilnMap !== KILN_ARCHIVE_K9_MAP || o.foyerMap !== (relayWorkshop ? CLOCKWORK_CASE_RELAY_MAP : KILN_ARCHIVE_FOYER_MAP)) {
     throw new Error('Explicit private K9–Archive installation required');
   }
   // This is the real #779 scene and actor capability, not a second model of its
@@ -85,7 +113,7 @@ function installKilnArchiveCase<Comparison extends boolean>(
     mode: 'in-process-night-kiln-k9@1', backend: o.backend, contentKey: o.contentKey, mapVersion: o.kilnMap,
     worldSaveId: o.worldSaveId, saveEpoch: o.saveEpoch, authorizedActors: o.authorizedActors, invitedPair: o.invitedPair,
   });
-  const terrain = buildArchiveOpeningScene();
+  const terrain = relayWorkshop ? buildClockworkCaseRelayScene() : buildArchiveOpeningScene();
   const foyer = new WorldSim({
     sizeCells: terrain.engineSize, roomId: JSON.stringify([o.mode, kiln.story.scope.worldSaveId, kiln.story.scope.saveEpoch]),
     seed: 798, collision: true, mobs: false, wiring: false, camps: [], altars: [], archiveSink: null,
@@ -104,11 +132,12 @@ function installKilnArchiveCase<Comparison extends boolean>(
     if (p === null || p.z !== 0 || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
     const x = Math.floor(p.x), y = Math.floor(p.y);
     if (dryApron(x, y, 0)) return true;
-    // The engine can stand on this installed relief lamp. Allow stepping off
-    // it, but keep original-reading and crossing aprons on clear floor.
+    // Movement may step off the known passable lamps; reading, switching
+    // and crossing still require their own empty dry contact apron.
     const lamp = ARCHIVE_SITES.relief;
-    return movement && x === lamp.pos[0] && y === lamp.pos[1] && dryApron(x, y, lamp.obj) &&
-      canEnter(null, foyer.grid.fieldsAt(x, y), p.z);
+    const soft = x === lamp.pos[0] && y === lamp.pos[1] && dryApron(x, y, lamp.obj) ||
+      relayWorkshop && RELAY_SOFT_APRONS.some(f => x === f.at[0] && y === f.at[1] && dryApron(x, y, f.obj));
+    return movement && soft && canEnter(null, foyer.grid.fieldsAt(x, y), p.z);
   }
   const near = (p: Position | null, f: Fixture) => {
     if (!dryBody(p)) return false;
@@ -122,6 +151,7 @@ function installKilnArchiveCase<Comparison extends boolean>(
   function register(actor: string, seat: NightKilnShiftSeat) {
     const [fx, fy] = freight.anchor;
     foyer.addPlayer(actor, fx + .5, fy + .5);
+    const relay = relayWorkshop ? bindClockworkCaseRelayDuty(foyer,actor) : null;
     const body = () => foyer.playerPosition(actor);
     let active: Land = 'kiln', serial = 0, pending: Ticket | null = null;
     let lead: ArchiveLead | null = null, filed: Slip | null = null;
@@ -130,6 +160,7 @@ function installKilnArchiveCase<Comparison extends boolean>(
     let earnedNight: FiledNight | null = null, carriedNight: FiledNight | null = null;
     let rosterSource: typeof CASE_ORIGINALS.roster.source | null = null;
     let comparisonNote: NightComparison | null = null;
+    let relayReceipt:RelayGalleryReceipt|null=null, advice:ControlAdvice|null=null;
     const caseBook = () => ({ lead, read: (['roster', 'returns'] as const).filter(key => read.has(key)), filed });
     const stale = (land: Land, rev: number) => land !== active || rev !== serial;
     function blocked(land: Land, rev: number) {
@@ -226,9 +257,40 @@ function installKilnArchiveCase<Comparison extends boolean>(
         } satisfies NightComparison);
         return {status:'own-night-handoff-comparison' as const, note:comparisonNote};
       }
+      const invokeRelay = <Result>(fn:(duty:NonNullable<typeof relay>)=>Result) => {
+        const stopped = blocked(land,rev); if(stopped)return stopped;
+        return relay ? fn(relay) : deny('relay-not-installed');
+      };
+      const relayActions = {
+        relayState:() => invokeRelay(duty => duty.status()),
+        startRelay:() => invokeRelay(duty => duty.start()),
+        readRelay:(terminal:'north'|'south') => invokeRelay(duty => duty.readTerminal(terminal)),
+        isolateRelay:() => invokeRelay(duty => duty.isolate()),
+        selectOtherRelay:() => invokeRelay(duty => duty.selectSouth()),
+        endRelay:() => invokeRelay(duty => duty.end()),
+        abortRelay:() => invokeRelay(duty => duty.abort()),
+        fileRelayStudy:() => invokeRelay(duty => {
+          const res = duty.sign();
+          if(res.status !== 'private-relay-rehearsal')return res;
+          relayReceipt = res.receipt;
+          return {status:res.status,key:res.key}; // original receipt stays with this actor
+        }),
+        fileControlAdvice:(priority:Priority) => invokeRelay(duty => {
+          if(priority !== 'return-mail' && priority !== 'inspection')return deny('unknown-control-priority');
+          if(!near(body(),CASE_SITES.petition))return deny('out-of-reach');
+          if(!comparisonNote)return deny('need-own-case-comparison');
+          if(!relayReceipt||duty.read(relayReceipt).status !== 'private-relay-rehearsal')return deny('need-own-relay-study');
+          if(advice && advice.priority !== priority)return deny('control-priority-filed');
+          return {status:'own-control-recommendation' as const, note:advice ??= Object.freeze({
+            key:CLOCKWORK_CONTROL_ADVICE, priority, reading:comparisonNote.key,
+            exercise:RELAY_REHEARSAL, line:adviceLines[priority],
+          } satisfies ControlAdvice)};
+        }),
+      };
       return Object.freeze({
         land, prepareCrossing: () => prepare(land, rev),
-        ...whenComparison(compare, compareNightShift),
+        ...option(compare, {compareNightShift}),
+        ...option(relayWorkshop, relayActions),
         view: () => stale(land, rev) ? deny('stale-visit') : { status: 'view' as const, position: body() },
         move(dx: number, dy: number) {
           const stopped = blocked(land, rev); if (stopped) return stopped;
