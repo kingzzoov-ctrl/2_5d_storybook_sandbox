@@ -1,0 +1,727 @@
+{
+  "schema": "r2.teen-neutral-rig-art.candidate@1",
+  "artifactStatus": "offline-art-candidate-only",
+  "source": {
+    "file": "teen-neutral-originals-v1.svg",
+    "sha256": "2c4c5c8758a736563545fead35335d8184298e526157ea7be76b8a4611e8a287",
+    "authoring": "original-editable-vector",
+    "exporter": "build-teen-neutral-art.mjs",
+    "engine": "Inkscape 1.4 (e7c3feb100, 2024-10-09)"
+  },
+  "rig": {
+    "artKey": "r2.teen.neutral.d4.v1",
+    "stage": "TEEN",
+    "pose": "idle",
+    "sourceSize": {
+      "w": 128,
+      "h": 128
+    },
+    "footPx": {
+      "x": 64,
+      "y": 109
+    },
+    "coordinates": "top-left-pixels",
+    "directions": [
+      "S",
+      "E",
+      "N",
+      "W"
+    ],
+    "paletteSwatch": "neutral-warm-study-v1",
+    "anatomyOnly": [
+      "body",
+      "head",
+      "hair"
+    ],
+    "wardrobeOnly": [
+      "coat"
+    ],
+    "face": "unpainted skin; placement sockets only, no approved face components",
+    "layerOrder": [
+      "body",
+      "head",
+      "future-TEEN-face-only-when-authored",
+      "hair",
+      "coat"
+    ],
+    "compatibility": "only these exact TEEN art parts; common canvas/foot convention is not cross-stage or runtime compatibility"
+  },
+  "page": {
+    "file": "r2-teen-neutral-alpha-v1.png",
+    "bytes": 37589,
+    "sha256": "d93ba7385f9aaef9864aaba35e7752c7edfe5ead06527c65f774291693eb0b25",
+    "format": "RGBA8888",
+    "size": {
+      "w": 512,
+      "h": 512
+    },
+    "layout": "direction rows, layer columns, 128 pixel cells",
+    "minimumAlphaGuardPx": 4,
+    "samplerProposal": {
+      "mag": "nearest",
+      "min": "nearest",
+      "generateMipmaps": false,
+      "srgb": true,
+      "flipY": true,
+      "alpha": "straight"
+    }
+  },
+  "directions": {
+    "S": {
+      "facing": "S",
+      "view": "front",
+      "mirrorOf": null,
+      "anchor": {
+        "foot.center": {
+          "x": 64,
+          "y": 109
+        },
+        "neck": {
+          "x": 64,
+          "y": 51
+        },
+        "head.center": {
+          "x": 64,
+          "y": 36.6
+        },
+        "hairline": {
+          "x": 64,
+          "y": 24
+        },
+        "wardrobe.chest": {
+          "x": 64,
+          "y": 63
+        },
+        "wardrobe.waist": {
+          "x": 64,
+          "y": 74
+        },
+        "face.eyes.L": {
+          "x": 69.28,
+          "y": 37.08
+        },
+        "face.eyes.R": {
+          "x": 58.72,
+          "y": 37.08
+        },
+        "face.brows.L": {
+          "x": 69.28,
+          "y": 33.8
+        },
+        "face.brows.R": {
+          "x": 58.72,
+          "y": 33.8
+        },
+        "face.nose": {
+          "x": 64,
+          "y": 39.9
+        },
+        "face.mouth": {
+          "x": 64,
+          "y": 42.36
+        }
+      }
+    },
+    "E": {
+      "facing": "E",
+      "view": "profile-facing-screen-right",
+      "mirrorOf": null,
+      "anchor": {
+        "foot.center": {
+          "x": 64,
+          "y": 109
+        },
+        "neck": {
+          "x": 65,
+          "y": 51
+        },
+        "head.center": {
+          "x": 65,
+          "y": 36.6
+        },
+        "hairline": {
+          "x": 65,
+          "y": 24
+        },
+        "wardrobe.chest": {
+          "x": 65,
+          "y": 63
+        },
+        "wardrobe.waist": {
+          "x": 65,
+          "y": 74
+        },
+        "face.eyes.L": null,
+        "face.eyes.R": {
+          "x": 73.7,
+          "y": 37.1
+        },
+        "face.brows.L": null,
+        "face.brows.R": {
+          "x": 73.3,
+          "y": 33.6
+        },
+        "face.nose": {
+          "x": 76.4,
+          "y": 40.1
+        },
+        "face.mouth": {
+          "x": 74.2,
+          "y": 44
+        }
+      }
+    },
+    "N": {
+      "facing": "N",
+      "view": "back",
+      "mirrorOf": null,
+      "anchor": {
+        "foot.center": {
+          "x": 64,
+          "y": 109
+        },
+        "neck": {
+          "x": 64,
+          "y": 51
+        },
+        "head.center": {
+          "x": 64,
+          "y": 36.6
+        },
+        "hairline": {
+          "x": 64,
+          "y": 24
+        },
+        "wardrobe.chest": {
+          "x": 64,
+          "y": 63
+        },
+        "wardrobe.waist": {
+          "x": 64,
+          "y": 74
+        },
+        "face.eyes.L": null,
+        "face.eyes.R": null,
+        "face.brows.L": null,
+        "face.brows.R": null,
+        "face.nose": null,
+        "face.mouth": null
+      }
+    },
+    "W": {
+      "facing": "W",
+      "view": "profile-facing-screen-left",
+      "mirrorOf": "E",
+      "anchor": {
+        "foot.center": {
+          "x": 64,
+          "y": 109
+        },
+        "neck": {
+          "x": 63,
+          "y": 51
+        },
+        "head.center": {
+          "x": 63,
+          "y": 36.6
+        },
+        "hairline": {
+          "x": 63,
+          "y": 24
+        },
+        "wardrobe.chest": {
+          "x": 63,
+          "y": 63
+        },
+        "wardrobe.waist": {
+          "x": 63,
+          "y": 74
+        },
+        "face.eyes.L": {
+          "x": 54.3,
+          "y": 37.1
+        },
+        "face.eyes.R": null,
+        "face.brows.L": {
+          "x": 54.7,
+          "y": 33.6
+        },
+        "face.brows.R": null,
+        "face.nose": {
+          "x": 51.599999999999994,
+          "y": 40.1
+        },
+        "face.mouth": {
+          "x": 53.8,
+          "y": 44
+        }
+      }
+    }
+  },
+  "frames": [
+    {
+      "key": "r2.teenNeutral.v1.S.body",
+      "stage": "TEEN",
+      "direction": "S",
+      "action": "idle",
+      "sourceGroup": "teen-body-S",
+      "svgShapes": 11,
+      "layer": "body",
+      "bindTo": "foot.center",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 37,
+        "y": 46,
+        "w": 53,
+        "h": 64,
+        "guardPx": 18,
+        "nonzeroPixels": 2182,
+        "opaquePixels": 1765
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.S.head",
+      "stage": "TEEN",
+      "direction": "S",
+      "action": "idle",
+      "sourceGroup": "teen-head-S",
+      "svgShapes": 5,
+      "layer": "head",
+      "bindTo": "neck",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 128,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 46,
+        "y": 20,
+        "w": 37,
+        "h": 34,
+        "guardPx": 20,
+        "nonzeroPixels": 873,
+        "opaquePixels": 716
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.S.hair",
+      "stage": "TEEN",
+      "direction": "S",
+      "action": "idle",
+      "sourceGroup": "teen-hair-S",
+      "svgShapes": 3,
+      "layer": "hair",
+      "bindTo": "hairline",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 44,
+        "y": 16,
+        "w": 39,
+        "h": 24,
+        "guardPx": 16,
+        "nonzeroPixels": 589,
+        "opaquePixels": 430
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.S.coat",
+      "stage": "TEEN",
+      "direction": "S",
+      "action": "idle",
+      "sourceGroup": "teen-coat-S",
+      "svgShapes": 8,
+      "layer": "coat",
+      "bindTo": "wardrobe.chest",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 384,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 42,
+        "y": 53,
+        "w": 44,
+        "h": 27,
+        "guardPx": 42,
+        "nonzeroPixels": 865,
+        "opaquePixels": 668
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.E.body",
+      "stage": "TEEN",
+      "direction": "E",
+      "action": "idle",
+      "sourceGroup": "teen-body-E",
+      "svgShapes": 12,
+      "layer": "body",
+      "bindTo": "foot.center",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 0,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 46,
+        "y": 46,
+        "w": 37,
+        "h": 64,
+        "guardPx": 18,
+        "nonzeroPixels": 1619,
+        "opaquePixels": 1356
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.E.head",
+      "stage": "TEEN",
+      "direction": "E",
+      "action": "idle",
+      "sourceGroup": "teen-head-E",
+      "svgShapes": 5,
+      "layer": "head",
+      "bindTo": "neck",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 128,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 50,
+        "y": 20,
+        "w": 32,
+        "h": 33,
+        "guardPx": 20,
+        "nonzeroPixels": 850,
+        "opaquePixels": 700
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.E.hair",
+      "stage": "TEEN",
+      "direction": "E",
+      "action": "idle",
+      "sourceGroup": "teen-hair-E",
+      "svgShapes": 3,
+      "layer": "hair",
+      "bindTo": "hairline",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 256,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 47,
+        "y": 16,
+        "w": 36,
+        "h": 27,
+        "guardPx": 16,
+        "nonzeroPixels": 576,
+        "opaquePixels": 419
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.E.coat",
+      "stage": "TEEN",
+      "direction": "E",
+      "action": "idle",
+      "sourceGroup": "teen-coat-E",
+      "svgShapes": 5,
+      "layer": "coat",
+      "bindTo": "wardrobe.chest",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 384,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 48,
+        "y": 53,
+        "w": 30,
+        "h": 26,
+        "guardPx": 48,
+        "nonzeroPixels": 615,
+        "opaquePixels": 480
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.N.body",
+      "stage": "TEEN",
+      "direction": "N",
+      "action": "idle",
+      "sourceGroup": "teen-body-N",
+      "svgShapes": 10,
+      "layer": "body",
+      "bindTo": "foot.center",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 0,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 38,
+        "y": 46,
+        "w": 51,
+        "h": 64,
+        "guardPx": 18,
+        "nonzeroPixels": 2143,
+        "opaquePixels": 1728
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.N.head",
+      "stage": "TEEN",
+      "direction": "N",
+      "action": "idle",
+      "sourceGroup": "teen-head-N",
+      "svgShapes": 3,
+      "layer": "head",
+      "bindTo": "neck",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 128,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 46,
+        "y": 20,
+        "w": 36,
+        "h": 33,
+        "guardPx": 20,
+        "nonzeroPixels": 862,
+        "opaquePixels": 699
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.N.hair",
+      "stage": "TEEN",
+      "direction": "N",
+      "action": "idle",
+      "sourceGroup": "teen-hair-N",
+      "svgShapes": 3,
+      "layer": "hair",
+      "bindTo": "hairline",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 256,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 45,
+        "y": 17,
+        "w": 39,
+        "h": 33,
+        "guardPx": 17,
+        "nonzeroPixels": 998,
+        "opaquePixels": 829
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.N.coat",
+      "stage": "TEEN",
+      "direction": "N",
+      "action": "idle",
+      "sourceGroup": "teen-coat-N",
+      "svgShapes": 4,
+      "layer": "coat",
+      "bindTo": "wardrobe.chest",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 384,
+        "y": 256,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 42,
+        "y": 53,
+        "w": 44,
+        "h": 27,
+        "guardPx": 42,
+        "nonzeroPixels": 915,
+        "opaquePixels": 747
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.W.body",
+      "stage": "TEEN",
+      "direction": "W",
+      "action": "idle",
+      "sourceGroup": "teen-body-W",
+      "svgShapes": 12,
+      "layer": "body",
+      "bindTo": "foot.center",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 0,
+        "y": 384,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 45,
+        "y": 46,
+        "w": 37,
+        "h": 64,
+        "guardPx": 18,
+        "nonzeroPixels": 1618,
+        "opaquePixels": 1354
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.W.head",
+      "stage": "TEEN",
+      "direction": "W",
+      "action": "idle",
+      "sourceGroup": "teen-head-W",
+      "svgShapes": 5,
+      "layer": "head",
+      "bindTo": "neck",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 128,
+        "y": 384,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 46,
+        "y": 20,
+        "w": 32,
+        "h": 33,
+        "guardPx": 20,
+        "nonzeroPixels": 850,
+        "opaquePixels": 699
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.W.hair",
+      "stage": "TEEN",
+      "direction": "W",
+      "action": "idle",
+      "sourceGroup": "teen-hair-W",
+      "svgShapes": 3,
+      "layer": "hair",
+      "bindTo": "hairline",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 256,
+        "y": 384,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 45,
+        "y": 16,
+        "w": 36,
+        "h": 27,
+        "guardPx": 16,
+        "nonzeroPixels": 575,
+        "opaquePixels": 420
+      }
+    },
+    {
+      "key": "r2.teenNeutral.v1.W.coat",
+      "stage": "TEEN",
+      "direction": "W",
+      "action": "idle",
+      "sourceGroup": "teen-coat-W",
+      "svgShapes": 5,
+      "layer": "coat",
+      "bindTo": "wardrobe.chest",
+      "footPx": {
+        "x": 64,
+        "y": 109
+      },
+      "frame": {
+        "x": 384,
+        "y": 384,
+        "w": 128,
+        "h": 128
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 50,
+        "y": 53,
+        "w": 30,
+        "h": 26,
+        "guardPx": 48,
+        "nonzeroPixels": 615,
+        "opaquePixels": 480
+      }
+    }
+  ]
+}
