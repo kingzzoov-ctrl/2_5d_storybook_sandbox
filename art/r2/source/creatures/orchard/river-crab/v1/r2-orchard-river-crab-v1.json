@@ -1,0 +1,257 @@
+{
+  "schema": "r2.orchard-river-crab.art-candidate@1",
+  "status": "source-and-atlas-only-no-engine-binding",
+  "source": {
+    "file": "river-crab-originals-v1.svg",
+    "sha256": "eec9da4e6cc0bfb074aa5df1f5a179fe76d45c00140e3e54e38f3b18e524b453"
+  },
+  "artContract": {
+    "subject": "orchard-ironclaw-art",
+    "worldActorId": null,
+    "authoritativeFacing": false,
+    "variants": [
+      "3q-left",
+      "3q-right"
+    ],
+    "registeredBehavior": false,
+    "groundCue": "none-baked",
+    "size": {
+      "w": 128,
+      "h": 128
+    },
+    "footPx": {
+      "x": 64,
+      "y": 104
+    },
+    "fallback": "none",
+    "poseMeanings": [
+      {
+        "key": "idle",
+        "art": "low shell and resting claws",
+        "binding": "none"
+      },
+      {
+        "key": "warning",
+        "art": "raised separated claws",
+        "binding": "candidate-only-needs-authoritative-warning"
+      },
+      {
+        "key": "recovery",
+        "art": "tucked and lowered",
+        "binding": "art-staged-only-no-rehearsal-recovery-state"
+      }
+    ]
+  },
+  "page": {
+    "file": "r2-orchard-river-crab-alpha-v1.png",
+    "w": 512,
+    "h": 256,
+    "format": "RGBA8888",
+    "cols": 4,
+    "rows": 2,
+    "cell": {
+      "w": 128,
+      "h": 128
+    },
+    "minTransparentRimPx": 4,
+    "byteLength": 49448,
+    "sha256": "6066433bc650eb12d9df11f267472b66c29bb5b54b6df7217cf105a589d5f15f",
+    "decodedRgbaBytes": 524288,
+    "sampler": {
+      "mag": "nearest",
+      "min": "nearest",
+      "flipY": true,
+      "generateMipmaps": false,
+      "srgb": true,
+      "alpha": "straight"
+    }
+  },
+  "frames": [
+    {
+      "key": "r2.orchard-crab.v1.idle.3q-left",
+      "pose": "idle",
+      "artFacing": "3q-left",
+      "mirroredEditorial": false,
+      "sourceGroup": "pose-idle",
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0,
+        "offsetV": 0.5,
+        "repeatU": 0.25,
+        "repeatV": 0.5
+      }
+    },
+    {
+      "key": "r2.orchard-crab.v1.idle.3q-right",
+      "pose": "idle",
+      "artFacing": "3q-right",
+      "mirroredEditorial": true,
+      "sourceGroup": "pose-idle",
+      "frame": {
+        "x": 128,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.25,
+        "offsetV": 0.5,
+        "repeatU": 0.25,
+        "repeatV": 0.5
+      }
+    },
+    {
+      "key": "r2.orchard-crab.v1.warning.3q-left",
+      "pose": "warning",
+      "artFacing": "3q-left",
+      "mirroredEditorial": false,
+      "sourceGroup": "pose-warning",
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.5,
+        "offsetV": 0.5,
+        "repeatU": 0.25,
+        "repeatV": 0.5
+      }
+    },
+    {
+      "key": "r2.orchard-crab.v1.warning.3q-right",
+      "pose": "warning",
+      "artFacing": "3q-right",
+      "mirroredEditorial": true,
+      "sourceGroup": "pose-warning",
+      "frame": {
+        "x": 384,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.75,
+        "offsetV": 0.5,
+        "repeatU": 0.25,
+        "repeatV": 0.5
+      }
+    },
+    {
+      "key": "r2.orchard-crab.v1.recovery.3q-left",
+      "pose": "recovery",
+      "artFacing": "3q-left",
+      "mirroredEditorial": false,
+      "sourceGroup": "pose-recovery",
+      "frame": {
+        "x": 0,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0,
+        "offsetV": 0,
+        "repeatU": 0.25,
+        "repeatV": 0.5
+      }
+    },
+    {
+      "key": "r2.orchard-crab.v1.recovery.3q-right",
+      "pose": "recovery",
+      "artFacing": "3q-right",
+      "mirroredEditorial": true,
+      "sourceGroup": "pose-recovery",
+      "frame": {
+        "x": 128,
+        "y": 128,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "footPx": {
+        "x": 64,
+        "y": 104
+      },
+      "threeSpriteCenter": {
+        "x": 0.5,
+        "y": 0.1875
+      },
+      "uv": {
+        "offsetU": 0.25,
+        "offsetV": 0,
+        "repeatU": 0.25,
+        "repeatV": 0.5
+      }
+    }
+  ]
+}
