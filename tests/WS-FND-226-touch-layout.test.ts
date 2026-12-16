@@ -373,6 +373,24 @@ test('FND226-3 都在屏内;「采集 / 放置」下排钮离快捷栏至少 8px
   eq(out, [], '出屏 / 余量不足');
 });
 
+test('FND226-5 text cards clear touch controls on compact landscape and at the breakpoint', () => {
+  const root = mountAll();
+  const labels = Object.keys(layoutAt(root, 667, 375));
+  const cards = labels.slice(10, 13);
+  const buttons = labels.slice(0, 6);
+  eq(cards.length, 3, 'all three text cards');
+  for (const [w, h] of [[640, 640], [641, 375], [667, 375]] as const) {
+    const L = layoutAt(root, w, h);
+    for (const c of cards) {
+      const card = L[c]!;
+      ok(card.l >= 0 && card.r <= w, `${w}x${h} ${c} outside viewport`);
+      for (const b of buttons) {
+        ok(!hit(card, L[b]!), `${w}x${h} ${c} overlaps ${b}: ${overlapOf(card, L[b]!)}`);
+      }
+    }
+  }
+});
+
 test('FND226-4 三张文字卡都带最大高度(两行封顶)与最大宽度:内容再长也不会涨到压住别的东西', () => {
   const root = mountAll();
   for (const id of ['gh_prompt', 'gh_toast', 'touch_notice']) {

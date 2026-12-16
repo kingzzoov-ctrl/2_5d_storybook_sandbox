@@ -94,10 +94,10 @@
       max-height: max(120px, calc(100vh - 452px)) !important;
     }
   }
-  /* ★ WS-FND-226:横屏 / 宽屏的触屏设备:左侧是合成面板(宽 ≤ 320,右缘 328),三张文字卡挪到它右边(左缘 344),
-     各自最宽 300 ⇒ 不压面板,也到不了右侧圆钮列(左缘 ≥ 700)。 */
+  /* Compact landscape: text cards start at x=344, to the right of the craft panel.
+     Reserve 132px for the two right control columns, plus an 8px gap and the right safe area. */
   @media (pointer: coarse) and (min-width: 641px) {
-    #gh_prompt, #gh_toast, #touch_notice { left: 344px !important; transform: none !important; max-width: 300px !important; }
+    #gh_prompt, #gh_toast, #touch_notice { left: 344px !important; transform: none !important; max-width: min(300px, calc(100vw - 484px - env(safe-area-inset-right, 0px))) !important; }
     /* ★ WS-FND-249 / 226:炼金入口钮竖屏放在 bottom 308(飘字条之上),横屏会顶进右上触摸条(实测相交 56×26px);
        横屏改放圆钮列(顶边 236)正上方 8px。横屏文字卡都在 x≤644,入口钮在 x≥视口宽−68,视口宽 ≥712 时两者不同列。 */
     #alchemy_entry { bottom: calc(244px + env(safe-area-inset-bottom, 0px)) !important; }
