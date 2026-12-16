@@ -153,12 +153,11 @@ function reportFatal(msg: string): void {
 /**
  * 联机地址 —— 由页面通过 `?server=ws://host:port` 指定。
  *
- * ## 为什么**默认不连**
+ * ## 默认连接与离线模式
  *
- * 阶段 3 只做「**最小可行接线**」:让字节流通、让权威位置画对。
- * 而 `boot()` 在**没有**服务端时必须照常跑(截图自检、离线开发都依赖它)——
- * 若默认去连一个不存在的地址,错误路径会淹没真正的失败。
- * ⇒ ∴ 不传 `?server=` 就是**单机模式**:`session` 为 `null`,一切照旧。
+ * 直接打开游戏就联机。HTTP 开发页面直连试玩端口；HTTPS 页面走同源的
+ * 加密 WebSocket，避免浏览器把明文连接当作混合内容拦截。离线开发、
+ * 截图自检仍可显式传 `?server=off`，让 `session` 为 `null`。
  *
  * ## 为什么把 `handle.store` **传进** `createSession`
  *
@@ -177,6 +176,11 @@ function serverUrlFromLocation(userId: string): string | null {
      ⚠️ 显式 `?server=off` 关闭联机:离线/截图自检时不能让重连噪音淹没真正的错误。
      ★ 2026-11-22:`userId` **两条路径都要带** —— 服务端没有它就直接 `NO_IDENTITY`
      拒连接(`net/identity.ts` 的头注释写了为什么走地址而不是 hello)。 */
+  /* HTTPS 入口由反向代理将 /ws 升级转发到游戏服。host 含非默认端口，
+     不能换成 hostname，也不能把浏览器指向后端的明文 8791。 */
+  if (window.location.protocol === 'https:') {
+    return withUserId(`wss://${window.location.host}/ws`, userId);
+  }
   return withUserId(`ws://${window.location.hostname || '127.0.0.1'}:8791/ws`, userId);
 }
 
