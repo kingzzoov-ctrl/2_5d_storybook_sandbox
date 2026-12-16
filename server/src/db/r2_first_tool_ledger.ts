@@ -1,7 +1,9 @@
 import { isAbsolute } from 'node:path';
+import { types } from 'node:util';
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
 import { DAWN_TOWN_CONTENT, DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import type { SqlConnection } from './driver.sqlite.ts';
+import { DAWN_STARTER_FORAGE, DAWN_STARTER_FORAGE_MAP, isDawnStarterSource, type DawnStarterSource } from '../world/chapters/dawn_starter_foraging_scene.ts';
 
 const VERSION = 'r2-first-tool@1';
 const RECIPE = Object.freeze({ station: 502, product: 201, logs: 2, stones: 2, quantity: 1 });
@@ -202,4 +204,167 @@ export function reopenR2FirstToolLedger(db: SqlConnection, options: R2FirstToolL
   const c = validate(options);
   verify(db, c);
   return Object.freeze(c.roster.map(actorId => Object.freeze({ actorId, readOwn: readBound(db, c, actorId) })));
+}
+
+/** Version 2 of the isolated first-tool ledger: real per-seat source receipts
+ * join the recipe in one fresh file. Version 1 is untouched; there is no
+ * migration, portable bag or production database. The raw write closures are
+ * trusted-host-only; the simulator adapter validates the actual location. */
+const FORAGE_VERSION = 'r2-first-tool-foraging@2';
+const forageDefs = {
+  r2_ft2_scope: `CREATE TABLE r2_ft2_scope (singleton INTEGER PRIMARY KEY CHECK(singleton=1), marker TEXT NOT NULL) STRICT`,
+  r2_ft2_stock: `CREATE TABLE r2_ft2_stock (
+    actor TEXT PRIMARY KEY NOT NULL, logs INTEGER NOT NULL CHECK(logs BETWEEN 0 AND 2),
+    stones INTEGER NOT NULL CHECK(stones BETWEEN 0 AND 2), axes INTEGER NOT NULL CHECK(axes IN (0,1))
+  ) STRICT`,
+  r2_ft2_source: `CREATE TABLE r2_ft2_source (
+    actor TEXT NOT NULL REFERENCES r2_ft2_stock(actor), site TEXT NOT NULL, item INTEGER NOT NULL CHECK(item IN (101,106)),
+    quantity INTEGER NOT NULL CHECK(quantity=1), PRIMARY KEY(actor,site)
+  ) STRICT`,
+  r2_ft2_craft: `CREATE TABLE r2_ft2_craft (
+    actor TEXT PRIMARY KEY NOT NULL REFERENCES r2_ft2_stock(actor), station INTEGER NOT NULL CHECK(station=502),
+    product INTEGER NOT NULL CHECK(product=201), logs INTEGER NOT NULL CHECK(logs=2), stones INTEGER NOT NULL CHECK(stones=2),
+    quantity INTEGER NOT NULL CHECK(quantity=1)
+  ) STRICT`,
+} as const;
+const forageTables=Object.keys(forageDefs) as (keyof typeof forageDefs)[];
+const forageFields=(v:unknown,fields:readonly string[])=>!!v&&typeof v==='object'&&!types.isProxy(v)&&
+  (Object.getPrototypeOf(v)===Object.prototype||Object.getPrototypeOf(v)===null)&&Reflect.ownKeys(v).length===fields.length&&
+  fields.every(k=>{const d=Object.getOwnPropertyDescriptor(v,k);return !!d&&'value' in d;});
+const isolatedV2=new WeakSet<SqlConnection>();
+interface ForageConfig {
+  readonly exactDisposablePath:string;
+  readonly scope:{readonly contentKey:typeof DAWN_TOWN_CONTENT;readonly mapVersion:typeof DAWN_STARTER_FORAGE_MAP;
+    readonly worldSaveId:string;readonly saveEpoch:string};
+  readonly authorizedActors:readonly string[];
+}
+export type R2StarterForageWrite=ForageConfig&{readonly mode:'fresh-first-tool-foraging@2'};
+export type R2StarterForageRead=ForageConfig&{readonly mode:'read-first-tool-foraging@2'};
+function forageConfig(o:ForageConfig) {
+  const s=o.scope,path=o.exactDisposablePath;
+  if(!forageFields(o,keys)||!forageFields(s,['contentKey','mapVersion','worldSaveId','saveEpoch'])||
+      s.contentKey!==DAWN_TOWN_CONTENT||s.mapVersion!==DAWN_STARTER_FORAGE_MAP||!identifier(s.worldSaveId)||!identifier(s.saveEpoch)||
+      typeof path!=='string'||!isAbsolute(path)||path.includes('\0')||
+      types.isProxy(o.authorizedActors)||!Array.isArray(o.authorizedActors)||
+      o.authorizedActors.length<1||o.authorizedActors.length>4)throw new Error('Explicit first-tool foraging file/roster required');
+  const roster=Array.from(o.authorizedActors);
+  if(!roster.every(identifier)||new Set(roster).size!==roster.length)throw new Error('Invalid personal foraging roster');
+  roster.sort();
+  const item=ITEM_BY_ID.get(RECIPE.product);
+  if(item?.station!==RECIPE.station||!exact(item.recipe,['101','106'])||item.recipe?.[101]!==RECIPE.logs||
+      item.recipe?.[106]!==RECIPE.stones||(item.output??1)!==RECIPE.quantity||item.recipeAnyTag?.length)
+    throw new Error('Unexpected authored first-tool recipe version');
+  return {path,roster,marker:JSON.stringify([FORAGE_VERSION,s.contentKey,s.mapVersion,s.worldSaveId,s.saveEpoch,roster])};
+}
+type ForageCheck=ReturnType<typeof forageConfig>;
+function cleanForage(db:SqlConnection) {
+  if(isolatedV2.has(db))throw new Error('Quarantined first-tool foraging connection');
+}
+function verifyForage(db:SqlConnection,c:ForageCheck) {
+  cleanForage(db); requireConnection(db,c.path);
+  const found=allSchema(db);
+  if(found.length!==forageTables.length*2-1||!forageTables.every(t=>
+    found.some(r=>r.type==='table'&&r.name===t&&r.tbl_name===t&&r.sql===forageDefs[t])&&
+    (t==='r2_ft2_scope'||found.some(r=>r.type==='index'&&r.name==='sqlite_autoindex_'+t+'_1'&&r.tbl_name===t&&r.sql===null))))
+    throw new Error('Foreign first-tool foraging schema');
+  if(db.get('SELECT marker FROM main.r2_ft2_scope WHERE singleton=1',[])?.marker!==c.marker||
+      db.all('SELECT actor FROM main.r2_ft2_stock ORDER BY actor',[]).map(r=>r.actor).join('/')!==c.roster.join('/'))
+    throw new Error('Foreign first-tool foraging scope or roster');
+}
+function forageTxn<T>(db:SqlConnection,write:boolean,perform:()=>T) {
+  cleanForage(db);
+  db.exec(write?'BEGIN IMMEDIATE':'BEGIN'); // never roll back somebody else's ambient transaction
+  try {
+    const result=perform();
+    db.exec(write?'COMMIT':'END');
+    return result;
+  } catch(error) {
+    try {db.exec('ROLLBACK');} catch {isolatedV2.add(db);} // distinct native reader only after uncertain cleanup
+    throw error;
+  }
+}
+function forageOne(db:SqlConnection,sql:string,params:readonly unknown[]) {
+  if(db.run(sql,params).changes!==1)throw new Error('Incomplete first-tool foraging write');
+}
+function forageOwn(db:SqlConnection,actor:string) {
+  const stock=db.get('SELECT logs,stones,axes FROM main.r2_ft2_stock WHERE actor=?',[actor]);
+  const record=db.get('SELECT station,product,logs,stones,quantity FROM main.r2_ft2_craft WHERE actor=?',[actor]);
+  const gathered=db.all('SELECT site,item,quantity FROM main.r2_ft2_source WHERE actor=? ORDER BY site',[actor]).map(r=>{
+    if(!isDawnStarterSource(r.site)||r.item!==DAWN_STARTER_FORAGE[r.site].itemId||r.quantity!==1)
+      throw new Error('Foreign starter source receipt');
+    return Object.freeze({site:r.site,itemId:DAWN_STARTER_FORAGE[r.site].itemId,quantity:1 as const});
+  });
+  const logs=gathered.filter(r=>r.itemId===101).length-(record?RECIPE.logs:0);
+  const stones=gathered.filter(r=>r.itemId===106).length-(record?RECIPE.stones:0);
+  const made=record===undefined?null:Object.freeze({station:RECIPE.station,consumed:Object.freeze({101:RECIPE.logs,106:RECIPE.stones}),
+    itemId:RECIPE.product,quantity:RECIPE.quantity});
+  if(!stock||stock.logs!==logs||stock.stones!==stones||stock.axes!==(record?1:0)||logs<0||stones<0||
+      (record&&(record.station!==RECIPE.station||record.product!==RECIPE.product||record.logs!==RECIPE.logs||
+        record.stones!==RECIPE.stones||record.quantity!==RECIPE.quantity)))
+    throw new Error('Starter material ownership does not balance');
+  return Object.freeze({status:'owned' as const,stock:Object.freeze({101:logs,106:stones,201:record?1:0}),
+    gathered:Object.freeze(gathered),crafted:made});
+}
+function forageRead(db:SqlConnection,c:ForageCheck,actor:string) {
+  return ()=>{
+    try{return forageTxn(db,false,()=>{verifyForage(db,c);return forageOwn(db,actor);});}
+    catch{return deny('ledger-unavailable');}
+  };
+}
+export function createR2StarterForageLedger(db:SqlConnection,o:R2StarterForageWrite) {
+  if(!forageFields(o,keys)||o.mode!=='fresh-first-tool-foraging@2')throw new Error('Explicit new starter foraging file required');
+  const c=forageConfig(o);
+  cleanForage(db); requireConnection(db,c.path);
+  if(allSchema(db).length)throw new Error('Refusing nonempty starter foraging file');
+  forageTxn(db,true,()=>{
+    requireConnection(db,c.path);
+    if(allSchema(db).length)throw new Error('Refusing nonempty starter foraging file');
+    for(const t of forageTables)db.exec(forageDefs[t]);
+    forageOne(db,'INSERT INTO main.r2_ft2_scope VALUES(1,?)',[c.marker]);
+    for(const actor of c.roster)forageOne(db,'INSERT INTO main.r2_ft2_stock VALUES(?,0,0,0)',[actor]);
+    verifyForage(db,c);
+  });
+  return Object.freeze(c.roster.map(actorId=>Object.freeze({actorId,readOwn:forageRead(db,c,actorId),
+    gatherOwn(site:DawnStarterSource) {
+      if(!isDawnStarterSource(site))return deny('unknown-starter-source');
+      try {
+        return forageTxn(db,true,()=>{
+          verifyForage(db,c);
+          const before=forageOwn(db,actorId),prior=before.gathered.find(r=>r.site===site);
+          if(prior)return {status:'replayed' as const,receipt:prior};
+          const item=DAWN_STARTER_FORAGE[site].itemId, column=item===101?'logs':'stones';
+          forageOne(db,'INSERT INTO main.r2_ft2_source VALUES(?,?,?,1)',[actorId,site,item]);
+          forageOne(db,'UPDATE main.r2_ft2_stock SET '+column+'='+column+'+1 WHERE actor=? AND '+column+'=?',[actorId,before.stock[item]]);
+          const after=forageOwn(db,actorId),receipt=after.gathered.find(r=>r.site===site);
+          if(!receipt||after.stock[item]!==before.stock[item]+1)throw new Error('Starter source not credited exactly once');
+          return {status:'gathered' as const,receipt};
+        });
+      } catch{return deny('ledger-unavailable');}
+    },
+    craftOwn(){
+      try {
+        return forageTxn(db,true,()=>{
+          verifyForage(db,c);
+          const before=forageOwn(db,actorId);
+          if(before.crafted)return {status:'replayed' as const,receipt:before.crafted};
+          if(before.stock[101]!==RECIPE.logs||before.stock[106]!==RECIPE.stones)return deny('missing-own-materials');
+          forageOne(db,'UPDATE main.r2_ft2_stock SET logs=logs-?,stones=stones-?,axes=1 WHERE actor=? AND logs=? AND stones=? AND axes=0',
+            [RECIPE.logs,RECIPE.stones,actorId,RECIPE.logs,RECIPE.stones]);
+          forageOne(db,'INSERT INTO main.r2_ft2_craft VALUES(?,?,?,?,?,?)',
+            [actorId,RECIPE.station,RECIPE.product,RECIPE.logs,RECIPE.stones,RECIPE.quantity]);
+          const after=forageOwn(db,actorId);
+          if(!after.crafted||after.stock[201]!==1)throw new Error('Starter tool not credited exactly once');
+          return {status:'crafted' as const,receipt:after.crafted};
+        });
+      } catch{return deny('ledger-unavailable');}
+    },
+  })));
+}
+/** The trusted host supplies a distinct read-only native connection, no
+ * on-disk writer resume or recreated gameplay. */
+export function reopenR2StarterForageLedger(db:SqlConnection,o:R2StarterForageRead) {
+  if(!forageFields(o,keys)||o.mode!=='read-first-tool-foraging@2')throw new Error('Explicit starter foraging read required');
+  const c=forageConfig(o);
+  forageTxn(db,false,()=>verifyForage(db,c));
+  return Object.freeze(c.roster.map(actorId=>Object.freeze({actorId,readOwn:forageRead(db,c,actorId)})));
 }

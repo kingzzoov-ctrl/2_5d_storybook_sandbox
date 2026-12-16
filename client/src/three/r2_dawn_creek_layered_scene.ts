@@ -1,6 +1,7 @@
 import { bindDawnCreekLocalControls, type DawnCreekControlAction, type DawnCreekControlFrame,
   type DawnCreekControlPort } from '../net/r2_dawn_creek_local_controls.ts';
 import type { KeyboardEventTarget } from '../net/input.ts';
+import { mountDawnCreekTouchPad } from '../ui/r2_dawn_creek_touch_pad.ts';
 import { bindR2LayeredActorArt, type R2LayeredArtFiles, type R2LayeredArtView } from './r2_layered_actor_art.ts';
 import { mountDawnCreekTerrainStage } from './r2_dawn_creek_terrain_stage.ts';
 import type { R2AtlasPngDecoder } from './r2_actor_atlas.ts';
@@ -13,6 +14,8 @@ type Root=Parameters<typeof mountDawnCreekTerrainStage>[2][Area] & {add(sprite:R
 export interface R2DawnCreekLayeredSceneOptions {
   readonly port:DawnCreekControlPort;
   readonly keyboard:KeyboardEventTarget;
+  /** Caller-owned placement for the opt-in movement pad. Omit for the existing behavior. */
+  readonly touchHost?:HTMLElement;
   readonly roots:Readonly<Record<Area,Root>>;
   readonly three:unknown;
   readonly terrain:unknown;
@@ -62,7 +65,7 @@ function validFrame(f: ReturnType<DawnCreekControlPort['read']>): f is DawnCreek
  * hydraulic snapshot is created. Only this mount's resources are released. */
 export async function mountDawnCreekLayeredScene(mode:typeof MODE,o:R2DawnCreekLayeredSceneOptions) {
   if(mode!==MODE) throw new Error('Explicit detached Dawn–Creek layered scene required');
-  const {port,keyboard,roots,three,terrain,files,decode}=o;
+  const {port,keyboard,roots,three,terrain,files,decode,touchHost}=o;
   const town=roots?.['dawn-town'],creek=roots?.['creek-bay'];
   if(!port||typeof port.read!=='function'||typeof port.send!=='function'||typeof port.close!=='function'||
       typeof keyboard?.addEventListener!=='function'||typeof keyboard.removeEventListener!=='function'||
@@ -77,22 +80,27 @@ export async function mountDawnCreekLayeredScene(mode:typeof MODE,o:R2DawnCreekL
   let art:Awaited<ReturnType<typeof bindR2LayeredActorArt>>=null;
   let ground:ReturnType<typeof mountDawnCreekTerrainStage>|null=null;
   let controls:ReturnType<typeof bindDawnCreekLocalControls>|null=null;
+  let touch:ReturnType<typeof mountDawnCreekTouchPad>|null=null;
   let sprite:R2LayeredArtView|null=null;
   let stopped=false;
   let visible:Visible|typeof hidden=hidden;
   function dispose() {
     if(stopped) return;
     stopped=true;
-    try { controls?.dispose(); } finally {
-      input.release();
-      try { art?.dispose(); } finally {
-        try { ground?.dispose(); } finally {
-          visible=hidden; sprite=null; reserved.delete(port);
+    try { touch?.dispose(); } finally {
+      try { controls?.dispose(); } finally {
+        input.release();
+        try { art?.dispose(); } finally {
+          try { ground?.dispose(); } finally {
+            visible=hidden; sprite=null; touch=null; reserved.delete(port);
+          }
         }
       }
     }
   }
   function show(f:DawnCreekControlFrame & {position:Body}) {
+    if (touch && visible.status==='shown' && (visible.visit!==f.visit || visible.area!==f.area)) touch.cancel();
+    touch?.setEnabled(!f.pending);
     let direction:Direction=visible.status==='shown' ? visible.direction : 'S';
     if(visible.status==='shown' && visible.visit===f.visit && visible.area===f.area) {
       const dx=f.position.x-visible.foot.x,dy=f.position.y-visible.foot.y;
@@ -128,6 +136,16 @@ export async function mountDawnCreekLayeredScene(mode:typeof MODE,o:R2DawnCreekL
     if(!art||!validFrame(f)||f.visit!==startingVisit||f.area!==startingArea) {dispose();return null;}
     ground=mountDawnCreekTerrainStage(three,terrain,{'dawn-town':town,'creek-bay':creek});
     if(!show(f)) {dispose();return null;}
+    if (touchHost !== undefined) {
+      // Stage the optional UI before attaching input ownership. If its
+      // host cannot mount, the still-unbound port remains usable for a retry.
+      touch=mountDawnCreekTouchPad(touchHost,{
+        startStick:(x,y)=>controls?.startStick(x,y),
+        moveStick:(x,y)=>controls?.moveStick(x,y),
+        endStick:()=>controls?.endStick(),
+      });
+      touch.setEnabled(!f.pending);
+    }
     controls=bindDawnCreekLocalControls(port,input.target);
     return Object.freeze({
       reconcile,
