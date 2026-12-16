@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>晨曦群岛 R2｜候选素材核验</title>
+  <style>
+    body { margin: 0; color: #1b2a25; background: #f5f1e8; font: 1rem/1.6 system-ui, sans-serif; }
+    main { max-width: 34rem; margin: 0 auto; padding: clamp(1.2rem, 5vw, 3rem); }
+    h1 { font-size: clamp(1.6rem, 5vw, 2.35rem); line-height: 1.2; }
+    button { font: inherit; padding: .6rem 1rem; color: white; background: #23533e; border: 0; border-radius: .4rem; }
+    button:focus-visible { outline: .18rem solid #8a411f; outline-offset: .2rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>晨曦群岛 R2 候选素材</h1>
+    <p>本页只核验两张已审核的角色图集，不加载游戏或连接房间。</p>
+    <button id="verify-r2-art" type="button">核验素材</button>
+    <p id="r2-art-status" role="status" aria-live="polite" aria-atomic="true">未核验。房间未连接。</p>
+  </main>
+  <script type="module" src="./boot.mjs"></script>
+</body>
+</html>
