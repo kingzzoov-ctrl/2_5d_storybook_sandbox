@@ -1,0 +1,363 @@
+import { BaseFluid, Elevation, type TileFields } from '../../../../shared/types/tile.ts';
+import { CAP, FLUID_CELL_BUDGET, FluidField, FluidKind } from '../fluid.ts';
+import { WorldGrid } from '../grid.ts';
+import { CREEK_BAY_GRAYBOX, type CreekBayRoute, type GrayboxCell } from './creek_bay_graybox.ts';
+import { buildCreekBayPreviewTerrain } from './creek_bay_terrain.ts';
+
+/**
+ * Opt-in engineering candidate from DESIGN-R2-CH01-HYDRAULICS.md. This does
+ * not register a map, connect to the old preview, or attest to a quest.
+ */
+export const CREEK_BAY_HYDRAULIC_MAP_VERSION = 'creek-bay-graybox@2';
+const ROUTES = ['repair', 'courier', 'ecology'] as const;
+const STONE = 351;
+const BRIDGE = 381;
+const ROCK = Object.freeze({ elev: Elevation.GROUND, base: BaseFluid.ROCK, obj: STONE, floor: 0, wire: 0, meta: 0 });
+const BED = Object.freeze({ ...ROCK, elev: Elevation.DEEP, base: BaseFluid.SHALLOW_WATER, obj: 0 });
+const PLUG = Object.freeze({ ...ROCK, elev: Elevation.DEEP });
+const BRIDGE_EAST = Object.freeze({ ...BED, obj: BRIDGE, meta: 1 << 2 });
+const BRIDGE_NORTH = Object.freeze({ ...BED, obj: BRIDGE });
+const SOURCE_STEPS = 64;
+const TAIL_STEPS = 448;
+const SAMPLE_EVERY = 16;
+const SAMPLE_COUNT = 3;
+const MAX_LEVEL_CHANGE = 20;
+const INITIAL_MASS = 117_595;
+const HEAD_AMOUNT = 860;
+const ROUTE_AMOUNT = 560;
+const DOWNSTREAM_AMOUNT = 315;
+const NEST_AMOUNT = 300;
+
+const BEDS = {
+  repair: [[51, 10], [51, 13], [50, 13], [50, 36], [53, 36], [53, 40], [57, 40]],
+  courier: [[54, 10], [54, 15], [59, 15], [59, 37], [57, 37], [57, 40]],
+  ecology: [[54, 8], [78, 8], [78, 32], [72, 32], [72, 36], [63, 36], [63, 40], [57, 40]],
+} as const satisfies Record<CreekBayRoute, readonly GrayboxCell[]>;
+const VALVES = {
+  repair: [[51, 11], [56, 40]],
+  courier: [[54, 11], [57, 39]],
+  ecology: [[55, 8], [58, 40]],
+} as const satisfies Record<CreekBayRoute, readonly [GrayboxCell, GrayboxCell]>;
+const HEAD_GAUGE = [54, 10] as const;
+const SPLIT = [57, 40] as const;
+const HOMES = [48, 43] as const;
+const NURSERY = [61, 48] as const;
+const NEST_CHECK_VALVE = [71, 56] as const;
+const MINIMUM_RUNS = [
+  [SPLIT, [57, 44]], [[57, 43], HOMES], [[61, 44], NURSERY],
+] as const;
+const DISTRIBUTION_EAST = [[57, 44], [72, 44], [72, 56], NEST_CHECK_VALVE, [70, 56]] as const;
+const BRIDGE_EAST_RUNS = [
+  [[50, 20], [50, 22]], [[50, 33], [50, 35]], [[59, 20], [59, 22]], [[78, 11], [78, 13]],
+  [[72, 50], [72, 52]],
+] as const;
+const BRIDGE_NORTH_RUNS = [
+  [[55, 15], [57, 15]], [[68, 36], [70, 36]], [[48, 43], [49, 43]], [[64, 44], [66, 44]],
+] as const;
+
+export interface CreekBayHydraulicTerrain {
+  readonly width: number;
+  readonly height: number;
+  readonly engineSize: number;
+  readonly mapVersion: typeof CREEK_BAY_HYDRAULIC_MAP_VERSION;
+  readonly entry: GrayboxCell;
+  /** Same row-major engine order for both tables, including blocked padding. */
+  readonly cells: readonly Readonly<TileFields>[];
+  readonly initialAmounts: readonly number[];
+}
+
+function buildLayout() {
+  const variant = buildCreekBayPreviewTerrain();
+  const { width, height, engineSize, entry } = variant;
+  const size = engineSize * engineSize;
+  const index = ([x, y]: GrayboxCell): number => {
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= width || y >= height) {
+      throw new Error('Creek Bay hydraulic cell out of bounds: ' + x + ',' + y);
+    }
+    return y * engineSize + x;
+  };
+  const line = (points: readonly GrayboxCell[]): number[] => {
+    let [x, y] = points[0]!;
+    const path = [index([x, y])];
+    for (const [tx, ty] of points.slice(1)) {
+      if ((tx === x) === (ty === y)) throw new Error('Invalid hydraulic segment');
+      while (tx !== x || ty !== y) {
+        x += Math.sign(tx - x);
+        y += Math.sign(ty - y);
+        path.push(index([x, y]));
+      }
+    }
+    if (new Set(path).size !== path.length) throw new Error('Self-overlapping hydraulic segment');
+    return path;
+  };
+  const rect = (left: number, top: number, right: number, bottom: number) => {
+    const out: number[] = [];
+    for (let y = top; y <= bottom; y += 1) {
+      for (let x = left; x <= right; x += 1) out.push(index([x, y]));
+    }
+    return out;
+  };
+  const head = rect(51, 5, 54, 10);
+  const nest = rect(68, 55, 70, 57);
+  const nestValve = index(NEST_CHECK_VALVE);
+  const route = (r: CreekBayRoute) => {
+    const [source, tail] = VALVES[r].map(index) as [number, number];
+    const full = line(BEDS[r]);
+    if (!head.includes(full[0]!) || full[1] !== source ||
+        full.at(-1) !== index(SPLIT) || full.at(-2) !== tail) throw new Error('Invalid route valves: ' + r);
+    return { source, tail, body: full.slice(2, -2), active: full.slice(1, -1) };
+  };
+  const routes = { repair: route('repair'), courier: route('courier'), ecology: route('ecology') };
+  const minimumRuns = [...new Set(MINIMUM_RUNS.flatMap(line))];
+  const downstream = [...new Set([...minimumRuns, ...line(DISTRIBUTION_EAST).slice(0, -2)])];
+  const bridges = new Map<number, Readonly<TileFields>>([
+    ...BRIDGE_EAST_RUNS.flatMap(line).map(i => [i, BRIDGE_EAST] as const),
+    ...BRIDGE_NORTH_RUNS.flatMap(line).map(i => [i, BRIDGE_NORTH] as const),
+  ]);
+  const gates = new Set([nestValve, ...ROUTES.flatMap(r => [routes[r].source, routes[r].tail])]);
+  const amounts = new Array<number>(size).fill(0);
+  const wet = new Set<number>();
+  function assign(cells: readonly number[], amount: number) {
+    for (const i of cells) {
+      if (wet.has(i)) throw new Error('Overlapping hydraulic regions at ' + i);
+      wet.add(i);
+      amounts[i] = amount;
+    }
+  }
+  assign(head, HEAD_AMOUNT);
+  for (const r of ROUTES) assign(routes[r].body, ROUTE_AMOUNT);
+  assign(downstream, DOWNSTREAM_AMOUNT);
+  assign(nest, NEST_AMOUNT);
+  assign([...gates], 0);
+  if (wet.size !== 228 || bridges.size !== 26 || gates.size !== 7 ||
+      amounts.reduce((a, b) => a + b, 0) !== INITIAL_MASS) throw new Error('Hydraulic geometry or capacity drift');
+
+  const neighbors = (i: number) => [i - 1, i + 1, i - engineSize, i + engineSize];
+  const halo = new Set([...wet].flatMap(i => [i, ...neighbors(i)]));
+  // All authored water is interior, so the index math above cannot wrap.
+  if ([...wet].some(i => i % engineSize === 0 || i % engineSize >= width - 1 ||
+      i < engineSize || i >= (height - 1) * engineSize) || halo.size !== 612 ||
+      [...gates].some(i => neighbors(i).filter(n => wet.has(n)).length !== 2)) {
+    throw new Error('Invalid hydraulic border or gate neighbors');
+  }
+  const headGauge = index(HEAD_GAUGE);
+  const reachable = (open: ReadonlySet<number>): Set<number> => {
+    const visited = new Set<number>([headGauge]);
+    const queue = [headGauge];
+    while (queue.length) {
+      for (const i of neighbors(queue.pop()!)) {
+        if (!wet.has(i) || visited.has(i) || (gates.has(i) && !open.has(i))) continue;
+        visited.add(i);
+        queue.push(i);
+      }
+    }
+    return visited;
+  };
+  for (const r of ROUTES) {
+    const { source, tail, active } = routes[r];
+    if (reachable(new Set()).size !== head.length ||
+        reachable(new Set([source])).size !== head.length + active.length - 1 ||
+        reachable(new Set([tail])).size !== head.length) throw new Error('Hydraulic isolation drift: ' + r);
+    const expected = [...head, ...active, ...downstream];
+    const both = reachable(new Set([source, tail]));
+    if (both.size !== expected.length || expected.some(i => !both.has(i))) throw new Error('Hydraulic convergence drift: ' + r);
+  }
+
+  const cells = variant.cells.map((old, i) => {
+    const bridge = bridges.get(i);
+    if (wet.has(i)) {
+      // All old roads have their real floor slot. Never silently widen a road
+      // or introduce a raised path beside a gate; covers must be enumerated.
+      if (Boolean(bridge) !== (old.floor !== 0) || old.obj === 516 || (gates.has(i) && bridge)) {
+        throw new Error('Unapproved hydraulic road overlap at ' + i);
+      }
+      return bridge ?? (gates.has(i) ? PLUG : BED);
+    }
+    if (bridge) throw new Error('Bridge without authored water at ' + i);
+    return old.elev === Elevation.DEEP && old.base === BaseFluid.SHALLOW_WATER ? ROCK : old;
+  });
+  const terrain: CreekBayHydraulicTerrain = Object.freeze({
+    width, height, engineSize, mapVersion: CREEK_BAY_HYDRAULIC_MAP_VERSION, entry: Object.freeze(entry),
+    cells: Object.freeze(cells), initialAmounts: Object.freeze(amounts),
+  });
+  return { terrain, routes, wet, gates, head, nest, minimumRuns, downstream,
+    gauges: [headGauge, index(SPLIT), index(HOMES), index(NURSERY)] as const };
+}
+
+export function buildCreekBayHydraulicTerrain(): CreekBayHydraulicTerrain {
+  return buildLayout().terrain;
+}
+
+export interface CreekBayHydraulicDiagnosticOptions {
+  readonly mode: 'in-process-hydraulics';
+  readonly backend: 'memory';
+  readonly contentKey: string;
+  readonly mapVersion: string;
+  readonly worldSaveId: string;
+  readonly saveEpoch: string;
+  readonly route: CreekBayRoute;
+}
+const optionKeys = ['mode', 'backend', 'contentKey', 'mapVersion', 'worldSaveId', 'saveEpoch', 'route'] as const;
+const validKey = (s: unknown): s is string =>
+  typeof s === 'string' && s.length >= 1 && s.length <= 128 && !/[^a-zA-Z0-9._-]/.test(s);
+
+function diagnosticScope(options: CreekBayHydraulicDiagnosticOptions) {
+  if (options === null || typeof options !== 'object' ||
+      !optionKeys.every(k => Object.hasOwn(options, k)) || Object.keys(options).length !== optionKeys.length ||
+      options.mode !== 'in-process-hydraulics' || options.backend !== 'memory' ||
+      options.contentKey !== CREEK_BAY_GRAYBOX.contentKey || options.mapVersion !== CREEK_BAY_HYDRAULIC_MAP_VERSION ||
+      !validKey(options.worldSaveId) || !validKey(options.saveEpoch) || !ROUTES.includes(options.route)) return null;
+  return Object.freeze({ contentKey: options.contentKey, mapVersion: options.mapVersion,
+    worldSaveId: options.worldSaveId, saveEpoch: options.saveEpoch, route: options.route });
+}
+
+export interface HydraulicLevelSample {
+  readonly frame: number;
+  readonly inlet: number;
+  readonly split: number;
+  readonly homes: number;
+  readonly nursery: number;
+  readonly nest: readonly number[];
+}
+interface SourceTransfer {
+  readonly frame: number;
+  readonly headLoss: number;
+  readonly routeGain: number;
+  readonly routeBedGain: number;
+}
+interface DownstreamTransfer {
+  readonly frame: number;
+  readonly upstreamLoss: number;
+  readonly downstreamGain: number;
+}
+type DiagnosticFault = 'safety' | 'source-timeout' | 'tail-timeout';
+
+/**
+ * One captive fresh trial, not authentication or a public transition. No
+ * injection of field state, sample values or elapsed time by the caller.
+ */
+export function inspectCreekBayHydraulics(options: CreekBayHydraulicDiagnosticOptions) {
+  const candidateScope = diagnosticScope(options);
+  if (candidateScope === null) return { status: 'denied', reason: 'incompatible-scope' } as const;
+  const scope = candidateScope;
+  const { terrain, routes, wet, gates, head, nest, minimumRuns, downstream, gauges } = buildLayout();
+  const { engineSize, initialAmounts } = terrain;
+  const route = routes[scope.route];
+  const grid = new WorldGrid();
+  const field = new FluidField(engineSize, engineSize);
+  const xOf = (i: number) => i % engineSize;
+  const yOf = (i: number) => Math.floor(i / engineSize);
+  const amount = (i: number) => field.amountAt(xOf(i), yOf(i));
+  const kind = (i: number) => field.kindAt(xOf(i), yOf(i));
+  const sum = (region: readonly number[]) => region.reduce((n, i) => n + amount(i), 0);
+  const unchanged = (region: readonly number[]) => region.every(i => amount(i) === initialAmounts[i]);
+  const still = ROUTES.filter(r => r !== scope.route).flatMap(r => routes[r].active).concat(nest);
+  function project(i: number, tile: Readonly<TileFields>, startAmount?: number) {
+    const x = xOf(i), y = yOf(i);
+    grid.setCell(x, y, tile);
+    field.setCell(x, y, { elev: grid.elevAt(x, y), base: tile.base, solid: grid.isSolidAt(x, y), amount: startAmount });
+  }
+  for (let i = 0; i < terrain.cells.length; i += 1) {
+    // Dry cells remain zero without queuing thousands of active cells.
+    project(i, terrain.cells[i]!, initialAmounts[i] === 0 ? undefined : initialAmounts[i]);
+  }
+
+  let frame = 0;
+  let ticksBeforeTail = 0;
+  let sourceTransfer: SourceTransfer | null = null;
+  let downstreamTransfer: DownstreamTransfer | null = null;
+  let samples: HydraulicLevelSample[] = [];
+  const open = new Set<number>();
+  const isWithin = (v: number, low: number, high: number) => v >= low && v <= high;
+  function openGate(i: number) {
+    if (!gates.has(i) || open.has(i) || amount(i) !== 0 || !grid.isSolidAt(xOf(i), yOf(i))) {
+      throw new Error('Invalid candidate gate transition');
+    }
+    project(i, BED);
+    open.add(i);
+  }
+  function hardSafe() {
+    if (!nest.every(i => isWithin(amount(i), 280, 650)) || !unchanged(still) ||
+        field.totalConsumedByPhase !== 0 || field.totalConsumedLava !== 0) return false;
+    let mass = 0;
+    for (let i = 0; i < terrain.cells.length; i += 1) {
+      const water = amount(i);
+      if (!isWithin(water, 0, CAP)) return false;
+      mass += water;
+      if (water > 0 && (!wet.has(i) || (gates.has(i) && !open.has(i)) ||
+          grid.isSolidAt(xOf(i), yOf(i)) || kind(i) !== FluidKind.WATER)) return false;
+    }
+    return mass === INITIAL_MASS;
+  }
+  function read(): HydraulicLevelSample {
+    const [inlet, split, homes, nursery] = gauges.map(amount) as [number, number, number, number];
+    return { frame, inlet, split, homes, nursery, nest: nest.map(amount) };
+  }
+  const sampleLevels = ({ inlet, split, homes, nursery, nest }: HydraulicLevelSample) =>
+    [inlet, split, homes, nursery, ...nest];
+  function inSupplyRange(sample: HydraulicLevelSample) {
+    return isWithin(sample.inlet, 300, 900) && isWithin(sample.split, 340, 650) &&
+      isWithin(sample.homes, 330, 650) && isWithin(sample.nursery, 330, 650) &&
+      sample.nest.every(n => isWithin(n, 280, 650)) &&
+      [...route.active, ...minimumRuns].every(i => amount(i) >= 200 && kind(i) === FluidKind.WATER);
+  }
+  function advance() {
+    frame += 1;
+    const report = field.step(FLUID_CELL_BUDGET);
+    if (report.deferredCells > 0) samples = [];
+    return { safe: report.phaseChanges === 0 && hardSafe(), unDeferred: report.deferredCells === 0 };
+  }
+  function finish(fault: DiagnosticFault | null) {
+    return {
+      status: fault === null ? 'observed' as const : 'inconclusive' as const, fault, scope,
+      frame, tailFrames: open.has(route.tail) ? frame - ticksBeforeTail : 0, sourceTransfer, downstreamTransfer, stableSamples: samples,
+      lastReading: read(), totalMilli: field.total(),
+    };
+  }
+
+  if (!hardSafe() || initialAmounts.some((value, i) => amount(i) !== value)) return finish('safety');
+  const headBefore = sum(head), routeBefore = sum(route.active), bodyBefore = sum(route.body);
+  openGate(route.source);
+  for (let n = 0; n < SOURCE_STEPS; n += 1) {
+    const { safe, unDeferred } = advance();
+    if (!safe || !unchanged(downstream)) return finish('safety');
+    const headLoss = headBefore - sum(head);
+    const routeGain = sum(route.active) - routeBefore;
+    const routeBedGain = sum(route.body) - bodyBefore;
+    if (unDeferred && headLoss >= 128 && headLoss === routeGain && routeBedGain >= 64) {
+      sourceTransfer = { frame, headLoss, routeGain, routeBedGain };
+      break;
+    }
+  }
+  ticksBeforeTail = frame;
+  if (sourceTransfer === null) return finish('source-timeout');
+
+  const upstreamBefore = sum(head) + sum(route.active), downstreamBefore = sum(downstream);
+  openGate(route.tail);
+  for (let n = 1; n <= TAIL_STEPS; n += 1) {
+    const { safe, unDeferred } = advance();
+    if (!safe) return finish('safety');
+    const upstreamLoss = upstreamBefore - sum(head) - sum(route.active);
+    const downstreamGain = sum(downstream) - downstreamBefore;
+    if (unDeferred && downstreamGain >= 192 && downstreamGain === upstreamLoss) {
+      downstreamTransfer = { frame, upstreamLoss, downstreamGain };
+    } else {
+      downstreamTransfer = null;
+      samples = [];
+    }
+    if (n % SAMPLE_EVERY !== 0 || !unDeferred) continue;
+    const sample = read();
+    if (downstreamTransfer === null || !inSupplyRange(sample)) {
+      samples = [];
+      continue;
+    }
+    const previous = samples.at(-1);
+    if (previous !== undefined && (frame - previous.frame !== SAMPLE_EVERY ||
+        sampleLevels(previous).some((v, i) => Math.abs(v - sampleLevels(sample)[i]!) > MAX_LEVEL_CHANGE))) {
+      samples = [];
+    }
+    samples.push(sample);
+    if (samples.length === SAMPLE_COUNT) return finish(null);
+  }
+  return finish('tail-timeout');
+}
