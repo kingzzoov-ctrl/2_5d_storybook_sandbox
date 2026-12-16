@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<g id="workshop-board" transform="translate(0 0)">
+  <g id="workshop-board-pine-piers-and-rail">
+    <path d="M63 107 L78 105 L77 191 L80 205 L72 210 L56 207 L57 193 Z" fill="#926a58" stroke="#392f3d" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M171 104 L188 102 L187 192 L191 204 L183 209 L167 207 L168 190 Z" fill="#835843" stroke="#392f3d" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M76 192 L77 139 L70 139 L68 199 L72 204 Z" fill="#65483f"/>
+    <path d="M169 150 L177 146 L177 194 L168 199 Z" fill="#5b4542"/>
+    <path d="M54 192 L65 181 L72 188 L71 203 L67 209 L51 209 L47 203 Z" fill="#717478" stroke="#3d3742" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M175 196 L187 183 L199 191 L204 204 L194 209 L177 209 Z" fill="#737478" stroke="#3d3742" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M71 148 L174 147 L173 155 L73 162 Z" fill="#957056" stroke="#3b303c" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M75 150 L165 150 L173 152 L78 158 Z" fill="#baa17a"/>
+    <path d="M52 200 L61 199 L64 193 L58 195 Z" fill="#a3a198"/>
+    <path d="M185 199 L193 193 L200 201 L195 204 Z" fill="#9d9e93"/>
+  </g>
+  <g id="workshop-board-map-panel-and-trim">
+    <path d="M55 93 L182 83 L199 92 L198 151 L183 164 L53 167 L47 155 L49 106 Z" fill="#7b5548" stroke="#3a2f3c" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M54 100 L183 94 L188 102 L186 147 L178 153 L56 157 L53 149 Z" fill="#ae7855" stroke="#482f34" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M189 103 L196 96 L195 147 L183 159 L179 153 L187 146 Z" fill="#583c40"/>
+    <path d="M62 105 L149 99 L164 109 L159 140 L148 145 L69 148 L61 137 Z" fill="#ead19b" stroke="#795543" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M70 133 Q108 127 153 130 L151 142 L71 145 Z" fill="#d3ac76"/>
+    <path d="M72 107 L140 104 L147 111 L79 114 Z" fill="#f7e7b6"/>
+    <path d="M72 104 L91 102 L92 110 L73 112 Z" fill="#785343" stroke="#49333b" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M133 140 L155 136 L154 144 L134 148 Z" fill="#795548" stroke="#47303e" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M166 112 L175 110 L181 117 L176 128 L168 125 Z" fill="#5c665e" stroke="#3d363d" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M167 117 L174 115 L176 117 L174 120 L169 121 Z" fill="#949785"/>
+  </g>
+  <g id="workshop-board-gabled-pine-cap">
+    <path d="M41 109 L56 88 L103 52 Q108 49 113 51 L155 59 L204 84 L217 104 L203 110 L158 83 L108 65 L57 111 Z" fill="#75504a" stroke="#3a303e" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M47 101 L97 60 L107 55 L127 59 L84 86 L56 105 Z" fill="#ac7656"/>
+    <path d="M110 57 L152 65 L205 91 L207 99 L160 76 Z" fill="#c18a62"/>
+    <path d="M54 106 L103 67 L110 66 L148 77 L185 98" fill="#49363e" stroke="#4c3540" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M97 66 L105 59 L112 59 L112 64 L104 71 Z" fill="#e2aa70"/>
+    <path d="M149 68 L165 74 L147 75 L134 71 Z" fill="#d3a573"/>
+    <path d="M184 85 L200 93 L201 97 L189 93 Z" fill="#986047"/>
+    <path d="M42 108 L54 105 L62 109 L57 115 L43 114 Z" fill="#6d655d" stroke="#45383e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</g>
+<g id="echo-post-board" transform="translate(256 0)">
+  <g id="echo-post-board-river-stone-footing">
+    <path d="M52 180 L75 168 L176 166 L204 175 L217 189 L212 203 L193 209 L58 209 L41 200 L44 188 Z" fill="#727979" stroke="#3c3743" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M49 187 L75 173 L172 171 L199 180 L209 188 L169 200 L69 201 Z" fill="#919792"/>
+    <path d="M65 201 L171 199 L209 189 L211 200 L194 208 L63 208 Z" fill="#626b72"/>
+    <path d="M67 177 L74 175 L83 177 L81 181 L72 182 Z" fill="#bbb8a3"/>
+    <path d="M110 191 L128 186 L140 188 L130 192 L116 195 Z" fill="#a7ae9e"/>
+    <path d="M181 183 L195 184 L200 190 L194 192 L187 190 Z" fill="#b3ada0"/>
+    <path d="M70 174 L85 166 L93 170 L92 195 L78 198 L68 192 Z" fill="#8a624a" stroke="#3f3440" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M165 173 L177 165 L186 170 L188 194 L174 198 L165 191 Z" fill="#986a53" stroke="#3f3440" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="echo-post-board-postal-tray-and-blank-face">
+    <path d="M49 133 Q53 124 63 121 L192 119 L207 127 L210 151 Q207 172 188 181 L61 182 L48 170 Z" fill="#759097" stroke="#363841" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M52 135 L193 133 L204 141 L204 157 L192 175 L62 177 L53 164 Z" fill="#5d7883" stroke="#41505b" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M66 144 L118 141 L184 141 L188 148 L181 161 L112 163 L69 161 L62 155 Z" fill="#383e4b"/>
+    <path d="M67 157 L182 155 L181 162 L108 166 L68 164 Z" fill="#a5b8b3"/>
+    <path d="M72 164 L185 160 L194 155 L194 163 L186 171 L68 173 Z" fill="#78979a"/>
+    <path d="M93 169 L111 167 L126 168 L127 174 L115 177 L96 175 Z" fill="#b89059"/>
+    <path d="M56 142 L61 141 L61 157 L58 162 L55 160 Z" fill="#a9c2b7"/>
+    <path d="M181 171 L196 162 L194 170 L188 174 Z" fill="#464f5c"/>
+  </g>
+  <g id="echo-post-board-rounded-copper-hood">
+    <path d="M42 131 Q44 113 62 104 Q85 93 126 94 L185 95 Q205 100 213 116 L220 128 L213 139 Q202 134 190 132 L65 134 L51 141 Z" fill="#ad7251" stroke="#40323d" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M47 128 Q56 109 78 105 Q99 97 134 98 L185 100 Q200 106 207 119 L189 116 L61 126 Z" fill="#d8a370"/>
+    <path d="M54 124 Q64 111 80 110 L169 102 L188 105 Q195 109 198 112 L82 117 Z" fill="#ecd29e"/>
+    <path d="M52 133 L162 126 Q197 122 211 130 L210 135 L189 130 L58 138 Z" fill="#865740"/>
+    <path d="M105 103 L153 101 L161 106 L154 114 L111 117 L100 113 Z" fill="#d7dab9" stroke="#879784" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M108 106 L150 104 L153 107 L149 110 L111 113 L105 111 Z" fill="#eeeaca"/>
+    <path d="M93 120 L126 118 L122 121 L100 124 Z" fill="#f9d7a0"/>
+    <path d="M195 116 L203 118 L205 122 L199 121 Z" fill="#ecc886"/>
+  </g>
+</g>
+<g id="fork-lantern" transform="translate(0 256)">
+  <g id="fork-lantern-low-stone-and-copper-base">
+    <path d="M91 194 L109 188 L150 187 L165 191 L171 200 L163 208 L97 209 L87 203 Z" fill="#70746f" stroke="#393843" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M92 195 L110 190 L150 190 L162 194 L157 199 L104 201 Z" fill="#a2a398"/>
+    <path d="M97 201 L154 199 L166 196 L167 201 L160 207 L101 207 Z" fill="#575c65"/>
+    <path d="M104 192 L115 190 L124 192 L119 195 L107 196 Z" fill="#c0b9a3"/>
+    <path d="M134 203 L154 202 L149 205 L136 206 Z" fill="#768183"/>
+    <path d="M102 189 L115 185 L153 186 L158 192 L153 196 L110 196 L101 192 Z" fill="#987b62" stroke="#51444b" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="fork-lantern-dormant-amber-housing">
+    <path d="M104 176 L116 168 L146 168 L156 176 L154 189 L147 193 L109 192 L102 187 Z" fill="#925e47" stroke="#3b343c" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M112 177 L120 173 L141 173 L148 177 L146 187 L113 188 L109 184 Z" fill="#dca96a" stroke="#634638" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M115 176 L130 173 L140 174 L143 178 L117 181 Z" fill="#edd6a0"/>
+    <path d="M130 173 L133 173 L134 189 L130 189 Z" fill="#855a43"/>
+    <path d="M147 177 L150 178 L149 188 L143 190 L141 189 Z" fill="#c28658"/>
+    <path d="M111 184 L118 184 L122 186 L116 188 Z" fill="#ffd993"/>
+    <path d="M101 175 L110 168 L145 166 L157 170 L159 175 L152 178 L144 174 L113 174 L104 178 Z" fill="#8b665d" stroke="#403340" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M109 170 L126 167 L145 169 L146 172 L110 173 Z" fill="#ba9478"/>
+  </g>
+  <g id="fork-lantern-low-bent-metal-loop">
+    <path d="M112 168 Q111 156 117 152 Q124 149 136 149 Q146 151 148 167 L142 170 Q141 156 135 155 L124 156 Q118 156 118 169 Z" fill="#715c57" stroke="#3c3540" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M115 164 Q114 154 121 153 L131 152 L136 153 L123 155 L118 158 Z" fill="#af9281"/>
+    <path d="M137 154 L142 157 L146 165 L143 166 L142 161 Z" fill="#ac8f73"/>
+    <path d="M114 164 L121 165 L121 170 L113 170 Z" fill="#775653" stroke="#463943" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M140 164 L147 164 L149 169 L142 170 Z" fill="#83625b" stroke="#463943" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</g>
+<g id="upper-gate-handoff-board" transform="translate(256 256)">
+  <g id="upper-gate-handoff-board-single-post-and-stone-saddle">
+    <path d="M116 94 L133 93 L137 185 L146 198 L139 207 L111 208 L104 200 L113 186 Z" fill="#788385" stroke="#393743" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M119 101 L126 100 L130 182 L126 194 L117 194 Z" fill="#a6aaa0"/>
+    <path d="M129 110 L135 113 L136 182 L142 196 L134 199 L131 190 Z" fill="#59616d"/>
+    <path d="M102 192 L122 183 L145 188 L154 197 L149 206 L139 209 L93 208 L90 202 Z" fill="#6d7374" stroke="#3c3843" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M96 197 L114 189 L124 191 L123 197 L105 201 L93 201 Z" fill="#a0a69b"/>
+    <path d="M102 202 L143 201 L149 199 L148 205 L138 207 L99 207 Z" fill="#555d67"/>
+    <path d="M130 193 L137 192 L141 195 L137 198 L130 197 Z" fill="#a1a898"/>
+  </g>
+  <g id="upper-gate-handoff-board-tilted-slate-and-blank-slip">
+    <path d="M83 96 L159 75 L174 81 L171 143 L159 154 L91 156 L81 148 Z" fill="#576774" stroke="#38333f" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M88 99 L160 83 L166 88 L164 137 L153 147 L92 151 L87 144 Z" fill="#7e9497" stroke="#485260" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M164 90 L172 85 L169 142 L158 151 L153 148 L164 136 Z" fill="#3f4858"/>
+    <path d="M98 105 L148 91 L157 95 L157 126 L148 137 L102 143 L95 136 Z" fill="#e4d5a5" stroke="#786651" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M102 108 L136 99 L145 98 L147 103 L112 111 L100 113 Z" fill="#f5e7bc"/>
+    <path d="M101 131 L145 120 L155 120 L155 126 L146 134 L103 140 Z" fill="#cab480"/>
+    <path d="M140 130 L153 126 L148 135 L139 136 Z" fill="#f3dfaa"/>
+    <path d="M110 101 L125 97 L128 101 L123 106 L111 106 Z" fill="#827653" stroke="#514740" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M94 145 L119 141 L117 145 L98 148 Z" fill="#a1aba3"/>
+  </g>
+  <g id="upper-gate-handoff-board-offside-bracket-and-paper-clip">
+    <path d="M83 90 L134 67 L166 65 L171 70 L168 77 L135 76 L88 99 L81 98 Z" fill="#80776e" stroke="#403540" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M88 90 L134 71 L164 69 L157 73 L134 74 L91 94 Z" fill="#c5a784"/>
+    <path d="M156 148 L170 142 L181 151 L182 158 L165 166 L146 178 L129 181 L129 173 L146 169 L161 155 Z" fill="#626f75" stroke="#353642" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M165 158 L179 152 L179 155 L164 163 L148 174 L134 179 L135 175 L148 169 Z" fill="#9a9d87"/>
+    <path d="M126 168 L139 165 L142 172 L138 179 L126 179 Z" fill="#a37959" stroke="#56443f" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M142 93 L148 85 L156 83 L161 87 L158 96 L153 99 L147 97 Z" fill="#9b7657" stroke="#52433f" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M148 90 L154 86 L158 87 L156 92 L151 94 Z" fill="#cfb27d"/>
+    <path d="M133 171 L135 169 L137 170 L137 173 L134 175 L132 174 Z" fill="#ddc098"/>
+  </g>
+</g>
+</svg>
