@@ -1,0 +1,179 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<g id="pose-idle" transform="translate(0 0)">
+  <g id="pose-idle-tail-bloom">
+    <path d="M150 175 C164 142 149 65 170 35 C169 50 189 65 185 92 C181 120 171 148 176 179 Z" fill="#98495a" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M170 38 C170 51 184 62 184 77 L174 72 L176 84 L166 74 L158 77 C160 60 165 48 170 38 Z" fill="#f3dcb3"/>
+    <path d="M169 90 C169 106 171 122 164 139" fill="none" stroke="#df9b83" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M151 176 C174 146 168 71 210 43 Q202 64 214 82 C222 111 188 148 173 180 Z" fill="#bd6355" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M209 47 C203 63 211 73 213 84 L204 81 L204 91 L196 82 L189 87 C193 68 201 56 209 47 Z" fill="#f3dcb3"/>
+    <path d="M194 94 C191 106 188 120 180 133" fill="none" stroke="#eeb482" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M156 179 C181 152 194 101 237 86 C229 102 233 111 230 124 C225 152 200 174 170 187 Z" fill="#cb764e" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M234 90 Q225 108 230 120 L220 115 L219 126 L211 118 L202 123 Q214 101 234 90 Z" fill="#f3dcb3"/>
+    <path d="M203 130 C198 146 180 162 172 166" fill="none" stroke="#eeb482" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M158 179 C186 176 215 133 242 138 Q232 148 234 159 C228 182 199 192 169 190 Z" fill="#ad5746" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M240 140 Q231 149 233 159 L225 156 L225 167 L216 162 L211 168 Q219 150 240 140 Z" fill="#efc6a2"/>
+    <path d="M158 180 C183 189 220 163 241 178 Q221 198 188 200 Q165 200 152 191 Z" fill="#784352" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M237 179 Q225 191 211 194 L214 187 L204 186 Q223 177 237 179 Z" fill="#cf9a84"/>
+    <path d="M180 190 Q197 189 207 184" fill="none" stroke="#df9b83" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="pose-idle-stance">
+    <path d="M133 146 C143 137 160 144 168 153 Q181 167 173 187 L167 204 Q169 211 161 216 L142 216 Q135 212 139 204 L143 194 133 182 Z" fill="#ad5746" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M151 153 Q166 156 170 170 Q175 187 159 193 L153 190 Q164 177 151 167 Z" fill="#784352"/>
+    <path d="M119 123 Q130 119 143 132 Q152 142 152 153 Q160 162 158 181 Q156 193 146 199 Q139 204 121 201 Q103 204 94 188 Q88 170 95 154 Q100 143 102 135 Z" fill="#cb764e" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M123 129 Q134 127 142 137 Q151 147 148 159 Q155 172 150 186 Q141 196 130 198 L122 192 Q143 179 136 167 Q131 156 123 153 Z" fill="#ad5746"/>
+    <path d="M98 150 Q100 134 111 131 Q125 140 131 154 Q132 172 123 189 Q113 196 103 185 Q95 171 98 150 Z" fill="#f3dcb3"/>
+    <path d="M103 158 Q104 171 111 181 Q117 187 121 185 Q116 196 106 188 Q101 182 100 177 Z" fill="#cf9a84"/>
+    <path d="M112 170 Q120 174 119 185 L114 206 Q117 211 112 216 L92 216 Q86 214 89 208 L98 196 L98 178 Z" fill="#cb764e" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M114 197 L114 206 Q118 210 112 216 L92 216 Q87 214 89 208 L98 198 L103 201 L108 196 Z" fill="#533744" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M137 171 Q145 170 149 177 L148 195 Q153 203 153 209 Q152 216 143 216 L129 216 Q124 215 126 210 L133 201 L130 188 Z" fill="#ad5746" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M148 196 Q153 204 153 209 Q152 216 143 216 L129 216 Q124 215 126 210 L134 200 L139 202 L144 197 Z" fill="#634251" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M94 211 L97 211 M102 211 L105 211 M132 212 L135 212 M140 212 L143 212" fill="none" stroke="#cf9a84" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M151 167 Q157 170 158 176 M157 206 L161 205" fill="none" stroke="#eeb482" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="pose-idle-head-and-ears">
+    <path d="M84 106 Q68 91 62 54 Q61 47 67 51 Q87 59 101 77 L112 80 Q125 64 144 52 Q152 48 149 57 Q147 85 134 106 Q123 124 109 127 Q92 126 84 106 Z" fill="#cb764e" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M69 58 Q78 62 93 79 L83 86 Q76 78 69 58 Z" fill="#784352" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M142 60 Q139 75 131 89 L122 81 Q127 72 142 60 Z" fill="#784352" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M73 64 Q83 71 89 79 L83 82 Z M137 65 Q131 69 125 80 L130 83 Z" fill="#df9b83"/>
+    <path d="M84 88 L91 81 Q102 73 113 80 L124 81 Q136 87 137 99 L147 106 L136 106 Q135 115 127 120 Q118 126 107 128 L93 124 Q87 122 84 116 L76 118 L81 111 Q75 104 81 97 Z" fill="#e39361" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M83 100 Q91 98 97 103 Q103 106 108 106 Q119 104 125 99 L134 101 L131 111 Q125 121 111 123 L100 125 Q91 122 86 115 L81 113 Z" fill="#f3dcb3"/>
+    <path d="M113 82 Q123 83 129 90 Q131 96 129 101 L122 99 Q117 90 110 87 Z" fill="#eeb482"/>
+    <path d="M103 107 Q110 105 114 109 Q111 115 107 114 Q103 113 103 107 Z" fill="#533744" stroke="#482f37" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M87 99 Q94 93 100 98 M116 98 Q122 92 128 96" fill="none" stroke="#482f37" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M106 115 Q109 119 115 116" fill="none" stroke="#784352" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M86 105 L93 102 L95 104 L90 109 Z M125 104 L132 102 L133 104 L129 108 Z" fill="#df9b83"/>
+  </g>
+  <g id="pose-idle-trim">
+    <path d="M96 127 Q112 138 133 127 L134 135 Q116 148 99 137 Z" fill="#4b6c61" stroke="#482f37" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M103 134 Q116 141 129 133" fill="none" stroke="#9db1a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M117 137 L122 143 L117 151 L111 145 Z" fill="#ddb773" stroke="#482f37" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M115 145 L118 146" fill="none" stroke="#f4dfb7" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M110 86 L114 91 L111 95 L106 91 Z" fill="#b85b58"/>
+  </g>
+</g>
+<g id="pose-p1-body" transform="translate(256 0)">
+  <g id="pose-p1-body-tail-bloom">
+    <path d="M151 174 C164 137 143 52 165 21 C167 45 188 50 186 78 C187 115 172 150 175 176 Z" fill="#98495a" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M165 24 C168 44 181 51 184 63 L176 62 L176 70 L168 61 L160 64 Q156 45 165 24 Z" fill="#f3dcb3"/>
+    <path d="M167 70 C172 93 168 119 163 134" fill="none" stroke="#df9b83" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M151 175 C183 146 167 61 211 31 Q206 51 215 70 C227 105 192 147 174 180 Z" fill="#bd6355" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M210 36 Q208 51 215 68 L207 65 L208 73 L199 65 L191 69 Q199 46 210 36 Z" fill="#f3dcb3"/>
+    <path d="M200 76 Q196 112 179 135" fill="none" stroke="#eeb482" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M157 177 C187 149 195 87 239 70 Q230 85 232 106 C227 141 200 169 172 185 Z" fill="#cb764e" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M236 75 Q230 91 232 105 L223 102 L223 114 L214 110 L206 117 Q216 90 236 75 Z" fill="#f3dcb3"/>
+    <path d="M215 121 Q196 150 179 161" fill="none" stroke="#eeb482" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M155 180 C183 171 216 116 241 122 Q233 138 235 151 C230 174 199 192 168 191 Z" fill="#ad5746" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M239 124 Q232 139 234 150 L226 149 L226 160 L217 154 L210 163 Q224 133 239 124 Z" fill="#efc6a2"/>
+    <path d="M152 178 Q184 189 207 170 Q226 156 242 164 Q235 175 217 186 Q196 205 160 197 Z" fill="#784352" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M239 166 Q228 183 207 190 L213 179 L204 179 Q224 161 239 166 Z" fill="#cf9a84"/>
+    <path d="M175 192 Q193 191 205 183" fill="none" stroke="#df9b83" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="pose-p1-body-stance">
+    <path d="M134 144 Q152 138 166 152 Q178 165 172 182 L166 203 Q172 212 163 216 L146 216 Q140 214 141 208 L148 192 L137 180 Z" fill="#ad5746" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M154 153 Q172 157 169 181 L162 192 L154 189 Q167 171 154 161 Z" fill="#784352"/>
+    <path d="M115 111 Q128 111 142 129 Q151 140 151 151 Q159 167 151 187 Q145 202 128 204 Q101 200 98 182 Q95 162 102 147 Z" fill="#cb764e" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M122 121 Q136 127 145 140 Q154 159 151 174 Q144 190 134 197 L125 200 Q142 185 137 168 Q134 152 122 143 Z" fill="#ad5746"/>
+    <path d="M111 120 Q115 122 123 133 Q128 142 128 153 Q132 175 121 185 Q113 193 106 181 Q98 170 104 151 Z" fill="#f3dcb3"/>
+    <path d="M107 153 Q108 172 113 179 Q118 185 122 181 L120 187 Q111 192 106 183 Q101 173 103 162 Z" fill="#cf9a84"/>
+    <path d="M128 168 Q141 163 146 177 L145 195 L149 207 Q152 214 145 216 L126 216 Q120 214 124 209 L131 197 L125 183 Z" fill="#cb764e" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M145 196 L149 207 Q152 214 145 216 L126 216 Q120 214 124 209 L131 198 L136 202 L142 196 Z" fill="#533744" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M128 212 L131 212 M137 212 L141 212" fill="none" stroke="#cf9a84" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M107 143 Q108 134 105 131 L96 128 Q91 122 96 118 Q100 114 108 117 L116 126 Q121 132 119 145 L115 160 Q111 167 104 161 Z" fill="#e39361" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M97 117 Q101 115 108 117 L114 124 Q114 131 107 134 L99 130 L94 126 Q92 121 97 117 Z" fill="#634251" stroke="#482f37" stroke-width="2.85" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M98 121 L102 121 M101 127 L105 127" fill="none" stroke="#cf9a84" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M151 163 Q157 168 156 174 M157 207 L162 206" fill="none" stroke="#eeb482" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="pose-p1-body-head-and-ears">
+    <path d="M88 93 Q78 85 67 52 Q64 46 68 43 Q88 48 102 61 L113 61 Q123 43 140 37 Q148 35 146 43 Q147 69 134 88 Q126 105 108 108 Q97 105 88 93 Z" fill="#cb764e" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M71 50 Q82 54 94 64 L85 74 Q78 70 71 50 Z" fill="#784352" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M141 43 Q140 60 130 72 L121 64 Q128 52 141 43 Z" fill="#784352" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M76 57 L88 65 L85 69 Z M136 49 Q131 53 125 63 L130 66 Z" fill="#df9b83"/>
+    <path d="M89 74 Q94 65 107 64 Q116 65 126 69 L137 75 Q144 83 138 93 L139 102 L131 99 Q125 109 110 113 Q99 111 92 104 L84 105 L88 98 L84 93 Z" fill="#e39361" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M89 89 L99 89 Q103 94 108 94 Q120 92 125 84 L136 88 Q137 97 129 102 Q122 108 110 111 L103 107 Q94 105 91 98 Z" fill="#f3dcb3"/>
+    <path d="M119 68 Q129 71 134 80 L130 85 Q125 75 119 74 Z" fill="#eeb482"/>
+    <path d="M103 94 Q108 92 113 95 Q110 101 106 101 Q102 99 103 94 Z" fill="#533744" stroke="#482f37" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M91 86 Q96 82 102 88 M116 87 Q122 80 128 82" fill="none" stroke="#482f37" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M107 102 Q112 106 117 102" fill="none" stroke="#784352" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M92 93 L98 91 L99 94 L95 98 Z M125 92 L132 89 L133 91 L129 95 Z" fill="#df9b83"/>
+  </g>
+  <g id="pose-p1-body-trim">
+    <path d="M98 111 Q109 121 132 109 L134 117 Q117 131 103 122 Z" fill="#4b6c61" stroke="#482f37" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M106 119 Q118 124 129 115" fill="none" stroke="#9db1a0" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M120 121 L126 126 L123 135 L117 129 Z" fill="#ddb773" stroke="#482f37" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M121 128 L124 128" fill="none" stroke="#f4dfb7" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M108 69 L113 75 L110 79 L105 75 Z" fill="#b85b58"/>
+  </g>
+</g>
+<g id="pose-settle-study" transform="translate(0 256)">
+  <g id="pose-settle-study-tail-bloom">
+    <path d="M151 184 C168 159 166 87 187 58 Q184 75 196 91 C199 125 176 162 177 185 Z" fill="#98495a" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M186 62 Q183 80 194 93 L188 90 L188 100 L181 94 L177 99 Q177 80 186 62 Z" fill="#f3dcb3"/>
+    <path d="M183 110 Q180 138 171 151" fill="none" stroke="#df9b83" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M155 185 C184 151 178 100 215 77 Q210 95 221 103 C225 135 189 170 176 189 Z" fill="#bd6355" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M214 81 Q212 98 220 107 L211 106 L209 116 L202 108 L195 113 Q201 93 214 81 Z" fill="#f3dcb3"/>
+    <path d="M205 122 Q195 148 182 158" fill="none" stroke="#eeb482" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M155 186 C192 164 198 128 239 112 Q227 131 232 144 C228 167 202 187 173 194 Z" fill="#cb764e" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M237 115 Q226 134 231 142 L222 139 L221 151 L214 147 L207 151 Q220 127 237 115 Z" fill="#f3dcb3"/>
+    <path d="M213 156 C198 173 184 179 175 181" fill="none" stroke="#eeb482" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M155 187 Q175 185 198 171 Q229 153 240 155 Q235 164 234 173 Q221 195 193 199 L167 200 Z" fill="#ad5746" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M237 157 Q233 164 232 174 L225 172 L224 182 L217 179 L208 184 Q221 163 237 157 Z" fill="#efc6a2"/>
+    <path d="M154 192 C186 198 219 179 241 184 Q224 207 192 207 Q170 209 155 201 Z" fill="#784352" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M239 186 Q223 201 210 203 L215 196 L204 197 Q227 186 239 186 Z" fill="#cf9a84"/>
+    <path d="M176 201 Q190 201 206 196" fill="none" stroke="#df9b83" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="pose-settle-study-stance">
+    <path d="M131 163 Q153 154 167 168 Q180 181 172 194 L167 205 Q169 211 163 216 L143 216 Q137 215 140 207 L142 194 L134 183 Z" fill="#ad5746" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M152 168 Q166 169 172 183 Q169 194 163 198 L153 194 Q163 181 152 175 Z" fill="#784352"/>
+    <path d="M100 139 Q113 132 133 142 Q154 154 154 173 Q155 187 143 198 Q126 206 106 201 Q88 196 87 182 Q87 163 95 151 Z" fill="#cb764e" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M124 144 Q144 153 150 166 Q155 183 139 195 Q128 201 117 199 Q135 191 134 171 Q131 161 121 156 Z" fill="#ad5746"/>
+    <path d="M92 158 Q97 151 105 151 Q117 156 122 166 Q126 179 118 189 Q110 197 98 190 Q89 180 92 158 Z" fill="#f3dcb3"/>
+    <path d="M92 174 Q98 185 106 185 Q114 185 118 181 Q110 198 100 190 Q94 185 92 174 Z" fill="#cf9a84"/>
+    <path d="M100 179 Q110 174 114 184 L113 198 Q116 207 111 213 Q107 217 99 216 L80 216 Q74 214 79 207 L90 197 L91 187 Z" fill="#e39361" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M113 198 Q116 207 111 213 Q107 217 99 216 L80 216 Q74 214 79 207 L89 199 L97 202 L105 198 Z" fill="#533744" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M130 177 Q142 176 146 185 L145 197 L150 206 Q153 213 146 216 L125 216 Q121 214 123 210 L130 199 L126 188 Z" fill="#ad5746" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M146 199 L150 206 Q153 213 146 216 L125 216 Q121 214 123 210 L130 200 L137 203 L142 199 Z" fill="#634251" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M84 211 L88 211 M94 211 L98 211 M128 212 L132 212 M137 211 L141 211" fill="none" stroke="#cf9a84" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M152 185 Q158 188 157 193 M157 209 L161 208" fill="none" stroke="#eeb482" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="pose-settle-study-head-and-ears">
+    <path d="M76 132 Q65 120 57 94 Q55 86 60 88 Q78 89 92 103 Q99 101 107 105 Q120 89 141 84 Q147 82 145 91 Q141 113 126 132 Q114 150 96 152 Q84 148 76 132 Z" fill="#cb764e" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M61 94 Q76 98 86 106 L77 115 Q68 108 61 94 Z" fill="#784352" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M140 91 Q134 106 125 117 L115 108 Q124 96 140 91 Z" fill="#784352" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M67 99 Q77 104 82 108 L77 111 Z M134 97 L120 108 L125 112 Z" fill="#df9b83"/>
+    <path d="M73 121 Q78 110 90 107 Q104 106 114 111 L125 114 Q135 124 131 135 L138 140 L126 141 Q116 153 99 155 L87 152 Q80 147 77 142 L69 143 L73 137 Q69 128 73 121 Z" fill="#e39361" stroke="#482f37" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M75 128 Q83 126 90 132 Q97 136 102 135 Q113 134 122 128 L130 131 Q126 144 117 149 Q107 153 97 154 Q84 150 79 142 Z" fill="#f3dcb3"/>
+    <path d="M105 110 Q119 111 124 120 L123 125 Q115 117 105 115 Z" fill="#eeb482"/>
+    <path d="M94 135 Q100 133 104 136 Q102 142 98 142 Q94 141 94 135 Z" fill="#533744" stroke="#482f37" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M78 126 Q85 131 91 126 M108 127 Q114 129 121 123" fill="none" stroke="#482f37" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M98 144 Q104 147 108 142" fill="none" stroke="#784352" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M79 134 L85 131 L88 134 L82 137 Z M114 136 L122 132 L124 134 L118 138 Z" fill="#df9b83"/>
+  </g>
+  <g id="pose-settle-study-trim">
+    <path d="M91 151 Q108 159 127 146 L129 154 Q115 168 94 160 Z" fill="#4b6c61" stroke="#482f37" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M97 157 Q113 164 125 152" fill="none" stroke="#9db1a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M110 159 L115 164 L111 172 L106 166 Z" fill="#ddb773" stroke="#482f37" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M109 165 L112 166" fill="none" stroke="#f4dfb7" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M95 111 L101 116 L98 121 L93 116 Z" fill="#b85b58"/>
+  </g>
+</g>
+<g id="pose-p1-fan" transform="translate(256 256)">
+  <g id="pose-p1-fan-paper-leaf">
+    <path d="M72 104 C52 104 35 94 23 81 Q13 69 13 56 L22 48 L29 51 L31 43 L40 37 L45 42 L49 33 L59 32 L63 41 L67 37 L74 42 L72 51 L78 49 L83 56 Q80 78 76 91 Q76 98 72 104 Z" fill="#f4dfb7" stroke="#482f37" stroke-width="3.35" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M17 60 L23 53 L29 56 Q44 82 69 100 Q42 96 25 79 Q20 72 17 60 Z" fill="#df9b83"/>
+    <path d="M33 47 L40 42 L46 47 Q52 77 69 100 Q48 85 36 65 Z" fill="#efc6a2"/>
+    <path d="M51 37 L58 36 L63 46 Q62 73 71 101 Q56 79 53 55 Z" fill="#df9b83"/>
+    <path d="M67 42 L70 45 L69 55 Q70 76 72 99 Q64 65 67 42 Z" fill="#efc6a2"/>
+    <path d="M78 54 L80 57 Q78 79 73 98 Q73 76 75 57 Z" fill="#df9b83"/>
+    <path d="M18 62 Q40 92 68 99 M52 39 Q57 71 68 96" fill="none" stroke="#ddb773" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M24 57 Q33 73 46 83 M69 48 Q68 61 70 71" fill="none" stroke="#f4dfb7" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="pose-p1-fan-ribs-and-handle">
+    <path d="M68 102 L72 96 L107 122 Q109 126 105 129 Q102 129 99 126 Z" fill="#4b6c61" stroke="#482f37" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M70 101 Q47 85 31 56 M71 102 Q57 79 46 48 M71 101 Q65 74 63 47 M72 101 Q75 82 75 58" fill="none" stroke="#b85b58" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M72 102 L103 123" fill="none" stroke="#ddb773" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="71" cy="101" rx="3.2" ry="3.1" fill="#b85b58"/>
+    <ellipse cx="71" cy="100.5" rx="1.25" ry="1.2" fill="#f4dfb7"/>
+    <path d="M101 124 L106 125" fill="none" stroke="#9db1a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</g>
+</svg>
