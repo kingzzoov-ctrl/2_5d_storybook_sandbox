@@ -41,7 +41,7 @@
  * 零外部依赖:只用 `node:*` 内建模块。
  */
 
-import { test, ok, eq, near, includes, inRange, report } from '../shared/testing/harness.ts';
+import { test, ok as harnessOk, eq, near, includes, inRange, report } from '../shared/testing/harness.ts';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, relative } from 'node:path';
@@ -78,6 +78,10 @@ import { ITEM_LIST, ITEM_TABLES } from '../shared/constants/items.ts';
 import { MOB_LIST } from '../shared/constants/mobs.ts';
 import { BOSS_LIST, PARTY_MODES, ROOM_RECIPES } from '../shared/constants/bosses.ts';
 import { ItemCategory } from '../shared/types/entities.ts';
+
+function ok(cond: unknown, msg?: string): asserts cond {
+  harnessOk(cond, msg);
+}
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
@@ -573,7 +577,7 @@ test('A36 类别检查用冻结层 ItemCategory 作权威清单(非自建集合)
    *   1. 当前内容的所有类别都必须落在 ItemCategory 内(正向);
    *   2. 冻结层有但内容未使用的类别应出现在 notes 里(反向 —— 这是「检查真的
    *      在拿两份清单比对」的证据;若改回自建集合,notes 必为空)。 */
-  const known = new Set<string>(Object.values(ItemCategory));
+  const known = new Set<ItemCategory>(Object.values(ItemCategory));
   eq(known.size, 12, '冻结层 ItemCategory 应有 12 项');
 
   const usedCats = new Set(ITEM_LIST.map((i) => i.category));
