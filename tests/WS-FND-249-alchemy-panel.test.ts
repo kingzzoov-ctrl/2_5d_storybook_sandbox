@@ -12,7 +12,7 @@
  * 守的是「玩家屏幕上多了什么」:
  *   1 选材:点选累加、同 id 重复 = 多件、超过 4 件 / 超过持有数被拒、入参不被改
  *   2 请求:新形态 / collect / 旧形态,参数不对在入口就拒(不发注定被拒的报文)
- *   3 回执一行话:固定配方 / 已知配方 / 新发现(+名称 + 是否首发现)/ 炼制中 / 空炉 / 失败原因
+ *   3 回执一行话:固定配方 / 已知配方 / 异步交付(+名称、不猜首创)/ 炼制中 / 空炉 / 失败原因
  *   4 轮询:收到 brewing 后每 1500ms 发 collect、至多 80 次、done / idle / 任何 reject 即停、取消即停
  *   5 端到端:假 socket + 脚本回执驱动 §2 的每种 effect 与两种 reject
  *
@@ -234,7 +234,7 @@ test('FND249-4 假 socket:ActionEntry 把新形态 / collect 发出去;参数不
   eq(c.code, 'NOT_CONNECTED', 'code 是 NOT_CONNECTED(轮询据此停)');
 });
 
-test('FND249-5 回执一行话:固定配方 / 已知配方 / 新发现 + 名称 + 是否首发现 / 炼制中 / 空炉 / 失败原因', () => {
+test('FND249-5 回执一行话:固定配方 / 已知配方 / 已交付名称 + 不猜首创 / 炼制中 / 空炉 / 失败原因', () => {
   const tpl = alchemyReceiptLine(synthDone('template', '小回血丹', { count: 3 }));
   ok(tpl !== null && tpl.includes('固定配方') && tpl.includes('小回血丹') && tpl.includes('×3'), `固定配方:带名称与件数,实得 ${String(tpl)}`);
   ok(tpl !== null && !tpl.includes('已知配方') && !tpl.includes('新发现'), '固定配方的话里不混别的路线名');
@@ -254,29 +254,39 @@ test('FND249-5 回执一行话:固定配方 / 已知配方 / 新发现 + 名称 
   const idle = alchemyReceiptLine(collectR('idle'));
   ok(idle !== null && idle.includes('炉子是空的'), `取回回 idle ⇒ 炉子是空的,实得 ${String(idle)}`);
 
-  const first = alchemyReceiptLine(collectR('done', [found()]));
-  ok(first !== null && first.includes('新发现') && first.includes('月光糖浆') && first.includes('首发现'), `首发现:新发现 + 名称 + 首发现,实得 ${String(first)}`);
-  const second = alchemyReceiptLine(collectR('done', [found({ firstDiscovery: false })]));
-  ok(second !== null && second.includes('月光糖浆'), '非首发现:仍带名称');
-  ok(second !== null && !second.includes('首发现') && !second.includes('新发现'), '★ 非首发现:不能说「首发现 / 新发现」(那是别人的冠名)');
-
-  const failed = alchemyReceiptLine(collectR('done', [found({ ok: false, itemId: null, itemName: '', message: '炉子炸了,材料没动' })]));
-  ok(failed !== null && failed.includes('炉子炸了,材料没动'), '失败结果:显示服务端给的原因');
-  ok(failed !== null && !failed.includes('新发现') && !failed.includes('首发现'), '★ 失败结果:不能冒充新发现');
-
-  const two = alchemyReceiptLine(collectR('done', [found(), found({ jobId: 'j2', itemName: '雾灯笼', itemId: 778 })]));
-  ok(two !== null && two.includes('月光糖浆') && two.includes('雾灯笼'), '邮箱里有两条结果 ⇒ 两条都读得到');
-
-  ok(clean(alchemyReceiptLine(collectR('done', [{ ok: true, route: 'discovered', firstDiscovery: true }]))), '结果缺字段 ⇒ 不漏出 undefined');
-  ok(clean(alchemyReceiptLine(collectR('done', [{ ok: true, route: 'discovered', itemName: 5, firstDiscovery: 'yes', message: {} }]))), '结果字段类型不对 ⇒ 不漏出占位');
-  const noOkFlag = alchemyReceiptLine(collectR('done', [{ jobId: 'j9', route: 'discovered', itemId: 9, itemName: '雾灯笼', firstDiscovery: true, message: '' }]));
-  ok(noOkFlag !== null && noOkFlag.includes('没炼成') && !noOkFlag.includes('新发现'), `★ 结果没带 ok ⇒ 当没炼成,不冒充新发现,实得 ${String(noOkFlag)}`);
-  const okNotBool = alchemyReceiptLine(collectR('done', [{ ok: 'yes', jobId: 'j9', route: 'discovered', itemId: 9, itemName: '雾灯笼', firstDiscovery: true, message: '' }]));
-  ok(okNotBool !== null && okNotBool.includes('没炼成') && !okNotBool.includes('新发现'), `★ ok 不是布尔 true ⇒ 当没炼成,实得 ${String(okNotBool)}`);
+  const paid = '炼成 月光糖浆';
+  const misleading = '你是首发现者！模型配方已记下，退款已到账';
+  eq(alchemyReceiptLine(collectR('done', [found({ message: misleading })])), paid,
+    '旧 firstDiscovery=true 与自由文案都不是首创事实');
+  eq(alchemyReceiptLine(collectR('done', [found({ firstDiscovery: false })])), paid);
+  const { firstDiscovery: _hint, ...withoutHint } = found();
+  eq(alchemyReceiptLine(collectR('done', [withoutHint])), paid, '旧提示缺失仍可显示确切交付');
   for (const flag of [undefined, null, 'yes', 1, 0, 'false']) {
-    const l = alchemyReceiptLine(collectR('done', [{ ok: true, jobId: 'j9', route: 'discovered', itemId: 9, itemName: '雾灯笼', firstDiscovery: flag, message: '' }]));
-    ok(l !== null && l.includes('雾灯笼') && !l.includes('新发现') && !l.includes('首发现'), `★ firstDiscovery=${String(flag)}(不是布尔 true)⇒ 不冒领首发现,实得 ${String(l)}`);
+    eq(alchemyReceiptLine(collectR('done', [found({ firstDiscovery: flag })])), paid, '不把旧提示的值解释成来源');
   }
+
+  const failed = (message: string) => alchemyReceiptLine(collectR('done', [found({ ok: false, itemId: null, message })]));
+  eq(failed('炼制超时,炉灵没能在时限内给出结果'), '没炼成:炼制超时，稍后可再投炉');
+  eq(failed('材料不够了(木材缺 1 件),这一炉没有发货;「月光糖浆」的配方已记下,备齐材料再投一次即得'),
+    '没炼成:材料不足，备齐材料后可再投炉', '保留操作方向，不保证新配方已持久化');
+  eq(failed('炼成了「月光糖浆」,但产物没能入包(ITEM_OVERFLOW),材料没动;腾出位置再投一次即得'),
+    '没炼成:背包空间不足，腾出位置后可再投炉', '没入包不说炼成');
+  eq(failed(misleading), '没炼成:炉子没有给出可取的结果', '未知原因不复述旧文案冒充证据');
+
+  eq(alchemyReceiptLine(collectR('done', [found(), found({ jobId: 'j2', itemName: '雾灯笼', itemId: 778 })])),
+    `${paid};炼成 雾灯笼`, '邮箱两条确切结果逐条显示');
+  eq(alchemyReceiptLine(collectR('done')), '这一炉没有可取的结果');
+
+  const malformed = '未能确认这次炼制的结果';
+  for (const row of [
+    { ok: true, route: 'discovered', firstDiscovery: true },
+    found({ ok: undefined }), found({ ok: 'yes' }), found({ jobId: ' ' }),
+    found({ route: 'known' }), found({ itemId: 0 }), found({ itemId: -5 }), found({ itemId: 7.1 }),
+    found({ itemId: 9_007_199_254_740_992 }), found({ itemId: '777' }), found({ itemName: '' }), found({ itemName: 5 }),
+    found({ ok: false, itemId: 777, message: misleading }),
+  ]) eq(alchemyReceiptLine(collectR('done', [row])), malformed, '不完整/冲突票据不等于成功或失败');
+  eq(alchemyReceiptLine(okR({ phase: 'done', results: [null, found()] })), `${malformed};${paid}`,
+    '坏的邮箱条目不能隐藏另一条真实交付');
   for (const effect of [
     { phase: 'brewing', route: 'discovering', jobId: 'j1', itemName: null },
     { phase: 'idle', results: [] },
@@ -383,7 +393,7 @@ test('FND249-7 轮询调度:brewing 后每 1500ms 一次 collect、done / idle /
   eq(a.clock.pending, 0, 'done ⇒ 没有残留定时器');
   a.clock.advance(60000);
   eq(a.collects(), 2, '★ done 之后一分钟也不再发');
-  ok(a.lines.some((l) => l.includes('炼制中')) && a.lines.some((l) => l.includes('新发现') && l.includes('月光糖浆')), '玩家依次读到「炼制中」「新发现…」');
+  ok(a.lines.some((l) => l.includes('炼制中')) && a.lines.includes('炼成 月光糖浆'), '玩家依次读到「炼制中」和交付名称');
   ok(a.lines.every(clean), '所有行都不漏占位');
 
   /* 80 次封顶:回执永远是 brewing */
@@ -469,7 +479,7 @@ test('FND249-7 轮询调度:brewing 后每 1500ms 一次 collect、done / idle /
 });
 
 test('FND249-8 端到端(假 socket + 脚本回执):§2 的每种 effect 与两种 reject 都走通', () => {
-  /* 新发现:brewing → brewing → done/discovered(首发现) */
+  /* 异步交付:brewing → brewing → done/discovered */
   const a = rig();
   a.entry.useAlchemyFurnace({ itemIds: [101, 102] });
   eq(a.sent[0], { action: ACTION, itemIds: [101, 102] }, '先发的是合成');
@@ -480,7 +490,7 @@ test('FND249-8 端到端(假 socket + 脚本回执):§2 的每种 effect 与两�
   a.brew.onResult(collectR('done', [found()]));
   eq(a.sent.map((s) => (s.collect === true ? 'collect' : 'synth')), ['synth', 'collect', 'collect'], '线上顺序:合成 → collect → collect');
   const lastLine = a.lines[a.lines.length - 1] ?? '';
-  ok(lastLine.includes('新发现') && lastLine.includes('月光糖浆') && lastLine.includes('首发现'), `最后一行:新发现 + 名称 + 首发现,实得 ${lastLine}`);
+  eq(lastLine, '炼成 月光糖浆', '假 socket 收到旧缓存提示时，最后一行仍只证实交付');
   eq(a.brew.active, false, '收尾后不再炼制中');
 
   /* 已知:同步 done/known,不轮询 */
@@ -967,10 +977,10 @@ test('FND249-16 DOM 壳:brewing 后 1500ms 轮询并读到结果 / 炉子在炼�
     r.clock.advance(1);
     eq(r.calls.collect, 2, '再 1500ms:发第 2 次取回');
 
-    r.panel.onResult(collectR('done', [found()]));
+    r.panel.onResult(collectR('done', [found({ itemName: '<i>月光糖浆</i>', message: '你是首发现者' })]));
     eq(r.entry().ownText, '炼', 'done ⇒ 入口钮恢复「炼」');
     const line = r.status().textContent;
-    ok(line.includes('新发现') && line.includes('月光糖浆') && line.includes('首发现'), `面板状态行读到新发现 + 名称 + 首发现,实得 ${line}`);
+    eq(line, '炼成 <i>月光糖浆</i>', '面板按纯文本显示物品名，不渲染标记或引用旧首创字段');
     ok((r.calls.say[r.calls.say.length - 1] ?? '') === line, 'lastAction 收到的就是同一行');
     eq(r.notice().style.display, 'none', '★ 面板展开时收到 done ⇒ 飘字条不显示(上半:展开时不浮)');
 

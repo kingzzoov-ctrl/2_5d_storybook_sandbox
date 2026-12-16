@@ -147,22 +147,41 @@ function synthLine(e: Readonly<Record<string, unknown>>): string {
   return `固定配方:炼成 ${name}${count}${tail}`;
 }
 
-function resultLine(r: Readonly<Record<string, unknown>>): string {
-  if (r.ok !== true) return `没炼成:${textOr(r.message, '炉子出了点岔子,材料没动')}`;
-  const name = textOr(r.itemName, '一件新东西');
-  /* 只有服务端明说 firstDiscovery === true 才说「新发现」:非首发现的冠名是别人的,不能冒领。 */
-  return r.firstDiscovery === true ? `新发现:${name}(你是首发现者)` : `炼成 ${name}`;
+const UNCONFIRMED_RESULT = '未能确认这次炼制的结果';
+
+/** 明确失败时保留可操作的提示；旧 message 里的入库、首创或退款说法不是新的凭证。 */
+function failedResultLine(message: unknown): string {
+  const detail = textOr(message, '');
+  if (detail === '炼制超时,炉灵没能在时限内给出结果') return '没炼成:炼制超时，稍后可再投炉';
+  if (detail.startsWith('材料不够了(') && detail.includes('),这一炉没有发货;')) {
+    return '没炼成:材料不足，备齐材料后可再投炉';
+  }
+  if (detail.startsWith('炼成了「') && detail.includes('」,但产物没能入包(')
+    && detail.endsWith('),材料没动;腾出位置再投一次即得')) {
+    return detail.endsWith('(ITEM_OVERFLOW),材料没动;腾出位置再投一次即得')
+      ? '没炼成:背包空间不足，腾出位置后可再投炉'
+      : '没炼成:产物未能入包，请检查背包后重试';
+  }
+  return '没炼成:炉子没有给出可取的结果';
+}
+
+function resultLine(r: unknown): string {
+  if (!isRecord(r) || r.route !== 'discovered' || textOr(r.jobId, '') === '') return UNCONFIRMED_RESULT;
+  if (r.ok === false && r.itemId === null) return failedResultLine(r.message);
+  const name = textOr(r.itemName, '');
+  if (r.ok !== true || !isPosInt(r.itemId) || !Number.isSafeInteger(r.itemId) || name === '') return UNCONFIRMED_RESULT;
+  // 已交付的这一件可以显示。旧 firstDiscovery 只是缓存未命中，不是正式的首发现凭证。
+  return `炼成 ${name}`;
 }
 
 function resultsLine(results: readonly unknown[]): string {
-  const parts = results.filter(isRecord).map(resultLine);
-  return parts.length === 0 ? '这一炉没有可取的结果' : parts.join(';');
+  return results.length === 0 ? '这一炉没有可取的结果' : Array.from(results, resultLine).join(';');
 }
 
 /** 回执转一行话(纯);不是炼金回执 / 失败回执 / 看不懂 ⇒ `null`(失败交给通用回执文案,不造第二份)。 */
 export function alchemyReceiptLine(receipt: AlchemyReceiptLike): string | null {
   const e = receipt.effect;
-  if (!receipt.ok || !isRecord(e)) return null;
+  if (receipt.ok !== true || !isRecord(e)) return null;
   switch (e.phase) {
     case 'brewing':
       return '炼制中…出炉后会自动取回,也可以点「取回」看看';
