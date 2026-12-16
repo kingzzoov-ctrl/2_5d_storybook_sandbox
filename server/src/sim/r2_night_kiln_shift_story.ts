@@ -7,6 +7,9 @@ import {
   buildNightKilnShiftStoryScene, KILN_SHIFT_CRATE, KILN_SHIFT_CRATES, KILN_SHIFT_RELAY,
   KILN_SHIFT_STORY_KEY, KILN_SHIFT_STORY_MAP, KILN_SHIFT_TEXT,
 } from '../world/chapters/night_kiln_shift_story_scene.ts';
+import {
+  buildKilnArchiveWalkScene, KILN_ARCHIVE_EXIT, KILN_ARCHIVE_K9_MAP,
+} from '../world/chapters/kiln_archive_case_scene.ts';
 import { losBlocked } from '../world/vision.ts';
 import { WorldSim } from './world_sim.ts';
 
@@ -20,6 +23,10 @@ export interface NightKilnShiftStoryOptions {
   readonly authorizedActors: readonly string[];
   /** Installed invitation pairing. The named actors must still choose to work together on site. */
   readonly invitedPair: readonly [string, string] | null;
+}
+export interface NightKilnK9Options extends Omit<NightKilnShiftStoryOptions, 'mode' | 'mapVersion'> {
+  readonly mode: 'in-process-night-kiln-k9@1';
+  readonly mapVersion: typeof KILN_ARCHIVE_K9_MAP;
 }
 const seatTag: unique symbol = Symbol('night-kiln shift story seat');
 const proofTag: unique symbol = Symbol('night-kiln shift story record');
@@ -49,9 +56,19 @@ const onPad = (p: Position | null, [x,y]: KilnCell) => p !== null && p.z === 0 &
  * stay with each actor here, not across processes. No live NPC, weather,
  * power, rail service, reward, or public story transition. */
 export function createNightKilnShiftStory(o: NightKilnShiftStoryOptions) {
+  return installNightKiln(o, false).story;
+}
+
+/** The only opt-in that lays a K9 footpath. Its installer may verify a
+ * body's departure; it cannot assign record/prop custody or trust coordinates. */
+export function createNightKilnK9Story(o: NightKilnK9Options) {
+  return Object.freeze(installNightKiln(o, true));
+}
+
+function installNightKiln<O extends NightKilnShiftStoryOptions | NightKilnK9Options>(o: O, k9: boolean) {
   if (!o || typeof o !== 'object' || Reflect.ownKeys(o).length !== FIELDS.length || FIELDS.some(k => !Object.hasOwn(o,k)) ||
-      o.mode !== 'in-process-night-kiln-shift-story' || o.backend !== 'memory' ||
-      o.contentKey !== NIGHT_KILN_CONTENT || o.mapVersion !== KILN_SHIFT_STORY_MAP || !id(o.worldSaveId) || !id(o.saveEpoch) ||
+      o.mode !== (k9 ? 'in-process-night-kiln-k9@1' : 'in-process-night-kiln-shift-story') || o.backend !== 'memory' ||
+      o.contentKey !== NIGHT_KILN_CONTENT || o.mapVersion !== (k9 ? KILN_ARCHIVE_K9_MAP : KILN_SHIFT_STORY_MAP) || !id(o.worldSaveId) || !id(o.saveEpoch) ||
       !Array.isArray(o.authorizedActors) || o.authorizedActors.length < 1 || o.authorizedActors.length > 3 ||
       !Array.from(o.authorizedActors).every(id) || new Set(o.authorizedActors).size !== o.authorizedActors.length) {
     throw new Error('Explicit isolated Night Kiln story required');
@@ -61,9 +78,9 @@ export function createNightKilnShiftStory(o: NightKilnShiftStoryOptions) {
   if (pair !== null && (pair.length !== 2 || pair[0] === pair[1] || !pair.every(a => actors.includes(a)))) {
     throw new Error('Wrong local Night Kiln invitation');
   }
-  const scope = Object.freeze({ contentKey: o.contentKey, mapVersion: o.mapVersion,
+  const scope = Object.freeze({ contentKey: o.contentKey, mapVersion: o.mapVersion as O['mapVersion'],
     worldSaveId: o.worldSaveId, saveEpoch: o.saveEpoch, chapter: NIGHT_KILN_CHAPTER });
-  const map = buildNightKilnShiftStoryScene();
+  const map = k9 ? buildKilnArchiveWalkScene() : buildNightKilnShiftStoryScene();
   const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < map.width && y < map.height;
   const world = new WorldSim({
     sizeCells: map.engineSize, roomId: JSON.stringify([o.mode, scope.worldSaveId, scope.saveEpoch]),
@@ -131,7 +148,7 @@ export function createNightKilnShiftStory(o: NightKilnShiftStoryOptions) {
       m.job === null ? 'pick-up' : !installed(m.job) ? 'safe-shift' : !m.safeReturn ? 'return-to-well' :
       !m.readOther ? 'compare-records' : 'file-own-copy';
   }
-  return Object.freeze({
+  const story = Object.freeze({
     scope, seats,
     view(seat: NightKilnShiftSeat) {
       const m = bySeat.get(seat);
@@ -310,4 +327,13 @@ export function createNightKilnShiftStory(o: NightKilnShiftStoryOptions) {
         : deny('stale-story-record');
     },
   });
+  function verifyK9(seat: NightKilnShiftSeat) {
+    const m = bySeat.get(seat);
+    if (!k9 || !m) return deny('foreign-seat');
+    const exit = KILN_ARCHIVE_EXIT;
+    if (!onPad(position(m), exit.anchor) || !near(m, exit.at, exit.obj)) return deny('out-of-reach');
+    if (carried(m) !== null) return deny('leave-crate-in-kiln');
+    return { status: 'own-dry-k9-footing' as const };
+  }
+  return { story, verifyK9 };
 }
