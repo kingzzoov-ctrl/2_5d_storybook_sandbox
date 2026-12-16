@@ -1,5 +1,6 @@
 import { createDawnTownPreview, type DawnTownBookmark, type DawnTownShift } from './r2_dawn_town_preview.ts';
-import { createR2CreekBayCourierPreview } from './r2_creek_bay_preview.ts';
+import { createR2CreekBayCourierPreview, type R2CreekBayPreviewSeat, type R2CreekBayValveTrial } from './r2_creek_bay_preview.ts';
+import { startR2CreekStoryJournal } from './r2_creek_bay_story_journal.ts';
 import type { R2CreekBayCourierBacking, R2CreekBayCourierTrip } from './r2_creek_bay_courier.ts';
 import { DAWN_TOWN_CONTENT, DAWN_TOWN_NODES, DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
@@ -34,14 +35,45 @@ function onPad(p: Body | null, x: number, y: number) {
   return p !== null && p.z === 0 && Math.abs(p.x - x - 0.5) <= 0.25 && Math.abs(p.y - y - 0.5) <= 0.25;
 }
 
+type CreekBase = Pick<ReturnType<typeof createR2CreekBayCourierPreview>, 'scope' | 'seats' | 'view' | 'move'>;
+type Guard = <T>(run: () => T) => T | ReturnType<typeof deny<'stale-visit' | 'passage-pending'>>;
+type ScopeForCreek = Omit<Parameters<typeof createR2CreekBayCourierPreview>[0], 'mode'>;
+type Connection = R2CreekBayCourierBacking['connection'];
+type Exit = () => Pending | ReturnType<typeof deny<'stale-visit' | 'bookmark-required' | 'gate-unavailable'>>;
+type InstallAway<A extends object> = (scope:ScopeForCreek) => {
+  creek:CreekBase;
+  bind(actorId:string, seat:R2CreekBayPreviewSeat): (guard:Guard, exit:Exit) => A;
+};
+
 /**
  * Trusted installer only. Two captive, non-ticking rooms; per actor just one
  * current action port. This is NOT transferring a network session or a save.
  * The caller owns a dedicated, already staged #738 :memory: connection.
  */
-export function createDawnCreekPassage(
-  options: DawnCreekPassageOptions, memoryConnection: R2CreekBayCourierBacking['connection'],
-) {
+export function createDawnCreekPassage(options:DawnCreekPassageOptions, memoryConnection:Connection) {
+  return assembleDawnCreek(options, scope => {
+    const creek = createR2CreekBayCourierPreview({ ...scope, mode:'in-process-courier-preview' },
+      { connection:memoryConnection, storage:{ kind:'memory' } });
+    return { creek, bind(_actorId, seat) {
+      let trip:R2CreekBayCourierTrip|null = null;
+      return own => ({
+        acceptCourier: () => own(() => creek.acceptFixedCh01(seat,'courier')),
+        collect: () => own(() => {
+          const r = creek.beginCourierTrip(seat);
+          if (r.status === 'denied') return r;
+          trip = r.trip;
+          return { status:r.status, next:r.next };
+        }),
+        check: () => own(() => trip ? creek.checkCourierTrip(seat,trip) : deny('missing-trip')),
+        receive: () => own(() => trip ? creek.receiveCourierTrip(seat,trip) : deny('missing-trip')),
+        cancelTrip: () => own(() => trip ? creek.cancelCourierTrip(seat,trip) : deny('missing-trip')),
+        receipts: () => own(() => creek.readCourierReceipts(seat)),
+      });
+    } };
+  });
+}
+
+function assembleDawnCreek<A extends object>(options:DawnCreekPassageOptions, install:InstallAway<A>) {
   if (!options || typeof options !== 'object' || Reflect.ownKeys(options).length !== fields.length ||
       fields.some(k => !Object.hasOwn(options, k))) throw new Error('Explicit Dawn/Creek scope required');
   const { mode, backend, contentKey, townVersion, creekVersion, worldSaveId, saveEpoch, authorizedActors, hydraulicOperators } = options;
@@ -54,10 +86,9 @@ export function createDawnCreekPassage(
   const actors: string[] = Array.from(authorizedActors);
   const shared = { backend, contentKey, worldSaveId, saveEpoch, authorizedActors: actors };
   const town = createDawnTownPreview({ ...shared, mode: 'in-process-dawn-town', mapVersion: townVersion });
-  const creek = createR2CreekBayCourierPreview({
-    ...shared, mode: 'in-process-courier-preview', mapVersion: creekVersion,
-    hydraulicOperators: Array.from(hydraulicOperators),
-  }, { connection: memoryConnection, storage: { kind: 'memory' } });
+  const { creek, bind:bindAway } = install({
+    ...shared, mapVersion:creekVersion, hydraulicOperators:Array.from(hydraulicOperators),
+  });
 
   // The outer edge of A's dry apron, not the board itself. R00 joins
   // W0 (the external threshold) to W (the safe interior arrival landmark).
@@ -92,7 +123,7 @@ export function createDawnCreekPassage(
 
     let bookmark: DawnTownBookmark | null = null;
     let shift: DawnTownShift | null = null;
-    let trip: R2CreekBayCourierTrip | null = null;
+    const awayCommands = bindAway(actorId,b);
     let pending: Pending | null = null;
     let revision = 0;
     function gatesReady() {
@@ -167,22 +198,13 @@ export function createDawnCreekPassage(
       });
     }
     function creekVisit(visit: number) {
+      const exit = () => prepare(visit, 'dawn-town');
       return Object.freeze({
         area: 'creek-bay' as const,
         view: () => guard(visit, () => creek.view(b)),
         move: (dx: number, dy: number) => guard(visit, () => creek.move(b, dx, dy)),
-        acceptCourier: () => guard(visit, () => creek.acceptFixedCh01(b, 'courier')),
-        collect: () => guard(visit, () => {
-          const r = creek.beginCourierTrip(b);
-          if (r.status === 'denied') return r;
-          trip = r.trip;
-          return { status: r.status, next: r.next };
-        }),
-        check: () => guard(visit, () => trip ? creek.checkCourierTrip(b, trip) : deny('missing-trip')),
-        receive: () => guard(visit, () => trip ? creek.receiveCourierTrip(b, trip) : deny('missing-trip')),
-        cancelTrip: () => guard(visit, () => trip ? creek.cancelCourierTrip(b, trip) : deny('missing-trip')),
-        receipts: () => guard(visit, () => creek.readCourierReceipts(b)),
-        prepare: () => prepare(visit, 'dawn-town'),
+        prepare: exit,
+        ...awayCommands(run => guard(visit, run), exit),
       });
     }
     let current: ReturnType<typeof townVisit> | ReturnType<typeof creekVisit> = townVisit(revision);
@@ -191,4 +213,143 @@ export function createDawnCreekPassage(
   // Installer roster only. Dispatch exactly one bound current() per member;
   // never forward the roster, connection or either room to a client.
   return Object.freeze(actors.map(bind));
+}
+
+
+export interface DawnCreekJournalPassageOptions {
+  readonly mode:'in-process-dawn-creek-journal-passage@1';
+  readonly passage:DawnCreekPassageOptions;
+  readonly exactDisposablePath:string;
+  readonly waterPublishers:readonly string[];
+}
+type JournalHost = Parameters<Parameters<typeof startR2CreekStoryJournal>[3]>[0];
+type JournalPort = ReturnType<typeof startR2CreekStoryJournal>[number]['port'];
+type StoryResult = ReturnType<JournalPort['accept' | 'pickup' | 'recordWork' | 'witness']>;
+function ownStage(r:StoryResult) {
+  if(r.status==='denied')return r;
+  return Object.freeze({ status:r.status, stage:r.receipt.stage, workMode:r.receipt.workMode });
+}
+
+type HeldWater = { trial:R2CreekBayValveTrial|null };
+function ownWater(host:JournalHost, seat:R2CreekBayPreviewSeat, guard:Guard, held:HeldWater) {
+  function use<T extends {status:string;reason?:string}>(work:(trial:R2CreekBayValveTrial)=>T) {
+    return guard(() => {
+      if(!held.trial)return deny('missing-own-valve-trial');
+      const outcome=work(held.trial);
+      // Only the genuine #752 port can say this held trial no longer
+      // exists. Do not persist a valve rehearsal or clear it on speculation.
+      if(outcome.status==='denied'&&outcome.reason==='STALE_VALVE_TRIAL')held.trial=null;
+      return outcome;
+    });
+  }
+  return Object.freeze({
+    begin() {
+      return guard(() => {
+        const r=host.preview.beginValveTrial(seat,'courier');
+        if(r.status!=='started')return r;
+        held.trial=r.handle;
+        return Object.freeze({status:'started' as const});
+      });
+    },
+    step() {
+      return use(held => {
+        const r=host.preview.stepValveTrial(seat,held);
+        return r.status==='trial' ? Object.freeze({status:r.status}) : r;
+      });
+    },
+    openTail() {
+      return use(held => {
+        const r=host.preview.openValveTail(seat,held);
+        return r.status==='trial' ? Object.freeze({status:r.status}) : r;
+      });
+    },
+    installMinimum() {
+      return use(held => {
+        const standing=host.preview.view(seat);
+        if(standing.status!=='view')return standing;
+        const rev=standing.public.publicRev;
+        const r=host.commissioner.issue(seat,held,rev);
+        if(r.status!=='hydraulic-ready')return r;
+        const water=host.commissioner.commission(seat,r.handoff,rev);
+        if(water.status!=='commissioned' && water.status!=='replayed')return water;
+        return Object.freeze({status:water.status,publicRev:water.currentPublicRev,
+          observedFrames:Object.freeze(r.stableSamples.map(s=>s.frame))});
+      });
+    },
+  });
+}
+
+type OperatorControls=ReturnType<typeof ownWater>;
+type Operator = Readonly<{ actorId:string; port:{
+  readonly [K in keyof OperatorControls]: (...extra:never[]) => ReturnType<OperatorControls[keyof OperatorControls]> |
+    ReturnType<typeof deny<'unexpected-journal-passage-input' | 'operator-not-in-creek'>>;
+} }>;
+const badInput = Object.freeze(deny('unexpected-journal-passage-input'));
+
+/** Actual Dawn visit followed by the very same #752 Creek actor whose work is
+ * recorded by #760/#804. Only the trusted installer callback receives
+ * operator ports. The ordinary return carries seats, not valve authorities.
+ * Volatile water, memory custody and archive do not share one transaction.
+ * Reopening the archive does not recreate a visit, body or water. */
+export function createDawnCreekJournalPassage(o:DawnCreekJournalPassageOptions, memory:Connection, archive:Connection,
+  installOperators:(ops:readonly Operator[])=>void) {
+  const keys=['mode','passage','exactDisposablePath','waterPublishers'];
+  if(!o||typeof o!=='object'||Reflect.ownKeys(o).length!==keys.length||!keys.every(k=>Object.hasOwn(o,k))||
+    o.mode!=='in-process-dawn-creek-journal-passage@1'||!Array.isArray(o.waterPublishers)||typeof installOperators!=='function')
+    throw new Error('Explicit Dawn Creek journal passage required');
+  const publishers=Object.freeze([...o.waterPublishers]);
+  const controls=new Map<string,ReturnType<typeof ownWater>>();
+  const seats=assembleDawnCreek(o.passage, scope => {
+    const capture:{host?:JournalHost}={};
+    const journal=startR2CreekStoryJournal({
+      mode:'in-process-creek-story-journal@1', exactDisposablePath:o.exactDisposablePath,
+      story:{ ...scope, mode:'in-process-courier-story-preview', waterPublishers:publishers },
+    },archive,memory,h=>{capture.host=h;});
+    const host=capture.host;
+    if(!host||host.preview.scope.worldSaveId!==scope.worldSaveId||host.preview.scope.saveEpoch!==scope.saveEpoch||
+      host.preview.scope.contentKey!==scope.contentKey||host.preview.scope.mapVersion!==scope.mapVersion||
+      journal.length!==scope.authorizedActors.length)throw new Error('Unpaired Creek journal and crossing scope');
+    return { creek:host.preview, bind(actorId,seat) {
+      const kept=journal.find(r=>r.actorId===actorId);
+      const bound=host.preview.seats.find(r=>r.seat===seat);
+      if(!kept || bound?.actorId!==actorId)throw new Error('Expected own authored Creek custody and journal seat');
+      const p=kept.port, water:HeldWater={trial:null};
+      return (own,exit) => {
+        if(publishers.includes(actorId))controls.set(actorId,ownWater(host,seat,own,water));
+        const action=<R>(run:()=>R) => (...extra:never[])=>own(()=>extra.length ? badInput : run());
+        return {
+          view:action(()=>{
+            const r=host.preview.view(seat);
+            if(r.status!=='view')return r;
+            return Object.freeze({status:r.status,position:Object.freeze({...r.position}),
+              minimumSupply:r.public.minimumSupply,publicRev:r.public.publicRev});
+          }),
+          move(dx:number,dy:number,...extra:never[]) {
+            return own(()=>extra.length ? badInput : host.preview.move(seat,dx,dy));
+          },
+          prepare(...extra:never[]) { return extra.length ? badInput : exit(); },
+          acceptCourier:action(()=>ownStage(p.accept())),
+          collect:action(()=>ownStage(p.pickup())),
+          check:action(p.check), receive:action(p.receive), cancelTrip:action(p.cancel),
+          recordWork:action(()=>ownStage(p.recordWork())),
+          witness:action(()=>ownStage(p.witness())),
+          readOwnMilestones:action(()=>{
+            const known=p.readOwn();
+            if(known.status!=='owned-milestones')return known;
+            return Object.freeze({ status:'own-milestones' as const, milestones:Object.freeze(known.milestones.map(
+              ({stage,route,workMode})=>Object.freeze({stage,route,workMode}))) });
+          }),
+        };
+      };
+    } };
+  });
+  const operators=Object.freeze(publishers.map(actorId=>{
+    const invoke=(op:keyof ReturnType<typeof ownWater>) => (...extra:never[]) =>
+      extra.length ? badInput : (controls.get(actorId)?.[op]()??deny('operator-not-in-creek'));
+    return Object.freeze({actorId,port:Object.freeze({
+      begin:invoke('begin'), step:invoke('step'),openTail:invoke('openTail'),installMinimum:invoke('installMinimum'),
+    })});
+  }));
+  installOperators(operators);
+  return Object.freeze({seats});
 }
