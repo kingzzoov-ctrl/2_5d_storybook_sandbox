@@ -6,6 +6,7 @@ import { ORCHARD_CHAPTER, ORCHARD_MAP, ORCHARD_NODES, ORCHARD_ROADS, ORCHARD_SIT
 import { SALT_ARCHIVE_LANDING_MAP } from './salt_archive_landing_scene.ts';
 import { SALT_BEACON_STORY_MAP } from './salt_tide_beacon_story_scene.ts';
 import { SALT_TIDE_CHAPTER, SALT_TIDE_NODES, SALT_TIDE_ROADS, SALT_TIDE_SITES } from './salt_tide_strait_scene.ts';
+import { localPublicFootprint, readLocalDryRetreat } from './r2_local_dry_retreat.ts';
 
 /** The two native dry banks only. No ship, booking, writer, service registration, or default entry. */
 export const ORCHARD_SALT_SHORE_CONTRACT = 'orchard-salt-dry-shores@1';
@@ -134,22 +135,29 @@ export function readOrchardSaltShore(save: R2ProductionSave, shore: Shore, room:
   }
 }
 
-/** Withdrawal is walking a dry suffix from the current bank, not teleporting, dispatching or refunding.
- * A wet pad behind the actor does not cancel a dry landward suffix. */
+const withdrawalFootprints = Object.freeze({
+  orchard: localPublicFootprint(ORCHARD_SALT_SHORES.orchard.routes.map(r => r.cells),
+    [ORCHARD_NODES.ferry, ORCHARD_NODES.dike, ORCHARD_NODES.gate, ORCHARD_NODES.drying, ORCHARD_NODES.farm]),
+  salt: localPublicFootprint(ORCHARD_SALT_SHORES.salt.routes.map(r => r.cells),
+    [SALT_TIDE_NODES.riverBank, SALT_TIDE_NODES.post, SALT_TIDE_NODES.highBank]),
+});
+const landwardExits = Object.freeze({
+  orchard: Object.freeze([ORCHARD_NODES.gate]),
+  salt: Object.freeze([SALT_TIDE_NODES.post, SALT_TIDE_NODES.highBank]),
+});
+
+/** Withdrawal stays on the authored bank, independent of dry ground or signs
+ * on the other shore. A wet pad behind the actor does not cancel a dry return. */
 export function readOrchardSaltWithdrawal(save: R2ProductionSave, shore: Shore, room: OrchardSaltRoom | null,
     actor: OrchardSaltActor | null) {
   if (!validRoom(save, shore, room) || !validActor(room, actor)) return no('no-current-shore-body');
   const where = cell(Math.floor(actor.position.x), Math.floor(actor.position.y));
   try {
-    for (const r of ORCHARD_SALT_SHORES[shore].routes) {
-      const i = r.cells.findIndex(p => sameCell(p, where));
-      if (i < 0) continue;
-      const suffix = r.cells.slice(i);
-      if (clear(room, suffix)) return Object.freeze({ status: 'local-withdrawal-only' as const,
-        contract: ORCHARD_SALT_SHORE_CONTRACT, shore, cells: Object.freeze(suffix), destination: foot(suffix.at(-1)!),
-        publicEntry: false as const });
-    }
-    return no('no-dry-withdrawal-from-current-foot');
+    const route = readLocalDryRetreat(room, where, landwardExits[shore], withdrawalFootprints[shore]);
+    if (!route) return no('no-dry-withdrawal-from-current-foot');
+    return Object.freeze({ status: 'local-withdrawal-only' as const,
+      contract: ORCHARD_SALT_SHORE_CONTRACT, shore, cells: route, destination: foot(route.at(-1)!),
+      publicEntry: false as const });
   } catch {
     return no('shore-geometry-unreadable');
   }
