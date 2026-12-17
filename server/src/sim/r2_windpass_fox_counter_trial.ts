@@ -76,7 +76,8 @@ export function createWindpassFoxPhaseTraining(o:WindpassFoxPhaseTrainingOptions
 
 /** Trusted passage receiver, not a second route out of this private W9. */
 export function createWindpassFoxGateP1Trial(o:WindpassFoxGateP1Options) {
-  return install(o,false,true).legacy;
+  const built=install(o,false,true);
+  return Object.freeze({...built.legacy,checkGate:built.checkGate});
 }
 
 function install(o:WindpassFoxCounterTrialOptions|WindpassFoxPhaseTrainingOptions|WindpassFoxGateP1Options,
@@ -140,6 +141,17 @@ function install(o:WindpassFoxCounterTrialOptions|WindpassFoxPhaseTrainingOption
       return f.elev===Elevation.GROUND&&f.base===BaseFluid.GRASS&&f.floor===2&&!world.grid.isSolidAt(x,y)&&
         world.fluid.amountAt(x,y)===0;
     }
+    // Only the installed body may prove a dry, quiet passage. Never use the
+    // projected fight/result frame here: a reward adapter may decorate it.
+    function checkGate() {
+      const p=position();
+      if(!gated||!at(p,FOX_GATE_W9_CELL)||!footing(p))return deny('no-own-w9-gate');
+      if(trial)return deny('trial-still-active');
+      const hp=vitals();
+      if(!hp||!(hp.hp>0)||hp.downed)return deny('recover-at-entrance');
+      return Object.freeze({status:'own-dry-w9-gate' as const});
+    }
+    const westOfCourt=(p:Foot)=>p.x<n.threshold[0]+1;
     const inside=(g:readonly WarnGeom[],p:Foot)=>g.some(w=>insideWarn3D(w,p.x,p.y,p.z));
     const hasSight=(x:number,y:number,p:Foot)=>!losBlocked(x,y,p.x,p.y,(cx,cy)=>world.grid.isSolidAt(cx,cy));
     const canSee=(b:BossState,p:Foot)=>hasSight(b.x,b.y,p);
@@ -158,7 +170,7 @@ function install(o:WindpassFoxCounterTrialOptions|WindpassFoxPhaseTrainingOption
         const p=position(), hp=vitals();
         if(!p||!hp||!footing(p))return finish(t,'unavailable');
         if(hp.downed)return finish(t,'knocked-out');
-        if(p.x<n.threshold[0]+1)return finish(t,'withdrew');
+        if(westOfCourt(p))return finish(t,'withdrew');
         if(t.frames>=maxFrames)return finish(t,'time-ended');
         if(t.boss.hp<=0)return finish(t,'unavailable');
         const phase=t.boss.phaseIndex;
@@ -212,7 +224,9 @@ function install(o:WindpassFoxCounterTrialOptions|WindpassFoxPhaseTrainingOption
       return Object.freeze({status:'view' as const,position:p&&Object.freeze(p),vitals:v&&Object.freeze(v),
         stage:t?'active' as const:prior?'finished' as const:'approach' as const,
         boss:t&&Object.freeze({hp:t.boss.hp,maxHp:t.boss.maxHp,phase:t.boss.phaseIndex}),
-        guide:prior?results[prior.outcome]:w?'三扇已定，侧步避开再反击。':
+        guide:prior?(gated&&prior.outcome==='withdrew'?
+          '已退出战斗；沿西道走到狐苑门，再回绯樱。':results[prior.outcome]):
+          w?'三扇已定，侧步避开再反击。':
           t&&t.counterUntil>t.frames?'扇声落了。靠近绯月，反击一次。':
           t?.phaseTwo?'分身只在圈内蓄力。读圈、侧退，门口始终可退。':
           t?'等绯月举扇。门口始终可退。':gated?'沿窄道到狐苑试演印；退出请亲到西侧接续点。':
@@ -242,7 +256,7 @@ function install(o:WindpassFoxCounterTrialOptions|WindpassFoxPhaseTrainingOption
       return 'moved' as const;
     }
     return {
-      frame,viewPhases,
+      frame,viewPhases,checkGate,
       walk(dx:number,dy:number) {
         if(trial)return deny('use-current-attempt');
         if(vitals()?.downed)return deny('recover-at-entrance');
@@ -275,7 +289,12 @@ function install(o:WindpassFoxCounterTrialOptions|WindpassFoxPhaseTrainingOption
         if(!t||t.key!==key)return deny('wrong-or-retired-attempt');
         const status=moveFoot(dx,dy);
         if(status==='invalid-step')return deny(status);
-        advance(t);
+        // Resolve real westward egress before another Boss frame in either
+        // phase. Native collision can slide even when the input was blocked;
+        // the installed feet, not dx or the movement label, prove retreat.
+        const p=position(),hp=vitals();
+        if(p&&westOfCourt(p)&&footing(p)&&hp&&hp.hp>0&&!hp.downed)finish(t,'withdrew');
+        else advance(t);
         return Object.freeze({status,frame:frame()});
       },
       counter(key:FoxCounterAttempt) {
@@ -318,5 +337,7 @@ function install(o:WindpassFoxCounterTrialOptions|WindpassFoxPhaseTrainingOption
     counter:(s:FoxCounterSeat,k:FoxCounterAttempt)=>members.get(s)?.counter(k)??deny('foreign-seat'),
     reset:(s:FoxCounterSeat)=>members.get(s)?.reset()??deny('foreign-seat'),
   });
-  return {legacy,viewPhases:(s:FoxCounterSeat)=>members.get(s)?.viewPhases()??deny('foreign-seat')};
+  return {legacy,
+    checkGate:(s:FoxCounterSeat)=>members.get(s)?.checkGate()??deny('foreign-seat'),
+    viewPhases:(s:FoxCounterSeat)=>members.get(s)?.viewPhases()??deny('foreign-seat')};
 }
