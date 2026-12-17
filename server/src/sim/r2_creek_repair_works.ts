@@ -1,5 +1,6 @@
 /** D1 production works. Requires a real room's durable atomic material /
  * water transaction; no before-and-after UI state or local preview seat. */
+import { Buffer } from 'node:buffer';
 import {createHash} from 'node:crypto';
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
 import { Elevation, packTile } from '../../../shared/types/tile.ts';
@@ -40,6 +41,7 @@ type HydraulicImage={gates:readonly {at:readonly[number,number];before:number;af
 type WorkReceipt={orderId:string; prepare:CreekActionEvidence; work:CreekActionEvidence; public:CreekPublicCommission};
 type CASReject={status:'rejected';reason:string};
 type Position={region:'creek-bay';mapVersion:typeof MAP;pos:Pos};
+type Bounds=Readonly<{width:number;height:number}>;
 export interface CreekRepairWorksHost<Session> {
   actorOf(session:Session):string|null;
   ownRepairAccepted(actor:string):boolean;
@@ -56,7 +58,7 @@ export interface CreekRepairWorksHost<Session> {
   reserveToOrder(input:Omit<BoardOrder,'phase'> & {requestId:string}):{status:'held';order:BoardOrder}|CASReject;
   releaseOrder(input:{order:BoardOrder;requestId:string}):{status:'returned';orderId:string;physicalReturn:MaterialAmounts}|CASReject;
   commitWater(input:{
-    actorId:string;order:BoardOrder; requestId:string; expectedPublicRevision:number; expectedTerrainRevision:number;
+    session:Session;actorId:string;order:BoardOrder; requestId:string; expectedPublicRevision:number; expectedTerrainRevision:number;
     image:HydraulicImage;receipt:WorkReceipt;
   }):{status:'committed';receipt:WorkReceipt}|CASReject;
 }
@@ -64,6 +66,30 @@ const deny=(reason:string)=>({status:'denied' as const,reason});
 const unknown=()=>({status:'verify-room-ledger' as const});
 const near=(p:Pos,[x,y]:readonly[number,number],reach:number)=>Math.hypot(p.x-x-.5,p.y-y-.5)<=reach;
 const sameAt=(a:readonly[number,number],b:readonly[number,number])=>a[0]===b[0]&&a[1]===b[1];
+
+/** Only for the isolated solver after formal scope admission. Up to 91 ASCII
+ * bytes become at most 125 chars in its legacy 128-char alphabet. Do not
+ * use these reversible aliases for authority, SQLite or action receipts. */
+export function creekSolverIdentity(scope:Pick<R2Ch01RequestScope,'worldSaveId'|'saveEpoch'>){
+  const encode=(value:string)=>'r2-'+Buffer.from(value,'utf8').toString('base64url');
+  return {worldSaveId:encode(scope.worldSaveId),saveEpoch:encode(scope.saveEpoch)};
+}
+function atDryWorkStand(p:Pos,grid:WorldGrid,field:FluidField,bounds:Bounds,target:readonly[number,number],objectId:number){
+  const x=Math.floor(p.x),y=Math.floor(p.y);
+  const outside=(tx:number,ty:number)=>tx<0||ty<0||tx>=bounds.width||ty>=bounds.height;
+  const dry=(tx:number,ty:number)=>{
+    if(outside(tx,ty))return false;
+    const t=grid.fieldsAt(tx,ty);
+    return t.elev===Elevation.GROUND&&t.floor===2&&field.amountAt(tx,ty)===0;
+  };
+  return p.z===0&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&dry(x,y)&&grid.objIdAt(x,y)===0&&
+    dry(...target)&&grid.objIdAt(...target)===objectId&&near(p,target,2.5)&&
+    !losBlocked(p.x,p.y,target[0]+.5,target[1]+.5,(tx,ty)=>(tx!==target[0]||ty!==target[1])&&
+      (outside(tx,ty)||isSolidObj(grid.objIdAt(tx,ty))));
+}
+export function isCreekD1ControlStand(p:Pos,grid:WorldGrid,field:FluidField,bounds:Bounds){
+  return atDryWorkStand(p,grid,field,bounds,CONTROL,0);
+}
 function sameMaterials(a:MaterialAmounts,b:MaterialAmounts) {
   return Object.keys(a).length===Object.keys(b).length&&([106,151,160] as const).every(k=>a[k]===b[k]);
 }
@@ -89,19 +115,11 @@ export function installCreekRepairWorks<S>(options:{
     return o&&owns(actor,o)&&o.phase==='held'&&validId(o.id)&&(o.tie==='rope'||o.tie==='stone')&&
       sameMaterials(o.materials,materialOf(o.tie))?o:null;
   }
-  function station(a:string,w:Water,target:readonly[number,number],bench:boolean){
+  function station(a:string,w:Water,site:'bench'|'control'){
     const body=host.position(a);
     if(!body||body.region!=='creek-bay'||body.mapVersion!==MAP||!same(w.scope))return false;
-    const p=body.pos,x=Math.floor(p.x),y=Math.floor(p.y);
-    const dry=(tx:number,ty:number)=>{
-      if(tx<0||ty<0||tx>=terrain.width||ty>=terrain.height)return false;
-      const t=w.grid.fieldsAt(tx,ty);
-      return t.elev===Elevation.GROUND&&t.floor===2&&w.field.amountAt(tx,ty)===0;
-    };
-    return p.z===0&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&dry(x,y)&&w.grid.objIdAt(x,y)===0&&
-      dry(...target)&&w.grid.objIdAt(...target)===(bench?ITEMS.bench:0)&&near(p,target,2.5)&&
-      !losBlocked(p.x,p.y,target[0]+.5,target[1]+.5,(tx,ty)=>(tx!==target[0]||ty!==target[1])&&
-        (tx<0||ty<0||tx>=terrain.width||ty>=terrain.height||isSolidObj(w.grid.objIdAt(tx,ty))));
+    return site==='bench'?atDryWorkStand(body.pos,w.grid,w.field,terrain,BENCH,ITEMS.bench):
+      isCreekD1ControlStand(body.pos,w.grid,w.field,terrain);
   }
   function solve(w:Water):HydraulicImage|null {
     if(w.field.width!==terrain.engineSize||w.field.height!==terrain.engineSize)return null;
@@ -118,7 +136,8 @@ export function installCreekRepairWorks<S>(options:{
     }
     const input=formalPostTrialInput(w.field,options.registeredPostFixtures===true);
     if(!input)return null;
-    const trial=createCreekBayRepairHydraulicTrial({...scope,mode:'in-process-hydraulics',backend:'memory',
+    const trial=createCreekBayRepairHydraulicTrial({...creekSolverIdentity(scope),mapVersion:MAP,
+      mode:'in-process-hydraulics',backend:'memory',
       contentKey:CREEK_BAY_GRAYBOX.contentKey,route:'repair'},input,BENCH);
     if(!trial?.openSource())return null;
     while(trial.phase()==='source-flow')trial.step();
@@ -140,7 +159,7 @@ export function installCreekRepairWorks<S>(options:{
   return Object.freeze({
     fit(session:S,tie:RepairTie,requestId:string){
       const a=actor(session);if(!a||!validId(requestId)||(tie!=='rope'&&tie!=='stone')||!host.ownRepairAccepted(a))return deny('accept-own-d1-first');
-      const w=host.currentWater();if(!w||!station(a,w,BENCH,true))return deny('stand-at-working-502-workbench');
+      const w=host.currentWater();if(!w||!station(a,w,'bench'))return deny('stand-at-working-502-workbench');
       const existing=held(a);if(existing)return existing.tie===tie?{status:'guide-board-held' as const,orderId:existing.id}:deny('release-existing-boards-first');
       if(w.minimumSupply)return deny('only-currently-unrestored-d1'); // late-maintenance work intentionally not fabricated
       const d=host.sources(a);
@@ -162,7 +181,7 @@ export function installCreekRepairWorks<S>(options:{
     refundUnused(session:S,requestId:string) {
       const a=actor(session);if(!a||!validId(requestId))return deny('no-active-owner');
       const w=host.currentWater(),o=held(a);
-      if(!w||!o||!station(a,w,BENCH,true))return deny('return-unused-materials-at-workbench');
+      if(!w||!o||!station(a,w,'bench'))return deny('return-unused-materials-at-workbench');
       try{
         const r=host.releaseOrder({order:o,requestId});
         if(r.status==='rejected')return deny(r.reason);
@@ -174,16 +193,16 @@ export function installCreekRepairWorks<S>(options:{
       const a=actor(session);if(!a||!input||!validId(input.requestId)||!safeRevision(input.expectedPublicRevision)||
         input.direction!=='south-then-east'||!host.ownRepairAccepted(a)||!host.mayOperatePublicWater(a))return deny('wrong-calibration-or-public-permission');
       const w=host.currentWater();
-      if(!w||!station(a,w,CONTROL,false))return deny('go-to-dry-upper-gate-control');
+      if(!w||!station(a,w,'control'))return deny('go-to-dry-upper-gate-control');
       if(w.publicRevision!==input.expectedPublicRevision||w.minimumSupply)return deny('refresh-public-waterwork-no-consumption');
       const o=held(a);if(!o)return deny('need-held-guide-board');
       if(!safeRevision(w.terrainRevision))return deny('incompatible-world-revision');
       const image=solve(w);if(!image)return deny('unsafe-or-incompatible-waterwork-materials-stay-held');
       if(host.currentWater()?.terrainRevision!==w.terrainRevision||host.currentWater()?.publicRevision!==w.publicRevision||
-        !host.mayOperatePublicWater(a)||!station(a,w,CONTROL,false))return deny('refresh-public-waterwork-no-consumption');
+        !host.mayOperatePublicWater(a)||!station(a,w,'control'))return deny('refresh-public-waterwork-no-consumption');
       const expected=works(o,w.publicRevision);
       try{
-        const r=host.commitWater({actorId:a,order:o,requestId:input.requestId,expectedPublicRevision:w.publicRevision,
+        const r=host.commitWater({session,actorId:a,order:o,requestId:input.requestId,expectedPublicRevision:w.publicRevision,
           expectedTerrainRevision:w.terrainRevision,image,receipt:expected});
         if(r.status==='rejected')return deny(r.reason);
         const live=host.currentWater(),saved=host.finishedOrder(a);

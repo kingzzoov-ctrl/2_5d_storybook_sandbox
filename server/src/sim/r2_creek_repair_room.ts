@@ -1,6 +1,5 @@
 // Production host for D1. SQLite is the only durable commit owner for the
 // held lot, FLV1 projection, hydraulic gate words and all three outbox facts.
-import { Buffer } from 'node:buffer';
 import { BaseFluid, CHUNK_SIZE, Elevation, packTile, unpackTile } from '../../../shared/types/tile.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { openCreekWorkshopSupply, type CreekSupplyPortion } from '../db/r2_creek_workshop_supply.ts';
@@ -9,7 +8,7 @@ import { CAP, FluidField, FluidKind, applyFluidAmounts, packFluidAmounts, readFl
 import { WorldGrid } from '../world/grid.ts';
 import { CREEK_POST_STATIONS, CREEK_POST_STATIONS_VERSION, formalPostFixtureAt,formalPostTrialInput } from '../world/chapters/creek_bay_post_stations.ts';
 import { chunkKey } from '../world/chunk.ts';
-import { installCreekRepairWorks, type CreekRepairWorksHost } from './r2_creek_repair_works.ts';
+import { creekSolverIdentity, installCreekRepairWorks, isCreekD1ControlStand, type CreekRepairWorksHost } from './r2_creek_repair_works.ts';
 import type { WorldSim } from './world_sim.ts';
 import { hasCreekPostWorkVitals, type CreekPostValveProof } from './r2_creek_formal_post.ts';
 import type { CreekEcologyWindow } from './r2_creek_beaver_shore.ts';
@@ -39,8 +38,8 @@ export interface CreekRepairRoomAuthority<S> {
 type Port=CreekRepairWorksHost<unknown>;
 type Order=NonNullable<ReturnType<Port['ownOrder']>>;
 type Receipt=NonNullable<ReturnType<Port['finishedOrder']>>;
-type Commit=Parameters<Port['commitWater']>[0];
-type Gates=Commit['image']['gates'];
+type Commit<S>=Parameters<CreekRepairWorksHost<S>['commitWater']>[0];
+type Gates=Commit<unknown>['image']['gates'];
 const fixedGates={repair:[[51,11],[56,40]],ecology:[[55,8],[58,40]],courier:[[54,11],[57,39]]} as const;
 type WaterRoute=keyof typeof fixedGates;
 type CourierSluiceRequest=Readonly<{requestId:string;expectedPublicRevision:number}>;
@@ -178,26 +177,38 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     if(!r||r.actor!==actor||!matches())return null;
     return JSON.parse(String(r.outbox)) as Receipt;
   };
-  function commit(cmd:Commit){
+  const seatActor=(s:S)=>{
+    const v=host.seatOf(s);return matches()&&v?.region==='creek-bay'&&same(v.scope)&&id(v.actorId)?v.actorId:null;
+  };
+  const livePublicWorker=(r:CreekLiveWater,a:string)=>
+    host.mayOperatePublicWater(a)===true&&hasCreekPostWorkVitals(r.world,a);
+  function repairOperatorAtControl(s:S,r:CreekLiveWater,a:string){
+    if(seatActor(s)!==a||host.ownRepairAccepted(a)!==true||!livePublicWorker(r,a)||seatActor(s)!==a)return false;
+    const p=r.world.playerPosition(a);
+    return !!p&&isCreekD1ControlStand(p,r.world.grid,r.world.fluid,board);
+  }
+  function commit(cmd:Commit<S>){
     if(db.isTransactionActive?.()!==false)return reject('room-water-cannot-publish-inside-ambient-transaction');
     const room=matches(),p=cmd.receipt.public;
-    if(!room||!host.mayOperatePublicWater(cmd.actorId)||!host.ownRepairAccepted(cmd.actorId)||room.minimumSupply||
+    if(!room||!repairOperatorAtControl(cmd.session,room,cmd.actorId)||room.minimumSupply||
       room.publicRevision!==cmd.expectedPublicRevision||room.terrainRevision!==cmd.expectedTerrainRevision||
       p.priorRevision!==room.publicRevision||p.revision!==room.publicRevision+1||p.route!=='repair'||
       cmd.receipt.orderId!==cmd.order.id||cmd.order.actorId!==cmd.actorId)return reject('refresh-real-water-version');
     const blob=packFluidAmounts(cmd.image.field),image=verifiedImage(room.world.grid,cmd.image.gates,blob,'repair');
     if(!image)return reject('unsafe-canonical-water-image');
     const changed=supply.consumeForWork(cmd.actorId,cmd.order.id,tie(cmd.order),h=>{
-      if(matches()!==room||room.minimumSupply||!host.mayOperatePublicWater(cmd.actorId)||
+      if(db.isTransactionActive?.()!==true||matches()!==room||room.minimumSupply||
+        !repairOperatorAtControl(cmd.session,room,cmd.actorId)||
         room.publicRevision!==cmd.expectedPublicRevision||room.terrainRevision!==cmd.expectedTerrainRevision||
         !h.parts.some(t=>t.event===cmd.order.boardCraftEventId&&t.item===151&&t.count===2)||durable()||
         !cmd.image.gates.every(g=>room.world.grid.cellAt(...g.at)===g.before))return false;
       const n=db.run("UPDATE r2_creek_d1_orders_v1 SET state='installed' WHERE save=? AND epoch=? AND actor=? AND token=? AND state='held'",
         [...key,cmd.actorId,cmd.order.id]).changes;
       if(n!==1)return false;
-      db.run('INSERT INTO r2_creek_d1_minimum_v1 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      const write=db.run('INSERT INTO r2_creek_d1_minimum_v1 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
         [...key,cmd.actorId,cmd.order.id,scope.contentRevision,MAP,cmd.expectedPublicRevision,p.revision,
           cmd.expectedTerrainRevision,cmd.expectedTerrainRevision+1,cmd.requestId,JSON.stringify(cmd.image.gates),blob,JSON.stringify(cmd.receipt)]);
+      if(write.changes!==1)throw Error('Missing committed D1 public water');
       return true;
     });
     if(changed.status!=='consumed-by-authorized-work'||db.isTransactionActive?.()!==false)return reject('durable-water-transaction-refused');
@@ -206,9 +217,6 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     room.publicRevision=p.revision;room.terrainRevision=cmd.expectedTerrainRevision+1;room.minimumSupply=true;
     return {status:'committed' as const,receipt:cmd.receipt};
   }
-  const seatActor=(s:S)=>{
-    const v=host.seatOf(s);return matches()&&v?.region==='creek-bay'&&same(v.scope)&&id(v.actorId)?v.actorId:null;
-  };
   function courierOperatorAtSluice(s:S,r:CreekLiveWater):string|null {
     const a=seatActor(s);
     if(!a||!registeredPostFixtures||host.registeredPostFixtures?.()!==true||
@@ -225,17 +233,12 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     }
     return a;
   }
-  // SQL/receipt scope stays verbatim. The isolated engine uses a legacy
-  // diagnostic alphabet; lossless aliases keep lawful names such as those
-  // with a colon usable here without widening the old diagnostic entry.
-  const courierSolverId=(value:string)=>'r2-'+Buffer.from(value,'utf8').toString('base64url');
   function planCourierWater(r:CreekLiveWater){
     try{
       const before=r.world.fluid,beforeTerrain=r.terrainRevision;
       const inputField=formalPostTrialInput(before,true);
       if(!inputField)return reject('unverified-formal-post-overlay');
-      const trial=createCreekBayCourierHydraulicTrial({worldSaveId:courierSolverId(scope.worldSaveId),
-        saveEpoch:courierSolverId(scope.saveEpoch),mapVersion:MAP,mode:'in-process-hydraulics',
+      const trial=createCreekBayCourierHydraulicTrial({...creekSolverIdentity(scope),mapVersion:MAP,mode:'in-process-hydraulics',
         backend:'memory',contentKey:CREEK_BAY_GRAYBOX.contentKey,route:'courier'},inputField,repairBench);
       // The trial clones the installed field. Its shared source check reads
       // all cells, the untouched branches, mass and pending fluid state.
@@ -338,14 +341,15 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     }catch{return {status:'verify-room-ledger' as const};}
   }
   function ecologyProof(s:S,r:CreekLiveWater):CreekEcologyWindow|null{
-    const a=seatActor(s), f=r.world.fluid, p=a?r.world.playerPosition(a):null;
-    const w=a?host.ownEcologyWindow?.(s):null;
-    if(!a||!p||p.z!==0||!Number.isFinite(p.x)||!Number.isFinite(p.y)||
-      Math.hypot(p.x-ecologyStand[0]-.5,p.y-ecologyStand[1]-.5)>1.2||
-      !w||w.actorId!==a||w.kind!=='adult-relocated-shore-branch'||w.adultId!==CREEK_PROTECTED_ADULT||
+    const a=seatActor(s);if(!a)return null;
+    const w=host.ownEcologyWindow?.(s);
+    if(!w||w.actorId!==a||w.kind!=='adult-relocated-shore-branch'||w.adultId!==CREEK_PROTECTED_ADULT||
       !id(w.eventId)||w.scope.worldSaveId!==scope.worldSaveId||w.scope.saveEpoch!==scope.saveEpoch||w.scope.mapVersion!==MAP||
       !rev(w.pickFrame)||!rev(w.doneFrame)||w.doneFrame<=w.pickFrame||w.waterRevision!==r.publicRevision||
-      w.terrainRevision!==r.terrainRevision||!host.mayOperatePublicWater(a))return null;
+      w.terrainRevision!==r.terrainRevision||!livePublicWorker(r,a)||seatActor(s)!==a)return null;
+    const p=r.world.playerPosition(a),f=r.world.fluid;
+    if(!p||p.z!==0||!Number.isFinite(p.x)||!Number.isFinite(p.y)||
+      Math.hypot(p.x-ecologyStand[0]-.5,p.y-ecologyStand[1]-.5)>1.2)return null;
     const x=Math.floor(p.x),y=Math.floor(p.y),tile=r.world.grid.fieldsAt(x,y);
     if(tile.elev!==Elevation.GROUND||tile.obj!==0||tile.floor!==2||f.amountAt(x,y)!==0)return null;
     if(r.world.grid.objIdAt(71,56)!==351||f.amountAt(71,56)!==0||
@@ -380,7 +384,7 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     const before=room.world.fluid;
     const inputField=formalPostTrialInput(before,registeredPostFixtures);
     if(!inputField)return reject('unverified-formal-post-overlay');
-    const trial=createCreekBayEcologyHydraulicTrial({worldSaveId:scope.worldSaveId,saveEpoch:scope.saveEpoch,mapVersion:MAP,
+    const trial=createCreekBayEcologyHydraulicTrial({...creekSolverIdentity(scope),mapVersion:MAP,
       mode:'in-process-hydraulics',backend:'memory',contentKey:CREEK_BAY_GRAYBOX.contentKey,route:'ecology'},inputField,repairBench);
     if(!trial?.openSource())return reject('unsafe-d3-inlet');
     while(trial.phase()==='source-flow')trial.step();
@@ -401,13 +405,15 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
         homesSupplied:true,nurserySupplied:true,nestProtected:true}};
     try{
       const committed=db.transaction(()=>{
-        if(matches()!==room||room.minimumSupply||room.world.fluid!==before||durable()||
+        if(db.isTransactionActive?.()!==true||matches()!==room||room.minimumSupply||room.world.fluid!==before||durable()||
           !gates.every(g=>room.world.grid.cellAt(...g.at)===g.before))return false;
         const now=ecologyProof(session,room);
-        if(!now||now.eventId!==w.eventId||now.waterRevision!==w.waterRevision||now.terrainRevision!==w.terrainRevision||!hasDurableShoreWindow(now))return false;
-        db.run('INSERT INTO r2_creek_d3_minimum_v1 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        if(!now||now.actorId!==w.actorId||now.eventId!==w.eventId||now.waterRevision!==w.waterRevision||
+          now.terrainRevision!==w.terrainRevision||!hasDurableShoreWindow(now))return false;
+        const write=db.run('INSERT INTO r2_creek_d3_minimum_v1 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
           [...key,w.actorId,w.eventId,scope.contentRevision,MAP,w.waterRevision,w.waterRevision+1,
             w.terrainRevision,w.terrainRevision+1,input.requestId,JSON.stringify(gates),blob,JSON.stringify(receipt)]);
+        if(write.changes!==1)throw Error('Missing committed D3 public water');
         return true;
       });
       if(!committed||db.isTransactionActive?.()!==false)return reject('d3-minimum-transaction-refused');
@@ -418,7 +424,8 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
   }
   const works=installCreekRepairWorks<S>({...expected,registeredPostFixtures},{
     actorOf:seatActor,
-    ownRepairAccepted:a=>host.ownRepairAccepted(a),mayOperatePublicWater:a=>host.mayOperatePublicWater(a),
+    ownRepairAccepted:a=>host.ownRepairAccepted(a),
+    mayOperatePublicWater(a){const r=matches();return !!r&&livePublicWorker(r,a);},
     position(a){const r=matches(),pos=r?.world.playerPosition(a);return pos?{region:'creek-bay',mapVersion:MAP,pos}:null;},
     currentWater(){const r=matches();return r?{scope:expected,grid:r.world.grid,field:r.world.fluid,
       terrainRevision:r.terrainRevision,publicRevision:r.publicRevision,minimumSupply:r.minimumSupply}:null;},
