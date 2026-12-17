@@ -47,6 +47,8 @@ const C_TODO = '#f6d9a8';
 export interface MainlineLine {
   /** 把卡片挂到容器里。幂等(重复调用不重复建 DOM)。 */
   mount: (root: HTMLElement) => void;
+  /** Temporary, local objective for the same non-interactive HUD slot; null restores the six-step hint. */
+  setLocalObjective: (source: () => MainlineHudPlan | null) => void;
   /** 画一行;`null` ⇒ 隐藏。文字与完成态都没变时不碰 DOM。 */
   update: (plan: MainlineHudPlan | null) => void;
   /** 卸掉 DOM(`main()` 卸载链调用;之后可再 `mount`)。 */
@@ -58,6 +60,7 @@ export function createMainlineLine(): MainlineLine {
   let layer: HTMLElement | null = null;
   let card: HTMLElement | null = null;
   /** 上一次画下去的内容:`null` = 隐藏。 */
+  let localObjective: (() => MainlineHudPlan | null) | null = null;
   let shown: { text: string; done: boolean } | null = null;
 
   return {
@@ -78,12 +81,15 @@ export function createMainlineLine(): MainlineLine {
       shown = null;
     },
 
+    setLocalObjective(source): void { localObjective = source; },
+
     update(plan): void {
       if (card === null) return;
       if (plan === null) {
         if (shown !== null) { card.style.display = 'none'; shown = null; }
         return;
       }
+      plan = localObjective?.() ?? plan;
       if (shown !== null && shown.text === plan.text && shown.done === plan.done) return;
       card.textContent = plan.text;
       card.style.borderColor = plan.done ? C_DONE : C_TODO;
@@ -92,6 +98,7 @@ export function createMainlineLine(): MainlineLine {
     },
 
     dispose(): void {
+      localObjective = null;
       if (layer !== null && layer.parentNode !== null) layer.parentNode.removeChild(layer);
       layer = null;
       card = null;
