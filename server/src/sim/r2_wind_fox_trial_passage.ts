@@ -3,7 +3,7 @@ import { FOX_COURT_VERSION } from '../world/chapters/windpass_fox_court_scene.ts
 import {
   createWindCloudWalkedDispatch, type WindCloudWalkedDispatchOptions,
 } from './r2_wind_cloud_walked_dispatch.ts';
-import { createWindpassFoxGateP1Trial, FOX_GATE_W9_CELL, type FoxCounterSeat } from './r2_windpass_fox_counter_trial.ts';
+import { createWindpassFoxGateP1Trial, type FoxCounterSeat } from './r2_windpass_fox_counter_trial.ts';
 
 const MODE='in-process-r2-wind-fox-trial-passage@1';
 const WIND_PAD=Object.freeze([54,42] as const);
@@ -60,11 +60,10 @@ export function createWindFoxTrialPassage(o:WindFoxTrialPassageOptions) {
     const canAct=(where:Land,visit:number)=>stopped(where,visit)??(pending?deny('crossing-pending'):null);
     function pairedFeet(from:Land,n:NativeVisit) {
       if(n.land!=='wind'||native()!==n||(from==='fox-court'&&parkedWind!==n))return deny('wrong-world-lease');
-      const a=n.view(),b=w9.view(owned);
+      const a=n.view();
       if(a.status!=='view'||!on(a.position,WIND_PAD))return deny('no-own-wind-gate');
-      if(b.status!=='view'||!on(b.position,FOX_GATE_W9_CELL))return deny('no-own-w9-gate');
-      if(b.stage==='active')return deny('trial-still-active');
-      return null;
+      const b=w9.checkGate(owned);
+      return b.status==='own-dry-w9-gate'?null:b;
     }
     function reserve(from:Land,visit:number,wantsFox:boolean,n:NativeVisit) {
       const no=canAct(from,visit);
