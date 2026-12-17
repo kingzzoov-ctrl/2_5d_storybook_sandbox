@@ -376,6 +376,9 @@ export interface NpcAgentView {
   needs: NpcNeeds;
 }
 
+/** Spatial proof from an actual loaded, live agent. No inventory or display fallback. */
+export type NpcActiveBody = Readonly<Pick<NpcAgentView, 'npcId' | 'stage' | 'x' | 'y'>>;
+
 export interface NpcSimEvent {
   type: 'LEVEL_UP' | 'REACHED_30' | 'REACHED_60';
   npcId: string;
@@ -429,6 +432,7 @@ export interface NpcSim {
   /** 把所有已加载 NPC 的进度写回(关服 / 换房前调用)。 */
   flush(nowMs: number): void;
   agentViews(): NpcAgentView[];
+  activeBodyOf(npcId: string): NpcActiveBody | null;
   stats(): NpcSimStats;
   /** 取走并清空待处理事件(最多 `NPC_EVENT_LOG_CAP` 条,溢出丢最旧的)。 */
   drainEvents(): NpcSimEvent[];
@@ -1400,6 +1404,11 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
 
     agentViews(): NpcAgentView[] {
       return agents.map(view);
+    },
+
+    activeBodyOf(npcId: string): NpcActiveBody | null {
+      const a = agents.find(agent => agent.npcId === npcId && !agent.gone && agent.hp > 0 && agent.stage !== 'RETIRED');
+      return a ? { npcId: a.npcId, stage: a.stage, x: a.x, y: a.y } : null;
     },
 
     stats(): NpcSimStats {

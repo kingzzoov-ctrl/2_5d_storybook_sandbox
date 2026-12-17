@@ -2,21 +2,18 @@
 // Not an NPC spawner, login provider, dialogue wire projection or fixed-quest ledger.
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { isSqliteLivingWorldStoreOf } from '../db/livingworld_sqlite_store.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import { losBlocked } from '../world/vision.ts';
 import type { LivingWorldStore, NpcRow } from './livingworld_types.ts';
+import { bindNativeNpcPresence, type NpcLive } from './npc_live.ts';
 import { resolveR2FixedRoleService } from './r2_fixed_role_continuity.ts';
+import { matchesR2NativeResidentRoom, type R2NativeResidentRoomScope } from './r2_native_resident_room_scope.ts';
 import type { R2NpcContactPerson } from './r2_role_contact.ts';
 import { isR2ResidentToken as token, type createR2ResidentRoleRegistry, type R2ResidentRegion, type R2ResidentRoleKey } from './r2_resident_role_registry.ts';
 
-export interface R2ResidentScene {
-  readonly worldNamespace: 'storybook-r2';
-  readonly contentRevision: string;
-  readonly worldSaveId: string;
-  readonly saveEpoch: string;
+export interface R2ResidentScene extends R2NativeResidentRoomScope {
   readonly regionKey: R2ResidentRegion;
-  readonly mapVersion: string;
-  readonly roomId: string;
   readonly instanceId: string;
 }
 type SeenScene = Readonly<R2ResidentScene & { frame: number; nowMs: number }>;
@@ -37,13 +34,14 @@ export interface R2ResidentRoomAuthority<C, S> {
   opened(): Readonly<{ db: SqlConnection; scene: R2ResidentScene; world: WorldSim; nowMs: number }> | null;
   /** The formal server content registry verifies publication, not credentials. */
   publishedMapFor(region: R2ResidentRegion): string | null;
-  /** This read port uses the LivingWorldStore backed by the very same opened db. */
-  residentStore(): Readonly<{ db: SqlConnection; store: Pick<LivingWorldStore, 'getNpc' | 'getGenealogy'> }> | null;
+  /** The canonical native SQLite store and (if serving people) the actual
+   * createNpcLive hook already attached to this room. No live value means public guidance only. */
+  residentStore(): Readonly<{ db: SqlConnection; store: LivingWorldStore; live?: NpcLive }> | null;
   /** Existing role registration from the scene. One exact record or none; duplicate is ambiguous. */
   existingAppointments(now: SeenScene, key: R2ResidentRoleKey): readonly Readonly<{ roleId: string; personId: string }>[];
   /** Current server-approved change (staff or gameplay service, never plain player strings). */
   approvedChange(command: C, current: SeenScene): R2ResidentRoleChange | null;
-  /** A persisted appointment alone is not presence on today's shift. */
+  /** Synchronous, read-only schedule authority. A schedule alone is not physical presence. */
   onDuty(now: SeenScene, key: R2ResidentRoleKey, personId: string): boolean;
   /** Includes real current player visit/revocation and the selected fixed step's route. */
   viewer(session: S): R2ResidentViewer | null;
@@ -67,25 +65,35 @@ export function mountR2ResidentRoles<C, S>(
   registry: ReturnType<typeof createR2ResidentRoleRegistry>, authority: R2ResidentRoomAuthority<C, S>,
 ) {
   if (scene.worldNamespace !== 'storybook-r2' || !domainKeys.every(k => token(scene[k])) ||
-    authority.publishedMapFor(scene.regionKey) !== scene.mapVersion || world.roomId !== scene.roomId)
-    throw Error('Requires a published R2 room in the opened save');
+    authority.publishedMapFor(scene.regionKey) !== scene.mapVersion || world.roomId !== scene.roomId ||
+    db.isTransactionActive?.() !== false)
+    throw Error('Requires a published R2 room and a committed native save pin');
   const scope = Object.freeze({ ...scene });
-  const initialStore = authority.residentStore();
-  if (!initialStore || initialStore.db !== db) throw Error('Requires opened native NPC store');
-  const store = initialStore.store;
-  let retired = false, lastFrame = -1, lastMs = -1;
+  const native = authority.residentStore();
+  if (!native || native.db !== db || !isSqliteLivingWorldStoreOf(native.store, db))
+    throw Error('Requires opened native NPC SQLite store');
+  const { store, live } = native;
+  const grid = world.grid;
+  const presence = live ? bindNativeNpcPresence(live, world, store) : null;
+  if (live && !presence) throw Error('Requires the native NPC hook attached to this world and store');
+  let retired = false, nativeProofRevoked = false, lastFrame = -1, lastMs = -1;
 
   function current(): SeenScene | null {
     if (retired) return null;
     try {
       const open = authority.opened(), npc = authority.residentStore();
-      if (!open || open.db !== db || open.world !== world || world.roomId !== scope.roomId ||
+      const published = authority.publishedMapFor(scope.regionKey);
+      if (!open || open.db !== db || open.world !== world || world.roomId !== scope.roomId || world.grid !== grid ||
         !same(scope, open.scene) || !npc || npc.db !== db || npc.store !== store ||
-        authority.publishedMapFor(scope.regionKey) !== scope.mapVersion ||
-        !int(world.frame) || !int(open.nowMs) || world.frame < lastFrame || open.nowMs < lastMs) {
+        published !== scope.mapVersion ||
+        !int(world.frame) || !int(open.nowMs) || world.frame < lastFrame || open.nowMs < lastMs ||
+        !matchesR2NativeResidentRoom(db, scope)) {
         retired = true;
         return null;
       }
+      // A changed advertised hook cannot revive this mount's native authority.
+      // The underlying room journal and public guidance are independent.
+      if (npc.live !== live) nativeProofRevoked = true;
       lastFrame = world.frame;
       lastMs = open.nowMs;
       return Object.freeze({ ...scope, frame: lastFrame, nowMs: lastMs });
@@ -94,7 +102,7 @@ export function mountR2ResidentRoles<C, S>(
       return null;
     }
   }
-  if (!current()) throw Error('Missing current authoritative resident room');
+  if (!current()) throw Error('Missing current authoritative resident room or native save pin');
 
   // One row per approved revision doubles as the private appointment record; latest reading
   // uses the PK index. The portable save scope omits process/visit identities deliberately.
@@ -218,22 +226,33 @@ export function mountR2ResidentRoles<C, S>(
       const { actorId, roleKey, fixedStepKey, visit } = first;
       const p = plan(roleKey), step = p?.fixed.find(s => s.stepKey === fixedStepKey);
       if (!p || !step) return denied('wrong-registered-fixed-step');
-      const actor = world.playerPosition(actorId);
-      if (!actor) return denied('no-current-player-body');
+      if (!world.playerPosition(actorId)) return denied('no-current-player-body');
       const state = read(roleKey);
       if (now.nowMs < state.issuedAt) return denied('role-clock-before-last-change');
       // Cover remains in the audit record but cannot wake back up in a new room process.
       const activeDelegate = state.delegateInstance === now.instanceId && state.untilMs !== null &&
         now.nowMs < state.untilMs ? state.delegate : null;
-      const bodies = world.npcWirePositions() ?? [];
-      const applicants = [state.holder, activeDelegate].filter((v): v is string => v !== null);
-      if (applicants.some(id => bodies.filter(b => b.id === id).length > 1)) return waiting(roleKey);
+      const scheduled = new Set<string>();
+      if (presence && !nativeProofRevoked) {
+        for (const id of [state.holder, activeDelegate]) {
+          if (id && presence.bodyOf(id, now.frame)?.stage === 'ADULT' && resident(id)?.stage === 'ADULT' &&
+            authority.onDuty(now, roleKey, id) === true) scheduled.add(id);
+        }
+      }
+      const second = authority.viewer(session);
+      if (!second || !same(scope, second.scene) || second.actorId !== actorId || second.visit !== visit ||
+        second.fixedStepKey !== fixedStepKey || second.roleKey !== roleKey || !sameFrame(now) ||
+        read(roleKey).revision !== state.revision)
+        return denied('fixed-step-view-changed');
+      // Read the published native feet only after the last viewer callback; a
+      // detach, failed tick, roster cap or stale adult stage cannot serve a step.
+      const actor = world.playerPosition(actorId);
+      if (!actor) return denied('no-current-player-body');
       const contact = (id: string | null): R2NpcContactPerson | null => {
-        const r = resident(id);
-        if (!r || r.stage !== 'ADULT' || !authority.onDuty(now, roleKey, r.npcId)) return null;
-        const b = bodies.find(body => body.id === r.npcId);
-        if (!b) return null;
-        const x = b.x + .5, y = b.y + .5; // Native NPC wire uses the cell corner.
+        if (!id || nativeProofRevoked || !scheduled.has(id)) return null;
+        const r = resident(id), b = presence?.bodyOf(id, now.frame);
+        if (r?.stage !== 'ADULT' || b?.stage !== 'ADULT') return null;
+        const { x, y } = b;
         if (!dry(x, y) || Math.hypot(x - p.at[0] - .5, y - p.at[1] - .5) > 2.0 ||
           !reach(actor, x, y)) return null;
         return { personId: r.npcId, displayName: r.name, stage: 'ADULT', publicAnchorId: p.anchorId };
@@ -242,10 +261,6 @@ export function mountR2ResidentRoles<C, S>(
       const marker = step.boardGuidance ? p.board : null;
       const boardId = marker && dry(...marker.at, marker.obj) &&
         reach(actor, marker.at[0] + .5, marker.at[1] + .5, true) ? marker.id : null;
-      const second = authority.viewer(session);
-      if (!sameFrame(now) || !second || !same(scope, second.scene) || second.actorId !== actorId || second.visit !== visit ||
-        second.fixedStepKey !== fixedStepKey || second.roleKey !== roleKey || read(roleKey).revision !== state.revision)
-        return denied('fixed-step-view-changed');
       const frame = { ...scope, frame: now.frame, chapterKey: scope.regionKey, stepKey: fixedStepKey };
       const result = resolveR2FixedRoleService(frame, { roleId: p.roleId, publicGuideBoardId: boardId },
         { people: [holder, delegate].filter((r): r is R2NpcContactPerson => r !== null),

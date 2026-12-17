@@ -68,6 +68,12 @@ import type {
 } from '../npc/livingworld_types.ts';
 
 type Row = Record<string, unknown>;
+const connectionOf = new WeakMap<LivingWorldStore, SqlConnection>();
+
+/** Server-side provenance. A wrapper that merely reports a connection is not the native store. */
+export function isSqliteLivingWorldStoreOf(store: LivingWorldStore, db: SqlConnection): boolean {
+  return connectionOf.get(store) === db;
+}
 
 /** 与参考实现同一个比较器:UTF-16 码元序,不用 `localeCompare`(随区域设置变,破坏确定性)。 */
 function cmpStr(a: string, b: string): number {
@@ -547,7 +553,7 @@ export function createSqliteLivingWorldStore(
     ]);
   }
 
-  return {
+  const store: LivingWorldStore = {
     atomic<T>(fn: () => T): T {
       if (inAtomic) throw new Error('NESTED_ATOMIC');
       conn.exec('BEGIN IMMEDIATE');
@@ -729,4 +735,6 @@ export function createSqliteLivingWorldStore(
       return listLatest(conn, GENEALOGY_LATEST, roomId, limit);
     },
   };
+  connectionOf.set(store, rawConn);
+  return store;
 }
