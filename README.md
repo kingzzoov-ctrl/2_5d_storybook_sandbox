@@ -11,9 +11,13 @@
 
 ## 当前进度 / 交付清单
 
-**制作入口：** [九区 × 八项制作缺口、资产接口和里程碑](docs/R2-PRODUCTION-INTEGRATION.md)。先完成全区设计、素材与系统实现，再做整体验收；首镐只是普通开局的一段。
+**制作入口：** [九区 × 八项制作缺口与里程碑](docs/R2-PRODUCTION-INTEGRATION.md)。当前先做世界、玩法和任务框架，暂停新增美术和测试；审过的独立改动及时合并，与发布验收分开。
 
-**晨曦群岛 R2 开发中，尚未开放试玩。** 当前工程快照：[b6e510b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/b6e510bc851c0723537348c2d593ffb619ec6893)（2026-12-17，UTC+8）。从[交付清单](docs/DELIVERY-BOARD.md)看完成项、未验收项和下一步，从[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)看玩法与内容。
+**晨曦群岛 R2 开发中，尚未开放试玩。** 更新于 2026-12-17 22:01（UTC+8）。已入主干的是 [v1 首镐路线 #106](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/106) 和 [R2 九区制作计划 #107](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/107)，不是九区正式玩法或手机验收。
+
+R2 第一章已做出晨曦镇开场、溪湾三路与同存档的本地代码；目前邮路独行无法归水、接受后不能换线，因此暂不合并。正推进各区生产注册、同档往返及任务和玩法接线。详见[交付清单](docs/DELIVERY-BOARD.md)、[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)。
+
+以下为此前合并的隔离切片与工程证据，不代表当前优先级、成品美术或正式玩家入口。
 
 - **九处都有独立工程场景。** [晨曦镇↔溪湾](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/52)、[果园↔糖汐](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/50)、[风廊↔云缆](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/61)和[夜窑↔发条前庭](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/66)已各自实测私人往返。[云缆两处退路已修](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/67)；正式运输、区域互通与终局还未接成。
 - **晨曦镇：同一个隔离角色走、拾、制斧、配样本。** 隔离夹具里本人[显式拾取](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/79)后，可到[真实工位点按制首斧](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/83)并回读自己的收据；[本人配药](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/95)可走到真实 #505，按已有配方用已备配料制样本；该交互未接饮用、血量或计时。[五类原画核验](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/84)通过 SHA-256 核验才进同体隔离视图；不传画包时保留占位盒，校验失败不挂接。[本人起步组合](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/90)把移动、画面、显式拾料和点按首斧接在同一受信任的隔离席；验的是本地事件夹具，非实际设备或浏览器账号，未接默认、装备或用斧。 [可选本人练习和药剂](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/101)另经本人同意后实测游戏内练习，再单独点按本人饮用，校验本席血量和帧冷却；不接正式战斗、装备、默认入口或设备。
