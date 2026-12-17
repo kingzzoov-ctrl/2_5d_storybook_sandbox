@@ -11,13 +11,13 @@
 
 ## 当前进度 / 交付清单
 
-**制作入口：** [九区 × 八项制作缺口与里程碑](docs/R2-PRODUCTION-INTEGRATION.md)。当前先做世界、玩法和任务框架，暂停新增美术和测试；审过的独立改动及时合并，与发布验收分开。
+**制作入口：** [九区 × 八项制作缺口与里程碑](docs/R2-PRODUCTION-INTEGRATION.md)。当前先做世界、玩法和任务框架，美术只另出两张不入库的方向样，生产美术和测试仍暂停；审过的独立改动及时合并，与发布验收分开。
 
 **晨曦群岛 R2 开发中，尚未开放试玩。** 制作状态更新于 2026-12-17（UTC+8）。
 
-- **已入主干：** [v1 首镐 #106](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/106)（桌面 Chrome 触屏模拟，非真机）、[九区计划 #107](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/107)、[制作状态 #108](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/108)、[29 场主线 #109](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/109)、[地区登记与北岸 #110](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/110)、[晨曦与溪湾岗位 #111](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/111)、[回页前庭干路 #112](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/112)、[溪湾两条早岔 #113](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/113)和[河原补粮 #114](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/114)。文档里的地理合同不开放交通。
+- **已入主干：** [v1 首镐 #106](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/106)（桌面 Chrome 触屏模拟，非真机）、[九区计划 #107](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/107)、[制作状态 #108](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/108)、[29 场主线 #109](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/109)、[地区登记与北岸 #110](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/110)、[晨曦与溪湾岗位 #111](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/111)、[回页前庭干路 #112](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/112)、[溪湾两条早岔 #113](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/113)、[河原补粮 #114](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/114)和[第一章服务端 #115](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/115)。[河原与潮盐双岸地理](docs/R2-PRODUCTION-REGION-CONTRACT.md)也已入库，仅描述已存在的干脚和原岸撤回，不开放渡运。
 - **已写入服务端，未接默认房间：** [晨曦镇与溪湾第一章](docs/R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)同档记录本人开场和溪湾三路。授权邮差可凭自己签收的同一封件试闸归水；未投入可返件换线。公共供水不替任何人写个人章末。已入库的岗位与农仓补粮也未挂默认玩家房间。
-- **仍缺：** 正式账号、房间接线、真实玩家端、溪湾本人章末到河原及其余区域同档去返、后续各区玩法和验收。新增美术和测试仍暂停。详见[交付清单](docs/DELIVERY-BOARD.md)、[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)。
+- **仍缺：** 正式账号、房间接线、真实玩家端、溪湾本人章末到河原及其余区域同档去返、后续各区玩法和验收。生产美术、正式入口和测试仍暂停。详见[交付清单](docs/DELIVERY-BOARD.md)、[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)。
 
 以下为此前合并的隔离切片与工程证据，不代表当前优先级、成品美术或正式玩家入口。
 
