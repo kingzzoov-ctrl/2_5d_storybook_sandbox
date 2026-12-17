@@ -15,7 +15,7 @@
 
 **晨曦群岛 R2 开发中，尚未开放试玩。** 更新于 2026-12-17 22:01（UTC+8）。已入主干的是 [v1 首镐路线 #106](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/106) 和 [R2 九区制作计划 #107](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/107)，不是九区正式玩法或手机验收。
 
-R2 第一章已做出晨曦镇开场、溪湾三路与同存档的本地代码；目前邮路独行无法归水、接受后不能换线，因此暂不合并。正推进各区生产注册、同档往返及任务和玩法接线。详见[交付清单](docs/DELIVERY-BOARD.md)、[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)。
+R2 第一章已做出晨曦镇开场、溪湾三路与同存档的本地代码；目前邮路独行无法归水、接受后不能换线，因此暂不合并。正推进各区生产注册、同档往返及任务和玩法接线。[九区主线制作本](docs/R2-CAMPAIGN-PRODUCTION-SCRIPT.md)提供 29 场固定剧情与工作条件，只是内容数据，不授任务进度、不开放地图。详见[交付清单](docs/DELIVERY-BOARD.md)、[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)。
 
 以下为此前合并的隔离切片与工程证据，不代表当前优先级、成品美术或正式玩家入口。
 
