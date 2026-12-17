@@ -72,8 +72,9 @@
  *   `spend → gain → brewAtFurnace(orderId)` ⇒ 同一单重放会**真的炼出第二炉**,
  *   只有 537 陈列被世界侧拒掉;现在预占失败 ⇒ 直接拒且**零副作用**。
  */
+import { ROOM_RECIPES } from '../../../../shared/constants/bosses.ts';
 import { ITEM_BY_ID, matchRecipeByTags } from '../../../../shared/constants/items.ts';
-import { DEW_ITEM_ID } from '../../../../shared/types/alchemy.ts';
+import { ALCHEMY_FURNACE_ID, ALCHEMY_GALLERY_ID, DEW_ITEM_ID } from '../../../../shared/types/alchemy.ts';
 import { SETTLEMENT_LEDGER_CAPACITY, SETTLEMENT_ROOMS, settleKeyOf } from '../../systems/idempotency.ts';
 import { ItemSourcePurpose } from '../anticheat.ts';
 import { authoritativeStock, bindItemSource, missingItemReadPort, unbindItemSource } from './item_source.ts';
@@ -586,10 +587,18 @@ function labStandingRejection(host: WorldSaveHost, actorId: string): ActionOutco
     };
   }
   if (row.roomKey !== ALCHEMY_LAB_ROOM_KEY) {
+    const required = ROOM_RECIPES.find((recipe) => recipe.key === ALCHEMY_LAB_ROOM_KEY)?.required;
+    const fixtures = Array.isArray(required) && required.length === 2
+      && required.includes(ALCHEMY_FURNACE_ID) && required.includes(ALCHEMY_GALLERY_ID)
+      ? [ALCHEMY_FURNACE_ID, ALCHEMY_GALLERY_ID].map((id) => {
+        const name = ITEM_BY_ID.get(id)?.name;
+        return (typeof name === 'string' && name.trim()) || `#${id}`;
+      }).join('、') : null;
     return {
       ok: false, kind: 'INVALID',
-      reason: `只有站在炼金室(${ALCHEMY_LAB_ROOM_KEY})里才能用炼金台`
-        + `(当前所在房间:${row.roomKey ?? '无'})`,
+      reason: fixtures === null
+        ? '请进入已识别的炼金室再投料，露天炉旁不算。'
+        : `请进入炼金室再投料：在同一间围合房内摆齐${fixtures}。`,
     };
   }
 
