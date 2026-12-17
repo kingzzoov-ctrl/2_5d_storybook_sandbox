@@ -1,9 +1,8 @@
 /** Dawn opening for an approved ordinary R2 room. No v1 bootstrap, listener,
- * login, preview seats, or hand-authored replacement for the normal CRAFT action. */
+ * login, preview seats, or non-atomic substitute for the formal workshop shift. */
 import type { Clock } from './anticheat.ts';
-import { RoomAction, RoomRuntime } from './room.ts';
+import { RoomRuntime } from './room.ts';
 import { SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
-import { loadPlayerLedger } from '../db/repo.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
@@ -40,6 +39,10 @@ export interface DawnOpeningRoomOptions {
 }
 export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, authority:DawnOpeningRuntimeAuthority<S,J>) {
   const {db,roomId,ownerId}=options, domain=Object.freeze({...options.domain});
+  const outerBoundary=()=>{
+    try {return db.isTransactionActive?.()===false;}catch{return false;}
+  };
+  if(!outerBoundary())throw Error('Formal Dawn requires SQLite outer-transaction status');
   const opened=()=>{
     const o=authority.opened();
     return !!o&&o.db===db&&o.roomId===roomId&&same(o.scope,domain);
@@ -72,10 +75,12 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       throw Error('Corrupt Dawn journal');
     return {phase:row.phase,route:row.route,pending:row.pending};
   }
-  function set(a:string,s:OpeningState) {
-    db.run(`INSERT INTO r2_dawn_opening_v1(world_save,save_epoch,content_rev,actor,phase,route,pending)
-       VALUES(?,?,?,?,?,?,?) ON CONFLICT(world_save,save_epoch,content_rev,actor)
-       DO UPDATE SET phase=excluded.phase,route=excluded.route,pending=excluded.pending`,[...key(a),s.phase,s.route,s.pending]);
+  function savePlain(a:string,phase:number,route:PathChoice|null) {
+    // Plain progress must neither create a pending craft nor clear a legacy one.
+    const changed=db.run(`INSERT INTO r2_dawn_opening_v1(world_save,save_epoch,content_rev,actor,phase,route,pending)
+       VALUES(?,?,?,?,?,?,NULL) ON CONFLICT(world_save,save_epoch,content_rev,actor)
+       DO UPDATE SET phase=excluded.phase,route=excluded.route WHERE r2_dawn_opening_v1.pending IS NULL`,[...key(a),phase,route]);
+    if(changed.changes!==1)throw Error('Dawn journal is not writable');
   }
   let closed=false;
   const allowed=()=>!closed&&opened();
@@ -99,19 +104,24 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     observed:s.phase>=2, shift:s.phase>=4?s.route:null, route:s.route,
     holdingPostal:s.phase===3&&s.route==='postal',
     lamp:s.phase>=5, bookmark:s.phase===6,
-    workshopReview:s.pending!==null});
+    workshopAvailable:false as const, workshopReview:s.pending!==null});
   const pending=()=>Object.freeze({status:'workshop-review-required' as const});
+  const unavailable=()=>no('workshop-unavailable-choose-postal');
   function plain(s:S,command:string,route?:PathChoice) {
+    // A nested savepoint cannot acknowledge durable progress for its caller.
+    if(!outerBoundary())return no('opening-needs-outer-transaction');
     try {return db.transaction(()=>{
       const a=own(s);if(!a)return no('no-current-dawn-seat');
       const m=state(a.actor), advance=(phase:number,path:PathChoice|null=m.route)=>{
-        const updated={phase,route:path,pending:null};set(a.actor,updated);return view(updated);
+        savePlain(a.actor,phase,path);return view({phase,route:path,pending:null});
       };
       if(m.pending)return pending();
       if(command==='inspect-fountain'&&at(a.body,'bucket')&&m.phase===0)return advance(1);
       if(command==='confirm-fountain'&&at(a.body,'briefing')&&m.phase===1)return advance(2);
-      if(command==='choose-shift'&&m.phase===2&&at(a.body,'briefing')&&(route==='workshop'||route==='postal'))
-        return advance(2,route);
+      if(command==='choose-shift'&&m.phase===2&&at(a.body,'briefing')){
+        if(route==='postal')return advance(2,route);
+        if(route==='workshop')return unavailable();
+      }
       if(command==='take-post'&&m.phase===2&&m.route==='postal'&&at(a.body,'dispatch'))return advance(3);
       if(command==='return-post'&&m.phase===3&&m.route==='postal'&&at(a.body,'dispatch'))return advance(2,null);
       if(command==='deliver-post'&&m.phase===3&&m.route==='postal'&&at(a.body,'relay'))return advance(4);
@@ -120,50 +130,22 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       return no('wrong-stage-or-physical-site');
     });}catch{return no('opening-store-unavailable');}
   }
-  function counts(a:string) {
-    const bag=runtime.inventoryOf(a)?.items;
-    return bag?{logs:bag[101]??0,boards:bag[151]??0}:null;
-  }
   function craft(s:S,actionId:unknown) {
+    if(!outerBoundary())return no('opening-needs-outer-transaction');
     if(!valid(actionId))return no('bad-action-id');
     try {
-      // Never put RoomRuntime's in-memory stock changes inside a SQLite transaction
-      // and pretend SQL rollback undoes them. Pending is durable before dispatch.
-      const prepared=db.transaction(()=>{
-        const a=own(s);if(!a)return no('no-current-dawn-seat');
-        const m=state(a.actor);if(m.pending)return pending();
-        const bag=counts(a.actor);
-        if(m.phase!==2||m.route!=='workshop'||!at(a.body,'bench')||!bag||bag.logs<1)
-          return no('use-the-actual-wood-bench');
-        set(a.actor,{phase:3,route:'workshop',pending:actionId});
-        return {status:'ready' as const,actor:a.actor,bag};
-      });
-      if(prepared.status!=='ready')return prepared;
-      const a=prepared.actor;
-      const result=runtime.dispatchAction(a,RoomAction.CRAFT,{itemId:151});
-      const after=counts(a), effect=result.effect;
-      function finalize(phase:number) {return db.transaction(()=>{
-        const m=state(a);
-        if(!allowed()||m.phase!==3||m.route!=='workshop'||m.pending!==actionId)return pending();
-        const next={phase,route:'workshop' as const,pending:null};
-        set(a,next);return view(next);
-      });}
-      if(!result.ok && after?.logs===prepared.bag.logs && after.boards===prepared.bag.boards) {
-        const cleared=finalize(2);
-        return cleared.status==='workshop-review-required'?cleared:no(result.reason??'craft-denied');
-      }
-      if(!result.ok||effect?.itemId!==151||effect.produced!==2||
-         after?.logs!==prepared.bag.logs-1||after.boards!==prepared.bag.boards+2||!runtime.saveWorldNow('manual'))return pending();
-      const dur=loadPlayerLedger(roomDb,a);
-      if(!dur||(dur.counts.get(101)??0)!==after.logs||(dur.counts.get(151)??0)!==after.boards)return pending();
-      return finalize(4);
-    } catch {return pending();} // Unknown result is deliberately not dispatchable again.
+      const a=own(s);if(!a)return no('no-current-dawn-seat');
+      // No formal native receipt capability yet. Never dispatch the ordinary
+      // craft, stage a new request, or infer a result from bag quantities.
+      return state(a.actor).pending?pending():unavailable();
+    }catch{return no('opening-store-unavailable');}
   }
   return Object.freeze({
     // Server-owned composition ports. Do not expose WorldSim, RoomRuntime,
     // admission, account tables or old room tokens to a browser.
     world,runtime,normalEntry:false as const,
     admit(join:J) {
+      if(!outerBoundary())return no('opening-needs-outer-transaction');
       if(!allowed())return no('closed-world');
       const a=authority.admissionOf(join);
       if(!a||!valid(a.actorId)||!same(a,domain)||a.region!==REGION||a.mapVersion!==MAP)
@@ -172,8 +154,11 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       const j=runtime.join({userId:a.actorId});
       return j.ok?{status:'dawn-member' as const}:no(j.reason??'room-join-denied');
     },
-    readOwn(s:S) {try {const a=own(s);return a?view(state(a.actor)):no('no-current-dawn-seat');}
-      catch{return no('opening-store-unavailable');}},
+    readOwn(s:S) {
+      if(!outerBoundary())return no('opening-needs-outer-transaction');
+      try {const a=own(s);return a?view(state(a.actor)):no('no-current-dawn-seat');}
+      catch{return no('opening-store-unavailable');}
+    },
     inspectFountain:(s:S)=>plain(s,'inspect-fountain'),
     confirmFountain:(s:S)=>plain(s,'confirm-fountain'),
     chooseShift:(s:S,r:PathChoice)=>plain(s,'choose-shift',r),
@@ -183,7 +168,8 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     readReturnLamp:(s:S)=>plain(s,'read-return-lamp'),
     keepBookmark:(s:S)=>plain(s,'keep-bookmark'),
     craftOnBench:craft,
-    // Feed the trusted Dawn-Creek bridge's committedDawnWork port, not its client.
+    // Read-only inside the trusted bridge's own crossing transaction; not a
+    // player command or an independent publish/commit boundary.
     committedDawnWork(a:string,f:OwnDawnFact):FormalDawnWorkReceipt|null {
       try {
         if(!allowed()||!valid(a))return null;
