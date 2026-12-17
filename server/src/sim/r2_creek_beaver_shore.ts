@@ -16,7 +16,7 @@ export const D3_BEAVER_SHORE=Object.freeze({rack:RACK,view:H,adultHome:HOME,adul
 type Cell=readonly[number,number];
 type Save={worldNamespace:'storybook-r2';contentRevision:'r2-region-content-set@1';worldSaveId:string;saveEpoch:string;mapVersion:typeof MAP};
 type Body=Readonly<{x:number;y:number;z:number}>;
-type World=Pick<WorldSim,'grid'|'fluid'|'mobHost'|'physics'|'frame'|'playerPosition'|'addMob'>;
+type World=Pick<WorldSim,'grid'|'fluid'|'mobHost'|'physics'|'frame'|'playerPosition'|'vitalsOf'|'addMob'>;
 type Scene={scope:Save;world:World;publicRevision:number;terrainRevision:number;minimumSupply:boolean};
 export interface CreekEcologyWindow {
   readonly scope:{worldSaveId:string;saveEpoch:string;mapVersion:typeof MAP};
@@ -251,16 +251,23 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       return j?.stage==='relocated'&&j.maintenanceSigned===true
         ?{scope,actorId,eventId:j.token,applied:true,route:'ecology',stage:'work',kind:'safe-branch-flow',mode:'equivalent'}:null;
     },
-    /** This is an ecology work-window, not a valve or minimum-supply receipt.
-     * Future D3 water signer must consume it on the same save's desk. */
+    /** Paid shore work stays in history. Opening water additionally needs
+     * the current living owner, still on this route and at the real control. */
     ownSafeWindow(session:S):CreekEcologyWindow|null{
-      const a=actor(session),r=room(),j=a?own(a):null;
-      if(!a||!r||r.minimumSupply||!j||j.stage!=='relocated'||j.pickFrame===null||j.doneFrame===null||j.doneFrame<=j.pickFrame||
-        !ready()||!ownStand(a,OPERATE)||!host.mayOperatePublicWater(a)||
-        r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision)return null;
-      return {scope,actorId:a,eventId:j.token,kind:'adult-relocated-shore-branch' as const,waterRevision:j.waterRevision,
-        terrainRevision:j.terrainRevision,adultId:CREEK_PROTECTED_ADULT,pickFrame:j.pickFrame,
-        doneFrame:j.doneFrame,nestLevels:j.levels};
+      try{
+        const a=actor(session),r=room();
+        if(!a||!r||r.minimumSupply||!ownStand(a,OPERATE))return null;
+        const v=world.vitalsOf(a);
+        if(!v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||
+          host.ownEcologyAccepted(a)!==true||host.mayOperatePublicWater(a)!==true||!ready())return null;
+        const j=own(a);
+        if(!j||j.stage!=='relocated'||j.pickFrame===null||j.doneFrame===null||j.doneFrame<=j.pickFrame||
+          r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision||room()!==r)return null;
+        return Object.freeze({scope:Object.freeze({worldSaveId:realm.worldSaveId,saveEpoch:realm.saveEpoch,mapVersion:realm.mapVersion}),
+          actorId:a,eventId:j.token,kind:'adult-relocated-shore-branch' as const,waterRevision:j.waterRevision,
+          terrainRevision:j.terrainRevision,adultId:CREEK_PROTECTED_ADULT,pickFrame:j.pickFrame,
+          doneFrame:j.doneFrame,nestLevels:Object.freeze([...j.levels])});
+      }catch{return null;} // Fail this window read only; do not stall another worker or rewrite history.
     },
   });
 }
