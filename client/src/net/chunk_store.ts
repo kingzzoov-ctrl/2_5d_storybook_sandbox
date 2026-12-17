@@ -90,6 +90,7 @@ export class ClientChunkStore {
   private readonly byKey = new Map<string, StoredChunk>();
   private readonly dirtyKeys = new Set<string>();
   private frames = 0;
+  private terrainWrites = 0;
 
   /** 已落地的块数。 */
   get size(): number {
@@ -99,6 +100,12 @@ export class ClientChunkStore {
   /** 已落地的帧数(单调;与 `size` 分开 —— 一帧可以只含 0 块,也可以含 8 块)。 */
   get appliedFrames(): number {
     return this.frames;
+  }
+
+  /** Client-side recheck signal for writes/clears, not a wire version or
+   * proof that any particular chunk changed. Empty frames don't advance it. */
+  get terrainRevision(): number {
+    return this.terrainWrites;
   }
 
   /**
@@ -122,6 +129,7 @@ export class ClientChunkStore {
       changed.add(key);
     }
     this.frames += 1;
+    if (changed.size > 0) this.terrainWrites += 1;
     return { changed: this.sortKeys(changed), added, replaced };
   }
 
@@ -176,6 +184,7 @@ export class ClientChunkStore {
 
   /** 清空(重连换世代 / 卸载时用)。脏标记一并清。 */
   reset(): void {
+    if (this.byKey.size > 0) this.terrainWrites += 1;
     this.byKey.clear();
     this.dirtyKeys.clear();
   }
