@@ -42,9 +42,9 @@
 |---|---|---|
 | 世界与场景：`docs/R2-NINE-REGION-LEVEL-PACK.md`、`shared/world/r2_level_seams.ts` | 九张节点图：出生/入口→地标→作业→安全返程，逐边标双向/单向、保底与受天气影响；先做夜窑浅场可编辑环境包 | 剧情用地点锚，战斗用合法出生/撤离锚；不在剧情脚本私填碰撞坐标 |
 | 主线与 NPC 剧本：`shared/content/r2_campaign_book.ts`、`docs/R2-CAMPAIGN-PRODUCTION-SCRIPT.md` | 九章固定节点、两种解法、岗位原话、错因/回退、岗位请假、返访与下一站；固定章、动态委托分别登记 | 读取地标与本人/队伍/公共三类真事实；不动地图、不凭材料数或别人领奖判全章完成 |
-| 生物与战斗：`docs/CREATURE-ECOLOGY-AND-BOSSES.md`＋河原生物源包 | 旧 `mob_*`/`boss_*` 对应九地生态，普通/精英/Boss 分层；先做河狸与机甲河狸不同身形、动作、预警/退路 | 世界放锚、经济定原材料用途；区域和 R2 章节不是同一命名域；不改地图来容纳攻击，不用首领掉落锁主线 |
+| 生物与战斗：`docs/CREATURE-ECOLOGY-AND-BOSSES.md`；分层源 `art/field-guide/valley/valley-originals.svg`，导出 `client/src/three/creature-art/valley-wardens.png` | 旧 `mob_*`/`boss_*` 对应九地生态，普通/精英/Boss 分层；先做河狸与机甲河狸不同身形、动作、预警/退路 | 候选接旧世界 `client/src/three/valley_creature_art.ts`＋`boot.ts` 的生物/首领立牌，未合入此基线，不是 R2 正式接线。世界组放锚、经济组定用途；首领掉落不锁主线 |
 | 角色与世代：`art/town/born-residents/v1/`、`client/src/assets/resident-family-v1/`（候选） | 胸像与全身分别列图集。人形以身体/肤色、头发、五官、衣、装备复用；首组 CHILD/ADULT 四向站姿不是少年或跑步全身包 | [既有外观合同](../server/src/npc/r2_appearance_projection.ts)供角色所有者/装备读口扩展；不从姓名、对白、头像或 AI 推导家谱/背包 |
-| 经济、工位与生成：`client/src/ui/regional_workshop_catalog.ts`、`docs/R2-REGIONAL-WORKSHOP-ECONOMY.md` | 每区可达原料、现成配方和工位、耗用/成品去向、失败/退回；标出跨区供需及替代，已知制作与开放炼金分账 | 物流只结算自己保管中的批次；AI 可提用品用途/外观/台词，不裁决钱、伤害、出生或主线证据 |
+| 经济、工位与生成：`content/r2/regional_workshops.ts`、`docs/R2-REGIONAL-WORKSHOP-ECONOMY.md` | 每区可达原料、现成配方和工位、耗用/成品去向、失败/退回；标出跨区供需及替代，已知制作与开放炼金分账 | 物流只结算自己保管中的批次；AI 可提用品用途/外观/台词，不裁决钱、伤害、出生或主线证据 |
 | 整合与发布：本文、README 和 DELIVERY-BOARD 的入口/状态 | 每个交件登记 **基线、唯一键、源件与资源、调用者、归属、缺项、下一接手组**；单一集成窗口登记冲突及优先级 | 先处理跨组碰撞或缺实现；不以小 PR 数量、样台绿灯、候选分支或有 PNG 报全项目完成 |
 
 **共享接口卡（制作约束，不是新线上 API）：**
