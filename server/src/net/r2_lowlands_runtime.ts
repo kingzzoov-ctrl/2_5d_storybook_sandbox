@@ -103,12 +103,14 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     return j.status==='own-creek-journal'&&j.route===route;
   }
   let publicWater:ReturnType<typeof bindFormalCreekRepairRoom<S>>['latestMinimumCommission']=()=>null;
+  let canBeginCourierCommission:ReturnType<typeof bindFormalCreekRepairRoom<S>>['canBeginCourierCommission']=()=>false;
   const post=mountFormalCreekPost(db,scope,world,{
     opened:()=>validSave()?{db,scope,world}:null,
     seatOf(s:S){const a=crew(s);return a?{actorId:a.actorId,scope}:null;},
     ownCourierAccepted:a=>ownsRoute(a,'courier'),
     installationApproved:()=>authority.mayInstallFormalPost?.()===true,
     latestMinimumCommission:()=>publicWater(),
+    canBeginCourierCommission:(s,a)=>canBeginCourierCommission(s,a),
   });
   const workshop=bindCreekWorkshopSupply(db,{
     room:()=>validSave()?{domain:supplyScope,world}:null,save:()=>validSave()?supplyScope:null,
@@ -133,6 +135,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     },
   });
   publicWater=repair.latestMinimumCommission;
+  canBeginCourierCommission=repair.canBeginCourierCommission;
   const filterWork=bindCreekFilterMaintenance(db,scope,{...waterAuthority,
     ownRepairAccepted:a=>ownsRoute(a,'repair'),latestMinimumCommission:repair.latestMinimumCommission});
   function admit(j:J){
@@ -276,10 +279,13 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
             return Object.freeze({...received,journal:bridge.creek.workFromRoom(s,'work')});
           } catch {return Object.freeze({...received,journalStatus:'read-committed-mail-again' as const});}
         },
-        openSluice(s:S,request:Parameters<typeof repair.actions.openCourierSluice>[1]){
-          if(!request||Object.keys(request).length!==2||!key(request.requestId)||
-             !Number.isSafeInteger(request.expectedPublicRevision)||request.expectedPublicRevision!==live.publicRevision||
-             live.minimumSupply||!post?.ownValveProof(s))return deny('need-own-signed-spare-at-actual-sluice');
+        openSluice(s:S,raw:Parameters<typeof repair.actions.openCourierSluice>[1]){
+          const request=repair.readCourierSluiceRequest(raw);
+          if(!request)return deny('invalid-d2-water-request');
+          if(request.expectedPublicRevision!==live.publicRevision||live.minimumSupply||
+             !repair.canOperateReceivedCourierSluice(s))
+            return deny('need-own-signed-spare-and-active-worker-at-actual-sluice');
+          if(!repair.readCourierSluiceRequest(request))return deny('invalid-d2-water-request');
           // On restart/after an ambiguous receive-journal response, re-read
           // the single durably received packet; no additional pickup/debit.
           try {
