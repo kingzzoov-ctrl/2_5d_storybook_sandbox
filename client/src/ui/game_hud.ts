@@ -76,6 +76,8 @@ export interface GameHudEvents {
   onSelectItem?: (itemId: number) => void;
   /** 触屏互动按钮被点(传对应的键名 `e` 采集 / `f` 拾取);不给 ⇒ 不显示按钮(键盘设备) */
   onAction?: (key: 'e' | 'f') => void;
+  /** 单独的「拆除」按钮，不复用采集或根据目标类型分派。仅触屏宿主提供。 */
+  onDismantle?: () => void;
   /** 物品 id → 显示名(热键栏 title / 「手持:」共用);不给 ⇒ 只查内容表 */
   itemName?: (itemId: number) => string | undefined;
 }
@@ -275,8 +277,7 @@ export function createGameHud(): GameHud {
         + 'background:rgba(62,39,35,.82);border:2px solid #f6d9a8;', bar);
       const bagText = mk('font-size:11px;opacity:.9;text-shadow:0 1px 2px #3e2723;', bar);
 
-      /* 触屏互动按钮:手机没有 E / F 键,不加的话砍不了树、捡不了掉落。
-         点下去由调用方派发同一个键盘事件 ⇒ 与键盘走同一条动作链路。 */
+      /* 采集与拾取保留自己的按键槽；旧槽 e 的触屏回调是采集，不是键盘拆除。 */
       const actionBtns: HTMLElement[] = [];
       const onAction = events?.onAction;
       if (onAction !== undefined) {
@@ -297,6 +298,36 @@ export function createGameHud(): GameHud {
           b.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); onAction(d.key); });
           actionBtns.push(b);
         }
+      }
+
+      const onDismantle = events?.onDismantle;
+      if (onDismantle !== undefined) {
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.id = 'gh_dismantle';
+        b.textContent = '拆除';
+        b.dataset.actionKey = 'dismantle';
+        b.setAttribute('aria-label', '拆除面前那格');
+        b.style.cssText = 'position:absolute;right:calc(12px + env(safe-area-inset-right,0px));'
+          + 'bottom:calc(244px + env(safe-area-inset-bottom,0px));width:48px;height:48px;'
+          + 'border-radius:50%;font-family:inherit;font-size:15px;font-weight:800;color:#3e2723;background:rgba(255,248,236,.94);'
+          + 'border:3px solid #3e2723;box-shadow:0 3px 0 rgba(62,39,35,.5);'
+          + 'pointer-events:auto;cursor:pointer;touch-action:manipulation;';
+        // 竖窄屏在拆除左侧留 8px，不让文字卡盖钮；宽屏的旧文字布局由 index.html 保持。
+        toast.style.left = 'calc(8px + env(safe-area-inset-left,0px))';
+        toast.style.transform = 'none';
+        toast.style.maxWidth = 'min(92vw, calc(100vw - 76px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)))';
+        b.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
+        b.addEventListener('keydown', (ev) => {
+          // 保留原生按钮键盘/读屏激活，但不要把同一次空格冒泡成全局攻击。
+          if (ev.key === ' ' || ev.code === 'Space' || ev.key === 'Enter') ev.stopPropagation();
+        });
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (b.isConnected && b.parentNode === layer && layer.parentNode === root) onDismantle();
+        });
+        layer.appendChild(b);
+        actionBtns.push(b);
       }
 
       els = { meName, meFill, meText, target, targetName, targetFill, prompt, toast, hotbar, bagText, heldText, actionBtns };

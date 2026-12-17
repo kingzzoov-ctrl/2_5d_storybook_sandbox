@@ -799,8 +799,20 @@ function main(): void {
   gameHud.mount(root, {
     onPrompt: () => { performPrompt(promptNow().action); },
     onSelectItem: (id) => { tapPlaceMode = nextPlaceMode(tapPlaceMode, lastItemId, id); lastItemId = id; },
-    /* 触屏「采集」发送真 GATHER;「拾取」仍沿用键盘 F。键盘 E 拆除不变。 */
+    /* 采集、拾取、拆除是三个独立触屏操作；不根据目标类型自动改发拆除。 */
     ...(coarsePointer ? {
+      onDismantle: () => {
+        if (handle.textInputActive()) return;
+        const spec = ACTION_KEYS.e!;
+        const me = authoritativeCenter();
+        if (session?.state !== 'live') { lastAction = `${spec.label} ✗ 未联机`; return; }
+        if (!me) { lastAction = `${spec.label} ✗ 快照里还没有自己`; return; }
+        const cell = cellInFront(me, facing);
+        const sent = session.sendAction({ action: spec.action, x: cell.x, y: cell.y });
+        lastAction = sent
+          ? `${spec.label} → 格(${cell.x},${cell.y}) 朝向 ${facingLabel(facing)}`
+          : `${spec.label} ✗ 未发送`;
+      },
       onAction: (key: 'e' | 'f') => {
         if (key === 'e') {
           const me = authoritativeCenter();
