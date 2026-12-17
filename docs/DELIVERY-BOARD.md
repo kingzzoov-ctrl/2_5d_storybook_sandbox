@@ -4,13 +4,13 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 制作流水｜2026-12-17 22:01（UTC+8）
+## 制作流水｜2026-12-17（UTC+8）
 
 | 线 | 现在的位置 | 下一步 |
 | --- | --- | --- |
-| 已合并 | [#106](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/106) 是 v1 正常首镐路径，已有桌面 Chrome 触屏模拟证据，不是真机；[#107](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/107) 仅合九区制作计划。 | 按独立改动审查后及时合并，每次同步 README 和本表。 |
-| R2 开场与溪湾 | 本地候选 `3bd95eb`：晨曦开场、同档访次、溪湾导板、邮路与生态三路框架，含归水后的本人维护。**暂停合并**：新世界里独行走邮路只能交件，不能使公共水实际归流，当前也不能换线。 | 补邮路独行可做的真实工序和安全退路。公共供水不替任何人写个人章末。 |
-| 九区世界 / 固定主线 | [九区主线制作本](R2-CAMPAIGN-PRODUCTION-SCRIPT.md)的 29 场固定文本、工单和失败恢复条件已入库；地图与生产权限尚未接完，不代表九区可达。已登记[九区服务端挂点与溪湾北岸↔河原高岸的原地图落脚位](R2-PRODUCTION-REGION-CONTRACT.md)；已另记录回页前庭两条原版步道与退路；没有正式交通，云缆原岸仍封。 | 接九区共用生产注册、同档去返和各区任务/玩法挂点；先接本人溪湾章末到河原，缺权限、配置或内容时保持关闭。 |
+| 已合并 | [#106](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/106) v1 首镐（桌面 Chrome 模拟、非真机）；[#107](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/107) 九区计划；[#108](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/108) 当时交付状态；[#109](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/109) 主线制作本；[#110](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/110) 地区登记与北岸；[#111](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/111) 两区岗位；[#112](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/112) 回页前庭干路。 | 合并代码或文档不等于房间启用、真实联机、设备验收或部署。 |
+| R2 开场与溪湾 | 最新本地候选接了本人同档开场、溪湾三路、授权独行邮路归水与未投入换线，替代卡章的旧候选 `3bd95eb`。新的第一章候选未合入，默认入口未挂。 | 仅作源码复核；仍需正式身份、房间和工位授权。公共供水不替任何人写个人章末。 |
+| 九区世界 / 固定主线 | [主线制作本](R2-CAMPAIGN-PRODUCTION-SCRIPT.md) 29 场已入库。[地区登记与地理合同](R2-PRODUCTION-REGION-CONTRACT.md)含北岸、高岸、前庭及溪湾两条本地早岔。绯樱北坡与夜窑南崖只到现有干脚，岩格和跨区入口仍关。 | 接本人溪湾章末到河原，再铺通两个早岔；权限、设置或内容缺失时保持关闭。 |
 | 玩法 / 经济 / 居民 | [晨曦与溪湾居民续岗框架](R2-RESIDENT-ROLE-LIFECYCLE.md)已入库，待正式宿主挂接；岗务不随亲缘传播。果园生产与托管批、家庭世代、可选战斗与撤离仍为候选。 | 按真实地图、本人权限、在场动作和同档事务逐项装配；暂不扩大到默认入口。 |
 | 美术 / 测试 / 上线 | 已否决的原稿和样稿冻结，不作为成品或回退；当前停止新增美术与测试。R2 未启用公开入口、未开放试玩或部署。 | 优先完成世界、玩法和任务框架；体验与发布验收后置。 |
 

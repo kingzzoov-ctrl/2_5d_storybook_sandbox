@@ -13,9 +13,11 @@
 
 **制作入口：** [九区 × 八项制作缺口与里程碑](docs/R2-PRODUCTION-INTEGRATION.md)。当前先做世界、玩法和任务框架，暂停新增美术和测试；审过的独立改动及时合并，与发布验收分开。
 
-**晨曦群岛 R2 开发中，尚未开放试玩。** 更新于 2026-12-17 22:01（UTC+8）。已入主干的是 [v1 首镐路线 #106](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/106) 和 [R2 九区制作计划 #107](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/107)，不是九区正式玩法或手机验收。
+**晨曦群岛 R2 开发中，尚未开放试玩。** 制作状态更新于 2026-12-17（UTC+8）。
 
-R2 第一章已做出晨曦镇开场、溪湾三路与同存档的本地代码；目前邮路独行无法归水、接受后不能换线，因此暂不合并。[生产登记与干岸地理合同](docs/R2-PRODUCTION-REGION-CONTRACT.md)已入库，收录溪湾北岸和回页前庭的局部干路；同档往返、任务和玩法仍需实际宿主装配。[居民续岗框架](docs/R2-RESIDENT-ROLE-LIFECYCLE.md)只登记晨曦与溪湾的固定指引，不替玩家办结，也不接家户或美术。[九区主线制作本](docs/R2-CAMPAIGN-PRODUCTION-SCRIPT.md)提供 29 场固定剧情与工作条件，只是内容数据，不授任务进度、不开放地图。详见[交付清单](docs/DELIVERY-BOARD.md)、[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)。
+- **已合并：** [v1 首镐 #106](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/106)（桌面 Chrome 触屏模拟，非真机）、[九区计划 #107](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/107)、[制作状态 #108](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/108)、[29 场主线制作本 #109](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/109)、[地区登记与北岸 #110](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/110)、[晨曦与溪湾居民岗位 #111](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/111)、[回页前庭干路 #112](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/112)。[世界登记与地理合同](docs/R2-PRODUCTION-REGION-CONTRACT.md)也记录溪湾通往绯樱与夜窑的两端本地干路；两个跨区通道都没铺通。
+- **已写代码，未入主干或未挂房间：** 晨曦镇与溪湾第一章的新本地候选接上了获准独行邮差的归水操作和未投入换线，等待源码审查合并；既有岗位代码尚未接默认房间。
+- **仍缺：** 正式账号和普通房间、本人从溪湾进入河原及后续区域同档往返、其余区域玩法和体验验收。详见[交付清单](docs/DELIVERY-BOARD.md)、[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)。新增美术和测试仍暂停。
 
 以下为此前合并的隔离切片与工程证据，不代表当前优先级、成品美术或正式玩家入口。
 
