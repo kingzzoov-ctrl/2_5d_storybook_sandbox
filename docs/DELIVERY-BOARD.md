@@ -2,6 +2,8 @@
 
 **历史工程快照 [b6e510b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/b6e510bc851c0723537348c2d593ffb619ec6893)，GitHub 主线（2026-12-17，UTC+8）。** 本页只登记执行与签收，不替代[README 当前进度](../README.md)、[设计索引](GAME-DESIGN-INDEX.md)、[九地主线](DESIGN-R2-MAINLINE-SPINE.md)、[30 系统规格](DESIGN-SYSTEMS-AND-RELEASE.md)、[玩法愿景](GAME-VISION.md)、[历史盘点](PROJECT-READINESS.md)、[路线图](PROJECT-ROADMAP.md)。按能力记录，连通真实路径、素材入库或验收改变状态时才同步 README 与清单。每个里程碑贴准确 SHA 或 PR、复验命令／环境、结果与未覆盖项；并行工作由最后一列的负责角色继续交接。
 
+**认领与接手：** 去[任务认领与交接](R2-TASK-BOARD.md)看负责人、按编号认领并勾选。本交付板只记功能范围、实际合并和验收证据，不登记认领；勾选局部交件不等于通关或发布验收。
+
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
 ## 制作流水｜2026-12-17（UTC+8）
