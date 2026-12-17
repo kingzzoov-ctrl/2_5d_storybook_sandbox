@@ -42,7 +42,7 @@ import {
 import { isTerrainFrame } from '../../../shared/net/terrain.ts';
 import { ClientStateStore, type ApplyResult } from './state_store.ts';
 /* ★ WS-FND-182:块存储 —— 与 `state_store.ts` 同一纪律(纯数据,不 import three)。 */
-import { ClientChunkStore } from './chunk_store.ts';
+import { ClientChunkStore, type StoredChunk } from './chunk_store.ts';
 /* ★ WS-FND-228:地面掉落物下行帧的解码(纯函数在 `stage/`,有判据)。 */
 import { parseGroundFrame, type GroundItemWire } from '../stage/ground_items.ts';
 /* ★ WS-FND-231:Boss 站位下行帧的解码(纯函数在 `stage/`,有判据)。 */
@@ -428,6 +428,11 @@ export interface SessionHandle {
    * 省略时退化为自建(只有单测 / 冒烟才该这样用)。
    */
   readonly chunks: ClientChunkStore;
+  /** 寻路只认本连接 welcome 后落地的块；显示与移动预测仍读 chunks。 */
+  readonly connectionTerrain: Pick<ClientChunkStore, 'get' | 'terrainRevision'> & {
+    /** 当前 socket 仍打开、已握手；不代表周围地形已收到。 */
+    readonly ready: boolean;
+  };
   readonly state: SessionState;
   /** 服务端指纹(握手收到后可用;核心是**只读记账**,见文件头)。 */
   readonly serverContentClaim: string | null;
@@ -848,6 +853,26 @@ export function createSession(opts: SessionOptions): SessionHandle {
   let state: SessionState = 'idle';
   let serverClaim: string | null = null;
   let socket: WebSocketLike | null = null;
+  let terrainOwner: WebSocketLike | null = null;
+  // 仅保留这代每个 key 最后一个实际落地的快照引用。解码每次新造 tiles，
+  // 共享存储整块替换；旧 socket 即便写回共享库，也不能覆盖这份寻路证据。
+  const connectionChunks = new Map<string, StoredChunk>();
+  let connectionTerrainRevision = 0;
+  const beginConnectionTerrain = (owner: WebSocketLike | null): void => {
+    terrainOwner = owner;
+    connectionChunks.clear();
+    connectionTerrainRevision += 1;
+  };
+  const isCurrentOpenSocket = (source: WebSocketLike): boolean =>
+    socket === source && source.readyState === 1;  /* OPEN */
+  const ownsConnectionTerrain = (source: WebSocketLike): boolean =>
+    isCurrentOpenSocket(source) && terrainOwner === source && state === 'live';
+  const connectionTerrain: SessionHandle['connectionTerrain'] = {
+    get ready() { return socket !== null && ownsConnectionTerrain(socket); },
+    // 非空本代地块或换代才需重查 UX-01 的缓存；空帧和旧帧不计。
+    get terrainRevision() { return connectionTerrainRevision; },
+    get(key) { return connectionTerrain.ready ? connectionChunks.get(key) : undefined; },
+  };
   let droppedFrames = 0;
   /* ★ WS-FND-134(P1):服务端拒绝报文的留证(见 `SessionHandle.lastReject`)。 */
   let lastReject: RejectFrame | null = null;
@@ -903,6 +928,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
   let clockFirstPending = true;
 
   const setState = (s: SessionState, detail?: string): void => {
+    if (s !== 'live' && terrainOwner !== null) beginConnectionTerrain(null);
     state = s;
     opts.events.onState?.(s, detail);
   };
@@ -924,7 +950,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
    * 内容坏了」混进去会让 `binaryType` 那一类判据失去分辨力(见它的长注释)。
    * ⇒ 走专用计数 `lastTerrainError` + 同一条 `onDrop` 出口。
    */
-  const applyTerrainFrame = (payload: Uint8Array): void => {
+  const applyTerrainFrame = (source: WebSocketLike, payload: Uint8Array): void => {
     let changed: string[];
     try {
       changed = chunkStore.applyWire(payload).changed;
@@ -932,6 +958,13 @@ export function createSession(opts: SessionOptions): SessionHandle {
       lastTerrainError = (e as Error).message;
       opts.events.onDrop?.(`地形帧解码失败:${lastTerrainError}`);
       return;
+    }
+    if (changed.length !== 0 && ownsConnectionTerrain(source)) {
+      for (const key of changed) {
+        const chunk = chunkStore.get(key);
+        if (chunk !== undefined) connectionChunks.set(key, chunk);
+      }
+      connectionTerrainRevision += 1;
     }
     terrainFrames += 1;
     opts.events.onTerrain?.({ changed, store: chunkStore });
@@ -1193,6 +1226,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
     }
 
       sock.addEventListener('open', (() => {
+        if (!isCurrentOpenSocket(sock)) return;
         /* ★ WS-FND-113:连接**真的**建立起来了 —— 先报 `epoch`,再发握手。
            顺序不能反:调用方(重连)据 `epoch` 复位本地预测链,而复位必须在
            **第一条上行之前**完成,否则新一代命令会带着上一代的 `seq` 发出去。 */
@@ -1230,6 +1264,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
           unrefTimer(handshakeTimer);
         }
         opts.events.onOpen?.(epoch);
+        if (!isCurrentOpenSocket(sock)) return;
         /* 连接建立后**先**发握手。上行也走 1 字节类型头,服务端据此分流。 */
         const hello: HelloFrame = {
           t: 'hello',
@@ -1239,7 +1274,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
         try {
           sock.send(encodeClientFrame(new TextEncoder().encode(JSON.stringify(hello)), true));
         } catch (e) {
-          setState('failed', (e as Error).message);
+          if (socket === sock) setState('failed', (e as Error).message);
         }
       }) as never);
 
@@ -1307,18 +1342,23 @@ export function createSession(opts: SessionOptions): SessionHandle {
              就是那条被吞掉的路(玩家只看到 "closed → 重连",不知道为什么被拒)。 */
           const w = JSON.parse(new TextDecoder().decode(cls.payload)) as DownlinkText;
           if (w.t === 'welcome') {
+            // 旧 socket 的消息不能变更新身份、关闭新握手计时或建立寻路世代。
+            if (!isCurrentOpenSocket(sock)) return;
             if (w.protocolVersion !== PROTOCOL_VERSION) {
               setState('failed',
                 `协议版本不匹配:服务端 ${w.protocolVersion} / 本地 ${PROTOCOL_VERSION}`);
               return;
             }
+            beginConnectionTerrain(sock);
             serverClaim = w.contentClaim;
             store.setLocalPlayerId(w.playerId);
             /* ★ WS-FND-254:每次握手完成都重置:重连后的第一个好钟点帧必须直接对齐。 */
             clockFirstPending = true;
             opts.events.onWelcome?.(w);
+            if (!isCurrentOpenSocket(sock)) return;
             /* ★ WS-FND-317:地形碰撞标志(只认字面 `true`,老服务端不发该键 ⇒ false)。每次握手都调,重连后按最新一帧覆盖。 */
             opts.events.onTerrainCollision?.(w.collision === true);
+            if (!isCurrentOpenSocket(sock)) return;
             /* ★ WS-FND-167:握手真的完成了 ⇒ "等 welcome"的超时作废。 */
             clearTimeouts();
             setState('live');
@@ -1352,6 +1392,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
                与 `npcQuests` 分支并列、互不牵连(那一支一字不动)。 */
             applyNpcStoryFrame(w);
           } else if (w.t === 'reject') {
+            if (socket !== sock) return;
             /* ★ WS-FND-134(P1):**服务端拒绝报文**。三处同时暴露(状态 / 字段 /
                回调)—— 任一处单独存在时,"为什么被拒"都可能在现场丢失
                (状态会被 close 覆盖、回调可能没人注册、字段要有人去读)。 */
@@ -1379,8 +1420,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
             opts.events.onDrop?.(`收到未知文本报文 t=${String((w as { t?: unknown }).t)}`);
           }
         } catch (e) {
-          /* 握手 JSON 坏 ⇒ 明确失败(握手无法猜) */
-          setState('failed', `welcome 解析失败:${(e as Error).message}`);
+          /* 当前连接握手 JSON 坏 ⇒ 明确失败；旧 socket 不改本次会话状态。 */
+          if (socket === sock) setState('failed', `welcome 解析失败:${(e as Error).message}`);
         }
         return;
       }
@@ -1394,7 +1435,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
          会以「协议版本不匹配:84」的形态报出来,而那个原因指向的是**编码器**,
          不是它真的错在哪(本仓反复记的「症状名 ≠ 成因名」)。 */
       if (isTerrainFrame(cls.payload)) {
-        applyTerrainFrame(cls.payload);
+        applyTerrainFrame(sock, cls.payload);
         return;
       }
       /* ── ★ WS-FND-188:NPC 帧**也先分流** ──
@@ -1462,6 +1503,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
     get store() { return store; },
     /* ★ WS-FND-182:地形通道的三个读数(与 `store` / `droppedFrames` 并列,不混用)。 */
     get chunks() { return chunkStore; },
+    connectionTerrain,
     get terrainFrames() { return terrainFrames; },
     get lastTerrainError() { return lastTerrainError; },
     /* ★ WS-FND-188:NPC 通道的两个读数(**分开**计 —— 地形分批、NPC 整表;★ WS-FND-222 起主世界的居民走位还会再来更新帧)。 */

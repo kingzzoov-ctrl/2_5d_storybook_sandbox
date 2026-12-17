@@ -791,9 +791,11 @@ function main(): void {
   };
   // One normal touch objective and one real GATHER action, never a simulated E/BREAK_BLOCK.
   const firstPickNow = () => {
+    const terrain = session?.connectionTerrain;
+    if (terrain === undefined) return null;
     const me = authoritativeCenter();
-    return firstPick.read({ live: session?.state === 'live', playerId, me,
-      npcs: npcList, ledger: npcQuestProgress, bag, chunks: chunkStore,
+    return firstPick.read({ live: terrain.ready, playerId, me,
+      npcs: npcList, ledger: npcQuestProgress, bag, chunks: terrain,
       talkTarget: me === null ? null : nearbyNpc(npcList, me.x, me.y)?.id ?? null });
   };
   gameHud.mount(root, {
