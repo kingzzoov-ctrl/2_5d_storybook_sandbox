@@ -7,6 +7,7 @@ import { KILN_ARCHIVE_EXIT,KILN_ARCHIVE_K9_MAP,KILN_ARCHIVE_FOYER_MAP,KILN_ARCHI
 import { SALT_TIDE_CHAPTER } from './salt_tide_strait_scene.ts';
 import { SALT_ARCHIVE_CUT,SALT_ARCHIVE_LANDING_MAP,SALT_ARCHIVE_POST,SALT_ARCHIVE_WALK } from './salt_archive_landing_scene.ts';
 import type { R2ProductionSave } from '../r2_production_regions.ts';
+import { localPublicFootprint, readLocalDryRetreat } from './r2_local_dry_retreat.ts';
 
 export const ARCHIVE_PUBLIC_ACCESS='clockwork-foyer-public-return@1';
 type Area=typeof ARCHIVE_CHAPTER|typeof NIGHT_KILN_CHAPTER|typeof SALT_TIDE_CHAPTER;
@@ -33,7 +34,6 @@ const caseRelay='clockwork-archive-case-relay-workshop@1';
 const archiveMaps=new Set([ARCHIVE_MAP,KILN_ARCHIVE_FOYER_MAP,caseRelay,'clockwork-archive-relay-gallery-study@1']);
 const foot=(p:ArchiveCell):Foot=>Object.freeze({x:p[0]+.5,y:p[1]+.5,z:0});
 const near=(a:Foot,b:Foot)=>a.z===0&&Number.isFinite(a.x)&&Number.isFinite(a.y)&&Math.abs(a.x-b.x)<=.25&&Math.abs(a.y-b.y)<=.25;
-const id=(p:ArchiveCell)=>p.join(',');
 const sameScope=(a:Scope,b:Scope)=>!!(a.worldNamespace&&a.contentRevision&&a.worldSaveId&&a.saveEpoch)&&
   a.worldNamespace===b.worldNamespace&&a.contentRevision===b.contentRevision&&a.worldSaveId===b.worldSaveId&&a.saveEpoch===b.saveEpoch;
 const no=<R extends string>(reason:R)=>Object.freeze({status:'unavailable' as const,reason});
@@ -127,52 +127,31 @@ export function readArchiveFoyerWalk(g:ArchiveWalkGrid,door:ArchivePublicDoor,le
     cells,back:reversed(cells),steps:cells.length-1,requirements,innerCityOpen:false as const});
 }
 
-/** Public rooms still have two branches. Choose only a reachable existing centerline to get back to a named entrance.
- * This takes no evidence and does not require the workshop or reading desk to still be installed. */
+const publicFoyerFootprint=localPublicFootprint(
+  [toured.freight,toured.landing,protectedBack.freight,protectedBack.landing],
+  [ARCHIVE_NODES.freight,ARCHIVE_NODES.landing,ARCHIVE_NODES.foyer,ARCHIVE_NODES.roster,
+    ARCHIVE_NODES.reading,ARCHIVE_NODES.relay,ARCHIVE_NODES.relief],
+);
+
+// Only the existing throat and narrow practice gallery of these two layouts.
+// A live opening at the city dial does not enlarge this local retreat mask.
+const knownGalleryFoot=(x:number,y:number)=>
+  (x>=43&&x<=45&&y===26)||(x>=46&&x<=60&&y>=22&&y<=31);
+
+/** Public walking to an existing exit. Signs and the inner-city lock are
+ * checked elsewhere; neither can prevent retreat over the current dry ground. */
 export function readArchiveFoyerReturn(g:ArchiveWalkGrid,pos:Foot,door:ArchivePublicDoor){
-  if(!isFoyer(g)||!Object.hasOwn(toured,door)||!closedDial(g)||pos.z!==0||!Number.isFinite(pos.x)||!Number.isFinite(pos.y))
+  if(!g||!pos||!isFoyer(g)||!Object.hasOwn(toured,door)||pos.z!==0||!Number.isFinite(pos.x)||!Number.isFinite(pos.y))
     return no('wrong-foyer-route');
   const origin:ArchiveCell=[Math.floor(pos.x),Math.floor(pos.y)];
-  if(!dry(g,origin)||!site(g,door))return no('blocked-foot-or-return-door');
-  const adj=new Map<string,Map<string,ArchiveCell>>();
-  const add=(from:ArchiveCell,to:ArchiveCell)=>{
-    let nx=adj.get(id(from));if(!nx)adj.set(id(from),nx=new Map());
-    nx.set(id(to),to);
-  };
-  for(const line of [toured.freight,toured.landing,protectedBack.freight,protectedBack.landing]){
-    for(let i=1;i<line.length;i++){
-      const a=line[i-1]!,b=line[i]!;add(a,b);add(b,a);
-    }
-  }
-  if(galleryMaps.has(g.mapVersion)){
-    // The already-authored practice gallery's room box and narrow throat; never add Dial or other city floor.
-    for(const c of [[40,26],[41,26],[42,26],[43,26],[44,26],[45,26]] as const){
-      const d=[c[0]+1,c[1]] as const;add(c,d);add(d,c);
-    }
-    for(let y=22;y<=31;y++)for(let x=46;x<=60;x++){
-      const c=[x,y] as const;
-      if(y<31){const n=[x,y+1] as const;add(c,n);add(n,c);}
-      if(x<60){const n=[x+1,y] as const;add(c,n);add(n,c);}
-    }
-  }
-  const source=id(origin),target=id(ARCHIVE_NODES[door]),queue=[origin];
-  const prior=new Map<string,ArchiveCell|null>([[source,null]]);
-  const joins=adj.has(source)?null:[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>[origin[0]+dx!,origin[1]+dy!] as const)
-    .filter(p=>adj.has(id(p)));
-  for(let i=0;i<queue.length;i++){
-    const cur=queue[i]!,key=id(cur);
-    if(key===target){
-      const route=[cur];for(let before=prior.get(key);before;before=prior.get(id(before)))route.push(before);
-      return Object.freeze({status:'current-foyer-return' as const,contract:ARCHIVE_PUBLIC_ACCESS,
-        door,cells:Object.freeze(route.reverse()),steps:route.length-1,requirements,transportAuthorized:false as const});
-    }
-    for(const next of (i===0&&joins?joins:adj.get(key)?.values()??[])){
-      const k=id(next);
-      if(prior.has(k)||!clear(g,[cur,next]))continue;
-      prior.set(k,cur);queue.push(next);
-    }
-  }
-  return no('no-dry-foyer-return-from-foot');
+  try{
+    const gallery=galleryMaps.has(g.mapVersion);
+    const route=readLocalDryRetreat(g,origin,[ARCHIVE_NODES[door]],at=>
+      publicFoyerFootprint(at)||(gallery&&knownGalleryFoot(...at)));
+    if(!route)return no('no-dry-foyer-return-from-foot');
+    return Object.freeze({status:'current-foyer-return' as const,contract:ARCHIVE_PUBLIC_ACCESS,
+      door,cells:route,steps:route.length-1,requirements,transportAuthorized:false as const});
+  }catch{return no('unreadable-foyer-geometry');}
 }
 
 /** Formal host must provide a live authenticated body and retained rooms inside its own writer. We do not open the door.
