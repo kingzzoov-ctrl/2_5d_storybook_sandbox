@@ -1,5 +1,6 @@
 // Production host for D1. SQLite is the only durable commit owner for the
 // held lot, FLV1 projection, hydraulic gate words and all three outbox facts.
+import { Buffer } from 'node:buffer';
 import { BaseFluid, CHUNK_SIZE, Elevation, packTile, unpackTile } from '../../../shared/types/tile.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { openCreekWorkshopSupply, type CreekSupplyPortion } from '../db/r2_creek_workshop_supply.ts';
@@ -10,13 +11,13 @@ import { CREEK_POST_STATIONS, CREEK_POST_STATIONS_VERSION, formalPostFixtureAt,f
 import { chunkKey } from '../world/chunk.ts';
 import { installCreekRepairWorks, type CreekRepairWorksHost } from './r2_creek_repair_works.ts';
 import type { WorldSim } from './world_sim.ts';
-import type { CreekPostValveProof } from './r2_creek_formal_post.ts';
+import { hasCreekPostWorkVitals, type CreekPostValveProof } from './r2_creek_formal_post.ts';
 import type { CreekEcologyWindow } from './r2_creek_beaver_shore.ts';
 import { CREEK_PROTECTED_ADULT } from '../mobs/host.ts';
 import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
 
 type Save={worldNamespace:'storybook-r2';contentRevision:'r2-region-content-set@1';worldSaveId:string;saveEpoch:string;mapVersion:typeof MAP};
-type Runtime=Pick<WorldSim,'grid'|'fluid'|'playerPosition'>;
+type Runtime=Pick<WorldSim,'grid'|'fluid'|'playerPosition'>&Partial<Pick<WorldSim,'vitalsOf'>>;
 export interface CreekLiveWater {
   readonly scope:Save;readonly world:Runtime;
   publicRevision:number;terrainRevision:number;minimumSupply:boolean;
@@ -42,6 +43,7 @@ type Commit=Parameters<Port['commitWater']>[0];
 type Gates=Commit['image']['gates'];
 const fixedGates={repair:[[51,11],[56,40]],ecology:[[55,8],[58,40]],courier:[[54,11],[57,39]]} as const;
 type WaterRoute=keyof typeof fixedGates;
+type CourierSluiceRequest=Readonly<{requestId:string;expectedPublicRevision:number}>;
 const ecologyStand=[73,29] as const;
 const repairBench=[28,14] as const;
 const id=(s:unknown):s is string=>typeof s==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,90}$/.test(s);
@@ -207,14 +209,13 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
   const seatActor=(s:S)=>{
     const v=host.seatOf(s);return matches()&&v?.region==='creek-bay'&&same(v.scope)&&id(v.actorId)?v.actorId:null;
   };
-  function courierProof(s:S,r:CreekLiveWater):CreekPostValveProof|null {
-    const a=seatActor(s), p=a?r.world.playerPosition(a):null, d=a?host.ownCourierValveReceipt?.(s):null;
-    const f=r.world.fluid,[x,y]=CREEK_POST_STATIONS.receive.foot;
-    if(!a||!p||p.z!==0||Math.floor(p.x)!==x||Math.floor(p.y)!==y||
-      !d||d.actorId!==a||!same(d.scope)||!id(d.eventId)||!Number.isSafeInteger(d.seq)||d.seq<=0||
-      d.eventId!=='d2-formal:'+d.seq||d.kind!=='own-stamped-spare-at-sluice'||d.stationVersion!==CREEK_POST_STATIONS_VERSION||
-      !registeredPostFixtures||host.registeredPostFixtures?.()!==true||
-      (host.mayOperateCourierSluice?.(a)??host.mayOperatePublicWater(a))!==true)return null;
+  function courierOperatorAtSluice(s:S,r:CreekLiveWater):string|null {
+    const a=seatActor(s);
+    if(!a||!registeredPostFixtures||host.registeredPostFixtures?.()!==true||
+      (host.mayOperateCourierSluice?.(a)??host.mayOperatePublicWater(a))!==true||
+      seatActor(s)!==a||!hasCreekPostWorkVitals(r.world,a))return null;
+    const p=r.world.playerPosition(a),f=r.world.fluid,[x,y]=CREEK_POST_STATIONS.receive.foot;
+    if(!p||p.z!==0||Math.floor(p.x)!==x||Math.floor(p.y)!==y)return null;
     const t=r.world.grid.fieldsAt(x,y);
     if(t.elev!==Elevation.GROUND||t.floor!==2||t.obj!==0||f.amountAt(x,y)!==0||
       r.world.grid.objIdAt(71,56)!==351||f.amountAt(71,56)!==0)return null;
@@ -222,32 +223,90 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       const n=f.amountAt(xx,yy);
       if(f.kindAt(xx,yy)!==FluidKind.WATER||n<280||n>650||r.world.grid.isSolidAt(xx,yy))return null;
     }
+    return a;
+  }
+  // SQL/receipt scope stays verbatim. The isolated engine uses a legacy
+  // diagnostic alphabet; lossless aliases keep lawful names such as those
+  // with a colon usable here without widening the old diagnostic entry.
+  const courierSolverId=(value:string)=>'r2-'+Buffer.from(value,'utf8').toString('base64url');
+  function planCourierWater(r:CreekLiveWater){
+    try{
+      const before=r.world.fluid,beforeTerrain=r.terrainRevision;
+      const inputField=formalPostTrialInput(before,true);
+      if(!inputField)return reject('unverified-formal-post-overlay');
+      const trial=createCreekBayCourierHydraulicTrial({worldSaveId:courierSolverId(scope.worldSaveId),
+        saveEpoch:courierSolverId(scope.saveEpoch),mapVersion:MAP,mode:'in-process-hydraulics',
+        backend:'memory',contentKey:CREEK_BAY_GRAYBOX.contentKey,route:'courier'},inputField,repairBench);
+      // The trial clones the installed field. Its shared source check reads
+      // all cells, the untouched branches, mass and pending fluid state.
+      if(!trial?.openSource())return reject('unsafe-d2-inlet');
+      while(trial.phase()==='source-flow')trial.step();
+      if(!trial.openTail())return reject('unsafe-d2-tail');
+      while(trial.phase()==='tail-flow')trial.step();
+      const solved=trial.cloneObservedCandidate();
+      if(!solved||!formalPostTrialInput(solved.field,true))return reject('actual-d2-flow-did-not-stabilize');
+      const gates=solved.gates.map(g=>({at:g.at,before:packTile(g.before),after:packTile(g.after)}));
+      const blob=packFluidAmounts(solved.field),image=verifiedImage(r.world.grid,gates,blob,'courier');
+      const from=readCreekBayHydraulicGauges(before),to=readCreekBayHydraulicGauges(solved.field);
+      if(!image||to.homes<=from.homes||to.nursery<=from.nursery||to.nest!==from.nest||before.total()!==solved.field.total())
+        return reject('unsafe-d2-recipients');
+      return {status:'courier-water-plan' as const,before,beforeTerrain,gates,blob,image};
+    }catch{return reject('unable-to-build-d2-water-plan');}
+  }
+  /** Same exact bounded dry run as the real opening, on a clone and a
+   * prospective image only. No receipt, water, inventory or job is changed. */
+  function canBeginCourierCommission(s:S,actorId:string):boolean {
+    try{
+      const r=matches();
+      if(!r||r.minimumSupply||!rev(r.publicRevision)||!rev(r.terrainRevision)||durable()||
+        courierOperatorAtSluice(s,r)!==actorId)return false;
+      const priorPublic=r.publicRevision,plan=planCourierWater(r);
+      return plan.status==='courier-water-plan'&&matches()===r&&!r.minimumSupply&&r.publicRevision===priorPublic&&
+        r.terrainRevision===plan.beforeTerrain&&r.world.fluid===plan.before&&hasCreekPostWorkVitals(r.world,actorId);
+    }catch{return false;}
+  }
+  function courierProof(s:S,r:CreekLiveWater):CreekPostValveProof|null {
+    const a=courierOperatorAtSluice(s,r);
+    if(!a)return null;
+    const d=host.ownCourierValveReceipt?.(s);
+    if(!d||d.actorId!==a||!same(d.scope)||!id(d.eventId)||!Number.isSafeInteger(d.seq)||d.seq<=0||
+      d.eventId!=='d2-formal:'+d.seq||d.kind!=='own-stamped-spare-at-sluice'||d.stationVersion!==CREEK_POST_STATIONS_VERSION||
+      !hasCreekPostWorkVitals(r.world,a))
+      return null;
     return d;
   }
-  function openCourierSluice(session:S,input:{requestId:string;expectedPublicRevision:number}){
-    if(!input||!Object.hasOwn(input,'requestId')||!Object.hasOwn(input,'expectedPublicRevision')||Object.keys(input).length!==2||
-       !id(input.requestId)||!rev(input.expectedPublicRevision)||db.isTransactionActive?.()!==false)return reject('invalid-d2-water-request');
+  /** The normal room gates its intent before writing C1 preparation. No solver,
+   * outbox or state change here; the real opening still checks again in SQLite. */
+  function canOperateReceivedCourierSluice(s:S):boolean {
+    try{
+      const r=matches();
+      return !!r&&!r.minimumSupply&&courierProof(s,r)!==null;
+    }catch{return false;}
+  }
+  /** Read only; both the normal wrapper and the owner of the water commit
+   * require this same outer boundary before performing either durable action. */
+  function readCourierSluiceRequest(raw:unknown):CourierSluiceRequest|null {
+    try{
+      if(db.isTransactionActive?.()!==false||!raw||typeof raw!=='object'||Reflect.ownKeys(raw).length!==2)return null;
+      const request=Object.getOwnPropertyDescriptor(raw,'requestId'),version=Object.getOwnPropertyDescriptor(raw,'expectedPublicRevision');
+      if(!request?.enumerable||!version?.enumerable||!Object.hasOwn(request,'value')||!Object.hasOwn(version,'value'))return null;
+      const requestId:unknown=request.value,expectedPublicRevision:unknown=version.value;
+      if(typeof requestId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9:._-]{0,90}$/.test(requestId)||
+        typeof expectedPublicRevision!=='number'||!rev(expectedPublicRevision)||db.isTransactionActive?.()!==false)return null;
+      return Object.freeze({requestId,expectedPublicRevision});
+    }catch{return null;}
+  }
+  function openCourierSluice(session:S,raw:CourierSluiceRequest){
+    const input=readCourierSluiceRequest(raw);
+    if(!input)return reject('invalid-d2-water-request');
     const r=matches();
     if(!r||r.minimumSupply||r.publicRevision!==input.expectedPublicRevision||!rev(r.terrainRevision))
       return reject('refresh-real-water-version');
     const proof=courierProof(session,r);
     if(!proof)return reject('need-own-signed-spare-at-actual-sluice-and-water-permission');
-    const before=r.world.fluid, beforeTerrain=r.terrainRevision;
-    const inputField=formalPostTrialInput(before,true);
-    if(!inputField)return reject('unverified-formal-post-overlay');
-    const trial=createCreekBayCourierHydraulicTrial({worldSaveId:scope.worldSaveId,saveEpoch:scope.saveEpoch,mapVersion:MAP,
-      mode:'in-process-hydraulics',backend:'memory',contentKey:CREEK_BAY_GRAYBOX.contentKey,route:'courier'},inputField,repairBench);
-    if(!trial?.openSource())return reject('unsafe-d2-inlet');
-    while(trial.phase()==='source-flow')trial.step();
-    if(!trial.openTail())return reject('unsafe-d2-tail');
-    while(trial.phase()==='tail-flow')trial.step();
-    const solved=trial.cloneObservedCandidate();
-    if(!solved||!formalPostTrialInput(solved.field,true))return reject('actual-d2-flow-did-not-stabilize');
-    const gates=solved.gates.map(g=>({at:g.at,before:packTile(g.before),after:packTile(g.after)}));
-    const blob=packFluidAmounts(solved.field),image=verifiedImage(r.world.grid,gates,blob,'courier');
-    const from=readCreekBayHydraulicGauges(before),to=readCreekBayHydraulicGauges(solved.field);
-    if(!image||to.homes<=from.homes||to.nursery<=from.nursery||to.nest!==from.nest||before.total()!==solved.field.total())
-      return reject('unsafe-d2-recipients');
+    const plan=planCourierWater(r);
+    if(plan.status!=='courier-water-plan')return plan;
+    const {before,beforeTerrain,gates,blob,image}=plan;
     const event={scope:proof.scope,actorId:proof.actorId,eventId:proof.eventId,applied:true as const,route:'courier' as const};
     const receipt:Receipt={orderId:proof.eventId,
       prepare:{...event,stage:'prepare',kind:'seal-picked-up',mode:'original'},
@@ -256,7 +315,8 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
         homesSupplied:true,nurserySupplied:true,nestProtected:true}};
     try{
       const done=db.transaction(()=>{
-        if(matches()!==r||r.minimumSupply||r.publicRevision!==input.expectedPublicRevision||r.terrainRevision!==beforeTerrain||
+        if(db.isTransactionActive?.()!==true||matches()!==r||r.minimumSupply||
+          r.publicRevision!==input.expectedPublicRevision||r.terrainRevision!==beforeTerrain||
           r.world.fluid!==before||durable()||!gates.every(g=>r.world.grid.cellAt(...g.at)===g.before))return false;
         const fresh=courierProof(session,r);
         if(!fresh||fresh.eventId!==proof.eventId||fresh.actorId!==proof.actorId||fresh.seq!==proof.seq)return false;
@@ -388,6 +448,9 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
   });
   return Object.freeze({
     actions:Object.freeze({fit:works.fit,install:works.install,refundUnused:works.refundUnused,openEcologySpillway,openCourierSluice}),
+    canBeginCourierCommission,
+    canOperateReceivedCourierSluice,
+    readCourierSluiceRequest,
     /** The C1 normal-room adapter reads only these server-owned facts. */
     ownCommittedWork(actor:string,route:'repair'|'courier'|'ecology',stage:'prepare'|'work'){
       if(!matches())return null;
