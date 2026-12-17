@@ -1,0 +1,188 @@
+/** After public water exists, a private inspection strainer is real dry-station
+ * work, not another valve. Only its owner may fit/return the parts. Its two
+ * durable cells do not occupy the public WorldGrid, alter flow, or grant loot. */
+import { createHash } from 'node:crypto';
+import { BaseFluid,Elevation } from '../../../shared/types/tile.ts';
+import { isSolidObj } from '../../../shared/world/passable.ts';
+import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { openCreekWorkshopSupply,type CreekSupplyPortion } from '../db/r2_creek_workshop_supply.ts';
+import type { CreekActionEvidence,CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
+import { CREEK_D1_STATIONS } from './r2_creek_repair_works.ts';
+import type { CreekLiveWater } from './r2_creek_repair_room.ts';
+import { FluidKind } from '../world/fluid.ts';
+import { losBlocked } from '../world/vision.ts';
+import { readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
+
+type Scope=CreekLiveWater['scope'];
+type Ties='rope'|'stone';
+type Reading=Readonly<{inlet:number;split:number;homes:number;nursery:number;nest:number}>;
+type Cell=readonly [number,number];
+type Order={token:string;visitRev:number;terrainRev:number;publicEvent:string;stage:'sampled'|'held'|'installed'|'returned';
+  map:string;reading:Reading;tie:Ties|null;board:string|null};
+export interface CreekFilterMaintenanceHost<S>{
+  openedSave():{connection:SqlConnection;scope:Scope}|null;
+  room():CreekLiveWater|null;
+  seatOf(session:S):{actorId:string;scope:Scope;region:'creek-bay'}|null;
+  ownRepairAccepted(actorId:string):boolean;
+  latestMinimumCommission():CreekPublicCommission|null;
+}
+const key=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,90}$/.test(v);
+const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
+const knownTie=(v:unknown):v is Ties=>v==='rope'||v==='stone';
+const holdKind=(t:Ties)=>t==='rope'?'d1-rope' as const:'d1-stone' as const;
+const station=CREEK_D1_STATIONS.control;
+const panels=Object.freeze(['intake-left','intake-right'] as const);
+const waterMouths=[[57,40],[48,43],[61,48]] as const;
+const gatePairs={repair:[[51,11],[56,40]],ecology:[[55,8],[58,40]],courier:[[54,11],[57,39]]} as const;
+const fields=['inlet','split','homes','nursery','nest'] as const;
+function validReading(d:Reading|null|undefined){
+  return !!d&&fields.every(k=>Number.isSafeInteger(d[k])&&d[k]>0)&&d.nest>=280&&d.nest<=650;
+}
+
+export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:CreekFilterMaintenanceHost<S>) {
+  const expected=Object.freeze({...scope}), initial=host.room();
+  const same=(d:Scope)=>d.worldNamespace===expected.worldNamespace&&d.contentRevision===expected.contentRevision&&
+    d.worldSaveId===expected.worldSaveId&&d.saveEpoch===expected.saveEpoch&&d.mapVersion===expected.mapVersion;
+  const room=()=>{const r=host.room(),o=host.openedSave();return r&&r===initial&&o?.connection===db&&same(r.scope)&&same(o.scope)?r:null;};
+  if(!room()||!key(scope.worldSaveId)||!key(scope.saveEpoch)||db.isTransactionActive?.()!==false)
+    throw Error('Open current formal Creek save before mounting the strainer bench');
+  const supply=openCreekWorkshopSupply(db,expected), prefix=[scope.worldSaveId,scope.saveEpoch,scope.contentRevision];
+  const where='save=? AND epoch=? AND content=? AND actor=?';
+  const ownKey=(a:string)=>[...prefix,a];
+  db.exec(`CREATE TABLE IF NOT EXISTS r2_creek_d1_filter_order (
+    save TEXT NOT NULL,epoch TEXT NOT NULL,content TEXT NOT NULL,actor TEXT NOT NULL,
+    token TEXT NOT NULL,stage TEXT NOT NULL CHECK(stage IN ('sampled','held','installed','returned')),detail TEXT NOT NULL,
+    PRIMARY KEY(save,epoch,content,actor),UNIQUE(save,epoch,content,actor,token)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS r2_creek_d1_private_filter (
+    save TEXT NOT NULL,epoch TEXT NOT NULL,content TEXT NOT NULL,actor TEXT NOT NULL,token TEXT NOT NULL,
+    slot TEXT NOT NULL CHECK(slot IN ('intake-left','intake-right')),
+    object_id INTEGER NOT NULL CHECK(object_id=151),source_event TEXT NOT NULL,
+    CHECK(length(source_event)>0), PRIMARY KEY(save,epoch,content,actor,slot),
+    FOREIGN KEY(save,epoch,content,actor,token) REFERENCES r2_creek_d1_filter_order(save,epoch,content,actor,token)
+  ) STRICT;`);
+  function actor(s:S){const a=host.seatOf(s);return room()&&a?.region==='creek-bay'&&same(a.scope)&&key(a.actorId)?a.actorId:null;}
+  function own(a:string):Order|null {
+    const r=db.get('SELECT token,stage,detail FROM r2_creek_d1_filter_order WHERE '+where,ownKey(a));
+    if(!r)return null;
+    const d=JSON.parse(String(r.detail)) as Order;
+    if(r.token!==d.token||r.stage!==d.stage||d.map!==expected.mapVersion||!key(d.token)||!key(d.publicEvent)||
+       !Number.isSafeInteger(d.visitRev)||d.visitRev<1||!Number.isSafeInteger(d.terrainRev)||d.terrainRev<0||
+       !validReading(d.reading)||(d.tie!==null&&!knownTie(d.tie))||
+       ((d.stage==='held'||d.stage==='installed')&&(!d.tie||!key(d.board))))throw Error('Damaged private filter order');
+    return d;
+  }
+  function set(a:string,d:Order){
+    db.run(`INSERT INTO r2_creek_d1_filter_order VALUES(?,?,?,?,?,?,?) ON CONFLICT(save,epoch,content,actor)
+      DO UPDATE SET token=excluded.token,stage=excluded.stage,detail=excluded.detail`,[...ownKey(a),d.token,d.stage,JSON.stringify(d)]);
+  }
+  function meter(r:CreekLiveWater) {
+    const c=r.minimumSupply?host.latestMinimumCommission():null;
+    if(!c||c.action!=='minimum-supply-applied'||!c.applied||!key(c.eventId)||c.revision!==r.publicRevision||
+       c.revision!==c.priorRevision+1||c.scope.worldSaveId!==scope.worldSaveId||c.scope.saveEpoch!==scope.saveEpoch||
+       c.scope.mapVersion!==scope.mapVersion||!c.homesSupplied||!c.nurserySupplied||!c.nestProtected||
+       (c.route!=='repair'&&c.route!=='ecology'&&c.route!=='courier'))return null;
+    const w=r.world;
+    if(!gatePairs[c.route].every(([x,y])=>w.grid.objIdAt(x,y)===0&&w.grid.fieldsAt(x,y).base===BaseFluid.SHALLOW_WATER)||
+       w.grid.objIdAt(71,56)!==351||w.fluid.amountAt(71,56)!==0||
+       !waterMouths.every(([x,y])=>w.fluid.kindAt(x,y)===FluidKind.WATER))return null;
+    const g=readCreekBayHydraulicGauges(w.fluid);
+    return validReading(g)?{id:c.eventId,rev:c.revision,terrain:r.terrainRevision,reading:g}:null;
+  }
+  const unchanged=(d:Order,m:NonNullable<ReturnType<typeof meter>>)=>
+    d.publicEvent===m.id&&d.visitRev===m.rev&&d.terrainRev===m.terrain;
+  function there(a:string,r:CreekLiveWater,at:Cell,expectedObj:number){
+    const w=r.world,p=w.playerPosition(a);
+    if(!p||p.z!==0||Math.hypot(p.x-at[0]-.5,p.y-at[1]-.5)>2.5)return false;
+    const ownCell=w.grid.fieldsAt(Math.floor(p.x),Math.floor(p.y)),t=w.grid.fieldsAt(...at);
+    return ownCell.obj===0&&ownCell.floor===2&&ownCell.elev===Elevation.GROUND&&t.obj===expectedObj&&
+      t.floor===2&&t.elev===Elevation.GROUND&&w.fluid.amountAt(Math.floor(p.x),Math.floor(p.y))===0&&w.fluid.amountAt(...at)===0&&
+      !losBlocked(p.x,p.y,at[0]+.5,at[1]+.5,(x,y)=>(x!==at[0]||y!==at[1])&&isSolidObj(w.grid.objIdAt(x,y)));
+  }
+  function partsMatch(rows:readonly CreekSupplyPortion[],o:Order) {
+    if(!o.tie||!o.board)return false;
+    const a=rows.filter(p=>p.item===151), b=rows.filter(p=>p.item===(o.tie==='rope'?160:106));
+    return a.length===1&&a[0]?.event===o.board&&a[0].count===2&&a.length+b.length===rows.length&&
+      b.reduce((n,p)=>n+p.count,0)===(o.tie==='rope'?1:2);
+  }
+  function filter(a:string,d:Order) {
+    if(d.stage!=='installed')return null;
+    const rows=db.all('SELECT token,slot,object_id,source_event FROM r2_creek_d1_private_filter WHERE '+where,ownKey(a));
+    const used=db.get("SELECT purpose,parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=? AND state='used'",
+      [scope.worldSaveId,scope.saveEpoch,a,d.token]);
+    if(!used||!d.tie||used.purpose!==holdKind(d.tie)||!partsMatch(JSON.parse(String(used.parts)) as CreekSupplyPortion[],d)||
+      rows.length!==panels.length||!panels.every(slot=>rows.some(r=>r.slot===slot&&r.token===d.token&&r.object_id===151&&r.source_event===d.board)))return null;
+    return Object.freeze({status:'own-filter-fitted' as const,
+      dryStation:station,panels,publicRevision:d.visitRev});
+  }
+
+  return Object.freeze({
+    sample(s:S,request:unknown){
+      const a=actor(s),r=room(),m=r?meter(r):null;
+      if(!a||!r||!m||!key(request)||!host.ownRepairAccepted(a)||!there(a,r,station,0))return deny('sample-already-functioning-water-at-control');
+      try{return db.transaction(()=>{
+        const d=own(a);
+        if(d?.stage==='held'||d?.stage==='installed')return deny('finish-or-return-own-filter-first');
+        const token='d1-filter:'+createHash('sha256').update(JSON.stringify([...ownKey(a),request,m.id,m.terrain])).digest('hex');
+        if(d?.stage==='returned'&&d.token===token)return deny('need-new-inspection-request');
+        set(a,{token,visitRev:m.rev,terrainRev:m.terrain,publicEvent:m.id,stage:'sampled',map:expected.mapVersion,
+          reading:m.reading,tie:null,board:null});
+        return Object.freeze({status:'own-flow-sampled' as const,reading:m.reading});
+      });}catch{return deny('filter-journal-unavailable');}
+    },
+    fit(s:S,t:unknown){
+      const a=actor(s),r=room(),m=r?meter(r):null;
+      if(!a||!r||!m||!knownTie(t)||!host.ownRepairAccepted(a)||!there(a,r,CREEK_D1_STATIONS.bench,502))
+        return deny('fit-own-two-boards-at-actual-workbench');
+      try{return db.transaction(()=>{
+        const o=own(a),src=supply.sources(a);
+        if(!o||o.stage!=='sampled'||!unchanged(o,m)||!src)return deny('need-active-sample-and-own-two-boards');
+        const h=supply.reserve(a,holdKind(t),o.token,src.stockRevision,src.boards.eventId);
+        if(h.status!=='held')return deny(h.reason);
+        set(a,{...o,stage:'held',tie:t,board:src.boards.eventId});
+        return Object.freeze({status:'own-filter-parts-held' as const});
+      });}catch{return deny('filter-hold-unavailable');}
+    },
+    return(s:S){
+      const a=actor(s),r=room();
+      if(!a||!r||!there(a,r,CREEK_D1_STATIONS.bench,502))return deny('return-to-own-actual-workbench');
+      try{return db.transaction(()=>{
+        const o=own(a);if(!o||o.stage!=='held')return deny('no-held-own-filter');
+        const f=supply.release(a,o.token);if(f.status!=='released')return deny(f.reason);
+        set(a,{...o,stage:'returned'});return Object.freeze({status:'own-filter-parts-returned' as const});
+      });}catch{return deny('filter-return-unavailable');}
+    },
+    install(s:S){
+      const a=actor(s),r=room();
+      if(!a||!r||!host.ownRepairAccepted(a)||!there(a,r,station,0))return deny('mount-own-filter-at-dry-inspection-stand');
+      try{
+        const d=own(a);if(!d)return deny('no-held-own-filter');
+        if(d.stage==='installed')return filter(a,d)??deny('verify-filter-ledger');
+        const m=meter(r);
+        if(!m||!d.tie||!d.board||d.stage!=='held'||!unchanged(d,m)||db.isTransactionActive?.()!==false)
+          return deny('flow-or-work-changed-return-own-parts');
+        const wrote=supply.consumeForWork(a,d.token,holdKind(d.tie),h=>{
+          const now=room(),sample=now===r?meter(r):null;
+          if(!sample||!unchanged(d,sample)||!partsMatch(h.parts,d)||!there(a,r,station,0)||own(a)?.stage!=='held')return false;
+          for(const panel of panels)if(db.run('INSERT INTO r2_creek_d1_private_filter VALUES(?,?,?,?,?,?,151,?)',
+            [...ownKey(a),d.token,panel,d.board]).changes!==1)throw Error('Incomplete physical filter');
+          set(a,{...d,stage:'installed'});
+          return true;
+        });
+        if(wrote.status!=='consumed-by-authorized-work')return deny('filter-not-installed');
+        return filter(a,{...d,stage:'installed'})??deny('verify-filter-ledger');
+      }catch{return deny('verify-filter-ledger');}
+    },
+    read(s:S){try{const a=actor(s),d=a?own(a):null;return a&&d?
+      filter(a,d)??Object.freeze({status:'own-filter-order' as const,stage:d.stage}):deny('no-active-own-filter');}
+      catch{return deny('verify-filter-ledger');}},
+    /** Both facts point to the same actual fitted device, never a gauge sighting. */
+    ownEvidence(a:string,stage:'prepare'|'work'):CreekActionEvidence|null {
+      try{
+        const d=room()&&key(a)?own(a):null;
+        return d&&filter(a,d)?{scope:expected,actorId:a,eventId:d.token,route:'repair',applied:true,stage,
+          kind:stage==='prepare'?'board-fit':'board-seated-and-flow',mode:'equivalent'}:null;
+      }catch{return null;}
+    },
+  });
+}

@@ -273,7 +273,9 @@ const PROBE_SWEEP_STEP = 0.5;
 interface HostedMob {
   rt: MobRuntime;
   ai: BaseMobAi;
+  creekAdult?: (p:Readonly<{x:number;y:number}>)=>Readonly<{x:number;y:number}>|null;
 }
+export const CREEK_PROTECTED_ADULT='mob_beaver#r2-creek-protected-adult';
 
 export class MobHost implements MobWorld {
   private readonly world: MobHostWorld;
@@ -460,6 +462,15 @@ export class MobHost implements MobWorld {
     });
   }
 
+  /** Server installation only. The designated adult never steals loose
+   * items, fights, or is interactable through ordinary attack/tool paths. */
+  installCreekAdult(decide:(p:Readonly<{x:number;y:number}>)=>Readonly<{x:number;y:number}>|null):boolean {
+    const h=this.mobs.get(CREEK_PROTECTED_ADULT);
+    if(!h||!h.rt.alive||h.rt.def.id!=='mob_beaver'||h.creekAdult)return false;
+    h.creekAdult=decide;
+    return true;
+  }
+
   /* ── 推进 ── */
 
   /**
@@ -498,6 +509,23 @@ export class MobHost implements MobWorld {
            所以宿主只能在「写完之后」检查这段位移有没有穿墙。 */
         const px0 = rt.x;
         const py0 = rt.y;
+
+        if (m.creekAdult) {
+          const target=m.creekAdult({x:px0,y:py0});
+          if (target&&Number.isFinite(target.x)&&Number.isFinite(target.y)&&Number.isFinite(dt)&&dt>0) {
+            const dx=target.x-px0,dy=target.y-py0,d=Math.hypot(dx,dy);
+            const f=d>0?Math.min(1,Math.min(.125,dt*.8)/d):0;
+            const nx=px0+dx*f,ny=py0+dy*f;
+            const t=this.sweepClampT(px0,py0,nx,ny);
+            rt.x=px0+(nx-px0)*t;rt.y=py0+(ny-py0)*t;
+            this.enforceTerritory(rt,px0,py0);
+            rt.fsm.x=rt.x;rt.fsm.y=rt.y;
+            if(Math.hypot(rt.x-px0,rt.y-py0)>1e-6)rt.facingDeg=angleToDeg(px0,py0,rt.x,rt.y);
+          }
+          rt.warns=[];
+          out.push({id,warns:[],error:null});
+          continue;
+        }
 
         /* ── 方案 D:FSM 是**基础移动权威**,AI 只在专属动作时临时接管 ──
            
@@ -713,7 +741,7 @@ export class MobHost implements MobWorld {
    */
   damage(id: string, amount: number, kind: DamageKind, fromDeg: number): DamageResult | null {
     const m = this.mobs.get(id);
-    if (!m) return null;
+    if (!m || m.creekAdult) return null;
     const prevSource = this.currentSource;
     this.currentSource = id;
     try {
@@ -729,7 +757,7 @@ export class MobHost implements MobWorld {
   /** 道具交互(喂食/敲击/钩爪)。 */
   interact(id: string, itemId: number, player: WorldPlayer): boolean {
     const m = this.mobs.get(id);
-    if (!m) return false;
+    if (!m || m.creekAdult) return false;
     const prevSource = this.currentSource;
     this.currentSource = id;
     try {

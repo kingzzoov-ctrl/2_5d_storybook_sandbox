@@ -1,0 +1,282 @@
+/** Formal first chapter, no WorldSim construction, transport, or v1 startup.
+ * Canonical room actions keep owning the real work, stock, and water field.
+ * This journal consumes their committed records, not preview handoff tokens. */
+import { r2ChapterOrders } from '../../../shared/content/r2_campaign_book.ts';
+import { Elevation } from '../../../shared/types/tile.ts';
+import { DAWN_TOWN_NODES } from '../world/chapters/dawn_town_scene.ts';
+import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
+import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
+import type { SqlConnection } from '../db/driver.sqlite.ts';
+import {
+  createR2Ch01State, decideR2Ch01, type R2Ch01Command, type R2Ch01Route, type R2Ch01RequestScope,
+} from './r2_ch01_progress.ts';
+import {
+  createR2FixedState, decideR2FixedQuest, captureR2FixedCompletion, R2_FIXED_CREEK_BAY_ID, type R2FixedAction,
+  type R2FixedCompletionDraft, type R2FixedPartySnapshot,
+} from './r2_fixed_quest.ts';
+import { FluidKind, type FluidField } from '../world/fluid.ts';
+
+const routeList=['repair','courier','ecology'] as const;
+const orders=r2ChapterOrders('creek-bay');
+const quote=(...parts:unknown[])=>JSON.stringify(parts);
+const validId=(x:unknown):x is string=>typeof x==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,127}$/.test(x);
+const routeOf=(x:unknown):x is R2Ch01Route=>routeList.some(r=>r===x);
+const deny=(reason:string)=>({status:'denied' as const,reason});
+const quest={source:'fixed',id:R2_FIXED_CREEK_BAY_ID} as const;
+type P={x:number;y:number;z:number};
+type Stage='prepare'|'work';
+type WorkMode='original'|'equivalent';
+type ProofBase={scope:R2Ch01RequestScope;actorId:string;eventId:string;applied:true};
+type EvidenceKind='board-fit'|'board-seated-and-flow'|'seal-picked-up'|'seal-checked-and-received'|'branch-survey'|'safe-branch-flow';
+export type CreekActionEvidence=ProofBase & {
+  route:R2Ch01Route; stage:Stage; kind:EvidenceKind; mode:WorkMode;
+};
+export type CreekPublicCommission=ProofBase & {
+  route:R2Ch01Route; action:'minimum-supply-applied'; priorRevision:number; revision:number;
+  // Immutable counters of stability/protection checks from the engine commit.
+  homesSupplied:true;nurserySupplied:true;nestProtected:true;
+};
+export const FORMAL_CREEK_REGISTRATION=Object.freeze({
+  chapter:'creek-bay', mapVersion:MAP, fixedIds:Object.freeze(orders.map(o=>o.fixedId)),
+  approach:Object.freeze({townFoot:[DAWN_TOWN_NODES.gate[0]-2,DAWN_TOWN_NODES.gate[1]] as const,
+    creekFoot:[0,34] as const, firstRoad:'R00' as const, receivingStand:[6,34] as const}),
+});
+const actionKinds:Record<R2Ch01Route,Record<Stage,EvidenceKind>>={
+  repair:{prepare:'board-fit',work:'board-seated-and-flow'},
+  courier:{prepare:'seal-picked-up',work:'seal-checked-and-received'},
+  ecology:{prepare:'branch-survey',work:'safe-branch-flow'},
+};
+type Crossing={id:string;from:'dawn-town';to:'creek-bay';townFoot:readonly [number,number];creekFoot:readonly [number,number];actual:true};
+export interface FormalCreekHost<S> {
+  actorOf(session:S):string|null;
+  bodyOf(actor:string):{region:string;mapVersion:string;position:P}|null;
+  ownDawnBookmark(actor:string):boolean;
+  ownCrossing(actor:string):Crossing|null;
+  /** Authoritative character and collision floor, not scene art or an approximate arrow. */
+  safeCellAt(x:number,y:number):{elev:number;walkable:boolean}|null;
+  fluid():FluidField|null;
+  /** Persisted committed records from the actual room action/outbox. */
+  ownCommittedWork(actor:string,route:R2Ch01Route,stage:Stage):CreekActionEvidence|null;
+  latestMinimumCommission():CreekPublicCommission|null;
+  /** Check live target availability and the old route's actual custody. A
+   * missing adapter is not permission to discard a held consignment. */
+  routeChangeIsClear?(actor:string,from:R2Ch01Route,to:R2Ch01Route):boolean;
+  /** Team authority supplies an immutable completion-time snapshot, not current roster. */
+  partyFor(actor:string):R2FixedPartySnapshot|null;
+  partyCompletion(eventId:string):R2FixedCompletionDraft|null;
+}
+type Event=
+  |{kind:'observation';actor:string;proof:string;mark:'downstream'|'intake';sample:readonly[number,number]}
+  |{kind:'public';actor:string;proof:string;route:R2Ch01Route;prior:number}
+  |{kind:'fixed';actor:string;proof:string;action:R2FixedAction;party?:R2FixedPartySnapshot;completion?:R2FixedCompletionDraft};
+const near=(p:P, t:readonly[number,number],reach:number)=>Math.hypot(p.x-t[0]-.5,p.y-t[1]-.5)<=reach;
+const atPair=(a:readonly[number,number],b:readonly[number,number])=>a[0]===b[0]&&a[1]===b[1];
+const publicNode=(id:string)=>CREEK_BAY_GRAYBOX.nodes.find(n=>n.id===id&&n.domain==='public')!.at;
+
+export function installFormalCreekChapter<S>(options:{
+  worldNamespace:'storybook-r2';worldSaveId:string;saveEpoch:string;mapVersion:typeof MAP;
+},db:SqlConnection,host:FormalCreekHost<S>) {
+  if(options.worldNamespace!=='storybook-r2'||options.mapVersion!==MAP||
+    !validId(options.worldSaveId)||!validId(options.saveEpoch))throw new Error('Formal Creek chapter requires its exact R2 map and save');
+  const scope={worldSaveId:options.worldSaveId,saveEpoch:options.saveEpoch,mapVersion:options.mapVersion};
+  const key=[scope.worldSaveId,scope.saveEpoch];
+  // Same v1/D2 isolated table/schema untouched; formal outbox/events are separate.
+  db.exec(`CREATE TABLE IF NOT EXISTS r2_creek_chapter_events_v1 (
+    seq INTEGER PRIMARY KEY, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, event_key TEXT NOT NULL,
+    payload TEXT NOT NULL, UNIQUE(world_save,save_epoch,event_key)
+  ) STRICT;`);
+  const same=(s:R2Ch01RequestScope)=>s.worldSaveId===scope.worldSaveId&&s.saveEpoch===scope.saveEpoch&&s.mapVersion===MAP;
+  function fresh(){return {
+    chapter:createR2Ch01State(scope), fixed:createR2FixedState(scope), observations:new Map<string,number>(),
+  };}
+  type Replay=ReturnType<typeof fresh>;
+  function project(s:Replay,e:Event) {
+    if(e.kind==='observation') {
+      if(!e.sample.every(n=>Number.isSafeInteger(n)&&n>=0)||(e.mark==='intake'&&e.sample[0]===0))return false;
+      const old=s.observations.get(e.actor)??0, bit=e.mark==='downstream'?1:2;
+      if(old&bit)return false;
+      s.observations.set(e.actor,old|bit);return true;
+    }
+    const change=(actorId:string,requestId:string,command:R2Ch01Command)=>
+      decideR2Ch01(s.chapter,{scope,requestId,command},{save:scope,actorId,authorized:true,compatibleMapVersions:[MAP],verified:command});
+    if(e.kind==='public') {
+      const r=change(e.actor,e.proof,{kind:'minimum-supply',route:e.route,expectedPublicRev:e.prior});
+      if(r.status!=='committed'||!r.state.public.minimumSupply)return false;
+      s.chapter=r.state;return true;
+    }
+    const r=decideR2FixedQuest(s.fixed,{scope,quest,requestId:e.proof,action:e.action},{
+      actorId:e.actor,authorized:true,compatibleMaps:[MAP],chapter:s.chapter,party:e.party,
+      proof:{id:e.proof,scope,actorId:e.actor,requestId:e.proof,fixedQuestId:quest.id,action:e.action,
+        completion:e.completion?captureR2FixedCompletion(e.completion):undefined},
+    });
+    if(r.status!=='recorded')return false;
+    const cmd=e.action;
+    // Personal ledger mirrors the fixed ledger, never the public transition.
+    if(cmd.kind==='prepare'||cmd.kind==='work'||cmd.kind==='witness'||cmd.kind==='team-work') {
+      let next=s.chapter;
+      for(const actor of r.actors) {
+        const me=r.state.players.get(actor)!;
+        const command:R2Ch01Command=cmd.kind==='prepare'?{kind:'prepare',route:me.route}:
+          cmd.kind==='witness'?{kind:'witness'}:{kind:'contribute',route:me.route};
+        const v=decideR2Ch01(next,{scope,requestId:e.proof,command},
+          {save:scope,actorId:actor,authorized:true,compatibleMapVersions:[MAP],verified:command});
+        if(v.status!=='committed'||v.intents.length!==0||v.state.public!==next.public)return false;
+        next=v.state;
+      }
+      s.chapter=next;
+    }
+    s.fixed=r.state;return true;
+  }
+  function replay() {
+    const s=fresh();
+    for(const row of db.all('SELECT payload FROM r2_creek_chapter_events_v1 WHERE world_save=? AND save_epoch=? ORDER BY seq',key)){
+      if(typeof row.payload!=='string'||!project(s,JSON.parse(row.payload) as Event))throw new Error('Corrupt Creek chapter journal');
+    }
+    return s;
+  }
+  function append(s:Replay,e:Event){
+    const k=quote(e.kind,e.actor,e.proof);
+    const data=JSON.stringify(e);
+    const old=db.get('SELECT payload FROM r2_creek_chapter_events_v1 WHERE world_save=? AND save_epoch=? AND event_key=?',[...key,k]);
+    if(old)return old.payload===data;
+    if(!project(s,e))return false;
+    db.run('INSERT INTO r2_creek_chapter_events_v1(world_save,save_epoch,event_key,payload) VALUES(?,?,?,?)',[...key,k,data]);
+    return true;
+  }
+  const actor=(session:S)=>{const a=host.actorOf(session);return validId(a)?a:null;};
+  function roomPos(a:string) {
+    const b=host.bodyOf(a);
+    if(!b||b.region!=='creek-bay'||b.mapVersion!==MAP)return null;
+    const p=b.position;
+    if(p.z!==0||!Number.isFinite(p.x)||!Number.isFinite(p.y))return null;
+    const t=host.safeCellAt(Math.floor(p.x),Math.floor(p.y));
+    const field=host.fluid();
+    return t?.walkable&&t.elev===Elevation.GROUND&&field&&field.amountAt(Math.floor(p.x),Math.floor(p.y))===0?p:null;
+  }
+  function gauges() {
+    const field=host.fluid();return field?readCreekBayHydraulicGauges(field):null;
+  }
+  function witnessedWater() {
+    const f=host.fluid();if(!f)return false;
+    const g=readCreekBayHydraulicGauges(f),w=CREEK_BAY_GRAYBOX.water;
+    return g.homes>0&&g.nursery>0&&g.split>0&&f.kindAt(...w.split.at)===FluidKind.WATER&&
+      w.recipients.slice(0,2).every(r=>f.kindAt(...r.at)===FluidKind.WATER);
+  }
+  function entered(a:string) {
+    const p=host.ownCrossing(a),i=FORMAL_CREEK_REGISTRATION.approach;
+    return host.ownDawnBookmark(a)&&!!p&&p.actual===true&&p.from==='dawn-town'&&p.to==='creek-bay'&&validId(p.id)&&
+      atPair(p.townFoot,i.townFoot)&&atPair(p.creekFoot,i.creekFoot);
+  }
+  function recordPost(s:Replay) {
+    if(s.chapter.public.minimumSupply)return true;
+    const p=host.latestMinimumCommission();
+    if(!p||!same(p.scope)||!validId(p.eventId)||!validId(p.actorId)||!routeOf(p.route)||p.applied!==true||
+       p.action!=='minimum-supply-applied'||p.priorRevision!==s.chapter.public.publicRev||p.revision!==p.priorRevision+1||
+       p.homesSupplied!==true||p.nurserySupplied!==true||p.nestProtected!==true||!witnessedWater())return false;
+    return append(s,{kind:'public',actor:p.actorId,proof:p.eventId,route:p.route,prior:p.priorRevision});
+  }
+  function fixed(s:Replay,a:string,proof:string,action:R2FixedAction,party?:R2FixedPartySnapshot,completion?:R2FixedCompletionDraft){
+    return append(s,{kind:'fixed',actor:a,proof,action,party,completion});
+  }
+  function state(s:Replay,a:string) {
+    const m=s.fixed.players.get(a),marks=s.observations.get(a)??0;
+    return {status:'own-creek-journal' as const, route:m?.route??null, conditions:{
+      downstreamSeen:!!(marks&1),intakeSeen:!!(marks&2),prepared:!!m?.preparedWith,
+      work:m?.work?.via??null,completed:!!m?.witnessedWith,
+    }, partyRev:m?.partyRev??0, publicSupply:{revision:s.chapter.public.publicRev,restored:s.chapter.public.minimumSupply}};
+  }
+  return Object.freeze({
+    registration:FORMAL_CREEK_REGISTRATION,
+    ownHandoff(session:S) {
+      const a=actor(session);if(!a)return null;
+      const me=replay().fixed.players.get(a);
+      return me?.witnessedWith?{chapter:'creek-bay' as const, key:'creek-bay:return-water-witness' as const,
+        route:me.route, work:me.work!.via}:null;
+    },
+    readOwn(session:S){const a=actor(session);return a?state(replay(),a):deny('no-active-owner');},
+    // Server-only basis for the party service to bind verified contributors
+    // at physical completion; do not expose these proof IDs in player UI.
+    ownParticipationBasis(session:S) {
+      const a=actor(session);if(!a)return null;
+      const me=replay().fixed.players.get(a);
+      return me?.party&&me.preparedWith?{actorId:a,partyId:me.party.id,route:me.route,
+        optInProofId:me.party.optInProofId,preparationProofId:me.preparedWith}:null;
+    },
+    // Called only by normal room handlers or the canonical room outbox.
+    // Through the network expose normal actions, never raw proof objects.
+    observe(session:S,mark:'downstream'|'intake') {
+      const a=actor(session);if(!a||!entered(a))return deny('walk-through-lin-edge');
+      const p=roomPos(a),g=gauges();
+      if(!p||!g)return deny('no-safe-observation');
+      if(mark==='downstream') {
+        if(!near(p,publicNode('fork-bay'),2.5))return deny('go-to-dry-fork-lookout');
+      }else if(mark!=='intake'||g.inlet<=0||!near(p,CREEK_BAY_GRAYBOX.water.inlet.at,3))return deny('go-to-different-wet-inlet');
+      return db.transaction(()=>{const s=replay();return ((s.observations.get(a)??0)&(mark==='downstream'?1:2))||append(s,{kind:'observation',actor:a,proof:mark,mark,
+        sample:mark==='downstream'?[g.homes,g.nursery]:[g.inlet,g.split]})?state(s,a):deny('unverified-observation');});
+    },
+    accept(session:S,route:R2Ch01Route){
+      const a=actor(session);if(!a||!entered(a)||!routeOf(route))return deny('no-own-entrance-or-route');
+      const p=roomPos(a),r=CREEK_BAY_GRAYBOX.water.routes.find(x=>x.id===route);
+      if(!p||!r||!near(p,publicNode(r.start),2.5))return deny('go-to-route-work-desk');
+      return db.transaction(()=>{const s=replay();return s.observations.get(a)===3&&fixed(s,a,'accept:'+route,{kind:'accept',route})
+        ?state(s,a):deny('observe-both-sides-or-route-locked');});
+    },
+    switchUnstartedRoute(session:S,route:R2Ch01Route,requestId:string){
+      const a=actor(session),p=a?roomPos(a):null;
+      if(!a||!p||!entered(a)||!routeOf(route)||!validId(requestId))return deny('no-own-route-to-switch');
+      const target=CREEK_BAY_GRAYBOX.water.routes.find(x=>x.id===route);
+      if(!target||!near(p,publicNode(target.start),2.5))return deny('go-to-new-route-work-desk');
+      return db.transaction(()=>{
+        const s=replay(),old=s.fixed.players.get(a);
+        if(!old||s.observations.get(a)!==3||host.routeChangeIsClear?.(a,old.route,route)!==true)
+          return deny('return-held-work-or-finish-before-switching');
+        if(old.route===route)return state(s,a);
+        return fixed(s,a,'choose-new-route:'+requestId,{kind:'switch-unstarted',route})
+          ?state(s,a):deny('own-preparation-or-team-already-started');
+      });
+    },
+    workFromRoom(session:S,stage:Stage){
+      const a=actor(session);if(!a||(stage!=='prepare'&&stage!=='work'))return deny('no-active-owner');
+      return db.transaction(()=>{
+        const s=replay(),m=s.fixed.players.get(a);if(!m)return deny('accept-first');
+        const e=host.ownCommittedWork(a,m.route,stage);
+        if(!e||!same(e.scope)||e.actorId!==a||!validId(e.eventId)||e.applied!==true||e.route!==m.route||e.stage!==stage||
+          e.kind!==actionKinds[m.route][stage]||(e.mode!=='original'&&e.mode!=='equivalent'))return deny('real-route-action-not-committed');
+        if(e.mode==='equivalent'&&!recordPost(s))return deny('no-real-maintenance-baseline');
+        const action:R2FixedAction=stage==='prepare'?{kind:'prepare',route:m.route}:{kind:'work',route:m.route,mode:e.mode};
+        return fixed(s,a,stage+':'+e.eventId,action)?state(s,a):deny('preparation-or-current-work-required');
+      });
+    },
+    syncMinimumFromRoom(){
+      return db.transaction(()=>{const s=replay();return recordPost(s)?{status:'actual-water-journal' as const,revision:s.chapter.public.publicRev}
+        :deny('no-committed-water-with-live-recipients');});
+    },
+    ownPartyChoice(session:S,join:boolean,expectedPartyRev:number){
+      const a=actor(session);if(!a||typeof join!=='boolean'||!Number.isSafeInteger(expectedPartyRev)||expectedPartyRev<0)return deny('no-active-owner');
+      return db.transaction(()=>{
+        const s=replay(), roster=join?host.partyFor(a):null, partyId=roster?.partyId??null;
+        if(join&&(!roster||!partyId))return deny('live-party-not-found');
+        const action={kind:'party',partyId,expectedPartyRev} as const;
+        return fixed(s,a,quote('party',expectedPartyRev,partyId),action,roster??undefined)?state(s,a):deny('party-revision-or-consent');
+      });
+    },
+    ownTeamWorkFromRoom(session:S,eventId:string) {
+      const a=actor(session);if(!a||!validId(eventId))return deny('no-active-owner');
+      return db.transaction(()=>{
+        const s=replay(),c=host.partyCompletion(eventId);
+        if(!c||c.eventId!==eventId||c.fixedQuestId!==quest.id)return deny('no-completion-snapshot');
+        if(c.members.some(m=>m.contribution?.mode==='equivalent')&&!recordPost(s))return deny('no-real-maintenance-baseline');
+        // Legacy team adjudicator checks opt-in, prep, active label and work proof independently.
+        const actions={kind:'team-work',partyId:c.partyId,eventId,membershipRev:c.membershipRev} as const;
+        return fixed(s,a,'team:'+eventId,actions,undefined,c)?state(s,a):deny('no-eligible-team-contribution');
+      });
+    },
+    witness(session:S){
+      const a=actor(session);if(!a)return deny('no-active-owner');
+      const p=roomPos(a);
+      if(!p||!near(p,CREEK_BAY_GRAYBOX.water.recipients[1]!.at,4)||!witnessedWater())return deny('visit-working-downstream-meter');
+      return db.transaction(()=>{const s=replay();return recordPost(s)&&fixed(s,a,'witness:minimum',{kind:'witness'})
+        ?state(s,a):deny('own-work-or-live-water-missing');});
+    },
+  });
+}
