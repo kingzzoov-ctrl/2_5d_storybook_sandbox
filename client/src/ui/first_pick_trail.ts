@@ -1,0 +1,159 @@
+/** The small starter errand shown on the normal touch HUD. It reads the same
+ * terrain, NPCs, personal quest ledger and inventory as the rest of the game;
+ * it never moves the player or awards items. Directions are joystick directions. */
+import type { NpcWireDef } from '../../../shared/net/delta.ts';
+import { CHUNK_SIZE, unpackTile } from '../../../shared/types/tile.ts';
+import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
+import { blockedAt, canEnter, type CellReader, type CellView } from '../../../shared/world/passable.ts';
+import type { ClientChunkStore } from '../net/chunk_store.ts';
+import { NPC_QUEST_ACCEPTED, NPC_QUEST_COMPLETED, type NpcQuestProgress } from '../stage/npc_quest_progress.ts';
+import type { MainlineHudPlan } from './mainline_hud.ts';
+
+type Point = { x: number; y: number };
+type Bag = readonly { id: number; count: number }[];
+export type TrailInput = {
+  live: boolean; playerId: string | null; me: Point | null; npcs: readonly NpcWireDef[];
+  ledger: NpcQuestProgress | null; bag: Bag; chunks: Pick<ClientChunkStore, 'get' | 'appliedFrames'>;
+  /** The NPC that the existing talk prompt would really select. */
+  talkTarget: string | null;
+};
+export type TrailStep = { hud: MainlineHudPlan; gather: Point | null };
+const CARPENTER = 'npc_carpenter';
+const WOOD = 101;
+const PICK = 203;
+const AXES = [201, 202];
+const BRASS = 112; // The carpenter directs players to this real pick-only meadow vein.
+/** Walkable NW meadow along the starter route, NOT the ornamental trees in town.
+ * Bounds delimit a search, not a promise any particular tile still has a tree. */
+const NW = { left: 200, top: 183, right: 260, bottom: 215 };
+const WORLD = { left: 184, top: 168, right: 300, bottom: 302 };
+const W = WORLD.right - WORLD.left + 1;
+const H = WORLD.bottom - WORLD.top + 1;
+const MOVES = [[-1,0,'←'],[1,0,'→'],[0,-1,'↑'],[0,1,'↓']] as const;
+const inside = (p: Point) => p.x >= WORLD.left && p.x < WORLD.right + 1 && p.y >= WORLD.top && p.y < WORLD.bottom + 1;
+const index = (x: number, y: number) => (y - WORLD.top) * W + x - WORLD.left;
+const count = (bag: Bag, id: number) => bag.find(row => row.id === id)?.count ?? 0;
+const step = (text: string, gather: Point | null = null, done = false): TrailStep => ({hud:{text,done},gather});
+const dist = (x: number, y: number, p: Point) => Math.hypot(x - p.x, y - p.y);
+const directionWord: Record<string, string> = { '←': '向左', '→': '向右', '↑': '向上', '↓': '向下' };
+
+/** Missing tiles are not routes. The motion predictor's permissive open-cell fallback
+ * is suitable for prediction, but would invent directions on a not-yet-loaded map. */
+export function trailCells(chunks: Pick<ClientChunkStore, 'get'>): CellReader {
+  return (x,y) => {
+    const cx = Math.floor(x/CHUNK_SIZE), cy = Math.floor(y/CHUNK_SIZE);
+    const chunk = chunks.get(`${cx},${cy}`);
+    if (!chunk) return null;
+    const tile = chunk.tiles[(y-cy*CHUNK_SIZE)*CHUNK_SIZE + x-cx*CHUNK_SIZE];
+    return tile === undefined ? null : unpackTile(tile);
+  };
+}
+
+type Path = { dir: string; run: number; target: Point };
+/** Search near-to-far on known cardinal floor cells. No jumps or diagonal
+ * corner cuts. We route to the adjacent stand, not to the centre of a solid tree. */
+function firstLeg(from: Point, cellAt: CellReader, npc: Point | null, ore: boolean): Path | null {
+  const x0 = Math.floor(from.x), y0 = Math.floor(from.y);
+  if (!inside(from) || !cellAt(x0,y0)) return null;
+  const seen = new Int32Array(W*H).fill(-1), queue = new Int32Array(W*H);
+  const cells: (CellView | null | undefined)[] = new Array(W*H);
+  const cell = (x:number,y:number): CellView|null => {
+    if (x<WORLD.left || y<WORLD.top || x>WORLD.right || y>WORLD.bottom) return null;
+    const i=index(x,y);
+    return cells[i] === undefined ? (cells[i]=cellAt(x,y)) : cells[i]!;
+  };
+  const start = index(x0,y0);
+  let tail=1;
+  queue[0]=start; seen[start]=start;
+  for (let head=0;head<tail;head++) {
+    const i=queue[head]!, x=WORLD.left+i%W, y=WORLD.top+Math.floor(i/W);
+    const here=cell(x,y);
+    if (!here) continue;
+    let target: Point | null=null;
+    if (npc) {
+      if (dist(x+0.5,y+0.5,npc) <= 1.1) target=npc;
+    } else {
+      for (const [dx,dy] of MOVES) {
+        const ex=x+dx,ey=y+dy;
+        if (ex<NW.left || ex>NW.right || ey<NW.top || ey>NW.bottom) continue;
+        const obj=cell(ex,ey)?.obj;
+        if (obj !== undefined && (ore ? obj===BRASS : obj===WOOD)) { target={x:ex,y:ey}; break; }
+      }
+    }
+    if (target) {
+      let cur=i, dir='', run=0;
+      while (cur!==start) {
+        const parent=seen[cur]!, delta=cur-parent;
+        const d=delta===1?'→':delta===-1?'←':delta===W?'↓':'↑';
+        run=d===dir?run+1:1; dir=d; cur=parent;
+      }
+      return {dir,run,target};
+    }
+    for (const [dx,dy] of MOVES) {
+      const nx=x+dx,ny=y+dy,n=cell(nx,ny);
+      if (!n) continue;
+      const j=index(nx,ny);
+      if (seen[j]===-1 && canEnter(here,n,0) && canEnter(n,here,0)) {seen[j]=i;queue[tail++]=j;}
+    }
+  }
+  return null;
+}
+
+export function createFirstPickTrail() {
+  let openBag: Bag | null=null, openLedger: NpcQuestProgress | null=null, openNpcs: readonly NpcWireDef[] | null=null;
+  // The post-reward ore pointer is a brief epilogue for a player who actually
+  // saw this delivery this session; returning players keep the general mainline.
+  let sawAccepted=false, sawReward=false, triedPick=false;
+  let cached='', path: Path|null=null;
+  const reset = (bag: Bag, ledger: NpcQuestProgress|null, npcs: readonly NpcWireDef[]): void => {
+    openBag=bag; openLedger=ledger; openNpcs=npcs; sawAccepted=false; sawReward=false; triedPick=false; cached=''; path=null;
+  };
+  return {
+    reset,
+    gathered(action: string, ok: boolean, effect: Record<string, unknown>|undefined): void {
+      if (sawReward && action==='GATHER' && ok && effect?.objId===BRASS
+        && typeof effect.gained==='number' && effect.gained>0) triedPick=true;
+    },
+    read(v:TrailInput): TrailStep|null {
+      const {me}=v;
+      if (!v.live || !v.playerId || !me || !inside(me) || !v.ledger || v.ledger===openLedger ||
+        v.bag===openBag || v.npcs===openNpcs) return null;
+      const npc=v.npcs.find(n=>n.id===CARPENTER && n.quest?.id==='quest_first_pick' &&
+        n.quest.needItemId===WOOD && n.quest.needCount===6);
+      if (!npc) return null;
+      const status=v.ledger.get(CARPENTER), wood=count(v.bag,WOOD), hasAxe=AXES.some(id=>count(v.bag,id)>0);
+      const done=status===NPC_QUEST_COMPLETED;
+      if (status===NPC_QUEST_ACCEPTED) sawAccepted=true;
+      if (done && (!sawAccepted || triedPick || count(v.bag,PICK)<1)) return null;
+      if (done) sawReward=true;
+      const seekNpc=!done && (status!==NPC_QUEST_ACCEPTED || wood>=6);
+      if (seekNpc && v.talkTarget===CARPENTER) return step(status===NPC_QUEST_ACCEPTED
+        ? '暖松已够｜点说话提示，用 6 根暖松换石镐' : '第一把石镐｜点说话提示，接木匠的差事');
+      if (!seekNpc && !done && !hasAxe) return step('砍暖松需要斧｜找回石斧，或在「合成」制作');
+      const key=[v.playerId,Math.floor(me.x),Math.floor(me.y),v.chunks.appliedFrames,
+        seekNpc?'npc':done?'ore':'wood',seekNpc?npc.x:0,seekNpc?npc.y:0].join('/');
+      const at=trailCells(v.chunks);
+      if (key!==cached) {path=firstLeg(me,at,seekNpc?npc:null,done); cached=key;}
+      const label=seekNpc ? status===NPC_QUEST_ACCEPTED?'暖松已够，回西街找阿榫':'去西街找木匠阿榫' : done?'石镐到手，去西北高坡':`暖松 ${wood}/6，去西北松林`;
+      if (!path) return step(`${label}｜${seekNpc?'循路靠近阿榫':done?'附近没有已探明可达的矿':'沿西北方向寻找暖松'}`);
+      if (!seekNpc) {
+        const p=path.target, obj=at(p.x,p.y)?.obj;
+        if (obj!==undefined && (done?obj===BRASS:obj===WOOD) && dist(p.x+.5,p.y+.5,me)<=2)
+          return step(done?'试用石镐｜点右侧「采集」敲黄铜矿':`暖松 ${wood}/6｜点右侧「采集」挥斧`,p,done);
+      }
+      if (path.run===0) return step(`${label}｜稍靠近，找阿榫的说话提示`);
+      // At a corner a whole human-sized body may still straddle the old cell.
+      // Only ask the player to centre the stick lane when their next step would
+      // otherwise clip the corner. Do not announce a decreasing count per tile.
+      let dir = path.dir;
+      const dx = dir === '←' ? -1 : dir === '→' ? 1 : 0;
+      const dy = dir === '↑' ? -1 : dir === '↓' ? 1 : 0;
+      const fx = Math.floor(me.x), fy = Math.floor(me.y);
+      if (blockedAt(me.x + dx * .36, me.y + dy * .36, RADIUS_PLAYER, 0, at(fx, fy), at)) {
+        const cross = dx ? fy + .5 - me.y : fx + .5 - me.x;
+        if (Math.abs(cross) > .14) dir = dx ? (cross > 0 ? '↓' : '↑') : (cross > 0 ? '→' : '←');
+      }
+      return step(`${label}｜摇杆${directionWord[dir]}${dir}`);
+    },
+  };
+}

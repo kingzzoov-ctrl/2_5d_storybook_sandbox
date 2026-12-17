@@ -1,0 +1,119 @@
+// Exercise the ordinary HUD's directions on collision geometry from the default
+// map. The individual ledger/receipts below are injected; this is not device or WS QA.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { overworld } from '../shared/world/overworld.ts';
+import { slideMove } from '../shared/world/passable.ts';
+import { RADIUS_PLAYER } from '../shared/types/physics.ts';
+import { CHUNK_SIZE as S, withField } from '../shared/types/tile.ts';
+import { ClientChunkStore } from '../client/src/net/chunk_store.ts';
+import { createFirstPickTrail, trailCells, type TrailInput } from '../client/src/ui/first_pick_trail.ts';
+import { panelViewOf, receiptFactsOf } from '../client/src/ui/npc_panel_shell.ts';
+
+const npc = {id:'npc_carpenter',name:'木匠·阿榫',x:243,y:252,
+  quest:{id:'quest_first_pick',title:'第一把镐',needItemId:101,needCount:6}};
+function chunks() {
+  const ow = overworld(), store = new ClientChunkStore();
+  for (let cy=10;cy<=18;cy++) for(let cx=11;cx<=18;cx++) {
+    const tiles = new Uint32Array(S*S);
+    for(let y=0;y<S;y++) {
+      const from = (cy*S+y)*ow.size+cx*S;
+      tiles.set(ow.tiles.subarray(from,from+S),y*S);
+    }
+    store.applyFrame({wireVersion:1,bytesConsumed:0,chunks:[{cx,cy,version:1,tiles}]});
+  }
+  return store;
+}
+function removeObject(store: ClientChunkStore, x: number, y:number) {
+  const cx=Math.floor(x/S),cy=Math.floor(y/S), old=store.get(`${cx},${cy}`)!;
+  const tiles=old.tiles.slice(), index=(y-cy*S)*S+x-cx*S;
+  tiles[index]=withField(tiles[index], 'obj', 0);
+  store.applyFrame({wireVersion:1,bytesConsumed:0,chunks:[{cx,cy,version:old.version+1,tiles}]});
+}
+const bagOf=(wood:number,pick=false)=>[{id:201,count:1},{id:101,count:wood},...(pick?[{id:203,count:1}]:[])];
+const base=(store:ClientChunkStore):TrailInput=>({live:true,playerId:'one',me:{x:256,y:260},npcs:[npc],ledger:new Map(),bag:bagOf(2),chunks:store,talkTarget:null});
+const arrows:Record<string,[number,number]>={'←':[-1,0],'→':[1,0],'↑':[0,-1],'↓':[0,1]};
+test('normal touch directions are walkable: town → four real pines → carpenter → pick-only brass',()=>{
+  const store=chunks(), at=trailCells(store), route=createFirstPickTrail(), v=base(store);
+  const cut=new Set<string>(); let wood=2,talks=0,steps=0,mined=false;
+  for(let tick=0;tick<4500;tick++){
+    const me=v.me!;
+    v.talkTarget=Math.hypot(me.x-npc.x,me.y-npc.y)<=2.5?npc.id:null;
+    const hint=route.read(v);
+    if(!hint){assert.ok(mined);break;}
+    const {hud,gather}=hint;
+    if(hud.text.includes('点说话提示')){
+      assert.equal(v.talkTarget,npc.id);
+      if(talks++===0) v.ledger=new Map([[npc.id,1]]);
+      else {assert.equal(wood,6);assert.equal(cut.size,4);v.ledger=new Map([[npc.id,2]]);v.bag=bagOf(0,true);}
+      continue;
+    }
+    if(gather){
+      assert.ok(Math.hypot(gather.x+.5-me.x,gather.y+.5-me.y)<=2);
+      const obj=at(gather.x,gather.y)!.obj;
+      if(talks===1){
+        assert.equal(obj,101);const key=`${gather.x},${gather.y}`;assert.ok(!cut.has(key));cut.add(key);
+        removeObject(store,gather.x,gather.y);v.bag=bagOf(++wood);
+        route.gathered('GATHER',true,{objId:101,gained:1});
+      }else{
+        assert.equal(talks,2);assert.equal(obj,112);assert.deepEqual(gather,{x:222,y:206});
+        for(const [a,ok,e] of [
+          ['GATHER',true,{objId:109,gained:1}], ['GATHER',false,{objId:112,gained:1}],
+          ['BREAK_BLOCK',true,{objId:112,gained:1}], ['GATHER',true,{objId:112,gained:0}]
+        ] as const){route.gathered(a,ok,e);assert.deepEqual(route.read(v)?.gather,gather);}
+        route.gathered('GATHER',true,{objId:112,gained:1});mined=true;
+        assert.equal(route.read(v),null);break;
+      }
+      continue;
+    }
+    const arrow=hud.text.match(/[←→↑↓]/)?.[0];assert.ok(arrow,hud.text);
+    const [dx,dy]=arrows[arrow], next=slideMove(me.x,me.y,me.x+dx*.125,me.y+dy*.125,RADIUS_PLAYER,0,at);
+    assert.notDeepEqual([next.x,next.y],[me.x,me.y],`${hud.text} at ${me.x},${me.y}`);
+    v.me={x:next.x,y:next.y};steps++;
+  }
+  assert.ok(mined,`route stalled at ${JSON.stringify(v.me)}, talks=${talks} wood=${wood}`);assert.ok(steps>400);
+});
+test('fresh personal frames, known targets and real tools are required',()=>{
+  const store=chunks(), route=createFirstPickTrail(), v=base(store);
+  route.reset(v.bag,v.ledger,v.npcs);assert.equal(route.read(v),null);
+  v.ledger=new Map([[npc.id,1]]);v.bag=bagOf(2);assert.equal(route.read(v),null);
+  v.npcs=[npc];v.me={x:243.5,y:212.5};assert.deepEqual(route.read(v)?.gather,{x:243,y:211});
+  assert.equal(route.read({...v,live:false}),null);
+  assert.equal(route.read({...v,npcs:[{...npc,id:'other'}]}),null);
+  assert.equal(route.read({...v,bag:[]})?.gather,null);
+  assert.equal(route.read({...v,chunks:new ClientChunkStore()})?.gather,null);
+  route.reset(v.bag,v.ledger,v.npcs);
+  assert.equal(route.read({...v,ledger:new Map([[npc.id,2]]),bag:bagOf(0,true),npcs:[npc]}),null);
+});
+test('walking in the same direction does not change the spoken HUD text each tile',()=>{
+  const store=chunks(), route=createFirstPickTrail(), v=base(store);
+  v.ledger=new Map([[npc.id,1]]);v.me={x:243.5,y:245.5};
+  const one=route.read(v)?.hud.text;v.me.y--;assert.equal(one,route.read(v)?.hud.text);
+});
+test('the opened carpenter panel shows the next phone step without an impossible turn-in',()=>{
+  const facts=receiptFactsOf({npcId:npc.id,npc:npc.name,questId:npc.quest.id,
+    questTitle:npc.quest.title,questNow:'accepted',needItemId:101,needCount:6})!;
+  const ctx={touch:true,have:()=>2,itemName:()=>undefined,rewards:new Map()};
+  assert.match(panelViewOf(facts,ctx).hint,/关.*西北松林.*采集/);
+  assert.doesNotMatch(panelViewOf({...facts,npcId:'other'},ctx).hint,/西北松林/);
+  assert.doesNotMatch(panelViewOf(facts,{...ctx,touch:false}).hint,/西北松林/);
+  assert.match(panelViewOf({...facts,quest:{...facts.quest!,status:'completed'}},ctx).hint,/关.*高坡.*黄铜矿/);
+});
+test('production coarse HUD uses GATHER, not keyboard dismantle; F pickup remains separate',()=>{
+  const src=readFileSync(new URL('../client/src/main.ts',import.meta.url),'utf8');
+  const start=src.indexOf("onAction: (key: 'e' | 'f') => {");assert.notEqual(start,-1);
+  const end=src.indexOf('\n      },\n    } : {})',start);assert.notEqual(end,-1);
+  const callback=src.slice(start+'onAction: '.length,end)+'\n}';
+  const code=stripTypeScriptTypes('const fire = '+callback+';');
+  const make=new Function('authoritativeCenter','session','firstPickNow','cellInFront','facing','actionEntry','window','KeyboardEvent',
+    'let lastAction="";'+code+'return fire;');
+  const gather:unknown[]=[],keys:string[]=[];
+  const session={state:'live'};let target:{x:number;y:number}|null={x:243,y:211};
+  const fire=make(()=>({x:242,y:211}),session,()=>({gather:target}),()=>({x:242,y:210}),0,
+    {gather:(cell:unknown)=>{gather.push(cell);return {status:'sent'};}},
+    {dispatchEvent:(e:{key:string})=>keys.push(e.key)},class {key:string;constructor(_name:string,v:{key:string}){this.key=v.key;}});
+  fire('e');target=null;fire('e');session.state='closed';fire('e');fire('f');
+  assert.deepEqual(gather,[{x:243,y:211},{x:242,y:210}]);assert.deepEqual(keys,['f']);
+});

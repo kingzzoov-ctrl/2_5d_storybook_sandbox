@@ -37,6 +37,7 @@ import { occupantNameAt, placeTapAt } from './ui/place_tap.ts';
 import { decidePrompt, nearestPrankTarget, useItemInputOf, type PromptAction, type PromptDecision } from './stage/prank_target.ts';
 /* ★ WS-FND-235(G10):「没打出去」的人话 —— 点「攻」够不着 / 被拒时,屏幕上读到原因(伤害数字仍只认快照,纯函数在 `net/`,有判据)。 */
 import { describeAttackMiss, describeAttackSent } from './net/attack_feedback.ts';
+import { createFirstPickTrail } from './ui/first_pick_trail.ts';
 import { createGameHud } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
 import { ITEM_BY_ID } from '../../shared/constants/items.ts';
@@ -431,6 +432,7 @@ function main(): void {
    * ⇒ 少一条"联机才有"的分支,也少一个"哪天才初始化"的空指针风险。
    */
   const chunkStore = new ClientChunkStore();
+  const firstPick = createFirstPickTrail();
 
   if (url !== null) {
     session = createSession({
@@ -590,6 +592,7 @@ function main(): void {
         /* ★ WS-FND-113 第 4 处:`epoch >= 2` = 这一次 open 是**重连** ⇒
            先把整条本地预测链复位,再让新一代命令从 seq=1 出发。 */
         onOpen: (epoch) => {
+          firstPick.reset(bag, npcQuestProgress, npcList);
           if (epoch > 1) resetLocalChain();
         },
         onWelcome: (w) => {
@@ -627,6 +630,7 @@ function main(): void {
           if (inv.names !== undefined) alchemyPanel.learnNames(inv.names);
         },
         onActionResult: (r) => {
+          firstPick.gathered(r.action, r.ok, r.effect);
           lastAction = describeActionResult(r);
           actionEntry.onActionResult(r);
           /* 炼金回执(含被拒)都递给触屏炼金面板:被拒也要让它的轮询停下。`alchemyPanel` 在下面才创建,回执是异步到的,那时早已初始化。 */
@@ -785,12 +789,26 @@ function main(): void {
     const center = authoritativeCenter();
     return center === null ? null : nearestPrankTarget(lastItemId, handle.store.localPlayerId, center.x, center.y, handle.store.state.players);
   };
+  // One normal touch objective and one real GATHER action, never a simulated E/BREAK_BLOCK.
+  const firstPickNow = () => {
+    const me = authoritativeCenter();
+    return firstPick.read({ live: session?.state === 'live', playerId, me,
+      npcs: npcList, ledger: npcQuestProgress, bag, chunks: chunkStore,
+      talkTarget: me === null ? null : nearbyNpc(npcList, me.x, me.y)?.id ?? null });
+  };
   gameHud.mount(root, {
     onPrompt: () => { performPrompt(promptNow().action); },
     onSelectItem: (id) => { tapPlaceMode = nextPlaceMode(tapPlaceMode, lastItemId, id); lastItemId = id; },
-    /* 触屏才有互动按钮:派发与键盘相同的 keydown,走既有的动作键位链路(不另写一套)。 */
+    /* 触屏「采集」发送真 GATHER;「拾取」仍沿用键盘 F。键盘 E 拆除不变。 */
     ...(coarsePointer ? {
       onAction: (key: 'e' | 'f') => {
+        if (key === 'e') {
+          const me = authoritativeCenter();
+          if (!me || session?.state !== 'live') return;
+          const cell = firstPickNow()?.gather ?? cellInFront(me, facing);
+          lastAction = actionEntry.gather(cell).status;
+          return;
+        }
         window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
       },
     } : {}),
@@ -958,6 +976,7 @@ function main(): void {
     keyTarget: window,
   });
   npcPanel.mount(root);
+  if (coarsePointer) mainlineLine.setLocalObjective(() => firstPickNow()?.hud ?? null);
 
   /**
    * ★ WS-FND-166:**UI 与摇杆 / 攻击的互斥** —— 先判 UI,再判摇杆。
