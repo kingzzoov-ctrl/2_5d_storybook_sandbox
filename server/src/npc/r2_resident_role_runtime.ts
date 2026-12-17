@@ -1,0 +1,262 @@
+// Trusted R2 room composition over the resident SQLite store and an actual WorldSim.
+// Not an NPC spawner, login provider, dialogue wire projection or fixed-quest ledger.
+import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
+import type { SqlConnection } from '../db/driver.sqlite.ts';
+import type { WorldSim } from '../sim/world_sim.ts';
+import { losBlocked } from '../world/vision.ts';
+import type { LivingWorldStore, NpcRow } from './livingworld_types.ts';
+import { resolveR2FixedRoleService } from './r2_fixed_role_continuity.ts';
+import type { R2NpcContactPerson } from './r2_role_contact.ts';
+import { isR2ResidentToken as token, type createR2ResidentRoleRegistry, type R2ResidentRegion, type R2ResidentRoleKey } from './r2_resident_role_registry.ts';
+
+export interface R2ResidentScene {
+  readonly worldNamespace: 'storybook-r2';
+  readonly contentRevision: string;
+  readonly worldSaveId: string;
+  readonly saveEpoch: string;
+  readonly regionKey: R2ResidentRegion;
+  readonly mapVersion: string;
+  readonly roomId: string;
+  readonly instanceId: string;
+}
+type SeenScene = Readonly<R2ResidentScene & { frame: number; nowMs: number }>;
+type ProofBase = Readonly<{ roleKey: R2ResidentRoleKey; expectedRevision: number; personId: string }>;
+export type R2ResidentRoleChange = ProofBase & (
+  { readonly kind: 'adopt-existing' | 'appoint' | 'retire' | 'cancel-delegate' } |
+  { readonly kind: 'delegate'; readonly untilMs: number }
+);
+export interface R2ResidentViewer {
+  readonly scene: R2ResidentScene;
+  readonly actorId: string;
+  readonly visit: number;
+  /** Read current personal fixed-step routing from the host, not a client payload. */
+  readonly roleKey: R2ResidentRoleKey;
+  readonly fixedStepKey: string;
+}
+export interface R2ResidentRoomAuthority<C, S> {
+  opened(): Readonly<{ db: SqlConnection; scene: R2ResidentScene; world: WorldSim; nowMs: number }> | null;
+  /** The formal server content registry verifies publication, not credentials. */
+  publishedMapFor(region: R2ResidentRegion): string | null;
+  /** This read port uses the LivingWorldStore backed by the very same opened db. */
+  residentStore(): Readonly<{ db: SqlConnection; store: Pick<LivingWorldStore, 'getNpc' | 'getGenealogy'> }> | null;
+  /** Existing role registration from the scene. One exact record or none; duplicate is ambiguous. */
+  existingAppointments(now: SeenScene, key: R2ResidentRoleKey): readonly Readonly<{ roleId: string; personId: string }>[];
+  /** Current server-approved change (staff or gameplay service, never plain player strings). */
+  approvedChange(command: C, current: SeenScene): R2ResidentRoleChange | null;
+  /** A persisted appointment alone is not presence on today's shift. */
+  onDuty(now: SeenScene, key: R2ResidentRoleKey, personId: string): boolean;
+  /** Includes real current player visit/revocation and the selected fixed step's route. */
+  viewer(session: S): R2ResidentViewer | null;
+}
+type RoleState = {
+  revision: number; issuedAt: number; holder: string | null; delegate: string | null;
+  delegateInstance: string | null; untilMs: number | null;
+};
+type Point = Readonly<{ x: number; y: number; z: number }>;
+const int = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+const nullableId = (v: unknown): v is string | null => v === null || token(v);
+const domainKeys = ['worldNamespace', 'contentRevision', 'worldSaveId', 'saveEpoch', 'regionKey', 'mapVersion', 'roomId', 'instanceId'] as const;
+const same = (a: R2ResidentScene, b: R2ResidentScene) => domainKeys.every(k => a[k] === b[k]);
+const denied = (reason: string) => Object.freeze({ status: 'denied' as const, reason });
+const waiting = (roleKey: R2ResidentRoleKey) =>
+  Object.freeze({ status: 'waiting' as const, roleKey, reason: 'no-authorized-fixed-step-service' as const });
+
+/** Admin and read ports stay in trusted server assembly. No default mounting or DDL on import. */
+export function mountR2ResidentRoles<C, S>(
+  db: SqlConnection, scene: R2ResidentScene, world: WorldSim,
+  registry: ReturnType<typeof createR2ResidentRoleRegistry>, authority: R2ResidentRoomAuthority<C, S>,
+) {
+  if (scene.worldNamespace !== 'storybook-r2' || !domainKeys.every(k => token(scene[k])) ||
+    authority.publishedMapFor(scene.regionKey) !== scene.mapVersion || world.roomId !== scene.roomId)
+    throw Error('Requires a published R2 room in the opened save');
+  const scope = Object.freeze({ ...scene });
+  const initialStore = authority.residentStore();
+  if (!initialStore || initialStore.db !== db) throw Error('Requires opened native NPC store');
+  const store = initialStore.store;
+  let retired = false, lastFrame = -1, lastMs = -1;
+
+  function current(): SeenScene | null {
+    if (retired) return null;
+    try {
+      const open = authority.opened(), npc = authority.residentStore();
+      if (!open || open.db !== db || open.world !== world || world.roomId !== scope.roomId ||
+        !same(scope, open.scene) || !npc || npc.db !== db || npc.store !== store ||
+        authority.publishedMapFor(scope.regionKey) !== scope.mapVersion ||
+        !int(world.frame) || !int(open.nowMs) || world.frame < lastFrame || open.nowMs < lastMs) {
+        retired = true;
+        return null;
+      }
+      lastFrame = world.frame;
+      lastMs = open.nowMs;
+      return Object.freeze({ ...scope, frame: lastFrame, nowMs: lastMs });
+    } catch {
+      retired = true;
+      return null;
+    }
+  }
+  if (!current()) throw Error('Missing current authoritative resident room');
+
+  // One row per approved revision doubles as the private appointment record; latest reading
+  // uses the PK index. The portable save scope omits process/visit identities deliberately.
+  db.exec(`CREATE TABLE IF NOT EXISTS r2_resident_role_journal_v1 (
+    world_namespace TEXT NOT NULL, content_revision TEXT NOT NULL, world_save TEXT NOT NULL,
+    save_epoch TEXT NOT NULL, region_key TEXT NOT NULL, map_version TEXT NOT NULL, room_id TEXT NOT NULL,
+    role_key TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0), issued_at INTEGER NOT NULL CHECK(issued_at>=0),
+    kind TEXT NOT NULL CHECK(kind IN ('adopt-existing','appoint','delegate','cancel-delegate','retire')),
+    subject TEXT NOT NULL, holder TEXT, delegate TEXT, delegate_instance TEXT, until_ms INTEGER,
+    PRIMARY KEY (world_namespace,content_revision,world_save,save_epoch,region_key,map_version,room_id,role_key,revision),
+    CHECK ((delegate IS NULL AND delegate_instance IS NULL AND until_ms IS NULL) OR
+      (delegate IS NOT NULL AND delegate_instance IS NOT NULL AND until_ms IS NOT NULL AND until_ms>=0
+       AND (holder IS NULL OR delegate<>holder)))
+  ) STRICT;`);
+  const where = 'world_namespace=? AND content_revision=? AND world_save=? AND save_epoch=? AND region_key=? AND map_version=? AND room_id=? AND role_key=?';
+  const key = (r: R2ResidentRoleKey) =>
+    [scope.worldNamespace, scope.contentRevision, scope.worldSaveId, scope.saveEpoch, scope.regionKey, scope.mapVersion, scope.roomId, r];
+  function read(role: R2ResidentRoleKey): RoleState {
+    const r = db.get('SELECT revision,issued_at,holder,delegate,delegate_instance,until_ms FROM r2_resident_role_journal_v1 WHERE ' +
+      where + ' ORDER BY revision DESC LIMIT 1', key(role));
+    if (!r) return { revision: 0, issuedAt: 0, holder: null, delegate: null, delegateInstance: null, untilMs: null };
+    if (!int(r.revision) || r.revision === 0 || !int(r.issued_at) || !nullableId(r.holder) || !nullableId(r.delegate) ||
+      !nullableId(r.delegate_instance) || !(r.until_ms === null || int(r.until_ms)) ||
+      (r.delegate === null ? r.until_ms !== null || r.delegate_instance !== null :
+        r.delegate === r.holder || r.until_ms === null || r.delegate_instance === null))
+      throw Error('Unreadable R2 resident role');
+    return { revision: r.revision, issuedAt: r.issued_at, holder: r.holder,
+      delegate: r.delegate, delegateInstance: r.delegate_instance, untilMs: r.until_ms };
+  }
+  function plan(k: R2ResidentRoleKey) {
+    const book = registry.role(k);
+    return book && book.regionKey === scope.regionKey && book.mapVersion === scope.mapVersion ? book : null;
+  }
+  function resident(personId: string | null): NpcRow | null {
+    if (!personId) return null;
+    const r = store.getNpc(personId);
+    return r && r.npcId === personId && r.roomId === scope.roomId ? r : null;
+  }
+  function isRetired(personId: string): boolean {
+    const r = store.getNpc(personId);
+    if (r) return r.npcId === personId && r.roomId === scope.roomId && r.stage === 'RETIRED';
+    const a = store.getGenealogy(personId);
+    return !!a && a.npcId === personId && a.roomId === scope.roomId;
+  }
+  function sameFrame(was: SeenScene): boolean {
+    const next = current();
+    return !!next && next.frame === was.frame && next.nowMs === was.nowMs;
+  }
+  function record(credential: C) {
+    try {
+      return db.transaction(() => {
+        const now = current(), c = now && authority.approvedChange(credential, now);
+        if (!now || !c || !token(c.roleKey) || !token(c.personId) || !int(c.expectedRevision))
+          return denied('no-current-role-change');
+        const p = plan(c.roleKey);
+        if (!p) return denied('unregistered-role');
+        const old = read(c.roleKey);
+        if (old.revision !== c.expectedRevision || old.revision === Number.MAX_SAFE_INTEGER || now.nowMs < old.issuedAt)
+          return denied('stale-role-revision-or-clock');
+        let next: RoleState = { ...old, revision: old.revision + 1, issuedAt: now.nowMs };
+        if (c.kind === 'adopt-existing') {
+          const matches = authority.existingAppointments(now, c.roleKey).filter(a => a.roleId === p.roleId);
+          if (old.revision !== 0 || matches.length !== 1 || matches[0]?.personId !== c.personId ||
+            resident(c.personId)?.stage !== 'ADULT') return denied('no-existing-adult-appointment');
+          next.holder = c.personId;
+        } else if (c.kind === 'appoint') {
+          if (old.holder !== null || resident(c.personId)?.stage !== 'ADULT') return denied('role-not-vacant-or-not-adult');
+          // A current pre-ledger appointment cannot be silently overwritten.
+          if (old.revision === 0 && authority.existingAppointments(now, c.roleKey).some(a => a.roleId === p.roleId))
+            return denied('adopt-existing-first');
+          next = { ...next, holder: c.personId, delegate: null, delegateInstance: null, untilMs: null };
+        } else if (c.kind === 'delegate') {
+          if (old.holder === c.personId || resident(c.personId)?.stage !== 'ADULT' ||
+            !int(c.untilMs) || c.untilMs <= now.nowMs ||
+            (old.revision === 0 && authority.existingAppointments(now, c.roleKey).some(a => a.roleId === p.roleId)))
+            return denied('no-approved-adult-cover');
+          next.delegate = c.personId;
+          next.delegateInstance = now.instanceId;
+          next.untilMs = c.untilMs;
+        } else if (c.kind === 'cancel-delegate') {
+          if (old.delegate !== c.personId) return denied('no-such-delegate');
+          next.delegate = null;
+          next.delegateInstance = null;
+          next.untilMs = null;
+        } else if (c.kind === 'retire') {
+          if (old.holder !== c.personId || !isRetired(c.personId)) return denied('retirement-not-recorded-by-resident-store');
+          next.holder = null; // Keep an already-signed, unexpired cover; never appoint a child/relative here.
+        } else return denied('unknown-role-change');
+
+        if (!sameFrame(now)) return denied('world-frame-changed');
+        const changed = db.run(`INSERT INTO r2_resident_role_journal_v1
+          (world_namespace,content_revision,world_save,save_epoch,region_key,map_version,room_id,role_key,
+           revision,issued_at,kind,subject,holder,delegate,delegate_instance,until_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [...key(c.roleKey), next.revision, next.issuedAt, c.kind, c.personId, next.holder,
+          next.delegate, next.delegateInstance, next.untilMs]);
+        if (changed.changes !== 1) throw Error('Role journal did not record revision');
+        return Object.freeze({ status: 'role-change-recorded' as const, roleKey: c.roleKey, revision: next.revision });
+      });
+    } catch { return denied('role-store-unavailable'); }
+  }
+
+  const inWorld = (x: number, y: number) => Number.isInteger(x) && Number.isInteger(y) &&
+    x >= 0 && y >= 0 && x < world.sizeCells && y < world.sizeCells;
+  function dry(x: number, y: number, boardObject?: number): boolean {
+    const fx = Math.floor(x), fy = Math.floor(y);
+    if (!inWorld(fx, fy) || world.fluid.amountAt(fx, fy) !== 0) return false;
+    const t = world.grid.fieldsAt(fx, fy);
+    return t.elev === Elevation.GROUND && t.base === BaseFluid.GRASS && t.floor === 2 &&
+      (boardObject !== undefined ? t.obj === boardObject : t.obj === 0 && !world.grid.isSolidAt(fx, fy));
+  }
+  function reach(start: Point, x: number, y: number, board = false) {
+    if (start.z !== 0 || !dry(start.x, start.y) || Math.hypot(start.x - x, start.y - y) > 2.35) return false;
+    return !losBlocked(start.x, start.y, x, y, (gx, gy) =>
+      !(board && gx === Math.floor(x) && gy === Math.floor(y)) && (!inWorld(gx, gy) || world.grid.isSolidAt(gx, gy)));
+  }
+  function resolveForFixedStep(session: S) {
+    try {
+      const now = current(), first = now && authority.viewer(session);
+      if (!now || !first || !same(scope, first.scene) || !int(first.visit) || !token(first.actorId))
+        return denied('no-current-fixed-step-viewer');
+      const { actorId, roleKey, fixedStepKey, visit } = first;
+      const p = plan(roleKey), step = p?.fixed.find(s => s.stepKey === fixedStepKey);
+      if (!p || !step) return denied('wrong-registered-fixed-step');
+      const actor = world.playerPosition(actorId);
+      if (!actor) return denied('no-current-player-body');
+      const state = read(roleKey);
+      if (now.nowMs < state.issuedAt) return denied('role-clock-before-last-change');
+      // Cover remains in the audit record but cannot wake back up in a new room process.
+      const activeDelegate = state.delegateInstance === now.instanceId && state.untilMs !== null &&
+        now.nowMs < state.untilMs ? state.delegate : null;
+      const bodies = world.npcWirePositions() ?? [];
+      const applicants = [state.holder, activeDelegate].filter((v): v is string => v !== null);
+      if (applicants.some(id => bodies.filter(b => b.id === id).length > 1)) return waiting(roleKey);
+      const contact = (id: string | null): R2NpcContactPerson | null => {
+        const r = resident(id);
+        if (!r || r.stage !== 'ADULT' || !authority.onDuty(now, roleKey, r.npcId)) return null;
+        const b = bodies.find(body => body.id === r.npcId);
+        if (!b) return null;
+        const x = b.x + .5, y = b.y + .5; // Native NPC wire uses the cell corner.
+        if (!dry(x, y) || Math.hypot(x - p.at[0] - .5, y - p.at[1] - .5) > 2.0 ||
+          !reach(actor, x, y)) return null;
+        return { personId: r.npcId, displayName: r.name, stage: 'ADULT', publicAnchorId: p.anchorId };
+      };
+      const holder = contact(state.holder), delegate = contact(activeDelegate);
+      const marker = step.boardGuidance ? p.board : null;
+      const boardId = marker && dry(...marker.at, marker.obj) &&
+        reach(actor, marker.at[0] + .5, marker.at[1] + .5, true) ? marker.id : null;
+      const second = authority.viewer(session);
+      if (!sameFrame(now) || !second || !same(scope, second.scene) || second.actorId !== actorId || second.visit !== visit ||
+        second.fixedStepKey !== fixedStepKey || second.roleKey !== roleKey || read(roleKey).revision !== state.revision)
+        return denied('fixed-step-view-changed');
+      const frame = { ...scope, frame: now.frame, chapterKey: scope.regionKey, stepKey: fixedStepKey };
+      const result = resolveR2FixedRoleService(frame, { roleId: p.roleId, publicGuideBoardId: boardId },
+        { people: [holder, delegate].filter((r): r is R2NpcContactPerson => r !== null),
+          seats: [{ roleId: p.roleId, actingPersonId: state.holder, publishedBoardId: boardId }] },
+        delegate ? { current: frame, personId: delegate.personId, roleId: p.roleId, authorized: true } : null);
+      if (result.status === 'waiting') return waiting(roleKey);
+      if (result.status === 'public-guidance')
+        return Object.freeze({ ...result, roleKey, workStatus: 'waiting' as const });
+      return Object.freeze({ ...result, roleKey });
+    } catch { return denied('role-store-unavailable'); }
+  }
+
+  return Object.freeze({ record, resolveForFixedStep, retireInstance() { retired = true; } });
+}
