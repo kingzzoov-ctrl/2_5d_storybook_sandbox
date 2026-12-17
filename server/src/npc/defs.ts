@@ -57,6 +57,8 @@ export interface NpcDef {
   lines: readonly string[];
   /** 接 AI 端点时给模型的人设(缺省用 `ai.ts` 里按 id 登记的那份)。 */
   persona?: string;
+  /** 明确选入晨曦镇的情境台词，仅服务端使用，不进 NPC 帧。 */
+  townVoice?: 'mayor' | 'carpenter' | 'cook';
   quest?: NpcQuest;
 }
 

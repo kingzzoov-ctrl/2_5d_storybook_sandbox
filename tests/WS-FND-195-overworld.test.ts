@@ -292,7 +292,7 @@ test('FND195-10 ★ 镇子拆不掉;带够材料跟 NPC 说话 = 交差(扣材�
     eq(first.ok, true, `能搭上话(${first.reason ?? ''})`);
     eq([first.effect!.questStatus, first.effect!.questNow, first.effect!.line], ['available', 'accepted', c.lines[0]], '第一次 = 开价并接下');
     const second = talkTo();
-    eq([second.effect!.questNow, second.effect!.line, second.effect!.turnedIn], ['accepted', c.lines[1], undefined], '材料不够 ⇒ 催一句,不交差');
+    eq([second.effect!.questNow, second.effect!.line, second.effect!.turnedIn], ['accepted', '这 2 根暖松先放在你包里。还差 4 根，凑齐带回来，我再给你换石镐。', undefined], '材料不够 ⇒ 点清出生包里两根木料与缺口,不交差');
     rt.grantItemSource('p1', 't:logs');
     ok(rt.applyInventory('p1', { ops: [{ itemId: 101, delta: 4, source: 't:logs' }] }).allowed, '前置:补到 6 根原木');
     const third = talkTo();

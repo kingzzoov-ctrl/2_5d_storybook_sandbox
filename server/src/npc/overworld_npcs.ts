@@ -13,6 +13,7 @@ interface Row {
   name: string;
   lines: readonly [string, string, string];
   persona: string;
+  townVoice?: NpcDef['townVoice'];
   quest?: NpcQuest;
 }
 
@@ -22,7 +23,7 @@ const q = (id: string, title: string, need: number, n: number, reward: number, r
 
 const ROWS: readonly Row[] = [
   {
-    id: 'npc_mayor', name: '镇长·阿岭',
+    id: 'npc_mayor', townVoice: 'mayor', name: '镇长·阿岭',
     lines: [
       '欢迎来到晨曦镇。西街找木匠阿榫,他那儿有活给新来的人 —— 出镇之前先把斧子磨快。',
       '镇子四条街通四个方向:西去河谷,北上绯樱高地,东到绿洲,南下甜点奇境。',
@@ -37,7 +38,7 @@ const ROWS: readonly Row[] = [
     ].join('\n'),
   },
   {
-    id: 'npc_carpenter', name: '木匠·阿榫',
+    id: 'npc_carpenter', townVoice: 'carpenter', name: '木匠·阿榫',
     lines: [
       '新来的?帮我砍六根暖松原木,镇外草甸上到处都是。我拿一把石镐跟你换,没镐你敲不动矿。',
       '六根暖松原木,一根不能少。斧子对着树按互动键就行。',
@@ -67,7 +68,7 @@ const ROWS: readonly Row[] = [
     quest: q('quest_iron_sword', '趁手的家伙', 113, 3, 712, 1),
   },
   {
-    id: 'npc_cook', name: '厨娘·桂姨',
+    id: 'npc_cook', townVoice: 'cook', name: '厨娘·桂姨',
     lines: [
       '大汤锅缺点甜味。给我摘六颗露水甜莓,我请你喝两杯甜莓果茶,受伤了喝一口就好。',
       '甜莓长在草甸的矮灌木上,红红的一丛,徒手摘就行。要六颗。',
@@ -315,5 +316,6 @@ export const OVERWORLD_NPCS: readonly NpcDef[] = ROWS.map((r) => {
   return {
     id: r.id, name: r.name, home: { x: home.x, y: home.y }, lines: r.lines, persona: r.persona,
     ...(r.quest === undefined ? {} : { quest: r.quest }),
+    ...(r.townVoice === undefined ? {} : { townVoice: r.townVoice }),
   };
 });

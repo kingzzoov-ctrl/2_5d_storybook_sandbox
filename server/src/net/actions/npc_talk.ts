@@ -59,6 +59,7 @@ import {
   type NpcPlayerState, type QuestOutcome, type QuestReward, type QuestStatus,
 } from '../../npc/dialogue.ts';
 import { currentQuestOf, relayDueAt, storyQuestIds, type QuestView } from '../../npc/story_quests.ts';
+import { townVoiceLine } from '../../npc/town_voice.ts';
 import { storySpots, storyTable } from '../../npc/story_wiring.ts';
 import {
   isWitnessableBoss, STORY_BOSS_WITNESS_KIND, witnessOfEvent,
@@ -595,6 +596,12 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
         }
       }
     }
+  }
+
+  // 只替换闲谈、缺料提示或已完成后的重访。接单、交单（包括满包失败）和剧情台词绝不被覆盖。
+  if (near.townVoice !== undefined && story === null
+    && (step === null || step.outcome === 'NOT_ENOUGH_ITEMS' || step.outcome === 'ALREADY_COMPLETED')) {
+    line = townVoiceLine(near.townVoice, state, said.offer, ctx.host?.hourOfDay?.()) ?? line;
   }
 
   /* 回执全是**标量**(`EffectRecord` 的 JSON 值域;见 `ActionOutcome.effect` 的说明):
