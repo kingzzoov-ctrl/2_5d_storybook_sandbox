@@ -2,18 +2,19 @@
  * terrain, NPCs, personal quest ledger and inventory as the rest of the game;
  * it never moves the player or awards items. Directions are joystick directions. */
 import type { NpcWireDef } from '../../../shared/net/delta.ts';
-import { CHUNK_SIZE, unpackTile } from '../../../shared/types/tile.ts';
+import { BASE_MASK, CHUNK_SIZE, ELEV_MASK, FLOOR_MASK, OBJ_MASK, unpackTile } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { blockedAt, canEnter, type CellReader, type CellView } from '../../../shared/world/passable.ts';
-import type { ClientChunkStore } from '../net/chunk_store.ts';
+import type { ClientChunkStore, StoredChunk } from '../net/chunk_store.ts';
 import { NPC_QUEST_ACCEPTED, NPC_QUEST_COMPLETED, type NpcQuestProgress } from '../stage/npc_quest_progress.ts';
 import type { MainlineHudPlan } from './mainline_hud.ts';
 
 type Point = { x: number; y: number };
 type Bag = readonly { id: number; count: number }[];
+type TrailChunks = Pick<ClientChunkStore, 'get' | 'terrainRevision'>;
 export type TrailInput = {
   live: boolean; playerId: string | null; me: Point | null; npcs: readonly NpcWireDef[];
-  ledger: NpcQuestProgress | null; bag: Bag; chunks: Pick<ClientChunkStore, 'get' | 'appliedFrames'>;
+  ledger: NpcQuestProgress | null; bag: Bag; chunks: TrailChunks;
   /** The NPC that the existing talk prompt would really select. */
   talkTarget: string | null;
 };
@@ -30,6 +31,7 @@ const WORLD = { left: 184, top: 168, right: 300, bottom: 302 };
 const W = WORLD.right - WORLD.left + 1;
 const H = WORLD.bottom - WORLD.top + 1;
 const MOVES = [[-1,0,'←'],[1,0,'→'],[0,-1,'↑'],[0,1,'↓']] as const;
+const TALK_STAND_REACH = 1.1;
 const inside = (p: Point) => p.x >= WORLD.left && p.x < WORLD.right + 1 && p.y >= WORLD.top && p.y < WORLD.bottom + 1;
 const index = (x: number, y: number) => (y - WORLD.top) * W + x - WORLD.left;
 const count = (bag: Bag, id: number) => bag.find(row => row.id === id)?.count ?? 0;
@@ -37,16 +39,35 @@ const step = (text: string, gather: Point | null = null, done = false): TrailSte
 const dist = (x: number, y: number, p: Point) => Math.hypot(x - p.x, y - p.y);
 const directionWord: Record<string, string> = { '←': '向左', '→': '向右', '↑': '向上', '↓': '向下' };
 
+function trailReader(wordAt: (key: string, slot: number) => number | undefined): CellReader {
+  return (x,y) => {
+    const cx = Math.floor(x/CHUNK_SIZE), cy = Math.floor(y/CHUNK_SIZE);
+    const tile = wordAt(`${cx},${cy}`, (y-cy*CHUNK_SIZE)*CHUNK_SIZE + x-cx*CHUNK_SIZE);
+    return tile === undefined ? null : unpackTile(tile);
+  };
+}
+
 /** Missing tiles are not routes. The motion predictor's permissive open-cell fallback
  * is suitable for prediction, but would invent directions on a not-yet-loaded map. */
 export function trailCells(chunks: Pick<ClientChunkStore, 'get'>): CellReader {
-  return (x,y) => {
-    const cx = Math.floor(x/CHUNK_SIZE), cy = Math.floor(y/CHUNK_SIZE);
-    const chunk = chunks.get(`${cx},${cy}`);
-    if (!chunk) return null;
-    const tile = chunk.tiles[(y-cy*CHUNK_SIZE)*CHUNK_SIZE + x-cx*CHUNK_SIZE];
-    return tile === undefined ? null : unpackTile(tile);
-  };
+  return trailReader((key, slot) => chunks.get(key)?.tiles[slot]);
+}
+
+function isTalkStand(x: number, y: number, npc: Point): boolean {
+  return dist(x+0.5,y+0.5,npc) <= TALK_STAND_REACH;
+}
+
+/** The route's NPC goal is the set of candidate talk stands, not the NPC's
+ * sub-cell animation. Only a change in that set calls for a new search. */
+function talkStandsKey(npc: Point): string {
+  const x0 = Math.floor(npc.x), y0 = Math.floor(npc.y);
+  const stands: number[] = [];
+  for (let y=Math.max(WORLD.top,y0-2);y<=Math.min(WORLD.bottom,y0+2);y++) {
+    for (let x=Math.max(WORLD.left,x0-2);x<=Math.min(WORLD.right,x0+2);x++) {
+      if (isTalkStand(x,y,npc)) stands.push(index(x,y));
+    }
+  }
+  return stands.join(',');
 }
 
 type Path = { dir: string; run: number; target: Point };
@@ -71,7 +92,7 @@ function firstLeg(from: Point, cellAt: CellReader, npc: Point | null, ore: boole
     if (!here) continue;
     let target: Point | null=null;
     if (npc) {
-      if (dist(x+0.5,y+0.5,npc) <= 1.1) target=npc;
+      if (isTalkStand(x,y,npc)) target=npc;
     } else {
       for (const [dx,dy] of MOVES) {
         const ex=x+dx,ey=y+dy;
@@ -99,14 +120,52 @@ function firstLeg(from: Point, cellAt: CellReader, npc: Point | null, ore: boole
   return null;
 }
 
+// These are the only fields the search reads: elevation, base and floor for
+// passage, object for passage and goals. Wire/meta are not path evidence.
+const TRAIL_TILE_MASK = ELEV_MASK | BASE_MASK | FLOOR_MASK | OBJ_MASK;
+const trailBits = (word: number | undefined) => word === undefined ? -1 : word & TRAIL_TILE_MASK;
+type ChunkReads = { chunk: StoredChunk | undefined; samples: number[] };
+type TrailSearch = { path: Path | null; reads: Map<string, ChunkReads> };
+
+function traceFirstLeg(from: Point, chunks: TrailChunks, npc: Point | null, ore: boolean): TrailSearch {
+  const reads = new Map<string, ChunkReads>();
+  const cellAt = trailReader((key, slot) => {
+    let group = reads.get(key);
+    if (!group) {
+      group = { chunk: chunks.get(key), samples: [] };
+      reads.set(key,group);
+    }
+    const word = group.chunk?.tiles[slot];
+    // Include unknown neighbors. If one becomes traversable or shows a new
+    // resource, the search must be allowed beyond the old frontier.
+    group.samples.push(slot,trailBits(word));
+    return word;
+  });
+  return {path:firstLeg(from,cellAt,npc,ore),reads};
+}
+
+function sameTrailGround(chunks: TrailChunks, reads: TrailSearch['reads']): boolean {
+  for (const [key, group] of reads) {
+    const chunk = chunks.get(key);
+    // The store replaces an entire snapshot even at equal wire versions.
+    // Only replacement needs tile checks, and only against cells BFS read.
+    if (chunk === group.chunk) continue;
+    for (let i=0;i<group.samples.length;i+=2) {
+      if (trailBits(chunk?.tiles[group.samples[i]!]) !== group.samples[i+1]) return false;
+    }
+    group.chunk=chunk;
+  }
+  return true;
+}
+
 export function createFirstPickTrail() {
   let openBag: Bag | null=null, openLedger: NpcQuestProgress | null=null, openNpcs: readonly NpcWireDef[] | null=null;
   // The post-reward ore pointer is a brief epilogue for a player who actually
   // saw this delivery this session; returning players keep the general mainline.
   let sawAccepted=false, sawReward=false, triedPick=false;
-  let cached='', path: Path|null=null;
+  let cached: { key: string; chunks: TrailChunks; revision: number; search: TrailSearch } | null = null;
   const reset = (bag: Bag, ledger: NpcQuestProgress|null, npcs: readonly NpcWireDef[]): void => {
-    openBag=bag; openLedger=ledger; openNpcs=npcs; sawAccepted=false; sawReward=false; triedPick=false; cached=''; path=null;
+    openBag=bag; openLedger=ledger; openNpcs=npcs; sawAccepted=false; sawReward=false; triedPick=false; cached=null;
   };
   return {
     reset,
@@ -116,7 +175,8 @@ export function createFirstPickTrail() {
     },
     read(v:TrailInput): TrailStep|null {
       const {me}=v;
-      if (!v.live || !v.playerId || !me || !inside(me) || !v.ledger || v.ledger===openLedger ||
+      if (!v.live) {cached=null; return null;}
+      if (!v.playerId || !me || !inside(me) || !v.ledger || v.ledger===openLedger ||
         v.bag===openBag || v.npcs===openNpcs) return null;
       const npc=v.npcs.find(n=>n.id===CARPENTER && n.quest?.id==='quest_first_pick' &&
         n.quest.needItemId===WOOD && n.quest.needCount===6);
@@ -130,12 +190,19 @@ export function createFirstPickTrail() {
       if (seekNpc && v.talkTarget===CARPENTER) return step(status===NPC_QUEST_ACCEPTED
         ? '暖松已够｜点说话提示，用 6 根暖松换石镐' : '第一把石镐｜点说话提示，接木匠的差事');
       if (!seekNpc && !done && !hasAxe) return step('砍暖松需要斧｜找回石斧，或在「合成」制作');
-      const key=[v.playerId,Math.floor(me.x),Math.floor(me.y),v.chunks.appliedFrames,
-        seekNpc?'npc':done?'ore':'wood',seekNpc?npc.x:0,seekNpc?npc.y:0].join('/');
-      const at=trailCells(v.chunks);
-      if (key!==cached) {path=firstLeg(me,at,seekNpc?npc:null,done); cached=key;}
+      const key=[v.playerId,Math.floor(me.x),Math.floor(me.y),
+        seekNpc?'npc':done?'ore':'wood',seekNpc?talkStandsKey(npc):''].join('/');
+      const {chunks}=v, revision=chunks.terrainRevision;
+      if (!cached || cached.key!==key || cached.chunks!==chunks ||
+        (cached.revision!==revision && !sameTrailGround(chunks,cached.search.reads))) {
+        cached={key,chunks,revision,search:traceFirstLeg(me,chunks,seekNpc?npc:null,done)};
+      } else {
+        cached.revision=revision;
+      }
+      const path=cached.search.path;
       const label=seekNpc ? status===NPC_QUEST_ACCEPTED?'暖松已够，回西街找阿榫':'去西街找木匠阿榫' : done?'石镐到手，去西北高坡':`暖松 ${wood}/6，去西北松林`;
       if (!path) return step(`${label}｜${seekNpc?'循路靠近阿榫':done?'附近没有已探明可达的矿':'沿西北方向寻找暖松'}`);
+      const at=trailCells(chunks);
       if (!seekNpc) {
         const p=path.target, obj=at(p.x,p.y)?.obj;
         if (obj!==undefined && (done?obj===BRASS:obj===WOOD) && dist(p.x+.5,p.y+.5,me)<=2)
