@@ -94,6 +94,31 @@
       max-height: max(120px, calc(100vh - 452px)) !important;
     }
   }
+  /* 宽触屏：拆除放在采集下方（竖向差 4px）。给它的 48px 及右侧安全区单独留列，
+     快捷栏能居中就居中，放不下才左移或收紧格间距；两者的触区至少横隔 8px。 */
+  @media (pointer: coarse) and (min-width: 560px) {
+    #gamehud {
+      --hud-left-safe: calc(8px + env(safe-area-inset-left, 0px));
+      --hud-dismantle-lane: calc(68px + env(safe-area-inset-right, 0px));
+      --hud-hotbar-width: min(410px, calc(100vw - var(--hud-left-safe) - var(--hud-dismantle-lane)));
+    }
+    #gh_dismantle { bottom: 64px !important; }
+    #gh_hotbar {
+      width: var(--hud-hotbar-width);
+      left: clamp(calc(var(--hud-left-safe) + var(--hud-hotbar-width) / 2), 50%,
+        calc(100vw - var(--hud-dismantle-lane) - var(--hud-hotbar-width) / 2)) !important;
+      pointer-events: none !important;
+    }
+    #gh_hotbar > :nth-child(2) {
+      /* 第二项是格子行：8 × 46px + 内边距和描边 14px，先收紧间距而不缩格子。 */
+      max-width: 100%;
+      column-gap: clamp(0px, calc((var(--hud-hotbar-width) - 382px) / 7), 4px) !important;
+      pointer-events: auto;
+    }
+    #gh_hotbar > :not(:nth-child(2)) {
+      max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+  }
   /* Compact landscape: text cards start at x=344, to the right of the craft panel.
      Reserve 132px for the two right control columns, plus an 8px gap and the right safe area. */
   @media (pointer: coarse) and (min-width: 641px) {
