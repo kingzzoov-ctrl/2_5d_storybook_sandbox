@@ -11,6 +11,8 @@
 
 ## 当前进度 / 交付清单
 
+**制作入口：** [九区 × 八项制作缺口、资产接口和里程碑](docs/R2-PRODUCTION-INTEGRATION.md)。先完成全区设计、素材与系统实现，再做整体验收；首镐只是普通开局的一段。
+
 **晨曦群岛 R2 开发中，尚未开放试玩。** 当前工程快照：[b6e510b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/b6e510bc851c0723537348c2d593ffb619ec6893)（2026-12-17，UTC+8）。从[交付清单](docs/DELIVERY-BOARD.md)看完成项、未验收项和下一步，从[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)看玩法与内容。
 
 - **九处都有独立工程场景。** [晨曦镇↔溪湾](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/52)、[果园↔糖汐](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/50)、[风廊↔云缆](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/61)和[夜窑↔发条前庭](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/66)已各自实测私人往返。[云缆两处退路已修](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/67)；正式运输、区域互通与终局还未接成。
