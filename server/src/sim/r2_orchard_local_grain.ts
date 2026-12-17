@@ -9,7 +9,8 @@ import type { WorldSim } from './world_sim.ts';
 
 export const ORCHARD_LOCAL_GRAIN='orchard-valley/npc-work/warehouse-wheat@1';
 const keeper='orchard-grain-keeper';
-const wheat=123,units=4,ttl=10*60_000;
+const wheat=123,units=4,ttl=10*60_000,bound=Number.MAX_SAFE_INTEGER;
+const wheatPath='$."123"',totalPath='$."$total"';
 type Domain=Readonly<{worldNamespace:'storybook-r2';contentRevision:'r2-region-content-set@1';worldSaveId:string;saveEpoch:string}>;
 type World=Pick<WorldSim,'playerPosition'|'grid'|'fluid'|'frame'>;
 type Foot=Readonly<{x:number;y:number;z:number}>;
@@ -84,11 +85,52 @@ export function installOrchardLocalGrain<S>(host:OrchardLocalGrainHost<S>){
     return r&&a&&same(domain,a)&&id(a.actorId)&&a.world===r.world&&a.roomId===r.roomId&&a.region===r.region&&a.mapVersion===r.mapVersion&&
       integer(a.visit,Number.MAX_SAFE_INTEGER)&&atFarm(a.world,a.world.playerPosition(a.actorId))?a:null;
   }
+  function warehouse(){
+    const r=sql.get('SELECT wheat,toast FROM r2_supply_stock WHERE save_id=? AND epoch=?',key);
+    if(!r)return {wheat:0,toast:0};
+    return typeof r.wheat==='number'&&integer(r.wheat,bound)&&typeof r.toast==='number'&&integer(r.toast,bound)
+      ?{wheat:r.wheat,toast:r.toast}:null;
+  }
   function needed(r:Room){
-    const d=host.currentDuty(),publicWheat=Number(sql.get('SELECT wheat FROM r2_supply_stock WHERE save_id=? AND epoch=?',key)?.wheat??0);
-    return !!d&&id(d.actorId)&&d.role===keeper&&d.world===r.world&&d.frame===r.world.frame&&d.adult&&d.alive&&d.appointed&&d.mayWork&&
+    const d=host.currentDuty(),stock=warehouse();
+    return !!d&&!!stock&&id(d.actorId)&&d.role===keeper&&d.world===r.world&&d.frame===r.world.frame&&d.adult&&d.alive&&d.appointed&&d.mayWork&&
       d.segment==='morning'&&!d.fixedPriority&&atFarm(r.world,d.position)&&integer(d.approvedWheatTarget,12)&&
-      d.approvedWheatTarget-publicWheat>=units;
+      d.approvedWheatTarget-stock.wheat>=units;
+  }
+  function ordinaryBag(actor:string){
+    const raw=sql.get('SELECT inventory_json FROM users WHERE id=?',[actor])?.inventory_json;
+    const ledger=loadPlayerLedger(db,actor);
+    if(typeof raw!=='string'||!ledger||ledger.drift||!integer(ledger.total,bound))return null;
+    // Inspect raw keys, not just the tolerant ordinary reader's numeric Map.
+    // SQLite still lists duplicate object fields; cast scalar atoms to TEXT so
+    // an out-of-range integer cannot first be rounded by the JS driver.
+    const fields=sql.all('SELECT key,type,CAST(atom AS TEXT) AS scalar FROM json_each(?)',[raw]);
+    const seen=new Set<string>(),counts=new Map<number,number>();
+    let total:number|null=null,version:number|null=null,sum=0;
+    for(const field of fields){
+      const k=field.key;
+      if(typeof k!=='string'||seen.has(k))return null;
+      seen.add(k);
+      const header=k==='$v'||k==='$total',numeric=Number(k);
+      if(!header&&Number.isNaN(numeric))continue; // opaque non-item field
+      if(!header&&(!integer(numeric,bound)||numeric===0||String(numeric)!==k))return null;
+      if(field.type!=='integer'||typeof field.scalar!=='string'||!/^(0|[1-9]\d*)$/.test(field.scalar))return null;
+      const n=Number(field.scalar);
+      if(!integer(n,bound))return null;
+      if(k==='$v')version=n;
+      else if(k==='$total')total=n;
+      else {
+        if(n===0||n>bound-sum)return null;
+        counts.set(numeric,n);
+        sum+=n;
+      }
+    }
+    if(total===null||version!==ledger.version||total!==sum||total!==ledger.total||
+      counts.size!==ledger.counts.size||[...counts].some(([item,n])=>ledger.counts.get(item)!==n))return null;
+    // Compare the unedited remainder as SQLite JSON text, without a JS JSON
+    // round-trip of unrelated metadata, nested values or extension numbers.
+    const untouched=sql.get('SELECT json_remove(?,?,?) AS rest',[raw,wheatPath,totalPath])?.rest;
+    return typeof untouched==='string'?{raw,wheat:counts.get(wheat)??0,total,version,untouched}:null;
   }
   const where=' WHERE save_id=? AND epoch=?';
   const select='SELECT id,phase,owner,request,intake,until_ms FROM r2_orchard_local_grain_jobs'+where;
@@ -129,10 +171,12 @@ export function installOrchardLocalGrain<S>(host:OrchardLocalGrainHost<S>){
       });
     },
     run(s:S,cmd:GrainCommand){
-      return sql.transaction(()=>{
+      const delivery=cmd?.kind==='deliver';
+      const command=()=>sql.transaction(()=>{
         const a=player(s);
         if(!a||!cmd||typeof cmd!=='object'||!id(cmd.order))return deny('need-own-orchard-farm-desk');
-        const t=now();expire(t);
+        const t=now();
+        if(!delivery)expire(t); // Rejected deliveries must not write even an expiry.
         const r=one(cmd.order);if(!r)return deny('no-such-grain-duty');
         if(cmd.kind==='claim'){
           if(!id(cmd.request))return deny('invalid-grain-claim');
@@ -150,30 +194,53 @@ export function installOrchardLocalGrain<S>(host:OrchardLocalGrainHost<S>){
           sql.run("UPDATE r2_orchard_local_grain_jobs SET phase='released'"+where+' AND id=?',[...key,r.id]);
           return view(one(r.id)!);
         }
-        if(cmd.kind!=='deliver'||!r.intake||!needed(a)||host.ownsDurableOrdinaryBag(s,a)!==true)
-          return deny('need-current-keeper-and-ordinary-bag');
-        const raw=sql.get('SELECT inventory_json FROM users WHERE id=?',[a.actorId])?.inventory_json;
-        const b=loadPlayerLedger(db,a.actorId),stock=b?.counts.get(wheat)??0;
-        if(typeof raw!=='string'||!b||b.drift||!integer(stock,Number.MAX_SAFE_INTEGER)||
-          !integer(b.total,Number.MAX_SAFE_INTEGER)||stock<units||b.total<units)return deny('need-own-four-wheat');
-        // A strict, top-level v1 bag. Do not deserialize/serialize the rest:
-        // that can truncate quests/witnesses or round opaque future fields.
-        const fields=sql.all("SELECT key,value,type FROM json_each(?) WHERE key IN ('123','$total','$v')",[raw]);
-        const has=(key:string,v:number)=>fields.some(f=>f.key===key&&f.type==='integer'&&f.value===v);
-        if(fields.length!==3||!has('123',stock)||!has('$total',b.total)||!has('$v',b.version))return deny('ordinary-bag-format-not-verified');
-        const crop='$."123"',total='$."$total"',left=stock-units;
-        const edit=left===0?'json_set(json_remove(inventory_json,?),?,?)':'json_set(inventory_json,?,?,?,?)';
-        const args=left===0?[crop,total,b.total-units]:[crop,left,total,b.total-units];
+        if(delivery&&r.until_ms<=t)return deny('local-grain-order-expired');
+        if(!delivery||cmd.kind!=='deliver'||!id(r.intake)||!id(r.request)||!needed(a)||
+          host.ownsDurableOrdinaryBag(s,a)!==true)return deny('need-current-keeper-and-ordinary-bag');
+        const before=ordinaryBag(a.actorId),publicBefore=warehouse();
+        if(!before||!publicBefore||before.wheat<units||before.total<units||publicBefore.wheat>bound-units)
+          return deny('need-verified-own-four-wheat-and-custody');
+        const left=before.wheat-units;
+        // Some drivers bind JS numbers as REAL; the validated counts must
+        // remain JSON integers for both the ordinary reader and the next debit.
+        const edit=left===0?'json_set(json_remove(inventory_json,?),?,CAST(? AS INTEGER))':
+          'json_set(inventory_json,?,CAST(? AS INTEGER),?,CAST(? AS INTEGER))';
+        const args=left===0?[wheatPath,totalPath,before.total-units]:[wheatPath,left,totalPath,before.total-units];
         if(sql.run('UPDATE users SET inventory_json='+edit+',updated_at=? WHERE id=? AND inventory_json=?',
-          [...args,t,a.actorId,raw]).changes!==1)throw Error('Ordinary grain debit CAS failed');
+          [...args,t,a.actorId,before.raw]).changes!==1)throw Error('Ordinary grain debit CAS failed');
         if(sql.run('INSERT INTO r2_supply_source(save_id,epoch,source,wheat) VALUES(?,?,?,?)',
           [...key,r.intake,units]).changes!==1||
           sql.run('INSERT INTO r2_supply_stock(save_id,epoch,wheat) VALUES(?,?,?) ON CONFLICT(save_id,epoch) DO UPDATE SET wheat=wheat+excluded.wheat',
             [...key,units]).changes!==1)throw Error('Public grain custody write failed');
-        if(sql.run("UPDATE r2_orchard_local_grain_jobs SET phase='completed'"+where+' AND id=? AND owner=? AND phase=?',
-          [...key,r.id,a.actorId,'claimed']).changes!==1||host.ownsDurableOrdinaryBag(s,a)!==true)throw Error('Orchard grain custody changed');
-        return view(one(r.id)!);
+        if(sql.run("UPDATE r2_orchard_local_grain_jobs SET phase='completed'"+where+
+          " AND id=? AND owner=? AND phase=? AND request=? AND intake=? AND until_ms=?",
+          [...key,r.id,a.actorId,'claimed',r.request,r.intake,r.until_ms]).changes!==1)throw Error('Grain order changed during delivery');
+        // All reads and the second exclusive-writer check happen BEFORE
+        // commit. Any mismatch throws across the transaction, not a partial
+        // success. A zero wheat balance has no item key and must read as zero.
+        const live=player(s);
+        if(!live||live.actorId!==a.actorId||live.visit!==a.visit||live.world!==a.world||live.roomId!==a.roomId||
+          host.ownsDurableOrdinaryBag(s,live)!==true||sql.isTransactionActive?.()!==true)
+          throw Error('Orchard grain writer no longer exclusive for this visit');
+        const after=ordinaryBag(a.actorId),publicAfter=warehouse(),done=one(r.id);
+        const source=sql.get('SELECT wheat FROM r2_supply_source WHERE save_id=? AND epoch=? AND source=?',[...key,r.intake]);
+        if(!after||after.wheat!==left||after.total!==before.total-units||after.version!==before.version||
+          after.untouched!==before.untouched||!publicAfter||publicAfter.wheat!==publicBefore.wheat+units||
+          publicAfter.toast!==publicBefore.toast||source?.wheat!==units||!done||
+          done.phase!=='completed'||done.owner!==a.actorId||done.request!==r.request||done.intake!==r.intake||done.until_ms!==r.until_ms)
+          throw Error('Grain settlement failed atomic read-back');
+        return view(done);
       });
+      if(!delivery)return command();
+      try {
+        // A savepoint is not a durable receipt: the scheduler could still
+        // roll back an outer transaction after this call was reported.
+        return sql.isTransactionActive?.()===false?command():deny('need-outer-grain-transaction');
+      }catch{
+        // Do not claim success (or a certain rollback) on a driver error.
+        // The same order can be reread; its unique intake cannot pay twice.
+        return deny('verify-own-grain-delivery');
+      }
     },
   });
 }
