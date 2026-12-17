@@ -1,0 +1,331 @@
+/** Server-only assembly of the working Dawn / Creek route. The caller already
+ * verifies admissions; this assembly opens no sockets and creates no credential. */
+import { RoomRuntime } from './room.ts';
+import { SqliteDb } from '../db/driver.sqlite.ts';
+import { WorldSim } from '../sim/world_sim.ts';
+import { Elevation } from '../../../shared/types/tile.ts';
+import { DAWN_CREEK_THRESHOLDS as pads } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
+import { bindCreekWorkshopSupply } from '../sim/r2_creek_workshop_supply_host.ts';
+import { mountFormalCreekPost } from '../sim/r2_creek_formal_post.ts';
+import { bindCreekFilterMaintenance } from '../sim/r2_creek_filter_maintenance.ts';
+import { bindCreekBeaverShore } from '../sim/r2_creek_beaver_shore.ts';
+import { bindFormalCreekRepairRoom,type CreekLiveWater } from '../sim/r2_creek_repair_room.ts';
+import { CREEK_SUPPLY_VERSION, planCreekSupplySites } from '../world/chapters/creek_bay_supply_sites.ts';
+import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, buildCreekBayHydraulicTerrain } from '../world/chapters/creek_bay_hydraulics.ts';
+import { DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
+import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_region_content_registry.ts';
+import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
+import type { FormalCreekHost } from '../quests/r2_creek_bay_chapter.ts';
+import type { FormalDawnCreekDomain,TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
+
+const dawn='dawn-town',creek='creek-bay';
+type Area=typeof dawn|typeof creek;
+type Party<S>=Pick<FormalCreekHost<S>,'partyFor'|'partyCompletion'>;
+const version={ [dawn]:DAWN_TOWN_VERSION,[creek]:MAP } as const;
+const key=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,90}$/.test(v);
+const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
+function same(a:FormalDawnCreekDomain,b:FormalDawnCreekDomain){
+  return a.worldNamespace===b.worldNamespace&&a.contentRevision===b.contentRevision&&a.worldSaveId===b.worldSaveId&&a.saveEpoch===b.saveEpoch;
+}
+export interface R2LowlandsAuthority<S,J> extends Party<S> {
+  opened():Readonly<{db:DawnOpeningRoomOptions['db'];domain:FormalDawnCreekDomain;dawnRoomId:string;creekRoomId:string}>|null;
+  admissionOf(j:J):Readonly<FormalDawnCreekDomain & {actorId:string}>|null;
+  seatOf(s:S):TrustedDawnCreekSeat|null;
+  /** Read a still-authorized live session for this actor, not persisted identity alone. */
+  currentSessionOf(actor:string):S|null;
+  hasOwnCharacter(actor:string):boolean;
+  mayOperatePublicWater(actor:string):boolean;
+  /** Optional narrower approved courier duty. Cannot authorize other gates. */
+  mayOperateCourierSluice?(actor:string):boolean;
+  hasActiveAxeLoan(actor:string):boolean;
+  /** Explicit normal-world feature approval. No production station by default. */
+  mayInstallFormalPost?():boolean;
+}
+
+export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{readonly creekRoomId:string}, authority:R2LowlandsAuthority<S,J>){
+  const {db,roomId,creekRoomId}=options, domain=Object.freeze({...options.domain});
+  // An unverified/ambient SQL transaction is not an authoritative boundary
+  // for either publishing hydraulics or returning durable route receipts.
+  if(db.isTransactionActive?.()!==false)throw Error('R2 Lowlands requires SQLite outer-transaction status');
+  let retired=false;
+  function validSave() {
+    if(retired)return false;
+    let o:ReturnType<typeof authority.opened>;
+    try {o=authority.opened();} catch {o=null;}
+    if(o?.db!==db||o.dawnRoomId!==roomId||o.creekRoomId!==creekRoomId||!same(o.domain,domain)){
+      retired=true;return false;
+    }
+    return true;
+  }
+  if(domain.worldNamespace!==R2_REGION_NAMESPACE||domain.contentRevision!==R2_REGION_CONTENT_REVISION||
+     !key(domain.worldSaveId)||!key(domain.saveEpoch)||!/^r2:creek:[a-zA-Z0-9._-]{1,88}$/.test(creekRoomId)||!validSave())
+    throw Error('Must use the approved opened R2 Lowlands save');
+  const terrain=buildCreekBayHydraulicTerrain(), side=terrain.engineSize;
+  const inside=(x:number,y:number)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x<terrain.width&&y<terrain.height;
+  const scope=Object.freeze({...domain,mapVersion:MAP});
+  const supplyScope=Object.freeze({...scope,regionKey:creek,supplyVersion:CREEK_SUPPLY_VERSION});
+  let attachedWater:CreekLiveWater|null=null;
+  const world=new WorldSim({sizeCells:side,roomId:creekRoomId,seed:0x7258,collision:true,mobs:true,wiring:false,camps:[],altars:[],
+    archiveSink:null,regionAt:(x,y)=>inside(x,y)?creek:null,biomeAt:(x,y)=>inside(x,y)?'MEADOW':null,
+    allowFluidAdvance:()=>validSave()&&attachedWater?.minimumSupply===true});
+  const workPlan=planCreekSupplySites(MAP,(x,y)=>inside(x,y)?terrain.cells[y*side+x]:undefined);
+  if(!workPlan)throw Error('Missing admitted Creek workshop footprint');
+  for(let i=0;i<terrain.cells.length;i++){
+    const x=i%side,y=Math.floor(i/side),t=terrain.cells[i]!;
+    const cell=x===workPlan.bench.at[0]&&y===workPlan.bench.at[1]?{...t,obj:workPlan.bench.itemId}:t;
+    world.setCell(x,y,cell);
+    world.fluid.setCell(x,y,{elev:cell.elev,base:cell.base,solid:world.grid.isSolidAt(x,y),amount:terrain.initialAmounts[i]});
+  }
+  const roomDb=new SqliteDb(db);
+  const rt=new RoomRuntime({roomId:creekRoomId,ownerId:options.ownerId,clock:options.clock,host:world,
+    spawnOrigin:{x:terrain.entry[0]+.5,y:terrain.entry[1]+.5}},roomDb);
+  const live:CreekLiveWater & {readonly world:WorldSim}={scope,world,terrainRevision:0,publicRevision:0,minimumSupply:false};
+  attachedWater=live;
+  const bodies=new Map<string,{visit:number;region:Area}>();
+  let bound:ReturnType<typeof assembleFormalDawnAndCreekOpening<S,J>>|null=null;
+  function runtime(r:Area):RoomRuntime {return r===dawn?bound!.opening.runtime:rt;}
+  function sim(r:Area):WorldSim {return r===dawn?bound!.opening.world:world;}
+  function stand(r:Area,map:string,[x,y]:readonly[number,number],_a:string) {
+    if(!validSave()||map!==version[r]||(r===creek&&!inside(x,y)))return false;
+    const w=sim(r),c=w.grid.fieldsAt(x,y);
+    return c.elev===Elevation.GROUND&&c.floor===2&&c.obj===0&&!w.grid.isSolidAt(x,y)&&w.fluid.amountAt(x,y)===0;
+  }
+  function seat(s:S) {
+    if(!validSave()||!bound?.bridge.allowsLiveBody(s))return null;
+    const a=authority.seatOf(s);
+    return a&&same(a,domain)&&key(a.actorId)?a:null;
+  }
+  function crew(s:S) {const a=seat(s);return a?.region===creek?a:null;}
+  function ownsRoute(a:string,route:'repair'|'courier'|'ecology') {
+    const s=authority.currentSessionOf(a);
+    if(s===null||crew(s)?.actorId!==a)return false;
+    const j=bound!.bridge.creek.readOwn(s);
+    return j.status==='own-creek-journal'&&j.route===route;
+  }
+  let publicWater:ReturnType<typeof bindFormalCreekRepairRoom<S>>['latestMinimumCommission']=()=>null;
+  const post=mountFormalCreekPost(db,scope,world,{
+    opened:()=>validSave()?{db,scope,world}:null,
+    seatOf(s:S){const a=crew(s);return a?{actorId:a.actorId,scope}:null;},
+    ownCourierAccepted:a=>ownsRoute(a,'courier'),
+    installationApproved:()=>authority.mayInstallFormalPost?.()===true,
+    latestMinimumCommission:()=>publicWater(),
+  });
+  const workshop=bindCreekWorkshopSupply(db,{
+    room:()=>validSave()?{domain:supplyScope,world}:null,save:()=>validSave()?supplyScope:null,
+    actorOf(s:S){const a=crew(s);return a?{actorId:a.actorId,
+      canCutPine:(rt.inventoryOf(a.actorId)?.items[201]??0)>0||authority.hasActiveAxeLoan(a.actorId)}:null;},
+  });
+  if(workshop.status!=='workshop-bound')throw Error('Cannot bind the placed Creek workshop');
+  const waterAuthority={
+    openedSave:()=>validSave()?{connection:db,scope}:null,room:()=>validSave()?live:null,
+    seatOf(s:S){const a=crew(s);return a?{actorId:a.actorId,scope,region:creek as typeof creek}:null;},
+    mayOperatePublicWater:(a:string)=>authority.mayOperatePublicWater(a),
+  };
+  const shore=bindCreekBeaverShore(db,scope,{...waterAuthority,ownEcologyAccepted:a=>ownsRoute(a,'ecology'),
+    latestMinimumCommission:()=>publicWater()});
+  const repair=bindFormalCreekRepairRoom(db,scope,{
+    ...waterAuthority,ownRepairAccepted:a=>ownsRoute(a,'repair'),
+    ownEcologyWindow:shore.ownSafeWindow,registeredPostFixtures:()=>post?.active()===true,
+    ownCourierValveReceipt:(s:S)=>post?.ownValveProof(s)??null,
+    mayOperateCourierSluice:(a:string)=>{
+      try { return (authority.mayOperateCourierSluice?.(a)??authority.mayOperatePublicWater(a))===true; }
+      catch {return false;}
+    },
+  });
+  publicWater=repair.latestMinimumCommission;
+  const filterWork=bindCreekFilterMaintenance(db,scope,{...waterAuthority,
+    ownRepairAccepted:a=>ownsRoute(a,'repair'),latestMinimumCommission:repair.latestMinimumCommission});
+  function admit(j:J){
+    const a=validSave()?authority.admissionOf(j):null;
+    return a&&same(a,domain)&&key(a.actorId)&&authority.hasOwnCharacter(a.actorId)?a:null;
+  }
+  bound=assembleFormalDawnAndCreekOpening(options,{
+    opened:()=>validSave()?{db,scope:domain,roomId}:null,
+    admissionOf(j:J){const a=admit(j);return a?{...a,region:dawn,mapVersion:version[dawn]}:null;},
+    seatOf:(s:S)=>authority.seatOf(s),
+  },{
+    openedSave:()=>validSave()?{connection:db,domain}:null,
+    roomContent(r){
+      if(!validSave())return null;
+      const read=()=>validSave()?{...domain,regionKey:r,mapVersion:version[r]}:null;
+      return {readRoomDomain:read,readOpenedSaveDomain:read};
+    },
+    admissionOf:admit,seatOf:(s:S)=>authority.seatOf(s),hasOwnCharacter:a=>authority.hasOwnCharacter(a),
+    authoritativeBody(a){
+      const b=bodies.get(a);if(!validSave()||!b||!runtime(b.region).members.get(a)?.connected)return null;
+      const p=sim(b.region).playerPosition(a);
+      return p?{position:p,mapVersion:version[b.region],region:b.region,visit:b.visit}:null;
+    },
+    canStand:stand,
+    creek:{
+      safeCellAt:(x,y)=>inside(x,y)?{elev:world.grid.fieldsAt(x,y).elev,walkable:!world.grid.isSolidAt(x,y)}:null,
+      fluid:()=>validSave()?world.fluid:null,
+      ownCommittedWork:(a,r,k)=>r==='courier'?repair.ownCommittedWork(a,r,k)??post?.ownCommittedWork(a,k)??null:
+        repair.ownCommittedWork(a,r,k)??(r==='ecology'?(k==='prepare'?shore.ownPreparation(a):shore.ownMaintenance(a)):filterWork.ownEvidence(a,k)),
+      latestMinimumCommission:repair.latestMinimumCommission,
+      routeChangeIsClear:(a,_from,to)=>
+        (to!=='courier'||post?.allowsWork()===true)&&(!post||!post.blocksRouteChange(a))&&
+        !workshop.authority.hasHeldHandoff(a),
+      partyFor:a=>authority.partyFor(a),partyCompletion:e=>authority.partyCompletion(e),
+    },
+  });
+  const bridge=bound.bridge, opening=bound.opening;
+  return Object.freeze({
+    normalEntry:false as const,
+    /** Trusted server scheduler owns both initial join and destination materialization. */
+    materializeOwn(j:J){
+      const a=admit(j);
+      if(!a)return deny('no-verified-join');
+      const r=bridge.provisionOrRestoreOwn(j);if(r.status==='denied')return r;
+      const v=r.active,b=bodies.get(a.actorId);
+      if(b?.region===v.region&&b.visit===v.visit&&runtime(v.region).members.get(a.actorId)?.connected)
+        return Object.freeze({status:'live-member' as const,region:v.region,visit:v.visit});
+      if(b)return deny('previous-body-not-retired');
+      if(v.region===dawn){if(opening.admit(j).status!=='dawn-member')return deny('dawn-not-ready');}
+      else if(!rt.join({userId:a.actorId}).ok)return deny('creek-not-ready');
+      const w=sim(v.region),rRt=runtime(v.region),f=v.returnPosition;
+      w.setPlayerPos(a.actorId,f.x,f.y);
+      const at=w.playerPosition(a.actorId);
+      if(!at||Math.floor(at.x)!==Math.floor(f.x)||Math.floor(at.y)!==Math.floor(f.y)||at.z!==0){
+        rRt.leave(a.actorId);return deny('unsafe-arrival');
+      }
+      rRt.ac.join(a.actorId,rRt.state.meta.tick,at.x,at.y,at.z);
+      bodies.set(a.actorId,{visit:v.visit,region:v.region});
+      return Object.freeze({status:'live-member' as const,region:v.region,visit:v.visit});
+    },
+    crossOwn(s:S,request:unknown){
+      const a=seat(s);
+      if(!a||!key(request))return deny('no-current-crossing-request');
+      const source=a.region===dawn?pads.town:pads.creek,target=a.region===dawn?pads.creek:pads.town;
+      const p=sim(a.region).playerPosition(a.actorId);
+      if(!p||p.z!==0||Math.floor(p.x)!==source.crossing[0]||Math.floor(p.y)!==source.crossing[1]||
+         !stand(source.area,source.version,source.crossing,a.actorId)||!stand(target.area,target.version,target.crossing,a.actorId))
+        return deny('need-actual-threshold');
+      if(a.region===creek&&post?.holdsMail(a.actorId))return deny('return-or-receive-your-sealed-mail');
+      if(!runtime(a.region).saveWorldNow('manual'))return deny('save-before-crossing-required');
+      const result=bridge.crossOwn(s,request);
+      if(result.status==='crossed') {
+        bodies.delete(a.actorId);
+        runtime(a.region).leave(a.actorId);
+      }
+      return result;
+    },
+    leaveOwn(s:S){
+      const a=seat(s);if(!a)return false;
+      bodies.delete(a.actorId);return runtime(a.region).leave(a.actorId);
+    },
+    moveOwn(s:S,move:Parameters<RoomRuntime['applyMove']>[1]){
+      const a=seat(s);return a?runtime(a.region).applyMove(a.actorId,move):null;
+    },
+    /** No authority/preview tool, unrestricted legacy RoomRuntime action or identity is projected. */
+    dawn:Object.freeze({read:opening.readOwn,inspect:opening.inspectFountain,confirm:opening.confirmFountain,
+      choose:opening.chooseShift,take:opening.takePost,return:opening.returnPost,deliver:opening.deliverPost,
+      lamp:opening.readReturnLamp,bookmark:opening.keepBookmark,craft:opening.craftOnBench}),
+    creek:Object.freeze({
+      read:bridge.creek.readOwn,observe:bridge.creek.observe,
+      accept(s:S,r:'repair'|'courier'|'ecology'){
+        return r==='repair'||r==='ecology'||(r==='courier'&&post?.allowsWork())?
+          bridge.creek.accept(s,r):deny('route-not-installed');
+      },
+      switchUnstartedRoute:bridge.creek.switchUnstartedRoute,
+      gather:workshop.actions.gather,craft:workshop.actions.craft,
+      fit(...args:Parameters<typeof repair.actions.fit>){
+        const work=repair.actions.fit(...args);
+        if(work.status!=='guide-board-held')return work;
+        try {return Object.freeze({...work,journal:bridge.creek.workFromRoom(args[0],'prepare')});}
+        catch {return Object.freeze({...work,journalStatus:'read-owned-preparation-again' as const});}
+      },
+      install(...args:Parameters<typeof repair.actions.install>){
+        const work=repair.actions.install(...args);
+        if(work.status!=='installed-and-flowing')return work;
+        // The real commit is already durable. If C1 bookkeeping fails, expose
+        // the committed water and explicit retry of the journal only (no re-spend).
+        try {return Object.freeze({...work,journal:bridge.creek.workFromRoom(args[0],'work'),
+          commission:bridge.creek.syncMinimumFromRoom()});}
+        catch {return Object.freeze({...work,journalStatus:'read-committed-water-again' as const});}
+      },
+      refund:repair.actions.refundUnused,
+      filter:Object.freeze({
+        sample:filterWork.sample,fit:filterWork.fit,return:filterWork.return,read:filterWork.read,
+        install(s:S){
+          const work=filterWork.install(s);
+          if(work.status!=='own-filter-fitted')return work;
+          try{
+            const p=bridge.creek.workFromRoom(s,'prepare');
+            if(p.status!=='own-creek-journal')return Object.freeze({...work,journal:p});
+            return Object.freeze({...work,journal:bridge.creek.workFromRoom(s,'work')});
+          }catch{return Object.freeze({...work,journalStatus:'read-own-fitted-filter-again' as const});}
+        },
+      }),
+      post:Object.freeze({
+        read:(s:S)=>post?.actions.read(s)??deny('formal-post-not-installed'),
+        pickup:(s:S)=>post?.actions.pickup(s)??deny('formal-post-not-installed'),
+        stamp:(s:S)=>post?.actions.stamp(s)??deny('formal-post-not-installed'),
+        return:(s:S)=>post?.actions.return(s)??deny('formal-post-not-installed'),
+        receive(s:S){
+          const received=post?.actions.receive(s)??deny('formal-post-not-installed');
+          if(received.status!=='own-registered-post')return received;
+          // Both facts derive from one already received batch. Durable mail is
+          // never reissued or re-signed to retry a C1 write.
+          try {
+            const prep=bridge.creek.workFromRoom(s,'prepare');
+            if(prep.status!=='own-creek-journal')return Object.freeze({...received,journal:prep});
+            // A delivered packet without live water cannot sign work. The
+            // same physical batch remains available to the qualified courier.
+            if(!repair.latestMinimumCommission())return Object.freeze({...received,journal:prep});
+            return Object.freeze({...received,journal:bridge.creek.workFromRoom(s,'work')});
+          } catch {return Object.freeze({...received,journalStatus:'read-committed-mail-again' as const});}
+        },
+        openSluice(s:S,request:Parameters<typeof repair.actions.openCourierSluice>[1]){
+          if(!request||Object.keys(request).length!==2||!key(request.requestId)||
+             !Number.isSafeInteger(request.expectedPublicRevision)||request.expectedPublicRevision!==live.publicRevision||
+             live.minimumSupply||!post?.ownValveProof(s))return deny('need-own-signed-spare-at-actual-sluice');
+          // On restart/after an ambiguous receive-journal response, re-read
+          // the single durably received packet; no additional pickup/debit.
+          try {
+            const prep=bridge.creek.workFromRoom(s,'prepare');
+            if(prep.status!=='own-creek-journal'||prep.route!=='courier'||!prep.conditions.prepared)return prep;
+          }catch{return deny('read-committed-mail-again');}
+          const work=repair.actions.openCourierSluice(s,request);
+          if(work.status!=='courier-sluice-installed-and-flowing')return work;
+          try{return Object.freeze({...work,journal:bridge.creek.workFromRoom(s,'work'),
+            commission:bridge.creek.syncMinimumFromRoom()});}
+          catch{return Object.freeze({...work,journalStatus:'read-committed-d2-water-again' as const});}
+        },
+      }),
+      ecology:Object.freeze({
+        observe(s:S,request:string){
+          const work=shore.observe(s,request);
+          if(work.status!=='own-bank-survey')return work;
+          try{return Object.freeze({...work,journal:bridge.creek.workFromRoom(s,'prepare')});}
+          catch{return Object.freeze({...work,journalStatus:'read-committed-survey-again' as const});}
+        },
+        offer:shore.offerRack,refund:shore.releaseUnused,
+        maintain(s:S){
+          const work=shore.signMaintenance(s);
+          if(work.status!=='own-shore-maintenance-signed')return work;
+          try {return Object.freeze({...work,journal:bridge.creek.workFromRoom(s,'work')});}
+          catch {return Object.freeze({...work,journalStatus:'read-own-maintenance-again' as const});}
+        },
+        spill(...args:Parameters<typeof repair.actions.openEcologySpillway>){
+          const work=repair.actions.openEcologySpillway(...args);
+          if(work.status!=='ecology-spillway-installed-and-flowing')return work;
+          try {return Object.freeze({...work,journal:bridge.creek.workFromRoom(args[0],'work'),
+            commission:bridge.creek.syncMinimumFromRoom()});}
+          catch {return Object.freeze({...work,journalStatus:'read-committed-water-again' as const});}
+        },
+      }),
+      record(s:S,k:'prepare'|'work'){return bridge.creek.workFromRoom(s,k);},
+      witness:bridge.creek.witness,
+      /** Authoritative inventory and station data only; no visual bundle is approved here. */
+      workshopState(s:S){return workshop.actions.read(s);},
+    }),
+    advance() {
+      if(!validSave())return false;
+      opening.runtime.step(null);rt.step(null);shore.afterMobTick();return true;
+    },
+    // Actual stage hosts stay server-only. The room owner uses them for private render/input and shutdown.
+    internal:Object.freeze({dawn:opening.world,creek:world}),
+    retire(){retired=true;bound!.close();bodies.clear();},
+  });
+}

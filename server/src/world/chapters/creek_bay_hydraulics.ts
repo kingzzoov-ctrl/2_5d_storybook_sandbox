@@ -249,6 +249,38 @@ export function createCreekBayHydraulicTrial(options: CreekBayHydraulicDiagnosti
   return buildTrial(scope, installedField);
 }
 
+/** Formal repair uses the same exact solver. One approved dry workbench
+ * can occupy a dry off-canal cell; no other terrain/fluid drift is ignored. */
+export function createCreekBayRepairHydraulicTrial(options:CreekBayHydraulicDiagnosticOptions,
+    installedField:FluidField, workbench:GrayboxCell) {
+  const scope=diagnosticScope(options);
+  return scope?.route==='repair'?createPreparedHydraulicTrial(scope,installedField,workbench):null;
+}
+/** The registered postal route uses the same conserved solver as its old
+ * isolated diagnostic, plus the one approved dry formal workshop overlay. */
+export function createCreekBayCourierHydraulicTrial(options:CreekBayHydraulicDiagnosticOptions,
+    installedField:FluidField,workbench:GrayboxCell){
+  const scope=diagnosticScope(options);
+  return scope?.route==='courier'?createPreparedHydraulicTrial(scope,installedField,workbench):null;
+}
+
+/** Approved ecology adapter uses the identical physical solver with only the
+ * old-spill source and tail, never a public world/material write. */
+export function createCreekBayEcologyHydraulicTrial(options:CreekBayHydraulicDiagnosticOptions,
+    installedField:FluidField, workbench:GrayboxCell) {
+  const scope=diagnosticScope(options);
+  return scope?.route==='ecology'?createPreparedHydraulicTrial(scope,installedField,workbench):null;
+}
+function createPreparedHydraulicTrial(scope:DiagnosticScope,installedField:FluidField,workbench:GrayboxCell) {
+  if(!(installedField instanceof FluidField))return null;
+  const {terrain,wet,gates}=buildLayout();
+  const [x,y]=workbench, i=y*terrain.engineSize+x;
+  if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||x>=terrain.width||y<0||y>=terrain.height||
+    Math.hypot(x-28,y-16)>2.5||terrain.cells[i]?.obj!==0||terrain.cells[i]?.elev!==Elevation.GROUND||
+    terrain.initialAmounts[i]!==0||wet.has(i)||gates.has(i))return null;
+  return buildTrial(scope,installedField,workbench);
+}
+
 /**
  * One captive fresh trial, not authentication or a public transition. No
  * injection of field state, sample values or elapsed time by the caller.
@@ -264,7 +296,7 @@ export function inspectCreekBayHydraulics(options: CreekBayHydraulicDiagnosticOp
   return trial.diagnostic();
 }
 
-function buildTrial(scope: DiagnosticScope, installedField?: FluidField) {
+function buildTrial(scope: DiagnosticScope, installedField?: FluidField, workbench?:GrayboxCell) {
   const { terrain, routes, wet, gates, head, nest, minimumRuns, downstream, gauges } = buildLayout();
   const { engineSize, initialAmounts } = terrain;
   const route = routes[scope.route];
@@ -280,7 +312,7 @@ function buildTrial(scope: DiagnosticScope, installedField?: FluidField) {
   const fits = field.width === engineSize && field.height === engineSize;
   for (let i = 0; i < terrain.cells.length; i += 1) {
     const x = xOf(i), y = yOf(i), tile = terrain.cells[i]!;
-    grid.setCell(x, y, tile);
+    grid.setCell(x, y, workbench?.[0]===x&&workbench[1]===y?{...tile,obj:502}:tile);
     if (installedField === undefined) {
       // Dry cells remain zero without queuing thousands of active cells.
       field.setCell(x, y, { elev: grid.elevAt(x, y), base: tile.base, solid: grid.isSolidAt(x, y),
@@ -347,26 +379,28 @@ function buildTrial(scope: DiagnosticScope, installedField?: FluidField) {
     };
   }
 
+  function observedImage() {
+    if (phase !== 'observed' || sourceTransfer === null ||
+        downstreamTransfer === null || samples.length !== SAMPLE_COUNT || open.size !== 2 ||
+        !open.has(route.source) || !open.has(route.tail) || !hardSafe() || field.pendingObj.length !== 0 ||
+        !inSupplyRange(read())) return null;
+    return {
+      scope,
+      field: field.clone(),
+      gates: [route.source, route.tail].map(i => ({
+        at: [xOf(i), yOf(i)] as const, before: terrain.cells[i]!, after: grid.fieldsAt(xOf(i), yOf(i)),
+      })),
+    };
+  }
   return {
     phase: () => phase,
     diagnostic() {
       return { status: phase === 'observed' ? 'observed' as const : 'inconclusive' as const, scope, ...trace() };
     },
-    /** Trusted installer only; never included in a seat view or water receipt.
-     * The installed volume/terrain come from this actual solved field. */
-    cloneObservedCandidate() {
-      if (scope.route !== 'courier' || phase !== 'observed' || sourceTransfer === null ||
-          downstreamTransfer === null || samples.length !== SAMPLE_COUNT || open.size !== 2 ||
-          !open.has(route.source) || !open.has(route.tail) || !hardSafe() || field.pendingObj.length !== 0 ||
-          !inSupplyRange(read())) return null;
-      return {
-        scope,
-        field: field.clone(),
-        gates: [route.source, route.tail].map(i => ({
-          at: [xOf(i), yOf(i)] as const, before: terrain.cells[i]!, after: grid.fieldsAt(xOf(i), yOf(i)),
-        })),
-      };
-    },
+    // Keep the old in-process D2 commissioner courier-only.
+    cloneObservedCandidate:()=>scope.route==='courier'?observedImage():null,
+    cloneObservedRepair:()=>scope.route==='repair'&&workbench?observedImage():null,
+    cloneObservedEcology:()=>scope.route==='ecology'&&workbench?observedImage():null,
     read() {
       const gate = (i: number) => ({ at: [xOf(i), yOf(i)] as const, object: grid.objIdAt(xOf(i), yOf(i)), amount: amount(i) });
       return { phase, sourceGate: gate(route.source), tailGate: gate(route.tail), ...trace() };
@@ -374,7 +408,7 @@ function buildTrial(scope: DiagnosticScope, installedField?: FluidField) {
     openSource() {
       if (phase !== 'ready') return false;
       const unmodified = fits && initialAmounts.every((value, i) => {
-        const tile = terrain.cells[i]!;
+        const tile = grid.fieldsAt(xOf(i),yOf(i));
         return amount(i) === value && field.elev[i] === tile.elev && field.base[i] === tile.base &&
           field.solid[i] === (grid.isSolidAt(xOf(i), yOf(i)) ? 1 : 0);
       });

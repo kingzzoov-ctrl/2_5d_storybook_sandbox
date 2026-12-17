@@ -652,6 +652,8 @@ export interface WorldSimOptions {
   roomId?: string;
   /** 每帧慢帧最多处理多少个流体格。默认取 `FLUID_CELL_BUDGET`。 */
   fluidBudget?: number;
+  /** Optional formal hydraulic commissioning lock; legacy worlds always advance. */
+  allowFluidAdvance?: () => boolean;
   /** 每帧慢帧是否推进电路泛洪。默认 true。 */
   wiring?: boolean;
   /** 每帧快帧是否推进生物 FSM。默认 true。 */
@@ -1353,6 +1355,7 @@ export class WorldSim {
   /** 战斗专用随机流(与 `rng` 分离,见 `WorldSimOptions.combatRng`)。重置时**同时**换。 */
   private combatRng: () => number;
   private readonly fluidBudget: number;
+  private readonly allowFluidAdvance: () => boolean;
   private readonly wiringOn: boolean;
   private readonly mobsOn: boolean;
   /**
@@ -2081,6 +2084,7 @@ export class WorldSim {
   constructor(opts: WorldSimOptions = {}) {
     this.sizeCells = Math.max(16, Math.trunc(opts.sizeCells ?? 64));
     this.fluidBudget = Math.max(1, Math.trunc(opts.fluidBudget ?? FLUID_CELL_BUDGET));
+    this.allowFluidAdvance = opts.allowFluidAdvance ?? (() => true);
     this.wiringOn = opts.wiring !== false;
     this.mobsOn = opts.mobs !== false;
     this.biomeName = opts.biome ?? 'MEADOW';
@@ -12957,7 +12961,7 @@ export class WorldSim {
     /* ── 独立速率 8Hz(FLUID_RATE_HZ):流体 —— 与慢帧彻底解耦 ──
        每 `frameStrideAtRate(FLUID_RATE_HZ)` 快帧推进一次(32Hz ÷ 8Hz = 4);
        改 `FAST_PER_SLOW` 不影响它。 */
-    if (fluidDue && this.fluid !== null) {
+    if (fluidDue && this.fluid !== null && this.allowFluidAdvance()) {
         const fr = this.fluid.step(this.fluidBudget);
         fluidProcessed = fr.processed;
         fluidActive = fr.active;

@@ -1,0 +1,266 @@
+/** D3's non-combat, physically moving adult and independently durable shore
+ * work. Opening the hydraulic spillway is a separate public transaction. */
+import {createHash} from 'node:crypto';
+import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
+import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { openCreekWorkshopSupply } from '../db/r2_creek_workshop_supply.ts';
+import type { CreekActionEvidence, CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
+import { CREEK_PROTECTED_ADULT } from '../mobs/host.ts';
+import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP,readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
+import { FluidKind } from '../world/fluid.ts';
+import type { WorldSim } from './world_sim.ts';
+
+const H=[65,51] as const, HOME=[65,52] as const, TURN=[65,53] as const;
+const TAKE=[67,53] as const, RACK=[67,55] as const, VALVE=[71,56] as const, OPERATE=[73,29] as const;
+export const D3_BEAVER_SHORE=Object.freeze({rack:RACK,view:H,adultHome:HOME,adultPickup:TAKE,adultDeposits:TURN,control:OPERATE});
+type Cell=readonly[number,number];
+type Save={worldNamespace:'storybook-r2';contentRevision:'r2-region-content-set@1';worldSaveId:string;saveEpoch:string;mapVersion:typeof MAP};
+type Body=Readonly<{x:number;y:number;z:number}>;
+type World=Pick<WorldSim,'grid'|'fluid'|'mobHost'|'physics'|'frame'|'playerPosition'|'addMob'>;
+type Scene={scope:Save;world:World;publicRevision:number;terrainRevision:number;minimumSupply:boolean};
+export interface CreekEcologyWindow {
+  readonly scope:{worldSaveId:string;saveEpoch:string;mapVersion:typeof MAP};
+  readonly actorId:string;readonly eventId:string;readonly kind:'adult-relocated-shore-branch';
+  readonly waterRevision:number;readonly terrainRevision:number;readonly adultId:typeof CREEK_PROTECTED_ADULT;
+  readonly pickFrame:number;readonly doneFrame:number;readonly nestLevels:readonly number[];
+}
+export interface CreekBeaverShoreHost<S>{
+  openedSave():{scope:Save;connection:SqlConnection}|null;
+  room():Scene|null; // stable live object, not a new or copied snapshot
+  seatOf(session:S):{actorId:string;scope:Save;region:'creek-bay'}|null;
+  ownEcologyAccepted(actorId:string):boolean;
+  mayOperatePublicWater(actorId:string):boolean;
+  /** Already committed public result, from this room's one water authority. */
+  latestMinimumCommission?():CreekPublicCommission|null;
+}
+type Job={actor:string;token:string;stage:'surveyed'|'offered'|'carrying'|'relocated'|'withdrawn';
+  boardEvent:string|null;terrainRevision:number;waterRevision:number;surveyFrame:number;pickFrame:number|null;
+  levels:readonly number[];doneFrame:number|null;
+  maintenanceAgainst?:string|null;maintenanceSigned?:true;};
+const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9:._/-]{0,90}$/.test(v);
+const deny=(reason:string)=>({status:'denied' as const,reason});
+const center=([x,y]:Cell)=>({x:x+.5,y:y+.5});
+const near=(p:{x:number;y:number},[x,y]:Cell,reach:number)=>Math.hypot(p.x-x-.5,p.y-y-.5)<=reach;
+export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBeaverShoreHost<S>){
+  const realm=Object.freeze({...input}), scope={worldSaveId:realm.worldSaveId,saveEpoch:realm.saveEpoch,mapVersion:realm.mapVersion};
+  if(realm.worldNamespace!=='storybook-r2'||realm.contentRevision!=='r2-region-content-set@1'||realm.mapVersion!==MAP||
+    !id(realm.worldSaveId)||!id(realm.saveEpoch)||db.isTransactionActive?.()!==false)throw Error('Missing exact formal D3 save');
+  const base=host.room(),key=[realm.worldSaveId,realm.saveEpoch];
+  const same=(s:Save)=>s.worldNamespace===realm.worldNamespace&&s.contentRevision===realm.contentRevision&&s.mapVersion===realm.mapVersion&&
+    s.worldSaveId===realm.worldSaveId&&s.saveEpoch===realm.saveEpoch;
+  const room=()=>{const r=host.room(),s=host.openedSave();return r&&r===base&&same(r.scope)&&s?.connection===db&&same(s.scope)?r:null;};
+  const start=room();
+  if(!start)throw Error('D3 room and save must be joined by the normal host');
+  const world=start.world,supply=openCreekWorkshopSupply(db,scope);
+  db.exec(`CREATE TABLE IF NOT EXISTS r2_creek_d3_shore_v1(
+    save TEXT NOT NULL,epoch TEXT NOT NULL,actor TEXT NOT NULL,token TEXT NOT NULL,
+    stage TEXT NOT NULL CHECK(stage IN ('surveyed','offered','carrying','relocated','withdrawn')),
+    detail TEXT NOT NULL, PRIMARY KEY(save,epoch,actor), UNIQUE(save,epoch,token)) STRICT;
+    CREATE UNIQUE INDEX IF NOT EXISTS r2_creek_d3_one_active ON r2_creek_d3_shore_v1(save,epoch)
+      WHERE stage IN ('offered','carrying');`);
+  const stmt=' FROM r2_creek_d3_shore_v1 WHERE save=? AND epoch=?';
+  function read(row:Record<string,unknown>|undefined):Job|null{
+    if(!row)return null;
+    const d=JSON.parse(String(row.detail)) as Job;
+    if((d.maintenanceAgainst!=null&&!id(d.maintenanceAgainst))||
+      (d.maintenanceSigned!==undefined&&(d.maintenanceSigned!==true||!d.maintenanceAgainst||d.stage!=='relocated'))||
+      row.actor!==d.actor||row.token!==d.token||row.stage!==d.stage||!id(d.actor)||!id(d.token)||
+      !Array.isArray(d.levels)||d.levels.length!==9||!d.levels.every(n=>Number.isSafeInteger(n)&&n>=280&&n<=650))
+      throw Error('Bad durable D3 ecological record');
+    return d;
+  }
+  const own=(a:string)=>read(db.get('SELECT *'+stmt+' AND actor=?',[...key,a]));
+  const active=()=>read(db.get('SELECT *'+stmt+" AND stage IN ('offered','carrying')",key));
+  function update(j:Job){
+    db.run(`INSERT INTO r2_creek_d3_shore_v1 VALUES(?,?,?,?,?,?) ON CONFLICT(save,epoch,actor)
+      DO UPDATE SET token=excluded.token,stage=excluded.stage,detail=excluded.detail`,
+      [...key,j.actor,j.token,j.stage,JSON.stringify(j)]);
+  }
+  const actor=(s:S)=>{const v=host.seatOf(s);return room()&&v?.region==='creek-bay'&&same(v.scope)&&id(v.actorId)?v.actorId:null;};
+  function pool():number[]|null {
+    const f=world.fluid, levels:number[]=[];
+    for(let y=55;y<=57;y++)for(let x=68;x<=70;x++){
+      const n=f.amountAt(x,y);
+      if(f.kindAt(x,y)!==FluidKind.WATER||n<280||n>650||world.grid.isSolidAt(x,y))return null;
+      levels.push(n);
+    }
+    return world.grid.objIdAt(...VALVE)===351&&f.amountAt(...VALVE)===0?levels:null;
+  }
+  function dry([x,y]:Cell) {
+    const tile=world.grid.fieldsAt(x,y);
+    return tile.elev===Elevation.GROUND&&tile.floor===2&&tile.obj===0&&world.fluid.amountAt(x,y)===0;
+  }
+  function ready() {
+    const rock=world.grid.fieldsAt(...RACK);
+    return !!room()&&rock.obj===351&&rock.base===BaseFluid.ROCK&&rock.elev===Elevation.GROUND&&world.fluid.amountAt(...RACK)===0&&
+      ([H,HOME,TURN,[66,53] as const,TAKE] as const).every(dry)&&pool()!==null;
+  }
+  function verifiedPublic(r:Scene) {
+    const e=r.minimumSupply?host.latestMinimumCommission?.():null;
+    if(!e||!e.applied||e.action!=='minimum-supply-applied'||!id(e.eventId)||e.revision!==r.publicRevision||
+        e.revision!==e.priorRevision+1||e.scope.worldSaveId!==realm.worldSaveId||e.scope.saveEpoch!==realm.saveEpoch||
+        e.scope.mapVersion!==MAP||e.homesSupplied!==true||e.nurserySupplied!==true||e.nestProtected!==true)return null;
+    const f=r.world.fluid,g=readCreekBayHydraulicGauges(f);
+    return g.homes>0&&g.nursery>0&&g.split>0&&
+      f.kindAt(48,43)===FluidKind.WATER&&f.kindAt(61,48)===FluidKind.WATER&&
+      f.kindAt(57,40)===FluidKind.WATER?e:null;
+  }
+  const ownStand=(a:string,where:Cell)=>{
+    const p=world.playerPosition(a);
+    return !!p&&p.z===0&&near(p,where,1.2)&&dry([Math.floor(p.x),Math.floor(p.y)]);
+  };
+  function physicalAdult():Body|null{
+    const r=world.mobHost.runtimeOf(CREEK_PROTECTED_ADULT), p=world.physics.bodies.get(CREEK_PROTECTED_ADULT);
+    return r?.alive&&r.def.id==='mob_beaver'&&p&&p.z===0&&Math.hypot(r.x-p.x,r.y-p.y)<.01?p:null;
+  }
+  if(!ready())throw Error('D3 approved bank and protected 9-cell pool required');
+  if(!world.mobHost.runtimeOf(CREEK_PROTECTED_ADULT)){
+    if(world.physics.bodies.has(CREEK_PROTECTED_ADULT))throw Error('Conflicting animal body');
+    const p=center(HOME);world.addMob(CREEK_PROTECTED_ADULT,'VALLEY',p.x,p.y,{...p,leash:4});
+  }
+  // This is called only by the ordinary authority's mob update. It has no
+  // recipe/write authority and returns a nearby waypoint, never a teleport.
+  if(!world.mobHost.installCreekAdult(p=>{
+    if(!ready())return null;
+    const j=active(),current=room();
+    const enabled=j&&current&&j.terrainRevision===current.terrainRevision&&j.waterRevision===current.publicRevision;
+    if(enabled&&j.stage==='offered'){
+      if(p.y<53.49)return {x:65.5,y:53.5};
+      return center(TAKE);
+    }
+    if(enabled&&j.stage==='carrying')return center(TURN);
+    if(p.x>65.51)return center(TURN);
+    return center(HOME);
+  }))throw Error('Cannot install adult Creek actor policy');
+  // A half-finished transfer is not a completed independent event. On a
+  // reopened room replay the dry approach with the same held lot and token;
+  // stored completed work is never moved backwards or charged a second time.
+  db.transaction(()=>{
+    const j=active();
+    if(j)update({...j,stage:'offered',surveyFrame:world.frame,pickFrame:null,doneFrame:null});
+  });
+  return Object.freeze({
+    observe(session:S,request:string){
+      const a=actor(session),r=room(),adult=physicalAdult(),levels=pool();
+      if(!a||!r||!id(request)||!host.ownEcologyAccepted(a)||!ready()||!adult||!near(adult,HOME,.25)||!levels||
+        !ownStand(a,H))return deny('observe-living-adult-from-own-safe-bank');
+      return db.transaction(()=>{
+        const j=own(a),existing=verifiedPublic(r);
+        if(r.minimumSupply&&!existing)return deny('need-real-existing-public-flow');
+        if(j&&j.stage!=='withdrawn'){
+          if(j.stage!=='surveyed')return deny('already-assigned-shore-work');
+          if(j.terrainRevision===r.terrainRevision&&j.waterRevision===r.publicRevision)return {status:'own-bank-survey' as const};
+          // No hold exists during survey; a fresh physical survey can replace stale measurements.
+        }
+        const token='d3:'+createHash('sha256').update(JSON.stringify([...key,a,request,r.publicRevision,r.terrainRevision])).digest('hex');
+        if(j?.stage==='withdrawn'&&j.token===token)return deny('survey-needs-new-request');
+        update({actor:a,token,stage:'surveyed',boardEvent:null,terrainRevision:r.terrainRevision,waterRevision:r.publicRevision,
+          surveyFrame:world.frame,pickFrame:null,doneFrame:null,levels,maintenanceAgainst:existing?.eventId??null});
+        return {status:'own-bank-survey' as const};
+      });
+    },
+    offerRack(session:S){
+      const a=actor(session),r=room();
+      if(!a||!r||!host.ownEcologyAccepted(a)||!ready()||!ownStand(a,H)||!physicalAdult())return deny('return-to-safe-nest-lookout');
+      return db.transaction(()=>{
+        const j=own(a),sources=supply.sources(a);
+        if(!j||j.stage!=='surveyed'||!sources||active()||r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision)
+          return deny('no-current-observation-or-bank-in-use');
+        if(r.minimumSupply&&(!j.maintenanceAgainst||verifiedPublic(r)?.eventId!==j.maintenanceAgainst))
+          return deny('need-real-existing-public-flow');
+        const held=supply.reserve(a,'d3-branch-rack',j.token,sources.stockRevision,sources.boards.eventId);
+        if(held.status!=='held')return deny(held.reason);
+        update({...j,stage:'offered',boardEvent:sources.boards.eventId});return {status:'rack-at-rock-with-held-materials' as const};
+      });
+    },
+    releaseUnused(session:S){
+      const a=actor(session);
+      if(!a||!ownStand(a,H))return deny('return-to-own-bank');
+      return db.transaction(()=>{
+        const j=own(a),r=room(),adult=physicalAdult();
+        if(!j||!r)return deny('rack-not-unused');
+        const staleCarry=j.stage==='carrying'&&adult&&near(adult,HOME,.25)&&
+          (j.waterRevision!==r.publicRevision||j.terrainRevision!==r.terrainRevision);
+        if(j.stage!=='offered'&&!staleCarry)return deny('rack-not-unused');
+        const out=supply.release(a,j.token);
+        if(out.status!=='released')return deny(out.reason);
+        update({...j,stage:'withdrawn'});return {status:'rack-withdrawn-materials-returned' as const};
+      });
+    },
+    // Call after ordinary WorldSim updates AOI + physical position. No seat,
+    // target coordinates, synthetic event, or client time enters this function.
+    afterMobTick(){
+      const j=active(),r=room(),p=physicalAdult(),levels=pool();
+      if(!j||!r||!p||!levels||!ready()||r.terrainRevision!==j.terrainRevision||r.publicRevision!==j.waterRevision||
+        db.isTransactionActive?.()!==false||
+        (r.minimumSupply&&(!j.maintenanceAgainst||verifiedPublic(r)?.eventId!==j.maintenanceAgainst)))return;
+      if(j.stage==='offered'&&world.frame>j.surveyFrame&&near(p,TAKE,.07)){
+        db.transaction(()=>update({...j,stage:'carrying',pickFrame:world.frame,levels}));
+        return;
+      }
+      if(j.stage!=='carrying'||j.pickFrame===null||world.frame<=j.pickFrame||!near(p,TURN,.07))return;
+      // Independent durable ecology fact: the same adult crossed two real dry
+      // stations on different authority ticks. Never consumes a D1 hold.
+      return supply.consumeForWork(j.actor,j.token,'d3-branch-rack',h=>{
+        if(!h.parts.some(x=>x.item===151&&x.count===2&&x.event===j.boardEvent)||
+          (h.parts.filter(x=>x.item===160).reduce((sum,x)=>sum+x.count,0)!==1))return false;
+        update({...j,stage:'relocated',levels,doneFrame:world.frame});
+        return true;
+      });
+    },
+    installedBranchFrame(){
+      const hasFrame=active()??read(db.get('SELECT *'+stmt+" AND stage='relocated' ORDER BY actor LIMIT 1",key));
+      return room()&&hasFrame?{kind:'shore-branch-rack' as const,at:RACK,scope}:null;
+    },
+    // Presentation only: same logical branch transitions from rack to the
+    // living adult's physical body to the dry stash. It is never loot.
+    branchBody(){
+      if(!room())return null;
+      const j=active();
+      if(j?.stage==='offered')return {phase:'on-frame' as const,at:center(RACK)};
+      if(j?.stage==='carrying'){
+        const p=physicalAdult();return p?{phase:'with-adult' as const,at:{x:p.x,y:p.y}}:null;
+      }
+      const done=read(db.get('SELECT *'+stmt+" AND stage='relocated' ORDER BY actor LIMIT 1",key));
+      return done?{phase:'stashed-on-dry-bank' as const,at:center(TURN)}:null;
+    },
+    ownPreparation(actorId:string):CreekActionEvidence|null {
+      const j=room()?own(actorId):null;
+      return j&&j.stage!=='withdrawn'?{scope,actorId,eventId:j.token,applied:true,route:'ecology',
+        stage:'prepare',kind:'branch-survey',mode:'original'}:null;
+    },
+    /** The owner's durable paid work is signed at the genuine inspection stand,
+     * against the already commissioned water. This path owns zero public writes. */
+    signMaintenance(session:S) {
+      const a=actor(session),r=room();
+      if(!a||!r||!host.ownEcologyAccepted(a)||!ready()||!ownStand(a,OPERATE))return deny('inspect-own-maintained-shore-at-control');
+      try{return db.transaction(()=>{
+        const j=own(a),p=verifiedPublic(r);
+        if(!p||!j||!j.maintenanceAgainst||j.maintenanceAgainst!==p.eventId||
+          j.stage!=='relocated'||j.pickFrame===null||j.doneFrame===null||j.pickFrame>=j.doneFrame||
+          r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision)return deny('need-own-adult-transfer-on-current-flow');
+        const used=db.get("SELECT parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=? AND purpose='d3-branch-rack' AND state='used'",
+          [...key,a,j.token]);
+        if(!used)return deny('need-own-used-rack');
+        if(j.maintenanceSigned!==true)update({...j,maintenanceSigned:true});
+        return Object.freeze({status:'own-shore-maintenance-signed' as const});
+      });}catch{return deny('maintenance-ledger-unavailable');}
+    },
+    ownMaintenance(actorId:string):CreekActionEvidence|null {
+      const j=room()?own(actorId):null;
+      return j?.stage==='relocated'&&j.maintenanceSigned===true
+        ?{scope,actorId,eventId:j.token,applied:true,route:'ecology',stage:'work',kind:'safe-branch-flow',mode:'equivalent'}:null;
+    },
+    /** This is an ecology work-window, not a valve or minimum-supply receipt.
+     * Future D3 water signer must consume it on the same save's desk. */
+    ownSafeWindow(session:S):CreekEcologyWindow|null{
+      const a=actor(session),r=room(),j=a?own(a):null;
+      if(!a||!r||r.minimumSupply||!j||j.stage!=='relocated'||j.pickFrame===null||j.doneFrame===null||j.doneFrame<=j.pickFrame||
+        !ready()||!ownStand(a,OPERATE)||!host.mayOperatePublicWater(a)||
+        r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision)return null;
+      return {scope,actorId:a,eventId:j.token,kind:'adult-relocated-shore-branch' as const,waterRevision:j.waterRevision,
+        terrainRevision:j.terrainRevision,adultId:CREEK_PROTECTED_ADULT,pickFrame:j.pickFrame,
+        doneFrame:j.doneFrame,nestLevels:j.levels};
+    },
+  });
+}

@@ -10,7 +10,7 @@ export const R2_FIXED_CREEK_BAY_ID = 'creek-bay-first-return';
 
 type WorkMode = 'original' | 'equivalent';
 export type R2FixedAction =
-  | { readonly kind: 'accept' | 'prepare'; readonly route: R2Ch01Route }
+  | { readonly kind: 'accept' | 'prepare' | 'switch-unstarted'; readonly route: R2Ch01Route }
   | { readonly kind: 'party'; readonly partyId: string | null; readonly expectedPartyRev: number }
   | { readonly kind: 'work'; readonly route: R2Ch01Route; readonly mode: WorkMode }
   | { readonly kind: 'team-work'; readonly partyId: string; readonly eventId: string; readonly membershipRev: number }
@@ -134,7 +134,7 @@ const validParticipation = (p: R2FixedParticipation): boolean =>
 
 function actionKey(a: R2FixedAction): string | null {
   switch (a.kind) {
-    case 'accept': case 'prepare': return validRoute(a.route) ? JSON.stringify([a.kind, a.route]) : null;
+    case 'accept': case 'prepare': case 'switch-unstarted': return validRoute(a.route) ? JSON.stringify([a.kind, a.route]) : null;
     case 'party': return validRev(a.expectedPartyRev) && (a.partyId === null || validId(a.partyId))
       ? JSON.stringify([a.kind, a.partyId, a.expectedPartyRev]) : null;
     case 'work': return validRoute(a.route) && validMode(a.mode) ? JSON.stringify([a.kind, a.route, a.mode]) : null;
@@ -189,6 +189,10 @@ export function decideR2FixedQuest(state: R2FixedState, request: R2FixedRequest,
     return me ? unchanged() : recordMine({
       route: a.route, acceptedWith: proof.id, party: null, partyRev: 0, preparedWith: null, work: null, witnessedWith: null,
     });
+  }
+  if (a.kind === 'switch-unstarted') {
+    if (!me || me.party || me.preparedWith || me.work || me.witnessedWith) return deny('PERSONAL_NOT_READY');
+    return me.route === a.route ? unchanged() : recordMine({ ...me, route:a.route, acceptedWith:proof.id });
   }
   if (a.kind === 'team-work') {
     const done = proof.completion;

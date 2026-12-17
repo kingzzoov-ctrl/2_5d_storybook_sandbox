@@ -113,6 +113,8 @@ export interface SqlConnection {
   get(sql: string, params: readonly unknown[]): Record<string, unknown> | undefined;
   /** 绑参写入,返回受影响行数。 */
   run(sql: string, params: readonly unknown[]): { changes: number; lastInsertRowid: number | bigint };
+  /** Engine transaction status, including raw BEGIN (for publish-after-commit consumers). */
+  isTransactionActive?(): boolean;
   /** 事务:回调抛错则回滚。 */
   transaction<T>(fn: () => T): T;
   close(): void;
@@ -402,6 +404,7 @@ export function betterSqlite3Connection(db: Database): SqlConnection {
     },
     /* `better-sqlite3` 的 `transaction()` **自带嵌套处理**(内层自动开 savepoint,
        与 SQLite 的官方语义一致),故直接转发 —— 它就是本仓「嵌套事务」的参考实现。 */
+    isTransactionActive: () => (db as Database & { readonly inTransaction?: boolean }).inTransaction ?? true,
     transaction: <T,>(fn: () => T): T => db.transaction(fn)() as T,
     close: () => db.close(),
   };
@@ -409,6 +412,7 @@ export function betterSqlite3Connection(db: Database): SqlConnection {
 
 /** `node:sqlite` 的 `DatabaseSync` 的最小结构(避免顶层 import 触发实验性告警)。 */
 interface NodeSqliteDb {
+  readonly isTransaction?: boolean;
   exec(sql: string): void;
   prepare(sql: string): {
     all(...params: unknown[]): unknown[];
@@ -440,6 +444,7 @@ export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
     all: (sql, params) => db.prepare(sql).all(...(params as unknown[])) as Record<string, unknown>[],
     get: (sql, params) => db.prepare(sql).get(...(params as unknown[])) as Record<string, unknown> | undefined,
     run: (sql, params) => db.prepare(sql).run(...(params as unknown[])),
+    isTransactionActive: () => txDepth > 0 || (db.isTransaction ?? true),
     transaction: <T,>(fn: () => T): T => {
       const sp = txDepth > 0 ? `ws_sp_${txDepth}` : null;
       if (sp === null) db.exec('BEGIN');
@@ -447,12 +452,10 @@ export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
       txDepth += 1;
       try {
         const r = fn();
-        txDepth -= 1;
         if (sp === null) db.exec('COMMIT');
         else db.exec(`RELEASE ${sp}`);
         return r;
       } catch (e) {
-        txDepth -= 1;
         if (sp === null) {
           db.exec('ROLLBACK');
         } else {
@@ -462,6 +465,8 @@ export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
           db.exec(`RELEASE ${sp}`);
         }
         throw e;
+      } finally {
+        txDepth -= 1;
       }
     },
     close: () => db.close(),

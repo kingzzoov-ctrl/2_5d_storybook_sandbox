@@ -1,0 +1,236 @@
+/** Callable by a verified R2 host only. No login, listener, default realm or preview seats.
+ * The durable active visit is canonical. The room materializes/rebuilds a body from
+ * that record before accepting input; an old body cannot mutate the destination. */
+import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { DAWN_TOWN_NODES } from '../world/chapters/dawn_town_scene.ts';
+import { DAWN_CREEK_THRESHOLDS as pads } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
+import { installFormalCreekChapter, FORMAL_CREEK_REGISTRATION, type FormalCreekHost } from '../quests/r2_creek_bay_chapter.ts';
+import { bindR2RegionContent, R2_REGION_CONTENT_REVISION, R2_REGION_NAMESPACE,
+  type R2ContentHostPort, type R2OpenedContentDomain } from '../world/r2_region_content_registry.ts';
+
+const town=pads.town.area, creek=pads.creek.area;
+type Area=typeof town|typeof creek;
+const placement=Object.freeze({[town]:pads.town,[creek]:pads.creek});
+type Foot=readonly [number,number];
+type Position=Readonly<{x:number;y:number;z:number}>;
+const ownKeys=['dawn-town:empty-bucket','dawn-town:first-shift','dawn-town:first-return-bookmark'] as const;
+type DawnFact=typeof ownKeys[number];
+const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v);
+const area=(v:unknown):v is Area=>v===town||v===creek;
+const reason=(reason:string)=>Object.freeze({status:'denied' as const,reason});
+const center=([x,y]:Foot)=>Object.freeze({x:x+.5,y:y+.5,z:0});
+const onPad=(p:Position,[x,y]:Foot)=>p.z===0&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.floor(p.x)===x&&Math.floor(p.y)===y;
+const sameFoot=(a:Foot,b:Foot)=>a[0]===b[0]&&a[1]===b[1];
+
+export interface FormalDawnCreekDomain {
+  readonly worldNamespace:typeof R2_REGION_NAMESPACE;
+  readonly contentRevision:typeof R2_REGION_CONTENT_REVISION;
+  readonly worldSaveId:string;
+  readonly saveEpoch:string;
+}
+export interface TrustedDawnCreekSeat extends FormalDawnCreekDomain {
+  readonly actorId:string;
+  readonly region:Area;
+  /** Initial install visit is zero; each committed crossing advances it. */
+  readonly visit:number;
+}
+export interface FormalDawnWorkReceipt extends FormalDawnCreekDomain {
+  readonly actorId:string; readonly mapVersion:typeof pads.town.version;
+  readonly fact:DawnFact; readonly eventId:string; readonly committed:true;
+}
+type ActiveBody=Readonly<{region:Area;mapVersion:string;visit:number;position:Position}>;
+type ChapterUpstream<S> = Omit<FormalCreekHost<S>,'actorOf'|'bodyOf'|'ownDawnBookmark'|'ownCrossing'>;
+export interface TrustedDawnCreekRuntime<S,J> {
+  /** Existing normal admission grants a character before an active visit lease.
+   * This is separate from action sessions, which cannot reissue themselves. */
+  admissionOf(join:J):Readonly<FormalDawnCreekDomain & {actorId:string}>|null;
+  /** Metadata must describe the very connection used by the two writing adapters. */
+  openedSave():Readonly<{connection:SqlConnection;domain:FormalDawnCreekDomain}>|null;
+  /** Dedicated room locks and opened save headers, not browser-claimed metadata. */
+  roomContent(region:Area):R2ContentHostPort|null;
+  /** Existing verifier maps an opaque server session/lease to its current actor, or null. */
+  seatOf(session:S):TrustedDawnCreekSeat|null;
+  /** An actor already owns a verifiable durable R2 character before a route can exist. */
+  hasOwnCharacter(actorId:string):boolean;
+  authoritativeBody(actorId:string):ActiveBody|null;
+  committedDawnWork(actorId:string,fact:DawnFact):FormalDawnWorkReceipt|null;
+  /** Actual authoritative stands/collision and current loader are all required.
+   * Same-room turn queues must serialize input, realm revoke and collision changes
+   * with these synchronous calls; do not call from a transport/async effect. */
+  canStand(region:Area,version:string,foot:Foot,actorId:string):boolean;
+  /** C1 reads real water, committed work/outbox and completion-time party state. */
+  creek:ChapterUpstream<S>;
+}
+type OpenedIdentity=Pick<R2OpenedContentDomain,'worldNamespace'|'contentRevision'|'worldSaveId'|'saveEpoch'>;
+const sameSave=(a:OpenedIdentity,b:OpenedIdentity)=>
+  a.worldNamespace===b.worldNamespace&&a.contentRevision===b.contentRevision&&
+  a.worldSaveId===b.worldSaveId&&a.saveEpoch===b.saveEpoch;
+
+export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawnCreekDomain, host:TrustedDawnCreekRuntime<S,J>) {
+  const domain=Object.freeze({...scope});
+  if(domain.worldNamespace!==R2_REGION_NAMESPACE||domain.contentRevision!==R2_REGION_CONTENT_REVISION||
+      !id(domain.worldSaveId)||!id(domain.saveEpoch)) throw Error('Expected the approved formal R2 save and revision');
+  const approach=FORMAL_CREEK_REGISTRATION.approach;
+  if(FORMAL_CREEK_REGISTRATION.mapVersion!==pads.creek.version||!sameFoot(approach.townFoot,pads.town.crossing)||
+      !sameFoot(approach.creekFoot,pads.creek.crossing)||!sameFoot(approach.receivingStand,pads.creek.landmark)||
+      approach.firstRoad!==pads.creek.road)throw Error('C1 and the formal threshold disagree');
+  function binds(region:Area) {
+    const port=host.roomContent(region);
+    const real=(d:R2OpenedContentDomain|null)=>d&&sameSave(d,domain)&&d.regionKey===region&&
+      d.mapVersion===placement[region].version?d:null;
+    return port?bindR2RegionContent({
+      readRoomDomain:()=>real(port.readRoomDomain()),
+      readOpenedSaveDomain:()=>real(port.readOpenedSaveDomain()),
+    }):null;
+  }
+  function connectedSave() {
+    const opened=host.openedSave();
+    return !!opened&&opened.connection===db&&sameSave(opened.domain,domain);
+  }
+  if(!connectedSave())throw Error('The selected database is not the approved opened save');
+  const home=binds(town),away=binds(creek);
+  if(home?.status!=='content-bound'||away?.status!=='content-bound') throw Error('Must bind both approved rooms to the same opened save');
+  const left=home,right=away;
+  function joint() {
+    try {
+      if(connectedSave()&&left.current().status==='current-content'&&right.current().status==='current-content')return true;
+    } catch { /* Losing the opened store revokes this adapter, not just this request. */ }
+    left.retire();right.retire();
+    return false;
+  }
+  const key=[domain.worldSaveId,domain.saveEpoch,domain.contentRevision];
+  db.exec(`CREATE TABLE IF NOT EXISTS r2_dawn_creek_active_visit (
+    world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL, actor TEXT NOT NULL,
+    visit INTEGER NOT NULL CHECK(visit >= 0), region TEXT NOT NULL CHECK(region IN ('dawn-town','creek-bay')),
+    map TEXT NOT NULL, foot_x INTEGER NOT NULL, foot_y INTEGER NOT NULL,
+    PRIMARY KEY(world_save,save_epoch,content_rev,actor)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS r2_dawn_creek_physical_crossing (
+    id INTEGER PRIMARY KEY, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL,
+    actor TEXT NOT NULL, visit INTEGER NOT NULL CHECK(visit > 0), source TEXT NOT NULL,
+    destination TEXT NOT NULL, old_map TEXT NOT NULL, new_map TEXT NOT NULL, request_id TEXT NOT NULL,
+    UNIQUE(world_save,save_epoch,content_rev,actor,visit),
+    UNIQUE(world_save,save_epoch,content_rev,actor,request_id)
+  ) STRICT;`);
+  const self=(actor:string)=>[...key,actor];
+  const where='world_save=? AND save_epoch=? AND content_rev=? AND actor=?';
+  function readVisit(actor:string) {
+    const row=db.get('SELECT visit,region,map,foot_x,foot_y FROM r2_dawn_creek_active_visit WHERE '+where,self(actor));
+    if(!row||!area(row.region))return null;
+    const map=placement[row.region];
+    const isInitial=row.visit===0&&row.region===town;
+    const designated=isInitial?DAWN_TOWN_NODES.gate:map.crossing;
+    if(typeof row.visit!=='number'||!Number.isSafeInteger(row.visit)||row.visit<0||
+      row.map!==map.version||row.foot_x!==designated[0]||row.foot_y!==designated[1])return null;
+    return Object.freeze({region:row.region,mapVersion:map.version,visit:row.visit,returnPosition:center(designated)});
+  }
+  function active(s:S) {
+    if(!joint())return null;
+    const claim=host.seatOf(s);
+    if(!claim||!sameSave(claim,domain)||!id(claim.actorId)||!host.hasOwnCharacter(claim.actorId))return null;
+    const v=readVisit(claim.actorId);
+    return v&&claim.visit===v.visit&&v.region===claim.region?{actor:claim.actorId,...v}:null;
+  }
+  function ownBookmark(actor:string) {
+    const facts=ownKeys.map(f=>host.committedDawnWork(actor,f));
+    if(!facts.every((r,i)=>r&&sameSave(r,domain)&&r.actorId===actor&&r.mapVersion===pads.town.version&&
+      r.fact===ownKeys[i]&&r.committed===true&&id(r.eventId)))return false;
+    return new Set(facts.map(r=>r!.eventId)).size===ownKeys.length;
+  }
+  function liveBody(actor:string) {
+    const v=readVisit(actor),b=host.authoritativeBody(actor);
+    return v&&b&&v.visit===b.visit&&v.region===b.region&&v.mapVersion===b.mapVersion?b:null;
+  }
+  function incoming(actor:string) {
+    const v=readVisit(actor);if(v?.region!==creek)return null;
+    const found=db.get('SELECT id FROM r2_dawn_creek_physical_crossing WHERE '+where+
+      ' AND visit=? AND source=? AND destination=? AND old_map=? AND new_map=?',
+      [...self(actor),v.visit,town,creek,pads.town.version,pads.creek.version]);
+    return found&&typeof found.id==='number'&&Number.isSafeInteger(found.id)&&found.id>0
+      ?{id:'r2-cross:'+found.id,from:town,to:creek,townFoot:pads.town.crossing,creekFoot:pads.creek.crossing,actual:true as const}:null;
+  }
+  const creekChapter=installFormalCreekChapter<S>({
+    worldNamespace:domain.worldNamespace,worldSaveId:domain.worldSaveId,saveEpoch:domain.saveEpoch,mapVersion:pads.creek.version,
+  },db,{
+    actorOf:(s)=>{
+      const a=active(s);
+      return a?.region===creek&&liveBody(a.actor)?a.actor:null;
+    },
+    bodyOf:liveBody,ownDawnBookmark:ownBookmark,ownCrossing:incoming,
+    safeCellAt:(x,y)=>host.creek.safeCellAt(x,y), fluid:()=>host.creek.fluid(),
+    ownCommittedWork:(a,r,s)=>host.creek.ownCommittedWork(a,r,s),
+    latestMinimumCommission:()=>joint()?host.creek.latestMinimumCommission():null,
+    routeChangeIsClear:(a,current,target)=>joint()&&host.creek.routeChangeIsClear?.(a,current,target)===true,
+    partyFor:(a)=>host.creek.partyFor(a),partyCompletion:(e)=>host.creek.partyCompletion(e),
+  });
+  return Object.freeze({
+    normalEntry:false as const,
+    // Server-only: the prior trusted admission owns this new character. Existing
+    // compatible returns are read; corruption or a different realm never respawns.
+    provisionOrRestoreOwn(join:J) {
+      try { return db.transaction(()=>{
+        if(!joint())return reason('closed-world');
+        const s=host.admissionOf(join);
+        if(!s||!sameSave(s,domain)||!id(s.actorId)||!host.hasOwnCharacter(s.actorId))return reason('no-trusted-character');
+        const v=readVisit(s.actorId);
+        if(v) {
+          const p=v.returnPosition;
+          if(!host.canStand(v.region,v.mapVersion,[Math.floor(p.x),Math.floor(p.y)],s.actorId))return reason('no-safe-restore');
+          return Object.freeze({status:'restored' as const,active:v});
+        }
+        if(db.get('SELECT 1 FROM r2_dawn_creek_active_visit WHERE '+where,self(s.actorId))||
+            !host.canStand(town,pads.town.version,DAWN_TOWN_NODES.gate,s.actorId))return reason('no-safe-first-entry');
+        db.run('INSERT INTO r2_dawn_creek_active_visit VALUES(?,?,?,?,?,?,?,?,?)',
+          [...self(s.actorId),0,town,pads.town.version,...DAWN_TOWN_NODES.gate]);
+        const first=readVisit(s.actorId);if(!first)throw Error('Visit not persisted');
+        return Object.freeze({status:'created' as const,active:first});
+      }); } catch {return reason('store-unavailable');}
+    },
+    /** Gate live room inputs with this before dispatch. Restoring a durable visit
+     * is separate from actually materializing its currently authorized body. */
+    allowsLiveBody(session:S) {
+      try {const a=active(session);return a!==null&&liveBody(a.actor)!==null;}
+      catch {return false;}
+    },
+    readOwn(session:S) {
+      try {
+        const a=active(session);
+        if(!a)return reason('no-current-seat');
+        return Object.freeze({status:'own-visit' as const,region:a.region,visit:a.visit,returnPosition:a.returnPosition,
+          dawn:a.region===town?Object.freeze({bookmark:ownBookmark(a.actor)}):null,
+          creek:a.region===creek?creekChapter.readOwn(session):null});
+      } catch {return reason('store-unavailable');}
+    },
+    /** Only network intent needed is a stable requestId. Neither a client map,
+     * coordinate nor party member can specify arrival or create permission. */
+    crossOwn(session:S,requestId:unknown) {
+      if(!id(requestId))return reason('bad-request-id');
+      try {return db.transaction(()=>{
+        const a=active(session);
+        if(!a)return reason('no-current-seat');
+        if(db.get('SELECT 1 FROM r2_dawn_creek_physical_crossing WHERE '+where+' AND request_id=?',[...self(a.actor),requestId]))
+          return reason('repeat-request');
+        const from=placement[a.region],dest=a.region===town?creek:town,to=placement[dest];
+        const b=liveBody(a.actor);
+        if(a.visit>=Number.MAX_SAFE_INTEGER||!b||!onPad(b.position,from.crossing)||
+          !host.canStand(a.region,from.version,from.crossing,a.actor)||
+          !host.canStand(dest,to.version,to.crossing,a.actor))return reason('physical-crossing-unavailable');
+        if(!ownBookmark(a.actor))return reason('own-dawn-work-required');
+        // Authoritative region/visit + actual crossing receipt are one commit.
+        // Host next builds the destination body from this durable active visit.
+        const changed=db.run('UPDATE r2_dawn_creek_active_visit SET visit=?,region=?,map=?,foot_x=?,foot_y=? WHERE '+where+
+          ' AND visit=? AND region=?',[a.visit+1,dest,to.version,...to.crossing,...self(a.actor),a.visit,a.region]);
+        if(changed.changes!==1)throw Error('Stale active visit');
+        const recorded=db.run('INSERT INTO r2_dawn_creek_physical_crossing(world_save,save_epoch,content_rev,actor,visit,source,destination,old_map,new_map,request_id) VALUES(?,?,?,?,?,?,?,?,?,?)',
+          [...self(a.actor),a.visit+1,a.region,dest,from.version,to.version,requestId]);
+        if(recorded.changes!==1)throw Error('Crossing not recorded');
+        return Object.freeze({status:'crossed' as const,region:dest,mapVersion:to.version,
+          visit:a.visit+1,returnPosition:center(to.crossing)});
+      });}catch{return reason('store-unavailable');}
+    },
+    /** Server-only semantic C1 operations; committed receipts come from host
+     * outboxes. No nested transaction wrapping these chapter operations. */
+    creek:creekChapter,
+    retire(){home.retire();away.retire();},
+  });
+}

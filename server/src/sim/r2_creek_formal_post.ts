@@ -1,0 +1,144 @@
+/** Normal D2 personal custody in the already-opened formal room. This never
+ * operates water, adds inventory items, accepts a preview receipt or owns C1. */
+import type { SqlConnection } from '../db/driver.sqlite.ts';
+import type { CreekActionEvidence, CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
+import type { WorldSim } from './world_sim.ts';
+import { FluidKind } from '../world/fluid.ts';
+import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
+import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
+import { CREEK_POST_STATIONS, CREEK_POST_STATIONS_VERSION,
+  planFormalCreekPostStations, type CreekPostStation } from '../world/chapters/creek_bay_post_stations.ts';
+
+type Scope=Readonly<{worldNamespace:'storybook-r2'; contentRevision:'r2-region-content-set@1';
+  worldSaveId:string;saveEpoch:string;mapVersion:typeof MAP}>;
+type Body={actorId:string;scope:Scope};
+type Phase='sealed'|'stamped'|'received'|'returned';
+export type CreekPostValveProof=Readonly<{scope:Scope;actorId:string;seq:number;eventId:string;
+  kind:'own-stamped-spare-at-sluice';stationVersion:typeof CREEK_POST_STATIONS_VERSION}>;
+export interface CreekPostAuthority<S>{
+  /** Only the approved, already open physical room and its very SQL connection. */
+  opened():Readonly<{db:SqlConnection;scope:Scope;world:WorldSim}>|null;
+  seatOf(session:S):Body|null;
+  ownCourierAccepted(actor:string):boolean;
+  /** The world's explicit functional installation switch; never from the player. */
+  installationApproved():boolean;
+  latestMinimumCommission?():CreekPublicCommission|null;
+}
+const id=(a:unknown):a is string=>typeof a==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,90}$/.test(a);
+const same=(a:Scope,b:Scope)=>a.worldNamespace===b.worldNamespace&&a.contentRevision===b.contentRevision&&
+  a.worldSaveId===b.worldSaveId&&a.saveEpoch===b.saveEpoch&&a.mapVersion===b.mapVersion;
+const no=(reason:string)=>Object.freeze({status:'denied' as const,reason});
+const sqlKey='world_save=? AND save_epoch=? AND content_rev=?';
+
+export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:WorldSim,host:CreekPostAuthority<S>) {
+  const worldScope=Object.freeze({...scope});
+  const matches=()=>{const o=host.opened();return o?.db===db&&o.world===world&&same(o.scope,worldScope);};
+  if(!matches()||scope.worldNamespace!=='storybook-r2'||scope.contentRevision!=='r2-region-content-set@1'||
+     scope.mapVersion!==MAP||!id(scope.worldSaveId)||!id(scope.saveEpoch))return null;
+  const cells=(x:number,y:number)=>world.grid.fieldsAt(x,y), water=(x:number,y:number)=>world.fluid.amountAt(x,y);
+  const prefix=[scope.worldSaveId,scope.saveEpoch,scope.contentRevision];
+  const hasTable=db.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='r2_creek_post_installation'",[])!==undefined;
+  const registered=hasTable&&!!db.get('SELECT 1 FROM r2_creek_post_installation WHERE '+sqlKey,prefix);
+  if(!registered&&!host.installationApproved())return null;
+  if(!planFormalCreekPostStations(scope.mapVersion,cells,water,false))throw Error('Cannot install postal fixtures over occupied or wet ground');
+  db.transaction(()=>{
+    db.exec(`CREATE TABLE IF NOT EXISTS r2_creek_post_installation (
+      world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL, map TEXT NOT NULL, station_pack TEXT NOT NULL,
+      PRIMARY KEY(world_save,save_epoch,content_rev)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS r2_creek_post_consignment (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL,
+      actor TEXT NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('sealed','stamped','received','returned'))
+    ) STRICT;
+    CREATE UNIQUE INDEX IF NOT EXISTS r2_creek_post_single_open_or_received
+      ON r2_creek_post_consignment(world_save,save_epoch,content_rev,actor) WHERE phase!='returned';`);
+    const e=db.get('SELECT map,station_pack FROM r2_creek_post_installation WHERE '+sqlKey,prefix);
+    if(e&&(e.map!==scope.mapVersion||e.station_pack!==CREEK_POST_STATIONS_VERSION))throw Error('Postal installation belongs to another version');
+    if(!e)db.run('INSERT INTO r2_creek_post_installation VALUES(?,?,?,?,?)',[...prefix,scope.mapVersion,CREEK_POST_STATIONS_VERSION]);
+  });
+  // After the explicit installation is persisted, apply registered dry fixtures to
+  // this freshly initialized realm. On restart the same ledger re-applies them.
+  for(const s of Object.values(CREEK_POST_STATIONS))world.setCell(...s.marker,{...cells(...s.marker),obj:s.obj});
+  function active() {
+    if(!matches()||!planFormalCreekPostStations(scope.mapVersion,cells,water,true))return false;
+    const i=db.get('SELECT map,station_pack FROM r2_creek_post_installation WHERE '+sqlKey,prefix);
+    return i?.map===scope.mapVersion&&i.station_pack===CREEK_POST_STATIONS_VERSION;
+  }
+  function actor(s:S){
+    if(!active())return null;
+    const a=host.seatOf(s);return a&&same(a.scope,worldScope)&&id(a.actorId)?a.actorId:null;
+  }
+  function physical(a:string,k:CreekPostStation) {
+    const p=world.playerPosition(a),f=CREEK_POST_STATIONS[k].foot;
+    return !!p&&p.z===0&&Math.floor(p.x)===f[0]&&Math.floor(p.y)===f[1];
+  }
+  function own(a:string) {
+    const r=db.get("SELECT seq,phase FROM r2_creek_post_consignment WHERE "+sqlKey+" AND actor=? AND phase!='returned'",[...prefix,a]);
+    if(!r)return null;
+    if(typeof r.seq!=='number'||!Number.isSafeInteger(r.seq)||r.seq<=0||
+       (r.phase!=='sealed'&&r.phase!=='stamped'&&r.phase!=='received'))throw Error('Invalid D2 custody record');
+    return {seq:r.seq,phase:r.phase};
+  }
+  function state(a:string){
+    const r=own(a);return Object.freeze({status:'own-registered-post' as const,pack:CREEK_POST_STATIONS_VERSION,
+      holding:r?.phase==='sealed'||r?.phase==='stamped',stamped:r?.phase==='stamped'||r?.phase==='received',received:r?.phase==='received'});
+  }
+  function transact(s:S,loc:CreekPostStation,op:'pickup'|'stamp'|'receive'|'return'){
+    try{return db.transaction(()=>{
+      const a=actor(s);
+      if(!a||!physical(a,loc))return no('go-to-registered-station');
+      if(op!=='return'&&(!host.installationApproved()||!host.ownCourierAccepted(a)))return no('own-courier-required');
+      const row=own(a);
+      if(op==='pickup'){
+        if(row)return no('already-has-own-post');
+        if(db.run('INSERT INTO r2_creek_post_consignment(world_save,save_epoch,content_rev,actor,phase) VALUES(?,?,?,?,?)',
+          [...prefix,a,'sealed']).changes!==1)throw Error('Missing own sealed batch');
+      }else{
+        if(!row||row.phase==='received'||(op==='stamp'&&row.phase!=='sealed')||(op==='receive'&&row.phase!=='stamped'))
+          return no('need-same-own-sealed-batch');
+        const next:Phase=op==='return'?'returned':op==='stamp'?'stamped':'received';
+        if(db.run('UPDATE r2_creek_post_consignment SET phase=? WHERE '+sqlKey+' AND actor=? AND seq=? AND phase=?',
+          [next,...prefix,a,row.seq,row.phase]).changes!==1)throw Error('D2 custody changed');
+      }
+      return state(a);
+    });}catch{return no('post-store-unavailable');}
+  }
+  function supplyIsReal(){
+    const p=host.latestMinimumCommission?.();
+    if(!p||p.applied!==true||p.action!=='minimum-supply-applied'||p.homesSupplied!==true||p.nurserySupplied!==true||p.nestProtected!==true||
+      p.scope.worldSaveId!==scope.worldSaveId||p.scope.saveEpoch!==scope.saveEpoch||p.scope.mapVersion!==MAP)return false;
+    const f=world.fluid,g=readCreekBayHydraulicGauges(f),w=CREEK_BAY_GRAYBOX.water;
+    return g.homes>=330&&g.nursery>=330&&g.split>=340&&f.kindAt(...w.split.at)===FluidKind.WATER&&
+      w.recipients.slice(0,2).every(r=>f.kindAt(...r.at)===FluidKind.WATER);
+  }
+  return Object.freeze({
+    active,
+    allowsWork:()=>active()&&host.installationApproved(),
+    actions:Object.freeze({
+      read(s:S){try{const a=actor(s);return a?state(a):no('no-active-courier');}catch{return no('post-store-unavailable');}},
+      pickup:(s:S)=>transact(s,'intake','pickup'),
+      stamp:(s:S)=>transact(s,'stamp','stamp'),
+      receive:(s:S)=>transact(s,'receive','receive'),
+      return:(s:S)=>transact(s,'intake','return'),
+    }),
+    // Read the prior custody row even when a station is damaged/revoked:
+    // an unavailable physical station cannot erase a held consignment.
+    holdsMail(a:string){const p=matches()&&id(a)?own(a)?.phase:null;return p==='sealed'||p==='stamped';},
+    blocksRouteChange(a:string){return !matches()||!id(a)||own(a)!==null;},
+    ownValveProof(s:S):CreekPostValveProof|null{
+      const a=actor(s);
+      if(!a||!host.installationApproved()||!host.ownCourierAccepted(a)||!physical(a,'receive'))return null;
+      const r=own(a);
+      return r?.phase==='received'?Object.freeze({scope:worldScope,actorId:a,seq:r.seq,
+        eventId:'d2-formal:'+r.seq,kind:'own-stamped-spare-at-sluice',stationVersion:CREEK_POST_STATIONS_VERSION}):null;
+    },
+    /** Delivery proves own preparation without proving flow. Once another
+     * real commission exists, that same signed task can count as maintenance. */
+    ownCommittedWork(a:string,stage:'prepare'|'work'):CreekActionEvidence|null{
+      const r=active()&&id(a)?own(a):null;
+      if(r?.phase!=='received'||(stage==='work'&&!supplyIsReal()))return null;
+      return Object.freeze({scope:worldScope,actorId:a,eventId:'d2-formal:'+r.seq,route:'courier',applied:true,stage,
+        kind:stage==='prepare'?'seal-picked-up':'seal-checked-and-received',mode:stage==='prepare'?'original':'equivalent'});
+    },
+  });
+}
