@@ -1385,6 +1385,9 @@ export class WorldSim {
   private readonly collisionOn: boolean;
   /** 活 NPC(WS-FND-222):装配层挂上才有;没挂 = 居民是 `npc/defs.ts` 的静态表。 */
   private npcLive: NpcLiveHook | null = null;
+  private npcLiveWorldPorts = new WeakSet<object>();
+  private npcLiveAttachment: Readonly<{ afterFrame: number }> = { afterFrame: -1 };
+  private npcLiveFrame = -1;
   /** 悬赏板(WS-FND-267):装配层挂上才有;没挂 = 这个世界没有悬赏板(设计图 / 空世界),动作层回 NOT_IMPLEMENTED。 */
   private bounty: BountyHook | null = null;
   /** 主线账本读口(★ G27):装配层挂上才有;没挂 = 这个世界的主线进度读不了(`mainlineOf` 回 `null`,不编造「第 1 步」)。 */
@@ -5931,6 +5934,20 @@ export class WorldSim {
    */
   attachNpcLive(live: NpcLiveHook | null): void {
     this.npcLive = live;
+    this.npcLiveAttachment = { afterFrame: this.frameCount };
+    this.npcLiveFrame = -1;
+  }
+
+  /** Private server-side proof of a particular hook, geometry source and room generation.
+   * A display hook or a hook bound to another world's ports is not native attendance. */
+  captureNpcLiveAttachment(live: NpcLiveHook, worldPort: object) {
+    if (this.npcLive !== live || !this.npcLiveWorldPorts.has(worldPort)) return null;
+    const attachment = this.npcLiveAttachment;
+    return Object.freeze({
+      ranInFrame: (frame: number, nativeStepFrame: number) => this.npcLiveAttachment === attachment &&
+        frame === this.frameCount && frame === this.npcLiveFrame &&
+        nativeStepFrame > attachment.afterFrame && nativeStepFrame <= frame,
+    });
   }
 
   /** ★ WS-FND-267:挂上悬赏板(装配层调;`null` = 摘掉)。`tick()` 每个快帧调一次它的 `tick()`。 */
@@ -6019,7 +6036,7 @@ export class WorldSim {
     const viewOf = (rt: { id: string; x: number; y: number; def: { level: number; behavior: HuntMobView['behavior']; exp: number } }): HuntMobView => ({
       mobId: rt.id, x: rt.x, y: rt.y, level: rt.def.level, behavior: rt.def.behavior, exp: rt.def.exp,
     });
-    return {
+    const port: ReturnType<WorldSim['npcLiveWorld']> = {
       mapSize: () => this.sizeCells,
       townCenter: () => this.townCenterPos ?? { x: (this.sizeCells / 2) | 0, y: (this.sizeCells / 2) | 0 },
       townRadius: () => townSafeRadiusFor(this.roomId),
@@ -6083,6 +6100,8 @@ export class WorldSim {
         return { drops, exp: def.exp };
       },
     };
+    this.npcLiveWorldPorts.add(port);
+    return Object.freeze(port);
   }
 
   /** 活 NPC 的线上位置(名册顺序,格角口径);没挂活 NPC ⇒ `null`(居民是静态表)。 */
@@ -8707,6 +8726,10 @@ export class WorldSim {
    * (等级/装备)是**破坏玩家数据**的超范围动作,不属于"重建世界"。
    */
   private rebuildWorld(seed: number): void {
+    // Legacy wire/behavior survives rebuild, but old native proofs never cross world generations.
+    this.npcLiveWorldPorts = new WeakSet<object>();
+    this.npcLiveAttachment = { afterFrame: this.frameCount };
+    this.npcLiveFrame = -1;
     /* 1 随机流:两条**一起**换 —— `rng` / `combatRng` 分离的不变量不能因为重置
        丢掉(丢掉的后果是"重置后攻击会扰动远处生物",同 `WorldSimOptions.combatRng`)。
        战斗流用构造期既有默认值 `0xc0ffee` 当盐(xor),不新造数值常量。 */
@@ -12808,7 +12831,9 @@ export class WorldSim {
     this.frameCount += 1;
     const frame = this.frameCount;
     /* ★ WS-FND-222:活 NPC 每快帧喂一次(它自己量化成 8Hz);放在最前面,后面任何早退都挡不住它。 */
-    this.npcLive?.tick(frame);
+    const live = this.npcLive, attachment = this.npcLiveAttachment;
+    live?.tick(frame);
+    if (live !== null && attachment === this.npcLiveAttachment) this.npcLiveFrame = frame;
     /* ★ WS-FND-267:悬赏泵紧跟居民之后(泵读居民库存,顺序反了会读到上一拍的库);节流由泵自己做,这里不判频率。 */
     this.bounty?.tick();
     const isSlow = frame % FAST_PER_SLOW === 0;

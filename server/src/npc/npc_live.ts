@@ -76,6 +76,7 @@ import {
   createBreedDriver, listBredChildren,
   type BreedChild, type BreedDriverOptions, type BreedDriverStats,
 } from './breed_driver.ts';
+import type { WorldSim } from '../sim/world_sim.ts';
 import type { NpcDef } from './defs.ts';
 import { createHarvestScanner, type HarvestRead, type HarvestReservation } from './harvest_scan.ts';
 import { createHuntScanner, type HuntRead, type HuntReservation } from './hunt_scan.ts';
@@ -83,7 +84,7 @@ import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore } from './livingworld_types.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
-  type NpcAgentView, type NpcBrainState, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
+  type NpcActiveBody, type NpcAgentView, type NpcBrainState, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
 } from './npc_sim.ts';
 
 /** 快脑的运行频率(Hz);与内核的 `NPC_TICK_HZ` 同值,在这里再导出一份是因为调用方只认本模块。 */
@@ -171,6 +172,28 @@ export interface NpcLive {
    * 调度者的错误被吞(不许拖垮快脑那一帧),判据与观测靠这里的 `errors / lastError` 看见它。
    */
   breedStats(): BreedDriverStats | null;
+}
+
+type NativeSource = Readonly<{
+  roomId: string;
+  world: NpcLiveWorld;
+  store: LivingWorldStore;
+  lastStepFrame(): number;
+  bodyOf(npcId: string): NpcActiveBody | null;
+}>;
+const nativeSources = new WeakMap<NpcLive, NativeSource>();
+
+/** A body lookup only for the real factory hook, exact resident store, and
+ * geometry epoch of the WorldSim actually driving it. Never reads wire caches. */
+export function bindNativeNpcPresence(live: NpcLive, world: WorldSim, store: LivingWorldStore) {
+  const source = nativeSources.get(live);
+  if (!source || source.store !== store || source.roomId !== world.roomId) return null;
+  const attachment = world.captureNpcLiveAttachment(live, source.world);
+  if (!attachment) return null;
+  return Object.freeze({
+    bodyOf: (npcId: string, frame: number) =>
+      attachment.ranInFrame(frame, source.lastStepFrame()) ? source.bodyOf(npcId) : null,
+  });
 }
 
 /**
@@ -402,6 +425,7 @@ export function createNpcLive(
   const health: NpcStoreHealth = { failing: false, failures: 0, lastError: null };
   /** 故障态下还要跳过几个到点的拍才重试一次。 */
   let retrySkip = 0;
+  let lastStepFrame = -1;
 
   /** 跑一个内核拍并刷新位置缓存。持久库路径上,拍内任何一次库读写抛错都会从这里冒出去(由 `tick` 兜)。
    *  孩子内核排在原居民内核之后、各用各的随机流;没有孩子入册就一拍都不跑(不碰 `kidRng`、不读库)。 */
@@ -411,7 +435,7 @@ export function createNpcLive(
     refresh();
   };
 
-  return {
+  const live: NpcLive = {
     tick(frame: number): void {
       if (!tickDueAtRate(frame, NPC_LIVE_TICK_HZ)) return;
       clockMs += NPC_TICK_MS;
@@ -425,6 +449,7 @@ export function createNpcLive(
       }
       try {
         step();
+        lastStepFrame = frame;
         if (health.failing) {
           health.failing = false;
           console.warn(`[npc_live] 居民库恢复,居民接着走(累计失败 ${health.failures} 拍)`);
@@ -490,4 +515,15 @@ export function createNpcLive(
       return driver === null ? null : driver.stats();
     },
   };
+  if (persistentStore) nativeSources.set(live, {
+    roomId, world, store: persistentStore,
+    lastStepFrame: () => lastStepFrame,
+    bodyOf(npcId) {
+      if (health.failing) return null;
+      const original = sim.activeBodyOf(npcId);
+      const younger = kidRoster.has(npcId) ? kidSim.activeBodyOf(npcId) : null;
+      return original && younger ? null : original ?? younger;
+    },
+  });
+  return live;
 }
