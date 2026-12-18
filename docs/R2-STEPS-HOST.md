@@ -15,6 +15,10 @@
 
 ## R2-INT-01
 
+> **显式装配的未确认过门子项已静审：总装代理（sol_integration）交件，世界地形代理（sol_world）复核**｜同一真实根事务结果不明时保留原角色与原席位，不继续本桥推进、入席、退源或自动保存。已确认后仍走旧两阶段，不算目标实体落身、跨房唯一写权或普通入口已解决。
+
+> **执行中：总装代理（sol_integration）**｜核正式来源、持久访次和目标真身体能否同人交接；未知保来源，不用两具预置体作证。｜2026-12-18 14:01（UTC+8）｜基线 `91498ef`。
+
 **让过门回执对应真实落脚** · [认领与原范围](R2-TASK-BOARD.md#r2-int-01) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts) · [r2_dawn_creek_formal_host.ts](../server/src/net/r2_dawn_creek_formal_host.ts) · [R2-PRODUCTION-REGION-CONTRACT.md](R2-PRODUCTION-REGION-CONTRACT.md)
@@ -30,6 +34,8 @@
 - **交件**　给 [R2-WLD-01](R2-STEPS-WORLD.md#r2-wld-01) 提交两端脚点、访次与原请求对账表，列明预留释放和未知恢复入口。
 
 ## R2-INT-02
+
+> **普通终存回执子项已静审：总装代理（sol_integration）交件，世界地形代理（sol_world）复核**｜本次世界终存未确认会如实提示，不把无库或未配置存储报成错。原关房、关库与退出码不变，不自动重试，也不替玩家快照、复原或跨实例写权作承诺。
 
 > **热态小档水位子项已静审：总装代理（sol_integration）交件，主线代理（sol_story）复核**｜仅同一个已提交的原生水场，地形单独变化时逐格确认后保住原水字节。重建撤销旧证明；冷档、超上限大图与公共恢复不计。总装继续核关服回执。
 

@@ -113,6 +113,8 @@ export interface BreedDriverDeps {
   options: BreedDriverOptions;
   /** 内核里的成年居民视图(健康 / 战斗 / 家点从这里读)。 */
   residents(): readonly NpcAgentView[];
+  /** 普通文件档的同世界只读脚位。只判尚未分配的新生床格，不改住房分组或在世床位。 */
+  newbornBedBlocked?(x: number, y: number): boolean;
 }
 
 export interface BreedDriverStats {
@@ -245,7 +247,7 @@ function bumpAffinity(store: LivingWorldStore, from: string, to: string): void {
 }
 
 export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
-  const { store, roomId, rng, options, residents } = deps;
+  const { store, roomId, rng, options, residents, newbornBedBlocked } = deps;
   const publishDialogue = options.onDialogueRoster;
   const initial = readBredRoster(store, roomId);
   let delivered = initial.map(({ child }) => child);
@@ -275,8 +277,20 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
   function tryOneBirth(nowMs: number, groups: readonly Housing[], hooks: BedPortHooks): void {
     if (heirPoolSize(store, roomId) >= LIVING_HEIR_POOL_TARGET) return;
     const occupied = occupiedBeds(store, roomId);
+    const checked = new Map<string, boolean>();
     for (const g of groups) {
-      const port = createBedPort(roomId, g.house.spots, occupied, hooks);
+      if (g.ids.length < 2) continue;
+      const spots = newbornBedBlocked === undefined ? g.house.spots : g.house.spots.filter(({ x, y }) => {
+        const key = `${x},${y}`;
+        let blocked = checked.get(key);
+        if (blocked === undefined) {
+          /* 双层床两槽用同一个物理脚位；同一慢拍只读一次。 */
+          blocked = newbornBedBlocked(x, y) === true;
+          checked.set(key, blocked);
+        }
+        return !blocked;
+      });
+      const port = createBedPort(roomId, spots, occupied, hooks);
       for (let i = 0; i < g.ids.length; i += 1) {
         for (let j = i + 1; j < g.ids.length; j += 1) {
           const res = tryBreed(store, port, { roomId, aId: g.ids[i]!, bId: g.ids[j]!, nowMs, rng });

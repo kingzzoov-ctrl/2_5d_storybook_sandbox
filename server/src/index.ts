@@ -952,7 +952,7 @@ export interface ShutdownReport {
   readonly alchemyDrain: AlchemyDrainReport | null;
   /** ①½ 居民终存 `npcFlush` 抛了什么(null = 没抛,或调用方没传;抛了不拦 ② ③)。 */
   readonly npcFlushError: string | null;
-  /** ② `runtime.close()` 抛了什么(null = 没抛)。 */
+  /** ② 关房异常，或这次最终世界存档未确认。null 不代表逐人数据已落盘。 */
   readonly closeError: string | null;
   /** ③ 库连接真的关了(内存模式 / 非 sqlite ⇒ false)。 */
   readonly dbClosed: boolean;
@@ -1026,7 +1026,12 @@ async function runShutdown(
 
   let closeError: string | null = null;
   try {
-    runtime.close();
+    const closedNow = runtime.close();
+    if (closedNow && runtime instanceof RoomRuntime) {
+      const issue = runtime.lastDisposeWorldSaveIssue;
+      if (issue === 'failed') closeError = '最后一轮世界存档未确认，请检查服务端存档日志。';
+      else if (issue === 'in-flight') closeError = '已有世界存档在进行，未执行最后一轮存档，最新进度未确认。';
+    }
   } catch (e) {
     closeError = errorText(e);
   }
