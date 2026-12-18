@@ -190,6 +190,8 @@
 
 ## R2-ART-12
 
+> **溪湾上闸水情卡待审 · Codex**　[4798897](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/4798897f7d92adf50c5a13c4467afe63c0336ff4) · [装配与预算](R2-CREEK-WATERWORKS.md)。只在受信宿主已能同步撤下视图时挂载。未审图页只用文字。核明失效、开闸有水与过闸流向的区别，不代签人物、全区或真机。
+
 **图集打包与真实房间显示** · [认领与原范围](R2-TASK-BOARD.md#r2-art-12) · [总索引](R2-EXECUTION.md)
 
 **先读**　[渲染边界](WS-09-client-render.md) · [图集](../client/src/three/r2_actor_atlas.ts) · [解码](../client/src/three/r2_actor_png_runtime_decode.ts) · [分层场景](../client/src/three/r2_dawn_creek_layered_scene.ts) · [公开地形](../server/src/sim/r2_dawn_creek_scene_art_data.ts) · [正式宿主](R2-STEPS-HOST.md#r2-int-04)
