@@ -6,9 +6,8 @@
  * `report` 是房间的 `AttackReport`(没走到世界 / 冷却 ⇒ `null`)。客户端此前不认这种帧,
  * 落进「未知文本报文」分支被吞:玩家点「攻」打 Boss 却离得太远,屏幕上什么也没有(真浏览器取证见 WS-FND-231)。
  *
- * ## 与「一条真值来源」的关系
- * 伤害数字仍只认权威快照里血量的下降(`main.ts` 的 `命中 … -N HP`)。本模块只管快照**看不到**的那一半:
- * 为什么没打出去。打中了 / 没说清原因 / 回执为 `null` ⇒ 空串(不谎报、不刷屏)。
+ * 场上血量仍由快照更新。只有当前本人普通攻击的真实回执能说明是本人打中哪只、扣了多少 HP。
+ * 不拿最近怪、同种怪或其他玩家造成的 HP 变化当作本人的命中。
  *
  * ## 为什么不用服务端 `rejected` 的类型
  * `net` 层刻意不 import 模拟层类型;词表在这里照服务端注释(`world_sim.attackMobAuthorized`)抄一份人话,
@@ -19,7 +18,7 @@ import { BOSS_BY_ID } from '../../../shared/constants/bosses.ts';
 import { MOB_BY_ID } from '../../../shared/constants/mobs.ts';
 import { BOSS_TARGET_PREFIX } from '../stage/boss_places.ts';
 
-/** 服务端 `AttackReport` 里客户端用得到的三项。 */
+/** 服务端 `AttackReport` 的拒因与可选的本人真实扣血。 */
 export interface AttackReportWire {
   /** 目标存在且结算了(`false` 通常意味着目标不在册 / 被闸拒绝)。 */
   hit: boolean;
@@ -27,6 +26,8 @@ export interface AttackReportWire {
   outOfReach: boolean;
   /** 世界侧显式拒绝的理由;`null` = 未被拒绝。 */
   rejected: string | null;
+  /** 同一已握手玩家对同一目标的普通攻击，原生回执明确扣掉的正 HP。 */
+  ownHpLoss?: number;
 }
 
 /** 一帧攻击回执;`report` 为 `null` = 没走到世界(冷却 / 没目标),合法。 */
@@ -42,8 +43,9 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 /**
  * 校验一帧攻击回执。形状对才收,**一行不对整帧作废**(协议漂移要在 `onDrop` 里被看见,而不是悄悄少说一句话)。
  * `report` 键必须在(服务端恒给对象或 `null`);缺键 ⇒ 视作漂移。
+ * 不传当前玩家时保留旧的拒因解码，不确认本人命中。
  */
-export function parseAttackResultFrame(raw: unknown): AttackResultWire | null {
+export function parseAttackResultFrame(raw: unknown, currentPlayerId?: string): AttackResultWire | null {
   if (!isRecord(raw) || raw.t !== 'attackResult') return null;
   const mobId = raw.mobId;
   if (typeof mobId !== 'string' || mobId === '') return null;
@@ -54,7 +56,19 @@ export function parseAttackResultFrame(raw: unknown): AttackResultWire | null {
   const { hit, outOfReach, rejected } = rep;
   if (typeof hit !== 'boolean' || typeof outOfReach !== 'boolean') return null;
   if (rejected !== null && typeof rejected !== 'string') return null;
-  return { mobId, report: { hit, outOfReach, rejected } };
+  // 缺身份/目标的旧回执可以解释拒因，但不能据此确认本人命中；明确冲突则整帧丢弃。
+  if (currentPlayerId !== undefined && (
+    (rep.playerId !== undefined && rep.playerId !== currentPlayerId)
+    || (rep.mobId !== undefined && rep.mobId !== mobId)
+  )) return null;
+  const hpLoss = rep.hpLoss;
+  const ownHpLoss = currentPlayerId !== undefined && currentPlayerId !== ''
+    && rep.playerId === currentPlayerId && rep.mobId === mobId
+    && raw.useSkill === false && rep.useSkill === false
+    && hit && !outOfReach && rejected === null && rep.dodged === false && rep.outcome === 'OK'
+    && typeof hpLoss === 'number' && Number.isFinite(hpLoss) && hpLoss > 0
+    ? hpLoss : undefined;
+  return { mobId, report: { hit, outOfReach, rejected, ...(ownHpLoss === undefined ? {} : { ownHpLoss }) } };
 }
 
 /** 目标的显示名:Boss(`boss:<id>` 或 `boss_*`)查 Boss 表,小怪实例 id `mob_x#3` 去掉序号查小怪表,认不得 ⇒ 如实写号。 */
@@ -86,6 +100,16 @@ export function describeAttackMiss(r: AttackResultWire): string {
   }
   if (rep.outOfReach) return `够不着「${name}」,再靠近一点`;
   return '';
+}
+
+/** 普攻 HUD 文案只用这次回执；零扣血或缺证据，都不猜命中。 */
+export function describeAttackFeedback(r: AttackResultWire): string {
+  const miss = describeAttackMiss(r);
+  if (miss !== '') return miss;
+  const hpLoss = r.report?.ownHpLoss;
+  if (hpLoss === undefined) return '';
+  const amount = hpLoss < 0.1 ? '不足 0.1' : hpLoss.toFixed(1);
+  return `命中「${targetName(r.mobId)}」 · 扣 ${amount} HP`;
 }
 
 /**

@@ -35,8 +35,8 @@ import { occupantNameAt, placeTapAt } from './ui/place_tap.ts';
 /* ★ WS-FND-257:上一条说的祭坛判定与提示文案(`nearestAltarOffering` / `offeringHintLine`)已并入 `stage/prank_target.ts#decidePrompt`,main.ts 不再直接引用它们。 */
 /* ★ WS-FND-242(G10):触屏「整蛊」—— 手里是整蛊玩具、半径内有别的玩家时,提示卡写「点这里用「玩具」整蛊「某人」」,点它就发带 targetId 的 USE_ITEM(纯函数在 `stage/`,有判据)。 */
 import { decidePrompt, nearestPrankTarget, useItemInputOf, type PromptAction, type PromptDecision } from './stage/prank_target.ts';
-/* ★ WS-FND-235(G10):「没打出去」的人话 —— 点「攻」够不着 / 被拒时,屏幕上读到原因(伤害数字仍只认快照,纯函数在 `net/`,有判据)。 */
-import { describeAttackMiss, describeAttackSent } from './net/attack_feedback.ts';
+/* 攻击反馈只读当前本人的回执；生物与 Boss 的场上血条仍走权威快照。 */
+import { describeAttackFeedback, describeAttackSent } from './net/attack_feedback.ts';
 import { createFirstPickTrail } from './ui/first_pick_trail.ts';
 import { createGameHud } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
@@ -528,11 +528,9 @@ function main(): void {
            漏掉这一行:服务端的钟点永远到不了屏幕,天色仍由本地占位钟走,与服务端夜行怪出没的时段对不上
            (屏幕上是白天、怪却按夜里刷)。`first` 不能丢:boot 靠它在断线重连后的第一帧直接对齐,而不是慢慢追。 */
         onClock: (hour, first) => { handle.setServerClockHour(hour, first); },
-        /* ★ WS-FND-235(G10):攻击回执到了 ⇒ 够不着 / 被拒时把原因写进 `lastHit`(飘字条与诊断面板读它)。
-           只在「有话说」时写:冷却期的 `report:null`、打中了、没说清原因都是空串,不能把上一句「命中 -N HP」冲掉。
-           伤害数字仍只认快照里血量的下降(上面 `命中 … -N HP`),这里只补快照看不到的那一半。 */
+        /* 攻击拒因与本人真扣血都读当前连接的回执，快照只负责场上血条。 */
         onAttackResult: (r) => {
-          const line = describeAttackMiss(r);
+          const line = describeAttackFeedback(r);
           if (line !== '') lastHit = line;
         },
         /* ★ WS-FND-239(G10):服务端给玩家读的一句话到了(Boss 击败结算:名字 / 经验 / 升级 / 战利品样数)⇒ 记下并把序号加一,
@@ -690,7 +688,6 @@ function main(): void {
   /* ★ WS-FND-239:最近一次服务端「给玩家读的话」与它的序号(飘字条用序号判定有没有新话)。 */
   let lastNotice = '';
   let noticeSeq = 0;
-  const lastHp = new Map<string, number>();
   /* ── ★ WS-FND-167:加载指示 + 面板文本镜像(a11y)──
      修前两件事都不可见:
      ```text
@@ -1648,17 +1645,8 @@ function main(): void {
          本行只负责**发出去**;能不能起跳是服务端的裁决,客户端不预判。 */
       session.sendMove({ tick: localTick, x: p.x, y: p.y, z: p.z, seq: cmd.seq, jump: cmd.jump });
     }
-    /* ── HUD:连没连上 / 站在哪 / 附近有没有怪 / 最近一次命中 ──
-       「命中量」不是客户端编的:它来自**权威快照里那只怪的血量下降**
-       (服务端 applyAttack 结算后写进快照)⇒ 这条反馈与战斗是同一个真值来源。 */
+    /* HUD 仍读附近目标的权威血量，但不把血量变化推断为本人命中。 */
     const near = nearestWildlife(p);
-    if (near !== null) {
-      const prev = lastHp.get(near.mobId);
-      if (prev !== undefined && near.hp < prev) {
-        lastHit = `命中 ${near.mobId} -${(prev - near.hp).toFixed(1)} HP`;
-      }
-      lastHp.set(near.mobId, near.hp);
-    }
     /* ── ★ WS-FND-167 缺口 5:加载指示 + 慢档读数 ──
        1 **加载指示**:修前"有没有在加载"完全不可见 —— 只等 HUD 出数,而一旦连不上
          就永远没有数(HUD 的坐标是预测器的本地值,所以"看起来在动"其实说明不了任何事)。

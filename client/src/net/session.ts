@@ -1082,8 +1082,11 @@ export function createSession(opts: SessionOptions): SessionHandle {
    * ★ WS-FND-235:落一帧**攻击回执**。好帧 ⇒ `onAttackResult`(含 `report:null`,由文案层决定说不说话);
    * 坏帧(形状不对)⇒ `onDrop` 留痕,**不抛**、不把连接判死。
    */
-  const applyAttackResultFrame = (raw: unknown): void => {
-    const r = parseAttackResultFrame(raw);
+  const applyAttackResultFrame = (source: WebSocketLike, raw: unknown): void => {
+    if (!isCurrentOpenSocket(source) || state !== 'live') return;
+    const actorId = store.localPlayerId;
+    if (actorId === '') return;
+    const r = parseAttackResultFrame(raw, actorId);
     if (r === null) {
       opts.events.onDrop?.('攻击回执帧解码失败:形状不对(整帧丢弃)');
       return;
@@ -1367,9 +1370,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
                PERMISSION / NOT_IMPLEMENTED / ROOM_CLOSED,以及 WS-FND-134 新增的
                INTERNAL = 服务端执行抛错)—— 客户端据此区分"被拒"与
                "服务器没听见"(见 `ws_server` 的 `onAction`)。
-               ⚠️ 这一支**只**是动作回执,不含攻击:伤害数字仍只认快照里那只怪的血量下降
-                  (见 `main.ts` 的 HUD 注释)—— 一条真值来源。`attackResult` 另有分支(WS-FND-235),
-                  只带快照看不到的那一半:为什么没打出去(够不着 / 被拒)。 */
+               ⚠️ 这一支只处理动作回执。本人普攻是否扣血及拒因由下方 `attackResult` 独立处理。 */
             opts.events.onActionResult?.(w);
           } else if (w.t === 'inventory') {
             opts.events.onInventory?.(w);
@@ -1382,7 +1383,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
           } else if (w.t === 'mainline') {
             applyMainlineFrame(w);
           } else if (w.t === 'attackResult') {
-            applyAttackResultFrame(w);
+            applyAttackResultFrame(sock, w);
           } else if (w.t === 'notice') {
             applyNoticeFrame(w);
           } else if (w.t === 'clock') {
