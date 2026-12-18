@@ -2,7 +2,7 @@ import { ITEM_BY_ID, matchRecipeByTags } from '../../../shared/constants/items.t
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
 import { FluidKind } from '../world/fluid.ts';
-import { buildSugarTideShoalScene, SHOAL_NODES, SHOAL_SHORE_SAMPLE, SHOAL_SITES, SHOAL_WET_CELLS, SHOAL_WET_SAMPLE,
+import { buildSugarTideShoalScene, SHOAL_NODES, SHOAL_SHORE_SAMPLE, SHOAL_SITES, SHOAL_TRAINING_WATER, SHOAL_WET_SAMPLE,
   SUGAR_TIDE_CHAPTER, SUGAR_TIDE_CONTENT, SUGAR_TIDE_MAP, SUGAR_TIDE_REHEARSAL } from '../world/chapters/sugar_tide_shoal_scene.ts';
 import { losBlocked } from '../world/vision.ts';
 import { WorldSim } from './world_sim.ts';
@@ -35,7 +35,6 @@ const KEYS = ['mode', 'backend', 'contentKey', 'mapVersion', 'worldSaveId', 'sav
 const id = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(v);
 const deny = <R extends string>(reason: R) => ({ status: 'denied' as const, reason });
 const FLOUR = 163, TOAST = 602, OVEN = 508, FLOUR_PER_BATCH = 2, TOAST_PER_BATCH = 1;
-const TRAINING_WATER = 260;
 
 /** Sealed local practice, not preserved-delivery. A captive training parcel is
  * attached to the authorized body's measured ground cell while held. There is
@@ -87,7 +86,9 @@ function makeSugarPreview(options: SugarTidePreviewOptions, transfer: TransferIn
     for (let x = 0; x < scene.engineSize; x++) world.setCell(x, y, scene.tiles[y * scene.engineSize + x]!);
   }
   // A known standing water calibration tray, never a running tide/cooling process.
-  for (const [x, y] of SHOAL_WET_CELLS) world.fluid.setCell(x, y, { amount: TRAINING_WATER, base: BaseFluid.SHALLOW_WATER });
+  for (const { at: [x, y], amount, base } of scene.initialWater) {
+    world.fluid.setCell(x, y, { amount, base });
+  }
 
   const members = new Map<SugarTideSeat, Member>();
   const [sx, sy] = SHOAL_NODES[entry];
@@ -148,7 +149,7 @@ function makeSugarPreview(options: SugarTidePreviewOptions, transfer: TransferIn
       if (!near(m, 'gauge')) return deny('out-of-reach');
       const shore = world.grid.fieldsAt(...SHOAL_SHORE_SAMPLE);
       const standingWater = world.fluid.amountAt(...SHOAL_WET_SAMPLE);
-      if (shore.elev !== Elevation.DEEP || shore.base !== BaseFluid.CHOCO || standingWater !== TRAINING_WATER
+      if (shore.elev !== Elevation.DEEP || shore.base !== BaseFluid.CHOCO || standingWater !== SHOAL_TRAINING_WATER
         || world.fluid.kindAt(...SHOAL_WET_SAMPLE) !== FluidKind.WATER) return deny('unverified-shore');
       m.surveyed = true;
       return { status: 'checked-training-gauge' as const, hazard: '封闭深沟·低线积水' as const, standingWater };

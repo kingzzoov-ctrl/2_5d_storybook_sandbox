@@ -37,6 +37,7 @@ export const SHOAL_SITES = Object.freeze({
 });
 export const SHOAL_SHORE_SAMPLE = cell(32, 35);
 export const SHOAL_WET_SAMPLE = cell(54, 30);
+export const SHOAL_TRAINING_WATER = 260;
 export const SHOAL_WET_CELLS = Object.freeze([53, 54, 55].flatMap(x => [29, 30, 31].map(y => cell(x, y))));
 
 const SIDE = 88, HEIGHT = 64;
@@ -85,13 +86,17 @@ export function buildSugarTideShoalScene() {
     if (tiles[i] !== BANK || centers.has(i)) throw new Error('Sugar Tide fixture must stay off the open centerline');
     tiles[i] = Object.freeze({ ...BANK, obj });
   }
-  for (const p of SHOAL_WET_CELLS) {
-    const i = index(...p);
+  const initialWater = SHOAL_WET_CELLS.map(at => {
+    const i = index(...at);
     if (tiles[i] !== BANK) throw new Error('Sugar Tide wet tray must lie on the walkable test lane');
     tiles[i] = WET_TRAY;
-  }
+    return Object.freeze({ at, base: WET_TRAY.base, amount: SHOAL_TRAINING_WATER });
+  });
   for (const p of [n.closedRidge, n.closedSail]) {
     if (tiles[index(...p)] !== WALL) throw new Error('Sugar Tide practice cannot open other scenes');
   }
-  return Object.freeze({ width: SIDE, height: HEIGHT, engineSize: SIDE, tiles: Object.freeze(tiles) });
+  return Object.freeze({
+    width: SIDE, height: HEIGHT, engineSize: SIDE,
+    tiles: Object.freeze(tiles), initialWater: Object.freeze(initialWater),
+  });
 }
