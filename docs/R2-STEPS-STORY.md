@@ -158,6 +158,8 @@
 
 ## R2-QUE-07
 
+> **静审中：主线代理（sol_story），正式快路停在前置**｜核原 C1 事务、现有索引及普通读取。临时投影缺真实唯一写者和即时撤权，不接河狸帧，也不替代最终开闸核对。｜2026-12-18 13:30（UTC+8）｜基线 `0f5e27b`。
+
 **提供当前路线的有界私有读口** · [认领与原范围](R2-TASK-BOARD.md#r2-que-07) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_creek_bay_chapter.ts](../server/src/quests/r2_creek_bay_chapter.ts) · [r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts) · [r2_creek_beaver_shore.ts](../server/src/sim/r2_creek_beaver_shore.ts) · [R2-CREEK-D3-SPILLWAY-WINDOW.md](R2-CREEK-D3-SPILLWAY-WINDOW.md)
