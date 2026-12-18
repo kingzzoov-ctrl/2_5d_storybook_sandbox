@@ -89,6 +89,7 @@ import { NEUTRAL_AFFINITY } from '../alchemy/degrade.ts';
    解码规则。方向仍是单向:`world/archive.ts` 只认识 `Chunk`,不认识 sim。 */
 import { decodeWorldArchive, planRestore, type RestorePlan } from '../world/archive.ts';
 import { CAP, FluidField, FLUID_CELL_BUDGET, FLUID_RATE_HZ, packFluidAmounts, readFluidAmounts, applyFluidAmounts } from '../world/fluid.ts';
+import { packWorldFluid512, readWorldFluid512 } from './world_fluid_512.ts';
 /* ★ WS-FND-98:`safeMass` 是「质量归一 / 非法质量拒绝」的**唯一入口**(见 `physics/world.ts` §0)。 */
 import { PhysicsWorld, safeMass, type StepReport } from '../physics/world.ts';
 import { CarrySystem, CarryReject, JUMP_VZ, type CarryActor, type ChainNode, type ThrowResult } from '../physics/carry.ts';
@@ -581,8 +582,8 @@ export const SIM_SLOW_DT = SLOW_DT;
  * 为什么在这里再写一个数而不是 import:`world_sim` 的库层依赖是一条**注入的参数**
  * (`db`),它只 import 库层的**函数与类型**;再牵一个「存储上限」的常量过来会让
  * 「模拟层知道库的列宽」这件事变成常规。这里要的是**同一个口径**而不是同一个符号:
- * `12 + 4·w·h ≤ 1048576` ⇒ 512×512 世界(1048588 字节)刚好超限 ⇒
- * `saveDirtyChunksToDb` 如实跳过水位并报 `fluidSkipped: 1`(不截断)。
+ * 512×512 的 FLV1 原来超出 12 字节，该尺寸使用 524304 字节的 FLV2。
+ * 其他尺寸仍用 FLV1，超限报 `fluidSkipped: 1`，不截断。
  */
 export const WORLD_SAVE_FLUID_MAX_BYTES = 1048576;
 /**
@@ -7675,6 +7676,30 @@ export class WorldSim {
     return n;
   }
 
+  /** Non-periodic 512² saves share one transaction for replacement, tiles and water. */
+  private saveStandalone512(db: DbLike, roomId: string, nowMs: number, forceAll: boolean, replace: boolean) {
+    let native = false;
+    const deferred: Array<() => void> = [];
+    let readyToCommit = false;
+    try {
+      native = this.assetCheckpointRootForSave(db);
+      const saved = db.transaction(() => {
+        if (replace) forgetRoomWorldSave(db, roomId);
+        const result = this.saveDirtyChunksToDb(db, roomId, nowMs, forceAll, { deferred });
+        readyToCommit = true;
+        return result;
+      });
+      if (native) this.assertOrdinaryAssetRootIdle(db);
+      for (const advance of deferred) advance();
+      return saved;
+    } catch (error) {
+      // A failed archive replacement has already changed the in-memory world;
+      // never let a later autosave publish it over the original as a retry.
+      if (replace || (native && readyToCommit)) this.ordinaryAssetCommitUnknown = true;
+      throw error;
+    }
+  }
+
   /**
    * 把**脏块**、它们的屋顶层、以及世界状态(身份 + 水位)写进库。
    *
@@ -7742,10 +7767,18 @@ export class WorldSim {
       );
     }
 
+    // 普通长短轨已有外层事务。单独保存大图时也让地形、水位与格式登记共同提交。
+    if (this.sizeCells === 512 && inTxn === undefined) {
+      return this.saveStandalone512(db, roomId, nowMs, forceAll, false);
+    }
+
     /* 世代判据:库里那一代的 seed 与本世界不同 ⇒ 整代作废。 */
     const prev = loadWorldState(db, roomId);
     let generationWiped = 0;
     let writeAll = forceAll;
+    if (prev && (prev.size_cells === 512 || this.sizeCells === 512) && prev.size_cells !== this.sizeCells) {
+      throw new Error('512 世界与当前房间的尺寸不一致，拒绝覆盖原存档');
+    }
     if (prev !== undefined && prev.seed !== this.worldSeed) {
       const wiped = forgetRoomWorldSave(db, roomId);
       generationWiped = wiped.chunks + wiped.roofs + wiped.state;
@@ -7790,12 +7823,22 @@ export class WorldSim {
     const sig = this.fluid.levelsSignature();
     const fluidChanged = sig !== this.fluidSavedSignature;
     let worldStateRow = 0;
-    let worldStateBytes = 0;
     let fluidBytes = 0;
     let fluidSkipped = 0;
     if (prev === undefined || items.length > 0 || fluidChanged || generationWiped > 0) {
       let fluid: Uint8Array | undefined;
-      if (fluidChanged) {
+      if (this.sizeCells === 512) {
+        // 每次需要更新整行时均从当前场编码。冷读后只改地形也不能写成 NULL。
+        // 脏标签名不提供水位证明。墙内存水不能经原生恢复，拒绝写出这类档。
+        for (let i = 0; i < this.fluid.amount.length; i++) {
+          if (this.fluid.amount[i] > 0 && (this.fluid.solid[i] !== 0 ||
+              this.grid.isSolidAt(i % 512, Math.floor(i / 512)))) {
+            throw new Error('512 世界水位与实墙冲突，拒绝写出不可恢复的水表');
+          }
+        }
+        fluid = packWorldFluid512(this.fluid, CAP);
+        fluidBytes = fluid.byteLength;
+      } else if (fluidChanged) {
         const packed = packFluidAmounts(this.fluid);
         if (packed.byteLength <= WORLD_SAVE_FLUID_MAX_BYTES) {
           fluid = packed;
@@ -7820,7 +7863,6 @@ export class WorldSim {
         nowMs,
       });
       worldStateRow = 1;
-      worldStateBytes = 12 + 4 * this.fluid.width * this.fluid.height;
     }
     if (fluidChanged && fluidSkipped === 0) {
       /* ★ WS-FND-450:与上面的 `markSaved` 同一纪律 —— 给了 `inTxn` 就等外层事务提交之后再推水位签名,
@@ -7918,6 +7960,9 @@ export class WorldSim {
       };
     }
 
+    // v5 的 512 档只可能有 NULL 水表。非空页必须在重建前通过完整校验。
+    const largeWater = state?.size_cells === 512 && state.fluid_blob !== null
+      ? readWorldFluid512(state.fluid_blob, CAP) : null;
     const seed = state !== undefined ? state.seed : this.worldSeed;
     const seedAdopted = seed !== this.worldSeed;
     this.rebuildWorld(seed);
@@ -7975,13 +8020,16 @@ export class WorldSim {
     let fluidSkippedSolid = 0;
     let fluidUnreadable = 0;
     if (state !== undefined && state.fluid_blob !== null) {
-      const amounts = readFluidAmounts(state.fluid_blob);
+      const amounts = largeWater ?? readFluidAmounts(state.fluid_blob);
       if (amounts === null || amounts.width !== this.fluid.width || amounts.height !== this.fluid.height) {
         /* 尺寸不符 / magic 不对 ⇒ **整份**水位不可用(半份水位场更坏)。
            注意 `rebuildWorld` 已把流体场换成空场 ⇒ 这里**不留下半场水**。 */
         fluidUnreadable = 1;
       } else {
         const r = applyFluidAmounts(this.fluid, amounts);
+        if (largeWater && (chunksMissing || r.skippedSolid || r.outOfBounds)) {
+          throw new Error('512 世界的地形或水位恢复不完整，拒绝继续装配');
+        }
         fluidCells = r.applied;
         fluidSkippedSolid = r.skippedSolid;
       }
@@ -8083,14 +8131,23 @@ export class WorldSim {
         resaved: false,
       };
     }
+    const replace512 = this.roomId !== '' && this.sizeCells === 512;
+    const saveAt = Number.isFinite(opts.nowMs) ? Math.trunc(opts.nowMs as number) : Date.now();
+    if (replace512) {
+      this.assetCheckpointRootForSave(db);
+      if (migrateWorldPersistence(db, saveAt).drift) throw new Error('归档回滚前发现世界存档迁移漂移');
+    }
     const r = this.applyRestore(plan);
     if (!r.ok) return { ...r, resaved: false };
     /* 存档跟上回滚后的世界(见 docblock 第 1/2 步)。 */
     let resaved = false;
     if (this.roomId !== '') {
-      forgetRoomWorldSave(db, this.roomId);
       this.fluidSavedSignature = -1;
-      this.saveDirtyChunksToDb(db, this.roomId, Number.isFinite(opts.nowMs) ? Math.trunc(opts.nowMs as number) : Date.now(), true);
+      if (replace512) this.saveStandalone512(db, this.roomId, saveAt, true, true);
+      else {
+        forgetRoomWorldSave(db, this.roomId);
+        this.saveDirtyChunksToDb(db, this.roomId, saveAt, true);
+      }
       resaved = true;
     }
     return { ok: true, applied: r.applied, resaved };

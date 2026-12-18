@@ -160,6 +160,18 @@ export const LIVING_WORLD_MIGRATION_VERSION = 7;
  */
 export const QUEST_COUNTERS_MIGRATION_VERSION = 8;
 
+// Format-only migration. Keep the v5 DDL/checksum unchanged. Pre-v9 hosts
+// already refuse unknown versions before running their bootstrap DDL.
+const WORLD_FLUID_512_VERSION = 9;
+const WORLD_FLUID_512_NAME = 'world_fluid_512_flv2';
+const WORLD_FLUID_512_CHECKSUM = checksumOf('FLV2/512x512/u16le/row-major/crc32le');
+
+function checkFluidVersion(row: Row): void {
+  if (row.name !== WORLD_FLUID_512_NAME || row.checksum !== WORLD_FLUID_512_CHECKSUM) {
+    throw new Error('世界水位格式 v9 登记与程序不一致，拒绝继续');
+  }
+}
+
 /**
  * 本程序认识的 `schema_migrations.version` 全集。
  *
@@ -191,6 +203,7 @@ export function knownMigrationVersions(): number[] {
     /* ★ WS-FND-697:动态任务持久计数表。与上几条同一理由:老库(v1..v7 任意组合)照样过护栏,
        这一段只在懒居民库**第一次写任务时**就地补表并登记 v8(见 `quest_counters.ts`)。 */
     QUEST_COUNTERS_MIGRATION_VERSION,
+    WORLD_FLUID_512_VERSION,
   ];
 }
 
@@ -247,12 +260,17 @@ export function assertMigrationVersionSupported(versions: readonly unknown[]): v
  * 其余错误照旧冒泡(否则一次磁盘/权限故障会被伪装成「新库」)。
  */
 export function readMigrationRows(db: DbLike): MigrationRow[] {
+  let rows: Row[];
   try {
-    return db.select('schema_migrations') as unknown as MigrationRow[];
+    rows = db.select('schema_migrations');
   } catch (e) {
     if (/no such table/i.test((e as Error)?.message ?? '')) return [];
     throw e;
   }
+  for (const row of rows) {
+    if (Number(row.version) === WORLD_FLUID_512_VERSION) checkFluidVersion(row);
+  }
+  return rows as unknown as MigrationRow[];
 }
 
 /**
@@ -2961,7 +2979,7 @@ export function loadPlayerSnapshots(db: DbLike, ids: readonly string[]): PlayerS
  *
  * ## 三件刻意不做的事
  *
- * 1 **不在这里解水位字节**:`fluid_blob` 的格式(`FLV1`)定义在 `world/fluid.ts`,
+ * 1 **不在这里解水位字节**:FLV1 定义在 `world/fluid.ts`，512² 的 FLV2 见 `sim/world_fluid_512.ts`。
  *    本节只当它是一坨带上限的字节(本模块的跨层 import 仍然只有
  *    `world/archive.ts` 那一条,理由见文件头第 1 条)。
  * 2 **不做增量 diff**:脏页的粒度是**整块 1KB**(判据在 `world/chunk.ts` 的
@@ -3165,7 +3183,7 @@ export interface WorldStateRecord {
   size_cells: number;
   biome: string;
   frame: number;
-  /** `FLV1` 字节(格式定义在 `world/fluid.ts`);`null` = 这份存档没存水位。 */
+  /** 普通小档 FLV1，512² 世界 FLV2。null 表示这份存档没有水位。 */
   fluid_blob: Uint8Array | null;
   updated_at: number;
 }
@@ -3217,11 +3235,30 @@ export function saveWorldState(
     fluid_blob: fluid,
     updated_at: input.nowMs,
   };
-  if (db.get(WORLD_STATE_TABLE, key)) {
-    db.update(WORLD_STATE_TABLE, key, row);
+  if (sizeCells !== 512) {
+    if (db.get(WORLD_STATE_TABLE, key)) db.update(WORLD_STATE_TABLE, key, row);
+    else db.insert(WORLD_STATE_TABLE, row);
     return;
   }
-  db.insert(WORLD_STATE_TABLE, row);
+  if (fluid === null || fluid.byteLength !== 524304) throw new Error('512 世界需要完整的 FLV2 水位表');
+  // A v5 FLV1 page of this size could never fit in the column. Install the
+  // compatibility marker in the same transaction as the first compact page.
+  db.transaction(() => {
+    const versionKey = { version: WORLD_FLUID_512_VERSION };
+    let marker = db.get('schema_migrations', versionKey);
+    if (!marker) {
+      db.insert('schema_migrations', {
+        ...versionKey, name: WORLD_FLUID_512_NAME,
+        checksum: WORLD_FLUID_512_CHECKSUM, applied_at: input.nowMs,
+      });
+      marker = db.get('schema_migrations', versionKey);
+      if (!marker) throw new Error('世界水位格式 v9 未登记');
+    }
+    checkFluidVersion(marker);
+    if (db.get(WORLD_STATE_TABLE, key)) {
+      if (db.update(WORLD_STATE_TABLE, key, row) !== 1) throw new Error('世界状态更新未命中本房间');
+    } else db.insert(WORLD_STATE_TABLE, row);
+  });
 }
 
 /**
@@ -3241,6 +3278,11 @@ export function loadWorldState(db: DbLike, roomId: string): WorldStateRecord | u
   }
   if (!row) return undefined;
   const blob = row.fluid_blob;
+  if (Number(row.size_cells) === 512 && blob !== null) {
+    const marker = db.get('schema_migrations', { version: WORLD_FLUID_512_VERSION });
+    if (!marker || !(blob instanceof Uint8Array) || !blob.length) throw new Error('512 水位缺少 v9 登记或有效字节');
+    checkFluidVersion(marker);
+  }
   return {
     room_id: String(row.room_id),
     seed: Number(row.seed) || 0,
