@@ -53,6 +53,8 @@
 
 ## R2-INT-03
 
+> **普通网页重连子项：战斗代理交件，世界地形代理静审**｜实际新连接只重置一次移动确认；等到已欢迎才接受本线 ACK，仍须本人的当前完整快照才提供权威脚位。没有改变移动授权或跨房接管。
+
 **收回断线席位并保证首次发放唯一** · [认领与原范围](R2-TASK-BOARD.md#r2-int-03) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts) · [r2_dawn_opening_room.ts](../server/src/net/r2_dawn_opening_room.ts) · [schema_starting_inventory.sql](../server/src/db/schema_starting_inventory.sql) · [repo.ts](../server/src/db/repo.ts)
