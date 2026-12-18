@@ -30,7 +30,13 @@ type Batch = {
   flour: number; toast: number;
   wet: boolean; checkpoint: Checkpoint | null;
 };
-type Member = { readonly actor: string; surveyed: boolean; batch: Batch | null; receipt: SugarTideReceipt | null };
+type Member = {
+  readonly actor: string;
+  surveyed: boolean;
+  batch: Batch | null;
+  parkedToast: Batch | null;
+  receipt: SugarTideReceipt | null;
+};
 const KEYS = ['mode', 'backend', 'contentKey', 'mapVersion', 'worldSaveId', 'saveEpoch', 'entry', 'authorizedActors'];
 const id = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(v);
 const deny = <R extends string>(reason: R) => ({ status: 'denied' as const, reason });
@@ -42,6 +48,8 @@ const FLOUR = 163, TOAST = 602, OVEN = 508, FLOUR_PER_BATCH = 2, TOAST_PER_BATCH
  */
 interface TransferInput {
   claimPair(actor: string): boolean;
+  parkDryToast(actor: string, hold: SugarTideBatch): boolean;
+  reclaimDryToast(actor: string, hold: SugarTideBatch): boolean;
   close(actor: string, outcome: 'return-dry' | 'discard-flour' | 'discard-toast' | 'received'): void;
 }
 export function createSugarTideShoalPreview(options: SugarTidePreviewOptions) {
@@ -95,7 +103,7 @@ function makeSugarPreview(options: SugarTidePreviewOptions, transfer: TransferIn
   const seats = Object.freeze(Array.from(options.authorizedActors, (actor, i) => {
     const seat: SugarTideSeat = Object.freeze({ [seatTag]: true as const });
     world.addPlayer(actor, sx + 0.5 + (i % 2) * 0.25, sy + 0.5 + Math.floor(i / 2) * 0.25);
-    members.set(seat, { actor, surveyed: false, batch: null, receipt: null });
+    members.set(seat, { actor, surveyed: false, batch: null, parkedToast: null, receipt: null });
     return Object.freeze({ actor, seat });
   }));
   function dry(x: number, y: number) {
@@ -159,6 +167,13 @@ function makeSugarPreview(options: SugarTidePreviewOptions, transfer: TransferIn
       if (!m) return deny('foreign-seat');
       if (!m.surveyed || m.receipt) return deny('wrong-stage');
       if (!near(m, 'dispatch')) return deny('out-of-reach');
+      // A parked toast is the same batch and seal, not another claim on the flour.
+      const parked = m.parkedToast;
+      if (parked !== null) {
+        if (m.batch !== null || !transfer?.reclaimDryToast(m.actor, parked.hold)) return deny('custody-unavailable');
+        m.parkedToast = null;
+        m.batch = parked;
+      }
       if (!m.batch && transfer && !transfer.claimPair(m.actor)) return deny('awaiting-complete-pair');
       m.batch ??= { hold: Object.freeze({ [batchTag]: true as const }), stage: 'sealed-flour',
         flour: FLOUR_PER_BATCH, toast: 0, wet: false, checkpoint: null };
@@ -170,6 +185,13 @@ function makeSugarPreview(options: SugarTidePreviewOptions, transfer: TransferIn
       const b = owned(m, hold);
       if (!b || m.receipt) return deny('stale-batch');
       if (!near(m, 'dispatch')) return deny('out-of-reach');
+      if (transfer && b.stage === 'sealed-toast' && !b.wet && b.flour === 0 && b.toast === TOAST_PER_BATCH) {
+        if (m.parkedToast !== null || !transfer.parkDryToast(m.actor, b.hold)) return deny('custody-unavailable');
+        // Off the body: this hold can't cook, receive a seal or get wet while parked.
+        m.batch = null;
+        m.parkedToast = b;
+        return { status: 'parked-dry-toast' as const };
+      }
       if (transfer) {
         transfer.close(m.actor, b.toast > 0 ? 'discard-toast' : b.wet ? 'discard-flour' : 'return-dry');
       }
