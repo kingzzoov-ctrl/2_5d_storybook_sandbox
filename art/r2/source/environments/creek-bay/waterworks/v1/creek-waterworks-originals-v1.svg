@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 512 512">
+  <title>双叉溪湾 · 松木绞闸与浮标水尺</title>
+  <defs>
+    <!-- Fixed footings are shared between states. Local coordinates do not move with the blade. -->
+    <g id="pier">
+      <path d="M34 183L42 158L49 155L49 81L77 78L75 163L82 174L79 203L43 207L29 198Z" fill="#714c40"/>
+      <path d="M49 89L68 87L66 166L48 173Z" fill="#b4774a" stroke="none"/>
+      <path d="M51 106L55 112L51 148M58 133L62 104L63 129" fill="#e0a367" stroke="none"/>
+      <path d="M44 100L76 98L76 110L45 112ZM43 143L75 141L75 154L44 156Z" fill="#50646b" stroke-width="3"/>
+      <path d="M48 103L61 102M48 146L57 146" fill="none" stroke="#9fbbb4" stroke-width="3"/>
+      <path d="M30 198L37 173L48 163L73 162L83 174L79 204L43 208Z" fill="#636770"/>
+      <path d="M36 192L40 174L69 171L63 193L43 202Z" fill="#97988c" stroke="none"/>
+      <path d="M39 174L51 165L71 165L65 173Z" fill="#cec29d" stroke="none"/>
+      <path d="M34 187L79 183" fill="none" stroke-width="3"/>
+      <path d="M49 179L57 178M41 192L49 191" fill="none" stroke="#cec29d" stroke-width="3"/>
+    </g>
+    <g id="grass">
+      <path d="M38 193Q20 194 18 178L31 184Q23 173 27 162Q38 167 38 185L46 177Z" fill="#69834f" stroke-width="3"/>
+      <path d="M30 169L35 179L31 176M24 183L32 188L28 188" fill="#bed574" stroke="none"/>
+    </g>
+    <g id="blade">
+      <path d="M72 111L79 91L172 89L182 109L182 184L176 190L78 192L72 187Z" fill="#885441"/>
+      <path d="M77 107L85 97L168 95L175 104L174 118L77 120ZM77 124L176 122L174 148L77 149ZM77 153L175 152L175 173L77 174Z" fill="#bb7746" stroke-width="3"/>
+      <path d="M81 105L89 99L166 97L171 102L128 101L118 105ZM80 126L170 124L169 130L129 128L112 132L80 132ZM80 155L170 154L166 158L118 159L108 162L80 161Z" fill="#e7a461" stroke="none"/>
+      <path d="M83 139L108 136L101 140M131 145L165 140L162 144M86 169L139 164L127 168" fill="#91553b" stroke="none"/>
+      <path d="M74 174L180 172L180 188L75 190Z" fill="#4c6268" stroke-width="3"/>
+      <path d="M74 175L178 173" fill="none" stroke="#8badab" stroke-width="3"/>
+      <path d="M91 105L91 181M163 104L163 180" fill="none" stroke-width="14"/>
+      <path d="M91 104L91 179M163 104L163 178" fill="none" stroke="#627e7e" stroke-width="8"/>
+      <path d="M91 179H92M163 178H164" fill="none" stroke="#e3bf7d" stroke-width="6"/>
+    </g>
+    <g id="winch">
+      <use xlink:href="#pier"/>
+      <use xlink:href="#pier" transform="translate(256 0) scale(-1 1)"/>
+      <path d="M29 80L43 61L206 56L228 70L222 96L41 101Z" fill="#865042"/>
+      <path d="M30 80L44 61L207 56L228 70L210 76Z" fill="#edb56d" stroke-width="3"/>
+      <path d="M36 82L210 77L207 89L40 95Z" fill="#b47749" stroke="none"/>
+      <path d="M40 75L60 64L160 62L150 66L64 69ZM177 61L202 59L215 67Z" fill="#ffdb92" stroke="none"/>
+      <path d="M48 78L61 61L75 60L65 78L67 100L50 100ZM182 74L178 57L192 57L201 73L198 96L182 96Z" fill="#51656b" stroke-width="3"/>
+      <path d="M52 76L62 63L69 63L62 76ZM185 71L182 59L189 59L195 71Z" fill="#8fadab" stroke="none"/>
+      <path d="M57 87H58M190 84H191" fill="none" stroke="#edc87b" stroke-width="6"/>
+      <path d="M109 93L107 50L117 40L145 41L153 54L147 96L139 107L118 108Z" fill="#5e4741"/>
+      <path d="M116 86L138 84L139 107L128 116L116 110Z" fill="#c38a4b" stroke-width="3"/>
+      <path d="M124 94L128 107L132 94Z" fill="#ffeeae" stroke="none"/>
+    </g>
+    <g id="wheel">
+      <path d="M92 56H164M128 20V92M104 32L152 80M104 80L152 32" fill="none" stroke-width="11"/>
+      <path d="M92 56H164M128 20V92M104 32L152 80M104 80L152 32" fill="none" stroke="#d4954b" stroke-width="5"/>
+      <circle cx="128" cy="56" r="28" fill="none" stroke-width="15"/>
+      <circle cx="128" cy="56" r="28" fill="none" stroke="#a56140" stroke-width="8"/>
+      <path d="M101 61A28 28 0 0 1 154 46" fill="none" stroke="#f2b85f" stroke-width="6"/>
+      <path d="M105 43L112 35M120 29L128 28" fill="none" stroke="#ffebac" stroke-width="3"/>
+      <path d="M117 53L125 45L136 48L140 59L131 68L120 65Z" fill="#cc8b4d" stroke-width="3"/>
+      <path d="M121 54L126 48L135 51L128 56Z" fill="#ffe4a1" stroke="none"/>
+      <path d="M150 27L160 29L163 38L155 44L146 39Z" fill="#df7647" stroke-width="3"/>
+    </g>
+    <g id="flow">
+      <path d="M71 108L184 106L188 169Q189 189 202 198L182 211L78 212L55 203Q72 193 72 177Z" fill="#45768a"/>
+      <path d="M81 131L176 132L179 166Q171 186 193 196L166 207L105 204L71 207Q87 182 81 162Z" fill="#57b7bd" stroke="none"/>
+      <path d="M95 147L120 154L118 173L103 187L106 165ZM144 139L161 148L158 180L175 196L142 188L137 168Z" fill="#81dbcd" stroke="none"/>
+      <path d="M80 157Q91 145 103 155T128 154T154 152L174 154M106 166L103 179M157 168L160 178" fill="none" stroke="#cdf7de" stroke-width="5"/>
+      <path d="M65 197Q80 180 98 192Q111 176 126 191Q138 178 152 192Q163 185 179 197L161 202L98 203Z" fill="#bceedd" stroke="#396078" stroke-width="3"/>
+      <path d="M47 209L87 205L112 210L157 205L214 209L198 219L164 216L129 224L74 219Z" fill="#69c4c3" stroke-width="3"/>
+      <path d="M66 211L85 210M97 216L127 218L139 215M162 211L188 212M91 195L96 196M120 198L131 197" fill="none" stroke="#efffe4" stroke-width="4"/>
+    </g>
+    <g id="gauge">
+      <path d="M78 204L85 184L96 177L154 176L175 192L177 205L156 212L93 212Z" fill="#676672"/>
+      <path d="M86 195L98 180L151 179L166 190L128 199Z" fill="#b9ac8c" stroke="none"/>
+      <path d="M92 185L93 53L108 40L146 50L144 185L131 192Z" fill="#875341"/>
+      <path d="M96 69L129 67L130 187L95 182Z" fill="#b67749" stroke="none"/>
+      <path d="M100 71L124 70L124 174L100 173Z" fill="#fff1c4" stroke-width="3"/>
+      <path d="M102 91H122V107H102Z" fill="#5f9ca6" stroke="none"/>
+      <path d="M102 151H122V170H102Z" fill="#e6ab46" stroke="none"/>
+      <path d="M102 84H118M102 99H110M102 114H118M102 129H110M102 144H118M102 159H110" fill="none" stroke-width="5"/>
+      <path d="M144 74L165 72L165 182L143 183M164 80L164 174" fill="none" stroke-width="12"/>
+      <path d="M145 74L165 72L165 182L145 183" fill="none" stroke="#91aba7" stroke-width="5"/>
+      <path d="M82 66L85 49L116 29L155 44L160 58L148 65L98 71Z" fill="#814f3f"/>
+      <path d="M86 53L116 33L146 47L114 45L86 62Z" fill="#e1a363" stroke="none"/>
+      <path d="M103 48L114 31L126 28L139 47L137 66L104 70Z" fill="#58747b" stroke-width="3"/>
+      <path d="M120 37Q142 58 121 63Q104 59 120 37Z" fill="#a3e0d5" stroke-width="3"/>
+      <path d="M118 47L116 52" stroke="#fff8cb" fill="none" stroke-width="3"/>
+    </g>
+    <g id="float">
+      <path d="M127 0L148 -13L157 -12L161 -22L172 -20L175 -12L183 -3L178 11L149 14Z" fill="#ae5838"/>
+      <path d="M132 0L151 -10L173 -9L180 -3L151 4Z" fill="#ffc25a" stroke="none"/>
+      <path d="M145 -5L151 -9L167 -8" stroke="#fff4ba" fill="none" stroke-width="3"/>
+      <path d="M157 -11L163 12" stroke-width="4" fill="none"/>
+    </g>
+  </defs>
+  <g stroke="#3e323b" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <g id="gate-seated">
+      <path d="M45 199L61 176L192 174L216 199L193 209L76 212Z" fill="#625455"/>
+      <path d="M77 199L106 196L121 201L154 195L180 200L166 206L87 207Z" fill="#b39b76" stroke="none"/>
+      <use xlink:href="#blade"/>
+      <use xlink:href="#winch"/>
+      <use xlink:href="#wheel"/>
+      <use xlink:href="#grass"/>
+    </g>
+    <g id="gate-flowing" transform="translate(256 0)">
+      <use xlink:href="#flow"/>
+      <use xlink:href="#blade" transform="translate(0 -63)"/>
+      <use xlink:href="#winch"/>
+      <use xlink:href="#wheel" transform="rotate(90 128 56)"/>
+      <use xlink:href="#grass"/>
+    </g>
+    <g id="meter-dry" transform="translate(0 256)">
+      <use xlink:href="#gauge"/>
+      <use xlink:href="#float" transform="translate(0 162)"/>
+      <path d="M46 208L59 193L81 187L98 201L93 214L59 215Z" fill="#776f6b"/>
+      <path d="M53 207L63 195L80 190L91 200L71 201Z" fill="#c3b291" stroke="none"/>
+      <use xlink:href="#grass" transform="translate(29 10)"/>
+      <path d="M175 208L186 198L198 202L203 211L184 214Z" fill="#aea183" stroke-width="3"/>
+    </g>
+    <g id="meter-supplied" transform="translate(256 256)">
+      <path d="M30 183L45 161L81 154L114 159L180 156L216 168L225 189L207 207L108 218L57 211Z" fill="#437988"/>
+      <use xlink:href="#gauge"/>
+      <path d="M30 182L53 172L86 172L98 162L139 159L177 169L206 177L226 188L207 208L165 215L115 222L66 214L37 202Z" fill="#58b9bd"/>
+      <path d="M37 183L72 176L95 166L132 162L171 170L206 180L187 180L154 175L126 192L103 192L93 184L58 192Z" fill="#a7ebd6" stroke="none"/>
+      <path d="M72 184L100 189L143 187L174 179L141 200L95 201Z" fill="#407c8e" stroke="none"/>
+      <path d="M45 190L64 186M88 184L106 188L137 186M176 176L194 179M154 206L184 200L200 192M79 207L108 211" stroke="#e4ffdd" fill="none" stroke-width="4"/>
+      <path d="M154 116V159L168 164L173 116" fill="#536770" stroke-width="3"/>
+      <path d="M159 116V142" stroke="#99c4bc" stroke-width="4"/>
+      <use xlink:href="#float" transform="translate(0 100)"/>
+    </g>
+  </g>
+</svg>
