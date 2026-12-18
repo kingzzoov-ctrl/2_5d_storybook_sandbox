@@ -11,6 +11,8 @@ R2 专用存档的 [D2 签后原件补偿](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)
 
 **低地旧访回房与新访到达**　[受信桥](../server/src/net/r2_dawn_creek_formal_host.ts)从当前存档读取已登记访次，`matchesArrival` 只校验身份、地区与访次，不建新行。[装配层](../server/src/net/r2_lowlands_runtime.ts)把当前访次的格心和校验函数作为独立的 `TrustedVisitLanding` 传给 [RoomRuntime.join](../server/src/net/room.ts)。只有显式装配的服务端新席可用。网络凭证加入、普通出生与同房原席续接不从请求读取此参数。旧快照可以提供等级、生命与武器，首次入场身体和快照的位置必须取本访真脚。对照[步骤与失败处理](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)。
 
+**低地首次发放**　[首访实包](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#首访领取与本人背包)由低地装配先验本人入房，直接在自有根事务里调用带可信落脚的原生 `join`。新玩家领取、原生背包及首份快照一起提交，已读到规范账则跳过发放。无独立首发接口。单独晨曦的 `admit` 保留外层空闲检查。
+
 **双房交接接口**　显式低地装配为两房传入同连接的[专属写入适配器](../server/src/net/r2_lowlands_writer.ts)。服务端的 `characterWrites.begin / transfer / verify` 只能在访次事务内部调用，失败抛错回滚。`RoomRuntime.checkpointVisit` 返回绑定本席的摘席函数，只有外层提交已确认才可调用。`TrustedVisitLanding.profileRoom` 来自写者记录，未提供时保持旧路径。详见[事务顺序、拒绝与留证](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#双房角色交接)。未新增网络字段。
 
 **过门重查**　[双房过门](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#过门与目标入席)在 `characterWrites.verify` 内原生入席并核目标首存，根事务结束复核后才切换对外身体。提交未知时原号调用 `reconcileCrossing(session, request)`。只有查实原访仍在且无下一访和原请求记录才可用目标的 `prepareVisitRemoval` 撤销预留。无重启接管或新增报文。
