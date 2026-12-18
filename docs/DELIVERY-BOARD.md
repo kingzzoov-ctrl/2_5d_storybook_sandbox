@@ -14,6 +14,12 @@
 - 低地正式接入仍关：[本人原门返镇 #163](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/163) 改核原访；[见证回读 #167](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/167) 不需要重新走到水尺；[目标脚格 #168](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/168) 真占用时先拒，不是占位票或已落身。
 - 本轮仅源码静审。没有运行测试、真机验收或部署。
 
+### 当日后续｜约 12:50–13:20（UTC+8）
+
+- 普通手机、任务：[#172](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/172) 旧提示不误触果冻王祭品；[#173](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/173) 悬赏和固定差事分开显示；[#174](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/174) 快捷栏的真物品可翻页；[#175](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/175) 缺图或没有已知暖松路线时不猜方向；[#180](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/180) 只认本人实际采收入包；[#183](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/183) 交差失败说明保留在对应差事卡。
+- 普通连接与真实数据：[#176](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/176) 新入席记录本人一次读档来源；[#177](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/177) 新连接先清旧 Boss 目标；[#178](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/178)、[#179](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/179) 启动失败收尾；[#181](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/181) 已欢迎连接的合法移动确认不等于已有本人位置；[#184](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/184) 同房原席快照真写才复归；[#185](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/185) SQL 更新零行计跳过。仍未打通独占写者、目标落身或正式账号授权。
+- 常规世界行为：[#182](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/182) 居民采集原目标确失效才接本人的新预约；[#186](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/186) 仅温室需读洒水覆盖，露天不做此全图扫描；[#187](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/187) 原社交目标真走远才换合法近邻。均为静态复核，没有真机或发布验证。
+
 ## 制作流水｜2026-12-17（UTC+8）
 
 | 线 | 现在的位置 | 下一步 |
