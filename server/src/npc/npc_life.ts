@@ -25,7 +25,10 @@
  */
 
 import { createHash } from 'node:crypto';
-import { BREED_TRAIT_POOL, GAME_DAY_MS, readBreedState, withBreedState } from './npc_breed.ts';
+import {
+  BREED_TRAIT_POOL, GAME_DAY_MS, forwardSeatPerson, isBoundOrdinaryFileNpcRoom, readBreedState,
+  readForwardResidentBirth, withBreedState, withForwardSeatOrigin,
+} from './npc_breed.ts';
 import type { BreedGenes } from './npc_breed.ts';
 import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
 
@@ -146,14 +149,40 @@ export function heirPoolSize(store: LivingWorldStore, roomId: string): number {
 const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * 继任候选,按优先级排好:先亲子(`parents` 含该席位 id)的成年孩子,再任一成年孩子;
- * 同一档内出生早的先、npcId 字典序破平。CHILD 不够格(孩童不接位),没有出生记录的行不是孩子。
+ * 继任候选,先当前亲子，再任一成年孩子。只有完整前向证才替换旧席位判据，
+ * 已证不是当前亲生的人仍可作为后备。同档按出生、npcId 破平。
+ * 普通文件档在同一写锁下先剔除冷活 ID 冲突；它既不是未知关系，也不是空池。
  */
-function heirCandidates(store: LivingWorldStore, seat: NpcRow): NpcRow[] {
-  const kids = store.listNpcs(seat.roomId, 'ADULT').filter((r) => readBreedState(r.state).bornAtMs !== undefined);
-  const tier = (r: NpcRow): number => (r.parents.includes(seat.npcId) ? 0 : 1);
+function heirCandidates(
+  store: LivingWorldStore, seat: NpcRow, forward = false,
+): { rows: NpcRow[]; hasColdConflict: boolean } {
+  let hasColdConflict = false;
+  const kids = store.listNpcs(seat.roomId, 'ADULT').filter((r) => {
+    if (readBreedState(r.state).bornAtMs === undefined) return false;
+    if (!forward) return true;
+    if (r.roomId !== seat.roomId || r.stage !== 'ADULT') return false;
+    /* 归档按全库原 ID 拒重；只读存在性，不把另一房或旧冷档解释为亲缘。 */
+    if (store.getGenealogy(r.npcId) === null) return true;
+    hasColdConflict = true;
+    return false;
+  });
+  const current = forward ? forwardSeatPerson(store, seat) : undefined;
+  const tier = (r: NpcRow): number => {
+    const birth = current !== undefined ? readForwardResidentBirth(r) : undefined;
+    if (current !== undefined && birth !== undefined && birth.roomId === seat.roomId) {
+      if (birth.parents.some((p) => p.personId === current.personId)) return 0;
+      const predecessor = current.predecessorPersonId;
+      if (predecessor !== undefined && birth.parents.some((p) => p.seatId === seat.npcId && p.personId === predecessor)) return 1;
+    }
+    return r.parents.includes(seat.npcId) ? 0 : 1;
+  };
   const born = (r: NpcRow): number => readBreedState(r.state).bornAtMs ?? 0;
-  return kids.sort((a, b) => (tier(a) - tier(b)) || (born(a) - born(b)) || byString(a.npcId, b.npcId));
+  if (current === undefined) {
+    return { rows: kids.sort((a, b) => (tier(a) - tier(b)) || (born(a) - born(b)) || byString(a.npcId, b.npcId)), hasColdConflict };
+  }
+  const ranked = kids.map((row) => ({ row, tier: tier(row), born: born(row) }));
+  ranked.sort((a, b) => (a.tier - b.tier) || (a.born - b.born) || byString(a.row.npcId, b.row.npcId));
+  return { rows: ranked.map(({ row }) => row), hasColdConflict };
 }
 
 /** 学徒:由 (房间, 席位, 新代数) 哈希出 1~2 个性格词条与一组基因,没有双亲。 */
@@ -194,13 +223,17 @@ export function backfillLives(store: LivingWorldStore, roomId: string, nowMs: nu
  * 只换 `level`(前任 × 0.7 与孩子等级取大)、`xp`(归零)、`traits`、`parents`(继任者的双亲去掉本席位 id)、
  * `state.life`,并且**只从孩子身上取 `genes` 写进 `state.breed`**。绝不拷 `bornAtMs`、`bed`、`lastBredAtMs`:
  * `listBredChildren` 以「同时有 `bornAtMs` 与 `bed`」认孩子,席位行一旦带上就会被塞进孩子名册、被 `retireDue` 当孩子退隐。
+ * 完整的前向本人出生证只进新 `life` 的私有字段，不改这套阶段与床位口径。
  */
 function handOver(
-  store: LivingWorldStore, seat: NpcRow, life: LifeState, heir: NpcRow | null, nowMs: number,
+  store: LivingWorldStore, seat: NpcRow, life: LifeState, heir: NpcRow | null, nowMs: number, forward = false,
 ): SuccessionRecord {
   const generation = life.generation + 1;
   const roomId = seat.roomId;
   const heirState = heir === null ? null : readBreedState(heir.state);
+  const origin = forward && heir !== null && heir.roomId === roomId && heir.stage === 'ADULT'
+    ? readForwardResidentBirth(heir) : undefined;
+  const predecessor = origin === undefined ? undefined : forwardSeatPerson(store, seat)?.personId;
   const apprentice = heir === null ? apprenticeOf(roomId, seat.npcId, generation) : null;
 
   if (heir !== null) {
@@ -225,13 +258,14 @@ function handOver(
 
   const genes = heirState === null ? apprentice?.genes : heirState.genes;
   const state = genes === undefined ? seat.state : withBreedState(seat.state, { genes });
+  const next = withLifeState(state, { generation, bornAtMs: nowMs, spanMs: lifeSpanMs(roomId, seat.npcId, generation) });
   store.upsertNpc({
     ...seat,
     level: Math.max(1, heir?.level ?? 1, Math.floor(seat.level * LIFE_HEIR_LEVEL_KEEP)),
     xp: 0,
     traits: heir === null ? [...(apprentice?.traits ?? [])] : [...heir.traits],
     parents: heir === null ? [] : heir.parents.filter((p) => p !== seat.npcId),
-    state: withLifeState(state, { generation, bornAtMs: nowMs, spanMs: lifeSpanMs(roomId, seat.npcId, generation) }),
+    state: origin === undefined ? next : withForwardSeatOrigin(seat, next, origin, predecessor),
   });
 
   /* 事件 id 含上一任的出生时刻:席位 `state.life` 万一丢过一次、代数从头数起,也不会撞上旧史册行(`CHRONICLE_EXISTS`)。 */
@@ -249,10 +283,49 @@ function handOver(
   return { seatId: seat.npcId, generation, heirId: heir === null ? null : heir.npcId };
 }
 
+/* 私有结果只表示已在本次写锁里确认当前席本身既活又冷。 */
+const CONFIRMED_COLD_SEAT = Symbol('confirmed-cold-seat');
+type BoundSeatSuccession = SuccessionRecord | null | typeof CONFIRMED_COLD_SEAT;
+
+/** 原普通文件档仍逐候选开原事务；在锁内重读当任、候选及其亲缘证。 */
+function succeedBoundOrdinarySeat(
+  store: LivingWorldStore, queued: NpcRow, expected: LifeState, nowMs: number,
+): BoundSeatSuccession {
+  const skipped = new Set<string>();
+  let initialIds: ReadonlySet<string> | undefined;
+  for (;;) {
+    const attempt: { heirId?: string } = {};
+    try {
+      return store.atomic<BoundSeatSuccession>(() => {
+        const seat = store.getNpc(queued.npcId);
+        if (seat === null || seat.roomId !== queued.roomId || seat.stage !== 'ADULT' ||
+            readBreedState(seat.state).bornAtMs !== undefined) return null;
+        const life = readLifeState(seat.state);
+        if (life === undefined || life.generation !== expected.generation || life.bornAtMs !== expected.bornAtMs ||
+            life.spanMs !== expected.spanMs) return null;
+        /* 当前席本身冲突时也不能更替或借机签上新的本人身份。 */
+        if (store.getGenealogy(seat.npcId) !== null) return CONFIRMED_COLD_SEAT;
+        const { rows, hasColdConflict } = heirCandidates(store, seat, true);
+        const eligible = initialIds ??= new Set(rows.map((r) => r.npcId));
+        const heir = rows.find((r) => eligible.has(r.npcId) && !skipped.has(r.npcId)) ?? null;
+        /* 已证冲突却无其他候补能交接时留原席；健康空池/纯托管阻塞仍走旧学徒兜底。 */
+        if (heir === null && hasColdConflict) return null;
+        if (heir !== null) attempt.heirId = heir.npcId;
+        return handOver(store, seat, life, heir, nowMs, true);
+      });
+    } catch (e) {
+      if (attempt.heirId === undefined || !(e instanceof Error) || e.message !== 'ESCROW_OUTSTANDING') throw e;
+      skipped.add(attempt.heirId);
+    }
+  }
+}
+
 /**
  * 至多更替一位到寿的席位:到点最早的先(再按 npcId),积压的下个周期接着换,不丢。
  * 候选按 `heirCandidates` 的顺序逐个试,每个候选一个事务;被未结托管卡住(`archiveNpc` 抛 `ESCROW_OUTSTANDING`)
- * 的候选整体回滚、换下一位,候选耗尽由学徒接位。别的错误原样外抛(事务已回滚,下个周期重试)。
+ * 的候选整体回滚、换下一位。正常空池或只有托管挡住时由学徒接位；
+ * 普通文件档只越过确证自身冷活冲突的到寿席；普通空结果（含没有其他可用候补的冲突池）
+ * 不放宽到下一席。其它错误依原样外抛。
  */
 export function succeedOneSeat(store: LivingWorldStore, roomId: string, nowMs: number): SuccessionRecord | null {
   const due: Array<{ row: NpcRow; life: LifeState }> = [];
@@ -262,8 +335,15 @@ export function succeedOneSeat(store: LivingWorldStore, roomId: string, nowMs: n
   }
   if (due.length === 0) return null;
   due.sort((a, b) => ((a.life.bornAtMs + a.life.spanMs) - (b.life.bornAtMs + b.life.spanMs)) || byString(a.row.npcId, b.row.npcId));
+  if (isBoundOrdinaryFileNpcRoom(store, roomId)) {
+    for (const { row, life } of due) {
+      const result = succeedBoundOrdinarySeat(store, row, life, nowMs);
+      if (result !== CONFIRMED_COLD_SEAT) return result;
+    }
+    return null;
+  }
   const { row, life } = due[0];
-  for (const heir of heirCandidates(store, row)) {
+  for (const heir of heirCandidates(store, row).rows) {
     try {
       return store.atomic(() => handOver(store, row, life, heir, nowMs));
     } catch (e) {
