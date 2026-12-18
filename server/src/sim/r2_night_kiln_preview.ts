@@ -138,7 +138,8 @@ export function createNightKilnPreview(options: NightKilnPreviewOptions) {
     returnKit(seat: NightKilnSeat, kit: NightKilnKit) {
       const m = members.get(seat);
       if (!m) return deny('foreign-seat');
-      if (!exact(m, kit) || m.proof) return deny('stale-kit');
+      // Return the issued kit at the original desk even after signing; the record is separate.
+      if (!exact(m, kit)) return deny('stale-kit');
       if (!near(m, 'loanDesk')) return deny('out-of-reach');
       m.checkout = null;
       return { status: 'returned-no-stock' as const };
