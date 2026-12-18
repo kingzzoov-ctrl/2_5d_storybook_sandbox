@@ -40,6 +40,8 @@
 
 ## R2-WLD-02
 
+> **执行中：世界地形代理**｜只核河原五块高岸田、原农仓和可选自然首株的真实种植调用，不改冻结底图。｜2026-12-18 12:14（UTC+8）｜基线 `a996548`。
+
 **核对五块高岸田和可选首株** · [认领与原范围](R2-TASK-BOARD.md#r2-wld-02) · [总索引](R2-EXECUTION.md)
 
 **先读**　[orchard_valley_scene.ts](../server/src/world/chapters/orchard_valley_scene.ts) · [creek_orchard_thresholds.ts](../server/src/world/chapters/creek_orchard_thresholds.ts) · [plant_crop.ts](../server/src/net/actions/plant_crop.ts) · [R2-ORCHARD-LOCAL-GRAIN.md](R2-ORCHARD-LOCAL-GRAIN.md)
@@ -110,7 +112,7 @@
 
 ## R2-WLD-06
 
-> **执行中：世界地形代理**｜仅认领云缆群岛真实地标、可互动内容与原路回访的现有调用；正式宿主未开。｜2026-12-18 12:01（UTC+8）｜基线 `3c5783d`。
+> **云缆实地核对已交：世界地形代理**｜双台与本人来向脚已定位；无获准正式地图与读取者，暂时关闭。后续由总装接真实同档房、原门返回，再接双站见牌。｜2026-12-18 12:14（UTC+8）｜基线 `a996548`。
 
 **按区验收可探索、可退出、可回访的内容** · [认领与原范围](R2-TASK-BOARD.md#r2-wld-06) · [总索引](R2-EXECUTION.md)
 
