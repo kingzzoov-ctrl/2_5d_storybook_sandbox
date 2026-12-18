@@ -1,10 +1,10 @@
 # 战斗、成长与 v1 手机操作
 
-对照 [WS-04-mob-ai.md](WS-04-mob-ai.md)、[WS-05-boss-raid.md](WS-05-boss-raid.md)、[WS-10-combat-progress.md](WS-10-combat-progress.md) 及 [DESIGN-R2-REGIONAL-CONTENT-MATRIX.md](DESIGN-R2-REGIONAL-CONTENT-MATRIX.md)。下列战斗按真实伤害、胜负、个人收益、落地、拾取五个事实逐一核查。撤退独立于结算。末尾三张 UX 卡只跟踪 v1，不把首镐当作 R2 首斧。
+对照 [WS-04-mob-ai.md](WS-04-mob-ai.md)、[WS-05-boss-raid.md](WS-05-boss-raid.md)、[WS-10-combat-progress.md](WS-10-combat-progress.md) 及 [DESIGN-R2-REGIONAL-CONTENT-MATRIX.md](DESIGN-R2-REGIONAL-CONTENT-MATRIX.md)。下列战斗按真实伤害、胜负、个人收益、落地、拾取五个事实逐一核查。撤退独立于结算。末尾 UX 卡只跟踪 v1，不把首镐当作 R2 首斧。
 
 [总索引与交接模板](R2-EXECUTION.md) · [认领板](R2-TASK-BOARD.md) · **先核对本人任务的实时状态。** 文件链接是排查起点，不授予写权。以下验收场景均为待核要求，测试暂停期间只做静态核对。
 
-[CMB-01](R2-STEPS-COMBAT.md#r2-cmb-01) · [CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02) · [CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03) · [CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) · [UX-00](R2-STEPS-COMBAT.md#r2-ux-00) · [UX-01](R2-STEPS-COMBAT.md#r2-ux-01) · [UX-02](R2-STEPS-COMBAT.md#r2-ux-02)
+[CMB-01](R2-STEPS-COMBAT.md#r2-cmb-01) · [CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02) · [CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03) · [CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) · [UX-00](R2-STEPS-COMBAT.md#r2-ux-00) · [UX-01](R2-STEPS-COMBAT.md#r2-ux-01) · [UX-02](R2-STEPS-COMBAT.md#r2-ux-02) · [UX-04](R2-STEPS-COMBAT.md#r2-ux-04)
 
 ## R2-CMB-01
 
@@ -26,7 +26,7 @@
 
 ## R2-CMB-02
 
-> **普通普攻反馈子项：战斗代理，已修并独审**｜网页 WS 只以现连接、本人、同一目标的真实正扣血回执报命中；附近血条不再当作本人的输出。没有装备操作、旋风斩或同档冷却。
+> **执行中：战斗代理（只读）**｜本人真实装备入口、失效条件及重连依赖。普通网页普攻反馈 #155 已独审并合；装备、旋风斩和冷却未交。｜2026-12-18 12:21（UTC+8）｜基线 `223b8f5`。
 
 **接通木剑装备与旋风斩冷却** · [认领与原范围](R2-TASK-BOARD.md#r2-cmb-02) · [总索引](R2-EXECUTION.md)
 
@@ -127,3 +127,13 @@
 - **正例**　B 未拿到路径格时保留未知，B 真正收到后可重新指路。A 的迟到数据不替换 B 的路径依据。
 - **反例**　仅 ready 为真、共享地形有旧块、A 延迟欢迎都不能推定 B 已看到这条路。关闭后不能沿旧指引继续采集。
 - **保留证据**　保留双连接时序、实读块来源及未覆盖的其他消息范围，避免外推成全局重连修复。
+
+## R2-UX-04
+
+> **执行中：世界地形代理**｜普通触屏播种，复用现有脚下种植动作和所选背包种子｜2026-12-18 12:21（UTC+8）｜基线 `223b8f5`。
+
+[认领板](R2-TASK-BOARD.md#r2-ux-04) · [触屏面板](../client/src/ui/touch_actions.ts) · [网页入口](../client/src/main.ts) · [河原地形前置](R2-STEPS-WORLD.md#r2-wld-02)
+
+1. 触屏用独立控件明确发已有播种意图，只读当前脚下和真实选择。键盘和已有码块建造、拆除、采集及拾取维持原路径。
+2. 无真实选择、未连或被服务器拒绝均不显示已种；服务端保有原权限及地面、库存验证。
+3. 只验普通网页控制的源码；正式河原要另接地块与活房，真机另验。本项先不勾。
