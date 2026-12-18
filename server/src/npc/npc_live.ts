@@ -341,10 +341,19 @@ export function createNpcLive(
     townRadius: () => world.townRadius(),
     players: () => world.players(),
     blocked: (x, y) => world.blocked(x, y),
-    nearestResource: (x, y, maxDist, exclude) => {
+    nearestResource: (x, y, maxDist, exclude, probe) => {
       if (scanner === null) return null;
       const owner = askerOf(x, y);
-      return owner === null ? null : scanner.nearest(owner, x, y, maxDist, exclude ?? [], clockMs);
+      if (owner === null) return null;
+      const previous = probe?.npcId === owner ? probe.previousResourceId : undefined;
+      const found = scanner.nearest(owner, x, y, maxDist, exclude ?? [], clockMs, previous);
+      if (found === null || probe?.npcId !== owner) return found;
+      const { resourceId, x: targetX, y: targetY, lostHeld } = found;
+      /* 只认可扫描器同次实判的本人旧格，不从另一格、过期或缩半径推断。 */
+      return {
+        resourceId, x: targetX, y: targetY, reservedFor: owner,
+        ...(previous !== undefined && lostHeld?.resourceId === previous ? { replacedResourceId: previous } : {}),
+      };
     },
     harvest: (resourceId) => (scanner === null ? null : scanner.harvest(resourceId)),
     /* 狩猎口与采集口同一条纪律:没接通 ⇒ 回答「没有」;问话点反查居民 id(理由见 `askerOf`)。 */
