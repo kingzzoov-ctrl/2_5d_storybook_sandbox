@@ -143,7 +143,7 @@ import { openNodeSqlite, SqliteDb } from './db/driver.sqlite.ts';
 import { createLazyLivingWorldStore } from './db/livingworld_lazy_store.ts';
 /* ★ WS-FND-252:炼金服务的生产装配(配方库落 SQLite + LLM 走环境变量)。依赖方向 `index → alchemy`,
    alchemy 自己不 import `db/`:连接以结构类型传进去。 */
-import { alchemySummary, assembleAlchemy } from './alchemy/assembly.ts';
+import { alchemySummary, assembleAlchemy, beginSqliteAlchemyShutdown, type AlchemyDrainReport } from './alchemy/assembly.ts';
 import type { Clock } from './net/anticheat.ts';
 /* ★ owner 裁定 2026-11-20(自动存档):默认文件库**先建目录再开库** ——
    `node:sqlite` 的 `DatabaseSync(path)` 不会替调用方建父目录,而默认路径
@@ -895,13 +895,16 @@ export function createServer(deps: AssembleDeps = {}): AssembledServer {
  *   3 没有防重入:SIGINT + SIGTERM 连发会把 `close()` 与收尾日志打两遍。
  *
  * 顺序是硬约束(换序会静默出错):
- *   ① 先停传输层并等它收完 —— 从此没有人再推帧 / 发动作 / 入场,终存看到的是冻结的世界;
- *      被摘掉的连接触发的 `disconnect()`(写重连快照)也在这一步里跑完;
+ *   ⓪ 对同一 SQLite 连接的炼金服务同步停收新探索，不碰已经受理的炉次。
+ *   ① 停传输层并等它收尾(失败/超时会留回执，不等于冻结了所有连接或世界);
+ *      被摘掉的连接通过 `disconnect()` 写重连快照。
+ *   ①¼ 有界等待已受理的后台炼金，然后同步封住配方库读写。超时或等待中断表示仍有结果未知；
+ *      不补发、不自动领取，也不回滚此前已提交的配方。
  *   ①½ 居民终存 `npcFlush` —— 把快脑里每位居民的位置 / 经验 / 库存无条件落库一次(平时只按 `NPC_PERSIST_*` 节拍落,
  *      最后一个节拍之后走过的路会丢)。居民库与世界存档在同一个文件里,所以必须在 ③ 关库之前;放在 ② 之后则
  *      「世界已终存、居民还停在更早位置」的两本账在优雅关服时仍然错开。它抛错只进回执,不拦 ② ③;
  *   ② 再 `runtime.close()` —— 终存世界账、玩家快照、在线成员的重连快照(`close()` 自己负责,不依赖 ① 的 disconnect);
- *   ③ 最后关库 —— 终存之后不再有写;库关在 ② 之前会让终存整个落空。
+ *   ③ 最后关库 —— 库关在 ② 之前会让终存整个落空。
  *
  * 本函数**接管** `runtime.db` 的生命周期(只关 `SqliteDb`;内存库 / 外部注入的非 sqlite 实现不动),
  * 所以只该由「自己开库的入口」(`scripts/play.ts` 以 `dbPath` 装配)调用,不要对测试里别人传进来的库调用。
@@ -915,6 +918,8 @@ export interface ShutdownReport {
   /** ① 传输层在上限内收完(false = 超时或抛错;② ③ 照做)。 */
   readonly transportClosed: boolean;
   readonly transportError: string | null;
+  /** ①¼ 已封住实际装配的配方库；null 表示该连接上没有这条后台写路径。 */
+  readonly alchemyDrain: AlchemyDrainReport | null;
   /** ①½ 居民终存 `npcFlush` 抛了什么(null = 没抛,或调用方没传;抛了不拦 ② ③)。 */
   readonly npcFlushError: string | null;
   /** ② `runtime.close()` 抛了什么(null = 没抛)。 */
@@ -955,6 +960,8 @@ async function runShutdown(
   transportTimeoutMs: number,
   npcFlush: (() => void) | undefined,
 ): Promise<ShutdownReport> {
+  const db = runtime.db;
+  const finishAlchemy = db instanceof SqliteDb ? beginSqliteAlchemyShutdown(db.connection()) : null;
   let transportClosed = false;
   let transportError: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -962,7 +969,9 @@ async function runShutdown(
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error(`传输层 ${transportTimeoutMs}ms 内没关完`)), transportTimeoutMs);
     });
-    await Promise.race([stopTransport(), timeout]);
+    // 同步抛出的 transport 也先成为拒绝的 Promise；封口不能插进调用者当前的同步写栈。
+    const stopping = (async () => stopTransport())();
+    await Promise.race([stopping, timeout]);
     /* 让 socket 的 `'close'` 事件(它们排在 nextTick 里)全部跑完 ⇒ 被摘连接的 `disconnect()` 落在 ② 之前。 */
     await new Promise<void>((resolve) => { setImmediate(resolve); });
     transportClosed = true;
@@ -971,6 +980,9 @@ async function runShutdown(
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
+
+  /* ①¼ 已有异步炼金并不属于 socket 生命周期：无论传输收尾结果如何，先封住它再让主库退出。 */
+  const alchemyDrain = finishAlchemy === null ? null : await finishAlchemy();
 
   /* ①½ 居民终存:先于 `runtime.close()` 与关库;抛错只记回执,不拦后面两步。没传 ⇒ 不做(回执 null)。 */
   let npcFlushError: string | null = null;
@@ -991,7 +1003,6 @@ async function runShutdown(
 
   let dbClosed = false;
   let dbError: string | null = null;
-  const db = runtime.db;
   if (db instanceof SqliteDb) {
     try {
       db.close();
@@ -1000,11 +1011,12 @@ async function runShutdown(
       dbError = errorText(e);
     }
   }
-  return { transportClosed, transportError, npcFlushError, closeError, dbClosed, dbError };
+  return { transportClosed, transportError, alchemyDrain, npcFlushError, closeError, dbClosed, dbError };
 }
 
 /**
- * 优雅停机:停传输层并等待 → 居民终存 → `runtime.close()` 终存 → 关库。**从不 reject**(每一步的失败都进回执)。
+ * 优雅停机:停收炼金探索 → 传输收尾 → 等待并封住配方读写 → 居民、房间终存 → 关库。
+ * **从不 reject**(每一步的失败都进回执)。
  * 防重入:同一个 `runtime` 重复调用返回**同一个** promise,不会二次终存、二次关库。
  *
  * @param stopTransport 停传输层的口(`scripts/play.ts` 传 `() => srv.close()`);必须在连接全部摘掉后才 resolve。
@@ -1018,8 +1030,11 @@ export function shutdownServer(
 ): Promise<ShutdownReport> {
   const running = shutdownInFlight.get(runtime);
   if (running !== undefined) return running;
-  const started = runShutdown(runtime, stopTransport, transportTimeoutMs, npcFlush);
+  // 先登记回执；stopTransport 的同步开头也可能重入，不允许再启动一轮关库。
+  let adopt!: (result: Promise<ShutdownReport>) => void;
+  const started = new Promise<ShutdownReport>((resolve) => { adopt = resolve; });
   shutdownInFlight.set(runtime, started);
+  adopt(runShutdown(runtime, stopTransport, transportTimeoutMs, npcFlush));
   return started;
 }
 
