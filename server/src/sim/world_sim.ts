@@ -800,7 +800,13 @@ export interface WorldSimOptions {
    * 两者都**不许**把 `applied` 改成 false —— 见 `resetWorld` 的判决顺序。
    */
   archiveSink?: WorldArchiveSink | null;
+  /** 普通装配自开的同一连接才能返回原生事务状态；缺省不改变旧宿主保存。 */
+  ordinaryAssetTransactionActive?: (db: DbLike) => boolean | undefined;
 }
+
+type AssetCheckpointInput =
+  | { playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot> | undefined }
+  | { playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot>; snapshotRows: readonly PlayerSnapshotRow[] };
 
 /* ══════════════ 世界重置 / 归档契约(★ D-06:归档 + 内存重建)══════════════
  *
@@ -2089,6 +2095,9 @@ export class WorldSim {
     { dropped: [], skipped: [] };
   /** 注入的世界归档口(★ D-06)。`null` = **没有库**(装配层没给)。 */
   private readonly archiveSink: WorldArchiveSink | null;
+  private readonly ordinaryAssetTransactionActive: WorldSimOptions['ordinaryAssetTransactionActive'];
+  /** 原生根提交不明时保留当前脏数据，不允许本宿主再写这批资产。 */
+  private ordinaryAssetCommitUnknown = false;
   constructor(opts: WorldSimOptions = {}) {
     this.sizeCells = Math.max(16, Math.trunc(opts.sizeCells ?? 64));
     this.fluidBudget = Math.max(1, Math.trunc(opts.fluidBudget ?? FLUID_CELL_BUDGET));
@@ -2116,6 +2125,7 @@ export class WorldSim {
        与接线前 `mulberry32(0x5eed)` 逐字一致)。 */
     this.worldSeed = Number.isFinite(opts.seed) ? Math.trunc(opts.seed as number) : 0x5eed;
     this.archiveSink = opts.archiveSink ?? null;
+    this.ordinaryAssetTransactionActive = opts.ordinaryAssetTransactionActive;
     this.rng = opts.rng ?? mulberry32(this.worldSeed);
     /* 战斗随机**独立成一条流** —— 见 `combatRng` 字段注释。
        种子取构造期默认值 `0xc0ffee` 的派生值,同种子仍完全可复现。 */
@@ -7390,28 +7400,13 @@ export class WorldSim {
     /** 本次落库的运行时状态段 JSON 总字节(五段之和)。 */
     runtimeBytes: number;
   } {
-    /* 顺序固定(HP → mem → 背包账 → 房间系统台账 → **地形脏页**)⇒ 返回值可复现。
-       ⚠️ 旧注释曾写「各段一个事务」:与现实不符 —— 各写口自带的事务边界并不一致
-       (有的自带 `db.transaction`,有的没有),本方法整体也**不在**同一个事务里,
-       进程死在两段之间,库里就是「前几段新、后几段旧」。要「账与格同一事务」走
-       `saveLedgerTrackToDb`(★ WS-FND-450)。 */
+    const nativeRoot = this.assetCheckpointRootForSave(db);
+    /* HP 与生物记忆保持原顺序，不宣称它们参与资产提交。 */
     const v = saveVitalsToUsers(db, this.exportVitals(), nowMs);
     const memRow = saveRoomMobMem(db, roomId, this.exportMobMem(), nowMs);
-    const led = playerLedgers
-      ? savePlayerLedgers(db, playerLedgers, nowMs)
-      : { saved: 0, skipped: 0, rows: 0, dropped: 0 };
-    /* ★ 房间系统台账(**幂等键集 + 房内第几天**)。它是**世界自己的**状态
-       (持有者不是房间、也不是玩家)⇒ 由本节自己导出,不走参数
-       —— 与背包账的取舍相反,理由在 §17 的段头:谁持有,谁导出。 */
-    const sys = saveRoomSystemsState(db, roomId, this.exportRoomSystemsSnapshot(), nowMs);
-    /* ★ WS-FND-168:房间运行时状态的**五段**(房间系统状态 / 百货机库存 / 地面掉落 /
-       电路件 / 生物位置朝向)。修前这些**只活在字段里**(上一轮的诚实清单)⇒
-       进程一停这几维全归零。与房间系统台账同一取舍:世界自己的状态由世界导出。 */
-    const runtime = saveRoomRuntimeState(db, roomId, this.exportRoomRuntimeSnapshot(), nowMs);
-    /* ★ WS-FND-164:地形脏页 + 屋顶旁路层 + 世界状态(水位 / 身份)。
-       只写**被改动过**的块(`Chunk.isSaveDirty`),不每 30 秒重写全图 ——
-       成本账见 `saveDirtyChunksToDb` 的 docblock。 */
-    const ck = this.saveDirtyChunksToDb(db, roomId, nowMs);
+    const { led, sys, runtime, ck } = nativeRoot
+      ? this.saveAssetCheckpoint(db, roomId, nowMs, { playerLedgers }, true)
+      : this.writeAssetSegments(db, roomId, nowMs, { playerLedgers });
     return {
       hpSaved: v.saved,
       hpSkipped: v.skipped,
@@ -7495,7 +7490,66 @@ export class WorldSim {
       snapshotRows: readonly PlayerSnapshotRow[];
     },
   ) {
-    /* 迁移全部放在事务**之前**(DDL 不该出现在一个写事务里;漂移 ⇒ 拒写,与各写口自己的口径一致)。 */
+    const nativeRoot = this.assetCheckpointRootForSave(db);
+    const { led, snap, sys, runtime, ck } = this.saveAssetCheckpoint(db, roomId, nowMs, input, nativeRoot);
+    return {
+      ledgerSaved: led.saved,
+      ledgerSkipped: led.skipped,
+      snapshotsSaved: snap.saved,
+      snapshotsSkipped: snap.skipped,
+      snapshotsDropped: snap.dropped,
+      systemsRow: sys.row,
+      systemsKeys: sys.keys,
+      runtimeRow: runtime.row,
+      runtimeBytes: runtime.bytes,
+      chunksSaved: ck.chunksSaved,
+      chunkBytes: ck.chunkBytes,
+      roofsBytes: ck.roofsBytes,
+      dirtyChunks: ck.dirtyChunks,
+      totalChunks: ck.totalChunks,
+      worldStateRow: ck.worldStateRow,
+      worldStateBytes: ck.worldStateBytes,
+    };
+  }
+
+  private assetCheckpointRootForSave(db: DbLike): boolean {
+    if (this.ordinaryAssetCommitUnknown) throw new Error('本房上次原生资产提交结果未确认，已暂停资产保存');
+    if (this.ordinaryAssetTransactionActive === undefined) return false;
+    this.assertOrdinaryAssetRootIdle(db);
+    return true;
+  }
+
+  private assertOrdinaryAssetRootIdle(db: DbLike): void {
+    if (this.ordinaryAssetTransactionActive?.(db) !== false) {
+      throw new Error('普通资产保存需要已绑定的 SQLite 连接处于可确认的无事务状态');
+    }
+  }
+
+  private writeAssetSegments(
+    db: DbLike,
+    roomId: string,
+    nowMs: number,
+    input: AssetCheckpointInput,
+    inTxn?: { deferred: Array<() => void> },
+  ) {
+    const preMigrated = inTxn !== undefined;
+    const short = 'snapshotRows' in input ? input : null;
+    const led = short !== null
+      ? savePlayerLedgers(db, short.playerLedgers, nowMs)
+      : input.playerLedgers ? savePlayerLedgers(db, input.playerLedgers, nowMs) :
+        { saved: 0, skipped: 0, rows: 0, dropped: 0 };
+    const snap = short === null
+      ? { saved: 0, skipped: 0, dropped: 0 }
+      : savePlayerSnapshots(db, short.snapshotRows, nowMs, preMigrated);
+    const sys = saveRoomSystemsState(db, roomId, this.exportRoomSystemsSnapshot(), nowMs, preMigrated);
+    const runtime = saveRoomRuntimeState(db, roomId, this.exportRoomRuntimeSnapshot(), nowMs, preMigrated);
+    const ck = this.saveDirtyChunksToDb(db, roomId, nowMs, false, inTxn);
+    return { led, snap, sys, runtime, ck };
+  }
+
+  private saveAssetCheckpoint(db: DbLike, roomId: string, nowMs: number, input: AssetCheckpointInput, nativeRoot: boolean) {
+    if (nativeRoot) this.assertOrdinaryAssetRootIdle(db);
+    /* 沿旧短轨，在外层事务前完成原有 DDL 与漂移检查。 */
     const sysMig = migrateRoomSystems(db, nowMs);
     if (sysMig.drift) {
       throw new Error('房间系统台账迁移 checksum 漂移 ⇒ 拒绝写入(不静默降级)');
@@ -7508,33 +7562,36 @@ export class WorldSim {
     if (wpMig.drift) {
       throw new Error('世界存档迁移 checksum 漂移 ⇒ 拒绝写入(不静默降级)');
     }
+    if (nativeRoot) this.assertOrdinaryAssetRootIdle(db);
+
     const deferred: Array<() => void> = [];
-    const out = db.transaction(() => {
-      const led = savePlayerLedgers(db, input.playerLedgers, nowMs);
-      const snap = savePlayerSnapshots(db, input.snapshotRows, nowMs, true);
-      const sys = saveRoomSystemsState(db, roomId, this.exportRoomSystemsSnapshot(), nowMs, true);
-      const rt = saveRoomRuntimeState(db, roomId, this.exportRoomRuntimeSnapshot(), nowMs, true);
-      const ck = this.saveDirtyChunksToDb(db, roomId, nowMs, false, { deferred });
-      return {
-        ledgerSaved: led.saved,
-        ledgerSkipped: led.skipped,
-        snapshotsSaved: snap.saved,
-        snapshotsSkipped: snap.skipped,
-        snapshotsDropped: snap.dropped,
-        systemsRow: sys.row,
-        systemsKeys: sys.keys,
-        runtimeRow: rt.row,
-        runtimeBytes: rt.bytes,
-        chunksSaved: ck.chunksSaved,
-        chunkBytes: ck.chunkBytes,
-        roofsBytes: ck.roofsBytes,
-        dirtyChunks: ck.dirtyChunks,
-        totalChunks: ck.totalChunks,
-        worldStateRow: ck.worldStateRow,
-        worldStateBytes: ck.worldStateBytes,
-      };
-    });
-    /* 提交成功之后才推水位;事务抛错时走不到这里(回滚 ⇒ 水位一个都不动)。 */
+    let readyToCommit = false;
+    let out: ReturnType<WorldSim['writeAssetSegments']>;
+    try {
+      out = db.transaction(() => {
+        const written = this.writeAssetSegments(db, roomId, nowMs, input, { deferred });
+        readyToCommit = true;
+        return written;
+      });
+      if (nativeRoot && this.ordinaryAssetTransactionActive?.(db) !== false) {
+        throw new Error('普通资产提交后未能确认 SQLite 已退出事务');
+      }
+    } catch (error) {
+      if (nativeRoot) {
+        let knownUncommitted = false;
+        /* 回调还没结束：根提交未开始，且原连接已无事务，才可按既有退避重试。 */
+        if (!readyToCommit) {
+          try { knownUncommitted = this.ordinaryAssetTransactionActive?.(db) === false; }
+          catch { /* 保留原异常；无法确认时不重试。 */ }
+        }
+        if (!knownUncommitted) {
+          this.ordinaryAssetCommitUnknown = true;
+          throw new Error('本房原生资产提交结果未确认，已暂停资产保存：' + thrownText(error), { cause: error });
+        }
+      }
+      throw error;
+    }
+    /* COMMIT 未确认的路径走不到这里：原地格版本与水位签名仍是待保存状态。 */
     for (const advance of deferred) advance();
     return out;
   }
@@ -8527,6 +8584,14 @@ export class WorldSim {
         applied: false,
         seed: 0,
         reason: `世界重置需要有限整数种子(实得 ${String(raw)})—— 不猜默认值`,
+        archive: null,
+      };
+    }
+    if (this.ordinaryAssetCommitUnknown) {
+      return {
+        applied: false,
+        seed: this.worldSeed,
+        reason: '上次资产提交结果未确认，保留当前世界，暂不能重置',
         archive: null,
       };
     }
