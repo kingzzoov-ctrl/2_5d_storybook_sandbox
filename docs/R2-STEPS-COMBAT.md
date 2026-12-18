@@ -56,6 +56,8 @@
 
 ## R2-CMB-04
 
+> **执行中：战斗代理**（原生 Dot）｜本次子项：核果冻王预警、双传输、画面与判伤的最小共用接口｜认领基线：`e12d33fa6306`｜2026-12-18 10:24（UTC+8）。只代表本次子项，不代表整卡通过或前置解除。
+
 **从狐苑可撤退子步扩展到完整选修战** · [认领与原范围](R2-TASK-BOARD.md#r2-cmb-04) · [总索引](R2-EXECUTION.md)
 
 **先读**　[R2-W9-NATIVE-EXIT.md](R2-W9-NATIVE-EXIT.md) · [r2_wind_fox_trial_passage.ts](../server/src/sim/r2_wind_fox_trial_passage.ts) · [r2_windpass_fox_counter_trial.ts](../server/src/sim/r2_windpass_fox_counter_trial.ts) · [r2_windpass_fox_court.ts](../server/src/sim/r2_windpass_fox_court.ts)
