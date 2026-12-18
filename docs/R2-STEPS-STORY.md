@@ -104,6 +104,8 @@
 
 ## R2-QUE-04
 
+> **普通本人续信提示已合**｜[#249](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/249) 真交第一封后，同一收话人若还有本人已接信就先提示再聊，不交第二封；[#253](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/253) 团团的原托话指向草甸东北木阶。不改奖励、地图或正式河原。
+
 > **普通货架手机子项已合：主线代理（sol_story）交件、战斗代理（sol_combat）静审**｜[#231](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/231) 普通原柜旁只接本人目录和单件订单，真实回执才确认，不计固定差事或正式河原首磨。
 
 > **普通商人衔接只读复核：主线代理（sol_story）**｜本人固定差事已有真金币；核普通玩家如何在真实柜台选未拥有的现货。未新增菜单、售价或正式河原入口。｜2026-12-18 13:38（UTC+8）｜基线 `5016fb5`。
