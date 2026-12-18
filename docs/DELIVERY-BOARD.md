@@ -56,7 +56,7 @@
 
 - [#213](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/213) 普通文件房新生床位筛掉明确被挡的真实脚点；[#215](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/215) 成年居民在家已经开工不再重定同一工时；[#219](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/219) 返家近处仍有原墙时不提前算到家。均不迁移旧档。
 - [#216](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/216) 晨曦与溪湾的已接隔离装配，过门提交不明时先保原体、暂停本桥；已知提交到目标落身仍不是一笔，不计正式过界。[#217](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/217) 普通攻击仅凭当次真正本人回执提示目标不在，不改实际命中。
-- 真柜台手机入口还在复审：原生库存和单件购买的服务器候选已分别核对；手机布局在窄横屏不能盖住原对话按钮。尚未合并客户端、未跑测试或部署。
+- 普通手机货架：当前真实文件档房间的原柜台展示现货和本人金币，可买从未持有的商品一件。购买按当前柜台和真实库存/价格重核；待核不重试，旧快捷键及派对通知保留。只静态复核；未验证整段真机/重启库存和订单一致性，也不是 R2 正式商店。
 
 ## 制作流水｜2026-12-17（UTC+8）
 
