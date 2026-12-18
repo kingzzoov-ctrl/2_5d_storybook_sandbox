@@ -10,7 +10,9 @@
 
 - 普通路径：[#154](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/154) 修退避结束后的旧状态；[#155](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/155) 普攻命中只认本人真扣血；[#158](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/158) 普通丢弃在扣包前核实请求和落点；[#159](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/159) 普通 Boss 固定进度只报本人真实扣盾或扣血，半血门槛不变。
 - 低地服务端：[#157](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/157) 修补本人溪湾已装原工单而章漏记的情况，不重复扣料。旧准备换批及其队伍工作仍待对账；正式房未开放。
-- 本轮只做源码静审。没有新增真机验收、运行测试或部署，触屏播种待核当前连接状态。
+- 普通手机与存档：[触屏播种 #161](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/161) 从当前本人视图使用原播种动作；[炼金关停 #162](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/162) 关库前封后台写入；[普通连接 #164](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/164) 保留合法换线并核当前席位；[炼金回执 #165](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/165) 计次未知不否定已入包成品；[合成预检 #166](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/166) 确认放不下或库基数未知时先不扣料。
+- 低地正式接入仍关：[本人原门返镇 #163](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/163) 改核原访；[见证回读 #167](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/167) 不需要重新走到水尺；[目标脚格 #168](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/168) 真占用时先拒，不是占位票或已落身。
+- 本轮仅源码静审。没有运行测试、真机验收或部署。
 
 ## 制作流水｜2026-12-17（UTC+8）
 

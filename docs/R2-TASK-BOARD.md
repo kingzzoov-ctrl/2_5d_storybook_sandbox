@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **当前流转（2026-12-18 12:31，北京时间）**：[#157 溪湾本人补登](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/157)、[#158 普通丢弃](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/158)、[#159 普通 Boss 进度](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/159) 已合。正式入房和恢复仍未交。
+> **当前流转（2026-12-18 12:48，北京时间）**：[#161 手机播种](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/161)、[#166 普通合成](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/166)、[#167 溪湾见证](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/167)、[#168 目标脚格](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/168) 已合。正式落身、同档写权和真机验收仍未交。
 
 
 本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，美术已启用，整体制作接入后再测试，未开放部署。源码复审不是实机验收。
@@ -23,12 +23,12 @@
 
 | 角色 | 首要任务 | 状态与交接点 |
 | --- | --- | --- |
-| 总装 | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 总装核普通空包保存并独审 WS；炼金停机候选交战斗代理审核。 |
-| 世界 | [R2-UX-04](R2-STEPS-COMBAT.md#r2-ux-04) | 世界地形代理修触屏播种的当前连接脚位与背包读口；不接河原。 |
-| 故事 | [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) | 溪湾本人补登及普通 Boss 窄修已合；主线代理核普通怪真实贡献。 |
-| 经济 | [R2-ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03) | 经济代理执行普通合成满袋预检，仍用原生容量；溪湾换批暂缓。 |
-| 战斗/客户端 | [R2-INT-02 独审](R2-STEPS-HOST.md#r2-int-02) | 战斗代理独审真实炼金收尾；普通掉落坐标/来源另需总装。 |
-| 居民/家户 | [R2-NPC-03](R2-STEPS-LIFE.md#r2-npc-03) | 居民代理核真实家户调用及写者；WS 单席候选已交总装独审。 |
+| 总装 | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 总装查原生背包严格载入和实际唯一写者；关停中后台炼金、普通绑定子项已合。 |
+| 世界 | [R2-WLD-02](R2-STEPS-WORLD.md#r2-wld-02) | 世界地形代理核高岸空田的正式读者；原门与占脚子项已合，落身未交。 |
+| 故事 | [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) | 主线代理只读核 D0 邮路和真实后继；C1 见证回读已合，潮盐缺活房。 |
+| 经济 | [R2-ECO-07](R2-STEPS-ECONOMY.md#r2-eco-07) | 经济代理执行同板动态委托房间归属，大背包合成与炼金次数回执已合。 |
+| 战斗/客户端 | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 战斗代理对照普通果冻王祭坛反馈；生态准确取堆因旧断言暂缓。 |
+| 居民/家户 | [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04) | 居民代理执行生产台词投影，保留原名册形状、儿童内核与权限。 |
 
 ## 已勾｜范围内完成
 
@@ -90,7 +90,7 @@
 - [x] **R2-UX-01｜P2｜源码范围完成｜客户端：手机首镐导航缓存。** [#127](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/127)：无关/空帧不重跑；曾读取的目标、障碍、未知边界、玩家跨格与 NPC 对话候选格变化会重算。保留 #117 三种触控和桌面键。未测真机或帧率，不包含地块连接世代隔离。 <a name="r2-ux-01"></a>[复核卡](R2-STEPS-COMBAT.md#r2-ux-01)
 - [x] **R2-UX-02｜P2｜源码范围完成｜客户端：本连接世代地形过滤。** [#129](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/129)：首镐指路只用当前仍开启、已握手的连接收到的地块，旧连接的地块不会进入指路，未知地格不当通路；旧连接的打开、欢迎、拒绝和握手解析失败不改当前握手状态。共享地块、渲染、其他旧消息及无握手换图不在本项；未做真机或回归。 <a name="r2-ux-02"></a>[复核卡](R2-STEPS-COMBAT.md#r2-ux-02)
 
-- [ ] **R2-UX-04｜P2｜进行中｜世界地形代理：普通触屏播种。** 脚下、真实所选种子，走同一动作；不劫持建造，不改变服务端权限，不意味着正式河原开房。 <a name="r2-ux-04"></a>[执行卡](R2-STEPS-COMBAT.md#r2-ux-04)
+- [ ] **R2-UX-04｜P2｜源码已合，待真机｜世界地形代理：普通触屏播种。** 脚下、真实所选种子，走同一动作；不劫持建造，不改变服务端权限，不意味着正式河原开房。 <a name="r2-ux-04"></a>[执行卡](R2-STEPS-COMBAT.md#r2-ux-04)
 
 ## 6｜居民、家户与子代
 
