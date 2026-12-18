@@ -31,7 +31,7 @@
  *     ⇒ GUEST 在闸上被拦,且**不产生任何副作用**;
  *   2 材料扣减与产物入包**都**走 `ctx.applyInventory` —— 反作弊的总量守恒与
  *     凭证链都在那条路上,绕过它 = 绕过了本仓唯一的物品真值来源;
- *   3 事务性:**产物收不下就把材料退回去**(带 source 的 +delta),不吞材料。
+ *   3 容量:可确证放不下时先拒、材料没扣;其他产出失败保留原退回路径。
  *
  * 产出侧必须**先** `bindItemSource(…, itemId, CRAFT)` **再** `applyInventory(+n, source)`:
  * 令牌绑产物 id,只有这一件能凭它入包(`checkInventory` 会核绑定、tick 与一次性)。
@@ -72,7 +72,7 @@
 import { ITEM_BY_ID, matchRecipeByTags } from '../../../../shared/constants/items.ts';
 import { ItemSourcePurpose } from '../anticheat.ts';
 import { authoritativeStock, bindItemSource, missingItemReadPort, unbindItemSource } from './item_source.ts';
-import type { ActionOutcome, EffectRecord, WorldSaveHost } from '../room.ts';
+import type { ActionOutcome, CraftCapacityReadPort, EffectRecord, WorldSaveHost } from '../room.ts';
 import type { ActionContext, ActionHandler } from './types.ts';
 
 
@@ -136,7 +136,7 @@ function forgeGate(ctx: ActionContext, itemId: number, name: string): ActionOutc
   };
 }
 
-/** `CRAFT`:按内容层配方合成一份;材料不足不扣、产物收不下则退回材料。 */
+/** `CRAFT`:按内容层配方合成一份;缺料或已确认放不下时不扣材料。 */
 export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   /* 1 权限闸:越权在此返回,且**未产生任何副作用**(背包一个数都没动)。 */
   const gate = ctx.authorize(ctx.actorId, ctx.action);
@@ -182,6 +182,15 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   const spendOps = Object.entries(match.consumed)
     .map(([k, n]) => ({ itemId: Number(k), delta: -n }))
     .filter((op) => op.delta !== 0);
+  const made = Math.max(1, Math.trunc(def.output ?? 1));
+  const capacity = ctx as ActionContext & Partial<CraftCapacityReadPort>;
+  const space = capacity.inspectCraftCapacity?.(spendOps, made);
+  if (space === 'baseline-unknown') {
+    return { ok: false, kind: 'INVALID', reason: '背包暂时无法核对，请稍后重试；材料未扣' };
+  }
+  if (space === 'overflow') {
+    return { ok: false, kind: 'INVALID', reason: '产物收不下(背包空间不足)⇒ 材料未扣，无需退回' };
+  }
 
   /* 6 **先扣材料**:整批 ops 一次提交 ⇒ 反作弊要么全过要么全拒,不存在「扣了一半」。
      消耗是负 delta,不需要 source(凭证链只约束产出侧)。 */
@@ -194,8 +203,7 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   }
 
   /* 7 **再给产物**:先铸**绑定**凭证再 `applyInventory(+n, source)`,顺序反过来
-     会被反作弊按「凭空产出」拒。产出件数取内容表的 `output`(`151` 是 1 材料 → 2 件)。 */
-  const made = Math.max(1, Math.trunc(def.output ?? 1));
+     会被反作弊按「凭空产出」拒。使用预检时从同一配方读取的产出量。 */
   const src = bindItemSource(ctx, itemId, ItemSourcePurpose.CRAFT);
   const gain = ctx.applyInventory(ctx.actorId, { ops: [{ itemId, delta: made, source: src }] });
   if (!gain.allowed) {
