@@ -26,6 +26,8 @@
 
 ## R2-CMB-02
 
+> **执行中：战斗代理**｜普通移动端真实持有、装备与发动的输入链，先查可独立修的界面断点；旧档与冷却仍受 INT-02 阻塞。｜2026-12-18 12:01（UTC+8）｜基线 `3c5783d`。
+
 **接通木剑装备与旋风斩冷却** · [认领与原范围](R2-TASK-BOARD.md#r2-cmb-02) · [总索引](R2-EXECUTION.md)
 
 **先读**　[items.ts](../shared/constants/items.ts) · [weapons.ts](../server/src/combat/weapons.ts) · [attack.ts](../server/src/net/actions/attack.ts) · [repo.ts](../server/src/db/repo.ts)
