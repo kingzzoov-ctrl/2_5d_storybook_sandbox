@@ -42,7 +42,7 @@ import { biomeAt, regionAt } from '../../../shared/world/design.ts';
 import { ITEM_BY_ID as CONTENT_ITEM_BY_ID, ITEM_LIST as CONTENT_ITEM_LIST } from '../../../shared/constants/items.ts';
 import { ItemCategory as ContentCategory } from '../../../shared/types/entities.ts';
 import {
-  blockedAt, canEnter, groundZOf, isDeepWater, isSolidObj, slideMove, type CellView,
+  blockedAt, canEnter, groundZOf, isDeepWater, isFluidBase, isSolidObj, slideMove, type CellView,
 } from '../../../shared/world/passable.ts';
 import { unpackTile, OBJ_MASK, OBJ_SHIFT, type WireColor } from '../../../shared/types/tile.ts';
 import { WorldGrid } from '../world/grid.ts';
@@ -72,7 +72,11 @@ import {
 } from '../systems/wiring.ts';
 import { sprinklerCells, type Weather } from '../systems/greenhouse.ts';
 import { feedItemOf, type RanchAnimal, type RanchDayResult } from '../systems/ranch.ts';
-import { buy, buyOnce, CONTENT_PRICE_TABLE, listable, priceOf, type BuyResult, type PriceTable } from '../systems/depot.ts';
+import {
+  buy, buyOnce, buyStorefrontOnce, CONTENT_PRICE_TABLE, listable, priceOf, storefrontOrderSeen,
+  type BuyOnceOutcome, type BuyResult, type NativeStorefront, type PriceTable, type StorefrontBuy,
+  type StorefrontCommit, type StorefrontRequest,
+} from '../systems/depot.ts';
 /* ★ WS-FND-165(B1):结算台账的**跨进程**那一半 —— 导出/合并走
    `systems/idempotency.ts` 的既有纯函数(唯一写 `claims` 的入口),本文件只搬运。 */
 import { mergeSettlementLedger, settlementEntries } from '../systems/idempotency.ts';
@@ -12368,6 +12372,53 @@ export class WorldSim {
     return { ...this.depotStock };
   }
 
+  /** Ordinary town only: original furnishing, dry same-level cardinal step and the live body. */
+  private atMerchantCounter(roomId: string, actorId: string, x: number, y: number): boolean {
+    if (roomId === '' || this.roomId !== roomId || this.townCenterPos === null || !this.collisionOn ||
+      !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !this.inWorld(x, y) ||
+      this.regionLookup(x, y) !== 'town' || this.blockAt(x, y) !== 515 || !this.nativeAt(x, y) ||
+      !this.playerIds.has(actorId)) return false;
+    const body = this.physics.bodies.get(actorId);
+    const vitals = this.vitalsOf(actorId);
+    if (body === undefined || vitals === null || vitals.downed || !(vitals.hp > 0) ||
+      !Number.isFinite(body.x) || !Number.isFinite(body.y) || !Number.isFinite(body.radius) ||
+      body.radius <= 0 || body.vz !== 0) return false;
+    const fx = Math.floor(body.x), fy = Math.floor(body.y);
+    if (Math.abs(fx - x) + Math.abs(fy - y) !== 1) return false;
+    const feet = this.cellView(fx, fy), counter = this.cellView(x, y);
+    if (feet === null || counter === null || isSolidObj(feet.obj) || isFluidBase(feet.base) ||
+      isFluidBase(counter.base) || this.fluid.amountAt(fx, fy) !== 0 || this.fluid.amountAt(x, y) !== 0) return false;
+    const z = groundZOf(feet);
+    if (z < 0 || body.z !== z || groundZOf(counter) !== z ||
+      blockedAt(body.x, body.y, body.radius, body.z, null, (cx, cy) => this.cellView(cx, cy))) return false;
+    return !losBlocked(body.x, body.y, x + 0.5, y + 0.5, (cx, cy) => {
+      if (cx === x && cy === y) return false; // only the already verified counter is skipped
+      const cell = this.cellView(cx, cy);
+      return cell === null || isSolidObj(cell.obj);
+    });
+  }
+
+  readMerchantCounter(roomId: string, actorId: string, request: StorefrontRequest): ReturnType<NativeStorefront['readMerchantCounter']> {
+    if (!this.atMerchantCounter(roomId, actorId, request.x, request.y)) return null;
+    return {
+      stock: this.stallStockOf(),
+      settlementBlocked: this.ordinaryAssetCommitUnknown || this.roomSystemsReplayBlocked().blocked,
+      alreadySettled: request.op === 'BUY' && storefrontOrderSeen(this.roomSystemsState.settled, actorId, request.orderId),
+    };
+  }
+
+  buyAtMerchantCounter(roomId: string, actorId: string, request: StorefrontBuy): StorefrontCommit {
+    // An unknown asset commit is not an ordinary refusal that may trigger another inventory write.
+    if (this.ordinaryAssetCommitUnknown) throw new Error('本房原生资产提交结果未确认，暂停货架结算');
+    if (!this.atMerchantCounter(roomId, actorId, request.x, request.y)) {
+      return this.depotRefusal(request.itemId, '请站在原镇摊位旁同层干地');
+    }
+    const blocked = this.roomSystemsReplayBlocked();
+    if (blocked.blocked) return this.depotRefusal(request.itemId, blocked.reason);
+    return this.finishDepotPurchase(request.itemId,
+      buyStorefrontOnce(this.roomSystemsState.settled, actorId, request, this.depotStock));
+  }
+
   /** 默认货架里每件上架物品的件数(CR-33 平衡占位,不做补货)。 */
   private static readonly STALL_SEED_QTY = 5;
 
@@ -12479,14 +12530,19 @@ export class WorldSim {
       table: opts.table ?? CONTENT_PRICE_TABLE,
       orderId,
     });
-    if (!once.accepted) {
-      /* 重放 或 `buy` 被拒:两条路都**不做任何写入**(`depotStock` 一位不动)。 */
-      return {
-        ok: false, cost: 0, replayed: once.replayed, reason: once.reason,
-        stock: { ...this.depotStock },
-        stockOfItem: this.depotStock[itemId] ?? 0,
-      };
-    }
+    return this.finishDepotPurchase(itemId, once);
+  }
+
+  private depotRefusal(itemId: number, reason: string, replayed = false): StorefrontCommit {
+    return {
+      ok: false, cost: 0, replayed, reason,
+      stock: { ...this.depotStock },
+      stockOfItem: this.depotStock[itemId] ?? 0,
+    };
+  }
+
+  private finishDepotPurchase(itemId: number, once: BuyOnceOutcome): StorefrontCommit {
+    if (!once.accepted) return this.depotRefusal(itemId, once.reason, once.replayed);
     const r = once.result;
     this.depotStock = r.stock;
     return {
