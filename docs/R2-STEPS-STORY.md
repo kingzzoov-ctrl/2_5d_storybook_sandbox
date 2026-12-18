@@ -56,7 +56,7 @@
 
 ## R2-QUE-02
 
-> **执行中：主线代理（正式前置子项）**｜[#134](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/134) 服务端退件接缝已合；本次只整理专用 R2 存档对旧读者的封口和真实撤权／待入账来源。正式入口保持关闭，不勾整卡。
+> **正式前置已独审（仅文档）：主线代理**｜[#134](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/134) 服务端接缝已合；[低地运行约定](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)补齐旧读者封口和真实撤权、本人／团队待入账的前置。版本栅、真实来源和正式入口仍未启用。
 
 **签收后撤权时找回 D2 原件** · [认领与原范围](R2-TASK-BOARD.md#r2-que-02) · [总索引](R2-EXECUTION.md)
 
