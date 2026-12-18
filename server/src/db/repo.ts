@@ -943,11 +943,23 @@ export function resetBadQuantityRowCount(): void {
  * 数值上「跳过」只会**低估**总量(低估 ⇒ 容量闸更保守),不会让判据失效。
  */
 export function totalItemsOf(db: DbLike, ownerId: string): number {
+  return sumItemQuantities(db, ownerId, () => { badQuantityRows += 1; });
+}
+
+/** Same persisted baseline, but don't record diagnostics on a read-only capacity probe.
+ * An invalid row is unknown, not evidence of an empty bag. A read error is left to the caller. */
+export function peekItemTotalOf(db: DbLike, ownerId: string): number | null {
+  let unknown = false;
+  const total = sumItemQuantities(db, ownerId, () => { unknown = true; });
+  return unknown || !Number.isFinite(total) ? null : total;
+}
+
+function sumItemQuantities(db: DbLike, ownerId: string, onBadQuantity: () => void): number {
   let sum = 0;
   for (const r of listItems(db, ownerId)) {
     const q = r.quantity;
     if (typeof q !== 'number' || !Number.isFinite(q) || q < 0) {
-      badQuantityRows += 1;
+      onBadQuantity();
       continue;
     }
     sum += q;
