@@ -416,6 +416,34 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       transferring=null;
     }
   }
+  function closeVacant() {
+    const report=()=>Object.freeze({dawn:closing[dawn],creek:closing[creek],
+      complete:closing[dawn]==='closed'&&closing[creek]==='closed'});
+    if(retired||placing||transferring||bodies.size||!validSave()||
+        runtime(dawn).members.size||runtime(creek).members.size||dawnCreekTransactionState(db)!=='idle')return report();
+    draining=placing=true;
+    try {
+      for(const region of [dawn,creek] as const){
+        const room=runtime(region);
+        try {
+          if(closing[region]==='closed'||!validSave()||dawnCreekTransactionState(db)!=='idle')continue;
+          if(closing[region]==='unsaved'){
+            if(!room.saveWorldNow('dispose')||dawnCreekTransactionState(db)!=='idle')continue;
+            const r=room.lastSaveReport;
+            if(!r||r.memRow!==1||r.systemsRow!==1||r.hpSkipped||r.ledgerDropped||r.systemsDropped)continue;
+            closing[region]='saved';
+          }
+          if(validSave()&&room.closeSavedEmptyVisit(writers.adapters[region])&&
+              dawnCreekTransactionState(db)==='idle')closing[region]='closed';
+        } catch { /* Keep this room's phase for the next scheduler call. */ }
+      }
+      if(report().complete){
+        retired=true;
+        bound!.close();
+      }
+      return report();
+    } finally {placing=false;}
+  }
   bound=assembleFormalDawnAndCreekOpening(options,{
     opened:()=>validSave()?{db,scope:domain,roomId}:null,
     bench:{
@@ -474,34 +502,6 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     },
   },writers.adapters[dawn]);
   const bridge=bound.bridge, opening=bound.opening;
-  function closeVacant() {
-    const report=()=>Object.freeze({dawn:closing[dawn],creek:closing[creek],
-      complete:closing[dawn]==='closed'&&closing[creek]==='closed'});
-    if(retired||placing||transferring||bodies.size||!validSave()||
-        runtime(dawn).members.size||runtime(creek).members.size||dawnCreekTransactionState(db)!=='idle')return report();
-    draining=placing=true;
-    try {
-      for(const region of [dawn,creek] as const){
-        const room=runtime(region);
-        try {
-          if(closing[region]==='closed'||!validSave()||dawnCreekTransactionState(db)!=='idle')continue;
-          if(closing[region]==='unsaved'){
-            if(!room.saveWorldNow('dispose')||dawnCreekTransactionState(db)!=='idle')continue;
-            const r=room.lastSaveReport;
-            if(!r||r.memRow!==1||r.systemsRow!==1||r.hpSkipped||r.ledgerDropped||r.systemsDropped)continue;
-            closing[region]='saved';
-          }
-          if(validSave()&&room.closeSavedEmptyVisit(writers.adapters[region])&&
-              dawnCreekTransactionState(db)==='idle')closing[region]='closed';
-        } catch { /* Keep this room's phase for the next scheduler call. */ }
-      }
-      if(report().complete){
-        retired=true;
-        bound!.close();
-      }
-      return report();
-    } finally {placing=false;}
-  }
   return Object.freeze({
     normalEntry:false as const,
     closeVacant,
