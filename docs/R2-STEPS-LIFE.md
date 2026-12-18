@@ -60,6 +60,8 @@
 
 ## R2-NPC-03
 
+> **执行中：居民代理（只读）**｜查普通家户及子代的真调用；不增加预演、角色素材或第二写者。｜2026-12-18 12:31（UTC+8）｜同步主干 `f7435de`。
+
 **收拢家户授权与原生居民写权** · [认领与原范围](R2-TASK-BOARD.md#r2-npc-03) · [总索引](R2-EXECUTION.md)
 
 **先读**　[bed_scan.ts](../server/src/npc/bed_scan.ts) · [npc_breed.ts](../server/src/npc/npc_breed.ts) · [npc_live.ts](../server/src/npc/npc_live.ts) · [livingworld_sqlite_store.ts](../server/src/db/livingworld_sqlite_store.ts) · [r2_family_birth_preview.ts](../server/src/npc/r2_family_birth_preview.ts)
