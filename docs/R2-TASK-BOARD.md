@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-18 15:42（UTC+8）**　主干核至 [#239](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/239)。普通货架、拾取/回连和局部玩法已继续合并；正式跨区仍缺实际落身和唯一角色写权。
+> **流转快照 · 2026-12-18 15:54（UTC+8）**　主干核至 [#245](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/245)。普通阶段与隔离案桌、原单退料已合；正式跨区仍缺实际同人落身和唯一角色写权。
 
 
 本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，新版美术批量与运行测试暂缓，未部署。源码复审不是实机验收。

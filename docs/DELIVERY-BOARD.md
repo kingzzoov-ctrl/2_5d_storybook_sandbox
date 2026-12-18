@@ -48,6 +48,8 @@
 - [#231](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/231) 普通 V1 文件房的手机货架已合并：本人站在原柜台旁才读现货与当前金币，服务器重核后只处理一件，结果不明不重投。购买不推进固定差事；不包含重启恢复、正式 R2 交易或新入口。[#228](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/228) 用原交谈按钮修窄横屏遮挡；[#230](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/230) 普通成年居民真工位被挡须重计合成工时，原子扣发仍未合。均只静态复核，未运行测试或上线。
 - 普通路径新增：[#233](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/233) 已关房阻止迟到存档，第一次关房仍尝试终存；[#234](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/234) 重连收旧差事卡；[#235](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/235) 默认拾同点物品与当前列表同序；[#238](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/238) 空炉不盖本会话最近真取回；[#239](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/239) 成年居民主动社交不隔短墙误判抵达。均限代码静审。
 - 既有可信隔离房新增：[#236](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/236) 溪湾首次本人见证核原三处最低读数，已证照读；[#237](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/237) 糖汐原桌暂存同人原干烤件，原路退后可回取同批。无跨区正式玩家、重启恢复或部署证明。
+- [#241](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/241) 档案馆隔离案桌以既有开案互动的干脚、距离和视线收本人原纸、做原听证；P0/P1 进出规则不变。[#242](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/242) 既有溪湾退料必须带本人配料原单，迟来旧单不退新单；不保证未知回包已退。
+- 普通 V1：[#243](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/243) 合成灰项不把零需求算材料；[#244](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/244) 同房仍在册、可核出生身份的已成年居民同步活体状态；[#245](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/245) 两三种同一显示锚的地面图标分开，真实坐标、点选和拾取不变。本批只静态复核，未运行测试或部署。
 
 ### 复核补记｜14:05（UTC+8）
 
