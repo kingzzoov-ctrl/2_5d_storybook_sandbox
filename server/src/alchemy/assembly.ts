@@ -21,7 +21,8 @@
  */
 import { MemoryRecipeStore, type RecipeStore } from './cache.ts';
 import { llmClientFromEnv, type LlmClientFromEnv } from './http_llm.ts';
-import { createAlchemyService, type AlchemyService } from './index.ts';
+import type { ForgeDiscoveryState } from './forge_jobs.ts';
+import { createAlchemyService, type AlchemyService, type ForgeResult } from './index.ts';
 import { createOddityResolver } from './oddity.ts';
 import { SqliteRecipeStore, type RecipeSqlConnection } from './sqlite_store.ts';
 
@@ -33,7 +34,7 @@ export interface AlchemyAssemblyInput {
 }
 
 export interface AlchemyAssembly {
-  service: AlchemyService;
+  service: AlchemyService & { discoveryState?(): ForgeDiscoveryState };
   /**
    * 与 `service` 同一个配方库实例。世界要用它做「已知路线」的**同步**命中(`AlchemyService` 没有读库口),
    * 所以装配层必须把它和 `service` 一起交给 `WorldSim`(`WorldSimOptions.alchemy` + `alchemyStore`):
@@ -45,13 +46,117 @@ export interface AlchemyAssembly {
   llm: LlmClientFromEnv;
 }
 
+const ALCHEMY_DRAIN_TIMEOUT_MS = 5_000;
+
+export interface AlchemyDrainReport {
+  /** drained 仅表示本装配的 forge Promise 已归来，不表示成功炼成或发货。 */
+  readonly status: 'drained' | 'timed-out' | 'interrupted';
+  /** 封口时仍无结果的作业数；网关已收到的请求无法由此撤销。 */
+  readonly outstanding: number;
+}
+
+function createSqliteAlchemyLifecycle(conn: RecipeSqlConnection) {
+  let phase: ForgeDiscoveryState = 'open';
+  let outstanding = 0;
+  let onIdle: (() => void) | undefined;
+  let drain: Promise<AlchemyDrainReport> | undefined;
+
+  const assertUnsealed = (): void => {
+    if (phase === 'sealed' || phase === 'cutoff') throw new Error('炼金配方库已停止访问');
+  };
+  /* 只给配方库包这条同步连接。已经在跑的 SQLite 调用会先返回/抛错，
+     seal 不跨进它的调用栈；之后的 DDL、读、写一概不触碰底层连接。 */
+  const guardedConnection: RecipeSqlConnection = {
+    exec: (sql) => { assertUnsealed(); conn.exec(sql); },
+    all: (sql, params) => { assertUnsealed(); return conn.all(sql, params); },
+    get: (sql, params) => { assertUnsealed(); return conn.get(sql, params); },
+    run: (sql, params) => { assertUnsealed(); return conn.run(sql, params); },
+  };
+
+  const stopIntake = (): void => { if (phase === 'open') phase = 'draining'; };
+  return {
+    guardedConnection,
+    assertUnsealed,
+    discoveryState: (): ForgeDiscoveryState => phase,
+    async forge(work: () => Promise<ForgeResult>): Promise<ForgeResult> {
+      if (phase !== 'open') throw new Error('服务器正在停机，暂不登记新的炼金');
+      outstanding += 1;
+      try {
+        return await work();
+      } finally {
+        outstanding -= 1;
+        if (outstanding === 0) onIdle?.();
+      }
+    },
+    stopIntake,
+    drainAndSeal(): Promise<AlchemyDrainReport> {
+      stopIntake();
+      return drain ??= new Promise<AlchemyDrainReport>((resolve) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const seal = (status: AlchemyDrainReport['status']): void => {
+          if (phase !== 'draining') return;
+          phase = status === 'drained' ? 'sealed' : 'cutoff';
+          onIdle = undefined;
+          if (timer !== undefined) clearTimeout(timer);
+          resolve({ status, outstanding });
+        };
+        if (outstanding === 0) {
+          seal('drained');
+          return;
+        }
+        onIdle = () => seal('drained');
+        try {
+          timer = setTimeout(() => seal('timed-out'), ALCHEMY_DRAIN_TIMEOUT_MS);
+        } catch {
+          // 无法安排等待也必须先封口；不把尚在途的作业报成已完成。
+          seal('interrupted');
+        }
+      });
+    },
+  };
+}
+
+const sqliteAlchemyLifecycles = new WeakMap<RecipeSqlConnection, ReturnType<typeof createSqliteAlchemyLifecycle>>();
+
+function lifecycleFor(conn: RecipeSqlConnection) {
+  const existing = sqliteAlchemyLifecycles.get(conn);
+  if (existing !== undefined) return existing;
+  const lifecycle = createSqliteAlchemyLifecycle(conn);
+  sqliteAlchemyLifecycles.set(conn, lifecycle);
+  return lifecycle;
+}
+
+/** 只停止已经装配到该连接的炼金。同步停收，返回供传输收尾后等待并封口的幂等函数。 */
+export function beginSqliteAlchemyShutdown(conn: RecipeSqlConnection): (() => Promise<AlchemyDrainReport>) | null {
+  const lifecycle = sqliteAlchemyLifecycles.get(conn);
+  if (lifecycle === undefined) return null;
+  lifecycle.stopIntake();
+  return lifecycle.drainAndSeal;
+}
+
 export function assembleAlchemy(input: AlchemyAssemblyInput): AlchemyAssembly {
   const llm = llmClientFromEnv(input.env);
-  const store: RecipeStore = input.conn === null ? new MemoryRecipeStore() : new SqliteRecipeStore(input.conn);
+  const lifecycle = input.conn === null ? null : lifecycleFor(input.conn);
+  const store: RecipeStore = lifecycle === null ? new MemoryRecipeStore() : new SqliteRecipeStore(lifecycle.guardedConnection);
+  /* ★ WS-FND-253:奇物解析器与已知路线共同读取同一个 store，仍只在首次存配方时建表。 */
+  const service = createAlchemyService({
+    store,
+    llm: lifecycle === null ? llm.client : {
+      generateJson(prompt, schema) {
+        // 在途的外呼可能晚回来；封口后只截住新的网关尝试，不假称撤销已送出的请求。
+        lifecycle.assertUnsealed();
+        return llm.client.generateJson(prompt, schema);
+      },
+    },
+    allowDegrade: true,
+    materials: createOddityResolver(store),
+  });
   return {
-    /* ★ WS-FND-253:奇物解析器读的就是这个 `store`(同一个实例)⇒ 炼出来的奇物在库里一落地就能当材料。
-       内存库 / SQLite 库都实现了 `recipeKeys`;解析器只读,不建表、不写库,装配仍零副作用。 */
-    service: createAlchemyService({ store, llm: llm.client, allowDegrade: true, materials: createOddityResolver(store) }),
+    service: lifecycle === null ? service : {
+      ...service,
+      discoveryState: lifecycle.discoveryState,
+      forge: (req) => lifecycle.forge(() => service.forge(req)),
+    },
     recipes: store,
     store: input.conn === null ? 'memory' : 'sqlite',
     llm,
