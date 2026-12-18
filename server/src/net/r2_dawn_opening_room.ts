@@ -37,7 +37,8 @@ export interface DawnOpeningRoomOptions {
   readonly db:SqlConnection;readonly domain:FormalDawnCreekDomain;
   readonly roomId:string;readonly ownerId:string;readonly clock:Clock;
 }
-export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, authority:DawnOpeningRuntimeAuthority<S,J>) {
+export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, authority:DawnOpeningRuntimeAuthority<S,J>,
+    characterDb?:SqliteDb) {
   const {db,roomId,ownerId}=options, domain=Object.freeze({...options.domain});
   const outerBoundary=()=>{
     try {return db.isTransactionActive?.()===false;}catch{return false;}
@@ -56,7 +57,8 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     camps:[],altars:[],archiveSink:null,regionAt:(x,y)=>inside(x,y)?REGION:null,biomeAt:(x,y)=>inside(x,y)?'MEADOW':null});
   for(let y=0;y<scene.engineSize;y++) for(let x=0;x<scene.engineSize;x++)
     world.setCell(x,y,inside(x,y)?scene.tiles[y*scene.width+x]!:scene.tiles[0]!);
-  const roomDb=new SqliteDb(db);
+  const roomDb=characterDb??new SqliteDb(db);
+  if(roomDb.connection()!==db)throw Error('Dawn character store connection mismatch');
   const runtime=new RoomRuntime({roomId,ownerId,clock:options.clock,host:world,
     spawnOrigin:{x:scene.entry[0]+.5,y:scene.entry[1]+.5}},roomDb);
   db.exec(`CREATE TABLE IF NOT EXISTS r2_dawn_opening_v1 (
@@ -189,12 +191,13 @@ export function assembleFormalDawnAndCreekOpening<S,J>(
   options:DawnOpeningRoomOptions,
   dawn:Omit<DawnOpeningRuntimeAuthority<S,J>,'allowsLiveBody'>,
   worldHost:Omit<TrustedDawnCreekRuntime<S,J>,'committedDawnWork'>,
+  characterDb?:SqliteDb,
 ) {
   let current:ReturnType<typeof installR2FormalDawnCreek<S,J>>|null=null;
   const opening=assembleDawnOpeningRoom(options,{
     opened:()=>dawn.opened(),admissionOf:(j:J)=>dawn.admissionOf(j),seatOf:(s:S)=>worldHost.seatOf(s),
     allowsLiveBody:(s:S)=>current?.allowsLiveBody(s)===true,
-  });
+  },characterDb);
   try {
     const bridge=installR2FormalDawnCreek(options.db,options.domain,{
       admissionOf:(j:J)=>worldHost.admissionOf(j),openedSave:()=>worldHost.openedSave(),
@@ -202,6 +205,7 @@ export function assembleFormalDawnAndCreekOpening<S,J>(
       hasOwnCharacter:(a)=>worldHost.hasOwnCharacter(a),authoritativeBody:(a)=>worldHost.authoritativeBody(a),
       committedDawnWork:opening.committedDawnWork,canStand:(r,v,p,a)=>worldHost.canStand(r,v,p,a),
       creek:worldHost.creek,
+      ...(worldHost.characterWrites?{characterWrites:worldHost.characterWrites}:{}),
     });
     current=bridge;
     return Object.freeze({opening,bridge,normalEntry:false as const,close(){opening.close();bridge.retire();}});
