@@ -40,6 +40,8 @@
 
 ## R2-QUE-01
 
+> **普通固定采集子项：主线代理交件、经济代理已静审**｜只在本次本人的真实产物入包才记固定进度。满袋原地落物照旧，不算收到；拾取、自动产出或居民不冒算。非 R2 持久制作签收。
+
 **恢复 #502 木班并处理旧待核对单** · [认领与原范围](R2-TASK-BOARD.md#r2-que-01) · [总索引](R2-EXECUTION.md)
 
 **先读**　[R2-DAWN-WORKSHOP-RECOVERY.md](R2-DAWN-WORKSHOP-RECOVERY.md) · [r2_dawn_opening_room.ts](../server/src/net/r2_dawn_opening_room.ts) · [craft.ts](../server/src/net/actions/craft.ts) · [items.ts](../shared/constants/items.ts)

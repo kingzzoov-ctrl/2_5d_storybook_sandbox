@@ -186,8 +186,8 @@ export const gather: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     }
   }
 
-  /* 扣减 = 格上那一件消失;世界源同时把 `gatherMul`(602 的 1.20)归属回来。 */
-  const r = mat.breakBlock(x, y, ctx.actorId);
+  /* 拆格本身不报主线；只有下方本人按件到账才记本次采集。 */
+  const r = mat.breakBlock(x, y, ctx.actorId, 'after-inventory');
   if (!r.ok) return { ok: false, kind: 'INVALID', reason: r.reason };
 
   /* 件数放大:与 `BREAK_BLOCK` **同一处规则**(`gatherCountFor`),种子 = (actor,格,obj,房间 tick)。 */
@@ -205,7 +205,10 @@ export const gather: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   };
   if (r.gatherMul !== undefined && r.gatherMul !== 1) effect.gatherMul = r.gatherMul;
   if (tool !== null) effect.tool = tool.label;
-  if (gain.allowed) return { ok: true, kind: 'OK', effect };
+  if (gain.allowed === true) {
+    r.recordGatherAfterInventory?.(count);
+    return { ok: true, kind: 'OK', effect };
+  }
 
   /* 背包收不下 ⇒ 凭证显式撤销 + 落回**原地**(不凭空销毁)。 */
   unbindItemSource(ctx, src);
