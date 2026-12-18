@@ -37,7 +37,13 @@ export function createBedPort(
   const known = new Set(ordered.map(slotKey));
   const reserved = new Set<string>();
 
-  const isFree = (s: BedRef): boolean => !occupied.has(s.bedKey) && !reserved.has(slotKey(s));
+  const isFree = (s: BedRef): boolean => {
+    if (occupied.has(s.bedKey) || reserved.has(slotKey(s))) return false;
+    if (!s.bedKey.endsWith('#0')) return true;
+    /* 同格上铺还有在世占用时，改成单床不能腾出一个新名额。 */
+    const upperBedKey = s.bedKey.slice(0, -1) + '1';
+    return !occupied.has(upperBedKey) || known.has(slotKey({ homeRoomId: s.homeRoomId, bedKey: upperBedKey }));
+  };
 
   return {
     findFreeBed(rid: string): BedRef | null {
