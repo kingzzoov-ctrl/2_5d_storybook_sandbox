@@ -52,6 +52,12 @@
 - [#213](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/213) 普通文件房的新生床位沿[装配入口](../server/src/index.ts)核同库同房，再由[繁衍调度](../server/src/npc/breed_driver.ts)按实际床格中心过滤。517 与 518 本身可落脚，双层床的两个槽共用同一脚位判断。原住户不迁移，未证明实际成长上工或正式家户。
 - [#210](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/210) 的[关房](../server/src/net/room.ts)将本次世界存档失败与已有写入在途分别交给[关服回执](../server/src/index.ts)。该回执不涵盖逐人快照成功。关服日志措辞、冷读水位、首次见证与上闸读数的候选见[在途复审](R2-TASK-BOARD.md)，不计为已合功能。
 
+### 当日后续｜14:01–14:26（UTC+8）
+
+- [#213](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/213) 普通文件房新生床位筛掉明确被挡的真实脚点；[#215](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/215) 成年居民在家已经开工不再重定同一工时；[#219](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/219) 返家近处仍有原墙时不提前算到家。均不迁移旧档。
+- [#216](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/216) 晨曦与溪湾的已接隔离装配，过门提交不明时先保原体、暂停本桥；已知提交到目标落身仍不是一笔，不计正式过界。[#217](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/217) 普通攻击仅凭当次真正本人回执提示目标不在，不改实际命中。
+- 真柜台手机入口还在复审：原生库存和单件购买的服务器候选已分别核对；手机布局在窄横屏不能盖住原对话按钮。尚未合并客户端、未跑测试或部署。
+
 ## 制作流水｜2026-12-17（UTC+8）
 
 | 线 | 现在的位置 | 下一步 |
