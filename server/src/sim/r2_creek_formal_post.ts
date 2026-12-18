@@ -60,7 +60,12 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
       actor TEXT NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('sealed','stamped','received','returned'))
     ) STRICT;
     CREATE UNIQUE INDEX IF NOT EXISTS r2_creek_post_single_open_or_received
-      ON r2_creek_post_consignment(world_save,save_epoch,content_rev,actor) WHERE phase!='returned';`);
+      ON r2_creek_post_consignment(world_save,save_epoch,content_rev,actor) WHERE phase!='returned';
+    -- A reclaimed parcel retains its original stamp but can only go back to P.
+    -- seq is the immutable global primary key of the original consignment.
+    CREATE TABLE IF NOT EXISTS r2_creek_post_reclaim (
+      seq INTEGER PRIMARY KEY REFERENCES r2_creek_post_consignment(seq)
+    ) STRICT;`);
     const e=db.get('SELECT map,station_pack FROM r2_creek_post_installation WHERE '+sqlKey,prefix);
     if(e&&(e.map!==scope.mapVersion||e.station_pack!==CREEK_POST_STATIONS_VERSION))throw Error('Postal installation belongs to another version');
     if(!e)db.run('INSERT INTO r2_creek_post_installation VALUES(?,?,?,?,?)',[...prefix,scope.mapVersion,CREEK_POST_STATIONS_VERSION]);
@@ -82,21 +87,25 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
     return !!p&&p.z===0&&Math.floor(p.x)===f[0]&&Math.floor(p.y)===f[1];
   }
   function own(a:string) {
-    const r=db.get("SELECT seq,phase FROM r2_creek_post_consignment WHERE "+sqlKey+" AND actor=? AND phase!='returned'",[...prefix,a]);
+    const r=db.get(`SELECT c.seq,c.phase,r.seq AS reclaimed FROM r2_creek_post_consignment c
+      LEFT JOIN r2_creek_post_reclaim r ON r.seq=c.seq
+      WHERE `+sqlKey+" AND actor=? AND phase!='returned'",[...prefix,a]);
     if(!r)return null;
     if(typeof r.seq!=='number'||!Number.isSafeInteger(r.seq)||r.seq<=0||
        (r.phase!=='sealed'&&r.phase!=='stamped'&&r.phase!=='received'))throw Error('Invalid D2 custody record');
-    return {seq:r.seq,phase:r.phase};
+    if(r.reclaimed!==null&&r.phase!=='stamped')throw Error('Inconsistent D2 reclaim');
+    return {seq:r.seq,phase:r.phase,returnOnly:r.reclaimed!==null};
   }
   function state(a:string){
     const r=own(a);return Object.freeze({status:'own-registered-post' as const,pack:CREEK_POST_STATIONS_VERSION,
+      consignmentSeq:r?.seq??null,returnOnly:r?.returnOnly??false,
       holding:r?.phase==='sealed'||r?.phase==='stamped',stamped:r?.phase==='stamped'||r?.phase==='received',received:r?.phase==='received'});
   }
   function transact(s:S,loc:CreekPostStation,op:'pickup'|'stamp'|'receive'|'return'){
     try{
-      if(op==='receive'&&db.isTransactionActive?.()!==false)return no('post-intake-requires-own-transaction');
+      if((op==='receive'||op==='return')&&db.isTransactionActive?.()!==false)return no('post-intake-requires-own-transaction');
       return db.transaction(()=>{
-        if(op==='receive'&&db.isTransactionActive?.()!==true)return no('post-intake-requires-own-transaction');
+        if((op==='receive'||op==='return')&&db.isTransactionActive?.()!==true)return no('post-intake-requires-own-transaction');
         const a=actor(s);
         if(!a||!physical(a,loc))return no('go-to-registered-station');
         if(op!=='return'&&(!host.installationApproved()||!host.ownCourierAccepted(a)))return no('own-courier-required');
@@ -106,6 +115,7 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
           if(db.run('INSERT INTO r2_creek_post_consignment(world_save,save_epoch,content_rev,actor,phase) VALUES(?,?,?,?,?)',
             [...prefix,a,'sealed']).changes!==1)throw Error('Missing own sealed batch');
         }else{
+          if(row?.returnOnly&&op!=='return')return no('return-reclaimed-post-at-intake');
           if(!row||row.phase==='received'||(op==='stamp'&&row.phase!=='sealed')||(op==='receive'&&row.phase!=='stamped'))
             return no('need-same-own-sealed-batch');
           if(op==='receive'){
@@ -150,6 +160,20 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
     // an unavailable physical station cannot erase a held consignment.
     holdsMail(a:string){const p=matches()&&id(a)?own(a)?.phase:null;return p==='sealed'||p==='stamped';},
     blocksRouteChange(a:string){return !matches()||!id(a)||own(a)!==null;},
+    /** Private participant in the chapter's outer transaction. Never expose
+     * this as a stand-alone player action or issue a replacement parcel. */
+    reclaimAtSluice(s:S,a:string,seq:number){
+      if(db.isTransactionActive?.()!==true||actor(s)!==a||!physical(a,'receive'))return false;
+      const row=own(a);
+      if(!row||row.seq!==seq||row.phase!=='received')return false;
+      const change=db.run("UPDATE r2_creek_post_consignment SET phase='stamped' WHERE "+sqlKey+
+        " AND actor=? AND seq=? AND phase='received'",[...prefix,a,seq]);
+      if(change.changes!==1||db.run('INSERT INTO r2_creek_post_reclaim(seq) VALUES(?)',[seq]).changes!==1)
+        throw Error('D2 reclaim did not preserve the original consignment');
+      const held=own(a);
+      if(held?.seq!==seq||!held.returnOnly)throw Error('Missing return-only D2 original');
+      return true;
+    },
     ownValveProof(s:S):CreekPostValveProof|null{
       const a=actor(s);
       if(!a||!host.installationApproved()||!host.ownCourierAccepted(a)||!physical(a,'receive'))return null;

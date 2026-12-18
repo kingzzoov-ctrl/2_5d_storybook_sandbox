@@ -7,6 +7,8 @@
 
 ## 1. 职责边界
 
+R2 专用存档的 [D2 签后原件补偿](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)由正式章节、邮站和水务在同一 SQLite 连接完成。新读口 `courierRecoveryStatus` 属受信宿主，`creek.post.reclaim` 只接受当前本人会话和原件序号。未映射为 v1 网络动作，不增加线协议字段。
+
 **本子系统负责**
 
 - SQLite 全量 DDL(9 表 + 9 索引 + 1 视图 + 1 触发器)、迁移版本表与漂移检测。

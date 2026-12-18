@@ -61,11 +61,15 @@ export interface FormalCreekHost<S> {
   /** Check live target availability and the old route's actual custody. A
    * missing adapter is not permission to discard a held consignment. */
   routeChangeIsClear?(actor:string,from:R2Ch01Route,to:R2Ch01Route):boolean;
+  /** Trusted same-connection custody transfer after explicit revocation.
+   * Called only inside the chapter transaction, never from event replay. */
+  reclaimReceivedMail?(session:S,actor:string,seq:number):boolean;
   /** Team authority supplies an immutable completion-time snapshot, not current roster. */
   partyFor(actor:string):R2FixedPartySnapshot|null;
   partyCompletion(eventId:string):R2FixedCompletionDraft|null;
 }
 type Event=
+  |{kind:'reclaim-courier';actor:string;proof:string;seq:number}
   |{kind:'observation';actor:string;proof:string;mark:'downstream'|'intake';sample:readonly[number,number]}
   |{kind:'public';actor:string;proof:string;route:R2Ch01Route;prior:number}
   |{kind:'fixed';actor:string;proof:string;action:R2FixedAction;party?:R2FixedPartySnapshot;completion?:R2FixedCompletionDraft};
@@ -88,9 +92,33 @@ export function installFormalCreekChapter<S>(options:{
   const same=(s:R2Ch01RequestScope)=>s.worldSaveId===scope.worldSaveId&&s.saveEpoch===scope.saveEpoch&&s.mapVersion===MAP;
   function fresh(){return {
     chapter:createR2Ch01State(scope), fixed:createR2FixedState(scope), observations:new Map<string,number>(),
+    reclaimedCouriers:new Set<string>(),
   };}
   type Replay=ReturnType<typeof fresh>;
+  function canReclaim(s:Replay,a:string,seq:number) {
+    const fixed=s.fixed.players.get(a),personal=s.chapter.players.get(a);
+    if(!fixed||fixed.route!=='courier'||s.reclaimedCouriers.has(a)||fixed.party||fixed.work||fixed.witnessedWith||
+      s.chapter.public.minimumSupply||personal?.contributedRoutes.length||personal?.witnessedMinimum||
+      personal?.firstRewardIntentKey)return false;
+    // The original receive can have committed just before its journal write
+    // failed. Either both projections lack preparation, or both name this parcel.
+    if(!fixed.preparedWith)return !personal?.preparedRoutes.length;
+    return fixed.preparedWith==='prepare:d2-formal:'+seq&&
+      personal?.preparedRoutes.length===1&&personal.preparedRoutes[0]==='courier';
+  }
   function project(s:Replay,e:Event) {
+    if(e.kind==='reclaim-courier'){
+      if(!Number.isSafeInteger(e.seq)||e.seq<=0||e.proof!=='d2-formal:'+e.seq||
+        !canReclaim(s,e.actor,e.seq))return false;
+      // Revoke only this preparation. Keep all original requests, observations,
+      // party revisions and the accepted route, including across a restart.
+      const fixed=s.fixed.players.get(e.actor)!;
+      s.fixed={...s.fixed,players:new Map(s.fixed.players).set(e.actor,{...fixed,preparedWith:null})};
+      const p=s.chapter.players.get(e.actor);
+      if(p)s.chapter={...s.chapter,players:new Map(s.chapter.players).set(e.actor,{...p,preparedRoutes:[]})};
+      s.reclaimedCouriers.add(e.actor);
+      return true;
+    }
     if(e.kind==='observation') {
       if(!e.sample.every(n=>Number.isSafeInteger(n)&&n>=0)||(e.mark==='intake'&&e.sample[0]===0))return false;
       const old=s.observations.get(e.actor)??0, bit=e.mark==='downstream'?1:2;
@@ -111,6 +139,9 @@ export function installFormalCreekChapter<S>(options:{
     });
     if(r.status!=='recorded')return false;
     const cmd=e.action;
+    // A delayed pickup after returning at P must not create a new parcel.
+    // Only a genuine subsequent route change ends the cancelled assignment.
+    if(cmd.kind==='switch-unstarted')s.reclaimedCouriers.delete(e.actor);
     // Personal ledger mirrors the fixed ledger, never the public transition.
     if(cmd.kind==='prepare'||cmd.kind==='work'||cmd.kind==='witness'||cmd.kind==='team-work') {
       let next=s.chapter;
@@ -140,7 +171,8 @@ export function installFormalCreekChapter<S>(options:{
     const old=db.get('SELECT payload FROM r2_creek_chapter_events_v1 WHERE world_save=? AND save_epoch=? AND event_key=?',[...key,k]);
     if(old)return old.payload===data;
     if(!project(s,e))return false;
-    db.run('INSERT INTO r2_creek_chapter_events_v1(world_save,save_epoch,event_key,payload) VALUES(?,?,?,?)',[...key,k,data]);
+    const write=db.run('INSERT INTO r2_creek_chapter_events_v1(world_save,save_epoch,event_key,payload) VALUES(?,?,?,?)',[...key,k,data]);
+    if(write.changes!==1)throw Error('Missing Creek chapter event');
     return true;
   }
   const actor=(session:S)=>{const a=host.actorOf(session);return validId(a)?a:null;};
@@ -182,6 +214,7 @@ export function installFormalCreekChapter<S>(options:{
     const m=s.fixed.players.get(a),marks=s.observations.get(a)??0;
     return {status:'own-creek-journal' as const, route:m?.route??null, conditions:{
       downstreamSeen:!!(marks&1),intakeSeen:!!(marks&2),prepared:!!m?.preparedWith,
+      courierReclaimed:s.reclaimedCouriers.has(a),
       work:m?.work?.via??null,completed:!!m?.witnessedWith,
     }, partyRev:m?.partyRev??0, publicSupply:{revision:s.chapter.public.publicRev,restored:s.chapter.public.minimumSupply}};
   }
@@ -194,6 +227,28 @@ export function installFormalCreekChapter<S>(options:{
         route:me.route, work:me.work!.via}:null;
     },
     readOwn(session:S){const a=actor(session);return a?state(replay(),a):deny('no-active-owner');},
+    reclaimCourier(session:S,seq:number){
+      if(!Number.isSafeInteger(seq)||seq<=0)return deny('need-original-consignment');
+      try {
+        if(db.isTransactionActive?.()!==false)return deny('reclaim-requires-own-transaction');
+        const result=db.transaction(()=>{
+          const a=actor(session);
+          if(db.isTransactionActive?.()!==true||!a||!entered(a)||!roomPos(a))return deny('no-active-courier');
+          const s=replay(),proof='d2-formal:'+seq;
+          if(!canReclaim(s,a,seq))return deny('courier-work-or-party-locked');
+          const receipt=host.ownCommittedWork(a,'courier','prepare');
+          if(!receipt||receipt.actorId!==a||!same(receipt.scope)||receipt.eventId!==proof||
+             receipt.route!=='courier'||receipt.stage!=='prepare'||receipt.applied!==true||
+             receipt.kind!=='seal-picked-up'||receipt.mode!=='original')return deny('need-original-received-mail');
+          if(host.reclaimReceivedMail?.(session,a,seq)!==true)return deny('cannot-reclaim-at-sluice');
+          // From here any failure must abort the physical transfer too.
+          if(!append(s,{kind:'reclaim-courier',actor:a,proof,seq})||actor(session)!==a||
+             db.isTransactionActive?.()!==true)throw Error('D2 reclaim must roll back');
+          return {status:'return-original-at-intake' as const,consignmentSeq:seq};
+        });
+        return db.isTransactionActive?.()===false?result:deny('recheck-own-post');
+      }catch{return deny('recheck-own-post');}
+    },
     // Server-only basis for the party service to bind verified contributors
     // at physical completion; do not expose these proof IDs in player UI.
     ownParticipationBasis(session:S) {

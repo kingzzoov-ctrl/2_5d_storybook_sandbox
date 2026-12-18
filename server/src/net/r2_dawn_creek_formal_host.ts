@@ -161,6 +161,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     ownCommittedWork:(a,r,s)=>host.creek.ownCommittedWork(a,r,s),
     latestMinimumCommission:()=>joint()?host.creek.latestMinimumCommission():null,
     routeChangeIsClear:(a,current,target)=>joint()&&host.creek.routeChangeIsClear?.(a,current,target)===true,
+    reclaimReceivedMail:(s,a,seq)=>joint()&&host.creek.reclaimReceivedMail?.(s,a,seq)===true,
     partyFor:(a)=>host.creek.partyFor(a),partyCompletion:(e)=>host.creek.partyCompletion(e),
   });
   return Object.freeze({

@@ -37,6 +37,11 @@ export interface R2LowlandsAuthority<S,J> extends Party<S> {
   mayOperatePublicWater(actor:string):boolean;
   /** Optional narrower approved courier duty. Cannot authorize other gates. */
   mayOperateCourierSluice?(actor:string):boolean;
+  /** Server-only, synchronous, serialized with the current visit and team
+   * outbox. Only attest revocation if no unjournaled work for this original
+   * exists. A timeout, incomplete party history or missing provider is unknown. */
+  courierRecoveryStatus?(session:S,seat:TrustedDawnCreekSeat,consignmentSeq:number):
+    'revoked-no-pending-work'|'authorized'|'work-pending'|'unknown';
   hasActiveAxeLoan(actor:string):boolean;
   /** Explicit normal-world feature approval. No production station by default. */
   mayInstallFormalPost?():boolean;
@@ -100,7 +105,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     const s=authority.currentSessionOf(a);
     if(s===null||crew(s)?.actorId!==a)return false;
     const j=bound!.bridge.creek.readOwn(s);
-    return j.status==='own-creek-journal'&&j.route===route;
+    return j.status==='own-creek-journal'&&j.route===route&&
+      (route!=='courier'||!j.conditions.courierReclaimed);
   }
   let publicWater:ReturnType<typeof bindFormalCreekRepairRoom<S>>['latestMinimumCommission']=()=>null;
   let canBeginCourierCommission:ReturnType<typeof bindFormalCreekRepairRoom<S>>['canBeginCourierCommission']=()=>false;
@@ -169,6 +175,18 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       routeChangeIsClear:(a,_from,to)=>
         (to!=='courier'||post?.allowsWork()===true)&&(!post||!post.blocksRouteChange(a))&&
         !workshop.authority.hasHeldHandoff(a),
+      reclaimReceivedMail(s:S,a,seq){
+        const current=crew(s);
+        if(!post||current?.actorId!==a||authority.currentSessionOf(a)!==s||
+           authority.courierRecoveryStatus?.(s,Object.freeze({...current}),seq)!=='revoked-no-pending-work')return false;
+        // Do not reuse the ordinary fail-closed permission wrapper: an error
+        // reading permission must never authorize the reverse operation.
+        const allowed=authority.mayOperateCourierSluice
+          ?authority.mayOperateCourierSluice(a):authority.mayOperatePublicWater(a);
+        if(allowed!==false||workshop.authority.hasHeldHandoff(a)||!repair.canReclaimBeforeFirstWater()||
+           authority.currentSessionOf(a)!==s||crew(s)?.visit!==current.visit)return false;
+        return post.reclaimAtSluice(s,a,seq);
+      },
       partyFor:a=>authority.partyFor(a),partyCompletion:e=>authority.partyCompletion(e),
     },
   });
@@ -262,6 +280,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       }),
       post:Object.freeze({
         read:(s:S)=>post?.actions.read(s)??deny('formal-post-not-installed'),
+        reclaim:bridge.creek.reclaimCourier,
         pickup:(s:S)=>post?.actions.pickup(s)??deny('formal-post-not-installed'),
         stamp:(s:S)=>post?.actions.stamp(s)??deny('formal-post-not-installed'),
         return:(s:S)=>post?.actions.return(s)??deny('formal-post-not-installed'),
