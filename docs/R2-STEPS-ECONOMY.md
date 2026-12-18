@@ -64,6 +64,8 @@
 
 ## R2-ECO-03
 
+> **同源方案已交：经济代理**｜正常满袋合成误记违规；下一步接原容量判据的无副作用预检，尚无源修，不改原扣发或权限。｜2026-12-18 12:21（UTC+8）｜基线 `223b8f5`。
+
 **把普通包、真实结果和动作回执放进同一事务** · [认领与原范围](R2-TASK-BOARD.md#r2-eco-03) · [总索引](R2-EXECUTION.md)
 
 **先读**　[repo.ts](../server/src/db/repo.ts) · [room.ts](../server/src/net/room.ts) · [craft.ts](../server/src/net/actions/craft.ts) · [r2_orchard_local_grain.ts](../server/src/sim/r2_orchard_local_grain.ts)
@@ -80,7 +82,7 @@
 
 ## R2-ECO-04
 
-> **执行中：经济代理**｜沿真实 J→双磨查旧请求能否绑定原订单及指定磨程；原批粮守恒、实际 K 交托与外层提交仍阻塞。｜2026-12-18 12:14（UTC+8）｜基线 `a996548`。
+> **正式消费者未接：经济代理**｜真实 J→双磨的阶段候选未入主干，现有练习内存调用不算正式。原订单、原粮和交托仍阻塞。｜2026-12-18 12:21（UTC+8）｜基线 `223b8f5`。
 
 **固定双磨、留种、复称和交托** · [认领与原范围](R2-TASK-BOARD.md#r2-eco-04) · [总索引](R2-EXECUTION.md)
 
