@@ -134,6 +134,9 @@ import { PartyPhase, endParty, partyStateOf } from './actions/start_party.ts';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { lookupActionHandler } from './actions/action_table.ts';
+import { SqliteDb } from '../db/driver.sqlite.ts';
+import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
+import type { StorefrontActionContext } from './actions/buy_item.ts';
 import { tameOwnerOf } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
 import { knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, restoreStoryWitness, storyWitnessOf, type NpcStoryMarks } from './actions/npc_talk.ts';
@@ -1901,6 +1904,9 @@ export interface WorldSaveHost {
    * 任何一段失败,库存与背包都回到原样(见 `actions/buy_item.ts` 的判序)。
    */
   purchaseCommit?(itemId: number, qty: number): { ok: boolean; cost: number; reason: string };
+  /** Ordinary native counters only; absence does not change the legacy BUY_ITEM path. */
+  readMerchantCounter?: NativeStorefront['readMerchantCounter'];
+  buyAtMerchantCounter?: NativeStorefront['buyAtMerchantCounter'];
   /**
    * **炼金首创冠名 + 537 陈列投影**(`ALCHEMY_LAB` 的系统落点)。
    *
@@ -2309,6 +2315,8 @@ export interface ActionPayload {
   seed?: unknown;
   /** `RESET_WORLD`:二次确认(只接受字面 true —— 重置是不可逆破坏性动作)。 */
   confirm?: unknown;
+  /** New optional ordinary-WS store envelope. Generic transports cannot authorize it. */
+  storefront?: unknown;
   /** `BUY_ITEM`:购买件数(正整数;**缺省不等于 1**,缺了就是 `INVALID`)。 */
   qty?: unknown;
   /** `BUY_ITEM` / alchemy:客户端请求号(可选幂等键;给了就**原样**透传)。 */
@@ -2731,6 +2739,8 @@ export class RoomRuntime {
   private pendingViolations: Violation[] = [];
   /** Scoped server object identities only, never client input or a player's cached balance. */
   private readonly craftInventoryInputs = new WeakMap<object, { actorId: string; persisted: number }>();
+  /** Only fresh server-created action envelopes are admitted; never a field read off the wire. */
+  private readonly storefrontAdmissions = new WeakMap<ActionPayload, { actorId: string; current: () => boolean }>();
 
   /* ══════════ ★ WS-FND-123:boss 投影 / 派对记账打通 / 播报下发 ══════════
    *
@@ -4202,6 +4212,31 @@ export class RoomRuntime {
 
   /* ── 4.4 动作分派(RoomAction 的**执行层**)── */
 
+  /** Single synchronous native WS request; all economics still use ordinary BUY_ITEM dispatch and budget. */
+  dispatchWsStorefront(actorId: string, request: StorefrontRequest, ownsSocket: () => boolean): ActionOutcome {
+    const db = this.db, host = this.worldSaveHost, member = this.members.get(actorId);
+    const player = this.state.players.find(p => p.id === actorId);
+    if (!(db instanceof SqliteDb) || host === null ||
+      typeof host.readMerchantCounter !== 'function' || typeof host.buyAtMerchantCounter !== 'function') {
+      return { ok: false, kind: 'NOT_IMPLEMENTED', reason: '此房间没有正式货架' };
+    }
+    if (this.status !== RoomStatus.OPEN) return { ok: false, kind: 'ROOM_CLOSED', reason: '房间未开放' };
+    let inCall = true;
+    const current = (): boolean =>
+      inCall && member !== undefined && member.connected && this.members.get(actorId) === member &&
+      player !== undefined && this.state.players.includes(player) && this.state.roomId === this.id &&
+      this.db === db && this.worldSaveHost === host && this.status === RoomStatus.OPEN && ownsSocket();
+    if (!current()) return { ok: false, kind: 'PERMISSION', reason: '当前摊位席位已变更' };
+    const payload: ActionPayload = { storefront: request };
+    this.storefrontAdmissions.set(payload, { actorId, current });
+    try {
+      return this.dispatchAction(actorId, RoomAction.BUY_ITEM, payload);
+    } finally {
+      inCall = false;
+      this.storefrontAdmissions.delete(payload);
+    }
+  }
+
   /**
    * 把 `authorize()` 的「许可」变成「执行 + 回执」—— **查注册表**,把活交给该动作自己的模块。
    *
@@ -4326,6 +4361,8 @@ export class RoomRuntime {
     if (outcome.ok && action === RoomAction.RESET_WORLD) this.saveWorldNow('reset');
     /* ★ WS-FND-123(P1-4/P1-5):回执出口。只在**成功**回执上加新键,
        失败回执的形状一个字节都不动(既有断言不受影响)。 */
+    // Private storefront replies leave room-wide notices for the next ordinary action receipt.
+    if (action === RoomAction.BUY_ITEM && this.storefrontAdmissions.get(payload)?.actorId === actorId) return outcome;
     return outcome.ok ? this.withPartyReceipt(outcome) : outcome;
   }
 
@@ -4504,7 +4541,9 @@ export class RoomRuntime {
        用交叉类型交出:处理器侧 `Partial<ItemReadPort>` 窄化即可。 */
     /* ★ WS-FND-248:炼金端口可选;宿主没有 ⇒ 不挂这个键(与修前逐位相同)。 */
     const forgePort = rt.worldSaveHost?.alchemyForgePort?.();
-    const ctx: ActionContext & ItemReadPort & CarryCapacityPort & Partial<CraftCapacityReadPort> = {
+    const storefront = action === RoomAction.BUY_ITEM ? rt.storefrontAdmissions.get(payload) : undefined;
+    const ctx: ActionContext & ItemReadPort & CarryCapacityPort & Partial<CraftCapacityReadPort & StorefrontActionContext> = {
+      ...(storefront !== undefined && storefront.actorId === actorId ? { admittedStorefront: storefront.current } : {}),
       actorId,
       action,
       payload,
