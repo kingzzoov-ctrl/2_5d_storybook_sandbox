@@ -15,6 +15,8 @@
 
 **接手任务**　打开[逐项执行手册](docs/R2-EXECUTION.md)，按任务号查前置条件、源码入口、实施步骤、正反例和交接模板。
 
+**普通手机货架：** V1 默认文件档玩家到晨曦镇原柜台，可查看同一运行房间的现货、选一件购买。目录不预留货；结算或断线待核时不自动重买。不是 R2 正式地区入口。
+
 **制作入口：** [九区 × 八项制作缺口与里程碑](docs/R2-PRODUCTION-INTEGRATION.md)。世界、玩法、任务和[美术制作](docs/R2-STEPS-ART.md)同步推进。人物从[同镜头方向样](docs/R2-STEPS-LIFE.md#r2-art-01)开始，场景可从[溪湾水闸与水尺原件](art/r2/source/environments/creek-bay/waterworks/v1/README.md)接手。另见[手机探索、战斗和断线反馈设计稿](art/r2/source/ui/feedback/v1/README.md)。整体制作接入后再测试，审核合并与发布验收分开。
 
 **晨曦群岛 R2 开发中，尚未开放试玩。** 制作状态更新于 2026-12-18 14:26（UTC+8），含普通路径至 #219。[交付板](docs/DELIVERY-BOARD.md)另列普通路径和低地服务端最近合入，以及正式入口仍缺什么。
