@@ -118,8 +118,8 @@ import { STORY_NPCS, STORY_NPC_SPOTS } from './npc/story_npcs.ts';
 import { STORY_QUESTS } from './npc/story_quest_data.ts';
 import { setStoryWiring } from './npc/story_wiring.ts';
 import { createNpcLive } from './npc/npc_live.ts';
-import { breedChildDef, listBredChildren } from './npc/breed_driver.ts';
-import type { BreedChild, BreedDriverOptions } from './npc/breed_driver.ts';
+import { breedChildDef, listBredChildDialogue } from './npc/breed_driver.ts';
+import type { BreedChildDialogue, BreedDriverOptions } from './npc/breed_driver.ts';
 import { addScore, partyStateOf } from './net/actions/start_party.ts';
 import { scoreOfPartyEvent } from './party/scoring.ts';
 import { sleepStateOf } from './net/actions/sleep.ts';
@@ -581,9 +581,9 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
        位置经 `npcWirePositions()` 下行,搭话按内核里的**实时位置**判距(`npc_talk.ts#nearbyNpc` 的 `npcNearestWire`)。
        ★ WS-FND-600:孩子**不进站位表**。站位表是 WS-FND-360 为「活态内核不收新居民」加的静态兜底,孩子进了孩子内核之后,
        把床格写进去只剩副作用 —— 孩子走开后玩家站到空床格旁仍能搭上看不见的孩子(幽灵)。站位表只留 `STORY_NPC_SPOTS`。
-       两个调用必须相邻、且每次都从「旧 35 位 + 全量孩子」重算(同 WS-FND-380 的纪律);启动期与出生 / 退隐时共用这一个函数。
+       两个调用必须相邻、且每次都从「旧 35 位 + 全量孩子」重算(同 WS-FND-380 的纪律);启动与台词名册实际变化时共用这一个函数。
        `setStoryWiring` 保持多行写法:WS-FND-405 钉着启动期那一行单行字面恰出现一次。 */
-    const applyRoster = (children: readonly BreedChild[]): void => {
+    const applyRoster = (children: readonly BreedChildDialogue[]): void => {
       setActiveNpcs([...OVERWORLD_NPCS, ...STORY_NPCS, ...children.map(breedChildDef)]);
       setStoryWiring({
         table: STORY_QUESTS,
@@ -598,7 +598,9 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
       },
       objAt: (x, y) => sim.blockAt(x, y),
       nowMs: () => deps.clock?.nowMs() ?? Date.now(),
-      onRoster: applyRoster,
+      /* NpcLive 仍用原 onRoster 入册。阶段变化只更新普通搭话名册，不调入册。 */
+      onRoster: () => {},
+      onDialogueRoster: applyRoster,
     };
     if (archiveDb instanceof SqliteDb) {
       /* ★ WS-FND-697:注入 `questIdPrefix`,动态任务持久计数(db/quest_counters.ts)的 `max_seq` 要它;
@@ -607,7 +609,7 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
       try {
         live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed, lazyStore, breedOptions);
         /* 重启后不必等第一个调度周期:库里已有的孩子立刻进名册。 */
-        applyRoster(listBredChildren(lazyStore, roomId));
+        applyRoster(listBredChildDialogue(lazyStore, roomId));
       } catch (e) {
         console.warn(`[index] 居民库不可用,居民降级为内存存档(本次启动不落盘):${e instanceof Error ? e.message : String(e)}`);
         live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed);
