@@ -31,6 +31,8 @@
 
 ## R2-INT-02
 
+> **执行中：总装代理**（原生 Dot）｜本次子项：确认空包写者与同事务存档的最小可实施范围｜认领基线：`e12d33fa6306`｜2026-12-18 10:24（UTC+8）。只代表本次子项，不代表整卡通过或前置解除。
+
 **收拢角色档案的持久写权** · [认领与原范围](R2-TASK-BOARD.md#r2-int-02) · [总索引](R2-EXECUTION.md)
 
 **先读**　[repo.ts](../server/src/db/repo.ts) · [room.ts](../server/src/net/room.ts) · [r2_dawn_creek_formal_host.ts](../server/src/net/r2_dawn_creek_formal_host.ts) · [r2_orchard_local_grain.ts](../server/src/sim/r2_orchard_local_grain.ts)
