@@ -11948,13 +11948,22 @@ export class WorldSim {
       /* 房间识别是慢帧产物;地形刚变过就先刷一次(脏标记由 `setCell` 维护)。 */
       if (this.roomsDirty) this.refreshRooms();
       const house = new Set(this.greenhouseCells().map((c) => `${c.x},${c.y}`));
-      const cover = this.sprinklerCoverage();
+      /* Only greenhouse crops can use sprinkler water. Keep the same coverage
+         snapshot before any growth or delivery, but don't scan for outdoor crops. */
+      let cover: ReadonlySet<string> | undefined;
+      if (house.size > 0) {
+        for (const cell of this.roomSystemsState.crops.values()) {
+          if (!house.has(`${cell.x},${cell.y}`)) continue;
+          cover = this.sprinklerCoverage();
+          break;
+        }
+      }
       const input: GrowInput = {
         dayFraction: frac,
         night: this.isNightNow(),
         weather: this.weatherNow,
         isGreenhouse: (x: number, y: number) => house.has(`${x},${y}`),
-        hasSprinkler: (x: number, y: number) => cover.has(`${x},${y}`),
+        hasSprinkler: (x: number, y: number) => cover?.has(`${x},${y}`) ?? false,
         /* ★ FND125-11 世界侧落货口:产物**真的落到地面**(`dropItem` 是地面的
            唯一写口)。`productId === null` = 内容表没有这件作物的产物 ⇒ 如实回
            `'NONE'`,由 `wiring.ts` 记进 `unlanded` 而不是编一件物品出来。 */
