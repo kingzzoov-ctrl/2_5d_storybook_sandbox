@@ -859,7 +859,7 @@ interface OrdinaryRoomView {
   inventory: boolean;
 }
 
-/** Only called on an applied FULL. A merged player's default (0,0,0) is not wire evidence. */
+/** Check wire proof before publishing pose. A merged player's default (0,0,0) is not evidence. */
 function hasFullRoomAndPlayer(bytes: Uint8Array, room: OrdinaryRoomView): boolean {
   let packet: ReturnType<typeof decodePacket>;
   try { packet = decodePacket(bytes); } catch { return false; }
@@ -1424,8 +1424,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
             if (!isCurrentOpenSocket(sock)) return;
             /* ★ WS-FND-167:握手真的完成了 ⇒ "等 welcome"的超时作废。 */
             clearTimeouts();
-            // Welcome binds the actual socket, epoch, room and player together.
-            if (!store.authorityStale) store.resetForNewConnection();
+            // A welcome starts fresh pose proof, not a new physical ACK sequence.
+            store.markPoseStale();
             ordinaryRoom = typeof w.roomId === 'string' && w.roomId !== ''
               && typeof w.playerId === 'string' && w.playerId !== ''
               ? { socket: sock, epoch, roomId: w.roomId, playerId: w.playerId, ownFull: false, inventory: false }
@@ -1529,15 +1529,17 @@ export function createSession(opts: SessionOptions): SessionHandle {
       // Discard an old socket before it can replace players, tick or ACK. Terrain/NPC prewarm is separate.
       if (!isCurrentOpenSocket(sock)) return;
       const room = ordinaryRoomOf(sock);
-      const r = store.apply(cls.payload);
-      if (r.changed) {
-        // The validated packet's second byte is its op. Only re-read a FULL, not every delta.
-        if (room !== null && cls.payload[1] === PacketOp.FULL) {
-          room.ownFull = hasFullRoomAndPlayer(cls.payload, room);
-        }
-        // Prewarm can render; keep the store's position/ACK stale before notifying listeners.
-        if (room?.ownFull !== true) store.resetForNewConnection();
+      // Byte 1 selects the FULL proof check only; store still validates every packet.
+      const full = cls.payload[1] === PacketOp.FULL;
+      if (room !== null && (full ? hasFullRoomAndPlayer(cls.payload, room) : room.ownFull)) {
+        const r = store.apply(cls.payload);
+        if (full && r.changed) room.ownFull = true;
+        opts.events.onFrame(r, store);
+        return;
       }
+      // A welcomed socket owns its wire ACK even while the scene is only a preview.
+      const r = store.apply(cls.payload, room === null ? 'prewelcome-view' : 'connection-ack');
+      if (room !== null && full && r.changed) room.ownFull = false;
       opts.events.onFrame(r, store);
     }) as never);
 
