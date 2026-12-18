@@ -118,6 +118,7 @@ import { STORY_NPCS, STORY_NPC_SPOTS } from './npc/story_npcs.ts';
 import { STORY_QUESTS } from './npc/story_quest_data.ts';
 import { setStoryWiring } from './npc/story_wiring.ts';
 import { createNpcLive } from './npc/npc_live.ts';
+import { bindOrdinaryBirthColourRoom } from './npc/npc_breed.ts';
 import { breedChildDef, listBredChildDialogue } from './npc/breed_driver.ts';
 import type { BreedChildDialogue, BreedDriverOptions } from './npc/breed_driver.ts';
 import { addScore, partyStateOf } from './net/actions/start_party.ts';
@@ -607,6 +608,15 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
          db 层不 import quests 目录,约定只有 `dynamic_quest.ts` 这一个来源。 */
       const lazyStore = createLazyLivingWorldStore(archiveDb, () => deps.clock?.nowMs() ?? Date.now(), { questIdPrefix });
       try {
+        let mainFile: unknown;
+        try {
+          mainFile = archiveDb.connection().all('PRAGMA database_list', []).find((row) => row.name === 'main')?.file;
+        } catch {
+          /* 文件身份无法核实时继续用旧骰，不因为这个读失败而降级居民库。 */
+        }
+        if (typeof mainFile === 'string' && mainFile.length > 0 && mainFile !== ':memory:') {
+          bindOrdinaryBirthColourRoom(lazyStore, roomId);
+        }
         live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed, lazyStore, breedOptions);
         /* 重启后不必等第一个调度周期:库里已有的孩子立刻进名册。 */
         applyRoster(listBredChildDialogue(lazyStore, roomId));
