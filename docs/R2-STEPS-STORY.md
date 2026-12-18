@@ -74,6 +74,8 @@
 
 ## R2-QUE-03
 
+> **本人章末回读子项：主线代理交件、经济代理已静审**｜同档同人已见证可回读原凭据，不返跑水尺、不重发；首次仍须真实脚位、实水、本人工作及外层提交。不能凭此开河原。
+
 **以实际贡献和亲眼读水签溪湾章末** · [认领与原范围](R2-TASK-BOARD.md#r2-que-03) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_creek_bay_chapter.ts](../server/src/quests/r2_creek_bay_chapter.ts) · [r2_fixed_quest.ts](../server/src/quests/r2_fixed_quest.ts) · [r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts) · [DESIGN-R2-CH01-HYDRAULICS.md](DESIGN-R2-CH01-HYDRAULICS.md)

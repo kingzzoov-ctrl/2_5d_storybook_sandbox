@@ -242,10 +242,16 @@ export function installFormalCreekChapter<S>(options:{
   return Object.freeze({
     registration:FORMAL_CREEK_REGISTRATION,
     ownHandoff(session:S) {
-      const a=actor(session);if(!a)return null;
-      const me=replay().fixed.players.get(a);
-      return me?.witnessedWith?{chapter:'creek-bay' as const, key:'creek-bay:return-water-witness' as const,
-        route:me.route, work:me.work!.via}:null;
+      try {
+        // This is a committed personal fact, not a view into the caller's savepoint.
+        if(db.isTransactionActive?.()!==false)return null;
+        const a=actor(session);if(!a||db.isTransactionActive?.()!==false)return null;
+        const s=replay(),me=s.fixed.players.get(a);
+        if(me?.witnessedWith!=='witness:minimum'||!me.work||s.chapter.players.get(a)?.witnessedMinimum!==true||
+           actor(session)!==a||db.isTransactionActive?.()!==false)return null;
+        return Object.freeze({chapter:'creek-bay' as const,key:'creek-bay:return-water-witness' as const,
+          route:me.route,work:me.work.via});
+      }catch{return null;}
     },
     readOwn(session:S){const a=actor(session);return a?state(replay(),a):deny('no-active-owner');},
     reclaimCourier(session:S,seq:number){
@@ -384,11 +390,49 @@ export function installFormalCreekChapter<S>(options:{
       });
     },
     witness(session:S){
-      const a=actor(session);if(!a)return deny('no-active-owner');
-      const p=roomPos(a);
-      if(!p||!near(p,CREEK_BAY_GRAYBOX.water.recipients[1]!.at,4)||!witnessedWater())return deny('visit-working-downstream-meter');
-      return db.transaction(()=>{const s=replay();return recordPost(s)&&fixed(s,a,'witness:minimum',{kind:'witness'})
-        ?state(s,a):deny('own-work-or-live-water-missing');});
+      try {
+        if(db.isTransactionActive?.()!==false)return deny('witness-requires-own-transaction');
+        const a=actor(session);if(!a)return deny('no-active-owner');
+        const proof='witness:minimum';
+        const beforeOrAfterCommit=()=>db.isTransactionActive?.()===false&&actor(session)===a&&db.isTransactionActive?.()===false;
+        const insideOwnCommit=()=>db.isTransactionActive?.()===true&&actor(session)===a&&db.isTransactionActive?.()===true;
+        const completed=(s:Replay)=>{
+          const me=s.fixed.players.get(a);
+          return me?.witnessedWith===proof&&!!me.work&&s.chapter.players.get(a)?.witnessedMinimum===true;
+        };
+        // The existing unique key is only a replay hint. A request from
+        // elsewhere need not replay the full journal unless this own key exists.
+        if(!beforeOrAfterCommit())return deny('recheck-own-witness');
+        const known=db.get('SELECT 1 FROM r2_creek_chapter_events_v1 WHERE world_save=? AND save_epoch=? AND event_key=?',
+          [...key,quote('fixed',a,proof)]);
+        if(known!==undefined){
+          const previous=replay();
+          return completed(previous)&&beforeOrAfterCommit()?state(previous,a):deny('recheck-own-witness');
+        }
+
+        const atWorkingMeter=()=>{
+          const p=roomPos(a);
+          return !!p&&near(p,CREEK_BAY_GRAYBOX.water.recipients[1]!.at,4)&&witnessedWater();
+        };
+        if(!atWorkingMeter())return deny('visit-working-downstream-meter');
+        if(!beforeOrAfterCommit())return deny('recheck-own-witness');
+        const result=db.transaction(()=>{
+          if(!insideOwnCommit())return deny('recheck-own-witness');
+          const s=replay();
+          // Another real invocation may already have committed after the read.
+          if(completed(s))return state(s,a);
+          if(!s.fixed.players.get(a)?.work)return deny('own-work-or-live-water-missing');
+          if(!atWorkingMeter())return deny('visit-working-downstream-meter');
+          if(!insideOwnCommit())return deny('recheck-own-witness');
+          if(!recordPost(s))return deny('own-work-or-live-water-missing');
+          if(!atWorkingMeter()||!insideOwnCommit()||!fixed(s,a,proof,{kind:'witness'})||
+             !completed(s)||!insideOwnCommit())throw Error('Creek witness must roll back');
+          return state(s,a);
+        });
+        // A failure or stale visit after COMMIT is resolved by reading again,
+        // not by repeating work, moving the player, or granting an award.
+        return beforeOrAfterCommit()?result:deny('recheck-own-witness');
+      }catch{return deny('recheck-own-witness');}
     },
   });
 }
