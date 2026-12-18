@@ -719,10 +719,19 @@ function openDbFile(path: string, nowMs: number): DbLike {
     if (dir !== '' && dir !== '.') mkdirSync(dir, { recursive: true });
   }
   const db = openNodeSqlite(path);
-  /* 失败**不吞**:迁移漂移是 fail-closed 的(见 `SqliteDb.bootstrap` 的 docblock),
-     在这里吞掉等于「带着不确定的结构跑起来」。 */
-  db.bootstrap(nowMs);
-  db.bootstrapWorldArchives(nowMs);
+  /* 初始化失败时尝试关闭本次自开的连接，不返回半初始化的句柄。 */
+  try {
+    db.bootstrap(nowMs);
+    db.bootstrapWorldArchives(nowMs);
+  } catch (bootstrapError) {
+    try {
+      db.close();
+    } catch {
+      /* 关闭失败不等于仍开着或已关闭；日志也不得盖过原初始化错误。 */
+      try { console.warn('[index] SQLite 初始化失败后，未能确认自开的连接已关闭。'); } catch { /* 保留原错误 */ }
+    }
+    throw bootstrapError;
+  }
   return db;
 }
 
