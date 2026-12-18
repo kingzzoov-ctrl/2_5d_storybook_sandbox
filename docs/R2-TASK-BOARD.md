@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **当前流转（2026-12-18 13:20，北京时间）**：[#180](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/180) 普通本人真采集、[#181](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/181) 重连姿态与确认分流、[#184](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/184) 同房复归、[#186](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/186) 露天作物省扫描、[#187](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/187) 居民招呼已合。正式跨区仍缺目标真实落身和角色写权。
+> **流转快照 · 2026-12-18 14:05（UTC+8）**　主干核至 [#213](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/213)。本页先查在途复审，再看六组分工和任务卡。正式跨区仍缺目标真实落身和角色写权。
 
 
 本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，美术已启用，整体制作接入后再测试，未开放部署。源码复审不是实机验收。
@@ -19,6 +19,18 @@
 
 > 任务号｜负责人或 @GitHub｜状态｜基线 SHA｜分支/PR｜独占路径｜独立复审人｜确切证据｜未覆盖/阻塞｜接手第一步｜更新时间（UTC+8）
 
+## 在途独立复审
+
+以下为 Codex 的三个子项，其他分工仍按原负责人推进。复核前打开 PR 核对最新提交。若与表中 SHA 不符，先读追加差异。审核意见要注明对应 SHA、确认过的调用链、仍缺的证据和阻塞程度。验收状态以实际合入与对应任务卡为准。
+
+| 优先级和任务 | 待审 PR 与提交 | 首先核对 | 不得据此勾选 |
+| --- | --- | --- | --- |
+| P0 [INT-02](R2-STEPS-HOST.md#r2-int-02) | [#211](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/211) · [ad60e2d](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/ad60e2d9f1a07c7078fe4b72dafc433c54e8dfcf) | 冷读后仅改干地，核第二次重启能否保留水位。原行消失、换代或水位不合要先回滚。核关房提示是否保留未知语义 | 512² 超限、跨实例唯一写者、旧档修复 |
+| P1 [QUE-03](R2-STEPS-STORY.md#r2-que-03) | [#202](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/202) · [4e4b5d2](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/4e4b5d2784048accbd1bd3f370e275fdfa429ecd) | 有公共记录后退回 315，首次本人见证应被拒绝。已有本人见证可回读，不能重发 | 整章、团队入账、河原通行 |
+| P1 [ART-12](R2-STEPS-ART.md#r2-art-12) 溪湾水情卡已认领 | [#206](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/206) · [2fcbd3f](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/2fcbd3fdd07a17aa6a008ee67f33e64390a90073) | 同访重新落身、离格撤权、异步旧图和低水回落。闸内有水不足以启用过水图。其他美术包可分领 | 原件独审、正式宿主、真机与全区预算 |
+
+以上三支在 [#210](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/210) 的隔离工作区共同合并无冲突。与同版主干相比，类型检查均有 73 条既有诊断，按文件、列号、错误码与信息核对无新增。未做运行测试，未代签独立复审。任务改动后用 `node scripts/check-r2-task-links.mjs` 复核链接。
+
 ## 当前六路认领
 
 | 角色 | 首要任务 | 状态与交接点 |
@@ -28,7 +40,7 @@
 | 故事 | [R2-QUE-04](R2-STEPS-STORY.md#r2-que-04) | 主线代理做普通人可发现的真柜台首购界面，固定任务状态不借购买修改。 |
 | 经济 | [R2-ECO-07](R2-STEPS-ECONOMY.md#r2-eco-07) | 经济代理做原生房真目录、单件重核和回执；炼金重连修复已合。 |
 | 战斗/客户端 | [R2-CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02) | 战斗代理核普通本人武器装备缺口，波波落点与重连地面表已合。 |
-| 居民/家户 | [R2-NPC-03](R2-STEPS-LIFE.md#r2-npc-03) | 居民代理已交新生真脚位，待独审；文件档前向亲缘与本人接位已合。 |
+| 居民/家户 | [R2-NPC-03](R2-STEPS-LIFE.md#r2-npc-03) | 居民代理的新生脚位过滤已独审并合入 #213，继续核实际成人上工。 |
 
 ## 已勾｜范围内完成
 
