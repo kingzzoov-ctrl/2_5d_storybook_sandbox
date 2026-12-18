@@ -20,6 +20,12 @@
 - 普通连接与真实数据：[#176](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/176) 新入席记录本人一次读档来源；[#177](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/177) 新连接先清旧 Boss 目标；[#178](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/178)、[#179](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/179) 启动失败收尾；[#181](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/181) 已欢迎连接的合法移动确认不等于已有本人位置；[#184](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/184) 同房原席快照真写才复归；[#185](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/185) SQL 更新零行计跳过。仍未打通独占写者、目标落身或正式账号授权。
 - 常规世界行为：[#182](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/182) 居民采集原目标确失效才接本人的新预约；[#186](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/186) 仅温室需读洒水覆盖，露天不做此全图扫描；[#187](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/187) 原社交目标真走远才换合法近邻。均为静态复核，没有真机或发布验证。
 
+### 当日后续｜13:20–13:30（UTC+8）
+
+- 普通居民：[#189](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/189) 双层床变单层后，原上铺活居民仍占同格时不重复收人；不是正式家户。
+- 普通建造与商店：[#191](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/191) 已知不能落格不先扣材料；[#192](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/192) 已知本房冻结结算不先扣金币，退款被拒不报成功；[#193](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/193) 联网触屏点放等本人位置和背包，合法稀疏空地仍可建。
+- [#190](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/190) 六张细卡更新了认领和复核。正式写权、同人跨房落地、即时撤权与主线接入仍未完成。仅静态复核，未测试、未部署。
+
 ## 制作流水｜2026-12-17（UTC+8）
 
 | 线 | 现在的位置 | 下一步 |
