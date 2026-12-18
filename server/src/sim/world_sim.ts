@@ -88,7 +88,7 @@ import { NEUTRAL_AFFINITY } from '../alchemy/degrade.ts';
    而解码/计划**只能有一份实现**(在 `world/archive.ts`),本文件不重写任何一条
    解码规则。方向仍是单向:`world/archive.ts` 只认识 `Chunk`,不认识 sim。 */
 import { decodeWorldArchive, planRestore, type RestorePlan } from '../world/archive.ts';
-import { FluidField, FLUID_CELL_BUDGET, FLUID_RATE_HZ, packFluidAmounts, readFluidAmounts, applyFluidAmounts } from '../world/fluid.ts';
+import { CAP, FluidField, FLUID_CELL_BUDGET, FLUID_RATE_HZ, packFluidAmounts, readFluidAmounts, applyFluidAmounts } from '../world/fluid.ts';
 /* ★ WS-FND-98:`safeMass` 是「质量归一 / 非法质量拒绝」的**唯一入口**(见 `physics/world.ts` §0)。 */
 import { PhysicsWorld, safeMass, type StepReport } from '../physics/world.ts';
 import { CarrySystem, CarryReject, JUMP_VZ, type CarryActor, type ChainNode, type ThrowResult } from '../physics/carry.ts';
@@ -7565,6 +7565,7 @@ export class WorldSim {
     if (nativeRoot) this.assertOrdinaryAssetRootIdle(db);
 
     const deferred: Array<() => void> = [];
+    const field = this.fluid, seed = this.worldSeed, biome = this.biomeName;
     let readyToCommit = false;
     let out: ReturnType<WorldSim['writeAssetSegments']>;
     try {
@@ -7593,6 +7594,11 @@ export class WorldSim {
     }
     /* COMMIT 未确认的路径走不到这里：原地格版本与水位签名仍是待保存状态。 */
     for (const advance of deferred) advance();
+    if (nativeRoot && out.ck.worldStateRow === 1
+      && field === this.fluid && seed === this.worldSeed && biome === this.biomeName) {
+      // 只许可下次核对本代水位，不是逐行写入回执；保留前仍须查真实行与内容。
+      this.warmFluidCheckpoint = out.ck.fluidBytes > 0 ? { db, roomId, field, seed, biome } : null;
+    }
     return out;
   }
 
@@ -7639,6 +7645,28 @@ export class WorldSim {
    * 会把**首次**存档也一起跳掉,库里永远没有水位表)。
    */
   private fluidSavedSignature = -1;
+  /** 只在本宿主确认普通原生根提交后建立；冷读和旧写轨不授予。 */
+  private warmFluidCheckpoint: { db: DbLike; roomId: string; field: FluidField; seed: number; biome: string } | null = null;
+
+  private matchingWarmFluidBlob(db: DbLike, roomId: string, previous: ReturnType<typeof loadWorldState>): Uint8Array | undefined {
+    const warm = this.warmFluidCheckpoint;
+    if (this.ordinaryAssetCommitUnknown || warm === null || warm.db !== db || warm.roomId !== roomId
+      || warm.field !== this.fluid || warm.seed !== this.worldSeed || warm.biome !== this.biomeName
+      || previous === undefined || previous.room_id !== roomId || previous.seed !== warm.seed
+      || previous.size_cells !== this.sizeCells || previous.biome !== warm.biome) return undefined;
+    const blob = previous.fluid_blob;
+    if (blob === null || blob.byteLength > WORLD_SAVE_FLUID_MAX_BYTES) return undefined;
+    const stored = readFluidAmounts(blob);
+    if (stored === null || stored.width !== this.fluid.width || stored.height !== this.fluid.height) return undefined;
+    // FNV 只筛选候选。精确对上数量，且冷端不会因容量或实墙丢水，才可保留。
+    for (let i = 0; i < stored.amount.length; i += 1) {
+      const amount = stored.amount[i];
+      if (amount !== this.fluid.amount[i] || amount < 0 || amount > CAP) return undefined;
+      if (amount > 0 && (this.fluid.solid[i] !== 0
+        || this.grid.isSolidAt(i % stored.width, Math.floor(i / stored.width)))) return undefined;
+    }
+    return blob;
+  }
 
   /** 世界上现在有几块**自上次落盘以来被改动过**的地形(0 = 空闲世界,存档零字节)。 */
   dirtyChunkCount(): number {
@@ -7777,6 +7805,10 @@ export class WorldSim {
              半个水位场读回来分不清「这里本来没水」与「这里的字节丢了」。 */
           fluidSkipped = 1;
         }
+      } else if (inTxn !== undefined && items.length > 0 && generationWiped === 0) {
+        // 这次本来就要写地图状态；重用已有 SELECT 里的原字节，不多写一行或重新编码。
+        fluid = this.matchingWarmFluidBlob(db, roomId, prev);
+        fluidBytes = fluid?.byteLength ?? 0;
       }
       saveWorldState(db, {
         roomId,
@@ -8827,6 +8859,9 @@ export class WorldSim {
     this.rng = mulberry32(seed);
     this.combatRng = mulberry32((seed ^ 0xc0ffee) >>> 0);
     this.worldSeed = seed;
+    // 即使种子未变，重建后的 FluidField 也不是原存档的在途水表。
+    this.fluidSavedSignature = -1;
+    this.warmFluidCheckpoint = null;
 
     /* 2 子系统**整件重建**(顺序与构造器逐行一致:地形 → 物理 → 电路 → 生物)。
        ⚠️ `carry` 必须在 `physics` **之后**建:`carryActors()` 在调用时抓
