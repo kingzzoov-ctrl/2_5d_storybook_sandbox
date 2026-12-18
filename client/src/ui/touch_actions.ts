@@ -12,7 +12,8 @@
  * 竖屏 390×844 与横屏 844×390 都不与既有圆钮、快捷栏、右上角触摸条相交。
  * 面板贴左、宽度让出右侧两列按钮(≈148px),所以打开时也不盖住动作键。
  */
-import { ENTRY_IDLE_STATUS, panelStatusOf } from '../net/action_entry.ts';
+import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
+import { ENTRY_IDLE_STATUS, panelStatusOf, type EntryOutcome } from '../net/action_entry.ts';
 import { ACTION_KEYS, facingLabel } from '../net/action_target.ts';
 import type { HaveDetail } from '../net/have_ledger.ts';
 import { craftRows, craftSummary, craftTap, type CraftRow } from './craft_panel.ts';
@@ -26,6 +27,8 @@ export interface TouchActionsPorts {
   have: () => HaveDetail;
   /** 发 `CRAFT`:与键盘 N 是同一个 `ActionEntry.craft`。 */
   craft: (input: { itemId: number; have: Record<string, number> }) => unknown;
+  /** Same selected item and floor-under-foot request as keyboard 4. */
+  sow?: () => Pick<EntryOutcome, 'sent' | 'status'>;
   /**
    * 最近一次动作的状态行(`ActionEntry.status`:已发 / 回执 ✓ / ✗ 理由)。
    * 交的是**原始值**:悬赏板轮询回执的让位由本文件的 `paintStatus` 经 `panelStatusOf` 做(WS-FND-312),
@@ -84,10 +87,19 @@ const btnCss = (right: number, bottom: number): string =>
 const S_ROW = 'min-height:48px;box-sizing:border-box;padding:6px 10px;display:flex;flex-direction:column;'
   + 'justify-content:center;border-top:1px solid rgba(246,217,168,.25);cursor:pointer;';
 
+// Local hint from the same item definitions as the server. Only the server can authorize sowing.
+function selectedSeedName(itemId: number, have: HaveDetail): string | null {
+  const count = have[String(itemId)] ?? 0;
+  if (!Number.isSafeInteger(count) || count < 1) return null;
+  const item = ITEM_BY_ID.get(itemId);
+  return item !== undefined && /播种|耕种/.test(item.note ?? '') ? item.name : null;
+}
+
 export function createTouchActions(ports: TouchActionsPorts): TouchActions {
   let els: {
     layer: HTMLElement; craftBtn: HTMLElement; placeBtn: HTMLElement; badge: HTMLElement;
     panel: HTMLElement; summary: HTMLElement; list: HTMLElement; status: HTMLElement;
+    sowButton: HTMLButtonElement | null;
     close: HTMLElement; notice: HTMLElement;
   } | null = null;
   let open = false;
@@ -135,7 +147,11 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     if (els === null) return;
     const doc = els.list.ownerDocument;
     const keep = els.list.scrollTop;
-    els.list.textContent = '';
+    if (els.sowButton === null) els.list.textContent = '';
+    else {
+      // Preserve the separate sow control (including keyboard focus), and keep recipe rows direct.
+      for (const child of Array.from(els.list.children)) if (child !== els.sowButton) child.remove();
+    }
     for (const r of rows) {
       const row = doc.createElement('div');
       row.style.cssText = S_ROW + (r.craftable ? '' : 'opacity:.55;');
@@ -191,6 +207,30 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     note = '';
     ports.craft(out.input);
     paintStatus();
+  };
+
+  const onSow = (): void => {
+    const sow = ports.sow;
+    if (!open || els === null || sow === undefined) return;
+    const view = ports.placeView();
+    let sent = false;
+    let text: string;
+    if (!view.connected) text = '播种：尚未联机';
+    else if (view.me === null || !Number.isFinite(view.me.x) || !Number.isFinite(view.me.y)) {
+      text = '播种：还没有本人的位置';
+    } else {
+      const seed = selectedSeedName(view.heldItemId, ports.have());
+      if (seed === null) text = '播种：先在快捷栏选一件背包里的种子';
+      else {
+        const out = sow();
+        sent = out.sent;
+        text = sent ? `已发送${seed}的播种请求，等待确认` : out.status;
+      }
+    }
+    note = sent ? '' : text;
+    paintStatus();
+    flash(text);
+    ports.say(text);
   };
 
   const onPlace = (): void => {
@@ -265,6 +305,25 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       /* 列表自己滚;用 click 触发(滚动手势不会误合成),pointerdown 已在面板上挡掉冒泡。 */
       const list = mk('flex:1 1 auto;overflow-y:auto;min-height:0;touch-action:pan-y;'
         + 'overscroll-behavior:contain;-webkit-overflow-scrolling:touch;', panel);
+      let sowButton: HTMLButtonElement | null = null;
+      if (ports.sow !== undefined) {
+        const sow = doc.createElement('button');
+        sow.type = 'button';
+        sow.dataset.touchAction = 'sow';
+        sow.textContent = '在脚下播种所选种子';
+        sow.style.cssText = S_ROW + 'width:100%;border:1px solid #f6d9a8;border-radius:8px;'
+          + 'font:inherit;font-weight:700;color:inherit;background:rgba(246,217,168,.12);';
+        // Leave pointerdown to the panel and native scrolling; only a click may sow.
+        sow.addEventListener('keydown', (ev) => {
+          if (ev.key === ' ' || ev.code === 'Space' || ev.key === 'Enter') ev.stopPropagation();
+        });
+        sow.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (sow.isConnected && sow.parentNode === list) onSow();
+        });
+        list.appendChild(sow);
+        sowButton = sow;
+      }
       list.addEventListener('click', (ev) => {
         const row = (ev.target as HTMLElement).closest<HTMLElement>('[data-craft-id]');
         if (row !== null) onCraftRow(Number(row.dataset.craftId));
@@ -281,7 +340,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         + 'font-size:13px;text-align:center;display:none;', layer);
       notice.id = 'touch_notice';
 
-      els = { layer, craftBtn, placeBtn, badge, panel, summary: summaryEl, list, status, close, notice };
+      els = { layer, craftBtn, placeBtn, badge, panel, summary: summaryEl, list, sowButton, status, close, notice };
     },
 
     isOpen() { return open; },
