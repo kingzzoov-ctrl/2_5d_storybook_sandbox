@@ -57,9 +57,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   if(dawnCreekTransactionState(db)!=='idle')throw Error('R2 Lowlands requires SQLite outer-transaction status');
   let retired=false,arrivalUnconfirmed=false,benchPaused=false;
   let bound:ReturnType<typeof assembleFormalDawnAndCreekOpening<S,J>>|null=null;
-  function validSave() {return !benchPaused&&openedSave();}
+  function canWrite(){return !benchPaused&&(!bound||bound.bridge.unconfirmedCrossing()===null);}
+  function validSave() {return canWrite()&&openedSave();}
   function openedSave() {
-    if(retired||(bound&&bound.bridge.unconfirmedCrossing()!==null))return false;
+    if(retired)return false;
     let o:ReturnType<typeof authority.opened>;
     try {o=authority.opened();} catch {o=null;}
     if(o?.db!==db||o.dawnRoomId!==roomId||o.creekRoomId!==creekRoomId||!same(o.domain,domain)){
@@ -86,7 +87,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     world.setCell(x,y,cell);
     world.fluid.setCell(x,y,{elev:cell.elev,base:cell.base,solid:world.grid.isSolidAt(x,y),amount:terrain.initialAmounts[i]});
   }
-  const writers=bindLowlandsWriters(db,domain,{[dawn]:roomId,[creek]:creekRoomId},version,openedSave,()=>!benchPaused);
+  const writers=bindLowlandsWriters(db,domain,{[dawn]:roomId,[creek]:creekRoomId},version,openedSave,canWrite);
   const roomDb=writers.adapters[creek];
   const rt=new RoomRuntime({roomId:creekRoomId,ownerId:options.ownerId,clock:options.clock,host:world,
     spawnOrigin:{x:terrain.entry[0]+.5,y:terrain.entry[1]+.5}},roomDb);
@@ -94,12 +95,12 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   attachedWater=live;
   const bodies=new Map<string,{visit:number;region:Area;body:object}>();
   let placing=false;
-  let transferring:{actor:string;region:Area;visit:number;to:Area}|null=null;
+  let transferring:{actor:string;region:Area;visit:number;to:Area;passage?:Passage;stillCurrent?:()=>boolean}|null=null;
   let releaseSource:(()=>boolean)|undefined;
   function runtime(r:Area):RoomRuntime {return r===dawn?bound!.opening.runtime:rt;}
   function sim(r:Area):WorldSim {return r===dawn?bound!.opening.world:world;}
   function stand(r:Area,map:string,[x,y]:readonly[number,number],_a:string) {
-    if(!validSave()||map!==version[r]||(r===creek&&!inside(x,y)))return false;
+    if(!openedSave()||map!==version[r]||(r===creek&&!inside(x,y)))return false;
     const w=sim(r),c=w.grid.fieldsAt(x,y);
     return c.elev===Elevation.GROUND&&c.floor===2&&c.obj===0&&!w.grid.isSolidAt(x,y)&&w.fluid.amountAt(x,y)===0;
   }
@@ -125,10 +126,16 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   function arrivalClear(r:Area,foot:readonly[number,number],actor:string) {
     return absent(r,actor)&&padFree(r,foot);
   }
-  function seat(s:S) {
-    if(!bound||bound.bridge.unconfirmedCrossing()!==null||!validSave()||!bound.bridge.allowsLiveBody(s))return null;
+  function verifiedSeat(s:S) {
     const a=authority.seatOf(s);
-    return a&&same(a,domain)&&key(a.actorId)&&writers.current(a.actorId,a.region,a.visit)?a:null;
+    if(!a||!same(a,domain)||!key(a.actorId)||authority.currentSessionOf(a.actorId)!==s)return null;
+    const b=bodies.get(a.actorId);
+    return b&&b.visit===a.visit&&b.region===a.region&&sim(b.region).physics.bodies.get(a.actorId)===b.body&&
+      writers.current(a.actorId,a.region,a.visit)?a:null;
+  }
+  function seat(s:S) {
+    if(!bound||!validSave()||!bound.bridge.allowsLiveBody(s))return null;
+    return verifiedSeat(s);
   }
   function crew(s:S) {const a=seat(s);return a?.region===creek?a:null;}
   function ownsRoute(a:string,route:'repair'|'courier'|'ecology') {
@@ -241,6 +248,96 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       }
     }
   }
+  // No body or identity comes from a crossing packet. The source is the
+  // only published actor until both the visit AND the new native join commit.
+  type Passage={
+    actor:string;region:Area;visit:number;to:Area;request:string;
+    sourceBody:object;release?:()=>boolean;restore?:()=>boolean;
+    discard?:()=>boolean;targetBody?:object;targetReady?:()=>boolean;
+  };
+  let pending:Passage|null=null;
+  function atSource(p:Passage) {
+    const {region,actor,visit}=p, live=bodies.get(actor), w=sim(region);
+    const pad=region===dawn?pads.town:pads.creek, pos=w.playerPosition(actor);
+    return live?.region===region&&live.visit===visit&&live.body===p.sourceBody&&
+      w.physics.bodies.get(actor)===p.sourceBody&&!!w.vitalsOf(actor)&&
+      runtime(region).members.get(actor)?.connected===true&&!!pos&&pos.z===0&&
+      Math.floor(pos.x)===pad.crossing[0]&&Math.floor(pos.y)===pad.crossing[1]&&
+      stand(region,pad.version,pad.crossing,actor);
+  }
+  function reserveTarget(actor:string,to:Area,visit:number) {
+    const p=transferring?.passage;
+    if(!p||p.actor!==actor||p.to!==to||p.visit+1!==visit||!releaseSource||
+       !transferring?.stillCurrent?.()||!atSource(p))throw Error('Changed crossing source');
+    const pad=to===dawn?pads.town:pads.creek, foot=pad.crossing;
+    if(!arrivalClear(to,foot,actor))throw Error('Destination occupied');
+    const writer=writers.reserve(actor,p.region,p.visit,to);
+    p.restore=writer.restore;
+    const w=sim(to), room=runtime(to), store=writers.adapters[to];
+    const x=foot[0]+.5,y=foot[1]+.5;
+    let placed:object|undefined, written=false;
+    function physical(){
+      const b=w.physics.bodies.get(actor);
+      if(!b||b.id!==actor||b.radius!==RADIUS_PLAYER||b.x!==x||b.y!==y||b.z!==0||
+          !w.vitalsOf(actor)||(placed&&b!==placed)||!padFree(to,foot,b)||
+          !stand(to,pad.version,foot,actor))return false;
+      placed=b;
+      return true;
+    }
+    const landing:TrustedVisitLanding={
+      actorId:actor,x,y,profileRoom:writer.profileRoom,
+      holdUncertainGrant(){retired=arrivalUnconfirmed=true;},
+      check(phase){
+        if(dawnCreekTransactionState(db)!=='active'||!transferring?.stillCurrent?.()||
+            !atSource(p)||!writers.current(actor,to,visit)||!stand(to,pad.version,foot,actor))return false;
+        if(phase==='empty')return arrivalClear(to,foot,actor);
+        if(!physical())return false;
+        if(phase==='written')written=true;
+        return true;
+      },
+    };
+    // join writes into a savepoint of the crossing transaction. No admission,
+    // snapshot, room token or capability escapes from this provisional member.
+    const joined=room.join({userId:actor},landing);
+    if(!joined.ok)throw Error('Target join rejected');
+    p.discard=room.prepareVisitRemoval(store,actor);
+    const snapshot=joined.snapshot;
+    if(joined.resumed||!snapshot?.length)throw Error('Missing first target snapshot');
+    const member=room.members.get(actor);
+    p.targetReady=()=>{
+      const blob=store.get('room_players',{room_id:room.id,user_id:actor})?.snapshot_blob;
+      const ps=room.playerState(actor);
+      return !!member?.connected&&room.members.get(actor)===member&&
+        ps?.x===x&&ps.y===y&&ps.z===0&&physical()&&writers.current(actor,to,visit)&&
+        blob instanceof Uint8Array&&blob.length===snapshot.length&&
+        blob.every((byte,i)=>byte===snapshot[i]);
+    };
+    if(!written||!placed||!landing.check('placed')||!p.targetReady())
+      throw Error('Unconfirmed destination foot');
+    p.targetBody=placed;
+    writers.verify(actor,to,visit);
+  }
+  function settlePassage(p:Passage) {
+    const {actor,region,visit,to,request}=p;
+    const result=bridge.reconcileCrossing(actor,region,visit,request,committed=>{
+      if(!openedSave()||!atSource(p)||!authority.hasOwnCharacter(actor))return false;
+      if(committed) {
+        if(!p.targetBody||!p.targetReady?.()||!p.release?.()||!absent(region,actor))return false;
+        bodies.set(actor,{region:to,visit:visit+1,body:p.targetBody});
+      } else {
+        // The readback proved both the source visit and absence of the next
+        // crossing. Only now may we discard the private target and restore the
+        // old write guard. Never call the ordinary save-on-leave path here.
+        if(p.restore&&!p.restore())return false;
+        if(!writers.current(actor,region,visit))return false;
+        if(p.discard&&!p.discard())return false;
+        if(!absent(to,actor))return false;
+      }
+      return true;
+    });
+    pending=result.status==='crossing-commit-unconfirmed'?p:null;
+    return result;
+  }
   function transfer(actor:string,region:Area,visit:number,to:Area) {
     const live=bodies.get(actor);
     if(!transferring||transferring.actor!==actor||transferring.region!==region||
@@ -249,6 +346,11 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
         !writers.current(actor,region,visit)||dawnCreekTransactionState(db)!=='active')
       throw Error('Missing character at handoff');
     releaseSource=runtime(region).checkpointVisit(writers.adapters[region],actor);
+    if(region!==to) {
+      const p=transferring.passage;
+      if(!p||!transferring.stillCurrent?.()||!atSource(p))throw Error('Lost source before transfer');
+      p.release=releaseSource;
+    }
     writers.move(actor,region,visit,to);
   }
   function release(actor:string,region:Area) {
@@ -277,17 +379,17 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       },
     },
     admissionOf(j:J){const a=admit(j);return a?{...a,region:dawn,mapVersion:version[dawn]}:null;},
-    seatOf:(s:S)=>authority.seatOf(s),
+    seatOf:verifiedSeat,
   },{
     openedSave:()=>validSave()?{connection:db,domain}:null,
     actionPaused:()=>benchPaused,
-    characterWrites:{begin:writers.begin,transfer,verify:writers.verify},
+    characterWrites:{begin:writers.begin,transfer,verify:reserveTarget},
     roomContent(r){
       if(!validSave())return null;
       const read=()=>validSave()?{...domain,regionKey:r,mapVersion:version[r]}:null;
       return {readRoomDomain:read,readOpenedSaveDomain:read};
     },
-    admissionOf:admit,seatOf:(s:S)=>authority.seatOf(s),hasOwnCharacter:a=>authority.hasOwnCharacter(a),
+    admissionOf:admit,seatOf:verifiedSeat,hasOwnCharacter:a=>authority.hasOwnCharacter(a),
     authoritativeBody(a){
       const b=bodies.get(a);if(!validSave()||!b||!runtime(b.region).members.get(a)?.connected)return null;
       if(sim(b.region).physics.bodies.get(a)!==b.body||!writers.current(a,b.region,b.visit))return null;
@@ -322,7 +424,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   const bridge=bound.bridge, opening=bound.opening;
   return Object.freeze({
     normalEntry:false as const,
-    /** Trusted server scheduler owns both initial join and destination materialization. */
+    /** Trusted server scheduler owns first join and same-visit reattachment.
+     * A crossing already places the destination before returning success. */
     materializeOwn(j:J){
       if(placing||transferring)return deny('arrival-in-progress');
       placing=true;
@@ -336,7 +439,9 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       if(hold!==null)return hold;
       if(dawnCreekTransactionState(db)!=='idle')return deny('crossing-needs-own-transaction');
       const a=seat(s);
-      if(!a||!key(request))return deny('no-current-crossing-request');
+      if(!a||!key(request)||authority.currentSessionOf(a.actorId)!==s)return deny('no-current-crossing-request');
+      const replay=bridge.replayOwn(s,request);
+      if(replay)return replay;
       const source=a.region===dawn?pads.town:pads.creek,target=a.region===dawn?pads.creek:pads.town;
       const p=sim(a.region).playerPosition(a.actorId);
       if(!p||p.z!==0||Math.floor(p.x)!==source.crossing[0]||Math.floor(p.y)!==source.crossing[1]||
@@ -346,22 +451,45 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       // Both Room instances use the bridge's actual SQL connection. Do not run
       // the source save inside an unrelated transaction and treat its return as a commit.
       if(dawnCreekTransactionState(db)!=='idle')return deny('crossing-needs-own-transaction');
-      transferring={actor:a.actorId,region:a.region,visit:a.visit,to:target.area};
+      const original=bodies.get(a.actorId);
+      if(!original)return deny('missing-source-body');
+      const passage:Passage={actor:a.actorId,region:a.region,visit:a.visit,to:target.area,request,sourceBody:original.body};
+      transferring={actor:passage.actor,region:passage.region,visit:passage.visit,to:passage.to,passage,
+        stillCurrent:()=>authority.currentSessionOf(passage.actor)===s&&
+          authority.hasOwnCharacter(passage.actor)&&validSave()};
       try {
         if(!runtime(a.region).saveWorldNow('manual'))return deny('save-before-crossing-required');
         if(!arrivalClear(target.area,target.crossing,a.actorId))return deny('arrival-occupied');
         const current=seat(s);
-        if(!current||current.actorId!==a.actorId||current.region!==a.region||current.visit!==a.visit)
+        if(!current||current.actorId!==a.actorId||current.region!==a.region||current.visit!==a.visit||
+            (current.region===creek&&post?.holdsMail(current.actorId)))
           return deny('changed-crossing-seat');
         const result=bridge.crossOwn(s,request);
-        // Never call ordinary leave after the commit. If cleanup fails the
-        // crossing is still durable, so keep its receipt and freeze the host.
-        if(result.status==='crossed')release(a.actorId,a.region);
-        return result;
+        if(result.status==='crossing-commit-unconfirmed'){
+          pending=passage;
+          return result;
+        }
+        if(!passage.release&&result.status!=='crossed')return result;
+        return settlePassage(passage);
       } finally {
         releaseSource=undefined;
         transferring=null;
       }
+    },
+    /** Same request, held installation only. Do not retry the crossing. */
+    reconcileCrossing(s:S,request:unknown){
+      const p=pending;
+      if(!p||request!==p.request||transferring||placing||!openedSave()||
+          dawnCreekTransactionState(db)!=='idle')return deny('no-matching-held-crossing');
+      transferring=p;
+      try {
+        const a=authority.seatOf(s);
+        if(!a||!same(a,domain)||a.actorId!==p.actor||authority.currentSessionOf(p.actor)!==s||
+            !((a.region===p.region&&a.visit===p.visit)||(a.region===p.to&&a.visit===p.visit+1)))
+          return deny('no-current-crossing-seat');
+        return settlePassage(p);
+      } catch {return deny('crossing-read-unavailable');}
+      finally {transferring=null;}
     },
     leaveOwn(s:S){
       if(placing||transferring||dawnCreekTransactionState(db)!=='idle')return false;
@@ -389,6 +517,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       }
     },
     moveOwn(s:S,move:Parameters<RoomRuntime['applyMove']>[1]){
+      if(placing||transferring)return null;
       const a=seat(s);return a?runtime(a.region).applyMove(a.actorId,move):null;
     },
     /** No authority/preview tool, unrestricted legacy RoomRuntime action or identity is projected. */
