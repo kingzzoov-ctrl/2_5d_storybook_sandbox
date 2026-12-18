@@ -759,7 +759,8 @@ function submitForge(ctx: ActionContext, host: WorldSaveHost, port: AlchemyForge
   const template = templateProducerFor(offered);
   /* 模板路线的主线记账(`noteCraftSuccess`)在 `brewTemplateProduct` 的成功出口里,旧 `{ itemId }` 形态共用同一处。
      已知 / 未知路线(下面)产出的是奇物,不推,理由见那处注释。 */
-  if (template !== null) return templateReceipt(brewTemplateProduct(ctx, host, template, orderId, stock), template);
+  // Match and spend only the offered materials now verified against the player's bag.
+  if (template !== null) return templateReceipt(brewTemplateProduct(ctx, host, template, orderId, offered), template);
 
   const tick = tickOf(ctx);
   const claim = claimFurnaceOrder(ctx.state, furnaceClaimKeyOf(ctx.actorId, ids, tick, orderId), tick);
