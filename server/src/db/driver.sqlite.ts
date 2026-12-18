@@ -484,7 +484,18 @@ export function openNodeSqlite(file = ':memory:'): SqliteDb {
     DatabaseSync: new (path: string) => NodeSqliteDb;
   };
   if (!nodeSqlite) throw new Error('当前 Node 不提供 node:sqlite(需 Node >= 22.5)');
-  return new SqliteDb(nodeSqliteConnection(new nodeSqlite.DatabaseSync(file)));
+  const raw = new nodeSqlite.DatabaseSync(file);
+  try {
+    return new SqliteDb(nodeSqliteConnection(raw));
+  } catch (configurationError) {
+    /* 包装内的 PRAGMA 失败时，调用方尚未拿到句柄，只有这里能尝试关闭。 */
+    try {
+      raw.close();
+    } catch {
+      try { console.warn('[sqlite] 配置失败后，未能确认自开的原生连接已关闭。'); } catch { /* 保留原错误 */ }
+    }
+    throw configurationError;
+  }
 }
 
 /**
