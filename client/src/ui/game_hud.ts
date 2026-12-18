@@ -11,6 +11,14 @@ import {
 } from '../stage/assembly_math.ts';
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
 import { ODDITY_ID_MIN, ODDITY_SUFFIX_DIGITS, disambiguateNames } from './alchemy_panel.ts';
+import type { PromptAction } from '../stage/prank_target.ts';
+
+/** 与显示的文字同一次决策所得的付费动作;只作界面意图证据,不代表服务端许可。 */
+export interface GameHudOfferPrompt {
+  readonly text: string;
+  readonly action: Extract<PromptAction, { kind: 'offer' }>;
+  readonly owner: Readonly<{ session: object; epoch: number; roomId: string; actorId: string }>;
+}
 
 /** HUD 一帧的输入。字段缺失一律用 `null`,不编数字。 */
 export interface GameHudView {
@@ -22,6 +30,8 @@ export interface GameHudView {
   target: { name: string; hp: number; maxHp: number; selected?: boolean } | null;
   /** 情境提示(如「按 T 与镇长说话」);空串 = 不显示 */
   prompt: string;
+  /** 有验证要求的献祭:一并绘制文字和动作证据,不能将证据贴到另一条普通提示上。 */
+  offerPrompt?: GameHudOfferPrompt;
   /** 最近一条反馈(动作回执 / 台词);空串 = 不显示 */
   toast: string;
   /** 背包明细(按物品 id 升序);来自服务端的 `inventory` 帧 */
@@ -72,6 +82,8 @@ export function heldLineOf(name: string, placeMode: boolean): string {
 export interface GameHudEvents {
   /** 情境提示卡被点(手机上它就是互动键) */
   onPrompt?: () => void;
+  /** true 表示已处理或阻止本次点击;不再走旧分派。只传实际写进卡片的献祭视图。 */
+  onGuardedPrompt?: (painted: GameHudOfferPrompt | null) => boolean;
   /** 快捷栏某一格被点(传物品 id) */
   onSelectItem?: (itemId: number) => void;
   /** 触屏互动按钮被点(传对应的键名 `e` 采集 / `f` 拾取);不给 ⇒ 不显示按钮(键盘设备) */
@@ -221,6 +233,7 @@ export function createGameHud(): GameHud {
   let nameOf: ((itemId: number) => string | undefined) | undefined;
   let lastToast = '';
   let toastUntil = 0;
+  let paintedOffer: GameHudOfferPrompt | null = null;
 
   return {
     mount(root, events): void {
@@ -264,7 +277,12 @@ export function createGameHud(): GameHud {
       prompt.id = 'gh_prompt';
       prompt.style.pointerEvents = 'auto';
       prompt.style.cursor = 'pointer';
-      prompt.addEventListener('pointerdown', (ev) => { ev.preventDefault(); events?.onPrompt?.(); });
+      prompt.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        const shown = prompt.isConnected && prompt.style.display !== 'none' &&
+          paintedOffer?.text === prompt.textContent ? paintedOffer : null;
+        if (events?.onGuardedPrompt?.(shown) !== true) events?.onPrompt?.();
+      });
       onSelect = events?.onSelectItem;
       nameOf = events?.itemName;
 
@@ -420,8 +438,10 @@ export function createGameHud(): GameHud {
           : '';
       }
 
-      els.prompt.style.display = view.prompt === '' ? 'none' : 'block';
-      els.prompt.textContent = view.prompt;
+      const promptText = view.offerPrompt?.text ?? view.prompt;
+      els.prompt.style.display = promptText === '' ? 'none' : 'block';
+      els.prompt.textContent = promptText;
+      paintedOffer = promptText === '' ? null : view.offerPrompt ?? null;
 
       if (view.toast !== lastToast) {
         lastToast = view.toast;

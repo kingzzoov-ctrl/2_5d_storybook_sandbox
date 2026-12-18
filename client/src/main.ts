@@ -35,10 +35,11 @@ import { occupantNameAt, placeTapAt } from './ui/place_tap.ts';
 /* ★ WS-FND-257:上一条说的祭坛判定与提示文案(`nearestAltarOffering` / `offeringHintLine`)已并入 `stage/prank_target.ts#decidePrompt`,main.ts 不再直接引用它们。 */
 /* ★ WS-FND-242(G10):触屏「整蛊」—— 手里是整蛊玩具、半径内有别的玩家时,提示卡写「点这里用「玩具」整蛊「某人」」,点它就发带 targetId 的 USE_ITEM(纯函数在 `stage/`,有判据)。 */
 import { decidePrompt, nearestPrankTarget, useItemInputOf, type PromptAction, type PromptDecision } from './stage/prank_target.ts';
+import { ALTAR_PLACES, ALTAR_USE_RANGE, type AltarPlace } from './stage/altar_offering.ts';
 /* 攻击反馈只读当前本人的回执；生物与 Boss 的场上血条仍走权威快照。 */
 import { describeAttackFeedback, describeAttackSent } from './net/attack_feedback.ts';
 import { createFirstPickTrail } from './ui/first_pick_trail.ts';
-import { createGameHud } from './ui/game_hud.ts';
+import { createGameHud, type GameHudOfferPrompt } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
 import { ITEM_BY_ID } from '../../shared/constants/items.ts';
 /* NPC 表的**线上形状** —— 与 `boot.setNpcs` 的入参是同一个类型(共享协议层)。 */
@@ -722,7 +723,7 @@ function main(): void {
   };
   /**
    * ★ WS-FND-257:提示卡与点击的**唯一**决策(`stage/prank_target.ts#decidePrompt`):一次算出 `{ text, action }`,
-   * 卡片读 `.text`、点击读 `.action`,「写的是整蛊、点下去发说话」在构造上不可能。
+   * 同一份输入下文案和动作成对;网络帧也可能在绘制与点击之间换输入。波波献祭单独核已显示的原意图。
    * 优先级 说话 → 拾取 → 献祭 → 整蛊(WS-FND-242 / 233 / 228 的判据钉着,优先级没变,只是不再各判一遍)。
    * NPC 的「够不够近」住在 `three/boot.ts#nearbyNpc`(stage 不能依赖 three),以 `npcAt` 注入。
    */
@@ -795,8 +796,41 @@ function main(): void {
       npcs: npcList, ledger: npcQuestProgress, bag, chunks: terrain,
       talkTarget: me === null ? null : nearbyNpc(npcList, me.x, me.y)?.id ?? null });
   };
+  const jellyAltar = ALTAR_PLACES.find((p) => p.offeringId === 734 && p.bossId === 'boss_jelly_king');
+  const sameAltar = (a: AltarPlace, b: AltarPlace): boolean =>
+    a.offeringId === b.offeringId && a.bossId === b.bossId && a.x === b.x && a.y === b.y;
+  const offerPromptOwner = (): GameHudOfferPrompt['owner'] | null => {
+    const current = session;
+    if (current?.ordinaryActionViewReady !== true) return null;
+    const actorId = handle.store.localPlayerId;
+    const roomId = handle.store.state.roomId;
+    return actorId === '' || roomId === '' ? null : { session: current, epoch: current.epoch, actorId, roomId };
+  };
+  const jellyOfferToPaint = (me: { id: string; x: number; y: number } | undefined): GameHudOfferPrompt | undefined => {
+    if (jellyAltar === undefined || me === undefined ||
+        !(Math.hypot(me.x - jellyAltar.x, me.y - jellyAltar.y) <= ALTAR_USE_RANGE)) return undefined;
+    const owner = offerPromptOwner();
+    if (owner === null || owner.actorId !== me.id) return undefined;
+    const { action, text } = promptNow();
+    if (action.kind !== 'offer' || !sameAltar(action.place, jellyAltar)) return undefined;
+    return { text, action: { kind: 'offer', place: { ...action.place } }, owner };
+  };
+  const guardJellyOfferTap = (painted: GameHudOfferPrompt | null): boolean => {
+    const next = promptNow();
+    if (next.action.kind !== 'offer' || next.action.place.offeringId !== 734) return false;
+    const owner = offerPromptOwner();
+    // 例：别人抢先捡走地堆时，仍显示「拾取」的点击不能静默变成献祭。
+    if (owner !== null && painted !== null && painted.action.kind === 'offer' &&
+        painted.owner.session === owner.session && painted.owner.epoch === owner.epoch &&
+        painted.owner.roomId === owner.roomId && painted.owner.actorId === owner.actorId &&
+        painted.text === next.text && sameAltar(painted.action.place, next.action.place)) {
+      performPrompt(next.action);
+    }
+    return true; // 确认或拒绝都到此为止,不再走旧点击路径。
+  };
   gameHud.mount(root, {
     onPrompt: () => { performPrompt(promptNow().action); },
+    onGuardedPrompt: guardJellyOfferTap,
     onSelectItem: (id) => { tapPlaceMode = nextPlaceMode(tapPlaceMode, lastItemId, id); lastItemId = id; },
     /* 采集、拾取、拆除是三个独立触屏操作；不根据目标类型自动改发拆除。 */
     ...(coarsePointer ? {
@@ -1296,6 +1330,7 @@ function main(): void {
         /* ★ WS-FND-485:选中的目标仍然有效 ⇒ 卡上画它(名字前挂「◎ 」);否则与基线一样取最近的怪。 */
         target: targetCardView(near),
         prompt: promptNow().text,
+        offerPrompt: jellyOfferToPaint(meState),
         toast: toastText,
         bag, bagCapacity, heldItemId: lastItemId,
         /* ★ WS-FND-485:点放模式开着 ⇒ 手持行补「点地放置中」(`ui/game_hud.ts#heldLineOf`),让人看得出下一次轻点空地会放东西而不是攻击。 */
