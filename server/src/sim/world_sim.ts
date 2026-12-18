@@ -598,6 +598,8 @@ export const WORLD_SAVE_FLUID_MAX_BYTES = 1048576;
 export interface MaterialApi {
   /** 该格 obj 层 id(0 = 空)。 */
   blockAt(x: number, y: number): number;
+  /** 与 placeBlock 共用的只读拒绝检查；有拒因时不应先扣材料。 */
+  blockPlacementError?(x: number, y: number, objId: number): string | null;
   /**
    * 放一个块(玩家语义:判世界内 / 该格空 / 该格无实体)。
    *
@@ -2285,6 +2287,23 @@ export class WorldSim {
     return this.inWorld(x, y) ? this.grid.objIdAt(Math.floor(x), Math.floor(y)) : 0;
   }
 
+  /** 与 placeBlock 共用边界、格上物件与原生刚体判定。只读，不写格、不发事件。 */
+  blockPlacementError(x: number, y: number, objId: number): string | null {
+    if (!this.inWorld(x, y)) return `坐标 ${x},${y} 在世界外`;
+    if (!Number.isInteger(objId) || objId <= 0) return `物件 id 非法:${objId}`;
+    const gx = Math.floor(x);
+    const gy = Math.floor(y);
+    const cur = this.grid.objIdAt(gx, gy);
+    if (cur !== 0) return `该格已有物件(${cur})`;
+    /* 玩家与生物都在原生刚体表，不从房间成员或网络投影猜占位。 */
+    for (const b of this.physics.bodies.values() as IterableIterator<{ x: number; y: number }>) {
+      if (Math.floor(b.x) === gx && Math.floor(b.y) === gy) {
+        return '该格上有实体站着,不能放置';
+      }
+    }
+    return null;
+  }
+
   /**
    * 放一个块(**玩家语义的薄入口**)。
    *
@@ -2313,21 +2332,10 @@ export class WorldSim {
     objId: number,
     actorId?: string,
   ): { ok: true } | { ok: false; reason: string } {
-    if (!this.inWorld(x, y)) return { ok: false, reason: `坐标 ${x},${y} 在世界外` };
-    if (!Number.isInteger(objId) || objId <= 0) return { ok: false, reason: `物件 id 非法:${objId}` };
-    const gx = Math.floor(x);
-    const gy = Math.floor(y);
-    const cur = this.grid.objIdAt(gx, gy);
-    if (cur !== 0) return { ok: false, reason: `该格已有物件(${cur})` };
-    /* 实体占用:直接读物理刚体(玩家与生物都在 `bodies` 里)。
-       不用"格上有没有人"的启发式 —— 那会漏掉被击退到别格、或正卡在格边的。 */
-    for (const b of this.physics.bodies.values() as IterableIterator<{ x: number; y: number }>) {
-      if (Math.floor(b.x) === gx && Math.floor(b.y) === gy) {
-        return { ok: false, reason: '该格上有实体站着,不能放置' };
-      }
-    }
-    this.setCell(gx, gy, { obj: objId });
-    /* ★ WS-FND-189:成功点 —— 世界真的多了一个块(三个失败分支都在上面 return 了)。 */
+    const reason = this.blockPlacementError(x, y, objId);
+    if (reason !== null) return { ok: false, reason };
+    this.setCell(Math.floor(x), Math.floor(y), { obj: objId });
+    /* ★ WS-FND-189:只在真的放下后记录归属。 */
     if (actorId !== undefined) this.emitMainline(MAINLINE_BUS_KIND.place, actorId, placePayload(actorId, objId));
     return { ok: true };
   }
