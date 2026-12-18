@@ -190,6 +190,15 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
   const meters=CREEK_BAY_GRAYBOX.water.recipients;
   const homes=meters.find(m=>m.id==='homes')?.at,nursery=meters.find(m=>m.id==='nursery')?.at;
 
+  /** Local removal hint only. No DB, authority callback or permission to read. */
+  function atWaterworks(actor:string) {
+    if(!initial||!station)return false;
+    const {grid,fluid}=initial.world,p=initial.world.playerPosition(actor);
+    const [x,y]=station;
+    return !!p&&p.z===0&&Math.floor(p.x)===x&&Math.floor(p.y)===y&&
+      grid.cellAt(x,y)===expectedClosed(x,y)&&!grid.isSolidAt(x,y)&&fluid.amountAt(x,y)===0;
+  }
+
   /** Explicit look at the communal U board. No trial, repair, chapter replay,
    * permission to operate a gate, or witness action is implied by this read. */
   function readWaterworks(s:S,expectedActor:string) {
@@ -199,11 +208,7 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       if(!room||!actor||actor!==expectedActor||!rev(room.publicRevision)||!rev(room.terrainRevision)||
         typeof room.minimumSupply!=='boolean')return null;
       const {grid,fluid}=room.world;
-      const p=room.world.playerPosition(actor);
-      const [sx,sy]=station;
-      if(!p||p.z!==0||Math.floor(p.x)!==sx||Math.floor(p.y)!==sy||
-        grid.cellAt(sx,sy)!==expectedClosed(sx,sy)||grid.isSolidAt(sx,sy)||fluid.amountAt(sx,sy)!==0||
-        fluid.width!==side||fluid.height!==side||fluid.pendingObj.length!==0)return null;
+      if(!atWaterworks(actor)||fluid.width!==side||fluid.height!==side||fluid.pendingObj.length!==0)return null;
 
       const rows=db.all(meterQuery,waterRoutes.flatMap(()=>key));
       if(rows.length!==Number(room.minimumSupply))return null;
@@ -529,7 +534,7 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     },commitWater:commit,
   });
   return Object.freeze({
-    readWaterworks,
+    atWaterworks,readWaterworks,
     actions:Object.freeze({fit:works.fit,install:works.install,refundUnused:works.refundUnused,openEcologySpillway,openCourierSluice}),
     canBeginCourierCommission,
     canOperateReceivedCourierSluice,

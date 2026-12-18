@@ -7,7 +7,7 @@ type Reading = Readonly<{
   visit: number; publicRevision: number; terrainRevision: number;
   repair: Pair; courier: Pair; ecology: Pair; homes: Level; nursery: Level;
 }>;
-type Reader = { read(): unknown; close(): void };
+type Reader = { read(): unknown; present(): boolean; close(): void };
 type ArtPage = { manifest: Uint8Array; png: Uint8Array };
 const labels = {
   closed: '闸板合拢', 'open-empty': '开闸 · 无水', 'open-wet': '开闸 · 有水',
@@ -100,7 +100,18 @@ export function mountR2CreekWaterworksCard(
   let bitmap: ImageBitmap | null = null;
   let closed = false;
   let prior: Reading | null = null;
-  const stopped = () => closed || lifetime.aborted || !host.isConnected || doc.hidden;
+  const view = doc.defaultView;
+  let frame: number | undefined;
+  function stopped() {
+    if (closed || lifetime.aborted || !host.isConnected || doc.hidden || !view) return true;
+    try { return port.present() !== true; } catch { return true; }
+  }
+  // This only checks local presence before paint. It never requests a new
+  // gauge reading, advances the room or accesses the visit journal.
+  function beforePaint() {
+    if (!view || stopped() || root.parentNode !== host) return close();
+    try { frame = view.requestAnimationFrame(beforePaint); } catch { close(); }
+  }
   function clearReadings() {
     readings.querySelectorAll('canvas').forEach(canvas => { canvas.width = canvas.height = 0; });
     readings.replaceChildren();
@@ -108,6 +119,7 @@ export function mountR2CreekWaterworksCard(
   function close() {
     if (closed) return;
     closed = true;
+    if (frame !== undefined) view?.cancelAnimationFrame(frame);
     lifetime.removeEventListener('abort', close);
     doc.removeEventListener('visibilitychange', visibility);
     doc.defaultView?.removeEventListener('pagehide', close);
@@ -180,6 +192,8 @@ export function mountR2CreekWaterworksCard(
   dismiss.addEventListener('click', close);
   refresh.addEventListener('click', read);
   host.append(root);
+  beforePaint();
+  if (closed) return null;
   if (art) {
     void decode(art, stopped).catch(() => null).then(page => {
       if (stopped()) { page?.close(); close(); return; }
