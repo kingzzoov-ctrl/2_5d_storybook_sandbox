@@ -24,6 +24,8 @@
 
 ## R2-NPC-01
 
+> **执行中：居民代理（只读）**｜核封存名册如何接原生加载，以及旧写者实停的必要条件。未开正式房或普通入口。
+
 **让原生加载器只接管已封存的名册** · [认领与原范围](R2-TASK-BOARD.md#r2-npc-01) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_native_resident_room_scope.ts](../server/src/npc/r2_native_resident_room_scope.ts) · [npc_live.ts](../server/src/npc/npc_live.ts) · [livingworld_sqlite_store.ts](../server/src/db/livingworld_sqlite_store.ts) · [r2_resident_role_runtime.ts](../server/src/npc/r2_resident_role_runtime.ts)
