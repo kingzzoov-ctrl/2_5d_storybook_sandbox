@@ -95,6 +95,12 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     const w=sim(r),c=w.grid.fieldsAt(x,y);
     return c.elev===Elevation.GROUND&&c.floor===2&&c.obj===0&&!w.grid.isSolidAt(x,y)&&w.fluid.amountAt(x,y)===0;
   }
+  function arrivalClear(r:Area,[x,y]:readonly[number,number],actor:string) {
+    const physics=sim(r).physics;
+    // An unproven same-ID seat/body cannot be reused. Occupancy is native same-cell
+    // occupancy (including bodies outside the member table), not a reservation.
+    return !runtime(r).members.has(actor)&&!physics.bodies.has(actor)&&physics.occupantsAt(x,y).length===0;
+  }
   function seat(s:S) {
     if(!validSave()||!bound?.bridge.allowsLiveBody(s))return null;
     const a=authority.seatOf(s);
@@ -202,9 +208,11 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       if(b?.region===v.region&&b.visit===v.visit&&runtime(v.region).members.get(a.actorId)?.connected)
         return Object.freeze({status:'live-member' as const,region:v.region,visit:v.visit});
       if(b)return deny('previous-body-not-retired');
+      const f=v.returnPosition;
+      if(!arrivalClear(v.region,[Math.floor(f.x),Math.floor(f.y)],a.actorId))return deny('arrival-occupied');
       if(v.region===dawn){if(opening.admit(j).status!=='dawn-member')return deny('dawn-not-ready');}
       else if(!rt.join({userId:a.actorId}).ok)return deny('creek-not-ready');
-      const w=sim(v.region),rRt=runtime(v.region),f=v.returnPosition;
+      const w=sim(v.region),rRt=runtime(v.region);
       w.setPlayerPos(a.actorId,f.x,f.y);
       const at=w.playerPosition(a.actorId);
       if(!at||Math.floor(at.x)!==Math.floor(f.x)||Math.floor(at.y)!==Math.floor(f.y)||at.z!==0){
@@ -224,6 +232,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
         return deny('need-actual-threshold');
       if(a.region===creek&&post?.holdsMail(a.actorId))return deny('return-or-receive-your-sealed-mail');
       if(!runtime(a.region).saveWorldNow('manual'))return deny('save-before-crossing-required');
+      if(!arrivalClear(target.area,target.crossing,a.actorId))return deny('arrival-occupied');
       const result=bridge.crossOwn(s,request);
       if(result.status==='crossed') {
         bodies.delete(a.actorId);
