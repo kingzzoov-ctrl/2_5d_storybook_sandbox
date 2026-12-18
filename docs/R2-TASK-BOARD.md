@@ -37,7 +37,7 @@
 - [x] **R2-ECO-00** 河原农仓本人补粮的原包对账（[#118](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/118)）；普通包未挂。 <a name="r2-eco-00"></a>[复核卡](R2-STEPS-ECONOMY.md#r2-eco-00)
 - [x] **R2-WLD-00** 回页、河原、潮盐的原岸宽路回撤（[#119](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/119)）；未开放交通。 <a name="r2-wld-00"></a>[复核卡](R2-STEPS-WORLD.md#r2-wld-00)
 - [x] **R2-NPC-00** 实到岗判据、原生初始 NPC ID 事务预留（[#120](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/120)、[#123](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/123)）；未挂居民加载器。 <a name="r2-npc-00"></a>[复核卡](R2-STEPS-LIFE.md#r2-npc-00)
-- [x] **R2-QUE-00** 暂关不安全木班、D2 签收前验证资格（[#121](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/121)、[#122](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/122)）；旧单恢复和签后撤权尚无。 <a name="r2-que-00"></a>[复核卡](R2-STEPS-STORY.md#r2-que-00)
+- [x] **R2-QUE-00** 暂关不安全木班、D2 签收前验证资格（[#121](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/121)、[#122](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/122)）；当时不含旧单恢复与签后撤权，后者见 [R2-QUE-02](#r2-que-02)。 <a name="r2-que-00"></a>[复核卡](R2-STEPS-STORY.md#r2-que-00)
 - [x] **R2-ENV-00** D3 不再用旧路线窗口开闸，D1/D3 内部识别合法存档 ID、最终水据必须真写（[#124](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/124)、[#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)）；未开放正式房。 <a name="r2-env-00"></a>[复核卡](R2-STEPS-STORY.md#r2-env-00)
 
 ## 1｜总装、可信会话、发布
@@ -61,7 +61,10 @@
 ## 3｜固定主线与区域任务
 
 - [ ] **R2-QUE-01｜P0｜阻塞｜故事＋经济：工坊原生制作恢复。** #502 本人一木出两板、本人 action receipt 与章进度真原生提交；不凭当前库存猜旧 pending，不自动再发。前置 INT-02、ECO-03。 <a name="r2-que-01"></a>[执行卡](R2-STEPS-STORY.md#r2-que-01)
-- [ ] **R2-QUE-02｜P0｜后续｜故事＋总装：D2 签后撤权。** 区分明确撤权和查询失败；只对同原件未消费、无本人/团队工作证据的情况新增补偿；真站 U 取回同件，亲自退 P 后才换线，不删历史、不发下一批。 <a name="r2-que-02"></a>[执行卡](R2-STEPS-STORY.md#r2-que-02)
+- [ ] **R2-QUE-02｜P0｜待审｜故事＋总装：D2 签后撤权。** 区分明确撤权和查询失败；只对同原件未消费、无本人/团队工作证据的情况新增补偿；真站 U 取回同件，亲自退 P 后才换线，不删历史、不发下一批。 <a name="r2-que-02"></a>[执行卡](R2-STEPS-STORY.md#r2-que-02)
+
+> R2-QUE-02｜Codex（本次云端接手）｜待审｜e12d33f｜[待审 #134](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/134)｜仅正式邮务、C1 补偿事件、水务未提交判定和低地宿主的 D2 接口，不改过界和 D3 快帧｜待独立复审｜[候选 7e8e3ac 的状态表](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/7e8e3accc67bc5bea1d4cd015e6fc3fa748ce9f4/docs/R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#L22-L37)｜缺正式撤权及团队出箱提供方，未测｜先审 U 取回与开闸互斥、原 P 归还｜2026-12-18 10:23 UTC+8
+
 - [ ] **R2-QUE-03｜P1｜进行中｜故事：本人真实溪湾章末。** 现场看过下游水且有本人的实际贡献才结，旁观者不写；协作必须本人显式参与。纸稿、公水状态、另一人的完成不替代个人见证；给 WLD-01 确切同档证据。 <a name="r2-que-03"></a>[执行卡](R2-STEPS-STORY.md#r2-que-03)
 - [ ] **R2-QUE-04｜P1｜阻塞｜故事＋经济：河原本人固定首磨。** 本人真首渡、看两台实磨、原 J 留种同一固定批、K 真交托；旧批、随机单、他人货或只有背包不算。前置 WLD-01、ECO-03/04、NPC-02。 <a name="r2-que-04"></a>[执行卡](R2-STEPS-STORY.md#r2-que-04)
 - [ ] **R2-QUE-05｜P2｜待审｜故事：风廊/夜窑各一步。** W2 真走进汤屋只记退避子步；K2 本人按时还原灯只记借还，不勾全章。未有真实正式房则关闭。 <a name="r2-que-05"></a>[执行卡](R2-STEPS-STORY.md#r2-que-05)
@@ -112,7 +115,7 @@
 - [ ] **R2-ART-09｜P2｜可领｜生物＋战斗：八首领与预警。** 先交波波八态和三联预警，再交其余七位的专属形体、读招和撤场。 <a name="r2-art-09"></a>[执行卡](R2-STEPS-ART.md#r2-art-09)
 - [ ] **R2-ART-10｜P1｜待审｜界面＋客户端：反馈图章与手机画面。** 12 枚图章、横竖探索和战斗布局、读屏和重连反馈。 <a name="r2-art-10"></a>[执行卡](R2-STEPS-ART.md#r2-art-10)
 
-> R2-ART-10｜Codex｜待审｜937fc83｜art/r2-feedback-stamps｜`art/r2/source/ui/feedback/v1/`｜待独立复审｜[6b6d873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/6b6d87376c3b7c11f80073032d0799f673efe74c) · [手机界面与图章](../art/r2/source/ui/feedback/v1/README.md)｜仅静态稿，未修改客户端，未验设备｜核对三种尺寸、提示状态与裁片，交 ART-12 接入｜2026-12-18 10:44 UTC+8
+> R2-ART-10｜Codex｜待审｜937fc83｜[原件入库 #140](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/140) · 099750a｜`art/r2/source/ui/feedback/v1/`｜待独立复审｜[6b6d873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/6b6d87376c3b7c11f80073032d0799f673efe74c) · [手机界面与图章](../art/r2/source/ui/feedback/v1/README.md)｜仅静态稿，未修改客户端，未验设备｜核对三种尺寸、提示状态与裁片，交 ART-12 接入｜2026-12-18 10:44 UTC+8
 
 - [ ] **R2-ART-11｜P2｜可领｜音频＋界面：音效和静音提示。** 15 个声音位置，逐项列来源、触发、停止和无声替代。 <a name="r2-art-11"></a>[执行卡](R2-STEPS-ART.md#r2-art-11)
 - [ ] **R2-ART-12｜P1｜可领｜技术美术＋总装：图集、预算与房间显示。** 按包核来源和预算，接入须取到同访次权威投影，交失效、降级与资源回收路径。 <a name="r2-art-12"></a>[执行卡](R2-STEPS-ART.md#r2-art-12)
