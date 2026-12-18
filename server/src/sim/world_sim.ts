@@ -4915,12 +4915,12 @@ export class WorldSim {
    *
    * ## `actorId`(可选,★ WS-FND-189)
    *
-   * 给了才在**这次伤害之后**发一条「Boss 血量比例」的主线事实(主线第 6 步)。
-   * 与 `breakBlock(..., actorId?)` 同一条纪律:不给 ⇒ 与接线前逐位相同。
+   * 同时有出手者且实际扣到护盾或血量,才在**这次伤害之后**发「Boss 血量比例」的主线事实(主线第 6 步)。
+   * 没有出手者或实际扣减为零 ⇒ 不报进度。
    *
    * ⚠️ 这里**不判阈值**:`hpRatio <= 0.5` 的判定只在
-   * `quests/mainline.ts#BOSS_HP_THRESHOLD` 一处。本条每条伤害都发一次
-   * (含「打了一下但还早」的那种)—— 世界侧只报**事实**(现在是多少),
+   * `quests/mainline.ts#BOSS_HP_THRESHOLD` 一处。有效攻击即使还没到一半,也照常报当前比例:
+   * 世界侧只报**事实**(现在是多少),
    * 「算不算打到一半」由状态机判;在这里再判一次就是两份阈值。
    *
    * ⚠️ 接线状态如实记:生产调用点是 `attackBossAuthorized`(WS-FND-225,玩家点「攻」打 Boss,带出手者);
@@ -4939,13 +4939,13 @@ export class WorldSim {
         const book = this.bossLedger.get(bossId) ?? new Map<string, number>();
         book.set(actorId, (book.get(actorId) ?? 0) + dealt);
         this.bossLedger.set(bossId, book);
-      }
-      const st = this.bossRaid.stateOf(bossId);
-      /* 比值口径与 `bosses/phases.ts:324` 逐字相同(`maxHp === 0 ⇒ 0`),
-         不另写一份「血条怎么算」。 */
-      if (st !== undefined) {
-        const hpRatio = st.maxHp === 0 ? 0 : st.hp / st.maxHp;
-        this.emitMainline(MAINLINE_BUS_KIND.bossProgress, actorId, bossProgressPayload(actorId, bossId, hpRatio));
+        const st = this.bossRaid.stateOf(bossId);
+        /* 比值口径与 `bosses/phases.ts:324` 逐字相同(`maxHp === 0 ⇒ 0`),
+           不另写一份「血条怎么算」。 */
+        if (st !== undefined) {
+          const hpRatio = st.maxHp === 0 ? 0 : st.hp / st.maxHp;
+          this.emitMainline(MAINLINE_BUS_KIND.bossProgress, actorId, bossProgressPayload(actorId, bossId, hpRatio));
+        }
       }
     }
     return r;
