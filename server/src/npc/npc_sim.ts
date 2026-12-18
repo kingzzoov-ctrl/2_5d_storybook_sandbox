@@ -445,6 +445,8 @@ export interface NpcSim {
    * 没有这个居民 ⇒ `false` 且什么都不改。
    */
   engage(npcId: string, nowMs: number): boolean;
+  /** 仅接收普通子代调度器在原走动名册更新后读到的已提交成年；不写档或重载。 */
+  projectCommittedChildAdult(room: string, birthNpcId: string): void;
   /** 把所有已加载 NPC 的进度写回(关服 / 换房前调用)。 */
   flush(nowMs: number): void;
   agentViews(): NpcAgentView[];
@@ -478,6 +480,8 @@ interface AvoidEntry {
 
 interface Agent {
   npcId: string;
+  /** 只在原生子代装载行有前向出生证时记本人；不是席位、名字或床。 */
+  confirmedBirthNpcId: string | null;
   name: string;
   stage: NpcStage;
   level: number;
@@ -556,9 +560,17 @@ function validRecipe(r: NpcRecipe): boolean {
  */
 export function createNpcSim(
   store: LivingWorldStore, port: NpcWorldPort,
-  opts: { leashAll?: boolean; ordinaryCraftHomeRoom?: string } = {},
+  opts: {
+    leashAll?: boolean;
+    ordinaryCraftHomeRoom?: string;
+    ordinaryBirthStage?: {
+      roomId: string;
+      birthOf(row: NpcRow): Readonly<{ roomId: string; birthNpcId: string }> | undefined;
+    };
+  } = {},
 ): NpcSim {
   const ordinaryCraftHomeRoom = opts.ordinaryCraftHomeRoom;
+  const ordinaryBirthStage = opts.leashAll === true ? opts.ordinaryBirthStage : undefined;
   let roomId = '';
   let agents: Agent[] = [];
   let lodAtTick = -1;
@@ -724,8 +736,12 @@ export function createNpcSim(
     const keep = prev !== undefined;
     const x = Math.min(Math.max(b.x, 0.5), lim - 0.5);
     const y = Math.min(Math.max(b.y, 0.5), lim - 0.5);
+    const birth = ordinaryBirthStage !== undefined && ordinaryBirthStage.roomId === roomId &&
+      row.roomId === roomId && row.stage === 'CHILD' ? ordinaryBirthStage.birthOf(row) : undefined;
+    const confirmedBirthNpcId = birth !== undefined && birth.roomId === roomId && birth.birthNpcId === row.npcId
+      ? birth.birthNpcId : null;
     return {
-      npcId: row.npcId, name: row.name, stage: row.stage,
+      npcId: row.npcId, confirmedBirthNpcId, name: row.name, stage: row.stage,
       level: Math.max(1, row.level), xp: Math.max(0, row.xp), classes: { ...row.classes },
       pendingXp: 0, pendingClassXp: {},
       x, y, homeX: b.homeX, homeY: b.homeY,
@@ -1602,6 +1618,13 @@ export function createNpcSim(
       /* 赋值而不是取最大:再次搭话从**那一刻**重新计时,连点也只会多站 `NPC_TALK_HOLD_MS`。 */
       a.holdUntilMs = nowMs + NPC_TALK_HOLD_MS;
       return true;
+    },
+
+    projectCommittedChildAdult(room: string, birthNpcId: string): void {
+      if (ordinaryBirthStage?.roomId !== room || roomId !== room) return;
+      const a = agents.find(actor => actor.npcId === birthNpcId && actor.confirmedBirthNpcId === birthNpcId &&
+        actor.stage === 'CHILD' && !actor.gone && actor.hp > 0);
+      if (a !== undefined) a.stage = 'ADULT';
     },
 
     flush(nowMs: number): void {
