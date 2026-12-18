@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **本轮流转（2026-12-18 12:21，北京时间）**：[居民退避 #154](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/154)、[普通普攻反馈 #155](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/155) 已合；正式角色、过区与恢复都未交。当前认领看下面六路及各细化卡。
+> **当前流转（2026-12-18 12:31，北京时间）**：[#157 溪湾本人补登](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/157)、[#158 普通丢弃](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/158)、[#159 普通 Boss 进度](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/159) 已合。正式入房和恢复仍未交。
 
 
 本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，美术已启用，整体制作接入后再测试，未开放部署。源码复审不是实机验收。
@@ -23,12 +23,12 @@
 
 | 角色 | 首要任务 | 状态与交接点 |
 | --- | --- | --- |
-| 总装 | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 总装执行炼金关停；居民独审裸 WS 候选。 |
-| 世界 | [R2-UX-04](R2-STEPS-COMBAT.md#r2-ux-04) | 世界地形代理执行普通触屏播种；河原正式田仍阻塞。 |
-| 故事 | [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) | 本人 D1 补登交经济独审；主线代理查普通击杀真实贡献。 |
-| 经济 | [R2-ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03) | 满袋合成源方案已交；经济代理独审本人 D1 补登。 |
-| 战斗/客户端 | [R2-CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02) | 战斗代理只读装备和原生重连；普攻反馈已合。 |
-| 居民/家户 | [R2-INT-02 独审](R2-STEPS-HOST.md#r2-int-02) | 居民代理审核 WS 关闭；普通退避修复已合，岗位未交。 |
+| 总装 | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 总装核普通空包保存并独审 WS；炼金停机候选交战斗代理审核。 |
+| 世界 | [R2-UX-04](R2-STEPS-COMBAT.md#r2-ux-04) | 世界地形代理修触屏播种的当前连接脚位与背包读口；不接河原。 |
+| 故事 | [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) | 溪湾本人补登及普通 Boss 窄修已合；主线代理核普通怪真实贡献。 |
+| 经济 | [R2-ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03) | 经济代理执行普通合成满袋预检，仍用原生容量；溪湾换批暂缓。 |
+| 战斗/客户端 | [R2-INT-02 独审](R2-STEPS-HOST.md#r2-int-02) | 战斗代理独审真实炼金收尾；普通掉落坐标/来源另需总装。 |
+| 居民/家户 | [R2-NPC-03](R2-STEPS-LIFE.md#r2-npc-03) | 居民代理核真实家户调用及写者；WS 单席候选已交总装独审。 |
 
 ## 已勾｜范围内完成
 
