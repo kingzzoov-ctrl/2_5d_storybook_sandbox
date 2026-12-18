@@ -46,6 +46,8 @@
 
 ## R2-CMB-03
 
+> **热路径复核中：战斗代理（sol_combat）**｜已定位空闲帧仍求活动工单，以及活跃帧重复取样；正核对当场换线、撤权及真实开闸，不用缓存正授权代替重核。
+
 **从河狸快帧移除空转数据库访问** · [认领与原范围](R2-TASK-BOARD.md#r2-cmb-03) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_creek_beaver_shore.ts](../server/src/sim/r2_creek_beaver_shore.ts) · [r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts) · [r2_creek_bay_chapter.ts](../server/src/quests/r2_creek_bay_chapter.ts) · [R2-CREEK-D3-SPILLWAY-WINDOW.md](R2-CREEK-D3-SPILLWAY-WINDOW.md)
