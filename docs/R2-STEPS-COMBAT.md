@@ -8,6 +8,8 @@
 
 ## R2-CMB-01
 
+> **执行中：战斗代理**｜核溪湾／河原真实伤害、本人拾取与干地撤离的普通入口。｜2026-12-18 10:35（UTC+8）。
+
 **接通溪湾野猪和河原河蟹的真实遭遇** · [认领与原范围](R2-TASK-BOARD.md#r2-cmb-01) · [总索引](R2-EXECUTION.md)
 
 **先读**　[mobs.ts](../shared/constants/mobs.ts) · [r2_orchard_bank_encounter.ts](../server/src/sim/r2_orchard_bank_encounter.ts) · [world_sim.ts](../server/src/sim/world_sim.ts) · [attack.ts](../server/src/net/actions/attack.ts) · [progression.ts](../server/src/combat/progression.ts)
@@ -56,7 +58,7 @@
 
 ## R2-CMB-04
 
-> **执行中：战斗代理**（原生 Dot）｜本次子项：核果冻王预警、双传输、画面与判伤的最小共用接口｜认领基线：`e12d33fa6306`｜2026-12-18 10:24（UTC+8）。只代表本次子项，不代表整卡通过或前置解除。
+> **已交方案、待独审：战斗代理**｜提交第一相真预警与判伤共用接口设计；无实现提交，不算正式战斗启用。｜2026-12-18 10:35（UTC+8）。
 
 **从狐苑可撤退子步扩展到完整选修战** · [认领与原范围](R2-TASK-BOARD.md#r2-cmb-04) · [总索引](R2-EXECUTION.md)
 
