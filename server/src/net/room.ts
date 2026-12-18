@@ -4197,6 +4197,14 @@ export class RoomRuntime {
     if (!saved || saved.length !== snapshot.length || saved.some((v, i) => v !== snapshot[i])) {
       throw Error('交接快照回读不符');
     }
+    return this.prepareVisitRemoval(db, userId);
+  }
+
+  /** Pin the exact member. Used after a source commit or after proving the
+   * destination reservation was rolled back. No second save on either path. */
+  prepareVisitRemoval(db: DbLike, userId: string): () => boolean {
+    const s = this.visitLedgers.get(userId);
+    if (db !== this.db || !s?.connected || this.members.get(userId) !== s) throw Error('访次席位已变更');
     return () => {
       if (this.members.get(userId) !== s || this.visitLedgers.get(userId) !== s) return false;
       this.itemCounts.delete(userId);
