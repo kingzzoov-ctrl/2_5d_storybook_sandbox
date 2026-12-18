@@ -3957,14 +3957,16 @@ export class RoomRuntime {
   leave(userId: string): boolean {
     const s = this.members.get(userId);
     if (!s) return false;
-    /* ★ owner 裁定「离场即存」(2026-11-20):先落盘、**再**摘席位。
-       反序的话离场者已从 `vitals` 里被摘掉 ⇒ 他这一局的血量/进度永远存不进去
-       (库里留着的是上一版的旧值,而没有任何东西会报错)。
-       `purgeSeat` 之后的下一次存档(周期 / 销毁)因此**不含这个幽灵实体**。 */
-    this.saveWorldNow('leave');
-    /* ★ WS-FND-319(G35):离场前把这一个人的重连快照也刷成「此刻」(摘席位之后 `snapshotFor` 就编不出他了)。
-       修前正常离场再回来,位置只回到上一次入场点。失败不抛,只留 `lastReconnectRefresh`。 */
-    this.refreshReconnectSnapshots('leave', userId);
+    if (this.status !== RoomStatus.CLOSED) {
+      /* ★ owner 裁定「离场即存」(2026-11-20):先落盘、**再**摘席位。
+         反序的话离场者已从 `vitals` 里被摘掉 ⇒ 他这一局的血量/进度永远存不进去
+         (库里留着的是上一版的旧值,而没有任何东西会报错)。
+         `purgeSeat` 之后的下一次存档(周期 / 销毁)因此**不含这个幽灵实体**。 */
+      this.saveWorldNow('leave');
+      /* ★ WS-FND-319(G35):离场前把这一个人的重连快照也刷成「此刻」(摘席位之后 `snapshotFor` 就编不出他了)。
+         修前正常离场再回来,位置只回到上一次入场点。失败不抛,只留 `lastReconnectRefresh`。 */
+      this.refreshReconnectSnapshots('leave', userId);
+    }
     this.purgeSeat(userId);
     if (s.role === RoomRole.OWNER && this.members.size > 0) {
       /* 房主走了:把 OWNER 传给最早的在线 ADMIN/MEMBER。 */
@@ -3985,6 +3987,11 @@ export class RoomRuntime {
     s.connected = false;
     s.token = null;
     s.disconnectedAtMs = now;
+    // 关房时已尝试终存；迟到的断线仍记为离线，但不再刷新重连快照。
+    if (this.status === RoomStatus.CLOSED) {
+      this.touch(now);
+      return true;
+    }
     const snapshot = this.snapshotFor(userId);
     /* ★ WS-FND-322(G35):停机序列里传输层收尾(socket 'close' ⇒ 本方法)可能晚于关库,
        库已关时 `saveReconnectSnapshot` 会抛 `database is not open`。修前这里没有任何兜底,
@@ -5990,6 +5997,7 @@ export class RoomRuntime {
   }
 
   private attemptWorldSave(reason: AutosaveReason): WorldSaveAttempt {
+    if (this.status === RoomStatus.CLOSED) return 'not-applicable';
     const db = this.db;
     const host = this.worldSaveHost;
     const now = this.clock.nowMs();
@@ -6249,6 +6257,7 @@ export class RoomRuntime {
    * @returns `true` = 这一次真的写进了库(至少一行有效);`false` = 跳过或失败。
    */
   savePlayerSnapshotsNow(reason: string = 'manual'): boolean {
+    if (this.status === RoomStatus.CLOSED) return false;
     const db = this.db;
     const host = this.worldSaveHost;
     const now = this.clock.nowMs();
@@ -6332,6 +6341,7 @@ export class RoomRuntime {
    * @returns `true` = 这一次真的写进了库;`false` = 跳过或失败。
    */
   saveLedgerTrackNow(reason: string = 'manual'): boolean {
+    if (this.status === RoomStatus.CLOSED) return false;
     const db = this.db;
     const host = this.worldSaveHost;
     const now = this.clock.nowMs();
@@ -6456,6 +6466,7 @@ export class RoomRuntime {
    * @returns 真写进库的行数。
    */
   refreshReconnectSnapshots(reason: string, only?: string): number {
+    if (this.status === RoomStatus.CLOSED) return 0;
     const db = this.db;
     if (db === null) return 0;
     const now = this.clock.nowMs();
