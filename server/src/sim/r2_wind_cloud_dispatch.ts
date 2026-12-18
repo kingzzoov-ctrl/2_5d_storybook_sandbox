@@ -1,3 +1,4 @@
+import { isProxy } from 'node:util/types';
 import { createCrimsonWindpassPreview, createCrimsonWindpassW8Practice, type WindpassCalibrator, type WindpassSeat } from './r2_crimson_windpass_preview.ts';
 import { createCloudDockPractice, type CloudDockKit, type CloudDockSeat } from './r2_cloud_cable_isles_preview.ts';
 import { WINDPASS_CONTENT, WINDPASS_MAP, WINDPASS_SHIFT_MARKS } from '../world/chapters/crimson_windpass_scene.ts';
@@ -22,6 +23,7 @@ const receiptTag = Symbol('wind-cloud-receipt');
 export interface WindCloudDocket { readonly [docketTag]: true }
 export interface WindCloudReply { readonly [replyTag]: true }
 export interface WindCloudReceipt { readonly [receiptTag]: true }
+export type WindCloudSignedKitReturn = Readonly<{ action: 'return-signed-kit'; kit: CloudDockKit }>;
 type TeachingLine = Readonly<{ lower: string; upper: string }>;
 interface Delivery {
   readonly kit: CloudDockKit;
@@ -35,6 +37,22 @@ interface Member {
   receipt: WindCloudReceipt | null;
 }
 const deny = <R extends string>(reason: R) => ({ status: 'denied' as const, reason });
+
+function isSignedKitReturn(input: unknown, kit: CloudDockKit): boolean {
+  // The visit guard already ran; do not execute accessors or Proxy traps
+  // while interpreting a command that could reenter and change that visit.
+  if (input === null || typeof input !== 'object' || isProxy(input)) return false;
+  try {
+    const keys = Reflect.ownKeys(input);
+    if (keys.length !== 2 || !keys.includes('action') || !keys.includes('kit')) return false;
+    const action = Object.getOwnPropertyDescriptor(input, 'action');
+    const handle = Object.getOwnPropertyDescriptor(input, 'kit');
+    return !!action && Object.hasOwn(action, 'value') && action.value === 'return-signed-kit' &&
+      !!handle && Object.hasOwn(handle, 'value') && handle.value === kit;
+  } catch {
+    return false;
+  }
+}
 
 /** Joins two separately walked dry scenes, not a route, clock or actual signal.
  * Only the owned fixture code may advance either end; raw rehearsal receipts
@@ -82,7 +100,8 @@ function assembleDispatch<Mode extends string, Wind extends ActualWind>(mode:Mod
   }
   const cloudMembers = new Map(cloud.seats.map(({actor, seat}) => [seat, byActor.get(actor)!] as const));
   const {signShiftRehearsal, readShiftRehearsal: _unpairedWind, ...windWalk} = wind;
-  const {verifyCheckedDock, checkShelteredReturn, returnKit, signRehearsal, readRehearsal: _unpairedCloud, ...cloudWalk} = cloud;
+  const {verifyCheckedDock, checkShelteredReturn, returnKit, returnSignedKit, signRehearsal,
+    readRehearsal: _unpairedCloud, ...cloudWalk} = cloud;
   const receiptResult = (receipt: WindCloudReceipt) =>
     ({ status:'private-dispatch-rehearsal' as const, key:WIND_CLOUD_REHEARSAL, receipt });
   return Object.freeze({
@@ -129,10 +148,16 @@ function assembleDispatch<Mode extends string, Wind extends ActualWind>(mode:Mod
       if (result.status === 'sheltered-marker-checked') d.sheltered = true;
       return result;
     },
-    cancelAtWindward(seat: CloudDockSeat, kit: CloudDockKit) {
+    cancelAtWindward(seat: CloudDockSeat, input: CloudDockKit | WindCloudSignedKitReturn) {
       const member = cloudMembers.get(seat);
       if (!member) return deny('foreign-seat');
-      const returned = returnKit(seat, kit);
+      const d = member.delivery;
+      if (arguments.length === 2 && member.receipt && d && d.reply && d.sheltered && isSignedKitReturn(input, d.kit)) {
+        // Leave the signed docket and original reply readable; this is not a cancellation.
+        return returnSignedKit(seat, d.kit);
+      }
+      // The old native return compares the opaque handle by identity, never shape.
+      const returned = returnKit(seat, input as CloudDockKit);
       if (returned.status === 'kit-returned') member.delivery = null;
       return returned;
     },
