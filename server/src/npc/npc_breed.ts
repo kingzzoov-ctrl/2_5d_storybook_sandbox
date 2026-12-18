@@ -200,6 +200,16 @@ export type BreedResult =
   | { ok: true; child: NpcRow; consumed: ItemStack[]; bed: BedRef }
   | { ok: false; reason: BreedRejectReason; gate: number };
 
+const ordinaryBirthColourRooms = new WeakMap<LivingWorldStore, string>();
+
+/** 普通文件档装配绑定实际调度用的同一库对象；不读写存档，也不将另一房绑定到它。 */
+export function bindOrdinaryBirthColourRoom(store: LivingWorldStore, roomId: string): void {
+  const bound = ordinaryBirthColourRooms.get(store);
+  if (bound === roomId) return;
+  if (bound !== undefined) throw new Error('ORDINARY_BIRTH_COLOUR_ROOM_CONFLICT');
+  ordinaryBirthColourRooms.set(store, roomId);
+}
+
 /** 退隐原因。目前只有高龄一种:「无人搭话」规则已删除,见 `retireReasonOf`。 */
 export type RetireReason = 'AGE';
 
@@ -457,22 +467,44 @@ function genesOf(row: NpcRow): BreedGenes {
   return readBreedState(row.state).genes ?? baseGenesOf(row.npcId);
 }
 
-/** 每条通道:抛硬币取双亲之一(保留多样性,取平均会代代趋同),再以小概率 ± 变异,钳到 0..255。 */
-function mixGenes(a: BreedGenes, b: BreedGenes, rng: () => number): BreedGenes {
+/** 只为这次新生取三槽样本：每槽用三段 32 位值，不读进程时钟，不要求配色唯一。 */
+function birthColourSamples(roomId: string, npcId: string): (word: number) => number {
+  const digest = createHash('sha512').update(JSON.stringify(['v1-ordinary-birth-colour@1', roomId, npcId])).digest();
+  return (word) => digest.readUInt32BE(word * 4) / 0x100000000;
+}
+
+/** 每条通道:取双亲之一，再以小概率 ± 变异，钳到 0..255。 */
+function mixGenes(
+  a: BreedGenes, b: BreedGenes, rng: () => number, samples?: (word: number) => number,
+): BreedGenes {
   const out: BreedGenes = { skin: 0, hair: 0, outfit: 0 };
+  let word = 0;
   for (const ch of GENE_CHANNELS) {
-    let v = rng() < 0.5 ? a[ch] : b[ch];
-    if (rng() < BREED_GENE_MUTATION_CHANCE) v += Math.round((rng() * 2 - 1) * BREED_GENE_MUTATION_SPAN);
+    /* 新骰只挑配色；原流仍按原变异判定决定是否额外抽一次。 */
+    const legacyFromA = rng() < 0.5;
+    const legacyMutates = rng() < BREED_GENE_MUTATION_CHANCE;
+    const legacyDelta = legacyMutates ? rng() : 0;
+    const fromA = samples === undefined ? legacyFromA : samples(word) < 0.5;
+    const mutates = samples === undefined ? legacyMutates : samples(word + 1) < BREED_GENE_MUTATION_CHANCE;
+    let v = fromA ? a[ch] : b[ch];
+    if (mutates) {
+      const delta = samples === undefined ? legacyDelta : samples(word + 2);
+      v += Math.round((delta * 2 - 1) * BREED_GENE_MUTATION_SPAN);
+    }
     out[ch] = Math.max(0, Math.min(255, Math.round(v)));
+    word += 3;
   }
   return out;
 }
 
-/** rng 抽取顺序固定:名字 → 词条 → 基因。 */
-function buildChild(a: NpcRow, b: NpcRow, npcId: string, bed: BedRef, nowMs: number, rng: () => number): NpcRow {
+/** 原 rng 抽取顺序固定:名字 → 词条 → 基因。 */
+function buildChild(
+  a: NpcRow, b: NpcRow, npcId: string, bed: BedRef, nowMs: number, rng: () => number, keyedColour: boolean,
+): NpcRow {
   const name = pickOne(BREED_NAME_POOL, rng);
   const traits = inheritTraits(a, b, rng);
-  const genes = mixGenes(genesOf(a), genesOf(b), rng);
+  const samples = keyedColour ? birthColourSamples(a.roomId, npcId) : undefined;
+  const genes = mixGenes(genesOf(a), genesOf(b), rng, samples);
   return {
     npcId,
     roomId: a.roomId,
@@ -542,7 +574,8 @@ export function tryBreed(store: LivingWorldStore, port: BreedWorldPort, input: B
   let committed = false;
   try {
     const childId = newChildId(store, roomId, aId, bId, nowMs);
-    const child = buildChild(a, b, childId, freeBed, nowMs, rng);
+    const keyedColour = ordinaryBirthColourRooms.get(store) === roomId;
+    const child = buildChild(a, b, childId, freeBed, nowMs, rng, keyedColour);
     const consumed = mergeTakes(takes);
     store.atomic(() => {
       for (const t of takes) store.adjustNpcItem(t.holderId, t.itemId, -t.count);
