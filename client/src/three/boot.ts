@@ -58,7 +58,7 @@ import { dayNightLookInto, hourFromLocalClock, makeDayNightLook, makeServerClock
 import { bossLiftOf, bossShadowRadius, contactShadowRadius } from '../stage/sprite_fx.ts';
 /* ★ WS-FND-223:居民立牌每帧朝下行坐标滑过去(下行最多 5Hz,直接摆位会一顿一顿)。纯函数在 `stage/`。 */
 import { glideNpcInto, type NpcShown } from '../stage/npc_glide.ts';
-import { pickNpcMark, type NpcQuestFacts } from '../stage/npc_marks.ts';
+import { NpcMark, pickNpcMark, type NpcQuestFacts } from '../stage/npc_marks.ts';
 import {
   clearMainlineY, MOB_PLATE_BAR_FILL_CSS, MOB_PLATE_BAR_TRACK_CSS, MOB_PLATE_MAX, MOB_PLATE_STYLE, NAMEPLATE_LAYER_CSS, planMobPlates,
 } from '../stage/nameplates.ts';
@@ -3289,9 +3289,9 @@ export function boot(container: HTMLElement): BootHandle {
       /* 线上 NPC 表只告诉客户端「这个 NPC 有任务」,不带每个玩家的进度(NPC 帧不收 userId)。
          ★ WS-FND-284:进度走独立的 `{t:'npcQuests'}` 帧,由 `stage/npc_quest_progress.ts` 折成「可接(叹号)/ 已接且材料够(问号)/ 不亮」,
          经 `npcQuestOfferFor` 注入;帧未到 / 房间没有读口时那个函数回落到「有差事就按可接」(即修前只认得出「可接」的口径)。
-         ★ WS-FND-269:悬赏的卷轴 / 锁 / 问号不走 NPC 表,由 `BOUNTY_BOARD` 的 LIST 回执在 `stage/bounty_marks.ts` 折叠、经 `bountyFactsFor` 注入;
+         ★ WS-FND-269:悬赏事实不走 NPC 表,由 `BOUNTY_BOARD` 的 LIST 回执在 `stage/bounty_marks.ts` 折叠、经 `bountyFactsFor` 注入;
          四个字段每位居民都写一遍(`npcFacts` 是循环外共用的同一个对象,只写一部分会让上一位的标识留到下一位头上)。
-         固定差事的「可交」与悬赏的「可交」是同一个问号:`foldNpcFacts` 之后并入,而不是覆盖。 */
+         两路「可交」先像原来一样合并优先级,但最终不能以同一图形提示玩家去交谈。 */
       const questOffer = npcQuestOfferFor(n);
       foldNpcFacts(npcFacts, questOffer.canAccept, bountyFactsFor(n.id));
       if (questOffer.canTurnIn) npcFacts.canTurnIn = true;
@@ -3300,8 +3300,11 @@ export function boot(container: HTMLElement): BootHandle {
       const storyOffer = npcStoryOfferFor(n);
       if (storyOffer.canAccept) npcFacts.canAccept = true;
       if (storyOffer.canTurnIn) npcFacts.canTurnIn = true;
+      /* 黄问号只留给可交的固定差事。否则原本由悬赏「可交」占优的位置用蓝卷轴,接取与交付都从悬赏板走。 */
+      const fixedTurnIn = questOffer.canTurnIn || storyOffer.canTurnIn;
+      const mark = npcFacts.canTurnIn && !fixedTurnIn ? NpcMark.SCROLL : pickNpcMark(npcFacts);
       const lift = sp.scale.y * NAMEPLATE_HEAD_RATIO + NPC_MARK_LIFT;
-      markLayer?.add(pickNpcMark(npcFacts), sp.position.x + cam[4] * lift, sp.position.y + cam[5] * lift, gz + cam[6] * lift, i * 1.7);
+      markLayer?.add(mark, sp.position.x + cam[4] * lift, sp.position.y + cam[5] * lift, gz + cam[6] * lift, i * 1.7);
     }
     /* ★ WS-FND-243:Boss 立牌与居民同一套做法(滑行 → 摆位 → 步态 → 阴影),必须夹在 NPC 登记之后、阴影层收尾之前:
        晚了 ⇒ 阴影层这一帧已提交,Boss 的影子晚一帧。

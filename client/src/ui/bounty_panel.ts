@@ -121,6 +121,7 @@ const S_BTN_IN_LIST = `min-height:${TOUCH_MIN_PX}px;min-width:${TOUCH_MIN_PX}px;
    不把右边 48px 的按钮挤出去、也不把卡片撑出屏幕;颜色略亮于其余小字,玩家一眼找到「往哪走」。 */
 const S_ISSUER = 'font-size:12px;color:#f6d9a8;min-width:0;overflow-wrap:anywhere;word-break:break-word;';
 
+const BOARD_ROUTE_HINT = '蓝卷轴是悬赏：靠近发布者，在本板接取或交付。黄问号是固定差事：找居民交谈。';
 const EMPTY_TEXT = '板上暂时没有悬赏(居民每隔一阵会发布新的)';
 const OFFLINE_OPEN = '连接断了:重连后再看悬赏板';
 const OFFLINE_ACT = '连接断了:重连后再试';
@@ -272,7 +273,7 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
     if (els === null) return;
     const list = els.list;
     const shown = rows.slice(0, BOUNTY_ROWS_CAP);
-    els.status.textContent = shown.length === 0 ? EMPTY_TEXT : '';
+    els.status.textContent = shown.length === 0 ? `${BOARD_ROUTE_HINT} ${EMPTY_TEXT}` : BOARD_ROUTE_HINT;
     /* 旧行按签名排队认领:同签名出现多行(服务端重复发同一张)时按先后顺序一对一认领,
        一个旧节点只会被认领一次(不会一行对两处),认不到的新行才重建。 */
     const pool = new Map<string, DrawnRow[]>();
