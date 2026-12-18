@@ -683,9 +683,11 @@ export class NetPersistRoom extends Room<RoomSchema> {
     this.bindSeat(client.sessionId, userId);
     /* ★ WS-FND-134(P1-2):入场**成功**也要留一行 —— 修前装配层只在失败时
        `client.leave()`,成功路径上一个字都没有 ⇒ "他到底进没进来"只能靠客户端说。
-       这里带上三方交叉校验结果(`lastJoinAudit`),而 errors 由 stepTick 搬出去。 */
+       只记本次同步 join 实际返回的本人新入席审计；原位重连不读背包、不借看共享快照。
+       既有房间级错误与审计仍由 stepTick 搬出去。 */
+    const audit = res.resumed === false && res.freshJoinAudit?.userId === userId ? res.freshJoinAudit : null;
     this.logLine('join', `入场 ok user=${userId} resumed=${res.resumed === true}`
-      + ` audit=${JSON.stringify(this.runtime.lastJoinAudit)}`);
+      + ` audit=${JSON.stringify(audit)}`);
     /* 入场报文:全量快照(重连时是逐字节一致的恢复快照)。 */
     if (res.snapshot) client.send('snapshot', res.snapshot);
     this.schema().syncFrom(this.runtime.cloneState());

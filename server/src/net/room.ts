@@ -85,6 +85,8 @@ import {
   /* ★ WS-FND-163(A4):玩家背包账的**读口**(repo §15)。写口在存档主机那一侧
      (`world_sim.saveToDb` 的第 4 参),本文件只负责「导出」与「读回落账」。 */
   loadPlayerLedger,
+  observePlayerLedger,
+  type PlayerLedgerObservation,
   /* ★ WS-FND-165(B1):两段新落库口 ——
      1 `savePlayerSnapshots`(repo §18):等级 / 经验 / 天赋 / 位置 / 血量(玩家快照);
      2 `migrateRoomSystemsIfInstalled`(repo §17):房间系统台账的启动漂移检查。 */
@@ -907,6 +909,8 @@ export interface JoinResult {
   snapshot?: Uint8Array;
   /** 是否走了重连路径。 */
   resumed?: boolean;
+  /** 仅供服务端：本次新入席的审计副本，不是共享的最后一次读档，不下发客户端。 */
+  readonly freshJoinAudit?: Readonly<JoinAuditRecord>;
 }
 
 export interface RoomRuntimeOptions {
@@ -2388,6 +2392,17 @@ type CraftInventoryScope = {
   persisted: number | null | undefined;
 };
 
+type LedgerRestoreKind = PlayerLedgerObservation['kind'] | 'no-db' | 'retained-local' | 'read-error';
+
+type JoinAuditRecord = {
+  userId: string;
+  members: boolean;
+  state: boolean;
+  world: 'ok' | 'missing' | 'unknown';
+  /** 本次新入席的背包读取结果，只是诊断，不是实时库存或写权。 */
+  ledgerRead?: Exclude<LedgerRestoreKind, 'no-db'> | 'verified-loaded';
+};
+
 /**
  * 第 8 项「总量 ← 明细」重算时,明细**是从哪来的**(诊断与判据用;见
  * `RoomRuntime.inventoryDetailSource`)。
@@ -2694,12 +2709,7 @@ export class RoomRuntime {
    * `world` 是**三态**:`unknown` = 该世界源没有 `playerPosition` 读口
    * (不冒充 ok,见 `auditJoin`)。
    */
-  lastJoinAudit: {
-    userId: string;
-    members: boolean;
-    state: boolean;
-    world: 'ok' | 'missing' | 'unknown';
-  } | null = null;
+  lastJoinAudit: JoinAuditRecord | null = null;
   /**
    * 入场审计的**有界**台账(`lastJoinAudit` 只是它最后一条)。
    *
@@ -2707,12 +2717,7 @@ export class RoomRuntime {
    * 那一个,其余人的三方校验结果**一条都不留**。判据:`joinAudits.length` 必须等于
    * 并发入场人数,而不是 1。
    */
-  readonly joinAudits: {
-    userId: string;
-    members: boolean;
-    state: boolean;
-    world: 'ok' | 'missing' | 'unknown';
-  }[] = [];
+  readonly joinAudits: JoinAuditRecord[] = [];
   /** 每 tick 累计的违规,由外层写 room_events。 */
   private pendingViolations: Violation[] = [];
   /** Scoped server object identities only, never client input or a player's cached balance. */
@@ -3018,7 +3023,8 @@ export class RoomRuntime {
   }): JoinResult {
     const now = this.clock.nowMs();
     /* ── ① 身份认证(先于一切策略:连房间关没关都不该告诉未认证的人)── */
-    if (input.requireToken === true || this.requireJoinToken || input.token !== undefined) {
+    const verifyAdmission = input.requireToken === true || this.requireJoinToken || input.token !== undefined;
+    if (verifyAdmission) {
       const verdict = this.verifyJoinToken(input.userId, input.token);
       if (!verdict.ok) return { ok: false, code: verdict.code, reason: verdict.reason };
     }
@@ -3270,7 +3276,7 @@ export class RoomRuntime {
          位置是契约:必须在 `startingInventory` **之前**,否则「手里已有东西」
          这条闸(闸 2)看到的还是空账 ⇒ 老玩家会被再发一次起始包;
          也必须在 `restoreFromProfile` **之后**(容量按恢复后的档案算,与起始包同一理由)。 */
-      this.restorePlayerLedger(input.userId);
+      const ledgerRead = this.restorePlayerLedgerWithSource(input.userId);
       this.restorePlayerQuests(input.userId);
       /* ★ WS-FND-165(B1):**成长档案**读回(经验 / 天赋 / 等级)。
          位置:紧挨着背包账读回 —— 两者都是「库里的玩家存档 → 权威层」,
@@ -3290,10 +3296,12 @@ export class RoomRuntime {
 
       /* ★ WS-FND-131:三方交叉校验(见上面那段契约说明)。 */
       const audit = this.auditJoin(input.userId);
-      this.lastJoinAudit = { userId: input.userId, ...audit };
+      const latestAudit: JoinAuditRecord = { userId: input.userId, ...audit };
+      this.lastJoinAudit = latestAudit;
       /* ★ P2(2026-11-21):审计结果**入台账**(有界),不再只留最后一份 ——
          N 个人并发入场时,单槽 `lastJoinAudit` 只会留下最后一个。 */
-      this.joinAudits.push({ userId: input.userId, ...audit });
+      const historyAudit: JoinAuditRecord = { ...latestAudit };
+      this.joinAudits.push(historyAudit);
       if (this.joinAudits.length > JOIN_AUDIT_LOG_MAX) this.joinAudits.shift();
       if (!audit.members || !audit.state) {
         /* 房间侧两方自己都不一致 ⇒ 这次入场**没成** ⇒ 按失败回滚,
@@ -3332,7 +3340,17 @@ export class RoomRuntime {
         });
         if (this.removalConflicts.length > REMOVAL_CONFLICT_LOG_MAX) this.removalConflicts.shift();
       }
-      return { ok: true, role, token, snapshot, resumed: false };
+      const sameSeat = this.members.get(input.userId) === session && session.connected;
+      if (ledgerRead.kind !== 'no-db') {
+        /* 只认本次已验房间凭证、确实落在该席的正包读回；不代表账户或写权。 */
+        const verified = verifyAdmission && audit.world === 'ok' && sameSeat
+          && ledgerRead.applied && ledgerRead.kind === 'canonical-positive';
+        latestAudit.ledgerRead = historyAudit.ledgerRead = verified ? 'verified-loaded' : ledgerRead.kind;
+      }
+      return {
+        ok: true, role, token, snapshot, resumed: false,
+        ...(sameSeat ? { freshJoinAudit: { ...latestAudit } } : {}),
+      };
     } catch (e) {
       /* ★ WS-FND-155:入场中途抛 ⇒ **起始背包也要一起撤回**。否则权威账里会留下一份
          谁都看不见的起始包(这个 id 连席位都没有),而「发过没有」那条幂等账会一直
@@ -5703,35 +5721,39 @@ export class RoomRuntime {
    * 这条边界的判据在 `tests/WS-FND-163`(负对照:本地有账 ⇒ 库里的旧值不生效)。
    */
   restorePlayerLedger(userId: string): boolean {
+    return this.restorePlayerLedgerWithSource(userId).applied;
+  }
+
+  private restorePlayerLedgerWithSource(userId: string): { kind: LedgerRestoreKind; applied: boolean } {
     const db = this.db;
     if (db === null) {
       this.lastLedgerRestore = { userId, applied: false, counts: 0, total: 0, drift: false };
-      return false;
+      return { kind: 'no-db', applied: false };
     }
     if (this.itemCounts.has(userId) || this.inventoryTotals.has(userId)) {
       this.lastLedgerRestore = { userId, applied: false, counts: 0, total: 0, drift: false };
-      return false;
+      return { kind: 'retained-local', applied: false };
     }
-    let row: ReturnType<typeof loadPlayerLedger>;
+    let observed: PlayerLedgerObservation;
     try {
-      row = loadPlayerLedger(db, userId);
+      observed = observePlayerLedger(db, userId);
     } catch (e) {
       /* 读库失败**不抛**:背包读不回来不该让入场失败(与 `grantStartingInventory`
          的「入场不因一份礼物失败」同一取舍),但绝不静默。 */
       this.lastLedgerError =
         `背包账读回失败(${((e as Error)?.message ?? String(e)).slice(0, 120)})`.slice(0, 160);
       this.lastLedgerRestore = { userId, applied: false, counts: 0, total: 0, drift: false };
-      return false;
+      return { kind: 'read-error', applied: false };
     }
+    const row = observed.ledger;
     if (row === undefined) {
       this.lastLedgerRestore = { userId, applied: false, counts: 0, total: 0, drift: false };
-      return false;
+      return { kind: observed.kind, applied: false };
     }
-    /* 空账(库里存成 0 件)⇒ 什么都不落:Map 里多一条空账只是垃圾,
-       而「他确实没有东西」这个事实不需要一条记录来表达。 */
+    /* 读成 0 件照旧不落空 Map；只在入席审计里区分真写过的空账与容错解析的空。 */
     if (row.counts.size === 0 && row.total === 0) {
       this.lastLedgerRestore = { userId, applied: false, counts: 0, total: 0, drift: row.drift };
-      return false;
+      return { kind: observed.kind, applied: false };
     }
     const counts = new Map<number, number>();
     for (const [itemId, qty] of row.counts) {
@@ -5745,7 +5767,7 @@ export class RoomRuntime {
     this.lastLedgerRestore = {
       userId, applied: true, counts: counts.size, total: row.total, drift: row.drift,
     };
-    return true;
+    return { kind: observed.kind, applied: true };
   }
   /** 差事账本读回的读数(诊断;`error` 非空 = 读库失败,本次入场按「没接过」处理)。 */
   lastQuestRestore: { userId: string; restored: number; error: string | null } | null = null;
