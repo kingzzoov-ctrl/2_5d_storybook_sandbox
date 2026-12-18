@@ -1,0 +1,102 @@
+{
+  "schema": "r2.creek-waterworks-art.candidate@1",
+  "status": "original-region-art-candidate-only",
+  "source": {
+    "file": "creek-waterworks-originals-v1.svg",
+    "sha256": "488a4dda31d0462cbea55ab705cbbcdc6ff20068163c9966db6cc5484debb58c",
+    "engine": "Inkscape 1.4 (e7c3feb100, 2024-10-09)",
+    "provenance": "Project-original vectors. No external inputs."
+  },
+  "page": {
+    "file": "r2-creek-waterworks-alpha-v1.png",
+    "size": {
+      "w": 512,
+      "h": 512
+    },
+    "format": "RGBA8888",
+    "coordinates": "top-left-pixels",
+    "bytes": 71676,
+    "baseDecodeBytes": 1048576,
+    "sha256": "c89925903591b54fa243d53e4fe78950bab055b8f95fd6008718059bbd7a3c2b",
+    "alphaTransparentRimMinPx": 12
+  },
+  "constraints": "Static endpoints only. Hide on unknown or stale state. No placement, collision, action, water simulation, receipt or reward.",
+  "frames": [
+    {
+      "key": "r2.creekWaterworks.art.v1.gate-seated",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 16,
+        "y": 14,
+        "w": 215,
+        "h": 201
+      }
+    },
+    {
+      "key": "r2.creekWaterworks.art.v1.gate-flowing",
+      "rect": {
+        "x": 256,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 16,
+        "y": 14,
+        "w": 215,
+        "h": 212
+      }
+    },
+    {
+      "key": "r2.creekWaterworks.art.v1.meter-dry",
+      "rect": {
+        "x": 0,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 43,
+        "y": 26,
+        "w": 162,
+        "h": 192
+      }
+    },
+    {
+      "key": "r2.creekWaterworks.art.v1.meter-supplied",
+      "rect": {
+        "x": 256,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "visualAnchorPx": {
+        "x": 128,
+        "y": 208
+      },
+      "alphaBoundsPxInFrame": {
+        "x": 27,
+        "y": 26,
+        "w": 202,
+        "h": 199
+      }
+    }
+  ]
+}

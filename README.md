@@ -15,16 +15,16 @@
 
 **接手任务**　打开[逐项执行手册](docs/R2-EXECUTION.md)，按任务号查前置条件、源码入口、实施步骤、正反例和交接模板。
 
-**制作入口：** [九区 × 八项制作缺口与里程碑](docs/R2-PRODUCTION-INTEGRATION.md)。当前先做世界、玩法和任务框架，美术只另出两张不入库的方向样，生产美术和测试仍暂停；审过的独立改动及时合并，与发布验收分开。
+**制作入口：** [九区 × 八项制作缺口与里程碑](docs/R2-PRODUCTION-INTEGRATION.md)。世界、玩法、任务和[美术制作](docs/R2-STEPS-ART.md)同步推进。人物从[同镜头方向样](docs/R2-STEPS-LIFE.md#r2-art-01)开始，场景可从[溪湾水闸与水尺原件](art/r2/source/environments/creek-bay/waterworks/v1/README.md)接手。整体制作接入后再测试，审核合并与发布验收分开。
 
-**晨曦群岛 R2 开发中，尚未开放试玩。** 制作状态更新于 2026-12-17（UTC+8）。
+**晨曦群岛 R2 开发中，尚未开放试玩。** 制作状态更新于 2026-12-18（UTC+8）。
 
 - **已入主干：** [v1 首镐 #106](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/106)（桌面 Chrome 触屏模拟，非真机）、[九区计划 #107](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/107)、[制作状态 #108](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/108)、[29 场主线 #109](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/109)、[地区登记与北岸 #110](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/110)、[晨曦与溪湾岗位 #111](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/111)、[回页前庭干路 #112](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/112)、[溪湾两条早岔 #113](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/113)、[河原补粮 #114](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/114)和[第一章服务端 #115](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/115)。[河原与潮盐双岸地理 #116](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/116)也已入库，仅描述已存在的干脚和原岸撤回。两岸与回页前庭的回撤读取已补宽路边格，仍不开放交通。
 - **v1 手机触控修复：** [#117](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/117) 的[操作指南](PLAY.md)中，采集、拆除、拾取各有独立按钮。拆除仍走原有的服务端权限和工具规则；首镐的触屏采集和键盘 E 均不变。首镐引导缓存 [#127](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/127) 用实际读取的地块、玩家格和目标变化判定何时重算；[#129](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/129) 又限定首镐引导只用当前连接握手后收到的地块。共享地块库、渲染和移动预测不变。只核源码，未跑测试、真机或部署。
 - **已写入服务端，未接默认房间：** [晨曦镇与溪湾第一章](docs/R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)同档记录本人开场和溪湾三路。晨曦开场保留邮路；[正式木班暂关](docs/R2-DAWN-WORKSHOP-RECOVERY.md)，不扣发、不新建待核对单，历史单据不改。[溪湾 D2](docs/R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#d2-独行收件后归水)只在本人到场未倒地、当前可合法开闸或已有实际归水时接受原件；未签收仍可返件换线，已签收后的撤权退件未接。[D3](docs/R2-CREEK-D3-SPILLWAY-WINDOW.md) 的已完成岸工不再授予持久开闸资格；D1/D3 只在本人仍有资格且原料、真实工位和同库水据都核实后才开水，内部求解器不再误拒正式含冒号存档。公共供水不替任何人写个人章末。[居民岗位](docs/R2-RESIDENT-ROLE-LIFECYCLE.md)改按同档原生居民的实际到岗判定；新增规划名册的同库唯一 ID 预留，不生成角色。缺合法来源时只保留可用公告引导；岗位和[农仓补粮](docs/R2-ORCHARD-LOCAL-GRAIN.md)都未挂默认玩家房间。农仓只在原订单、原生普通包排他写权和同库提交均核准后才可收货，不把库镜像当实时背包。
 - **狐苑退场前置：** [隔离 W9](docs/R2-W9-NATIVE-EXIT.md) 的本人原生退战及持同一票回原 W8 访问已入库 [#128](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/128)；回门不读 W9 战斗展示或奖励，不是完整 Boss、公开入口或战利品。
 - **炼金室提示：** [#130](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/130) 在原站位判定拒绝投料时，说明同一间围合炼金室要摆齐现有炼金炉和陈列架；配方异常只提示进入已识别的炼金室。权限、扣发、取回和默认入口不变。
-- **仍缺：** 正式账号、房间接线、真实玩家端、溪湾本人章末到河原及其余区域同档去返、后续各区玩法和验收。生产美术、正式入口和测试仍暂停。详见[交付清单](docs/DELIVERY-BOARD.md)、[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)。
+- **仍缺：** 正式账号、房间接线、真实玩家端、溪湾本人章末到河原及其余区域同档去返、后续各区玩法和验收。正式玩家入口仍关闭。详见[交付清单](docs/DELIVERY-BOARD.md)、[设计索引](docs/GAME-DESIGN-INDEX.md)和[九地主线](docs/DESIGN-R2-MAINLINE-SPINE.md)。
 
 以下为此前合并的隔离切片与工程证据，不代表当前优先级、成品美术或正式玩家入口。
 
