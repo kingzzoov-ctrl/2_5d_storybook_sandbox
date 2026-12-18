@@ -45,7 +45,7 @@
 - 普通存档：[#200](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/200) 可确认原生事务的自开 SQLite 同笔写背包和世界资产，结果未知则暂停保存与重置；[#204](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/204) 仅确认一致的本次小水场在写地块时保旧水，冷档及大图未修；[#210](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/210) 当次关服终存未确认由原 API/CLI 提示，退出和关库不改。
 - 普通玩法：[#199](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/199) 波波原公共掉落更靠近参战者；[#201](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/201) 真换连接不保留旧地面视图；[#207](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/207) 炼金旧请求待核、不重投；[#208](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/208) 今后可确证的本人出生记录随真实接位保留，裸岗位遗赠和旧档未知不改。
 - 仅现有隔离区域：[#198](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/198) 糖汐原水随地形装配；[#205](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/205) 完成夜窑灯线可回原柜还本人原灯具；[#209](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/209) 风廊已真实越栅才记原票的步行事实。都不是正式区域开放。本批只静审，未跑测试或部署。
-- 普通真货架已拆为手机与正式房两部分：真实柜台/当前本人现货和金币、单件确证购买。尚未发布；不把买东西视为任何固定差事完成。
+- [#231](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/231) 普通 V1 文件房的手机货架已合并：本人站在原柜台旁才读现货与当前金币，服务器重核后只处理一件，结果不明不重投。购买不推进固定差事；不包含重启恢复、正式 R2 交易或新入口。[#228](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/228) 用原交谈按钮修窄横屏遮挡；[#230](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/230) 普通成年居民真工位被挡须重计合成工时，原子扣发仍未合。均只静态复核，未运行测试或上线。
 
 ### 复核补记｜14:05（UTC+8）
 
