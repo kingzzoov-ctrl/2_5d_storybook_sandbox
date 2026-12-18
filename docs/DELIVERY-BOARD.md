@@ -50,6 +50,8 @@
 - 既有可信隔离房新增：[#236](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/236) 溪湾首次本人见证核原三处最低读数，已证照读；[#237](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/237) 糖汐原桌暂存同人原干烤件，原路退后可回取同批。无跨区正式玩家、重启恢复或部署证明。
 - [#241](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/241) 档案馆隔离案桌以既有开案互动的干脚、距离和视线收本人原纸、做原听证；P0/P1 进出规则不变。[#242](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/242) 既有溪湾退料必须带本人配料原单，迟来旧单不退新单；不保证未知回包已退。
 - 普通 V1：[#243](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/243) 合成灰项不把零需求算材料；[#244](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/244) 同房仍在册、可核出生身份的已成年居民同步活体状态；[#245](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/245) 两三种同一显示锚的地面图标分开，真实坐标、点选和拾取不变。本批只静态复核，未运行测试或部署。
+- [#251](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/251) 普通首次入房失败只处理本次确证的起始包增量和领用记录，未知不报整撤；仍缺未持包的旧正背包保护、确知空包和正式跨房写权。
+- 普通 [#247](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/247) 真继任当轮不借前任状态；[#248](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/248) 真复归对齐后的第一条移动用新脚；[#249](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/249) 同一收话人还有本人已接信会提示再聊；[#252](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/252) 含小数的实际落点不画往邻格；[#253](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/253) 团团发口信指向原东北木阶。隔离 [#250](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/250) 可把已签原检具归回原台，不改原回信、返程与正式入口。
 
 ### 复核补记｜14:05（UTC+8）
 

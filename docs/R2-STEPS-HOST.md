@@ -46,6 +46,8 @@
 
 ## R2-INT-02
 
+> **普通首发撤回子项已合：总装代理（sol_integration），居民代理（sol_lineage）独审**｜[#251](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/251) 只撤本次实际首发所加条目、同本次已确认领用标记。历史正包、旧标记或未知结果不会冒报全部撤回；未接可信空包、断档恢复和正式跨房。
+
 > **已关房晚存修正已合：总装代理（sol_integration）、居民代理（sol_lineage）独审**｜[#233](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/233) 关毕的同一房间不再写迟来背包、人物或重连快照，首次终存照常尝试。真空、跨文件写者和迟到动作网关均未完成。
 
 > **普通终存回执子项已静审：总装代理（sol_integration）交件，世界地形代理（sol_world）复核**｜本次世界终存未确认会如实提示，不把无库或未配置存储报成错。原关房、关库与退出码不变，不自动重试，也不替玩家快照、复原或跨实例写权作承诺。
