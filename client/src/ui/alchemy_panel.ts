@@ -534,7 +534,21 @@ export interface AlchemyPanelPorts {
   readonly onOpened?: () => void;
 }
 
+/** The normal session has matched a FULL and own inventory to this welcome. */
+interface AlchemyOwner {
+  readonly session: object;
+  readonly epoch: number;
+  readonly roomId: string;
+  readonly actorId: string;
+}
+
 export interface AlchemyPanel {
+  /** Optional normal-room integration; stand-alone callers keep the original behavior. */
+  bindConnection(read: () => AlchemyOwner | null): void;
+  /** A genuine transport/welcome loss, not a transient stale world snapshot. */
+  connectionLost(): void;
+  /** Only while reconciling an old attempt, before a deliberate fresh start. */
+  blocksLegacyBrew(): boolean;
   mount(root: HTMLElement): void;
   /** 屏幕点是否落在本组控件上(给「UI 先于摇杆 / 攻击」的互斥判定用)。 */
   hitAt(x: number, y: number): boolean;
@@ -563,6 +577,20 @@ export interface AlchemyPanel {
    */
   learnNames(table: unknown): void;
   dispose(): void;
+}
+
+const RECOVERY_LINE = '上次投炉结果未确认。可点「取回」，或核对背包后点「另开」。';
+const RECOVERY_WAIT_LINE = '这次取回还没确认。点「停止」只停止等待，不会撤销或重发。';
+const RECOVERY_STOPPED_LINE = '这次取回结果仍未知。请核对背包，重新进入后再试。';
+
+function recoveryCollectLine(receipt: AlchemyReceiptLike): string | null {
+  if (receipt.ok === false) return '这次取回未确认。';
+  const e = receipt.effect;
+  if (receipt.ok !== true || !isRecord(e) || !Array.isArray(e.results)) return null;
+  if (e.phase === 'done' && e.results.length > 0) return `这次取回：${resultsLine(e.results)}`;
+  if (e.results.length !== 0) return null;
+  if (e.phase === 'brewing') return '炉里还有在炼的成品，可稍后手动取回。';
+  return e.phase === 'idle' ? '这次没有可取的成品。' : null;
 }
 
 const NOTICE_MS = 3500;
@@ -631,7 +659,7 @@ function onClick(target: HTMLElement, fn: () => void): void {
 export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
   let els: {
     layer: HTMLElement; entry: HTMLElement; panel: HTMLElement; picked: HTMLElement; list: HTMLElement;
-    status: HTMLElement; brewBtn: HTMLElement; notice: HTMLElement;
+    status: HTMLElement; brewBtn: HTMLElement; collectBtn: HTMLElement; clearBtn: HTMLElement; notice: HTMLElement;
   } | null = null;
   let open = false;
   /** 「收起 → 展开」通知的订阅者(装配根登记,用来收起触屏合成面板;WS-FND-307)。 */
@@ -642,6 +670,16 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
    * 收到任何炼金回执(成功 / 被拒都算)或卸载时清零;没发出去(断线)不置位。
    */
   let inflight = false;
+  let readOwner: (() => AlchemyOwner | null) | null = null;
+  let owner: AlchemyOwner | null = null;
+  let paintedFor: AlchemyOwner | null = null;
+  let paintedStopWaiting = false;
+  let ready = true;
+  let receivesForOwner = false;
+  let recovery = false;
+  let recoveryCollectPending = false;
+  let stoppedWaiting = false;
+  let pollStoppedOnSend = false;
   let pick: AlchemyPick = EMPTY_PICK;
   let line = '';
   let bagSig = '';
@@ -688,14 +726,66 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
   };
 
   const brew = createAlchemyBrew({
-    sendCollect: ports.collect,
+    sendCollect: () => {
+      const sent = ports.collect();
+      // The browser can refuse a send before the close event arrives.
+      if (!sent && readOwner !== null) pollStoppedOnSend = true;
+      return sent;
+    },
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     onLine: say,
   });
 
+  function stopOldLink(): void {
+    if (owner !== null && (inflight || brew.active || pollStoppedOnSend)) {
+      recovery = true;
+      pick = EMPTY_PICK;
+    }
+    brew.cancel();
+    inflight = false;
+    recoveryCollectPending = false;
+    stoppedWaiting = false;
+    pollStoppedOnSend = false;
+    ready = false;
+    receivesForOwner = false;
+    line = '';
+    hideNotice();
+  }
+
+  function syncConnection(): boolean {
+    if (readOwner === null) return false;
+    const next = readOwner();
+    const wasReady = ready;
+    const sameSocket = next !== null && owner !== null
+      && next.session === owner.session && next.epoch === owner.epoch;
+    // A lost admitted socket cannot become the new proof for its own old untagged replies.
+    if (next === null || (sameSocket && !receivesForOwner)) {
+      ready = false;
+      return wasReady;
+    }
+    const sameSeat = owner !== null && next.session === owner.session
+      && next.actorId === owner.actorId && next.roomId === owner.roomId;
+    if (owner !== null && (!sameSocket || !sameSeat)) {
+      stopOldLink();
+      if (!sameSeat) {
+        recovery = false;
+        pick = EMPTY_PICK;
+      }
+    }
+    if (!sameSocket || !sameSeat) owner = next;
+    receivesForOwner = true;
+    ready = true;
+    return !wasReady || !sameSocket || !sameSeat;
+  }
+
   function rowEl(r: AlchemyRow): HTMLElement {
-    const row = el(S_ROW + (r.canAdd ? '' : 'opacity:.5;'));
+    const rowOwner = owner;
+    const canChoose = (): boolean => {
+      syncConnection();
+      return ready && !recovery && owner === rowOwner;
+    };
+    const row = el(S_ROW + (r.canAdd && !recovery ? '' : 'opacity:.5;'));
     const text = el('flex:1;min-width:0;');
     text.append(
       el('font-size:15px;font-weight:700;', r.name),
@@ -704,30 +794,65 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     row.append(text);
     if (r.picked > 0) {
       const minus = el(S_BTN_IN_LIST, '−');
-      onClick(minus, () => { pick = pickReduce(pick, { kind: 'remove', itemId: r.itemId }); render(); });
+      onClick(minus, () => {
+        if (canChoose()) pick = pickReduce(pick, { kind: 'remove', itemId: r.itemId });
+        render();
+      });
       row.append(minus);
     }
-    onClick(row, () => { pick = pickReduce(pick, { kind: 'add', itemId: r.itemId, owned: r.owned }); render(); });
+    onClick(row, () => {
+      if (canChoose()) pick = pickReduce(pick, { kind: 'add', itemId: r.itemId, owned: r.owned });
+      render();
+    });
     return row;
   }
 
+  const hasUnansweredCollect = (): boolean =>
+    recovery && recoveryCollectPending && receivesForOwner;
+
   function render(): void {
+    syncConnection();
     if (els === null) return;
-    els.entry.textContent = brew.active ? '炼中' : '炼';
+    els.entry.textContent = ready && recovery ? '核对' : brew.active ? '炼中' : '炼';
     if (!open) return;
-    const bag = ports.bag();
-    pick = pickPrune(pick, bag);
+    const unanswered = hasUnansweredCollect();
+    paintedStopWaiting = unanswered && !stoppedWaiting;
+    paintedFor = ready || paintedStopWaiting ? owner : null;
+    const bag = ready ? ports.bag() : [];
+    if (ready) pick = pickPrune(pick, bag);
     bagSig = bag.map((b) => `${b.id}:${b.count}`).join(',');
     els.list.replaceChildren(...materialRows(bag, pick, names.nameOf).map(rowEl));
-    els.picked.textContent = pick.itemIds.length === 0
+    els.picked.textContent = !ready ? '正在同步背包…' : recovery ? '请核对本次背包' : pick.itemIds.length === 0
       ? `选 ${ALCHEMY_MIN_PICK}~${ALCHEMY_MAX_PICK} 件材料`
       : `已选 ${pick.itemIds.length} 件(点一行加一件)`;
-    els.status.textContent = pick.refused ?? line;
-    els.brewBtn.style.opacity = pickReady(pick) && !brew.active && !inflight ? '1' : '.45';
+    els.status.textContent = unanswered ? (stoppedWaiting ? RECOVERY_STOPPED_LINE : RECOVERY_WAIT_LINE)
+      : !ready ? '' : recovery ? `${RECOVERY_LINE} ${line}`.trim() : pick.refused ?? line;
+    els.brewBtn.textContent = ready && recovery ? '另开' : '投炉';
+    els.clearBtn.textContent = paintedStopWaiting ? '停止' : '清空';
+    els.clearBtn.style.opacity = unanswered && !paintedStopWaiting ? '.45' : '1';
+    els.brewBtn.style.opacity = ready && (recovery ? !recoveryCollectPending
+      : pickReady(pick) && !brew.active && !inflight) ? '1' : '.45';
+    els.collectBtn.style.opacity = ready && !recoveryCollectPending ? '1' : '.45';
+  }
+
+  function canUseButtons(): boolean {
+    syncConnection();
+    if (ready && !recoveryCollectPending && (readOwner === null || owner === paintedFor)) return true;
+    render();
+    return false;
   }
 
   /** 投炉:炉子在炼时不再发第二炉 —— 否则服务端回「炉子正忙」,而任何拒绝都会让轮询停下,等于丢了在炼的那一炉。 */
   function brewTap(): void {
+    if (!canUseButtons()) return;
+    if (recovery) {
+      // This tap only acknowledges that the player has checked. It never sends the old selection.
+      recovery = false;
+      pick = EMPTY_PICK;
+      line = '请重新选材料，再投一炉。';
+      render();
+      return;
+    }
     if (brew.active || inflight) { say('炉子还在炼,等它出炉'); return; }
     if (!pickReady(pick)) { say(`先选 ${ALCHEMY_MIN_PICK}~${ALCHEMY_MAX_PICK} 件材料`); return; }
     if (!ports.brew(pick.itemIds)) { say('连接断了:重连后再投炉'); return; }
@@ -736,6 +861,13 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
   }
 
   function collectTap(): void {
+    if (!canUseButtons()) return;
+    if (recovery) {
+      recoveryCollectPending = ports.collect();
+      line = recoveryCollectPending ? '' : '这次取回没有发出。';
+      render();
+      return;
+    }
     if (!ports.collect()) say('连接断了:重连后再取回');
   }
 
@@ -773,9 +905,18 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     onTap(entry, () => { setOpen(!open); });
     onTap(brewBtn, brewTap);
     onTap(collectBtn, collectTap);
-    onTap(clearBtn, () => { pick = pickReduce(pick, { kind: 'clear' }); render(); });
+    onTap(clearBtn, () => {
+      if (paintedStopWaiting) {
+        syncConnection();
+        // The player can stop waiting, but this untagged request still fences this socket.
+        if (owner === paintedFor && hasUnansweredCollect()) stoppedWaiting = true;
+      } else if (canUseButtons() && !recovery) {
+        pick = pickReduce(pick, { kind: 'clear' });
+      }
+      render();
+    });
     onTap(closeBtn, () => { setOpen(false); });
-    return { layer, entry, panel, picked, list, status, brewBtn, notice };
+    return { layer, entry, panel, picked, list, status, brewBtn, collectBtn, clearBtn, notice };
   }
 
   const inside = (e: HTMLElement, x: number, y: number): boolean => {
@@ -785,6 +926,19 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
   };
 
   return {
+    bindConnection(read) {
+      readOwner = read;
+      render();
+    },
+    connectionLost() {
+      if (readOwner === null) return;
+      stopOldLink();
+      render();
+    },
+    blocksLegacyBrew() {
+      if (syncConnection()) render();
+      return recovery;
+    },
     mount(root) {
       if (els !== null) return;
       els = build();
@@ -795,7 +949,9 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       return els !== null && (inside(els.entry, x, y) || inside(els.panel, x, y));
     },
     update() {
-      if (els === null || !open) return;
+      if (els === null) return;
+      if (syncConnection()) { render(); return; }
+      if (!open || !ready) return;
       const sig = ports.bag().map((b) => `${b.id}:${b.count}`).join(',');
       if (sig !== bagSig) render();
     },
@@ -808,6 +964,21 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       render();
     },
     onResult(receipt) {
+      if (syncConnection()) render();
+      // Session delivers only this admitted socket's receipts. During recovery its
+      // only possible alchemy send is the explicit collect (no old timer or hotkey).
+      if (readOwner !== null && !receivesForOwner) return;
+      if (recovery) {
+        if (!recoveryCollectPending || stoppedWaiting) return;
+        const reply = recoveryCollectLine(receipt);
+        if (reply === null) return;
+        recoveryCollectPending = false;
+        line = reply;
+        names.remember(receipt);
+        render();
+        return; // Even a legitimate current 'idle' is not a verdict on the old operation.
+      }
+      pollStoppedOnSend = false;
       /* 任何炼金回执(成功 / 被拒 / 看不懂)都算「投炉有了下文」:不清的话被拒之后「投炉」永远点不动。 */
       inflight = false;
       brew.onResult(receipt);
@@ -817,6 +988,16 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     },
     dispose() {
       inflight = false;
+      readOwner = null;
+      owner = null;
+      paintedFor = null;
+      paintedStopWaiting = false;
+      receivesForOwner = false;
+      ready = true;
+      recovery = false;
+      recoveryCollectPending = false;
+      stoppedWaiting = false;
+      pollStoppedOnSend = false;
       brew.cancel();
       if (noticeTimer !== null) clearTimeout(noticeTimer);
       noticeTimer = null;

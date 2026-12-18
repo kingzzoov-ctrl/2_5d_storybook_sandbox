@@ -208,6 +208,7 @@ function main(): void {
   /* ── 联机:只在给了 `?server=` 时才连 ──
      不给就完全是单机模式,与接线前行为一致(截图自检依赖这一点)。 */
   let session: SessionHandle | null = null;
+  let onAlchemyLinkLost: (() => void) | undefined;
   /* 自己的 playerId —— 只在 `welcome` 里拿得到。预测器要用它去 store 里
      取**权威**位置(`telegraphCenterOf` 的第二个参数)。 */
   let playerId: string | null = null;
@@ -547,6 +548,7 @@ function main(): void {
            ★ WS-FND-167:同一句话也进 HUD(`lastStateDetail`)—— 超时/拒因/版本不符
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
+          if (s === 'closed' || s === 'connecting' || s === 'failed') onAlchemyLinkLost?.();
           /* ★ WS-FND-294(改正 WS-FND-284 的旧说法):断线 / 重连中 / 失败**不再**在这里清空居民差事进度。
              284 当时的理由是「重连(也可能换了人 / 服务端重启)后旧进度不能留着说话,帧到之前回到『有差事就亮叹号』更诚实」;
              实测它的代价是:同一个玩家断线重连的窗口里(断线 → 退避 → 拨号 → welcome → 握手的 `npcQuests` 帧,真浏览器读数约 2 秒),
@@ -1002,6 +1004,17 @@ function main(): void {
   touchActions.subscribeOpened(() => { alchemyPanel.close(); bountyPanel.close(); });
   /* 头顶标识的悬赏事实(卷轴 / 锁 / 问号)由最近一次 LIST 的行折出来;`boot` 逐帧逐居民问一次,所以这里只做 O(行数 ≤ 8) 的读。 */
   handle.setBountyFactsSource((npcId) => bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0));
+  const onAlchemyRecoveryKey = (ev: KeyboardEvent): void => {
+    // No legacy send may precede or overlap an untagged recovery collect on this new socket.
+    if (ev.key !== '3' || !alchemyPanel.blocksLegacyBrew()) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+  };
+  if (coarsePointer && session !== null) {
+    alchemyPanel.bindConnection(offerPromptOwner);
+    onAlchemyLinkLost = () => alchemyPanel.connectionLost();
+    window.addEventListener('keydown', onAlchemyRecoveryKey, true);
+  }
   /* ★ WS-FND-284(G19-⑨):固定差事的叹号 / 问号。进度帧没到(`npcQuestProgress === null`)⇒ 纯函数回落到「有差事就亮叹号」;
      「材料够」用与悬赏同一份背包明细(`haveDetail`),每次现读,所以背包变了问号同帧跟着变。 */
   handle.setNpcQuestOfferSource((n) => staticQuestOffer(npcQuestProgress, n, (id) => haveDetail[String(id)] ?? 0));
@@ -1923,6 +1936,8 @@ function main(): void {
     npcPanel.dispose();
     touchBar.dispose();
     touchActions.dispose();
+    window.removeEventListener('keydown', onAlchemyRecoveryKey, true);
+    onAlchemyLinkLost = undefined;
     alchemyPanel.dispose();
     bountyPanel.dispose();
     mainlineLine.dispose();
