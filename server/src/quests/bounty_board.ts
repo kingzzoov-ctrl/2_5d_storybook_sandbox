@@ -50,6 +50,28 @@ function isDynamic(q: QuestRow): q is DynamicRow {
 }
 
 export function createBountyBoard(store: LivingWorldStore, roomId: string): BountyBoardPort {
+  const questInRoom = (questId: string): DynamicRow | null => {
+    try {
+      const q = store.getQuest(questId);
+      return q !== null && q.questId === questId && q.roomId === roomId && isDynamic(q) ? q : null;
+    } catch {
+      return null; // An unreadable row cannot authorize a quest action.
+    }
+  };
+  // The core reads getQuest inside atomic. Scope that read, not just the
+  // earlier issuer lookup. These delegates retain the original store and
+  // connection for both acceptQuest and turnIn; no second transaction.
+  const settlementStore: LivingWorldStore = Object.create(store, {
+    atomic: { value: <T>(fn: () => T): T => store.atomic(fn) },
+    getQuest: { value: questInRoom },
+    upsertQuest: { value: (row: QuestRow) => store.upsertQuest(row) },
+    getEscrowByQuest: { value: (id: string) => store.getEscrowByQuest(id) },
+    adjustNpcItem: { value: (npcId: string, itemId: number, delta: number) => store.adjustNpcItem(npcId, itemId, delta) },
+    deleteEscrow: { value: (id: string) => store.deleteEscrow(id) },
+    getRelation: { value: (npcId: string, targetId: string) => store.getRelation(npcId, targetId) },
+    upsertRelation: { value: (row: Parameters<LivingWorldStore['upsertRelation']>[0]) => store.upsertRelation(row) },
+  });
+
   /** 此人在手的动态悬赏(主线行不算)。 */
   const activeOf = (playerId: string): DynamicRow[] =>
     ACTIVE_STATUSES.flatMap((st) => store.listQuests(roomId, st))
@@ -96,7 +118,7 @@ export function createBountyBoard(store: LivingWorldStore, roomId: string): Boun
       if (activeOf(req.playerId).length >= MAX_ACTIVE_PER_PLAYER) {
         return { ok: false, reason: 'TOO_MANY_ACTIVE' satisfies BountyAcceptReason };
       }
-      const r = acceptQuest(store, req);
+      const r = acceptQuest(settlementStore, req);
       if (r.ok) return { ok: true, questId: r.quest.questId, issuerNpcId: r.quest.issuerNpcId };
       return {
         ok: false,
@@ -107,7 +129,7 @@ export function createBountyBoard(store: LivingWorldStore, roomId: string): Boun
     },
 
     turnIn(inv: PlayerInventoryPort, req: { questId: string; playerId: string; nowMs: number }): BountyTurnInOutcome {
-      const r = turnIn(store, inv, req);
+      const r = turnIn(settlementStore, inv, req);
       if (r.ok) {
         return { ok: true, questId: r.quest.questId, issuerNpcId: r.quest.issuerNpcId, delivered: r.delivered, rewarded: r.rewarded };
       }
@@ -119,8 +141,7 @@ export function createBountyBoard(store: LivingWorldStore, roomId: string): Boun
     },
 
     issuerOf(questId: string): string | null {
-      const q = store.getQuest(questId);
-      return q !== null && isDynamic(q) ? q.issuerNpcId : null;
+      return questInRoom(questId)?.issuerNpcId ?? null;
     },
   };
 }
