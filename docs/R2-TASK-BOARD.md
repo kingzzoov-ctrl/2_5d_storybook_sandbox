@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-18 15:54（UTC+8）**　主干核至 [#245](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/245)。普通阶段与隔离案桌、原单退料已合；正式跨区仍缺实际同人落身和唯一角色写权。
+> **流转快照 · 2026-12-18 16:48（UTC+8）**　主干核至 [#253](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/253)。失败入房只撤本次起始包已合；正式跨区仍缺实际落身、可信空包和唯一角色写权。
 
 
 本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，新版美术批量与运行测试暂缓，未部署。源码复审不是实机验收。
@@ -35,9 +35,9 @@
 
 | 角色 | 首要任务 | 状态与交接点 |
 | --- | --- | --- |
-| 总装 `sol_integration` | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 关房晚存修正已合；核真空与独占写权、原首包回滚。 |
-| 世界 `sol_world` | [R2-WLD-06](R2-STEPS-WORLD.md#r2-wld-06) | 糖汐隔离原烤件寄存已合；档案馆两门内原案桌核对中。 |
-| 故事 `sol_story` | [R2-QUE-02](R2-STEPS-STORY.md#r2-que-02) | 溪湾首次本人见证下限已合；独立核 D1 原料退错单。 |
+| 总装 `sol_integration` | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | [#251](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/251) 起始包本次撤回已合；正在保护原正背包不受虚构空包覆盖。 |
+| 世界 `sol_world` | [R2-WLD-05](R2-STEPS-WORLD.md#r2-wld-05) | 已隔离云缆原具可归还；普通 V1 核原木阶、桥和退路。 |
+| 故事 `sol_story` | [R2-QUE-04](R2-STEPS-STORY.md#r2-que-04) | 同收话人下一封提示已合；只读核手机原提示换人时拒错交。 |
 | 经济 `sol_economy` | [R2-ECO-06](R2-STEPS-ECONOMY.md#r2-eco-06) | 本线空炉回执修正已合；只读核真原物拒收与退路。 |
 | 战斗/客户端 `sol_combat` | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 普通拾取已合；核果冻国王真起招、判伤及可读预警。 |
 | 居民/家户 `sol_lineage` | [R2-NPC-01](R2-STEPS-LIFE.md#r2-npc-01) | 普通隔短墙主动接近已合；只读核原生命阶段活体同步。 |
