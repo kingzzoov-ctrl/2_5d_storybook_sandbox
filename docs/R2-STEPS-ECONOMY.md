@@ -141,6 +141,8 @@
 
 ## R2-ECO-07
 
+> **在线炼金取回显示已合**｜[#238](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/238) 本线真实取回结果保留为「最近一次」，后来的空炉只说明当前无新可取；不接订单关联、服务器扣发或跨重启。
+
 > **普通炼金和真柜台子项已合：经济代理（sol_economy）**｜[#225](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/225) 模板只扣本次已核选料；[#226](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/226) 本普通炉的梦境露水仍可见但不可投。[#231](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/231) 本人原柜台目录与单件购买已接普通文件房，不作冷重开库存或 R2 正式交易验收。｜2026-12-18 15:05（UTC+8）｜核对主干 `ab8ef4b`。
 
 > **普通柜台后端已窄静审：经济代理（sol_economy）交件，总装代理（sol_integration）复核**｜当前柜目录只观测现货，买一件前复核同人、柜、价格和库存；失权或退款结果不明不重试。与手机三源未合，冷重开不等于库存/订单都已恢复。｜2026-12-18 14:26（UTC+8）｜原代码基线 `93eb101`。

@@ -1,9 +1,9 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-18 15:05（UTC+8）**　主干核至 [#231](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/231)。普通手机货架已合；正式跨区仍缺目标真实落身和全局唯一角色写权。本页先查在途复审，再看六组分工和任务卡。
+> **流转快照 · 2026-12-18 15:42（UTC+8）**　主干核至 [#239](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/239)。普通货架、拾取/回连和局部玩法已继续合并；正式跨区仍缺实际落身和唯一角色写权。
 
 
-本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，美术已启用，整体制作接入后再测试，未开放部署。源码复审不是实机验收。
+本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，新版美术批量与运行测试暂缓，未部署。源码复审不是实机验收。
 
 **[逐项执行手册与跨组依赖](R2-EXECUTION.md)** · 每行末尾可直达操作步骤、正反例和交付物。已勾项只作复核，状态和负责人以本页及在途登记为准。
 
@@ -21,26 +21,26 @@
 
 ## 在途独立复审
 
-以下为 Codex 的三个子项，其他分工仍按原负责人推进。复核前打开 PR 核对最新提交。若与表中 SHA 不符，先读追加差异。审核意见要注明对应 SHA、确认过的调用链、仍缺的证据和阻塞程度。验收状态以实际合入与对应任务卡为准。
+以下四个 PR 是尚未合入的仓库记录；不等于当前六路在执行。按本表日期查实的 head 和对应任务来复审，不把旧合并模拟或旧类型记录视作新源的验收。
 
-| 优先级和任务 | 待审 PR 与提交 | 首先核对 | 不得据此勾选 |
-| --- | --- | --- | --- |
-| P0 [INT-02](R2-STEPS-HOST.md#r2-int-02) | [#211](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/211) · [ad60e2d](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/ad60e2d9f1a07c7078fe4b72dafc433c54e8dfcf) | 冷读后仅改干地，核第二次重启能否保留水位。原行消失、换代或水位不合要先回滚。核关房提示是否保留未知语义 | 512² 超限、跨实例唯一写者、旧档修复 |
-| P1 [QUE-03](R2-STEPS-STORY.md#r2-que-03) | [#202](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/202) · [4e4b5d2](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/4e4b5d2784048accbd1bd3f370e275fdfa429ecd) | 有公共记录后退回 315，首次本人见证应被拒绝。已有本人见证可回读，不能重发 | 整章、团队入账、河原通行 |
-| P1 [ART-12](R2-STEPS-ART.md#r2-art-12) 溪湾水情卡已认领 | [#206](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/206) · [2fcbd3f](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/2fcbd3fdd07a17aa6a008ee67f33e64390a90073) | 同访重新落身、离格撤权、异步旧图和低水回落。闸内有水不足以启用过水图。其他美术包可分领 | 原件独审、正式宿主、真机与全区预算 |
+| 任务 | 当前 PR / head | 状态和下一步 |
+| --- | --- | --- |
+| P0 [INT-02](R2-STEPS-HOST.md#r2-int-02) | [#211](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/211) · [ad60e2d](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/ad60e2d9f1a07c7078fe4b72dafc433c54e8dfcf) | 小地图冷读和水位保留仍待完整核对；不证明 512 格、跨房唯一写者或旧档修复。 |
+| P0 [INT-02](R2-STEPS-HOST.md#r2-int-02) | [#218](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/218) · [f3288b3](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/f3288b332e26adde5804a2f931c2972af321edb3) | 512 格和 v9 同事务候选尚未合；先核整份合法性、冷读和失败不覆原档，不能当成小图修补互换。 |
+| P1 [QUE-03](R2-STEPS-STORY.md#r2-que-03) | [#202](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/202) · [4e4b5d2](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/4e4b5d2784048accbd1bd3f370e275fdfa429ecd) | 仍开、未合。当前主干 [#236](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/236) 已独立补首次个人见证的三处最低水量；没有据此勾选上限策略、团队或正式跨区。 |
+| P1 [ART-12](R2-STEPS-ART.md#r2-art-12) | [#206](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/206) · [9fd92f1](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/9fd92f18297cf1a9f313be401fdb2e87f93e7e0a) | 美术候选保留不合入；新版造型、正式宿主和设备验收仍缺。 |
 
-以上三支在 [#210](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/210) 的隔离工作区共同合并无冲突。与同版主干相比，类型检查均有 73 条既有诊断，按文件、列号、错误码与信息核对无新增。未做运行测试，未代签独立复审。任务改动后用 `node scripts/check-r2-task-links.mjs` 复核链接。
 
 ## 当前六路认领
 
 | 角色 | 首要任务 | 状态与交接点 |
 | --- | --- | --- |
-| 总装 `sol_integration` | [R2-INT-01](R2-STEPS-HOST.md#r2-int-01) | 隔离原访重审未过；准备独立的关房后防迟到存档，不等于跨房写权。 |
-| 世界 `sol_world` | [R2-WLD-03](R2-STEPS-WORLD.md#r2-wld-03) | 河原双岸已登记；只读核夜窑原脚与退路。 |
-| 故事 `sol_story` | [R2-QUE-01](R2-STEPS-STORY.md#r2-que-01) | 普通窄屏和货架已合；核 D0 真开场并准备收起重连旧卡。 |
-| 经济 `sol_economy` | [R2-ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02) | 炼金和货架已合；核真普通 V1 成熟麦循环，不拿它给河原首磨开单。 |
-| 战斗/客户端 `sol_combat` | [R2-CMB-01](R2-STEPS-COMBAT.md#r2-cmb-01) | 普通木剑还不能真装备；只读核实普通击败到拾取的实际断点。 |
-| 居民/家户 `sol_lineage` | [R2-NPC-01](R2-STEPS-LIFE.md#r2-npc-01) | 真实近景工位已合；原子扣发待真事务，继续查成年任用来源。 |
+| 总装 `sol_integration` | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 关房晚存修正已合；核真空与独占写权、原首包回滚。 |
+| 世界 `sol_world` | [R2-WLD-06](R2-STEPS-WORLD.md#r2-wld-06) | 糖汐隔离原烤件寄存已合；档案馆两门内原案桌核对中。 |
+| 故事 `sol_story` | [R2-QUE-02](R2-STEPS-STORY.md#r2-que-02) | 溪湾首次本人见证下限已合；独立核 D1 原料退错单。 |
+| 经济 `sol_economy` | [R2-ECO-06](R2-STEPS-ECONOMY.md#r2-eco-06) | 本线空炉回执修正已合；只读核真原物拒收与退路。 |
+| 战斗/客户端 `sol_combat` | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 普通拾取已合；核果冻国王真起招、判伤及可读预警。 |
+| 居民/家户 `sol_lineage` | [R2-NPC-01](R2-STEPS-LIFE.md#r2-npc-01) | 普通隔短墙主动接近已合；只读核原生命阶段活体同步。 |
 
 ## 已勾｜范围内完成
 

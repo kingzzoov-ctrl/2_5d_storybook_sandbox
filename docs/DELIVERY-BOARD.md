@@ -46,6 +46,8 @@
 - 普通玩法：[#199](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/199) 波波原公共掉落更靠近参战者；[#201](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/201) 真换连接不保留旧地面视图；[#207](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/207) 炼金旧请求待核、不重投；[#208](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/208) 今后可确证的本人出生记录随真实接位保留，裸岗位遗赠和旧档未知不改。
 - 仅现有隔离区域：[#198](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/198) 糖汐原水随地形装配；[#205](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/205) 完成夜窑灯线可回原柜还本人原灯具；[#209](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/209) 风廊已真实越栅才记原票的步行事实。都不是正式区域开放。本批只静审，未跑测试或部署。
 - [#231](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/231) 普通 V1 文件房的手机货架已合并：本人站在原柜台旁才读现货与当前金币，服务器重核后只处理一件，结果不明不重投。购买不推进固定差事；不包含重启恢复、正式 R2 交易或新入口。[#228](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/228) 用原交谈按钮修窄横屏遮挡；[#230](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/230) 普通成年居民真工位被挡须重计合成工时，原子扣发仍未合。均只静态复核，未运行测试或上线。
+- 普通路径新增：[#233](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/233) 已关房阻止迟到存档，第一次关房仍尝试终存；[#234](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/234) 重连收旧差事卡；[#235](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/235) 默认拾同点物品与当前列表同序；[#238](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/238) 空炉不盖本会话最近真取回；[#239](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/239) 成年居民主动社交不隔短墙误判抵达。均限代码静审。
+- 既有可信隔离房新增：[#236](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/236) 溪湾首次本人见证核原三处最低读数，已证照读；[#237](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/237) 糖汐原桌暂存同人原干烤件，原路退后可回取同批。无跨区正式玩家、重启恢复或部署证明。
 
 ### 复核补记｜14:05（UTC+8）
 
