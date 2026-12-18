@@ -116,6 +116,7 @@ import {
  * ⚠️ 只改缺省分支:显式传 `frameMs` 的调用方(play.ts / soak.ts / 各判据)行为不变。
  */
 import { TICK_MS } from '../../../shared/types/physics.ts';
+import { readStorefrontRequest, type StorefrontRequest } from '../systems/depot.ts';
 
 /* ═══════════════════════════ 1. 帧编解码 ═══════════════════════════ */
 
@@ -937,6 +938,10 @@ export type WsRoomLike = {
    * 所以网络层不必也不该在这里做一张动作名白名单 —— 那是第二份实现。
    */
   dispatchAction?(userId: string, action: string, payload?: Record<string, unknown>): unknown;
+  /** Only this transport can add a live socket-seating witness to the parsed request. */
+  dispatchWsStorefront?(userId: string, request: StorefrontRequest, ownsSocket: () => boolean): {
+    ok: boolean; kind: string; reason?: string; effect?: Readonly<Record<string, unknown>>;
+  };
   /** 最近一次攻击结算报告(`RoomRuntime.lastAttackReport`);回给客户端做反馈。 */
   readonly lastAttackReport?: unknown;
   cloneState(): unknown;
@@ -2375,6 +2380,46 @@ function onAttack(c: WsConn, userId: string | null, msg: { mobId?: unknown; bonu
   pushNotice(c);
 }
 
+function onStorefrontAction(c: WsConn, userId: string, msg: unknown): void {
+  const ownsSocket = (): boolean => activeSeatUserId(c) === userId;
+  if (!ownsSocket()) return;
+  const request = readStorefrontRequest(msg);
+  if (request === null) {
+    sendJson(c, { t: 'actionResult', action: 'BUY_ITEM', ok: false, kind: 'INVALID', reason: '货架请求格式不正确' });
+    return;
+  }
+  const dispatch = opts.room.dispatchWsStorefront;
+  const reply = (out: ReturnType<NonNullable<WsRoomLike['dispatchWsStorefront']>>): void => {
+    if (!ownsSocket()) return;
+    sendJson(c, { ...out, t: 'actionResult', action: 'BUY_ITEM', requestRef: request.requestRef });
+    if (request.op === 'BUY' && ownsSocket()) pushInventory(c);
+  };
+  if (typeof dispatch !== 'function' || typeof opts.room.isSeated !== 'function') {
+    reply({ ok: false, kind: 'NOT_IMPLEMENTED', reason: '此房间没有正式货架' });
+    return;
+  }
+  let result: ReturnType<typeof dispatch>;
+  try {
+    result = dispatch.call(opts.room, userId, request, ownsSocket);
+    if (result.ok === true) {
+      const e = result.effect;
+      const matches = e !== undefined && e.roomId === opts.room.id && e.stallX === request.x &&
+        e.stallY === request.y && (request.op === 'CATALOG'
+          ? e.kind === 'merchant-catalog' && e.basis === 'observed-not-reserved' && Array.isArray(e.rows)
+          : e.kind === 'merchant-purchase' && e.orderId === request.orderId && e.itemId === request.itemId &&
+            e.qty === 1 && e.cost === request.expectedUnitCoins && e.charged === true &&
+            typeof e.stock === 'number' && Number.isSafeInteger(e.stock) && e.stock >= 0);
+      if (result.kind !== 'OK' || !matches) throw new Error('Unconfirmed storefront outcome');
+    } else if (result.ok !== false) {
+      throw new Error('Unrecognized storefront outcome');
+    }
+  } catch {
+    log('action', '本次货架结果未确认');
+    result = { ok: false, kind: 'INTERNAL', reason: '本次结果未确认，请核对背包，不要重复购买' };
+  }
+  reply(result);
+}
+
 /**
  * 应用一条**动作意图**(2026-11-14)。`RoomAction` 的通用上行落点。
  *
@@ -2397,6 +2442,10 @@ function onAttack(c: WsConn, userId: string | null, msg: { mobId?: unknown; bonu
 function onAction(c: WsConn, userId: string | null, msg: { action?: unknown }): void {
   if (userId === null) {
     log('action', '动作意图早于 hello ⇒ 丢弃(还没有 userId,无法应用)');
+    return;
+  }
+  if (msg.action === 'BUY_ITEM' && Object.hasOwn(msg, 'storefront')) {
+    onStorefrontAction(c, userId, msg);
     return;
   }
   const dispatch = opts.room.dispatchAction;
