@@ -80,6 +80,8 @@
 
 ## R2-ECO-04
 
+> **阻塞已定位：经济代理**｜同一订单可续用另批公共粮，暂不能证明同一原料批；K 与现房岗位、回执及原件守恒仍待接。｜2026-12-18 10:35（UTC+8）。
+
 **固定双磨、留种、复称和交托** · [认领与原范围](R2-TASK-BOARD.md#r2-eco-04) · [总索引](R2-EXECUTION.md)
 
 **先读**　[orchard_valley_scene.ts](../server/src/world/chapters/orchard_valley_scene.ts) · [r2_orchard_sugar_transfer.ts](../server/src/sim/r2_orchard_sugar_transfer.ts) · [r2_campaign_book.ts](../shared/content/r2_campaign_book.ts) · [items.ts](../shared/constants/items.ts)
