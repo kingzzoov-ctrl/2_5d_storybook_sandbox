@@ -18,8 +18,9 @@
  * 5 报价不成立(无定价/库存不足)⇒ INVALID,库存一件不少
  * 5b 扣币前置(CR-33)          ⇒ 报价金额非正整数 / 读口没接(NOT_IMPLEMENTED)/ 金币不够 /
  *                                同批净变化越单帧上限,一律 INVALID,背包与库存零副作用
+ * 5c 本房结算已明确冻结         ⇒ INVALID,未扣币、未发货
  * 6 背包收不下(货 +qty 与币 -cost 同一批)⇒ INVALID,币没扣、库存不动(还没提交)
- * 7 提交被拒                   ⇒ INVALID,货与币一起退回去(不吞东西)
+ * 7 提交被拒                   ⇒ INVALID,按原口同批撤货退币,如实回报结果
  * 8 成交                       ⇒ OK + effect(itemId / qty / cost / 剩余库存 / charged: true)
  * ```
  *
@@ -230,6 +231,18 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     };
   }
 
+  /* 5c 原生宿主在冷读台账明确损坏时已经禁止本房结算。纯报价仍可查价；
+     真购买则在铸凭证/改背包前拒已知禁结算。保留没这个读口的旧宿主，提交仍有原闸。 */
+  if ('roomSystemsReplayBlocked' in host && typeof host.roomSystemsReplayBlocked === 'function') {
+    const settlement = host.roomSystemsReplayBlocked() as { blocked?: unknown; reason?: unknown } | null | undefined;
+    if (settlement?.blocked === true) {
+      const reason = typeof settlement.reason === 'string' && settlement.reason.trim() !== ''
+        ? settlement.reason
+        : '本房间暂不能结算购买';
+      return { ok: false, kind: 'INVALID', reason: `${reason} ⇒ 未成交，金币未扣` };
+    }
+  }
+
   /* 6 收货并扣币,**同一批**(`applyInventory` 整批放行或整批拒 ⇒ 要么都变、要么都不变)。
      产出侧(货 +qty)必须先铸**绑定凭证**,否则按「凭空产出」拒;币是负 delta,不需要凭证。 */
   const src = bindItemSource(ctx, itemId, ItemSourcePurpose.PURCHASE);
@@ -247,7 +260,7 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     };
   }
 
-  /* 7 提交:成交才写库存。被拒 ⇒ 把刚收进来的东西退回去(不吞)。
+  /* 7 提交:成交才写库存。被拒 ⇒ 尝试按原入口撤货并把币退回。
      ★ 幂等键:显式 `orderId`(客户端给的,或本帧第几单派生的)—— 见 `derivedOrderIdOf`。 */
   const tick = tickOf(ctx);
   const seq = nextOrderSeq(seqBucketOf(ctx, tick), itemId);
@@ -270,8 +283,9 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     if (!refund.allowed) unbindItemSource(ctx, coinSrc);
     return {
       ok: false, kind: 'INVALID',
-      reason: `成交提交被拒(${commit.reason})⇒ 已退回背包那 ${qty} 件与 ${charge} 枚金币`
-        + (refund.allowed ? '' : `(退回也被拒:${refund.rejectCode ?? '被拒'})`),
+      reason: refund.allowed
+        ? `成交提交被拒(${commit.reason})⇒ 已撤回 ${qty} 件货并退回 ${charge} 枚金币`
+        : `成交提交被拒(${commit.reason})⇒ 退回也被拒(${refund.rejectCode ?? '被拒'})，请先核对背包与金币，不要重复购买`,
     };
   }
 
