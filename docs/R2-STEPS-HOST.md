@@ -82,7 +82,7 @@
 
 ### 起始包发放复核（#251 后，待独立复审）
 
-沿[普通读档](../server/src/net/room.ts#L5973-L6008) → [首次入房](../server/src/net/room.ts#L3340-L3356) → [发放判断](../server/src/net/room.ts#L3547-L3637) → [本次撤回](../server/src/net/room.ts#L3762-L3820)查账。假定原领用记录和房间发放记号均不存在，其余容量和配置正常。项目整体接入后逐行记入房结果、发放回执、增量、领取记录及重启后原包，分开核对发放与保存。
+沿[普通读档](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/5772bcb0000e0e847044cf9f9266de4f17c77936/server/src/net/room.ts#L5973-L6008) → [首次入房](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/5772bcb0000e0e847044cf9f9266de4f17c77936/server/src/net/room.ts#L3340-L3356) → [发放判断](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/5772bcb0000e0e847044cf9f9266de4f17c77936/server/src/net/room.ts#L3547-L3637) → [本次撤回](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/5772bcb0000e0e847044cf9f9266de4f17c77936/server/src/net/room.ts#L3762-L3820)查账。假定原领用记录和房间发放记号均不存在，其余容量和配置正常。项目整体接入后逐行记入房结果、发放回执、增量、领取记录及重启后原包，分开核对发放与保存。
 
 | 场景 | 发放应有结果 |
 | --- | --- |
