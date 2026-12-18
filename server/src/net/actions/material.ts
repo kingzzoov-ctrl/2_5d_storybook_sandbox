@@ -261,29 +261,65 @@ export const pickupItem: ActionHandler = (ctx: ActionContext) => {
     return { ok: false, kind: 'NOT_IMPLEMENTED', reason: '世界源没有物质层' };
   }
   const at = ctx.hostPositionOf(ctx.actorId);
-  if (at === null) return { ok: false, kind: 'INVALID', reason: '拿不到该玩家的权威位置(不在世界里)' };
-  const itemId = given ?? mat.groundItemsNear(at.x, at.y, PICKUP_RADIUS)[0]?.itemId;
-  if (itemId === undefined) {
-    return { ok: false, kind: 'INVALID', reason: `附近 ${PICKUP_RADIUS} 格内没有可捡的东西` };
+  if (at === null || !Number.isFinite(at.x) || !Number.isFinite(at.y)) {
+    return { ok: false, kind: 'INVALID', reason: '拿不到该玩家的权威位置(不在世界里)' };
   }
-  /* **先扣地面**:没扣到就不要动背包 —— 反过来会造出
-     "背包 +1 而地上那件还在"的复制品。 */
-  if (!mat.takeGroundItemNear(at.x, at.y, itemId, PICKUP_RADIUS)) {
-    return {
-      ok: false, kind: 'INVALID',
-      reason: `附近 ${PICKUP_RADIUS} 格内没有 ${itemId}(地上那件可能已被别人捡走)`,
-    };
+  const missing = (id: number | null): ActionOutcome => ({
+    ok: false, kind: 'INVALID',
+    reason: id === null
+      ? `附近 ${PICKUP_RADIUS} 格内没有可捡的东西`
+      : `附近 ${PICKUP_RADIUS} 格内没有 ${id}(地上那件可能已被别人捡走)`,
+  });
+  const nearby = mat.groundItemsNear(at.x, at.y, PICKUP_RADIUS);
+  let target: (typeof nearby)[number] | undefined;
+  let nearest = Infinity;
+  for (const g of nearby) {
+    // 只处理可在原坐标补件的正整数物品；-1 是炼金占位，不是普通掉落。
+    if ((given !== null && g.itemId !== given) || !Number.isSafeInteger(g.itemId) || g.itemId <= 0
+        || !Number.isSafeInteger(g.count) || g.count <= 0) continue;
+    const dist = Math.hypot(g.x - at.x, g.y - at.y);
+    if (dist <= PICKUP_RADIUS && dist < nearest) {
+      target = g;
+      nearest = dist;
+    }
   }
-  /* 地上那件是**物质层**给的(`takeGroundItemNear` 已先扣掉它),凭证绑的就是它。 */
+  if (target === undefined) return missing(given);
+  const { itemId, x, y } = target;
+  const countAtOrigin = (rows: typeof nearby): number | null => {
+    let count = 0;
+    for (const g of rows) {
+      if (g.itemId !== itemId) continue;
+      // 原生范围过滤是“大于半径则跳过”；坏坐标可能绕过零半径。
+      if (!Number.isFinite(g.x) || !Number.isFinite(g.y)) return null;
+      if (g.x !== x || g.y !== y) continue;
+      if (!Number.isSafeInteger(g.count) || g.count <= 0) return null;
+      count += g.count;
+    }
+    return Number.isSafeInteger(count) ? count : null;
+  };
+  const before = countAtOrigin(nearby);
+  if (before === null || before <= 0) {
+    return { ok: false, kind: 'INVALID', reason: '附近同类掉落的状态不明，暂不能拾取' };
+  }
+  // 本人原权限只覆盖两格；已从这个范围选定物品与坐标，不再从其他同类堆取。
+  if (mat.takeGroundItemNear(x, y, itemId, 0) !== true) return missing(itemId);
   const src = bindItemSource(ctx, itemId, ItemSourcePurpose.PICKUP);
   const gain = ctx.applyInventory(ctx.actorId, { ops: [{ itemId, delta: 1, source: src }] });
-  if (!gain.allowed) {
-    /* 背包满了 ⇒ **放回去**(不能把玩家已经捡起来的东西吞掉)。 */
-    mat.dropItem(at.x, at.y, itemId, 1);
+  if (gain.allowed === false) {
+    // 只回补已知未入包的一件。普通地面没有批次 ID，只核同点同物品的总量。
+    if (!unbindItemSource(ctx, src) || ctx.materialsOf() !== mat
+        || countAtOrigin(mat.groundItemsNear(x, y, 0)) !== before - 1) {
+      throw new Error('拾取被拒，但凭证撤销或原落点扣减未确认；不自动补回');
+    }
+    mat.dropItem(x, y, itemId, 1);
+    if (ctx.materialsOf() !== mat || countAtOrigin(mat.groundItemsNear(x, y, 0)) !== before) {
+      throw new Error('拾取被拒，但原落点回补未确认；不重复补回');
+    }
     return {
       ok: false, kind: 'INVALID',
       reason: `背包收不下(${gain.rejectCode ?? '被拒'})⇒ 已放回原地`,
     };
   }
+  if (gain.allowed !== true) throw new Error('拾取入包结果未确认；不自动补回');
   return { ok: true, kind: 'OK', effect: { itemId, x: at.x, y: at.y } };
 };
