@@ -1,0 +1,161 @@
+# 固定主线、个人证据和公水
+
+以 [R2-CAMPAIGN-PRODUCTION-SCRIPT.md](R2-CAMPAIGN-PRODUCTION-SCRIPT.md) 和 [r2_campaign_book.ts](../shared/content/r2_campaign_book.ts) 的 r2ChapterOrders 为场次表。按 [DESIGN-R2-QUEST-ISOLATION.md](DESIGN-R2-QUEST-ISOLATION.md) 把本人、协作、公用设施和随机工作分账。新模型从下列任一任务开始时，先写出「谁在什么现场，提交哪件东西，谁能重读，失败退到哪」。D0 属晨曦，D1 导板、D2 邮件、D3 河狸是溪湾三选一路线。C1 指溪湾章节记录，不能替代水务的实测。
+
+[总索引与交接模板](R2-EXECUTION.md) · [认领板](R2-TASK-BOARD.md) · **先核对本人任务的实时状态。** 文件链接是排查起点，不授予写权。以下验收场景均为待核要求，测试暂停期间只做静态核对。
+
+[QUE-00](R2-STEPS-STORY.md#r2-que-00) · [ENV-00](R2-STEPS-STORY.md#r2-env-00) · [QUE-01](R2-STEPS-STORY.md#r2-que-01) · [QUE-02](R2-STEPS-STORY.md#r2-que-02) · [QUE-03](R2-STEPS-STORY.md#r2-que-03) · [QUE-04](R2-STEPS-STORY.md#r2-que-04) · [QUE-05](R2-STEPS-STORY.md#r2-que-05) · [QUE-06](R2-STEPS-STORY.md#r2-que-06) · [QUE-07](R2-STEPS-STORY.md#r2-que-07)
+
+## R2-QUE-00
+
+**复核木班关闭及 D2 签前资格** · [认领与原范围](R2-TASK-BOARD.md#r2-que-00) · [总索引](R2-EXECUTION.md)
+
+**先读**　[R2-DAWN-WORKSHOP-RECOVERY.md](R2-DAWN-WORKSHOP-RECOVERY.md) · [r2_dawn_opening_room.ts](../server/src/net/r2_dawn_opening_room.ts) · [r2_creek_formal_post.ts](../server/src/sim/r2_creek_formal_post.ts) · [r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts)
+
+**复核边界**　按 #121、#122 分开核查。这里只保护新单和收件时点，不处理历史未决单或签后撤权。
+
+1. 追 craftOnBench 到真实扣料前的拒绝。比对未开班、已选未开单、旧单未决、已完成四类，注明哪些可回派工点改选邮路。
+2. 从 U 站收件追到 canBeginCourierCommission，核原封件、本人本访次、实际站位、生命与水务。公共水未归时必须可合法首开，已归流时单列等价工作。
+3. 追准备回执、开闸请求、下游见证三处写入边界。区分签收失败可退原件与签收后保留原记录两条路径。
+
+- **正例**　无旧单者能改邮路，签收前不合格时原封件仍能回 P，旧木单不重发。
+- **反例**　站位不符、倒地、未获安装许可或水力预检失败不得签收。不能用签收直接产出章末。
+- **保留证据**　保留 D0 四类旧状态和 D2 签前分支，恢复交 [R2-QUE-01](R2-STEPS-STORY.md#r2-que-01)，签后交 [R2-QUE-02](R2-STEPS-STORY.md#r2-que-02)。
+
+## R2-ENV-00
+
+**复核 D1、D3 的真实开水边界** · [认领与原范围](R2-TASK-BOARD.md#r2-env-00) · [总索引](R2-EXECUTION.md)
+
+**先读**　[R2-CREEK-D3-SPILLWAY-WINDOW.md](R2-CREEK-D3-SPILLWAY-WINDOW.md) · [r2_creek_repair_works.ts](../server/src/sim/r2_creek_repair_works.ts) · [r2_creek_repair_room.ts](../server/src/sim/r2_creek_repair_room.ts) · [r2_creek_beaver_shore.ts](../server/src/sim/r2_creek_beaver_shore.ts)
+
+**复核边界**　复核 #124、#125 中的当前授权、求解器标识映射和真实提交，不扩大成生态性能或正式房间验收。
+
+1. 从 ownSafeWindow 追河狸原工单到试流及事务内重查，逐项比对当前选线、本人、干岸站位、活体、水工权限、地形及水务版本。
+2. 对照 creekSolverIdentity 和正式库键。含冒号等合法标识只在求解器内部可逆转换，不改持久来源、正式准入或其他档的键。
+3. 核 D1 导板实际消费和 D3 已用板绳的不同来源。追公共水据新增行数到提交后现场发布，标出回滚点。
+
+- **正例**　同档有效工人在真实控制点完成首次开水，只产生一笔公共记录，D3 不再扣一次板绳。
+- **反例**　旧路线窗口、无生命记录、过期版本或水据未实际写入时不发布水位，D1 不损失导板，D3 既有历史不抹。
+- **保留证据**　保留两路从资格到提交的对照。热路径改动由 [R2-QUE-07](R2-STEPS-STORY.md#r2-que-07)、[R2-CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03) 另验。
+
+## R2-QUE-01
+
+**恢复 #502 木班并处理旧待核对单** · [认领与原范围](R2-TASK-BOARD.md#r2-que-01) · [总索引](R2-EXECUTION.md)
+
+**先读**　[R2-DAWN-WORKSHOP-RECOVERY.md](R2-DAWN-WORKSHOP-RECOVERY.md) · [r2_dawn_opening_room.ts](../server/src/net/r2_dawn_opening_room.ts) · [craft.ts](../server/src/net/actions/craft.ts) · [items.ts](../shared/constants/items.ts)
+
+**前置与停点**　须先交 [R2-INT-02](R2-STEPS-HOST.md#r2-int-02)、[R2-ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03)。缺可同事务写入的本人普通包和原生回执时保留关闭，继续提供合法邮路。
+
+1. 为 D0 建旧单判定表。按原档、世代、内容版、角色、工序和原请求查证。确认已提交只回读，确证未执行才允许重试，没有原动作标识的旧单留待核对。
+2. 新单核选班、该访次本人、实体 #502 及材料。把一件 #101 换两件 #151、唯一动作回执和本人章页置于同一权威事务。不接受外层事务保存点冒充成功。
+3. 提交后更新同一活包和可见进度。网络丢回复只查原单，接到返程灯与书签步骤，不能代走。保留已完成木班和邮路历史。
+
+- **正例**　原包一木、零板，提交后零木、两板，重登和重放仍只有同一章记录和原回执。
+- **反例**　章写入失败不得留下材料净变动。仅凭库存恰好两板、旧单缺新回执或同名玩家都不得结单再发。
+- **交件**　交新旧工单判定表、扣发与章页的共同提交点及仍需人工核实的类别。
+
+## R2-QUE-02
+
+**签收后撤权时找回 D2 原件** · [认领与原范围](R2-TASK-BOARD.md#r2-que-02) · [总索引](R2-EXECUTION.md)
+
+**先读**　[R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md) · [r2_creek_formal_post.ts](../server/src/sim/r2_creek_formal_post.ts) · [r2_creek_bay_chapter.ts](../server/src/quests/r2_creek_bay_chapter.ts) · [r2_creek_repair_room.ts](../server/src/sim/r2_creek_repair_room.ts)
+
+**前置与停点**　以 [R2-QUE-00](R2-STEPS-STORY.md#r2-que-00) 签前规则为边界。先取得能区分明确撤权与查询失败的服务端结果，以及同库原件、个人与团队工作证据。缺其一只允许查账。
+
+1. 列同一批从 P 领件、过 J、在 U 实际签收、尚未消费的状态。在开闸与补偿竞争时重读原件和权限，明确已用、已有工作、公共已归水及结果未知各自去处。
+2. 仅对明确撤权且同原件未用、无本人或团队工作、无冲突托管的情况，在同一事务追加关联原签收与准备的补偿事实。同步使旧开闸依据失效，保留历史，不另造件。
+3. 本人真站 U 才能取回该件，退回 P 后重核当前托管、团队锁和新路线工位才允许换线。恢复时按原单查最后完成的动作，不能跳过 P。
+
+- **正例**　撤权后从 U 取回到 P 归还，同一件始终只有一处保管，重放补偿不再次出件。未退 P 前不能改线。
+- **反例**　暂时查不到不触发补偿。开闸先提交或已有工作不能退件。公共已归水不得重复开闸，原等价路径单独核查。
+- **交件**　交原件状态图、开闸与补偿竞争表、重入后的下一站及审计记录。
+
+## R2-QUE-03
+
+**以实际贡献和亲眼读水签溪湾章末** · [认领与原范围](R2-TASK-BOARD.md#r2-que-03) · [总索引](R2-EXECUTION.md)
+
+**先读**　[r2_creek_bay_chapter.ts](../server/src/quests/r2_creek_bay_chapter.ts) · [r2_fixed_quest.ts](../server/src/quests/r2_fixed_quest.ts) · [r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts) · [DESIGN-R2-CH01-HYDRAULICS.md](DESIGN-R2-CH01-HYDRAULICS.md)
+
+**前置与停点**　先核在途实现及已有 witness、ownHandoff，不重复造章表。依赖有权同档房间、真实水场及本人来源记录。缺团队实证时只处理具备证据的个人路径。
+
+1. 从 observe 的上下游两点到 accept，按路线追 workFromRoom 的 prepare 和 work。分别核 D1 原导板、D2 原件、D3 搬运及晚到者等价工作，只有已提交来源可补写漏掉的章记录。
+2. 协作由本人显式选入，按同次行动、成员修订与原贡献逐人核 ownTeamWorkFromRoom。离队、晚入、断线分别记录可保留的贡献与仍欠的本人见证。
+3. 到实际下游水尺重读 witnessedWater 和当前身体，再写 witness。让宿主凭当前可信上下文读取本人 ownHandoff，输出 creek-bay:return-water-witness 及路线来源，不把内部证明号发给客户端。
+
+- **正例**　A 出工后断线，重入仍待本人见证。走到有效水尺才可结章，重放不再发首记。晚到者能凭自己的等价工作完成。
+- **反例**　B 旁观、替站、借同队回执或只看已开水都不产生交接。缺水或现场错误时已有工作保留。
+- **交件**　给 [R2-WLD-01](R2-STEPS-WORLD.md#r2-wld-01) 交三路线、合作与晚到的证据来源表，注明宿主如何核本人和读取交接。
+
+## R2-QUE-04
+
+**把首次双磨交托记在河原本人章** · [认领与原范围](R2-TASK-BOARD.md#r2-que-04) · [总索引](R2-EXECUTION.md)
+
+**先读**　[r2_campaign_book.ts](../shared/content/r2_campaign_book.ts) · [orchard_valley_scene.ts](../server/src/world/chapters/orchard_valley_scene.ts) · [r2_creek_orchard_campaign.ts](../server/src/sim/r2_creek_orchard_campaign.ts) · [r2_orchard_sugar_transfer.ts](../server/src/sim/r2_orchard_sugar_transfer.ts)
+
+**前置与停点**　依赖 [R2-WLD-01](R2-STEPS-WORLD.md#r2-wld-01)、[R2-ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03)、[R2-ECO-04](R2-STEPS-ECONOMY.md#r2-eco-04)、[R2-NPC-02](R2-STEPS-LIFE.md#r2-npc-02)。先取得本人首次实际过界和固定任务分支，隔离旅程只用于比较顺序。
+
+1. 按 read-the-terraces 记录从高岸门 G 进入、本人在 M 与 N 两处实读的负载。两个读数要各自归到真实设施。
+2. 按 stage-two-loads 关联原 J 留种、两份加工料与本人固定批。分别追水阶试磨和高岸押运的前置，核两秤来源、实际投入产出与批的保管变化。
+3. 按 first-mill-load 在 K 核实际到岗者、本人交托、复称与原批接收。写本人章记录并向后续提供来源引用，交通和奖励另判。
+
+- **正例**　本人从一台磨后离开再访，可接剩余步骤。完成后查询得到原 J、两磨、K 同一链，重交不再扣。
+- **反例**　同台读两遍、他人货、普通补粮单、旧批同量、无岗公告均不得顶替固定首磨。
+- **交件**　交三个固定节点的证据与恢复表，给 [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) 留原批查找方式，不发通行票。
+
+## R2-QUE-05
+
+**分别核实 W2 入屋与 K2 归灯** · [认领与原范围](R2-TASK-BOARD.md#r2-que-05) · [总索引](R2-EXECUTION.md)
+
+**先读**　[crimson_windpass_scene.ts](../server/src/world/chapters/crimson_windpass_scene.ts) · [night_kiln_scene.ts](../server/src/world/chapters/night_kiln_scene.ts) · [r2_night_kiln_shift_story.ts](../server/src/sim/r2_night_kiln_shift_story.ts) · [r2_campaign_book.ts](../shared/content/r2_campaign_book.ts)
+
+**前置与停点**　先取得各自候选和 [R2-WLD-03](R2-STEPS-WORLD.md#r2-wld-03) 的实地版本。两项独立交付，无正式房间保持关闭，不改全章状态。
+
+1. 风廊从 W0 经借用点走到 W2。用同一人的原生移动与门内落脚区分经过门边、碰撞滑开与真正入屋，只记避风子步。
+2. 夜窑从 K2 本人借灯记录追到同一盏灯、同一借单、原岗位与本地有效期限。按实际交还时刻判按时或逾期，不依靠客户端时钟。
+3. 分别列出掉线重入和重放。只更新避风或借还标记，不写 W4/W5 相位、K4 通风、手册、后区门或章末。
+
+- **正例**　A 真实进入 W2 可读避风记录。A 在限期内归还原灯可读归还记录，重放不再还灯。
+- **反例**　擦门、站外点击、B 代还、同型替灯或超时均不产生相应有效子步。失败仍能走安全退路。
+- **交件**　交两份独立的触发位置、动作来源和未推进节点清单，可分开复审。
+
+## R2-QUE-06
+
+**分章串起三条因果链并回到晨曦** · [认领与原范围](R2-TASK-BOARD.md#r2-que-06) · [总索引](R2-EXECUTION.md)
+
+**先读**　[R2-CAMPAIGN-PRODUCTION-SCRIPT.md](R2-CAMPAIGN-PRODUCTION-SCRIPT.md) · [r2_campaign_book.ts](../shared/content/r2_campaign_book.ts) · [DESIGN-R2-MAINLINE-SPINE.md](DESIGN-R2-MAINLINE-SPINE.md) · [DESIGN-R2-REGIONS-SWEETS-CLOUD-FINALE.md](DESIGN-R2-REGIONS-SWEETS-CLOUD-FINALE.md)
+
+**前置与停点**　按下表一次交一个明确场次，先核 [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03)、[R2-QUE-04](R2-STEPS-STORY.md#r2-que-04)、[R2-QUE-05](R2-STEPS-STORY.md#r2-que-05) 实际覆盖部分及对应地理和经济端口。不存在的原件、正式设施或通路列缺口。
+
+1. 从 r2ChapterOrders 按区取固定 ID、前一步、合法替代与回访条件。为每场写来源动作、上游记录、可接人、失败退出和本人重入点，勿把三地强制排成串行。
+2. 依次实现每条关系的两端，章与章交接用同批、同信或可核版源。提前到前庭只准看已开放内容。不同来源不能合成一个伪事件。
+3. 三条关系齐备后核真实地方控制变化，再由本人走回开场桥栏读水线。首记与可重复尾声分开，重返世界保持可玩。
+
+- **正例**　换序推进，任一支完成可先走已接相邻区。终局后重登仍能返乡、再访且不重复封赏。
+- **反例**　三件同名物、三张独立日志、他人结局、练习继电或只到前庭都不能结案。无 Boss、无家庭也有正常路径。
+- **交件**　逐章交固定 ID、来源与恢复清单，最终交三条关联证明、地方改班和本人回桥记录。
+
+### QUE-06 分章交付顺序
+
+| 独立交付 | 先取的事实 | 本次交出与失败续点 |
+| --- | --- | --- |
+| 晨曦、溪湾 | 实际班次、返程书签、本人出工 | 分别核开场桥栏和下游读尺，缺见证从水尺接 |
+| 河原 → 糖汐 | 原磨批或符合脚本的维护批 | 从 [r2_orchard_sugar_transfer.ts](../server/src/sim/r2_orchard_sugar_transfer.ts) 追封签、货况、保鲜和对站实收，拒收回原批处置 |
+| 风廊 → 云缆 | 两岗各自有效且不同的班次相位 | 从 [r2_wind_cloud_dispatch.ts](../server/src/sim/r2_wind_cloud_dispatch.ts) 追同一工作信出库、双站交接与回信，停运保管原信 |
+| 夜窑、潮盐 | 夜窑原章程版源，潮盐旧发哨与独立收件簿 | 对读 [r2_night_kiln_shift_story.ts](../server/src/sim/r2_night_kiln_shift_story.ts) 和 [r2_salt_tide_beacon_story.ts](../server/src/sim/r2_salt_tide_beacon_story.ts)，缺答留空，现代往返信标另记 |
+| 回页 → 返镇 | 三链关系、中央改令版源、地方实作 | 对照 [r2_clockwork_archive_relay_gallery.ts](../server/src/sim/r2_clockwork_archive_relay_gallery.ts) 的练习范围，缺正式联调则停在查阅。获准后核两站可异步运作、本人回桥，尾声自选 |
+
+## R2-QUE-07
+
+**提供当前路线的有界私有读口** · [认领与原范围](R2-TASK-BOARD.md#r2-que-07) · [总索引](R2-EXECUTION.md)
+
+**先读**　[r2_creek_bay_chapter.ts](../server/src/quests/r2_creek_bay_chapter.ts) · [r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts) · [r2_creek_beaver_shore.ts](../server/src/sim/r2_creek_beaver_shore.ts) · [R2-CREEK-D3-SPILLWAY-WINDOW.md](R2-CREEK-D3-SPILLWAY-WINDOW.md)
+
+**前置与停点**　只交 C1 服务端私有读口。先与 [R2-CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03) 确认查询输入、失效时刻与未知返回。未接入快帧前不声称解决性能。
+
+1. 沿 ownsRoute → readOwn → replay 找出按档读取全部事件的路径。列出 accept、switchUnstartedRoute、离场、换连接、撤权和旧存档恢复时路线从何而来。
+2. 在真实选线事务内同步可按人精确查询的当前记录，按档、世代、本人查并核当前访次与席位。旧档补齐只能在受控恢复时对账。无权、缺行、版本矛盾与读失败均不能授权。
+3. 交只读调用约定，列出一次读取的查询键与访问行数上界。核旧事务回滚不会泄漏新路线，换线提交即失效。把授权与原工单历史分开，不以正结果缓存或扫描历史兜底。
+
+- **正例**　同一人从生态合法改选后下一次读立刻失去生态资格，重新进入只按当下有效状态判定。
+- **反例**　换人同名、旧访次、撤权、未知库结果都不返回可开闸。档案增加历史事件不应增加每次判定的扫描范围。
+- **交件**　给 [R2-CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03) 交私有读口签名、对应写点、查询上界、失效矩阵和未接调用点。
