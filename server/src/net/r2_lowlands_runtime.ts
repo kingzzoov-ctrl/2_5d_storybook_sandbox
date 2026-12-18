@@ -55,7 +55,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   if(dawnCreekTransactionState(db)!=='idle')throw Error('R2 Lowlands requires SQLite outer-transaction status');
   let retired=false,arrivalUnconfirmed=false;
   function validSave() {
-    if(retired||arrivalUnconfirmed)return false;
+    if(retired)return false;
     let o:ReturnType<typeof authority.opened>;
     try {o=authority.opened();} catch {o=null;}
     if(o?.db!==db||o.dawnRoomId!==roomId||o.creekRoomId!==creekRoomId||!same(o.domain,domain)){
@@ -220,7 +220,12 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     } finally {
       // The engine may have committed before the caller saw an error. Do not
       // advance either room, resave or issue a replacement admission on a guess.
-      if(written&&!confirmed)arrivalUnconfirmed=true;
+      if(written&&!confirmed){
+        arrivalUnconfirmed=true;
+        // Invalidate local read-only consumers as well as the SQL-backed gates.
+        // Keep the visit and native state intact for reconciliation.
+        retired=true;
+      }
     }
   }
   bound=assembleFormalDawnAndCreekOpening(options,{
