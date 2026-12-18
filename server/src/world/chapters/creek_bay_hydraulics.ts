@@ -219,6 +219,15 @@ export interface HydraulicLevelSample {
   readonly nursery: number;
   readonly nest: readonly number[];
 }
+
+/** Shared T3 gauge bounds. A reading alone proves neither water kind nor a commission. */
+export function creekBayDownstreamInRange(
+  { split, homes, nursery }: Pick<HydraulicLevelSample, 'split' | 'homes' | 'nursery'>,
+): boolean {
+  return split >= 340 && split <= 650 && homes >= 330 && homes <= 650 &&
+    nursery >= 330 && nursery <= 650;
+}
+
 interface SourceTransfer {
   readonly frame: number;
   readonly headLoss: number;
@@ -363,8 +372,7 @@ function buildTrial(scope: DiagnosticScope, installedField?: FluidField, workben
   const sampleLevels = ({ inlet, split, homes, nursery, nest }: HydraulicLevelSample) =>
     [inlet, split, homes, nursery, ...nest];
   function inSupplyRange(sample: HydraulicLevelSample) {
-    return isWithin(sample.inlet, 300, 900) && isWithin(sample.split, 340, 650) &&
-      isWithin(sample.homes, 330, 650) && isWithin(sample.nursery, 330, 650) &&
+    return isWithin(sample.inlet, 300, 900) && creekBayDownstreamInRange(sample) &&
       sample.nest.every(n => isWithin(n, 280, 650)) &&
       [...route.active, ...minimumRuns].every(i => amount(i) >= 200 && kind(i) === FluidKind.WATER);
   }

@@ -5,7 +5,7 @@ import { r2ChapterOrders } from '../../../shared/content/r2_campaign_book.ts';
 import { Elevation } from '../../../shared/types/tile.ts';
 import { DAWN_TOWN_NODES } from '../world/chapters/dawn_town_scene.ts';
 import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
-import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
+import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, creekBayDownstreamInRange, readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
 import { R2_REGION_CONTENT_REVISION } from '../world/r2_production_regions.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import {
@@ -193,7 +193,7 @@ export function installFormalCreekChapter<S>(options:{
   function witnessedWater() {
     const f=host.fluid();if(!f)return false;
     const g=readCreekBayHydraulicGauges(f),w=CREEK_BAY_GRAYBOX.water;
-    return g.homes>0&&g.nursery>0&&g.split>0&&f.kindAt(...w.split.at)===FluidKind.WATER&&
+    return creekBayDownstreamInRange(g)&&f.kindAt(...w.split.at)===FluidKind.WATER&&
       w.recipients.slice(0,2).every(r=>f.kindAt(...r.at)===FluidKind.WATER);
   }
   function entered(a:string) {
