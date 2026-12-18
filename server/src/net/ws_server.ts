@@ -497,13 +497,13 @@ export function classifyUplink(payload: Uint8Array): UplinkKind {
 
 /** 一条已升级的 WS 连接。 */
 export type WsConn = {
-  /** ★ 稳定的 userId —— **不随机**,见文件头。握手后确定。 */
+  /** 仅首次成功入席时设置。连接被撤权也不允许换人或再次入席。 */
   userId: string | null;
   socket: Socket;
   /** 收帧游标(跨 `data` 事件保留残帧)。 */
   buf: Uint8Array;
   closed: boolean;
-  /** 收到过 hello(JSON 文本帧)⇒ 才算完成协议握手。 */
+  /** 成功入席过。保留作单次绑定标记，不代表该连接仍有当前席位。 */
   helloDone: boolean;
   /**
    * 收到过 close 帧(0x8)⇒ 视为**主动退房**。
@@ -536,11 +536,8 @@ export type WsConn = {
   /**
    * ★★ 握手 URL 里 `?token=` 的**加入凭证**(审计 P0-1)。
    *
-   * 它是本连接**唯一**可被采纳的身份证据:`urlUserId` 只是"客户端声称自己是谁",
-   * 而 `token` 是服务端签的(`signRoomToken`)、只在本房本人生效、且会过期。
-   * ⚠️ 位置在 `WsConn`(而不是每次 `onHello` 现取)是有意的:
-   * 一条连接开两次 hello 也必须用**第一次那个**凭证 —— 否则客户端可以
-   * 先用"无 token"完成一次握手、再用另一个身份重发 hello。
+   * Upgrade 时捕获的凭证，用于首次入场。若首握显式携带凭证，沿用原有优先级，
+   * 仍由房间校验。成功后不再受理本连接的 hello。
    */
   urlToken: string | null;
   /**
@@ -563,15 +560,8 @@ export type WsConn = {
    */
   ackedSeq: number;
   /**
-   * ★ WS-FND-161(P1-3):**这条连接是否在广播集里**(= 席位仍在房间)。
-   *
-   * 为什么需要它(修前实测):`kick()` 走 `leave()` **只摘席位、不断连接**
-   * (`room.colyseus.ts`),而广播只看 `helloDone && !closed` ⇒ 被踢者
-   * 继续收全房 delta(`snapshotFor(_userId)` 又**忽略参数**,"按人裁剪"从未生效)。
-   * ⇒ 运输层自己维护"广播集成员"这一位:握手成功置 `true`,
-   *   房间报告席位没了(见 `WsRoomLike.isSeated`)⇒ 置 `false` 并**移出**广播集。
-   * ⚠️ 移出广播集**不等于**断开连接:socket 留着(下行停、上行按原纪律处理),
-   *   让"被踢"这件事有明确的传输层表现,而不是让被踢者继续看全房。
+   * 本连接尚未被撤出广播集。只有首次成功入席能置 true；
+   * 最终权限仍须核对当前连接对象与房间在席状态。
    */
   inRoom: boolean;
   /**
@@ -1341,6 +1331,9 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     try { sink(line); } catch { /* 出口自己抛不许把运输层带崩 */ }
   };
   const conns = new Set<WsConn>();
+  /* WsConn 对象只证明本裸 WS 的入席代。本适配器必须独占房间的入席传输；
+     共用 RoomRuntime 需要其自身提供原生代与条件清席，旧接口不支持。 */
+  const currentSeatByUser = new Map<string, WsConn>();
   /** 上一次广播的状态快照 —— 增量编码的基准。 */
   let prevState: unknown = null;
   let framesSent = 0;
@@ -1433,54 +1426,67 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     return n;
   };
 
-  /**
-   * ★ WS-FND-161(P1-3):房间**现在**是否还认这个席位。
-   *
-   * 三种情况都返回 `true`(不许把"不知道"当成"不在"):
-   * ```text
-   * 1 还没握手(userId === null):没有席位可言,不参与判定;
-   * 2 房间没有 isSeated(单机演示房 / 测试桩):**无法得知** ⇒ 保持旧行为;
-   * 3 isSeated 自己抛:断言的现场是"房间实现坏了",而"因为房间抛错就把玩家
-   *   静音"会让故障表现成"这个人收不到帧"(静默)—— 故宽容 + 保持旧行为。
-   * ```
-   */
-  const seatAlive = (c: WsConn): boolean => {
-    if (c.userId === null) return true;
-    const has = opts.room.isSeated;
-    if (typeof has !== 'function') return true;
-    try { return has.call(opts.room, c.userId) === true; } catch { return true; }
+  /* 只作本 transport 的对象身份比较。关闭事件也用它，不能拿同名在线代替。 */
+  const seatOwnerId = (c: WsConn): string | null => {
+    const userId = c.userId;
+    return userId !== null && currentSeatByUser.get(userId) === c ? userId : null;
   };
 
-  /**
-   * ★ WS-FND-161(P1-3):每一帧广播前把**广播集**与房间的席位表核对一次。
-   *
-   * ## 修前(实测缺陷)
-   * ```text
-   * kick() ⇒ leave() 只摘席位、不断连接(room.colyseus.ts),
-   * 而广播条件只有 `helloDone && !closed` ⇒ **被踢者继续收全房 delta**;
-   * snapshotFor(_userId) 又忽略参数("按人裁剪"从未生效)⇒ 两条路都不裁。
-   * ```
-   * ## 现在
-   * `inRoom=false` + `seatsRevoked += 1` + 一行 `[ws:conn]` 日志。
-   * ⚠️ 幂等:只有**真变化**那一次计数(否则这个数会变成"每帧涨 1"的噪声,
-   *   而本仓纪律是"计数是单调累加的事实",不是节拍器);
-   * 席位回来了(同一条连接上 join 了第二次)⇒ 重新进广播集(自愈)。
-   */
-  const syncSubscriptions = (): void => {
-    for (const c of conns) {
-      if (!c.helloDone || c.closed) continue;
-      if (seatAlive(c)) { c.inRoom = true; continue; }
-      if (c.inRoom) {
-        seatsRevoked += 1;
-        log('conn', '席位已被房间收走(leave / kick)⇒ 移出广播集'
-          + `${c.userId === null ? '' : `,userId=${c.userId}`}`);
-      }
-      c.inRoom = false;
+  /* 原生在席读口是内存判定。旧演示房没这个读口时沿用本 transport 的入席证明；
+     提供的读口若报错则本次不授权，但不能把未知当作已被撤席。 */
+  const roomSeatState = (userId: string): boolean | null => {
+    try {
+      const has = opts.room.isSeated;
+      if (has === undefined) return true;
+      if (typeof has !== 'function') return null;
+      const seated = has.call(opts.room, userId);
+      return typeof seated === 'boolean' ? seated : null;
+    } catch { return null; }
+  };
+
+  const activeSeatUserId = (c: WsConn): string | null => {
+    const userId = seatOwnerId(c);
+    if (userId === null || c.closed || !c.inRoom || !conns.has(c)) return null;
+    if (roomSeatState(userId) !== true) return null;
+    return seatOwnerId(c) === userId && !c.closed && c.inRoom && conns.has(c) ? userId : null;
+  };
+
+  const revokeSubscription = (c: WsConn): void => {
+    if (!c.inRoom) return;
+    c.inRoom = false;
+    seatsRevoked += 1;
+    log('conn', '连接不再拥有当前席位，移出广播集'
+      + `${c.userId === null ? '' : `,userId=${c.userId}`}`);
+  };
+
+  const finishAcceptedSeat = (c: WsConn, consented: boolean): void => {
+    const userId = seatOwnerId(c);
+    if (userId === null) return;
+    /* 用已成功入席、仍归本连接的身份先撤本地权限。不把不可读当成不占席；
+       只按单入席宿主契约交回房间，不以这条路径替失败的 join 猜身份。 */
+    currentSeatByUser.delete(userId);
+    c.inRoom = false;
+    try {
+      if (consented) opts.room.leave(userId);
+      else opts.room.disconnect(userId);
+    } catch {
+      log('close', '已接受席位的原生清理未确认');
     }
   };
 
-  /** ★ WS-FND-161(P1-3):广播的**唯一**成员判据(修前只有 `helloDone && !closed`)。 */
-  const isBroadcastTarget = (c: WsConn): boolean => c.helloDone && c.inRoom && !c.closed;
+  const syncSubscriptions = (): void => {
+    for (const c of conns) {
+      if (!c.inRoom || c.closed) continue;
+      const userId = seatOwnerId(c);
+      if (userId === null) { revokeSubscription(c); continue; }
+      if (roomSeatState(userId) === false && seatOwnerId(c) === userId) {
+        currentSeatByUser.delete(userId);
+        revokeSubscription(c);
+      }
+    }
+  };
+
+  const isBroadcastTarget = (c: WsConn): boolean => activeSeatUserId(c) !== null;
 
   /** 当前广播集大小 —— 供 `broadcastTargets()` 读(与 `connCount()` 的差 = 被踢者)。 */
   const countBroadcastTargets = (): number => {
@@ -1530,15 +1536,18 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
    * 广播循环据它记账 —— 修前这里也是 `void`,慢客户端的信号传到一半就断了。
    */
   const sendBinary = (c: WsConn, payload: Uint8Array): boolean => {
-    if (payload.byteLength === 0) return false;
+    if (payload.byteLength === 0 || activeSeatUserId(c) === null) return false;
     return write(c, encodeFrame(OP_BINARY, payload));
   };
-  const sendJson = (c: WsConn, obj: unknown): boolean => {
-    /* ★ 下行文本发**裸 JSON**(首字节就是 `{`)。
-       客户端 `classifyDownlink` 两条都支持(裸 JSON / `0x01`+JSON),
-       但"下行无 tag"是本契约的原则 ⇒ 少一层转换、少一处出错点。 */
+  const writeJsonFrame = (c: WsConn, obj: unknown): boolean => {
+    /* 下行文本发裸 JSON，不加 tag（契约 §12.1）。 */
     const b = new TextEncoder().encode(JSON.stringify(obj));
     return write(c, encodeFrame(OP_TEXT, b));
+  };
+  const sendJson = (c: WsConn, obj: unknown): boolean => {
+    /* 尚无绑定的首握拒因照发；已绑定过的线只给当前席位发应用回执。 */
+    if (c.helloDone && activeSeatUserId(c) === null) return false;
+    return writeJsonFrame(c, obj);
   };
 
   /* ══════════ ★ WS-FND-182:地形下发的**唯一**出口 ══════════
@@ -1841,10 +1850,11 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
    * 读口抛错只吞掉本次、不冲垮广播循环。 */
   const pushNotice = (c: WsConn): boolean => {
     const take = opts.room.takeNoticesOf;
-    if (typeof take !== 'function' || c.userId === null) return false;
+    const userId = activeSeatUserId(c);
+    if (typeof take !== 'function' || userId === null) return false;
     let lines: string[] | null;
     try {
-      lines = take.call(opts.room, c.userId);
+      lines = take.call(opts.room, userId);
     } catch (e) {
       log('action', `takeNoticesOf 抛错(本次不下发话):${(e as Error).message}`);
       return false;
@@ -1964,6 +1974,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     if (typeof helloTimer.unref === 'function') helloTimer.unref();
 
     socket.on('data', (chunk: Buffer) => {
+      if (conn.closed || !conns.has(conn)) return;
       /* ★ 追加到残帧缓冲区 —— **不假设一 data 一帧**(见 parseFrame) */
       const merged = new Uint8Array(conn.buf.byteLength + chunk.byteLength);
       merged.set(conn.buf, 0);
@@ -2015,31 +2026,8 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     socket.on('close', () => {
       conn.closed = true;
       conns.delete(conn);
-      if (conn.userId !== null) {
-        /* ★★★ 断开用 `disconnect`、**不是** `leave` —— 这一个词决定重连能不能用。
-         *
-         * ## 我第一版写错的后果(实测抓到)
-         * ```
-         * 第一版:socket 一关就 `room.leave(userId)`
-         * ⇒ `leave()` **直接删掉席位**(room.ts:676)
-         * ⇒ 宽限期**根本没机会生效** ⇒ 重连只能是「全新加入」
-         * ⇒ 实测:`resumed` 恒为 **false**
-         * ⇒ 玩家丢掉全部状态(角色/等级/位置),而他自己以为只是重连了一下。
-         * ```
-         * ## 正确语义:区分「主动退房」与「异常断开」
-         * ```
-         * 收到 close 帧(客户端说"我要走")⇒ `leave()`    席位立即回收
-         * 连接异常断开(TCP 断了)        ⇒ `disconnect()` 保留席位 30s
-         * ⇒ 参考实现同款:`room.colyseus.ts:150-152`
-         *     if (consented) this.runtime.leave(...)
-         *     else            this.runtime.disconnect(...)
-         * ```
-         * ⇒ 本服务端用 `conn.closeFrameSeen` 区分(收到 0x8 ⇒ 视为主动)。 */
-        try {
-          if (conn.closeFrameSeen) opts.room.leave(conn.userId);
-          else opts.room.disconnect(conn.userId);
-        } catch { /* 宽容:断开路径不该因房间抛错而中断 */ }
-      }
+      /* 主动离房立即回收，异常掉线保留宽限与快照。只有当前对象能清席。 */
+      finishAcceptedSeat(conn, conn.closeFrameSeen);
       log('close', `userId=${conn.userId ?? '(未握手)'}`
         + ` ${conn.closeFrameSeen ? '主动' : '异常'} conns=${conns.size}`);
     });
@@ -2055,6 +2043,9 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     }
     if (f.op === OP_PING) { write(c, encodeFrame(OP_PONG, f.payload)); return; }
     if (f.op === OP_PONG) return;
+
+    const userId = activeSeatUserId(c);
+    if (c.helloDone && userId === null) return;
 
     /* ── ★★★ 上行分流:**只看载荷 tag**,不看 opcode ──
        (实测:内置客户端把 Uint8Array 一律发成 opcode 0x2,哪怕语义是文本
@@ -2093,18 +2084,18 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
               客户端的 hello 帧历史上不带 `t` 也能工作,不能因为加了一条新分支
               就把它判死(那是"顺手放宽/收紧"的另一半)。 */
         if (parsed.t === 'move') {
-          onMove(c, parsed as { tick?: unknown; x?: unknown; y?: unknown; z?: unknown; seq?: unknown; jump?: unknown });
+          onMove(c, userId, parsed as { tick?: unknown; x?: unknown; y?: unknown; z?: unknown; seq?: unknown; jump?: unknown });
           return;
         }
         /* ★ 2026-11-14:`t:'attack'` —— 打怪的落点。判据同 `move`。 */
         if (parsed.t === 'attack') {
-          onAttack(c, parsed as { mobId?: unknown; bonus?: unknown; useSkill?: unknown });
+          onAttack(c, userId, parsed as { mobId?: unknown; bonus?: unknown; useSkill?: unknown });
           return;
         }
         /* ★ 2026-11-14:`t:'action'` —— 通用动作通道(放置/破坏/丢弃/拾取/...)。
            判据同 `move`/`attack`;判定与执行全在 `room.dispatchAction`。 */
         if (parsed.t === 'action') {
-          onAction(c, parsed as { action?: unknown });
+          onAction(c, userId, parsed as { action?: unknown });
           return;
         }
         onHello(c, parsed);
@@ -2179,7 +2170,22 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     log('frame', `忽略未识别的 opcode=0x${f.op.toString(16)}`);
   }
 
+  function rejectUnconfirmedSeat(c: WsConn): void {
+    /* 尚未发 welcome，按异常断线归还原生席位，不把恢复中的身份当主动退房删除。 */
+    finishAcceptedSeat(c, false);
+    const reason = '未能确认入席，请重新连接';
+    helloRejected += 1;
+    log('hello', `hello 被拒 code=JOIN_REJECTED:${reason}`);
+    writeJsonFrame(c, { t: 'reject', code: 'JOIN_REJECTED', reason });
+    write(c, encodeClose(1011, reason));
+    c.closed = true;
+    conns.delete(c);
+    try { c.socket.destroySoon(); } catch { try { c.socket.destroy(); } catch { /* 已断 */ } }
+  }
+
   function onHello(c: WsConn, hello: HelloFrame): void {
+    /* 重发不再调用 join，也不能换人、唤醒或刷新已撤权的同一条物理连接。 */
+    if (c.closed || c.helloDone || !conns.has(c)) return;
     /* ═══ ★★★ 审计 P0-1:身份 = 服务端签发的**凭证**,不是客户端串 ═══
      *
      * ## 改前的攻击面(实测)
@@ -2251,26 +2257,32 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     c.userId = claimed;
     c.declaredUserId = claimed;
     c.helloDone = true;
-    /* ★ WS-FND-161(P1-3):握手成功 ⇒ **进广播集**。
-       之后每一帧广播前都会用 `isSeated(userId)` 与房间核对一次;
-       席位被收走(kick / leave)⇒ 这一位翻 false,该连接**立刻**不再收帧。 */
+    const prior = currentSeatByUser.get(claimed);
+    currentSeatByUser.set(claimed, c);
+    /* 只有原生 join 成功才能发布换线；此时本连接仍未进入应用广播集。 */
+    if (prior !== undefined) revokeSubscription(prior);
+    let welcome: Record<string, unknown>;
+    try {
+      /* welcome 形状不变。先收集其余读数，再于送出前确认真正入席。 */
+      welcome = {
+        t: 'welcome',
+        playerId: claimed,
+        roomId: opts.room.id,
+        protocolVersion: PROTOCOL_VERSION,
+        contentClaim: 'v1-unverified',
+        resumed: res.resumed === true,
+        collision: opts.room.terrainCollisionOn?.() === true,
+      };
+    } catch {
+      rejectUnconfirmedSeat(c);
+      return;
+    }
+    if (roomSeatState(claimed) !== true || seatOwnerId(c) !== claimed || c.closed || !conns.has(c)) {
+      rejectUnconfirmedSeat(c);
+      return;
+    }
     c.inRoom = true;
-    /* welcome:字段与客户端 WelcomeFrame 对齐(契约 §12.4) */
-    sendJson(c, {
-      t: 'welcome',
-      /* `playerId` = **已认证**的身份(= 凭证里的 userId),不是客户端声明的那个串。 */
-      playerId: claimed,
-      roomId: opts.room.id,
-      protocolVersion: PROTOCOL_VERSION,
-      /* ⚠️ 服务端指纹:阶段 3 的对应物是"只发不校验"。
-         契约 §12.5:服务端当前不读客户端的 contentClaim ⇒ 这里给一个
-         占位串,**不声称**它是真校验过的。 */
-      contentClaim: 'v1-unverified',
-      resumed: res.resumed === true,
-      /* ★ WS-FND-317:服务端是否开着地形碰撞。键永远发(值为布尔),房间没有这个读口 ⇒ false;
-         客户端只认字面 true 才在预测里带同一份 `slideMove`,所以 design / plain 世界不会比服务端更严。 */
-      collision: opts.room.terrainCollisionOn?.() === true,
-    });
+    writeJsonFrame(c, welcome);
     /* 首次快照:用 room 的 encodeFull 出口 ⇒ **裸字节**(契约 §12.1) */
     /* 首次快照:用 room 的 encodeFull 出口 ⇒ **裸字节**(契约 §12.1)。
        包头那 4 字节 ack 也按**本连接**填(此刻通常 = 0 ⇒ 「还没有 ack」)。 */
@@ -2327,8 +2339,8 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
  * 成功时把 `lastAttackReport` 回给客户端(`t:'attackResult'`)——
  * 否则「打中了」与「什么都没发生」在客户端**不可区分**(本仓反复记的静默形态)。
  */
-function onAttack(c: WsConn, msg: { mobId?: unknown; bonus?: unknown; useSkill?: unknown }): void {
-  if (!c.helloDone || c.userId === null) {
+function onAttack(c: WsConn, userId: string | null, msg: { mobId?: unknown; bonus?: unknown; useSkill?: unknown }): void {
+  if (userId === null) {
     log('attack', '攻击意图早于 hello ⇒ 丢弃(还没有 userId,无法应用)');
     return;
   }
@@ -2351,7 +2363,7 @@ function onAttack(c: WsConn, msg: { mobId?: unknown; bonus?: unknown; useSkill?:
         零副作用),回执里照实带回去。 */
   const useSkill = msg.useSkill === true;
   try {
-    apply.call(opts.room, c.userId, bonus, mobId, useSkill);
+    apply.call(opts.room, userId, bonus, mobId, useSkill);
   } catch (e) {
     log('attack', `applyAttack 抛错(已丢弃该动作,连接保持):${(e as Error).message}`);
     return;
@@ -2382,8 +2394,8 @@ function onAttack(c: WsConn, msg: { mobId?: unknown; bonus?: unknown; useSkill?:
  * 房间的 `default:` 分支会给出 `NOT_IMPLEMENTED` + 理由 ⇒ 客户端拿到的是
  * "这个动作没有执行层",而不是沉默。这正是 `TASK-96` 那条纪律在网络层的兑现。
  */
-function onAction(c: WsConn, msg: { action?: unknown }): void {
-  if (!c.helloDone || c.userId === null) {
+function onAction(c: WsConn, userId: string | null, msg: { action?: unknown }): void {
+  if (userId === null) {
     log('action', '动作意图早于 hello ⇒ 丢弃(还没有 userId,无法应用)');
     return;
   }
@@ -2400,7 +2412,7 @@ function onAction(c: WsConn, msg: { action?: unknown }): void {
   }
   let out: unknown;
   try {
-    out = dispatch.call(opts.room, c.userId, action, msg);
+    out = dispatch.call(opts.room, userId, action, msg);
   } catch (e) {
     log('action', `dispatchAction 抛错(已丢弃该动作,连接保持):${(e as Error).message}`);
     /* ★ WS-FND-134(P2):**内部错**必须与"参数/状态不对"分开档 ——
@@ -2412,31 +2424,29 @@ function onAction(c: WsConn, msg: { action?: unknown }): void {
   /* 回执里带 `action`:一个连接可能连着发多个动作,回执必须能对上号
      (否则客户端"我发的是哪个"只能靠猜)。 */
   sendJson(c, { t: 'actionResult', action, ...(out as Record<string, unknown>) });
+  if (activeSeatUserId(c) !== userId) return;
   pushInventory(c);
   pushNpcQuests(c);
   pushMainline(c);
   pushNpcStory(c);
   pushGround(c);
   pushBoss(c);
+  if (activeSeatUserId(c) !== userId) return;
   try {
     opts.onActionDone?.({
-      userId: c.userId, action, payload: msg as Record<string, unknown>,
+      userId, action, payload: msg as Record<string, unknown>,
       outcome: out as Record<string, unknown>,
-      reply: (frame) => { if (conns.has(c)) sendJson(c, frame); },
+      reply: (frame) => { sendJson(c, frame); },
     });
   } catch (e) {
     log('action', `onActionDone 抛错(回执已发,不影响连接):${(e as Error).message}`);
   }
 }
-function onMove(c: WsConn, msg: {
+function onMove(c: WsConn, userId: string | null, msg: {
   tick?: unknown; x?: unknown; y?: unknown; z?: unknown;
   speedMul?: unknown; seq?: unknown; jump?: unknown;
 }): void {
-  /* ⚠️ 两个条件都要查,而不是只查 `helloDone`:类型上 `c.userId` 是 `string | null`,
-     而 `applyMove` 要 `string`。只查前者会让类型检查多一条 TS2345
-     (本轮实测:基线锁当场抓到 +1)—— 这不是洁癖:若哪天真有连接在
-     `helloDone` 之后被清掉 userId,`applyMove(null, …)` 会去查一个不存在的玩家。 */
-  if (!c.helloDone || c.userId === null) {
+  if (userId === null) {
     log('move', '移动意图早于 hello ⇒ 丢弃(还没有 userId,无法应用)');
     return;
   }
@@ -2452,10 +2462,11 @@ function onMove(c: WsConn, msg: {
   }
   const intent = parsed.intent;
   try {
-    const verdict = apply.call(opts.room, c.userId, intent) as
+    const verdict = apply.call(opts.room, userId, intent) as
       | { allowed?: boolean; worldRejected?: boolean; corrected?: { x: number; y: number; z: number } }
       | null
       | undefined;
+    if (activeSeatUserId(c) !== userId) return;
     /* ★ 第十轮 P2:`worldRejected` 的**出口**。修前该字段在运输层零消费:
        客户端只拿到「被纠正」,分不出「世界侧回退到权威坐标(原地不动)」
        与「反作弊拒绝」——两者同形。这里把它单独下发,code 给出稳定档位,
@@ -2667,8 +2678,8 @@ function onMove(c: WsConn, msg: {
        它同时是下行包头 `ackedSeq` 的真值来源(见广播循环)。
        ⚠️ 语义曾经是"全局最高"(多连接互相冒充),现已按连接取。 */
     lastAckedSeqFor: (userId: string): number => {
-      for (const c of conns) if (c.userId === userId) return c.ackedSeq;
-      return -1;
+      const c = currentSeatByUser.get(userId);
+      return c !== undefined && activeSeatUserId(c) === userId ? c.ackedSeq : -1;
     },
     /* ★ 鉴权入口的服务端半:转调房间的签发能力(见 `WsServerHandle.issueToken`)。 */
     issueToken: (userId: string, ttlMs?: number): string => {
