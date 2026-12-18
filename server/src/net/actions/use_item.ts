@@ -299,6 +299,13 @@ export const useItem: ActionHandler = (ctx): ActionOutcome => {
     };
   }
 
+  // 波波祭品只在已知本人倒地时预拒；器件目标和未知体况仍走原裁决。
+  // 拒绝发生在任何库存扣减或退款凭证之前。
+  if (itemId === 734 && semanticKind === 'OFFERING' && targetDeviceId === undefined
+      && host.vitalsOf?.(ctx.actorId)?.downed === true) {
+    return { ok: false, kind: 'INVALID', reason: '倒地时不能献上祭品，复苏后再试' };
+  }
+
   /* 5 **先扣后生效**。扣不动 ⇒ 世界侧**根本没跑**。 */
   const take = ctx.applyInventory(ctx.actorId, { ops: [{ itemId, delta: -1 }] });
   if (!take.allowed) {
