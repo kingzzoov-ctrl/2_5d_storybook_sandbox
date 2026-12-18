@@ -469,7 +469,7 @@ interface Target {
   gatherReservedFor?: string;
 }
 
-type ArrivalEntry = boolean | 'CRAFT_HOME';
+type ArrivalEntry = boolean | 'CRAFT_HOME' | 'SOCIAL_CONTACT';
 
 interface AvoidEntry {
   id: string;
@@ -823,6 +823,41 @@ export function createNpcSim(
   }
 
   /**
+   * 自主社交的原 2.5 格抵达圈才用。格线把线段分成格内区间；只探实际经过的中间格，
+   * 不看双方脚格，也不把仅碰到一个角算成挡路。这个距离最多跨五条格线。
+   */
+  function socialSpanBlocked(a: Agent, x: number, y: number): boolean {
+    const fx = Math.floor(a.x), fy = Math.floor(a.y);
+    const tx = Math.floor(x), ty = Math.floor(y);
+    if (fx === tx && fy === ty) return false;
+    const dx = x - a.x, dy = y - a.y;
+    const cuts = [0, 1];
+    for (let col = Math.min(fx, tx) + 1; col <= Math.max(fx, tx); col++) {
+      const t = (col - a.x) / dx;
+      if (t > 0 && t < 1) cuts.push(t);
+    }
+    for (let row = Math.min(fy, ty) + 1; row <= Math.max(fy, ty); row++) {
+      const t = (row - a.y) / dy;
+      if (t > 0 && t < 1) cuts.push(t);
+    }
+    cuts.sort((left, right) => left - right);
+    const onColumnEdge = dx === 0 && Number.isInteger(a.x);
+    const onRowEdge = dy === 0 && Number.isInteger(a.y);
+    for (let i = 1; i < cuts.length; i++) {
+      const enter = cuts[i - 1]!, exit = cuts[i]!;
+      if (exit - enter <= 1e-9) continue; // 数值上擦角，不当作一段实挡。
+      const at = (enter + exit) / 2;
+      const cx = Math.floor(a.x + dx * at), cy = Math.floor(a.y + dy * at);
+      if ((cx === fx && cy === fy) || (cx === tx && cy === ty) || !port.blocked(cx, cy)) continue;
+      /* 恰贴格线时，只有线的两侧都挡才确认隔开。 */
+      if (onColumnEdge && !port.blocked(cx - 1, cy)) continue;
+      if (onRowEdge && !port.blocked(cx, cy - 1)) continue;
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * 朝目标走一步:直行 → 轴向滑动 → 垂直侧移;全被堵 ⇒ STUCK。不做 A*:逐步贪心 + 超时放弃。
    * 硬绳(被拴的人不许走到家点 `NPC_CHILD_HOME_RADIUS` 以外)有两处放行,都只对「被拴的成年人」生效,孩子阶段的判断与旧写法字面相同:
    *  - 逃跑中不受绳约束:逃跑目标是镇心,家在镇外 12 格以上时,绳会把逃跑路线堵死在绳的边缘;
@@ -837,6 +872,7 @@ export function createNpcSim(
     const dist = Math.hypot(dx, dy);
     if (dist <= eps) {
       const arrived = checkArrivalEntry === 'CRAFT_HOME' ? canEnterCraftHome(a, tx, ty) :
+        checkArrivalEntry === 'SOCIAL_CONTACT' ? !socialSpanBlocked(a, tx, ty) :
         (!checkArrivalEntry ||
           (Math.floor(a.x) === Math.floor(tx) && Math.floor(a.y) === Math.floor(ty)) ||
           canEnter(a.x, a.y, tx, ty));
@@ -1373,7 +1409,8 @@ export function createNpcSim(
     }
     a.target.x = p.x;
     a.target.y = p.y;
-    const r = moveToward(a, p.x, p.y, NPC_WALK_STEP, 2.5);
+    const checkArrivalEntry = a.stage === 'ADULT' && a.hp > 0 && !a.gone && !tethered(a) ? 'SOCIAL_CONTACT' : false;
+    const r = moveToward(a, p.x, p.y, NPC_WALK_STEP, 2.5, checkArrivalEntry);
     if (r === 'MOVED') {
       const d = Math.hypot(p.x - a.x, p.y - a.y);
       if (d < a.bestDist - 0.25) {
