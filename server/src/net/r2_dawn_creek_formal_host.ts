@@ -184,12 +184,13 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     normalEntry:false as const,
     // Server-only: the prior trusted admission owns this new character. Existing
     // compatible returns are read; corruption or a different realm never respawns.
-    provisionOrRestoreOwn(join:J) {
+    provisionOrRestoreOwn(join:J,expectedActor?:string) {
       if(pendingCrossing!==null)return reason('crossing-commit-unconfirmed');
       try { return db.transaction(()=>{
         if(!joint())return reason('closed-world');
         const s=host.admissionOf(join);
-        if(!s||!sameSave(s,domain)||!id(s.actorId)||!host.hasOwnCharacter(s.actorId))return reason('no-trusted-character');
+        if(!s||!sameSave(s,domain)||!id(s.actorId)||(expectedActor!==undefined&&expectedActor!==s.actorId)||
+            !host.hasOwnCharacter(s.actorId))return reason('no-trusted-character');
         const v=readVisit(s.actorId);
         if(v) {
           const p=v.returnPosition;
@@ -203,6 +204,17 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
         const first=readVisit(s.actorId);if(!first)throw Error('Visit not persisted');
         return Object.freeze({status:'created' as const,active:first});
       }); } catch {return reason('store-unavailable');}
+    },
+    /** Read-only recheck. A missing visit during placement must never be recreated.
+     * readVisit validates the map and derives the exact foot from the persisted visit. */
+    matchesArrival(join:J,actor:string,region:Area,visit:number) {
+      try {
+        if(!joint())return false;
+        const a=host.admissionOf(join);
+        if(!a||a.actorId!==actor||!sameSave(a,domain)||!host.hasOwnCharacter(actor))return false;
+        const current=readVisit(actor);
+        return current?.region===region&&current.visit===visit;
+      } catch {return false;}
     },
     /** Gate live room inputs with this before dispatch. Restoring a durable visit
      * is separate from actually materializing its currently authorized body. */
