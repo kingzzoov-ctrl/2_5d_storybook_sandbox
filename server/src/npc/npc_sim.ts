@@ -1061,11 +1061,18 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     const recipe = child ? null : pickRecipe(a.npcId);
 
     let socialTarget: Target | null = null;
+    const priorSocialId = a.behavior === 'SOCIAL' && a.stage === 'ADULT' && !leashed
+      ? a.target?.refId ?? null : null;
+    /* 旧目标没出现、读数无效或重复 ID，均不能证明已离开范围。 */
+    let priorSocialDistance: number | null | undefined;
     let nearest = Infinity;
     for (const p of playerSnap) {
       /* 够不着的玩家(隔墙 / 屋内)放弃后记进回避环:否则贴墙侧移每拍都成功,SOCIAL 永远是最高分(stuck 车道 M3)。 */
       if (exclude.includes(p.id)) continue;
       const d = Math.hypot(p.x - a.x, p.y - a.y);
+      if (priorSocialId !== null && p.id === priorSocialId) {
+        priorSocialDistance = priorSocialDistance === undefined && Number.isFinite(d) ? d : null;
+      }
       if (d > NPC_SOCIAL_RANGE || d >= nearest) continue;
       if (leashed && Math.hypot(p.x - a.homeX, p.y - a.homeY) > NPC_CHILD_HOME_RADIUS) continue;
       nearest = d;
@@ -1105,6 +1112,11 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
           gatherTarget !== null && gatherTarget.gatherReservedFor === a.npcId && gatherTarget.refId !== a.target.refId) {
         /* 只换失效目标的路，不切行为或重计原时限。 */
         setTarget(a, gatherTarget);
+      } else if (best === 'SOCIAL' && a.target.refId === priorSocialId &&
+          typeof priorSocialDistance === 'number' && priorSocialDistance > NPC_SOCIAL_RANGE &&
+          socialTarget !== null && socialTarget.refId !== priorSocialId) {
+        /* 另一个人够近不代表原来那位还够近；只换已确认超距的目标。 */
+        setTarget(a, socialTarget);
       }
       return;
     }
