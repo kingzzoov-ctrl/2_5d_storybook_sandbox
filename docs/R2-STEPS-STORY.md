@@ -94,6 +94,8 @@
 
 ## R2-QUE-04
 
+> **普通固定差事显示子项：主线代理交件，已静审**｜交差未成的当前服务器说明显示在同张本人差事卡，不被一次飘字抢掉；不改材料、真实发奖或当前状态。不算河原真实磨坊。
+
 **把首次双磨交托记在河原本人章** · [认领与原范围](R2-TASK-BOARD.md#r2-que-04) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_campaign_book.ts](../shared/content/r2_campaign_book.ts) · [orchard_valley_scene.ts](../server/src/world/chapters/orchard_valley_scene.ts) · [r2_creek_orchard_campaign.ts](../server/src/sim/r2_creek_orchard_campaign.ts) · [r2_orchard_sugar_transfer.ts](../server/src/sim/r2_orchard_sugar_transfer.ts)
