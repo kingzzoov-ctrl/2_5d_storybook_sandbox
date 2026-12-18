@@ -52,8 +52,10 @@ const actionKinds:Record<R2Ch01Route,Record<Stage,EvidenceKind>>={
 };
 type Crossing={id:string;from:'dawn-town';to:'creek-bay';townFoot:readonly [number,number];creekFoot:readonly [number,number];actual:true};
 export interface FormalCreekHost<S> {
+  /** Dedicated save only. Recovery replays the trusted journal before serving any seats. */
+  readonly routeIndex?:'fresh'|'recover';
   actorOf(session:S):string|null;
-  bodyOf(actor:string):{region:string;mapVersion:string;position:P}|null;
+  bodyOf(actor:string):{region:string;mapVersion:string;position:P;visit?:number}|null;
   ownDawnBookmark(actor:string):boolean;
   ownCrossing(actor:string):Crossing|null;
   /** Authoritative character and collision floor, not scene art or an approximate arrow. */
@@ -162,10 +164,116 @@ export function installFormalCreekChapter<S>(options:{
     }
     s.fixed=r.state;return true;
   }
-  function replay() {
+  // A journal written by an older assembly has no current route guarantee.
+  // Invalidate on *any* external edit, including edits of the derived table.
+  // Only the same transaction that verified a transition may seal it again.
+  const tracking=host.routeIndex!==undefined;
+  const cursor='r2_creek_route_cursor_v1', heads='r2_creek_route_head_v1';
+  const journal='r2_creek_chapter_events_v1';
+  const where='world_save=? AND save_epoch=?';
+  const revision=[R2_REGION_CONTENT_REVISION,MAP];
+  function createIndex() {
+    db.exec(`CREATE TABLE IF NOT EXISTS ${cursor}(
+      world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content TEXT NOT NULL, map TEXT NOT NULL,
+      valid INTEGER NOT NULL CHECK(valid IN (0,1)), PRIMARY KEY(world_save,save_epoch)) STRICT;
+      CREATE TABLE IF NOT EXISTS ${heads}(
+      world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, actor TEXT NOT NULL,
+      event_key TEXT NOT NULL, route TEXT NOT NULL CHECK(route IN ('repair','courier','ecology')),
+      reclaimed INTEGER NOT NULL CHECK(reclaimed IN (0,1)), PRIMARY KEY(world_save,save_epoch,actor)) STRICT;`);
+    for(const table of [journal,heads]){
+      for(const action of ['INSERT','UPDATE','DELETE']){
+        const invalidate=(ref:string)=>`UPDATE ${cursor} SET valid=0
+          WHERE world_save=${ref}.world_save AND save_epoch=${ref}.save_epoch;`;
+        db.exec(`CREATE TRIGGER IF NOT EXISTS ${table}_invalidate_route_${action}
+          AFTER ${action} ON ${table} BEGIN
+          ${action==='INSERT'?'':invalidate('OLD')}
+          ${action==='DELETE'?'':invalidate('NEW')}
+          END;`);
+      }
+    }
+  }
+  function trusted(){
+    return tracking&&db.get(`SELECT valid FROM ${cursor} WHERE ${where} AND content=? AND map=?`,
+      [...key,...revision])?.valid===1;
+  }
+  function seal(){
+    if(db.isTransactionActive?.()!==true||db.run(`UPDATE ${cursor} SET valid=1 WHERE ${where}
+        AND content=? AND map=? AND valid=0`,[...key,...revision]).changes!==1||!trusted())
+      throw Error('Creek route index commit failed');
+  }
+  function writeRoute(s:Replay,a:string,k:string) {
+    const player=s.fixed.players.get(a);
+    if(!player||!routeOf(player.route)||!validId(a))throw Error('Missing current Creek route');
+    const reclaimed=s.reclaimedCouriers.has(a)?1:0;
+    if(db.run(`INSERT INTO ${heads}(world_save,save_epoch,actor,event_key,route,reclaimed) VALUES(?,?,?,?,?,?)
+        ON CONFLICT(world_save,save_epoch,actor) DO UPDATE SET
+        event_key=excluded.event_key,route=excluded.route,reclaimed=excluded.reclaimed`,
+        [...key,a,k,player.route,reclaimed]).changes!==1)throw Error('Missing Creek route update');
+    const row=db.get(`SELECT event_key,route,reclaimed FROM ${heads} WHERE ${where} AND actor=?`,[...key,a]);
+    if(row?.event_key!==k||row.route!==player.route||row.reclaimed!==reclaimed)
+      throw Error('Creek route readback mismatch');
+  }
+  function changesRoute(e:Event){
+    return e.kind==='reclaim-courier'||(e.kind==='fixed'&&
+      (e.action.kind==='accept'||e.action.kind==='switch-unstarted'));
+  }
+  // Controlled startup only. A normal read or an ordinary append cannot
+  // repair an older journal. Never infer a revision from the player's name.
+  if(tracking){
+    if(db.isTransactionActive?.()!==false)throw Error('Creek route index requires idle storage');
+    db.transaction(()=>{
+      createIndex();
+      if(trusted())return;
+      const prior=db.get(`SELECT content,map FROM ${cursor} WHERE ${where}`,key);
+      if(prior&&(prior.content!==revision[0]||prior.map!==MAP))throw Error('Creek route version mismatch');
+      if(host.routeIndex!=='recover'&&(prior||db.get(`SELECT 1 FROM ${journal} WHERE ${where} LIMIT 1`,key)))
+        return;
+      if(!prior&&db.run(`INSERT INTO ${cursor} VALUES(?,?,?,?,0)`,[...key,...revision]).changes!==1)
+        throw Error('Creek route cursor unavailable');
+      db.run(`DELETE FROM ${heads} WHERE ${where}`,key);
+      const selected=new Map<string,string>();
+      const state=replay(selected);
+      if(state.fixed.players.size!==selected.size)throw Error('Incomplete Creek route history');
+      for(const [a,k] of selected)writeRoute(state,a,k);
+      seal();
+    });
+    if(db.isTransactionActive?.()!==false)throw Error('Unconfirmed Creek route installation');
+  }
+  /** Only the transfer's own transactional recheck accepts a savepoint.
+   * The body comes from the active visit bridge, never a previous socket. */
+  function currentRoute(session:S,inside=false):R2Ch01Route|null {
+    try {
+      if(!tracking||db.isTransactionActive?.()!==inside)return null;
+      const a=actor(session);
+      if(!a)return null;
+      const body=host.bodyOf(a),visit=body?.visit;
+      if(!body||body.region!=='creek-bay'||body.mapVersion!==MAP||
+          typeof visit!=='number'||!Number.isSafeInteger(visit)||visit<1)return null;
+      const row=db.get(`SELECT r.route,r.event_key,r.reclaimed,e.payload FROM ${heads} r
+        JOIN ${cursor} c USING(world_save,save_epoch)
+        JOIN ${journal} e USING(world_save,save_epoch,event_key)
+        WHERE r.world_save=? AND r.save_epoch=? AND r.actor=? AND c.valid=1 AND c.content=? AND c.map=?`,
+        [...key,a,...revision]);
+      if(!row||row.reclaimed!==0||!routeOf(row.route)||typeof row.payload!=='string'||row.payload.length>1024)return null;
+      const e=JSON.parse(row.payload) as Event;
+      if(e.kind!=='fixed'||e.actor!==a||!validId(e.proof)||quote(e.kind,a,e.proof)!==row.event_key||
+          (e.action.kind!=='accept'&&e.action.kind!=='switch-unstarted')||e.action.route!==row.route)return null;
+      const final=host.bodyOf(a);
+      return final?.region==='creek-bay'&&final.mapVersion===MAP&&final.visit===visit&&
+        actor(session)===a&&db.isTransactionActive?.()===inside?row.route:null;
+    } catch {return null;}
+  }
+  function replay(selected?:Map<string,string>) {
     const s=fresh();
-    for(const row of db.all('SELECT payload FROM r2_creek_chapter_events_v1 WHERE world_save=? AND save_epoch=? ORDER BY seq',key)){
-      if(typeof row.payload!=='string'||!project(s,JSON.parse(row.payload) as Event))throw new Error('Corrupt Creek chapter journal');
+    for(const row of db.all('SELECT event_key,payload FROM r2_creek_chapter_events_v1 WHERE world_save=? AND save_epoch=? ORDER BY seq',key)){
+      if(typeof row.payload!=='string')throw Error('Corrupt Creek chapter journal');
+      const e=JSON.parse(row.payload) as Event;
+      if(!project(s,e))throw Error('Corrupt Creek chapter journal');
+      if(selected){
+        const k=quote(e.kind,e.actor,e.proof);
+        if(row.event_key!==k)throw Error('Corrupt Creek route proof');
+        if(changesRoute(e))selected.set(e.actor,k);
+      }
     }
     return s;
   }
@@ -175,8 +283,14 @@ export function installFormalCreekChapter<S>(options:{
     const old=db.get('SELECT payload FROM r2_creek_chapter_events_v1 WHERE world_save=? AND save_epoch=? AND event_key=?',[...key,k]);
     if(old)return old.payload===data;
     if(!project(s,e))return false;
+    const maintain=trusted();
     const write=db.run('INSERT INTO r2_creek_chapter_events_v1(world_save,save_epoch,event_key,payload) VALUES(?,?,?,?)',[...key,k,data]);
     if(write.changes!==1)throw Error('Missing Creek chapter event');
+    if(maintain){
+      if(db.isTransactionActive?.()!==true||trusted())throw Error('Missing Creek route invalidation');
+      if(changesRoute(e))writeRoute(s,e.actor,k);
+      seal();
+    }
     return true;
   }
   const actor=(session:S)=>{const a=host.actorOf(session);return validId(a)?a:null;};
@@ -247,6 +361,8 @@ export function installFormalCreekChapter<S>(options:{
   }
   return Object.freeze({
     registration:FORMAL_CREEK_REGISTRATION,
+    currentRoute:(session:S)=>currentRoute(session),
+    ecologyTransferStillOwned:(session:S)=>currentRoute(session,true)==='ecology',
     ownHandoff(session:S) {
       try {
         // This is a committed personal fact, not a view into the caller's savepoint.

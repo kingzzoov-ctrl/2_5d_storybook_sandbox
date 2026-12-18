@@ -29,6 +29,8 @@ export interface CreekBeaverShoreHost<S>{
   room():Scene|null; // stable live object, not a new or copied snapshot
   seatOf(session:S):{actorId:string;scope:Save;region:'creek-bay'}|null;
   ownEcologyAccepted(actorId:string):boolean;
+  /** A narrow current-route check, never a hydraulic authorization. */
+  ownsActiveCarry?(actorId:string,insideTransaction:boolean):boolean;
   mayOperatePublicWater(actorId:string):boolean;
   /** Already committed public result, from this room's one water authority. */
   latestMinimumCommission?():CreekPublicCommission|null;
@@ -57,7 +59,9 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
     stage TEXT NOT NULL CHECK(stage IN ('surveyed','offered','carrying','relocated','withdrawn')),
     detail TEXT NOT NULL, PRIMARY KEY(save,epoch,actor), UNIQUE(save,epoch,token)) STRICT;
     CREATE UNIQUE INDEX IF NOT EXISTS r2_creek_d3_one_active ON r2_creek_d3_shore_v1(save,epoch)
-      WHERE stage IN ('offered','carrying');`);
+      WHERE stage IN ('offered','carrying');
+    CREATE INDEX IF NOT EXISTS r2_creek_d3_history ON r2_creek_d3_shore_v1(save,epoch,actor)
+      WHERE stage='relocated';`);
   const stmt=' FROM r2_creek_d3_shore_v1 WHERE save=? AND epoch=?';
   function read(row:Record<string,unknown>|undefined):Job|null{
     if(!row)return null;
@@ -71,10 +75,25 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
   }
   const own=(a:string)=>read(db.get('SELECT *'+stmt+' AND actor=?',[...key,a]));
   const active=()=>read(db.get('SELECT *'+stmt+" AND stage IN ('offered','carrying')",key));
+  // Only cache the absence of work in this single-owner installation.
+  // Set dirty BEFORE any write, including a savepoint which may roll back.
+  // A positive hint never grants permission, and only a committed read can clear it.
+  let mayHaveWork=true,needsRecovery=true;
+  function moving(){
+    if(!mayHaveWork||needsRecovery||db.isTransactionActive?.()!==false)return null;
+    const j=active();
+    if(!j&&db.isTransactionActive?.()===false)mayHaveWork=false;
+    return j;
+  }
   function update(j:Job){
-    db.run(`INSERT INTO r2_creek_d3_shore_v1 VALUES(?,?,?,?,?,?) ON CONFLICT(save,epoch,actor)
+    if(db.isTransactionActive?.()!==true)throw Error('No D3 transaction');
+    if(j.stage==='offered'||j.stage==='carrying'||j.stage==='relocated'||j.stage==='withdrawn')mayHaveWork=true;
+    const detail=JSON.stringify(j);
+    const result=db.run(`INSERT INTO r2_creek_d3_shore_v1 VALUES(?,?,?,?,?,?) ON CONFLICT(save,epoch,actor)
       DO UPDATE SET token=excluded.token,stage=excluded.stage,detail=excluded.detail`,
-      [...key,j.actor,j.token,j.stage,JSON.stringify(j)]);
+      [...key,j.actor,j.token,j.stage,detail]);
+    if(result.changes!==1||db.get('SELECT detail'+stmt+' AND actor=? AND token=? AND stage=?',
+        [...key,j.actor,j.token,j.stage])?.detail!==detail)throw Error('Unconfirmed D3 work');
   }
   const actor=(s:S)=>{const v=host.seatOf(s);return room()&&v?.region==='creek-bay'&&same(v.scope)&&id(v.actorId)?v.actorId:null;};
   function pool():number[]|null {
@@ -90,10 +109,10 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
     const tile=world.grid.fieldsAt(x,y);
     return tile.elev===Elevation.GROUND&&tile.floor===2&&tile.obj===0&&world.fluid.amountAt(x,y)===0;
   }
-  function ready() {
+  function ready(levels=pool()) {
     const rock=world.grid.fieldsAt(...RACK);
     return !!room()&&rock.obj===351&&rock.base===BaseFluid.ROCK&&rock.elev===Elevation.GROUND&&world.fluid.amountAt(...RACK)===0&&
-      ([H,HOME,TURN,[66,53] as const,TAKE] as const).every(dry)&&pool()!==null;
+      ([H,HOME,TURN,[66,53] as const,TAKE] as const).every(dry)&&levels!==null;
   }
   function verifiedPublic(r:Scene) {
     const e=r.minimumSupply?host.latestMinimumCommission?.():null;
@@ -111,38 +130,78 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
   };
   function physicalAdult():Body|null{
     const r=world.mobHost.runtimeOf(CREEK_PROTECTED_ADULT), p=world.physics.bodies.get(CREEK_PROTECTED_ADULT);
-    return r?.alive&&r.def.id==='mob_beaver'&&p&&p.z===0&&Math.hypot(r.x-p.x,r.y-p.y)<.01?p:null;
+    return r&&r===adultRuntime&&r.alive&&r.def.id==='mob_beaver'&&p&&p===adultBody&&p.z===0&&Math.hypot(r.x-p.x,r.y-p.y)<.01?p:null;
   }
   if(!ready())throw Error('D3 approved bank and protected 9-cell pool required');
   if(!world.mobHost.runtimeOf(CREEK_PROTECTED_ADULT)){
     if(world.physics.bodies.has(CREEK_PROTECTED_ADULT))throw Error('Conflicting animal body');
     const p=center(HOME);world.addMob(CREEK_PROTECTED_ADULT,'VALLEY',p.x,p.y,{...p,leash:4});
   }
+  const adultRuntime=world.mobHost.runtimeOf(CREEK_PROTECTED_ADULT);
+  const adultBody=world.physics.bodies.get(CREEK_PROTECTED_ADULT);
+  if(!adultRuntime||!adultBody)throw Error('Missing real adult Creek beaver');
+  function permitted(j:Job,r:Scene,inside:boolean){
+    const v=world.vitalsOf(j.actor);
+    return !!v&&!v.downed&&Number.isFinite(v.hp)&&v.hp>0&&
+      db.isTransactionActive?.()===inside&&r.terrainRevision===j.terrainRevision&&r.publicRevision===j.waterRevision&&
+      (host.ownsActiveCarry?host.ownsActiveCarry(j.actor,inside):host.ownEcologyAccepted(j.actor))===true&&
+      (!r.minimumSupply||!!j.maintenanceAgainst&&verifiedPublic(r)?.eventId===j.maintenanceAgainst);
+  }
   // This is called only by the ordinary authority's mob update. It has no
   // recipe/write authority and returns a nearby waypoint, never a teleport.
   if(!world.mobHost.installCreekAdult(p=>{
-    if(!ready())return null;
-    const j=active(),current=room();
-    const enabled=j&&current&&j.terrainRevision===current.terrainRevision&&j.waterRevision===current.publicRevision;
-    if(enabled&&j.stage==='offered'){
-      if(p.y<53.49)return {x:65.5,y:53.5};
-      return center(TAKE);
-    }
-    if(enabled&&j.stage==='carrying')return center(TURN);
-    if(p.x>65.51)return center(TURN);
-    return center(HOME);
+    try {
+      if(!mayHaveWork&&near(p,HOME,.01))return null;
+      const j=moving(),current=room();
+      if(!current||!ready()||!physicalAdult())return null;
+      if(j&&permitted(j,current,false)){
+        if(j.stage==='offered'){
+          if(p.y<53.49)return {x:65.5,y:53.5};
+          return center(TAKE);
+        }
+        if(j.stage==='carrying')return center(TURN);
+      }
+      if(p.x>65.51)return center(TURN);
+      return center(HOME);
+    } catch {return null;}
   }))throw Error('Cannot install adult Creek actor policy');
   // A half-finished transfer is not a completed independent event. On a
   // reopened room replay the dry approach with the same held lot and token;
   // stored completed work is never moved backwards or charged a second time.
-  db.transaction(()=>{
-    const j=active();
-    if(j)update({...j,stage:'offered',surveyFrame:world.frame,pickFrame:null,doneFrame:null});
-  });
+  function reconcile(){
+    try {
+      if(db.isTransactionActive?.()!==false||!room())return false;
+      if(needsRecovery){
+        db.transaction(()=>{
+          const j=active();
+          if(j)update({...j,stage:'offered',surveyFrame:world.frame,pickFrame:null,doneFrame:null});
+        });
+      }
+      if(db.isTransactionActive?.()!==false)return false;
+      const j=active();
+      if(db.isTransactionActive?.()!==false)return false;
+      mayHaveWork=!!j;
+      needsRecovery=false;
+      return true;
+    } catch {return false;}
+  }
+  reconcile();
+  function station(j:Job,where:Cell,inside:boolean){
+    const p=physicalAdult(),r=room();
+    if(!p||!r||!near(p,where,.07)||!permitted(j,r,inside))return null;
+    const levels=pool();
+    return levels&&ready(levels)?levels:null;
+  }
+  function verifyStation(j:Job,where:Cell,frame:number){
+    const saved=own(j.actor);
+    return saved&&JSON.stringify(saved)===JSON.stringify(j)&&world.frame===frame
+      ?station(saved,where,true):null;
+  }
   return Object.freeze({
+    reconcile,
     observe(session:S,request:string){
       const a=actor(session),r=room(),adult=physicalAdult(),levels=pool();
-      if(!a||!r||!id(request)||!host.ownEcologyAccepted(a)||!ready()||!adult||!near(adult,HOME,.25)||!levels||
+      if(!a||!r||!id(request)||!host.ownEcologyAccepted(a)||!ready(levels)||!adult||!near(adult,HOME,.25)||!levels||
         !ownStand(a,H))return deny('observe-living-adult-from-own-safe-bank');
       return db.transaction(()=>{
         const j=own(a),existing=verifiedPublic(r);
@@ -160,14 +219,17 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       });
     },
     offerRack(session:S){
+      if(needsRecovery&&!reconcile())return deny('shore-work-unconfirmed');
       const a=actor(session),r=room();
-      if(!a||!r||!host.ownEcologyAccepted(a)||!ready()||!ownStand(a,H)||!physicalAdult())return deny('return-to-safe-nest-lookout');
+      if(!a||!r||!host.ownEcologyAccepted(a)||!ready()||!ownStand(a,H)||!physicalAdult()||
+          (host.ownsActiveCarry&&host.ownsActiveCarry(a,false)!==true))return deny('return-to-safe-nest-lookout');
       return db.transaction(()=>{
         const j=own(a),sources=supply.sources(a);
         if(!j||j.stage!=='surveyed'||!sources||active()||r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision)
           return deny('no-current-observation-or-bank-in-use');
         if(r.minimumSupply&&(!j.maintenanceAgainst||verifiedPublic(r)?.eventId!==j.maintenanceAgainst))
           return deny('need-real-existing-public-flow');
+        if(host.ownsActiveCarry&&host.ownsActiveCarry(a,true)!==true)return deny('recheck-current-route');
         const held=supply.reserve(a,'d3-branch-rack',j.token,sources.stockRevision,sources.boards.eventId);
         if(held.status!=='held')return deny(held.reason);
         update({...j,stage:'offered',boardEvent:sources.boards.eventId});return {status:'rack-at-rock-with-held-materials' as const};
@@ -190,33 +252,45 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
     // Call after ordinary WorldSim updates AOI + physical position. No seat,
     // target coordinates, synthetic event, or client time enters this function.
     afterMobTick(){
-      const j=active(),r=room(),p=physicalAdult(),levels=pool();
-      if(!j||!r||!p||!levels||!ready()||r.terrainRevision!==j.terrainRevision||r.publicRevision!==j.waterRevision||
-        db.isTransactionActive?.()!==false||
-        (r.minimumSupply&&(!j.maintenanceAgainst||verifiedPublic(r)?.eventId!==j.maintenanceAgainst)))return;
-      if(j.stage==='offered'&&world.frame>j.surveyFrame&&near(p,TAKE,.07)){
-        db.transaction(()=>update({...j,stage:'carrying',pickFrame:world.frame,levels}));
-        return;
+      if(!mayHaveWork)return;
+      if(needsRecovery){reconcile();return;}
+      try {
+        const j=moving(),frame=world.frame;
+        if(!j)return;
+        if(j.stage==='offered'&&frame>j.surveyFrame&&station(j,TAKE,false)){
+          db.transaction(()=>{
+            const levels=verifyStation(j,TAKE,frame);
+            if(!levels)throw Error('Changed Creek pickup');
+            update({...j,stage:'carrying',pickFrame:frame,levels});
+          });
+          return;
+        }
+        if(j.stage!=='carrying'||j.pickFrame===null||frame<=j.pickFrame||!station(j,TURN,false))return;
+        // Independent durable ecology fact: the same adult crossed two real dry
+        // stations on different authority ticks. Never consumes a D1 hold.
+        return supply.consumeForWork(j.actor,j.token,'d3-branch-rack',h=>{
+          const levels=verifyStation(j,TURN,frame);
+          if(!levels||!h.parts.some(x=>x.item===151&&x.count===2&&x.event===j.boardEvent)||
+            h.parts.filter(x=>x.item===160).reduce((sum,x)=>sum+x.count,0)!==1)return false;
+          update({...j,stage:'relocated',levels,doneFrame:frame});
+          return true;
+        });
+      } catch {
+        // A failed D3 journal or stock read cannot abort the whole room tick.
+        // Keep the hint dirty. Re-read the single durable job on the next step.
+        mayHaveWork=true;
+        return deny('shore-work-unconfirmed');
       }
-      if(j.stage!=='carrying'||j.pickFrame===null||world.frame<=j.pickFrame||!near(p,TURN,.07))return;
-      // Independent durable ecology fact: the same adult crossed two real dry
-      // stations on different authority ticks. Never consumes a D1 hold.
-      return supply.consumeForWork(j.actor,j.token,'d3-branch-rack',h=>{
-        if(!h.parts.some(x=>x.item===151&&x.count===2&&x.event===j.boardEvent)||
-          (h.parts.filter(x=>x.item===160).reduce((sum,x)=>sum+x.count,0)!==1))return false;
-        update({...j,stage:'relocated',levels,doneFrame:world.frame});
-        return true;
-      });
     },
     installedBranchFrame(){
-      const hasFrame=active()??read(db.get('SELECT *'+stmt+" AND stage='relocated' ORDER BY actor LIMIT 1",key));
+      const hasFrame=moving()??read(db.get('SELECT *'+stmt+" AND stage='relocated' ORDER BY actor LIMIT 1",key));
       return room()&&hasFrame?{kind:'shore-branch-rack' as const,at:RACK,scope}:null;
     },
     // Presentation only: same logical branch transitions from rack to the
     // living adult's physical body to the dry stash. It is never loot.
     branchBody(){
       if(!room())return null;
-      const j=active();
+      const j=moving();
       if(j?.stage==='offered')return {phase:'on-frame' as const,at:center(RACK)};
       if(j?.stage==='carrying'){
         const p=physicalAdult();return p?{phase:'with-adult' as const,at:{x:p.x,y:p.y}}:null;
