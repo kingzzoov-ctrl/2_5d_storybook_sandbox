@@ -485,6 +485,7 @@ import {
   worldPersistenceInstalled,
   saveWorldState,
   loadWorldState,
+  type WorldStateRecord,
   listRoomChunkCoords,
   forgetRoomWorldSave,
   loadWorldArchive,
@@ -7676,6 +7677,22 @@ export class WorldSim {
     return n;
   }
 
+  // Compare the entire last observed world row inside the write transaction,
+  // before any seed-based cleanup. A local reset changes the live field but
+  // must still match the original row in storage. This is not a player lease.
+  private lastWorld512: { db: DbLike; row: WorldStateRecord } | null = null;
+
+  private requireCurrentWorld512(db: DbLike, roomId: string, row: WorldStateRecord | undefined): void {
+    const last = this.lastWorld512;
+    if (!last && !row) return;
+    if (last && last.db === db && row && row.room_id === roomId && last.row.room_id === roomId &&
+        row.size_cells === 512 && last.row.size_cells === 512 && row.seed === last.row.seed &&
+        row.biome === last.row.biome && row.frame === last.row.frame && row.updated_at === last.row.updated_at &&
+        (row.fluid_blob === null ? last.row.fluid_blob === null :
+          last.row.fluid_blob !== null && Buffer.compare(row.fluid_blob, last.row.fluid_blob) === 0)) return;
+    throw new Error('512 世界状态已被替换、移除或未由本宿主读入，拒绝清理或覆盖');
+  }
+
   /** Non-periodic 512² saves share one transaction for replacement, tiles and water. */
   private saveStandalone512(db: DbLike, roomId: string, nowMs: number, forceAll: boolean, replace: boolean) {
     let native = false;
@@ -7684,7 +7701,11 @@ export class WorldSim {
     try {
       native = this.assetCheckpointRootForSave(db);
       const saved = db.transaction(() => {
-        if (replace) forgetRoomWorldSave(db, roomId);
+        if (replace) {
+          this.requireCurrentWorld512(db, roomId, loadWorldState(db, roomId));
+          forgetRoomWorldSave(db, roomId);
+          this.lastWorld512 = null;
+        }
         const result = this.saveDirtyChunksToDb(db, roomId, nowMs, forceAll, { deferred });
         readyToCommit = true;
         return result;
@@ -7776,6 +7797,7 @@ export class WorldSim {
     const prev = loadWorldState(db, roomId);
     let generationWiped = 0;
     let writeAll = forceAll;
+    if (this.sizeCells === 512) this.requireCurrentWorld512(db, roomId, prev);
     if (prev && (prev.size_cells === 512 || this.sizeCells === 512) && prev.size_cells !== this.sizeCells) {
       throw new Error('512 世界与当前房间的尺寸不一致，拒绝覆盖原存档');
     }
@@ -7862,6 +7884,16 @@ export class WorldSim {
         fluid: fluid ?? null,
         nowMs,
       });
+      if (this.sizeCells === 512 && inTxn) {
+        const row = loadWorldState(db, roomId);
+        if (!row?.fluid_blob || !fluid || row.room_id !== roomId || row.seed !== this.worldSeed ||
+            row.size_cells !== 512 || row.biome !== this.biomeName || row.frame !== this.frameCount ||
+            row.updated_at !== nowMs || Buffer.compare(row.fluid_blob, fluid) !== 0) {
+          throw new Error('512 世界状态写入与事务内回读不一致');
+        }
+        const snapshot = { ...row, fluid_blob: Uint8Array.from(row.fluid_blob) };
+        inTxn.deferred.push(() => { this.lastWorld512 = { db, row: snapshot }; });
+      }
       worldStateRow = 1;
     }
     if (fluidChanged && fluidSkipped === 0) {
@@ -8036,6 +8068,11 @@ export class WorldSim {
     }
     this.fluidSavedSignature = this.fluid.levelsSignature();
     if (state !== undefined) this.frameCount = Math.max(0, Math.trunc(state.frame));
+    if (this.sizeCells === 512) {
+      this.lastWorld512 = !state ? null : { db, row: {
+        ...state, fluid_blob: state.fluid_blob === null ? null : Uint8Array.from(state.fluid_blob),
+      } };
+    }
     /* ★ WS-FND-229:存档不序列化再生队列 ⇒ 存档时刻「已采、未长回」的原生格在这里重新入队
        (到期点从**读回来的帧号**起算,必须在帧号恢复之后)。只在读档时扫这一次,不进慢帧。 */
     this.rebuildRegrowQueue();
