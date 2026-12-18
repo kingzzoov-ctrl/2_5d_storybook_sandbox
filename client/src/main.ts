@@ -1104,6 +1104,11 @@ function main(): void {
       return true;
     }
     if (decision.kind === 'place') {
+      // 欢迎帧会先于本次人物和背包；旧快照可以绘制，不能用来放置。
+      if (session.state === 'live' && !session.ordinaryActionViewReady) {
+        lastAction = '点地放置 ✗ 人物和背包尚未同步，请稍后再点';
+        return true;
+      }
       const out = placeTapAt({
         connected: session.state === 'live',
         me: handle.store.state.players.find((p) => p.id === handle.store.localPlayerId) ?? null,
