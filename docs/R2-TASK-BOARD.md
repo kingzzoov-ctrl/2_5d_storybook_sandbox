@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-18 14:05（UTC+8）**　主干核至 [#213](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/213)。本页先查在途复审，再看六组分工和任务卡。正式跨区仍缺目标真实落身和角色写权。
+> **流转快照 · 2026-12-18 15:05（UTC+8）**　主干核至 [#231](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/231)。普通手机货架已合；正式跨区仍缺目标真实落身和全局唯一角色写权。本页先查在途复审，再看六组分工和任务卡。
 
 
 本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，美术已启用，整体制作接入后再测试，未开放部署。源码复审不是实机验收。
@@ -35,12 +35,12 @@
 
 | 角色 | 首要任务 | 状态与交接点 |
 | --- | --- | --- |
-| 总装 `sol_integration` | [R2-INT-01](R2-STEPS-HOST.md#r2-int-01) | 既有隔离房原访只读核对待授权重提；独审成年居民合成。 |
-| 世界 `sol_world` | [R2-WLD-03](R2-STEPS-WORLD.md#r2-wld-03) | 只读核对晨曦→溪湾→河原的真实干岸和撤回路线。 |
-| 故事 `sol_story` | [R2-QUE-01](R2-STEPS-STORY.md#r2-que-01) | 修窄横屏居民卡遮挡；原手机货架未合，等服务端重提授权。 |
-| 经济 `sol_economy` | [R2-ECO-07](R2-STEPS-ECONOMY.md#r2-eco-07) | 修普通炼金模板选材与已核输入不一致；不改发现或领取。 |
-| 战斗/客户端 `sol_combat` | [R2-CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02) | 只读核普通固定击杀的本人贡献；不改附近经验、掉落。 |
-| 居民/家户 `sol_lineage` | [R2-NPC-02](R2-STEPS-LIFE.md#r2-npc-02) | 修普通成年居民到家上工与同事务扣发，隔墙或结果未知不算完成。 |
+| 总装 `sol_integration` | [R2-INT-01](R2-STEPS-HOST.md#r2-int-01) | 隔离原访重审未过；准备独立的关房后防迟到存档，不等于跨房写权。 |
+| 世界 `sol_world` | [R2-WLD-03](R2-STEPS-WORLD.md#r2-wld-03) | 河原双岸已登记；只读核夜窑原脚与退路。 |
+| 故事 `sol_story` | [R2-QUE-01](R2-STEPS-STORY.md#r2-que-01) | 普通窄屏和货架已合；核 D0 真开场并准备收起重连旧卡。 |
+| 经济 `sol_economy` | [R2-ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02) | 炼金和货架已合；核真普通 V1 成熟麦循环，不拿它给河原首磨开单。 |
+| 战斗/客户端 `sol_combat` | [R2-CMB-01](R2-STEPS-COMBAT.md#r2-cmb-01) | 普通木剑还不能真装备；只读核实普通击败到拾取的实际断点。 |
+| 居民/家户 `sol_lineage` | [R2-NPC-01](R2-STEPS-LIFE.md#r2-npc-01) | 真实近景工位已合；原子扣发待真事务，继续查成年任用来源。 |
 
 ## 已勾｜范围内完成
 
