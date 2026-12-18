@@ -37,7 +37,7 @@
 
 ### 验收 A｜首次落脚与首份快照（待独立复审）
 
-> R2-INT-01｜Codex｜仅双房首次落脚与快照｜基线 f6d47ea｜`fix/r2-int01-first-position`｜[6e2c824](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/6e2c8246a5c3f62a425c86cffdec57d2a8621d6d)｜未做实库或联机验收，正式跨区仍阻塞。原访复用及角色写权仍需对照在途总装分工。
+> R2-INT-01｜Codex｜仅双房首次落脚与快照｜基线 f6d47ea｜`fix/r2-int01-first-position`｜[含提交不明时停用本地读口的 c276071](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/c2760717578f4e7be6198d4811e1c9199925ce59)｜未做实库或联机验收，正式跨区仍阻塞。原访复用及角色写权仍需对照在途总装分工。
 
 旧版 [materializeOwn](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/d941c77f77b25dc3a53ce925e6b7eb825daa0915/server/src/net/r2_lowlands_runtime.ts#L203-L224) 在普通入房首存后才挪身体，立即离开可能写回旧脚位。按[新装配及失败处理](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)从 `placeOwn` 追到 [RoomRuntime.join](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/6e2c8246a5c3f62a425c86cffdec57d2a8621d6d/server/src/net/room.ts#L3256-L3405)，集中核对以下场景。
 
