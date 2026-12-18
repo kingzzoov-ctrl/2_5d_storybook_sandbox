@@ -3346,7 +3346,7 @@ export class RoomRuntime {
          这条走 `users.exp` / `users.talent_json`(修前它们**生产 0 写入**)。
          失败不抛(入场不该因为一份经验起不来),但记 `lastProgressionRestore*`。 */
       this.restorePlayerProgression(input.userId);
-      this.grantStartingInventoryForAttempt(starter);
+      this.grantStartingInventoryForAttempt(starter, ledgerRead.kind);
 
       this.touch(now);
 
@@ -3512,6 +3512,7 @@ export class RoomRuntime {
    * 0 库台账 :这个 id 已在 `user_starting_inventory` 里 ⇒ SKIPPED(★ 跨进程真值)
    * 1 房间账 :这个 id 已经发过                ⇒ SKIPPED(进程内快路径 / 无库模式唯一账)
    * 2 权威账 :手里已有东西(总量>0)           ⇒ SKIPPED —— 他不是「空手的新玩家」
+   *            读档失败、容错空账、物品基线不明 ⇒ FAILED，不写领取凭据，保留重查机会
    * 3 计划   :容量(问 carryCapacityOf)+ 内容合法 + 截断 ⇒ 拒了就 FAILED,零副作用
    * ```
    * 四条全过才写:一次 `applyItemCountDelta`(**按件账唯一写入口**)+
@@ -3543,7 +3544,9 @@ export class RoomRuntime {
     });
   }
 
-  private grantStartingInventoryForAttempt(attempt: StartingInventoryAttempt): StartingInventoryReport {
+  private grantStartingInventoryForAttempt(
+    attempt: StartingInventoryAttempt, joinLedger?: LedgerRestoreKind,
+  ): StartingInventoryReport {
     const { userId } = attempt;
     const now = this.clock.nowMs();
     const capacity = this.carryCapacityOf(userId);
@@ -3596,9 +3599,35 @@ export class RoomRuntime {
     }
 
     /* 闸 2:权威账里已经有东西 ⇒ 他不是「空手的新玩家」。
-       库基线也算(它由 `authoritativeItemTotal` 与房间账相加)⇒ 将来背包真的落库后,
-       这条会挡住「新房间实例 + 老存档」这种**跨进程**的重复发放。 */
-    const owned = this.authoritativeItemTotal(userId);
+       一般操作的 authoritativeItemTotal 在读库失败时可退回本地数量。首发会占用唯一
+       领取记录，必须另核 users.inventory_json 与物品基线，不能用这个回退推断空包。 */
+    let owned = this.inventoryTotals.get(userId) ?? 0;
+    if (this.db) {
+      const unknown = (): StartingInventoryReport => record({
+        ...base, verdict: 'FAILED', reason: '未确认原背包或物品基线，未发起始背包',
+      });
+      // 本次入席读档失败不能因后续一次空读而被掩盖。续接、保留本地账和直接
+      // 调用不一定经过本次读档，也不能借另一席的 lastLedgerRestore 作证。
+      if (joinLedger === 'read-error' || joinLedger === 'unreadable' || joinLedger === 'tolerated-empty') {
+        return unknown();
+      }
+      try {
+        const current = observePlayerLedger(this.db, userId);
+        if (current.kind === 'canonical-positive' || current.kind === 'tolerated-positive' ||
+            joinLedger === 'canonical-positive' || joinLedger === 'tolerated-positive') {
+          return record({ ...base, verdict: 'SKIPPED', reason: '原账已有物品，不是空手新玩家，未发起始背包' });
+        }
+        // 新访客的 users 行在稍后的 upsertRoomPlayer 才创建。只允许本次首入与
+        // 当前复核都明确缺行的情形。已读到的用户行消失、续接时缺行都不能首发。
+        const newGuest = joinLedger === 'missing-user' && current.kind === 'missing-user';
+        if (!newGuest && current.kind !== 'uninitialized' && current.kind !== 'canonical-empty') return unknown();
+        const baseline = peekItemTotalOf(this.db, userId);
+        if (baseline === null) return unknown();
+        owned += baseline;
+      } catch {
+        return unknown();
+      }
+    }
     if (owned > 0) {
       return record({
         ...base,
