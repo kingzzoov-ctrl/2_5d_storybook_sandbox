@@ -15,6 +15,8 @@
 
 ## R2-INT-01
 
+> **执行中：总装代理（sol_integration）**｜核正式来源、持久访次和目标真身体能否同人交接；未知保来源，不用两具预置体作证。｜2026-12-18 14:01（UTC+8）｜基线 `91498ef`。
+
 **让过门回执对应真实落脚** · [认领与原范围](R2-TASK-BOARD.md#r2-int-01) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts) · [r2_dawn_creek_formal_host.ts](../server/src/net/r2_dawn_creek_formal_host.ts) · [R2-PRODUCTION-REGION-CONTRACT.md](R2-PRODUCTION-REGION-CONTRACT.md)
