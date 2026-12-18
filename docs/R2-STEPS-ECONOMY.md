@@ -88,7 +88,7 @@
 
 **固定双磨、留种、复称和交托** · [认领与原范围](R2-TASK-BOARD.md#r2-eco-04) · [总索引](R2-EXECUTION.md)
 
-**先读**　[溪湾与河原双端实脚](../server/src/world/chapters/creek_orchard_thresholds.ts#L6-L17) · [本人溪湾见证](../server/src/quests/r2_creek_bay_chapter.ts#L244-L254) · [河原原图与工位](../server/src/world/chapters/orchard_valley_scene.ts#L11-L38) · [普通补粮边界](R2-ORCHARD-LOCAL-GRAIN.md) · [首磨脚本](../shared/content/r2_campaign_book.ts#L30-L35)
+**先读**　[溪湾与河原双端实脚](../server/src/world/chapters/creek_orchard_thresholds.ts#L6-L17) · [本人溪湾见证](../server/src/quests/r2_creek_bay_chapter.ts#L248-L261) · [河原原图与工位](../server/src/world/chapters/orchard_valley_scene.ts#L11-L38) · [普通补粮边界](R2-ORCHARD-LOCAL-GRAIN.md) · [首磨脚本](../shared/content/r2_campaign_book.ts#L30-L35)
 
 **前置与停点**
 

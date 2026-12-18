@@ -1,9 +1,9 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-18 16:48（UTC+8）**　主干核至 [#253](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/253)。失败入房只撤本次起始包已合；正式跨区仍缺实际落身、可信空包和唯一角色写权。
+> **流转快照 · 2026-12-18 18:59（UTC+8）**　主干核至 [#256](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/256)。失败入房只撤本次起始包已合；正式跨区仍缺实际落身、可信空包和唯一角色写权。
 
 
-本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，新版美术批量与运行测试暂缓，未部署。源码复审不是实机验收。
+本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，[美术制作](R2-STEPS-ART.md)已启用，整体制作接入后再测试，未部署。源码复审不是实机验收。
 
 **[逐项执行手册与跨组依赖](R2-EXECUTION.md)** · 每行末尾可直达操作步骤、正反例和交付物。已勾项只作复核，状态和负责人以本页及在途登记为准。
 
@@ -21,15 +21,17 @@
 
 ## 在途独立复审
 
-以下四个 PR 是尚未合入的仓库记录；不等于当前六路在执行。按本表日期查实的 head 和对应任务来复审，不把旧合并模拟或旧类型记录视作新源的验收。
+以下四项由 Codex 交件，待其他人独立复审。先比对 PR 最新提交与表内 SHA，有追加提交时复核增量。六路分工见下表。
 
 | 任务 | 当前 PR / head | 状态和下一步 |
 | --- | --- | --- |
-| P0 [INT-02](R2-STEPS-HOST.md#r2-int-02) | [#211](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/211) · [ad60e2d](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/ad60e2d9f1a07c7078fe4b72dafc433c54e8dfcf) | 小地图冷读和水位保留仍待完整核对；不证明 512 格、跨房唯一写者或旧档修复。 |
-| P0 [INT-02](R2-STEPS-HOST.md#r2-int-02) | [#218](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/218) · [f3288b3](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/f3288b332e26adde5804a2f931c2972af321edb3) | 512 格和 v9 同事务候选尚未合；先核整份合法性、冷读和失败不覆原档，不能当成小图修补互换。 |
-| P1 [QUE-03](R2-STEPS-STORY.md#r2-que-03) | [#202](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/202) · [4e4b5d2](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/4e4b5d2784048accbd1bd3f370e275fdfa429ecd) | 仍开、未合。当前主干 [#236](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/236) 已独立补首次个人见证的三处最低水量；没有据此勾选上限策略、团队或正式跨区。 |
-| P1 [ART-12](R2-STEPS-ART.md#r2-art-12) | [#206](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/206) · [9fd92f1](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/9fd92f18297cf1a9f313be401fdb2e87f93e7e0a) | 美术候选保留不合入；新版造型、正式宿主和设备验收仍缺。 |
+| P0 [INT-02](R2-STEPS-HOST.md#r2-int-02) | [#211](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/211) · [ad60e2d](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/ad60e2d9f1a07c7078fe4b72dafc433c54e8dfcf) | 小档冷读后仅改干地，核第二次重启时水位是否保留。原行消失、换代或水位不符须回滚，关房时不能把未知说成成功。 |
+| P0 [INT-02](R2-STEPS-HOST.md#r2-int-02) | [#218](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/218) · [f3288b3](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/f3288b332e26adde5804a2f931c2972af321edb3) | [512² 格式和回退](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/f3288b332e26adde5804a2f931c2972af321edb3/docs/R2-WORLD-512-FLUID.md)。复核两实例先后写、清理旧代前比对、v9 与世界行共同回滚和旧版整库拒绝。未升级实库，未解决角色唯一写权。 |
+| P1 [QUE-03](R2-STEPS-STORY.md#r2-que-03) | [#202](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/202) · [0c46647](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/0c4664764b94609e0653ed975243860feea27d3d) | 已接续 [#236](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/236) 的三处下限，旧候选 4e4b5d2 被替换。仅补首次本人见证的上限，核 650 与 651、事务内越界、原公共记录导入和已提交的本人回读。 |
+| P1 [ART-12](R2-STEPS-ART.md#r2-art-12) | [#206](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/206) · [9fd92f1](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/9fd92f18297cf1a9f313be401fdb2e87f93e7e0a) | 溪湾水情卡待审。核 #216 暂停本桥、同访换体、离格和迟到图片时能否撤卡。外部撤权仍需宿主通知，缺正式接入与真机证据。其他包可分领。 |
 
+
+四支代码在 [#256](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/d941c77f77b25dc3a53ce925e6b7eb825daa0915) 的隔离工作区共同合并无冲突。主干与合并版类型检查均退出 2，均有 73 条既有诊断。按文件、列号、错误码与消息核对无新增。未运行游戏或数据库测试，不代签独立复审。
 
 ## 当前六路认领
 
