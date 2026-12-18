@@ -78,6 +78,16 @@ export function heldLineOf(name: string, placeMode: boolean): string {
   return placeMode ? `手持:${name}(点地放置中)` : `手持:${name}`;
 }
 
+/** 仅当前已欢迎的本人整包；事件处理时也要重新读取，不能只信画面。 */
+interface TouchHotbarSnapshot {
+  readonly owner: GameHudOfferPrompt['owner'];
+  readonly bag: GameHudView['bag'];
+}
+
+function sameHotbarOwner(a: TouchHotbarSnapshot['owner'], b: TouchHotbarSnapshot['owner']): boolean {
+  return a.session === b.session && a.epoch === b.epoch && a.roomId === b.roomId && a.actorId === b.actorId;
+}
+
 /** HUD 上玩家能点的东西。 */
 export interface GameHudEvents {
   /** 情境提示卡被点(手机上它就是互动键) */
@@ -86,6 +96,8 @@ export interface GameHudEvents {
   onGuardedPrompt?: (painted: GameHudOfferPrompt | null) => boolean;
   /** 快捷栏某一格被点(传物品 id) */
   onSelectItem?: (itemId: number) => void;
+  /** 只供普通触屏宿主，未给时旧八格与点击行为不变。 */
+  readTouchHotbar?: () => TouchHotbarSnapshot | null;
   /** 触屏互动按钮被点(传对应的键名 `e` 采集 / `f` 拾取);不给 ⇒ 不显示按钮(键盘设备) */
   onAction?: (key: 'e' | 'f') => void;
   /** 单独的「拆除」按钮，不复用采集或根据目标类型分派。仅触屏宿主提供。 */
@@ -225,11 +237,20 @@ export function createGameHud(): GameHud {
     meName: HTMLElement; meFill: HTMLElement; meText: HTMLElement;
     target: HTMLElement; targetName: HTMLElement; targetFill: HTMLElement;
     prompt: HTMLElement; toast: HTMLElement;
-    hotbar: HTMLElement; bagText: HTMLElement; heldText: HTMLElement;
+    hotbar: HTMLElement; bagText: HTMLElement; heldText: HTMLElement; pageButton: HTMLButtonElement | null;
     actionBtns: HTMLElement[];
   } | null = null;
   let hotbarSig = '';
+  let hotbarPage = 0;
+  let paintedPage = 0;
+  let paintedHotbar: TouchHotbarSnapshot | null = null;
+  let readTouchHotbar: GameHudEvents['readTouchHotbar'];
   let onSelect: ((itemId: number) => void) | undefined;
+  const ownsPaintedHotbar = (): boolean => {
+    const live = readTouchHotbar?.();
+    return live != null && paintedHotbar !== null && hotbarPage === paintedPage &&
+      sameHotbarOwner(live.owner, paintedHotbar.owner) && live.bag === paintedHotbar.bag;
+  };
   let nameOf: ((itemId: number) => string | undefined) | undefined;
   let lastToast = '';
   let toastUntil = 0;
@@ -286,7 +307,7 @@ export function createGameHud(): GameHud {
       onSelect = events?.onSelectItem;
       nameOf = events?.itemName;
 
-      /* 快捷栏:背包里前 8 种物品,点一下 = 拿在手上。 */
+      /* 快捷栏:默认前 8 种。触屏有已同步整包时，才能翻到其余物品。 */
       const bar = mk('position:absolute;bottom:8px;left:50%;transform:translateX(-50%);'
         + 'display:flex;flex-direction:column;align-items:center;gap:3px;pointer-events:auto;', layer);
       bar.id = 'gh_hotbar';
@@ -294,6 +315,33 @@ export function createGameHud(): GameHud {
       const hotbar = mk(`display:flex;gap:${HOTBAR_GAP_PX}px;padding:5px;border-radius:12px;`
         + 'background:rgba(62,39,35,.82);border:2px solid #f6d9a8;', bar);
       const bagText = mk('font-size:11px;opacity:.9;text-shadow:0 1px 2px #3e2723;', bar);
+      readTouchHotbar = onSelect === undefined ? undefined : events?.readTouchHotbar;
+      let pageButton: HTMLButtonElement | null = null;
+      if (readTouchHotbar !== undefined) {
+        // 与原背包计数共用底行，不拿掉任一物品格；宽触屏的父容器禁止 pointer-events。
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.id = 'gh_hotbar_page';
+        b.style.cssText = 'display:none;min-height:24px;padding:0 8px;border:1px solid #f6d9a8;'
+          + 'border-radius:8px;background:rgba(62,39,35,.82);color:#fff8ec;font:inherit;font-size:12px;'
+          + 'white-space:nowrap;cursor:pointer;pointer-events:auto;touch-action:manipulation;';
+        b.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
+        const keepActivationLocal = (ev: KeyboardEvent): void => {
+          // 留下原生按钮的 Enter/空格点击，不让它们触发场景键（空格攻击）。
+          if (ev.key === 'Enter' || ev.key === ' ' || ev.code === 'Space') ev.stopPropagation();
+        };
+        b.addEventListener('keydown', keepActivationLocal);
+        b.addEventListener('keyup', keepActivationLocal);
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (!b.isConnected || b.parentNode !== bar || b.style.display === 'none' ||
+              !ownsPaintedHotbar() || paintedHotbar === null) return;
+          const pages = Math.ceil(paintedHotbar.bag.length / HOTBAR_SLOTS);
+          if (pages > 1) hotbarPage = (paintedPage + 1) % pages;
+        });
+        bar.appendChild(b);
+        pageButton = b;
+      }
 
       /* 采集与拾取保留自己的按键槽；旧槽 e 的触屏回调是采集，不是键盘拆除。 */
       const actionBtns: HTMLElement[] = [];
@@ -348,7 +396,7 @@ export function createGameHud(): GameHud {
         actionBtns.push(b);
       }
 
-      els = { meName, meFill, meText, target, targetName, targetFill, prompt, toast, hotbar, bagText, heldText, actionBtns };
+      els = { meName, meFill, meText, target, targetName, targetFill, prompt, toast, hotbar, bagText, heldText, pageButton, actionBtns };
     },
 
     hitAt(x, y): boolean {
@@ -358,6 +406,7 @@ export function createGameHud(): GameHud {
         return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
       };
       return (els.prompt.style.display !== 'none' && inside(els.prompt)) || inside(els.hotbar)
+        || (els.pageButton !== null && els.pageButton.style.display !== 'none' && inside(els.pageButton))
         || els.actionBtns.some(inside);
     },
 
@@ -383,18 +432,31 @@ export function createGameHud(): GameHud {
 
       /* 快捷栏只在内容变了的时候重建(每帧重建会吞掉点击)。 */
       const cellPx = hotbarCellPx(els.hotbar.ownerDocument.defaultView?.innerWidth ?? 0);
+      const liveHotbar = view.online ? readTouchHotbar?.() : undefined;
+      const currentHotbar = liveHotbar != null && liveHotbar.bag === view.bag ? liveHotbar : null;
+      if (currentHotbar === null || paintedHotbar === null || !sameHotbarOwner(currentHotbar.owner, paintedHotbar.owner)) {
+        hotbarPage = 0;
+      }
+      const bagReady = readTouchHotbar === undefined || currentHotbar !== null;
+      const bag = bagReady ? view.bag : [];
+      const pages = Math.max(1, Math.ceil(bag.length / HOTBAR_SLOTS));
+      paintedPage = hotbarPage = Math.min(hotbarPage, pages - 1);
+      // 内容相同可复用节点，但点击证据始终更新到实际用于本帧的整包。
+      paintedHotbar = currentHotbar;
       /* 名字也进签名:奇物的名字只在回执里,回执可能晚于背包帧到 ⇒ 名字变了要重建(否则 title / 「手持:」停在旧名字上)。
          签名里写的是带后缀的显示名,且覆盖整个背包(不止可见 8 格):后缀由整包里的同名关系决定,
          溢出区的某件改名 / 到齐会改变可见奇物的后缀,签名不看它就会停在旧后缀上。 */
-      const shownNames = hotbarLabelsOf(view.bag, view.heldItemId, nameOf);
+      const shownNames = hotbarLabelsOf(bag, bagReady ? view.heldItemId : 0, nameOf);
       const labels = [...shownNames.values()].join(',');
-      const sig = `${cellPx}|${view.heldItemId}|${view.bagCapacity}|${view.bag.map((b) => `${b.id}x${b.count}`).join(',')}|${labels}`;
+      const touchPageSig = readTouchHotbar === undefined ? '' : `|${bagReady}|${view.online}|${paintedPage}`;
+      const sig = `${cellPx}|${view.heldItemId}|${view.bagCapacity}|${bag.map((b) => `${b.id}x${b.count}`).join(',')}|${labels}${touchPageSig}`;
       if (sig !== hotbarSig) {
         hotbarSig = sig;
         const doc = els.hotbar.ownerDocument;
         els.hotbar.textContent = '';
         for (let i = 0; i < HOTBAR_SLOTS; i += 1) {
-          const it = view.bag[i];
+          const index = paintedPage * HOTBAR_SLOTS + i;
+          const it = bag[index];
           const cell = doc.createElement('div');
           const on = it !== undefined && it.id === view.heldItemId;
           cell.style.cssText = `position:relative;width:${cellPx}px;height:${cellPx}px;`
@@ -426,14 +488,32 @@ export function createGameHud(): GameHud {
             }
             cell.title = label;
             const id = it.id;
-            cell.addEventListener('pointerdown', (ev) => { ev.preventDefault(); onSelect?.(id); });
+            cell.addEventListener('pointerdown', (ev) => {
+              ev.preventDefault();
+              if (readTouchHotbar !== undefined &&
+                  (!cell.isConnected || cell.parentNode !== els?.hotbar ||
+                   !ownsPaintedHotbar() || paintedHotbar?.bag[index]?.id !== id)) return;
+              onSelect?.(id);
+            });
           }
           els.hotbar.appendChild(cell);
         }
-        const total = view.bag.reduce((a, b) => a + b.count, 0);
-        const more = view.bag.length > HOTBAR_SLOTS ? ` · 另有 ${view.bag.length - HOTBAR_SLOTS} 种在包里` : '';
-        els.bagText.textContent = view.bagCapacity > 0 ? `背包 ${total} / ${view.bagCapacity} 件${more}` : '';
-        els.heldText.textContent = view.heldItemId > 0
+        const total = bag.reduce((a, b) => a + b.count, 0);
+        const more = bag.length > HOTBAR_SLOTS ? ` · 另有 ${bag.length - HOTBAR_SLOTS} 种在包里` : '';
+        els.bagText.textContent = !bagReady ? (view.online ? '正在同步背包…' : '')
+          : view.bagCapacity > 0 ? `背包 ${total} / ${view.bagCapacity} 件${more}` : '';
+        if (els.pageButton !== null) {
+          const canPage = currentHotbar !== null && pages > 1;
+          els.bagText.style.display = canPage ? 'none' : '';
+          els.pageButton.style.display = canPage ? 'block' : 'none';
+          if (canPage) {
+            const next = (paintedPage + 1) % pages + 1;
+            const capacity = view.bagCapacity > 0 ? ` / ${view.bagCapacity}` : '';
+            els.pageButton.textContent = `背包 ${total}${capacity} 件 · ${paintedPage + 1}/${pages} 翻页 ›`;
+            els.pageButton.setAttribute('aria-label', `背包第 ${paintedPage + 1} 页，共 ${pages} 页。显示第 ${next} 页`);
+          }
+        }
+        els.heldText.textContent = bagReady && view.heldItemId > 0
           ? heldLineOf(shownNames.get(view.heldItemId)!, view.placeMode === true)
           : '';
       }

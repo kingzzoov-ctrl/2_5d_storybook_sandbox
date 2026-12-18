@@ -100,6 +100,8 @@
 
 ## R2-ECO-05
 
+> **普通触屏背包子项：经济代理交件，已静审**｜本人的当前真背包超过八种时可翻页，从实际可见格选择；不排序、不搬物、不改变配方和伐木，也不代表河原石斧生产链已交。
+
 **打造一把不推进章节的石刃斧** · [认领与原范围](R2-TASK-BOARD.md#r2-eco-05) · [总索引](R2-EXECUTION.md)
 
 **先读**　[items.ts](../shared/constants/items.ts) · [craft.ts](../server/src/net/actions/craft.ts) · [r2_first_tool_ledger.ts](../server/src/db/r2_first_tool_ledger.ts) · [r2_first_tool_workbench.ts](../server/src/sim/r2_first_tool_workbench.ts)
