@@ -811,10 +811,14 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
    * 孩子阶段从不逃跑(`think` 里孩子的威胁恒为 false),所以第一条放行对孩子不触发(判据 WS-FND-622 钉住);
    * 第二条对孩子也不放行:孩子出生在床格、步步不出绳,不会在绳外。
    */
-  function moveToward(a: Agent, tx: number, ty: number, step: number, eps: number): 'ARRIVED' | 'MOVED' | 'STUCK' {
+  function moveToward(
+    a: Agent, tx: number, ty: number, step: number, eps: number, checkArrivalEntry = false,
+  ): 'ARRIVED' | 'MOVED' | 'STUCK' {
     const dx = tx - a.x, dy = ty - a.y;
     const dist = Math.hypot(dx, dy);
-    if (dist <= eps) return 'ARRIVED';
+    if (dist <= eps && (!checkArrivalEntry ||
+        (Math.floor(a.x) === Math.floor(tx) && Math.floor(a.y) === Math.floor(ty)) ||
+        canEnter(a.x, a.y, tx, ty))) return 'ARRIVED';
     const s = Math.min(step, dist);
     const ux = dx / dist, uy = dy / dist;
     const cands: [number, number][] = [[ux, uy]];
@@ -852,8 +856,10 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
    * 带放弃条件的赶路:堵死(STUCK)或沿墙打转(一直在动却离目标没更近)超过上限就放弃,
    * 并把有引用的目标记进回避环 —— 否则贪心寻路会在够不着的资源点前耗到行为超时。
    */
-  function approach(a: Agent, t: Target, step: number, eps: number, nowMs: number): 'ARRIVED' | 'MOVING' | 'GAVE_UP' {
-    const r = moveToward(a, t.x, t.y, step, eps);
+  function approach(
+    a: Agent, t: Target, step: number, eps: number, nowMs: number, checkArrivalEntry = false,
+  ): 'ARRIVED' | 'MOVING' | 'GAVE_UP' {
+    const r = moveToward(a, t.x, t.y, step, eps, checkArrivalEntry);
     if (r === 'ARRIVED') return 'ARRIVED';
     if (r === 'MOVED') {
       const d = Math.hypot(t.x - a.x, t.y - a.y);
@@ -1250,7 +1256,11 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
 
   function actRest(a: Agent, nowMs: number): void {
     if (a.target !== null) {
-      const r = approach(a, a.target, NPC_WALK_STEP, 1.2, nowMs);
+      const target = a.target;
+      /* 常住成人已走回本人家点时，跨格隔墙靠近不算抵达；仍沿原步进与放弃冷却。 */
+      const checkArrivalEntry = a.stage === 'ADULT' && a.hp > 0 && !a.gone && !tethered(a) &&
+        target.refId === null && target.x === a.homeX && target.y === a.homeY;
+      const r = approach(a, target, NPC_WALK_STEP, 1.2, nowMs, checkArrivalEntry);
       if (r === 'ARRIVED') a.target = null;
       else if (r === 'GAVE_UP') a.homeCoolUntilMs = nowMs + NPC_HOME_COOL_MS;
       return;
