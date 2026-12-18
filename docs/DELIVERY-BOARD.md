@@ -40,6 +40,13 @@
 
 本次只读源码、核文档与交接，未做运行验收。
 
+### 当日后续｜13:30–14:01（UTC+8）
+
+- 普通存档：[#200](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/200) 可确认原生事务的自开 SQLite 同笔写背包和世界资产，结果未知则暂停保存与重置；[#204](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/204) 仅确认一致的本次小水场在写地块时保旧水，冷档及大图未修；[#210](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/210) 当次关服终存未确认由原 API/CLI 提示，退出和关库不改。
+- 普通玩法：[#199](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/199) 波波原公共掉落更靠近参战者；[#201](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/201) 真换连接不保留旧地面视图；[#207](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/207) 炼金旧请求待核、不重投；[#208](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/208) 今后可确证的本人出生记录随真实接位保留，裸岗位遗赠和旧档未知不改。
+- 仅现有隔离区域：[#198](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/198) 糖汐原水随地形装配；[#205](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/205) 完成夜窑灯线可回原柜还本人原灯具；[#209](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/209) 风廊已真实越栅才记原票的步行事实。都不是正式区域开放。本批只静审，未跑测试或部署。
+- 普通真货架已拆为手机与正式房两部分：真实柜台/当前本人现货和金币、单件确证购买。尚未发布；不把买东西视为任何固定差事完成。
+
 ## 制作流水｜2026-12-17（UTC+8）
 
 | 线 | 现在的位置 | 下一步 |
