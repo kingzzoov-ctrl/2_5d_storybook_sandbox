@@ -137,6 +137,7 @@ import { lookupActionHandler } from './actions/action_table.ts';
 import { SqliteDb } from '../db/driver.sqlite.ts';
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
 import type { StorefrontActionContext } from './actions/buy_item.ts';
+import type { PickupGroundPrefixPort } from './actions/material.ts';
 import { tameOwnerOf } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
 import { knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, restoreStoryWitness, storyWitnessOf, type NpcStoryMarks } from './actions/npc_talk.ts';
@@ -4549,8 +4550,12 @@ export class RoomRuntime {
     /* ★ WS-FND-248:炼金端口可选;宿主没有 ⇒ 不挂这个键(与修前逐位相同)。 */
     const forgePort = rt.worldSaveHost?.alchemyForgePort?.();
     const storefront = action === RoomAction.BUY_ITEM ? rt.storefrontAdmissions.get(payload) : undefined;
-    const ctx: ActionContext & ItemReadPort & CarryCapacityPort & Partial<CraftCapacityReadPort & StorefrontActionContext> = {
+    const pickupPrefix = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined
+      ? rt.pickupGroundPrefixFor(actorId) : undefined;
+    const ctx: ActionContext & ItemReadPort & CarryCapacityPort &
+      Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort> = {
       ...(storefront !== undefined && storefront.actorId === actorId ? { admittedStorefront: storefront.current } : {}),
+      ...(pickupPrefix === undefined ? {} : { readPickupGroundPrefix: pickupPrefix }),
       actorId,
       action,
       payload,
@@ -5476,6 +5481,40 @@ export class RoomRuntime {
   /** ★ WS-FND-227:单帧最多下发多少堆地面物品(超出时保留离玩家最近的)。 */
   static readonly GROUND_FRAME_MAX = 64;
 
+  /** 原始坐标在这里裁切；显示圆整后的坐标不能拿来指认实际地堆。 */
+  private groundFramePrefix(mat: ReturnType<WorldSaveHost['materials']>, x: number, y: number) {
+    return mat.groundItemsNear(x, y, RoomRuntime.GROUND_VIEW_RADIUS)
+      .filter((g) => g.itemId > 0 && Number.isFinite(g.x) && Number.isFinite(g.y))
+      .slice(0, RoomRuntime.GROUND_FRAME_MAX);
+  }
+
+  private pickupGroundPrefixFor(actorId: string): PickupGroundPrefixPort['readPickupGroundPrefix'] | undefined {
+    const seat = this.members.get(actorId);
+    const host = this.worldSaveHost;
+    const tick = this.state.meta.tick;
+    if (seat?.connected !== true || host === null || this.status !== RoomStatus.OPEN) return undefined;
+
+    return (mat, x, y) => {
+      const current = (): boolean => this.status === RoomStatus.OPEN &&
+        this.state.meta.tick === tick && this.members.get(actorId) === seat && seat.connected &&
+        this.worldSaveHost === host;
+      const sameOrigin = (): boolean => {
+        if (!current() || this.materialsOf() !== mat) return false;
+        const at = this.hostPositionOf(actorId);
+        return current() && at !== null && at.x === x && at.y === y;
+      };
+      try {
+        if (!sameOrigin()) return { kind: 'stale' };
+        let rows: ReturnType<typeof mat.groundItemsNear> | null = null;
+        try { rows = this.groundFramePrefix(mat, x, y); } catch { /* 附加视图失败，再核原动作依据。 */ }
+        if (!sameOrigin()) return { kind: 'stale' };
+        return rows === null ? { kind: 'unavailable' } : { kind: 'current', rows };
+      } catch {
+        return { kind: 'stale' };
+      }
+    };
+  }
+
   /**
    * ★ WS-FND-227(G13):某个玩家**视野内**的地面掉落物,给运输层下发用。
    *
@@ -5493,9 +5532,7 @@ export class RoomRuntime {
     const mat = this.materialsOf();
     if (at === null || mat === null) return null;
     const r2 = (v: number): number => Math.round(v * 100) / 100;
-    const out = mat.groundItemsNear(at.x, at.y, RoomRuntime.GROUND_VIEW_RADIUS)
-      .filter((g) => g.itemId > 0 && Number.isFinite(g.x) && Number.isFinite(g.y))
-      .slice(0, RoomRuntime.GROUND_FRAME_MAX)
+    const out = this.groundFramePrefix(mat, at.x, at.y)
       .map((g) => ({ itemId: g.itemId, count: g.count, x: r2(g.x), y: r2(g.y) }));
     out.sort((a, b) => a.x - b.x || a.y - b.y || a.itemId - b.itemId || a.count - b.count);
     return out;
