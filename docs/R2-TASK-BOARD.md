@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-18 16:48（UTC+8）**　主干核至 [#253](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/253)。失败入房只撤本次起始包已合；正式跨区仍缺实际落身、可信空包和唯一角色写权。
+> **流转快照 · 2026-12-18 16:54（UTC+8）**　主干核至 [#256](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/256)。失败入房只撤本次起始包已合；正式跨区仍缺实际落身、可信空包和唯一角色写权。
 
 
 本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，新版美术批量与运行测试暂缓，未部署。源码复审不是实机验收。
@@ -35,12 +35,12 @@
 
 | 角色 | 首要任务 | 状态与交接点 |
 | --- | --- | --- |
-| 总装 `sol_integration` | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | [#251](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/251) 起始包本次撤回已合；正在保护原正背包不受虚构空包覆盖。 |
-| 世界 `sol_world` | [R2-WLD-05](R2-STEPS-WORLD.md#r2-wld-05) | 已隔离云缆原具可归还；普通 V1 核原木阶、桥和退路。 |
-| 故事 `sol_story` | [R2-QUE-04](R2-STEPS-STORY.md#r2-que-04) | 同收话人下一封提示已合；只读核手机原提示换人时拒错交。 |
-| 经济 `sol_economy` | [R2-ECO-06](R2-STEPS-ECONOMY.md#r2-eco-06) | 本线空炉回执修正已合；只读核真原物拒收与退路。 |
-| 战斗/客户端 `sol_combat` | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 普通拾取已合；核果冻国王真起招、判伤及可读预警。 |
-| 居民/家户 `sol_lineage` | [R2-NPC-01](R2-STEPS-LIFE.md#r2-npc-01) | 普通隔短墙主动接近已合；只读核原生命阶段活体同步。 |
+| 总装 `sol_integration` | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | [#251](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/251) 本次起始包撤回已合；旧库规范正包保护交居民独审；另核真正空包及全局写者的顺序。 |
+| 世界 `sol_world` | [R2-WLD-05](R2-STEPS-WORLD.md#r2-wld-05) | [#256](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/256) 云帆谢礼路标已合；正单独修 #740 使用地点说明，不改地图或召唤条件。 |
+| 故事 `sol_story` | [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) | 独审云帆路标已过；待审祭台说明和居民脚格。主线手机提示防错交仍在排队。 |
+| 经济 `sol_economy` | [R2-ECO-05](R2-STEPS-ECONOMY.md#r2-eco-05) | [#254](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/254) 搜索 N 键误合成已修；只读核首斧镐采集，换线预测脚格待客户端文件释放。 |
+| 战斗/客户端 `sol_combat` | [R2-CMB-01](R2-STEPS-COMBAT.md#r2-cmb-01) | 普通战斗回执二稿未过独审；修旧候补盖住真对话，仍未合。 |
+| 居民/家户 `sol_lineage` | [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04) | 核旧库正包候选；居民脚格补丁按实装原居民范围收窄，等待故事代理独审。 |
 
 ## 已勾｜范围内完成
 
