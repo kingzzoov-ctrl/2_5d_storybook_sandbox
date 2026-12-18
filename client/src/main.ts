@@ -214,6 +214,7 @@ function main(): void {
      不给就完全是单机模式,与接线前行为一致(截图自检依赖这一点)。 */
   let session: SessionHandle | null = null;
   let onAlchemyLinkLost: (() => void) | undefined;
+  let onNpcDialogueLinkLost: (() => void) | undefined;
   let merchantShelf: MerchantShelfPanel | undefined;
   let merchantOwner: MerchantShelfOwner | null = null;
   let paintMerchantShelf: (() => void) | undefined;
@@ -560,6 +561,8 @@ function main(): void {
           // The accepted welcome and every departure from live retire previous ownership.
           merchantOwner = null;
           paintMerchantShelf?.();
+          // 收起的是上次对话的回执卡，不清个人差事进度。
+          if (s === 'closed' || s === 'connecting' || s === 'failed') onNpcDialogueLinkLost?.();
           /* ★ WS-FND-294(改正 WS-FND-284 的旧说法):断线 / 重连中 / 失败**不再**在这里清空居民差事进度。
              284 当时的理由是「重连(也可能换了人 / 服务端重启)后旧进度不能留着说话,帧到之前回到『有差事就亮叹号』更诚实」;
              实测它的代价是:同一个玩家断线重连的窗口里(断线 → 退避 → 拨号 → welcome → 握手的 `npcQuests` 帧,真浏览器读数约 2 秒),
@@ -1068,6 +1071,7 @@ function main(): void {
     keyTarget: window,
   });
   npcPanel.mount(root);
+  onNpcDialogueLinkLost = () => npcPanel.close();
   if (coarsePointer) mainlineLine.setLocalObjective(() => firstPickNow()?.hud ?? null);
 
   // The first ordinary shelf is at V1 Town's three native market stalls. Their
@@ -2127,6 +2131,7 @@ function main(): void {
     window.removeEventListener('pointerup', recordTapPoint, true);
     stickUI.dispose();
     /* ★ WS-FND-166:触屏按钮条与手势抑制器也必须卸干净(否则第二次 `main()` 会叠加) */
+    onNpcDialogueLinkLost = undefined;
     npcPanel.dispose();
     touchBar.dispose();
     touchActions.dispose();
