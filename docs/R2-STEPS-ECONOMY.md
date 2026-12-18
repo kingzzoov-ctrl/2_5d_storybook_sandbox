@@ -134,6 +134,8 @@
 
 ## R2-ECO-07
 
+> **普通炼金子项：经济代理，已静审**｜已知配方确实产物入包后，制作次数未能核对只提示未知，仍报原成品，既不重试计次也不改扣发或领取。
+
 **分开接炼金、确定性制作和动态工单** · [认领与原范围](R2-TASK-BOARD.md#r2-eco-07) · [总索引](R2-EXECUTION.md)
 
 **先读**　[use_alchemy_furnace.ts](../server/src/net/actions/use_alchemy_furnace.ts) · [r2_generated_recipe_policy.ts](../server/src/alchemy/r2_generated_recipe_policy.ts) · [forge_jobs.ts](../server/src/alchemy/forge_jobs.ts) · [r2_orchard_local_grain.ts](../server/src/sim/r2_orchard_local_grain.ts) · [WS-06-alchemy.md](WS-06-alchemy.md)

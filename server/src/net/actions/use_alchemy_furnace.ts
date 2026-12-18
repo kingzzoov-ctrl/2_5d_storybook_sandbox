@@ -774,10 +774,18 @@ function submitForge(ctx: ActionContext, host: WorldSaveHost, port: AlchemyForge
       releaseFurnaceOrder(ctx.state, claim.key);
       return { ok: false, kind: 'INVALID', reason: `产物没能入包(${paid.reason})⇒ 材料未扣` };
     }
-    const craftCount = port.recordKnownCraft(ids);
+    // The player's inventory is already settled. The counter update and its
+    // readback can fail independently; don't retry it or release this order.
+    let craftCount: number | null = null;
+    try {
+      const counted = port.recordKnownCraft(ids);
+      if (Number.isSafeInteger(counted) && counted > 0) craftCount = counted;
+    } catch {
+      // The write may have succeeded before readback failed. Report no count.
+    }
     const effect: EffectRecord = {
       phase: 'done', route: 'known', itemId: known.itemId, itemName: known.itemName,
-      count: 1, craftCount, note: null,
+      count: 1, craftCount, note: craftCount === null ? '成品已入包，配方制作次数暂未确认。' : null,
     };
     return { ok: true, kind: 'OK', effect };
   }
