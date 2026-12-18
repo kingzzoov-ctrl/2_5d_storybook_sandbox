@@ -395,6 +395,12 @@ async function main(): Promise<void> {
     try { web?.kill(); } catch { /* 已退出 */ }
     void shutdownServer(assembled.runtime, () => srv.close(), undefined, assembled.npcFlush).then((r) => {
       if (!r.transportClosed) log(`⚠️ 传输层没有按时收完(终存照做):${r.transportError ?? '未知'}`);
+      const alchemy = r.alchemyDrain;
+      if (alchemy?.status === 'drained') log('后台炼金已收尾，无在途作业。');
+      else if (alchemy !== null) {
+        const why = alchemy.status === 'timed-out' ? '等待超时' : '等待中断';
+        log(`⚠️ 后台炼金${why}，仍有 ${alchemy.outstanding} 个作业在途，结果未确认。`);
+      }
       if (r.npcFlushError !== null) log(`⚠️ 居民终存失败(世界终存照做):${r.npcFlushError}`);
       if (r.closeError !== null) log(`⚠️ 关闭时存档失败:${r.closeError}`);
       if (r.dbError !== null) log(`⚠️ 关库失败:${r.dbError}`);
