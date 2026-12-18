@@ -6,6 +6,12 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
+## 当前合入｜2026-12-18（UTC+8）
+
+- 普通路径：[#154](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/154) 修退避结束后的旧状态；[#155](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/155) 普攻命中只认本人真扣血；[#158](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/158) 普通丢弃在扣包前核实请求和落点；[#159](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/159) 普通 Boss 固定进度只报本人真实扣盾或扣血，半血门槛不变。
+- 低地服务端：[#157](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/157) 修补本人溪湾已装原工单而章漏记的情况，不重复扣料。旧准备换批及其队伍工作仍待对账；正式房未开放。
+- 本轮只做源码静审。没有新增真机验收、运行测试或部署，触屏播种待核当前连接状态。
+
 ## 制作流水｜2026-12-17（UTC+8）
 
 | 线 | 现在的位置 | 下一步 |
