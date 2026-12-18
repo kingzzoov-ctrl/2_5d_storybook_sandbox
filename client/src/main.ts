@@ -834,6 +834,11 @@ function main(): void {
     onSelectItem: (id) => { tapPlaceMode = nextPlaceMode(tapPlaceMode, lastItemId, id); lastItemId = id; },
     /* 采集、拾取、拆除是三个独立触屏操作；不根据目标类型自动改发拆除。 */
     ...(coarsePointer ? {
+      readTouchHotbar: () => {
+        // 同一已欢迎的本人/房间与本次整包；等新包的间隙不能选上一连接的物品。
+        const owner = offerPromptOwner();
+        return owner === null ? null : { owner, bag };
+      },
       onDismantle: () => {
         if (handle.textInputActive()) return;
         const spec = ACTION_KEYS.e!;
