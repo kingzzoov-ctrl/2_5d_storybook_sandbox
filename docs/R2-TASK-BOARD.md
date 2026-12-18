@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **本轮流转（2026-12-18 10:35，北京时间）**：[总装 INT-02](R2-STEPS-HOST.md#r2-int-02)、[战斗 CMB-01](R2-STEPS-COMBAT.md#r2-cmb-01)和[居民 NPC-02](R2-STEPS-LIFE.md#r2-npc-02)有当前子项；[世界 WLD-05](R2-STEPS-WORLD.md#r2-wld-05)和[经济 ECO-04](R2-STEPS-ECONOMY.md#r2-eco-04)已定位阻塞；[战斗 CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04)方案交审。旧子项及复审状态可从对应执行卡查看，验收勾选不变。
+> **本轮流转（2026-12-18 11:30，北京时间）**：[主线 QUE-02](R2-STEPS-STORY.md#r2-que-02)接缝已合、正式前置在办；[总装 INT-02](R2-STEPS-HOST.md#r2-int-02)的隔离存档子项在独审；[居民 NPC-01](R2-STEPS-LIFE.md#r2-npc-01)复核原生名册停写与加载。普通拾取与居民退避的小修已合，区房、验收和勾选仍按各卡。
 
 
 本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，美术已启用，整体制作接入后再测试，未开放部署。源码复审不是实机验收。
