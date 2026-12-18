@@ -46,6 +46,8 @@ awk -v id="$task" 'FNR==1{show=0} /^## /{show=($2==id)} show' docs/R2-STEPS-*.md
 
 ## 逐项索引
 
+增删任务或变更勾选后，在仓库根目录运行 `node scripts/check-r2-task-links.mjs`。[静态检查脚本](../scripts/check-r2-task-links.mjs)对照认领行、锚点、逐项索引、执行卡或复核卡及回链，检查步骤和交件栏。报错时按任务号修正遗漏，再复核实际源码路径、负责人和证据。脚本不读取游戏状态，也不代签。
+
 [总装与发布](R2-STEPS-HOST.md) · [地形交通](R2-STEPS-WORLD.md) · [固定剧情](R2-STEPS-STORY.md) · [经济工坊](R2-STEPS-ECONOMY.md) · [战斗与触控](R2-STEPS-COMBAT.md) · [居民和人物方向](R2-STEPS-LIFE.md) · [美术制作与接入](R2-STEPS-ART.md)
 
 | 任务 | 这一项解决什么 | 交付或复核时带回什么 |
@@ -88,6 +90,7 @@ awk -v id="$task" 'FNR==1{show=0} /^## /{show=($2==id)} show' docs/R2-STEPS-*.md
 | [R2-UX-00](R2-STEPS-COMBAT.md#r2-ux-00) | 复核手机采集、拆除、拾取的分流 | 保留三按钮与键盘的动作映射、拒绝路径，后续指路改动对照该表。 |
 | [R2-UX-01](R2-STEPS-COMBAT.md#r2-ux-01) | 复核首镐导航复用和失效范围 | 保留必须重算与允许复用的输入矩阵。连接隔离另见 [R2-UX-02](R2-STEPS-COMBAT.md#r2-ux-02)。 |
 | [R2-UX-02](R2-STEPS-COMBAT.md#r2-ux-02) | 复核首镐只读取当前连接收到的地形 | 保留双连接时序、实读块来源及未覆盖的其他消息范围，避免外推成全局重连修复。 |
+| [R2-UX-04](R2-STEPS-COMBAT.md#r2-ux-04) | 在普通触屏界面选种后原地播种 | 交当前连接、本人格子与服务器回执的核对表，另列真机待验项。 |
 | [R2-NPC-00](R2-STEPS-LIFE.md#r2-npc-00) | 复核初始 ID 预留与实际到岗判据 | 保留预留与到岗的两条调用链，加载器接入交 [R2-NPC-01](R2-STEPS-LIFE.md#r2-npc-01)，河原实岗交 [R2-NPC-02](R2-STEPS-LIFE.md#r2-npc-02)。 |
 | [R2-NPC-01](R2-STEPS-LIFE.md#r2-npc-01) | 让原生加载器只接管已封存的名册 | 交从 defs 到原生加载的调用者、写权交接图、冲突与旧房迁移清单。 |
 | [R2-NPC-02](R2-STEPS-LIFE.md#r2-npc-02) | 核实河原居民本人走到工作岗位 | 交逐岗行走路径、到离岗转变与可办业务给 [R2-ECO-04](R2-STEPS-ECONOMY.md#r2-eco-04) 和 [R2-QUE-04](R2-STEPS-STORY.md#r2-que-04)。 |

@@ -61,9 +61,9 @@
 ## 3｜固定主线与区域任务
 
 - [ ] **R2-QUE-01｜P0｜阻塞｜故事＋经济：工坊原生制作恢复。** #502 本人一木出两板、本人 action receipt 与章进度真原生提交；不凭当前库存猜旧 pending，不自动再发。前置 INT-02、ECO-03。 <a name="r2-que-01"></a>[执行卡](R2-STEPS-STORY.md#r2-que-01)
-- [ ] **R2-QUE-02｜P0｜待审｜故事＋总装：D2 签后撤权。** 区分明确撤权和查询失败；只对同原件未消费、无本人/团队工作证据的情况新增补偿；真站 U 取回同件，亲自退 P 后才换线，不删历史、不发下一批。 <a name="r2-que-02"></a>[执行卡](R2-STEPS-STORY.md#r2-que-02)
+- [ ] **R2-QUE-02｜P0｜阻塞｜故事＋总装：D2 签后撤权。** 区分明确撤权和查询失败；只对同原件未消费、无本人/团队工作证据的情况新增补偿；真站 U 取回同件，亲自退 P 后才换线，不删历史、不发下一批。 <a name="r2-que-02"></a>[执行卡](R2-STEPS-STORY.md#r2-que-02)
 
-> R2-QUE-02｜Codex（本次云端接手）｜待审｜e12d33f｜[待审 #134](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/134)｜仅正式邮务、C1 补偿事件、水务未提交判定和低地宿主的 D2 接口，不改过界和 D3 快帧｜待独立复审｜[候选 7e8e3ac 的状态表](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/7e8e3accc67bc5bea1d4cd015e6fc3fa748ce9f4/docs/R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#L22-L37)｜缺正式撤权及团队出箱提供方，未测｜先审 U 取回与开闸互斥、原 P 归还｜2026-12-18 10:23 UTC+8
+> R2-QUE-02｜Codex｜正式接入阻塞｜e12d33f｜[已合 #134](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/134) · 803d2d7｜D2 签后撤权、原件补偿与回收｜主线代理已复核文档，未代签代码｜[旧读者与待入账约定 #150](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/150) · e478383 · [状态表](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)｜缺版本隔离、真实撤权与本人及团队待入账来源，未测｜先阻止旧读者写回，再核 U 取回与开闸互斥及 P 归还｜2026-12-18 13:51 UTC+8
 
 - [ ] **R2-QUE-03｜P1｜进行中｜故事：本人真实溪湾章末。** 现场看过下游水且有本人的实际贡献才结，旁观者不写；协作必须本人显式参与。纸稿、公水状态、另一人的完成不替代个人见证；给 WLD-01 确切同档证据。 <a name="r2-que-03"></a>[执行卡](R2-STEPS-STORY.md#r2-que-03)
 - [ ] **R2-QUE-04｜P1｜阻塞｜故事＋经济：河原本人固定首磨。** 本人真首渡、看两台实磨、原 J 留种同一固定批、K 真交托；旧批、随机单、他人货或只有背包不算。前置 WLD-01、ECO-03/04、NPC-02。 <a name="r2-que-04"></a>[执行卡](R2-STEPS-STORY.md#r2-que-04)
