@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="192" viewBox="0 0 256 192">
+  <title>晨曦群岛 · 手账图章</title>
+  <g stroke="#121a2b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="#ffedc4">
+    <g id="quest-available" transform="translate(0 0)">
+      <path d="M22 9Q32 5 42 9L38 35L26 36Z" fill="none" stroke="#ffcb69" stroke-width="5"/>
+      <circle cx="32" cy="49" r="6" fill="none" stroke="#ffcb69" stroke-width="5"/>
+    </g>
+    <g id="quest-active" transform="translate(64 0)">
+      <path d="M10 55L13 10L20 8L20 54Z"/>
+      <path d="M18 13Q26 4 39 12L55 15L45 28L55 39L38 36Q25 30 18 39Z" fill="#77e1cc"/>
+      <path d="M23 16Q29 11 38 15L45 17L41 21L30 17L23 21Z" stroke="none"/>
+      <path d="M32 19L38 25L31 30L26 24Z" fill="#121a2b" stroke="none"/>
+      <path d="M8 56H30" stroke="#ffedc4" stroke-width="4"/>
+    </g>
+    <g id="quest-ready" transform="translate(128 0)">
+      <path d="M19 29L10 54L23 50L30 57L35 34L42 55L48 49L56 51L45 25Z" fill="#ffcb69"/>
+      <path d="M33 6L41 9L50 11L52 19L54 28L48 36L41 42L32 43L24 42L15 35L11 26L12 16L21 10Z" fill="#ff9079"/>
+      <path d="M24 32Q21 17 42 15Q43 35 24 32Z" fill="#121a2b" stroke="none"/>
+      <path d="M19 19L23 15L32 12" stroke="#ffedc4" fill="none"/>
+    </g>
+    <g id="harvest" transform="translate(192 0)">
+      <path d="M9 12L39 9L41 17L49 16L55 46L12 55L10 41L15 35L10 29Z"/>
+      <path d="M18 21L37 17L45 24L45 34L34 29L25 31Z" fill="#77e1cc"/>
+      <path d="M33 25L23 45" stroke-width="6" fill="none"/>
+    </g>
+    <g id="workbench" transform="translate(0 64)">
+      <path d="M14 38L13 55H21L24 41L42 40L45 55H53L51 36Z" fill="#edac5b"/>
+      <path d="M7 30L56 29L57 40L7 42Z"/>
+      <path d="M22 10L40 10L46 16L40 23L22 23L16 17Z" fill="#77e1cc"/>
+      <path d="M24 23L31 23L28 31H21Z" fill="#edac5b"/>
+      <path d="M13 36H16M48 35H51"/>
+    </g>
+    <g id="build" transform="translate(64 64)">
+      <path d="M8 25L32 7L56 24L32 42Z"/>
+      <path d="M8 25L32 39L56 24L55 41L32 56L9 42Z" fill="#edac5b"/>
+      <path d="M32 39V55M20 18L44 32M21 33L44 16" fill="none"/>
+    </g>
+    <g id="danger" transform="translate(128 64)">
+      <path d="M28 10Q32 5 36 10L57 48Q60 54 53 54H11Q4 54 7 48Z" fill="#ff9079"/>
+      <path d="M13 47L32 14L51 47Z" fill="#ffcb69" stroke="none"/>
+      <path d="M29 24H35L34 37H30Z" fill="#121a2b"/>
+      <circle cx="32" cy="44" r="3" fill="#121a2b" stroke="none"/>
+    </g>
+    <g id="target" transform="translate(192 64)">
+      <path d="M21 14H10V50H21M43 14H54V50H43" fill="none" stroke="#77e1cc" stroke-width="6"/>
+      <path d="M32 20L43 32L32 44L21 32Z" stroke="none"/>
+    </g>
+    <g id="connection" transform="translate(0 128)">
+      <path d="M7 25Q20 11 39 16M15 34Q23 25 31 27M46 33L50 37M26 45Q32 38 39 45" fill="none" stroke="#77e1cc" stroke-width="6"/>
+      <circle cx="32" cy="53" r="4" stroke="none"/>
+      <path d="M50 10L13 53" fill="none" stroke-width="12"/>
+      <path d="M50 10L13 53" fill="none" stroke="#ff9079" stroke-width="6"/>
+    </g>
+    <g id="error" transform="translate(64 128)">
+      <path d="M21 8H43L56 21V43L43 56H21L8 43V21Z" fill="#ff9079"/>
+      <path d="M23 22L41 42M41 22L23 42" fill="none" stroke-width="7"/>
+    </g>
+    <g id="success" transform="translate(128 128)">
+      <path d="M32 6L40 11L50 12L53 22L58 32L52 42L49 51L40 52L32 58L23 53L13 51L11 41L6 32L11 22L13 13L23 11Z" fill="#77e1cc"/>
+      <path d="M19 32L28 41L45 23" fill="none" stroke-width="7"/>
+    </g>
+    <g id="pending" transform="translate(192 128)">
+      <path d="M15 12H49L47 23L38 32L47 41L49 53H15L17 41L26 32L17 23Z"/>
+      <path d="M21 20H43L32 31ZM21 49L32 39L43 49Z" fill="#121a2b" stroke="none"/>
+      <path d="M32 31V35" fill="none"/>
+      <path d="M11 9H53M11 55H53" stroke="#ffcb69" stroke-width="6"/>
+    </g>
+  </g>
+</svg>

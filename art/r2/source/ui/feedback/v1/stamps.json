@@ -1,0 +1,113 @@
+{
+  "schema": "r2.hud.stamps.candidate@1",
+  "engine": "Inkscape 1.4 (e7c3feb100, 2024-10-09)",
+  "source": "stamps.svg",
+  "sourceSha256": "126751f99fc0945c840e738beb416a87e77a0d30f9adce02e3dce7da3d3f8fe0",
+  "page": "stamps.png",
+  "sha256": "32866da9c515aa97c37ff4a2cff44c36e06ec5662665588db065a2066b364439",
+  "size": [
+    256,
+    192
+  ],
+  "origin": "top-left-pixels",
+  "background": "#121a2b",
+  "use": "Original icons only. Keep text and actual control semantics. No game authority.",
+  "frames": [
+    {
+      "key": "quest-available",
+      "label": "可接",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 64
+    },
+    {
+      "key": "quest-active",
+      "label": "进行中",
+      "x": 64,
+      "y": 0,
+      "w": 64,
+      "h": 64
+    },
+    {
+      "key": "quest-ready",
+      "label": "可交",
+      "x": 128,
+      "y": 0,
+      "w": 64,
+      "h": 64
+    },
+    {
+      "key": "harvest",
+      "label": "采集",
+      "x": 192,
+      "y": 0,
+      "w": 64,
+      "h": 64
+    },
+    {
+      "key": "workbench",
+      "label": "工位",
+      "x": 0,
+      "y": 64,
+      "w": 64,
+      "h": 64
+    },
+    {
+      "key": "build",
+      "label": "建造",
+      "x": 64,
+      "y": 64,
+      "w": 64,
+      "h": 64
+    },
+    {
+      "key": "danger",
+      "label": "危险",
+      "x": 128,
+      "y": 64,
+      "w": 64,
+      "h": 64
+    },
+    {
+      "key": "target",
+      "label": "目标",
+      "x": 192,
+      "y": 64,
+      "w": 64,
+      "h": 64
+    },
+    {
+      "key": "connection",
+      "label": "连接中断",
+      "x": 0,
+      "y": 128,
+      "w": 64,
+      "h": 64
+    },
+    {
+      "key": "error",
+      "label": "错误",
+      "x": 64,
+      "y": 128,
+      "w": 64,
+      "h": 64
+    },
+    {
+      "key": "success",
+      "label": "成功",
+      "x": 128,
+      "y": 128,
+      "w": 64,
+      "h": 64
+    },
+    {
+      "key": "pending",
+      "label": "处理中",
+      "x": 192,
+      "y": 128,
+      "w": 64,
+      "h": 64
+    }
+  ]
+}
