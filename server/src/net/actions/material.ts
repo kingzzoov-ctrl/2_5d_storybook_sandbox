@@ -212,10 +212,13 @@ export const dropItem: ActionHandler = (ctx: ActionContext) => {
   const gate = ctx.authorize(ctx.actorId, ctx.action);
   if (!gate.allowed) return { ok: false, kind: 'PERMISSION', reason: gate.reason };
   const itemId = numField(ctx.payload.itemId);
-  const count = numField(ctx.payload.count) ?? 1;
-  if (itemId === null) return { ok: false, kind: 'INVALID', reason: '需要 itemId(数字)' };
-  if (!Number.isInteger(count) || count <= 0) {
-    return { ok: false, kind: 'INVALID', reason: `count 必须是正整数(实测 ${ctx.payload.count})` };
+  const count = ctx.payload.count === undefined ? 1 : numField(ctx.payload.count);
+  // 背包按件与地面物品必须认同一精确 ID；不限制内容表，炼金奇物也能丢。
+  if (itemId === null || !Number.isSafeInteger(itemId) || itemId <= 0) {
+    return { ok: false, kind: 'INVALID', reason: 'itemId 必须是有效的正整数物品编号' };
+  }
+  if (count === null || !Number.isSafeInteger(count) || count <= 0) {
+    return { ok: false, kind: 'INVALID', reason: 'count 必须是有效的正整数件数' };
   }
   const mat = ctx.materialsOf();
   if (mat === null) {
@@ -223,7 +226,9 @@ export const dropItem: ActionHandler = (ctx: ActionContext) => {
   }
   /* ⚠️ 落点取**权威位置**,不取客户端报的坐标:否则玩家可以把东西丢到地图另一头。 */
   const at = ctx.hostPositionOf(ctx.actorId);
-  if (at === null) return { ok: false, kind: 'INVALID', reason: '拿不到该玩家的权威位置(不在世界里)' };
+  if (at === null || !Number.isFinite(at.x) || !Number.isFinite(at.y)) {
+    return { ok: false, kind: 'INVALID', reason: '拿不到该玩家有效的权威位置' };
+  }
   /* ★ 按件权威读口(审计 P1 的另一半):丢的是**哪一件**由服务端账本回答。
      修前只做总量守恒 ⇒ 「丢一件任意 id」再捡起来 = 背包任意换 id。
      拒绝时**世界与背包都没动**。 */
