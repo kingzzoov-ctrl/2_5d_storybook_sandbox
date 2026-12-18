@@ -83,6 +83,7 @@ export interface ReceiptFacts {
     /** 动作**后**的状态(`questNow`),没有就退动作前的(`questStatus`);都不认识 ⇒ `'unknown'`。 */
     readonly status: QuestStatusWord | 'unknown';
     readonly reward: NpcPanelReward | null;
+    readonly turnInNote?: string;
   };
 }
 
@@ -112,6 +113,15 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
   const needCount = finiteNum(e.needCount);
   const rewardItem = finiteNum(e.rewardItemId);
   const rewardCount = finiteNum(e.rewardCount);
+  const previous = statusWord(e.questStatus);
+  const current = statusWord(e.questNow);
+  const note = typeof e.note === 'string' ? e.note.trim() : '';
+  // 回执可带本次交差说明。只显示步骤没变、也没有本次接取或发奖证据的说明；
+  // report 可直接交付，没交成时仍是 available。不能从说明本身判定差事状态。
+  const showTurnInNote = note !== '' && current === previous
+    && (current === 'accepted' || (current === 'available' && e.questKind === 'report'))
+    && e.accepted === undefined && e.turnedIn === undefined
+    && e.rewardItemId === undefined && e.rewardCount === undefined;
   return {
     npcId,
     npcName,
@@ -120,10 +130,11 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
       title: typeof e.questTitle === 'string' ? e.questTitle : '',
       needItemId: needItem,
       needCount: needCount === null ? 0 : needCount,
-      status: statusWord(e.questNow) ?? statusWord(e.questStatus) ?? 'unknown',
+      status: current ?? previous ?? 'unknown',
       reward: rewardItem !== null && rewardCount !== null && rewardCount > 0
         ? { itemId: rewardItem, count: rewardCount }
         : null,
+      ...(showTurnInNote ? { turnInNote: note } : {}),
     },
   };
 }
@@ -314,12 +325,14 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
     if (els === null || last === null) return;
     const view = panelViewOf(last, { rewards, itemName: ports.itemName, have: ports.have, touch: ports.touch });
     const foot = markerFootnote(ports.npcs(), ports.offerOf, last.npcId);
-    const sig = [view.title, ...view.rows, view.hint, foot].join('\u0001');
+    const note = last.quest?.turnInNote;
+    const rows = note === undefined ? view.rows : [`上次交谈提示：${note}`, ...view.rows];
+    const sig = [view.title, ...rows, view.hint, foot].join('\u0001');
     if (sig === drawnSig) return;
     drawnSig = sig;
     els.title.textContent = view.title;
     els.rows.textContent = '';
-    for (const r of view.rows) els.rows.appendChild(el(S_ROW, r));
+    for (const r of rows) els.rows.appendChild(el(S_ROW, r));
     els.foot.textContent = foot;
     els.foot.style.display = foot === '' ? 'none' : 'block';
     els.hint.textContent = view.hint;
