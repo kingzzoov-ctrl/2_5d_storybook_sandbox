@@ -122,6 +122,8 @@
 
 ## R2-ART-01
 
+[本轮方向记录和交接](R2-ART-01-DIRECTION.md) · 成人与儿童各一张。下排脚线和前景遮挡待统一。
+
 **比较同一手机镜头下的 Q 版成人、儿童和地标** · [认领与原范围](R2-TASK-BOARD.md#r2-art-01) · [总索引](R2-EXECUTION.md)
 
 **先读**　[DESIGN-ART-AND-MOBILE.md](DESIGN-ART-AND-MOBILE.md) · [r2_appearance_projection.ts](../server/src/npc/r2_appearance_projection.ts) · [r2_actor_atlas.ts](../client/src/three/r2_actor_atlas.ts) · [r2_actor_sprite_stage.ts](../client/src/three/r2_actor_sprite_stage.ts)
