@@ -1338,8 +1338,12 @@ export interface WorldSaveHost {
        不给 ⇒ 与接线前逐位相同(只实现三参的旧世界源 / 夹具仍满足本声明)。 */
     placeBlock(x: number, y: number, objId: number, actorId?: string): { ok: true } | { ok: false; reason: string };
     breakBlock(
-      x: number, y: number, actorId?: string,
-    ): { ok: true; objId: number; gatherMul?: number } | { ok: false; reason: string };
+      x: number, y: number, actorId?: string, mainlineTiming?: 'after-inventory',
+    ): {
+      ok: true; objId: number; gatherMul?: number;
+      /** 仅在本次正式动作确认本人入包后调用；不作为动作回执下行。 */
+      recordGatherAfterInventory?(count: number): void;
+    } | { ok: false; reason: string };
     groundItemsNear(
       x: number, y: number, radius: number,
     ): { itemId: number; count: number; x: number; y: number; dist: number }[];
