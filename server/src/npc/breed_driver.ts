@@ -38,7 +38,7 @@ import type { BedPortHooks } from './bed_port.ts';
 import type { NpcDef } from './defs.ts';
 import { LIVING_HEIR_POOL_TARGET } from './livingworld_limits.ts';
 import type { LivingWorldStore } from './livingworld_types.ts';
-import { advanceStages, readBreedState, retireDue, tryBreed } from './npc_breed.ts';
+import { advanceStages, isBoundOrdinaryFileNpcRoom, readBreedState, retireDue, tryBreed } from './npc_breed.ts';
 import { heirPoolSize, lifeBeat } from './npc_life.ts';
 import type { NpcAgentView } from './npc_sim.ts';
 
@@ -274,12 +274,13 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
   }
 
   /** 至多一次出生:按(民居 id、npcId)字典序逐对试,被闸挡下的试探无副作用;人口满直接收手;候补孩子池已满则不试。 */
-  function tryOneBirth(nowMs: number, groups: readonly Housing[], hooks: BedPortHooks): void {
+  function tryOneBirth(nowMs: number, groups: readonly Housing[], hooks: BedPortHooks, newIncumbentSeat?: string): void {
     if (heirPoolSize(store, roomId) >= LIVING_HEIR_POOL_TARGET) return;
     const occupied = occupiedBeds(store, roomId);
     const checked = new Map<string, boolean>();
     for (const g of groups) {
-      if (g.ids.length < 2) continue;
+      const ids = newIncumbentSeat === undefined ? g.ids : g.ids.filter((id) => id !== newIncumbentSeat);
+      if (ids.length < 2) continue;
       const spots = newbornBedBlocked === undefined ? g.house.spots : g.house.spots.filter(({ x, y }) => {
         const key = `${x},${y}`;
         let blocked = checked.get(key);
@@ -291,9 +292,9 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
         return !blocked;
       });
       const port = createBedPort(roomId, spots, occupied, hooks);
-      for (let i = 0; i < g.ids.length; i += 1) {
-        for (let j = i + 1; j < g.ids.length; j += 1) {
-          const res = tryBreed(store, port, { roomId, aId: g.ids[i]!, bId: g.ids[j]!, nowMs, rng });
+      for (let i = 0; i < ids.length; i += 1) {
+        for (let j = i + 1; j < ids.length; j += 1) {
+          const res = tryBreed(store, port, { roomId, aId: ids[i]!, bId: ids[j]!, nowMs, rng });
           if (res.ok) { st.births += 1; return; }
           if (res.reason === 'POPULATION_FULL') return;
         }
@@ -318,7 +319,8 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
     };
 
     st.grown += advanceStages(store, roomId, nowMs).length;
-    if (lifeBeat(store, roomId, nowMs).succession !== null) st.successions += 1;
+    const { succession } = lifeBeat(store, roomId, nowMs);
+    if (succession !== null) st.successions += 1;
     st.retired += retireDue(store, createBedPort(roomId, [], new Set(), hooks), roomId, nowMs, rng).retired.length;
 
     const groups = housingGroups(bedHouses(options), residents());
@@ -327,7 +329,9 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
         for (const a of g.ids) for (const b of g.ids) if (a !== b) bumpAffinity(store, a, b);
       }
     });
-    tryOneBirth(nowMs, groups, hooks);
+    /* 真文件档的新任不能使用交接前读到的健康和避险状态。只跳过这次新生配对，下个慢拍照常取数。 */
+    const newIncumbentSeat = succession !== null && isBoundOrdinaryFileNpcRoom(store, roomId) ? succession.seatId : undefined;
+    tryOneBirth(nowMs, groups, hooks, newIncumbentSeat);
     syncRoster();
   }
 
