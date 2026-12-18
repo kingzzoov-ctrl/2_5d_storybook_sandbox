@@ -2393,12 +2393,19 @@ export function savePlayerLedgers(
          (读与写在同一个事务里);无标记 ⇒ 原样整行覆盖,落盘字节与改前逐字节相同。 */
       /* ★ L7:见证账同理(各管各的标记 `mergeStoredWitness`),取并集;无标记 ⇒ 原样返回同一对象,字节不变。 */
       const ser = serializePlayerLedger(mergeStoredWitnessInto(mergeStoredQuestsInto(ledger, stored), stored));
-      rows += db.update('users', { id: userId }, {
+      const changed = db.update('users', { id: userId }, {
         inventory_json: ser.json,
         updated_at: nowMs,
       });
-      saved += 1;
       dropped += ser.dropped;
+      /* 读到用户行不等于这次写进了它；主键更新只有 0 或 1 行才有明确结果。 */
+      if (changed === 0) {
+        skipped += 1;
+        continue;
+      }
+      if (changed !== 1) throw new Error('玩家背包账更新的影响行数不符合主键约束');
+      rows += changed;
+      saved += 1;
     }
     return { saved, skipped, rows, dropped };
   });
