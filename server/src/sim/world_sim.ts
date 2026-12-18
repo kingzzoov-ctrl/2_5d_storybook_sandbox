@@ -615,14 +615,17 @@ export interface MaterialApi {
    * 拆一个块,返回被拆下来的 obj id(调用方拿它当掉落)。
    *
    * `actorId` **可选**:给了才多一个 `gatherMul`(采集乘子的归属口,见实现处)。
-   * 现有的所有调用点(旧世界源假件、`actions/material.ts` 的旧写法)不传它 ⇒
-   * 形状与行为都不变。
+   * 正式玩家动作传 `after-inventory`，拆格不发主线；成功返回的一次性确认只在本人实际入包后用。
    */
   breakBlock(
     x: number,
     y: number,
     actorId?: string,
-  ): { ok: true; objId: number; gatherMul?: number } | { ok: false; reason: string };
+    mainlineTiming?: 'after-inventory',
+  ): {
+    ok: true; objId: number; gatherMul?: number;
+    recordGatherAfterInventory?(count: number): void;
+  } | { ok: false; reason: string };
   /** 附近的地面掉落物(由近及远)。 */
   groundItemsNear(
     x: number, y: number, radius: number,
@@ -2349,7 +2352,8 @@ export class WorldSim {
     x: number,
     y: number,
     actorId?: string,
-  ): { ok: true; objId: number; gatherMul?: number } | { ok: false; reason: string } {
+    mainlineTiming?: 'after-inventory',
+  ): ReturnType<MaterialApi['breakBlock']> {
     if (!this.inWorld(x, y)) return { ok: false, reason: `坐标 ${x},${y} 在世界外` };
     const gx = Math.floor(x);
     const gy = Math.floor(y);
@@ -2366,15 +2370,29 @@ export class WorldSim {
     }
     /* 只有给了 actor 才把采集乘子带上(不给 ⇒ 回执与接线前**逐位相同**)。 */
     if (typeof actorId === 'string' && actorId.length > 0) {
-      /* ★ WS-FND-189:成功点 —— 那一件**真的被取走了**(失败分支都在上面 return 了)。
-         `count` 取 1:世界侧一次 `breakBlock` 只产出 1 件;「翻倍」(602 的 `gatherMul`)
-         由**动作层**按概率算(`actions/material.ts#gatherCountFor`)—— 世界这边
-         不编件数,与「回执给乘子而不是给件数」是同一条纪律。
-         ⚠️ 边界如实记:「进包了」还是「背包满 ⇒ 落回原地」由动作层决定,世界侧
-         看不到背包(`inventoryDetailOf` 的理由)⇒ 后一种情形也会发出一条 gather,
-         状态机会把「地上有一件自然材料」也算成第 1 步。 */
-      this.emitMainline(MAINLINE_BUS_KIND.gather, actorId, gatherPayload(actorId, obj, 1));
-      return { ok: true, objId: obj, gatherMul: this.gatherMulOfPlayer(actorId) };
+      /* 底层直接拆格保留 WS-FND-189 的旧事实（拆掉一件）。普通玩家动作均显式选择入包后记。 */
+      if (mainlineTiming === undefined) {
+        this.emitMainline(MAINLINE_BUS_KIND.gather, actorId, gatherPayload(actorId, obj, 1));
+      }
+      const result = { ok: true as const, objId: obj, gatherMul: this.gatherMulOfPlayer(actorId) };
+      if (mainlineTiming !== 'after-inventory'
+        || CONTENT_ITEM_BY_ID.get(obj)?.category !== ContentCategory.NATURAL) return result;
+      const body = this.physics.bodies.get(actorId);
+      if (body === undefined || !this.playerIds.has(actorId)) return result;
+      const grid = this.grid;
+      const frame = this.frameCount;
+      let consumed = false;
+      return {
+        ...result,
+        recordGatherAfterInventory: (count: number): void => {
+          if (consumed) return;
+          consumed = true;
+          // 只在本次拆格的同一世界、同帧、同一玩家身体确认；人和物件 ID 都取自原拆格。
+          if (this.grid !== grid || this.frameCount !== frame || !this.playerIds.has(actorId)
+            || this.physics.bodies.get(actorId) !== body || !Number.isSafeInteger(count) || count <= 0) return;
+          this.emitMainline(MAINLINE_BUS_KIND.gather, actorId, gatherPayload(actorId, obj, count));
+        },
+      };
     }
     return { ok: true, objId: obj };
   }
