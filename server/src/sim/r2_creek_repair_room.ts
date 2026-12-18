@@ -457,6 +457,13 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     actions:Object.freeze({fit:works.fit,install:works.install,refundUnused:works.refundUnused,openEcologySpillway,openCourierSluice}),
     canBeginCourierCommission,
     canOperateReceivedCourierSluice,
+    /** A missing live projection is not evidence of an unused consignment.
+     * Check every durable first-water winner in the caller's transaction. */
+    canReclaimBeforeFirstWater(){
+      const r=matches();
+      return db.isTransactionActive?.()===true&&!!r&&!r.minimumSupply&&
+        r.publicRevision===0&&durable()===null;
+    },
     readCourierSluiceRequest,
     /** The C1 normal-room adapter reads only these server-owned facts. */
     ownCommittedWork(actor:string,route:'repair'|'courier'|'ecology',stage:'prepare'|'work'){
