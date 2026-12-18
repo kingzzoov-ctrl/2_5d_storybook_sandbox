@@ -320,6 +320,9 @@ export interface LootOrb {
 /** 掉落光球散布半径(格)。 */
 export const LOOT_SCATTER_RADIUS = 2.5;
 
+/** 波波的公共地面战利品留在参战者脚边，给普通 2 格拾取与坐标舍入留余量。 */
+const JELLY_KING_LOOT_SCATTER_RADIUS = 1.5;
+
 /** 确定性字符串哈希(FNV-1a 32 位),保证同一 (bossId, ownerId) 掉落可复现。 */
 export function fnv1a(str: string): number {
   let h = 0x811c9dc5;
@@ -402,6 +405,7 @@ export function rollPersonalLoot(
   if (!def) return [];
   const partyBonus = opts.partyBonus ?? 0;
   const dropMul = opts.dropMul ?? 1;
+  const scatterRadius = bossId === 'boss_jelly_king' ? JELLY_KING_LOOT_SCATTER_RADIUS : LOOT_SCATTER_RADIUS;
 
   const contributors = participants.filter((p) => p.contributed);
   if (contributors.length === 0) return [];
@@ -419,7 +423,7 @@ export function rollPersonalLoot(
       return { itemId, count: Math.max(eff.qty[i], Math.round((base + jitter) * dropMul)) };
     });
     const angle = rng() * Math.PI * 2;
-    const radius = rng() * LOOT_SCATTER_RADIUS;
+    const radius = rng() * scatterRadius;
     orbs.push({
       orbId: `${bossId}:${p.id}`,
       ownerId: p.id,
