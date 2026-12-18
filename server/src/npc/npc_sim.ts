@@ -980,11 +980,17 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     }
     const needs = needsOf(a, total);
 
-    // 威胁:只有「镇外 + 血量低于逃跑线」的非孩子才值得多问一次世界。
-    // 已经在逃就一路逃进镇里:跑出强敌的探测范围后威胁会「消失」,这时收手的 NPC 会掉头回去干活、再撞上它
+    // 正常近景沿未完的原路线继续；不用谈话和远景的成人续步门槛。
+    // 失去目标或超时后，旧退避标签本身不是新的威胁凭据。
+    const continuingRetreat = a.behavior === 'FLEE' && a.target !== null && !a.done &&
+      nowMs - a.behaviorSinceMs <= NPC_BEHAVIOR_TIMEOUT_MS;
+    if (a.behavior === 'FLEE' && !continuingRetreat) {
+      a.target = null;
+      a.done = true;
+    }
     let threatened = false;
     if (!child && a.hp < NPC_FLEE_HP_RATIO && !inTown(a.x, a.y)) {
-      if (a.behavior === 'FLEE') {
+      if (continuingRetreat) {
         threatened = true;
       } else {
         const m = findMob(a, NPC_THREAT_RANGE, undefined, nowMs);
@@ -1061,6 +1067,8 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
         if (huntTarget !== null) setTarget(a, huntTarget);
         break;
       case 'FLEE': {
+        // 现有目标已结束；本次核到威胁后才重开路线并重计时限。
+        a.behaviorSinceMs = nowMs;
         const c = port.townCenter();
         setTarget(a, { x: c.x, y: c.y, refId: null });
         break;
@@ -1145,18 +1153,14 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     }
   }
 
-  function actFlee(a: Agent, nowMs: number, existingOnly = false): void {
-    if (inTown(a.x, a.y)) {
+  function actFlee(a: Agent, nowMs: number): void {
+    const target = a.target;
+    if (target === null || inTown(a.x, a.y)) {
       a.target = null;
       a.done = true;
       return;
     }
-    if (a.target === null) {
-      if (existingOnly) return;
-      const c = port.townCenter();
-      setTarget(a, { x: c.x, y: c.y, refId: null });
-    }
-    const r = approach(a, a.target!, NPC_RUN_STEP, NPC_ARRIVE_EPS, nowMs);
+    const r = approach(a, target, NPC_RUN_STEP, NPC_ARRIVE_EPS, nowMs);
     if (r === 'ARRIVED') {
       a.target = null;
       a.done = true;
@@ -1174,7 +1178,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
       a.target = null;
       a.done = true;
     } else if (nowMs >= a.waitUntilMs) {
-      actFlee(a, nowMs, true);
+      actFlee(a, nowMs);
     }
     return true;
   }
