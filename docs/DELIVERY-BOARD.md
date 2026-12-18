@@ -26,6 +26,8 @@
 - 普通建造与商店：[#191](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/191) 已知不能落格不先扣材料；[#192](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/192) 已知本房冻结结算不先扣金币，退款被拒不报成功；[#193](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/193) 联网触屏点放等本人位置和背包，合法稀疏空地仍可建。
 - [#190](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/190) 六张细卡更新了认领和复核。正式写权、同人跨房落地、即时撤权与主线接入仍未完成。仅静态复核，未测试、未部署。
 
+- [#195](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/195) 普通文件档新生儿按出生身份取配色，保持双亲遗传和已生数据；[#196](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/196) 按住对话键不会误发第二次交差，重新按和触屏不变。静态复核，不是家户、美术或正式上线验收。
+
 ## 制作流水｜2026-12-17（UTC+8）
 
 | 线 | 现在的位置 | 下一步 |
