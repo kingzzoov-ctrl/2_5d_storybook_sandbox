@@ -95,8 +95,8 @@ export interface ApplyResult {
   error?: string;
   /**
    * ★ D-14:本帧包头带回的 `ackedSeq`(服务端**已应用**到的客户端命令序号,
-   * `-1` = 本帧没带 ack)。**跳过 / 失败时为 `null`** —— 它来自帧本身,
-   * 不是本地推出来的数(见 `ClientStateStore.lastAckedSeq`)。
+   * `-1` = 本帧没带 ack)。跳过、失败或只作未握手预览时为 `null`。
+   * 这是获准接收的本帧包头读数，不是历来收到的最高值(见 `ClientStateStore.lastAckedSeq`)。
    */
   ackedSeq: number | null;
 }
@@ -117,12 +117,11 @@ export class ClientStateStore {
   private staleFrames_ = 0;
   private lastError_: string | undefined;
   /**
-   * ★ D-14:最近一帧包头带回的 `ackedSeq`(`-1` = 还没收到过任何 ack)。
+   * ★ D-14:本物理连接的最高 `ackedSeq`(`-1` = 还没收到过任何 ack)。
    *
    * ## 为什么它住在 store 而不是 session
-   * 它是**解码结果的一部分**(`decodePacket` 的字段),而解码只在这里发生
-   * ⇒ 放这里,`session.ts` 的运输层**不需要**知道协议头长什么样
-   *   (它只把字节交过来)。判据:`tests/WS-FND-58` 的 FND58-8 钉住这一点。
+   * 它是**解码结果的一部分**(`decodePacket` 的字段)，落账只在这里发生；
+   * `session.ts` 只依据实际连接选可发布的范围，不读写 ACK 包头。
    *
    * ## 它的消费方
    * `main.ts` 每 tick 把它喂进 `LocalPredictor.onAuthoritative({ackedSeq})`,
@@ -131,17 +130,17 @@ export class ClientStateStore {
    */
   private ackedSeq_ = -1;
   /**
-   * ★ WS-FND-334(G43):`state_` 里的玩家姿态是不是**上一条连接**留下的(新连接建立后、
-   * 第一帧权威帧合入之前为真)。
+   * ★ WS-FND-334(G43):`state_` 是否缺当前连接的本人权威姿态。
+   * 旧状态与本代尚未确认本人的预览都可以显示，但不能用于播种。
    *
    * 为什么要有它:重连时 `state_` 不能清空(`boot.ts` 的渲染循环每帧直接读它,清空会让整个世界闪空一下),
    * 可里面的本地玩家位置是旧连接最后一帧的;预测链若拿它播种并上行,服务端新刚体在出生点,
    * 就是一个几十格的跳变包(`AC:TELEPORT`)。⇒ 预测链读姿态前先看这一位。
-   * 只在 `resetForNewConnection` 置真、在 `apply` 真正合入一帧时撤销;全新 store 为假(首连前没有旧连接的东西)。
+   * 只有合入允许发布本人姿态的帧才可撤掉标记；全新 store 为假(首连前没有旧视图)。
    */
   private authorityStale_ = false;
 
-  /** 当前权威状态。**只读**:调用方不得就地改它(`applyPacket` 每帧返回新对象)。 */
+  /** 可渲染状态，是否含当前本人姿态见 `authorityStale`。只读，调用方不得就地修改。 */
   get state(): RoomState {
     return this.state_;
   }
@@ -169,14 +168,13 @@ export class ClientStateStore {
     return this.lastError_;
   }
 
-  /** ★ D-14:服务端**已应用**到的客户端命令序号(最近一帧包头带回;`-1` = 还没有)。 */
+  /** ★ D-14:本物理连接已获准接收的最高 ACK；`-1` = 尚无确认。不代表本人姿态已就绪。 */
   get lastAckedSeq(): number {
     return this.ackedSeq_;
   }
 
   /**
-   * ★ WS-FND-334(G43):`state_` 里的玩家姿态是不是上一条连接留下的(见 `authorityStale_`)。
-   * 预测链读权威姿态播种前先看它:为真 ⇒ 当作「本连接还没有权威姿态」。
+   * ★ WS-FND-334(G43):为真时不可从 `state_` 取本人权威姿态，即使此线已有 ACK。
    */
   get authorityStale(): boolean {
     return this.authorityStale_;
@@ -204,6 +202,11 @@ export class ClientStateStore {
    */
   resetForNewConnection(): void {
     this.ackedSeq_ = -1;
+    this.markPoseStale();
+  }
+
+  /** 重新等待本人的完整姿态，不动本物理连接的 ACK 或绘制状态。 */
+  markPoseStale(): void {
     this.authorityStale_ = true;
   }
 
@@ -212,8 +215,13 @@ export class ClientStateStore {
    *
    * `bytes` 为 `null` 视作空帧(WebSocket 的 `message` 事件在
    * `binaryType` 收到空负载时可能给出空 `ArrayBuffer`,见 `session.ts`)。
+   * 独立调用默认信任已选定的状态流。Session 则按实际欢迎与本人 FULL 证据区分：
+   * `connection-ack` 只发布当前线的 ACK；`prewelcome-view` 只合入可绘制状态。
    */
-  apply(bytes: Uint8Array | null): ApplyResult {
+  apply(
+    bytes: Uint8Array | null,
+    publication: 'own-pose' | 'connection-ack' | 'prewelcome-view' = 'own-pose',
+  ): ApplyResult {
     const tickBefore = this.state_.meta.tick;
 
     /* ── 坑 2:0 字节 = 「本 tick 无差量」,**不是**坏包 ──
@@ -270,19 +278,19 @@ export class ClientStateStore {
        状态不变、不报错、画面冻住而没有任何提示。 */
     this.state_ = applyPacket(this.state_, pkt);
 
-    /* ★ D-14:包头带回的 ack 也是**这一帧的事实** —— 与状态一起落账。
+    /* ★ D-14:当前已欢迎物理连接的 ACK 是包头的事实，与这个包是否含本人姿态无关。
        ★ WS-FND-113:但**只进不退**。乱序帧的 ack 天然更旧,而 `ackedSeq_` 的
        消费者(`LocalPredictor.pruneCmds`)按"最高 ack"剪队列 ⇒ 让它倒退会让
        "已经确认过的命令"重新变成待确认,`prunedTotal` 也不再单调
        (判据读的正是这个计数)。`-1`(本帧没带 ack)因此**不会**把已有值抹掉。 */
-    if (Number.isFinite(pkt.ackedSeq) && pkt.ackedSeq > this.ackedSeq_) {
+    const publishAck = publication === 'own-pose' || publication === 'connection-ack';
+    if (publishAck && Number.isFinite(pkt.ackedSeq) && pkt.ackedSeq > this.ackedSeq_) {
       this.ackedSeq_ = pkt.ackedSeq;
     }
 
-    /* ★ WS-FND-334(G43):走到这里 = 这一帧**真的合入**了(空帧 / 坏包 / 旧 DELTA 都在上面提前返回了),
-       `state_` 从此是本连接的东西 ⇒ 撤销「姿态是旧连接留下的」标记。 */
-    this.authorityStale_ = false;
+    /* ★ WS-FND-334(G43):只有真实合入且获准的本人姿态能撤掉播种门。 */
+    this.authorityStale_ = publication !== 'own-pose';
 
-    return { changed: true, tick: this.state_.meta.tick, skipped: null, ackedSeq: pkt.ackedSeq };
+    return { changed: true, tick: this.state_.meta.tick, skipped: null, ackedSeq: publishAck ? pkt.ackedSeq : null };
   }
 }
