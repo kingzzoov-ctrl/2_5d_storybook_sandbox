@@ -690,6 +690,8 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
   let pollStoppedOnSend = false;
   let pick: AlchemyPick = EMPTY_PICK;
   let line = '';
+  let lineIsCollectReceipt = false;
+  let latestOwnCollect: string | null = null;
   let bagSig = '';
   let noticeTimer: ReturnType<typeof setTimeout> | null = null;
   /** 材料行与(经 `nameOf` 对外交给)热键栏共用的名字表。 */
@@ -719,6 +721,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
 
   const say = (text: string): void => {
     line = text;
+    lineIsCollectReceipt = false;
     ports.say(text);
     if (els !== null) {
       els.notice.textContent = text;
@@ -758,6 +761,8 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     ready = false;
     receivesForOwner = false;
     line = '';
+    lineIsCollectReceipt = false;
+    latestOwnCollect = null;
     hideNotice();
   }
 
@@ -785,6 +790,31 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     receivesForOwner = true;
     ready = true;
     return !wasReady || !sameSocket || !sameSeat;
+  }
+
+  function ordinaryCollectLine(receipt: AlchemyReceiptLike): string | null {
+    // The live admitted socket proves whose mailbox replied, not which click prompted it.
+    if (els === null || owner === null || !ready || !receivesForOwner) return null;
+    const e = receipt.effect;
+    if (receipt.ok !== true || !isRecord(e) || e.route !== undefined || !Array.isArray(e.results)) return null;
+    if (e.phase === 'idle' && e.results.length === 0) {
+      return latestOwnCollect === null ? null : `当前没有新可取。\n${latestOwnCollect}`;
+    }
+    if (e.phase !== 'done' || e.results.length === 0) return null;
+
+    const seen = new Set<string>();
+    const lines: string[] = [];
+    for (const row of e.results) {
+      if (!isRecord(row) || typeof row.jobId !== 'string' || row.jobId === ''
+        || row.jobId.trim() !== row.jobId || seen.has(row.jobId)) return null;
+      const text = resultLine(row);
+      if (text === UNCONFIRMED_RESULT) return null;
+      seen.add(row.jobId);
+      lines.push(text);
+    }
+    // Job IDs belong to the room's current forge book, not to a durable request ledger.
+    latestOwnCollect = `最近一次取回：${lines.join(';')}`;
+    return latestOwnCollect;
   }
 
   function rowEl(r: AlchemyRow): HTMLElement {
@@ -836,8 +866,9 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     els.picked.textContent = !ready ? '正在同步背包…' : recovery ? '请核对本次背包' : pick.itemIds.length === 0
       ? `选 ${ALCHEMY_MIN_PICK}~${ALCHEMY_MAX_PICK} 件材料`
       : `已选 ${pick.itemIds.length} 件(点一行加一件)`;
+    const normalLine = pick.refused === null ? line : lineIsCollectReceipt ? `${pick.refused}\n${line}` : pick.refused;
     els.status.textContent = unanswered ? (stoppedWaiting ? RECOVERY_STOPPED_LINE : RECOVERY_WAIT_LINE)
-      : !ready ? '' : recovery ? `${RECOVERY_LINE} ${line}`.trim() : pick.refused ?? line;
+      : !ready ? '' : recovery ? `${RECOVERY_LINE} ${line}`.trim() : normalLine;
     els.brewBtn.textContent = ready && recovery ? '另开' : '投炉';
     els.clearBtn.textContent = paintedStopWaiting ? '停止' : '清空';
     els.clearBtn.style.opacity = unanswered && !paintedStopWaiting ? '.45' : '1';
@@ -895,7 +926,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     panel.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
     const picked = el('padding:8px 10px;font-size:14px;font-weight:700;');
     const list = el('');
-    const status = el('padding:6px 10px;font-size:13px;min-height:20px;opacity:.9;');
+    const status = el('padding:6px 10px;font-size:13px;min-height:20px;opacity:.9;white-space:pre-line;');
     const buttons = el('display:flex;gap:6px;padding:8px;');
     const brewBtn = el(S_BTN + 'flex:2;', '投炉');
     const collectBtn = el(S_BTN + 'flex:1;', '取回');
@@ -992,7 +1023,14 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       pollStoppedOnSend = false;
       /* 任何炼金回执(成功 / 被拒 / 看不懂)都算「投炉有了下文」:不清的话被拒之后「投炉」永远点不动。 */
       inflight = false;
+      const collectOwner = owner;
+      const collectLine = ordinaryCollectLine(receipt);
       brew.onResult(receipt);
+      if (collectLine !== null && owner === collectOwner && ready && receivesForOwner && !recovery) {
+        line = collectLine;
+        lineIsCollectReceipt = true;
+        if (els !== null) els.notice.textContent = collectLine;
+      }
       pick = pickAfterReceipt(pick, receipt);
       names.remember(receipt);
       render();
@@ -1009,6 +1047,9 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       recoveryCollectPending = false;
       stoppedWaiting = false;
       pollStoppedOnSend = false;
+      line = '';
+      lineIsCollectReceipt = false;
+      latestOwnCollect = null;
       brew.cancel();
       if (noticeTimer !== null) clearTimeout(noticeTimer);
       noticeTimer = null;
