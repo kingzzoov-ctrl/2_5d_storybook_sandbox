@@ -53,27 +53,38 @@ export function trailCells(chunks: Pick<ClientChunkStore, 'get'>): CellReader {
   return trailReader((key, slot) => chunks.get(key)?.tiles[slot]);
 }
 
-function isTalkStand(x: number, y: number, npc: Point): boolean {
-  return dist(x+0.5,y+0.5,npc) <= TALK_STAND_REACH;
-}
+type TalkGoal = { npc: NpcWireDef; stands: ReadonlySet<number> };
 
-/** The route's NPC goal is the set of candidate talk stands, not the NPC's
- * sub-cell animation. Only a change in that set calls for a new search. */
-function talkStandsKey(npc: Point): string {
+/** Same nearest + wire-order tie as the current talk prompt, sampled from the
+ * latest received NPC table, not a claim that the server still sees this pose. */
+function talkGoal(npc: NpcWireDef, npcs: readonly NpcWireDef[]): TalkGoal {
   const x0 = Math.floor(npc.x), y0 = Math.floor(npc.y);
-  const stands: number[] = [];
+  const stands = new Set<number>();
+  // Only a neighbor within twice the stand reach can beat the carpenter at
+  // one of these centers. Keep wire order; an equally close earlier NPC wins.
+  const contenders = npcs.filter(n => Math.abs(n.x-npc.x) <= 2*TALK_STAND_REACH &&
+    Math.abs(n.y-npc.y) <= 2*TALK_STAND_REACH);
   for (let y=Math.max(WORLD.top,y0-2);y<=Math.min(WORLD.bottom,y0+2);y++) {
     for (let x=Math.max(WORLD.left,x0-2);x<=Math.min(WORLD.right,x0+2);x++) {
-      if (isTalkStand(x,y,npc)) stands.push(index(x,y));
+      const cx=x+.5, cy=y+.5;
+      // This stand is already within the prompt's wider range, so anyone
+      // who wins against the carpenter is also within that wider range.
+      if (dist(cx,cy,npc)>TALK_STAND_REACH) continue;
+      let nearest: NpcWireDef | null=null, best=Infinity;
+      for (const n of contenders) {
+        const d=dist(cx,cy,n);
+        if (d<best) {nearest=n;best=d;}
+      }
+      if (nearest===npc) stands.add(index(x,y));
     }
   }
-  return stands.join(',');
+  return {npc,stands};
 }
 
 type Path = { dir: string; run: number; target: Point };
 /** Search near-to-far on known cardinal floor cells. No jumps or diagonal
  * corner cuts. We route to the adjacent stand, not to the centre of a solid tree. */
-function firstLeg(from: Point, cellAt: CellReader, npc: Point | null, ore: boolean): Path | null {
+function firstLeg(from: Point, cellAt: CellReader, talk: TalkGoal | null, ore: boolean): Path | null {
   const x0 = Math.floor(from.x), y0 = Math.floor(from.y);
   if (!inside(from) || !cellAt(x0,y0)) return null;
   const seen = new Int32Array(W*H).fill(-1), queue = new Int32Array(W*H);
@@ -91,8 +102,8 @@ function firstLeg(from: Point, cellAt: CellReader, npc: Point | null, ore: boole
     const here=cell(x,y);
     if (!here) continue;
     let target: Point | null=null;
-    if (npc) {
-      if (isTalkStand(x,y,npc)) target=npc;
+    if (talk) {
+      if (talk.stands.has(i)) target=talk.npc;
     } else {
       for (const [dx,dy] of MOVES) {
         const ex=x+dx,ey=y+dy;
@@ -127,7 +138,7 @@ const trailBits = (word: number | undefined) => word === undefined ? -1 : word &
 type ChunkReads = { chunk: StoredChunk | undefined; samples: number[] };
 type TrailSearch = { path: Path | null; reads: Map<string, ChunkReads> };
 
-function traceFirstLeg(from: Point, chunks: TrailChunks, npc: Point | null, ore: boolean): TrailSearch {
+function traceFirstLeg(from: Point, chunks: TrailChunks, talk: TalkGoal | null, ore: boolean): TrailSearch {
   const reads = new Map<string, ChunkReads>();
   const cellAt = trailReader((key, slot) => {
     let group = reads.get(key);
@@ -141,7 +152,7 @@ function traceFirstLeg(from: Point, chunks: TrailChunks, npc: Point | null, ore:
     group.samples.push(slot,trailBits(word));
     return word;
   });
-  return {path:firstLeg(from,cellAt,npc,ore),reads};
+  return {path:firstLeg(from,cellAt,talk,ore),reads};
 }
 
 function sameTrailGround(chunks: TrailChunks, reads: TrailSearch['reads']): boolean {
@@ -190,25 +201,30 @@ export function createFirstPickTrail() {
       if (seekNpc && v.talkTarget===CARPENTER) return step(status===NPC_QUEST_ACCEPTED
         ? '暖松已够｜点说话提示，用 6 根暖松换石镐' : '第一把石镐｜点说话提示，接木匠的差事');
       if (!seekNpc && !done && !hasAxe) return step('砍暖松需要斧｜找回石斧，或在「合成」制作');
+      const label=seekNpc ? status===NPC_QUEST_ACCEPTED?'暖松已够，回西街找阿榫':'去西街找木匠阿榫' : done?'石镐到手，去西北高坡':`暖松 ${wood}/6，去西北松林`;
+      const talk=seekNpc ? talkGoal(npc,v.npcs) : null;
+      // No usable talk route: leave the ordinary objective visible.
+      if (talk?.stands.size===0) return null;
+      // Only changed goals, not a nearby resident's every small movement,
+      // invalidate the search. Insertion order is the fixed y/x sweep.
       const key=[v.playerId,Math.floor(me.x),Math.floor(me.y),
-        seekNpc?'npc':done?'ore':'wood',seekNpc?talkStandsKey(npc):''].join('/');
+        seekNpc?'npc':done?'ore':'wood',talk?[...talk.stands].join(','):''].join('/');
       const {chunks}=v, revision=chunks.terrainRevision;
       if (!cached || cached.key!==key || cached.chunks!==chunks ||
         (cached.revision!==revision && !sameTrailGround(chunks,cached.search.reads))) {
-        cached={key,chunks,revision,search:traceFirstLeg(me,chunks,seekNpc?npc:null,done)};
+        cached={key,chunks,revision,search:traceFirstLeg(me,chunks,talk,done)};
       } else {
         cached.revision=revision;
       }
       const path=cached.search.path;
-      const label=seekNpc ? status===NPC_QUEST_ACCEPTED?'暖松已够，回西街找阿榫':'去西街找木匠阿榫' : done?'石镐到手，去西北高坡':`暖松 ${wood}/6，去西北松林`;
-      if (!path) return step(`${label}｜${seekNpc?'循路靠近阿榫':done?'附近没有已探明可达的矿':'沿西北方向寻找暖松'}`);
+      if (!path) return seekNpc ? null : step(`${label}｜${done?'附近没有已探明可达的矿':'沿西北方向寻找暖松'}`);
       const at=trailCells(chunks);
       if (!seekNpc) {
         const p=path.target, obj=at(p.x,p.y)?.obj;
         if (obj!==undefined && (done?obj===BRASS:obj===WOOD) && dist(p.x+.5,p.y+.5,me)<=2)
           return step(done?'试用石镐｜点右侧「采集」敲黄铜矿':`暖松 ${wood}/6｜点右侧「采集」挥斧`,p,done);
       }
-      if (path.run===0) return step(`${label}｜稍靠近，找阿榫的说话提示`);
+      if (path.run===0) return step(`${label}｜${seekNpc?'往脚下这格中央挪一点，等阿榫的说话提示':'稍靠近，找阿榫的说话提示'}`);
       // At a corner a whole human-sized body may still straddle the old cell.
       // Only ask the player to centre the stick lane when their next step would
       // otherwise clip the corner. Do not announce a decreasing count per tile.

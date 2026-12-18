@@ -108,6 +108,8 @@
 
 ## R2-UX-02
 
+> **普通首镐前置 UX-03（已独审）**｜交谈站位和当前最近居民选择一致；找不到阿榫的可达站位时，原主线指引继续显示。本项不改对话权限或地形，不新增整项勾选。
+
 **复核首镐只读取当前连接收到的地形** · [认领与原范围](R2-TASK-BOARD.md#r2-ux-02) · [总索引](R2-EXECUTION.md)
 
 **先读**　[session.ts](../client/src/net/session.ts) · [main.ts](../client/src/main.ts) · [first_pick_trail.ts](../client/src/ui/first_pick_trail.ts) · [first-pick-overworld-route.test.ts](../tests/first-pick-overworld-route.test.ts)
