@@ -156,6 +156,8 @@
 
 ## R2-ART-10
 
+> Codex · 待审 · 原件候选 [6b6d873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/6b6d87376c3b7c11f80073032d0799f673efe74c) · [手机界面与图章](../art/r2/source/ui/feedback/v1/README.md) · [探索与战斗](../art/r2/source/ui/feedback/v1/layouts.png) · [小屏、静音和重连](../art/r2/source/ui/feedback/v1/access.png)。只交视觉与状态说明，保留真实绑定和手机验收。
+
 **十二枚反馈图章与手机画面** · [认领与原范围](R2-TASK-BOARD.md#r2-art-10) · [总索引](R2-EXECUTION.md)
 
 **先读**　[手机规则 §4–5](DESIGN-ART-AND-MOBILE.md) · [移动端外壳](../client/src/ui/mobile_shell.ts) · [读屏](../client/src/ui/a11y.ts) · [首章触控](../client/src/ui/r2_dawn_creek_touch_pad.ts) · [工坊控件](../client/src/ui/r2_dawn_starter_workbench_controls.ts)
