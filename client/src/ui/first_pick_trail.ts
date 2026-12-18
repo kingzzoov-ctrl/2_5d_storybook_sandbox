@@ -136,10 +136,11 @@ function firstLeg(from: Point, cellAt: CellReader, talk: TalkGoal | null, ore: b
 const TRAIL_TILE_MASK = ELEV_MASK | BASE_MASK | FLOOR_MASK | OBJ_MASK;
 const trailBits = (word: number | undefined) => word === undefined ? -1 : word & TRAIL_TILE_MASK;
 type ChunkReads = { chunk: StoredChunk | undefined; samples: number[] };
-type TrailSearch = { path: Path | null; reads: Map<string, ChunkReads> };
+type TrailSearch = { path: Path | null; reads: Map<string, ChunkReads>; missingGround: boolean };
 
 function traceFirstLeg(from: Point, chunks: TrailChunks, talk: TalkGoal | null, ore: boolean): TrailSearch {
   const reads = new Map<string, ChunkReads>();
+  let missingGround = false;
   const cellAt = trailReader((key, slot) => {
     let group = reads.get(key);
     if (!group) {
@@ -147,12 +148,14 @@ function traceFirstLeg(from: Point, chunks: TrailChunks, talk: TalkGoal | null, 
       reads.set(key,group);
     }
     const word = group.chunk?.tiles[slot];
+    if (word === undefined) missingGround = true;
     // Include unknown neighbors. If one becomes traversable or shows a new
     // resource, the search must be allowed beyond the old frontier.
     group.samples.push(slot,trailBits(word));
     return word;
   });
-  return {path:firstLeg(from,cellAt,talk,ore),reads};
+  const path = firstLeg(from,cellAt,talk,ore);
+  return {path,reads,missingGround};
 }
 
 function sameTrailGround(chunks: TrailChunks, reads: TrailSearch['reads']): boolean {
@@ -217,7 +220,14 @@ export function createFirstPickTrail() {
         cached.revision=revision;
       }
       const path=cached.search.path;
-      if (!path) return seekNpc ? null : step(`${label}｜${done?'附近没有已探明可达的矿':'沿西北方向寻找暖松'}`);
+      if (!path) {
+        if (seekNpc) return null;
+        if (done) return step(`${label}｜附近没有已探明可达的矿`);
+        const why = cached.search.missingGround
+          ? '附近地形尚未收齐，暂不能指路'
+          : '已知地形里没找到可达的暖松';
+        return step(`暖松 ${wood}/6｜${why}`);
+      }
       const at=trailCells(chunks);
       if (!seekNpc) {
         const p=path.target, obj=at(p.x,p.y)?.obj;
