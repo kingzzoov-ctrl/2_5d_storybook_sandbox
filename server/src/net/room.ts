@@ -3085,22 +3085,39 @@ export class RoomRuntime {
            调用点(`ws_server.ts:onHello` / `room.colyseus.ts:onJoin`)都**只读**
            `res.ok` / `res.resumed` / `res.snapshot`,**没有一处**把 `res.token`
            回给客户端 ⇒「手里那张老凭证还能不能用」只能由上面那条口径决定。 */
-        const token = this.issueJoinToken(input.userId);
-        existing.token = token;
-        existing.connected = true;
-        existing.disconnectedAtMs = null;
-        existing.afkSinceMs = null;
-        existing.lastSeenMs = now;
-        this.touch(now);
-        /* ★ WS-FND-155:**重连也走同一条发放尝试** —— 三条守卫都是幂等的,故这里
-           必然 SKIPPED;这么做的价值是「每一次入场都有如实回执」,而不是靠
-           「没调就等于没发」去推断重连有没有重复发。 */
-        this.grantStartingInventory(input.userId);
-        const snapshot = this.snapshotFor(input.userId);
-        if (this.db) {
-          saveReconnectSnapshot(this.db, this.id, input.userId, snapshot, now);
+        const userId = input.userId;
+        const offlineAt = existing.disconnectedAtMs;
+        const player = this.state.players.find((p) => p.id === userId);
+        const stillOriginal = (): boolean => this.status !== RoomStatus.CLOSED
+          && this.members.get(userId) === existing && !existing.connected
+          && offlineAt !== null && existing.disconnectedAtMs === offlineAt
+          && player !== undefined && player.id === userId && this.state.players.includes(player);
+        const rejectResume = (reason: string): JoinResult => ({ ok: false, code: 'JOIN_FAILED', reason });
+        if (!stillOriginal()) return rejectResume('无法确认原来的离线席位与本人快照');
+        try {
+          const token = this.issueJoinToken(userId);
+          /* 不让缺本人投影的 snapshotFor 退回整房，也不在快照未确认时发布上线。 */
+          const snapshot = this.snapshotFor(userId);
+          if (!(snapshot instanceof Uint8Array) || snapshot.byteLength === 0 || !stillOriginal()) {
+            return rejectResume('无法取得原席的本人快照');
+          }
+          if (this.db && saveReconnectSnapshot(this.db, this.id, userId, snapshot, now) !== 1) {
+            return rejectResume('未确认原席重连快照更新');
+          }
+          if (!stillOriginal()) return rejectResume('原离线席位已变更');
+          /* 仍执行原来的幂等发放检查；普通背包另走独立载荷，不改变这份人物快照。 */
+          this.grantStartingInventory(userId);
+          if (!stillOriginal()) return rejectResume('原离线席位已变更');
+          this.touch(now);
+          existing.token = token;
+          existing.disconnectedAtMs = null;
+          existing.afkSinceMs = null;
+          existing.lastSeenMs = now;
+          existing.connected = true;
+          return { ok: true, role: existing.role, token, snapshot, resumed: true };
+        } catch {
+          return rejectResume('未能完成本人重连快照或背包检查');
         }
-        return { ok: true, role: existing.role, token, snapshot, resumed: true };
       }
       return { ok: false, code: 'ALREADY_ONLINE', reason: '该用户已在线' };
     }
