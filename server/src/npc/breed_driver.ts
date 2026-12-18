@@ -62,20 +62,32 @@ export interface BreedChild {
   home: { x: number; y: number };
 }
 
+/** 生产入口单独选入的台词投影。不改变走动名册，也不决定岗位或行为。 */
+export interface BreedChildDialogue extends BreedChild {
+  stage: 'CHILD' | 'ADULT';
+}
+
 /**
- * 孩子的静态名册项:`home` 是床格(出生点;走动由 `npc_live.ts` 的孩子内核管,名册项本身不管位置)、不带差事。
- * 台词三句互异(`defs.ts` 要求至少 3 条且互不相同);孩子没有差事,`talk()` 恒给第 0 句,所以第 0 句必须自成一句。
+ * 子代的名册项沿用原 ID、名字、床格，不带差事。只有明确的台词投影会按已确认阶段选句。
+ * 没有差事时 `talk()` 只读第 0 句；两套台词各三句互异。
  */
-export function breedChildDef(child: BreedChild): NpcDef {
+export function breedChildDef(child: BreedChild | BreedChildDialogue): NpcDef {
+  const grown = 'stage' in child && child.stage === 'ADULT';
   return {
     id: child.npcId,
     name: child.name,
     home: { x: child.home.x, y: child.home.y },
-    lines: [
-      `我是${child.name}。我还小,你可以常来看看我。`,
-      `${child.name}在镇子里走走看看,天黑前要回家。`,
-      '大人们说,等我长大了,也要帮镇子做点事。',
-    ],
+    lines: grown
+      ? [
+        `我是${child.name}。我已经长大了，还是我呀。`,
+        `${child.name}还认得小时候走过的路。`,
+        '改天再来聊聊吧。',
+      ]
+      : [
+        `我是${child.name}。我还小,你可以常来看看我。`,
+        `${child.name}在镇子里走走看看,天黑前要回家。`,
+        '大人们说,等我长大了,也要帮镇子做点事。',
+      ],
   };
 }
 
@@ -86,8 +98,10 @@ export interface BreedDriverOptions {
   objAt(x: number, y: number): number;
   /** 墙钟毫秒;`tick` 的节拍、出生与退隐的年龄都按它算。 */
   nowMs(): number;
-  /** 孩子名册变了(出生 / 退隐)才回调,带全量名册;抛错则下个周期重试。 */
+  /** 名册成员、名字或床格变了才回调；只有年龄阶段改变不触发它。 */
   onRoster(children: BreedChild[]): void;
+  /** 只供实际搭话的装配层选入。台词名单或阶段变了才回调；不进孩子内核。 */
+  onDialogueRoster?(children: readonly BreedChildDialogue[]): void;
 }
 
 export interface BreedDriverDeps {
@@ -124,21 +138,34 @@ export interface BreedDriver {
 
 const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/**
- * 库里的孩子名册:CHILD / ADULT 且同时带出生时刻与床位的行(繁衍内核的产物),按 npcId 升序。
- * 站位取床格;没有出生记录的 CHILD(别处手写的)、已退隐的都不算。
- */
-export function listBredChildren(store: LivingWorldStore, roomId: string): BreedChild[] {
-  const out: BreedChild[] = [];
+type BredChildRowView = { child: BreedChild; stage: BreedChildDialogue['stage'] };
+
+/** 同房在世的原生子代必须同时有出生记录和可解的床格。 */
+function readBredRoster(store: LivingWorldStore, roomId: string): BredChildRowView[] {
+  const out: BredChildRowView[] = [];
   for (const r of store.listNpcs(roomId)) {
-    if (r.stage !== 'CHILD' && r.stage !== 'ADULT') continue;
+    if (r.roomId !== roomId || (r.stage !== 'CHILD' && r.stage !== 'ADULT')) continue;
     const s = readBreedState(r.state);
     if (s.bornAtMs === undefined || s.bed === undefined) continue;
     const at = parseBedKey(s.bed.bedKey);
     if (at === null) continue;
-    out.push({ npcId: r.npcId, name: r.name, home: { x: at.x, y: at.y } });
+    out.push({ child: { npcId: r.npcId, name: r.name, home: { x: at.x, y: at.y } }, stage: r.stage });
   }
-  return out.sort((a, b) => byString(a.npcId, b.npcId));
+  return out.sort((a, b) => byString(a.child.npcId, b.child.npcId));
+}
+
+function dialogueRoster(rows: readonly BredChildRowView[]): BreedChildDialogue[] {
+  return rows.map(({ child, stage }) => ({ ...child, home: { ...child.home }, stage }));
+}
+
+/** 原有走动名册，只带 ID、名字和床格。 */
+export function listBredChildren(store: LivingWorldStore, roomId: string): BreedChild[] {
+  return readBredRoster(store, roomId).map(({ child }) => child);
+}
+
+/** 冷开时给生产台词表读取原生已存的阶段，不向原名册加字段。 */
+export function listBredChildDialogue(store: LivingWorldStore, roomId: string): BreedChildDialogue[] {
+  return dialogueRoster(readBredRoster(store, roomId));
 }
 
 /** 库里被在世孩子占着的床(成年了的孩子仍占着,直到退隐)。 */
@@ -219,15 +246,29 @@ function bumpAffinity(store: LivingWorldStore, from: string, to: string): void {
 
 export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
   const { store, roomId, rng, options, residents } = deps;
-  let delivered = listBredChildren(store, roomId);
+  const publishDialogue = options.onDialogueRoster;
+  const initial = readBredRoster(store, roomId);
+  let delivered = initial.map(({ child }) => child);
+  let dialogueKey = publishDialogue === undefined ? null : JSON.stringify(dialogueRoster(initial));
   let nextAt: number | null = null;
   const st: BreedDriverStats = { cycles: 0, births: 0, grown: 0, retired: 0, successions: 0, errors: 0, lastError: null };
 
   function syncRoster(): void {
-    const next = listBredChildren(store, roomId);
-    if (JSON.stringify(next) === JSON.stringify(delivered)) return;
-    options.onRoster(next);
-    delivered = next;
+    /* 两个出口共用拍末一次读数。先交原名册，原生入册失败时不抢先更新台词。 */
+    const rows = readBredRoster(store, roomId);
+    const next = rows.map(({ child }) => child);
+    const dialogue = publishDialogue === undefined ? null : dialogueRoster(rows);
+    if (JSON.stringify(next) !== JSON.stringify(delivered)) {
+      options.onRoster(next);
+      delivered = next;
+    }
+    if (publishDialogue !== undefined && dialogue !== null) {
+      const key = JSON.stringify(dialogue);
+      if (key !== dialogueKey) {
+        publishDialogue.call(options, dialogue);
+        dialogueKey = key;
+      }
+    }
   }
 
   /** 至多一次出生:按(民居 id、npcId)字典序逐对试,被闸挡下的试探无副作用;人口满直接收手;候补孩子池已满则不试。 */
