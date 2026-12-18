@@ -897,6 +897,18 @@ function main(): void {
   const touchActions = createTouchActions({
     have: () => haveDetail,
     craft: (input) => actionEntry.craft(input),
+    sow: () => {
+      if (session?.ordinaryActionViewReady !== true || !seeded || handle.store.authorityStale) {
+        return { sent: false, status: '播种：等本次连接的位置和背包同步后再试' };
+      }
+      const foot = authoritativeCenter();
+      const target = cellUnder(predictor.pos);
+      const current = foot === null ? null : cellUnder(foot);
+      if (current === null || current.x !== target.x || current.y !== target.y) {
+        return { sent: false, status: '播种：先在要种的耕地上站稳' };
+      }
+      return actionBinding.trigger('placeAutomation');
+    },
     status: () => actionEntry.status,
     placeView: () => ({
       connected: session !== null && session.state === 'live',

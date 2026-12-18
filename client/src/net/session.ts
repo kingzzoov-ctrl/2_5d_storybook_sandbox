@@ -32,12 +32,15 @@
 
 import {
   PROTOCOL_VERSION,
+  PacketOp,
+  decodePacket,
   /* ★ WS-FND-188:NPC 帧的**判据 + 不抛的解码口**。与 `isTerrainFrame` 同一条纪律:
      判据住在协议层(共享),运输层只做分流与留痕。 */
   isNpcFrame,
   tryDecodeNpcFrame,
   type NpcWireDef,
 } from '../../../shared/net/delta.ts';
+import { EntityKind, FIELD_TABLE } from '../../../shared/types/wire.ts';
 /* ★ WS-FND-182:地形帧的判据(**不**走 `decodePacket` —— 它是另一条通道)。 */
 import { isTerrainFrame } from '../../../shared/net/terrain.ts';
 import { ClientStateStore, type ApplyResult } from './state_store.ts';
@@ -434,6 +437,8 @@ export interface SessionHandle {
     readonly ready: boolean;
   };
   readonly state: SessionState;
+  /** 本次已欢迎房间的完整自身快照和背包均已就位。不是动作权限或回执。 */
+  readonly ordinaryActionViewReady: boolean;
   /** 服务端指纹(握手收到后可用;核心是**只读记账**,见文件头)。 */
   readonly serverContentClaim: string | null;
   /**
@@ -845,6 +850,35 @@ export interface WebSocketLike {
   addEventListener(type: string, fn: (ev: never) => void): void;
 }
 
+interface OrdinaryRoomView {
+  readonly socket: WebSocketLike;
+  readonly epoch: number;
+  readonly roomId: string;
+  readonly playerId: string;
+  ownFull: boolean;
+  inventory: boolean;
+}
+
+/** Only called on an applied FULL. A merged player's default (0,0,0) is not wire evidence. */
+function hasFullRoomAndPlayer(bytes: Uint8Array, room: OrdinaryRoomView): boolean {
+  let packet: ReturnType<typeof decodePacket>;
+  try { packet = decodePacket(bytes); } catch { return false; }
+  if (packet.op !== PacketOp.FULL || packet.removed.length !== 0) return false;
+  let sawRoom = false;
+  let sawPlayer = false;
+  for (const row of packet.upserts) {
+    if (row.kind === EntityKind.ROOM) {
+      if (sawRoom || row.id !== room.roomId) return false;
+      sawRoom = true;
+    } else if (row.kind === EntityKind.PLAYER && row.id === room.playerId) {
+      if (sawPlayer || row.fields.id !== room.playerId
+          || !FIELD_TABLE.every(({ key }) => Object.hasOwn(row.fields, key))) return false;
+      sawPlayer = true;
+    }
+  }
+  return sawRoom && sawPlayer;
+}
+
 /** 建一个会话:**不同步等握手** —— 连接与握手都在事件回调里推进。 */
 export function createSession(opts: SessionOptions): SessionHandle {
   const store = opts.store ?? new ClientStateStore();
@@ -853,6 +887,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
   let state: SessionState = 'idle';
   let serverClaim: string | null = null;
   let socket: WebSocketLike | null = null;
+  let ordinaryRoom: OrdinaryRoomView | null = null;
   let terrainOwner: WebSocketLike | null = null;
   // 仅保留这代每个 key 最后一个实际落地的快照引用。解码每次新造 tiles，
   // 共享存储整块替换；旧 socket 即便写回共享库，也不能覆盖这份寻路证据。
@@ -881,6 +916,11 @@ export function createSession(opts: SessionOptions): SessionHandle {
   /* ★ WS-FND-113 第 4 处:重连三件套。三个字段各有单一职责,别合并 —— */
   /** 已建立的连接数;`onOpen` 的实参就是它(一处来源,不造第二份计数)。 */
   let epoch = 0;
+  const ordinaryRoomOf = (source: WebSocketLike): OrdinaryRoomView | null => {
+    const room = ordinaryRoom;
+    return room !== null && room.socket === source && room.epoch === epoch
+      && isCurrentOpenSocket(source) && state === 'live' && store.localPlayerId === room.playerId ? room : null;
+  };
   /** 待重连定时器;`null` = 当前没有在排。 */
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   /** 调用方**主动** `close()` ⇒ 不再自动重连(见 `autoReconnectMs`)。 */
@@ -928,6 +968,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
   let clockFirstPending = true;
 
   const setState = (s: SessionState, detail?: string): void => {
+    if (s !== 'live') ordinaryRoom = null;
     if (s !== 'live' && terrainOwner !== null) beginConnectionTerrain(null);
     state = s;
     opts.events.onState?.(s, detail);
@@ -1364,8 +1405,15 @@ export function createSession(opts: SessionOptions): SessionHandle {
             if (!isCurrentOpenSocket(sock)) return;
             /* ★ WS-FND-167:握手真的完成了 ⇒ "等 welcome"的超时作废。 */
             clearTimeouts();
+            // Welcome binds the actual socket, epoch, room and player together.
+            if (!store.authorityStale) store.resetForNewConnection();
+            ordinaryRoom = typeof w.roomId === 'string' && w.roomId !== ''
+              && typeof w.playerId === 'string' && w.playerId !== ''
+              ? { socket: sock, epoch, roomId: w.roomId, playerId: w.playerId, ownFull: false, inventory: false }
+              : null;
             setState('live');
           } else if (w.t === 'actionResult') {
+            if (ordinaryRoomOf(sock) === null) return;
             /* ★ 2026-11-14:动作回执。**五种结果都送达**(OK / INVALID /
                PERMISSION / NOT_IMPLEMENTED / ROOM_CLOSED,以及 WS-FND-134 新增的
                INTERNAL = 服务端执行抛错)—— 客户端据此区分"被拒"与
@@ -1373,7 +1421,10 @@ export function createSession(opts: SessionOptions): SessionHandle {
                ⚠️ 这一支只处理动作回执。本人普攻是否扣血及拒因由下方 `attackResult` 独立处理。 */
             opts.events.onActionResult?.(w);
           } else if (w.t === 'inventory') {
-            opts.events.onInventory?.(w);
+            const room = ordinaryRoomOf(sock);
+            if (room === null || opts.events.onInventory === undefined) return;
+            opts.events.onInventory(w);
+            if (ordinaryRoomOf(sock) === room) room.inventory = true;
           } else if (w.t === 'ground') {
             applyGroundFrame(w);
           } else if (w.t === 'bossAt') {
@@ -1455,8 +1506,18 @@ export function createSession(opts: SessionOptions): SessionHandle {
         applyNpcFrame(cls.payload);
         return;
       }
-      /* 二进制:store 内部处理「0 字节」与「坏包」两件事,本层不再判断。 */
+      // Discard an old socket before it can replace players, tick or ACK. Terrain/NPC prewarm is separate.
+      if (!isCurrentOpenSocket(sock)) return;
+      const room = ordinaryRoomOf(sock);
       const r = store.apply(cls.payload);
+      if (r.changed) {
+        // The validated packet's second byte is its op. Only re-read a FULL, not every delta.
+        if (room !== null && cls.payload[1] === PacketOp.FULL) {
+          room.ownFull = hasFullRoomAndPlayer(cls.payload, room);
+        }
+        // Prewarm can render; keep the store's position/ACK stale before notifying listeners.
+        if (room?.ownFull !== true) store.resetForNewConnection();
+      }
       opts.events.onFrame(r, store);
     }) as never);
 
@@ -1527,6 +1588,10 @@ export function createSession(opts: SessionOptions): SessionHandle {
     /* ★ WS-FND-254:世界钟点通道的读数(只数好帧)。 */
     get clockFrames() { return clockFrames; },
     get state() { return state; },
+    get ordinaryActionViewReady() {
+      const room = socket === null ? null : ordinaryRoomOf(socket);
+      return room !== null && room.ownFull && room.inventory && !store.authorityStale;
+    },
     get serverContentClaim() { return serverClaim; },
     /* ★ WS-FND-167:超时与退避的四个读数 —— 界面 / 自检脚本都读它们,不靠看日志。 */
     get retryCount() { return retryCount; },
