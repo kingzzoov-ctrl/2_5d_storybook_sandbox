@@ -64,6 +64,12 @@
 - [#216](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/216) 晨曦与溪湾的已接隔离装配，过门提交不明时先保原体、暂停本桥；已知提交到目标落身仍不是一笔，不计正式过界。[#217](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/217) 普通攻击仅凭当次真正本人回执提示目标不在，不改实际命中。
 - 真柜台手机入口还在复审：原生库存和单件购买的服务器候选已分别核对；手机布局在窄横屏不能盖住原对话按钮。尚未合并客户端、未跑测试或部署。
 
+### 总装复核至 [#256](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/d941c77f77b25dc3a53ce925e6b7eb825daa0915)｜18:59（UTC+8）
+
+- [#254](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/254) 对已被编辑器消费的合成快捷键跳过二次触发。[#256](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/256) 在交绳后指向南下星沙集市、东过木栈桥的灯塔岛步行路线。两项只核源码，未验证触屏或实际通行。
+- [#251](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/251) 已按原席位、背包引用与实发数量保护失败撤回。读档未确认时如何阻止首发和空写仍需核对，见 [INT-03 验收组合](R2-STEPS-HOST.md#r2-int-03)。撤回登记仍按用户删除，未证明跨实例唯一写权。
+- [#236](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/236) 已覆盖首次本人见证的三处下限。上限仍在 [#202](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/202) 复审，正式房未开。
+
 ## 制作流水｜2026-12-17（UTC+8）
 
 | 线 | 现在的位置 | 下一步 |

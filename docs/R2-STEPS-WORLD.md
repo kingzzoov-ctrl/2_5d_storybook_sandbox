@@ -34,8 +34,8 @@
 
 **前置与停点**　先取得 [R2-INT-02](R2-STEPS-HOST.md#r2-int-02)、[R2-INT-03](R2-STEPS-HOST.md#r2-int-03) 和 [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) 的真实交接。正式收身还等 [R2-INT-01](R2-STEPS-HOST.md#r2-int-01) 的同档落身与 [R2-INT-04](R2-STEPS-HOST.md#r2-int-04) 的可信本人会话。现有[受信适配器](../server/src/net/r2_lowlands_runtime.ts#L21-L24)只含晨曦、溪湾两房；[河原隔离旅程](../server/src/sim/r2_creek_orchard_campaign.ts#L121-L157)的溪湾↔河原段只切活动场景，未接正式房，也没有普通入口。
 
-1. 逐段核晨曦出镇书签、林缘门与溪湾入境点。溪湾 `creek-bay-graybox@2` 由 (56,21) 经 (56,12) 沿 R09 到北堤 (88,12)，再沿 R14 到北界 (88,0)，门脚格心 (88.5,0.5,0)。[R14 铺路](../server/src/world/chapters/creek_bay_terrain.ts#L58-L79)中段宽三格（x=87–89），核门脚和撤离格为实际可走的无水裸地。R09 的 (56,15)、(78,12) 有 #381 覆桥，桥下本来有水，按[原桥碰撞](../shared/world/passable.ts#L68-L90)核实，不能把干脚误作整条路水量为零。见[双门与干路](../server/src/world/chapters/creek_orchard_thresholds.ts#L6-L17)、[桥与水道](../server/src/world/chapters/creek_bay_hydraulics.ts#L31-L55)。
-2. 河原 `orchard-valley-first-mill@1` 只以[内陆高岸门](../server/src/world/chapters/orchard_valley_scene.ts#L11-L21) G (4,16) 收身，格心 (4.5,16.5,0)，沿原干路到 (10,16)；不是版边、水口或渡账脚 K (34,10)。首渡前由宿主核本人同档 [`ownHandoff`](../server/src/quests/r2_creek_bay_chapter.ts#L244-L254)、原件阻断、两岸实脚及可退路径，按真实访次交接，不收前端完成标记。
+1. 逐段核晨曦出镇书签、林缘门与溪湾入境点。溪湾 `creek-bay-graybox@2` 由 (56,21) 经 (56,12) 沿 R09 到北堤 (88,12)，再沿 R14 到北界 (88,0)，门脚格心 (88.5,0.5,0)。[R14 铺路](../server/src/world/chapters/creek_bay_terrain.ts#L58-L79)中段宽三格（x=87–89），核门脚和撤离格为实际可走的无水裸地。R09 的 (56,15)、(78,12) 有 #381 覆桥，桥下本来有水，按[原桥碰撞](../shared/world/passable.ts#L68-L90)核实，不能把干脚误作整条路水量为零。见[双门与干路](../server/src/world/chapters/creek_orchard_thresholds.ts#L6-L17)、[桥与水道](../server/src/world/chapters/creek_bay_hydraulics.ts#L31-L59)。
+2. 河原 `orchard-valley-first-mill@1` 只以[内陆高岸门](../server/src/world/chapters/orchard_valley_scene.ts#L11-L21) G (4,16) 收身，格心 (4.5,16.5,0)，沿原干路到 (10,16)；不是版边、水口或渡账脚 K (34,10)。首渡前由宿主核本人同档 [`ownHandoff`](../server/src/quests/r2_creek_bay_chapter.ts#L248-L261)、原件阻断、两岸实脚及可退路径，按真实访次交接，不收前端完成标记。
 3. 回渡只认本人已提交的原来向与访次，从 G 回溪湾 (88,0)，能沿 R14 下到 (88,12) 才收身，再按原门回晨曦，不重做首渡。R14 横截面全堵时北门虽干也不收身；门被占、版号或身份不符一律不渡。失败保原房原身，若本岸路仍通，溪湾北门退 (88,12)、河原 G 退 (10,16)；结果未知只对同一笔，不退源、不补身。
 
 - **正例**　A 本人结章后走 G 门去返，重登位置、人物和物料一致，旧访次不再能移动。
