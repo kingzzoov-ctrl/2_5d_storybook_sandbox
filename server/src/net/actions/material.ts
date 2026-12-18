@@ -123,6 +123,11 @@ export const placeBlock: ActionHandler = (ctx: ActionContext) => {
   if (owned < 1) {
     return { ok: false, kind: 'INVALID', reason: `背包里没有 ${itemId}(服务端账面 ${owned} 件)` };
   }
+  /* 原生世界已知放不下时别先扣。已持有的材料也可能因当前容量而退不回。 */
+  const placementError = mat.blockPlacementError?.(x, y, itemId);
+  if (placementError !== null && placementError !== undefined) {
+    return { ok: false, kind: 'INVALID', reason: placementError };
+  }
   /* 先扣背包:没这一件会被反作弊按 NEGATIVE 拒 ⇒ 不可能"凭空空投一个块"。 */
   const spend = ctx.applyInventory(ctx.actorId, { ops: [{ itemId, delta: -1 }] });
   if (!spend.allowed) {
