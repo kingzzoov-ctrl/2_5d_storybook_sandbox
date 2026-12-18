@@ -45,7 +45,7 @@
 - [ ] **R2-INT-01｜P0｜进行中｜总装：真实落地才算过界。** 核原生目标刚体与占位，持久访次和精确落点须同提交；原访、目标、未知三态可对账。未知不吞旧身体、不报成功；同人可走真实安全回程。先读[地区合同](R2-PRODUCTION-REGION-CONTRACT.md)与 r2_lowlands_runtime；正式开放依赖 INT-02/03。 <a name="r2-int-01"></a>[执行卡](R2-STEPS-HOST.md#r2-int-01)
 - [ ] **R2-INT-02｜P0｜阻塞（冷档已独审，末帧处理中）｜总装：角色档案单一写者。** 按存档/世代/角色/确切访次拦旧房、旧连接与幽灵身体。普通空包、未知 JSON 字段、装备、经验、倒地和限时效果分开对账。做真实持久 CAS，不拿能读背包的布尔当写权。 <a name="r2-int-02"></a>[执行卡](R2-STEPS-HOST.md#r2-int-02)
 
-> R2-INT-02｜Codex｜普通小档冷读水位子项待审｜7dceece｜`fix/r2-int02-cold-fluid-checkpoint`｜`world_sim.ts` 的水位恢复与地形保存｜待独立复审｜[8bf1a60](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/8bf1a6003c91a7722cb26e591942aba246cedb0e) · [恢复条件](WS-07-net-persist.md)｜未测，不含 512² 和跨实例写权｜核冷读后只改干地、换代、回滚及二次重启｜2026-12-18 14:01 UTC+8
+> R2-INT-02｜Codex｜普通小档冷读水位子项待审｜7dceece｜`fix/r2-int02-cold-fluid-checkpoint`｜`world_sim.ts` 的水位恢复与地形保存、`scripts/play.ts` 关房提示｜待独立复审｜[8bf1a60](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/8bf1a6003c91a7722cb26e591942aba246cedb0e) · [提示 f696528](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/f6965286d88f5cd3714823b3f84b75b6e7460a1c) · [恢复条件](WS-07-net-persist.md)｜未测，不含 512² 和跨实例写权｜核冷读后只改干地、换代、回滚及二次重启｜2026-12-18 14:03 UTC+8
 
 - [ ] **R2-INT-03｜P0｜进行中｜总装：断线、换连接与首次入房。** 立即停旧输入，保必要脏状态；原位同访次复归不能偷偷新建默认出生。提交之后新连接未绑亦须可回收；确认落地后起始包只发一次，异常不撤旧成功。 <a name="r2-int-03"></a>[执行卡](R2-STEPS-HOST.md#r2-int-03)
 - [ ] **R2-INT-04｜P1｜后续｜总装：可信手机入口。** 服务端作身份与角色/访次绑定，同源连接、撤销与重连可控；客户端不自报权威现场，未获批准不开正式/默认入口。前置 INT-01～03。 <a name="r2-int-04"></a>[执行卡](R2-STEPS-HOST.md#r2-int-04)
