@@ -56,7 +56,7 @@
 
 ## R2-QUE-02
 
-> **待独立复审 · Codex**　[PR #134](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/134) · 基线 e12d33f · [候选 7e8e3ac 的状态表](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/7e8e3accc67bc5bea1d4cd015e6fc3fa748ce9f4/docs/R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#L22-L37)。该候选仅在受信宿主明确撤权并排除本人及团队待办时允许取回，仍缺正式权限与团队出箱来源。先审同库开闸与补偿互斥、U 取原件、P 交回和对账。尚未做运行验证，合入状态以 PR 为准。
+> **执行中：主线代理（正式前置子项）**｜[#134](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/134) 服务端退件接缝已合；本次只整理专用 R2 存档对旧读者的封口和真实撤权／待入账来源。正式入口保持关闭，不勾整卡。
 
 **签收后撤权时找回 D2 原件** · [认领与原范围](R2-TASK-BOARD.md#r2-que-02) · [总索引](R2-EXECUTION.md)
 

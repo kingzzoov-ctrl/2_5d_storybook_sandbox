@@ -74,6 +74,8 @@
 
 ## R2-WLD-04
 
+> **执行中：世界地形代理（只读）**｜用现有原生地图查河原到潮盐／糖汐两条独立去返，先核真实入口与原岸退；没有普通调用者时只交阻塞，不新增只供试演的入口。
+
 **分开实现潮盐与糖汐两条去返路线** · [认领与原范围](R2-TASK-BOARD.md#r2-wld-04) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_orchard_salt_shores.ts](../server/src/world/chapters/r2_orchard_salt_shores.ts) · [r2_orchard_sugar_passage.ts](../server/src/sim/r2_orchard_sugar_passage.ts) · [sugar_tide_shoal_scene.ts](../server/src/world/chapters/sugar_tide_shoal_scene.ts) · [salt_tide_beacon_story_scene.ts](../server/src/world/chapters/salt_tide_beacon_story_scene.ts)
