@@ -28,6 +28,18 @@
 
 - [#195](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/195) 普通文件档新生儿按出生身份取配色，保持双亲遗传和已生数据；[#196](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/196) 按住对话键不会误发第二次交差，重新按和触屏不变。静态复核，不是家户、美术或正式上线验收。
 
+### 源码复核至 5cccf65｜13:51（UTC+8）
+
+| 范围 | 沿调用链核实 | 保留缺口 |
+| --- | --- | --- |
+| 溪湾 [#134](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/134) 与 [#150](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/150) | 签后补偿服务端已合，已同步[正式前置](R2-STEPS-STORY.md#r2-que-02) | 旧读者、真实撤权和待入账来源未解决，不允许据此开放 |
+| 溪湾 [#167](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/167) | 同档本人见证可回读。首次见证在已有公共记录时仍可能把 315 底水当作供水 | 纠正候选 [#202](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/202) 单独复审，未签收整章 |
+| 糖汐 [#198](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/198) | [场景](../server/src/world/chapters/sugar_tide_shoal_scene.ts)给出湿盘九格起始水量，[预览房](../server/src/sim/r2_sugar_tide_shoal_preview.ts)据此注入 | 仅初态，未证明重启后还原 |
+| 普通掉落 [#199](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/199) 与 [#201](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/201) | [波波散布半径](../server/src/bosses/raid.ts)降至 1.5 格，按参战者脚位生成。[连接](../client/src/net/session.ts)换代清旧掉落表 | [dropItem](../server/src/sim/world_sim.ts)落地未传所有者，仍是公共物品。不能据此签收独占掉落或保证拾取成功 |
+| 普通存档 [#200](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/200) | [宿主](../server/src/index.ts)绑定自开 SQLite，支持原生状态时由 [saveAssetCheckpoint](../server/src/sim/world_sim.ts) 提交后才推进脏标，提交未知暂停再存与重置 | 旧运行时缺原生状态、注入库、HP 和生物记忆不享有相同保证，仍须核正式跨房唯一写权 |
+
+本次只读源码、核文档与交接，未做运行验收。
+
 ## 制作流水｜2026-12-17（UTC+8）
 
 | 线 | 现在的位置 | 下一步 |
