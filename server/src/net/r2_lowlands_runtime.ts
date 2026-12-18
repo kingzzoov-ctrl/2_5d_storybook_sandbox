@@ -207,14 +207,16 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       const seat=crew(session);
       if(!seat)return null;
       const {actorId,visit}=seat,body=bodies.get(actorId);
-      if(!body||body.region!==creek||body.visit!==visit||authority.currentSessionOf(actorId)!==session)return null;
+      const nativeBody=world.physics.bodies.get(actorId);
+      if(!body||!nativeBody||body.region!==creek||body.visit!==visit||authority.currentSessionOf(actorId)!==session)return null;
       let closed=false;
       // Rendering can only retire a snapshot. This local guard cannot authorize
       // a new one. In particular it must not replay the visit journal per frame.
       function present(){
         try{
           if(!closed&&!retired&&bridge.unconfirmedCrossing()===null&&bodies.get(actorId)===body&&
-            rt.members.get(actorId)?.connected===true&&repair.atWaterworks(actorId))return true;
+            world.physics.bodies.get(actorId)===nativeBody&&rt.members.get(actorId)?.connected===true&&
+            repair.atWaterworks(actorId))return true;
         }catch{/* Never keep the last picture on an unreadable body. */}
         closed=true;
         return false;
