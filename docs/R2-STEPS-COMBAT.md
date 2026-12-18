@@ -60,6 +60,8 @@
 
 > **已交方案、待独审：战斗代理**｜提交第一相真预警与判伤共用接口设计；无实现提交，不算正式战斗启用。｜2026-12-18 10:35（UTC+8）。
 
+> **已独审的设计分册**｜[第一场普通 Boss：果冻国王](R2-FIRST-BOSS-BOBO.md)。本分册写清材料、原生地形和三阶段交互；不替代狐苑选修，不代表竞技场、招式预警或支付正式启用。
+
 **从狐苑可撤退子步扩展到完整选修战** · [认领与原范围](R2-TASK-BOARD.md#r2-cmb-04) · [总索引](R2-EXECUTION.md)
 
 **先读**　[R2-W9-NATIVE-EXIT.md](R2-W9-NATIVE-EXIT.md) · [r2_wind_fox_trial_passage.ts](../server/src/sim/r2_wind_fox_trial_passage.ts) · [r2_windpass_fox_counter_trial.ts](../server/src/sim/r2_windpass_fox_counter_trial.ts) · [r2_windpass_fox_court.ts](../server/src/sim/r2_windpass_fox_court.ts)
