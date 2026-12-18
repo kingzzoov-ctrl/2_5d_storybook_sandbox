@@ -113,6 +113,8 @@ export interface SqlConnection {
   get(sql: string, params: readonly unknown[]): Record<string, unknown> | undefined;
   /** 绑参写入,返回受影响行数。 */
   run(sql: string, params: readonly unknown[]): { changes: number; lastInsertRowid: number | bigint };
+  /** Node SQLite capability fixed at adapter creation; false means the native property is absent. */
+  readonly nativeTransactionStatusSupported?: boolean;
   /** Engine transaction status, including raw BEGIN (for publish-after-commit consumers). */
   isTransactionActive?(): boolean;
   /** 事务:回调抛错则回滚。 */
@@ -444,6 +446,7 @@ export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
     all: (sql, params) => db.prepare(sql).all(...(params as unknown[])) as Record<string, unknown>[],
     get: (sql, params) => db.prepare(sql).get(...(params as unknown[])) as Record<string, unknown> | undefined,
     run: (sql, params) => db.prepare(sql).run(...(params as unknown[])),
+    nativeTransactionStatusSupported: 'isTransaction' in db,
     isTransactionActive: () => txDepth > 0 || (db.isTransaction ?? true),
     transaction: <T,>(fn: () => T): T => {
       const sp = txDepth > 0 ? `ws_sp_${txDepth}` : null;
