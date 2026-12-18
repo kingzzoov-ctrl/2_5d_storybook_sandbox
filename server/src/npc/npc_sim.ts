@@ -51,8 +51,8 @@ export const NPC_STICKINESS = 0.15;
 /** 决策间隔:每个 NPC 最多每 500ms 重新评分一次(决策会查库存、问端口,比步进贵)。 */
 export const NPC_THINK_MS = 500;
 /**
- * 玩家搭话成功后,被搭话的居民原地站住多久(毫秒)。站住期间不决策、不挪步,需求照常衰减;
- * 再次被搭话从**那一刻**重新计时(不叠加),所以无界连点也只会多站 8 秒。
+ * 玩家搭话成功后的通常驻足时长(毫秒),再搭话从该次重新计时,不叠加。
+ * 驻足期间不发起新行为,但尚在退避的成年居民可以沿现有目标离开。
  */
 export const NPC_TALK_HOLD_MS = 8000;
 /** 目标等级 − NPC 等级 ≥ 此值,且血量低于下一条,就必须逃回镇子安全半径内。 */
@@ -425,7 +425,7 @@ export interface NpcSim {
   /** 推进一个 8Hz tick。`nowMs` 必须是调用方的单调时间,`rng` 是调用方注入的随机源。 */
   tick(nowMs: number, rng: () => number): void;
   /**
-   * 玩家搭话成功:这位居民原地站住 `NPC_TALK_HOLD_MS`(从 `nowMs` 起算,再次搭话重新计时、不叠加)。
+   * 玩家搭话成功:从 `nowMs` 起设置通常驻足期 `NPC_TALK_HOLD_MS`。再次搭话重新计时,不阻断已开始的成年退避。
    * 没有这个居民 ⇒ `false` 且什么都不改。
    */
   engage(npcId: string, nowMs: number): boolean;
@@ -489,12 +489,14 @@ interface Agent {
   homeCoolUntilMs: number;
   mode: 'NEAR' | 'FAR';
   lastSummaryMs: number;
+  /** 自上次远景摘要以来有未完成的退避;途中到达、放弃也不补算这段做工。 */
+  summaryRetreated: boolean;
   workAccumMs: number;
   lastPersistMs: number;
   persistedX: number;
   persistedY: number;
   levelUpDirty: boolean;
-  /** 被玩家搭话后站住,直到这个时刻(毫秒,内核钟);0 = 没被搭话。 */
+  /** 被玩家搭话后的通常驻足截止时刻(毫秒,内核钟);0 = 没被搭话。 */
   holdUntilMs: number;
   gone: boolean;
 }
@@ -697,7 +699,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
       target: null, done: false,
       waitUntilMs: 0, stuckTicks: 0, stallTicks: 0, bestDist: Infinity, avoid: keep ? prev.avoid : [],
       homeCoolUntilMs: keep ? prev.homeCoolUntilMs : 0,
-      mode: 'NEAR', lastSummaryMs: nowMs, workAccumMs: 0,
+      mode: 'NEAR', lastSummaryMs: nowMs, summaryRetreated: false, workAccumMs: 0,
       lastPersistMs: nowMs, persistedX: x, persistedY: y, levelUpDirty: false, holdUntilMs: keep ? prev.holdUntilMs : 0, gone: false,
     };
   }
@@ -1143,13 +1145,14 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     }
   }
 
-  function actFlee(a: Agent, nowMs: number): void {
+  function actFlee(a: Agent, nowMs: number, existingOnly = false): void {
     if (inTown(a.x, a.y)) {
       a.target = null;
       a.done = true;
       return;
     }
     if (a.target === null) {
+      if (existingOnly) return;
       const c = port.townCenter();
       setTarget(a, { x: c.x, y: c.y, refId: null });
     }
@@ -1158,6 +1161,22 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
       a.target = null;
       a.done = true;
     }
+  }
+
+  function hasRetreatTarget(a: Agent): boolean {
+    return !a.gone && a.stage === 'ADULT' && a.hp > 0 && a.behavior === 'FLEE' && a.target !== null && !a.done;
+  }
+
+  /** 只推进内核现有的具身退避,不查询存档或重选目标;true 也包括本拍刚结束的退避。 */
+  function continueRetreat(a: Agent, nowMs: number): boolean {
+    if (!hasRetreatTarget(a)) return false;
+    if (nowMs - a.behaviorSinceMs > NPC_BEHAVIOR_TIMEOUT_MS) {
+      a.target = null;
+      a.done = true;
+    } else if (nowMs >= a.waitUntilMs) {
+      actFlee(a, nowMs, true);
+    }
+    return true;
   }
 
   function actRest(a: Agent, nowMs: number): void {
@@ -1271,9 +1290,10 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
   function nearStep(a: Agent, nowMs: number, rng: () => number): void {
     stats.nearSteps++;
     decayNeeds(a, NPC_TICK_MS / 1000);
-    /* 被玩家搭话:站住到 `holdUntilMs`。只挡「决策」与「行动」,不挡上面的需求衰减 ——
-       站着说话不等于时间冻结,饿了照样饿;期满后带着原来的目标接着干。 */
-    if (nowMs < a.holdUntilMs) return;
+    if (nowMs < a.holdUntilMs) {
+      continueRetreat(a, nowMs);
+      return;
+    }
     const sinceThink = nowMs - a.lastThinkMs;
     const interval = a.hp < NPC_FLEE_HP_RATIO ? NPC_THINK_MS : NPC_MIN_DWELL_MS;
     if (sinceThink >= NPC_THINK_MS && (a.done || sinceThink >= interval)) think(a, nowMs);
@@ -1286,16 +1306,20 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
   }
 
   /**
-   * 摘要模拟(离所有玩家很远):不寻路、不决策,只推进饥饿 / 社交结算,并按「在岗时间」
-   * 走真实端口采集 —— 资源点照样被消耗,物品照样只来自端口。孩子不远采:资源必须在家附近。
+   * 摘要模拟(离所有玩家很远):不选择动作或目标,按「在岗时间」走真实端口采集。
+   * 遇到对话驻足或退避的这一段只推进需求,不能拿来进食或累计做工。孩子不远采。
    */
   function summaryStep(a: Agent, nowMs: number): void {
     stats.farSteps++;
     const dt = (nowMs - a.lastSummaryMs) / 1000;
+    // 先看整个摘要区间:即使驻足或退避在本拍结算前结束,也不能补算这一段。
+    const paused = a.lastSummaryMs < a.holdUntilMs || a.summaryRetreated;
     a.lastSummaryMs = nowMs;
+    a.summaryRetreated = false;
     a.hunger = clamp01(a.hunger + dt / 1800);
     a.social = clamp01(a.social + dt / 1200);
     if (a.hunger >= 1) a.hp = Math.max(NPC_HP_FLOOR, a.hp - dt / 900);
+    if (paused) return;
     if (a.hunger >= 0.5) {
       if (!alive(a)) return;
       for (let i = 0; i < NPC_SUMMARY_MAX_MEALS && a.hunger >= NPC_FULL_HUNGER; i++) {
@@ -1337,10 +1361,13 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
       const mode = d > LIVING_NPC_FAR_DISTANCE ? 'FAR' : 'NEAR';
       if (mode !== a.mode) {
         a.mode = mode;
-        a.target = null;
-        a.done = true;
-        a.waitUntilMs = 0;
+        if (!hasRetreatTarget(a) || nowMs - a.behaviorSinceMs > NPC_BEHAVIOR_TIMEOUT_MS) {
+          a.target = null;
+          a.done = true;
+          a.waitUntilMs = 0;
+        }
         a.lastSummaryMs = nowMs;
+        a.summaryRetreated = false;
       }
     }
   }
@@ -1382,7 +1409,10 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
       for (const a of agents) {
         if (a.gone) continue;
         if (a.mode === 'NEAR') nearStep(a, nowMs, rng);
-        else if (nowMs - a.lastSummaryMs >= farPeriodMs) summaryStep(a, nowMs);
+        else {
+          if (continueRetreat(a, nowMs)) a.summaryRetreated = true;
+          if (nowMs - a.lastSummaryMs >= farPeriodMs) summaryStep(a, nowMs);
+        }
         if (!a.gone) maybePersist(a, nowMs);
       }
       if (agents.some((a) => a.gone)) agents = agents.filter((a) => !a.gone);
