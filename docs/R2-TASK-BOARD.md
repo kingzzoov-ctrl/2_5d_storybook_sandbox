@@ -134,7 +134,7 @@
 - [ ] **R2-ART-11｜P2｜可领｜音频＋界面：音效和静音提示。** 15 个声音位置，逐项列来源、触发、停止和无声替代。 <a name="r2-art-11"></a>[执行卡](R2-STEPS-ART.md#r2-art-11)
 - [ ] **R2-ART-12｜P1｜进行中｜技术美术＋总装：图集、预算与房间显示。** 按包核来源和预算，接入须取到同访次权威投影，交失效、降级与资源回收路径。 <a name="r2-art-12"></a>[执行卡](R2-STEPS-ART.md#r2-art-12)
 
-> R2-ART-12｜Codex｜水情卡子项待审｜0789a83｜`feat/r2-art12-live-creek-gauges`｜溪湾水务只读、低地访次、私有卡片与导出脚本｜待独立复审｜[4798897](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/4798897f7d92adf50c5a13c4467afe63c0336ff4) · [装配与预算](R2-CREEK-WATERWORKS.md)｜原件未独审，正式入房、实际撤权通知与设备未验｜先查同人换访、低水回落及图页迟到，再评估场景接线｜2026-12-18 13:57 UTC+8
+> R2-ART-12｜Codex｜水情卡子项待审｜d543237｜`feat/r2-art12-live-creek-gauges`｜溪湾水务只读、低地访次、私有卡片与导出脚本｜待独立复审｜[原实现 4798897](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/4798897f7d92adf50c5a13c4467afe63c0336ff4) · [含 #216 失效处理 37ffb4e](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/37ffb4e9400112c7f73a3c37f20e8994daeced5e) · [装配与预算](R2-CREEK-WATERWORKS.md)｜原件未独审，正式入房、实际撤权通知与设备未验｜先查同人换访、低水回落及图页迟到，再评估场景接线｜2026-12-18 14:25 UTC+8
 
 - [ ] **R2-ART-13｜P1｜后续｜独立验收：整体制作接入后的真机与画面验收。** 同版设备矩阵、可读性、低动效、性能与恢复证据，交 REL-01。 <a name="r2-art-13"></a>[执行卡](R2-STEPS-ART.md#r2-art-13)
 
