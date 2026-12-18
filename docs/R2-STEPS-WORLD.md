@@ -56,6 +56,8 @@
 
 ## R2-WLD-03
 
+> **执行中：世界地形代理**（原生 Dot）｜本次子项：核夜窑 K0 高岸的实际安全退路及施工断点｜认领基线：`e12d33fa6306`｜2026-12-18 10:24（UTC+8）。只代表本次子项，不代表整卡通过或前置解除。
+
 **分别核对北坡与南崖两条早岔** · [认领与原范围](R2-TASK-BOARD.md#r2-wld-03) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_creek_early_branch_geography.ts](../server/src/world/chapters/r2_creek_early_branch_geography.ts) · [creek_bay_graybox.ts](../server/src/world/chapters/creek_bay_graybox.ts) · [crimson_windpass_scene.ts](../server/src/world/chapters/crimson_windpass_scene.ts) · [night_kiln_scene.ts](../server/src/world/chapters/night_kiln_scene.ts)
