@@ -104,13 +104,16 @@
 - [ ] **R2-ART-04｜P2｜可领｜角色＋居民：成长和换装。** 三阶段独立体型、槽位和回退，只接 NPC-04 允许公开的外观。 <a name="r2-art-04"></a>[执行卡](R2-STEPS-ART.md#r2-art-04)
 - [ ] **R2-ART-05｜P1｜待审｜场景：溪湾绞闸与水尺四态原件。** 只交静态端点、可编辑源、导出与条件表，动态和玩家端另交。 <a name="r2-art-05"></a>[执行卡](R2-STEPS-ART.md#r2-art-05)
 
-> R2-ART-05｜Codex｜待审｜f0296bb｜art/r2-creek-water-and-workplan｜`art/r2/source/environments/creek-bay/waterworks/v1/`｜待独立复审｜[b3001e7](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/b3001e76097dcbf4af909f756849c146712858d4) · [图页和命令](../art/r2/source/environments/creek-bay/waterworks/v1/README.md)｜没有公开实时投影或默认挂载，未做游戏测试｜先核四格顺序、脚点和水况条件｜2026-12-18 10:35 UTC+8
+> R2-ART-05｜Codex｜待审｜f0296bb｜[原件入库 #139](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/139) · 937fc83｜`art/r2/source/environments/creek-bay/waterworks/v1/`｜待独立复审｜[b3001e7](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/b3001e76097dcbf4af909f756849c146712858d4) · [图页和命令](../art/r2/source/environments/creek-bay/waterworks/v1/README.md)｜没有公开实时投影或默认挂载，未做游戏测试｜先核四格顺序、脚点和水况条件｜2026-12-18 10:35 UTC+8
 
 - [ ] **R2-ART-06｜P1｜可领｜场景＋故事：镇与溪湾工艺、地标和修复。** 交出镇三景、工艺分镜、首章五格和光照变体，分开水、邮和本人回执。 <a name="r2-art-06"></a>[执行卡](R2-STEPS-ART.md#r2-art-06)
 - [ ] **R2-ART-07｜P2｜可领｜场景＋世界：后七区地标与退路。** 按地图版号逐区交入口、设施状态与退路，闭锁地区不显示可通行。 <a name="r2-art-07"></a>[执行卡](R2-STEPS-ART.md#r2-art-07)
 - [ ] **R2-ART-08｜P2｜可领｜生物：常驻生物与动作。** 24 项分区登记，先交草甸三种四姿，标前摇、撤离和真实行为来源。 <a name="r2-art-08"></a>[执行卡](R2-STEPS-ART.md#r2-art-08)
 - [ ] **R2-ART-09｜P2｜可领｜生物＋战斗：八首领与预警。** 先交波波八态和三联预警，再交其余七位的专属形体、读招和撤场。 <a name="r2-art-09"></a>[执行卡](R2-STEPS-ART.md#r2-art-09)
-- [ ] **R2-ART-10｜P1｜可领｜界面＋客户端：反馈图章与手机画面。** 12 枚图章、横竖探索和战斗布局、读屏和重连反馈。 <a name="r2-art-10"></a>[执行卡](R2-STEPS-ART.md#r2-art-10)
+- [ ] **R2-ART-10｜P1｜待审｜界面＋客户端：反馈图章与手机画面。** 12 枚图章、横竖探索和战斗布局、读屏和重连反馈。 <a name="r2-art-10"></a>[执行卡](R2-STEPS-ART.md#r2-art-10)
+
+> R2-ART-10｜Codex｜待审｜937fc83｜art/r2-feedback-stamps｜`art/r2/source/ui/feedback/v1/`｜待独立复审｜[6b6d873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/6b6d87376c3b7c11f80073032d0799f673efe74c) · [手机界面与图章](../art/r2/source/ui/feedback/v1/README.md)｜仅静态稿，未修改客户端，未验设备｜核对三种尺寸、提示状态与裁片，交 ART-12 接入｜2026-12-18 10:44 UTC+8
+
 - [ ] **R2-ART-11｜P2｜可领｜音频＋界面：音效和静音提示。** 15 个声音位置，逐项列来源、触发、停止和无声替代。 <a name="r2-art-11"></a>[执行卡](R2-STEPS-ART.md#r2-art-11)
 - [ ] **R2-ART-12｜P1｜可领｜技术美术＋总装：图集、预算与房间显示。** 按包核来源和预算，接入须取到同访次权威投影，交失效、降级与资源回收路径。 <a name="r2-art-12"></a>[执行卡](R2-STEPS-ART.md#r2-art-12)
 - [ ] **R2-ART-13｜P1｜后续｜独立验收：整体制作接入后的真机与画面验收。** 同版设备矩阵、可读性、低动效、性能与恢复证据，交 REL-01。 <a name="r2-art-13"></a>[执行卡](R2-STEPS-ART.md#r2-art-13)
