@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **当前流转（2026-12-18 12:48，北京时间）**：[#161 手机播种](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/161)、[#166 普通合成](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/166)、[#167 溪湾见证](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/167)、[#168 目标脚格](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/168) 已合。正式落身、同档写权和真机验收仍未交。
+> **当前流转（2026-12-18 13:20，北京时间）**：[#180](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/180) 普通本人真采集、[#181](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/181) 重连姿态与确认分流、[#184](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/184) 同房复归、[#186](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/186) 露天作物省扫描、[#187](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/187) 居民招呼已合。正式跨区仍缺目标真实落身和角色写权。
 
 
 本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，美术已启用，整体制作接入后再测试，未开放部署。源码复审不是实机验收。
@@ -23,12 +23,12 @@
 
 | 角色 | 首要任务 | 状态与交接点 |
 | --- | --- | --- |
-| 总装 | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 总装查原生背包严格载入和实际唯一写者；关停中后台炼金、普通绑定子项已合。 |
-| 世界 | [R2-WLD-02](R2-STEPS-WORLD.md#r2-wld-02) | 世界地形代理核高岸空田的正式读者；原门与占脚子项已合，落身未交。 |
-| 故事 | [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) | 主线代理只读核 D0 邮路和真实后继；C1 见证回读已合，潮盐缺活房。 |
-| 经济 | [R2-ECO-07](R2-STEPS-ECONOMY.md#r2-eco-07) | 经济代理执行同板动态委托房间归属，大背包合成与炼金次数回执已合。 |
-| 战斗/客户端 | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 战斗代理对照普通果冻王祭坛反馈；生态准确取堆因旧断言暂缓。 |
-| 居民/家户 | [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04) | 居民代理执行生产台词投影，保留原名册形状、儿童内核与权限。 |
+| 总装 | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 总装核超期和旧席写入；普通同房复归及单人保存计数已合。 |
+| 世界 | [R2-WLD-01](R2-STEPS-WORLD.md#r2-wld-01) | 世界地形代理补手机点放的当前人和背包条件；不改变稀疏世界投影。 |
+| 故事 | [R2-QUE-04](R2-STEPS-STORY.md#r2-que-04) | 主线代理的普通未交原因已合；R2 河原交托仍待。 |
+| 经济 | [R2-ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02) | 经济代理核耕作现有真实写口；露天省扫已合，可逆铺地和持久长史未交。 |
+| 战斗/客户端 | [R2-CMB-01](R2-STEPS-COMBAT.md#r2-cmb-01) | 战斗代理复核精确生态取堆与旧契约；普通 ACK 与旧 Boss 退场已合。 |
+| 居民/家户 | [R2-NPC-03](R2-STEPS-LIFE.md#r2-npc-03) | 居民代理执行普通双层改单层的真实床位防重占；非正式家户。 |
 
 ## 已勾｜范围内完成
 
