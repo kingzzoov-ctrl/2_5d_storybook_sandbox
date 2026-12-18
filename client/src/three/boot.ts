@@ -1559,7 +1559,29 @@ export function boot(container: HTMLElement): BootHandle {
   function refreshGroundSprites(): void {
     if (!propAtlasReady || propAtlasImg === null) return;
     const seen = new Set<string>();
-    for (const g of planGroundSprites(groundList)) {
+    const plans = planGroundSprites(groundList);
+    // Group only sprites that already share an exact downlinked display anchor. Raw piles stay untouched.
+    const anchorOf = (g: { x: number; y: number }): string => `${g.x},${g.y}`;
+    const kindsByAnchor = new Map<string, Map<number, number>>();
+    for (const g of plans) {
+      const anchor = anchorOf(g);
+      let kinds = kindsByAnchor.get(anchor);
+      if (kinds === undefined) {
+        kinds = new Map();
+        kindsByAnchor.set(anchor, kinds);
+      }
+      kinds.set(g.itemId, g.atlasCell);
+    }
+    const fans = new Map<string, readonly number[]>();
+    for (const [anchor, kinds] of kindsByAnchor) {
+      if (kinds.size < 2 || kinds.size > 3) continue;
+      const cells = [...kinds.values()];
+      if (cells.some((cell) => cell < 0) || new Set(cells).size !== kinds.size) continue;
+      // Same kind keeps one visual slot, even when the wire has more than one stack of it.
+      fans.set(anchor, [...kinds.keys()].sort((a, b) => a - b));
+    }
+
+    for (const g of plans) {
       seen.add(g.key);
       const material = propMaterialOf(propAtlasImg, g.atlasCell);
       if (material === null) continue;
@@ -1575,6 +1597,14 @@ export function boot(container: HTMLElement): BootHandle {
       /* ★ WS-FND-281:取高走 `groundItemZ`(与 `applyTerrainChunks` 里块落地后的回头重算同一个口径,不许各写一份)。 */
       const gz = groundItemZ(zAt, g.x, g.y);
       sp.position.set(g.x + 0.5, g.y + 0.5, gz);
+      // Use the sprite's screen-facing anchor, not a different world position or terrain cell.
+      const fan = fans.get(anchorOf(g));
+      const slot = fan === undefined ? 0 : fan.indexOf(g.itemId) - (fan.length - 1) / 2;
+      const size = fan === undefined ? GROUND_SPRITE_WORLD : GROUND_SPRITE_WORLD * (fan.length === 2 ? 0.58 : 0.44);
+      sp.center.set(SPRITE_CENTER_X - slot * 1.05, SPRITE_CENTER_Y);
+      sp.scale.set(size, size, 1);
+      // Three's sprite culling sphere ignores center offsets near the viewport edge.
+      sp.frustumCulled = slot === 0;
       sp.visible = true;
     }
     for (const [key, sp] of groundSprites) {
