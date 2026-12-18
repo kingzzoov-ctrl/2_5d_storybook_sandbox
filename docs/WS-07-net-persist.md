@@ -1,5 +1,7 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+R2 的[溪湾水情读口](R2-CREEK-WATERWORKS.md)绑定受信宿主当前身体与访次，逐次核同一存档。只读操作不占用原联机协议，失效时由宿主立即关闭。
+
 > 对应设计手册 §7.1(存档与持久化)、§7.2(状态 Schema)、§2.1(20Hz 高频帧)。
 > 冻结层依赖:`shared/types/tile.ts`、`shared/types/physics.ts`、`shared/types/entities.ts`、`shared/constants/items.ts`。
 

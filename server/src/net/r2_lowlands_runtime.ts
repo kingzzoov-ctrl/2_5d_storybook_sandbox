@@ -197,6 +197,38 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     },
   });
   const bridge=bound.bridge, opening=bound.opening;
+  /** Only a trusted host may bind this synchronous read port. Capture the
+   * materialization as well as the visit: rejoining the same saved visit
+   * must not resurrect a card from the departed body. No frame polling. */
+  function waterworks(session:S) {
+    try {
+      if(db.isTransactionActive?.()!==false)return null;
+      const seat=crew(session);
+      if(!seat)return null;
+      const {actorId,visit}=seat,body=bodies.get(actorId);
+      if(!body||body.region!==creek||body.visit!==visit||authority.currentSessionOf(actorId)!==session)return null;
+      let closed=false;
+      function current(){
+        if(closed||db.isTransactionActive?.()!==false)return false;
+        const now=crew(session);
+        return now?.actorId===actorId&&now.visit===visit&&authority.currentSessionOf(actorId)===session&&
+          bodies.get(actorId)===body&&validSave();
+      }
+      return Object.freeze({
+        read(){
+          try{
+            if(current()){
+              const sample=repair.readWaterworks(session,actorId);
+              if(sample&&current())return Object.freeze({profile:'r2-creek-waterworks@1' as const,visit,...sample});
+            }
+          }catch{/* A failed seat check must also revoke this reader. */}
+          closed=true;
+          return null;
+        },
+        close(){closed=true;},
+      });
+    }catch{return null;}
+  }
   return Object.freeze({
     normalEntry:false as const,
     /** Trusted server scheduler owns both initial join and destination materialization. */
@@ -252,7 +284,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       choose:opening.chooseShift,take:opening.takePost,return:opening.returnPost,deliver:opening.deliverPost,
       lamp:opening.readReturnLamp,bookmark:opening.keepBookmark,craft:opening.craftOnBench}),
     creek:Object.freeze({
-      read:bridge.creek.readOwn,observe:bridge.creek.observe,
+      read:bridge.creek.readOwn,observe:bridge.creek.observe,waterworks,
       accept(s:S,r:'repair'|'courier'|'ecology'){
         return r==='repair'||r==='ecology'||(r==='courier'&&post?.allowsWork())?
           bridge.creek.accept(s,r):deny('route-not-installed');
