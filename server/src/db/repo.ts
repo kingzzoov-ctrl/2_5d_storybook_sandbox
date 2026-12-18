@@ -2404,6 +2404,11 @@ export function savePlayerLedgers(
   });
 }
 
+function readPlayerLedgerUser(db: DbLike, userId: string): PlayerRecord | undefined {
+  if (typeof userId !== 'string' || userId.length === 0) return undefined;
+  return getUser(db, userId);
+}
+
 /**
  * 读回一个玩家的背包账(与 `savePlayerLedgers` 对偶)。
  *
@@ -2418,10 +2423,35 @@ export function savePlayerLedgers(
  * `counts.size === 0 && total === 0` 且 `version` 认识。
  */
 export function loadPlayerLedger(db: DbLike, userId: string): PlayerLedgerRead | undefined {
-  if (typeof userId !== 'string' || userId.length === 0) return undefined;
-  const row = getUser(db, userId);
-  if (!row) return undefined;
-  return parsePlayerLedger(row.inventory_json);
+  return parsePlayerLedger(readPlayerLedgerUser(db, userId)?.inventory_json);
+}
+
+export type PlayerLedgerObservation =
+  | { kind: 'missing-user' | 'uninitialized' | 'unreadable'; ledger?: undefined }
+  | { kind: 'canonical-empty' | 'canonical-positive' | 'tolerated-empty' | 'tolerated-positive'; ledger: PlayerLedgerRead };
+
+function isCanonicalStoredPlayerLedger(raw: string, ledger: PlayerLedgerRead): boolean {
+  if (ledger.drift || !Number.isSafeInteger(ledger.total) || ledger.total < 0) return false;
+  for (const [id, count] of ledger.counts) {
+    if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(count) || count <= 0) return false;
+  }
+  /* 只作比对：正规写器原样往返才给严格标签。容错解析的结果仍原样交给普通读回。 */
+  try { return serializePlayerLedger(ledger).json === raw; } catch { return false; }
+}
+
+/** 用普通读回的同一行辨认来源；不再查库，不把原始 JSON 放进结果或日志。 */
+export function observePlayerLedger(db: DbLike, userId: string): PlayerLedgerObservation {
+  const user = readPlayerLedgerUser(db, userId);
+  if (!user) return { kind: 'missing-user' };
+  const raw = user.inventory_json;
+  const ledger = parsePlayerLedger(raw);
+  if (ledger === undefined) return { kind: raw === '{}' ? 'uninitialized' : 'unreadable' };
+  const empty = ledger.counts.size === 0 && ledger.total === 0;
+  const canonical = isCanonicalStoredPlayerLedger(raw, ledger);
+  const kind = canonical
+    ? (empty ? 'canonical-empty' : 'canonical-positive')
+    : (empty ? 'tolerated-empty' : 'tolerated-positive');
+  return { kind, ledger };
 }
 /* ═══════════ 17. 房间系统台账(WS-FND-165:结算幂等跨进程)═══════════
  *
