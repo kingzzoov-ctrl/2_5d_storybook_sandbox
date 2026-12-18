@@ -6,6 +6,24 @@
 - 固定章和玩法分别报告已登记服务。登记了地图不代表该区任务、工位或通行可用；其余六区当前闭锁。[首章服务端](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)另在 #115 合入，本登记口不负责装配房间。
 - 溪湾 `creek-bay-graybox@2` 的北界格是 `(88,0)`，沿 R14 到北堤 `(88,12)`，与河原 `orchard-valley-first-mill@1` 高岸门 `(4,16)` 对应。地理合同只提供两端地面路径；正式跨界必须另查活房间的真实碰撞、当事人章末与可回程状态，不能凭这两个坐标传送或签个人证据。
 
+## 九区接手表：从普通入口看到什么
+
+按 [#129](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/129) 主干静态核对。普通 [play 入口](../scripts/play.ts) 默认仍装同一张 [v1 晨曦群岛](../shared/world/overworld.ts)：从镇广场 `(256,260)` 可走到西街阿榫的工作一带（名册家点 `(243,252)`，原木工台 `(242,251)`；本人会走动），再去西北草甸采真暖松 #101。原[木匠差事](../server/src/npc/overworld_npcs.ts)以本人六根木料换 #203 石镐。这不是 R2 的出生、通行或任务进度，旧区域的居民和差事也不是 R2 岗位。
+
+下表的「准登记」仅指[登记白名单](../server/src/world/r2_production_regions.ts)接受该地图版本；仍须宿主提供同档、同世代的真实活房。「受信装配」是服务器有真实地块和动作的可装配源码，**未接普通入口**；「局部」只承认指定版的地形/动作证据，不是正式房。九区目前都未从普通入口开放。下表前置与[任务板](R2-TASK-BOARD.md)对齐；跨房统一先满足 INT-01～04 的真实落脚、单一写者、断线复归和身份准入，玩家不能自报房间或来处。坐标是该版格坐标，不是跨版通用落点。
+
+| 地区 | 当前精确地图与接线 | 首个原生地物、玩法接点 | 仍封的出口／接手第一步 |
+| --- | --- | --- | --- |
+| 晨曦镇 `dawn-town` | [dawn-town-first-shift@1](../server/src/world/chapters/dawn_town_scene.ts)，准登记、#115 受信装配。 | 镇门 `(4,12)` → 泉边验空桶 #528 `(8,10)`、读告示 #516 `(12,11)` → 派工台 `(25,5)` 办本人邮班，不是实际水尺读数。木工台 #502 在 `(9,4)`，不是 v1 木匠任务。 | 受信源码已有林缘过界，普通入口未接；WLD-01 仍须核实本人回程书签、原路回访和安全复归。木班按 #121 保持关闭，先将 ECO-03/QUE-01 的本人原生扣木、实产和动作回执同提交。 |
+| 双叉溪湾 `creek-bay` | [creek-bay-graybox@2](../server/src/world/chapters/creek_bay_hydraulics.ts)，准登记、#115 受信装配。 | 西入口 `(6,34)` → 工棚 `(28,16)`，#502 在 `(28,14)`；邮路实脚 P `(37,48)` → J `(37,44)` → U `(57,21)`。D1 导板、D2 原封件、D3 河狸准备各有条件，不拿路牌或旁观代替本人下游读水。 | R14 北界 `(88,0)` 到河原仅有双端地理；风廊北坡和夜窑南崖仍岩封，东界也不借作出口。先核 QUE-03 本人真见证，再接 WLD-01 的同档双岸和 WLD-03 的独立早岔。 |
+| 果园河原 `orchard-valley` | [orchard-valley-first-mill@1](../server/src/world/chapters/orchard_valley_scene.ts)，准登记；#115 首章没有装这间房。 | 高岸门 `(4,16)` → 农仓脚 `(18,10)`（#516 在 `(18,9)`）→ 西磨 `(10,8)`、东磨 `(26,6)` 或渡账 `(34,10)`。有工位地物，不等于有可领粮、当班居民或首磨完工。 | 未接正式溪湾返程、潮盐/糖汐两条渡线。先按 WLD-02/ECO-01/02 核真同档种源和原生播收，再按 ECO-04/NPC-02/QUE-04 核本人同批、实际双磨和交托；WLD-04 另接空手安全退回。 |
+| 绯樱风廊 `crimson-windpass` | [crimson-windpass-shift-study@1](../server/src/world/chapters/crimson_windpass_scene.ts) 局部；另有 `crimson-windpass-w8-passage@1` 独立版。两者均未准登记。 | W0 `(18,55)` → W1 竹棚 `(22,43)` → W2 汤屋 `(38,38)`；可认实体汤屋和本地回步，不认双岗已接班。 | 溪湾北坡仍封；通云缆的 W8 `(70,13)` 在基础版仍是墙。先核 WLD-03 同版对岸与 QUE-05 本人汤屋子步，再接 WLD-05 的真实返站。#128 狐苑原生退场只限原选修，不开放交通。 |
+| 夜窑槽 `night-kiln` | [night-kiln-shift-manual@1](../server/src/world/chapters/night_kiln_scene.ts) 局部；K9 `night-kiln-k9-walking-study@1` 是另一版本。均未准登记。 | K0 `(14,11)` → K2 `(25,28)` → K4 `(38,13)` 的原干走廊各 28 步；借灯牌 #516 在 `(24,27)`，K4 #522 是撤离标，不是可借的灯。 | 溪湾南崖仍封，深矿及海岸不开放；基础版 K9 `(86,19)` 是墙，货道仅在指定扩展版。先核 WLD-03 真接岸和本人的 K0 到访，再装 QUE-05 的原生灯租借/归还事务；走到牌前不算归还。 |
+| 潮盐海隘 `salt-tide-strait` | [salt-tide-strait-beacon-story@1](../server/src/world/chapters/salt_tide_beacon_story_scene.ts) 与 [salt-tide-strait-archive-walk@1](../server/src/world/chapters/salt_archive_landing_scene.ts) 已有地理合同，未准登记。 | T0 `(10,35)` → T2 邮站 `(25,27)`（#516 在 `(24,26)`）→ T4 高岸 `(48,22)`，检查真岸、信标和原路退回；干岸不证明已装潮汐/供电。 | 河原渡船和 T10 `(82,14)` 到回页未开；T10 干路只在 archive-walk 版。先核 WLD-04/ECO-06 同档两岸和不困人的回程，QUE-06 另核本人原哨证据；不能把别处信标当通行凭据。 |
+| 糖汐滩 `sugar-tide-shoal` | [sugar-tide-shoal-dry-carry@1](../server/src/world/chapters/sugar_tide_shoal_scene.ts)，局部，未准登记；原隔离渡运不是普通房。 | 河原来向北码头 `(10,18)` → 烘炉脚 `(46,27)`（#508 在 `(47,26)`）→ 收货脚 `(73,33)`；已有阴凉和南侧两条干线，不等于真实保鲜账。 | 河原正式往返未开，山脊 `(82,47)`、帆口 `(81,10)` 封；没有潮盐直达。先核 WLD-04/ECO-06 同一批的干湿、过期、拒收和返原岸，再接 QUE-06 本人的到货证据。 |
+| 云缆群岛 `cloud-cable-isles` | [cloud-cable-isles-two-dock-study@1](../server/src/world/chapters/cloud_cable_isles_scene.ts)，局部，未准登记。 | 迎风站 `(12,14)` ↔ 背风站 `(48,24)`，原遮风路经过 `(33,29)`。双站牌和本地步行有实体，缆车、风窗和运力尚不是正式服务。 | 正式风廊对接未开；下回页的 `(27,7)` 仍是岩，云鲸口 `(56,12)` 也封。先核 WLD-05 的 W8 双端同版与原路返回，再核 QUE-06 两站各自的时间/签收，不用“到过一个站”代两站。 |
+| 回页发条城 `clockwork-archive` | [clockwork-archive-foyer-study@1](../server/src/world/chapters/clockwork_archive_scene.ts) 可读前庭；货口可核 `clockwork-archive-case-opening@1`；货口／信标岸的组合版为 `clockwork-archive-case-relay-workshop@1`。均未准登记。 | P0 货口 `(5,14)` 或 P1 信标岸 `(5,26)` → 阅览台 `(40,14)` → 检修脚 `(40,26)`；前庭可读原地退回，不等于有原件来处或真正继电结论。 | K9/T10 配对未开，云缆无真实接岸；内城转盘 `(48,20)` 仍封，返镇未接。先核 WLD-05 原到访的同人原门，QUE-06 再核同批粮、错班时序、夜窑/潮盐独立原件三组关系和真实回镇。 |
+
 ### 溪湾两条早岔：两端局部干路，跨区仍关闭
 
 [早岔地理合同](../server/src/world/chapters/r2_creek_early_branch_geography.ts)只读现有实际地图：原样保留溪湾 `creek-bay-graybox@2` 的北岸、东岸、水力与旧路，**不把去河原的北界或溪湾东界借作这两条出口**。坐标为真实格，脚点在格心、同层 z0；绯樱的纸稿高程、夜窑的负层尚不在这些地图版本里。
