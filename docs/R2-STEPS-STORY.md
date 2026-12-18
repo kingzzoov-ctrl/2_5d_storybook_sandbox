@@ -76,6 +76,8 @@
 
 ## R2-QUE-03
 
+> **首次读尺子项待审 · Codex**　[6ffcf08](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/6ffcf082c1bf08073aca18195dc4687cacf1d0cf) 沿用[水务三尺范围](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)。核公共通水已记、现场已退回 315 时不能新增本人见证，再核已见证本人能回读。前一子项的复核不覆盖此变更。
+
 > **本人章末回读子项：主线代理交件、经济代理已静审**｜同档同人已见证可回读原凭据，不返跑水尺、不重发；首次仍须真实脚位、实水、本人工作及外层提交。不能凭此开河原。
 
 **以实际贡献和亲眼读水签溪湾章末** · [认领与原范围](R2-TASK-BOARD.md#r2-que-03) · [总索引](R2-EXECUTION.md)
