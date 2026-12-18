@@ -120,6 +120,8 @@
 
 ## R2-QUE-06
 
+> **执行中：主线代理**（原生 Dot）｜本次子项：核回页 P0/P1 正式开案所需的原生接点｜认领基线：`e12d33fa6306`｜2026-12-18 10:24（UTC+8）。只代表本次子项，不代表整卡通过或前置解除。
+
 **分章串起三条因果链并回到晨曦** · [认领与原范围](R2-TASK-BOARD.md#r2-que-06) · [总索引](R2-EXECUTION.md)
 
 **先读**　[R2-CAMPAIGN-PRODUCTION-SCRIPT.md](R2-CAMPAIGN-PRODUCTION-SCRIPT.md) · [r2_campaign_book.ts](../shared/content/r2_campaign_book.ts) · [DESIGN-R2-MAINLINE-SPINE.md](DESIGN-R2-MAINLINE-SPINE.md) · [DESIGN-R2-REGIONS-SWEETS-CLOUD-FINALE.md](DESIGN-R2-REGIONS-SWEETS-CLOUD-FINALE.md)

@@ -72,6 +72,8 @@
 
 ## R2-NPC-04
 
+> **执行中：居民代理**（原生 Dot）｜本次子项：修订子代出生时钟与外形／生命读口边界｜认领基线：`e12d33fa6306`｜2026-12-18 10:24（UTC+8）。只代表本次子项，不代表整卡通过或前置解除。
+
 **持久保存子代、成长与多世代关系** · [认领与原范围](R2-TASK-BOARD.md#r2-npc-04) · [总索引](R2-EXECUTION.md)
 
 **先读**　[npc_life.ts](../server/src/npc/npc_life.ts) · [npc_breed.ts](../server/src/npc/npc_breed.ts) · [livingworld_sqlite_store.ts](../server/src/db/livingworld_sqlite_store.ts) · [r2_birth_appearance.ts](../server/src/npc/r2_birth_appearance.ts) · [r2_appearance_projection.ts](../server/src/npc/r2_appearance_projection.ts)

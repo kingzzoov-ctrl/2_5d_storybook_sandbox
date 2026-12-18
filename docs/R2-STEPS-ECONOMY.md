@@ -112,6 +112,8 @@
 
 ## R2-ECO-06
 
+> **执行中：经济代理**（原生 Dot）｜本次子项：核糖汐本人货装卸、拒收、维护批和空手退回的实际接口｜认领基线：`e12d33fa6306`｜2026-12-18 10:24（UTC+8）。只代表本次子项，不代表整卡通过或前置解除。
+
 **追踪同一货批渡运和糖汐烘焙** · [认领与原范围](R2-TASK-BOARD.md#r2-eco-06) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_orchard_sugar_transfer.ts](../server/src/sim/r2_orchard_sugar_transfer.ts) · [r2_orchard_sugar_passage.ts](../server/src/sim/r2_orchard_sugar_passage.ts) · [sugar_tide_shoal_scene.ts](../server/src/world/chapters/sugar_tide_shoal_scene.ts) · [DESIGN-R2-REGIONS-SWEETS-CLOUD-FINALE.md](DESIGN-R2-REGIONS-SWEETS-CLOUD-FINALE.md)

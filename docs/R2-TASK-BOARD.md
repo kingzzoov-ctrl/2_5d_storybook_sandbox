@@ -1,5 +1,8 @@
 # 晨曦群岛 R2｜任务认领与交接
 
+> **本轮认领（2026-12-18 10:24，北京时间）**：已由六位原生 Dot 代理实际接手，[INT-02](R2-STEPS-HOST.md#r2-int-02)、[WLD-03](R2-STEPS-WORLD.md#r2-wld-03)、[QUE-06](R2-STEPS-STORY.md#r2-que-06)、[CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04)、[ECO-06](R2-STEPS-ECONOMY.md#r2-eco-06)、[NPC-04](R2-STEPS-LIFE.md#r2-npc-04) 的执行卡下分别注明负责人和窄项。原行的前置阻塞、验收及勾选不变。
+
+
 本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，生产美术、测试、部署暂停。源码复审不是实机验收。
 
 **[逐项执行手册与跨组依赖](R2-EXECUTION.md)** · 每行末尾可直达操作步骤、正反例和交付物。已勾项只作复核，状态和负责人以本页及在途登记为准。
