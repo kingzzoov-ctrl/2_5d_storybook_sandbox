@@ -33,6 +33,7 @@ interface Trial {
   readonly observed: Set<Dock>;
   readonly checked: Set<Dock>;
   returnMarkerChecked: boolean;
+  returnedAfterSign: boolean;
 }
 interface Member {
   readonly actor: string;
@@ -42,12 +43,12 @@ interface Member {
 
 /** Not a safe arrival oracle, freight delivery, weather observation or launch authority. */
 export function createCloudCableIslesPreview(o: CloudCableIslesPreviewOptions) {
-  const { verifyCheckedDock: _practiceCompositionPort, ...standalone } = createCloudDockPractice(o);
+  const { verifyCheckedDock: _practiceCompositionPort, returnSignedKit: _signedReturnPort, ...standalone } = createCloudDockPractice(o);
   return Object.freeze(standalone);
 }
 
-/** Private rehearsal composition verifies one checked physical end without
- * minting a docket or authorizing travel. Keep the port off standalone APIs. */
+/** Private rehearsal composition verifies a checked physical end and returns
+ * a signed empty kit. Neither port mints a docket or authorizes travel. */
 export function createCloudDockPractice(o: CloudCableIslesPreviewOptions) {
   if (!o || typeof o !== 'object' || Object.keys(o).length !== optionKeys.length ||
       !optionKeys.every(k => Object.hasOwn(o, k)) || o.mode !== 'in-process-cloud-cable-isles' || o.backend !== 'memory' ||
@@ -92,7 +93,11 @@ export function createCloudDockPractice(o: CloudCableIslesPreviewOptions) {
     return !losBlocked(p.x, p.y, x + 0.5, y + 0.5, (a, b) =>
       !inside(a, b) || ((a !== x || b !== y) && isSolidObj(world.blockAt(a, b))));
   }
-  const lookup = (m: Member, kit: CloudDockKit) => m.trial?.kit === kit ? m.trial : null;
+  const trialFor = (m: Member, kit: CloudDockKit) => m.trial?.kit === kit ? m.trial : null;
+  const lookup = (m: Member, kit: CloudDockKit) => {
+    const t = trialFor(m, kit);
+    return t && !t.returnedAfterSign ? t : null;
+  };
   return Object.freeze({
     scope, seats,
     view(seat: CloudDockSeat) {
@@ -117,7 +122,8 @@ export function createCloudDockPractice(o: CloudCableIslesPreviewOptions) {
       if (!m) return deny('foreign-seat');
       if (m.receipt) return deny('already-signed');
       if (!near(m, home)) return deny('out-of-reach');
-      m.trial ??= { kit: Object.freeze({ [kitTag]: true as const }), observed: new Set(), checked: new Set(), returnMarkerChecked: false };
+      m.trial ??= { kit: Object.freeze({ [kitTag]: true as const }), observed: new Set(), checked: new Set(),
+        returnMarkerChecked: false, returnedAfterSign: false };
       return { status: 'empty-practice-checkout' as const, kit: m.trial.kit };
     },
     observeDock(seat: CloudDockSeat, kit: CloudDockKit, dock: Dock) {
@@ -169,10 +175,21 @@ export function createCloudDockPractice(o: CloudCableIslesPreviewOptions) {
       m.trial = null;
       return { status: 'kit-returned' as const };
     },
-    signRehearsal(seat: CloudDockSeat, kit: CloudDockKit) {
+    returnSignedKit(seat: CloudDockSeat, kit: CloudDockKit) {
       const m = members.get(seat);
       if (!m) return deny('foreign-seat');
       const t = lookup(m, kit);
+      if (!t || !m.receipt) return deny('stale-kit');
+      if (!near(m, home)) return deny('out-of-reach');
+      t.returnedAfterSign = true;
+      return { status: 'signed-kit-returned' as const };
+    },
+    signRehearsal(seat: CloudDockSeat, kit: CloudDockKit) {
+      const m = members.get(seat);
+      if (!m) return deny('foreign-seat');
+      // After return, the original kit can only identify an already signed
+      // result at the same desk. It cannot mint a result or act as a live kit.
+      const t = m.receipt ? trialFor(m, kit) : lookup(m, kit);
       if (!t) return deny('stale-kit');
       if (t.checked.size !== 2 || !t.returnMarkerChecked) return deny('incomplete-practice');
       if (!near(m, home)) return deny('out-of-reach');
