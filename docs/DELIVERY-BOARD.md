@@ -52,6 +52,7 @@
 - 普通 V1：[#243](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/243) 合成灰项不把零需求算材料；[#244](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/244) 同房仍在册、可核出生身份的已成年居民同步活体状态；[#245](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/245) 两三种同一显示锚的地面图标分开，真实坐标、点选和拾取不变。本批只静态复核，未运行测试或部署。
 - [#251](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/251) 普通首次入房失败只处理本次确证的起始包增量和领用记录，未知不报整撤；仍缺未持包的旧正背包保护、确知空包和正式跨房写权。
 - 普通 [#247](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/247) 真继任当轮不借前任状态；[#248](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/248) 真复归对齐后的第一条移动用新脚；[#249](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/249) 同一收话人还有本人已接信会提示再聊；[#252](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/252) 含小数的实际落点不画往邻格；[#253](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/253) 团团发口信指向原东北木阶。隔离 [#250](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/250) 可把已签原检具归回原台，不改原回信、返程与正式入口。
+- 普通 [#254](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/254) 搜索栏已经消费的 N 键不会误触发合成；[#256](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/256) 云帆交完风草、领原谢礼后指向南石阶和星沙集市东木桥，只补原地图的往返指引。
 
 ### 复核补记｜14:05（UTC+8）
 
