@@ -367,6 +367,9 @@ const REMOVAL_CONFLICT_LOG_MAX = 64;
  */
 export type AutosaveReason = 'frame' | 'interval' | 'leave' | 'dispose' | 'reset' | 'manual';
 
+type DisposeWorldSaveIssue = 'failed' | 'in-flight';
+type WorldSaveAttempt = 'saved' | 'not-applicable' | DisposeWorldSaveIssue;
+
 /**
  * ★ WS-FND-450(短周期落库轨):宿主 `saveLedgerTrackToDb` 的返回读数(同一事务里六类写入各落了多少)。
  *
@@ -3704,6 +3707,12 @@ export class RoomRuntime {
     return true;
   }
 
+  private disposeWorldSaveIssue: DisposeWorldSaveIssue | null = null;
+  /** 只记本次 close() 的世界存档尝试；未确认并不代表已回滚。 */
+  get lastDisposeWorldSaveIssue(): DisposeWorldSaveIssue | null {
+    return this.disposeWorldSaveIssue;
+  }
+
   close(): boolean {
     if (this.status === RoomStatus.CLOSED) return false;
     /* ★ owner 裁定「销毁即存」(2026-11-20):`room.colyseus.ts` 的 `onDispose`
@@ -3711,12 +3720,12 @@ export class RoomRuntime {
        **唯一**存档时机。放在改状态**之前**:存档会写 `last_active_at`,
        它描述的是「最后一帧世界还活着」,不该被「已关闭」抢先盖掉。
        幂等:第 2 次 `close()` 在上一行就早退了,不会重复存。
-       ★ WS-FND-319(G35):终存除了世界账(`saveWorldNow`)之外,还要把「人」也落住 ——
-       玩家快照轨(等级 / 经验 / 位置,`users.*`)与在线成员的重连快照(`room_players.snapshot_blob`,入场位置只读它)。
-       修前这里只存世界账,SIGTERM / 销毁时位置回不来(重连快照停在入场那一刻)。两步都不抛,失败只留痕。 */
+       ★ WS-FND-319(G35):终存除了世界账外,还要先尝试人物与在线成员的重连快照。
+       世界终存复用 saveWorldNow 的写入主体；只记这次的失败或因在途而未执行,不阻止关房。 */
     this.savePlayerSnapshotsNow('dispose');
     this.refreshReconnectSnapshots('dispose');
-    this.saveWorldNow('dispose');
+    const worldSave = this.attemptWorldSave('dispose');
+    this.disposeWorldSaveIssue = worldSave === 'failed' || worldSave === 'in-flight' ? worldSave : null;
     this.status = RoomStatus.CLOSED;
     /* ★ WS-FND-123:退订世界总线 —— 房间关闭后世界可能还活着(装配层可能复用
        host),留着订阅会让播报继续堆进一个已关闭房间的 outbox(纯泄漏)。 */
@@ -5934,11 +5943,14 @@ export class RoomRuntime {
    *   与 `saveCount`(那两个数只描述**成功过**的次数与时刻)。
    *
    * @param reason 触发原因(周期 / 离场 / 销毁 / 重置 / 手动)。
-   * @returns `true` = 这一次真的写进了库;`false` = 跳过(无库/无世界源)或失败。
-   *          ⚠️ 调用方**不要**把它当错误处理依据 —— 它们看 `lastSaveError` 与
-   *          `lastSaveSkipReason`(两者互斥,不会同时非空)。
+   * @returns 保存宿主本次调用是否正常完成；无库/无写入能力、在途或失败均返回 false。
+   *          不是逐人或逐行的持久回执。
    */
   saveWorldNow(reason: AutosaveReason = 'manual'): boolean {
+    return this.attemptWorldSave(reason) === 'saved';
+  }
+
+  private attemptWorldSave(reason: AutosaveReason): WorldSaveAttempt {
     const db = this.db;
     const host = this.worldSaveHost;
     const now = this.clock.nowMs();
@@ -5947,12 +5959,12 @@ export class RoomRuntime {
        (与 step 里那段 `if (this.worldSaveHost)` 同一 null 契约)。 */
     if (db === null || host === null || typeof host.saveToDb !== 'function') {
       this.lastSaveSkipReason = db === null ? 'no-db' : 'no-host';
-      return false;
+      return 'not-applicable';
     }
     /* ★ P1(2026-11-21)**在途闸**:已经在写库时不许再进一次(判据读
        `autosaveState().inFlight`)。写库是同步的,这个标志兜的是**重入**
        (宿主回调里再碰存档 / 两个触发源在同一帧互相插队)。 */
-    if (this.autosaveInFlight) return false;
+    if (this.autosaveInFlight) return 'in-flight';
     this.autosaveInFlight = true;
     this.lastSaveAttemptTick = this.state.meta.tick;
     try {
@@ -5988,7 +6000,7 @@ export class RoomRuntime {
       this.lastSaveSkipReason = null;
       /* ★ P1:成功 ⇒ 退避归零(失败过的那一段窗口已经过去)。 */
       this.autosaveBackoffFrames = 0;
-      return true;
+      return 'saved';
     } catch (e) {
       const message = ((e as Error)?.message ?? String(e)).slice(0, 160);
       this.lastSaveError = `自动存档失败(${reason}):${message}`;
@@ -6002,7 +6014,7 @@ export class RoomRuntime {
       this.autosaveBackoffFrames = this.autosaveBackoffFrames === 0
         ? AUTOSAVE_FRAME_INTERVAL
         : Math.min(this.autosaveBackoffFrames * 2, AUTOSAVE_BACKOFF_MAX_FRAMES);
-      return false;
+      return 'failed';
     } finally {
       this.autosaveInFlight = false;
     }
