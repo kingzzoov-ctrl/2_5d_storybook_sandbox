@@ -1092,6 +1092,10 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     });
     const best = chooseBehavior(scores, a.behavior, NPC_STICKINESS) ?? 'PATROL';
 
+    /* 只续这次已到家开工的成年居民；重评分不能把同一轮当成再次到家。 */
+    if (best === 'CRAFT' && a.behavior === best && a.stage === 'ADULT' && !tethered(a) &&
+        !a.done && a.target === null && a.waitUntilMs > 0) return;
+
     if (best !== a.behavior) {
       // 紧急逃跑不受最短停留约束;其它切换必须停留满 NPC_MIN_DWELL_MS
       if (best !== 'FLEE' && nowMs - a.behaviorSinceMs < NPC_MIN_DWELL_MS) return;
