@@ -328,8 +328,8 @@ export interface SessionEvents {
    */
   onGround?: (items: GroundItemWire[]) => void;
   /**
-   * ★ WS-FND-231(G10):Boss 站位表到了(整表,**含空表**:Boss 退场之后服务端发一帧空表,上层据此摘立牌)。
-   * 坏帧不进这里(走 `onDrop` + `lastBossError`),旧表保持原样 —— 不画出一半。
+   * ★ WS-FND-231(G10):Boss 站位整表(含服务端空表)。坏帧不进这里,同一连接的旧表保持原样。
+   * 换线也可在此失效已发布的旧非空视图:那次空表只清本地立牌和目标,不是收帧或「当前无 Boss」的服务器回执。
    */
   onBossAt?: (items: BossPlaceWire[]) => void;
   /**
@@ -953,6 +953,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
   /* ★ WS-FND-231:Boss 站位通道的两个读数(见 `SessionHandle.bossFrames` / `lastBossError`)。 */
   let bossFrames = 0;
   let lastBossError: string | null = null;
+  /** 只记曾通知上层且尚未清掉的非空整表归属;不保留站位或旧 socket。 */
+  let publishedBossAt: Pick<OrdinaryRoomView, 'epoch' | 'roomId' | 'playerId'> | null = null;
   /* ★ WS-FND-284:居民差事进度通道的两个读数(见 `SessionHandle.npcQuestsFrames` / `lastNpcQuestsError`)。 */
   let npcQuestsFrames = 0;
   let lastNpcQuestsError: string | null = null;
@@ -1054,11 +1056,23 @@ export function createSession(opts: SessionOptions): SessionHandle {
     opts.events.onGround?.(items);
   };
 
+  const invalidateOldBossAt = (source: WebSocketLike): void => {
+    const old = publishedBossAt;
+    if (old === null || !isCurrentOpenSocket(source)) return;
+    const room = ordinaryRoomOf(source);
+    if (old.epoch === epoch && (room === null || (old.roomId === room.roomId && old.playerId === room.playerId))) return;
+    // 本地旧视图已失去归属;服务端首空仍可不发。先摘旧归属,允许回调同步再次切线。
+    publishedBossAt = null;
+    opts.events.onBossAt?.([]);
+  };
+
   /**
    * ★ WS-FND-231:落一帧 **Boss 站位表**(整表替换)。与地面物品帧同纪律:好帧 ⇒ 计数 + `onBossAt`;
    * 坏帧(任何一行形状不对)⇒ `lastBossError` + `onDrop`,**不抛**、不动旧表、不把连接判死。
    */
-  const applyBossFrame = (raw: unknown): void => {
+  const applyBossFrame = (source: WebSocketLike, raw: unknown): void => {
+    const room = ordinaryRoomOf(source);
+    if (room === null) return;
     const items = parseBossFrame(raw);
     if (items === null) {
       lastBossError = 'Boss 站位帧形状不对(整帧丢弃,旧表保持原样)';
@@ -1067,7 +1081,10 @@ export function createSession(opts: SessionOptions): SessionHandle {
     }
     lastBossError = null;
     bossFrames += 1;
-    opts.events.onBossAt?.(items);
+    if (opts.events.onBossAt !== undefined) {
+      publishedBossAt = items.length === 0 ? null : { epoch: room.epoch, roomId: room.roomId, playerId: room.playerId };
+      opts.events.onBossAt(items);
+    }
   };
 
   /**
@@ -1307,6 +1324,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
           }, handshakeMs);
           unrefTimer(handshakeTimer);
         }
+        invalidateOldBossAt(sock);
+        if (!isCurrentOpenSocket(sock)) return;
         opts.events.onOpen?.(epoch);
         if (!isCurrentOpenSocket(sock)) return;
         /* 连接建立后**先**发握手。上行也走 1 字节类型头,服务端据此分流。 */
@@ -1412,6 +1431,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
               ? { socket: sock, epoch, roomId: w.roomId, playerId: w.playerId, ownFull: false, inventory: false }
               : null;
             setState('live');
+            invalidateOldBossAt(sock);
           } else if (w.t === 'actionResult') {
             if (ordinaryRoomOf(sock) === null) return;
             /* ★ 2026-11-14:动作回执。**五种结果都送达**(OK / INVALID /
@@ -1428,7 +1448,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
           } else if (w.t === 'ground') {
             applyGroundFrame(w);
           } else if (w.t === 'bossAt') {
-            applyBossFrame(w);
+            applyBossFrame(sock, w);
           } else if (w.t === 'npcQuests') {
             applyNpcQuestsFrame(w);
           } else if (w.t === 'mainline') {
