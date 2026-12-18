@@ -24,6 +24,8 @@
 
 ## R2-WLD-01
 
+> **原门返程独立子项：世界地形代理，已静审**｜去溪湾仍核晨曦三证，原门回镇改核本人同档当前访次的真实来源；两岸脚位和原限制不变。正式房和落身未交。
+
 **接通晨曦、溪湾和河原的本人往返** · [认领与原范围](R2-TASK-BOARD.md#r2-wld-01) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_dawn_creek_thresholds.ts](../shared/world/r2_dawn_creek_thresholds.ts) · [creek_orchard_thresholds.ts](../server/src/world/chapters/creek_orchard_thresholds.ts) · [r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts) · [r2_creek_bay_chapter.ts](../server/src/quests/r2_creek_bay_chapter.ts)
