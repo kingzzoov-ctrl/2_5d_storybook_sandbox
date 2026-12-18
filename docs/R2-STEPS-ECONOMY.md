@@ -48,6 +48,8 @@
 
 ## R2-ECO-02
 
+> **普通作物子项：经济代理交件，已静审**｜没有温室作物时省略未消费的全图洒水搜索；有温室作物仍在生长前取得同样的覆盖。无测速或净粮签收，不改产量、掉落与存档。
+
 **让一粒麦形成可重复的净粮循环** · [认领与原范围](R2-TASK-BOARD.md#r2-eco-02) · [总索引](R2-EXECUTION.md)
 
 **先读**　[plant_crop.ts](../server/src/net/actions/plant_crop.ts) · [greenhouse.ts](../server/src/systems/greenhouse.ts) · [world_sim.ts](../server/src/sim/world_sim.ts) · [gather.ts](../server/src/net/actions/gather.ts)
