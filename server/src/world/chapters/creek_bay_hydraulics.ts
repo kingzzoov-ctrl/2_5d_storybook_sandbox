@@ -28,6 +28,9 @@ const ROUTE_AMOUNT = 560;
 const DOWNSTREAM_AMOUNT = 315;
 const NEST_AMOUNT = 300;
 
+/** Minimum downstream service readings in milli-cells, above standing base water. */
+export const CREEK_BAY_MINIMUM_SUPPLY_MILLI = Object.freeze({ split: 340, homes: 330, nursery: 330 });
+
 const BEDS = {
   repair: [[51, 10], [51, 13], [50, 13], [50, 36], [53, 36], [53, 40], [57, 40]],
   courier: [[54, 10], [54, 15], [59, 15], [59, 37], [57, 37], [57, 40]],
@@ -363,8 +366,9 @@ function buildTrial(scope: DiagnosticScope, installedField?: FluidField, workben
   const sampleLevels = ({ inlet, split, homes, nursery, nest }: HydraulicLevelSample) =>
     [inlet, split, homes, nursery, ...nest];
   function inSupplyRange(sample: HydraulicLevelSample) {
-    return isWithin(sample.inlet, 300, 900) && isWithin(sample.split, 340, 650) &&
-      isWithin(sample.homes, 330, 650) && isWithin(sample.nursery, 330, 650) &&
+    const min = CREEK_BAY_MINIMUM_SUPPLY_MILLI;
+    return isWithin(sample.inlet, 300, 900) && isWithin(sample.split, min.split, 650) &&
+      isWithin(sample.homes, min.homes, 650) && isWithin(sample.nursery, min.nursery, 650) &&
       sample.nest.every(n => isWithin(n, 280, 650)) &&
       [...route.active, ...minimumRuns].every(i => amount(i) >= 200 && kind(i) === FluidKind.WATER);
   }
