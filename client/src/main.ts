@@ -1413,6 +1413,14 @@ function main(): void {
      * ## 判定与文案
      * 「够不够近 / 附近是谁」在 `three/boot.ts#nearbyNpc`(纯函数,与
      * `server/src/npc/defs.ts#npcAt` 同口径);这里只做分派与一句话状态。 */
+    // 按住 T 不算再聊一次；有 NPC 时也不能把重复事件交给同键的 USE_ITEM。
+    if (ev.repeat && ev.key.toLowerCase() === NPC_TALK_KEY) {
+      if (promptNow().action.kind === 'talk') {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+      }
+      return;
+    }
     if (ev.key.toLowerCase() === NPC_TALK_KEY && talkToNearbyNpc()) {
       ev.preventDefault();
       /* 这一下已经归 NPC:别的监听(动作入口的 `T` = 使用道具)不该再处理它。 */
