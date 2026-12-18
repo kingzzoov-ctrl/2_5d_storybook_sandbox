@@ -1334,6 +1334,8 @@ export interface WorldSaveHost {
    */
   materials(): {
     blockAt(x: number, y: number): number;
+    /** 原生 host 可提供与写入口一致的只读检查；旧 host 不必实现。 */
+    blockPlacementError?(x: number, y: number, objId: number): string | null;
     /* ★ G27:`actorId` 可选 —— 与 `MaterialApi.placeBlock` 同形。动作层给了它,世界才发主线第 3 步的事件;
        不给 ⇒ 与接线前逐位相同(只实现三参的旧世界源 / 夹具仍满足本声明)。 */
     placeBlock(x: number, y: number, objId: number, actorId?: string): { ok: true } | { ok: false; reason: string };
