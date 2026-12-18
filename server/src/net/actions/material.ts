@@ -174,7 +174,7 @@ export const breakBlock: ActionHandler = (ctx: ActionContext): ActionOutcome => 
      否则「拆除」就是一条隔着半张地图、不带工具也能采的后门。
      玩家自己放下的东西不在此列,照常拆。 */
   if (mat.nativeAt?.(x, y) === true && gatherableOf(mat.blockAt(x, y)).ok) return gather(ctx);
-  const r = mat.breakBlock(x, y, ctx.actorId);
+  const r = mat.breakBlock(x, y, ctx.actorId, 'after-inventory');
   if (!r.ok) return { ok: false, kind: 'INVALID', reason: r.reason };
   /* ★ CR-27(P-04):件数放大在此结算 —— 世界源只给**乘子**(`gatherMul`,1 = 中性),
      翻倍与否由本层按概率决定(`dropDoubleChance` 范式,见文件上方
@@ -196,7 +196,10 @@ export const breakBlock: ActionHandler = (ctx: ActionContext): ActionOutcome => 
     x, y, objId: r.objId, gained: gain.allowed ? count : 0,
   };
   if (r.gatherMul !== undefined && r.gatherMul !== 1) effect.gatherMul = r.gatherMul;
-  if (gain.allowed) return { ok: true, kind: 'OK', effect };
+  if (gain.allowed === true) {
+    r.recordGatherAfterInventory?.(count);
+    return { ok: true, kind: 'OK', effect };
+  }
   /* ★ 审计 P3:这张凭证已经登记、却没被用掉 ⇒ **显式撤销**(不靠 tick 末的
      `expireItemSources` 兜)。留到 tick 末它一直是「服务端认可过的来源」,
      同一 tick 内另一条分支拿同一张串铸 +delta 会被「登记过」放行。 */
