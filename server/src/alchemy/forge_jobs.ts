@@ -222,12 +222,17 @@ export interface ForgeRoute {
   itemNamesOf?(itemIds: readonly number[]): Map<number, string>;
 }
 
+/** sealed 已无后台配方写者；cutoff 仍有在途结果未知，不再发布到邮箱。 */
+export type ForgeDiscoveryState = 'open' | 'draining' | 'sealed' | 'cutoff';
+
 export interface ForgeRouteDeps {
   /**
    * 当前炼金服务。每次调用现取:世界换装(测试 / 生产注入)后立即生效。
    * `materialInfo` 缺省 ⇒ 路由的 `itemNameOf` 恒 `undefined`;`materialInfos` 缺省 ⇒ 路由的 `itemNamesOf` 退回逐件问 `materialInfo`(手搓桩只带单件口时与修前一致)。
    */
-  service(): Pick<AlchemyService, 'forge' | 'preview'> & Partial<Pick<AlchemyService, 'materialInfo' | 'materialInfos'>>;
+  service(): Pick<AlchemyService, 'forge' | 'preview'> & Partial<Pick<AlchemyService, 'materialInfo' | 'materialInfos'>> & {
+    discoveryState?(): ForgeDiscoveryState;
+  };
   /** 配方库读口;`null` = 世界没拿到配方库 ⇒ 没有「已知路线」,一律走异步。 */
   store(): RecipeStore | null;
   book: ForgeJobBook;
@@ -266,6 +271,8 @@ export function createForgeRoute(deps: ForgeRouteDeps): ForgeRoute {
 
     submitDiscovery(req) {
       const service = deps.service();
+      const state = service.discoveryState?.();
+      if (state !== undefined && state !== 'open') return { ok: false, reason: '服务器正在停机，暂不登记新的炼金' };
       const gate = service.preview(req.itemIds);
       if (!gate.pass) return { ok: false, reason: gate.message };
       const sub = deps.book.submit({
@@ -280,6 +287,7 @@ export function createForgeRoute(deps: ForgeRouteDeps): ForgeRoute {
          首发现 = 这次不是缓存命中(同一配方并发时,单飞的后到者是 `fromCache`,不算首发现)。 */
       void service.forge({ itemIds: req.itemIds, playerName: req.playerName }).then(
         (res) => {
+          if (service.discoveryState?.() === 'cutoff') return;
           deps.book.resolve(
             jobId,
             res.ok
@@ -294,6 +302,7 @@ export function createForgeRoute(deps: ForgeRouteDeps): ForgeRoute {
           );
         },
         (err: unknown) => {
+          if (service.discoveryState?.() === 'cutoff') return;
           const why = err instanceof Error ? err.message : String(err);
           deps.book.resolve(jobId, { ok: false, message: `炼金服务出错:${why}` }, deps.nowMs());
         },
