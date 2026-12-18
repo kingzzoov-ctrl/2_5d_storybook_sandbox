@@ -6,6 +6,7 @@ import { Elevation } from '../../../shared/types/tile.ts';
 import { DAWN_TOWN_NODES } from '../world/chapters/dawn_town_scene.ts';
 import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
 import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
+import { R2_REGION_CONTENT_REVISION } from '../world/r2_production_regions.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import {
   createR2Ch01State, decideR2Ch01, type R2Ch01Command, type R2Ch01Route, type R2Ch01RequestScope,
@@ -20,6 +21,7 @@ const routeList=['repair','courier','ecology'] as const;
 const orders=r2ChapterOrders('creek-bay');
 const quote=(...parts:unknown[])=>JSON.stringify(parts);
 const validId=(x:unknown):x is string=>typeof x==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,127}$/.test(x);
+const nativeD1Id=(x:unknown):x is string=>typeof x==='string'&&/^d1:[a-f0-9]{64}$/.test(x);
 const routeOf=(x:unknown):x is R2Ch01Route=>routeList.some(r=>r===x);
 const deny=(reason:string)=>({status:'denied' as const,reason});
 const quest={source:'fixed',id:R2_FIXED_CREEK_BAY_ID} as const;
@@ -210,6 +212,25 @@ export function installFormalCreekChapter<S>(options:{
   function fixed(s:Replay,a:string,proof:string,action:R2FixedAction,party?:R2FixedPartySnapshot,completion?:R2FixedCompletionDraft){
     return append(s,{kind:'fixed',actor:a,proof,action,party,completion});
   }
+  function readOwnRoomEvidence(a:string,route:R2Ch01Route,stage:Stage):CreekActionEvidence|null {
+    const e=host.ownCommittedWork(a,route,stage);
+    return e&&e.scope&&same(e.scope)&&e.actorId===a&&validId(e.eventId)&&e.applied===true&&e.route===route&&
+      e.stage===stage&&e.kind===actionKinds[route][stage]&&(e.mode==='original'||e.mode==='equivalent')?e:null;
+  }
+  // Read the existing first-water outbox header, not an inferred public
+  // water state. The evidence port can also return null for unreadable proof.
+  function readOriginalD1Commit(a:string):{committed:false}|{committed:true;orderId:string}|null {
+    try{
+      if(db.isTransactionActive?.()!==true)return null;
+      const row=db.get(`SELECT w.actor,w.token,w.content,w.map,o.state AS order_state FROM r2_creek_d1_minimum_v1 w
+        LEFT JOIN r2_creek_d1_orders_v1 o ON o.save=w.save AND o.epoch=w.epoch AND o.actor=w.actor AND o.token=w.token
+        WHERE w.save=? AND w.epoch=?`,key);
+      if(row===undefined)return {committed:false};
+      if(row?.content!==R2_REGION_CONTENT_REVISION||row.map!==MAP||row.order_state!=='installed'||
+         !validId(row.actor)||!nativeD1Id(row.token))return null;
+      return row.actor===a?{committed:true,orderId:row.token}:{committed:false};
+    }catch{return null;}
+  }
   function state(s:Replay,a:string) {
     const m=s.fixed.players.get(a),marks=s.observations.get(a)??0;
     return {status:'own-creek-journal' as const, route:m?.route??null, conditions:{
@@ -281,26 +302,62 @@ export function installFormalCreekChapter<S>(options:{
       if(!a||!p||!entered(a)||!routeOf(route)||!validId(requestId))return deny('no-own-route-to-switch');
       const target=CREEK_BAY_GRAYBOX.water.routes.find(x=>x.id===route);
       if(!target||!near(p,publicNode(target.start),2.5))return deny('go-to-new-route-work-desk');
-      return db.transaction(()=>{
+      const startedOutermost=db.isTransactionActive?.()===false;
+      let checkedD1Switch=false;
+      const result=db.transaction(()=>{
         const s=replay(),old=s.fixed.players.get(a);
         if(!old||s.observations.get(a)!==3||host.routeChangeIsClear?.(a,old.route,route)!==true)
           return deny('return-held-work-or-finish-before-switching');
         if(old.route===route)return state(s,a);
-        return fixed(s,a,'choose-new-route:'+requestId,{kind:'switch-unstarted',route})
-          ?state(s,a):deny('own-preparation-or-team-already-started');
+        const leavingUnpreparedD1=old.route==='repair'&&!old.preparedWith&&!old.work;
+        if(leavingUnpreparedD1){
+          if(!startedOutermost)return deny('d1-route-change-requires-own-transaction');
+          const original=readOriginalD1Commit(a);
+          if(!original||actor(session)!==a||db.isTransactionActive?.()!==true)return deny('recheck-own-d1-room-ledger');
+          if(original.committed)return deny('read-own-committed-d1-work-before-switching');
+        }
+        if(!fixed(s,a,'choose-new-route:'+requestId,{kind:'switch-unstarted',route}))
+          return deny('own-preparation-or-team-already-started');
+        if(leavingUnpreparedD1){
+          if(actor(session)!==a||db.isTransactionActive?.()!==true)throw Error('D1 route change must roll back');
+          checkedD1Switch=true;
+        }
+        return state(s,a);
       });
+      return checkedD1Switch&&db.isTransactionActive?.()!==false?deny('recheck-own-d1-room-ledger'):result;
     },
     workFromRoom(session:S,stage:Stage){
       const a=actor(session);if(!a||(stage!=='prepare'&&stage!=='work'))return deny('no-active-owner');
-      return db.transaction(()=>{
+      const startedOutermost=stage==='work'&&db.isTransactionActive?.()===false;
+      let reconciledD1=false;
+      const result=db.transaction(()=>{
         const s=replay(),m=s.fixed.players.get(a);if(!m)return deny('accept-first');
-        const e=host.ownCommittedWork(a,m.route,stage);
-        if(!e||!same(e.scope)||e.actorId!==a||!validId(e.eventId)||e.applied!==true||e.route!==m.route||e.stage!==stage||
-          e.kind!==actionKinds[m.route][stage]||(e.mode!=='original'&&e.mode!=='equivalent'))return deny('real-route-action-not-committed');
+        const e=readOwnRoomEvidence(a,m.route,stage);
+        if(!e)return deny('real-route-action-not-committed');
+        if(stage==='work'&&m.route==='repair'&&e.mode==='original'&&!m.preparedWith){
+          // A real installation can outlive a missed C1 prepare write. Import
+          // both original proofs from this one order, never a second room action.
+          if(!startedOutermost)return deny('d1-recovery-requires-own-transaction');
+          const personal=s.chapter.players.get(a);
+          if(m.work||m.witnessedWith||personal?.preparedRoutes.length||personal?.contributedRoutes.length||
+             personal?.witnessedMinimum||personal?.firstRewardIntentKey)return deny('recheck-own-d1-room-ledger');
+          const original=readOriginalD1Commit(a);
+          if(!original?.committed||original.orderId!==e.eventId)return deny('need-same-own-original-d1-order');
+          const prep=readOwnRoomEvidence(a,'repair','prepare');
+          if(prep?.mode!=='original'||prep.eventId!==original.orderId||actor(session)!==a||
+             db.isTransactionActive?.()!==true)return deny('need-same-own-original-d1-order');
+          const prepared='prepare:'+original.orderId,worked='work:'+original.orderId;
+          if(!fixed(s,a,prepared,{kind:'prepare',route:'repair'})||s.fixed.players.get(a)?.preparedWith!==prepared||
+             !fixed(s,a,worked,{kind:'work',route:'repair',mode:'original'})||s.fixed.players.get(a)?.work?.id!==worked||
+             actor(session)!==a||db.isTransactionActive?.()!==true)throw Error('D1 journal recovery must roll back');
+          reconciledD1=true;
+          return state(s,a);
+        }
         if(e.mode==='equivalent'&&!recordPost(s))return deny('no-real-maintenance-baseline');
         const action:R2FixedAction=stage==='prepare'?{kind:'prepare',route:m.route}:{kind:'work',route:m.route,mode:e.mode};
         return fixed(s,a,stage+':'+e.eventId,action)?state(s,a):deny('preparation-or-current-work-required');
       });
+      return reconciledD1&&db.isTransactionActive?.()!==false?deny('recheck-own-d1-room-ledger'):result;
     },
     syncMinimumFromRoom(){
       return db.transaction(()=>{const s=replay();return recordPost(s)?{status:'actual-water-journal' as const,revision:s.chapter.public.publicRev}
