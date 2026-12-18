@@ -5,7 +5,9 @@ import { r2ChapterOrders } from '../../../shared/content/r2_campaign_book.ts';
 import { Elevation } from '../../../shared/types/tile.ts';
 import { DAWN_TOWN_NODES } from '../world/chapters/dawn_town_scene.ts';
 import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
-import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, creekBayDownstreamInRange, readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
+import {
+  CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, creekBayDownstreamInRange, readCreekBayHydraulicGauges,
+} from '../world/chapters/creek_bay_hydraulics.ts';
 import { R2_REGION_CONTENT_REVISION } from '../world/r2_production_regions.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import {
@@ -190,10 +192,13 @@ export function installFormalCreekChapter<S>(options:{
   function gauges() {
     const field=host.fluid();return field?readCreekBayHydraulicGauges(field):null;
   }
-  function witnessedWater() {
+  function witnessedWater(requireWorkingRange=false) {
     const f=host.fluid();if(!f)return false;
     const g=readCreekBayHydraulicGauges(f),w=CREEK_BAY_GRAYBOX.water;
-    return creekBayDownstreamInRange(g)&&f.kindAt(...w.split.at)===FluidKind.WATER&&
+    // Only a new personal witness uses the current T3 range. Public evidence
+    // keeps its original commission, positive amount and water-kind checks.
+    if(requireWorkingRange&&!creekBayDownstreamInRange(g))return false;
+    return g.homes>0&&g.nursery>0&&g.split>0&&f.kindAt(...w.split.at)===FluidKind.WATER&&
       w.recipients.slice(0,2).every(r=>f.kindAt(...r.at)===FluidKind.WATER);
   }
   function entered(a:string) {
@@ -412,7 +417,7 @@ export function installFormalCreekChapter<S>(options:{
 
         const atWorkingMeter=()=>{
           const p=roomPos(a);
-          return !!p&&near(p,CREEK_BAY_GRAYBOX.water.recipients[1]!.at,4)&&witnessedWater();
+          return !!p&&near(p,CREEK_BAY_GRAYBOX.water.recipients[1]!.at,4)&&witnessedWater(true);
         };
         if(!atWorkingMeter())return deny('visit-working-downstream-meter');
         if(!beforeOrAfterCommit())return deny('recheck-own-witness');

@@ -163,7 +163,8 @@ export function createWindCloudPassage(o: WindCloudPassageOptions) {
           if (!inside(land, Math.floor(tx), Math.floor(ty))) return denied('outside-authoring');
           const moved = worlds[land].applyPlayerMove(actor, tx, ty);
           const now = body(land);
-          if (!moved || !now || (now.x === b.x && now.y === b.y)) return denied('blocked');
+          if (!now || (now.x === b.x && now.y === b.y)) return denied('blocked');
+          // A blocked full step can still slide across the grate. Observe the actual feet.
           if (land === 'wind' && course === 'short' && !walkedCourse && grateOpen) {
             const x0 = Math.floor(b.x), x1 = Math.floor(now.x), gx = WIND_CLOUD_GRATE.x;
             const row = (p: Position) => WIND_CLOUD_GRATE.rows.some(y => y === Math.floor(p.y));
@@ -173,7 +174,7 @@ export function createWindCloudPassage(o: WindCloudPassageOptions) {
               if (x1 !== gx) enteredGrateFromWest = false;
             } else enteredGrateFromWest = false;
           }
-          return { status: 'moved' as const, position: now };
+          return moved ? { status: 'moved' as const, position: now } : denied('blocked');
         },
         chooseCourse(choice: Course) {
           const locked = on('wind'); if (locked) return locked;

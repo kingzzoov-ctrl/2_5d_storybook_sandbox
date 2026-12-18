@@ -74,7 +74,7 @@ import { tickDueAtRate } from '../mobs/host.ts';
 import { dequantizePos, quantizePos } from '../../../shared/net/delta.ts';
 import {
   createBreedDriver, listBredChildren,
-  type BreedChild, type BreedDriverOptions, type BreedDriverStats,
+  type BreedChild, type BreedChildDialogue, type BreedDriverOptions, type BreedDriverStats,
 } from './breed_driver.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import type { NpcDef } from './defs.ts';
@@ -82,6 +82,7 @@ import { createHarvestScanner, type HarvestRead, type HarvestReservation } from 
 import { createHuntScanner, type HuntRead, type HuntReservation } from './hunt_scan.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore } from './livingworld_types.ts';
+import { isBoundOrdinaryFileNpcRoom, readForwardResidentBirth } from './npc_breed.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
   type NpcActiveBody, type NpcAgentView, type NpcBrainState, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
@@ -368,10 +369,18 @@ export function createNpcLive(
     foodValue: (itemId) => (world.foodValue === undefined ? 0 : world.foodValue(itemId)),
   });
   /* 类型标注不能省:两个实例的「谁在问」反查都引用自己(惰性,只在 tick 里被调用),没有标注 TS 推不出类型。 */
-  const sim: NpcSim = createNpcSim(store, portOf(askerIn(() => sim.agentViews())));
+  const ordinaryFile = isBoundOrdinaryFileNpcRoom(base, roomId);
+  const craftHomeOpts = ordinaryFile ? { ordinaryCraftHomeRoom: roomId } : undefined;
+  const sim: NpcSim = createNpcSim(store, portOf(askerIn(() => sim.agentViews())), craftHomeOpts);
   sim.load(roomId, 0);
+  const nativeDialogue = ordinaryFile ? breed?.onDialogueRoster : undefined;
   /* 孩子内核:名册视图 `kidStore` 一开始是空的,所以这里不 `load`;孩子入册(`admit`)才载入,没有孩子就一拍都不跑。 */
-  const kidSim: NpcSim = createNpcSim(kidStore, portOf(askerIn(() => kidSim.agentViews())), { leashAll: true });
+  const kidSim: NpcSim = createNpcSim(kidStore, portOf(askerIn(() => kidSim.agentViews())), {
+    leashAll: true,
+    ...(nativeDialogue === undefined ? {} : {
+      ordinaryBirthStage: { roomId, birthOf: readForwardResidentBirth },
+    }),
+  });
 
   /**
    * 孩子名册变了(出生 / 退隐 / 被世代更替归档)或启动时:给新入册的孩子落脑状态、重载孩子内核、刷新位置缓存。
@@ -402,8 +411,25 @@ export function createNpcLive(
       store: base,
       roomId,
       rng: rngOf(seed ^ 0x62726564),
-      options: { ...breed, onRoster: (children) => { admitKids(children); breed.onRoster(children); } },
+      options: {
+        ...breed, onRoster: (children) => { admitKids(children); breed.onRoster(children); },
+        ...(nativeDialogue === undefined ? {} : {
+          onDialogueRoster(children: readonly BreedChildDialogue[]) {
+            /* 驱动先刷新原走动名册，再送同房已提交阶段；这里只读 ID/阶段，不读台词、姓名或床。 */
+            for (const child of children) {
+              if (child.stage === 'ADULT' && kidRoster.has(child.npcId) && !roster.has(child.npcId)) {
+                kidSim.projectCommittedChildAdult(roomId, child.npcId);
+              }
+            }
+            nativeDialogue.call(this, children);
+          },
+        }),
+      },
       residents: () => sim.agentViews(),
+      /* 核同一个真实普通文件库后，沿用孩子入册时床格正中脚位的原生挡格口。 */
+      ...(isBoundOrdinaryFileNpcRoom(base, roomId)
+        ? { newbornBedBlocked: (x: number, y: number) => world.blocked(x + WIRE_OFFSET, y + WIRE_OFFSET) }
+        : {}),
     })
     : null;
 

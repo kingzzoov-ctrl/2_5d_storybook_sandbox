@@ -585,6 +585,12 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
           setNpcTalkLedger(roomId, ctx.actorId, { inventory: {}, quests: step.quests });
           questNow = 'completed';
           line = story !== null ? story.lines[2] : talk(requested, { inventory: stock, quests: step.quests }).line;
+          if (story?.kind === 'relay' && story.to === near.id) {
+            const nextRelay = relayDueAt(near.id, step.quests, storyTable());
+            if (nextRelay !== null && nextRelay.id !== story.id) {
+              line = `还有口信是给我的，先再聊一次。${line}`;
+            }
+          }
           extra.turnedIn = true;
           extra.rewardItemId = step.awarded.itemId;
           extra.rewardCount = step.awarded.count;

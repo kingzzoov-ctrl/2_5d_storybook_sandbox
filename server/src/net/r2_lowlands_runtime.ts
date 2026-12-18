@@ -16,7 +16,7 @@ import { DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_region_content_registry.ts';
 import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
 import type { FormalCreekHost } from '../quests/r2_creek_bay_chapter.ts';
-import type { FormalDawnCreekDomain,TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
+import { dawnCreekTransactionState,type FormalDawnCreekDomain,type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 
 const dawn='dawn-town',creek='creek-bay';
 type Area=typeof dawn|typeof creek;
@@ -51,7 +51,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   const {db,roomId,creekRoomId}=options, domain=Object.freeze({...options.domain});
   // An unverified/ambient SQL transaction is not an authoritative boundary
   // for either publishing hydraulics or returning durable route receipts.
-  if(db.isTransactionActive?.()!==false)throw Error('R2 Lowlands requires SQLite outer-transaction status');
+  if(dawnCreekTransactionState(db)!=='idle')throw Error('R2 Lowlands requires SQLite outer-transaction status');
   let retired=false;
   function validSave() {
     if(retired)return false;
@@ -102,7 +102,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     return !runtime(r).members.has(actor)&&!physics.bodies.has(actor)&&physics.occupantsAt(x,y).length===0;
   }
   function seat(s:S) {
-    if(!validSave()||!bound?.bridge.allowsLiveBody(s))return null;
+    if(!bound||bound.bridge.unconfirmedCrossing()!==null||!validSave()||!bound.bridge.allowsLiveBody(s))return null;
     const a=authority.seatOf(s);
     return a&&same(a,domain)&&key(a.actorId)?a:null;
   }
@@ -201,6 +201,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     normalEntry:false as const,
     /** Trusted server scheduler owns both initial join and destination materialization. */
     materializeOwn(j:J){
+      if(bridge.unconfirmedCrossing()!==null)return deny('crossing-commit-unconfirmed');
       const a=admit(j);
       if(!a)return deny('no-verified-join');
       const r=bridge.provisionOrRestoreOwn(j);if(r.status==='denied')return r;
@@ -223,6 +224,9 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       return Object.freeze({status:'live-member' as const,region:v.region,visit:v.visit});
     },
     crossOwn(s:S,request:unknown){
+      const hold=bridge.unconfirmedCrossing();
+      if(hold!==null)return hold;
+      if(dawnCreekTransactionState(db)!=='idle')return deny('crossing-needs-own-transaction');
       const a=seat(s);
       if(!a||!key(request))return deny('no-current-crossing-request');
       const source=a.region===dawn?pads.town:pads.creek,target=a.region===dawn?pads.creek:pads.town;
@@ -231,9 +235,14 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
          !stand(source.area,source.version,source.crossing,a.actorId)||!stand(target.area,target.version,target.crossing,a.actorId))
         return deny('need-actual-threshold');
       if(a.region===creek&&post?.holdsMail(a.actorId))return deny('return-or-receive-your-sealed-mail');
+      // Both Room instances use the bridge's actual SQL connection. Do not run
+      // the source save inside an unrelated transaction and treat its return as a commit.
+      if(dawnCreekTransactionState(db)!=='idle')return deny('crossing-needs-own-transaction');
       if(!runtime(a.region).saveWorldNow('manual'))return deny('save-before-crossing-required');
       if(!arrivalClear(target.area,target.crossing,a.actorId))return deny('arrival-occupied');
       const result=bridge.crossOwn(s,request);
+      // An unresolved result keeps the source body's identity and membership.
+      // A known visit commit still uses the existing two-stage destination path.
       if(result.status==='crossed') {
         bodies.delete(a.actorId);
         runtime(a.region).leave(a.actorId);
@@ -355,7 +364,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       workshopState(s:S){return workshop.actions.read(s);},
     }),
     advance() {
-      if(!validSave())return false;
+      // Room steps also save current bodies and bags in the background.
+      if(bridge.unconfirmedCrossing()!==null||!validSave())return false;
       opening.runtime.step(null);rt.step(null);shore.afterMobTick();return true;
     },
     // Actual stage hosts stay server-only. The room owner uses them for private render/input and shutdown.

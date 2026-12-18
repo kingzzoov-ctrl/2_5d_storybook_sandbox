@@ -134,6 +134,10 @@ import { PartyPhase, endParty, partyStateOf } from './actions/start_party.ts';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { lookupActionHandler } from './actions/action_table.ts';
+import { SqliteDb } from '../db/driver.sqlite.ts';
+import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
+import type { StorefrontActionContext } from './actions/buy_item.ts';
+import type { PickupGroundPrefixPort } from './actions/material.ts';
 import { tameOwnerOf } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
 import { knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, restoreStoryWitness, storyWitnessOf, type NpcStoryMarks } from './actions/npc_talk.ts';
@@ -366,6 +370,9 @@ const REMOVAL_CONFLICT_LOG_MAX = 64;
  * —— 而这两件事在排查「为什么这一版存档里少了一个人」时是完全不同的答案。
  */
 export type AutosaveReason = 'frame' | 'interval' | 'leave' | 'dispose' | 'reset' | 'manual';
+
+type DisposeWorldSaveIssue = 'failed' | 'in-flight';
+type WorldSaveAttempt = 'saved' | 'not-applicable' | DisposeWorldSaveIssue;
 
 /**
  * ★ WS-FND-450(短周期落库轨):宿主 `saveLedgerTrackToDb` 的返回读数(同一事务里六类写入各落了多少)。
@@ -1898,6 +1905,9 @@ export interface WorldSaveHost {
    * 任何一段失败,库存与背包都回到原样(见 `actions/buy_item.ts` 的判序)。
    */
   purchaseCommit?(itemId: number, qty: number): { ok: boolean; cost: number; reason: string };
+  /** Ordinary native counters only; absence does not change the legacy BUY_ITEM path. */
+  readMerchantCounter?: NativeStorefront['readMerchantCounter'];
+  buyAtMerchantCounter?: NativeStorefront['buyAtMerchantCounter'];
   /**
    * **炼金首创冠名 + 537 陈列投影**(`ALCHEMY_LAB` 的系统落点)。
    *
@@ -2306,6 +2316,8 @@ export interface ActionPayload {
   seed?: unknown;
   /** `RESET_WORLD`:二次确认(只接受字面 true —— 重置是不可逆破坏性动作)。 */
   confirm?: unknown;
+  /** New optional ordinary-WS store envelope. Generic transports cannot authorize it. */
+  storefront?: unknown;
   /** `BUY_ITEM`:购买件数(正整数;**缺省不等于 1**,缺了就是 `INVALID`)。 */
   qty?: unknown;
   /** `BUY_ITEM` / alchemy:客户端请求号(可选幂等键;给了就**原样**透传)。 */
@@ -2451,6 +2463,29 @@ export interface StartingInventoryReport {
   readonly reason: string;
   readonly rolledBack: boolean;
 }
+
+/** 本次同步发放的私有撤回依据；与最近一次展示回执、历史领取标记无关。 */
+interface StartingInventoryAttempt {
+  readonly userId: string;
+  readonly isCurrent: () => boolean;
+  applied: {
+    readonly report: StartingInventoryReport;
+    readonly bag: Map<number, number>;
+    readonly expected: readonly (readonly [number, number])[];
+    readonly reverse: readonly InventoryOp[];
+    totalProjected: boolean;
+    claim: 'not-attempted' | 'occupied' | 'unknown' | 'confirmed';
+    claimMemoAdded: boolean;
+    grantMemoAdded: boolean;
+  } | null;
+  rollbackResult?: StartingInventoryRollback;
+}
+
+type StartingInventoryRollback =
+  | { readonly kind: 'not-applied' }
+  | { readonly kind: 'unconfirmed'; readonly reason: string }
+  | { readonly kind: 'claim-unconfirmed'; readonly report: StartingInventoryReport; readonly reason: string }
+  | { readonly kind: 'confirmed'; readonly report: StartingInventoryReport };
 
 /**
  * ★ WS-FND-182:一步地形下行的结果。
@@ -2728,6 +2763,8 @@ export class RoomRuntime {
   private pendingViolations: Violation[] = [];
   /** Scoped server object identities only, never client input or a player's cached balance. */
   private readonly craftInventoryInputs = new WeakMap<object, { actorId: string; persisted: number }>();
+  /** Only fresh server-created action envelopes are admitted; never a field read off the wire. */
+  private readonly storefrontAdmissions = new WeakMap<ActionPayload, { actorId: string; current: () => boolean }>();
 
   /* ══════════ ★ WS-FND-123:boss 投影 / 派对记账打通 / 播报下发 ══════════
    *
@@ -2976,15 +3013,8 @@ export class RoomRuntime {
   private readonly startingInventoryGranted = new Set<string>();
 
   /**
-   * ★ WS-FND-156:**本进程写成功的**台账行(`user_id` 集合)。
-   *
-   * 撤回(`rollbackStartingInventory`)时用它决定「要不要删库里的那一行」:
-   * ```text
-   * 在集合里   ⇒ 那行是**我们**写成功的 ⇒ 撤回时必须一并删掉(否则这个 id 从此
-   *              被记为「已领」而账里一件都没有 ⇒ 同名重试永远拿不到包,且不报错)
-   * 不在集合里 ⇒ 那行是**别人**写的(并发里对方赢了唯一约束)⇒ **不许删** ——
-   *              两个进程争着删会让「谁都不留」,而且等于把对方真实发出的那份作废
-   * ```
+   * ★ WS-FND-156:本房间写过的台账行(观测用)。
+   * 历史集合不授权撤回。撤回只认本次发放收到的库写成功。
    */
   private readonly dbGrantClaimed = new Set<string>();
 
@@ -3185,15 +3215,23 @@ export class RoomRuntime {
        (`lastJoinAudit` 留证);`members` 或 `state` 任一不一致就按**失败**回滚。
        `world` 有 `ok`/`missing`/`unknown` 三态 —— 没有 `playerPosition` 读口的
        世界源**不谎报**成 ok(与 `lastSaveReport` 同一纪律)。 */
-    const prevPlayerRow = this.state.players.find((p) => p.id === input.userId) ?? null;
+    const starterUserId = session.userId;
+    const prevPlayerRow = this.state.players.find((p) => p.id === starterUserId) ?? null;
+    const memberGen = this.memberGenSeq + 1;
+    const starter: StartingInventoryAttempt = {
+      userId: starterUserId,
+      isCurrent: () => session.userId === starterUserId && this.members.get(starterUserId) === session
+        && this.memberGens.get(starterUserId) === memberGen,
+      applied: null,
+    };
     let worldAdded = false;
     try {
       /* ★ P1(2026-11-21)世代修点:席位登记**同时**发一个入场世代 ——
          世界侧移除的待重试条目按它核对「这还是不是同一条命」(见 `purgeSeat` /
          `retryPendingWorldRemovals`)。放着这条,「刚重进的刚体被上一次的
          重试删掉」就只能靠人工读代码发现。 */
-      this.memberGenSeq += 1;
-      this.memberGens.set(input.userId, this.memberGenSeq);
+      this.memberGenSeq = memberGen;
+      this.memberGens.set(input.userId, memberGen);
       this.members.set(input.userId, session);
 
       /* 玩家实体进场:同位置已有玩家则做最小偏移,避免叠在一起。 */
@@ -3308,7 +3346,7 @@ export class RoomRuntime {
          这条走 `users.exp` / `users.talent_json`(修前它们**生产 0 写入**)。
          失败不抛(入场不该因为一份经验起不来),但记 `lastProgressionRestore*`。 */
       this.restorePlayerProgression(input.userId);
-      this.grantStartingInventory(input.userId);
+      this.grantStartingInventoryForAttempt(starter);
 
       this.touch(now);
 
@@ -3375,20 +3413,28 @@ export class RoomRuntime {
         ...(sameSeat ? { freshJoinAudit: { ...latestAudit } } : {}),
       };
     } catch (e) {
-      /* ★ WS-FND-155:入场中途抛 ⇒ **起始背包也要一起撤回**。否则权威账里会留下一份
-         谁都看不见的起始包(这个 id 连席位都没有),而「发过没有」那条幂等账会一直
-         记着 发过了 ⇒ 同名重试永远拿不到包。撤回走同一条按件写入口(减 delta),
-         顺序在 `rollbackJoin` **之前**:先清账,再收席位与实体。 */
-      const packRolledBack = this.rollbackStartingInventory(input.userId);
-      const rb = this.rollbackJoin(input.userId, prevPlayerRow, worldAdded);
-      const why = (e as Error).message.slice(0, 120);
+      /* 只有这次入场实际发出的包才可撤；早于发放的失败不碰既有包和领取凭据。 */
+      const starterRollback = this.rollbackStartingInventory(starter);
+      const starterNotice = starterRollback.kind === 'confirmed' ? ',起始背包已撤回'
+        : starterRollback.kind === 'not-applied' ? '' : `,${starterRollback.reason}`;
+      const failure = (): string => starterRollback.kind === 'not-applied' && e instanceof Error
+        ? e.message.slice(0, 120) : '入场步骤异常';
+      const currentMember = this.members.get(starterUserId);
+      const currentGen = this.memberGens.get(starterUserId);
+      if ((currentMember !== undefined && currentMember !== session)
+        || (currentGen !== undefined && currentGen !== memberGen)) {
+        return { ok: false, code: 'JOIN_FAILED',
+          reason: `加入失败(席位已更换，未清理新席位${starterNotice}):${failure()}` };
+      }
+      const rb = this.rollbackJoin(starterUserId, prevPlayerRow, worldAdded);
+      const why = failure();
       return {
         ok: false,
         /* ★ WS-FND-134(P2):入场中途抛错(已回滚)与"策略拒绝"分开档 ——
            前者是**缺陷信号**(该叫醒人),后者是正常业务(该给玩家一句话)。 */
         code: 'JOIN_FAILED',
         reason: `加入失败(已回滚:world=${rb.world}${rb.restoredRow ? ',旧实体行已还原' : ''}`
-          + `${packRolledBack ? ',起始背包已撤回' : ''}):${why}`,
+          + `${starterNotice}):${why}`,
       };
     }
   }
@@ -3474,25 +3520,35 @@ export class RoomRuntime {
    *
    * ## ★ 「发成功再写库 + 冲突即撤回」是判据的一部分
    * ```text
-   * 写库抛别的错   ⇒ 撤回这次发放(账回到 0 件),回执 FAILED ⇒ 不留半态
+   * 写库抛别的错   ⇒ 只撤本次内存发放,回执 FAILED；未获库占位成功凭据
    * 写库撞唯一约束 ⇒ 另一个实例 / 进程已经发过 ⇒ 撤回这次发放,回执 SKIPPED
    * ```
-   * 撤回复用 `rollbackStartingInventory`(与入场失败那条路**同一份**实现),
-   * 且只删**本进程写成功的**那行(`dbGrantClaimed`)—— 见那个字段的注释。
+   * 库占位失败与入场失败都只撤本次实际新增；撤库另需本次库写成功。
    *
    * ## 为什么这里不经 `applyInventory`
    * 那条路判的是**客户端报文**(凭证链 + `allowedSources` 查「凭空产出」),
    * 服务端自己发的东西不该装成客户端报了一笔 —— 见类里那段注释。
    *
    * ## 失败为什么不抛
-   * 入场不该因为一份起始礼物失败。但**不许静默**:拒因逐字进
-   * `lastStartingInventory.reason`(`FAILED` / `SKIPPED`),而且一个数都没写。
+   * 本次内存发放没有发生或已确实撤回时,库占位失败不阻断入场。
+   * `lastStartingInventory.reason` 留脱敏原因；本次撤回未确认则拒绝成功。
    */
   grantStartingInventory(userId: string): StartingInventoryReport {
+    const member = this.members.get(userId);
+    const generation = this.memberGens.get(userId);
+    return this.grantStartingInventoryForAttempt({
+      userId,
+      isCurrent: () => this.members.get(userId) === member && this.memberGens.get(userId) === generation,
+      applied: null,
+    });
+  }
+
+  private grantStartingInventoryForAttempt(attempt: StartingInventoryAttempt): StartingInventoryReport {
+    const { userId } = attempt;
     const now = this.clock.nowMs();
     const capacity = this.carryCapacityOf(userId);
     const record = (r: StartingInventoryReport): StartingInventoryReport => {
-      this.lastStartingInventory = r;
+      if (attempt.isCurrent()) this.lastStartingInventory = r;
       return r;
     };
     const base: Omit<StartingInventoryReport, 'verdict' | 'reason'> = {
@@ -3503,7 +3559,14 @@ export class RoomRuntime {
        漂移 ⇒ FAILED 且零副作用:台账写不进去时继续发,就等于退化成
        「每个进程各发一份」(那正是改前的缺陷形态)。 */
     if (this.db) {
-      const migration = migrateStartingInventory(this.db, now);
+      let migration: ReturnType<typeof migrateStartingInventory>;
+      let grantedRow: StartingInventoryGrantRecord | undefined;
+      try {
+        migration = migrateStartingInventory(this.db, now);
+        grantedRow = migration.drift ? undefined : readStartingInventoryGrant(this.db, userId);
+      } catch {
+        throw new Error('未能核对起始背包领取记录');
+      }
       if (migration.drift) {
         return record({
           ...base,
@@ -3512,8 +3575,6 @@ export class RoomRuntime {
             + ' ⇒ 不发(fail-closed):台账写不进去就会变成「每次重启重发一份」,比不发更坏',
         });
       }
-      const grantedRow: StartingInventoryGrantRecord | undefined =
-        readStartingInventoryGrant(this.db, userId);
       if (grantedRow !== undefined) {
         return record({
           ...base,
@@ -3560,9 +3621,8 @@ export class RoomRuntime {
       });
     }
 
-    /* 发放:与 `applyInventory` 放行之后**同一对**写口。
-       ★ 先把回执挂上:撤回(`rollbackStartingInventory`)只认 `GRANTED` + 这个 userId,
-       而下面写库失败时撤回的正是「这一次」的发放。 */
+    /* 仍走原按件写口；成功落账后、可能抛出的投影与占位前才挂本次撤回依据。 */
+    if (!attempt.isCurrent()) throw new Error('起始背包发放席位已变更');
     const issuing: StartingInventoryReport = {
       ...base,
       verdict: 'GRANTED',
@@ -3571,106 +3631,162 @@ export class RoomRuntime {
       total: plan.total,
       reason: plan.reason,
     };
-    this.lastStartingInventory = issuing;
-    this.applyItemCountDelta(
-      userId,
-      plan.granted.map((g) => ({ itemId: g.itemId, delta: g.count })),
-    );
-    this.projectInventoryTotalFor(userId);
+    if (!Number.isSafeInteger(plan.total)) {
+      return record({ ...base, verdict: 'FAILED', reason: '起始背包计划数量异常，未发放' });
+    }
+    const forward = plan.granted.map((g) => ({ itemId: g.itemId, delta: g.count }));
+    const quantities = new Map<number, number>();
+    for (const { itemId, delta } of forward) {
+      const sum = (quantities.get(itemId) ?? 0) + delta;
+      if (!Number.isSafeInteger(itemId) || itemId <= 0 || !Number.isSafeInteger(delta) || delta <= 0
+        || !Number.isSafeInteger(sum)) {
+        return record({ ...base, verdict: 'FAILED', reason: '起始背包计划数量异常，未发放' });
+      }
+      quantities.set(itemId, sum);
+    }
 
-    /* ★ 发成功**之后**才写库:失败 ⇒ **撤回**(账与库都不留半态)。 */
+    /* 总量读为 0 不等于真空。旧档容错加载可能留下与总量漂移的按件明细。 */
+    if ((this.inventoryTotals.get(userId) ?? 0) !== 0) {
+      return record({ ...base, verdict: 'FAILED', reason: '起始背包原总量未确认，未发放' });
+    }
+    let hasItem = false;
+    for (const [id, qty] of this.itemCounts.get(userId) ?? []) {
+      if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(qty) || qty < 0) {
+        return record({ ...base, verdict: 'FAILED', reason: '起始背包原明细异常，未发放' });
+      }
+      if (qty > 0) hasItem = true;
+    }
+    if (hasItem) {
+      return record({ ...base, verdict: 'SKIPPED', reason: '原按件账里已有物品 ⇒ 不发起始背包' });
+    }
+
+    /* 经确认原按件为零；同一个同步写口读回真实新量，撤回只认新旧之差。 */
+    this.applyItemCountDelta(userId, forward);
+    const bag = this.itemCounts.get(userId);
+    if (bag === undefined) throw new Error('未确认起始背包实际落账');
+    const expected: Array<readonly [number, number]> = [];
+    for (const [id, quantity] of quantities) {
+      const after = bag.get(id);
+      if (after !== quantity) throw new Error('未确认起始背包实际落账');
+      expected.push([id, after]);
+    }
+    const applied: NonNullable<StartingInventoryAttempt['applied']> = {
+      report: issuing,
+      bag,
+      expected,
+      reverse: expected.map(([itemId, after]) => ({ itemId, delta: -after })),
+      totalProjected: false,
+      claim: 'not-attempted',
+      claimMemoAdded: false,
+      grantMemoAdded: false,
+    };
+    attempt.applied = applied;
+    this.lastStartingInventory = issuing;
+    const ownsBag = (): boolean => attempt.isCurrent() && this.itemCounts.get(userId) === bag;
+    try {
+      this.projectInventoryTotalFor(userId, ownsBag);
+    } catch {
+      throw new Error('未能确认起始背包总量');
+    }
+    if (!ownsBag()) throw new Error('起始背包发放席位或背包已变更');
+    applied.totalProjected = true;
+
+    const rejectClaim = (verdict: 'FAILED' | 'SKIPPED', reason: string, reverted: string): StartingInventoryReport => {
+      const rollback = this.rollbackStartingInventory(attempt);
+      if (rollback.kind === 'not-applied') throw new Error('本次起始背包撤回未确认');
+      if (rollback.kind === 'unconfirmed') throw new Error(rollback.reason);
+      const report: StartingInventoryReport = { ...base, verdict, reason: reason + reverted };
+      if (attempt.isCurrent() && this.lastStartingInventory === rollback.report) this.lastStartingInventory = report;
+      return report;
+    };
+
+    /* 发成功之后才写库；没收到本次成功凭据时不删任何库行。 */
     if (this.db) {
-      let claimed = false;
+      let claimed: boolean;
+      applied.claim = 'unknown';
       try {
         claimed = claimStartingInventoryGrant(this.db, userId, STARTING_INVENTORY_VERSION, now);
-      } catch (e) {
-        this.rollbackStartingInventory(userId);
-        return record({
-          ...base,
-          verdict: 'FAILED',
-          reason: `起始背包台账写库失败(${(e as Error).message.slice(0, 120)})`
-            + ' ⇒ 本次发放已整批撤回(账与库都不留半态)',
-        });
+      } catch {
+        return rejectClaim('FAILED', '起始背包台账写库失败',
+          ' ⇒ 本次内存发放已整批撤回，未确认领取记录');
       }
+      applied.claim = claimed ? 'confirmed' : 'occupied';
       if (!claimed) {
-        /* 另一个实例 / 进程 / 上一次进程已经写过这一行 ⇒ 我方这次是**多余的那一份**。 */
-        this.rollbackStartingInventory(userId);
-        return record({
-          ...base,
-          verdict: 'SKIPPED',
-          reason: '另一个房间实例 / 进程已经占位(库层唯一约束挡住第二次写入)'
-            + ' ⇒ 撤回本次发放,只保留对方那一份',
-        });
+        return rejectClaim('SKIPPED', '另一个房间实例 / 进程已经占位(库层唯一约束挡住第二次写入)',
+          ' ⇒ 撤回本次发放,只保留对方那一份');
       }
-      this.dbGrantClaimed.add(userId);
+      if (!attempt.isCurrent()) throw new Error('起始背包发放席位已变更');
+      if (!this.dbGrantClaimed.has(userId)) {
+        this.dbGrantClaimed.add(userId);
+        applied.claimMemoAdded = true;
+      }
     }
 
-    this.startingInventoryGranted.add(userId);
-    return record(issuing);
+    if (!this.startingInventoryGranted.has(userId)) {
+      this.startingInventoryGranted.add(userId);
+      applied.grantMemoAdded = true;
+    }
+    return issuing;
   }
 
-  /**
-   * ★ WS-FND-155 / ★ WS-FND-156:把**这一次**刚发出去的起始背包撤回来
-   * (两条通路共用:入场失败 / 台账占位失败)。
-   *
-   * ## 为什么必须显式撤回
-   * 入场失败只回滚**席位痕迹**(`members` / `state.players` / 反作弊 / 世界侧刚体),
-   * 而背包账是**另一对表**(`itemCounts` / `inventoryTotals`)—— 它不在
-   * `clearSeatTraces()` 的清单里。⇒ 不撤就是三件事同时发生:
-   * ```text
-   * 1 权威账里留下一份谁都看不见的起始包(这个 id 连席位都没有);
-   * 2 幂等账记着「发过了」⇒ 同名重试**永远**拿不到包(而且不报错);
-   * 3 ★ WS-FND-156:库里的台账行也记着「已领」⇒ 连**进程重启**也救不回来
-   *   (重试只会走闸 0 的 SKIPPED)⇒ 所以库那一行必须在同一次撤回里一并删掉。
-   * ```
-   *
-   * 撤回走**减 delta**,与发放**同一条**按件写入口(`applyItemCountDelta`),
-   * 再按明细重算总量:两份账不会一个人一套写法。
-   *
-   * 幂等 / 定向:`lastStartingInventory` 不是这个人的、或那份回执不是 `GRANTED`、
-   * 或已经撤过 ⇒ 什么都不做并返回 `false`(调用方据此决定要不要在 `reason` 里点名)。
-   *
-   * @returns `true` = 这次**确实**撤了一份回去。
-   */
-  private rollbackStartingInventory(userId: string): boolean {
-    const rep = this.lastStartingInventory;
-    if (rep === null || rep.userId !== userId) return false;
-    if (rep.verdict !== 'GRANTED' || rep.rolledBack || rep.granted.length === 0) return false;
-    for (const g of rep.granted) {
-      if (g.count > 0) this.applyItemCountDelta(userId, [{ itemId: g.itemId, delta: -g.count }]);
-    }
-    this.projectInventoryTotalFor(userId);
-    /* ★ WS-FND-156:库里的台账行也要一并解掉 —— 否则这个 id 从此被记为「已领」,
-       而账里一件都没有(同名重试、甚至进程重启之后的同名重试都**永远**拿不到包)。
-       ⚠️ **只删本进程写成功的那条**(`dbGrantClaimed`):并发里对方赢的那条是对方
-       真实发出的那份包的凭据,我方撤回时删掉它 = 把别人的发放作废。 */
-    const note = this.releaseDbGrantIfOurs(userId);
-    /* ★ 幂等账也要解掉 —— 否则这条 id 从此被记为「发过」,而账里一件都没有。 */
-    this.startingInventoryGranted.delete(userId);
-    this.lastStartingInventory = {
-      ...rep,
-      rolledBack: true,
-      reason: `${rep.reason} ⇒ 已整批撤回${note}`,
+  /** 一次性撤本轮新增的件数、确认过的占位和本轮新增的内存标记。 */
+  private rollbackStartingInventory(attempt: StartingInventoryAttempt): StartingInventoryRollback {
+    if (attempt.rollbackResult !== undefined) return attempt.rollbackResult;
+    const { applied, userId } = attempt;
+    attempt.applied = null;
+    if (applied === null) return { kind: 'not-applied' };
+
+    const recorded = (result: StartingInventoryRollback): StartingInventoryRollback => {
+      attempt.rollbackResult = result;
+      return result;
     };
-    return true;
+    const receipt = (reason: string, rolledBack: boolean): StartingInventoryReport => {
+      const report = { ...applied.report, rolledBack, reason: `${applied.report.reason} ⇒ ${reason}` };
+      if (attempt.isCurrent() && this.lastStartingInventory === applied.report) this.lastStartingInventory = report;
+      return report;
+    };
+    const unconfirmed = (reason: string): StartingInventoryRollback => {
+      receipt(reason, false);
+      return recorded({ kind: 'unconfirmed', reason });
+    };
+    const ownsBag = (): boolean => attempt.isCurrent() && this.itemCounts.get(userId) === applied.bag;
+    if (!ownsBag() || applied.expected.some(([id, count]) => applied.bag.get(id) !== count)) {
+      return unconfirmed('本次起始背包原账未确认，未撤物品或领取记录');
+    }
+
+    this.applyItemCountDelta(userId, applied.reverse);
+    const reversed = applied.expected.map(([id]) => [id, applied.bag.get(id)] as const);
+    const stillReversed = (): boolean => ownsBag() && reversed.every(([id, count]) => applied.bag.get(id) === count);
+    if (applied.totalProjected) {
+      try {
+        this.projectInventoryTotalFor(userId, stillReversed);
+      } catch {
+        return unconfirmed('本次起始背包物品已扣回，总量未确认；未撤领取记录');
+      }
+    }
+    if (!stillReversed()) return unconfirmed('本次起始背包物品已扣回，原账已变；未撤领取记录');
+    if (applied.claim === 'unknown') {
+      const reason = '本次内存发放已整批撤回，领取记录未确认';
+      return recorded({ kind: 'claim-unconfirmed', reason, report: receipt(reason, false) });
+    }
+    if (applied.claim === 'confirmed' && !this.releaseDbGrantIfOurs(userId)) {
+      return unconfirmed('本次起始背包物品已扣回、总量已恢复，领取记录撤销未确认');
+    }
+    if (!stillReversed()) return unconfirmed('本次起始背包物品已扣回，原账已变；未清内存领取记号');
+    if (applied.claimMemoAdded) this.dbGrantClaimed.delete(userId);
+    if (applied.grantMemoAdded) this.startingInventoryGranted.delete(userId);
+
+    return recorded({ kind: 'confirmed', report: receipt('已整批撤回', true) });
   }
 
-  /**
-   * ★ WS-FND-156:删掉**本进程写成功的**那条台账行(别的进程写的一律不碰)。
-   *
-   * 返回一段可拼进 `reason` 的**失败说明**(成功时是空串):删不掉必须**看得见**
-   * —— 那会让这个 id 在库里被记为「已领」而账里一件都没有,之后每次重试都 SKIPPED。
-   * 与 `saveWorldNow` 同一纪律:清理失败**不抛**(那会掀掉整个入场),但也**不静默**。
-   */
-  private releaseDbGrantIfOurs(userId: string): string {
+  /** 仅本次 claim 确认后调用；没证实恰删一行则不清内存记号、不重试。 */
+  private releaseDbGrantIfOurs(userId: string): boolean {
     const db = this.db;
-    if (db === null || !this.dbGrantClaimed.has(userId)) return '';
-    this.dbGrantClaimed.delete(userId);
+    if (db === null) return false;
     try {
-      releaseStartingInventoryGrant(db, userId);
-      return '';
-    } catch (e) {
-      return `;⚠️ 库台账清理失败(${(e as Error).message.slice(0, 80)})⇒ 该 id 可能被记为已领`;
+      return releaseStartingInventoryGrant(db, userId) === 1;
+    } catch {
+      return false;
     }
   }
 
@@ -3704,6 +3820,12 @@ export class RoomRuntime {
     return true;
   }
 
+  private disposeWorldSaveIssue: DisposeWorldSaveIssue | null = null;
+  /** 只记本次 close() 的世界存档尝试；未确认并不代表已回滚。 */
+  get lastDisposeWorldSaveIssue(): DisposeWorldSaveIssue | null {
+    return this.disposeWorldSaveIssue;
+  }
+
   close(): boolean {
     if (this.status === RoomStatus.CLOSED) return false;
     /* ★ owner 裁定「销毁即存」(2026-11-20):`room.colyseus.ts` 的 `onDispose`
@@ -3711,12 +3833,12 @@ export class RoomRuntime {
        **唯一**存档时机。放在改状态**之前**:存档会写 `last_active_at`,
        它描述的是「最后一帧世界还活着」,不该被「已关闭」抢先盖掉。
        幂等:第 2 次 `close()` 在上一行就早退了,不会重复存。
-       ★ WS-FND-319(G35):终存除了世界账(`saveWorldNow`)之外,还要把「人」也落住 ——
-       玩家快照轨(等级 / 经验 / 位置,`users.*`)与在线成员的重连快照(`room_players.snapshot_blob`,入场位置只读它)。
-       修前这里只存世界账,SIGTERM / 销毁时位置回不来(重连快照停在入场那一刻)。两步都不抛,失败只留痕。 */
+       ★ WS-FND-319(G35):终存除了世界账外,还要先尝试人物与在线成员的重连快照。
+       世界终存复用 saveWorldNow 的写入主体；只记这次的失败或因在途而未执行,不阻止关房。 */
     this.savePlayerSnapshotsNow('dispose');
     this.refreshReconnectSnapshots('dispose');
-    this.saveWorldNow('dispose');
+    const worldSave = this.attemptWorldSave('dispose');
+    this.disposeWorldSaveIssue = worldSave === 'failed' || worldSave === 'in-flight' ? worldSave : null;
     this.status = RoomStatus.CLOSED;
     /* ★ WS-FND-123:退订世界总线 —— 房间关闭后世界可能还活着(装配层可能复用
        host),留着订阅会让播报继续堆进一个已关闭房间的 outbox(纯泄漏)。 */
@@ -3938,14 +4060,16 @@ export class RoomRuntime {
   leave(userId: string): boolean {
     const s = this.members.get(userId);
     if (!s) return false;
-    /* ★ owner 裁定「离场即存」(2026-11-20):先落盘、**再**摘席位。
-       反序的话离场者已从 `vitals` 里被摘掉 ⇒ 他这一局的血量/进度永远存不进去
-       (库里留着的是上一版的旧值,而没有任何东西会报错)。
-       `purgeSeat` 之后的下一次存档(周期 / 销毁)因此**不含这个幽灵实体**。 */
-    this.saveWorldNow('leave');
-    /* ★ WS-FND-319(G35):离场前把这一个人的重连快照也刷成「此刻」(摘席位之后 `snapshotFor` 就编不出他了)。
-       修前正常离场再回来,位置只回到上一次入场点。失败不抛,只留 `lastReconnectRefresh`。 */
-    this.refreshReconnectSnapshots('leave', userId);
+    if (this.status !== RoomStatus.CLOSED) {
+      /* ★ owner 裁定「离场即存」(2026-11-20):先落盘、**再**摘席位。
+         反序的话离场者已从 `vitals` 里被摘掉 ⇒ 他这一局的血量/进度永远存不进去
+         (库里留着的是上一版的旧值,而没有任何东西会报错)。
+         `purgeSeat` 之后的下一次存档(周期 / 销毁)因此**不含这个幽灵实体**。 */
+      this.saveWorldNow('leave');
+      /* ★ WS-FND-319(G35):离场前把这一个人的重连快照也刷成「此刻」(摘席位之后 `snapshotFor` 就编不出他了)。
+         修前正常离场再回来,位置只回到上一次入场点。失败不抛,只留 `lastReconnectRefresh`。 */
+      this.refreshReconnectSnapshots('leave', userId);
+    }
     this.purgeSeat(userId);
     if (s.role === RoomRole.OWNER && this.members.size > 0) {
       /* 房主走了:把 OWNER 传给最早的在线 ADMIN/MEMBER。 */
@@ -3966,6 +4090,11 @@ export class RoomRuntime {
     s.connected = false;
     s.token = null;
     s.disconnectedAtMs = now;
+    // 关房时已尝试终存；迟到的断线仍记为离线，但不再刷新重连快照。
+    if (this.status === RoomStatus.CLOSED) {
+      this.touch(now);
+      return true;
+    }
     const snapshot = this.snapshotFor(userId);
     /* ★ WS-FND-322(G35):停机序列里传输层收尾(socket 'close' ⇒ 本方法)可能晚于关库,
        库已关时 `saveReconnectSnapshot` 会抛 `database is not open`。修前这里没有任何兜底,
@@ -4193,6 +4322,31 @@ export class RoomRuntime {
 
   /* ── 4.4 动作分派(RoomAction 的**执行层**)── */
 
+  /** Single synchronous native WS request; all economics still use ordinary BUY_ITEM dispatch and budget. */
+  dispatchWsStorefront(actorId: string, request: StorefrontRequest, ownsSocket: () => boolean): ActionOutcome {
+    const db = this.db, host = this.worldSaveHost, member = this.members.get(actorId);
+    const player = this.state.players.find(p => p.id === actorId);
+    if (!(db instanceof SqliteDb) || host === null ||
+      typeof host.readMerchantCounter !== 'function' || typeof host.buyAtMerchantCounter !== 'function') {
+      return { ok: false, kind: 'NOT_IMPLEMENTED', reason: '此房间没有正式货架' };
+    }
+    if (this.status !== RoomStatus.OPEN) return { ok: false, kind: 'ROOM_CLOSED', reason: '房间未开放' };
+    let inCall = true;
+    const current = (): boolean =>
+      inCall && member !== undefined && member.connected && this.members.get(actorId) === member &&
+      player !== undefined && this.state.players.includes(player) && this.state.roomId === this.id &&
+      this.db === db && this.worldSaveHost === host && this.status === RoomStatus.OPEN && ownsSocket();
+    if (!current()) return { ok: false, kind: 'PERMISSION', reason: '当前摊位席位已变更' };
+    const payload: ActionPayload = { storefront: request };
+    this.storefrontAdmissions.set(payload, { actorId, current });
+    try {
+      return this.dispatchAction(actorId, RoomAction.BUY_ITEM, payload);
+    } finally {
+      inCall = false;
+      this.storefrontAdmissions.delete(payload);
+    }
+  }
+
   /**
    * 把 `authorize()` 的「许可」变成「执行 + 回执」—— **查注册表**,把活交给该动作自己的模块。
    *
@@ -4317,6 +4471,8 @@ export class RoomRuntime {
     if (outcome.ok && action === RoomAction.RESET_WORLD) this.saveWorldNow('reset');
     /* ★ WS-FND-123(P1-4/P1-5):回执出口。只在**成功**回执上加新键,
        失败回执的形状一个字节都不动(既有断言不受影响)。 */
+    // Private storefront replies leave room-wide notices for the next ordinary action receipt.
+    if (action === RoomAction.BUY_ITEM && this.storefrontAdmissions.get(payload)?.actorId === actorId) return outcome;
     return outcome.ok ? this.withPartyReceipt(outcome) : outcome;
   }
 
@@ -4495,7 +4651,13 @@ export class RoomRuntime {
        用交叉类型交出:处理器侧 `Partial<ItemReadPort>` 窄化即可。 */
     /* ★ WS-FND-248:炼金端口可选;宿主没有 ⇒ 不挂这个键(与修前逐位相同)。 */
     const forgePort = rt.worldSaveHost?.alchemyForgePort?.();
-    const ctx: ActionContext & ItemReadPort & CarryCapacityPort & Partial<CraftCapacityReadPort> = {
+    const storefront = action === RoomAction.BUY_ITEM ? rt.storefrontAdmissions.get(payload) : undefined;
+    const pickupPrefix = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined
+      ? rt.pickupGroundPrefixFor(actorId) : undefined;
+    const ctx: ActionContext & ItemReadPort & CarryCapacityPort &
+      Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort> = {
+      ...(storefront !== undefined && storefront.actorId === actorId ? { admittedStorefront: storefront.current } : {}),
+      ...(pickupPrefix === undefined ? {} : { readPickupGroundPrefix: pickupPrefix }),
       actorId,
       action,
       payload,
@@ -5421,6 +5583,40 @@ export class RoomRuntime {
   /** ★ WS-FND-227:单帧最多下发多少堆地面物品(超出时保留离玩家最近的)。 */
   static readonly GROUND_FRAME_MAX = 64;
 
+  /** 原始坐标在这里裁切；显示圆整后的坐标不能拿来指认实际地堆。 */
+  private groundFramePrefix(mat: ReturnType<WorldSaveHost['materials']>, x: number, y: number) {
+    return mat.groundItemsNear(x, y, RoomRuntime.GROUND_VIEW_RADIUS)
+      .filter((g) => g.itemId > 0 && Number.isFinite(g.x) && Number.isFinite(g.y))
+      .slice(0, RoomRuntime.GROUND_FRAME_MAX);
+  }
+
+  private pickupGroundPrefixFor(actorId: string): PickupGroundPrefixPort['readPickupGroundPrefix'] | undefined {
+    const seat = this.members.get(actorId);
+    const host = this.worldSaveHost;
+    const tick = this.state.meta.tick;
+    if (seat?.connected !== true || host === null || this.status !== RoomStatus.OPEN) return undefined;
+
+    return (mat, x, y) => {
+      const current = (): boolean => this.status === RoomStatus.OPEN &&
+        this.state.meta.tick === tick && this.members.get(actorId) === seat && seat.connected &&
+        this.worldSaveHost === host;
+      const sameOrigin = (): boolean => {
+        if (!current() || this.materialsOf() !== mat) return false;
+        const at = this.hostPositionOf(actorId);
+        return current() && at !== null && at.x === x && at.y === y;
+      };
+      try {
+        if (!sameOrigin()) return { kind: 'stale' };
+        let rows: ReturnType<typeof mat.groundItemsNear> | null = null;
+        try { rows = this.groundFramePrefix(mat, x, y); } catch { /* 附加视图失败，再核原动作依据。 */ }
+        if (!sameOrigin()) return { kind: 'stale' };
+        return rows === null ? { kind: 'unavailable' } : { kind: 'current', rows };
+      } catch {
+        return { kind: 'stale' };
+      }
+    };
+  }
+
   /**
    * ★ WS-FND-227(G13):某个玩家**视野内**的地面掉落物,给运输层下发用。
    *
@@ -5438,9 +5634,7 @@ export class RoomRuntime {
     const mat = this.materialsOf();
     if (at === null || mat === null) return null;
     const r2 = (v: number): number => Math.round(v * 100) / 100;
-    const out = mat.groundItemsNear(at.x, at.y, RoomRuntime.GROUND_VIEW_RADIUS)
-      .filter((g) => g.itemId > 0 && Number.isFinite(g.x) && Number.isFinite(g.y))
-      .slice(0, RoomRuntime.GROUND_FRAME_MAX)
+    const out = this.groundFramePrefix(mat, at.x, at.y)
       .map((g) => ({ itemId: g.itemId, count: g.count, x: r2(g.x), y: r2(g.y) }));
     out.sort((a, b) => a.x - b.x || a.y - b.y || a.itemId - b.itemId || a.count - b.count);
     return out;
@@ -5934,11 +6128,15 @@ export class RoomRuntime {
    *   与 `saveCount`(那两个数只描述**成功过**的次数与时刻)。
    *
    * @param reason 触发原因(周期 / 离场 / 销毁 / 重置 / 手动)。
-   * @returns `true` = 这一次真的写进了库;`false` = 跳过(无库/无世界源)或失败。
-   *          ⚠️ 调用方**不要**把它当错误处理依据 —— 它们看 `lastSaveError` 与
-   *          `lastSaveSkipReason`(两者互斥,不会同时非空)。
+   * @returns 保存宿主本次调用是否正常完成；无库/无写入能力、在途或失败均返回 false。
+   *          不是逐人或逐行的持久回执。
    */
   saveWorldNow(reason: AutosaveReason = 'manual'): boolean {
+    return this.attemptWorldSave(reason) === 'saved';
+  }
+
+  private attemptWorldSave(reason: AutosaveReason): WorldSaveAttempt {
+    if (this.status === RoomStatus.CLOSED) return 'not-applicable';
     const db = this.db;
     const host = this.worldSaveHost;
     const now = this.clock.nowMs();
@@ -5947,12 +6145,12 @@ export class RoomRuntime {
        (与 step 里那段 `if (this.worldSaveHost)` 同一 null 契约)。 */
     if (db === null || host === null || typeof host.saveToDb !== 'function') {
       this.lastSaveSkipReason = db === null ? 'no-db' : 'no-host';
-      return false;
+      return 'not-applicable';
     }
     /* ★ P1(2026-11-21)**在途闸**:已经在写库时不许再进一次(判据读
        `autosaveState().inFlight`)。写库是同步的,这个标志兜的是**重入**
        (宿主回调里再碰存档 / 两个触发源在同一帧互相插队)。 */
-    if (this.autosaveInFlight) return false;
+    if (this.autosaveInFlight) return 'in-flight';
     this.autosaveInFlight = true;
     this.lastSaveAttemptTick = this.state.meta.tick;
     try {
@@ -5988,7 +6186,7 @@ export class RoomRuntime {
       this.lastSaveSkipReason = null;
       /* ★ P1:成功 ⇒ 退避归零(失败过的那一段窗口已经过去)。 */
       this.autosaveBackoffFrames = 0;
-      return true;
+      return 'saved';
     } catch (e) {
       const message = ((e as Error)?.message ?? String(e)).slice(0, 160);
       this.lastSaveError = `自动存档失败(${reason}):${message}`;
@@ -6002,7 +6200,7 @@ export class RoomRuntime {
       this.autosaveBackoffFrames = this.autosaveBackoffFrames === 0
         ? AUTOSAVE_FRAME_INTERVAL
         : Math.min(this.autosaveBackoffFrames * 2, AUTOSAVE_BACKOFF_MAX_FRAMES);
-      return false;
+      return 'failed';
     } finally {
       this.autosaveInFlight = false;
     }
@@ -6198,6 +6396,7 @@ export class RoomRuntime {
    * @returns `true` = 这一次真的写进了库(至少一行有效);`false` = 跳过或失败。
    */
   savePlayerSnapshotsNow(reason: string = 'manual'): boolean {
+    if (this.status === RoomStatus.CLOSED) return false;
     const db = this.db;
     const host = this.worldSaveHost;
     const now = this.clock.nowMs();
@@ -6281,6 +6480,7 @@ export class RoomRuntime {
    * @returns `true` = 这一次真的写进了库;`false` = 跳过或失败。
    */
   saveLedgerTrackNow(reason: string = 'manual'): boolean {
+    if (this.status === RoomStatus.CLOSED) return false;
     const db = this.db;
     const host = this.worldSaveHost;
     const now = this.clock.nowMs();
@@ -6405,6 +6605,7 @@ export class RoomRuntime {
    * @returns 真写进库的行数。
    */
   refreshReconnectSnapshots(reason: string, only?: string): number {
+    if (this.status === RoomStatus.CLOSED) return 0;
     const db = this.db;
     if (db === null) return 0;
     const now = this.clock.nowMs();
@@ -7293,15 +7494,17 @@ export class RoomRuntime {
    *
    * @returns 是否发生变更(供调用方决定要不要下发)
    */
-  projectInventoryTotalFor(userId: string): boolean {
+  projectInventoryTotalFor(userId: string, isCurrent?: () => boolean): boolean {
     const { source, detail } = this.inventoryDetailSource(userId);
     if (source === 'none') {
+      if (isCurrent !== undefined && !isCurrent()) return false;
       this.lastInventoryProjection = {
         userId, source, total: this.inventoryTotals.get(userId) ?? 0, changed: false,
       };
       return false;
     }
     const total = projectInventoryTotal(detail);
+    if (isCurrent !== undefined && !isCurrent()) return false;
     const prev = this.inventoryTotals.get(userId) ?? 0;
     const changed = prev !== total;
     if (changed) this.inventoryTotals.set(userId, total);

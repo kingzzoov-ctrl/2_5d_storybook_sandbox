@@ -950,6 +950,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
   /* ★ WS-FND-228:地面物品通道的两个读数(见 `SessionHandle.groundFrames` / `lastGroundError`)。 */
   let groundFrames = 0;
   let lastGroundError: string | null = null;
+  /** 只记曾交给画面和拾取提示、还未被真实空表或本地失效清掉的非空表归属。 */
+  let publishedGround: Pick<OrdinaryRoomView, 'epoch' | 'roomId' | 'playerId'> | null = null;
   /* ★ WS-FND-231:Boss 站位通道的两个读数(见 `SessionHandle.bossFrames` / `lastBossError`)。 */
   let bossFrames = 0;
   let lastBossError: string | null = null;
@@ -1040,11 +1042,23 @@ export function createSession(opts: SessionOptions): SessionHandle {
     opts.events.onNpcs?.(d.npcs);
   };
 
+  const invalidateOldGround = (source: WebSocketLike): void => {
+    const old = publishedGround;
+    if (old === null || !isCurrentOpenSocket(source)) return;
+    const room = ordinaryRoomOf(source);
+    if (old.epoch === epoch && (room === null || (old.roomId === room.roomId && old.playerId === room.playerId))) return;
+    // 新连接不一定收到首空包；只摘本地旧表，先清归属以容许回调切线。
+    publishedGround = null;
+    opts.events.onGround?.([]);
+  };
+
   /**
-   * ★ WS-FND-228:落一帧**地面物品表**(整表替换)。与 NPC 帧同纪律:好帧 ⇒ 计数 + `onGround`;
-   * 坏帧(任何一行形状不对)⇒ `lastGroundError` + `onDrop`,**不抛**、不动旧表、不把连接判死。
+   * ★ WS-FND-228:落一帧**地面物品表**(整表替换)。好帧 ⇒ 计数 + `onGround`。
+   * 坏帧不动当前真表；当前线已欢迎即可收地面表，不借用本人 FULL 或背包证据。
    */
-  const applyGroundFrame = (raw: unknown): void => {
+  const applyGroundFrame = (source: WebSocketLike, raw: unknown): void => {
+    const room = ordinaryRoomOf(source);
+    if (room === null) return;
     const items = parseGroundFrame(raw);
     if (items === null) {
       lastGroundError = '地面物品帧形状不对(整帧丢弃,旧表保持原样)';
@@ -1053,7 +1067,10 @@ export function createSession(opts: SessionOptions): SessionHandle {
     }
     lastGroundError = null;
     groundFrames += 1;
-    opts.events.onGround?.(items);
+    if (opts.events.onGround !== undefined) {
+      publishedGround = items.length === 0 ? null : { epoch: room.epoch, roomId: room.roomId, playerId: room.playerId };
+      opts.events.onGround(items);
+    }
   };
 
   const invalidateOldBossAt = (source: WebSocketLike): void => {
@@ -1324,6 +1341,8 @@ export function createSession(opts: SessionOptions): SessionHandle {
           }, handshakeMs);
           unrefTimer(handshakeTimer);
         }
+        invalidateOldGround(sock);
+        if (!isCurrentOpenSocket(sock)) return;
         invalidateOldBossAt(sock);
         if (!isCurrentOpenSocket(sock)) return;
         opts.events.onOpen?.(epoch);
@@ -1404,6 +1423,10 @@ export function createSession(opts: SessionOptions): SessionHandle {
              actionResult,其余**静默 return** —— 服务端发的 `{t:'reject',reason}`
              就是那条被吞掉的路(玩家只看到 "closed → 重连",不知道为什么被拒)。 */
           const w = JSON.parse(new TextDecoder().decode(cls.payload)) as DownlinkText;
+          // Personal progress belongs to the welcomed room owner, even before a full pose or bag arrives.
+          const progressTag = w.t;
+          if ((progressTag === 'npcQuests' || progressTag === 'mainline' || progressTag === 'npcStory')
+              && ordinaryRoomOf(sock) === null) return;
           if (w.t === 'welcome') {
             // 旧 socket 的消息不能变更新身份、关闭新握手计时或建立寻路世代。
             if (!isCurrentOpenSocket(sock)) return;
@@ -1432,6 +1455,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
               : null;
             setState('live');
             invalidateOldBossAt(sock);
+            invalidateOldGround(sock);
           } else if (w.t === 'actionResult') {
             if (ordinaryRoomOf(sock) === null) return;
             /* ★ 2026-11-14:动作回执。**五种结果都送达**(OK / INVALID /
@@ -1446,7 +1470,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
             opts.events.onInventory(w);
             if (ordinaryRoomOf(sock) === room) room.inventory = true;
           } else if (w.t === 'ground') {
-            applyGroundFrame(w);
+            applyGroundFrame(sock, w);
           } else if (w.t === 'bossAt') {
             applyBossFrame(sock, w);
           } else if (w.t === 'npcQuests') {

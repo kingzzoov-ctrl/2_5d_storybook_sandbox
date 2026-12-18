@@ -1552,14 +1552,42 @@ export function boot(container: HTMLElement): BootHandle {
    *
    * 怪被打死后的掉落此前只在服务端的 `mobGround` 里,玩家屏幕上一个像素都没有(真浏览器取证)。
    * 服务端现在下发视野内的整表(最多 64 堆);这里按「表即场景的一份索引」的纪律对齐:
-   * 缺的建、多的删、键(物品号@坐标[#n])不变的立牌原地不动。坐标是线上口径(格角),立牌画在格心(+0.5),
-   * z 取那一格的高程(`zAt`)—— 与 NPC / 野怪立牌同一套摆法。图集还没到就先不建,图集就绪时补(见上面的 `.then`)。 */
+   * 缺的建、多的删、键(物品号@坐标[#n])不变则复用立牌。整格锚继续画在格心(+0.5)，小数落点沿用下发位置；
+   * z 仍取原格高程(`zAt`)。图集还没到就先不建,图集就绪时补(见上面的 `.then`)。 */
   let groundList: readonly GroundItemWire[] = [];
   const groundSprites = new Map<string, THREE.Sprite>();
   function refreshGroundSprites(): void {
     if (!propAtlasReady || propAtlasImg === null) return;
     const seen = new Set<string>();
-    for (const g of planGroundSprites(groundList)) {
+    const displayAnchor = (g: { x: number; y: number }) => {
+      // Fractional rows can already be physical positions (e.g. a player's drop).
+      const useWire = Number.isFinite(g.x) && Number.isFinite(g.y) && (!Number.isInteger(g.x) || !Number.isInteger(g.y));
+      const x = useWire ? g.x : g.x + 0.5;
+      const y = useWire ? g.y : g.y + 0.5;
+      return { x, y, useWire, key: `${x},${y}` };
+    };
+    const plans = planGroundSprites(groundList).map(g => ({ g, display: displayAnchor(g) }));
+    // Group by the actual display point; native pile keys and terrain cells stay raw.
+    const kindsByAnchor = new Map<string, Map<number, number>>();
+    for (const { g, display } of plans) {
+      const anchor = display.key;
+      let kinds = kindsByAnchor.get(anchor);
+      if (kinds === undefined) {
+        kinds = new Map();
+        kindsByAnchor.set(anchor, kinds);
+      }
+      kinds.set(g.itemId, g.atlasCell);
+    }
+    const fans = new Map<string, readonly number[]>();
+    for (const [anchor, kinds] of kindsByAnchor) {
+      if (kinds.size < 2 || kinds.size > 3) continue;
+      const cells = [...kinds.values()];
+      if (cells.some((cell) => cell < 0) || new Set(cells).size !== kinds.size) continue;
+      // Same kind keeps one visual slot, even when the wire has more than one stack of it.
+      fans.set(anchor, [...kinds.keys()].sort((a, b) => a - b));
+    }
+
+    for (const { g, display } of plans) {
       seen.add(g.key);
       const material = propMaterialOf(propAtlasImg, g.atlasCell);
       if (material === null) continue;
@@ -1574,7 +1602,16 @@ export function boot(container: HTMLElement): BootHandle {
       }
       /* ★ WS-FND-281:取高走 `groundItemZ`(与 `applyTerrainChunks` 里块落地后的回头重算同一个口径,不许各写一份)。 */
       const gz = groundItemZ(zAt, g.x, g.y);
-      sp.position.set(g.x + 0.5, g.y + 0.5, gz);
+      if (display.useWire) sp.position.set(display.x, display.y, gz);
+      else sp.position.set(g.x + 0.5, g.y + 0.5, gz); // Integral anchors retain the original cell-center placement.
+      // Use the sprite's screen-facing anchor, not a different world position or terrain cell.
+      const fan = fans.get(display.key);
+      const slot = fan === undefined ? 0 : fan.indexOf(g.itemId) - (fan.length - 1) / 2;
+      const size = fan === undefined ? GROUND_SPRITE_WORLD : GROUND_SPRITE_WORLD * (fan.length === 2 ? 0.58 : 0.44);
+      sp.center.set(SPRITE_CENTER_X - slot * 1.05, SPRITE_CENTER_Y);
+      sp.scale.set(size, size, 1);
+      // Three's sprite culling sphere ignores center offsets near the viewport edge.
+      sp.frustumCulled = slot === 0;
       sp.visible = true;
     }
     for (const [key, sp] of groundSprites) {

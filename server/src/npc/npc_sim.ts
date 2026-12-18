@@ -116,6 +116,7 @@ const NPC_HUNT_MAX_LEVEL_GAP = 2;
 const NPC_HUNT_MIN_HP = 0.5;
 const NPC_GATHER_XP = 12;
 const NPC_CRAFT_XP = 25;
+const NPC_CRAFT_REACH = 1.5;
 const NPC_CRAFT_WORK_MS = 2000;
 const NPC_GATHER_PAUSE_MS = 600;
 const NPC_HUNT_PAUSE_MS = 1500;
@@ -444,6 +445,8 @@ export interface NpcSim {
    * 没有这个居民 ⇒ `false` 且什么都不改。
    */
   engage(npcId: string, nowMs: number): boolean;
+  /** 仅接收普通子代调度器在原走动名册更新后读到的已提交成年；不写档或重载。 */
+  projectCommittedChildAdult(room: string, birthNpcId: string): void;
   /** 把所有已加载 NPC 的进度写回(关服 / 换房前调用)。 */
   flush(nowMs: number): void;
   agentViews(): NpcAgentView[];
@@ -468,6 +471,8 @@ interface Target {
   gatherReservedFor?: string;
 }
 
+type ArrivalEntry = boolean | 'CRAFT_HOME' | 'SOCIAL_CONTACT';
+
 interface AvoidEntry {
   id: string;
   untilMs: number;
@@ -475,6 +480,8 @@ interface AvoidEntry {
 
 interface Agent {
   npcId: string;
+  /** 只在原生子代装载行有前向出生证时记本人；不是席位、名字或床。 */
+  confirmedBirthNpcId: string | null;
   name: string;
   stage: NpcStage;
   level: number;
@@ -498,6 +505,8 @@ interface Agent {
   /** 当前行为的这一轮干完了:下一次决策立刻重新评分(同一行为则换新目标)。 */
   done: boolean;
   waitUntilMs: number;
+  /** 仅普通文件档本轮实到家工时，不落档；换目标或取消即作废。 */
+  craftHomeWork: Readonly<{ x: number; y: number; untilMs: number }> | null;
   stuckTicks: number;
   stallTicks: number;
   bestDist: number;
@@ -549,7 +558,19 @@ function validRecipe(r: NpcRecipe): boolean {
  * 它只管「离家多远」,不管「做什么」:合成 / 狩猎 / 逃跑仍只由 `stage === 'CHILD'` 决定,
  * 所以被拴的成年人照样合成、照样在绳内狩猎、照样逃跑。内核只读 `opts`,不改写它。
  */
-export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: { leashAll?: boolean } = {}): NpcSim {
+export function createNpcSim(
+  store: LivingWorldStore, port: NpcWorldPort,
+  opts: {
+    leashAll?: boolean;
+    ordinaryCraftHomeRoom?: string;
+    ordinaryBirthStage?: {
+      roomId: string;
+      birthOf(row: NpcRow): Readonly<{ roomId: string; birthNpcId: string }> | undefined;
+    };
+  } = {},
+): NpcSim {
+  const ordinaryCraftHomeRoom = opts.ordinaryCraftHomeRoom;
+  const ordinaryBirthStage = opts.leashAll === true ? opts.ordinaryBirthStage : undefined;
   let roomId = '';
   let agents: Agent[] = [];
   let lodAtTick = -1;
@@ -715,8 +736,12 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     const keep = prev !== undefined;
     const x = Math.min(Math.max(b.x, 0.5), lim - 0.5);
     const y = Math.min(Math.max(b.y, 0.5), lim - 0.5);
+    const birth = ordinaryBirthStage !== undefined && ordinaryBirthStage.roomId === roomId &&
+      row.roomId === roomId && row.stage === 'CHILD' ? ordinaryBirthStage.birthOf(row) : undefined;
+    const confirmedBirthNpcId = birth !== undefined && birth.roomId === roomId && birth.birthNpcId === row.npcId
+      ? birth.birthNpcId : null;
     return {
-      npcId: row.npcId, name: row.name, stage: row.stage,
+      npcId: row.npcId, confirmedBirthNpcId, name: row.name, stage: row.stage,
       level: Math.max(1, row.level), xp: Math.max(0, row.xp), classes: { ...row.classes },
       pendingXp: 0, pendingClassXp: {},
       x, y, homeX: b.homeX, homeY: b.homeY,
@@ -725,7 +750,8 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
       behaviorSinceMs: keep ? prev.behaviorSinceMs : nowMs - NPC_MIN_DWELL_MS,
       lastThinkMs: nowMs - 1e9,
       target: null, done: false,
-      waitUntilMs: 0, stuckTicks: 0, stallTicks: 0, bestDist: Infinity, avoid: keep ? prev.avoid : [],
+      waitUntilMs: 0, craftHomeWork: null,
+      stuckTicks: 0, stallTicks: 0, bestDist: Infinity, avoid: keep ? prev.avoid : [],
       homeCoolUntilMs: keep ? prev.homeCoolUntilMs : 0,
       mode: 'NEAR', lastSummaryMs: nowMs, summaryRetreated: false, workAccumMs: 0,
       lastPersistMs: nowMs, persistedX: x, persistedY: y, levelUpDirty: false, holdUntilMs: keep ? prev.holdUntilMs : 0, gone: false,
@@ -798,9 +824,53 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     return true;
   }
 
+  /** 合成用原家点；canEnter 只负责一格步进，不能用它跨过中间未知的一格。 */
+  function canEnterCraftHome(a: Agent, x: number, y: number): boolean {
+    if (x !== a.homeX || y !== a.homeY) return false;
+    const fx = Math.floor(a.x), fy = Math.floor(a.y);
+    if (Math.abs(Math.floor(x) - fx) > 1 || Math.abs(Math.floor(y) - fy) > 1) return false;
+    /* canEnter 允许同格调整步子，即使这里刚变成障碍；原地合成也必须实有可站的脚格。 */
+    return canEnter(a.x, a.y, x, y) && !port.blocked(fx, fy);
+  }
+
   /** 被家点拴绳拴住:孩子阶段恒被拴;其余人只在本实例的 `opts.leashAll` 严格为 `true` 时才被拴(缺省 ⇒ 不被拴,与旧行为逐位相同)。 */
   function tethered(a: Agent): boolean {
     return a.stage === 'CHILD' || opts.leashAll === true;
+  }
+
+  /**
+   * 自主社交的原 2.5 格抵达圈才用。格线把线段分成格内区间；只探实际经过的中间格，
+   * 不看双方脚格，也不把仅碰到一个角算成挡路。这个距离最多跨五条格线。
+   */
+  function socialSpanBlocked(a: Agent, x: number, y: number): boolean {
+    const fx = Math.floor(a.x), fy = Math.floor(a.y);
+    const tx = Math.floor(x), ty = Math.floor(y);
+    if (fx === tx && fy === ty) return false;
+    const dx = x - a.x, dy = y - a.y;
+    const cuts = [0, 1];
+    for (let col = Math.min(fx, tx) + 1; col <= Math.max(fx, tx); col++) {
+      const t = (col - a.x) / dx;
+      if (t > 0 && t < 1) cuts.push(t);
+    }
+    for (let row = Math.min(fy, ty) + 1; row <= Math.max(fy, ty); row++) {
+      const t = (row - a.y) / dy;
+      if (t > 0 && t < 1) cuts.push(t);
+    }
+    cuts.sort((left, right) => left - right);
+    const onColumnEdge = dx === 0 && Number.isInteger(a.x);
+    const onRowEdge = dy === 0 && Number.isInteger(a.y);
+    for (let i = 1; i < cuts.length; i++) {
+      const enter = cuts[i - 1]!, exit = cuts[i]!;
+      if (exit - enter <= 1e-9) continue; // 数值上擦角，不当作一段实挡。
+      const at = (enter + exit) / 2;
+      const cx = Math.floor(a.x + dx * at), cy = Math.floor(a.y + dy * at);
+      if ((cx === fx && cy === fy) || (cx === tx && cy === ty) || !port.blocked(cx, cy)) continue;
+      /* 恰贴格线时，只有线的两侧都挡才确认隔开。 */
+      if (onColumnEdge && !port.blocked(cx - 1, cy)) continue;
+      if (onRowEdge && !port.blocked(cx, cy - 1)) continue;
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -811,10 +881,24 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
    * 孩子阶段从不逃跑(`think` 里孩子的威胁恒为 false),所以第一条放行对孩子不触发(判据 WS-FND-622 钉住);
    * 第二条对孩子也不放行:孩子出生在床格、步步不出绳,不会在绳外。
    */
-  function moveToward(a: Agent, tx: number, ty: number, step: number, eps: number): 'ARRIVED' | 'MOVED' | 'STUCK' {
+  function moveToward(
+    a: Agent, tx: number, ty: number, step: number, eps: number, checkArrivalEntry: ArrivalEntry = false,
+  ): 'ARRIVED' | 'MOVED' | 'STUCK' {
     const dx = tx - a.x, dy = ty - a.y;
     const dist = Math.hypot(dx, dy);
-    if (dist <= eps) return 'ARRIVED';
+    if (dist <= eps) {
+      const arrived = checkArrivalEntry === 'CRAFT_HOME' ? canEnterCraftHome(a, tx, ty) :
+        checkArrivalEntry === 'SOCIAL_CONTACT' ? !socialSpanBlocked(a, tx, ty) :
+        (!checkArrivalEntry ||
+          (Math.floor(a.x) === Math.floor(tx) && Math.floor(a.y) === Math.floor(ty)) ||
+          canEnter(a.x, a.y, tx, ty));
+      if (arrived) return 'ARRIVED';
+      /* 已站在刚变为障碍的家点：按原堵路计数，不能归一化零长度向量。 */
+      if (dist === 0) {
+        a.stuckTicks++;
+        return 'STUCK';
+      }
+    }
     const s = Math.min(step, dist);
     const ux = dx / dist, uy = dy / dist;
     const cands: [number, number][] = [[ux, uy]];
@@ -852,8 +936,10 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
    * 带放弃条件的赶路:堵死(STUCK)或沿墙打转(一直在动却离目标没更近)超过上限就放弃,
    * 并把有引用的目标记进回避环 —— 否则贪心寻路会在够不着的资源点前耗到行为超时。
    */
-  function approach(a: Agent, t: Target, step: number, eps: number, nowMs: number): 'ARRIVED' | 'MOVING' | 'GAVE_UP' {
-    const r = moveToward(a, t.x, t.y, step, eps);
+  function approach(
+    a: Agent, t: Target, step: number, eps: number, nowMs: number, checkArrivalEntry: ArrivalEntry = false,
+  ): 'ARRIVED' | 'MOVING' | 'GAVE_UP' {
+    const r = moveToward(a, t.x, t.y, step, eps, checkArrivalEntry);
     if (r === 'ARRIVED') return 'ARRIVED';
     if (r === 'MOVED') {
       const d = Math.hypot(t.x - a.x, t.y - a.y);
@@ -1092,12 +1178,17 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     });
     const best = chooseBehavior(scores, a.behavior, NPC_STICKINESS) ?? 'PATROL';
 
+    /* 只续这次已到家开工的成年居民；重评分不能把同一轮当成再次到家。 */
+    if (best === 'CRAFT' && a.behavior === best && a.stage === 'ADULT' && !tethered(a) &&
+        !a.done && a.target === null && a.waitUntilMs > 0) return;
+
     if (best !== a.behavior) {
       // 紧急逃跑不受最短停留约束;其它切换必须停留满 NPC_MIN_DWELL_MS
       if (best !== 'FLEE' && nowMs - a.behaviorSinceMs < NPC_MIN_DWELL_MS) return;
       a.behavior = best;
       a.behaviorSinceMs = nowMs;
       a.waitUntilMs = 0;
+      a.craftHomeWork = null;
       a.target = null;
       a.done = false;
       stats.behaviorSwitches++;
@@ -1246,7 +1337,11 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
 
   function actRest(a: Agent, nowMs: number): void {
     if (a.target !== null) {
-      const r = approach(a, a.target, NPC_WALK_STEP, 1.2, nowMs);
+      const target = a.target;
+      /* 常住成人已走回本人家点时，跨格隔墙靠近不算抵达；仍沿原步进与放弃冷却。 */
+      const checkArrivalEntry = a.stage === 'ADULT' && a.hp > 0 && !a.gone && !tethered(a) &&
+        target.refId === null && target.x === a.homeX && target.y === a.homeY;
+      const r = approach(a, target, NPC_WALK_STEP, 1.2, nowMs, checkArrivalEntry);
       if (r === 'ARRIVED') a.target = null;
       else if (r === 'GAVE_UP') a.homeCoolUntilMs = nowMs + NPC_HOME_COOL_MS;
       return;
@@ -1266,18 +1361,46 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     a.waitUntilMs = nowMs + NPC_EAT_GAP_MS;
   }
 
+  function checksCraftHome(a: Agent): boolean {
+    return ordinaryCraftHomeRoom === roomId && a.stage === 'ADULT' && !tethered(a);
+  }
+
+  /** 每个实际近景拍至多查一次正在用的开工票；驻足时不结算，仍可发现脚位被堵。 */
+  function recheckCraftHomeWork(a: Agent): void {
+    const work = a.craftHomeWork;
+    if (work === null || a.behavior !== 'CRAFT') return;
+    if (checksCraftHome(a) && !a.done && a.target === null && work.untilMs === a.waitUntilMs &&
+        Math.hypot(work.x - a.x, work.y - a.y) <= NPC_CRAFT_REACH &&
+        canEnterCraftHome(a, work.x, work.y)) return;
+    /* 作废后只能从原靠近逻辑重开一轮，不能重用旧截止。 */
+    a.craftHomeWork = null;
+    a.waitUntilMs = 0;
+    a.done = true;
+  }
+
   function actCraft(a: Agent, nowMs: number): void {
+    const checkHome = checksCraftHome(a);
     if (a.target !== null) {
-      const r = approach(a, a.target, NPC_WALK_STEP, 1.5, nowMs);
+      const target = a.target;
+      a.craftHomeWork = null;
+      const r = approach(a, target, NPC_WALK_STEP, NPC_CRAFT_REACH, nowMs, checkHome ? 'CRAFT_HOME' : false);
       if (r === 'ARRIVED') {
         a.target = null;
         a.waitUntilMs = nowMs + NPC_CRAFT_WORK_MS;
+        if (checkHome) a.craftHomeWork = { x: target.x, y: target.y, untilMs: a.waitUntilMs };
       } else if (r === 'GAVE_UP') {
         a.homeCoolUntilMs = nowMs + NPC_HOME_COOL_MS;
       }
       return;
     }
     a.done = true;
+    const work = a.craftHomeWork;
+    a.craftHomeWork = null;
+    /* 近景拍已在 act 前查过实脚；结算只消费这次未作废的票，不再重复读地形。 */
+    if ((checkHome || work !== null) && (!checkHome || work === null || work.untilMs !== a.waitUntilMs)) {
+      a.waitUntilMs = 0;
+      return;
+    }
     if (alive(a)) craftNow(a, nowMs);
   }
 
@@ -1302,7 +1425,8 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     }
     a.target.x = p.x;
     a.target.y = p.y;
-    const r = moveToward(a, p.x, p.y, NPC_WALK_STEP, 2.5);
+    const checkArrivalEntry = a.stage === 'ADULT' && a.hp > 0 && !a.gone && !tethered(a) ? 'SOCIAL_CONTACT' : false;
+    const r = moveToward(a, p.x, p.y, NPC_WALK_STEP, 2.5, checkArrivalEntry);
     if (r === 'MOVED') {
       const d = Math.hypot(p.x - a.x, p.y - a.y);
       if (d < a.bestDist - 0.25) {
@@ -1356,6 +1480,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     stats.nearSteps++;
     decayNeeds(a, NPC_TICK_MS / 1000);
     if (nowMs < a.holdUntilMs) {
+      recheckCraftHomeWork(a);
       continueRetreat(a, nowMs);
       return;
     }
@@ -1365,8 +1490,10 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     if (nowMs - a.behaviorSinceMs > NPC_BEHAVIOR_TIMEOUT_MS) {
       a.behaviorSinceMs = nowMs;
       a.target = null;
+      a.craftHomeWork = null;
       a.done = true;
     }
+    recheckCraftHomeWork(a);
     act(a, nowMs, rng);
   }
 
@@ -1430,6 +1557,7 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
           a.target = null;
           a.done = true;
           a.waitUntilMs = 0;
+          a.craftHomeWork = null;
         }
         a.lastSummaryMs = nowMs;
         a.summaryRetreated = false;
@@ -1490,6 +1618,13 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
       /* 赋值而不是取最大:再次搭话从**那一刻**重新计时,连点也只会多站 `NPC_TALK_HOLD_MS`。 */
       a.holdUntilMs = nowMs + NPC_TALK_HOLD_MS;
       return true;
+    },
+
+    projectCommittedChildAdult(room: string, birthNpcId: string): void {
+      if (ordinaryBirthStage?.roomId !== room || roomId !== room) return;
+      const a = agents.find(actor => actor.npcId === birthNpcId && actor.confirmedBirthNpcId === birthNpcId &&
+        actor.stage === 'CHILD' && !actor.gone && actor.hp > 0);
+      if (a !== undefined) a.stage = 'ADULT';
     },
 
     flush(nowMs: number): void {

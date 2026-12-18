@@ -13,10 +13,11 @@ export interface OrchardSugarTransferOptions {
 }
 const receiptTag = Symbol('orchard-to-sugar-rehearsal');
 export interface OrchardSugarReceipt { readonly [receiptTag]: true }
-type Status = 'depositing' | 'held' | 'received' | 'discarded';
+type Status = 'depositing' | 'held' | 'parked-dry-toast' | 'received' | 'discarded';
 interface Ledger {
   deposited: number;
   status: Status;
+  parkedToast: SugarTideBatch | null;
   discarded: 'flour' | 'toast' | null;
   receipt: OrchardSugarReceipt | null;
 }
@@ -56,6 +57,20 @@ export function createOrchardSugarTransfer(o: OrchardSugarTransferOptions) {
       l.status = 'held';
       return true;
     },
+    parkDryToast(actor, hold) {
+      const l = ledgers.get(actor);
+      if (!l || l.status !== 'held' || l.parkedToast !== null) return false;
+      l.parkedToast = hold;
+      l.status = 'parked-dry-toast';
+      return true;
+    },
+    reclaimDryToast(actor, hold) {
+      const l = ledgers.get(actor);
+      if (!l || l.status !== 'parked-dry-toast' || l.parkedToast !== hold) return false;
+      l.parkedToast = null;
+      l.status = 'held';
+      return true;
+    },
     close(actor, outcome) {
       const l = ledgers.get(actor);
       // Synchronous receiver transition after its own batch/fixture checks.
@@ -70,7 +85,7 @@ export function createOrchardSugarTransfer(o: OrchardSugarTransferOptions) {
   });
   const bySeat = new Map<SugarTideSeat, Ledger>();
   for (const {actor, seat} of receiver.seats) {
-    const l: Ledger = { deposited: 0, status: 'depositing', discarded: null, receipt: null };
+    const l: Ledger = { deposited: 0, status: 'depositing', parkedToast: null, discarded: null, receipt: null };
     ledgers.set(actor, l);
     bySeat.set(seat, l);
   }

@@ -210,6 +210,11 @@ export function bindOrdinaryBirthColourRoom(store: LivingWorldStore, roomId: str
   ordinaryBirthColourRooms.set(store, roomId);
 }
 
+/** 仅表示已经核过普通文件库的同对象、同房，不是亲缘或行为许可。 */
+export function isBoundOrdinaryFileNpcRoom(store: LivingWorldStore, roomId: string): boolean {
+  return ordinaryBirthColourRooms.get(store) === roomId;
+}
+
 /** 退隐原因。目前只有高龄一种:「无人搭话」规则已删除,见 `retireReasonOf`。 */
 export type RetireReason = 'AGE';
 
@@ -574,13 +579,25 @@ export function tryBreed(store: LivingWorldStore, port: BreedWorldPort, input: B
   let committed = false;
   try {
     const childId = newChildId(store, roomId, aId, bId, nowMs);
-    const keyedColour = ordinaryBirthColourRooms.get(store) === roomId;
-    const child = buildChild(a, b, childId, freeBed, nowMs, rng, keyedColour);
+    const ordinaryFile = isBoundOrdinaryFileNpcRoom(store, roomId);
+    let child = buildChild(a, b, childId, freeBed, nowMs, rng, ordinaryFile);
     const consumed = mergeTakes(takes);
     store.atomic(() => {
+      let parents: [NpcRow, NpcRow] = [a, b];
+      if (ordinaryFile) {
+        const nextA = store.getNpc(aId);
+        const nextB = store.getNpc(bId);
+        /* 同一事务里的当前父母必须就是通过原七道闸的那两行；不拿新在位者替代。 */
+        if (nextA === null || nextB === null || JSON.stringify(nextA) !== JSON.stringify(a) ||
+            JSON.stringify(nextB) !== JSON.stringify(b)) throw new Error('ORDINARY_BIRTH_PARENTS_CHANGED');
+        if (store.getNpc(childId) !== null || store.getGenealogy(childId) !== null) throw new Error('ORDINARY_BIRTH_ID_TAKEN');
+        const forward = recordForwardBirth(store, nextA, nextB, child, nowMs);
+        child = forward?.child ?? child;
+        parents = forward?.parents ?? [nextA, nextB];
+      }
       for (const t of takes) store.adjustNpcItem(t.holderId, t.itemId, -t.count);
       store.upsertNpc(child);
-      for (const parent of [a, b]) {
+      for (const parent of parents) {
         const children = [...(readBreedState(parent.state).children ?? []), childId];
         store.upsertNpc({ ...parent, state: withBreedState(parent.state, { lastBredAtMs: nowMs, children }) });
       }
@@ -590,6 +607,173 @@ export function tryBreed(store: LivingWorldStore, port: BreedWorldPort, input: B
   } finally {
     if (!committed) port.releaseBed(freeBed);
   }
+}
+
+const FORWARD_PERSON_RULE = 'ordinary-forward-person@1';
+
+interface ForwardBirthParent {
+  seatId: string;
+  personId: string;
+}
+
+export interface ForwardResidentBirth {
+  rule: typeof FORWARD_PERSON_RULE;
+  roomId: string;
+  birthNpcId: string;
+  bornAtMs: number;
+  parents: [ForwardBirthParent, ForwardBirthParent];
+}
+
+export interface ForwardSeatPerson {
+  rule: typeof FORWARD_PERSON_RULE;
+  roomId: string;
+  seatId: string;
+  personId: string;
+  origin?: ForwardResidentBirth;
+  /** 仅记录实际交接中读证成功的前任，不把新观测键不同当成换过人。 */
+  predecessorPersonId?: string;
+}
+
+const birthNpcIdPattern = /^npc_kid_[0-9a-f]{12}$/;
+const observedPersonPattern = /^observed@(npc_kid_[0-9a-f]{12})#([01])$/;
+const bornPersonPattern = /^birth@npc_kid_[0-9a-f]{12}$/;
+const bornPersonId = (birthNpcId: string): string => `birth@${birthNpcId}`;
+
+function isForwardPersonId(value: unknown): value is string {
+  return typeof value === 'string' && (bornPersonPattern.test(value) || observedPersonPattern.test(value));
+}
+
+function readForwardBirthParent(raw: unknown): ForwardBirthParent | undefined {
+  if (!isRecord(raw) || typeof raw.seatId !== 'string' || raw.seatId.length === 0 ||
+      !isForwardPersonId(raw.personId)) return undefined;
+  return { seatId: raw.seatId, personId: raw.personId };
+}
+
+function parseForwardBirth(raw: unknown, roomId: string): ForwardResidentBirth | undefined {
+  if (!isRecord(raw) || raw.rule !== FORWARD_PERSON_RULE || raw.roomId !== roomId ||
+      typeof raw.birthNpcId !== 'string' || !birthNpcIdPattern.test(raw.birthNpcId) ||
+      !Array.isArray(raw.parents) || raw.parents.length !== 2) return undefined;
+  const bornAtMs = finiteNum(raw.bornAtMs);
+  const a = readForwardBirthParent(raw.parents[0]);
+  const b = readForwardBirthParent(raw.parents[1]);
+  const own = bornPersonId(raw.birthNpcId);
+  if (bornAtMs === undefined || a === undefined || b === undefined ||
+      a.seatId >= b.seatId || a.seatId === raw.birthNpcId || b.seatId === raw.birthNpcId ||
+      a.personId === b.personId || a.personId === own || b.personId === own) return undefined;
+  return { rule: FORWARD_PERSON_RULE, roomId, birthNpcId: raw.birthNpcId, bornAtMs, parents: [a, b] };
+}
+
+/** 解读原生出生行的前向证；调用方仍须先核真普通文件库的同房范围。 */
+export function readForwardResidentBirth(row: NpcRow): ForwardResidentBirth | undefined {
+  if (row.stage !== 'CHILD' && row.stage !== 'ADULT') return undefined;
+  const breed = row.state.breed;
+  if (!isRecord(breed)) return undefined;
+  const birth = parseForwardBirth(breed.nativeBirthV1, row.roomId);
+  if (birth === undefined || birth.birthNpcId !== row.npcId ||
+      birth.bornAtMs !== readBreedState(row.state).bornAtMs || row.parents.length !== 2 ||
+      !birth.parents.every((p, i) => p.seatId === row.parents[i])) return undefined;
+  return birth;
+}
+
+function forwardSeatLife(row: NpcRow): Record<string, unknown> | undefined {
+  const life = row.state.life;
+  if (row.stage !== 'ADULT' || readBreedState(row.state).bornAtMs !== undefined || !isRecord(life) ||
+      typeof life.generation !== 'number' || !Number.isSafeInteger(life.generation) || life.generation < 0 ||
+      finiteNum(life.bornAtMs) === undefined || !(typeof life.spanMs === 'number' &&
+      Number.isFinite(life.spanMs) && life.spanMs > 0)) return undefined;
+  return life;
+}
+
+function readForwardSeatPerson(store: LivingWorldStore, seat: NpcRow): ForwardSeatPerson | undefined {
+  const raw = forwardSeatLife(seat)?.nativePersonV1;
+  if (!isRecord(raw) || raw.rule !== FORWARD_PERSON_RULE || raw.roomId !== seat.roomId ||
+      raw.seatId !== seat.npcId || typeof raw.personId !== 'string') return undefined;
+  const base: ForwardSeatPerson = {
+    rule: FORWARD_PERSON_RULE, roomId: seat.roomId, seatId: seat.npcId, personId: raw.personId,
+  };
+  if (raw.origin !== undefined) {
+    const origin = parseForwardBirth(raw.origin, seat.roomId);
+    if (origin === undefined || origin.birthNpcId === seat.npcId ||
+        raw.personId !== bornPersonId(origin.birthNpcId) || store.getNpc(origin.birthNpcId) !== null) return undefined;
+    const archived = store.getGenealogy(origin.birthNpcId);
+    if (archived === null || archived.npcId !== origin.birthNpcId || archived.roomId !== seat.roomId ||
+        archived.parents.length !== 2 ||
+        !origin.parents.every((parent, i) => parent.seatId === archived.parents[i])) return undefined;
+    const predecessor = raw.predecessorPersonId;
+    if (predecessor === undefined) return { ...base, origin };
+    if (!isForwardPersonId(predecessor) || predecessor === base.personId) return undefined;
+    return { ...base, origin, predecessorPersonId: predecessor };
+  }
+  const observed = observedPersonPattern.exec(raw.personId);
+  if (observed === null || raw.predecessorPersonId !== undefined) return undefined;
+  const anchorId = observed[1]!;
+  const side = observed[2] === '0' ? 0 : 1;
+  const anchor = store.getNpc(anchorId);
+  if (anchor !== null) {
+    const birth = readForwardResidentBirth(anchor);
+    if (birth === undefined || birth.birthNpcId !== anchorId || birth.roomId !== seat.roomId ||
+        birth.parents[side].seatId !== seat.npcId || birth.parents[side].personId !== raw.personId ||
+        store.getGenealogy(anchorId) !== null) return undefined;
+  } else {
+    /* 旧冷档只对照原出生行仍在同房；本人键来自上面真出生时提交的活在位标记。 */
+    const archived = store.getGenealogy(anchorId);
+    if (archived === null || archived.npcId !== anchorId || archived.roomId !== seat.roomId ||
+        archived.parents.length !== 2 || archived.parents[side] !== seat.npcId) return undefined;
+  }
+  return base;
+}
+
+/** 继任事务在调用前已核当前活席没有同 ID 冷档，不能仅因旧标记存在就读成现任。 */
+export function forwardSeatPerson(store: LivingWorldStore, seat: NpcRow): ForwardSeatPerson | undefined {
+  return isBoundOrdinaryFileNpcRoom(store, seat.roomId) ? readForwardSeatPerson(store, seat) : undefined;
+}
+
+/** 在已确认的交接中承接出生本人；前任只留为更替证，不是新在位人的键。 */
+export function withForwardSeatOrigin(
+  seat: NpcRow, state: NpcRow['state'], origin: ForwardResidentBirth, predecessorPersonId?: string,
+): NpcRow['state'] {
+  if (!isRecord(state.life) || origin.roomId !== seat.roomId || origin.birthNpcId === seat.npcId) return state;
+  const personId = bornPersonId(origin.birthNpcId);
+  const nativePersonV1: ForwardSeatPerson = {
+    rule: FORWARD_PERSON_RULE, roomId: seat.roomId, seatId: seat.npcId, personId, origin,
+    ...(predecessorPersonId !== undefined && predecessorPersonId !== personId ? { predecessorPersonId } : {}),
+  };
+  return { ...state, life: { ...state.life, nativePersonV1 } };
+}
+
+function markForwardBirthParent(
+  store: LivingWorldStore, parent: NpcRow, child: NpcRow, side: 0 | 1, nowMs: number,
+): { row: NpcRow; personId: string } | undefined {
+  const life = forwardSeatLife(parent);
+  /* 普通慢拍先取健康快照、再换位；本拍接位者不借前任快照签新出生证。 */
+  if (life === undefined || life.bornAtMs === nowMs) return undefined;
+  /* 冷活同 ID 的在位者不能签前向出生证；原出生仍可按旧规则，不补半套本人键。 */
+  if (store.getGenealogy(parent.npcId) !== null) return undefined;
+  const current = readForwardSeatPerson(store, parent);
+  if (current !== undefined) return { row: parent, personId: current.personId };
+  if (Object.prototype.hasOwnProperty.call(life, 'nativePersonV1')) return undefined;
+  const nativePersonV1: ForwardSeatPerson = {
+    rule: FORWARD_PERSON_RULE, roomId: parent.roomId, seatId: parent.npcId, personId: `observed@${child.npcId}#${side}`,
+  };
+  return { row: { ...parent, state: { ...parent.state, life: { ...life, nativePersonV1 } } }, personId: nativePersonV1.personId };
+}
+
+function recordForwardBirth(
+  store: LivingWorldStore, a: NpcRow, b: NpcRow, child: NpcRow, nowMs: number,
+): { child: NpcRow; parents: [NpcRow, NpcRow] } | undefined {
+  const [first, second] = a.npcId < b.npcId ? [a, b] : [b, a];
+  const left = markForwardBirthParent(store, first, child, 0, nowMs);
+  const right = markForwardBirthParent(store, second, child, 1, nowMs);
+  const breed = child.state.breed;
+  if (left === undefined || right === undefined || left.personId === right.personId || !isRecord(breed)) return undefined;
+  const nativeBirthV1: ForwardResidentBirth = {
+    rule: FORWARD_PERSON_RULE, roomId: child.roomId, birthNpcId: child.npcId, bornAtMs: nowMs,
+    parents: [{ seatId: first.npcId, personId: left.personId }, { seatId: second.npcId, personId: right.personId }],
+  };
+  return {
+    child: { ...child, state: { ...child.state, breed: { ...breed, nativeBirthV1 } } },
+    parents: first === a ? [left.row, right.row] : [right.row, left.row],
+  };
 }
 
 /* ═════════════════════ 成长 ═════════════════════ */

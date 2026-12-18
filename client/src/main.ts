@@ -99,6 +99,7 @@ import { createTouchBar, panelOfButtonId, touchButtons, type TouchButtonId } fro
 import { createTouchActions } from './ui/touch_actions.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
 import { createBountyPanel } from './ui/bounty_panel.ts';
+import { createMerchantShelf, type MerchantShelfOwner, type MerchantShelfPanel, type MerchantShelfView } from './ui/merchant_shelf.ts';
 /* ★ WS-FND-311(G27):主线指引那一行 —— 文案纯函数在 `ui/mainline_hud.ts`,DOM 在 `ui/mainline_line.ts`,数据来自服务端 `{t:'mainline'}` 帧。 */
 import { planMainlineHud } from './ui/mainline_hud.ts';
 import { createMainlineLine } from './ui/mainline_line.ts';
@@ -121,6 +122,10 @@ import { MIN_TEXT_PX, a11yStyleProblems, createA11yMirror } from './ui/a11y.ts';
 import { partyModeName } from './ui/party_hud.ts';
 import { localPlayerZOf } from './net/height_placement.ts';
 import { DT } from '../../shared/types/physics.ts';
+import { terrainChunkKey } from '../../shared/net/terrain.ts';
+import { CHUNK_SIZE, unpackTile } from '../../shared/types/tile.ts';
+import { WORLD_CENTER } from '../../shared/world/overworld.ts';
+import { groundZOf, isFluidBase, isSolidObj } from '../../shared/world/passable.ts';
 
 declare global {
   interface Window {
@@ -208,6 +213,11 @@ function main(): void {
   /* ── 联机:只在给了 `?server=` 时才连 ──
      不给就完全是单机模式,与接线前行为一致(截图自检依赖这一点)。 */
   let session: SessionHandle | null = null;
+  let onAlchemyLinkLost: (() => void) | undefined;
+  let onNpcDialogueLinkLost: (() => void) | undefined;
+  let merchantShelf: MerchantShelfPanel | undefined;
+  let merchantOwner: MerchantShelfOwner | null = null;
+  let paintMerchantShelf: (() => void) | undefined;
   /* 自己的 playerId —— 只在 `welcome` 里拿得到。预测器要用它去 store 里
      取**权威**位置(`telegraphCenterOf` 的第二个参数)。 */
   let playerId: string | null = null;
@@ -547,6 +557,12 @@ function main(): void {
            ★ WS-FND-167:同一句话也进 HUD(`lastStateDetail`)—— 超时/拒因/版本不符
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
+          if (s === 'closed' || s === 'connecting' || s === 'failed') onAlchemyLinkLost?.();
+          // The accepted welcome and every departure from live retire previous ownership.
+          merchantOwner = null;
+          paintMerchantShelf?.();
+          // 收起的是上次对话的回执卡，不清个人差事进度。
+          if (s === 'closed' || s === 'connecting' || s === 'failed') onNpcDialogueLinkLost?.();
           /* ★ WS-FND-294(改正 WS-FND-284 的旧说法):断线 / 重连中 / 失败**不再**在这里清空居民差事进度。
              284 当时的理由是「重连(也可能换了人 / 服务端重启)后旧进度不能留着说话,帧到之前回到『有差事就亮叹号』更诚实」;
              实测它的代价是:同一个玩家断线重连的窗口里(断线 → 退避 → 拨号 → welcome → 握手的 `npcQuests` 帧,真浏览器读数约 2 秒),
@@ -629,6 +645,9 @@ function main(): void {
           if (inv.names !== undefined) alchemyPanel.learnNames(inv.names);
         },
         onActionResult: (r) => {
+          // A correlated shelf reply is never an old hotkey buy, a local grant or quest progress.
+          if (merchantShelf?.onActionResult(r) === true ||
+              (r.action === 'BUY_ITEM' && (r.effect?.kind === 'merchant-catalog' || r.effect?.kind === 'merchant-purchase'))) return;
           firstPick.gathered(r.action, r.ok, r.effect);
           lastAction = describeActionResult(r);
           actionEntry.onActionResult(r);
@@ -927,9 +946,12 @@ function main(): void {
   const touchBar = createTouchBar((id: TouchButtonId): void => {
     lastTouchButton = id;
     if (id === 'attack') { attackNearest('button'); return; }
-    if (id === 'close') { handle.closePanel(); return; }
+    if (id === 'close') { merchantShelf?.close(); handle.closePanel(); return; }
     const panel = panelOfButtonId(id);
-    if (panel !== null) handle.togglePanel(panel);
+    if (panel !== null) {
+      merchantShelf?.close();
+      handle.togglePanel(panel);
+    }
   });
   touchBar.mount(root);
   /* 触屏合成 / 放置:桌面有 N / Q 键,与「采集 / 拾取」圆钮同一条规矩只在触屏挂;判定在 ui/craft_panel.ts、ui/place_tap.ts(有判据),这里只接端口。 */
@@ -1002,6 +1024,17 @@ function main(): void {
   touchActions.subscribeOpened(() => { alchemyPanel.close(); bountyPanel.close(); });
   /* 头顶标识的悬赏事实(卷轴 / 锁 / 问号)由最近一次 LIST 的行折出来;`boot` 逐帧逐居民问一次,所以这里只做 O(行数 ≤ 8) 的读。 */
   handle.setBountyFactsSource((npcId) => bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0));
+  const onAlchemyRecoveryKey = (ev: KeyboardEvent): void => {
+    // No legacy send may precede or overlap an untagged recovery collect on this new socket.
+    if (ev.key !== '3' || !alchemyPanel.blocksLegacyBrew()) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+  };
+  if (coarsePointer && session !== null) {
+    alchemyPanel.bindConnection(offerPromptOwner);
+    onAlchemyLinkLost = () => alchemyPanel.connectionLost();
+    window.addEventListener('keydown', onAlchemyRecoveryKey, true);
+  }
   /* ★ WS-FND-284(G19-⑨):固定差事的叹号 / 问号。进度帧没到(`npcQuestProgress === null`)⇒ 纯函数回落到「有差事就亮叹号」;
      「材料够」用与悬赏同一份背包明细(`haveDetail`),每次现读,所以背包变了问号同帧跟着变。 */
   handle.setNpcQuestOfferSource((n) => staticQuestOffer(npcQuestProgress, n, (id) => haveDetail[String(id)] ?? 0));
@@ -1033,12 +1066,185 @@ function main(): void {
       return { canAccept: fixed.canAccept || story.canAccept, canTurnIn: fixed.canTurnIn || story.canTurnIn };
     },
     touch: coarsePointer,
-    othersOpen: () => touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen(),
-    onShow: () => { touchActions.close(); alchemyPanel.close(); bountyPanel.close(); },
+    othersOpen: () => touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() || merchantShelf?.isOpen() === true,
+    onShow: () => { touchActions.close(); alchemyPanel.close(); bountyPanel.close(); merchantShelf?.close(); },
     keyTarget: window,
   });
   npcPanel.mount(root);
+  onNpcDialogueLinkLost = () => npcPanel.close();
   if (coarsePointer) mainlineLine.setLocalObjective(() => firstPickNow()?.hud ?? null);
+
+  // The first ordinary shelf is at V1 Town's three native market stalls. Their
+  // coordinates only narrow the hint; both cells must actually be loaded now.
+  const merchantView = (): MerchantShelfView | null => {
+    const current = session;
+    const ter = current?.connectionTerrain;
+    if (current === null || ter?.ready !== true) return null;
+    const stamp = offerPromptOwner(); // accepted welcome, full own pose and this socket's bag
+    if (merchantOwner === null && stamp !== null) {
+      merchantOwner = { session: stamp.session, epoch: stamp.epoch, roomId: stamp.roomId, playerId: stamp.actorId };
+    }
+    const owner = merchantOwner;
+    if (owner === null || owner.session !== current || owner.epoch !== current.epoch ||
+        owner.playerId !== handle.store.localPlayerId) return null;
+    const noCounter = { owner, counter: null };
+    // Loss of the live view on the same physical socket blocks all new sends,
+    // but keeps the owner only for an already pending, individually matched receipt.
+    if (stamp === null || stamp.roomId !== owner.roomId) return noCounter;
+    const me = handle.store.state.players.find((p) => p.id === owner.playerId);
+    if (me === undefined || !(me.hp > 0) ||
+        !Number.isFinite(me.x) || !Number.isFinite(me.y) || !Number.isFinite(me.z)) return noCounter;
+    const foot = cellUnder(me);
+    const y = WORLD_CENTER + 5;
+    if (Math.abs(foot.y - y) > 1 || foot.x < WORLD_CENTER + 13 || foot.x > WORLD_CENTER + 21) return noCounter;
+    const loaded = (wx: number, wy: number) => {
+      const cx = Math.floor(wx / CHUNK_SIZE), cy = Math.floor(wy / CHUNK_SIZE);
+      const word = ter.get(terrainChunkKey(cx, cy))?.tiles[(wy - cy * CHUNK_SIZE) * CHUNK_SIZE + wx - cx * CHUNK_SIZE];
+      return word === undefined ? null : unpackTile(word);
+    };
+    const feet = loaded(foot.x, foot.y);
+    if (feet === null || isFluidBase(feet.base) || isSolidObj(feet.obj)) return noCounter;
+    const z = groundZOf(feet);
+    // This is a display hint, not a declaration about native vitals, fluid or ability to trade.
+    if (z < 0 || me.z !== z) return noCounter;
+    for (const dx of [14, 17, 20]) {
+      const x = WORLD_CENTER + dx;
+      if (Math.abs(x - foot.x) + Math.abs(y - foot.y) !== 1) continue;
+      const tile = loaded(x, y);
+      if (tile?.obj === 515 && !isFluidBase(tile.base) && groundZOf(tile) === z) {
+        return { owner, counter: { x, y } };
+      }
+    }
+    return noCounter;
+  };
+  let merchantEntry: { button: HTMLButtonElement; shown: MerchantShelfView; stopPlacement: () => void } | null = null;
+  const removeMerchantEntry = (): void => {
+    merchantEntry?.stopPlacement();
+    merchantEntry?.button.remove();
+    merchantEntry = null;
+  };
+  if (coarsePointer && session !== null) {
+    const panel = createMerchantShelf({
+      current: merchantView,
+      catalog: (input) => actionEntry.merchantCatalog(input).sent,
+      buy: (input) => actionEntry.merchantShelfBuy(input).sent,
+      notice: (text) => { lastNotice = text; noticeSeq += 1; },
+    });
+    merchantShelf = panel;
+    panel.mount(root);
+    const otherCardsOpen = () =>
+      npcPanel.isOpen() || touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() || handle.textInputActive();
+    // Keep the three original panels' own interlock intact; coordinate this fourth card here.
+    const onShelfOpened = panel.subscribeOpened.bind(panel);
+    onShelfOpened(() => {
+      removeMerchantEntry();
+      handle.closePanel();
+      npcPanel.close();
+      touchActions.close();
+      alchemyPanel.close();
+      bountyPanel.close();
+    });
+    for (const card of [touchActions, alchemyPanel, bountyPanel]) {
+      const onOtherCardOpened = card.subscribeOpened.bind(card);
+      onOtherCardOpened(() => panel.close());
+    }
+
+    // Read only the room HUD's painted rectangles; no old control is repositioned.
+    const shelfNeighbours = Array.from(root.querySelectorAll<HTMLElement>(
+      '#gamehud > *, #mainline_line, #touch_actions > [data-touch-action], #touch_notice, #alchemy_entry, #bounty_entry',
+    ));
+    const placeShelfEntry = (button: HTMLButtonElement): (() => void) => {
+      const edge = (side: 'top' | 'left' | 'right' | 'bottom') => `calc(8px + env(safe-area-inset-${side},0px))`;
+      const place = (): void => {
+        if (!button.isConnected) return;
+        button.hidden = false;
+        button.style.left = edge('left');
+        button.style.right = '';
+        button.style.top = 'calc(204px + env(safe-area-inset-top,0px))';
+        button.style.bottom = '';
+        button.style.width = '104px';
+        if (window.innerWidth > 640 || window.innerHeight >= 500) return;
+
+        // The compact old HUD moves its health cards below the touch bar.
+        // Measure both actual safe-area corners, then prefer the bar's free left segment.
+        button.style.top = edge('top');
+        const { left, top } = button.getBoundingClientRect();
+        button.style.left = 'auto';
+        button.style.top = 'auto';
+        button.style.right = edge('right');
+        button.style.bottom = edge('bottom');
+        const { right, bottom } = button.getBoundingClientRect();
+        button.style.right = '';
+        button.style.bottom = '';
+        const bounds = shelfNeighbours.map((el) => el.getBoundingClientRect())
+          .filter((rect) => rect.width > 0 && rect.height > 0);
+        const bar = touchBar.layoutNow()?.bar;
+        if (bar !== undefined) {
+          bounds.push(DOMRect.fromRect({ x: bar.x, y: bar.y, width: bar.w, height: bar.h }));
+        }
+        const gap = 4;
+        const use = (x: number, y: number, width: number): boolean => {
+          if (width < 48 || x < left || y < top || x + width > right || y + 48 > bottom ||
+              bounds.some((r) => x < r.right + gap && x + width > r.left - gap &&
+                y < r.bottom + gap && y + 48 > r.top - gap)) return false;
+          button.style.left = `${x}px`;
+          button.style.top = `${y}px`;
+          button.style.width = `${width}px`;
+          return true;
+        };
+        const headerWidth = bar === undefined ? 104 : Math.min(104, Math.floor(bar.x - left - gap));
+        if (use(left, top, headerWidth)) return;
+
+        // For a cutout or unusually narrow short view, look for another real free
+        // rectangle between existing groups instead of covering the NPC prompt.
+        const tops = [top + 196, top, ...bounds.flatMap((r) => [r.bottom + gap, r.top - 48 - gap])];
+        for (const width of [104, 80, 64, 48]) {
+          const starts = [left, ...bounds.flatMap((r) => [r.right + gap, r.left - width - gap])];
+          for (const y of tops) for (const x of starts) if (use(x, y, width)) return;
+        }
+        button.hidden = true; // No 48px rectangle in the compact layout; never steal an old target.
+      };
+      place();
+      window.addEventListener('resize', place);
+      const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
+      for (const el of shelfNeighbours) observer?.observe(el);
+      return () => {
+        window.removeEventListener('resize', place);
+        observer?.disconnect();
+      };
+    };
+
+    paintMerchantShelf = () => {
+      panel.update(); // local scope only; never poll the store or retry a purchase on a frame
+      const fresh = panel.isOpen() || otherCardsOpen() ? null : merchantView();
+      if (fresh === null || fresh.counter === null) { removeMerchantEntry(); return; }
+      const before = merchantEntry?.shown;
+      if (before !== undefined && before.owner.session === fresh.owner.session && before.owner.epoch === fresh.owner.epoch &&
+          before.owner.roomId === fresh.owner.roomId && before.owner.playerId === fresh.owner.playerId &&
+          before.counter?.x === fresh.counter.x && before.counter?.y === fresh.counter.y) return;
+      removeMerchantEntry();
+      // A gesture on a detached button cannot turn into a click for a different counter or session.
+      const button = root.ownerDocument.createElement('button');
+      button.type = 'button';
+      button.textContent = '查看货架';
+      button.style.cssText = 'position:fixed;z-index:21;box-sizing:border-box;min-width:48px;height:48px;'
+        + 'padding:4px;border:2px solid #f6d9a8;border-radius:12px;color:#fff8ec;'
+        + 'background:#3e2723;font:700 15px/16px system-ui,sans-serif;overflow-wrap:anywhere;'
+        + 'cursor:pointer;touch-action:manipulation;';
+      button.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+      const activation = (ev: KeyboardEvent): void => {
+        if (ev.key === ' ' || ev.key === 'Enter' || ev.code === 'Space') ev.stopPropagation();
+      };
+      button.addEventListener('keydown', activation);
+      button.addEventListener('keyup', activation);
+      button.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (merchantEntry?.button === button && button.parentNode === root && !button.hidden && !otherCardsOpen()) panel.open(fresh);
+      });
+      root.appendChild(button);
+      merchantEntry = { button, shown: fresh, stopPlacement: placeShelfEntry(button) };
+    };
+  }
 
   /**
    * ★ WS-FND-166:**UI 与摇杆 / 攻击的互斥** —— 先判 UI,再判摇杆。
@@ -1055,7 +1261,11 @@ function main(): void {
    * 面板容器也算)加上触摸条自己的命中(`hitTouchBar`) ⇒ 与事件注册顺序无关。
    */
   function pointerConsumedByUi(x: number, y: number): boolean {
-    return touchBar.hitAt(x, y) !== null || handle.uiHitAt(x, y) || gameHud.hitAt(x, y) || touchActions.hitAt(x, y) || alchemyPanel.hitAt(x, y) || bountyPanel.hitAt(x, y) || npcPanel.hitAt(x, y);
+    const counterButton = merchantEntry?.button.getBoundingClientRect();
+    if (counterButton !== undefined && x >= counterButton.left && x < counterButton.right &&
+        y >= counterButton.top && y < counterButton.bottom) return true;
+    return touchBar.hitAt(x, y) !== null || handle.uiHitAt(x, y) || gameHud.hitAt(x, y) || touchActions.hitAt(x, y) || alchemyPanel.hitAt(x, y) || bountyPanel.hitAt(x, y) || npcPanel.hitAt(x, y)
+      || merchantShelf?.hitAt(x, y) === true;
   }
 
   /* ═══ ★ WS-FND-485(G10 / V5 剩项):触屏轻点的分派、点放模式与「攻」指定目标的接线 ═══
@@ -1372,6 +1582,7 @@ function main(): void {
       /* ★ WS-FND-521(pnl):任务面板逐帧刷新(背包变了件数跟着变;别的面板展开了就收起本面板)。
          放在 HUD 块末尾:216 钉着 `gameHud.update(…)` 后紧跟 `touchActions.update()`、311 / 315 / 501 钉着主线那几句的相邻关系,插在它们中间都会红。 */
       npcPanel.update();
+      paintMerchantShelf?.();
     }
     /* ★ WS-FND-167:a11y —— 同一份文本按面板归档(读屏器 / Tab 到 `#a11y_panels` 时念)。
        `panel` 那块给的是"当前面板 + 站在哪",`hint` 那块直接取 `#hint` 的文本(一处文案)。 */
@@ -1650,6 +1861,7 @@ function main(): void {
     const frozen = params.frozen === true;
     const cmd = frozen ? { ...rawCmd, moveX: 0, moveY: 0, jump: false } : rawCmd;
     let p = predictor.step(cmd);
+    let snappedThisStep = false;
     localTick += 1;
     /* 权威姿态喂回预测器。第一次先**播种** —— 预测器必须从权威值起步,
        否则它从 (0,0) 出发一路追,表现是「角色从世界原点滑过来」。 */
@@ -1688,9 +1900,9 @@ function main(): void {
         /* ★ D-14(2026-11-17):ack 是**这一帧包头**带回来的数(`store` 解码时落账),
            不是本地推出来的 —— 否则"剪枝真的发生"会变成一条本地可以伪造的断言。
            `?server=off` 时 store 恒为空 ⇒ `lastAckedSeq === -1` ⇒ 一条都不剪。 */
-        predictor.onAuthoritative({
+        snappedThisStep = predictor.onAuthoritative({
           x: pose.cx, y: pose.cy, z: authoritativeZ, ackedSeq: handle.store.lastAckedSeq,
-        });
+        }).action === 'SNAP';
       }
     }
     predictor.absorbVisual(DT);
@@ -1703,12 +1915,14 @@ function main(): void {
        服务端新刚体在出生点 ⇒ 单包位移几百格 ⇒ `AC:TELEPORT`(socket open 之后到首个权威帧合入之前,
        每拍一个,个数随往返线性增长)。命令照常进预测器、`seq` 不断,只是这几拍不发;
        播种那一拍由上面的 `p = predictor.pos` 保证发出的是播种后的位置。 */
+    /* 硬对齐已更换逻辑位置；本拍 MOVE 不再带 `step` 留下的旧坐标副本。 */
+    const movePos = snappedThisStep && !frozen ? predictor.pos : p;
     if (session !== null && !frozen && seeded) {
       /* ★ WS-FND-113:`jump` 在这里**有出口**(此前 `InputSource` 的锁存永远发不出去);
          末端也已接通:`parseMoveIntent`(只收字面 `true`)→ `applyJumpIntent`
          → `tryPlayerJump`,被拒写进 `lastJumpReport`(判据 `tests/WS-FND-122-protocol-exits.test.ts`)。
          本行只负责**发出去**;能不能起跳是服务端的裁决,客户端不预判。 */
-      session.sendMove({ tick: localTick, x: p.x, y: p.y, z: p.z, seq: cmd.seq, jump: cmd.jump });
+      session.sendMove({ tick: localTick, x: movePos.x, y: movePos.y, z: movePos.z, seq: cmd.seq, jump: cmd.jump });
     }
     /* HUD 仍读附近目标的权威血量，但不把血量变化推断为本人命中。 */
     const near = nearestWildlife(p);
@@ -1920,13 +2134,21 @@ function main(): void {
     window.removeEventListener('pointerup', recordTapPoint, true);
     stickUI.dispose();
     /* ★ WS-FND-166:触屏按钮条与手势抑制器也必须卸干净(否则第二次 `main()` 会叠加) */
+    onNpcDialogueLinkLost = undefined;
     npcPanel.dispose();
     touchBar.dispose();
     touchActions.dispose();
+    window.removeEventListener('keydown', onAlchemyRecoveryKey, true);
+    onAlchemyLinkLost = undefined;
     alchemyPanel.dispose();
     bountyPanel.dispose();
     mainlineLine.dispose();
     detachGestures();
+    paintMerchantShelf = undefined;
+    removeMerchantEntry();
+    merchantShelf?.dispose();
+    merchantShelf = undefined;
+    merchantOwner = null;
     /* ★ WS-FND-167:镜像面板的 DOM 也归零(节点与引用都不留)。 */
     a11y.dispose();
     clearInterval(inputLoop);

@@ -214,6 +214,20 @@ export interface BuyItemInput {
   orderId?: unknown;
 }
 
+/** 柜号只是格坐标，不携带房间、人物或价格写权。 */
+export interface MerchantCatalogInput {
+  readonly x?: unknown;
+  readonly y?: unknown;
+  readonly requestRef?: unknown;
+}
+
+export interface MerchantShelfBuyInput extends MerchantCatalogInput {
+  readonly itemId?: unknown;
+  readonly orderId?: unknown;
+  /** 上次看见的单价，仅让服务器发现变动并拒绝，不是结算价格。 */
+  readonly expectedUnitCoins?: unknown;
+}
+
 /** `USE_ALCHEMY_FURNACE` 的入参(站在炼金台上用一份材料)。 */
 export interface AlchemyFurnaceInput {
   /** 投进去的材料 id(内容表编号,正整数)。旧形态:只投一件。 */
@@ -552,6 +566,40 @@ export function buyItemRequest(input: BuyItemInput = {}): BuildOutcome {
     payload.orderId = input.orderId;
   }
   return { ok: true, request: { action: 'BUY_ITEM', payload } };
+}
+
+/** 两种柜台报文和柜台回执统一使用这一个有长度上限的关联号。 */
+export function isMerchantRequestRef(raw: unknown): raw is string {
+  return typeof raw === 'string' && raw.length >= 1 && raw.length <= 64 && !/[^A-Za-z0-9_-]/.test(raw);
+}
+
+function merchantCellNumber(n: unknown): n is number {
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+}
+
+function merchantCounterOf(input: MerchantCatalogInput): { x: number; y: number; requestRef: string } | null {
+  const { x, y, requestRef } = input;
+  return merchantCellNumber(x) && merchantCellNumber(y) && isMerchantRequestRef(requestRef)
+    ? { x, y, requestRef } : null;
+}
+
+/** 旧服务器看不到顶层 itemId/qty，不能把新查看请求或新购单当成旧购买。 */
+export function merchantCatalogRequest(input: MerchantCatalogInput = {}): BuildOutcome {
+  const counter = merchantCounterOf(input);
+  if (counter === null) return { ok: false, reason: '柜台位置或查看编号无效' };
+  return { ok: true, request: { action: 'BUY_ITEM', payload: { storefront: { op: 'CATALOG', ...counter } } } };
+}
+
+export function merchantShelfBuyRequest(input: MerchantShelfBuyInput = {}): BuildOutcome {
+  const counter = merchantCounterOf(input);
+  const { itemId, orderId, expectedUnitCoins } = input;
+  if (counter === null || !merchantCellNumber(itemId) || itemId === 0 ||
+      !isMerchantRequestRef(orderId) || !merchantCellNumber(expectedUnitCoins) || expectedUnitCoins === 0) {
+    return { ok: false, reason: '柜台购单缺少柜号、商品、订单号或有效报价' };
+  }
+  return { ok: true, request: { action: 'BUY_ITEM', payload: {
+    storefront: { op: 'BUY', ...counter, itemId, qty: 1, orderId, expectedUnitCoins },
+  } } };
 }
 
 /**
@@ -984,6 +1032,16 @@ export class ActionEntry {
     return this.submit(buyItemRequest(input));
   }
 
+  /** 当前柜台只读目录。真正结果交给按 requestRef 对账的货架，而非旧买入状态。 */
+  merchantCatalog(input: MerchantCatalogInput): EntryOutcome {
+    return this.submit(merchantCatalogRequest(input), '查看货架');
+  }
+
+  /** 有真实柜台和独立单号时才从货架买一件；不改变数字 2 的旧构建器。 */
+  merchantShelfBuy(input: MerchantShelfBuyInput): EntryOutcome {
+    return this.submit(merchantShelfBuyRequest(input), '柜台购买');
+  }
+
   /** 炼金台:投一份材料进炉。 */
   useAlchemyFurnace(input: AlchemyFurnaceInput = {}): EntryOutcome {
     return this.submit(useAlchemyFurnaceRequest(input));
@@ -1045,13 +1103,13 @@ export class ActionEntry {
   }
 
   /** 三条分支:参数不对 ⇒ 不发;未连接 ⇒ 不发;否则**恰好发一次**。 */
-  private submit(built: BuildOutcome): EntryOutcome {
+  private submit(built: BuildOutcome, label?: string): EntryOutcome {
     if (!built.ok) {
       this.statusText = built.reason;
       return { sent: false, code: 'INVALID_INPUT', status: built.reason, request: null };
     }
     const request = built.request;
-    const what = LABELS[request.action] ?? request.action;
+    const what = label ?? LABELS[request.action] ?? request.action;
 
     if (!this.ports.canSend()) {
       const status = `${what} ✗ 未连接(或握手未完成)⇒ 没发出去`;

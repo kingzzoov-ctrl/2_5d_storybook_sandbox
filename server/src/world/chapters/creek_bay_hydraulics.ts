@@ -28,6 +28,9 @@ const ROUTE_AMOUNT = 560;
 const DOWNSTREAM_AMOUNT = 315;
 const NEST_AMOUNT = 300;
 
+/** Minimum downstream service readings in milli-cells, above standing base water. */
+export const CREEK_BAY_MINIMUM_SUPPLY_MILLI = Object.freeze({ split: 340, homes: 330, nursery: 330 });
+
 const BEDS = {
   repair: [[51, 10], [51, 13], [50, 13], [50, 36], [53, 36], [53, 40], [57, 40]],
   courier: [[54, 10], [54, 15], [59, 15], [59, 37], [57, 37], [57, 40]],
@@ -220,12 +223,13 @@ export interface HydraulicLevelSample {
   readonly nest: readonly number[];
 }
 
-/** Shared T3 gauge bounds. A reading alone proves neither water kind nor a commission. */
+/** Downstream T3 readings only. Callers separately verify water kind and ownership. */
 export function creekBayDownstreamInRange(
   { split, homes, nursery }: Pick<HydraulicLevelSample, 'split' | 'homes' | 'nursery'>,
 ): boolean {
-  return split >= 340 && split <= 650 && homes >= 330 && homes <= 650 &&
-    nursery >= 330 && nursery <= 650;
+  const min = CREEK_BAY_MINIMUM_SUPPLY_MILLI;
+  return split >= min.split && split <= 650 && homes >= min.homes && homes <= 650 &&
+    nursery >= min.nursery && nursery <= 650;
 }
 
 interface SourceTransfer {

@@ -32,11 +32,11 @@
 
 **先读**　[r2_dawn_creek_thresholds.ts](../shared/world/r2_dawn_creek_thresholds.ts) · [creek_orchard_thresholds.ts](../server/src/world/chapters/creek_orchard_thresholds.ts) · [r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts) · [r2_creek_bay_chapter.ts](../server/src/quests/r2_creek_bay_chapter.ts)
 
-**前置与停点**　先取得 [R2-INT-01](R2-STEPS-HOST.md#r2-int-01)、[R2-INT-02](R2-STEPS-HOST.md#r2-int-02)、[R2-INT-03](R2-STEPS-HOST.md#r2-int-03) 和 [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) 的真实交接。可先核路，缺本人证据或目标活房时停在门前，不借用隔离旅程。
+**前置与停点**　先取得 [R2-INT-02](R2-STEPS-HOST.md#r2-int-02)、[R2-INT-03](R2-STEPS-HOST.md#r2-int-03) 和 [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) 的真实交接。正式收身还等 [R2-INT-01](R2-STEPS-HOST.md#r2-int-01) 的同档落身与 [R2-INT-04](R2-STEPS-HOST.md#r2-int-04) 的可信本人会话。现有[受信适配器](../server/src/net/r2_lowlands_runtime.ts#L21-L24)只含晨曦、溪湾两房；[河原隔离旅程](../server/src/sim/r2_creek_orchard_campaign.ts#L121-L157)的溪湾↔河原段只切活动场景，未接正式房，也没有普通入口。
 
-1. 逐段列出晨曦出镇书签、林缘门、溪湾入境点与北堤。由北堤 (88,12) 沿 R14 到北界 (88,0)，配河原高岸门 (4,16)，逐边核地图版与实际碰撞。
-2. 去河原前由宿主查本人同档 ownHandoff，检查持有未清原件等阻断条件。委托总装按真实访次预留、提交和恢复，不从前端传入完成标记。
-3. 从河原按已提交来向走回溪湾，再走回晨曦。分开检查返程安全与首次准入，不能让返程依赖重做任务。任一段结果未知，先对账再续走。
+1. 逐段核晨曦出镇书签、林缘门与溪湾入境点。溪湾 `creek-bay-graybox@2` 由 (56,21) 经 (56,12) 沿 R09 到北堤 (88,12)，再沿 R14 到北界 (88,0)，门脚格心 (88.5,0.5,0)。[R14 铺路](../server/src/world/chapters/creek_bay_terrain.ts#L58-L79)中段宽三格（x=87–89），核门脚和撤离格为实际可走的无水裸地。R09 的 (56,15)、(78,12) 有 #381 覆桥，桥下本来有水，按[原桥碰撞](../shared/world/passable.ts#L68-L90)核实，不能把干脚误作整条路水量为零。见[双门与干路](../server/src/world/chapters/creek_orchard_thresholds.ts#L6-L17)、[桥与水道](../server/src/world/chapters/creek_bay_hydraulics.ts#L31-L55)。
+2. 河原 `orchard-valley-first-mill@1` 只以[内陆高岸门](../server/src/world/chapters/orchard_valley_scene.ts#L11-L21) G (4,16) 收身，格心 (4.5,16.5,0)，沿原干路到 (10,16)；不是版边、水口或渡账脚 K (34,10)。首渡前由宿主核本人同档 [`ownHandoff`](../server/src/quests/r2_creek_bay_chapter.ts#L244-L254)、原件阻断、两岸实脚及可退路径，按真实访次交接，不收前端完成标记。
+3. 回渡只认本人已提交的原来向与访次，从 G 回溪湾 (88,0)，能沿 R14 下到 (88,12) 才收身，再按原门回晨曦，不重做首渡。R14 横截面全堵时北门虽干也不收身；门被占、版号或身份不符一律不渡。失败保原房原身，若本岸路仍通，溪湾北门退 (88,12)、河原 G 退 (10,16)；结果未知只对同一笔，不退源、不补身。
 
 - **正例**　A 本人结章后走 G 门去返，重登位置、人物和物料一致，旧访次不再能移动。
 - **反例**　同房 B 只看到公水，不能借 A 的见证入河原。门被占、假版或角色档未交接时保留原区和可退路径。
@@ -62,6 +62,10 @@
 
 ## R2-WLD-03
 
+> **主线第一处真实地图接缝｜世界地形代理（sol_world）只读核对中**｜按晨曦→溪湾→河原优先核双侧干脚和原路撤回；已有隔离房与普通过界分开记。｜2026-12-18 14:46（UTC+8）｜认领基线 `be3cbdf`。
+
+> **隔离灯线归还子项已静审：世界地形代理（sol_world）交件，经济代理（sol_economy）复核**｜完成者仍能带本人原灯具回 K2 原柜归还，原记录可读且不可再借。不计正式夜窑库存、区域进入或跨档返回。
+
 > **子项已独审：世界地形代理**｜夜窑 K0 原干路与备用肩记录见[地区合同](R2-PRODUCTION-REGION-CONTRACT.md)；备用肩没有铺设，正式南岔整卡仍关闭。
 
 **分别核对北坡与南崖两条早岔** · [认领与原范围](R2-TASK-BOARD.md#r2-wld-03) · [总索引](R2-EXECUTION.md)
@@ -79,6 +83,8 @@
 - **交件**　交两张独立端点差异表、路障与站牌坐标，给 [R2-QUE-05](R2-STEPS-STORY.md#r2-que-05) 标明可实走到哪一步。
 
 ## R2-WLD-04
+
+> **糖汐原路回撤子项已合：世界代理（sol_world）、经济代理（sol_economy）独审**｜[#237](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/237) 已有隔离路线可由本人留置干烤件，在原桌再取同批；湿件、原封和旧北码头路径不变。不接潮盐直渡、正式跨区或持久保管。
 
 > **糖汐场景装配子项已静审：世界地形代理（sol_world）交件，总装代理（sol_integration）复核**｜现有新建隔离糖汐从同一地图数据装原九格水，原水尺仍实读水量，地形和浸货不变。无重刷存档、区域注册或正式过界；后者仍需要原访和同一人的真实落身。
 
@@ -102,6 +108,10 @@
 
 ## R2-WLD-05
 
+> **隔离云缆原检具归还子项已合**｜[#250](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/250) 已签本人回原迎风台可注销原活检具一次，旧取消与原签/原回信不变。无新入口、落地授权或正式运送。
+
+> **隔离风廊步道子项已静审：世界地形代理（sol_world）交件，战斗代理（sol_combat）复核**｜剐到障碍但身体确实按原同访课程跨过短栅，只记实际走到的步道证；原动作仍可报「挡住」，闭栅、空走、逆路、他人都不代记。不算风廊正式过界。
+
 > **阻塞已定位：世界地形代理**｜回页 P0/P1 原门与检修廊已核；现有单格廊无独立回撤，需获准新版和真人宿主后才铺备肩。未改地图。｜2026-12-18 10:35（UTC+8）。
 
 **对齐风廊、云缆、夜窑和回页前庭** · [认领与原范围](R2-TASK-BOARD.md#r2-wld-05) · [总索引](R2-EXECUTION.md)
@@ -119,6 +129,8 @@
 - **交件**　交三对端点、可用备路和两处封口清单，逐条注明图版与未获准的交通。
 
 ## R2-WLD-06
+
+> **档案馆隔离案桌站位已合**｜[#241](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/241) P1 原台接本人原纸与听证复用真实案桌的同人干脚、距离和视线。P0/P1 原脚门、同人证据和原来向保留；未开内城和正式跨区。
 
 > **云缆实地核对已交：世界地形代理**｜双台与本人来向脚已定位；无获准正式地图与读取者，暂时关闭。后续由总装接真实同档房、原门返回，再接双站见牌。｜2026-12-18 12:14（UTC+8）｜基线 `a996548`。
 

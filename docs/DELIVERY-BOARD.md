@@ -28,6 +28,42 @@
 
 - [#195](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/195) 普通文件档新生儿按出生身份取配色，保持双亲遗传和已生数据；[#196](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/196) 按住对话键不会误发第二次交差，重新按和触屏不变。静态复核，不是家户、美术或正式上线验收。
 
+### 源码复核至 5cccf65｜13:51（UTC+8）
+
+| 范围 | 沿调用链核实 | 保留缺口 |
+| --- | --- | --- |
+| 溪湾 [#134](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/134) 与 [#150](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/150) | 签后补偿服务端已合，已同步[正式前置](R2-STEPS-STORY.md#r2-que-02) | 旧读者、真实撤权和待入账来源未解决，不允许据此开放 |
+| 溪湾 [#167](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/167) | 同档本人见证可回读。首次见证在已有公共记录时仍可能把 315 底水当作供水 | 纠正候选 [#202](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/202) 单独复审，未签收整章 |
+| 糖汐 [#198](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/198) | [场景](../server/src/world/chapters/sugar_tide_shoal_scene.ts)给出湿盘九格起始水量，[预览房](../server/src/sim/r2_sugar_tide_shoal_preview.ts)据此注入 | 仅初态，未证明重启后还原 |
+| 普通掉落 [#199](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/199) 与 [#201](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/201) | [波波散布半径](../server/src/bosses/raid.ts)降至 1.5 格，按参战者脚位生成。[连接](../client/src/net/session.ts)换代清旧掉落表 | [dropItem](../server/src/sim/world_sim.ts)落地未传所有者，仍是公共物品。不能据此签收独占掉落或保证拾取成功 |
+| 普通存档 [#200](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/200) | [宿主](../server/src/index.ts)绑定自开 SQLite，支持原生状态时由 [saveAssetCheckpoint](../server/src/sim/world_sim.ts) 提交后才推进脏标，提交未知暂停再存与重置 | 旧运行时缺原生状态、注入库、HP 和生物记忆不享有相同保证，仍须核正式跨房唯一写权 |
+
+本次只读源码、核文档与交接，未做运行验收。
+
+### 当日后续｜13:30–14:01（UTC+8）
+
+- 普通存档：[#200](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/200) 可确认原生事务的自开 SQLite 同笔写背包和世界资产，结果未知则暂停保存与重置；[#204](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/204) 仅确认一致的本次小水场在写地块时保旧水，冷档及大图未修；[#210](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/210) 当次关服终存未确认由原 API/CLI 提示，退出和关库不改。
+- 普通玩法：[#199](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/199) 波波原公共掉落更靠近参战者；[#201](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/201) 真换连接不保留旧地面视图；[#207](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/207) 炼金旧请求待核、不重投；[#208](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/208) 今后可确证的本人出生记录随真实接位保留，裸岗位遗赠和旧档未知不改。
+- 仅现有隔离区域：[#198](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/198) 糖汐原水随地形装配；[#205](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/205) 完成夜窑灯线可回原柜还本人原灯具；[#209](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/209) 风廊已真实越栅才记原票的步行事实。都不是正式区域开放。本批只静审，未跑测试或部署。
+- [#231](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/231) 普通 V1 文件房的手机货架已合并：本人站在原柜台旁才读现货与当前金币，服务器重核后只处理一件，结果不明不重投。购买不推进固定差事；不包含重启恢复、正式 R2 交易或新入口。[#228](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/228) 用原交谈按钮修窄横屏遮挡；[#230](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/230) 普通成年居民真工位被挡须重计合成工时，原子扣发仍未合。均只静态复核，未运行测试或上线。
+- 普通路径新增：[#233](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/233) 已关房阻止迟到存档，第一次关房仍尝试终存；[#234](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/234) 重连收旧差事卡；[#235](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/235) 默认拾同点物品与当前列表同序；[#238](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/238) 空炉不盖本会话最近真取回；[#239](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/239) 成年居民主动社交不隔短墙误判抵达。均限代码静审。
+- 既有可信隔离房新增：[#236](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/236) 溪湾首次本人见证核原三处最低读数，已证照读；[#237](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/237) 糖汐原桌暂存同人原干烤件，原路退后可回取同批。无跨区正式玩家、重启恢复或部署证明。
+- [#241](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/241) 档案馆隔离案桌以既有开案互动的干脚、距离和视线收本人原纸、做原听证；P0/P1 进出规则不变。[#242](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/242) 既有溪湾退料必须带本人配料原单，迟来旧单不退新单；不保证未知回包已退。
+- 普通 V1：[#243](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/243) 合成灰项不把零需求算材料；[#244](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/244) 同房仍在册、可核出生身份的已成年居民同步活体状态；[#245](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/245) 两三种同一显示锚的地面图标分开，真实坐标、点选和拾取不变。本批只静态复核，未运行测试或部署。
+- [#251](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/251) 普通首次入房失败只处理本次确证的起始包增量和领用记录，未知不报整撤；仍缺未持包的旧正背包保护、确知空包和正式跨房写权。
+- 普通 [#247](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/247) 真继任当轮不借前任状态；[#248](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/248) 真复归对齐后的第一条移动用新脚；[#249](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/249) 同一收话人还有本人已接信会提示再聊；[#252](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/252) 含小数的实际落点不画往邻格；[#253](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/253) 团团发口信指向原东北木阶。隔离 [#250](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/250) 可把已签原检具归回原台，不改原回信、返程与正式入口。
+
+### 复核补记｜14:05（UTC+8）
+
+- [#213](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/213) 普通文件房的新生床位沿[装配入口](../server/src/index.ts)核同库同房，再由[繁衍调度](../server/src/npc/breed_driver.ts)按实际床格中心过滤。517 与 518 本身可落脚，双层床的两个槽共用同一脚位判断。原住户不迁移，未证明实际成长上工或正式家户。
+- [#210](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/210) 的[关房](../server/src/net/room.ts)将本次世界存档失败与已有写入在途分别交给[关服回执](../server/src/index.ts)。该回执不涵盖逐人快照成功。关服日志措辞、冷读水位、首次见证与上闸读数的候选见[在途复审](R2-TASK-BOARD.md)，不计为已合功能。
+
+### 当日后续｜14:01–14:26（UTC+8）
+
+- [#213](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/213) 普通文件房新生床位筛掉明确被挡的真实脚点；[#215](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/215) 成年居民在家已经开工不再重定同一工时；[#219](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/219) 返家近处仍有原墙时不提前算到家。均不迁移旧档。
+- [#216](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/216) 晨曦与溪湾的已接隔离装配，过门提交不明时先保原体、暂停本桥；已知提交到目标落身仍不是一笔，不计正式过界。[#217](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/217) 普通攻击仅凭当次真正本人回执提示目标不在，不改实际命中。
+- 真柜台手机入口还在复审：原生库存和单件购买的服务器候选已分别核对；手机布局在窄横屏不能盖住原对话按钮。尚未合并客户端、未跑测试或部署。
+
 ## 制作流水｜2026-12-17（UTC+8）
 
 | 线 | 现在的位置 | 下一步 |
