@@ -216,7 +216,9 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
         if(a.visit>=Number.MAX_SAFE_INTEGER||!b||!onPad(b.position,from.crossing)||
           !host.canStand(a.region,from.version,from.crossing,a.actor)||
           !host.canStand(dest,to.version,to.crossing,a.actor))return reason('physical-crossing-unavailable');
-        if(!ownBookmark(a.actor))return reason('own-dawn-work-required');
+        // D0 admits the outward visit. Return requires that Creek visit's own inbound record.
+        if(a.region===town&&!ownBookmark(a.actor))return reason('own-dawn-work-required');
+        if(a.region===creek&&!incoming(a.actor))return reason('own-original-crossing-required');
         // Authoritative region/visit + actual crossing receipt are one commit.
         // Host next builds the destination body from this durable active visit.
         const changed=db.run('UPDATE r2_dawn_creek_active_visit SET visit=?,region=?,map=?,foot_x=?,foot_y=? WHERE '+where+
