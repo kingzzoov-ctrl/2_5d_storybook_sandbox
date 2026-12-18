@@ -51,6 +51,7 @@ import { SLOW_TICK_HZ, TICK_HZ } from '../../../shared/types/physics.ts';
 import { removeBoss, removeWildlife, upsertBoss, upsertWildlife } from './schema.ts';
 import {
   AntiCheatRoom,
+  InventoryReject,
   type Clock,
   type InventoryOp,
   type MoveIntent,
@@ -73,6 +74,7 @@ import {
   setRoomStatus,
   upsertRoomPlayer,
   totalItemsOf,
+  peekItemTotalOf,
   /* ★ WS-FND-156:「起始背包已发」的**库层真值**(发放台账,`repo.ts` §14)。
      这里只搬函数与版本常量,语义写在 `grantStartingInventory` 的判序里。 */
   STARTING_INVENTORY_VERSION,
@@ -2374,6 +2376,18 @@ export interface CarryCapacityPort {
   carryCapacityOf(userId: string): number;
 }
 
+type CraftCapacity = 'fits' | 'overflow' | 'not-applicable' | 'baseline-unknown';
+
+/** Server-only CRAFT read bound to the actor of this dispatch. */
+export interface CraftCapacityReadPort {
+  inspectCraftCapacity(materials: readonly InventoryOp[], outputCount: number): CraftCapacity;
+}
+
+type CraftInventoryScope = {
+  /** undefined: not yet read; null: unavailable or the action has ended. */
+  persisted: number | null | undefined;
+};
+
 /**
  * 第 8 项「总量 ← 明细」重算时,明细**是从哪来的**(诊断与判据用;见
  * `RoomRuntime.inventoryDetailSource`)。
@@ -2701,6 +2715,8 @@ export class RoomRuntime {
   }[] = [];
   /** 每 tick 累计的违规,由外层写 room_events。 */
   private pendingViolations: Violation[] = [];
+  /** Scoped server object identities only, never client input or a player's cached balance. */
+  private readonly craftInventoryInputs = new WeakMap<object, { actorId: string; persisted: number }>();
 
   /* ══════════ ★ WS-FND-123:boss 投影 / 派对记账打通 / 播报下发 ══════════
    *
@@ -4234,7 +4250,14 @@ export class RoomRuntime {
         if (this.questUnread.has(actorId)) return { ok: false, kind: 'INVALID', reason: '账本暂时读不出来,稍后再试' };
       }
     }
-    const outcome = handler(this.actionContextFor(actorId, action, payload));
+    const outcome = action === RoomAction.CRAFT ? (() => {
+      const inventory: CraftInventoryScope = { persisted: undefined };
+      try {
+        return handler(this.actionContextFor(actorId, action, payload, inventory));
+      } finally {
+        inventory.persisted = null;
+      }
+    })() : handler(this.actionContextFor(actorId, action, payload));
     /* ★ WS-FND-123(P1-2):记账建好之后,把**赛局**也开起来。
        `START_PARTY` 的处理器只写 `PartyRecord`,世界的 contest 必须由这条钩子开
        —— 否则账本在、比分永远是 0(`addScore` 有账可记但没有对局事件)。 */
@@ -4422,6 +4445,7 @@ export class RoomRuntime {
     actorId: string,
     action: RoomAction,
     payload: ActionPayload,
+    craftInventory?: CraftInventoryScope,
   ): ActionContext {
     const rt = this;
     /* ★ `USE_ITEM` 的**按件**读口(见 `ItemReadPort` 的 docblock):
@@ -4430,7 +4454,7 @@ export class RoomRuntime {
        用交叉类型交出:处理器侧 `Partial<ItemReadPort>` 窄化即可。 */
     /* ★ WS-FND-248:炼金端口可选;宿主没有 ⇒ 不挂这个键(与修前逐位相同)。 */
     const forgePort = rt.worldSaveHost?.alchemyForgePort?.();
-    const ctx: ActionContext & ItemReadPort & CarryCapacityPort = {
+    const ctx: ActionContext & ItemReadPort & CarryCapacityPort & Partial<CraftCapacityReadPort> = {
       actorId,
       action,
       payload,
@@ -4441,7 +4465,18 @@ export class RoomRuntime {
       classifyFailure: (id, a, reason) => rt.classifyFailure(id, a, reason),
       materialsOf: () => rt.materialsOf(),
       hostPositionOf: (userId) => rt.hostPositionOf(userId),
-      applyInventory: (userId, input) => rt.applyInventory(userId, input),
+      applyInventory: (userId, input) => {
+        if (craftInventory === undefined) return rt.applyInventory(userId, input);
+        const persisted = craftInventory.persisted;
+        if (userId !== actorId || persisted == null) throw new Error('CRAFT has no current inventory basis');
+        const scopedInput = { ops: input.ops };
+        rt.craftInventoryInputs.set(scopedInput, { actorId, persisted });
+        try {
+          return rt.applyInventory(userId, scopedInput);
+        } finally {
+          rt.craftInventoryInputs.delete(scopedInput);
+        }
+      },
       grantItemSource: (userId, source) => rt.grantItemSource(userId, source),
       revokeItemSource: (userId, source) => rt.revokeItemSource(userId, source),
       setMemberRole: (id, targetId, role) => rt.setMemberRole(id, targetId, role),
@@ -4452,6 +4487,15 @@ export class RoomRuntime {
       itemCountOf: (userId, itemId) => rt.authoritativeItemCount(userId, itemId),
       itemIdsOf: (userId) => rt.authoritativeItemIds(userId),
       carryCapacityOf: (userId) => rt.carryCapacityOf(userId),
+      ...(craftInventory === undefined ? {} : {
+        inspectCraftCapacity: (ops: readonly InventoryOp[], outputCount: number): CraftCapacity => {
+          if (craftInventory.persisted === undefined) craftInventory.persisted = rt.readCraftBaseline(actorId);
+          const persisted = craftInventory.persisted;
+          if (persisted === null) return 'baseline-unknown';
+          const overflow = rt.wouldOverflowCraft(actorId, ops, outputCount, persisted);
+          return overflow === null ? 'not-applicable' : overflow ? 'overflow' : 'fits';
+        },
+      }),
       ...(forgePort === undefined ? {} : { alchemyForge: forgePort }),
     };
     return ctx;
@@ -5048,11 +5092,14 @@ export class RoomRuntime {
     userId: string,
     input: { ops: readonly InventoryOp[] },
   ): ReturnType<AntiCheatRoom['inventory']> {
+    const craft = this.craftInventoryInputs.get(input);
+    if (craft !== undefined && craft.actorId !== userId) throw new Error('CRAFT inventory basis belongs to another actor');
     const r = this.ac.inventory(userId, {
       tick: this.state.meta.tick,
       ops: input.ops,
       allowedSources: this.grantedSourcesFor(userId),
-      beforeTotal: this.authoritativeItemTotal(userId),
+      beforeTotal: craft === undefined ? this.authoritativeItemTotal(userId) :
+        craft.persisted + (this.inventoryTotals.get(userId) ?? 0),
       /* ★ 按件判据(唯一汇点):`itemCounts` 是同一批 ops 的产物,和
          `authoritativeItemTotal`/`authoritativeItemCount` 同源。
          ⚠️ 这一行是**判据本身**,不是可选项:去掉它,负 delta 就只剩总量判据,
@@ -5162,6 +5209,76 @@ export class RoomRuntime {
       }
     }
     return local;
+  }
+
+  /** One authoritative read per synchronous CRAFT. Only no database defaults to zero. */
+  private readCraftBaseline(userId: string): number | null {
+    try {
+      return this.db === null ? 0 : peekItemTotalOf(this.db, userId);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Only recognize a normal capacity refusal, never authorize a craft here.
+   * Under the host read contract, null/no detail leaves the bag in this room;
+   * the synchronous CRAFT debit touches no host inventory. A host-owned detail
+   * (even []) or a failing read is not proof how it would project after debit.
+   * The old ledger's local total is the debit baseline, not necessarily the
+   * projection after debit. Only the actual applyInventory calls write either.
+   */
+  private wouldOverflowCraft(
+    userId: string, materials: readonly InventoryOp[], outputCount: number, baseline: number,
+  ): boolean | null {
+    const seat = this.members.get(userId);
+    if (!seat?.connected || !Number.isSafeInteger(outputCount) || outputCount <= 0) return null;
+    const host = this.worldSaveHost, tick = this.state.meta.tick;
+    try {
+      const projection = this.inventoryDetailSource(userId);
+      if (projection.source === 'host') return null;
+      const capacity = this.carryCapacityOf(userId);
+      const local = this.inventoryTotals.get(userId) ?? 0;
+      if (!Number.isSafeInteger(local) || local < 0 ||
+          !Number.isSafeInteger(capacity) || capacity < 0) return null;
+
+      // Old saves can carry a total that disagrees with the actual room bag.
+      // Leave their original reprojection/retry path alone.
+      if (projection.source === 'room' && projectInventoryTotal(projection.detail) !== local) return null;
+      const owned = this.itemCounts.get(userId);
+      if ((projection.source === 'none') !== (owned === undefined)) return null;
+      const afterSpend = new Map<number, number>(owned);
+      for (const n of afterSpend.values()) {
+        if (!Number.isSafeInteger(n) || n < 0) return null;
+      }
+      let net = 0;
+      for (const { itemId, delta } of materials) {
+        const held = afterSpend.get(itemId) ?? 0;
+        if (!Number.isSafeInteger(itemId) || itemId <= 0 ||
+            !Number.isSafeInteger(delta) || delta >= 0 || held < -delta) return null;
+        afterSpend.set(itemId, held + delta);
+        net += delta;
+      }
+      if (!Number.isSafeInteger(net)) return null;
+
+      // An absent Map with no debit keeps the local total; a real zero-count
+      // Map still projects zero. Persisted item instances count in both legs.
+      const projected = owned === undefined ? local :
+        projectInventoryTotal(Array.from(afterSpend.values(), quantity => ({ quantity })));
+      const before = baseline + local, after = baseline + projected;
+      if (!Number.isSafeInteger(projected) || !Number.isFinite(before) || !Number.isFinite(after) ||
+          this.worldSaveHost !== host || this.state.meta.tick !== tick ||
+          this.members.get(userId) !== seat || !seat.connected) return null;
+
+      const debit = this.ac.readInventoryBounds(userId, before, net, capacity);
+      const grant = this.ac.readInventoryBounds(userId, after, outputCount, capacity);
+      if (!debit || !grant ||
+          (debit.code !== null && debit.code !== InventoryReject.OVERFLOW) ||
+          (grant.code !== null && grant.code !== InventoryReject.OVERFLOW)) return null;
+      return debit.code === InventoryReject.OVERFLOW || grant.code === InventoryReject.OVERFLOW;
+    } catch {
+      return null; // Inconclusive: let existing settlement handle the request.
+    }
   }
 
   /** 把本次 ops 的净变化记到服务端总量上(仅供 `authoritativeItemTotal` 用)。 */
