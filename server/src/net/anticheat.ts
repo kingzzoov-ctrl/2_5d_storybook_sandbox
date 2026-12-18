@@ -1346,6 +1346,19 @@ export interface InventoryCheckResult {
   rejectCode?: InventoryReject;
 }
 
+type InventoryBounds =
+  | { code: typeof InventoryReject.BURST }
+  | { code: typeof InventoryReject.NEGATIVE | typeof InventoryReject.OVERFLOW | null; afterTotal: number };
+
+/** Only the numerical bounds of one operation batch. No authorization, tokens, or scoring. */
+function inventoryBounds(before: number, net: number, capacity: number, maxDelta: number): InventoryBounds {
+  if (Math.abs(net) > maxDelta) return { code: InventoryReject.BURST };
+  const afterTotal = before + net;
+  if (afterTotal < 0) return { code: InventoryReject.NEGATIVE, afterTotal };
+  if (afterTotal > capacity) return { code: InventoryReject.OVERFLOW, afterTotal };
+  return { code: null, afterTotal };
+}
+
 /**
  * 物品栏一致性(逐条 ops):
  *  a) 单帧净变化量绝对值 ≤ MAX_ITEM_DELTA_PER_TICK;
@@ -1465,16 +1478,17 @@ export function checkInventory(
     }
     net += op.delta;
   }
-  if (Math.abs(net) > limits.maxItemDeltaPerTick) {
+  const bounds = inventoryBounds(input.beforeTotal, net, input.capacity, limits.maxItemDeltaPerTick);
+  if (bounds.code === InventoryReject.BURST) {
     return rejectInv(s, input, InventoryReject.BURST,
       `单帧净变化 ${net} 超上限 ${limits.maxItemDeltaPerTick}`);
   }
-  const after = input.beforeTotal + net;
-  if (after < 0) {
+  const after = bounds.afterTotal;
+  if (bounds.code === InventoryReject.NEGATIVE) {
     return rejectInv(s, input, InventoryReject.NEGATIVE,
       `消耗了不存在的东西:${input.beforeTotal}${net >= 0 ? '+' : ''}${net}=${after} < 0`);
   }
-  if (after > input.capacity) {
+  if (bounds.code === InventoryReject.OVERFLOW) {
     return rejectInv(s, input, InventoryReject.OVERFLOW,
       `总量 ${after} 超容量 ${input.capacity}`);
   }
@@ -1928,6 +1942,12 @@ export class AntiCheatRoom {
     if (s === undefined) return false;
     commitAttack(s, tick);
     return true;
+  }
+
+  /** Read only; real inventory() still checks shape, per-item balance and source tokens. */
+  readInventoryBounds(playerId: string, before: number, net: number, capacity: number): InventoryBounds | null {
+    if (!this.states.has(playerId)) return null;
+    return inventoryBounds(before, net, capacity, this.limits.maxItemDeltaPerTick);
   }
 
   inventory(playerId: string, input: InventoryCheckInput): InventoryCheckResult {
