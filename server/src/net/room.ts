@@ -4205,6 +4205,107 @@ export class RoomRuntime {
     };
   }
 
+  /**
+   * The same registered CRAFT handler, admission, capacity check and anti-cheat
+   * as a normal bench, with an isolated item ledger until the OUTER transaction
+   * commits. This method is server-only. Nothing is dispatched over RoomAction.
+   * Never call noteCraftSuccess or publish a refund for an uncommitted draft.
+   */
+  stageVisitBench(db: SqliteDb, userId: string, product: 151 | 201) {
+    const session = this.visitLedgers.get(userId);
+    const source = this.itemCounts.get(userId);
+    const handler = lookupActionHandler(RoomAction.CRAFT);
+    const fail = (reason: string) => ({ ok: false as const, reason });
+    if (db !== this.db || db.connection().isTransactionActive?.() !== true ||
+        !session?.connected || this.members.get(userId) !== session || !source ||
+        this.status !== RoomStatus.OPEN || !handler || (product !== 151 && product !== 201)) {
+      return fail('bench-writer-unavailable');
+    }
+    const budget = this.consumeActionBudget(userId, RoomAction.CRAFT);
+    if (budget !== null) return fail('bench-throttled');
+    const before = this.exportPlayerLedgers().get(userId);
+    if (!before) return fail('bench-bag-unavailable');
+    const counts = new Map(before.counts);
+    const sources = new Set<string>();
+    const accepted: InventoryOp[] = [];
+    const scope: CraftInventoryScope = { persisted: undefined };
+    const native = this.actionContextFor(userId, RoomAction.CRAFT, { itemId: product }, scope);
+    let total = before.total;
+    const ctx: ActionContext = {
+      ...native,
+      host: null,
+      grantItemSource(actor, token) {
+        if (actor !== userId) throw Error('Unexpected bench actor');
+        sources.add(token);
+      },
+      revokeItemSource(actor, token) {
+        if (actor !== userId) throw Error('Unexpected refund actor');
+        sources.delete(token);
+      },
+      applyInventory: (actor, { ops }) => {
+        if (actor !== userId || scope.persisted == null) throw Error('Missing bench baseline');
+        const verdict = this.ac.inventory(userId, {
+          tick: this.state.meta.tick, ops, allowedSources: sources,
+          beforeTotal: scope.persisted + total, beforeByItem: new Map(counts),
+          capacity: this.carryCapacityOf(userId),
+        });
+        if (verdict.violation) this.pendingViolations.push(verdict.violation);
+        if (verdict.allowed) for (const op of ops) {
+          const next = (counts.get(op.itemId) ?? 0) + op.delta;
+          if (!Number.isSafeInteger(next) || next < 0) throw Error('Invalid bench quantity');
+          if (next) counts.set(op.itemId, next);
+          else counts.delete(op.itemId);
+          total += op.delta;
+          accepted.push(op);
+          if (op.source) sources.delete(op.source);
+        }
+        return verdict;
+      },
+    };
+    const result = handler(ctx);
+    if (!result.ok) return fail(result.reason ?? 'bench-rejected');
+    const made = accepted.filter(op => op.delta > 0);
+    const spent = accepted.filter(op => op.delta < 0);
+    if (scope.persisted == null || made.length !== 1 || made[0]?.itemId !== product ||
+        !Number.isSafeInteger(total) || total < 0 || counts.size > PLAYER_LEDGER_ITEM_MAX ||
+        this.wouldOverflowCraft(userId, spent, made[0].delta, scope.persisted) !== false) {
+      return fail('bench-inventory-unconfirmed');
+    }
+    const current = () => {
+      if (this.status !== RoomStatus.OPEN || this.visitLedgers.get(userId) !== session ||
+          this.members.get(userId) !== session || !session.connected || this.itemCounts.get(userId) !== source ||
+          this.inventoryTotals.get(userId) !== before.total) return false;
+      for (const [id, n] of source) if (n !== (before.counts.get(id) ?? 0)) return false;
+      for (const [id, n] of before.counts) if (source.get(id) !== n) return false;
+      return true;
+    };
+    if (!current()) throw Error('Bench seat changed');
+    const saved = savePlayerLedgers(db, new Map([[userId, { ...before, counts, total }]]), this.clock.nowMs());
+    const stored = observePlayerLedger(db, userId);
+    if (saved.saved !== 1 || saved.dropped !== 0 || stored.kind !== 'canonical-positive' ||
+        stored.ledger.total !== total || stored.ledger.counts.size !== counts.size ||
+        [...counts].some(([id, n]) => stored.ledger.counts.get(id) !== n) || !current()) {
+      throw Error('Unconfirmed bench inventory write');
+    }
+    // Called only after the owner has re-read the exact durable action.
+    // The same member must still own the original bag. Never apply twice.
+    let published = false;
+    return {
+      ok: true as const, produced: made[0].delta,
+      consumed: spent.map(op => ({ itemId: op.itemId, quantity: -op.delta })),
+      current,
+      publish: () => {
+        if (published || db.connection().isTransactionActive?.() !== false || !current()) return false;
+        published = true;
+        this.applyItemCountDelta(userId, accepted);
+        this.applyItemTotalDelta(userId, accepted);
+        return this.inventoryTotals.get(userId) === total &&
+          [...source].every(([id, n]) => n === (counts.get(id) ?? 0)) &&
+          [...counts].every(([id, n]) => source.get(id) === n);
+      },
+    };
+  }
+
   private removeMember(userId: string, s: MemberSession): boolean {
     this.purgeSeat(userId);
     if (s.role === RoomRole.OWNER && this.members.size > 0) {
