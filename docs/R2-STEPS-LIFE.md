@@ -40,6 +40,8 @@
 
 ## R2-NPC-02
 
+> **执行中：居民代理**｜普通居民已有退避的兼容子项：对话驻足、近远景切换与现有真实步态；不代替河原到岗。｜2026-12-18 10:35（UTC+8）。
+
 **核实河原居民本人走到工作岗位** · [认领与原范围](R2-TASK-BOARD.md#r2-npc-02) · [总索引](R2-EXECUTION.md)
 
 **先读**　[orchard_valley_scene.ts](../server/src/world/chapters/orchard_valley_scene.ts) · [npc_sim.ts](../server/src/npc/npc_sim.ts) · [r2_resident_role_registry.ts](../server/src/npc/r2_resident_role_registry.ts) · [r2_role_contact.ts](../server/src/npc/r2_role_contact.ts)

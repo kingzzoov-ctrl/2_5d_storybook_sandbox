@@ -90,6 +90,8 @@
 
 ## R2-WLD-05
 
+> **阻塞已定位：世界地形代理**｜回页 P0/P1 原门与检修廊已核；现有单格廊无独立回撤，需获准新版和真人宿主后才铺备肩。未改地图。｜2026-12-18 10:35（UTC+8）。
+
 **对齐风廊、云缆、夜窑和回页前庭** · [认领与原范围](R2-TASK-BOARD.md#r2-wld-05) · [总索引](R2-EXECUTION.md)
 
 **先读**　[wind_cloud_passage_scene.ts](../server/src/world/chapters/wind_cloud_passage_scene.ts) · [cloud_cable_isles_scene.ts](../server/src/world/chapters/cloud_cable_isles_scene.ts) · [r2_archive_foyer_geography.ts](../server/src/world/chapters/r2_archive_foyer_geography.ts) · [r2_wind_cloud_passage.ts](../server/src/sim/r2_wind_cloud_passage.ts)
