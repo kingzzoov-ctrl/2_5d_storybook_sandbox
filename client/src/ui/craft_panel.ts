@@ -77,7 +77,7 @@ function stationHintOf(def: ItemDef): string | null {
 /** 背包里有没有这份配方会用到的材料(没有就不必在手机小屏上列出来)。 */
 function touchesBag(def: ItemDef, ownedIds: readonly number[]): boolean {
   return ownedIds.some((id) =>
-    (def.recipe !== undefined && id in def.recipe)
+    (def.recipe?.[id] ?? 0) > 0
     || (def.recipeAnyTag ?? []).some((s) => satisfiesAnyTagSlot(id, s)));
 }
 
