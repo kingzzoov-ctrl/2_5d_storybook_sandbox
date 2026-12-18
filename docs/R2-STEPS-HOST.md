@@ -31,8 +31,6 @@
 
 ## R2-INT-02
 
-> **普通小档冷读水位子项待审 · Codex**　复核 #204 发现冷读后的首次地形保存可能清空水位。[8bf1a60](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/8bf1a6003c91a7722cb26e591942aba246cedb0e) 只核原生同房冷读与首次复用，见[保存条件与二次重启场景](WS-07-net-persist.md)。热态复核不覆盖本次候选，关服仍由总装代理跟进。
-
 > **热态小档水位子项已静审：总装代理（sol_integration）交件，主线代理（sol_story）复核**｜仅同一个已提交的原生水场，地形单独变化时逐格确认后保住原水字节。重建撤销旧证明；冷档、超上限大图与公共恢复不计。总装继续核关服回执。
 
 > **普通资产事务子项已静审：总装代理（sol_integration）交件，主线代理（sol_story）复核**｜可确认原生事务状态的自开 SQLite，长短轨共用资产提交；结果未知保脏、暂停资产写入和内存重置。旧运行时兼容、水位覆盖、关服与跨实例独占写权未解决。总装继续核普通存档的旧水位覆盖。
@@ -46,6 +44,8 @@
 > **执行中：总装代理**｜普通 V1 空包与未加载状态分离，同时独审居民的单宿主 WS 单席候选。**炼金后台子项：总装代理交件、战斗代理窄独审**｜同一 SQLite 配方库停收、有限等待及封口；普通关服显示在途结果未知，不自动发货。普通单宿主的入席与旧线权限子项已独审；全 WS 关停、跨宿主恢复和 512 水位仍未交。｜2026-12-18 12:31（UTC+8）｜同步主干 `f7435de`。
 
 **收拢角色档案的持久写权** · [认领与原范围](R2-TASK-BOARD.md#r2-int-02) · [总索引](R2-EXECUTION.md)
+
+> **普通小档冷读水位子项待审 · Codex**　复核 #204 发现冷读后的首次地形保存可能清空水位。[8bf1a60](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/8bf1a6003c91a7722cb26e591942aba246cedb0e) 只核原生同房冷读与首次复用，见[保存条件与二次重启场景](WS-07-net-persist.md)。热态复核不覆盖本次候选，关服仍由总装代理跟进。
 
 **先读**　[repo.ts](../server/src/db/repo.ts) · [room.ts](../server/src/net/room.ts) · [r2_dawn_creek_formal_host.ts](../server/src/net/r2_dawn_creek_formal_host.ts) · [r2_orchard_local_grain.ts](../server/src/sim/r2_orchard_local_grain.ts)
 
