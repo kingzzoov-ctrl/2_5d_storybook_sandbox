@@ -10,10 +10,11 @@
  *         { phase:'idle'|'brewing'|'done', results:[{ jobId, ok, route:'discovered', itemId, itemName, firstDiscovery, message }] }
  * ```
  *
- * 本文件**不 import 任何别的模块**:回执形状用下面的结构类型声明,
- * 于是 `ui/` 不会凭空多出一条指向 `net/` 的依赖边(依赖倒置)。
- * 也**不读时钟**:定时器由调用方经端口注入,判据用假时钟确定性驱动。
+ * 只引入共享物品常量;回执形状用下面的结构类型声明,`ui/` 不依赖 `net/`。
+ * 不读时钟:定时器由调用方经端口注入,判据用假时钟确定性驱动。
  */
+
+import { DEW_ITEM_ID } from '../../../shared/types/alchemy.ts';
 
 /** 一次合成要几件材料(含重复件):下限。 */
 export const ALCHEMY_MIN_PICK = 2;
@@ -25,6 +26,9 @@ export const ALCHEMY_POLL_INTERVAL_MS = 1500;
 export const ALCHEMY_POLL_MAX = 80;
 /** 触控目标的最小边长(px)。 */
 export const ALCHEMY_TOUCH_MIN_PX = 44;
+
+// The ordinary itemIds request does not expose the separate dew catalyst route.
+const DEW_NOT_ACCEPTED = '当前这个炉子不收露水';
 
 const isPosInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -63,6 +67,7 @@ export function pickReduce(state: AlchemyPick, action: AlchemyPickAction): Alche
     }
     case 'add': {
       if (!isPosInt(action.itemId)) return refuse(state, '这不是可用的材料');
+      if (action.itemId === DEW_ITEM_ID) return refuse(state, DEW_NOT_ACCEPTED);
       if (!isPosInt(action.owned)) return refuse(state, '背包里没有这种材料');
       if (state.itemIds.length >= ALCHEMY_MAX_PICK) return refuse(state, `一炉最多放 ${ALCHEMY_MAX_PICK} 件材料`);
       const picked = state.itemIds.filter((id) => id === action.itemId).length;
@@ -72,9 +77,10 @@ export function pickReduce(state: AlchemyPick, action: AlchemyPickAction): Alche
   }
 }
 
-/** 已选件数在 2~4 之间,「投炉」才可点。 */
+/** 已选普通材料在 2~4 件之间,「投炉」才可点。 */
 export function pickReady(pick: AlchemyPick): boolean {
-  return pick.itemIds.length >= ALCHEMY_MIN_PICK && pick.itemIds.length <= ALCHEMY_MAX_PICK;
+  return pick.itemIds.length >= ALCHEMY_MIN_PICK && pick.itemIds.length <= ALCHEMY_MAX_PICK
+    && !pick.itemIds.includes(DEW_ITEM_ID);
 }
 
 /** 面板里的一行材料。 */
@@ -88,7 +94,7 @@ export interface AlchemyRow {
 
 /**
  * 背包 → 材料行(纯):行序就是背包顺序,名字查不到 / 为空串 ⇒ 退回「物品 id」(不漏 undefined)。
- * `canAdd` 与 `pickReduce` 的 `add` 同口径(件数没满 4、已选没到持有数),否则会出现按钮亮着、点了却被拒。
+ * `canAdd` 与 `pickReduce` 的 `add` 同口径(可投普通材料、件数没满 4、已选没到持有数)。
  */
 export function materialRows(
   bag: readonly { readonly id: number; readonly count: number }[],
@@ -103,13 +109,14 @@ export function materialRows(
       name: labels[i]!,
       owned: b.count,
       picked,
-      canAdd: isPosInt(b.id) && isPosInt(b.count) && pick.itemIds.length < ALCHEMY_MAX_PICK && picked < b.count,
+      canAdd: b.id !== DEW_ITEM_ID && isPosInt(b.id) && isPosInt(b.count)
+        && pick.itemIds.length < ALCHEMY_MAX_PICK && picked < b.count,
     };
   });
 }
 
 /**
- * 背包变了(出炉扣了料 / 丢了东西)之后,把已选材料修剪到背包放得下:保留先点的、顺序不乱。
+ * 按当前背包和普通投料资格修剪已选材料:保留先点的、顺序不乱。
  * 没有任何修剪 ⇒ 原样返回(连同上一次的拒绝原因);修剪过 ⇒ 清掉已经过期的拒绝原因。
  */
 export function pickPrune(pick: AlchemyPick, bag: readonly { readonly id: number; readonly count: number }[]): AlchemyPick {
@@ -117,6 +124,7 @@ export function pickPrune(pick: AlchemyPick, bag: readonly { readonly id: number
   const used = new Map<number, number>();
   const kept: number[] = [];
   for (const id of pick.itemIds) {
+    if (id === DEW_ITEM_ID) continue;
     const n = used.get(id) ?? 0;
     if (n >= (have.get(id) ?? 0)) continue;
     used.set(id, n + 1);
@@ -785,13 +793,16 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       syncConnection();
       return ready && !recovery && owner === rowOwner;
     };
-    const row = el(S_ROW + (r.canAdd && !recovery ? '' : 'opacity:.5;'));
+    const isDew = r.itemId === DEW_ITEM_ID;
+    const row = el(S_ROW + (isDew ? 'cursor:default;' : r.canAdd && !recovery ? '' : 'opacity:.5;'));
     const text = el('flex:1;min-width:0;');
+    const countLine = r.picked > 0 ? `持有 ${r.owned} · 已选 ${r.picked}` : `持有 ${r.owned}`;
     text.append(
       el('font-size:15px;font-weight:700;', r.name),
-      el('font-size:12px;opacity:.8;', r.picked > 0 ? `持有 ${r.owned} · 已选 ${r.picked}` : `持有 ${r.owned}`),
+      el('font-size:12px;opacity:.8;', isDew ? `${countLine} · ${DEW_NOT_ACCEPTED}` : countLine),
     );
     row.append(text);
+    if (isDew) return row;
     if (r.picked > 0) {
       const minus = el(S_BTN_IN_LIST, '−');
       onClick(minus, () => {
