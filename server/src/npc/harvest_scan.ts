@@ -93,11 +93,15 @@ export interface HarvestRead {
   harvestCell(x: number, y: number): { ok: true; objId: number } | { ok: false; reason?: string };
 }
 
+type HeldLossReason = 'native-resource-gone' | 'all-approaches-blocked';
+
 export interface HarvestTarget {
   resourceId: string;
   /** 格心(`x + 0.5`):与内核的格心口径一致,内核验货要求它在图内且在查询半径内。 */
   x: number;
   y: number;
+  /** 仅在同次给同一人另订一格时，附上原有效预约的实际消失或进路全挡证据。 */
+  lostHeld?: { resourceId: string; reason: HeldLossReason };
 }
 
 export interface HarvestReservation {
@@ -110,6 +114,7 @@ export interface HarvestScanner {
   /** 挑最近的合格格并预订;已持有且仍合格的目标原样返回(不续期)。 */
   nearest(
     owner: string, x: number, y: number, maxDist: number, exclude: readonly string[], nowMs: number,
+    watchOwnedResourceId?: string,
   ): HarvestTarget | null;
   /** 出货:世界真拆掉了才给,否则 `null`。 */
   harvest(resourceId: string): ItemStack | null;
@@ -133,14 +138,20 @@ export function createHarvestScanner(read: HarvestRead, opts: { keepoutRadius?: 
   const held = new Map<string, Held>();
 
   /** 这一格合格就返回它的 obj id,否则 0。代价由低到高排:空格是绝大多数,先挡。 */
-  function candidateObj(cx: number, cy: number, town: { x: number; y: number }): number {
+  function candidateObj(
+    cx: number, cy: number, town: { x: number; y: number }, watch?: { reason?: HeldLossReason },
+  ): number {
     const n = read.mapSize();
     if (cx < 0 || cy < 0 || cx >= n || cy >= n) return 0;
     const obj = read.resourceAt(cx, cy);
-    if (!HARVESTABLE.has(obj)) return 0;
+    if (!HARVESTABLE.has(obj)) {
+      if (watch !== undefined && obj === 0) watch.reason = 'native-resource-gone';
+      return 0;
+    }
     if (Math.hypot(cx + 0.5 - town.x, cy + 0.5 - town.y) < keepout) return 0;
     const reachable = !read.blocked(cx + 1, cy) || !read.blocked(cx - 1, cy)
       || !read.blocked(cx, cy + 1) || !read.blocked(cx, cy - 1);
+    if (watch !== undefined && !reachable) watch.reason = 'all-approaches-blocked';
     return reachable ? obj : 0;
   }
 
@@ -160,18 +171,23 @@ export function createHarvestScanner(read: HarvestRead, opts: { keepoutRadius?: 
   }
 
   return {
-    nearest(owner, x, y, maxDist, exclude, nowMs) {
+    nearest(owner, x, y, maxDist, exclude, nowMs, watchOwnedResourceId) {
       for (const [who, h] of held) if (h.untilMs <= nowMs) held.delete(who);
       const town = read.townCenter();
       const skip = new Set(exclude);
 
       const mine = held.get(owner);
+      let lostHeld: HarvestTarget['lostHeld'];
       if (mine !== undefined) {
         const id = idOf(mine.cx, mine.cy);
-        const still = !skip.has(id)
-          && Math.hypot(mine.cx + 0.5 - x, mine.cy + 0.5 - y) <= maxDist
-          && candidateObj(mine.cx, mine.cy, town) !== 0;
-        if (still) return { resourceId: id, x: mine.cx + 0.5, y: mine.cy + 0.5 };
+        if (!skip.has(id) && Math.hypot(mine.cx + 0.5 - x, mine.cy + 0.5 - y) <= maxDist) {
+          /* 到期、放弃和超半径均不是失物证据；只传这次本来就会做的判格结果。 */
+          const watch: { reason?: HeldLossReason } | undefined = watchOwnedResourceId === id ? {} : undefined;
+          if (candidateObj(mine.cx, mine.cy, town, watch) !== 0) {
+            return { resourceId: id, x: mine.cx + 0.5, y: mine.cy + 0.5 };
+          }
+          if (watch?.reason !== undefined) lostHeld = { resourceId: id, reason: watch.reason };
+        }
         held.delete(owner);
       }
 
@@ -190,7 +206,8 @@ export function createHarvestScanner(read: HarvestRead, opts: { keepoutRadius?: 
       if (best === null) return null;
       const { cx, cy } = best as { cx: number; cy: number };
       held.set(owner, { cx, cy, untilMs: nowMs + HARVEST_RESERVE_MS });
-      return { resourceId: idOf(cx, cy), x: cx + 0.5, y: cy + 0.5 };
+      const next = { resourceId: idOf(cx, cy), x: cx + 0.5, y: cy + 0.5 };
+      return lostHeld !== undefined && lostHeld.resourceId !== next.resourceId ? { ...next, lostHeld } : next;
     },
 
     harvest(resourceId) {
