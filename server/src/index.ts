@@ -430,7 +430,11 @@ function makeArchiveSink(db: DbLike): WorldArchiveSink {
  *           归档写进 A、房间读 B,于是"重置归档成功但列表里没有" —— 静默错。
  *           缺省 `null` ⇒ 世界没有归档口(重置**如实**回 `archiveError`)。
  */
-export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): WorldSaveHost {
+export function createHost(
+  deps: AssembleDeps = {},
+  db: DbLike | null = null,
+  ordinaryAssetTransactionActive?: (candidate: DbLike) => boolean | undefined,
+): WorldSaveHost {
   /* ★ 房间号的**唯一**默认值:`createHost` 与 `assemble` 的 `rtOpts` 必须同源,
      否则世界与运行时问的是两个房间(A2)。 */
   const roomId = deps.roomId ?? 'room_main';
@@ -461,6 +465,7 @@ export function createHost(deps: AssembleDeps = {}, db: DbLike | null = null): W
     env: deps.alchemyEnv ?? process.env,
   });
   const sim = new WorldSim({
+    ordinaryAssetTransactionActive,
     /* 键**总是出现**(与房间侧 rtOpts 同一纪律:不靠条件展开省键)。 */
     sizeCells: ow === null ? deps.sizeCells : WORLD_SIZE,
     ...(ow === null ? {} : {
@@ -660,7 +665,11 @@ export function assemble(deps: AssembleDeps = {}): Assembled {
        那正是 `tests/**` 里那些夹具的既有语义,不该被这里静默改掉)。
      ⚠️ 只补**房主**:其他用户由 `room.join()` 按需建(`room.ts` 的既有行为)。 */
   if (db !== null && deps.db === undefined) ensureOwnerUser(db, deps.ownerId ?? 'u_owner', deps.clock?.nowMs() ?? Date.now());
-  const host = createHost(deps, db);
+  const ownConnection = deps.db === undefined && db instanceof SqliteDb ? db.connection() : null;
+  const nativeStatus = ownConnection?.nativeTransactionStatusSupported;
+  /* 仅明确缺少原生状态的旧运行时沿旧轨。已绑定后，未知或忙不能降级成旧保存。 */
+  const host = createHost(deps, db, ownConnection === null || nativeStatus === false ? undefined :
+    (candidate) => candidate === db && nativeStatus === true ? ownConnection.isTransactionActive?.() : undefined);
   const roomId = deps.roomId ?? 'room_main';
 
 
