@@ -369,7 +369,8 @@ export function createNpcLive(
     foodValue: (itemId) => (world.foodValue === undefined ? 0 : world.foodValue(itemId)),
   });
   /* 类型标注不能省:两个实例的「谁在问」反查都引用自己(惰性,只在 tick 里被调用),没有标注 TS 推不出类型。 */
-  const sim: NpcSim = createNpcSim(store, portOf(askerIn(() => sim.agentViews())));
+  const craftHomeOpts = isBoundOrdinaryFileNpcRoom(base, roomId) ? { ordinaryCraftHomeRoom: roomId } : undefined;
+  const sim: NpcSim = createNpcSim(store, portOf(askerIn(() => sim.agentViews())), craftHomeOpts);
   sim.load(roomId, 0);
   /* 孩子内核:名册视图 `kidStore` 一开始是空的,所以这里不 `load`;孩子入册(`admit`)才载入,没有孩子就一拍都不跑。 */
   const kidSim: NpcSim = createNpcSim(kidStore, portOf(askerIn(() => kidSim.agentViews())), { leashAll: true });
