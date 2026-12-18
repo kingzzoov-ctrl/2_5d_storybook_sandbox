@@ -1861,6 +1861,7 @@ function main(): void {
     const frozen = params.frozen === true;
     const cmd = frozen ? { ...rawCmd, moveX: 0, moveY: 0, jump: false } : rawCmd;
     let p = predictor.step(cmd);
+    let snappedThisStep = false;
     localTick += 1;
     /* 权威姿态喂回预测器。第一次先**播种** —— 预测器必须从权威值起步,
        否则它从 (0,0) 出发一路追,表现是「角色从世界原点滑过来」。 */
@@ -1899,9 +1900,9 @@ function main(): void {
         /* ★ D-14(2026-11-17):ack 是**这一帧包头**带回来的数(`store` 解码时落账),
            不是本地推出来的 —— 否则"剪枝真的发生"会变成一条本地可以伪造的断言。
            `?server=off` 时 store 恒为空 ⇒ `lastAckedSeq === -1` ⇒ 一条都不剪。 */
-        predictor.onAuthoritative({
+        snappedThisStep = predictor.onAuthoritative({
           x: pose.cx, y: pose.cy, z: authoritativeZ, ackedSeq: handle.store.lastAckedSeq,
-        });
+        }).action === 'SNAP';
       }
     }
     predictor.absorbVisual(DT);
@@ -1914,12 +1915,14 @@ function main(): void {
        服务端新刚体在出生点 ⇒ 单包位移几百格 ⇒ `AC:TELEPORT`(socket open 之后到首个权威帧合入之前,
        每拍一个,个数随往返线性增长)。命令照常进预测器、`seq` 不断,只是这几拍不发;
        播种那一拍由上面的 `p = predictor.pos` 保证发出的是播种后的位置。 */
+    /* 硬对齐已更换逻辑位置；本拍 MOVE 不再带 `step` 留下的旧坐标副本。 */
+    const movePos = snappedThisStep && !frozen ? predictor.pos : p;
     if (session !== null && !frozen && seeded) {
       /* ★ WS-FND-113:`jump` 在这里**有出口**(此前 `InputSource` 的锁存永远发不出去);
          末端也已接通:`parseMoveIntent`(只收字面 `true`)→ `applyJumpIntent`
          → `tryPlayerJump`,被拒写进 `lastJumpReport`(判据 `tests/WS-FND-122-protocol-exits.test.ts`)。
          本行只负责**发出去**;能不能起跳是服务端的裁决,客户端不预判。 */
-      session.sendMove({ tick: localTick, x: p.x, y: p.y, z: p.z, seq: cmd.seq, jump: cmd.jump });
+      session.sendMove({ tick: localTick, x: movePos.x, y: movePos.y, z: movePos.z, seq: cmd.seq, jump: cmd.jump });
     }
     /* HUD 仍读附近目标的权威血量，但不把血量变化推断为本人命中。 */
     const near = nearestWildlife(p);
