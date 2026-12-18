@@ -136,6 +136,19 @@ export interface NpcRecipe {
   classId?: NpcClassId;
 }
 
+interface NpcGatherProbe {
+  npcId: string;
+  previousResourceId?: string;
+}
+
+interface NpcGatherTarget {
+  resourceId: string;
+  x: number;
+  y: number;
+  reservedFor?: string;
+  replacedResourceId?: string;
+}
+
 /**
  * 世界端口:快脑对世界的全部认知。每个方法标明「谁保证守恒」。
  * 内核对返回值一律只读、不缓存引用;坐标是格坐标(可为小数),`blocked` 收整数格坐标。
@@ -153,13 +166,15 @@ export interface NpcWorldPort {
   /**
    * `exclude`:跳过这些 id(内核把够不着 / 刚枯竭的目标放进来,免得反复挑中它而挡住次近的)。
    * 返回的点必须在图内、且离 (x, y) 不超过 `maxDist`:内核对不合格的返回值一律拒收并计入 `badPortOutputs`。
+   * 只有原生预约端口才提供本人证据；不明的旧预约不能被标为已替换。
    */
   nearestResource(
     x: number,
     y: number,
     maxDist: number,
     exclude?: readonly string[],
-  ): { resourceId: string; x: number; y: number } | null;
+    probe?: NpcGatherProbe,
+  ): NpcGatherTarget | null;
   /**
    * 采集:NPC 库存里「采集物」的**唯一**来源。调用即消耗世界资源点,
    * 守恒由**世界**保证(同一资源点不会被采两次);已枯竭 / 不存在 ⇒ 返回 null。
@@ -449,6 +464,8 @@ interface Target {
   y: number;
   /** 资源点 id / 魔物 key / 玩家 id;巡逻、回镇等无引用目标为 null。 */
   refId: string | null;
+  /** 仅采集目标，用于核对起初是否真由本人预订。 */
+  gatherReservedFor?: string;
 }
 
 interface AvoidEntry {
@@ -624,14 +641,25 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     maxDist: number,
     exclude: readonly string[],
     nowMs: number,
-  ): { resourceId: string; x: number; y: number } | null {
-    const raw: unknown = port.nearestResource(a.x, a.y, maxDist, exclude);
+    probe?: NpcGatherProbe,
+  ): NpcGatherTarget | null {
+    const raw: unknown = probe === undefined
+      ? port.nearestResource(a.x, a.y, maxDist, exclude)
+      : port.nearestResource(a.x, a.y, maxDist, exclude, probe);
     if (raw === null) return null;
     if (
       isRecord(raw) && typeof raw.resourceId === 'string' && typeof raw.x === 'number' && typeof raw.y === 'number' &&
       sanePoint(raw.x, raw.y) && Math.hypot(raw.x - a.x, raw.y - a.y) <= maxDist + 1e-6
     ) {
-      return { resourceId: raw.resourceId, x: raw.x, y: raw.y };
+      const target = { resourceId: raw.resourceId, x: raw.x, y: raw.y };
+      if (probe === undefined || raw.reservedFor !== a.npcId) return target;
+      const previous = probe.previousResourceId;
+      return {
+        ...target,
+        reservedFor: a.npcId,
+        ...(previous !== undefined && previous !== target.resourceId &&
+          raw.replacedResourceId === previous ? { replacedResourceId: previous } : {}),
+      };
     }
     return rejectBadTarget(a, isRecord(raw) ? raw.resourceId : undefined, nowMs);
   }
@@ -1012,9 +1040,22 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
     }
 
     let gatherTarget: Target | null = null;
+    let replacedResourceId: string | undefined;
     if (reach >= NPC_MIN_REACH) {
-      const res = findResource(a, Math.min(leashed ? NPC_CHILD_HOME_RADIUS : NPC_GATHER_RANGE, reach), exclude, nowMs);
-      if (res !== null) gatherTarget = { x: res.x, y: res.y, refId: res.resourceId };
+      const target = a.target;
+      const previousResourceId = a.behavior === 'GATHER' && target !== null && target.gatherReservedFor === a.npcId
+        ? target.refId ?? undefined : undefined;
+      const probe: NpcGatherProbe | undefined = a.stage === 'ADULT'
+        ? { npcId: a.npcId, ...(previousResourceId === undefined ? {} : { previousResourceId }) }
+        : undefined;
+      const res = findResource(a, Math.min(leashed ? NPC_CHILD_HOME_RADIUS : NPC_GATHER_RANGE, reach), exclude, nowMs, probe);
+      if (res !== null) {
+        gatherTarget = {
+          x: res.x, y: res.y, refId: res.resourceId,
+          ...(res.reservedFor === undefined ? {} : { gatherReservedFor: res.reservedFor }),
+        };
+        replacedResourceId = res.replacedResourceId;
+      }
     }
 
     const recipe = child ? null : pickRecipe(a.npcId);
@@ -1058,7 +1099,15 @@ export function createNpcSim(store: LivingWorldStore, port: NpcWorldPort, opts: 
       a.done = false;
     }
 
-    if (a.target !== null) return;
+    if (a.target !== null) {
+      if (best === 'GATHER' && a.stage === 'ADULT' && a.target.refId !== null &&
+          a.target.gatherReservedFor === a.npcId && replacedResourceId === a.target.refId &&
+          gatherTarget !== null && gatherTarget.gatherReservedFor === a.npcId && gatherTarget.refId !== a.target.refId) {
+        /* 只换失效目标的路，不切行为或重计原时限。 */
+        setTarget(a, gatherTarget);
+      }
+      return;
+    }
     switch (best) {
       case 'GATHER':
         if (gatherTarget !== null) setTarget(a, gatherTarget);
