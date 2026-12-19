@@ -148,7 +148,9 @@
 
 ## R2-QUE-06
 
-> **普通发条遗迹的接信顺序已合**｜[#315](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/315) 发条遗迹交完黄铜后先回嘀嗒领《灰不信》的口信，再到发条考古营附近找灰。不改任务、人物位置或奖励。其余四条主线和三跳邮路只准备原台词候选，待独立核本人真接单、原队列与路线，不改 B/C 门槛。
+> **七处普通口信衔接文案已合**｜[#318](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/318) 七处普通交接提示已合：四条主线和三跳邮路改为明确先领到再出发，老浆改写实际金穗农庄。门槛、团队、路线及奖励不变。
+
+> **普通发条遗迹的接信顺序已合**｜[#315](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/315) 发条遗迹交完黄铜后先回嘀嗒领《灰不信》的口信，再到发条考古营附近找灰。不改任务、人物位置或奖励。
 
 > **普通溶洞口信顺序已修**｜[#304](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/304) 萤光溶洞完成出示差事后，提示本人再同蘑宝接《嗡，归位》，再往南到原矿工营地找岩心；任务条件和奖励不变。
 
