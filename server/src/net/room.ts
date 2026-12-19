@@ -135,6 +135,7 @@ import { PartyPhase, endParty, partyStateOf } from './actions/start_party.ts';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { lookupActionHandler } from './actions/action_table.ts';
+import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
 import { SqliteDb } from '../db/driver.sqlite.ts';
 import { bindNativeLongPlayerSnapshotOmission } from '../sim/world_sim.ts';
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
@@ -3021,6 +3022,8 @@ export class RoomRuntime {
    */
   private readonly startingInventoryGranted = new Set<string>();
   private readonly ordinaryStarterReads = new WeakMap<MemberSession, OrdinaryStarterRead>();
+  /** 本次冷入席原背包读失败；差事读回、宽限重连和本地物料变化不解除。 */
+  private readonly npcRewardUnreadSeats = new WeakMap<MemberSession, Readonly<{ generation: number; db: DbLike }>>();
 
   /**
    * ★ WS-FND-156:本房间写过的台账行(观测用)。
@@ -3361,7 +3364,12 @@ export class RoomRuntime {
          位置是契约:必须在 `startingInventory` **之前**,否则「手里已有东西」
          这条闸(闸 2)看到的还是空账 ⇒ 老玩家会被再发一次起始包;
          也必须在 `restoreFromProfile` **之后**(容量按恢复后的档案算,与起始包同一理由)。 */
+      const coldBagDb = this.db;
       const ledgerRead = this.restorePlayerLedgerWithSource(input.userId);
+      if (ordinaryStarter && ledgerRead.kind === 'read-error' && coldBagDb !== null
+          && this.db === coldBagDb && starter.isCurrent()) {
+        this.npcRewardUnreadSeats.set(session, { generation: memberGen, db: coldBagDb });
+      }
       this.restorePlayerQuests(input.userId);
       /* ★ WS-FND-165(B1):**成长档案**读回(经验 / 天赋 / 等级)。
          位置:紧挨着背包账读回 —— 两者都是「库里的玩家存档 → 权威层」,
@@ -4728,10 +4736,18 @@ export class RoomRuntime {
     const storefront = action === RoomAction.BUY_ITEM ? rt.storefrontAdmissions.get(payload) : undefined;
     const pickupPrefix = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined
       ? rt.pickupGroundPrefixFor(actorId) : undefined;
+    const rewardSeat = action === RoomAction.NPC_TALK ? rt.members.get(actorId) : undefined;
+    const rewardUnread = rewardSeat === undefined ? undefined : rt.npcRewardUnreadSeats.get(rewardSeat);
     const ctx: ActionContext & ItemReadPort & CarryCapacityPort &
-      Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort> = {
+      Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort & NpcRewardHoldPort> = {
       ...(storefront !== undefined && storefront.actorId === actorId ? { admittedStorefront: storefront.current } : {}),
       ...(pickupPrefix === undefined ? {} : { readPickupGroundPrefix: pickupPrefix }),
+      ...(rewardSeat === undefined || rewardUnread === undefined ? {} : {
+        npcRewardHold: (): ReturnType<NpcRewardHoldPort['npcRewardHold']> =>
+          rt.status !== RoomStatus.CLOSED && rt.members.get(actorId) === rewardSeat && rewardSeat.connected
+            && rt.memberGens.get(actorId) === rewardUnread.generation && rt.db === rewardUnread.db
+            ? 'cold-bag-read-error' : 'scope-changed',
+      }),
       actorId,
       action,
       payload,
