@@ -71,7 +71,7 @@ class RoomDb extends SqliteDb {
 }
 
 export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomain,
-    rooms:Record<Area,string>,maps:Record<Area,string>,available:()=>boolean) {
+    rooms:Record<Area,string>,maps:Record<Area,string>,available:()=>boolean,canWrite:()=>boolean) {
   // users.id is file-wide. Scoping the PK by room, epoch or revision would
   // allow two owners to mutate the same users row. No expiry or login takeover.
   db.exec(`CREATE TABLE IF NOT EXISTS ${table} (
@@ -83,7 +83,7 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
   const mounted=new Map<string,{region:Area;visit:number}>();
   const args=(actor:string,region:Area,visit:number)=>[...base,actor,owner,rooms[region],region,maps[region],visit];
   function requireTransaction() {
-    if(!available()||db.isTransactionActive?.()!==true)throw Error('Lost Lowlands write boundary');
+    if(!available()||!canWrite()||db.isTransactionActive?.()!==true)throw Error('Lost Lowlands write boundary');
   }
   // A precreated account may own a real bag. Without a source room,
   // never overwrite other profile fields with a default WorldSim body.

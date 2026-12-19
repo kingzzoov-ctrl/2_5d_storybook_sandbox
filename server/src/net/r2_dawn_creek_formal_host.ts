@@ -50,6 +50,8 @@ export interface FormalDawnWorkReceipt extends FormalDawnCreekDomain {
 type ActiveBody=Readonly<{region:Area;mapVersion:string;visit:number;position:Position}>;
 type ChapterUpstream<S> = Omit<FormalCreekHost<S>,'actorOf'|'bodyOf'|'ownDawnBookmark'|'ownCrossing'>;
 export interface TrustedDawnCreekRuntime<S,J> {
+  /** An outstanding action may pause both rooms without closing their content. */
+  readonly actionPaused?:()=>boolean;
   /** The explicit two-room host adds its character writes to these existing
    * transactions. Hooks must throw on any missing receipt to abort the visit. */
   readonly characterWrites?: {
@@ -114,7 +116,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
   }
   function joint() {
     // An unresolved commit blocks this installation, without retiring its content.
-    if(pendingCrossing!==null)return false;
+    if(pendingCrossing!==null||host.actionPaused?.()===true)return false;
     try {
       if(connectedSave()&&left.current().status==='current-content'&&right.current().status==='current-content')return true;
     } catch { /* Losing the opened store revokes this adapter, not just this request. */ }
