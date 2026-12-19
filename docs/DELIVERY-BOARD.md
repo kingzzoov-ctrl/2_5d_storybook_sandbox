@@ -58,6 +58,7 @@
 - [#294](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/294) 普通桌面 5 与触屏采集等本次本人位置和目标地形；等待不是断线，不排队。保留合法稀疏脚位、首镐、拆除与拾取。 源码静审，未跑浏览器。 
 - [#296](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/296) 已合：晚到独行者确实退 A、装 B、消耗本人的双板与原批，且对上 D1/D2/D3 任一真实首水后补记一次工作；不代签读尺、不开放正式房。 源码独审，未运行测试或开放玩家房。
 - [#298](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/298) 普通桌面键 3 只在产物真进本人背包时显示实际物名、件数；不替代投料、领取、持久或触屏修复。[#299](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/299) 普通文件档低血成年居民真跑入安全圈后，不再主动追圈外玩家；圈内社交、手动搭话和夜岗不变，不设置移动禁区。 仅源码静审，无体验测试、验收或部署。
+- [#313](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/313) 普通浏览器触屏只向原画且仍为本次当前目标的 NPC 提交。旧卡留给下一帧刷新，不改发给别的居民，也不转成拾取、献祭或整蛊。键盘 T、快栏、炼金及服务端距离规则原样。 源码静审，不是正式设备验收。
 - [#302](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/302) 普通文件档低血成年居民的原狩猎查询若确实因玩家避让漏掉同拍活强怪，只补退避判断。坏坐标或其他缺证保留原行为，不重扫玩家/生物、不改预约。 仅静态复核，尚未做体验测试。
 - [#304](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/304) 萤光溶洞完成出示差事后，提示本人再同蘑宝接《嗡，归位》，再往南到原矿工营地找岩心；任务条件和奖励不变。[#305](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/305) 普通浏览器断线后只撤原连接发布的旧掉落展示，不误清新表或把本地清理记作空帧；原拾取及重拨排程不变。 两项只静态复核，不是正式 R2 试玩或验收。
 - [#307](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/307) 普通启动命令在原关闭和统计后，已知本次终存失败或未确认才退 1；正常成功和无库仍原样。退出码不证明各子系统全保存。[#308](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/308) 已合手机炼金原入口修复：只在真实本次入场、本人完整帧和本线背包就绪后允许旧操作。投炉、手取、自动取回与手机键 3 共用一次实发；真回执按已发动作认，未确认不重发或推断退款。真实重连后核本人背包再手动取回，普通桌面和其它入口不改，未做真机。 两项均只静态复核，R2 正式入口不变。
