@@ -753,7 +753,7 @@ export function levelGapMul(playerLevel: number, mobLevel: number): number {
  *   3. 参与人数(24 格内且非打盹)≥ 3 → 每人 ×1.25 欢聚加成;
  *   4. 打盹/挂机 → ×0.3 梦境见习经验(仍享受欢聚加成之前的份额);
  *   5. 同一怪实例只结算一次(KillLedger);
- *   6. 总额硬上限 = baseExp × 4.0,超出按等比缩减。
+ *   6. 总额硬上限取 baseExp × PER_MOB_EXP_CAP_MULT,理论总额超出时按等比缩减。
  */
 export function settleMobExp(
   ledger: KillLedger,
@@ -821,7 +821,22 @@ export function settleMobExp(
     allocated = entries.reduce((a, b) => a + b.share, 0);
     void allocated;
   }
-  const total = entries.reduce((a, b) => a + b.share, 0);
+  let total = entries.reduce((a, b) => a + b.share, 0);
+  const hardLimit = Math.floor(cap);
+  if (!capped && total > hardLimit) {
+    // Individually rounding up can cross the cap even when the raw total did
+    // not. Remove only the excess from rounded-up shares, keeping earlier
+    // entries first on equal rounding gains, like the original cap path.
+    const roundedUp = provisional
+      .map((entry, index) => ({ index, extra: entries[index]!.share - entry.share }))
+      .filter(({ extra }) => extra > 0)
+      .sort((a, b) => b.extra - a.extra || b.index - a.index);
+    for (const { index } of roundedUp) {
+      if (total <= hardLimit) break;
+      entries[index]!.share -= 1;
+      total -= 1;
+    }
+  }
 
   return {
     mobInstanceId: ctx.mobInstanceId,

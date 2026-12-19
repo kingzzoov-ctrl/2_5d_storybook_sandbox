@@ -1,7 +1,7 @@
 /** Dawn opening for an approved ordinary R2 room. No v1 bootstrap, listener,
  * login, preview seats, or non-atomic substitute for the formal workshop shift. */
 import type { Clock } from './anticheat.ts';
-import { RoomRuntime } from './room.ts';
+import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
 import { SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
@@ -144,14 +144,14 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     // Server-owned composition ports. Do not expose WorldSim, RoomRuntime,
     // admission, account tables or old room tokens to a browser.
     world,runtime,normalEntry:false as const,
-    admit(join:J) {
+    admit(join:J,landing?:TrustedVisitLanding) {
       if(!outerBoundary())return no('opening-needs-outer-transaction');
       if(!allowed())return no('closed-world');
       const a=authority.admissionOf(join);
       if(!a||!valid(a.actorId)||!same(a,domain)||a.region!==REGION||a.mapVersion!==MAP)
         return no('no-approved-dawn-admission');
       // Already verified at the normal host. The legacy room token is not used or returned.
-      const j=runtime.join({userId:a.actorId});
+      const j=runtime.join({userId:a.actorId},landing);
       return j.ok?{status:'dawn-member' as const}:no(j.reason??'room-join-denied');
     },
     readOwn(s:S) {

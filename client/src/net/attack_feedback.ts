@@ -30,6 +30,8 @@ export interface AttackReportWire {
   ownHpLoss?: number;
   /** 本人普攻回执证实，该普通怪实例在这次结算时未找到。 */
   ownTargetMissing?: true;
+  /** 本人这次普攻对普通怪计算出正伤害，原生结算却确认实际没有扣血。 */
+  ownZeroHpLoss?: true;
 }
 
 /** 一帧攻击回执;`report` 为 `null` = 没走到世界(冷却 / 没目标),合法。 */
@@ -76,17 +78,22 @@ export function parseAttackResultFrame(raw: unknown, currentPlayerId?: string): 
   const ownHpLoss = ownOrdinary && hit && !outOfReach
     && typeof hpLoss === 'number' && Number.isFinite(hpLoss) && hpLoss > 0
     ? hpLoss : undefined;
-  // 此组合对应原生 NO_TARGET_MOB；被挡住或免疫时仍有 hit，不能拿零扣血凑证。
-  const ownTargetMissing = ownOrdinary && !hit && !outOfReach
-    && hpLoss === 0 && rep.finalDamage === 0
+  const ownOrdinaryInstance = ownOrdinary
     && typeof rep.tick === 'number' && Number.isSafeInteger(rep.tick) && rep.tick >= 0
     && isOrdinaryMobInstance(mobId);
+  // 此组合对应原生 NO_TARGET_MOB；被挡住或免疫时仍有 hit，不能拿零扣血凑证。
+  const ownTargetMissing = ownOrdinaryInstance && !hit && !outOfReach
+    && hpLoss === 0 && rep.finalDamage === 0;
+  const finalDamage = rep.finalDamage;
+  const ownZeroHpLoss = ownOrdinaryInstance && hit && !outOfReach && hpLoss === 0
+    && typeof finalDamage === 'number' && Number.isFinite(finalDamage) && finalDamage > 0;
   return {
     mobId,
     report: {
       hit, outOfReach, rejected,
       ...(ownHpLoss === undefined ? {} : { ownHpLoss }),
       ...(ownTargetMissing ? { ownTargetMissing: true as const } : {}),
+      ...(ownZeroHpLoss ? { ownZeroHpLoss: true as const } : {}),
     },
   };
 }
@@ -128,7 +135,9 @@ export function describeAttackFeedback(r: AttackResultWire): string {
   if (miss !== '') return miss;
   if (r.report?.ownTargetMissing === true) return `这次没找到「${targetName(r.mobId)}」`;
   const hpLoss = r.report?.ownHpLoss;
-  if (hpLoss === undefined) return '';
+  if (hpLoss === undefined) {
+    return r.report?.ownZeroHpLoss === true ? `这一击没扣「${targetName(r.mobId)}」的血` : '';
+  }
   const amount = hpLoss < 0.1 ? '不足 0.1' : hpLoss.toFixed(1);
   return `命中「${targetName(r.mobId)}」 · 扣 ${amount} HP`;
 }

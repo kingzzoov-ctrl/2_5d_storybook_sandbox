@@ -189,7 +189,7 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     return { ok: false, kind: 'INVALID', reason: '背包暂时无法核对，请稍后重试；材料未扣' };
   }
   if (space === 'overflow') {
-    return { ok: false, kind: 'INVALID', reason: '产物收不下(背包空间不足)⇒ 材料未扣，无需退回' };
+    return { ok: false, kind: 'INVALID', reason: '背包空间不足，先腾出空间再合成。材料未扣，无需退回。' };
   }
 
   /* 6 **先扣材料**:整批 ops 一次提交 ⇒ 反作弊要么全过要么全拒,不存在「扣了一半」。
@@ -223,8 +223,8 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     });
     return {
       ok: false, kind: 'INVALID',
-      reason: `产物收不下(${gain.rejectCode ?? '被拒'})⇒ 材料已退回`
-        + (refund.allowed ? '' : `(退回也被拒:${refund.rejectCode ?? '被拒'})`),
+      reason: `产物收不下(${gain.rejectCode ?? '被拒'})⇒ `
+        + (refund.allowed ? '材料已退回' : `材料退回也被拒(${refund.rejectCode ?? '被拒'})`),
     };
   }
 

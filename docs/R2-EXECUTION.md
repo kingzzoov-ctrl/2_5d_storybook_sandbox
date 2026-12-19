@@ -46,7 +46,7 @@ awk -v id="$task" 'FNR==1{show=0} /^## /{show=($2==id)} show' docs/R2-STEPS-*.md
 
 ## 逐项索引
 
-增删任务或变更勾选后，在仓库根目录运行 `node scripts/check-r2-task-links.mjs`。[静态检查脚本](../scripts/check-r2-task-links.mjs)对照认领行、锚点、逐项索引、执行卡或复核卡及回链，检查步骤和交件栏。报错时按任务号修正遗漏，再复核实际源码路径、负责人和证据。脚本不读取游戏状态，也不代签。
+增删任务或变更勾选后，在仓库根目录运行 `node scripts/check-r2-task-links.mjs`。[静态检查脚本](../scripts/check-r2-task-links.mjs)对照认领行、锚点、逐项索引、执行卡或复核卡及回链，检查步骤和交件栏，也核对这些页面的本地链接、任务锚点及源码行号范围。报错时按文件行号或任务号修正。行号未越界也可能因源码更新而偏移，须按函数名核对实际调用、负责人和证据。脚本不读取游戏状态，也不代签。
 
 [总装与发布](R2-STEPS-HOST.md) · [地形交通](R2-STEPS-WORLD.md) · [固定剧情](R2-STEPS-STORY.md) · [经济工坊](R2-STEPS-ECONOMY.md) · [战斗与触控](R2-STEPS-COMBAT.md) · [居民和人物方向](R2-STEPS-LIFE.md) · [美术制作与接入](R2-STEPS-ART.md)
 
