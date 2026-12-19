@@ -2400,10 +2400,16 @@ export function savePlayerLedgers(
       const assetSource = roomAssetMetadataSources.get(ledger);
       if (assetSource !== undefined && assetSource.db === db && assetSource.userId === userId
         && stored.id === userId && ledger.counts.size === 0 && ledger.total === 0) {
-        const saved = parsePlayerLedger(stored.inventory_json);
-        if (saved !== undefined && saved.counts.size > 0 && saved.total > 0
-          && isCanonicalStoredPlayerLedger(stored.inventory_json, saved)) {
-          patch = { ...ledger, counts: saved.counts, total: saved.total };
+        const raw = stored.inventory_json;
+        const saved = parsePlayerLedger(raw);
+        if (saved !== undefined && saved.counts.size > 0 && saved.total > 0) {
+          if (isCanonicalStoredPlayerLedger(raw, saved)) {
+            patch = { ...ledger, counts: saved.counts, total: saved.total };
+          } else if (hasExactLegacyPositiveItems(raw, saved)) {
+            // 只有任务元数据，不用合成空账覆盖已核的旧物品；本次元数据也不写。
+            skipped += 1;
+            continue;
+          }
         }
       }
       /* ★ WS-FND-304:带「差事账未读回」标记的玩家,用这次本来就要做的 `getUser` 读到的行并入库里现有的 `$q`
@@ -2461,6 +2467,40 @@ function isCanonicalStoredPlayerLedger(raw: string, ledger: PlayerLedgerRead): b
   }
   /* 只作比对：正规写器原样往返才给严格标签。容错解析的结果仍原样交给普通读回。 */
   try { return serializePlayerLedger(ledger).json === raw; } catch { return false; }
+}
+
+/** 只辨认可无损读出的旧十进制物品，不以容错解析结果代替原始键值。 */
+function hasExactLegacyPositiveItems(raw: string, ledger: PlayerLedgerRead): boolean {
+  if (ledger.drift || !Number.isSafeInteger(ledger.total) || ledger.total <= 0) return false;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+    // 只作字节比对：重复键或被解析器改写的原字节不能通过，不从这里写回 JSON。
+    if (JSON.stringify(parsed) !== raw) return false;
+  } catch { return false; }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+  const fields = parsed as Record<string, unknown>;
+  const positiveDecimal = (value: unknown): number | null => {
+    if (typeof value === 'number') return Number.isSafeInteger(value) && value > 0 ? value : null;
+    if (typeof value !== 'string' || !/^[1-9][0-9]*$/.test(value)) return null;
+    const n = Number(value);
+    return Number.isSafeInteger(n) && String(n) === value ? n : null;
+  };
+  if (positiveDecimal(fields[PLAYER_LEDGER_VERSION_KEY]) !== PLAYER_LEDGER_VERSION
+      || positiveDecimal(fields[PLAYER_LEDGER_TOTAL_KEY]) !== ledger.total) return false;
+  let sum = 0;
+  let items = 0;
+  for (const [key, value] of Object.entries(fields)) {
+    if (key === PLAYER_LEDGER_VERSION_KEY || key === PLAYER_LEDGER_TOTAL_KEY || key === PLAYER_LEDGER_QUESTS_KEY
+        || key === PLAYER_LEDGER_MAINLINE_KEY || key === PLAYER_LEDGER_WITNESS_KEY) continue;
+    const itemId = positiveDecimal(key);
+    const count = positiveDecimal(value);
+    if (itemId === null || count === null || ledger.counts.get(itemId) !== count
+        || count > Number.MAX_SAFE_INTEGER - sum) return false;
+    sum += count;
+    items += 1;
+  }
+  return items > 0 && items === ledger.counts.size && sum === ledger.total;
 }
 
 /** 用普通读回的同一行辨认来源；不再查库，不把原始 JSON 放进结果或日志。 */
