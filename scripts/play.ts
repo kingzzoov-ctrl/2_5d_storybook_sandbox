@@ -409,6 +409,7 @@ async function main(): Promise<void> {
         + ` · 最近 ${rt.lastSaveAt === null ? '从未' : new Date(rt.lastSaveAt).toLocaleTimeString()}`
         + (rt.lastSaveError === null ? '' : ` · 最近错因:${rt.lastSaveError}`)
         + (r.dbClosed ? ' · 库已关闭' : ''));
+      if (r.closeError !== null) process.exit(1);
       process.exit(0);
     }).catch((e: unknown) => {
       /* `shutdownServer` 自己承诺从不 reject,但 `.then` 体里的日志 / 统计读取也可能抛;
