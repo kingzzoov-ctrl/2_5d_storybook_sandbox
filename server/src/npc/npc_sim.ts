@@ -524,6 +524,8 @@ interface Agent {
   levelUpDirty: boolean;
   /** 被玩家搭话后的通常驻足截止时刻(毫秒,内核钟);0 = 没被搭话。 */
   holdUntilMs: number;
+  /** 真实驻足打断的原社交目标；只让恢复后的第一拍核续步，不落档。 */
+  talkSocialTarget: Target | null;
   gone: boolean;
 }
 
@@ -754,7 +756,8 @@ export function createNpcSim(
       stuckTicks: 0, stallTicks: 0, bestDist: Infinity, avoid: keep ? prev.avoid : [],
       homeCoolUntilMs: keep ? prev.homeCoolUntilMs : 0,
       mode: 'NEAR', lastSummaryMs: nowMs, summaryRetreated: false, workAccumMs: 0,
-      lastPersistMs: nowMs, persistedX: x, persistedY: y, levelUpDirty: false, holdUntilMs: keep ? prev.holdUntilMs : 0, gone: false,
+      lastPersistMs: nowMs, persistedX: x, persistedY: y, levelUpDirty: false, holdUntilMs: keep ? prev.holdUntilMs : 0,
+      talkSocialTarget: null, gone: false,
     };
   }
 
@@ -1411,25 +1414,30 @@ export function createNpcSim(
    * 抵达时必须重置 `bestDist` / `stallTicks`:目标不清,玩家走开后追上去的第一拍不能拿「抵达时的距离」当基准,
    * 否则追得上的玩家会被误判成够不着。
    */
-  function actSocial(a: Agent, nowMs: number): void {
-    if (a.target === null || a.target.refId === null) {
+  function actSocial(a: Agent, nowMs: number, talkTarget: Target | null): void {
+    const target = a.target;
+    if (target === null || target.refId === null) {
       a.done = true;
       return;
     }
-    const playerId = a.target.refId;
+    const playerId = target.refId;
     const p = playerSnap.find((q) => q.id === playerId);
     if (p === undefined) {
       a.target = null;
       a.done = true;
       return;
     }
-    a.target.x = p.x;
-    a.target.y = p.y;
     const checkArrivalEntry = a.stage === 'ADULT' && a.hp > 0 && !a.gone && !tethered(a) ? 'SOCIAL_CONTACT' : false;
+    // 恢复时仍是同一条路、同一位玩家的本次读数；旧位置的最短距离不适用于新脚位。
+    const resumeFrom = checkArrivalEntry && talkTarget === target && Math.hypot(p.x - target.x, p.y - target.y) >= NPC_ARRIVE_EPS
+      ? Math.hypot(p.x - a.x, p.y - a.y) : null;
+    target.x = p.x;
+    target.y = p.y;
     const r = moveToward(a, p.x, p.y, NPC_WALK_STEP, 2.5, checkArrivalEntry);
     if (r === 'MOVED') {
       const d = Math.hypot(p.x - a.x, p.y - a.y);
-      if (d < a.bestDist - 0.25) {
+      const closerAfterTalk = resumeFrom !== null && resumeFrom <= NPC_SOCIAL_RANGE && d < resumeFrom - 0.25;
+      if (d < a.bestDist - 0.25 || closerAfterTalk) {
         a.bestDist = d;
         a.stallTicks = 0;
       } else {
@@ -1453,7 +1461,7 @@ export function createNpcSim(
     }
   }
 
-  function act(a: Agent, nowMs: number, rng: () => number): void {
+  function act(a: Agent, nowMs: number, rng: () => number, talkTarget: Target | null): void {
     if (a.done || nowMs < a.waitUntilMs) return;
     switch (a.behavior) {
       case 'PATROL': {
@@ -1472,7 +1480,7 @@ export function createNpcSim(
       case 'REST': return actRest(a, nowMs);
       case 'EAT': return actEat(a, nowMs);
       case 'CRAFT': return actCraft(a, nowMs);
-      case 'SOCIAL': return actSocial(a, nowMs);
+      case 'SOCIAL': return actSocial(a, nowMs, talkTarget);
     }
   }
 
@@ -1494,7 +1502,9 @@ export function createNpcSim(
       a.done = true;
     }
     recheckCraftHomeWork(a);
-    act(a, nowMs, rng);
+    const talkTarget = a.talkSocialTarget;
+    a.talkSocialTarget = null;
+    act(a, nowMs, rng, talkTarget);
   }
 
   /**
@@ -1553,6 +1563,7 @@ export function createNpcSim(
       const mode = d > LIVING_NPC_FAR_DISTANCE ? 'FAR' : 'NEAR';
       if (mode !== a.mode) {
         a.mode = mode;
+        a.talkSocialTarget = null;
         if (!hasRetreatTarget(a) || nowMs - a.behaviorSinceMs > NPC_BEHAVIOR_TIMEOUT_MS) {
           a.target = null;
           a.done = true;
@@ -1615,6 +1626,11 @@ export function createNpcSim(
       if (!Number.isFinite(nowMs)) return false;
       const a = agents.find((x) => x.npcId === npcId && !x.gone);
       if (a === undefined) return false;
+      const socialTarget = a.target;
+      // 该房键只从已核普通文件档的原居民内核来；不借其他实例或新目标的状态。
+      a.talkSocialTarget = ordinaryCraftHomeRoom === roomId && a.stage === 'ADULT' && a.hp > 0 &&
+        !tethered(a) && a.mode === 'NEAR' && a.behavior === 'SOCIAL' && !a.done &&
+        socialTarget !== null && socialTarget.refId !== null ? socialTarget : null;
       /* 赋值而不是取最大:再次搭话从**那一刻**重新计时,连点也只会多站 `NPC_TALK_HOLD_MS`。 */
       a.holdUntilMs = nowMs + NPC_TALK_HOLD_MS;
       return true;
