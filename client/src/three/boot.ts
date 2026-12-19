@@ -1527,7 +1527,7 @@ export function boot(container: HTMLElement): BootHandle {
            与玩家/实体立牌同源)⇒ 脚踩在地上,不悬空。新建时直接站在下行给的位置(不从 (0,0) 滑过来);
            此后的位置由 `endSpriteFx` 每帧滑,更新帧到达时**不再**重摆(重摆 = 每 200ms 瞬移一次)。 */
         npcShown.set(p.id, { x: p.x, y: p.y });
-        const z = zAt.get(`${Math.floor(p.x)},${Math.floor(p.y)}`) ?? 0;
+        const z = zAt.get(`${Math.floor(p.x + 0.5)},${Math.floor(p.y + 0.5)}`) ?? 0;
         sp.position.set(p.x + 0.5, p.y + 0.5, z);
       }
       sp.scale.set(CHARACTER_SIZE_WORLD, CHARACTER_SIZE_WORLD, 1);
@@ -3326,7 +3326,7 @@ export function boot(container: HTMLElement): BootHandle {
         npcShown.set(n.id, shown);
       }
       glideNpcInto(shown, n.x, n.y, frameDtSec);
-      const gz = zAt.get(`${Math.floor(shown.x)},${Math.floor(shown.y)}`) ?? 0;
+      const gz = zAt.get(`${Math.floor(shown.x + 0.5)},${Math.floor(shown.y + 0.5)}`) ?? 0;
       sp.position.set(shown.x + 0.5, shown.y + 0.5, gz);
       const baseW = spriteFx.step(`npc:${n.id}`, sp, shown.x, shown.y, Number.NaN, frameNowMs, frameDtSec);
       contactShadows?.add(sp.position.x, sp.position.y, gz, contactShadowRadius(baseW));
