@@ -2793,11 +2793,13 @@ export function boot(container: HTMLElement): BootHandle {
    *   (线上数字经 `clientTelegraphShapeOf` 映射成渲染几何)。接线前这里是
    *   硬编码的 `shape:'ANNULUS'` + 圆心钉在**本地玩家**身上 ⇒ 服务端换了几何/位置,
    *   玩家看到的还是同一个环,而且不报错。
-   *   没有权威预警时退到旧的 demo 环(仅 `bossActive` 演示路径)。
+   *   权威快照明确没有预警时不画；只有显式 demo 仍使用原来的示意环。
    */
   const telegraphGeometry = (): { outer: { x: number; y: number }[]; inner: { x: number; y: number }[]; vertices: number } => {
     const bv = bossView();
-    if (bv === null) return { outer: [], inner: [], vertices: 0 };
+    if (bv === null || (bv.telegraph === null && authority.state.bosses.length !== 0)) {
+      return { outer: [], inner: [], vertices: 0 };
+    }
     const spec: TelegraphSpec = bv.telegraph !== null
       ? {
         shape: bv.telegraph.shape,
