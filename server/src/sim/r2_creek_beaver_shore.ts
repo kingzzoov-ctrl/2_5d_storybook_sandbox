@@ -174,18 +174,55 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       });
     },
     releaseUnused(session:S){
-      const a=actor(session);
-      if(!a||!ownStand(a,H))return deny('return-to-own-bank');
-      return db.transaction(()=>{
-        const j=own(a),r=room(),adult=physicalAdult();
-        if(!j||!r)return deny('rack-not-unused');
-        const staleCarry=j.stage==='carrying'&&adult&&near(adult,HOME,.25)&&
-          (j.waterRevision!==r.publicRevision||j.terrainRevision!==r.terrainRevision);
-        if(j.stage!=='offered'&&!staleCarry)return deny('rack-not-unused');
-        const out=supply.release(a,j.token);
-        if(out.status!=='released')return deny(out.reason);
-        update({...j,stage:'withdrawn'});return {status:'rack-withdrawn-materials-returned' as const};
-      });
+      try {
+        const a=actor(session);
+        if(!a||!ownStand(a,H))return deny('return-to-own-bank');
+        // The supply release nests on this connection. Only this outer commit
+        // makes both the original handoff and the original shore row final.
+        if(db.isTransactionActive?.()!==false)return deny('shore-return-unconfirmed');
+        const result=db.transaction(()=>{
+          if(db.isTransactionActive?.()!==true)throw Error('No shore return transaction');
+          const row=db.get('SELECT *'+stmt+' AND actor=?',[...key,a]);
+          const j=read(row),r=room(),adult=physicalAdult();
+          if(!j||!r||typeof row?.detail!=='string')return deny('rack-not-unused');
+          const staleCarry=j.stage==='carrying'&&adult&&near(adult,HOME,.25)&&
+            (j.waterRevision!==r.publicRevision||j.terrainRevision!==r.terrainRevision);
+          if(j.stage!=='offered'&&!staleCarry)return deny('rack-not-unused');
+
+          const partsAt=(state:'held'|'released')=>db.get(
+            "SELECT parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=? AND purpose='d3-branch-rack' AND state=?",
+            [...key,a,j.token,state])?.parts;
+          const held=partsAt('held');
+          if(typeof held!=='string'||!id(j.boardEvent))return deny('no-returnable-own-material');
+          const parts:unknown=JSON.parse(held);
+          if(!Array.isArray(parts)||parts.length!==2)return deny('no-returnable-own-material');
+          const board=parts.find(p=>p?.item===151),rope=parts.find(p=>p?.item===160);
+          if(board?.count!==2||board.event!==j.boardEvent||rope?.count!==1||!id(rope.event)||rope.event===board.event)
+            return deny('no-returnable-own-material');
+          const remaining=(event:string,item:number,kind:string)=>db.get(
+            'SELECT remaining FROM r2_creek_supply_lot WHERE save=? AND epoch=? AND actor=? AND event=? AND item=? AND kind=?',
+            [...key,a,event,item,kind])?.remaining;
+          // Both original craft lots were reserved in full (two boards, one rope).
+          if(remaining(board.event,151,'craft-two-boards')!==0||remaining(rope.event,160,'craft-rope')!==0)
+            return deny('no-returnable-own-material');
+
+          const out=supply.release(a,j.token);
+          if(out.status!=='released')return deny(out.reason);
+          const detail=JSON.stringify({...j,stage:'withdrawn'});
+          const changed=db.run("UPDATE r2_creek_d3_shore_v1 SET stage='withdrawn',detail=? WHERE save=? AND epoch=? AND actor=? AND token=? AND stage=? AND detail=?",
+            [detail,...key,a,j.token,j.stage,row.detail]);
+          if(changed.changes!==1||db.get("SELECT detail"+stmt+" AND actor=? AND token=? AND stage='withdrawn'",
+              [...key,a,j.token])?.detail!==detail||partsAt('released')!==held||
+              remaining(board.event,151,'craft-two-boards')!==2||remaining(rope.event,160,'craft-rope')!==1||
+              room()!==r||actor(session)!==a||!ownStand(a,H)||db.isTransactionActive?.()!==true)
+            throw Error('Unconfirmed original shore return');
+          return {status:'rack-withdrawn-materials-returned' as const};
+        });
+        return db.isTransactionActive?.()===false?result:deny('shore-return-unconfirmed');
+      } catch {
+        // A rollback or an unknown outer result is not a return receipt.
+        return deny('shore-return-unconfirmed');
+      }
     },
     // Call after ordinary WorldSim updates AOI + physical position. No seat,
     // target coordinates, synthetic event, or client time enters this function.
