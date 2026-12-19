@@ -264,7 +264,7 @@ export function createNpcLive(
   persistentStore?: LivingWorldStore,
   /** 繁衍调度者的世界读口(房间格集 / 格内物品 / 墙钟 / 名册回调);只有与 `persistentStore` 同时给才建调度者,缺省 ⇒ 与不接繁衍逐位相同。 */
   breed?: BreedDriverOptions,
-  /** Server clock for the ordinary file world's original night watch only. */
+  /** 真实普通文件房的夜钟；只供原夜岗和已证本次新生的夜归。 */
   nightClock?: () => boolean | null,
 ): NpcLive {
   /* 给了持久库才走「库出错不拖垮 tick」的兜底;不给 ⇒ 内存库,tick 的行为与存档接线之前逐位相同(见头注释「存储」)。 */
@@ -458,11 +458,20 @@ export function createNpcLive(
   const sim: NpcSim = createNpcSim(store, portOf(askerIn(() => sim.agentViews())), ordinaryOpts);
   sim.load(roomId, 0);
   const nativeDialogue = ordinaryFile ? breed?.onDialogueRoster : undefined;
+  const childNightClock = nativeDialogue === undefined ? undefined : nightClock;
+  // 只跟当前走动名册内收到真出生通知的本人；冷开与晚入册无通知，重复通知禁用。
+  const childNightBirths = new Map<string, boolean>();
   /* 孩子内核:名册视图 `kidStore` 一开始是空的,所以这里不 `load`;孩子入册(`admit`)才载入,没有孩子就一拍都不跑。 */
   const kidSim: NpcSim = createNpcSim(kidStore, portOf(askerIn(() => kidSim.agentViews())), {
     leashAll: true,
     ...(nativeDialogue === undefined ? {} : {
-      ordinaryBirthStage: { roomId, birthOf: readForwardResidentBirth },
+      ordinaryBirthStage: {
+        roomId,
+        birthOf: readForwardResidentBirth,
+        ...(childNightClock === undefined ? {} : {
+          nightHome: { isNight: childNightClock, sawBirth: (id: string) => childNightBirths.get(id) === true },
+        }),
+      },
     }),
   });
 
@@ -480,6 +489,9 @@ export function createNpcLive(
       kidRoster.clear();
       for (const c of next) kidRoster.add(c.npcId);
       kidSim.load(roomId, clockMs);
+      for (const id of childNightBirths.keys()) {
+        if (!kidRoster.has(id)) childNightBirths.delete(id);
+      }
       walkers = next;
       walkersKey = key;
     }
@@ -510,6 +522,12 @@ export function createNpcLive(
         }),
       },
       residents: () => sim.agentViews(),
+      ...(childNightClock === undefined ? {} : {
+        onCommittedOrdinaryBirth(npcId: string) {
+          if (!kidRoster.has(npcId) || roster.has(npcId)) return;
+          childNightBirths.set(npcId, !childNightBirths.has(npcId));
+        },
+      }),
       /* 核同一个真实普通文件库后，沿用孩子入册时床格正中脚位的原生挡格口。 */
       ...(isBoundOrdinaryFileNpcRoom(base, roomId)
         ? { newbornBedBlocked: (x: number, y: number) => world.blocked(x + WIRE_OFFSET, y + WIRE_OFFSET) }
