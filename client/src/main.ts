@@ -215,6 +215,7 @@ function main(): void {
   let session: SessionHandle | null = null;
   let onAlchemyLinkLost: (() => void) | undefined;
   let onNpcDialogueLinkLost: (() => void) | undefined;
+  let retireDesktopCraft: (() => void) | undefined;
   let merchantShelf: MerchantShelfPanel | undefined;
   let merchantOwner: MerchantShelfOwner | null = null;
   let paintMerchantShelf: (() => void) | undefined;
@@ -557,6 +558,8 @@ function main(): void {
            ★ WS-FND-167:同一句话也进 HUD(`lastStateDetail`)—— 超时/拒因/版本不符
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
+          // Every accepted welcome, even another on the same socket, retires its painted recipe choices.
+          retireDesktopCraft?.();
           if (s === 'closed' || s === 'connecting' || s === 'failed') onAlchemyLinkLost?.();
           // The accepted welcome and every departure from live retire previous ownership.
           merchantOwner = null;
@@ -1024,6 +1027,11 @@ function main(): void {
   touchActions.subscribeOpened(() => { alchemyPanel.close(); bountyPanel.close(); });
   /* 头顶标识的悬赏事实(卷轴 / 锁 / 问号)由最近一次 LIST 的行折出来;`boot` 逐帧逐居民问一次,所以这里只做 O(行数 ≤ 8) 的读。 */
   handle.setBountyFactsSource((npcId) => bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0));
+  // Fine-pointer crafting is its own entry; leave the three touch panel mounts unchanged.
+  if (!coarsePointer && session !== null) {
+    touchActions.mountDesktopCraft(root, offerPromptOwner);
+    retireDesktopCraft = touchActions.close;
+  }
   const onAlchemyRecoveryKey = (ev: KeyboardEvent): void => {
     // No legacy send may precede or overlap an untagged recovery collect on this new socket.
     if (ev.key !== '3' || !alchemyPanel.blocksLegacyBrew()) return;
@@ -1606,6 +1614,7 @@ function main(): void {
      会把同一次按键当成「使用道具」。捕获阶段先于两者执行,命中后截断传播。 */
   window.addEventListener('keydown', (ev) => {
     if (handle.textInputActive()) return;
+    if (touchActions.ownsDesktopKey(ev.target)) return;
     /* ═══ ★ WS-FND-188:`T` 的**一键两义**(与空格=攻击+跳跃同一形态,但这里分成两支) ═══
      *
      * ## 为什么与 `USE_ITEM` 共用 `T`
@@ -2137,6 +2146,7 @@ function main(): void {
     onNpcDialogueLinkLost = undefined;
     npcPanel.dispose();
     touchBar.dispose();
+    retireDesktopCraft = undefined;
     touchActions.dispose();
     window.removeEventListener('keydown', onAlchemyRecoveryKey, true);
     onAlchemyLinkLost = undefined;
