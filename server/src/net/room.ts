@@ -6229,6 +6229,7 @@ export class RoomRuntime {
        (与 step 里那段 `if (this.worldSaveHost)` 同一 null 契约)。 */
     if (db === null || host === null || typeof host.saveToDb !== 'function') {
       this.lastSaveSkipReason = db === null ? 'no-db' : 'no-host';
+      this.pendingNativeIntervalLedger = null;
       return 'not-applicable';
     }
     /* ★ P1(2026-11-21)**在途闸**:已经在写库时不许再进一次(判据读
@@ -6237,17 +6238,18 @@ export class RoomRuntime {
     if (this.autosaveInFlight) return 'in-flight';
     this.autosaveInFlight = true;
     this.lastSaveAttemptTick = this.state.meta.tick;
-    this.pendingNativeIntervalLedgerAtMs = null;
+    this.pendingNativeIntervalLedger = null;
+    const frame = this.ledgerTrackFrame;
     const yieldedLedgerAtMs = this.saveCount > 0 && reason === 'interval' && this.status === RoomStatus.OPEN
-      ? this.ledgerTrackFrame?.yieldedAtMs ?? null : null;
+      && frame !== null && !frame.playerSnapshotAttempted ? frame.yieldedAtMs : null;
     try {
       /* ★ WS-FND-163(A4):背包账(**按件账 + 总量账**)与 HP / 生物 mem
          **同一次写入、同一个落点** —— 存档动作仍然只有一个实现。
          传的是**导出结果**(空账就是空 Map):「这一次写了几份」由报告如实带出来,
          不在这里猜,也不另开第二条存档路径。 */
       const playerLedgers = this.collectPlayerLedgers(ASSET_LEDGER_EXPORT);
-      const readNativeOmission = yieldedLedgerAtMs !== null && db instanceof SqliteDb
-        && db.connection().nativeTransactionStatusSupported === true
+      const readNativeOmission = yieldedLedgerAtMs !== null && this.canUseIntervalLedgerHost(host)
+        && db instanceof SqliteDb && db.connection().nativeTransactionStatusSupported === true
         ? bindNativeLongPlayerSnapshotOmission(host, db, this.id) : null;
       const r = host.saveToDb(db, this.id, this.lastActivityMs, playerLedgers);
       /* 报告与库是**同一份**写入的结果:报告的 tick 取**存档后**的房间帧号,
@@ -6269,8 +6271,9 @@ export class RoomRuntime {
       this.lastAutosaveAtMs = now;
       /* 保留旧的短轨时钟；仅本帧已让路、且原生整档确未带人物行时，允许以后单独补跑一次。 */
       this.lastLedgerTrackAtMs = now;
-      if (yieldedLedgerAtMs !== null && this.status === RoomStatus.OPEN && readNativeOmission?.(r) === true) {
-        this.pendingNativeIntervalLedgerAtMs = yieldedLedgerAtMs;
+      if (yieldedLedgerAtMs !== null && this.status === RoomStatus.OPEN && this.canUseIntervalLedgerHost(host)
+        && readNativeOmission?.(r) === true) {
+        this.pendingNativeIntervalLedger = { host, yieldedAtMs: yieldedLedgerAtMs };
       }
       this.lastSaveReason = reason;
       this.saveCount += 1;
@@ -6374,8 +6377,8 @@ export class RoomRuntime {
     playerSnapshotAttempted: boolean;
     yieldedAtMs: number | null;
   } | null = null;
-  /** 只允许原本到期、却让给未含人物快照的原生整档的那一次短轨提前补跑。 */
-  private pendingNativeIntervalLedgerAtMs: number | null = null;
+  /** 同一宿主原定到期、让给未含人物快照的原生整档，才可提前补跑一次。 */
+  private pendingNativeIntervalLedger: Readonly<{ host: WorldSaveHost; yieldedAtMs: number }> | null = null;
   /** 偶发写库失败时的退避窗(墙钟毫秒,换算与理由见 `TRACK_BACKOFF_FIRST_MS`);成功即归零。 */
   private ledgerTrackBackoffMs = 0;
   /** 上一次**尝试**的墙钟(`-1` = 还没试过);只在 `ledgerTrackBackoffMs > 0` 时参与闸。 */
@@ -6580,7 +6583,7 @@ export class RoomRuntime {
    */
   saveLedgerTrackNow(reason: string = 'manual'): boolean {
     if (this.status === RoomStatus.CLOSED) return false;
-    this.pendingNativeIntervalLedgerAtMs = null;
+    this.pendingNativeIntervalLedger = null;
     const db = this.db;
     const host = this.worldSaveHost;
     const now = this.clock.nowMs();
@@ -6640,17 +6643,20 @@ export class RoomRuntime {
   maybeSaveLedgerTrack(): boolean {
     if (this.db === null) return false;
     if (this.status === RoomStatus.CLOSED) return false;
-    if (this.status !== RoomStatus.OPEN) this.pendingNativeIntervalLedgerAtMs = null;
     const now = this.clock.nowMs();
+    const frame = this.ledgerTrackFrame;
+    const oldPending = this.pendingNativeIntervalLedger;
+    // 独立人物轮即使没写成也不再提前试；换宿主或缺写口也只撤提前资格。
+    if (oldPending !== null && (this.status !== RoomStatus.OPEN || frame?.playerSnapshotAttempted === true
+      || !this.canUseIntervalLedgerHost(oldPending.host))) {
+      this.pendingNativeIntervalLedger = null;
+    }
     if (this.ledgerTrackBackoffMs > 0 && now - this.lastLedgerTrackAttemptMs < this.ledgerTrackBackoffMs) {
       return false;
     }
     const oldClockNotDue = now - this.lastLedgerTrackAtMs < LEDGER_TRACK_INTERVAL_MS;
-    const frame = this.ledgerTrackFrame;
-    const yieldedAtMs = this.pendingNativeIntervalLedgerAtMs;
-    // 只在后续真实帧且未尝试独立人物轮时提前；旧水位到期后照常调度。
-    const canCatchUp = frame !== null && !frame.playerSnapshotAttempted && yieldedAtMs !== null
-      && now - yieldedAtMs >= LEDGER_TRACK_INTERVAL_MS;
+    const pending = this.pendingNativeIntervalLedger;
+    const canCatchUp = frame !== null && pending !== null && now - pending.yieldedAtMs >= LEDGER_TRACK_INTERVAL_MS;
     if (oldClockNotDue && !canCatchUp) return false;
     /* 本帧**周期世界存档**(`'interval'`,30 秒墙钟轨)也到点 ⇒ 新轨让路:`step()` 里新轨在世界存档之前
        被调用,不让路就会同一帧写两遍。让路时先保留时钟；世界存档失败仍走原退避，
@@ -6669,8 +6675,18 @@ export class RoomRuntime {
       }
       return false;
     }
+    if (oldClockNotDue && (pending === null || this.pendingNativeIntervalLedger !== pending
+      || !this.canUseIntervalLedgerHost(pending.host))) {
+      this.pendingNativeIntervalLedger = null;
+      return false;
+    }
     this.lastLedgerTrackAtMs = now;
     return this.saveLedgerTrackNow('interval');
+  }
+
+  private canUseIntervalLedgerHost(host: WorldSaveHost): boolean {
+    return this.worldSaveHost === host && typeof host.saveLedgerTrackToDb === 'function'
+      && typeof host.exportPlayerSnapshots === 'function';
   }
 
   /**
