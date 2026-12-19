@@ -3943,6 +3943,26 @@ export class RoomRuntime {
     this.refreshReconnectSnapshots('dispose');
     const worldSave = this.attemptWorldSave('dispose');
     this.disposeWorldSaveIssue = worldSave === 'failed' || worldSave === 'in-flight' ? worldSave : null;
+    this.finishLocalClose();
+    if (this.db) setRoomStatus(this.db, this.id, RoomStatus.CLOSED, this.clock.nowMs());
+    return true;
+  }
+
+  /** Lowlands only. All players have separately checkpointed and departed,
+   * and the scheduler has stopped stepping the two rooms. Retrying the room
+   * status must not rerun a successful final save. */
+  closeSavedEmptyVisit(db: DbLike): boolean {
+    if (db !== this.db || this.members.size || this.visitLedgers.size || this.pendingWorldRemovals.size ||
+        this.autosaveInFlight || this.lastSaveReason !== 'dispose' || this.lastSaveError !== null ||
+        this.lastSaveReport?.tick !== this.state.meta.tick) return false;
+    if (getRoom(db, this.id)?.status !== RoomStatus.CLOSED &&
+        setRoomStatus(db, this.id, RoomStatus.CLOSED, this.clock.nowMs()) !== 1) return false;
+    if (getRoom(db, this.id)?.status !== RoomStatus.CLOSED) return false;
+    if (this.status !== RoomStatus.CLOSED) this.finishLocalClose();
+    return true;
+  }
+
+  private finishLocalClose(): void {
     this.status = RoomStatus.CLOSED;
     /* ★ WS-FND-123:退订世界总线 —— 房间关闭后世界可能还活着(装配层可能复用
        host),留着订阅会让播报继续堆进一个已关闭房间的 outbox(纯泄漏)。 */
@@ -3956,8 +3976,6 @@ export class RoomRuntime {
        本方法能回收);摘下之后该房的睡眠查询退回模块时钟 —— 房间都没了,
        也不会再有查询。 */
     forgetSleepWorldClock(this.id);
-    if (this.db) setRoomStatus(this.db, this.id, RoomStatus.CLOSED, this.clock.nowMs());
-    return true;
   }
 
   /**
