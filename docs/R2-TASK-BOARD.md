@@ -1,6 +1,8 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-19 13:56（UTC+8）**　核至 [#382](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/382)。[#377](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/377) 搜索输入不再带动角色，[#378](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/378) 同点的普通成年居民按原活体确认采集预约，[#379](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/379) 对话提示不接受鼠标副键或笔侧键，[#382](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/382) 合成不再对被拒退款说已退回。 [#381](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/381) 九章个人任务已拆供实施；未接正式入口。冷入房时，若旧包未知而个人差事读回，现有发奖可能使后续保存只写入部分背包；已静态确认路径，未观察到实档损坏，须先绑定同一原档再发奖或封章。跨区正式去回、穿戴和真机仍未签收。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。
+> **流转快照 · 2026-12-19 14:06（UTC+8）**　核至 [#386](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/386)。[#386](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/386) 普通冷入房若确认背包读取失败，当前同人席位的差事发奖与结案先拒，不扣料；接受和闲聊不变。该片不是旧背包恢复，也不拦其他库存写路，容错正包与换席残包仍待查。仅源码静态复核，未测试或部署。 [#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归留审不测不合；正式过门、真机、同档背包恢复均未验收。
+
+> **上次功能快照 · 2026-12-19 13:56（UTC+8）**　核至 [#382](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/382)。[#377](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/377) 搜索输入不再带动角色，[#378](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/378) 同点的普通成年居民按原活体确认采集预约，[#379](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/379) 对话提示不接受鼠标副键或笔侧键，[#382](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/382) 合成不再对被拒退款说已退回。 [#381](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/381) 九章个人任务已拆供实施；未接正式入口。冷入房时，若旧包未知而个人差事读回，现有发奖可能使后续保存只写入部分背包；已静态确认路径，未观察到实档损坏，须先绑定同一原档再发奖或封章。跨区正式去回、穿戴和真机仍未签收。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。
 
 > **上次功能快照 · 2026-12-19 13:43（UTC+8）**　核至 [#375](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/375)。[#371](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/371) 手机炼金「停止」后仍可显示同一笔已证取回，旧结果不补判；[#373](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/373) 搜索数字不误播种，鼠标旁键不误攻；[#374](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/374) 居民实际显示脚位与地形高程对齐；[#375](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/375) 悬赏交付结果不明时先对账，不称物品没动。正式跨房、建造主线同档同交、装备、回页、本地水车动作和真机仍未完成。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。
 
@@ -76,7 +78,7 @@
 
 - [ ] **R2-INT-01｜P0｜进行中｜总装：真实落地才算过界。** 核原生目标刚体与占位，持久访次和精确落点须同提交；原访、目标、未知三态可对账。未知不吞旧身体、不报成功；同人可走真实安全回程。先读[地区合同](R2-PRODUCTION-REGION-CONTRACT.md)与 r2_lowlands_runtime；正式开放依赖 INT-02/03。 <a name="r2-int-01"></a>[执行卡](R2-STEPS-HOST.md#r2-int-01)
 - [ ] **R2-INT-02｜P0｜阻塞（冷档已独审，末帧处理中）｜总装：角色档案单一写者。** 按存档/世代/角色/确切访次拦旧房、旧连接与幽灵身体。普通空包、未知 JSON 字段、装备、经验、倒地和限时效果分开对账。做真实持久 CAS，不拿能读背包的布尔当写权。 <a name="r2-int-02"></a>[执行卡](R2-STEPS-HOST.md#r2-int-02)
-  - `sol_integration_dec19`｜执行中｜12月19日 13:56（UTC+8）｜源码基线 #379 `667e3c5b`｜先核冷档同一原本人包账与差事账；未知不得补发或封章；建造顺序候选暂缓｜未勾。
+  - `sol_integration_dec19`｜执行中｜12月19日 14:06（UTC+8）｜[#386](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/386) `a40f9166`：确认真首读失败的同人席不发差事奖励或封章。仍核旧容错包、范围外写路及同账读回；建造保存次序候选暂缓｜未勾。
   - [#307](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/307) 普通启动命令在原关闭和统计后，已知本次终存失败或未确认才退 1；正常成功和无库仍原样。退出码不证明各子系统全保存。
   - 主动离房经验暂缓：原长存不落本人等级与经验，传输缺同人/房/世代的可靠退出写口，不能用全体短存代替。
   - [#280](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/280) 已合普通元数据补写保本人的规范旧正包，真零和其他写法不变；不同屋写权仍阻塞。

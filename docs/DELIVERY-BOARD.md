@@ -6,7 +6,13 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 12 月 19 日最新核对｜13:56（UTC+8）
+## 12 月 19 日最新核对｜14:06（UTC+8）
+
+- **普通背包护栏：** [#386](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/386) 普通冷入房若确认背包读取失败，当前同人席位的差事发奖与结案先拒，不扣料；接受和闲聊不变。该片不是旧背包恢复，也不拦其他库存写路，容错正包与换席残包仍待查。仅源码静态复核，未测试或部署。
+- **设计文档：** [#384](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/384) 将原 V1 近距击杀进度例外与未来本人狩猎分开，并说明原工棚牌只提供路引；[#385](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/385) 溪湾本人见证只做一次，两本旧账是记同一件事。未接 R2 正式读取、进入、领奖或任务消费。
+- **不改计划：** 先完成世界、玩法和任务；[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 夜归继续不测试、不合并，普通 R2 入口与部署仍关闭。
+
+### 前次核对｜13:56（UTC+8）
 
 - **普通运行修正：** [#377](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/377) 搜索输入不再带动角色，[#378](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/378) 同点的普通成年居民按原活体确认采集预约，[#379](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/379) 对话提示不接受鼠标副键或笔侧键，[#382](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/382) 合成不再对被拒退款说已退回。 仅静态复核，未测试或部署。
 - **九区设计前置：** [#380](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/380) 明确过门回执不等于对岸实际落身；[#381](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/381) 拆出九章个人任务的接取、真动作、本人一次完成和界面消费者。现有隔离批准不涵盖新邮路页面或普通入口，均未接运行。
