@@ -9970,9 +9970,17 @@ export class WorldSim {
       const st = this.bossRaid.stateOf(bossId);
       if (st === undefined) continue;
       /* 目标 = 最近的玩家(Boss 的招式本来就朝人放;`skillWarnGeoms` 要一个朝向点)。 */
+      // 果冻王 P3 的朝向不能借用野怪刚体；候选顺序和下游实际受击表仍用原样。
+      const jellySuction = bossId === 'boss_jelly_king' && st.phaseIndex === 2;
       let best: { x: number; y: number; d: number } | null = null;
       for (const p of players) {
+        if (jellySuction) {
+          const body = this.physics.bodies.get(p.id);
+          if (!this.playerIds.has(p.id) || this.vitals.get(p.id) === null || body === undefined ||
+              body.x !== p.x || body.y !== p.y) continue;
+        }
         const d = Math.hypot(p.x - st.x, p.y - st.y);
+        if (jellySuction && !Number.isFinite(d)) continue;
         if (best === null || d < best.d) best = { x: p.x, y: p.y, d };
       }
       if (best === null) continue;
