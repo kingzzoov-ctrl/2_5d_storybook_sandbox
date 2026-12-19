@@ -196,13 +196,14 @@ export function panelViewOf(facts: ReceiptFacts, ctx: PanelViewContext): NpcPane
       have: ctx.have(q.needItemId),
       itemName,
       rewardKnown: reward !== null,
+      ...(q.status === 'accepted' && q.turnInNote !== undefined ? { turnInRefused: true as const } : {}),
     };
     view = planNpcPanel(input);
     // This errand starts immediately on the first talk. Its panel covers the
     // route HUD on phones, so tell the player how to leave and what to do next.
     if (ctx.touch && facts.npcId === 'npc_carpenter' && q.id === 'quest_first_pick'
       && q.needItemId === 101 && q.needCount === 6) {
-      if (q.status === 'accepted' && input.have < q.needCount) {
+      if (q.status === 'accepted' && input.turnInRefused !== true && input.have < q.needCount) {
         return { ...view, hint: '点「关」去西北松林。靠近暖松点右侧「采集」，石斧会自动使用。' };
       }
       if (q.status === 'completed') {
