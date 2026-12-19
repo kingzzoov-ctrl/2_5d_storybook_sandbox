@@ -1,6 +1,8 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-19 13:27（UTC+8）**　核至 [#367](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/367)。[#366](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/366) 修果冻王第三阶段把野怪错当定向对象；[#367](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/367) 修现有热成年居民的真实制作工时把对话驻足错误计入。[#365](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/365) 核九区：镇、溪湾已有受信运行装配，七区只有隔离玩法；R2 正常入口仍未开放。金穗水车的独立操作仍未接；普通建造扣包/落地与个人进度同交、跨区写权、冷档和真机不是本轮签收。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。 六路继续，未勾范围保持未勾。
+> **流转快照 · 2026-12-19 13:43（UTC+8）**　核至 [#375](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/375)。[#371](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/371) 手机炼金「停止」后仍可显示同一笔已证取回，旧结果不补判；[#373](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/373) 搜索数字不误播种，鼠标旁键不误攻；[#374](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/374) 居民实际显示脚位与地形高程对齐；[#375](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/375) 悬赏交付结果不明时先对账，不称物品没动。正式跨房、建造主线同档同交、装备、回页、本地水车动作和真机仍未完成。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。
+
+> **上次功能快照 · 2026-12-19 13:27（UTC+8）**　核至 [#367](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/367)。[#366](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/366) 修果冻王第三阶段把野怪错当定向对象；[#367](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/367) 修现有热成年居民的真实制作工时把对话驻足错误计入。[#365](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/365) 核九区：镇、溪湾已有受信运行装配，七区只有隔离玩法；R2 正常入口仍未开放。金穗水车的独立操作仍未接；普通建造扣包/落地与个人进度同交、跨区写权、冷档和真机不是本轮签收。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。 六路继续，未勾范围保持未勾。
 
 > **上次功能快照 · 2026-12-19 13:09（UTC+8）**　功能主干核至 [#357](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/357)。儿童只收已越界旧闲聊，同点公共战利品显示和皇冠锤提示已合；原自动复活真移位才提示本人，普通草甸献祭、已知漏存日志和撑杆防误扣已合；手机果茶未真机验收；旧购买键已屏蔽自动重复与被搜索消费的输入；广场砖真实铺设／回收仍待接；儿童夜归先不测、不合并；正式跨区、首存同交、冷启动和真机验收仍待办。
 
@@ -49,12 +51,12 @@
 
 | 角色 | 首要任务 | 状态与交接点 |
 | --- | --- | --- |
-| 总装 `sol_integration_dec19` | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 进行中：核普通建筑扣料、原格落位与本人固定主线进度的持久顺序；不以重连后仍在第 3 步认定未放，不自动重放。 基线 #358，文档已续合 #359。 |
-| 世界 `sol_world_dec19` | [R2-WLD-06](R2-STEPS-WORLD.md#r2-wld-06) | 进行中：选九区现有制作稿尚缺的首次进入及回访循环，明确联系人、动作、失败退路与续接；不改地图和入口。 基线 #358，文档已续合 #359。 |
-| 故事 `sol_story_dec19` | [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) | 进行中：拆未铺开的固定区域主线三步、本人账与协助边界；失败续接不混随机任务。 基线 #358，文档已续合 #359。 |
-| 经济 `sol_economy_dec19` | [R2-ECO-05](R2-STEPS-ECONOMY.md#r2-eco-05) | 进行中：追一条已具原材料、配方和工位的正常制作链，识别真正缺的玩家操作；不扩货架或工位权限。 基线 #358，文档已续合 #359。 |
-| 战斗 `sol_combat_dec19` | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 进行中：核普通手机能否选中原活体高位怪，缺真画面高度则暂缓；续拆首 Boss 的备战、预警、击败/撤退与领取边界。 基线 #358，文档已续合 #359。 |
-| 居民 `sol_lineage_dec19` | [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04) | 进行中：对照出生和旧名册原生路径，设计同人可复用部件配方与缺件降级。不做美术，不接夜归 #340。 基线 #358，文档已续合 #359。 |
+| 总装 `sol_integration_dec19` | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 进行中：普通冷开恢复确切本人等级后，首帧是否仍报旧值；不改保存顺序或扩房权。建造同交保持阻塞。 |
+| 世界 `sol_world_dec19` | [R2-WLD-06](R2-STEPS-WORLD.md#r2-wld-06) | 进行中：另查普通地形真互动；跨块崖面缺可信本次地图世代，兼容装配已合 #370，不启用。 |
+| 故事 `sol_story_dec19` | [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) | 进行中：查普通近距同时命中两居民时真交接目标；首接信脚注需同次欢迎证，暂未接。 |
+| 经济 `sol_economy_dec19` | [R2-ECO-05](R2-STEPS-ECONOMY.md#r2-eco-05) | 进行中：核金穗真水车最小操作入口与独立工艺阻点；#371/#373/#375 已合，水车读取权限不变。 |
+| 战斗 `sol_combat_dec19` | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 进行中：普通受击后实际撤回；#373 修旁键误攻，P1 同源预警和穿戴仍待接。 |
+| 居民 `sol_lineage_dec19` | [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04) | 进行中：查已挂日间居民行为；#374 只修显示脚高，不等于生命周期或夜归。 |
 
 **主框架优先顺序：** 先落实[跨房原席与写者](R2-STEPS-HOST.md#r2-int-04)和[固定任务的本人恢复](R2-STEPS-STORY.md#r2-que-06)，分开并行[首场战斗](R2-STEPS-COMBAT.md#r2-cmb-04)、[自建锻造房](R2-STEPS-ECONOMY.md#r2-eco-05)和[成年居民本人工作](R2-STEPS-LIFE.md#r2-npc-02)。[首 Boss 蜂蜜路](R2-FIRST-BOSS-BOBO.md)只核 V1 地理，不能作正式九区通行或实收证据。以上卡片不代替审批、实装或验收。
 
