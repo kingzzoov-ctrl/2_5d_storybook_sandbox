@@ -1492,6 +1492,29 @@ export function createNpcSim(
     if (alive(a)) craftNow(a, nowMs);
   }
 
+  /** 只在原生儿童看清原来在家绳内的同一自主目标已越界时收路，不另选人。 */
+  function childSocialLeftHome(
+    a: Agent, target: Target, player: Readonly<{ id: string; x: number; y: number }>,
+  ): boolean {
+    if (ordinaryBirthStage === undefined || ordinaryBirthStage.roomId !== roomId ||
+        a.mode !== 'NEAR' || a.stage !== 'CHILD' || a.confirmedBirthNpcId !== a.npcId || a.gone || !(a.hp > 0) ||
+        target.refId !== player.id) return false;
+    const before = Math.hypot(target.x - a.homeX, target.y - a.homeY);
+    const after = Math.hypot(player.x - a.homeX, player.y - a.homeY);
+    if (!(before <= NPC_CHILD_HOME_RADIUS && Number.isFinite(after) && after > NPC_CHILD_HOME_RADIUS) ||
+        playerSnap.some(p => p !== player && p.id === player.id)) return false;
+    try {
+      if (!sanePoint(a.homeX, a.homeY) || !sanePoint(target.x, target.y) || !sanePoint(player.x, player.y)) return false;
+      // 仅在真看到越界时点读本行，避免成长已提交但内核阶段还没跟上。
+      const row = store.getNpc(a.npcId);
+      if (row === null || row.npcId !== a.npcId || row.roomId !== roomId || row.stage !== 'CHILD') return false;
+      const birth = ordinaryBirthStage.birthOf(row);
+      return birth !== undefined && birth.roomId === roomId && birth.birthNpcId === a.confirmedBirthNpcId;
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * 追玩家搭话。放弃口径与 `approach` 对齐(堵死 / 沿墙打转),放弃时把玩家 id 记进回避环:
    * 玩家在屋内 / 隔墙时贴墙侧移每拍都成功(`stuckTicks` 恒 0),`social` 又只在抵达时下降,
@@ -1509,6 +1532,11 @@ export function createNpcSim(
     const p = playerSnap.find((q) => q.id === playerId);
     // 旧圈内目标后来出圈也不追；不记回避，手动搭话照旧。
     if (p === undefined || !canSocialWhileSheltered(a, p.x, p.y)) {
+      a.target = null;
+      a.done = true;
+      return;
+    }
+    if (childSocialLeftHome(a, target, p)) {
       a.target = null;
       a.done = true;
       return;
