@@ -6,7 +6,7 @@ import { Elevation } from '../../../shared/types/tile.ts';
 import { DAWN_TOWN_NODES } from '../world/chapters/dawn_town_scene.ts';
 import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
 import {
-  CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, CREEK_BAY_MINIMUM_SUPPLY_MILLI, readCreekBayHydraulicGauges,
+  CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, creekBayDownstreamInRange, readCreekBayHydraulicGauges,
 } from '../world/chapters/creek_bay_hydraulics.ts';
 import { R2_REGION_CONTENT_REVISION } from '../world/r2_production_regions.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
@@ -251,13 +251,12 @@ export function installFormalCreekChapter<S>(options:{
   function gauges() {
     const field=host.fluid();return field?readCreekBayHydraulicGauges(field):null;
   }
-  function witnessedWater(requireCurrentMinimum=false) {
+  function witnessedWater(requireWorkingRange=false) {
     const f=host.fluid();if(!f)return false;
     const g=readCreekBayHydraulicGauges(f),w=CREEK_BAY_GRAYBOX.water;
-    if(requireCurrentMinimum){
-      const min=CREEK_BAY_MINIMUM_SUPPLY_MILLI;
-      if(g.split<min.split||g.homes<min.homes||g.nursery<min.nursery)return false;
-    }
+    // Only a new personal witness uses the current T3 range. Public evidence
+    // keeps its original commission, positive amount and water-kind checks.
+    if(requireWorkingRange&&!creekBayDownstreamInRange(g))return false;
     return g.homes>0&&g.nursery>0&&g.split>0&&f.kindAt(...w.split.at)===FluidKind.WATER&&
       w.recipients.slice(0,2).every(r=>f.kindAt(...r.at)===FluidKind.WATER);
   }

@@ -84,6 +84,8 @@
 
 ## R2-QUE-03
 
+> **水位上限待审 · Codex**　[#202](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/202) 沿用 #236 三处下限，对首次个人见证补核[三尺上限](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)。核 650 与 651、事务内越界、原公共记录与旧见证回读。下限的复核不覆盖此变更。
+
 > **晚到独行工作补账已合**｜[#296](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/296) 已合：晚到独行者确实退 A、装 B、消耗本人的双板与原批，且对上 D1/D2/D3 任一真实首水后补记一次工作；不代签读尺、不开放正式房。
 
 > **溪湾首次个人见证校验已合**｜[#236](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/236) 首见证与原事务复查共用原三处下限；已提交的本人旧记录原样回读。仍只限既有受信服务，不是全章或正式开门。
