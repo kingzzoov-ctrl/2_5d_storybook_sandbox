@@ -5708,8 +5708,34 @@ export class RoomRuntime {
     const mat = this.materialsOf();
     if (at === null || mat === null) return null;
     const r2 = (v: number): number => Math.round(v * 100) / 100;
-    const out = this.groundFramePrefix(mat, at.x, at.y)
-      .map((g) => ({ itemId: g.itemId, count: g.count, x: r2(g.x), y: r2(g.y) }));
+    const rows = this.groundFramePrefix(mat, at.x, at.y);
+    let out = rows.map((g) => ({ itemId: g.itemId, count: g.count, x: r2(g.x), y: r2(g.y) }));
+    // 原生前缀没满且可完整下发时，果冻王相关三种物品只在同一原落点合计公共件数。
+    // 遇到两位坐标碰撞、无效行或不安全总数，保留原视图；本投影不是拾取或归属凭据。
+    if (rows.length > 1 && rows.length < RoomRuntime.GROUND_FRAME_MAX &&
+        Object.is(mat, this.worldSaveHost) && Number.isFinite(at.x) && Number.isFinite(at.y) &&
+        out.every((g) => Number.isSafeInteger(g.itemId) && Number.isSafeInteger(g.count) && g.count > 0 &&
+          Number.isFinite(g.x) && Number.isFinite(g.y))) {
+      const byWirePoint = new Map<string, number[]>();
+      for (const [i, g] of out.entries()) {
+        if (g.itemId !== 704 && g.itemId !== 719 && g.itemId !== 727) continue;
+        const key = `${g.itemId}@${g.x},${g.y}`;
+        const bucket = byWirePoint.get(key);
+        if (bucket === undefined) byWirePoint.set(key, [i]);
+        else bucket.push(i);
+      }
+      const hidden = new Set<number>();
+      for (const [first, ...rest] of byWirePoint.values()) {
+        if (first === undefined || rest.length === 0) continue;
+        const { x, y } = rows[first]!;
+        if (!rest.every((i) => rows[i]!.x === x && rows[i]!.y === y)) continue;
+        const count = rest.reduce((sum, i) => sum + out[i]!.count, out[first]!.count);
+        if (!Number.isSafeInteger(count)) continue;
+        out[first]!.count = count;
+        for (const i of rest) hidden.add(i);
+      }
+      if (hidden.size > 0) out = out.filter((_, i) => !hidden.has(i));
+    }
     out.sort((a, b) => a.x - b.x || a.y - b.y || a.itemId - b.itemId || a.count - b.count);
     return out;
   }
