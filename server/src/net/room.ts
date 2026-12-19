@@ -86,6 +86,7 @@ import {
      (`world_sim.saveToDb` 的第 4 参),本文件只负责「导出」与「读回落账」。 */
   loadPlayerLedger,
   observePlayerLedger,
+  markRoomAssetMetadataLedger,
   type PlayerLedgerObservation,
   /* ★ WS-FND-165(B1):两段新落库口 ——
      1 `savePlayerSnapshots`(repo §18):等级 / 经验 / 天赋 / 位置 / 血量(玩家快照);
@@ -2409,6 +2410,8 @@ type CraftInventoryScope = {
   /** undefined: not yet read; null: unavailable or the action has ended. */
   persisted: number | null | undefined;
 };
+
+const ASSET_LEDGER_EXPORT = Symbol('assetLedgerExport');
 
 type LedgerRestoreKind = PlayerLedgerObservation['kind'] | 'no-db' | 'retained-local' | 'read-error';
 
@@ -5871,10 +5874,15 @@ export class RoomRuntime {
    * 也不该把别人(或上一局)的账覆盖成空。
    */
   exportPlayerLedgers(): Map<string, PlayerLedgerSnapshot> {
+    return this.collectPlayerLedgers();
+  }
+
+  private collectPlayerLedgers(source?: typeof ASSET_LEDGER_EXPORT): Map<string, PlayerLedgerSnapshot> {
     const out = new Map<string, PlayerLedgerSnapshot>();
     const ids = new Set<string>([...this.itemCounts.keys(), ...this.inventoryTotals.keys(), ...this.members.keys()]);
     for (const userId of ids) {
-      const counts = this.itemCounts.get(userId) ?? new Map<number, number>();
+      const localCounts = this.itemCounts.get(userId);
+      const counts = localCounts ?? new Map<number, number>();
       let sum = 0;
       for (const n of counts.values()) if (n > 0) sum += n;
       const total = this.inventoryTotals.get(userId) ?? sum;
@@ -5894,9 +5902,14 @@ export class RoomRuntime {
          没有标记的玩家快照里**没有**这个键,落盘字节与改前逐字节相同。
          ★ L7:见证账与 `$q` / `$m` 是同一次入场读(`restorePlayerQuests`)、同一个标记 ⇒ 带标记的玩家同时多带 `mergeStoredWitness`(内容表里认得的 Boss id 集),
          让库层把库里现有的 `$qp` 取并集并入;读失败那一局内存见证账可能是空的,不并入就会整行覆盖抹掉库里的见证。 */
-      out.set(userId, this.questUnread.has(userId)
+      const ledger: PlayerLedgerSnapshot = this.questUnread.has(userId)
         ? { counts, total, quests, ...mainlinePart, ...witnessPart, mergeStoredQuests: knownQuestIds(), mergeStoredWitness: knownWitnessIds() }
-        : { counts, total, quests, ...mainlinePart, ...witnessPart });
+        : { counts, total, quests, ...mainlinePart, ...witnessPart };
+      // 没有本地明细时，上面的空 Map 只为携带任务元数据；真正扣到零的 Map 不作此标记。
+      if (source === ASSET_LEDGER_EXPORT && this.db !== null && localCounts === undefined && total === 0) {
+        markRoomAssetMetadataLedger(this.db, userId, ledger);
+      }
+      out.set(userId, ledger);
     }
     return out;
   }
@@ -6158,7 +6171,7 @@ export class RoomRuntime {
          **同一次写入、同一个落点** —— 存档动作仍然只有一个实现。
          传的是**导出结果**(空账就是空 Map):「这一次写了几份」由报告如实带出来,
          不在这里猜,也不另开第二条存档路径。 */
-      const playerLedgers = this.exportPlayerLedgers();
+      const playerLedgers = this.collectPlayerLedgers(ASSET_LEDGER_EXPORT);
       const r = host.saveToDb(db, this.id, this.lastActivityMs, playerLedgers);
       /* 报告与库是**同一份**写入的结果:报告的 tick 取**存档后**的房间帧号,
          与 `world_tick` 同版(否则读回时两者会差一帧)。 */
@@ -6508,7 +6521,7 @@ export class RoomRuntime {
         return { ...r, dir: ps.dir, heldItemId: ps.heldItemId };
       });
       const r = host.saveLedgerTrackToDb(db, this.id, now, {
-        playerLedgers: this.exportPlayerLedgers(),
+        playerLedgers: this.collectPlayerLedgers(ASSET_LEDGER_EXPORT),
         snapshotRows,
       });
       this.lastLedgerTrackReport = { tick: this.state.meta.tick, reason, ...r };
