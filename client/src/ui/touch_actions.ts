@@ -409,6 +409,8 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         // Leave pointerdown to the panel and native scrolling; only a click may sow.
         sow.addEventListener('keydown', (ev) => {
           if (ev.key === ' ' || ev.code === 'Space' || ev.key === 'Enter') ev.stopPropagation();
+          // Preserve native first activation, but do not re-submit sowing on a held Enter.
+          if (ev.isTrusted === true && ev.repeat && ev.key === 'Enter') ev.preventDefault();
         });
         sow.addEventListener('click', (ev) => {
           ev.stopPropagation();
