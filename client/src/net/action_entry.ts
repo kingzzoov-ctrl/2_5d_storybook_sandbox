@@ -867,7 +867,11 @@ function namedCraftLine(r: EntryReceipt, ctx: ReceiptContext | undefined): strin
       !materials.some(([, n]) => typeof n === 'number' && n > 0)) return null;
   const name = lookup(itemId);
   if (typeof name !== 'string' || name === '' || name.trim() !== name || /[\u0000-\u001f\u007f\u2028\u2029]/.test(name)) return null;
-  return ` ${name} ×${produced}${inlinePayload(other)}`;
+  // The original crown-hammer recipe only adds the product to the bag.
+  const hammerHint = itemId === 719 && produced === 1 && materials.length === 2 &&
+    materials.every(([id, n]) => (id === '704' && n === 1) || (id === '156' && n === 4))
+    ? ' · 本次只入包，不自动装备；Q 仍是放置' : '';
+  return ` ${name} ×${produced}${inlinePayload(other)}${hammerHint}`;
 }
 
 /**
