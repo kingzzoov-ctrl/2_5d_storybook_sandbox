@@ -97,6 +97,8 @@ const NPC_WALK_STEP = 2.4 / NPC_TICK_HZ;
 const NPC_RUN_STEP = 4 / NPC_TICK_HZ;
 const NPC_ARRIVE_EPS = 0.6;
 const NPC_PATROL_RADIUS = 14;
+/** 比半格小，回到岗点时脚要在该格内。 */
+const NPC_NIGHT_POST_EPS = 0.25;
 /** 四个方向全被堵满这么多 tick ⇒ 放弃目标。 */
 const NPC_STUCK_TICKS = 8;
 /** 一直在动却离目标没有更近(沿墙打转)这么多 tick ⇒ 放弃目标(5 秒)。 */
@@ -469,7 +471,11 @@ interface Target {
   refId: string | null;
   /** 仅采集目标，用于核对起初是否真由本人预订。 */
   gatherReservedFor?: string;
+  /** 临时夜岗路，不是岗位回执，也不写进脑存档。 */
+  nightPost?: true;
 }
+
+type NightWatch = Readonly<{ npcId: string; x: number; y: number; isNight: () => boolean | null }>;
 
 type ArrivalEntry = boolean | 'CRAFT_HOME' | 'SOCIAL_CONTACT';
 
@@ -513,6 +519,7 @@ interface Agent {
   avoid: AvoidEntry[];
   /** 家点(REST / CRAFT 的目标)放弃后的冷却截止时刻(毫秒,内核钟);0 = 没在冷却。见 `NPC_HOME_COOL_MS`。 */
   homeCoolUntilMs: number;
+  nightPostRetryMs: number;
   mode: 'NEAR' | 'FAR';
   lastSummaryMs: number;
   /** 自上次远景摘要以来有未完成的退避;途中到达、放弃也不补算这段做工。 */
@@ -565,6 +572,7 @@ export function createNpcSim(
   opts: {
     leashAll?: boolean;
     ordinaryCraftHomeRoom?: string;
+    nightWatch?: NightWatch;
     ordinaryBirthStage?: {
       roomId: string;
       birthOf(row: NpcRow): Readonly<{ roomId: string; birthNpcId: string }> | undefined;
@@ -572,6 +580,7 @@ export function createNpcSim(
   } = {},
 ): NpcSim {
   const ordinaryCraftHomeRoom = opts.ordinaryCraftHomeRoom;
+  const nightWatch = opts.nightWatch;
   const ordinaryBirthStage = opts.leashAll === true ? opts.ordinaryBirthStage : undefined;
   let roomId = '';
   let agents: Agent[] = [];
@@ -755,6 +764,7 @@ export function createNpcSim(
       waitUntilMs: 0, craftHomeWork: null,
       stuckTicks: 0, stallTicks: 0, bestDist: Infinity, avoid: keep ? prev.avoid : [],
       homeCoolUntilMs: keep ? prev.homeCoolUntilMs : 0,
+      nightPostRetryMs: 0,
       mode: 'NEAR', lastSummaryMs: nowMs, summaryRetreated: false, workAccumMs: 0,
       lastPersistMs: nowMs, persistedX: x, persistedY: y, levelUpDirty: false, holdUntilMs: keep ? prev.holdUntilMs : 0,
       talkSocialTarget: null, gone: false,
@@ -1079,8 +1089,31 @@ export function createNpcSim(
     grantXp(a, NPC_CRAFT_XP, recipe.classId ?? 'BLACKSMITH', nowMs);
   }
 
+  /** 只问原本在近景推进的成年守卫；未知时钟或封住的原脚格不安排夜岗。 */
+  function openNightWatch(a: Agent, nowMs: number): NightWatch | null {
+    const watch = nightWatch;
+    if (ordinaryCraftHomeRoom !== roomId || watch === undefined || a.npcId !== watch.npcId ||
+        a.stage !== 'ADULT' || a.hp <= 0 || a.gone || tethered(a)) return null;
+    if (watch.isNight() !== true) {
+      a.nightPostRetryMs = 0;
+      return null;
+    }
+    return nowMs >= a.nightPostRetryMs && !port.blocked(watch.x, watch.y) ? watch : null;
+  }
+
+  /** 只保留原驻足后同一目标的一次续步机会；脚和障碍仍由原 actSocial 实步判。 */
+  function hasResumableTalkTarget(a: Agent, nowMs: number, exclude: readonly string[]): boolean {
+    const t = a.target;
+    if (t === null || t.refId === null || t !== a.talkSocialTarget || a.behavior !== 'SOCIAL' || a.done ||
+        nowMs < a.waitUntilMs || nowMs - a.behaviorSinceMs > NPC_BEHAVIOR_TIMEOUT_MS || exclude.includes(t.refId)) return false;
+    const p = playerSnap.find(player => player.id === t.refId);
+    return p !== undefined && Math.hypot(p.x - a.x, p.y - a.y) <= NPC_SOCIAL_RANGE &&
+      Math.hypot(p.x - t.x, p.y - t.y) >= NPC_ARRIVE_EPS;
+  }
+
   /* ── 决策 ── */
-  function think(a: Agent, nowMs: number): void {
+  function think(a: Agent, nowMs: number, watch: NightWatch | null): void {
+    const previousThinkMs = a.lastThinkMs;
     a.lastThinkMs = nowMs;
     pruneAvoid(a, nowMs);
     const child = a.stage === 'CHILD';
@@ -1115,12 +1148,16 @@ export function createNpcSim(
       }
     }
 
+    // 原退避、正在做的合成及原吃饭/休养评分仍可优先；候夜岗不再为闲活另圈资源。
+    const nightPost = watch !== null && !continuingRetreat &&
+      !(a.behavior === 'CRAFT' && !a.done && a.target === null && a.craftHomeWork !== null) ? watch : null;
+
     // 狩猎 / 采集目标都在拴绳之内(孩子 = 家附近 11 格,不狩猎、不远采);查询半径取「离绳边缘的余量」
     const reach = leashReach(a);
 
     // 狩猎目标:不在镇子安全区内、不比自己强太多;不合格的记进回避环,下次问世界会跳过它
     let huntTarget: Target | null = null;
-    if (!child && a.hp >= NPC_HUNT_MIN_HP && reach >= NPC_MIN_REACH) {
+    if (nightPost === null && !child && a.hp >= NPC_HUNT_MIN_HP && reach >= NPC_MIN_REACH) {
       const m = findMob(a, Math.min(NPC_HUNT_RANGE, reach), exclude, nowMs);
       if (m !== null) {
         if (inTown(m.x, m.y) || m.level - a.level > NPC_HUNT_MAX_LEVEL_GAP) addAvoid(a, m.mobKey, nowMs);
@@ -1130,7 +1167,7 @@ export function createNpcSim(
 
     let gatherTarget: Target | null = null;
     let replacedResourceId: string | undefined;
-    if (reach >= NPC_MIN_REACH) {
+    if (nightPost === null && reach >= NPC_MIN_REACH) {
       const target = a.target;
       const previousResourceId = a.behavior === 'GATHER' && target !== null && target.gatherReservedFor === a.npcId
         ? target.refId ?? undefined : undefined;
@@ -1147,7 +1184,7 @@ export function createNpcSim(
       }
     }
 
-    const recipe = child ? null : pickRecipe(a.npcId);
+    const recipe = child || nightPost !== null ? null : pickRecipe(a.npcId);
 
     let socialTarget: Target | null = null;
     const priorSocialId = a.behavior === 'SOCIAL' && a.stage === 'ADULT' && !leashed
@@ -1155,7 +1192,7 @@ export function createNpcSim(
     /* 旧目标没出现、读数无效或重复 ID，均不能证明已离开范围。 */
     let priorSocialDistance: number | null | undefined;
     let nearest = Infinity;
-    for (const p of playerSnap) {
+    for (const p of nightPost === null ? playerSnap : []) {
       /* 够不着的玩家(隔墙 / 屋内)放弃后记进回避环:否则贴墙侧移每拍都成功,SOCIAL 永远是最高分(stuck 车道 M3)。 */
       if (exclude.includes(p.id)) continue;
       const d = Math.hypot(p.x - a.x, p.y - a.y);
@@ -1169,7 +1206,7 @@ export function createNpcSim(
     }
 
     const pc = primaryClass(a.classes);
-    const scores = scoreBehaviors(needs, {
+    const scoreContext: NpcScoreContext = {
       stage: a.stage,
       threatened,
       canEat: edible,
@@ -1178,8 +1215,14 @@ export function createNpcSim(
       canCraft: recipe !== null && !homeCooling,
       canSocial: socialTarget !== null,
       combatBias: pc === 'SWORDSMAN' || pc === 'MAGE',
-    });
-    const best = chooseBehavior(scores, a.behavior, NPC_STICKINESS) ?? 'PATROL';
+    };
+    const best = chooseBehavior(scoreBehaviors(needs, scoreContext), a.behavior, NPC_STICKINESS) ?? 'PATROL';
+    if (nightPost !== null && best === 'PATROL' && hasResumableTalkTarget(a, nowMs, exclude) &&
+        chooseBehavior(scoreBehaviors(needs, { ...scoreContext, canSocial: true }), a.behavior, NPC_STICKINESS) === 'SOCIAL') {
+      // 不抢旧路的这一步，也不新开一轮驻足。原 actSocial 只走一次；次拍可正常重新决定是否夜巡。
+      a.lastThinkMs = previousThinkMs;
+      return;
+    }
 
     /* 只续这次已到家开工的成年居民；重评分不能把同一轮当成再次到家。 */
     if (best === 'CRAFT' && a.behavior === best && a.stage === 'ADULT' && !tethered(a) &&
@@ -1198,6 +1241,11 @@ export function createNpcSim(
     } else if (a.done) {
       a.target = null;
       a.done = false;
+    }
+
+    if (nightPost !== null && best === 'PATROL') {
+      if (a.target?.nightPost !== true) setTarget(a, { x: nightPost.x, y: nightPost.y, refId: null, nightPost: true });
+      return;
     }
 
     if (a.target !== null) {
@@ -1465,6 +1513,12 @@ export function createNpcSim(
     if (a.done || nowMs < a.waitUntilMs) return;
     switch (a.behavior) {
       case 'PATROL': {
+        if (a.target?.nightPost === true) {
+          if (approach(a, a.target, NPC_WALK_STEP, NPC_NIGHT_POST_EPS, nowMs, true) === 'GAVE_UP') {
+            a.nightPostRetryMs = nowMs + NPC_HOME_COOL_MS;
+          }
+          return;
+        }
         if (a.target === null) setTarget(a, pickPatrolTarget(a, rng));
         const r = approach(a, a.target!, NPC_WALK_STEP, NPC_ARRIVE_EPS, nowMs);
         if (r === 'ARRIVED') {
@@ -1492,9 +1546,14 @@ export function createNpcSim(
       continueRetreat(a, nowMs);
       return;
     }
+    const watch = openNightWatch(a, nowMs);
+    if (watch === null && a.target?.nightPost === true) {
+      a.target = null;
+      a.done = true;
+    }
     const sinceThink = nowMs - a.lastThinkMs;
     const interval = a.hp < NPC_FLEE_HP_RATIO ? NPC_THINK_MS : NPC_MIN_DWELL_MS;
-    if (sinceThink >= NPC_THINK_MS && (a.done || sinceThink >= interval)) think(a, nowMs);
+    if (sinceThink >= NPC_THINK_MS && (a.done || sinceThink >= interval)) think(a, nowMs, watch);
     if (nowMs - a.behaviorSinceMs > NPC_BEHAVIOR_TIMEOUT_MS) {
       a.behaviorSinceMs = nowMs;
       a.target = null;
