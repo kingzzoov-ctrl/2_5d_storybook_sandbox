@@ -44,6 +44,8 @@ export interface R2LowlandsAuthority<S,J> extends Party<S> {
   courierRecoveryStatus?(session:S,seat:TrustedDawnCreekSeat,consignmentSeq:number):
     'revoked-no-pending-work'|'authorized'|'work-pending'|'unknown';
   hasActiveAxeLoan(actor:string):boolean;
+  /** Authorize Dawn boards and paid axes independently. Missing = both closed. */
+  mayCraftDawn?(session:S,actor:string,visit:number,product:151|201):boolean;
   /** Explicit normal-world feature approval. No production station by default. */
   mayInstallFormalPost?():boolean;
 }
@@ -53,9 +55,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   // An unverified/ambient SQL transaction is not an authoritative boundary
   // for either publishing hydraulics or returning durable route receipts.
   if(dawnCreekTransactionState(db)!=='idle')throw Error('R2 Lowlands requires SQLite outer-transaction status');
-  let retired=false,arrivalUnconfirmed=false;
+  let retired=false,arrivalUnconfirmed=false,benchPaused=false;
   let bound:ReturnType<typeof assembleFormalDawnAndCreekOpening<S,J>>|null=null;
-  function validSave() {
+  function validSave() {return !benchPaused&&openedSave();}
+  function openedSave() {
     if(retired||(bound&&bound.bridge.unconfirmedCrossing()!==null))return false;
     let o:ReturnType<typeof authority.opened>;
     try {o=authority.opened();} catch {o=null;}
@@ -83,7 +86,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     world.setCell(x,y,cell);
     world.fluid.setCell(x,y,{elev:cell.elev,base:cell.base,solid:world.grid.isSolidAt(x,y),amount:terrain.initialAmounts[i]});
   }
-  const writers=bindLowlandsWriters(db,domain,{[dawn]:roomId,[creek]:creekRoomId},version,validSave);
+  const writers=bindLowlandsWriters(db,domain,{[dawn]:roomId,[creek]:creekRoomId},version,openedSave,()=>!benchPaused);
   const roomDb=writers.adapters[creek];
   const rt=new RoomRuntime({roomId:creekRoomId,ownerId:options.ownerId,clock:options.clock,host:world,
     spawnOrigin:{x:terrain.entry[0]+.5,y:terrain.entry[1]+.5}},roomDb);
@@ -263,10 +266,23 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   }
   bound=assembleFormalDawnAndCreekOpening(options,{
     opened:()=>validSave()?{db,scope:domain,roomId}:null,
+    bench:{
+      approved:(s,actor,visit,product)=>!benchPaused&&authority.mayCraftDawn?.(s,actor,visit,product)===true,
+      pause:value=>{benchPaused=value;},
+      current(s,actor,visit){
+        if(placing||transferring||!openedSave()||!authority.hasOwnCharacter(actor))return false;
+        const a=authority.seatOf(s),b=bodies.get(actor);
+        return !!a&&same(a,domain)&&a.actorId===actor&&a.visit===visit&&a.region===dawn&&
+          b?.region===dawn&&b.visit===visit&&sim(dawn).physics.bodies.get(actor)===b.body&&
+          runtime(dawn).members.get(actor)?.connected===true&&authority.currentSessionOf(actor)===s&&
+          writers.current(actor,dawn,visit);
+      },
+    },
     admissionOf(j:J){const a=admit(j);return a?{...a,region:dawn,mapVersion:version[dawn]}:null;},
     seatOf:(s:S)=>authority.seatOf(s),
   },{
     openedSave:()=>validSave()?{connection:db,domain}:null,
+    actionPaused:()=>benchPaused,
     characterWrites:{begin:writers.begin,transfer,verify:writers.verify},
     roomContent(r){
       if(!validSave())return null;
@@ -426,7 +442,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     /** No authority/preview tool, unrestricted legacy RoomRuntime action or identity is projected. */
     dawn:Object.freeze({read:opening.readOwn,inspect:opening.inspectFountain,confirm:opening.confirmFountain,
       choose:opening.chooseShift,take:opening.takePost,return:opening.returnPost,deliver:opening.deliverPost,
-      lamp:opening.readReturnLamp,bookmark:opening.keepBookmark,craft:opening.craftOnBench}),
+      lamp:opening.readReturnLamp,bookmark:opening.keepBookmark,craft:opening.craftOnBench,
+      craftAxe:opening.craftAxe,readBench:opening.readBench,reconcileBench:opening.reconcileBench}),
     creek:Object.freeze({
       read:bridge.creek.readOwn,observe:bridge.creek.observe,waterworks,
       accept(s:S,r:'repair'|'courier'|'ecology'){

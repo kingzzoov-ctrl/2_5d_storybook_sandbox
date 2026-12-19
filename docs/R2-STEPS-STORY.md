@@ -40,6 +40,8 @@
 
 ## R2-QUE-01
 
+> **受信双房木班候选**　Codex 基于 #262 的 2072156，`feat/r2-que01-dawn-bench`。先核[原件、工台和旧单](R2-DAWN-WORKSHOP-RECOVERY.md)，再审[事务与核账](../server/src/net/r2_dawn_bench.ts)。缺显式授权仍走邮路。未开生产、未解旧单，独立复审及实库验收另计。
+
 > **本人重连旧卡已合**｜[#234](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/234) 仅收起当前失联的旧居民卡，不清真实个人任务、不补发或重试，实际新对话照开。
 
 > **普通触屏交差遮挡已合：主线代理（sol_story）交件、世界代理（sol_world）静审**｜[#228](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/228) 分开真原触屏搭话入口和窄横居民卡，不改接取或发奖。当前继续核 D0 真开场与普通同人重连旧卡。｜2026-12-18 15:05（UTC+8）。
