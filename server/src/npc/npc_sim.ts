@@ -1247,7 +1247,8 @@ export function createNpcSim(
     }
 
     /* 只续这次已到家开工的成年居民；重评分不能把同一轮当成再次到家。 */
-    if (best === 'CRAFT' && a.behavior === best && a.stage === 'ADULT' && !tethered(a) &&
+    if (best === 'CRAFT' && a.behavior === best && a.stage === 'ADULT' &&
+        (!tethered(a) || (a.craftHomeWork !== null && checksCraftHome(a))) &&
         !a.done && a.target === null && a.waitUntilMs > 0) return;
 
     if (best !== a.behavior) {
@@ -1441,7 +1442,11 @@ export function createNpcSim(
   }
 
   function checksCraftHome(a: Agent): boolean {
-    return ordinaryCraftHomeRoom === roomId && a.stage === 'ADULT' && !tethered(a);
+    if (a.stage !== 'ADULT') return false;
+    if (ordinaryCraftHomeRoom === roomId && !tethered(a)) return true;
+    // 只核仍保留热成长本人证的同房活体，冷开时已成年或仅在名册者不借证。
+    return ordinaryBirthStage?.roomId === roomId && a.mode === 'NEAR' &&
+      !a.gone && a.hp > 0 && a.confirmedBirthNpcId === a.npcId;
   }
 
   /** 每个实际近景拍至多查一次正在用的开工票；驻足时不结算，仍可发现脚位被堵。 */
