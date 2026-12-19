@@ -2415,6 +2415,11 @@ const ASSET_LEDGER_EXPORT = Symbol('assetLedgerExport');
 
 type LedgerRestoreKind = PlayerLedgerObservation['kind'] | 'no-db' | 'retained-local' | 'read-error';
 
+// Negative evidence from the original transport seat, not an entitlement to a gift.
+type OrdinaryStarterRead = { readonly generation: number; uncertain: boolean };
+const unconfirmedStarterLedger = (kind: LedgerRestoreKind): boolean =>
+  kind === 'read-error' || kind === 'unreadable' || kind === 'tolerated-empty';
+
 type JoinAuditRecord = {
   userId: string;
   members: boolean;
@@ -3014,6 +3019,7 @@ export class RoomRuntime {
    * 而版本号留下的是**将来真要做补发时的原料**。
    */
   private readonly startingInventoryGranted = new Set<string>();
+  private readonly ordinaryStarterReads = new WeakMap<MemberSession, OrdinaryStarterRead>();
 
   /**
    * ★ WS-FND-156:本房间写过的台账行(观测用)。
@@ -3075,6 +3081,10 @@ export class RoomRuntime {
       }
     }
 
+    // Both ordinary transports supply this boolean, even in local play.
+    // In-process admissions omit it; its value is not an authorization here.
+    const ordinaryStarter = this.db !== null && typeof input.requireToken === 'boolean';
+
     if (this.status === RoomStatus.SLEEPING) this.wake();
 
     /* 宽限期已过的掉线成员:席位已被回收,本次按「访客重进」对待 ——
@@ -3121,6 +3131,7 @@ export class RoomRuntime {
            `res.ok` / `res.resumed` / `res.snapshot`,**没有一处**把 `res.token`
            回给客户端 ⇒「手里那张老凭证还能不能用」只能由上面那条口径决定。 */
         const userId = input.userId;
+        const generation = ordinaryStarter ? this.memberGens.get(userId) : undefined;
         const offlineAt = existing.disconnectedAtMs;
         const player = this.state.players.find((p) => p.id === userId);
         const stillOriginal = (): boolean => this.status !== RoomStatus.CLOSED
@@ -3141,7 +3152,16 @@ export class RoomRuntime {
           }
           if (!stillOriginal()) return rejectResume('原离线席位已变更');
           /* 仍执行原来的幂等发放检查；普通背包另走独立载荷，不改变这份人物快照。 */
-          this.grantStartingInventory(userId);
+          if (ordinaryStarter) {
+            const source = this.ordinaryStarterReads.get(existing);
+            this.grantStartingInventoryForAttempt({
+              userId,
+              isCurrent: () => stillOriginal() && this.memberGens.get(userId) === generation,
+              applied: null,
+            }, { source: source?.generation === generation ? source : undefined });
+          } else {
+            this.grantStartingInventory(userId);
+          }
           if (!stillOriginal()) return rejectResume('原离线席位已变更');
           this.touch(now);
           existing.token = token;
@@ -3349,7 +3369,14 @@ export class RoomRuntime {
          这条走 `users.exp` / `users.talent_json`(修前它们**生产 0 写入**)。
          失败不抛(入场不该因为一份经验起不来),但记 `lastProgressionRestore*`。 */
       this.restorePlayerProgression(input.userId);
-      this.grantStartingInventoryForAttempt(starter);
+      if (ordinaryStarter) {
+        if (!starter.isCurrent()) throw new Error('起始背包发放席位已变更');
+        const source = { generation: memberGen, uncertain: unconfirmedStarterLedger(ledgerRead.kind) };
+        this.ordinaryStarterReads.set(session, source);
+        this.grantStartingInventoryForAttempt(starter, { source, first: ledgerRead.kind });
+      } else {
+        this.grantStartingInventoryForAttempt(starter);
+      }
 
       this.touch(now);
 
@@ -3546,7 +3573,10 @@ export class RoomRuntime {
     });
   }
 
-  private grantStartingInventoryForAttempt(attempt: StartingInventoryAttempt): StartingInventoryReport {
+  private grantStartingInventoryForAttempt(
+    attempt: StartingInventoryAttempt,
+    ordinary?: { source?: OrdinaryStarterRead; first?: LedgerRestoreKind },
+  ): StartingInventoryReport {
     const { userId } = attempt;
     const now = this.clock.nowMs();
     const capacity = this.carryCapacityOf(userId);
@@ -3598,10 +3628,50 @@ export class RoomRuntime {
       });
     }
 
-    /* 闸 2:权威账里已经有东西 ⇒ 他不是「空手的新玩家」。
-       库基线也算(它由 `authoritativeItemTotal` 与房间账相加)⇒ 将来背包真的落库后,
-       这条会挡住「新房间实例 + 老存档」这种**跨进程**的重复发放。 */
-    const owned = this.authoritativeItemTotal(userId);
+    /* 闸 2:已有实物或未确认的空包都不能发。非普通传输入席保留旧读口。 */
+    let owned: number;
+    if (ordinary === undefined) {
+      owned = this.authoritativeItemTotal(userId);
+    } else {
+      const { source, first } = ordinary;
+      const db = this.db;
+      const unavailable = () => record({
+        ...base, verdict: 'FAILED', reason: '未确认原背包或物品基线，未发起始背包',
+      });
+      if (!attempt.isCurrent()) throw new Error('起始背包发放席位已变更');
+      if (db === null || source === undefined || source.uncertain) return unavailable();
+      const knownPositive = (kind: LedgerRestoreKind | undefined) =>
+        kind === 'canonical-positive' || kind === 'tolerated-positive';
+      const hasItems = () => record({
+        ...base, verdict: 'SKIPPED', reason: '原账已有物品，未发起始背包',
+      });
+      if (knownPositive(first)) return hasItems();
+      let current: PlayerLedgerObservation;
+      try {
+        current = observePlayerLedger(db, userId);
+      } catch {
+        source.uncertain = true;
+        return unavailable();
+      }
+      if (unconfirmedStarterLedger(current.kind)) {
+        source.uncertain = true;
+        return unavailable();
+      }
+      if (knownPositive(current.kind)) return hasItems();
+      // Only a fresh join can give two independent observations before user-row creation.
+      const eligibleBaseline = first === 'missing-user'
+        ? current.kind === 'missing-user'
+        : current.kind === 'uninitialized' || current.kind === 'canonical-empty';
+      if (!eligibleBaseline) return unavailable();
+      let baseline: number | null;
+      try {
+        baseline = peekItemTotalOf(db, userId);
+      } catch {
+        return unavailable();
+      }
+      if (baseline === null) return unavailable();
+      owned = (this.inventoryTotals.get(userId) ?? 0) + baseline;
+    }
     if (owned > 0) {
       return record({
         ...base,
