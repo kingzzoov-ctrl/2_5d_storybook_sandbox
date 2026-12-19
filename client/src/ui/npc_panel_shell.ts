@@ -340,7 +340,7 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
   interface Els { layer: HTMLElement; card: HTMLElement; title: HTMLElement; rows: HTMLElement; foot: HTMLElement; hint: HTMLElement }
   let els: Els | null = null;
   let open = false;
-  let last: (ReceiptFacts & { readonly plainTalk?: string }) | null = null;
+  let last: (ReceiptFacts & { readonly plainTalk?: string; readonly halfBeatOpeningLine?: string }) | null = null;
   let drawnSig = '';
   const rewards = new Map<string, NpcPanelReward>();
 
@@ -353,8 +353,9 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
     const view = panelViewOf(last, { rewards, itemName: ports.itemName, have: ports.have, touch: ports.touch });
     const foot = markerFootnote(ports.npcs(), ports.offerOf, last.npcId);
     const note = last.quest?.turnInNote;
-    const rows = last.plainTalk !== undefined ? [last.plainTalk]
+    const statusRows = last.plainTalk !== undefined ? [last.plainTalk]
       : note === undefined ? view.rows : [`上次交谈提示：${note}`, ...view.rows];
+    const rows = last.halfBeatOpeningLine === undefined ? statusRows : [...statusRows, last.halfBeatOpeningLine];
     const sig = [view.title, ...rows, view.hint, foot].join('\u0001');
     if (sig === drawnSig) return;
     drawnSig = sig;
@@ -413,10 +414,18 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
       if (facts === null) return false;
       if (facts.quest !== null && facts.quest.reward !== null) rewards.set(facts.quest.id, facts.quest.reward);
       // 只用这张触屏闲聊卡本次成功回执的原文；下一张卡不继承上一句。
-      const said = effect as { line?: unknown; questId?: unknown };
+      const said = effect as Record<string, unknown>;
       last = ports.touch && facts.quest === null && said.questId === undefined
         && typeof said.line === 'string' && said.line.trim() !== ''
         ? { ...facts, plainTalk: said.line } : facts;
+      // 「差半个音」首次接下时，原话末尾有收话人；只留在这一次手机卡。
+      if (ports.touch && facts.npcId === 'npc_watchman' && facts.quest?.id === 'quest_town_main2' &&
+          said.questKind === 'relay' && said.questStatus === 'available' && said.questNow === 'accepted' &&
+          said.accepted === true && said.turnedIn === undefined && said.rewardItemId === undefined &&
+          said.rewardCount === undefined && said.note === undefined && said.needItemId === undefined &&
+          said.needCount === undefined && typeof said.line === 'string' && said.line.trim() !== '') {
+        last = { ...facts, halfBeatOpeningLine: said.line };
+      }
       drawnSig = '';
       /* 先摆内容再宣布展开:`onShow` 里装配根收起别的面板,不该看到一块半成品。 */
       render();
