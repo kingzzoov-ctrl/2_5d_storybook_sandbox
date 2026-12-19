@@ -264,6 +264,8 @@ export function createNpcLive(
   persistentStore?: LivingWorldStore,
   /** 繁衍调度者的世界读口(房间格集 / 格内物品 / 墙钟 / 名册回调);只有与 `persistentStore` 同时给才建调度者,缺省 ⇒ 与不接繁衍逐位相同。 */
   breed?: BreedDriverOptions,
+  /** Server clock for the ordinary file world's original night watch only. */
+  nightClock?: () => boolean | null,
 ): NpcLive {
   /* 给了持久库才走「库出错不拖垮 tick」的兜底;不给 ⇒ 内存库,tick 的行为与存档接线之前逐位相同(见头注释「存储」)。 */
   const persistent = persistentStore !== undefined;
@@ -370,8 +372,15 @@ export function createNpcLive(
   });
   /* 类型标注不能省:两个实例的「谁在问」反查都引用自己(惰性,只在 tick 里被调用),没有标注 TS 推不出类型。 */
   const ordinaryFile = isBoundOrdinaryFileNpcRoom(base, roomId);
-  const craftHomeOpts = ordinaryFile ? { ordinaryCraftHomeRoom: roomId } : undefined;
-  const sim: NpcSim = createNpcSim(store, portOf(askerIn(() => sim.agentViews())), craftHomeOpts);
+  const guards = ordinaryFile && nightClock !== undefined ? defs.filter(d => d.id === 'npc_ruins_guard') : [];
+  const guard = guards.length === 1 ? guards[0] : undefined;
+  const ordinaryOpts = ordinaryFile ? {
+    ordinaryCraftHomeRoom: roomId,
+    ...(guard !== undefined && nightClock !== undefined && Number.isSafeInteger(guard.home.x) && Number.isSafeInteger(guard.home.y) ? {
+      nightWatch: { npcId: guard.id, x: guard.home.x + WIRE_OFFSET, y: guard.home.y + WIRE_OFFSET, isNight: nightClock },
+    } : {}),
+  } : undefined;
+  const sim: NpcSim = createNpcSim(store, portOf(askerIn(() => sim.agentViews())), ordinaryOpts);
   sim.load(roomId, 0);
   const nativeDialogue = ordinaryFile ? breed?.onDialogueRoster : undefined;
   /* 孩子内核:名册视图 `kidStore` 一开始是空的,所以这里不 `load`;孩子入册(`admit`)才载入,没有孩子就一拍都不跑。 */

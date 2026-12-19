@@ -619,10 +619,14 @@ export function createHost(
         } catch {
           /* 文件身份无法核实时继续用旧骰，不因为这个读失败而降级居民库。 */
         }
+        let nightClock: (() => boolean | null) | undefined;
         if (typeof mainFile === 'string' && mainFile.length > 0 && mainFile !== ':memory:') {
           bindOrdinaryBirthColourRoom(lazyStore, roomId);
+          const grid = sim.grid;
+          // Use the same live night boundary as sensors and spawns; an old hook cannot keep a new world's watch.
+          nightClock = () => sim.grid === grid && sim.roomId === roomId ? sim.isNightNow() : null;
         }
-        live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed, lazyStore, breedOptions);
+        live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed, lazyStore, breedOptions, nightClock);
         /* 重启后不必等第一个调度周期:库里已有的孩子立刻进名册。 */
         applyRoster(listBredChildDialogue(lazyStore, roomId));
       } catch (e) {
