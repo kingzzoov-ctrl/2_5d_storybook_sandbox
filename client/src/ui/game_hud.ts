@@ -20,6 +20,13 @@ export interface GameHudOfferPrompt {
   readonly owner: Readonly<{ session: object; epoch: number; roomId: string; actorId: string }>;
 }
 
+/** 触屏本次实画的谈话意图；没有当前欢迎证据的预显卡仍不可发动作。 */
+export interface GameHudTalkPrompt {
+  readonly text: string;
+  readonly npcId: string;
+  readonly welcome: object | null;
+}
+
 /** HUD 一帧的输入。字段缺失一律用 `null`,不编数字。 */
 export interface GameHudView {
   /** 本地玩家;`null` = 权威第一帧还没到 */
@@ -32,6 +39,7 @@ export interface GameHudView {
   prompt: string;
   /** 有验证要求的献祭:一并绘制文字和动作证据,不能将证据贴到另一条普通提示上。 */
   offerPrompt?: GameHudOfferPrompt;
+  talkPrompt?: GameHudTalkPrompt;
   /** 最近一条反馈(动作回执 / 台词);空串 = 不显示 */
   toast: string;
   /** 背包明细(按物品 id 升序);来自服务端的 `inventory` 帧 */
@@ -81,6 +89,8 @@ export function heldLineOf(name: string, placeMode: boolean): string {
 /** 仅当前已欢迎的本人整包；事件处理时也要重新读取，不能只信画面。 */
 interface TouchHotbarSnapshot {
   readonly owner: GameHudOfferPrompt['owner'];
+  /** Exact accepted welcome object; that can change even with the same physical seat tuple. */
+  readonly welcome?: object;
   readonly bag: GameHudView['bag'];
 }
 
@@ -88,16 +98,35 @@ function sameHotbarOwner(a: TouchHotbarSnapshot['owner'], b: TouchHotbarSnapshot
   return a.session === b.session && a.epoch === b.epoch && a.roomId === b.roomId && a.actorId === b.actorId;
 }
 
+/** One actual, selected phone-bag view, never an acknowledgement of a drink. */
+export interface PhoneTeaPaint {
+  readonly welcome: object;
+  readonly selection: object;
+  readonly bag: GameHudView['bag'];
+  readonly count: number;
+  readonly verify: boolean;
+}
+
+export function samePhoneTeaPaint(a: PhoneTeaPaint | null, b: PhoneTeaPaint | null): boolean {
+  return a !== null && b !== null && a.welcome === b.welcome && a.selection === b.selection &&
+    a.bag === b.bag && a.count === b.count && a.verify === b.verify;
+}
+
 /** HUD 上玩家能点的东西。 */
 export interface GameHudEvents {
   /** 情境提示卡被点(手机上它就是互动键) */
   onPrompt?: () => void;
-  /** true 表示已处理或阻止本次点击;不再走旧分派。只传实际写进卡片的献祭视图。 */
-  onGuardedPrompt?: (painted: GameHudOfferPrompt | null) => boolean;
+  /** true 表示已处理或阻止本次点击;不再走旧分派。只传实际写进卡片的意图。 */
+  onGuardedPrompt?: (offer: GameHudOfferPrompt | null, talk?: GameHudTalkPrompt | null) => boolean;
   /** 快捷栏某一格被点(传物品 id) */
   onSelectItem?: (itemId: number) => void;
+  /** 只选手机快栏当前真包里的物件，不调用原点放开关。 */
+  onSelectTouchItem?: (itemId: number) => void;
   /** 只供普通触屏宿主，未给时旧八格与点击行为不变。 */
   readTouchHotbar?: () => TouchHotbarSnapshot | null;
+  readPhoneTea?: () => PhoneTeaPaint | null;
+  onPhoneTea?: (painted: PhoneTeaPaint) => void;
+  canPlacePhoneTea?: (rect: Pick<DOMRectReadOnly, 'left' | 'right' | 'top' | 'bottom'>) => boolean;
   /** 触屏互动按钮被点(传对应的键名 `e` 采集 / `f` 拾取);不给 ⇒ 不显示按钮(键盘设备) */
   onAction?: (key: 'e' | 'f') => void;
   /** 单独的「拆除」按钮，不复用采集或根据目标类型分派。仅触屏宿主提供。 */
@@ -222,6 +251,8 @@ export interface GameHud {
   /** 这个屏幕点是不是落在提示卡上(给「UI 先于摇杆/攻击」的互斥判定用)。 */
   hitAt: (x: number, y: number) => boolean;
   update: (view: GameHudView, nowMs: number) => void;
+  /** Remove the temporary physical hotbar key observers when the ordinary HUD is torn down. */
+  disposeTouchHotbarKeys: () => void;
 }
 
 const S_ROOT = 'position:fixed;inset:0;pointer-events:none;z-index:20;'
@@ -232,6 +263,12 @@ const S_CARD = 'position:absolute;background:rgba(62,39,35,.82);border:2px solid
 const S_TEXT_CAP = 'max-height:56px;overflow:hidden;line-height:18px;';
 const S_BAR = 'height:12px;border-radius:6px;background:rgba(0,0,0,.35);overflow:hidden;margin-top:5px;';
 
+type PhoneTeaExposure = { readonly paint: PhoneTeaPaint };
+
+type PhoneTeaElements = {
+  card: HTMLElement; content: HTMLElement; healthText: HTMLElement; button: HTMLDivElement; verify: HTMLElement;
+};
+
 export function createGameHud(): GameHud {
   let els: {
     meName: HTMLElement; meFill: HTMLElement; meText: HTMLElement;
@@ -239,22 +276,207 @@ export function createGameHud(): GameHud {
     prompt: HTMLElement; toast: HTMLElement;
     hotbar: HTMLElement; bagText: HTMLElement; heldText: HTMLElement; pageButton: HTMLButtonElement | null;
     actionBtns: HTMLElement[];
+    tea: PhoneTeaElements | null;
   } | null = null;
   let hotbarSig = '';
   let hotbarPage = 0;
   let paintedPage = 0;
   let paintedHotbar: TouchHotbarSnapshot | null = null;
   let readTouchHotbar: GameHudEvents['readTouchHotbar'];
-  let onSelect: ((itemId: number) => void) | undefined;
-  const ownsPaintedHotbar = (): boolean => {
+  let onSelect: GameHudEvents['onSelectItem'];
+  let onSelectTouch: GameHudEvents['onSelectTouchItem'];
+  const currentPaintedHotbar = (): TouchHotbarSnapshot | null => {
     const live = readTouchHotbar?.();
     return live != null && paintedHotbar !== null && hotbarPage === paintedPage &&
-      sameHotbarOwner(live.owner, paintedHotbar.owner) && live.bag === paintedHotbar.bag;
+      sameHotbarOwner(live.owner, paintedHotbar.owner) && live.welcome === paintedHotbar.welcome &&
+      live.bag === paintedHotbar.bag ? live : null;
+  };
+  let readPhoneTea: GameHudEvents['readPhoneTea'];
+  let canPlacePhoneTea: GameHudEvents['canPlacePhoneTea'];
+  // Object identity belongs to one drawing only, even if the same tea is shown again later.
+  let teaExposure: PhoneTeaExposure | null = null;
+  const teaFits = (tea: PhoneTeaElements): boolean => {
+    const rect = tea.button.getBoundingClientRect(), card = tea.card.getBoundingClientRect();
+    // Preserve the full HP readout: 24px padding plus the new 46px column.
+    return tea.card.clientWidth >= 130 && tea.healthText.offsetWidth <= tea.card.clientWidth - 70 &&
+      rect.width >= 44 && rect.height >= 44 &&
+      canPlacePhoneTea?.({ left: rect.left, right: rect.right, top: card.top, bottom: card.bottom }) === true;
+  };
+  const currentTeaExposure = (): PhoneTeaExposure | null => {
+    const ui = els?.tea, exposure = teaExposure;
+    return !keysDisposed && ui != null && exposure !== null && !exposure.paint.verify &&
+      ui.button.isConnected && ui.button.parentNode === ui.card && ui.button.style.visibility === 'visible' &&
+      samePhoneTeaPaint(exposure.paint, readPhoneTea?.() ?? null) && teaFits(ui) ? exposure : null;
   };
   let nameOf: ((itemId: number) => string | undefined) | undefined;
   let lastToast = '';
   let toastUntil = 0;
   let paintedOffer: GameHudOfferPrompt | null = null;
+  let paintedTalk: GameHudTalkPrompt | null = null;
+
+  type PageKey = 'Space:0' | 'Enter:0' | 'NumpadEnter:3';
+  /** Null welcome means the button swallowed a real first down but never admitted its action. */
+  type PagePress = { readonly button: HTMLButtonElement; readonly welcome: object | null; retired: boolean };
+  const pagePresses = new Map<PageKey, PagePress>();
+  let keyDocument: Document | null = null;
+  let keysDisposed = false;
+  const pageKey = (ev: KeyboardEvent): PageKey | null => {
+    if (!ev.isTrusted) return null;
+    if (ev.code === 'Space' && ev.location === 0) return 'Space:0';
+    if (ev.code === 'Enter' && ev.location === 0) return 'Enter:0';
+    if (ev.code === 'NumpadEnter' && ev.location === 3) return 'NumpadEnter:3';
+    return null;
+  };
+  const pagePressMoved = (press: PagePress, ev: KeyboardEvent, welcome: object | undefined): boolean =>
+    press.retired || ev.target !== press.button || press.button !== els?.pageButton || !press.button.isConnected ||
+    press.button.ownerDocument.activeElement !== press.button ||
+    (welcome !== undefined && welcome !== press.welcome);
+  const retirePagePresses = (button?: HTMLButtonElement): void => {
+    for (const press of pagePresses.values()) {
+      if (button === undefined || button === press.button) press.retired = true;
+    }
+  };
+  const onPageWindowBlur = (): void => { retirePagePresses(); };
+  const stopPageKeyObservers = (): void => {
+    const doc = keyDocument;
+    keyDocument = null;
+    if (doc === null) return;
+    doc.removeEventListener('keydown', onHeldPageKeyDown, true);
+    doc.removeEventListener('keyup', onHeldPageKeyUp, true);
+    doc.defaultView?.removeEventListener('blur', onPageWindowBlur);
+  };
+  function onHeldPageKeyDown(ev: KeyboardEvent): void {
+    const key = pageKey(ev);
+    if (key === null) return;
+    const press = pagePresses.get(key);
+    if (press === undefined) return;
+    if (!ev.repeat) {
+      // A true new down supersedes the old hold; it is not evidence that we received its keyup.
+      pagePresses.delete(key);
+      if (pagePresses.size === 0) stopPageKeyObservers();
+      return;
+    }
+    const welcome = readTouchHotbar?.()?.welcome;
+    const moved = pagePressMoved(press, ev, welcome);
+    if (!moved && welcome === press.welcome && press.button.style.display !== 'none') return;
+    if (moved) press.retired = true;
+    // Only this redirected or no-longer-admitted repeat: no browser activation or world key handler.
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
+  function onHeldPageKeyUp(ev: KeyboardEvent): void {
+    const key = pageKey(ev);
+    if (key === null) return;
+    const press = pagePresses.get(key);
+    if (press === undefined) return;
+    // Native Space release can click its new, already-active target. Cancel only that stale default,
+    // not propagation; other consumers may still observe the real release.
+    if (key === 'Space:0' && ev.key === ' ' && pagePressMoved(press, ev, readTouchHotbar?.()?.welcome)) {
+      ev.preventDefault();
+    }
+    pagePresses.delete(key);
+    if (pagePresses.size === 0) stopPageKeyObservers();
+  }
+
+  function mountPageButton(bar: HTMLElement): HTMLButtonElement {
+    // Same native keyboard/AT activation and same bottom row as the original page control.
+    const doc = bar.ownerDocument;
+    const b = doc.createElement('button');
+    b.type = 'button';
+    b.id = 'gh_hotbar_page';
+    b.style.cssText = 'display:none;min-height:24px;padding:0 8px;border:1px solid #f6d9a8;'
+      + 'border-radius:8px;background:rgba(62,39,35,.82);color:#fff8ec;font:inherit;font-size:12px;'
+      + 'white-space:nowrap;cursor:pointer;pointer-events:auto;touch-action:manipulation;';
+    b.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
+    const keepActivationLocal = (ev: KeyboardEvent): void => {
+      if (ev.key !== 'Enter' && ev.key !== ' ' && ev.code !== 'Space') return;
+      ev.stopPropagation();
+      if (keysDisposed || ev.type !== 'keydown' || ev.repeat || ev.defaultPrevented || ev.isComposing || ev.target !== b ||
+          doc.activeElement !== b || b !== els?.pageButton || !b.isConnected || b.parentNode !== bar ||
+          b.style.display === 'none') return;
+      const key = pageKey(ev), painted = paintedHotbar;
+      if (key === null || (key === 'Space:0' ? ev.key !== ' ' : ev.key !== 'Enter') ||
+          painted?.welcome === undefined || painted.bag.length <= HOTBAR_SLOTS) return;
+      const live = currentPaintedHotbar();
+      const admitted = live?.welcome !== undefined && live.bag.length > HOTBAR_SLOTS ? live.welcome : null;
+      // The old button swallowed this physical down even if a fresh pack or welcome invalidated its paint.
+      // Record only its cleanup in that gap; don't arm a native click now or at release after repaint.
+      if (admitted === null) ev.preventDefault();
+      pagePresses.set(key, { button: b, welcome: admitted, retired: admitted === null });
+      if (keyDocument !== null) return;
+      // Only while physical keys genuinely started on a focused, previously painted phone button are outstanding.
+      keyDocument = doc;
+      doc.addEventListener('keydown', onHeldPageKeyDown, true);
+      doc.addEventListener('keyup', onHeldPageKeyUp, true);
+      doc.defaultView?.addEventListener('blur', onPageWindowBlur);
+    };
+    b.addEventListener('keydown', keepActivationLocal);
+    b.addEventListener('keyup', keepActivationLocal);
+    b.addEventListener('blur', () => { retirePagePresses(b); });
+    b.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (b !== els?.pageButton || !b.isConnected || b.parentNode !== bar || b.style.display === 'none') return;
+      const live = currentPaintedHotbar();
+      if (live === null) return;
+      const pages = Math.ceil(live.bag.length / HOTBAR_SLOTS);
+      if (pages > 1) hotbarPage = (paintedPage + 1) % pages;
+    });
+    bar.appendChild(b);
+    return b;
+  }
+
+  function mountPhoneTea(card: HTMLElement, content: HTMLElement, healthText: HTMLElement,
+    drink: NonNullable<GameHudEvents['onPhoneTea']>): PhoneTeaElements {
+    const doc = card.ownerDocument;
+    const box = 'position:absolute;right:6px;top:50%;transform:translateY(-50%);width:44px;height:44px;visibility:hidden;';
+    // Match the existing touch-only gather and pickup controls, not the native keyboard pagers.
+    const button = doc.createElement('div');
+    button.id = 'gh_drink_tea';
+    button.setAttribute('role', 'button');
+    button.setAttribute('aria-label', '饮用暖心甜莓果茶');
+    button.textContent = '喝茶';
+    button.style.cssText = box + 'display:grid;place-items:center;border:2px solid #f6d9a8;border-radius:9px;'
+      + 'background:#3e2723;color:#fff8ec;font:700 13px system-ui,sans-serif;pointer-events:auto;touch-action:none;';
+    const verify = doc.createElement('div');
+    verify.style.cssText = box + 'display:grid;place-items:center;text-align:center;font:700 12px/14px system-ui,sans-serif;';
+    verify.setAttribute('role', 'status');
+    verify.setAttribute('aria-label', '饮用结果未确认，请核对当前背包和血条');
+    verify.textContent = '核对背包';
+    card.appendChild(button);
+    card.appendChild(verify);
+
+    type TeaTouch = { readonly pointer: number; readonly exposure: PhoneTeaExposure };
+    let touch: TeaTouch | null = null;
+    const inside = (ev: PointerEvent): boolean => {
+      const rect = button.getBoundingClientRect();
+      return ev.clientX >= rect.left && ev.clientX <= rect.right && ev.clientY >= rect.top && ev.clientY <= rect.bottom;
+    };
+    button.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (!ev.isTrusted || !ev.isPrimary || ev.button !== 0 || (ev.pointerType !== 'touch' && ev.pointerType !== 'pen')) return;
+      const exposure = currentTeaExposure();
+      touch = exposure === null ? null : { pointer: ev.pointerId, exposure };
+    });
+    const cancel = (ev: PointerEvent): void => { if (touch?.pointer === ev.pointerId) touch = null; };
+    button.addEventListener('pointercancel', cancel);
+    button.addEventListener('lostpointercapture', cancel);
+    button.addEventListener('pointermove', (ev) => {
+      if (touch !== null && touch.pointer === ev.pointerId && (!inside(ev) || touch.exposure !== currentTeaExposure())) cancel(ev);
+    });
+    button.addEventListener('pointerleave', cancel);
+    button.addEventListener('pointerup', (ev) => {
+      const pressed = touch;
+      if (pressed === null || pressed.pointer !== ev.pointerId) return;
+      touch = null;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (ev.isTrusted && ev.isPrimary && inside(ev) && pressed.exposure === currentTeaExposure()) {
+        drink(pressed.exposure.paint);
+      }
+    });
+    return { card, content, healthText, button, verify };
+  }
 
   return {
     mount(root, events): void {
@@ -271,9 +493,15 @@ export function createGameHud(): GameHud {
 
       const me = mk(`${S_CARD}top:10px;left:10px;width:min(46vw,220px);`, layer);
       me.id = 'gh_me';
-      const meName = mk('font-size:14px;font-weight:700;', me);
-      const meFill = mk('height:100%;background:#ff7a7a;border-radius:6px;width:0;', mk(S_BAR, me));
-      const meText = mk('font-size:12px;margin-top:3px;opacity:.9;', me);
+      readPhoneTea = events?.readPhoneTea;
+      canPlacePhoneTea = events?.canPlacePhoneTea;
+      const drink = events?.onPhoneTea;
+      const teaMount = readPhoneTea !== undefined && canPlacePhoneTea !== undefined && drink !== undefined ? drink : null;
+      const meContent = teaMount === null ? me : mk('', me);
+      const meName = mk('font-size:14px;font-weight:700;', meContent);
+      const meFill = mk('height:100%;background:#ff7a7a;border-radius:6px;width:0;', mk(S_BAR, meContent));
+      const meText = mk('font-size:12px;margin-top:3px;opacity:.9;' + (teaMount === null ? '' : 'width:max-content;white-space:nowrap;'), meContent);
+      const tea = teaMount === null ? null : mountPhoneTea(me, meContent, meText, teaMount);
 
       const target = mk(`${S_CARD}top:10px;left:50%;transform:translateX(-50%);width:min(40vw,240px);`
         + 'text-align:center;display:none;', layer);
@@ -300,9 +528,16 @@ export function createGameHud(): GameHud {
       prompt.style.cursor = 'pointer';
       prompt.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
-        const shown = prompt.isConnected && prompt.style.display !== 'none' &&
-          paintedOffer?.text === prompt.textContent ? paintedOffer : null;
-        if (events?.onGuardedPrompt?.(shown) !== true) events?.onPrompt?.();
+        const visible = prompt.isConnected && prompt.style.display !== 'none';
+        const shown = visible && paintedOffer?.text === prompt.textContent ? paintedOffer : null;
+        const talk = visible && paintedTalk?.text === prompt.textContent ? paintedTalk : null;
+        if (paintedTalk !== null && talk === null) return;
+        // A second touch still has button 0; only auxiliary mouse/pen buttons are not talk gestures.
+        if (talk !== null && (ev.pointerType === 'mouse' || ev.pointerType === 'pen') && ev.button > 0) {
+          ev.stopPropagation();
+          return;
+        }
+        if (events?.onGuardedPrompt?.(shown, talk) !== true) events?.onPrompt?.();
       });
       onSelect = events?.onSelectItem;
       nameOf = events?.itemName;
@@ -315,33 +550,10 @@ export function createGameHud(): GameHud {
       const hotbar = mk(`display:flex;gap:${HOTBAR_GAP_PX}px;padding:5px;border-radius:12px;`
         + 'background:rgba(62,39,35,.82);border:2px solid #f6d9a8;', bar);
       const bagText = mk('font-size:11px;opacity:.9;text-shadow:0 1px 2px #3e2723;', bar);
-      readTouchHotbar = onSelect === undefined ? undefined : events?.readTouchHotbar;
-      let pageButton: HTMLButtonElement | null = null;
-      if (readTouchHotbar !== undefined) {
-        // 与原背包计数共用底行，不拿掉任一物品格；宽触屏的父容器禁止 pointer-events。
-        const b = doc.createElement('button');
-        b.type = 'button';
-        b.id = 'gh_hotbar_page';
-        b.style.cssText = 'display:none;min-height:24px;padding:0 8px;border:1px solid #f6d9a8;'
-          + 'border-radius:8px;background:rgba(62,39,35,.82);color:#fff8ec;font:inherit;font-size:12px;'
-          + 'white-space:nowrap;cursor:pointer;pointer-events:auto;touch-action:manipulation;';
-        b.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
-        const keepActivationLocal = (ev: KeyboardEvent): void => {
-          // 留下原生按钮的 Enter/空格点击，不让它们触发场景键（空格攻击）。
-          if (ev.key === 'Enter' || ev.key === ' ' || ev.code === 'Space') ev.stopPropagation();
-        };
-        b.addEventListener('keydown', keepActivationLocal);
-        b.addEventListener('keyup', keepActivationLocal);
-        b.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          if (!b.isConnected || b.parentNode !== bar || b.style.display === 'none' ||
-              !ownsPaintedHotbar() || paintedHotbar === null) return;
-          const pages = Math.ceil(paintedHotbar.bag.length / HOTBAR_SLOTS);
-          if (pages > 1) hotbarPage = (paintedPage + 1) % pages;
-        });
-        bar.appendChild(b);
-        pageButton = b;
-      }
+      onSelectTouch = events?.onSelectTouchItem;
+      readTouchHotbar = onSelect === undefined && onSelectTouch === undefined ? undefined : events?.readTouchHotbar;
+      // 与原背包计数共用底行，不拿掉任一物品格；宽触屏的父容器禁止 pointer-events。
+      const pageButton = readTouchHotbar === undefined ? null : mountPageButton(bar);
 
       /* 采集与拾取保留自己的按键槽；旧槽 e 的触屏回调是采集，不是键盘拆除。 */
       const actionBtns: HTMLElement[] = [];
@@ -396,7 +608,7 @@ export function createGameHud(): GameHud {
         actionBtns.push(b);
       }
 
-      els = { meName, meFill, meText, target, targetName, targetFill, prompt, toast, hotbar, bagText, heldText, pageButton, actionBtns };
+      els = { meName, meFill, meText, target, targetName, targetFill, prompt, toast, hotbar, bagText, heldText, pageButton, actionBtns, tea };
     },
 
     hitAt(x, y): boolean {
@@ -407,6 +619,7 @@ export function createGameHud(): GameHud {
       };
       return (els.prompt.style.display !== 'none' && inside(els.prompt)) || inside(els.hotbar)
         || (els.pageButton !== null && els.pageButton.style.display !== 'none' && inside(els.pageButton))
+        || (els.tea !== null && els.tea.button.style.visibility === 'visible' && inside(els.tea.button))
         || els.actionBtns.some(inside);
     },
 
@@ -422,6 +635,21 @@ export function createGameHud(): GameHud {
         els.meText.textContent = `${Math.max(0, Math.round(view.me.hp))} / ${Math.round(view.me.maxHp)}`;
       }
 
+      if (els.tea !== null) {
+        const tea = els.tea;
+        const live = view.online && view.me !== null && !keysDisposed ? readPhoneTea?.() ?? null : null;
+        const next = live !== null && teaFits(tea) ? live : null;
+        // Retiring a drawing always destroys its identity, including a temporary hide with the same bag.
+        if (next === null) teaExposure = null;
+        else if (!samePhoneTeaPaint(teaExposure?.paint ?? null, next)) teaExposure = { paint: next };
+        tea.button.style.visibility = next !== null && !next.verify ? 'visible' : 'hidden';
+        tea.verify.style.visibility = next?.verify === true ? 'visible' : 'hidden';
+        tea.content.style.marginRight = next !== null ? '46px' : '';
+        els.meName.style.whiteSpace = next !== null ? 'nowrap' : '';
+        els.meName.style.overflow = next !== null ? 'hidden' : '';
+        els.meName.style.textOverflow = next !== null ? 'ellipsis' : '';
+      }
+
       if (view.target === null) {
         els.target.style.display = 'none';
       } else {
@@ -434,8 +662,21 @@ export function createGameHud(): GameHud {
       const cellPx = hotbarCellPx(els.hotbar.ownerDocument.defaultView?.innerWidth ?? 0);
       const liveHotbar = view.online ? readTouchHotbar?.() : undefined;
       const currentHotbar = liveHotbar != null && liveHotbar.bag === view.bag ? liveHotbar : null;
-      if (currentHotbar === null || paintedHotbar === null || !sameHotbarOwner(currentHotbar.owner, paintedHotbar.owner)) {
-        hotbarPage = 0;
+      const welcomeChanged = currentHotbar?.welcome !== paintedHotbar?.welcome;
+      if (welcomeChanged || currentHotbar === null || paintedHotbar === null ||
+          !sameHotbarOwner(currentHotbar.owner, paintedHotbar.owner)) hotbarPage = 0;
+      if (els.pageButton !== null) {
+        // Losing the last extra page must not leak a held Space by hiding a focused native button.
+        const losingPage = els.pageButton.style.display !== 'none' &&
+          (currentHotbar === null || currentHotbar.bag.length <= HOTBAR_SLOTS);
+        if (welcomeChanged || losingPage) {
+          const parent = els.pageButton.parentElement;
+          if (parent !== null) {
+            retirePagePresses(els.pageButton);
+            els.pageButton.remove();
+            els.pageButton = mountPageButton(parent);
+          }
+        }
       }
       const bagReady = readTouchHotbar === undefined || currentHotbar !== null;
       const bag = bagReady ? view.bag : [];
@@ -450,7 +691,7 @@ export function createGameHud(): GameHud {
       const labels = [...shownNames.values()].join(',');
       const touchPageSig = readTouchHotbar === undefined ? '' : `|${bagReady}|${view.online}|${paintedPage}`;
       const sig = `${cellPx}|${view.heldItemId}|${view.bagCapacity}|${bag.map((b) => `${b.id}x${b.count}`).join(',')}|${labels}${touchPageSig}`;
-      if (sig !== hotbarSig) {
+      if (sig !== hotbarSig || welcomeChanged) {
         hotbarSig = sig;
         const doc = els.hotbar.ownerDocument;
         els.hotbar.textContent = '';
@@ -490,10 +731,15 @@ export function createGameHud(): GameHud {
             const id = it.id;
             cell.addEventListener('pointerdown', (ev) => {
               ev.preventDefault();
-              if (readTouchHotbar !== undefined &&
-                  (!cell.isConnected || cell.parentNode !== els?.hotbar ||
-                   !ownsPaintedHotbar() || paintedHotbar?.bag[index]?.id !== id)) return;
-              onSelect?.(id);
+              if (readTouchHotbar === undefined) { onSelect?.(id); return; }
+              if (!cell.isConnected || cell.parentNode !== els?.hotbar) return;
+              const live = currentPaintedHotbar();
+              if (live === null) return;
+              const actual = live.bag[index];
+              if (actual === undefined || actual.id !== id || !Number.isSafeInteger(id) || id <= 0 ||
+                  !Number.isSafeInteger(actual.count) || actual.count <= 0) return;
+              if (live.welcome !== undefined) onSelectTouch?.(id);
+              else if (onSelectTouch === undefined) onSelect?.(id);
             });
           }
           els.hotbar.appendChild(cell);
@@ -522,6 +768,9 @@ export function createGameHud(): GameHud {
       els.prompt.style.display = promptText === '' ? 'none' : 'block';
       els.prompt.textContent = promptText;
       paintedOffer = promptText === '' ? null : view.offerPrompt ?? null;
+      const talk = view.talkPrompt;
+      paintedTalk = paintedOffer === null && promptText !== '' && talk !== undefined && talk.text === promptText
+        ? talk : null;
 
       if (view.toast !== lastToast) {
         lastToast = view.toast;
@@ -529,6 +778,12 @@ export function createGameHud(): GameHud {
         els.toast.textContent = view.toast;
       }
       els.toast.style.display = nowMs < toastUntil ? 'block' : 'none';
+    },
+
+    disposeTouchHotbarKeys() {
+      keysDisposed = true;
+      pagePresses.clear();
+      stopPageKeyObservers();
     },
   };
 }

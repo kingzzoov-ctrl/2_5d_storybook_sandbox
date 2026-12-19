@@ -82,18 +82,24 @@ export interface ActionRequest {
   payload: Record<string, unknown>;
 }
 
+export type GatherViewBlock = 'connection' | 'position' | 'terrain';
+export type AlchemySendGate = { readonly wait: string } | { readonly onSent: () => void };
+
 /**
  * 发送端口 —— 由**薄绑定**注入(`net/action_binding.ts` / `main.ts`)。
  *
- * 只有两个方法,是因为入口只需要这两件事实:
- * 「现在允许发吗」与「把这条送出去,成不成」。
- * 它不知道 `SessionHandle` 长什么样,也不需要知道。
+ * 通用发送只需要「现在允许发吗」与「把这条送出去,成不成」；采集也可在造包前读本地场景。
+ * 入口不读取 `SessionHandle`。
  */
 export interface ActionPorts {
   /** 真发送。返回是否**真的写进了链路**(与 `SessionHandle.sendAction` 同契约:未连接返回 false)。 */
   sendAction(intent: { action: string; [k: string]: unknown }): boolean;
   /** 现在允许发吗(已连接 **且** 握手完成)。`false` ⇒ 入口走"未连接"分支,**一个字节都不发**。 */
   canSend(): boolean;
+  /** 仅采集在造包前读这一拍，不保存玩家输入。缺省保持普通动作入口。 */
+  gatherViewBlock?(input: GatherInput): GatherViewBlock | null;
+  /** Optional local alchemy gate. Only a real send calls the approval's onSent. */
+  alchemySendGate?(request: Readonly<ActionRequest>): AlchemySendGate | null;
 }
 
 /** 构建结果:要么给出可发的请求,要么给出**可读**的拒绝原因(不猜默认值)。 */
@@ -106,7 +112,7 @@ export interface EntryOutcome {
   /** 是否真的发出了报文。 */
   sent: boolean;
   /** 分流用的**结构**(不是靠读中文短语判断)。 */
-  code: 'OK' | 'INVALID_INPUT' | 'NOT_CONNECTED';
+  code: 'OK' | 'INVALID_INPUT' | 'NOT_CONNECTED' | 'WAITING_FOR_VIEW';
   /** 给玩家读的一行话。**任何分支都非空** —— 这是"不静默"的出口。 */
   status: string;
   /** 真的发出去的那份请求;未发出为 `null`。 */
@@ -815,13 +821,15 @@ function inlinePayload(payload: Record<string, unknown>): string {
 /**
  * 回执语境(WS-FND-332,G38):回执本身是服务端的事,「这件产物对主线意味着什么」是客户端才知道的,所以由调用方以**可选入参**递进来。
  * 本文件保持零 import(类别查询在 `net/item_tool_flag.ts#toolFlagOf`,主线步号来自 `main.ts` 里的 `mainlineView`),
- * 两个字段都缺省 / 不确定 ⇒ 一句都不加,回执与改前逐字相同。
+ * 没有相应的可信语境时，仍走原回执文案。
  */
 export interface ReceiptContext {
   /** 主线当前步号;还没收到主线帧 / 不知道 ⇒ `undefined`(只有恰好是整数 2 才会触发提示)。 */
   mainlineStep?: number;
   /** 产物是不是工具:`true` / `false`;内容表里不认识 ⇒ `undefined`(不知道就不替它说「不是工具」)。 */
   isTool?: (itemId: number) => boolean | undefined;
+  /** Optional catalogue lookup admitted only by the current ordinary receipt's owner. */
+  craftProductName?: (itemId: number) => string | undefined;
 }
 
 /**
@@ -840,6 +848,38 @@ function notToolHint(r: EntryReceipt, ctx: ReceiptContext | undefined): string {
   const id = r.effect?.itemId;
   if (typeof id !== 'number' || !Number.isInteger(id)) return '';
   return ctx.isTool(id) === false ? ` ${NOT_TOOL_HINT}` : '';
+}
+
+/** Render only the ordinary paid CRAFT shape; other result fields keep their old display rules. */
+function namedCraftLine(r: EntryReceipt, ctx: ReceiptContext | undefined): string | null {
+  const lookup = ctx?.craftProductName, effect = r.effect;
+  if (r.action !== 'CRAFT' || r.ok !== true || r.kind !== 'OK' || r.reason !== undefined ||
+      typeof lookup !== 'function' || effect === null || typeof effect !== 'object' || Array.isArray(effect) ||
+      effect.line !== undefined) return null;
+  const { itemId, produced, ...other } = effect;
+  const consumed = other.consumed;
+  if (typeof itemId !== 'number' || !Number.isSafeInteger(itemId) || itemId <= 0 ||
+      typeof produced !== 'number' || !Number.isSafeInteger(produced) || produced <= 0 ||
+      consumed === null || typeof consumed !== 'object' || Array.isArray(consumed)) return null;
+  const materials = Object.entries(consumed);
+  if (!materials.every(([id, n]) => /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) &&
+        typeof n === 'number' && Number.isSafeInteger(n) && n >= 0) ||
+      !materials.some(([, n]) => typeof n === 'number' && n > 0)) return null;
+  const name = lookup(itemId);
+  if (typeof name !== 'string' || name === '' || name.trim() !== name || /[\u0000-\u001f\u007f\u2028\u2029]/.test(name)) return null;
+  // The original crown-hammer recipe only adds the product to the bag.
+  const hammerHint = itemId === 719 && produced === 1 && materials.length === 2 &&
+    materials.every(([id, n]) => (id === '704' && n === 1) || (id === '156' && n === 4))
+    ? ' · 本次只入包，不自动装备；Q 仍是放置' : '';
+  return ` ${name} ×${produced}${inlinePayload(other)}${hammerHint}`;
+}
+
+/** The current server's D-11 refusal names a workshop condition, not a member role. */
+function isCraftForgeRoomDenial(reason: unknown): boolean {
+  if (typeof reason !== 'string') return false;
+  const suffix = ')要 505 高级锻造台(站在 FORGE_MASTER 房间里才解锁,见 D-11)⇒ 未消耗任何材料';
+  return reason.endsWith(suffix)
+    && /^未解锁高级锻造:#[1-9]\d*\([^\u0000-\u001f\u007f\u2028\u2029]+$/u.test(reason.slice(0, -suffix.length));
 }
 
 /**
@@ -867,10 +907,23 @@ export function describeEntryReceipt(r: EntryReceipt, ctx?: ReceiptContext): str
       const lead = typeof note === 'string' && note.trim() !== '' ? `【${note.trim()}】` : '';
       return `${what} ✓ ${lead}${line}`;
     }
-    return `${what} ✓${inlinePayload(r.effect ?? {})}${notToolHint(r, ctx)}`;
+    // The original toast adds a max-HP buff; its actual immediate heal is zero.
+    const meal = r.effect;
+    if (r.action === 'USE_ITEM' && r.ok === true && r.kind === 'OK' && r.reason === undefined &&
+        meal !== null && meal !== undefined && typeof meal === 'object' && !Array.isArray(meal) &&
+        Object.keys(meal).length === 5 && meal.line === undefined && meal.itemId === 602 &&
+        meal.consumed === 1 && meal.healedHp === 0 && typeof meal.buffs === 'number' &&
+        Number.isSafeInteger(meal.buffs) && meal.buffs > 0 && typeof meal.durationSec === 'number' &&
+        Number.isSafeInteger(meal.durationSec) && meal.durationSec > 0) {
+      return `${what} ✓ 已吃下厚吐司；它提高生命上限，本次没有直接回血。`;
+    }
+    return `${what} ✓${namedCraftLine(r, ctx) ?? inlinePayload(r.effect ?? {})}${notToolHint(r, ctx)}`;
   }
   switch (r.kind) {
     case 'PERMISSION':
+      if (r.action === 'CRAFT' && r.ok === false && r.effect === undefined && isCraftForgeRoomDenial(r.reason)) {
+        return `${what} ✗ 需要在大师锻造房内合成，材料未扣。`;
+      }
       return `${what} ✗ 你没有这个权限`;
     case 'NOT_IMPLEMENTED':
       return `${what} ✗ 服务端还没有这个动作的执行层`;
@@ -1044,7 +1097,16 @@ export class ActionEntry {
 
   /** 炼金台:投一份材料进炉。 */
   useAlchemyFurnace(input: AlchemyFurnaceInput = {}): EntryOutcome {
-    return this.submit(useAlchemyFurnaceRequest(input));
+    const built = useAlchemyFurnaceRequest(input);
+    if (!built.ok) return this.submit(built);
+    const gate = this.ports.alchemySendGate?.(built.request) ?? null;
+    if (gate !== null && 'wait' in gate) {
+      this.statusText = gate.wait;
+      return { sent: false, code: 'WAITING_FOR_VIEW', status: gate.wait, request: null };
+    }
+    const out = this.submit(built);
+    if (out.sent) gate?.onSent();
+    return out;
   }
 
   /** 落一件自动化件(`kind`)/ 播一颗种子(`itemId`)到某一格。 */
@@ -1060,6 +1122,14 @@ export class ActionEntry {
    * 替它猜就是第二份实现。
    */
   gather(input: GatherInput = {}): EntryOutcome {
+    const block = this.ports.gatherViewBlock?.(input);
+    if (block != null) {
+      const status = block === 'connection'
+        ? '采集 ✗ 未连接(或握手未完成)⇒ 没发出去'
+        : `采集未发出：等本次${block === 'position' ? '人物位置' : '目标地形'}同步后再按`;
+      this.statusText = status;
+      return { sent: false, code: block === 'connection' ? 'NOT_CONNECTED' : 'WAITING_FOR_VIEW', status, request: null };
+    }
     return this.submit(gatherRequest(input));
   }
 

@@ -52,7 +52,7 @@
  */
 import { ItemSourcePurpose } from '../anticheat.ts';
 import { bindItemSource, unbindItemSource } from './item_source.ts';
-import type { ActionOutcome, ActionPayload, ItemReadPort } from '../room.ts';
+import type { ActionOutcome, ActionPayload, ItemReadPort, WorldSaveHost } from '../room.ts';
 import type { ActionHandler } from './types.ts';
 /* ★ WS-FND-122:整蛊玩具表与 218 和平盾的**唯一事实源**。
  *
@@ -85,6 +85,18 @@ type UseItemPayload = ActionPayload & {
  * `NOT_IMPLEMENTED` 分支。
  */
 type ItemSemanticPort = { itemUseKind?: (itemId: number) => string | null };
+
+const BAMBOO_POLE_ITEM_ID = 238;
+type PolePrankHost = Pick<WorldSaveHost, 'applyPrankToTarget' | 'bodyStateOf'>;
+const ordinaryV1PolePrankNoop = new WeakMap<PolePrankHost, Required<PolePrankHost>>();
+
+/** Only bind the ordinary V1 bridge that cannot apply the pole's movement. */
+export function bindOrdinaryV1PolePrankNoop(host: PolePrankHost): void {
+  const { applyPrankToTarget, bodyStateOf } = host;
+  if (typeof applyPrankToTarget === 'function' && typeof bodyStateOf === 'function') {
+    ordinaryV1PolePrankNoop.set(host, { applyPrankToTarget, bodyStateOf });
+  }
+}
 
 /** 取正整数;不是 ⇒ `null`(不做字符串转换,不猜默认值)。 */
 function positiveInt(v: unknown): number | null {
@@ -271,6 +283,17 @@ export const useItem: ActionHandler = (ctx): ActionOutcome => {
           + ` target=${prankTarget} 距离=${distance.toFixed(2)} 半径=${toy.radius}`
           + `${prank.blocked ? '(218 和平盾)' : ''}`,
       };
+    }
+    // In this bridge moveTiles is only a receipt field. #238 applies neither
+    // of its actual writes (stun/impulse); the caller's own vault is not wired.
+    if (itemId === BAMBOO_POLE_ITEM_ID && prank.stunSec === 0 && toy.impulse === 0 && prank.flag === 'NONE') {
+      const native = ordinaryV1PolePrankNoop.get(host);
+      if (native !== undefined && native.applyPrankToTarget === host.applyPrankToTarget &&
+          native.bodyStateOf === host.bodyStateOf &&
+          ctx.state.players.some((player) => player.id === prankTarget) &&
+          native.bodyStateOf.call(host, prankTarget) === 'NORMAL') {
+        return { ok: false, kind: 'INVALID', reason: '撑杆跳尚未接入，青竹竿未扣除。' };
+      }
     }
   }
 
