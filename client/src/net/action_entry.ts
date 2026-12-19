@@ -899,6 +899,16 @@ export function describeEntryReceipt(r: EntryReceipt, ctx?: ReceiptContext): str
       const lead = typeof note === 'string' && note.trim() !== '' ? `【${note.trim()}】` : '';
       return `${what} ✓ ${lead}${line}`;
     }
+    // The original toast adds a max-HP buff; its actual immediate heal is zero.
+    const meal = r.effect;
+    if (r.action === 'USE_ITEM' && r.ok === true && r.kind === 'OK' && r.reason === undefined &&
+        meal !== null && meal !== undefined && typeof meal === 'object' && !Array.isArray(meal) &&
+        Object.keys(meal).length === 5 && meal.line === undefined && meal.itemId === 602 &&
+        meal.consumed === 1 && meal.healedHp === 0 && typeof meal.buffs === 'number' &&
+        Number.isSafeInteger(meal.buffs) && meal.buffs > 0 && typeof meal.durationSec === 'number' &&
+        Number.isSafeInteger(meal.durationSec) && meal.durationSec > 0) {
+      return `${what} ✓ 已吃下厚吐司；它提高生命上限，本次没有直接回血。`;
+    }
     return `${what} ✓${namedCraftLine(r, ctx) ?? inlinePayload(r.effect ?? {})}${notToolHint(r, ctx)}`;
   }
   switch (r.kind) {
