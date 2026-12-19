@@ -98,6 +98,20 @@ function sameHotbarOwner(a: TouchHotbarSnapshot['owner'], b: TouchHotbarSnapshot
   return a.session === b.session && a.epoch === b.epoch && a.roomId === b.roomId && a.actorId === b.actorId;
 }
 
+/** One actual, selected phone-bag view, never an acknowledgement of a drink. */
+export interface PhoneTeaPaint {
+  readonly welcome: object;
+  readonly selection: object;
+  readonly bag: GameHudView['bag'];
+  readonly count: number;
+  readonly verify: boolean;
+}
+
+export function samePhoneTeaPaint(a: PhoneTeaPaint | null, b: PhoneTeaPaint | null): boolean {
+  return a !== null && b !== null && a.welcome === b.welcome && a.selection === b.selection &&
+    a.bag === b.bag && a.count === b.count && a.verify === b.verify;
+}
+
 /** HUD 上玩家能点的东西。 */
 export interface GameHudEvents {
   /** 情境提示卡被点(手机上它就是互动键) */
@@ -110,6 +124,9 @@ export interface GameHudEvents {
   onSelectTouchItem?: (itemId: number) => void;
   /** 只供普通触屏宿主，未给时旧八格与点击行为不变。 */
   readTouchHotbar?: () => TouchHotbarSnapshot | null;
+  readPhoneTea?: () => PhoneTeaPaint | null;
+  onPhoneTea?: (painted: PhoneTeaPaint) => void;
+  canPlacePhoneTea?: (rect: Pick<DOMRectReadOnly, 'left' | 'right' | 'top' | 'bottom'>) => boolean;
   /** 触屏互动按钮被点(传对应的键名 `e` 采集 / `f` 拾取);不给 ⇒ 不显示按钮(键盘设备) */
   onAction?: (key: 'e' | 'f') => void;
   /** 单独的「拆除」按钮，不复用采集或根据目标类型分派。仅触屏宿主提供。 */
@@ -246,6 +263,12 @@ const S_CARD = 'position:absolute;background:rgba(62,39,35,.82);border:2px solid
 const S_TEXT_CAP = 'max-height:56px;overflow:hidden;line-height:18px;';
 const S_BAR = 'height:12px;border-radius:6px;background:rgba(0,0,0,.35);overflow:hidden;margin-top:5px;';
 
+type PhoneTeaExposure = { readonly paint: PhoneTeaPaint };
+
+type PhoneTeaElements = {
+  card: HTMLElement; content: HTMLElement; healthText: HTMLElement; button: HTMLDivElement; verify: HTMLElement;
+};
+
 export function createGameHud(): GameHud {
   let els: {
     meName: HTMLElement; meFill: HTMLElement; meText: HTMLElement;
@@ -253,6 +276,7 @@ export function createGameHud(): GameHud {
     prompt: HTMLElement; toast: HTMLElement;
     hotbar: HTMLElement; bagText: HTMLElement; heldText: HTMLElement; pageButton: HTMLButtonElement | null;
     actionBtns: HTMLElement[];
+    tea: PhoneTeaElements | null;
   } | null = null;
   let hotbarSig = '';
   let hotbarPage = 0;
@@ -266,6 +290,23 @@ export function createGameHud(): GameHud {
     return live != null && paintedHotbar !== null && hotbarPage === paintedPage &&
       sameHotbarOwner(live.owner, paintedHotbar.owner) && live.welcome === paintedHotbar.welcome &&
       live.bag === paintedHotbar.bag ? live : null;
+  };
+  let readPhoneTea: GameHudEvents['readPhoneTea'];
+  let canPlacePhoneTea: GameHudEvents['canPlacePhoneTea'];
+  // Object identity belongs to one drawing only, even if the same tea is shown again later.
+  let teaExposure: PhoneTeaExposure | null = null;
+  const teaFits = (tea: PhoneTeaElements): boolean => {
+    const rect = tea.button.getBoundingClientRect(), card = tea.card.getBoundingClientRect();
+    // Preserve the full HP readout: 24px padding plus the new 46px column.
+    return tea.card.clientWidth >= 130 && tea.healthText.offsetWidth <= tea.card.clientWidth - 70 &&
+      rect.width >= 44 && rect.height >= 44 &&
+      canPlacePhoneTea?.({ left: rect.left, right: rect.right, top: card.top, bottom: card.bottom }) === true;
+  };
+  const currentTeaExposure = (): PhoneTeaExposure | null => {
+    const ui = els?.tea, exposure = teaExposure;
+    return !keysDisposed && ui != null && exposure !== null && !exposure.paint.verify &&
+      ui.button.isConnected && ui.button.parentNode === ui.card && ui.button.style.visibility === 'visible' &&
+      samePhoneTeaPaint(exposure.paint, readPhoneTea?.() ?? null) && teaFits(ui) ? exposure : null;
   };
   let nameOf: ((itemId: number) => string | undefined) | undefined;
   let lastToast = '';
@@ -384,6 +425,59 @@ export function createGameHud(): GameHud {
     return b;
   }
 
+  function mountPhoneTea(card: HTMLElement, content: HTMLElement, healthText: HTMLElement,
+    drink: NonNullable<GameHudEvents['onPhoneTea']>): PhoneTeaElements {
+    const doc = card.ownerDocument;
+    const box = 'position:absolute;right:6px;top:50%;transform:translateY(-50%);width:44px;height:44px;visibility:hidden;';
+    // Match the existing touch-only gather and pickup controls, not the native keyboard pagers.
+    const button = doc.createElement('div');
+    button.id = 'gh_drink_tea';
+    button.setAttribute('role', 'button');
+    button.setAttribute('aria-label', '饮用暖心甜莓果茶');
+    button.textContent = '喝茶';
+    button.style.cssText = box + 'display:grid;place-items:center;border:2px solid #f6d9a8;border-radius:9px;'
+      + 'background:#3e2723;color:#fff8ec;font:700 13px system-ui,sans-serif;pointer-events:auto;touch-action:none;';
+    const verify = doc.createElement('div');
+    verify.style.cssText = box + 'display:grid;place-items:center;text-align:center;font:700 12px/14px system-ui,sans-serif;';
+    verify.setAttribute('role', 'status');
+    verify.setAttribute('aria-label', '饮用结果未确认，请核对当前背包和血条');
+    verify.textContent = '核对背包';
+    card.appendChild(button);
+    card.appendChild(verify);
+
+    type TeaTouch = { readonly pointer: number; readonly exposure: PhoneTeaExposure };
+    let touch: TeaTouch | null = null;
+    const inside = (ev: PointerEvent): boolean => {
+      const rect = button.getBoundingClientRect();
+      return ev.clientX >= rect.left && ev.clientX <= rect.right && ev.clientY >= rect.top && ev.clientY <= rect.bottom;
+    };
+    button.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (!ev.isTrusted || !ev.isPrimary || ev.button !== 0 || (ev.pointerType !== 'touch' && ev.pointerType !== 'pen')) return;
+      const exposure = currentTeaExposure();
+      touch = exposure === null ? null : { pointer: ev.pointerId, exposure };
+    });
+    const cancel = (ev: PointerEvent): void => { if (touch?.pointer === ev.pointerId) touch = null; };
+    button.addEventListener('pointercancel', cancel);
+    button.addEventListener('lostpointercapture', cancel);
+    button.addEventListener('pointermove', (ev) => {
+      if (touch !== null && touch.pointer === ev.pointerId && (!inside(ev) || touch.exposure !== currentTeaExposure())) cancel(ev);
+    });
+    button.addEventListener('pointerleave', cancel);
+    button.addEventListener('pointerup', (ev) => {
+      const pressed = touch;
+      if (pressed === null || pressed.pointer !== ev.pointerId) return;
+      touch = null;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (ev.isTrusted && ev.isPrimary && inside(ev) && pressed.exposure === currentTeaExposure()) {
+        drink(pressed.exposure.paint);
+      }
+    });
+    return { card, content, healthText, button, verify };
+  }
+
   return {
     mount(root, events): void {
       if (els !== null) return;
@@ -399,9 +493,15 @@ export function createGameHud(): GameHud {
 
       const me = mk(`${S_CARD}top:10px;left:10px;width:min(46vw,220px);`, layer);
       me.id = 'gh_me';
-      const meName = mk('font-size:14px;font-weight:700;', me);
-      const meFill = mk('height:100%;background:#ff7a7a;border-radius:6px;width:0;', mk(S_BAR, me));
-      const meText = mk('font-size:12px;margin-top:3px;opacity:.9;', me);
+      readPhoneTea = events?.readPhoneTea;
+      canPlacePhoneTea = events?.canPlacePhoneTea;
+      const drink = events?.onPhoneTea;
+      const teaMount = readPhoneTea !== undefined && canPlacePhoneTea !== undefined && drink !== undefined ? drink : null;
+      const meContent = teaMount === null ? me : mk('', me);
+      const meName = mk('font-size:14px;font-weight:700;', meContent);
+      const meFill = mk('height:100%;background:#ff7a7a;border-radius:6px;width:0;', mk(S_BAR, meContent));
+      const meText = mk('font-size:12px;margin-top:3px;opacity:.9;' + (teaMount === null ? '' : 'width:max-content;white-space:nowrap;'), meContent);
+      const tea = teaMount === null ? null : mountPhoneTea(me, meContent, meText, teaMount);
 
       const target = mk(`${S_CARD}top:10px;left:50%;transform:translateX(-50%);width:min(40vw,240px);`
         + 'text-align:center;display:none;', layer);
@@ -503,7 +603,7 @@ export function createGameHud(): GameHud {
         actionBtns.push(b);
       }
 
-      els = { meName, meFill, meText, target, targetName, targetFill, prompt, toast, hotbar, bagText, heldText, pageButton, actionBtns };
+      els = { meName, meFill, meText, target, targetName, targetFill, prompt, toast, hotbar, bagText, heldText, pageButton, actionBtns, tea };
     },
 
     hitAt(x, y): boolean {
@@ -514,6 +614,7 @@ export function createGameHud(): GameHud {
       };
       return (els.prompt.style.display !== 'none' && inside(els.prompt)) || inside(els.hotbar)
         || (els.pageButton !== null && els.pageButton.style.display !== 'none' && inside(els.pageButton))
+        || (els.tea !== null && els.tea.button.style.visibility === 'visible' && inside(els.tea.button))
         || els.actionBtns.some(inside);
     },
 
@@ -527,6 +628,21 @@ export function createGameHud(): GameHud {
         els.meName.textContent = `Lv.${view.me.level} ${view.me.name}`;
         els.meFill.style.width = `${(hpRatio(view.me.hp, view.me.maxHp) * 100).toFixed(1)}%`;
         els.meText.textContent = `${Math.max(0, Math.round(view.me.hp))} / ${Math.round(view.me.maxHp)}`;
+      }
+
+      if (els.tea !== null) {
+        const tea = els.tea;
+        const live = view.online && view.me !== null && !keysDisposed ? readPhoneTea?.() ?? null : null;
+        const next = live !== null && teaFits(tea) ? live : null;
+        // Retiring a drawing always destroys its identity, including a temporary hide with the same bag.
+        if (next === null) teaExposure = null;
+        else if (!samePhoneTeaPaint(teaExposure?.paint ?? null, next)) teaExposure = { paint: next };
+        tea.button.style.visibility = next !== null && !next.verify ? 'visible' : 'hidden';
+        tea.verify.style.visibility = next?.verify === true ? 'visible' : 'hidden';
+        tea.content.style.marginRight = next !== null ? '46px' : '';
+        els.meName.style.whiteSpace = next !== null ? 'nowrap' : '';
+        els.meName.style.overflow = next !== null ? 'hidden' : '';
+        els.meName.style.textOverflow = next !== null ? 'ellipsis' : '';
       }
 
       if (view.target === null) {
