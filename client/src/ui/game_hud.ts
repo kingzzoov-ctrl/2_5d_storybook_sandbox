@@ -532,6 +532,11 @@ export function createGameHud(): GameHud {
         const shown = visible && paintedOffer?.text === prompt.textContent ? paintedOffer : null;
         const talk = visible && paintedTalk?.text === prompt.textContent ? paintedTalk : null;
         if (paintedTalk !== null && talk === null) return;
+        // A second touch still has button 0; only auxiliary mouse/pen buttons are not talk gestures.
+        if (talk !== null && (ev.pointerType === 'mouse' || ev.pointerType === 'pen') && ev.button > 0) {
+          ev.stopPropagation();
+          return;
+        }
         if (events?.onGuardedPrompt?.(shown, talk) !== true) events?.onPrompt?.();
       });
       onSelect = events?.onSelectItem;
