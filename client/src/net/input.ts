@@ -164,10 +164,13 @@ export class InputSource {
   }
 }
 
+type KeyboardInputEvent = { key: string; defaultPrevented?: boolean };
+const DIRECTION_KEYS: ReadonlySet<string> = new Set(Object.values(MOVE_KEYS).flat());
+
 /** `attachKeyboard` 需要的最小 DOM 形状 —— 便于用假对象测(不引 DOM 类型)。 */
 export interface KeyboardEventTarget {
-  addEventListener(type: 'keydown' | 'keyup' | 'blur', fn: (ev: { key: string }) => void): void;
-  removeEventListener(type: 'keydown' | 'keyup' | 'blur', fn: (ev: { key: string }) => void): void;
+  addEventListener(type: 'keydown' | 'keyup' | 'blur', fn: (ev: KeyboardInputEvent) => void): void;
+  removeEventListener(type: 'keydown' | 'keyup' | 'blur', fn: (ev: KeyboardInputEvent) => void): void;
 }
 
 /**
@@ -176,8 +179,15 @@ export interface KeyboardEventTarget {
  * 返回解绑函数(`dispose` 时调用;不绑两次监听是调用方的责任)。
  */
 export function attachKeyboard(target: KeyboardEventTarget, source: InputSource): () => void {
-  const onDown = (ev: { key: string }): void => source.press(ev.key);
-  const onUp = (ev: { key: string }): void => source.release(ev.key);
+  const onDown = (ev: KeyboardInputEvent): void => {
+    // 搜索会先消费方向键；空格仍走既有攻击和跳跃两条路径。
+    if (ev.defaultPrevented === true && DIRECTION_KEYS.has(ev.key.toLowerCase())) {
+      source.release(ev.key);
+      return;
+    }
+    source.press(ev.key);
+  };
+  const onUp = (ev: KeyboardInputEvent): void => source.release(ev.key);
   /* ⚠️ 失焦必须清空:否则「按住 W → 切到别的窗口 → 松手」时,
      keyup 会发给另一个窗口 ⇒ 本页的 W **永远按着** ⇒ 角色一直走。 */
   const onBlur = (): void => source.clear();

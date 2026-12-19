@@ -42,7 +42,7 @@ export const LIVE_BUBBLE_INITIAL: LiveBubbleState = Object.freeze({ stacks: 0, t
 export const LIVE_BUBBLE_STACK_WINDOW_SEC = BUBBLE_TRAP_SEC;
 
 /**
- * 中一发。连中到 `BUBBLE_GUN_SHOTS` ⇒ **困住**:`trapSec` 置为 `BUBBLE_TRAP_SEC`、层数归零。
+ * 中一发。连中到 `BUBBLE_GUN_SHOTS` 时层数归零，当前未被困才开启新的困住计时。
  *
  * @returns 新状态 + 这一发是否**触发了困住**(供调用方写回执)
  */
@@ -50,8 +50,12 @@ export function liveBubbleHit(s: LiveBubbleState): { state: LiveBubbleState; tra
   /* 已被困时再打:层数从 0 重新累计,不改动剩余困住时间(不许"续杯")。 */
   const stacks = s.stacks + 1;
   if (stacks >= BUBBLE_GUN_SHOTS) {
-    /* 困住 ⇒ 层数归零、窗口计时也归零(下一轮连击从"现在"起算)。 */
-    return { state: { stacks: 0, trapSec: BUBBLE_TRAP_SEC, sinceHitSec: 0 }, trapped: true };
+    /* 满层照旧归零；当前仍被困时不得重开计时。 */
+    const newlyTrapped = !isTrapped(s);
+    return {
+      state: { stacks: 0, trapSec: newlyTrapped ? BUBBLE_TRAP_SEC : s.trapSec, sinceHitSec: 0 },
+      trapped: newlyTrapped,
+    };
   }
   /* ★ D-10:**每次命中把连击窗口重置为 0** —— 窗口是按"最后一次命中"算的,不是按第一次。 */
   return { state: { stacks, trapSec: s.trapSec, sinceHitSec: 0 }, trapped: false };

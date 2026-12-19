@@ -85,6 +85,21 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
   function requireTransaction() {
     if(!available()||!canWrite()||db.isTransactionActive?.()!==true)throw Error('Lost Lowlands write boundary');
   }
+  // A precreated account may own a real bag. Without a source room,
+  // never overwrite other profile fields with a default WorldSim body.
+  function pristine(actor:string) {
+    const saved=db.get(`SELECT
+      EXISTS(SELECT 1 FROM users WHERE id=? AND NOT (
+        level=1 AND exp=0 AND hp=100 AND max_hp=100 AND talent_json='[]' AND
+        pos_x=0 AND pos_y=0 AND pos_z=0 AND dir=0 AND state_flag=0 AND
+        weapon_id IS NULL AND ai_weapon_recipe_hash IS NULL AND held_item_id IS NULL AND
+        carrying_entity_id IS NULL AND home_room_id IS NULL)) AS changed,
+      EXISTS(SELECT 1 FROM room_players WHERE user_id=?) AS seated,
+      EXISTS(SELECT 1 FROM sqlite_schema WHERE name=?) AS gear`,[actor,actor,PLAYER_EQUIPMENT_TABLE]);
+    // The optional runtime table is installed lazily on the first world save.
+    return saved?.changed===0&&saved.seated===0&&(saved.gear===0||
+      (saved.gear===1&&db.get(`SELECT count(*) AS n FROM ${PLAYER_EQUIPMENT_TABLE} WHERE user_id=?`,[actor])?.n===0));
+  }
   function stored(actor:string) {
     const user=db.get('SELECT inventory_json FROM users WHERE id=?',[actor]);
     return user?digest(user.inventory_json):null;
@@ -128,9 +143,11 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
   const adapters={'dawn-town':adapter('dawn-town'),'creek-bay':adapter('creek-bay')};
   return {
     adapters,
+    pristine,
     /** Only called immediately after INSERT of visit zero, never on a restore. */
     begin(actor:string) {
       requireTransaction();
+      if(!pristine(actor))throw Error('Existing profile has no verified Lowlands source');
       const region='dawn-town';
       requireOne(db.run(`INSERT INTO ${table}
         (world_save,save_epoch,content_rev,actor,owner,room_id,region,map,visit,ledger_hash)
@@ -141,6 +158,7 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
     mount(actor:string,region:Area,visit:number) {
       if(mounted.has(actor))throw Error('Already mounted');
       const profileRoom=receipt(actor,region,visit,true);
+      if(profileRoom===null&&!pristine(actor))throw Error('Cannot initialize an existing character');
       mounted.set(actor,{region,visit});
       return profileRoom;
     },
