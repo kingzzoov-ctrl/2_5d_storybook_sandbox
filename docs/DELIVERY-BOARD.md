@@ -59,6 +59,7 @@
 - [#296](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/296) 已合：晚到独行者确实退 A、装 B、消耗本人的双板与原批，且对上 D1/D2/D3 任一真实首水后补记一次工作；不代签读尺、不开放正式房。 源码独审，未运行测试或开放玩家房。
 - [#298](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/298) 普通桌面键 3 只在产物真进本人背包时显示实际物名、件数；不替代投料、领取、持久或触屏修复。[#299](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/299) 普通文件档低血成年居民真跑入安全圈后，不再主动追圈外玩家；圈内社交、手动搭话和夜岗不变，不设置移动禁区。 仅源码静审，无体验测试、验收或部署。
 - [#302](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/302) 普通文件档低血成年居民的原狩猎查询若确实因玩家避让漏掉同拍活强怪，只补退避判断。坏坐标或其他缺证保留原行为，不重扫玩家/生物、不改预约。 仅静态复核，尚未做体验测试。
+- [#304](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/304) 萤光溶洞完成出示差事后，提示本人再同蘑宝接《嗡，归位》，再往南到原矿工营地找岩心；任务条件和奖励不变。[#305](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/305) 普通浏览器断线后只撤原连接发布的旧掉落展示，不误清新表或把本地清理记作空帧；原拾取及重拨排程不变。 两项只静态复核，不是正式 R2 试玩或验收。
 - 普通 [#247](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/247) 真继任当轮不借前任状态；[#248](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/248) 真复归对齐后的第一条移动用新脚；[#249](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/249) 同一收话人还有本人已接信会提示再聊；[#252](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/252) 含小数的实际落点不画往邻格；[#253](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/253) 团团发口信指向原东北木阶。隔离 [#250](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/250) 可把已签原检具归回原台，不改原回信、返程与正式入口。
 
 ### 复核补记｜14:05（UTC+8）

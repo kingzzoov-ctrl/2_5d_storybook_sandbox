@@ -107,6 +107,7 @@
   - [#277](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/277) 已合：桂姨真收第一件差事后，先回鸽哨领第二封，原领取和谢礼不变。
 - [ ] **R2-QUE-05｜P2｜待审｜故事：风廊/夜窑各一步。** W2 真走进汤屋只记退避子步；K2 本人按时还原灯只记借还，不勾全章。未有真实正式房则关闭。 <a name="r2-que-05"></a>[执行卡](R2-STEPS-STORY.md#r2-que-05)
 - [ ] **R2-QUE-06｜P2｜进行中（个人进度）｜故事：剩余九章串到返镇。** 潮盐真信标、糖汐本人批次、云缆双站、回页三链因果与访次回镇分别有真实现场；不拿库存件数顶替证明。分章签收，不等一整包。 <a name="r2-que-06"></a>[执行卡](R2-STEPS-STORY.md#r2-que-06)
+  - [#304](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/304) 萤光溶洞完成出示差事后，提示本人再同蘑宝接《嗡，归位》，再往南到原矿工营地找岩心；任务条件和奖励不变。
   - [普通草甸本人固定狩猎首片设计](R2-STEPS-STORY.md#ordinary-personal-hunt)已交接：原居民接单、同怪真共战、本人完成和同档续接。旧 V1、经验、掉落不改，未接生产。
 - [ ] **R2-QUE-07｜P0｜进行中｜故事：D3 当前路线的有界读口。** 由同档、同人、当前访次真实选线事务读出；换线、离开或撤权立即查到，不在原生快帧重放全档、不得用 TTL 缓存正授权。给 CMB-03 私有接口，默认并不挂。 <a name="r2-que-07"></a>[执行卡](R2-STEPS-STORY.md#r2-que-07)
   - `sol_story_dec19`｜#270 `264bdc85` 换线原请求接纳后被快索引错拒，独审未过；转核 QUE‑01 零木故事路径。
@@ -129,6 +130,7 @@
 ## 5｜战斗、成长与操作
 
 - [ ] **R2-CMB-01｜P1｜待审｜战斗：溪湾野猪与河原河蟹。** 本人原生受伤、胜场/XP、实际地面拾取各一次；两条真实退路不等 DB、不必打赢。私院回执不算普通已入箱；须 INT-02。 <a name="r2-cmb-01"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-01)
+  - [#305](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/305) 普通浏览器断线后只撤原连接发布的旧掉落展示，不误清新表或把本地清理记作空帧；原拾取及重拨排程不变。
   - [#287](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/287) 已使过期连接不能插入个人提示；当前欢迎后仍能及时接收，未修主动离场经验。
   - [#282](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/282) 已合真实经验取整总上限，主动离场保存和普通怪经验提示另待。
 - [ ] **R2-CMB-02｜P1｜阻塞（普攻反馈已合，装备排查中）｜战斗：木剑与旋风斩。** 实际持有且装备才可用，丢失或卸下后拒，原生冷却同档持久、不跨房复制。私有学习簿不替普通装备。 <a name="r2-cmb-02"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-02)
