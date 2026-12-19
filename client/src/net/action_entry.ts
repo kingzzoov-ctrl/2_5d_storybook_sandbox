@@ -82,18 +82,21 @@ export interface ActionRequest {
   payload: Record<string, unknown>;
 }
 
+export type GatherViewBlock = 'connection' | 'position' | 'terrain';
+
 /**
  * 发送端口 —— 由**薄绑定**注入(`net/action_binding.ts` / `main.ts`)。
  *
- * 只有两个方法,是因为入口只需要这两件事实:
- * 「现在允许发吗」与「把这条送出去,成不成」。
- * 它不知道 `SessionHandle` 长什么样,也不需要知道。
+ * 通用发送只需要「现在允许发吗」与「把这条送出去,成不成」；采集也可在造包前读本地场景。
+ * 入口不读取 `SessionHandle`。
  */
 export interface ActionPorts {
   /** 真发送。返回是否**真的写进了链路**(与 `SessionHandle.sendAction` 同契约:未连接返回 false)。 */
   sendAction(intent: { action: string; [k: string]: unknown }): boolean;
   /** 现在允许发吗(已连接 **且** 握手完成)。`false` ⇒ 入口走"未连接"分支,**一个字节都不发**。 */
   canSend(): boolean;
+  /** 仅采集在造包前读这一拍，不保存玩家输入。缺省保持普通动作入口。 */
+  gatherViewBlock?(input: GatherInput): GatherViewBlock | null;
 }
 
 /** 构建结果:要么给出可发的请求,要么给出**可读**的拒绝原因(不猜默认值)。 */
@@ -106,7 +109,7 @@ export interface EntryOutcome {
   /** 是否真的发出了报文。 */
   sent: boolean;
   /** 分流用的**结构**(不是靠读中文短语判断)。 */
-  code: 'OK' | 'INVALID_INPUT' | 'NOT_CONNECTED';
+  code: 'OK' | 'INVALID_INPUT' | 'NOT_CONNECTED' | 'WAITING_FOR_VIEW';
   /** 给玩家读的一行话。**任何分支都非空** —— 这是"不静默"的出口。 */
   status: string;
   /** 真的发出去的那份请求;未发出为 `null`。 */
@@ -1060,6 +1063,14 @@ export class ActionEntry {
    * 替它猜就是第二份实现。
    */
   gather(input: GatherInput = {}): EntryOutcome {
+    const block = this.ports.gatherViewBlock?.(input);
+    if (block != null) {
+      const status = block === 'connection'
+        ? '采集 ✗ 未连接(或握手未完成)⇒ 没发出去'
+        : `采集未发出：等本次${block === 'position' ? '人物位置' : '目标地形'}同步后再按`;
+      this.statusText = status;
+      return { sent: false, code: block === 'connection' ? 'NOT_CONNECTED' : 'WAITING_FOR_VIEW', status, request: null };
+    }
     return this.submit(gatherRequest(input));
   }
 
