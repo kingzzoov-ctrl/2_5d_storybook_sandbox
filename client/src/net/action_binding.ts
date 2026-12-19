@@ -363,6 +363,8 @@ export function createActionBinding(opts: {
       if (ev.defaultPrevented === true && ENTRY_KEYS[ev.key.toLowerCase()]?.slot === 'craft') return;
       if (ev.isTrusted === true) {
         const k = ev.key.toLowerCase();
+        // 搜索已消费的数字 4 不是播种意图。
+        if (ev.defaultPrevented === true && HOTBAR_KEYS[k]?.slot === 'placeAutomation') return;
         if ((ENTRY_KEYS[k] ?? HOTBAR_KEYS[k])?.slot === 'buyItem') {
           // 搜索在本入口之前消费的数字不是购买意图。
           if (ev.defaultPrevented === true) return;
