@@ -46,6 +46,8 @@
 
 ## R2-NPC-02
 
+> **同拍确定威胁漏判已合**｜[#302](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/302) 普通文件档低血成年居民的原狩猎查询若确实因玩家避让漏掉同拍活强怪，只补退避判断。坏坐标或其他缺证保留原行为，不重扫玩家/生物、不改预约。
+
 > **普通安全圈退避子项已合**｜[#299](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/299) 普通文件档低血成年居民真跑入安全圈后，不再主动追圈外玩家；圈内社交、手动搭话和夜岗不变，不设置移动禁区。
 
 > **普通夜岗子项已合**｜[#288](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/288) 普通文件房原成年守卫近景夜间回原岗；原对话续步、避险、吃饭和休养保留，不算河原任用。
