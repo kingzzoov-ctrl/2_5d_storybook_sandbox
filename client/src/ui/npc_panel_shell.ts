@@ -84,6 +84,7 @@ export interface ReceiptFacts {
     readonly status: QuestStatusWord | 'unknown';
     readonly reward: NpcPanelReward | null;
     readonly turnInNote?: string;
+    readonly showOnly?: true;
   };
 }
 
@@ -122,6 +123,13 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
     && (current === 'accepted' || (current === 'available' && e.questKind === 'report'))
     && e.accepted === undefined && e.turnedIn === undefined
     && e.rewardItemId === undefined && e.rewardCount === undefined;
+  // 只认原出示差事的有效已接回执；不从类型猜交差或发奖。
+  const showOnly = e.questKind === 'show' && current === 'accepted'
+    && (previous === 'available' ? e.accepted === true : previous === 'accepted' && e.accepted === undefined)
+    && needItem !== null && Number.isSafeInteger(needItem) && needItem > 0
+    && needCount !== null && Number.isSafeInteger(needCount) && needCount > 0
+    && e.note === undefined && e.turnedIn === undefined
+    && e.rewardItemId === undefined && e.rewardCount === undefined;
   return {
     npcId,
     npcName,
@@ -135,6 +143,7 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
         ? { itemId: rewardItem, count: rewardCount }
         : null,
       ...(showTurnInNote ? { turnInNote: note } : {}),
+      ...(showOnly ? { showOnly: true as const } : {}),
     },
   };
 }
@@ -196,13 +205,15 @@ export function panelViewOf(facts: ReceiptFacts, ctx: PanelViewContext): NpcPane
       have: ctx.have(q.needItemId),
       itemName,
       rewardKnown: reward !== null,
+      ...(q.status === 'accepted' && q.turnInNote !== undefined ? { turnInRefused: true as const } : {}),
+      ...(q.showOnly === true ? { showOnly: true as const } : {}),
     };
     view = planNpcPanel(input);
     // This errand starts immediately on the first talk. Its panel covers the
     // route HUD on phones, so tell the player how to leave and what to do next.
     if (ctx.touch && facts.npcId === 'npc_carpenter' && q.id === 'quest_first_pick'
       && q.needItemId === 101 && q.needCount === 6) {
-      if (q.status === 'accepted' && input.have < q.needCount) {
+      if (q.status === 'accepted' && input.turnInRefused !== true && input.have < q.needCount) {
         return { ...view, hint: '点「关」去西北松林。靠近暖松点右侧「采集」，石斧会自动使用。' };
       }
       if (q.status === 'completed') {
@@ -284,8 +295,8 @@ export interface NpcPanel {
   dispose(): void;
 }
 
-/* 版式沿用合成面板(`index.html` 的 `#touch_craft_panel`):贴左、顶边让到血条卡下面、宽度让出右侧两列圆钮、
-   高度封到飘字条之上;横屏时文字卡在 x≥344,面板右缘 ≤328,所以不压提示卡(提示卡就是触屏的「再说一次」入口)。 */
+/* 默认版式沿用合成面板(`index.html` 的 `#touch_craft_panel`)。641px 起原 HUD 已把提示卡移到右列；
+   窄横屏则在差事卡打开时使用下方的两列布局，保留原「再说一次」触点。 */
 const S_LAYER = 'position:fixed;inset:0;pointer-events:none;z-index:22;'
   + "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans-serif;color:#fff8ec;";
 const S_CARD = 'position:absolute;background:rgba(62,39,35,.92);border:2px solid #f6d9a8;'
@@ -293,6 +304,32 @@ const S_CARD = 'position:absolute;background:rgba(62,39,35,.92);border:2px solid
   + 'left:calc(8px + env(safe-area-inset-left,0px));top:calc(144px + env(safe-area-inset-top,0px));'
   + 'width:min(320px,calc(100vw - 156px));max-height:max(120px,calc(100vh - 452px));overflow-y:auto;'
   + 'padding:8px 10px;pointer-events:auto;display:none;';
+/* 同一条提示仍贴左，只在面板打开时限宽。8px 左边 + 8px 列间 + 140px 右边（两列圆钮及留白）。
+   卡片自然增高，最多到快捷栏上方：46px 格 + 14px 外框 + 24px 翻页 + 3px 间距 + 8px 底边，再留 8px。
+   顶边仍在 HUD 玩家卡下；长字可在卡内滚动，不改变原提示卡的事件或可见条件。 */
+const S_SHORT_TOUCH_LAYOUT = `
+@media (pointer: coarse) and (orientation: landscape) and (min-width: 560px) and (max-width: 640px)
+    and (min-height: 320px) and (max-height: 440px) {
+  #app:has(> #npc_panel.npc-touch-open) {
+    --npc-short-space: calc(100vw - 156px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    --npc-short-talk-width: min(184px, calc(var(--npc-short-space) * 0.4));
+    --npc-short-top: max(144px, calc(8px + env(safe-area-inset-top, 0px)));
+  }
+  #app:has(> #npc_panel.npc-touch-open) > #gamehud > #gh_prompt {
+    max-width: var(--npc-short-talk-width) !important;
+    overflow-wrap: anywhere;
+  }
+  #app:has(> #npc_panel.npc-touch-open) > #npc_panel > #npc_panel_card {
+    left: calc(16px + env(safe-area-inset-left, 0px) + var(--npc-short-talk-width)) !important;
+    top: var(--npc-short-top) !important;
+    width: min(320px, calc(var(--npc-short-space) - var(--npc-short-talk-width))) !important;
+    max-height: min(120px, calc(100vh - var(--npc-short-top) - 103px)) !important;
+    overflow-wrap: anywhere;
+    touch-action: pan-y;
+    overscroll-behavior-y: contain;
+  }
+}
+`;
 const S_TITLE = 'font-size:15px;font-weight:800;color:#f6d9a8;';
 const S_ROW = 'font-size:14px;line-height:20px;margin-top:4px;';
 const S_FOOT = 'font-size:12px;opacity:.85;margin-top:6px;';
@@ -313,7 +350,7 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
   interface Els { layer: HTMLElement; card: HTMLElement; title: HTMLElement; rows: HTMLElement; foot: HTMLElement; hint: HTMLElement }
   let els: Els | null = null;
   let open = false;
-  let last: ReceiptFacts | null = null;
+  let last: (ReceiptFacts & { readonly plainTalk?: string; readonly halfBeatOpeningLine?: string }) | null = null;
   let drawnSig = '';
   const rewards = new Map<string, NpcPanelReward>();
 
@@ -326,7 +363,9 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
     const view = panelViewOf(last, { rewards, itemName: ports.itemName, have: ports.have, touch: ports.touch });
     const foot = markerFootnote(ports.npcs(), ports.offerOf, last.npcId);
     const note = last.quest?.turnInNote;
-    const rows = note === undefined ? view.rows : [`上次交谈提示：${note}`, ...view.rows];
+    const statusRows = last.plainTalk !== undefined ? [last.plainTalk]
+      : note === undefined ? view.rows : [`上次交谈提示：${note}`, ...view.rows];
+    const rows = last.halfBeatOpeningLine === undefined ? statusRows : [...statusRows, last.halfBeatOpeningLine];
     const sig = [view.title, ...rows, view.hint, foot].join('\u0001');
     if (sig === drawnSig) return;
     drawnSig = sig;
@@ -341,7 +380,10 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
   function setOpen(v: boolean): void {
     const was = open;
     open = v;
-    if (els !== null) els.card.style.display = v ? 'block' : 'none';
+    if (els !== null) {
+      els.card.style.display = v ? 'block' : 'none';
+      if (ports.touch) els.layer.className = v ? 'npc-touch-open' : '';
+    }
     if (v && !was) ports.onShow();
   }
 
@@ -361,6 +403,11 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
       close.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); setOpen(false); });
       card.append(title, rows, foot, hint, close);
       layer.append(card);
+      if (ports.touch) {
+        const layout = document.createElement('style');
+        layout.textContent = S_SHORT_TOUCH_LAYOUT;
+        layer.append(layout);
+      }
       root.append(layer);
       els = { layer, card, title, rows, foot, hint };
       ports.keyTarget?.addEventListener('keydown', onKey);
@@ -376,7 +423,19 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
       const facts = receiptFactsOf(effect);
       if (facts === null) return false;
       if (facts.quest !== null && facts.quest.reward !== null) rewards.set(facts.quest.id, facts.quest.reward);
-      last = facts;
+      // 只用这张触屏闲聊卡本次成功回执的原文；下一张卡不继承上一句。
+      const said = effect as Record<string, unknown>;
+      last = ports.touch && facts.quest === null && said.questId === undefined
+        && typeof said.line === 'string' && said.line.trim() !== ''
+        ? { ...facts, plainTalk: said.line } : facts;
+      // 「差半个音」首次接下时，原话末尾有收话人；只留在这一次手机卡。
+      if (ports.touch && facts.npcId === 'npc_watchman' && facts.quest?.id === 'quest_town_main2' &&
+          said.questKind === 'relay' && said.questStatus === 'available' && said.questNow === 'accepted' &&
+          said.accepted === true && said.turnedIn === undefined && said.rewardItemId === undefined &&
+          said.rewardCount === undefined && said.note === undefined && said.needItemId === undefined &&
+          said.needCount === undefined && typeof said.line === 'string' && said.line.trim() !== '') {
+        last = { ...facts, halfBeatOpeningLine: said.line };
+      }
       drawnSig = '';
       /* 先摆内容再宣布展开:`onShow` 里装配根收起别的面板,不该看到一块半成品。 */
       render();

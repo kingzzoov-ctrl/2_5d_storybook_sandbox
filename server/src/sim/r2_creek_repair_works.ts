@@ -24,6 +24,7 @@ const materialOf=(tie:RepairTie)=>tie==='rope'?{151:2,160:1} as const:{151:2,106
 const validId=(x:unknown):x is string=>typeof x==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,90}$/.test(x);
 type Pos={x:number;y:number;z:number};
 type RepairTie='rope'|'stone';
+type RefundRequest=Readonly<{requestId:string;orderId:string}>;
 type MaterialAmounts=Readonly<Partial<Record<106|151|160,number>>>;
 type Owned={scope:R2Ch01RequestScope;actorId:string};
 type BoardOrder=Owned & {
@@ -92,6 +93,16 @@ export function isCreekD1ControlStand(p:Pos,grid:WorldGrid,field:FluidField,boun
 }
 function sameMaterials(a:MaterialAmounts,b:MaterialAmounts) {
   return Object.keys(a).length===Object.keys(b).length&&([106,151,160] as const).every(k=>a[k]===b[k]);
+}
+
+/** The original order ID comes from fit, not from whichever lot is held at retry. */
+function readRefundRequest(input:unknown):RefundRequest|null {
+  try {
+    if(input===null||typeof input!=='object'||Array.isArray(input))return null;
+    const requestId:unknown=Object.getOwnPropertyDescriptor(input,'requestId')?.value;
+    const orderId:unknown=Object.getOwnPropertyDescriptor(input,'orderId')?.value;
+    return validId(requestId)&&typeof orderId==='string'&&/^d1:[a-f0-9]{64}$/.test(orderId)?{requestId,orderId}:null;
+  }catch{return null;}
 }
 
 export function installCreekRepairWorks<S>(options:{
@@ -178,12 +189,16 @@ export function installCreekRepairWorks<S>(options:{
           ?{status:'guide-board-held' as const,orderId:o.id}:unknown();
       }catch{return unknown();}
     },
-    refundUnused(session:S,requestId:string) {
-      const a=actor(session);if(!a||!validId(requestId))return deny('no-active-owner');
+    refundUnused(session:S,input:RefundRequest) {
+      const a=actor(session);if(!a)return deny('no-active-owner');
+      const request=readRefundRequest(input);
+      if(!request)return deny('need-original-guide-board-order');
       const w=host.currentWater(),o=held(a);
       if(!w||!o||!station(a,w,'bench'))return deny('return-unused-materials-at-workbench');
+      if(o.id!==request.orderId)return deny('need-original-guide-board-order');
       try{
-        const r=host.releaseOrder({order:o,requestId});
+        if(actor(session)!==a)return deny('no-active-owner');
+        const r=host.releaseOrder({order:o,requestId:request.requestId});
         if(r.status==='rejected')return deny(r.reason);
         return r.orderId===o.id&&sameMaterials(r.physicalReturn,o.materials)&&!held(a)
           ?{status:'materials-returned' as const,returned:r.physicalReturn}:unknown();

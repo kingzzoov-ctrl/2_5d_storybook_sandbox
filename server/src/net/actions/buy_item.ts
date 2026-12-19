@@ -49,6 +49,12 @@ import { ItemSourcePurpose, MAX_ITEM_DELTA_PER_TICK } from '../anticheat.ts';
 import { bindItemSource, missingItemReadPort, ownedItemCount, unbindItemSource } from './item_source.ts';
 import type { ActionOutcome } from '../room.ts';
 import type { ActionContext, ActionHandler } from './types.ts';
+import { listable, readStorefrontRequest, storefrontCatalog } from '../../systems/depot.ts';
+
+export interface StorefrontActionContext {
+  /** Server-injected for exactly this request from the current ordinary WS seat. */
+  readonly admittedStorefront: () => boolean;
+}
 
 /**
  * `WorldSaveHost.purchaseCommit` 的**带幂等键**形态。
@@ -161,6 +167,16 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   const gate = ctx.authorize(ctx.actorId, ctx.action);
   if (!gate.allowed) return { ok: false, kind: 'PERMISSION', reason: gate.reason };
 
+  const hasStorefront = Object.hasOwn(ctx.payload, 'storefront');
+  const storefront = hasStorefront ? readStorefrontRequest(ctx.payload) : null;
+  if (hasStorefront && storefront === null) {
+    return { ok: false, kind: 'INVALID', reason: '货架请求格式不正确' };
+  }
+  const admitted = storefront === null ? undefined : (ctx as ActionContext & Partial<StorefrontActionContext>).admittedStorefront;
+  if (storefront !== null && admitted?.() !== true) {
+    return { ok: false, kind: 'PERMISSION', reason: '请从当前在席的普通连接打开这间房的货架' };
+  }
+
   /* 2 没有世界源 ⇒ 没有摊位。显式 NOT_IMPLEMENTED(与 `material.ts` 同一取舍)。 */
   if (ctx.host === null) {
     return {
@@ -177,9 +193,40 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     };
   }
 
+  const roomId = storefront === null ? '' : ctx.state.roomId;
+  if (storefront !== null) {
+    if (typeof host.readMerchantCounter !== 'function' || typeof host.buyAtMerchantCounter !== 'function') {
+      return { ok: false, kind: 'NOT_IMPLEMENTED', reason: '此房间没有正式货架' };
+    }
+    const at = host.readMerchantCounter(roomId, ctx.actorId, storefront);
+    if (at === null) return { ok: false, kind: 'INVALID', reason: '请站在原镇摊位旁同层干地' };
+    if (at.settlementBlocked) {
+      return { ok: false, kind: 'INVALID', reason: '当前房间的资产结算状态未确认，货架暂不可用' };
+    }
+    if (at.alreadySettled) {
+      return { ok: false, kind: 'INVALID', reason: '这笔订单已处理过，请先核对背包，不要重复购买' };
+    }
+    if (storefront.op === 'CATALOG') {
+      if (admitted?.() !== true) return { ok: false, kind: 'PERMISSION', reason: '当前摊位席位已变更' };
+      const coins = ownedItemCount(ctx, COIN_ITEM_ID);
+      if (coins === null) return missingItemReadPort(ctx);
+      if (!Number.isSafeInteger(coins) || coins < 0) return { ok: false, kind: 'INVALID', reason: '暂不能确认当前金币' };
+      const catalog = storefrontCatalog(at.stock);
+      return {
+        ok: true, kind: 'OK', effect: {
+          kind: 'merchant-catalog', basis: 'observed-not-reserved',
+          roomId, stallX: storefront.x, stallY: storefront.y, ownGameCoins: coins,
+          currencyItemId: COIN_ITEM_ID, rows: catalog.rows, truncated: catalog.truncated,
+        },
+      };
+    }
+    if (!listable(storefront.itemId).ok) return { ok: false, kind: 'INVALID', reason: '这件货不在当前货架' };
+  }
+  const storeBuy = storefront?.op === 'BUY' ? storefront : null;
+
   /* 4 报文形状:不猜默认值(把 `qty` 缺失当成 1 会让「报文写错」变成一次成交)。 */
-  const itemId = numField(ctx.payload.itemId);
-  const qty = numField((ctx.payload as { qty?: unknown }).qty);
+  const itemId = storeBuy?.itemId ?? numField(ctx.payload.itemId);
+  const qty = storeBuy?.qty ?? numField((ctx.payload as { qty?: unknown }).qty);
   if (itemId === null || !Number.isInteger(itemId)) {
     return { ok: false, kind: 'INVALID', reason: '需要 itemId(整数,内容表里的物品)' };
   }
@@ -210,6 +257,9 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
      ③ 同批净变化 = qty - cost,闸口要求 |净变化| ≤ `MAX_ITEM_DELTA_PER_TICK`,
         越了就在这里拒并说清上限,不让闸判 BURST 去记违规。 */
   const charge = quote.cost;
+  if (storeBuy !== null && charge !== storeBuy.expectedUnitCoins) {
+    return { ok: false, kind: 'INVALID', reason: '价格已变化，请重新查看货架' };
+  }
   if (!Number.isInteger(charge) || charge <= 0) {
     return {
       ok: false, kind: 'INVALID',
@@ -243,6 +293,9 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     }
   }
 
+  if (storeBuy !== null && admitted?.() !== true) {
+    return { ok: false, kind: 'PERMISSION', reason: '当前摊位席位已变更' };
+  }
   /* 6 收货并扣币,**同一批**(`applyInventory` 整批放行或整批拒 ⇒ 要么都变、要么都不变)。
      产出侧(货 +qty)必须先铸**绑定凭证**,否则按「凭空产出」拒;币是负 delta,不需要凭证。 */
   const src = bindItemSource(ctx, itemId, ItemSourcePurpose.PURCHASE);
@@ -262,15 +315,24 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
 
   /* 7 提交:成交才写库存。被拒 ⇒ 尝试按原入口撤货并把币退回。
      ★ 幂等键:显式 `orderId`(客户端给的,或本帧第几单派生的)—— 见 `derivedOrderIdOf`。 */
-  const tick = tickOf(ctx);
-  const seq = nextOrderSeq(seqBucketOf(ctx, tick), itemId);
-  const orderId = givenOrderId ?? derivedOrderIdOf(ctx, itemId, tick, seq);
-  /* ★ 必须 `.call(host, …)` 把 `this` 绑回宿主:`WorldSim.purchaseCommit` 内部读 `this.frameCount` /
-     `this.depotStock`,摘成裸函数调用会 `Cannot read properties of undefined`。内容表没写价之前
-     流程走不到这一步,所以这个缺口一直没暴露;写了价之后,生产路径每次成交都会崩(WS-FND-545 实测)。 */
-  const commitFn = host.purchaseCommit as PurchaseCommitWithKey;
-  const commit = commitFn.call(host, itemId, qty, { actorId: ctx.actorId, orderId });
+  let orderId: string;
+  let commit: ReturnType<PurchaseCommitWithKey>;
+  if (storeBuy !== null) {
+    if (admitted?.() !== true || typeof host.buyAtMerchantCounter !== 'function') {
+      throw new Error('Storefront seat no longer confirmed after inventory application');
+    }
+    orderId = storeBuy.orderId;
+    commit = host.buyAtMerchantCounter(roomId, ctx.actorId, storeBuy);
+  } else {
+    const tick = tickOf(ctx);
+    const seq = nextOrderSeq(seqBucketOf(ctx, tick), itemId);
+    orderId = givenOrderId ?? derivedOrderIdOf(ctx, itemId, tick, seq);
+    /* The legacy submit must still bind this to the original world. */
+    const commitFn = host.purchaseCommit as PurchaseCommitWithKey;
+    commit = commitFn.call(host, itemId, qty, { actorId: ctx.actorId, orderId });
+  }
   if (!commit.ok) {
+    if (storeBuy !== null && admitted?.() !== true) throw new Error('Cannot confirm the seat for a storefront refund');
     /* ★ 审计 P0-2:退货是**负 delta**(把这 qty 件拿回去),不是产出 ⇒
        **不发凭证**。修前这里 `grantItemSource(refundSrc)` ⇒ 一张退款凭证凭空多出来,
        而且和正向那条一样不绑 itemId。负 delta 也不需要 source(凭证链只约束产出侧)。
@@ -281,6 +343,10 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
       ops: [{ itemId, delta: -qty }, { itemId: COIN_ITEM_ID, delta: charge, source: coinSrc }],
     });
     if (!refund.allowed) unbindItemSource(ctx, coinSrc);
+    // A failed reversal is an unknown storefront settlement, not a fresh-buy opportunity.
+    if (storeBuy !== null && !refund.allowed) {
+      throw new Error('货架成交被拒且退款也被拒，无法确认本次结算');
+    }
     return {
       ok: false, kind: 'INVALID',
       reason: refund.allowed
@@ -289,6 +355,19 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     };
   }
 
+  if (storeBuy !== null) {
+    const stock = commit.stockOfItem;
+    if (admitted?.() !== true || commit.replayed !== false || commit.cost !== charge ||
+      typeof stock !== 'number' || !Number.isSafeInteger(stock) || stock < 0) {
+      throw new Error('Storefront settlement was not confirmed by the native depot');
+    }
+    return {
+      ok: true, kind: 'OK', effect: {
+        kind: 'merchant-purchase', roomId, stallX: storeBuy.x, stallY: storeBuy.y,
+        itemId, qty: 1, cost: charge, stock, orderId, roomKey: 'CLOUD_DEPOT', charged: true,
+      },
+    };
+  }
   /* 8 成交回执。`cost` 是**实际扣掉**的金币数(与第 6 步那条 -charge 同值),`charged: true`。 */
   return {
     ok: true, kind: 'OK',

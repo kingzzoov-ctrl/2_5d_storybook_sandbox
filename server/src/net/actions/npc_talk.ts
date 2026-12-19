@@ -69,6 +69,11 @@ import { authoritativeStock, bindItemSource, missingItemReadPort, unbindItemSour
 import type { ActionOutcome, CarryCapacityPort } from '../room.ts';
 import type { ActionContext, ActionHandler } from './types.ts';
 
+/** 普通 Room 只为本次已证冷读失败的原席提供，不来自动作载荷。 */
+export interface NpcRewardHoldPort {
+  npcRewardHold(): 'cold-bag-read-error' | 'scope-changed';
+}
+
 /**
  * 账本键 —— 房间 + 玩家。
  *
@@ -542,6 +547,12 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
       questNow = 'accepted';
       extra.accepted = true;
     } else if (step.outcome === 'COMPLETED' && step.awarded !== null) {
+      const rewardPort: ActionContext & Partial<NpcRewardHoldPort> = ctx;
+      const hold = rewardPort.npcRewardHold?.();
+      if (hold !== undefined) {
+        return { ok: false, kind: 'INVALID', reason: hold === 'cold-bag-read-error'
+          ? '背包还未确认，这次未交差领奖' : '这次交差的原席或读档来源已变更，未发谢礼' };
+      }
       /* ★ WS-FND-291:交差前先预检「扣料 + 谢礼」放不放得下,放不下就**不进闸**。
          `WS-FND-283` 之后放不下的整批会被反作弊闸拒绝,而被拒就是一条权重 5 的 INVENTORY 违规:
          包满了来交差是诚实玩家的正常操作,却被记成作弊证据,连交 3 次累计越过 `VIOLATION_SCORE_KICK`。
@@ -585,6 +596,12 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
           setNpcTalkLedger(roomId, ctx.actorId, { inventory: {}, quests: step.quests });
           questNow = 'completed';
           line = story !== null ? story.lines[2] : talk(requested, { inventory: stock, quests: step.quests }).line;
+          if (story?.kind === 'relay' && story.to === near.id) {
+            const nextRelay = relayDueAt(near.id, step.quests, storyTable());
+            if (nextRelay !== null && nextRelay.id !== story.id) {
+              line = `还有口信是给我的，先再聊一次。${line}`;
+            }
+          }
           extra.turnedIn = true;
           extra.rewardItemId = step.awarded.itemId;
           extra.rewardCount = step.awarded.count;

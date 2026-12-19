@@ -28,6 +28,10 @@ export interface AttackReportWire {
   rejected: string | null;
   /** 同一已握手玩家对同一目标的普通攻击，原生回执明确扣掉的正 HP。 */
   ownHpLoss?: number;
+  /** 本人普攻回执证实，该普通怪实例在这次结算时未找到。 */
+  ownTargetMissing?: true;
+  /** 本人这次普攻对普通怪计算出正伤害，原生结算却确认实际没有扣血。 */
+  ownZeroHpLoss?: true;
 }
 
 /** 一帧攻击回执;`report` 为 `null` = 没走到世界(冷却 / 没目标),合法。 */
@@ -38,6 +42,11 @@ export interface AttackResultWire {
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function isOrdinaryMobInstance(id: string): boolean {
+  const m = /^([^#]+)#([1-9]\d*)$/.exec(id);
+  return m !== null && m[0] === id && MOB_BY_ID.has(m[1]!) && Number.isSafeInteger(Number(m[2]));
 }
 
 /**
@@ -61,14 +70,32 @@ export function parseAttackResultFrame(raw: unknown, currentPlayerId?: string): 
     (rep.playerId !== undefined && rep.playerId !== currentPlayerId)
     || (rep.mobId !== undefined && rep.mobId !== mobId)
   )) return null;
-  const hpLoss = rep.hpLoss;
-  const ownHpLoss = currentPlayerId !== undefined && currentPlayerId !== ''
+  const ownOrdinary = typeof currentPlayerId === 'string' && currentPlayerId !== ''
     && rep.playerId === currentPlayerId && rep.mobId === mobId
     && raw.useSkill === false && rep.useSkill === false
-    && hit && !outOfReach && rejected === null && rep.dodged === false && rep.outcome === 'OK'
+    && rejected === null && rep.dodged === false && rep.outcome === 'OK';
+  const hpLoss = rep.hpLoss;
+  const ownHpLoss = ownOrdinary && hit && !outOfReach
     && typeof hpLoss === 'number' && Number.isFinite(hpLoss) && hpLoss > 0
     ? hpLoss : undefined;
-  return { mobId, report: { hit, outOfReach, rejected, ...(ownHpLoss === undefined ? {} : { ownHpLoss }) } };
+  const ownOrdinaryInstance = ownOrdinary
+    && typeof rep.tick === 'number' && Number.isSafeInteger(rep.tick) && rep.tick >= 0
+    && isOrdinaryMobInstance(mobId);
+  // 此组合对应原生 NO_TARGET_MOB；被挡住或免疫时仍有 hit，不能拿零扣血凑证。
+  const ownTargetMissing = ownOrdinaryInstance && !hit && !outOfReach
+    && hpLoss === 0 && rep.finalDamage === 0;
+  const finalDamage = rep.finalDamage;
+  const ownZeroHpLoss = ownOrdinaryInstance && hit && !outOfReach && hpLoss === 0
+    && typeof finalDamage === 'number' && Number.isFinite(finalDamage) && finalDamage > 0;
+  return {
+    mobId,
+    report: {
+      hit, outOfReach, rejected,
+      ...(ownHpLoss === undefined ? {} : { ownHpLoss }),
+      ...(ownTargetMissing ? { ownTargetMissing: true as const } : {}),
+      ...(ownZeroHpLoss ? { ownZeroHpLoss: true as const } : {}),
+    },
+  };
 }
 
 /** 目标的显示名:Boss(`boss:<id>` 或 `boss_*`)查 Boss 表,小怪实例 id `mob_x#3` 去掉序号查小怪表,认不得 ⇒ 如实写号。 */
@@ -102,12 +129,15 @@ export function describeAttackMiss(r: AttackResultWire): string {
   return '';
 }
 
-/** 普攻 HUD 文案只用这次回执；零扣血或缺证据，都不猜命中。 */
+/** 普攻 HUD 文案只用这次回执；没结算与没扣血不冒充命中。 */
 export function describeAttackFeedback(r: AttackResultWire): string {
   const miss = describeAttackMiss(r);
   if (miss !== '') return miss;
+  if (r.report?.ownTargetMissing === true) return `这次没找到「${targetName(r.mobId)}」`;
   const hpLoss = r.report?.ownHpLoss;
-  if (hpLoss === undefined) return '';
+  if (hpLoss === undefined) {
+    return r.report?.ownZeroHpLoss === true ? `这一击没扣「${targetName(r.mobId)}」的血` : '';
+  }
   const amount = hpLoss < 0.1 ? '不足 0.1' : hpLoss.toFixed(1);
   return `命中「${targetName(r.mobId)}」 · 扣 ${amount} HP`;
 }

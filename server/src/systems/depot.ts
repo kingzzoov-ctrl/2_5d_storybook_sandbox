@@ -24,6 +24,7 @@
  * 会以为改的是价值分。所以这里只认名为 `price` 的字段。
  */
 
+import { types } from 'node:util';
 import { ITEM_BY_ID, ITEM_LIST, type ItemDef } from '../../../shared/constants/items.ts';
 import {
   SETTLEMENT_ROOMS,
@@ -116,6 +117,77 @@ export function listable(itemId: number): ListableResult {
     if (def.tags.includes(tag)) return { ok: true, reason: `内容表 tag «${tag}» 允许上架` };
   }
   return { ok: false, reason: `物品 ${itemId} 既不是 Boss 遗物也不是奇物 ⇒ 不上架` };
+}
+
+/** Ordinary storefront wire. A legacy BUY_ITEM never sees item/qty at its top level. */
+type StorefrontVisit = Readonly<{ x: number; y: number; requestRef: string }>;
+export type StorefrontBuy = StorefrontVisit & Readonly<{
+  op: 'BUY'; itemId: number; qty: 1; orderId: string; expectedUnitCoins: number;
+}>;
+export type StorefrontRequest = (StorefrontVisit & Readonly<{ op: 'CATALOG' }>) | StorefrontBuy;
+
+const storefrontRef = (s: unknown): s is string => typeof s === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(s);
+const nonNegativeInteger = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+const positiveInteger = (n: unknown): n is number => nonNegativeInteger(n) && n > 0;
+function dataFields(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== 'object' || value === null || types.isProxy(value) || Array.isArray(value)) return null;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return null;
+  const fields = Object.create(null) as Record<string, unknown>;
+  for (const key of Reflect.ownKeys(value)) {
+    const field = Object.getOwnPropertyDescriptor(value, key);
+    if (typeof key !== 'string' || field === undefined || !Object.hasOwn(field, 'value')) return null;
+    fields[key] = field.value;
+  }
+  return fields;
+}
+
+export function readStorefrontRequest(payload: unknown): StorefrontRequest | null {
+  const msg = dataFields(payload);
+  if (msg === null || Object.keys(msg).some(k => k !== 'storefront' && k !== 'action' && k !== 't') ||
+    (Object.hasOwn(msg, 't') && msg.t !== 'action') ||
+    (Object.hasOwn(msg, 'action') && msg.action !== 'BUY_ITEM')) return null;
+  const shop = dataFields(msg.storefront);
+  if (shop === null) return null;
+  const { op, x, y, requestRef, itemId, qty, orderId, expectedUnitCoins } = shop;
+  if (!nonNegativeInteger(x) || !nonNegativeInteger(y) || !storefrontRef(requestRef)) return null;
+  const keys = Object.keys(shop).length;
+  if (op === 'CATALOG' && keys === 4) return { op, x, y, requestRef };
+  if (op === 'BUY' && keys === 8 && positiveInteger(itemId) && qty === 1 &&
+    storefrontRef(orderId) && positiveInteger(expectedUnitCoins)) {
+    return { op, x, y, requestRef, itemId, qty, orderId, expectedUnitCoins };
+  }
+  return null;
+}
+
+type StorefrontRow = Readonly<{ itemId: number; name: string; unitGameCoins: number; stockNow: number }>;
+const STOREFRONT_CATALOG_LIMIT = 24;
+
+/** Only the existing stock and pricing policy; sorting this view does not reserve or move any goods. */
+export function storefrontCatalog(stock: Readonly<Record<number, number>>): {
+  rows: readonly StorefrontRow[]; truncated: boolean;
+} {
+  const rows: StorefrontRow[] = [];
+  const ids = Object.keys(stock).filter(k => String(Number(k)) === k)
+    .map(Number).filter(positiveInteger).sort((a, b) => a - b);
+  for (const itemId of ids) {
+    const stockNow = stock[itemId];
+    const def = ITEM_BY_ID.get(itemId);
+    if (def === undefined || !positiveInteger(stockNow) || !listable(itemId).ok) continue;
+    const price = priceOf(itemId);
+    if (price.kind !== 'PRICED' || !positiveInteger(price.price)) continue;
+    if (rows.length >= STOREFRONT_CATALOG_LIMIT) return { rows, truncated: true };
+    rows.push({ itemId, name: def.name, unitGameCoins: price.price, stockNow });
+  }
+  return { rows, truncated: false };
+}
+
+export type StorefrontCommit = BuyResult & { stockOfItem: number; replayed: boolean };
+export interface NativeStorefront {
+  readMerchantCounter(roomId: string, actorId: string, request: StorefrontRequest): {
+    stock: Readonly<Record<number, number>>; alreadySettled: boolean; settlementBlocked: boolean;
+  } | null;
+  buyAtMerchantCounter(roomId: string, actorId: string, request: StorefrontBuy): StorefrontCommit;
 }
 
 /** 一次购买的输入。 */
@@ -225,7 +297,36 @@ export type BuyOnceOutcome =
  *   `buyOnce` 第二次直接拒且不调 `buy`。
  */
 export function buyOnce(ledger: SettlementLedger, input: OrderBuyInput): BuyOnceOutcome {
-  const key = settleKeyOf(SETTLEMENT_ROOMS.CLOUD_DEPOT, { kind: 'ORDER', orderId: input.orderId });
+  return buyAtKey(ledger, input, settleKeyOf(SETTLEMENT_ROOMS.CLOUD_DEPOT, { kind: 'ORDER', orderId: input.orderId }));
+}
+
+// The same bounded native ledger, disjoint from every unscoped legacy raw order.
+const STOREFRONT_SETTLEMENT = 'CLOUD_DEPOT_STOREFRONT';
+function storefrontKey(actorId: string, orderId: string): string | null {
+  return actorId === '' || !storefrontRef(orderId) ? null : settleKeyOf(
+    STOREFRONT_SETTLEMENT, { kind: 'ORDER', orderId: JSON.stringify([actorId, orderId]) },
+  );
+}
+
+export function storefrontOrderSeen(ledger: SettlementLedger, actorId: string, orderId: string): boolean {
+  const key = storefrontKey(actorId, orderId);
+  return key !== null && settlementSeenAt(ledger, key) !== undefined;
+}
+
+export function buyStorefrontOnce(
+  ledger: SettlementLedger, actorId: string, request: StorefrontBuy, stock: Readonly<Record<number, number>>,
+): BuyOnceOutcome {
+  if (request.qty !== 1 || !positiveInteger(request.expectedUnitCoins) || !listable(request.itemId).ok) {
+    return { accepted: false, key: null, replayed: false, reason: '这件货不在当前货架', result: null };
+  }
+  const out = buyAtKey(ledger, { itemId: request.itemId, qty: 1, stock, orderId: request.orderId },
+    storefrontKey(actorId, request.orderId), request.expectedUnitCoins);
+  return !out.accepted && out.replayed ? { ...out, reason: '这笔订单已处理过，请先核对背包，不要重复购买' } : out;
+}
+
+function buyAtKey(
+  ledger: SettlementLedger, input: OrderBuyInput, key: string | null, expectedCost?: number,
+): BuyOnceOutcome {
   if (key === null) {
     return {
       accepted: false,
@@ -248,6 +349,9 @@ export function buyOnce(ledger: SettlementLedger, input: OrderBuyInput): BuyOnce
   const outcome = buy(input);
   if (!outcome.ok) {
     return { accepted: false, key, replayed: false, reason: outcome.reason, result: null };
+  }
+  if (expectedCost !== undefined && outcome.cost !== expectedCost) {
+    return { accepted: false, key, replayed: false, reason: '价格已变化，请重新查看货架', result: null };
   }
   /*
    * ⚠️ 口径(第三轮实测 P3:注释原先把「存 cost」念成「已结算过 cost」):

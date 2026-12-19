@@ -348,7 +348,14 @@ export const useAlchemyFurnace: ActionHandler = (ctx: ActionContext): ActionOutc
   const stock = authoritativeStock(ctx);
   if (stock === null) return missingItemReadPort(ctx);
 
-  return brewTemplateProduct(ctx, ctx.host, itemId, orderId, stock);
+  const reply = brewTemplateProduct(ctx, ctx.host, itemId, orderId, stock);
+  const effect = reply.effect;
+  if (!reply.ok || effect === undefined) return reply;
+  const name = typeof effect.itemId === 'number' ? ITEM_BY_ID.get(effect.itemId)?.name : undefined;
+  const produced = effect.produced;
+  if (!name || typeof produced !== 'number' || !Number.isSafeInteger(produced) || produced <= 0) return reply;
+  // The existing HUD line describes paid output, not the gallery or a queued job.
+  return { ...reply, effect: { ...effect, line: `已放入背包：${name} ×${produced}` } };
 };
 
 /**
@@ -759,7 +766,8 @@ function submitForge(ctx: ActionContext, host: WorldSaveHost, port: AlchemyForge
   const template = templateProducerFor(offered);
   /* 模板路线的主线记账(`noteCraftSuccess`)在 `brewTemplateProduct` 的成功出口里,旧 `{ itemId }` 形态共用同一处。
      已知 / 未知路线(下面)产出的是奇物,不推,理由见那处注释。 */
-  if (template !== null) return templateReceipt(brewTemplateProduct(ctx, host, template, orderId, stock), template);
+  // Match and spend only the offered materials now verified against the player's bag.
+  if (template !== null) return templateReceipt(brewTemplateProduct(ctx, host, template, orderId, offered), template);
 
   const tick = tickOf(ctx);
   const claim = claimFurnaceOrder(ctx.state, furnaceClaimKeyOf(ctx.actorId, ids, tick, orderId), tick);

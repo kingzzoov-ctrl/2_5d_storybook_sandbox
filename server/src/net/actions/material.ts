@@ -23,6 +23,7 @@
  *   再进背包;放块时先扣背包、再写世界。两边都"先加"就会造出复制品。
  */
 import { ITEM_LIST } from '../../../../shared/constants/items.ts';
+import { dequantizePos, quantizePos } from '../../../../shared/types/wire.ts';
 /* ★ CR-27(P-04):件数放大复用**已有的概率双倍范式** —— `raid.ts` 的 `fnv1a`+`seededRoll`
    (`rng() < chance ? 翻倍 : 不翻`)与 `bosses/raid.ts:409` 的 35% 数量翻倍同源。
    **不另写一份 PRNG**(那会是第二份实现,迟早漂移)。 */
@@ -44,8 +45,26 @@ import { gather, gatherableOf } from './gather.ts';
  */
 const PICKUP_RADIUS = 2;
 
+type PickupMaterials = NonNullable<ReturnType<ActionContext['materialsOf']>>;
+type PickupGroundRow = Readonly<ReturnType<PickupMaterials['groundItemsNear']>[number]>;
+
+/** 只读本次本人按房间下行规则裁切的原始候选，不代表客户端已经收到。 */
+export interface PickupGroundPrefixPort {
+  readPickupGroundPrefix(mat: PickupMaterials, x: number, y: number):
+    | { kind: 'current'; rows: readonly PickupGroundRow[] }
+    | { kind: 'unavailable' | 'stale' };
+}
+
 /** 冻结内容表里的合法物品 id。用于拒绝"编号空投"(不在表里的 id 一律不认)。 */
 const ITEM_ID_SET: ReadonlySet<number> = new Set(ITEM_LIST.map((i) => i.id));
+
+const V1_PLAZA_PAVING_ID = 305;
+const ordinaryV1ObjectOnlyPlacement = new WeakMap<object, PickupMaterials['placeBlock']>();
+
+/** Only the ordinary V1 assembly records its current OBJ-only placement method. */
+export function bindOrdinaryV1ObjectOnlyPlacement(material: Pick<PickupMaterials, 'placeBlock'>): void {
+  ordinaryV1ObjectOnlyPlacement.set(material, material.placeBlock);
+}
 
 /** 从 action payload 里取一个有限数;不是数或缺失 ⇒ `null`(调用方显式拒绝)。 */
 function numField(v: unknown): number | null {
@@ -127,6 +146,12 @@ export const placeBlock: ActionHandler = (ctx: ActionContext) => {
   const placementError = mat.blockPlacementError?.(x, y, itemId);
   if (placementError !== null && placementError !== undefined) {
     return { ok: false, kind: 'INVALID', reason: placementError };
+  }
+  if (itemId === V1_PLAZA_PAVING_ID && Object.is(mat, ctx.host)) {
+    const objectOnly = ordinaryV1ObjectOnlyPlacement.get(mat);
+    if (objectOnly !== undefined && objectOnly === mat.placeBlock) {
+      return { ok: false, kind: 'INVALID', reason: '红砖广场砖暂不能铺成地面，未扣除地砖。' };
+    }
   }
   /* 先扣背包:没这一件会被反作弊按 NEGATIVE 拒 ⇒ 不可能"凭空空投一个块"。 */
   const spend = ctx.applyInventory(ctx.actorId, { ops: [{ itemId, delta: -1 }] });
@@ -263,8 +288,7 @@ export const dropItem: ActionHandler = (ctx: ActionContext) => {
 export const pickupItem: ActionHandler = (ctx: ActionContext) => {
   const gate = ctx.authorize(ctx.actorId, ctx.action);
   if (!gate.allowed) return { ok: false, kind: 'PERMISSION', reason: gate.reason };
-  /* itemId 可省:不给 ⇒ 捡离玩家最近的一件(客户端看不到地面物品,没法替玩家填它);
-     给了就必须是数字,并且只捡这一种。 */
+  /* itemId 可省:不给 ⇒ 先锁离本人最近的原生落点;给了就只捡该种。 */
   const given = numField(ctx.payload.itemId);
   if (ctx.payload.itemId !== undefined && given === null) {
     return { ok: false, kind: 'INVALID', reason: 'itemId 必须是数字' };
@@ -297,8 +321,7 @@ export const pickupItem: ActionHandler = (ctx: ActionContext) => {
     }
   }
   if (target === undefined) return missing(given);
-  const { itemId, x, y } = target;
-  const countAtOrigin = (rows: typeof nearby): number | null => {
+  const countAtOrigin = (rows: typeof nearby, { itemId, x, y }: PickupGroundRow): number | null => {
     let count = 0;
     for (const g of rows) {
       if (g.itemId !== itemId) continue;
@@ -310,10 +333,80 @@ export const pickupItem: ActionHandler = (ctx: ActionContext) => {
     }
     return Number.isSafeInteger(count) ? count : null;
   };
-  const before = countAtOrigin(nearby);
+  let before = countAtOrigin(nearby, target);
   if (before === null || before <= 0) {
     return { ok: false, kind: 'INVALID', reason: '附近同类掉落的状态不明，暂不能拾取' };
   }
+
+  const original = target;
+  const readPrefix = given === null ? (ctx as ActionContext & Partial<PickupGroundPrefixPort>).readPickupGroundPrefix : undefined;
+  if (readPrefix !== undefined) {
+    // 同一原生坐标必然同距；不把量化后碰巧同点或两处等距算在内。
+    const lowerAtOrigin = (g: PickupGroundRow): boolean =>
+      g.x === original.x && g.y === original.y &&
+      Number.isSafeInteger(g.itemId) && g.itemId > 0 && g.itemId < original.itemId &&
+      Number.isSafeInteger(g.count) && g.count > 0;
+    const sameOriginChoice = nearby.some(lowerAtOrigin);
+    const wireCoord = (v: number): number => Math.round(v * 100) / 100;
+    const wireOriginExact = (g: PickupGroundRow): boolean => wireCoord(g.x) === g.x && wireCoord(g.y) === g.y;
+    const originOrder = (a: PickupGroundRow, b: PickupGroundRow): number => a.x - b.x || a.y - b.y;
+    const earlierExactTie = (g: PickupGroundRow): boolean =>
+      originOrder(g, original) < 0 && wireOriginExact(g) &&
+      Number.isSafeInteger(g.itemId) && g.itemId > 0 && Number.isSafeInteger(g.count) && g.count > 0 &&
+      Math.hypot(g.x - at.x, g.y - at.y) === nearest;
+    const own = Object.is(mat, ctx.host) && wireOriginExact(original) && nearby.some(earlierExactTie)
+      ? ctx.state?.players?.filter((p) => p.id === ctx.actorId) : undefined;
+    const crossOriginChoice = own?.length === 1 && own[0]?.x === at.x && own[0]?.y === at.y &&
+      dequantizePos(quantizePos(at.x)) === at.x && dequantizePos(quantizePos(at.y)) === at.y;
+    if (sameOriginChoice || crossOriginChoice) {
+      const prefix = readPrefix.call(ctx, mat, at.x, at.y);
+      if (prefix.kind === 'stale' && sameOriginChoice) {
+        return { ok: false, kind: 'INVALID', reason: '拾取时所在房间或脚位已变更，请重试' };
+      }
+      // 坏帧整表不能用作优先依据；只收房间当前裁切后确能下发的种类。
+      if (prefix.kind === 'current' && prefix.rows.every((g) =>
+        Number.isSafeInteger(g.itemId) && g.itemId > 0 && Number.isSafeInteger(g.count) && g.count > 0 &&
+        Number.isFinite(g.x * 100) && Number.isFinite(g.y * 100))) {
+        const visibleIds = new Set(prefix.rows.filter((g) => g.x === original.x && g.y === original.y).map((g) => g.itemId));
+        if (visibleIds.has(original.itemId)) {
+          let preferred = original;
+          for (const g of nearby) {
+            if (lowerAtOrigin(g) && g.itemId < preferred.itemId && visibleIds.has(g.itemId)) preferred = g;
+          }
+          if (preferred !== original) {
+            const preferredCount = countAtOrigin(nearby, preferred);
+            if (preferredCount !== null && preferredCount > 0) {
+              target = preferred;
+              before = preferredCount;
+            }
+          }
+        }
+        if (crossOriginChoice) {
+          // 当前可下发的原始表，不代表客户端已收到。距相等时只对齐线序，不按量化位置取货。
+          const sameRow = (a: PickupGroundRow, b: PickupGroundRow): boolean =>
+            a.x === b.x && a.y === b.y && a.itemId === b.itemId && a.count === b.count;
+          if (prefix.rows.some((row) => sameRow(row, original))) {
+            let first: PickupGroundRow | undefined;
+            for (const row of prefix.rows) {
+              const dist = Math.hypot(wireCoord(row.x) - at.x, wireCoord(row.y) - at.y);
+              if (dist > nearest) continue;
+              if (dist !== nearest || !wireOriginExact(row)) { first = undefined; break; }
+              if (first === undefined || (originOrder(row, first) || row.itemId - first.itemId || row.count - first.count) < 0) first = row;
+            }
+            const visibleFirst = first;
+            if (visibleFirst !== undefined && earlierExactTie(visibleFirst) && nearby.some((row) => sameRow(row, visibleFirst))) {
+              const preferredCount = countAtOrigin(nearby, visibleFirst);
+              if (preferredCount !== null && preferredCount > 0) {
+                target = visibleFirst;
+                before = preferredCount;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  const { itemId, x, y } = target;
   // 本人原权限只覆盖两格；已从这个范围选定物品与坐标，不再从其他同类堆取。
   if (mat.takeGroundItemNear(x, y, itemId, 0) !== true) return missing(itemId);
   const src = bindItemSource(ctx, itemId, ItemSourcePurpose.PICKUP);
@@ -321,11 +414,11 @@ export const pickupItem: ActionHandler = (ctx: ActionContext) => {
   if (gain.allowed === false) {
     // 只回补已知未入包的一件。普通地面没有批次 ID，只核同点同物品的总量。
     if (!unbindItemSource(ctx, src) || ctx.materialsOf() !== mat
-        || countAtOrigin(mat.groundItemsNear(x, y, 0)) !== before - 1) {
+        || countAtOrigin(mat.groundItemsNear(x, y, 0), target) !== before - 1) {
       throw new Error('拾取被拒，但凭证撤销或原落点扣减未确认；不自动补回');
     }
     mat.dropItem(x, y, itemId, 1);
-    if (ctx.materialsOf() !== mat || countAtOrigin(mat.groundItemsNear(x, y, 0)) !== before) {
+    if (ctx.materialsOf() !== mat || countAtOrigin(mat.groundItemsNear(x, y, 0), target) !== before) {
       throw new Error('拾取被拒，但原落点回补未确认；不重复补回');
     }
     return {

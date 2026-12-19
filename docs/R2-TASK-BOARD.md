@@ -1,9 +1,23 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **当前流转（2026-12-18 13:20，北京时间）**：[#180](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/180) 普通本人真采集、[#181](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/181) 重连姿态与确认分流、[#184](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/184) 同房复归、[#186](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/186) 露天作物省扫描、[#187](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/187) 居民招呼已合。正式跨区仍缺目标真实落身和角色写权。
+> **流转快照 · 2026-12-19 14:54（UTC+8）**　核至 [#404](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/404)。[#401](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/401) 发条考古营指玩家从营火西侧找灰；[#402](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/402) 绯樱送信后仍找阿绯聊铃，樱子是可选去处；[#403](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/403) 糖霜说明蛋糕食用者本人获得增益；[#404](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/404) 已知合成拒绝说明需大师锻造房，材料未扣。 冷读失败后采集／拾取仍有旧背包覆盖风险，只静审；原席正式过门、真机和 R2 入口未验收，[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 留待审、不测试、不合并。
+
+> **上次功能快照 · 2026-12-19 14:40（UTC+8）**　核至 [#399](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/399)。[#394](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/394) 手机接更夫口信后保留原收话指引；[#396](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/396) 出示差事不再误称交出材料；[#397](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/397) 不把浏览器查找键当拾取；[#398](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/398) 萤叔真交付后指向营地东侧蘑宝；[#399](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/399) 厚吐司区分生命上限与即时回血，短轨跳过库存账时只报实际跳过条数。[#395](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/395) 只保严格可证的一类旧格式正包；不认本次元数据已写、也不恢复残包。正式跨区原席冻结／唯一写者、九区任务运行消费和真机未签收，[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 夜归仍不测试、不合并。
+
+> **上次功能快照 · 2026-12-19 14:24（UTC+8）**　核至 [#392](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/392)。[#388](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/388) 成年居民重载失效工票不白算完工；[#390](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/390) 真接触原社交对象后不把上一段堵路带到下一段；[#392](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/392) 云朵绵羊不再触发通用自动近战，仅此物种。 [#386](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/386) 先挡已确认冷读失败的差事领奖；现有旧档保护不会修复合法旧格式覆盖和残包风险。正式 R2 北返与西返需要原具体门对、源与目标访次及唯一写者。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。 六路工作继续；未验收项不勾。
+
+> **上次功能快照 · 2026-12-19 14:06（UTC+8）**　核至 [#386](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/386)。[#386](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/386) 普通冷入房若确认背包读取失败，当前同人席位的差事发奖与结案先拒，不扣料；接受和闲聊不变。该片不是旧背包恢复，也不拦其他库存写路，容错正包与换席残包仍待查。仅源码静态复核，未测试或部署。 [#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归留审不测不合；正式过门、真机、同档背包恢复均未验收。
+
+> **上次功能快照 · 2026-12-19 13:56（UTC+8）**　核至 [#382](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/382)。[#377](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/377) 搜索输入不再带动角色，[#378](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/378) 同点的普通成年居民按原活体确认采集预约，[#379](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/379) 对话提示不接受鼠标副键或笔侧键，[#382](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/382) 合成不再对被拒退款说已退回。 [#381](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/381) 九章个人任务已拆供实施；未接正式入口。冷入房时，若旧包未知而个人差事读回，现有发奖可能使后续保存只写入部分背包；已静态确认路径，未观察到实档损坏，须先绑定同一原档再发奖或封章。跨区正式去回、穿戴和真机仍未签收。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。
+
+> **上次功能快照 · 2026-12-19 13:43（UTC+8）**　核至 [#375](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/375)。[#371](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/371) 手机炼金「停止」后仍可显示同一笔已证取回，旧结果不补判；[#373](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/373) 搜索数字不误播种，鼠标旁键不误攻；[#374](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/374) 居民实际显示脚位与地形高程对齐；[#375](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/375) 悬赏交付结果不明时先对账，不称物品没动。正式跨房、建造主线同档同交、装备、回页、本地水车动作和真机仍未完成。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。
+
+> **上次功能快照 · 2026-12-19 13:27（UTC+8）**　核至 [#367](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/367)。[#366](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/366) 修果冻王第三阶段把野怪错当定向对象；[#367](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/367) 修现有热成年居民的真实制作工时把对话驻足错误计入。[#365](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/365) 核九区：镇、溪湾已有受信运行装配，七区只有隔离玩法；R2 正常入口仍未开放。金穗水车的独立操作仍未接；普通建造扣包/落地与个人进度同交、跨区写权、冷档和真机不是本轮签收。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。 六路继续，未勾范围保持未勾。
+
+> **上次功能快照 · 2026-12-19 13:09（UTC+8）**　功能主干核至 [#357](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/357)。儿童只收已越界旧闲聊，同点公共战利品显示和皇冠锤提示已合；原自动复活真移位才提示本人，普通草甸献祭、已知漏存日志和撑杆防误扣已合；手机果茶未真机验收；旧购买键已屏蔽自动重复与被搜索消费的输入；广场砖真实铺设／回收仍待接；儿童夜归先不测、不合并；正式跨区、首存同交、冷启动和真机验收仍待办。
 
 
-本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，美术已启用，整体制作接入后再测试，未开放部署。源码复审不是实机验收。
+本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，[美术资产制作](R2-STEPS-ART.md)与体验测试暂缓，先做世界、玩法和任务，未部署。源码复审不是实机验收。
 
 **[逐项执行手册与跨组依赖](R2-EXECUTION.md)** · 每行末尾可直达操作步骤、正反例和交付物。已勾项只作复核，状态和负责人以本页及在途登记为准。
 
@@ -19,16 +33,42 @@
 
 > 任务号｜负责人或 @GitHub｜状态｜基线 SHA｜分支/PR｜独占路径｜独立复审人｜确切证据｜未覆盖/阻塞｜接手第一步｜更新时间（UTC+8）
 
+## 在途独立复审
+
+以下十二项由 Codex 交件，均待非作者复审。先比对 PR 最新提交与表内 SHA，有追加提交时复核增量。六路分工见下表。
+
+**同一组代码按 #260 → #262 → #265 → #266 → #267 → #269 审。** 每张 PR 只看相对上一张的增量，再核联合结果。前项进入主干后，下一项先核目标分支已改为 main、差异只含本项且审过的提交未变，再办合并。不要向父工作分支合并。#258 与这条链同时改动 room.ts，须另核普通入场、跨房和确切空包三种分支。
+
+| 任务 | 当前 PR / head | 状态和下一步 |
+| --- | --- | --- |
+| P0 [INT-01](R2-STEPS-HOST.md#r2-int-01) | [#260](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/260) · [d74db5e](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/d74db5eccc8f1040eb520e109f1f4e4ffa9db86c) | [首次落脚与首份快照](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/d74db5eccc8f1040eb520e109f1f4e4ffa9db86c/docs/R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#首次落脚与第一份快照)。核旧坐标、邻格碰撞、首份实际写入、立即离开、同访复用和提交不明后的停用。本项中两步仍分开，接续见 #266，需与总装的原访复用候选对照。 |
+| P0 [INT-02](R2-STEPS-HOST.md#r2-int-02) | [#262](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/262) · [2072156](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/20721568de746d37363049fa71afef51d1eb5e93) | [双房角色交接与留证表](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/20721568de746d37363049fa71afef51d1eb5e93/docs/R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#双房角色交接)。以 #260 的 d74db5e 为前置。先审首份落脚，待 #260 合入主干后再核 #262 的目标分支与差异。核旧房迟写、两件用到零后返镇、换进程抢写、回执不明时停房。与总装代理的普通空包改动分审，冷恢复仍阻塞。 |
+| P1 [QUE-01](R2-STEPS-STORY.md#r2-que-01) | [#265](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/265) · [d63e75d](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/d63e75d60f33141f58a4ca12df9af6a1b1e3bcb7) | [走完开场](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/d63e75d60f33141f58a4ca12df9af6a1b1e3bcb7/docs/R2-DAWN-WORKSHOP-RECOVERY.md#走完开场)。核 #502 木班和付料石斧各自授权、原生扣料与发货、同号异物、提交不明后的原号核账。旧未决单不补领，默认保留邮路。 |
+| P0 [INT-01](R2-STEPS-HOST.md#r2-int-01) | [#266](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/266) · [f230772](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/f230772268f16b563a128c29a5587e19ac0c0335) | [过门与目标入席](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/f230772268f16b563a128c29a5587e19ac0c0335/docs/R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#过门与目标入席)。核真实目标占位、原房终存、目标首份快照与访次同交。目标抢位、回执丢失、原号重放及旧连接迟包都要分开核。只覆盖本次双房装配。 |
+| P0 [INT-03](R2-STEPS-HOST.md#r2-int-03) | [#267](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/267) · [add33ba](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/add33ba3f2f06c95ef2a1983fb3957ce7e75da87) | [首访领取与本人背包](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/add33ba3f2f06c95ef2a1983fb3957ce7e75da87/docs/R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#首访领取与本人背包)。核领取、首份快照与实际逐件背包同交，旧领取缺包、回滚和确认零账不重发。未解决断线换绑、关停重试、首次提交未知后的重启接管。 |
+| P0 [INT-03](R2-STEPS-HOST.md#r2-int-03) | [#269](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/269) · [c9cf794](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/c9cf794de26db549cee138854b475aab22e04641) | [连接交接与关停](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/c9cf794de26db549cee138854b475aab22e04641/docs/R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#连接交接与关停)。核旧连接迟关、过门后未换绑、明确撤权和房间关闭重试。新提交挪开了与 #206 冲突的关停函数。须另核旧水情卡在换绑后能否及时撤掉。未接真实身份和手机。 |
+| P0 [QUE-07](R2-STEPS-STORY.md#r2-que-07) / P1 [CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03) | [#270](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/270) · [264bdc8](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/264bdc85b0be88aa1ce04212671b219f9262d873) | [选线、搬运和查库预算](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/264bdc85b0be88aa1ce04212671b219f9262d873/docs/R2-CREEK-D3-SPILLWAY-WINDOW.md#当前路线与河狸搬运)。此项独立基于 main。故事路核原账回滚、换线、回收和旧档重建，战斗路核无工单帧、两站实脚、同批物料和撤权。开闸另核，未实测耗时。 |
+| P0 [INT-02](R2-STEPS-HOST.md#r2-int-02) | [#211](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/211) · [ad60e2d](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/ad60e2d9f1a07c7078fe4b72dafc433c54e8dfcf) | 小档冷读后仅改干地，核第二次重启时水位是否保留。原行消失、换代或水位不符须回滚，关房时不能把未知说成成功。 |
+| P0 [INT-02](R2-STEPS-HOST.md#r2-int-02) | [#218](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/218) · [f3288b3](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/f3288b332e26adde5804a2f931c2972af321edb3) | [512² 格式和回退](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/f3288b332e26adde5804a2f931c2972af321edb3/docs/R2-WORLD-512-FLUID.md)。复核两实例先后写、清理旧代前比对、v9 与世界行共同回滚和旧版整库拒绝。未升级实库，未解决角色唯一写权。 |
+| P0 [INT-03](R2-STEPS-HOST.md#r2-int-03) | [#258](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/258) · [245ad2d](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/245ad2de4e7ce7bfde8831873789ebdf29f60c16) | [普通起始包复核](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/245ad2de4e7ce7bfde8831873789ebdf29f60c16/docs/R2-STEPS-HOST.md#r2-int-03)。先核旧正包读错不发、真访客两次缺行仍可领，再核续接缺行和领用记录未知。请与 INT-02 分开审，未改保存与空包写回。 |
+| P1 [QUE-03](R2-STEPS-STORY.md#r2-que-03) | [#202](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/202) · [0c46647](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/0c4664764b94609e0653ed975243860feea27d3d) | 已接续 [#236](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/236) 的三处下限，旧候选 4e4b5d2 被替换。仅补首次本人见证的上限，核 650 与 651、事务内越界、原公共记录导入和已提交的本人回读。 |
+| P1 [ART-12](R2-STEPS-ART.md#r2-art-12) | [#206](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/206) · [e5f3f98](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/e5f3f98a4e5c788956682cc2bd281d1415188183) | 溪湾水情卡待审。核 #216 暂停本桥、同名原生身体替换、离格和迟到图片时能否撤卡。外部撤权仍需宿主通知，缺正式接入与真机证据。其他包可分领。 |
+
+
+在 [#268](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/758fd41e5779b00e25087ca293f2cb985b6aa85f) 的隔离工作区依次合入 #269（含上述前五项）、#270、#258、#202、#206、#211、#218。修正 #269 与 #206 的同处插入冲突后，33 个文件无冲突，873 个本地链接无断链。联合版本和主干均有 73 条类型诊断，忽略行号后文件、列号、错误码与消息一致。未运行游戏或数据库测试，未代签独立复审。
+
 ## 当前六路认领
 
 | 角色 | 首要任务 | 状态与交接点 |
 | --- | --- | --- |
-| 总装 | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 总装代理核周期、退出和关停的角色背包写入；已知拒绝先保材料，唯一写权仍未实现。 |
-| 世界 | [R2-WLD-04](R2-STEPS-WORLD.md#r2-wld-04) | 世界地形代理核河原至糖汐原访回岸；手机点放等待当前本人数据已合。 |
-| 故事 | [R2-QUE-07](R2-STEPS-STORY.md#r2-que-07) | 主线代理核真实选线的有界读口；缺正式写者和即时撤权，暂不挂快路。 |
-| 经济 | [R2-ECO-06](R2-STEPS-ECONOMY.md#r2-eco-06) | 经济代理核同批货与原消费人；普通货架在已知冻结时不扣币。 |
-| 战斗/客户端 | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 战斗代理核真招式预警与命中的共用来源；河狸热路径方案仍等角色权限。 |
-| 居民/家户 | [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04) | 居民代理实现普通新生配色的独立骰，保留旧档；双层改单层床位已合。 |
+| 总装 `sol_integration_dec19` | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 进行中：核旧包绑定原席、真空／未知与场景同次提交；采集和拾取风险已静证，保护尚未合入。 |
+| 世界 `sol_world_dec19` | [R2-WLD-06](R2-STEPS-WORLD.md#r2-wld-06) | 进行中：普通翠竹林真实采集/接续；发条、绯樱指路已合；跨区原门回程未开放。 |
+| 故事 `sol_story_dec19` | [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) | 进行中：终章与已接旧差事的真实对话次序；旧 AI 闲聊盖新任务回执的方案待审，未发布。 |
+| 经济 `sol_economy_dec19` | [R2-ECO-05](R2-STEPS-ECONOMY.md#r2-eco-05) | 进行中：离线手机合成材料提示；#404 已知锻造拒绝文案已合，金穗水车未新增现场入口。 |
+| 战斗 `sol_combat_dec19` | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 进行中：普通泡泡既有困住时长；键盘连击与重复跳草案待审，高地起跳未改。 |
+| 居民 `sol_lineage_dec19` | [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04) | 进行中：普通成年工坊的真实玩家交互；糖霜现有用法文案已合，#340 留待审。 |
+
+**主框架优先顺序：** 先落实[跨房原席与写者](R2-STEPS-HOST.md#r2-int-04)和[固定任务的本人恢复](R2-STEPS-STORY.md#r2-que-06)，分开并行[首场战斗](R2-STEPS-COMBAT.md#r2-cmb-04)、[自建锻造房](R2-STEPS-ECONOMY.md#r2-eco-05)和[成年居民本人工作](R2-STEPS-LIFE.md#r2-npc-02)。[首 Boss 蜂蜜路](R2-FIRST-BOSS-BOBO.md)只核 V1 地理，不能作正式九区通行或实收证据。以上卡片不代替审批、实装或验收。
 
 ## 已勾｜范围内完成
 
@@ -44,22 +84,35 @@
 
 - [ ] **R2-INT-01｜P0｜进行中｜总装：真实落地才算过界。** 核原生目标刚体与占位，持久访次和精确落点须同提交；原访、目标、未知三态可对账。未知不吞旧身体、不报成功；同人可走真实安全回程。先读[地区合同](R2-PRODUCTION-REGION-CONTRACT.md)与 r2_lowlands_runtime；正式开放依赖 INT-02/03。 <a name="r2-int-01"></a>[执行卡](R2-STEPS-HOST.md#r2-int-01)
 - [ ] **R2-INT-02｜P0｜阻塞（冷档已独审，末帧处理中）｜总装：角色档案单一写者。** 按存档/世代/角色/确切访次拦旧房、旧连接与幽灵身体。普通空包、未知 JSON 字段、装备、经验、倒地和限时效果分开对账。做真实持久 CAS，不拿能读背包的布尔当写权。 <a name="r2-int-02"></a>[执行卡](R2-STEPS-HOST.md#r2-int-02)
-
-> R2-INT-02｜Codex｜普通小档冷读水位子项待审｜7dceece｜`fix/r2-int02-cold-fluid-checkpoint`｜`world_sim.ts` 的水位恢复与地形保存、`scripts/play.ts` 关房提示｜待独立复审｜[8bf1a60](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/8bf1a6003c91a7722cb26e591942aba246cedb0e) · [提示 f696528](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/f6965286d88f5cd3714823b3f84b75b6e7460a1c) · [恢复条件](WS-07-net-persist.md)｜未测，不含 512² 和跨实例写权｜核冷读后只改干地、换代、回滚及二次重启｜2026-12-18 14:03 UTC+8
-
+  - `sol_integration_dec19`｜执行中｜12月19日 14:06（UTC+8）｜[#386](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/386) `a40f9166`：确认真首读失败的同人席不发差事奖励或封章。仍核旧容错包、范围外写路及同账读回；建造保存次序候选暂缓｜未勾。
+  - [#307](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/307) 普通启动命令在原关闭和统计后，已知本次终存失败或未确认才退 1；正常成功和无库仍原样。退出码不证明各子系统全保存。
+  - 主动离房经验暂缓：原长存不落本人等级与经验，传输缺同人/房/世代的可靠退出写口，不能用全体短存代替。
+  - [#280](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/280) 已合普通元数据补写保本人的规范旧正包，真零和其他写法不变；不同屋写权仍阻塞。
 - [ ] **R2-INT-03｜P0｜进行中｜总装：断线、换连接与首次入房。** 立即停旧输入，保必要脏状态；原位同访次复归不能偷偷新建默认出生。提交之后新连接未绑亦须可回收；确认落地后起始包只发一次，异常不撤旧成功。 <a name="r2-int-03"></a>[执行卡](R2-STEPS-HOST.md#r2-int-03)
+  - [#292](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/292) 已合：普通房同一原席与世代保留读档不可信事实，临时写成空账也不误发起始包。正常入场不因礼物暂缓被拒，换席后与整笔落盘仍缺。
+  - 普通首进和恢复原席均可能首次发包；现有未知提交保护仅限资产保存，不足以让同连接房间、居民与炼金停写。
 - [ ] **R2-INT-04｜P1｜后续｜总装：可信手机入口。** 服务端作身份与角色/访次绑定，同源连接、撤销与重连可控；客户端不自报权威现场，未获批准不开正式/默认入口。前置 INT-01～03。 <a name="r2-int-04"></a>[执行卡](R2-STEPS-HOST.md#r2-int-04)
+  - `sol_integration_dec19`｜执行中｜12:07（UTC+8）｜基线 `5b62a8e4894a`｜进行中：拆解原身体冻结、原写者、目标预备及同交收据；正式连接未授权，不动 host 代码。
 - [ ] **R2-INT-05｜P1｜后续｜总装：正常触控与同档状态。** 用真实服务完成移走、交谈、采集、背包、工位与撤退，断线或模糊回执不报完工。前置 INT-04、QUE-03、WLD-01。 <a name="r2-int-05"></a>[执行卡](R2-STEPS-HOST.md#r2-int-05)
 - [ ] **R2-REL-01｜P1｜阻塞｜总装＋独立验收：发布门。** 整体制作接入后验证双人、旧会话、崩溃重启、错位、弱网、真机触控/性能与数据恢复，按精确版本留证明。发布和开放另获批准，合并不是上线。 <a name="r2-rel-01"></a>[执行卡](R2-STEPS-HOST.md#r2-rel-01)
 
 ## 2｜九区地形与交通
 
 - [ ] **R2-WLD-01｜P1｜阻塞｜世界＋总装：晨曦↔溪湾↔河原实走。** 复用 R14 与河原高岸门；本人溪湾见证后才入，能原路返回。缺权限/落脚就关，不造临时跳图。前置 INT-01～03、QUE-03。 <a name="r2-wld-01"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-01)
+  - `sol_world_dec19`｜[#272](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/272) `0358afb4` 原两岸与干路静审通过，三房唯一写房、装配落盘先后和前置 #269 待修，不开放；继续核不新增权限的区域指路｜09:19。
 - [ ] **R2-WLD-02｜P1｜阻塞（候选五格已核）｜世界：高岸田和首株的真地形。** 五块原生田、相邻干脚和原农仓路线，原桥/水与旧图不动。首株只在可证持久未领时出现；地图不发粮。运行时依赖 ECO-01/02。 <a name="r2-wld-02"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-02)
 - [ ] **R2-WLD-03｜P1｜待审｜世界：溪湾两早岔。** R09 新版北坡可返，对端 W0/竹棚/汤屋须同正式版；夜窑南缺真实接岸则留岩封。候选做出边界不等于交通；前置 INT-01～04。 <a name="r2-wld-03"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-03)
 - [ ] **R2-WLD-04｜P2｜阻塞（地理已核）｜世界：河原→潮盐/糖汐正常去返。** 已有双岸脚位再接可核交通，错过潮窗或湿损不把人或货困在图外。前置 INT-04、ECO-06。 <a name="r2-wld-04"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-04)
+  - 已有隔离同人河原 K 到糖汐北码头真站位往返；到派工桌 22 步。没有普通入口或持久返程；潮盐 T0 只是地形，第二处独立水尺未交。
+  - 第二水尺暂缓：现有九格为同盘，没独立水源或正式读数消费者；不改房。
 - [ ] **R2-WLD-05｜P2｜后续｜世界：风廊、夜窑、云缆、回页。** 对齐 Wind W8、云缆迎风、K9/T10 实体，未建的云缆→回页与内城按原封；前庭不应变公开交通凭证。 <a name="r2-wld-05"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-05)
+  - `sol_world_dec19`｜执行中｜12:07（UTC+8）｜基线 `5b62a8e4894a`｜进行中：[#321](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/321) 已合；核甜点奇境原蜂蜜与首 Boss 供给，不改生产地形。
+  - 执行中：`sol_world_dec19`｜只读核普通云顶祭坛 #740 现行文案和真实往返资格，不修改物件或地图｜2026-12-19 10:20（UTC+8）｜认领时主干 `da9afcd560f0166b7ca71223420fe527ef937c94`。
 - [ ] **R2-WLD-06｜P2｜后续（云缆正式绑定阻塞）｜世界＋故事：逐区内容闭合。** 九区各有地标、区域机制、安全退场、再访及下一章锚；只改区域名字、展示图或私有样场不签收。 <a name="r2-wld-06"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-06)
+  - `sol_world_dec19`｜执行中｜12月19日 13:16（UTC+8）｜基线 #358 `41aa1e35`｜未闭合区域的首达及回访循环｜未勾。
+
+- [ ] **R2-WLD-07｜P1｜核对中｜世界：普通房备图与本次真实地图切换。** 不以第一块证明完整加载，区分已到真块、合法稀疏空地与尚未同步。不改通行、世界版本或房权。 <a name="r2-wld-07"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-07)
+  - 目前没有本连接地图范围收齐的凭证；未下发不是空，首块不证明完整，不清旧图。
 
 ## 3｜固定主线与区域任务
 
@@ -69,10 +122,20 @@
 > R2-QUE-02｜Codex｜正式接入阻塞｜e12d33f｜[已合 #134](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/134) · 803d2d7｜D2 签后撤权、原件补偿与回收｜主线代理已复核文档，未代签代码｜[旧读者与待入账约定 #150](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/150) · e478383 · [状态表](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)｜缺版本隔离、真实撤权与本人及团队待入账来源，未测｜先阻止旧读者写回，再核 U 取回与开闸互斥及 P 归还｜2026-12-18 13:51 UTC+8
 
 - [ ] **R2-QUE-03｜P1｜进行中｜故事：本人真实溪湾章末。** 现场看过下游水且有本人的实际贡献才结，旁观者不写；协作必须本人显式参与。纸稿、公水状态、另一人的完成不替代个人见证；给 WLD-01 确切同档证据。 <a name="r2-que-03"></a>[执行卡](R2-STEPS-STORY.md#r2-que-03)
+  - [#296](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/296) 已合：晚到独行者确实退 A、装 B、消耗本人的双板与原批，且对上 D1/D2/D3 任一真实首水后补记一次工作；不代签读尺、不开放正式房。
+  - [#281](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/281) 已合同人原 A 退料、原 B 实装补记章账，保留旧事件，不跳过本人水尺。
 - [ ] **R2-QUE-04｜P1｜阻塞｜故事＋经济：河原本人固定首磨。** 本人真首渡、看两台实磨、原 J 留种同一固定批、K 真交托；旧批、随机单、他人货或只有背包不算。前置 WLD-01、ECO-03/04、NPC-02。 <a name="r2-que-04"></a>[执行卡](R2-STEPS-STORY.md#r2-que-04)
+  - [#277](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/277) 已合：桂姨真收第一件差事后，先回鸽哨领第二封，原领取和谢礼不变。
 - [ ] **R2-QUE-05｜P2｜待审｜故事：风廊/夜窑各一步。** W2 真走进汤屋只记退避子步；K2 本人按时还原灯只记借还，不勾全章。未有真实正式房则关闭。 <a name="r2-que-05"></a>[执行卡](R2-STEPS-STORY.md#r2-que-05)
 - [ ] **R2-QUE-06｜P2｜进行中（个人进度）｜故事：剩余九章串到返镇。** 潮盐真信标、糖汐本人批次、云缆双站、回页三链因果与访次回镇分别有真实现场；不拿库存件数顶替证明。分章签收，不等一整包。 <a name="r2-que-06"></a>[执行卡](R2-STEPS-STORY.md#r2-que-06)
+  - `sol_story_dec19`｜执行中｜12月19日 13:16（UTC+8）｜基线 #358 `41aa1e35`｜未铺开的区域三步固定主线、本人进度与协作｜未勾。
+  - `sol_story_dec19`｜执行中｜12:07（UTC+8）｜基线 `5b62a8e4894a`｜进行中：[#322](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/322) 已合；盘固定个人任务的接领、见证、发放，先拆单房可做部分。
+  - [#318](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/318) 七处普通交接提示已合：四条主线和三跳邮路改为明确先领到再出发，老浆改写实际金穗农庄。门槛、团队、路线及奖励不变。
+  - [#315](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/315) 发条遗迹交完黄铜后先回嘀嗒领《灰不信》的口信，再到发条考古营附近找灰。不改任务、人物位置或奖励。
+  - [#304](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/304) 萤光溶洞完成出示差事后，提示本人再同蘑宝接《嗡，归位》，再往南到原矿工营地找岩心；任务条件和奖励不变。
+  - [普通草甸本人固定狩猎首片设计](R2-STEPS-STORY.md#ordinary-personal-hunt)已交接：原居民接单、同怪真共战、本人完成和同档续接。旧 V1、经验、掉落不改，未接生产。
 - [ ] **R2-QUE-07｜P0｜进行中｜故事：D3 当前路线的有界读口。** 由同档、同人、当前访次真实选线事务读出；换线、离开或撤权立即查到，不在原生快帧重放全档、不得用 TTL 缓存正授权。给 CMB-03 私有接口，默认并不挂。 <a name="r2-que-07"></a>[执行卡](R2-STEPS-STORY.md#r2-que-07)
+  - `sol_story_dec19`｜#270 `264bdc85` 换线原请求接纳后被快索引错拒，独审未过；转核 QUE‑01 零木故事路径。
 
 ## 4｜经济、工坊、炼金
 
@@ -81,15 +144,34 @@
 - [ ] **R2-ECO-03｜P0｜阻塞（满袋误记同源方案已交）｜经济＋总装：原生普通包提交。** 制作扣发、农仓扣粮、真结果及原动作回执一事务，提交再更新同一活包；旧房不能把已经扣过的账盖回来。不要新增第二个普通库存。前置 INT-02。 <a name="r2-eco-03"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-03)
 - [ ] **R2-ECO-04｜P1｜阻塞（未接真双磨）｜经济：固定双磨、留种和真交托。** 四麦两磨再另存一粒，原批两秤、本人 K 交托，材料退出按实际批处理；不给渡票。正式开单需要真实供给、实际岗位与本人原分支绑定。 <a name="r2-eco-04"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-04)
 - [ ] **R2-ECO-05｜P1｜待审｜经济：普通石刃斧。** 真 #502 两木两石出原 #201，由本人实际包对账，首磨前后同样可用，不推进固定章。无材料保留真实借具/首次领取；前置 ECO-03。 <a name="r2-eco-05"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-05)
+  - `sol_economy_dec19`｜执行中｜12月19日 13:16（UTC+8）｜基线 #358 `41aa1e35`｜已具素材及工位但缺正常玩家操作的制作链｜未勾。
+  - `sol_economy_dec19`｜执行中｜12:07（UTC+8）｜基线 `5b62a8e4894a`｜进行中：[#323](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/323) 已合；盘已加载工位与真手机配方、本人可建工房，不改工位权限。
+  - [#317](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/317) 普通合成确认本人在本线真实消耗材料后，按原目录显示产物名和实际件数；原主线非工具指引、回执及配方不变。
+  - 石刃斧正式河原缺工位及本人持久包写口；溪湾原松材账缺原访与原脚，复用方案暂缓。
+  - [#294](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/294) 普通桌面 5 与触屏采集等本次本人位置和目标地形；等待不是断线，不排队。保留合法稀疏脚位、首镐、拆除与拾取。
+  - [#289](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/289) 已合，修复 [#284](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/284) 的浏览器空房键；桌面再次欢迎撤旧按钮，到本人完整快照及本线背包才显示并刷新可做数量。触屏及其他入口未改，未跑浏览器。
 - [ ] **R2-ECO-06｜P2｜后续｜经济：渡运与糖汐烘焙。** 同批干湿、过期与拒收处理，安全返原岸、记录真实入库。只凭公仓/批次可做动态工单，不混固定章。 <a name="r2-eco-06"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-06)
+  - [#298](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/298) 普通桌面键 3 只在产物真进本人背包时显示实际物名、件数；不替代投料、领取、持久或触屏修复。
+  - [#308](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/308) 已合手机炼金原入口修复：只在真实本次入场、本人完整帧和本线背包就绪后允许旧操作。投炉、手取、自动取回与手机键 3 共用一次实发；真回执按已发动作认，未确认不重发或推断退款。真实重连后核本人背包再手动取回，普通桌面和其它入口不改，未做真机。
 - [ ] **R2-ECO-07｜P2｜后续｜经济：炼金和有界动态委托。** 原工位、真实扣发与掉落先接齐；AI 不直接定额度或改进度。工单基于实际库存、当班和真实履约，始终与固定任务分账。[#130](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/130) 只补原炼金室的双家具同房提示，正式制作与动态委托仍未完成。 <a name="r2-eco-07"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-07)
+  - [#310](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/310) 恢复普通手机本次真人背包的本地快捷选择和翻页；只有本人实包已到才显示，旧标准物理键不穿代。同物件再点不进入点放，不发命令，不改桌面、炼金或柜台。
 
 ## 5｜战斗、成长与操作
 
 - [ ] **R2-CMB-01｜P1｜待审｜战斗：溪湾野猪与河原河蟹。** 本人原生受伤、胜场/XP、实际地面拾取各一次；两条真实退路不等 DB、不必打赢。私院回执不算普通已入箱；须 INT-02。 <a name="r2-cmb-01"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-01)
+  - [#311](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/311) 普通本人的同一真实近战结算若确实零扣血，仅提示实际没扣血，不推断原因；明确拒绝、正伤害、技能、Boss 不变。
+  - [#305](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/305) 普通浏览器断线后只撤原连接发布的旧掉落展示，不误清新表或把本地清理记作空帧；原拾取及重拨排程不变。
+  - [#287](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/287) 已使过期连接不能插入个人提示；当前欢迎后仍能及时接收，未修主动离场经验。
+  - [#282](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/282) 已合真实经验取整总上限，主动离场保存和普通怪经验提示另待。
 - [ ] **R2-CMB-02｜P1｜阻塞（普攻反馈已合，装备排查中）｜战斗：木剑与旋风斩。** 实际持有且装备才可用，丢失或卸下后拒，原生冷却同档持久、不跨房复制。私有学习簿不替普通装备。 <a name="r2-cmb-02"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-02)
+  - 复活后仍可能用旧预测脚选错怪，原发送失败也会报已发；旧 FND231/236/485 钉住坐标来源和词句，暂不绕旧断言。
+  - 复活后旧预测仍可能选错怪；失败发送不应显示已发。装备已空与装备未知目前共用没有值，不能从快捷栏或血量猜可用。触屏生产入口修正暂缓，现无代码。
 - [ ] **R2-CMB-03｜P1｜阻塞｜战斗＋故事：河狸帧内读库。** 空闲快帧不读写，活跃也不能换成全档回放；真人当前选线与撤权不放宽，原批落地/消耗一次、故障不拖整房。前置 QUE-07；性能在整体制作接入后验证。 <a name="r2-cmb-03"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-03)
+  - `sol_combat_dec19`｜#270 `264bdc85` 取料后本人离开占住唯一槽，独审未过；[#274](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/274) 独立真空预警显示已合，继续核 CMB‑04 真多人预警。
 - [ ] **R2-CMB-04｜P2｜阻塞｜战斗：完整选修 Boss。** 已入本人退战及同票回原 W8 的[原生子步](R2-W9-NATIVE-EXIT.md) [#128](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/128)，不读 W9 战斗展示或奖励；原隔离 W8↔W9 仍为首相选修。还须补齐完整真实打击、阶段通关、同人奖励与正式接线，之后才做验收、逐区扩展；不能把预警或撤退记作击杀。另有 v1 保护：本人确知倒地时，果冻王祭品在扣物前拒绝；不算正式退赛、通关或奖励。 <a name="r2-cmb-04"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-04)
+  - `sol_combat_dec19`｜执行中｜12月19日 13:16（UTC+8）｜基线 #358 `41aa1e35`｜首 Boss 可实施的备战、预警、退场及领取边界｜未勾。
+  - `sol_combat_dec19`｜执行中｜12:07（UTC+8）｜基线 `5b62a8e4894a`｜进行中：拆首 Boss 预警到真实伤害契约；普通拾取回执为单独候选，不算击败/专属。
+  - 草甸备料来源有静态证据；现成按钮会重新触发动作，未添提示。波波真预警、判伤和切相时序未对齐，未改几何、伤害或入口。
 - [x] **R2-UX-01｜P2｜源码范围完成｜客户端：手机首镐导航缓存。** [#127](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/127)：无关/空帧不重跑；曾读取的目标、障碍、未知边界、玩家跨格与 NPC 对话候选格变化会重算。保留 #117 三种触控和桌面键。未测真机或帧率，不包含地块连接世代隔离。 <a name="r2-ux-01"></a>[复核卡](R2-STEPS-COMBAT.md#r2-ux-01)
 - [x] **R2-UX-02｜P2｜源码范围完成｜客户端：本连接世代地形过滤。** [#129](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/129)：首镐指路只用当前仍开启、已握手的连接收到的地块，旧连接的地块不会进入指路，未知地格不当通路；旧连接的打开、欢迎、拒绝和握手解析失败不改当前握手状态。共享地块、渲染、其他旧消息及无握手换图不在本项；未做真机或回归。 <a name="r2-ux-02"></a>[复核卡](R2-STEPS-COMBAT.md#r2-ux-02)
 
@@ -99,14 +181,27 @@
 
 - [ ] **R2-NPC-01｜P1｜阻塞｜居民＋总装：NPC 名册预留接原生加载器。** 只加载实际预留过的同一名册，保同房/同档/同世代、停旧写者，防验完预留至写入之间被抢；手工旧未封非空房不自动接管。 <a name="r2-npc-01"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-01)
 - [ ] **R2-NPC-02｜P1｜待审（普通退避已合，岗位未交）｜居民：河原居民真的走到岗。** 实体成人、准班、原路线与脚点全真；撞实物、湿路、非当前治理不授岗。公告仍只是等待/找人，不签收或推进任何人的章。 <a name="r2-npc-02"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-02)
+  - `sol_lineage_dec19`｜执行中｜12:07（UTC+8）｜基线 `5b62a8e4894a`｜进行中：原成年居民采集真实脚位候选及成长、职业、日常下一卡，不推进正式家户。
+  - 儿童夜归 [#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340)｜待验证，未合并：出生到名册和决策的跨层变更，需先核旧居民、对话、避险与原出生回执。未改主干，不推进正式家户。
+  - [#319](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/319) 普通文件房已确证成年且仍为同一活体的子代，沿用原合成工位的真实脚位与持续工时；隔墙不算开工，原材料与结果不变，未推到无证冷档。
+  - [#313](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/313) 普通浏览器触屏只向原画且仍为本次当前目标的 NPC 提交。旧卡留给下一帧刷新，不改发给别的居民，也不转成拾取、献祭或整蛊。键盘 T、快栏、炼金及服务端距离规则原样。
+  - [#302](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/302) 普通文件档低血成年居民的原狩猎查询若确实因玩家避让漏掉同拍活强怪，只补退避判断。坏坐标或其他缺证保留原行为，不重扫玩家/生物、不改预约。
+  - [#299](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/299) 普通文件档低血成年居民真跑入安全圈后，不再主动追圈外玩家；圈内社交、手动搭话和夜岗不变，不设置移动禁区。
+  - [#288](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/288) 普通文件房原成年守卫近景夜间回原岗；原对话续步、避险、吃饭和休养保留，不算河原任用。
+  - [#276](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/276) 已合：只有同原社交目标真实换位且第一步确实走近才更新追随进度；非整张居民卡。`sol_lineage_dec19` 续夜岗。
 - [ ] **R2-NPC-03｜P0｜进行中｜居民：家户、原生角色和写权。** 房、干床、双方成年独立授权、原生亲缘/年龄均须实证；审批后撤权或外层提交未知时不开新活柄。实际在场与待刷成长不可被新名册挤掉，旧原生写者确认停止后才允许接管。 <a name="r2-npc-03"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-03)
+  - 拆床候选撤回：只知原格现在为空，缺单件家具连续证，不能当作本人原床已拆；旧床位账不改。
 - [ ] **R2-NPC-04｜P2｜阻塞｜居民：子代与多世代持久。** 真实年龄、亲属及家庭资源同档，长成后才可接受年龄相符的权限；不沿用亲代装备/职业、不要求每个新 NPC 单独生成新画。前置 NPC-03。 <a name="r2-npc-04"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-04)
+  - `sol_lineage_dec19`｜执行中｜12月19日 13:16（UTC+8）｜基线 #358 `41aa1e35`｜同人可复用部件方案与缺件降级；不含 #340｜未勾。
+  - 归档保留原孩子 ID，但无已经获准的私有字段保留出生钟与两亲个人键；新列方案未执行，不改旧档、遗赠或权限。
 
 ## 7｜美术制作与接入
 
 [按批次交件与分工](R2-STEPS-ART.md) · 可领项可先交独立原件，版本、状态提供方和玩家端接入逐项登记。
 
-- [ ] **R2-ART-01｜P1｜可领｜美术设计：人物方向与镜头。** 两张同机位 Q 版方向样，交比例、脚点、可读性记录和缺件表。 <a name="r2-art-01"></a>[执行卡](R2-STEPS-LIFE.md#r2-art-01)
+- [ ] **R2-ART-01｜P1｜待审｜美术设计：人物方向与镜头。** 两张同机位 Q 版方向样，交比例、脚点、可读性记录和缺件表。 <a name="r2-art-01"></a>[执行卡](R2-STEPS-LIFE.md#r2-art-01)
+
+> R2-ART-01｜Codex｜方向样待审｜基线 cc2b8d7｜[#264](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/264)｜[相机、比例、原图摘要与返工清单](R2-ART-01-DIRECTION.md)。两张图和标线页在仓外。请独立复核正面年龄识别、包侧及下排脚线差异，未批准量产或替换原图集。
 - [ ] **R2-ART-02｜P1｜可领｜角色：旅人四向与工具。** 16 帧、斧镐剑握点和同向缺帧回退，批量描线前核 ART-01。 <a name="r2-art-02"></a>[执行卡](R2-STEPS-ART.md#r2-art-02)
 - [ ] **R2-ART-03｜P1｜可领｜角色＋居民：五名居民与岗位。** 逐人核固定脸授权，交 20 格、职业道具与本人、替班、公告对应表。 <a name="r2-art-03"></a>[执行卡](R2-STEPS-ART.md#r2-art-03)
 - [ ] **R2-ART-04｜P2｜可领｜角色＋居民：成长和换装。** 三阶段独立体型、槽位和回退，只接 NPC-04 允许公开的外观。 <a name="r2-art-04"></a>[执行卡](R2-STEPS-ART.md#r2-art-04)
