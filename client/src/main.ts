@@ -39,7 +39,7 @@ import { ALTAR_PLACES, ALTAR_USE_RANGE, type AltarPlace } from './stage/altar_of
 /* 攻击反馈只读当前本人的回执；生物与 Boss 的场上血条仍走权威快照。 */
 import { describeAttackFeedback, describeAttackSent } from './net/attack_feedback.ts';
 import { createFirstPickTrail } from './ui/first_pick_trail.ts';
-import { createGameHud, type GameHudOfferPrompt, type GameHudTalkPrompt, type GameHudView } from './ui/game_hud.ts';
+import { createGameHud, samePhoneTeaPaint, type GameHudOfferPrompt, type GameHudTalkPrompt, type GameHudView, type PhoneTeaPaint } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
 import { ITEM_BY_ID } from '../../shared/constants/items.ts';
 /* NPC 表的**线上形状** —— 与 `boot.setNpcs` 的入参是同一个类型(共享协议层)。 */
@@ -124,6 +124,7 @@ import { MIN_TEXT_PX, a11yStyleProblems, createA11yMirror } from './ui/a11y.ts';
 import { partyModeName } from './ui/party_hud.ts';
 import { localPlayerZOf } from './net/height_placement.ts';
 import { DT } from '../../shared/types/physics.ts';
+import { STATE_FLAG_NAMES } from '../../shared/types/wire.ts';
 import { terrainChunkKey } from '../../shared/net/terrain.ts';
 import { CHUNK_SIZE, unpackTile } from '../../shared/types/tile.ts';
 import { WORLD_CENTER } from '../../shared/world/overworld.ts';
@@ -924,6 +925,43 @@ function main(): void {
     // 过期的点按不交给其他动作；下一次原 HUD 刷新会画当前目标。
     return true;
   };
+  const phoneTeaId = 601;
+  let phoneTeaSelection: { welcome: object; bag: typeof bag } | null = null;
+  let phoneTeaAttempt: { welcome: object; count: number } | null = null;
+  const phoneTeaWelcome = () => {
+    const current = session, welcome = desktopCraftWelcome;
+    // Untagged USE_ITEM receipts cannot identify a new welcome on the same wire.
+    if (current === null || welcome === null || craftLabelLink?.firstWelcome !== welcome ||
+        current.state !== 'live' || !current.ordinaryActionViewReady || welcome.session !== current ||
+        welcome.epoch !== current.epoch || welcome.actorId !== handle.store.localPlayerId) return null;
+    const me = handle.store.state.players.find((p) => p.id === welcome.actorId);
+    const flag = me === undefined ? undefined : STATE_FLAG_NAMES[me.stateFlag];
+    // FOOD can still spend and buff when downed, even though the real heal would be zero.
+    return me === undefined || !Number.isFinite(me.hp) || me.hp <= 0 || flag === undefined ||
+      flag === 'GHOST_BUBBLE' ? null : welcome;
+  };
+  const phoneTeaCount = () => bag.find((b) => b.id === phoneTeaId)?.count ?? 0;
+  const readPhoneTea = (): PhoneTeaPaint | null => {
+    const welcome = phoneTeaWelcome(), selection = phoneTeaSelection, count = phoneTeaCount();
+    if (welcome === null || selection === null || selection.welcome !== welcome || lastItemId !== phoneTeaId ||
+        !Number.isSafeInteger(count) || count <= 0) return null;
+    if (phoneTeaAttempt?.welcome === welcome) {
+      // A changed bag is real inventory, not a receipt for this click. Never re-arm on a frame.
+      return count < phoneTeaAttempt.count ? null : { welcome, selection, bag, count, verify: true };
+    }
+    return selection.bag === bag ? { welcome, selection, bag, count, verify: false } : null;
+  };
+  const drinkPhoneTea = (painted: PhoneTeaPaint): void => {
+    const live = readPhoneTea();
+    if (live === null || live.verify || !samePhoneTeaPaint(painted, live) || handle.textInputActive()) return;
+    // Disarm before sending. A thrown send is unknown; only an explicit not-sent releases it.
+    phoneTeaAttempt = { welcome: live.welcome, count: live.count };
+    try {
+      if (!actionEntry.useItem({ itemId: phoneTeaId }).sent) phoneTeaAttempt = null;
+    } catch {
+      // Keep the receipt and backpack on their existing paths; do not refund, retry or claim healing.
+    }
+  };
   gameHud.mount(root, {
     onPrompt: () => { performPrompt(promptNow().action); },
     onGuardedPrompt: (offer, talk) => {
@@ -944,6 +982,19 @@ function main(): void {
         // This phone strip selects only. Re-tapping the same item does not arm a ground placement.
         if (id !== lastItemId) tapPlaceMode = 0;
         lastItemId = id;
+        const welcome = id === phoneTeaId ? phoneTeaWelcome() : null;
+        phoneTeaSelection = welcome === null ? null : { welcome, bag };
+        if (welcome !== null && phoneTeaAttempt?.welcome === welcome &&
+            phoneTeaCount() < phoneTeaAttempt.count) phoneTeaAttempt = null;
+      },
+      readPhoneTea,
+      onPhoneTea: drinkPhoneTea,
+      canPlacePhoneTea: (rect) => {
+        if (touchBar.active !== UiPanel.NONE || handle.textInputActive() ||
+            touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() ||
+            npcPanel.isOpen() || merchantShelf?.isOpen() === true) return false;
+        // The real canvas panels may open between the toolbar's slower polls.
+        return ![rect.left, rect.right].some((x) => [rect.top, rect.bottom].some((y) => handle.uiHitAt(x, y)));
       },
       onDismantle: () => {
         if (handle.textInputActive()) return;
