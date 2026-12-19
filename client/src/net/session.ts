@@ -418,6 +418,12 @@ function describePayload(raw: unknown): string {
   return `收到 ${typeof raw} 而非二进制帧`;
 }
 
+/** 实际收到的 NPC 整表及其欢迎标记，只用于当前触屏对话意图。 */
+export interface NpcActionView {
+  readonly welcome: object;
+  readonly npcs: readonly NpcWireDef[];
+}
+
 /** 会话句柄。 `close()` 幂等。 */
 export interface SessionHandle {
   readonly store: ClientStateStore;
@@ -439,6 +445,8 @@ export interface SessionHandle {
   readonly state: SessionState;
   /** 本次已欢迎房间的完整自身快照和背包均已就位。不是动作权限或回执。 */
   readonly ordinaryActionViewReady: boolean;
+  /** 当前欢迎的本人 FULL 和 NPC 整表都已确认；不替代旧绘制回调。 */
+  readonly npcActionView: NpcActionView | null;
   /** 服务端指纹(握手收到后可用;核心是**只读记账**,见文件头)。 */
   readonly serverContentClaim: string | null;
   /**
@@ -947,6 +955,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
   let npcFrames = 0;
   /** 最近一次 NPC 帧解码失败的原因(`null` = 没失败过)。 */
   let lastNpcError: string | null = null;
+  let publishedNpcAction: { room: OrdinaryRoomView; view: NpcActionView } | null = null;
   /* ★ WS-FND-228:地面物品通道的两个读数(见 `SessionHandle.groundFrames` / `lastGroundError`)。 */
   let groundFrames = 0;
   let lastGroundError: string | null = null;
@@ -1035,7 +1044,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
    * 坏帧走 `lastNpcError` + `onDrop`(同 `lastTerrainError` 的取舍:
    * **出声**,但**不**算 `droppedFrames` 那个"载荷形态不对"的计数器)。
    */
-  const applyNpcFrame = (payload: Uint8Array): void => {
+  const npcFrameReceiverFor = (source: WebSocketLike) => (payload: Uint8Array): void => {
     const d = tryDecodeNpcFrame(payload);
     if (d.error !== null) {
       lastNpcError = d.error;
@@ -1043,6 +1052,13 @@ export function createSession(opts: SessionOptions): SessionHandle {
       return;
     }
     npcFrames += 1;
+    const room = ordinaryRoomOf(source);
+    if (room !== null) {
+      // 保留这个解码数组本身，旧 socket 或预显只走原绘制口。
+      const prior = publishedNpcAction;
+      const welcome = prior !== null && prior.room === room ? prior.view.welcome : Object.freeze({});
+      publishedNpcAction = { room, view: Object.freeze({ welcome, npcs: d.npcs }) };
+    }
     opts.events.onNpcs?.(d.npcs);
   };
 
@@ -1307,6 +1323,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
     setState('connecting');
     const sock = make(opts.url);
     socket = sock;
+    const applyNpcFrame = npcFrameReceiverFor(sock);
     /* 二进制帧给 ArrayBuffer —— 实测内置客户端在 `arraybuffer` 下
        `ev.data instanceof ArrayBuffer` 为真,可直接喂 `decodePacket`。 */
     socket.binaryType = 'arraybuffer';
@@ -1481,6 +1498,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
             clearTimeouts();
             // A welcome starts fresh pose proof, not a new physical ACK sequence.
             store.markPoseStale();
+            publishedNpcAction = null;
             ordinaryRoom = typeof w.roomId === 'string' && w.roomId !== ''
               && typeof w.playerId === 'string' && w.playerId !== ''
               ? { socket: sock, epoch, roomId: w.roomId, playerId: w.playerId, ownFull: false, inventory: false }
@@ -1678,6 +1696,12 @@ export function createSession(opts: SessionOptions): SessionHandle {
     get ordinaryActionViewReady() {
       const room = socket === null ? null : ordinaryRoomOf(socket);
       return room !== null && room.ownFull && room.inventory && !store.authorityStale;
+    },
+    get npcActionView() {
+      const room = socket === null ? null : ordinaryRoomOf(socket);
+      const published = publishedNpcAction;
+      return room !== null && room.ownFull && !store.authorityStale && published !== null && published.room === room
+        ? published.view : null;
     },
     get serverContentClaim() { return serverClaim; },
     /* ★ WS-FND-167:超时与退避的四个读数 —— 界面 / 自检脚本都读它们,不靠看日志。 */
