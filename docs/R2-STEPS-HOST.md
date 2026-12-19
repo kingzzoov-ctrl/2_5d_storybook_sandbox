@@ -80,6 +80,8 @@
 
 **收拢角色档案的持久写权** · [认领与原范围](R2-TASK-BOARD.md#r2-int-02) · [总索引](R2-EXECUTION.md)
 
+> **普通小档冷读水位子项待审 · Codex**　复核 #204 发现冷读后的首次地形保存可能清空水位。[8bf1a60](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/8bf1a6003c91a7722cb26e591942aba246cedb0e) 只核原生同房冷读与首次复用，见[保存条件与二次重启场景](WS-07-net-persist.md)。热态复核不覆盖本次候选。[提示 f696528](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/f6965286d88f5cd3714823b3f84b75b6e7460a1c)沿用 #210 的未确认原因，不重试。
+
 **先读**　[repo.ts](../server/src/db/repo.ts) · [room.ts](../server/src/net/room.ts) · [r2_dawn_creek_formal_host.ts](../server/src/net/r2_dawn_creek_formal_host.ts) · [r2_orchard_local_grain.ts](../server/src/sim/r2_orchard_local_grain.ts)
 
 **前置与停点**　先找出所有能保存同一角色的入口。若旧房快照或关停写入仍能绕过保护，维持阻塞，普通包扣发不能启用。
