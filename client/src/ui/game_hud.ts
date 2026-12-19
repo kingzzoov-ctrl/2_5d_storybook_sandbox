@@ -20,6 +20,13 @@ export interface GameHudOfferPrompt {
   readonly owner: Readonly<{ session: object; epoch: number; roomId: string; actorId: string }>;
 }
 
+/** 触屏本次实画的谈话意图；没有当前欢迎证据的预显卡仍不可发动作。 */
+export interface GameHudTalkPrompt {
+  readonly text: string;
+  readonly npcId: string;
+  readonly welcome: object | null;
+}
+
 /** HUD 一帧的输入。字段缺失一律用 `null`,不编数字。 */
 export interface GameHudView {
   /** 本地玩家;`null` = 权威第一帧还没到 */
@@ -32,6 +39,7 @@ export interface GameHudView {
   prompt: string;
   /** 有验证要求的献祭:一并绘制文字和动作证据,不能将证据贴到另一条普通提示上。 */
   offerPrompt?: GameHudOfferPrompt;
+  talkPrompt?: GameHudTalkPrompt;
   /** 最近一条反馈(动作回执 / 台词);空串 = 不显示 */
   toast: string;
   /** 背包明细(按物品 id 升序);来自服务端的 `inventory` 帧 */
@@ -94,8 +102,8 @@ function sameHotbarOwner(a: TouchHotbarSnapshot['owner'], b: TouchHotbarSnapshot
 export interface GameHudEvents {
   /** 情境提示卡被点(手机上它就是互动键) */
   onPrompt?: () => void;
-  /** true 表示已处理或阻止本次点击;不再走旧分派。只传实际写进卡片的献祭视图。 */
-  onGuardedPrompt?: (painted: GameHudOfferPrompt | null) => boolean;
+  /** true 表示已处理或阻止本次点击;不再走旧分派。只传实际写进卡片的意图。 */
+  onGuardedPrompt?: (offer: GameHudOfferPrompt | null, talk?: GameHudTalkPrompt | null) => boolean;
   /** 快捷栏某一格被点(传物品 id) */
   onSelectItem?: (itemId: number) => void;
   /** 只选手机快栏当前真包里的物件，不调用原点放开关。 */
@@ -263,6 +271,7 @@ export function createGameHud(): GameHud {
   let lastToast = '';
   let toastUntil = 0;
   let paintedOffer: GameHudOfferPrompt | null = null;
+  let paintedTalk: GameHudTalkPrompt | null = null;
 
   type PageKey = 'Space:0' | 'Enter:0' | 'NumpadEnter:3';
   /** Null welcome means the button swallowed a real first down but never admitted its action. */
@@ -419,9 +428,11 @@ export function createGameHud(): GameHud {
       prompt.style.cursor = 'pointer';
       prompt.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
-        const shown = prompt.isConnected && prompt.style.display !== 'none' &&
-          paintedOffer?.text === prompt.textContent ? paintedOffer : null;
-        if (events?.onGuardedPrompt?.(shown) !== true) events?.onPrompt?.();
+        const visible = prompt.isConnected && prompt.style.display !== 'none';
+        const shown = visible && paintedOffer?.text === prompt.textContent ? paintedOffer : null;
+        const talk = visible && paintedTalk?.text === prompt.textContent ? paintedTalk : null;
+        if (paintedTalk !== null && talk === null) return;
+        if (events?.onGuardedPrompt?.(shown, talk) !== true) events?.onPrompt?.();
       });
       onSelect = events?.onSelectItem;
       nameOf = events?.itemName;
@@ -636,6 +647,9 @@ export function createGameHud(): GameHud {
       els.prompt.style.display = promptText === '' ? 'none' : 'block';
       els.prompt.textContent = promptText;
       paintedOffer = promptText === '' ? null : view.offerPrompt ?? null;
+      const talk = view.talkPrompt;
+      paintedTalk = paintedOffer === null && promptText !== '' && talk !== undefined && talk.text === promptText
+        ? talk : null;
 
       if (view.toast !== lastToast) {
         lastToast = view.toast;

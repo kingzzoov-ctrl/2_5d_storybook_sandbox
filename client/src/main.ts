@@ -39,7 +39,7 @@ import { ALTAR_PLACES, ALTAR_USE_RANGE, type AltarPlace } from './stage/altar_of
 /* 攻击反馈只读当前本人的回执；生物与 Boss 的场上血条仍走权威快照。 */
 import { describeAttackFeedback, describeAttackSent } from './net/attack_feedback.ts';
 import { createFirstPickTrail } from './ui/first_pick_trail.ts';
-import { createGameHud, type GameHudOfferPrompt } from './ui/game_hud.ts';
+import { createGameHud, type GameHudOfferPrompt, type GameHudTalkPrompt, type GameHudView } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
 import { ITEM_BY_ID } from '../../shared/constants/items.ts';
 /* NPC 表的**线上形状** —— 与 `boot.setNpcs` 的入参是同一个类型(共享协议层)。 */
@@ -877,8 +877,7 @@ function main(): void {
     if (action.kind !== 'offer' || !sameAltar(action.place, jellyAltar)) return undefined;
     return { text, action: { kind: 'offer', place: { ...action.place } }, owner };
   };
-  const guardJellyOfferTap = (painted: GameHudOfferPrompt | null): boolean => {
-    const next = promptNow();
+  const guardJellyOfferTap = (painted: GameHudOfferPrompt | null, next: PromptDecision): boolean => {
     if (next.action.kind !== 'offer' || next.action.place.offeringId !== 734) return false;
     const owner = offerPromptOwner();
     // 例：别人抢先捡走地堆时，仍显示「拾取」的点击不能静默变成献祭。
@@ -890,9 +889,32 @@ function main(): void {
     }
     return true; // 确认或拒绝都到此为止,不再走旧点击路径。
   };
+  const npcPromptWelcome = (): object | null => {
+    const proof = session?.npcActionView;
+    return proof != null && proof.npcs === npcList ? proof.welcome : null;
+  };
+  const touchPromptToPaint = (): Pick<GameHudView, 'prompt' | 'talkPrompt'> => {
+    const { text, action } = promptNow();
+    return action.kind === 'talk'
+      ? { prompt: text, talkPrompt: { text, npcId: action.npcId, welcome: npcPromptWelcome() } }
+      : { prompt: text };
+  };
+  const guardTouchedNpc = (painted: GameHudTalkPrompt | null, next: PromptDecision): boolean => {
+    if (painted === null && next.action.kind !== 'talk') return false;
+    const welcome = npcPromptWelcome();
+    if (next.action.kind === 'talk' && painted !== null && welcome !== null &&
+        painted.welcome === welcome && painted.npcId === next.action.npcId && painted.text === next.text) {
+      performPrompt(next.action);
+    }
+    // 过期的点按不交给其他动作；下一次原 HUD 刷新会画当前目标。
+    return true;
+  };
   gameHud.mount(root, {
     onPrompt: () => { performPrompt(promptNow().action); },
-    onGuardedPrompt: guardJellyOfferTap,
+    onGuardedPrompt: (offer, talk) => {
+      const next = promptNow();
+      return guardJellyOfferTap(offer, next) || (coarsePointer && guardTouchedNpc(talk ?? null, next));
+    },
     onSelectItem: (id) => { tapPlaceMode = nextPlaceMode(tapPlaceMode, lastItemId, id); lastItemId = id; },
     /* 采集、拾取、拆除是三个独立触屏操作；不根据目标类型自动改发拆除。 */
     ...(coarsePointer ? {
@@ -1697,7 +1719,9 @@ function main(): void {
         },
         /* ★ WS-FND-485:选中的目标仍然有效 ⇒ 卡上画它(名字前挂「◎ 」);否则与基线一样取最近的怪。 */
         target: targetCardView(near),
-        prompt: promptNow().text,
+        ...(coarsePointer ? touchPromptToPaint() : {
+          prompt: promptNow().text,
+        }),
         offerPrompt: jellyOfferToPaint(meState),
         toast: toastText,
         bag, bagCapacity, heldItemId: lastItemId,
