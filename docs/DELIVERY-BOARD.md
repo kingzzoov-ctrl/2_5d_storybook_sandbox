@@ -6,7 +6,13 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 12 月 19 日最新核对｜14:06（UTC+8）
+## 12 月 19 日最新核对｜14:24（UTC+8）
+
+- **普通运行修正：** [#388](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/388) 成年居民重载失效工票不白算完工；[#390](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/390) 真接触原社交对象后不把上一段堵路带到下一段；[#392](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/392) 云朵绵羊不再触发通用自动近战，仅此物种。 仅静态核对，未测试、真机验收或部署。
+- **执行卡：** [#389](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/389) 明确保住原旧包不等于本次差事已存，也不把现脚当首入回执；[#391](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/391) 区分溪湾西口、北口及河原 G 的同人原门。设计未接运行。
+- **仍未签收：** [#386](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/386) 先挡已确认冷读失败的差事领奖；现有旧档保护不会修复合法旧格式覆盖和残包风险。正式 R2 北返与西返需要原具体门对、源与目标访次及唯一写者。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。
+
+### 前次核对｜14:06（UTC+8）
 
 - **普通背包护栏：** [#386](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/386) 普通冷入房若确认背包读取失败，当前同人席位的差事发奖与结案先拒，不扣料；接受和闲聊不变。该片不是旧背包恢复，也不拦其他库存写路，容错正包与换席残包仍待查。仅源码静态复核，未测试或部署。
 - **设计文档：** [#384](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/384) 将原 V1 近距击杀进度例外与未来本人狩猎分开，并说明原工棚牌只提供路引；[#385](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/385) 溪湾本人见证只做一次，两本旧账是记同一件事。未接 R2 正式读取、进入、领奖或任务消费。
