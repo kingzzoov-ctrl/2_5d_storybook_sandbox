@@ -1,7 +1,7 @@
 /** Server-only assembly of the working Dawn / Creek route. The caller already
  * verifies admissions; this assembly opens no sockets and creates no credential. */
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
-import { SqliteDb } from '../db/driver.sqlite.ts';
+import { bindLowlandsWriters } from './r2_lowlands_writer.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { Elevation } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
@@ -54,8 +54,9 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   // for either publishing hydraulics or returning durable route receipts.
   if(dawnCreekTransactionState(db)!=='idle')throw Error('R2 Lowlands requires SQLite outer-transaction status');
   let retired=false,arrivalUnconfirmed=false;
+  let bound:ReturnType<typeof assembleFormalDawnAndCreekOpening<S,J>>|null=null;
   function validSave() {
-    if(retired)return false;
+    if(retired||(bound&&bound.bridge.unconfirmedCrossing()!==null))return false;
     let o:ReturnType<typeof authority.opened>;
     try {o=authority.opened();} catch {o=null;}
     if(o?.db!==db||o.dawnRoomId!==roomId||o.creekRoomId!==creekRoomId||!same(o.domain,domain)){
@@ -82,14 +83,16 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     world.setCell(x,y,cell);
     world.fluid.setCell(x,y,{elev:cell.elev,base:cell.base,solid:world.grid.isSolidAt(x,y),amount:terrain.initialAmounts[i]});
   }
-  const roomDb=new SqliteDb(db);
+  const writers=bindLowlandsWriters(db,domain,{[dawn]:roomId,[creek]:creekRoomId},version,validSave);
+  const roomDb=writers.adapters[creek];
   const rt=new RoomRuntime({roomId:creekRoomId,ownerId:options.ownerId,clock:options.clock,host:world,
     spawnOrigin:{x:terrain.entry[0]+.5,y:terrain.entry[1]+.5}},roomDb);
   const live:CreekLiveWater & {readonly world:WorldSim}={scope,world,terrainRevision:0,publicRevision:0,minimumSupply:false};
   attachedWater=live;
   const bodies=new Map<string,{visit:number;region:Area;body:object}>();
   let placing=false;
-  let bound:ReturnType<typeof assembleFormalDawnAndCreekOpening<S,J>>|null=null;
+  let transferring:{actor:string;region:Area;visit:number;to:Area}|null=null;
+  let releaseSource:(()=>boolean)|undefined;
   function runtime(r:Area):RoomRuntime {return r===dawn?bound!.opening.runtime:rt;}
   function sim(r:Area):WorldSim {return r===dawn?bound!.opening.world:world;}
   function stand(r:Area,map:string,[x,y]:readonly[number,number],_a:string) {
@@ -122,7 +125,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   function seat(s:S) {
     if(!bound||bound.bridge.unconfirmedCrossing()!==null||!validSave()||!bound.bridge.allowsLiveBody(s))return null;
     const a=authority.seatOf(s);
-    return a&&same(a,domain)&&key(a.actorId)?a:null;
+    return a&&same(a,domain)&&key(a.actorId)&&writers.current(a.actorId,a.region,a.visit)?a:null;
   }
   function crew(s:S) {const a=seat(s);return a?.region===creek?a:null;}
   function ownsRoute(a:string,route:'repair'|'courier'|'ecology') {
@@ -185,21 +188,28 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     if(linked) {
       // A repeated request for the same visit must not respawn or move a live player.
       if(linked.region!==region||linked.visit!==visit||!room.members.get(actor)?.connected||
+          !writers.current(actor,region,visit)||
           !room.playerState(actor)||w.physics.bodies.get(actor)!==linked.body||!w.vitalsOf(actor)||
           !absent(other,actor)||!bridge.matchesArrival(j,actor,region,visit))return deny('previous-body-not-retired');
       return Object.freeze({status:'live-member' as const,region,visit});
     }
     const foot=[Math.floor(f.x),Math.floor(f.y)] as const;
     if(!absent(other,actor)||!arrivalClear(region,foot,actor))return deny('arrival-occupied');
+    let profileRoom:string|null;
+    try {profileRoom=writers.mount(actor,region,visit);}
+    catch {return deny('character-writer-unavailable');}
     let placed:object|undefined;
     let written=false,confirmed=false;
     const landing:TrustedVisitLanding={
-      actorId:actor,x:f.x,y:f.y,
+      actorId:actor,x:f.x,y:f.y,profileRoom,
+      holdUncertainGrant(){retired=arrivalUnconfirmed=true;},
       check(phase){
         const expected=phase==='saving'||phase==='written'?'active':'idle';
-        if(dawnCreekTransactionState(db)!==expected||!bridge.matchesArrival(j,actor,region,visit)||
+        if(dawnCreekTransactionState(db)!==expected||!writers.current(actor,region,visit)||
+            !bridge.matchesArrival(j,actor,region,visit)||
             !stand(region,mapVersion,foot,actor)||bodies.has(actor)||!absent(other,actor)||
             dawnCreekTransactionState(db)!==expected)return false;
+        if(phase==='saving'&&profileRoom===null&&!writers.pristine(actor))return false;
         if(phase==='empty')return arrivalClear(region,foot,actor);
         const own=w.physics.bodies.get(actor);
         if(!own||own.id!==actor||own.radius!==RADIUS_PLAYER||own.x!==f.x||own.y!==f.y||own.z!==0||
@@ -218,6 +228,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       confirmed=true;
       return Object.freeze({status:'live-member' as const,region,visit});
     } finally {
+      if(!confirmed&&!written)writers.unmount(actor);
       // The engine may have committed before the caller saw an error. Do not
       // advance either room, resave or issue a replacement admission on a guess.
       if(written&&!confirmed){
@@ -228,12 +239,35 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       }
     }
   }
+  function transfer(actor:string,region:Area,visit:number,to:Area) {
+    const live=bodies.get(actor),vitals=sim(region).vitalsOf(actor);
+    if(!transferring||transferring.actor!==actor||transferring.region!==region||
+        transferring.visit!==visit||transferring.to!==to||releaseSource||!live||live.visit!==visit||live.region!==region||
+        sim(region).physics.bodies.get(actor)!==live.body||!vitals||vitals.downed||
+        !Number.isFinite(vitals.hp)||vitals.hp<=0||
+        !writers.current(actor,region,visit)||dawnCreekTransactionState(db)!=='active')
+      throw Error('Missing character at handoff');
+    releaseSource=runtime(region).checkpointVisit(writers.adapters[region],actor);
+    writers.move(actor,region,visit,to);
+  }
+  function release(actor:string,region:Area) {
+    try {
+      if(!releaseSource?.()||!absent(region,actor))throw Error('Source was not removed');
+      writers.unmount(actor);
+      bodies.delete(actor);
+      return true;
+    } catch {
+      retired=arrivalUnconfirmed=true;
+      return false;
+    }
+  }
   bound=assembleFormalDawnAndCreekOpening(options,{
     opened:()=>validSave()?{db,scope:domain,roomId}:null,
     admissionOf(j:J){const a=admit(j);return a?{...a,region:dawn,mapVersion:version[dawn]}:null;},
     seatOf:(s:S)=>authority.seatOf(s),
   },{
     openedSave:()=>validSave()?{connection:db,domain}:null,
+    characterWrites:{begin:writers.begin,transfer,verify:writers.verify},
     roomContent(r){
       if(!validSave())return null;
       const read=()=>validSave()?{...domain,regionKey:r,mapVersion:version[r]}:null;
@@ -242,7 +276,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     admissionOf:admit,seatOf:(s:S)=>authority.seatOf(s),hasOwnCharacter:a=>authority.hasOwnCharacter(a),
     authoritativeBody(a){
       const b=bodies.get(a);if(!validSave()||!b||!runtime(b.region).members.get(a)?.connected)return null;
-      if(sim(b.region).physics.bodies.get(a)!==b.body)return null;
+      if(sim(b.region).physics.bodies.get(a)!==b.body||!writers.current(a,b.region,b.visit))return null;
       const p=sim(b.region).playerPosition(a);
       return p?{position:p,mapVersion:version[b.region],region:b.region,visit:b.visit}:null;
     },
@@ -270,19 +304,20 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       },
       partyFor:a=>authority.partyFor(a),partyCompletion:e=>authority.partyCompletion(e),
     },
-  });
+  },writers.adapters[dawn]);
   const bridge=bound.bridge, opening=bound.opening;
   return Object.freeze({
     normalEntry:false as const,
     /** Trusted server scheduler owns both initial join and destination materialization. */
     materializeOwn(j:J){
-      if(placing)return deny('arrival-in-progress');
+      if(placing||transferring)return deny('arrival-in-progress');
       placing=true;
       try{return placeOwn(j);}
       catch{return deny(arrivalUnconfirmed?'arrival-unconfirmed':'arrival-unavailable');}
       finally{placing=false;}
     },
     crossOwn(s:S,request:unknown){
+      if(placing||transferring)return deny('transfer-in-progress');
       const hold=bridge.unconfirmedCrossing();
       if(hold!==null)return hold;
       if(dawnCreekTransactionState(db)!=='idle')return deny('crossing-needs-own-transaction');
@@ -297,20 +332,47 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       // Both Room instances use the bridge's actual SQL connection. Do not run
       // the source save inside an unrelated transaction and treat its return as a commit.
       if(dawnCreekTransactionState(db)!=='idle')return deny('crossing-needs-own-transaction');
-      if(!runtime(a.region).saveWorldNow('manual'))return deny('save-before-crossing-required');
-      if(!arrivalClear(target.area,target.crossing,a.actorId))return deny('arrival-occupied');
-      const result=bridge.crossOwn(s,request);
-      // An unresolved result keeps the source body's identity and membership.
-      // A known visit commit still uses the existing two-stage destination path.
-      if(result.status==='crossed') {
-        bodies.delete(a.actorId);
-        runtime(a.region).leave(a.actorId);
+      transferring={actor:a.actorId,region:a.region,visit:a.visit,to:target.area};
+      try {
+        if(!runtime(a.region).saveWorldNow('manual'))return deny('save-before-crossing-required');
+        if(!arrivalClear(target.area,target.crossing,a.actorId))return deny('arrival-occupied');
+        const current=seat(s);
+        if(!current||current.actorId!==a.actorId||current.region!==a.region||current.visit!==a.visit)
+          return deny('changed-crossing-seat');
+        const result=bridge.crossOwn(s,request);
+        // Never call ordinary leave after the commit. If cleanup fails the
+        // crossing is still durable, so keep its receipt and freeze the host.
+        if(result.status==='crossed')release(a.actorId,a.region);
+        return result;
+      } finally {
+        releaseSource=undefined;
+        transferring=null;
       }
-      return result;
     },
     leaveOwn(s:S){
+      if(placing||transferring||dawnCreekTransactionState(db)!=='idle')return false;
       const a=seat(s);if(!a)return false;
-      bodies.delete(a.actorId);return runtime(a.region).leave(a.actorId);
+      transferring={actor:a.actorId,region:a.region,visit:a.visit,to:a.region};
+      let ready=false;
+      try {
+        if(!runtime(a.region).saveWorldNow('leave')||dawnCreekTransactionState(db)!=='idle')return false;
+        db.transaction(()=>{
+          const current=seat(s);
+          if(!current||current.actorId!==a.actorId||current.region!==a.region||current.visit!==a.visit)
+            throw Error('Changed departure seat');
+          transfer(a.actorId,a.region,a.visit,a.region);
+          writers.verify(a.actorId,a.region,a.visit);
+          ready=true;
+        });
+        if(!ready||dawnCreekTransactionState(db)!=='idle')throw Error('Unknown departure commit');
+        return release(a.actorId,a.region);
+      } catch {
+        if(ready||dawnCreekTransactionState(db)!=='idle')retired=arrivalUnconfirmed=true;
+        return false;
+      } finally {
+        releaseSource=undefined;
+        transferring=null;
+      }
     },
     moveOwn(s:S,move:Parameters<RoomRuntime['applyMove']>[1]){
       const a=seat(s);return a?runtime(a.region).applyMove(a.actorId,move):null;
@@ -424,7 +486,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     }),
     advance() {
       // Room steps also save current bodies and bags in the background.
-      if(placing||bridge.unconfirmedCrossing()!==null||!validSave())return false;
+      if(placing||transferring||bridge.unconfirmedCrossing()!==null||!validSave())return false;
+      for(const [actor,b] of bodies)if(!writers.current(actor,b.region,b.visit))return false;
       opening.runtime.step(null);rt.step(null);shore.afterMobTick();return true;
     },
     // Actual stage hosts stay server-only. The room owner uses them for private render/input and shutdown.

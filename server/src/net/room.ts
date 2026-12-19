@@ -86,6 +86,9 @@ import {
      (`world_sim.saveToDb` 的第 4 参),本文件只负责「导出」与「读回落账」。 */
   loadPlayerLedger,
   observePlayerLedger,
+  PLAYER_LEDGER_ITEM_MAX,
+  loadPlayerEquipmentState,
+  savePlayerLedgers,
   markRoomAssetMetadataLedger,
   type PlayerLedgerObservation,
   /* ★ WS-FND-165(B1):两段新落库口 ——
@@ -1183,6 +1186,8 @@ export interface WorldSaveHost {
     roomId: string,
   ): { applied: boolean; added: number; keys: number; dayIndex: number; dropped: number; reason: string };
   exportPlayerSnapshots?(): readonly PlayerSnapshotRow[];
+  restorePlayerRuntimeFromDb?(db: DbLike, playerId: string):
+    { applied: boolean; dir: number; heldItemId: number | null; equipment: number };
   /**
    * ★ WS-FND-450(短周期落库轨):背包账($q / $m 随账) + 玩家快照 + 结算台账 + 运行时五段 +
    * 地形脏块,**同一个事务**落库(`WorldSim.saveLedgerTrackToDb`)。可选:手写宿主假件
@@ -2477,6 +2482,7 @@ export interface StartingInventoryReport {
 /** 本次同步发放的私有撤回依据；与最近一次展示回执、历史领取标记无关。 */
 interface StartingInventoryAttempt {
   readonly userId: string;
+  hasVisitLedger?: boolean;
   readonly isCurrent: () => boolean;
   applied: {
     readonly report: StartingInventoryReport;
@@ -2494,6 +2500,9 @@ interface StartingInventoryAttempt {
 /** Server composition only. Never read an arrival from the transport join payload. */
 export interface TrustedVisitLanding {
   readonly actorId: string;
+  /** Only the server's mounted character writer supplies this. null = first visit. */
+  readonly profileRoom?: string | null;
+  readonly holdUncertainGrant?: () => void;
   readonly x: number;
   readonly y: number;
   readonly check: (phase: 'empty' | 'placed' | 'saving' | 'written') => boolean;
@@ -3092,6 +3101,7 @@ export class RoomRuntime {
     if (landing) {
       if (verifyAdmission || !this.db || input.userId !== landing.actorId ||
           !Number.isFinite(landing.x) || !Number.isFinite(landing.y) ||
+          (landing.profileRoom !== undefined && (this.itemCounts.has(input.userId) || this.inventoryTotals.has(input.userId))) ||
           this.members.has(input.userId) || this.playerState(input.userId) ||
           !landing.check('empty')) {
         return { ok: false, code: 'JOIN_FAILED', reason: '未确认本次访次的空闲落脚点' };
@@ -3402,6 +3412,24 @@ export class RoomRuntime {
         this.npcRewardUnreadSeats.set(session, { generation: memberGen, db: coldBagDb });
       }
       this.restorePlayerQuests(input.userId);
+      if (landing?.profileRoom !== undefined) {
+        const first = landing.profileRoom === null;
+        const loaded = (ledgerRead.kind === 'canonical-positive' && ledgerRead.applied) ||
+          ledgerRead.kind === 'canonical-empty' ||
+          (first && (ledgerRead.kind === 'missing-user' || ledgerRead.kind === 'uninitialized'));
+        if (!loaded || this.questUnread.has(input.userId)) throw Error('跨房背包没有可靠读回');
+        starter.hasVisitLedger = ledgerRead.kind === 'canonical-empty' || ledgerRead.kind === 'canonical-positive';
+        if (!first) {
+          const db = this.db;
+          if (!restoredPose || !db || !body || loadPlayerEquipmentState(db, input.userId).corrupt) {
+            throw Error('交接快照或装备没有可靠读回');
+          }
+          const gear = host?.restorePlayerRuntimeFromDb?.(db, input.userId);
+          if (!gear?.applied) throw Error('交接装备未恢复');
+          body.dir = gear.dir;
+          body.heldItemId = gear.heldItemId ?? 0;
+        }
+      }
       /* ★ WS-FND-165(B1):**成长档案**读回(经验 / 天赋 / 等级)。
          位置:紧挨着背包账读回 —— 两者都是「库里的玩家存档 → 权威层」,
          且都必须在 `grantStartingInventory` 之前(那条路的闸 2 看的是「他有没有东西」)。
@@ -3409,7 +3437,10 @@ export class RoomRuntime {
          这条走 `users.exp` / `users.talent_json`(修前它们**生产 0 写入**)。
          失败不抛(入场不该因为一份经验起不来),但记 `lastProgressionRestore*`。 */
       requireLanding('placed');
-      this.restorePlayerProgression(input.userId);
+      const progressionLoaded = this.restorePlayerProgression(input.userId);
+      if (landing?.profileRoom !== undefined && ledgerRead.kind !== 'missing-user' && !progressionLoaded) {
+        throw Error('已有角色成长档案未恢复');
+      }
       if (ordinaryStarter) {
         if (!starter.isCurrent()) throw new Error('起始背包发放席位已变更');
         const source = { generation: memberGen, uncertain: unconfirmedStarterLedger(ledgerRead.kind) };
@@ -3420,6 +3451,10 @@ export class RoomRuntime {
       }
 
       this.touch(now);
+      if (landing?.profileRoom !== undefined && landing.profileRoom !== null &&
+          (!this.lastProgressionRestore?.applied || this.lastProgressionRestore.userId !== starterUserId)) {
+        throw Error('交接成长档案未恢复');
+      }
 
       const snapshot = encodeFull(this.state, this.state.meta.tick).bytes;
       if (landing && this.db) {
@@ -3490,6 +3525,12 @@ export class RoomRuntime {
         if (this.removalConflicts.length > REMOVAL_CONFLICT_LOG_MAX) this.removalConflicts.shift();
       }
       const sameSeat = this.members.get(input.userId) === session && session.connected;
+      if (sameSeat && landing?.profileRoom !== undefined) {
+        // A zero must have an actual, successfully read pair of counters.
+        if (!this.itemCounts.has(starterUserId)) this.itemCounts.set(starterUserId, new Map());
+        if (!this.inventoryTotals.has(starterUserId)) this.inventoryTotals.set(starterUserId, 0);
+        this.visitLedgers.set(starterUserId, session);
+      }
       if (ledgerRead.kind !== 'no-db') {
         /* 只认本次已验房间凭证、确实落在该席的正包读回；不代表账户或写权。 */
         const verified = verifyAdmission && audit.world === 'ok' && sameSeat
@@ -3515,6 +3556,14 @@ export class RoomRuntime {
           reason: `加入失败(席位已更换，未清理新席位${starterNotice}):${failure()}` };
       }
       const rb = this.rollbackJoin(starterUserId, prevPlayerRow, worldAdded);
+      if (landing?.profileRoom !== undefined) {
+        // The preflight excluded any retained local bag. Only discard this
+        // attempt's read copy once rollback has no outstanding grant to settle.
+        if (starterRollback.kind === 'not-applied' || starterRollback.kind === 'confirmed') {
+          this.itemCounts.delete(starterUserId);
+          this.inventoryTotals.delete(starterUserId);
+        } else landing.holdUncertainGrant?.();
+      }
       const why = failure();
       return {
         ok: false,
@@ -3645,6 +3694,9 @@ export class RoomRuntime {
     const base: Omit<StartingInventoryReport, 'verdict' | 'reason'> = {
       userId, granted: [], truncated: [], total: 0, capacity, rolledBack: false,
     };
+    if (attempt.hasVisitLedger) {
+      return record({ ...base, verdict: 'SKIPPED', reason: '本访已有正式背包记录，清空后不重新首发' });
+    }
     /* 闸 0(★ WS-FND-156):**库里的发放台账** —— 跨进程唯一的真值。
        顺序:先把表确保在(`migrateStartingInventory` 幂等 + 漂移判定),再读这一行。
        漂移 ⇒ FAILED 且零副作用:台账写不进去时继续发,就等于退化成
@@ -4039,6 +4091,7 @@ export class RoomRuntime {
    * 「一步抛 ⇒ 整条路径没做完」的老形态),但要留下 `lastRemoveError`。
    */
   private clearSeatTraces(userId: string): void {
+    this.visitLedgers.delete(userId);
     this.members.delete(userId);
     /* ★ P1(2026-11-21):入场世代随席位一起清。留着它,下一次重进就会与「上一代的
        待删条目」**同代**,那条待删又会被执行 —— 正是这次要消灭的形态。 */
@@ -4201,6 +4254,43 @@ export class RoomRuntime {
          修前正常离场再回来,位置只回到上一次入场点。失败不抛,只留 `lastReconnectRefresh`。 */
       this.refreshReconnectSnapshots('leave', userId);
     }
+    return this.removeMember(userId, s);
+  }
+
+  /** Called inside the writer's outer transaction. Only the trusted assembly
+   * may invoke the returned release, once it has a positive commit receipt.
+   * A normal leave here would save a second time under the previous visit. */
+  checkpointVisit(db: DbLike, userId: string): () => boolean {
+    const s = this.visitLedgers.get(userId);
+    const host = this.worldSaveHost;
+    if (db !== this.db || !s?.connected || this.members.get(userId) !== s ||
+        this.status !== RoomStatus.OPEN || !host?.exportPlayerSnapshots) throw Error('访次席位已变更');
+    this.projectAllPlayers();
+    const ledger = this.exportPlayerLedgers().get(userId);
+    const ps = this.playerState(userId);
+    const rows = host.exportPlayerSnapshots().filter(r => r.userId === userId);
+    if (!ledger || !ps || rows.length !== 1 || !rows[0]?.equipment) throw Error('缺少访次本人档案');
+    const now = this.clock.nowMs();
+    const items = savePlayerLedgers(db, new Map([[userId, ledger]]), now);
+    const profile = savePlayerSnapshots(db, [{ ...rows[0], dir: ps.dir, heldItemId: ps.heldItemId }], now, true);
+    const snapshot = this.snapshotFor(userId);
+    const own = decodePacket(snapshot).upserts.filter(e => e.kind === EntityKind.PLAYER && e.id === userId);
+    if (items.saved !== 1 || items.dropped || profile.saved !== 1 || profile.dropped ||
+        own.length !== 1 || saveReconnectSnapshot(db, this.id, userId, snapshot, now) !== 1 ||
+        this.members.get(userId) !== s || !s.connected) throw Error('交接档案写入未确认');
+    const saved = loadReconnectSnapshot(db, this.id, userId);
+    if (!saved || saved.length !== snapshot.length || saved.some((v, i) => v !== snapshot[i])) {
+      throw Error('交接快照回读不符');
+    }
+    return () => {
+      if (this.members.get(userId) !== s || this.visitLedgers.get(userId) !== s) return false;
+      this.itemCounts.delete(userId);
+      this.inventoryTotals.delete(userId);
+      return this.removeMember(userId, s);
+    };
+  }
+
+  private removeMember(userId: string, s: MemberSession): boolean {
     this.purgeSeat(userId);
     if (s.role === RoomRole.OWNER && this.members.size > 0) {
       /* 房主走了:把 OWNER 传给最早的在线 ADMIN/MEMBER。 */
@@ -6035,6 +6125,8 @@ export class RoomRuntime {
    * 空账**不导出**:一个从未拿到东西的玩家不该在库里占一行,
    * 也不该把别人(或上一局)的账覆盖成空。
    */
+  private readonly visitLedgers = new Map<string, MemberSession>();
+
   exportPlayerLedgers(): Map<string, PlayerLedgerSnapshot> {
     return this.collectPlayerLedgers();
   }
@@ -6044,10 +6136,25 @@ export class RoomRuntime {
     const ids = new Set<string>([...this.itemCounts.keys(), ...this.inventoryTotals.keys(), ...this.members.keys()]);
     for (const userId of ids) {
       const localCounts = this.itemCounts.get(userId);
-      const counts = localCounts ?? new Map<number, number>();
+      let counts = localCounts ?? new Map<number, number>();
       let sum = 0;
       for (const n of counts.values()) if (n > 0) sum += n;
       const total = this.inventoryTotals.get(userId) ?? sum;
+      const visit = this.visitLedgers.get(userId);
+      if (visit) {
+        if (this.members.get(userId) !== visit || this.questUnread.has(userId) ||
+            !this.itemCounts.has(userId) || !this.inventoryTotals.has(userId) ||
+            !Number.isSafeInteger(total) || sum !== total) throw Error('访次背包不完整');
+        // Native spending retains zero-valued slots. Omit those tombstones
+        // but preserve a verified zero total as a real canonical empty save.
+        const positive = new Map<number, number>();
+        for (const [id, n] of counts) {
+          if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(n) || n < 0) throw Error('访次物品账异常');
+          if (n > 0) positive.set(id, n);
+        }
+        if (positive.size > PLAYER_LEDGER_ITEM_MAX) throw Error('访次背包超过保存上限');
+        counts = positive;
+      }
       const quests = npcTalkQuestCodesOf(this.id, userId);
       /* ★ WS-FND-318(G30):主线进度也是「非空账」的一项 —— 背包清空、没接差事、只剩主线进度的玩家同样要落盘,
          否则这类玩家的进度只活在内存里(修前的形态)。没推进过 / 没挂账本 ⇒ 0 ⇒ 快照里**没有** `mainline` 键,落盘字节与改前相同。 */
@@ -6055,7 +6162,7 @@ export class RoomRuntime {
       /* ★ L7:见证过 Boss 也是「非空账」的一项 —— 背包清空、没接差事、没推进主线、只见证过 Boss 的玩家同样要落盘。
          没见证 ⇒ 空数组 ⇒ 判据与快照都与改前相同。 */
       const witness = storyWitnessOf(this.id, userId);
-      if (sum === 0 && total === 0 && Object.keys(quests).length === 0 && mainline === 0 && witness.length === 0) continue;
+      if (!visit && sum === 0 && total === 0 && Object.keys(quests).length === 0 && mainline === 0 && witness.length === 0) continue;
       const mainlinePart = mainline > 0 ? { mainline } : {};
       const witnessPart = witness.length > 0 ? { witness } : {};
       /* ★ WS-FND-304:差事账入场时没读回来的玩家,进程内 `quests` 可能是空的(「真没有」与「没读回来」在这里分不开),
@@ -8215,7 +8322,7 @@ export class RoomRuntime {
     const restorer = host.restoreFromProfile;
     if (typeof restorer !== 'function') return null;
 
-    const blob = loadReconnectSnapshot(this.db, this.id, userId);
+    const blob = loadReconnectSnapshot(this.db, landing?.profileRoom ?? this.id, userId);
     if (blob === undefined) return null;
 
     let row: PlayerProjection | null = null;
