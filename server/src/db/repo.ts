@@ -2172,6 +2172,13 @@ export interface PlayerLedgerSnapshot {
   readonly mergeStoredWitness?: ReadonlySet<string>;
 }
 
+const roomAssetMetadataSources = new WeakMap<PlayerLedgerSnapshot, { db: DbLike; userId: string }>();
+
+/** 同库本人的房间纯元数据导出标记；不序列化，也不授权写入。 */
+export function markRoomAssetMetadataLedger(db: DbLike, userId: string, ledger: PlayerLedgerSnapshot): void {
+  roomAssetMetadataSources.set(ledger, { db, userId });
+}
+
 /** 一个玩家的落库结果。`row === 0` = 库里没有这个 `users` 行 ⇒ 这次**没落地**。 */
 export interface PlayerLedgerWriteReport {
   /** `UPDATE users` 的影响行数。 */
@@ -2389,10 +2396,20 @@ export function savePlayerLedgers(
         skipped += 1;
         continue;
       }
+      let patch = ledger;
+      const assetSource = roomAssetMetadataSources.get(ledger);
+      if (assetSource !== undefined && assetSource.db === db && assetSource.userId === userId
+        && stored.id === userId && ledger.counts.size === 0 && ledger.total === 0) {
+        const saved = parsePlayerLedger(stored.inventory_json);
+        if (saved !== undefined && saved.counts.size > 0 && saved.total > 0
+          && isCanonicalStoredPlayerLedger(stored.inventory_json, saved)) {
+          patch = { ...ledger, counts: saved.counts, total: saved.total };
+        }
+      }
       /* ★ WS-FND-304:带「差事账未读回」标记的玩家,用这次本来就要做的 `getUser` 读到的行并入库里现有的 `$q`
          (读与写在同一个事务里);无标记 ⇒ 原样整行覆盖,落盘字节与改前逐字节相同。 */
       /* ★ L7:见证账同理(各管各的标记 `mergeStoredWitness`),取并集;无标记 ⇒ 原样返回同一对象,字节不变。 */
-      const ser = serializePlayerLedger(mergeStoredWitnessInto(mergeStoredQuestsInto(ledger, stored), stored));
+      const ser = serializePlayerLedger(mergeStoredWitnessInto(mergeStoredQuestsInto(patch, stored), stored));
       const changed = db.update('users', { id: userId }, {
         inventory_json: ser.json,
         updated_at: nowMs,
