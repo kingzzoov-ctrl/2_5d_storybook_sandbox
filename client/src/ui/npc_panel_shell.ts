@@ -84,6 +84,7 @@ export interface ReceiptFacts {
     readonly status: QuestStatusWord | 'unknown';
     readonly reward: NpcPanelReward | null;
     readonly turnInNote?: string;
+    readonly showOnly?: true;
   };
 }
 
@@ -122,6 +123,13 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
     && (current === 'accepted' || (current === 'available' && e.questKind === 'report'))
     && e.accepted === undefined && e.turnedIn === undefined
     && e.rewardItemId === undefined && e.rewardCount === undefined;
+  // 只认原出示差事的有效已接回执；不从类型猜交差或发奖。
+  const showOnly = e.questKind === 'show' && current === 'accepted'
+    && (previous === 'available' ? e.accepted === true : previous === 'accepted' && e.accepted === undefined)
+    && needItem !== null && Number.isSafeInteger(needItem) && needItem > 0
+    && needCount !== null && Number.isSafeInteger(needCount) && needCount > 0
+    && e.note === undefined && e.turnedIn === undefined
+    && e.rewardItemId === undefined && e.rewardCount === undefined;
   return {
     npcId,
     npcName,
@@ -135,6 +143,7 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
         ? { itemId: rewardItem, count: rewardCount }
         : null,
       ...(showTurnInNote ? { turnInNote: note } : {}),
+      ...(showOnly ? { showOnly: true as const } : {}),
     },
   };
 }
@@ -197,6 +206,7 @@ export function panelViewOf(facts: ReceiptFacts, ctx: PanelViewContext): NpcPane
       itemName,
       rewardKnown: reward !== null,
       ...(q.status === 'accepted' && q.turnInNote !== undefined ? { turnInRefused: true as const } : {}),
+      ...(q.showOnly === true ? { showOnly: true as const } : {}),
     };
     view = planNpcPanel(input);
     // This errand starts immediately on the first talk. Its panel covers the
