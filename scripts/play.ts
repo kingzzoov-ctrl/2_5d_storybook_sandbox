@@ -314,7 +314,7 @@ async function main(): Promise<void> {
   /* ── 2b 自动存档的**日志观测点**(owner 裁定要求「失败不能静默」)──
      每 10 秒对比一次房间的存档计数:变了就报「存了几次 / 最近何时」,
      失败就报错因(并把 `lastSaveError` 打全)。
-     ⚠️ 这里**只读**房间的观测量(`saveCount` / `lastSaveAt` / `lastSaveError`),
+     ⚠️ 这里**只读**房间的存档观测量和本次回执,
      不触发存档、不碰库 —— 触发点全在 `room.ts` 里(周期/离场/销毁/重置)。 */
   let seenSaveCount = 0;
   let seenSaveError: string | null = null;
@@ -324,6 +324,14 @@ async function main(): Promise<void> {
       seenSaveCount = rt.saveCount;
       const when = rt.lastSaveAt === null ? '?' : new Date(rt.lastSaveAt).toLocaleTimeString();
       log(`自动存档 #${rt.saveCount}(原因 ${rt.lastSaveReason ?? '?'} · ${when})`);
+      const report = rt.lastSaveReport;
+      if (report !== null) {
+        const omitted: string[] = [];
+        if (report.hpSkipped > 0) omitted.push(`玩家血量 ${report.hpSkipped} 份`);
+        if (report.ledgerDropped > 0) omitted.push(`筛掉的背包明细 ${report.ledgerDropped} 条`);
+        if (report.systemsDropped > 0) omitted.push(`整理时省略的结算去重标记 ${report.systemsDropped} 条`);
+        if (omitted.length > 0) log(`⚠️ 自动存档 #${seenSaveCount} 本次未写入：${omitted.join(' · ')}`);
+      }
     }
     if (rt.lastSaveError !== null && rt.lastSaveError !== seenSaveError) {
       seenSaveError = rt.lastSaveError;
