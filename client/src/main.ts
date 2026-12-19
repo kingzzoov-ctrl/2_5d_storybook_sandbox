@@ -59,6 +59,7 @@ import {
    纯逻辑在 `net/action_entry.ts`(0 import、可单测),键位薄绑定在 `net/action_binding.ts`;
    本文件只做**装配根**:把真 `SessionHandle` 注进端口,再挂到 `window`。 */
 import { ActionEntry, toastActionOf } from './net/action_entry.ts';
+import type { GatherViewBlock } from './net/action_entry.ts';
 import { createActionBinding, entryKeyHints, hotbarKeyHints, sessionPorts } from './net/action_binding.ts';
 import { toolFlagOf } from './net/item_tool_flag.ts';
 /* ★ 第七轮审计 P2:输入避让 —— 搜索框里打字时动作键必须让路。
@@ -346,7 +347,10 @@ function main(): void {
        全在 `net/action_entry.ts`(零 import、`tests/WS-FND-35-client-entry.test.ts` 有断言);
         键位表在 `net/action_binding.ts`。本文件只做**装配根**:把真会话注进端口。
         —— 把判定留在不可测的入口里,正是本仓反复记的"改坏了没人知道"。 */
-  const actionEntry = new ActionEntry(sessionPorts(() => session), () => ({ mainlineStep: mainlineView?.step, isTool: toolFlagOf }));
+  const actionEntry = new ActionEntry({
+    ...sessionPorts(() => session),
+    gatherViewBlock: ({ x, y }) => gatherViewBlockAt(x, y),
+  }, () => ({ mainlineStep: mainlineView?.step, isTool: toolFlagOf }));
   const actionBinding = createActionBinding({
     entry: actionEntry,
     inputs: {
@@ -411,8 +415,8 @@ function main(): void {
          可采集性(内容表 §3.1 自然资源)/ 工具族词条 / 采集半径三件事只在服务端
          `net/actions/gather.ts` 一处判 —— 快照里也没有格子物件数据可判。 */
       gather: () => {
-        const cell = cellInFront(predictor.pos, facing);
-        return { x: cell.x, y: cell.y };
+        const me = authoritativeCenter();
+        return me === null ? {} : cellInFront(me, facing);
       },
     },
   });
@@ -759,6 +763,18 @@ function main(): void {
     const c = telegraphCenterOf(handle.store.state, handle.store.localPlayerId);
     return c === null ? null : { x: c.cx, y: c.cy };
   };
+  const gatherViewBlockAt = (x: unknown, y: unknown): GatherViewBlock | null => {
+    const terrain = session?.connectionTerrain;
+    if (terrain?.ready !== true) return 'connection';
+    // Only this welcome's own FULL can publish the position; a valid foot may be on a sparse, absent chunk.
+    const me = authoritativeCenter();
+    if (handle.store.authorityStale !== false || me === null || !Number.isFinite(me.x) || !Number.isFinite(me.y)) return 'position';
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isInteger(x) || !Number.isInteger(y)) return null;
+    const key = terrainChunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(y / CHUNK_SIZE));
+    const target = terrain.get(key);
+    // The draw cache can be prewarmed by old sockets; require this welcome's actual target chunk, already applied.
+    return target !== undefined && target === chunkStore.get(key) && !chunkStore.dirty().includes(key) ? null : 'terrain';
+  };
   /**
    * ★ WS-FND-257:提示卡与点击的**唯一**决策(`stage/prank_target.ts#decidePrompt`):一次算出 `{ text, action }`,
    * 同一份输入下文案和动作成对;网络帧也可能在绘制与点击之间换输入。波波献祭单独核已显示的原意图。
@@ -891,8 +907,9 @@ function main(): void {
       },
       onAction: (key: 'e' | 'f') => {
         if (key === 'e') {
+          if (session?.state !== 'live') return;
           const me = authoritativeCenter();
-          if (!me || session?.state !== 'live') return;
+          if (me === null) { lastAction = actionEntry.gather().status; return; }
           const cell = firstPickNow()?.gather ?? cellInFront(me, facing);
           lastAction = actionEntry.gather(cell).status;
           return;
