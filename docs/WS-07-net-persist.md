@@ -1,5 +1,7 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+R2 的[溪湾水情读口](R2-CREEK-WATERWORKS.md)绑定受信宿主当前原生刚体对象与访次，逐次核同一存档。原生刚体被替换，即使标识和脚点未变也须撤下旧卡。只读操作不占用原联机协议，失效时由宿主立即关闭。
+
 > 对应设计手册 §7.1(存档与持久化)、§7.2(状态 Schema)、§2.1(20Hz 高频帧)。
 > 冻结层依赖:`shared/types/tile.ts`、`shared/types/physics.ts`、`shared/types/entities.ts`、`shared/constants/items.ts`。
 
@@ -19,7 +21,7 @@ R2 专用存档的 [D2 签后原件补偿](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)
 
 **双房交接接口**　显式低地装配为两房传入同连接的[专属写入适配器](../server/src/net/r2_lowlands_writer.ts)。服务端的 `characterWrites.begin / transfer / verify` 只能在访次事务内部调用，失败抛错回滚。`RoomRuntime.checkpointVisit` 返回绑定本席的摘席函数，只有外层提交已确认才可调用。`TrustedVisitLanding.profileRoom` 来自写者记录，未提供时保持旧路径。详见[事务顺序、拒绝与留证](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#双房角色交接)。未新增网络字段。
 
-**过门重查**　[双房过门](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#过门与目标入席)在 `characterWrites.verify` 内原生入席并核目标首存，根事务结束复核后才切换对外身体。提交未知时原号调用 `reconcileCrossing(session, request)`。只有查实原访仍在且无下一访和原请求记录才可用目标的 `prepareVisitRemoval` 撤销预留。无重启接管或新增报文。
+**过门重查**　[双房过门](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#过门与目标入席)在 `characterWrites.verify` 内原生入席并核目标首存，根事务结束复核后才切换对外身体。提交未知时原号调用 `reconcileCrossing(session, request)`。只有查实原访仍在且无下一访和原请求记录才可用目标的 `prepareVisitRemoval` 撤销预留。无重启接管或新增报文。 确认回滚后，恢复写者和撤销目标各只执行一次。若两步之间读库失败，原号重查须复核原写者和目标已空，保留已完成的清理进度。撤销房主的目标预留不转授管理权。目标原本休眠时，核实数据库已回滚唤醒后再恢复内存休眠。
 
 **晨曦 #502**　受信宿主可分别授权木班和付料石斧。低地房的 `dawn.craft`、`craftAxe`、`readBench`、`reconcileBench` 只收本人会话和请求号。[制作事务](../server/src/net/r2_dawn_bench.ts)在写者核权后同交原生包、工单及适用的本人章页。结果未确认时暂停两房，访次桥保留原装配，按[原单核对规则](R2-DAWN-WORKSHOP-RECOVERY.md)办理。未新增客户端报文或默认帐号。
 

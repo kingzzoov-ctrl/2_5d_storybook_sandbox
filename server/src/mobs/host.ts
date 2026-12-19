@@ -365,6 +365,8 @@ export class MobHost implements MobWorld {
            温顺生物感知近(受惊才跑)。 */
         aggroRadius: isHostile(def) ? 8 : 4,
         attackRadius: 1.5,
+        // 云朵绵羊受惊只逃跑，不走宿主的通用近战起手。
+        autoMelee: def.id !== 'mob_sheep',
         makeTelegraph: (self: MobFsm, _target: { x: number; y: number }) =>
           circleWarn(self.x, self.y, 1.5, TELEGRAPH_SEC_MIN),
       },

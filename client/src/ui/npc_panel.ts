@@ -86,6 +86,10 @@ export interface NpcPanelInput {
    * 面板就**省略**奖励那几句,而不是写出「物品 #0 ×0」那种假数(判据见 `tests/WS-FND-521-*`)。
    */
   readonly rewardKnown?: boolean;
+  /** 本次服务器回执已确认交差未成；材料件数不能推翻这个事实。 */
+  readonly turnInRefused?: true;
+  /** 本次回执标明只需出示，不表示已经交差。 */
+  readonly showOnly?: true;
 }
 
 /** 面板要画的东西:一行标题 + 若干正文行 + 一行键位提示。 */
@@ -250,13 +254,18 @@ export function planNpcPanel(input: NpcPanelInput): NpcPanelView {
     const have = countOf(haveRaw);
     const rows: string[] = [`进度:${have}/${quest.needCount} ${need}`];
     const missing = quest.needCount > have ? quest.needCount - have : 0;
-    rows.push(
-      missing > 0
-        ? `还差 ${missing} 件 ${need}`
-        : rewardKnown
-          ? `够了:交给他就能拿到 ${reward} ×${quest.rewardCount}`
-          : '够了:交给他就能领到谢礼',
-    );
+    const turnInRefused = raw.turnInRefused === true;
+    const canShow = raw.showOnly === true && !turnInRefused && missing === 0 && quest.needCount > 0
+      && haveRaw === have && Number.isSafeInteger(have);
+    if (missing > 0) {
+      rows.push(`还差 ${missing} 件 ${need}`);
+    } else if (canShow) {
+      rows.push('数量够了，只需出示，不扣物品。');
+    } else if (!turnInRefused) {
+      rows.push(rewardKnown
+        ? `够了:交给他就能拿到 ${reward} ×${quest.rewardCount}`
+        : '够了:交给他就能领到谢礼');
+    }
     /* 读数不干净 ⇒ 正文里说清「这个数字是怎么来的」,不用一个假数字冒充背包。 */
     if (!isCleanCount(haveRaw)) {
       rows.push(
@@ -270,7 +279,8 @@ export function planNpcPanel(input: NpcPanelInput): NpcPanelView {
     return {
       title: who,
       rows,
-      hint: missing > 0 ? NPC_PANEL_NOT_READY_HINT : NPC_PANEL_TURNIN_HINT,
+      hint: turnInRefused ? NPC_PANEL_IDLE_HINT : missing > 0 ? NPC_PANEL_NOT_READY_HINT
+        : canShow ? `按 ${NPC_PANEL_ACCEPT_KEY} 出示物品` : NPC_PANEL_TURNIN_HINT,
     };
   }
 

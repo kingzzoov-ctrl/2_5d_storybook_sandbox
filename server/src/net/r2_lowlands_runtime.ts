@@ -2,6 +2,7 @@
  * verifies admissions; this assembly opens no sockets and creates no credential. */
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
 import { bindLowlandsWriters } from './r2_lowlands_writer.ts';
+import { RoomStatus } from '../db/repo.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { Elevation } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
@@ -37,6 +38,8 @@ export interface R2LowlandsAuthority<S,J> extends Party<S> {
   seatOf(s:S):TrustedDawnCreekSeat|null;
   /** Read a still-authorized live session for this actor, not persisted identity alone. */
   currentSessionOf(actor:string):S|null;
+  /** Render invalidation only. Pure local check. Cannot grant a new reading. */
+  displayBound?(session:S):boolean;
   /** Optional private lifecycle port. Missing presence is never revocation. */
   detachedVisit?(actor:string,region:Area,visit:number):'grace'|'revoked'|'unknown';
   hasOwnCharacter(actor:string):boolean;
@@ -263,6 +266,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
             !bridge.matchesArrival(j,actor,region,visit)||
             !stand(region,mapVersion,foot,actor)||bodies.has(actor)||!noOther()||
             dawnCreekTransactionState(db)!==expected)return false;
+        if(phase==='saving'&&profileRoom===null&&!writers.pristine(actor))return false;
         if(phase==='empty')return arrivalClear(region,foot,actor);
         const own=w.physics.bodies.get(actor);
         if(!own||own.id!==actor||own.radius!==RADIUS_PLAYER||own.x!==f.x||own.y!==f.y||own.z!==0||
@@ -314,7 +318,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   type Passage={
     actor:string;region:Area;visit:number;to:Area;request:string;
     sourceBody:object;release?:()=>boolean;restore?:()=>boolean;
-    discard?:()=>boolean;targetBody?:object;targetReady?:()=>boolean;
+    wasSleeping?:boolean;discard?:()=>boolean;targetBody?:object;targetReady?:()=>boolean;
   };
   let pending:Passage|null=null;
   function atSource(p:Passage) {
@@ -364,9 +368,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     };
     // join writes into a savepoint of the crossing transaction. No admission,
     // snapshot, room token or capability escapes from this provisional member.
+    p.wasSleeping=room.status===RoomStatus.SLEEPING;
     const joined=room.join({userId:actor},landing);
     if(!joined.ok)throw Error('Target join rejected');
-    p.discard=room.prepareVisitRemoval(store,actor);
+    p.discard=room.prepareVisitRemoval(store,actor,'cancel-reservation');
     const snapshot=joined.snapshot;
     if(joined.resumed||!snapshot?.length)throw Error('Missing first target snapshot');
     const member=room.members.get(actor);
@@ -394,10 +399,24 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
         // The readback proved both the source visit and absence of the next
         // crossing. Only now may we discard the private target and restore the
         // old write guard. Never call the ordinary save-on-leave path here.
-        if(p.restore&&!p.restore())return false;
+        // Resume after completed one-shot cleanup on a subsequent read failure.
+        if(p.restore){
+          if(!p.restore())return false;
+          delete p.restore;
+        }
         if(!writers.current(actor,region,visit))return false;
-        if(p.discard&&!p.discard())return false;
+        if(p.discard){
+          if(!p.discard())return false;
+          delete p.discard;
+        }
         if(!absent(to,actor))return false;
+        if(p.wasSleeping){
+          // SQLite has rolled the provisional wake back. Restore only memory.
+          const target=runtime(to);
+          if(target.status===RoomStatus.CLOSED||
+              writers.adapters[to].get('rooms',{id:target.id})?.status!==RoomStatus.SLEEPING)return false;
+          target.status=RoomStatus.SLEEPING;
+        }
       }
       return true;
     });
@@ -405,10 +424,11 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     return result;
   }
   function transfer(actor:string,region:Area,visit:number,to:Area) {
-    const live=bodies.get(actor);
+    const live=bodies.get(actor),vitals=sim(region).vitalsOf(actor);
     if(!transferring||transferring.actor!==actor||transferring.region!==region||
         transferring.visit!==visit||transferring.to!==to||releaseSource||!live||live.visit!==visit||live.region!==region||
-        sim(region).physics.bodies.get(actor)!==live.body||!sim(region).vitalsOf(actor)||
+        sim(region).physics.bodies.get(actor)!==live.body||!vitals||vitals.downed||
+        !Number.isFinite(vitals.hp)||vitals.hp<=0||
         !writers.current(actor,region,visit)||dawnCreekTransactionState(db)!=='active')
       throw Error('Missing character at handoff');
     releaseSource=runtime(region).checkpointVisit(writers.adapters[region],actor);
@@ -561,6 +581,53 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     }
   }
   const bridge=bound.bridge, opening=bound.opening;
+  /** Only a trusted host may bind this synchronous read port. Capture the
+   * materialization as well as the visit: rejoining the same saved visit
+   * must not resurrect a card from the departed body. Only explicit reads
+   * consult authority and durable water data. */
+  function waterworks(session:S) {
+    try {
+      if(db.isTransactionActive?.()!==false)return null;
+      const seat=crew(session);
+      if(!seat)return null;
+      const {actorId,visit}=seat,body=bodies.get(actorId);
+      const nativeBody=world.physics.bodies.get(actorId);
+      if(!body||!nativeBody||body.region!==creek||body.visit!==visit||authority.currentSessionOf(actorId)!==session)return null;
+      let closed=false;
+      // Rendering can only retire a snapshot. This local guard cannot authorize
+      // a new one. In particular it must not replay the visit journal per frame.
+      function present(){
+        try{
+          if(!closed&&!retired&&(!authority.displayBound||authority.displayBound(session)===true)&&
+            bridge.unconfirmedCrossing()===null&&bodies.get(actorId)===body&&
+            world.physics.bodies.get(actorId)===nativeBody&&rt.members.get(actorId)?.connected===true&&
+            repair.atWaterworks(actorId))return true;
+        }catch{/* Never keep the last picture on an unreadable body. */}
+        closed=true;
+        return false;
+      }
+      function current(){
+        if(!present()||db.isTransactionActive?.()!==false)return false;
+        const now=crew(session);
+        return now?.actorId===actorId&&now.visit===visit&&authority.currentSessionOf(actorId)===session&&
+          validSave()&&present();
+      }
+      return Object.freeze({
+        present,
+        read(){
+          try{
+            if(current()){
+              const sample=repair.readWaterworks(session,actorId);
+              if(sample&&current())return Object.freeze({profile:'r2-creek-waterworks@1' as const,visit,...sample});
+            }
+          }catch{/* A failed seat check must also revoke this reader. */}
+          closed=true;
+          return null;
+        },
+        close(){closed=true;},
+      });
+    }catch{return null;}
+  }
   return Object.freeze({
     normalEntry:false as const,
     closeVacant,
@@ -661,7 +728,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       lamp:opening.readReturnLamp,bookmark:opening.keepBookmark,craft:opening.craftOnBench,
       craftAxe:opening.craftAxe,readBench:opening.readBench,reconcileBench:opening.reconcileBench}),
     creek:Object.freeze({
-      read:bridge.creek.readOwn,observe:bridge.creek.observe,
+      read:bridge.creek.readOwn,observe:bridge.creek.observe,waterworks,
       accept(s:S,r:'repair'|'courier'|'ecology'){
         return r==='repair'||r==='ecology'||(r==='courier'&&post?.allowsWork())?
           bridge.creek.accept(s,r):deny('route-not-installed');

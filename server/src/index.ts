@@ -130,6 +130,8 @@ import { planCamps } from './mobs/camps.ts';
 import { attachMainline } from './quests/mainline_wiring.ts';
 import { createBountyService } from './quests/bounty_pump.ts';
 import { questIdPrefix } from './quests/dynamic_quest.ts';
+import { bindOrdinaryV1ObjectOnlyPlacement } from './net/actions/material.ts';
+import { bindOrdinaryV1PolePrankNoop } from './net/actions/use_item.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
 import { attachStoryWitness } from './net/actions/npc_talk.ts';
 import { RoomRuntime, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
@@ -552,6 +554,8 @@ export function createHost(
     setStoryWiring({ table: STORY_QUESTS, spots: STORY_NPC_SPOTS });
   } else if (deps.design === true) applyWorldDesign(sim, { size: sim.sizeCells });
   sim.restoreWorldFromDb(archiveDb, roomId);
+  if (ow !== null) bindOrdinaryV1ObjectOnlyPlacement(sim);
+  if (ow !== null) bindOrdinaryV1PolePrankNoop(sim);
   wireHost(sim, roomId);
   /* 主世界的镇子比小地图大:安全区至少盖住整个镇区(房主把半径调得更大时以他的为准)。 */
   if (ow !== null) setTownRadiusProvider((id) => Math.max(TOWN_RADIUS, townSafeRadiusProvider(id)));
@@ -619,10 +623,14 @@ export function createHost(
         } catch {
           /* 文件身份无法核实时继续用旧骰，不因为这个读失败而降级居民库。 */
         }
+        let nightClock: (() => boolean | null) | undefined;
         if (typeof mainFile === 'string' && mainFile.length > 0 && mainFile !== ':memory:') {
           bindOrdinaryBirthColourRoom(lazyStore, roomId);
+          const grid = sim.grid;
+          // Use the same live night boundary as sensors and spawns; an old hook cannot keep a new world's watch.
+          nightClock = () => sim.grid === grid && sim.roomId === roomId ? sim.isNightNow() : null;
         }
-        live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed, lazyStore, breedOptions);
+        live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed, lazyStore, breedOptions, nightClock);
         /* 重启后不必等第一个调度周期:库里已有的孩子立刻进名册。 */
         applyRoster(listBredChildDialogue(lazyStore, roomId));
       } catch (e) {

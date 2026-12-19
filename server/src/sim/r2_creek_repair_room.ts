@@ -42,6 +42,13 @@ type Commit<S>=Parameters<CreekRepairWorksHost<S>['commitWater']>[0];
 type Gates=Commit<unknown>['image']['gates'];
 const fixedGates={repair:[[51,11],[56,40]],ecology:[[55,8],[58,40]],courier:[[54,11],[57,39]]} as const;
 type WaterRoute=keyof typeof fixedGates;
+const minimumTables={repair:'r2_creek_d1_minimum_v1',courier:'r2_creek_d2_minimum_v1',ecology:'r2_creek_d3_minimum_v1'} as const;
+const waterRoutes=Object.keys(minimumTables) as WaterRoute[];
+// One snapshot of the three possible first commits. Never read a player's
+// outbox or the saved fluid blob just to display the public instrument.
+const meterQuery=waterRoutes.map(route=>
+  "SELECT '"+route+"' AS route,content,map,priorPublic,nextPublic,priorTerrain,nextTerrain,gates FROM "+
+  minimumTables[route]+" WHERE save=? AND epoch=?").join(' UNION ALL ');
 type CourierSluiceRequest=Readonly<{requestId:string;expectedPublicRevision:number}>;
 const ecologyStand=[73,29] as const;
 const repairBench=[28,14] as const;
@@ -104,9 +111,8 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     const tile=baseline(x,y);return packTile(obj===null?tile:{...tile,obj});
   };
   const durable=()=>{
-    const routes={repair:'r2_creek_d1_minimum_v1',courier:'r2_creek_d2_minimum_v1',ecology:'r2_creek_d3_minimum_v1'} as const;
-    const rows=(Object.entries(routes) as [WaterRoute,string][]).flatMap(([route,table])=>{
-      const row=db.get('SELECT * FROM '+table+' WHERE save=? AND epoch=?',key);
+    const rows=waterRoutes.flatMap(route=>{
+      const row=db.get('SELECT * FROM '+minimumTables[route]+' WHERE save=? AND epoch=?',key);
       return row?[Object.assign(row,{route})]:[];
     });
     if(rows.length>1)throw Error('Two minimum water commits in one Creek save');
@@ -180,6 +186,80 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
   const seatActor=(s:S)=>{
     const v=host.seatOf(s);return matches()&&v?.region==='creek-bay'&&same(v.scope)&&id(v.actorId)?v.actorId:null;
   };
+  const station=CREEK_BAY_GRAYBOX.nodes.find(n=>n.domain==='public'&&n.id==='upper-gate')?.at;
+  const meters=CREEK_BAY_GRAYBOX.water.recipients;
+  const homes=meters.find(m=>m.id==='homes')?.at,nursery=meters.find(m=>m.id==='nursery')?.at;
+
+  /** Local removal hint only. No DB, authority callback or permission to read. */
+  function atWaterworks(actor:string) {
+    if(!initial||!station)return false;
+    const {grid,fluid}=initial.world,p=initial.world.playerPosition(actor);
+    const [x,y]=station;
+    return !!p&&p.z===0&&Math.floor(p.x)===x&&Math.floor(p.y)===y&&
+      grid.cellAt(x,y)===expectedClosed(x,y)&&!grid.isSolidAt(x,y)&&fluid.amountAt(x,y)===0;
+  }
+
+  /** Explicit look at the communal U board. No trial, repair, chapter replay,
+   * permission to operate a gate, or witness action is implied by this read. */
+  function readWaterworks(s:S,expectedActor:string) {
+    try {
+      if(!station||!homes||!nursery||db.isTransactionActive?.()!==false)return null;
+      const actor=seatActor(s),room=matches();
+      if(!room||!actor||actor!==expectedActor||!rev(room.publicRevision)||!rev(room.terrainRevision)||
+        typeof room.minimumSupply!=='boolean')return null;
+      const {grid,fluid}=room.world;
+      if(!atWaterworks(actor)||fluid.width!==side||fluid.height!==side||fluid.pendingObj.length!==0)return null;
+
+      const rows=db.all(meterQuery,waterRoutes.flatMap(()=>key));
+      if(rows.length!==Number(room.minimumSupply))return null;
+      const saved=rows[0];
+      const active=waterRoutes.find(route=>route===saved?.route);
+      if(saved){
+        if(!active||saved.content!==expected.contentRevision||saved.map!==MAP||
+          saved.nextPublic!==room.publicRevision||saved.priorPublic!==0||saved.nextPublic!==1||
+          typeof saved.nextTerrain!=='number'||!rev(saved.nextTerrain)||saved.nextTerrain<1||saved.nextTerrain>room.terrainRevision||
+          saved.priorTerrain!==saved.nextTerrain-1||typeof saved.gates!=='string'||saved.gates.length>1024)return null;
+        const gates=JSON.parse(saved.gates) as Gates;
+        if(!canonicalGates(gates,active)||!gates.every(g=>grid.cellAt(...g.at)===g.after))return null;
+      }else if(room.publicRevision!==0)return null;
+
+      // A legitimate zero and missing data must stay distinct. Check the two
+      // native projections agree, including covered water under the homes bridge.
+      function amount([x,y]:readonly [number,number],word:number) {
+        const i=y*side+x,t=unpackTile(word),n=fluid.amountAt(x,y);
+        if(grid.cellAt(x,y)!==word||fluid.elev[i]!==t.elev||fluid.base[i]!==t.base||
+          fluid.solid[i]!==Number(grid.isSolidAt(x,y))||!Number.isInteger(n)||n<0||n>CAP||
+          (n>0&&(fluid.solid[i]!==0||fluid.kindAt(x,y)!==FluidKind.WATER)))return null;
+        return n;
+      }
+      function pair(route:WaterRoute){
+        const gate=(at:readonly [number,number])=>{
+          const tile=baseline(...at),open=route===active;
+          const n=amount(at,open?packTile({...tile,obj:0,base:BaseFluid.SHALLOW_WATER}):packTile(tile));
+          if(n===null||(!open&&n!==0))return null;
+          return !open?'closed' as const:n===0?'open-empty' as const:'open-wet' as const;
+        };
+        const [inlet,outlet]=fixedGates[route],source=gate(inlet),tail=gate(outlet);
+        return source&&tail?Object.freeze({source,tail}):null;
+      }
+      function meter(at:readonly [number,number]){
+        const n=amount(at,expectedClosed(...at));
+        if(n===null)return null;
+        // The initial downstream bed holds 315 units. This is neither a
+        // dry channel nor evidence of a commissioned supply.
+        if(n===0)return 'dry' as const;
+        if(n<330)return 'low' as const;
+        if(n>650)return 'high' as const;
+        return active?'supplied' as const:null;
+      }
+      const repair=pair('repair'),courier=pair('courier'),ecology=pair('ecology');
+      const homeLevel=meter(homes),nurseryLevel=meter(nursery);
+      if(!repair||!courier||!ecology||!homeLevel||!nurseryLevel||
+        seatActor(s)!==actor||matches()!==room||db.isTransactionActive?.()!==false)return null;
+      return Object.freeze({mapVersion:MAP,publicRevision:room.publicRevision,terrainRevision:room.terrainRevision,
+        repair,courier,ecology,homes:homeLevel,nursery:nurseryLevel});
+    }catch{return null;}
+  }
   const livePublicWorker=(r:CreekLiveWater,a:string)=>
     host.mayOperatePublicWater(a)===true&&hasCreekPostWorkVitals(r.world,a);
   function repairOperatorAtControl(s:S,r:CreekLiveWater,a:string){
@@ -454,6 +534,7 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     },commitWater:commit,
   });
   return Object.freeze({
+    atWaterworks,readWaterworks,
     actions:Object.freeze({fit:works.fit,install:works.install,refundUnused:works.refundUnused,openEcologySpillway,openCourierSluice}),
     canBeginCourierCommission,
     canOperateReceivedCourierSluice,

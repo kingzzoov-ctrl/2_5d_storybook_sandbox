@@ -150,8 +150,14 @@ function onClick(target: HTMLElement, fn: () => void): void {
   });
 }
 
+/** 只认 LIST 回执中的本人到期事实，不把本地时间或缺行当成到期。 */
+function confirmedExpiredOwn(row: BountyRowView): boolean {
+  return row.mine && row.leftMs <= 0;
+}
+
 /**
- * 一行悬赏的人话(纯函数)。四种状态:
+ * 一行悬赏的人话(纯函数):
+ * - 本人已接但回执显示到期 ⇒ 不可交付，不再催材料
  * - 已接且材料够 ⇒ 「交付」;已接但不够 ⇒ 灰着的「材料不够」+ 差多少
  * - 没接且服务端说锁着 ⇒ 灰着的「接不了」+ 原因(只认码表里的码,没见过的码不回显)
  * - 其余 ⇒ 「接取」
@@ -166,6 +172,9 @@ export function bountyRowText(
     tier: `报酬品阶:${tierLabel(row.rewardTier)}`,
     deadline: row.leftMs <= 0 ? '已到期' : `约剩 ${Math.ceil(row.leftMs / 60_000)} 分钟`,
   };
+  if (confirmedExpiredOwn(row)) {
+    return { ...base, title: `原需 ${name} ×${row.need}`, action: null, actionLabel: '不能交付', hint: '无需再为这张悬赏凑材料' };
+  }
   if (row.mine) {
     const enough = have >= row.need;
     return {
@@ -254,6 +263,8 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
     /* 灰着的行不挂点击处理:点了没有任何动作(也不会发一条注定被服务端拒掉的请求)。 */
     if (action !== null) {
       onClick(btn, () => {
+        // 新表已确认本人这张到期时，旧行的迟到点击也不发。
+        if (action === 'TURN_IN' && rows.some((latest) => latest.questId === row.questId && confirmedExpiredOwn(latest))) return;
         const sent = action === 'ACCEPT' ? ports.accept(row.questId) : ports.turnIn(row.questId);
         if (!sent) ports.say(OFFLINE_ACT);
       });
