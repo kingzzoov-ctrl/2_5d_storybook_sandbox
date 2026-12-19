@@ -334,9 +334,9 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         craftBtn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
         craftBtn.addEventListener('click', (ev) => {
           ev.stopPropagation();
-          if (!craftBtn.isConnected || craftBtn.hidden) return;
+          if (els?.craftBtn !== craftBtn || !craftBtn.isConnected || craftBtn.hidden) return;
           setOpen(!open);
-          if (open) els?.close.focus({ preventScroll: true });
+          if (open && els?.craftBtn === craftBtn) els.close.focus({ preventScroll: true });
         });
       } else press(craftBtn, () => setOpen(!open));
 
@@ -374,9 +374,14 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       if (desktop) {
         close.style.cssText = closeStyle + 'border:0;background:none;color:inherit;';
         head.appendChild(close);
-        const dismiss = (): void => { setOpen(false); craftBtn.focus(); };
+        const dismiss = (): void => {
+          if (els?.craftBtn !== craftBtn || !craftBtn.isConnected) return;
+          setOpen(false);
+          craftBtn.focus();
+        };
         close.addEventListener('click', (ev) => { ev.stopPropagation(); dismiss(); });
         layer.addEventListener('keydown', (ev) => {
+          if (els?.layer !== layer || !layer.isConnected) return;
           // Let native Tab and the first Enter/Space activate the focused button, not the world.
           ev.stopPropagation();
           if (ev.key === 'Escape' && open) { ev.preventDefault(); dismiss(); }
