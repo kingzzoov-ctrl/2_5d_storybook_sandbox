@@ -1,6 +1,8 @@
 /** Callable by a verified R2 host only. No login, listener, default realm or preview seats.
  * The durable active visit is canonical. The room materializes/rebuilds a body from
  * that record before accepting input; an old body cannot mutate the destination. */
+import { approach as gatePair,gateAt,type LowlandsArea } from './r2_lowlands_gates.ts';
+import { CREEK_ORCHARD_PADS as north } from '../world/chapters/creek_orchard_thresholds.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { DAWN_TOWN_NODES } from '../world/chapters/dawn_town_scene.ts';
 import { DAWN_CREEK_THRESHOLDS as pads } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
@@ -9,14 +11,15 @@ import { bindR2RegionContent, R2_REGION_CONTENT_REVISION, R2_REGION_NAMESPACE,
   type R2ContentHostPort, type R2OpenedContentDomain } from '../world/r2_region_content_registry.ts';
 
 const town=pads.town.area, creek=pads.creek.area;
-type Area=typeof town|typeof creek;
-const placement=Object.freeze({[town]:pads.town,[creek]:pads.creek});
+const orchard=north.orchard.area;
+type Area=LowlandsArea;
+const placement=Object.freeze({[town]:pads.town,[creek]:pads.creek,[orchard]:north.orchard});
 type Foot=readonly [number,number];
 type Position=Readonly<{x:number;y:number;z:number}>;
 const ownKeys=['dawn-town:empty-bucket','dawn-town:first-shift','dawn-town:first-return-bookmark'] as const;
 type DawnFact=typeof ownKeys[number];
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v);
-const area=(v:unknown):v is Area=>v===town||v===creek;
+const area=(v:unknown):v is Area=>v===town||v===creek||v===orchard;
 const reason=(reason:string)=>Object.freeze({status:'denied' as const,reason});
 const center=([x,y]:Foot)=>Object.freeze({x:x+.5,y:y+.5,z:0});
 const onPad=(p:Position,[x,y]:Foot)=>p.z===0&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.floor(p.x)===x&&Math.floor(p.y)===y;
@@ -76,6 +79,8 @@ export interface TrustedDawnCreekRuntime<S,J> {
    * Same-room turn queues must serialize input, realm revoke and collision changes
    * with these synchronous calls; do not call from a transport/async effect. */
   canStand(region:Area,version:string,foot:Foot,actorId:string):boolean;
+  /** Installed only with the third room and the same guarded character writer. */
+  orchardBanksClear?(actor:string):boolean;
   /** C1 reads real water, committed work/outbox and completion-time party state. */
   creek:ChapterUpstream<S>;
 }
@@ -125,9 +130,11 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     return false;
   }
   const key=[domain.worldSaveId,domain.saveEpoch,domain.contentRevision];
+  const hasOrchard=!!host.orchardBanksClear&&!!host.characterWrites;
+  const areas=hasOrchard?"'dawn-town','creek-bay','orchard-valley'":"'dawn-town','creek-bay'";
   db.exec(`CREATE TABLE IF NOT EXISTS r2_dawn_creek_active_visit (
     world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL, actor TEXT NOT NULL,
-    visit INTEGER NOT NULL CHECK(visit >= 0), region TEXT NOT NULL CHECK(region IN ('dawn-town','creek-bay')),
+    visit INTEGER NOT NULL CHECK(visit >= 0), region TEXT NOT NULL CHECK(region IN (${areas})),
     map TEXT NOT NULL, foot_x INTEGER NOT NULL, foot_y INTEGER NOT NULL,
     PRIMARY KEY(world_save,save_epoch,content_rev,actor)
   ) STRICT;
@@ -138,16 +145,49 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     UNIQUE(world_save,save_epoch,content_rev,actor,visit),
     UNIQUE(world_save,save_epoch,content_rev,actor,request_id)
   ) STRICT;`);
+  if(hasOrchard)db.exec(`CREATE TABLE IF NOT EXISTS r2_lowlands_orchard_entry_v1(
+    world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL, actor TEXT NOT NULL,
+    visit INTEGER NOT NULL CHECK(visit>1), west_id INTEGER NOT NULL CHECK(west_id>0),
+    request_id TEXT NOT NULL, evidence TEXT NOT NULL CHECK(evidence='creek-bay:return-water-witness'),
+    route TEXT NOT NULL CHECK(route IN ('repair','courier','ecology')), via TEXT NOT NULL CHECK(via IN ('self','team')),
+    PRIMARY KEY(world_save,save_epoch,content_rev,actor,visit),
+    UNIQUE(world_save,save_epoch,content_rev,actor,request_id)) STRICT;`);
   const self=(actor:string)=>[...key,actor];
   const where='world_save=? AND save_epoch=? AND content_rev=? AND actor=?';
+  function orchardOrigin(actor:string,visit:number){
+    if(!hasOrchard||visit<2)return null;
+    const proof=db.get('SELECT west_id,request_id,evidence,route,via FROM r2_lowlands_orchard_entry_v1 WHERE '+
+      where+' AND visit=?',[...self(actor),visit]);
+    if(!proof||typeof proof.west_id!=='number'||!Number.isSafeInteger(proof.west_id)||proof.west_id<=0||
+        !id(proof.request_id)||proof.evidence!=='creek-bay:return-water-witness'||
+        !['repair','courier','ecology'].includes(String(proof.route))||
+        !(proof.via==='self'||proof.via==='team'))return null;
+    const entry=crossingRow(actor,proof.request_id);
+    if(entry?.visit!==visit||entry.source!==creek||entry.destination!==orchard||
+        entry.old_map!==north.creek.version||entry.new_map!==north.orchard.version)return null;
+    const original=db.get('SELECT id FROM r2_dawn_creek_physical_crossing WHERE '+where+
+      ' AND id=? AND visit<? AND source=? AND destination=? AND old_map=? AND new_map=?',
+      [...self(actor),proof.west_id,visit,town,creek,pads.town.version,pads.creek.version]);
+    return original?.id===proof.west_id?proof.west_id:null;
+  }
   function readVisit(actor:string) {
     const row=db.get('SELECT visit,region,map,foot_x,foot_y FROM r2_dawn_creek_active_visit WHERE '+where,self(actor));
-    if(!row||!area(row.region))return null;
+    if(!row||!area(row.region)||typeof row.visit!=='number'||!Number.isSafeInteger(row.visit)||row.visit<0)return null;
     const map=placement[row.region];
-    const isInitial=row.visit===0&&row.region===town;
-    const designated=isInitial?DAWN_TOWN_NODES.gate:map.crossing;
-    if(typeof row.visit!=='number'||!Number.isSafeInteger(row.visit)||row.visit<0||
-      row.map!==map.version||row.foot_x!==designated[0]||row.foot_y!==designated[1])return null;
+    let designated:Foot=DAWN_TOWN_NODES.gate;
+    if(row.visit===0){
+      if(row.region!==town)return null;
+    }else{
+      const arrival=db.get('SELECT source,destination,old_map,new_map FROM r2_dawn_creek_physical_crossing WHERE '+
+        where+' AND visit=?',[...self(actor),row.visit]);
+      if(!area(arrival?.source)||arrival?.destination!==row.region)return null;
+      const pair=gatePair(arrival.source,row.region);
+      if(!pair||pair.source.version!==arrival.old_map||pair.target.version!==arrival.new_map)return null;
+      if(row.region===orchard&&!orchardOrigin(actor,row.visit))return null;
+      if(arrival.source===orchard&&!orchardOrigin(actor,row.visit-1))return null;
+      designated=pair.target.crossing;
+    }
+    if(row.map!==map.version||row.foot_x!==designated[0]||row.foot_y!==designated[1])return null;
     return Object.freeze({region:row.region,mapVersion:map.version,visit:row.visit,returnPosition:center(designated)});
   }
   function active(s:S) {
@@ -182,11 +222,12 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
   }
   function incoming(actor:string) {
     const v=readVisit(actor);if(v?.region!==creek)return null;
-    const found=db.get('SELECT id FROM r2_dawn_creek_physical_crossing WHERE '+where+
+    const found=onPad(v.returnPosition,north.creek.crossing)?{id:orchardOrigin(actor,v.visit-1)}:
+      db.get('SELECT id FROM r2_dawn_creek_physical_crossing WHERE '+where+
       ' AND visit=? AND source=? AND destination=? AND old_map=? AND new_map=?',
       [...self(actor),v.visit,town,creek,pads.town.version,pads.creek.version]);
     return found&&typeof found.id==='number'&&Number.isSafeInteger(found.id)&&found.id>0
-      ?{id:'r2-cross:'+found.id,from:town,to:creek,townFoot:pads.town.crossing,creekFoot:pads.creek.crossing,actual:true as const}:null;
+      ?{id:'r2-cross:'+found.id,westId:found.id,from:town,to:creek,townFoot:pads.town.crossing,creekFoot:pads.creek.crossing,actual:true as const}:null;
   }
   const creekChapter=installFormalCreekChapter<S>({
     worldNamespace:domain.worldNamespace,worldSaveId:domain.worldSaveId,saveEpoch:domain.saveEpoch,mapVersion:pads.creek.version,
@@ -284,6 +325,9 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
           if(r||v?.visit!==visit||v.region!==region||db.get(
             'SELECT 1 FROM r2_dawn_creek_physical_crossing WHERE '+where+' AND visit=?',[...self(actor),visit+1]))
             throw Error('Crossing proof unavailable');
+          if(hasOrchard&&db.get('SELECT 1 FROM r2_lowlands_orchard_entry_v1 WHERE '+where+
+              ' AND (visit=? OR request_id=?)',[...self(actor),visit+1,request]))
+            throw Error('Unmatched Orchard proof');
           return reason('crossing-rolled-back');
         });
         if(dawnCreekTransactionState(db)!=='idle'||!settle(outcome.status==='crossed'))
@@ -299,20 +343,39 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
       if(pendingCrossing!==null)return pendingCrossing;
       if(!id(requestId))return reason('bad-request-id');
       if(dawnCreekTransactionState(db)!=='idle')return reason('crossing-needs-own-transaction');
+      let admission:{actor:string;visit:number;proof:NonNullable<ReturnType<typeof creekChapter.ownHandoff>>}|null=null;
+      try {
+        if(hasOrchard){
+          const a=active(session);
+          const b=a?.region===creek?liveBody(a.actor):null;
+          if(a&&b&&onPad(b.position,north.creek.crossing)){
+            const proof=creekChapter.ownHandoff(session);
+            if(!proof)return reason('own-creek-witness-required');
+            admission={actor:a.actor,visit:a.visit,proof};
+          }
+        }
+      } catch {return reason('creek-witness-unavailable');}
       let writeStarted=false, readyToCommit=false;
       const writeCrossing=()=>{
         const a=active(session);
         if(!a)return reason('no-current-seat');
         if(db.get('SELECT 1 FROM r2_dawn_creek_physical_crossing WHERE '+where+' AND request_id=?',[...self(a.actor),requestId]))
           return reason('repeat-request');
-        const from=placement[a.region],dest=a.region===town?creek:town,to=placement[dest];
-        const b=liveBody(a.actor);
+        const b=liveBody(a.actor),pair=b?gateAt(a.region,b.position):null;
+        if(!pair)return reason('physical-crossing-unavailable');
+        const {source:from,target:to}=pair,dest=to.area;
+        if((dest===orchard||a.region===orchard)&&(!hasOrchard||!host.orchardBanksClear?.(a.actor)))
+          return reason('north-banks-unavailable');
         if(a.visit>=Number.MAX_SAFE_INTEGER||!b||!onPad(b.position,from.crossing)||
           !host.canStand(a.region,from.version,from.crossing,a.actor)||
           !host.canStand(dest,to.version,to.crossing,a.actor))return reason('physical-crossing-unavailable');
         // D0 admits the outward visit. Return requires that Creek visit's own inbound record.
         if(a.region===town&&!ownBookmark(a.actor))return reason('own-dawn-work-required');
-        if(a.region===creek&&!incoming(a.actor))return reason('own-original-crossing-required');
+        const original=a.region===creek?incoming(a.actor):null;
+        if(a.region===creek&&!original)return reason('own-original-crossing-required');
+        if(dest===orchard&&(!admission||admission.actor!==a.actor||admission.visit!==a.visit||
+            !creekChapter.verifiesDeparture(session,admission.proof)))return reason('own-creek-witness-required');
+        if(a.region===orchard&&!orchardOrigin(a.actor,a.visit))return reason('own-orchard-entry-required');
         if(dawnCreekTransactionState(db)!=='active')return reason('crossing-needs-own-transaction');
         writeStarted=true;
         attempt={actor:a.actor,region:a.region,visit:a.visit,request:requestId};
@@ -324,6 +387,11 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
         const recorded=db.run('INSERT INTO r2_dawn_creek_physical_crossing(world_save,save_epoch,content_rev,actor,visit,source,destination,old_map,new_map,request_id) VALUES(?,?,?,?,?,?,?,?,?,?)',
           [...self(a.actor),a.visit+1,a.region,dest,from.version,to.version,requestId]);
         if(recorded.changes!==1)throw Error('Crossing not recorded');
+        if(dest===orchard){
+          if(!admission||!original||db.run('INSERT INTO r2_lowlands_orchard_entry_v1 VALUES(?,?,?,?,?,?,?,?,?,?)',
+            [...self(a.actor),a.visit+1,original.westId,requestId,admission.proof.key,
+              admission.proof.route,admission.proof.work]).changes!==1)throw Error('Missing north entry proof');
+        }
         host.characterWrites?.verify(a.actor,dest,a.visit+1);
         const proof=confirmed(a.actor,requestId);
         if(proof?.status!=='crossed'||proof.visit!==a.visit+1||proof.region!==dest||
