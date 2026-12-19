@@ -76,7 +76,8 @@ type Event=
   |{kind:'reclaim-courier';actor:string;proof:string;seq:number}
   |{kind:'observation';actor:string;proof:string;mark:'downstream'|'intake';sample:readonly[number,number]}
   |{kind:'public';actor:string;proof:string;route:R2Ch01Route;prior:number}
-  |{kind:'fixed';actor:string;proof:string;action:R2FixedAction;party?:R2FixedPartySnapshot;completion?:R2FixedCompletionDraft};
+  |{kind:'fixed';actor:string;proof:string;action:R2FixedAction;party?:R2FixedPartySnapshot;completion?:R2FixedCompletionDraft;
+    replacesRefundedD1?:string};
 const near=(p:P, t:readonly[number,number],reach:number)=>Math.hypot(p.x-t[0]-.5,p.y-t[1]-.5)<=reach;
 const atPair=(a:readonly[number,number],b:readonly[number,number])=>a[0]===b[0]&&a[1]===b[1];
 const publicNode=(id:string)=>CREEK_BAY_GRAYBOX.nodes.find(n=>n.id===id&&n.domain==='public')!.at;
@@ -97,8 +98,17 @@ export function installFormalCreekChapter<S>(options:{
   function fresh(){return {
     chapter:createR2Ch01State(scope), fixed:createR2FixedState(scope), observations:new Map<string,number>(),
     reclaimedCouriers:new Set<string>(),
+    reboundD1Work:new Map<string,{refunded:string;installed:string}>(),
   };}
   type Replay=ReturnType<typeof fresh>;
+  function replaceableD1Preparation(s:Replay,a:string,refunded:string) {
+    const m=s.fixed.players.get(a),p=s.chapter.players.get(a);
+    // partyRev never goes back to zero when a person leaves or changes routes.
+    // Absence of a CURRENT party alone is not negative evidence of team work.
+    return validId(a)&&nativeD1Id(refunded)&&m?.route==='repair'&&m.preparedWith==='prepare:'+refunded&&
+      m.party===null&&m.partyRev===0&&!m.work&&!m.witnessedWith&&p?.preparedRoutes.length===1&&
+      p.preparedRoutes[0]==='repair'&&!p.contributedRoutes.length&&!p.witnessedMinimum&&!p.firstRewardIntentKey?m:null;
+  }
   function canReclaim(s:Replay,a:string,seq:number) {
     const fixed=s.fixed.players.get(a),personal=s.chapter.players.get(a);
     if(!fixed||fixed.route!=='courier'||s.reclaimedCouriers.has(a)||fixed.party||fixed.work||fixed.witnessedWith||
@@ -136,7 +146,19 @@ export function installFormalCreekChapter<S>(options:{
       if(r.status!=='committed'||!r.state.public.minimumSupply)return false;
       s.chapter=r.state;return true;
     }
-    const r=decideR2FixedQuest(s.fixed,{scope,quest,requestId:e.proof,action:e.action},{
+    let fixedState=s.fixed;
+    let rebound:{refunded:string;installed:string}|undefined;
+    if(e.replacesRefundedD1!==undefined){
+      const refunded=e.replacesRefundedD1,installed=e.proof.startsWith('work:')?e.proof.slice(5):'';
+      const m=replaceableD1Preparation(s,e.actor,refunded);
+      if(!m||!nativeD1Id(installed)||installed===refunded||e.party!==undefined||e.completion!==undefined||
+         e.action.kind!=='work'||e.action.route!=='repair'||e.action.mode!=='original')return false;
+      // Keep A's old event. This same work event binds B's original prepare
+      // to the existing personal route, without running prepare/work twice.
+      fixedState={...fixedState,players:new Map(fixedState.players).set(e.actor,{...m,preparedWith:'prepare:'+installed})};
+      rebound={refunded,installed};
+    }
+    const r=decideR2FixedQuest(fixedState,{scope,quest,requestId:e.proof,action:e.action},{
       actorId:e.actor,authorized:true,compatibleMaps:[MAP],chapter:s.chapter,party:e.party,
       proof:{id:e.proof,scope,actorId:e.actor,requestId:e.proof,fixedQuestId:quest.id,action:e.action,
         completion:e.completion?captureR2FixedCompletion(e.completion):undefined},
@@ -160,12 +182,17 @@ export function installFormalCreekChapter<S>(options:{
       }
       s.chapter=next;
     }
-    s.fixed=r.state;return true;
+    s.fixed=r.state;
+    if(rebound)s.reboundD1Work.set(e.actor,rebound);
+    return true;
   }
   function replay() {
     const s=fresh();
-    for(const row of db.all('SELECT payload FROM r2_creek_chapter_events_v1 WHERE world_save=? AND save_epoch=? ORDER BY seq',key)){
-      if(typeof row.payload!=='string'||!project(s,JSON.parse(row.payload) as Event))throw new Error('Corrupt Creek chapter journal');
+    for(const row of db.all('SELECT event_key,payload FROM r2_creek_chapter_events_v1 WHERE world_save=? AND save_epoch=? ORDER BY seq',key)){
+      if(typeof row.payload!=='string')throw Error('Corrupt Creek chapter journal');
+      const e=JSON.parse(row.payload) as Event;
+      if((e.kind==='fixed'&&e.replacesRefundedD1!==undefined&&row.event_key!==quote('fixed',e.actor,e.proof))||!project(s,e))
+        throw Error('Corrupt Creek chapter journal');
     }
     return s;
   }
@@ -236,6 +263,42 @@ export function installFormalCreekChapter<S>(options:{
          !validId(row.actor)||!nativeD1Id(row.token))return null;
       return row.actor===a?{committed:true,orderId:row.token}:{committed:false};
     }catch{return null;}
+  }
+  // The old order and its original released custody are independent of B.
+  // Current stock is not proof: B can legally reuse the same refunded lots.
+  function hasReleasedD1Order(a:string,orderId:string):boolean {
+    try{
+      if(db.isTransactionActive?.()!==true||!nativeD1Id(orderId))return false;
+      const row=db.get(`SELECT o.data,h.purpose,h.parts FROM r2_creek_d1_orders_v1 o
+        JOIN r2_creek_supply_handoff h ON h.save=o.save AND h.epoch=o.epoch AND h.actor=o.actor AND h.id=o.token
+        WHERE o.save=? AND o.epoch=? AND o.actor=? AND o.token=? AND o.state='released' AND h.state='released'`,
+        [...key,a,orderId]);
+      if(typeof row?.data!=='string'||typeof row.parts!=='string')return false;
+      const old=JSON.parse(row.data) as {actorId?:unknown;id?:unknown;scope?:R2Ch01RequestScope;
+        tie?:unknown;phase?:unknown;boardCraftEventId?:unknown}|null;
+      // The release changes the indexed row, not the original held payload.
+      if(!old?.scope||!same(old.scope)||old.actorId!==a||old.id!==orderId||old.phase!=='held'||
+         !validId(old.boardCraftEventId)||(old.tie!=='rope'&&old.tie!=='stone')||row.purpose!=='d1-'+old.tie)return false;
+      const parts:unknown=JSON.parse(row.parts);
+      if(!Array.isArray(parts)||parts.length<2||parts.length>3)return false;
+      const tieItem=old.tie==='rope'?160:106,tieCount=old.tie==='rope'?1:2;
+      let boards=0,ties=0;
+      const seen=new Set<string>();
+      for(const p of parts){
+        if(!validId(p?.event)||seen.has(p.event)||!Number.isSafeInteger(p.count)||p.count<1||p.count>2)return false;
+        seen.add(p.event);
+        if(p.item===151&&p.event===old.boardCraftEventId&&p.count===2)boards+=p.count;
+        else if(p.item===tieItem&&p.event!==old.boardCraftEventId)ties+=p.count;
+        else return false;
+      }
+      return boards===2&&ties===tieCount;
+    }catch{return false;}
+  }
+  function canReadReboundD1Sources(session:S,a:string,refunded:string,installed:string) {
+    if(!nativeD1Id(installed)||installed===refunded||actor(session)!==a||!hasReleasedD1Order(a,refunded))return false;
+    const original=readOriginalD1Commit(a),prep=readOwnRoomEvidence(a,'repair','prepare');
+    return original?.committed===true&&original.orderId===installed&&prep?.mode==='original'&&prep.eventId===installed&&
+      actor(session)===a&&db.isTransactionActive?.()===true;
   }
   function state(s:Replay,a:string) {
     const m=s.fixed.players.get(a),marks=s.observations.get(a)??0;
@@ -341,11 +404,33 @@ export function installFormalCreekChapter<S>(options:{
     workFromRoom(session:S,stage:Stage){
       const a=actor(session);if(!a||(stage!=='prepare'&&stage!=='work'))return deny('no-active-owner');
       const startedOutermost=stage==='work'&&db.isTransactionActive?.()===false;
-      let reconciledD1=false;
-      const result=db.transaction(()=>{
+      let reconciledD1=false,checkedReboundD1=false;
+      const record=()=>db.transaction(()=>{
         const s=replay(),m=s.fixed.players.get(a);if(!m)return deny('accept-first');
         const e=readOwnRoomEvidence(a,m.route,stage);
         if(!e)return deny('real-route-action-not-committed');
+        if(stage==='work'&&m.route==='repair'&&e.mode==='original'){
+          const installed=e.eventId,prepared='prepare:'+installed,worked='work:'+installed;
+          const known=s.reboundD1Work.get(a);
+          if(known?.installed===installed){
+            checkedReboundD1=true;
+            return startedOutermost&&m.preparedWith===prepared&&m.work?.id===worked&&
+              canReadReboundD1Sources(session,a,known.refunded,installed)?state(s,a):deny('recheck-own-d1-room-ledger');
+          }
+          if(m.preparedWith!==null&&m.preparedWith!==prepared&&m.work===null){
+            checkedReboundD1=true;
+            const old=m.preparedWith,refunded=old.startsWith('prepare:')?old.slice(8):'';
+            if(!startedOutermost||!replaceableD1Preparation(s,a,refunded)||
+               !canReadReboundD1Sources(session,a,refunded,installed))return deny('recheck-own-d1-room-ledger');
+            const event={kind:'fixed',actor:a,proof:worked,action:{kind:'work',route:'repair',mode:'original'},
+              replacesRefundedD1:refunded} as const;
+            if(!append(s,event)||s.fixed.players.get(a)?.preparedWith!==prepared||s.fixed.players.get(a)?.work?.id!==worked||
+               db.get('SELECT payload FROM r2_creek_chapter_events_v1 WHERE world_save=? AND save_epoch=? AND event_key=?',
+                 [...key,quote('fixed',a,worked)])?.payload!==JSON.stringify(event)||
+               actor(session)!==a||db.isTransactionActive?.()!==true)throw Error('Rebound D1 journal work must roll back');
+            return state(s,a);
+          }
+        }
         if(stage==='work'&&m.route==='repair'&&e.mode==='original'&&!m.preparedWith){
           // A real installation can outlive a missed C1 prepare write. Import
           // both original proofs from this one order, never a second room action.
@@ -369,7 +454,16 @@ export function installFormalCreekChapter<S>(options:{
         const action:R2FixedAction=stage==='prepare'?{kind:'prepare',route:m.route}:{kind:'work',route:m.route,mode:e.mode};
         return fixed(s,a,stage+':'+e.eventId,action)?state(s,a):deny('preparation-or-current-work-required');
       });
-      return reconciledD1&&db.isTransactionActive?.()!==false?deny('recheck-own-d1-room-ledger'):result;
+      try{
+        const result=record();
+        if(checkedReboundD1)
+          return db.isTransactionActive?.()===false&&actor(session)===a&&db.isTransactionActive?.()===false
+            ?result:deny('recheck-own-d1-room-ledger');
+        return reconciledD1&&db.isTransactionActive?.()!==false?deny('recheck-own-d1-room-ledger'):result;
+      }catch(e){
+        if(checkedReboundD1)return deny('recheck-own-d1-room-ledger');
+        throw e;
+      }
     },
     syncMinimumFromRoom(){
       return db.transaction(()=>{const s=replay();return recordPost(s)?{status:'actual-water-journal' as const,revision:s.chapter.public.publicRev}
