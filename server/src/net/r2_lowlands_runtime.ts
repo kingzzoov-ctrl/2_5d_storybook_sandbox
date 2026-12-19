@@ -2,6 +2,7 @@
  * verifies admissions; this assembly opens no sockets and creates no credential. */
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
 import { bindLowlandsWriters } from './r2_lowlands_writer.ts';
+import { RoomStatus } from '../db/repo.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { Elevation } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
@@ -278,7 +279,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   type Passage={
     actor:string;region:Area;visit:number;to:Area;request:string;
     sourceBody:object;release?:()=>boolean;restore?:()=>boolean;
-    discard?:()=>boolean;targetBody?:object;targetReady?:()=>boolean;
+    wasSleeping?:boolean;discard?:()=>boolean;targetBody?:object;targetReady?:()=>boolean;
   };
   let pending:Passage|null=null;
   function atSource(p:Passage) {
@@ -324,9 +325,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     };
     // join writes into a savepoint of the crossing transaction. No admission,
     // snapshot, room token or capability escapes from this provisional member.
+    p.wasSleeping=room.status===RoomStatus.SLEEPING;
     const joined=room.join({userId:actor},landing);
     if(!joined.ok)throw Error('Target join rejected');
-    p.discard=room.prepareVisitRemoval(store,actor);
+    p.discard=room.prepareVisitRemoval(store,actor,'cancel-reservation');
     const snapshot=joined.snapshot;
     if(joined.resumed||!snapshot?.length)throw Error('Missing first target snapshot');
     const member=room.members.get(actor);
@@ -365,6 +367,13 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
           delete p.discard;
         }
         if(!absent(to,actor))return false;
+        if(p.wasSleeping){
+          // SQLite has rolled the provisional wake back. Restore only memory.
+          const target=runtime(to);
+          if(target.status===RoomStatus.CLOSED||
+              writers.adapters[to].get('rooms',{id:target.id})?.status!==RoomStatus.SLEEPING)return false;
+          target.status=RoomStatus.SLEEPING;
+        }
       }
       return true;
     });
