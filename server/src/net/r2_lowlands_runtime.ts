@@ -34,6 +34,8 @@ export interface R2LowlandsAuthority<S,J> extends Party<S> {
   seatOf(s:S):TrustedDawnCreekSeat|null;
   /** Read a still-authorized live session for this actor, not persisted identity alone. */
   currentSessionOf(actor:string):S|null;
+  /** Render invalidation only. Pure local check. Cannot grant a new reading. */
+  displayBound?(session:S):boolean;
   /** Optional private lifecycle port. Missing presence is never revocation. */
   detachedVisit?(actor:string,region:Area,visit:number):'grace'|'revoked'|'unknown';
   hasOwnCharacter(actor:string):boolean;
@@ -512,6 +514,53 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     },
   },writers.adapters[dawn]);
   const bridge=bound.bridge, opening=bound.opening;
+  /** Only a trusted host may bind this synchronous read port. Capture the
+   * materialization as well as the visit: rejoining the same saved visit
+   * must not resurrect a card from the departed body. Only explicit reads
+   * consult authority and durable water data. */
+  function waterworks(session:S) {
+    try {
+      if(db.isTransactionActive?.()!==false)return null;
+      const seat=crew(session);
+      if(!seat)return null;
+      const {actorId,visit}=seat,body=bodies.get(actorId);
+      const nativeBody=world.physics.bodies.get(actorId);
+      if(!body||!nativeBody||body.region!==creek||body.visit!==visit||authority.currentSessionOf(actorId)!==session)return null;
+      let closed=false;
+      // Rendering can only retire a snapshot. This local guard cannot authorize
+      // a new one. In particular it must not replay the visit journal per frame.
+      function present(){
+        try{
+          if(!closed&&!retired&&(!authority.displayBound||authority.displayBound(session)===true)&&
+            bridge.unconfirmedCrossing()===null&&bodies.get(actorId)===body&&
+            world.physics.bodies.get(actorId)===nativeBody&&rt.members.get(actorId)?.connected===true&&
+            repair.atWaterworks(actorId))return true;
+        }catch{/* Never keep the last picture on an unreadable body. */}
+        closed=true;
+        return false;
+      }
+      function current(){
+        if(!present()||db.isTransactionActive?.()!==false)return false;
+        const now=crew(session);
+        return now?.actorId===actorId&&now.visit===visit&&authority.currentSessionOf(actorId)===session&&
+          validSave()&&present();
+      }
+      return Object.freeze({
+        present,
+        read(){
+          try{
+            if(current()){
+              const sample=repair.readWaterworks(session,actorId);
+              if(sample&&current())return Object.freeze({profile:'r2-creek-waterworks@1' as const,visit,...sample});
+            }
+          }catch{/* A failed seat check must also revoke this reader. */}
+          closed=true;
+          return null;
+        },
+        close(){closed=true;},
+      });
+    }catch{return null;}
+  }
   return Object.freeze({
     normalEntry:false as const,
     closeVacant,
@@ -607,7 +656,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       lamp:opening.readReturnLamp,bookmark:opening.keepBookmark,craft:opening.craftOnBench,
       craftAxe:opening.craftAxe,readBench:opening.readBench,reconcileBench:opening.reconcileBench}),
     creek:Object.freeze({
-      read:bridge.creek.readOwn,observe:bridge.creek.observe,
+      read:bridge.creek.readOwn,observe:bridge.creek.observe,waterworks,
       accept(s:S,r:'repair'|'courier'|'ecology'){
         return r==='repair'||r==='ecology'||(r==='courier'&&post?.allowsWork())?
           bridge.creek.accept(s,r):deny('route-not-installed');

@@ -218,7 +218,10 @@
 > R2-ART-10｜Codex｜待审｜937fc83｜[原件入库 #140](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/140) · 099750a｜`art/r2/source/ui/feedback/v1/`｜待独立复审｜[6b6d873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/6b6d87376c3b7c11f80073032d0799f673efe74c) · [手机界面与图章](../art/r2/source/ui/feedback/v1/README.md)｜仅静态稿，未修改客户端，未验设备｜核对三种尺寸、提示状态与裁片，交 ART-12 接入｜2026-12-18 10:44 UTC+8
 
 - [ ] **R2-ART-11｜P2｜可领｜音频＋界面：音效和静音提示。** 15 个声音位置，逐项列来源、触发、停止和无声替代。 <a name="r2-art-11"></a>[执行卡](R2-STEPS-ART.md#r2-art-11)
-- [ ] **R2-ART-12｜P1｜可领｜技术美术＋总装：图集、预算与房间显示。** 按包核来源和预算，接入须取到同访次权威投影，交失效、降级与资源回收路径。 <a name="r2-art-12"></a>[执行卡](R2-STEPS-ART.md#r2-art-12)
+- [ ] **R2-ART-12｜P1｜进行中｜技术美术＋总装：图集、预算与房间显示。** 按包核来源和预算，接入须取到同访次权威投影，交失效、降级与资源回收路径。 <a name="r2-art-12"></a>[执行卡](R2-STEPS-ART.md#r2-art-12)
+
+> R2-ART-12｜Codex｜水情卡子项待审｜d543237｜`feat/r2-art12-live-creek-gauges`｜溪湾水务只读、低地访次、私有卡片与导出脚本｜待独立复审｜[原实现 4798897](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/4798897f7d92adf50c5a13c4467afe63c0336ff4) · [含 #216 暂停和同名换体撤卡 e432025](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/e432025d16701aa9c3035fc9a14a158e5166af4c) · [装配与预算](R2-CREEK-WATERWORKS.md)｜原件未独审，正式入房、实际撤权通知与设备未验｜先查同人换访、低水回落及图页迟到，再评估场景接线｜2026-12-18 14:25 UTC+8
+
 - [ ] **R2-ART-13｜P1｜后续｜独立验收：整体制作接入后的真机与画面验收。** 同版设备矩阵、可读性、低动效、性能与恢复证据，交 REL-01。 <a name="r2-art-13"></a>[执行卡](R2-STEPS-ART.md#r2-art-13)
 
 ## 提交前

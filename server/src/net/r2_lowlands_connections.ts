@@ -1,5 +1,6 @@
 /** Server-only adapter for an already authenticated, serialized transport.
  * Neither a connection nor a handle may be read from a browser payload. */
+import { dawnBenchRequest } from './r2_dawn_bench.ts';
 import { assembleR2LowlandsRuntime, type R2LowlandsAuthority } from './r2_lowlands_runtime.ts';
 import type { FormalDawnCreekDomain, TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 import type { DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
@@ -9,7 +10,7 @@ type Presence<C>=Readonly<{state:'live';connection:C}>|Readonly<{state:'grace'|'
 /** A grant is stable across reconnects, unique per authorization, and revoked
  * permanently on expiration. Connection identity must be unique per socket. */
 export interface LowlandsConnectionHost<C extends object> extends Omit<R2LowlandsAuthority<C,C>,
-    'admissionOf'|'seatOf'|'currentSessionOf'|'detachedVisit'> {
+    'admissionOf'|'seatOf'|'currentSessionOf'|'detachedVisit'|'displayBound'> {
   resolve(connection:C):LowlandsGrant|null;
   presence(grant:LowlandsGrant):Presence<C>;
 }
@@ -77,6 +78,7 @@ export function assembleR2LowlandsConnections<C extends object>(
   // methods on a prototype. No optional capability is implicitly enabled.
   const runtime=assembleR2LowlandsRuntime<LowlandsHandle,C>(options,{
     opened:()=>host.opened(),
+    displayBound:h=>index.get(h)?.binding?.handle===h,
     admissionOf(c) {
       const ticket=joining;
       return ticket&&ticket.connection===c&&matches(c,ticket.grant)?ticket.grant:null;
@@ -153,7 +155,8 @@ export function assembleR2LowlandsConnections<C extends object>(
       }
       if(!matches(c,grant))return deny('changed-connection');
       if(recovery){
-        if(!slot||!key(recovery.request)||!(recovery.kind==='bench'||recovery.kind==='crossing'))
+        if(!slot||!(recovery.kind==='bench'?dawnBenchRequest(recovery.request):
+            recovery.kind==='crossing'&&key(recovery.request)))
           return deny('no-previous-visit');
         // A temporary identity may only reconcile the original durable request.
         // Never expose it to the transport or turn it into the input handle.
