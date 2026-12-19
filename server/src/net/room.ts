@@ -136,6 +136,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { lookupActionHandler } from './actions/action_table.ts';
 import { SqliteDb } from '../db/driver.sqlite.ts';
+import { bindNativeLongPlayerSnapshotOmission } from '../sim/world_sim.ts';
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
 import type { StorefrontActionContext } from './actions/buy_item.ts';
 import type { PickupGroundPrefixPort } from './actions/material.ts';
@@ -6236,12 +6237,18 @@ export class RoomRuntime {
     if (this.autosaveInFlight) return 'in-flight';
     this.autosaveInFlight = true;
     this.lastSaveAttemptTick = this.state.meta.tick;
+    this.pendingNativeIntervalLedgerAtMs = null;
+    const yieldedLedgerAtMs = this.saveCount > 0 && reason === 'interval' && this.status === RoomStatus.OPEN
+      ? this.ledgerTrackFrame?.yieldedAtMs ?? null : null;
     try {
       /* ★ WS-FND-163(A4):背包账(**按件账 + 总量账**)与 HP / 生物 mem
          **同一次写入、同一个落点** —— 存档动作仍然只有一个实现。
          传的是**导出结果**(空账就是空 Map):「这一次写了几份」由报告如实带出来,
          不在这里猜,也不另开第二条存档路径。 */
       const playerLedgers = this.collectPlayerLedgers(ASSET_LEDGER_EXPORT);
+      const readNativeOmission = yieldedLedgerAtMs !== null && db instanceof SqliteDb
+        && db.connection().nativeTransactionStatusSupported === true
+        ? bindNativeLongPlayerSnapshotOmission(host, db, this.id) : null;
       const r = host.saveToDb(db, this.id, this.lastActivityMs, playerLedgers);
       /* 报告与库是**同一份**写入的结果:报告的 tick 取**存档后**的房间帧号,
          与 `world_tick` 同版(否则读回时两者会差一帧)。 */
@@ -6260,9 +6267,11 @@ export class RoomRuntime {
       };
       this.lastSaveAt = now;
       this.lastAutosaveAtMs = now;
-      /* ★ WS-FND-450:整档刚写完 ⇒ 短周期落库轨的水位推到此刻(整档已含账、快照、台账、
-         运行时五段与地形脏块,紧接着再写一遍只是重复劳动)。 */
+      /* 保留旧的短轨时钟；仅本帧已让路、且原生整档确未带人物行时，允许以后单独补跑一次。 */
       this.lastLedgerTrackAtMs = now;
+      if (yieldedLedgerAtMs !== null && this.status === RoomStatus.OPEN && readNativeOmission?.(r) === true) {
+        this.pendingNativeIntervalLedgerAtMs = yieldedLedgerAtMs;
+      }
       this.lastSaveReason = reason;
       this.saveCount += 1;
       this.lastSaveError = null;
@@ -6360,6 +6369,13 @@ export class RoomRuntime {
 
   /** 新轨的水位(建房即「刚存过」,与 `lastPlayerSnapshotAtMs` 同一口径)。 */
   private lastLedgerTrackAtMs: number;
+  /** 本次 step 的实际让路和独立人物轮；外部手动保存不借这份上下文。 */
+  private ledgerTrackFrame: {
+    playerSnapshotAttempted: boolean;
+    yieldedAtMs: number | null;
+  } | null = null;
+  /** 只允许原本到期、却让给未含人物快照的原生整档的那一次短轨提前补跑。 */
+  private pendingNativeIntervalLedgerAtMs: number | null = null;
   /** 偶发写库失败时的退避窗(墙钟毫秒,换算与理由见 `TRACK_BACKOFF_FIRST_MS`);成功即归零。 */
   private ledgerTrackBackoffMs = 0;
   /** 上一次**尝试**的墙钟(`-1` = 还没试过);只在 `ledgerTrackBackoffMs > 0` 时参与闸。 */
@@ -6564,6 +6580,7 @@ export class RoomRuntime {
    */
   saveLedgerTrackNow(reason: string = 'manual'): boolean {
     if (this.status === RoomStatus.CLOSED) return false;
+    this.pendingNativeIntervalLedgerAtMs = null;
     const db = this.db;
     const host = this.worldSaveHost;
     const now = this.clock.nowMs();
@@ -6623,14 +6640,21 @@ export class RoomRuntime {
   maybeSaveLedgerTrack(): boolean {
     if (this.db === null) return false;
     if (this.status === RoomStatus.CLOSED) return false;
+    if (this.status !== RoomStatus.OPEN) this.pendingNativeIntervalLedgerAtMs = null;
     const now = this.clock.nowMs();
     if (this.ledgerTrackBackoffMs > 0 && now - this.lastLedgerTrackAttemptMs < this.ledgerTrackBackoffMs) {
       return false;
     }
-    if (now - this.lastLedgerTrackAtMs < LEDGER_TRACK_INTERVAL_MS) return false;
+    const oldClockNotDue = now - this.lastLedgerTrackAtMs < LEDGER_TRACK_INTERVAL_MS;
+    const frame = this.ledgerTrackFrame;
+    const yieldedAtMs = this.pendingNativeIntervalLedgerAtMs;
+    // 只在后续真实帧且未尝试独立人物轮时提前；旧水位到期后照常调度。
+    const canCatchUp = frame !== null && !frame.playerSnapshotAttempted && yieldedAtMs !== null
+      && now - yieldedAtMs >= LEDGER_TRACK_INTERVAL_MS;
+    if (oldClockNotDue && !canCatchUp) return false;
     /* 本帧**周期世界存档**(`'interval'`,30 秒墙钟轨)也到点 ⇒ 新轨让路:`step()` 里新轨在世界存档之前
-       被调用,不让路就会同一帧写两遍(整档一遍、新轨一遍)。让路时**不推水位**:世界存档成功会把新轨
-       水位推到此刻,世界存档失败则下一帧新轨自己接上(世界存档的退避窗内 `autosaveDue()` 返回 null)。
+       被调用,不让路就会同一帧写两遍。让路时先保留时钟；世界存档失败仍走原退避，
+       成功但确认没带人物行的原生整档可留下一次补跑机会。
        ⚠️ 只对 `'interval'` 让路:`'frame'` 是冷启动(`saveCount === 0`)的帧节流触发,它只在
        第一次存档之前出现一次,让路会把新轨在冷启动窗里整个挡掉(旧库首次写迁移的判据因此红过)。
        ⚠️ 休眠房里只在**没有待重试的失败**时才让路:世界存档在 `step()` 里位于 `status !== OPEN` 早退之后,
@@ -6639,7 +6663,12 @@ export class RoomRuntime {
        (WS-FND-550 的 FND550-3 钉着)。反过来**健康**的休眠房(退避为 0)必须保持让路 = 静默:
        账不会变、整档也不会来,不让路就是每 `LEDGER_TRACK_INTERVAL_MS` 一次空转事务
        (实测 600 秒 120 次 vs 修前 5 次;FND550-13 / 14 钉着)。重试成功一次后退避归零,自然回到静默。 */
-    if (this.autosaveDue() === 'interval' && (this.status === RoomStatus.OPEN || this.ledgerTrackBackoffMs === 0)) return false;
+    if (this.autosaveDue() === 'interval' && (this.status === RoomStatus.OPEN || this.ledgerTrackBackoffMs === 0)) {
+      if (frame !== null && this.status === RoomStatus.OPEN && !oldClockNotDue) {
+        frame.yieldedAtMs = this.lastLedgerTrackAtMs;
+      }
+      return false;
+    }
     this.lastLedgerTrackAtMs = now;
     return this.saveLedgerTrackNow('interval');
   }
@@ -6870,12 +6899,22 @@ export class RoomRuntime {
        (在 `status !== OPEN` 早退**之前**,因为休眠房里也要把人物状态落住;
         本轨自带 `PLAYER_SNAPSHOT_INTERVAL_MS` 水位 + 失败退避)。
        ⚠️ 与自动存档轨**无关**:存档在退避 / 没有世界源时本轨照跑。 */
+    const playerSnapshotClock = this.lastPlayerSnapshotAtMs;
     this.maybeSavePlayerSnapshots();
     /* ★ WS-FND-450:短周期落库轨(背包账 + 差事账 + 玩家快照 + 结算台账 + 运行时五段 + 地形脏块,
        **同一事务**,每 `LEDGER_TRACK_INTERVAL_MS` 一次)。与上面那行同款:在 `status !== OPEN`
        早退**之前**(休眠房里账也要落住);与 `saveWorldNow` 共用在途闸,不会同时写库;
        失败不抛、按墙钟毫秒退避(休眠房里 `meta.tick` 冻结,窗不能按帧计),脏标记保留、下一轮重写。 */
-    this.maybeSaveLedgerTrack();
+    const ledgerTrackFrame = this.db instanceof SqliteDb && this.status === RoomStatus.OPEN
+      ? { playerSnapshotAttempted: this.lastPlayerSnapshotAtMs !== playerSnapshotClock, yieldedAtMs: null }
+      : null;
+    const previousLedgerTrackFrame = this.ledgerTrackFrame;
+    this.ledgerTrackFrame = ledgerTrackFrame;
+    try {
+      this.maybeSaveLedgerTrack();
+    } finally {
+      this.ledgerTrackFrame = previousLedgerTrackFrame;
+    }
     if (this.status !== RoomStatus.CLOSED) this.reapExpiredDisconnects();
     if (this.status !== RoomStatus.OPEN) return new Uint8Array(0);
     this.state.meta.tick += 1;
@@ -6993,7 +7032,12 @@ export class RoomRuntime {
         });
       }
       const due = this.autosaveDue();
-      if (due !== null) this.saveWorldNow(due);
+      try {
+        if (due === 'interval') this.ledgerTrackFrame = ledgerTrackFrame;
+        if (due !== null) this.saveWorldNow(due);
+      } finally {
+        this.ledgerTrackFrame = previousLedgerTrackFrame;
+      }
       /* ⚠️ 为什么 `world_tick` 写在**存档之前**:`saveToDb` 里 `saveRoomMobMem`
          也会写 `last_active_at`,先写帧号再写内容,两者落在同一秒;
          顺序固定,读回时 `world_tick` 与 `mob_mem_json` 必然同版。
