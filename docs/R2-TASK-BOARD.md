@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-19 12:07（UTC+8）**　功能主干核至 [#323](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/323)。三项普通 V1 指引/提示已合；正式跨区、首存同交、冷启动和真机验收仍待办。
+> **流转快照 · 2026-12-19 12:10（UTC+8）**　功能主干核至 [#325](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/325)。三项普通 V1 指引/提示与普通成年居民采集脚位修正已合；正式跨区、首存同交、冷启动和真机验收仍待办。
 
 
 本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，[美术资产制作](R2-STEPS-ART.md)与体验测试暂缓，先做世界、玩法和任务，未部署。源码复审不是实机验收。
@@ -53,6 +53,8 @@
 | 经济 `sol_economy_dec19` | [R2-ECO-05](R2-STEPS-ECONOMY.md#r2-eco-05) | 进行中：[#323](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/323) 已合；盘已加载工位与真手机配方、本人可建工房，不改工位权限。 |
 | 战斗 `sol_combat_dec19` | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 进行中：拆首 Boss 预警到真实伤害契约；普通拾取回执为单独候选，不算击败/专属。 |
 | 居民 `sol_lineage_dec19` | [R2-NPC-02](R2-STEPS-LIFE.md#r2-npc-02) | 进行中：原成年居民采集真实脚位候选及成长、职业、日常下一卡，不推进正式家户。 |
+
+**主框架优先顺序：** 先落实[跨房原席与写者](R2-STEPS-HOST.md#r2-int-04)和[固定任务的本人恢复](R2-STEPS-STORY.md#r2-que-06)，分开并行[首场战斗](R2-STEPS-COMBAT.md#r2-cmb-04)、[自建锻造房](R2-STEPS-ECONOMY.md#r2-eco-05)和[成年居民本人工作](R2-STEPS-LIFE.md#r2-npc-02)。[首 Boss 蜂蜜路](R2-FIRST-BOSS-BOBO.md)只核 V1 地理，不能作正式九区通行或实收证据。以上卡片不代替审批、实装或验收。
 
 ## 已勾｜范围内完成
 

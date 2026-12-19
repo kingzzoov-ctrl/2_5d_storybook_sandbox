@@ -197,6 +197,16 @@
 | 夜窑、潮盐 | 夜窑原章程版源，潮盐旧发哨与独立收件簿 | 对读 [r2_night_kiln_shift_story.ts](../server/src/sim/r2_night_kiln_shift_story.ts) 和 [r2_salt_tide_beacon_story.ts](../server/src/sim/r2_salt_tide_beacon_story.ts)，缺答留空，现代往返信标另记 |
 | 回页 → 返镇 | 三链关系、中央改令版源、地方实作 | 对照 [r2_clockwork_archive_relay_gallery.ts](../server/src/sim/r2_clockwork_archive_relay_gallery.ts) 的练习范围，缺正式联调则停在查阅。获准后核两站可异步运作、本人回桥，尾声自选 |
 
+<a name="que-06-d2-own-preparation"></a>
+
+### D2 原件签收后的本人准备（设计，未接线）
+
+现有许可仅限指定隔离房只读复用，不授权新增运行时写入。下列方案须另获批准才可接线，不开放普通 R2 入口。它只拟补 [固定目标 `creek-bay:prepare-a-route`](../shared/content/r2_campaign_book.ts#L21-L27) 的邮路准备，不是结章或领奖。
+
+1. **前置与原件。** 核同一打开的库和存档世代，[当前已授权座位与真实身体属于同一人、同一访次](../server/src/net/r2_dawn_creek_formal_host.ts#L144-L158)，且[本人仍已接 D2、未撤回](../server/src/net/r2_lowlands_runtime.ts#L104-L125)。重连先由宿主重新核验当前访次，旧凭据无效。只认[同人同批原件在 U 提交为 `received`](../server/src/sim/r2_creek_formal_post.ts#L104-L136) 且未被[回收或退还](../server/src/sim/r2_creek_formal_post.ts#L159-L190)；P 领件、J 盖章和公水已通都不够。
+2. **只补准备。** 获批后沿[已有本人续记入口](../server/src/net/r2_lowlands_runtime.ts#L361-L362)补缺失的 [C1 准备记录](../server/src/quests/r2_creek_bay_chapter.ts#L471-L479)。在同一外层事务核原件和本人仍有效的接单，用[原唯一事件键](../server/src/quests/r2_creek_bay_chapter.ts#L231-L239) `["fixed", actor, "prepare:d2-formal:<seq>"]` 去重，再核固定任务和本章两份本人准备记录一致。同证重读原结果；异批或当前续记资格已撤不补记。提交未知先读原账，不报成功或重发动作。不重领、重签、开闸或自动发奖；不能用[开闸的重试路径](../server/src/net/r2_lowlands_runtime.ts#L319-L331)替代已通水后的补记。
+3. **待验收。** A 已通水，B 的 U 原签已落库但章记没确认：B 重连后只补一次自己的准备，A、原件和水尺不变。C 只到站、仅盖章、拿他人原件或持过期访次均不推进。本人出工、见证与真奖励仍另核，已有[奖励意图不是实发回执](../server/src/quests/r2_ch01_progress.ts#L293-L315)。本节不改归还、撤权、换线、库存或跨房；未运行测试。
+
 ## R2-QUE-07
 
 > **静审中：主线代理（sol_story），正式快路停在前置**｜核原 C1 事务、现有索引及普通读取。临时投影缺真实唯一写者和即时撤权，不接河狸帧，也不替代最终开闸核对。｜2026-12-18 13:30（UTC+8）｜基线 `0f5e27b`。
