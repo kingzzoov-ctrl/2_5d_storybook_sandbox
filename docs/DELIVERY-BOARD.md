@@ -6,7 +6,12 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 12 月 19 日最新核对｜14:24（UTC+8）
+## 12 月 19 日最新核对｜14:40（UTC+8）
+
+- **普通运行：** [#394](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/394) 手机接更夫口信后保留原收话指引；[#396](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/396) 出示差事不再误称交出材料；[#397](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/397) 不把浏览器查找键当拾取；[#398](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/398) 萤叔真交付后指向营地东侧蘑宝；[#399](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/399) 厚吐司区分生命上限与即时回血，短轨跳过库存账时只报实际跳过条数。
+- **已保护与待办：** [#395](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/395) 只保严格可证的一类旧格式正包；不认本次元数据已写、也不恢复残包。正式跨区原席冻结／唯一写者、九区任务运行消费和真机未签收，[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 夜归仍不测试、不合并。 仅源码静审，未运行测试、开放 R2 或部署。
+
+### 前次核对｜14:24（UTC+8）
 
 - **普通运行修正：** [#388](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/388) 成年居民重载失效工票不白算完工；[#390](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/390) 真接触原社交对象后不把上一段堵路带到下一段；[#392](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/392) 云朵绵羊不再触发通用自动近战，仅此物种。 仅静态核对，未测试、真机验收或部署。
 - **执行卡：** [#389](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/389) 明确保住原旧包不等于本次差事已存，也不把现脚当首入回执；[#391](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/391) 区分溪湾西口、北口及河原 G 的同人原门。设计未接运行。
