@@ -477,6 +477,12 @@ interface Target {
 
 type NightWatch = Readonly<{ npcId: string; x: number; y: number; isNight: () => boolean | null }>;
 
+/** 原生适配器只为这一次原恐惧查询核被玩家挡下的实物；不选猎物或推进退避。 */
+export type NpcGuardedThreatRead = (
+  query: Readonly<{ npcId: string; x: number; y: number; maxDist: number; npcLevel: number; levelGap: number }>,
+  readOriginal: () => boolean,
+) => boolean;
+
 type ArrivalEntry = boolean | 'CRAFT_HOME' | 'SOCIAL_CONTACT';
 
 interface AvoidEntry {
@@ -574,6 +580,7 @@ export function createNpcSim(
   opts: {
     leashAll?: boolean;
     ordinaryCraftHomeRoom?: string;
+    ordinaryGuardedThreat?: NpcGuardedThreatRead;
     nightWatch?: NightWatch;
     ordinaryBirthStage?: {
       roomId: string;
@@ -582,6 +589,7 @@ export function createNpcSim(
   } = {},
 ): NpcSim {
   const ordinaryCraftHomeRoom = opts.ordinaryCraftHomeRoom;
+  const ordinaryGuardedThreat = opts.ordinaryGuardedThreat;
   const nightWatch = opts.nightWatch;
   const ordinaryBirthStage = opts.leashAll === true ? opts.ordinaryBirthStage : undefined;
   let roomId = '';
@@ -1149,8 +1157,16 @@ export function createNpcSim(
       if (continuingRetreat) {
         threatened = true;
       } else {
-        const m = findMob(a, NPC_THREAT_RANGE, undefined, nowMs);
-        threatened = m !== null && m.level - a.level >= NPC_FLEE_LEVEL_GAP;
+        const readOriginal = (): boolean => {
+          const m = findMob(a, NPC_THREAT_RANGE, undefined, nowMs);
+          return m !== null && m.level - a.level >= NPC_FLEE_LEVEL_GAP;
+        };
+        threatened = ordinaryGuardedThreat !== undefined && ordinaryCraftHomeRoom === roomId && a.mode === 'NEAR' &&
+          a.stage === 'ADULT' && !a.gone && !leashed && a.hp > 0
+          ? ordinaryGuardedThreat({
+            npcId: a.npcId, x: a.x, y: a.y, maxDist: NPC_THREAT_RANGE, npcLevel: a.level, levelGap: NPC_FLEE_LEVEL_GAP,
+          }, readOriginal)
+          : readOriginal();
       }
     }
 
