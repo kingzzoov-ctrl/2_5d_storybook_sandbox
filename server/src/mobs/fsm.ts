@@ -108,6 +108,8 @@ export interface FsmConfig {
   aggroRadius: number;
   /** 攻击触发距离(格)。 */
   attackRadius: number;
+  /** 是否允许 FSM 贴近目标时自动起手；缺省保留原行为。 */
+  autoMelee?: boolean;
   /** 预警几何生成器。 */
   makeTelegraph: (self: MobFsm, target: Vec2) => WarnGeom;
   /**
@@ -168,6 +170,7 @@ export class MobFsm {
    *   不伤人;玩家走远它就被离场清掉。再加一套计时只会多一份状态。
    */
   homing = false;
+  private readonly autoMelee: boolean;
   private readonly makeTelegraph: (self: MobFsm, target: Vec2) => WarnGeom;
   private readonly rng: () => number;
 
@@ -180,6 +183,7 @@ export class MobFsm {
     this.speed = cfg.speed;
     this.aggroRadius = cfg.aggroRadius;
     this.attackRadius = cfg.attackRadius;
+    this.autoMelee = cfg.autoMelee !== false;
     /* 拴绳垫底 `GRAZE_RADIUS + 1`:再短,怪一出门就算「离家太远」、一进门又算「到家」,会在门口来回抖。
        缺省 / NaN / 负数 / Infinity ⇒ 不拴。 */
     this.leash = cfg.leash !== undefined && Number.isFinite(cfg.leash) && cfg.leash > 0
@@ -332,7 +336,7 @@ export class MobFsm {
       return null;
     }
     /* 攻击后摇未结束时不起手,保证「预警 - 结算」严格 1:1。 */
-    if (dist <= this.attackRadius && this.attackCd <= 0) {
+    if (this.autoMelee && dist <= this.attackRadius && this.attackCd <= 0) {
       this.beginTelegraph(target);
       return null;
     }
