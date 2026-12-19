@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-19 12:10（UTC+8）**　功能主干核至 [#325](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/325)。三项普通 V1 指引/提示与普通成年居民采集脚位修正已合；正式跨区、首存同交、冷启动和真机验收仍待办。
+> **流转快照 · 2026-12-19 12:18（UTC+8）**　功能主干核至 [#327](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/327)。普通固定交差卡已修拒发与领奖提示冲突；正式跨区、首存同交、冷启动和真机验收仍待办。
 
 
 本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，[美术资产制作](R2-STEPS-ART.md)与体验测试暂缓，先做世界、玩法和任务，未部署。源码复审不是实机验收。
