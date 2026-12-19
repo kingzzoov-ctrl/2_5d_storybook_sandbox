@@ -1911,6 +1911,8 @@ function main(): void {
     }
     const spec = ACTION_KEYS[ev.key.toLowerCase()];
     if (spec === undefined) return;
+    // Ctrl+F/Cmd+F 留给浏览器查找；触屏拾取发的是无修饰 F。
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === GROUND_PICKUP_KEY) return;
     if (session === null) { lastAction = `${spec.label} ✗ 未联机`; return; }
     const me = handle.store.state.players.find((p) => p.id === handle.store.localPlayerId);
     if (me === undefined) { lastAction = `${spec.label} ✗ 快照里还没有自己`; return; }
