@@ -1,6 +1,8 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-19 14:40（UTC+8）**　核至 [#399](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/399)。[#394](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/394) 手机接更夫口信后保留原收话指引；[#396](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/396) 出示差事不再误称交出材料；[#397](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/397) 不把浏览器查找键当拾取；[#398](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/398) 萤叔真交付后指向营地东侧蘑宝；[#399](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/399) 厚吐司区分生命上限与即时回血，短轨跳过库存账时只报实际跳过条数。[#395](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/395) 只保严格可证的一类旧格式正包；不认本次元数据已写、也不恢复残包。正式跨区原席冻结／唯一写者、九区任务运行消费和真机未签收，[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 夜归仍不测试、不合并。
+> **流转快照 · 2026-12-19 14:54（UTC+8）**　核至 [#404](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/404)。[#401](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/401) 发条考古营指玩家从营火西侧找灰；[#402](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/402) 绯樱送信后仍找阿绯聊铃，樱子是可选去处；[#403](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/403) 糖霜说明蛋糕食用者本人获得增益；[#404](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/404) 已知合成拒绝说明需大师锻造房，材料未扣。 冷读失败后采集／拾取仍有旧背包覆盖风险，只静审；原席正式过门、真机和 R2 入口未验收，[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 留待审、不测试、不合并。
+
+> **上次功能快照 · 2026-12-19 14:40（UTC+8）**　核至 [#399](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/399)。[#394](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/394) 手机接更夫口信后保留原收话指引；[#396](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/396) 出示差事不再误称交出材料；[#397](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/397) 不把浏览器查找键当拾取；[#398](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/398) 萤叔真交付后指向营地东侧蘑宝；[#399](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/399) 厚吐司区分生命上限与即时回血，短轨跳过库存账时只报实际跳过条数。[#395](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/395) 只保严格可证的一类旧格式正包；不认本次元数据已写、也不恢复残包。正式跨区原席冻结／唯一写者、九区任务运行消费和真机未签收，[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 夜归仍不测试、不合并。
 
 > **上次功能快照 · 2026-12-19 14:24（UTC+8）**　核至 [#392](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/392)。[#388](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/388) 成年居民重载失效工票不白算完工；[#390](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/390) 真接触原社交对象后不把上一段堵路带到下一段；[#392](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/392) 云朵绵羊不再触发通用自动近战，仅此物种。 [#386](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/386) 先挡已确认冷读失败的差事领奖；现有旧档保护不会修复合法旧格式覆盖和残包风险。正式 R2 北返与西返需要原具体门对、源与目标访次及唯一写者。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。 六路工作继续；未验收项不勾。
 
@@ -59,12 +61,12 @@
 
 | 角色 | 首要任务 | 状态与交接点 |
 | --- | --- | --- |
-| 总装 `sol_integration_dec19` | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 进行中：冷入房本人背包、差事读证须同一原档；优先避免未知背景下发奖/封章，旧等级首帧候选暂缓。 |
-| 世界 `sol_world_dec19` | [R2-WLD-06](R2-STEPS-WORLD.md#r2-wld-06) | 进行中：最早跨区原门回程与原回执；#380 只记录刚体前置，未改生产或开放。 |
-| 故事 `sol_story_dec19` | [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) | 进行中：#381 九章个人动作与完成证据已拆；溪湾本人双见证首片，晨曦新邮路页面不得借原过门许可。 |
-| 经济 `sol_economy_dec19` | [R2-ECO-05](R2-STEPS-ECONOMY.md#r2-eco-05) | 进行中：核现有潮盐参照的真实库存、工位和制作，#382 已纠正退款失败回执；金穗水车未新增现场入口。 |
-| 战斗 `sol_combat_dec19` | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 进行中：核实普通玩家野战、退场及自己击败的固定进度；野猪扫墙与果冻怪精确扣堆尚未接。 |
-| 居民 `sol_lineage_dec19` | [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04) | 进行中：查九区既有公开职责组件，不拿它当实际在岗；#378 修普通成年采集预约，#340 留待审。 |
+| 总装 `sol_integration_dec19` | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 进行中：核旧包绑定原席、真空／未知与场景同次提交；采集和拾取风险已静证，保护尚未合入。 |
+| 世界 `sol_world_dec19` | [R2-WLD-06](R2-STEPS-WORLD.md#r2-wld-06) | 进行中：普通翠竹林真实采集/接续；发条、绯樱指路已合；跨区原门回程未开放。 |
+| 故事 `sol_story_dec19` | [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) | 进行中：终章与已接旧差事的真实对话次序；旧 AI 闲聊盖新任务回执的方案待审，未发布。 |
+| 经济 `sol_economy_dec19` | [R2-ECO-05](R2-STEPS-ECONOMY.md#r2-eco-05) | 进行中：离线手机合成材料提示；#404 已知锻造拒绝文案已合，金穗水车未新增现场入口。 |
+| 战斗 `sol_combat_dec19` | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 进行中：普通泡泡既有困住时长；键盘连击与重复跳草案待审，高地起跳未改。 |
+| 居民 `sol_lineage_dec19` | [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04) | 进行中：普通成年工坊的真实玩家交互；糖霜现有用法文案已合，#340 留待审。 |
 
 **主框架优先顺序：** 先落实[跨房原席与写者](R2-STEPS-HOST.md#r2-int-04)和[固定任务的本人恢复](R2-STEPS-STORY.md#r2-que-06)，分开并行[首场战斗](R2-STEPS-COMBAT.md#r2-cmb-04)、[自建锻造房](R2-STEPS-ECONOMY.md#r2-eco-05)和[成年居民本人工作](R2-STEPS-LIFE.md#r2-npc-02)。[首 Boss 蜂蜜路](R2-FIRST-BOSS-BOBO.md)只核 V1 地理，不能作正式九区通行或实收证据。以上卡片不代替审批、实装或验收。
 
