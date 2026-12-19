@@ -260,8 +260,9 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   function atSource(p:Passage) {
     const {region,actor,visit}=p, live=bodies.get(actor), w=sim(region);
     const pad=region===dawn?pads.town:pads.creek, pos=w.playerPosition(actor);
+    const v=w.vitalsOf(actor);
     return live?.region===region&&live.visit===visit&&live.body===p.sourceBody&&
-      w.physics.bodies.get(actor)===p.sourceBody&&!!w.vitalsOf(actor)&&
+      w.physics.bodies.get(actor)===p.sourceBody&&!!v&&!v.downed&&Number.isFinite(v.hp)&&v.hp>0&&
       runtime(region).members.get(actor)?.connected===true&&!!pos&&pos.z===0&&
       Math.floor(pos.x)===pad.crossing[0]&&Math.floor(pos.y)===pad.crossing[1]&&
       stand(region,pad.version,pad.crossing,actor);
@@ -329,9 +330,16 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
         // The readback proved both the source visit and absence of the next
         // crossing. Only now may we discard the private target and restore the
         // old write guard. Never call the ordinary save-on-leave path here.
-        if(p.restore&&!p.restore())return false;
+        // Resume after completed one-shot cleanup on a subsequent read failure.
+        if(p.restore){
+          if(!p.restore())return false;
+          delete p.restore;
+        }
         if(!writers.current(actor,region,visit))return false;
-        if(p.discard&&!p.discard())return false;
+        if(p.discard){
+          if(!p.discard())return false;
+          delete p.discard;
+        }
         if(!absent(to,actor))return false;
       }
       return true;
