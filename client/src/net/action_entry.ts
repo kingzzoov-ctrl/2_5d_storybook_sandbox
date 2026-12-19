@@ -83,6 +83,7 @@ export interface ActionRequest {
 }
 
 export type GatherViewBlock = 'connection' | 'position' | 'terrain';
+export type AlchemySendGate = { readonly wait: string } | { readonly onSent: () => void };
 
 /**
  * 发送端口 —— 由**薄绑定**注入(`net/action_binding.ts` / `main.ts`)。
@@ -97,6 +98,8 @@ export interface ActionPorts {
   canSend(): boolean;
   /** 仅采集在造包前读这一拍，不保存玩家输入。缺省保持普通动作入口。 */
   gatherViewBlock?(input: GatherInput): GatherViewBlock | null;
+  /** Optional local alchemy gate. Only a real send calls the approval's onSent. */
+  alchemySendGate?(request: Readonly<ActionRequest>): AlchemySendGate | null;
 }
 
 /** 构建结果:要么给出可发的请求,要么给出**可读**的拒绝原因(不猜默认值)。 */
@@ -1047,7 +1050,16 @@ export class ActionEntry {
 
   /** 炼金台:投一份材料进炉。 */
   useAlchemyFurnace(input: AlchemyFurnaceInput = {}): EntryOutcome {
-    return this.submit(useAlchemyFurnaceRequest(input));
+    const built = useAlchemyFurnaceRequest(input);
+    if (!built.ok) return this.submit(built);
+    const gate = this.ports.alchemySendGate?.(built.request) ?? null;
+    if (gate !== null && 'wait' in gate) {
+      this.statusText = gate.wait;
+      return { sent: false, code: 'WAITING_FOR_VIEW', status: gate.wait, request: null };
+    }
+    const out = this.submit(built);
+    if (out.sent) gate?.onSent();
+    return out;
   }
 
   /** 落一件自动化件(`kind`)/ 播一颗种子(`itemId`)到某一格。 */

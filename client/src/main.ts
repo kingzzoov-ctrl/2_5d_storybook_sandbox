@@ -59,7 +59,7 @@ import {
    纯逻辑在 `net/action_entry.ts`(0 import、可单测),键位薄绑定在 `net/action_binding.ts`;
    本文件只做**装配根**:把真 `SessionHandle` 注进端口,再挂到 `window`。 */
 import { ActionEntry, toastActionOf } from './net/action_entry.ts';
-import type { GatherViewBlock } from './net/action_entry.ts';
+import type { ActionRequest, AlchemySendGate, EntryReceipt, GatherViewBlock } from './net/action_entry.ts';
 import { createActionBinding, entryKeyHints, hotbarKeyHints, sessionPorts } from './net/action_binding.ts';
 import { toolFlagOf } from './net/item_tool_flag.ts';
 /* ★ 第七轮审计 P2:输入避让 —— 搜索框里打字时动作键必须让路。
@@ -99,6 +99,7 @@ import { TAP_MAX_MS, TAP_MAX_TRAVEL_PX, tapAttackVerdict } from './net/touch_int
 import { createTouchBar, panelOfButtonId, touchButtons, type TouchButtonId } from './ui/touch_bar.ts';
 import { createTouchActions } from './ui/touch_actions.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
+import { isOwnAlchemySuccess, type AlchemySentAction } from './ui/alchemy_panel.ts';
 import { createBountyPanel } from './ui/bounty_panel.ts';
 import { createMerchantShelf, type MerchantShelfOwner, type MerchantShelfPanel, type MerchantShelfView } from './ui/merchant_shelf.ts';
 /* ★ WS-FND-311(G27):主线指引那一行 —— 文案纯函数在 `ui/mainline_hud.ts`,DOM 在 `ui/mainline_line.ts`,数据来自服务端 `{t:'mainline'}` 帧。 */
@@ -215,6 +216,9 @@ function main(): void {
      不给就完全是单机模式,与接线前行为一致(截图自检依赖这一点)。 */
   let session: SessionHandle | null = null;
   let onAlchemyLinkLost: (() => void) | undefined;
+  let onAlchemyWelcomed: (() => void) | undefined;
+  let phoneAlchemySendGate: ((request: Readonly<ActionRequest>) => AlchemySendGate | null) | undefined;
+  let phoneAlchemyReceipt: ((receipt: EntryReceipt) => boolean) | undefined;
   let onNpcDialogueLinkLost: (() => void) | undefined;
   let retireDesktopCraft: ((welcomed: boolean) => void) | undefined;
   let desktopCraftWelcome: Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }> | null = null;
@@ -350,6 +354,7 @@ function main(): void {
   const actionEntry = new ActionEntry({
     ...sessionPorts(() => session),
     gatherViewBlock: ({ x, y }) => gatherViewBlockAt(x, y),
+    alchemySendGate: (request) => phoneAlchemySendGate?.(request) ?? null,
   }, () => ({ mainlineStep: mainlineView?.step, isTool: toolFlagOf }));
   const actionBinding = createActionBinding({
     entry: actionEntry,
@@ -580,6 +585,7 @@ function main(): void {
         onState: (s, detail) => {
           // Every accepted welcome, even another on the same socket, retires its painted recipe choices.
           retireDesktopCraft?.(s === 'live');
+          if (s === 'live') onAlchemyWelcomed?.();
           if (s === 'closed' || s === 'connecting' || s === 'failed') onAlchemyLinkLost?.();
           // The accepted welcome and every departure from live retire previous ownership.
           merchantOwner = null;
@@ -668,6 +674,8 @@ function main(): void {
           if (inv.names !== undefined) alchemyPanel.learnNames(inv.names);
         },
         onActionResult: (r) => {
+          // An untagged alchemy reply needs the one actual send on this admitted phone link.
+          if (r.action === 'USE_ALCHEMY_FURNACE' && phoneAlchemyReceipt?.(r) === false) return;
           // A correlated shelf reply is never an old hotkey buy, a local grant or quest progress.
           if (merchantShelf?.onActionResult(r) === true ||
               (r.action === 'BUY_ITEM' && (r.effect?.kind === 'merchant-catalog' || r.effect?.kind === 'merchant-purchase'))) return;
@@ -1085,8 +1093,87 @@ function main(): void {
     ev.stopImmediatePropagation();
   };
   if (coarsePointer && session !== null) {
-    alchemyPanel.bindConnection(offerPromptOwner);
-    onAlchemyLinkLost = () => alchemyPanel.connectionLost();
+    type Welcome = Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }>;
+    type Flight = AlchemySentAction & { owner: Welcome; unconfirmed: boolean };
+    let welcomedEpoch: number | null = null;
+    let alchemyWelcome: Welcome | null = null;
+    let repeated = false;
+    let flight: Flight | null = null;
+
+    const acceptedWelcome = (): Welcome | null => {
+      const current = session, owner = alchemyWelcome;
+      return owner !== null && owner === desktopCraftWelcome && current?.state === 'live' &&
+        owner.session === current && owner.epoch === current.epoch &&
+        owner.actorId === handle.store.localPlayerId ? owner : null;
+    };
+    const readyWelcome = (): Welcome | null => {
+      const owner = acceptedWelcome();
+      return owner?.session.ordinaryActionViewReady === true ? owner : null;
+    };
+    const alchemyWait = (): string | null => {
+      if (session?.connectionTerrain.ready !== true) return null; // Let the ordinary entry report a real disconnect.
+      if (repeated) return '炼金已暂停，请刷新重新连接。';
+      if (flight !== null) return flight.unconfirmed
+        ? '上一笔炼金结果未确认，请核对背包，重连后手动取回。'
+        : '上一笔炼金待确认，这次没有发送。';
+      return readyWelcome() === null ? '炼金：等本次人物和背包同步后再按。' : null;
+    };
+    const retireFlight = (): Flight | undefined => {
+      const old = flight ?? undefined;
+      flight = null;
+      return old;
+    };
+
+    phoneAlchemySendGate = (request) => {
+      const wait = alchemyWait();
+      if (wait !== null) return { wait };
+      const owner = readyWelcome();
+      if (owner === null) return null;
+      const { collect, itemIds, itemId } = request.payload;
+      const verb: AlchemySentAction | null = collect === true ? { kind: 'collect' }
+        : Array.isArray(itemIds) ? { kind: 'material' }
+          : typeof itemId === 'number' ? { kind: 'legacy', itemId } : null;
+      if (verb === null) return { wait: '炼金无法确认本次操作，这次没有发送。' };
+      // ActionEntry approves the locally built request and reports the real write synchronously.
+      return { onSent: () => { flight = { ...verb, owner, unconfirmed: false }; } };
+    };
+    phoneAlchemyReceipt = (receipt) => {
+      const pending = flight;
+      if (pending === null || pending.unconfirmed || repeated || acceptedWelcome() !== pending.owner) return false;
+      // The current welcome and single real send own the reply. Fields check its shape, not a request ID.
+      if (receipt.ok === true && receipt.kind === 'OK' && receipt.reason === undefined &&
+          isOwnAlchemySuccess(pending, receipt.effect, (id) => ITEM_BY_ID.get(id)?.name)) {
+        flight = null;
+        return true;
+      }
+      const rejection = receipt.ok === false && receipt.effect === undefined &&
+        typeof receipt.reason === 'string' && receipt.reason.trim() !== '';
+      if (rejection && (receipt.kind === 'THROTTLED' || receipt.kind === 'PERMISSION' ||
+          receipt.kind === 'NOT_IMPLEMENTED')) {
+        // The room budget, action permission and missing host/stock read reject before asset work.
+        flight = null;
+        return true;
+      }
+      // Some INVALID branches run rollback; INTERNAL can arrive after inventory or mailbox work.
+      // Show the actual rejection once, but do not interpret it as a refund or free this socket's slot.
+      pending.unconfirmed = true;
+      alchemyPanel.markResultUnconfirmed();
+      return rejection && (receipt.kind === 'INVALID' || receipt.kind === 'INTERNAL');
+    };
+
+    onAlchemyWelcomed = () => {
+      const current = session;
+      if (current === null) return;
+      repeated = current.epoch === welcomedEpoch;
+      welcomedEpoch = current.epoch;
+      alchemyWelcome = repeated ? null : desktopCraftWelcome;
+      alchemyPanel.welcomeChanged(repeated, retireFlight());
+    };
+    alchemyPanel.bindConnection(readyWelcome, alchemyWait);
+    onAlchemyLinkLost = () => {
+      alchemyWelcome = null;
+      alchemyPanel.connectionLost(retireFlight());
+    };
     window.addEventListener('keydown', onAlchemyRecoveryKey, true);
   }
   /* ★ WS-FND-284(G19-⑨):固定差事的叹号 / 问号。进度帧没到(`npcQuestProgress === null`)⇒ 纯函数回落到「有差事就亮叹号」;
@@ -2196,6 +2283,9 @@ function main(): void {
     touchActions.dispose();
     window.removeEventListener('keydown', onAlchemyRecoveryKey, true);
     onAlchemyLinkLost = undefined;
+    onAlchemyWelcomed = undefined;
+    phoneAlchemySendGate = undefined;
+    phoneAlchemyReceipt = undefined;
     alchemyPanel.dispose();
     bountyPanel.dispose();
     mainlineLine.dispose();
