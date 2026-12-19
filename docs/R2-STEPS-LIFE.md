@@ -46,7 +46,7 @@
 
 ## R2-NPC-02
 
-> **执行中：`sol_lineage_dec19`**｜核普通成年居民威胁、归途或夜岗被打断后的实际可见行为，不改家户权限｜2026-12-19 10:29（UTC+8）｜认领时主干 `0d9ca874738496d10bccffe6109283d24c3b8d8a`。
+> **普通安全圈退避子项已合**｜[#299](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/299) 普通文件档低血成年居民真跑入安全圈后，不再主动追圈外玩家；圈内社交、手动搭话和夜岗不变，不设置移动禁区。
 
 > **普通夜岗子项已合**｜[#288](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/288) 普通文件房原成年守卫近景夜间回原岗；原对话续步、避险、吃饭和休养保留，不算河原任用。
 
