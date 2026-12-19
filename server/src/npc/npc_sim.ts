@@ -1760,8 +1760,19 @@ export function createNpcSim(
       a.talkSocialTarget = ordinaryCraftHomeRoom === roomId && a.stage === 'ADULT' && a.hp > 0 &&
         !tethered(a) && a.mode === 'NEAR' && a.behavior === 'SOCIAL' && !a.done &&
         socialTarget !== null && socialTarget.refId !== null ? socialTarget : null;
+      const holdUntilMs = nowMs + NPC_TALK_HOLD_MS;
+      const work = a.craftHomeWork;
+      const heldThroughMs = Math.max(nowMs, a.holdUntilMs);
+      if (work !== null && ordinaryBirthStage?.roomId === roomId && a.confirmedBirthNpcId === a.npcId &&
+          a.mode === 'NEAR' && a.hp > 0 && checksCraftHome(a) && a.behavior === 'CRAFT' && !a.done && a.target === null &&
+          work.untilMs === a.waitUntilMs && work.untilMs > heldThroughMs && holdUntilMs > heldThroughMs) {
+        /* 只顺延本次新增加的驻足区间，保留本人这轮已完成的时间。 */
+        const untilMs = holdUntilMs + (work.untilMs - heldThroughMs);
+        a.craftHomeWork = { ...work, untilMs };
+        a.waitUntilMs = untilMs;
+      }
       /* 赋值而不是取最大:再次搭话从**那一刻**重新计时,连点也只会多站 `NPC_TALK_HOLD_MS`。 */
-      a.holdUntilMs = nowMs + NPC_TALK_HOLD_MS;
+      a.holdUntilMs = holdUntilMs;
       return true;
     },
 
