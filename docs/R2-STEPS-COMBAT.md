@@ -8,6 +8,8 @@
 
 ## R2-CMB-01
 
+> **普通真零扣血提示已合**｜[#311](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/311) 普通本人的同一真实近战结算若确实零扣血，仅提示实际没扣血，不推断原因；明确拒绝、正伤害、技能、Boss 不变。
+
 > **普通断线掉落展示已清**｜[#305](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/305) 普通浏览器断线后只撤原连接发布的旧掉落展示，不误清新表或把本地清理记作空帧；原拾取及重拨排程不变。 真拾取仍由服务端按本人实际脚位核算，边缘提示精度另计。
 
 > **普通个人提示已合**｜[#287](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/287) 已使过期连接不能插入个人提示；当前欢迎后仍能及时接收，未修主动离场经验。
