@@ -127,10 +127,12 @@
   - [#298](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/298) 普通桌面键 3 只在产物真进本人背包时显示实际物名、件数；不替代投料、领取、持久或触屏修复。
   - [#308](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/308) 已合手机炼金原入口修复：只在真实本次入场、本人完整帧和本线背包就绪后允许旧操作。投炉、手取、自动取回与手机键 3 共用一次实发；真回执按已发动作认，未确认不重发或推断退款。真实重连后核本人背包再手动取回，普通桌面和其它入口不改，未做真机。
 - [ ] **R2-ECO-07｜P2｜后续｜经济：炼金和有界动态委托。** 原工位、真实扣发与掉落先接齐；AI 不直接定额度或改进度。工单基于实际库存、当班和真实履约，始终与固定任务分账。[#130](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/130) 只补原炼金室的双家具同房提示，正式制作与动态委托仍未完成。 <a name="r2-eco-07"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-07)
+  - [#310](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/310) 恢复普通手机本次真人背包的本地快捷选择和翻页；只有本人实包已到才显示，旧标准物理键不穿代。同物件再点不进入点放，不发命令，不改桌面、炼金或柜台。
 
 ## 5｜战斗、成长与操作
 
 - [ ] **R2-CMB-01｜P1｜待审｜战斗：溪湾野猪与河原河蟹。** 本人原生受伤、胜场/XP、实际地面拾取各一次；两条真实退路不等 DB、不必打赢。私院回执不算普通已入箱；须 INT-02。 <a name="r2-cmb-01"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-01)
+  - [#311](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/311) 普通本人的同一真实近战结算若确实零扣血，仅提示实际没扣血，不推断原因；明确拒绝、正伤害、技能、Boss 不变。
   - [#305](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/305) 普通浏览器断线后只撤原连接发布的旧掉落展示，不误清新表或把本地清理记作空帧；原拾取及重拨排程不变。
   - [#287](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/287) 已使过期连接不能插入个人提示；当前欢迎后仍能及时接收，未修主动离场经验。
   - [#282](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/282) 已合真实经验取整总上限，主动离场保存和普通怪经验提示另待。
