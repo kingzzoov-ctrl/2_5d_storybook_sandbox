@@ -1,5 +1,7 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+R2 的[溪湾水情读口](R2-CREEK-WATERWORKS.md)绑定受信宿主当前原生刚体对象与访次，逐次核同一存档。原生刚体被替换，即使标识和脚点未变也须撤下旧卡。只读操作不占用原联机协议，失效时由宿主立即关闭。
+
 > 对应设计手册 §7.1(存档与持久化)、§7.2(状态 Schema)、§2.1(20Hz 高频帧)。
 > 冻结层依赖:`shared/types/tile.ts`、`shared/types/physics.ts`、`shared/types/entities.ts`、`shared/constants/items.ts`。
 
@@ -8,6 +10,12 @@
 ## 1. 职责边界
 
 R2 专用存档的 [D2 签后原件补偿](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)由正式章节、邮站和水务在同一 SQLite 连接完成。新读口 `courierRecoveryStatus` 属受信宿主，`creek.post.reclaim` 只接受当前本人会话和原件序号。未映射为 v1 网络动作，不增加线协议字段。
+
+**低地旧访回房与新访到达**　[受信桥](../server/src/net/r2_dawn_creek_formal_host.ts)从当前存档读取已登记访次，`matchesArrival` 只校验身份、地区与访次，不建新行。[装配层](../server/src/net/r2_lowlands_runtime.ts)把当前访次的格心和校验函数作为独立的 `TrustedVisitLanding` 传给 [RoomRuntime.join](../server/src/net/room.ts)。只有显式装配的服务端新席可用。网络凭证加入、普通出生与同房原席续接不从请求读取此参数。旧快照可以提供等级、生命与武器，首次入场身体和快照的位置必须取本访真脚。对照[步骤与失败处理](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)。
+
+**双房交接接口**　显式低地装配为两房传入同连接的[专属写入适配器](../server/src/net/r2_lowlands_writer.ts)。服务端的 `characterWrites.begin / transfer / verify` 只能在访次事务内部调用，失败抛错回滚。`RoomRuntime.checkpointVisit` 返回绑定本席的摘席函数，只有外层提交已确认才可调用。`TrustedVisitLanding.profileRoom` 来自写者记录，未提供时保持旧路径。详见[事务顺序、拒绝与留证](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#双房角色交接)。未新增网络字段。
+
+**晨曦 #502**　受信宿主可分别授权木班和付料石斧。低地房的 `dawn.craft`、`craftAxe`、`readBench`、`reconcileBench` 只收本人会话和请求号。[制作事务](../server/src/net/r2_dawn_bench.ts)在写者核权后同交原生包、工单及适用的本人章页。结果未确认时暂停两房，访次桥保留原装配，按[原单核对规则](R2-DAWN-WORKSHOP-RECOVERY.md)办理。未新增客户端报文或默认帐号。
 
 **本子系统负责**
 

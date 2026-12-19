@@ -50,6 +50,15 @@ export interface FormalDawnWorkReceipt extends FormalDawnCreekDomain {
 type ActiveBody=Readonly<{region:Area;mapVersion:string;visit:number;position:Position}>;
 type ChapterUpstream<S> = Omit<FormalCreekHost<S>,'actorOf'|'bodyOf'|'ownDawnBookmark'|'ownCrossing'>;
 export interface TrustedDawnCreekRuntime<S,J> {
+  /** An outstanding action may pause both rooms without closing their content. */
+  readonly actionPaused?:()=>boolean;
+  /** The explicit two-room host adds its character writes to these existing
+   * transactions. Hooks must throw on any missing receipt to abort the visit. */
+  readonly characterWrites?: {
+    begin(actor:string):void;
+    transfer(actor:string,region:Area,visit:number,destination:Area):void;
+    verify(actor:string,region:Area,visit:number):void;
+  };
   /** Existing normal admission grants a character before an active visit lease.
    * This is separate from action sessions, which cannot reissue themselves. */
   admissionOf(join:J):Readonly<FormalDawnCreekDomain & {actorId:string}>|null;
@@ -107,7 +116,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
   }
   function joint() {
     // An unresolved commit blocks this installation, without retiring its content.
-    if(pendingCrossing!==null)return false;
+    if(pendingCrossing!==null||host.actionPaused?.()===true)return false;
     try {
       if(connectedSave()&&left.current().status==='current-content'&&right.current().status==='current-content')return true;
     } catch { /* Losing the opened store revokes this adapter, not just this request. */ }
@@ -185,12 +194,13 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     normalEntry:false as const,
     // Server-only: the prior trusted admission owns this new character. Existing
     // compatible returns are read; corruption or a different realm never respawns.
-    provisionOrRestoreOwn(join:J) {
+    provisionOrRestoreOwn(join:J,expectedActor?:string) {
       if(pendingCrossing!==null)return reason('crossing-commit-unconfirmed');
       try { return db.transaction(()=>{
         if(!joint())return reason('closed-world');
         const s=host.admissionOf(join);
-        if(!s||!sameSave(s,domain)||!id(s.actorId)||!host.hasOwnCharacter(s.actorId))return reason('no-trusted-character');
+        if(!s||!sameSave(s,domain)||!id(s.actorId)||(expectedActor!==undefined&&expectedActor!==s.actorId)||
+            !host.hasOwnCharacter(s.actorId))return reason('no-trusted-character');
         const v=readVisit(s.actorId);
         if(v) {
           const p=v.returnPosition;
@@ -202,8 +212,20 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
         db.run('INSERT INTO r2_dawn_creek_active_visit VALUES(?,?,?,?,?,?,?,?,?)',
           [...self(s.actorId),0,town,pads.town.version,...DAWN_TOWN_NODES.gate]);
         const first=readVisit(s.actorId);if(!first)throw Error('Visit not persisted');
+        host.characterWrites?.begin(s.actorId);
         return Object.freeze({status:'created' as const,active:first});
       }); } catch {return reason('store-unavailable');}
+    },
+    /** Read-only recheck. A missing visit during placement must never be recreated.
+     * readVisit validates the map and derives the exact foot from the persisted visit. */
+    matchesArrival(join:J,actor:string,region:Area,visit:number) {
+      try {
+        if(!joint())return false;
+        const a=host.admissionOf(join);
+        if(!a||a.actorId!==actor||!sameSave(a,domain)||!host.hasOwnCharacter(actor))return false;
+        const current=readVisit(actor);
+        return current?.region===region&&current.visit===visit;
+      } catch {return false;}
     },
     /** Gate live room inputs with this before dispatch. Restoring a durable visit
      * is separate from actually materializing its currently authorized body. */
@@ -244,6 +266,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
         if(a.region===creek&&!incoming(a.actor))return reason('own-original-crossing-required');
         if(dawnCreekTransactionState(db)!=='active')return reason('crossing-needs-own-transaction');
         writeStarted=true;
+        host.characterWrites?.transfer(a.actor,a.region,a.visit,dest);
         // Region/visit and the request record commit together; this does not move a body.
         const changed=db.run('UPDATE r2_dawn_creek_active_visit SET visit=?,region=?,map=?,foot_x=?,foot_y=? WHERE '+where+
           ' AND visit=? AND region=?',[a.visit+1,dest,to.version,...to.crossing,...self(a.actor),a.visit,a.region]);
@@ -251,6 +274,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
         const recorded=db.run('INSERT INTO r2_dawn_creek_physical_crossing(world_save,save_epoch,content_rev,actor,visit,source,destination,old_map,new_map,request_id) VALUES(?,?,?,?,?,?,?,?,?,?)',
           [...self(a.actor),a.visit+1,a.region,dest,from.version,to.version,requestId]);
         if(recorded.changes!==1)throw Error('Crossing not recorded');
+        host.characterWrites?.verify(a.actor,dest,a.visit+1);
         const result=Object.freeze({status:'crossed' as const,region:dest,mapVersion:to.version,
           visit:a.visit+1,returnPosition:center(to.crossing)});
         readyToCommit=true;

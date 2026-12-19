@@ -1527,7 +1527,7 @@ export function boot(container: HTMLElement): BootHandle {
            与玩家/实体立牌同源)⇒ 脚踩在地上,不悬空。新建时直接站在下行给的位置(不从 (0,0) 滑过来);
            此后的位置由 `endSpriteFx` 每帧滑,更新帧到达时**不再**重摆(重摆 = 每 200ms 瞬移一次)。 */
         npcShown.set(p.id, { x: p.x, y: p.y });
-        const z = zAt.get(`${Math.floor(p.x)},${Math.floor(p.y)}`) ?? 0;
+        const z = zAt.get(`${Math.floor(p.x + 0.5)},${Math.floor(p.y + 0.5)}`) ?? 0;
         sp.position.set(p.x + 0.5, p.y + 0.5, z);
       }
       sp.scale.set(CHARACTER_SIZE_WORLD, CHARACTER_SIZE_WORLD, 1);
@@ -2722,6 +2722,10 @@ export function boot(container: HTMLElement): BootHandle {
     if (q.get('recipe') === '1') refreshRecipe();
   }
 
+  // 换线前的画面可能被保留；本人 FULL 未确认时只撤原生预警，不清血条，也不改显式 demo。
+  const nativeBossWarningUnconfirmed = (): boolean =>
+    authority.authorityStale === true && authority.state.bosses.length !== 0;
+
   /* ── 组装一帧的 UI 绘制状态 ──
    *
    * ★ 第六轮审计 P1/P2:这里的每个字段都必须是**某个真实读者**要用的量,
@@ -2759,9 +2763,9 @@ export function boot(container: HTMLElement): BootHandle {
       bossGhost,
       /* 提示行:**权威** boss 的预警文案(没有 boss 时说空);不再拿内容层第一条
          阶段的文案冒充"当前预警" —— 那是接线前的假值,和血条一样对不上服务端。 */
-      telegraphNote: bv !== null && bv.telegraph !== null
+      telegraphNote: nativeBossWarningUnconfirmed() ? '' : (bv !== null && bv.telegraph !== null
         ? `预警 ${bv.telegraph.shape} r=${bv.telegraph.radius.toFixed(1)} 格`
-        : (bv !== null && bv.phases.length > 0 ? String(bv.phases[bv.phaseIndex]?.telegraph ?? '') : ''),
+        : (bv !== null && bv.phases.length > 0 ? String(bv.phases[bv.phaseIndex]?.telegraph ?? '') : '')),
       party: partyHudOf(authority.state.meta),
       /* ★ WS-FND-151:模式面板的内容(纯逻辑现算)+ 急行条件清单 */
       partyPanel: partyPanelOf(authority.state.meta, partyCursor),
@@ -2793,11 +2797,14 @@ export function boot(container: HTMLElement): BootHandle {
    *   (线上数字经 `clientTelegraphShapeOf` 映射成渲染几何)。接线前这里是
    *   硬编码的 `shape:'ANNULUS'` + 圆心钉在**本地玩家**身上 ⇒ 服务端换了几何/位置,
    *   玩家看到的还是同一个环,而且不报错。
-   *   没有权威预警时退到旧的 demo 环(仅 `bossActive` 演示路径)。
+   *   权威快照明确没有预警时不画；只有显式 demo 仍使用原来的示意环。
    */
   const telegraphGeometry = (): { outer: { x: number; y: number }[]; inner: { x: number; y: number }[]; vertices: number } => {
+    if (nativeBossWarningUnconfirmed()) return { outer: [], inner: [], vertices: 0 };
     const bv = bossView();
-    if (bv === null) return { outer: [], inner: [], vertices: 0 };
+    if (bv === null || (bv.telegraph === null && authority.state.bosses.length !== 0)) {
+      return { outer: [], inner: [], vertices: 0 };
+    }
     const spec: TelegraphSpec = bv.telegraph !== null
       ? {
         shape: bv.telegraph.shape,
@@ -3319,7 +3326,7 @@ export function boot(container: HTMLElement): BootHandle {
         npcShown.set(n.id, shown);
       }
       glideNpcInto(shown, n.x, n.y, frameDtSec);
-      const gz = zAt.get(`${Math.floor(shown.x)},${Math.floor(shown.y)}`) ?? 0;
+      const gz = zAt.get(`${Math.floor(shown.x + 0.5)},${Math.floor(shown.y + 0.5)}`) ?? 0;
       sp.position.set(shown.x + 0.5, shown.y + 0.5, gz);
       const baseW = spriteFx.step(`npc:${n.id}`, sp, shown.x, shown.y, Number.NaN, frameNowMs, frameDtSec);
       contactShadows?.add(sp.position.x, sp.position.y, gz, contactShadowRadius(baseW));

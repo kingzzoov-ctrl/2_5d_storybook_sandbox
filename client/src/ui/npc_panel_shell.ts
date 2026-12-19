@@ -84,6 +84,7 @@ export interface ReceiptFacts {
     readonly status: QuestStatusWord | 'unknown';
     readonly reward: NpcPanelReward | null;
     readonly turnInNote?: string;
+    readonly showOnly?: true;
   };
 }
 
@@ -122,6 +123,13 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
     && (current === 'accepted' || (current === 'available' && e.questKind === 'report'))
     && e.accepted === undefined && e.turnedIn === undefined
     && e.rewardItemId === undefined && e.rewardCount === undefined;
+  // 只认原出示差事的有效已接回执；不从类型猜交差或发奖。
+  const showOnly = e.questKind === 'show' && current === 'accepted'
+    && (previous === 'available' ? e.accepted === true : previous === 'accepted' && e.accepted === undefined)
+    && needItem !== null && Number.isSafeInteger(needItem) && needItem > 0
+    && needCount !== null && Number.isSafeInteger(needCount) && needCount > 0
+    && e.note === undefined && e.turnedIn === undefined
+    && e.rewardItemId === undefined && e.rewardCount === undefined;
   return {
     npcId,
     npcName,
@@ -135,6 +143,7 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
         ? { itemId: rewardItem, count: rewardCount }
         : null,
       ...(showTurnInNote ? { turnInNote: note } : {}),
+      ...(showOnly ? { showOnly: true as const } : {}),
     },
   };
 }
@@ -196,13 +205,15 @@ export function panelViewOf(facts: ReceiptFacts, ctx: PanelViewContext): NpcPane
       have: ctx.have(q.needItemId),
       itemName,
       rewardKnown: reward !== null,
+      ...(q.status === 'accepted' && q.turnInNote !== undefined ? { turnInRefused: true as const } : {}),
+      ...(q.showOnly === true ? { showOnly: true as const } : {}),
     };
     view = planNpcPanel(input);
     // This errand starts immediately on the first talk. Its panel covers the
     // route HUD on phones, so tell the player how to leave and what to do next.
     if (ctx.touch && facts.npcId === 'npc_carpenter' && q.id === 'quest_first_pick'
       && q.needItemId === 101 && q.needCount === 6) {
-      if (q.status === 'accepted' && input.have < q.needCount) {
+      if (q.status === 'accepted' && input.turnInRefused !== true && input.have < q.needCount) {
         return { ...view, hint: '点「关」去西北松林。靠近暖松点右侧「采集」，石斧会自动使用。' };
       }
       if (q.status === 'completed') {
@@ -339,7 +350,7 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
   interface Els { layer: HTMLElement; card: HTMLElement; title: HTMLElement; rows: HTMLElement; foot: HTMLElement; hint: HTMLElement }
   let els: Els | null = null;
   let open = false;
-  let last: ReceiptFacts | null = null;
+  let last: (ReceiptFacts & { readonly plainTalk?: string; readonly halfBeatOpeningLine?: string }) | null = null;
   let drawnSig = '';
   const rewards = new Map<string, NpcPanelReward>();
 
@@ -352,7 +363,9 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
     const view = panelViewOf(last, { rewards, itemName: ports.itemName, have: ports.have, touch: ports.touch });
     const foot = markerFootnote(ports.npcs(), ports.offerOf, last.npcId);
     const note = last.quest?.turnInNote;
-    const rows = note === undefined ? view.rows : [`上次交谈提示：${note}`, ...view.rows];
+    const statusRows = last.plainTalk !== undefined ? [last.plainTalk]
+      : note === undefined ? view.rows : [`上次交谈提示：${note}`, ...view.rows];
+    const rows = last.halfBeatOpeningLine === undefined ? statusRows : [...statusRows, last.halfBeatOpeningLine];
     const sig = [view.title, ...rows, view.hint, foot].join('\u0001');
     if (sig === drawnSig) return;
     drawnSig = sig;
@@ -410,7 +423,19 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
       const facts = receiptFactsOf(effect);
       if (facts === null) return false;
       if (facts.quest !== null && facts.quest.reward !== null) rewards.set(facts.quest.id, facts.quest.reward);
-      last = facts;
+      // 只用这张触屏闲聊卡本次成功回执的原文；下一张卡不继承上一句。
+      const said = effect as Record<string, unknown>;
+      last = ports.touch && facts.quest === null && said.questId === undefined
+        && typeof said.line === 'string' && said.line.trim() !== ''
+        ? { ...facts, plainTalk: said.line } : facts;
+      // 「差半个音」首次接下时，原话末尾有收话人；只留在这一次手机卡。
+      if (ports.touch && facts.npcId === 'npc_watchman' && facts.quest?.id === 'quest_town_main2' &&
+          said.questKind === 'relay' && said.questStatus === 'available' && said.questNow === 'accepted' &&
+          said.accepted === true && said.turnedIn === undefined && said.rewardItemId === undefined &&
+          said.rewardCount === undefined && said.note === undefined && said.needItemId === undefined &&
+          said.needCount === undefined && typeof said.line === 'string' && said.line.trim() !== '') {
+        last = { ...facts, halfBeatOpeningLine: said.line };
+      }
       drawnSig = '';
       /* 先摆内容再宣布展开:`onShow` 里装配根收起别的面板,不该看到一块半成品。 */
       render();
