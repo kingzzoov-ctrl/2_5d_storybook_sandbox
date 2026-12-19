@@ -951,7 +951,11 @@ export function createSession(opts: SessionOptions): SessionHandle {
   let groundFrames = 0;
   let lastGroundError: string | null = null;
   /** 只记曾交给画面和拾取提示、还未被真实空表或本地失效清掉的非空表归属。 */
-  let publishedGround: Pick<OrdinaryRoomView, 'epoch' | 'roomId' | 'playerId'> | null = null;
+  type PublishedGround = Pick<OrdinaryRoomView, 'socket' | 'epoch' | 'roomId' | 'playerId'>;
+  let publishedGround: PublishedGround | null = null;
+  // 只推迟本地摘影：真地面帧仍按原时序交给视图。
+  let groundPublishDepth = 0;
+  let pendingGroundRetirement: PublishedGround | null = null;
   /* ★ WS-FND-231:Boss 站位通道的两个读数(见 `SessionHandle.bossFrames` / `lastBossError`)。 */
   let bossFrames = 0;
   let lastBossError: string | null = null;
@@ -1042,14 +1046,31 @@ export function createSession(opts: SessionOptions): SessionHandle {
     opts.events.onNpcs?.(d.npcs);
   };
 
+  const groundPublishedBy = (source: WebSocketLike | null): PublishedGround | null =>
+    source !== null && publishedGround?.socket === source ? publishedGround : null;
+
+  const clearPublishedGround = (expected: PublishedGround | null): void => {
+    if (expected === null || publishedGround !== expected) return;
+    if (groundPublishDepth > 0) {
+      pendingGroundRetirement = expected;
+      return;
+    }
+    publishedGround = null;
+    opts.events.onGround?.([]);
+  };
+
+  const retireLostGround = (expected: PublishedGround | null): void => {
+    // 只撤本地旧画面，不把断线记成服务端发来的空帧。
+    try { clearPublishedGround(expected); } catch { /* 画面回调不能影响断线或重拨。 */ }
+  };
+
   const invalidateOldGround = (source: WebSocketLike): void => {
     const old = publishedGround;
     if (old === null || !isCurrentOpenSocket(source)) return;
     const room = ordinaryRoomOf(source);
     if (old.epoch === epoch && (room === null || (old.roomId === room.roomId && old.playerId === room.playerId))) return;
     // 新连接不一定收到首空包；只摘本地旧表，先清归属以容许回调切线。
-    publishedGround = null;
-    opts.events.onGround?.([]);
+    clearPublishedGround(old);
   };
 
   /**
@@ -1068,8 +1089,19 @@ export function createSession(opts: SessionOptions): SessionHandle {
     lastGroundError = null;
     groundFrames += 1;
     if (opts.events.onGround !== undefined) {
-      publishedGround = items.length === 0 ? null : { epoch: room.epoch, roomId: room.roomId, playerId: room.playerId };
-      opts.events.onGround(items);
+      publishedGround = items.length === 0 ? null : {
+        socket: source, epoch: room.epoch, roomId: room.roomId, playerId: room.playerId,
+      };
+      groundPublishDepth += 1;
+      try { opts.events.onGround(items); } finally {
+        groundPublishDepth -= 1;
+        if (groundPublishDepth === 0 && pendingGroundRetirement !== null) {
+          const pending = pendingGroundRetirement;
+          pendingGroundRetirement = null;
+          // 旧回调已完成绘制；若回调重入时已发布新表，引用不符就不能摘。
+          retireLostGround(pending);
+        }
+      }
     }
   };
 
@@ -1572,6 +1604,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
            不拦它,一次重连就会被记成"又断了一次"(状态改成 closed,
            还多排一个重连定时器,两条连接轮流顶掉对方)。 */
         if (socket !== sock) return;
+        const ground = groundPublishedBy(sock);
         /* ★ WS-FND-134(P1):被拒之后的那次 close **必须带上拒因** ——
            修前这里写死 `setState('closed')`,于是上一行的
            `setState('failed','服务端拒绝(...)')` 立刻被覆盖成一句 "closed"
@@ -1580,24 +1613,32 @@ export function createSession(opts: SessionOptions): SessionHandle {
            无关的拒因挂到这一次的断开上(那会指错对象)。 */
         /* ★ WS-FND-167:被**超时**判死的那次 close 也必须带上具名原因 ——
            否则"连接超时:…"立刻被覆盖成一句 "closed"(与上面拒因同一种病)。 */
-        if (timedOutSocket === sock && lastTimeout !== null) {
-          setState('closed', lastTimeout.text);
+        try {
+          if (timedOutSocket === sock && lastTimeout !== null) {
+            setState('closed', lastTimeout.text);
+            scheduleRetry();
+            return;
+          }
+          setState('closed', lastReject === null ? undefined : describeReject(lastReject));
           scheduleRetry();
-
-          return;
+        } finally {
+          retireLostGround(ground);
         }
-        setState('closed', lastReject === null ? undefined : describeReject(lastReject));
-        scheduleRetry();
       }) as never);
       sock.addEventListener('error', (() => {
         /* 连接层错误:不抛(未连接的会话是正常状态,不是异常)。
            与 close 同一道门:老 socket 的错误不再算本次会话的失败。 */
         if (socket !== sock) return;
-        clearTimeouts();
-        /* ★ WS-FND-167:超时已经判死 ⇒ 不许用一句 "socket error" 盖掉具名原因。 */
-        if (timedOutSocket === sock) { scheduleRetry(); return; }
-        setState('failed', 'socket error');
-        scheduleRetry();
+        const ground = groundPublishedBy(sock);
+        try {
+          clearTimeouts();
+          /* ★ WS-FND-167:超时已经判死 ⇒ 不许用一句 "socket error" 盖掉具名原因。 */
+          if (timedOutSocket === sock) { scheduleRetry(); return; }
+          setState('failed', 'socket error');
+          scheduleRetry();
+        } finally {
+          retireLostGround(ground);
+        }
       }) as never);
     } catch (e) {
       setState('failed', (e as Error).message);
@@ -1682,11 +1723,16 @@ export function createSession(opts: SessionOptions): SessionHandle {
       /* ★ WS-FND-167:主动换连接 ⇒ 老连接的超时定时器一并作废(否则它会在新连接上开火)。 */
       clearTimeouts();
       const old = socket;
+      const ground = groundPublishedBy(old);
       /* ⚠️ 先摘引用再关:老 socket 的 `close` 回调据此判"这不是掉线"
          (见 `dial` 里那道 `socket !== sock` 的门)。 */
-      socket = null;
-      if (old !== null) { try { old.close(); } catch { /* 已关:幂等 */ } }
-      dial();
+      try {
+        socket = null;
+        if (old !== null) { try { old.close(); } catch { /* 已关:幂等 */ } }
+        dial();
+      } finally {
+        retireLostGround(ground);
+      }
     },
     close(): void {
       /* 主动关闭 ⇒ 不再自动重连(见 `autoReconnectMs` 的说明)。 */
@@ -1694,9 +1740,14 @@ export function createSession(opts: SessionOptions): SessionHandle {
       clearRetry();
       clearTimeouts();
       const cur = socket;
-      socket = null;
-      if (cur !== null) { try { cur.close(); } catch { /* 已关:幂等 */ } }
-      setState('closed');
+      const ground = groundPublishedBy(cur);
+      try {
+        socket = null;
+        if (cur !== null) { try { cur.close(); } catch { /* 已关:幂等 */ } }
+        setState('closed');
+      } finally {
+        retireLostGround(ground);
+      }
     },
   };
 }
