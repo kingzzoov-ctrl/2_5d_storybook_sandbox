@@ -1,6 +1,6 @@
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { ARCHIVE_CONTENT, ARCHIVE_NODES, ARCHIVE_SITES, type ArchiveCell } from '../world/chapters/clockwork_archive_scene.ts';
-import { CASE_ORIGINALS, CASE_SITES, KILN_ARCHIVE_K9_MAP } from '../world/chapters/kiln_archive_case_scene.ts';
+import { CASE_ORIGINALS, KILN_ARCHIVE_K9_MAP } from '../world/chapters/kiln_archive_case_scene.ts';
 import { SALT_ARCHIVE_LANDING_MAP } from '../world/chapters/salt_archive_landing_scene.ts';
 import { SALT_BEACON_STORY_EVIDENCE, SALT_BEACON_STORY_ORIGINALS } from '../world/chapters/salt_tide_beacon_story_scene.ts';
 import { buildClockworkCaseRelayScene, CLOCKWORK_CASE_RELAY_MAP, RELAY_REHEARSAL } from './r2_clockwork_archive_relay_gallery.ts';
@@ -203,10 +203,11 @@ function assembleCase<Hearing extends boolean>(o:SaltArchiveCasePassageOptions|A
           readOwnStory:act(v.readOwnStory),prepareCrossing:throughFreight,
         });
       }
+      // Reuse the live dry footing and sightline of this actor's original case desk.
+      const atCaseDesk=()=>v.notice().status==='posted-inquiry';
       const fileSaltReplyNote=act((reading:'documented-reply-gap'|'same-event',...extra:never[])=>{
         if(hearing&&extra.length)return unexpected;
-        const body=v.view();
-        if(body.status!=='view'||!onPad(body.position,CASE_SITES.petition.anchor))return deny('out-of-reach');
+        if(!atCaseDesk())return deny('out-of-reach');
         const book=inner.caseBook();
         if(!book.filed||!book.read.includes('returns'))return deny('need-own-case-and-rejected-reply');
         if(!carried)return deny('need-own-carried-salt-log');
@@ -235,8 +236,7 @@ function assembleCase<Hearing extends boolean>(o:SaltArchiveCasePassageOptions|A
       });
       const holdHearing=act((answer:Answer,...extra:never[])=>{
         if(extra.length)return unexpected;
-        const body=v.view();
-        if(body.status!=='view'||!onPad(body.position,CASE_SITES.petition.anchor))return deny('out-of-reach');
+        if(!atCaseDesk())return deny('out-of-reach');
         if(answer!=='independent-evidence')return deny('records-do-not-establish-one-timeline-or-cause');
         if(!heardNight)return deny('need-own-night-presentation');
         if(!note)return deny('need-own-salt-presentation');

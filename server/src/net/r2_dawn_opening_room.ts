@@ -1,7 +1,8 @@
 /** Dawn opening for an approved ordinary R2 room. No v1 bootstrap, listener,
  * login, preview seats, or non-atomic substitute for the formal workshop shift. */
 import type { Clock } from './anticheat.ts';
-import { RoomRuntime } from './room.ts';
+import { bindDawnBench, type DawnBenchAuthority } from './r2_dawn_bench.ts';
+import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
 import { SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
@@ -24,6 +25,7 @@ type OwnDawnFact=typeof fixed[number];
 type Point=Readonly<{x:number;y:number;z:number}>;
 type OpeningState={phase:number;route:PathChoice|null;pending:string|null};
 export interface DawnOpeningRuntimeAuthority<S,J> {
+  readonly bench?:DawnBenchAuthority<S>;
   /** The host selects an already-open dedicated R2 SQLite shard, never a v1 DB. */
   opened():Readonly<{db:SqlConnection;scope:FormalDawnCreekDomain;roomId:string}>|null;
   /** Reuse established server admission for a real character, not a client actor string. */
@@ -37,7 +39,8 @@ export interface DawnOpeningRoomOptions {
   readonly db:SqlConnection;readonly domain:FormalDawnCreekDomain;
   readonly roomId:string;readonly ownerId:string;readonly clock:Clock;
 }
-export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, authority:DawnOpeningRuntimeAuthority<S,J>) {
+export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, authority:DawnOpeningRuntimeAuthority<S,J>,
+    characterDb?:SqliteDb) {
   const {db,roomId,ownerId}=options, domain=Object.freeze({...options.domain});
   const outerBoundary=()=>{
     try {return db.isTransactionActive?.()===false;}catch{return false;}
@@ -56,7 +59,8 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     camps:[],altars:[],archiveSink:null,regionAt:(x,y)=>inside(x,y)?REGION:null,biomeAt:(x,y)=>inside(x,y)?'MEADOW':null});
   for(let y=0;y<scene.engineSize;y++) for(let x=0;x<scene.engineSize;x++)
     world.setCell(x,y,inside(x,y)?scene.tiles[y*scene.width+x]!:scene.tiles[0]!);
-  const roomDb=new SqliteDb(db);
+  const roomDb=characterDb??new SqliteDb(db);
+  if(roomDb.connection()!==db)throw Error('Dawn character store connection mismatch');
   const runtime=new RoomRuntime({roomId,ownerId,clock:options.clock,host:world,
     spawnOrigin:{x:scene.entry[0]+.5,y:scene.entry[1]+.5}},roomDb);
   db.exec(`CREATE TABLE IF NOT EXISTS r2_dawn_opening_v1 (
@@ -90,7 +94,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     if(!seat||!same(seat,domain)||seat.region!==REGION||!valid(seat.actorId)||
        !runtime.members.get(seat.actorId)?.connected)return null;
     const body=world.playerPosition(seat.actorId);
-    return body&&Number.isFinite(body.x)&&Number.isFinite(body.y)&&body.z===0?{actor:seat.actorId,body}:null;
+    return body&&Number.isFinite(body.x)&&Number.isFinite(body.y)&&body.z===0?{actor:seat.actorId,visit:seat.visit,body}:null;
   }
   function at(body:Point,site:keyof typeof sites) {
     const s=sites[site], [tx,ty]=s.at, [nx,ny]=nodes[s.anchor], x=Math.floor(body.x), y=Math.floor(body.y);
@@ -100,11 +104,24 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     return tile.elev===Elevation.GROUND&&tile.base===BaseFluid.GRASS&&tile.floor===2&&tile.obj===0&&
        !losBlocked(body.x,body.y,tx+.5,ty+.5,(xx,yy)=>(xx!==tx||yy!==ty)&&(!inside(xx,yy)||isSolidObj(world.blockAt(xx,yy))));
   }
-  const view=(s:OpeningState)=>Object.freeze({status:'own-dawn-opening' as const,
+  const bench=characterDb&&authority.bench?bindDawnBench<S>({
+    store:roomDb,room:runtime,roomId,domain,authority:authority.bench,seat:own,journal:state,
+    atBench(s,a){
+      const current=own(s),v=world.vitalsOf(a.actor);
+      return !!current&&current.actor===a.actor&&current.visit===a.visit&&!!v&&v.hp>0&&!v.downed&&at(current.body,'bench');
+    },
+  }):null;
+  function permitted(s:S,a:{actor:string;visit:number},product:151|201) {
+    try {return !!bench&&authority.bench?.current(s,a.actor,a.visit)===true&&
+      authority.bench.approved(s,a.actor,a.visit,product)===true;}
+    catch {return false;}
+  }
+  const view=(s:OpeningState,session:S,a:{actor:string;visit:number})=>Object.freeze({status:'own-dawn-opening' as const,
     observed:s.phase>=2, shift:s.phase>=4?s.route:null, route:s.route,
     holdingPostal:s.phase===3&&s.route==='postal',
     lamp:s.phase>=5, bookmark:s.phase===6,
-    workshopAvailable:false as const, workshopReview:s.pending!==null});
+    workshopAvailable:s.phase===2&&s.pending===null&&permitted(session,a,151),
+    axeAvailable:s.pending===null&&permitted(session,a,201),workshopReview:s.pending!==null});
   const pending=()=>Object.freeze({status:'workshop-review-required' as const});
   const unavailable=()=>no('workshop-unavailable-choose-postal');
   function plain(s:S,command:string,route?:PathChoice) {
@@ -113,14 +130,14 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     try {return db.transaction(()=>{
       const a=own(s);if(!a)return no('no-current-dawn-seat');
       const m=state(a.actor), advance=(phase:number,path:PathChoice|null=m.route)=>{
-        savePlain(a.actor,phase,path);return view({phase,route:path,pending:null});
+        savePlain(a.actor,phase,path);return view({phase,route:path,pending:null},s,a);
       };
       if(m.pending)return pending();
       if(command==='inspect-fountain'&&at(a.body,'bucket')&&m.phase===0)return advance(1);
       if(command==='confirm-fountain'&&at(a.body,'briefing')&&m.phase===1)return advance(2);
       if(command==='choose-shift'&&m.phase===2&&at(a.body,'briefing')){
         if(route==='postal')return advance(2,route);
-        if(route==='workshop')return unavailable();
+        if(route==='workshop')return permitted(s,a,151)?advance(2,route):unavailable();
       }
       if(command==='take-post'&&m.phase===2&&m.route==='postal'&&at(a.body,'dispatch'))return advance(3);
       if(command==='return-post'&&m.phase===3&&m.route==='postal'&&at(a.body,'dispatch'))return advance(2,null);
@@ -133,10 +150,10 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
   function craft(s:S,actionId:unknown) {
     if(!outerBoundary())return no('opening-needs-outer-transaction');
     if(!valid(actionId))return no('bad-action-id');
+    if(bench)return bench.run(s,actionId,151);
     try {
       const a=own(s);if(!a)return no('no-current-dawn-seat');
-      // No formal native receipt capability yet. Never dispatch the ordinary
-      // craft, stage a new request, or infer a result from bag quantities.
+      // A standalone room has no mounted writer. Keep legacy review intact.
       return state(a.actor).pending?pending():unavailable();
     }catch{return no('opening-store-unavailable');}
   }
@@ -144,19 +161,19 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     // Server-owned composition ports. Do not expose WorldSim, RoomRuntime,
     // admission, account tables or old room tokens to a browser.
     world,runtime,normalEntry:false as const,
-    admit(join:J) {
+    admit(join:J,landing?:TrustedVisitLanding) {
       if(!outerBoundary())return no('opening-needs-outer-transaction');
       if(!allowed())return no('closed-world');
       const a=authority.admissionOf(join);
       if(!a||!valid(a.actorId)||!same(a,domain)||a.region!==REGION||a.mapVersion!==MAP)
         return no('no-approved-dawn-admission');
       // Already verified at the normal host. The legacy room token is not used or returned.
-      const j=runtime.join({userId:a.actorId});
+      const j=runtime.join({userId:a.actorId},landing);
       return j.ok?{status:'dawn-member' as const}:no(j.reason??'room-join-denied');
     },
     readOwn(s:S) {
       if(!outerBoundary())return no('opening-needs-outer-transaction');
-      try {const a=own(s);return a?view(state(a.actor)):no('no-current-dawn-seat');}
+      try {const a=own(s);return a?view(state(a.actor),s,a):no('no-current-dawn-seat');}
       catch{return no('opening-store-unavailable');}
     },
     inspectFountain:(s:S)=>plain(s,'inspect-fountain'),
@@ -168,6 +185,9 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     readReturnLamp:(s:S)=>plain(s,'read-return-lamp'),
     keepBookmark:(s:S)=>plain(s,'keep-bookmark'),
     craftOnBench:craft,
+    craftAxe:(s:S,request:unknown)=>bench?.run(s,request,201)??no('ordinary-axe-unavailable'),
+    readBench:(s:S,request:unknown)=>bench?.read(s,request)??no('bench-read-unavailable'),
+    reconcileBench:(s:S,request:unknown)=>bench?.recover(s,request)??no('bench-read-unavailable'),
     // Read-only inside the trusted bridge's own crossing transaction; not a
     // player command or an independent publish/commit boundary.
     committedDawnWork(a:string,f:OwnDawnFact):FormalDawnWorkReceipt|null {
@@ -189,12 +209,14 @@ export function assembleFormalDawnAndCreekOpening<S,J>(
   options:DawnOpeningRoomOptions,
   dawn:Omit<DawnOpeningRuntimeAuthority<S,J>,'allowsLiveBody'>,
   worldHost:Omit<TrustedDawnCreekRuntime<S,J>,'committedDawnWork'>,
+  characterDb?:SqliteDb,
 ) {
   let current:ReturnType<typeof installR2FormalDawnCreek<S,J>>|null=null;
   const opening=assembleDawnOpeningRoom(options,{
     opened:()=>dawn.opened(),admissionOf:(j:J)=>dawn.admissionOf(j),seatOf:(s:S)=>worldHost.seatOf(s),
+    ...(dawn.bench?{bench:dawn.bench}:{}),
     allowsLiveBody:(s:S)=>current?.allowsLiveBody(s)===true,
-  });
+  },characterDb);
   try {
     const bridge=installR2FormalDawnCreek(options.db,options.domain,{
       admissionOf:(j:J)=>worldHost.admissionOf(j),openedSave:()=>worldHost.openedSave(),
@@ -202,6 +224,8 @@ export function assembleFormalDawnAndCreekOpening<S,J>(
       hasOwnCharacter:(a)=>worldHost.hasOwnCharacter(a),authoritativeBody:(a)=>worldHost.authoritativeBody(a),
       committedDawnWork:opening.committedDawnWork,canStand:(r,v,p,a)=>worldHost.canStand(r,v,p,a),
       creek:worldHost.creek,
+      ...(worldHost.actionPaused?{actionPaused:worldHost.actionPaused}:{}),
+      ...(worldHost.characterWrites?{characterWrites:worldHost.characterWrites}:{}),
     });
     current=bridge;
     return Object.freeze({opening,bridge,normalEntry:false as const,close(){opening.close();bridge.retire();}});

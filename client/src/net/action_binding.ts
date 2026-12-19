@@ -262,9 +262,17 @@ export interface TriggerArgs {
  * `attachKeyboard` 需要的最小形状 —— 便于用假对象测(与 `net/input.ts` 的
  * `KeyboardEventTarget` 同一手法:不 import DOM 类型,测试不需要 jsdom)。
  */
+type ActionKeyEvent = {
+  key: string;
+  readonly defaultPrevented?: boolean;
+  readonly isTrusted?: boolean;
+  readonly repeat?: boolean;
+  preventDefault(): void;
+};
+
 export interface KeyEventTarget {
-  addEventListener(type: 'keydown', fn: (ev: { key: string; preventDefault(): void }) => void): void;
-  removeEventListener(type: 'keydown', fn: (ev: { key: string; preventDefault(): void }) => void): void;
+  addEventListener(type: 'keydown', fn: (ev: ActionKeyEvent) => void): void;
+  removeEventListener(type: 'keydown', fn: (ev: ActionKeyEvent) => void): void;
 }
 
 /* ═══════════════════════════ 4. 绑定 ═══════════════════════════ */
@@ -350,7 +358,20 @@ export function createActionBinding(opts: {
   };
 
   const attachKeyboard = (target: KeyEventTarget): (() => void) => {
-    const onDown = (ev: { key: string; preventDefault(): void }): void => {
+    const onDown = (ev: ActionKeyEvent): void => {
+      // 搜索已消费这个键，不能再把输入的 N 当合成。
+      if (ev.defaultPrevented === true && ENTRY_KEYS[ev.key.toLowerCase()]?.slot === 'craft') return;
+      if (ev.isTrusted === true) {
+        const k = ev.key.toLowerCase();
+        // 搜索已消费的数字 4 不是播种意图。
+        if (ev.defaultPrevented === true && HOTBAR_KEYS[k]?.slot === 'placeAutomation') return;
+        if ((ENTRY_KEYS[k] ?? HOTBAR_KEYS[k])?.slot === 'buyItem') {
+          // 搜索在本入口之前消费的数字不是购买意图。
+          if (ev.defaultPrevented === true) return;
+          // 按住旧购买键的自动重复不是另一次明确购买。
+          if (ev.repeat === true) return;
+        }
+      }
       const outcome = handleKey(ev.key);
       /* 只在**真的发了**的时候吞掉默认行为:
          未连接 / 参数不全时不该顺手把浏览器快捷键也吃掉(那会让人以为"键坏了")。 */

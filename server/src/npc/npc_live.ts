@@ -74,18 +74,18 @@ import { tickDueAtRate } from '../mobs/host.ts';
 import { dequantizePos, quantizePos } from '../../../shared/net/delta.ts';
 import {
   createBreedDriver, listBredChildren,
-  type BreedChild, type BreedDriverOptions, type BreedDriverStats,
+  type BreedChild, type BreedChildDialogue, type BreedDriverOptions, type BreedDriverStats,
 } from './breed_driver.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import type { NpcDef } from './defs.ts';
 import { createHarvestScanner, type HarvestRead, type HarvestReservation } from './harvest_scan.ts';
-import { createHuntScanner, type HuntRead, type HuntReservation } from './hunt_scan.ts';
+import { createHuntScanner, HUNT_PLAYER_KEEPOUT, isResidentPrey, type HuntMobView, type HuntRead, type HuntReservation } from './hunt_scan.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore } from './livingworld_types.ts';
-import { isBoundOrdinaryFileNpcRoom } from './npc_breed.ts';
+import { isBoundOrdinaryFileNpcRoom, readForwardResidentBirth } from './npc_breed.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
-  type NpcActiveBody, type NpcAgentView, type NpcBrainState, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
+  type NpcActiveBody, type NpcAgentView, type NpcBrainState, type NpcGuardedThreatRead, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
 } from './npc_sim.ts';
 
 /** 快脑的运行频率(Hz);与内核的 `NPC_TICK_HZ` 同值,在这里再导出一份是因为调用方只认本模块。 */
@@ -264,6 +264,8 @@ export function createNpcLive(
   persistentStore?: LivingWorldStore,
   /** 繁衍调度者的世界读口(房间格集 / 格内物品 / 墙钟 / 名册回调);只有与 `persistentStore` 同时给才建调度者,缺省 ⇒ 与不接繁衍逐位相同。 */
   breed?: BreedDriverOptions,
+  /** Server clock for the ordinary file world's original night watch only. */
+  nightClock?: () => boolean | null,
 ): NpcLive {
   /* 给了持久库才走「库出错不拖垮 tick」的兜底;不给 ⇒ 内存库,tick 的行为与存档接线之前逐位相同(见头注释「存储」)。 */
   const persistent = persistentStore !== undefined;
@@ -316,14 +318,75 @@ export function createNpcLive(
   /* 狩猎口(WS-FND-240):世界三个都给才接通;少一个 ⇒ `hunter === null`,狩猎端口回答「没有」(与 240 之前逐位相同)。
      玩家位置沿用五个读口里的 `players`:狩猎扫描器拿它避让「玩家身边的怪」。 */
   const { mobsWithin, mobOf, slayMob } = world;
-  const hunter = mobsWithin !== undefined && mobOf !== undefined && slayMob !== undefined
-    ? createHuntScanner({ mobsWithin, mobOf, slayMob, players: () => world.players() })
+  const huntRead: HuntRead | null = mobsWithin !== undefined && mobOf !== undefined && slayMob !== undefined
+    ? { mobsWithin, mobOf, slayMob, players: () => world.players() }
     : null;
+  type ThreatSample = {
+    query: Parameters<NpcGuardedThreatRead>[0];
+    inQuery: boolean;
+    missed: boolean;
+    mobs?: readonly HuntMobView[] | null;
+    players?: ReturnType<HuntRead['players']> | null;
+  };
+  let threatSample: ThreatSample | undefined;
+  const hunter = huntRead === null ? null : createHuntScanner({
+    ...huntRead,
+    mobsWithin(x, y, maxDist) {
+      const mobs = huntRead.mobsWithin(x, y, maxDist);
+      const sample = threatSample;
+      if (sample?.inQuery === true) sample.mobs = sample.mobs === undefined ? mobs : null;
+      return mobs;
+    },
+    players() {
+      const players = huntRead.players();
+      const sample = threatSample;
+      if (sample?.inQuery === true) sample.players = sample.players === undefined ? players : null;
+      return players;
+    },
+  });
+
+  /** 旁听原扫描的同一拍，不另扫一圈，不碰预约。证据不全时沿用原答案。 */
+  const readGuardedThreat: NpcGuardedThreatRead = (query, readOriginal) => {
+    if (hunter === null || threatSample !== undefined) return readOriginal();
+    const active = hunter.reservations().filter(r => r.untilMs > clockMs);
+    if (active.some(r => r.owner === query.npcId)) return readOriginal();
+    const sample: ThreatSample = { query, inQuery: false, missed: false };
+    threatSample = sample;
+    try {
+      if (readOriginal()) return true;
+    } finally {
+      threatSample = undefined;
+    }
+    if (!sample.missed || !Array.isArray(sample.mobs) || !Array.isArray(sample.players)) return false;
+    const players = sample.players;
+    const taken = new Set(active.map(r => r.mobKey));
+    // 原始 null 没走内核的点校验；只现取同世界的真实边长，不重新问玩家或怪。
+    const lim = world.mapSize();
+    if (!Number.isSafeInteger(lim) || lim <= 0) return false;
+    const finiteNumber = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+    const inWorldPoint = (p: { x: number; y: number }): boolean =>
+      finiteNumber(p?.x) && finiteNumber(p?.y) && p.x >= 0 && p.y >= 0 && p.x < lim && p.y < lim;
+    if (!inWorldPoint(query) || !finiteNumber(query.npcLevel) || !finiteNumber(query.levelGap) ||
+        !finiteNumber(query.maxDist) || query.maxDist <= 0 || query.levelGap <= 0 ||
+        !players.every(inWorldPoint)) return false;
+    let found = false;
+    for (const m of sample.mobs) {
+      // 坐标全按原数字口径核；坏采样不能靠算术强转参与证明，也不能当作没见过。
+      if (!inWorldPoint(m) || typeof m.mobId !== 'string' || m.mobId.length === 0 ||
+          typeof m.behavior !== 'string' || !finiteNumber(m.level) || !finiteNumber(m.exp)) return false;
+      if (taken.has(m.mobId) || !isResidentPrey(m.behavior, m.exp) ||
+          !(Math.hypot(m.x - query.x, m.y - query.y) <= query.maxDist)) continue;
+      // 不重演挑最近的规则：只有原本能选的候选全都够强且被玩家挡，才能补肯定。
+      if (!(m.level - query.npcLevel >= query.levelGap) ||
+          !players.some(p => Math.hypot(p.x - m.x, p.y - m.y) < HUNT_PLAYER_KEEPOUT)) return false;
+      found = true;
+    }
+    return found;
+  };
 
   /**
-   * 端口的 `nearestResource` 不带「谁在问」,预订表却要按人记 ⇒ 按问话点反查:内核查询时传的就是
-   * 该居民此刻的 `(x, y)`(同一个数,逐位相等)。两位居民恰好站在同一个点时反查到的是名册里靠前的那位:
-   * 后果只是两人挑中同一格,后到的 `harvest` 会拿到 `null` 并把它记进回避环 —— 物品照样守恒,只是白跑一趟。
+   * 无法核实普通成年采集 probe 的当前活体时,仍按问话点 `(x, y)` 反查。两位居民同点时,
+   * 旧反查只认名册靠前的那位;远景、儿童与狩猎等旧入口保留这一策略。
    * 不能缓存位置:内核一拍之内居民是逐个走的,缓存会在拍中失效。
    * (`sim` 在下面才创建:这里只在端口被调用时才读它,而端口只会在 `sim.tick` 里被调用。)
    */
@@ -336,7 +399,10 @@ export function createNpcLive(
    * 一个内核实例的世界口。两个实例(原居民 / 孩子)共用同一份读口、同一对扫描器 ⇒ 采集 / 狩猎的预订表也共用,
    * 大人与孩子不会挑中同一格、同一只;只有「谁在问」的反查各读各自实例的视图(孩子与大人的 id 互不相交)。
    */
-  const portOf = (askerOf: (x: number, y: number) => string | null): NpcWorldPort => ({
+  const portOf = (
+    askerOf: (x: number, y: number) => string | null,
+    gatherBodyOf?: (npcId: string) => NpcActiveBody | null,
+  ): NpcWorldPort => ({
     mapSize: () => world.mapSize(),
     townCenter: () => world.townCenter(),
     townRadius: () => world.townRadius(),
@@ -344,7 +410,10 @@ export function createNpcLive(
     blocked: (x, y) => world.blocked(x, y),
     nearestResource: (x, y, maxDist, exclude, probe) => {
       if (scanner === null) return null;
-      const owner = askerOf(x, y);
+      /* 原近景决策的内部 ID 和本内核当前活体的脚同证,同点也不改订到另一人。 */
+      const body = probe === undefined ? null : gatherBodyOf?.(probe.npcId) ?? null;
+      const owner = body !== null && body.npcId === probe?.npcId && body.stage === 'ADULT' &&
+        body.x === x && body.y === y ? body.npcId : askerOf(x, y);
       if (owner === null) return null;
       const previous = probe?.npcId === owner ? probe.previousResourceId : undefined;
       const found = scanner.nearest(owner, x, y, maxDist, exclude ?? [], clockMs, previous);
@@ -361,7 +430,19 @@ export function createNpcLive(
     nearestMob: (x, y, maxDist, exclude) => {
       if (hunter === null) return null;
       const owner = askerOf(x, y);
-      return owner === null ? null : hunter.nearest(owner, x, y, maxDist, exclude, clockMs);
+      if (owner === null) return null;
+      const sample = threatSample;
+      const query = sample?.query;
+      const witness = sample !== undefined && query !== undefined && query.npcId === owner && query.x === x && query.y === y &&
+        query.maxDist === maxDist && exclude === undefined ? sample : undefined;
+      if (witness !== undefined) witness.inQuery = true;
+      try {
+        const found = hunter.nearest(owner, x, y, maxDist, exclude, clockMs);
+        if (witness !== undefined) witness.missed = found === null;
+        return found;
+      } finally {
+        if (witness !== undefined) witness.inQuery = false;
+      }
     },
     hunt: (mobKey, npcLevel, hpRatio) =>
       (hunter === null ? { won: false, drops: [], xp: 0, hpLossRatio: 0 } : hunter.hunt(mobKey, npcLevel, hpRatio)),
@@ -369,10 +450,29 @@ export function createNpcLive(
     foodValue: (itemId) => (world.foodValue === undefined ? 0 : world.foodValue(itemId)),
   });
   /* 类型标注不能省:两个实例的「谁在问」反查都引用自己(惰性,只在 tick 里被调用),没有标注 TS 推不出类型。 */
-  const sim: NpcSim = createNpcSim(store, portOf(askerIn(() => sim.agentViews())));
+  const ordinaryFile = isBoundOrdinaryFileNpcRoom(base, roomId);
+  const guards = ordinaryFile && nightClock !== undefined ? defs.filter(d => d.id === 'npc_ruins_guard') : [];
+  const guard = guards.length === 1 ? guards[0] : undefined;
+  const ordinaryOpts = ordinaryFile ? {
+    ordinaryCraftHomeRoom: roomId,
+    ...(hunter === null ? {} : { ordinaryGuardedThreat: readGuardedThreat }),
+    ...(guard !== undefined && nightClock !== undefined && Number.isSafeInteger(guard.home.x) && Number.isSafeInteger(guard.home.y) ? {
+      nightWatch: { npcId: guard.id, x: guard.home.x + WIRE_OFFSET, y: guard.home.y + WIRE_OFFSET, isNight: nightClock },
+    } : {}),
+  } : undefined;
+  const sim: NpcSim = createNpcSim(store, portOf(
+    askerIn(() => sim.agentViews()),
+    ordinaryFile ? (id) => sim.activeBodyOf(id) : undefined,
+  ), ordinaryOpts);
   sim.load(roomId, 0);
+  const nativeDialogue = ordinaryFile ? breed?.onDialogueRoster : undefined;
   /* 孩子内核:名册视图 `kidStore` 一开始是空的,所以这里不 `load`;孩子入册(`admit`)才载入,没有孩子就一拍都不跑。 */
-  const kidSim: NpcSim = createNpcSim(kidStore, portOf(askerIn(() => kidSim.agentViews())), { leashAll: true });
+  const kidSim: NpcSim = createNpcSim(kidStore, portOf(askerIn(() => kidSim.agentViews())), {
+    leashAll: true,
+    ...(nativeDialogue === undefined ? {} : {
+      ordinaryBirthStage: { roomId, birthOf: readForwardResidentBirth },
+    }),
+  });
 
   /**
    * 孩子名册变了(出生 / 退隐 / 被世代更替归档)或启动时:给新入册的孩子落脑状态、重载孩子内核、刷新位置缓存。
@@ -403,7 +503,20 @@ export function createNpcLive(
       store: base,
       roomId,
       rng: rngOf(seed ^ 0x62726564),
-      options: { ...breed, onRoster: (children) => { admitKids(children); breed.onRoster(children); } },
+      options: {
+        ...breed, onRoster: (children) => { admitKids(children); breed.onRoster(children); },
+        ...(nativeDialogue === undefined ? {} : {
+          onDialogueRoster(children: readonly BreedChildDialogue[]) {
+            /* 驱动先刷新原走动名册，再送同房已提交阶段；这里只读 ID/阶段，不读台词、姓名或床。 */
+            for (const child of children) {
+              if (child.stage === 'ADULT' && kidRoster.has(child.npcId) && !roster.has(child.npcId)) {
+                kidSim.projectCommittedChildAdult(roomId, child.npcId);
+              }
+            }
+            nativeDialogue.call(this, children);
+          },
+        }),
+      },
       residents: () => sim.agentViews(),
       /* 核同一个真实普通文件库后，沿用孩子入册时床格正中脚位的原生挡格口。 */
       ...(isBoundOrdinaryFileNpcRoom(base, roomId)

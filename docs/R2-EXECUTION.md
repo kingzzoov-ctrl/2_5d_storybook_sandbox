@@ -46,7 +46,7 @@ awk -v id="$task" 'FNR==1{show=0} /^## /{show=($2==id)} show' docs/R2-STEPS-*.md
 
 ## 逐项索引
 
-增删任务或变更勾选后，在仓库根目录运行 `node scripts/check-r2-task-links.mjs`。[静态检查脚本](../scripts/check-r2-task-links.mjs)对照认领行、锚点、逐项索引、执行卡或复核卡及回链，检查步骤和交件栏。报错时按任务号修正遗漏，再复核实际源码路径、负责人和证据。脚本不读取游戏状态，也不代签。
+增删任务或变更勾选后，在仓库根目录运行 `node scripts/check-r2-task-links.mjs`。[静态检查脚本](../scripts/check-r2-task-links.mjs)对照认领行、锚点、逐项索引、执行卡或复核卡及回链，检查步骤和交件栏，也核对这些页面的本地链接、任务锚点及源码行号范围。报错时按文件行号或任务号修正。行号未越界也可能因源码更新而偏移，须按函数名核对实际调用、负责人和证据。脚本不读取游戏状态，也不代签。
 
 [总装与发布](R2-STEPS-HOST.md) · [地形交通](R2-STEPS-WORLD.md) · [固定剧情](R2-STEPS-STORY.md) · [经济工坊](R2-STEPS-ECONOMY.md) · [战斗与触控](R2-STEPS-COMBAT.md) · [居民和人物方向](R2-STEPS-LIFE.md) · [美术制作与接入](R2-STEPS-ART.md)
 
@@ -66,6 +66,7 @@ awk -v id="$task" 'FNR==1{show=0} /^## /{show=($2==id)} show' docs/R2-STEPS-*.md
 | [R2-WLD-04](R2-STEPS-WORLD.md#r2-wld-04) | 分开实现潮盐与糖汐两条去返路线 | 交两条航线的乘员／货物分支表和原岸回退图，给 [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) 区分交通与章据。 |
 | [R2-WLD-05](R2-STEPS-WORLD.md#r2-wld-05) | 对齐风廊、云缆、夜窑和回页前庭 | 交三对端点、可用备路和两处封口清单，逐条注明图版与未获准的交通。 |
 | [R2-WLD-06](R2-STEPS-WORLD.md#r2-wld-06) | 按区验收可探索、可退出、可回访的内容 | 逐区交地图到机制的调用链、八项差异和回访表。缺口回填制作总账，剧情接 [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06)。 |
+| [R2-WLD-07](R2-STEPS-WORLD.md#r2-wld-07) | 区分备图、本连接实块和未同步范围 | 交欢迎帧、实际块、稀疏空地与旧帧的对照表，给 [R2-INT-05](R2-STEPS-HOST.md#r2-int-05) 标清何时可以切换。 |
 | [R2-QUE-00](R2-STEPS-STORY.md#r2-que-00) | 复核木班关闭及 D2 签前资格 | 保留 D0 四类旧状态和 D2 签前分支，恢复交 [R2-QUE-01](R2-STEPS-STORY.md#r2-que-01)，签后交 [R2-QUE-02](R2-STEPS-STORY.md#r2-que-02)。 |
 | [R2-ENV-00](R2-STEPS-STORY.md#r2-env-00) | 复核 D1、D3 的真实开水边界 | 保留两路从资格到提交的对照。热路径改动由 [R2-QUE-07](R2-STEPS-STORY.md#r2-que-07)、[R2-CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03) 另验。 |
 | [R2-QUE-01](R2-STEPS-STORY.md#r2-que-01) | 恢复 #502 木班并处理旧待核对单 | 交新旧工单判定表、扣发与章页的共同提交点及仍需人工核实的类别。 |

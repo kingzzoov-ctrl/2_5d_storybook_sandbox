@@ -257,6 +257,8 @@ export class TouchBar {
       btn.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
+        // 只让主键或指尖攻击；摇杆占用首指时，第二指的 button 仍为 0。
+        if (b.id === 'attack' && ev.button !== 0) return;
         this.onPick(b.id);
       });
       layer.appendChild(btn);

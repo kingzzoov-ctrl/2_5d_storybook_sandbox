@@ -1527,7 +1527,7 @@ export function boot(container: HTMLElement): BootHandle {
            与玩家/实体立牌同源)⇒ 脚踩在地上,不悬空。新建时直接站在下行给的位置(不从 (0,0) 滑过来);
            此后的位置由 `endSpriteFx` 每帧滑,更新帧到达时**不再**重摆(重摆 = 每 200ms 瞬移一次)。 */
         npcShown.set(p.id, { x: p.x, y: p.y });
-        const z = zAt.get(`${Math.floor(p.x)},${Math.floor(p.y)}`) ?? 0;
+        const z = zAt.get(`${Math.floor(p.x + 0.5)},${Math.floor(p.y + 0.5)}`) ?? 0;
         sp.position.set(p.x + 0.5, p.y + 0.5, z);
       }
       sp.scale.set(CHARACTER_SIZE_WORLD, CHARACTER_SIZE_WORLD, 1);
@@ -1552,14 +1552,42 @@ export function boot(container: HTMLElement): BootHandle {
    *
    * 怪被打死后的掉落此前只在服务端的 `mobGround` 里,玩家屏幕上一个像素都没有(真浏览器取证)。
    * 服务端现在下发视野内的整表(最多 64 堆);这里按「表即场景的一份索引」的纪律对齐:
-   * 缺的建、多的删、键(物品号@坐标[#n])不变的立牌原地不动。坐标是线上口径(格角),立牌画在格心(+0.5),
-   * z 取那一格的高程(`zAt`)—— 与 NPC / 野怪立牌同一套摆法。图集还没到就先不建,图集就绪时补(见上面的 `.then`)。 */
+   * 缺的建、多的删、键(物品号@坐标[#n])不变则复用立牌。整格锚继续画在格心(+0.5)，小数落点沿用下发位置；
+   * z 仍取原格高程(`zAt`)。图集还没到就先不建,图集就绪时补(见上面的 `.then`)。 */
   let groundList: readonly GroundItemWire[] = [];
   const groundSprites = new Map<string, THREE.Sprite>();
   function refreshGroundSprites(): void {
     if (!propAtlasReady || propAtlasImg === null) return;
     const seen = new Set<string>();
-    for (const g of planGroundSprites(groundList)) {
+    const displayAnchor = (g: { x: number; y: number }) => {
+      // Fractional rows can already be physical positions (e.g. a player's drop).
+      const useWire = Number.isFinite(g.x) && Number.isFinite(g.y) && (!Number.isInteger(g.x) || !Number.isInteger(g.y));
+      const x = useWire ? g.x : g.x + 0.5;
+      const y = useWire ? g.y : g.y + 0.5;
+      return { x, y, useWire, key: `${x},${y}` };
+    };
+    const plans = planGroundSprites(groundList).map(g => ({ g, display: displayAnchor(g) }));
+    // Group by the actual display point; native pile keys and terrain cells stay raw.
+    const kindsByAnchor = new Map<string, Map<number, number>>();
+    for (const { g, display } of plans) {
+      const anchor = display.key;
+      let kinds = kindsByAnchor.get(anchor);
+      if (kinds === undefined) {
+        kinds = new Map();
+        kindsByAnchor.set(anchor, kinds);
+      }
+      kinds.set(g.itemId, g.atlasCell);
+    }
+    const fans = new Map<string, readonly number[]>();
+    for (const [anchor, kinds] of kindsByAnchor) {
+      if (kinds.size < 2 || kinds.size > 3) continue;
+      const cells = [...kinds.values()];
+      if (cells.some((cell) => cell < 0) || new Set(cells).size !== kinds.size) continue;
+      // Same kind keeps one visual slot, even when the wire has more than one stack of it.
+      fans.set(anchor, [...kinds.keys()].sort((a, b) => a - b));
+    }
+
+    for (const { g, display } of plans) {
       seen.add(g.key);
       const material = propMaterialOf(propAtlasImg, g.atlasCell);
       if (material === null) continue;
@@ -1574,7 +1602,16 @@ export function boot(container: HTMLElement): BootHandle {
       }
       /* ★ WS-FND-281:取高走 `groundItemZ`(与 `applyTerrainChunks` 里块落地后的回头重算同一个口径,不许各写一份)。 */
       const gz = groundItemZ(zAt, g.x, g.y);
-      sp.position.set(g.x + 0.5, g.y + 0.5, gz);
+      if (display.useWire) sp.position.set(display.x, display.y, gz);
+      else sp.position.set(g.x + 0.5, g.y + 0.5, gz); // Integral anchors retain the original cell-center placement.
+      // Use the sprite's screen-facing anchor, not a different world position or terrain cell.
+      const fan = fans.get(display.key);
+      const slot = fan === undefined ? 0 : fan.indexOf(g.itemId) - (fan.length - 1) / 2;
+      const size = fan === undefined ? GROUND_SPRITE_WORLD : GROUND_SPRITE_WORLD * (fan.length === 2 ? 0.58 : 0.44);
+      sp.center.set(SPRITE_CENTER_X - slot * 1.05, SPRITE_CENTER_Y);
+      sp.scale.set(size, size, 1);
+      // Three's sprite culling sphere ignores center offsets near the viewport edge.
+      sp.frustumCulled = slot === 0;
       sp.visible = true;
     }
     for (const [key, sp] of groundSprites) {
@@ -2685,6 +2722,10 @@ export function boot(container: HTMLElement): BootHandle {
     if (q.get('recipe') === '1') refreshRecipe();
   }
 
+  // 换线前的画面可能被保留；本人 FULL 未确认时只撤原生预警，不清血条，也不改显式 demo。
+  const nativeBossWarningUnconfirmed = (): boolean =>
+    authority.authorityStale === true && authority.state.bosses.length !== 0;
+
   /* ── 组装一帧的 UI 绘制状态 ──
    *
    * ★ 第六轮审计 P1/P2:这里的每个字段都必须是**某个真实读者**要用的量,
@@ -2722,9 +2763,9 @@ export function boot(container: HTMLElement): BootHandle {
       bossGhost,
       /* 提示行:**权威** boss 的预警文案(没有 boss 时说空);不再拿内容层第一条
          阶段的文案冒充"当前预警" —— 那是接线前的假值,和血条一样对不上服务端。 */
-      telegraphNote: bv !== null && bv.telegraph !== null
+      telegraphNote: nativeBossWarningUnconfirmed() ? '' : (bv !== null && bv.telegraph !== null
         ? `预警 ${bv.telegraph.shape} r=${bv.telegraph.radius.toFixed(1)} 格`
-        : (bv !== null && bv.phases.length > 0 ? String(bv.phases[bv.phaseIndex]?.telegraph ?? '') : ''),
+        : (bv !== null && bv.phases.length > 0 ? String(bv.phases[bv.phaseIndex]?.telegraph ?? '') : '')),
       party: partyHudOf(authority.state.meta),
       /* ★ WS-FND-151:模式面板的内容(纯逻辑现算)+ 急行条件清单 */
       partyPanel: partyPanelOf(authority.state.meta, partyCursor),
@@ -2756,11 +2797,14 @@ export function boot(container: HTMLElement): BootHandle {
    *   (线上数字经 `clientTelegraphShapeOf` 映射成渲染几何)。接线前这里是
    *   硬编码的 `shape:'ANNULUS'` + 圆心钉在**本地玩家**身上 ⇒ 服务端换了几何/位置,
    *   玩家看到的还是同一个环,而且不报错。
-   *   没有权威预警时退到旧的 demo 环(仅 `bossActive` 演示路径)。
+   *   权威快照明确没有预警时不画；只有显式 demo 仍使用原来的示意环。
    */
   const telegraphGeometry = (): { outer: { x: number; y: number }[]; inner: { x: number; y: number }[]; vertices: number } => {
+    if (nativeBossWarningUnconfirmed()) return { outer: [], inner: [], vertices: 0 };
     const bv = bossView();
-    if (bv === null) return { outer: [], inner: [], vertices: 0 };
+    if (bv === null || (bv.telegraph === null && authority.state.bosses.length !== 0)) {
+      return { outer: [], inner: [], vertices: 0 };
+    }
     const spec: TelegraphSpec = bv.telegraph !== null
       ? {
         shape: bv.telegraph.shape,
@@ -3282,7 +3326,7 @@ export function boot(container: HTMLElement): BootHandle {
         npcShown.set(n.id, shown);
       }
       glideNpcInto(shown, n.x, n.y, frameDtSec);
-      const gz = zAt.get(`${Math.floor(shown.x)},${Math.floor(shown.y)}`) ?? 0;
+      const gz = zAt.get(`${Math.floor(shown.x + 0.5)},${Math.floor(shown.y + 0.5)}`) ?? 0;
       sp.position.set(shown.x + 0.5, shown.y + 0.5, gz);
       const baseW = spriteFx.step(`npc:${n.id}`, sp, shown.x, shown.y, Number.NaN, frameNowMs, frameDtSec);
       contactShadows?.add(sp.position.x, sp.position.y, gz, contactShadowRadius(baseW));

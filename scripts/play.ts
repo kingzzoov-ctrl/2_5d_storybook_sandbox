@@ -261,6 +261,8 @@ async function main(): Promise<void> {
     onActionDone: ({ action, outcome, reply }) => {
       const e = outcome['effect'] as Record<string, unknown> | undefined;
       if (action !== 'NPC_TALK' || outcome['ok'] !== true || e === undefined) return;
+      // 固定差事已有即时权威回执，不把同一份进度和领奖字段作为迟到的 AI 回执重发。
+      if (typeof e['questId'] === 'string' && e['questId'] !== '') return;
       const npcId = String(e['npcId']);
       const scripted = String(e['line']);
       void askNpcAi(gmConfig, npcId, {
@@ -314,8 +316,9 @@ async function main(): Promise<void> {
   /* ── 2b 自动存档的**日志观测点**(owner 裁定要求「失败不能静默」)──
      每 10 秒对比一次房间的存档计数:变了就报「存了几次 / 最近何时」,
      失败就报错因(并把 `lastSaveError` 打全)。
-     ⚠️ 这里**只读**房间的观测量(`saveCount` / `lastSaveAt` / `lastSaveError`),
+     ⚠️ 这里**只读**房间的存档观测量和本次回执,
      不触发存档、不碰库 —— 触发点全在 `room.ts` 里(周期/离场/销毁/重置)。 */
+  let seenLedgerTrackCount = assembled.runtime.ledgerTrackCount;
   let seenSaveCount = 0;
   let seenSaveError: string | null = null;
   const saveWatch = setInterval(() => {
@@ -324,10 +327,26 @@ async function main(): Promise<void> {
       seenSaveCount = rt.saveCount;
       const when = rt.lastSaveAt === null ? '?' : new Date(rt.lastSaveAt).toLocaleTimeString();
       log(`自动存档 #${rt.saveCount}(原因 ${rt.lastSaveReason ?? '?'} · ${when})`);
+      const report = rt.lastSaveReport;
+      if (report !== null) {
+        const omitted: string[] = [];
+        if (report.hpSkipped > 0) omitted.push(`玩家血量 ${report.hpSkipped} 份`);
+        if (report.ledgerDropped > 0) omitted.push(`筛掉的背包明细 ${report.ledgerDropped} 条`);
+        if (report.systemsDropped > 0) omitted.push(`整理时省略的结算去重标记 ${report.systemsDropped} 条`);
+        if (omitted.length > 0) log(`⚠️ 自动存档 #${seenSaveCount} 本次未写入：${omitted.join(' · ')}`);
+      }
     }
     if (rt.lastSaveError !== null && rt.lastSaveError !== seenSaveError) {
       seenSaveError = rt.lastSaveError;
       log(`⚠️ ${rt.lastSaveError}(累计失败 ${rt.saveFailCount} 次)`);
+    }
+    const ledgerTrackCount = rt.ledgerTrackCount;
+    if (ledgerTrackCount > seenLedgerTrackCount) {
+      seenLedgerTrackCount = ledgerTrackCount;
+      const ledgerSkipped = rt.lastLedgerTrackReport?.ledgerSkipped;
+      if (typeof ledgerSkipped === 'number' && Number.isSafeInteger(ledgerSkipped) && ledgerSkipped > 0) {
+        log(`⚠️ 短周期库存账跳过 ${ledgerSkipped} 条`);
+      }
     }
   }, 10_000);
   /* `unref`:本定时器不该让进程活着(退出由 ws/浏览器那侧决定)。 */
@@ -402,13 +421,14 @@ async function main(): Promise<void> {
         log(`⚠️ 后台炼金${why}，仍有 ${alchemy.outstanding} 个作业在途，结果未确认。`);
       }
       if (r.npcFlushError !== null) log(`⚠️ 居民终存失败(世界终存照做):${r.npcFlushError}`);
-      if (r.closeError !== null) log(`⚠️ 关闭时存档失败:${r.closeError}`);
+      if (r.closeError !== null) log(`⚠️ 关房提示　${r.closeError}`);
       if (r.dbError !== null) log(`⚠️ 关库失败:${r.dbError}`);
       const rt = assembled.runtime;
       log(`存档统计:成功 ${rt.saveCount} 次 · 失败 ${rt.saveFailCount} 次`
         + ` · 最近 ${rt.lastSaveAt === null ? '从未' : new Date(rt.lastSaveAt).toLocaleTimeString()}`
         + (rt.lastSaveError === null ? '' : ` · 最近错因:${rt.lastSaveError}`)
         + (r.dbClosed ? ' · 库已关闭' : ''));
+      if (r.closeError !== null) process.exit(1);
       process.exit(0);
     }).catch((e: unknown) => {
       /* `shutdownServer` 自己承诺从不 reject,但 `.then` 体里的日志 / 统计读取也可能抛;

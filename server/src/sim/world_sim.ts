@@ -42,7 +42,7 @@ import { biomeAt, regionAt } from '../../../shared/world/design.ts';
 import { ITEM_BY_ID as CONTENT_ITEM_BY_ID, ITEM_LIST as CONTENT_ITEM_LIST } from '../../../shared/constants/items.ts';
 import { ItemCategory as ContentCategory } from '../../../shared/types/entities.ts';
 import {
-  blockedAt, canEnter, groundZOf, isDeepWater, isSolidObj, slideMove, type CellView,
+  blockedAt, canEnter, groundZOf, isDeepWater, isFluidBase, isSolidObj, slideMove, type CellView,
 } from '../../../shared/world/passable.ts';
 import { unpackTile, OBJ_MASK, OBJ_SHIFT, type WireColor } from '../../../shared/types/tile.ts';
 import { WorldGrid } from '../world/grid.ts';
@@ -72,7 +72,11 @@ import {
 } from '../systems/wiring.ts';
 import { sprinklerCells, type Weather } from '../systems/greenhouse.ts';
 import { feedItemOf, type RanchAnimal, type RanchDayResult } from '../systems/ranch.ts';
-import { buy, buyOnce, CONTENT_PRICE_TABLE, listable, priceOf, type BuyResult, type PriceTable } from '../systems/depot.ts';
+import {
+  buy, buyOnce, buyStorefrontOnce, CONTENT_PRICE_TABLE, listable, priceOf, storefrontOrderSeen,
+  type BuyOnceOutcome, type BuyResult, type NativeStorefront, type PriceTable, type StorefrontBuy,
+  type StorefrontCommit, type StorefrontRequest,
+} from '../systems/depot.ts';
 /* ★ WS-FND-165(B1):结算台账的**跨进程**那一半 —— 导出/合并走
    `systems/idempotency.ts` 的既有纯函数(唯一写 `claims` 的入口),本文件只搬运。 */
 import { mergeSettlementLedger, settlementEntries } from '../systems/idempotency.ts';
@@ -809,6 +813,27 @@ export interface WorldSimOptions {
 type AssetCheckpointInput =
   | { playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot> | undefined }
   | { playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot>; snapshotRows: readonly PlayerSnapshotRow[] };
+
+/** 原生整档同次返回的范围证明，不是某个角色的存盘收据。 */
+const nativeLongSnapshotCoverage = new WeakMap<object, {
+  readonly report: object;
+  readonly db: DbLike;
+  readonly roomId: string;
+  readonly includedPlayerSnapshots: boolean;
+}>();
+
+/** 只认绑定后同一宿主和连接产生的本次报告；结构相同或之前的结果均不算。 */
+export function bindNativeLongPlayerSnapshotOmission(
+  host: object, db: DbLike, roomId: string,
+): (report: object) => boolean {
+  const before = nativeLongSnapshotCoverage.get(host);
+  return (report) => {
+    const current = nativeLongSnapshotCoverage.get(host);
+    if (!current || current === before || current.report !== report || current.db !== db || current.roomId !== roomId) return false;
+    nativeLongSnapshotCoverage.delete(host);
+    return !current.includedPlayerSnapshots;
+  };
+}
 
 /* ══════════════ 世界重置 / 归档契约(★ D-06:归档 + 内存重建)══════════════
  *
@@ -3481,6 +3506,11 @@ export class WorldSim {
       return { outcome: 'OUT_OF_AOI', hit: null, rejected: 'LOS_BLOCKED' };
     }
 
+    // 延迟收尸只保留死亡现场；沿用原可见性／视线拒因，已确认死亡不结算普攻。
+    if (opts.useSkill !== true && rt.alive === false && rt.hp === 0) {
+      return { outcome: 'OK', hit: null, rejected: null };
+    }
+
     /* ★ WS-FND-152:**连击窗口**在服务端落地(`comboMul` 修前恒 1.0)。
        口径见 `combat/damage.ts#nextComboState`:
        ```text
@@ -4826,11 +4856,18 @@ export class WorldSim {
          和队友救援 / 复活旗互不抢:它们一旦推进了 `reviveProgress`,这里就让路。 */
       if (this.soloRespawnSec > 0 && d.downedSec >= this.soloRespawnSec && d.reviveProgress === 0) {
         const at = this.respawnPoint ?? { x: this.sizeCells / 2, y: this.sizeCells / 2 };
+        const priorBody = this.physics.bodies.get(id);
+        const priorX = priorBody?.x, priorY = priorBody?.y;
         this.setPlayerPos(id, at.x, at.y);
         const vv = this.vitals.get(id);
-        this.vitals.revive(id, vv === null ? undefined : vv.maxHp * REVIVE_HP_RATIO, MANUAL_REVIVE_INVULN);
+        const revived = this.vitals.revive(id, vv === null ? undefined : vv.maxHp * REVIVE_HP_RATIO, MANUAL_REVIVE_INVULN);
         this.downedStates.delete(id);
         this.soloRespawns += 1;
+        if (revived === true && priorBody !== undefined && this.physics.bodies.get(id) === priorBody
+            && Number.isFinite(priorX) && Number.isFinite(priorY)
+            && (priorX !== at.x || priorY !== at.y) && priorBody.x === at.x && priorBody.y === at.y) {
+          this.pushNotice(id, '你已在重生点苏醒。');
+        }
         continue;
       }
       this.downedStates.set(id, d);
@@ -7406,10 +7443,10 @@ export class WorldSim {
     /* HP 与生物记忆保持原顺序，不宣称它们参与资产提交。 */
     const v = saveVitalsToUsers(db, this.exportVitals(), nowMs);
     const memRow = saveRoomMobMem(db, roomId, this.exportMobMem(), nowMs);
-    const { led, sys, runtime, ck } = nativeRoot
+    const { led, sys, runtime, ck, includedPlayerSnapshots } = nativeRoot
       ? this.saveAssetCheckpoint(db, roomId, nowMs, { playerLedgers }, true)
       : this.writeAssetSegments(db, roomId, nowMs, { playerLedgers });
-    return {
+    const report = {
       hpSaved: v.saved,
       hpSkipped: v.skipped,
       memRow,
@@ -7430,6 +7467,8 @@ export class WorldSim {
       runtimeRow: runtime.row,
       runtimeBytes: runtime.bytes,
     };
+    if (nativeRoot) nativeLongSnapshotCoverage.set(this, { report, db, roomId, includedPlayerSnapshots });
+    return report;
   }
 
   /**
@@ -7546,7 +7585,7 @@ export class WorldSim {
     const sys = saveRoomSystemsState(db, roomId, this.exportRoomSystemsSnapshot(), nowMs, preMigrated);
     const runtime = saveRoomRuntimeState(db, roomId, this.exportRoomRuntimeSnapshot(), nowMs, preMigrated);
     const ck = this.saveDirtyChunksToDb(db, roomId, nowMs, false, inTxn);
-    return { led, snap, sys, runtime, ck };
+    return { led, snap, sys, runtime, ck, includedPlayerSnapshots: short !== null };
   }
 
   private saveAssetCheckpoint(db: DbLike, roomId: string, nowMs: number, input: AssetCheckpointInput, nativeRoot: boolean) {
@@ -7599,7 +7638,7 @@ export class WorldSim {
     if (nativeRoot && out.ck.worldStateRow === 1
       && field === this.fluid && seed === this.worldSeed && biome === this.biomeName) {
       // 只许可下次核对本代水位，不是逐行写入回执；保留前仍须查真实行与内容。
-      this.warmFluidCheckpoint = out.ck.fluidBytes > 0 ? { db, roomId, field, seed, biome } : null;
+      this.fluidCheckpoint = out.ck.fluidBytes > 0 ? { db, roomId, field, seed, biome, source: 'commit' } : null;
     }
     return out;
   }
@@ -7647,15 +7686,14 @@ export class WorldSim {
    * 会把**首次**存档也一起跳掉,库里永远没有水位表)。
    */
   private fluidSavedSignature = -1;
-  /** 只在本宿主确认普通原生根提交后建立；冷读和旧写轨不授予。 */
-  private warmFluidCheckpoint: { db: DbLike; roomId: string; field: FluidField; seed: number; biome: string } | null = null;
+  /** 只允许复核同代原生提交或完整冷读。两者都不缓存水位字节，也不授予写权。 */
+  private fluidCheckpoint: {
+    db: DbLike; roomId: string; field: FluidField; seed: number; biome: string; source: 'commit' | 'restore';
+  } | null = null;
 
-  private matchingWarmFluidBlob(db: DbLike, roomId: string, previous: ReturnType<typeof loadWorldState>): Uint8Array | undefined {
-    const warm = this.warmFluidCheckpoint;
-    if (this.ordinaryAssetCommitUnknown || warm === null || warm.db !== db || warm.roomId !== roomId
-      || warm.field !== this.fluid || warm.seed !== this.worldSeed || warm.biome !== this.biomeName
-      || previous === undefined || previous.room_id !== roomId || previous.seed !== warm.seed
-      || previous.size_cells !== this.sizeCells || previous.biome !== warm.biome) return undefined;
+  private matchingFluidBlob(roomId: string, previous: ReturnType<typeof loadWorldState>): Uint8Array | undefined {
+    if (previous === undefined || previous.room_id !== roomId || previous.seed !== this.worldSeed
+      || previous.size_cells !== this.sizeCells || previous.biome !== this.biomeName) return undefined;
     const blob = previous.fluid_blob;
     if (blob === null || blob.byteLength > WORLD_SAVE_FLUID_MAX_BYTES) return undefined;
     const stored = readFluidAmounts(blob);
@@ -7795,6 +7833,14 @@ export class WorldSim {
 
     /* 世代判据:库里那一代的 seed 与本世界不同 ⇒ 整代作废。 */
     const prev = loadWorldState(db, roomId);
+    const proof = this.fluidCheckpoint;
+    // 冷读后尚未有本宿主提交。先排除读档期间换代或丢行，防止走到旧代清理。
+    if (inTxn && proof?.source === 'restore' && (proof.db !== db || proof.roomId !== roomId
+      || proof.field !== this.fluid || proof.seed !== this.worldSeed || proof.biome !== this.biomeName
+      || !prev || prev.room_id !== roomId || prev.seed !== proof.seed || prev.size_cells !== this.sizeCells
+      || prev.biome !== proof.biome || this.ordinaryAssetTransactionActive?.(db) !== true)) {
+      throw new Error('冷读后的原生存档来源发生变化，已中止本次保存');
+    }
     let generationWiped = 0;
     let writeAll = forceAll;
     if (this.sizeCells === 512) this.requireCurrentWorld512(db, roomId, prev);
@@ -7872,8 +7918,15 @@ export class WorldSim {
         }
       } else if (inTxn !== undefined && items.length > 0 && generationWiped === 0) {
         // 这次本来就要写地图状态；重用已有 SELECT 里的原字节，不多写一行或重新编码。
-        fluid = this.matchingWarmFluidBlob(db, roomId, prev);
-        fluidBytes = fluid?.byteLength ?? 0;
+        if (!this.ordinaryAssetCommitUnknown && proof !== null && proof.db === db && proof.roomId === roomId
+          && proof.field === this.fluid && proof.seed === this.worldSeed && proof.biome === this.biomeName) {
+          fluid = this.matchingFluidBlob(roomId, prev);
+          // 不把“无法沿用”转换成 NULL 覆盖，也不凭签名认领另一写者的水位。
+          if (proof.source === 'restore' && !fluid) {
+            throw new Error('冷读水位与当前同房原生存档不一致，已中止本次地形保存');
+          }
+          fluidBytes = fluid?.byteLength ?? 0;
+        }
       }
       saveWorldState(db, {
         roomId,
@@ -7977,6 +8030,9 @@ export class WorldSim {
      *   **两种后端的行为必须一致**才对得起那条判据。 */
     if (!worldPersistenceInstalled(db)) return { ...base, reason: 'no-save' };
 
+    // 只认自开原生库在外层事务之外的完整冷读。旧适配器继续沿用原恢复路径。
+    const nativeRead = roomId === this.roomId && !this.ordinaryAssetCommitUnknown &&
+      this.ordinaryAssetTransactionActive?.(db) === false;
     const state = loadWorldState(db, roomId);
     const coords = listRoomChunkCoords(db, roomId);
     if (state === undefined && coords.length === 0) {
@@ -8085,6 +8141,12 @@ export class WorldSim {
     }
     this.syncPlayers();
     this.roomsDirty = true;
+    if (nativeRead && chunksMissing === 0 && fluidSkippedSolid === 0 && fluidUnreadable === 0
+      && this.matchingFluidBlob(roomId, state) && this.ordinaryAssetTransactionActive?.(db) === false) {
+      this.fluidCheckpoint = {
+        db, roomId, field: this.fluid, seed: this.worldSeed, biome: this.biomeName, source: 'restore',
+      };
+    }
     return {
       applied: true,
       reason: 'ok',
@@ -8955,7 +9017,7 @@ export class WorldSim {
     this.worldSeed = seed;
     // 即使种子未变，重建后的 FluidField 也不是原存档的在途水表。
     this.fluidSavedSignature = -1;
-    this.warmFluidCheckpoint = null;
+    this.fluidCheckpoint = null;
 
     /* 2 子系统**整件重建**(顺序与构造器逐行一致:地形 → 物理 → 电路 → 生物)。
        ⚠️ `carry` 必须在 `physics` **之后**建:`carryActors()` 在调用时抓
@@ -10025,9 +10087,17 @@ export class WorldSim {
       const st = this.bossRaid.stateOf(bossId);
       if (st === undefined) continue;
       /* 目标 = 最近的玩家(Boss 的招式本来就朝人放;`skillWarnGeoms` 要一个朝向点)。 */
+      // 果冻王 P3 的朝向不能借用野怪刚体；候选顺序和下游实际受击表仍用原样。
+      const jellySuction = bossId === 'boss_jelly_king' && st.phaseIndex === 2;
       let best: { x: number; y: number; d: number } | null = null;
       for (const p of players) {
+        if (jellySuction) {
+          const body = this.physics.bodies.get(p.id);
+          if (!this.playerIds.has(p.id) || this.vitals.get(p.id) === null || body === undefined ||
+              body.x !== p.x || body.y !== p.y) continue;
+        }
         const d = Math.hypot(p.x - st.x, p.y - st.y);
+        if (jellySuction && !Number.isFinite(d)) continue;
         if (best === null || d < best.d) best = { x: p.x, y: p.y, d };
       }
       if (best === null) continue;
@@ -12462,6 +12532,53 @@ export class WorldSim {
     return { ...this.depotStock };
   }
 
+  /** Ordinary town only: original furnishing, dry same-level cardinal step and the live body. */
+  private atMerchantCounter(roomId: string, actorId: string, x: number, y: number): boolean {
+    if (roomId === '' || this.roomId !== roomId || this.townCenterPos === null || !this.collisionOn ||
+      !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !this.inWorld(x, y) ||
+      this.regionLookup(x, y) !== 'town' || this.blockAt(x, y) !== 515 || !this.nativeAt(x, y) ||
+      !this.playerIds.has(actorId)) return false;
+    const body = this.physics.bodies.get(actorId);
+    const vitals = this.vitalsOf(actorId);
+    if (body === undefined || vitals === null || vitals.downed || !(vitals.hp > 0) ||
+      !Number.isFinite(body.x) || !Number.isFinite(body.y) || !Number.isFinite(body.radius) ||
+      body.radius <= 0 || body.vz !== 0) return false;
+    const fx = Math.floor(body.x), fy = Math.floor(body.y);
+    if (Math.abs(fx - x) + Math.abs(fy - y) !== 1) return false;
+    const feet = this.cellView(fx, fy), counter = this.cellView(x, y);
+    if (feet === null || counter === null || isSolidObj(feet.obj) || isFluidBase(feet.base) ||
+      isFluidBase(counter.base) || this.fluid.amountAt(fx, fy) !== 0 || this.fluid.amountAt(x, y) !== 0) return false;
+    const z = groundZOf(feet);
+    if (z < 0 || body.z !== z || groundZOf(counter) !== z ||
+      blockedAt(body.x, body.y, body.radius, body.z, null, (cx, cy) => this.cellView(cx, cy))) return false;
+    return !losBlocked(body.x, body.y, x + 0.5, y + 0.5, (cx, cy) => {
+      if (cx === x && cy === y) return false; // only the already verified counter is skipped
+      const cell = this.cellView(cx, cy);
+      return cell === null || isSolidObj(cell.obj);
+    });
+  }
+
+  readMerchantCounter(roomId: string, actorId: string, request: StorefrontRequest): ReturnType<NativeStorefront['readMerchantCounter']> {
+    if (!this.atMerchantCounter(roomId, actorId, request.x, request.y)) return null;
+    return {
+      stock: this.stallStockOf(),
+      settlementBlocked: this.ordinaryAssetCommitUnknown || this.roomSystemsReplayBlocked().blocked,
+      alreadySettled: request.op === 'BUY' && storefrontOrderSeen(this.roomSystemsState.settled, actorId, request.orderId),
+    };
+  }
+
+  buyAtMerchantCounter(roomId: string, actorId: string, request: StorefrontBuy): StorefrontCommit {
+    // An unknown asset commit is not an ordinary refusal that may trigger another inventory write.
+    if (this.ordinaryAssetCommitUnknown) throw new Error('本房原生资产提交结果未确认，暂停货架结算');
+    if (!this.atMerchantCounter(roomId, actorId, request.x, request.y)) {
+      return this.depotRefusal(request.itemId, '请站在原镇摊位旁同层干地');
+    }
+    const blocked = this.roomSystemsReplayBlocked();
+    if (blocked.blocked) return this.depotRefusal(request.itemId, blocked.reason);
+    return this.finishDepotPurchase(request.itemId,
+      buyStorefrontOnce(this.roomSystemsState.settled, actorId, request, this.depotStock));
+  }
+
   /** 默认货架里每件上架物品的件数(CR-33 平衡占位,不做补货)。 */
   private static readonly STALL_SEED_QTY = 5;
 
@@ -12573,14 +12690,19 @@ export class WorldSim {
       table: opts.table ?? CONTENT_PRICE_TABLE,
       orderId,
     });
-    if (!once.accepted) {
-      /* 重放 或 `buy` 被拒:两条路都**不做任何写入**(`depotStock` 一位不动)。 */
-      return {
-        ok: false, cost: 0, replayed: once.replayed, reason: once.reason,
-        stock: { ...this.depotStock },
-        stockOfItem: this.depotStock[itemId] ?? 0,
-      };
-    }
+    return this.finishDepotPurchase(itemId, once);
+  }
+
+  private depotRefusal(itemId: number, reason: string, replayed = false): StorefrontCommit {
+    return {
+      ok: false, cost: 0, replayed, reason,
+      stock: { ...this.depotStock },
+      stockOfItem: this.depotStock[itemId] ?? 0,
+    };
+  }
+
+  private finishDepotPurchase(itemId: number, once: BuyOnceOutcome): StorefrontCommit {
+    if (!once.accepted) return this.depotRefusal(itemId, once.reason, once.replayed);
     const r = once.result;
     this.depotStock = r.stock;
     return {
