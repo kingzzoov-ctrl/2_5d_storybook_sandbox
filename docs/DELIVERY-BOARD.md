@@ -6,6 +6,12 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
+## 12 月 19 日最新核对｜13:27（UTC+8）
+
+- **普通路径合入：** [#366](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/366) 修果冻王第三阶段把野怪错当定向对象；[#367](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/367) 修现有热成年居民的真实制作工时把对话驻足错误计入。 均仅静态复核，未测试，不算先见预警、跨房能力或验收。
+- **制作规格合入：** [#365](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/365) 核九区：镇、溪湾已有受信运行装配，七区只有隔离玩法；R2 正常入口仍未开放。 [#361](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/361) 潮盐到云缆的首达/回访、[#362](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/362) 同人部件复用、[#363](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/363) 河原本人固定支线、[#364](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/364) 首 Boss 备战设计均未接正式消费者。
+- **未交付：** 金穗水车的独立操作仍未接；普通建造扣包/落地与个人进度同交、跨区写权、冷档和真机不是本轮签收。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。
+
 ## 当前合入｜2026-12-18（UTC+8）
 
 - 普通路径：[#154](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/154) 修退避结束后的旧状态；[#155](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/155) 普攻命中只认本人真扣血；[#158](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/158) 普通丢弃在扣包前核实请求和落点；[#159](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/159) 普通 Boss 固定进度只报本人真实扣盾或扣血，半血门槛不变。
