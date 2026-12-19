@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-19 12:27（UTC+8）**　功能主干核至 [#333](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/333)。已合普通播种扣种保护、存档撞轨补跑及已死目标不耗普攻；正式跨区、首存同交、冷启动和真机验收仍待办。
+> **流转快照 · 2026-12-19 12:35（UTC+8）**　功能主干核至 [#338](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/338)。补存宿主边界、普通同距拾取及已过期悬赏操作已更新；正式跨区、首存同交、冷启动和真机验收仍待办。
 
 
 本页回答「谁在做、做到哪、下一位怎么接」。版本与合并结果见[交付板](DELIVERY-BOARD.md)；九区规格见[整合总账](R2-PRODUCTION-INTEGRATION.md)和[九章主线](DESIGN-R2-MAINLINE-SPINE.md)。初版核对到 [#125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/125)。R2 仍未开放，v1 默认不动，[美术资产制作](R2-STEPS-ART.md)与体验测试暂缓，先做世界、玩法和任务，未部署。源码复审不是实机验收。
