@@ -524,6 +524,8 @@ interface Agent {
   lastSummaryMs: number;
   /** 自上次远景摘要以来有未完成的退避;途中到达、放弃也不补算这段做工。 */
   summaryRetreated: boolean;
+  /** 本次真的跑进安全圈，低血近景不为向圈外招呼而折返；不落档。 */
+  shelteredAfterFlee: boolean;
   workAccumMs: number;
   lastPersistMs: number;
   persistedX: number;
@@ -591,10 +593,14 @@ export function createNpcSim(
 
   /* ── 世界几何(每次现问端口,不缓存:地图 / 镇子由世界说了算)── */
   const limit = (): number => port.mapSize();
-  const inTown = (x: number, y: number): boolean => {
-    const c = port.townCenter();
-    return Math.hypot(x - c.x, y - c.y) <= port.townRadius();
+  const inTown = (x: number, y: number, circle?: { x: number; y: number; radius: number }): boolean => {
+    const c = circle ?? port.townCenter();
+    return Math.hypot(x - c.x, y - c.y) <= (circle?.radius ?? port.townRadius());
   };
+
+  function canSocialWhileSheltered(a: Agent, x: number, y: number): boolean {
+    return !a.shelteredAfterFlee || inTown(x, y);
+  }
 
   function emit(type: NpcSimEvent['type'], a: Agent, atMs: number): void {
     stats.eventsEmitted++;
@@ -765,7 +771,7 @@ export function createNpcSim(
       stuckTicks: 0, stallTicks: 0, bestDist: Infinity, avoid: keep ? prev.avoid : [],
       homeCoolUntilMs: keep ? prev.homeCoolUntilMs : 0,
       nightPostRetryMs: 0,
-      mode: 'NEAR', lastSummaryMs: nowMs, summaryRetreated: false, workAccumMs: 0,
+      mode: 'NEAR', lastSummaryMs: nowMs, summaryRetreated: false, shelteredAfterFlee: false, workAccumMs: 0,
       lastPersistMs: nowMs, persistedX: x, persistedY: y, levelUpDirty: false, holdUntilMs: keep ? prev.holdUntilMs : 0,
       talkSocialTarget: null, gone: false,
     };
@@ -1108,7 +1114,7 @@ export function createNpcSim(
         nowMs < a.waitUntilMs || nowMs - a.behaviorSinceMs > NPC_BEHAVIOR_TIMEOUT_MS || exclude.includes(t.refId)) return false;
     const p = playerSnap.find(player => player.id === t.refId);
     return p !== undefined && Math.hypot(p.x - a.x, p.y - a.y) <= NPC_SOCIAL_RANGE &&
-      Math.hypot(p.x - t.x, p.y - t.y) >= NPC_ARRIVE_EPS;
+      canSocialWhileSheltered(a, p.x, p.y) && Math.hypot(p.x - t.x, p.y - t.y) >= NPC_ARRIVE_EPS;
   }
 
   /* ── 决策 ── */
@@ -1199,7 +1205,7 @@ export function createNpcSim(
       if (priorSocialId !== null && p.id === priorSocialId) {
         priorSocialDistance = priorSocialDistance === undefined && Number.isFinite(d) ? d : null;
       }
-      if (d > NPC_SOCIAL_RANGE || d >= nearest) continue;
+      if (d > NPC_SOCIAL_RANGE || d >= nearest || !canSocialWhileSheltered(a, p.x, p.y)) continue;
       if (leashed && Math.hypot(p.x - a.homeX, p.y - a.homeY) > NPC_CHILD_HOME_RADIUS) continue;
       nearest = d;
       socialTarget = { x: p.x, y: p.y, refId: p.id };
@@ -1358,12 +1364,18 @@ export function createNpcSim(
 
   function actFlee(a: Agent, nowMs: number): void {
     const target = a.target;
-    if (target === null || inTown(a.x, a.y)) {
+    const canWitnessEntry = target !== null && ordinaryCraftHomeRoom === roomId && a.mode === 'NEAR' &&
+      a.stage === 'ADULT' && !a.gone && !tethered(a) && a.hp > 0 && a.hp < NPC_FLEE_HP_RATIO;
+    // 用这一步同一个原生安全圈判前后：只有脚真从外跨进，不能拿旧 FLEE 标签或圈变大当实步。
+    const circle = canWitnessEntry ? { ...port.townCenter(), radius: port.townRadius() } : undefined;
+    if (target === null || inTown(a.x, a.y, circle)) {
       a.target = null;
       a.done = true;
       return;
     }
+    const x = a.x, y = a.y;
     const r = approach(a, target, NPC_RUN_STEP, NPC_ARRIVE_EPS, nowMs);
+    if (circle !== undefined && (a.x !== x || a.y !== y) && inTown(a.x, a.y, circle)) a.shelteredAfterFlee = true;
     if (r === 'ARRIVED') {
       a.target = null;
       a.done = true;
@@ -1470,7 +1482,8 @@ export function createNpcSim(
     }
     const playerId = target.refId;
     const p = playerSnap.find((q) => q.id === playerId);
-    if (p === undefined) {
+    // 旧圈内目标后来出圈也不追；不记回避，手动搭话照旧。
+    if (p === undefined || !canSocialWhileSheltered(a, p.x, p.y)) {
       a.target = null;
       a.done = true;
       return;
@@ -1541,6 +1554,9 @@ export function createNpcSim(
   function nearStep(a: Agent, nowMs: number, rng: () => number): void {
     stats.nearSteps++;
     decayNeeds(a, NPC_TICK_MS / 1000);
+    if (a.shelteredAfterFlee && (a.stage !== 'ADULT' || a.hp >= NPC_FLEE_HP_RATIO || !inTown(a.x, a.y))) {
+      a.shelteredAfterFlee = false;
+    }
     if (nowMs < a.holdUntilMs) {
       recheckCraftHomeWork(a);
       continueRetreat(a, nowMs);
@@ -1623,6 +1639,7 @@ export function createNpcSim(
       if (mode !== a.mode) {
         a.mode = mode;
         a.talkSocialTarget = null;
+        a.shelteredAfterFlee = false;
         if (!hasRetreatTarget(a) || nowMs - a.behaviorSinceMs > NPC_BEHAVIOR_TIMEOUT_MS) {
           a.target = null;
           a.done = true;
