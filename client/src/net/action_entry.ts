@@ -821,13 +821,15 @@ function inlinePayload(payload: Record<string, unknown>): string {
 /**
  * 回执语境(WS-FND-332,G38):回执本身是服务端的事,「这件产物对主线意味着什么」是客户端才知道的,所以由调用方以**可选入参**递进来。
  * 本文件保持零 import(类别查询在 `net/item_tool_flag.ts#toolFlagOf`,主线步号来自 `main.ts` 里的 `mainlineView`),
- * 两个字段都缺省 / 不确定 ⇒ 一句都不加,回执与改前逐字相同。
+ * 没有相应的可信语境时，仍走原回执文案。
  */
 export interface ReceiptContext {
   /** 主线当前步号;还没收到主线帧 / 不知道 ⇒ `undefined`(只有恰好是整数 2 才会触发提示)。 */
   mainlineStep?: number;
   /** 产物是不是工具:`true` / `false`;内容表里不认识 ⇒ `undefined`(不知道就不替它说「不是工具」)。 */
   isTool?: (itemId: number) => boolean | undefined;
+  /** Optional catalogue lookup admitted only by the current ordinary receipt's owner. */
+  craftProductName?: (itemId: number) => string | undefined;
 }
 
 /**
@@ -846,6 +848,26 @@ function notToolHint(r: EntryReceipt, ctx: ReceiptContext | undefined): string {
   const id = r.effect?.itemId;
   if (typeof id !== 'number' || !Number.isInteger(id)) return '';
   return ctx.isTool(id) === false ? ` ${NOT_TOOL_HINT}` : '';
+}
+
+/** Render only the ordinary paid CRAFT shape; other result fields keep their old display rules. */
+function namedCraftLine(r: EntryReceipt, ctx: ReceiptContext | undefined): string | null {
+  const lookup = ctx?.craftProductName, effect = r.effect;
+  if (r.action !== 'CRAFT' || r.ok !== true || r.kind !== 'OK' || r.reason !== undefined ||
+      typeof lookup !== 'function' || effect === null || typeof effect !== 'object' || Array.isArray(effect) ||
+      effect.line !== undefined) return null;
+  const { itemId, produced, ...other } = effect;
+  const consumed = other.consumed;
+  if (typeof itemId !== 'number' || !Number.isSafeInteger(itemId) || itemId <= 0 ||
+      typeof produced !== 'number' || !Number.isSafeInteger(produced) || produced <= 0 ||
+      consumed === null || typeof consumed !== 'object' || Array.isArray(consumed)) return null;
+  const materials = Object.entries(consumed);
+  if (!materials.every(([id, n]) => /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) &&
+        typeof n === 'number' && Number.isSafeInteger(n) && n >= 0) ||
+      !materials.some(([, n]) => typeof n === 'number' && n > 0)) return null;
+  const name = lookup(itemId);
+  if (typeof name !== 'string' || name === '' || name.trim() !== name || /[\u0000-\u001f\u007f\u2028\u2029]/.test(name)) return null;
+  return ` ${name} ×${produced}${inlinePayload(other)}`;
 }
 
 /**
@@ -873,7 +895,7 @@ export function describeEntryReceipt(r: EntryReceipt, ctx?: ReceiptContext): str
       const lead = typeof note === 'string' && note.trim() !== '' ? `【${note.trim()}】` : '';
       return `${what} ✓ ${lead}${line}`;
     }
-    return `${what} ✓${inlinePayload(r.effect ?? {})}${notToolHint(r, ctx)}`;
+    return `${what} ✓${namedCraftLine(r, ctx) ?? inlinePayload(r.effect ?? {})}${notToolHint(r, ctx)}`;
   }
   switch (r.kind) {
     case 'PERMISSION':
