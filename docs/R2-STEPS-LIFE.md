@@ -30,6 +30,8 @@
 
 > **名册送审资料已独审：居民代理**｜[正式身份与实际岗位对照](R2-RESIDENT-ROLE-LIFECYCLE.md)列出现有身份、候选人选和同版可达脚。正式获准全集与唯一写者尚未具备，不预种、不加载。
 
+> **公开工棚牌只指路（待接）**｜溪湾 `creek-bay-graybox@2` 的 M 工棚原牌 #516（26,15）仅登记给 `creek-bay:prepare-a-route`。`@1` 隔离预览已有只读路引，不是正式接线或授权。正式房须有同房本人当前固定步骤的只读来源，并核实原牌在位、本人同层干地且视线通达；缺一不显示。只指路，不报现任或空岗，不发新任务、不改进度，不算九区验收。
+
 **让原生加载器只接管已封存的名册** · [认领与原范围](R2-TASK-BOARD.md#r2-npc-01) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_native_resident_room_scope.ts](../server/src/npc/r2_native_resident_room_scope.ts) · [npc_live.ts](../server/src/npc/npc_live.ts) · [livingworld_sqlite_store.ts](../server/src/db/livingworld_sqlite_store.ts) · [r2_resident_role_runtime.ts](../server/src/npc/r2_resident_role_runtime.ts)
