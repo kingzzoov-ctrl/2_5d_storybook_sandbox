@@ -123,7 +123,7 @@
   - [#289](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/289) 已合，修复 [#284](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/284) 的浏览器空房键；桌面再次欢迎撤旧按钮，到本人完整快照及本线背包才显示并刷新可做数量。触屏及其他入口未改，未跑浏览器。
 - [ ] **R2-ECO-06｜P2｜后续｜经济：渡运与糖汐烘焙。** 同批干湿、过期与拒收处理，安全返原岸、记录真实入库。只凭公仓/批次可做动态工单，不混固定章。 <a name="r2-eco-06"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-06)
   - [#298](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/298) 普通桌面键 3 只在产物真进本人背包时显示实际物名、件数；不替代投料、领取、持久或触屏修复。
-  - 执行中：`sol_economy_dec19`｜手机炼金只修已欢迎的同人/本线完整快照和背包；同物理连接再次欢迎需暂停，禁止自动重发｜2026-12-19 10:36（UTC+8）｜认领时主干 `37af281c29910c18e7a34a5e771009937d3e7a4a`。
+  - 执行中：`sol_economy_dec19`｜核手机同一已欢迎连接四类原炼金入口只允许实发一笔，其他等待不排队；不改桌面、服务器或权限｜2026-12-19 10:54（UTC+8）｜认领时主干 `0f84fca8013d4596f52e8afef4a6ba763d43ad2a`。
 - [ ] **R2-ECO-07｜P2｜后续｜经济：炼金和有界动态委托。** 原工位、真实扣发与掉落先接齐；AI 不直接定额度或改进度。工单基于实际库存、当班和真实履约，始终与固定任务分账。[#130](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/130) 只补原炼金室的双家具同房提示，正式制作与动态委托仍未完成。 <a name="r2-eco-07"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-07)
 
 ## 5｜战斗、成长与操作
@@ -147,6 +147,7 @@
 
 - [ ] **R2-NPC-01｜P1｜阻塞｜居民＋总装：NPC 名册预留接原生加载器。** 只加载实际预留过的同一名册，保同房/同档/同世代、停旧写者，防验完预留至写入之间被抢；手工旧未封非空房不自动接管。 <a name="r2-npc-01"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-01)
 - [ ] **R2-NPC-02｜P1｜待审（普通退避已合，岗位未交）｜居民：河原居民真的走到岗。** 实体成人、准班、原路线与脚点全真；撞实物、湿路、非当前治理不授岗。公告仍只是等待/找人，不签收或推进任何人的章。 <a name="r2-npc-02"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-02)
+  - [#302](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/302) 普通文件档低血成年居民的原狩猎查询若确实因玩家避让漏掉同拍活强怪，只补退避判断。坏坐标或其他缺证保留原行为，不重扫玩家/生物、不改预约。
   - [#299](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/299) 普通文件档低血成年居民真跑入安全圈后，不再主动追圈外玩家；圈内社交、手动搭话和夜岗不变，不设置移动禁区。
   - [#288](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/288) 普通文件房原成年守卫近景夜间回原岗；原对话续步、避险、吃饭和休养保留，不算河原任用。
   - [#276](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/276) 已合：只有同原社交目标真实换位且第一步确实走近才更新追随进度；非整张居民卡。`sol_lineage_dec19` 续夜岗。
