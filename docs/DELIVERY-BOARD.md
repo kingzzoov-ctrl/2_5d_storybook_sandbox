@@ -6,7 +6,13 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 12 月 19 日最新核对｜13:43（UTC+8）
+## 12 月 19 日最新核对｜13:56（UTC+8）
+
+- **普通运行修正：** [#377](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/377) 搜索输入不再带动角色，[#378](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/378) 同点的普通成年居民按原活体确认采集预约，[#379](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/379) 对话提示不接受鼠标副键或笔侧键，[#382](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/382) 合成不再对被拒退款说已退回。 仅静态复核，未测试或部署。
+- **九区设计前置：** [#380](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/380) 明确过门回执不等于对岸实际落身；[#381](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/381) 拆出九章个人任务的接取、真动作、本人一次完成和界面消费者。现有隔离批准不涵盖新邮路页面或普通入口，均未接运行。
+- **优先未交：** 冷入房时，若旧包未知而个人差事读回，现有发奖可能使后续保存只写入部分背包；已静态确认路径，未观察到实档损坏，须先绑定同一原档再发奖或封章。跨区正式去回、穿戴和真机仍未签收。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。
+
+### 前次核对｜13:43（UTC+8）
 
 - **普通路径：** [#369](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/369) 普通手机闲聊保留原话，可选 NPC AI 不再重播固定差事回执。[#371](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/371) 手机炼金「停止」后仍可显示同一笔已证取回，旧结果不补判；[#373](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/373) 搜索数字不误播种，鼠标旁键不误攻；[#374](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/374) 居民实际显示脚位与地形高程对齐；[#375](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/375) 悬赏交付结果不明时先对账，不称物品没动。
 - **前置，不算实装：** [#370](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/370) 装配层能统一核可选邻边；当前没有正式同代输入，不宣称崖面已补。[#372](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/372) 只记录建造事件与本人同档提交的证据边界，不改保存顺序。
