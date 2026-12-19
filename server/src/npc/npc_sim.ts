@@ -483,7 +483,7 @@ export type NpcGuardedThreatRead = (
   readOriginal: () => boolean,
 ) => boolean;
 
-type ArrivalEntry = boolean | 'CRAFT_HOME' | 'SOCIAL_CONTACT';
+type ArrivalEntry = boolean | 'CRAFT_HOME' | 'SOCIAL_CONTACT' | 'GATHER_FOOT';
 
 interface AvoidEntry {
   id: string;
@@ -916,6 +916,7 @@ export function createNpcSim(
     if (dist <= eps) {
       const arrived = checkArrivalEntry === 'CRAFT_HOME' ? canEnterCraftHome(a, tx, ty) :
         checkArrivalEntry === 'SOCIAL_CONTACT' ? !socialSpanBlocked(a, tx, ty) :
+        checkArrivalEntry === 'GATHER_FOOT' ? !port.blocked(Math.floor(a.x), Math.floor(a.y)) :
         (!checkArrivalEntry ||
           (Math.floor(a.x) === Math.floor(tx) && Math.floor(a.y) === Math.floor(ty)) ||
           canEnter(a.x, a.y, tx, ty));
@@ -1322,7 +1323,10 @@ export function createNpcSim(
       return;
     }
     const t = a.target;
-    const r = approach(a, t, NPC_WALK_STEP, NPC_ARRIVE_EPS, nowMs);
+    // 只核本人原生预订这条路线的实际脚格；采集目标本身可以是实心。
+    const checkGatherFoot = ordinaryCraftHomeRoom === roomId && a.mode === 'NEAR' &&
+      a.stage === 'ADULT' && !a.gone && a.hp > 0 && !tethered(a) && t.gatherReservedFor === a.npcId;
+    const r = approach(a, t, NPC_WALK_STEP, NPC_ARRIVE_EPS, nowMs, checkGatherFoot ? 'GATHER_FOOT' : false);
     if (r !== 'ARRIVED') return;
     a.target = null;
     a.done = true;
