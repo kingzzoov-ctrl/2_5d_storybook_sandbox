@@ -215,7 +215,7 @@
 | 可分派的首块 | 已有原事实；接正式前还要什么 |
 | --- | --- |
 | 晨曦 · `first-shift` | [本人的邮站原链](../server/src/net/r2_dawn_opening_room.ts#L103-L131)：选 postal 并非已领，`holdingPostal` 只证托管，`shift:postal` 才证桥头收件；[现成只读口](../server/src/net/r2_dawn_opening_room.ts#L157-L170)不另给原收件事件号。缺个人接受／收件引用和真实玩家读者；书签不证明跨区，工坊不可用不改名成多一条完成路。 |
-| 溪湾 · `return-water-witness` | [既有 `ownHandoff`](../server/src/quests/r2_creek_bay_chapter.ts#L370-L392)只在外层空闲、本人出工与两份本人见证吻合时给终态；公开通水或只有相同路由不够。已批准范围只读，不能为让读口有值去调用 `witness`。 |
+| 溪湾 · `return-water-witness` | [既有 `ownHandoff`](../server/src/quests/r2_creek_bay_chapter.ts#L370-L392)核真实同房同访次的本人、外层事务空闲、本人的合格出工，以及[同一次 `witness:minimum` 事件在固定任务账和本人章账的两份投影](../server/src/quests/r2_creek_bay_chapter.ts#L190-L213)。公水和队友不能代签。正式只读另获批准后才接本人界面，仅显示这一步；不调用 `witness`、不借隔离 D2，也不给通行或奖。 |
 | 河原 · `first-mill-load` | [现有地方粮单](../server/src/sim/r2_orchard_local_grain.ts#L153-L189)由需求动态发单，且 `run(read)` 会处理到期，不当固定目标的只读消费。缺 J 原粮批、本人真入磨／出秤和 K 原托管收件串成同批；先交这三个实际来源。 |
 | 风廊 · `split-shift` | [W8 原练习记录](../server/src/sim/r2_wind_cloud_dispatch.ts#L110-L118)只保上下两种示教旗形，不保当班时读数。先由两个真实岗位分别产有效时窗，再对读不同相位；过外梯或带样信不能代两窗。 |
 | 夜窑 · `shift-manual` | [K6 原手册与验收联](../server/src/sim/r2_night_kiln_shift_story.ts#L301-L327)在本人已安全返回后各读、再本人存。读原件本身记内存；只读许可下不能从未读状态补作业。须把两份独立原件的来源与版次接进正式本人回查，不从隔离存条推事故原因。 |
