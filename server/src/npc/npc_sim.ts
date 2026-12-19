@@ -1565,6 +1565,11 @@ export function createNpcSim(
       return;
     }
     if (r === 'ARRIVED') {
+      // 本房成年真正接触原目标后，旧追路的连续堵拍不带到下一段。
+      if (ordinaryCraftHomeRoom === roomId && checkArrivalEntry === 'SOCIAL_CONTACT' &&
+          nightWatch?.npcId !== a.npcId && a.stuckTicks > 0) {
+        a.stuckTicks = 0;
+      }
       a.bestDist = Infinity;
       a.stallTicks = 0;
       a.social = clamp01(a.social - NPC_TICK_MS / 1000 / 10);
