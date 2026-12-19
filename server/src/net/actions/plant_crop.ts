@@ -87,6 +87,16 @@ export function plantSeedAt(
     };
   }
 
+  // 原生麦株在物件层；cropAt 只看后来播种的作物。
+  if (itemId === 123) {
+    const material = ctx.materialsOf();
+    if (material !== null && Object.is(material, ctx.host) &&
+        typeof material.blockAt === 'function' && typeof material.nativeAt === 'function' &&
+        material.blockAt(x, y) === itemId && material.nativeAt(x, y) === true) {
+      return { ok: false, kind: 'INVALID', reason: '这格还有小麦，先采收再播种。种子未扣。' };
+    }
+  }
+
   /* ── 7 扣件(唯一的失败写入口)。被拒 ⇒ 世界一格未动。 ── */
   const spend = ctx.applyInventory(ctx.actorId, { ops: [{ itemId, delta: -1 }] });
   if (!spend.allowed) {
