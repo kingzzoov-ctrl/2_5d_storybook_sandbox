@@ -1148,12 +1148,25 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       // only possible alchemy send is the explicit collect (no old timer or hotkey).
       if (readOwner !== null && !receivesForOwner) return;
       if (recovery) {
-        if (!recoveryCollectPending || stoppedWaiting) return;
+        if (!recoveryCollectPending) return;
+        const wasStopped = stoppedWaiting;
+        if (wasStopped) {
+          // Stop did not cancel the one actual manual collect. Be passive unless
+          // its admitted live link cleared the flight and really delivered cargo.
+          const e = receipt.effect;
+          if (readOwner === null || owner === null || !ready || readOwner() !== owner ||
+              readWait?.() !== null || unconfirmedLine !== null ||
+              receipt.ok !== true || receipt.kind !== 'OK' || receipt.reason !== undefined ||
+              e?.phase !== 'done' || !Array.isArray(e.results) ||
+              !isOwnAlchemySuccess({ kind: 'collect' }, e, ports.nameOf) ||
+              !e.results.every((row) => isRecord(row) && row.ok === true)) return;
+        }
         const reply = recoveryCollectLine(receipt);
         if (reply === null) return;
         recoveryCollectPending = false;
+        stoppedWaiting = false;
         line = reply;
-        names.remember(receipt);
+        if (!wasStopped) names.remember(receipt);
         render();
         return; // Even a legitimate current 'idle' is not a verdict on the old operation.
       }
