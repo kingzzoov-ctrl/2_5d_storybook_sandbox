@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-19 13:16（UTC+8）**　已核至 [#359](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/359)。新入板的同源救援、居民开工票和完工对话是设计，代码未接；[#358](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/358) 的潮盐返跑是隔离路线记录，非正常入口。六路新认领先做世界、玩法和固定任务；[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。
+> **流转快照 · 2026-12-19 13:27（UTC+8）**　核至 [#367](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/367)。[#366](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/366) 修果冻王第三阶段把野怪错当定向对象；[#367](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/367) 修现有热成年居民的真实制作工时把对话驻足错误计入。[#365](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/365) 核九区：镇、溪湾已有受信运行装配，七区只有隔离玩法；R2 正常入口仍未开放。金穗水车的独立操作仍未接；普通建造扣包/落地与个人进度同交、跨区写权、冷档和真机不是本轮签收。[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 儿童夜归不测试、不合并。 六路继续，未勾范围保持未勾。
 
 > **上次功能快照 · 2026-12-19 13:09（UTC+8）**　功能主干核至 [#357](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/357)。儿童只收已越界旧闲聊，同点公共战利品显示和皇冠锤提示已合；原自动复活真移位才提示本人，普通草甸献祭、已知漏存日志和撑杆防误扣已合；手机果茶未真机验收；旧购买键已屏蔽自动重复与被搜索消费的输入；广场砖真实铺设／回收仍待接；儿童夜归先不测、不合并；正式跨区、首存同交、冷启动和真机验收仍待办。
 
