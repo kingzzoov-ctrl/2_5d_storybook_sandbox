@@ -222,6 +222,7 @@ function main(): void {
   let onNpcDialogueLinkLost: (() => void) | undefined;
   let retireDesktopCraft: ((welcomed: boolean) => void) | undefined;
   let desktopCraftWelcome: Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }> | null = null;
+  let craftLabelLink: Readonly<{ session: SessionHandle; epoch: number; firstWelcome: object | null }> | null = null;
   let merchantShelf: MerchantShelfPanel | undefined;
   let merchantOwner: MerchantShelfOwner | null = null;
   let paintMerchantShelf: (() => void) | undefined;
@@ -346,6 +347,15 @@ function main(): void {
    */
   const keyGuard = new ActionKeyGuard();
 
+  function craftProductName(itemId: number): string | undefined {
+    const current = session, owner = desktopCraftWelcome;
+    if (owner === null || current?.ordinaryActionViewReady !== true || craftLabelLink?.firstWelcome !== owner ||
+        owner.session !== current || owner.epoch !== current.epoch || owner.actorId !== handle.store.localPlayerId) {
+      return undefined;
+    }
+    return ITEM_BY_ID.get(itemId)?.name;
+  }
+
   /* ── 动作入口(2026-11-15):让「合成 / 睡觉 / 开箱 / 派对开局」在浏览器里**真能按** ──
      ⚠️ 判定**不在本文件**:构建载荷、三类分支(参数不对 / 未连接 / 发)、回执文案
        全在 `net/action_entry.ts`(零 import、`tests/WS-FND-35-client-entry.test.ts` 有断言);
@@ -355,7 +365,7 @@ function main(): void {
     ...sessionPorts(() => session),
     gatherViewBlock: ({ x, y }) => gatherViewBlockAt(x, y),
     alchemySendGate: (request) => phoneAlchemySendGate?.(request) ?? null,
-  }, () => ({ mainlineStep: mainlineView?.step, isTool: toolFlagOf }));
+  }, () => ({ mainlineStep: mainlineView?.step, isTool: toolFlagOf, craftProductName }));
   const actionBinding = createActionBinding({
     entry: actionEntry,
     inputs: {
@@ -464,6 +474,11 @@ function main(): void {
       desktopCraftWelcome = current !== null && typeof w.roomId === 'string' && w.roomId !== '' &&
         typeof w.playerId === 'string' && w.playerId !== ''
         ? { session: current, epoch: current.epoch, roomId: w.roomId, actorId: w.playerId } : null;
+      // CRAFT receipts have no welcome tag. A second welcome on this physical socket cannot relabel them.
+      if (current !== null && (craftLabelLink === null || craftLabelLink.session !== current ||
+          craftLabelLink.epoch !== current.epoch)) {
+        craftLabelLink = { session: current, epoch: current.epoch, firstWelcome: desktopCraftWelcome };
+      }
     },
     onState(state, detail) {
       if (state !== 'live') desktopCraftWelcome = null;
