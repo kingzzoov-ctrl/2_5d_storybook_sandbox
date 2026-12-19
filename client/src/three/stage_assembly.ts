@@ -28,7 +28,7 @@ import {
   type IsoCamera,
   projectGridToScreen,
 } from '../stage/iso_camera.ts';
-import { type ChunkInput, buildChunkQuads } from '../stage/tile_mesh.ts';
+import { type ChunkInput, type EdgeContext, buildChunkQuads } from '../stage/tile_mesh.ts';
 import { emitChunkGeometry, validateChunkGeometry } from '../stage/chunk_geometry.ts';
 import { TERRAIN_UV_ATTRIBUTE } from '../stage/terrain_vcolor.ts';
 import { SHADER_PROGRAMS, SHADER_UNIFORMS, type ShaderName } from '../stage/shaders.ts';
@@ -106,21 +106,26 @@ export function cameraForward(): THREE.Vector3 {
  *   1. 几何自检(含顶点色长度/值域)通过;
  *   2. `dominantZGrid` 精确面数 == 写出面数(WS-09 U4);
  *   3. `exactFaces` 与 `buildChunkQuads` 不漂移。
+ * 邻边由调用方提供；写出与两道计数必须读同一份输入。
  */
-export function buildChunkGeometry(chunk: ChunkInput, lod: number): THREE.BufferGeometry {
-  const emitted = emitChunkGeometry(chunk, lod);
+export function buildChunkGeometry(
+  chunk: ChunkInput,
+  lod: number,
+  ctx: EdgeContext | undefined = undefined,
+): THREE.BufferGeometry {
+  const emitted = emitChunkGeometry(chunk, lod, ctx);
   const err = validateChunkGeometry(emitted);
   if (err !== null) {
     /* 几何与计数不一致是**结构性错误**,不能静默通过 —— 直接抛,让它在开发期就炸出来 */
     throw new Error(`buildChunkGeometry: ${err}`);
   }
-  const exact = exactFaceCount(chunk, lod);
+  const exact = exactFaceCount(chunk, lod, ctx);
   if (exact !== emitted.faceCount) {
     throw new Error(
       `buildChunkGeometry: dominantZGrid 精确面数 ${exact} ≠ 写出面数 ${emitted.faceCount}(${chunk.key} LOD${lod})`,
     );
   }
-  const drift = crossCheckExactFaces(chunk, lod);
+  const drift = crossCheckExactFaces(chunk, lod, ctx);
   if (drift !== null) throw new Error(`buildChunkGeometry: ${drift}`);
   /*
    * ★ WS-FND-193:把图集 UV 真的挂上几何。

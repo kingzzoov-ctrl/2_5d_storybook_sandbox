@@ -20,6 +20,12 @@ import { craftRows, craftSummary, craftTap, type CraftRow } from './craft_panel.
 import { placeTap, type PlaceTapOutcome, type PlaceView } from './place_tap.ts';
 
 type PlaceRequest = Extract<PlaceTapOutcome, { send: true }>['request'];
+type DesktopCraftOwner = Readonly<{ session: object; epoch: number; roomId: string; actorId: string }>;
+type ReadDesktopCraftOwner = () => DesktopCraftOwner | null;
+
+const sameDesktopOwner = (a: DesktopCraftOwner | null, b: DesktopCraftOwner | null): boolean =>
+  a !== null && b !== null && a.session === b.session && a.epoch === b.epoch &&
+  a.roomId === b.roomId && a.actorId === b.actorId;
 
 /** 装配根(main.ts)递进来的端口:本文件不读任何全局,也不碰会话。 */
 export interface TouchActionsPorts {
@@ -45,6 +51,10 @@ export interface TouchActionsPorts {
 
 export interface TouchActions {
   mount: (root: HTMLElement) => void;
+  /** Fine pointers mount only crafting, with live, connection-bound ownership. */
+  mountDesktopCraft: (root: HTMLElement, readOwner: ReadDesktopCraftOwner) => void;
+  /** Stops the window's capture-phase NPC binding before a desktop panel key reaches its target. */
+  ownsDesktopKey: (target: EventTarget | null) => boolean;
   /** 屏幕点是否落在本组控件上(给「UI 先于摇杆 / 攻击」的互斥判定用)。 */
   hitAt: (x: number, y: number) => boolean;
   /** 每个 HUD 帧调一次:背包换了才重算,没换就几乎零开销。 */
@@ -87,6 +97,13 @@ const btnCss = (right: number, bottom: number): string =>
 const S_ROW = 'min-height:48px;box-sizing:border-box;padding:6px 10px;display:flex;flex-direction:column;'
   + 'justify-content:center;border-top:1px solid rgba(246,217,168,.25);cursor:pointer;';
 
+function desktopButton(doc: Document, label = ''): HTMLButtonElement {
+  const button = doc.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  return button;
+}
+
 // Local hint from the same item definitions as the server. Only the server can authorize sowing.
 function selectedSeedName(itemId: number, have: HaveDetail): string | null {
   const count = have[String(itemId)] ?? 0;
@@ -97,12 +114,15 @@ function selectedSeedName(itemId: number, have: HaveDetail): string | null {
 
 export function createTouchActions(ports: TouchActionsPorts): TouchActions {
   let els: {
-    layer: HTMLElement; craftBtn: HTMLElement; placeBtn: HTMLElement; badge: HTMLElement;
+    layer: HTMLElement; craftBtn: HTMLElement; placeBtn: HTMLElement | null; badge: HTMLElement;
     panel: HTMLElement; summary: HTMLElement; list: HTMLElement; status: HTMLElement;
     sowButton: HTMLButtonElement | null;
     close: HTMLElement; notice: HTMLElement;
   } | null = null;
   let open = false;
+  let readDesktopOwner: ReadDesktopCraftOwner | undefined;
+  let desktopOpenedFor: DesktopCraftOwner | null = null;
+  let desktopSubmitted = false;
   /** 「收起 → 展开」通知的订阅者(装配根登记,用来收起占同一位置的炼金 / 悬赏面板;WS-FND-307)。 */
   const openedSubs: Array<() => void> = [];
   /** 点了「不能合成」的行时的理由(不发报文,所以状态行得由本文件自己说话)。 */
@@ -137,7 +157,8 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
    */
   const paintStatus = (): void => {
     if (els === null) return;
-    lastShown = panelStatusOf(ports.status(), lastShown);
+    lastShown = readDesktopOwner !== undefined && !desktopSubmitted
+      ? '点选配方尝试合成' : panelStatusOf(ports.status(), lastShown);
     if (!open) return;
     const text = note !== '' ? note : lastShown;
     if (els.status.textContent !== text) els.status.textContent = text;
@@ -147,41 +168,58 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     if (els === null) return;
     const doc = els.list.ownerDocument;
     const keep = els.list.scrollTop;
+    const desktop = readDesktopOwner !== undefined;
+    const focused = desktop && doc.activeElement?.parentElement === els.list
+      ? doc.activeElement.getAttribute('data-craft-id') : null;
+    let focusAgain: HTMLElement | undefined;
     if (els.sowButton === null) els.list.textContent = '';
     else {
       // Preserve the separate sow control (including keyboard focus), and keep recipe rows direct.
       for (const child of Array.from(els.list.children)) if (child !== els.sowButton) child.remove();
     }
     for (const r of rows) {
-      const row = doc.createElement('div');
-      row.style.cssText = S_ROW + (r.craftable ? '' : 'opacity:.55;');
+      const row = desktop ? desktopButton(doc) : doc.createElement('div');
+      row.style.cssText = S_ROW + (desktop
+        ? 'width:100%;align-items:flex-start;text-align:left;border-radius:0;'
+          + 'border-left:0;border-right:0;border-bottom:0;background:none;color:inherit;font:inherit;'
+        : '') + (r.craftable ? '' : 'opacity:.55;');
       row.setAttribute('role', 'button');
       row.setAttribute('aria-disabled', r.craftable ? 'false' : 'true');
       row.dataset.craftId = String(r.itemId);
       row.dataset.craftable = r.craftable ? '1' : '0';
-      const title = doc.createElement('div');
+      const title = doc.createElement(desktop ? 'span' : 'div');
       title.style.cssText = 'font-size:15px;font-weight:800;';
       title.textContent = r.output > 1 ? `${r.name} ×${r.output}` : r.name;
-      const sub = doc.createElement('div');
+      const sub = doc.createElement(desktop ? 'span' : 'div');
       sub.style.cssText = 'font-size:12px;opacity:.85;';
       sub.textContent = r.craftable ? r.needs : r.reason;
       row.append(title, sub);
       if (r.stationHint !== null) {
-        const station = doc.createElement('div');
+        const station = doc.createElement(desktop ? 'span' : 'div');
         station.style.cssText = 'font-size:12px;opacity:.85;';
         station.textContent = r.stationHint;
         row.appendChild(station);
       }
       els.list.appendChild(row);
+      if (focused === row.dataset.craftId) focusAgain = row;
     }
     els.list.scrollTop = keep;
     els.summary.textContent = summary;
+    if (focused !== null) (focusAgain ?? els.close).focus({ preventScroll: true });
   };
 
   /** 背包换了新对象才重算(`craftRows` 要扫全部配方,不能每帧跑)。 */
   const refresh = (): void => {
     const have = ports.have();
     if (have === lastHave) return;
+    if (readDesktopOwner !== undefined && lastHave !== null) {
+      const ids = Object.keys(have);
+      const old = lastHave;
+      if (ids.length === Object.keys(old).length && ids.every((id) => old[id] === have[id])) {
+        lastHave = have;
+        return;
+      }
+    }
     lastHave = have;
     rows = craftRows(have);
     summary = craftSummary(have);
@@ -194,6 +232,14 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
 
   const setOpen = (next: boolean): void => {
     if (els === null) return;
+    if (readDesktopOwner !== undefined) {
+      const owner = next ? readDesktopOwner() : null;
+      if (next && owner === null) return;
+      desktopOpenedFor = owner;
+      desktopSubmitted = false;
+      els.craftBtn.setAttribute('aria-expanded', String(next));
+      if (next) refresh();
+    }
     open = next;
     note = '';
     els.panel.style.display = open ? 'flex' : 'none';
@@ -205,6 +251,10 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     const out = craftTap(itemId, ports.have());
     if (!out.send) { note = out.reason; paintStatus(); return; }
     note = '';
+    if (readDesktopOwner !== undefined) {
+      if (!sameDesktopOwner(desktopOpenedFor, readDesktopOwner())) return;
+      desktopSubmitted = true;
+    }
     ports.craft(out.input);
     paintStatus();
   };
@@ -245,9 +295,12 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     ports.say(text);
   };
 
-  return {
-    mount(root): void {
+  const actions = {
+    mount(root: HTMLElement, readOwner?: ReadDesktopCraftOwner): void {
       if (els !== null) return;
+      readDesktopOwner = readOwner;
+      const desktop = readOwner !== undefined;
+      if (desktop) lastHave = null; // The new badge must be painted from this mount's first ready bag.
       const doc = root.ownerDocument;
       const mk = (css: string, parent: HTMLElement, text = ''): HTMLElement => {
         const e = doc.createElement('div');
@@ -262,22 +315,39 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         el.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); });
       };
       const layer = mk(S_ROOT, root);
-      layer.id = 'touch_actions';
+      layer.id = desktop ? 'desktop_craft_actions' : 'touch_actions';
 
-      const craftBtn = mk(btnCss(76, 180), layer, '合成');
-      craftBtn.dataset.touchAction = 'craft';
+      const craftBtn = desktop ? desktopButton(doc, '制作配方') : mk(btnCss(76, 180), layer, '合成');
+      if (desktop) {
+        craftBtn.style.cssText = S_CARD + 'right:12px;bottom:112px;min-height:44px;padding:6px 12px;'
+          + 'font:700 15px system-ui,sans-serif;color:inherit;pointer-events:auto;cursor:pointer;';
+        craftBtn.hidden = true;
+        craftBtn.setAttribute('aria-controls', 'desktop_craft_panel');
+        craftBtn.setAttribute('aria-expanded', 'false');
+        layer.appendChild(craftBtn);
+      } else craftBtn.dataset.touchAction = 'craft';
       craftBtn.setAttribute('role', 'button');
-      craftBtn.setAttribute('aria-label', '合成面板');
+      craftBtn.setAttribute('aria-label', desktop ? '制作配方' : '合成面板');
       const badge = mk('position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;border-radius:10px;'
         + 'display:none;align-items:center;justify-content:center;font-size:12px;font-weight:800;'
         + 'background:#ff7a7a;color:#fff;border:2px solid #3e2723;box-sizing:border-box;padding:0 4px;', craftBtn);
-      press(craftBtn, () => setOpen(!open));
+      if (desktop) {
+        craftBtn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+        craftBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (els?.craftBtn !== craftBtn || !craftBtn.isConnected || craftBtn.hidden) return;
+          setOpen(!open);
+          if (open && els?.craftBtn === craftBtn) els.close.focus({ preventScroll: true });
+        });
+      } else press(craftBtn, () => setOpen(!open));
 
-      const placeBtn = mk(btnCss(76, 116), layer, '放置');
-      placeBtn.dataset.touchAction = 'place';
-      placeBtn.setAttribute('role', 'button');
-      placeBtn.setAttribute('aria-label', ACTION_KEYS.q.label);
-      press(placeBtn, onPlace);
+      const placeBtn = desktop ? null : mk(btnCss(76, 116), layer, '放置');
+      if (placeBtn !== null) {
+        placeBtn.dataset.touchAction = 'place';
+        placeBtn.setAttribute('role', 'button');
+        placeBtn.setAttribute('aria-label', ACTION_KEYS.q.label);
+        press(placeBtn, onPlace);
+      }
 
       /* 面板贴左、让出右侧两列按钮;**不**贴底:左下角是浮动摇杆的拇指区,面板压在那里,打开面板时手指落下就被 UI 吃掉、
          摇杆起不来。
@@ -287,26 +357,49 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
          那样按视口算布局。
          高度取 100vh-200px 且不超过 400px:竖屏 844 高时底边在 y≈492,横屏 390 高时在 y≈282
          (快捷栏顶在 y=283,横屏只差 1px),两种朝向的左下角都留出拇指区。 */
-      const panel = mk(`${S_CARD}left:calc(8px + env(safe-area-inset-left,0px));`
-        + 'top:calc(92px + env(safe-area-inset-top,0px));'
-        + 'width:min(calc(100vw - 148px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)),320px);'
-        + 'max-height:min(calc(100vh - 200px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)),400px);'
+      const panel = mk(S_CARD + (desktop
+        ? 'right:12px;bottom:164px;width:min(340px,calc(100vw - 24px));'
+          + 'max-height:min(400px,max(86px,calc(100vh - 176px)));'
+        : 'left:calc(8px + env(safe-area-inset-left,0px));'
+          + 'top:calc(92px + env(safe-area-inset-top,0px));'
+          + 'width:min(calc(100vw - 148px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)),320px);'
+          + 'max-height:min(calc(100vh - 200px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)),400px);')
         + 'display:none;flex-direction:column;pointer-events:auto;', layer);
-      panel.id = 'touch_craft_panel';
+      panel.id = desktop ? 'desktop_craft_panel' : 'touch_craft_panel';
       panel.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
       const head = mk('display:flex;align-items:center;gap:6px;padding:2px 2px 2px 10px;flex:none;', panel);
       const summaryEl = mk('flex:1;font-size:13px;font-weight:700;', head);
-      const close = mk('width:44px;height:44px;flex:none;display:flex;align-items:center;justify-content:center;'
-        + 'font-size:20px;font-weight:800;cursor:pointer;', head, '✕');
-      close.dataset.touchAction = 'craft-close';
+      const closeStyle = 'width:44px;height:44px;flex:none;display:flex;align-items:center;justify-content:center;'
+        + 'font-size:20px;font-weight:800;cursor:pointer;';
+      const close = desktop ? desktopButton(doc, '✕') : mk(closeStyle, head, '✕');
+      if (desktop) {
+        close.style.cssText = closeStyle + 'border:0;background:none;color:inherit;';
+        head.appendChild(close);
+        const dismiss = (): void => {
+          if (els?.craftBtn !== craftBtn || !craftBtn.isConnected) return;
+          setOpen(false);
+          craftBtn.focus();
+        };
+        close.addEventListener('click', (ev) => { ev.stopPropagation(); dismiss(); });
+        layer.addEventListener('keydown', (ev) => {
+          if (els?.layer !== layer || !layer.isConnected) return;
+          // Let native Tab and the first Enter/Space activate the focused button, not the world.
+          ev.stopPropagation();
+          if (ev.key === 'Escape' && open) { ev.preventDefault(); dismiss(); }
+          else if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ')) ev.preventDefault();
+        });
+        // Keyup still reaches InputSource to release movement held before focusing this card.
+      } else {
+        close.dataset.touchAction = 'craft-close';
+        press(close, () => setOpen(false));
+      }
       close.setAttribute('role', 'button');
       close.setAttribute('aria-label', '关闭合成面板');
-      press(close, () => setOpen(false));
       /* 列表自己滚;用 click 触发(滚动手势不会误合成),pointerdown 已在面板上挡掉冒泡。 */
       const list = mk('flex:1 1 auto;overflow-y:auto;min-height:0;touch-action:pan-y;'
         + 'overscroll-behavior:contain;-webkit-overflow-scrolling:touch;', panel);
       let sowButton: HTMLButtonElement | null = null;
-      if (ports.sow !== undefined) {
+      if (!desktop && ports.sow !== undefined) {
         const sow = doc.createElement('button');
         sow.type = 'button';
         sow.dataset.touchAction = 'sow';
@@ -316,6 +409,8 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         // Leave pointerdown to the panel and native scrolling; only a click may sow.
         sow.addEventListener('keydown', (ev) => {
           if (ev.key === ' ' || ev.code === 'Space' || ev.key === 'Enter') ev.stopPropagation();
+          // Preserve native first activation, but do not re-submit sowing on a held Enter.
+          if (ev.isTrusted === true && ev.repeat && ev.key === 'Enter') ev.preventDefault();
         });
         sow.addEventListener('click', (ev) => {
           ev.stopPropagation();
@@ -326,10 +421,16 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       }
       list.addEventListener('click', (ev) => {
         const row = (ev.target as HTMLElement).closest<HTMLElement>('[data-craft-id]');
+        if (desktop) {
+          ev.stopPropagation();
+          if (!open || els?.list !== list || !row?.isConnected || row.parentNode !== list ||
+              row.dataset.craftable !== '1') return;
+        }
         if (row !== null) onCraftRow(Number(row.dataset.craftId));
       });
       const status = mk('flex:none;font-size:12px;padding:6px 10px;min-height:30px;box-sizing:border-box;'
         + 'border-top:1px solid rgba(246,217,168,.45);color:#ffe9b8;', panel);
+      if (desktop) status.setAttribute('aria-live', 'polite');
 
       /* ★ WS-FND-226:合成飘字靠左放进圆钮列左边的带里,叠在提示卡(bottom:124)上方、飘字条(bottom:244)下方;
          两行封顶并裁掉多余(理由写不下的部分状态行里还有一份)。修前它贴右 + 60vw 宽,压着飘字条与圆钮。 */
@@ -343,9 +444,16 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       els = { layer, craftBtn, placeBtn, badge, panel, summary: summaryEl, list, sowButton, status, close, notice };
     },
 
+    mountDesktopCraft(root: HTMLElement, readOwner: ReadDesktopCraftOwner): void {
+      actions.mount(root, readOwner);
+    },
     isOpen() { return open; },
     close() { if (open) setOpen(false); },
     subscribeOpened(fn) { openedSubs.push(fn); },
+    ownsDesktopKey(target) {
+      return readDesktopOwner !== undefined && els !== null &&
+        target instanceof Node && els.layer.contains(target);
+    },
 
     hitAt(x, y): boolean {
       if (els === null) return false;
@@ -353,11 +461,19 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         const r = el.getBoundingClientRect();
         return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
       };
-      return inside(els.craftBtn) || inside(els.placeBtn) || (open && inside(els.panel));
+      return (!els.craftBtn.hidden && inside(els.craftBtn)) ||
+        (els.placeBtn !== null && inside(els.placeBtn)) || (open && inside(els.panel));
     },
 
     update(): void {
       if (els === null) return;
+      if (readDesktopOwner !== undefined) {
+        const owner = readDesktopOwner();
+        if (open && !sameDesktopOwner(desktopOpenedFor, owner)) setOpen(false);
+        const hidden = owner === null;
+        if (els.craftBtn.hidden !== hidden) els.craftBtn.hidden = hidden;
+        if (hidden) return;
+      }
       refresh();
       paintStatus();
     },
@@ -366,6 +482,9 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       if (noticeTimer !== null) clearTimeout(noticeTimer);
       els?.layer.remove();
       els = null;
+      readDesktopOwner = undefined;
+      desktopOpenedFor = null;
     },
-  };
+  } satisfies TouchActions;
+  return actions;
 }
