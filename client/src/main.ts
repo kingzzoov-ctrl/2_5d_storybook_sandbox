@@ -46,7 +46,7 @@ import { ITEM_BY_ID } from '../../shared/constants/items.ts';
 import { type NpcWireDef } from '../../shared/net/delta.ts';
 import {
   CONNECT_TIMEOUT_MS, HANDSHAKE_TIMEOUT_MS, RECONNECT_FACTOR, RECONNECT_MAX_MS,
-  createSession, type SessionHandle,
+  createSession, type SessionEvents, type SessionHandle,
 } from './net/session.ts';
 /* ★ WS-FND-184:地形块存储 —— 服务端下行的块在客户端这一侧的落点(`net/chunk_store.ts`)。
    与 `store` 同一纪律:**由本文件持有、传给会话**(理由见下面 `createSession` 的接线点)。 */
@@ -216,6 +216,7 @@ function main(): void {
   let onAlchemyLinkLost: (() => void) | undefined;
   let onNpcDialogueLinkLost: (() => void) | undefined;
   let retireDesktopCraft: (() => void) | undefined;
+  let desktopCraftWelcome: Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }> | null = null;
   let merchantShelf: MerchantShelfPanel | undefined;
   let merchantOwner: MerchantShelfOwner | null = null;
   let paintMerchantShelf: (() => void) | undefined;
@@ -445,6 +446,21 @@ function main(): void {
    */
   const chunkStore = new ClientChunkStore();
   const firstPick = createFirstPickTrail();
+  // The render store does not publish a room id. Keep the actual welcome seat for desktop crafting only.
+  const withDesktopCraftWelcome = (events: SessionEvents): SessionEvents => ({
+    ...events,
+    onWelcome(w) {
+      events.onWelcome?.(w);
+      const current = session;
+      desktopCraftWelcome = current !== null && typeof w.roomId === 'string' && w.roomId !== '' &&
+        typeof w.playerId === 'string' && w.playerId !== ''
+        ? { session: current, epoch: current.epoch, roomId: w.roomId, actorId: w.playerId } : null;
+    },
+    onState(state, detail) {
+      if (state !== 'live') desktopCraftWelcome = null;
+      events.onState?.(state, detail);
+    },
+  });
 
   if (url !== null) {
     session = createSession({
@@ -468,7 +484,7 @@ function main(): void {
       handshakeTimeoutMs: HANDSHAKE_TIMEOUT_MS,
       reconnectMaxMs: RECONNECT_MAX_MS,
       reconnectFactor: RECONNECT_FACTOR,
-      events: {
+      events: withDesktopCraftWelcome({
         /* 帧到达:渲染循环自己在读 `handle.store`,这里**不需要**触发重画。
            只把"坏包/空帧"留痕,便于自检脚本读。 */
         onFrame: () => { /* 渲染循环每帧自读 store */ },
@@ -692,7 +708,7 @@ function main(): void {
             npcPanel.onTalk(r.effect);
           }
         },
-      },
+      }),
     });
   }
 
@@ -1029,7 +1045,12 @@ function main(): void {
   handle.setBountyFactsSource((npcId) => bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0));
   // Fine-pointer crafting is its own entry; leave the three touch panel mounts unchanged.
   if (!coarsePointer && session !== null) {
-    touchActions.mountDesktopCraft(root, offerPromptOwner);
+    touchActions.mountDesktopCraft(root, () => {
+      const current = session, owner = desktopCraftWelcome;
+      return owner !== null && current?.ordinaryActionViewReady === true &&
+        owner.session === current && owner.epoch === current.epoch &&
+        owner.actorId === handle.store.localPlayerId ? owner : null;
+    });
     retireDesktopCraft = touchActions.close;
   }
   const onAlchemyRecoveryKey = (ev: KeyboardEvent): void => {
