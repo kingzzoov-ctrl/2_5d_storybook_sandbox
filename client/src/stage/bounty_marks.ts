@@ -102,7 +102,7 @@ export const BOUNTY_REASON_TEXT: Readonly<Record<string, string>> = Object.freez
   MISSING_DELIVERY: '要交付的材料不够',
   INVENTORY_FULL: '背包放不下报酬,先腾点位置',
   TOO_FAR: '离发布者太远,走近一点再来',
-  TURN_IN_FAILED: '交付没成功,物品没有动,稍后再试',
+  TURN_IN_FAILED: '这次交付结果未确认，不能认定没成功。先核对背包和悬赏状态。',
 });
 
 const GENERIC_FAIL = '悬赏没办成:稍后再试';
