@@ -4854,11 +4854,18 @@ export class WorldSim {
          和队友救援 / 复活旗互不抢:它们一旦推进了 `reviveProgress`,这里就让路。 */
       if (this.soloRespawnSec > 0 && d.downedSec >= this.soloRespawnSec && d.reviveProgress === 0) {
         const at = this.respawnPoint ?? { x: this.sizeCells / 2, y: this.sizeCells / 2 };
+        const priorBody = this.physics.bodies.get(id);
+        const priorX = priorBody?.x, priorY = priorBody?.y;
         this.setPlayerPos(id, at.x, at.y);
         const vv = this.vitals.get(id);
-        this.vitals.revive(id, vv === null ? undefined : vv.maxHp * REVIVE_HP_RATIO, MANUAL_REVIVE_INVULN);
+        const revived = this.vitals.revive(id, vv === null ? undefined : vv.maxHp * REVIVE_HP_RATIO, MANUAL_REVIVE_INVULN);
         this.downedStates.delete(id);
         this.soloRespawns += 1;
+        if (revived === true && priorBody !== undefined && this.physics.bodies.get(id) === priorBody
+            && Number.isFinite(priorX) && Number.isFinite(priorY)
+            && (priorX !== at.x || priorY !== at.y) && priorBody.x === at.x && priorBody.y === at.y) {
+          this.pushNotice(id, '你已在重生点苏醒。');
+        }
         continue;
       }
       this.downedStates.set(id, d);
