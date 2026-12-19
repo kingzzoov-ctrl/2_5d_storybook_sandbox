@@ -215,7 +215,7 @@ function main(): void {
   let session: SessionHandle | null = null;
   let onAlchemyLinkLost: (() => void) | undefined;
   let onNpcDialogueLinkLost: (() => void) | undefined;
-  let retireDesktopCraft: (() => void) | undefined;
+  let retireDesktopCraft: ((welcomed: boolean) => void) | undefined;
   let desktopCraftWelcome: Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }> | null = null;
   let merchantShelf: MerchantShelfPanel | undefined;
   let merchantOwner: MerchantShelfOwner | null = null;
@@ -575,7 +575,7 @@ function main(): void {
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
           // Every accepted welcome, even another on the same socket, retires its painted recipe choices.
-          retireDesktopCraft?.();
+          retireDesktopCraft?.(s === 'live');
           if (s === 'closed' || s === 'connecting' || s === 'failed') onAlchemyLinkLost?.();
           // The accepted welcome and every departure from live retire previous ownership.
           merchantOwner = null;
@@ -1045,13 +1045,21 @@ function main(): void {
   handle.setBountyFactsSource((npcId) => bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0));
   // Fine-pointer crafting is its own entry; leave the three touch panel mounts unchanged.
   if (!coarsePointer && session !== null) {
-    touchActions.mountDesktopCraft(root, () => {
-      const current = session, owner = desktopCraftWelcome;
-      return owner !== null && current?.ordinaryActionViewReady === true &&
-        owner.session === current && owner.epoch === current.epoch &&
-        owner.actorId === handle.store.localPlayerId ? owner : null;
-    });
-    retireDesktopCraft = touchActions.close;
+    const mountCurrentDesktopCraft = (): void => {
+      touchActions.mountDesktopCraft(root, () => {
+        const current = session, owner = desktopCraftWelcome;
+        return owner !== null && current?.ordinaryActionViewReady === true &&
+          owner.session === current && owner.epoch === current.epoch &&
+          owner.actorId === handle.store.localPlayerId ? owner : null;
+      });
+    };
+    retireDesktopCraft = (welcomed) => {
+      // Retire the native button too; closing only the panel can keep an old press alive.
+      touchActions.close();
+      touchActions.dispose();
+      if (welcomed) mountCurrentDesktopCraft();
+    };
+    if (session.state === 'live') mountCurrentDesktopCraft();
   }
   const onAlchemyRecoveryKey = (ev: KeyboardEvent): void => {
     // No legacy send may precede or overlap an untagged recovery collect on this new socket.
