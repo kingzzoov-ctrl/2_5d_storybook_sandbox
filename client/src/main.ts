@@ -897,9 +897,16 @@ function main(): void {
     /* 采集、拾取、拆除是三个独立触屏操作；不根据目标类型自动改发拆除。 */
     ...(coarsePointer ? {
       readTouchHotbar: () => {
-        // 同一已欢迎的本人/房间与本次整包；等新包的间隙不能选上一连接的物品。
-        const owner = offerPromptOwner();
-        return owner === null ? null : { owner, bag };
+        // The current native welcome and verified own FULL/inventory, not the render store's room label.
+        const current = session, owner = desktopCraftWelcome;
+        return owner !== null && current?.ordinaryActionViewReady === true &&
+          owner.session === current && owner.epoch === current.epoch &&
+          owner.actorId === handle.store.localPlayerId ? { owner, welcome: owner, bag } : null;
+      },
+      onSelectTouchItem: (id: number) => {
+        // This phone strip selects only. Re-tapping the same item does not arm a ground placement.
+        if (id !== lastItemId) tapPlaceMode = 0;
+        lastItemId = id;
       },
       onDismantle: () => {
         if (handle.textInputActive()) return;
@@ -2270,6 +2277,7 @@ function main(): void {
     window.__bootWatchdog = undefined;
   }
   window.addEventListener('beforeunload', () => {
+    gameHud.disposeTouchHotbarKeys();
     detachInput();
     detachStick();
     /* ★ WS-FND-485:捕获相的抬手记点监听与 `detachStick` 同批卸掉(否则第二次 `main()` 会叠加,旧闭包里的落点会被新一轮读到)。 */

@@ -81,6 +81,8 @@ export function heldLineOf(name: string, placeMode: boolean): string {
 /** 仅当前已欢迎的本人整包；事件处理时也要重新读取，不能只信画面。 */
 interface TouchHotbarSnapshot {
   readonly owner: GameHudOfferPrompt['owner'];
+  /** Exact accepted welcome object; that can change even with the same physical seat tuple. */
+  readonly welcome?: object;
   readonly bag: GameHudView['bag'];
 }
 
@@ -96,6 +98,8 @@ export interface GameHudEvents {
   onGuardedPrompt?: (painted: GameHudOfferPrompt | null) => boolean;
   /** 快捷栏某一格被点(传物品 id) */
   onSelectItem?: (itemId: number) => void;
+  /** 只选手机快栏当前真包里的物件，不调用原点放开关。 */
+  onSelectTouchItem?: (itemId: number) => void;
   /** 只供普通触屏宿主，未给时旧八格与点击行为不变。 */
   readTouchHotbar?: () => TouchHotbarSnapshot | null;
   /** 触屏互动按钮被点(传对应的键名 `e` 采集 / `f` 拾取);不给 ⇒ 不显示按钮(键盘设备) */
@@ -222,6 +226,8 @@ export interface GameHud {
   /** 这个屏幕点是不是落在提示卡上(给「UI 先于摇杆/攻击」的互斥判定用)。 */
   hitAt: (x: number, y: number) => boolean;
   update: (view: GameHudView, nowMs: number) => void;
+  /** Remove the temporary physical hotbar key observers when the ordinary HUD is torn down. */
+  disposeTouchHotbarKeys: () => void;
 }
 
 const S_ROOT = 'position:fixed;inset:0;pointer-events:none;z-index:20;'
@@ -245,16 +251,129 @@ export function createGameHud(): GameHud {
   let paintedPage = 0;
   let paintedHotbar: TouchHotbarSnapshot | null = null;
   let readTouchHotbar: GameHudEvents['readTouchHotbar'];
-  let onSelect: ((itemId: number) => void) | undefined;
-  const ownsPaintedHotbar = (): boolean => {
+  let onSelect: GameHudEvents['onSelectItem'];
+  let onSelectTouch: GameHudEvents['onSelectTouchItem'];
+  const currentPaintedHotbar = (): TouchHotbarSnapshot | null => {
     const live = readTouchHotbar?.();
     return live != null && paintedHotbar !== null && hotbarPage === paintedPage &&
-      sameHotbarOwner(live.owner, paintedHotbar.owner) && live.bag === paintedHotbar.bag;
+      sameHotbarOwner(live.owner, paintedHotbar.owner) && live.welcome === paintedHotbar.welcome &&
+      live.bag === paintedHotbar.bag ? live : null;
   };
   let nameOf: ((itemId: number) => string | undefined) | undefined;
   let lastToast = '';
   let toastUntil = 0;
   let paintedOffer: GameHudOfferPrompt | null = null;
+
+  type PageKey = 'Space:0' | 'Enter:0' | 'NumpadEnter:3';
+  /** Null welcome means the button swallowed a real first down but never admitted its action. */
+  type PagePress = { readonly button: HTMLButtonElement; readonly welcome: object | null; retired: boolean };
+  const pagePresses = new Map<PageKey, PagePress>();
+  let keyDocument: Document | null = null;
+  let keysDisposed = false;
+  const pageKey = (ev: KeyboardEvent): PageKey | null => {
+    if (!ev.isTrusted) return null;
+    if (ev.code === 'Space' && ev.location === 0) return 'Space:0';
+    if (ev.code === 'Enter' && ev.location === 0) return 'Enter:0';
+    if (ev.code === 'NumpadEnter' && ev.location === 3) return 'NumpadEnter:3';
+    return null;
+  };
+  const pagePressMoved = (press: PagePress, ev: KeyboardEvent, welcome: object | undefined): boolean =>
+    press.retired || ev.target !== press.button || press.button !== els?.pageButton || !press.button.isConnected ||
+    press.button.ownerDocument.activeElement !== press.button ||
+    (welcome !== undefined && welcome !== press.welcome);
+  const retirePagePresses = (button?: HTMLButtonElement): void => {
+    for (const press of pagePresses.values()) {
+      if (button === undefined || button === press.button) press.retired = true;
+    }
+  };
+  const onPageWindowBlur = (): void => { retirePagePresses(); };
+  const stopPageKeyObservers = (): void => {
+    const doc = keyDocument;
+    keyDocument = null;
+    if (doc === null) return;
+    doc.removeEventListener('keydown', onHeldPageKeyDown, true);
+    doc.removeEventListener('keyup', onHeldPageKeyUp, true);
+    doc.defaultView?.removeEventListener('blur', onPageWindowBlur);
+  };
+  function onHeldPageKeyDown(ev: KeyboardEvent): void {
+    const key = pageKey(ev);
+    if (key === null) return;
+    const press = pagePresses.get(key);
+    if (press === undefined) return;
+    if (!ev.repeat) {
+      // A true new down supersedes the old hold; it is not evidence that we received its keyup.
+      pagePresses.delete(key);
+      if (pagePresses.size === 0) stopPageKeyObservers();
+      return;
+    }
+    const welcome = readTouchHotbar?.()?.welcome;
+    const moved = pagePressMoved(press, ev, welcome);
+    if (!moved && welcome === press.welcome && press.button.style.display !== 'none') return;
+    if (moved) press.retired = true;
+    // Only this redirected or no-longer-admitted repeat: no browser activation or world key handler.
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
+  function onHeldPageKeyUp(ev: KeyboardEvent): void {
+    const key = pageKey(ev);
+    if (key === null) return;
+    const press = pagePresses.get(key);
+    if (press === undefined) return;
+    // Native Space release can click its new, already-active target. Cancel only that stale default,
+    // not propagation; other consumers may still observe the real release.
+    if (key === 'Space:0' && ev.key === ' ' && pagePressMoved(press, ev, readTouchHotbar?.()?.welcome)) {
+      ev.preventDefault();
+    }
+    pagePresses.delete(key);
+    if (pagePresses.size === 0) stopPageKeyObservers();
+  }
+
+  function mountPageButton(bar: HTMLElement): HTMLButtonElement {
+    // Same native keyboard/AT activation and same bottom row as the original page control.
+    const doc = bar.ownerDocument;
+    const b = doc.createElement('button');
+    b.type = 'button';
+    b.id = 'gh_hotbar_page';
+    b.style.cssText = 'display:none;min-height:24px;padding:0 8px;border:1px solid #f6d9a8;'
+      + 'border-radius:8px;background:rgba(62,39,35,.82);color:#fff8ec;font:inherit;font-size:12px;'
+      + 'white-space:nowrap;cursor:pointer;pointer-events:auto;touch-action:manipulation;';
+    b.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
+    const keepActivationLocal = (ev: KeyboardEvent): void => {
+      if (ev.key !== 'Enter' && ev.key !== ' ' && ev.code !== 'Space') return;
+      ev.stopPropagation();
+      if (keysDisposed || ev.type !== 'keydown' || ev.repeat || ev.defaultPrevented || ev.isComposing || ev.target !== b ||
+          doc.activeElement !== b || b !== els?.pageButton || !b.isConnected || b.parentNode !== bar ||
+          b.style.display === 'none') return;
+      const key = pageKey(ev), painted = paintedHotbar;
+      if (key === null || (key === 'Space:0' ? ev.key !== ' ' : ev.key !== 'Enter') ||
+          painted?.welcome === undefined || painted.bag.length <= HOTBAR_SLOTS) return;
+      const live = currentPaintedHotbar();
+      const admitted = live?.welcome !== undefined && live.bag.length > HOTBAR_SLOTS ? live.welcome : null;
+      // The old button swallowed this physical down even if a fresh pack or welcome invalidated its paint.
+      // Record only its cleanup in that gap; don't arm a native click now or at release after repaint.
+      if (admitted === null) ev.preventDefault();
+      pagePresses.set(key, { button: b, welcome: admitted, retired: admitted === null });
+      if (keyDocument !== null) return;
+      // Only while physical keys genuinely started on a focused, previously painted phone button are outstanding.
+      keyDocument = doc;
+      doc.addEventListener('keydown', onHeldPageKeyDown, true);
+      doc.addEventListener('keyup', onHeldPageKeyUp, true);
+      doc.defaultView?.addEventListener('blur', onPageWindowBlur);
+    };
+    b.addEventListener('keydown', keepActivationLocal);
+    b.addEventListener('keyup', keepActivationLocal);
+    b.addEventListener('blur', () => { retirePagePresses(b); });
+    b.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (b !== els?.pageButton || !b.isConnected || b.parentNode !== bar || b.style.display === 'none') return;
+      const live = currentPaintedHotbar();
+      if (live === null) return;
+      const pages = Math.ceil(live.bag.length / HOTBAR_SLOTS);
+      if (pages > 1) hotbarPage = (paintedPage + 1) % pages;
+    });
+    bar.appendChild(b);
+    return b;
+  }
 
   return {
     mount(root, events): void {
@@ -315,33 +434,10 @@ export function createGameHud(): GameHud {
       const hotbar = mk(`display:flex;gap:${HOTBAR_GAP_PX}px;padding:5px;border-radius:12px;`
         + 'background:rgba(62,39,35,.82);border:2px solid #f6d9a8;', bar);
       const bagText = mk('font-size:11px;opacity:.9;text-shadow:0 1px 2px #3e2723;', bar);
-      readTouchHotbar = onSelect === undefined ? undefined : events?.readTouchHotbar;
-      let pageButton: HTMLButtonElement | null = null;
-      if (readTouchHotbar !== undefined) {
-        // 与原背包计数共用底行，不拿掉任一物品格；宽触屏的父容器禁止 pointer-events。
-        const b = doc.createElement('button');
-        b.type = 'button';
-        b.id = 'gh_hotbar_page';
-        b.style.cssText = 'display:none;min-height:24px;padding:0 8px;border:1px solid #f6d9a8;'
-          + 'border-radius:8px;background:rgba(62,39,35,.82);color:#fff8ec;font:inherit;font-size:12px;'
-          + 'white-space:nowrap;cursor:pointer;pointer-events:auto;touch-action:manipulation;';
-        b.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
-        const keepActivationLocal = (ev: KeyboardEvent): void => {
-          // 留下原生按钮的 Enter/空格点击，不让它们触发场景键（空格攻击）。
-          if (ev.key === 'Enter' || ev.key === ' ' || ev.code === 'Space') ev.stopPropagation();
-        };
-        b.addEventListener('keydown', keepActivationLocal);
-        b.addEventListener('keyup', keepActivationLocal);
-        b.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          if (!b.isConnected || b.parentNode !== bar || b.style.display === 'none' ||
-              !ownsPaintedHotbar() || paintedHotbar === null) return;
-          const pages = Math.ceil(paintedHotbar.bag.length / HOTBAR_SLOTS);
-          if (pages > 1) hotbarPage = (paintedPage + 1) % pages;
-        });
-        bar.appendChild(b);
-        pageButton = b;
-      }
+      onSelectTouch = events?.onSelectTouchItem;
+      readTouchHotbar = onSelect === undefined && onSelectTouch === undefined ? undefined : events?.readTouchHotbar;
+      // 与原背包计数共用底行，不拿掉任一物品格；宽触屏的父容器禁止 pointer-events。
+      const pageButton = readTouchHotbar === undefined ? null : mountPageButton(bar);
 
       /* 采集与拾取保留自己的按键槽；旧槽 e 的触屏回调是采集，不是键盘拆除。 */
       const actionBtns: HTMLElement[] = [];
@@ -434,8 +530,21 @@ export function createGameHud(): GameHud {
       const cellPx = hotbarCellPx(els.hotbar.ownerDocument.defaultView?.innerWidth ?? 0);
       const liveHotbar = view.online ? readTouchHotbar?.() : undefined;
       const currentHotbar = liveHotbar != null && liveHotbar.bag === view.bag ? liveHotbar : null;
-      if (currentHotbar === null || paintedHotbar === null || !sameHotbarOwner(currentHotbar.owner, paintedHotbar.owner)) {
-        hotbarPage = 0;
+      const welcomeChanged = currentHotbar?.welcome !== paintedHotbar?.welcome;
+      if (welcomeChanged || currentHotbar === null || paintedHotbar === null ||
+          !sameHotbarOwner(currentHotbar.owner, paintedHotbar.owner)) hotbarPage = 0;
+      if (els.pageButton !== null) {
+        // Losing the last extra page must not leak a held Space by hiding a focused native button.
+        const losingPage = els.pageButton.style.display !== 'none' &&
+          (currentHotbar === null || currentHotbar.bag.length <= HOTBAR_SLOTS);
+        if (welcomeChanged || losingPage) {
+          const parent = els.pageButton.parentElement;
+          if (parent !== null) {
+            retirePagePresses(els.pageButton);
+            els.pageButton.remove();
+            els.pageButton = mountPageButton(parent);
+          }
+        }
       }
       const bagReady = readTouchHotbar === undefined || currentHotbar !== null;
       const bag = bagReady ? view.bag : [];
@@ -450,7 +559,7 @@ export function createGameHud(): GameHud {
       const labels = [...shownNames.values()].join(',');
       const touchPageSig = readTouchHotbar === undefined ? '' : `|${bagReady}|${view.online}|${paintedPage}`;
       const sig = `${cellPx}|${view.heldItemId}|${view.bagCapacity}|${bag.map((b) => `${b.id}x${b.count}`).join(',')}|${labels}${touchPageSig}`;
-      if (sig !== hotbarSig) {
+      if (sig !== hotbarSig || welcomeChanged) {
         hotbarSig = sig;
         const doc = els.hotbar.ownerDocument;
         els.hotbar.textContent = '';
@@ -490,10 +599,15 @@ export function createGameHud(): GameHud {
             const id = it.id;
             cell.addEventListener('pointerdown', (ev) => {
               ev.preventDefault();
-              if (readTouchHotbar !== undefined &&
-                  (!cell.isConnected || cell.parentNode !== els?.hotbar ||
-                   !ownsPaintedHotbar() || paintedHotbar?.bag[index]?.id !== id)) return;
-              onSelect?.(id);
+              if (readTouchHotbar === undefined) { onSelect?.(id); return; }
+              if (!cell.isConnected || cell.parentNode !== els?.hotbar) return;
+              const live = currentPaintedHotbar();
+              if (live === null) return;
+              const actual = live.bag[index];
+              if (actual === undefined || actual.id !== id || !Number.isSafeInteger(id) || id <= 0 ||
+                  !Number.isSafeInteger(actual.count) || actual.count <= 0) return;
+              if (live.welcome !== undefined) onSelectTouch?.(id);
+              else if (onSelectTouch === undefined) onSelect?.(id);
             });
           }
           els.hotbar.appendChild(cell);
@@ -529,6 +643,12 @@ export function createGameHud(): GameHud {
         els.toast.textContent = view.toast;
       }
       els.toast.style.display = nowMs < toastUntil ? 'block' : 'none';
+    },
+
+    disposeTouchHotbarKeys() {
+      keysDisposed = true;
+      pagePresses.clear();
+      stopPageKeyObservers();
     },
   };
 }
