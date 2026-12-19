@@ -58,6 +58,14 @@ export interface PickupGroundPrefixPort {
 /** 冻结内容表里的合法物品 id。用于拒绝"编号空投"(不在表里的 id 一律不认)。 */
 const ITEM_ID_SET: ReadonlySet<number> = new Set(ITEM_LIST.map((i) => i.id));
 
+const V1_PLAZA_PAVING_ID = 305;
+const ordinaryV1ObjectOnlyPlacement = new WeakMap<object, PickupMaterials['placeBlock']>();
+
+/** Only the ordinary V1 assembly records its current OBJ-only placement method. */
+export function bindOrdinaryV1ObjectOnlyPlacement(material: Pick<PickupMaterials, 'placeBlock'>): void {
+  ordinaryV1ObjectOnlyPlacement.set(material, material.placeBlock);
+}
+
 /** 从 action payload 里取一个有限数;不是数或缺失 ⇒ `null`(调用方显式拒绝)。 */
 function numField(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
@@ -138,6 +146,12 @@ export const placeBlock: ActionHandler = (ctx: ActionContext) => {
   const placementError = mat.blockPlacementError?.(x, y, itemId);
   if (placementError !== null && placementError !== undefined) {
     return { ok: false, kind: 'INVALID', reason: placementError };
+  }
+  if (itemId === V1_PLAZA_PAVING_ID && Object.is(mat, ctx.host)) {
+    const objectOnly = ordinaryV1ObjectOnlyPlacement.get(mat);
+    if (objectOnly !== undefined && objectOnly === mat.placeBlock) {
+      return { ok: false, kind: 'INVALID', reason: '红砖广场砖暂不能铺成地面，未扣除地砖。' };
+    }
   }
   /* 先扣背包:没这一件会被反作弊按 NEGATIVE 拒 ⇒ 不可能"凭空空投一个块"。 */
   const spend = ctx.applyInventory(ctx.actorId, { ops: [{ itemId, delta: -1 }] });

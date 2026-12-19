@@ -130,6 +130,7 @@ import { planCamps } from './mobs/camps.ts';
 import { attachMainline } from './quests/mainline_wiring.ts';
 import { createBountyService } from './quests/bounty_pump.ts';
 import { questIdPrefix } from './quests/dynamic_quest.ts';
+import { bindOrdinaryV1ObjectOnlyPlacement } from './net/actions/material.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
 import { attachStoryWitness } from './net/actions/npc_talk.ts';
 import { RoomRuntime, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
@@ -552,6 +553,7 @@ export function createHost(
     setStoryWiring({ table: STORY_QUESTS, spots: STORY_NPC_SPOTS });
   } else if (deps.design === true) applyWorldDesign(sim, { size: sim.sizeCells });
   sim.restoreWorldFromDb(archiveDb, roomId);
+  if (ow !== null) bindOrdinaryV1ObjectOnlyPlacement(sim);
   wireHost(sim, roomId);
   /* 主世界的镇子比小地图大:安全区至少盖住整个镇区(房主把半径调得更大时以他的为准)。 */
   if (ow !== null) setTownRadiusProvider((id) => Math.max(TOWN_RADIUS, townSafeRadiusProvider(id)));
