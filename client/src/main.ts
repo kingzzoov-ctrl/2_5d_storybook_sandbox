@@ -884,22 +884,35 @@ function main(): void {
     const roomId = handle.store.state.roomId;
     return actorId === '' || roomId === '' ? null : { session: current, epoch: current.epoch, actorId, roomId };
   };
+  // 波波献祭独用原入席证明；不要借渲染房间名或改共用的货架读口。
+  const jellyOfferWelcome = (): GameHudOfferPrompt['owner'] | null => {
+    const current = session, owner = desktopCraftWelcome;
+    return coarsePointer && owner !== null && current?.ordinaryActionViewReady === true &&
+      craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
+      owner.actorId === handle.store.localPlayerId ? owner : null;
+  };
+  let jellyOfferPaint: { prompt: GameHudOfferPrompt; bag: GameHudView['bag'] } | null = null;
   const jellyOfferToPaint = (me: { id: string; x: number; y: number } | undefined): GameHudOfferPrompt | undefined => {
+    jellyOfferPaint = null;
     if (jellyAltar === undefined || me === undefined ||
         !(Math.hypot(me.x - jellyAltar.x, me.y - jellyAltar.y) <= ALTAR_USE_RANGE)) return undefined;
-    const owner = offerPromptOwner();
+    const owner = jellyOfferWelcome();
     if (owner === null || owner.actorId !== me.id) return undefined;
     const { action, text } = promptNow();
     if (action.kind !== 'offer' || !sameAltar(action.place, jellyAltar)) return undefined;
-    return { text, action: { kind: 'offer', place: { ...action.place } }, owner };
+    const prompt: GameHudOfferPrompt = { text, action: { kind: 'offer', place: { ...action.place } }, owner };
+    jellyOfferPaint = { prompt, bag };
+    return prompt;
   };
   const guardJellyOfferTap = (painted: GameHudOfferPrompt | null, next: PromptDecision): boolean => {
-    if (next.action.kind !== 'offer' || next.action.place.offeringId !== 734) return false;
-    const owner = offerPromptOwner();
-    // 例：别人抢先捡走地堆时，仍显示「拾取」的点击不能静默变成献祭。
-    if (owner !== null && painted !== null && painted.action.kind === 'offer' &&
-        painted.owner.session === owner.session && painted.owner.epoch === owner.epoch &&
-        painted.owner.roomId === owner.roomId && painted.owner.actorId === owner.actorId &&
+    // 旧献祭卡也不能在换成拾取、整蛊或其它祭品后替玩家发另一件事。
+    if (next.action.kind !== 'offer' || next.action.place.offeringId !== 734) {
+      return painted?.action.place.offeringId === 734;
+    }
+    const owner = jellyOfferWelcome(), proof = jellyOfferPaint;
+    // 候选变成 734 不等于玩家点了 734；须仍是画出的同一张卡和同一份本人背包。
+    if (owner !== null && painted !== null && proof !== null && proof.prompt === painted &&
+        proof.bag === bag && painted.owner === owner &&
         painted.text === next.text && sameAltar(painted.action.place, next.action.place)) {
       performPrompt(next.action);
     }
