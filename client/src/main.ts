@@ -39,14 +39,14 @@ import { ALTAR_PLACES, ALTAR_USE_RANGE, type AltarPlace } from './stage/altar_of
 /* 攻击反馈只读当前本人的回执；生物与 Boss 的场上血条仍走权威快照。 */
 import { describeAttackFeedback, describeAttackSent } from './net/attack_feedback.ts';
 import { createFirstPickTrail } from './ui/first_pick_trail.ts';
-import { createGameHud, type GameHudOfferPrompt } from './ui/game_hud.ts';
+import { createGameHud, samePhoneTeaPaint, type GameHudOfferPrompt, type GameHudTalkPrompt, type GameHudView, type PhoneTeaPaint } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
 import { ITEM_BY_ID } from '../../shared/constants/items.ts';
 /* NPC 表的**线上形状** —— 与 `boot.setNpcs` 的入参是同一个类型(共享协议层)。 */
 import { type NpcWireDef } from '../../shared/net/delta.ts';
 import {
   CONNECT_TIMEOUT_MS, HANDSHAKE_TIMEOUT_MS, RECONNECT_FACTOR, RECONNECT_MAX_MS,
-  createSession, type SessionHandle,
+  createSession, type SessionEvents, type SessionHandle,
 } from './net/session.ts';
 /* ★ WS-FND-184:地形块存储 —— 服务端下行的块在客户端这一侧的落点(`net/chunk_store.ts`)。
    与 `store` 同一纪律:**由本文件持有、传给会话**(理由见下面 `createSession` 的接线点)。 */
@@ -59,6 +59,7 @@ import {
    纯逻辑在 `net/action_entry.ts`(0 import、可单测),键位薄绑定在 `net/action_binding.ts`;
    本文件只做**装配根**:把真 `SessionHandle` 注进端口,再挂到 `window`。 */
 import { ActionEntry, toastActionOf } from './net/action_entry.ts';
+import type { ActionRequest, AlchemySendGate, EntryReceipt, GatherViewBlock } from './net/action_entry.ts';
 import { createActionBinding, entryKeyHints, hotbarKeyHints, sessionPorts } from './net/action_binding.ts';
 import { toolFlagOf } from './net/item_tool_flag.ts';
 /* ★ 第七轮审计 P2:输入避让 —— 搜索框里打字时动作键必须让路。
@@ -98,6 +99,7 @@ import { TAP_MAX_MS, TAP_MAX_TRAVEL_PX, tapAttackVerdict } from './net/touch_int
 import { createTouchBar, panelOfButtonId, touchButtons, type TouchButtonId } from './ui/touch_bar.ts';
 import { createTouchActions } from './ui/touch_actions.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
+import { isOwnAlchemySuccess, type AlchemySentAction } from './ui/alchemy_panel.ts';
 import { createBountyPanel } from './ui/bounty_panel.ts';
 import { createMerchantShelf, type MerchantShelfOwner, type MerchantShelfPanel, type MerchantShelfView } from './ui/merchant_shelf.ts';
 /* ★ WS-FND-311(G27):主线指引那一行 —— 文案纯函数在 `ui/mainline_hud.ts`,DOM 在 `ui/mainline_line.ts`,数据来自服务端 `{t:'mainline'}` 帧。 */
@@ -122,6 +124,7 @@ import { MIN_TEXT_PX, a11yStyleProblems, createA11yMirror } from './ui/a11y.ts';
 import { partyModeName } from './ui/party_hud.ts';
 import { localPlayerZOf } from './net/height_placement.ts';
 import { DT } from '../../shared/types/physics.ts';
+import { STATE_FLAG_NAMES } from '../../shared/types/wire.ts';
 import { terrainChunkKey } from '../../shared/net/terrain.ts';
 import { CHUNK_SIZE, unpackTile } from '../../shared/types/tile.ts';
 import { WORLD_CENTER } from '../../shared/world/overworld.ts';
@@ -214,7 +217,13 @@ function main(): void {
      不给就完全是单机模式,与接线前行为一致(截图自检依赖这一点)。 */
   let session: SessionHandle | null = null;
   let onAlchemyLinkLost: (() => void) | undefined;
+  let onAlchemyWelcomed: (() => void) | undefined;
+  let phoneAlchemySendGate: ((request: Readonly<ActionRequest>) => AlchemySendGate | null) | undefined;
+  let phoneAlchemyReceipt: ((receipt: EntryReceipt) => boolean) | undefined;
   let onNpcDialogueLinkLost: (() => void) | undefined;
+  let retireDesktopCraft: ((welcomed: boolean) => void) | undefined;
+  let desktopCraftWelcome: Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }> | null = null;
+  let craftLabelLink: Readonly<{ session: SessionHandle; epoch: number; firstWelcome: object | null }> | null = null;
   let merchantShelf: MerchantShelfPanel | undefined;
   let merchantOwner: MerchantShelfOwner | null = null;
   let paintMerchantShelf: (() => void) | undefined;
@@ -339,12 +348,25 @@ function main(): void {
    */
   const keyGuard = new ActionKeyGuard();
 
+  function craftProductName(itemId: number): string | undefined {
+    const current = session, owner = desktopCraftWelcome;
+    if (owner === null || current?.ordinaryActionViewReady !== true || craftLabelLink?.firstWelcome !== owner ||
+        owner.session !== current || owner.epoch !== current.epoch || owner.actorId !== handle.store.localPlayerId) {
+      return undefined;
+    }
+    return ITEM_BY_ID.get(itemId)?.name;
+  }
+
   /* ── 动作入口(2026-11-15):让「合成 / 睡觉 / 开箱 / 派对开局」在浏览器里**真能按** ──
      ⚠️ 判定**不在本文件**:构建载荷、三类分支(参数不对 / 未连接 / 发)、回执文案
        全在 `net/action_entry.ts`(零 import、`tests/WS-FND-35-client-entry.test.ts` 有断言);
         键位表在 `net/action_binding.ts`。本文件只做**装配根**:把真会话注进端口。
         —— 把判定留在不可测的入口里,正是本仓反复记的"改坏了没人知道"。 */
-  const actionEntry = new ActionEntry(sessionPorts(() => session), () => ({ mainlineStep: mainlineView?.step, isTool: toolFlagOf }));
+  const actionEntry = new ActionEntry({
+    ...sessionPorts(() => session),
+    gatherViewBlock: ({ x, y }) => gatherViewBlockAt(x, y),
+    alchemySendGate: (request) => phoneAlchemySendGate?.(request) ?? null,
+  }, () => ({ mainlineStep: mainlineView?.step, isTool: toolFlagOf, craftProductName }));
   const actionBinding = createActionBinding({
     entry: actionEntry,
     inputs: {
@@ -409,8 +431,8 @@ function main(): void {
          可采集性(内容表 §3.1 自然资源)/ 工具族词条 / 采集半径三件事只在服务端
          `net/actions/gather.ts` 一处判 —— 快照里也没有格子物件数据可判。 */
       gather: () => {
-        const cell = cellInFront(predictor.pos, facing);
-        return { x: cell.x, y: cell.y };
+        const me = authoritativeCenter();
+        return me === null ? {} : cellInFront(me, facing);
       },
     },
   });
@@ -444,6 +466,26 @@ function main(): void {
    */
   const chunkStore = new ClientChunkStore();
   const firstPick = createFirstPickTrail();
+  // The render store does not publish a room id. Keep the actual welcome seat for desktop crafting only.
+  const withDesktopCraftWelcome = (events: SessionEvents): SessionEvents => ({
+    ...events,
+    onWelcome(w) {
+      events.onWelcome?.(w);
+      const current = session;
+      desktopCraftWelcome = current !== null && typeof w.roomId === 'string' && w.roomId !== '' &&
+        typeof w.playerId === 'string' && w.playerId !== ''
+        ? { session: current, epoch: current.epoch, roomId: w.roomId, actorId: w.playerId } : null;
+      // CRAFT receipts have no welcome tag. A second welcome on this physical socket cannot relabel them.
+      if (current !== null && (craftLabelLink === null || craftLabelLink.session !== current ||
+          craftLabelLink.epoch !== current.epoch)) {
+        craftLabelLink = { session: current, epoch: current.epoch, firstWelcome: desktopCraftWelcome };
+      }
+    },
+    onState(state, detail) {
+      if (state !== 'live') desktopCraftWelcome = null;
+      events.onState?.(state, detail);
+    },
+  });
 
   if (url !== null) {
     session = createSession({
@@ -467,7 +509,7 @@ function main(): void {
       handshakeTimeoutMs: HANDSHAKE_TIMEOUT_MS,
       reconnectMaxMs: RECONNECT_MAX_MS,
       reconnectFactor: RECONNECT_FACTOR,
-      events: {
+      events: withDesktopCraftWelcome({
         /* 帧到达:渲染循环自己在读 `handle.store`,这里**不需要**触发重画。
            只把"坏包/空帧"留痕,便于自检脚本读。 */
         onFrame: () => { /* 渲染循环每帧自读 store */ },
@@ -557,6 +599,9 @@ function main(): void {
            ★ WS-FND-167:同一句话也进 HUD(`lastStateDetail`)—— 超时/拒因/版本不符
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
+          // Every accepted welcome, even another on the same socket, retires its painted recipe choices.
+          retireDesktopCraft?.(s === 'live');
+          if (s === 'live') onAlchemyWelcomed?.();
           if (s === 'closed' || s === 'connecting' || s === 'failed') onAlchemyLinkLost?.();
           // The accepted welcome and every departure from live retire previous ownership.
           merchantOwner = null;
@@ -645,6 +690,8 @@ function main(): void {
           if (inv.names !== undefined) alchemyPanel.learnNames(inv.names);
         },
         onActionResult: (r) => {
+          // An untagged alchemy reply needs the one actual send on this admitted phone link.
+          if (r.action === 'USE_ALCHEMY_FURNACE' && phoneAlchemyReceipt?.(r) === false) return;
           // A correlated shelf reply is never an old hotkey buy, a local grant or quest progress.
           if (merchantShelf?.onActionResult(r) === true ||
               (r.action === 'BUY_ITEM' && (r.effect?.kind === 'merchant-catalog' || r.effect?.kind === 'merchant-purchase'))) return;
@@ -689,7 +736,7 @@ function main(): void {
             npcPanel.onTalk(r.effect);
           }
         },
-      },
+      }),
     });
   }
 
@@ -739,6 +786,18 @@ function main(): void {
   const authoritativeCenter = (): { x: number; y: number } | null => {
     const c = telegraphCenterOf(handle.store.state, handle.store.localPlayerId);
     return c === null ? null : { x: c.cx, y: c.cy };
+  };
+  const gatherViewBlockAt = (x: unknown, y: unknown): GatherViewBlock | null => {
+    const terrain = session?.connectionTerrain;
+    if (terrain?.ready !== true) return 'connection';
+    // Only this welcome's own FULL can publish the position; a valid foot may be on a sparse, absent chunk.
+    const me = authoritativeCenter();
+    if (handle.store.authorityStale !== false || me === null || !Number.isFinite(me.x) || !Number.isFinite(me.y)) return 'position';
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isInteger(x) || !Number.isInteger(y)) return null;
+    const key = terrainChunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(y / CHUNK_SIZE));
+    const target = terrain.get(key);
+    // The draw cache can be prewarmed by old sockets; require this welcome's actual target chunk, already applied.
+    return target !== undefined && target === chunkStore.get(key) && !chunkStore.dirty().includes(key) ? null : 'terrain';
   };
   /**
    * ★ WS-FND-257:提示卡与点击的**唯一**决策(`stage/prank_target.ts#decidePrompt`):一次算出 `{ text, action }`,
@@ -825,38 +884,130 @@ function main(): void {
     const roomId = handle.store.state.roomId;
     return actorId === '' || roomId === '' ? null : { session: current, epoch: current.epoch, actorId, roomId };
   };
+  // 波波献祭独用原入席证明；不要借渲染房间名或改共用的货架读口。
+  const jellyOfferWelcome = (): GameHudOfferPrompt['owner'] | null => {
+    const current = session, owner = desktopCraftWelcome;
+    return coarsePointer && owner !== null && current?.ordinaryActionViewReady === true &&
+      craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
+      owner.actorId === handle.store.localPlayerId ? owner : null;
+  };
+  let jellyOfferPaint: { prompt: GameHudOfferPrompt; bag: GameHudView['bag'] } | null = null;
   const jellyOfferToPaint = (me: { id: string; x: number; y: number } | undefined): GameHudOfferPrompt | undefined => {
+    jellyOfferPaint = null;
     if (jellyAltar === undefined || me === undefined ||
         !(Math.hypot(me.x - jellyAltar.x, me.y - jellyAltar.y) <= ALTAR_USE_RANGE)) return undefined;
-    const owner = offerPromptOwner();
+    const owner = jellyOfferWelcome();
     if (owner === null || owner.actorId !== me.id) return undefined;
     const { action, text } = promptNow();
     if (action.kind !== 'offer' || !sameAltar(action.place, jellyAltar)) return undefined;
-    return { text, action: { kind: 'offer', place: { ...action.place } }, owner };
+    const prompt: GameHudOfferPrompt = { text, action: { kind: 'offer', place: { ...action.place } }, owner };
+    jellyOfferPaint = { prompt, bag };
+    return prompt;
   };
-  const guardJellyOfferTap = (painted: GameHudOfferPrompt | null): boolean => {
-    const next = promptNow();
-    if (next.action.kind !== 'offer' || next.action.place.offeringId !== 734) return false;
-    const owner = offerPromptOwner();
-    // 例：别人抢先捡走地堆时，仍显示「拾取」的点击不能静默变成献祭。
-    if (owner !== null && painted !== null && painted.action.kind === 'offer' &&
-        painted.owner.session === owner.session && painted.owner.epoch === owner.epoch &&
-        painted.owner.roomId === owner.roomId && painted.owner.actorId === owner.actorId &&
+  const guardJellyOfferTap = (painted: GameHudOfferPrompt | null, next: PromptDecision): boolean => {
+    // 旧献祭卡也不能在换成拾取、整蛊或其它祭品后替玩家发另一件事。
+    if (next.action.kind !== 'offer' || next.action.place.offeringId !== 734) {
+      return painted?.action.place.offeringId === 734;
+    }
+    const owner = jellyOfferWelcome(), proof = jellyOfferPaint;
+    // 候选变成 734 不等于玩家点了 734；须仍是画出的同一张卡和同一份本人背包。
+    if (owner !== null && painted !== null && proof !== null && proof.prompt === painted &&
+        proof.bag === bag && painted.owner === owner &&
         painted.text === next.text && sameAltar(painted.action.place, next.action.place)) {
       performPrompt(next.action);
     }
     return true; // 确认或拒绝都到此为止,不再走旧点击路径。
   };
+  const npcPromptWelcome = (): object | null => {
+    const proof = session?.npcActionView;
+    return proof != null && proof.npcs === npcList ? proof.welcome : null;
+  };
+  const touchPromptToPaint = (): Pick<GameHudView, 'prompt' | 'talkPrompt'> => {
+    const { text, action } = promptNow();
+    return action.kind === 'talk'
+      ? { prompt: text, talkPrompt: { text, npcId: action.npcId, welcome: npcPromptWelcome() } }
+      : { prompt: text };
+  };
+  const guardTouchedNpc = (painted: GameHudTalkPrompt | null, next: PromptDecision): boolean => {
+    if (painted === null && next.action.kind !== 'talk') return false;
+    const welcome = npcPromptWelcome();
+    if (next.action.kind === 'talk' && painted !== null && welcome !== null &&
+        painted.welcome === welcome && painted.npcId === next.action.npcId && painted.text === next.text) {
+      performPrompt(next.action);
+    }
+    // 过期的点按不交给其他动作；下一次原 HUD 刷新会画当前目标。
+    return true;
+  };
+  const phoneTeaId = 601;
+  let phoneTeaSelection: { welcome: object; bag: typeof bag } | null = null;
+  let phoneTeaAttempt: { welcome: object; count: number } | null = null;
+  const phoneTeaWelcome = () => {
+    const current = session, welcome = desktopCraftWelcome;
+    // Untagged USE_ITEM receipts cannot identify a new welcome on the same wire.
+    if (current === null || welcome === null || craftLabelLink?.firstWelcome !== welcome ||
+        current.state !== 'live' || !current.ordinaryActionViewReady || welcome.session !== current ||
+        welcome.epoch !== current.epoch || welcome.actorId !== handle.store.localPlayerId) return null;
+    const me = handle.store.state.players.find((p) => p.id === welcome.actorId);
+    const flag = me === undefined ? undefined : STATE_FLAG_NAMES[me.stateFlag];
+    // FOOD can still spend and buff when downed, even though the real heal would be zero.
+    return me === undefined || !Number.isFinite(me.hp) || me.hp <= 0 || flag === undefined ||
+      flag === 'GHOST_BUBBLE' ? null : welcome;
+  };
+  const phoneTeaCount = () => bag.find((b) => b.id === phoneTeaId)?.count ?? 0;
+  const readPhoneTea = (): PhoneTeaPaint | null => {
+    const welcome = phoneTeaWelcome(), selection = phoneTeaSelection, count = phoneTeaCount();
+    if (welcome === null || selection === null || selection.welcome !== welcome || lastItemId !== phoneTeaId ||
+        !Number.isSafeInteger(count) || count <= 0) return null;
+    if (phoneTeaAttempt?.welcome === welcome) {
+      // A changed bag is real inventory, not a receipt for this click. Never re-arm on a frame.
+      return count < phoneTeaAttempt.count ? null : { welcome, selection, bag, count, verify: true };
+    }
+    return selection.bag === bag ? { welcome, selection, bag, count, verify: false } : null;
+  };
+  const drinkPhoneTea = (painted: PhoneTeaPaint): void => {
+    const live = readPhoneTea();
+    if (live === null || live.verify || !samePhoneTeaPaint(painted, live) || handle.textInputActive()) return;
+    // Disarm before sending. A thrown send is unknown; only an explicit not-sent releases it.
+    phoneTeaAttempt = { welcome: live.welcome, count: live.count };
+    try {
+      if (!actionEntry.useItem({ itemId: phoneTeaId }).sent) phoneTeaAttempt = null;
+    } catch {
+      // Keep the receipt and backpack on their existing paths; do not refund, retry or claim healing.
+    }
+  };
   gameHud.mount(root, {
     onPrompt: () => { performPrompt(promptNow().action); },
-    onGuardedPrompt: guardJellyOfferTap,
+    onGuardedPrompt: (offer, talk) => {
+      const next = promptNow();
+      return guardJellyOfferTap(offer, next) || (coarsePointer && guardTouchedNpc(talk ?? null, next));
+    },
     onSelectItem: (id) => { tapPlaceMode = nextPlaceMode(tapPlaceMode, lastItemId, id); lastItemId = id; },
     /* 采集、拾取、拆除是三个独立触屏操作；不根据目标类型自动改发拆除。 */
     ...(coarsePointer ? {
       readTouchHotbar: () => {
-        // 同一已欢迎的本人/房间与本次整包；等新包的间隙不能选上一连接的物品。
-        const owner = offerPromptOwner();
-        return owner === null ? null : { owner, bag };
+        // The current native welcome and verified own FULL/inventory, not the render store's room label.
+        const current = session, owner = desktopCraftWelcome;
+        return owner !== null && current?.ordinaryActionViewReady === true &&
+          owner.session === current && owner.epoch === current.epoch &&
+          owner.actorId === handle.store.localPlayerId ? { owner, welcome: owner, bag } : null;
+      },
+      onSelectTouchItem: (id: number) => {
+        // This phone strip selects only. Re-tapping the same item does not arm a ground placement.
+        if (id !== lastItemId) tapPlaceMode = 0;
+        lastItemId = id;
+        const welcome = id === phoneTeaId ? phoneTeaWelcome() : null;
+        phoneTeaSelection = welcome === null ? null : { welcome, bag };
+        if (welcome !== null && phoneTeaAttempt?.welcome === welcome &&
+            phoneTeaCount() < phoneTeaAttempt.count) phoneTeaAttempt = null;
+      },
+      readPhoneTea,
+      onPhoneTea: drinkPhoneTea,
+      canPlacePhoneTea: (rect) => {
+        if (touchBar.active !== UiPanel.NONE || handle.textInputActive() ||
+            touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() ||
+            npcPanel.isOpen() || merchantShelf?.isOpen() === true) return false;
+        // The real canvas panels may open between the toolbar's slower polls.
+        return ![rect.left, rect.right].some((x) => [rect.top, rect.bottom].some((y) => handle.uiHitAt(x, y)));
       },
       onDismantle: () => {
         if (handle.textInputActive()) return;
@@ -872,8 +1023,9 @@ function main(): void {
       },
       onAction: (key: 'e' | 'f') => {
         if (key === 'e') {
+          if (session?.state !== 'live') return;
           const me = authoritativeCenter();
-          if (!me || session?.state !== 'live') return;
+          if (me === null) { lastAction = actionEntry.gather().status; return; }
           const cell = firstPickNow()?.gather ?? cellInFront(me, facing);
           lastAction = actionEntry.gather(cell).status;
           return;
@@ -1024,6 +1176,24 @@ function main(): void {
   touchActions.subscribeOpened(() => { alchemyPanel.close(); bountyPanel.close(); });
   /* 头顶标识的悬赏事实(卷轴 / 锁 / 问号)由最近一次 LIST 的行折出来;`boot` 逐帧逐居民问一次,所以这里只做 O(行数 ≤ 8) 的读。 */
   handle.setBountyFactsSource((npcId) => bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0));
+  // Fine-pointer crafting is its own entry; leave the three touch panel mounts unchanged.
+  if (!coarsePointer && session !== null) {
+    const mountCurrentDesktopCraft = (): void => {
+      touchActions.mountDesktopCraft(root, () => {
+        const current = session, owner = desktopCraftWelcome;
+        return owner !== null && current?.ordinaryActionViewReady === true &&
+          owner.session === current && owner.epoch === current.epoch &&
+          owner.actorId === handle.store.localPlayerId ? owner : null;
+      });
+    };
+    retireDesktopCraft = (welcomed) => {
+      // Retire the native button too; closing only the panel can keep an old press alive.
+      touchActions.close();
+      touchActions.dispose();
+      if (welcomed) mountCurrentDesktopCraft();
+    };
+    if (session.state === 'live') mountCurrentDesktopCraft();
+  }
   const onAlchemyRecoveryKey = (ev: KeyboardEvent): void => {
     // No legacy send may precede or overlap an untagged recovery collect on this new socket.
     if (ev.key !== '3' || !alchemyPanel.blocksLegacyBrew()) return;
@@ -1031,8 +1201,87 @@ function main(): void {
     ev.stopImmediatePropagation();
   };
   if (coarsePointer && session !== null) {
-    alchemyPanel.bindConnection(offerPromptOwner);
-    onAlchemyLinkLost = () => alchemyPanel.connectionLost();
+    type Welcome = Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }>;
+    type Flight = AlchemySentAction & { owner: Welcome; unconfirmed: boolean };
+    let welcomedEpoch: number | null = null;
+    let alchemyWelcome: Welcome | null = null;
+    let repeated = false;
+    let flight: Flight | null = null;
+
+    const acceptedWelcome = (): Welcome | null => {
+      const current = session, owner = alchemyWelcome;
+      return owner !== null && owner === desktopCraftWelcome && current?.state === 'live' &&
+        owner.session === current && owner.epoch === current.epoch &&
+        owner.actorId === handle.store.localPlayerId ? owner : null;
+    };
+    const readyWelcome = (): Welcome | null => {
+      const owner = acceptedWelcome();
+      return owner?.session.ordinaryActionViewReady === true ? owner : null;
+    };
+    const alchemyWait = (): string | null => {
+      if (session?.connectionTerrain.ready !== true) return null; // Let the ordinary entry report a real disconnect.
+      if (repeated) return '炼金已暂停，请刷新重新连接。';
+      if (flight !== null) return flight.unconfirmed
+        ? '上一笔炼金结果未确认，请核对背包，重连后手动取回。'
+        : '上一笔炼金待确认，这次没有发送。';
+      return readyWelcome() === null ? '炼金：等本次人物和背包同步后再按。' : null;
+    };
+    const retireFlight = (): Flight | undefined => {
+      const old = flight ?? undefined;
+      flight = null;
+      return old;
+    };
+
+    phoneAlchemySendGate = (request) => {
+      const wait = alchemyWait();
+      if (wait !== null) return { wait };
+      const owner = readyWelcome();
+      if (owner === null) return null;
+      const { collect, itemIds, itemId } = request.payload;
+      const verb: AlchemySentAction | null = collect === true ? { kind: 'collect' }
+        : Array.isArray(itemIds) ? { kind: 'material' }
+          : typeof itemId === 'number' ? { kind: 'legacy', itemId } : null;
+      if (verb === null) return { wait: '炼金无法确认本次操作，这次没有发送。' };
+      // ActionEntry approves the locally built request and reports the real write synchronously.
+      return { onSent: () => { flight = { ...verb, owner, unconfirmed: false }; } };
+    };
+    phoneAlchemyReceipt = (receipt) => {
+      const pending = flight;
+      if (pending === null || pending.unconfirmed || repeated || acceptedWelcome() !== pending.owner) return false;
+      // The current welcome and single real send own the reply. Fields check its shape, not a request ID.
+      if (receipt.ok === true && receipt.kind === 'OK' && receipt.reason === undefined &&
+          isOwnAlchemySuccess(pending, receipt.effect, (id) => ITEM_BY_ID.get(id)?.name)) {
+        flight = null;
+        return true;
+      }
+      const rejection = receipt.ok === false && receipt.effect === undefined &&
+        typeof receipt.reason === 'string' && receipt.reason.trim() !== '';
+      if (rejection && (receipt.kind === 'THROTTLED' || receipt.kind === 'PERMISSION' ||
+          receipt.kind === 'NOT_IMPLEMENTED')) {
+        // The room budget, action permission and missing host/stock read reject before asset work.
+        flight = null;
+        return true;
+      }
+      // Some INVALID branches run rollback; INTERNAL can arrive after inventory or mailbox work.
+      // Show the actual rejection once, but do not interpret it as a refund or free this socket's slot.
+      pending.unconfirmed = true;
+      alchemyPanel.markResultUnconfirmed();
+      return rejection && (receipt.kind === 'INVALID' || receipt.kind === 'INTERNAL');
+    };
+
+    onAlchemyWelcomed = () => {
+      const current = session;
+      if (current === null) return;
+      repeated = current.epoch === welcomedEpoch;
+      welcomedEpoch = current.epoch;
+      alchemyWelcome = repeated ? null : desktopCraftWelcome;
+      alchemyPanel.welcomeChanged(repeated, retireFlight());
+    };
+    alchemyPanel.bindConnection(readyWelcome, alchemyWait);
+    onAlchemyLinkLost = () => {
+      alchemyWelcome = null;
+      alchemyPanel.connectionLost(retireFlight());
+    };
     window.addEventListener('keydown', onAlchemyRecoveryKey, true);
   }
   /* ★ WS-FND-284(G19-⑨):固定差事的叹号 / 问号。进度帧没到(`npcQuestProgress === null`)⇒ 纯函数回落到「有差事就亮叹号」;
@@ -1549,7 +1798,9 @@ function main(): void {
         },
         /* ★ WS-FND-485:选中的目标仍然有效 ⇒ 卡上画它(名字前挂「◎ 」);否则与基线一样取最近的怪。 */
         target: targetCardView(near),
-        prompt: promptNow().text,
+        ...(coarsePointer ? touchPromptToPaint() : {
+          prompt: promptNow().text,
+        }),
         offerPrompt: jellyOfferToPaint(meState),
         toast: toastText,
         bag, bagCapacity, heldItemId: lastItemId,
@@ -1606,6 +1857,7 @@ function main(): void {
      会把同一次按键当成「使用道具」。捕获阶段先于两者执行,命中后截断传播。 */
   window.addEventListener('keydown', (ev) => {
     if (handle.textInputActive()) return;
+    if (touchActions.ownsDesktopKey(ev.target)) return;
     /* ═══ ★ WS-FND-188:`T` 的**一键两义**(与空格=攻击+跳跃同一形态,但这里分成两支) ═══
      *
      * ## 为什么与 `USE_ITEM` 共用 `T`
@@ -1659,6 +1911,8 @@ function main(): void {
     }
     const spec = ACTION_KEYS[ev.key.toLowerCase()];
     if (spec === undefined) return;
+    // Ctrl+F/Cmd+F 留给浏览器查找；触屏拾取发的是无修饰 F。
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === GROUND_PICKUP_KEY) return;
     if (session === null) { lastAction = `${spec.label} ✗ 未联机`; return; }
     const me = handle.store.state.players.find((p) => p.id === handle.store.localPlayerId);
     if (me === undefined) { lastAction = `${spec.label} ✗ 快照里还没有自己`; return; }
@@ -2128,6 +2382,7 @@ function main(): void {
     window.__bootWatchdog = undefined;
   }
   window.addEventListener('beforeunload', () => {
+    gameHud.disposeTouchHotbarKeys();
     detachInput();
     detachStick();
     /* ★ WS-FND-485:捕获相的抬手记点监听与 `detachStick` 同批卸掉(否则第二次 `main()` 会叠加,旧闭包里的落点会被新一轮读到)。 */
@@ -2137,9 +2392,13 @@ function main(): void {
     onNpcDialogueLinkLost = undefined;
     npcPanel.dispose();
     touchBar.dispose();
+    retireDesktopCraft = undefined;
     touchActions.dispose();
     window.removeEventListener('keydown', onAlchemyRecoveryKey, true);
     onAlchemyLinkLost = undefined;
+    onAlchemyWelcomed = undefined;
+    phoneAlchemySendGate = undefined;
+    phoneAlchemyReceipt = undefined;
     alchemyPanel.dispose();
     bountyPanel.dispose();
     mainlineLine.dispose();
