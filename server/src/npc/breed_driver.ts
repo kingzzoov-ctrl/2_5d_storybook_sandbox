@@ -37,8 +37,8 @@ import { createBedPort } from './bed_port.ts';
 import type { BedPortHooks } from './bed_port.ts';
 import type { NpcDef } from './defs.ts';
 import { LIVING_HEIR_POOL_TARGET } from './livingworld_limits.ts';
-import type { LivingWorldStore } from './livingworld_types.ts';
-import { advanceStages, isBoundOrdinaryFileNpcRoom, readBreedState, retireDue, tryBreed } from './npc_breed.ts';
+import type { LivingWorldStore, NpcRow } from './livingworld_types.ts';
+import { advanceStages, isBoundOrdinaryFileNpcRoom, readBreedState, readForwardResidentBirth, retireDue, tryBreed } from './npc_breed.ts';
 import { heirPoolSize, lifeBeat } from './npc_life.ts';
 import type { NpcAgentView } from './npc_sim.ts';
 
@@ -115,6 +115,8 @@ export interface BreedDriverDeps {
   residents(): readonly NpcAgentView[];
   /** 普通文件档的同世界只读脚位。只判尚未分配的新生床格，不改住房分组或在世床位。 */
   newbornBedBlocked?(x: number, y: number): boolean;
+  /** 仅原生同库普通房，本次出生根事务已提交且原名册已交付后的内部通知。 */
+  onCommittedOrdinaryBirth?(npcId: string): void;
 }
 
 export interface BreedDriverStats {
@@ -247,7 +249,7 @@ function bumpAffinity(store: LivingWorldStore, from: string, to: string): void {
 }
 
 export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
-  const { store, roomId, rng, options, residents, newbornBedBlocked } = deps;
+  const { store, roomId, rng, options, residents, newbornBedBlocked, onCommittedOrdinaryBirth } = deps;
   const publishDialogue = options.onDialogueRoster;
   const initial = readBredRoster(store, roomId);
   let delivered = initial.map(({ child }) => child);
@@ -274,7 +276,7 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
   }
 
   /** 至多一次出生:按(民居 id、npcId)字典序逐对试,被闸挡下的试探无副作用;人口满直接收手;候补孩子池已满则不试。 */
-  function tryOneBirth(nowMs: number, groups: readonly Housing[], hooks: BedPortHooks, newIncumbentSeat?: string): void {
+  function tryOneBirth(nowMs: number, groups: readonly Housing[], hooks: BedPortHooks, newIncumbentSeat?: string): NpcRow | undefined {
     if (heirPoolSize(store, roomId) >= LIVING_HEIR_POOL_TARGET) return;
     const occupied = occupiedBeds(store, roomId);
     const checked = new Map<string, boolean>();
@@ -295,11 +297,12 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
       for (let i = 0; i < ids.length; i += 1) {
         for (let j = i + 1; j < ids.length; j += 1) {
           const res = tryBreed(store, port, { roomId, aId: ids[i]!, bId: ids[j]!, nowMs, rng });
-          if (res.ok) { st.births += 1; return; }
+          if (res.ok) { st.births += 1; return res.child; }
           if (res.reason === 'POPULATION_FULL') return;
         }
       }
     }
+    return undefined;
   }
 
   function runCycle(nowMs: number): void {
@@ -331,8 +334,14 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
     });
     /* 真文件档的新任不能使用交接前读到的健康和避险状态。只跳过这次新生配对，下个慢拍照常取数。 */
     const newIncumbentSeat = succession !== null && isBoundOrdinaryFileNpcRoom(store, roomId) ? succession.seatId : undefined;
-    tryOneBirth(nowMs, groups, hooks, newIncumbentSeat);
+    const born = tryOneBirth(nowMs, groups, hooks, newIncumbentSeat);
     syncRoster();
+    // 只消费真成功返回的这一笔，不用名单差异补发，也不重试结果不明的出生通知。
+    if (onCommittedOrdinaryBirth !== undefined && born?.roomId === roomId && born.stage === 'CHILD' &&
+        isBoundOrdinaryFileNpcRoom(store, roomId)) {
+      const birth = readForwardResidentBirth(born);
+      if (birth?.roomId === roomId && birth.birthNpcId === born.npcId) onCommittedOrdinaryBirth(born.npcId);
+    }
   }
 
   return {
