@@ -318,6 +318,7 @@ async function main(): Promise<void> {
      失败就报错因(并把 `lastSaveError` 打全)。
      ⚠️ 这里**只读**房间的存档观测量和本次回执,
      不触发存档、不碰库 —— 触发点全在 `room.ts` 里(周期/离场/销毁/重置)。 */
+  let seenLedgerTrackCount = assembled.runtime.ledgerTrackCount;
   let seenSaveCount = 0;
   let seenSaveError: string | null = null;
   const saveWatch = setInterval(() => {
@@ -338,6 +339,14 @@ async function main(): Promise<void> {
     if (rt.lastSaveError !== null && rt.lastSaveError !== seenSaveError) {
       seenSaveError = rt.lastSaveError;
       log(`⚠️ ${rt.lastSaveError}(累计失败 ${rt.saveFailCount} 次)`);
+    }
+    const ledgerTrackCount = rt.ledgerTrackCount;
+    if (ledgerTrackCount > seenLedgerTrackCount) {
+      seenLedgerTrackCount = ledgerTrackCount;
+      const ledgerSkipped = rt.lastLedgerTrackReport?.ledgerSkipped;
+      if (typeof ledgerSkipped === 'number' && Number.isSafeInteger(ledgerSkipped) && ledgerSkipped > 0) {
+        log(`⚠️ 短周期库存账跳过 ${ledgerSkipped} 条`);
+      }
     }
   }, 10_000);
   /* `unref`:本定时器不该让进程活着(退出由 ws/浏览器那侧决定)。 */
