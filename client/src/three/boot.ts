@@ -2722,6 +2722,10 @@ export function boot(container: HTMLElement): BootHandle {
     if (q.get('recipe') === '1') refreshRecipe();
   }
 
+  // 换线前的画面可能被保留；本人 FULL 未确认时只撤原生预警，不清血条，也不改显式 demo。
+  const nativeBossWarningUnconfirmed = (): boolean =>
+    authority.authorityStale === true && authority.state.bosses.length !== 0;
+
   /* ── 组装一帧的 UI 绘制状态 ──
    *
    * ★ 第六轮审计 P1/P2:这里的每个字段都必须是**某个真实读者**要用的量,
@@ -2759,9 +2763,9 @@ export function boot(container: HTMLElement): BootHandle {
       bossGhost,
       /* 提示行:**权威** boss 的预警文案(没有 boss 时说空);不再拿内容层第一条
          阶段的文案冒充"当前预警" —— 那是接线前的假值,和血条一样对不上服务端。 */
-      telegraphNote: bv !== null && bv.telegraph !== null
+      telegraphNote: nativeBossWarningUnconfirmed() ? '' : (bv !== null && bv.telegraph !== null
         ? `预警 ${bv.telegraph.shape} r=${bv.telegraph.radius.toFixed(1)} 格`
-        : (bv !== null && bv.phases.length > 0 ? String(bv.phases[bv.phaseIndex]?.telegraph ?? '') : ''),
+        : (bv !== null && bv.phases.length > 0 ? String(bv.phases[bv.phaseIndex]?.telegraph ?? '') : '')),
       party: partyHudOf(authority.state.meta),
       /* ★ WS-FND-151:模式面板的内容(纯逻辑现算)+ 急行条件清单 */
       partyPanel: partyPanelOf(authority.state.meta, partyCursor),
@@ -2796,6 +2800,7 @@ export function boot(container: HTMLElement): BootHandle {
    *   权威快照明确没有预警时不画；只有显式 demo 仍使用原来的示意环。
    */
   const telegraphGeometry = (): { outer: { x: number; y: number }[]; inner: { x: number; y: number }[]; vertices: number } => {
+    if (nativeBossWarningUnconfirmed()) return { outer: [], inner: [], vertices: 0 };
     const bv = bossView();
     if (bv === null || (bv.telegraph === null && authority.state.bosses.length !== 0)) {
       return { outer: [], inner: [], vertices: 0 };
