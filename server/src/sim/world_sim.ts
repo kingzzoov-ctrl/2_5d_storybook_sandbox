@@ -3504,6 +3504,11 @@ export class WorldSim {
       return { outcome: 'OUT_OF_AOI', hit: null, rejected: 'LOS_BLOCKED' };
     }
 
+    // 延迟收尸只保留死亡现场；沿用原可见性／视线拒因，已确认死亡不结算普攻。
+    if (opts.useSkill !== true && rt.alive === false && rt.hp === 0) {
+      return { outcome: 'OK', hit: null, rejected: null };
+    }
+
     /* ★ WS-FND-152:**连击窗口**在服务端落地(`comboMul` 修前恒 1.0)。
        口径见 `combat/damage.ts#nextComboState`:
        ```text
