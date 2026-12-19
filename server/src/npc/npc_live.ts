@@ -385,9 +385,8 @@ export function createNpcLive(
   };
 
   /**
-   * 端口的 `nearestResource` 不带「谁在问」,预订表却要按人记 ⇒ 按问话点反查:内核查询时传的就是
-   * 该居民此刻的 `(x, y)`(同一个数,逐位相等)。两位居民恰好站在同一个点时反查到的是名册里靠前的那位:
-   * 后果只是两人挑中同一格,后到的 `harvest` 会拿到 `null` 并把它记进回避环 —— 物品照样守恒,只是白跑一趟。
+   * 无法核实普通成年采集 probe 的当前活体时,仍按问话点 `(x, y)` 反查。两位居民同点时,
+   * 旧反查只认名册靠前的那位;远景、儿童与狩猎等旧入口保留这一策略。
    * 不能缓存位置:内核一拍之内居民是逐个走的,缓存会在拍中失效。
    * (`sim` 在下面才创建:这里只在端口被调用时才读它,而端口只会在 `sim.tick` 里被调用。)
    */
@@ -400,7 +399,10 @@ export function createNpcLive(
    * 一个内核实例的世界口。两个实例(原居民 / 孩子)共用同一份读口、同一对扫描器 ⇒ 采集 / 狩猎的预订表也共用,
    * 大人与孩子不会挑中同一格、同一只;只有「谁在问」的反查各读各自实例的视图(孩子与大人的 id 互不相交)。
    */
-  const portOf = (askerOf: (x: number, y: number) => string | null): NpcWorldPort => ({
+  const portOf = (
+    askerOf: (x: number, y: number) => string | null,
+    gatherBodyOf?: (npcId: string) => NpcActiveBody | null,
+  ): NpcWorldPort => ({
     mapSize: () => world.mapSize(),
     townCenter: () => world.townCenter(),
     townRadius: () => world.townRadius(),
@@ -408,7 +410,10 @@ export function createNpcLive(
     blocked: (x, y) => world.blocked(x, y),
     nearestResource: (x, y, maxDist, exclude, probe) => {
       if (scanner === null) return null;
-      const owner = askerOf(x, y);
+      /* 原近景决策的内部 ID 和本内核当前活体的脚同证,同点也不改订到另一人。 */
+      const body = probe === undefined ? null : gatherBodyOf?.(probe.npcId) ?? null;
+      const owner = body !== null && body.npcId === probe?.npcId && body.stage === 'ADULT' &&
+        body.x === x && body.y === y ? body.npcId : askerOf(x, y);
       if (owner === null) return null;
       const previous = probe?.npcId === owner ? probe.previousResourceId : undefined;
       const found = scanner.nearest(owner, x, y, maxDist, exclude ?? [], clockMs, previous);
@@ -455,7 +460,10 @@ export function createNpcLive(
       nightWatch: { npcId: guard.id, x: guard.home.x + WIRE_OFFSET, y: guard.home.y + WIRE_OFFSET, isNight: nightClock },
     } : {}),
   } : undefined;
-  const sim: NpcSim = createNpcSim(store, portOf(askerIn(() => sim.agentViews())), ordinaryOpts);
+  const sim: NpcSim = createNpcSim(store, portOf(
+    askerIn(() => sim.agentViews()),
+    ordinaryFile ? (id) => sim.activeBodyOf(id) : undefined,
+  ), ordinaryOpts);
   sim.load(roomId, 0);
   const nativeDialogue = ordinaryFile ? breed?.onDialogueRoster : undefined;
   /* 孩子内核:名册视图 `kidStore` 一开始是空的,所以这里不 `load`;孩子入册(`admit`)才载入,没有孩子就一拍都不跑。 */
