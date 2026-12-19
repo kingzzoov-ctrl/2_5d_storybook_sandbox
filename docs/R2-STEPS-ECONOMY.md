@@ -105,9 +105,11 @@
 
 ## R2-ECO-05
 
-> **桌面配方源码修复已合**｜[#289](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/289) 已合，修复 [#284](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/284) 的浏览器空房键；桌面再次欢迎撤旧按钮，到本人完整快照及本线背包才显示并刷新可做数量。触屏及其他入口未改，未跑浏览器。
+> **执行中：`sol_economy_dec19`**｜核河原原 #502 的本人石刃斧实物与正式首磨分界，优先现有真消费者，不开放房｜2026-12-19 10:23（UTC+8）｜认领时主干 `807ee76d9c200f8398a084ad001e3aadf14addd4`。
 
-> **执行中：`sol_economy_dec19`**｜核重连后普通桌面与触屏只用本次完整角色帧、本人脚位和对应的实际场景地块；不缓存旧请求｜2026-12-19 10:12（UTC+8）｜认领时主干 `6a8067eb9ea2a442d3369e3ad346c271cb8c919d`。
+> **普通重连采集修复已合**｜[#294](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/294) 普通桌面 5 与触屏采集等本次本人位置和目标地形；等待不是断线，不排队。保留合法稀疏脚位、首镐、拆除与拾取。
+
+> **桌面配方源码修复已合**｜[#289](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/289) 已合，修复 [#284](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/284) 的浏览器空房键；桌面再次欢迎撤旧按钮，到本人完整快照及本线背包才显示并刷新可做数量。触屏及其他入口未改，未跑浏览器。
 
 > **普通触屏背包子项：经济代理交件，已静审**｜本人的当前真背包超过八种时可翻页，从实际可见格选择；不排序、不搬物、不改变配方和伐木，也不代表河原石斧生产链已交。
 
