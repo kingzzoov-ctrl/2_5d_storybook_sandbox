@@ -2491,6 +2491,14 @@ interface StartingInventoryAttempt {
   rollbackResult?: StartingInventoryRollback;
 }
 
+/** Server composition only. Never read an arrival from the transport join payload. */
+export interface TrustedVisitLanding {
+  readonly actorId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly check: (phase: 'empty' | 'placed' | 'saving' | 'written') => boolean;
+}
+
 type StartingInventoryRollback =
   | { readonly kind: 'not-applied' }
   | { readonly kind: 'unconfirmed'; readonly reason: string }
@@ -3069,7 +3077,7 @@ export class RoomRuntime {
     token?: string;
     /** 强制校验凭证 —— 网络边界一律传 `true`(见 `ws_server.ts` 的 `onHello`)。 */
     requireToken?: boolean;
-  }): JoinResult {
+  }, landing?: TrustedVisitLanding): JoinResult {
     const now = this.clock.nowMs();
     /* ── ① 身份认证(先于一切策略:连房间关没关都不该告诉未认证的人)── */
     const verifyAdmission = input.requireToken === true || this.requireJoinToken || input.token !== undefined;
@@ -3078,6 +3086,17 @@ export class RoomRuntime {
       if (!verdict.ok) return { ok: false, code: verdict.code, reason: verdict.reason };
     }
     if (this.status === RoomStatus.CLOSED) return { ok: false, code: 'ROOM_CLOSED', reason: '房间已关闭' };
+
+    // The trusted adapter can create a fresh member only. In particular it cannot
+    // displace a live/offline seat or move it through the reconnect branch.
+    if (landing) {
+      if (verifyAdmission || !this.db || input.userId !== landing.actorId ||
+          !Number.isFinite(landing.x) || !Number.isFinite(landing.y) ||
+          this.members.has(input.userId) || this.playerState(input.userId) ||
+          !landing.check('empty')) {
+        return { ok: false, code: 'JOIN_FAILED', reason: '未确认本次访次的空闲落脚点' };
+      }
+    }
 
     if (this.accessMode === AccessMode.PASSWORD) {
       if (!input.passwordHash || input.passwordHash !== this.passwordHash) {
@@ -3263,7 +3282,7 @@ export class RoomRuntime {
 
       /* 玩家实体进场:同位置已有玩家则做最小偏移,避免叠在一起。 */
       if (!this.state.players.some((p) => p.id === input.userId)) {
-        const spawn = this.spawnPoint();
+        const spawn = landing ?? this.spawnPoint();
         this.state.players.push(createPlayerState(input.userId, {
           name: input.userId,
           x: spawn.x, y: spawn.y, z: 0,
@@ -3303,9 +3322,21 @@ export class RoomRuntime {
        * 测试可读 ⇒ 让「恢复无效」与「没有存档」可区分(陷阱 89)。 */
       let restoredPose: { x: number; y: number } | null = null;
       if (host !== null && typeof host.restoreFromProfile === 'function' && this.db) {
-        restoredPose = this.restoreFromSnapshot(host, input.userId);
+        restoredPose = this.restoreFromSnapshot(host, input.userId, landing);
         if (restoredPose !== null) session.restoredFrom = restoredPose;
       }
+
+      const requireLanding = (phase: 'placed' | 'saving' | 'written'): void => {
+        if (!landing) return;
+        if (!landing.check(phase)) throw new Error('访次或实际落脚点已变化');
+        const p = host?.playerPosition?.(starterUserId);
+        if (!p || !worldAdded || !body || !starter.isCurrent() || !session.connected ||
+            this.playerState(starterUserId) !== body || p.x !== landing.x || p.y !== landing.y || p.z !== 0 ||
+            body.x !== p.x || body.y !== p.y || body.z !== 0) {
+          throw new Error('访次或实际落脚点已变化');
+        }
+      };
+      requireLanding('placed');
 
       /* 反作弊播种:优先用**恢复后**的实际权威坐标;没有存档则用出生点。
          ⚠️ 不用 blob 里的坐标 —— 刚体可能因碰撞被推开,
@@ -3377,6 +3408,7 @@ export class RoomRuntime {
          ⚠️ 与 `restoreFromProfile` **不重复**:那条走重连快照(level/hp/位置),
          这条走 `users.exp` / `users.talent_json`(修前它们**生产 0 写入**)。
          失败不抛(入场不该因为一份经验起不来),但记 `lastProgressionRestore*`。 */
+      requireLanding('placed');
       this.restorePlayerProgression(input.userId);
       if (ordinaryStarter) {
         if (!starter.isCurrent()) throw new Error('起始背包发放席位已变更');
@@ -3390,7 +3422,24 @@ export class RoomRuntime {
       this.touch(now);
 
       const snapshot = encodeFull(this.state, this.state.meta.tick).bytes;
-      if (this.db) {
+      if (landing && this.db) {
+        const db = this.db;
+        requireLanding('placed');
+        // The first stored snapshot itself must contain the admitted foot. A
+        // later movement or second save cannot correct a false first receipt.
+        const own = decodePacket(snapshot).upserts.filter(e => e.kind === EntityKind.PLAYER && e.id === starterUserId);
+        if (own.length !== 1 || own[0]!.fields.x !== landing.x || own[0]!.fields.y !== landing.y ||
+            own[0]!.fields.z !== 0) throw new Error('首份快照与访次落脚点不一致');
+        db.transaction(() => {
+          requireLanding('saving');
+          upsertRoomPlayer(db, this.id, starterUserId, role, now, snapshot);
+          const written = loadReconnectSnapshot(db, this.id, starterUserId);
+          if (!written || written.length !== snapshot.length || written.some((v, i) => v !== snapshot[i])) {
+            throw new Error('首份快照未确认写入');
+          }
+          requireLanding('written');
+        });
+      } else if (this.db) {
         upsertRoomPlayer(this.db, this.id, input.userId, role, now, snapshot);
       }
 
@@ -8160,6 +8209,7 @@ export class RoomRuntime {
   restoreFromSnapshot(
     host: WorldSaveHost,
     userId: string,
+    landing?: TrustedVisitLanding,
   ): { x: number; y: number } | null {
     if (!this.db) return null;
     const restorer = host.restoreFromProfile;
@@ -8188,8 +8238,10 @@ export class RoomRuntime {
     } catch (e) {
       /* 存档存在但读不回来 ⇒ 这是**缺陷**,与「没有存档」不同。记下来供断言。 */
       this.lastRestoreError = `快照解码失败(${userId}):${(e as Error).message.slice(0, 80)}`;
+      if (landing) throw new Error('跨区入房时旧快照不可读');
       return null;
     }
+    if (landing && !row) throw new Error('跨区入房时旧快照缺本人记录');
     if (row === null) return null;
 
     /* ⚠️ 先落到**权威**(唯一入口),**不碰** `state.players[]` —— §4.3。
@@ -8197,9 +8249,10 @@ export class RoomRuntime {
     const applied = restorer.call(host, userId, {
       level: row.level,
       hp: row.hp,
-      x: row.x,
-      y: row.y,
-      z: row.z,
+      // A previous stay can restore the profile, never override this visit's foot.
+      x: landing?.x ?? row.x,
+      y: landing?.y ?? row.y,
+      z: landing ? 0 : row.z,
       weaponId: row.weaponId,
     });
     this.lastRestoreApplied = applied;
