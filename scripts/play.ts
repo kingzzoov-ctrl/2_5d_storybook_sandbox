@@ -261,6 +261,8 @@ async function main(): Promise<void> {
     onActionDone: ({ action, outcome, reply }) => {
       const e = outcome['effect'] as Record<string, unknown> | undefined;
       if (action !== 'NPC_TALK' || outcome['ok'] !== true || e === undefined) return;
+      // 固定差事已有即时权威回执，不把同一份进度和领奖字段作为迟到的 AI 回执重发。
+      if (typeof e['questId'] === 'string' && e['questId'] !== '') return;
       const npcId = String(e['npcId']);
       const scripted = String(e['line']);
       void askNpcAi(gmConfig, npcId, {
