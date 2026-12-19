@@ -57,6 +57,7 @@
 - [#292](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/292) 已合：普通房同一原席与世代保留读档不可信事实，临时写成空账也不误发起始包。正常入场不因礼物暂缓被拒，换席后与整笔落盘仍缺。 仅源码静态复核，R2 正式入口不变。
 - [#294](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/294) 普通桌面 5 与触屏采集等本次本人位置和目标地形；等待不是断线，不排队。保留合法稀疏脚位、首镐、拆除与拾取。 源码静审，未跑浏览器。 
 - [#296](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/296) 已合：晚到独行者确实退 A、装 B、消耗本人的双板与原批，且对上 D1/D2/D3 任一真实首水后补记一次工作；不代签读尺、不开放正式房。 源码独审，未运行测试或开放玩家房。
+- [#298](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/298) 普通桌面键 3 只在产物真进本人背包时显示实际物名、件数；不替代投料、领取、持久或触屏修复。[#299](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/299) 普通文件档低血成年居民真跑入安全圈后，不再主动追圈外玩家；圈内社交、手动搭话和夜岗不变，不设置移动禁区。 仅源码静审，无体验测试、验收或部署。
 - 普通 [#247](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/247) 真继任当轮不借前任状态；[#248](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/248) 真复归对齐后的第一条移动用新脚；[#249](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/249) 同一收话人还有本人已接信会提示再聊；[#252](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/252) 含小数的实际落点不画往邻格；[#253](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/253) 团团发口信指向原东北木阶。隔离 [#250](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/250) 可把已签原检具归回原台，不改原回信、返程与正式入口。
 
 ### 复核补记｜14:05（UTC+8）
