@@ -1725,8 +1725,23 @@ export function createNpcSim(
       active.sort((p, q) => cmpStr(p.npcId, q.npcId));
       const take = active.slice(0, LIVING_NPC_MAX_ACTIVE);
       const blockedIds = active.slice(LIVING_NPC_MAX_ACTIVE).map((r) => r.npcId);
+      const sameRoom = room === roomId;
       roomId = room;
-      agents = take.map((r) => agentFromRow(r, nowMs, prev.get(r.npcId)));
+      agents = take.map((r) => {
+        const prior = prev.get(r.npcId);
+        const loaded = agentFromRow(r, nowMs, prior);
+        // 重载不续这张工票；旧 CRAFT 标签不能在等最短停留时把已作废的工时当成完工。
+        if (sameRoom && ordinaryBirthStage !== undefined && ordinaryBirthStage.roomId === room &&
+            r.roomId === room && r.stage === 'ADULT' && loaded.hp > 0 && prior !== undefined &&
+            prior.stage === 'ADULT' && prior.mode === 'NEAR' && !prior.gone && prior.hp > 0 &&
+            prior.confirmedBirthNpcId === r.npcId && prior.behavior === 'CRAFT' && !prior.done &&
+            prior.target === null && prior.craftHomeWork !== null &&
+            prior.craftHomeWork.untilMs === prior.waitUntilMs && prior.waitUntilMs > 0) {
+          const birth = ordinaryBirthStage.birthOf(r);
+          if (birth !== undefined && birth.roomId === room && birth.birthNpcId === r.npcId) loaded.done = true;
+        }
+        return loaded;
+      });
       lodAtTick = -1;
       return { roomId, loaded: agents.length, blocked: blockedIds.length, blockedIds, retired };
     },
