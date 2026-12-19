@@ -6,10 +6,11 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 12 月 19 日最新核对｜14:40（UTC+8）
+## 12 月 19 日最新核对｜14:54（UTC+8）
 
-- **普通运行：** [#394](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/394) 手机接更夫口信后保留原收话指引；[#396](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/396) 出示差事不再误称交出材料；[#397](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/397) 不把浏览器查找键当拾取；[#398](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/398) 萤叔真交付后指向营地东侧蘑宝；[#399](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/399) 厚吐司区分生命上限与即时回血，短轨跳过库存账时只报实际跳过条数。
-- **已保护与待办：** [#395](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/395) 只保严格可证的一类旧格式正包；不认本次元数据已写、也不恢复残包。正式跨区原席冻结／唯一写者、九区任务运行消费和真机未签收，[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 夜归仍不测试、不合并。 仅源码静审，未运行测试、开放 R2 或部署。
+- **本轮普通 V1：** [#401](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/401) 发条考古营指玩家从营火西侧找灰；[#402](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/402) 绯樱送信后仍找阿绯聊铃，樱子是可选去处；[#403](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/403) 糖霜说明蛋糕食用者本人获得增益；[#404](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/404) 已知合成拒绝说明需大师锻造房，材料未扣。
+- **上轮普通 V1：** [#394](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/394) 手机接更夫口信后保留原收话指引；[#396](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/396) 出示差事不再误称交出材料；[#397](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/397) 不把浏览器查找键当拾取；[#398](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/398) 萤叔真交付后指向营地东侧蘑宝；[#399](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/399) 厚吐司区分生命上限与即时回血，短轨跳过库存账时只报实际跳过条数。
+- **已保护与待办：** [#395](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/395) 只保严格可证的一类旧格式正包；不认本次元数据已写、也不恢复残包。原库存基底未知时，正常采集或拾取仍可能形成只含新物的背包，源码已确认覆盖风险，未查实际存档。正式跨区原席冻结／唯一写者、九区任务运行消费和真机未签收，[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 夜归仍不测试、不合并。 仅源码静审，未运行测试、开放 R2 或部署。
 
 ### 前次核对｜14:24（UTC+8）
 
