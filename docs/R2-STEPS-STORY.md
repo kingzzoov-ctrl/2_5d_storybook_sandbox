@@ -203,6 +203,15 @@
 | 夜窑、潮盐 | 夜窑原章程版源，潮盐旧发哨与独立收件簿 | 对读 [r2_night_kiln_shift_story.ts](../server/src/sim/r2_night_kiln_shift_story.ts) 和 [r2_salt_tide_beacon_story.ts](../server/src/sim/r2_salt_tide_beacon_story.ts)，缺答留空，现代往返信标另记 |
 | 回页 → 返镇 | 三链关系、中央改令版源、地方实作 | 对照 [r2_clockwork_archive_relay_gallery.ts](../server/src/sim/r2_clockwork_archive_relay_gallery.ts) 的练习范围，缺正式联调则停在查阅。获准后核两站可异步运作、本人回桥，尾声自选 |
 
+<a name="que-06-archive-south-reply"></a>
+
+### 回页前庭南歇脚台｜退信原条与本人对照（隔离原作业，未接正式）
+
+- **到原台，不拿样页抵。** 在[已装的回页案卷版本](../server/src/world/chapters/kiln_archive_case_scene.ts#L15-L39)内，由实际来岸 P0／P1 到公示脚 `(16,20)`，沿[南回廊](../server/src/world/chapters/clockwork_archive_scene.ts#L12-L28)经 `(24,20)` 到南歇脚台干脚 `(24,26)`，读旁边 `(23,27)` 的 `#516` 退信原条 `relief-post/rejected-reply-slip@1`，不是另一边的 `#522` 灯。可沿本次来路撤回。南条写的是收件时格关闭、退件理由「不在同一个清晨」；别拿公开教学样页、北台原簿或现代复练代替。
+- **拿两边原件才对照，只记它们各自所证。** [现有内存作业](../server/src/sim/r2_salt_archive_case_passage.ts#L167-L184)须由本人读潮盐同一轮的陆岬发信联和岛塔收件联、签成同一本人原册，再在已装版本真正经 [T10 回 P1](../server/src/sim/r2_salt_archive_case_passage.ts#L112-L138)带回。在[原公示台](../server/src/sim/r2_salt_archive_case_passage.ts#L206-L223)核本人已存案且确读南条；首选北台的人也能补读南条，不改第一条线索。潮盐两联只证陆岬发了圆环哨、岛塔看见却未获准回哨。把南条另摆一侧，同日／同事件一栏留空：现有证据不能证明相同，也不能据此证明不同，不能归责或报今日设备已开。缺本人原册只停在自己的案卷，待补，不并案。
+- **只读复用与落笔分开。** 仅可在已明确获批的隔离房、已核同一本人和本次访次，用[现有 `caseBook`](../server/src/sim/r2_salt_archive_case_passage.ts#L270-L287)查看原已读线索与本人原回条；它不返回两地对照札记，也不承诺断线或重启后可找回。[`openCase`、`readOriginal`、`fileLead`](../server/src/sim/r2_kiln_archive_case_arrival.ts#L311-L334)会改内存；`fileSaltReplyNote` 首次会写札记，`holdHearing` 可写听证，均不以只读许可触发。过期、缺件或结果不明只回看已证内容，不替另一位本人开案或补签。
+- **回看不是通章。** 正式接岸及返镇尚未接；隔离来路、原退信、对照或继电练习均不填正式章记。将来真正授权的同档本人返到晨曦桥栏后，可自选翻阅原证，不代替[三链联调、地方真控制和本人实际返镇](../shared/content/r2_campaign_book.ts#L129-L132)，不另出奖励。
+
 <a name="que-06-d2-own-preparation"></a>
 
 ### D2 原件签收后的本人准备（设计，未接线）
