@@ -1,5 +1,7 @@
 # WS-01 · 地形位压缩引擎与流体元胞自动机 细化设计
 
+R2 溪湾的 [creekBayDownstreamInRange](../server/src/world/chapters/creek_bay_hydraulics.ts) 供试流与首次见证共用，只核分水口、民居与苗圃三项水量。液体种类由各调用方现场核实，完整供水仍按[水务设计 T3](DESIGN-R2-CH01-HYDRAULICS.md)核上游、巢池、通道及连续采样。
+
 > 上游契约:`shared/contracts/FREEZE.md`、`shared/types/tile.ts`、`shared/types/physics.ts`、`shared/constants/items.ts`
 > 实现:`server/src/world/chunk.ts`、`server/src/world/grid.ts`、`server/src/world/fluid.ts`
 > 测试:`tests/WS-01.test.ts`(44 条测试函数 / 45 条验收条目,全部通过)

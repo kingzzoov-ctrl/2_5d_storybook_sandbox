@@ -812,6 +812,27 @@ type AssetCheckpointInput =
   | { playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot> | undefined }
   | { playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot>; snapshotRows: readonly PlayerSnapshotRow[] };
 
+/** 原生整档同次返回的范围证明，不是某个角色的存盘收据。 */
+const nativeLongSnapshotCoverage = new WeakMap<object, {
+  readonly report: object;
+  readonly db: DbLike;
+  readonly roomId: string;
+  readonly includedPlayerSnapshots: boolean;
+}>();
+
+/** 只认绑定后同一宿主和连接产生的本次报告；结构相同或之前的结果均不算。 */
+export function bindNativeLongPlayerSnapshotOmission(
+  host: object, db: DbLike, roomId: string,
+): (report: object) => boolean {
+  const before = nativeLongSnapshotCoverage.get(host);
+  return (report) => {
+    const current = nativeLongSnapshotCoverage.get(host);
+    if (!current || current === before || current.report !== report || current.db !== db || current.roomId !== roomId) return false;
+    nativeLongSnapshotCoverage.delete(host);
+    return !current.includedPlayerSnapshots;
+  };
+}
+
 /* ══════════════ 世界重置 / 归档契约(★ D-06:归档 + 内存重建)══════════════
  *
  * 三个类型刻意**不 import** `db/repo.ts` 的类型(`WorldArchiveSummary` /
@@ -3483,6 +3504,11 @@ export class WorldSim {
       return { outcome: 'OUT_OF_AOI', hit: null, rejected: 'LOS_BLOCKED' };
     }
 
+    // 延迟收尸只保留死亡现场；沿用原可见性／视线拒因，已确认死亡不结算普攻。
+    if (opts.useSkill !== true && rt.alive === false && rt.hp === 0) {
+      return { outcome: 'OK', hit: null, rejected: null };
+    }
+
     /* ★ WS-FND-152:**连击窗口**在服务端落地(`comboMul` 修前恒 1.0)。
        口径见 `combat/damage.ts#nextComboState`:
        ```text
@@ -4828,11 +4854,18 @@ export class WorldSim {
          和队友救援 / 复活旗互不抢:它们一旦推进了 `reviveProgress`,这里就让路。 */
       if (this.soloRespawnSec > 0 && d.downedSec >= this.soloRespawnSec && d.reviveProgress === 0) {
         const at = this.respawnPoint ?? { x: this.sizeCells / 2, y: this.sizeCells / 2 };
+        const priorBody = this.physics.bodies.get(id);
+        const priorX = priorBody?.x, priorY = priorBody?.y;
         this.setPlayerPos(id, at.x, at.y);
         const vv = this.vitals.get(id);
-        this.vitals.revive(id, vv === null ? undefined : vv.maxHp * REVIVE_HP_RATIO, MANUAL_REVIVE_INVULN);
+        const revived = this.vitals.revive(id, vv === null ? undefined : vv.maxHp * REVIVE_HP_RATIO, MANUAL_REVIVE_INVULN);
         this.downedStates.delete(id);
         this.soloRespawns += 1;
+        if (revived === true && priorBody !== undefined && this.physics.bodies.get(id) === priorBody
+            && Number.isFinite(priorX) && Number.isFinite(priorY)
+            && (priorX !== at.x || priorY !== at.y) && priorBody.x === at.x && priorBody.y === at.y) {
+          this.pushNotice(id, '你已在重生点苏醒。');
+        }
         continue;
       }
       this.downedStates.set(id, d);
@@ -7408,10 +7441,10 @@ export class WorldSim {
     /* HP 与生物记忆保持原顺序，不宣称它们参与资产提交。 */
     const v = saveVitalsToUsers(db, this.exportVitals(), nowMs);
     const memRow = saveRoomMobMem(db, roomId, this.exportMobMem(), nowMs);
-    const { led, sys, runtime, ck } = nativeRoot
+    const { led, sys, runtime, ck, includedPlayerSnapshots } = nativeRoot
       ? this.saveAssetCheckpoint(db, roomId, nowMs, { playerLedgers }, true)
       : this.writeAssetSegments(db, roomId, nowMs, { playerLedgers });
-    return {
+    const report = {
       hpSaved: v.saved,
       hpSkipped: v.skipped,
       memRow,
@@ -7432,6 +7465,8 @@ export class WorldSim {
       runtimeRow: runtime.row,
       runtimeBytes: runtime.bytes,
     };
+    if (nativeRoot) nativeLongSnapshotCoverage.set(this, { report, db, roomId, includedPlayerSnapshots });
+    return report;
   }
 
   /**
@@ -7548,7 +7583,7 @@ export class WorldSim {
     const sys = saveRoomSystemsState(db, roomId, this.exportRoomSystemsSnapshot(), nowMs, preMigrated);
     const runtime = saveRoomRuntimeState(db, roomId, this.exportRoomRuntimeSnapshot(), nowMs, preMigrated);
     const ck = this.saveDirtyChunksToDb(db, roomId, nowMs, false, inTxn);
-    return { led, snap, sys, runtime, ck };
+    return { led, snap, sys, runtime, ck, includedPlayerSnapshots: short !== null };
   }
 
   private saveAssetCheckpoint(db: DbLike, roomId: string, nowMs: number, input: AssetCheckpointInput, nativeRoot: boolean) {
@@ -9935,9 +9970,17 @@ export class WorldSim {
       const st = this.bossRaid.stateOf(bossId);
       if (st === undefined) continue;
       /* 目标 = 最近的玩家(Boss 的招式本来就朝人放;`skillWarnGeoms` 要一个朝向点)。 */
+      // 果冻王 P3 的朝向不能借用野怪刚体；候选顺序和下游实际受击表仍用原样。
+      const jellySuction = bossId === 'boss_jelly_king' && st.phaseIndex === 2;
       let best: { x: number; y: number; d: number } | null = null;
       for (const p of players) {
+        if (jellySuction) {
+          const body = this.physics.bodies.get(p.id);
+          if (!this.playerIds.has(p.id) || this.vitals.get(p.id) === null || body === undefined ||
+              body.x !== p.x || body.y !== p.y) continue;
+        }
         const d = Math.hypot(p.x - st.x, p.y - st.y);
+        if (jellySuction && !Number.isFinite(d)) continue;
         if (best === null || d < best.d) best = { x: p.x, y: p.y, d };
       }
       if (best === null) continue;

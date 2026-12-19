@@ -222,6 +222,16 @@ export interface HydraulicLevelSample {
   readonly nursery: number;
   readonly nest: readonly number[];
 }
+
+/** Downstream T3 readings only. Callers separately verify water kind and ownership. */
+export function creekBayDownstreamInRange(
+  { split, homes, nursery }: Pick<HydraulicLevelSample, 'split' | 'homes' | 'nursery'>,
+): boolean {
+  const min = CREEK_BAY_MINIMUM_SUPPLY_MILLI;
+  return split >= min.split && split <= 650 && homes >= min.homes && homes <= 650 &&
+    nursery >= min.nursery && nursery <= 650;
+}
+
 interface SourceTransfer {
   readonly frame: number;
   readonly headLoss: number;
@@ -366,9 +376,7 @@ function buildTrial(scope: DiagnosticScope, installedField?: FluidField, workben
   const sampleLevels = ({ inlet, split, homes, nursery, nest }: HydraulicLevelSample) =>
     [inlet, split, homes, nursery, ...nest];
   function inSupplyRange(sample: HydraulicLevelSample) {
-    const min = CREEK_BAY_MINIMUM_SUPPLY_MILLI;
-    return isWithin(sample.inlet, 300, 900) && isWithin(sample.split, min.split, 650) &&
-      isWithin(sample.homes, min.homes, 650) && isWithin(sample.nursery, min.nursery, 650) &&
+    return isWithin(sample.inlet, 300, 900) && creekBayDownstreamInRange(sample) &&
       sample.nest.every(n => isWithin(n, 280, 650)) &&
       [...route.active, ...minimumRuns].every(i => amount(i) >= 200 && kind(i) === FluidKind.WATER);
   }

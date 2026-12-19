@@ -23,6 +23,7 @@
  *   再进背包;放块时先扣背包、再写世界。两边都"先加"就会造出复制品。
  */
 import { ITEM_LIST } from '../../../../shared/constants/items.ts';
+import { dequantizePos, quantizePos } from '../../../../shared/types/wire.ts';
 /* ★ CR-27(P-04):件数放大复用**已有的概率双倍范式** —— `raid.ts` 的 `fnv1a`+`seededRoll`
    (`rng() < chance ? 翻倍 : 不翻`)与 `bosses/raid.ts:409` 的 35% 数量翻倍同源。
    **不另写一份 PRNG**(那会是第二份实现,迟早漂移)。 */
@@ -56,6 +57,14 @@ export interface PickupGroundPrefixPort {
 
 /** 冻结内容表里的合法物品 id。用于拒绝"编号空投"(不在表里的 id 一律不认)。 */
 const ITEM_ID_SET: ReadonlySet<number> = new Set(ITEM_LIST.map((i) => i.id));
+
+const V1_PLAZA_PAVING_ID = 305;
+const ordinaryV1ObjectOnlyPlacement = new WeakMap<object, PickupMaterials['placeBlock']>();
+
+/** Only the ordinary V1 assembly records its current OBJ-only placement method. */
+export function bindOrdinaryV1ObjectOnlyPlacement(material: Pick<PickupMaterials, 'placeBlock'>): void {
+  ordinaryV1ObjectOnlyPlacement.set(material, material.placeBlock);
+}
 
 /** 从 action payload 里取一个有限数;不是数或缺失 ⇒ `null`(调用方显式拒绝)。 */
 function numField(v: unknown): number | null {
@@ -137,6 +146,12 @@ export const placeBlock: ActionHandler = (ctx: ActionContext) => {
   const placementError = mat.blockPlacementError?.(x, y, itemId);
   if (placementError !== null && placementError !== undefined) {
     return { ok: false, kind: 'INVALID', reason: placementError };
+  }
+  if (itemId === V1_PLAZA_PAVING_ID && Object.is(mat, ctx.host)) {
+    const objectOnly = ordinaryV1ObjectOnlyPlacement.get(mat);
+    if (objectOnly !== undefined && objectOnly === mat.placeBlock) {
+      return { ok: false, kind: 'INVALID', reason: '红砖广场砖暂不能铺成地面，未扣除地砖。' };
+    }
   }
   /* 先扣背包:没这一件会被反作弊按 NEGATIVE 拒 ⇒ 不可能"凭空空投一个块"。 */
   const spend = ctx.applyInventory(ctx.actorId, { ops: [{ itemId, delta: -1 }] });
@@ -331,9 +346,21 @@ export const pickupItem: ActionHandler = (ctx: ActionContext) => {
       g.x === original.x && g.y === original.y &&
       Number.isSafeInteger(g.itemId) && g.itemId > 0 && g.itemId < original.itemId &&
       Number.isSafeInteger(g.count) && g.count > 0;
-    if (nearby.some(lowerAtOrigin)) {
+    const sameOriginChoice = nearby.some(lowerAtOrigin);
+    const wireCoord = (v: number): number => Math.round(v * 100) / 100;
+    const wireOriginExact = (g: PickupGroundRow): boolean => wireCoord(g.x) === g.x && wireCoord(g.y) === g.y;
+    const originOrder = (a: PickupGroundRow, b: PickupGroundRow): number => a.x - b.x || a.y - b.y;
+    const earlierExactTie = (g: PickupGroundRow): boolean =>
+      originOrder(g, original) < 0 && wireOriginExact(g) &&
+      Number.isSafeInteger(g.itemId) && g.itemId > 0 && Number.isSafeInteger(g.count) && g.count > 0 &&
+      Math.hypot(g.x - at.x, g.y - at.y) === nearest;
+    const own = Object.is(mat, ctx.host) && wireOriginExact(original) && nearby.some(earlierExactTie)
+      ? ctx.state?.players?.filter((p) => p.id === ctx.actorId) : undefined;
+    const crossOriginChoice = own?.length === 1 && own[0]?.x === at.x && own[0]?.y === at.y &&
+      dequantizePos(quantizePos(at.x)) === at.x && dequantizePos(quantizePos(at.y)) === at.y;
+    if (sameOriginChoice || crossOriginChoice) {
       const prefix = readPrefix.call(ctx, mat, at.x, at.y);
-      if (prefix.kind === 'stale') {
+      if (prefix.kind === 'stale' && sameOriginChoice) {
         return { ok: false, kind: 'INVALID', reason: '拾取时所在房间或脚位已变更，请重试' };
       }
       // 坏帧整表不能用作优先依据；只收房间当前裁切后确能下发的种类。
@@ -351,6 +378,28 @@ export const pickupItem: ActionHandler = (ctx: ActionContext) => {
             if (preferredCount !== null && preferredCount > 0) {
               target = preferred;
               before = preferredCount;
+            }
+          }
+        }
+        if (crossOriginChoice) {
+          // 当前可下发的原始表，不代表客户端已收到。距相等时只对齐线序，不按量化位置取货。
+          const sameRow = (a: PickupGroundRow, b: PickupGroundRow): boolean =>
+            a.x === b.x && a.y === b.y && a.itemId === b.itemId && a.count === b.count;
+          if (prefix.rows.some((row) => sameRow(row, original))) {
+            let first: PickupGroundRow | undefined;
+            for (const row of prefix.rows) {
+              const dist = Math.hypot(wireCoord(row.x) - at.x, wireCoord(row.y) - at.y);
+              if (dist > nearest) continue;
+              if (dist !== nearest || !wireOriginExact(row)) { first = undefined; break; }
+              if (first === undefined || (originOrder(row, first) || row.itemId - first.itemId || row.count - first.count) < 0) first = row;
+            }
+            const visibleFirst = first;
+            if (visibleFirst !== undefined && earlierExactTie(visibleFirst) && nearby.some((row) => sameRow(row, visibleFirst))) {
+              const preferredCount = countAtOrigin(nearby, visibleFirst);
+              if (preferredCount !== null && preferredCount > 0) {
+                target = visibleFirst;
+                before = preferredCount;
+              }
             }
           }
         }

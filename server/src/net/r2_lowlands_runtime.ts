@@ -219,6 +219,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
             !bridge.matchesArrival(j,actor,region,visit)||
             !stand(region,mapVersion,foot,actor)||bodies.has(actor)||!absent(other,actor)||
             dawnCreekTransactionState(db)!==expected)return false;
+        if(phase==='saving'&&profileRoom===null&&!writers.pristine(actor))return false;
         if(phase==='empty')return arrivalClear(region,foot,actor);
         const own=w.physics.bodies.get(actor);
         if(!own||own.id!==actor||own.radius!==RADIUS_PLAYER||own.x!==f.x||own.y!==f.y||own.z!==0||
@@ -276,8 +277,9 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   function atSource(p:Passage) {
     const {region,actor,visit}=p, live=bodies.get(actor), w=sim(region);
     const pad=region===dawn?pads.town:pads.creek, pos=w.playerPosition(actor);
+    const v=w.vitalsOf(actor);
     return live?.region===region&&live.visit===visit&&live.body===p.sourceBody&&
-      w.physics.bodies.get(actor)===p.sourceBody&&!!w.vitalsOf(actor)&&
+      w.physics.bodies.get(actor)===p.sourceBody&&!!v&&!v.downed&&Number.isFinite(v.hp)&&v.hp>0&&
       runtime(region).members.get(actor)?.connected===true&&!!pos&&pos.z===0&&
       Math.floor(pos.x)===pad.crossing[0]&&Math.floor(pos.y)===pad.crossing[1]&&
       stand(region,pad.version,pad.crossing,actor);
@@ -345,9 +347,16 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
         // The readback proved both the source visit and absence of the next
         // crossing. Only now may we discard the private target and restore the
         // old write guard. Never call the ordinary save-on-leave path here.
-        if(p.restore&&!p.restore())return false;
+        // Resume after completed one-shot cleanup on a subsequent read failure.
+        if(p.restore){
+          if(!p.restore())return false;
+          delete p.restore;
+        }
         if(!writers.current(actor,region,visit))return false;
-        if(p.discard&&!p.discard())return false;
+        if(p.discard){
+          if(!p.discard())return false;
+          delete p.discard;
+        }
         if(!absent(to,actor))return false;
       }
       return true;
@@ -356,10 +365,11 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     return result;
   }
   function transfer(actor:string,region:Area,visit:number,to:Area) {
-    const live=bodies.get(actor);
+    const live=bodies.get(actor),vitals=sim(region).vitalsOf(actor);
     if(!transferring||transferring.actor!==actor||transferring.region!==region||
         transferring.visit!==visit||transferring.to!==to||releaseSource||!live||live.visit!==visit||live.region!==region||
-        sim(region).physics.bodies.get(actor)!==live.body||!sim(region).vitalsOf(actor)||
+        sim(region).physics.bodies.get(actor)!==live.body||!vitals||vitals.downed||
+        !Number.isFinite(vitals.hp)||vitals.hp<=0||
         !writers.current(actor,region,visit)||dawnCreekTransactionState(db)!=='active')
       throw Error('Missing character at handoff');
     releaseSource=runtime(region).checkpointVisit(writers.adapters[region],actor);
