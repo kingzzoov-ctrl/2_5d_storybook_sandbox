@@ -812,6 +812,27 @@ type AssetCheckpointInput =
   | { playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot> | undefined }
   | { playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot>; snapshotRows: readonly PlayerSnapshotRow[] };
 
+/** 原生整档同次返回的范围证明，不是某个角色的存盘收据。 */
+const nativeLongSnapshotCoverage = new WeakMap<object, {
+  readonly report: object;
+  readonly db: DbLike;
+  readonly roomId: string;
+  readonly includedPlayerSnapshots: boolean;
+}>();
+
+/** 只认绑定后同一宿主和连接产生的本次报告；结构相同或之前的结果均不算。 */
+export function bindNativeLongPlayerSnapshotOmission(
+  host: object, db: DbLike, roomId: string,
+): (report: object) => boolean {
+  const before = nativeLongSnapshotCoverage.get(host);
+  return (report) => {
+    const current = nativeLongSnapshotCoverage.get(host);
+    if (!current || current === before || current.report !== report || current.db !== db || current.roomId !== roomId) return false;
+    nativeLongSnapshotCoverage.delete(host);
+    return !current.includedPlayerSnapshots;
+  };
+}
+
 /* ══════════════ 世界重置 / 归档契约(★ D-06:归档 + 内存重建)══════════════
  *
  * 三个类型刻意**不 import** `db/repo.ts` 的类型(`WorldArchiveSummary` /
@@ -7408,10 +7429,10 @@ export class WorldSim {
     /* HP 与生物记忆保持原顺序，不宣称它们参与资产提交。 */
     const v = saveVitalsToUsers(db, this.exportVitals(), nowMs);
     const memRow = saveRoomMobMem(db, roomId, this.exportMobMem(), nowMs);
-    const { led, sys, runtime, ck } = nativeRoot
+    const { led, sys, runtime, ck, includedPlayerSnapshots } = nativeRoot
       ? this.saveAssetCheckpoint(db, roomId, nowMs, { playerLedgers }, true)
       : this.writeAssetSegments(db, roomId, nowMs, { playerLedgers });
-    return {
+    const report = {
       hpSaved: v.saved,
       hpSkipped: v.skipped,
       memRow,
@@ -7432,6 +7453,8 @@ export class WorldSim {
       runtimeRow: runtime.row,
       runtimeBytes: runtime.bytes,
     };
+    if (nativeRoot) nativeLongSnapshotCoverage.set(this, { report, db, roomId, includedPlayerSnapshots });
+    return report;
   }
 
   /**
@@ -7548,7 +7571,7 @@ export class WorldSim {
     const sys = saveRoomSystemsState(db, roomId, this.exportRoomSystemsSnapshot(), nowMs, preMigrated);
     const runtime = saveRoomRuntimeState(db, roomId, this.exportRoomRuntimeSnapshot(), nowMs, preMigrated);
     const ck = this.saveDirtyChunksToDb(db, roomId, nowMs, false, inTxn);
-    return { led, snap, sys, runtime, ck };
+    return { led, snap, sys, runtime, ck, includedPlayerSnapshots: short !== null };
   }
 
   private saveAssetCheckpoint(db: DbLike, roomId: string, nowMs: number, input: AssetCheckpointInput, nativeRoot: boolean) {
