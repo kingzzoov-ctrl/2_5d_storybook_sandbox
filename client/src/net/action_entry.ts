@@ -874,6 +874,14 @@ function namedCraftLine(r: EntryReceipt, ctx: ReceiptContext | undefined): strin
   return ` ${name} ×${produced}${inlinePayload(other)}${hammerHint}`;
 }
 
+/** The current server's D-11 refusal names a workshop condition, not a member role. */
+function isCraftForgeRoomDenial(reason: unknown): boolean {
+  if (typeof reason !== 'string') return false;
+  const suffix = ')要 505 高级锻造台(站在 FORGE_MASTER 房间里才解锁,见 D-11)⇒ 未消耗任何材料';
+  return reason.endsWith(suffix)
+    && /^未解锁高级锻造:#[1-9]\d*\([^\u0000-\u001f\u007f\u2028\u2029]+$/u.test(reason.slice(0, -suffix.length));
+}
+
 /**
  * 把一次 `actionResult` 回执变成**一行玩家能读的话**。
  *
@@ -913,6 +921,9 @@ export function describeEntryReceipt(r: EntryReceipt, ctx?: ReceiptContext): str
   }
   switch (r.kind) {
     case 'PERMISSION':
+      if (r.action === 'CRAFT' && r.ok === false && r.effect === undefined && isCraftForgeRoomDenial(r.reason)) {
+        return `${what} ✗ 需要在大师锻造房内合成，材料未扣。`;
+      }
       return `${what} ✗ 你没有这个权限`;
     case 'NOT_IMPLEMENTED':
       return `${what} ✗ 服务端还没有这个动作的执行层`;
