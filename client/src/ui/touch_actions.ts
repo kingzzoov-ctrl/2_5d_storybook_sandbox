@@ -300,6 +300,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       if (els !== null) return;
       readDesktopOwner = readOwner;
       const desktop = readOwner !== undefined;
+      if (desktop) lastHave = null; // The new badge must be painted from this mount's first ready bag.
       const doc = root.ownerDocument;
       const mk = (css: string, parent: HTMLElement, text = ''): HTMLElement => {
         const e = doc.createElement('div');
