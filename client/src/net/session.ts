@@ -1425,7 +1425,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
           const w = JSON.parse(new TextDecoder().decode(cls.payload)) as DownlinkText;
           // Personal progress belongs to the welcomed room owner, even before a full pose or bag arrives.
           const progressTag = w.t;
-          if ((progressTag === 'npcQuests' || progressTag === 'mainline' || progressTag === 'npcStory')
+          if ((progressTag === 'npcQuests' || progressTag === 'mainline' || progressTag === 'npcStory' || progressTag === 'notice')
               && ordinaryRoomOf(sock) === null) return;
           if (w.t === 'welcome') {
             // 旧 socket 的消息不能变更新身份、关闭新握手计时或建立寻路世代。
