@@ -8,6 +8,8 @@
 
 ## 12 月 20 日交接｜16:37（UTC+8）
 
+- **河原草稿：** [河原磨秤原生实例草稿 #557](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/557) 留置四个已装物件的实例身份，仍无驱动或料斗，也不开玩家路径或正式研磨。两轮独立静审，未测试、未合并。
+
 - **V1 已合：** [#554](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/554) 云朵绵羊基础警戒与专项 AI 一致排除打盹目标；[#555](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/555) 手机半音待交提示、砚书的探针对白、考古营经星沙到海叔的原桥指引。独立静审，未运行测试；未扩伤害、奖励、入口或时间条件。
 
 - **R2 待接：** 河原真磨和真原株都没有启用；设备身份不等于料斗工况，现版 `@1` 不热改。
