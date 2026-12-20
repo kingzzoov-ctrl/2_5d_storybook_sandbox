@@ -58,6 +58,8 @@
 - [首轮待审清单](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/ed001217ac0266c35aed128d69281c65a1f27c3c/docs/R2-TASK-BOARD.md#在途独立复审)和下方旧审查意见保留追溯。#272 在旧版后增加同库装配登记。#270 修正长请求索引，成体回家确认托管后让出搬运位，原主恢复不再扣料。
 - Codex 接手 [WLD-02](R2-STEPS-WORLD.md#r2-wld-02) 与 [ECO-01](R2-STEPS-ECONOMY.md#r2-eco-01) 的受信新档子项，基线 `e4a3e84`，分支 `feat/r2-eco01-orchard-seed`。[高岸五田与唯一原株](R2-ORCHARD-FIRST-WHEAT.md)的代码 `e7498ec` 经 bench_review、session_review 独审通过，visit_review 已核原路和五格。与下方 ECO-02 以实包原麦为界，冷恢复留给总装。未开放普通入口。
 
+- Codex 续接 [ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02)，基线 [#573](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/573)，见[河原播收和原批拾取](R2-ORCHARD-CROP-CYCLE.md)。仅限首粒领取者、同进程原生作物与实堆。经济线另核晚到维护批与双磨来源。
+
 ## 当前六路认领
 
 | 角色 | 首要任务 | 状态与交接点 |
@@ -143,7 +145,7 @@
 ## 4｜经济、工坊、炼金
 
 - [ ] **R2-ECO-01｜P1｜进行中（本人实包路径待验）｜经济＋世界：首粒麦真来源。** 同档固定自然株一次消耗且恰一粒进本人包或实际唯一落地批；缺回执未知留空，不灌仓、不移用 v1 账号。前置 WLD-02、INT-02。 <a name="r2-eco-01"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-01)
-- [ ] **R2-ECO-02｜P1｜阻塞｜经济：持续净粮。** 实扣一粒、同株成熟、唯一地面批真发两粒、实际拾取剩种。收成结果不明冻结同株可复读，确定没写时可恢复，不先删株再赌落地。前置 ECO-01/03。 <a name="r2-eco-02"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-02)
+- [ ] **R2-ECO-02｜P1｜进行中（首株本人可播收，待联验）｜经济：持续净粮。** 实扣一粒、同株成熟、唯一地面批真发两粒、实际拾取剩种。收成结果不明冻结同株可复读，确定没写时可恢复，不先删株再赌落地。前置 ECO-01/03。 <a name="r2-eco-02"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-02)
 - [ ] **R2-ECO-03｜P0｜阻塞（满袋误记同源方案已交）｜经济＋总装：原生普通包提交。** 制作扣发、农仓扣粮、真结果及原动作回执一事务，提交再更新同一活包；旧房不能把已经扣过的账盖回来。不要新增第二个普通库存。前置 INT-02。 <a name="r2-eco-03"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-03)
 - [ ] **R2-ECO-04｜P1｜阻塞（未接真双磨）｜经济：固定双磨、留种和真交托。** 四麦两磨再另存一粒，原批两秤、本人 K 交托，材料退出按实际批处理；不给渡票。正式开单需要真实供给、实际岗位与本人原分支绑定。 <a name="r2-eco-04"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-04)
 - [ ] **R2-ECO-05｜P1｜待审｜经济：普通石刃斧。** 真 #502 两木两石出原 #201，由本人实际包对账，首磨前后同样可用，不推进固定章。无材料保留真实借具/首次领取；前置 ECO-03。 <a name="r2-eco-05"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-05)

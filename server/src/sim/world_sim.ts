@@ -70,7 +70,7 @@ import {
   type GalleryDisplayRow,
   type RoomSystemsState,
 } from '../systems/wiring.ts';
-import { sprinklerCells, type Weather } from '../systems/greenhouse.ts';
+import { cropProductIdOf, sprinklerCells, type Weather } from '../systems/greenhouse.ts';
 import { feedItemOf, type RanchAnimal, type RanchDayResult } from '../systems/ranch.ts';
 import {
   buy, buyOnce, buyStorefrontOnce, CONTENT_PRICE_TABLE, listable, priceOf, storefrontOrderSeen,
@@ -12183,6 +12183,51 @@ export class WorldSim {
     return plantCropIn(this.roomSystemsState, gx, gy, cropId, matureDays);
   }
 
+  private readonly handHarvest = new WeakSet<CropCellState>();
+
+  /** Server-only capability for an already paid Orchard planting. Keep the
+   * original crop and ground object private: no coordinate-only redemption. */
+  plantHandWheat(x: number, y: number) {
+    const key = x + ',' + y;
+    const field = () => this.grid.floorIdAt(x, y) === WorldSim.CROP_SOIL_ID &&
+      this.grid.objIdAt(x, y) === 0 && this.fluid.amountAt(x, y) === 0;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !this.inWorld(x, y) || !field() ||
+        cropProductIdOf(123) !== 123 || !this.plantCrop(x, y, 123).ok) return null;
+    const plant = this.roomSystemsState.crops.get(key);
+    if (!plant || plant.cropId !== 123 || plant.x !== x || plant.y !== y || plant.progress !== 0) return null;
+    this.handHarvest.add(plant);
+    const current = () => this.roomSystemsState.crops.get(key) === plant && field() &&
+      plant.x === x && plant.y === y && plant.cropId === 123 && this.handHarvest.has(plant);
+    const ripe = () => current() && plant.progress === 1;
+    let attempted = false;
+    return Object.freeze({
+      current, ripe,
+      progress: () => current() ? plant.progress : null,
+      harvest: () => {
+        if (attempted || !ripe()) return null;
+        attempted = true;
+        const n = this.mobGround.length;
+        const gx = x + 0.5, gy = y + 0.5;
+        this.dropItem(gx, gy, 123, 2);
+        const stack = this.mobGround[n];
+        if (!stack || this.mobGround.length !== n + 1) return null;
+        const present = () => this.mobGround.includes(stack) && groundItemId(stack) === 123 &&
+          stack.id === 123 && stack.x === gx && stack.y === gy && stack.count === 2;
+        // A lost delivery must never silently erase the paid crop.
+        if (!present() || !ripe() || !this.roomSystemsState.crops.delete(key)) return null;
+        this.handHarvest.delete(plant);
+        return Object.freeze({
+          present,
+          take: () => {
+            if (!present()) return false;
+            const i = this.mobGround.indexOf(stack);
+            return this.debitGroundStackAt(i, 2) === 2 && !this.mobGround.includes(stack);
+          },
+        });
+      },
+    });
+  }
+
   /** 耕地上的作物一览(**拷贝**,供网络投影与判据;改返回值不影响世界)。 */
   crops(): CropCellState[] {
     return [...this.roomSystemsState.crops.values()].map((c) => ({ ...c }));
@@ -12266,6 +12311,7 @@ export class WorldSim {
         }
       }
       const input: GrowInput = {
+        handHarvest: this.handHarvest,
         dayFraction: frac,
         night: this.isNightNow(),
         weather: this.weatherNow,
