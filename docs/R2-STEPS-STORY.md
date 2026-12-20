@@ -124,7 +124,7 @@
 
 ## R2-QUE-04
 
-> **执行中 · 故事 `sol_story_1308`｜12月20日 17:00（UTC+8）｜基线 `40cdada`**：查既有真实玩家可达的原门和原交付功能断点。 仅静态，不计运行验收。
+> **普通 V1 海叔原回执已合**｜[#561](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/561) 旧口信实交后且下一步确实轮到本人终章才提示留下。其他口信与原发奖优先不变。 仅静态复核，未运行。
 
 > **普通本人续信提示已合**｜[#249](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/249) 真交第一封后，同一收话人若还有本人已接信就先提示再聊，不交第二封；[#253](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/253) 团团的原托话指向草甸东北木阶。不改奖励、地图或正式河原。
 

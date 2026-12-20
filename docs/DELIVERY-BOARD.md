@@ -6,7 +6,11 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 12 月 20 日交接｜16:37（UTC+8）
+## 12 月 20 日交接｜17:08（UTC+8）
+
+- **V1 已合：** [#561](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/561) 海叔收原口信后有本人可续的终章才提示留下；[#565](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/565) 实体数字 4 的系统自动重复不再发播种。原首按、手机、奖励和服务器规则不动。只做静审。
+
+- **R2 草稿：** [#563](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/563) 首田图版只改一块原空地，不注册和启用；[#564](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/564) 使用真正一次原水场边结算做可选采样，未把河原启用，也未查真实水轮驱动。[#562](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/562) 核清双磨分粮及糖汐同批验收，不是线上玩法。未运行。
 
 - **河原草稿：** [河原磨秤原生实例草稿 #557](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/557) 留置四个已装物件的实例身份，仍无驱动或料斗，也不开玩家路径或正式研磨。两轮独立静审，未测试、未合并。
 
