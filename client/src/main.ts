@@ -1900,6 +1900,14 @@ function main(): void {
       }
       return;
     }
+    // 只挡原键盘决定为搭话的这一拍；其他 T 保持原道具分派。
+    if (ev.key.toLowerCase() === NPC_TALK_KEY && session?.state === 'live' && npcPromptWelcome() === null) {
+      if (promptNow().action.kind === 'talk') {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+      }
+      return;
+    }
     if (ev.key.toLowerCase() === NPC_TALK_KEY && talkToNearbyNpc()) {
       ev.preventDefault();
       /* 这一下已经归 NPC:别的监听(动作入口的 `T` = 使用道具)不该再处理它。 */
