@@ -18,6 +18,8 @@ import { BOSS_BY_ID } from '../../../shared/constants/bosses.ts';
 import { MOB_BY_ID } from '../../../shared/constants/mobs.ts';
 import { BOSS_TARGET_PREFIX } from '../stage/boss_places.ts';
 
+const BOBO_TARGET = `${BOSS_TARGET_PREFIX}boss_jelly_king`;
+
 /** 服务端 `AttackReport` 的拒因与可选的本人真实扣血。 */
 export interface AttackReportWire {
   /** 目标存在且结算了(`false` 通常意味着目标不在册 / 被闸拒绝)。 */
@@ -30,6 +32,8 @@ export interface AttackReportWire {
   ownHpLoss?: number;
   /** 本人普攻回执证实，该普通怪实例在这次结算时未找到。 */
   ownTargetMissing?: true;
+  /** 本人这次普攻没有找到波波，不代表击败、脱战或领奖。 */
+  ownBoboTargetMissing?: true;
   /** 本人这次普攻对普通怪计算出正伤害，原生结算却确认实际没有扣血。 */
   ownZeroHpLoss?: true;
 }
@@ -84,6 +88,9 @@ export function parseAttackResultFrame(raw: unknown, currentPlayerId?: string): 
   // 此组合对应原生 NO_TARGET_MOB；被挡住或免疫时仍有 hit，不能拿零扣血凑证。
   const ownTargetMissing = ownOrdinaryInstance && !hit && !outOfReach
     && hpLoss === 0 && rep.finalDamage === 0;
+  const ownBoboTargetMissing = mobId === BOBO_TARGET && ownOrdinary
+    && typeof rep.tick === 'number' && Number.isSafeInteger(rep.tick) && rep.tick >= 0
+    && !hit && !outOfReach && hpLoss === 0 && rep.finalDamage === 0;
   const finalDamage = rep.finalDamage;
   const ownZeroHpLoss = ownOrdinaryInstance && hit && !outOfReach && hpLoss === 0
     && typeof finalDamage === 'number' && Number.isFinite(finalDamage) && finalDamage > 0;
@@ -93,6 +100,7 @@ export function parseAttackResultFrame(raw: unknown, currentPlayerId?: string): 
       hit, outOfReach, rejected,
       ...(ownHpLoss === undefined ? {} : { ownHpLoss }),
       ...(ownTargetMissing ? { ownTargetMissing: true as const } : {}),
+      ...(ownBoboTargetMissing ? { ownBoboTargetMissing: true as const } : {}),
       ...(ownZeroHpLoss ? { ownZeroHpLoss: true as const } : {}),
     },
   };
@@ -133,6 +141,9 @@ export function describeAttackMiss(r: AttackResultWire): string {
 export function describeAttackFeedback(r: AttackResultWire): string {
   const miss = describeAttackMiss(r);
   if (miss !== '') return miss;
+  if (r.mobId === BOBO_TARGET && r.report?.ownBoboTargetMissing === true) {
+    return `这一击没找到「${targetName(r.mobId)}」`;
+  }
   if (r.report?.ownTargetMissing === true) return `这次没找到「${targetName(r.mobId)}」`;
   const hpLoss = r.report?.ownHpLoss;
   if (hpLoss === undefined) {
