@@ -58,7 +58,11 @@ export interface R2LowlandsAuthority<S,J> extends Party<S> {
   mayInstallFormalPost?():boolean;
 }
 
-export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{readonly creekRoomId:string}, authority:R2LowlandsAuthority<S,J>){
+export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
+    readonly creekRoomId:string;
+    /** Trusted boot only, after verifying this journal and excluding older writers. */
+    readonly recoverCreekRouteIndex?:true;
+  }, authority:R2LowlandsAuthority<S,J>){
   options=Object.freeze({...options,domain:Object.freeze({...options.domain})});
   const {db,roomId,creekRoomId,ownerId,domain}=options;
   const orchardRoomId=options.orchardRoomId;
@@ -243,6 +247,13 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     mayOperatePublicWater:(a:string)=>authority.mayOperatePublicWater(a),
   };
   const shore=bindCreekBeaverShore(db,scope,{...waterAuthority,ownEcologyAccepted:a=>ownsRoute(a,'ecology'),
+    ownsActiveCarry(a,inside){
+      const s=authority.currentSessionOf(a);
+      if(!bound||s===null||crew(s)?.actorId!==a)return false;
+      const chapter=bound.bridge.creek;
+      const valid=inside?chapter.ecologyTransferStillOwned(s):chapter.currentRoute(s)==='ecology';
+      return valid&&authority.currentSessionOf(a)===s;
+    },
     latestMinimumCommission:()=>publicWater()});
   const repair=bindFormalCreekRepairRoom(db,scope,{
     ...waterAuthority,ownRepairAccepted:a=>ownsRoute(a,'repair'),
@@ -574,6 +585,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     ...(high?{orchardBanksClear:(a:string)=>banksClear(a)&&!post?.holdsMail(a)&&
       !workshop.authority.hasHeldHandoff(a)}:{}),
     creek:{
+      routeIndex:options.recoverCreekRouteIndex===true?'recover':'fresh',
       safeCellAt:(x,y)=>inside(x,y)?{elev:world.grid.fieldsAt(x,y).elev,walkable:!world.grid.isSolidAt(x,y)}:null,
       fluid:()=>validSave()?world.fluid:null,
       ownCommittedWork:(a,r,k)=>r==='courier'?repair.ownCommittedWork(a,r,k)??post?.ownCommittedWork(a,k)??null:
@@ -859,7 +871,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
           try{return Object.freeze({...work,journal:bridge.creek.workFromRoom(s,'prepare')});}
           catch{return Object.freeze({...work,journalStatus:'read-committed-survey-again' as const});}
         },
-        offer:shore.offerRack,refund:shore.releaseUnused,
+        offer:shore.offerRack,refund:shore.releaseUnused,readParked:shore.readParked,
         maintain(s:S){
           const work=shore.signMaintenance(s);
           if(work.status!=='own-shore-maintenance-signed')return work;
