@@ -1,5 +1,6 @@
 /** A single natural plant per fresh high-bank installation. The plot is a
  * projection of a durable source, never a respawn point or a per-player gift. */
+import { bindOrchardCrops } from './r2_orchard_crop_cycle.ts';
 import { createHash } from 'node:crypto';
 import type { SqliteDb } from '../db/driver.sqlite.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
@@ -18,7 +19,7 @@ type Context<S> = {
   store:SqliteDb; domain:FormalDawnCreekDomain; installation:string;
   room:RoomRuntime; world:WorldSim;
   seat(s:S, recovery:boolean):Seat|null;
-  atPlot(actor:string):boolean;
+  atPlot(actor:string,plot?:number):boolean;
   pause(value:boolean):void;
 };
 const table='r2_orchard_first_wheat_v1';
@@ -57,7 +58,14 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
       throw Error('Invalid wheat receipt');
     return {actorId:row.actor,visit:row.visit,request:row.request,before:row.before_hash,after:row.after_hash};
   }
+  let issued:Receipt|undefined;
+  const crops=bindOrchardCrops<S>({...ctx,digest,source(){
+    if(!issued||held||busy||plant)return null;
+    const row=read();
+    return matches(row,issued)?row:null;
+  }});
   function install(){
+    crops.install();
     if(!active())throw Error('No installation transaction');
     db.exec(`CREATE TABLE ${table} (
       slot INTEGER PRIMARY KEY CHECK(slot=1), installation TEXT NOT NULL, world_save TEXT NOT NULL,
@@ -112,6 +120,7 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
     if(!plant||chunk()!==plant||plant.version!==c.removed.version||!clear(0)||
         !staged.plan.publish())return unknown();
     plant=undefined;
+    issued={actorId:staged.actorId,visit:staged.visit,request:staged.request,before:staged.before,after:staged.after};
     held=null;
     ctx.pause(false);
     c.removed.result.recordGatherAfterInventory?.(1);
@@ -183,5 +192,5 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
       return deny('wheat-unavailable');
     }finally{busy=false;}
   }
-  return {install,mount,actions:Object.freeze({gather,lookup,reconcile})};
+  return {install,mount,actions:Object.freeze({gather,lookup,reconcile,crops:crops.actions})};
 }

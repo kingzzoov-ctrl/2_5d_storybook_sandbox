@@ -4369,10 +4369,20 @@ export class RoomRuntime {
     return this.stageVisitItems(db, userId, { product: 123, x, y });
   }
 
+  /** These intents are selected by the Orchard host, never deserialized.
+   * Physical placement/removal is published only after the original receipt. */
+  stageVisitFarm(db: SqliteDb, userId: string, x: number, y: number,
+    farm: 'sow' | 'pickup', current: () => boolean) {
+    return this.stageVisitItems(db, userId, { product: 123, x, y, farm, current });
+  }
+
   private stageVisitItems(db: SqliteDb, userId: string,
-    input: { product: 151 | 201 } | { product: 123; x: number; y: number }) {
+    input: { product: 151 | 201 } | { product: 123; x: number; y: number;
+      farm?: 'sow' | 'pickup'; current?: () => boolean }) {
     const { product } = input;
-    const action = product === 123 ? RoomAction.GATHER : RoomAction.CRAFT;
+    const farm = input.product === 123 ? input.farm : undefined;
+    const action = farm === 'sow' ? RoomAction.PLACE_AUTOMATION : farm === 'pickup' ?
+      RoomAction.PICKUP_ITEM : product === 123 ? RoomAction.GATHER : RoomAction.CRAFT;
     const session = this.visitLedgers.get(userId);
     const source = this.itemCounts.get(userId);
     const handler = lookupActionHandler(action);
@@ -4390,7 +4400,9 @@ export class RoomRuntime {
     const sources = new Set<string>();
     const accepted: InventoryOp[] = [];
     const scope: CraftInventoryScope = { persisted: undefined };
-    const payload = input.product === 123 ? { x: input.x, y: input.y } : { itemId: product };
+    const payload = input.product === 123 && farm !== 'pickup'
+      ? { x: input.x, y: input.y, ...(farm === 'sow' ? { itemId: product } : {}) } : { itemId: product };
+    let sowHost: WorldSaveHost | null = null;
     const native = this.actionContextFor(userId, action, payload, scope);
     let reserved = false;
     let gathered = 0;
@@ -4399,12 +4411,42 @@ export class RoomRuntime {
       const mat = native.materialsOf();
       if (scope.persisted == null || !mat) return fail('missing-wheat-baseline');
       // A full bag is a normal refusal, not an attempted inventory violation.
-      if (this.wouldOverflowCraft(userId, [], 1, scope.persisted) !== false)
+      if (farm !== 'sow' && this.wouldOverflowCraft(userId, [], farm === 'pickup' ? 2 : 1, scope.persisted) !== false)
         return fail('wheat-capacity-unavailable');
       // The installed high bank has no native fixtures at this plot. Only
       // reserve its actual natural #123. No world writes, drops or events here.
       const unsupported = (): never => { throw Error('Unexpected wheat operation'); };
-      native.materialsOf = () => ({
+      if (farm === 'sow') {
+        if (!native.host || !input.current?.()) return fail('wheat-field-unavailable');
+        // The registered seed handler checks eligibility and charges the
+        // isolated bag. Only reserve the exact cell in its placement callback.
+        sowHost = Object.create(native.host, {
+          plantCrop: { value: (x: number, y: number, id: number) => {
+            const ok = !reserved && x === input.x && y === input.y && id === 123 && input.current?.() === true;
+            reserved = ok;
+            return { ok, reason: ok ? 'reserved' : 'stale-field' };
+          } },
+        });
+      } else if (farm === 'pickup') {
+        const gx = input.x + 0.5, gy = input.y + 0.5;
+        // Project only this locked two-grain stack. Other wheat, including
+        // an identical drop at the same point, is never available to the draft.
+        const pickup: ReturnType<WorldSaveHost['materials']> = {
+          placeBlock: unsupported, consumeGroundItem: unsupported, breakBlock: unsupported,
+          blockAt: unsupported, dropItem: unsupported,
+          groundItemsNear(x, y, radius) {
+            const dist = Math.hypot(gx - x, gy - y);
+            return gathered < 2 && input.current?.() && dist <= radius ?
+              [{ itemId: 123, count: 2 - gathered, x: gx, y: gy, dist }] : [];
+          },
+          takeGroundItemNear(x, y, id, radius) {
+            if (x !== gx || y !== gy || id !== 123 || radius !== 0 || !input.current?.() || gathered >= 2) return false;
+            gathered++;
+            return true;
+          },
+        };
+        native.materialsOf = () => pickup;
+      } else native.materialsOf = () => ({
         placeBlock: unsupported, groundItemsNear: unsupported, consumeGroundItem: unsupported,
         takeGroundItemNear: unsupported,
         blockAt: (x, y) => mat.blockAt(x, y),
@@ -4421,7 +4463,7 @@ export class RoomRuntime {
     let total = before.total;
     const ctx: ActionContext = {
       ...native,
-      host: null,
+      host: sowHost,
       grantItemSource(actor, token) {
         if (actor !== userId) throw Error('Unexpected bench actor');
         sources.add(token);
@@ -4450,17 +4492,26 @@ export class RoomRuntime {
         return verdict;
       },
     };
-    const result = handler(ctx);
-    if (!result.ok) return fail(result.reason ?? 'bench-rejected');
+    for (let i = 0; i < (farm === 'pickup' ? 2 : 1); i++) {
+      const result = handler(ctx);
+      if (!result.ok) return fail(result.reason ?? 'visit-action-rejected');
+    }
     const made = accepted.filter(op => op.delta > 0);
     const spent = accepted.filter(op => op.delta < 0);
-    if (product === 123 && (!reserved || gathered !== 1 || accepted.length !== 1 ||
-        made[0]?.delta !== 1 || !made[0].source)) return fail('wheat-not-received');
-    if (scope.persisted == null || made.length !== 1 || made[0]?.itemId !== product ||
-        !Number.isSafeInteger(total) || total < 0 || counts.size > PLAYER_LEDGER_ITEM_MAX ||
-        this.wouldOverflowCraft(userId, spent, made[0].delta, scope.persisted) !== false) {
-      return fail('bench-inventory-unconfirmed');
+    const produced = made.reduce((sum, op) => sum + op.delta, 0);
+    if (farm === 'sow') {
+      if (!reserved || accepted.length !== 1 || spent[0]?.itemId !== 123 || spent[0].delta !== -1)
+        return fail('wheat-not-sown');
+    } else {
+      const target = farm === 'pickup' ? 2 : 1;
+      if (product === 123 && ((!farm && !reserved) || gathered !== target || accepted.length !== target ||
+          made.some(op => op.delta !== 1 || !op.source))) return fail('wheat-not-received');
+      if (scope.persisted == null || made.length !== target || made.some(op => op.itemId !== product) ||
+          this.wouldOverflowCraft(userId, spent, produced, scope.persisted) !== false)
+        return fail('visit-inventory-unconfirmed');
     }
+    if (!Number.isSafeInteger(total) || total < 0 || counts.size > PLAYER_LEDGER_ITEM_MAX)
+      return fail('visit-inventory-invalid');
     const current = () => {
       if (this.status !== RoomStatus.OPEN || this.visitLedgers.get(userId) !== session ||
           this.members.get(userId) !== session || !session.connected || this.itemCounts.get(userId) !== source ||
@@ -4472,7 +4523,8 @@ export class RoomRuntime {
     if (!current()) throw Error('Bench seat changed');
     const saved = savePlayerLedgers(db, new Map([[userId, { ...before, counts, total }]]), this.clock.nowMs());
     const stored = observePlayerLedger(db, userId);
-    if (saved.saved !== 1 || saved.dropped !== 0 || stored.kind !== 'canonical-positive' ||
+    if (saved.saved !== 1 || saved.dropped !== 0 ||
+        !(stored.kind === 'canonical-positive' || (farm === 'sow' && total === 0 && stored.kind === 'canonical-empty')) ||
         stored.ledger.total !== total || stored.ledger.counts.size !== counts.size ||
         [...counts].some(([id, n]) => stored.ledger.counts.get(id) !== n) || !current()) {
       throw Error('Unconfirmed bench inventory write');
@@ -4481,7 +4533,7 @@ export class RoomRuntime {
     // The same member must still own the original bag. Never apply twice.
     let published = false;
     return {
-      ok: true as const, produced: made[0].delta,
+      ok: true as const, produced,
       consumed: spent.map(op => ({ itemId: op.itemId, quantity: -op.delta })),
       current,
       publish: () => {

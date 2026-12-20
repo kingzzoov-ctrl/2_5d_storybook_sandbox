@@ -136,7 +136,7 @@ export function assembleR2LowlandsConnections<C extends object>(
     slot.parked=true;
     return 'parked' as const;
   }
-  type Recovery=Readonly<{kind:'bench'|'crossing'|'wheat';request:string}>;
+  type Recovery=Readonly<{kind:'bench'|'crossing'|'wheat'|'crop';request:string}>;
   function attach(c:C,recovery?:Recovery) {
     if(draining)return deny('rooms-closing');
     if(busy)return deny('connection-busy');
@@ -154,7 +154,7 @@ export function assembleR2LowlandsConnections<C extends object>(
       }
       if(!matches(c,grant))return deny('changed-connection');
       if(recovery){
-        if(!slot||!(recovery.kind==='bench'||recovery.kind==='wheat'?dawnBenchRequest(recovery.request):
+        if(!slot||!(recovery.kind==='bench'||recovery.kind==='wheat'||recovery.kind==='crop'?dawnBenchRequest(recovery.request):
             recovery.kind==='crossing'&&key(recovery.request)))
           return deny('no-previous-visit');
         // A temporary identity may only reconcile the original durable request.
@@ -162,6 +162,7 @@ export function assembleR2LowlandsConnections<C extends object>(
         const temp=bind(slot,c);
         try {
           if(recovery.kind==='crossing')moveBinding(slot,runtime.reconcileCrossing(temp,recovery.request));
+          else if(recovery.kind==='crop')runtime.firstWheat?.crops.reconcile(temp,recovery.request);
           else if(recovery.kind==='wheat')runtime.firstWheat?.reconcile(temp,recovery.request);
           else runtime.dawn.reconcileBench(temp,recovery.request);
         } finally {detach(slot);}

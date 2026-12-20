@@ -629,7 +629,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
           ?{db,room:{...domain,region,mapVersion,roomId:room.id}}:null,
         services:{fixedChapter:()=>region===orchard?[]:[region],
           gameplay:()=>region!==orchard?['region-crossing']:orchardFields?
-            ['high-bank-return','first-wheat']:['high-bank-return']},
+            ['high-bank-return','first-wheat','hand-harvest']:['high-bank-return']},
       }))throw Error('Unregistered Lowlands room');
     }
   }
@@ -690,12 +690,14 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       return a?.region===orchard&&authority.hasOwnCharacter(a.actorId)&&
         high.room.members.get(a.actorId)?.connected===true?a:null;
     },
-    atPlot(actor){
+    atPlot(actor,plot=3){
       const {world:w}=high,p=w.playerPosition(actor),v=w.vitalsOf(actor),body=w.physics.bodies.get(actor);
-      const [fx,fy]=FIRST_WHEAT.foot;
+      const target=plot===3?FIRST_WHEAT:ORCHARD_PLOTS[plot-1];
+      if(!target)return false;
+      const [fx,fy]=target.foot;
       if(!body||!p||p.z!==0||Math.floor(p.x)!==fx||Math.floor(p.y)!==fy||
-         !v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!padFree(orchard,FIRST_WHEAT.foot,body)||
-         !padFree(orchard,FIRST_WHEAT.soil,body)||!stand(orchard,ORCHARD_MAP,FIRST_WHEAT.foot,actor))return false;
+         !v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!padFree(orchard,target.foot,body)||
+         !padFree(orchard,target.soil,body)||!stand(orchard,ORCHARD_MAP,target.foot,actor))return false;
       // Keep the original high road from gate G through the bend to ledger J.
       for(let x=4;x<=18;x++)if(!stand(orchard,ORCHARD_MAP,[x,16],actor))return false;
       for(let y=10;y<16;y++)if(!stand(orchard,ORCHARD_MAP,[18,y],actor))return false;
