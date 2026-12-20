@@ -1,7 +1,5 @@
 # 固定主线、个人证据和公水
 
-> QUE-04 执行中：剧情｜普通固定任务本人状态和真实下一步｜12 月 20 日 17:30 北京时间｜基线 `6c81f7b4ad515611cb8e32bc19973b2d9b1a98d6`
-
 以 [R2-CAMPAIGN-PRODUCTION-SCRIPT.md](R2-CAMPAIGN-PRODUCTION-SCRIPT.md) 和 [r2_campaign_book.ts](../shared/content/r2_campaign_book.ts) 的 r2ChapterOrders 为场次表。按 [DESIGN-R2-QUEST-ISOLATION.md](DESIGN-R2-QUEST-ISOLATION.md) 把本人、协作、公用设施和随机工作分账。新模型从下列任一任务开始时，先写出「谁在什么现场，提交哪件东西，谁能重读，失败退到哪」。D0 属晨曦，D1 导板、D2 邮件、D3 河狸是溪湾三选一路线。C1 指溪湾章节记录，不能替代水务的实测。
 
 [总索引与交接模板](R2-EXECUTION.md) · [认领板](R2-TASK-BOARD.md) · **先核对本人任务的实时状态。** 文件链接是排查起点，不授予写权。以下验收场景均为待核要求，测试暂停期间只做静态核对。
@@ -125,6 +123,8 @@
 - **不续写。** 不调用装滤、退料或补 C1，不代本人下游见证或章末 `ownHandoff`，不发奖、不给通行。当前房/席无法核实便停止，不开新房或借另一房，`normalEntry:false` 不变。
 
 ## R2-QUE-04
+
+> QUE-04 执行中：剧情｜普通固定任务本人状态和真实下一步｜12 月 20 日 17:30 北京时间｜基线 `6c81f7b4ad515611cb8e32bc19973b2d9b1a98d6`
 
 > **普通 V1 海叔原回执已合**｜[#561](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/561) 旧口信实交后且下一步确实轮到本人终章才提示留下。其他口信与原发奖优先不变。 仅静态复核，未运行。
 
