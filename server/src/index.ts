@@ -131,6 +131,7 @@ import { attachMainline } from './quests/mainline_wiring.ts';
 import { createBountyService } from './quests/bounty_pump.ts';
 import { questIdPrefix } from './quests/dynamic_quest.ts';
 import { bindOrdinaryV1LegacyBuyHold } from './net/actions/buy_item.ts';
+import { bindOrdinaryV1FlourBatch } from './net/actions/craft.ts';
 import { bindOrdinaryV1ObjectOnlyPlacement } from './net/actions/material.ts';
 import { bindOrdinaryV1PolePrankNoop } from './net/actions/use_item.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
@@ -720,6 +721,9 @@ export function assemble(deps: AssembleDeps = {}): Assembled {
       runtime.status === RoomStatus.OPEN && runtime.db === db && runtime.worldSaveHost === host &&
       runtime.id === roomId && state === runtime.state && state.roomId === roomId &&
       host.ordinaryAssetCommitUnknownFor(db, roomId));
+    bindOrdinaryV1FlourBatch(host, (state) =>
+      runtime.status === RoomStatus.OPEN && runtime.db === db && runtime.worldSaveHost === host &&
+      runtime.id === roomId && state === runtime.state && state.roomId === roomId);
   }
 
   /* ★ 把**睡眠读口**接进世界:装配层是唯一知道"本房间 id"的地方,
