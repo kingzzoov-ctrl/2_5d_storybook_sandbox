@@ -124,7 +124,7 @@
 
 ## R2-QUE-04
 
-> QUE-04 执行中：剧情｜普通固定任务本人状态和真实下一步｜12 月 20 日 17:30 北京时间｜基线 `6c81f7b4ad515611cb8e32bc19973b2d9b1a98d6`
+> **子项已合**｜[#570](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/570) 只在本人《第二份甜点》成功后引导再与脆脆聊；不改已接任务优先级、材料或奖励。 仅静态复核，未运行。
 
 > **普通 V1 海叔原回执已合**｜[#561](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/561) 旧口信实交后且下一步确实轮到本人终章才提示留下。其他口信与原发奖优先不变。 仅静态复核，未运行。
 
