@@ -573,7 +573,13 @@ export function createGameHud(): GameHud {
           b.setAttribute('role', 'button');
           b.setAttribute('aria-label', d.text);
           b.dataset.actionKey = d.key;
-          b.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); onAction(d.key); });
+          b.addEventListener('pointerdown', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            // A second finger is still a valid gather contact.
+            if (d.key === 'e' && (ev.pointerType === 'mouse' || ev.pointerType === 'pen') && ev.button > 0) return;
+            onAction(d.key);
+          });
           actionBtns.push(b);
         }
       }
