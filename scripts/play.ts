@@ -421,7 +421,7 @@ async function main(): Promise<void> {
         log(`⚠️ 后台炼金${why}，仍有 ${alchemy.outstanding} 个作业在途，结果未确认。`);
       }
       if (r.npcFlushError !== null) log(`⚠️ 居民终存失败(世界终存照做):${r.npcFlushError}`);
-      if (r.closeError !== null) log(`⚠️ 关闭时存档失败:${r.closeError}`);
+      if (r.closeError !== null) log(`⚠️ 关房提示　${r.closeError}`);
       if (r.dbError !== null) log(`⚠️ 关库失败:${r.dbError}`);
       const rt = assembled.runtime;
       log(`存档统计:成功 ${rt.saveCount} 次 · 失败 ${rt.saveFailCount} 次`

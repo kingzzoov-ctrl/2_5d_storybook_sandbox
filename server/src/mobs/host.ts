@@ -53,6 +53,7 @@ import {
   type MobRuntime,
   type MobWorld,
   type GroundItem,
+  type GroundItemTarget,
   type WorldPlayer,
   type DamageKind,
   type DamageResult,
@@ -90,6 +91,8 @@ export interface MobHostWorld {
   groundItems(): readonly GroundItem[];
   /** 消耗地面物品,返回实际消耗数。 */
   consumeGroundItem(itemId: number, count: number): number;
+  /** 从同一原堆实扣一件；不支持时不使用仅按编号的旧接口。 */
+  consumeGroundStack?(itemId: number, target: GroundItemTarget): number;
   /** 写地砖层(FLOOR)。 */
   setFloor(x: number, y: number, floor: number): void;
   /** 写物件层(OBJ,12 位)。 */
@@ -910,7 +913,10 @@ export class MobHost implements MobWorld {
     return this.world.groundItems();
   }
 
-  consumeGroundItem(itemId: number, count: number): number {
+  consumeGroundItem(itemId: number, count: number, target?: GroundItemTarget): number {
+    if (target !== undefined) {
+      return count === 1 ? (this.world.consumeGroundStack?.(itemId, target) ?? 0) : 0;
+    }
     return this.world.consumeGroundItem(itemId, count);
   }
 

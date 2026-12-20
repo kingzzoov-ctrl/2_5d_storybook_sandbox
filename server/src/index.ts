@@ -117,8 +117,8 @@ import { OVERWORLD_NPCS } from './npc/overworld_npcs.ts';
 import { STORY_NPCS, STORY_NPC_SPOTS } from './npc/story_npcs.ts';
 import { STORY_QUESTS } from './npc/story_quest_data.ts';
 import { setStoryWiring } from './npc/story_wiring.ts';
-import { createNpcLive } from './npc/npc_live.ts';
-import { bindOrdinaryBirthColourRoom } from './npc/npc_breed.ts';
+import { bindNativeNpcPresence, createNpcLive } from './npc/npc_live.ts';
+import { bindOrdinaryBirthColourRoom, isBoundOrdinaryFileNpcRoom } from './npc/npc_breed.ts';
 import { breedChildDef, listBredChildDialogue } from './npc/breed_driver.ts';
 import type { BreedChildDialogue, BreedDriverOptions } from './npc/breed_driver.ts';
 import { addScore, partyStateOf } from './net/actions/start_party.ts';
@@ -130,12 +130,14 @@ import { planCamps } from './mobs/camps.ts';
 import { attachMainline } from './quests/mainline_wiring.ts';
 import { createBountyService } from './quests/bounty_pump.ts';
 import { questIdPrefix } from './quests/dynamic_quest.ts';
-import { bindOrdinaryV1ObjectOnlyPlacement } from './net/actions/material.ts';
+import { bindOrdinaryV1LegacyBuyHold } from './net/actions/buy_item.ts';
+import { bindOrdinaryV1FlourBatch } from './net/actions/craft.ts';
+import { bindOrdinaryV1LiveAdultPlacement, bindOrdinaryV1ObjectOnlyPlacement } from './net/actions/material.ts';
 import { bindOrdinaryV1PolePrankNoop } from './net/actions/use_item.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
 import { attachStoryWitness } from './net/actions/npc_talk.ts';
 import { RoomRuntime, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
-import { AccessMode, archiveWorldSnapshot, createUser, getUser } from './db/repo.ts';
+import { AccessMode, RoomStatus, archiveWorldSnapshot, createUser, getUser } from './db/repo.ts';
 import type { DbLike } from './db/repo.ts';
 /* ★ task-70:生产入口终于有了 `driver.sqlite.ts` 的**消费者**。
    接线前实测:`db/driver.sqlite.ts` 与 `db/memory_db.ts` 都只被**测试**引用
@@ -587,6 +589,7 @@ export function createHost(
   if (ow !== null) {
     const npcSeed = (sim.worldSeed ^ 0x6e7063) >>> 0;
     let live: ReturnType<typeof createNpcLive>;
+    let nativeNpcStore: ReturnType<typeof createLazyLivingWorldStore> | undefined;
     /* 繁衍出来的孩子:只进静态名册(对话认人靠 `npcById`、下行帧序都读它);会走动由 `createNpcLive` 里的孩子内核管(用户裁决「要让孩子走动」),
        位置经 `npcWirePositions()` 下行,搭话按内核里的**实时位置**判距(`npc_talk.ts#nearbyNpc` 的 `npcNearestWire`)。
        ★ WS-FND-600:孩子**不进站位表**。站位表是 WS-FND-360 为「活态内核不收新居民」加的静态兜底,孩子进了孩子内核之后,
@@ -633,6 +636,7 @@ export function createHost(
         live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed, lazyStore, breedOptions, nightClock);
         /* 重启后不必等第一个调度周期:库里已有的孩子立刻进名册。 */
         applyRoster(listBredChildDialogue(lazyStore, roomId));
+        if (isBoundOrdinaryFileNpcRoom(lazyStore, roomId)) nativeNpcStore = lazyStore;
       } catch (e) {
         console.warn(`[index] 居民库不可用,居民降级为内存存档(本次启动不落盘):${e instanceof Error ? e.message : String(e)}`);
         live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed);
@@ -641,6 +645,19 @@ export function createHost(
       live = createNpcLive(sim.npcLiveWorld(), OVERWORLD_NPCS, roomId, npcSeed);
     }
     sim.attachNpcLive(live);
+    if (nativeNpcStore !== undefined) {
+      const presence = bindNativeNpcPresence(live, sim, nativeNpcStore);
+      if (presence !== null) {
+        bindOrdinaryV1LiveAdultPlacement(sim, roomId, (gx, gy) => {
+          const frame = sim.frame;
+          // 只看同世代确实推进过的原成年居民，不取对话名册站位或孩子内核。
+          return OVERWORLD_NPCS.some(({ id }) => {
+            const body = presence.bodyOf(id, frame);
+            return body?.stage === 'ADULT' && Math.floor(body.x) === gx && Math.floor(body.y) === gy;
+          });
+        });
+      }
+    }
     npcFlushOf.set(sim, () => live.flush());
     /* ★ WS-FND-267 悬赏板接线:与居民**同一个** store(`live.livingStore()`;三条装配路径都经它),
        时钟是墙钟口径(与惰性居民库同源),**不是**居民内核自己数的 clockMs —— 后者重启归零,
@@ -713,6 +730,16 @@ export function assemble(deps: AssembleDeps = {}): Assembled {
   };
 
   const runtime = new RoomRuntime(rtOpts, db);
+  if (deps.overworld === true && deps.design !== true && ownConnection !== null &&
+      nativeStatus === true && db instanceof SqliteDb && host instanceof WorldSim) {
+    bindOrdinaryV1LegacyBuyHold(host, (state) =>
+      runtime.status === RoomStatus.OPEN && runtime.db === db && runtime.worldSaveHost === host &&
+      runtime.id === roomId && state === runtime.state && state.roomId === roomId &&
+      host.ordinaryAssetCommitUnknownFor(db, roomId));
+    bindOrdinaryV1FlourBatch(host, (state) =>
+      runtime.status === RoomStatus.OPEN && runtime.db === db && runtime.worldSaveHost === host &&
+      runtime.id === roomId && state === runtime.state && state.roomId === roomId);
+  }
 
   /* ★ 把**睡眠读口**接进世界:装配层是唯一知道"本房间 id"的地方,
      而 `WorldSim` 不 import `net/actions/**`(那会让 sim 依赖 net)⇒ 在这里注入闭包,依赖单向。

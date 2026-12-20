@@ -84,6 +84,8 @@
 
 **收拢角色档案的持久写权** · [认领与原范围](R2-TASK-BOARD.md#r2-int-02) · [总索引](R2-EXECUTION.md)
 
+> **普通小档冷读水位子项待审 · Codex**　复核 #204 发现冷读后的首次地形保存可能清空水位。[8bf1a60](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/8bf1a6003c91a7722cb26e591942aba246cedb0e) 只核原生同房冷读与首次复用，见[保存条件与二次重启场景](WS-07-net-persist.md)。热态复核不覆盖本次候选。[提示 f696528](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/f6965286d88f5cd3714823b3f84b75b6e7460a1c)沿用 #210 的未确认原因，不重试。
+
 **先读**　[repo.ts](../server/src/db/repo.ts) · [room.ts](../server/src/net/room.ts) · [r2_dawn_creek_formal_host.ts](../server/src/net/r2_dawn_creek_formal_host.ts) · [r2_orchard_local_grain.ts](../server/src/sim/r2_orchard_local_grain.ts)
 
 **前置与停点**　先找出所有能保存同一角色的入口。若旧房快照或关停写入仍能绕过保护，维持阻塞，普通包扣发不能启用。
@@ -120,6 +122,8 @@
 - [ ] **INT-02.DROPS-A｜冷开前核档（设计，待认领）**：核同一真实 SQLite、房间和持久世代，证明地形、屋顶、水位、地面段与变更涉及的背包属于同一已确认原生提交；若沿用未改的地形或水位，也需可核对。不以种子、`saved_at`、`$v`、连接空闲或‘整档已应用’替代来历。现有[段读取](../server/src/db/repo.ts#L3602-L3633)可核是否有段和解码错，只作证据；[旧五段应用器](../server/src/sim/world_sim.ts#L8275-L8296)会同时改多个系统，且允许局部容错，不用它回灌。不用重置前归档替当前地物与背包对账。
 - [ ] **INT-02.DROPS-B｜保护原段和动作入口（设计，待认领）**：基底未确认时，现有丢弃、拾取、破坏后落物及生物/物流等增减地物的入口，须在扣包、改格或发完成回执前拒绝；做不到全覆盖则不把普通房标成可写。若本次已开始且结果不明，只报未确认，不重做、不返料。长、短资产保存须在改本人背包、格子或地面段之前拒绝该次写入，保留旧段；主动退席仍按原生命周期，不等于已存。已知未执行与结果未知分别报告，不用无库兜底掩盖已配置档的检查失败。
 
+**补验收｜本人包与单堆原生落物（未执行）**：以[原席实际安装的本人规范正包](../server/src/net/room.ts#L6333-L6368)为起点，只核一次[已准许的丢弃](../server/src/net/actions/material.ts#L279-L307)对本人包的真扣减，以及权威脚位上[实际追加的那堆](../server/src/sim/world_sim.ts#L2482-L2485)。不以同物同坐标的旧堆顶替。这只证明本次运行；冷开要认回这笔变更，须核两者同属[原生资产根](../server/src/sim/world_sim.ts#L7600-L7619)的一笔已确认提交、同一可持久辨认的世界世代。现[掉落段表](../server/src/db/schema_room_runtime.sql#L56-L64)无世代字段，[启动的 `no-save`](../server/src/sim/world_sim.ts#L7994-L8003)只查世界头和块索引，不能排除旧包或掉落段。新建房间或空地物列表不等于真新档；未能确认真新档或接上同一世代，仍列未确认。
+
 **停点与验收（未执行）**：现在省略 `drops` 也会[写空字符串](../server/src/db/repo.ts#L3566-L3575)，而只保段、照写新包和地图会拆开原提交，不存在可独立启用的保段单片。先对账：旧多件未验时首存不抹段；确证真空不复活旧物；合格新落和最后一件确已拾走各只结算一次，真空写回后不复活。此卡不回灌、不返包、不新增保存轨。
 
 ## R2-INT-03
@@ -152,6 +156,7 @@
 
 - **正例**　在过门提交后、新连接绑定前掉线，重新进入目标访次，身体和起始包各一份。一间房关停失败可重试，另一房不重复结算。
 - **反例**　迟到的旧 close 不得踢掉新连接。暂时不可读不销毁脏状态，明确撤权不能复用旧席，重复首登不能再领。
+- **同人同访换连接（待验收）**　即使人、房、访次及原有效写者都没变、原刚体仍在，旧会话或租约被替换后也不得经 [`moveOwn`](../server/src/net/r2_lowlands_runtime.ts#L439-L441)进入原生步进。[通用判定](../server/src/net/r2_lowlands_runtime.ts#L128-L132)依赖[宿主的 `seatOf` 校验](../server/src/net/r2_dawn_creek_formal_host.ts#L62-L70)识别当前会话；须确认它与 `currentSessionOf` 一致。新会话也须在原生房间真在席、[核到本次实际刚体](../server/src/net/r2_lowlands_runtime.ts#L293-L298)且仍有有效写权，才可沿原路移动；原访次记录与旧门脚不能替代当前实脚，也不要求已合法走开的玩家返回门格。仅正式宿主待验收，普通入口仍关闭。
 - **交件**　给 [R2-INT-04](R2-STEPS-HOST.md#r2-int-04) 交断线时序表、起始包原单和分房关停重试清单。
 
 ## R2-INT-04
