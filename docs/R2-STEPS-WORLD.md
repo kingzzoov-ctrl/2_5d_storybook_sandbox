@@ -144,6 +144,8 @@
 
 > **阻塞已定位：世界地形代理**｜回页 P0/P1 原门与检修廊已核；现有单格廊无独立回撤，需获准新版和真人宿主后才铺备肩。未改地图。｜2026-12-18 10:35（UTC+8）。
 
+**云缆北望台到回页高前庭（候选，未建图）。** 云缆候选从北望台 `(27,17)` 到 `(27.5,7.5,0)`，只在独立候选版铺 `x=26..28, y=6..14` 内 27 格原岩，回程牌放 `(28,6)`。回页候选从 `(16.5,8.5,0)` 经 `(16,14)` 到公厅 `(16,20)`，只铺 `x=15..17, y=7..12` 内 18 格原岩，回程牌放 `(17,7)`；不借 P0/P1。云缆原路回望台 10 格，前庭公厅原路回落点 12 格；三格都阻塞就留本侧干脚。玩家到公厅查公开班簿，不会顺带完成交信或结案。原图封岩、井口、内城及入口授权一律不动。
+
 **对齐风廊、云缆、夜窑和回页前庭** · [认领与原范围](R2-TASK-BOARD.md#r2-wld-05) · [总索引](R2-EXECUTION.md)
 
 **先读**　[wind_cloud_passage_scene.ts](../server/src/world/chapters/wind_cloud_passage_scene.ts) · [cloud_cable_isles_scene.ts](../server/src/world/chapters/cloud_cable_isles_scene.ts) · [r2_archive_foyer_geography.ts](../server/src/world/chapters/r2_archive_foyer_geography.ts) · [r2_wind_cloud_passage.ts](../server/src/sim/r2_wind_cloud_passage.ts)
