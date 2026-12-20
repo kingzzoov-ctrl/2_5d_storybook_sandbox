@@ -243,11 +243,18 @@ export class MobFsm {
    *
    * @param target 目标(玩家)位置;null 表示无目标。
    * @param probe  地形探针:`true` 表示该点被阻挡。
+   * @param speciesHeld 物种已失去本拍行动；只流逝后摇，不续未落招的预警。
    * @returns 本帧结算的预警几何(未结算则 null)。
    */
-  tick(target: Vec2 | null, probe: (px: number, py: number) => boolean, dt: number = DT): WarnGeom | null {
+  tick(target: Vec2 | null, probe: (px: number, py: number) => boolean, dt: number = DT, speciesHeld = false): WarnGeom | null {
     this.ticks += 1;
     if (this.attackCd > 0) this.attackCd = Math.max(0, this.attackCd - dt);
+    if (speciesHeld) {
+      if (this.state === MobFsmState.TELEGRAPH_ATTACK) this.setState(MobFsmState.ALERT_FLEE_OR_CHASE);
+      this.vx = 0;
+      this.vy = 0;
+      return null;
+    }
     switch (this.state) {
       case MobFsmState.IDLE_GRAZE:
         return this.tickGraze(target, probe, dt);
