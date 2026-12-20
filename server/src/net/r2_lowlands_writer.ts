@@ -162,13 +162,31 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
       mounted.set(actor,{region,visit});
       return profileRoom;
     },
+    /** Switch the local write guard only while the old member is frozen.
+     * Restore it on abort only with the old durable visit and hash present. */
+    reserve(actor:string,from:Area,visit:number,to:Area) {
+      requireTransaction();
+      const previous=mounted.get(actor);
+      if(from===to||!previous||previous.region!==from||previous.visit!==visit)
+        throw Error('Missing source writer');
+      const profileRoom=receipt(actor,to,visit+1,true);
+      if(profileRoom!==rooms[from])throw Error('Wrong crossing profile');
+      const pending={region:to,visit:visit+1};
+      mounted.set(actor,pending);
+      return {profileRoom,restore(){
+        if(mounted.get(actor)!==pending||db.isTransactionActive?.()!==false)return false;
+        receipt(actor,from,visit);
+        mounted.set(actor,previous);
+        return true;
+      }};
+    },
     current(actor:string,region:Area,visit:number) {
       const seat=mounted.get(actor);
       if(!seat||seat.region!==region||seat.visit!==visit)return false;
       try {receipt(actor,region,visit);return true;} catch {return false;}
     },
     /** Commit the source of the final reconnect blob even for a same-room exit.
-     * No local mutation until the outer crossing/exit commit is acknowledged. */
+     * reserve() may stage a target writer, never publish a member here. */
     move(actor:string,region:Area,visit:number,to:Area) {
       check(region,actor);
       const next=to===region?visit:visit+1;
