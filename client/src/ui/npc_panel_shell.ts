@@ -376,7 +376,7 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
   interface Els { layer: HTMLElement; card: HTMLElement; title: HTMLElement; rows: HTMLElement; foot: HTMLElement; hint: HTMLElement }
   let els: Els | null = null;
   let open = false;
-  let last: (ReceiptFacts & { readonly plainTalk?: string; readonly halfBeatOpeningLine?: string; readonly townReportLine?: string }) | null = null;
+  let last: (ReceiptFacts & { readonly plainTalk?: string; readonly halfBeatOpeningLine?: string; readonly townReportLine?: string; readonly deliveringHalfBeat?: true }) | null = null;
   let drawnSig = '';
   const rewards = new Map<string, NpcPanelReward>();
 
@@ -393,7 +393,8 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
       : note === undefined ? view.rows : [`上次交谈提示：${note}`, ...view.rows];
     const guide = last.townReportLine ?? last.halfBeatOpeningLine;
     const rows = guide === undefined ? statusRows : [...statusRows, guide];
-    const hint = last.townReportLine === undefined ? view.hint : '点「关」继续。';
+    const hint = last.deliveringHalfBeat ? '点「关」去送口信。' :
+      (last.townReportLine === undefined ? view.hint : '点「关」继续。');
     const sig = [view.title, ...rows, hint, foot].join('\u0001');
     if (sig === drawnSig) return;
     drawnSig = sig;
@@ -463,6 +464,15 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
           said.rewardCount === undefined && said.note === undefined && said.needItemId === undefined &&
           said.needCount === undefined && typeof said.line === 'string' && said.line.trim() !== '') {
         last = { ...facts, halfBeatOpeningLine: said.line };
+      }
+      // 梆子本次只提醒转交原口信，不把再聊误作接取或交差。
+      if (ports.touch && facts.npcId === 'npc_watchman' && facts.quest?.id === 'quest_town_main2' &&
+          said.questKind === 'relay' && said.questStatus === 'accepted' && said.questNow === 'accepted' &&
+          said.accepted === undefined && said.turnedIn === undefined && said.rewardItemId === undefined &&
+          said.rewardCount === undefined && said.note === undefined && said.needItemId === undefined &&
+          said.needCount === undefined && said.have === undefined &&
+          typeof said.line === 'string' && said.line.trim() !== '') {
+        last = { ...facts, halfBeatOpeningLine: said.line, deliveringHalfBeat: true };
       }
       // 阿绘这一次确实交成的回报：保留原话，不借上次台词或其它差事。
       if (ports.touch && facts.npcId === 'npc_painter' && facts.quest?.id === 'quest_town_main3' &&
