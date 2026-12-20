@@ -1,5 +1,6 @@
 /** Server-only assembly of the working Dawn / Creek route. The caller already
  * verifies admissions; this assembly opens no sockets and creates no credential. */
+import { randomUUID } from 'node:crypto';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
 import { bindLowlandsWriters } from './r2_lowlands_writer.ts';
 import { RoomStatus } from '../db/repo.ts';
@@ -58,7 +59,8 @@ export interface R2LowlandsAuthority<S,J> extends Party<S> {
 }
 
 export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{readonly creekRoomId:string}, authority:R2LowlandsAuthority<S,J>){
-  const {db,roomId,creekRoomId}=options, domain=Object.freeze({...options.domain});
+  options=Object.freeze({...options,domain:Object.freeze({...options.domain})});
+  const {db,roomId,creekRoomId,ownerId,domain}=options;
   const orchardRoomId=options.orchardRoomId;
   const areas:readonly Area[]=orchardRoomId?[dawn,creek,orchard]:[dawn,creek];
   // An unverified/ambient SQL transaction is not an authoritative boundary
@@ -81,16 +83,45 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
   if(domain.worldNamespace!==R2_REGION_NAMESPACE||domain.contentRevision!==R2_REGION_CONTENT_REVISION||
      !key(domain.worldSaveId)||!key(domain.saveEpoch)||!/^r2:creek:[a-zA-Z0-9._-]{1,88}$/.test(creekRoomId)||!validSave())
     throw Error('Must use the approved opened R2 Lowlands save');
-  if(orchardRoomId!==undefined){
-    if(!/^r2:orchard:[a-zA-Z0-9._-]{1,88}$/.test(orchardRoomId))throw Error('Invalid Orchard room');
-    // No cold takeover or in-place widening of the previous two-area CHECK.
-    // The three-room installation must never repaint an older Orchard save.
-    if(db.get("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='r2_dawn_creek_active_visit'",[])||
-       db.get('SELECT 1 FROM rooms WHERE id IN (?,?,?) LIMIT 1',[roomId,creekRoomId,orchardRoomId]))
-      throw Error('Orchard requires a fresh dedicated save until cold restoration is available');
-  }else if(db.get("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='r2_lowlands_orchard_entry_v1'",[])){
-    throw Error('Cannot open an Orchard save as a two-room installation');
+  if(typeof roomId!=='string'||!/^r2:dawn:[a-zA-Z0-9._-]{1,88}$/.test(roomId)||
+     typeof creekRoomId!=='string'||typeof ownerId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(ownerId)||
+     (orchardRoomId!==undefined&&(typeof orchardRoomId!=='string'||!/^r2:orchard:[a-zA-Z0-9._-]{1,88}$/.test(orchardRoomId)))||
+     !Number.isSafeInteger(options.clock.nowMs()))
+    throw Error('Invalid Lowlands room, clock or owner');
+  // An actor lease cannot exclude an empty second host. Both modes must win
+  // this file-wide reservation BEFORE any installer writes a room. The native
+  // installers require a root-idle connection, so reserve in a short separate
+  // transaction. A failed installation remains quarantined, never taken over.
+  const installation=randomUUID();
+  const rooms=[roomId,creekRoomId,orchardRoomId??null];
+  const marker='r2_lowlands_installation_v1';
+  function ownsInstallation(phase:'installing'|'ready'){
+    const row=db.get(`SELECT * FROM ${marker} WHERE slot=1`,[]);
+    return row?.installation===installation&&row.phase===phase&&row.owner===ownerId&&
+      row.world_save===domain.worldSaveId&&row.save_epoch===domain.saveEpoch&&row.content_rev===domain.contentRevision&&
+      row.dawn===roomId&&row.creek===creekRoomId&&row.orchard===(orchardRoomId??null);
   }
+  if(dawnCreekTransactionState(db)!=='idle')throw Error('Cannot reserve inside a transaction');
+  db.transaction(()=>{
+    if(dawnCreekTransactionState(db)!=='active'||db.get('SELECT id FROM users WHERE id=?',[ownerId])?.id!==ownerId)
+      throw Error('Missing Lowlands owner');
+    // Deliberately no IF NOT EXISTS. A pending, completed or damaged marker
+    // must reject re-entry before even one existing room can be touched.
+    db.exec(`CREATE TABLE ${marker}(
+      slot INTEGER PRIMARY KEY CHECK(slot=1),installation TEXT NOT NULL,phase TEXT NOT NULL,
+      owner TEXT NOT NULL,world_save TEXT NOT NULL,save_epoch TEXT NOT NULL,content_rev TEXT NOT NULL,
+      dawn TEXT NOT NULL,creek TEXT NOT NULL,orchard TEXT
+    ) STRICT`);
+    if(db.get("SELECT 1 FROM sqlite_schema WHERE name='r2_lowlands_orchard_entry_v1'",[])||
+       (orchardRoomId!==undefined&&(db.get("SELECT 1 FROM sqlite_schema WHERE name='r2_dawn_creek_active_visit'",[])||
+         db.get('SELECT 1 FROM rooms WHERE id IN (?,?,?) LIMIT 1',rooms))))
+      throw Error('Cannot repurpose an existing save for Orchard');
+    if(db.run(`INSERT INTO ${marker} VALUES(1,?,'installing',?,?,?,?,?,?,?)`,
+       [installation,ownerId,domain.worldSaveId,domain.saveEpoch,domain.contentRevision,...rooms]).changes!==1||
+       !ownsInstallation('installing')||dawnCreekTransactionState(db)!=='active')throw Error('Lowlands reservation failed');
+  });
+  if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('installing')||!validSave())
+    throw Error('Unconfirmed Lowlands installation');
   const terrain=buildCreekBayHydraulicTerrain(), side=terrain.engineSize;
   const inside=(x:number,y:number)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x<terrain.width&&y<terrain.height;
   const scope=Object.freeze({...domain,mapVersion:MAP});
@@ -627,6 +658,15 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       });
     }catch{return null;}
   }
+  if(!validSave()||dawnCreekTransactionState(db)!=='idle')throw Error('Lost Lowlands installation');
+  db.transaction(()=>{
+    if(dawnCreekTransactionState(db)!=='active'||!ownsInstallation('installing')||
+       rooms.some(id=>id!==null&&db.get('SELECT owner_id FROM rooms WHERE id=?',[id])?.owner_id!==ownerId)||
+       db.run(`UPDATE ${marker} SET phase='ready' WHERE slot=1 AND installation=? AND phase='installing'`,
+          [installation]).changes!==1||!ownsInstallation('ready'))throw Error('Incomplete Lowlands rooms');
+  });
+  if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('ready')||!validSave())
+    throw Error('Lowlands rooms not confirmed');
   return Object.freeze({
     normalEntry:false as const,
     closeVacant,
