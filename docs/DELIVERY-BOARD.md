@@ -6,7 +6,43 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 12 月 19 日最新核对｜14:54（UTC+8）
+## 12 月 20 日最新核对｜11:18（UTC+8）
+
+- **普通 V1 派对：** [#438](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/438) HUD 把房间已选模式与本局比分／倒计时分开显示；零计时只报没有倒计时，不推断尚未开局或已结算。赛制和权限不变。
+- **普通 V1 Boss 预警：** [#441](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/441) 在联机断开或当前连接尚未确认本人完整快照时隐藏旧原生预警圈与文字，不改血条、伤害、选怪或单机／演示；未运行测试。
+- **普通 V1 悬赏交付：** [#443](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/443) 交付前核对原任务、原发布者和托管归属；不符就拒绝，不扣包、不发奖。原固定任务、合法转任、过期及撤销不变；未运行测试。
+- **普通 V1 手机合成：** [#445](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/445) 仅本次连接已确认本人位置和背包、从当前背包画出的配方行可发出请求。过时行不发送，重画不补发；不改变桌面、单机或合成规则。未运行测试。
+- **原生短保存房号：** [#447](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/447) 在原生短保存写库前拒绝空房号和其他宿主的房号。同房存档、旧适配器与长保存不变；尚不证明旧背包、合法归零或掉落恢复。未运行测试。
+- **普通 V1 果冻国王：** [#449](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/449) 血量跨过第一相阈值后，不再用过期的 P1 环判伤或绘制；原阶段刷新、下一相招式和任务见证不变，未补完整施放预警，也未运行测试。
+- **普通 V1 联机桌面对话卡：** [#451](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/451) 按画出来的本人连接与居民身份复核点击，旧卡不误发到另一居民或拾取。键盘、触屏、离线桌面、原任务顺序和奖励不变。未运行测试。
+- **普通 V1 甜莓果冻：** [#453](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/453) 只吃当拍选中的真实地面甜莓堆；原堆已移走或换堆时不扣别处，实际吃一颗才变大。河狸、玩家拾取、掉落存档和既有距离规则不变。未运行测试。
+- **受信溪湾日志：** [#455](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/455) 仅现有独立日志读取在原 SQLite 连接明确空闲时返回已观察记录；事务内、未知或读错只报暂不可读。不改内部事务读、水情、隔离读取、普通入口或写入。未运行测试。
+- **普通 V1 键盘搭话：** [#457](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/457) 联机后本人和居民名单尚未确认时，不发旧名单判出的搭话，也不让这次同键操作变成用道具；原本不是搭话的 T 和离线行为保留。未运行测试。
+- **普通 V1 磨粉：** [#459](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/459) 当原容量检查确定可容纳时，普通 #163 的原两份麦与一份粉由同一批库存操作完成。明确拒绝不扣，意外仍报原错而不猜结果；未新增实体磨坊或确认持久存档。
+- **普通 V1 果冻国王退场：** [#460](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/460) 本人原普攻实扣且权威站位已无国王时，在原回执与原胜利话之后提前发站位更新。血条仍走原帧，站位为空不是胜场凭据。以上均未运行测试。
+- **普通文件房成年居民：** [#462](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/462) 在原居民拍出错期间不对当前老内核里的活成年新增驻足；下一成功拍恢复原规则。原静态名单、子代、领交差事、回执及储存不变；未解决换任或正式名册加载，未运行测试。
+- **普通文件房新成年的居民工票：** [#464](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/464) 开工后按原方与本人原料收尾，其他刚变得可用的配方不抢本轮；原方失证或缺料只取消本轮。既有库存、经验和远景不变，未运行测试。
+- **普通文件房放置实心物：** [#466](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/466) 只有同房、同世界且当前有可证的原生成年居民站在目标格时，沿既有失败回执于扣料前拒绝放实心物。不读旧名册或脚点，不影响儿童、相邻格或其它动作。未运行测试。
+- **普通 V1 小麦播种：** [#468](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/468) 只在原成功回执注明成熟后原地落一粒、需拾取；不承诺墙钟或到手，不改种植、产量或存档。
+- **普通 V1 本人固定口信／回报：** [#469](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/469) 原单项奖励有真实本次交付回执才显示；不从旧账或背包猜，不改领、交、进章或奖励。
+- **普通原生文件房成年居民社交：** [#470](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/470) 真接触前核原目标还在既有距离与短墙范围，再减社交需求；不换目标、路、驻足、差事或房间权限。以上均未运行测试。
+- **普通 V1 手机厚吐司：** [#473](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/473) 仅本人已确认并当前选中的 #602 可用原控件「吃吐司」，用原物品效果（限时生命上限等，不即时回血）。旧喝茶的手势不能变成吃吐司；无回执不自动重发，旧快捷键和服务端不变。未运行测试。
+- **普通 V1 手机炼金投料：** [#477](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/477) 保留本人显式选的用料，旧灰卡仅刷新，旧亮卡发现当前缺料也不发。原取回、炼制、规则和落盘不变。
+- **普通 V1 触屏移动：** [#478](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/478) 页面失焦或隐藏事件结束旧手势，不因旧抬手发送新动作；已发不撤销，不改地图、服务端角色或前台重连续指。
+- **普通 V1 炼金取回等待：** [#479](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/479) 停止等待后，仅本次确证读邮箱前被预算拒绝时恢复按钮；早先未知仍未知，由本人手动决定，不自动重试。以上均未运行测试。
+- **普通 V1 停止后的混合取回回执：** [#485](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/485) 仅匹配当前本人手取且至少一条证实已入包时，显示那些成品并结束这次等待；其余未确认，不清旧未知、不自动重取。未运行测试。
+- **普通 V1 存档止损：** [#434](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/434) 同一原生普通房的上笔资产提交明确处于未知时，旧购买在扣币及改变订单和库存前拒绝。不判断上笔结算、不扩大正式货架权限、不覆盖重启或换宿主，也不修复旧背包。
+- **普通 V1 口信：** [#433](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/433) 明确桂姨只收口信、不取背包汤勺；甜点尝池支线指向糖屋篝火西北的脆脆。[#436](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/436) 云帆收话后指玩家回闪闪处，不将口信回执称作飞艇已修。
+- **普通 V1 任务标记：** [#431](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/431) 启用本次连接时撤掉上次的新居民差事标记，等本人当前进度帧再显示。旧差事和奖励不变；不是背包来源或可交物品已验收。
+- **普通 V1 键盘：** [#429](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/429) 长按空格的浏览器自动重复不再额外排入跳跃，原初次按键、松开后再按、空格连攻及方向控制保持。
+- **普通 V1 炼金回执：** [#425](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/425) 手机手动取回确在操作邮箱前被拒时明确显示本次未执行；新请求真发出才撤下上次拒绝，状态不明仍不补判。自动轮询、停止及恢复不变。
+- **普通 V1 任务指引：** [#422](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/422) 从驼铃交完长绳口信后先回集市北侧沙沙；[#423](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/423) 交完池边的柴后到姜饼糖屋营地篝火西北找脆脆，不远绕蛋糕山。 [#419](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/419) 阿绘的暖黄页指向真实竹哨口信和阿绯归铃前置，再回镇出示原木；[#420](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/420) 墨瞳指出露水不能直接投炉，并指向确实使用露水的原造炉配方。任务、奖品、配方和炼金效果未改。
+- **普通 V1 触控：** [#427](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/427) 触屏模式的采集圆钮不再把鼠标副键或笔侧键当作采集，保留正常主键、多指触摸和拾取。 [#417](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/417) 手指拨出再回中时，只要浏览器已派发的轨迹超过原阈值，抬手不再误攻击、选目标或点放；只在合并事件中存在的样点尚未纳入。原移动与独立攻击按钮不变；未真机测试。
+- **普通 V1 新增：** [#415](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/415) 旧键盘合成 N 不再因长按重复发请求，独立按键、配方面板和搜索拦截照旧。[#412](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/412) 原键盘 G 一次明确按下一件，持键自动重复不再发送；[#413](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/413) 绵羊吃驯兽饼干的成功回执区分已耗饼干、亲密度与没有推进的驯化。不改掉落、喂食或发放权限。
+- **普通 V1：** [#406](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/406) 活人泡泡再蓄满不延长原困住时间；[#407](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/407) 手机播种长按 Enter 不重复发送；[#410](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/410) 固定模板真的扣发后，已知同类材料计件误报以原实际件数提示，陈列仍未确认。
+- **交付范围：** [#409](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/409) 已登记新六路负责人。晨曦／溪湾仍只接受信装配，普通同档去回未验收；旧包拾取保护因普通宿主范围未能证明而留审；未合任何保护候选。未运行测试或部署，[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 留待审，不测试、不合并。
+
+## 12 月 19 日核对｜14:54（UTC+8）
 
 - **本轮普通 V1：** [#401](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/401) 发条考古营指玩家从营火西侧找灰；[#402](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/402) 绯樱送信后仍找阿绯聊铃，樱子是可选去处；[#403](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/403) 糖霜说明蛋糕食用者本人获得增益；[#404](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/404) 已知合成拒绝说明需大师锻造房，材料未扣。
 - **上轮普通 V1：** [#394](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/394) 手机接更夫口信后保留原收话指引；[#396](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/396) 出示差事不再误称交出材料；[#397](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/397) 不把浏览器查找键当拾取；[#398](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/398) 萤叔真交付后指向营地东侧蘑宝；[#399](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/399) 厚吐司区分生命上限与即时回血，短轨跳过库存账时只报实际跳过条数。

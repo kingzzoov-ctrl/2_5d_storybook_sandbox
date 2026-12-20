@@ -907,6 +907,17 @@ export function describeEntryReceipt(r: EntryReceipt, ctx?: ReceiptContext): str
       const lead = typeof note === 'string' && note.trim() !== '' ? `【${note.trim()}】` : '';
       return `${what} ✓ ${lead}${line}`;
     }
+    // A confirmed wheat sow is not a harvest, clock estimate, or claim to the drop.
+    const crop = r.effect;
+    if (r.action === 'PLACE_AUTOMATION' && r.ok === true && r.kind === 'OK' && r.reason === undefined &&
+        crop !== null && crop !== undefined && typeof crop === 'object' && !Array.isArray(crop) &&
+        Object.keys(crop).length === 7 && crop.line === undefined &&
+        crop.cropId === 123 && crop.seedItemId === 123 && crop.productItemId === 123 &&
+        isInt(crop.x) && crop.x >= 0 && isInt(crop.y) && crop.y >= 0 &&
+        typeof crop.matureDays === 'number' && Number.isFinite(crop.matureDays) && crop.matureDays > 0 &&
+        typeof crop.note === 'string' && crop.note !== '') {
+      return '播种 ✓ 已播 1 粒小麦。累计有效生长，成熟后原地落 1 粒，靠近拾取。';
+    }
     // The original toast adds a max-HP buff; its actual immediate heal is zero.
     const meal = r.effect;
     if (r.action === 'USE_ITEM' && r.ok === true && r.kind === 'OK' && r.reason === undefined &&
@@ -916,6 +927,20 @@ export function describeEntryReceipt(r: EntryReceipt, ctx?: ReceiptContext): str
         Number.isSafeInteger(meal.buffs) && meal.buffs > 0 && typeof meal.durationSec === 'number' &&
         Number.isSafeInteger(meal.durationSec) && meal.durationSec > 0) {
       return `${what} ✓ 已吃下厚吐司；它提高生命上限，本次没有直接回血。`;
+    }
+    // The accepted biscuit feed spends one item for affection, not this species' taming progress.
+    const feed = r.effect;
+    if (r.action === 'BREED_TAME' && r.ok === true && r.kind === 'OK' && r.reason === undefined &&
+        feed !== null && feed !== undefined && typeof feed === 'object' && !Array.isArray(feed) &&
+        Object.keys(feed).length === 11 && feed.line === undefined &&
+        feed.op === 'FEED' && feed.mobId === 'mob_sheep' && feed.itemId === 614 &&
+        typeof feed.petId === 'string' && feed.petId !== '' &&
+        feed.tamed === false && feed.stage === 'WILD' && feed.fedCount === 0 &&
+        typeof feed.requiredFeeds === 'number' && Number.isSafeInteger(feed.requiredFeeds) && feed.requiredFeeds > 0 &&
+        typeof feed.affection === 'number' && Number.isSafeInteger(feed.affection) && feed.affection > 0 &&
+        feed.feeds === feed.affection &&
+        typeof feed.required === 'number' && Number.isSafeInteger(feed.required) && feed.required > 0) {
+      return `${what} ✓ 饼干用掉 1 块，云朵绵羊亲密度 ${feed.affection}；驯化仍 ${feed.fedCount}/${feed.requiredFeeds}，请喂黄金小麦。`;
     }
     return `${what} ✓${namedCraftLine(r, ctx) ?? inlinePayload(r.effect ?? {})}${notToolHint(r, ctx)}`;
   }

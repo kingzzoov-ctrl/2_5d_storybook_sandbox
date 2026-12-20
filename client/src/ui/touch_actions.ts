@@ -22,6 +22,7 @@ import { placeTap, type PlaceTapOutcome, type PlaceView } from './place_tap.ts';
 type PlaceRequest = Extract<PlaceTapOutcome, { send: true }>['request'];
 type DesktopCraftOwner = Readonly<{ session: object; epoch: number; roomId: string; actorId: string }>;
 type ReadDesktopCraftOwner = () => DesktopCraftOwner | null;
+type TouchCraftPaint = Readonly<{ welcome: object; have: HaveDetail }>;
 
 const sameDesktopOwner = (a: DesktopCraftOwner | null, b: DesktopCraftOwner | null): boolean =>
   a !== null && b !== null && a.session === b.session && a.epoch === b.epoch &&
@@ -53,6 +54,8 @@ export interface TouchActions {
   mount: (root: HTMLElement) => void;
   /** Fine pointers mount only crafting, with live, connection-bound ownership. */
   mountDesktopCraft: (root: HTMLElement, readOwner: ReadDesktopCraftOwner) => void;
+  /** Only the online mobile recipe rows use this source; offline preview has none. */
+  setTouchCraftWelcomeSource: (readWelcome: () => object | null) => void;
   /** Stops the window's capture-phase NPC binding before a desktop panel key reaches its target. */
   ownsDesktopKey: (target: EventTarget | null) => boolean;
   /** 屏幕点是否落在本组控件上(给「UI 先于摇杆 / 攻击」的互斥判定用)。 */
@@ -123,6 +126,9 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
   let readDesktopOwner: ReadDesktopCraftOwner | undefined;
   let desktopOpenedFor: DesktopCraftOwner | null = null;
   let desktopSubmitted = false;
+  let readTouchCraftWelcome: (() => object | null) | undefined;
+  let paintedTouchCraft: TouchCraftPaint | null = null;
+  const touchCraftRows = new WeakMap<HTMLElement, { paint: TouchCraftPaint; itemId: number }>();
   /** 「收起 → 展开」通知的订阅者(装配根登记,用来收起占同一位置的炼金 / 悬赏面板;WS-FND-307)。 */
   const openedSubs: Array<() => void> = [];
   /** 点了「不能合成」的行时的理由(不发报文,所以状态行得由本文件自己说话)。 */
@@ -169,6 +175,10 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     const doc = els.list.ownerDocument;
     const keep = els.list.scrollTop;
     const desktop = readDesktopOwner !== undefined;
+    const touchWelcome = desktop ? null : (readTouchCraftWelcome?.() ?? null);
+    const touchPaint: TouchCraftPaint | null = touchWelcome !== null && lastHave !== null
+      ? { welcome: touchWelcome, have: lastHave } : null;
+    paintedTouchCraft = null;
     const focused = desktop && doc.activeElement?.parentElement === els.list
       ? doc.activeElement.getAttribute('data-craft-id') : null;
     let focusAgain: HTMLElement | undefined;
@@ -201,10 +211,12 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         row.appendChild(station);
       }
       els.list.appendChild(row);
+      if (touchPaint !== null) touchCraftRows.set(row, { paint: touchPaint, itemId: r.itemId });
       if (focused === row.dataset.craftId) focusAgain = row;
     }
     els.list.scrollTop = keep;
     els.summary.textContent = summary;
+    paintedTouchCraft = touchPaint;
     if (focused !== null) (focusAgain ?? els.close).focus({ preventScroll: true });
   };
 
@@ -241,14 +253,15 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       if (next) refresh();
     }
     open = next;
+    if (!open) paintedTouchCraft = null;
     note = '';
     els.panel.style.display = open ? 'flex' : 'none';
     els.craftBtn.style.borderColor = open ? '#ff9f43' : '#3e2723';
     if (open) { paintList(); paintStatus(); for (const fn of openedSubs) fn(); }
   };
 
-  const onCraftRow = (itemId: number): void => {
-    const out = craftTap(itemId, ports.have());
+  const onCraftRow = (itemId: number, have: HaveDetail = ports.have()): void => {
+    const out = craftTap(itemId, have);
     if (!out.send) { note = out.reason; paintStatus(); return; }
     note = '';
     if (readDesktopOwner !== undefined) {
@@ -425,6 +438,14 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
           ev.stopPropagation();
           if (!open || els?.list !== list || !row?.isConnected || row.parentNode !== list ||
               row.dataset.craftable !== '1') return;
+        } else if (readTouchCraftWelcome !== undefined) {
+          const paint = paintedTouchCraft;
+          if (!open || els?.list !== list || row === null || !row.isConnected || row.parentNode !== list ||
+              paint === null || paint.welcome !== readTouchCraftWelcome() || paint.have !== ports.have()) return;
+          const recipe = touchCraftRows.get(row);
+          if (recipe === undefined || recipe.paint !== paint) return;
+          onCraftRow(recipe.itemId, paint.have);
+          return;
         }
         if (row !== null) onCraftRow(Number(row.dataset.craftId));
       });
@@ -446,6 +467,10 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
 
     mountDesktopCraft(root: HTMLElement, readOwner: ReadDesktopCraftOwner): void {
       actions.mount(root, readOwner);
+    },
+    setTouchCraftWelcomeSource(readWelcome: () => object | null): void {
+      readTouchCraftWelcome = readWelcome;
+      paintedTouchCraft = null;
     },
     isOpen() { return open; },
     close() { if (open) setOpen(false); },
@@ -475,6 +500,9 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         if (hidden) return;
       }
       refresh();
+      // FULL may make the welcome usable after the bag already triggered a paint.
+      if (open && readDesktopOwner === undefined && readTouchCraftWelcome !== undefined &&
+          (paintedTouchCraft?.welcome ?? null) !== readTouchCraftWelcome()) paintList();
       paintStatus();
     },
 
@@ -484,6 +512,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       els = null;
       readDesktopOwner = undefined;
       desktopOpenedFor = null;
+      paintedTouchCraft = null;
     },
   } satisfies TouchActions;
   return actions;

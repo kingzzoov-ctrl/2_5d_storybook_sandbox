@@ -24,6 +24,7 @@
  */
 import { ITEM_LIST } from '../../../../shared/constants/items.ts';
 import { dequantizePos, quantizePos } from '../../../../shared/types/wire.ts';
+import { isSolidObj } from '../../../../shared/world/passable.ts';
 /* ★ CR-27(P-04):件数放大复用**已有的概率双倍范式** —— `raid.ts` 的 `fnv1a`+`seededRoll`
    (`rng() < chance ? 翻倍 : 不翻`)与 `bosses/raid.ts:409` 的 35% 数量翻倍同源。
    **不另写一份 PRNG**(那会是第二份实现,迟早漂移)。 */
@@ -64,6 +65,21 @@ const ordinaryV1ObjectOnlyPlacement = new WeakMap<object, PickupMaterials['place
 /** Only the ordinary V1 assembly records its current OBJ-only placement method. */
 export function bindOrdinaryV1ObjectOnlyPlacement(material: Pick<PickupMaterials, 'placeBlock'>): void {
   ordinaryV1ObjectOnlyPlacement.set(material, material.placeBlock);
+}
+
+const ordinaryV1LiveAdultPlacement = new WeakMap<object, {
+  roomId: string;
+  placeBlock: PickupMaterials['placeBlock'];
+  occupied: (gx: number, gy: number) => boolean;
+}>();
+
+/** Bind the native adult-foot read only to the original ordinary host and placement method. */
+export function bindOrdinaryV1LiveAdultPlacement(
+  material: Pick<PickupMaterials, 'placeBlock'>,
+  roomId: string,
+  occupied: (gx: number, gy: number) => boolean,
+): void {
+  ordinaryV1LiveAdultPlacement.set(material, { roomId, placeBlock: material.placeBlock, occupied });
 }
 
 /** 从 action payload 里取一个有限数;不是数或缺失 ⇒ `null`(调用方显式拒绝)。 */
@@ -151,6 +167,13 @@ export const placeBlock: ActionHandler = (ctx: ActionContext) => {
     const objectOnly = ordinaryV1ObjectOnlyPlacement.get(mat);
     if (objectOnly !== undefined && objectOnly === mat.placeBlock) {
       return { ok: false, kind: 'INVALID', reason: '红砖广场砖暂不能铺成地面，未扣除地砖。' };
+    }
+  }
+  if (isSolidObj(itemId) && Object.is(mat, ctx.host)) {
+    const nativeAdults = ordinaryV1LiveAdultPlacement.get(mat);
+    if (nativeAdults !== undefined && ctx.state.roomId === nativeAdults.roomId &&
+        nativeAdults.placeBlock === mat.placeBlock && nativeAdults.occupied(Math.floor(x), Math.floor(y))) {
+      return { ok: false, kind: 'INVALID', reason: '该格上有实体站着,不能放置' };
     }
   }
   /* 先扣背包:没这一件会被反作弊按 NEGATIVE 拒 ⇒ 不可能"凭空空投一个块"。 */

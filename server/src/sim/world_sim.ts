@@ -326,7 +326,7 @@ import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, 
    生物 → 玩家的打击在**结算前**过一次射线遮挡 —— 修前隔着 1 格墙也能打中
    (`docs/DAMAGE-LOOP.md` D2),因为这条判定在仓库里**根本不存在**。 */
 import { losBlocked } from '../world/vision.ts';
-import type { GroundItem, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
+import type { GroundItem, GroundItemTarget, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
 import { DamageKind } from '../mobs/behaviors.ts';
 /* 玩家 → 生物 方向的伤害管线(task-33 接线)。
    `damage.ts` 与 `weapons.ts` 此前只在 `tests/**` 里被引用,生产闭包中没有它们;
@@ -2123,6 +2123,7 @@ export class WorldSim {
   private readonly ordinaryAssetTransactionActive: WorldSimOptions['ordinaryAssetTransactionActive'];
   /** 原生根提交不明时保留当前脏数据，不允许本宿主再写这批资产。 */
   private ordinaryAssetCommitUnknown = false;
+  private ordinaryAssetUnknownAt: Readonly<{ db: DbLike; roomId: string; grid: WorldGrid }> | null = null;
   constructor(opts: WorldSimOptions = {}) {
     this.sizeCells = Math.max(16, Math.trunc(opts.sizeCells ?? 64));
     this.fluidBudget = Math.max(1, Math.trunc(opts.fluidBudget ?? FLUID_CELL_BUDGET));
@@ -2264,6 +2265,7 @@ export class WorldSim {
       players: () => this.mobPlayers,
       groundItems: () => this.mobGround,
       consumeGroundItem: (itemId, count) => this.consumeGroundItem(itemId, count),
+      consumeGroundStack: (itemId, target) => this.consumeGroundStack(itemId, target),
       setFloor: (x, y, floor) => {
         /* 写 FLOOR 层。用 `setCell` 而非直接改 tile —— 后者会绕过水位投影。 */
         this.setCell(Math.floor(x), Math.floor(y), { floor });
@@ -3272,12 +3274,27 @@ export class WorldSim {
       if (nearX !== undefined && nearY !== undefined && radius !== undefined) {
         if (Math.hypot(g.x - nearX, g.y - nearY) > radius) continue;
       }
-      const take = Math.min(left, g.count);
-      g.count -= take;
-      left -= take;
-      if (g.count <= 0) this.mobGround.splice(i, 1);
+      left -= this.debitGroundStackAt(i, left);
     }
     return want - left;
+  }
+
+  /** 只从仍在本地面账里的原堆扣一件。原堆变化或不见时，不搜索替代品。 */
+  private consumeGroundStack(itemId: number, target: GroundItemTarget): number {
+    const i = this.mobGround.indexOf(target.stack);
+    if (i < 0) return 0;
+    const g = this.mobGround[i]!;
+    if (groundItemId(g) !== itemId || g.x !== target.x || g.y !== target.y ||
+        !Number.isSafeInteger(g.count) || g.count < 1) return 0;
+    return this.debitGroundStackAt(i, 1);
+  }
+
+  private debitGroundStackAt(i: number, count: number): number {
+    const g = this.mobGround[i]!;
+    const take = Math.min(count, g.count);
+    g.count -= take;
+    if (g.count <= 0) this.mobGround.splice(i, 1);
+    return take;
   }
 
   /**
@@ -7530,6 +7547,14 @@ export class WorldSim {
     },
   ) {
     const nativeRoot = this.assetCheckpointRootForSave(db);
+    if (nativeRoot) {
+      if (typeof roomId !== 'string' || roomId.length === 0) {
+        throw new Error('房间系统台账需要非空 roomId');
+      }
+      if (roomId !== this.roomId) {
+        throw new Error('原生资产短保存必须使用本宿主的房间号');
+      }
+    }
     const { led, snap, sys, runtime, ck } = this.saveAssetCheckpoint(db, roomId, nowMs, input, nativeRoot);
     return {
       ledgerSaved: led.saved,
@@ -7549,6 +7574,14 @@ export class WorldSim {
       worldStateRow: ck.worldStateRow,
       worldStateBytes: ck.worldStateBytes,
     };
+  }
+
+  /** Narrow read of an existing unknown outcome; false is not a save receipt. */
+  ordinaryAssetCommitUnknownFor(db: DbLike, roomId: string): boolean {
+    const hold = this.ordinaryAssetUnknownAt;
+    return this.ordinaryAssetCommitUnknown && hold !== null &&
+      roomId !== '' && this.roomId === roomId && hold.roomId === roomId &&
+      hold.db === db && hold.grid === this.grid;
   }
 
   private assetCheckpointRootForSave(db: DbLike): boolean {
@@ -7604,6 +7637,7 @@ export class WorldSim {
     if (nativeRoot) this.assertOrdinaryAssetRootIdle(db);
 
     const deferred: Array<() => void> = [];
+    const grid = this.grid;
     const field = this.fluid, seed = this.worldSeed, biome = this.biomeName;
     let readyToCommit = false;
     let out: ReturnType<WorldSim['writeAssetSegments']>;
@@ -7626,6 +7660,7 @@ export class WorldSim {
         }
         if (!knownUncommitted) {
           this.ordinaryAssetCommitUnknown = true;
+          this.ordinaryAssetUnknownAt = { db, roomId, grid };
           throw new Error('本房原生资产提交结果未确认，已暂停资产保存：' + thrownText(error), { cause: error });
         }
       }
@@ -7636,7 +7671,7 @@ export class WorldSim {
     if (nativeRoot && out.ck.worldStateRow === 1
       && field === this.fluid && seed === this.worldSeed && biome === this.biomeName) {
       // 只许可下次核对本代水位，不是逐行写入回执；保留前仍须查真实行与内容。
-      this.warmFluidCheckpoint = out.ck.fluidBytes > 0 ? { db, roomId, field, seed, biome } : null;
+      this.fluidCheckpoint = out.ck.fluidBytes > 0 ? { db, roomId, field, seed, biome, source: 'commit' } : null;
     }
     return out;
   }
@@ -7684,15 +7719,14 @@ export class WorldSim {
    * 会把**首次**存档也一起跳掉,库里永远没有水位表)。
    */
   private fluidSavedSignature = -1;
-  /** 只在本宿主确认普通原生根提交后建立；冷读和旧写轨不授予。 */
-  private warmFluidCheckpoint: { db: DbLike; roomId: string; field: FluidField; seed: number; biome: string } | null = null;
+  /** 只允许复核同代原生提交或完整冷读。两者都不缓存水位字节，也不授予写权。 */
+  private fluidCheckpoint: {
+    db: DbLike; roomId: string; field: FluidField; seed: number; biome: string; source: 'commit' | 'restore';
+  } | null = null;
 
-  private matchingWarmFluidBlob(db: DbLike, roomId: string, previous: ReturnType<typeof loadWorldState>): Uint8Array | undefined {
-    const warm = this.warmFluidCheckpoint;
-    if (this.ordinaryAssetCommitUnknown || warm === null || warm.db !== db || warm.roomId !== roomId
-      || warm.field !== this.fluid || warm.seed !== this.worldSeed || warm.biome !== this.biomeName
-      || previous === undefined || previous.room_id !== roomId || previous.seed !== warm.seed
-      || previous.size_cells !== this.sizeCells || previous.biome !== warm.biome) return undefined;
+  private matchingFluidBlob(roomId: string, previous: ReturnType<typeof loadWorldState>): Uint8Array | undefined {
+    if (previous === undefined || previous.room_id !== roomId || previous.seed !== this.worldSeed
+      || previous.size_cells !== this.sizeCells || previous.biome !== this.biomeName) return undefined;
     const blob = previous.fluid_blob;
     if (blob === null || blob.byteLength > WORLD_SAVE_FLUID_MAX_BYTES) return undefined;
     const stored = readFluidAmounts(blob);
@@ -7783,6 +7817,14 @@ export class WorldSim {
 
     /* 世代判据:库里那一代的 seed 与本世界不同 ⇒ 整代作废。 */
     const prev = loadWorldState(db, roomId);
+    const proof = this.fluidCheckpoint;
+    // 冷读后尚未有本宿主提交。先排除读档期间换代或丢行，防止走到旧代清理。
+    if (inTxn && proof?.source === 'restore' && (proof.db !== db || proof.roomId !== roomId
+      || proof.field !== this.fluid || proof.seed !== this.worldSeed || proof.biome !== this.biomeName
+      || !prev || prev.room_id !== roomId || prev.seed !== proof.seed || prev.size_cells !== this.sizeCells
+      || prev.biome !== proof.biome || this.ordinaryAssetTransactionActive?.(db) !== true)) {
+      throw new Error('冷读后的原生存档来源发生变化，已中止本次保存');
+    }
     let generationWiped = 0;
     let writeAll = forceAll;
     if (prev !== undefined && prev.seed !== this.worldSeed) {
@@ -7846,8 +7888,15 @@ export class WorldSim {
         }
       } else if (inTxn !== undefined && items.length > 0 && generationWiped === 0) {
         // 这次本来就要写地图状态；重用已有 SELECT 里的原字节，不多写一行或重新编码。
-        fluid = this.matchingWarmFluidBlob(db, roomId, prev);
-        fluidBytes = fluid?.byteLength ?? 0;
+        if (!this.ordinaryAssetCommitUnknown && proof !== null && proof.db === db && proof.roomId === roomId
+          && proof.field === this.fluid && proof.seed === this.worldSeed && proof.biome === this.biomeName) {
+          fluid = this.matchingFluidBlob(roomId, prev);
+          // 不把“无法沿用”转换成 NULL 覆盖，也不凭签名认领另一写者的水位。
+          if (proof.source === 'restore' && !fluid) {
+            throw new Error('冷读水位与当前同房原生存档不一致，已中止本次地形保存');
+          }
+          fluidBytes = fluid?.byteLength ?? 0;
+        }
       }
       saveWorldState(db, {
         roomId,
@@ -7942,6 +7991,9 @@ export class WorldSim {
      *   **两种后端的行为必须一致**才对得起那条判据。 */
     if (!worldPersistenceInstalled(db)) return { ...base, reason: 'no-save' };
 
+    // 只认自开原生库在外层事务之外的完整冷读。旧适配器继续沿用原恢复路径。
+    const nativeRead = roomId === this.roomId && !this.ordinaryAssetCommitUnknown &&
+      this.ordinaryAssetTransactionActive?.(db) === false;
     const state = loadWorldState(db, roomId);
     const coords = listRoomChunkCoords(db, roomId);
     if (state === undefined && coords.length === 0) {
@@ -8039,6 +8091,12 @@ export class WorldSim {
     }
     this.syncPlayers();
     this.roomsDirty = true;
+    if (nativeRead && chunksMissing === 0 && fluidSkippedSolid === 0 && fluidUnreadable === 0
+      && this.matchingFluidBlob(roomId, state) && this.ordinaryAssetTransactionActive?.(db) === false) {
+      this.fluidCheckpoint = {
+        db, roomId, field: this.fluid, seed: this.worldSeed, biome: this.biomeName, source: 'restore',
+      };
+    }
     return {
       applied: true,
       reason: 'ok',
@@ -8900,7 +8958,7 @@ export class WorldSim {
     this.worldSeed = seed;
     // 即使种子未变，重建后的 FluidField 也不是原存档的在途水表。
     this.fluidSavedSignature = -1;
-    this.warmFluidCheckpoint = null;
+    this.fluidCheckpoint = null;
 
     /* 2 子系统**整件重建**(顺序与构造器逐行一致:地形 → 物理 → 电路 → 生物)。
        ⚠️ `carry` 必须在 `physics` **之后**建:`carryActors()` 在调用时抓
