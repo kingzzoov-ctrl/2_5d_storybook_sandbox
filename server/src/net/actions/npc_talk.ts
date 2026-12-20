@@ -600,6 +600,10 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
             const nextRelay = relayDueAt(near.id, step.quests, storyTable());
             if (nextRelay !== null && nextRelay.id !== story.id) {
               line = `还有口信是给我的，先再聊一次。${line}`;
+            } else if (story.id === 'quest_oasis_beacon' && near.id === 'npc_lighthouse' &&
+                step.quests.quest_finale_finale3 === 'completed' &&
+                storyViewFor(near, step.quests)?.id === 'quest_finale_finale4') {
+              line = '口信我收到了。先别走，再跟我聊一句，我还等着《晨曦调》的第九声。';
             }
           }
           extra.turnedIn = true;
