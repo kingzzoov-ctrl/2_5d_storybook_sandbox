@@ -445,7 +445,17 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       lamp:opening.readReturnLamp,bookmark:opening.keepBookmark,craft:opening.craftOnBench,
       craftAxe:opening.craftAxe,readBench:opening.readBench,reconcileBench:opening.reconcileBench}),
     creek:Object.freeze({
-      read:bridge.creek.readOwn,observe:bridge.creek.observe,waterworks,
+      read(s:S){
+        // The trusted host's standalone read must not report a staged journal.
+        try {
+          if(dawnCreekTransactionState(db)==='idle'){
+            const journal=bridge.creek.readOwn(s);
+            if(dawnCreekTransactionState(db)==='idle')return journal;
+          }
+        } catch { /* An unreadable journal is not an empty or committed one. */ }
+        return deny('creek-journal-read-unavailable');
+      },
+      observe:bridge.creek.observe,waterworks,
       accept(s:S,r:'repair'|'courier'|'ecology'){
         return r==='repair'||r==='ecology'||(r==='courier'&&post?.allowsWork())?
           bridge.creek.accept(s,r):deny('route-not-installed');
