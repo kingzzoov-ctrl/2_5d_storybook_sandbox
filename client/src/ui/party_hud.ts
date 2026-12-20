@@ -38,7 +38,7 @@ export interface PartyHudView {
   mode: number;
   /** 模式名(来自 `PARTY_MODES`);未登记的下标为 `null` */
   modeName: string | null;
-  /** 是否在派对中(= `modeName !== null`) */
+  /** 显示比分行(= `modeName !== null`)，不代表已开局。 */
   active: boolean;
   /** 剩余秒数(原值,可能带小数 —— 它来自 `FieldType.POS` 的定点解码) */
   timer: number;
@@ -88,8 +88,9 @@ export function partyHudOf(meta: PartyMetaInput): PartyHudView {
   const scoreB = nonNeg(meta.scoreB);
   const timerSec = Math.ceil(timer);
   const active = modeName !== null;
+  // 房间已选的模式不等于当前赛局采用的模式。保留比分，不用零计时推断是否开局。
   const text = active
-    ? `派对 ${modeName} · 剩余 ${timerSec}s · 红 ${scoreA} : ${scoreB} 蓝`
+    ? `${timerSec > 0 ? `本局剩余 ${timerSec}s` : '无倒计时'} · 红 ${scoreA} : ${scoreB} 蓝。已选：${modeName}`
     : '';
   return { mode, modeName, active, timer, timerSec, scoreA, scoreB, text };
 }
