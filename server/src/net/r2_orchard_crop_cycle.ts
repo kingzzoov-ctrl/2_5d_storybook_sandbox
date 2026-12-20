@@ -22,6 +22,7 @@ interface Host<S>{
   source():{actorId:string;after:string;request:string}|null;
   digest(actor:string):string;
   pause(value:boolean):void;
+  revoked(actor:string,visit:number):boolean;
 }
 const table='r2_orchard_crop_cycle_v1';
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
@@ -89,11 +90,11 @@ export function bindOrchardCrops<S>(host:Host<S>){
     return r.action==='harvest'?!previous.lot&&previous.crop.ripe():
       previous.lot?.present()===true&&!w.cropAt(x,y);
   }
-  function finish(s:S,c:Attempt){
+  function finish(c:Attempt,verified:(a:Seat)=>boolean){
     const r=c.row;
-    if(!idle()||!current(s,r,true)||host.source()?.after!==r.source)return unknown();
+    if(!idle()||!verified(r)||host.source()?.after!==r.source||host.source()?.actorId!==r.actorId)return unknown();
     const saved=read(r.request),head=read(),now=host.digest(r.actorId);
-    if(!backed(c.previous)||!idle()||!current(s,r,true)||c.plan&&!c.plan.current())return unknown();
+    if(!backed(c.previous)||!idle()||!verified(r)||c.plan&&!c.plan.current())return unknown();
     if(!saved&&!c.published&&same(last,head)&&now===r.before&&physical(c)){
       held=undefined;
       host.pause(false);
@@ -177,7 +178,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
       if(!c)return idle()&&current(s,a)?out:deny('crop-unavailable');
       held=c;
       host.pause(true);
-      return finish(s,c);
+      return finish(c,a=>current(s,a,true));
     }catch{
       if(attempt.pending){held=attempt.pending;host.pause(true);return unknown();}
       return deny('crop-unavailable');
@@ -186,7 +187,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
   function reconcile(s:S,request:unknown){
     if(busy||!held||request!==held.row.request)return deny('no-held-crop');
     busy=true;
-    try{return finish(s,held);}catch{return unknown();}finally{busy=false;}
+    try{return finish(held,a=>current(s,a,true));}catch{return unknown();}finally{busy=false;}
   }
   function inspect(s:S,request?:unknown){
     if(busy||held||!idle())return deny('crop-unavailable');
@@ -206,7 +207,18 @@ export function bindOrchardCrops<S>(host:Host<S>){
       return Object.freeze({status:'own-crops' as const,earned:last?.balance??1,plots:Object.freeze(cells)});
     }catch{return deny('crop-unavailable');}finally{busy=false;}
   }
-  return {install,actions:Object.freeze({inspect,reconcile,
+  // No client session or request is minted. Only the internal attempt
+  // already held for this exact, explicitly revoked visit may be completed.
+  function settleRevoked(actor:string,visit:number){
+    const c=held;
+    if(!c||busy||c.row.actorId!==actor||c.row.visit!==visit)return false;
+    busy=true;
+    try{
+      finish(c,()=>host.revoked(actor,visit));
+      return !held;
+    }catch{return false;}finally{busy=false;}
+  }
+  return {install,settleRevoked,actions:Object.freeze({inspect,reconcile,
     sow:(s:S,request:string,plot:number)=>run(s,request,'sow',plot),
     harvest:(s:S,request:string,plot:number,plant:number)=>run(s,request,'harvest',plot,plant),
     pickup:(s:S,request:string,plot:number,plant:number)=>run(s,request,'pickup',plot,plant),

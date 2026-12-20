@@ -1,5 +1,7 @@
 # 河原播种、收割与原批拾取
 
+连接恢复见[永久撤权后的原单清理](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#永久撤权后的原单清理)。同一授权重绑仍用原号。永久撤权时只允许服务器核已挂起的原动作。
+
 [第一粒麦](R2-ORCHARD-FIRST-WHEAT.md) · [ECO-02 执行卡](R2-STEPS-ECONOMY.md#r2-eco-02) · [原生生长](../server/src/systems/wiring.ts) · [株与地面批](../server/src/sim/world_sim.ts) · [事务写者](../server/src/net/r2_orchard_crop_cycle.ts)
 
 ## 一轮怎么走
