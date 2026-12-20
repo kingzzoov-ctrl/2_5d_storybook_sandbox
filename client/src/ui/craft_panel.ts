@@ -92,13 +92,16 @@ export function craftRows(have: HaveDetail): CraftRow[] {
   for (const def of RECIPE_DEFS) {
     const m = matchRecipeByTags(def.id, have);
     if (!m.ok && !touchesBag(def, ownedIds)) continue;
+    const needs = needsText(def);
+    const showsOnlyTwoWheat = def.id === 163 && def.station === 509 && m.ok
+      && m.consumed[123] === 2 && have[123] === 2;
     const row: CraftRow = {
       itemId: def.id,
       name: def.name,
       output: Math.max(1, Math.trunc(def.output ?? 1)),
       craftable: m.ok,
       reason: m.ok ? '' : readable(m.reason ?? '材料不足'),
-      needs: needsText(def),
+      needs: showsOnlyTwoWheat ? `${needs} · 当前显示只有 2 粒，磨一份需 2 粒；想留种，先凑到 3 粒。` : needs,
       stationHint: stationHintOf(def),
     };
     (m.ok ? can : blocked).push(row);
