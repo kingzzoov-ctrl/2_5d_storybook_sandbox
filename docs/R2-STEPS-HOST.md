@@ -1,5 +1,7 @@
 # 可信会话、过界与发布
 
+> INT-01 执行中：总装｜河原原 #509 实机与真实水、轴负载写入点｜12 月 20 日 17:30 北京时间｜基线 `6c81f7b4ad515611cb8e32bc19973b2d9b1a98d6`
+
 先对读 [R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)、[DESIGN-R2-WORLD-STATE-CONTRACT.md](DESIGN-R2-WORLD-STATE-CONTRACT.md)、[WS-07-net-persist.md](WS-07-net-persist.md) 和 [WS-13-ws-server.md](WS-13-ws-server.md)。以下用 A 表示同一存档内的操作者，B 表示另一人。访次是一次有效的区域访问，重连不自动增加访次。连接换代和访次变更要分别判定。
 
 | 时刻 | 准许谁输入 | 恢复时查什么 |
