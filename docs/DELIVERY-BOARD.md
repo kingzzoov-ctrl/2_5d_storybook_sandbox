@@ -20,6 +20,7 @@
 - **普通 V1 键盘搭话：** [#457](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/457) 联机后本人和居民名单尚未确认时，不发旧名单判出的搭话，也不让这次同键操作变成用道具；原本不是搭话的 T 和离线行为保留。未运行测试。
 - **普通 V1 磨粉：** [#459](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/459) 当原容量检查确定可容纳时，普通 #163 的原两份麦与一份粉由同一批库存操作完成。明确拒绝不扣，意外仍报原错而不猜结果；未新增实体磨坊或确认持久存档。
 - **普通 V1 果冻国王退场：** [#460](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/460) 本人原普攻实扣且权威站位已无国王时，在原回执与原胜利话之后提前发站位更新。血条仍走原帧，站位为空不是胜场凭据。以上均未运行测试。
+- **普通文件房成年居民：** [#462](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/462) 在原居民拍出错期间不对当前老内核里的活成年新增驻足；下一成功拍恢复原规则。原静态名单、子代、领交差事、回执及储存不变；未解决换任或正式名册加载，未运行测试。
 - **普通 V1 存档止损：** [#434](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/434) 同一原生普通房的上笔资产提交明确处于未知时，旧购买在扣币及改变订单和库存前拒绝。不判断上笔结算、不扩大正式货架权限、不覆盖重启或换宿主，也不修复旧背包。
 - **普通 V1 口信：** [#433](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/433) 明确桂姨只收口信、不取背包汤勺；甜点尝池支线指向糖屋篝火西北的脆脆。[#436](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/436) 云帆收话后指玩家回闪闪处，不将口信回执称作飞艇已修。
 - **普通 V1 任务标记：** [#431](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/431) 启用本次连接时撤掉上次的新居民差事标记，等本人当前进度帧再显示。旧差事和奖励不变；不是背包来源或可交物品已验收。
