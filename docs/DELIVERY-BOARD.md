@@ -6,6 +6,11 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
+## 12 月 20 日交接｜13:46（UTC+8）
+
+- **普通 V1 已合：** [#505](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/505) 河谷 #735 仅在当前房服务端确认本人倒地时提前拒绝，不扣祭品。未知体况、其它祭品与原召唤规则不变。只做独立静态复核，未跑测试。
+- **R2 未上线：** [#504](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/504) 更新制作卡；[云缆与回页地形 #503](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/503) 是未注册、未合的候选代码。普通入口、跨区冷恢复与实际交通仍未验收；[儿童夜归 #340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 留审，不合、不测。
+
 ## 12 月 20 日低地主线｜13:18（UTC+8）
 
 [12 项审查提交及合并结果](R2-TASK-BOARD.md#在途独立复审)已核至 [#270](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/270)。受信新档可装三房，凭本人见证走北门往返。木班按本人和产品授权。断线换绑、撤权、首发背包、河狸归家暂存及两种档幅水位均已写入主干，分别按表内场景验收。
