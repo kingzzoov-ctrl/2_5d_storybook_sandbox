@@ -66,6 +66,8 @@
 
 ## R2-QUE-02
 
+> **执行中 · 故事 `sol_story_1308`｜12月20日 16:30（UTC+8）｜基线 `9b0da4e`**：核真实阶段或普通手机版固定口信回执的已接消费者。 仅静态，不计运行验收。
+
 > **D1 本人退料原单已合**｜[#242](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/242) 退料必须核本人配料返回的原单号，过期旧请求不得退款到后来新单。仍不含持久退出回执、D2 重入或正式入口。
 
 > **正式前置已独审（仅文档）：主线代理**｜[#134](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/134) 服务端接缝已合；[低地运行约定](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)补齐旧读者封口和真实撤权、本人／团队待入账的前置。版本栅、真实来源和正式入口仍未启用。
