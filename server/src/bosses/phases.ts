@@ -164,6 +164,10 @@ export function skillWarnGeoms(state: BossState, target: { x: number; y: number 
     /* ── 1. 果冻国王 ── */
     case 'boss_jelly_king': {
       if (state.phaseIndex === 0) {
+        // 原生命中先于阶段 tick；血线已跨相时，旧 P1 环不再显示或结算。
+        // 只撤失效几何，阶段切换与冷却仍由原 tickBoss 推进。
+        if (Number.isFinite(state.hp) && Number.isFinite(state.maxHp) && state.maxHp > 0 &&
+            phaseIndexFor(state.def, state.hp / state.maxHp) > 0) break;
         /* P1 环形果冻波:中心环带 [2.5, 3.5],持续 0.8s。 */
         out.push(ringWarn(ax, ay, 2.5, 3.5, 0.8));
       } else if (state.phaseIndex === 1) {
