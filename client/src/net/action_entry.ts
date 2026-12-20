@@ -907,6 +907,17 @@ export function describeEntryReceipt(r: EntryReceipt, ctx?: ReceiptContext): str
       const lead = typeof note === 'string' && note.trim() !== '' ? `【${note.trim()}】` : '';
       return `${what} ✓ ${lead}${line}`;
     }
+    // A confirmed wheat sow is not a harvest, clock estimate, or claim to the drop.
+    const crop = r.effect;
+    if (r.action === 'PLACE_AUTOMATION' && r.ok === true && r.kind === 'OK' && r.reason === undefined &&
+        crop !== null && crop !== undefined && typeof crop === 'object' && !Array.isArray(crop) &&
+        Object.keys(crop).length === 7 && crop.line === undefined &&
+        crop.cropId === 123 && crop.seedItemId === 123 && crop.productItemId === 123 &&
+        isInt(crop.x) && crop.x >= 0 && isInt(crop.y) && crop.y >= 0 &&
+        typeof crop.matureDays === 'number' && Number.isFinite(crop.matureDays) && crop.matureDays > 0 &&
+        typeof crop.note === 'string' && crop.note !== '') {
+      return '播种 ✓ 已播 1 粒小麦。累计有效生长，成熟后原地落 1 粒，靠近拾取。';
+    }
     // The original toast adds a max-HP buff; its actual immediate heal is zero.
     const meal = r.effect;
     if (r.action === 'USE_ITEM' && r.ok === true && r.kind === 'OK' && r.reason === undefined &&
