@@ -115,7 +115,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
   if(home?.status!=='content-bound'||away?.status!=='content-bound') throw Error('Must bind both approved rooms to the same opened save');
   const left=home,right=away;
   let pendingCrossing:typeof UNCONFIRMED_CROSSING|null=null;
-  let attempt:{actor:string;region:Area;visit:number;request:string}|null=null;
+  let attempt:{actor:string;region:Area;destination:Area;visit:number;request:string}|null=null;
   function holdUnconfirmedCrossing() {
     pendingCrossing=UNCONFIRMED_CROSSING;
     return UNCONFIRMED_CROSSING;
@@ -317,11 +317,13 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
       if(!host.characterWrites||!attempt||attempt.actor!==actor||attempt.region!==region||
          attempt.visit!==visit||attempt.request!==request||dawnCreekTransactionState(db)!=='idle')
         return holdUnconfirmedCrossing();
+      const destination=attempt.destination;
       try {
         const outcome=db.transaction(()=>{
           if(dawnCreekTransactionState(db)!=='active')throw Error('Missing read boundary');
           const r=confirmed(actor,request);
-          if(r?.status==='crossed'&&r.visit===visit+1&&r.region!==region)return r;
+          if(r?.status==='crossed'&&r.visit===visit+1&&r.region===destination&&
+             crossingRow(actor,request)?.source===region)return r;
           const v=readVisit(actor);
           if(r||v?.visit!==visit||v.region!==region||db.get(
             'SELECT 1 FROM r2_dawn_creek_physical_crossing WHERE '+where+' AND visit=?',[...self(actor),visit+1]))
@@ -379,7 +381,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
         if(a.region===orchard&&!orchardOrigin(a.actor,a.visit))return reason('own-orchard-entry-required');
         if(dawnCreekTransactionState(db)!=='active')return reason('crossing-needs-own-transaction');
         writeStarted=true;
-        attempt={actor:a.actor,region:a.region,visit:a.visit,request:requestId};
+        attempt={actor:a.actor,region:a.region,destination:dest,visit:a.visit,request:requestId};
         host.characterWrites?.transfer(a.actor,a.region,a.visit,dest);
         // A dual-room host stages the target member in verify() before COMMIT.
         const changed=db.run('UPDATE r2_dawn_creek_active_visit SET visit=?,region=?,map=?,foot_x=?,foot_y=? WHERE '+where+

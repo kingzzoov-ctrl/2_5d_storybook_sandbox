@@ -439,12 +439,13 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     p.targetBody=placed;
     writers.verify(actor,to,visit);
   }
-  function settlePassage(p:Passage) {
+  function settlePassage(p:Passage,stillRevoked?:()=>boolean) {
     const {actor,region,visit,to,request}=p;
     const result=bridge.reconcileCrossing(actor,region,visit,request,committed=>{
-      if(!openedSave()||!atSource(p)||!authority.hasOwnCharacter(actor))return false;
+      if(!openedSave()||!atSource(p)||!authority.hasOwnCharacter(actor)||(stillRevoked&&!stillRevoked()))return false;
       if(committed) {
-        if(!p.targetBody||!p.targetReady?.()||!p.release?.()||!absent(region,actor))return false;
+        if(!p.targetBody||!p.targetReady?.()||(stillRevoked&&!stillRevoked())||
+           !p.release?.()||!absent(region,actor))return false;
         bodies.set(actor,{region:to,visit:visit+1,body:p.targetBody});
       } else {
         // The readback proved both the source visit and absence of the next
@@ -809,6 +810,22 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         const current=seat(s);
         return current?.actorId===a.actorId&&current.region===a.region&&current.visit===a.visit;
       },true);
+    },
+    /** Resolve only the already held crossing for the disconnected source.
+     * No request is supplied and no new crossing, admission or token is made.
+     * Keep the grant detached even when the committed target wins. */
+    settleRevokedCrossing(actor:string,region:Area,visit:number){
+      const p=pending;
+      if(!p||p.actor!==actor||p.region!==region||p.visit!==visit||draining||placing||transferring||
+         benchPaused||wheatPaused||bridge.unconfirmedCrossing()===null)return null;
+      const revoked=()=>pending===p&&dawnCreekTransactionState(db)==='idle'&&openedSave()&&
+        ownsInstallation('ready')&&authority.hasOwnCharacter(actor)&&authority.currentSessionOf(actor)===null&&
+        authority.detachedVisit?.(actor,region,visit)==='revoked';
+      transferring=p;
+      try{
+        if(!revoked())return null;
+        return settlePassage(p,revoked);
+      }catch{return null;}finally{transferring=null;}
     },
     /** Server-only cleanup of a known visit, including committed but not yet
      * rebound arrivals. A dropped transport has no gameplay authority here. */
