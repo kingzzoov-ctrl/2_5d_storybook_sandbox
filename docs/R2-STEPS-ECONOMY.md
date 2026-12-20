@@ -56,7 +56,7 @@
 
 ## R2-ECO-02
 
-> **执行中 · 经济 `sol_economy_1308`｜12月20日 17:00（UTC+8）｜基线 `40cdada`**：核首株、两磨与后到维护批的分别对账，不把候选参数当批准。 仅静态，不计运行验收。
+> **V1 数字 4 播种已合**｜[#565](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/565) 过滤实体键系统重复，单按、松手再按和手机版原样。[#562](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/562) 只记原双磨与糖汐验批边界，不改产量或库存。 仅静态复核，未运行。
 
 > **普通 V1 留种提示已合**｜[#537](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/537) 当前面粉行显示仅两粒小麦才提示凑三粒留种；不锁包或承诺合成。原种收一还一，R2 五粮不能拿 V1 产量或公仓凑。 未运行测试。
 
