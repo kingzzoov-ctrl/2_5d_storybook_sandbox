@@ -111,6 +111,7 @@ const NPC_GATHER_RANGE = 24;
 const NPC_HUNT_RANGE = 24;
 const NPC_THREAT_RANGE = 14;
 const NPC_SOCIAL_RANGE = 24;
+const NPC_SOCIAL_CONTACT_REACH = 2.5;
 const NPC_HUNT_REACH = 1.6;
 /** 只猎不比自己高出两级以上的魔物;更强的留给逃跑判据兜底。 */
 const NPC_HUNT_MAX_LEVEL_GAP = 2;
@@ -596,6 +597,7 @@ export function createNpcSim(
   let agents: Agent[] = [];
   let lodAtTick = -1;
   let playerSnap: { id: string; x: number; y: number }[] = [];
+  let contactPlayers: { tick: number; snapshot: ReturnType<NpcWorldPort['players']> } | null = null;
   const stats = newStats();
   let events: NpcSimEvent[] = [];
 
@@ -1572,6 +1574,26 @@ export function createNpcSim(
     }
   }
 
+  /** 已到步才核这位玩家的当前身体；同一拍已有 LOD 读数时用原表，不再问世界。 */
+  function confirmsAdultSocialContact(a: Agent, before: { id: string; x: number; y: number }): boolean {
+    let snapshot: ReturnType<NpcWorldPort['players']> = playerSnap;
+    if (lodAtTick !== stats.ticks) {
+      if (contactPlayers === null || contactPlayers.tick !== stats.ticks) {
+        contactPlayers = { tick: stats.ticks, snapshot: port.players() };
+      }
+      snapshot = contactPlayers.snapshot;
+    }
+    let current: typeof before | null = null;
+    for (const p of snapshot) {
+      if (p.id !== before.id) continue;
+      if (current !== null || !sanePoint(p.x, p.y)) return false;
+      current = p;
+    }
+    return current !== null && Math.hypot(current.x - a.x, current.y - a.y) <= NPC_SOCIAL_CONTACT_REACH &&
+      canSocialWhileSheltered(a, current.x, current.y) &&
+      ((current.x === before.x && current.y === before.y) || !socialSpanBlocked(a, current.x, current.y));
+  }
+
   /**
    * 追玩家搭话。放弃口径与 `approach` 对齐(堵死 / 沿墙打转),放弃时把玩家 id 记进回避环:
    * 玩家在屋内 / 隔墙时贴墙侧移每拍都成功(`stuckTicks` 恒 0),`social` 又只在抵达时下降,
@@ -1604,7 +1626,7 @@ export function createNpcSim(
       ? Math.hypot(p.x - a.x, p.y - a.y) : null;
     target.x = p.x;
     target.y = p.y;
-    const r = moveToward(a, p.x, p.y, NPC_WALK_STEP, 2.5, checkArrivalEntry);
+    const r = moveToward(a, p.x, p.y, NPC_WALK_STEP, NPC_SOCIAL_CONTACT_REACH, checkArrivalEntry);
     if (r === 'MOVED') {
       const d = Math.hypot(p.x - a.x, p.y - a.y);
       const closerAfterTalk = resumeFrom !== null && resumeFrom <= NPC_SOCIAL_RANGE && d < resumeFrom - 0.25;
@@ -1629,6 +1651,9 @@ export function createNpcSim(
       }
       a.bestDist = Infinity;
       a.stallTicks = 0;
+      // 只阻止把过时站位算成已接触；旧路、驻足和重选仍沿原节拍。
+      if (ordinaryCraftHomeRoom === roomId && checkArrivalEntry === 'SOCIAL_CONTACT' &&
+          !confirmsAdultSocialContact(a, p)) return;
       a.social = clamp01(a.social - NPC_TICK_MS / 1000 / 10);
       if (a.social < 0.2) {
         a.target = null;
