@@ -6,7 +6,11 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 12 月 20 日交接｜15:10（UTC+8）
+## 12 月 20 日交接｜15:36（UTC+8）
+
+- **普通 V1 已合：** [#541](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/541) 校正樱子的温泉回血说法，不改数值；[#542](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/542) 补云白页的云海任务前置与原陆路；[#543](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/543) 每炉单独说明取回缺料时该炉没扣料、没发货，补齐后重新投炉。只做独立静审。
+
+- **R2 待接：** 河原首田已有不截回路的选址候选；现版不热改。两磨实况缺原设备状态生产者，地形标记不当负载；[#539](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/539) 仅明确本人同一访次的实读及回访规则。
 
 - **普通 V1 已合：** [#537](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/537) 配方行按现有显示只剩两粒小麦提醒留种，仍按服务端背包重算。实际扣发、排序、可点性不变。
 
