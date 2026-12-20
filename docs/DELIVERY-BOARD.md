@@ -6,11 +6,11 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 12 月 20 日最新核对｜10:53（UTC+8）
+## 12 月 20 日最新核对｜10:55（UTC+8）
 
 - **普通 V1 炼金回执：** [#425](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/425) 手机手动取回确在操作邮箱前被拒时明确显示本次未执行；新请求真发出才撤下上次拒绝，状态不明仍不补判。自动轮询、停止及恢复不变。
 - **普通 V1 任务指引：** [#422](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/422) 从驼铃交完长绳口信后先回集市北侧沙沙；[#423](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/423) 交完池边的柴后到姜饼糖屋营地篝火西北找脆脆，不远绕蛋糕山。 [#419](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/419) 阿绘的暖黄页指向真实竹哨口信和阿绯归铃前置，再回镇出示原木；[#420](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/420) 墨瞳指出露水不能直接投炉，并指向确实使用露水的原造炉配方。任务、奖品、配方和炼金效果未改。
-- **普通 V1 触控：** [#417](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/417) 手指拨出再回中时，只要浏览器已派发的轨迹超过原阈值，抬手不再误攻击、选目标或点放；只在合并事件中存在的样点尚未纳入。原移动与独立攻击按钮不变；未真机测试。
+- **普通 V1 触控：** [#427](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/427) 触屏模式的采集圆钮不再把鼠标副键或笔侧键当作采集，保留正常主键、多指触摸和拾取。 [#417](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/417) 手指拨出再回中时，只要浏览器已派发的轨迹超过原阈值，抬手不再误攻击、选目标或点放；只在合并事件中存在的样点尚未纳入。原移动与独立攻击按钮不变；未真机测试。
 - **普通 V1 新增：** [#415](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/415) 旧键盘合成 N 不再因长按重复发请求，独立按键、配方面板和搜索拦截照旧。[#412](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/412) 原键盘 G 一次明确按下一件，持键自动重复不再发送；[#413](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/413) 绵羊吃驯兽饼干的成功回执区分已耗饼干、亲密度与没有推进的驯化。不改掉落、喂食或发放权限。
 - **普通 V1：** [#406](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/406) 活人泡泡再蓄满不延长原困住时间；[#407](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/407) 手机播种长按 Enter 不重复发送；[#410](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/410) 固定模板真的扣发后，已知同类材料计件误报以原实际件数提示，陈列仍未确认。
 - **交付范围：** [#409](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/409) 已登记新六路负责人。晨曦／溪湾仍只接受信装配，普通同档去回未验收；旧包拾取保护因普通宿主范围未能证明而留审；未合任何保护候选。未运行测试或部署，[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 留待审，不测试、不合并。
