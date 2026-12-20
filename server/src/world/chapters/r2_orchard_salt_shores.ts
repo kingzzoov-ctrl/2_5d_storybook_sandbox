@@ -136,8 +136,13 @@ export function readOrchardSaltShore(save: R2ProductionSave, shore: Shore, room:
 }
 
 const withdrawalFootprints = Object.freeze({
-  orchard: localPublicFootprint(ORCHARD_SALT_SHORES.orchard.routes.map(r => r.cells),
-    [ORCHARD_NODES.ferry, ORCHARD_NODES.dike, ORCHARD_NODES.gate, ORCHARD_NODES.drying, ORCHARD_NODES.farm]),
+  orchard: localPublicFootprint([
+    ...ORCHARD_SALT_SHORES.orchard.routes.map(r => r.cells),
+    walk(ORCHARD_ROADS.west), walk(ORCHARD_ROADS.east),
+  ], [
+    ORCHARD_NODES.ferry, ORCHARD_NODES.dike, ORCHARD_NODES.gate, ORCHARD_NODES.drying, ORCHARD_NODES.farm,
+    ORCHARD_NODES.west, ORCHARD_NODES.east,
+  ]),
   salt: localPublicFootprint(ORCHARD_SALT_SHORES.salt.routes.map(r => r.cells),
     [SALT_TIDE_NODES.riverBank, SALT_TIDE_NODES.post, SALT_TIDE_NODES.highBank]),
 });
