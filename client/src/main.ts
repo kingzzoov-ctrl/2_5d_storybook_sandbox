@@ -744,6 +744,7 @@ function main(): void {
         },
       }),
     });
+    handle.setNativeBossWarningLinkReady(() => session?.connectionTerrain.ready === true);
   }
 
   /* WASD → InputCmd → 本地预测 → 上行(2026-11-14,task-83 选乙)。
