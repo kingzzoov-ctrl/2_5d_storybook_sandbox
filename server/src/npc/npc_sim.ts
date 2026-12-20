@@ -518,7 +518,7 @@ interface Agent {
   done: boolean;
   waitUntilMs: number;
   /** 仅普通文件档本轮实到家工时，不落档；换目标或取消即作废。 */
-  craftHomeWork: Readonly<{ x: number; y: number; untilMs: number }> | null;
+  craftHomeWork: Readonly<{ x: number; y: number; untilMs: number; recipeStamp?: string }> | null;
   stuckTicks: number;
   stallTicks: number;
   bestDist: number;
@@ -1060,27 +1060,40 @@ export function createNpcSim(
     return bestV;
   }
 
-  function pickRecipe(npcId: string): NpcRecipe | null {
+  function pickRecipe(npcId: string, onlyStamp?: string): NpcRecipe | null {
     const recipes = port.recipes();
     if (recipes.length === 0) return null;
     const stock = new Map<number, number>();
     for (const s of store.npcItems(npcId)) stock.set(s.itemId, s.count);
     let best: NpcRecipe | null = null;
     for (const r of recipes) {
-      if (!validRecipe(r)) continue;
+      if (!validRecipe(r) || (onlyStamp !== undefined && craftRecipeStamp(r) !== onlyStamp)) continue;
       let ok = true;
       for (const [id, need] of mergeStacks(r.inputs)) if ((stock.get(id) ?? 0) < need) ok = false;
-      if (ok && (best === null || cmpStr(r.recipeId, best.recipeId) < 0)) best = r;
+      if (!ok) continue;
+      if (onlyStamp !== undefined) return r;
+      if (best === null || cmpStr(r.recipeId, best.recipeId) < 0) best = r;
     }
     return best;
+  }
+
+  function craftXpClass(recipe: NpcRecipe): NpcClassId {
+    return recipe.classId ?? 'BLACKSMITH';
+  }
+
+  /** 工票只记配方的有效内容；不留目录对象引用，也不把材料顺序当成新配方。 */
+  function craftRecipeStamp(recipe: NpcRecipe): string | null {
+    const counts = (stacks: readonly ItemStack[]) => [...mergeStacks(stacks)].sort(([x], [y]) => x - y);
+    const inputs = counts(recipe.inputs), outputs = counts(recipe.outputs);
+    if ([...inputs, ...outputs].some(([, count]) => !Number.isSafeInteger(count))) return null;
+    return JSON.stringify([recipe.recipeId, inputs, outputs, craftXpClass(recipe)]);
   }
 
   /**
    * 合成:先扣输入、再加输出,任一步抛错就把已生效的变更反向冲掉再重抛 ——
    * 没有 `atomic` 可用(不可嵌套),所以「要么全成、要么库存原样」由这里自己保证。
    */
-  function craftNow(a: Agent, nowMs: number): void {
-    const recipe = pickRecipe(a.npcId);
+  function craftNow(a: Agent, nowMs: number, recipe: NpcRecipe | null = pickRecipe(a.npcId)): void {
     if (recipe === null) return;
     const applied: { itemId: number; delta: number }[] = [];
     try {
@@ -1101,7 +1114,7 @@ export function createNpcSim(
     }
     stats.crafts++;
     bump(stats.craftRuns, recipe.recipeId, 1);
-    grantXp(a, NPC_CRAFT_XP, recipe.classId ?? 'BLACKSMITH', nowMs);
+    grantXp(a, NPC_CRAFT_XP, craftXpClass(recipe), nowMs);
   }
 
   /** 只问原本在近景推进的成年守卫；未知时钟或封住的原脚格不安排夜岗。 */
@@ -1453,6 +1466,23 @@ export function createNpcSim(
       !a.gone && a.hp > 0 && a.confirmedBirthNpcId === a.npcId;
   }
 
+  /** 同一热成年活体的原家锚：开工照旧选一件，收尾只验原件。 */
+  function pickHotCraftRecipe(a: Agent, anchor: Pick<Target, 'x' | 'y'>, recipeStamp?: string): NpcRecipe | null {
+    const birthStage = ordinaryBirthStage;
+    if (birthStage === undefined || birthStage.roomId !== roomId || a.confirmedBirthNpcId !== a.npcId ||
+        anchor.x !== a.homeX || anchor.y !== a.homeY) return null;
+    const row = store.getNpc(a.npcId);
+    if (row === null || row.stage === 'RETIRED') {
+      if (recipeStamp !== undefined) a.gone = true; // 只在原收尾口保留退隐处理。
+      return null;
+    }
+    if (row.roomId !== roomId || row.npcId !== a.npcId || row.stage !== 'ADULT') return null;
+    const birth = birthStage.birthOf(row);
+    if (birth === undefined || birth.roomId !== roomId || birth.birthNpcId !== a.confirmedBirthNpcId ||
+        store.getGenealogy(a.npcId) !== null) return null;
+    return pickRecipe(a.npcId, recipeStamp);
+  }
+
   /** 每个实际近景拍至多查一次正在用的开工票；驻足时不结算，仍可发现脚位被堵。 */
   function recheckCraftHomeWork(a: Agent): void {
     const work = a.craftHomeWork;
@@ -1468,14 +1498,31 @@ export function createNpcSim(
 
   function actCraft(a: Agent, nowMs: number): void {
     const checkHome = checksCraftHome(a);
+    const bindRecipe = checkHome && ordinaryBirthStage?.roomId === roomId;
     if (a.target !== null) {
       const target = a.target;
       a.craftHomeWork = null;
       const r = approach(a, target, NPC_WALK_STEP, NPC_CRAFT_REACH, nowMs, checkHome ? 'CRAFT_HOME' : false);
       if (r === 'ARRIVED') {
+        const untilMs = nowMs + NPC_CRAFT_WORK_MS;
+        let recipeStamp: string | undefined;
+        if (bindRecipe) {
+          // 附加读取抛错时让原故障节拍处理；未验成前不清目标、不启动计时。
+          const recipe = pickHotCraftRecipe(a, target);
+          const stamp = recipe === null ? null : craftRecipeStamp(recipe);
+          if (stamp === null) {
+            a.done = true;
+            a.waitUntilMs = 0;
+            return;
+          }
+          recipeStamp = stamp;
+        }
         a.target = null;
-        a.waitUntilMs = nowMs + NPC_CRAFT_WORK_MS;
-        if (checkHome) a.craftHomeWork = { x: target.x, y: target.y, untilMs: a.waitUntilMs };
+        a.waitUntilMs = untilMs;
+        if (checkHome) {
+          const work = { x: target.x, y: target.y, untilMs };
+          a.craftHomeWork = recipeStamp === undefined ? work : { ...work, recipeStamp };
+        }
       } else if (r === 'GAVE_UP') {
         a.homeCoolUntilMs = nowMs + NPC_HOME_COOL_MS;
       }
@@ -1487,6 +1534,16 @@ export function createNpcSim(
     /* 近景拍已在 act 前查过实脚；结算只消费这次未作废的票，不再重复读地形。 */
     if ((checkHome || work !== null) && (!checkHome || work === null || work.untilMs !== a.waitUntilMs)) {
       a.waitUntilMs = 0;
+      return;
+    }
+    if (bindRecipe) {
+      const recipe = work === null || work.recipeStamp === undefined
+        ? null : pickHotCraftRecipe(a, work, work.recipeStamp);
+      if (recipe === null) {
+        a.waitUntilMs = 0;
+        return;
+      }
+      craftNow(a, nowMs, recipe);
       return;
     }
     if (alive(a)) craftNow(a, nowMs);
