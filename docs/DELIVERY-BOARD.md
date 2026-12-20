@@ -17,6 +17,7 @@
 - **普通 V1 联机桌面对话卡：** [#451](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/451) 按画出来的本人连接与居民身份复核点击，旧卡不误发到另一居民或拾取。键盘、触屏、离线桌面、原任务顺序和奖励不变。未运行测试。
 - **普通 V1 甜莓果冻：** [#453](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/453) 只吃当拍选中的真实地面甜莓堆；原堆已移走或换堆时不扣别处，实际吃一颗才变大。河狸、玩家拾取、掉落存档和既有距离规则不变。未运行测试。
 - **受信溪湾日志：** [#455](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/455) 仅现有独立日志读取在原 SQLite 连接明确空闲时返回已观察记录；事务内、未知或读错只报暂不可读。不改内部事务读、水情、隔离读取、普通入口或写入。未运行测试。
+- **普通 V1 键盘搭话：** [#457](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/457) 联机后本人和居民名单尚未确认时，不发旧名单判出的搭话，也不让这次同键操作变成用道具；原本不是搭话的 T 和离线行为保留。未运行测试。
 - **普通 V1 存档止损：** [#434](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/434) 同一原生普通房的上笔资产提交明确处于未知时，旧购买在扣币及改变订单和库存前拒绝。不判断上笔结算、不扩大正式货架权限、不覆盖重启或换宿主，也不修复旧背包。
 - **普通 V1 口信：** [#433](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/433) 明确桂姨只收口信、不取背包汤勺；甜点尝池支线指向糖屋篝火西北的脆脆。[#436](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/436) 云帆收话后指玩家回闪闪处，不将口信回执称作飞艇已修。
 - **普通 V1 任务标记：** [#431](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/431) 启用本次连接时撤掉上次的新居民差事标记，等本人当前进度帧再显示。旧差事和奖励不变；不是背包来源或可交物品已验收。
