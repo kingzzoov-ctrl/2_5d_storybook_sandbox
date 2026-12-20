@@ -7531,6 +7531,14 @@ export class WorldSim {
     },
   ) {
     const nativeRoot = this.assetCheckpointRootForSave(db);
+    if (nativeRoot) {
+      if (typeof roomId !== 'string' || roomId.length === 0) {
+        throw new Error('房间系统台账需要非空 roomId');
+      }
+      if (roomId !== this.roomId) {
+        throw new Error('原生资产短保存必须使用本宿主的房间号');
+      }
+    }
     const { led, snap, sys, runtime, ck } = this.saveAssetCheckpoint(db, roomId, nowMs, input, nativeRoot);
     return {
       ledgerSaved: led.saved,
