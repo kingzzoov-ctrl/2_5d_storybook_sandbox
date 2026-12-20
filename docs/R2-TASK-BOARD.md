@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-20 13:18（UTC+8）**　核至 [#270](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/270)。见[审查与合并记录](#在途独立复审)及[并行分工](#当前六路认领)。美术可并行制作，整体接入后再测试。
+> **流转快照 · 2026-12-20（UTC+8）**　见[六路认领与静审交接](#当前六路认领)。本轮只做静审，不制作或接入美术、不跑测试、不开放普通 R2。
 
 > **上次功能快照 · 2026-12-19 14:54（UTC+8）**　核至 [#404](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/404)。[#401](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/401) 发条考古营指玩家从营火西侧找灰；[#402](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/402) 绯樱送信后仍找阿绯聊铃，樱子是可选去处；[#403](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/403) 糖霜说明蛋糕食用者本人获得增益；[#404](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/404) 已知合成拒绝说明需大师锻造房，材料未扣。 冷读失败后采集／拾取仍有旧背包覆盖风险，只静审；原席正式过门、真机和 R2 入口未验收，[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 留待审、不测试、不合并。
 
@@ -62,12 +62,12 @@
 
 | 角色 | 首要任务 | 状态与交接点 |
 | --- | --- | --- |
-| 总装 `sol_int_1308` | [R2-INT-03](R2-STEPS-HOST.md#r2-int-03) | 执行中：同原访次冷启接续，旧写权失效与双房各自的资产提交正证。（12月20日 13:08 UTC+8；基线 `ed001217`） |
-| 世界 `sol_world_1308` | [R2-WLD-01](R2-STEPS-WORLD.md#r2-wld-01) | 执行中：九区已有实体地形相接与安全退路，不把隔离地图算正式入口。（12月20日 13:08 UTC+8；基线 `ed001217`） |
-| 故事 `sol_story_1308` | [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) | 执行中：普通本人固定章节真实前置和续接；悬赏或旧台词不代提交。（12月20日 13:08 UTC+8；基线 `ed001217`） |
-| 经济 `sol_economy_1308` | [R2-ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02) | 执行中：正式原批由成熟落地到同人接收的物料凭据，不借隔离试袋。（12月20日 13:08 UTC+8；基线 `ed001217`） |
-| 战斗 `sol_combat_1308` | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 执行中：普通实际 Boss 备战、入场与可安全撤退；已有开战位保真。（12月20日 13:08 UTC+8；基线 `ed001217`） |
-| 居民 `sol_lineage_1308` | [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04) | 执行中：正式家户真身份及在世后辈加载边界，#340 继续留审。（12月20日 13:08 UTC+8；基线 `ed001217`） |
+| 总装 `sol_int_1308` | [R2-INT-03](R2-STEPS-HOST.md#r2-int-03) | 继续：受信三房冷开只读预检，缺旧写者封档证据不接管；原请求残身补丁仍待交。 |
+| 世界 `sol_world_1308` | [R2-WLD-01](R2-STEPS-WORLD.md#r2-wld-01) | 继续：#503／#507 地图草稿未注册；绯樱闭栅绕岸下一步只核独立图版和实脚。 |
+| 故事 `sol_story_1308` | [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) | 已合 #508 三条原口信指路；[#515](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/515) 糖汐原台本人收条文案已合，真入库与回执写者待接。 |
+| 经济 `sol_economy_1308` | [R2-ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02) | 继续：D3 退休原号补丁候选、河原原批不串普通包；炼金退料回执独立静审。 |
+| 战斗 `sol_combat_1308` | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 已合 #505 河谷倒地拒扣；P1 预警与实际判伤尚不同步，不接假提示。 |
+| 居民 `sol_lineage_1308` | [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04) | 继续：禾子与萤叔是制作定义；按有效地图核真实岗位脚，仍无新入口或写权。#340 留审。 |
 
 **主框架优先顺序：** 先落实[跨房原席与写者](R2-STEPS-HOST.md#r2-int-04)和[固定任务的本人恢复](R2-STEPS-STORY.md#r2-que-06)，分开并行[首场战斗](R2-STEPS-COMBAT.md#r2-cmb-04)、[自建锻造房](R2-STEPS-ECONOMY.md#r2-eco-05)和[成年居民本人工作](R2-STEPS-LIFE.md#r2-npc-02)。[首 Boss 蜂蜜路](R2-FIRST-BOSS-BOBO.md)只核 V1 地理，不能作正式九区通行或实收证据。以上卡片不代替审批、实装或验收。
 
@@ -104,7 +104,7 @@
 - [ ] **R2-WLD-01｜P1｜阻塞｜世界＋总装：晨曦↔溪湾↔河原实走。** 复用 R14 与河原高岸门；本人溪湾见证后才入，能原路返回。缺权限/落脚就关，不造临时跳图。前置 INT-01～03、QUE-03。 <a name="r2-wld-01"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-01)
   - `sol_world_dec19`｜[#272](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/272) `0358afb4` 原两岸与干路静审通过，三房唯一写房、装配落盘先后和前置 #269 待修，不开放；继续核不新增权限的区域指路｜09:19。
 - [ ] **R2-WLD-02｜P1｜阻塞（候选五格已核）｜世界：高岸田和首株的真地形。** 五块原生田、相邻干脚和原农仓路线，原桥/水与旧图不动。首株只在可证持久未领时出现；地图不发粮。运行时依赖 ECO-01/02。 <a name="r2-wld-02"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-02)
-- [ ] **R2-WLD-03｜P1｜待审｜世界：溪湾两早岔。** R09 新版北坡可返，对端 W0/竹棚/汤屋须同正式版；夜窑南缺真实接岸则留岩封。候选做出边界不等于交通；前置 INT-01～04。 <a name="r2-wld-03"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-03)
+- [ ] **R2-WLD-03｜P1｜待审｜世界：溪湾两早岔。** 旧 `creek-bay-graybox@2` 北堤只走到 `(82,11)` 并原路返，`(82,10)` 与 `(82,0)` 仍封；北坡新版是候选，对端 W0/竹棚/汤屋待同正式版；夜窑南缺真实接岸则留岩封。候选做出边界不等于交通；前置 INT-01～04。 <a name="r2-wld-03"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-03)
 - [ ] **R2-WLD-04｜P2｜阻塞（地理已核）｜世界：河原→潮盐/糖汐正常去返。** 已有双岸脚位再接可核交通，错过潮窗或湿损不把人或货困在图外。前置 INT-04、ECO-06。 <a name="r2-wld-04"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-04)
   - 已有隔离同人河原 K 到糖汐北码头真站位往返；到派工桌 22 步。没有普通入口或持久返程；潮盐 T0 只是地形，第二处独立水尺未交。
   - 第二水尺暂缓：现有九格为同盘，没独立水源或正式读数消费者；不改房。

@@ -225,7 +225,7 @@ function failedResultLine(message: unknown): string {
   const detail = textOr(message, '');
   if (detail === '炼制超时,炉灵没能在时限内给出结果') return '没炼成:炼制超时，稍后可再投炉';
   if (detail.startsWith('材料不够了(') && detail.includes('),这一炉没有发货;')) {
-    return '没炼成:材料不足，备齐材料后可再投炉';
+    return '取回时这炉材料不足，没扣这炉的材料，也没发成品。补齐后可重新投炉。';
   }
   if (detail.startsWith('炼成了「') && detail.includes('」,但产物没能入包(')
     && detail.endsWith('),材料没动;腾出位置再投一次即得')) {

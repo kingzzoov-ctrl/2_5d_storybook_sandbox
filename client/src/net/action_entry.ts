@@ -907,6 +907,20 @@ export function describeEntryReceipt(r: EntryReceipt, ctx?: ReceiptContext): str
       const lead = typeof note === 'string' && note.trim() !== '' ? `【${note.trim()}】` : '';
       return `${what} ✓ ${lead}${line}`;
     }
+    // The native pickup receipt confirms one item, not the size or owner of the ground stack.
+    const picked = r.effect;
+    const pickupName = ctx?.craftProductName;
+    if (r.action === 'PICKUP_ITEM' && r.kind === 'OK' && r.reason === undefined &&
+        picked !== null && typeof picked === 'object' && !Array.isArray(picked) &&
+        typeof pickupName === 'function' && Object.keys(picked).length === 3 &&
+        ['itemId', 'x', 'y'].every(key => Object.prototype.hasOwnProperty.call(picked, key)) &&
+        typeof picked.itemId === 'number' && Number.isSafeInteger(picked.itemId) && picked.itemId > 0 &&
+        typeof picked.x === 'number' && Number.isFinite(picked.x) &&
+        typeof picked.y === 'number' && Number.isFinite(picked.y)) {
+      const name = pickupName(picked.itemId);
+      if (typeof name === 'string' && name !== '' && name.trim() === name &&
+          !/[\u0000-\u001f\u007f\u2028\u2029]/.test(name)) return `拾取 ✓ 已捡到「${name}」×1`;
+    }
     // A confirmed wheat sow is not a harvest, clock estimate, or claim to the drop.
     const crop = r.effect;
     if (r.action === 'PLACE_AUTOMATION' && r.ok === true && r.kind === 'OK' && r.reason === undefined &&

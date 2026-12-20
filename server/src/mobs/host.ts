@@ -681,6 +681,7 @@ export class MobHost implements MobWorld {
     let best: { x: number; y: number } | null = null;
     let bestD = Infinity;
     for (const p of ps) {
+      if (rt.def.id === 'mob_sheep' && p.afk === true) continue;
       const d = Math.hypot(p.x - rt.x, p.y - rt.y);
       if (d < bestD) {
         bestD = d;
