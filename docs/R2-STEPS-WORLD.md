@@ -148,6 +148,8 @@
 
 **夜窑 K11 到糖汐南服务岸（候选）。** 夜窑由 K2 `(25,28)` 经 `(25,30) → (22,30)` 到最后原干脚 `(22,31)`；独立候选版只铺 `x=21..23, y=32..50` 的 57 格原岩，落 `(22.5,50.5,0)`，原路回 K2。不动 K9、K8 或深窑。糖汐不补格，拟在原南岸路 `(11.5,49.5,0)` 停步，经 `(20,49)` 退派工台；南岸脚和派工牌都不是泊位。陆路不签列车、船班、实际靠泊或外区进入，北码头不代本门。
 
+**绯樱 W8 绕肩（[#514 草稿](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/514)）。** 只在候选图铺 `(62,15..17)` 三格，绕潜在北截后回 W5 须 29 格边。保留真实短栅、旧站牌与同侧干脚，未封原回廊，也未登记地图。现场接脚有阻仍只退到本侧最近已确认干地。
+
 **对齐风廊、云缆、夜窑和回页前庭** · [认领与原范围](R2-TASK-BOARD.md#r2-wld-05) · [总索引](R2-EXECUTION.md)
 
 **先读**　[wind_cloud_passage_scene.ts](../server/src/world/chapters/wind_cloud_passage_scene.ts) · [cloud_cable_isles_scene.ts](../server/src/world/chapters/cloud_cable_isles_scene.ts) · [r2_archive_foyer_geography.ts](../server/src/world/chapters/r2_archive_foyer_geography.ts) · [r2_wind_cloud_passage.ts](../server/src/sim/r2_wind_cloud_passage.ts)
