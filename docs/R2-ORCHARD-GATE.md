@@ -4,7 +4,7 @@
 
 ## 装配条件
 
-本件在受信低地服务端提供第三个原生房间。尚未接普通入口、真实帐号、手机或河原双磨任务。仅放行现有地图 `orchard-valley-first-mill@1`。不要将作者预览的席位、粮食或完成标记送入正式账。
+本件在受信低地服务端提供第三个原生房间。尚未接普通入口、真实帐号、手机或河原双磨任务。基图仍为 `orchard-valley-first-mill@1`。新增[高岸五田与唯一原株](R2-ORCHARD-FIRST-WHEAT.md)须在新档装配时双端显式启用。不要将作者预览的席位、粮食或完成标记送入正式账。
 
 1. 在已初始化通用表的新专用 R2 SQLite 库，调用[受信装配](../server/src/net/r2_lowlands_connections.ts)。在 options 指定 `orchardRoomId`，格式为 `r2:orchard:` 加 1 至 88 个字母、数字、点、下划线或短横线。在宿主的 `opened()` 返回同一库、同档同世代、两间原房 ID 和 `orchard` 对象，内含同一个 roomId 与准确 mapVersion。房间和地图未经可信确认时禁止补造。
 2. [低地调度](../server/src/net/r2_lowlands_runtime.ts)用真实 WorldSim、RoomRuntime 及角色写入适配器装三房，按[地区白名单](../server/src/world/r2_production_regions.ts)登记。河原使用实图的高岸、封闭低地、工位及门。只有高岸往返服务，未登记河原固定章。休眠房由原生入席唤醒。关闭房、换档和地图不符不能接住角色。

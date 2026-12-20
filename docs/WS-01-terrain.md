@@ -1,5 +1,7 @@
 # WS-01 · 地形位压缩引擎与流体元胞自动机 细化设计
 
+[高岸五田与唯一原株](R2-ORCHARD-FIRST-WHEAT.md)采用独立田版，加载前复制基图。五格从 (13,18) 至 (17,18)，#301 走调色板。交互脚在原 y=17 干路。读回实格和水量后才可挂株。
+
 R2 溪湾的 [creekBayDownstreamInRange](../server/src/world/chapters/creek_bay_hydraulics.ts) 供试流与首次见证共用，只核分水口、民居与苗圃三项水量。液体种类由各调用方现场核实，完整供水仍按[水务设计 T3](DESIGN-R2-CH01-HYDRAULICS.md)核上游、巢池、通道及连续采样。
 
 > 上游契约:`shared/contracts/FREEZE.md`、`shared/types/tile.ts`、`shared/types/physics.ts`、`shared/constants/items.ts`
