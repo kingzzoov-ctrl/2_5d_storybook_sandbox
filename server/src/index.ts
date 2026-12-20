@@ -130,12 +130,13 @@ import { planCamps } from './mobs/camps.ts';
 import { attachMainline } from './quests/mainline_wiring.ts';
 import { createBountyService } from './quests/bounty_pump.ts';
 import { questIdPrefix } from './quests/dynamic_quest.ts';
+import { bindOrdinaryV1LegacyBuyHold } from './net/actions/buy_item.ts';
 import { bindOrdinaryV1ObjectOnlyPlacement } from './net/actions/material.ts';
 import { bindOrdinaryV1PolePrankNoop } from './net/actions/use_item.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
 import { attachStoryWitness } from './net/actions/npc_talk.ts';
 import { RoomRuntime, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
-import { AccessMode, archiveWorldSnapshot, createUser, getUser } from './db/repo.ts';
+import { AccessMode, RoomStatus, archiveWorldSnapshot, createUser, getUser } from './db/repo.ts';
 import type { DbLike } from './db/repo.ts';
 /* ★ task-70:生产入口终于有了 `driver.sqlite.ts` 的**消费者**。
    接线前实测:`db/driver.sqlite.ts` 与 `db/memory_db.ts` 都只被**测试**引用
@@ -713,6 +714,13 @@ export function assemble(deps: AssembleDeps = {}): Assembled {
   };
 
   const runtime = new RoomRuntime(rtOpts, db);
+  if (deps.overworld === true && deps.design !== true && ownConnection !== null &&
+      nativeStatus === true && db instanceof SqliteDb && host instanceof WorldSim) {
+    bindOrdinaryV1LegacyBuyHold(host, (state) =>
+      runtime.status === RoomStatus.OPEN && runtime.db === db && runtime.worldSaveHost === host &&
+      runtime.id === roomId && state === runtime.state && state.roomId === roomId &&
+      host.ordinaryAssetCommitUnknownFor(db, roomId));
+  }
 
   /* ★ 把**睡眠读口**接进世界:装配层是唯一知道"本房间 id"的地方,
      而 `WorldSim` 不 import `net/actions/**`(那会让 sim 依赖 net)⇒ 在这里注入闭包,依赖单向。
