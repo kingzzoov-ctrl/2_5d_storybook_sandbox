@@ -86,6 +86,8 @@
 
 ## R2-QUE-03
 
+> **执行中 · 故事 `sol_story_1308`（12月20日，基线 #527）**：在真实本人章读口核原回执有据／待核两态；不发奖或补写。 仅交静审候选，不计运行验收。
+
 > **水位上限已合 · Codex**　[#202](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/202) 沿用 #236 三处下限，对首次个人见证补核[三尺上限](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)。核 650 与 651、事务内越界、原公共记录与旧见证回读。下限的复核不覆盖此变更。
 
 > **晚到独行工作补账已合**｜[#296](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/296) 已合：晚到独行者确实退 A、装 B、消耗本人的双板与原批，且对上 D1/D2/D3 任一真实首水后补记一次工作；不代签读尺、不开放正式房。
