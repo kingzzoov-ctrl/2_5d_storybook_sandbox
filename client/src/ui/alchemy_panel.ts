@@ -757,6 +757,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
   let readWait: (() => string | null) | undefined;
   let owner: AlchemyOwner | null = null;
   let paintedFor: AlchemyOwner | null = null;
+  let paintedBrew: { entry: HTMLElement; owner: AlchemyOwner; itemIds: readonly number[] } | null = null;
   let paintedStopWaiting = false;
   let ready = true;
   let receivesForOwner = false;
@@ -863,6 +864,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     ready = false;
     receivesForOwner = false;
     paintedFor = null;
+    paintedBrew = null;
     paintedStopWaiting = false;
     line = '';
     lineIsCollectReceipt = false;
@@ -958,6 +960,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     recovery && recoveryCollectPending && receivesForOwner;
 
   function render(): void {
+    paintedBrew = null;
     syncConnection();
     if (els === null) return;
     els.entry.textContent = repeatedWelcome ? '暂停' : ready && recovery ? '核对' : brew.active ? '炼中' : '炼';
@@ -966,12 +969,16 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     paintedStopWaiting = unanswered && !stoppedWaiting;
     paintedFor = ready || paintedStopWaiting ? owner : null;
     const bag = ready ? ports.bag() : [];
-    if (ready) pick = pickPrune(pick, bag);
+    const availablePick = ready ? pickPrune(pick, bag) : pick;
+    // On the admitted link a newer bag must not turn the draft into a different recipe.
+    const missingSelected = readOwner !== null && !recovery && availablePick !== pick;
+    if (!missingSelected) pick = availablePick;
     bagSig = bag.map((b) => `${b.id}:${b.count}`).join(',');
     els.list.replaceChildren(...materialRows(bag, pick, names.nameOf).map(rowEl));
-    els.picked.textContent = repeatedWelcome ? '炼金已暂停' : !ready ? '正在同步背包…' : recovery ? '请核对本次背包' : pick.itemIds.length === 0
-      ? `选 ${ALCHEMY_MIN_PICK}~${ALCHEMY_MAX_PICK} 件材料`
-      : `已选 ${pick.itemIds.length} 件(点一行加一件)`;
+    els.picked.textContent = repeatedWelcome ? '炼金已暂停' : !ready ? '正在同步背包…' : recovery ? '请核对本次背包'
+      : missingSelected && !inflight && !brew.active ? '原选材料不齐，补齐后再投，或清空重选。'
+      : pick.itemIds.length === 0 ? `选 ${ALCHEMY_MIN_PICK}~${ALCHEMY_MAX_PICK} 件材料`
+        : `已选 ${pick.itemIds.length} 件(点一行加一件)`;
     const manualWaiting = line === '' && manualCollect?.replacesRefusal === true && ready && receivesForOwner &&
       !recovery && owner === manualCollect.owner && els.entry === manualCollect.entry && readWait?.() != null;
     const statusLine = manualWaiting ? MANUAL_COLLECT_WAIT_LINE : line;
@@ -985,8 +992,11 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     els.brewBtn.textContent = ready && recovery ? '另开' : '投炉';
     els.clearBtn.textContent = paintedStopWaiting ? '停止' : '清空';
     els.clearBtn.style.opacity = repeatedWelcome || (unanswered && !paintedStopWaiting) ? '.45' : '1';
-    els.brewBtn.style.opacity = ready && (recovery ? !recoveryCollectPending
-      : pickReady(pick) && !brew.active && !inflight) ? '1' : '.45';
+    const brewReady = !missingSelected && pickReady(pick) && !brew.active && !inflight;
+    if (ready && receivesForOwner && readOwner !== null && owner !== null && !recovery && brewReady) {
+      paintedBrew = { entry: els.entry, owner, itemIds: pick.itemIds };
+    }
+    els.brewBtn.style.opacity = ready && (recovery ? !recoveryCollectPending : brewReady) ? '1' : '.45';
     els.collectBtn.style.opacity = ready && !recoveryCollectPending ? '1' : '.45';
   }
 
@@ -1006,6 +1016,8 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
 
   /** 投炉:炉子在炼时不再发第二炉 —— 否则服务端回「炉子正忙」,而任何拒绝都会让轮询停下,等于丢了在炼的那一炉。 */
   function brewTap(): void {
+    // Only the material draft already shown as ready can own this press.
+    const clicked = paintedBrew;
     if (!canUseButtons() || tellLocalWait()) return;
     if (recovery) {
       // This tap only acknowledges that the player has checked. It never sends the old selection.
@@ -1018,6 +1030,11 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     }
     if (brew.active || inflight) { say('炉子还在炼,等它出炉'); return; }
     if (!pickReady(pick)) { say(`先选 ${ALCHEMY_MIN_PICK}~${ALCHEMY_MAX_PICK} 件材料`); return; }
+    if (readOwner !== null && (clicked === null || clicked.entry !== els?.entry || clicked.owner !== owner ||
+        clicked.itemIds !== pick.itemIds || pickPrune(pick, ports.bag()) !== pick)) {
+      render();
+      return;
+    }
     if (!ports.brew(pick.itemIds)) {
       if (!tellLocalWait()) say('连接断了:重连后再投炉');
       return;
@@ -1235,6 +1252,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       readWait = undefined;
       owner = null;
       paintedFor = null;
+      paintedBrew = null;
       paintedStopWaiting = false;
       receivesForOwner = false;
       ready = true;
