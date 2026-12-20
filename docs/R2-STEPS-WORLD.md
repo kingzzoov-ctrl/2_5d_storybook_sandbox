@@ -24,7 +24,7 @@
 
 ## R2-WLD-01
 
-> **三房候选待独审**　Codex，基于 #269 的 c9cf794，分支 `feat/r2-wld01-orchard-gate`。审[三房来向与退路](R2-ORCHARD-GATE.md)，尤其是溪湾两个不同的到达点、回镇原来向、休眠唤醒、占位和未绑回收。仅新专用档，未迁移旧库，尚无重启和实机证据。
+> **三房独审已合 #272**　Codex，基于 #269 的 c9cf794，分支 `feat/r2-wld01-orchard-gate`。审[三房来向与退路](R2-ORCHARD-GATE.md)，尤其是溪湾两个不同的到达点、回镇原来向、休眠唤醒、占位和未绑回收。仅新专用档，未迁移旧库，尚无重启和实机证据。
 
 > **目标脚格独立子项：世界地形代理，已静审**｜过门写访次及新建目标身之前都查真实刚体同格、未证同名席位；被占直接拒绝，不声称预留或完整原子落身。
 
@@ -34,7 +34,7 @@
 
 **先读**　[r2_dawn_creek_thresholds.ts](../shared/world/r2_dawn_creek_thresholds.ts) · [creek_orchard_thresholds.ts](../server/src/world/chapters/creek_orchard_thresholds.ts) · [r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts) · [r2_creek_bay_chapter.ts](../server/src/quests/r2_creek_bay_chapter.ts)
 
-**前置与停点**　先取得 [R2-INT-02](R2-STEPS-HOST.md#r2-int-02)、[R2-INT-03](R2-STEPS-HOST.md#r2-int-03) 和 [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) 的真实交接。正式收身还等 [R2-INT-01](R2-STEPS-HOST.md#r2-int-01) 的同档落身与 [R2-INT-04](R2-STEPS-HOST.md#r2-int-04) 的可信本人会话。现有[受信适配器](../server/src/net/r2_lowlands_runtime.ts#L21-L24)只含晨曦、溪湾两房；[河原隔离旅程](../server/src/sim/r2_creek_orchard_campaign.ts#L121-L157)的溪湾↔河原段只切活动场景，未接正式房，也没有普通入口。
+**前置与停点**　先取得 [R2-INT-02](R2-STEPS-HOST.md#r2-int-02)、[R2-INT-03](R2-STEPS-HOST.md#r2-int-03) 和 [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) 的真实交接。正式收身还等 [R2-INT-01](R2-STEPS-HOST.md#r2-int-01) 的同档落身与 [R2-INT-04](R2-STEPS-HOST.md#r2-int-04) 的可信本人会话。现有[受信适配器](../server/src/net/r2_lowlands_runtime.ts)可为新专库显式装配第三房。[河原隔离旅程](../server/src/sim/r2_creek_orchard_campaign.ts#L121-L157)的溪湾↔河原段只切活动场景，未接正式房，也没有普通入口。
 
 1. 逐段核晨曦出镇书签、林缘门与溪湾入境点。溪湾 `creek-bay-graybox@2` 由 (56,21) 经 (56,12) 沿 R09 到北堤 (88,12)，再沿 R14 到北界 (88,0)，门脚格心 (88.5,0.5,0)。[R14 铺路](../server/src/world/chapters/creek_bay_terrain.ts#L58-L79)中段宽三格（x=87–89），核门脚和撤离格为实际可走的无水裸地。R09 的 (56,15)、(78,12) 有 #381 覆桥，桥下本来有水，按[原桥碰撞](../shared/world/passable.ts#L68-L90)核实，不能把干脚误作整条路水量为零。见[双门与干路](../server/src/world/chapters/creek_orchard_thresholds.ts#L6-L17)、[桥与水道](../server/src/world/chapters/creek_bay_hydraulics.ts#L31-L59)。
 2. 河原 `orchard-valley-first-mill@1` 只以[内陆高岸门](../server/src/world/chapters/orchard_valley_scene.ts#L11-L21) G (4,16) 收身，格心 (4.5,16.5,0)，沿原干路到 (10,16)；不是版边、水口或渡账脚 K (34,10)。首渡前由宿主核本人同档 [`ownHandoff`](../server/src/quests/r2_creek_bay_chapter.ts#L380-L391)、原件阻断、两岸实脚及可退路径，按真实访次交接，不收前端完成标记。

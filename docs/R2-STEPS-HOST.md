@@ -35,9 +35,9 @@
 - **反例**　目标在检查后被占或滑至邻格不得报到达。提交回包丢失时重查，不能直接删旧体、再开新访或赋予双写权。
 - **交件**　给 [R2-WLD-01](R2-STEPS-WORLD.md#r2-wld-01) 提交两端脚点、访次与原请求对账表，列明预留释放和未知恢复入口。
 
-### 验收 A｜首次落脚与首份快照（待独立复审）
+### 验收 A｜首次落脚与首份快照（#266 独审已合）
 
-> R2-INT-01｜Codex｜仅双房首次落脚与快照｜基线 f6d47ea｜`fix/r2-int01-first-position`｜[含提交不明时停用本地读口的 c276071](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/c2760717578f4e7be6198d4811e1c9199925ce59)｜未做实库或联机验收，正式跨区仍阻塞。原访复用及角色写权仍需对照在途总装分工。
+> R2-INT-01｜Codex｜双房首次落脚与快照 #260 已合｜基线 f6d47ea｜`fix/r2-int01-first-position`｜[含提交不明时停用本地读口的 c276071](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/c2760717578f4e7be6198d4811e1c9199925ce59)｜未做实库或联机验收，正式跨区仍阻塞。原访复用及角色写权仍需对照在途总装分工。
 
 旧版 [materializeOwn](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/d941c77f77b25dc3a53ce925e6b7eb825daa0915/server/src/net/r2_lowlands_runtime.ts#L203-L224) 在普通入房首存后才挪身体，立即离开可能写回旧脚位。按[新装配及失败处理](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)从 `placeOwn` 追到 [RoomRuntime.join](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/6e2c8246a5c3f62a425c86cffdec57d2a8621d6d/server/src/net/room.ts#L3256-L3405)，集中核对以下场景。
 
@@ -52,7 +52,7 @@
 
 ### 验收 B：跨房独占写权与冷开（阻塞）
 
-> R2-INT-02｜Codex｜以 #260 的 d74db5e 为前置，分支 `fix/r2-int02-character-handoff`。仅[显式双房的热态写权和本人终存](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#双房角色交接)，待非作者复审。对照下列范围逐项核，不据此勾选冷开。普通 V1 读账与空包路径仍由总装代理负责。
+> R2-INT-02｜Codex｜以 #260 的 d74db5e 为前置，分支 `fix/r2-int02-character-handoff`。仅[显式双房的热态写权和本人终存](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#双房角色交接)，#262 独审已合。对照下列范围逐项核，不据此勾选冷开。普通 V1 读账与空包路径仍由总装代理负责。
 
 - 两个旧账反例：A 带两件物品过界，在新房用掉一件并存盘，原房即使已经删掉身体，仍可把保留的两件写回同一个角色行；A 回原房时，读包还可能直接复用本房旧账，跳过新档。还须覆盖真实扣到零，不能拿未读到的账当零，也不能复活旧包。
 - 同一存档、世代、角色，在所有房间和进程中至多有一个有效持久写者。房间、访次和写者代是这份写权的条件，不是每个房间各自授予的写权。周期长短轨、手动保存、离场、关停、迟到回调和重连快照，均在同一真实 SQLite 事务内核权再写本人背包、血量、成长、装备或快照；已失权的旧代拒写。交接时，原房最后实账、写权转移、访次与原请求回执须同一提交；新房不复用旧代缓存。真同房同访、同写者的续接照常；换连接不自行换写者。原进程退出及封档不能确认时，不由新登录抢权。
@@ -90,7 +90,7 @@
 
 **前置与停点**　先找出所有能保存同一角色的入口。若旧房快照或关停写入仍能绕过保护，维持阻塞，普通包扣发不能启用。
 
-> **普通主世界水位子项待审 · Codex**　[含写前核对 c128125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/c128125aa83694874f6e2b72db160cafff043354) · [512 格存档](R2-WORLD-512-FLUID.md)。v9 由首次写入 512 水表触发，影响整个数据库。先核旧版拒绝、事务中断和归档替换，再核热态、冷读与空闲保存。与小档 #211 分开签收，不能代替跨房唯一写权。
+> **普通主世界水位子项 #218 已合 · Codex**　[含写前核对 c128125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/c128125aa83694874f6e2b72db160cafff043354) · [512 格存档](R2-WORLD-512-FLUID.md)。v9 由首次写入 512 水表触发，影响整个数据库。先核旧版拒绝、事务中断和归档替换，再核热态、冷读与空闲保存。与小档 #211 分开签收，不能代替跨房唯一写权。
 
 1. 从 savePlayerLedgers、savePlayerEquipmentState、saveVitalsToUsers、重连快照与房间批量保存反查调用者。列出普通包、装备、经验、倒地、限时效果各自的读取、写入、时间依据和空值语义。
 2. 由持久库按存档、世代、角色、当前访次、有效写者和预期修订进行比较并交换（CAS）。旧连接回调也须携带原归属。条件更新未命中就停止，不能读取新修订后强行覆盖。
@@ -142,9 +142,9 @@
 
 > **普通网页重连子项：战斗代理交件，世界地形代理静审**｜实际新连接只重置一次移动确认；等到已欢迎才接受本线 ACK，仍须本人的当前完整快照才提供权威脚位。没有改变移动授权或跨房接管。
 
-> **低地首次入房待独审**　Codex 基于 #266 的 f230772，分支 `fix/r2-int03-first-grant`。先查[本次领取与背包同一提交](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#首访领取与本人背包)。另核与 #258 普通首发读账守卫的合并结果。未交付断线换绑、关停重试或冷恢复。
+> **低地首次入房 #267 已合**　Codex 基于 #266 的 f230772，分支 `fix/r2-int03-first-grant`。先查[本次领取与背包同一提交](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#首访领取与本人背包)。普通首发核 #292。#258 已关闭。冷恢复另验。
 
-> **连接与关停待独审**　Codex 基于 #267 的 add33ba，分支 `feat/r2-int03-seat-recovery`。从[受信连接](../server/src/net/r2_lowlands_connections.ts)核对[撤销时序与关停留证](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#连接交接与关停)。包括过门后未重绑的身体。未提供真实帐号、手机接线及重启后接管。
+> **连接与关停 #269 已合**　Codex 基于 #267 的 add33ba，分支 `feat/r2-int03-seat-recovery`。从[受信连接](../server/src/net/r2_lowlands_connections.ts)核对[撤销时序与关停留证](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#连接交接与关停)。包括过门后未重绑的身体。未提供真实帐号、手机接线及重启后接管。
 
 **收回断线席位并保证首次发放唯一** · [认领与原范围](R2-TASK-BOARD.md#r2-int-03) · [总索引](R2-EXECUTION.md)
 
