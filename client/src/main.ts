@@ -986,7 +986,7 @@ function main(): void {
     onPrompt: () => { performPrompt(promptNow().action); },
     onGuardedPrompt: (offer, talk) => {
       const next = promptNow();
-      return guardJellyOfferTap(offer, next) || (coarsePointer && guardTouchedNpc(talk ?? null, next));
+      return guardJellyOfferTap(offer, next) || ((coarsePointer || session !== null) && guardTouchedNpc(talk ?? null, next));
     },
     onSelectItem: (id) => { tapPlaceMode = nextPlaceMode(tapPlaceMode, lastItemId, id); lastItemId = id; },
     /* 采集、拾取、拆除是三个独立触屏操作；不根据目标类型自动改发拆除。 */
@@ -1814,7 +1814,7 @@ function main(): void {
         },
         /* ★ WS-FND-485:选中的目标仍然有效 ⇒ 卡上画它(名字前挂「◎ 」);否则与基线一样取最近的怪。 */
         target: targetCardView(near),
-        ...(coarsePointer ? touchPromptToPaint() : {
+        ...((coarsePointer || session !== null) ? touchPromptToPaint() : {
           prompt: promptNow().text,
         }),
         offerPrompt: jellyOfferToPaint(meState),
