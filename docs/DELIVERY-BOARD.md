@@ -8,6 +8,8 @@
 
 ## 12 月 20 日交接｜14:08（UTC+8）
 
+- **云缆固定步骤：** [#522](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/522) 本人从合法干脚读两座原站牌，再经避风路读回撤标。只改任务数据；不接承载、真实停靠、运信、本人账写入或普通入口。
+
 - **普通 V1 已合：** [#520](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/520) 首镐已发后才显示：桌面按 5，手机点「采集」；两块黄铜矿石加一根暖松原木制首锭。不改配方、权限、进度或奖励。未运行测试。
 
 - **潮盐固定步骤：** [#517](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/517) 补陆岬与岛台的两张本人原联、不同记录事实和归档回撤；只是任务数据，不开归档、收货或通行。
