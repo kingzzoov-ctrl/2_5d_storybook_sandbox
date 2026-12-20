@@ -8,7 +8,7 @@ import {
 } from '../db/repo.ts';
 import type { FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
 
-type Area='dawn-town'|'creek-bay';
+import type { LowlandsArea as Area } from './r2_lowlands_gates.ts';
 const table='r2_lowlands_character_writer_v1';
 const guarded=new Set(['users','room_players',PLAYER_EQUIPMENT_TABLE,STARTING_INVENTORY_TABLE]);
 const scope='world_save=? AND save_epoch=? AND content_rev=? AND actor=? AND owner=? AND room_id=? AND region=? AND map=? AND visit=?';
@@ -71,7 +71,7 @@ class RoomDb extends SqliteDb {
 }
 
 export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomain,
-    rooms:Record<Area,string>,maps:Record<Area,string>,available:()=>boolean,canWrite:()=>boolean) {
+    rooms:Record<Area,string|undefined>,maps:Record<Area,string>,available:()=>boolean,canWrite:()=>boolean) {
   // users.id is file-wide. Scoping the PK by room, epoch or revision would
   // allow two owners to mutate the same users row. No expiry or login takeover.
   db.exec(`CREATE TABLE IF NOT EXISTS ${table} (
@@ -81,7 +81,12 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
   ) STRICT`);
   const owner=randomUUID(), base=[domain.worldSaveId,domain.saveEpoch,domain.contentRevision];
   const mounted=new Map<string,{region:Area;visit:number}>();
-  const args=(actor:string,region:Area,visit:number)=>[...base,actor,owner,rooms[region],region,maps[region],visit];
+  function roomFor(region:Area){
+    const room=rooms[region];
+    if(!room)throw Error('Inactive Lowlands room');
+    return room;
+  }
+  const args=(actor:string,region:Area,visit:number)=>[...base,actor,owner,roomFor(region),region,maps[region],visit];
   function requireTransaction() {
     if(!available()||!canWrite()||db.isTransactionActive?.()!==true)throw Error('Lost Lowlands write boundary');
   }
@@ -119,7 +124,7 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
       JOIN r2_dawn_creek_active_visit USING(world_save,save_epoch,content_rev,actor,region,map,visit)
       WHERE ${scope}`,args(actor,region,visit));
     if(!row||row.ledger_hash!==stored(actor)||
-       (row.profile_room!==null&&row.profile_room!==rooms['dawn-town']&&row.profile_room!==rooms['creek-bay'])||
+       (row.profile_room!==null&&(typeof row.profile_room!=='string'||!Object.values(rooms).includes(row.profile_room)))||
        (visit>0&&row.profile_room===null))throw Error('Stale Lowlands character or visit');
     if(checkProfile&&typeof row.profile_room==='string'&&row.profile_hash!==profileDigest(actor,row.profile_room))
       throw Error('Changed handoff profile');
@@ -139,8 +144,14 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
     receipt(actor,region,seat.visit);
     requireTransaction();
   }
-  const adapter=(region:Area)=>new RoomDb(db,rooms[region],(actor,inventory)=>check(region,actor,inventory));
-  const adapters={'dawn-town':adapter('dawn-town'),'creek-bay':adapter('creek-bay')};
+  const adapter=(region:Area)=>new RoomDb(db,roomFor(region),(actor,inventory)=>check(region,actor,inventory));
+  const highBank=rooms['orchard-valley']?adapter('orchard-valley'):null;
+  const adapters={'dawn-town':adapter('dawn-town'),'creek-bay':adapter('creek-bay'),
+    get 'orchard-valley'():RoomDb{
+      if(!highBank)throw Error('Orchard writer is not installed');
+      return highBank;
+    },
+  };
   return {
     adapters,
     pristine,
@@ -190,9 +201,9 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
     move(actor:string,region:Area,visit:number,to:Area) {
       check(region,actor);
       const next=to===region?visit:visit+1;
-      const profile=profileDigest(actor,rooms[region]);
+      const profile=profileDigest(actor,roomFor(region));
       requireOne(db.run(`UPDATE ${table} SET profile_room=room_id,profile_hash=?,room_id=?,region=?,map=?,visit=? WHERE ${scope}`,
-        [profile,rooms[to],to,maps[to],next,...args(actor,region,visit)]).changes);
+        [profile,roomFor(to),to,maps[to],next,...args(actor,region,visit)]).changes);
       requireTransaction();
     },
     verify(actor:string,region:Area,visit:number) {

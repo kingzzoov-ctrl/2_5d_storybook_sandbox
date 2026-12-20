@@ -295,6 +295,17 @@ export function installFormalCreekChapter<S>(options:{
       return row.actor===a?{committed:true,orderId:row.token}:{committed:false};
     }catch{return null;}
   }
+  function handoff(session:S,inside:boolean){
+    try {
+      if(db.isTransactionActive?.()!==inside)return null;
+      const a=actor(session);if(!a||db.isTransactionActive?.()!==inside)return null;
+      const s=replay(),me=s.fixed.players.get(a);
+      if(me?.witnessedWith!=='witness:minimum'||!me.work||s.chapter.players.get(a)?.witnessedMinimum!==true||
+         actor(session)!==a||db.isTransactionActive?.()!==inside)return null;
+      return Object.freeze({chapter:'creek-bay' as const,key:'creek-bay:return-water-witness' as const,
+        route:me.route,work:me.work.via});
+    }catch{return null;}
+  }
   // The old order and its original released custody are independent of B.
   // Current stock is not proof: B can legally reuse the same refunded lots.
   function hasReleasedD1Order(a:string,orderId:string):boolean {
@@ -377,16 +388,14 @@ export function installFormalCreekChapter<S>(options:{
   return Object.freeze({
     registration:FORMAL_CREEK_REGISTRATION,
     ownHandoff(session:S) {
-      try {
-        // This is a committed personal fact, not a view into the caller's savepoint.
-        if(db.isTransactionActive?.()!==false)return null;
-        const a=actor(session);if(!a||db.isTransactionActive?.()!==false)return null;
-        const s=replay(),me=s.fixed.players.get(a);
-        if(me?.witnessedWith!=='witness:minimum'||!me.work||s.chapter.players.get(a)?.witnessedMinimum!==true||
-           actor(session)!==a||db.isTransactionActive?.()!==false)return null;
-        return Object.freeze({chapter:'creek-bay' as const,key:'creek-bay:return-water-witness' as const,
-          route:me.route,work:me.work.via});
-      }catch{return null;}
+      // Only return committed work, never an ambient caller's savepoint.
+      return handoff(session,false);
+    },
+    /** Recheck the already committed personal witness in the transfer's
+     * root transaction, before changing the active body or the visit. */
+    verifiesDeparture(session:S,expected:NonNullable<ReturnType<typeof handoff>>){
+      const current=handoff(session,true);
+      return !!current&&current.key===expected.key&&current.route===expected.route&&current.work===expected.work;
     },
     readOwn(session:S){const a=actor(session);return a?state(replay(),a):deny('no-active-owner');},
     reclaimCourier(session:S,seq:number){

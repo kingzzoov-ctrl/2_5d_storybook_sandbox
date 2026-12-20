@@ -38,6 +38,8 @@ export interface DawnOpeningRuntimeAuthority<S,J> {
 export interface DawnOpeningRoomOptions {
   readonly db:SqlConnection;readonly domain:FormalDawnCreekDomain;
   readonly roomId:string;readonly ownerId:string;readonly clock:Clock;
+  /** Lowlands assembly only. Also requires an explicitly opened, versioned third room. */
+  readonly orchardRoomId?:string;
 }
 export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, authority:DawnOpeningRuntimeAuthority<S,J>,
     characterDb?:SqliteDb) {
@@ -224,6 +226,7 @@ export function assembleFormalDawnAndCreekOpening<S,J>(
       hasOwnCharacter:(a)=>worldHost.hasOwnCharacter(a),authoritativeBody:(a)=>worldHost.authoritativeBody(a),
       committedDawnWork:opening.committedDawnWork,canStand:(r,v,p,a)=>worldHost.canStand(r,v,p,a),
       creek:worldHost.creek,
+      ...(worldHost.orchardBanksClear?{orchardBanksClear:(a:string)=>worldHost.orchardBanksClear!(a)}:{}),
       ...(worldHost.actionPaused?{actionPaused:worldHost.actionPaused}:{}),
       ...(worldHost.characterWrites?{characterWrites:worldHost.characterWrites}:{}),
     });
