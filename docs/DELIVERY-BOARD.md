@@ -6,7 +6,11 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 12 月 20 日交接｜15:36（UTC+8）
+## 12 月 20 日交接｜16:08（UTC+8）
+
+- **普通 V1 已合：** [#548](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/548) 绵羊饼干只涨本次好感的对白；[#549](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/549) 当前连接的真实拾取确认一件及实际物品名；[#550](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/550) 《嗡,归位》指向星沙原陆路；[#551](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/551) 阿绘首篇手机完成卡显示原指路与关闭提示。规则、通行、扣发不变；独立静审，未运行测试。
+
+- **河原仍待：** 原磨／秤实际实例身份、实际容器和驱动，及本人原株一粒和后续维护批。首株未启用，设备实测不可用，未开放入口。
 
 - **普通 V1 已合：** [#541](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/541) 校正樱子的温泉回血说法，不改数值；[#542](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/542) 补云白页的云海任务前置与原陆路；[#543](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/543) 每炉单独说明取回缺料时该炉没扣料、没发货，补齐后重新投炉。[#545](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/545) 克洛诺斯普通打击命中却零扣血时，复用实扣反馈，不表示破盾。只做独立静审。
 
