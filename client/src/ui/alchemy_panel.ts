@@ -666,11 +666,16 @@ const RECOVERY_WAIT_LINE = '这次取回还没确认。点「停止」只停止�
 const RECOVERY_STOPPED_LINE = '这次取回结果仍未知。请核对背包，重新进入后再试。';
 const REPEATED_WELCOME_LINE = '连接收到重复入场信息。上次炼制可能仍在途，请刷新重连，核对背包后手动点「取回」。';
 
-function recoveryCollectLine(receipt: AlchemyReceiptLike): string | null {
+function recoveryCollectLine(receipt: AlchemyReceiptLike, onlyDelivered = false): string | null {
   if (receipt.ok === false) return '这次取回未确认。';
   const e = receipt.effect;
   if (receipt.ok !== true || !isRecord(e) || !Array.isArray(e.results)) return null;
-  if (e.phase === 'done' && e.results.length > 0) return `这次取回：${resultsLine(e.results, true)}`;
+  if (e.phase === 'done' && e.results.length > 0) {
+    const shown = onlyDelivered ? e.results.filter((row) => isRecord(row) && row.ok === true) : e.results;
+    if (shown.length === 0) return null;
+    const other = shown.length === e.results.length ? '' : '；其余未确认入包。';
+    return `这次取回：${resultsLine(shown, true)}${other}`;
+  }
   if (e.results.length !== 0) return null;
   if (e.phase === 'brewing') return '炉里还有在炼的成品，可稍后手动取回。';
   return e.phase === 'idle' ? '这次没有可取的成品。' : null;
@@ -1212,9 +1217,10 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
           if (receipt.ok !== true || receipt.kind !== 'OK' || receipt.reason !== undefined ||
               e?.phase !== 'done' || !Array.isArray(e.results) ||
               !isOwnAlchemySuccess({ kind: 'collect' }, e, ports.nameOf) ||
-              !e.results.every((row) => isRecord(row) && row.ok === true)) return;
+              !e.results.some((row) => isRecord(row) && row.ok === true)) return;
         }
-        const reply = recoveryCollectLine(receipt);
+        // A mixed, fully validated receipt can settle this wait without speaking for the other jobs.
+        const reply = recoveryCollectLine(receipt, wasStopped);
         if (reply === null) return;
         recoveryCollectPending = false;
         stoppedWaiting = false;
