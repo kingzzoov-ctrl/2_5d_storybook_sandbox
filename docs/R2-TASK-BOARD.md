@@ -60,6 +60,11 @@
 
 - Codex 续接 [ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02)，基线 [#573](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/573)，见[河原播收和原批拾取](R2-ORCHARD-CROP-CYCLE.md)。仅限首粒领取者、同进程原生作物与实堆。经济线另核晚到维护批与双磨来源。
 
+| 追加审查 | 最终提交 → 合并 | 审核范围 |
+| --- | --- | --- |
+| [#573](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/573) | [c692b06](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/c692b06274dd38ee8cd188c13b4047e4febf1288) → [edb90af](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/edb90afc49ad5284ab9fc2da5c82414991fd35b8) | 代码独审见上，之后只补文档。核断线、满包与占位 |
+| [#574](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/574) | [0256957](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/02569577323a7a68a55cf2241708c3ef391cc1e2) → [ce52d7b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/ce52d7b9e2a68900d739b7dd6f5b94dde1b091e7) | bench_review、visit_review、session_review 审 `7a30cc1`。session_review 再审两田交错，待同机验收 |
+
 ## 当前六路认领
 
 | 角色 | 首要任务 | 状态与交接点 |
