@@ -526,9 +526,12 @@ function brewTemplateProduct(
         });
         return {
           ok: false, kind: 'INVALID',
-          reason: `世界侧拒绝这一炉(${brewReason})⇒ 已回滚:产物收回、材料退回、预占释放`
-            + (takeBack.allowed ? '' : `(产物收回被拒:${takeBack.rejectCode ?? '被拒'})`)
-            + (refund.allowed ? '' : `(材料退回被拒:${refund.rejectCode ?? '被拒'})`),
+          reason: `世界侧拒绝这一炉(${brewReason})⇒ `
+            + (takeBack.allowed && refund.allowed
+              ? '已回滚:产物收回、材料退回、预占释放'
+              : (takeBack.allowed ? '产物已收回' : `产物收回被拒:${takeBack.rejectCode ?? '被拒'}`)
+                + '；' + (refund.allowed ? '材料已退回' : `材料退回被拒:${refund.rejectCode ?? '被拒'}`)
+                + '。请核对背包。'),
         };
       }
       /* 非重放的世界侧拒绝(例:1 件材料的确定性配方进不了 [2,4] 的陈列路径)⇒
