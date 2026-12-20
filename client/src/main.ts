@@ -2110,11 +2110,27 @@ function main(): void {
   window.addEventListener('pointermove', onStickMove);
   window.addEventListener('pointerup', onStickEnd);
   window.addEventListener('pointercancel', onStickEnd);
+  const cancelUnfocusedStick = (): void => {
+    if (stickPointerId === null && stickRetakeId === null) return;
+    // The old finger may lift outside this page. Never turn it into a tap or a reconnect retake.
+    stickPointerId = null;
+    stickRetakeId = null;
+    stickTap = null;
+    stick.end();
+    stickUI.hide();
+  };
+  const onStickVisibilityChange = (): void => {
+    if (document.visibilityState === 'hidden') cancelUnfocusedStick();
+  };
+  window.addEventListener('blur', cancelUnfocusedStick);
+  document.addEventListener('visibilitychange', onStickVisibilityChange);
   const detachStick = (): void => {
     window.removeEventListener('pointerdown', onStickDown);
     window.removeEventListener('pointermove', onStickMove);
     window.removeEventListener('pointerup', onStickEnd);
     window.removeEventListener('pointercancel', onStickEnd);
+    window.removeEventListener('blur', cancelUnfocusedStick);
+    document.removeEventListener('visibilitychange', onStickVisibilityChange);
     stick.end();
     stickUI.hide();
   };
