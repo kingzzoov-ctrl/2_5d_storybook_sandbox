@@ -599,6 +599,7 @@ function main(): void {
            ★ WS-FND-167:同一句话也进 HUD(`lastStateDetail`)—— 超时/拒因/版本不符
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
+          if (s === 'live') stickTap = null; // 新欢迎不沿用上一轮手势的轻点资格。
           // Every accepted welcome, even another on the same socket, retires its painted recipe choices.
           retireDesktopCraft?.(s === 'live');
           if (s === 'live') onAlchemyWelcomed?.();
@@ -1974,10 +1975,10 @@ function main(): void {
    */
   let stickRetakeId: number | null = null;
   /**
-   * ★ WS-FND-166:落指读数(轻点判定用)—— `null` = 这一指针没在摇杆上。
+   * ★ WS-FND-166:落指读数用于轻点判定；`null` 表示当前手势不能再判为轻点。
    * 只有**真的开了摇杆**的落指才记,被 UI 吃掉的那些不参与(否则"按面板"会被判成轻点攻击)。
    */
-  let stickTap: { at: number; x: number; y: number } | null = null;
+  let stickTap: { at: number; x: number; y: number; maxTravelPx: number } | null = null;
   /**
    * 触屏落指:开摇杆。★ WS-FND-166 两处新增(理由见上面「互斥」那段):
    * ```
@@ -1991,7 +1992,7 @@ function main(): void {
     if (pointerConsumedByUi(ev.clientX, ev.clientY)) { uiPointerSuppressions += 1; return; }
     if (stickPointerId !== null) return; /* 只跟第一根手指 */
     stickPointerId = ev.pointerId;
-    stickTap = { at: nowMs(), x: ev.clientX, y: ev.clientY };
+    stickTap = { at: nowMs(), x: ev.clientX, y: ev.clientY, maxTravelPx: 0 };
     stick.begin(ev.clientX, ev.clientY);
     /* 手柄出现在**手指底下**(浮动摇杆),固定角落会逼玩家先去找手柄 */
     stickUI.show(ev.clientX, ev.clientY);
@@ -2014,6 +2015,11 @@ function main(): void {
         stickTap = null;
       }
       return;
+    }
+    if (stickTap !== null) {
+      // 只记本指针离落点的最远距离；回中不抹掉这段拖动。
+      stickTap.maxTravelPx = Math.max(stickTap.maxTravelPx,
+        Math.hypot(ev.clientX - stickTap.x, ev.clientY - stickTap.y));
     }
     stick.moveTo(ev.clientX, ev.clientY);
     /* 帽的位移**从基点算**,基点只有一个出处(`stick.origin`)⇒ 视觉与判定用同一对坐标。
@@ -2041,7 +2047,7 @@ function main(): void {
     if (tap !== null && ev.type === 'pointerup') {
       const verdict = tapAttackVerdict({
         durationMs: nowMs() - tap.at,
-        travelPx: Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y),
+        travelPx: Math.max(tap.maxTravelPx, Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y)),
       });
       lastTouchIntent = verdict.reason;
       if (verdict.attack) { tapAttacks += 1; attackNearest('tap'); }
