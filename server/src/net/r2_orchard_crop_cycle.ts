@@ -13,7 +13,7 @@ type Plan=Extract<ReturnType<RoomRuntime['stageVisitFarm']>,{ok:true}>;
 type Action='sow'|'harvest'|'pickup';
 type Row=Seat & {seq:number;request:string;action:Action;plot:number;plant:number;balance:number;
   before:string;after:string;source:string};
-type Live={plant:number;crop:Plant;lot?:Lot};
+type Live={plant:number;crop:Plant;seed:Row;harvest?:Row;lot?:Lot};
 type Attempt={row:Row;previous:Live|undefined;plan?:Plan;written:boolean;published?:Live};
 interface Host<S>{
   store:SqliteDb;room:RoomRuntime;world:WorldSim;installation:string;
@@ -74,6 +74,12 @@ export function bindOrchardCrops<S>(host:Host<S>){
     return !!seat&&seat.actorId===row.actorId&&seat.visit===row.visit&&source?.actorId===row.actorId&&
       (!last||last.actorId===row.actorId&&last.source===source.after);
   }
+  // Another plot may have advanced the journal head in the meantime.
+  // Also verify the exact earlier receipts behind this live plant and lot.
+  function backed(live:Live|undefined){
+    return !live||same(read(live.seed.request),live.seed)&&
+      (!live.harvest||same(read(live.harvest.request),live.harvest));
+  }
   function physical(c:Attempt){
     const {row:r,previous}=c,[x,y]=ORCHARD_PLOTS[r.plot-1]!.soil;
     if(plots.get(r.plot)!==previous||w.grid.floorIdAt(x,y)!==301||w.grid.objIdAt(x,y)!==0||
@@ -87,7 +93,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
     const r=c.row;
     if(!idle()||!current(s,r,true)||host.source()?.after!==r.source)return unknown();
     const saved=read(r.request),head=read(),now=host.digest(r.actorId);
-    if(!idle()||!current(s,r,true)||c.plan&&!c.plan.current())return unknown();
+    if(!backed(c.previous)||!idle()||!current(s,r,true)||c.plan&&!c.plan.current())return unknown();
     if(!saved&&!c.published&&same(last,head)&&now===r.before&&physical(c)){
       held=undefined;
       host.pause(false);
@@ -101,11 +107,11 @@ export function bindOrchardCrops<S>(host:Host<S>){
       if(r.action==='sow'){
         const crop=w.plantHandWheat(...ORCHARD_PLOTS[r.plot-1]!.soil);
         if(!crop)return unknown();
-        c.published={plant:r.plant,crop};
+        c.published={plant:r.plant,crop,seed:r};
       }else if(r.action==='harvest'){
         const lot=c.previous!.crop.harvest();
         if(!lot)return unknown();
-        c.published={...c.previous!,lot};
+        c.published={...c.previous!,lot,harvest:r};
       }else{
         if(!c.previous!.lot!.take())return unknown();
         c.published=c.previous;
@@ -144,7 +150,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
         const row:Row={seq,actorId,visit,request,action,plot,plant:action==='sow'?seq:plant!,
           source:source.after,before,after:before,balance};
         const c:Attempt={row,previous:plots.get(plot),written:false};
-        const allowed=()=>physical(c)&&current(s,a)&&host.atPlot(actorId,plot)&&host.source()?.after===row.source;
+        const allowed=()=>backed(c.previous)&&physical(c)&&current(s,a)&&host.atPlot(actorId,plot)&&host.source()?.after===row.source;
         if(!allowed())return deny('wrong-plot-or-stage');
         const [x,y]=ORCHARD_PLOTS[plot-1]!.soil;
         if(action==='harvest'&&!room.authorize(actorId,'GATHER').allowed)return deny('harvest-not-allowed');
@@ -193,6 +199,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
         return r&&r.actorId===a.actorId&&r.source===host.source()?.after&&current(s,a)&&idle()?
           result(r):deny('no-own-crop-receipt');
       }
+      for(const p of plots.values())if(!backed(p))return unknown();
       const cells=Array.from(plots,([plot,p])=>Object.freeze({plot,plant:p.plant,
         progress:p.lot?null:p.crop.progress(),ground:p.lot?.present()?2:0}));
       if(cells.some(c=>c.progress===null&&c.ground!==2)||!current(s,a)||!idle())return unknown();

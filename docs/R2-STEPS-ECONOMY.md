@@ -58,6 +58,8 @@
 
 ## R2-ECO-02
 
+> **受信新档**　首株本人走[河原播收和原批拾取](R2-ORCHARD-CROP-CYCLE.md)。核两轮实扣、成熟留株、每批两粒、原号恢复，再核五粒余额。原生 V1 产量不变。
+
 > **V1 数字 4 播种已合**｜[#565](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/565) 过滤实体键系统重复，单按、松手再按和手机版原样。[#562](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/562) 只记原双磨与糖汐验批边界，不改产量或库存。 仅静态复核，未运行。
 
 > **普通 V1 留种提示已合**｜[#537](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/537) 当前面粉行显示仅两粒小麦才提示凑三粒留种；不锁包或承诺合成。原种收一还一，R2 五粮不能拿 V1 产量或公仓凑。 未运行测试。
@@ -113,8 +115,8 @@
 **前置与停点**
 
 - **G 高岸门已接受信往返，普通入口仍停。** [#272](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/272) 可在受信新专库装三房，溪湾北门 (88,0) → 河原 G (4,16) 以本人已提交章末见证、实际来向及活访次为前置，按原请求回溪湾北门。没有普通入口或实机验收，不把坐标当通行凭据。
-- **G 通后，J 还缺持续净粮。** 原图只有 (18,9) 的 #516 农仓牌，没有 #123 麦株或 #301 耕地。普通 V1 [播种扣一粒](../server/src/net/actions/plant_crop.ts#L100-L110)，[成熟产量一粒](../server/src/systems/greenhouse.ts#L226-L228)，且[先落地](../server/src/sim/world_sim.ts#L12180-L12187)而非直接入包，不能充作 [R2-ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02) 需要的同档两粒实收来源。V1 背包、旧箱或普通补粮的四粒公仓回执，都不能证明这五粒原麦。等原株原批及 [R2-ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03) 的同档原生扣发和持久回执，不用预装或同量补料开首单。
-- **两磨及 K 还未接正式处理口。** [固定章内容表](../server/src/world/r2_region_content_registry.ts#L8-L14)仍未给河原挂固定章；[受信房间](../server/src/net/r2_lowlands_runtime.ts)默认只登记高岸返回，选田版另有首株采集。地图已有两座磨、两处秤的原物件，但普通 [CRAFT](../server/src/net/actions/craft.ts#L172-L186) 不查 #509 实体；已有[本地补粮](../server/src/sim/r2_orchard_local_grain.ts#L41-L44)也不接磨坊、渡账或章页。不得从这几处推得原批加工或接托。
+- **G 通后，J 还缺本人分账。** 原图只有 (18,9) 的 #516 农仓牌，没有 #123 麦株或 #301 耕地。普通 V1 [播种扣一粒](../server/src/net/actions/plant_crop.ts#L100-L110)，[成熟产量一粒](../server/src/systems/greenhouse.ts#L226-L228)，且[先落地](../server/src/sim/world_sim.ts#L12180-L12187)而非直接入包，不能充作 [R2-ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02) 需要的同档两粒实收来源。V1 背包、旧箱或普通补粮的四粒公仓回执，都不能证明这五粒原麦。等原株原批及 [R2-ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03) 的同档原生扣发和持久回执，不用预装或同量补料开首单。
+- **两磨及 K 还未接正式处理口。** [固定章内容表](../server/src/world/r2_region_content_registry.ts#L8-L14)仍未给河原挂固定章；[受信房间](../server/src/net/r2_lowlands_runtime.ts)默认只登记高岸返回，选田版另有首株采集和手工播收。地图已有两座磨、两处秤的原物件，但普通 [CRAFT](../server/src/net/actions/craft.ts#L172-L186) 不查 #509 实体；已有[本地补粮](../server/src/sim/r2_orchard_local_grain.ts#L41-L44)也不接磨坊、渡账或章页。不得从这几处推得原批加工或接托。
 
 1. **J 农仓分原批。** 同档同世代，绑定当前本人及固定首磨分支；五粒原麦只作一次分账，西磨原两粒、东磨原两粒、独立留种一粒，三份互斥。留种须实际可用、未播未耗，不抵另一台的料。
 2. **西、东磨各自验站、入料、出秤。** 原 #509 在 (9,7)、(25,5)，原秤在 (11,7)、(27,5)。本人实际到两座不同工位，由 [R2-NPC-02](R2-STEPS-LIFE.md#r2-npc-02) 在岗授权；核两台按 [#163 原配方](../shared/constants/items.ts#L79) 各自实耗本单分给它的 #123×2、实出 #163×1，并保存两份各自的工位和秤据。重复跑同一台或同一秤不算另一台。
