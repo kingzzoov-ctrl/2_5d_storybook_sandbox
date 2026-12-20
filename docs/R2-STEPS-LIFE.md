@@ -134,6 +134,12 @@
 
 > **执行中：居民代理（只读）**｜查普通家户及子代的真调用；不增加预演、角色素材或第二写者。｜2026-12-18 12:31（UTC+8）｜同步主干 `f7435de`。
 
+**工程子卡 NPC-03-A｜给晨曦空桶接真居民前的第一个只读入口（待审，未挂）**
+
+- [ ] **保留已经能做的受信任务。** [受信低地的原 `dawn.inspect/confirm` 动作](../server/src/net/r2_lowlands_runtime.ts) 在 `dawn-town-first-shift@1` 已按本人的实际访次和身体处理空桶。先从干脚 (9,10) 看 #528 (8,10)，再从 (11,11) 到公所 #516 (12,11)，原 [D0 动作](../server/src/net/r2_dawn_opening_room.ts) 才把阶段 0→1→2。只证现有两个设施动作，不证阿岭在场或实际测过两处水位；不让未来居民读口变成旧任务的必经点。西侧 (3,11) 的同款牌是原回程书签点，不代办空桶，也不是居民家点。
+- [ ] **补本人当前步骤依据，不用公开读数猜。** 原 `dawn.read` 在阶段 0 和 1 都只报 `observed: false`。未来要把 `dawn-town:empty-bucket` 给 [原固定步骤读口](../server/src/npc/r2_resident_role_runtime.ts) 时，先在原 D0 同一已打开存档中，于明确无事务的读边界核已提交阶段、同一持席人、房、图版、访次及当前身体；旧访次、读错或提交未确认不路由。溪湾现有独立 `creek.read` 同样只是本人日志，不证明在岗；`creek-bay-graybox@2` 的 M (28,16) 和原 #516 (26,15) 只留工棚指路，不代上闸、邮签或北门来向，不复用 `@1` 的人在场结果。
+- [ ] **封存编号后仍要证活体和回路。** 隔离房的只读复用仅核原成员、原身体及原访次，不授予预留、播种、挂岗位簿（挂载可能建表）或开入口。以后按已批准最终名单核同档同版与唯一写者，先对上原 ID 封存和完整定义，再让真实同库 `NpcLive` 完成首个健康拍；有当班成年本人、干脚及视线才读到岗。首片只认原同层干路；低地退回原门是访客动线，不算居民已回家。家点、跨高低台的去回路或水势未证时停在待审，不用站牌、旧床或快脑的二维挡格图代替。
+
 **收拢家户授权与原生居民写权** · [认领与原范围](R2-TASK-BOARD.md#r2-npc-03) · [总索引](R2-EXECUTION.md)
 
 **先读**　[bed_scan.ts](../server/src/npc/bed_scan.ts) · [npc_breed.ts](../server/src/npc/npc_breed.ts) · [npc_live.ts](../server/src/npc/npc_live.ts) · [livingworld_sqlite_store.ts](../server/src/db/livingworld_sqlite_store.ts) · [r2_family_birth_preview.ts](../server/src/npc/r2_family_birth_preview.ts)
