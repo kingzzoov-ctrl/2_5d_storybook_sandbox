@@ -2123,6 +2123,7 @@ export class WorldSim {
   private readonly ordinaryAssetTransactionActive: WorldSimOptions['ordinaryAssetTransactionActive'];
   /** 原生根提交不明时保留当前脏数据，不允许本宿主再写这批资产。 */
   private ordinaryAssetCommitUnknown = false;
+  private ordinaryAssetUnknownAt: Readonly<{ db: DbLike; roomId: string; grid: WorldGrid }> | null = null;
   constructor(opts: WorldSimOptions = {}) {
     this.sizeCells = Math.max(16, Math.trunc(opts.sizeCells ?? 64));
     this.fluidBudget = Math.max(1, Math.trunc(opts.fluidBudget ?? FLUID_CELL_BUDGET));
@@ -7551,6 +7552,14 @@ export class WorldSim {
     };
   }
 
+  /** Narrow read of an existing unknown outcome; false is not a save receipt. */
+  ordinaryAssetCommitUnknownFor(db: DbLike, roomId: string): boolean {
+    const hold = this.ordinaryAssetUnknownAt;
+    return this.ordinaryAssetCommitUnknown && hold !== null &&
+      roomId !== '' && this.roomId === roomId && hold.roomId === roomId &&
+      hold.db === db && hold.grid === this.grid;
+  }
+
   private assetCheckpointRootForSave(db: DbLike): boolean {
     if (this.ordinaryAssetCommitUnknown) throw new Error('本房上次原生资产提交结果未确认，已暂停资产保存');
     if (this.ordinaryAssetTransactionActive === undefined) return false;
@@ -7604,6 +7613,7 @@ export class WorldSim {
     if (nativeRoot) this.assertOrdinaryAssetRootIdle(db);
 
     const deferred: Array<() => void> = [];
+    const grid = this.grid;
     const field = this.fluid, seed = this.worldSeed, biome = this.biomeName;
     let readyToCommit = false;
     let out: ReturnType<WorldSim['writeAssetSegments']>;
@@ -7626,6 +7636,7 @@ export class WorldSim {
         }
         if (!knownUncommitted) {
           this.ordinaryAssetCommitUnknown = true;
+          this.ordinaryAssetUnknownAt = { db, roomId, grid };
           throw new Error('本房原生资产提交结果未确认，已暂停资产保存：' + thrownText(error), { cause: error });
         }
       }
