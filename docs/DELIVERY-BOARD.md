@@ -27,6 +27,9 @@
 - **普通 V1 本人固定口信／回报：** [#469](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/469) 原单项奖励有真实本次交付回执才显示；不从旧账或背包猜，不改领、交、进章或奖励。
 - **普通原生文件房成年居民社交：** [#470](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/470) 真接触前核原目标还在既有距离与短墙范围，再减社交需求；不换目标、路、驻足、差事或房间权限。以上均未运行测试。
 - **普通 V1 手机厚吐司：** [#473](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/473) 仅本人已确认并当前选中的 #602 可用原控件「吃吐司」，用原物品效果（限时生命上限等，不即时回血）。旧喝茶的手势不能变成吃吐司；无回执不自动重发，旧快捷键和服务端不变。未运行测试。
+- **普通 V1 手机炼金投料：** [#477](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/477) 保留本人显式选的用料，旧灰卡仅刷新，旧亮卡发现当前缺料也不发。原取回、炼制、规则和落盘不变。
+- **普通 V1 触屏移动：** [#478](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/478) 页面失焦或隐藏事件结束旧手势，不因旧抬手发送新动作；已发不撤销，不改地图、服务端角色或前台重连续指。
+- **普通 V1 炼金取回等待：** [#479](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/479) 停止等待后，仅本次确证读邮箱前被预算拒绝时恢复按钮；早先未知仍未知，由本人手动决定，不自动重试。以上均未运行测试。
 - **普通 V1 存档止损：** [#434](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/434) 同一原生普通房的上笔资产提交明确处于未知时，旧购买在扣币及改变订单和库存前拒绝。不判断上笔结算、不扩大正式货架权限、不覆盖重启或换宿主，也不修复旧背包。
 - **普通 V1 口信：** [#433](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/433) 明确桂姨只收口信、不取背包汤勺；甜点尝池支线指向糖屋篝火西北的脆脆。[#436](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/436) 云帆收话后指玩家回闪闪处，不将口信回执称作飞艇已修。
 - **普通 V1 任务标记：** [#431](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/431) 启用本次连接时撤掉上次的新居民差事标记，等本人当前进度帧再显示。旧差事和奖励不变；不是背包来源或可交物品已验收。
