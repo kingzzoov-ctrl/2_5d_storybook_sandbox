@@ -917,6 +917,20 @@ export function describeEntryReceipt(r: EntryReceipt, ctx?: ReceiptContext): str
         Number.isSafeInteger(meal.durationSec) && meal.durationSec > 0) {
       return `${what} ✓ 已吃下厚吐司；它提高生命上限，本次没有直接回血。`;
     }
+    // The accepted biscuit feed spends one item for affection, not this species' taming progress.
+    const feed = r.effect;
+    if (r.action === 'BREED_TAME' && r.ok === true && r.kind === 'OK' && r.reason === undefined &&
+        feed !== null && feed !== undefined && typeof feed === 'object' && !Array.isArray(feed) &&
+        Object.keys(feed).length === 11 && feed.line === undefined &&
+        feed.op === 'FEED' && feed.mobId === 'mob_sheep' && feed.itemId === 614 &&
+        typeof feed.petId === 'string' && feed.petId !== '' &&
+        feed.tamed === false && feed.stage === 'WILD' && feed.fedCount === 0 &&
+        typeof feed.requiredFeeds === 'number' && Number.isSafeInteger(feed.requiredFeeds) && feed.requiredFeeds > 0 &&
+        typeof feed.affection === 'number' && Number.isSafeInteger(feed.affection) && feed.affection > 0 &&
+        feed.feeds === feed.affection &&
+        typeof feed.required === 'number' && Number.isSafeInteger(feed.required) && feed.required > 0) {
+      return `${what} ✓ 饼干用掉 1 块，云朵绵羊亲密度 ${feed.affection}；驯化仍 ${feed.fedCount}/${feed.requiredFeeds}，请喂黄金小麦。`;
+    }
     return `${what} ✓${namedCraftLine(r, ctx) ?? inlinePayload(r.effect ?? {})}${notToolHint(r, ctx)}`;
   }
   switch (r.kind) {
