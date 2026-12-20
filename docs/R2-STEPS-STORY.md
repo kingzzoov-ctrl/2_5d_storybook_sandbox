@@ -144,6 +144,8 @@
 
 ## R2-QUE-05
 
+> **执行中 · 故事 `sol_story_1308`（12月20日，基线 #500）**：绯樱或夜窑择一交可复接的本人固定任务；队友可协作，不可代写章账。 仅交可审候选，不计运行验收。
+
 **分别核实 W2 入屋与 K2 归灯** · [认领与原范围](R2-TASK-BOARD.md#r2-que-05) · [总索引](R2-EXECUTION.md)
 
 **先读**　[crimson_windpass_scene.ts](../server/src/world/chapters/crimson_windpass_scene.ts) · [night_kiln_scene.ts](../server/src/world/chapters/night_kiln_scene.ts) · [r2_night_kiln_shift_story.ts](../server/src/sim/r2_night_kiln_shift_story.ts) · [r2_campaign_book.ts](../shared/content/r2_campaign_book.ts)
