@@ -142,6 +142,8 @@
 
 > **低地首次入房待独审**　Codex 基于 #266 的 f230772，分支 `fix/r2-int03-first-grant`。先查[本次领取与背包同一提交](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#首访领取与本人背包)。另核与 #258 普通首发读账守卫的合并结果。未交付断线换绑、关停重试或冷恢复。
 
+> **连接与关停待独审**　Codex 基于 #267 的 add33ba，分支 `feat/r2-int03-seat-recovery`。从[受信连接](../server/src/net/r2_lowlands_connections.ts)核对[撤销时序与关停留证](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#连接交接与关停)。包括过门后未重绑的身体。未提供真实帐号、手机接线及重启后接管。
+
 **收回断线席位并保证首次发放唯一** · [认领与原范围](R2-TASK-BOARD.md#r2-int-03) · [总索引](R2-EXECUTION.md)
 
 **先读**　[r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts) · [r2_dawn_opening_room.ts](../server/src/net/r2_dawn_opening_room.ts) · [schema_starting_inventory.sql](../server/src/db/schema_starting_inventory.sql) · [repo.ts](../server/src/db/repo.ts)
@@ -158,6 +160,8 @@
 - **交件**　给 [R2-INT-04](R2-STEPS-HOST.md#r2-int-04) 交断线时序表、起始包原单和分房关停重试清单。
 
 ## R2-INT-04
+
+> 身份提供方须实现[受信连接约定](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#连接交接与关停)。服务端调用 attach 后保留返回的 handle。禁止接收网页自报的授权标识、本人、访次或 handle。
 
 **建立可信的手机会话入口** · [认领与原范围](R2-TASK-BOARD.md#r2-int-04) · [总索引](R2-EXECUTION.md)
 

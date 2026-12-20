@@ -33,7 +33,7 @@ const table='r2_dawn_bench_action_v1';
 const where='world_save=? AND save_epoch=? AND content_rev=? AND actor=?';
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
 const uncertain=()=>deny('bench-commit-unconfirmed');
-const key=(x:unknown):x is string=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(x);
+export const dawnBenchRequest=(x:unknown):x is string=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(x);
 const bench=DAWN_TOWN_SITES.bench;
 function expected(product:Product) {
   return product===151?{wood:1,stone:0,made:2}:{wood:2,stone:2,made:1};
@@ -102,12 +102,12 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
   }
   function recover(s:S,request:unknown) {
     const c=held;
-    if(!c||busy||!key(request)||request!==c.request)return deny('no-matching-held-action');
+    if(!c||busy||!dawnBenchRequest(request)||request!==c.request)return deny('no-matching-held-action');
     busy=true;
     try {return finish(s,c);} catch {return uncertain();} finally {busy=false;}
   }
   function read(s:S,request:unknown) {
-    if(held||busy||!idle()||!key(request))return deny('bench-read-unavailable');
+    if(held||busy||!idle()||!dawnBenchRequest(request))return deny('bench-read-unavailable');
     try {
       const a=ctx.seat(s);
       if(!a||!authority.current(s,a.actor,a.visit))return deny('no-current-dawn-seat');
@@ -118,7 +118,7 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
   function run(s:S,request:unknown,product:Product) {
     if(held)return uncertain();
     if(busy||!idle())return deny('bench-needs-outer-transaction');
-    if(!key(request))return deny('bad-action-id');
+    if(!dawnBenchRequest(request))return deny('bad-action-id');
     busy=true;
     let candidate:Candidate|null=null;
     try {
