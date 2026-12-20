@@ -6,6 +6,11 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
+## 12 月 20 日交接｜17:36（UTC+8）
+
+- **普通 V1 已合：** [#568](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/568) 防实体投喂键搜索、系统连发，[#569](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/569) 修正部分飞行野怪的可视选区，[#570](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/570) 在《第二份甜点》成功后指回脆脆，不保证旧档任务队列顺序。均仅静审，未运行测试。
+- **R2 待接：** 两磨邻格全干，旧湿区不能给两磨供水，西磨仅有地形方案；未装配真实进排水、轴写者、料斗或首株。[#571](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/571) 记一次核实的真人物交接，草稿未合，不是多代家谱，#340 不变。
+
 ## 12 月 20 日交接｜17:08（UTC+8）
 
 - **V1 已合：** [#561](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/561) 海叔收原口信后有本人可续的终章才提示留下；[#565](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/565) 实体数字 4 的系统自动重复不再发播种。原首按、手机、奖励和服务器规则不动。只做静审。
