@@ -1937,6 +1937,8 @@ function main(): void {
       return;
     }
     ev.preventDefault();
+    // G drops one item per explicit press, not once per browser auto-repeat.
+    if (spec.action === 'DROP_ITEM' && ev.key.toLowerCase() === 'g' && ev.isTrusted === true && ev.repeat === true) return;
     session.sendAction({
       action: spec.action,
       x: cell.x,
