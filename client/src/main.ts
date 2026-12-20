@@ -948,6 +948,9 @@ function main(): void {
   const phoneTeaId = 601;
   let phoneTeaSelection: { welcome: object; bag: typeof bag } | null = null;
   let phoneTeaAttempt: { welcome: object; count: number } | null = null;
+  const phoneToastId = 602;
+  let phoneToastSelection: { welcome: object; bag: typeof bag } | null = null;
+  let phoneToastAttempt: { welcome: object; count: number } | null = null;
   const phoneTeaWelcome = () => {
     const current = session, welcome = desktopCraftWelcome;
     // Untagged USE_ITEM receipts cannot identify a new welcome on the same wire.
@@ -982,6 +985,29 @@ function main(): void {
       // Keep the receipt and backpack on their existing paths; do not refund, retry or claim healing.
     }
   };
+  const phoneToastCount = () => bag.find((b) => b.id === phoneToastId)?.count ?? 0;
+  const readPhoneToast = (): PhoneTeaPaint | null => {
+    const welcome = phoneTeaWelcome(), selection = phoneToastSelection, count = phoneToastCount();
+    if (welcome === null || selection === null || selection.welcome !== welcome || lastItemId !== phoneToastId ||
+        !Number.isSafeInteger(count) || count <= 0) return null;
+    if (phoneToastAttempt?.welcome === welcome) {
+      // A lower count permits a new explicit selection, not a success claim about this request.
+      const reselect = count < phoneToastAttempt.count;
+      return { welcome, selection, bag, count, verify: true, itemId: phoneToastId,
+        ...(reselect ? { reselect: true as const } : {}) };
+    }
+    return selection.bag === bag ? { welcome, selection, bag, count, verify: false, itemId: phoneToastId } : null;
+  };
+  const eatPhoneToast = (painted: PhoneTeaPaint): void => {
+    const live = readPhoneToast();
+    if (live === null || live.verify || !samePhoneTeaPaint(painted, live) || handle.textInputActive()) return;
+    phoneToastAttempt = { welcome: live.welcome, count: live.count };
+    try {
+      if (!actionEntry.useItem({ itemId: phoneToastId }).sent) phoneToastAttempt = null;
+    } catch {
+      // No retry or receipt attribution. An unchanged unknown can be checked after a real reconnect.
+    }
+  };
   gameHud.mount(root, {
     onPrompt: () => { performPrompt(promptNow().action); },
     onGuardedPrompt: (offer, talk) => {
@@ -1006,9 +1032,13 @@ function main(): void {
         phoneTeaSelection = welcome === null ? null : { welcome, bag };
         if (welcome !== null && phoneTeaAttempt?.welcome === welcome &&
             phoneTeaCount() < phoneTeaAttempt.count) phoneTeaAttempt = null;
+        const toastWelcome = id === phoneToastId ? phoneTeaWelcome() : null;
+        phoneToastSelection = toastWelcome === null ? null : { welcome: toastWelcome, bag };
+        if (toastWelcome !== null && phoneToastAttempt?.welcome === toastWelcome &&
+            phoneToastCount() < phoneToastAttempt.count) phoneToastAttempt = null;
       },
-      readPhoneTea,
-      onPhoneTea: drinkPhoneTea,
+      readPhoneTea: () => lastItemId === phoneToastId ? readPhoneToast() : readPhoneTea(),
+      onPhoneTea: (paint) => (paint.itemId === phoneToastId ? eatPhoneToast(paint) : drinkPhoneTea(paint)),
       canPlacePhoneTea: (rect) => {
         if (touchBar.active !== UiPanel.NONE || handle.textInputActive() ||
             touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() ||
