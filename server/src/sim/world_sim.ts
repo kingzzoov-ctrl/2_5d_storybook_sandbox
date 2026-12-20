@@ -7766,8 +7766,8 @@ export class WorldSim {
     throw new Error('512 世界状态已被替换、移除或未由本宿主读入，拒绝清理或覆盖');
   }
 
-  /** Non-periodic 512² saves share one transaction for replacement, tiles and water. */
-  private saveStandalone512(db: DbLike, roomId: string, nowMs: number, forceAll: boolean, replace: boolean) {
+  /** Archive replacements and non-periodic 512² saves share one transaction for replacement, tiles and water. */
+  private saveStandaloneWorld(db: DbLike, roomId: string, nowMs: number, forceAll: boolean, replace: boolean) {
     let native = false;
     const deferred: Array<() => void> = [];
     let readyToCommit = false;
@@ -7775,7 +7775,9 @@ export class WorldSim {
       native = this.assetCheckpointRootForSave(db);
       const saved = db.transaction(() => {
         if (replace) {
-          this.requireCurrentWorld512(db, roomId, loadWorldState(db, roomId));
+          const previous = loadWorldState(db, roomId);
+          if (this.sizeCells === 512) this.requireCurrentWorld512(db, roomId, previous);
+          else if (previous?.size_cells === 512) throw Error('小图归档不能替换同房的 512 世界');
           forgetRoomWorldSave(db, roomId);
           this.lastWorld512 = null;
         }
@@ -7850,6 +7852,7 @@ export class WorldSim {
        一个字节都不写,也不建表。 */
     if (typeof roomId !== 'string' || roomId.length === 0) return empty;
 
+    if (this.ordinaryAssetCommitUnknown) throw Error('资产提交或归档恢复未确认，暂停地形写入');
     /* ★ WS-FND-450:给了 `inTxn` ⇒ DDL 与漂移判定已由调用方在开事务之前做完,这里不再迁移
        (事务里不出现 `CREATE TABLE` / `schema_migrations` 写入)。 */
     const mig = inTxn === undefined ? migrateWorldPersistence(db, nowMs) : undefined;
@@ -7863,7 +7866,7 @@ export class WorldSim {
 
     // 普通长短轨已有外层事务。单独保存大图时也让地形、水位与格式登记共同提交。
     if (this.sizeCells === 512 && inTxn === undefined) {
-      return this.saveStandalone512(db, roomId, nowMs, forceAll, false);
+      return this.saveStandaloneWorld(db, roomId, nowMs, forceAll, false);
     }
 
     /* 世代判据:库里那一代的 seed 与本世界不同 ⇒ 整代作废。 */
@@ -8265,9 +8268,8 @@ export class WorldSim {
         resaved: false,
       };
     }
-    const replace512 = this.roomId !== '' && this.sizeCells === 512;
     const saveAt = Number.isFinite(opts.nowMs) ? Math.trunc(opts.nowMs as number) : Date.now();
-    if (replace512) {
+    if (this.roomId !== '') {
       this.assetCheckpointRootForSave(db);
       if (migrateWorldPersistence(db, saveAt).drift) throw new Error('归档回滚前发现世界存档迁移漂移');
     }
@@ -8277,11 +8279,9 @@ export class WorldSim {
     let resaved = false;
     if (this.roomId !== '') {
       this.fluidSavedSignature = -1;
-      if (replace512) this.saveStandalone512(db, this.roomId, saveAt, true, true);
-      else {
-        forgetRoomWorldSave(db, this.roomId);
-        this.saveDirtyChunksToDb(db, this.roomId, saveAt, true);
-      }
+      // Size must be checked before deletion, inside the transaction which
+      // also replaces chunks, roofs and water, even for a small archive.
+      this.saveStandaloneWorld(db, this.roomId, saveAt, true, true);
       resaved = true;
     }
     return { ok: true, applied: r.applied, resaved };
@@ -12983,6 +12983,8 @@ export class WorldSim {
     try {
       return this.applyRestoreWrite(gate, plan);
     } catch (err) {
+      // Unlike a rejected preflight, a write failure can leave a partial world.
+      if (this.roomId !== '') this.ordinaryAssetCommitUnknown = true;
       return {
         ok: false,
         code: RESTORE_FAIL.INTERNAL,
