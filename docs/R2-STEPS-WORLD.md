@@ -150,6 +150,8 @@
 
 **绯樱 W8 绕肩（[#514 草稿](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/514)）。** 只在候选图铺 `(62,15..17)` 三格，绕潜在北截后回 W5 须 29 格边。保留真实短栅、旧站牌与同侧干脚，未封原回廊，也未登记地图。现场接脚有阻仍只退到本侧最近已确认干地。
 
+**云缆本人双站认路（[#522 纯任务数据](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/522)）。** 迎风 `(13,14)`、背风 `(49,24)`、回程湾 `(34,29)` 均从原干脚读各自真牌。只走已核无阻的原路；旧演练校具和状态不充本人正式账，不把认路签成实停或运货。
+
 **对齐风廊、云缆、夜窑和回页前庭** · [认领与原范围](R2-TASK-BOARD.md#r2-wld-05) · [总索引](R2-EXECUTION.md)
 
 **先读**　[wind_cloud_passage_scene.ts](../server/src/world/chapters/wind_cloud_passage_scene.ts) · [cloud_cable_isles_scene.ts](../server/src/world/chapters/cloud_cable_isles_scene.ts) · [r2_archive_foyer_geography.ts](../server/src/world/chapters/r2_archive_foyer_geography.ts) · [r2_wind_cloud_passage.ts](../server/src/sim/r2_wind_cloud_passage.ts)
