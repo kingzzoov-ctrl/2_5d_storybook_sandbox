@@ -6,7 +6,11 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 12 月 20 日交接｜15:05（UTC+8）
+## 12 月 20 日交接｜15:10（UTC+8）
+
+- **普通 V1 已合：** [#537](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/537) 配方行按现有显示只剩两粒小麦提醒留种，仍按服务端背包重算。实际扣发、排序、可点性不变。
+
+- **R2 只读查询已合：** [#536](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/536) 河原原西、东磨脚到高岸 G 的干路纳入本地退路查询，仍逐格核干地、碰撞和双向可走；不挂玩家调用、不开放研磨或渡口。都未运行测试。
 
 - **普通 V1 已合：** [#532](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/532) 补墨瞳交差后的秘银锭和造炉配料，默认人设不再说住进蓝顶塔；[#533](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/533) 草甸完成引导写明东北木阶回镇、沿西街大路找闸伯；[#534](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/534) 本人普攻确未找到波波才显示这次没找到，不推断击败、脱战、奖励或入包。三项均独立静审，未运行测试。
 
