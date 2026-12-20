@@ -105,11 +105,15 @@ export interface PhoneTeaPaint {
   readonly bag: GameHudView['bag'];
   readonly count: number;
   readonly verify: boolean;
+  /** The original tea has no tag. Toast may use this slot only on an explicit new drawing. */
+  readonly itemId?: 602;
+  readonly reselect?: true;
 }
 
 export function samePhoneTeaPaint(a: PhoneTeaPaint | null, b: PhoneTeaPaint | null): boolean {
   return a !== null && b !== null && a.welcome === b.welcome && a.selection === b.selection &&
-    a.bag === b.bag && a.count === b.count && a.verify === b.verify;
+    a.bag === b.bag && a.count === b.count && a.verify === b.verify &&
+    a.itemId === b.itemId && a.reselect === b.reselect;
 }
 
 /** HUD 上玩家能点的东西。 */
@@ -573,7 +577,13 @@ export function createGameHud(): GameHud {
           b.setAttribute('role', 'button');
           b.setAttribute('aria-label', d.text);
           b.dataset.actionKey = d.key;
-          b.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); onAction(d.key); });
+          b.addEventListener('pointerdown', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            // A second finger is still a valid gather contact.
+            if (d.key === 'e' && (ev.pointerType === 'mouse' || ev.pointerType === 'pen') && ev.button > 0) return;
+            onAction(d.key);
+          });
           actionBtns.push(b);
         }
       }
@@ -642,6 +652,19 @@ export function createGameHud(): GameHud {
         // Retiring a drawing always destroys its identity, including a temporary hide with the same bag.
         if (next === null) teaExposure = null;
         else if (!samePhoneTeaPaint(teaExposure?.paint ?? null, next)) teaExposure = { paint: next };
+        const toast = next?.itemId === 602;
+        const useText = toast ? '吃吐司' : '喝茶';
+        if (tea.button.textContent !== useText) {
+          tea.button.textContent = useText;
+          tea.button.setAttribute('aria-label', toast ? '食用黄金麦香厚吐司' : '饮用暖心甜莓果茶');
+        }
+        const verifyText = toast ? next?.reselect === true ? '重选吐司' : '查包或重连' : '核对背包';
+        if (tea.verify.textContent !== verifyText) {
+          tea.verify.textContent = verifyText;
+          tea.verify.setAttribute('aria-label', !toast ? '饮用结果未确认，请核对当前背包和血条'
+            : next?.reselect === true ? '背包数量已变化；如要再吃一份，请从当前背包重新选择吐司'
+            : '食用结果未确认，请核对当前背包；仍不明时可重连后再确认');
+        }
         tea.button.style.visibility = next !== null && !next.verify ? 'visible' : 'hidden';
         tea.verify.style.visibility = next?.verify === true ? 'visible' : 'hidden';
         tea.content.style.marginRight = next !== null ? '46px' : '';

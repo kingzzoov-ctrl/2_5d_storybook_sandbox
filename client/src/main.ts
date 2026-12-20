@@ -599,6 +599,12 @@ function main(): void {
            ★ WS-FND-167:同一句话也进 HUD(`lastStateDetail`)—— 超时/拒因/版本不符
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
+          if (s === 'live') {
+            // A new welcome does not carry the previous connection's resident story marks.
+            npcStoryProgress = null;
+            npcStoryOwner = null;
+          }
+          if (s === 'live') stickTap = null; // 新欢迎不沿用上一轮手势的轻点资格。
           // Every accepted welcome, even another on the same socket, retires its painted recipe choices.
           retireDesktopCraft?.(s === 'live');
           if (s === 'live') onAlchemyWelcomed?.();
@@ -738,6 +744,7 @@ function main(): void {
         },
       }),
     });
+    handle.setNativeBossWarningLinkReady(() => session?.connectionTerrain.ready === true);
   }
 
   /* WASD → InputCmd → 本地预测 → 上行(2026-11-14,task-83 选乙)。
@@ -941,6 +948,9 @@ function main(): void {
   const phoneTeaId = 601;
   let phoneTeaSelection: { welcome: object; bag: typeof bag } | null = null;
   let phoneTeaAttempt: { welcome: object; count: number } | null = null;
+  const phoneToastId = 602;
+  let phoneToastSelection: { welcome: object; bag: typeof bag } | null = null;
+  let phoneToastAttempt: { welcome: object; count: number } | null = null;
   const phoneTeaWelcome = () => {
     const current = session, welcome = desktopCraftWelcome;
     // Untagged USE_ITEM receipts cannot identify a new welcome on the same wire.
@@ -975,11 +985,34 @@ function main(): void {
       // Keep the receipt and backpack on their existing paths; do not refund, retry or claim healing.
     }
   };
+  const phoneToastCount = () => bag.find((b) => b.id === phoneToastId)?.count ?? 0;
+  const readPhoneToast = (): PhoneTeaPaint | null => {
+    const welcome = phoneTeaWelcome(), selection = phoneToastSelection, count = phoneToastCount();
+    if (welcome === null || selection === null || selection.welcome !== welcome || lastItemId !== phoneToastId ||
+        !Number.isSafeInteger(count) || count <= 0) return null;
+    if (phoneToastAttempt?.welcome === welcome) {
+      // A lower count permits a new explicit selection, not a success claim about this request.
+      const reselect = count < phoneToastAttempt.count;
+      return { welcome, selection, bag, count, verify: true, itemId: phoneToastId,
+        ...(reselect ? { reselect: true as const } : {}) };
+    }
+    return selection.bag === bag ? { welcome, selection, bag, count, verify: false, itemId: phoneToastId } : null;
+  };
+  const eatPhoneToast = (painted: PhoneTeaPaint): void => {
+    const live = readPhoneToast();
+    if (live === null || live.verify || !samePhoneTeaPaint(painted, live) || handle.textInputActive()) return;
+    phoneToastAttempt = { welcome: live.welcome, count: live.count };
+    try {
+      if (!actionEntry.useItem({ itemId: phoneToastId }).sent) phoneToastAttempt = null;
+    } catch {
+      // No retry or receipt attribution. An unchanged unknown can be checked after a real reconnect.
+    }
+  };
   gameHud.mount(root, {
     onPrompt: () => { performPrompt(promptNow().action); },
     onGuardedPrompt: (offer, talk) => {
       const next = promptNow();
-      return guardJellyOfferTap(offer, next) || (coarsePointer && guardTouchedNpc(talk ?? null, next));
+      return guardJellyOfferTap(offer, next) || ((coarsePointer || session !== null) && guardTouchedNpc(talk ?? null, next));
     },
     onSelectItem: (id) => { tapPlaceMode = nextPlaceMode(tapPlaceMode, lastItemId, id); lastItemId = id; },
     /* 采集、拾取、拆除是三个独立触屏操作；不根据目标类型自动改发拆除。 */
@@ -999,9 +1032,13 @@ function main(): void {
         phoneTeaSelection = welcome === null ? null : { welcome, bag };
         if (welcome !== null && phoneTeaAttempt?.welcome === welcome &&
             phoneTeaCount() < phoneTeaAttempt.count) phoneTeaAttempt = null;
+        const toastWelcome = id === phoneToastId ? phoneTeaWelcome() : null;
+        phoneToastSelection = toastWelcome === null ? null : { welcome: toastWelcome, bag };
+        if (toastWelcome !== null && phoneToastAttempt?.welcome === toastWelcome &&
+            phoneToastCount() < phoneToastAttempt.count) phoneToastAttempt = null;
       },
-      readPhoneTea,
-      onPhoneTea: drinkPhoneTea,
+      readPhoneTea: () => lastItemId === phoneToastId ? readPhoneToast() : readPhoneTea(),
+      onPhoneTea: (paint) => (paint.itemId === phoneToastId ? eatPhoneToast(paint) : drinkPhoneTea(paint)),
       canPlacePhoneTea: (rect) => {
         if (touchBar.active !== UiPanel.NONE || handle.textInputActive() ||
             touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() ||
@@ -1176,6 +1213,15 @@ function main(): void {
   touchActions.subscribeOpened(() => { alchemyPanel.close(); bountyPanel.close(); });
   /* 头顶标识的悬赏事实(卷轴 / 锁 / 问号)由最近一次 LIST 的行折出来;`boot` 逐帧逐居民问一次,所以这里只做 O(行数 ≤ 8) 的读。 */
   handle.setBountyFactsSource((npcId) => bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0));
+  if (coarsePointer && session !== null) {
+    touchActions.setTouchCraftWelcomeSource(() => {
+      const current = session, owner = desktopCraftWelcome;
+      // Only the first real welcome on this wire can own an untagged bag.
+      return owner !== null && current?.ordinaryActionViewReady === true &&
+        craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
+        owner.actorId === handle.store.localPlayerId ? owner : null;
+    });
+  }
   // Fine-pointer crafting is its own entry; leave the three touch panel mounts unchanged.
   if (!coarsePointer && session !== null) {
     const mountCurrentDesktopCraft = (): void => {
@@ -1798,7 +1844,7 @@ function main(): void {
         },
         /* ★ WS-FND-485:选中的目标仍然有效 ⇒ 卡上画它(名字前挂「◎ 」);否则与基线一样取最近的怪。 */
         target: targetCardView(near),
-        ...(coarsePointer ? touchPromptToPaint() : {
+        ...((coarsePointer || session !== null) ? touchPromptToPaint() : {
           prompt: promptNow().text,
         }),
         offerPrompt: jellyOfferToPaint(meState),
@@ -1884,6 +1930,14 @@ function main(): void {
       }
       return;
     }
+    // 只挡原键盘决定为搭话的这一拍；其他 T 保持原道具分派。
+    if (ev.key.toLowerCase() === NPC_TALK_KEY && session?.state === 'live' && npcPromptWelcome() === null) {
+      if (promptNow().action.kind === 'talk') {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+      }
+      return;
+    }
     if (ev.key.toLowerCase() === NPC_TALK_KEY && talkToNearbyNpc()) {
       ev.preventDefault();
       /* 这一下已经归 NPC:别的监听(动作入口的 `T` = 使用道具)不该再处理它。 */
@@ -1937,6 +1991,8 @@ function main(): void {
       return;
     }
     ev.preventDefault();
+    // G drops one item per explicit press, not once per browser auto-repeat.
+    if (spec.action === 'DROP_ITEM' && ev.key.toLowerCase() === 'g' && ev.isTrusted === true && ev.repeat === true) return;
     session.sendAction({
       action: spec.action,
       x: cell.x,
@@ -1972,10 +2028,10 @@ function main(): void {
    */
   let stickRetakeId: number | null = null;
   /**
-   * ★ WS-FND-166:落指读数(轻点判定用)—— `null` = 这一指针没在摇杆上。
+   * ★ WS-FND-166:落指读数用于轻点判定；`null` 表示当前手势不能再判为轻点。
    * 只有**真的开了摇杆**的落指才记,被 UI 吃掉的那些不参与(否则"按面板"会被判成轻点攻击)。
    */
-  let stickTap: { at: number; x: number; y: number } | null = null;
+  let stickTap: { at: number; x: number; y: number; maxTravelPx: number } | null = null;
   /**
    * 触屏落指:开摇杆。★ WS-FND-166 两处新增(理由见上面「互斥」那段):
    * ```
@@ -1989,7 +2045,7 @@ function main(): void {
     if (pointerConsumedByUi(ev.clientX, ev.clientY)) { uiPointerSuppressions += 1; return; }
     if (stickPointerId !== null) return; /* 只跟第一根手指 */
     stickPointerId = ev.pointerId;
-    stickTap = { at: nowMs(), x: ev.clientX, y: ev.clientY };
+    stickTap = { at: nowMs(), x: ev.clientX, y: ev.clientY, maxTravelPx: 0 };
     stick.begin(ev.clientX, ev.clientY);
     /* 手柄出现在**手指底下**(浮动摇杆),固定角落会逼玩家先去找手柄 */
     stickUI.show(ev.clientX, ev.clientY);
@@ -2012,6 +2068,11 @@ function main(): void {
         stickTap = null;
       }
       return;
+    }
+    if (stickTap !== null) {
+      // 只记本指针离落点的最远距离；回中不抹掉这段拖动。
+      stickTap.maxTravelPx = Math.max(stickTap.maxTravelPx,
+        Math.hypot(ev.clientX - stickTap.x, ev.clientY - stickTap.y));
     }
     stick.moveTo(ev.clientX, ev.clientY);
     /* 帽的位移**从基点算**,基点只有一个出处(`stick.origin`)⇒ 视觉与判定用同一对坐标。
@@ -2039,7 +2100,7 @@ function main(): void {
     if (tap !== null && ev.type === 'pointerup') {
       const verdict = tapAttackVerdict({
         durationMs: nowMs() - tap.at,
-        travelPx: Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y),
+        travelPx: Math.max(tap.maxTravelPx, Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y)),
       });
       lastTouchIntent = verdict.reason;
       if (verdict.attack) { tapAttacks += 1; attackNearest('tap'); }
@@ -2049,11 +2110,27 @@ function main(): void {
   window.addEventListener('pointermove', onStickMove);
   window.addEventListener('pointerup', onStickEnd);
   window.addEventListener('pointercancel', onStickEnd);
+  const cancelUnfocusedStick = (): void => {
+    if (stickPointerId === null && stickRetakeId === null) return;
+    // The old finger may lift outside this page. Never turn it into a tap or a reconnect retake.
+    stickPointerId = null;
+    stickRetakeId = null;
+    stickTap = null;
+    stick.end();
+    stickUI.hide();
+  };
+  const onStickVisibilityChange = (): void => {
+    if (document.visibilityState === 'hidden') cancelUnfocusedStick();
+  };
+  window.addEventListener('blur', cancelUnfocusedStick);
+  document.addEventListener('visibilitychange', onStickVisibilityChange);
   const detachStick = (): void => {
     window.removeEventListener('pointerdown', onStickDown);
     window.removeEventListener('pointermove', onStickMove);
     window.removeEventListener('pointerup', onStickEnd);
     window.removeEventListener('pointercancel', onStickEnd);
+    window.removeEventListener('blur', cancelUnfocusedStick);
+    document.removeEventListener('visibilitychange', onStickVisibilityChange);
     stick.end();
     stickUI.hide();
   };

@@ -327,7 +327,7 @@ import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, 
    生物 → 玩家的打击在**结算前**过一次射线遮挡 —— 修前隔着 1 格墙也能打中
    (`docs/DAMAGE-LOOP.md` D2),因为这条判定在仓库里**根本不存在**。 */
 import { losBlocked } from '../world/vision.ts';
-import type { GroundItem, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
+import type { GroundItem, GroundItemTarget, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
 import { DamageKind } from '../mobs/behaviors.ts';
 /* 玩家 → 生物 方向的伤害管线(task-33 接线)。
    `damage.ts` 与 `weapons.ts` 此前只在 `tests/**` 里被引用,生产闭包中没有它们;
@@ -2125,6 +2125,7 @@ export class WorldSim {
   private readonly ordinaryAssetTransactionActive: WorldSimOptions['ordinaryAssetTransactionActive'];
   /** 原生根提交不明时保留当前脏数据，不允许本宿主再写这批资产。 */
   private ordinaryAssetCommitUnknown = false;
+  private ordinaryAssetUnknownAt: Readonly<{ db: DbLike; roomId: string; grid: WorldGrid }> | null = null;
   constructor(opts: WorldSimOptions = {}) {
     this.sizeCells = Math.max(16, Math.trunc(opts.sizeCells ?? 64));
     this.fluidBudget = Math.max(1, Math.trunc(opts.fluidBudget ?? FLUID_CELL_BUDGET));
@@ -2266,6 +2267,7 @@ export class WorldSim {
       players: () => this.mobPlayers,
       groundItems: () => this.mobGround,
       consumeGroundItem: (itemId, count) => this.consumeGroundItem(itemId, count),
+      consumeGroundStack: (itemId, target) => this.consumeGroundStack(itemId, target),
       setFloor: (x, y, floor) => {
         /* 写 FLOOR 层。用 `setCell` 而非直接改 tile —— 后者会绕过水位投影。 */
         this.setCell(Math.floor(x), Math.floor(y), { floor });
@@ -3274,12 +3276,27 @@ export class WorldSim {
       if (nearX !== undefined && nearY !== undefined && radius !== undefined) {
         if (Math.hypot(g.x - nearX, g.y - nearY) > radius) continue;
       }
-      const take = Math.min(left, g.count);
-      g.count -= take;
-      left -= take;
-      if (g.count <= 0) this.mobGround.splice(i, 1);
+      left -= this.debitGroundStackAt(i, left);
     }
     return want - left;
+  }
+
+  /** 只从仍在本地面账里的原堆扣一件。原堆变化或不见时，不搜索替代品。 */
+  private consumeGroundStack(itemId: number, target: GroundItemTarget): number {
+    const i = this.mobGround.indexOf(target.stack);
+    if (i < 0) return 0;
+    const g = this.mobGround[i]!;
+    if (groundItemId(g) !== itemId || g.x !== target.x || g.y !== target.y ||
+        !Number.isSafeInteger(g.count) || g.count < 1) return 0;
+    return this.debitGroundStackAt(i, 1);
+  }
+
+  private debitGroundStackAt(i: number, count: number): number {
+    const g = this.mobGround[i]!;
+    const take = Math.min(count, g.count);
+    g.count -= take;
+    if (g.count <= 0) this.mobGround.splice(i, 1);
+    return take;
   }
 
   /**
@@ -7532,6 +7549,14 @@ export class WorldSim {
     },
   ) {
     const nativeRoot = this.assetCheckpointRootForSave(db);
+    if (nativeRoot) {
+      if (typeof roomId !== 'string' || roomId.length === 0) {
+        throw new Error('房间系统台账需要非空 roomId');
+      }
+      if (roomId !== this.roomId) {
+        throw new Error('原生资产短保存必须使用本宿主的房间号');
+      }
+    }
     const { led, snap, sys, runtime, ck } = this.saveAssetCheckpoint(db, roomId, nowMs, input, nativeRoot);
     return {
       ledgerSaved: led.saved,
@@ -7551,6 +7576,14 @@ export class WorldSim {
       worldStateRow: ck.worldStateRow,
       worldStateBytes: ck.worldStateBytes,
     };
+  }
+
+  /** Narrow read of an existing unknown outcome; false is not a save receipt. */
+  ordinaryAssetCommitUnknownFor(db: DbLike, roomId: string): boolean {
+    const hold = this.ordinaryAssetUnknownAt;
+    return this.ordinaryAssetCommitUnknown && hold !== null &&
+      roomId !== '' && this.roomId === roomId && hold.roomId === roomId &&
+      hold.db === db && hold.grid === this.grid;
   }
 
   private assetCheckpointRootForSave(db: DbLike): boolean {
@@ -7606,6 +7639,7 @@ export class WorldSim {
     if (nativeRoot) this.assertOrdinaryAssetRootIdle(db);
 
     const deferred: Array<() => void> = [];
+    const grid = this.grid;
     const field = this.fluid, seed = this.worldSeed, biome = this.biomeName;
     let readyToCommit = false;
     let out: ReturnType<WorldSim['writeAssetSegments']>;
@@ -7628,6 +7662,7 @@ export class WorldSim {
         }
         if (!knownUncommitted) {
           this.ordinaryAssetCommitUnknown = true;
+          this.ordinaryAssetUnknownAt = { db, roomId, grid };
           throw new Error('本房原生资产提交结果未确认，已暂停资产保存：' + thrownText(error), { cause: error });
         }
       }
