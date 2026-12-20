@@ -660,6 +660,8 @@ export interface AlchemyPanel {
 
 const RECOVERY_LINE = '上次投炉结果未确认。可点「取回」，或核对背包后点「另开」。';
 const COLLECT_RECOVERY_LINE = '上次取回结果未确认。请核对背包，再手动点「取回」或「另开」。';
+const MANUAL_COLLECT_REFUSAL_LINE = '这次取回未执行。';
+const MANUAL_COLLECT_WAIT_LINE = '这次取回待确认。';
 const RECOVERY_WAIT_LINE = '这次取回还没确认。点「停止」只停止等待，不会撤销或重发。';
 const RECOVERY_STOPPED_LINE = '这次取回结果仍未知。请核对背包，重新进入后再试。';
 const REPEATED_WELCOME_LINE = '连接收到重复入场信息。上次炼制可能仍在途，请刷新重连，核对背包后手动点「取回」。';
@@ -768,6 +770,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
   let line = '';
   let lineIsCollectReceipt = false;
   let latestOwnCollect: string | null = null;
+  let manualCollect: { owner: AlchemyOwner; entry: HTMLElement; replacesRefusal: boolean } | null = null;
   let unconfirmedLine: string | null = null;
   let bagSig = '';
   let noticeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -845,6 +848,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
   });
 
   function stopOldLink(sent?: RetiredAlchemySend): void {
+    manualCollect = null;
     if (sent !== undefined) owner = sent.owner;
     if (owner !== null && (sent !== undefined || inflight || brew.active || pollStoppedOnSend)) {
       recovery = true;
@@ -968,7 +972,11 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     els.picked.textContent = repeatedWelcome ? '炼金已暂停' : !ready ? '正在同步背包…' : recovery ? '请核对本次背包' : pick.itemIds.length === 0
       ? `选 ${ALCHEMY_MIN_PICK}~${ALCHEMY_MAX_PICK} 件材料`
       : `已选 ${pick.itemIds.length} 件(点一行加一件)`;
-    const normalLine = pick.refused === null ? line : lineIsCollectReceipt ? `${pick.refused}\n${line}` : pick.refused;
+    const manualWaiting = line === '' && manualCollect?.replacesRefusal === true && ready && receivesForOwner &&
+      !recovery && owner === manualCollect.owner && els.entry === manualCollect.entry && readWait?.() != null;
+    const statusLine = manualWaiting ? MANUAL_COLLECT_WAIT_LINE : line;
+    const normalLine = pick.refused === null ? statusLine : lineIsCollectReceipt || manualWaiting
+      ? `${pick.refused}\n${statusLine}` : pick.refused;
     const recoveryPrompt = recoveryWasCollect ? COLLECT_RECOVERY_LINE : RECOVERY_LINE;
     els.status.textContent = repeatedWelcome ? REPEATED_WELCOME_LINE
       : unanswered && stoppedWaiting ? RECOVERY_STOPPED_LINE
@@ -1026,7 +1034,26 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       render();
       return;
     }
-    if (!ports.collect() && !tellLocalWait()) say('连接断了:重连后再取回');
+    const clickedOwner = owner, entry = els?.entry, read = readOwner, wait = readWait;
+    const refusalToReplace = open && lineIsCollectReceipt && line === MANUAL_COLLECT_REFUSAL_LINE &&
+      clickedOwner !== null && read?.() === clickedOwner && wait?.() === null;
+    if (!ports.collect()) {
+      if (!tellLocalWait()) say('连接断了:重连后再取回');
+      return;
+    }
+    // Only this manual tap owns the native gate's sole actual alchemy send.
+    if (clickedOwner !== null && entry !== undefined && owner === clickedOwner && els?.entry === entry &&
+        ready && receivesForOwner && readOwner?.() === clickedOwner && readWait?.() != null) {
+      const replacesRefusal = refusalToReplace && readOwner === read && readWait === wait &&
+        lineIsCollectReceipt && line === MANUAL_COLLECT_REFUSAL_LINE;
+      manualCollect = { owner: clickedOwner, entry, replacesRefusal };
+      if (replacesRefusal) {
+        // The old refusal must not reappear after this flight settles or loses view proof.
+        line = '';
+        lineIsCollectReceipt = false;
+        render();
+      }
+    }
   }
 
   function build(layer = el(S_LAYER)): NonNullable<typeof els> {
@@ -1087,6 +1114,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
 
   return {
     bindConnection(read, wait) {
+      manualCollect = null;
       readOwner = read;
       readWait = wait;
       render();
@@ -1137,6 +1165,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       render();
     },
     markResultUnconfirmed() {
+      manualCollect = null;
       brew.cancel();
       unconfirmedLine = readWait?.() ?? null;
       if (unconfirmedLine !== null) say(unconfirmedLine);
@@ -1175,6 +1204,8 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       inflight = false;
       const collectOwner = owner;
       const collectLine = ordinaryCollectLine(receipt);
+      const manual = manualCollect;
+      manualCollect = null;
       brew.onResult(receipt);
       if (collectLine !== null && owner === collectOwner && ready && receivesForOwner && !recovery) {
         line = collectLine;
@@ -1184,6 +1215,14 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
         // Keep the status row in agreement when the generic renderer lacks the owned blank-name proof.
         if (Array.isArray(rows) && rows.some((row) => isRecord(row) && row.ok === true &&
             typeof row.itemName === 'string' && row.itemName.trim() === '')) ports.say(collectLine);
+      } else if (manual !== null && owner === manual.owner && els?.entry === manual.entry &&
+                 ready && receivesForOwner && !recovery && unconfirmedLine === null &&
+                 readOwner?.() === manual.owner && readWait?.() === null &&
+                 receipt.ok === false && receipt.effect === undefined && isWireText(receipt.reason) &&
+                 (receipt.kind === 'THROTTLED' || receipt.kind === 'PERMISSION' || receipt.kind === 'NOT_IMPLEMENTED')) {
+        // The current gate cleared its flight for a rejection before mailbox work.
+        line = MANUAL_COLLECT_REFUSAL_LINE;
+        lineIsCollectReceipt = true;
       }
       pick = pickAfterReceipt(pick, receipt);
       names.remember(receipt);
@@ -1191,6 +1230,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
     },
     dispose() {
       inflight = false;
+      manualCollect = null;
       readOwner = null;
       readWait = undefined;
       owner = null;
