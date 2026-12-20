@@ -1,7 +1,5 @@
 # 九区地形、交通与回程
 
-> WLD-02 执行中：世界｜河原双磨进退水坐标与 H/F 干脚、G 回路｜12 月 20 日 17:30 北京时间｜基线 `6c81f7b4ad515611cb8e32bc19973b2d9b1a98d6`
-
 读 [R2-PRODUCTION-REGION-CONTRACT.md](R2-PRODUCTION-REGION-CONTRACT.md) 的具体版本，再对 [r2_production_regions.ts](../server/src/world/r2_production_regions.ts) 和 [r2_region_content_registry.ts](../server/src/world/r2_region_content_registry.ts)。[WS-01-terrain.md](WS-01-terrain.md) 说明地形读写。文中坐标均为所引地图的格索引，格心与最终刚体位置分别记录，不按地名猜版本。每条路要留下「区键／图版／原门 → 真实路径 → 对岸落点 → 退路 → 关闭原因」。通行写入交给总装，地图只说明能否走。
 
 [总索引与交接模板](R2-EXECUTION.md) · [认领板](R2-TASK-BOARD.md) · **先核对本人任务的实时状态。** 文件链接是排查起点，不授予写权。以下验收场景均为待核要求，测试暂停期间只做静态核对。
@@ -57,6 +55,8 @@
 - **交件**　交双向门表、本人准入与落脚记录给 [R2-QUE-04](R2-STEPS-STORY.md#r2-que-04) 和 [R2-INT-05](R2-STEPS-HOST.md#r2-int-05)，逐段标出仍关闭的入口。
 
 ## R2-WLD-02
+
+> WLD-02 执行中：世界｜河原双磨进退水坐标与 H/F 干脚、G 回路｜12 月 20 日 17:30 北京时间｜基线 `6c81f7b4ad515611cb8e32bc19973b2d9b1a98d6`
 
 > **首田独立图版留草稿**｜[#563](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/563) 候选只将 (20,12) 原空干路转为空耕地，原地形、既有 @1、旧档、G 与两磨退路不改；未登记、未种麦。 仅静态复核，未运行。
 
