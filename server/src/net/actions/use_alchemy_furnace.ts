@@ -722,6 +722,17 @@ function templateReceipt(out: ActionOutcome, itemId: number): ActionOutcome {
   if (!out.ok || out.effect === undefined) return out;
   const cert = out.effect.certificate;
   const cc = typeof cert === 'object' && cert !== null ? (cert as EffectRecord).craftCount : undefined;
+  const rawNote = typeof out.effect.galleryNote === 'string' ? out.effect.galleryNote : null;
+  const consumed = out.effect.consumed;
+  const paid = consumed !== null && typeof consumed === 'object' && !Array.isArray(consumed)
+    ? Object.entries(consumed) : [];
+  const [materialId, units] = paid[0] ?? [];
+  // Use the successful template's own debit, never the request or a gallery count.
+  const countedKindsAsUnits = out.kind === 'OK' && out.reason === undefined && out.effect.itemId === itemId &&
+    typeof out.effect.produced === 'number' && Number.isSafeInteger(out.effect.produced) && out.effect.produced > 0 &&
+    cert === null && rawNote === '材料件数 1 不在 [2,4]' && paid.length === 1 &&
+    typeof materialId === 'string' && /^[1-9]\d*$/.test(materialId) && ITEM_BY_ID.has(Number(materialId)) &&
+    typeof units === 'number' && Number.isSafeInteger(units) && units >= FORGE_MIN_ITEMS && units <= FORGE_MAX_ITEMS;
   const effect: EffectRecord = {
     phase: 'done',
     route: 'template',
@@ -730,7 +741,7 @@ function templateReceipt(out: ActionOutcome, itemId: number): ActionOutcome {
     count: typeof out.effect.produced === 'number' ? out.effect.produced : 1,
     /* 世界源没有陈列记账能力时没有计数 ⇒ 0(不编造),原因在 `note`。 */
     craftCount: typeof cc === 'number' ? cc : 0,
-    note: typeof out.effect.galleryNote === 'string' ? out.effect.galleryNote : null,
+    note: countedKindsAsUnits ? `本次用了 ${units} 件同类材料，陈列记录未确认。` : rawNote,
   };
   return { ok: true, kind: 'OK', effect };
 }
