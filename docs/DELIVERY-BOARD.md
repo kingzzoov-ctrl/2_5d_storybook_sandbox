@@ -10,6 +10,7 @@
 
 - **普通 V1 派对：** [#438](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/438) HUD 把房间已选模式与本局比分／倒计时分开显示；零计时只报没有倒计时，不推断尚未开局或已结算。赛制和权限不变。
 - **普通 V1 Boss 预警：** [#441](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/441) 在联机断开或当前连接尚未确认本人完整快照时隐藏旧原生预警圈与文字，不改血条、伤害、选怪或单机／演示；未运行测试。
+- **普通 V1 悬赏交付：** [#443](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/443) 交付前核对原任务、原发布者和托管归属；不符就拒绝，不扣包、不发奖。原固定任务、合法转任、过期及撤销不变；未运行测试。
 - **普通 V1 存档止损：** [#434](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/434) 同一原生普通房的上笔资产提交明确处于未知时，旧购买在扣币及改变订单和库存前拒绝。不判断上笔结算、不扩大正式货架权限、不覆盖重启或换宿主，也不修复旧背包。
 - **普通 V1 口信：** [#433](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/433) 明确桂姨只收口信、不取背包汤勺；甜点尝池支线指向糖屋篝火西北的脆脆。[#436](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/436) 云帆收话后指玩家回闪闪处，不将口信回执称作飞艇已修。
 - **普通 V1 任务标记：** [#431](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/431) 启用本次连接时撤掉上次的新居民差事标记，等本人当前进度帧再显示。旧差事和奖励不变；不是背包来源或可交物品已验收。
