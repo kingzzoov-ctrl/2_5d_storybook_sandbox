@@ -8,6 +8,8 @@
 
 ## 12 月 20 日交接｜14:22（UTC+8）
 
+- **溪湾北坡草稿：** [#529](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/529) 只在独立作者图铺 30 格干路和 1 格牌龛，保留原北缘、R09 实水桥、R14 和隔带。本候选未注册或运行，北坡不跨绯樱。
+
 - **普通 V1 已合：** [#526](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/526) 糖霜旧果冻差事提示萤光溶洞、甜点奇境都可找到跳跳菇，矿工营地到姜饼糖屋沿原陆路来。不改六颗实交、奖励或区域访问；静态复核，未跑测试。
 
 - **回页固定任务数据：** [#524](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/524) 分列夜窑原手册的回铃规则和回页北簿四栏，札记止于这两份独立证据；真人潮盐两联／当代工单仍分别验，单靠札记不结步或开下一步。尚未实装正式查阅或通行。
