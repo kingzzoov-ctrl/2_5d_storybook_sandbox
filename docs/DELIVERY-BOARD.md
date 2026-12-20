@@ -8,7 +8,7 @@
 
 ## 12 月 20 日交接｜15:36（UTC+8）
 
-- **普通 V1 已合：** [#541](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/541) 校正樱子的温泉回血说法，不改数值；[#542](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/542) 补云白页的云海任务前置与原陆路；[#543](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/543) 每炉单独说明取回缺料时该炉没扣料、没发货，补齐后重新投炉。只做独立静审。
+- **普通 V1 已合：** [#541](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/541) 校正樱子的温泉回血说法，不改数值；[#542](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/542) 补云白页的云海任务前置与原陆路；[#543](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/543) 每炉单独说明取回缺料时该炉没扣料、没发货，补齐后重新投炉。[#545](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/545) 克洛诺斯普通打击命中却零扣血时，复用实扣反馈，不表示破盾。只做独立静审。
 
 - **R2 待接：** 河原首田已有不截回路的选址候选；现版不热改。两磨实况缺原设备状态生产者，地形标记不当负载；[#539](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/539) 仅明确本人同一访次的实读及回访规则。
 
