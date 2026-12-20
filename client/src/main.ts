@@ -599,6 +599,11 @@ function main(): void {
            ★ WS-FND-167:同一句话也进 HUD(`lastStateDetail`)—— 超时/拒因/版本不符
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
+          if (s === 'live') {
+            // A new welcome does not carry the previous connection's resident story marks.
+            npcStoryProgress = null;
+            npcStoryOwner = null;
+          }
           if (s === 'live') stickTap = null; // 新欢迎不沿用上一轮手势的轻点资格。
           // Every accepted welcome, even another on the same socket, retires its painted recipe choices.
           retireDesktopCraft?.(s === 'live');
