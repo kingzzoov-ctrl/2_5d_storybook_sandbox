@@ -6,8 +6,9 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 12 月 20 日最新核对｜11:01（UTC+8）
+## 12 月 20 日最新核对｜11:06（UTC+8）
 
+- **普通 V1 任务标记：** [#431](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/431) 启用本次连接时撤掉上次的新居民差事标记，等本人当前进度帧再显示。旧差事和奖励不变；不是背包来源或可交物品已验收。
 - **普通 V1 键盘：** [#429](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/429) 长按空格的浏览器自动重复不再额外排入跳跃，原初次按键、松开后再按、空格连攻及方向控制保持。
 - **普通 V1 炼金回执：** [#425](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/425) 手机手动取回确在操作邮箱前被拒时明确显示本次未执行；新请求真发出才撤下上次拒绝，状态不明仍不补判。自动轮询、停止及恢复不变。
 - **普通 V1 任务指引：** [#422](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/422) 从驼铃交完长绳口信后先回集市北侧沙沙；[#423](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/423) 交完池边的柴后到姜饼糖屋营地篝火西北找脆脆，不远绕蛋糕山。 [#419](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/419) 阿绘的暖黄页指向真实竹哨口信和阿绯归铃前置，再回镇出示原木；[#420](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/420) 墨瞳指出露水不能直接投炉，并指向确实使用露水的原造炉配方。任务、奖品、配方和炼金效果未改。
