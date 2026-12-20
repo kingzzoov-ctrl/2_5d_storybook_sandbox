@@ -458,8 +458,8 @@ function brewTemplateProduct(
     });
     return {
       ok: false, kind: 'INVALID',
-      reason: `产物收不下(${gain.rejectCode ?? '被拒'})⇒ 材料已退回`
-        + (refund.allowed ? '' : `(退回也被拒:${refund.rejectCode ?? '被拒'})`),
+      reason: `产物收不下(${gain.rejectCode ?? '被拒'})⇒ `
+        + (refund.allowed ? '材料已退回' : `材料退回被拒(${refund.rejectCode ?? '被拒'})，请核对背包。`),
     };
   }
 
