@@ -1,0 +1,128 @@
+/** Personal preconditions of read-the-terraces. Neither observation claims
+ * a mill reading, alters water, grants grain or completes a chapter. */
+import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
+import type { SqlConnection } from '../db/driver.sqlite.ts';
+import type { WorldSim } from '../sim/world_sim.ts';
+import { ORCHARD_FIELDS, ORCHARD_MAP, ORCHARD_NODES, ORCHARD_SITES,
+  type OrchardCell } from '../world/chapters/orchard_valley_scene.ts';
+import { dawnCreekTransactionState, type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
+
+type Point='dry'|'flood';
+type Context<S>={
+  db:SqlConnection;world:WorldSim;installation:string;room:string;
+  current(s:S):TrustedDawnCreekSeat|null;
+  clearFoot(actor:string,foot:OrchardCell):boolean;
+};
+const table='r2_orchard_terrace_reading_v1';
+const sites={
+  dry:{foot:ORCHARD_NODES.drying,sign:ORCHARD_SITES.drySign.at,sample:ORCHARD_NODES.drying},
+  flood:{foot:ORCHARD_NODES.floodedEdge,sign:ORCHARD_SITES.wetSign.at,sample:[22,18] as const},
+};
+const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
+const valid=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v);
+
+export function bindOrchardTerraces<S>(host:Context<S>){
+  const {db,world:w,installation,room}=host;
+  const idle=()=>dawnCreekTransactionState(db)==='idle';
+  const active=()=>dawnCreekTransactionState(db)==='active';
+  let busy=false;
+  function install(){
+    if(!active())throw Error('No terrace installation transaction');
+    db.exec(`CREATE TABLE ${table} (
+      seq INTEGER PRIMARY KEY,installation TEXT NOT NULL,room TEXT NOT NULL,map TEXT NOT NULL,fields TEXT NOT NULL,
+      actor TEXT NOT NULL,visit INTEGER NOT NULL CHECK(visit>=2),request TEXT NOT NULL,
+      point TEXT NOT NULL CHECK(point IN ('dry','flood')),frame INTEGER NOT NULL CHECK(frame>=0),
+      fx INTEGER NOT NULL,fy INTEGER NOT NULL,sx INTEGER NOT NULL,sy INTEGER NOT NULL,
+      amount INTEGER NOT NULL CHECK((point='dry' AND amount=0) OR (point='flood' AND amount BETWEEN 1 AND 1000)),
+      UNIQUE(installation,actor,request)
+    ) STRICT;
+    CREATE INDEX r2_orchard_terrace_by_visit_v1 ON ${table}(installation,actor,visit,point,seq)`);
+  }
+  function unchanged(s:S,a:TrustedDawnCreekSeat){
+    const b=host.current(s);
+    return b?.actorId===a.actorId&&b.visit===a.visit&&a.region==='orchard-valley'&&b.region===a.region;
+  }
+  function tile([x,y]:OrchardCell,obj:number){
+    const grid=w.grid.fieldsAt(x,y),i=w.fluid.index(x,y);
+    return grid.elev===Elevation.GROUND&&grid.base===BaseFluid.GRASS&&grid.obj===obj&&
+      w.grid.floorIdAt(x,y)===302&&!w.grid.isSolidAt(x,y)&&w.fluid.solid[i]===0&&
+      w.fluid.elev[i]===grid.elev&&w.fluid.base[i]===grid.base&&w.fluid.amountAt(x,y)===0;
+  }
+  function sample(point:Point){
+    const {foot,sign,sample:[x,y]}=sites[point];
+    if(!tile(foot,0)||!tile(sign,516))return null;
+    if(point==='dry')return w.fluid.amountAt(x,y);
+    // The reader stays on the last dry approach. The adjacent deep row
+    // must actually contain water, not just a painted water texture.
+    const c=w.grid.fieldsAt(x,y),f=w.fluid,i=f.index(x,y),amount=f.amountAt(x,y);
+    return tile([21,18],0)&&c.elev===Elevation.DEEP&&c.base===BaseFluid.SHALLOW_WATER&&
+      c.obj===0&&c.floor===0&&f.elev[i]===c.elev&&f.solid[i]===0&&f.kindAt(x,y)==='WATER'&&
+      Number.isInteger(amount)&&amount>0&&amount<=1000?amount:null;
+  }
+  function present(actor:string,point:Point){
+    const p=w.playerPosition(actor),v=w.vitalsOf(actor),foot=sites[point].foot;
+    return !!p&&p.z===0&&Math.floor(p.x)===foot[0]&&Math.floor(p.y)===foot[1]&&
+      !!v&&!v.downed&&Number.isFinite(v.hp)&&v.hp>0&&host.clearFoot(actor,foot);
+  }
+  function reading(a:TrustedDawnCreekSeat,point:Point,request?:string){
+    const row=db.get(`SELECT * FROM ${table} WHERE installation=? AND actor=? AND `+
+      (request===undefined?'visit=? AND point=? ORDER BY seq DESC LIMIT 1':'request=?'),
+      request===undefined?[installation,a.actorId,a.visit,point]:[installation,a.actorId,request]);
+    if(!row)return null;
+    const {foot:[fx,fy],sample:[sx,sy]}=sites[point];
+    if(row.room!==room||row.map!==ORCHARD_MAP||row.fields!==ORCHARD_FIELDS||row.visit!==a.visit||
+       row.point!==point||!valid(row.request)||row.fx!==fx||row.fy!==fy||row.sx!==sx||row.sy!==sy||
+       typeof row.frame!=='number'||!Number.isSafeInteger(row.frame)||row.frame<0||row.frame>w.frame||
+       typeof row.amount!=='number'||!Number.isInteger(row.amount)||
+       (point==='dry'?row.amount!==0:row.amount<1||row.amount>1000))throw Error('Stale terrace request');
+    return Object.freeze({point,visit:a.visit,request:row.request,frame:row.frame,amount:row.amount});
+  }
+  function read(s:S){
+    if(busy||!idle())return deny('terrace-unavailable');
+    busy=true;
+    try{
+      const a=host.current(s);
+      if(!a)return deny('no-current-orchard-visit');
+      const dry=reading(a,'dry'),flood=reading(a,'flood');
+      const compared=!!dry&&!!flood&&dry.amount===sample('dry')&&flood.amount===sample('flood');
+      if(!unchanged(s,a)||!idle())return deny('terrace-unavailable');
+      return Object.freeze({status:'own-terrace-readings' as const,visit:a.visit,dry,flood,compared,
+        next:!dry||dry.amount!==sample('dry')?'dry':!compared?'flood':'mill-inspection-required'});
+    }catch{return deny('terrace-unavailable');}finally{busy=false;}
+  }
+  function observe(s:S,request:unknown,point:Point){
+    if(busy||!idle()||!valid(request))return deny('bad-terrace-request');
+    busy=true;
+    try{
+      const a=host.current(s);
+      if(!a||!idle())return deny('no-current-orchard-visit');
+      const receipt=db.transaction(()=>{
+        if(!active()||!unchanged(s,a))throw Error('Lost orchard seat');
+        const prior=reading(a,point,request);
+        if(prior)return prior;
+        if(!present(a.actorId,point))return null;
+        const amount=sample(point),frame=w.frame;
+        if(amount===null)return null;
+        const latest=reading(a,point);
+        if(latest?.amount===amount)return null;
+        const {foot,sample:cell}=sites[point];
+        const write=db.run(`INSERT INTO ${table}
+          (installation,room,map,fields,actor,visit,request,point,frame,fx,fy,sx,sy,amount)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          [installation,room,ORCHARD_MAP,ORCHARD_FIELDS,a.actorId,a.visit,request,point,frame,...foot,...cell,amount]);
+        const saved=reading(a,point,request);
+        if(write.changes!==1||saved?.frame!==frame||saved.amount!==amount||!unchanged(s,a)||!active()||
+           !present(a.actorId,point)||sample(point)!==amount||w.frame!==frame)throw Error('Terrace changed');
+        return saved;
+      });
+      if(!receipt)return deny('need-new-reading-at-original-sign');
+      if(!idle()||!unchanged(s,a))return deny('terrace-unconfirmed');
+      const saved=reading(a,point,request);
+      if(!saved||saved.frame!==receipt.frame||saved.amount!==receipt.amount||!idle()||!unchanged(s,a))
+        return deny('terrace-unconfirmed');
+      return Object.freeze({status:'own-terrace-receipt' as const,...saved});
+    }catch{return deny('terrace-unconfirmed');}finally{busy=false;}
+  }
+  return {install,actions:Object.freeze({read,
+    dry:(s:S,id:string)=>observe(s,id,'dry'),flood:(s:S,id:string)=>observe(s,id,'flood')})};
+}

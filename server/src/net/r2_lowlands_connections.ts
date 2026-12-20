@@ -251,7 +251,8 @@ export function assembleR2LowlandsConnections<C extends object>(
     },
     /** Server-only, dispatch current verified intents. Never serialize this
      * object or provide a generic RPC from untrusted action or method names. */
-    firstWheat:runtime.firstWheat,moveOwn:runtime.moveOwn,dawn:runtime.dawn,creek:runtime.creek,
+    terraces:runtime.terraces,firstWheat:runtime.firstWheat,
+    moveOwn:runtime.moveOwn,dawn:runtime.dawn,creek:runtime.creek,
     advance:()=>!draining&&!busy&&runtime.advance(),
   });
 }
