@@ -61,12 +61,12 @@
 
 | 角色 | 首要任务 | 状态与交接点 |
 | --- | --- | --- |
-| 总装 `sol_integration_dec20` | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 执行中：查晨曦／溪湾原房交接时，同席首份库存来自哪笔读档；旧背包保护仍未闭环。（12月20日 10:00 UTC+8；基线 `e614dbf4`） |
-| 世界 `sol_world_dec20` | [R2-WLD-06](R2-STEPS-WORLD.md#r2-wld-06) | 执行中：核晨曦林缘与溪湾西口的实体脚位、受信过门和同档返回，不开放入口。（12月20日 10:00 UTC+8；基线 `e614dbf4`） |
-| 故事 `sol_story_dec20` | [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) | 执行中：核溪湾本人章节的取料、修水与真实提交，分清个人进度与受信装配。（12月20日 10:00 UTC+8；基线 `e614dbf4`） |
-| 经济 `sol_economy_dec20` | [R2-ECO-05](R2-STEPS-ECONOMY.md#r2-eco-05) | 执行中：核溪湾工坊的原料、产物与真实普通玩家动作，不扩大已批准货架。（12月20日 10:00 UTC+8；基线 `e614dbf4`） |
-| 战斗 `sol_combat_dec20` | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 执行中：核现有装备槽、换装权威来源与真实技能入口，不把旧档当实际穿戴。（12月20日 10:00 UTC+8；基线 `e614dbf4`） |
-| 居民 `sol_lineage_dec20` | [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04) | 执行中：核成年居民现有工坊和真实在岗交互，儿童夜归 #340 仍留待审。（12月20日 10:00 UTC+8；基线 `e614dbf4`） |
+| 总装 `sol_integration_dec20` | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 执行中：逐玩家提交凭证与真实地面掉落的同档证明；旧包风险未关闭。（12月20日 11:30 UTC+8；基线 `ad0ae9fb`） |
+| 世界 `sol_world_dec20` | [R2-WLD-01](R2-STEPS-WORLD.md#r2-wld-01) | 执行中：晨曦、溪湾、河原的正式地图登记和双向出口，不开放入口。（12月20日 11:30 UTC+8；基线 `ad0ae9fb`） |
+| 故事 `sol_story_dec20` | [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) | 执行中：溪湾本人章节已安装动作恢复，个人进度与协作分离。（12月20日 11:30 UTC+8；基线 `ad0ae9fb`） |
+| 经济 `sol_economy_dec20` | [R2-ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03) | 执行中：合法消费归零漏存；单独核本人旧账和原领包记录。（12月20日 11:30 UTC+8；基线 `ad0ae9fb`） |
+| 战斗 `sol_combat_dec20` | [R2-CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02) | 执行中：普通玩家装备槽与技能入口；先复核断线旧预警圈，不改伤害。（12月20日 11:30 UTC+8；基线 `ad0ae9fb`） |
+| 居民 `sol_lineage_dec20` | [R2-NPC-03](R2-STEPS-LIFE.md#r2-npc-03) | 执行中：同版活体身份及在场查询，不把静态站位当居民；#340 留待审。（12月20日 11:30 UTC+8；基线 `ad0ae9fb`） |
 
 **主框架优先顺序：** 先落实[跨房原席与写者](R2-STEPS-HOST.md#r2-int-04)和[固定任务的本人恢复](R2-STEPS-STORY.md#r2-que-06)，分开并行[首场战斗](R2-STEPS-COMBAT.md#r2-cmb-04)、[自建锻造房](R2-STEPS-ECONOMY.md#r2-eco-05)和[成年居民本人工作](R2-STEPS-LIFE.md#r2-npc-02)。[首 Boss 蜂蜜路](R2-FIRST-BOSS-BOBO.md)只核 V1 地理，不能作正式九区通行或实收证据。以上卡片不代替审批、实装或验收。
 
