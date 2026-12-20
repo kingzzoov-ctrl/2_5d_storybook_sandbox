@@ -64,7 +64,7 @@
 | --- | --- | --- |
 | 总装 `sol_int_1308` | [R2-INT-03](R2-STEPS-HOST.md#r2-int-03) | 继续：受信三房冷开只读预检，缺旧写者封档证据不接管；原请求残身补丁仍待交。 |
 | 世界 `sol_world_1308` | [R2-WLD-01](R2-STEPS-WORLD.md#r2-wld-01) | 继续：#503／#507 地图草稿未注册；绯樱闭栅绕岸下一步只核独立图版和实脚。 |
-| 故事 `sol_story_1308` | [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) | 已合 #508 三条原口信指路；继续补普通本人主线下一段可落地条件。 |
+| 故事 `sol_story_1308` | [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) | 已合 #508 三条原口信指路；[#515](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/515) 糖汐原台本人收条文案已合，真入库与回执写者待接。 |
 | 经济 `sol_economy_1308` | [R2-ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02) | 继续：D3 退休原号补丁候选、河原原批不串普通包；炼金退料回执独立静审。 |
 | 战斗 `sol_combat_1308` | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 已合 #505 河谷倒地拒扣；P1 预警与实际判伤尚不同步，不接假提示。 |
 | 居民 `sol_lineage_1308` | [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04) | 继续：禾子与萤叔是制作定义；按有效地图核真实岗位脚，仍无新入口或写权。#340 留审。 |
