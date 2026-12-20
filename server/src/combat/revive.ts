@@ -272,6 +272,10 @@ export interface TouchReviveOutcome {
 
 export const TOUCH_RADIUS = 0.9;
 
+export function touchReviveInRange(distance: number): boolean {
+  return distance <= TOUCH_RADIUS;
+}
+
 /**
  * 触摸救援:距离 ≤ 0.9 格、按住互动键累计 reviveTime(默认 1.0s)→ 半血复活。
  * 中途松手进度归零(设计上不留存)。
@@ -281,11 +285,12 @@ export function touchRevive(input: TouchReviveInput): TouchReviveOutcome {
   if (downed.state !== BodyState.GHOST_BUBBLE) {
     return { downed, revived: false, result: null };
   }
-  if (input.distance > TOUCH_RADIUS) {
+  if (!touchReviveInRange(input.distance)) {
     return { downed: { ...downed, reviveProgress: 0, rescuerId: null }, revived: false, result: null };
   }
   const need = REVIVE_TIME * (input.reviveTimeMul ?? 1.0);
-  const reviveProgress = Math.round((downed.reviveProgress + dt) * 1000) / 1000;
+  const carriedProgress = downed.rescuerId === input.rescuerId ? downed.reviveProgress : 0;
+  const reviveProgress = Math.round((carriedProgress + dt) * 1000) / 1000;
   if (reviveProgress < need) {
     return {
       downed: { ...downed, reviveProgress, rescuerId: input.rescuerId },
@@ -408,14 +413,17 @@ export function flagRevive(input: {
   if (downed.state !== BodyState.GHOST_BUBBLE || input.distance > FLAG_REVIVE_RADIUS) {
     return { downed: { ...downed, reviveProgress: 0 }, revived: false, result: null };
   }
-  const reviveProgress = Math.round((downed.reviveProgress + dt) * 1000) / 1000;
+  /* 旗与近人不借读条；这里不改变原本的选旗或旗实例判定。 */
+  const carriedProgress = downed.rescuerId === null ? downed.reviveProgress : 0;
+  const reviveProgress = Math.round((carriedProgress + dt) * 1000) / 1000;
   if (reviveProgress < FLAG_REVIVE_TIME) {
-    return { downed: { ...downed, reviveProgress }, revived: false, result: null };
+    return { downed: { ...downed, reviveProgress, rescuerId: null }, revived: false, result: null };
   }
   const maxHp = input.progress.maxHp;
   return {
     downed: {
       ...downed, state: BodyState.NORMAL, reviveProgress: 0, invulnSec: MANUAL_REVIVE_INVULN,
+      rescuerId: null,
       bubbleStacks: 0,
     },
     revived: true,
