@@ -311,14 +311,13 @@ Enter    选中光标那一档 ⇒ 发 SET_PARTY_MODE(载荷 partyMode = 冻结�
   `keyGroups()` / `keyCollisions()` 钉住(那张表由**真表**算出:`ACTION_KEYS` /
   `ENTRY_KEYS` / `HOTBAR_KEYS` / `PANEL_KEYS` / `EASEL_TOOL_KEYS` / `PARTY_SELECT_KEYS` /
   `MOVE_KEYS` + 五个单键,不手抄第二份清单)。
-- 选了模式 = **改赛制**(影响全房,含正在跑的那一局);`V`(`START_PARTY`)只把
-  **房间已选**的模式开成一局,它**不设模式**。
+- 选择模式只更新**房间已选**的赛制,不会替换正在进行那一局的规则。
+  `V`(`START_PARTY`)用已选赛制开局,不负责选择模式。
 - 权限(OWNER/ADMIN)在**服务端**判(`net/room.ts` 的 `authorize`),客户端不预判:
   被拒时状态条会显示回执那一句 `派对模式 ✗ ...`,不是"按了没反应"。
 
 **比分 HUD**:`meta.partyMode / partyTimer / scoreA / scoreB` 四个字段的唯一消费者是
-`ui/party_hud.ts` 的 `partyHudOf()`;没有赛局时(`partyMode = 0`)它返回 `active:false`、
-`text:''`,屏幕上部**什么都不画**(不会留一条"剩余 0s · 红 0 : 0 蓝"的假 HUD)。
+`ui/party_hud.ts` 的 `partyHudOf()`。模式为 0 或未知时隐藏；否则将本局倒计时和比分与「已选」分开。倒计时为零只显示「无倒计时」,不区分未开局和已结算。
 
 **急行(急单)开工条件**:世界侧(`world_sim.ts::stepRushEntry`)按**三条**顺序判定
 「食堂建成(`COZY_CANTEEN` = 506 + 519)→ 三工位在场(506 汤锅 / 508 披萨炉 / 507 切菜台)

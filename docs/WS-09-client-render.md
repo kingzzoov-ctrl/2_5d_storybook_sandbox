@@ -1,5 +1,7 @@
 # WS-09 2.5D 舞台渲染与客户端 UI
 
+[溪湾水情卡](R2-CREEK-WATERWORKS.md)供专属宿主按需挂载，来源、裁片、显存估算和卸载顺序见该页。未接 v1 或默认场景。
+
 > 工作流编号:WS-09
 > 代码位置:`client/src/stage/*.ts`(8 个)、`client/src/ui/*.ts`(6 个)、`client/src/audio.ts`、`client/src/three/stage_assembly.ts`
 > 测试:`tests/WS-09.test.ts`(59 条断言)

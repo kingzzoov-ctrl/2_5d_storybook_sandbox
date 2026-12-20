@@ -1,11 +1,27 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+R2 的[溪湾水情读口](R2-CREEK-WATERWORKS.md)绑定受信宿主当前原生刚体对象与访次，逐次核同一存档。原生刚体被替换，即使标识和脚点未变也须撤下旧卡。只读操作不占用原联机协议，失效时由宿主立即关闭。
+
 > 对应设计手册 §7.1(存档与持久化)、§7.2(状态 Schema)、§2.1(20Hz 高频帧)。
 > 冻结层依赖:`shared/types/tile.ts`、`shared/types/physics.ts`、`shared/types/entities.ts`、`shared/constants/items.ts`。
 
 ---
 
 ## 1. 职责边界
+
+### 普通小档冷读后的首次地形保存
+
+[总装](R2-STEPS-HOST.md#r2-int-02) · [WorldSim](../server/src/sim/world_sim.ts) · [世界状态行](../server/src/db/repo.ts) · [水位编码](../server/src/world/fluid.ts)
+
+复核 [#204](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/204) 时发现，冷启动恢复会记录水位签名。之后首次只改地形时，旧实现没有热态提交记录可供复核，整行更新会把 `fluid_blob` 写成空值。问题要到下一次启动才显现。
+
+- 自开 SQLite 在恢复前后均确认不在事务中，且恢复到绑定的本房间，才考虑冷读依据。地形块读取有错、水位解码有错、落在实墙、超过上限、种子或群系不合、逐格水量不一致均不建立。只记来源和对象身份，不留第二份水表。
+- 原生资产事务首次保存前核房间、原连接、本代水场、种子、群系和尺寸。原行丢失或换代时在旧代清理前退出。仅改地形时再从原行逐格复核水量、容量和实墙。匹配则沿用原字节，冲突抛错，整个事务回滚，保留脏标。水量已变继续走原序列化路径。
+- 没有地形或水位改动时不额外更新世界行。确认提交后转入已有热态规则，提交结果未知仍按 [#200](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/200) 暂停资产保存。重建世界、重置及归档恢复均撤销旧依据。
+
+如在关房时中止，沿 [#210](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/210) 的 `closeError` 传递原因。[启动脚本](../scripts/play.ts)按关房提示输出，避免把未知结果说成已确定失败。未配置存储不会触发该提示，不额外调用保存。
+
+集中验收须留出两个重启点。用原生小档记录 A 水位，首次重启读回后仅改一块干地并保存，再次重启比对 A 的每格水量和新地形。另核换种子、原行被删、改墙、同尺寸坏字节与事务回滚。此处是源码复核计划，未运行。旧适配器、损坏或已丢失的历史水表、跨进程唯一写权、512² 原始水表超过 1 MiB 的问题仍未解决。
 
 R2 专用存档的 [D2 签后原件补偿](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)由正式章节、邮站和水务在同一 SQLite 连接完成。新读口 `courierRecoveryStatus` 属受信宿主，`creek.post.reclaim` 只接受当前本人会话和原件序号。未映射为 v1 网络动作，不增加线协议字段。
 

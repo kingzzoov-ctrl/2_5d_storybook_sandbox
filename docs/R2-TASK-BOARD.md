@@ -61,12 +61,12 @@
 
 | 角色 | 首要任务 | 状态与交接点 |
 | --- | --- | --- |
-| 总装 `sol_integration_dec19` | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 进行中：核旧包绑定原席、真空／未知与场景同次提交；采集和拾取风险已静证，保护尚未合入。 |
-| 世界 `sol_world_dec19` | [R2-WLD-06](R2-STEPS-WORLD.md#r2-wld-06) | 进行中：普通翠竹林真实采集/接续；发条、绯樱指路已合；跨区原门回程未开放。 |
-| 故事 `sol_story_dec19` | [R2-QUE-06](R2-STEPS-STORY.md#r2-que-06) | 进行中：终章与已接旧差事的真实对话次序；旧 AI 闲聊盖新任务回执的方案待审，未发布。 |
-| 经济 `sol_economy_dec19` | [R2-ECO-05](R2-STEPS-ECONOMY.md#r2-eco-05) | 进行中：离线手机合成材料提示；#404 已知锻造拒绝文案已合，金穗水车未新增现场入口。 |
-| 战斗 `sol_combat_dec19` | [R2-CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04) | 进行中：普通泡泡既有困住时长；键盘连击与重复跳草案待审，高地起跳未改。 |
-| 居民 `sol_lineage_dec19` | [R2-NPC-04](R2-STEPS-LIFE.md#r2-npc-04) | 进行中：普通成年工坊的真实玩家交互；糖霜现有用法文案已合，#340 留待审。 |
+| 总装 `sol_integration_dec20` | [R2-INT-02](R2-STEPS-HOST.md#r2-int-02) | 执行中：首读背包与真实落物同根证；旧背包归零未闭环。（12月20日 12:30 UTC+8；基线 `6dabc533`） |
+| 世界 `sol_world_dec20` | [R2-WLD-01](R2-STEPS-WORLD.md#r2-wld-01) | 执行中：溪湾 D2 退回原邮台的备用路线及原单前置；河原正式登记未开。（12月20日 12:30 UTC+8；基线 `6dabc533`） |
+| 故事 `sol_story_dec20` | [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03) | 执行中：原固定差事本人领取、交付和下一章证据；不以悬赏或旧台词代提交。（12月20日 12:30 UTC+8；基线 `6dabc533`） |
+| 经济 `sol_economy_dec20` | [R2-ECO-06](R2-STEPS-ECONOMY.md#r2-eco-06) | 执行中：原生炼金取回明确拒绝后的本人恢复；旧炉持久证未闭环。（12月20日 12:30 UTC+8；基线 `6dabc533`） |
+| 战斗 `sol_combat_dec20` | [R2-CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02) | 执行中：普通手机确见的实怪选敌；原地救援候选等待发布审查。（12月20日 12:30 UTC+8；基线 `6dabc533`） |
+| 居民 `sol_lineage_dec20` | [R2-NPC-02](R2-STEPS-LIFE.md#r2-npc-02) | 执行中：成年居民采集旧目标与另一人的有效预约；#340 留待审。（12月20日 12:30 UTC+8；基线 `6dabc533`） |
 
 **主框架优先顺序：** 先落实[跨房原席与写者](R2-STEPS-HOST.md#r2-int-04)和[固定任务的本人恢复](R2-STEPS-STORY.md#r2-que-06)，分开并行[首场战斗](R2-STEPS-COMBAT.md#r2-cmb-04)、[自建锻造房](R2-STEPS-ECONOMY.md#r2-eco-05)和[成年居民本人工作](R2-STEPS-LIFE.md#r2-npc-02)。[首 Boss 蜂蜜路](R2-FIRST-BOSS-BOBO.md)只核 V1 地理，不能作正式九区通行或实收证据。以上卡片不代替审批、实装或验收。
 
@@ -218,7 +218,10 @@
 > R2-ART-10｜Codex｜待审｜937fc83｜[原件入库 #140](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/140) · 099750a｜`art/r2/source/ui/feedback/v1/`｜待独立复审｜[6b6d873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/6b6d87376c3b7c11f80073032d0799f673efe74c) · [手机界面与图章](../art/r2/source/ui/feedback/v1/README.md)｜仅静态稿，未修改客户端，未验设备｜核对三种尺寸、提示状态与裁片，交 ART-12 接入｜2026-12-18 10:44 UTC+8
 
 - [ ] **R2-ART-11｜P2｜可领｜音频＋界面：音效和静音提示。** 15 个声音位置，逐项列来源、触发、停止和无声替代。 <a name="r2-art-11"></a>[执行卡](R2-STEPS-ART.md#r2-art-11)
-- [ ] **R2-ART-12｜P1｜可领｜技术美术＋总装：图集、预算与房间显示。** 按包核来源和预算，接入须取到同访次权威投影，交失效、降级与资源回收路径。 <a name="r2-art-12"></a>[执行卡](R2-STEPS-ART.md#r2-art-12)
+- [ ] **R2-ART-12｜P1｜进行中｜技术美术＋总装：图集、预算与房间显示。** 按包核来源和预算，接入须取到同访次权威投影，交失效、降级与资源回收路径。 <a name="r2-art-12"></a>[执行卡](R2-STEPS-ART.md#r2-art-12)
+
+> R2-ART-12｜Codex｜水情卡子项待审｜d543237｜`feat/r2-art12-live-creek-gauges`｜溪湾水务只读、低地访次、私有卡片与导出脚本｜待独立复审｜[原实现 4798897](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/4798897f7d92adf50c5a13c4467afe63c0336ff4) · [含 #216 暂停和同名换体撤卡 e432025](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/e432025d16701aa9c3035fc9a14a158e5166af4c) · [装配与预算](R2-CREEK-WATERWORKS.md)｜原件未独审，正式入房、实际撤权通知与设备未验｜先查同人换访、低水回落及图页迟到，再评估场景接线｜2026-12-18 14:25 UTC+8
+
 - [ ] **R2-ART-13｜P1｜后续｜独立验收：整体制作接入后的真机与画面验收。** 同版设备矩阵、可读性、低动效、性能与恢复证据，交 REL-01。 <a name="r2-art-13"></a>[执行卡](R2-STEPS-ART.md#r2-art-13)
 
 ## 提交前

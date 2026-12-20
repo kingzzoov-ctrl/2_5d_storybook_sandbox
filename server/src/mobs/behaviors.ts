@@ -45,6 +45,13 @@ export function noDamage(events: string[] = []): DamageResult {
 
 export interface GroundItem { id: number; x: number; y: number; count: number; }
 
+/** 本次从地面视图选中的原堆与原点，不用物品编号替代堆。 */
+export interface GroundItemTarget {
+  readonly stack: GroundItem;
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface WorldPlayer {
   id: string;
   x: number;
@@ -63,7 +70,8 @@ export interface MobWorld {
   probe(x: number, y: number): boolean;
   players(): readonly WorldPlayer[];
   groundItems(): readonly GroundItem[];
-  consumeGroundItem(itemId: number, count: number): number;
+  /** 指定原堆时只扣该堆，并返回实际件数；无精确能力不得回落到按编号扣。 */
+  consumeGroundItem(itemId: number, count: number, target?: GroundItemTarget): number;
   setFloor(x: number, y: number, floor: number): void;
   placeObj(x: number, y: number, obj: number): void;
   spawnItem(x: number, y: number, itemId: number, count: number): void;
@@ -243,17 +251,17 @@ export class SlimeAi extends BaseMobAi {
         const d = Math.hypot(g.x - rt.x, g.y - rt.y);
         if (d < bd) { bd = d; best = g; }
       }
+      const { x, y } = best;
       rt.mem.targetIsBerry = 1;
-      rt.mem.berryX = best.x;
-      rt.mem.berryY = best.y;
+      rt.mem.berryX = x;
+      rt.mem.berryY = y;
       /* 朝甜莓移动(移动逻辑与追击共用)。 */
-      const u = unit(best.x - rt.x, best.y - rt.y);
+      const u = unit(x - rt.x, y - rt.y);
       rt.x += u.x * 3.0 * dt;
       rt.y += u.y * 3.0 * dt;
       rt.mem.moveX = u.x;
       rt.mem.moveY = u.y;
-      if (bd <= 0.6) {
-        world.consumeGroundItem(ITEM.BERRY, 1);
+      if (bd <= 0.6 && world.consumeGroundItem(ITEM.BERRY, 1, { stack: best, x, y }) === 1) {
         rt.mem.scale = Math.min(3, (rt.mem.scale ?? 1) + 1);
       }
       return [];

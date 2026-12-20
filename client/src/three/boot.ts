@@ -404,6 +404,8 @@ export interface BootHandle {
    * 从没调用过 ⇒ 昼夜钟退回本地占位钟(旧服务端 / 刚进页面,行为与接线前逐位相同)。
    */
   setServerClockHour: (hour: number, first: boolean) => void;
+  /** 仅联机装配注入：当前 socket 已打开且 welcome 生效；不是地形或姿态收据。 */
+  setNativeBossWarningLinkReady: (readReady: () => boolean) => void;
 }
 
 
@@ -2722,9 +2724,11 @@ export function boot(container: HTMLElement): BootHandle {
     if (q.get('recipe') === '1') refreshRecipe();
   }
 
-  // 换线前的画面可能被保留；本人 FULL 未确认时只撤原生预警，不清血条，也不改显式 demo。
+  let nativeBossWarningLinkReady: (() => boolean) | null = null;
+  // 旧画面可能保留到下次 open；只撤原生预警，不清血条，也不改显式 demo。
   const nativeBossWarningUnconfirmed = (): boolean =>
-    authority.authorityStale === true && authority.state.bosses.length !== 0;
+    authority.state.bosses.length !== 0
+    && (authority.authorityStale === true || nativeBossWarningLinkReady?.() === false);
 
   /* ── 组装一帧的 UI 绘制状态 ──
    *
@@ -3734,6 +3738,7 @@ export function boot(container: HTMLElement): BootHandle {
     /* ★ WS-FND-254:服务端世界钟点的入口(`main.ts` 的 `onClock` 调它)。时间用 `performance.now()`:
        与 rAF 时间戳(`frameNowMs`)同一时基;rAF 时间戳偶尔比事件回调早几毫秒,`serverClockAt` 对此有保护(不倒退)。 */
     setServerClockHour: (hour, first) => { serverClockPush(serverClock, hour, performance.now(), first); },
+    setNativeBossWarningLinkReady: (readReady) => { nativeBossWarningLinkReady = readReady; },
     summary: () => ({
       /* ★ WS-FND-301:`cells` 与 HUD 那行**同一来源**,逐分支镜像 HUD 的写入(不造第二份状态):
          服务器块已落地 ⇒ `terrainCellsNow()`(`hud.setWorld(terrainCellsNow(), …)` 读的那个数),

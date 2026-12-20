@@ -450,7 +450,9 @@ export function turnIn(
       const open = firstIncompleteObjective(q);
       if (open !== -1) return { ok: false, reason: 'OBJECTIVES_INCOMPLETE', objectiveIndex: open };
       const escrow = store.getEscrowByQuest(q.questId);
-      if (escrow === null) return { ok: false, reason: 'ESCROW_MISSING' };
+      if (escrow === null || escrow.questId !== q.questId || escrow.npcId !== q.issuerNpcId) {
+        return { ok: false, reason: 'ESCROW_MISSING' };
+      }
       const delivery = deliveryStacks(q);
       for (const s of delivery) {
         if (port.count(req.playerId, s.itemId) < s.count) return { ok: false, reason: 'MISSING_DELIVERY', itemId: s.itemId };

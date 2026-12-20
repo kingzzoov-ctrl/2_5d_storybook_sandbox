@@ -102,11 +102,11 @@ export class InputSource {
    */
   private jumpLatched = false;
 
-  /** 按下(幂等:重复 keydown 不会重复计数 —— 浏览器会自动重复)。 */
-  press(key: string): void {
+  /** 按下。浏览器自动重复仍登记按键，但不重新锁存跳跃。 */
+  press(key: string, browserRepeat = false): void {
     const k = key.toLowerCase();
     this.down.add(k);
-    if (k === ' ' || k === 'spacebar') this.jumpLatched = true;
+    if (!browserRepeat && (k === ' ' || k === 'spacebar')) this.jumpLatched = true;
   }
 
   /** 松开。 */
@@ -164,7 +164,7 @@ export class InputSource {
   }
 }
 
-type KeyboardInputEvent = { key: string; defaultPrevented?: boolean };
+type KeyboardInputEvent = { key: string; defaultPrevented?: boolean; isTrusted?: boolean; repeat?: boolean };
 const DIRECTION_KEYS: ReadonlySet<string> = new Set(Object.values(MOVE_KEYS).flat());
 
 /** `attachKeyboard` 需要的最小 DOM 形状 —— 便于用假对象测(不引 DOM 类型)。 */
@@ -185,7 +185,7 @@ export function attachKeyboard(target: KeyboardEventTarget, source: InputSource)
       source.release(ev.key);
       return;
     }
-    source.press(ev.key);
+    source.press(ev.key, ev.isTrusted === true && ev.repeat === true);
   };
   const onUp = (ev: KeyboardInputEvent): void => source.release(ev.key);
   /* ⚠️ 失焦必须清空:否则「按住 W → 切到别的窗口 → 松手」时,

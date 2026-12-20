@@ -607,6 +607,8 @@ export function createNpcLive(
       return nearestIn(wireCache, x, y, radius);
     },
     engage(npcId: string): boolean {
+      // 普通文件房最后一拍已失败时，不把展示缓存或半拍位置当成原成年居民当前可驻足的身体。
+      if (ordinaryFile && health.failing && sim.activeBodyOf(npcId)?.stage === 'ADULT') return false;
       /* 用本层自己数的钟:与 `tick` 喂给内核的是同一条时间线(不读墙上时钟,保持确定性)。
          先问原居民内核,再问孩子内核:搭话成功的孩子也原地站住 `NPC_TALK_HOLD_MS`(内核既有逻辑)。
          没入册走动的孩子(超名额站桩)两个内核都不认,回 false。 */
