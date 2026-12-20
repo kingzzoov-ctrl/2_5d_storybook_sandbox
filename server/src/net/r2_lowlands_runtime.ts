@@ -2,6 +2,7 @@
  * verifies admissions; this assembly opens no sockets and creates no credential. */
 import { randomUUID } from 'node:crypto';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
+import { bindOrchardTerraces } from './r2_orchard_terraces.ts';
 import { bindOrchardFirstWheat } from './r2_orchard_first_wheat.ts';
 import { bindLowlandsWriters } from './r2_lowlands_writer.ts';
 import { RoomStatus } from '../db/repo.ts';
@@ -641,7 +642,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
           ?{db,room:{...domain,region,mapVersion,roomId:room.id}}:null,
         services:{fixedChapter:()=>region===orchard?[]:[region],
           gameplay:()=>region!==orchard?['region-crossing']:orchardFields?
-            ['high-bank-return','first-wheat','hand-harvest']:['high-bank-return']},
+            ['high-bank-return','first-wheat','hand-harvest','terrace-readings']:['high-bank-return']},
       }))throw Error('Unregistered Lowlands room');
     }
   }
@@ -693,6 +694,16 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       });
     }catch{return null;}
   }
+  const terraces=high&&orchardFields?bindOrchardTerraces<S>({
+    db,world:high.world,installation,room:high.room.id,
+    current(s){
+      if(placing||transferring||!ownsInstallation('ready'))return null;
+      const a=seat(s);
+      return a?.region===orchard&&high.room.status===RoomStatus.OPEN?a:null;
+    },
+    clearFoot:(actor,foot)=>stand(orchard,ORCHARD_MAP,foot,actor)&&
+      padFree(orchard,foot,high.world.physics.bodies.get(actor)),
+  }):null;
   const wheat=high&&orchardFields?bindOrchardFirstWheat<S>({
     store:writers.adapters[orchard],domain,installation,room:high.room,world:high.world,
     pause:value=>{wheatPaused=value;},
@@ -720,6 +731,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   if(!validSave()||dawnCreekTransactionState(db)!=='idle')throw Error('Lost Lowlands installation');
   db.transaction(()=>{
     wheat?.install();
+    terraces?.install();
     if(dawnCreekTransactionState(db)!=='active'||!ownsInstallation('installing')||
        rooms.some(id=>id!==null&&db.get('SELECT owner_id FROM rooms WHERE id=?',[id])?.owner_id!==ownerId)||
        db.run(`UPDATE ${marker} SET phase='ready' WHERE slot=1 AND installation=? AND phase='installing'`,
@@ -731,6 +743,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   return Object.freeze({
     normalEntry:false as const,
     firstWheat:wheat?.actions??null,
+    terraces:terraces?.actions??null,
     closeVacant,
     /** Private chapter receipt. Re-read by the bridge before any departure. */
     creekHandoff:bridge.creek.ownHandoff,
