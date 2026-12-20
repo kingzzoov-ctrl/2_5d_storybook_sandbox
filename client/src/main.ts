@@ -1183,6 +1183,15 @@ function main(): void {
   touchActions.subscribeOpened(() => { alchemyPanel.close(); bountyPanel.close(); });
   /* 头顶标识的悬赏事实(卷轴 / 锁 / 问号)由最近一次 LIST 的行折出来;`boot` 逐帧逐居民问一次,所以这里只做 O(行数 ≤ 8) 的读。 */
   handle.setBountyFactsSource((npcId) => bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0));
+  if (coarsePointer && session !== null) {
+    touchActions.setTouchCraftWelcomeSource(() => {
+      const current = session, owner = desktopCraftWelcome;
+      // Only the first real welcome on this wire can own an untagged bag.
+      return owner !== null && current?.ordinaryActionViewReady === true &&
+        craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
+        owner.actorId === handle.store.localPlayerId ? owner : null;
+    });
+  }
   // Fine-pointer crafting is its own entry; leave the three touch panel mounts unchanged.
   if (!coarsePointer && session !== null) {
     const mountCurrentDesktopCraft = (): void => {
