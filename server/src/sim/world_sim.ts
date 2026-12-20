@@ -326,7 +326,7 @@ import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, 
    生物 → 玩家的打击在**结算前**过一次射线遮挡 —— 修前隔着 1 格墙也能打中
    (`docs/DAMAGE-LOOP.md` D2),因为这条判定在仓库里**根本不存在**。 */
 import { losBlocked } from '../world/vision.ts';
-import type { GroundItem, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
+import type { GroundItem, GroundItemTarget, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
 import { DamageKind } from '../mobs/behaviors.ts';
 /* 玩家 → 生物 方向的伤害管线(task-33 接线)。
    `damage.ts` 与 `weapons.ts` 此前只在 `tests/**` 里被引用,生产闭包中没有它们;
@@ -2265,6 +2265,7 @@ export class WorldSim {
       players: () => this.mobPlayers,
       groundItems: () => this.mobGround,
       consumeGroundItem: (itemId, count) => this.consumeGroundItem(itemId, count),
+      consumeGroundStack: (itemId, target) => this.consumeGroundStack(itemId, target),
       setFloor: (x, y, floor) => {
         /* 写 FLOOR 层。用 `setCell` 而非直接改 tile —— 后者会绕过水位投影。 */
         this.setCell(Math.floor(x), Math.floor(y), { floor });
@@ -3273,12 +3274,27 @@ export class WorldSim {
       if (nearX !== undefined && nearY !== undefined && radius !== undefined) {
         if (Math.hypot(g.x - nearX, g.y - nearY) > radius) continue;
       }
-      const take = Math.min(left, g.count);
-      g.count -= take;
-      left -= take;
-      if (g.count <= 0) this.mobGround.splice(i, 1);
+      left -= this.debitGroundStackAt(i, left);
     }
     return want - left;
+  }
+
+  /** 只从仍在本地面账里的原堆扣一件。原堆变化或不见时，不搜索替代品。 */
+  private consumeGroundStack(itemId: number, target: GroundItemTarget): number {
+    const i = this.mobGround.indexOf(target.stack);
+    if (i < 0) return 0;
+    const g = this.mobGround[i]!;
+    if (groundItemId(g) !== itemId || g.x !== target.x || g.y !== target.y ||
+        !Number.isSafeInteger(g.count) || g.count < 1) return 0;
+    return this.debitGroundStackAt(i, 1);
+  }
+
+  private debitGroundStackAt(i: number, count: number): number {
+    const g = this.mobGround[i]!;
+    const take = Math.min(count, g.count);
+    g.count -= take;
+    if (g.count <= 0) this.mobGround.splice(i, 1);
+    return take;
   }
 
   /**
