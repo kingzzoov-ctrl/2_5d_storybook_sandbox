@@ -8,6 +8,9 @@
 
 ## 12 月 20 日交接｜14:02（UTC+8）
 
+- **潮盐固定步骤：** [#517](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/517) 补陆岬与岛台的两张本人原联、不同记录事实和归档回撤；只是任务数据，不开归档、收货或通行。
+- **河原工位草稿：** [#518](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/518) 两台磨各认自己的机位与原秤，只读作者布局；未实装研磨、原批托管或白名单新入口。
+
 - **R2 任务数据已合：** [#515](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/515) 糖汐固定任务记录本人原收条、拒收与撤回说明；尚无实际入库、已收证明或普通入口。
 
 - **普通 V1 已合：** [#510](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/510) 退料被拒不再报已退，[#511](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/511) 重放拒绝若仅部分回滚，分别提示产物收回和材料退回；不改变扣发、判重或等待。[#512](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/512) 桌面合成任务指向已存在的「制作配方」。三项只做独立静审，未跑测试。
