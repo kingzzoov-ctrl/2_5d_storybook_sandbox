@@ -367,6 +367,8 @@ export function createActionBinding(opts: {
         if (k === 'n' && ENTRY_KEYS[k]?.slot === 'craft' && ev.repeat === true) return;
         // 搜索已消费的数字 4 或系统自动重复，不是另一次明确播种。
         if (HOTBAR_KEYS[k]?.slot === 'placeAutomation' && (ev.defaultPrevented === true || ev.repeat === true)) return;
+        // 搜索输入与系统自动重复不代表另一次明确投喂。
+        if (k === '1' && HOTBAR_KEYS[k]?.slot === 'breedTame' && (ev.defaultPrevented === true || ev.repeat === true)) return;
         if ((ENTRY_KEYS[k] ?? HOTBAR_KEYS[k])?.slot === 'buyItem') {
           // 搜索在本入口之前消费的数字不是购买意图。
           if (ev.defaultPrevented === true) return;
