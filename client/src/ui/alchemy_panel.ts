@@ -1197,12 +1197,19 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
         if (!recoveryCollectPending) return;
         const wasStopped = stoppedWaiting;
         if (wasStopped) {
-          // Stop did not cancel the one actual manual collect. Be passive unless
-          // its admitted live link cleared the flight and really delivered cargo.
-          const e = receipt.effect;
+          // Stop did not cancel the one actual manual collect.
           if (readOwner === null || owner === null || !ready || readOwner() !== owner ||
-              readWait?.() !== null || unconfirmedLine !== null ||
-              receipt.ok !== true || receipt.kind !== 'OK' || receipt.reason !== undefined ||
+              readWait?.() !== null || unconfirmedLine !== null) return;
+          const e = receipt.effect;
+          if (receipt.ok === false && receipt.kind === 'THROTTLED' && e === undefined && isWireText(receipt.reason)) {
+            // Room budget refusal precedes mailbox work. Release only this wait, not the old unknown.
+            recoveryCollectPending = false;
+            stoppedWaiting = false;
+            line = MANUAL_COLLECT_REFUSAL_LINE;
+            render();
+            return;
+          }
+          if (receipt.ok !== true || receipt.kind !== 'OK' || receipt.reason !== undefined ||
               e?.phase !== 'done' || !Array.isArray(e.results) ||
               !isOwnAlchemySuccess({ kind: 'collect' }, e, ports.nameOf) ||
               !e.results.every((row) => isRecord(row) && row.ok === true)) return;
