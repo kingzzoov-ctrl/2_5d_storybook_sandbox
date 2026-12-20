@@ -322,9 +322,9 @@ export const useItem: ActionHandler = (ctx): ActionOutcome => {
     };
   }
 
-  // 波波祭品只在已知本人倒地时预拒；器件目标和未知体况仍走原裁决。
+  // 草甸、河谷祭品只在服务端确认本人倒地时预拒；器件目标和未知体况仍走原裁决。
   // 拒绝发生在任何库存扣减或退款凭证之前。
-  if (itemId === 734 && semanticKind === 'OFFERING' && targetDeviceId === undefined
+  if ((itemId === 734 || itemId === 735) && semanticKind === 'OFFERING' && targetDeviceId === undefined
       && host.vitalsOf?.(ctx.actorId)?.downed === true) {
     return { ok: false, kind: 'INVALID', reason: '倒地时不能献上祭品，复苏后再试' };
   }
