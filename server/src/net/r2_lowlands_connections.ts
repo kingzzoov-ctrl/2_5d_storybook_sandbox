@@ -128,7 +128,14 @@ export function assembleR2LowlandsConnections<C extends object>(
     const mode=detached(slot);
     if(mode==='unknown')return mode;
     if(mode==='grace'&&slot.parked)return 'parked' as const;
-    if(!runtime.settleDetached(actor,region,visit,mode))return 'pending' as const;
+    if(mode==='revoked'){
+      const outcome=runtime.settleRevokedCrossing(actor,region,visit);
+      if(outcome?.status==='crossing-commit-unconfirmed')return 'pending' as const;
+      // Bind only the durable visit for cleanup. No live handle is issued.
+      // A failed final save must retain this exact visit for the next sweep.
+      if(outcome?.status==='crossed')moveBinding(slot,outcome);
+    }
+    if(!runtime.settleDetached(actor,slot.seat.region,slot.seat.visit,mode))return 'pending' as const;
     if(mode==='revoked'){
       slots.delete(actor);
       return 'released' as const;
