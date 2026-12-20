@@ -11,13 +11,15 @@ type Product = 151 | 201;
 type Seat = {actor:string;visit:number};
 type Journal = {phase:number;route:'postal'|'workshop'|null;pending:string|null};
 type Plan = Extract<ReturnType<RoomRuntime['stageVisitBench']>,{ok:true}>;
-type Candidate = Seat & {request:string;product:Product;plan:Plan;after:string};
+type Candidate = Seat & {request:string;product:Product;before:string;page:Journal;
+  staged?:{plan:Plan;after:string}};
 export interface DawnBenchAuthority<S> {
   approved(s:S,actor:string,visit:number,product:Product):boolean;
   /** Read-only check of the same live body, current session and durable writer.
    * This check must also be available while gameplay and saves are paused. */
   current(s:S,actor:string,visit:number):boolean;
   pause(value:boolean):void;
+  revoked?(actor:string,visit:number):boolean;
 }
 interface DawnBenchContext<S> {
   room:RoomRuntime;
@@ -88,23 +90,39 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
     return authority.current(s,a.actor,a.visit)&&authority.approved(s,a.actor,a.visit,product)===true&&
       ctx.atBench(s,a)&&ITEM_BY_ID.get(product)?.station===bench.obj;
   }
-  function finish(s:S,c:Candidate) {
-    // A receipt and the current writer's exact post-image must both exist.
-    // Never restore a guessed quantity, re-run the handler or debit on recovery.
-    if(!idle()||!authority.current(s,c.actor,c.visit)||!c.plan.current())return uncertain();
-    const row=original(c.actor,c.request);
-    if(!row||row.result.visit!==c.visit||row.result.product!==c.product||
-       row.after!==c.after||digest(c.actor)!==c.after||!idle()||
-       !authority.current(s,c.actor,c.visit)||!c.plan.publish())return uncertain();
+  function finish(c:Candidate,verified:()=>boolean) {
+    // Even a failed stage can have reached the character write. Retry only
+    // the held operation's projection, never its recipe or SQL mutation.
+    if(!idle()||!verified())return uncertain();
+    const row=original(c.actor,c.request),bag=digest(c.actor),page=ctx.journal(c.actor);
+    const samePage=page.phase===c.page.phase&&page.route===c.page.route&&page.pending===c.page.pending;
+    if(!idle()||!verified()||(c.staged&&!c.staged.plan.current()))return uncertain();
+    if(!row&&bag===c.before&&samePage){
+      held=null;
+      authority.pause(false);
+      return deny('bench-rolled-back');
+    }
+    if(!row||!c.staged||row.result.visit!==c.visit||row.result.product!==c.product||
+       row.before!==c.before||row.after!==c.staged.after||bag!==c.staged.after||
+       (c.product===151?page.phase!==4:!samePage)||!c.staged.plan.publish())return uncertain();
     held=null;
     authority.pause(false);
     return row.result;
+  }
+  function settleRevoked(actor:string,visit:number){
+    const c=held;
+    if(!c||busy||c.actor!==actor||c.visit!==visit)return false;
+    busy=true;
+    try{
+      finish(c,()=>authority.revoked?.(actor,visit)===true);
+      return !held;
+    }catch{return false;}finally{busy=false;}
   }
   function recover(s:S,request:unknown) {
     const c=held;
     if(!c||busy||!dawnBenchRequest(request)||request!==c.request)return deny('no-matching-held-action');
     busy=true;
-    try {return finish(s,c);} catch {return uncertain();} finally {busy=false;}
+    try {return finish(c,()=>authority.current(s,c.actor,c.visit));} catch {return uncertain();} finally {busy=false;}
   }
   function read(s:S,request:unknown) {
     if(held||busy||!idle()||!dawnBenchRequest(request))return deny('bench-read-unavailable');
@@ -120,7 +138,7 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
     if(busy||!idle())return deny('bench-needs-outer-transaction');
     if(!dawnBenchRequest(request))return deny('bad-action-id');
     busy=true;
-    let candidate:Candidate|null=null;
+    const attempt:{pending?:Candidate}={};
     try {
       const selected=ctx.seat(s);
       if(!selected||!authority.current(s,selected.actor,selected.visit)||!idle())return deny('no-current-dawn-seat');
@@ -135,8 +153,9 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
         if(product===151&&(journal.phase!==2||journal.route!=='workshop'))return deny('wood-shift-not-selected');
         if(!authorized(s,selected,product))return deny('bench-not-authorized-or-out-of-reach');
         const before=digest(actor);
+        attempt.pending={actor,visit,request,product,before,page:journal};
         const plan=room.stageVisitBench(store,actor,product);
-        if(!plan.ok)return deny(plan.reason);
+        if(!plan.ok){delete attempt.pending;return deny(plan.reason);}
         const {wood,stone,made}=expected(product);
         const spent=new Map(plan.consumed.map(op=>[op.itemId,op.quantity]));
         if(plan.produced!==made||spent.size!==plan.consumed.length||spent.size!==(stone?2:1)||
@@ -153,22 +172,22 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
         if(written.changes!==1||!saved||saved.result.product!==product||saved.result.visit!==visit||
            saved.before!==before||saved.after!==after||!authorized(s,selected,product)||
            !plan.current()||digest(actor)!==after||!active())throw Error('Unconfirmed bench transaction');
-        candidate={actor,visit,request,product,plan,after};
+        attempt.pending.staged={plan,after};
         return saved.result;
       });
+      const candidate=attempt.pending;
       if(!candidate)return idle()?outcome:deny('bench-store-unavailable');
       held=candidate;
       authority.pause(true);
-      return finish(s,candidate);
+      return finish(candidate,()=>authority.current(s,actor,visit));
     } catch {
-      if(candidate) {
-        held=candidate;
+      if(attempt.pending) {
+        held=attempt.pending;
         authority.pause(true);
         return uncertain();
       }
-      if(!idle())authority.pause(true);
       return deny('bench-store-unavailable');
     } finally {busy=false;}
   }
-  return Object.freeze({run,read,recover});
+  return Object.freeze({run,read,recover,settleRevoked});
 }

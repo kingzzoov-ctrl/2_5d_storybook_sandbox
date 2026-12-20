@@ -501,6 +501,16 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       return false;
     }
   }
+  // A permanent revocation can authorize cleanup of a committed local
+  // projection. It never constitutes an admission, input or new action.
+  function revokedWriter(actor:string,region:Area,visit:number){
+    if(placing||transferring||draining||!openedSave()||!ownsInstallation('ready')||
+       !authority.hasOwnCharacter(actor)||bridge.unconfirmedCrossing()!==null)return false;
+    const b=bodies.get(actor);
+    return b?.region===region&&b.visit===visit&&sim(region).physics.bodies.get(actor)===b.body&&
+      runtime(region).members.get(actor)?.connected===true&&writers.current(actor,region,visit)&&
+      authority.currentSessionOf(actor)===null&&authority.detachedVisit?.(actor,region,visit)==='revoked';
+  }
   function saveVisit(actor:string,region:Area,visit:number,authorized:()=>boolean,remove:boolean) {
     if(placing||transferring||!validSave()||dawnCreekTransactionState(db)!=='idle')return false;
     const b=bodies.get(actor);
@@ -564,6 +574,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     bench:{
       approved:(s,actor,visit,product)=>!benchPaused&&authority.mayCraftDawn?.(s,actor,visit,product)===true,
       pause:value=>{benchPaused=value;},
+      revoked:(actor,visit)=>benchPaused&&revokedWriter(actor,dawn,visit),
       current(s,actor,visit){
         if(placing||transferring||!openedSave()||!authority.hasOwnCharacter(actor))return false;
         const a=authority.seatOf(s),b=bodies.get(actor);
@@ -684,6 +695,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   const wheat=high&&orchardFields?bindOrchardFirstWheat<S>({
     store:writers.adapters[orchard],domain,installation,room:high.room,world:high.world,
     pause:value=>{wheatPaused=value;},
+    revoked:(actor,visit)=>wheatPaused&&revokedWriter(actor,orchard,visit),
     seat(s,recovery){
       if(placing||transferring||recovery!==wheatPaused||!openedSave()||!ownsInstallation('ready'))return null;
       const a=recovery?verifiedSeat(s):seat(s);
@@ -802,6 +814,11 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
      * rebound arrivals. A dropped transport has no gameplay authority here. */
     settleDetached(actor:string,region:Area,visit:number,mode:'grace'|'revoked'){
       if(mode!=='grace'&&mode!=='revoked')return false;
+      if(benchPaused||wheatPaused){
+        if(mode!=='revoked'||!revokedWriter(actor,region,visit))return false;
+        if(benchPaused&&(region!==dawn||!opening.settleRevokedBench(actor,visit)))return false;
+        if(wheatPaused&&(region!==orchard||!wheat?.settleRevoked(actor,visit)))return false;
+      }
       return saveVisit(actor,region,visit,()=>
         authority.detachedVisit?.(actor,region,visit)===mode&&authority.currentSessionOf(actor)===null,
         mode==='revoked');

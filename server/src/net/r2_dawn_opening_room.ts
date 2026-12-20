@@ -189,6 +189,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     craftOnBench:craft,
     craftAxe:(s:S,request:unknown)=>bench?.run(s,request,201)??no('ordinary-axe-unavailable'),
     readBench:(s:S,request:unknown)=>bench?.read(s,request)??no('bench-read-unavailable'),
+    settleRevokedBench:(actor:string,visit:number)=>bench?.settleRevoked(actor,visit)===true,
     reconcileBench:(s:S,request:unknown)=>bench?.recover(s,request)??no('bench-read-unavailable'),
     // Read-only inside the trusted bridge's own crossing transaction; not a
     // player command or an independent publish/commit boundary.

@@ -21,6 +21,7 @@ type Context<S> = {
   seat(s:S, recovery:boolean):Seat|null;
   atPlot(actor:string,plot?:number):boolean;
   pause(value:boolean):void;
+  revoked(actor:string,visit:number):boolean;
 };
 const table='r2_orchard_first_wheat_v1';
 const {soil:[x,y],foot:[fx,fy]}=FIRST_WHEAT;
@@ -98,10 +99,10 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
   function matches(a:Receipt|null,b:Receipt){
     return !!a&&same(a,b)&&a.request===b.request&&a.before===b.before&&a.after===b.after;
   }
-  function finish(s:S,c:Held){
-    if(!idle()||!same(ctx.seat(s,true),c))return unknown();
+  function finish(c:Held,verified:(a:Seat)=>boolean){
+    if(!idle()||!verified(c))return unknown();
     const saved=read(),now=digest(c.actorId);
-    if(!idle()||!same(ctx.seat(s,true),c))return unknown();
+    if(!idle()||!verified(c))return unknown();
     const staged=c.committed;
     if(!saved&&!c.removed&&now===c.before&&original(c.actorId)&&(!staged||staged.plan.current())){
       held=null;
@@ -129,7 +130,7 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
   function reconcile(s:S,request:unknown){
     if(busy||!held||request!==held.request)return deny('no-held-wheat');
     busy=true;
-    try{return finish(s,held);}catch{return unknown();}finally{busy=false;}
+    try{return finish(held,a=>same(ctx.seat(s,true),a));}catch{return unknown();}finally{busy=false;}
   }
   function lookup(s:S,request:unknown){
     if(busy||held||!idle()||!validRequest(request))return deny('wheat-unavailable');
@@ -181,7 +182,7 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
       held=candidate;
       ctx.pause(true);
       delete attempt.pending;
-      return finish(s,candidate);
+      return finish(candidate,a=>same(ctx.seat(s,true),a));
     }catch{
       if(held)return unknown();
       if(attempt.pending){
@@ -192,5 +193,16 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
       return deny('wheat-unavailable');
     }finally{busy=false;}
   }
-  return {install,mount,actions:Object.freeze({gather,lookup,reconcile,crops:crops.actions})};
+  function settleRevoked(actor:string,visit:number){
+    if(busy)return false;
+    const c=held;
+    if(!c)return crops.settleRevoked(actor,visit);
+    if(c.actorId!==actor||c.visit!==visit)return false;
+    busy=true;
+    try{
+      finish(c,()=>ctx.revoked(actor,visit));
+      return !held;
+    }catch{return false;}finally{busy=false;}
+  }
+  return {install,mount,settleRevoked,actions:Object.freeze({gather,lookup,reconcile,crops:crops.actions})};
 }
