@@ -1,5 +1,7 @@
 # 战斗、成长与 v1 手机操作
 
+> CMB-02 执行中：战斗｜普通近战槽权威投影或确有偏差的战斗反馈｜12 月 20 日 17:30 北京时间｜基线 `6c81f7b4ad515611cb8e32bc19973b2d9b1a98d6`
+
 对照 [WS-04-mob-ai.md](WS-04-mob-ai.md)、[WS-05-boss-raid.md](WS-05-boss-raid.md)、[WS-10-combat-progress.md](WS-10-combat-progress.md) 及 [DESIGN-R2-REGIONAL-CONTENT-MATRIX.md](DESIGN-R2-REGIONAL-CONTENT-MATRIX.md)。下列战斗按真实伤害、胜负、个人收益、落地、拾取五个事实逐一核查。撤退独立于结算。末尾 UX 卡只跟踪 v1，不把首镐当作 R2 首斧。
 
 [总索引与交接模板](R2-EXECUTION.md) · [认领板](R2-TASK-BOARD.md) · **先核对本人任务的实时状态。** 文件链接是排查起点，不授予写权。以下验收场景均为待核要求，测试暂停期间只做静态核对。
