@@ -1,0 +1,171 @@
+/** A single natural plant per fresh high-bank installation. The plot is a
+ * projection of a durable source, never a respawn point or a per-player gift. */
+import { createHash } from 'node:crypto';
+import type { SqliteDb } from '../db/driver.sqlite.ts';
+import type { WorldSim } from '../sim/world_sim.ts';
+import { FIRST_WHEAT, ORCHARD_MAP, ORCHARD_FIELDS } from '../world/chapters/orchard_valley_scene.ts';
+import { dawnCreekTransactionState, type FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
+import type { RoomRuntime } from './room.ts';
+
+type Seat = Readonly<{actorId:string;visit:number}>;
+type Plan = Extract<ReturnType<RoomRuntime['stageVisitFirstWheat']>,{ok:true}>;
+type Receipt = Seat & {request:string;before:string;after:string};
+type Held = Receipt & {plan:Plan};
+type Context<S> = {
+  store:SqliteDb; domain:FormalDawnCreekDomain; installation:string;
+  room:RoomRuntime; world:WorldSim;
+  seat(s:S, recovery:boolean):Seat|null;
+  atPlot(actor:string):boolean;
+  pause(value:boolean):void;
+};
+const table='r2_orchard_first_wheat_v1';
+const {soil:[x,y],foot:[fx,fy]}=FIRST_WHEAT;
+const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
+const unknown=()=>deny('wheat-commit-unconfirmed');
+const validRequest=(id:unknown):id is string=>typeof id==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id);
+const receipt=(c:Receipt)=>Object.freeze({status:'own-wheat-receipt' as const,request:c.request,
+  visit:c.visit,itemId:123 as const,quantity:1 as const,destination:'ordinary-bag' as const});
+
+export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
+  const {store,domain,installation,room,world:w}=ctx, db=store.connection();
+  const idle=()=>dawnCreekTransactionState(db)==='idle';
+  const active=()=>dawnCreekTransactionState(db)==='active';
+  const origin={installation,world_save:domain.worldSaveId,save_epoch:domain.saveEpoch,
+    content_rev:domain.contentRevision,room_id:room.id,map:ORCHARD_MAP,fields:ORCHARD_FIELDS,x,y,fx,fy};
+  const columns=Object.keys(origin);
+  const scope=columns.map(name=>name+'=?').join(' AND ');
+  const args=Object.values(origin);
+  let held:Held|null=null,busy=false;
+  function digest(actor:string){
+    const value=store.get('users',{id:actor})?.inventory_json;
+    if(typeof value!=='string')throw Error('Missing original wheat ledger');
+    return createHash('sha256').update(value).digest('hex');
+  }
+  // A missing or unrecognizable row is never "available".
+  function read():Receipt|null {
+    const row=db.get(`SELECT * FROM ${table} WHERE slot=1 AND ${scope}`,args);
+    if(!row)throw Error('Unknown wheat origin');
+    if(row.state==='ready'&&row.actor===null&&row.visit===null&&row.request===null&&
+       row.before_hash===null&&row.after_hash===null)return null;
+    if(row.state!=='taken'||!validRequest(row.actor)||!validRequest(row.request)||
+       typeof row.visit!=='number'||!Number.isSafeInteger(row.visit)||row.visit<1||
+       typeof row.before_hash!=='string'||typeof row.after_hash!=='string'||row.before_hash===row.after_hash||
+       !/^[a-f0-9]{64}$/.test(row.before_hash)||!/^[a-f0-9]{64}$/.test(row.after_hash))
+      throw Error('Invalid wheat receipt');
+    return {actorId:row.actor,visit:row.visit,request:row.request,before:row.before_hash,after:row.after_hash};
+  }
+  function install(){
+    if(!active())throw Error('No installation transaction');
+    db.exec(`CREATE TABLE ${table} (
+      slot INTEGER PRIMARY KEY CHECK(slot=1), installation TEXT NOT NULL, world_save TEXT NOT NULL,
+      save_epoch TEXT NOT NULL,content_rev TEXT NOT NULL,room_id TEXT NOT NULL,map TEXT NOT NULL,
+      fields TEXT NOT NULL,x INTEGER NOT NULL,y INTEGER NOT NULL,fx INTEGER NOT NULL,fy INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK(state IN ('ready','taken')),actor TEXT,visit INTEGER,request TEXT,
+      before_hash TEXT,after_hash TEXT
+    ) STRICT`);
+    if(db.run(`INSERT INTO ${table}(slot,${columns.join(',')},state)
+      VALUES(1,${columns.map(()=>'?').join(',')},'ready')`,args).changes!==1||read()!==null)
+      throw Error('Unknown initial wheat state');
+  }
+  const chunk=()=>w.grid.getChunk(Math.floor(x/16),Math.floor(y/16));
+  let plant:ReturnType<typeof chunk>,version=-1;
+  function clear(obj:number) {
+    return w.grid.objIdAt(x,y)===obj&&w.grid.floorIdAt(x,y)===301&&w.cropAt(x,y)===undefined&&
+      w.fluid.amountAt(x,y)===0&&!w.grid.isSolidAt(x,y);
+  }
+  function mount(){
+    if(!idle()||plant||read()!==null||!clear(0))throw Error('No verified natural wheat');
+    w.setCell(x,y,{obj:123});
+    plant=chunk();
+    if(!plant||!clear(123))throw Error('Wheat not installed');
+    version=plant.version;
+  }
+  function original(actor:string){
+    return !!plant&&chunk()===plant&&plant.version===version&&clear(123)&&w.gatherMulOfPlayer(actor)===1;
+  }
+  function same(a:Seat|null,b:Seat){return !!a&&a.actorId===b.actorId&&a.visit===b.visit;}
+  function matches(a:Receipt|null,b:Receipt){
+    return !!a&&same(a,b)&&a.request===b.request&&a.before===b.before&&a.after===b.after;
+  }
+  function finish(s:S,c:Held){
+    if(!idle()||!same(ctx.seat(s,true),c)||!c.plan.current()||!original(c.actorId))return unknown();
+    const saved=read(),now=digest(c.actorId);
+    if(!idle()||!same(ctx.seat(s,true),c)||!original(c.actorId)||!c.plan.current())return unknown();
+    if(!saved&&now===c.before){
+      held=null;
+      ctx.pause(false);
+      return deny('wheat-rolled-back');
+    }
+    if(!matches(saved,c)||now!==c.after)return unknown();
+    // Only this sealed WorldSim can publish the original. Regrowth is disabled.
+    const removed=w.breakBlock(x,y,c.actorId,'after-inventory');
+    if(!removed.ok||removed.objId!==123||removed.gatherMul!==1||!clear(0)||!c.plan.publish())
+      return unknown();
+    plant=undefined;
+    removed.recordGatherAfterInventory?.(1);
+    held=null;
+    ctx.pause(false);
+    return receipt(c);
+  }
+  function reconcile(s:S,request:unknown){
+    if(busy||!held||request!==held.request)return deny('no-held-wheat');
+    busy=true;
+    try{return finish(s,held);}catch{return unknown();}finally{busy=false;}
+  }
+  function lookup(s:S,request:unknown){
+    if(busy||held||!idle()||!validRequest(request))return deny('wheat-unavailable');
+    busy=true;
+    try{
+      const a=ctx.seat(s,false);
+      if(!a)return deny('no-orchard-seat');
+      const c=read();
+      return c&&c.actorId===a.actorId&&c.request===request&&idle()&&same(ctx.seat(s,false),a)?
+        receipt(c):deny('no-own-wheat-receipt');
+    }catch{return deny('wheat-unavailable');}finally{busy=false;}
+  }
+  function gather(s:S,request:unknown){
+    if(held)return unknown();
+    if(busy||!idle()||!validRequest(request))return deny('wheat-unavailable');
+    busy=true;
+    let candidate:Held|null=null;
+    try{
+      const a=ctx.seat(s,false);
+      if(!a||!idle())return deny('no-orchard-seat');
+      const {actorId,visit}=a;
+      const allowed=()=>same(ctx.seat(s,false),a)&&ctx.atPlot(actorId)&&original(actorId);
+      const result=db.transaction(()=>{
+        if(!active()||!same(ctx.seat(s,false),a))throw Error('Lost Orchard seat');
+        const prior=read();
+        if(prior)return same(prior,a)&&prior.request===request?receipt(prior):deny('wheat-already-taken');
+        if(!allowed())return deny('not-at-original-wheat');
+        const before=digest(actorId);
+        const plan=room.stageVisitFirstWheat(store,actorId,x,y);
+        if(!plan.ok)return deny(plan.reason);
+        const after=digest(actorId);
+        if(before===after||plan.produced!==1||plan.consumed.length!==0||!plan.current()||!allowed())
+          throw Error('Unconfirmed original wheat transfer');
+        const c={actorId,visit,request,before,after,plan};
+        if(db.run(`UPDATE ${table} SET state='taken',actor=?,visit=?,request=?,before_hash=?,after_hash=?
+          WHERE slot=1 AND ${scope} AND state='ready' AND actor IS NULL AND visit IS NULL
+          AND request IS NULL AND before_hash IS NULL AND after_hash IS NULL`,
+          [actorId,visit,request,before,after,...args]).changes!==1||!matches(read(),c)||
+          !allowed()||!plan.current()||digest(actorId)!==after||!active())
+          throw Error('Wheat origin changed');
+        candidate=c;
+        return receipt(c);
+      });
+      if(!candidate)return idle()&&same(ctx.seat(s,false),a)?result:deny('wheat-unavailable');
+      held=candidate;
+      ctx.pause(true);
+      return finish(s,candidate);
+    }catch{
+      if(candidate||!idle()){
+        held=candidate;
+        ctx.pause(true);
+        return unknown();
+      }
+      return deny('wheat-unavailable');
+    }finally{busy=false;}
+  }
+  return {install,mount,actions:Object.freeze({gather,lookup,reconcile})};
+}

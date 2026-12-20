@@ -1,3 +1,4 @@
+import { floorSlotOfId } from '../chunk.ts';
 import { BaseFluid, Elevation, type TileFields } from '../../../../shared/types/tile.ts';
 
 /** Authoring coordinates for the Lowlands high-bank ring, not a registered live map. */
@@ -75,4 +76,25 @@ export function buildOrchardValleyScene() {
     tiles[i] = Object.freeze({ ...ROAD, obj });
   }
   return Object.freeze({ width: SIDE, height: HEIGHT, engineSize: SIDE, entry: n.gate, tiles: Object.freeze(tiles) });
+}
+
+/** Explicit overlay for a new installation. Never modify the shared authoring
+ * tiles or infer a natural plant from a field being empty. */
+export const ORCHARD_FIELDS = 'orchard-high-bank@1';
+export const ORCHARD_PLOTS = Object.freeze([13, 14, 15, 16, 17].map(x =>
+  Object.freeze({ soil: cell(x, 18), foot: cell(x, 17) })));
+export const FIRST_WHEAT = ORCHARD_PLOTS[2]!;
+
+export function buildOrchardHighBank() {
+  const original = buildOrchardValleyScene();
+  const tiles = original.tiles.slice();
+  const soil = Object.freeze({ ...ROAD, floor: floorSlotOfId(301) });
+  if (!soil.floor || soil.floor === ROAD.floor) throw Error('Missing Orchard farmland palette');
+  for (const { soil: [x, y], foot: [fx, fy] } of ORCHARD_PLOTS) {
+    const index = y * original.engineSize + x;
+    if (tiles[index] !== BARRIER || tiles[fy * original.engineSize + fx] !== ROAD ||
+        tiles[16 * original.engineSize + x] !== ROAD) throw Error('Changed high-bank approach');
+    tiles[index] = soil;
+  }
+  return Object.freeze({ ...original, tiles: Object.freeze(tiles), fieldRevision: ORCHARD_FIELDS });
 }
