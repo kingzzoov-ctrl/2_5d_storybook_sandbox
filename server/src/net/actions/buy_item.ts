@@ -56,6 +56,14 @@ export interface StorefrontActionContext {
   readonly admittedStorefront: () => boolean;
 }
 
+type LegacyBuyHold = (state: ActionContext['state']) => boolean;
+const ordinaryV1LegacyBuyHold = new WeakMap<object, LegacyBuyHold>();
+
+/** Installed by the native ordinary overworld owner; never a storefront admission. */
+export function bindOrdinaryV1LegacyBuyHold(host: object, read: LegacyBuyHold): void {
+  if (!ordinaryV1LegacyBuyHold.has(host)) ordinaryV1LegacyBuyHold.set(host, read);
+}
+
 /**
  * `WorldSaveHost.purchaseCommit` 的**带幂等键**形态。
  *
@@ -291,6 +299,10 @@ export const buyItem: ActionHandler = (ctx: ActionContext): ActionOutcome => {
         : '本房间暂不能结算购买';
       return { ok: false, kind: 'INVALID', reason: `${reason} ⇒ 未成交，金币未扣` };
     }
+  }
+
+  if (storefront === null && ordinaryV1LegacyBuyHold.get(host)?.(ctx.state) === true) {
+    return { ok: false, kind: 'INVALID', reason: '本房上一笔资产保存未确认，本次购买未执行，金币未扣。' };
   }
 
   if (storeBuy !== null && admitted?.() !== true) {
