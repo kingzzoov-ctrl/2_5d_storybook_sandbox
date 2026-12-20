@@ -19,6 +19,7 @@ import { MOB_BY_ID } from '../../../shared/constants/mobs.ts';
 import { BOSS_TARGET_PREFIX } from '../stage/boss_places.ts';
 
 const BOBO_TARGET = `${BOSS_TARGET_PREFIX}boss_jelly_king`;
+const CHRONOS_TARGET = `${BOSS_TARGET_PREFIX}boss_chronos_colossus`;
 
 /** 服务端 `AttackReport` 的拒因与可选的本人真实扣血。 */
 export interface AttackReportWire {
@@ -34,7 +35,7 @@ export interface AttackReportWire {
   ownTargetMissing?: true;
   /** 本人这次普攻没有找到波波，不代表击败、脱战或领奖。 */
   ownBoboTargetMissing?: true;
-  /** 本人这次普攻对普通怪计算出正伤害，原生结算却确认实际没有扣血。 */
+  /** 本人本次普攻得到正计算伤害，但对已支持目标实际没有扣血。 */
   ownZeroHpLoss?: true;
 }
 
@@ -82,9 +83,9 @@ export function parseAttackResultFrame(raw: unknown, currentPlayerId?: string): 
   const ownHpLoss = ownOrdinary && hit && !outOfReach
     && typeof hpLoss === 'number' && Number.isFinite(hpLoss) && hpLoss > 0
     ? hpLoss : undefined;
-  const ownOrdinaryInstance = ownOrdinary
-    && typeof rep.tick === 'number' && Number.isSafeInteger(rep.tick) && rep.tick >= 0
-    && isOrdinaryMobInstance(mobId);
+  const ownAttackTick = ownOrdinary
+    && typeof rep.tick === 'number' && Number.isSafeInteger(rep.tick) && rep.tick >= 0;
+  const ownOrdinaryInstance = ownAttackTick && isOrdinaryMobInstance(mobId);
   // 此组合对应原生 NO_TARGET_MOB；被挡住或免疫时仍有 hit，不能拿零扣血凑证。
   const ownTargetMissing = ownOrdinaryInstance && !hit && !outOfReach
     && hpLoss === 0 && rep.finalDamage === 0;
@@ -92,7 +93,8 @@ export function parseAttackResultFrame(raw: unknown, currentPlayerId?: string): 
     && typeof rep.tick === 'number' && Number.isSafeInteger(rep.tick) && rep.tick >= 0
     && !hit && !outOfReach && hpLoss === 0 && rep.finalDamage === 0;
   const finalDamage = rep.finalDamage;
-  const ownZeroHpLoss = ownOrdinaryInstance && hit && !outOfReach && hpLoss === 0
+  const ownZeroHpLoss = (ownOrdinaryInstance || (ownAttackTick && mobId === CHRONOS_TARGET))
+    && hit && !outOfReach && hpLoss === 0
     && typeof finalDamage === 'number' && Number.isFinite(finalDamage) && finalDamage > 0;
   return {
     mobId,
