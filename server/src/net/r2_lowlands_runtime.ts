@@ -2,13 +2,14 @@
  * verifies admissions; this assembly opens no sockets and creates no credential. */
 import { randomUUID } from 'node:crypto';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
+import { bindOrchardFirstWheat } from './r2_orchard_first_wheat.ts';
 import { bindLowlandsWriters } from './r2_lowlands_writer.ts';
 import { RoomStatus } from '../db/repo.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { Elevation } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { approach,gateAt,dryBankPaths,type LowlandsArea as Area } from './r2_lowlands_gates.ts';
-import { buildOrchardValleyScene, ORCHARD_MAP, ORCHARD_CHAPTER as orchard } from '../world/chapters/orchard_valley_scene.ts';
+import { FIRST_WHEAT, buildOrchardHighBank, ORCHARD_FIELDS, ORCHARD_PLOTS, buildOrchardValleyScene, ORCHARD_MAP, ORCHARD_CHAPTER as orchard } from '../world/chapters/orchard_valley_scene.ts';
 import { createR2ProductionRegions } from '../world/r2_production_regions.ts';
 import { bindCreekWorkshopSupply } from '../sim/r2_creek_workshop_supply_host.ts';
 import { mountFormalCreekPost } from '../sim/r2_creek_formal_post.ts';
@@ -33,7 +34,7 @@ function same(a:FormalDawnCreekDomain,b:FormalDawnCreekDomain){
 }
 export interface R2LowlandsAuthority<S,J> extends Party<S> {
   opened():Readonly<{db:DawnOpeningRoomOptions['db'];domain:FormalDawnCreekDomain;dawnRoomId:string;creekRoomId:string;
-    orchard?:Readonly<{roomId:string;mapVersion:typeof ORCHARD_MAP}>}>|null;
+    orchard?:Readonly<{roomId:string;mapVersion:typeof ORCHARD_MAP;fieldRevision?:typeof ORCHARD_FIELDS}>}>|null;
   admissionOf(j:J):Readonly<FormalDawnCreekDomain & {actorId:string}>|null;
   seatOf(s:S):TrustedDawnCreekSeat|null;
   /** Read a still-authorized live session for this actor, not persisted identity alone. */
@@ -60,26 +61,28 @@ export interface R2LowlandsAuthority<S,J> extends Party<S> {
 
 export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     readonly creekRoomId:string;
+    readonly orchardFields?:typeof ORCHARD_FIELDS;
     /** Trusted boot only, after verifying this journal and excluding older writers. */
     readonly recoverCreekRouteIndex?:true;
   }, authority:R2LowlandsAuthority<S,J>){
   options=Object.freeze({...options,domain:Object.freeze({...options.domain})});
   const {db,roomId,creekRoomId,ownerId,domain}=options;
-  const orchardRoomId=options.orchardRoomId;
+  const {orchardRoomId,orchardFields}=options;
   const areas:readonly Area[]=orchardRoomId?[dawn,creek,orchard]:[dawn,creek];
   // An unverified/ambient SQL transaction is not an authoritative boundary
   // for either publishing hydraulics or returning durable route receipts.
   if(dawnCreekTransactionState(db)!=='idle')throw Error('R2 Lowlands requires SQLite outer-transaction status');
-  let retired=false,arrivalUnconfirmed=false,benchPaused=false;
+  let retired=false,arrivalUnconfirmed=false,benchPaused=false,wheatPaused=false;
   let bound:ReturnType<typeof assembleFormalDawnAndCreekOpening<S,J>>|null=null;
-  function canWrite(){return !benchPaused&&(!bound||bound.bridge.unconfirmedCrossing()===null);}
+  function canWrite(){return !wheatPaused&&!benchPaused&&(!bound||bound.bridge.unconfirmedCrossing()===null);}
   function validSave() {return canWrite()&&openedSave();}
   function openedSave() {
     if(retired)return false;
     let o:ReturnType<typeof authority.opened>;
     try {o=authority.opened();} catch {o=null;}
     if(o?.db!==db||o.dawnRoomId!==roomId||o.creekRoomId!==creekRoomId||!same(o.domain,domain)||
-       (orchardRoomId!==undefined&&(o.orchard?.roomId!==orchardRoomId||o.orchard.mapVersion!==ORCHARD_MAP))){
+       (orchardRoomId!==undefined&&(o.orchard?.roomId!==orchardRoomId||o.orchard.mapVersion!==ORCHARD_MAP||
+         o.orchard.fieldRevision!==orchardFields))){
       retired=true;return false;
     }
     return true;
@@ -90,6 +93,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   if(typeof roomId!=='string'||!/^r2:dawn:[a-zA-Z0-9._-]{1,88}$/.test(roomId)||
      typeof creekRoomId!=='string'||typeof ownerId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(ownerId)||
      (orchardRoomId!==undefined&&(typeof orchardRoomId!=='string'||!/^r2:orchard:[a-zA-Z0-9._-]{1,88}$/.test(orchardRoomId)))||
+     (orchardFields!==undefined&&(!orchardRoomId||orchardFields!==ORCHARD_FIELDS))||
      !Number.isSafeInteger(options.clock.nowMs()))
     throw Error('Invalid Lowlands room, clock or owner');
   // An actor lease cannot exclude an empty second host. Both modes must win
@@ -147,7 +151,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   const rt=new RoomRuntime({roomId:creekRoomId,ownerId:options.ownerId,clock:options.clock,host:world,
     spawnOrigin:{x:terrain.entry[0]+.5,y:terrain.entry[1]+.5}},roomDb);
   function openOrchard(id:string){
-    const scene=buildOrchardValleyScene();
+    const scene=orchardFields?buildOrchardHighBank():buildOrchardValleyScene();
     const inside=(x:number,y:number)=>x>=0&&x<scene.width&&y>=0&&y<scene.height;
     const w=new WorldSim({sizeCells:scene.engineSize,roomId:id,seed:743,collision:true,mobs:false,wiring:false,
       camps:[],altars:[],archiveSink:null,regionAt:(x,y)=>inside(x,y)?orchard:null,
@@ -157,6 +161,12 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       w.setCell(x,y,tile);
       w.fluid.setCell(x,y,{elev:tile.elev,base:tile.base,solid:w.grid.isSolidAt(x,y),
         amount:tile.elev===Elevation.DEEP?1000:0});
+    }
+    if(orchardFields)for(const {soil:[x,y],foot:[fx,fy]} of ORCHARD_PLOTS){
+      if(w.grid.floorIdAt(x,y)!==301||w.grid.objIdAt(x,y)!==0||w.grid.isSolidAt(x,y)||
+         w.grid.floorIdAt(fx,fy)!==302||w.grid.objIdAt(fx,fy)!==0||
+         w.fluid.amountAt(fx,fy)!==0||w.fluid.amountAt(x,y)!==0)
+        throw Error('Unconfirmed Orchard field or approach');
     }
     const room=new RoomRuntime({roomId:id,ownerId:options.ownerId,clock:options.clock,host:w,
       spawnOrigin:{x:scene.entry[0]+.5,y:scene.entry[1]+.5}},writers.adapters[orchard]);
@@ -567,7 +577,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     seatOf:verifiedSeat,
   },{
     openedSave:()=>validSave()?{connection:db,domain}:null,
-    actionPaused:()=>benchPaused,
+    actionPaused:()=>benchPaused||wheatPaused,
     characterWrites:{begin:writers.begin,transfer,verify:reserveTarget},
     roomContent(r){
       if(!validSave())return null;
@@ -618,7 +628,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         current:()=>room.status!==RoomStatus.CLOSED&&runtime(region)===room&&openedSave()
           ?{db,room:{...domain,region,mapVersion,roomId:room.id}}:null,
         services:{fixedChapter:()=>region===orchard?[]:[region],
-          gameplay:()=>region===orchard?['high-bank-return']:['region-crossing']},
+          gameplay:()=>region!==orchard?['region-crossing']:orchardFields?
+            ['high-bank-return','first-wheat']:['high-bank-return']},
       }))throw Error('Unregistered Lowlands room');
     }
   }
@@ -670,8 +681,30 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       });
     }catch{return null;}
   }
+  const wheat=high&&orchardFields?bindOrchardFirstWheat<S>({
+    store:writers.adapters[orchard],domain,installation,room:high.room,world:high.world,
+    pause:value=>{wheatPaused=value;},
+    seat(s,recovery){
+      if(placing||transferring||recovery!==wheatPaused||!openedSave()||!ownsInstallation('ready'))return null;
+      const a=recovery?verifiedSeat(s):seat(s);
+      return a?.region===orchard&&authority.hasOwnCharacter(a.actorId)&&
+        high.room.members.get(a.actorId)?.connected===true?a:null;
+    },
+    atPlot(actor){
+      const {world:w}=high,p=w.playerPosition(actor),v=w.vitalsOf(actor),body=w.physics.bodies.get(actor);
+      const [fx,fy]=FIRST_WHEAT.foot;
+      if(!body||!p||p.z!==0||Math.floor(p.x)!==fx||Math.floor(p.y)!==fy||
+         !v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!padFree(orchard,FIRST_WHEAT.foot,body)||
+         !padFree(orchard,FIRST_WHEAT.soil,body)||!stand(orchard,ORCHARD_MAP,FIRST_WHEAT.foot,actor))return false;
+      // Keep the original high road from gate G through the bend to ledger J.
+      for(let x=4;x<=18;x++)if(!stand(orchard,ORCHARD_MAP,[x,16],actor))return false;
+      for(let y=10;y<16;y++)if(!stand(orchard,ORCHARD_MAP,[18,y],actor))return false;
+      return w.grid.objIdAt(18,9)===516;
+    },
+  }):null;
   if(!validSave()||dawnCreekTransactionState(db)!=='idle')throw Error('Lost Lowlands installation');
   db.transaction(()=>{
+    wheat?.install();
     if(dawnCreekTransactionState(db)!=='active'||!ownsInstallation('installing')||
        rooms.some(id=>id!==null&&db.get('SELECT owner_id FROM rooms WHERE id=?',[id])?.owner_id!==ownerId)||
        db.run(`UPDATE ${marker} SET phase='ready' WHERE slot=1 AND installation=? AND phase='installing'`,
@@ -679,8 +712,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   });
   if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('ready')||!validSave())
     throw Error('Lowlands rooms not confirmed');
+  wheat?.mount();
   return Object.freeze({
     normalEntry:false as const,
+    firstWheat:wheat?.actions??null,
     closeVacant,
     /** Private chapter receipt. Re-read by the bridge before any departure. */
     creekHandoff:bridge.creek.ownHandoff,
