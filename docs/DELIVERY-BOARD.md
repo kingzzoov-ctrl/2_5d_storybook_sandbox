@@ -6,10 +6,11 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 12 月 20 日最新核对｜10:08（UTC+8）
+## 12 月 20 日最新核对｜10:23（UTC+8）
 
+- **普通 V1 新增：** [#412](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/412) 原键盘 G 一次明确按下一件，持键自动重复不再发送；[#413](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/413) 绵羊吃驯兽饼干的成功回执区分已耗饼干、亲密度与没有推进的驯化。不改掉落、喂食或发放权限。
 - **普通 V1：** [#406](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/406) 活人泡泡再蓄满不延长原困住时间；[#407](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/407) 手机播种长按 Enter 不重复发送；[#410](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/410) 固定模板真的扣发后，已知同类材料计件误报以原实际件数提示，陈列仍未确认。
-- **交付范围：** [#409](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/409) 已登记新六路负责人。晨曦／溪湾仍只接受信装配，普通同档去回未验收；旧包风险继续处理。未运行测试或部署，[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 留待审，不测试、不合并。
+- **交付范围：** [#409](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/409) 已登记新六路负责人。晨曦／溪湾仍只接受信装配，普通同档去回未验收；旧包拾取保护因普通宿主范围未能证明而留审；未合任何保护候选。未运行测试或部署，[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 留待审，不测试、不合并。
 
 ## 12 月 19 日核对｜14:54（UTC+8）
 
