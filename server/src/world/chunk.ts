@@ -614,11 +614,31 @@ export class Chunk {
     return FLOOR_BURN_BY_SLOT[(this.cells[idx(x, y)] >>> 6) & FLOOR_SLOT_MASK];
   }
 
+  /** For fixed authored fixtures. An explicit OBJ replacement (even the
+   * same ID) ends the old instance. Clones and save files never inherit a
+   * watch. No extra arrays for ordinary chunks. */
+  private objectWatches?: Map<number, object>;
+
+  watchObject(x: number, y: number, expected: number): () => boolean {
+    if (!inChunkBounds(x, y) || !expected || unpackTile(this.get(x, y)).obj !== expected)
+      throw Error('Missing original object');
+    const i = idx(x, y);
+    const watches = this.objectWatches ??= new Map();
+    const token = watches.get(i) ?? {};
+    watches.set(i, token);
+    return () => this.objectWatches?.get(i) === token && unpackTile(this.get(x, y)).obj === expected;
+  }
+
+  invalidateObjectWatches(): void {
+    this.objectWatches = undefined;
+  }
+
   /* ── 写 ── */
 
   set(x: number, y: number, fields: Partial<TileFields>): number {
     if (!inChunkBounds(x, y)) throw new RangeError(`Chunk.set 越界:(${x}, ${y})`);
     const i = idx(x, y);
+    if ('obj' in fields) this.objectWatches?.delete(i);
     return this.writeCell(i, packTile({ ...unpackTile(this.cells[i]), ...fields }));
   }
 
@@ -626,6 +646,7 @@ export class Chunk {
   withCell(x: number, y: number, field: keyof TileFields, value: number): number {
     if (!inChunkBounds(x, y)) throw new RangeError(`Chunk.withCell 越界:(${x}, ${y})`);
     const i = idx(x, y);
+    if (field === 'obj') this.objectWatches?.delete(i);
     return this.writeCell(i, withField(this.cells[i], field, value));
   }
 
@@ -645,6 +666,7 @@ export class Chunk {
    */
   setPacked(x: number, y: number, packed: number): number {
     if (!inChunkBounds(x, y)) throw new RangeError(`Chunk.setPacked 越界:(${x}, ${y})`);
+    this.objectWatches?.delete(idx(x, y));
     return this.writeCell(idx(x, y), packed >>> 0);
   }
 
