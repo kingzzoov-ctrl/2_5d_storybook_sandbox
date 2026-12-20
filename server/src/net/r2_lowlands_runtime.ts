@@ -210,12 +210,12 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
     try {profileRoom=writers.mount(actor,region,visit);}
     catch {return deny('character-writer-unavailable');}
     let placed:object|undefined;
-    let written=false,confirmed=false;
+    let written=false,confirmed=false,joining=false;
     const landing:TrustedVisitLanding={
       actorId:actor,x:f.x,y:f.y,profileRoom,
       holdUncertainGrant(){retired=arrivalUnconfirmed=true;},
       check(phase){
-        const expected=phase==='saving'||phase==='written'?'active':'idle';
+        const expected=joining||phase==='saving'||phase==='written'?'active':'idle';
         if(dawnCreekTransactionState(db)!==expected||!writers.current(actor,region,visit)||
             !bridge.matchesArrival(j,actor,region,visit)||
             !stand(region,mapVersion,foot,actor)||bodies.has(actor)||!absent(other,actor)||
@@ -231,9 +231,26 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{r
       },
     };
     try {
-      const joined=region===dawn?opening.admit(j,landing).status==='dawn-member':rt.join({userId:actor},landing).ok;
-      if(!joined&&!written)return deny(region===dawn?'dawn-not-ready':'creek-not-ready');
-      if(!joined||!written||!placed||!landing.check('placed')||w.physics.bodies.get(actor)!==placed||
+      // The visit/writer already exist. Grant, bag and first snapshot must
+      // survive or roll back together. TrustedVisitLanding rechecks this
+      // admission inside the write, including the visit and the actual foot.
+      let ready=false;
+      try {
+        if(dawnCreekTransactionState(db)!=='idle')return deny('arrival-needs-own-transaction');
+        joining=true;
+        db.transaction(()=>{
+          const result=room.join({userId:actor},landing);
+          if(!result.ok||result.resumed||!result.snapshot?.length||!written||!placed||
+              !landing.check('placed')||!room.members.get(actor)?.connected)
+            throw Error('First visit transaction did not establish a fresh member');
+          ready=true;
+        });
+      } catch {
+        if(ready||written||!absent(region,actor)||dawnCreekTransactionState(db)!=='idle')
+          retired=arrivalUnconfirmed=true;
+        return deny(arrivalUnconfirmed?'arrival-unconfirmed':region===dawn?'dawn-not-ready':'creek-not-ready');
+      } finally {joining=false;}
+      if(!ready||!written||!placed||!landing.check('placed')||w.physics.bodies.get(actor)!==placed||
           !room.members.get(actor)?.connected)return deny('arrival-unconfirmed');
       bodies.set(actor,{visit,region,body:placed});
       confirmed=true;

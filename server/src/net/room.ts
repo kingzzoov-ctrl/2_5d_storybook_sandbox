@@ -3419,6 +3419,9 @@ export class RoomRuntime {
           (first && (ledgerRead.kind === 'missing-user' || ledgerRead.kind === 'uninitialized'));
         if (!loaded || this.questUnread.has(input.userId)) throw Error('跨房背包没有可靠读回');
         starter.hasVisitLedger = ledgerRead.kind === 'canonical-empty' || ledgerRead.kind === 'canonical-positive';
+        if (!starter.hasVisitLedger && (!this.db || peekItemTotalOf(this.db, input.userId) !== 0)) {
+          throw Error('首访物品基线未确认空账');
+        }
         if (!first) {
           const db = this.db;
           if (!restoredPose || !db || !body || loadPlayerEquipmentState(db, input.userId).corrupt) {
@@ -3468,6 +3471,9 @@ export class RoomRuntime {
         db.transaction(() => {
           requireLanding('saving');
           upsertRoomPlayer(db, this.id, starterUserId, role, now, snapshot);
+          if (landing.profileRoom === null && !starter.hasVisitLedger) {
+            this.persistFirstVisitGrant(db, starter, now);
+          }
           const written = loadReconnectSnapshot(db, this.id, starterUserId);
           if (!written || written.length !== snapshot.length || written.some((v, i) => v !== snapshot[i])) {
             throw new Error('首份快照未确认写入');
@@ -4255,6 +4261,32 @@ export class RoomRuntime {
       this.refreshReconnectSnapshots('leave', userId);
     }
     return this.removeMember(userId, s);
+  }
+
+  /** Only for a fresh, verified Lowlands writer. The caller owns the root
+   * transaction containing the grant INSERT and the first member snapshot.
+   * Do not turn a legacy claim without a bag into an empty, settled ledger. */
+  private persistFirstVisitGrant(db: DbLike, attempt: StartingInventoryAttempt, now: number): void {
+    const { applied, userId } = attempt;
+    const current = observePlayerLedger(db, userId);
+    if (!applied || applied.claim !== 'confirmed' || !applied.totalProjected ||
+        applied.report.verdict !== 'GRANTED' || applied.report.rolledBack || !applied.expected.length ||
+        current.kind !== 'uninitialized' || !attempt.isCurrent() ||
+        applied.bag !== this.itemCounts.get(userId)) throw Error('首访领取和真实空壳不一致');
+    const ledger = this.exportPlayerLedgers().get(userId);
+    if (!ledger || ledger.total !== applied.report.total || ledger.counts.size !== applied.expected.length ||
+        applied.expected.some(([id, n]) => ledger.counts.get(id) !== n)) throw Error('首访实包与发放记录不一致');
+    const saved = savePlayerLedgers(db, new Map([[userId, ledger]]), now);
+    const grant = readStartingInventoryGrant(db, userId);
+    const after = observePlayerLedger(db, userId);
+    if (saved.saved !== 1 || saved.rows !== 1 || saved.skipped || saved.dropped ||
+        grant?.user_id !== userId || grant.version !== STARTING_INVENTORY_VERSION ||
+        after.kind !== 'canonical-positive' || !after.ledger || after.ledger.total !== ledger.total ||
+        after.ledger.counts.size !== applied.expected.length ||
+        applied.expected.some(([id, n]) => after.ledger?.counts.get(id) !== n) ||
+        !attempt.isCurrent() || applied.bag !== this.itemCounts.get(userId)) {
+      throw Error('首访领取记录或实包未落账');
+    }
   }
 
   /** Called inside the writer's outer transaction. Only the trusted assembly
