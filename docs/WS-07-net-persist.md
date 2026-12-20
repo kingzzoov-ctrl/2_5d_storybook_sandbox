@@ -190,6 +190,8 @@ room_events(id PK AUTOINCREMENT, room_id FK, tick, kind, actor_id, payload_json,
 - `v_public_rooms`:大厅列表 + `member_count` 子查询,免去应用层 N+1。
 - `trg_rooms_status_change`:房间 `status` 变更时自动写一条 `ROOM_STATUS` 审计流水,保证状态迁移不可静默。
 
+**普通主世界的水表升级**　[512² 存档说明](R2-WORLD-512-FLUID.md)记录 v9 的首次登记、整库兼容性、回退和事务边界。仅 512² 普通房间将水量保存成 FLV2。小档和溪湾原件继续使用 FLV1。
+
 ### 3.2 协议状态
 
 ```ts

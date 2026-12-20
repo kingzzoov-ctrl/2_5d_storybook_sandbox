@@ -83,6 +83,8 @@
 ## 1｜总装、可信会话、发布
 
 - [ ] **R2-INT-01｜P0｜进行中｜总装：真实落地才算过界。** 核原生目标刚体与占位，持久访次和精确落点须同提交；原访、目标、未知三态可对账。未知不吞旧身体、不报成功；同人可走真实安全回程。先读[地区合同](R2-PRODUCTION-REGION-CONTRACT.md)与 r2_lowlands_runtime；正式开放依赖 INT-02/03。 <a name="r2-int-01"></a>[执行卡](R2-STEPS-HOST.md#r2-int-01)
+> R2-INT-02｜Codex｜普通 512² 水位待审｜e00995b｜[#218](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/218)｜`world_fluid_512.ts`、世界状态行及 v9 登记｜待独立复审｜[含写前核对 c128125](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/c128125aa83694874f6e2b72db160cafff043354) · [格式和回退](R2-WORLD-512-FLUID.md)｜仍缺实际升级、旧写者退出及两次重启证据｜核同库小档兼容、旧读者拒绝与回滚｜2026-12-18 14:28 UTC+8
+
 - [ ] **R2-INT-02｜P0｜阻塞（冷档已独审，末帧处理中）｜总装：角色档案单一写者。** 按存档/世代/角色/确切访次拦旧房、旧连接与幽灵身体。普通空包、未知 JSON 字段、装备、经验、倒地和限时效果分开对账。做真实持久 CAS，不拿能读背包的布尔当写权。 <a name="r2-int-02"></a>[执行卡](R2-STEPS-HOST.md#r2-int-02)
   - `sol_integration_dec19`｜执行中｜12月19日 14:06（UTC+8）｜[#386](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/386) `a40f9166`：确认真首读失败的同人席不发差事奖励或封章。仍核旧容错包、范围外写路及同账读回；建造保存次序候选暂缓｜未勾。
   - [#307](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/307) 普通启动命令在原关闭和统计后，已知本次终存失败或未确认才退 1；正常成功和无库仍原样。退出码不证明各子系统全保存。
