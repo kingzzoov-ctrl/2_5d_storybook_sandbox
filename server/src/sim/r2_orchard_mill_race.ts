@@ -17,7 +17,10 @@ export function brakeLoad(side: OrchardWheel) {
 
 export function mountOrchardRaces(w: WorldSim) {
   const { grid, fluid } = w;
-  let nextFrame = 0;
+  // Keep the real fluid budget per world frame, but do not let repeated
+  // attempts at one wheel borrow the other wheel's entire cooldown.
+  let advanced = -1;
+  const nextFrame = { west: 0, east: 0 };
   let failed = false;
 
   function pin([x, y]: OrchardCell, obj: number) {
@@ -71,8 +74,9 @@ export function mountOrchardRaces(w: WorldSim) {
   }
 
   function stroke(side: OrchardWheel) {
-    if (w.frame < nextFrame || !original[side]()) return null;
-    nextFrame = w.frame + TICK_HZ;
+    if (w.frame <= advanced || w.frame < nextFrame[side] || !original[side]()) return null;
+    advanced = w.frame;
+    nextFrame[side] = advanced + TICK_HZ;
     // The solver visits a bounded subset. If the outlet was skipped, only
     // advance its cursor on the idle field, and only if nothing can move.
     const predicted = lift(fluid.clone(), side);
