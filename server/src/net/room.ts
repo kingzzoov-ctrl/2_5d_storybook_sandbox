@@ -4398,6 +4398,9 @@ export class RoomRuntime {
       scope.persisted = this.readCraftBaseline(userId);
       const mat = native.materialsOf();
       if (scope.persisted == null || !mat) return fail('missing-wheat-baseline');
+      // A full bag is a normal refusal, not an attempted inventory violation.
+      if (this.wouldOverflowCraft(userId, [], 1, scope.persisted) !== false)
+        return fail('wheat-capacity-unavailable');
       // The installed high bank has no native fixtures at this plot. Only
       // reserve its actual natural #123. No world writes, drops or events here.
       const unsupported = (): never => { throw Error('Unexpected wheat operation'); };

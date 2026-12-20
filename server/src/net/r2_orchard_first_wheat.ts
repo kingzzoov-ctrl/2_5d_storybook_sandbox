@@ -10,7 +10,10 @@ import type { RoomRuntime } from './room.ts';
 type Seat = Readonly<{actorId:string;visit:number}>;
 type Plan = Extract<ReturnType<RoomRuntime['stageVisitFirstWheat']>,{ok:true}>;
 type Receipt = Seat & {request:string;before:string;after:string};
-type Held = Receipt & {plan:Plan};
+type Held = Omit<Receipt,'after'> & {
+  committed?:Receipt & {plan:Plan};
+  removed?:{version:number;result:Extract<ReturnType<WorldSim['breakBlock']>,{ok:true}>};
+};
 type Context<S> = {
   store:SqliteDb; domain:FormalDawnCreekDomain; installation:string;
   room:RoomRuntime; world:WorldSim;
@@ -88,24 +91,31 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
     return !!a&&same(a,b)&&a.request===b.request&&a.before===b.before&&a.after===b.after;
   }
   function finish(s:S,c:Held){
-    if(!idle()||!same(ctx.seat(s,true),c)||!c.plan.current()||!original(c.actorId))return unknown();
+    if(!idle()||!same(ctx.seat(s,true),c))return unknown();
     const saved=read(),now=digest(c.actorId);
-    if(!idle()||!same(ctx.seat(s,true),c)||!original(c.actorId)||!c.plan.current())return unknown();
-    if(!saved&&now===c.before){
+    if(!idle()||!same(ctx.seat(s,true),c))return unknown();
+    const staged=c.committed;
+    if(!saved&&!c.removed&&now===c.before&&original(c.actorId)&&(!staged||staged.plan.current())){
       held=null;
       ctx.pause(false);
       return deny('wheat-rolled-back');
     }
-    if(!matches(saved,c)||now!==c.after)return unknown();
-    // Only this sealed WorldSim can publish the original. Regrowth is disabled.
-    const removed=w.breakBlock(x,y,c.actorId,'after-inventory');
-    if(!removed.ok||removed.objId!==123||removed.gatherMul!==1||!clear(0)||!c.plan.publish())
-      return unknown();
+    if(!staged||!matches(saved,staged)||now!==staged.after||!staged.plan.current())return unknown();
+    // Publishing checks SQLite again. Retain the exact native removal and
+    // its one-shot callback if that check transiently fails after the break.
+    if(!c.removed){
+      if(!plant||!original(c.actorId))return unknown();
+      const result=w.breakBlock(x,y,c.actorId,'after-inventory');
+      if(!result.ok||result.objId!==123||result.gatherMul!==1)return unknown();
+      c.removed={version:plant.version,result};
+    }
+    if(!plant||chunk()!==plant||plant.version!==c.removed.version||!clear(0)||
+        !staged.plan.publish())return unknown();
     plant=undefined;
-    removed.recordGatherAfterInventory?.(1);
     held=null;
     ctx.pause(false);
-    return receipt(c);
+    c.removed.result.recordGatherAfterInventory?.(1);
+    return receipt(staged);
   }
   function reconcile(s:S,request:unknown){
     if(busy||!held||request!==held.request)return deny('no-held-wheat');
@@ -127,7 +137,7 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
     if(held)return unknown();
     if(busy||!idle()||!validRequest(request))return deny('wheat-unavailable');
     busy=true;
-    let candidate:Held|null=null;
+    const attempt:{pending?:Held}={};
     try{
       const a=ctx.seat(s,false);
       if(!a||!idle())return deny('no-orchard-seat');
@@ -139,8 +149,11 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
         if(prior)return same(prior,a)&&prior.request===request?receipt(prior):deny('wheat-already-taken');
         if(!allowed())return deny('not-at-original-wheat');
         const before=digest(actorId);
+        // From the first possible character write an unknown outcome always
+        // retains the request and original digest, even if staging throws.
+        attempt.pending={actorId,visit,request,before};
         const plan=room.stageVisitFirstWheat(store,actorId,x,y);
-        if(!plan.ok)return deny(plan.reason);
+        if(!plan.ok){delete attempt.pending;return deny(plan.reason);}
         const after=digest(actorId);
         if(before===after||plan.produced!==1||plan.consumed.length!==0||!plan.current()||!allowed())
           throw Error('Unconfirmed original wheat transfer');
@@ -151,16 +164,19 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
           [actorId,visit,request,before,after,...args]).changes!==1||!matches(read(),c)||
           !allowed()||!plan.current()||digest(actorId)!==after||!active())
           throw Error('Wheat origin changed');
-        candidate=c;
+        attempt.pending.committed=c;
         return receipt(c);
       });
+      const candidate=attempt.pending;
       if(!candidate)return idle()&&same(ctx.seat(s,false),a)?result:deny('wheat-unavailable');
       held=candidate;
       ctx.pause(true);
+      delete attempt.pending;
       return finish(s,candidate);
     }catch{
-      if(candidate||!idle()){
-        held=candidate;
+      if(held)return unknown();
+      if(attempt.pending){
+        held=attempt.pending;
         ctx.pause(true);
         return unknown();
       }
