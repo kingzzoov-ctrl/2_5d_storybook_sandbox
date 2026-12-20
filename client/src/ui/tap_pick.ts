@@ -20,6 +20,7 @@ import { createCamera, pixelScale, projectGridToScreen, unprojectScreenToGrid, t
 import { SPRITE_CELL_WORLD } from '../stage/assembly_math.ts';
 import { BOSS_TARGET_PREFIX, type BossPlaceWire } from '../stage/boss_places.ts';
 import { ELEV_TO_Z } from '../stage/tile_mesh.ts';
+import { standZOf } from '../stage/ground_height.ts';
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
@@ -101,6 +102,7 @@ export interface PickTarget {
   x: number;
   y: number;
   boss: boolean;
+  z?: number;
 }
 
 /**
@@ -108,14 +110,15 @@ export interface PickTarget {
  * 已驯养的(`tameOwnerId` 非空,立牌键是 `pet:`,不是敌人)、血量不是正有限数的、坐标非有限的不收;顺序 = 小怪在前、Boss 在后。
  */
 export function pickableTargets(
-  wildlife: readonly { id: string; x: number; y: number; hp: number; tameOwnerId: string }[],
+  wildlife: readonly { id: string; x: number; y: number; z?: number; hp: number; tameOwnerId: string }[],
   bosses: readonly BossPlaceWire[],
 ): PickTarget[] {
   const out: PickTarget[] = [];
   for (const w of wildlife) {
     if (w.tameOwnerId !== '') continue;
     if (!Number.isFinite(w.hp) || w.hp <= 0 || !Number.isFinite(w.x) || !Number.isFinite(w.y)) continue;
-    out.push({ id: w.id, x: w.x, y: w.y, boss: false });
+    const z = w.z;
+    out.push({ id: w.id, x: w.x, y: w.y, boss: false, ...(isNum(z) && z !== 0 ? { z } : {}) });
   }
   for (const b of bosses) {
     if (!Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
@@ -127,10 +130,9 @@ export function pickableTargets(
 /**
  * 屏幕点 → 被点中的目标(没点中 ⇒ `null`)。
  *
- * 脚点 = 立牌画在格心(线上坐标 +0.5)、高度取所在格地形顶面(`groundZOf`,块没到 / 非有限 ⇒ 0,与 boot 里 `zAt ?? 0` 同口径)。
+ * 脚点在立牌格心(线上坐标 +0.5)。普通野怪有实际非零高度时，按立牌脚下格的高程和 standZOf 投影；其他目标沿用原地面投影。
  * 命中盘 = 脚点往上一个身高的竖条:横向 ±max(最小半宽, 身高 / 2),竖向 [脚下余量, 头顶 + 余量]。
  * 多个重叠 ⇒ 取「点击点离身体中心最近」的那只,并列按 id 升序;结果与传入顺序无关。
- * ⚠️ 怪跳起来时线上带 z,但目标里没有它,所以跳起来的怪按地面高度算,命中盘会比画面低一截(已写进 findings 的「没验到」)。
  */
 export function pickTargetAtScreen(
   sx: number,
@@ -144,8 +146,14 @@ export function pickTargetAtScreen(
   let best: PickTarget | null = null;
   let bestD = Number.POSITIVE_INFINITY;
   for (const t of targets) {
-    const raw = groundZOf(Math.floor(t.x), Math.floor(t.y));
-    const foot = projectGridToScreen(t.x + 0.5, t.y + 0.5, Number.isFinite(raw) ? raw : 0, cam);
+    const gx = t.x + 0.5;
+    const gy = t.y + 0.5;
+    const z = !t.boss && isNum(t.z) && t.z !== 0 ? t.z : undefined;
+    const raw = z === undefined
+      ? groundZOf(Math.floor(t.x), Math.floor(t.y))
+      : groundZOf(Math.floor(gx), Math.floor(gy));
+    const footZ = z === undefined ? (isNum(raw) ? raw : 0) : standZOf(raw, z);
+    const foot = projectGridToScreen(gx, gy, footZ, cam);
     const bodyH = (t.boss ? BOSS_SPRITE_CELLS : MOB_SPRITE_CELLS) * SPRITE_CELL_WORLD * PICK_HEAD_RATIO * k;
     const halfW = Math.max(PICK_MIN_HALF_W_PX, bodyH / 2);
     const above = foot.y - sy;
