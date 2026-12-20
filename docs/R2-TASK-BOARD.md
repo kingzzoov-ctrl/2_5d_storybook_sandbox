@@ -1,6 +1,6 @@
 # 晨曦群岛 R2｜任务认领与交接
 
-> **流转快照 · 2026-12-20（UTC+8）**　见[六路认领与静审交接](#当前六路认领)。本轮只做静审，不制作或接入美术、不跑测试、不开放普通 R2。
+> **流转快照 · 2026-12-20（UTC+8）**　见[六路认领与静审交接](#当前六路认领)。美术工程可并行。完成整体接入后再测试，普通 R2 未开放。
 
 > **上次功能快照 · 2026-12-19 14:54（UTC+8）**　核至 [#404](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/404)。[#401](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/401) 发条考古营指玩家从营火西侧找灰；[#402](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/402) 绯樱送信后仍找阿绯聊铃，樱子是可选去处；[#403](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/403) 糖霜说明蛋糕食用者本人获得增益；[#404](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/404) 已知合成拒绝说明需大师锻造房，材料未扣。 冷读失败后采集／拾取仍有旧背包覆盖风险，只静审；原席正式过门、真机和 R2 入口未验收，[#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340) 留待审、不测试、不合并。
 
@@ -56,7 +56,14 @@
 
 - [#258](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/258) 经 `cold_review` 复核后关闭，未合并。普通首领以 [#292](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/292) 的同席核对为准，低地用 [#267](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/267)。继续排查进程内直接发放，不能推定所有入口均已受控。
 - [首轮待审清单](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/blob/ed001217ac0266c35aed128d69281c65a1f27c3c/docs/R2-TASK-BOARD.md#在途独立复审)和下方旧审查意见保留追溯。#272 在旧版后增加同库装配登记。#270 修正长请求索引，成体回家确认托管后让出搬运位，原主恢复不再扣料。
-- Codex 接手 [WLD-02](R2-STEPS-WORLD.md#r2-wld-02) 与 [ECO-01](R2-STEPS-ECONOMY.md#r2-eco-01) 的受信新档子项，基线 `cabb02f`，分支 `feat/r2-eco01-orchard-seed`。负责河原空田、唯一原株和本人领取。与下方 ECO-02 以实包原麦为界，冷恢复留给总装。未开放普通入口。
+- Codex 接手 [WLD-02](R2-STEPS-WORLD.md#r2-wld-02) 与 [ECO-01](R2-STEPS-ECONOMY.md#r2-eco-01) 的受信新档子项，基线 `e4a3e84`，分支 `feat/r2-eco01-orchard-seed`。[高岸五田与唯一原株](R2-ORCHARD-FIRST-WHEAT.md)的代码 `e7498ec` 经 bench_review、session_review 独审通过，visit_review 已核原路和五格。与下方 ECO-02 以实包原麦为界，冷恢复留给总装。未开放普通入口。
+
+- Codex 续接 [ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02)，基线 [#573](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/573)，见[河原播收和原批拾取](R2-ORCHARD-CROP-CYCLE.md)。仅限首粒领取者、同进程原生作物与实堆。经济线另核晚到维护批与双磨来源。
+
+| 追加审查 | 最终提交 → 合并 | 审核范围 |
+| --- | --- | --- |
+| [#573](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/573) | [c692b06](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/c692b06274dd38ee8cd188c13b4047e4febf1288) → [edb90af](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/edb90afc49ad5284ab9fc2da5c82414991fd35b8) | 代码独审见上，之后只补文档。核断线、满包与占位 |
+| [#574](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/574) | [0256957](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/02569577323a7a68a55cf2241708c3ef391cc1e2) → [ce52d7b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/ce52d7b9e2a68900d739b7dd6f5b94dde1b091e7) | bench_review、visit_review、session_review 审 `7a30cc1`。session_review 再审两田交错，待同机验收 |
 
 ## 当前六路认领
 
@@ -103,7 +110,7 @@
 
 - [ ] **R2-WLD-01｜P1｜阻塞｜世界＋总装：晨曦↔溪湾↔河原实走。** 复用 R14 与河原高岸门；本人溪湾见证后才入，能原路返回。缺权限/落脚就关，不造临时跳图。前置 INT-01～03、QUE-03。 <a name="r2-wld-01"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-01)
   - `sol_world_dec19`｜[#272](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/272) `0358afb4` 原两岸与干路静审通过，三房唯一写房、装配落盘先后和前置 #269 待修，不开放；继续核不新增权限的区域指路｜09:19。
-- [ ] **R2-WLD-02｜P1｜阻塞（候选五格已核）｜世界：高岸田和首株的真地形。** 五块原生田、相邻干脚和原农仓路线，原桥/水与旧图不动。首株只在可证持久未领时出现；地图不发粮。运行时依赖 ECO-01/02。 <a name="r2-wld-02"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-02)
+- [ ] **R2-WLD-02｜P1｜进行中（受信五田已接）｜世界：高岸田和首株的真地形。** 五块原生田、相邻干脚和原农仓路线，原桥/水与旧图不动。首株只在可证持久未领时出现；地图不发粮。运行时依赖 ECO-01/02。 <a name="r2-wld-02"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-02)
 - [ ] **R2-WLD-03｜P1｜待审｜世界：溪湾两早岔。** 旧 `creek-bay-graybox@2` 北堤只走到 `(82,11)` 并原路返，`(82,10)` 与 `(82,0)` 仍封；北坡新版是候选，对端 W0/竹棚/汤屋待同正式版；夜窑南缺真实接岸则留岩封。候选做出边界不等于交通；前置 INT-01～04。 <a name="r2-wld-03"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-03)
 - [ ] **R2-WLD-04｜P2｜阻塞（地理已核）｜世界：河原→潮盐/糖汐正常去返。** 已有双岸脚位再接可核交通，错过潮窗或湿损不把人或货困在图外。前置 INT-04、ECO-06。 <a name="r2-wld-04"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-04)
   - 已有隔离同人河原 K 到糖汐北码头真站位往返；到派工桌 22 步。没有普通入口或持久返程；潮盐 T0 只是地形，第二处独立水尺未交。
@@ -142,8 +149,8 @@
 
 ## 4｜经济、工坊、炼金
 
-- [ ] **R2-ECO-01｜P1｜阻塞｜经济＋世界：首粒麦真来源。** 同档固定自然株一次消耗且恰一粒进本人包或实际唯一落地批；缺回执未知留空，不灌仓、不移用 v1 账号。前置 WLD-02、INT-02。 <a name="r2-eco-01"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-01)
-- [ ] **R2-ECO-02｜P1｜阻塞｜经济：持续净粮。** 实扣一粒、同株成熟、唯一地面批真发两粒、实际拾取剩种。收成结果不明冻结同株可复读，确定没写时可恢复，不先删株再赌落地。前置 ECO-01/03。 <a name="r2-eco-02"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-02)
+- [ ] **R2-ECO-01｜P1｜进行中（本人实包路径待验）｜经济＋世界：首粒麦真来源。** 同档固定自然株一次消耗且恰一粒进本人包或实际唯一落地批；缺回执未知留空，不灌仓、不移用 v1 账号。前置 WLD-02、INT-02。 <a name="r2-eco-01"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-01)
+- [ ] **R2-ECO-02｜P1｜进行中（首株本人可播收，待联验）｜经济：持续净粮。** 实扣一粒、同株成熟、唯一地面批真发两粒、实际拾取剩种。收成结果不明冻结同株可复读，确定没写时可恢复，不先删株再赌落地。前置 ECO-01/03。 <a name="r2-eco-02"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-02)
 - [ ] **R2-ECO-03｜P0｜阻塞（满袋误记同源方案已交）｜经济＋总装：原生普通包提交。** 制作扣发、农仓扣粮、真结果及原动作回执一事务，提交再更新同一活包；旧房不能把已经扣过的账盖回来。不要新增第二个普通库存。前置 INT-02。 <a name="r2-eco-03"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-03)
 - [ ] **R2-ECO-04｜P1｜阻塞（未接真双磨）｜经济：固定双磨、留种和真交托。** 四麦两磨再另存一粒，原批两秤、本人 K 交托，材料退出按实际批处理；不给渡票。正式开单需要真实供给、实际岗位与本人原分支绑定。 <a name="r2-eco-04"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-04)
 - [ ] **R2-ECO-05｜P1｜待审｜经济：普通石刃斧。** 真 #502 两木两石出原 #201，由本人实际包对账，首磨前后同样可用，不推进固定章。无材料保留真实借具/首次领取；前置 ECO-03。 <a name="r2-eco-05"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-05)

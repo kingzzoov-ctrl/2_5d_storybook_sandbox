@@ -3,7 +3,6 @@
 import { dawnBenchRequest } from './r2_dawn_bench.ts';
 import { assembleR2LowlandsRuntime, type R2LowlandsAuthority } from './r2_lowlands_runtime.ts';
 import type { FormalDawnCreekDomain, TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
-import type { DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
 
 export type LowlandsGrant=Readonly<FormalDawnCreekDomain & {actorId:string;grantId:string}>;
 type Presence<C>=Readonly<{state:'live';connection:C}>|Readonly<{state:'grace'|'revoked'|'unknown'}>;
@@ -23,7 +22,7 @@ const key=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9.
 const handle=()=>Object.freeze({}) as LowlandsHandle;
 
 export function assembleR2LowlandsConnections<C extends object>(
-    options:DawnOpeningRoomOptions&{readonly creekRoomId:string},host:LowlandsConnectionHost<C>){
+    options:Omit<Parameters<typeof assembleR2LowlandsRuntime>[0],'recoverCreekRouteIndex'>,host:LowlandsConnectionHost<C>){
   const domain=Object.freeze({...options.domain});
   const slots=new Map<string,Slot<C>>();
   const index=new WeakMap<LowlandsHandle,Slot<C>>();
@@ -137,7 +136,7 @@ export function assembleR2LowlandsConnections<C extends object>(
     slot.parked=true;
     return 'parked' as const;
   }
-  type Recovery=Readonly<{kind:'bench'|'crossing';request:string}>;
+  type Recovery=Readonly<{kind:'bench'|'crossing'|'wheat'|'crop';request:string}>;
   function attach(c:C,recovery?:Recovery) {
     if(draining)return deny('rooms-closing');
     if(busy)return deny('connection-busy');
@@ -155,7 +154,7 @@ export function assembleR2LowlandsConnections<C extends object>(
       }
       if(!matches(c,grant))return deny('changed-connection');
       if(recovery){
-        if(!slot||!(recovery.kind==='bench'?dawnBenchRequest(recovery.request):
+        if(!slot||!(recovery.kind==='bench'||recovery.kind==='wheat'||recovery.kind==='crop'?dawnBenchRequest(recovery.request):
             recovery.kind==='crossing'&&key(recovery.request)))
           return deny('no-previous-visit');
         // A temporary identity may only reconcile the original durable request.
@@ -163,6 +162,8 @@ export function assembleR2LowlandsConnections<C extends object>(
         const temp=bind(slot,c);
         try {
           if(recovery.kind==='crossing')moveBinding(slot,runtime.reconcileCrossing(temp,recovery.request));
+          else if(recovery.kind==='crop')runtime.firstWheat?.crops.reconcile(temp,recovery.request);
+          else if(recovery.kind==='wheat')runtime.firstWheat?.reconcile(temp,recovery.request);
           else runtime.dawn.reconcileBench(temp,recovery.request);
         } finally {detach(slot);}
       }
@@ -243,7 +244,7 @@ export function assembleR2LowlandsConnections<C extends object>(
     },
     /** Server-only, dispatch current verified intents. Never serialize this
      * object or provide a generic RPC from untrusted action or method names. */
-    moveOwn:runtime.moveOwn,dawn:runtime.dawn,creek:runtime.creek,
+    firstWheat:runtime.firstWheat,moveOwn:runtime.moveOwn,dawn:runtime.dawn,creek:runtime.creek,
     advance:()=>!draining&&!busy&&runtime.advance(),
   });
 }

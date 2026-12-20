@@ -1,5 +1,7 @@
 # WS-08 魔能电路系统 · 四色信号网络 · 逻辑件与自动化物流
 
+[河原播收和原批拾取](R2-ORCHARD-CROP-CYCLE.md)在原生生长入口以 WeakSet 识别付过种子的手收株。成熟后停在进度 1，宿主收割按原株落地。未登记的普通作物和自动分拣走原路径。
+
 > 工作流编号:WS-08
 > 代码位置:`server/src/wiring/{graph,components,logistics}.ts`
 > 测试:`tests/WS-08.test.ts`(63 条断言,全部通过)

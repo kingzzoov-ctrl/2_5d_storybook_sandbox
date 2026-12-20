@@ -267,6 +267,9 @@ export function cropAt(st: RoomSystemsState, x: number, y: number): CropCellStat
 
 /** 一帧(或一天的一部分)的温室输入。 */
 export interface GrowInput {
+  /** Server-bound plants keep their actual object until a manual harvest.
+   * Ordinary plots are never enrolled and retain the existing auto-harvest. */
+  handHarvest?: WeakSet<CropCellState>;
   /**
    * 这一帧推进了**多少天**(0..1 之间为一次慢帧;`1` = 整整一天)。
    *
@@ -338,6 +341,8 @@ export function growCrops(st: RoomSystemsState, input: GrowInput): GrowResult {
   if (frac <= 0 || st.crops.size === 0) return out;
 
   for (const [key, cell] of [...st.crops]) {
+    const manual = input.handHarvest?.has(cell) === true;
+    if (manual && cell.progress === 1) continue;
     const inGreenhouse = input.isGreenhouse(cell.x, cell.y);
     const sprinkler = input.hasSprinkler(cell.x, cell.y);
     /* 早上浇水(`morningMoisture` 是幂等的:不在温室/没有洒水器 ⇒ 原值)。 */
@@ -357,6 +362,11 @@ export function growCrops(st: RoomSystemsState, input: GrowInput): GrowResult {
     const grown = r.growthPerDay * frac;
     if (grown > 0) out.grown += 1;
     const progress = cell.progress + grown;
+    if (manual) {
+      cell.moisture = moisture;
+      cell.progress = progress >= 1 - 1e-9 ? 1 : progress;
+      continue;
+    }
     if (progress >= 1 - 1e-9) {
       /* 成熟:从耕地上摘走,并按 429 的过滤规则分道;产物由下面交给世界。 */
       st.crops.delete(key);
