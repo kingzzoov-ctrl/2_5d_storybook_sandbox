@@ -38,7 +38,7 @@ export interface CreekBeaverShoreHost<S>{
 type Job={actor:string;token:string;stage:'surveyed'|'offered'|'carrying'|'relocated'|'withdrawn';
   boardEvent:string|null;terrainRevision:number;waterRevision:number;surveyFrame:number;pickFrame:number|null;
   levels:readonly number[];doneFrame:number|null;
-  maintenanceAgainst?:string|null;maintenanceSigned?:true;};
+  parked?:true;maintenanceAgainst?:string|null;maintenanceSigned?:true;};
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9:._/-]{0,90}$/.test(v);
 const deny=(reason:string)=>({status:'denied' as const,reason});
 const center=([x,y]:Cell)=>({x:x+.5,y:y+.5});
@@ -66,7 +66,10 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
   function read(row:Record<string,unknown>|undefined):Job|null{
     if(!row)return null;
     const d=JSON.parse(String(row.detail)) as Job;
-    if((d.maintenanceAgainst!=null&&!id(d.maintenanceAgainst))||
+    if((d.parked!==undefined&&(d.parked!==true||d.stage!=='surveyed'||!id(d.boardEvent)||
+          d.pickFrame!==null||d.doneFrame!==null))||
+      (d.stage==='surveyed'&&!d.parked&&d.boardEvent!==null)||
+      (d.maintenanceAgainst!=null&&!id(d.maintenanceAgainst))||
       (d.maintenanceSigned!==undefined&&(d.maintenanceSigned!==true||!d.maintenanceAgainst||d.stage!=='relocated'))||
       row.actor!==d.actor||row.token!==d.token||row.stage!==d.stage||!id(d.actor)||!id(d.token)||
       !Array.isArray(d.levels)||d.levels.length!==9||!d.levels.every(n=>Number.isSafeInteger(n)&&n>=280&&n<=650))
@@ -186,6 +189,24 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
     } catch {return false;}
   }
   reconcile();
+  // A temporarily unavailable worker cannot monopolize the animal. Only
+  // after the real adult returns home may we park the job. The original
+  // custody remains held. Never consume, refund or select another lot here.
+  function holdsOriginal(j:Job){
+    if(!id(j.boardEvent))return false;
+    const h=db.get(`SELECT parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=?
+      AND id=? AND purpose='d3-branch-rack' AND state='held'`,[...key,j.actor,j.token]);
+    if(typeof h?.parts!=='string')return false;
+    const parts:unknown=JSON.parse(h.parts);
+    return Array.isArray(parts)&&parts.length===2&&
+      parts.some(p=>p?.item===151&&p.count===2&&p.event===j.boardEvent)&&
+      parts.some(p=>p?.item===160&&p.count===1&&id(p.event)&&p.event!==j.boardEvent);
+  }
+  function returnedHome(j:Job,inside:boolean){
+    const adult=physicalAdult(),r=room();
+    return !!adult&&!!r&&near(adult,HOME,.07)&&dry(HOME)&&db.isTransactionActive?.()===inside&&
+      !permitted(j,r,inside);
+  }
   function station(j:Job,where:Cell,inside:boolean){
     const p=physicalAdult(),r=room();
     if(!p||!r||!near(p,where,.07)||!permitted(j,r,inside))return null;
@@ -207,7 +228,7 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
         const j=own(a),existing=verifiedPublic(r);
         if(r.minimumSupply&&!existing)return deny('need-real-existing-public-flow');
         if(j&&j.stage!=='withdrawn'){
-          if(j.stage!=='surveyed')return deny('already-assigned-shore-work');
+          if(j.parked||j.stage!=='surveyed')return deny('already-assigned-shore-work');
           if(j.terrainRevision===r.terrainRevision&&j.waterRevision===r.publicRevision)return {status:'own-bank-survey' as const};
           // No hold exists during survey; a fresh physical survey can replace stale measurements.
         }
@@ -224,16 +245,35 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       if(!a||!r||!host.ownEcologyAccepted(a)||!ready()||!ownStand(a,H)||!physicalAdult()||
           (host.ownsActiveCarry&&host.ownsActiveCarry(a,false)!==true))return deny('return-to-safe-nest-lookout');
       return db.transaction(()=>{
-        const j=own(a),sources=supply.sources(a);
-        if(!j||j.stage!=='surveyed'||!sources||active()||r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision)
+        const j=own(a);
+        if(!j||j.stage!=='surveyed'||active()||r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision)
           return deny('no-current-observation-or-bank-in-use');
         if(r.minimumSupply&&(!j.maintenanceAgainst||verifiedPublic(r)?.eventId!==j.maintenanceAgainst))
           return deny('need-real-existing-public-flow');
         if(host.ownsActiveCarry&&host.ownsActiveCarry(a,true)!==true)return deny('recheck-current-route');
+        if(j.parked){
+          const adult=physicalAdult();
+          if(!adult||!near(adult,HOME,.07)||!holdsOriginal(j)||!permitted(j,r,true)||actor(session)!==a||
+             !ownStand(a,H))return deny('recheck-original-rack');
+          const resumed={...j};
+          delete resumed.parked;
+          update({...resumed,stage:'offered',surveyFrame:world.frame});
+          return {status:'rack-at-rock-with-held-materials' as const};
+        }
+        const sources=supply.sources(a);
+        if(!sources)return deny('no-current-observation-or-bank-in-use');
         const held=supply.reserve(a,'d3-branch-rack',j.token,sources.stockRevision,sources.boards.eventId);
         if(held.status!=='held')return deny(held.reason);
         update({...j,stage:'offered',boardEvent:sources.boards.eventId});return {status:'rack-at-rock-with-held-materials' as const};
       });
+    },
+    readParked(session:S){
+      try {
+        if(db.isTransactionActive?.()!==false)return null;
+        const a=actor(session),j=a?own(a):null;
+        if(!a||!j?.parked||!holdsOriginal(j)||actor(session)!==a||db.isTransactionActive?.()!==false)return null;
+        return Object.freeze({status:'own-parked-rack' as const,request:j.token,boards:2,rope:1});
+      } catch {return null;}
     },
     releaseUnused(session:S){
       try {
@@ -249,7 +289,7 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
           if(!j||!r||typeof row?.detail!=='string')return deny('rack-not-unused');
           const staleCarry=j.stage==='carrying'&&adult&&near(adult,HOME,.25)&&
             (j.waterRevision!==r.publicRevision||j.terrainRevision!==r.terrainRevision);
-          if(j.stage!=='offered'&&!staleCarry)return deny('rack-not-unused');
+          if(j.stage!=='offered'&&!j.parked&&!staleCarry)return deny('rack-not-unused');
 
           const partsAt=(state:'held'|'released')=>db.get(
             "SELECT parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=? AND purpose='d3-branch-rack' AND state=?",
@@ -270,7 +310,7 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
 
           const out=supply.release(a,j.token);
           if(out.status!=='released')return deny(out.reason);
-          const detail=JSON.stringify({...j,stage:'withdrawn'});
+          const detail=JSON.stringify({...j,parked:undefined,stage:'withdrawn'});
           const changed=db.run("UPDATE r2_creek_d3_shore_v1 SET stage='withdrawn',detail=? WHERE save=? AND epoch=? AND actor=? AND token=? AND stage=? AND detail=?",
             [detail,...key,a,j.token,j.stage,row.detail]);
           if(changed.changes!==1||db.get("SELECT detail"+stmt+" AND actor=? AND token=? AND stage='withdrawn'",
@@ -294,6 +334,15 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       try {
         const j=moving(),frame=world.frame;
         if(!j)return;
+        if(returnedHome(j,false)){
+          db.transaction(()=>{
+            const saved=active();
+            if(!saved||JSON.stringify(saved)!==JSON.stringify(j)||world.frame!==frame||
+               !holdsOriginal(saved)||!returnedHome(saved,true))return;
+            update({...saved,stage:'surveyed',parked:true,pickFrame:null,doneFrame:null});
+          });
+          return;
+        }
         if(j.stage==='offered'&&frame>j.surveyFrame&&station(j,TAKE,false)){
           db.transaction(()=>{
             const levels=verifyStation(j,TAKE,frame);
