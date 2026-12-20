@@ -124,6 +124,8 @@
 
 ## R2-QUE-04
 
+> QUE-04 执行中：剧情｜普通固定任务本人状态和真实下一步｜12 月 20 日 17:30 北京时间｜基线 `6c81f7b4ad515611cb8e32bc19973b2d9b1a98d6`
+
 > **普通 V1 海叔原回执已合**｜[#561](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/561) 旧口信实交后且下一步确实轮到本人终章才提示留下。其他口信与原发奖优先不变。 仅静态复核，未运行。
 
 > **普通本人续信提示已合**｜[#249](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/249) 真交第一封后，同一收话人若还有本人已接信就先提示再聊，不交第二封；[#253](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/253) 团团的原托话指向草甸东北木阶。不改奖励、地图或正式河原。
