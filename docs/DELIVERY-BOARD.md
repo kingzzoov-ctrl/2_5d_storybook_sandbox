@@ -6,7 +6,9 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
-## 12 月 20 日交接｜13:53（UTC+8）
+## 12 月 20 日交接｜13:55（UTC+8）
+
+- **普通 V1 已合：** [#510](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/510) 退料被拒不再报已退，[#511](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/511) 重放拒绝若仅部分回滚，分别提示产物收回和材料退回；不改变扣发、判重或等待。[#512](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/512) 桌面合成任务指向已存在的「制作配方」。三项只做独立静审，未跑测试。
 
 - **普通 V1 已合：** [#508](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/508) 三条给阿岭送口信的催办改用广场南边的篝火茶座地标；本人接取、交付和奖励不动。未跑测试。
 - **地图草稿：** [#507](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/507) 夜窑 K11 只铺候选 57 格，糖汐只读原干路；不接泊位、船或普通入口。
