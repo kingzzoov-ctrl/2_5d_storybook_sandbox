@@ -38,6 +38,8 @@
 
 ## R2-ECO-01
 
+> **执行中 · 经济 `sol_economy_1308`｜12月20日 16:30（UTC+8）｜基线 `9b0da4e`**：收束本人原株唯一来源及采后可信去向的可施工依赖。 仅静态，不计运行验收。
+
 **找到同一存档唯一的第一粒麦** · [认领与原范围](R2-TASK-BOARD.md#r2-eco-01) · [总索引](R2-EXECUTION.md)
 
 **先读**　[orchard_valley_scene.ts](../server/src/world/chapters/orchard_valley_scene.ts) · [gather.ts](../server/src/net/actions/gather.ts) · [world_sim.ts](../server/src/sim/world_sim.ts) · [items.ts](../shared/constants/items.ts)
