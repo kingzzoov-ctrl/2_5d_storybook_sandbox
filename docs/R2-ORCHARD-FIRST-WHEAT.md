@@ -1,5 +1,7 @@
 # 河原高岸五田与第一粒麦
 
+连接恢复见[永久撤权后的原单清理](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#永久撤权后的原单清理)。同一授权重绑仍用原号。永久撤权时只允许服务器核已挂起的原动作。
+
 [世界任务 WLD-02](R2-STEPS-WORLD.md#r2-wld-02) · [原麦 ECO-01](R2-STEPS-ECONOMY.md#r2-eco-01) · [播收 ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02) · [原门与来向](R2-ORCHARD-GATE.md)
 
 ## 在哪一档生效

@@ -1,5 +1,7 @@
 # 晨曦镇 D0 · 工坊交接与原单核对
 
+连接恢复见[永久撤权后的原单清理](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#永久撤权后的原单清理)。同一授权重绑仍用原号。永久撤权时只允许服务器核已挂起的原动作。
+
 [任务卡](R2-STEPS-STORY.md#r2-que-01) · [制作与农仓分工](R2-STEPS-ECONOMY.md#r2-eco-03) · [双房写权](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#双房角色交接) · [受信装配](../server/src/net/r2_lowlands_runtime.ts) · [动作事务](../server/src/net/r2_dawn_bench.ts)
 
 **默认仍走邮路。** 显式双房装配新增受信的 `mayCraftDawn(session, actor, visit, product)`。宿主必须对当前本人、访次和产物分别授权。接口缺失、权限不明、没有独占写者或仅有单房时不发新工单。不对外开放登录，不修改 v1 的制作、权限和配方。服务器仍须串行处理当前玩家的动作、撤权、换连接、移动与保存。
