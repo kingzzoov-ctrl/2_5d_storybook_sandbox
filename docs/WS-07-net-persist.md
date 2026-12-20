@@ -9,11 +9,31 @@ R2 的[溪湾水情读口](R2-CREEK-WATERWORKS.md)绑定受信宿主当前原生
 
 ## 1. 职责边界
 
+### 普通小档冷读后的首次地形保存
+
+[总装](R2-STEPS-HOST.md#r2-int-02) · [WorldSim](../server/src/sim/world_sim.ts) · [世界状态行](../server/src/db/repo.ts) · [水位编码](../server/src/world/fluid.ts)
+
+复核 [#204](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/204) 时发现，冷启动恢复会记录水位签名。之后首次只改地形时，旧实现没有热态提交记录可供复核，整行更新会把 `fluid_blob` 写成空值。问题要到下一次启动才显现。
+
+- 自开 SQLite 在恢复前后均确认不在事务中，且恢复到绑定的本房间，才考虑冷读依据。地形块读取有错、水位解码有错、落在实墙、超过上限、种子或群系不合、逐格水量不一致均不建立。只记来源和对象身份，不留第二份水表。
+- 原生资产事务首次保存前核房间、原连接、本代水场、种子、群系和尺寸。原行丢失或换代时在旧代清理前退出。仅改地形时再从原行逐格复核水量、容量和实墙。匹配则沿用原字节，冲突抛错，整个事务回滚，保留脏标。水量已变继续走原序列化路径。
+- 没有地形或水位改动时不额外更新世界行。确认提交后转入已有热态规则，提交结果未知仍按 [#200](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/200) 暂停资产保存。重建世界、重置及归档恢复均撤销旧依据。
+
+如在关房时中止，沿 [#210](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/210) 的 `closeError` 传递原因。[启动脚本](../scripts/play.ts)按关房提示输出，避免把未知结果说成已确定失败。未配置存储不会触发该提示，不额外调用保存。
+
+集中验收须留出两个重启点。用原生小档记录 A 水位，首次重启读回后仅改一块干地并保存，再次重启比对 A 的每格水量和新地形。另核换种子、原行被删、改墙、同尺寸坏字节与事务回滚。此处是源码复核计划，未运行。旧适配器、损坏或已丢失的历史水表、跨进程唯一写权、512² 原始水表超过 1 MiB 的问题仍未解决。
+
 R2 专用存档的 [D2 签后原件补偿](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)由正式章节、邮站和水务在同一 SQLite 连接完成。新读口 `courierRecoveryStatus` 属受信宿主，`creek.post.reclaim` 只接受当前本人会话和原件序号。未映射为 v1 网络动作，不增加线协议字段。
 
 **低地旧访回房与新访到达**　[受信桥](../server/src/net/r2_dawn_creek_formal_host.ts)从当前存档读取已登记访次，`matchesArrival` 只校验身份、地区与访次，不建新行。[装配层](../server/src/net/r2_lowlands_runtime.ts)把当前访次的格心和校验函数作为独立的 `TrustedVisitLanding` 传给 [RoomRuntime.join](../server/src/net/room.ts)。只有显式装配的服务端新席可用。网络凭证加入、普通出生与同房原席续接不从请求读取此参数。旧快照可以提供等级、生命与武器，首次入场身体和快照的位置必须取本访真脚。对照[步骤与失败处理](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)。
 
+**低地换绑与拆席**　[服务端连接适配器](../server/src/net/r2_lowlands_connections.ts)只接已验证的授权和当前连接。断线先撤输入，宽限期保存本人，明确撤销后再按同一访次摘席。过门后未换绑的目标一并回收。按[关停时序](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#连接交接与关停)清空两房后分别终存，已存房间可单独复核关闭行。普通房间 close 沿用原时序，宿主仍拥有数据库。
+
+**低地首次发放**　[首访实包](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#首访领取与本人背包)由低地装配先验本人入房，直接在自有根事务里调用带可信落脚的原生 `join`。新玩家领取、原生背包及首份快照一起提交，已读到规范账则跳过发放。无独立首发接口。单独晨曦的 `admit` 保留外层空闲检查。
+
 **双房交接接口**　显式低地装配为两房传入同连接的[专属写入适配器](../server/src/net/r2_lowlands_writer.ts)。服务端的 `characterWrites.begin / transfer / verify` 只能在访次事务内部调用，失败抛错回滚。`RoomRuntime.checkpointVisit` 返回绑定本席的摘席函数，只有外层提交已确认才可调用。`TrustedVisitLanding.profileRoom` 来自写者记录，未提供时保持旧路径。详见[事务顺序、拒绝与留证](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#双房角色交接)。未新增网络字段。
+
+**过门重查**　[双房过门](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#过门与目标入席)在 `characterWrites.verify` 内原生入席并核目标首存，根事务结束复核后才切换对外身体。提交未知时原号调用 `reconcileCrossing(session, request)`。只有查实原访仍在且无下一访和原请求记录才可用目标的 `prepareVisitRemoval` 撤销预留。无重启接管或新增报文。 确认回滚后，恢复写者和撤销目标各只执行一次。若两步之间读库失败，原号重查须复核原写者和目标已空，保留已完成的清理进度。撤销房主的目标预留不转授管理权。目标原本休眠时，核实数据库已回滚唤醒后再恢复内存休眠。
 
 **晨曦 #502**　受信宿主可分别授权木班和付料石斧。低地房的 `dawn.craft`、`craftAxe`、`readBench`、`reconcileBench` 只收本人会话和请求号。[制作事务](../server/src/net/r2_dawn_bench.ts)在写者核权后同交原生包、工单及适用的本人章页。结果未确认时暂停两房，访次桥保留原装配，按[原单核对规则](R2-DAWN-WORKSHOP-RECOVERY.md)办理。未新增客户端报文或默认帐号。
 
@@ -169,6 +189,8 @@ room_events(id PK AUTOINCREMENT, room_id FK, tick, kind, actor_id, payload_json,
 
 - `v_public_rooms`:大厅列表 + `member_count` 子查询,免去应用层 N+1。
 - `trg_rooms_status_change`:房间 `status` 变更时自动写一条 `ROOM_STATUS` 审计流水,保证状态迁移不可静默。
+
+**普通主世界的水表升级**　[512² 存档说明](R2-WORLD-512-FLUID.md)记录 v9 的首次登记、整库兼容性、回退和事务边界。仅 512² 普通房间将水量保存成 FLV2。小档和溪湾原件继续使用 FLV1。
 
 ### 3.2 协议状态
 

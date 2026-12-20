@@ -93,6 +93,7 @@ import { NEUTRAL_AFFINITY } from '../alchemy/degrade.ts';
    解码规则。方向仍是单向:`world/archive.ts` 只认识 `Chunk`,不认识 sim。 */
 import { decodeWorldArchive, planRestore, type RestorePlan } from '../world/archive.ts';
 import { CAP, FluidField, FLUID_CELL_BUDGET, FLUID_RATE_HZ, packFluidAmounts, readFluidAmounts, applyFluidAmounts } from '../world/fluid.ts';
+import { packWorldFluid512, readWorldFluid512 } from './world_fluid_512.ts';
 /* ★ WS-FND-98:`safeMass` 是「质量归一 / 非法质量拒绝」的**唯一入口**(见 `physics/world.ts` §0)。 */
 import { PhysicsWorld, safeMass, type StepReport } from '../physics/world.ts';
 import { CarrySystem, CarryReject, JUMP_VZ, type CarryActor, type ChainNode, type ThrowResult } from '../physics/carry.ts';
@@ -326,7 +327,7 @@ import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, 
    生物 → 玩家的打击在**结算前**过一次射线遮挡 —— 修前隔着 1 格墙也能打中
    (`docs/DAMAGE-LOOP.md` D2),因为这条判定在仓库里**根本不存在**。 */
 import { losBlocked } from '../world/vision.ts';
-import type { GroundItem, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
+import type { GroundItem, GroundItemTarget, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
 import { DamageKind } from '../mobs/behaviors.ts';
 /* 玩家 → 生物 方向的伤害管线(task-33 接线)。
    `damage.ts` 与 `weapons.ts` 此前只在 `tests/**` 里被引用,生产闭包中没有它们;
@@ -488,6 +489,7 @@ import {
   worldPersistenceInstalled,
   saveWorldState,
   loadWorldState,
+  type WorldStateRecord,
   listRoomChunkCoords,
   forgetRoomWorldSave,
   loadWorldArchive,
@@ -585,8 +587,8 @@ export const SIM_SLOW_DT = SLOW_DT;
  * 为什么在这里再写一个数而不是 import:`world_sim` 的库层依赖是一条**注入的参数**
  * (`db`),它只 import 库层的**函数与类型**;再牵一个「存储上限」的常量过来会让
  * 「模拟层知道库的列宽」这件事变成常规。这里要的是**同一个口径**而不是同一个符号:
- * `12 + 4·w·h ≤ 1048576` ⇒ 512×512 世界(1048588 字节)刚好超限 ⇒
- * `saveDirtyChunksToDb` 如实跳过水位并报 `fluidSkipped: 1`(不截断)。
+ * 512×512 的 FLV1 原来超出 12 字节，该尺寸使用 524304 字节的 FLV2。
+ * 其他尺寸仍用 FLV1，超限报 `fluidSkipped: 1`，不截断。
  */
 export const WORLD_SAVE_FLUID_MAX_BYTES = 1048576;
 /**
@@ -2123,6 +2125,7 @@ export class WorldSim {
   private readonly ordinaryAssetTransactionActive: WorldSimOptions['ordinaryAssetTransactionActive'];
   /** 原生根提交不明时保留当前脏数据，不允许本宿主再写这批资产。 */
   private ordinaryAssetCommitUnknown = false;
+  private ordinaryAssetUnknownAt: Readonly<{ db: DbLike; roomId: string; grid: WorldGrid }> | null = null;
   constructor(opts: WorldSimOptions = {}) {
     this.sizeCells = Math.max(16, Math.trunc(opts.sizeCells ?? 64));
     this.fluidBudget = Math.max(1, Math.trunc(opts.fluidBudget ?? FLUID_CELL_BUDGET));
@@ -2264,6 +2267,7 @@ export class WorldSim {
       players: () => this.mobPlayers,
       groundItems: () => this.mobGround,
       consumeGroundItem: (itemId, count) => this.consumeGroundItem(itemId, count),
+      consumeGroundStack: (itemId, target) => this.consumeGroundStack(itemId, target),
       setFloor: (x, y, floor) => {
         /* 写 FLOOR 层。用 `setCell` 而非直接改 tile —— 后者会绕过水位投影。 */
         this.setCell(Math.floor(x), Math.floor(y), { floor });
@@ -3272,12 +3276,27 @@ export class WorldSim {
       if (nearX !== undefined && nearY !== undefined && radius !== undefined) {
         if (Math.hypot(g.x - nearX, g.y - nearY) > radius) continue;
       }
-      const take = Math.min(left, g.count);
-      g.count -= take;
-      left -= take;
-      if (g.count <= 0) this.mobGround.splice(i, 1);
+      left -= this.debitGroundStackAt(i, left);
     }
     return want - left;
+  }
+
+  /** 只从仍在本地面账里的原堆扣一件。原堆变化或不见时，不搜索替代品。 */
+  private consumeGroundStack(itemId: number, target: GroundItemTarget): number {
+    const i = this.mobGround.indexOf(target.stack);
+    if (i < 0) return 0;
+    const g = this.mobGround[i]!;
+    if (groundItemId(g) !== itemId || g.x !== target.x || g.y !== target.y ||
+        !Number.isSafeInteger(g.count) || g.count < 1) return 0;
+    return this.debitGroundStackAt(i, 1);
+  }
+
+  private debitGroundStackAt(i: number, count: number): number {
+    const g = this.mobGround[i]!;
+    const take = Math.min(count, g.count);
+    g.count -= take;
+    if (g.count <= 0) this.mobGround.splice(i, 1);
+    return take;
   }
 
   /**
@@ -7530,6 +7549,14 @@ export class WorldSim {
     },
   ) {
     const nativeRoot = this.assetCheckpointRootForSave(db);
+    if (nativeRoot) {
+      if (typeof roomId !== 'string' || roomId.length === 0) {
+        throw new Error('房间系统台账需要非空 roomId');
+      }
+      if (roomId !== this.roomId) {
+        throw new Error('原生资产短保存必须使用本宿主的房间号');
+      }
+    }
     const { led, snap, sys, runtime, ck } = this.saveAssetCheckpoint(db, roomId, nowMs, input, nativeRoot);
     return {
       ledgerSaved: led.saved,
@@ -7549,6 +7576,14 @@ export class WorldSim {
       worldStateRow: ck.worldStateRow,
       worldStateBytes: ck.worldStateBytes,
     };
+  }
+
+  /** Narrow read of an existing unknown outcome; false is not a save receipt. */
+  ordinaryAssetCommitUnknownFor(db: DbLike, roomId: string): boolean {
+    const hold = this.ordinaryAssetUnknownAt;
+    return this.ordinaryAssetCommitUnknown && hold !== null &&
+      roomId !== '' && this.roomId === roomId && hold.roomId === roomId &&
+      hold.db === db && hold.grid === this.grid;
   }
 
   private assetCheckpointRootForSave(db: DbLike): boolean {
@@ -7604,6 +7639,7 @@ export class WorldSim {
     if (nativeRoot) this.assertOrdinaryAssetRootIdle(db);
 
     const deferred: Array<() => void> = [];
+    const grid = this.grid;
     const field = this.fluid, seed = this.worldSeed, biome = this.biomeName;
     let readyToCommit = false;
     let out: ReturnType<WorldSim['writeAssetSegments']>;
@@ -7626,6 +7662,7 @@ export class WorldSim {
         }
         if (!knownUncommitted) {
           this.ordinaryAssetCommitUnknown = true;
+          this.ordinaryAssetUnknownAt = { db, roomId, grid };
           throw new Error('本房原生资产提交结果未确认，已暂停资产保存：' + thrownText(error), { cause: error });
         }
       }
@@ -7636,7 +7673,7 @@ export class WorldSim {
     if (nativeRoot && out.ck.worldStateRow === 1
       && field === this.fluid && seed === this.worldSeed && biome === this.biomeName) {
       // 只许可下次核对本代水位，不是逐行写入回执；保留前仍须查真实行与内容。
-      this.warmFluidCheckpoint = out.ck.fluidBytes > 0 ? { db, roomId, field, seed, biome } : null;
+      this.fluidCheckpoint = out.ck.fluidBytes > 0 ? { db, roomId, field, seed, biome, source: 'commit' } : null;
     }
     return out;
   }
@@ -7684,15 +7721,14 @@ export class WorldSim {
    * 会把**首次**存档也一起跳掉,库里永远没有水位表)。
    */
   private fluidSavedSignature = -1;
-  /** 只在本宿主确认普通原生根提交后建立；冷读和旧写轨不授予。 */
-  private warmFluidCheckpoint: { db: DbLike; roomId: string; field: FluidField; seed: number; biome: string } | null = null;
+  /** 只允许复核同代原生提交或完整冷读。两者都不缓存水位字节，也不授予写权。 */
+  private fluidCheckpoint: {
+    db: DbLike; roomId: string; field: FluidField; seed: number; biome: string; source: 'commit' | 'restore';
+  } | null = null;
 
-  private matchingWarmFluidBlob(db: DbLike, roomId: string, previous: ReturnType<typeof loadWorldState>): Uint8Array | undefined {
-    const warm = this.warmFluidCheckpoint;
-    if (this.ordinaryAssetCommitUnknown || warm === null || warm.db !== db || warm.roomId !== roomId
-      || warm.field !== this.fluid || warm.seed !== this.worldSeed || warm.biome !== this.biomeName
-      || previous === undefined || previous.room_id !== roomId || previous.seed !== warm.seed
-      || previous.size_cells !== this.sizeCells || previous.biome !== warm.biome) return undefined;
+  private matchingFluidBlob(roomId: string, previous: ReturnType<typeof loadWorldState>): Uint8Array | undefined {
+    if (previous === undefined || previous.room_id !== roomId || previous.seed !== this.worldSeed
+      || previous.size_cells !== this.sizeCells || previous.biome !== this.biomeName) return undefined;
     const blob = previous.fluid_blob;
     if (blob === null || blob.byteLength > WORLD_SAVE_FLUID_MAX_BYTES) return undefined;
     const stored = readFluidAmounts(blob);
@@ -7712,6 +7748,52 @@ export class WorldSim {
     let n = 0;
     for (const c of this.grid.chunks.values()) if (c.isSaveDirty()) n += 1;
     return n;
+  }
+
+  // Compare the entire last observed world row inside the write transaction,
+  // before any seed-based cleanup. A local reset changes the live field but
+  // must still match the original row in storage. This is not a player lease.
+  private lastWorld512: { db: DbLike; row: WorldStateRecord } | null = null;
+
+  private requireCurrentWorld512(db: DbLike, roomId: string, row: WorldStateRecord | undefined): void {
+    const last = this.lastWorld512;
+    if (!last && !row) return;
+    if (last && last.db === db && row && row.room_id === roomId && last.row.room_id === roomId &&
+        row.size_cells === 512 && last.row.size_cells === 512 && row.seed === last.row.seed &&
+        row.biome === last.row.biome && row.frame === last.row.frame && row.updated_at === last.row.updated_at &&
+        (row.fluid_blob === null ? last.row.fluid_blob === null :
+          last.row.fluid_blob !== null && Buffer.compare(row.fluid_blob, last.row.fluid_blob) === 0)) return;
+    throw new Error('512 世界状态已被替换、移除或未由本宿主读入，拒绝清理或覆盖');
+  }
+
+  /** Archive replacements and non-periodic 512² saves share one transaction for replacement, tiles and water. */
+  private saveStandaloneWorld(db: DbLike, roomId: string, nowMs: number, forceAll: boolean, replace: boolean) {
+    let native = false;
+    const deferred: Array<() => void> = [];
+    let readyToCommit = false;
+    try {
+      native = this.assetCheckpointRootForSave(db);
+      const saved = db.transaction(() => {
+        if (replace) {
+          const previous = loadWorldState(db, roomId);
+          if (this.sizeCells === 512) this.requireCurrentWorld512(db, roomId, previous);
+          else if (previous?.size_cells === 512) throw Error('小图归档不能替换同房的 512 世界');
+          forgetRoomWorldSave(db, roomId);
+          this.lastWorld512 = null;
+        }
+        const result = this.saveDirtyChunksToDb(db, roomId, nowMs, forceAll, { deferred });
+        readyToCommit = true;
+        return result;
+      });
+      if (native) this.assertOrdinaryAssetRootIdle(db);
+      for (const advance of deferred) advance();
+      return saved;
+    } catch (error) {
+      // A failed archive replacement has already changed the in-memory world;
+      // never let a later autosave publish it over the original as a retry.
+      if (replace || (native && readyToCommit)) this.ordinaryAssetCommitUnknown = true;
+      throw error;
+    }
   }
 
   /**
@@ -7770,6 +7852,7 @@ export class WorldSim {
        一个字节都不写,也不建表。 */
     if (typeof roomId !== 'string' || roomId.length === 0) return empty;
 
+    if (this.ordinaryAssetCommitUnknown) throw Error('资产提交或归档恢复未确认，暂停地形写入');
     /* ★ WS-FND-450:给了 `inTxn` ⇒ DDL 与漂移判定已由调用方在开事务之前做完,这里不再迁移
        (事务里不出现 `CREATE TABLE` / `schema_migrations` 写入)。 */
     const mig = inTxn === undefined ? migrateWorldPersistence(db, nowMs) : undefined;
@@ -7781,10 +7864,27 @@ export class WorldSim {
       );
     }
 
+    // 普通长短轨已有外层事务。单独保存大图时也让地形、水位与格式登记共同提交。
+    if (this.sizeCells === 512 && inTxn === undefined) {
+      return this.saveStandaloneWorld(db, roomId, nowMs, forceAll, false);
+    }
+
     /* 世代判据:库里那一代的 seed 与本世界不同 ⇒ 整代作废。 */
     const prev = loadWorldState(db, roomId);
+    const proof = this.fluidCheckpoint;
+    // 冷读后尚未有本宿主提交。先排除读档期间换代或丢行，防止走到旧代清理。
+    if (inTxn && proof?.source === 'restore' && (proof.db !== db || proof.roomId !== roomId
+      || proof.field !== this.fluid || proof.seed !== this.worldSeed || proof.biome !== this.biomeName
+      || !prev || prev.room_id !== roomId || prev.seed !== proof.seed || prev.size_cells !== this.sizeCells
+      || prev.biome !== proof.biome || this.ordinaryAssetTransactionActive?.(db) !== true)) {
+      throw new Error('冷读后的原生存档来源发生变化，已中止本次保存');
+    }
     let generationWiped = 0;
     let writeAll = forceAll;
+    if (this.sizeCells === 512) this.requireCurrentWorld512(db, roomId, prev);
+    if (prev && (prev.size_cells === 512 || this.sizeCells === 512) && prev.size_cells !== this.sizeCells) {
+      throw new Error('512 世界与当前房间的尺寸不一致，拒绝覆盖原存档');
+    }
     if (prev !== undefined && prev.seed !== this.worldSeed) {
       const wiped = forgetRoomWorldSave(db, roomId);
       generationWiped = wiped.chunks + wiped.roofs + wiped.state;
@@ -7829,12 +7929,22 @@ export class WorldSim {
     const sig = this.fluid.levelsSignature();
     const fluidChanged = sig !== this.fluidSavedSignature;
     let worldStateRow = 0;
-    let worldStateBytes = 0;
     let fluidBytes = 0;
     let fluidSkipped = 0;
     if (prev === undefined || items.length > 0 || fluidChanged || generationWiped > 0) {
       let fluid: Uint8Array | undefined;
-      if (fluidChanged) {
+      if (this.sizeCells === 512) {
+        // 每次需要更新整行时均从当前场编码。冷读后只改地形也不能写成 NULL。
+        // 脏标签名不提供水位证明。墙内存水不能经原生恢复，拒绝写出这类档。
+        for (let i = 0; i < this.fluid.amount.length; i++) {
+          if (this.fluid.amount[i] > 0 && (this.fluid.solid[i] !== 0 ||
+              this.grid.isSolidAt(i % 512, Math.floor(i / 512)))) {
+            throw new Error('512 世界水位与实墙冲突，拒绝写出不可恢复的水表');
+          }
+        }
+        fluid = packWorldFluid512(this.fluid, CAP);
+        fluidBytes = fluid.byteLength;
+      } else if (fluidChanged) {
         const packed = packFluidAmounts(this.fluid);
         if (packed.byteLength <= WORLD_SAVE_FLUID_MAX_BYTES) {
           fluid = packed;
@@ -7846,8 +7956,15 @@ export class WorldSim {
         }
       } else if (inTxn !== undefined && items.length > 0 && generationWiped === 0) {
         // 这次本来就要写地图状态；重用已有 SELECT 里的原字节，不多写一行或重新编码。
-        fluid = this.matchingWarmFluidBlob(db, roomId, prev);
-        fluidBytes = fluid?.byteLength ?? 0;
+        if (!this.ordinaryAssetCommitUnknown && proof !== null && proof.db === db && proof.roomId === roomId
+          && proof.field === this.fluid && proof.seed === this.worldSeed && proof.biome === this.biomeName) {
+          fluid = this.matchingFluidBlob(roomId, prev);
+          // 不把“无法沿用”转换成 NULL 覆盖，也不凭签名认领另一写者的水位。
+          if (proof.source === 'restore' && !fluid) {
+            throw new Error('冷读水位与当前同房原生存档不一致，已中止本次地形保存');
+          }
+          fluidBytes = fluid?.byteLength ?? 0;
+        }
       }
       saveWorldState(db, {
         roomId,
@@ -7858,8 +7975,17 @@ export class WorldSim {
         fluid: fluid ?? null,
         nowMs,
       });
+      if (this.sizeCells === 512 && inTxn) {
+        const row = loadWorldState(db, roomId);
+        if (!row?.fluid_blob || !fluid || row.room_id !== roomId || row.seed !== this.worldSeed ||
+            row.size_cells !== 512 || row.biome !== this.biomeName || row.frame !== this.frameCount ||
+            row.updated_at !== nowMs || Buffer.compare(row.fluid_blob, fluid) !== 0) {
+          throw new Error('512 世界状态写入与事务内回读不一致');
+        }
+        const snapshot = { ...row, fluid_blob: Uint8Array.from(row.fluid_blob) };
+        inTxn.deferred.push(() => { this.lastWorld512 = { db, row: snapshot }; });
+      }
       worldStateRow = 1;
-      worldStateBytes = 12 + 4 * this.fluid.width * this.fluid.height;
     }
     if (fluidChanged && fluidSkipped === 0) {
       /* ★ WS-FND-450:与上面的 `markSaved` 同一纪律 —— 给了 `inTxn` 就等外层事务提交之后再推水位签名,
@@ -7942,6 +8068,9 @@ export class WorldSim {
      *   **两种后端的行为必须一致**才对得起那条判据。 */
     if (!worldPersistenceInstalled(db)) return { ...base, reason: 'no-save' };
 
+    // 只认自开原生库在外层事务之外的完整冷读。旧适配器继续沿用原恢复路径。
+    const nativeRead = roomId === this.roomId && !this.ordinaryAssetCommitUnknown &&
+      this.ordinaryAssetTransactionActive?.(db) === false;
     const state = loadWorldState(db, roomId);
     const coords = listRoomChunkCoords(db, roomId);
     if (state === undefined && coords.length === 0) {
@@ -7957,6 +8086,9 @@ export class WorldSim {
       };
     }
 
+    // v5 的 512 档只可能有 NULL 水表。非空页必须在重建前通过完整校验。
+    const largeWater = state?.size_cells === 512 && state.fluid_blob !== null
+      ? readWorldFluid512(state.fluid_blob, CAP) : null;
     const seed = state !== undefined ? state.seed : this.worldSeed;
     const seedAdopted = seed !== this.worldSeed;
     this.rebuildWorld(seed);
@@ -8014,19 +8146,27 @@ export class WorldSim {
     let fluidSkippedSolid = 0;
     let fluidUnreadable = 0;
     if (state !== undefined && state.fluid_blob !== null) {
-      const amounts = readFluidAmounts(state.fluid_blob);
+      const amounts = largeWater ?? readFluidAmounts(state.fluid_blob);
       if (amounts === null || amounts.width !== this.fluid.width || amounts.height !== this.fluid.height) {
         /* 尺寸不符 / magic 不对 ⇒ **整份**水位不可用(半份水位场更坏)。
            注意 `rebuildWorld` 已把流体场换成空场 ⇒ 这里**不留下半场水**。 */
         fluidUnreadable = 1;
       } else {
         const r = applyFluidAmounts(this.fluid, amounts);
+        if (largeWater && (chunksMissing || r.skippedSolid || r.outOfBounds)) {
+          throw new Error('512 世界的地形或水位恢复不完整，拒绝继续装配');
+        }
         fluidCells = r.applied;
         fluidSkippedSolid = r.skippedSolid;
       }
     }
     this.fluidSavedSignature = this.fluid.levelsSignature();
     if (state !== undefined) this.frameCount = Math.max(0, Math.trunc(state.frame));
+    if (this.sizeCells === 512) {
+      this.lastWorld512 = !state ? null : { db, row: {
+        ...state, fluid_blob: state.fluid_blob === null ? null : Uint8Array.from(state.fluid_blob),
+      } };
+    }
     /* ★ WS-FND-229:存档不序列化再生队列 ⇒ 存档时刻「已采、未长回」的原生格在这里重新入队
        (到期点从**读回来的帧号**起算,必须在帧号恢复之后)。只在读档时扫这一次,不进慢帧。 */
     this.rebuildRegrowQueue();
@@ -8039,6 +8179,12 @@ export class WorldSim {
     }
     this.syncPlayers();
     this.roomsDirty = true;
+    if (nativeRead && chunksMissing === 0 && fluidSkippedSolid === 0 && fluidUnreadable === 0
+      && this.matchingFluidBlob(roomId, state) && this.ordinaryAssetTransactionActive?.(db) === false) {
+      this.fluidCheckpoint = {
+        db, roomId, field: this.fluid, seed: this.worldSeed, biome: this.biomeName, source: 'restore',
+      };
+    }
     return {
       applied: true,
       reason: 'ok',
@@ -8122,14 +8268,20 @@ export class WorldSim {
         resaved: false,
       };
     }
+    const saveAt = Number.isFinite(opts.nowMs) ? Math.trunc(opts.nowMs as number) : Date.now();
+    if (this.roomId !== '') {
+      this.assetCheckpointRootForSave(db);
+      if (migrateWorldPersistence(db, saveAt).drift) throw new Error('归档回滚前发现世界存档迁移漂移');
+    }
     const r = this.applyRestore(plan);
     if (!r.ok) return { ...r, resaved: false };
     /* 存档跟上回滚后的世界(见 docblock 第 1/2 步)。 */
     let resaved = false;
     if (this.roomId !== '') {
-      forgetRoomWorldSave(db, this.roomId);
       this.fluidSavedSignature = -1;
-      this.saveDirtyChunksToDb(db, this.roomId, Number.isFinite(opts.nowMs) ? Math.trunc(opts.nowMs as number) : Date.now(), true);
+      // Size must be checked before deletion, inside the transaction which
+      // also replaces chunks, roofs and water, even for a small archive.
+      this.saveStandaloneWorld(db, this.roomId, saveAt, true, true);
       resaved = true;
     }
     return { ok: true, applied: r.applied, resaved };
@@ -8900,7 +9052,7 @@ export class WorldSim {
     this.worldSeed = seed;
     // 即使种子未变，重建后的 FluidField 也不是原存档的在途水表。
     this.fluidSavedSignature = -1;
-    this.warmFluidCheckpoint = null;
+    this.fluidCheckpoint = null;
 
     /* 2 子系统**整件重建**(顺序与构造器逐行一致:地形 → 物理 → 电路 → 生物)。
        ⚠️ `carry` 必须在 `physics` **之后**建:`carryActors()` 在调用时抓
@@ -12831,6 +12983,8 @@ export class WorldSim {
     try {
       return this.applyRestoreWrite(gate, plan);
     } catch (err) {
+      // Unlike a rejected preflight, a write failure can leave a partial world.
+      if (this.roomId !== '') this.ordinaryAssetCommitUnknown = true;
       return {
         ok: false,
         code: RESTORE_FAIL.INTERNAL,

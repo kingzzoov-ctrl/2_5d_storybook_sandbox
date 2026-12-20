@@ -110,6 +110,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
   if(home?.status!=='content-bound'||away?.status!=='content-bound') throw Error('Must bind both approved rooms to the same opened save');
   const left=home,right=away;
   let pendingCrossing:typeof UNCONFIRMED_CROSSING|null=null;
+  let attempt:{actor:string;region:Area;visit:number;request:string}|null=null;
   function holdUnconfirmedCrossing() {
     pendingCrossing=UNCONFIRMED_CROSSING;
     return UNCONFIRMED_CROSSING;
@@ -155,6 +156,19 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     if(!claim||!sameSave(claim,domain)||!id(claim.actorId)||!host.hasOwnCharacter(claim.actorId))return null;
     const v=readVisit(claim.actorId);
     return v&&claim.visit===v.visit&&v.region===claim.region?{actor:claim.actorId,...v}:null;
+  }
+  function crossingRow(actor:string,request:string) {
+    return db.get('SELECT visit,source,destination,old_map,new_map FROM r2_dawn_creek_physical_crossing WHERE '+
+      where+' AND request_id=?',[...self(actor),request]);
+  }
+  function confirmed(actor:string,request:string) {
+    const row=crossingRow(actor,request);
+    if(!row)return null;
+    const v=readVisit(actor);
+    if(!v||v.visit<1||row.visit!==v.visit||row.destination!==v.region||row.new_map!==v.mapVersion||
+       !area(row.source)||row.source===v.region||row.old_map!==placement[row.source].version)
+      return reason('request-from-another-visit');
+    return Object.freeze({status:'crossed' as const,...v});
   }
   function ownBookmark(actor:string) {
     const facts=ownKeys.map(f=>host.committedDawnWork(actor,f));
@@ -244,6 +258,42 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     },
     // The composition also pauses simulation and admission while this is unresolved.
     unconfirmedCrossing:()=>pendingCrossing,
+    /** A retried request may acknowledge only the current physical arrival.
+     * Never reposition a member who already walked away from that foot. */
+    replayOwn(session:S,request:string) {
+      if(!id(request)||dawnCreekTransactionState(db)!=='idle')return reason('bad-replay');
+      try {
+        const a=active(session);
+        if(!a||!liveBody(a.actor))return reason('no-current-seat');
+        return confirmed(a.actor,request);
+      } catch {return reason('store-unavailable');}
+    },
+    /** Server-only readback after the root transaction has ended. Only a
+     * positively identified source OR the exact recorded arrival can unfreeze
+     * the bridge, and only if the native room also accepts that outcome. */
+    reconcileCrossing(actor:string,region:Area,visit:number,request:string,
+        settle:(committed:boolean)=>boolean) {
+      if(!host.characterWrites||!attempt||attempt.actor!==actor||attempt.region!==region||
+         attempt.visit!==visit||attempt.request!==request||dawnCreekTransactionState(db)!=='idle')
+        return holdUnconfirmedCrossing();
+      try {
+        const outcome=db.transaction(()=>{
+          if(dawnCreekTransactionState(db)!=='active')throw Error('Missing read boundary');
+          const r=confirmed(actor,request);
+          if(r?.status==='crossed'&&r.visit===visit+1&&r.region!==region)return r;
+          const v=readVisit(actor);
+          if(r||v?.visit!==visit||v.region!==region||db.get(
+            'SELECT 1 FROM r2_dawn_creek_physical_crossing WHERE '+where+' AND visit=?',[...self(actor),visit+1]))
+            throw Error('Crossing proof unavailable');
+          return reason('crossing-rolled-back');
+        });
+        if(dawnCreekTransactionState(db)!=='idle'||!settle(outcome.status==='crossed'))
+          return holdUnconfirmedCrossing();
+        pendingCrossing=null;
+        attempt=null;
+        return outcome;
+      } catch {return holdUnconfirmedCrossing();}
+    },
     /** Only network intent needed is a stable requestId. Neither a client map,
      * coordinate nor party member can specify arrival or create permission. */
     crossOwn(session:S,requestId:unknown) {
@@ -266,8 +316,9 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
         if(a.region===creek&&!incoming(a.actor))return reason('own-original-crossing-required');
         if(dawnCreekTransactionState(db)!=='active')return reason('crossing-needs-own-transaction');
         writeStarted=true;
+        attempt={actor:a.actor,region:a.region,visit:a.visit,request:requestId};
         host.characterWrites?.transfer(a.actor,a.region,a.visit,dest);
-        // Region/visit and the request record commit together; this does not move a body.
+        // A dual-room host stages the target member in verify() before COMMIT.
         const changed=db.run('UPDATE r2_dawn_creek_active_visit SET visit=?,region=?,map=?,foot_x=?,foot_y=? WHERE '+where+
           ' AND visit=? AND region=?',[a.visit+1,dest,to.version,...to.crossing,...self(a.actor),a.visit,a.region]);
         if(changed.changes!==1)throw Error('Stale active visit');
@@ -275,6 +326,9 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
           [...self(a.actor),a.visit+1,a.region,dest,from.version,to.version,requestId]);
         if(recorded.changes!==1)throw Error('Crossing not recorded');
         host.characterWrites?.verify(a.actor,dest,a.visit+1);
+        const proof=confirmed(a.actor,requestId);
+        if(proof?.status!=='crossed'||proof.visit!==a.visit+1||proof.region!==dest||
+            dawnCreekTransactionState(db)!=='active')throw Error('Crossing receipt mismatch');
         const result=Object.freeze({status:'crossed' as const,region:dest,mapVersion:to.version,
           visit:a.visit+1,returnPosition:center(to.crossing)});
         readyToCommit=true;

@@ -1731,8 +1731,9 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
 
   /* ★ WS-FND-230(G10 第三刀):Boss 站位下行 —— 线上 `BossState` 没有 Boss 自己的坐标,客户端没处可摆立牌、没处可点。
    * 形状:`{t:'bossAt', items:[[bossId, x, y], …]}`,整表;内容与上次不同才发,Boss 退场后发一帧空表(客户端据此摘立牌)。
-   * 握手时指纹起手就是空表 ⇒ 没有 Boss 时一帧都不发。推送点与地面物品同三处。读口抛错只吞掉本次、不冲垮广播循环。 */
-  const pushBoss = (c: WsConn): boolean => {
+   * 握手时指纹起手就是空表 ⇒ 没有 Boss 时一帧都不发。常规推送点同地面物品，也可在原生退场时提前刷新本人。
+   * 读口抛错只吞掉本次、不冲垮广播循环。 */
+  const pushBoss = (c: WsConn, onlyWhenAbsent?: string): boolean => {
     const read = opts.room.bossPlacesOf;
     if (typeof read !== 'function' || c.userId === null) return false;
     let list: { bossId: string; x: number; y: number }[] | null;
@@ -1742,7 +1743,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       log('action', `bossPlacesOf 抛错(本次不下发 Boss 位置):${(e as Error).message}`);
       return false;
     }
-    if (list === null) return false;
+    if (list === null || (onlyWhenAbsent !== undefined && list.some((b) => b.bossId === onlyWhenAbsent))) return false;
     const items = list.map((b) => [b.bossId, b.x, b.y]);
     const sig = JSON.stringify(items);
     if (sig === c.bossSig) return false;
@@ -2373,11 +2374,26 @@ function onAttack(c: WsConn, userId: string | null, msg: { mobId?: unknown; bonu
     log('attack', `applyAttack 抛错(已丢弃该动作,连接保持):${(e as Error).message}`);
     return;
   }
+  const report = opts.room.lastAttackReport ?? null;
   sendJson(c, {
-    t: 'attackResult', report: opts.room.lastAttackReport ?? null, mobId, useSkill,
+    t: 'attackResult', report, mobId, useSkill,
   });
   /* ★ WS-FND-238:击败那一刀的人在回执之后立刻读到「击败了……」那句话(不必等广播循环那道 200ms 的门)。 */
   pushNotice(c);
+
+  // 本人普攻实扣波波 HP 后，站位表已无它才提早撤旧立牌，不用站位判胜场。
+  const jellyId = 'boss_jelly_king';
+  if (mobId !== `boss:${jellyId}` || useSkill ||
+      typeof report !== 'object' || report === null || Array.isArray(report)) return;
+  const own = report as Record<string, unknown>;
+  const hpLoss = own.hpLoss;
+  if (own.playerId === userId && own.mobId === mobId && own.useSkill === false &&
+      own.outcome === 'OK' && own.hit === true && own.rejected === null &&
+      own.dodged === false && own.outOfReach === false &&
+      typeof hpLoss === 'number' && Number.isFinite(hpLoss) && hpLoss > 0 &&
+      activeSeatUserId(c) === userId) {
+    pushBoss(c, jellyId);
+  }
 }
 
 function onStorefrontAction(c: WsConn, userId: string, msg: unknown): void {

@@ -1,0 +1,249 @@
+/** Server-only adapter for an already authenticated, serialized transport.
+ * Neither a connection nor a handle may be read from a browser payload. */
+import { dawnBenchRequest } from './r2_dawn_bench.ts';
+import { assembleR2LowlandsRuntime, type R2LowlandsAuthority } from './r2_lowlands_runtime.ts';
+import type { FormalDawnCreekDomain, TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
+import type { DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
+
+export type LowlandsGrant=Readonly<FormalDawnCreekDomain & {actorId:string;grantId:string}>;
+type Presence<C>=Readonly<{state:'live';connection:C}>|Readonly<{state:'grace'|'revoked'|'unknown'}>;
+/** A grant is stable across reconnects, unique per authorization, and revoked
+ * permanently on expiration. Connection identity must be unique per socket. */
+export interface LowlandsConnectionHost<C extends object> extends Omit<R2LowlandsAuthority<C,C>,
+    'admissionOf'|'seatOf'|'currentSessionOf'|'detachedVisit'|'displayBound'> {
+  resolve(connection:C):LowlandsGrant|null;
+  presence(grant:LowlandsGrant):Presence<C>;
+}
+declare const marker:unique symbol;
+export type LowlandsHandle=Readonly<{[marker]:true}>;
+type Binding<C>={connection:C;handle:LowlandsHandle};
+type Slot<C>={grant:LowlandsGrant;seat:TrustedDawnCreekSeat;binding:Binding<C>|null;parked:boolean};
+const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
+const key=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,90}$/.test(v);
+const handle=()=>Object.freeze({}) as LowlandsHandle;
+
+export function assembleR2LowlandsConnections<C extends object>(
+    options:DawnOpeningRoomOptions&{readonly creekRoomId:string},host:LowlandsConnectionHost<C>){
+  const domain=Object.freeze({...options.domain});
+  const slots=new Map<string,Slot<C>>();
+  const index=new WeakMap<LowlandsHandle,Slot<C>>();
+  const closed=new WeakSet<C>();
+  let busy=false,draining=false;
+  let joining:{connection:C;grant:LowlandsGrant}|null=null;
+  function read(c:C):LowlandsGrant|null {
+    try {
+      if(!c||typeof c!=='object'||closed.has(c))return null;
+      const a=host.resolve(c);
+      if(!a||!key(a.actorId)||!key(a.grantId)||a.worldNamespace!==domain.worldNamespace||
+          a.worldSaveId!==domain.worldSaveId||a.saveEpoch!==domain.saveEpoch||
+          a.contentRevision!==domain.contentRevision)return null;
+      const grant=Object.freeze({...domain,actorId:a.actorId,grantId:a.grantId});
+      const p=host.presence(grant);
+      return p.state==='live'&&p.connection===c&&!closed.has(c)?grant:null;
+    } catch {return null;}
+  }
+  function matches(c:C,g:LowlandsGrant) {
+    const a=read(c);
+    return !!a&&a.actorId===g.actorId&&a.grantId===g.grantId;
+  }
+  function online(slot:Slot<C>|undefined) {
+    if(!slot||slots.get(slot.grant.actorId)!==slot)return null;
+    const b=slot.binding;
+    return b&&matches(b.connection,slot.grant)&&slot.binding===b?b:null;
+  }
+  function owner(h:LowlandsHandle) {
+    const slot=index.get(h);
+    return slot&&online(slot)?.handle===h?slot:null;
+  }
+  function detach(slot:Slot<C>) {
+    if(slot.binding)index.delete(slot.binding.handle);
+    slot.binding=null;
+  }
+  function bind(slot:Slot<C>,connection:C) {
+    detach(slot);
+    const h=handle();
+    slot.binding={connection,handle:h};
+    slot.parked=false;
+    index.set(h,slot);
+    return h;
+  }
+  function detached(slot:Slot<C>):'grace'|'revoked'|'unknown' {
+    if(slot.binding||slots.get(slot.grant.actorId)!==slot)return 'unknown';
+    try {
+      const p=host.presence(slot.grant);
+      return p.state==='revoked'||p.state==='grace'?p.state:'unknown';
+    } catch {return 'unknown';}
+  }
+  // Delegate explicitly so hosts can implement their verifier and policy
+  // methods on a prototype. No optional capability is implicitly enabled.
+  const runtime=assembleR2LowlandsRuntime<LowlandsHandle,C>(options,{
+    opened:()=>host.opened(),
+    displayBound:h=>index.get(h)?.binding?.handle===h,
+    admissionOf(c) {
+      const ticket=joining;
+      return ticket&&ticket.connection===c&&matches(c,ticket.grant)?ticket.grant:null;
+    },
+    seatOf:h=>owner(h)?.seat??null,
+    currentSessionOf:actor=>online(slots.get(actor))?.handle??null,
+    detachedVisit(actor,region,visit) {
+      const slot=slots.get(actor);
+      return slot&&slot.seat.region===region&&slot.seat.visit===visit?detached(slot):'unknown';
+    },
+    hasOwnCharacter:a=>host.hasOwnCharacter(a),
+    mayOperatePublicWater:a=>host.mayOperatePublicWater(a),
+    hasActiveAxeLoan:a=>host.hasActiveAxeLoan(a),
+    partyFor:a=>host.partyFor(a),
+    partyCompletion:e=>host.partyCompletion(e),
+    mayInstallFormalPost:()=>host.mayInstallFormalPost?.()===true,
+    ...(host.mayOperateCourierSluice?{
+      mayOperateCourierSluice:(a:string)=>host.mayOperateCourierSluice!(a),
+    }:{}),
+    courierRecoveryStatus(h,seat,seq) {
+      const b=owner(h)?.binding;
+      return b?host.courierRecoveryStatus?.(b.connection,seat,seq)??'unknown':'unknown';
+    },
+    mayCraftDawn(h,actor,visit,product) {
+      const b=owner(h)?.binding;
+      return !!b&&host.mayCraftDawn?.(b.connection,actor,visit,product)===true;
+    },
+  });
+  function moveBinding(slot:Slot<C>,result:ReturnType<typeof runtime.crossOwn>) {
+    if(result.status==='crossed'&&result.visit!==slot.seat.visit){
+      // Keep the new visit even if the transport disappears before handshake.
+      // The old handle is never promoted into the next region.
+      detach(slot);
+      slot.parked=false;
+      slot.seat=Object.freeze({...domain,actorId:slot.grant.actorId,region:result.region,visit:result.visit});
+    }
+  }
+  function settle(slot:Slot<C>) {
+    const {actorId:actor,region,visit}=slot.seat;
+    if(slot.binding){
+      if(online(slot))return 'live' as const;
+      // An unreadable verifier blocks actions, but cannot tear down a member.
+      let p:Presence<C>;
+      try {p=host.presence(slot.grant);} catch {return 'unknown' as const;}
+      if(p.state!=='grace'&&p.state!=='revoked')return 'unknown' as const;
+      detach(slot);
+    }
+    const mode=detached(slot);
+    if(mode==='unknown')return mode;
+    if(mode==='grace'&&slot.parked)return 'parked' as const;
+    if(!runtime.settleDetached(actor,region,visit,mode))return 'pending' as const;
+    if(mode==='revoked'){
+      slots.delete(actor);
+      return 'released' as const;
+    }
+    slot.parked=true;
+    return 'parked' as const;
+  }
+  type Recovery=Readonly<{kind:'bench'|'crossing';request:string}>;
+  function attach(c:C,recovery?:Recovery) {
+    if(draining)return deny('rooms-closing');
+    if(busy)return deny('connection-busy');
+    busy=true;
+    try {
+      const grant=read(c);
+      if(!grant)return deny('no-verified-connection');
+      const actor=grant.actorId;
+      let slot=slots.get(actor);
+      // Replacing a grant requires explicit final revocation and saving its
+      // visit first. Loss of verification, a timeout or a new login cannot do it.
+      if(slot&&slot.grant.grantId!==grant.grantId){
+        if(settle(slot)!=='released')return deny('previous-grant-not-retired');
+        slot=undefined;
+      }
+      if(!matches(c,grant))return deny('changed-connection');
+      if(recovery){
+        if(!slot||!(recovery.kind==='bench'?dawnBenchRequest(recovery.request):
+            recovery.kind==='crossing'&&key(recovery.request)))
+          return deny('no-previous-visit');
+        // A temporary identity may only reconcile the original durable request.
+        // Never expose it to the transport or turn it into the input handle.
+        const temp=bind(slot,c);
+        try {
+          if(recovery.kind==='crossing')moveBinding(slot,runtime.reconcileCrossing(temp,recovery.request));
+          else runtime.dawn.reconcileBench(temp,recovery.request);
+        } finally {detach(slot);}
+      }
+      joining={connection:c,grant};
+      const joined=runtime.materializeOwn(c);
+      if(joined.status!=='live-member')return joined;
+      if(!slot){
+        const seat=Object.freeze({...domain,actorId:actor,region:joined.region,visit:joined.visit});
+        slot={grant,seat,binding:null,parked:false};
+        slots.set(actor,slot);
+      }
+      if(slot.seat.region!==joined.region||slot.seat.visit!==joined.visit||!matches(c,grant)){
+        detach(slot);
+        return deny('changed-visit-or-connection');
+      }
+      const h=bind(slot,c);
+      return Object.freeze({status:'bound' as const,handle:h,region:joined.region,visit:joined.visit});
+    } catch {return deny('connection-unavailable');}
+    finally {joining=null;busy=false;}
+  }
+  return Object.freeze({
+    normalEntry:false as const,
+    attach,
+    /** Stop transport admission first. Revoke grants at the provider and
+     * sweep or explicitly leave each visit before starting the final saves.
+     * Refuse to discard an unknown or still-held character. */
+    closeVacant(){
+      if(busy||slots.size)return null;
+      draining=busy=true;
+      try {return runtime.closeVacant();} finally {busy=false;}
+    },
+    /** Pass this exact binding, not a user id, when the transport closes. */
+    disconnect(h:LowlandsHandle) {
+      const slot=index.get(h);
+      if(!slot||slot.binding?.handle!==h)return 'stale' as const;
+      closed.add(slot.binding.connection);
+      detach(slot);
+      if(busy)return 'pending' as const;
+      busy=true;
+      try {return settle(slot);} catch {return 'pending' as const;}
+      finally {busy=false;}
+    },
+    /** Called by the serialized server scheduler after verifier changes, even
+     * for unbound destinations. Return counts only, never grant identifiers. */
+    sweep(){
+      if(busy)return null;
+      const totals={live:0,parked:0,released:0,unknown:0,pending:0};
+      busy=true;
+      try {
+        for(const slot of slots.values()){
+          try {totals[settle(slot)]++;}
+          catch {totals.pending++;}
+        }
+        return Object.freeze(totals);
+      } finally {busy=false;}
+    },
+    crossOwn(h:LowlandsHandle,request:unknown){
+      if(busy)return deny('connection-busy');
+      busy=true;
+      try {
+        const slot=owner(h);
+        if(!slot)return deny('no-current-connection');
+        const result=runtime.crossOwn(h,request);
+        moveBinding(slot,result);
+        return result;
+      } finally {busy=false;}
+    },
+    leaveOwn(h:LowlandsHandle){
+      if(busy)return false;
+      busy=true;
+      try {
+        const slot=owner(h);
+        if(!slot||!runtime.leaveOwn(h))return false;
+        detach(slot);
+        slots.delete(slot.grant.actorId);
+        return true;
+      } finally {busy=false;}
+    },
+    /** Server-only, dispatch current verified intents. Never serialize this
+     * object or provide a generic RPC from untrusted action or method names. */
+    moveOwn:runtime.moveOwn,dawn:runtime.dawn,creek:runtime.creek,
+    advance:()=>!draining&&!busy&&runtime.advance(),
+  });
+}

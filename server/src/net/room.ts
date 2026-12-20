@@ -3419,6 +3419,9 @@ export class RoomRuntime {
           (first && (ledgerRead.kind === 'missing-user' || ledgerRead.kind === 'uninitialized'));
         if (!loaded || this.questUnread.has(input.userId)) throw Error('跨房背包没有可靠读回');
         starter.hasVisitLedger = ledgerRead.kind === 'canonical-empty' || ledgerRead.kind === 'canonical-positive';
+        if (!starter.hasVisitLedger && (!this.db || peekItemTotalOf(this.db, input.userId) !== 0)) {
+          throw Error('首访物品基线未确认空账');
+        }
         if (!first) {
           const db = this.db;
           if (!restoredPose || !db || !body || loadPlayerEquipmentState(db, input.userId).corrupt) {
@@ -3468,6 +3471,9 @@ export class RoomRuntime {
         db.transaction(() => {
           requireLanding('saving');
           upsertRoomPlayer(db, this.id, starterUserId, role, now, snapshot);
+          if (landing.profileRoom === null && !starter.hasVisitLedger) {
+            this.persistFirstVisitGrant(db, starter, now);
+          }
           const written = loadReconnectSnapshot(db, this.id, starterUserId);
           if (!written || written.length !== snapshot.length || written.some((v, i) => v !== snapshot[i])) {
             throw new Error('首份快照未确认写入');
@@ -4022,6 +4028,26 @@ export class RoomRuntime {
     this.refreshReconnectSnapshots('dispose');
     const worldSave = this.attemptWorldSave('dispose');
     this.disposeWorldSaveIssue = worldSave === 'failed' || worldSave === 'in-flight' ? worldSave : null;
+    this.finishLocalClose();
+    if (this.db) setRoomStatus(this.db, this.id, RoomStatus.CLOSED, this.clock.nowMs());
+    return true;
+  }
+
+  /** Lowlands only. All players have separately checkpointed and departed,
+   * and the scheduler has stopped stepping the two rooms. Retrying the room
+   * status must not rerun a successful final save. */
+  closeSavedEmptyVisit(db: DbLike): boolean {
+    if (db !== this.db || this.members.size || this.visitLedgers.size || this.pendingWorldRemovals.size ||
+        this.autosaveInFlight || this.lastSaveReason !== 'dispose' || this.lastSaveError !== null ||
+        this.lastSaveReport?.tick !== this.state.meta.tick) return false;
+    if (getRoom(db, this.id)?.status !== RoomStatus.CLOSED &&
+        setRoomStatus(db, this.id, RoomStatus.CLOSED, this.clock.nowMs()) !== 1) return false;
+    if (getRoom(db, this.id)?.status !== RoomStatus.CLOSED) return false;
+    if (this.status !== RoomStatus.CLOSED) this.finishLocalClose();
+    return true;
+  }
+
+  private finishLocalClose(): void {
     this.status = RoomStatus.CLOSED;
     /* ★ WS-FND-123:退订世界总线 —— 房间关闭后世界可能还活着(装配层可能复用
        host),留着订阅会让播报继续堆进一个已关闭房间的 outbox(纯泄漏)。 */
@@ -4035,8 +4061,6 @@ export class RoomRuntime {
        本方法能回收);摘下之后该房的睡眠查询退回模块时钟 —— 房间都没了,
        也不会再有查询。 */
     forgetSleepWorldClock(this.id);
-    if (this.db) setRoomStatus(this.db, this.id, RoomStatus.CLOSED, this.clock.nowMs());
-    return true;
   }
 
   /**
@@ -4257,6 +4281,32 @@ export class RoomRuntime {
     return this.removeMember(userId, s);
   }
 
+  /** Only for a fresh, verified Lowlands writer. The caller owns the root
+   * transaction containing the grant INSERT and the first member snapshot.
+   * Do not turn a legacy claim without a bag into an empty, settled ledger. */
+  private persistFirstVisitGrant(db: DbLike, attempt: StartingInventoryAttempt, now: number): void {
+    const { applied, userId } = attempt;
+    const current = observePlayerLedger(db, userId);
+    if (!applied || applied.claim !== 'confirmed' || !applied.totalProjected ||
+        applied.report.verdict !== 'GRANTED' || applied.report.rolledBack || !applied.expected.length ||
+        current.kind !== 'uninitialized' || !attempt.isCurrent() ||
+        applied.bag !== this.itemCounts.get(userId)) throw Error('首访领取和真实空壳不一致');
+    const ledger = this.exportPlayerLedgers().get(userId);
+    if (!ledger || ledger.total !== applied.report.total || ledger.counts.size !== applied.expected.length ||
+        applied.expected.some(([id, n]) => ledger.counts.get(id) !== n)) throw Error('首访实包与发放记录不一致');
+    const saved = savePlayerLedgers(db, new Map([[userId, ledger]]), now);
+    const grant = readStartingInventoryGrant(db, userId);
+    const after = observePlayerLedger(db, userId);
+    if (saved.saved !== 1 || saved.rows !== 1 || saved.skipped || saved.dropped ||
+        grant?.user_id !== userId || grant.version !== STARTING_INVENTORY_VERSION ||
+        after.kind !== 'canonical-positive' || !after.ledger || after.ledger.total !== ledger.total ||
+        after.ledger.counts.size !== applied.expected.length ||
+        applied.expected.some(([id, n]) => after.ledger?.counts.get(id) !== n) ||
+        !attempt.isCurrent() || applied.bag !== this.itemCounts.get(userId)) {
+      throw Error('首访领取记录或实包未落账');
+    }
+  }
+
   /** Called inside the writer's outer transaction. Only the trusted assembly
    * may invoke the returned release, once it has a positive commit receipt.
    * A normal leave here would save a second time under the previous visit. */
@@ -4282,10 +4332,23 @@ export class RoomRuntime {
     if (!saved || saved.length !== snapshot.length || saved.some((v, i) => v !== snapshot[i])) {
       throw Error('交接快照回读不符');
     }
+    return this.prepareVisitRemoval(db, userId, 'departure');
+  }
+
+  /** Pin the exact member. Used after a source commit or after proving the
+   * destination reservation was rolled back. No second save on either path. */
+  prepareVisitRemoval(db: DbLike, userId: string, mode: 'departure' | 'cancel-reservation'): () => boolean {
+    const s = this.visitLedgers.get(userId);
+    if (db !== this.db || !s?.connected || this.members.get(userId) !== s) throw Error('访次席位已变更');
     return () => {
       if (this.members.get(userId) !== s || this.visitLedgers.get(userId) !== s) return false;
       this.itemCounts.delete(userId);
       this.inventoryTotals.delete(userId);
+      if (mode === 'cancel-reservation') {
+        // No real owner joined. Do not transfer privileges or touch the room.
+        this.purgeSeat(userId);
+        return true;
+      }
       return this.removeMember(userId, s);
     };
   }

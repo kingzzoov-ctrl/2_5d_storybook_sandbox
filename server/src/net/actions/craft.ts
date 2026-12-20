@@ -93,6 +93,14 @@ function numField(v: unknown): number | null {
  */
 const ADVANCED_FORGE_STATION = 505;
 
+type FlourRoomBasis = (state: ActionContext['state']) => boolean;
+const ordinaryV1FlourRoom = new WeakMap<WorldSaveHost, FlourRoomBasis>();
+
+/** Bind the ordinary overworld owner, not a station or a new crafting permission. */
+export function bindOrdinaryV1FlourBatch(host: WorldSaveHost, current: FlourRoomBasis): void {
+  if (!ordinaryV1FlourRoom.has(host)) ordinaryV1FlourRoom.set(host, current);
+}
+
 /**
  * 宿主的**可选**能力:该玩家是否已解锁高级锻造。
  *
@@ -192,20 +200,46 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     return { ok: false, kind: 'INVALID', reason: '背包空间不足，先腾出空间再合成。材料未扣，无需退回。' };
   }
 
-  /* 6 **先扣材料**:整批 ops 一次提交 ⇒ 反作弊要么全过要么全拒,不存在「扣了一半」。
-     消耗是负 delta,不需要 source(凭证链只约束产出侧)。 */
-  const spend = ctx.applyInventory(ctx.actorId, { ops: spendOps });
+  const wheat = spendOps[0];
+  // "fits" proves the current RoomRuntime capacity path, not a saved old bag
+  // or a durable receipt. Restrict this to the original exact flour exchange.
+  const flourBatch = space === 'fits' && itemId === 163 && def.station === 509 && made === 1 &&
+    spendOps.length === 1 && wheat?.itemId === 123 && wheat.delta === -2 &&
+    ctx.host !== null && ordinaryV1FlourRoom.get(ctx.host)?.(ctx.state) === true;
+  const batchSource = flourBatch ? bindItemSource(ctx, itemId, ItemSourcePurpose.CRAFT) : undefined;
+
+  /* 6 原路径照旧先扣。已确认的普通磨粉把同一扣料和持证发粉交给同一批判据。 */
+  let spend: ReturnType<ActionContext['applyInventory']>;
+  if (batchSource === undefined) {
+    spend = ctx.applyInventory(ctx.actorId, { ops: spendOps });
+  } else {
+    try {
+      spend = ctx.applyInventory(ctx.actorId, { ops: [...spendOps, { itemId, delta: made, source: batchSource }] });
+    } catch (error) {
+      // Remove this admission only; the outcome may already have changed inventory.
+      try { unbindItemSource(ctx, batchSource); } catch { /* Preserve the original exception. */ }
+      throw error;
+    }
+  }
   if (!spend.allowed) {
+    if (batchSource !== undefined) {
+      unbindItemSource(ctx, batchSource);
+      return {
+        ok: false, kind: 'INVALID',
+        reason: `磨粉未完成(${spend.rejectCode ?? '被拒'})⇒ 未消耗任何材料`,
+      };
+    }
     return {
       ok: false, kind: 'INVALID',
       reason: `材料扣减被拒(${spend.rejectCode ?? '被拒'})⇒ 未消耗任何材料`,
     };
   }
 
-  /* 7 **再给产物**:先铸**绑定**凭证再 `applyInventory(+n, source)`,顺序反过来
-     会被反作弊按「凭空产出」拒。使用预检时从同一配方读取的产出量。 */
-  const src = bindItemSource(ctx, itemId, ItemSourcePurpose.CRAFT);
-  const gain = ctx.applyInventory(ctx.actorId, { ops: [{ itemId, delta: made, source: src }] });
+  /* 7 原路径用绑定凭证给产物；同批磨粉获准时已发放，不再扣发或退料。 */
+  const src = batchSource ?? bindItemSource(ctx, itemId, ItemSourcePurpose.CRAFT);
+  const gain = batchSource === undefined
+    ? ctx.applyInventory(ctx.actorId, { ops: [{ itemId, delta: made, source: src }] })
+    : spend;
   if (!gain.allowed) {
     /* ★ 审计 P3:产物这张凭证已经登记、却没有被用掉 ⇒ **显式撤销**。
        修前它留到 tick 末 `expireItemSources` 才消失,期间一直是「服务端认可过的

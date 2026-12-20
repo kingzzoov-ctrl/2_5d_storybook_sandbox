@@ -35,6 +35,7 @@ import {
   NPC_PANEL_ACCEPT_KEY,
   NPC_PANEL_IDLE_HINT,
   NPC_PANEL_TALK_KEY,
+  fallbackItemName,
   planNpcPanel,
   type NpcPanelInput,
   type NpcPanelView,
@@ -85,6 +86,8 @@ export interface ReceiptFacts {
     readonly reward: NpcPanelReward | null;
     readonly turnInNote?: string;
     readonly showOnly?: true;
+    /** 仅本次回执确证原无需求物差事已交并发了这一项奖励。 */
+    readonly noItemTurnIn?: true;
   };
 }
 
@@ -114,8 +117,17 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
   const needCount = finiteNum(e.needCount);
   const rewardItem = finiteNum(e.rewardItemId);
   const rewardCount = finiteNum(e.rewardCount);
+  const reward = rewardItem !== null && rewardCount !== null && rewardCount > 0
+    ? { itemId: rewardItem, count: rewardCount }
+    : null;
   const previous = statusWord(e.questStatus);
   const current = statusWord(e.questNow);
+  // 口信需已接，回报可直接交。只认本次真实关闭，不靠上一次奖励或背包数量猜。
+  const noItemTurnIn = current === 'completed' && e.turnedIn === true
+    && ((e.questKind === 'relay' && previous === 'accepted') || (e.questKind === 'report' && previous === 'available'))
+    && e.needItemId === undefined && e.needCount === undefined && e.have === undefined
+    && e.accepted === undefined && e.note === undefined && reward !== null
+    && Number.isSafeInteger(reward.itemId) && reward.itemId > 0 && Number.isSafeInteger(reward.count);
   const note = typeof e.note === 'string' ? e.note.trim() : '';
   // 回执可带本次交差说明。只显示步骤没变、也没有本次接取或发奖证据的说明；
   // report 可直接交付，没交成时仍是 available。不能从说明本身判定差事状态。
@@ -139,11 +151,10 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
       needItemId: needItem,
       needCount: needCount === null ? 0 : needCount,
       status: current ?? previous ?? 'unknown',
-      reward: rewardItem !== null && rewardCount !== null && rewardCount > 0
-        ? { itemId: rewardItem, count: rewardCount }
-        : null,
+      reward,
       ...(showTurnInNote ? { turnInNote: note } : {}),
       ...(showOnly ? { showOnly: true as const } : {}),
+      ...(noItemTurnIn ? { noItemTurnIn: true as const } : {}),
     },
   };
 }
@@ -174,6 +185,17 @@ export interface PanelViewContext {
   readonly touch: boolean;
 }
 
+function noItemRewardRow(reward: NpcPanelReward, itemName: PanelViewContext['itemName']): string {
+  let name = fallbackItemName(reward.itemId);
+  try {
+    const label = itemName(reward.itemId);
+    if (typeof label === 'string' && label.trim() !== '') name = label.trim();
+  } catch {
+    /* 名称查不到不丢本次已确认的编号和数量。 */
+  }
+  return `奖励已发:${name} ×${reward.count}`;
+}
+
 /** 回执事实 → 面板三段(标题 / 正文 / 键位提示),键位已换成玩家真能按的。 */
 export function panelViewOf(facts: ReceiptFacts, ctx: PanelViewContext): NpcPanelView {
   const npc = { id: facts.npcId, name: facts.npcName };
@@ -184,9 +206,13 @@ export function panelViewOf(facts: ReceiptFacts, ctx: PanelViewContext): NpcPane
     view = planNpcPanel({ npc, quest: null, status: 'available', have: 0, itemName });
   } else if (q.needItemId === null) {
     const title = q.title.trim() === '' ? '未命名差事' : q.title.trim();
+    const rows = [STORY_STATUS_TEXT[q.status]];
+    if (q.status === 'completed' && q.noItemTurnIn === true && q.reward !== null) {
+      rows.push(noItemRewardRow(q.reward, ctx.itemName));
+    }
     view = {
       title: `${facts.npcName} · ${title}`,
-      rows: [STORY_STATUS_TEXT[q.status]],
+      rows,
       hint: NPC_PANEL_IDLE_HINT,
     };
   } else {
