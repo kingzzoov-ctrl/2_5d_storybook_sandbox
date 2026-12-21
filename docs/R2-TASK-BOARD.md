@@ -84,6 +84,8 @@
 
 糖汐 [#688](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/688) 只补原收货脚到原派工桌及北台的两条干撤路线与共用窄口，未接潮窗或渡运。居民 [#689](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/689) 仅在封存预检拒绝同房同一 ID 现役和归档并存；不删除记录，也未挂任何居民加载。只做独立静审，未运行。
 
+[普通木剑 #691](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/691) 已合：仅原普通 #502 木剑配方，在当前背包和容量经原逻辑确认后，同一批扣四木一绳、放入一把 #711。整批拒绝不扣料，不改配方或其他配方；冷存、木剑槽、耐久与技能未接。仅独立静审，未运行。
+
 - 总装代理进行中：[INT-03](R2-STEPS-HOST.md#r2-int-03)，首播后的同进程房钟恢复：短掉线、休眠、合法往返和冷关四态。
 - 世界代理进行中：[WLD-03](R2-STEPS-WORLD.md#r2-wld-03)，晨曦原来向至绯樱第一落脚及原路返回的同版地理候选。
 - 经济代理进行中：[ECO-05](R2-STEPS-ECONOMY.md#r2-eco-05)，晨曦原 #502 实制石斧和本人材料、原包及交易回执。

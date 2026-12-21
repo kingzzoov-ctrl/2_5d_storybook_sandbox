@@ -35,6 +35,8 @@
 
 **糖汐与居民：** 糖汐 [#688](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/688) 只补原收货脚到原派工桌及北台的两条干撤路线与共用窄口，未接潮窗或渡运。居民 [#689](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/689) 仅在封存预检拒绝同房同一 ID 现役和归档并存；不删除记录，也未挂任何居民加载。只做独立静审，未运行。
 
+**普通战斗制作：** [普通木剑 #691](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/691) 已合：仅原普通 #502 木剑配方，在当前背包和容量经原逻辑确认后，同一批扣四木一绳、放入一把 #711。整批拒绝不扣料，不改配方或其他配方；冷存、木剑槽、耐久与技能未接。仅独立静审，未运行。
+
 **河原原批续播：** [#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
 
 **河原首播来源：** [#680](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/680) 仅在原首株真入本人原零麦背包、同一活访原人实扣首粒并播种时，给原播种账加来源。旧表或证据不清照旧，不补签，仍不接分粮或磨粉。
