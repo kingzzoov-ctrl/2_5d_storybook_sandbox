@@ -22,6 +22,16 @@ import { slideMove, type CellReader, type CellView } from '../../../shared/world
 import type { ClientChunkStore } from './chunk_store.ts';
 import type { TerrainSlide } from './prediction.ts';
 
+type ChunkRead = Pick<ClientChunkStore, 'get'>;
+type ConnectionChunkRead = ChunkRead & { readonly ready: boolean };
+const displaySourceByReader = new WeakMap<CellReader, ChunkRead>();
+const currentMovementSource = new WeakMap<ChunkRead, ConnectionChunkRead>();
+
+/** Bind current-socket chunks for collision prediction only, not for terrain display or tap picking. */
+export function bindConnectionTerrainForMovement(display: ChunkRead, current: ConnectionChunkRead): void {
+  currentMovementSource.set(display, current);
+}
+
 /** 块没到时给的那一格:开阔平地(不挡路、不是水、不高于身体)。每次返回新对象,调用方改它不会污染别处。 */
 function openCell(): CellView {
   return { elev: Elevation.GROUND, base: BaseFluid.GRASS, floor: 0, obj: 0 };
@@ -33,7 +43,7 @@ function openCell(): CellView {
  * 块内坐标用「格 − 块 × CHUNK_SIZE」取,而不是 `%`:`%` 对负数给负余数,会读到块外。
  */
 export function cellReaderOf(store: Pick<ClientChunkStore, 'get'>): CellReader {
-  return (wx: number, wy: number): CellView => {
+  const read: CellReader = (wx: number, wy: number): CellView => {
     const cx = Math.floor(wx / CHUNK_SIZE);
     const cy = Math.floor(wy / CHUNK_SIZE);
     const chunk = store.get(terrainChunkKey(cx, cy));
@@ -41,12 +51,18 @@ export function cellReaderOf(store: Pick<ClientChunkStore, 'get'>): CellReader {
     const f = unpackTile(chunk.tiles[(wy - cy * CHUNK_SIZE) * CHUNK_SIZE + (wx - cx * CHUNK_SIZE)] ?? 0);
     return { elev: f.elev, base: f.base, floor: f.floor, obj: f.obj };
   };
+  displaySourceByReader.set(read, store);
+  return read;
 }
 
 /** 与服务端 `applyPlayerMove` 同一份 `slideMove`(玩家半径取 `RADIUS_PLAYER`,与服务端刚体默认半径同值)。 */
 export function terrainSlideOf(cellAt: CellReader): TerrainSlide {
+  const display = displaySourceByReader.get(cellAt);
+  const current = display === undefined ? undefined : currentMovementSource.get(display);
+  const movementCellAt = current === undefined ? cellAt : cellReaderOf(current);
   return (x0, y0, x1, y1, z) => {
-    const s = slideMove(x0, y0, x1, y1, RADIUS_PLAYER, z, cellAt);
+    const read = current?.ready === true ? movementCellAt : cellAt;
+    const s = slideMove(x0, y0, x1, y1, RADIUS_PLAYER, z, read);
     return { x: s.x, y: s.y };
   };
 }
