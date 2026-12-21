@@ -415,6 +415,7 @@ import {
   tickGhostBubble,
   touchRevive,
   flagRevive,
+  flagReviveHealth,
   FLAG_REVIVE_RADIUS,
   featherRevive,
   bubbleGunHit,
@@ -4853,6 +4854,25 @@ export class WorldSim {
         });
       d = out.downed;
       if (out.revived && out.result !== null) {
+        // At a real ordinary flag completion, read this person's post-effect ceiling.
+        if (flag !== null && this.collisionOn && this.nativeObjAt !== null && body !== undefined &&
+            this.physics.bodies.get(id) === body && this.vitals.get(id) === v && this.downedStates.get(id) === st) {
+          const effective = this.deriveMaxHp(id, this.levelOf(id), false);
+          if (effective !== null && effective >= 1 &&
+              (effective !== v.maxHp || effective !== out.result.maxHpAfter)) {
+            if (effective !== v.maxHp) this.syncMaxHp(id, effective);
+            const hp = flagReviveHealth(v.maxHp).hpAfter;
+            if (this.vitals.revive(id, hp, out.result.invulnSec)) {
+              const after = this.vitals.get(id);
+              if (after === v && !after.downed && this.physics.bodies.get(id) === body &&
+                  this.downedStates.get(id) === st) {
+                this.lastRevive = { ...out.result, hpAfter: after.hp, maxHpAfter: after.maxHp };
+                this.downedStates.delete(id);
+              }
+            }
+            continue;
+          }
+        }
         this.lastRevive = out.result;
         /* 复活落账:把 HP 写回 `vitals`(半血)并清掉倒地标记。
            这是「谁负责把状态机结果写回瞬时判定」的必要一步 ——
@@ -6520,6 +6540,10 @@ export class WorldSim {
    * @returns `null` = 该玩家没有档案/玩家不存在 ⇒ 调用方不更新上限
    */
   maxHpForLevel(playerId: string, level: number): number | null {
+    return this.deriveMaxHp(playerId, level, true);
+  }
+
+  private deriveMaxHp(playerId: string, level: number, rememberBase: boolean): number | null {
     /* ★★★ 实测抓到的错:我第一版这里先查 `progresses.get(playerId)`,
      * 没有档案就返回 null。后果:
      * ```
@@ -6551,7 +6575,7 @@ export class WorldSim {
        否则泡温泉时回血填不满上限(上限 130、实际钳在 100)。 */
     const base = stats.maxHp + hpFlat;
     if (!Number.isFinite(base)) return null;
-    this.baseMaxHp.set(playerId, base);
+    if (rememberBase) this.baseMaxHp.set(playerId, base);
     const st = this.roomEffects.get(playerId);
     const total = st === undefined ? base : Math.round(base * maxHpMulOf(st));
     return Number.isFinite(total) ? total : null;
