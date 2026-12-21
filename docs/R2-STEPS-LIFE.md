@@ -24,6 +24,8 @@
 
 ## R2-NPC-01
 
+> NPC-01 执行中：居民｜原成人名册入场与河原真实到岗｜12 月 21 日 10:50 北京时间｜基线 `9152622875f84dabd1f167c80c358f2f0aa7f010`
+
 > **海叔手机原话已合**｜[#587](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/587) 只保留该次本人确实交信并发奖后的真实原句，不替本人判断终章。只做静审，未运行。
 
 > **V1 砚书对白已合**｜[#555](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/555) 探针交换保留，移除当前未实现的声光找路；只提醒已把蘑宝口信交给岩心的玩家送旧门图。#340 留审。 仅静态复核，未运行。
