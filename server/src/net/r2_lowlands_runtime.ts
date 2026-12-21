@@ -113,6 +113,21 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       row.world_save===domain.worldSaveId&&row.save_epoch===domain.saveEpoch&&row.content_rev===domain.contentRevision&&
       row.dawn===roomId&&row.creek===creekRoomId&&row.orchard===(orchardRoomId??null);
   }
+  let protectFreshWorlds=false;
+  function noOriginalWorldAssets(){
+    try{
+      for(const table of ['room_chunks','room_chunk_roofs','room_world_state'] as const){
+        const entry=db.get('SELECT name,type FROM main.sqlite_schema WHERE name COLLATE NOCASE=?',[table]);
+        if(entry===undefined){
+          if(table==='room_chunks')return false; // Baseline table, not a lazy asset sidecar.
+          continue;
+        }
+        if(entry.name!==table||entry.type!=='table'||
+           db.get(`SELECT 1 FROM main.${table} WHERE room_id IN (?,?,?) LIMIT 1`,rooms)!==undefined)return false;
+      }
+      return true;
+    }catch{return false;}
+  }
   if(dawnCreekTransactionState(db)!=='idle')throw Error('Cannot reserve inside a transaction');
   db.transaction(()=>{
     if(dawnCreekTransactionState(db)!=='active'||db.get('SELECT id FROM users WHERE id=?',[ownerId])?.id!==ownerId)
@@ -131,6 +146,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     if(db.run(`INSERT INTO ${marker} VALUES(1,?,'installing',?,?,?,?,?,?,?)`,
        [installation,ownerId,domain.worldSaveId,domain.saveEpoch,domain.contentRevision,...rooms]).changes!==1||
        !ownsInstallation('installing')||dawnCreekTransactionState(db)!=='active')throw Error('Lowlands reservation failed');
+    // Take one advisory read under the existing writer lock, after the
+    // original reservation writes. A mixed or unreadable group keeps its
+    // existing load path (including two-room journal recovery), unprotected.
+    protectFreshWorlds=noOriginalWorldAssets();
   });
   if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('installing')||!validSave())
     throw Error('Unconfirmed Lowlands installation');
@@ -745,6 +764,13 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   });
   if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('ready')||!validSave())
     throw Error('Lowlands rooms not confirmed');
+  if(protectFreshWorlds)for(const region of areas){
+    sim(region).bindR2SmallWaterRoot(writers.adapters[region],()=>{
+      if(!validSave()||!ownsInstallation('ready'))return undefined;
+      const state=dawnCreekTransactionState(db);
+      return state==='unknown'?undefined:state==='active';
+    });
+  }
   wheat?.mount();
   return Object.freeze({
     normalEntry:false as const,
