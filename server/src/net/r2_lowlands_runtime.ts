@@ -99,7 +99,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   if(typeof roomId!=='string'||!/^r2:dawn:[a-zA-Z0-9._-]{1,88}$/.test(roomId)||
      typeof creekRoomId!=='string'||typeof ownerId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(ownerId)||
      (orchardRoomId!==undefined&&(typeof orchardRoomId!=='string'||!/^r2:orchard:[a-zA-Z0-9._-]{1,88}$/.test(orchardRoomId)))||
-     (orchardResidents!==undefined&&(!orchardMills||!isOrchardRoster(orchardResidents)))||
+     (orchardResidents!==undefined&&(!orchardFields||!isOrchardRoster(orchardResidents)))||
      (orchardMills!==undefined&&(!orchardFields||orchardMills!==ORCHARD_MILL_RACES))||
      (orchardFields!==undefined&&(!orchardRoomId||orchardFields!==ORCHARD_FIELDS))||
      !Number.isSafeInteger(options.clock.nowMs()))
@@ -154,6 +154,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     // original reservation writes. A mixed or unreadable group keeps its
     // existing load path (including two-room journal recovery), unprotected.
     protectFreshWorlds=noOriginalWorldAssets();
+    if(orchardResidents&&!protectFreshWorlds)throw Error('Native Orchard residents require fresh world assets');
   });
   if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('installing')||!validSave())
     throw Error('Unconfirmed Lowlands installation');
@@ -769,9 +770,11 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     clearFoot:(actor,foot)=>stand(orchard,ORCHARD_MAP,foot,actor)&&
       padFree(orchard,foot,high.world.physics.bodies.get(actor)),
   }:null;
+  let readOrchardSaveHold:(()=>boolean|undefined)|undefined;
   const residents=observations&&orchardResidents?mountOrchardResidents(observations,writers.adapters[orchard],
     {...domain,regionKey:orchard,mapVersion:ORCHARD_MAP,roomId:observations.room},orchardResidents,
-    options.clock.nowMs(),phase=>openedSave()&&ownsInstallation(phase)):null;
+    options.clock.nowMs(),phase=>openedSave()&&ownsInstallation(phase)&&
+      (phase==='installing'||(canWrite()&&readOrchardSaveHold?.()===false))):null;
   let residentsSaved=!residents;
   const terraces=observations?bindOrchardTerraces(observations):null;
   const mills=observations&&terraces&&orchardMills?bindOrchardMills(observations,terraces.actions.read):null;
@@ -811,7 +814,6 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   });
   if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('ready')||!validSave())
     throw Error('Lowlands rooms not confirmed');
-  let readOrchardSaveHold:(()=>boolean|undefined)|undefined;
   if(protectFreshWorlds)for(const region of areas){
     const observe=sim(region).bindR2SmallWaterRoot(writers.adapters[region],()=>{
       if(!validSave()||!ownsInstallation('ready'))return undefined;
