@@ -175,8 +175,27 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     },
     readOwn(s:S) {
       if(!outerBoundary())return no('opening-needs-outer-transaction');
-      try {const a=own(s);return a?view(state(a.actor),s,a):no('no-current-dawn-seat');}
-      catch{return no('opening-store-unavailable');}
+      try {
+        const a=own(s);
+        if(!a)return no('no-current-dawn-seat');
+        const member=runtime.members.get(a.actor), body=world.physics.bodies.get(a.actor);
+        if(!member?.connected||!body||body.id!==a.actor)return no('no-current-dawn-seat');
+        if(!outerBoundary())return no('opening-needs-outer-transaction');
+        const first=state(a.actor);
+        const result=view(first,s,a);
+        const current=own(s);
+        if(!current||current.actor!==a.actor||current.visit!==a.visit)
+          return no('no-current-dawn-seat');
+        if(!outerBoundary())return no('opening-needs-outer-transaction');
+        const again=state(a.actor);
+        if(!outerBoundary()||again.phase!==first.phase||again.route!==first.route||again.pending!==first.pending)
+          return no('opening-store-unavailable');
+        if(runtime.members.get(a.actor)!==member||!member.connected||world.physics.bodies.get(a.actor)!==body)
+          return no('no-current-dawn-seat');
+        // Reconnect needs to distinguish the committed bucket observation
+        // from the later briefing. This is current progress, not a request receipt.
+        return Object.freeze({...result,visit:a.visit,fountainInspected:first.phase>=1});
+      }catch{return no('opening-store-unavailable');}
     },
     inspectFountain:(s:S)=>plain(s,'inspect-fountain'),
     confirmFountain:(s:S)=>plain(s,'confirm-fountain'),
