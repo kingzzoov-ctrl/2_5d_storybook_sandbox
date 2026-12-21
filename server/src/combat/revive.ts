@@ -346,6 +346,8 @@ export function bubbleGunHit(downed: DownedState): { downed: DownedState; trappe
     return {
       downed: {
         ...downed, bubbleStacks: 0, bubbleSinceHitSec: 0,
+        // 离开幽灵泡泡时，旧救援读条不再有效。
+        ...(downed.state === BodyState.GHOST_BUBBLE ? { reviveProgress: 0, rescuerId: null } : {}),
         state: BodyState.BUBBLED, invulnSec: BUBBLE_TRAP_SEC,
       },
       trapped: true,
