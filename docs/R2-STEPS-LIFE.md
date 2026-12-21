@@ -24,7 +24,7 @@
 
 ## R2-NPC-01
 
-> 执行中：`sol_life_1050`｜晨曦原房间名册接实际居民生命周期的持久来源｜12 月 21 日 18:00 轮（北京时间）｜基线 `cc4bc4eb0cc06ecb375a64939cd25dc6e05da4ee`。仅静态，未勾。
+> 本轮作者稿已交：`sol_life_1050`｜[晨曦正式室居民装配作者稿](R2-NPC-01-DAWN-NATIVE-ROSTER-MATERIALIZATION.author.json)。获准完整名册仍空。先封存、在原库同根提交，确认后才挂真实居民；岗位权限另定。未接入。 仅静态核对，未勾。
 
 > 上轮子项交接｜[#708](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/708) 区分旧房绑定、ID 封签和真实已确认初装，没初始化。 仅静审，未运行。
 
