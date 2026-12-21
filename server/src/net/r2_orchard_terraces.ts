@@ -1,6 +1,7 @@
 /** Personal preconditions of read-the-terraces. Neither observation claims
  * a mill reading, alters water, grants grain or completes a chapter. */
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
+import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import { ORCHARD_FIELDS, ORCHARD_MAP, ORCHARD_NODES, ORCHARD_SITES,
@@ -60,9 +61,22 @@ export function bindOrchardTerraces<S>(host:OrchardObservationHost<S>){
       Number.isInteger(amount)&&amount>0&&amount<=1000?amount:null;
   }
   function present(actor:string,point:Point){
-    const p=w.playerPosition(actor),v=w.vitalsOf(actor),foot=sites[point].foot;
-    return !!p&&p.z===0&&Math.floor(p.x)===foot[0]&&Math.floor(p.y)===foot[1]&&
-      !!v&&!v.downed&&Number.isFinite(v.hp)&&v.hp>0&&host.clearFoot(actor,foot);
+    const physics=w.physics,body=physics.bodies.get(actor),v=w.vitalsOf(actor),foot=sites[point].foot;
+    if(!body||body.id!==actor||body.radius!==RADIUS_PLAYER||body.z!==0||
+       Math.floor(body.x)!==foot[0]||Math.floor(body.y)!==foot[1]||
+       !v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!tile(foot,0)||
+       physics.isBlockedAt(body.x,body.y,body.radius))return false;
+    // Observing does not move the actor. Check their current circle, not a
+    // prospective landing circle at the center of this same foot tile.
+    for(const b of physics.bodies.values()){
+      if(b===body)continue;
+      if(!Number.isFinite(b.x)||!Number.isFinite(b.y)||!Number.isFinite(b.z)||
+         !Number.isFinite(b.radius)||b.radius<=0)return false;
+      if(Math.floor(b.x)===foot[0]&&Math.floor(b.y)===foot[1])return false;
+      if(Math.abs(b.z-body.z)<=Math.max(body.radius,b.radius)&&
+         Math.hypot(b.x-body.x,b.y-body.y)<body.radius+b.radius)return false;
+    }
+    return true;
   }
   function reading(a:TrustedDawnCreekSeat,point:Point,request?:string,inspectEarlierVisit=false){
     const row=db.get(`SELECT * FROM ${table} WHERE installation=? AND actor=? AND `+
