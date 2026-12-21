@@ -98,6 +98,10 @@
 
 [#713](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/713) 已合：同一本人真正拾取一件的回执附带原派对、结束或急单完整信息时，保留物品名和「×1」以及原附带信息。不把满包、查看箱子、掉落权属或落盘当拾取成功；仅静审，未运行。
 
+[#716](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/716) 已合：只改普通触屏阿榫《第一把镐》已接但原木不足的提示，有斧在本人包里才采暖松，交六根暖松原木，不收木板。已齐原木可原样交差，不验有斧；配方、发奖、排班不变。只静审，未运行。
+
+[溪湾 D3 路线作者稿](R2-QUE-07-CREEK-OWN-CURRENT-ECOLOGY-CHOICE.author.json) 只描述如何用原已授权本人当前路线索引显示所选，不登记出工、不暴露新的读口或换线权。 [晨曦归灯到西书签作者稿](R2-WLD-03-DAWN-RETURN-LAMP-WEST-BOARD.author.json) 只记两条已铺本地路与共用窄口，不改入溪湾及原个人水尺。
+
 [溪湾 D1 工后见证作者稿](R2-QUE-03-D1-WORKING-NURSERY-WITNESS.author.json)：本人已真装且章账记出工，才去原育苗圃干岸看水；不是初查岔口、公水卡或找人签字。未注册。 [河原原五田路标作者稿](R2-WLD-02-ORCHARD-FIELD-WAYFINDING.author.json)：只记农仓至晒场、淹线的本房原干路和受阻停处，未挂牌，不动 G/H 或跨房。
 
 [糖汐原炉实收作者稿](R2-ECO-06-SUGAR-ORIGINAL-OVEN-INTAKE.author.json) 区分入炉前本人托管的西、东原粉与实际耗尽后同托管的一份封装吐司；生产没有实收写者，未注册。
