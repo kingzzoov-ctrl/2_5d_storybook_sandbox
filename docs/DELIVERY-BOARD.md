@@ -6,6 +6,11 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
+## 12 月 21 日交接｜09:30（UTC+8）
+
+- [#575](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/575)、[#576](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/576) 补显式永久撤权后依原单与原访证据核账、终存；临时断线、归属不明或提交未确认不放行。后文 19:25 段为当时快照。
+- [#577](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/577) 只接受信田版本人同访实读干阶、淹线；未接双磨负载、正式章末、普通入口或冷恢复。已合改动没有实库、测试或部署验收。
+
 ## 12 月 20 日受信河原｜19:25（UTC+8）
 
 - [#573](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/573) 已合 [五田与原株](R2-ORCHARD-FIRST-WHEAT.md)，早期审查发现的拆株后发布失败及无单暂停均已修正。[#574](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/574) 已合 [播种与原批拾取](R2-ORCHARD-CROP-CYCLE.md)。两支都保留原图与普通 V1 规则。核验提交见[任务板](R2-TASK-BOARD.md#在途独立复审)。
