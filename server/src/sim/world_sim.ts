@@ -3524,8 +3524,10 @@ export class WorldSim {
       return { outcome: 'OUT_OF_AOI', hit: null, rejected: 'LOS_BLOCKED' };
     }
 
-    // 延迟收尸只保留死亡现场；沿用原可见性／视线拒因，已确认死亡不结算普攻。
-    if (opts.useSkill !== true && rt.alive === false && rt.hp === 0) {
+    // 已确认的尸体和普通原图里已逃出的姜饼都不是这次普攻的受击者。
+    if (opts.useSkill !== true && rt.alive === false &&
+        (rt.hp === 0 || (this.collisionOn && this.nativeObjAt !== null &&
+          rt.def === mobDefOf('mob_ginger_imp') && rt.mem.escaped === 1))) {
       return { outcome: 'OK', hit: null, rejected: null };
     }
 
