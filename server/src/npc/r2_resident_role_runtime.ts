@@ -273,5 +273,23 @@ export function mountR2ResidentRoles<C, S>(
     } catch { return denied('role-store-unavailable'); }
   }
 
-  return Object.freeze({ record, resolveForFixedStep, retireInstance() { retired = true; } });
+  /** Internal attendance only. No chapter routing, viewer disclosure or
+   * permission to transact. Require the caller's expected incumbent and
+   * an exact native body at the current scheduled post. */
+  function attendingHolder(key: R2ResidentRoleKey, personId: string) {
+    try {
+      if (db.isTransactionActive?.() !== false || !presence || nativeProofRevoked) return null;
+      const first = current(), service = plan(key);
+      if (!first || !service || nativeProofRevoked) return null;
+      const role = read(key);
+      if (role.holder !== personId || role.issuedAt > first.nowMs || resident(personId)?.stage !== 'ADULT' ||
+          !authority.onDuty(first, key, personId) || !sameFrame(first) || nativeProofRevoked) return null;
+      const again = read(key), body = presence.bodyOf(personId, first.frame);
+      if (again.revision !== role.revision || again.holder !== personId || body?.stage !== 'ADULT' ||
+          !dry(body.x, body.y) || Math.floor(body.x) !== service.at[0] || Math.floor(body.y) !== service.at[1] ||
+          db.isTransactionActive?.() !== false) return null;
+      return Object.freeze({ revision: role.revision, frame: first.frame, personId, x: body.x, y: body.y });
+    } catch { return null; }
+  }
+  return Object.freeze({ record, attendingHolder, resolveForFixedStep, retireInstance() { retired = true; } });
 }

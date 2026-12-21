@@ -481,6 +481,14 @@ interface Target {
   nightPost?: true;
 }
 
+/** Optional route for a sealed adult roster. It supplies a point, never
+ * coordinates to write into a body. Only the original near PATROL can report
+ * arrival. Other behaviors, holds and far simulation do not count. */
+export interface ResidentPath {
+  next(body: NpcActiveBody): Readonly<{ x: number; y: number }> | null;
+  arrived(body: NpcActiveBody): void;
+}
+
 type NightWatch = Readonly<{ npcId: string; x: number; y: number; isNight: () => boolean | null }>;
 
 /** 原生适配器只为这一次原恐惧查询核被玩家挡下的实物；不选猎物或推进退避。 */
@@ -590,6 +598,7 @@ export function createNpcSim(
     ordinaryCraftHomeRoom?: string;
     ordinaryGuardedThreat?: NpcGuardedThreatRead;
     nightWatch?: NightWatch;
+    residentPath?: ResidentPath;
     ordinarySeatXp?: {
       roomId: string;
       lifeOf(row: NpcRow): Readonly<LifeState> | undefined;
@@ -603,6 +612,7 @@ export function createNpcSim(
   const ordinaryCraftHomeRoom = opts.ordinaryCraftHomeRoom;
   const ordinaryGuardedThreat = opts.ordinaryGuardedThreat;
   const nightWatch = opts.nightWatch;
+  const residentPath = !opts.leashAll && !ordinaryCraftHomeRoom && !nightWatch ? opts.residentPath : undefined;
   const ordinarySeatXp = opts.leashAll === true ? undefined : opts.ordinarySeatXp;
   const ordinaryBirthStage = opts.leashAll === true ? opts.ordinaryBirthStage : undefined;
   let roomId = '';
@@ -1180,7 +1190,7 @@ export function createNpcSim(
   }
 
   /* ── 决策 ── */
-  function think(a: Agent, nowMs: number, watch: NightWatch | null): void {
+  function think(a: Agent, nowMs: number, watch: Pick<NightWatch, 'x' | 'y'> | null): void {
     const previousThinkMs = a.lastThinkMs;
     a.lastThinkMs = nowMs;
     pruneAvoid(a, nowMs);
@@ -1746,7 +1756,9 @@ export function createNpcSim(
       continueRetreat(a, nowMs);
       return;
     }
-    const watch = openNightWatch(a, nowMs);
+    const point = residentPath && a.stage === 'ADULT' && !a.gone && a.hp > 0
+      ? residentPath.next({ npcId: a.npcId, x: a.x, y: a.y, stage: a.stage }) : null;
+    const watch = point ?? openNightWatch(a, nowMs);
     if (watch === null && a.target?.nightPost === true) {
       a.target = null;
       a.done = true;
@@ -1763,6 +1775,16 @@ export function createNpcSim(
     recheckCraftHomeWork(a);
     const talkTarget = a.talkSocialTarget;
     a.talkSocialTarget = null;
+    if (point && residentPath && a.behavior === 'PATROL' && !a.done && nowMs >= a.waitUntilMs) {
+      // Re-evaluate the next cell every step, including at a shift change.
+      // A collision may delay a walk but can never count as an arrival.
+      a.target = null;
+      if (sanePoint(point.x, point.y) && !port.blocked(Math.floor(point.x), Math.floor(point.y)) &&
+          moveToward(a, point.x, point.y, NPC_WALK_STEP, 0.05, true) === 'ARRIVED') {
+        residentPath.arrived({ npcId: a.npcId, x: a.x, y: a.y, stage: a.stage });
+      }
+      return;
+    }
     act(a, nowMs, rng, talkTarget);
   }
 
