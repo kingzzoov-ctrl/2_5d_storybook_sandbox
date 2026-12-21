@@ -11,6 +11,8 @@
 
 ## 当前进度 / 交付清单
 
+[#605](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/605) 区分手机一次拾取上限与地面堆数；[#604](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/604) 是独立停收草稿，不代表可停服关库。仅静审。
+
 [#594](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/594) 修正蘑宝本人接信时去矿工营地找岩心的方向，不改任务或奖励。未运行测试。
 
 **本轮修正：** [#587](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/587) 让海叔手机交差卡保留本次原话；[#588](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/588) 避免已销毁的连接提前消费未读通知。均仅静审，未运行。
