@@ -107,7 +107,7 @@
 
 ## R2-CMB-03
 
-> CMB-03 执行中：战斗｜原退料凭据 #596 收口及真动作边界｜12 月 21 日 10:50 北京时间｜基线 `9152622875f84dabd1f167c80c358f2f0aa7f010`
+> **原退料与原生同号候选已过静审**｜[#596](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/596) 为原退料根；[#607](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/607) 叠其上、与原章和写入回退一起保留。既有真返回不受影响，不单合、未运行。
 
 > **溪湾 D3 退料后原章衔接待修**｜工坊已收回原料，C1 仍留旧准备号；不能把新实架和旧准备当作同一原件。需在下一测量前留下本人撤回证据，再与原章对账。 [#596](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/596) 留原架实退凭据草稿，尚无 C1 读取或重绑。仅静审。
 

@@ -290,7 +290,7 @@
 
 ## R2-QUE-07
 
-> QUE-07 执行中：任务｜原生扣料写水之前核本人同号准备｜12 月 21 日 11:00 北京时间｜基线 `7fd22b7071db174167f591f2bb2fc25608f7397d`
+> **本人同号任务接续留草稿**｜[#607](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/607) 依赖 [#596](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/596)。确证本人原退料、或真实相邻首水的未托管调查换号才接新准备；原生动作写前核同号，已回真原单不重做。未补无凭旧稿或多跳，静审未运行。
 
 > **普通手机子项已合**｜[#551](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/551) 阿绘《画集第一页》实际完成发奖才保留原指路和关闭提示；不把关闭当接单，其他卡、桌面不变。 只做静态复核，未运行。
 
