@@ -197,10 +197,13 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     const room=runtime(r),w=sim(r);
     return !room.members.has(actor)&&!room.playerState(actor)&&!w.physics.bodies.has(actor)&&!w.vitalsOf(actor);
   }
-  function padFree(r:Area,[x,y]:readonly[number,number],placed?:object) {
+  function padFree(r:Area,[x,y]:readonly[number,number],placed?:object,from?:readonly[number,number]) {
     const physics=sim(r).physics;
     const cx=x+.5,cy=y+.5;
+    if(from&&Math.abs(from[0]-x)+Math.abs(from[1]-y)!==1)return false;
     if(physics.isBlockedAt(cx,cy,RADIUS_PLAYER))return false;
+    const lx=from?Math.min(from[0],x)+.5:cx,hx=from?Math.max(from[0],x)+.5:cx;
+    const ly=from?Math.min(from[1],y)+.5:cy,hy=from?Math.max(from[1],y)+.5:cy;
     // Preserve native same-cell exclusion, including non-members. A neighbouring
     // circle can also overlap the new body and push it away on its first tick.
     for(const b of physics.bodies.values()) {
@@ -208,7 +211,11 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       if(!Number.isFinite(b.x)||!Number.isFinite(b.y)||!Number.isFinite(b.z)||
           !Number.isFinite(b.radius)||b.radius<=0)return false;
       if(Math.floor(b.x)===x&&Math.floor(b.y)===y)return false;
-      if(Math.abs(b.z)<=Math.max(RADIUS_PLAYER,b.radius)&&Math.hypot(b.x-cx,b.y-cy)<RADIUS_PLAYER+b.radius)return false;
+      if(Math.abs(b.z)>Math.max(RADIUS_PLAYER,b.radius))continue;
+      // Same-height R14 links also need clearance between the two dry centers.
+      const px=from?Math.max(lx,Math.min(hx,b.x)):cx;
+      const py=from?Math.max(ly,Math.min(hy,b.y)):cy;
+      if(Math.hypot(b.x-px,b.y-py)<RADIUS_PLAYER+b.radius)return false;
     }
     return true;
   }
@@ -217,7 +224,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   }
   function banksClear(actor:string){
     return !!high&&regions.accepts(creek,MAP)&&regions.accepts(orchard,ORCHARD_MAP)&&
-      dryBankPaths((r,foot)=>stand(r,version[r],foot,actor)&&padFree(r,foot,sim(r).physics.bodies.get(actor)));
+      dryBankPaths((r,foot,from)=>stand(r,version[r],foot,actor)&&
+        padFree(r,foot,sim(r).physics.bodies.get(actor),r===creek?from:undefined));
   }
   function verifiedSeat(s:S) {
     if(draining)return null;
