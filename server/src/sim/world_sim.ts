@@ -415,6 +415,7 @@ import {
   tickGhostBubble,
   touchRevive,
   flagRevive,
+  flagReviveHealth,
   FLAG_REVIVE_RADIUS,
   featherRevive,
   bubbleGunHit,
@@ -489,6 +490,8 @@ import {
   worldPersistenceInstalled,
   saveWorldState,
   loadWorldState,
+  WORLD_STATE_TABLE,
+  CHUNK_ROOFS_TABLE,
   type WorldStateRecord,
   listRoomChunkCoords,
   forgetRoomWorldSave,
@@ -813,6 +816,32 @@ export interface WorldSimOptions {
 type AssetCheckpointInput =
   | { playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot> | undefined }
   | { playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot>; snapshotRows: readonly PlayerSnapshotRow[] };
+
+type SmallWorldWaterRecord = WorldStateRecord & { fluid_blob: Uint8Array };
+type SmallWorldWaterRoot = {
+  readonly db: DbLike;
+  readonly roomId: string;
+  readonly seed: number;
+  readonly biome: string;
+  readonly transactionActive: () => boolean | undefined;
+  last: (SmallWorldWaterFrame & { row: SmallWorldWaterRecord }) | null;
+  unknown: boolean;
+};
+type SmallWorldWaterFrame = Readonly<{ grid: WorldGrid; field: FluidField; frame: number }>;
+type SmallWorldWaterTxn = SmallWorldWaterFrame & { readonly root: SmallWorldWaterRoot };
+type WorldSaveTxn = { deferred: Array<() => void>; smallWater?: SmallWorldWaterTxn };
+type SmallWaterWrite =
+  | { kind: 'keep'; from: SmallWorldWaterRecord }
+  | { kind: 'replace' | 'clear'; bytes: Uint8Array };
+
+const ordinaryV1ProgressionRead = new WeakMap<WorldSim, (db: DbLike, actorId: string) => boolean>();
+
+/** 只给原普通装配的成长读口绑定，不授予加入、动作或写存档权限。 */
+export function bindOrdinaryV1ProgressionRead(
+  host: WorldSim, current: (db: DbLike, actorId: string) => boolean,
+): void {
+  if (!ordinaryV1ProgressionRead.has(host)) ordinaryV1ProgressionRead.set(host, current);
+}
 
 /** 原生整档同次返回的范围证明，不是某个角色的存盘收据。 */
 const nativeLongSnapshotCoverage = new WeakMap<object, {
@@ -1374,6 +1403,8 @@ export class WorldSim {
    * 账随击败清零、随 `rebuildWorld` 清零 —— 属于世界世代,不能留到下一场 / 下一世代。
    */
   private readonly bossLedger = new Map<string, Map<string, number>>();
+  /** Read-only return feedback joins a native altar encounter to exact live bodies, not reward rows. */
+  private readonly meadowBoboReturnBodies = new WeakMap<object, WeakSet<object>>();
 
   /**
    * ★ WS-FND-238:**给玩家读的话**的待读队列(`playerId → 按先后排的句子`),目前只有 Boss 击败结算往里写。
@@ -2126,6 +2157,7 @@ export class WorldSim {
   /** 原生根提交不明时保留当前脏数据，不允许本宿主再写这批资产。 */
   private ordinaryAssetCommitUnknown = false;
   private ordinaryAssetUnknownAt: Readonly<{ db: DbLike; roomId: string; grid: WorldGrid }> | null = null;
+  private smallWorldWaterRoot: SmallWorldWaterRoot | null = null;
   constructor(opts: WorldSimOptions = {}) {
     this.sizeCells = Math.max(16, Math.trunc(opts.sizeCells ?? 64));
     this.fluidBudget = Math.max(1, Math.trunc(opts.fluidBudget ?? FLUID_CELL_BUDGET));
@@ -3523,8 +3555,10 @@ export class WorldSim {
       return { outcome: 'OUT_OF_AOI', hit: null, rejected: 'LOS_BLOCKED' };
     }
 
-    // 延迟收尸只保留死亡现场；沿用原可见性／视线拒因，已确认死亡不结算普攻。
-    if (opts.useSkill !== true && rt.alive === false && rt.hp === 0) {
+    // 已确认的尸体和普通原图里已逃出的姜饼都不是这次普攻的受击者。
+    if (opts.useSkill !== true && rt.alive === false &&
+        (rt.hp === 0 || (this.collisionOn && this.nativeObjAt !== null &&
+          rt.def === mobDefOf('mob_ginger_imp') && rt.mem.escaped === 1))) {
       return { outcome: 'OK', hit: null, rejected: null };
     }
 
@@ -3644,6 +3678,11 @@ export class WorldSim {
       if (result.finalDamage > 0) {
         const taken = this.damageBoss(bossId, result.finalDamage, playerId);
         hpLoss = taken === null ? 0 : taken.toHp;
+        if (bossId === 'boss_jelly_king' && hpLoss > 0 && body !== undefined &&
+            this.playerIds.has(playerId) && this.physics.bodies.get(playerId) === body &&
+            this.bossRaid.stateOf(bossId) === st) {
+          this.meadowBoboReturnBodies.get(st)?.add(body);
+        }
         if (st.hp <= 0) {
           this.settleBossDefeat(bossId, st.x, st.y);
           this.bossRaid.despawn(bossId);
@@ -4853,6 +4892,28 @@ export class WorldSim {
         });
       d = out.downed;
       if (out.revived && out.result !== null) {
+        // Only this completed native flag may synchronize the same body's two ceiling views.
+        if (flag !== null && this.collisionOn && this.nativeObjAt !== null && body !== undefined &&
+            out.result.playerId === id && v.downed && this.physics.bodies.get(id) === body &&
+            this.vitals.get(id) === v && this.downedStates.get(id) === st) {
+          const ceiling = this.deriveMaxHp(id, this.levelOf(id));
+          if (ceiling !== null && ceiling.actual !== null && ceiling.actual >= 1 &&
+              (ceiling.actual !== v.maxHp || ceiling.actual !== out.result.maxHpAfter ||
+               (this.baseMaxHp.get(id) ?? v.maxHp) !== ceiling.base)) {
+            const { actual, base } = ceiling;
+            if (actual !== v.maxHp && !this.syncMaxHp(id, actual)) continue;
+            if (this.vitals.revive(id, flagReviveHealth(actual).hpAfter, out.result.invulnSec)) {
+              const after = this.vitals.get(id);
+              if (after === v && !after.downed && after.maxHp === actual &&
+                  this.physics.bodies.get(id) === body && this.downedStates.get(id) === st) {
+                if (this.baseMaxHp.get(id) !== base) this.baseMaxHp.set(id, base);
+                this.lastRevive = { ...out.result, hpAfter: after.hp, maxHpAfter: after.maxHp };
+                this.downedStates.delete(id);
+              }
+            }
+            continue;
+          }
+        }
         this.lastRevive = out.result;
         /* 复活落账:把 HP 写回 `vitals`(半血)并清掉倒地标记。
            这是「谁负责把状态机结果写回瞬时判定」的必要一步 ——
@@ -4883,7 +4944,14 @@ export class WorldSim {
         if (revived === true && priorBody !== undefined && this.physics.bodies.get(id) === priorBody
             && Number.isFinite(priorX) && Number.isFinite(priorY)
             && (priorX !== at.x || priorY !== at.y) && priorBody.x === at.x && priorBody.y === at.y) {
-          this.pushNotice(id, '你已在重生点苏醒。');
+          const bobo = this.bossRaid.stateOf('boss_jelly_king');
+          const previousPositionNearBobo = bobo !== undefined && typeof priorX === 'number' &&
+            typeof priorY === 'number' && Math.hypot(priorX - bobo.x, priorY - bobo.y) <= AOI_WAKE_DISTANCE;
+          const fromActiveBobo = bobo !== undefined && Number.isFinite(bobo.hp) && bobo.hp > 0 &&
+            previousPositionNearBobo && this.meadowBoboReturnBodies.get(bobo)?.has(priorBody) === true;
+          this.pushNotice(id, fromActiveBobo
+            ? '你已在重生点苏醒。回营那一刻，果冻国王仍在场。'
+            : '你已在重生点苏醒。');
         }
         continue;
       }
@@ -6521,6 +6589,13 @@ export class WorldSim {
    * @returns `null` = 该玩家没有档案/玩家不存在 ⇒ 调用方不更新上限
    */
   maxHpForLevel(playerId: string, level: number): number | null {
+    const ceiling = this.deriveMaxHp(playerId, level);
+    if (ceiling === null) return null;
+    this.baseMaxHp.set(playerId, ceiling.base);
+    return ceiling.actual;
+  }
+
+  private deriveMaxHp(playerId: string, level: number): { base: number; actual: number | null } | null {
     /* ★★★ 实测抓到的错:我第一版这里先查 `progresses.get(playerId)`,
      * 没有档案就返回 null。后果:
      * ```
@@ -6552,24 +6627,23 @@ export class WorldSim {
        否则泡温泉时回血填不满上限(上限 130、实际钳在 100)。 */
     const base = stats.maxHp + hpFlat;
     if (!Number.isFinite(base)) return null;
-    this.baseMaxHp.set(playerId, base);
     const st = this.roomEffects.get(playerId);
     const total = st === undefined ? base : Math.round(base * maxHpMulOf(st));
-    return Number.isFinite(total) ? total : null;
+    return { base, actual: Number.isFinite(total) ? total : null };
   }
 
   /**
-   * 最近一次 `maxHpForLevel` 算出的**基准上限**(未套房间乘区)。
+   * 最近一次上限派生写入的**基准上限**(未套房间乘区)。
    *
    * ## 为什么需要它(它不是第二份真值)
    *
-   * 乘区**只能**在 `maxHpForLevel` 里套一次;而 `effectiveMaxHp()` 要能在
+   * 乘区**只能**由同一个上限算子派生;而 `effectiveMaxHp()` 要能在
    * **没经过房间同步**的场景(纯 `WorldSim` 用法、WT-03-64 那类判据)也报同一个数,
-   * 所以它需要**算子入参**这一刻的基准值 —— `v.maxHp` 在房间里已经含乘区,
+   * 所以它需要同次派生的基准值 —— `v.maxHp` 在房间里已经含乘区,
    * 拿它再乘一次就是 ×1.69。
    *
-   * ⚠️ 本表**只由 `maxHpForLevel` 写**。任何地方绕过它去改上限,
-   * 都会让两个读数分叉 —— 那正是"两份实现"的形态。
+   * ⚠️ 常规上限更新和原生复活旗完成同步都只记 `deriveMaxHp` 的同一次基准;
+   * 不从 `v.maxHp` 或复活结果反推。
    */
   private baseMaxHp = new Map<string, number>();
 
@@ -6749,6 +6823,16 @@ export class WorldSim {
     if (out.state !== undefined) {
       out.state.x = altar.x;
       out.state.y = altar.y;
+      if (itemId === 734 && def.id === 'boss_jelly_king' && altar.id === 'altar_meadow' &&
+          this.respawnPoint !== null && this.collisionOn) {
+        // Optional evidence for a later notice must not alter an already accepted offering.
+        try {
+          if (this.regionLookup(altar.x, altar.y) === 'meadow' && this.nativeAt(altar.x, altar.y) &&
+              this.bossRaid.stateOf(def.id) === out.state) {
+            this.meadowBoboReturnBodies.set(out.state, new WeakSet<object>());
+          }
+        } catch { /* No verified native return evidence; preserve the original successful reply. */ }
+      }
     }
     return {
       applied: true, consume: true, reason: 'ok',
@@ -7458,6 +7542,7 @@ export class WorldSim {
     runtimeBytes: number;
   } {
     const nativeRoot = this.assetCheckpointRootForSave(db);
+    if (this.smallWorldWaterRoot) this.assertSmallWaterRoot(this.smallWorldWaterRoot, db, roomId, false);
     /* HP 与生物记忆保持原顺序，不宣称它们参与资产提交。 */
     const v = saveVitalsToUsers(db, this.exportVitals(), nowMs);
     const memRow = saveRoomMobMem(db, roomId, this.exportMobMem(), nowMs);
@@ -7600,12 +7685,69 @@ export class WorldSim {
     }
   }
 
+  /** Trusted Lowlands assembly only. Pins the existing adapter and installation scope;
+   * it grants no cold restore, access or authority to replace a save. */
+  bindR2SmallWaterRoot(db: DbLike, transactionActive: () => boolean | undefined): void {
+    if (this.smallWorldWaterRoot || this.ordinaryAssetTransactionActive || this.roomId === '' ||
+        this.sizeCells >= 512 || transactionActive() !== false) {
+      throw new Error('Cannot bind the original small-world water root');
+    }
+    this.smallWorldWaterRoot = {
+      db, roomId: this.roomId, seed: this.worldSeed,
+      biome: this.biomeName, transactionActive, last: null, unknown: false,
+    };
+  }
+
+  private assertSmallWaterRoot(root: SmallWorldWaterRoot, db: DbLike, roomId: string, active: boolean): void {
+    if (root !== this.smallWorldWaterRoot || root.unknown || db !== root.db || roomId !== root.roomId ||
+        this.roomId !== roomId || this.worldSeed !== root.seed || this.biomeName !== root.biome ||
+        root.transactionActive() !== active) {
+      throw new Error('Unknown original small-world water write boundary');
+    }
+  }
+
+  private assertSmallWaterFrame(pin: SmallWorldWaterTxn): void {
+    if (this.grid !== pin.grid || this.fluid !== pin.field || this.frameCount !== pin.frame) {
+      throw new Error('Small-world water changed during its original save');
+    }
+  }
+
+  /** Both existing terrain save callers own their original SQLite root and
+   * advance deferred markers only after this root returns. */
+  private runWorldSaveRoot<T>(db: DbLike, roomId: string, write: (smallWater?: SmallWorldWaterTxn) => T): T {
+    const root = this.smallWorldWaterRoot;
+    if (!root) return db.transaction(() => write());
+    this.assertSmallWaterRoot(root, db, roomId, false);
+    // Legitimate Creek hydraulics publish a new grid/field pair between saves;
+    // only this transaction pins the current pair and frame.
+    const pin = { root, grid: this.grid, field: this.fluid, frame: this.frameCount };
+    let ready = false;
+    try {
+      const out = db.transaction(() => {
+        this.assertSmallWaterRoot(root, db, roomId, true);
+        const written = write(pin);
+        this.assertSmallWaterRoot(root, db, roomId, true);
+        this.assertSmallWaterFrame(pin);
+        ready = true;
+        return written;
+      });
+      this.assertSmallWaterRoot(root, db, roomId, false);
+      this.assertSmallWaterFrame(pin);
+      return out;
+    } catch (error) {
+      let idle = false;
+      try { idle = root.transactionActive() === false; } catch { /* Unknown remains held. */ }
+      if (ready || !idle) root.unknown = true;
+      throw error;
+    }
+  }
+
   private writeAssetSegments(
     db: DbLike,
     roomId: string,
     nowMs: number,
     input: AssetCheckpointInput,
-    inTxn?: { deferred: Array<() => void> },
+    inTxn?: WorldSaveTxn,
   ) {
     const preMigrated = inTxn !== undefined;
     const short = 'snapshotRows' in input ? input : null;
@@ -7624,6 +7766,7 @@ export class WorldSim {
 
   private saveAssetCheckpoint(db: DbLike, roomId: string, nowMs: number, input: AssetCheckpointInput, nativeRoot: boolean) {
     if (nativeRoot) this.assertOrdinaryAssetRootIdle(db);
+    if (this.smallWorldWaterRoot) this.assertSmallWaterRoot(this.smallWorldWaterRoot, db, roomId, false);
     /* 沿旧短轨，在外层事务前完成原有 DDL 与漂移检查。 */
     const sysMig = migrateRoomSystems(db, nowMs);
     if (sysMig.drift) {
@@ -7645,8 +7788,8 @@ export class WorldSim {
     let readyToCommit = false;
     let out: ReturnType<WorldSim['writeAssetSegments']>;
     try {
-      out = db.transaction(() => {
-        const written = this.writeAssetSegments(db, roomId, nowMs, input, { deferred });
+      out = this.runWorldSaveRoot(db, roomId, (smallWater) => {
+        const written = this.writeAssetSegments(db, roomId, nowMs, input, { deferred, smallWater });
         readyToCommit = true;
         return written;
       });
@@ -7767,22 +7910,61 @@ export class WorldSim {
     throw new Error('512 世界状态已被替换、移除或未由本宿主读入，拒绝清理或覆盖');
   }
 
-  /** Archive replacements and non-periodic 512² saves share one transaction for replacement, tiles and water. */
+  private planSmallWorldWater(pin: SmallWorldWaterTxn, db: DbLike, roomId: string,
+    prev: WorldStateRecord | undefined): SmallWaterWrite {
+    this.assertSmallWaterRoot(pin.root, db, roomId, true);
+    this.assertSmallWaterFrame(pin);
+    const last = pin.root.last;
+    const previous = last?.row;
+    if (last && previous) {
+      if (!prev || !prev.fluid_blob || prev.room_id !== previous.room_id || prev.seed !== previous.seed ||
+          prev.size_cells !== previous.size_cells || prev.biome !== previous.biome || prev.frame !== previous.frame ||
+          prev.updated_at !== previous.updated_at || Buffer.compare(prev.fluid_blob, previous.fluid_blob) !== 0) {
+        throw new Error('Original small-world water page is missing or changed');
+      }
+      if (last.grid === pin.grid && last.field === pin.field && this.matchingFluidBlob(roomId, prev)) {
+        return { kind: 'keep', from: previous };
+      }
+    } else if (prev || db.get(WORLD_STATE_TABLE, { room_id: roomId }) ||
+        db.select('room_chunks', { room_id: roomId }, 1).length ||
+        db.select(CHUNK_ROOFS_TABLE, { room_id: roomId }, 1).length) {
+      // A row with NULL / damaged water, or tiles without a world row, is not
+      // a fresh room and cannot be repaired from a newly constructed field.
+      throw new Error('Existing small-world save has no original water checkpoint');
+    }
+    let wet = false;
+    for (let i = 0; i < pin.field.amount.length; i++) {
+      const amount = pin.field.amount[i];
+      if (amount < 0 || amount > CAP ||
+          (amount > 0 && (pin.field.solid[i] !== 0 ||
+            pin.grid.isSolidAt(i % pin.field.width, Math.floor(i / pin.field.width))))) {
+        throw new Error('Small-world water cannot be restored on the original terrain');
+      }
+      wet ||= amount > 0;
+    }
+    const bytes = packFluidAmounts(pin.field);
+    if (bytes.byteLength > WORLD_SAVE_FLUID_MAX_BYTES) throw new Error('Small-world water page exceeds its store');
+    // Clearing known water writes a complete zero FLV1. SQL NULL means absent.
+    return { kind: !wet && previous ? 'clear' : 'replace', bytes };
+  }
+
+  /** Archive replacements and non-periodic native terrain saves share one transaction for tiles and water. */
   private saveStandaloneWorld(db: DbLike, roomId: string, nowMs: number, forceAll: boolean, replace: boolean) {
     let native = false;
     const deferred: Array<() => void> = [];
     let readyToCommit = false;
     try {
       native = this.assetCheckpointRootForSave(db);
-      const saved = db.transaction(() => {
+      const saved = this.runWorldSaveRoot(db, roomId, (smallWater) => {
         if (replace) {
+          if (smallWater) throw new Error('A bound small-world water root cannot replace an installation');
           const previous = loadWorldState(db, roomId);
           if (this.sizeCells === 512) this.requireCurrentWorld512(db, roomId, previous);
           else if (previous?.size_cells === 512) throw Error('小图归档不能替换同房的 512 世界');
           forgetRoomWorldSave(db, roomId);
           this.lastWorld512 = null;
         }
-        const result = this.saveDirtyChunksToDb(db, roomId, nowMs, forceAll, { deferred });
+        const result = this.saveDirtyChunksToDb(db, roomId, nowMs, forceAll, { deferred, smallWater });
         readyToCommit = true;
         return result;
       });
@@ -7830,7 +8012,7 @@ export class WorldSim {
     roomId: string,
     nowMs: number,
     forceAll = false,
-    inTxn?: { deferred: Array<() => void> },
+    inTxn?: WorldSaveTxn,
   ): {
     chunksSaved: number;
     chunkBytes: number;
@@ -7854,6 +8036,13 @@ export class WorldSim {
     if (typeof roomId !== 'string' || roomId.length === 0) return empty;
 
     if (this.ordinaryAssetCommitUnknown) throw Error('资产提交或归档恢复未确认，暂停地形写入');
+    const smallWater = this.smallWorldWaterRoot;
+    if (smallWater) {
+      this.assertSmallWaterRoot(smallWater, db, roomId, inTxn !== undefined);
+      if (inTxn !== undefined && inTxn.smallWater?.root !== smallWater) {
+        throw new Error('Small-world water requires its original save transaction');
+      }
+    }
     /* ★ WS-FND-450:给了 `inTxn` ⇒ DDL 与漂移判定已由调用方在开事务之前做完,这里不再迁移
        (事务里不出现 `CREATE TABLE` / `schema_migrations` 写入)。 */
     const mig = inTxn === undefined ? migrateWorldPersistence(db, nowMs) : undefined;
@@ -7865,13 +8054,15 @@ export class WorldSim {
       );
     }
 
-    // 普通长短轨已有外层事务。单独保存大图时也让地形、水位与格式登记共同提交。
-    if (this.sizeCells === 512 && inTxn === undefined) {
+    // 普通长短轨已有外层事务。原受信小房/独立大图的地形与水位也须共同提交。
+    if ((this.sizeCells === 512 || smallWater) && inTxn === undefined) {
       return this.saveStandaloneWorld(db, roomId, nowMs, forceAll, false);
     }
 
-    /* 世代判据:库里那一代的 seed 与本世界不同 ⇒ 整代作废。 */
+    /* 世代判据:旧普通路径可清理旧代；原受信小房不接管任何旧世界。 */
     const prev = loadWorldState(db, roomId);
+    const waterPin = inTxn?.smallWater;
+    const smallWrite = waterPin ? this.planSmallWorldWater(waterPin, db, roomId, prev) : undefined;
     const proof = this.fluidCheckpoint;
     // 冷读后尚未有本宿主提交。先排除读档期间换代或丢行，防止走到旧代清理。
     if (inTxn && proof?.source === 'restore' && (proof.db !== db || proof.roomId !== roomId
@@ -7928,13 +8119,18 @@ export class WorldSim {
 
     /* 世界状态:身份 + 水位。没有脏块、水位也没动、且库里已经有行 ⇒ 一行都不写。 */
     const sig = this.fluid.levelsSignature();
-    const fluidChanged = sig !== this.fluidSavedSignature;
+    const fluidChanged = smallWrite ? smallWrite.kind !== 'keep' : sig !== this.fluidSavedSignature;
     let worldStateRow = 0;
     let fluidBytes = 0;
     let fluidSkipped = 0;
     if (prev === undefined || items.length > 0 || fluidChanged || generationWiped > 0) {
       let fluid: Uint8Array | undefined;
-      if (this.sizeCells === 512) {
+      if (smallWrite) {
+        if (smallWrite.kind !== 'keep') {
+          fluid = smallWrite.bytes;
+          fluidBytes = fluid.byteLength;
+        }
+      } else if (this.sizeCells === 512) {
         // 每次需要更新整行时均从当前场编码。冷读后只改地形也不能写成 NULL。
         // 脏标签名不提供水位证明。墙内存水不能经原生恢复，拒绝写出这类档。
         for (let i = 0; i < this.fluid.amount.length; i++) {
@@ -7973,9 +8169,25 @@ export class WorldSim {
         sizeCells: this.sizeCells,
         biome: this.biomeName,
         frame: this.frameCount,
-        fluid: fluid ?? null,
+        ...(smallWrite?.kind === 'keep' ? { preserveFluidFrom: smallWrite.from } : { fluid: fluid ?? null }),
         nowMs,
       });
+      if (waterPin && smallWrite && inTxn) {
+        const bytes = smallWrite.kind === 'keep' ? smallWrite.from.fluid_blob : smallWrite.bytes;
+        const saved = loadWorldState(db, roomId);
+        if (!saved?.fluid_blob || saved.room_id !== roomId || saved.seed !== waterPin.root.seed ||
+            saved.size_cells !== this.sizeCells || saved.biome !== waterPin.root.biome ||
+            saved.frame !== waterPin.frame || saved.updated_at !== nowMs ||
+            Buffer.compare(saved.fluid_blob, bytes) !== 0) {
+          throw new Error('Small-world water and terrain checkpoint did not read back');
+        }
+        const proven = { ...saved, fluid_blob: Uint8Array.from(saved.fluid_blob) };
+        inTxn.deferred.push(() => {
+          waterPin.root.last = {
+            row: proven, grid: waterPin.grid, field: waterPin.field, frame: waterPin.frame,
+          };
+        });
+      }
       if (this.sizeCells === 512 && inTxn) {
         const row = loadWorldState(db, roomId);
         if (!row?.fluid_blob || !fluid || row.room_id !== roomId || row.seed !== this.worldSeed ||
@@ -8670,7 +8882,8 @@ export class WorldSim {
    * ```text
    * level 取 max(本进程, 库里)  —— 覆盖会把高等级**降回**旧档
    * exp   只在「本进程这一档的经验为 0」时采用库里的值 —— 那正是刚被
-   *       restoreFromProfile 建出来的空档;手上有经验的档更新,不许被旧快照抹掉
+   *       restoreFromProfile 建出来的空档;手上有经验的档更新,不许被旧快照抹掉。
+   *       在已确认的普通 V1 当前宿主上，库里的旧等级经验也不补入更高等级。
    * ```
    * ★ 这里**不走 gainExp**:那是「打怪涨经验」的语义(按升级重新结算溢出与连升),
    *   读档要的是「这一份值就是权威」。用 gainExp 会把同一段经验**再结算一次**。
@@ -8693,7 +8906,12 @@ export class WorldSim {
     const level = Math.max(cur?.level ?? 1, row.level);
     const base = cur ?? createProgress(playerId);
     let p = setLevel(base, level);
-    if ((cur?.exp ?? 0) === 0) p = { ...p, exp: row.exp };
+    const emptyLevelExp = (cur?.exp ?? 0) === 0;
+    const oldLevelExp = emptyLevelExp && row.exp > 0 && row.level < p.level &&
+      row.userId === playerId && cur?.playerId === playerId &&
+      this.playerIds.has(playerId) && this.physics.bodies.has(playerId) &&
+      ordinaryV1ProgressionRead.get(this)?.(db, playerId) === true;
+    if (emptyLevelExp && !oldLevelExp) p = { ...p, exp: row.exp };
     this.progresses.set(playerId, p);
     const derived = this.maxHpForLevel(playerId, p.level);
     if (derived !== null) this.syncMaxHp(playerId, derived);
@@ -8702,7 +8920,7 @@ export class WorldSim {
       level: p.level,
       exp: p.exp,
       talent: (row.talent ?? []).length,
-      reason: 'ok',
+      reason: oldLevelExp ? 'older-level-exp-not-adopted' : 'ok',
     };
   }
 

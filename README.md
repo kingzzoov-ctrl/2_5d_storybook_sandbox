@@ -11,6 +11,16 @@
 
 ## 当前进度 / 交付清单
 
+[#613](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/613) 指回云顶祭台，[#614](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/614) 不再为普通木地板误落物件层扣料；真正铺地仍未接。[#615](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/615) 是溪湾 D1 原单核账草稿。仅静审。
+
+[#610](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/610) 已修正 Boss 血条阶段刻度的实际画面位置；不改 HP 或阶段规则。仅静审。
+
+[#605](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/605) 区分手机一次拾取上限与地面堆数；[#604](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/604) 是独立停收草稿，不代表可停服关库。仅静审。
+
+[#594](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/594) 修正蘑宝本人接信时去矿工营地找岩心的方向，不改任务或奖励。未运行测试。
+
+**本轮修正：** [#587](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/587) 让海叔手机交差卡保留本次原话；[#588](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/588) 避免已销毁的连接提前消费未读通知。均仅静审，未运行。
+
 **本轮已合：** [#580](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/580) 清掉已失效的倒地救援进度，[#581](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/581) 修正砚书指路，[#582](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/582) 区分河原旧访请求。[#583](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/583) 仅为流体类别草稿，不代表双磨已运转。未运行测试。
 
 **R2 受信河原：** [#573](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/573)、[#574](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/574) 已接本人首粒麦与原批播收；[#577](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/577) 已接本人同一次到访的干阶与淹线观察。[#575](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/575)、[#576](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/576) 补同一原访明确永久撤权后的核账收尾。不代表双磨、普通入口或整体验收。
@@ -21,7 +31,72 @@
 
 **主线审核**　从[在途独立复审](docs/R2-TASK-BOARD.md#在途独立复审)查确切提交、依赖与失败场景。12 项独审通过并合入。受信新专库可显式装配[晨曦、溪湾和河原高岸往返](docs/R2-ORCHARD-GATE.md)。断线换绑仅限热态，旧库接管与重启恢复待验。
 
-**制作入口：** [九区 × 八项制作缺口与里程碑](docs/R2-PRODUCTION-INTEGRATION.md)。[美术资产](docs/R2-STEPS-ART.md)可与世界、玩法和任务并行制作。受信新三房可启用[河原五田与唯一原株](docs/R2-ORCHARD-FIRST-WHEAT.md)，另选[河原双磨试转](docs/R2-ORCHARD-MILL-RACES.md)可在干湿对照后查两台制动负载。普通入口未开。人物从[同镜头方向样](docs/R2-STEPS-LIFE.md#r2-art-01)开始，场景可从[溪湾水闸与水尺原件](art/r2/source/environments/creek-bay/waterworks/v1/README.md)接手。另见[手机探索、战斗和断线反馈设计稿](art/r2/source/ui/feedback/v1/README.md)。整体制作接入后再测试，审核合并与发布验收分开。
+**河原原观察：** [#685](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/685) 受信田版 H/F 原观察按本人当前实际刚体核原干足格与邻人间距，不用假想格心。原同格、湿脚、失权和证据不足仍拒；G 返程规则和待批南肩、双磨、J、章节均未改。 未测试。
+
+**糖汐与居民：** 糖汐 [#688](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/688) 只补原收货脚到原派工桌及北台的两条干撤路线与共用窄口，未接潮窗或渡运。居民 [#689](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/689) 仅在封存预检拒绝同房同一 ID 现役和归档并存；不删除记录，也未挂任何居民加载。只做独立静审，未运行。
+
+**普通战斗制作：** [普通木剑 #691](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/691) 已合：仅原普通 #502 木剑配方，在当前背包和容量经原逻辑确认后，同一批扣四木一绳、放入一把 #711。整批拒绝不扣料，不改配方或其他配方；冷存、木剑槽、耐久与技能未接。仅独立静审，未运行。
+
+**河原休眠：** [#693](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/693) 已合：仅既有受信河原原房，在接入失败且原事务确未进入提交、原房存档仍休眠、同房同写者且没有遗留临时席位／身体时，把原内存房恢复到休眠及原活动时间。成功或提交不明保持原处理；不回拨世界时钟、不补算作物、不改 G 返程或普通入口。只做独立静审，未运行。
+
+**晨曦木工：** [#699](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/699) 已合：只限受信晨曦原 #502 本人一木两板。明确未进提交阶段且同访、工位许可、原背包和本人章页都没变、没有本次回执时，沿用原「已回滚」，不发板也不继续等待。旧待审单、石斧、权限撤销及结果不明仍走原处理。仅静审，未运行。
+
+**晨曦初访：** [#705](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/705) 已合：原受信晨曦同本人回原桶，可回看已提交的观察阶段；不重复写账、不生成本访新回执。原公示牌确认仍要本人另做，不改邮站、早期材料或普通入口。仅静审，未运行。
+
+**普通炼金：** [#709](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/709) 已合：原普通炼金本炉真实扣两件河畔红黏土、发一块红砖，但原陈列没收录时，分开提示制作成功和未入陈列。不改扣发、退款、配方、权限或其他提示。仅静审，未运行。
+
+**手机炼金拒绝：** [#723](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/723) 已合：原手机面板只在同一连接本人这次投料明确在执行前被限流或拒权时，改显示「这次投炉未执行，未扣材料，也没发成品」，不再沿用上一炉产出。取回、退款和结果不明走原路；仅静审，未运行。
+
+**灰的矮墙：** [#712](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/712) 已合：《矮墙补一补》提醒把八块云母圆石留在本人包里，走近灰再交，不用把石头扔地上或等他站岗。不改本人原提交条件、任务次序、排班、位置或奖励。仅静审，未运行。
+
+**拾取反馈：** [#713](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/713) 已合：同一本人真正拾取一件的回执附带原派对、结束或急单完整信息时，保留物品名和「×1」以及原附带信息。不把满包、查看箱子、掉落权属或落盘当拾取成功；仅静审，未运行。
+
+**阿榫首镐：** [#716](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/716) 已合：只改普通触屏阿榫《第一把镐》已接但原木不足的提示，有斧在本人包里才采暖松，交六根暖松原木，不收木板。已齐原木可原样交差，不验有斧；配方、发奖、排班不变。只静审，未运行。
+
+**集市捎话：** [#719](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/719) 已合：普通《集市的明信片》催办改为到星沙集市篝火西南一带找驼铃，说明只是捎话，不用从包里取实物。原来近身本人搭话和奖项照旧；不保证实时站位。仅静审，未运行。
+
+**团团交草：** [#727](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/727) 已合：普通《蹦蹦绵羊》已接催办说明六把柔韧风草留在本人包里，走近团团再交，不必先喂羊。原交付、奖励、满包和下一口信不变。仅静审，未运行。
+
+**考古营捎话：** [#729](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/729) 已合：普通《旧门的图》本人已接时，砚书指向考古营篝火西北一带找嘀嗒捎话，不需包里实体图。原本人近身、原门、奖项、其它口信和权限照旧；仅静审，未运行。
+
+**受信席位重接：** [#733](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/733) 已合：仅原受信房间已有已保存席位重接，先在原库按同本人、同档、同房、同访次核原记录；缺失或不符在写新席、挂写者或落身前拒绝。原无席首次、原过门与同号查账不变；不增账号服务或普通入口。静态复核，未运行。
+
+**普通居民与战斗：** [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
+
+**河原原批续播：** [#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
+
+**河原首播来源：** [#680](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/680) 仅在原首株真入本人原零麦背包、同一活访原人实扣首粒并播种时，给原播种账加来源。旧表或证据不清照旧，不补签，仍不接分粮或磨粉。
+
+**原版路线与拾取：** [#678](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/678) 绯樱原任务完成后，先回晨曦镇再走西南路到矿工营地，不沿正南误走姜饼糖屋。[#679](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/679) 普通本人确认满包时，不先移动原地面物再补回；不改容量或未知结果。 未运行。
+**受信新房存档：** [#673](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/673) 仅当受信新装配的每间目标房均确证没有既有地形块、屋顶或世界状态行时启用共用水页存档保护；短周期、离房／过界、关房均走原写根，未变只保留原水页，合法清零写实零。旧 NULL、既存双房日志或无法证实的新旧混合组照旧；不等于冷档恢复、逐块回读或整房关停验收。 仅静态复核，未开放。
+
+**普通角色与战斗：** [#675](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/675) 本人确实回营时，只在其命中过的同一只原果冻国王当时仍在场才补报。[#677](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/677) 将本地人物渲染效果与远端身份键分开，不新增美术部件。
+**溪湾与发条营：** [#669](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/669) 溪湾原受信 U 站仅在同一人、同一原封件的收件实际提交且查回后报成功；未知不重收、不代记 C1。 [#668](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/668) 嘀嗒已接催办现在让玩家把风草留在包里找本人，不用放桌上；交付、数量、奖励不变。 未测试。
+**普通世界：** [#663](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/663) 普通原线芯配方只在确认发成品和退材料都放不下时于扣料前拒绝。 [#664](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/664) 本人已恢复较高等级时，不把原较低等级的余数拼进去；同级经验照旧。 [#666](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/666) 原获准柜台仅在本人这单实际买走最后一件时说明，不称当前仍售罄。 未运行测试。
+**河原首株与旧版任务：** [#660](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/660) 受信河原首株在真正发麦前核对本人当前背包与同档原存，不符不扣发、不取株；不是分粮或磨粉。 [#659](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/659)《问问水位》催办改指金穗农庄篝火东南一带，不再误让本人等老浆收竿；不保证人物当前脚位，不改交件条件。 未运行测试。
+**R2 原邮站：** [#657](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/657) 晨曦原邮站只在本人的领任章账真正提交、且仍是本次访次与原站后才报已领任。仅原受信房，不发实体信、不签收、不开放入口；未运行。
+
+**R2 施工候选：** [#649](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/649) 晨曦两处真实水样和首批公所居民，未批准安装；[#650](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/650) 依赖 #647 的河原同株两粒与下一播，未合、不算分粮或磨粉。
+
+**R2 原生接线待审：** 晨曦同访喷泉读回 [#645](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/645)、溪湾北门原三格退路 [#646](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/646)、河原单粒原麦首播 [#647](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/647) 均为独审草稿，未合未运行，不开放正式入口。
+
+**R2 工作账待审：** [#642](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/642) 为溪湾本人已准备同一原单的首次记工，只在原装板确成且个人实际提交读回后报告；草稿未合，不替代见证或开入口。
+
+**普通居民：** [#639](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/639) 已合。同一原成年后辈已确认离场时，不再继续处理缓存中的原搭话；不会从缺行或读错推断离场。未运行测试。
+
+**普通版已合：** [#634](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/634) 移动预测只读当前连接已收地形，[#635](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/635) 松木板单批扣料入包，[#636](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/636) 交信后按本人原队列显示下一步，[#637](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/637) 已逃走的姜饼不占普攻冷却。仅独立静审，未运行测试。
+
+**普通复苏：** [#631](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/631) 原复活旗按同本人当下实际生命上限取整恢复半血，料理到期不再计入。只做独立静审，未运行测试。
+
+**居民工序：** [#629](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/629) 已合。普通房同一原生成年后辈归家工序被名册重载拆掉时，旧标签不再替新一轮扣料。[#628](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/628) 草甸原祭品扣料保护仍为草稿。未运行测试。
+
+**存档边界：** [#626](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/626) 已合普通世界误开已登记 R2 专库的保护；[#625](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/625) 是原河原五田退路草稿。受信宿主、正式跨区和普通入口未接。仅静审，未运行测试。
+
+**普通炼金：** [#622](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/622) 已合固定炼金扣料保护：原生结算账确认损坏时，先拒绝，不扣料或发成品；手机重试流程未改。仅静审，未运行测试。
+
+**战斗待审：** [#620](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/620) 普通草甸与现有演示共用的野猪锁向移动草稿；装备槽和真实技能仍未接。不合入、不运行测试。
+
+**制作入口：** [九区 × 八项制作缺口与里程碑](docs/R2-PRODUCTION-INTEGRATION.md)；领取工程子项见[六路任务板](docs/R2-TASK-BOARD.md#当前六路认领)。当前推进世界、玩法、任务等非美术工程，[美术资产](docs/R2-STEPS-ART.md)暂停。现有角色方向和场景、界面素材只作历史参考，不是批准量产的基准。受信新三房可选[河原五田与唯一原株](docs/R2-ORCHARD-FIRST-WHEAT.md)；[河原双磨试转](docs/R2-ORCHARD-MILL-RACES.md)尚不启用。普通 R2 入口未开。暂不运行测试；审核合并与发布验收分开。
 
 **晨曦群岛 R2 开发中，尚未开放试玩。** 制作状态更新于 2026-12-20 15:05（UTC+8）。普通 V1 [#505](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/505) 已在玩家明确倒地时先拒绝河谷祭品，不扣材料；[#508](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/508) 把三条给阿岭送口信的催办改指向广场南边的篝火茶座。四项[制作卡 #504](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/504)不是已接入玩法。[#510](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/510) 与 [#511](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/511) 校正炼金失败和部分回滚的反馈，[#512](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/512) 将桌面主线第二步指向「制作配方」。[#520](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/520) 补阿榫发石镐后的黄铜采集和首锭指引。[#526](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/526) 给糖霜旧差事补跳跳菇的两处来源和原陆路。[九区可玩覆盖](docs/R2-WORLD-PLAYABILITY-COVERAGE.md)区分 V1、受信装配与隔离玩法。普通旧柜台后端曾合 [#231](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/231)；当前浏览器手机货架入口仍待复核，不计当前可用功能。[#347](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/347) 新增普通手机本人果茶自用，也未做真机体验。[交付板](docs/DELIVERY-BOARD.md)另列普通路径和低地服务端最近合入，以及正式入口仍缺什么。
 

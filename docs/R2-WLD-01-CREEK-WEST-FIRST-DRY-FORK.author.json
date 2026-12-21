@@ -1,0 +1,37 @@
+{
+  "key": "creek-bay:first-west-visit-to-dry-fork",
+  "status": "unregistered-author-candidate",
+  "sourceMap": {
+    "key": "creek-bay-graybox@2",
+    "file": "server/src/world/chapters/creek_bay_hydraulics.ts",
+    "coordinates": "Grid cells; actual feet are at x+0.5,y+0.5,z=0. The named west walk uses original GROUND/GRASS/floor 2/obj 0, outside the authored hydraulic cells."
+  },
+  "beforeShowing": {
+    "required": "The original approved trusted rooms and same current authorized person. Verify the committed Dawn three-fact path, including that person's west bookmark, and the direct current-visit crossing record from Dawn (2,12) to Creek W0 (0,34). Verify the currently attached living body, room, save, epoch, content, map, visit and unpaused original writer. For a first-trip cue this must be the initial Dawn visit 0 to the original Creek visit 1, with the actual initial Creek foot confirmed; do not create a new arrival from a replay.",
+    "notEnough": "A bookmark alone, a returnPosition tuple, legacy W or preview spawn, a teammate, a historical or pending crossing, or a borrowed west origin on the R14 return visit. The native inbound helper can carry that old west origin. No new database or public read is specified."
+  },
+  "anchors": {
+    "W0": { "cell": [0, 34], "meaning": "Actual inward Dawn threshold and first Creek land foot." },
+    "W": { "cell": [6, 34], "meaning": "Existing interior west landmark and legacy explainer start; not the trusted arrival." },
+    "F": { "cell": [24, 32], "meaning": "Old Bridge is the historical label for this dry fork lookout. The installed z=0 foot has no #381 deck, water, or required prop." }
+  },
+  "walk": {
+    "existingRoads": ["R00", "R01"],
+    "forward": [[0, 34], [6, 34], [24, 34], [24, 32]],
+    "edgesFromW0": 26,
+    "optInReturn": "Reverse only the currently clear segments. W is a known inside fallback if still clear. Reaching W0 does not itself cross back; existing passage checks remain independent.",
+    "singleMiddleBlock": {
+      "cutX": 12,
+      "originalCrossSection": [[12, 33], [12, 34], [12, 35]],
+      "southernShoulder": [[11, 34], [11, 35], [13, 35], [13, 34]],
+      "edgesIfShoulderUsable": 28,
+      "whenNoneClear": "All three blocked disconnect this west walk. Retreat only toward W or F on the actual known side if clear; no water crossing, teleport or invented alternate."
+    }
+  },
+  "actualActivityBoundary": {
+    "arrivedAtF": "Arrival is ground movement only. The separate authorized downstream observation uses the current native dry fork and real water field, and can write the person's chapter journal. This card never invokes it, claims a result, or changes the old observe condition.",
+    "distinctIntake": "The separate wet intake sample is (54,10), not near W0 or F. An existing dry viewing foot is (55,12), at least 77 grid edges from W0 on any axial path. No advance, intake, preparation, minimum supply, water operation or further door is recorded.",
+    "futureCue": "从西门沿干路往东，再往北拐到旧桥口的干岔。原路还通就照原路回来；挡住了先留本侧干地，不下水。"
+  },
+  "limits": "Author geography only. No map, collision, water, action, receipt, automatic movement, gate, region, ACL, ordinary entry or chapter change. The two Orchard gates remain out of scope."
+}

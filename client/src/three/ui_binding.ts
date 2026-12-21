@@ -754,7 +754,7 @@ export class UiOverlay {
 
     /* 阶段刻度:位置来自 layoutHpBar 的 ticks */
     ctx.fillStyle = 'rgba(255,255,255,.65)';
-    for (const t of L.ticks) ctx.fillRect(L.x + t, L.y, 1, L.height);
+    for (const t of L.ticks) ctx.fillRect(t, L.y, 1, L.height);
 
     /* 血量文本 + 当前阶段名 —— 两者都是**线上**字段(s.boss.hp / s.boss.phaseName) */
     ctx.font = FONT;

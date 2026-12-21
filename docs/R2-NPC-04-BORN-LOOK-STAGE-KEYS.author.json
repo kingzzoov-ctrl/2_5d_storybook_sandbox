@@ -1,0 +1,197 @@
+{
+  "schema": "r2-npc-04-born-look-stage-keys.author@1",
+  "status": "unregistered-author-data-only",
+  "reviewedMain": "7eb5a18a9e779ed8aafed59f2bf1d59ff0f3920c",
+  "source": {
+    "ordinaryBirth": {
+      "path": "server/src/npc/npc_breed.ts",
+      "blob": "51b1375672480bba54c446c61e4a1d59701b34ed"
+    },
+    "ordinaryDialogue": {
+      "path": "server/src/npc/breed_driver.ts",
+      "blob": "11809726e93b05efdc0b776e19c80561a5e19cd6"
+    },
+    "birthPlanner": {
+      "path": "server/src/npc/r2_birth_appearance.ts",
+      "blob": "79987f306452b8068a296f460021c4e9e6ebe60c"
+    },
+    "projection": {
+      "path": "server/src/npc/r2_appearance_projection.ts",
+      "blob": "5525aeb0ac48d58686f49c072462d26ed25bbcfe"
+    },
+    "isolatedExample": {
+      "path": "server/src/npc/r2_family_birth_preview.ts",
+      "blob": "20fe9597b0ccbe28f37935ec0f6954e1a47693ad"
+    },
+    "ordinaryWire": {
+      "path": "shared/net/delta.ts",
+      "blob": "73aa5debb70438e4c5b97fe70cbe3226d6dadf8f"
+    },
+    "currentArtConsumer": {
+      "path": "client/src/three/r2_layered_actor_art.ts",
+      "blob": "b54116f8c69156ef26eecb48eb088d19e84b5774"
+    },
+    "optedLocalVisitor": {
+      "path": "client/src/three/r2_dawn_creek_layered_scene.ts",
+      "blob": "f5d187277868d836c8ae6a93b36ed97f8ef98b58"
+    },
+    "directionalArt": {
+      "path": "art/r2/source/humanoids/v2/r2-directional-layer-manifest-v2.json",
+      "blob": "d1857ad839c56ac3455443478737b86dd2b50e9c"
+    },
+    "splitFaceArt": {
+      "path": "art/r2/source/humanoids/face-components/v1/r2-face-components-v1.json",
+      "blob": "2428a94e5ec97f8ca8f477a297ab5f381ae20e22"
+    },
+    "separateTeenStudy": {
+      "path": "art/r2/source/humanoids/teen/face-components/v1/r2-teen-face-v1.json",
+      "blob": "267c7c99dce27ad07a9a1adb792ad380b7e247ee"
+    }
+  },
+  "admittedProductionBirthLookRows": [],
+  "scopeNote": "No approved production look reading, renderer hookup, birth, identity migration, role or roster installation is supplied. The isolated R2 family example has a synthetic teaching catalogue and is not production authority. No art has been produced or approved here.",
+  "privateJoin": {
+    "onlyAfter": "The future birth writer must already be approved and verify the same native room, save epoch, actual person and original birth. Any later view must separately verify the current authorized viewer and body. A name, bed, adult seat, relative, art asset or client timestamp cannot prove either.",
+    "birthKey": [
+      "edition",
+      "worldSaveId",
+      "saveEpoch",
+      "residentId",
+      "birthReceiptId"
+    ],
+    "carryRootsOutsideDescriptor": [
+      "original-room",
+      "current-live-person",
+      "current-authorized-viewer",
+      "same-native-storage-observation"
+    ],
+    "immutableRecipe": [
+      "ruleVersion",
+      "manifest.id",
+      "manifest.version",
+      "descriptor.revision",
+      "descriptor.kept.families"
+    ],
+    "birthFamilySlots": [
+      "body",
+      "skin",
+      "head",
+      "hair",
+      "eyes",
+      "brows",
+      "nose",
+      "mouth"
+    ],
+    "freshOnly": "Both resident and receipt aliases must be proven absent inside the same authorized writer transaction. Require complete approved CHILD choices on the actual rig before proposing a look write. This document does not make any birth or legacy archive depend on art.",
+    "replayOnly": "Both indexes must prove exactly the same original record. Reopen or stage transition reuses the stored family keys and catalogue version; unknown, partial, mismatched or absent on old records never authorizes a reroll, cosmetic backfill or a failed-birth assertion."
+  },
+  "existingArtProbes": {
+    "claim": "Source membership and direction visibility only. Neither group is an accepted R2AppearanceManifest or a recipe assigned to a named resident.",
+    "bodySources": {
+      "CHILD": "body-child-01",
+      "ADULT": "body-adult-01",
+      "rule": "These are different stage-specific art IDs. An approved catalogue could join them under one stored body family; this data does not define or activate that alias."
+    },
+    "eyesOpenFamily": {
+      "family": "open-01",
+      "slot": "eyes",
+      "CHILD": {
+        "S": "r2.face.v1.CHILD.eyes.open-01.S",
+        "E": "r2.face.v1.CHILD.eyes.open-01.E",
+        "N": null,
+        "W": "r2.face.v1.CHILD.eyes.open-01.W"
+      },
+      "ADULT": {
+        "S": "r2.face.v1.ADULT.eyes.open-01.S",
+        "E": "r2.face.v1.ADULT.eyes.open-01.E",
+        "N": null,
+        "W": "r2.face.v1.ADULT.eyes.open-01.W"
+      },
+      "directionalAnchorOrder": {
+        "S": [
+          "eye.left",
+          "eye.right"
+        ],
+        "E": [
+          "eye.right"
+        ],
+        "N": [],
+        "W": [
+          "eye.left"
+        ]
+      },
+      "north": "N is explicitly hidden in this art pack, not permission to hide a missing visible frame. These are directional render frames, not replacements for the manifest's per-slot ordered rig anchors or its stable visual key."
+    },
+    "limits": "The existing opted local compositor uses fixed eyes, brows and nose plus a selected mouth for CHILD/ADULT; the Dawn/Creek local visitor selects ADULT. It does not read these saved families. The TEEN art study is a separate rig; no TEEN source is borrowed or inferred."
+  },
+  "stageProjection": {
+    "lookupKey": [
+      "manifest.id",
+      "manifest.version",
+      "confirmedStage",
+      "compatibleRig",
+      "slot",
+      "savedFamily"
+    ],
+    "confirmedStage": "Select only the native current authorized stage, never appearance, age estimates, slot occupancy or missing catalogue entries. CHILD and ADULT may have different compatible rigs for the same stable families. V1's CHILD to ADULT is not proof of R2's TEEN.",
+    "requiredVisualSlots": [
+      "body",
+      "skin",
+      "head",
+      "hair",
+      "eyes",
+      "brows",
+      "nose",
+      "mouth",
+      "outfit"
+    ],
+    "optionalVisualSlots": [
+      "accessory",
+      "headwear",
+      "hand",
+      "back",
+      "feet"
+    ],
+    "whenRequiredChoiceMissing": "Use only the reviewed neutral slot in the same stage and rig; if the saved body has no rig in that stage, use the vetted complete neutral rig for that stage. No compatible result means keep the original generic view or label where already allowed; never reuse the wrong child's or an adult look for a child.",
+    "whenOptionalChoiceMissing": "Omit that layer. Only a separate already authorized same-person, same-catalogue, same-visual-revision wardrobe can supply outfit/accessory/worn gear; possession, ancestry and occupation are not worn proof.",
+    "whenAuthorityUnclear": "Do not publish a personalized layer, guess stage, or carry over a stale personalized view across actor, save, room or individual changes. No new read, renderer state or database write is authorized by this file."
+  },
+  "v1Boundary": "Existing normal file saves can carry real skin, hair and outfit colour numbers only. Even a verified integer 0..255 is a palette value, not a head, face, hair shape, actual attire or sprite key. Do not map by modulo, name or guess; there is no approved bridge here. The current wire has no birth look fields.",
+  "reviewScenarios": [
+    {
+      "case": "same-valid-record-cold-or-hot",
+      "expect": "same eight family choices and catalogue pin; no new selection"
+    },
+    {
+      "case": "same-child-confirmed-adult",
+      "expect": "look up existing keys in the approved ADULT rig; no ID, recipe or role rewrite"
+    },
+    {
+      "case": "required-visible-variant-missing",
+      "expect": "same-stage neutral if verified, otherwise original generic view; not an intentional hidden N and not a second draw"
+    },
+    {
+      "case": "unknown-or-one-alias-only",
+      "expect": "no write, public look claim or reconstructed family"
+    },
+    {
+      "case": "same-name-or-seat-new-person",
+      "expect": "never reuse the previous occupant's look"
+    },
+    {
+      "case": "no-authorized-wardrobe",
+      "expect": "neutral outfit and no optional gear; no equipment action"
+    }
+  ],
+  "notGranted": [
+    "new public or private read",
+    "new actor or spawn",
+    "production manifest or asset acceptance",
+    "permission change",
+    "route",
+    "birth or stage write",
+    "wire fields",
+    "runtime import or activation",
+    "runtime verification"
+  ]
+}

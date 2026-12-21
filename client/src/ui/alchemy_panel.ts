@@ -1216,8 +1216,19 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
           }
           if (receipt.ok !== true || receipt.kind !== 'OK' || receipt.reason !== undefined ||
               e?.phase !== 'done' || !Array.isArray(e.results) ||
-              !isOwnAlchemySuccess({ kind: 'collect' }, e, ports.nameOf) ||
-              !e.results.some((row) => isRecord(row) && row.ok === true)) return;
+              !isOwnAlchemySuccess({ kind: 'collect' }, e, ports.nameOf)) return;
+          const single = e.results.length === 1 ? e.results[0] : undefined;
+          if (isRecord(single) && single.ok === false && single.itemId === null &&
+              single.paymentStatus === 'not-applied-missing-materials') {
+            // This sole, current collect finished without payment. Do not
+            // resolve the previous link's unknown operation or retry it.
+            recoveryCollectPending = false;
+            stoppedWaiting = false;
+            line = '这次取回未扣材料，也没有发放成品。';
+            render();
+            return;
+          }
+          if (!e.results.some((row) => isRecord(row) && row.ok === true)) return;
         }
         // A mixed, fully validated receipt can settle this wait without speaking for the other jobs.
         const reply = recoveryCollectLine(receipt, wasStopped);
@@ -1231,6 +1242,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       }
       pollStoppedOnSend = false;
       /* 任何炼金回执(成功 / 被拒 / 看不懂)都算「投炉有了下文」:不清的话被拒之后「投炉」永远点不动。 */
+      const sentMaterialBrew = inflight;
       inflight = false;
       const collectOwner = owner;
       const collectLine = ordinaryCollectLine(receipt);
@@ -1245,6 +1257,15 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
         // Keep the status row in agreement when the generic renderer lacks the owned blank-name proof.
         if (Array.isArray(rows) && rows.some((row) => isRecord(row) && row.ok === true &&
             typeof row.itemName === 'string' && row.itemName.trim() === '')) ports.say(collectLine);
+      } else if (sentMaterialBrew && manual === null && collectOwner !== null &&
+                 owner === collectOwner && ready && receivesForOwner && !recovery &&
+                 unconfirmedLine === null && readOwner?.() === collectOwner && readWait?.() === null &&
+                 'action' in receipt && receipt.action === 'USE_ALCHEMY_FURNACE' &&
+                 receipt.ok === false && receipt.effect === undefined && isWireText(receipt.reason) &&
+                 (receipt.kind === 'THROTTLED' || receipt.kind === 'PERMISSION')) {
+        // The current material submission was refused before any furnace work.
+        line = '这次投炉未执行，未扣材料，也没发成品。';
+        lineIsCollectReceipt = false;
       } else if (manual !== null && owner === manual.owner && els?.entry === manual.entry &&
                  ready && receivesForOwner && !recovery && unconfirmedLine === null &&
                  readOwner?.() === manual.owner && readWait?.() === null &&

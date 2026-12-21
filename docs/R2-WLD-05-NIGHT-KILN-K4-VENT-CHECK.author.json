@@ -1,0 +1,43 @@
+{
+  "key": "night-kiln:k4-first-vent-check",
+  "status": "unregistered-author-candidate",
+  "targetExistingFixedStep": "night-kiln:run-a-safe-shift",
+  "precedingExistingFixedStep": "night-kiln:mark-the-lit-ring",
+  "selectsOnly": "K4 ventilation calibration branch; not a new fixed step",
+  "localSource": {
+    "content": "storybook-r2-preview@1",
+    "map": "night-kiln-shift-manual@1",
+    "source": "server/src/world/chapters/night_kiln_scene.ts",
+    "coordinateConvention": "integer map cells, feet at x+0.5,y+0.5,z=0; the original backing is dry GROUND/ROCK/floor 2 on these foot cells"
+  },
+  "anchors": {
+    "K2": { "foot": [25, 28], "loanDeskMarker": { "cell": [24, 27], "obj": 516 } },
+    "K3": { "foot": [42, 31], "darkMarker": { "cell": [41, 30], "obj": 516 }, "emptySocket": [41, 32], "rehearsalLever": { "cell": [43, 32], "obj": 403 } },
+    "K4": { "foot": [38, 13], "retreatLamp": { "cell": [39, 12], "obj": 522 }, "retreatSign": { "cell": [37, 14], "obj": 516 }, "liveVentFixture": null }
+  },
+  "sameMapWalks": {
+    "K2ToK3": { "points": [[25, 28], [32, 28], [32, 31], [42, 31]], "edges": 20 },
+    "K3ToK4": { "points": [[42, 31], [42, 13], [38, 13]], "edges": 22 },
+    "K4ToK2": { "points": [[38, 13], [25, 13], [25, 28]], "edges": 28 },
+    "blockedK3ToK4ViaK2": { "points": [[42, 31], [32, 31], [32, 28], [25, 28], [25, 13], [38, 13]], "edges": 48 },
+    "directCut": {
+      "cells": [[41, 27], [42, 27], [43, 27]],
+      "afterMiddleBlock": [[42, 29], [41, 29], [41, 25], [42, 25]],
+      "conditions": "Existing K3–K4 narrow cut, not a new road. Only take the dry west shoulder if an actual body can still pass. If all three cells are blocked, use the verified K2 high route or stop on the last confirmed side. On the K4 side take the original high route back to K2 if clear."
+    }
+  },
+  "existingEffects": {
+    "source": "server/src/sim/r2_night_kiln_preview.ts",
+    "present": "An exact local seat and its own kit can record the empty slot near K3 and the shapes of both return markers near K4. The K3 lever checks line of sight to the training notch. After rehearsal work, confirming return marks the same local checkout. These actions change in-process state and do not fall under read-only reuse.",
+    "missing": "No lighting, ventilation, heat or legal train result; no installed personal chapter writer. K2 is a notice and K4 has symbols, not a measured wind vane or a live resident role."
+  },
+  "onlyNextAuthorAction": {
+    "foot": [38, 13],
+    "proposedServiceRole": "night-kiln:k2-lamplighter (candidate only, or separately authorized local alternate)",
+    "requiredNewSource": "A real registered Night Kiln room and active personal writer for that exact room and map; at K4 an installed ventilation actuator and an independently sampled output with the same installed device identity, not either marker object. No current implementation is assumed.",
+    "check": "After the person's original preceding step and local request are verified, sample actual baseline, act at the dry K4 foot under the authorized local shift, then verify output from the same installed ventilation line in a later actual sample. Preserve the K3 failure observation as its own source. Treat a shape, displayed status or old training result as no reading.",
+    "record": "Bind only the verified ventilation substep to the same save, epoch, room, map, actual person and visit, original accepted request, device installation, action and confirmed output. Missing permission, source or feedback leaves the work pending; when the outcome is unclear, read the original request rather than repeating the action.",
+    "playerCopyOnlyWhenInstalled": "两件回井标只指路，不报风量。风口能校再动；验不到先别再试；高廊通畅就退回集市，不通先留在安全脚位。"
+  },
+  "limits": "Safety feet are not a movement or admission credential. No change to the original loan/return, box work, K3 lighting, K6 originals, water, terrain, role, entrances or gates. No public repair, passage, shallow-line-open, chapter completion, reward or training activation."
+}

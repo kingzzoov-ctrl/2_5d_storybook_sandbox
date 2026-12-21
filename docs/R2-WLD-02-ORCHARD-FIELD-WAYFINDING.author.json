@@ -1,0 +1,74 @@
+{
+  "schema": "author-local-wayfinding@1",
+  "status": "unregistered-local-only",
+  "reviewedMain": "804686bae609a70410dafe2a08d457d959a2f046",
+  "region": "orchard-valley",
+  "mapVersion": "orchard-valley-first-mill@1",
+  "fieldRevision": "orchard-high-bank@1",
+  "publicEntry": false,
+  "opensCrossing": false,
+  "layout": {
+    "path": "server/src/world/chapters/orchard_valley_scene.ts",
+    "blob": "456f46fb00a3bd3859f4f3c50b821253c03bf55b"
+  },
+  "futureCopyAtExistingFarmMarker": {
+    "originalObject": {"at": [18, 9], "obj": 516},
+    "originalReadFoot": [18.5, 10.5, 0],
+    "suggestedLine": "从农仓朝田边走到横路。往西经晒场找高岸门，往东拐到淹线牌，站在干地上看。",
+    "boundary": "A candidate line attached to the existing marker's intended use. It is not currently displayed, does not create a station, and grants no action or travel."
+  },
+  "route": {
+    "elevation": "z0, existing dry #302. Do not step onto #301 for the authored route.",
+    "fieldApproachFeet": [[13, 17], [14, 17], [15, 17], [16, 17], [17, 17]],
+    "fieldJoinCells": [[13, 16], [14, 16], [15, 16], [16, 16], [17, 16]],
+    "fieldSoilCells": [[13, 18], [14, 18], [15, 18], [16, 18], [17, 18]],
+    "jToDryingH": [[18, 10], [18, 16], [10, 16]],
+    "jToDryingEdges": 14,
+    "jToFloodObservationF": [[18, 10], [18, 16], [20, 16], [20, 18]],
+    "jToFloodObservationEdges": 10,
+    "fromFToH": [[20, 18], [20, 16], [10, 16]],
+    "fromFToHEdges": 12,
+    "fromHToG": [[10, 16], [4, 16]],
+    "fromHToGEdges": 6,
+    "fromThirdFieldToH": [[15, 17], [15, 16], [10, 16]],
+    "fromThirdFieldToHEdges": 6,
+    "fromThirdFieldToF": [[15, 17], [15, 16], [20, 16], [20, 18]],
+    "fromThirdFieldToFEdges": 8,
+    "originalMarkers": {
+      "h": {"at": [9, 15], "obj": 516},
+      "f": {"at": [19, 19], "obj": 516}
+    },
+    "floodSample": {
+      "dryShoulder": [21, 18],
+      "closedDeepWaterObservationCell": [22, 18],
+      "note": "Observe only from the original F dry footprint. The existing authorized observation writes a personal same-visit receipt; the marker and this data do not invoke it. Never step into the sample cell or count the sign as a reading."
+    }
+  },
+  "blockedDecisions": [
+    {
+      "at": "original direct J shoulder",
+      "drySlice": [[17, 13], [18, 13], [19, 13]],
+      "edgeRock": [[16, 13], [20, 13]],
+      "exampleIfCenterBlockedAndWestVerified": [[18, 12], [17, 12], [17, 14], [18, 14]],
+      "localHoldFeet": [[18, 12], [18, 14]],
+      "ifAllThreeClosed": "The direct J lane is cut. The original high-dike loop remains a local terrain possibility only when all its relevant ground is actually dry and clear; stop on the verified current side if this is not established.",
+      "originalOuterLoopJToG": [[18, 10], [34, 10], [34, 22], [4, 22], [4, 16]],
+      "originalOuterLoopEdges": 64,
+      "scope": "This loop does not traverse the ferry or authorize it, does not replace the original farm action's own footing, center-route and authority checks, and does not alter the G/H gate."
+    },
+    {
+      "at": "original F approach",
+      "drySlice": [[19, 17], [20, 17], [21, 17]],
+      "exampleIfCenterBlockedAndWestVerified": [[20, 16], [19, 16], [19, 18], [20, 18]],
+      "deepWaterDoNotEnter": [[22, 17], [22, 18], [22, 19]],
+      "ifAllThreeClosed": "No authored dry exit between F and the north bank across this cut. If on the bank, turn at the verified (20,16) and use the same y16 high road to H if clear; if already on the F side, stay on confirmed dry terrain on that side. If F's own footing or live sample cannot be verified, do not report an observation.",
+      "northSideHoldIfVerified": [20, 16],
+      "fSideHoldIfVerified": [20, 18]
+    }
+  ],
+  "unchangedGReturn": {
+    "orchardSource": [4, 16],
+    "creekArrival": [88.5, 0.5, 0],
+    "condition": "Walking to the original gate does not prove a return. The existing trusted same-actor visit/origin, original H endpoint, G/R14 physical route and current receipt checks still control the crossing. Do not treat a shoulder as a landing or as a way to override an occupied H. For an unknown crossing, reconcile only the original request."
+  }
+}

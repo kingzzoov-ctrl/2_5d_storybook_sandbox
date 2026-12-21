@@ -118,6 +118,9 @@ export function groundHintLine(item: GroundItemWire | null, coarsePointer: boole
   if (item === null) return '';
   const name = ITEM_BY_ID.get(item.itemId)?.name ?? `物品 ${item.itemId}`;
   const qty = item.count > 1 ? `×${item.count}` : '';
+  if (coarsePointer && item.count > 1) {
+    return `每次拾取最多1件｜地上${item.count}件 ${name}`;
+  }
   return coarsePointer
     ? `点这里拾取「${name}」${qty}`
     : `按 ${GROUND_PICKUP_KEY.toUpperCase()} 拾取「${name}」${qty}`;

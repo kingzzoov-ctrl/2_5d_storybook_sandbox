@@ -1,0 +1,64 @@
+{
+  "kind": "unregistered-author-projection@1",
+  "sourceBaseline": "bc2d92bc6fe9700dea306bf9f6c6d30bc1c848e2",
+  "parentAuthorOrder": "orchard-valley:read-the-terraces",
+  "surface": "本次梯田观察",
+  "binding": "none; no production/client consumer",
+  "source": {
+    "call": "Existing trusted runtime.terraces.read(boundHandle), or existing trusted LowlandsConnections.terraces.read(boundHandle)",
+    "scope": "Original current Orchard fields room in the same installation/save/epoch, same authenticated actor, exact live bound handle and visit. Only an already approved reader may supply an existing synchronous result. No standalone authority or new read is added.",
+    "lifecycle": "Use the native response returned to that exact binding, only while it is still live and not superseded. Region, handle and visit come from its trusted host binding, never from a browser field, display copy, different handle, request receipt or saved cache. Discard the old view on departure, invalidation, render supersession or rebind even if the visit number stays the same. A fresh existing read under a new live binding may show matching existing rows in the same still-authorized visit.",
+    "response": "status === 'own-terrace-readings' and response.visit === hostBoundVisit; hostBoundVisit is a safe integer >= 2. The bound source proves actor: response.visit and row.visit do not identify actor."
+  },
+  "receiptGuard": {
+    "dry": "Explicit null (missing), or original object with point exactly 'dry', visit === response.visit, amount === 0, native valid request, and nonnegative safe-integer frame.",
+    "flood": "Explicit null (missing), or original object with point exactly 'flood', visit === response.visit, integer amount in 1..1000, native valid request, and nonnegative safe-integer frame.",
+    "requestPattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$",
+    "pair": "When present, request IDs must be distinct. Do not require ordered or different frames.",
+    "ignoredForThisProjection": [
+      "compared",
+      "next",
+      "dry/flood ordering",
+      "current liquid equivalence"
+    ]
+  },
+  "orderedCases": [
+    {
+      "when": "No same live binding, denied/unavailable result, status or visit mismatch, undefined/malformed/non-native row, duplicate request ID, or superseded rendering.",
+      "show": null
+    },
+    {
+      "when": "Both valid original rows present in that visit.",
+      "observe": "complete-this-visit",
+      "label": "本次观察完成",
+      "line": "你亲自看过晒场的干阶，也看过淹线边的水。"
+    },
+    {
+      "when": "Dry row is valid; flood is confirmed null.",
+      "observe": "not-yet",
+      "label": "还差淹线一处",
+      "line": "晒场看过了。再去淹线边看看水。"
+    },
+    {
+      "when": "Flood row is valid; dry is confirmed null.",
+      "observe": "not-yet",
+      "label": "还差晒场一处",
+      "line": "淹线看过了。再去晒场看看干阶。"
+    },
+    {
+      "when": "Same live binding and both rows are explicitly null.",
+      "observe": "not-yet",
+      "label": "先去认两处水痕",
+      "line": "亲自去看晒场的干阶和淹线边的水，先去哪一处都行。"
+    }
+  ],
+  "output": "Local presentation label and sentence for this visit only. Do not render or persist actor IDs, request IDs, frames, water values, lease/visit data or a full task completion.",
+  "unchanged": [
+    "existing compared and next fields",
+    "native mill trial/read rules",
+    "original route or fields install",
+    "fixedChapter: []",
+    "durable chapter or reward",
+    "public entry and permissions"
+  ]
+}

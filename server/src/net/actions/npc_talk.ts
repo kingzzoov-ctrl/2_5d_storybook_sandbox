@@ -58,7 +58,7 @@ import {
   acceptQuest, itemCountOf, questStatusOf, talk,
   type NpcPlayerState, type QuestOutcome, type QuestReward, type QuestStatus,
 } from '../../npc/dialogue.ts';
-import { currentQuestOf, relayDueAt, storyQuestIds, type QuestView } from '../../npc/story_quests.ts';
+import { currentQuestOf, relayDueAt, storyGateOpen, storyQuestIds, type QuestView } from '../../npc/story_quests.ts';
 import { storySpots, storyTable } from '../../npc/story_wiring.ts';
 import {
   isWitnessableBoss, STORY_BOSS_WITNESS_KIND, witnessOfEvent,
@@ -66,8 +66,16 @@ import {
 } from '../../npc/story_witness.ts';
 import { checkInventory, createAcState, InventoryReject, ItemSourcePurpose, type InventoryOp } from '../anticheat.ts';
 import { authoritativeStock, bindItemSource, missingItemReadPort, unbindItemSource } from './item_source.ts';
-import type { ActionOutcome, CarryCapacityPort } from '../room.ts';
+import type { ActionOutcome, CarryCapacityPort, WorldSaveHost } from '../room.ts';
 import type { ActionContext, ActionHandler } from './types.ts';
+
+type OrdinaryHotAdultTalkEnd = (roomId: string, npcId: string, x: number, y: number) => boolean;
+const ordinaryHotAdultTalkEnds = new WeakMap<WorldSaveHost, OrdinaryHotAdultTalkEnd>();
+
+/** 仅由普通文件房权威装配提供；不能由搭话载荷或展示名册声明。 */
+export function bindOrdinaryV1HotAdultTalkEnd(host: WorldSaveHost, read: OrdinaryHotAdultTalkEnd): void {
+  ordinaryHotAdultTalkEnds.set(host, read);
+}
 
 /** 普通 Room 只为本次已证冷读失败的原席提供，不来自动作载荷。 */
 export interface NpcRewardHoldPort {
@@ -319,14 +327,14 @@ function nearestStoryNpc(x: number, y: number): { def: NpcDef; x: number; y: num
  * 为什么不能一直读 `home`:居民走开之后,「看得见的人」在别处,「能说话的人」还在出生点 ——
  * 提示卡写着能说话、按下去被拒,而且两端都不报错。
  */
-function nearbyNpc(ctx: ActionContext, x: number, y: number): { def: NpcDef; x: number; y: number } | null {
+function nearbyNpc(ctx: ActionContext, x: number, y: number): { def: NpcDef; x: number; y: number; fromLive?: true } | null {
   /* `?? null`:手搓的最小 ctx(`tests/WS-FND-188` 的夹具)不带 `host` 字段,值是 `undefined` 而不是 `null`;
      两种「没有世界」都要走静态表那一支,不能只防其中一种。 */
   const host = ctx.host ?? null;
   if (host !== null && typeof host.npcNearestWire === 'function' && (host.npcWirePositions?.() ?? null) !== null) {
     const hit = host.npcNearestWire(x, y, NPC_TALK_RADIUS);
     const def = hit === null ? null : npcById(hit.id);
-    const live = hit === null || def === null ? null : { def, x: hit.x, y: hit.y };
+    const live = hit === null || def === null ? null : { def, x: hit.x, y: hit.y, fromLive: true as const };
     /* ★ WS-FND-360:新居民不在活态内核里,另凭站位表兜底;更近者胜,平局保留活态命中(站位表空 ⇒ 恒走 `live`,与改前相同)。 */
     const story = nearestStoryNpc(x, y);
     if (story === null) return live;
@@ -498,6 +506,13 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     };
   }
 
+  // 仍以原近距胜者为准：确证旧出生身体已经退出，只拒这次搭话，不改选别人。
+  const host = ctx.host ?? null;
+  if (found.fromLive === true && host !== null &&
+      ordinaryHotAdultTalkEnds.get(host)?.(roomIdOf(ctx), requested, found.x, found.y) === true) {
+    return { ok: false, kind: 'INVALID', reason: '这位居民已不在此处，不能继续搭话' };
+  }
+
   /* ── 5 库存读口(fail-closed:报价里的 have 不许编)── */
   const stock = authoritativeStock(ctx);
   if (stock === null) return missingItemReadPort(ctx);
@@ -604,6 +619,21 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
                 step.quests.quest_finale_finale3 === 'completed' &&
                 storyViewFor(near, step.quests)?.id === 'quest_finale_finale4') {
               line = '口信我收到了。先别走，再跟我聊一句，我还等着《晨曦调》的第九声。';
+            } else if (story.id === 'quest_finale_finale2' && story.giver === 'npc_watchman' && near.id === 'npc_tick') {
+              // Only project the next selected report from this actor's actual
+              // newly written ledger. Receiving the relay never starts it.
+              const saved = npcTalkLedgerOf(roomId, ctx.actorId);
+              const next = storyViewFor(near, saved.quests);
+              if (saved.quests === step.quests && saved.quests.quest_finale_finale1 === 'completed' &&
+                  storyGateOpen('C', saved.quests) && next?.id === 'quest_finale_finale3' &&
+                  next.kind === 'report' && next.giver === near.id && next.to === near.id) {
+                const status = questStatusOf(saved, next.id);
+                if (status === 'available') {
+                  extra.nextStoryQuestId = next.id;
+                  extra.nextStoryQuestTitle = next.title;
+                  extra.nextStoryQuestStatus = status;
+                }
+              }
             }
           }
           extra.turnedIn = true;

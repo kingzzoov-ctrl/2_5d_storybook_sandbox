@@ -3,6 +3,7 @@
 import { bindOrchardCrops } from './r2_orchard_crop_cycle.ts';
 import { createHash } from 'node:crypto';
 import type { SqliteDb } from '../db/driver.sqlite.ts';
+import { observePlayerLedger } from '../db/repo.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import { FIRST_WHEAT, ORCHARD_MAP, ORCHARD_FIELDS } from '../world/chapters/orchard_valley_scene.ts';
 import { dawnCreekTransactionState, type FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
@@ -11,8 +12,10 @@ import type { RoomRuntime } from './room.ts';
 type Seat = Readonly<{actorId:string;visit:number}>;
 type Plan = Extract<ReturnType<RoomRuntime['stageVisitFirstWheat']>,{ok:true}>;
 type Receipt = Seat & {request:string;before:string;after:string};
+// Only the live original writer can pass continuity to the first native sow.
+type Issued = Receipt & {sameSingletonBody:(()=>boolean)|undefined};
 type Held = Omit<Receipt,'after'> & {
-  committed?:Receipt & {plan:Plan};
+  committed?:Issued & {plan:Plan};
   removed?:{version:number;result:Extract<ReturnType<WorldSim['breakBlock']>,{ok:true}>};
 };
 type Context<S> = {
@@ -59,11 +62,12 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
       throw Error('Invalid wheat receipt');
     return {actorId:row.actor,visit:row.visit,request:row.request,before:row.before_hash,after:row.after_hash};
   }
-  let issued:Receipt|undefined;
+  let issued:Issued|undefined;
   const crops=bindOrchardCrops<S>({...ctx,digest,source(){
     if(!issued||held||busy||plant)return null;
     const row=read();
-    return matches(row,issued)?row:null;
+    if(!row||!matches(row,issued))return null;
+    return {...row,sameSingletonBody:issued.sameSingletonBody};
   }});
   function install(){
     crops.install();
@@ -121,7 +125,8 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
     if(!plant||chunk()!==plant||plant.version!==c.removed.version||!clear(0)||
         !staged.plan.publish())return unknown();
     plant=undefined;
-    issued={actorId:staged.actorId,visit:staged.visit,request:staged.request,before:staged.before,after:staged.after};
+    issued={actorId:staged.actorId,visit:staged.visit,request:staged.request,before:staged.before,after:staged.after,
+      sameSingletonBody:staged.sameSingletonBody};
     held=null;
     ctx.pause(false);
     c.removed.result.recordGatherAfterInventory?.(1);
@@ -159,6 +164,16 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
         if(prior)return same(prior,a)&&prior.request===request?receipt(prior):deny('wheat-already-taken');
         if(!allowed())return deny('not-at-original-wheat');
         const before=digest(actorId);
+        // The staged gather rewrites the whole bag. A current persisted hash
+        // alone does not establish that the writer's live bag is its preimage.
+        const cold=observePlayerLedger(store,actorId);
+        if(cold.kind!=='canonical-positive'&&cold.kind!=='canonical-empty')
+          return deny('wheat-bag-unconfirmed');
+        const hot=room.exportPlayerLedgers().get(actorId),savedBag=cold.ledger;
+        if(!hot||savedBag.total!==hot.total||savedBag.counts.size!==hot.counts.size||
+           [...savedBag.counts].some(([id,n])=>hot.counts.get(id)!==n)||
+           !allowed()||digest(actorId)!==before||!active())
+          return deny('wheat-bag-unconfirmed');
         // From the first possible character write an unknown outcome always
         // retains the request and original digest, even if staging throws.
         attempt.pending={actorId,visit,request,before};
@@ -167,7 +182,13 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
         const after=digest(actorId);
         if(before===after||plan.produced!==1||plan.consumed.length!==0||!plan.current()||!allowed())
           throw Error('Unconfirmed original wheat transfer');
-        const c={actorId,visit,request,before,after,plan};
+        // The current pre-grant bag really had zero wheat. Do not infer
+        // lineage from a later singleton or from the historical hash alone.
+        const member=room.members.get(actorId),body=w.physics.bodies.get(actorId);
+        const sameSingletonBody=(savedBag.counts.get(123)??0)===0&&member!==undefined&&member.connected&&body!==undefined
+          ? ()=>room.members.get(actorId)===member&&member.connected&&w.physics.bodies.get(actorId)===body
+          : undefined;
+        const c={actorId,visit,request,before,after,plan,sameSingletonBody};
         if(db.run(`UPDATE ${table} SET state='taken',actor=?,visit=?,request=?,before_hash=?,after_hash=?
           WHERE slot=1 AND ${scope} AND state='ready' AND actor IS NULL AND visit IS NULL
           AND request IS NULL AND before_hash IS NULL AND after_hash IS NULL`,

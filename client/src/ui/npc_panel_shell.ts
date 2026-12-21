@@ -85,9 +85,12 @@ export interface ReceiptFacts {
     readonly status: QuestStatusWord | 'unknown';
     readonly reward: NpcPanelReward | null;
     readonly turnInNote?: string;
+    readonly townReportRefused?: true;
     readonly showOnly?: true;
     /** 仅本次回执确证原无需求物差事已交并发了这一项奖励。 */
     readonly noItemTurnIn?: true;
+    /** Only from the confirmed finale relay receipt; not a new acceptance. */
+    readonly nextReport?: Readonly<{ id: 'quest_finale_finale3'; title: string; status: 'available' }>;
   };
 }
 
@@ -128,6 +131,11 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
     && e.needItemId === undefined && e.needCount === undefined && e.have === undefined
     && e.accepted === undefined && e.note === undefined && reward !== null
     && Number.isSafeInteger(reward.itemId) && reward.itemId > 0 && Number.isSafeInteger(reward.count);
+  const nextReportTitle = typeof e.nextStoryQuestTitle === 'string' ? e.nextStoryQuestTitle.trim() : '';
+  const nextReport = npcId === 'npc_tick' && questId === 'quest_finale_finale2' && e.questKind === 'relay' &&
+    noItemTurnIn && reward !== null && reward.itemId === 151 && reward.count === 2 && e.ai === undefined &&
+    e.nextStoryQuestId === 'quest_finale_finale3' && e.nextStoryQuestStatus === 'available' && nextReportTitle !== ''
+    ? { id: 'quest_finale_finale3' as const, title: nextReportTitle, status: 'available' as const } : null;
   const note = typeof e.note === 'string' ? e.note.trim() : '';
   // 回执可带本次交差说明。只显示步骤没变、也没有本次接取或发奖证据的说明；
   // report 可直接交付，没交成时仍是 available。不能从说明本身判定差事状态。
@@ -135,6 +143,11 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
     && (current === 'accepted' || (current === 'available' && e.questKind === 'report'))
     && e.accepted === undefined && e.turnedIn === undefined
     && e.rewardItemId === undefined && e.rewardCount === undefined;
+  // 阿绘这份回报可以直接汇报；原交付被拒，不表示还缺一次接取。
+  const townReportRefused = npcId === 'npc_painter' && questId === 'quest_town_main3' &&
+    e.questKind === 'report' && showTurnInNote && current === 'available' &&
+    note === '背包装不下谢礼,先腾点地方再来交' && e.needItemId === undefined &&
+    e.needCount === undefined && e.have === undefined && e.ai === undefined;
   // 只认原出示差事的有效已接回执；不从类型猜交差或发奖。
   const showOnly = e.questKind === 'show' && current === 'accepted'
     && (previous === 'available' ? e.accepted === true : previous === 'accepted' && e.accepted === undefined)
@@ -153,8 +166,10 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
       status: current ?? previous ?? 'unknown',
       reward,
       ...(showTurnInNote ? { turnInNote: note } : {}),
+      ...(townReportRefused ? { townReportRefused: true as const } : {}),
       ...(showOnly ? { showOnly: true as const } : {}),
       ...(noItemTurnIn ? { noItemTurnIn: true as const } : {}),
+      ...(nextReport === null ? {} : { nextReport }),
     },
   };
 }
@@ -206,14 +221,15 @@ export function panelViewOf(facts: ReceiptFacts, ctx: PanelViewContext): NpcPane
     view = planNpcPanel({ npc, quest: null, status: 'available', have: 0, itemName });
   } else if (q.needItemId === null) {
     const title = q.title.trim() === '' ? '未命名差事' : q.title.trim();
-    const rows = [STORY_STATUS_TEXT[q.status]];
+    const rows = [q.townReportRefused === true ? '这次汇报没交成，谢礼未发。' : STORY_STATUS_TEXT[q.status]];
     if (q.status === 'completed' && q.noItemTurnIn === true && q.reward !== null) {
       rows.push(noItemRewardRow(q.reward, ctx.itemName));
+      if (q.nextReport !== undefined) rows.push(`下一步：《${q.nextReport.title}》`);
     }
     view = {
       title: `${facts.npcName} · ${title}`,
       rows,
-      hint: NPC_PANEL_IDLE_HINT,
+      hint: q.nextReport !== undefined && ctx.touch ? '点「关」后，再点搭话提示继续。' : NPC_PANEL_IDLE_HINT,
     };
   } else {
     const reward = q.reward ?? ctx.rewards.get(q.id) ?? null;
@@ -240,7 +256,7 @@ export function panelViewOf(facts: ReceiptFacts, ctx: PanelViewContext): NpcPane
     if (ctx.touch && facts.npcId === 'npc_carpenter' && q.id === 'quest_first_pick'
       && q.needItemId === 101 && q.needCount === 6) {
       if (q.status === 'accepted' && input.turnInRefused !== true && input.have < q.needCount) {
-        return { ...view, hint: '点「关」去西北松林。靠近暖松点右侧「采集」，石斧会自动使用。' };
+        return { ...view, hint: '点「关」去西北松林。包里有斧，靠近暖松点「采集」。阿榫收六根暖松原木，木板不算。' };
       }
       if (q.status === 'completed') {
         return { ...view, hint: '点「关」去西北高坡。靠近黄铜矿点「采集」试用石镐。' };

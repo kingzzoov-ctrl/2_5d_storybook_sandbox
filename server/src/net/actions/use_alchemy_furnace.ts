@@ -127,6 +127,19 @@ export type FurnaceClaim =
  * 保证它不随创建过的房间数增长。
  */
 const FURNACE_CLAIMS = new WeakMap<object, Map<string, number>>();
+const ordinaryV1FixedAlchemyLedgerHolds = new WeakMap<WorldSaveHost, {
+  readonly brew: NonNullable<WorldSaveHost['brewAtFurnace']>;
+  readonly blocked: (state: ActionContext['state']) => boolean;
+}>();
+
+/** Bind only the ordinary native assembly's read of the exact fixed-furnace ledger gate. */
+export function bindOrdinaryV1FixedAlchemyLedgerHold(
+  host: WorldSaveHost,
+  blocked: (state: ActionContext['state']) => boolean,
+): void {
+  const brew = host.brewAtFurnace;
+  if (typeof brew === 'function') ordinaryV1FixedAlchemyLedgerHolds.set(host, { brew, blocked });
+}
 /** `ctx.state` 不是对象的手搓桩(单测夹具)共用一份 —— 只有那些桩会走到这里。 */
 const STUB_FURNACE_CLAIMS = new Map<string, number>();
 
@@ -416,6 +429,13 @@ function brewTemplateProduct(
      都取它 ⇒ 两侧同形。见 `furnaceOrderIdOf` 上方「两套键必须不同命名空间」。 */
   const claimOrderId = furnaceOrderIdOf(ctx.actorId, consumedIds, tick, orderId);
   const claimKey = furnaceClaimKeyOf(ctx.actorId, consumedIds, tick, orderId);
+  const ledgerHold = ordinaryV1FixedAlchemyLedgerHolds.get(host);
+  // A real online duplicate keeps its original reply. A corrupt native ledger
+  // is not proof of any earlier order; do not reserve, debit or give a product.
+  if (ledgerHold !== undefined && ledgerHold.brew === host.brewAtFurnace &&
+      FURNACE_CLAIMS.get(ctx.state)?.has(claimKey) !== true && ledgerHold.blocked(ctx.state)) {
+    return { ok: false, kind: 'INVALID', reason: '本房炼金账暂无法核对；这次没有扣材料，也没有发成品。' };
+  }
   const claim = claimFurnaceOrder(ctx.state, claimKey, tick);
   if (!claim.ok) {
     return {
@@ -721,7 +741,7 @@ function settleForged(ctx: ActionContext, ids: readonly number[], productId: num
 }
 
 /** 模板路线的回执改成 §2 的形状(`phase:'done'`);失败回执原样交出。 */
-function templateReceipt(out: ActionOutcome, itemId: number): ActionOutcome {
+function templateReceipt(out: ActionOutcome, itemId: number, host: WorldSaveHost): ActionOutcome {
   if (!out.ok || out.effect === undefined) return out;
   const cert = out.effect.certificate;
   const cc = typeof cert === 'object' && cert !== null ? (cert as EffectRecord).craftCount : undefined;
@@ -730,6 +750,13 @@ function templateReceipt(out: ActionOutcome, itemId: number): ActionOutcome {
   const paid = consumed !== null && typeof consumed === 'object' && !Array.isArray(consumed)
     ? Object.entries(consumed) : [];
   const [materialId, units] = paid[0] ?? [];
+  // This native gallery rejected its one ID even though this exact brick paid two pieces.
+  const nativeBrew = ordinaryV1FixedAlchemyLedgerHolds.get(host)?.brew;
+  const nativeBrickGallerySkipped = nativeBrew !== undefined && nativeBrew === host.brewAtFurnace &&
+    out.kind === 'OK' && out.reason === undefined && itemId === 153 && out.effect.itemId === itemId &&
+    out.effect.produced === 1 && out.effect.roomKey === ALCHEMY_LAB_ROOM_KEY && out.effect.freeForge === false &&
+    cert === null && paid.length === 1 && materialId === '107' && units === 2 &&
+    rawNote === '材料件数 1 不在 [2, 4]';
   // Use the successful template's own debit, never the request or a gallery count.
   const countedKindsAsUnits = out.kind === 'OK' && out.reason === undefined && out.effect.itemId === itemId &&
     typeof out.effect.produced === 'number' && Number.isSafeInteger(out.effect.produced) && out.effect.produced > 0 &&
@@ -744,7 +771,8 @@ function templateReceipt(out: ActionOutcome, itemId: number): ActionOutcome {
     count: typeof out.effect.produced === 'number' ? out.effect.produced : 1,
     /* 世界源没有陈列记账能力时没有计数 ⇒ 0(不编造),原因在 `note`。 */
     craftCount: typeof cc === 'number' ? cc : 0,
-    note: countedKindsAsUnits ? `本次用了 ${units} 件同类材料，陈列记录未确认。` : rawNote,
+    note: nativeBrickGallerySkipped ? '本次用了 2 件河畔红黏土，这炉未记入陈列。'
+      : countedKindsAsUnits ? `本次用了 ${units} 件同类材料，陈列记录未确认。` : rawNote,
   };
   return { ok: true, kind: 'OK', effect };
 }
@@ -781,7 +809,7 @@ function submitForge(ctx: ActionContext, host: WorldSaveHost, port: AlchemyForge
   /* 模板路线的主线记账(`noteCraftSuccess`)在 `brewTemplateProduct` 的成功出口里,旧 `{ itemId }` 形态共用同一处。
      已知 / 未知路线(下面)产出的是奇物,不推,理由见那处注释。 */
   // Match and spend only the offered materials now verified against the player's bag.
-  if (template !== null) return templateReceipt(brewTemplateProduct(ctx, host, template, orderId, offered), template);
+  if (template !== null) return templateReceipt(brewTemplateProduct(ctx, host, template, orderId, offered), template, host);
 
   const tick = tickOf(ctx);
   const claim = claimFurnaceOrder(ctx.state, furnaceClaimKeyOf(ctx.actorId, ids, tick, orderId), tick);
@@ -834,6 +862,8 @@ function settleCollected(ctx: ActionContext, s: AlchemyForgeSettled): EffectReco
     return {
       jobId: s.jobId, ok: false, route: 'discovered', itemId: null, itemName: o.itemName,
       firstDiscovery: o.firstDiscovery,
+      // Only this native branch refused before binding a source or applying the batch.
+      ...(paid.short ? { paymentStatus: 'not-applied-missing-materials' } : {}),
       message: paid.short
         ? `材料不够了(${paid.reason}),这一炉没有发货;「${o.itemName}」的配方已记下,备齐材料再投一次即得`
         : `炼成了「${o.itemName}」,但产物没能入包(${paid.reason}),材料没动;腾出位置再投一次即得`,

@@ -101,10 +101,27 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
       consignmentSeq:r?.seq??null,returnOnly:r?.returnOnly??false,
       holding:r?.phase==='sealed'||r?.phase==='stamped',stamped:r?.phase==='stamped'||r?.phase==='received',received:r?.phase==='received'});
   }
+  type ReceivePin=Readonly<{actor:string;seq:number;body:object}>;
+  const receiveUnconfirmed=()=>no('post-receive-commit-unconfirmed');
+  function committedReceive(s:S,pin:ReceivePin):boolean {
+    const idle=()=>db.isTransactionActive?.()===false;
+    const sameSeat=()=>actor(s)===pin.actor&&world.physics.bodies.get(pin.actor)===pin.body&&
+      physical(pin.actor,'receive');
+    if(!idle()||!sameSeat()||!host.installationApproved()||!host.ownCourierAccepted(pin.actor)||
+       !sameSeat()||!idle())return false;
+    // Only the original just-written parcel may confirm this response. No
+    // history lookup that could treat a returned parcel as current custody.
+    const row=db.get(`SELECT c.seq,c.phase,r.seq AS reclaimed FROM r2_creek_post_consignment c
+      LEFT JOIN r2_creek_post_reclaim r ON r.seq=c.seq
+      WHERE `+sqlKey+' AND c.actor=? AND c.seq=?',[...prefix,pin.actor,pin.seq]);
+    return row?.seq===pin.seq&&row.phase==='received'&&row.reclaimed===null&&idle()&&
+      world.physics.bodies.get(pin.actor)===pin.body&&physical(pin.actor,'receive');
+  }
   function transact(s:S,loc:CreekPostStation,op:'pickup'|'stamp'|'receive'|'return'){
+    const possible:{receive?:ReceivePin}={};
     try{
       if((op==='receive'||op==='return')&&db.isTransactionActive?.()!==false)return no('post-intake-requires-own-transaction');
-      return db.transaction(()=>{
+      const result=db.transaction(()=>{
         if((op==='receive'||op==='return')&&db.isTransactionActive?.()!==true)return no('post-intake-requires-own-transaction');
         const a=actor(s);
         if(!a||!physical(a,loc))return no('go-to-registered-station');
@@ -121,20 +138,30 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
           if(op==='receive'){
             // At U the next update is irreversible. A stamp alone must never
             // trap a courier who is unable to commission the first water.
-            if(!hasCreekPostWorkVitals(world,a))return no('post-intake-needs-active-body');
+            const body=world.physics.bodies.get(a);
+            if(!body||body.id!==a||!hasCreekPostWorkVitals(world,a))return no('post-intake-needs-active-body');
             if(!supplyIsReal()&&host.canBeginCourierCommission?.(s,a)!==true)
               return no('return-stamped-post-or-wait-for-live-water');
             if(actor(s)!==a||!physical(a,loc)||!host.installationApproved()||!host.ownCourierAccepted(a))
               return no('go-to-registered-station');
-            if(!hasCreekPostWorkVitals(world,a))return no('post-intake-needs-active-body');
+            if(world.physics.bodies.get(a)!==body||!hasCreekPostWorkVitals(world,a))
+              return no('post-intake-needs-active-body');
+            if(db.isTransactionActive?.()!==true)return no('post-intake-requires-own-transaction');
+            possible.receive={actor:a,seq:row.seq,body};
           }
           const next:Phase=op==='return'?'returned':op==='stamp'?'stamped':'received';
           if(db.run('UPDATE r2_creek_post_consignment SET phase=? WHERE '+sqlKey+' AND actor=? AND seq=? AND phase=?',
             [next,...prefix,a,row.seq,row.phase]).changes!==1)throw Error('D2 custody changed');
         }
-        return state(a);
+        const current=state(a),pin=possible.receive;
+        if(pin&&(current.consignmentSeq!==pin.seq||!current.received||current.returnOnly||
+                 db.isTransactionActive?.()!==true))throw Error('D2 received row did not match the original');
+        return current;
       });
-    }catch{return no('post-store-unavailable');}
+      if(op!=='receive'||result.status!=='own-registered-post')return result;
+      const pin=possible.receive;
+      return pin&&committedReceive(s,pin)?result:receiveUnconfirmed();
+    }catch{return possible.receive?receiveUnconfirmed():no('post-store-unavailable');}
   }
   function supplyIsReal(){
     const p=host.latestMinimumCommission?.();

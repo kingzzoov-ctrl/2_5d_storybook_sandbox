@@ -1,0 +1,33 @@
+{
+  "key": "cloud-cable-isles:lee-dock-local-walkback",
+  "status": "unregistered-author-candidate",
+  "source": {
+    "map": "cloud-cable-isles-two-dock-study@1",
+    "content": "storybook-r2-preview@1",
+    "file": "server/src/world/chapters/cloud_cable_isles_scene.ts",
+    "coordinates": "Integer map cells; foot at x+0.5,y+0.5,z=0. All listed foot centers on the walk are existing GROUND/GRASS/floor 2/obj 0."
+  },
+  "anchors": {
+    "leeDock": { "center": [48, 24], "originalCheckFoot": [49, 24], "actualBoard": { "cell": [49, 23], "obj": 516 } },
+    "eastLocalHoldingApron": { "foot": [54, 24], "sourceNode": "leeEntry", "meaning": "Same island, existing local dry apron. Not an installed landing, working berth or a way off the island." }
+  },
+  "onlyWalk": {
+    "sourceRoad": "CLOUD_DOCK_ROADS.leeEntry, from the original work foot",
+    "straight": { "points": [[49, 24], [54, 24]], "edges": 5 },
+    "ifMiddleOccupiedAndSouthClear": { "points": [[49, 24], [50, 24], [50, 25], [52, 25], [52, 24], [54, 24]], "edges": 7 },
+    "return": "Same local walk in reverse only when the current foot, corridor and destination still pass live clearance."
+  },
+  "choke": {
+    "crossSection": [[51, 23], [51, 24], [51, 25]],
+    "cellsOutsideSection": [[51, 22], [51, 26]],
+    "meaning": "The two outside cells are solid rock. The northern original flank is geometric, not a second access route or a guaranteed detour. The original north backbone and south sheltered walk both stop on the dock side of this cut.",
+    "dockSideWhenNoPass": "Go back only to a still-confirmed dry foot beside the same dock, for example (49,24). Do not show the east apron as reached.",
+    "apronSideWhenNoPass": "Stay on this side or walk back to the actual (54,24) apron foot only if that local stretch is still safe. Do not jump the cut or assume transport."
+  },
+  "existingConsumerBoundary": {
+    "file": "server/src/sim/r2_cloud_cable_isles_preview.ts",
+    "holds": "The old isolated dock practice can start a real local body at leeEntry and move it over the installed dry map. At the dock the exact local kit and actor may observe and check the original #516; this can write rehearsal flags, and does not authorize the walk or prove it was taken.",
+    "notGranted": "No new action, check, read-only reuse, fixed chapter step or receipt. Work, handoff and return-kit rules stay unchanged."
+  },
+  "stop": "Unknown footing or occupancy is not clearance. Stay on the actual confirmed local side; no snapping to a listed foot, no tidal entry, flying, cable, cargo, registration or boundary change."
+}

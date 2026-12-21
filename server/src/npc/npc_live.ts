@@ -81,8 +81,9 @@ import type { NpcDef } from './defs.ts';
 import { createHarvestScanner, type HarvestRead, type HarvestReservation } from './harvest_scan.ts';
 import { createHuntScanner, HUNT_PLAYER_KEEPOUT, isResidentPrey, type HuntMobView, type HuntRead, type HuntReservation } from './hunt_scan.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
-import type { ItemStack, LivingWorldStore } from './livingworld_types.ts';
+import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
 import { isBoundOrdinaryFileNpcRoom, readForwardResidentBirth } from './npc_breed.ts';
+import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
   type NpcActiveBody, type NpcAgentView, type NpcBrainState, type NpcGuardedThreatRead, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
@@ -181,6 +182,7 @@ type NativeSource = Readonly<{
   store: LivingWorldStore;
   lastStepFrame(): number;
   bodyOf(npcId: string): NpcActiveBody | null;
+  hotAdultBirthBodyOf(npcId: string): NpcActiveBody | null;
 }>;
 const nativeSources = new WeakMap<NpcLive, NativeSource>();
 
@@ -194,6 +196,12 @@ export function bindNativeNpcPresence(live: NpcLive, world: WorldSim, store: Liv
   return Object.freeze({
     bodyOf: (npcId: string, frame: number) =>
       attachment.ranInFrame(frame, source.lastStepFrame()) ? source.bodyOf(npcId) : null,
+    hotAdultBirthMatchesWire(npcId: string, frame: number, x: number, y: number): boolean {
+      if (!attachment.ranInFrame(frame, source.lastStepFrame())) return false;
+      const body = source.hotAdultBirthBodyOf(npcId);
+      return body !== null && body.npcId === npcId &&
+        onWireGrid(body.x - WIRE_OFFSET) === x && onWireGrid(body.y - WIRE_OFFSET) === y;
+    },
   });
 }
 
@@ -455,6 +463,11 @@ export function createNpcLive(
   const guard = guards.length === 1 ? guards[0] : undefined;
   const ordinaryOpts = ordinaryFile ? {
     ordinaryCraftHomeRoom: roomId,
+    ordinarySeatXp: {
+      roomId,
+      lifeOf: (row: NpcRow) => row.roomId === roomId && row.stage === 'ADULT' && roster.has(row.npcId)
+        ? readLifeState(row.state) : undefined,
+    },
     ...(hunter === null ? {} : { ordinaryGuardedThreat: readGuardedThreat }),
     ...(guard !== undefined && nightClock !== undefined && Number.isSafeInteger(guard.home.x) && Number.isSafeInteger(guard.home.y) ? {
       nightWatch: { npcId: guard.id, x: guard.home.x + WIRE_OFFSET, y: guard.home.y + WIRE_OFFSET, isNight: nightClock },
@@ -518,6 +531,9 @@ export function createNpcLive(
         }),
       },
       residents: () => sim.agentViews(),
+      ...(ordinaryFile ? {
+        onCommittedOrdinarySeatXp: (progress: CommittedOrdinarySeatXp) => sim.projectCommittedOrdinarySeatXp(progress),
+      } : {}),
       /* 核同一个真实普通文件库后，沿用孩子入册时床格正中脚位的原生挡格口。 */
       ...(isBoundOrdinaryFileNpcRoom(base, roomId)
         ? { newbornBedBlocked: (x: number, y: number) => world.blocked(x + WIRE_OFFSET, y + WIRE_OFFSET) }
@@ -652,6 +668,10 @@ export function createNpcLive(
       const original = sim.activeBodyOf(npcId);
       const younger = kidRoster.has(npcId) ? kidSim.activeBodyOf(npcId) : null;
       return original && younger ? null : original ?? younger;
+    },
+    hotAdultBirthBodyOf(npcId) {
+      if (!ordinaryFile || nativeDialogue === undefined || health.failing || roster.has(npcId)) return null;
+      return kidSim.hotAdultBirthBodyOf(roomId, npcId);
     },
   });
   return live;

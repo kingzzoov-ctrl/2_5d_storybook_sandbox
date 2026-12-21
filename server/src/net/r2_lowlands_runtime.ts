@@ -117,6 +117,21 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       row.world_save===domain.worldSaveId&&row.save_epoch===domain.saveEpoch&&row.content_rev===domain.contentRevision&&
       row.dawn===roomId&&row.creek===creekRoomId&&row.orchard===(orchardRoomId??null);
   }
+  let protectFreshWorlds=false;
+  function noOriginalWorldAssets(){
+    try{
+      for(const table of ['room_chunks','room_chunk_roofs','room_world_state'] as const){
+        const entry=db.get('SELECT name,type FROM main.sqlite_schema WHERE name COLLATE NOCASE=?',[table]);
+        if(entry===undefined){
+          if(table==='room_chunks')return false; // Baseline table, not a lazy asset sidecar.
+          continue;
+        }
+        if(entry.name!==table||entry.type!=='table'||
+           db.get(`SELECT 1 FROM main.${table} WHERE room_id IN (?,?,?) LIMIT 1`,rooms)!==undefined)return false;
+      }
+      return true;
+    }catch{return false;}
+  }
   if(dawnCreekTransactionState(db)!=='idle')throw Error('Cannot reserve inside a transaction');
   db.transaction(()=>{
     if(dawnCreekTransactionState(db)!=='active'||db.get('SELECT id FROM users WHERE id=?',[ownerId])?.id!==ownerId)
@@ -135,6 +150,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     if(db.run(`INSERT INTO ${marker} VALUES(1,?,'installing',?,?,?,?,?,?,?)`,
        [installation,ownerId,domain.worldSaveId,domain.saveEpoch,domain.contentRevision,...rooms]).changes!==1||
        !ownsInstallation('installing')||dawnCreekTransactionState(db)!=='active')throw Error('Lowlands reservation failed');
+    // Take one advisory read under the existing writer lock, after the
+    // original reservation writes. A mixed or unreadable group keeps its
+    // existing load path (including two-room journal recovery), unprotected.
+    protectFreshWorlds=noOriginalWorldAssets();
   });
   if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('installing')||!validSave())
     throw Error('Unconfirmed Lowlands installation');
@@ -290,13 +309,14 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     const a=validSave()?authority.admissionOf(j):null;
     return a&&same(a,domain)&&key(a.actorId)&&authority.hasOwnCharacter(a.actorId)?a:null;
   }
-  function placeOwn(j:J) {
+  function placeOwn(j:J,savedSeat?:TrustedDawnCreekSeat) {
     if(arrivalUnconfirmed)return deny('arrival-unconfirmed');
     if(bridge.unconfirmedCrossing()!==null)return deny('crossing-commit-unconfirmed');
     if(dawnCreekTransactionState(db)!=='idle')return deny('arrival-needs-own-transaction');
     const actor=admit(j)?.actorId;
     if(!actor)return deny('no-verified-join');
-    const r=bridge.provisionOrRestoreOwn(j,actor);if(r.status==='denied')return r;
+    const r=bridge.provisionOrRestoreOwn(j,actor,savedSeat);if(r.status==='denied')return r;
+    if(savedSeat!==undefined&&dawnCreekTransactionState(db)!=='idle')return deny('arrival-needs-own-transaction');
     const {region,visit,returnPosition:f,mapVersion}=r.active;
     const w=sim(region),room=runtime(region);
     const noOther=()=>areas.every(r=>r===region||absent(r,actor));
@@ -307,6 +327,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
           !writers.current(actor,region,visit)||
           !room.playerState(actor)||w.physics.bodies.get(actor)!==linked.body||!w.vitalsOf(actor)||
           !noOther()||!bridge.matchesArrival(j,actor,region,visit))return deny('previous-body-not-retired');
+      if(savedSeat!==undefined&&dawnCreekTransactionState(db)!=='idle')return deny('arrival-needs-own-transaction');
       return Object.freeze({status:'live-member' as const,region,visit});
     }
     const foot=[Math.floor(f.x),Math.floor(f.y)] as const;
@@ -316,6 +337,15 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     catch {return deny('character-writer-unavailable');}
     let placed:object|undefined;
     let written=false,confirmed=false,joining=false;
+    let sleepingActivityBeforeJoin:number|undefined;
+    function originalOrchardRowStillSleeping(state:'active'|'idle'){
+      if(region!==orchard||runtime(region)!==room||sim(region)!==w||
+         dawnCreekTransactionState(db)!==state||!openedSave()||!ownsInstallation('ready')||
+         !writers.current(actor,region,visit)||room.hasAnyOnlineConnection()||!noOther()||!absent(region,actor))return false;
+      const row=writers.adapters[region].get('rooms',{id:room.id});
+      return row?.id===room.id&&row.owner_id===ownerId&&row.status===RoomStatus.SLEEPING&&
+        dawnCreekTransactionState(db)===state;
+    }
     const landing:TrustedVisitLanding={
       actorId:actor,x:f.x,y:f.y,profileRoom,
       holdUncertainGrant(){retired=arrivalUnconfirmed=true;},
@@ -344,6 +374,13 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         if(dawnCreekTransactionState(db)!=='idle')return deny('arrival-needs-own-transaction');
         joining=true;
         db.transaction(()=>{
+          if(region===orchard&&room.status===RoomStatus.SLEEPING){
+            if(!originalOrchardRowStillSleeping('active')||room.status!==RoomStatus.SLEEPING)
+              throw Error('Unconfirmed original Orchard sleep');
+            const activity=room.lastActivityMs;
+            if(!Number.isFinite(activity))throw Error('Unknown original Orchard activity');
+            sleepingActivityBeforeJoin=activity;
+          }
           const result=room.join({userId:actor},landing);
           if(!result.ok||result.resumed||!result.snapshot?.length||!written||!placed||
               !landing.check('placed')||!room.members.get(actor)?.connected)
@@ -353,6 +390,22 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       } catch {
         if(ready||written||!absent(region,actor)||dawnCreekTransactionState(db)!=='idle')
           retired=arrivalUnconfirmed=true;
+        else if(sleepingActivityBeforeJoin!==undefined&&room.status!==RoomStatus.SLEEPING){
+          // The outer callback did not become commit-ready and never proved
+          // a written landing. An idle handle alone would not prove either.
+          let restored=false;
+          try{
+            if(room.status===RoomStatus.OPEN&&originalOrchardRowStillSleeping('idle')&&room.status===RoomStatus.OPEN){
+              // The failed fresh join woke this instance before its root ended.
+              // Restore the same original room's sleep and activity stamp, not
+              // its world clock or the diagnostic attempt counters. No SQL write.
+              room.status=RoomStatus.SLEEPING;
+              room.touch(sleepingActivityBeforeJoin);
+              restored=true;
+            }
+          }catch{/* The room's actual sleep was not confirmed. */}
+          if(!restored)retired=arrivalUnconfirmed=true;
+        }
         return deny(arrivalUnconfirmed?'arrival-unconfirmed':region===dawn?'dawn-not-ready':region===creek?'creek-not-ready':'orchard-not-ready');
       } finally {joining=false;}
       if(!ready||!written||!placed||!landing.check('placed')||w.physics.bodies.get(actor)!==placed||
@@ -758,6 +811,13 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   });
   if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('ready')||!validSave())
     throw Error('Lowlands rooms not confirmed');
+  if(protectFreshWorlds)for(const region of areas){
+    sim(region).bindR2SmallWaterRoot(writers.adapters[region],()=>{
+      if(!validSave()||!ownsInstallation('ready'))return undefined;
+      const state=dawnCreekTransactionState(db);
+      return state==='unknown'?undefined:state==='active';
+    });
+  }
   wheat?.mount();
   return Object.freeze({
     normalEntry:false as const,
@@ -770,10 +830,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     creekHandoff:bridge.creek.ownHandoff,
     /** Trusted server scheduler owns first join and same-visit reattachment.
      * A crossing already places the destination before returning success. */
-    materializeOwn(j:J){
+    materializeOwn(j:J,savedSeat?:TrustedDawnCreekSeat){
       if(draining||placing||transferring)return deny('arrival-in-progress');
       placing=true;
-      try{return placeOwn(j);}
+      try{return placeOwn(j,savedSeat);}
       catch{return deny(arrivalUnconfirmed?'arrival-unconfirmed':'arrival-unavailable');}
       finally{placing=false;}
     },

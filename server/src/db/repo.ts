@@ -3248,6 +3248,7 @@ export interface WorldStateRecord {
 /**
  * 写世界状态(一房间一行,覆盖写)。`fluid` 省略 ⇒ 这一行**不带水位**
  * (与「水位是全零」是两件事:前者是「没存过」,后者是「存了但全干」)。
+ * 已有小图原页需要原事务内显式保留，不能用省略 fluid 冒充保留。
  *
  * 水位超 1 MiB ⇒ **如实抛**(不截断):半个水位场读回来分不清「这里本来没水」
  * 与「这里的字节丢了」—— 与 §13 对非 `WSA1` 快照的取舍一致。
@@ -3261,6 +3262,7 @@ export function saveWorldState(
     biome: string;
     frame: number;
     fluid?: Uint8Array | null;
+    preserveFluidFrom?: WorldStateRecord;
     nowMs: number;
   },
 ): void {
@@ -3292,6 +3294,24 @@ export function saveWorldState(
     fluid_blob: fluid,
     updated_at: input.nowMs,
   };
+  const expected = input.preserveFluidFrom;
+  if (expected !== undefined) {
+    const old = db.get(WORLD_STATE_TABLE, key);
+    const blob = old?.fluid_blob;
+    const expectedBlob = expected.fluid_blob;
+    if (sizeCells >= 512 || input.fluid !== undefined || expected.room_id !== row.room_id ||
+        expected.seed !== row.seed || expected.size_cells !== row.size_cells || expected.biome !== row.biome ||
+        !old || old.room_id !== expected.room_id || old.seed !== expected.seed || old.size_cells !== expected.size_cells ||
+        old.biome !== expected.biome || old.frame !== expected.frame || old.updated_at !== expected.updated_at ||
+        !(blob instanceof Uint8Array) || !(expectedBlob instanceof Uint8Array) ||
+        !blob.length || blob.length > BLOB_MAX_BYTES || blob.length !== expectedBlob.length ||
+        blob.some((v, i) => v !== expectedBlob[i])) {
+      throw new Error('原小图水页已改变，拒绝保留请求');
+    }
+    const { fluid_blob: _untouched, ...patch } = row;
+    if (db.update(WORLD_STATE_TABLE, key, patch) !== 1) throw new Error('世界状态更新未命中本房间');
+    return;
+  }
   if (sizeCells !== 512) {
     if (db.get(WORLD_STATE_TABLE, key)) db.update(WORLD_STATE_TABLE, key, row);
     else db.insert(WORLD_STATE_TABLE, row);

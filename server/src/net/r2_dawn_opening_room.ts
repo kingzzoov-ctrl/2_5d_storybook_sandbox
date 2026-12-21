@@ -129,25 +129,93 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
   function plain(s:S,command:string,route?:PathChoice) {
     // A nested savepoint cannot acknowledge durable progress for its caller.
     if(!outerBoundary())return no('opening-needs-outer-transaction');
-    try {return db.transaction(()=>{
-      const a=own(s);if(!a)return no('no-current-dawn-seat');
-      const m=state(a.actor), advance=(phase:number,path:PathChoice|null=m.route)=>{
-        savePlain(a.actor,phase,path);return view({phase,route:path,pending:null},s,a);
+    try {
+      const reply=db.transaction(()=>{
+        const a=own(s);if(!a)return no('no-current-dawn-seat');
+        const m=state(a.actor), advance=(phase:number,path:PathChoice|null=m.route)=>{
+          savePlain(a.actor,phase,path);return view({phase,route:path,pending:null},s,a);
+        };
+        if(m.pending)return pending();
+        if(command==='inspect-fountain'&&at(a.body,'bucket')){
+          if(m.phase===0)return advance(1);
+          if(m.phase===1&&m.route===null&&m.pending===null){
+            const member=runtime.members.get(a.actor), body=world.physics.bodies.get(a.actor);
+            if(!member?.connected||body?.id!==a.actor)return no('no-current-dawn-seat');
+            return {status:'dawn-fountain-existing-stage' as const,actor:a.actor,visit:a.visit,member,body};
+          }
+        }
+        if(command==='confirm-fountain'&&at(a.body,'briefing')&&m.phase===1)return advance(2);
+        if(command==='choose-shift'&&m.phase===2&&at(a.body,'briefing')){
+          if(route==='postal')return advance(2,route);
+          if(route==='workshop')return permitted(s,a,151)?advance(2,route):unavailable();
+        }
+        if(command==='return-post'&&m.phase===3&&m.route==='postal'&&at(a.body,'dispatch'))return advance(2,null);
+        if(command==='deliver-post'&&m.phase===3&&m.route==='postal'&&at(a.body,'relay'))return advance(4);
+        if(command==='read-return-lamp'&&m.phase===4&&at(a.body,'lamp'))return advance(5);
+        if(command==='keep-bookmark'&&m.phase===5&&at(a.body,'returnBoard'))return advance(6);
+        return no('wrong-stage-or-physical-site');
+      });
+      if(reply.status!=='dawn-fountain-existing-stage')return reply;
+      // A return to the verified bucket can report the original phase, not a
+      // second observation, a completed briefing or a new request receipt.
+      const {actor,visit,member,body}=reply;
+      const atSameBucket=()=>{
+        if(!outerBoundary())return null;
+        const now=own(s);
+        return now?.actor===actor&&now.visit===visit&&member.connected&&runtime.members.get(actor)===member&&
+          world.physics.bodies.get(actor)===body&&at(now.body,'bucket')&&outerBoundary()?now:null;
       };
-      if(m.pending)return pending();
-      if(command==='inspect-fountain'&&at(a.body,'bucket')&&m.phase===0)return advance(1);
-      if(command==='confirm-fountain'&&at(a.body,'briefing')&&m.phase===1)return advance(2);
-      if(command==='choose-shift'&&m.phase===2&&at(a.body,'briefing')){
-        if(route==='postal')return advance(2,route);
-        if(route==='workshop')return permitted(s,a,151)?advance(2,route):unavailable();
-      }
-      if(command==='take-post'&&m.phase===2&&m.route==='postal'&&at(a.body,'dispatch'))return advance(3);
-      if(command==='return-post'&&m.phase===3&&m.route==='postal'&&at(a.body,'dispatch'))return advance(2,null);
-      if(command==='deliver-post'&&m.phase===3&&m.route==='postal'&&at(a.body,'relay'))return advance(4);
-      if(command==='read-return-lamp'&&m.phase===4&&at(a.body,'lamp'))return advance(5);
-      if(command==='keep-bookmark'&&m.phase===5&&at(a.body,'returnBoard'))return advance(6);
-      return no('wrong-stage-or-physical-site');
-    });}catch{return no('opening-store-unavailable');}
+      const inspection=(m:OpeningState)=>m.phase===1&&m.route===null&&m.pending===null;
+      const now=atSameBucket();
+      if(!now)return no('opening-store-unavailable');
+      const page=state(actor);
+      if(!inspection(page))return no('opening-store-unavailable');
+      const result=view(page,s,now);
+      return atSameBucket()&&inspection(state(actor))&&outerBoundary()?result:no('opening-store-unavailable');
+    }catch{return no('opening-store-unavailable');}
+  }
+  /** The original dispatch action advances only this person's postal journal.
+   * A staged row or an old body cannot acknowledge a new pickup. */
+  function takePost(s:S) {
+    if(!outerBoundary())return no('opening-needs-outer-transaction');
+    try {
+      const a=own(s);
+      if(!a)return no('no-current-dawn-seat');
+      const member=runtime.members.get(a.actor), body=world.physics.bodies.get(a.actor);
+      if(!member?.connected||!body||body.id!==a.actor)return no('no-current-dawn-seat');
+      const seatAt=(inside:boolean)=>{
+        if(db.isTransactionActive?.()!==inside)return null;
+        const now=own(s);
+        return now&&now.actor===a.actor&&now.visit===a.visit&&runtime.members.get(a.actor)===member&&
+          member.connected&&world.physics.bodies.get(a.actor)===body&&db.isTransactionActive?.()===inside?now:null;
+      };
+      const dispatchAt=(inside:boolean)=>{
+        const now=seatAt(inside);
+        return now&&at(now.body,'dispatch')?now:null;
+      };
+      const postalHeld=(m:OpeningState)=>m.phase===3&&m.route==='postal'&&m.pending===null;
+      if(!outerBoundary())return no('opening-needs-outer-transaction');
+      const staged=db.transaction(()=>{
+        const current=seatAt(true);
+        if(!current)return no('no-current-dawn-seat');
+        const m=state(a.actor);
+        if(m.pending)return pending();
+        if(m.phase!==2||m.route!=='postal'||!dispatchAt(true))return no('wrong-stage-or-physical-site');
+        if(db.run(`UPDATE r2_dawn_opening_v1 SET phase=3 WHERE ${pred}
+          AND phase=2 AND route='postal' AND pending IS NULL`,key(a.actor)).changes!==1||
+          !postalHeld(state(a.actor))||!dispatchAt(true))throw Error('Unconfirmed Dawn postal pickup');
+        return {status:'dawn-postal-staged' as const};
+      });
+      if(staged.status!=='dawn-postal-staged')return staged;
+      const current=dispatchAt(false);
+      if(!current)return no('opening-store-unavailable');
+      const saved=state(a.actor);
+      if(!postalHeld(saved)||!dispatchAt(false))return no('opening-store-unavailable');
+      const result=view(saved,s,current);
+      // Optional workshop approval is evaluated for the view; recheck after it
+      // without treating the view as the source of the committed postal row.
+      return dispatchAt(false)&&postalHeld(state(a.actor))&&outerBoundary()?result:no('opening-store-unavailable');
+    }catch{return no('opening-store-unavailable');}
   }
   function craft(s:S,actionId:unknown) {
     if(!outerBoundary())return no('opening-needs-outer-transaction');
@@ -181,7 +249,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     inspectFountain:(s:S)=>plain(s,'inspect-fountain'),
     confirmFountain:(s:S)=>plain(s,'confirm-fountain'),
     chooseShift:(s:S,r:PathChoice)=>plain(s,'choose-shift',r),
-    takePost:(s:S)=>plain(s,'take-post'),
+    takePost,
     returnPost:(s:S)=>plain(s,'return-post'),
     deliverPost:(s:S)=>plain(s,'deliver-post'),
     readReturnLamp:(s:S)=>plain(s,'read-return-lamp'),

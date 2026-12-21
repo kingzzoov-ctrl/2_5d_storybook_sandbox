@@ -97,7 +97,7 @@
  * 本文件遵守上述全部约束,由 `scripts/verify.ts` 的「可擦除语法」一节守着。
  */
 
-import { WorldSim } from './sim/world_sim.ts';
+import { WorldSim, bindOrdinaryV1ProgressionRead } from './sim/world_sim.ts';
 /* ★ D-06:归档口要接给世界 —— 只 import **类型**与那一个写入函数;
    世界的归档回执形状(`WorldArchiveReceipt`)与 `repo.ts` 的
    `WorldArchiveSummary` 由下面 `makeArchiveSink` 的**字段搬运**对齐
@@ -134,9 +134,10 @@ import { bindOrdinaryV1LegacyBuyHold } from './net/actions/buy_item.ts';
 import { bindOrdinaryV1FlourBatch } from './net/actions/craft.ts';
 import { bindOrdinaryV1LiveAdultPlacement, bindOrdinaryV1ObjectOnlyPlacement } from './net/actions/material.ts';
 import { bindOrdinaryV1PolePrankNoop } from './net/actions/use_item.ts';
+import { bindOrdinaryV1FixedAlchemyLedgerHold } from './net/actions/use_alchemy_furnace.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
-import { attachStoryWitness } from './net/actions/npc_talk.ts';
-import { RoomRuntime, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
+import { attachStoryWitness, bindOrdinaryV1HotAdultTalkEnd } from './net/actions/npc_talk.ts';
+import { RoomRuntime, bindOrdinaryV1PickupFullRead, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
 import { AccessMode, RoomStatus, archiveWorldSnapshot, createUser, getUser } from './db/repo.ts';
 import type { DbLike } from './db/repo.ts';
 /* ★ task-70:生产入口终于有了 `driver.sqlite.ts` 的**消费者**。
@@ -656,6 +657,28 @@ export function createHost(
             return body?.stage === 'ADULT' && Math.floor(body.x) === gx && Math.floor(body.y) === gy;
           });
         });
+        if (deps.overworld === true && deps.design !== true && deps.db === undefined &&
+            archiveDb instanceof SqliteDb && ordinaryAssetTransactionActive !== undefined) {
+          const conn = archiveDb.connection();
+          const readTransaction = ordinaryAssetTransactionActive;
+          bindOrdinaryV1HotAdultTalkEnd(sim, (talkRoomId, npcId, x, y) => {
+            if (talkRoomId !== roomId || sim.roomId !== roomId ||
+                !presence.hotAdultBirthMatchesWire(npcId, sim.frame, x, y)) return false;
+            try {
+              if (readTransaction(archiveDb) !== false) return false;
+              const archived = conn.get(
+                'SELECT g.npc_id, g.room_id FROM main.npc_genealogy AS g ' +
+                'WHERE g.npc_id = ? AND g.room_id = ? AND NOT EXISTS ' +
+                '(SELECT 1 FROM main.npcs AS n WHERE n.npc_id = g.npc_id)',
+                [npcId, roomId],
+              );
+              return archived !== undefined && archived.npc_id === npcId && archived.room_id === roomId &&
+                readTransaction(archiveDb) === false;
+            } catch {
+              return false;
+            }
+          });
+        }
       }
     }
     npcFlushOf.set(sim, () => live.flush());
@@ -732,6 +755,15 @@ export function assemble(deps: AssembleDeps = {}): Assembled {
   const runtime = new RoomRuntime(rtOpts, db);
   if (deps.overworld === true && deps.design !== true && ownConnection !== null &&
       nativeStatus === true && db instanceof SqliteDb && host instanceof WorldSim) {
+    bindOrdinaryV1PickupFullRead(runtime, host, db);
+    bindOrdinaryV1ProgressionRead(host, (candidateDb, actorId) => {
+      const member = runtime.members.get(actorId);
+      return candidateDb === db && runtime.db === db && runtime.worldSaveHost === host &&
+        runtime.status === RoomStatus.OPEN && runtime.id === roomId &&
+        runtime.state.roomId === roomId && host.roomId === roomId &&
+        member !== undefined && member.userId === actorId && member.connected &&
+        runtime.playerState(actorId)?.id === actorId;
+    });
     bindOrdinaryV1LegacyBuyHold(host, (state) =>
       runtime.status === RoomStatus.OPEN && runtime.db === db && runtime.worldSaveHost === host &&
       runtime.id === roomId && state === runtime.state && state.roomId === roomId &&
@@ -739,6 +771,13 @@ export function assemble(deps: AssembleDeps = {}): Assembled {
     bindOrdinaryV1FlourBatch(host, (state) =>
       runtime.status === RoomStatus.OPEN && runtime.db === db && runtime.worldSaveHost === host &&
       runtime.id === roomId && state === runtime.state && state.roomId === roomId);
+    const readNativeLedgerBlock = WorldSim.prototype.roomSystemsReplayBlocked;
+    if (host.brewAtFurnace === WorldSim.prototype.brewAtFurnace) {
+      bindOrdinaryV1FixedAlchemyLedgerHold(host, (state) =>
+        runtime.status === RoomStatus.OPEN && runtime.db === db && runtime.worldSaveHost === host &&
+        host.roomId === roomId && runtime.id === roomId && state === runtime.state && state.roomId === roomId &&
+        host.roomSystemsReplayBlocked === readNativeLedgerBlock && readNativeLedgerBlock.call(host).blocked === true);
+    }
   }
 
   /* ★ 把**睡眠读口**接进世界:装配层是唯一知道"本房间 id"的地方,
@@ -772,7 +811,7 @@ function openDbFile(path: string, nowMs: number): DbLike {
     const dir = dirname(path);
     if (dir !== '' && dir !== '.') mkdirSync(dir, { recursive: true });
   }
-  const db = openNodeSqlite(path);
+  const db = openNodeSqlite(path, 'ordinary-world');
   /* 初始化失败时尝试关闭本次自开的连接，不返回半初始化的句柄。 */
   try {
     db.bootstrap(nowMs);

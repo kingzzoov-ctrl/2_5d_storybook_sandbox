@@ -93,12 +93,12 @@ function numField(v: unknown): number | null {
  */
 const ADVANCED_FORGE_STATION = 505;
 
-type FlourRoomBasis = (state: ActionContext['state']) => boolean;
-const ordinaryV1FlourRoom = new WeakMap<WorldSaveHost, FlourRoomBasis>();
+type NativeCraftWorldBasis = (state: ActionContext['state']) => boolean;
+const ordinaryV1ExactCraftWorld = new WeakMap<WorldSaveHost, NativeCraftWorldBasis>();
 
-/** Bind the ordinary overworld owner, not a station or a new crafting permission. */
-export function bindOrdinaryV1FlourBatch(host: WorldSaveHost, current: FlourRoomBasis): void {
-  if (!ordinaryV1FlourRoom.has(host)) ordinaryV1FlourRoom.set(host, current);
+/** Keep the original binder; it proves the native overworld owner, not a station. */
+export function bindOrdinaryV1FlourBatch(host: WorldSaveHost, current: NativeCraftWorldBasis): void {
+  if (!ordinaryV1ExactCraftWorld.has(host)) ordinaryV1ExactCraftWorld.set(host, current);
 }
 
 /**
@@ -192,7 +192,16 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     .filter((op) => op.delta !== 0);
   const made = Math.max(1, Math.trunc(def.output ?? 1));
   const capacity = ctx as ActionContext & Partial<CraftCapacityReadPort>;
-  const space = capacity.inspectCraftCapacity?.(spendOps, made);
+  const exactWireSpool = itemId === 159 && def.station === 504 && def.recipeAnyTag === undefined && made === 10 &&
+    spendOps.length === 2 && spendOps[0]?.itemId === 116 && spendOps[0]?.delta === -1 &&
+    spendOps[1]?.itemId === 155 && spendOps[1]?.delta === -1;
+  // Reuse the installed ordinary overworld basis. The request selects the
+  // recipe, never the native proof or the capacity policy.
+  const nativeWireSpool = exactWireSpool && ctx.host !== null &&
+    ordinaryV1ExactCraftWorld.get(ctx.host)?.(ctx.state) === true;
+  const space = nativeWireSpool
+    ? capacity.inspectCraftCapacity?.(spendOps, made, true)
+    : capacity.inspectCraftCapacity?.(spendOps, made);
   if (space === 'baseline-unknown') {
     return { ok: false, kind: 'INVALID', reason: '背包暂时无法核对，请稍后重试；材料未扣' };
   }
@@ -200,15 +209,24 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     return { ok: false, kind: 'INVALID', reason: '背包空间不足，先腾出空间再合成。材料未扣，无需退回。' };
   }
 
-  const wheat = spendOps[0];
+  const material = spendOps[0];
+  const flour = itemId === 163 && def.station === 509 && made === 1 &&
+    material?.itemId === 123 && material.delta === -2;
+  const pineBoards = itemId === 151 && def.station === 502 && made === 2 &&
+    def.recipeAnyTag === undefined && material?.itemId === 101 && material.delta === -1;
+  const rope = spendOps[1];
+  const woodenSword = itemId === 711 && def.station === 502 && made === 1 &&
+    def.recipeAnyTag === undefined && spendOps.length === 2 &&
+    material?.itemId === 101 && material.delta === -4 &&
+    rope?.itemId === 160 && rope.delta === -1;
   // "fits" proves the current RoomRuntime capacity path, not a saved old bag
-  // or a durable receipt. Restrict this to the original exact flour exchange.
-  const flourBatch = space === 'fits' && itemId === 163 && def.station === 509 && made === 1 &&
-    spendOps.length === 1 && wheat?.itemId === 123 && wheat.delta === -2 &&
-    ctx.host !== null && ordinaryV1FlourRoom.get(ctx.host)?.(ctx.state) === true;
-  const batchSource = flourBatch ? bindItemSource(ctx, itemId, ItemSourcePurpose.CRAFT) : undefined;
+  // or a durable receipt. Only these exact exchanges use one inventory batch.
+  const nativeBatch = space === 'fits' &&
+    ((spendOps.length === 1 && (flour || pineBoards)) || woodenSword) &&
+    ctx.host !== null && ordinaryV1ExactCraftWorld.get(ctx.host)?.(ctx.state) === true;
+  const batchSource = nativeBatch ? bindItemSource(ctx, itemId, ItemSourcePurpose.CRAFT) : undefined;
 
-  /* 6 原路径照旧先扣。已确认的普通磨粉把同一扣料和持证发粉交给同一批判据。 */
+  /* 6 原路径照旧先扣。已确认的普通配方把扣料和持证发放交给同一批判据。 */
   let spend: ReturnType<ActionContext['applyInventory']>;
   if (batchSource === undefined) {
     spend = ctx.applyInventory(ctx.actorId, { ops: spendOps });
@@ -222,20 +240,15 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     }
   }
   if (!spend.allowed) {
-    if (batchSource !== undefined) {
-      unbindItemSource(ctx, batchSource);
-      return {
-        ok: false, kind: 'INVALID',
-        reason: `磨粉未完成(${spend.rejectCode ?? '被拒'})⇒ 未消耗任何材料`,
-      };
-    }
+    if (batchSource !== undefined) unbindItemSource(ctx, batchSource);
+    const reason = batchSource !== undefined && flour ? '磨粉未完成' : '材料扣减被拒';
     return {
       ok: false, kind: 'INVALID',
-      reason: `材料扣减被拒(${spend.rejectCode ?? '被拒'})⇒ 未消耗任何材料`,
+      reason: `${reason}(${spend.rejectCode ?? '被拒'})⇒ 未消耗任何材料`,
     };
   }
 
-  /* 7 原路径用绑定凭证给产物；同批磨粉获准时已发放，不再扣发或退料。 */
+  /* 7 原路径用绑定凭证给产物；同批获准时已发放，不再扣发或退料。 */
   const src = batchSource ?? bindItemSource(ctx, itemId, ItemSourcePurpose.CRAFT);
   const gain = batchSource === undefined
     ? ctx.applyInventory(ctx.actorId, { ops: [{ itemId, delta: made, source: src }] })

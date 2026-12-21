@@ -22,12 +22,13 @@
  *    宿主 / 繁衍车道很可能已经在事务里);多步库存变更(合成)自带反向补偿。
  *
  * 经验口径:采集 ⇒ RANGER、狩猎 ⇒ SWORDSMAN、合成 ⇒ 配方指定的职业(缺省 BLACKSMITH);
- * 同一笔经验同时记入总经验与职业经验,不多不少。
+ * 同一笔经验同时累计个人与职业两项；原真出生继任已提交归零后，只有已确认的前任个人待写增量不再入新任账。
  */
 
 import type { NpcDef } from './defs.ts';
 import { LIVING_NPC_FAR_DISTANCE, LIVING_NPC_FAR_RATE_HZ, LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow, NpcStage } from './livingworld_types.ts';
+import type { CommittedOrdinarySeatXp, LifeState } from './npc_life.ts';
 import {
   NPC_CLASS_IDS,
   accrueClassXp,
@@ -450,10 +451,14 @@ export interface NpcSim {
   engage(npcId: string, nowMs: number): boolean;
   /** 仅接收普通子代调度器在原走动名册更新后读到的已提交成年；不写档或重载。 */
   projectCommittedChildAdult(room: string, birthNpcId: string): void;
+  /** 只接本房原成年席位真出生继任的已提交回执；不写档或重载。 */
+  projectCommittedOrdinarySeatXp(progress: CommittedOrdinarySeatXp): void;
   /** 把所有已加载 NPC 的进度写回(关服 / 换房前调用)。 */
   flush(nowMs: number): void;
   agentViews(): NpcAgentView[];
   activeBodyOf(npcId: string): NpcActiveBody | null;
+  /** 仅普通子代内核原以 CHILD 载入、已成年且仍有实际身体的同一出生 ID。 */
+  hotAdultBirthBodyOf(room: string, npcId: string): NpcActiveBody | null;
   stats(): NpcSimStats;
   /** 取走并清空待处理事件(最多 `NPC_EVENT_LOG_CAP` 条,溢出丢最旧的)。 */
   drainEvents(): NpcSimEvent[];
@@ -502,6 +507,8 @@ interface Agent {
   classes: NpcClasses;
   /** 尚未写回的增量:写回时叠加到最新行上,而不是用缓存值覆盖。 */
   pendingXp: number;
+  /** 非空表示整笔个人待写经验同属当前精确旧任；缺证或混任不删。 */
+  pendingSeatLife: Readonly<LifeState> | null;
   pendingClassXp: NpcClasses;
   x: number;
   y: number;
@@ -583,6 +590,10 @@ export function createNpcSim(
     ordinaryCraftHomeRoom?: string;
     ordinaryGuardedThreat?: NpcGuardedThreatRead;
     nightWatch?: NightWatch;
+    ordinarySeatXp?: {
+      roomId: string;
+      lifeOf(row: NpcRow): Readonly<LifeState> | undefined;
+    };
     ordinaryBirthStage?: {
       roomId: string;
       birthOf(row: NpcRow): Readonly<{ roomId: string; birthNpcId: string }> | undefined;
@@ -592,6 +603,7 @@ export function createNpcSim(
   const ordinaryCraftHomeRoom = opts.ordinaryCraftHomeRoom;
   const ordinaryGuardedThreat = opts.ordinaryGuardedThreat;
   const nightWatch = opts.nightWatch;
+  const ordinarySeatXp = opts.leashAll === true ? undefined : opts.ordinarySeatXp;
   const ordinaryBirthStage = opts.leashAll === true ? opts.ordinaryBirthStage : undefined;
   let roomId = '';
   let agents: Agent[] = [];
@@ -600,6 +612,14 @@ export function createNpcSim(
   let contactPlayers: { tick: number; snapshot: ReturnType<NpcWorldPort['players']> } | null = null;
   const stats = newStats();
   let events: NpcSimEvent[] = [];
+  // 仅本子代内核持有：原出生证用来取消旧归家工路，不赋给重载后的身体。
+  type CraftBirthMark = Readonly<{ roomId: string; birthNpcId: string; bornAtMs: number; cancelled: boolean }>;
+  const craftBirthMarks = ordinaryBirthStage === undefined ? null : new WeakMap<Agent, CraftBirthMark>();
+
+  function craftBirthClock(birth: object | undefined): number | null {
+    return birth !== undefined && 'bornAtMs' in birth && typeof birth.bornAtMs === 'number' &&
+      Number.isFinite(birth.bornAtMs) ? birth.bornAtMs : null;
+  }
 
   /* ── 世界几何(每次现问端口,不缓存:地图 / 镇子由世界说了算)── */
   const limit = (): number => port.mapSize();
@@ -618,9 +638,21 @@ export function createNpcSim(
     if (events.length > NPC_EVENT_LOG_CAP) events = events.slice(events.length - NPC_EVENT_LOG_CAP);
   }
 
+  function sameSeatLife(previous: Readonly<LifeState> | null, current: Readonly<LifeState> | undefined): boolean {
+    return previous !== null && current !== undefined && previous.generation === current.generation &&
+      previous.bornAtMs === current.bornAtMs && previous.spanMs === current.spanMs;
+  }
+
   /** 经验入账:本地立刻升级(决策要用),同时记入「待写回增量」。 */
-  function grantXp(a: Agent, gain: number, classId: NpcClassId, atMs: number): void {
+  function grantXp(a: Agent, gain: number, classId: NpcClassId, atMs: number, active?: NpcRow): void {
     if (gain <= 0) return;
+    if (ordinarySeatXp?.roomId === roomId) {
+      // 只用本次原动作已有的活行，不按姓名、坐标或下次存盘时的在位者认领。
+      const life = active !== undefined && active.npcId === a.npcId && active.roomId === roomId
+        ? ordinarySeatXp.lifeOf(active) : undefined;
+      if (a.pendingXp === 0) a.pendingSeatLife = life ?? null;
+      else if (!sameSeatLife(a.pendingSeatLife, life)) a.pendingSeatLife = null;
+    }
     const r = applyNpcXp(a.level, a.xp, gain);
     if (r.level > a.level) {
       a.level = r.level;
@@ -731,14 +763,14 @@ export function createNpcSim(
   }
 
   /** 动世界 / 动库存之前确认它还活着:已归档(行没了)或 RETIRED ⇒ 退出模拟,调用方立刻放弃本次动作。 */
-  function alive(a: Agent): boolean {
-    if (a.gone) return false;
+  function alive(a: Agent): NpcRow | null {
+    if (a.gone) return null;
     const row = store.getNpc(a.npcId);
     if (row === null || row.stage === 'RETIRED') {
       a.gone = true;
-      return false;
+      return null;
     }
-    return true;
+    return row;
   }
 
   /* ── 加载 / 写回 ── */
@@ -767,10 +799,10 @@ export function createNpcSim(
       row.roomId === roomId && row.stage === 'CHILD' ? ordinaryBirthStage.birthOf(row) : undefined;
     const confirmedBirthNpcId = birth !== undefined && birth.roomId === roomId && birth.birthNpcId === row.npcId
       ? birth.birthNpcId : null;
-    return {
+    const agent: Agent = {
       npcId: row.npcId, confirmedBirthNpcId, name: row.name, stage: row.stage,
       level: Math.max(1, row.level), xp: Math.max(0, row.xp), classes: { ...row.classes },
-      pendingXp: 0, pendingClassXp: {},
+      pendingXp: 0, pendingSeatLife: null, pendingClassXp: {},
       x, y, homeX: b.homeX, homeY: b.homeY,
       hp: b.hp, hunger: b.hunger, energy: b.energy, social: b.social,
       behavior: keep ? prev.behavior : b.behavior,
@@ -785,6 +817,11 @@ export function createNpcSim(
       lastPersistMs: nowMs, persistedX: x, persistedY: y, levelUpDirty: false, holdUntilMs: keep ? prev.holdUntilMs : 0,
       talkSocialTarget: null, gone: false,
     };
+    const bornAtMs = craftBirthClock(birth);
+    if (confirmedBirthNpcId !== null && bornAtMs !== null) {
+      craftBirthMarks?.set(agent, { roomId, birthNpcId: confirmedBirthNpcId, bornAtMs, cancelled: false });
+    }
+    return agent;
   }
 
   /**
@@ -822,6 +859,7 @@ export function createNpcSim(
     a.classes = classes;
     a.stage = latest.stage;
     a.pendingXp = 0;
+    a.pendingSeatLife = null;
     a.pendingClassXp = {};
     a.lastPersistMs = nowMs;
     a.persistedX = a.x;
@@ -1095,7 +1133,7 @@ export function createNpcSim(
    * 合成:先扣输入、再加输出,任一步抛错就把已生效的变更反向冲掉再重抛 ——
    * 没有 `atomic` 可用(不可嵌套),所以「要么全成、要么库存原样」由这里自己保证。
    */
-  function craftNow(a: Agent, nowMs: number, recipe: NpcRecipe | null = pickRecipe(a.npcId)): void {
+  function craftNow(a: Agent, nowMs: number, recipe: NpcRecipe | null = pickRecipe(a.npcId), active?: NpcRow): void {
     if (recipe === null) return;
     const applied: { itemId: number; delta: number }[] = [];
     try {
@@ -1116,7 +1154,7 @@ export function createNpcSim(
     }
     stats.crafts++;
     bump(stats.craftRuns, recipe.recipeId, 1);
-    grantXp(a, NPC_CRAFT_XP, craftXpClass(recipe), nowMs);
+    grantXp(a, NPC_CRAFT_XP, craftXpClass(recipe), nowMs, active);
   }
 
   /** 只问原本在近景推进的成年守卫；未知时钟或封住的原脚格不安排夜岗。 */
@@ -1346,7 +1384,8 @@ export function createNpcSim(
     a.target = null;
     a.done = true;
     a.waitUntilMs = nowMs + NPC_GATHER_PAUSE_MS;
-    if (!alive(a)) return;
+    const active = alive(a);
+    if (active === null) return;
     const got = port.harvest(t.refId!);
     if (got === null) {
       addAvoid(a, t.refId!, nowMs);
@@ -1354,7 +1393,7 @@ export function createNpcSim(
     }
     if (receive(a, got, stats.harvested)) {
       stats.harvests++;
-      grantXp(a, NPC_GATHER_XP, 'RANGER', nowMs);
+      grantXp(a, NPC_GATHER_XP, 'RANGER', nowMs, active);
     }
   }
 
@@ -1369,7 +1408,8 @@ export function createNpcSim(
     a.target = null;
     a.done = true;
     a.waitUntilMs = nowMs + NPC_HUNT_PAUSE_MS;
-    if (!alive(a)) return;
+    const active = alive(a);
+    if (active === null) return;
     // 交手前复核:怪可能已走进安全区、已被别人打死、已不是当初那只
     const m = findMob(a, NPC_HUNT_REACH + 1.5, undefined, nowMs);
     if (m === null || m.mobKey !== key || inTown(m.x, m.y) || m.level - a.level > NPC_HUNT_MAX_LEVEL_GAP) {
@@ -1392,7 +1432,7 @@ export function createNpcSim(
     else stats.badPortOutputs++;
     const xp = raw.xp;
     if (typeof xp === 'number' && Number.isSafeInteger(xp) && xp >= 0) {
-      if (xp > 0) grantXp(a, xp, 'SWORDSMAN', nowMs);
+      if (xp > 0) grantXp(a, xp, 'SWORDSMAN', nowMs, active);
     } else {
       stats.badPortOutputs++;
     }
@@ -1548,7 +1588,8 @@ export function createNpcSim(
       craftNow(a, nowMs, recipe);
       return;
     }
-    if (alive(a)) craftNow(a, nowMs);
+    const active = alive(a);
+    if (active !== null) craftNow(a, nowMs, undefined, active);
   }
 
   /** 只在原生儿童看清原来在家绳内的同一自主目标已越界时收路，不另选人。 */
@@ -1664,6 +1705,9 @@ export function createNpcSim(
 
   function act(a: Agent, nowMs: number, rng: () => number, talkTarget: Target | null): void {
     if (a.done || nowMs < a.waitUntilMs) return;
+    // 同一 CRAFT 中不拦新路和完工；真正执行别的行为才收走重载负牌。
+    if (a.behavior !== 'CRAFT' && craftBirthMarks !== null &&
+        craftBirthMarks.get(a)?.cancelled === true) craftBirthMarks.delete(a);
     switch (a.behavior) {
       case 'PATROL': {
         if (a.target?.nightPost === true) {
@@ -1753,7 +1797,8 @@ export function createNpcSim(
       a, Math.min(tethered(a) ? NPC_CHILD_HOME_RADIUS : NPC_GATHER_RANGE, reach), a.avoid.map((e) => e.id), nowMs,
     );
     if (res === null) return;
-    if (!alive(a)) return;
+    const active = alive(a);
+    if (active === null) return;
     const got = port.harvest(res.resourceId);
     if (got === null) {
       addAvoid(a, res.resourceId, nowMs);
@@ -1762,7 +1807,7 @@ export function createNpcSim(
     if (receive(a, got, stats.harvested)) {
       stats.harvests++;
       stats.farHarvests++;
-      grantXp(a, NPC_GATHER_XP, 'RANGER', nowMs);
+      grantXp(a, NPC_GATHER_XP, 'RANGER', nowMs, active);
     }
   }
 
@@ -1801,6 +1846,21 @@ export function createNpcSim(
 
   return {
     load(room: string, nowMs: number): NpcLoadReport {
+      // 写回会同步阶段；先认原来的身体、实际归家路或尚未重选的取消负牌。
+      const interruptedHotCraftRoutes = craftBirthMarks !== null && room === roomId &&
+        ordinaryBirthStage?.roomId === room ? new Map<Agent, CraftBirthMark>() : null;
+      if (interruptedHotCraftRoutes !== null && craftBirthMarks !== null) {
+        for (const a of agents) {
+          const mark = craftBirthMarks.get(a);
+          if (mark === undefined || mark.roomId !== room || mark.birthNpcId !== a.npcId ||
+              a.stage !== 'ADULT' || a.gone || !(a.hp > 0) || a.behavior !== 'CRAFT') continue;
+          const target = a.target;
+          const outbound = !a.done && a.mode === 'NEAR' && a.confirmedBirthNpcId === a.npcId &&
+            a.craftHomeWork === null && target !== null && target.refId === null &&
+            target.x === a.homeX && target.y === a.homeY;
+          if (mark.cancelled || outbound) interruptedHotCraftRoutes.set(a, mark);
+        }
+      }
       for (const a of agents) persist(a, nowMs);
       const prev = new Map(agents.filter((a) => !a.gone).map((a) => [a.npcId, a]));
       const active: NpcRow[] = [];
@@ -1826,6 +1886,16 @@ export function createNpcSim(
             prior.craftHomeWork.untilMs === prior.waitUntilMs && prior.waitUntilMs > 0) {
           const birth = ordinaryBirthStage.birthOf(r);
           if (birth !== undefined && birth.roomId === room && birth.birthNpcId === r.npcId) loaded.done = true;
+        }
+        const mark = prior === undefined ? undefined : interruptedHotCraftRoutes?.get(prior);
+        if (mark !== undefined && ordinaryBirthStage !== undefined && r.roomId === mark.roomId &&
+            r.npcId === mark.birthNpcId && r.stage === 'ADULT' && loaded.hp > 0) {
+          const birth = ordinaryBirthStage.birthOf(r);
+          if (birth?.roomId === mark.roomId && birth.birthNpcId === mark.birthNpcId &&
+              craftBirthClock(birth) === mark.bornAtMs) {
+            loaded.done = true;
+            craftBirthMarks?.set(loaded, { ...mark, cancelled: true });
+          }
         }
         return loaded;
       });
@@ -1885,6 +1955,17 @@ export function createNpcSim(
       if (a !== undefined) a.stage = 'ADULT';
     },
 
+    projectCommittedOrdinarySeatXp(progress: CommittedOrdinarySeatXp): void {
+      if (ordinarySeatXp?.roomId !== progress.roomId || roomId !== progress.roomId) return;
+      const a = agents.find(actor => actor.npcId === progress.seatId && actor.stage === 'ADULT' && !actor.gone);
+      if (a === undefined || a.pendingXp <= 0 || !sameSeatLife(a.pendingSeatLife, progress.previousLife)) return;
+      // 交接只归零个人经验，原岗位仍传艺；职业待写增量和其他快脑状态归原处理。
+      a.pendingXp = 0;
+      a.pendingSeatLife = null;
+      a.level = progress.level;
+      a.xp = progress.xp;
+    },
+
     flush(nowMs: number): void {
       for (const a of agents) persist(a, nowMs);
       agents = agents.filter((a) => !a.gone);
@@ -1897,6 +1978,13 @@ export function createNpcSim(
     activeBodyOf(npcId: string): NpcActiveBody | null {
       const a = agents.find(agent => agent.npcId === npcId && !agent.gone && agent.hp > 0 && agent.stage !== 'RETIRED');
       return a ? { npcId: a.npcId, stage: a.stage, x: a.x, y: a.y } : null;
+    },
+
+    hotAdultBirthBodyOf(room: string, npcId: string): NpcActiveBody | null {
+      if (ordinaryBirthStage?.roomId !== room || roomId !== room) return null;
+      const a = agents.find(actor => actor.npcId === npcId && actor.confirmedBirthNpcId === npcId &&
+        actor.stage === 'ADULT' && !actor.gone && actor.hp > 0);
+      return a === undefined ? null : { npcId: a.npcId, stage: a.stage, x: a.x, y: a.y };
     },
 
     stats(): NpcSimStats {

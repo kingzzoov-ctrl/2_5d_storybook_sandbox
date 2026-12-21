@@ -1,0 +1,175 @@
+{
+  "schema": "r2-native-resident-materialization.author@1",
+  "status": "unregistered-plan-no-current-authority",
+  "reviewedMain": "cc4bc4eb0cc06ecb375a64939cd25dc6e05da4ee",
+  "source": {
+    "lowlands": {
+      "path": "server/src/net/r2_lowlands_runtime.ts",
+      "blob": "d884abf6cf92cdc9096da672caa26968d9493747"
+    },
+    "opening": {
+      "path": "server/src/net/r2_dawn_opening_room.ts",
+      "blob": "2f72c0b268d87246aa7082865e52dbff04696029"
+    },
+    "nativeRoomPin": {
+      "path": "server/src/npc/r2_native_resident_room_scope.ts",
+      "blob": "654015ef52ef95103b209c014cb5cd1b14c14901"
+    },
+    "store": {
+      "path": "server/src/db/livingworld_sqlite_store.ts",
+      "blob": "1f63ef85ee956c2127896a89a9c545bcc6997d65"
+    },
+    "nativeMigration": {
+      "path": "server/src/db/livingworld_schema.ts",
+      "blob": "3991e609cdc5356e7c10dadb293053f3c177da38"
+    },
+    "nativeSeed": {
+      "path": "server/src/npc/npc_sim.ts",
+      "blob": "8b7565e9e4f0e32ce9fb645e4a8798c38a1774e6"
+    },
+    "nativeHook": {
+      "path": "server/src/npc/npc_live.ts",
+      "blob": "b684c817ddacabdad41132afcb092507b50eba3e"
+    },
+    "worldPort": {
+      "path": "server/src/sim/world_sim.ts",
+      "blob": "24288d2caf86f2666bb9271374000ce6b71277a4"
+    },
+    "roleRegistry": {
+      "path": "server/src/npc/r2_resident_role_registry.ts",
+      "blob": "a5f282345bf9b2662647aee38c110b357b51141d"
+    },
+    "roleJournal": {
+      "path": "server/src/npc/r2_resident_role_runtime.ts",
+      "blob": "674bc53c2f275c351299133ac694d3975b198d31"
+    },
+    "originalTown": {
+      "path": "server/src/world/chapters/dawn_town_scene.ts",
+      "blob": "1121f6fbcdc931d46f0444f610bdf91cf4f3309c"
+    }
+  },
+  "regions": [
+    "dawn-town"
+  ],
+  "current": {
+    "mapVersion": "dawn-town-first-shift@1",
+    "existingRoleKey": "dawn-town:dawn-council-guide",
+    "existingAnchorId": "fountain",
+    "existingFixedStep": "dawn-town:empty-bucket",
+    "singleCandidate": {
+      "id": "r2-dawn-town-aling",
+      "disposition": "author draft only; #654 supplies neither an approved final definition nor a real same-room adult"
+    },
+    "approvedCompletePlans": [],
+    "installedResidentReceipts": []
+  },
+  "oneMissingHostInput": {
+    "intent": "A private approved complete Dawn first-roster package for the already opened original room, not a new reader or an option on player requests. Missing or approved for another room closes this work.",
+    "roomScope": [
+      "worldNamespace",
+      "contentRevision",
+      "worldSaveId",
+      "saveEpoch",
+      "regionKey",
+      "mapVersion",
+      "roomId"
+    ],
+    "require": [
+      "the same original open SQL connection and room owner",
+      "one authorized writer with prior writer and flush excluded",
+      "immutable content approval and ordered definition version",
+      "each final unique person id, adult approval, name, private authored home and complete lines",
+      "explicit approval of an empty plan if intentional"
+    ],
+    "roleIsSeparate": "An optional first appointment has its own approval, exact roleKey/personId, vacancy/revision and real local duty source. A public fountain or item location does not authorize a home or birth; the published board is guidance only."
+  },
+  "firstPortableCompletion": {
+    "disposition": "A proposed private receipt, not a current table, store API, externally exposed proof or appointment row.",
+    "unique": "one completion per original portable room scope and approved immutable ordered plan; changing the plan is another approval/migration, not a first write",
+    "fields": [
+      "portable-room-scope",
+      "original-room-installation-id",
+      "approved-ordered-content-reference",
+      "native-seed-policy-reference",
+      "confirmed-created-person-ids-or-explicit-empty"
+    ],
+    "doesNotProve": [
+      "at-post attendance",
+      "current duty",
+      "birth, family lineage or inheritance",
+      "an existing role assignment",
+      "assets, inventory grant or a scenario's completion"
+    ],
+    "notAReceipt": [
+      "Lowlands ready alone",
+      "scope binding without the ID seal",
+      "an ID seal with zero reservations",
+      "same IDs but changed or reordered definition content",
+      "an empty table",
+      "a missing or unreadable actor",
+      "a current role journal row",
+      "a return from a nested savepoint",
+      "a close report for world-and-player data"
+    ]
+  },
+  "exactFutureOrder": [
+    {
+      "phase": "authorize-complete-plan-outside-write",
+      "method": "R2LowlandsAuthority.opened() plus the current original server room/registry, not client-supplied identity",
+      "retain": "same raw connection, original room ID and registered map. `assembleDawnOpeningRoom` provides `opening.world` and `opening.runtime` to its host, not a browser.",
+      "stop": "Any missing or wrong approval means no resident DDL, pin, initial row or hook. Legacy room without a positive completion cannot be classified as fresh."
+    },
+    {
+      "phase": "pin-original-id-plan-at-idle",
+      "method": "pinR2NativeResidentRoom(db, scope, completeDefs), then matchesR2NativeResidentDefs(db, scope, completeDefs)",
+      "retain": "These existing ports require an idle outer connection; pin opens its own transaction. Reservation proves full ID plan, not definitions, body, initial population or data migration. Use the explicitly authorized native schema migration and createSqliteLivingWorldStore on this raw connection, never a V1 store, proxy or memory fallback.",
+      "stop": "Do not wrap pin or call the public idle-only matches helper inside the next transaction."
+    },
+    {
+      "phase": "materialize-and-confirm-only-on-true-first",
+      "method": "One root native store.atomic with the lock held: recheck same room and unique writer, approved full ordered content, pinned scope/IDs and actual same-room live/cold conflicts; then seedNpcsFromDefs on that raw store with empty starter kit.",
+      "retain": "Under that same root verify exactly one new original NpcRow for each approved person (npcId, roomId, name, stage ADULT, and native brain/home from the approved def), no conflicting archive and no starter grants. Preserve original native level/classes as a separately accepted seed policy, never an office or family right. Write/read back the same single private completion in this transaction. Explicit approved empty plan still gets its evidence, not rows.",
+      "stop": "Any partial result, pre-existing live/cold row for a planned ID, uncertain first origin, wrong scope, unknown outcome or incomplete exact record stops new materialization. Do not use upsert to adopt an old person, rerun a seed on an empty table, or publish on a savepoint."
+    },
+    {
+      "phase": "publish-or-recover-only-after-real-commit",
+      "method": "Recheck the exact committed completion at idle; only after separate authority permits runtime capabilities, make createNpcLive with the already pinned defs and the actual store/world, then attachNpcLive and bindNativeNpcPresence.",
+      "retain": "The factory invokes seedNpcsFromDefs again. The wrapper must prove every expected ID already resolves to an allowed live or precisely archived row so that call cannot insert a missing actor. Cold restore needs an explicit no-auto-seed path and a separately authorized same-file reopener; the present Lowlands constructor deliberately rejects an existing installation table, including ready.",
+      "stop": "Cached defs-based positions can exist for archived or unloaded IDs and are not bodies. A failed factory, pending commit, inactive body or unknown hook remains unavailable. No new NPC frame or viewer access is proposed."
+    },
+    {
+      "phase": "appoint-and-retire-as-separate-scope",
+      "method": "Once independently authorized, use mountR2ResidentRoles over the exact same native store and WorldSim. First appoint needs its reviewed adult, exact vacancy and revision; adopt-existing is only for an actual prior appointment, and any record needs a confirmed root commit.",
+      "retain": "Expose at-post contact only if bindNativeNpcPresence proves the live original body after a healthy attached tick, native row is that same adult, the same frame's native duty input is valid, and the existing dry/near/LOS and original authorized fixed-step viewer checks pass. True retirement and age come from their existing approved lifecycle writers, not the journal, name, outfit or schedule.",
+      "stop": "Do not start an ordinary V1 birth, inventory, bounty or succession hook or replace the independent existing Dawn bucket/briefing/bench/post/lamp/bookmark actions."
+    }
+  ],
+  "nativeCapabilityBoundary": {
+    "actualPort": "WorldSim.npcLiveWorld is a frozen engine-minted port with harvest, hunt and economic adapters as well as movement. Copying/removing methods produces a non-native port, rejected by captureNpcLiveAttachment. Empty starter inventory is not a capability decision.",
+    "prerequisite": "Approve the existing real room's whole native capability use, or have the real WorldSim owner mint and register a separately reviewed least-scope native port before mounting; this contract authorizes neither.",
+    "lifecycleClose": "Keep the exact native hook/storage owner in the future close path. Quiesce original ticks and new duty writes before the final native flush; hold or quarantine any unconfirmed result, retire/detach the original instance, and only then permit a new owner. Lowlands closeVacant checks world/room archives, not a resident flush."
+  },
+  "cases": [
+    {
+      "when": "matching reserved IDs but changed private home or reordered requirements",
+      "expect": "no first seed; ID seal is not the approval"
+    },
+    {
+      "when": "same-room authorized reservation with positive first-materialization approval for the exact authored adult",
+      "expect": "materialize only once and expose no body until the original commit is confirmed"
+    },
+    {
+      "when": "same room reopened and an admitted person is archived",
+      "expect": "preserve archived identity and no re-seed; no face inferred from a name or cached pose"
+    },
+    {
+      "when": "commit returned unknown or old owner might still write",
+      "expect": "keep roster closed or pending; no blind return, retry, default actor or role mark"
+    },
+    {
+      "when": "genuine person absent or post not authorized this frame",
+      "expect": "existing independent station progression and any legal guidance still do not depend on a person"
+    }
+  ],
+  "limits": "Documentation only: no production data, seed, table/migration, caller, DDL, viewer read, staff privilege, restart logic, normal entry, housing, R2 lifecycle change, V1/#340 change, image, runtime proof or deployment."
+}

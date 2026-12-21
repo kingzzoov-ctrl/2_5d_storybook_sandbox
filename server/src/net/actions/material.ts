@@ -56,9 +56,15 @@ export interface PickupGroundPrefixPort {
     | { kind: 'unavailable' | 'stale' };
 }
 
+/** Applies only to a verified ordinary seat and can prove a refusal, never authorize pickup. */
+export interface PickupFullReadPort {
+  pickupOneKnownFull(mat: PickupMaterials, x: number, y: number): boolean;
+}
+
 /** 冻结内容表里的合法物品 id。用于拒绝"编号空投"(不在表里的 id 一律不认)。 */
 const ITEM_ID_SET: ReadonlySet<number> = new Set(ITEM_LIST.map((i) => i.id));
 
+const V1_WOOD_FLOOR_ID = 303;
 const V1_PLAZA_PAVING_ID = 305;
 const ordinaryV1ObjectOnlyPlacement = new WeakMap<object, PickupMaterials['placeBlock']>();
 
@@ -163,10 +169,16 @@ export const placeBlock: ActionHandler = (ctx: ActionContext) => {
   if (placementError !== null && placementError !== undefined) {
     return { ok: false, kind: 'INVALID', reason: placementError };
   }
-  if (itemId === V1_PLAZA_PAVING_ID && Object.is(mat, ctx.host)) {
+  if ((itemId === V1_WOOD_FLOOR_ID || itemId === V1_PLAZA_PAVING_ID) && Object.is(mat, ctx.host)) {
     const objectOnly = ordinaryV1ObjectOnlyPlacement.get(mat);
     if (objectOnly !== undefined && objectOnly === mat.placeBlock) {
-      return { ok: false, kind: 'INVALID', reason: '红砖广场砖暂不能铺成地面，未扣除地砖。' };
+      return {
+        ok: false,
+        kind: 'INVALID',
+        reason: itemId === V1_WOOD_FLOOR_ID
+          ? '暖松人字木地板暂不能铺成地面，未扣除地板。'
+          : '红砖广场砖暂不能铺成地面，未扣除地砖。',
+      };
     }
   }
   if (isSolidObj(itemId) && Object.is(mat, ctx.host)) {
@@ -430,6 +442,16 @@ export const pickupItem: ActionHandler = (ctx: ActionContext) => {
     }
   }
   const { itemId, x, y } = target;
+  // Only an exact full-bag refusal avoids moving the already selected native stack at all.
+  const knownFull = (ctx as ActionContext & Partial<PickupFullReadPort>).pickupOneKnownFull;
+  if (knownFull !== undefined) {
+    try {
+      if (knownFull(mat, at.x, at.y) && ctx.materialsOf() === mat &&
+          countAtOrigin(mat.groundItemsNear(x, y, 0), target) === before) {
+        return { ok: false, kind: 'INVALID', reason: '背包已满，这次没有拾取。' };
+      }
+    } catch { /* Inconclusive; leave the existing pickup and refund path in charge. */ }
+  }
   // 本人原权限只覆盖两格；已从这个范围选定物品与坐标，不再从其他同类堆取。
   if (mat.takeGroundItemNear(x, y, itemId, 0) !== true) return missing(itemId);
   const src = bindItemSource(ctx, itemId, ItemSourcePurpose.PICKUP);

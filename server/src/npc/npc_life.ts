@@ -72,6 +72,20 @@ export interface SuccessionRecord {
   heirId: string | null;
 }
 
+/** 原普通文件档同一事务确认的真出生继任；不作为名字、岗位或亲缘权限。 */
+export interface CommittedOrdinarySeatXp {
+  roomId: string;
+  seatId: string;
+  previousLife: Readonly<LifeState>;
+  level: number;
+  xp: 0;
+}
+
+interface SeatHandover {
+  succession: SuccessionRecord;
+  committedXp: CommittedOrdinarySeatXp | null;
+}
+
 export interface LifeBeatResult {
   /** 本拍补了初值的席位 id(升序)。 */
   backfilled: string[];
@@ -227,7 +241,7 @@ export function backfillLives(store: LivingWorldStore, roomId: string, nowMs: nu
  */
 function handOver(
   store: LivingWorldStore, seat: NpcRow, life: LifeState, heir: NpcRow | null, nowMs: number, forward = false,
-): SuccessionRecord {
+): SeatHandover {
   const generation = life.generation + 1;
   const roomId = seat.roomId;
   const heirState = heir === null ? null : readBreedState(heir.state);
@@ -259,10 +273,12 @@ function handOver(
   const genes = heirState === null ? apprentice?.genes : heirState.genes;
   const state = genes === undefined ? seat.state : withBreedState(seat.state, { genes });
   const next = withLifeState(state, { generation, bornAtMs: nowMs, spanMs: lifeSpanMs(roomId, seat.npcId, generation) });
+  const level = Math.max(1, heir?.level ?? 1, Math.floor(seat.level * LIFE_HEIR_LEVEL_KEEP));
+  const xp = 0;
   store.upsertNpc({
     ...seat,
-    level: Math.max(1, heir?.level ?? 1, Math.floor(seat.level * LIFE_HEIR_LEVEL_KEEP)),
-    xp: 0,
+    level,
+    xp,
     traits: heir === null ? [...(apprentice?.traits ?? [])] : [...heir.traits],
     parents: heir === null ? [] : heir.parents.filter((p) => p !== seat.npcId),
     state: origin === undefined ? next : withForwardSeatOrigin(seat, next, origin, predecessor),
@@ -280,12 +296,15 @@ function handOver(
     actors: heir === null ? [seat.npcId] : [seat.npcId, heir.npcId],
     createdAt: nowMs,
   });
-  return { seatId: seat.npcId, generation, heirId: heir === null ? null : heir.npcId };
+  return {
+    succession: { seatId: seat.npcId, generation, heirId: heir === null ? null : heir.npcId },
+    committedXp: origin === undefined ? null : { roomId, seatId: seat.npcId, previousLife: life, level, xp },
+  };
 }
 
 /* 私有结果只表示已在本次写锁里确认当前席本身既活又冷。 */
 const CONFIRMED_COLD_SEAT = Symbol('confirmed-cold-seat');
-type BoundSeatSuccession = SuccessionRecord | null | typeof CONFIRMED_COLD_SEAT;
+type BoundSeatSuccession = SeatHandover | null | typeof CONFIRMED_COLD_SEAT;
 
 /** 原普通文件档仍逐候选开原事务；在锁内重读当任、候选及其亲缘证。 */
 function succeedBoundOrdinarySeat(
@@ -327,7 +346,10 @@ function succeedBoundOrdinarySeat(
  * 普通文件档只越过确证自身冷活冲突的到寿席；普通空结果（含没有其他可用候补的冲突池）
  * 不放宽到下一席。其它错误依原样外抛。
  */
-export function succeedOneSeat(store: LivingWorldStore, roomId: string, nowMs: number): SuccessionRecord | null {
+export function succeedOneSeat(
+  store: LivingWorldStore, roomId: string, nowMs: number,
+  onCommittedOrdinarySeatXp?: (progress: CommittedOrdinarySeatXp) => void,
+): SuccessionRecord | null {
   const due: Array<{ row: NpcRow; life: LifeState }> = [];
   for (const row of seatRows(store, roomId)) {
     const life = readLifeState(row.state);
@@ -338,24 +360,31 @@ export function succeedOneSeat(store: LivingWorldStore, roomId: string, nowMs: n
   if (isBoundOrdinaryFileNpcRoom(store, roomId)) {
     for (const { row, life } of due) {
       const result = succeedBoundOrdinarySeat(store, row, life, nowMs);
-      if (result !== CONFIRMED_COLD_SEAT) return result;
+      if (result === CONFIRMED_COLD_SEAT) continue;
+      if (result === null) return null;
+      // 只在原外层 atomic 正常返回后同步交件；归档 SAVEPOINT 本身不证明交接已提交。
+      if (result.committedXp !== null) onCommittedOrdinarySeatXp?.(result.committedXp);
+      return result.succession;
     }
     return null;
   }
   const { row, life } = due[0];
   for (const heir of heirCandidates(store, row).rows) {
     try {
-      return store.atomic(() => handOver(store, row, life, heir, nowMs));
+      return store.atomic(() => handOver(store, row, life, heir, nowMs)).succession;
     } catch (e) {
       if (e instanceof Error && e.message === 'ESCROW_OUTSTANDING') continue;
       throw e;
     }
   }
-  return store.atomic(() => handOver(store, row, life, null, nowMs));
+  return store.atomic(() => handOver(store, row, life, null, nowMs)).succession;
 }
 
 /** 驱动每个周期调一次的生命周期一拍:先给缺初值的席位补初值,再至多更替一位。 */
-export function lifeBeat(store: LivingWorldStore, roomId: string, nowMs: number): LifeBeatResult {
+export function lifeBeat(
+  store: LivingWorldStore, roomId: string, nowMs: number,
+  onCommittedOrdinarySeatXp?: (progress: CommittedOrdinarySeatXp) => void,
+): LifeBeatResult {
   const backfilled = backfillLives(store, roomId, nowMs);
-  return { backfilled, succession: succeedOneSeat(store, roomId, nowMs) };
+  return { backfilled, succession: succeedOneSeat(store, roomId, nowMs, onCommittedOrdinarySeatXp) };
 }
