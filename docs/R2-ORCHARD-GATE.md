@@ -1,5 +1,7 @@
 # 溪湾北门与河原高岸门
 
+干湿对照后的下一步见[河原双磨试转](R2-ORCHARD-MILL-RACES.md)。仅受信双端选版的新档开放试转。
+
 [世界执行卡](R2-STEPS-WORLD.md#r2-wld-01) · [溪湾章末](R2-STEPS-STORY.md#r2-que-03) · [地区登记](R2-PRODUCTION-REGION-CONTRACT.md) · [连接与交接](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#连接交接与关停)
 
 ## 装配条件

@@ -64,6 +64,9 @@
 | --- | --- | --- |
 | [#573](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/573) | [c692b06](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/c692b06274dd38ee8cd188c13b4047e4febf1288) → [edb90af](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/edb90afc49ad5284ab9fc2da5c82414991fd35b8) | 代码独审见上，之后只补文档。核断线、满包与占位 |
 | [#574](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/574) | [0256957](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/02569577323a7a68a55cf2241708c3ef391cc1e2) → [ce52d7b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/ce52d7b9e2a68900d739b7dd6f5b94dde1b091e7) | bench_review、visit_review、session_review 审 `7a30cc1`。session_review 再审两田交错，待同机验收 |
+| [#575](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/575) | [8a5d741](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/8a5d7417272bc515aafb2989a35d034d523c62cc) → [2338f69](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/2338f696008b41bdf86718c6f1c0f3ff43de74ab) | session_review、bench_review 审 426d12a，永久撤权核工坊与田单 |
+| [#576](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/576) | [629c0ac](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/629c0acf72cf5d0e2dc48339f1593f08d45149cc) → [de59e3b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/de59e3b2347a6276289a064f42ac45d69d86fbb7) | session_review、cross_review 审 4c556ba，核撤权后的过门原单与终存 |
+| [#577](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/577) | [46968e9](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/46968e9c8b48bb5251009d9380d76915a36fbbd7) → [0161121](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/0161121e73d1a0bcd1c7a5d04c9b3617806bbbd4) | visit_review、water_review 审 4c0da8b，核干湿对照、实脚与同访 |
 
 ## 当前六路认领
 
@@ -134,7 +137,7 @@
 - [ ] **R2-QUE-03｜P1｜进行中｜故事：本人真实溪湾章末。** 现场看过下游水且有本人的实际贡献才结，旁观者不写；协作必须本人显式参与。纸稿、公水状态、另一人的完成不替代个人见证；给 WLD-01 确切同档证据。 <a name="r2-que-03"></a>[执行卡](R2-STEPS-STORY.md#r2-que-03)
   - [#296](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/296) 已合：晚到独行者确实退 A、装 B、消耗本人的双板与原批，且对上 D1/D2/D3 任一真实首水后补记一次工作；不代签读尺、不开放正式房。
   - [#281](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/281) 已合同人原 A 退料、原 B 实装补记章账，保留旧事件，不跳过本人水尺。
-- [ ] **R2-QUE-04｜P1｜进行中（双磨仍阻塞）｜故事＋经济：河原本人固定首磨。** 已接同访[干阶与淹线](R2-ORCHARD-GATE.md#同一访次的干阶与淹线)。 本人真首渡、看两台实磨、原 J 留种同一固定批、K 真交托；旧批、随机单、他人货或只有背包不算。前置 WLD-01、ECO-03/04、NPC-02。 <a name="r2-que-04"></a>[执行卡](R2-STEPS-STORY.md#r2-que-04)
+- [ ] **R2-QUE-04｜P1｜进行中（双磨试转待验，进料仍阻塞）｜故事＋经济：河原本人固定首磨。** 已接[河原双磨试转](R2-ORCHARD-MILL-RACES.md)和同访[干阶与淹线](R2-ORCHARD-GATE.md#同一访次的干阶与淹线)。 本人真首渡、看两台实磨、原 J 留种同一固定批、K 真交托；旧批、随机单、他人货或只有背包不算。前置 WLD-01、ECO-03/04、NPC-02。 <a name="r2-que-04"></a>[执行卡](R2-STEPS-STORY.md#r2-que-04)
   - [#277](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/277) 已合：桂姨真收第一件差事后，先回鸽哨领第二封，原领取和谢礼不变。
 - [ ] **R2-QUE-05｜P2｜待审｜故事：风廊/夜窑各一步。** W2 真走进汤屋只记退避子步；K2 本人按时还原灯只记借还，不勾全章。未有真实正式房则关闭。 <a name="r2-que-05"></a>[执行卡](R2-STEPS-STORY.md#r2-que-05)
 - [ ] **R2-QUE-06｜P2｜进行中（个人进度）｜故事：剩余九章串到返镇。** 潮盐真信标、糖汐本人批次、云缆双站、回页三链因果与访次回镇分别有真实现场；不拿库存件数顶替证明。分章签收，不等一整包。 <a name="r2-que-06"></a>[执行卡](R2-STEPS-STORY.md#r2-que-06)

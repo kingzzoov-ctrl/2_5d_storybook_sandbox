@@ -98,3 +98,28 @@ export function buildOrchardHighBank() {
   }
   return Object.freeze({ ...original, tiles: Object.freeze(tiles), fieldRevision: ORCHARD_FIELDS });
 }
+
+/** New installations only. Each lower pool touches its own wheel. Its
+ * headbox has three walls and a single downhill outlet into that pool. */
+export const ORCHARD_MILL_RACES = 'orchard-mill-races@1';
+export const MILL_RACES = Object.freeze({
+  west: Object.freeze({ foot: n.west, mill: ORCHARD_SITES.westMill.at, scale: ORCHARD_SITES.westScale.at,
+    head: cell(9, 5), pool: cell(9, 6) }),
+  east: Object.freeze({ foot: n.east, mill: ORCHARD_SITES.eastMill.at, scale: ORCHARD_SITES.eastScale.at,
+    head: cell(25, 3), pool: cell(25, 4) }),
+});
+
+export function buildOrchardMillRaces() {
+  const bank = buildOrchardHighBank();
+  const tiles = bank.tiles.slice();
+  for (const { head: [x, y], pool: [px, py], mill: [mx, my] } of Object.values(MILL_RACES)) {
+    const i = y * SIDE + x;
+    if (x !== px || px !== mx || y + 1 !== py || py + 1 !== my ||
+        [i, i - 1, i + 1, i - SIDE].some(k => tiles[k] !== BARRIER) ||
+        tiles[i + SIDE] !== ROAD || tiles[i + 2 * SIDE]?.obj !== 509)
+      throw Error('Changed Orchard mill apron');
+    tiles[i] = Object.freeze({ ...CLOSED_LOW, elev: Elevation.GROUND });
+    tiles[i + SIDE] = CLOSED_LOW;
+  }
+  return Object.freeze({ ...bank, tiles: Object.freeze(tiles), millRevision: ORCHARD_MILL_RACES });
+}

@@ -8,7 +8,7 @@ import { ORCHARD_FIELDS, ORCHARD_MAP, ORCHARD_NODES, ORCHARD_SITES,
 import { dawnCreekTransactionState, type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 
 type Point='dry'|'flood';
-type Context<S>={
+export type OrchardObservationHost<S>={
   db:SqlConnection;world:WorldSim;installation:string;room:string;
   current(s:S):TrustedDawnCreekSeat|null;
   clearFoot(actor:string,foot:OrchardCell):boolean;
@@ -21,7 +21,7 @@ const sites={
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
 const valid=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v);
 
-export function bindOrchardTerraces<S>(host:Context<S>){
+export function bindOrchardTerraces<S>(host:OrchardObservationHost<S>){
   const {db,world:w,installation,room}=host;
   const idle=()=>dawnCreekTransactionState(db)==='idle';
   const active=()=>dawnCreekTransactionState(db)==='active';

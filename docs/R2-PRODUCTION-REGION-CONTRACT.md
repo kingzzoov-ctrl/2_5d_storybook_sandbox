@@ -1,5 +1,7 @@
 # 九区生产登记与地图接缝
 
+[河原双磨试转](R2-ORCHARD-MILL-RACES.md)在启用田版后另选 millRevision，增加 mill-brake-trial 服务，河原固定章仍为空。
+
 本件提供[正式地区登记口](../server/src/world/r2_production_regions.ts)和[既有干岸落脚位](../server/src/world/chapters/creek_orchard_thresholds.ts)。它们不是登录、任务发放、通行授权或公网入口。没有默认装配，不切换 v1，不加载美术。
 
 - 地区登记包含九个稳定键，只接受目前确认的三个地图版本：晨曦镇、溪湾、河原。同一真实连接、世界、存档和世代下，服务端宿主还须提供实际房间及其版本。版本漂移会注销，房间缺失时关闭，不自动回退作者场。

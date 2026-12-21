@@ -98,6 +98,7 @@ export class WorldGrid implements TerrainSource {
   /** 整个世界灌入同一默认格(测试与「新建世界」用)。 */
   fillAll(fields: Partial<TileFields>): void {
     for (const c of this.chunks.values()) {
+      c.invalidateObjectWatches();
       for (let i = 0; i < 256; i += 1) {
         c.cells[i] = packTile({ ...unpackTile(c.cells[i]), ...fields });
       }
