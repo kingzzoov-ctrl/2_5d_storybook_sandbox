@@ -4372,13 +4372,13 @@ export class RoomRuntime {
   /** These intents are selected by the Orchard host, never deserialized.
    * Physical placement/removal is published only after the original receipt. */
   stageVisitFarm(db: SqliteDb, userId: string, x: number, y: number,
-    farm: 'sow' | 'pickup', current: () => boolean) {
-    return this.stageVisitItems(db, userId, { product: 123, x, y, farm, current });
+    farm: 'sow' | 'pickup', current: () => boolean, traceFirstSeed = false) {
+    return this.stageVisitItems(db, userId, { product: 123, x, y, farm, current, traceFirstSeed });
   }
 
   private stageVisitItems(db: SqliteDb, userId: string,
     input: { product: 151 | 201 } | { product: 123; x: number; y: number;
-      farm?: 'sow' | 'pickup'; current?: () => boolean }) {
+      farm?: 'sow' | 'pickup'; current?: () => boolean; traceFirstSeed?: boolean }) {
     const { product } = input;
     const farm = input.product === 123 ? input.farm : undefined;
     const action = farm === 'sow' ? RoomAction.PLACE_AUTOMATION : farm === 'pickup' ?
@@ -4396,6 +4396,34 @@ export class RoomRuntime {
     if (budget !== null) return fail('bench-throttled');
     const before = this.exportPlayerLedgers().get(userId);
     if (!before) return fail('bench-bag-unavailable');
+    const current = () => {
+      if (this.status !== RoomStatus.OPEN || this.visitLedgers.get(userId) !== session ||
+          this.members.get(userId) !== session || !session.connected || this.itemCounts.get(userId) !== source ||
+          this.inventoryTotals.get(userId) !== before.total) return false;
+      for (const [id, n] of source) if (n !== (before.counts.get(id) ?? 0)) return false;
+      for (const [id, n] of before.counts) if (source.get(id) !== n) return false;
+      return true;
+    };
+    let soleSettledSeed = false;
+    if (input.product === 123 && farm === 'sow' && input.traceFirstSeed === true) {
+      const amount = before.counts.get(123) ?? 0;
+      // Existing mixed bags can still sow, but cannot identify a singleton.
+      if (amount <= 1) {
+        try {
+          const observed = observePlayerLedger(db, userId), cold = observed.ledger;
+          if ((observed.kind !== 'canonical-positive' && observed.kind !== 'canonical-empty') ||
+              !cold || cold.total !== before.total || cold.counts.size !== before.counts.size ||
+              [...before.counts].some(([id, n]) => cold.counts.get(id) !== n) ||
+              !current() || db.connection().isTransactionActive?.() !== true) {
+            return fail('wheat-origin-bag-unconfirmed');
+          }
+          // A confirmed zero still reaches the old native no-seed refusal.
+          soleSettledSeed = amount === 1;
+        } catch {
+          return fail('wheat-origin-bag-unconfirmed');
+        }
+      }
+    }
     const counts = new Map(before.counts);
     const sources = new Set<string>();
     const accepted: InventoryOp[] = [];
@@ -4512,14 +4540,6 @@ export class RoomRuntime {
     }
     if (!Number.isSafeInteger(total) || total < 0 || counts.size > PLAYER_LEDGER_ITEM_MAX)
       return fail('visit-inventory-invalid');
-    const current = () => {
-      if (this.status !== RoomStatus.OPEN || this.visitLedgers.get(userId) !== session ||
-          this.members.get(userId) !== session || !session.connected || this.itemCounts.get(userId) !== source ||
-          this.inventoryTotals.get(userId) !== before.total) return false;
-      for (const [id, n] of source) if (n !== (before.counts.get(id) ?? 0)) return false;
-      for (const [id, n] of before.counts) if (source.get(id) !== n) return false;
-      return true;
-    };
     if (!current()) throw Error('Bench seat changed');
     const saved = savePlayerLedgers(db, new Map([[userId, { ...before, counts, total }]]), this.clock.nowMs());
     const stored = observePlayerLedger(db, userId);
@@ -4535,6 +4555,7 @@ export class RoomRuntime {
     return {
       ok: true as const, produced,
       consumed: spent.map(op => ({ itemId: op.itemId, quantity: -op.delta })),
+      soleSettledSeed,
       current,
       publish: () => {
         if (published || db.connection().isTransactionActive?.() !== false || !current()) return false;
