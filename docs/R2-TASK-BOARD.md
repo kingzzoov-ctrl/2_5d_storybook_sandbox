@@ -119,6 +119,8 @@
 
 [溪湾本人 D2 返件作者稿](R2-QUE-03-D2-OWN-STAMPED-RETURN.author.json) 只说明本人同一盖章原件在未签收时的原台归还；岔口只经过，走到不等于归还，未接新入口或读。 [云缆背风本岸路作者稿](R2-WLD-07-CLOUD-LEE-APRON-WALKBACK.author.json) 只记旧图内原工作脚、东台和三格窄口；原牌属有状态隔离练习，东台不是离岛入口。
 
+[后代可复用部件键作者稿](R2-NPC-04-BORN-LOOK-STAGE-KEYS.author.json) 只定义同一出生键的版本、阶段骨架和缺件不重抽规则；没有新增图、生产渲染或出生读权。 [绯樱 W1 至 W3 原干路作者稿](R2-WLD-04-CRIMSON-W1-W2-W3-DRY-RETURN.author.json) 只记已铺外台原路径、共同窄口和训练状态边界，不开汤屋门或正式任务。 [河原第一株复查作者稿](R2-QUE-04-ORCHARD-ORIGINAL-SOW-REVISIT.author.json) 旧播种回执只记历史；须本人当前核实同一未割原株、原脚和安全退步，才出本访回看指引。不接过界／离线或记新收成。
+
 - 总装代理进行中：[INT-02](R2-STEPS-HOST.md#r2-int-02)，溪湾 D2 同本人原件与重接后原邮台回执。
 - 世界代理进行中：[WLD-07](R2-STEPS-WORLD.md#r2-wld-07)，云缆一座原工作码头的实际本岸撤回路与安全脚。
 - 经济代理进行中：[ECO-07](R2-STEPS-ECONOMY.md#r2-eco-07)，普通炼金失败或退款结果的准确原回执／已有说明。
