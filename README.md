@@ -11,6 +11,8 @@
 
 ## 当前进度 / 交付清单
 
+[#610](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/610) 已修正 Boss 血条阶段刻度的实际画面位置；不改 HP 或阶段规则。仅静审。
+
 [#605](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/605) 区分手机一次拾取上限与地面堆数；[#604](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/604) 是独立停收草稿，不代表可停服关库。仅静审。
 
 [#594](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/594) 修正蘑宝本人接信时去矿工营地找岩心的方向，不改任务或奖励。未运行测试。
