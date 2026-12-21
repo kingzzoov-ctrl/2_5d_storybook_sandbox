@@ -31,6 +31,9 @@
 
 **主线审核**　从[在途独立复审](docs/R2-TASK-BOARD.md#在途独立复审)查确切提交、依赖与失败场景。12 项独审通过并合入。受信新专库可显式装配[晨曦、溪湾和河原高岸往返](docs/R2-ORCHARD-GATE.md)。断线换绑仅限热态，旧库接管与重启恢复待验。
 
+**受信新房存档：** [#673](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/673) 仅当受信新装配的每间目标房均确证没有既有地形块、屋顶或世界状态行时启用共用水页存档保护；短周期、离房／过界、关房均走原写根，未变只保留原水页，合法清零写实零。旧 NULL、既存双房日志或无法证实的新旧混合组照旧；不等于冷档恢复、逐块回读或整房关停验收。 仅静态复核，未开放。
+
+**普通角色与战斗：** [#675](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/675) 本人确实回营时，只在其命中过的同一只原果冻国王当时仍在场才补报。[#677](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/677) 将本地人物渲染效果与远端身份键分开，不新增美术部件。
 **溪湾与发条营：** [#669](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/669) 溪湾原受信 U 站仅在同一人、同一原封件的收件实际提交且查回后报成功；未知不重收、不代记 C1。 [#668](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/668) 嘀嗒已接催办现在让玩家把风草留在包里找本人，不用放桌上；交付、数量、奖励不变。 未测试。
 **普通世界：** [#663](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/663) 普通原线芯配方只在确认发成品和退材料都放不下时于扣料前拒绝。 [#664](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/664) 本人已恢复较高等级时，不把原较低等级的余数拼进去；同级经验照旧。 [#666](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/666) 原获准柜台仅在本人这单实际买走最后一件时说明，不称当前仍售罄。 未运行测试。
 **河原首株与旧版任务：** [#660](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/660) 受信河原首株在真正发麦前核对本人当前背包与同档原存，不符不扣发、不取株；不是分粮或磨粉。 [#659](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/659)《问问水位》催办改指金穗农庄篝火东南一带，不再误让本人等老浆收竿；不保证人物当前脚位，不改交件条件。 未运行测试。

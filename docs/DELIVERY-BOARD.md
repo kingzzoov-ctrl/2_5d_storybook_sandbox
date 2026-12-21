@@ -8,6 +8,10 @@
 
 ## 12 月 21 日交接｜14:19（UTC+8）
 
+- 已合、未运行：[#673](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/673) 仅当受信新装配的每间目标房均确证没有既有地形块、屋顶或世界状态行时启用共用水页存档保护；短周期、离房／过界、关房均走原写根，未变只保留原水页，合法清零写实零。旧 NULL、既存双房日志或无法证实的新旧混合组照旧；不等于冷档恢复、逐块回读或整房关停验收。
+- 普通世界已合、未运行：[#671](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/671) 只抑制甜莓果冻选中原莓那帧新发起的误近战；原已起手、动作和冷却不变。 [#672](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/672) 手机停止等待后本人手动取回，单条终态明确缺材料未扣且无产物时，可解除当前待核；不改旧次或原成功。 [#674](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/674) 阿绘原画集本人汇报已明确失败、未发谢礼时，卡片不再误报未接；拒因与成功后指引照旧。
+
+- 已合、未运行：[#675](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/675) 本人确实回营时，只在其命中过的同一只原果冻国王当时仍在场才补报。[#677](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/677) 将本地人物渲染效果与远端身份键分开，不新增美术部件。
 - 已合、未测试：[#669](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/669) 溪湾原受信 U 站仅在同一人、同一原封件的收件实际提交且查回后报成功；未知不重收、不代记 C1。
 - 已合、未测试：[#668](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/668) 嘀嗒已接催办现在让玩家把风草留在包里找本人，不用放桌上；交付、数量、奖励不变。
 - 已合、未测试：[#663](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/663) 普通原线芯配方只在确认发成品和退材料都放不下时于扣料前拒绝。 [#664](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/664) 本人已恢复较高等级时，不把原较低等级的余数拼进去；同级经验照旧。 [#666](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/666) 原获准柜台仅在本人这单实际买走最后一件时说明，不称当前仍售罄。

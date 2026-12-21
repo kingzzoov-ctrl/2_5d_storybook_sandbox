@@ -44,6 +44,8 @@
 
 ## R2-QUE-01
 
+> 普通 V1 局部已合：[#674](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/674) 阿绘原画集本人汇报已明确失败、未发谢礼时，卡片不再误报未接；拒因与成功后指引照旧。 未运行。
+
 > 已合，范围内静审：[#657](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/657) 晨曦原邮站只在本人的领任章账真正提交、且仍是本次访次与原站后才报已领任。仅原受信房，不发实体信、不签收、不开放入口；未运行。
 
 > **原装板后的本人首笔记工留草稿**｜[#642](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/642) 仅对原同访、原已准备同号、实际装板和实物消耗已存的本人工作，在自己章账提交后原样核回；不改余额、不代队友见证、不放开北门。仍未合、未运行测试。
