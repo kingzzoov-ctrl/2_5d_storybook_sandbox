@@ -376,7 +376,7 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
   interface Els { layer: HTMLElement; card: HTMLElement; title: HTMLElement; rows: HTMLElement; foot: HTMLElement; hint: HTMLElement }
   let els: Els | null = null;
   let open = false;
-  let last: (ReceiptFacts & { readonly plainTalk?: string; readonly halfBeatOpeningLine?: string; readonly townReportLine?: string; readonly deliveringHalfBeat?: true }) | null = null;
+  let last: (ReceiptFacts & { readonly plainTalk?: string; readonly halfBeatOpeningLine?: string; readonly townReportLine?: string; readonly lighthouseRelayLine?: string; readonly deliveringHalfBeat?: true }) | null = null;
   let drawnSig = '';
   const rewards = new Map<string, NpcPanelReward>();
 
@@ -391,7 +391,7 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
     const note = last.quest?.turnInNote;
     const statusRows = last.plainTalk !== undefined ? [last.plainTalk]
       : note === undefined ? view.rows : [`上次交谈提示：${note}`, ...view.rows];
-    const guide = last.townReportLine ?? last.halfBeatOpeningLine;
+    const guide = last.townReportLine ?? last.halfBeatOpeningLine ?? last.lighthouseRelayLine;
     const rows = guide === undefined ? statusRows : [...statusRows, guide];
     const hint = last.deliveringHalfBeat ? '点「关」去送口信。' :
       (last.townReportLine === undefined ? view.hint : '点「关」继续。');
@@ -479,6 +479,12 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
           said.questKind === 'report' && facts.quest.noItemTurnIn === true &&
           typeof said.line === 'string' && said.line.trim() !== '') {
         last = { ...facts, townReportLine: said.line };
+      }
+      // 海叔只保留本人这一次送达口信后的原话。
+      if (ports.touch && facts.npcId === 'npc_lighthouse' && facts.quest?.id === 'quest_oasis_beacon' &&
+          said.questKind === 'relay' && facts.quest.noItemTurnIn === true &&
+          typeof said.line === 'string' && said.line.trim() !== '') {
+        last = { ...facts, lighthouseRelayLine: said.line };
       }
       drawnSig = '';
       /* 先摆内容再宣布展开:`onShow` 里装配根收起别的面板,不该看到一块半成品。 */
