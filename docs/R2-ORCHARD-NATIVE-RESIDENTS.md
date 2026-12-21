@@ -1,5 +1,7 @@
 # 河原新档的居民与停写
 
+[河原四岗首班](R2-ORCHARD-DAY-SHIFTS.md)另需双端选定班表。只装名册时不任用。
+
 [名册执行卡](R2-STEPS-LIFE.md#r2-npc-01) · [实际岗位](R2-STEPS-LIFE.md#r2-npc-02) · [原生加载器](../server/src/net/r2_orchard_residents.ts) · [低地受信宿主](../server/src/net/r2_lowlands_runtime.ts)
 
 ## 装配范围

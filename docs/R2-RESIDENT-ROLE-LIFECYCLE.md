@@ -8,7 +8,8 @@
 |---|---|---|---|
 | 晨曦镇 | `dawn-town:dawn-council-guide` | 喷泉公所、林缘门回程板 | `dawn-town:empty-bucket`，回程板仅作公开引导 |
 | 溪湾 | `creek-bay:workshop-guide` | 宿主水力版工棚和原有工棚公告板；不是上闸 | `creek-bay:prepare-a-route` 的工棚准备支路，仅指引 |
-| 其余七区 | `<regionKey>:<既有本区roleId>` | 由区域登记使用已核实地图版本、实体、岗位与固定步骤 | 暂无岗位绑定或指定任职人；不得用地标或剧情姓名推断 |
+| 河原 | [河原四岗首班](R2-ORCHARD-DAY-SHIFTS.md)列出的四岗，前缀 `orchard-valley:` | 仅限受信新专库原班表 | J、M、N 登记 stage-two-loads，K 登记 first-mill-load，仅到岗查询 |
+| 其余六区 | `<regionKey>:<既有本区roleId>` | 由区域登记使用已核实地图版本、实体、岗位与固定步骤 | 暂无岗位绑定或指定任职人；不得用地标或剧情姓名推断 |
 
 ## NPC-01 送审名册：晨曦首班与溪湾邮务
 
