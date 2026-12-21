@@ -1216,8 +1216,19 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
           }
           if (receipt.ok !== true || receipt.kind !== 'OK' || receipt.reason !== undefined ||
               e?.phase !== 'done' || !Array.isArray(e.results) ||
-              !isOwnAlchemySuccess({ kind: 'collect' }, e, ports.nameOf) ||
-              !e.results.some((row) => isRecord(row) && row.ok === true)) return;
+              !isOwnAlchemySuccess({ kind: 'collect' }, e, ports.nameOf)) return;
+          const single = e.results.length === 1 ? e.results[0] : undefined;
+          if (isRecord(single) && single.ok === false && single.itemId === null &&
+              single.paymentStatus === 'not-applied-missing-materials') {
+            // This sole, current collect finished without payment. Do not
+            // resolve the previous link's unknown operation or retry it.
+            recoveryCollectPending = false;
+            stoppedWaiting = false;
+            line = '这次取回未扣材料，也没有发放成品。';
+            render();
+            return;
+          }
+          if (!e.results.some((row) => isRecord(row) && row.ok === true)) return;
         }
         // A mixed, fully validated receipt can settle this wait without speaking for the other jobs.
         const reply = recoveryCollectLine(receipt, wasStopped);

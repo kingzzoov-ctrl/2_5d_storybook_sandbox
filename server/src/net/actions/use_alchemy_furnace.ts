@@ -854,6 +854,8 @@ function settleCollected(ctx: ActionContext, s: AlchemyForgeSettled): EffectReco
     return {
       jobId: s.jobId, ok: false, route: 'discovered', itemId: null, itemName: o.itemName,
       firstDiscovery: o.firstDiscovery,
+      // Only this native branch refused before binding a source or applying the batch.
+      ...(paid.short ? { paymentStatus: 'not-applied-missing-materials' } : {}),
       message: paid.short
         ? `材料不够了(${paid.reason}),这一炉没有发货;「${o.itemName}」的配方已记下,备齐材料再投一次即得`
         : `炼成了「${o.itemName}」,但产物没能入包(${paid.reason}),材料没动;腾出位置再投一次即得`,
