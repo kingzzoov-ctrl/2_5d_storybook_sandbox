@@ -108,6 +108,8 @@
 
 [#729](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/729) 已合：普通《旧门的图》本人已接时，砚书指向考古营篝火西北一带找嘀嗒捎话，不需包里实体图。原本人近身、原门、奖项、其它口信和权限照旧；仅静审，未运行。
 
+[#733](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/733) 已合：仅原受信房间已有已保存席位重接，先在原库按同本人、同档、同房、同访次核原记录；缺失或不符在写新席、挂写者或落身前拒绝。原无席首次、原过门与同号查账不变；不增账号服务或普通入口。静态复核，未运行。
+
 [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
 
 [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
