@@ -113,6 +113,8 @@
 
 ## R2-CMB-03
 
+> **普通遭遇子项已合**｜[#637](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/637) 当前真实原生实例确认已逃离时，不结算姜饼小人普通命中，不推进已有冷却水位。原视线、本人资格、其他生物、钩回与回收规则保持。只做独立静审，未运行。
+
 > 执行中：战斗代理｜普通遭遇失去目标或撤出后真实再起手｜12 月 21 日 13:30 北京时间｜基线 `f6aff0de025968c4d10efeffc449146a84b7d935`
 
 > **原退料与原生同号候选已过静审**｜[#596](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/596) 为原退料根；[#607](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/607) 叠其上、与原章和写入回退一起保留。既有真返回不受影响，不单合、未运行。
