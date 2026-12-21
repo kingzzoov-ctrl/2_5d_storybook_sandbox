@@ -482,13 +482,20 @@ export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
  * `file` 传 `':memory:'` 得临时库。生产部署若不装 `better-sqlite3`,
  * 用这个工厂即可运行全部仓储逻辑。
  */
-export function openNodeSqlite(file = ':memory:'): SqliteDb {
+export function openNodeSqlite(file = ':memory:', purpose: 'general' | 'ordinary-world' = 'general'): SqliteDb {
   const nodeSqlite = process.getBuiltinModule('node:sqlite') as unknown as {
     DatabaseSync: new (path: string) => NodeSqliteDb;
   };
   if (!nodeSqlite) throw new Error('当前 Node 不提供 node:sqlite(需 Node >= 22.5)');
   const raw = new nodeSqlite.DatabaseSync(file);
   try {
+    // Refuse a known Lowlands file before the wrapper configures WAL or a
+    // caller runs bootstrapping. This is a format fence, not an exclusive lock.
+    if (purpose === 'ordinary-world' && file !== ':memory:' &&
+        raw.prepare('SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE = ? LIMIT 1')
+          .get('r2_lowlands_installation_v1') !== undefined) {
+      throw new Error('普通世界拒绝使用已登记的 R2 低地专库');
+    }
     return new SqliteDb(nodeSqliteConnection(raw));
   } catch (configurationError) {
     /* 包装内的 PRAGMA 失败时，调用方尚未拿到句柄，只有这里能尝试关闭。 */
