@@ -4372,13 +4372,15 @@ export class RoomRuntime {
   /** These intents are selected by the Orchard host, never deserialized.
    * Physical placement/removal is published only after the original receipt. */
   stageVisitFarm(db: SqliteDb, userId: string, x: number, y: number,
-    farm: 'sow' | 'pickup', current: () => boolean, traceFirstSeed = false) {
-    return this.stageVisitItems(db, userId, { product: 123, x, y, farm, current, traceFirstSeed });
+    farm: 'sow' | 'pickup', current: () => boolean, traceFirstSeed = false, expectedTrackedWheat?: number) {
+    return this.stageVisitItems(db, userId, {
+      product: 123, x, y, farm, current, traceFirstSeed, expectedTrackedWheat,
+    });
   }
 
   private stageVisitItems(db: SqliteDb, userId: string,
     input: { product: 151 | 201 } | { product: 123; x: number; y: number;
-      farm?: 'sow' | 'pickup'; current?: () => boolean; traceFirstSeed?: boolean }) {
+      farm?: 'sow' | 'pickup'; current?: () => boolean; traceFirstSeed?: boolean; expectedTrackedWheat?: number }) {
     const { product } = input;
     const farm = input.product === 123 ? input.farm : undefined;
     const action = farm === 'sow' ? RoomAction.PLACE_AUTOMATION : farm === 'pickup' ?
@@ -4405,10 +4407,16 @@ export class RoomRuntime {
       return true;
     };
     let soleSettledSeed = false;
-    if (input.product === 123 && farm === 'sow' && input.traceFirstSeed === true) {
+    if (input.product === 123 && farm !== undefined &&
+        (farm === 'sow' && input.traceFirstSeed === true || input.expectedTrackedWheat !== undefined)) {
       const amount = before.counts.get(123) ?? 0;
+      const expected = input.expectedTrackedWheat;
+      if (expected !== undefined &&
+          (!Number.isSafeInteger(expected) || expected < 0 || amount !== expected)) {
+        return fail('wheat-origin-bag-unconfirmed');
+      }
       // Existing mixed bags can still sow, but cannot identify a singleton.
-      if (amount <= 1) {
+      if (expected !== undefined || amount <= 1) {
         try {
           const observed = observePlayerLedger(db, userId), cold = observed.ledger;
           if ((observed.kind !== 'canonical-positive' && observed.kind !== 'canonical-empty') ||
@@ -4418,7 +4426,7 @@ export class RoomRuntime {
             return fail('wheat-origin-bag-unconfirmed');
           }
           // A confirmed zero still reaches the old native no-seed refusal.
-          soleSettledSeed = amount === 1;
+          soleSettledSeed = farm === 'sow' && input.traceFirstSeed === true && amount === 1;
         } catch {
           return fail('wheat-origin-bag-unconfirmed');
         }

@@ -9,12 +9,13 @@ import type { RoomRuntime } from './room.ts';
 type Seat=Readonly<{actorId:string;visit:number}>;
 type WheatOrigin=Seat & {after:string;request:string};
 type NaturalSeed=Readonly<{request:string;visit:number}>;
+type DerivedSeed=Readonly<{issue:number;ordinal:1|2}>;
 type Plant=NonNullable<ReturnType<WorldSim['plantHandWheat']>>;
 type Lot=NonNullable<ReturnType<Plant['harvest']>>;
 type Plan=Extract<ReturnType<RoomRuntime['stageVisitFarm']>,{ok:true}>;
 type Action='sow'|'harvest'|'pickup';
 type Row=Seat & {seq:number;request:string;action:Action;plot:number;plant:number;balance:number;
-  before:string;after:string;source:string;natural:NaturalSeed|null};
+  before:string;after:string;source:string;natural:NaturalSeed|null;issuedPair:boolean;derived:DerivedSeed|null};
 type Live={plant:number;crop:Plant;seed:Row;harvest?:Row;lot?:Lot};
 type Attempt={row:Row;previous:Live|undefined;plan?:Plan;written:boolean;published?:Live};
 interface Host<S>{
@@ -40,7 +41,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
   const idle=()=>dawnCreekTransactionState(db)==='idle';
   const active=()=>dawnCreekTransactionState(db)==='active';
   const plots=new Map<number,Live>();
-  let last:Row|undefined,held:Attempt|undefined,busy=false;
+  let last:Row|undefined,exactRoot:Row|undefined,held:Attempt|undefined,busy=false;
   function install(){
     if(!active())throw Error('No crop installation transaction');
     db.exec(`CREATE TABLE ${table} (
@@ -49,18 +50,26 @@ export function bindOrchardCrops<S>(host:Host<S>){
       action TEXT NOT NULL CHECK(action IN ('sow','harvest','pickup')),plot INTEGER NOT NULL CHECK(plot BETWEEN 1 AND 5),
       plant INTEGER NOT NULL CHECK(plant>0 AND plant<=seq),balance INTEGER NOT NULL CHECK(balance>=0),
       before_hash TEXT NOT NULL,after_hash TEXT NOT NULL,natural_request TEXT,natural_visit INTEGER,
+      issued_pair INTEGER NOT NULL CHECK(issued_pair=0 OR (issued_pair=2 AND action='pickup')),
+      seed_issue INTEGER REFERENCES ${table}(seq),seed_ordinal INTEGER,
       CHECK((natural_request IS NULL AND natural_visit IS NULL) OR
         (seq=1 AND action='sow' AND natural_request IS NOT NULL AND natural_visit IS NOT NULL AND
          natural_visit>0 AND natural_visit<=visit)),
-      UNIQUE(plant,action)
+      CHECK((seed_issue IS NULL AND seed_ordinal IS NULL) OR
+        (action='sow' AND seed_issue IS NOT NULL AND seed_ordinal IS NOT NULL AND
+         seed_issue>1 AND seed_issue<seq AND seed_ordinal IN (1,2))),
+      UNIQUE(plant,action),UNIQUE(installation,seed_issue,seed_ordinal)
     ) STRICT`);
   }
-  function read(request?:string){
-    const row=db.get(`SELECT * FROM ${table} `+(request===undefined?'ORDER BY seq DESC LIMIT 1':'WHERE request=?'),
-      request===undefined?[]:[request]);
+  function read(request?:string|number){
+    const query=request===undefined?'ORDER BY seq DESC LIMIT 1':typeof request==='number'?'WHERE seq=?':'WHERE request=?';
+    return decode(db.get(`SELECT * FROM ${table} `+query,request===undefined?[]:[request]));
+  }
+  function decode(row:ReturnType<typeof db.get>){
     if(!row)return undefined;
     const {seq,source,actor,visit,action,plot,plant,balance,before_hash:before,after_hash:after,
-      natural_request:naturalRequest,natural_visit:naturalVisit}=row;
+      natural_request:naturalRequest,natural_visit:naturalVisit,issued_pair:issued,
+      seed_issue:issue,seed_ordinal:ordinal}=row;
     if(row.installation!==installation||typeof source!=='string'||!valid(actor)||!valid(row.request)||
        typeof seq!=='number'||typeof visit!=='number'||typeof plant!=='number'||typeof plot!=='number'||
        typeof balance!=='number'||![seq,visit,plant,plot,balance].every(Number.isSafeInteger)||
@@ -75,7 +84,15 @@ export function bindOrchardCrops<S>(host:Host<S>){
          naturalVisit<1||naturalVisit>visit)throw Error('Invalid original natural seed proof');
       natural={request:naturalRequest,visit:naturalVisit};
     }
-    const parsed:Row={seq,source,actorId:actor,visit,request:row.request,action,plot,plant,balance,before,after,natural};
+    if(issued!==0&&(issued!==2||action!=='pickup'))throw Error('Invalid Orchard issued pair');
+    let derived:DerivedSeed|null=null;
+    if(issue!==null||ordinal!==null){
+      if(action!=='sow'||natural||typeof issue!=='number'||!Number.isSafeInteger(issue)||
+         issue<2||issue>=seq||(ordinal!==1&&ordinal!==2))throw Error('Invalid Orchard derived seed');
+      derived={issue,ordinal};
+    }
+    const parsed:Row={seq,source,actorId:actor,visit,request:row.request,action,plot,plant,balance,before,after,
+      natural,issuedPair:issued===2,derived};
     return parsed;
   }
   function same(a:Row|undefined,b:Row|undefined){
@@ -83,7 +100,8 @@ export function bindOrchardCrops<S>(host:Host<S>){
     return a.seq===b.seq&&a.source===b.source&&a.actorId===b.actorId&&a.visit===b.visit&&
       a.request===b.request&&a.action===b.action&&a.plot===b.plot&&a.plant===b.plant&&
       a.balance===b.balance&&a.before===b.before&&a.after===b.after&&
-      a.natural?.request===b.natural?.request&&a.natural?.visit===b.natural?.visit;
+      a.natural?.request===b.natural?.request&&a.natural?.visit===b.natural?.visit&&a.issuedPair===b.issuedPair&&
+      a.derived?.issue===b.derived?.issue&&a.derived?.ordinal===b.derived?.ordinal;
   }
   function sourceBacks(r:Row,origin:WheatOrigin|null){
     return !!origin&&origin.actorId===r.actorId&&origin.after===r.source&&
@@ -93,6 +111,45 @@ export function bindOrchardCrops<S>(host:Host<S>){
     const seat=host.seat(s,recovery),source=host.source();
     return !!seat&&seat.actorId===row.actorId&&seat.visit===row.visit&&source?.actorId===row.actorId&&
       (!last||last.actorId===row.actorId&&last.source===source.after);
+  }
+  function originalLot(seed:Row|undefined,harvest:Row|undefined,pickup:Row) {
+    return !!seed&&!!harvest&&pickup.action==='pickup'&&seed.action==='sow'&&harvest.action==='harvest'&&
+      seed.seq===pickup.plant&&harvest.plant===pickup.plant&&seed.seq<harvest.seq&&harvest.seq<pickup.seq&&
+      seed.actorId===pickup.actorId&&harvest.actorId===pickup.actorId&&
+      seed.source===pickup.source&&harvest.source===pickup.source&&seed.plot===pickup.plot&&harvest.plot===pickup.plot&&
+      seed.visit<=harvest.visit&&harvest.visit<=pickup.visit&&(seed.natural!==null||seed.derived!==null);
+  }
+  function signedLot(r:Row) {
+    const harvest=decode(db.get(`SELECT * FROM ${table} WHERE plant=? AND action='harvest'`,[r.plant]));
+    return originalLot(read(r.plant),harvest,r);
+  }
+  function backedUnit(u:DerivedSeed,qualified:Row) {
+    const p=read(u.issue);
+    return !!p&&p.issuedPair&&p.seq<qualified.seq&&p.actorId===qualified.actorId&&
+      p.source===qualified.source&&p.visit<=qualified.visit&&signedLot(p);
+  }
+  function witnessed(r:Row) {
+    return (!r.issuedPair||signedLot(r))&&(!r.derived||backedUnit(r.derived,r));
+  }
+  function firstFree(head:Row,next:Row):DerivedSeed|null {
+    const limit=head.balance+1;
+    if(!Number.isSafeInteger(limit))throw Error('Invalid Orchard custody balance');
+    // A SQL row beyond the original hot-published head is never an issued unit.
+    const rows=db.all(`SELECT p.seq AS issue,o.ordinal FROM ${table} p
+      CROSS JOIN (SELECT 1 AS ordinal UNION ALL SELECT 2) o
+      WHERE p.installation=? AND p.source=? AND p.actor=? AND p.action='pickup' AND p.issued_pair=2 AND p.seq<=?
+        AND NOT EXISTS (SELECT 1 FROM ${table} s WHERE s.installation=p.installation AND
+          s.seed_issue=p.seq AND s.seed_ordinal=o.ordinal)
+      ORDER BY p.seq,o.ordinal LIMIT ?`,[installation,next.source,next.actorId,head.seq,limit]);
+    if(rows.length!==head.balance)throw Error('Orchard free units no longer match the published journal');
+    const first=rows[0];
+    if(!first)return null;
+    const {issue,ordinal}=first;
+    if(typeof issue!=='number'||!Number.isSafeInteger(issue)||issue<2||
+       (ordinal!==1&&ordinal!==2))throw Error('Invalid Orchard free unit');
+    const unit:DerivedSeed={issue,ordinal};
+    if(!backedUnit(unit,next))throw Error('Unconfirmed own Orchard unit');
+    return unit;
   }
   // Another plot may have advanced the journal head in the meantime.
   // Also verify the exact earlier receipts behind this live plant and lot.
@@ -120,7 +177,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
       host.pause(false);
       return deny('crop-rolled-back');
     }
-    if(!c.written||!same(saved,r)||!same(head,r)||now!==r.after)return unknown();
+    if(!c.written||!same(saved,r)||!same(head,r)||now!==r.after||!witnessed(r)||!idle())return unknown();
     // A transient database read failure during bag publication must not repeat
     // a successful native sow, harvest or removal.
     if(!c.published){
@@ -144,6 +201,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
     if(r.action==='pickup')plots.delete(r.plot);
     else plots.set(r.plot,c.published!);
     last=r;
+    if(r.natural!==null)exactRoot=r;
     held=undefined;
     host.pause(false);
     return result(r);
@@ -161,25 +219,37 @@ export function bindOrchardCrops<S>(host:Host<S>){
       const out=db.transaction(()=>{
         if(!active()||!current(s,a)||!same(last,read()))throw Error('Stale crop writer');
         const prior=read(request);
-        if(prior)return sourceBacks(prior,source)&&prior.visit===visit&&
-          prior.action===action&&prior.plot===plot&&(action==='sow'||prior.plant===plant)?
-          result(prior):deny('crop-request-conflict');
+        if(prior){
+          if(!sourceBacks(prior,source)||prior.visit!==visit||prior.action!==action||prior.plot!==plot||
+             (action!=='sow'&&prior.plant!==plant))return deny('crop-request-conflict');
+          return witnessed(prior)?result(prior):unknown();
+        }
         const seq=(last?.seq??0)+1,credit=last?.balance??1;
         const balance=credit+(action==='sow'?-1:action==='pickup'?2:0);
         if(balance<0||!Number.isSafeInteger(seq)||!Number.isSafeInteger(balance))return deny('no-earned-seed');
         const before=host.digest(actorId);
         const row:Row={seq,actorId,visit,request,action,plot,plant:action==='sow'?seq:plant!,
-          source:source.after,before,after:before,balance,natural:null};
+          source:source.after,before,after:before,balance,natural:null,issuedPair:false,derived:null};
         const c:Attempt={row,previous:plots.get(plot),written:false};
         const allowed=()=>backed(c.previous)&&physical(c)&&current(s,a)&&host.atPlot(actorId,plot)&&
           sourceBacks(row,host.source());
         if(!allowed())return deny('wrong-plot-or-stage');
         const [x,y]=ORCHARD_PLOTS[plot-1]!.soil;
         if(action==='harvest'&&!room.authorize(actorId,'GATHER').allowed)return deny('harvest-not-allowed');
+        let expectedTrackedWheat:number|undefined;
+        if(exactRoot&&action!=='harvest'){
+          if(!last||!sourceBacks(exactRoot,source)||!same(read(exactRoot.request),exactRoot))return unknown();
+          expectedTrackedWheat=last.balance;
+          const unit=firstFree(last,row);
+          if(action==='sow'){
+            if(!unit)return deny('no-backed-derived-unit');
+            row.derived=unit;
+          }else if(!originalLot(c.previous?.seed,c.previous?.harvest,row))return unknown();
+        }
         attempt.pending=c;
         if(action!=='harvest'){
           const traceNatural=action==='sow'&&last===undefined;
-          const plan=room.stageVisitFarm(store,actorId,x,y,action,()=>physical(c),traceNatural);
+          const plan=room.stageVisitFarm(store,actorId,x,y,action,()=>physical(c),traceNatural,expectedTrackedWheat);
           if(!plan.ok){delete attempt.pending;return deny(plan.reason);}
           c.plan=plan;
           if(action==='sow'?plan.produced!==0||plan.consumed.length!==1||plan.consumed[0]?.itemId!==123||
@@ -189,14 +259,16 @@ export function bindOrchardCrops<S>(host:Host<S>){
             if(!traceNatural||seq!==1||source.visit>visit)throw Error('Unexpected natural seed provenance');
             row.natural={request:source.request,visit:source.visit};
           }
+          if(action==='pickup'&&expectedTrackedWheat!==undefined)row.issuedPair=true;
           row.after=host.digest(actorId);
         }
         if(!allowed()||!same(last,read())||db.run(`INSERT INTO ${table}
           (seq,installation,source,actor,visit,request,action,plot,plant,balance,before_hash,after_hash,
-           natural_request,natural_visit)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,[seq,installation,row.source,actorId,visit,request,action,
-            plot,row.plant,balance,before,row.after,row.natural?.request??null,row.natural?.visit??null]).changes!==1||!same(read(request),row)||
-           !same(read(),row)||!allowed()||host.digest(actorId)!==row.after||
+           natural_request,natural_visit,issued_pair,seed_issue,seed_ordinal)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,[seq,installation,row.source,actorId,visit,request,action,
+            plot,row.plant,balance,before,row.after,row.natural?.request??null,row.natural?.visit??null,
+            row.issuedPair?2:0,row.derived?.issue??null,row.derived?.ordinal??null]).changes!==1||!same(read(request),row)||
+           !same(read(),row)||!witnessed(row)||!allowed()||host.digest(actorId)!==row.after||
            (c.plan&&!c.plan.current())||!active())throw Error('Unconfirmed crop settlement');
         c.written=true;
         return result(row);
@@ -224,7 +296,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
       if(!a||!current(s,a)||!same(read(),last))return deny('no-own-wheat');
       if(request!==undefined){
         const r=valid(request)?read(request):undefined;
-        return r&&r.actorId===a.actorId&&sourceBacks(r,host.source())&&current(s,a)&&idle()?
+        return r&&r.actorId===a.actorId&&sourceBacks(r,host.source())&&witnessed(r)&&current(s,a)&&idle()?
           result(r):deny('no-own-crop-receipt');
       }
       for(const p of plots.values())if(!backed(p))return unknown();
