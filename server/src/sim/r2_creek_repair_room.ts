@@ -502,6 +502,53 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       return {status:'ecology-spillway-installed-and-flowing' as const,revision:room.publicRevision};
     }catch{return {status:'verify-room-ledger' as const};}
   }
+  const unconfirmedReturn=():never=>{throw Error('Unconfirmed original D1 return');};
+  function returnProof(a:string,token:string,state:'held'|'released'){
+    const row=db.get(`SELECT o.data,h.state AS custody,h.purpose,h.parts,h.stockRevision AS stock_revision
+      FROM r2_creek_d1_orders_v1 o LEFT JOIN r2_creek_supply_handoff h
+        ON h.save=o.save AND h.epoch=o.epoch AND h.actor=o.actor AND h.id=o.token
+      WHERE o.save=? AND o.epoch=? AND o.actor=? AND o.token=? AND o.state=?`,[...key,a,token,state]);
+    if(!row)return null;
+    if(typeof row.data!=='string'||typeof row.parts!=='string'||row.custody!==state)return unconfirmedReturn();
+    const o=JSON.parse(row.data) as Order|null;
+    // The SQL state moves, but the original fit payload remains exactly held.
+    if(!o?.scope||o.actorId!==a||o.id!==token||o.phase!=='held'||o.scope.worldSaveId!==expected.worldSaveId||
+       o.scope.saveEpoch!==expected.saveEpoch||o.scope.mapVersion!==expected.mapVersion||(o.tie!=='rope'&&o.tie!=='stone')||
+       !id(o.boardCraftEventId)||!rev(o.stockRevision)||row.stock_revision!==o.stockRevision+1||
+       row.purpose!==tie(o))return unconfirmedReturn();
+    const tieItem=o.tie==='rope'?160:106,tieCount=o.tie==='rope'?1:2;
+    if(!o.materials||Object.keys(o.materials).length!==2||o.materials[151]!==2||
+       o.materials[tieItem]!==tieCount)return unconfirmedReturn();
+    const raw:unknown=JSON.parse(row.parts),parts:CreekSupplyPortion[]=[],seen=new Set<string>();
+    if(!Array.isArray(raw)||raw.length<2||raw.length>3)return unconfirmedReturn();
+    let boards=0,ties=0;
+    for(const p of raw){
+      if(!id(p?.event)||seen.has(p.event)||!Number.isSafeInteger(p.count)||p.count<1||p.count>2)return unconfirmedReturn();
+      if(p.item===151&&p.event===o.boardCraftEventId&&p.count===2)boards+=p.count;
+      else if(p.item===tieItem&&p.event!==o.boardCraftEventId)ties+=p.count;
+      else return unconfirmedReturn();
+      seen.add(p.event);parts.push({event:p.event,count:p.count,item:p.item});
+    }
+    if(boards!==2||ties!==tieCount)return unconfirmedReturn();
+    return {order:{...o,phase:state},data:row.data,parts,partsJSON:row.parts};
+  }
+  function returnBoundary(r:CreekLiveWater,atOwnBench:()=>boolean,inside:boolean){
+    return db.isTransactionActive?.()===inside&&matches()===r&&atOwnBench()&&matches()===r&&
+      db.isTransactionActive?.()===inside;
+  }
+  function readReturned(r:CreekLiveWater,a:string,token:string,atOwnBench:()=>boolean){
+    if(!returnBoundary(r,atOwnBench,false))return unconfirmedReturn();
+    const read=returnProof(a,token,'released');
+    if(!returnBoundary(r,atOwnBench,false))return unconfirmedReturn();
+    return read;
+  }
+  function lotRemaining(a:string,p:CreekSupplyPortion){
+    const n=db.get('SELECT remaining FROM r2_creek_supply_lot WHERE save=? AND epoch=? AND actor=? AND event=? AND item=?',
+      [...key,a,p.event,p.item])?.remaining;
+    if(typeof n!=='number'||!Number.isSafeInteger(n)||n<0)return unconfirmedReturn();
+    return n;
+  }
+
   const works=installCreekRepairWorks<S>({...expected,registeredPostFixtures},{
     actorOf:seatActor,
     ownRepairAccepted:a=>host.ownRepairAccepted(a),
@@ -521,16 +568,35 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
         return {status:'held' as const,order:held};
       });
     },
-    releaseOrder({order}){
-      if(!matches())return reject('wrong-live-save');
-      return db.transaction(()=>{
-        const d=supply.release(order.actorId,order.id);
-        if(d.status!=='released')return reject(d.reason);
-        const n=db.run("UPDATE r2_creek_d1_orders_v1 SET state='released' WHERE save=? AND epoch=? AND actor=? AND token=? AND state='held'",
-          [...key,order.actorId,order.id]).changes;
-        if(n!==1)throw Error('Missing own D1 order during release');
-        return {status:'returned' as const,orderId:order.id,physicalReturn:order.materials};
+    readReturnedOrder(a,token,atOwnBench){
+      const r=matches();if(!r)return unconfirmedReturn();
+      return readReturned(r,a,token,atOwnBench)?.order??null;
+    },
+    releaseOrder({order,atOwnBench}){
+      const r=matches();
+      if(!r||!returnBoundary(r,atOwnBench,false))return unconfirmedReturn();
+      const a=order.actorId,token=order.id;
+      const settled=db.transaction(()=>{
+        if(!returnBoundary(r,atOwnBench,true))return unconfirmedReturn();
+        const before=returnProof(a,token,'held');
+        if(!before||JSON.stringify(before.order)!==JSON.stringify(order))return reject('need-original-guide-board-order');
+        const previous=before.parts.map(p=>lotRemaining(a,p));
+        const d=supply.release(a,token);
+        if(d.status!=='released')return unconfirmedReturn();
+        const n=db.run("UPDATE r2_creek_d1_orders_v1 SET state='released' WHERE save=? AND epoch=? AND actor=? AND token=? AND state='held' AND data=?",
+          [...key,a,token,before.data]).changes;
+        if(n!==1||!returnBoundary(r,atOwnBench,true))return unconfirmedReturn();
+        const after=returnProof(a,token,'released');
+        if(!after||after.data!==before.data||after.partsJSON!==before.partsJSON||
+           before.parts.some((p,i)=>lotRemaining(a,p)!==previous[i]!+p.count)||
+           db.isTransactionActive?.()!==true)return unconfirmedReturn();
+        return {status:'staged' as const,proof:after};
       });
+      if(settled.status==='rejected')return settled;
+      const confirmed=readReturned(r,a,token,atOwnBench);
+      if(!confirmed||confirmed.data!==settled.proof.data||confirmed.partsJSON!==settled.proof.partsJSON)
+        return unconfirmedReturn();
+      return {status:'returned' as const,orderId:token,physicalReturn:confirmed.order.materials};
     },commitWater:commit,
   });
   return Object.freeze({
