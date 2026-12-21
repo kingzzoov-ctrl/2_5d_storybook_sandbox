@@ -6,6 +6,11 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
+## 12 月 21 日交接｜12:07（UTC+8）
+
+- [#613](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/613) 已修云帆成功指路；[#614](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/614) 先保普通木地板材料，尚未接真正铺地与撤回。
+- [#615](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/615) 只为溪湾 D1 原笔退料重读草稿，不改 D3、开水或入场。夜窑原册、云缆两站和回页路径仍是隔离范围；真实普通成人进食按原库存。未运行测试。
+
 ## 12 月 21 日交接｜11:38（UTC+8）
 
 - [#610](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/610) 已合 Boss 阶段刻度错位；不改战斗规则。
