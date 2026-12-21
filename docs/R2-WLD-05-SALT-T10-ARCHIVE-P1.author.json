@@ -1,0 +1,71 @@
+{
+  "schema": "wld-05-author-geography@1",
+  "status": "unregistered-closed",
+  "reviewedMain": "bc2d92bc6fe9700dea306bf9f6c6d30bc1c848e2",
+  "referencePair": "salt-landing",
+  "convention": "Cells are map-local; native feet shown at the cell center with z = 0. Values never select a room, destination or actor for a writer.",
+  "openCrossing": false,
+  "publicEntry": false,
+  "salt": {
+    "mapVersion": "salt-tide-strait-archive-walk@1",
+    "olderBeaconStoryT10Object": 351,
+    "landing": {"label": "T10", "cell": [82, 14], "foot": [82.5, 14.5, 0], "mark": [83, 13, 516]},
+    "localSafeAnchor": {"label": "T5", "cell": [64, 21], "mark": [65, 20, 522]},
+    "arrivalLegFromT5": [[64, 21], [68, 21], [68, 15], [82, 15], [82, 14]],
+    "edgeCount": 25,
+    "localHoldIfT10Unavailable": {
+      "cell": [82, 15],
+      "foot": [82.5, 15.5, 0],
+      "note": "Use only if actually dry, reachable and clear on this side; if already isolated on the T10 side of a cliff cut, this is not a route to T5."
+    },
+    "firstKnownCliffCutExample": {
+      "atX": 76,
+      "originalRoadCells": [[76, 14], [76, 15], [76, 16]],
+      "adjacentRockCells": [[76, 13], [76, 17]],
+      "centerOnlyDryAlternative": [[75, 15], [75, 14], [76, 14], [77, 14], [77, 15]],
+      "centerOnlyBlockedCell": [76, 15],
+      "noSecondCrossSectionWhenAllThreeBlocked": true
+    },
+    "doNotUse": [[82, 12], [84, 14], [70, 12], [50, 54]],
+    "sourceBlobs": {
+      "server/src/world/chapters/salt_archive_landing_scene.ts": "6453e3dda69c64f61d79a09e9e9124254ef8732e",
+      "server/src/world/chapters/salt_tide_beacon_story_scene.ts": "51d9e55bd5a68869eee38bb729c495ca54cdefa4",
+      "server/src/world/chapters/salt_tide_strait_scene.ts": "a27335990a30b442d5a0163e74afae1317ed0dee"
+    }
+  },
+  "archive": {
+    "mapVersion": "clockwork-archive-case-relay-workshop@1",
+    "landing": {"label": "P1", "cell": [5, 26], "foot": [5.5, 26.5, 0], "mark": [6, 25, 516]},
+    "localHoldIfP1Unavailable": {
+      "cell": [7, 26],
+      "foot": [7.5, 26.5, 0],
+      "note": "Keep the landing clear only if this same-side apron is actually reachable; neither this point nor P0 replaces the original landing."
+    },
+    "arrivalLegToCaseDesk": [[5, 26], [16, 26], [16, 20]],
+    "edgeCount": 17,
+    "firstLocalStage": {
+      "originalSite": "petition",
+      "standingCell": [16, 20],
+      "objectAt": [17, 19, 516],
+      "existingRead": "notice / posted-inquiry",
+      "effect": "Only read the original case-desk notice. Does not file a case, consume or transfer records, attest a common incident, unlock a room or issue a reward."
+    },
+    "neverSubstituteP0": [5, 14],
+    "keepClosedDial": [48, 20, 351],
+    "sourceBlobs": {
+      "server/src/world/chapters/clockwork_archive_scene.ts": "97e0a4612f3d0f1979756b5f31f58db76d1ec463",
+      "server/src/world/chapters/kiln_archive_case_scene.ts": "69595caff543801fffa78e2814e1b00d3071b385",
+      "server/src/sim/r2_clockwork_archive_relay_gallery.ts": "92e6152388792e29504f0a99fcf6e2457cd13816"
+    }
+  },
+  "returnConditions": {
+    "localWalk": "Reverse each approved local leg after checking actual ground, water, body clearance and occupancy. Side feet are for temporary holding only, not a second entrance.",
+    "crossedReturn": "P1 to this T10 may someday be resolved only from the same actor's current committed salt-landing arrival and the same approved rooms, save, epoch and live clear feet. A notice, salt log and coordinates cannot authorize it.",
+    "failure": "If endpoint, marker, route or destination occupancy is blocked, wet, altered or unknown, do not start a crossing; move only within confirmed reachable ground on the current side. Only reconcile a held unknown outcome against the exact original request."
+  },
+  "checkExistingNotPermissions": {
+    "isolatedSurface": "createSaltArchiveCasePassage / createArchiveEvidenceHearing start locally from Kiln; P1/T10 switch the current view between same-actor parked bodies, not a first ordinary Salt admission.",
+    "physicalReadOnly": "inspectArchiveDryLanding (salt-landing); compares the fixed centerline from T10 to T5 and may refuse it even if a live side route is hypothetically available; data does not change this check.",
+    "futureMissing": "One real version-approved common save host must receive the actor onto the original clear P1 and retain the original approach for return. The physical between-map crossing is not installed."
+  }
+}
