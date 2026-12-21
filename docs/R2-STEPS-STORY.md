@@ -354,6 +354,8 @@
 
 ## R2-QUE-07
 
+> [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。
+
 > 执行中：任务代理｜溪湾 D3 本人护巢后第一原岸步骤，跟队友与公水分账｜12 月 21 日 17:46 北京时间｜基线 `7eb5a18a9e779ed8aafed59f2bf1d59ff0f3920c`。
 
 > [溪湾 D3 路线作者稿](R2-QUE-07-CREEK-OWN-CURRENT-ECOLOGY-CHOICE.author.json) 只描述如何用原已授权本人当前路线索引显示所选，不登记出工、不暴露新的读口或换线权。
