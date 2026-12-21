@@ -106,6 +106,10 @@
 
 [#727](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/727) 已合：普通《蹦蹦绵羊》已接催办说明六把柔韧风草留在本人包里，走近团团再交，不必先喂羊。原交付、奖励、满包和下一口信不变。仅静审，未运行。
 
+[#729](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/729) 已合：普通《旧门的图》本人已接时，砚书指向考古营篝火西北一带找嘀嗒捎话，不需包里实体图。原本人近身、原门、奖项、其它口信和权限照旧；仅静审，未运行。
+
+[回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
+
 [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
 
 [绯樱外梯与 W1 练习作者稿](R2-QUE-05-CRIMSON-OWN-EXTERIOR-AND-W1-SIGN.author.json) 只描述原隔离两台检测、本人确认与签练习的顺序；非真实信件、正式岗位或任务结算。 [夜窑首校风作者稿](R2-WLD-05-NIGHT-KILN-K4-VENT-CHECK.author.json) 只给未来正式受理和真设备前提、原地形与撤路；现隔离标记不测风、不发正式工单或开门。
