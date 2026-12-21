@@ -64,18 +64,22 @@ export function bindOrchardTerraces<S>(host:Context<S>){
     return !!p&&p.z===0&&Math.floor(p.x)===foot[0]&&Math.floor(p.y)===foot[1]&&
       !!v&&!v.downed&&Number.isFinite(v.hp)&&v.hp>0&&host.clearFoot(actor,foot);
   }
-  function reading(a:TrustedDawnCreekSeat,point:Point,request?:string){
+  function reading(a:TrustedDawnCreekSeat,point:Point,request?:string,inspectEarlierVisit=false){
     const row=db.get(`SELECT * FROM ${table} WHERE installation=? AND actor=? AND `+
       (request===undefined?'visit=? AND point=? ORDER BY seq DESC LIMIT 1':'request=?'),
       request===undefined?[installation,a.actorId,a.visit,point]:[installation,a.actorId,request]);
     if(!row)return null;
     const {foot:[fx,fy],sample:[sx,sy]}=sites[point];
-    if(row.room!==room||row.map!==ORCHARD_MAP||row.fields!==ORCHARD_FIELDS||row.visit!==a.visit||
-       row.point!==point||!valid(row.request)||row.fx!==fx||row.fy!==fy||row.sx!==sx||row.sy!==sy||
+    const visit=row.visit;
+    if(row.room!==room||row.map!==ORCHARD_MAP||row.fields!==ORCHARD_FIELDS||
+       typeof visit!=='number'||!Number.isSafeInteger(visit)||visit<2||
+       (visit!==a.visit&&(!inspectEarlierVisit||request===undefined||visit>=a.visit))||
+       row.point!==point||!valid(row.request)||(request!==undefined&&row.request!==request)||
+       row.fx!==fx||row.fy!==fy||row.sx!==sx||row.sy!==sy||
        typeof row.frame!=='number'||!Number.isSafeInteger(row.frame)||row.frame<0||row.frame>w.frame||
        typeof row.amount!=='number'||!Number.isInteger(row.amount)||
        (point==='dry'?row.amount!==0:row.amount<1||row.amount>1000))throw Error('Stale terrace request');
-    return Object.freeze({point,visit:a.visit,request:row.request,frame:row.frame,amount:row.amount});
+    return Object.freeze({point,visit,request:row.request,frame:row.frame,amount:row.amount});
   }
   function read(s:S){
     if(busy||!idle())return deny('terrace-unavailable');
@@ -98,7 +102,7 @@ export function bindOrchardTerraces<S>(host:Context<S>){
       if(!a||!idle())return deny('no-current-orchard-visit');
       const receipt=db.transaction(()=>{
         if(!active()||!unchanged(s,a))throw Error('Lost orchard seat');
-        const prior=reading(a,point,request);
+        const prior=reading(a,point,request,true);
         if(prior)return prior;
         if(!present(a.actorId,point))return null;
         const amount=sample(point),frame=w.frame;
@@ -117,6 +121,7 @@ export function bindOrchardTerraces<S>(host:Context<S>){
       });
       if(!receipt)return deny('need-new-reading-at-original-sign');
       if(!idle()||!unchanged(s,a))return deny('terrace-unconfirmed');
+      if(receipt.visit!==a.visit)return idle()?deny('terrace-request-from-another-visit'):deny('terrace-unconfirmed');
       const saved=reading(a,point,request);
       if(!saved||saved.frame!==receipt.frame||saved.amount!==receipt.amount||!idle()||!unchanged(s,a))
         return deny('terrace-unconfirmed');
