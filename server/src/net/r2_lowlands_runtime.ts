@@ -331,6 +331,15 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     catch {return deny('character-writer-unavailable');}
     let placed:object|undefined;
     let written=false,confirmed=false,joining=false;
+    let sleepingActivityBeforeJoin:number|undefined;
+    function originalOrchardRowStillSleeping(state:'active'|'idle'){
+      if(region!==orchard||runtime(region)!==room||sim(region)!==w||
+         dawnCreekTransactionState(db)!==state||!openedSave()||!ownsInstallation('ready')||
+         !writers.current(actor,region,visit)||room.hasAnyOnlineConnection()||!noOther()||!absent(region,actor))return false;
+      const row=writers.adapters[region].get('rooms',{id:room.id});
+      return row?.id===room.id&&row.owner_id===ownerId&&row.status===RoomStatus.SLEEPING&&
+        dawnCreekTransactionState(db)===state;
+    }
     const landing:TrustedVisitLanding={
       actorId:actor,x:f.x,y:f.y,profileRoom,
       holdUncertainGrant(){retired=arrivalUnconfirmed=true;},
@@ -359,6 +368,13 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         if(dawnCreekTransactionState(db)!=='idle')return deny('arrival-needs-own-transaction');
         joining=true;
         db.transaction(()=>{
+          if(region===orchard&&room.status===RoomStatus.SLEEPING){
+            if(!originalOrchardRowStillSleeping('active')||room.status!==RoomStatus.SLEEPING)
+              throw Error('Unconfirmed original Orchard sleep');
+            const activity=room.lastActivityMs;
+            if(!Number.isFinite(activity))throw Error('Unknown original Orchard activity');
+            sleepingActivityBeforeJoin=activity;
+          }
           const result=room.join({userId:actor},landing);
           if(!result.ok||result.resumed||!result.snapshot?.length||!written||!placed||
               !landing.check('placed')||!room.members.get(actor)?.connected)
@@ -368,6 +384,22 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       } catch {
         if(ready||written||!absent(region,actor)||dawnCreekTransactionState(db)!=='idle')
           retired=arrivalUnconfirmed=true;
+        else if(sleepingActivityBeforeJoin!==undefined&&room.status!==RoomStatus.SLEEPING){
+          // The outer callback did not become commit-ready and never proved
+          // a written landing. An idle handle alone would not prove either.
+          let restored=false;
+          try{
+            if(room.status===RoomStatus.OPEN&&originalOrchardRowStillSleeping('idle')&&room.status===RoomStatus.OPEN){
+              // The failed fresh join woke this instance before its root ended.
+              // Restore the same original room's sleep and activity stamp, not
+              // its world clock or the diagnostic attempt counters. No SQL write.
+              room.status=RoomStatus.SLEEPING;
+              room.touch(sleepingActivityBeforeJoin);
+              restored=true;
+            }
+          }catch{/* The room's actual sleep was not confirmed. */}
+          if(!restored)retired=arrivalUnconfirmed=true;
+        }
         return deny(arrivalUnconfirmed?'arrival-unconfirmed':region===dawn?'dawn-not-ready':region===creek?'creek-not-ready':'orchard-not-ready');
       } finally {joining=false;}
       if(!ready||!written||!placed||!landing.check('placed')||w.physics.bodies.get(actor)!==placed||
