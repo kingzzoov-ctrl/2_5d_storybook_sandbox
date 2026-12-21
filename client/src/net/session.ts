@@ -46,6 +46,7 @@ import { isTerrainFrame } from '../../../shared/net/terrain.ts';
 import { ClientStateStore, type ApplyResult } from './state_store.ts';
 /* ★ WS-FND-182:块存储 —— 与 `state_store.ts` 同一纪律(纯数据,不 import three)。 */
 import { ClientChunkStore, type StoredChunk } from './chunk_store.ts';
+import { bindConnectionTerrainForMovement } from './terrain_cells.ts';
 /* ★ WS-FND-228:地面掉落物下行帧的解码(纯函数在 `stage/`,有判据)。 */
 import { parseGroundFrame, type GroundItemWire } from '../stage/ground_items.ts';
 /* ★ WS-FND-231:Boss 站位下行帧的解码(纯函数在 `stage/`,有判据)。 */
@@ -437,7 +438,7 @@ export interface SessionHandle {
    * 省略时退化为自建(只有单测 / 冒烟才该这样用)。
    */
   readonly chunks: ClientChunkStore;
-  /** 寻路只认本连接 welcome 后落地的块；显示与移动预测仍读 chunks。 */
+  /** 寻路与移动预测只认本连接 welcome 后落地的块；显示仍读 chunks。 */
   readonly connectionTerrain: Pick<ClientChunkStore, 'get' | 'terrainRevision'> & {
     /** 当前 socket 仍打开、已握手；不代表周围地形已收到。 */
     readonly ready: boolean;
@@ -898,7 +899,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
   let ordinaryRoom: OrdinaryRoomView | null = null;
   let terrainOwner: WebSocketLike | null = null;
   // 仅保留这代每个 key 最后一个实际落地的快照引用。解码每次新造 tiles，
-  // 共享存储整块替换；旧 socket 即便写回共享库，也不能覆盖这份寻路证据。
+  // 共享存储整块替换；旧 socket 即便写回共享库，也不能覆盖本连接的寻路和碰撞读数。
   const connectionChunks = new Map<string, StoredChunk>();
   let connectionTerrainRevision = 0;
   const beginConnectionTerrain = (owner: WebSocketLike | null): void => {
@@ -929,6 +930,13 @@ export function createSession(opts: SessionOptions): SessionHandle {
     return room !== null && room.socket === source && room.epoch === epoch
       && isCurrentOpenSocket(source) && state === 'live' && store.localPlayerId === room.playerId ? room : null;
   };
+  bindConnectionTerrainForMovement(chunkStore, {
+    get ready() {
+      const room = socket === null ? null : ordinaryRoomOf(socket);
+      return room?.ownFull === true && !store.authorityStale && connectionTerrain.ready;
+    },
+    get: (key: string) => connectionTerrain.get(key),
+  });
   /** 待重连定时器;`null` = 当前没有在排。 */
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   /** 调用方**主动** `close()` ⇒ 不再自动重连(见 `autoReconnectMs`)。 */
