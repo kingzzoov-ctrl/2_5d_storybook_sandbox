@@ -780,7 +780,7 @@ function openDbFile(path: string, nowMs: number): DbLike {
     const dir = dirname(path);
     if (dir !== '' && dir !== '.') mkdirSync(dir, { recursive: true });
   }
-  const db = openNodeSqlite(path);
+  const db = openNodeSqlite(path, 'ordinary-world');
   /* 初始化失败时尝试关闭本次自开的连接，不返回半初始化的句柄。 */
   try {
     db.bootstrap(nowMs);
