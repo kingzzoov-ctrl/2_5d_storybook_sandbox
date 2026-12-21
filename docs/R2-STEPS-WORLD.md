@@ -64,6 +64,8 @@
 
 ## R2-WLD-02
 
+> 已合、未运行：[#685](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/685) 受信田版 H/F 原观察按本人当前实际刚体核原干足格与邻人间距，不用假想格心。原同格、湿脚、失权和证据不足仍拒；G 返程规则和待批南肩、双磨、J、章节均未改。 未测试。
+
 > 留待审：[#665](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/665) 原磨、秤及本人当帧干脚读数供审；干中心线不等于通行，未开水驱或料斗。 未挂新权限。
 
 > **退路留草稿**｜[#625](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/625) 核本人原田脚经原三格干带连通 G、H、J，仍走原首次取麦和播收检查。未知、淹水或实际断开的路不放；不改地图、水闸或磨试。未合未运行。
