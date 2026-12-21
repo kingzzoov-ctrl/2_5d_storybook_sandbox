@@ -104,6 +104,10 @@
 
 [#719](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/719) 已合：普通《集市的明信片》催办改为到星沙集市篝火西南一带找驼铃，说明只是捎话，不用从包里取实物。原来近身本人搭话和奖项照旧；不保证实时站位。仅静审，未运行。
 
+[#727](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/727) 已合：普通《蹦蹦绵羊》已接催办说明六把柔韧风草留在本人包里，走近团团再交，不必先喂羊。原交付、奖励、满包和下一口信不变。仅静审，未运行。
+
+[溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
+
 [绯樱外梯与 W1 练习作者稿](R2-QUE-05-CRIMSON-OWN-EXTERIOR-AND-W1-SIGN.author.json) 只描述原隔离两台检测、本人确认与签练习的顺序；非真实信件、正式岗位或任务结算。 [夜窑首校风作者稿](R2-WLD-05-NIGHT-KILN-K4-VENT-CHECK.author.json) 只给未来正式受理和真设备前提、原地形与撤路；现隔离标记不测风、不发正式工单或开门。
 
 [溪湾 D3 路线作者稿](R2-QUE-07-CREEK-OWN-CURRENT-ECOLOGY-CHOICE.author.json) 只描述如何用原已授权本人当前路线索引显示所选，不登记出工、不暴露新的读口或换线权。 [晨曦归灯到西书签作者稿](R2-WLD-03-DAWN-RETURN-LAMP-WEST-BOARD.author.json) 只记两条已铺本地路与共用窄口，不改入溪湾及原个人水尺。
