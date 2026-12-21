@@ -71,11 +71,11 @@
 ## 当前六路认领
 
 本次普通世界已合：[#663](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/663) 普通原线芯配方只在确认发成品和退材料都放不下时于扣料前拒绝。 [#664](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/664) 本人已恢复较高等级时，不把原较低等级的余数拼进去；同级经验照旧。 [#666](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/666) 原获准柜台仅在本人这单实际买走最后一件时说明，不称当前仍售罄。　留审：[#665](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/665) 原磨、秤及本人当帧干脚读数供审；干中心线不等于通行，未开水驱或料斗。 下列均为静态进度，不算体验验收。
-受信新房已合：[#673](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/673) 仅在全部目标房确证无历史的受信新装配启用共用水页存档保护；短周期、离房／过界、关房均走原写根，未变只保留原水页，合法清零写实零。旧 NULL、既存双房日志或无法证实的新旧混合组照旧；不等于冷档恢复、逐块回读或整房关停验收。 旧档仍不自动恢复，双磨不启。
+受信新房已合：[#673](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/673) 仅当受信新装配的每间目标房均确证没有既有地形块、屋顶或世界状态行时启用共用水页存档保护；短周期、离房／过界、关房均走原写根，未变只保留原水页，合法清零写实零。旧 NULL、既存双房日志或无法证实的新旧混合组照旧；不等于冷档恢复、逐块回读或整房关停验收。 旧档仍不自动恢复，双磨不启。
 本次主干新增：[#660](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/660) 受信河原首株在真正发麦前核对本人当前背包与同档原存，不符不扣发、不取株；不是分粮或磨粉。 [#659](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/659)《问问水位》催办改指金穗农庄篝火东南一带，不再误让本人等老浆收竿；不保证人物当前脚位，不改交件条件。　留审：[#661](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/661) 绯樱隔离练习需先在 W1 领本人原具，再用同一次未签借具读 W4/W5；正式当班与交通均未接。 静态复核，不算体验验收或开放。
 2026-12-21 北京时间。主干实际范围：[#657](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/657) 晨曦原邮站只在本人的领任章账真正提交、且仍是本次访次与原站后才报已领任。仅原受信房，不发实体信、不签收、不开放入口；未运行。 现有六路认领与下一步如下；设计草稿不是正式接入。
 
-- 总装代理已交局部：[INT-03](R2-STEPS-HOST.md#r2-int-03) [#673](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/673) 共用共房水页保护；旧世界恢复和整体关停仍待。
+- 总装代理已交局部：[INT-03](R2-STEPS-HOST.md#r2-int-03) [#673](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/673) 共用水页保护；旧世界恢复和整体关停仍待。
 - 世界代理进行中：[WLD-04](R2-STEPS-WORLD.md#r2-wld-04)，云缆原撤路的真实起点与接收缺口；[#665](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/665) 仅河原读数草稿。
 - 经济代理进行中：[ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02)，正式首株后下一次真实播种的逐粒去向；不启双磨。
 - 战斗代理进行中：[CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04)，普通 Boss 失败回程的原实际行为；装备仍缺实际原实例与槽。
