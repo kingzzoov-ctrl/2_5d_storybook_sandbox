@@ -70,7 +70,7 @@
 
 ## 当前六路认领
 
-2026-12-21 北京时间。13:30 六路已领取新子项：[总装](R2-STEPS-HOST.md#r2-int-03)、[世界](R2-STEPS-WORLD.md#r2-wld-07)、[任务](R2-STEPS-STORY.md#r2-que-05)、[经济](R2-STEPS-ECONOMY.md#r2-eco-03)、[战斗](R2-STEPS-COMBAT.md#r2-cmb-03)、[居民](R2-STEPS-LIFE.md#r2-npc-04)。下表保留交付依赖顺序；只有指定范围独立复审并进主干才勾选。运行验证仍单列。
+2026-12-21 北京时间。13:43 六路转向原生剧情和地图的首个接线：[总装](R2-STEPS-HOST.md#r2-int-04)、[世界](R2-STEPS-WORLD.md#r2-wld-06)、[任务](R2-STEPS-STORY.md#r2-que-01)、[经济](R2-STEPS-ECONOMY.md#r2-eco-04)、[战斗](R2-STEPS-COMBAT.md#r2-cmb-04)、[居民](R2-STEPS-LIFE.md#r2-npc-01)。下表仍是整体交付依赖顺序；只为独立复核且并入主干的明确范围勾选。未运行的保留待验，普通 R2 未开放。
 
 | 路 | 下一件待领 | 交件边界与依赖 |
 | --- | --- | --- |
