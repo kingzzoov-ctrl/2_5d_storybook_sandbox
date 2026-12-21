@@ -277,6 +277,8 @@
 
 ## R2-WLD-06
 
+> [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
+
 > [回页第一北支作者稿](R2-WLD-06-ARCHIVE-FIRST-NORTH-RELAY.author.json) 只记原源台到北端及同岸退出、本人隔离试验写入的意义。未接实际供电、正式工单、终章或入场。
 
 > 上轮子项交接｜[#708](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/708) 回页北支作者稿只记录原隔离试验会留下本人的观察标记与原退路；未执行、未开正式门。

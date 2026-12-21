@@ -178,6 +178,8 @@
 
 ## R2-NPC-03
 
+> [#729](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/729) 已合：普通《旧门的图》本人已接时，砚书指向考古营篝火西北一带找嘀嗒捎话，不需包里实体图。原本人近身、原门、奖项、其它口信和权限照旧；仅静审，未运行。
+
 > [#712](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/712) 已合：《矮墙补一补》提醒把八块云母圆石留在本人包里，走近灰再交，不用把石头扔地上或等他站岗。不改本人原提交条件、任务次序、排班、位置或奖励。仅静审，未运行。
 
 > 上轮子项交接｜[#712](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/712) 灰的八石留包，原近身交付不等夜岗。 仅静审，未运行。
