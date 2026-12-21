@@ -3,6 +3,7 @@
 import { bindOrchardCrops } from './r2_orchard_crop_cycle.ts';
 import { createHash } from 'node:crypto';
 import type { SqliteDb } from '../db/driver.sqlite.ts';
+import { observePlayerLedger } from '../db/repo.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import { FIRST_WHEAT, ORCHARD_MAP, ORCHARD_FIELDS } from '../world/chapters/orchard_valley_scene.ts';
 import { dawnCreekTransactionState, type FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
@@ -159,6 +160,16 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
         if(prior)return same(prior,a)&&prior.request===request?receipt(prior):deny('wheat-already-taken');
         if(!allowed())return deny('not-at-original-wheat');
         const before=digest(actorId);
+        // The staged gather rewrites the whole bag. A current persisted hash
+        // alone does not establish that the writer's live bag is its preimage.
+        const cold=observePlayerLedger(store,actorId);
+        if(cold.kind!=='canonical-positive'&&cold.kind!=='canonical-empty')
+          return deny('wheat-bag-unconfirmed');
+        const hot=room.exportPlayerLedgers().get(actorId),savedBag=cold.ledger;
+        if(!hot||savedBag.total!==hot.total||savedBag.counts.size!==hot.counts.size||
+           [...savedBag.counts].some(([id,n])=>hot.counts.get(id)!==n)||
+           !allowed()||digest(actorId)!==before||!active())
+          return deny('wheat-bag-unconfirmed');
         // From the first possible character write an unknown outcome always
         // retains the request and original digest, even if staging throws.
         attempt.pending={actorId,visit,request,before};
