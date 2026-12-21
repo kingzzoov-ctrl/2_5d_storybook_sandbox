@@ -266,7 +266,7 @@
 
 > [#723](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/723) 已合：原手机面板只在同一连接本人这次投料明确在执行前被限流或拒权时，改显示「这次投炉未执行，未扣材料，也没发成品」，不再沿用上一炉产出。取回、退款和结果不明走原路；仅静审，未运行。
 
-> 上轮子项交接｜[#723](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/723) 手机本次明确未执行才替换旧成功，不改取回。同安装首株未见重复领取。 仅静审，未运行。
+> 上轮子项交接｜[#723](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/723) 手机本次明确未执行才替换旧成功，不改取回。 仅静审，未运行。
 
 > [#709](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/709) 已合：原普通炼金本炉真实扣两件河畔红黏土、发一块红砖，但原陈列没收录时，分开提示制作成功和未入陈列。不改扣发、退款、配方、权限或其他提示。仅静审，未运行。
 
