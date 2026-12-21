@@ -108,7 +108,7 @@
 
 > [溪湾本人 D2 返件作者稿](R2-QUE-03-D2-OWN-STAMPED-RETURN.author.json) 只说明本人同一盖章原件在未签收时的原台归还；岔口只经过，走到不等于归还，未接新入口或读。
 
-> 执行中：任务代理｜溪湾 D2 本人显式收件后如何回原台、与原回执隔离｜12 月 21 日 17:30 北京时间｜基线 `b51d2feec1e8ec55fb596e1ec7805d2de4c881f2`。
+> 上轮子项交接｜[#722](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/722) D2 本人退件、[#725](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/725) 河原同人首播回田只有原证作者稿，未登记新章。 仅静审，未运行。
 
 > [溪湾 D1 工后见证作者稿](R2-QUE-03-D1-WORKING-NURSERY-WITNESS.author.json)：本人已真装且章账记出工，才去原育苗圃干岸看水；不是初查岔口、公水卡或找人签字。未注册。
 
@@ -353,6 +353,8 @@
 **回页本人对照札记（[#524](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/524)，任务数据）。** 先保留夜窑等回铃与回页北簿四栏写「清晨」两种事实，不推断谁下令或实际同刻。只读本人原受理下已核的原札记；潮盐两联和本人当代工单仍分别核收，单凭札记不认固定步、下一步或结案，不扩大已有隔离只读许可。
 
 ## R2-QUE-07
+
+> 执行中：任务代理｜溪湾 D3 本人护巢后第一原岸步骤，跟队友与公水分账｜12 月 21 日 17:46 北京时间｜基线 `7eb5a18a9e779ed8aafed59f2bf1d59ff0f3920c`。
 
 > [溪湾 D3 路线作者稿](R2-QUE-07-CREEK-OWN-CURRENT-ECOLOGY-CHOICE.author.json) 只描述如何用原已授权本人当前路线索引显示所选，不登记出工、不暴露新的读口或换线权。
 
