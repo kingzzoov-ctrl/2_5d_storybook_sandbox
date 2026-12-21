@@ -815,6 +815,15 @@ type AssetCheckpointInput =
   | { playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot> | undefined }
   | { playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot>; snapshotRows: readonly PlayerSnapshotRow[] };
 
+const ordinaryV1ProgressionRead = new WeakMap<WorldSim, (db: DbLike, actorId: string) => boolean>();
+
+/** 只给原普通装配的成长读口绑定，不授予加入、动作或写存档权限。 */
+export function bindOrdinaryV1ProgressionRead(
+  host: WorldSim, current: (db: DbLike, actorId: string) => boolean,
+): void {
+  if (!ordinaryV1ProgressionRead.has(host)) ordinaryV1ProgressionRead.set(host, current);
+}
+
 /** 原生整档同次返回的范围证明，不是某个角色的存盘收据。 */
 const nativeLongSnapshotCoverage = new WeakMap<object, {
   readonly report: object;
@@ -8700,7 +8709,8 @@ export class WorldSim {
    * ```text
    * level 取 max(本进程, 库里)  —— 覆盖会把高等级**降回**旧档
    * exp   只在「本进程这一档的经验为 0」时采用库里的值 —— 那正是刚被
-   *       restoreFromProfile 建出来的空档;手上有经验的档更新,不许被旧快照抹掉
+   *       restoreFromProfile 建出来的空档;手上有经验的档更新,不许被旧快照抹掉。
+   *       在已确认的普通 V1 当前宿主上，库里的旧等级经验也不补入更高等级。
    * ```
    * ★ 这里**不走 gainExp**:那是「打怪涨经验」的语义(按升级重新结算溢出与连升),
    *   读档要的是「这一份值就是权威」。用 gainExp 会把同一段经验**再结算一次**。
@@ -8723,7 +8733,12 @@ export class WorldSim {
     const level = Math.max(cur?.level ?? 1, row.level);
     const base = cur ?? createProgress(playerId);
     let p = setLevel(base, level);
-    if ((cur?.exp ?? 0) === 0) p = { ...p, exp: row.exp };
+    const emptyLevelExp = (cur?.exp ?? 0) === 0;
+    const oldLevelExp = emptyLevelExp && row.exp > 0 && row.level < p.level &&
+      row.userId === playerId && cur?.playerId === playerId &&
+      this.playerIds.has(playerId) && this.physics.bodies.has(playerId) &&
+      ordinaryV1ProgressionRead.get(this)?.(db, playerId) === true;
+    if (emptyLevelExp && !oldLevelExp) p = { ...p, exp: row.exp };
     this.progresses.set(playerId, p);
     const derived = this.maxHpForLevel(playerId, p.level);
     if (derived !== null) this.syncMaxHp(playerId, derived);
@@ -8732,7 +8747,7 @@ export class WorldSim {
       level: p.level,
       exp: p.exp,
       talent: (row.talent ?? []).length,
-      reason: 'ok',
+      reason: oldLevelExp ? 'older-level-exp-not-adopted' : 'ok',
     };
   }
 

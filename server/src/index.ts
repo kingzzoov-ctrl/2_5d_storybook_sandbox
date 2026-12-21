@@ -97,7 +97,7 @@
  * 本文件遵守上述全部约束,由 `scripts/verify.ts` 的「可擦除语法」一节守着。
  */
 
-import { WorldSim } from './sim/world_sim.ts';
+import { WorldSim, bindOrdinaryV1ProgressionRead } from './sim/world_sim.ts';
 /* ★ D-06:归档口要接给世界 —— 只 import **类型**与那一个写入函数;
    世界的归档回执形状(`WorldArchiveReceipt`)与 `repo.ts` 的
    `WorldArchiveSummary` 由下面 `makeArchiveSink` 的**字段搬运**对齐
@@ -755,6 +755,14 @@ export function assemble(deps: AssembleDeps = {}): Assembled {
   const runtime = new RoomRuntime(rtOpts, db);
   if (deps.overworld === true && deps.design !== true && ownConnection !== null &&
       nativeStatus === true && db instanceof SqliteDb && host instanceof WorldSim) {
+    bindOrdinaryV1ProgressionRead(host, (candidateDb, actorId) => {
+      const member = runtime.members.get(actorId);
+      return candidateDb === db && runtime.db === db && runtime.worldSaveHost === host &&
+        runtime.status === RoomStatus.OPEN && runtime.id === roomId &&
+        runtime.state.roomId === roomId && host.roomId === roomId &&
+        member !== undefined && member.userId === actorId && member.connected &&
+        runtime.playerState(actorId)?.id === actorId;
+    });
     bindOrdinaryV1LegacyBuyHold(host, (state) =>
       runtime.status === RoomStatus.OPEN && runtime.db === db && runtime.worldSaveHost === host &&
       runtime.id === roomId && state === runtime.state && state.roomId === roomId &&
