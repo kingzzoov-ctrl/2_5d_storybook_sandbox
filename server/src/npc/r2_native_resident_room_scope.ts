@@ -34,6 +34,7 @@ function sameIds(ids: readonly string[], rows: readonly Record<string, unknown>[
 }
 
 function verifyNativeRows(db: SqlConnection, roomId: string, ids: readonly string[], needsEmptyRoom: boolean): void {
+  const seen = new Set<string>();
   for (const table of nativeTables) {
     const native = db.get('SELECT type FROM sqlite_master WHERE name=? COLLATE NOCASE', [table]);
     if (!native) continue; // Fresh store: no native tables yet.
@@ -42,7 +43,11 @@ function verifyNativeRows(db: SqlConnection, roomId: string, ids: readonly strin
       throw Error('Cannot reserve a populated native room without verified migration');
     for (const id of ids) {
       const prior = db.get('SELECT room_id FROM ' + table + ' WHERE npc_id=?', [id]);
-      if (prior && prior.room_id !== roomId) throw Error('Native NPC ID belongs to another room');
+      if (!prior) continue;
+      if (prior.room_id !== roomId) throw Error('Native NPC ID belongs to another room');
+      // A same-room archive cannot coexist with a loadable row for this ID.
+      if (seen.has(id)) throw Error('Native NPC ID has both live and archived rows');
+      seen.add(id);
     }
   }
 }
