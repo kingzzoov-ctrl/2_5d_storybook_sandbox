@@ -11,9 +11,9 @@ const key=(x:unknown):x is string=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9.
 const count=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
 type ReadTerraces<S>=ReturnType<typeof bindOrchardTerraces<S>>['actions']['read'];
 
-export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:ReadTerraces<S>){
+export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:ReadTerraces<S>,hold:(value:boolean)=>void){
   const {db,world:w,installation,room}=host;
-  const race=mountOrchardRaces(w);
+  const race=mountOrchardRaces(w,hold);
   const day=()=>w.exportRoomSystemsSnapshot().dayIndex;
   const idle=()=>dawnCreekTransactionState(db)==='idle';
   const active=()=>dawnCreekTransactionState(db)==='active';
@@ -60,9 +60,10 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
       const a=host.current(s),today=day();
       if(!a||!count(today))return deny('no-current-orchard-visit');
       const t=terraces(s);
+      if(t.status!=='own-terrace-readings'||t.visit!==a.visit)return deny('mills-unavailable');
       const current=(side:OrchardWheel)=>{
         const r=receipt(a,side,today);
-        return r&&race.original(side)&&t.status==='own-terrace-readings'&&t.compared&&
+        return r&&race.original(side)&&t.compared&&
           r.dry===t.dry?.request&&r.flood===t.flood?.request?r:null;
       };
       const west=current('west'),east=current('east');

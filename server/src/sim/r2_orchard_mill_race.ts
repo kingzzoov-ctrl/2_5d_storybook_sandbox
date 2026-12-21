@@ -1,9 +1,9 @@
 /** One manual lift and gravitational return. Only the live solver can turn
- * a wheel. Neither the dry preflight nor an old stroke supplies shaft work. */
+ * a wheel. A previous stroke cannot supply shaft work. */
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { TICK_HZ } from '../../../shared/types/physics.ts';
 import { CHUNK_W } from '../world/chunk.ts';
-import { CAP, type FluidField } from '../world/fluid.ts';
+import { CAP } from '../world/fluid.ts';
 import { MILL_RACES, type OrchardCell } from '../world/chapters/orchard_valley_scene.ts';
 import type { WorldSim } from './world_sim.ts';
 
@@ -15,7 +15,7 @@ export function brakeLoad(side: OrchardWheel) {
   return side === 'west' ? 50 : 100;
 }
 
-export function mountOrchardRaces(w: WorldSim) {
+export function mountOrchardRaces(w: WorldSim, hold: (value: boolean) => void) {
   const { grid, fluid } = w;
   // Keep the real fluid budget per world frame, but do not let repeated
   // attempts at one wheel borrow the other wheel's entire cooldown.
@@ -57,40 +57,23 @@ export function mountOrchardRaces(w: WorldSim) {
   const original = { west: station('west'), east: station('east') };
   if (!original.west() || !original.east()) throw Error('Invalid Orchard mill installation');
 
-  function lift(f: FluidField, side: OrchardWheel) {
-    const { head, pool } = MILL_RACES[side];
-    const available = f.amountAt(...pool), lifted = Math.floor(available / 2);
-    f.setCell(...pool, { amount: available - lifted });
-    f.setCell(...head, { amount: lifted });
-    const before = f.amountAt(...head), lower = f.amountAt(...pool);
-    const report = f.step();
-    const out = before - f.amountAt(...head), into = f.amountAt(...pool) - lower;
-    // Total edge work equals both endpoint deltas, so even a second edge
-    // carrying one unit (including a detour) disqualifies the whole stroke.
-    if (report.phaseChanges || report.consumedByPhase || report.consumedLava ||
-        out !== lifted || out !== into || report.moved !== out ||
-        f.kindAt(...head) !== 'WATER' || f.kindAt(...pool) !== 'WATER') return null;
-    return out;
-  }
-
   function stroke(side: OrchardWheel) {
     if (w.frame <= advanced || w.frame < nextFrame[side] || !original[side]()) return null;
     advanced = w.frame;
     nextFrame[side] = advanced + TICK_HZ;
-    // The solver visits a bounded subset. If the outlet was skipped, only
-    // advance its cursor on the idle field, and only if nothing can move.
-    const predicted = lift(fluid.clone(), side);
-    if (!predicted) {
-      const idle = fluid.clone().step();
-      if (!idle.moved && !idle.phaseChanges) fluid.step();
-      return null;
-    }
-    failed = true;
-    const flow = lift(fluid, side);
-    if (!flow || flow !== predicted) throw Error('Unconfirmed Orchard stroke');
-    failed = false;
-    if (!original[side]()) throw Error('Orchard race changed');
     const { head, pool } = MILL_RACES[side];
+    // Stop writes before the first real mutation. An unverified restore
+    // leaves both the installation and this mount held, including on throw.
+    hold(true);
+    failed = true;
+    const flow = fluid.stepClosedLift(...head, Math.floor(fluid.amountAt(...pool) / 2));
+    failed = false;
+    if (advanced !== w.frame || !original[side]()) {
+      failed = true;
+      throw Error('Orchard race changed');
+    }
+    hold(false);
+    if (!flow) return null;
     const drop = grid.elevAt(...head) - grid.elevAt(...pool);
     return Object.freeze({ flow, drop, frame: w.frame });
   }

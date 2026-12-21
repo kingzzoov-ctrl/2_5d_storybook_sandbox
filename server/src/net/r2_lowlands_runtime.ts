@@ -79,10 +79,11 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   if(dawnCreekTransactionState(db)!=='idle')throw Error('R2 Lowlands requires SQLite outer-transaction status');
   let retired=false,arrivalUnconfirmed=false,benchPaused=false,wheatPaused=false;
   let bound:ReturnType<typeof assembleFormalDawnAndCreekOpening<S,J>>|null=null;
-  function canWrite(){return !wheatPaused&&!benchPaused&&(!bound||bound.bridge.unconfirmedCrossing()===null);}
+  let millWaterHeld=false;
+  function canWrite(){return !millWaterHeld&&!wheatPaused&&!benchPaused&&(!bound||bound.bridge.unconfirmedCrossing()===null);}
   function validSave() {return canWrite()&&openedSave();}
   function openedSave() {
-    if(retired)return false;
+    if(retired||millWaterHeld)return false;
     let o:ReturnType<typeof authority.opened>;
     try {o=authority.opened();} catch {o=null;}
     if(o?.db!==db||o.dawnRoomId!==roomId||o.creekRoomId!==creekRoomId||!same(o.domain,domain)||
@@ -154,7 +155,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     // original reservation writes. A mixed or unreadable group keeps its
     // existing load path (including two-room journal recovery), unprotected.
     protectFreshWorlds=noOriginalWorldAssets();
-    if(orchardResidents&&!protectFreshWorlds)throw Error('Native Orchard residents require fresh world assets');
+    if((orchardResidents||orchardMills)&&!protectFreshWorlds)throw Error('Orchard services require fresh world assets');
   });
   if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('installing')||!validSave())
     throw Error('Unconfirmed Lowlands installation');
@@ -777,7 +778,13 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       (phase==='installing'||(canWrite()&&readOrchardSaveHold?.()===false))):null;
   let residentsSaved=!residents;
   const terraces=observations?bindOrchardTerraces(observations):null;
-  const mills=observations&&terraces&&orchardMills?bindOrchardMills(observations,terraces.actions.read):null;
+  const mills=observations&&terraces&&orchardMills?bindOrchardMills({
+    ...observations,
+    current(s){
+      const a=observations.current(s);
+      return readOrchardSaveHold?.()===false?a:null;
+    },
+  },terraces.actions.read,value=>{millWaterHeld=value;}):null;
   const wheat=high&&orchardFields?bindOrchardFirstWheat<S>({
     store:writers.adapters[orchard],domain,installation,room:high.room,world:high.world,
     pause:value=>{wheatPaused=value;},
