@@ -81,7 +81,7 @@ export interface TrustedDawnCreekRuntime<S,J> {
    * with these synchronous calls; do not call from a transport/async effect. */
   canStand(region:Area,version:string,foot:Foot,actorId:string):boolean;
   /** Installed only with the third room and the same guarded character writer. */
-  orchardBanksClear?(actor:string):boolean;
+  orchardBanksClear?(actor:string,returningFromOrchard?:boolean):boolean;
   /** C1 reads real water, committed work/outbox and completion-time party state. */
   creek:ChapterUpstream<S>;
 }
@@ -376,7 +376,8 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
         const b=liveBody(a.actor),pair=b?gateAt(a.region,b.position):null;
         if(!pair)return reason('physical-crossing-unavailable');
         const {source:from,target:to}=pair,dest=to.area;
-        if((dest===orchard||a.region===orchard)&&(!hasOrchard||!host.orchardBanksClear?.(a.actor)))
+        if((dest===orchard||a.region===orchard)&&
+            (!hasOrchard||!host.orchardBanksClear?.(a.actor,a.region===orchard&&dest===creek)))
           return reason('north-banks-unavailable');
         if(a.visit>=Number.MAX_SAFE_INTEGER||!b||!onPad(b.position,from.crossing)||
           !host.canStand(a.region,from.version,from.crossing,a.actor)||
