@@ -92,6 +92,8 @@
 
 [#705](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/705) 已合：原受信晨曦同本人回原桶，可回看已提交的观察阶段；不重复写账、不生成本访新回执。原公示牌确认仍要本人另做，不改邮站、早期材料或普通入口。仅静审，未运行。
 
+[#709](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/709) 已合：原普通炼金本炉真实扣两件河畔红黏土、发一块红砖，但原陈列没收录时，分开提示制作成功和未入陈列。不改扣发、退款、配方、权限或其他提示。仅静审，未运行。
+
 [糖汐原炉实收作者稿](R2-ECO-06-SUGAR-ORIGINAL-OVEN-INTAKE.author.json) 区分入炉前本人托管的西、东原粉与实际耗尽后同托管的一份封装吐司；生产没有实收写者，未注册。
 [糖汐首次低沟尺作者稿](R2-WLD-07-SUGAR-LOW-GAUGE-RETURN.author.json) 只记去回两条原短步路与原训练动作；成功只记同人训练标记，不是只读权限、不领件或写正式章。
 
