@@ -58,7 +58,7 @@ import {
   acceptQuest, itemCountOf, questStatusOf, talk,
   type NpcPlayerState, type QuestOutcome, type QuestReward, type QuestStatus,
 } from '../../npc/dialogue.ts';
-import { currentQuestOf, relayDueAt, storyQuestIds, type QuestView } from '../../npc/story_quests.ts';
+import { currentQuestOf, relayDueAt, storyGateOpen, storyQuestIds, type QuestView } from '../../npc/story_quests.ts';
 import { storySpots, storyTable } from '../../npc/story_wiring.ts';
 import {
   isWitnessableBoss, STORY_BOSS_WITNESS_KIND, witnessOfEvent,
@@ -604,6 +604,21 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
                 step.quests.quest_finale_finale3 === 'completed' &&
                 storyViewFor(near, step.quests)?.id === 'quest_finale_finale4') {
               line = '口信我收到了。先别走，再跟我聊一句，我还等着《晨曦调》的第九声。';
+            } else if (story.id === 'quest_finale_finale2' && story.giver === 'npc_watchman' && near.id === 'npc_tick') {
+              // Only project the next selected report from this actor's actual
+              // newly written ledger. Receiving the relay never starts it.
+              const saved = npcTalkLedgerOf(roomId, ctx.actorId);
+              const next = storyViewFor(near, saved.quests);
+              if (saved.quests === step.quests && saved.quests.quest_finale_finale1 === 'completed' &&
+                  storyGateOpen('C', saved.quests) && next?.id === 'quest_finale_finale3' &&
+                  next.kind === 'report' && next.giver === near.id && next.to === near.id) {
+                const status = questStatusOf(saved, next.id);
+                if (status === 'available') {
+                  extra.nextStoryQuestId = next.id;
+                  extra.nextStoryQuestTitle = next.title;
+                  extra.nextStoryQuestStatus = status;
+                }
+              }
             }
           }
           extra.turnedIn = true;
