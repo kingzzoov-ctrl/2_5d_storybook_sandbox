@@ -1,12 +1,14 @@
 /** One fresh Orchard installation. The SQL journal owns each transition.
  * Live references identify the exact plant and the exact two-grain drop. */
 import type { SqliteDb } from '../db/driver.sqlite.ts';
+import { observePlayerLedger } from '../db/repo.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import { ORCHARD_PLOTS } from '../world/chapters/orchard_valley_scene.ts';
 import { dawnCreekTransactionState } from './r2_dawn_creek_formal_host.ts';
 import type { RoomRuntime } from './room.ts';
 
 type Seat=Readonly<{actorId:string;visit:number}>;
+type Origin=Readonly<{actorId:string;after:string;request:string;visit?:number;sameSingletonBody?:(()=>boolean)|undefined}>;
 type Plant=NonNullable<ReturnType<WorldSim['plantHandWheat']>>;
 type Lot=NonNullable<ReturnType<Plant['harvest']>>;
 type Plan=Extract<ReturnType<RoomRuntime['stageVisitFarm']>,{ok:true}>;
@@ -19,7 +21,7 @@ interface Host<S>{
   store:SqliteDb;room:RoomRuntime;world:WorldSim;installation:string;
   seat(s:S,recovery:boolean):Seat|null;
   atPlot(actor:string,plot:number):boolean;
-  source():{actorId:string;after:string;request:string}|null;
+  source():Origin|null;
   digest(actor:string):string;
   pause(value:boolean):void;
   revoked(actor:string,visit:number):boolean;
@@ -39,6 +41,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
   const active=()=>dawnCreekTransactionState(db)==='active';
   const plots=new Map<number,Live>();
   let last:Row|undefined,held:Attempt|undefined,busy=false;
+  let nativeWitnessInstalled=false;
   function install(){
     if(!active())throw Error('No crop installation transaction');
     db.exec(`CREATE TABLE ${table} (
@@ -46,8 +49,12 @@ export function bindOrchardCrops<S>(host:Host<S>){
       actor TEXT NOT NULL,visit INTEGER NOT NULL CHECK(visit>0),request TEXT NOT NULL UNIQUE,
       action TEXT NOT NULL CHECK(action IN ('sow','harvest','pickup')),plot INTEGER NOT NULL CHECK(plot BETWEEN 1 AND 5),
       plant INTEGER NOT NULL CHECK(plant>0 AND plant<=seq),balance INTEGER NOT NULL CHECK(balance>=0),
-      before_hash TEXT NOT NULL,after_hash TEXT NOT NULL, UNIQUE(plant,action)
+      before_hash TEXT NOT NULL,after_hash TEXT NOT NULL,
+      native_first_wheat_request TEXT CHECK(native_first_wheat_request IS NULL OR
+        (seq=1 AND action='sow' AND plant=1 AND balance=0 AND before_hash=source AND native_first_wheat_request<>request)),
+      UNIQUE(plant,action)
     ) STRICT`);
+    nativeWitnessInstalled=true;
   }
   function read(request?:string){
     const row=db.get(`SELECT * FROM ${table} `+(request===undefined?'ORDER BY seq DESC LIMIT 1':'WHERE request=?'),
@@ -69,6 +76,34 @@ export function bindOrchardCrops<S>(host:Host<S>){
     return a.seq===b.seq&&a.source===b.source&&a.actorId===b.actorId&&a.visit===b.visit&&
       a.request===b.request&&a.action===b.action&&a.plot===b.plot&&a.plant===b.plant&&
       a.balance===b.balance&&a.before===b.before&&a.after===b.after;
+  }
+  // Evidence only. Existing installs and unconfirmed optional reads still
+  // use the same original sow and never refer to the optional column in SQL.
+  function naturalRequest(r:Row,origin:Origin):string|null {
+    const sameBody=origin.sameSingletonBody;
+    if(!nativeWitnessInstalled||r.seq!==1||r.action!=='sow'||r.visit!==origin.visit||r.before!==origin.after||
+       origin.actorId!==r.actorId||!valid(origin.request)||origin.request===r.request)return null;
+    try {
+      if(!active()||sameBody===undefined||!sameBody()||
+         !db.all(`PRAGMA table_info(${table})`,[]).some(col=>col.name==='native_first_wheat_request'&&
+           col.type==='TEXT'&&col.notnull===0&&col.pk===0))return null;
+      const observed=observePlayerLedger(store,r.actorId);
+      if(observed.kind!=='canonical-positive'||observed.ledger.counts.get(123)!==1)return null;
+      const hot=room.exportPlayerLedgers().get(r.actorId),cold=observed.ledger;
+      return hot&&hot.total===cold.total&&hot.counts.size===cold.counts.size&&
+        [...cold.counts].every(([id,n])=>hot.counts.get(id)===n)&&
+        host.digest(r.actorId)===r.before&&active()&&sameBody()
+        ? origin.request:null;
+    }catch{return null;}
+  }
+  function addReceipt(r:Row,natural:string|null){
+    const fields='seq,installation,source,actor,visit,request,action,plot,plant,balance,before_hash,after_hash';
+    const values=[r.seq,installation,r.source,r.actorId,r.visit,r.request,r.action,
+      r.plot,r.plant,r.balance,r.before,r.after];
+    // The optional witness belongs to the original row, not a new inventory
+    // or authorization. No marker is read by the existing behavior.
+    return natural===null?db.run(`INSERT INTO ${table} (${fields}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,values):
+      db.run(`INSERT INTO ${table} (${fields},native_first_wheat_request) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,[...values,natural]);
   }
   function current(s:S,row:Seat,recovery=false){
     const seat=host.seat(s,recovery),source=host.source();
@@ -155,6 +190,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
         if(!allowed())return deny('wrong-plot-or-stage');
         const [x,y]=ORCHARD_PLOTS[plot-1]!.soil;
         if(action==='harvest'&&!room.authorize(actorId,'GATHER').allowed)return deny('harvest-not-allowed');
+        const natural=naturalRequest(row,source);
         attempt.pending=c;
         if(action!=='harvest'){
           const plan=room.stageVisitFarm(store,actorId,x,y,action,()=>physical(c));
@@ -165,10 +201,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
             throw Error('Unexpected crop transfer');
           row.after=host.digest(actorId);
         }
-        if(!allowed()||!same(last,read())||db.run(`INSERT INTO ${table}
-          (seq,installation,source,actor,visit,request,action,plot,plant,balance,before_hash,after_hash)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,[seq,installation,row.source,actorId,visit,request,action,
-            plot,row.plant,balance,before,row.after]).changes!==1||!same(read(request),row)||
+        if(!allowed()||!same(last,read())||addReceipt(row,natural).changes!==1||!same(read(request),row)||
            !same(read(),row)||!allowed()||host.digest(actorId)!==row.after||
            (c.plan&&!c.plan.current())||!active())throw Error('Unconfirmed crop settlement');
         c.written=true;
