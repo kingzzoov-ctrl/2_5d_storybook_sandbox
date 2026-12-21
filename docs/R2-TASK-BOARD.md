@@ -70,15 +70,16 @@
 
 ## 当前六路认领
 
+本次普通世界已合：[#663](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/663) 普通原线芯配方只在确认发成品和退材料都放不下时于扣料前拒绝。 [#664](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/664) 本人已恢复较高等级时，不把原较低等级的余数拼进去；同级经验照旧。 [#666](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/666) 原获准柜台仅在本人这单实际买走最后一件时说明，不称当前仍售罄。　留审：[#665](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/665) 原磨、秤及本人当帧干脚读数供审；干中心线不等于通行，未开水驱或料斗。 下列均为静态进度，不算体验验收。
 本次主干新增：[#660](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/660) 受信河原首株在真正发麦前核对本人当前背包与同档原存，不符不扣发、不取株；不是分粮或磨粉。 [#659](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/659)《问问水位》催办改指金穗农庄篝火东南一带，不再误让本人等老浆收竿；不保证人物当前脚位，不改交件条件。　留审：[#661](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/661) 绯樱隔离练习需先在 W1 领本人原具，再用同一次未签借具读 W4/W5；正式当班与交通均未接。 静态复核，不算体验验收或开放。
 2026-12-21 北京时间。主干实际范围：[#657](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/657) 晨曦原邮站只在本人的领任章账真正提交、且仍是本次访次与原站后才报已领任。仅原受信房，不发实体信、不签收、不开放入口；未运行。 现有六路认领与下一步如下；设计草稿不是正式接入。
 
-- 总装代理进行中：[INT-03](R2-STEPS-HOST.md#r2-int-03)，前三地同一持库实例的逐房终存与关停。
-- 世界代理交件：[WLD-03](R2-STEPS-WORLD.md#r2-wld-03) [#656](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/656) 仅双端原脚与回撤数据，不接正式房；当前独立复核总装水页候选。
-- 经济代理进行中：[ECO-05](R2-STEPS-ECONOMY.md#r2-eco-05)，普通合成/炼金同人扣发；河原分粮 [#655](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/655) 草稿待真占粮。
-- 战斗代理进行中：[CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03)，普通触屏真战斗反馈；装备仍缺实际原实例与槽。
-- 居民代理进行中：[NPC-04](R2-STEPS-LIFE.md#r2-npc-04)，真实原档的退隐与在册状态；[#654](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/654) 阿岭名册未注册。
-- 任务代理进行中：[QUE-07](R2-STEPS-STORY.md#r2-que-07)，个人主线与普通协作击杀归属；晨曦原邮站 [#657](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/657) 已合但不是全章。
+- 总装代理进行中：[INT-03](R2-STEPS-HOST.md#r2-int-03)，修共同地形写口，覆盖短存、离场与关房。
+- 世界代理进行中：[WLD-04](R2-STEPS-WORLD.md#r2-wld-04)，云缆原撤路的真实起点与接收缺口；[#665](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/665) 仅河原读数草稿。
+- 经济代理进行中：[ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02)，正式首株后下一次真实播种的逐粒去向；不启双磨。
+- 战斗代理进行中：[CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04)，普通 Boss 失败回程的原实际行为；装备仍缺实际原实例与槽。
+- 居民代理进行中：[NPC-03](R2-STEPS-LIFE.md#r2-npc-03)，普通工坊人物的原交接提示；原退隐记录另留审。
+- 任务代理交件待审：[QUE-03](R2-STEPS-STORY.md#r2-que-03)，仅原 U 站本人邮务提交回读，不代记 C1。
 
 | 路 | 下一件待领 | 交件边界与依赖 |
 | --- | --- | --- |

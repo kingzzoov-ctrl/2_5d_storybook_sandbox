@@ -8,6 +8,8 @@
 
 ## 12 月 21 日交接｜14:19（UTC+8）
 
+- 已合、未测试：[#663](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/663) 普通原线芯配方只在确认发成品和退材料都放不下时于扣料前拒绝。 [#664](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/664) 本人已恢复较高等级时，不把原较低等级的余数拼进去；同级经验照旧。 [#666](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/666) 原获准柜台仅在本人这单实际买走最后一件时说明，不称当前仍售罄。
+- 留草稿：[#665](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/665) 原磨、秤及本人当帧干脚读数供审；干中心线不等于通行，未开水驱或料斗。
 - 已合：[#660](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/660) 受信河原首株在真正发麦前核对本人当前背包与同档原存，不符不扣发、不取株；不是分粮或磨粉。
 - 已合：[#659](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/659)《问问水位》催办改指金穗农庄篝火东南一带，不再误让本人等老浆收竿；不保证人物当前脚位，不改交件条件。
 - 作者草稿未合：[#661](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/661) 绯樱隔离练习需先在 W1 领本人原具，再用同一次未签借具读 W4/W5；正式当班与交通均未接。
