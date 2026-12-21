@@ -8,6 +8,8 @@
 
 ## 12 月 21 日交接｜14:19（UTC+8）
 
+- 已合、未运行：[#673](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/673) 仅在全部目标房确证无历史的受信新装配启用共用水页存档保护；短周期、离房／过界、关房均走原写根，未变只保留原水页，合法清零写实零。旧 NULL、既存双房日志或无法证实的新旧混合组照旧；不等于冷档恢复、逐块回读或整房关停验收。
+- 普通世界已合、未运行：[#671](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/671) 甜莓果冻选到原莓的当帧，不再额外结算那笔误起的通用近战；原已起手、动作和冷却不变。 [#672](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/672) 手机本人手动取回时，只有原服务端证明这次因缺材料未扣料且无产物，才解除该单待核；不上推到旧次。 [#674](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/674) 阿绘原画集本人汇报已明确失败、未发谢礼时，卡片不再误报未接；拒因与成功后指引照旧。
 - 已合、未测试：[#669](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/669) 溪湾原受信 U 站仅在同一人、同一原封件的收件实际提交且查回后报成功；未知不重收、不代记 C1。
 - 已合、未测试：[#668](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/668) 嘀嗒已接催办现在让玩家把风草留在包里找本人，不用放桌上；交付、数量、奖励不变。
 - 已合、未测试：[#663](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/663) 普通原线芯配方只在确认发成品和退材料都放不下时于扣料前拒绝。 [#664](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/664) 本人已恢复较高等级时，不把原较低等级的余数拼进去；同级经验照旧。 [#666](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/666) 原获准柜台仅在本人这单实际买走最后一件时说明，不称当前仍售罄。
