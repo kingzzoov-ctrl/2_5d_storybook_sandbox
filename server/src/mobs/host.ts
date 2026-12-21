@@ -57,6 +57,7 @@ import {
   type WorldPlayer,
   type DamageKind,
   type DamageResult,
+  SlimeAi,
 } from './behaviors.ts';
 import { MobFsmState, MobBehavior, type MobDef } from '../../../shared/types/entities.ts';
 import { BASE_MOVE_SPEED, secondsToTicks, TICK_HZ } from '../../../shared/types/physics.ts';
@@ -307,6 +308,8 @@ export class MobHost implements MobWorld {
    * 而且 `advanceFsmBase` 紧接着就会被同一只生物的预警逻辑消费。
    */
   private pendingFsmWarn: WarnGeom | null = null;
+  /** Generic swings started while this SlimeAi chose food; keep their internal FSM timing. */
+  private readonly silentSlimeMelee = new WeakSet<WarnGeom>();
 
   constructor(world: MobHostWorld, options: MobHostOptions = {}) {
     this.world = world;
@@ -514,6 +517,7 @@ export class MobHost implements MobWorld {
            所以宿主只能在「写完之后」检查这段位移有没有穿墙。 */
         const px0 = rt.x;
         const py0 = rt.y;
+        const previousSlimeMelee = ai instanceof SlimeAi ? rt.fsm.telegraph : undefined;
 
         if (m.creekAdult) {
           const target=m.creekAdult({x:px0,y:py0});
@@ -601,7 +605,16 @@ export class MobHost implements MobWorld {
            FSM 的预警**只作兜底**:AI 若产出了预警,说明它对这个动作的几何
            更精确(矩形冲锋、环形火圈),优先采用 AI 的;AI 没产出时,
            FSM 的通用圆形预警才补位 —— 否则「游荡中的生物」永远打不到人。 */
-        let list = warns.length > 0 ? warns : this.pendingFsmWarn ? [this.pendingFsmWarn] : [];
+        if (speciesTick && previousSlimeMelee !== undefined && rt.mem.targetIsBerry === 1) {
+          const next = rt.fsm.telegraph;
+          if (rt.fsm.state === MobFsmState.TELEGRAPH_ATTACK && next !== null &&
+              next !== previousSlimeMelee && !next.fired) {
+            this.silentSlimeMelee.add(next.geom);
+          }
+        }
+        const fsmWarn = this.pendingFsmWarn;
+        let list = warns.length > 0 ? warns : fsmWarn !== null &&
+          (previousSlimeMelee === undefined || !this.silentSlimeMelee.has(fsmWarn)) ? [fsmWarn] : [];
         this.pendingFsmWarn = null;
         let dropped = 0;
         if (list.length > this.maxWarns) {
