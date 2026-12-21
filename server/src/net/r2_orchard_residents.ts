@@ -1,5 +1,6 @@
 /** Trusted boot of a fresh, exclusive Lowlands installation. A roster may
  * explicitly contain no residents. Never fill an empty seal from defaults. */
+import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import type { SqliteDb } from '../db/driver.sqlite.ts';
 import { migrateLivingWorld } from '../db/livingworld_schema.ts';
@@ -10,7 +11,7 @@ import { createNpcLive, bindNativeNpcPresence } from '../npc/npc_live.ts';
 import { seedNpcsFromDefs, readBrain } from '../npc/npc_sim.ts';
 import { matchesR2NativeResidentDefs, matchesR2NativeResidentRoom,
   pinR2NativeResidentRoom, type R2NativeResidentRoomScope } from '../npc/r2_native_resident_room_scope.ts';
-import { mulberry32, type WorldSim } from '../sim/world_sim.ts';
+import { mulberry32 } from '../sim/world_sim.ts';
 import { ORCHARD_CHAPTER, ORCHARD_MAP, ORCHARD_NODES } from '../world/chapters/orchard_valley_scene.ts';
 import { losBlocked } from '../world/vision.ts';
 import type { OrchardObservationHost } from './r2_orchard_terraces.ts';
@@ -123,7 +124,8 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
   // bodies after the installation transitions to ready.
   const save=store.upsertNpc.bind(store);
   let attached:()=>boolean=()=>false;
-  const owner=()=>here()&&attached()&&owns('ready')&&sealed();
+  const owner=()=>owns('ready')&&here()&&attached()&&sealed();
+  let flushing=false;
   store.upsertNpc=row=>{
     const write=()=>{
       if(!active()||!owner()||row.roomId!==room||row.stage!=='ADULT'||
@@ -132,12 +134,14 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
       save(row);
       if(!active()||!owner()||!backed())throw Error('Lost Orchard resident writer');
     };
-    if(idle())db.transaction(write);
+    if(idle()){
+      db.transaction(write);
+      if(!idle()||!owner())throw Error('Unconfirmed Orchard resident save');
+    }
     else if(flushing&&active())write();
     else throw Error('Unexpected native resident transaction');
   };
   store.adjustNpcItem=()=>{throw Error('Orchard NPC trade is not installed');};
-  let flushing=false;
   const port=world.npcLiveWorld();
   const live=createNpcLive(port,defs,room,743,store);
   if(!idle()||!here()||!owns('installing')||!sealed()||!backed())throw Error('Changed resident load');
@@ -145,17 +149,25 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
   const binding=world.captureNpcLiveAttachment(live,port);
   const presence=bindNativeNpcPresence(live,world,store);
   if(!binding||!presence)throw Error('Missing native resident binding');
+  const bodyOf=presence.bodyOf;
   attached=binding.current;
   function nearby(s:S){
     try{
       if(!idle()||!owner()||live.storeHealth().failing||!backed())return deny();
       const a=host.current(s),frame=world.frame;
       if(!a)return deny();
-      const p=world.playerPosition(a.actorId),v=world.vitalsOf(a.actorId);
-      if(!p||p.z!==0||!v||v.downed||!(v.hp>0)||!dry(Math.floor(p.x),Math.floor(p.y)))return deny();
+      const p=world.physics.bodies.get(a.actorId),v=world.vitalsOf(a.actorId);
+      if(!p||p.id!==a.actorId||p.z!==0||p.radius!==RADIUS_PLAYER||!v||v.downed||!Number.isFinite(v.hp)||
+         v.hp<=0||!dry(Math.floor(p.x),Math.floor(p.y))||world.physics.isBlockedAt(p.x,p.y,p.radius))return deny();
+      for(const other of world.physics.bodies.values()){
+        if(p===other)continue;
+        if(![other.x,other.y,other.z,other.radius].every(Number.isFinite)||other.radius<=0||
+           (Math.abs(p.z-other.z)<=Math.max(p.radius,other.radius)&&
+             Math.hypot(p.x-other.x,p.y-other.y)<p.radius+other.radius))return deny();
+      }
       const people=[];
       for(const d of defs){
-        const b=presence.bodyOf(d.id,frame);
+        const b=bodyOf(d.id,frame);
         if(!b||b.stage!=='ADULT')return deny();
         if(!dry(Math.floor(b.x),Math.floor(b.y))||Math.hypot(p.x-b.x,p.y-b.y)>2.35||
            losBlocked(p.x,p.y,b.x,b.y,(x,y)=>!fluid.inBounds(x,y)||grid.isSolidAt(x,y)))continue;
