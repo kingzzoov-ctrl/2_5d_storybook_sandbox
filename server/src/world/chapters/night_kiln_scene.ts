@@ -97,3 +97,22 @@ export function buildNightKilnScene() {
   }
   return Object.freeze({ width: SIDE, height: HEIGHT, engineSize: SIDE, entry: n.creek, tiles: Object.freeze(tiles) });
 }
+
+/** Installation-only view; the authored rectangle and its routes stay unchanged. */
+export function nightKilnEngineCellReader(scene: ReturnType<typeof buildNightKilnScene>) {
+  const { width, height, engineSize, tiles } = scene;
+  if (width !== SIDE || height !== HEIGHT || engineSize !== SIDE ||
+      tiles.length !== width * height || !Object.isFrozen(tiles)) {
+    throw new Error('Invalid Night Kiln authored rectangle');
+  }
+  for (let i = 0; i < tiles.length; i++) {
+    if (!Object.hasOwn(tiles, i) || !tiles[i]) throw new Error('Missing authored Night Kiln tile');
+  }
+  return (x: number, y: number): Readonly<TileFields> => {
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 ||
+        x >= engineSize || y >= engineSize) {
+      throw new Error('Night Kiln engine tile outside square');
+    }
+    return x < width && y < height ? tiles[y * width + x]! : WALL;
+  };
+}
