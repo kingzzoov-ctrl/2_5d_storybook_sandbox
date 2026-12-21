@@ -29,8 +29,8 @@ export interface CreekBeaverShoreHost<S>{
   room():Scene|null; // stable live object, not a new or copied snapshot
   seatOf(session:S):{actorId:string;scope:Save;region:'creek-bay'}|null;
   ownEcologyAccepted(actorId:string):boolean;
-  /** A narrow current-route check, never a hydraulic authorization. */
-  ownsActiveCarry?(actorId:string,insideTransaction:boolean):boolean;
+  /** A same-token C1 preparation check, never a hydraulic authorization. */
+  ownsActiveCarry?(actorId:string,insideTransaction:boolean,expectedToken:string):boolean;
   mayOperatePublicWater(actorId:string):boolean;
   /** Already committed public result, from this room's one water authority. */
   latestMinimumCommission?():CreekPublicCommission|null;
@@ -78,6 +78,54 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
   }
   const own=(a:string)=>read(db.get('SELECT *'+stmt+' AND actor=?',[...key,a]));
   const active=()=>read(db.get('SELECT *'+stmt+" AND stage IN ('offered','carrying')",key));
+  const surveyHistory='r2_creek_d3_survey_supersession_v1';
+  const surveyHandoff=(a:string,token:string)=>db.get(
+    'SELECT purpose,state FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=?',
+    [...key,a,token]);
+  const revision=(v:number)=>Number.isSafeInteger(v)&&v>=0;
+  const bareSurvey=(j:Job)=>j.stage==='surveyed'&&j.parked===undefined&&j.boardEvent===null&&
+    j.pickFrame===null&&j.doneFrame===null&&j.maintenanceSigned===undefined&&/^d3:[a-f0-9]{64}$/.test(j.token)&&
+    revision(j.waterRevision)&&revision(j.terrainRevision)&&revision(j.surveyFrame);
+  function wasSuperseded(a:string,token:string){
+    const schema=db.get('SELECT type FROM sqlite_schema WHERE name=?',[surveyHistory]);
+    if(schema===undefined)return false;
+    if(schema.type!=='table')throw Error('Unconfirmed D3 survey supersession table');
+    return db.get('SELECT old_token FROM '+surveyHistory+' WHERE save=? AND epoch=? AND actor=? AND old_token=?',
+      [...key,a,token])!==undefined;
+  }
+  function committedSurveyRevision(a:Job,b:Job,p:CreekPublicCommission){
+    if(!id(p.actorId)||!id(p.eventId)||a.maintenanceAgainst!==null||b.maintenanceAgainst!==p.eventId||
+       p.priorRevision!==a.waterRevision||p.revision!==b.waterRevision||
+       b.waterRevision!==a.waterRevision+1||b.terrainRevision!==a.terrainRevision+1)return false;
+    const table=p.route==='repair'?'r2_creek_d1_minimum_v1':p.route==='courier'?'r2_creek_d2_minimum_v1':
+      p.route==='ecology'?'r2_creek_d3_minimum_v1':null;
+    if(!table)return false;
+    const row=db.get('SELECT actor,token,content,map,priorPublic,nextPublic,priorTerrain,nextTerrain FROM '+table+
+      ' WHERE save=? AND epoch=?',key);
+    return !!row&&row.actor===p.actorId&&row.token===p.eventId&&row.content===realm.contentRevision&&row.map===MAP&&
+      row.priorPublic===a.waterRevision&&row.nextPublic===b.waterRevision&&
+      row.priorTerrain===a.terrainRevision&&row.nextTerrain===b.terrainRevision;
+  }
+  function replaceBareSurvey(a:Job,oldDetail:string,b:Job,p:CreekPublicCommission){
+    if(db.isTransactionActive?.()!==true||a.actor!==b.actor||a.token===b.token)throw Error('No own survey replacement transaction');
+    db.exec('CREATE TABLE IF NOT EXISTS '+surveyHistory+' ('+
+      'save TEXT NOT NULL,epoch TEXT NOT NULL,actor TEXT NOT NULL,old_token TEXT NOT NULL,new_token TEXT NOT NULL,'+
+      'content TEXT NOT NULL,map TEXT NOT NULL,old_detail TEXT NOT NULL,new_detail TEXT NOT NULL,'+
+      'commission_route TEXT NOT NULL,commission_actor TEXT NOT NULL,commission_token TEXT NOT NULL,'+
+      'PRIMARY KEY(save,epoch,actor,old_token),UNIQUE(save,epoch,actor,new_token),CHECK(old_token<>new_token)) STRICT;');
+    const detail=JSON.stringify(b);
+    const changed=db.run("UPDATE r2_creek_d3_shore_v1 SET token=?,detail=? WHERE save=? AND epoch=? AND actor=? AND token=? AND stage='surveyed' AND detail=?",
+      [b.token,detail,...key,a.actor,a.token,oldDetail]);
+    if(changed.changes!==1||db.get("SELECT detail"+stmt+" AND actor=? AND token=? AND stage='surveyed'",
+      [...key,b.actor,b.token])?.detail!==detail)throw Error('Unconfirmed D3 survey replacement');
+    const proof=[...key,a.actor,a.token,b.token,realm.contentRevision,MAP,oldDetail,detail,p.route,p.actorId,p.eventId];
+    const receipt=db.run('INSERT INTO '+surveyHistory+'(save,epoch,actor,old_token,new_token,content,map,old_detail,new_detail,'+
+      'commission_route,commission_actor,commission_token) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',proof);
+    if(receipt.changes!==1||db.get('SELECT 1 AS exact FROM '+surveyHistory+
+      ' WHERE save=? AND epoch=? AND actor=? AND old_token=? AND new_token=? AND content=? AND map=? AND old_detail=? AND new_detail=?'+
+      ' AND commission_route=? AND commission_actor=? AND commission_token=?',proof)?.exact!==1)
+      throw Error('Unconfirmed D3 survey supersession evidence');
+  }
   // Only cache the absence of work in this single-owner installation.
   // Set dirty BEFORE any write, including a savepoint which may roll back.
   // A positive hint never grants permission, and only a committed read can clear it.
@@ -143,11 +191,23 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
   const adultRuntime=world.mobHost.runtimeOf(CREEK_PROTECTED_ADULT);
   const adultBody=world.physics.bodies.get(CREEK_PROTECTED_ADULT);
   if(!adultRuntime||!adultBody)throw Error('Missing real adult Creek beaver');
+  function currentPreparation(j:Job,inside:boolean){
+    try {
+      return db.isTransactionActive?.()===inside&&host.ownsActiveCarry?.(j.actor,inside,j.token)===true&&
+        db.isTransactionActive?.()===inside;
+    } catch {return false;}
+  }
+  function currentFoot(session:S,a:string,r:Scene,body:Body|undefined,where:Cell,inside:boolean){
+    try {
+      return body!==undefined&&r.world===world&&room()===r&&actor(session)===a&&
+        world.physics.bodies.get(a)===body&&ownStand(a,where)&&db.isTransactionActive?.()===inside;
+    } catch {return false;}
+  }
   function permitted(j:Job,r:Scene,inside:boolean){
     const v=world.vitalsOf(j.actor);
     return !!v&&!v.downed&&Number.isFinite(v.hp)&&v.hp>0&&
       db.isTransactionActive?.()===inside&&r.terrainRevision===j.terrainRevision&&r.publicRevision===j.waterRevision&&
-      (host.ownsActiveCarry?host.ownsActiveCarry(j.actor,inside):host.ownEcologyAccepted(j.actor))===true&&
+      (host.ownsActiveCarry?currentPreparation(j,inside):host.ownEcologyAccepted(j.actor))===true&&
       (!r.minimumSupply||!!j.maintenanceAgainst&&verifiedPublic(r)?.eventId===j.maintenanceAgainst);
   }
   // This is called only by the ordinary authority's mob update. It has no
@@ -227,33 +287,86 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       const a=actor(session),r=room(),adult=physicalAdult(),levels=pool();
       if(!a||!r||!id(request)||!host.ownEcologyAccepted(a)||!ready(levels)||!adult||!near(adult,HOME,.25)||!levels||
         !ownStand(a,H))return deny('observe-living-adult-from-own-safe-bank');
-      return db.transaction(()=>{
-        const j=own(a),existing=verifiedPublic(r);
-        if(r.minimumSupply&&!existing)return deny('need-real-existing-public-flow');
-        if(j&&j.stage!=='withdrawn'){
-          if(j.parked||j.stage!=='surveyed')return deny('already-assigned-shore-work');
-          if(j.terrainRevision===r.terrainRevision&&j.waterRevision===r.publicRevision)return {status:'own-bank-survey' as const};
-          // No hold exists during survey; a fresh physical survey can replace stale measurements.
-        }
-        const token='d3:'+createHash('sha256').update(JSON.stringify([...key,a,request,r.publicRevision,r.terrainRevision])).digest('hex');
-        if(j?.stage==='withdrawn'&&j.token===token)return deny('survey-needs-new-request');
-        update({actor:a,token,stage:'surveyed',boardEvent:null,terrainRevision:r.terrainRevision,waterRevision:r.publicRevision,
-          surveyFrame:world.frame,pickFrame:null,doneFrame:null,levels,maintenanceAgainst:existing?.eventId??null});
-        return {status:'own-bank-survey' as const};
-      });
+      try{
+        const root=db.isTransactionActive?.()===false,body=world.physics.bodies.get(a);
+        let replaced=false;
+        const result=db.transaction(()=>{
+          if(db.isTransactionActive?.()!==true)return deny('shore-work-unconfirmed');
+          const raw=db.get('SELECT *'+stmt+' AND actor=?',[...key,a]),j=read(raw),existing=verifiedPublic(r);
+          if(r.minimumSupply&&!existing)return deny('need-real-existing-public-flow');
+          let stale:Job|null=null;
+          if(j&&j.stage!=='withdrawn'){
+            if(j.parked||j.stage!=='surveyed')return deny('already-assigned-shore-work');
+            const old=surveyHandoff(a,j.token);
+            if(old){
+              // A released key can be corrected, but does not prove an unheld survey revision.
+              if(old.purpose!=='d3-branch-rack'||old.state!=='released'||
+                j.boardEvent!==null||j.pickFrame!==null||j.doneFrame!==null||supply.hasHeldHandoff(a))
+                return deny('already-assigned-shore-work');
+            }else{
+              if(wasSuperseded(a,j.token))return deny('shore-work-unconfirmed');
+              if(j.terrainRevision===r.terrainRevision&&j.waterRevision===r.publicRevision)
+                return {status:'own-bank-survey' as const};
+              stale=j;
+            }
+          }
+          const token='d3:'+createHash('sha256').update(JSON.stringify([...key,a,request,r.publicRevision,r.terrainRevision])).digest('hex');
+          if((j?.stage==='withdrawn'&&j.token===token)||surveyHandoff(a,token)||wasSuperseded(a,token))
+            return deny('survey-needs-new-request');
+          const next:Job={actor:a,token,stage:'surveyed',boardEvent:null,terrainRevision:r.terrainRevision,waterRevision:r.publicRevision,
+            surveyFrame:world.frame,pickFrame:null,doneFrame:null,levels,maintenanceAgainst:existing?.eventId??null};
+          if(!stale){
+            update(next);
+            return {status:'own-bank-survey' as const};
+          }
+          const prior=stale,oldDetail=raw?.detail,p=existing,measured=pool(),grid=world.grid,fluid=world.fluid;
+          if(!root||typeof oldDetail!=='string'||!p||!measured||prior.token===token||!bareSurvey(prior))
+            return deny('recheck-own-ecology-survey-revision');
+          const b:Job={...next,levels:measured};
+          if(!bareSurvey(b))return deny('recheck-own-ecology-survey-revision');
+          const ownsActualChange=()=>{
+            if(!currentFoot(session,a,r,body,H,true)||!host.ownEcologyAccepted(a)||
+               r.publicRevision!==b.waterRevision||r.terrainRevision!==b.terrainRevision||world.frame!==b.surveyFrame||
+               world.grid!==grid||world.fluid!==fluid)return false;
+            const actual=pool(),beaver=physicalAdult(),water=verifiedPublic(r);
+            return !!actual&&ready(actual)&&actual.every((n,i)=>n===b.levels[i])&&!!beaver&&near(beaver,HOME,.25)&&
+              !!water&&water.eventId===p.eventId&&water.actorId===p.actorId&&water.route===p.route&&
+              committedSurveyRevision(prior,b,water)&&!surveyHandoff(a,prior.token)&&!surveyHandoff(a,b.token)&&
+              !supply.hasHeldHandoff(a)&&currentFoot(session,a,r,body,H,true);
+          };
+          if(!ownsActualChange())return deny('recheck-own-ecology-survey-revision');
+          replaceBareSurvey(prior,oldDetail,b,p);
+          if(!ownsActualChange())throw Error('Lost own D3 survey replacement proof');
+          replaced=true;
+          return {status:'own-bank-survey' as const};
+        });
+        return replaced&&!currentFoot(session,a,r,body,H,false)?deny('shore-work-unconfirmed'):result;
+      }catch{return deny('shore-work-unconfirmed');}
     },
     offerRack(session:S){
       if(needsRecovery&&!reconcile())return deny('shore-work-unconfirmed');
       const a=actor(session),r=room();
-      if(!a||!r||!host.ownEcologyAccepted(a)||!ready()||!ownStand(a,H)||!physicalAdult()||
-          (host.ownsActiveCarry&&host.ownsActiveCarry(a,false)!==true))return deny('return-to-safe-nest-lookout');
+      if(!a||!r||!host.ownEcologyAccepted(a)||!ready()||!ownStand(a,H)||!physicalAdult())
+        return deny('return-to-safe-nest-lookout');
+      const checkPreparation=host.ownsActiveCarry!==undefined,body=world.physics.bodies.get(a);
+      let expectedToken:string|null=null;
+      if(checkPreparation){
+        try{
+          if(db.isTransactionActive?.()!==false)return deny('recheck-current-route');
+          const ownJob=own(a);
+          if(!ownJob||!currentPreparation(ownJob,false)||!currentFoot(session,a,r,body,H,false))
+            return deny('return-to-safe-nest-lookout');
+          expectedToken=ownJob.token;
+        }catch{return deny('recheck-current-route');}
+      }
       return db.transaction(()=>{
         const j=own(a);
         if(!j||j.stage!=='surveyed'||active()||r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision)
           return deny('no-current-observation-or-bank-in-use');
         if(r.minimumSupply&&(!j.maintenanceAgainst||verifiedPublic(r)?.eventId!==j.maintenanceAgainst))
           return deny('need-real-existing-public-flow');
-        if(host.ownsActiveCarry&&host.ownsActiveCarry(a,true)!==true)return deny('recheck-current-route');
+        if(checkPreparation&&(j.token!==expectedToken||!currentPreparation(j,true)||
+          !currentFoot(session,a,r,body,H,true)))return deny('recheck-current-route');
         if(j.parked){
           const adult=physicalAdult();
           if(!adult||!near(adult,HOME,.07)||!holdsOriginal(j)||!permitted(j,r,true)||actor(session)!==a||
@@ -395,27 +508,50 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       const done=read(db.get('SELECT *'+stmt+" AND stage='relocated' ORDER BY actor LIMIT 1",key));
       return done?{phase:'stashed-on-dry-bank' as const,at:center(TURN)}:null;
     },
-    ownPreparation(actorId:string):CreekActionEvidence|null {
-      const j=room()?own(actorId):null;
-      return j&&j.stage!=='withdrawn'?{scope,actorId,eventId:j.token,applied:true,route:'ecology',
-        stage:'prepare',kind:'branch-survey',mode:'original'}:null;
+    ownPreparation(actorId:string):(CreekActionEvidence & {
+      readonly freshEcologySurvey?:Readonly<{waterRevision:number;terrainRevision:number}>;
+    })|null {
+      const r=room(),j=r?own(actorId):null;
+      if(!r||!j||j.stage==='withdrawn')return null;
+      const fact:CreekActionEvidence={scope,actorId,eventId:j.token,applied:true,route:'ecology',
+        stage:'prepare',kind:'branch-survey',mode:'original'};
+      try{
+        if(bareSurvey(j)&&!surveyHandoff(actorId,j.token)&&!wasSuperseded(actorId,j.token)&&room()===r&&
+           r.publicRevision===j.waterRevision&&r.terrainRevision===j.terrainRevision)
+          return {...fact,freshEcologySurvey:{waterRevision:j.waterRevision,terrainRevision:j.terrainRevision}};
+      }catch{ /* An unreadable freshness check cannot create a new preparation. */ }
+      return fact;
     },
     /** The owner's durable paid work is signed at the genuine inspection stand,
      * against the already commissioned water. This path owns zero public writes. */
     signMaintenance(session:S) {
-      const a=actor(session),r=room();
-      if(!a||!r||!host.ownEcologyAccepted(a)||!ready()||!ownStand(a,OPERATE))return deny('inspect-own-maintained-shore-at-control');
-      try{return db.transaction(()=>{
-        const j=own(a),p=verifiedPublic(r);
-        if(!p||!j||!j.maintenanceAgainst||j.maintenanceAgainst!==p.eventId||
-          j.stage!=='relocated'||j.pickFrame===null||j.doneFrame===null||j.pickFrame>=j.doneFrame||
-          r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision)return deny('need-own-adult-transfer-on-current-flow');
-        const used=db.get("SELECT parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=? AND purpose='d3-branch-rack' AND state='used'",
-          [...key,a,j.token]);
-        if(!used)return deny('need-own-used-rack');
-        if(j.maintenanceSigned!==true)update({...j,maintenanceSigned:true});
-        return Object.freeze({status:'own-shore-maintenance-signed' as const});
-      });}catch{return deny('maintenance-ledger-unavailable');}
+      try{
+        if(db.isTransactionActive?.()!==false)return deny('maintenance-ledger-unavailable');
+        const a=actor(session),r=room();
+        if(!a||!r||!host.ownEcologyAccepted(a)||!ready()||!ownStand(a,OPERATE))
+          return deny('inspect-own-maintained-shore-at-control');
+        const body=world.physics.bodies.get(a);
+        const result=db.transaction(()=>{
+          if(db.isTransactionActive?.()!==true)return deny('maintenance-ledger-unavailable');
+          const j=own(a),p=verifiedPublic(r);
+          if(!p||!j||!j.maintenanceAgainst||j.maintenanceAgainst!==p.eventId||
+            j.stage!=='relocated'||j.pickFrame===null||j.doneFrame===null||j.pickFrame>=j.doneFrame||
+            r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision)return deny('need-own-adult-transfer-on-current-flow');
+          const used=db.get("SELECT parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=? AND purpose='d3-branch-rack' AND state='used'",
+            [...key,a,j.token]);
+          if(!used)return deny('need-own-used-rack');
+          // A prior signature is a readback. Only a new signature needs a new precommit check.
+          if(j.maintenanceSigned!==true){
+            if(!currentPreparation(j,true)||!currentFoot(session,a,r,body,OPERATE,true)||
+              r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision||
+              JSON.stringify(own(a))!==JSON.stringify(j))return deny('recheck-own-shore-preparation');
+            update({...j,maintenanceSigned:true});
+            if(!currentFoot(session,a,r,body,OPERATE,true))throw Error('Unconfirmed own shore signature');
+          }
+          return Object.freeze({status:'own-shore-maintenance-signed' as const});
+        });
+        return db.isTransactionActive?.()===false?result:deny('maintenance-ledger-unavailable');
+      }catch{return deny('maintenance-ledger-unavailable');}
     },
     ownMaintenance(actorId:string):CreekActionEvidence|null {
       const j=room()?own(actorId):null;
@@ -426,14 +562,18 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
      * the current living owner, still on this route and at the real control. */
     ownSafeWindow(session:S):CreekEcologyWindow|null{
       try{
+        const inside=db.isTransactionActive?.();
+        if(inside!==false&&inside!==true)return null;
         const a=actor(session),r=room();
         if(!a||!r||r.minimumSupply||!ownStand(a,OPERATE))return null;
-        const v=world.vitalsOf(a);
+        const body=world.physics.bodies.get(a),v=world.vitalsOf(a);
         if(!v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||
           host.ownEcologyAccepted(a)!==true||host.mayOperatePublicWater(a)!==true||!ready())return null;
         const j=own(a);
         if(!j||j.stage!=='relocated'||j.pickFrame===null||j.doneFrame===null||j.doneFrame<=j.pickFrame||
           r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision||room()!==r)return null;
+        if(!currentPreparation(j,inside)||!currentFoot(session,a,r,body,OPERATE,inside)||
+          r.minimumSupply||r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision)return null;
         return Object.freeze({scope:Object.freeze({worldSaveId:realm.worldSaveId,saveEpoch:realm.saveEpoch,mapVersion:realm.mapVersion}),
           actorId:a,eventId:j.token,kind:'adult-relocated-shore-branch' as const,waterRevision:j.waterRevision,
           terrainRevision:j.terrainRevision,adultId:CREEK_PROTECTED_ADULT,pickFrame:j.pickFrame,
