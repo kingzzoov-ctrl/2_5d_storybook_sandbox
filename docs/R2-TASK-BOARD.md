@@ -70,6 +70,7 @@
 
 ## 当前六路认领
 
+本次主干新增：[#660](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/660) 受信河原首株在真正发麦前核对本人当前背包与同档原存，不符不扣发、不取株；不是分粮或磨粉。 [#659](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/659)《问问水位》催办改指金穗农庄篝火东南一带，不再误让本人等老浆收竿；不保证人物当前脚位，不改交件条件。　留审：[#661](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/661) 绯樱隔离练习需先在 W1 领本人原具，再用同一次未签借具读 W4/W5；正式当班与交通均未接。 静态复核，不算体验验收或开放。
 2026-12-21 北京时间。主干实际范围：[#657](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/657) 晨曦原邮站只在本人的领任章账真正提交、且仍是本次访次与原站后才报已领任。仅原受信房，不发实体信、不签收、不开放入口；未运行。 现有六路认领与下一步如下；设计草稿不是正式接入。
 
 - 总装代理进行中：[INT-03](R2-STEPS-HOST.md#r2-int-03)，前三地同一持库实例的逐房终存与关停。

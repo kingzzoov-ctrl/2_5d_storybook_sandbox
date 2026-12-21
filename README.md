@@ -31,6 +31,7 @@
 
 **主线审核**　从[在途独立复审](docs/R2-TASK-BOARD.md#在途独立复审)查确切提交、依赖与失败场景。12 项独审通过并合入。受信新专库可显式装配[晨曦、溪湾和河原高岸往返](docs/R2-ORCHARD-GATE.md)。断线换绑仅限热态，旧库接管与重启恢复待验。
 
+**河原首株与旧版任务：** [#660](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/660) 受信河原首株在真正发麦前核对本人当前背包与同档原存，不符不扣发、不取株；不是分粮或磨粉。 [#659](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/659)《问问水位》催办改指金穗农庄篝火东南一带，不再误让本人等老浆收竿；不保证人物当前脚位，不改交件条件。 未运行测试。
 **R2 原邮站：** [#657](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/657) 晨曦原邮站只在本人的领任章账真正提交、且仍是本次访次与原站后才报已领任。仅原受信房，不发实体信、不签收、不开放入口；未运行。
 
 **R2 施工候选：** [#649](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/649) 晨曦两处真实水样和首批公所居民，未批准安装；[#650](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/650) 依赖 #647 的河原同株两粒与下一播，未合、不算分粮或磨粉。
