@@ -1,0 +1,58 @@
+{
+  "schema": "author-local-geography@1",
+  "status": "unregistered-local-only",
+  "reviewedMain": "3d30899850a448278aef618c69883ff880fc1a6c",
+  "region": "clockwork-archive",
+  "mapVersion": "clockwork-archive-case-relay-workshop@1",
+  "noNewGate": true,
+  "publicEntry": false,
+  "sources": [
+    {"path": "server/src/sim/r2_clockwork_archive_relay_gallery.ts", "blob": "92e6152388792e29504f0a99fcf6e2457cd13816"},
+    {"path": "server/src/sim/r2_kiln_archive_case_arrival.ts", "blob": "017e586cf62bccd6881bbfbc903d778dbf614b69"},
+    {"path": "server/src/world/chapters/clockwork_archive_scene.ts", "blob": "97e0a4612f3d0f1979756b5f31f58db76d1ec463"}
+  ],
+  "firstNorthLeg": {
+    "label": "Original north square-mark terminal; initial coupled trial only",
+    "source": {"cell": [46, 26], "foot": [46.5, 26.5, 0], "originalObject": [46, 25, 502]},
+    "north": {"cell": [56, 23], "foot": [56.5, 23.5, 0], "originalObject": [57, 23, 522]},
+    "outward": [[46, 26], [56, 26], [56, 23]],
+    "reverse": [[56, 23], [56, 26], [46, 26]],
+    "edgeCountEachWay": 13,
+    "obstacleAndContact": {
+      "solidSameMapObjects": [[46, 25, 502], [51, 25, 516]],
+      "lampCellIsWalkableButNotAContactFoot": [57, 23],
+      "onlyUseActualOpenClearGround": "The canonical feet annotate existing terrain, not extra interaction reach. A changed, wet, occupied, obstructed or uncertain leg must not report the reading or a verified route."
+    }
+  },
+  "existingIsolatedStage": {
+    "ownerActions": ["startRelay at the original source", "readRelay('north') at the original north foot"],
+    "initialPhase": "coupled",
+    "knownSuccess": "local-observed-terminal, terminal north, live true",
+    "processLocalEffect": "The owner's isolated SignalGraph trial is started and a successful north sample adds north to that same trial's seen set. Neither invocation is read-only and neither is licensed by a read-only reuse approval.",
+    "notProved": [
+      "two-terminal observation",
+      "two independent shifts",
+      "south verified",
+      "decoupling",
+      "deenergization",
+      "case filed",
+      "reward",
+      "public service",
+      "chapter completed"
+    ]
+  },
+  "sameBankRetreat": {
+    "reverseFirstLegToSource": [[56, 23], [56, 26], [46, 26]],
+    "sourceToExistingCaseDesk": [[46, 26], [40, 26], [24, 26], [24, 20], [16, 20]],
+    "sourceToDeskEdges": 36,
+    "northToDeskEdges": 49,
+    "originalDesk": {"cell": [16, 20], "foot": [16.5, 20.5, 0], "originalObject": [17, 19, 516]},
+    "sharedSingleCellThroat": [[43, 26], [44, 26], [45, 26]],
+    "failure": "If the throat cannot be physically verified clear, remain on verified ground on the present side. At the original source, abort is available only as an explicit authorized cancellation of that owner's unfinished trial under the old rule. It does not file a case, teleport, change the original approach, or reopen transport.",
+    "keepTheSameOriginalApproach": "P0 and P1 are distinct previous arrivals. No new entrance, exit, corridor or automatic return."
+  },
+  "authorContinuation": {
+    "plannedChapterBeat": "coordinate-three-lines",
+    "localGateNotChapter": "Only a complete staged trial with both ends verified off and its own original desk signature can serve the later local evidence review; the first north sample never substitutes. No durable formal work order, accepted room assembly or three-line public control is installed by this data."
+  }
+}
