@@ -24,7 +24,7 @@
 
 ## R2-NPC-01
 
-> NPC-01 审查中：居民｜旧居民手机真实对话回执（交件待独审）｜12 月 21 日 10:08 北京时间｜基线 `63ca3bfcaeb1e716f61c95d2a1ddff429e21e282`
+> **海叔手机原话已合**｜[#587](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/587) 只保留该次本人确实交信并发奖后的真实原句，不替本人判断终章。只做静审，未运行。
 
 > **V1 砚书对白已合**｜[#555](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/555) 探针交换保留，移除当前未实现的声光找路；只提醒已把蘑宝口信交给岩心的玩家送旧门图。#340 留审。 仅静态复核，未运行。
 
