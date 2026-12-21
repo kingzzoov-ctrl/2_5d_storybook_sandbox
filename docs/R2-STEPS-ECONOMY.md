@@ -104,7 +104,7 @@
 
 ## R2-ECO-04
 
-> ECO-04 执行中：经济｜原粒保管与同批两西两东一留种｜12 月 21 日 10:50 北京时间｜基线 `9152622875f84dabd1f167c80c358f2f0aa7f010`
+> **真实拾取双粒凭据留草稿**｜[#600](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/600) 叠在 [#591](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/591) 上，真入包、原批两单位和旧回执同事务；并非包内五粒分粮或磨粉。 仅静态复核，未运行。
 
 > **加工前**　[河原双磨试转](R2-ORCHARD-MILL-RACES.md)使用当场回流，制动试转后无剩余动力。后续须核真实料斗、在岗人、保留的一粒和两台实秤。
 
