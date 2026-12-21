@@ -100,6 +100,10 @@
 
 [#716](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/716) 已合：只改普通触屏阿榫《第一把镐》已接但原木不足的提示，有斧在本人包里才采暖松，交六根暖松原木，不收木板。已齐原木可原样交差，不验有斧；配方、发奖、排班不变。只静审，未运行。
 
+[#719](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/719) 已合：普通《集市的明信片》催办改为到星沙集市篝火西南一带找驼铃，说明只是捎话，不用从包里取实物。原来近身本人搭话和奖项照旧；不保证实时站位。仅静审，未运行。
+
+[绯樱外梯与 W1 练习作者稿](R2-QUE-05-CRIMSON-OWN-EXTERIOR-AND-W1-SIGN.author.json) 只描述原隔离两台检测、本人确认与签练习的顺序；非真实信件、正式岗位或任务结算。 [夜窑首校风作者稿](R2-WLD-05-NIGHT-KILN-K4-VENT-CHECK.author.json) 只给未来正式受理和真设备前提、原地形与撤路；现隔离标记不测风、不发正式工单或开门。
+
 [溪湾 D3 路线作者稿](R2-QUE-07-CREEK-OWN-CURRENT-ECOLOGY-CHOICE.author.json) 只描述如何用原已授权本人当前路线索引显示所选，不登记出工、不暴露新的读口或换线权。 [晨曦归灯到西书签作者稿](R2-WLD-03-DAWN-RETURN-LAMP-WEST-BOARD.author.json) 只记两条已铺本地路与共用窄口，不改入溪湾及原个人水尺。
 
 [溪湾 D1 工后见证作者稿](R2-QUE-03-D1-WORKING-NURSERY-WITNESS.author.json)：本人已真装且章账记出工，才去原育苗圃干岸看水；不是初查岔口、公水卡或找人签字。未注册。 [河原原五田路标作者稿](R2-WLD-02-ORCHARD-FIELD-WAYFINDING.author.json)：只记农仓至晒场、淹线的本房原干路和受阻停处，未挂牌，不动 G/H 或跨房。
