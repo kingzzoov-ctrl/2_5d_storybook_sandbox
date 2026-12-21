@@ -1,0 +1,29 @@
+{
+  "kind": "private-author-presenter-not-registered@1",
+  "baseline": "69d4854952e31c6c4da31e3b6dd6b844d240656b",
+  "region": "creek-bay",
+  "originalMap": "creek-bay-graybox@2",
+  "context": "Original trusted host only where that same host already holds and is authorized for its original bridge.creek.currentRoute(session). This item supplies no call, adapter, end-user access or permission.",
+  "supply": "Only a native already-authorized current route read from that exact current authenticated same actor and visit in the retained live original room. Do not use creek.read for a new page; it replays the whole journal. Do not invoke switch, observe, or history projection to obtain the route.",
+  "show": [
+    {
+      "when": "The old source returns exact 'ecology' and the same trusted actor, session, visit, and room are still current when rendering.",
+      "label": "当前选择：护巢",
+      "help": "这里只记你现在选的路，不替你记观察或出工。"
+    },
+    {
+      "when": "Source absent, unknown, superseded, map or actor mismatch, or not 'ecology'.",
+      "value": null
+    }
+  ],
+  "excludes": [
+    "fresh switch receipt",
+    "prepared or recovered work",
+    "personal survey",
+    "a teammate’s page or role",
+    "unchanged or empty inventory",
+    "irrevocably returned materials",
+    "first water, gate permission, reward, transport or chapter completion"
+  ],
+  "disposition": "No observed formal UI consumer at baseline; only a private author projection proposal."
+}

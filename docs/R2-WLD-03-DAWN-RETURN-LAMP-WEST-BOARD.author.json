@@ -1,0 +1,43 @@
+{
+  "schema": "author-local-wayfinding@1",
+  "status": "unregistered-local-only",
+  "reviewedMain": "69d4854952e31c6c4da31e3b6dd6b844d240656b",
+  "region": "dawn-town",
+  "mapVersion": "dawn-town-first-shift@1",
+  "publicEntry": false,
+  "addsOrOpensGate": false,
+  "originalScene": {
+    "path": "server/src/world/chapters/dawn_town_scene.ts",
+    "blob": "1121f6fbcdc931d46f0444f610bdf91cf4f3309c"
+  },
+  "existingMarkAndStage": {
+    "lampFoot": [25.5, 16.5, 0],
+    "lampObject": [26, 17, 522],
+    "postalHandoffNotLamp": {"foot": [16.5, 16.5, 0], "object": [16, 15, 516]},
+    "westBookmarkFoot": [4.5, 12.5, 0],
+    "westBookmarkObject": [3, 11, 516],
+    "guidance": "The original lamp action advances only an already completed shift from phase 4 to 5; the separate original west bookmark action then advances 5 to 6. Standing by these objects, following the route, or repeating an author draft is not their existing authorized write."
+  },
+  "futureWaymarkCopy": "记完灯，沿南外街回喷泉，再到西门牌留书签。南街不通，就经东邮站旁的内街绕回喷泉。东边不通溪湾。",
+  "sameMapWalk": {
+    "primaryViaSouth": [[25, 16], [16, 16], [10, 16], [10, 12], [4, 12]],
+    "edgeCount": 25,
+    "originalFallbackViaEastPostAndExpress": [[25, 16], [25, 5], [22, 5], [22, 12], [10, 12], [4, 12]],
+    "fallbackEdgeCount": 39,
+    "southConflictSlice": [[13, 15], [13, 16], [13, 17]],
+    "sharedWestConflictSlice": [[7, 11], [7, 12], [7, 13]],
+    "handling": "If the south slice is confirmed impassable, use the original express leg only if actually dry, clear and reachable. If their shared west leg is also blocked or unknown, hold or retreat on verified local ground; there is no third or eastern exit."
+  },
+  "onlyExistingApproachAfterBookmark": {
+    "fromWestBookmarkToOldGate": [[4, 12], [2, 12]],
+    "oldDawnCrossing": [2.5, 12.5, 0],
+    "oldCreekArrival": [0.5, 34.5, 0],
+    "requiresOriginalCommittedVisitAndClearNativeFeet": true,
+    "afterArrival": {
+      "dryCreekForkFoot": [24.5, 32.5, 0],
+      "dryCreekIntakeLookoutFoot": [55.5, 12.5, 0],
+      "actualWetIntakeCell": [54, 10],
+      "note": "Only later, after the real existing owner crossing, observe at the original Creek sites using their own authorized C1 actions. The intake lookout is dry; the sample remained a water cell. Dawn's lamp or bookmark does not prove Creek water, public work, or a newly granted route."
+    }
+  }
+}
