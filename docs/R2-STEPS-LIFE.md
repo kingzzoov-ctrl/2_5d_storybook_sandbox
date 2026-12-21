@@ -68,6 +68,8 @@
 
 ## R2-NPC-02
 
+> 执行中：居民代理｜珠光、闪闪等现普通本人交付的真实动物和物品提示｜12 月 21 日 17:46 北京时间｜基线 `7eb5a18a9e779ed8aafed59f2bf1d59ff0f3920c`。
+
 > [#719](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/719) 已合：普通《集市的明信片》催办改为到星沙集市篝火西南一带找驼铃，说明只是捎话，不用从包里取实物。原来近身本人搭话和奖项照旧；不保证实时站位。仅静审，未运行。
 
 > 上轮子项交接｜[#719](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/719) 原集市捎话改用真实篝火地标，不需包中物品。 仅静审，未运行。
@@ -226,7 +228,7 @@
 
 > [后代可复用部件键作者稿](R2-NPC-04-BORN-LOOK-STAGE-KEYS.author.json) 只定义同一出生键的版本、阶段骨架和缺件不重抽规则；没有新增图、生产渲染或出生读权。
 
-> 执行中：居民代理｜原同房后辈的真实年龄、身份交互与可复用数据边界｜12 月 21 日 17:30 北京时间｜基线 `b51d2feec1e8ec55fb596e1ec7805d2de4c881f2`。
+> 上轮子项交接｜[#725](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/725) 后代部件键技术作者稿，无渲染、图或出生读权。 仅静审，未运行。
 
 > [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。仅静审，未运行。
 
