@@ -81,8 +81,9 @@ import type { NpcDef } from './defs.ts';
 import { createHarvestScanner, type HarvestRead, type HarvestReservation } from './harvest_scan.ts';
 import { createHuntScanner, HUNT_PLAYER_KEEPOUT, isResidentPrey, type HuntMobView, type HuntRead, type HuntReservation } from './hunt_scan.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
-import type { ItemStack, LivingWorldStore } from './livingworld_types.ts';
+import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
 import { isBoundOrdinaryFileNpcRoom, readForwardResidentBirth } from './npc_breed.ts';
+import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
   type NpcActiveBody, type NpcAgentView, type NpcBrainState, type NpcGuardedThreatRead, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
@@ -462,6 +463,11 @@ export function createNpcLive(
   const guard = guards.length === 1 ? guards[0] : undefined;
   const ordinaryOpts = ordinaryFile ? {
     ordinaryCraftHomeRoom: roomId,
+    ordinarySeatXp: {
+      roomId,
+      lifeOf: (row: NpcRow) => row.roomId === roomId && row.stage === 'ADULT' && roster.has(row.npcId)
+        ? readLifeState(row.state) : undefined,
+    },
     ...(hunter === null ? {} : { ordinaryGuardedThreat: readGuardedThreat }),
     ...(guard !== undefined && nightClock !== undefined && Number.isSafeInteger(guard.home.x) && Number.isSafeInteger(guard.home.y) ? {
       nightWatch: { npcId: guard.id, x: guard.home.x + WIRE_OFFSET, y: guard.home.y + WIRE_OFFSET, isNight: nightClock },
@@ -525,6 +531,9 @@ export function createNpcLive(
         }),
       },
       residents: () => sim.agentViews(),
+      ...(ordinaryFile ? {
+        onCommittedOrdinarySeatXp: (progress: CommittedOrdinarySeatXp) => sim.projectCommittedOrdinarySeatXp(progress),
+      } : {}),
       /* 核同一个真实普通文件库后，沿用孩子入册时床格正中脚位的原生挡格口。 */
       ...(isBoundOrdinaryFileNpcRoom(base, roomId)
         ? { newbornBedBlocked: (x: number, y: number) => world.blocked(x + WIRE_OFFSET, y + WIRE_OFFSET) }

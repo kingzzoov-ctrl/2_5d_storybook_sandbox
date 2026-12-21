@@ -39,7 +39,7 @@ import type { NpcDef } from './defs.ts';
 import { LIVING_HEIR_POOL_TARGET } from './livingworld_limits.ts';
 import type { LivingWorldStore } from './livingworld_types.ts';
 import { advanceStages, isBoundOrdinaryFileNpcRoom, readBreedState, retireDue, tryBreed } from './npc_breed.ts';
-import { heirPoolSize, lifeBeat } from './npc_life.ts';
+import { heirPoolSize, lifeBeat, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import type { NpcAgentView } from './npc_sim.ts';
 
 /** 调度间隔(墙钟毫秒)。定时钟的测试永不到点。 */
@@ -113,6 +113,8 @@ export interface BreedDriverDeps {
   options: BreedDriverOptions;
   /** 内核里的成年居民视图(健康 / 战斗 / 家点从这里读)。 */
   residents(): readonly NpcAgentView[];
+  /** 仅本房真出生继任提交成功后通知原成年快脑；回调不得读写库或重入。 */
+  onCommittedOrdinarySeatXp?(progress: CommittedOrdinarySeatXp): void;
   /** 普通文件档的同世界只读脚位。只判尚未分配的新生床格，不改住房分组或在世床位。 */
   newbornBedBlocked?(x: number, y: number): boolean;
 }
@@ -247,7 +249,7 @@ function bumpAffinity(store: LivingWorldStore, from: string, to: string): void {
 }
 
 export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
-  const { store, roomId, rng, options, residents, newbornBedBlocked } = deps;
+  const { store, roomId, rng, options, residents, onCommittedOrdinarySeatXp, newbornBedBlocked } = deps;
   const publishDialogue = options.onDialogueRoster;
   const initial = readBredRoster(store, roomId);
   let delivered = initial.map(({ child }) => child);
@@ -319,7 +321,7 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
     };
 
     st.grown += advanceStages(store, roomId, nowMs).length;
-    const { succession } = lifeBeat(store, roomId, nowMs);
+    const { succession } = lifeBeat(store, roomId, nowMs, onCommittedOrdinarySeatXp);
     if (succession !== null) st.successions += 1;
     st.retired += retireDue(store, createBedPort(roomId, [], new Set(), hooks), roomId, nowMs, rng).retired.length;
 
