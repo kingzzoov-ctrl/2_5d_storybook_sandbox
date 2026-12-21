@@ -40,6 +40,8 @@
 
 ## R2-QUE-01
 
+> **原装板后的本人首笔记工留草稿**｜[#642](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/642) 仅对原同访、原已准备同号、实际装板和实物消耗已存的本人工作，在自己章账提交后原样核回；不改余额、不代队友见证、不放开北门。仍未合、未运行测试。
+
 > 执行中：任务代理｜溪湾原工位的本人真实工作到个人章账｜12 月 21 日 13:43 北京时间｜基线 `ddac6e31c950cec5f8daefc949fd5c0557f6aa1f`
 
 > **受信木班已合 #265**　Codex 基于 #262 的 2072156，`feat/r2-que01-dawn-bench`。先核[原件、工台和旧单](R2-DAWN-WORKSHOP-RECOVERY.md)，再审[事务与核账](../server/src/net/r2_dawn_bench.ts)。缺显式授权仍走邮路。未开生产、未解旧单，静审通过，实库待验。
