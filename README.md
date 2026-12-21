@@ -31,6 +31,8 @@
 
 **主线审核**　从[在途独立复审](docs/R2-TASK-BOARD.md#在途独立复审)查确切提交、依赖与失败场景。12 项独审通过并合入。受信新专库可显式装配[晨曦、溪湾和河原高岸往返](docs/R2-ORCHARD-GATE.md)。断线换绑仅限热态，旧库接管与重启恢复待验。
 
+**普通复苏：** [#631](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/631) 原复活旗按同本人当下实际生命上限取整恢复半血，料理到期不再计入。只做独立静审，未运行测试。
+
 **居民工序：** [#629](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/629) 已合。普通房同一原生成年后辈归家工序被名册重载拆掉时，旧标签不再替新一轮扣料。[#628](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/628) 草甸原祭品扣料保护仍为草稿。未运行测试。
 
 **存档边界：** [#626](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/626) 已合普通世界误开已登记 R2 专库的保护；[#625](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/625) 是原河原五田退路草稿。受信宿主、正式跨区和普通入口未接。仅静审，未运行测试。
