@@ -490,6 +490,8 @@ import {
   worldPersistenceInstalled,
   saveWorldState,
   loadWorldState,
+  WORLD_STATE_TABLE,
+  CHUNK_ROOFS_TABLE,
   type WorldStateRecord,
   listRoomChunkCoords,
   forgetRoomWorldSave,
@@ -814,6 +816,23 @@ export interface WorldSimOptions {
 type AssetCheckpointInput =
   | { playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot> | undefined }
   | { playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot>; snapshotRows: readonly PlayerSnapshotRow[] };
+
+type SmallWorldWaterRecord = WorldStateRecord & { fluid_blob: Uint8Array };
+type SmallWorldWaterRoot = {
+  readonly db: DbLike;
+  readonly roomId: string;
+  readonly seed: number;
+  readonly biome: string;
+  readonly transactionActive: () => boolean | undefined;
+  last: (SmallWorldWaterFrame & { row: SmallWorldWaterRecord }) | null;
+  unknown: boolean;
+};
+type SmallWorldWaterFrame = Readonly<{ grid: WorldGrid; field: FluidField; frame: number }>;
+type SmallWorldWaterTxn = SmallWorldWaterFrame & { readonly root: SmallWorldWaterRoot };
+type WorldSaveTxn = { deferred: Array<() => void>; smallWater?: SmallWorldWaterTxn };
+type SmallWaterWrite =
+  | { kind: 'keep'; from: SmallWorldWaterRecord }
+  | { kind: 'replace' | 'clear'; bytes: Uint8Array };
 
 const ordinaryV1ProgressionRead = new WeakMap<WorldSim, (db: DbLike, actorId: string) => boolean>();
 
@@ -2136,6 +2155,7 @@ export class WorldSim {
   /** 原生根提交不明时保留当前脏数据，不允许本宿主再写这批资产。 */
   private ordinaryAssetCommitUnknown = false;
   private ordinaryAssetUnknownAt: Readonly<{ db: DbLike; roomId: string; grid: WorldGrid }> | null = null;
+  private smallWorldWaterRoot: SmallWorldWaterRoot | null = null;
   constructor(opts: WorldSimOptions = {}) {
     this.sizeCells = Math.max(16, Math.trunc(opts.sizeCells ?? 64));
     this.fluidBudget = Math.max(1, Math.trunc(opts.fluidBudget ?? FLUID_CELL_BUDGET));
@@ -7497,6 +7517,7 @@ export class WorldSim {
     runtimeBytes: number;
   } {
     const nativeRoot = this.assetCheckpointRootForSave(db);
+    if (this.smallWorldWaterRoot) this.assertSmallWaterRoot(this.smallWorldWaterRoot, db, roomId, false);
     /* HP 与生物记忆保持原顺序，不宣称它们参与资产提交。 */
     const v = saveVitalsToUsers(db, this.exportVitals(), nowMs);
     const memRow = saveRoomMobMem(db, roomId, this.exportMobMem(), nowMs);
@@ -7639,12 +7660,69 @@ export class WorldSim {
     }
   }
 
+  /** Trusted Lowlands assembly only. Pins the existing adapter and installation scope;
+   * it grants no cold restore, access or authority to replace a save. */
+  bindR2SmallWaterRoot(db: DbLike, transactionActive: () => boolean | undefined): void {
+    if (this.smallWorldWaterRoot || this.ordinaryAssetTransactionActive || this.roomId === '' ||
+        this.sizeCells >= 512 || transactionActive() !== false) {
+      throw new Error('Cannot bind the original small-world water root');
+    }
+    this.smallWorldWaterRoot = {
+      db, roomId: this.roomId, seed: this.worldSeed,
+      biome: this.biomeName, transactionActive, last: null, unknown: false,
+    };
+  }
+
+  private assertSmallWaterRoot(root: SmallWorldWaterRoot, db: DbLike, roomId: string, active: boolean): void {
+    if (root !== this.smallWorldWaterRoot || root.unknown || db !== root.db || roomId !== root.roomId ||
+        this.roomId !== roomId || this.worldSeed !== root.seed || this.biomeName !== root.biome ||
+        root.transactionActive() !== active) {
+      throw new Error('Unknown original small-world water write boundary');
+    }
+  }
+
+  private assertSmallWaterFrame(pin: SmallWorldWaterTxn): void {
+    if (this.grid !== pin.grid || this.fluid !== pin.field || this.frameCount !== pin.frame) {
+      throw new Error('Small-world water changed during its original save');
+    }
+  }
+
+  /** Both existing terrain save callers own their original SQLite root and
+   * advance deferred markers only after this root returns. */
+  private runWorldSaveRoot<T>(db: DbLike, roomId: string, write: (smallWater?: SmallWorldWaterTxn) => T): T {
+    const root = this.smallWorldWaterRoot;
+    if (!root) return db.transaction(() => write());
+    this.assertSmallWaterRoot(root, db, roomId, false);
+    // Legitimate Creek hydraulics publish a new grid/field pair between saves;
+    // only this transaction pins the current pair and frame.
+    const pin = { root, grid: this.grid, field: this.fluid, frame: this.frameCount };
+    let ready = false;
+    try {
+      const out = db.transaction(() => {
+        this.assertSmallWaterRoot(root, db, roomId, true);
+        const written = write(pin);
+        this.assertSmallWaterRoot(root, db, roomId, true);
+        this.assertSmallWaterFrame(pin);
+        ready = true;
+        return written;
+      });
+      this.assertSmallWaterRoot(root, db, roomId, false);
+      this.assertSmallWaterFrame(pin);
+      return out;
+    } catch (error) {
+      let idle = false;
+      try { idle = root.transactionActive() === false; } catch { /* Unknown remains held. */ }
+      if (ready || !idle) root.unknown = true;
+      throw error;
+    }
+  }
+
   private writeAssetSegments(
     db: DbLike,
     roomId: string,
     nowMs: number,
     input: AssetCheckpointInput,
-    inTxn?: { deferred: Array<() => void> },
+    inTxn?: WorldSaveTxn,
   ) {
     const preMigrated = inTxn !== undefined;
     const short = 'snapshotRows' in input ? input : null;
@@ -7663,6 +7741,7 @@ export class WorldSim {
 
   private saveAssetCheckpoint(db: DbLike, roomId: string, nowMs: number, input: AssetCheckpointInput, nativeRoot: boolean) {
     if (nativeRoot) this.assertOrdinaryAssetRootIdle(db);
+    if (this.smallWorldWaterRoot) this.assertSmallWaterRoot(this.smallWorldWaterRoot, db, roomId, false);
     /* 沿旧短轨，在外层事务前完成原有 DDL 与漂移检查。 */
     const sysMig = migrateRoomSystems(db, nowMs);
     if (sysMig.drift) {
@@ -7684,8 +7763,8 @@ export class WorldSim {
     let readyToCommit = false;
     let out: ReturnType<WorldSim['writeAssetSegments']>;
     try {
-      out = db.transaction(() => {
-        const written = this.writeAssetSegments(db, roomId, nowMs, input, { deferred });
+      out = this.runWorldSaveRoot(db, roomId, (smallWater) => {
+        const written = this.writeAssetSegments(db, roomId, nowMs, input, { deferred, smallWater });
         readyToCommit = true;
         return written;
       });
@@ -7806,22 +7885,61 @@ export class WorldSim {
     throw new Error('512 世界状态已被替换、移除或未由本宿主读入，拒绝清理或覆盖');
   }
 
-  /** Archive replacements and non-periodic 512² saves share one transaction for replacement, tiles and water. */
+  private planSmallWorldWater(pin: SmallWorldWaterTxn, db: DbLike, roomId: string,
+    prev: WorldStateRecord | undefined): SmallWaterWrite {
+    this.assertSmallWaterRoot(pin.root, db, roomId, true);
+    this.assertSmallWaterFrame(pin);
+    const last = pin.root.last;
+    const previous = last?.row;
+    if (last && previous) {
+      if (!prev || !prev.fluid_blob || prev.room_id !== previous.room_id || prev.seed !== previous.seed ||
+          prev.size_cells !== previous.size_cells || prev.biome !== previous.biome || prev.frame !== previous.frame ||
+          prev.updated_at !== previous.updated_at || Buffer.compare(prev.fluid_blob, previous.fluid_blob) !== 0) {
+        throw new Error('Original small-world water page is missing or changed');
+      }
+      if (last.grid === pin.grid && last.field === pin.field && this.matchingFluidBlob(roomId, prev)) {
+        return { kind: 'keep', from: previous };
+      }
+    } else if (prev || db.get(WORLD_STATE_TABLE, { room_id: roomId }) ||
+        db.select('room_chunks', { room_id: roomId }, 1).length ||
+        db.select(CHUNK_ROOFS_TABLE, { room_id: roomId }, 1).length) {
+      // A row with NULL / damaged water, or tiles without a world row, is not
+      // a fresh room and cannot be repaired from a newly constructed field.
+      throw new Error('Existing small-world save has no original water checkpoint');
+    }
+    let wet = false;
+    for (let i = 0; i < pin.field.amount.length; i++) {
+      const amount = pin.field.amount[i];
+      if (amount < 0 || amount > CAP ||
+          (amount > 0 && (pin.field.solid[i] !== 0 ||
+            pin.grid.isSolidAt(i % pin.field.width, Math.floor(i / pin.field.width))))) {
+        throw new Error('Small-world water cannot be restored on the original terrain');
+      }
+      wet ||= amount > 0;
+    }
+    const bytes = packFluidAmounts(pin.field);
+    if (bytes.byteLength > WORLD_SAVE_FLUID_MAX_BYTES) throw new Error('Small-world water page exceeds its store');
+    // Clearing known water writes a complete zero FLV1. SQL NULL means absent.
+    return { kind: !wet && previous ? 'clear' : 'replace', bytes };
+  }
+
+  /** Archive replacements and non-periodic native terrain saves share one transaction for tiles and water. */
   private saveStandaloneWorld(db: DbLike, roomId: string, nowMs: number, forceAll: boolean, replace: boolean) {
     let native = false;
     const deferred: Array<() => void> = [];
     let readyToCommit = false;
     try {
       native = this.assetCheckpointRootForSave(db);
-      const saved = db.transaction(() => {
+      const saved = this.runWorldSaveRoot(db, roomId, (smallWater) => {
         if (replace) {
+          if (smallWater) throw new Error('A bound small-world water root cannot replace an installation');
           const previous = loadWorldState(db, roomId);
           if (this.sizeCells === 512) this.requireCurrentWorld512(db, roomId, previous);
           else if (previous?.size_cells === 512) throw Error('小图归档不能替换同房的 512 世界');
           forgetRoomWorldSave(db, roomId);
           this.lastWorld512 = null;
         }
-        const result = this.saveDirtyChunksToDb(db, roomId, nowMs, forceAll, { deferred });
+        const result = this.saveDirtyChunksToDb(db, roomId, nowMs, forceAll, { deferred, smallWater });
         readyToCommit = true;
         return result;
       });
@@ -7869,7 +7987,7 @@ export class WorldSim {
     roomId: string,
     nowMs: number,
     forceAll = false,
-    inTxn?: { deferred: Array<() => void> },
+    inTxn?: WorldSaveTxn,
   ): {
     chunksSaved: number;
     chunkBytes: number;
@@ -7893,6 +8011,13 @@ export class WorldSim {
     if (typeof roomId !== 'string' || roomId.length === 0) return empty;
 
     if (this.ordinaryAssetCommitUnknown) throw Error('资产提交或归档恢复未确认，暂停地形写入');
+    const smallWater = this.smallWorldWaterRoot;
+    if (smallWater) {
+      this.assertSmallWaterRoot(smallWater, db, roomId, inTxn !== undefined);
+      if (inTxn !== undefined && inTxn.smallWater?.root !== smallWater) {
+        throw new Error('Small-world water requires its original save transaction');
+      }
+    }
     /* ★ WS-FND-450:给了 `inTxn` ⇒ DDL 与漂移判定已由调用方在开事务之前做完,这里不再迁移
        (事务里不出现 `CREATE TABLE` / `schema_migrations` 写入)。 */
     const mig = inTxn === undefined ? migrateWorldPersistence(db, nowMs) : undefined;
@@ -7904,13 +8029,15 @@ export class WorldSim {
       );
     }
 
-    // 普通长短轨已有外层事务。单独保存大图时也让地形、水位与格式登记共同提交。
-    if (this.sizeCells === 512 && inTxn === undefined) {
+    // 普通长短轨已有外层事务。原受信小房/独立大图的地形与水位也须共同提交。
+    if ((this.sizeCells === 512 || smallWater) && inTxn === undefined) {
       return this.saveStandaloneWorld(db, roomId, nowMs, forceAll, false);
     }
 
-    /* 世代判据:库里那一代的 seed 与本世界不同 ⇒ 整代作废。 */
+    /* 世代判据:旧普通路径可清理旧代；原受信小房不接管任何旧世界。 */
     const prev = loadWorldState(db, roomId);
+    const waterPin = inTxn?.smallWater;
+    const smallWrite = waterPin ? this.planSmallWorldWater(waterPin, db, roomId, prev) : undefined;
     const proof = this.fluidCheckpoint;
     // 冷读后尚未有本宿主提交。先排除读档期间换代或丢行，防止走到旧代清理。
     if (inTxn && proof?.source === 'restore' && (proof.db !== db || proof.roomId !== roomId
@@ -7967,13 +8094,18 @@ export class WorldSim {
 
     /* 世界状态:身份 + 水位。没有脏块、水位也没动、且库里已经有行 ⇒ 一行都不写。 */
     const sig = this.fluid.levelsSignature();
-    const fluidChanged = sig !== this.fluidSavedSignature;
+    const fluidChanged = smallWrite ? smallWrite.kind !== 'keep' : sig !== this.fluidSavedSignature;
     let worldStateRow = 0;
     let fluidBytes = 0;
     let fluidSkipped = 0;
     if (prev === undefined || items.length > 0 || fluidChanged || generationWiped > 0) {
       let fluid: Uint8Array | undefined;
-      if (this.sizeCells === 512) {
+      if (smallWrite) {
+        if (smallWrite.kind !== 'keep') {
+          fluid = smallWrite.bytes;
+          fluidBytes = fluid.byteLength;
+        }
+      } else if (this.sizeCells === 512) {
         // 每次需要更新整行时均从当前场编码。冷读后只改地形也不能写成 NULL。
         // 脏标签名不提供水位证明。墙内存水不能经原生恢复，拒绝写出这类档。
         for (let i = 0; i < this.fluid.amount.length; i++) {
@@ -8012,9 +8144,25 @@ export class WorldSim {
         sizeCells: this.sizeCells,
         biome: this.biomeName,
         frame: this.frameCount,
-        fluid: fluid ?? null,
+        ...(smallWrite?.kind === 'keep' ? { preserveFluidFrom: smallWrite.from } : { fluid: fluid ?? null }),
         nowMs,
       });
+      if (waterPin && smallWrite && inTxn) {
+        const bytes = smallWrite.kind === 'keep' ? smallWrite.from.fluid_blob : smallWrite.bytes;
+        const saved = loadWorldState(db, roomId);
+        if (!saved?.fluid_blob || saved.room_id !== roomId || saved.seed !== waterPin.root.seed ||
+            saved.size_cells !== this.sizeCells || saved.biome !== waterPin.root.biome ||
+            saved.frame !== waterPin.frame || saved.updated_at !== nowMs ||
+            Buffer.compare(saved.fluid_blob, bytes) !== 0) {
+          throw new Error('Small-world water and terrain checkpoint did not read back');
+        }
+        const proven = { ...saved, fluid_blob: Uint8Array.from(saved.fluid_blob) };
+        inTxn.deferred.push(() => {
+          waterPin.root.last = {
+            row: proven, grid: waterPin.grid, field: waterPin.field, frame: waterPin.frame,
+          };
+        });
+      }
       if (this.sizeCells === 512 && inTxn) {
         const row = loadWorldState(db, roomId);
         if (!row?.fluid_blob || !fluid || row.room_id !== roomId || row.seed !== this.worldSeed ||
