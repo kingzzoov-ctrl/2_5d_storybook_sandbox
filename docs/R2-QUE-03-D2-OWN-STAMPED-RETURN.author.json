@@ -1,0 +1,72 @@
+{
+  "kind": "r2-author-copy@1",
+  "id": "que-03.creek-bay.d2.wait-or-return-own-sealed-consignment",
+  "status": "author-only-unregistered",
+  "source": {
+    "base": "b51d2feec1e8ec55fb596e1ec7805d2de4c881f2",
+    "area": "creek-bay",
+    "map": "creek-bay-graybox@2",
+    "stationPack": "creek-bay-formal-post@1",
+    "scope": "already authorized same-save Creek host only, never the isolated history card or ordinary entry"
+  },
+  "showWhen": {
+    "trigger": "The original receive action at U was explicitly attempted and returned return-stamped-post-or-wait-for-live-water. Render from already lawfully available results only; never trigger receive or poll on render.",
+    "identity": "Same current authorized actor, opaque session, living body, room, save generation and visit, still on the original U foot. A prior visit or a teammate's action is not a match.",
+    "route": "Original committed own C1 route is courier and conditions.courierReclaimed is false. An unknown or stale journal does not qualify.",
+    "consignment": {
+      "status": "own-registered-post",
+      "pack": "creek-bay-formal-post@1",
+      "consignmentSeq": "same original own positive sequence freshly confirmed before and after this definite defer, at native idle",
+      "holding": true,
+      "stamped": true,
+      "received": false,
+      "returnOnly": false
+    }
+  },
+  "copy": "这封还没签收，先不寄就过小桥回盖章的岔口，再到邮台把原件亲手退回。",
+  "authoredReturn": {
+    "from": {
+      "id": "U",
+      "foot": [
+        57,
+        21
+      ],
+      "marker": [
+        58,
+        23
+      ]
+    },
+    "via": {
+      "id": "J",
+      "anchor": [
+        38,
+        45
+      ],
+      "road": "R11 in reverse",
+      "bridge": [
+        50,
+        34
+      ],
+      "restamp": false
+    },
+    "to": {
+      "id": "P",
+      "foot": [
+        37,
+        48
+      ],
+      "marker": [
+        36,
+        48
+      ],
+      "road": "R04 from post-fork to post-office"
+    },
+    "action": "Original creek.post.return(s), explicitly by the same person at P after arrival; walking, a sign and a null current row do not confirm this return.",
+    "stop": "If the original route is blocked or the current confirmation is unknown, do not mark a return or suggest a bypass."
+  },
+  "unchanged": [
+    "No auto acceptance, new consignment, replacement item, receipt replay or chapter progress.",
+    "No public-water or D1 substitution, reward, route switch, NPC schedule, access change or normal R2 entry.",
+    "Keeps U-received and reclaimed return-only originals outside this copy; no storage proof is inferred from absence."
+  ]
+}
