@@ -1242,6 +1242,7 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       }
       pollStoppedOnSend = false;
       /* 任何炼金回执(成功 / 被拒 / 看不懂)都算「投炉有了下文」:不清的话被拒之后「投炉」永远点不动。 */
+      const sentMaterialBrew = inflight;
       inflight = false;
       const collectOwner = owner;
       const collectLine = ordinaryCollectLine(receipt);
@@ -1256,6 +1257,15 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
         // Keep the status row in agreement when the generic renderer lacks the owned blank-name proof.
         if (Array.isArray(rows) && rows.some((row) => isRecord(row) && row.ok === true &&
             typeof row.itemName === 'string' && row.itemName.trim() === '')) ports.say(collectLine);
+      } else if (sentMaterialBrew && manual === null && collectOwner !== null &&
+                 owner === collectOwner && ready && receivesForOwner && !recovery &&
+                 unconfirmedLine === null && readOwner?.() === collectOwner && readWait?.() === null &&
+                 'action' in receipt && receipt.action === 'USE_ALCHEMY_FURNACE' &&
+                 receipt.ok === false && receipt.effect === undefined && isWireText(receipt.reason) &&
+                 (receipt.kind === 'THROTTLED' || receipt.kind === 'PERMISSION')) {
+        // The current material submission was refused before any furnace work.
+        line = '这次投炉未执行，未扣材料，也没发成品。';
+        lineIsCollectReceipt = false;
       } else if (manual !== null && owner === manual.owner && els?.entry === manual.entry &&
                  ready && receivesForOwner && !recovery && unconfirmedLine === null &&
                  readOwner?.() === manual.owner && readWait?.() === null &&
