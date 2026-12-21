@@ -882,6 +882,41 @@ function isCraftForgeRoomDenial(reason: unknown): boolean {
     && /^未解锁高级锻造:#[1-9]\d*\([^\u0000-\u001f\u007f\u2028\u2029]+$/u.test(reason.slice(0, -suffix.length));
 }
 
+/** RoomRuntime.withPartyReceipt adds only these scalar bundles to an otherwise unchanged pickup receipt. */
+function nativePickupPartyTail(effect: Record<string, unknown>): string | null {
+  const notices: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(effect)) {
+    switch (key) {
+      case 'itemId':
+      case 'x':
+      case 'y':
+        continue;
+      case 'partyBroadcast':
+      case 'partyEnd':
+      case 'partyModeName':
+      case 'partyTop3':
+      case 'rushGrade':
+        if (typeof value !== 'string') return null;
+        break;
+      case 'partyBroadcastTotal':
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) return null;
+        break;
+      case 'rushScore':
+        if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+        break;
+      default:
+        return null;
+    }
+    notices[key] = value;
+  }
+  const has = (key: string): boolean => Object.prototype.hasOwnProperty.call(notices, key);
+  if (has('partyBroadcast') !== has('partyBroadcastTotal') ||
+      has('partyEnd') !== has('partyModeName') ||
+      (has('partyTop3') && !has('partyEnd')) ||
+      has('rushGrade') !== has('rushScore')) return null;
+  return inlinePayload(notices);
+}
+
 /**
  * 把一次 `actionResult` 回执变成**一行玩家能读的话**。
  *
@@ -910,16 +945,19 @@ export function describeEntryReceipt(r: EntryReceipt, ctx?: ReceiptContext): str
     // The native pickup receipt confirms one item, not the size or owner of the ground stack.
     const picked = r.effect;
     const pickupName = ctx?.craftProductName;
-    if (r.action === 'PICKUP_ITEM' && r.kind === 'OK' && r.reason === undefined &&
+    if (r.action === 'PICKUP_ITEM' && r.ok === true && r.kind === 'OK' && r.reason === undefined &&
         picked !== null && typeof picked === 'object' && !Array.isArray(picked) &&
-        typeof pickupName === 'function' && Object.keys(picked).length === 3 &&
+        typeof pickupName === 'function' &&
         ['itemId', 'x', 'y'].every(key => Object.prototype.hasOwnProperty.call(picked, key)) &&
         typeof picked.itemId === 'number' && Number.isSafeInteger(picked.itemId) && picked.itemId > 0 &&
         typeof picked.x === 'number' && Number.isFinite(picked.x) &&
         typeof picked.y === 'number' && Number.isFinite(picked.y)) {
-      const name = pickupName(picked.itemId);
-      if (typeof name === 'string' && name !== '' && name.trim() === name &&
-          !/[\u0000-\u001f\u007f\u2028\u2029]/.test(name)) return `拾取 ✓ 已捡到「${name}」×1`;
+      const partyTail = nativePickupPartyTail(picked);
+      if (partyTail !== null) {
+        const name = pickupName(picked.itemId);
+        if (typeof name === 'string' && name !== '' && name.trim() === name &&
+            !/[\u0000-\u001f\u007f\u2028\u2029]/.test(name)) return `拾取 ✓ 已捡到「${name}」×1${partyTail}`;
+      }
     }
     // A confirmed wheat sow is not a harvest, clock estimate, or claim to the drop.
     const crop = r.effect;
