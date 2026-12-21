@@ -6,6 +6,11 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
+## 12 月 21 日交接｜11:07（UTC+8）
+
+- [#605](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/605) 已合普通手机多件地堆提示：一次最多取一件，地面堆数不是本人入包或锁定目标。
+- [#604](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/604) 单向停收仅为草稿，不是停服关库；绯樱候选版与成人名册继续留审。J 仍无分粮写口，C1 同号验证继续接真实动作前置。未运行测试。
+
 ## 12 月 21 日交接｜10:57（UTC+8）
 
 - [#601](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/601) 原房终存凭据及 [#600](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/600) 原批两粒入包凭据留草稿。前者不赋予接管；后者依 [#591](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/591)，不分粮、不研磨。
