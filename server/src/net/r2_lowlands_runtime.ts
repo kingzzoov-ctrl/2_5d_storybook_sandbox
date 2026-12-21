@@ -7,6 +7,7 @@ import { bindOrchardFirstWheat } from './r2_orchard_first_wheat.ts';
 import { bindLowlandsWriters } from './r2_lowlands_writer.ts';
 import { RoomStatus } from '../db/repo.ts';
 import { WorldSim } from '../sim/world_sim.ts';
+import { installOrchardMillDevices } from '../sim/r2_orchard_mill_devices.ts';
 import { Elevation } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { approach,gateAt,dryBankPaths,type LowlandsArea as Area } from './r2_lowlands_gates.ts';
@@ -151,6 +152,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   const roomDb=writers.adapters[creek];
   const rt=new RoomRuntime({roomId:creekRoomId,ownerId:options.ownerId,clock:options.clock,host:world,
     spawnOrigin:{x:terrain.entry[0]+.5,y:terrain.entry[1]+.5}},roomDb);
+  let placing=false,draining=false;
   function openOrchard(id:string){
     const scene=orchardFields?buildOrchardHighBank():buildOrchardValleyScene();
     const inside=(x:number,y:number)=>x>=0&&x<scene.width&&y>=0&&y<scene.height;
@@ -171,14 +173,14 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     }
     const room=new RoomRuntime({roomId:id,ownerId:options.ownerId,clock:options.clock,host:w,
       spawnOrigin:{x:scene.entry[0]+.5,y:scene.entry[1]+.5}},writers.adapters[orchard]);
-    return {room,world:w,inside};
+    const millDevices=installOrchardMillDevices(room,w,()=>!draining&&openedSave()&&!draining&&!retired);
+    return {room,world:w,inside,millDevices};
   }
   const high=orchardRoomId?openOrchard(orchardRoomId):null;
   const regions=createR2ProductionRegions(db,domain,()=>openedSave()?{db,domain}:null);
   const live:CreekLiveWater & {readonly world:WorldSim}={scope,world,terrainRevision:0,publicRevision:0,minimumSupply:false};
   attachedWater=live;
   const bodies=new Map<string,{visit:number;region:Area;body:object}>();
-  let placing=false,draining=false;
   type ClosePhase='unsaved'|'saved'|'closed';
   const closing:Record<Area,ClosePhase>={[dawn]:'unsaved',[creek]:'unsaved',[orchard]:'unsaved'};
   let transferring:{actor:string;region:Area;visit:number;to:Area;passage?:Passage;stillCurrent?:()=>boolean}|null=null;
@@ -569,7 +571,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         regions.retire();bound!.close();
       }
       return report();
-    } finally {placing=false;}
+    } finally {
+      if(high?.room.status===RoomStatus.CLOSED)high.millDevices?.retire();
+      placing=false;
+    }
   }
   bound=assembleFormalDawnAndCreekOpening(options,{
     opened:()=>validSave()?{db,scope:domain,roomId}:null,
@@ -982,7 +987,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       opening.runtime.step(null);rt.step(null);high?.room.step(null);shore.afterMobTick();return true;
     },
     // Actual stage hosts stay server-only. The room owner uses them for private render/input and shutdown.
-    internal:Object.freeze({dawn:opening.world,creek:world,orchard:high?.world??null}),
-    retire(){retired=true;regions.retire();bound!.close();bodies.clear();},
+    internal:Object.freeze({dawn:opening.world,creek:world,orchard:high?.world??null,
+      orchardMills:high?.millDevices?.readOnly??null}),
+    retire(){retired=true;high?.millDevices?.retire();regions.retire();bound!.close();bodies.clear();},
   });
 }

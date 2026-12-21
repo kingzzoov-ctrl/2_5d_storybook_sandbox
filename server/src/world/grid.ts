@@ -14,7 +14,6 @@ import {
   CHUNK_SIZE,
   Elevation,
   BaseFluid,
-  packTile,
   unpackTile,
   faceDir,
   type TileFields,
@@ -97,12 +96,7 @@ export class WorldGrid implements TerrainSource {
 
   /** 整个世界灌入同一默认格(测试与「新建世界」用)。 */
   fillAll(fields: Partial<TileFields>): void {
-    for (const c of this.chunks.values()) {
-      for (let i = 0; i < 256; i += 1) {
-        c.cells[i] = packTile({ ...unpackTile(c.cells[i]), ...fields });
-      }
-      c.version = (c.version + 1) >>> 0;
-    }
+    for (const c of this.chunks.values()) c.fillFields(fields);
   }
 
   /* ── 读写 ── */

@@ -31,6 +31,8 @@ import {
   CHUNK_BYTES,
   Elevation,
   BaseFluid,
+  OBJ_MASK,
+  OBJ_SHIFT,
   packTile,
   unpackTile,
   withField,
@@ -516,7 +518,11 @@ export const EMPTY_TILE = packTile({
 
 /* ═══════════════════════ 8. Chunk ═══════════════════════ */
 
+/** Same-process identity only; archives and cloned chunks never carry it. */
+export type PlacedObjectRef = Readonly<{ itemId: number }>;
+
 export class Chunk {
+  #placedObjectRefs: Map<number, PlacedObjectRef> | null = null;
   readonly cx: number;
   readonly cy: number;
   /** 六层打包后的 256 格,1 格 4 字节 = 1024 字节 */
@@ -614,19 +620,54 @@ export class Chunk {
     return FLOOR_BURN_BY_SLOT[(this.cells[idx(x, y)] >>> 6) & FLOOR_SLOT_MASK];
   }
 
+  /** Called by the native installer, never on a read or while decoding a save. */
+  pinPlacedObject(x: number, y: number, itemId: number): PlacedObjectRef | null {
+    if (!inChunkBounds(x, y) || !Number.isInteger(itemId) || itemId <= 0) return null;
+    const i = idx(x, y);
+    if (((this.cells[i] & OBJ_MASK) >>> OBJ_SHIFT) !== itemId || this.#placedObjectRefs?.has(i)) return null;
+    const ref = Object.freeze({ itemId });
+    (this.#placedObjectRefs ??= new Map<number, PlacedObjectRef>()).set(i, ref);
+    return ref;
+  }
+
+  keepsPlacedObject(x: number, y: number, ref: PlacedObjectRef): boolean {
+    if (!inChunkBounds(x, y)) return false;
+    const i = idx(x, y);
+    return this.#placedObjectRefs?.get(i) === ref &&
+      ((this.cells[i] & OBJ_MASK) >>> OBJ_SHIFT) === ref.itemId;
+  }
+
+  /** An owner replacing a physical object with the same ID may retire its exact ref. */
+  revokePlacedObject(x: number, y: number, ref: PlacedObjectRef): void {
+    if (!inChunkBounds(x, y)) return;
+    const refs = this.#placedObjectRefs, i = idx(x, y);
+    if (refs && refs.get(i) === ref) refs.delete(i);
+  }
+
   /* ── 写 ── */
 
   set(x: number, y: number, fields: Partial<TileFields>): number {
     if (!inChunkBounds(x, y)) throw new RangeError(`Chunk.set 越界:(${x}, ${y})`);
     const i = idx(x, y);
-    return this.writeCell(i, packTile({ ...unpackTile(this.cells[i]), ...fields }));
+    const writesObj = this.#placedObjectRefs !== null && Object.hasOwn(fields, 'obj');
+    return this.writeCell(i, packTile({ ...unpackTile(this.cells[i]), ...fields }), writesObj);
+  }
+
+  /** An explicit OBJ bulk refill replaces installations, even if IDs are unchanged. */
+  fillFields(fields: Partial<TileFields>): void {
+    if (Object.hasOwn(fields, 'obj')) this.#placedObjectRefs?.clear();
+    for (let i = 0; i < CHUNK_CELLS; i += 1) {
+      this.cells[i] = packTile({ ...unpackTile(this.cells[i]), ...fields });
+    }
+    // Keep the original whole-chunk version and no-dirty semantics.
+    this.version = (this.version + 1) >>> 0;
   }
 
   /** 单字段改写(与冻结层 withField 同语义,但落盘 + 置脏)。 */
   withCell(x: number, y: number, field: keyof TileFields, value: number): number {
     if (!inChunkBounds(x, y)) throw new RangeError(`Chunk.withCell 越界:(${x}, ${y})`);
     const i = idx(x, y);
-    return this.writeCell(i, withField(this.cells[i], field, value));
+    return this.writeCell(i, withField(this.cells[i], field, value), field === 'obj');
   }
 
   /**
@@ -645,7 +686,7 @@ export class Chunk {
    */
   setPacked(x: number, y: number, packed: number): number {
     if (!inChunkBounds(x, y)) throw new RangeError(`Chunk.setPacked 越界:(${x}, ${y})`);
-    return this.writeCell(idx(x, y), packed >>> 0);
+    return this.writeCell(idx(x, y), packed >>> 0, true);
   }
 
   /** 按**物品 ID** 铺地砖,自动查调色板槽位。 */
@@ -676,9 +717,14 @@ export class Chunk {
     this.markDirtyIndex(i);
   }
 
-  private writeCell(i: number, next: number): number {
+  private invalidatePlacedObject(i: number, prev: number, next: number, writesObj: boolean): void {
+    if (writesObj && ((prev ^ next) & OBJ_MASK) !== 0) this.#placedObjectRefs?.delete(i);
+  }
+
+  private writeCell(i: number, next: number, writesObj: boolean): number {
     const prev = this.cells[i];
     if (prev === next) return prev;
+    this.invalidatePlacedObject(i, prev, next, writesObj);
     this.cells[i] = next;
     this.markDirtyIndex(i);
     return next;
