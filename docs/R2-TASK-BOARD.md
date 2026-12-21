@@ -115,6 +115,8 @@
 
 [#697 梯田作者稿](R2-QUE-04-ORCHARD-OWN-TERRACE-VISIT.author.json) 只定义怎么显示本人本访两处实查；实时水况仍另判，未注册、未接章账或磨轮。 [#697 潮盐／回页作者稿](R2-WLD-05-SALT-T10-ARCHIVE-P1.author.json) 只记两岸原步路、窄口与关闭的候选连线；没有实际跨区、权限或结案。
 
+[溪湾本人 D2 返件作者稿](R2-QUE-03-D2-OWN-STAMPED-RETURN.author.json) 只说明本人同一盖章原件在未签收时的原台归还；岔口只经过，走到不等于归还，未接新入口或读。 [云缆背风本岸路作者稿](R2-WLD-07-CLOUD-LEE-APRON-WALKBACK.author.json) 只记旧图内原工作脚、东台和三格窄口；原牌属有状态隔离练习，东台不是离岛入口。
+
 - 总装代理进行中：[INT-02](R2-STEPS-HOST.md#r2-int-02)，溪湾 D2 同本人原件与重接后原邮台回执。
 - 世界代理进行中：[WLD-07](R2-STEPS-WORLD.md#r2-wld-07)，云缆一座原工作码头的实际本岸撤回路与安全脚。
 - 经济代理进行中：[ECO-07](R2-STEPS-ECONOMY.md#r2-eco-07)，普通炼金失败或退款结果的准确原回执／已有说明。
