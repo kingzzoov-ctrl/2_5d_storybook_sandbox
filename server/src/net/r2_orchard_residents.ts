@@ -1,5 +1,6 @@
 /** Trusted boot of a fresh, exclusive Lowlands installation. A roster may
  * explicitly contain no residents. Never fill an empty seal from defaults. */
+import { isSolidObj } from '../../../shared/world/passable.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import type { SqliteDb } from '../db/driver.sqlite.ts';
@@ -170,7 +171,7 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
         const b=bodyOf(d.id,frame);
         if(!b||b.stage!=='ADULT')return deny();
         if(!dry(Math.floor(b.x),Math.floor(b.y))||Math.hypot(p.x-b.x,p.y-b.y)>2.35||
-           losBlocked(p.x,p.y,b.x,b.y,(x,y)=>!fluid.inBounds(x,y)||grid.isSolidAt(x,y)))continue;
+           losBlocked(p.x,p.y,b.x,b.y,(x,y)=>!fluid.inBounds(x,y)||isSolidObj(grid.objIdAt(x,y))))continue;
         people.push(Object.freeze({id:d.id,name:d.name,x:b.x,y:b.y}));
       }
       const last=host.current(s);
