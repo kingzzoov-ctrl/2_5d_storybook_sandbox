@@ -891,6 +891,74 @@ export class FluidField {
     return c;
   }
 
+  /**
+   * One closed, manually lifted water stroke in a small static room. Run
+   * the real scheduler once. A missed outlet may advance its cursor, but
+   * no matter which edge was visited the persisted field must be unchanged.
+   * Return null only after a safe refusal. If restoration itself throws,
+   * the caller must retain its save hold.
+   */
+  stepClosedLift(x: number, y: number, units: number): number | null {
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !this.inBounds(x, y) || !this.inBounds(x, y + 1) ||
+        !Number.isSafeInteger(units) || units <= 0 || units > CAP) return null;
+    const head = this.index(x, y), pool = head + this.width;
+    if (this.solid[head] || this.solid[pool] || this.elev[head] !== this.elev[pool] + 1 ||
+        this.kindAt(x, y) !== FluidKind.WATER || this.kindAt(x, y + 1) !== FluidKind.WATER ||
+        this.amount[head] !== 0 || this.amount[pool] !== CAP) return null;
+    const saved = this.clone();
+    const events = this.events.slice();
+    const unchanged = () => {
+      if (this.totalConsumedByPhase !== saved.totalConsumedByPhase ||
+          this.totalConsumedLava !== saved.totalConsumedLava ||
+          this.pendingObj.length !== saved.pendingObj.length || this.events.length !== events.length ||
+          this.events.some((e, i) => events[i] !== e) ||
+          this.pendingObj.some((p, i) => p.index !== saved.pendingObj[i].index || p.obj !== saved.pendingObj[i].obj))
+        return false;
+      for (let i = 0; i < this.amount.length; ++i) {
+        if (this.amount[i] !== saved.amount[i] || this.base[i] !== saved.base[i] ||
+            this.solid[i] !== saved.solid[i] || this.elev[i] !== saved.elev[i] || this.deltaBuf[i] !== 0)
+          return false;
+      }
+      return true;
+    };
+    try {
+      this.setCell(x, y + 1, { amount: CAP - units });
+      this.setCell(x, y, { amount: units });
+      const before = this.amount[head], lower = this.amount[pool];
+      if (before !== units || lower !== CAP - units) throw Error('Incomplete water lift');
+      const r = this.step();
+      const out = before - this.amount[head], into = this.amount[pool] - lower;
+      // Total movement must equal both endpoint deltas. A second moving
+      // edge (including a detour) or a phase change invalidates the stroke.
+      if (!r.phaseChanges && !r.consumedByPhase && !r.consumedLava) {
+        if (out === units && out === into && r.moved === out && unchanged()) return out;
+        if (!out && !into && !r.moved) {
+          this.setCell(x, y, { amount: 0 });
+          this.setCell(x, y + 1, { amount: CAP });
+          if (unchanged()) return null;
+        }
+      }
+    } catch { /* A partial solver step must also unwind before any save. */ }
+    this.amount.set(saved.amount);
+    this.base.set(saved.base);
+    this.solid.set(saved.solid);
+    this.elev.set(saved.elev);
+    this.deltaBuf.fill(0);
+    this.totalConsumedByPhase = saved.totalConsumedByPhase;
+    this.totalConsumedLava = saved.totalConsumedLava;
+    this.events.splice(0, this.events.length, ...events);
+    this.pendingObj.length = 0;
+    for (const p of saved.pendingObj) this.pendingObj.push(p);
+    this.cursor = saved.cursor;
+    this.activeCursor = saved.activeCursor;
+    this.activeArr.length = 0;
+    for (const i of saved.activeArr) this.activeArr.push(i);
+    this.activeIdx.clear();
+    for (const [i, at] of saved.activeIdx) this.activeIdx.set(i, at);
+    if (!unchanged()) throw Error('Unconfirmed closed water field');
+    return null;
+  }
+
   /** 单步模拟耗时(毫秒,按 `FLUID_RATE_HZ` 折算每秒成本),用于文档里的实测数字。 */
   static perStepMillis(field: FluidField, frames: number): number {
     const t0 = performance.now();

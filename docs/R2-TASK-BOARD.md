@@ -68,6 +68,7 @@
 | [#576](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/576) | [629c0ac](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/629c0acf72cf5d0e2dc48339f1593f08d45149cc) → [de59e3b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/de59e3b2347a6276289a064f42ac45d69d86fbb7) | session_review、cross_review 审 4c556ba，核撤权后的过门原单与终存 |
 | [#577](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/577) | [46968e9](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/46968e9c8b48bb5251009d9380d76915a36fbbd7) → [0161121](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/0161121e73d1a0bcd1c7a5d04c9b3617806bbbd4) | visit_review、water_review 审 4c0da8b，核干湿对照、实脚与同访 |
 | [#586](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/586) | [c290198](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/c290198d5342d9996491abd4b2e34992e5893896) → [5430cff](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/5430cffa3219e96176bb5f21035b6b89259764ac) | visit_review、water_review 核 4d2153a，session_review 核初版和增量。仅制动试转，异常保存待处理 |
+| [#736](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/736) | [95765dc](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/95765dcaebfee470986c840e645460d07342d6b0) → [52cafec](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/52cafec7e7a775eb0a0e5f82bc77032154c7f869) | cold_review、visit_review 核 8582fed，cold_review 再审最终增量。田版新专库名册与清场终存，旧库待接 |
 
 ## 当前六路认领
 
@@ -152,7 +153,7 @@
 | 总装 | [INT-02/03：受信专库写入、回收与关停](R2-STEPS-HOST.md#r2-int-02) | P0。优先在真实服务生命周期证明唯一写者、可停收和逐房终存；未确认写入不能被关库或邻房保存覆盖。先做受信闭环，不接普通入口。 |
 | 世界 | [WLD-01/03：前三地闭环、首条外延](R2-STEPS-WORLD.md#r2-wld-01) | 晨曦、溪湾、河原先核同档往返。首扩绯樱一条实际可走接缝与原路返回，不再补孤立预览图；版本批准和总装就绪后才接。其余区按同样判据逐区交付。 |
 | 任务 | [QUE-03/07：溪湾本人章账](R2-STEPS-STORY.md#r2-que-03) | 与战斗分开：只在确有原退料凭据时解对应旧准备；后续真工作只能用自己的原号。固定主线、随机委托和组队参与分账，不拿旁观或队友完成替代。 |
-| 经济 | [ECO-02/04：原粮、留种、磨粉及交托](R2-STEPS-ECONOMY.md#r2-eco-04) | 先审 [#591](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/591) 并为同人原批确定两西、两东、一留种的去向和真出粉；在试转失败的保存问题关闭前不启用新版或真送料。晚到种源、贸易、合成、炼金/动态委托随后单列。 |
+| 经济 | [ECO-02/04：原粮、留种、磨粉及交托](R2-STEPS-ECONOMY.md#r2-eco-04) | 先审 [#591](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/591) 并为同人原批确定两西、两东、一留种的去向和真出粉；按[试转异常与停写](R2-ORCHARD-MILL-RACES.md#试转异常与停写)核恢复与封存，验收前不启用新版或真送料。晚到种源、贸易、合成、炼金/动态委托随后单列。 |
 | 战斗 | [CMB-03：溪湾实退](R2-STEPS-COMBAT.md#r2-cmb-03)，再 [CMB-01/02](R2-STEPS-COMBAT.md#r2-cmb-01) | 先独立收口 [#596](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/596)，只留真归还原料的凭据，不改任务账。再做普通触屏战斗、装备到技能、Boss 胜利/掉落、失败撤退和成长；不以公共掉落冒充本人章账。 |
 | 居民 | [NPC-01/02：名册接入与成人实际到岗](R2-STEPS-LIFE.md#r2-npc-01) | 先以真实居民、真实站班和可走脚点接原岗位，姓名/最近床不算家庭。再做记忆、家户、出生和子代；外观按身体、脸、头发、服装等可复用组合，不为每个新 NPC 单独生成。#340 保持待审。 |
 
