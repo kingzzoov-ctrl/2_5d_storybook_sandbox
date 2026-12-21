@@ -1,0 +1,36 @@
+{
+  "key": "clockwork-archive:original-south-relay-local-retreat",
+  "status": "unregistered-author-candidate",
+  "source": {
+    "content": "storybook-r2-preview@1",
+    "map": "clockwork-archive-case-relay-workshop@1",
+    "file": "server/src/sim/r2_clockwork_archive_relay_gallery.ts",
+    "overlay": "Original case foyer plus the built relay gallery; not another archive variant.",
+    "coordinates": "Integer map cells; feet at x+0.5,y+0.5,z=0. Listed contact centers are existing GROUND/GRASS/floor 2/obj 0."
+  },
+  "anchors": {
+    "commonSource": { "foot": [46, 26], "originalObject": { "cell": [46, 25], "obj": 502 } },
+    "southRelay": { "foot": [56, 29], "originalLamp": { "cell": [57, 29], "obj": 522 } }
+  },
+  "southOnly": {
+    "fromSource": [
+      { "points": [[46, 26], [56, 26]], "edges": 10 },
+      { "points": [[56, 26], [56, 29]], "edges": 3 }
+    ],
+    "retreat": { "points": [[56, 29], [56, 26], [46, 26]], "edges": 13 },
+    "ifCentralFloorBlockedButSouthIsClear": { "points": [[56, 29], [46, 29], [46, 26]], "edges": 13 },
+    "rule": "Both lines stay in this one hall and rejoin the same source. Use only verified dry and currently clear foot segments. The original lamp is an off-path fixture, not the contact foot. No movement depends on trial state."
+  },
+  "sourceSideChoke": {
+    "toFoyerLipIfAlreadyClear": [[46, 26], [45, 26], [44, 26], [43, 26], [42, 26]],
+    "singleFile": [[43, 26], [44, 26], [45, 26]],
+    "solidAlongBothSides": { "xInclusive": [43, 45], "rows": [25, 27], "obj": 351 },
+    "roomWalls": [
+      { "y": 32, "xInclusive": [46, 60], "obj": 351 },
+      { "x": 61, "yInclusive": [22, 31], "obj": 351 }
+    ],
+    "stop": "Any of the three in-series choke cells can cut all retreat to the foyer. The south in-hall line cannot bypass it or reach an exterior exit. If blocked or unreadable, use only the currently confirmed stretch to a real dry foot on the same side; do not send anybody through a wall."
+  },
+  "sameBody": "The existing isolated installer moves only that same original authorized member in the current foyer visit, with its actual current body, dry-foot rule and native collision. A stale visit, a pending crossing, a coordinate match or another person cannot prove any retreat. An installed body must actually walk it; no snap or room switch.",
+  "limits": "Author geography only. No independent south exit, third route, public admission, gate, relay action or trial outcome, sign-off, fixture change, map asset, or runtime registration."
+}
