@@ -78,12 +78,12 @@
 本次主干新增：[#660](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/660) 受信河原首株在真正发麦前核对本人当前背包与同档原存，不符不扣发、不取株；不是分粮或磨粉。 [#659](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/659)《问问水位》催办改指金穗农庄篝火东南一带，不再误让本人等老浆收竿；不保证人物当前脚位，不改交件条件。　留审：[#661](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/661) 绯樱隔离练习需先在 W1 领本人原具，再用同一次未签借具读 W4/W5；正式当班与交通均未接。 静态复核，不算体验验收或开放。
 2026-12-21 北京时间。主干实际范围：[#657](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/657) 晨曦原邮站只在本人的领任章账真正提交、且仍是本次访次与原站后才报已领任。仅原受信房，不发实体信、不签收、不开放入口；未运行。 现有六路认领与下一步如下；设计草稿不是正式接入。
 
-- 总装代理已交局部：[INT-03](R2-STEPS-HOST.md#r2-int-03) [#673](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/673) 共用水页保护；旧世界恢复和整体关停仍待。
-- 世界代理进行中：[WLD-04](R2-STEPS-WORLD.md#r2-wld-04)，云缆原撤路的真实起点与接收缺口；[#665](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/665) 仅河原读数草稿。
-- 经济代理进行中：[ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02)，正式首株后下一次真实播种的逐粒去向；不启双磨。
-- 战斗代理进行中：[CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04)，普通 Boss 失败回程的原实际行为；装备仍缺实际原实例与槽。
-- 居民代理进行中：[NPC-03](R2-STEPS-LIFE.md#r2-npc-03)，普通工坊人物的原交接提示；原退隐记录另留审。
-- 任务代理：[#669](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/669) 溪湾原受信 U 站仅在同一人、同一原封件的收件实际提交且查回后报成功；未知不重收、不代记 C1。 河原正式受理仍未接；[首磨节奏与进度边界](R2-STEPS-ECONOMY.md#r2-eco-04) 已拆。
+- 总装代理进行中：[INT-04](R2-STEPS-HOST.md#r2-int-04)，原已认证连接、换绑与撤席的可复用事实；不开放入口。
+- 世界代理进行中：[WLD-05](R2-STEPS-WORLD.md#r2-wld-05)，夜窑 K9、回页 P0 原地与实退消费检查。
+- 经济代理进行中：[ECO-04](R2-STEPS-ECONOMY.md#r2-eco-04)，双磨两秤当前真实可读状态；先证独立前置，不启制动和进料。
+- 战斗代理进行中：[CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03)，现有普通首战从真实掉落到本人入包与退出。
+- 居民代理进行中：[NPC-02](R2-STEPS-LIFE.md#r2-npc-02)，晨曦首个成人角色真实在场与既有人物读口。
+- 任务代理进行中：[QUE-03](R2-STEPS-STORY.md#r2-que-03)，溪湾已有 C1 与真实 D1/D2/D3 本人可续步骤；另审首对归属。
 
 | 路 | 下一件待领 | 交件边界与依赖 |
 | --- | --- | --- |
