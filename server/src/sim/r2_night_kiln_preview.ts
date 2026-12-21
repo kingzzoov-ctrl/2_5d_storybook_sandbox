@@ -2,7 +2,8 @@ import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
 import {
   buildNightKilnScene, KILN_ARCHIVE_RECORDS, KILN_EMPTY_SOCKET, KILN_NODES, KILN_PROBE_MARKS, KILN_SITES,
-  NIGHT_KILN_CHAPTER, NIGHT_KILN_CONTENT, NIGHT_KILN_EVIDENCE, NIGHT_KILN_MAP, type KilnCell,
+  NIGHT_KILN_CHAPTER, NIGHT_KILN_CONTENT, NIGHT_KILN_EVIDENCE, NIGHT_KILN_MAP,
+  nightKilnEngineCellReader, type KilnCell,
 } from '../world/chapters/night_kiln_scene.ts';
 import { losBlocked } from '../world/vision.ts';
 import { WorldSim } from './world_sim.ts';
@@ -49,6 +50,7 @@ export function createNightKilnPreview(options: NightKilnPreviewOptions) {
   const { mode, contentKey, mapVersion, worldSaveId, saveEpoch } = options;
   const scope = Object.freeze({ contentKey, mapVersion, worldSaveId, saveEpoch, chapter: NIGHT_KILN_CHAPTER });
   const scene = buildNightKilnScene();
+  const engineCell = nightKilnEngineCellReader(scene);
   const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < scene.width && y < scene.height;
   const world = new WorldSim({
     sizeCells: scene.engineSize, roomId: JSON.stringify([mode, contentKey, mapVersion, worldSaveId, saveEpoch]),
@@ -57,7 +59,7 @@ export function createNightKilnPreview(options: NightKilnPreviewOptions) {
     biomeAt: (x, y) => inside(x, y) ? 'CAVERN' : null,
   });
   for (let y = 0; y < scene.engineSize; y++) {
-    for (let x = 0; x < scene.engineSize; x++) world.setCell(x, y, scene.tiles[y * scene.engineSize + x]!);
+    for (let x = 0; x < scene.engineSize; x++) world.setCell(x, y, engineCell(x, y));
   }
 
   const members = new Map<NightKilnSeat, Member>();
