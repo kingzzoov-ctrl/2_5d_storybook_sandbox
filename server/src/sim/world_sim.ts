@@ -1403,6 +1403,8 @@ export class WorldSim {
    * 账随击败清零、随 `rebuildWorld` 清零 —— 属于世界世代,不能留到下一场 / 下一世代。
    */
   private readonly bossLedger = new Map<string, Map<string, number>>();
+  /** Read-only return feedback joins a native altar encounter to exact live bodies, not reward rows. */
+  private readonly meadowBoboReturnBodies = new WeakMap<object, WeakSet<object>>();
 
   /**
    * ★ WS-FND-238:**给玩家读的话**的待读队列(`playerId → 按先后排的句子`),目前只有 Boss 击败结算往里写。
@@ -3676,6 +3678,11 @@ export class WorldSim {
       if (result.finalDamage > 0) {
         const taken = this.damageBoss(bossId, result.finalDamage, playerId);
         hpLoss = taken === null ? 0 : taken.toHp;
+        if (bossId === 'boss_jelly_king' && hpLoss > 0 && body !== undefined &&
+            this.playerIds.has(playerId) && this.physics.bodies.get(playerId) === body &&
+            this.bossRaid.stateOf(bossId) === st) {
+          this.meadowBoboReturnBodies.get(st)?.add(body);
+        }
         if (st.hp <= 0) {
           this.settleBossDefeat(bossId, st.x, st.y);
           this.bossRaid.despawn(bossId);
@@ -4937,7 +4944,14 @@ export class WorldSim {
         if (revived === true && priorBody !== undefined && this.physics.bodies.get(id) === priorBody
             && Number.isFinite(priorX) && Number.isFinite(priorY)
             && (priorX !== at.x || priorY !== at.y) && priorBody.x === at.x && priorBody.y === at.y) {
-          this.pushNotice(id, '你已在重生点苏醒。');
+          const bobo = this.bossRaid.stateOf('boss_jelly_king');
+          const previousPositionNearBobo = bobo !== undefined && typeof priorX === 'number' &&
+            typeof priorY === 'number' && Math.hypot(priorX - bobo.x, priorY - bobo.y) <= AOI_WAKE_DISTANCE;
+          const fromActiveBobo = bobo !== undefined && Number.isFinite(bobo.hp) && bobo.hp > 0 &&
+            previousPositionNearBobo && this.meadowBoboReturnBodies.get(bobo)?.has(priorBody) === true;
+          this.pushNotice(id, fromActiveBobo
+            ? '你已在重生点苏醒。回营那一刻，果冻国王仍在场。'
+            : '你已在重生点苏醒。');
         }
         continue;
       }
@@ -6808,6 +6822,16 @@ export class WorldSim {
     if (out.state !== undefined) {
       out.state.x = altar.x;
       out.state.y = altar.y;
+      if (itemId === 734 && def.id === 'boss_jelly_king' && altar.id === 'altar_meadow' &&
+          this.respawnPoint !== null && this.collisionOn) {
+        // Optional evidence for a later notice must not alter an already accepted offering.
+        try {
+          if (this.regionLookup(altar.x, altar.y) === 'meadow' && this.nativeAt(altar.x, altar.y) &&
+              this.bossRaid.stateOf(def.id) === out.state) {
+            this.meadowBoboReturnBodies.set(out.state, new WeakSet<object>());
+          }
+        } catch { /* No verified native return evidence; preserve the original successful reply. */ }
+      }
     }
     return {
       applied: true, consume: true, reason: 'ok',
