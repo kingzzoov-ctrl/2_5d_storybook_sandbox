@@ -68,6 +68,8 @@
 
 ## R2-WLD-02
 
+> 执行中：`sol_world_1050`｜河原新增名册保留真实服务脚，初生站位与巡走分开｜12 月 21 日 18:30 轮（北京时间）｜基线 `e9cf296850fa7a170b36af67790204a51525c3d8`。仅静态，未勾。
+
 > [河原原五田路标作者稿](R2-WLD-02-ORCHARD-FIELD-WAYFINDING.author.json)：只记农仓至晒场、淹线的本房原干路和受阻停处，未挂牌，不动 G/H 或跨房。
 
 > 上轮子项交接｜[#714](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/714) 河原原田本岸路标未挂牌，现 G/H 规则不改。 仅静审，未运行。
