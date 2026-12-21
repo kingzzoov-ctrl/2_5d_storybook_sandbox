@@ -158,6 +158,8 @@
 
 ## R2-NPC-03
 
+> 局部已合：[#668](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/668) 嘀嗒已接催办现在让玩家把风草留在包里找本人，不用放桌上；交付、数量、奖励不变。 静态复核，未运行。
+
 > 执行中：居民代理｜真普通工坊已接任务的原提示，不改奖励或在岗判定｜12 月 21 日 15:00 北京时间｜基线 `8ff21bfb3d1d44e3e1033ba6bace46a5d5e35369`。
 
 > 已合，局部静审：[#659](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/659)《问问水位》催办改指金穗农庄篝火东南一带，不再误让本人等老浆收竿；不保证人物当前脚位，不改交件条件。 未测试。
