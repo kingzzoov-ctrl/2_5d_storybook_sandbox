@@ -1,0 +1,36 @@
+{
+  "key": "salt-tide-strait:t3-owned-outlet-fault-check",
+  "status": "unregistered-author-candidate",
+  "targetExistingFixedStep": "salt-tide-strait:read-high-bank",
+  "selectsOnly": "First T3 fault readback under the original personal shore inspection; not another chapter step and not a repair.",
+  "source": {
+    "map": "salt-tide-strait-beacon-story@1",
+    "content": "storybook-r2-preview@1",
+    "terrain": "server/src/world/chapters/salt_tide_strait_scene.ts",
+    "installedFixture": "server/src/world/chapters/salt_tide_beacon_story_scene.ts",
+    "ownedReader": "server/src/sim/r2_salt_tide_beacon_story.ts"
+  },
+  "physicalReferences": {
+    "T3": { "foot": [32, 46], "marker": { "cell": [31, 45], "obj": 516 }, "sampleAt": [41, 46] },
+    "basinWestEdge": { "lastDry": [39, 46], "interveningRock": { "cell": [40, 46], "obj": 351 }, "outletDevice": null },
+    "T4": { "foot": [48, 22], "marker": { "cell": [47, 21], "obj": 516 }, "measuresWater": false }
+  },
+  "whatExistsNow": {
+    "currentRoom": "Real installer-owned local bodies in a memory story, not a registered production Salt Tide room.",
+    "standingBasin": "The original T3 action requires the person's accepted local story, real authorized body on a dry approach and the original visible #516. It reads the installed deep-water cell (41,46) as WATER with the exact seeded amount 480 and sets the same member's rehearsal flag on success. It reads neither a live tide, a flow rate, an outlet nor a fault.",
+    "readback": "The original private view can return that member's gauge and bank markers on the same instance. They do not return the observed amount or a fresh observation and are not a durable record. There is no new read. Do not invoke readShore under read-only permission.",
+    "unverified": "Missing evidence or the original basin-unverified denial is unknown, not proven obstruction, true zero flow, an opened passage or a successful repair."
+  },
+  "onlyFutureBinding": {
+    "origin": "A separately approved live Salt Tide installation would need a real T3 outlet or control object and an authoritative observed result for that exact device. Current basin geometry, rock, board or standing water supplies none of those. No source coordinate or producer is invented.",
+    "acceptance": "On the actual T3 dry foot, the present authorized person and duty must hold the original accepted request in the same save, epoch, installation, map and visit. A completed authorized diagnostic with positively verified abnormal outlet state from the same installed device may produce only that source's own fault note. If the diagnostic was not sampled, the device or expected mode changed, the observed result is unknown, or the original commit is uncertain, keep pending and only look for the original result through an already authorized read. No resubmit, comparison of unrelated frames, or inference from water amount, an unqualified flow value or a sign.",
+    "whoSeesWhat": "Show the bounded prior result only to the same authorized owner, after current access and original record are confirmed. Local guidance may show the known safe route or unverified water status when allowed, not the actor, request, personal reading, work history or another member's result. No new public or private access is granted. Confirming repair would require a separate real authorized action and real effect; this note never changes public water or route state."
+  },
+  "dryRetreatOnly": {
+    "coordinateConvention": "Map cells, actual feet at x+0.5,y+0.5,z=0; this is not a tidal window.",
+    "T3ToT4": { "points": [[32, 46], [38, 46], [38, 22], [48, 22]], "edges": 40 },
+    "ifRiseUnavailable": { "points": [[32, 46], [25, 46], [25, 27], [34, 27], [34, 22], [48, 22]], "edges": 54 },
+    "rule": "The direct rise has only x37,38,39 dry at y35. If it is cut, take the original T2 route only if currently dry and clear; otherwise hold the confirmed local side. No shortcut into the basin or transport."
+  },
+  "limits": "Author evidence and local retreat only. No repair, water or map edit, reward, roster, asset, registry, normal entry, current measurement approval, new ACL, other chapter or crossing."
+}
