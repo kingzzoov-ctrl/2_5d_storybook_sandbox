@@ -59,6 +59,7 @@ export interface PickupGroundPrefixPort {
 /** 冻结内容表里的合法物品 id。用于拒绝"编号空投"(不在表里的 id 一律不认)。 */
 const ITEM_ID_SET: ReadonlySet<number> = new Set(ITEM_LIST.map((i) => i.id));
 
+const V1_WOOD_FLOOR_ID = 303;
 const V1_PLAZA_PAVING_ID = 305;
 const ordinaryV1ObjectOnlyPlacement = new WeakMap<object, PickupMaterials['placeBlock']>();
 
@@ -163,10 +164,16 @@ export const placeBlock: ActionHandler = (ctx: ActionContext) => {
   if (placementError !== null && placementError !== undefined) {
     return { ok: false, kind: 'INVALID', reason: placementError };
   }
-  if (itemId === V1_PLAZA_PAVING_ID && Object.is(mat, ctx.host)) {
+  if ((itemId === V1_WOOD_FLOOR_ID || itemId === V1_PLAZA_PAVING_ID) && Object.is(mat, ctx.host)) {
     const objectOnly = ordinaryV1ObjectOnlyPlacement.get(mat);
     if (objectOnly !== undefined && objectOnly === mat.placeBlock) {
-      return { ok: false, kind: 'INVALID', reason: '红砖广场砖暂不能铺成地面，未扣除地砖。' };
+      return {
+        ok: false,
+        kind: 'INVALID',
+        reason: itemId === V1_WOOD_FLOOR_ID
+          ? '暖松人字木地板暂不能铺成地面，未扣除地板。'
+          : '红砖广场砖暂不能铺成地面，未扣除地砖。',
+      };
     }
   }
   if (isSolidObj(itemId) && Object.is(mat, ctx.host)) {
