@@ -106,8 +106,6 @@
 
 ## R2-QUE-03
 
-> 执行中：`sol_quest_1050`｜首个河原个人章节：实际过门、本人岸查、原粮不得互相替代｜12 月 21 日 18:00 轮（北京时间）｜基线 `cc4bc4eb0cc06ecb375a64939cd25dc6e05da4ee`。仅静态，未勾。
-
 > [溪湾本人 D2 返件作者稿](R2-QUE-03-D2-OWN-STAMPED-RETURN.author.json) 只说明本人同一盖章原件在未签收时的原台归还；岔口只经过，走到不等于归还，未接新入口或读。
 
 > 上轮子项交接｜[#722](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/722) D2 本人退件、[#725](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/725) 河原同人首播回田只有原证作者稿，未登记新章。 仅静审，未运行。
@@ -155,6 +153,8 @@
 - **不续写。** 不调用装滤、退料或补 C1，不代本人下游见证或章末 `ownHandoff`，不发奖、不给通行。当前房/席无法核实便停止，不开新房或借另一房，`normalEntry:false` 不变。
 
 ## R2-QUE-04
+
+> 执行中：`sol_quest_1050`｜首个河原个人章节：实际过门、本人岸查、原粮不得互相替代｜12 月 21 日 18:00 轮（北京时间）｜基线 `cc4bc4eb0cc06ecb375a64939cd25dc6e05da4ee`。仅静态，未勾。
 
 > [河原第一株复查作者稿](R2-QUE-04-ORCHARD-ORIGINAL-SOW-REVISIT.author.json) 旧播种回执只记历史；须本人当前核实同一未割原株、原脚和安全退步，才出本访回看指引。不接过界／离线或记新收成。
 
