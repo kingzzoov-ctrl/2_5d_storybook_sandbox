@@ -11,6 +11,8 @@
 
 ## 当前进度 / 交付清单
 
+**R2 受信河原：** [#573](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/573)、[#574](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/574) 已接本人首粒麦与原批播收；[#577](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/577) 已接本人同一次到访的干阶与淹线观察。[#575](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/575)、[#576](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/576) 补同一原访明确永久撤权后的核账收尾。不代表双磨、普通入口或整体验收。
+
 **任务认领：** [按任务号认领、勾选和交接](docs/R2-TASK-BOARD.md)。
 
 **接手任务**　打开[逐项执行手册](docs/R2-EXECUTION.md)，按任务号查前置条件、源码入口、实施步骤、正反例和交接模板。
