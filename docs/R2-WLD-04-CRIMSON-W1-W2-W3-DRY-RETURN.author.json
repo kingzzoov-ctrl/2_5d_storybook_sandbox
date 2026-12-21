@@ -1,0 +1,35 @@
+{
+  "key": "crimson-windpass:w1-w2-w3-local-dry-walk",
+  "status": "unregistered-author-candidate",
+  "source": {
+    "content": "storybook-r2-preview@1",
+    "map": "crimson-windpass-shift-study@1",
+    "file": "server/src/world/chapters/crimson_windpass_scene.ts",
+    "coordinates": "Integer map cells; feet at x+0.5,y+0.5,z=0. Listed center feet are original GROUND/GRASS/floor 2/obj 0, not proposed elevation bands."
+  },
+  "anchors": {
+    "W1": { "foot": [22, 43], "loanMarker": { "cell": [21, 42], "obj": 516 } },
+    "W2": { "foot": [38, 38], "outsideLantern": { "cell": [37, 37], "obj": 526 }, "notAnInterior": true },
+    "W3": { "foot": [39, 27], "exteriorMarker": { "cell": [40, 26], "obj": 516 } }
+  },
+  "sameBankWalk": {
+    "W1ToW2": { "points": [[22, 43], [30, 43], [30, 38], [38, 38]], "edges": 21 },
+    "W2ToW3": { "points": [[38, 38], [39, 38], [39, 27]], "edges": 12 },
+    "normalTotalEdges": 33,
+    "reverse": "Reverse the actually available original legs. Recheck present footing and clearance; do not snap a player to an anchor.",
+    "ifOriginalW1BathBendIsBlocked": {
+      "directCrossSection": [[29, 40], [30, 40], [31, 40]],
+      "alternateW1ToW2": [[22, 43], [42, 43], [42, 42], [46, 42], [46, 38], [38, 38]],
+      "edgesToW2": 37,
+      "meaning": "This uses the original lower corridor to its bath spur, not W4 station business. It reaches W3 only if the same onward exterior segment is clear."
+    }
+  },
+  "exteriorChoke": {
+    "allDryCellsAtY32": [[38, 32], [39, 32], [40, 32]],
+    "whenOnlyMiddleIsBlocked": [[39, 34], [38, 34], [38, 30], [39, 30]],
+    "condition": "The west shoulder is original; use it only if the current body can still walk it. It is another lane in the same throat, not another approach.",
+    "whenAllThreeAreBlocked": "No original W2 to W3 crossing remains, even via the lower corridor. Hold on the current confirmed side; walk back toward W2 or W3 on that side only if still clear. Unknown footing is not clearance."
+  },
+  "existingConsumer": "The isolated original controller moves the same authorized body on this terrain. Its explicit W3 confirmation additionally requires that person's valid unsigned hold with the upper post already aligned; it writes a rehearsal flag. Merely reaching W3 is not confirmation. The old W1 signing still requires both posts and that flag.",
+  "limits": "Path geometry only. No bath entry, hot water, NPC appointment, calibration, practice action, public stairs, transit, item, reward, registration, map edit, opening, or independent access permission. Not the W8 seam or a W4/W5 task plan."
+}
