@@ -1,0 +1,38 @@
+{
+  "kind": "private-author-copy-for-existing-action@1",
+  "base": "804686bae609a70410dafe2a08d457d959a2f046",
+  "fixedOrder": "creek-bay:return-water-witness",
+  "scope": "Original first D1, self, existing trusted original Creek Bay graybox@2 only. Not a registered consumer or protocol field.",
+  "trigger": {
+    "source": "An existing trusted current owner originally performed the real D1 install and got its established installed-and-flowing result; the source cannot be an old UI, communal meter, a fit-only hold, another player, or a practice object.",
+    "currentOwnerJournal": "A fresh already-authorized current-owner creek.read in the same installed room supports route repair, conditions.prepared=true, conditions.work='self', conditions.completed=false and, for this solo copy, no team participation. Do not infer an original first D1 batch from these journal booleans alone; use the original verified producer/work context.",
+    "nextExistingAction": "creek.witness on the current trusted handle, explicitly triggered by this actor at a real currently dry nursery-side approach. No fixture or read is added."
+  },
+  "text": {
+    "next": "导板装好了。沿干岸去育苗圃那边，亲眼看看水到了没有。不用再回工棚找人签字。",
+    "beforeWork": "导板配好了，还没装。板先留在你自己的工单里。",
+    "notYetConfirmed": "这次出水有回执，你的工单还没对上。先查原单，别再配一份板。",
+    "meterNotReady": "那边的水还不能见证。先留在干岸，已经做的工不用重来。"
+  },
+  "nativePlace": {
+    "oldFirstObservation": "fork-bay near (24,32) is for initial downstream observation, not the first personal witness site.",
+    "candidateDryFoot": [
+      61,
+      51
+    ],
+    "currentValidation": "4-cell reach, live dry body and true current split/homes/nursery water checked by the existing source; this is guidance, not remote completion or a path grant.",
+    "actualNurseryWaterSample": [
+      61,
+      48
+    ],
+    "originalSiteNotNewObject": "The native sample is the existing water-grid cell; this copy does not claim an interactive #516 meter fixture exists."
+  },
+  "notGranted": [
+    "NPC appointment or conversation",
+    "payment, refund or bonus",
+    "team or other route progress",
+    "coverage of a late filter job or retained old orders",
+    "travel permission, room opening or another region"
+  ],
+  "resultBoundary": "Only the existing post-confirmed own journal completed flag says this person has witnessed. This author copy never grants it, and never requires a witnessed owner to revisit merely to see older confirmed history."
+}
