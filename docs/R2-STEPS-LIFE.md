@@ -54,6 +54,8 @@
 
 ## R2-NPC-02
 
+> NPC-02 执行中：居民｜实际原生加载和本人真实到岗｜12 月 21 日 11:00 北京时间｜基线 `7fd22b7071db174167f591f2bb2fc25608f7397d`
+
 > **本人开信指路已合**｜[#594](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/594) 指向矿工营地营火东南找岩心，不保证原人固定站位；原口信、门与奖励不动。 仅静审。
 
 > **砚书两处指路已合**｜[#581](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/581) 从发条考古营营火东南找，不保证居民固定不动。#340 未触碰；未实现真实河原到岗。 仅静态复核，未运行。
