@@ -1,5 +1,7 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+[河原新档的居民与停写](R2-ORCHARD-NATIVE-RESIDENTS.md)按同一受信专库和真实挂接读取 nearbyResidents。先原生终存，后摘钩和保存空房。旧档迁移另验。
+
 [河原双磨试转](R2-ORCHARD-MILL-RACES.md)保留同一活访次、河原房间日和干湿原单引用。mills.west 与 mills.east 分号操作，mills.read 读本人当日。
 
 [干阶与淹线](R2-ORCHARD-GATE.md#同一访次的干阶与淹线)只提供同访本人的 dry、flood 和 read 接口，采样来自河原实际地形与水层。原单可重查，读状态时再比活房水量。

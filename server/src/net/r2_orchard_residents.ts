@@ -1,0 +1,201 @@
+/** Trusted boot of a fresh, exclusive Lowlands installation. A roster may
+ * explicitly contain no residents. Never fill an empty seal from defaults. */
+import { isSolidObj } from '../../../shared/world/passable.ts';
+import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
+import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
+import type { SqliteDb } from '../db/driver.sqlite.ts';
+import { migrateLivingWorld } from '../db/livingworld_schema.ts';
+import { createSqliteLivingWorldStore } from '../db/livingworld_sqlite_store.ts';
+import type { NpcDef } from '../npc/defs.ts';
+import { LIVING_NPC_MAX_ACTIVE } from '../npc/livingworld_limits.ts';
+import { createNpcLive, bindNativeNpcPresence } from '../npc/npc_live.ts';
+import { seedNpcsFromDefs, readBrain } from '../npc/npc_sim.ts';
+import { matchesR2NativeResidentDefs, matchesR2NativeResidentRoom,
+  pinR2NativeResidentRoom, type R2NativeResidentRoomScope } from '../npc/r2_native_resident_room_scope.ts';
+import { mulberry32 } from '../sim/world_sim.ts';
+import { ORCHARD_CHAPTER, ORCHARD_MAP, ORCHARD_NODES } from '../world/chapters/orchard_valley_scene.ts';
+import { losBlocked } from '../world/vision.ts';
+import type { OrchardObservationHost } from './r2_orchard_terraces.ts';
+
+type Adult = Readonly<Pick<NpcDef,'id'|'name'|'home'|'lines'> & {origin:'new-adult'}>;
+export type OrchardRoster = Readonly<{revision:string; adults:readonly Adult[]}>;
+const issued=new WeakSet<OrchardRoster>();
+const text=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=256&&
+  v.trim()===v&&!/[\u0000-\u001f\uD800-\uDFFF]/u.test(v);
+
+/** Content and current-save approval remain with the server. No browser,
+ * pre-existing person, child, role appointment or legacy alias is accepted. */
+export function defineOrchardRoster(revision:string,adults:readonly Adult[]):OrchardRoster {
+  if(typeof revision!=='string'||!/^orchard-roster@[1-9][0-9]{0,7}$/.test(revision)||
+     !Array.isArray(adults)||adults.length>LIVING_NPC_MAX_ACTIVE)throw Error('Invalid Orchard roster');
+  const ids=new Set<string>(),homes=new Set<string>();
+  const defs=Array.from(adults,(a:Adult)=>{
+    const {id,name,origin,home:{x,y}}=a;
+    const lines=Object.freeze(Array.from(a.lines));
+    const key=x+','+y;
+    if(origin!=='new-adult'||typeof id!=='string'||!/^r2-orchard-[a-z0-9-]{1,64}$/.test(id)||ids.has(id)||
+       !text(name)||!Array.isArray(a.lines)||lines.length<3||lines.length>32||!lines.every(text)||
+       lines.length!==new Set(lines).size||!Number.isSafeInteger(x)||!Number.isSafeInteger(y)||homes.has(key))
+      throw Error('Invalid Orchard adult');
+    ids.add(id); homes.add(key);
+    return Object.freeze({id,name,origin,home:Object.freeze({x,y}),lines});
+  });
+  const roster=Object.freeze({revision,adults:Object.freeze(defs)});
+  issued.add(roster);
+  return roster;
+}
+export const isOrchardRoster=(v:OrchardRoster)=>issued.has(v);
+const table='r2_orchard_native_roster_v1';
+const deny=()=>Object.freeze({status:'residents-unavailable' as const});
+
+export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:SqliteDb,
+    scope:R2NativeResidentRoomScope,roster:OrchardRoster,nowMs:number,
+    owns:(phase:'installing'|'ready')=>boolean){
+  const {db,world,installation,room}=host;
+  const {grid,fluid}=world;
+  const idle=()=>db.isTransactionActive?.()===false;
+  const active=()=>db.isTransactionActive?.()===true;
+  let stopped=false;
+  const here=()=>!stopped&&grid===world.grid&&fluid===world.fluid&&room===world.roomId;
+  if(!issued.has(roster)||scope.regionKey!==ORCHARD_CHAPTER||scope.mapVersion!==ORCHARD_MAP||
+     scope.roomId!==room||adapter.connection()!==db||!idle()||!here()||!owns('installing'))
+    throw Error('Missing Orchard resident authority');
+  const defs=roster.adults,seal=JSON.stringify(roster);
+  function dry(x:number,y:number){
+    if(!fluid.inBounds(x,y))return false;
+    const t=grid.fieldsAt(x,y);
+    return t.elev===Elevation.GROUND&&t.base===BaseFluid.GRASS&&t.floor===2&&t.obj===0&&
+      !grid.isSolidAt(x,y)&&fluid.amountAt(x,y)===0;
+  }
+  // Reject isolated ground even if the player's gate itself is walkable.
+  const reachable=new Set<number>();
+  const queue=[ORCHARD_NODES.gate];
+  for(let i=0;i<queue.length;i++){
+    const [x,y]=queue[i]!;
+    if(!dry(x,y)||reachable.has(fluid.index(x,y)))continue;
+    reachable.add(fluid.index(x,y));
+    queue.push([x-1,y],[x+1,y],[x,y-1],[x,y+1]);
+  }
+  for(const {home:{x,y}} of defs){
+    if(!dry(x,y)||!reachable.has(fluid.index(x,y))||
+       Object.values(ORCHARD_NODES).some(([nx,ny])=>nx===x&&ny===y))
+      throw Error('Orchard home must be reachable and distinct from service feet');
+  }
+  if(migrateLivingWorld(adapter,nowMs).drift||!idle())throw Error('Unverified native resident schema');
+  const store=createSqliteLivingWorldStore(db);
+  pinR2NativeResidentRoom(db,scope,defs);
+  function pinned(){
+    if(!matchesR2NativeResidentRoom(db,scope))return false;
+    const rows=db.all('SELECT npc_id FROM r2_native_resident_id_reservation_v1 WHERE room_id=?',[room]);
+    const ids=new Set(rows.map(r=>r.npc_id));
+    return ids.size===defs.length&&defs.every(d=>ids.has(d.id));
+  }
+  function sealed(){
+    const row=db.get(`SELECT * FROM ${table} WHERE slot=1`,[]);
+    return row?.installation===installation&&row.room===room&&row.defs===seal&&pinned();
+  }
+  function backed(){
+    return store.listNpcs(room).length===defs.length&&defs.every(d=>{
+      const row=store.getNpc(d.id),b=row&&readBrain(row.state);
+      return row?.roomId===room&&row.name===d.name&&row.stage==='ADULT'&&!store.getGenealogy(d.id)&&
+        b?.homeX===d.home.x+.5&&b.homeY===d.home.y+.5;
+    });
+  }
+  if(!matchesR2NativeResidentDefs(db,scope,defs))throw Error('Unconfirmed Orchard ID reservation');
+  db.transaction(()=>{
+    // Acquire the SQLite writer before rechecking reservations and both
+    // native tables. A previous install, including an empty one, is terminal.
+    db.exec(`CREATE TABLE ${table}(slot INTEGER PRIMARY KEY CHECK(slot=1),
+      installation TEXT NOT NULL,room TEXT NOT NULL,defs TEXT NOT NULL) STRICT`);
+    if(!active()||!owns('installing')||!here()||!pinned()||store.listNpcs(room).length||
+       store.listGenealogy(room,1).length||defs.some(d=>store.getNpc(d.id)||store.getGenealogy(d.id)||
+         store.npcItems(d.id).length||db.get('SELECT 1 FROM npc_relations WHERE npc_id=? OR target_id=? LIMIT 1',[d.id,d.id])))
+      throw Error('Orchard native identity already in use');
+    if(db.run(`INSERT INTO ${table} VALUES(1,?,?,?)`,[installation,room,seal]).changes!==1||!sealed())
+      throw Error('Unconfirmed Orchard roster seal');
+    const seeded=seedNpcsFromDefs(store,defs,room,mulberry32(743),()=>[]);
+    if(seeded.skipped.length||seeded.created.length!==defs.length||!backed()||!sealed()||
+       !active()||!owns('installing'))throw Error('Unconfirmed Orchard residents');
+  });
+  if(!idle()||!matchesR2NativeResidentDefs(db,scope,defs)||!sealed()||!backed()||!owns('installing'))
+    throw Error('Unconfirmed native resident commit');
+
+  // createNpcLive also calls the normal seeder. Disallow *all* inserts
+  // during loading. Only this attached native hook may persist existing
+  // bodies after the installation transitions to ready.
+  const save=store.upsertNpc.bind(store);
+  let attached:()=>boolean=()=>false;
+  const owner=()=>owns('ready')&&here()&&attached()&&sealed();
+  let flushing=false;
+  store.upsertNpc=row=>{
+    const write=()=>{
+      if(!active()||!owner()||row.roomId!==room||row.stage!=='ADULT'||
+         !defs.some(d=>d.id===row.npcId&&d.name===row.name)||!backed())
+        throw Error('Stale Orchard resident writer');
+      save(row);
+      if(!active()||!owner()||!backed())throw Error('Lost Orchard resident writer');
+    };
+    if(idle()){
+      db.transaction(write);
+      if(!idle()||!owner())throw Error('Unconfirmed Orchard resident save');
+    }
+    else if(flushing&&active())write();
+    else throw Error('Unexpected native resident transaction');
+  };
+  store.adjustNpcItem=()=>{throw Error('Orchard NPC trade is not installed');};
+  const port=world.npcLiveWorld();
+  const live=createNpcLive(port,defs,room,743,store);
+  if(!idle()||!here()||!owns('installing')||!sealed()||!backed())throw Error('Changed resident load');
+  world.attachNpcLive(live);
+  const binding=world.captureNpcLiveAttachment(live,port);
+  const presence=bindNativeNpcPresence(live,world,store);
+  if(!binding||!presence)throw Error('Missing native resident binding');
+  const bodyOf=presence.bodyOf;
+  attached=binding.current;
+  function nearby(s:S){
+    try{
+      if(!idle()||!owner()||live.storeHealth().failing||!backed())return deny();
+      const a=host.current(s),frame=world.frame;
+      if(!a)return deny();
+      const p=world.physics.bodies.get(a.actorId),v=world.vitalsOf(a.actorId);
+      if(!p||p.id!==a.actorId||p.z!==0||p.radius!==RADIUS_PLAYER||!v||v.downed||!Number.isFinite(v.hp)||
+         v.hp<=0||!dry(Math.floor(p.x),Math.floor(p.y))||world.physics.isBlockedAt(p.x,p.y,p.radius))return deny();
+      for(const other of world.physics.bodies.values()){
+        if(p===other)continue;
+        if(![other.x,other.y,other.z,other.radius].every(Number.isFinite)||other.radius<=0||
+           (Math.abs(p.z-other.z)<=Math.max(p.radius,other.radius)&&
+             Math.hypot(p.x-other.x,p.y-other.y)<p.radius+other.radius))return deny();
+      }
+      const people=[];
+      for(const d of defs){
+        const b=bodyOf(d.id,frame);
+        if(!b||b.stage!=='ADULT')return deny();
+        if(!dry(Math.floor(b.x),Math.floor(b.y))||Math.hypot(p.x-b.x,p.y-b.y)>2.35||
+           losBlocked(p.x,p.y,b.x,b.y,(x,y)=>!fluid.inBounds(x,y)||isSolidObj(grid.objIdAt(x,y))))continue;
+        people.push(Object.freeze({id:d.id,name:d.name,x:b.x,y:b.y}));
+      }
+      const last=host.current(s);
+      if(last?.actorId!==a.actorId||last.visit!==a.visit||frame!==world.frame||!owner()||!idle())return deny();
+      return Object.freeze({status:'nearby-residents' as const,visit:a.visit,frame,people:Object.freeze(people)});
+    }catch{return deny();}
+  }
+  function stop(){
+    stopped=true;
+    if(attached())world.attachNpcLive(null);
+  }
+  function finish(){
+    if(!idle()||!owner())return false;
+    flushing=true;
+    try{
+      db.transaction(()=>{
+        if(!active()||!owner()||!backed())throw Error('Lost Orchard roster');
+        live.flush();
+        if(!active()||!owner()||!backed())throw Error('Unverified resident flush');
+      });
+      if(!idle()||!owner()||!backed())return false;
+      stop();
+      return true;
+    }finally{flushing=false;}
+  }
+  return {stop,finish,nearby};
+}
