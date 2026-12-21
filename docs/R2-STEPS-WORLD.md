@@ -263,7 +263,7 @@
 
 > [回页第一北支作者稿](R2-WLD-06-ARCHIVE-FIRST-NORTH-RELAY.author.json) 只记原源台到北端及同岸退出、本人隔离试验写入的意义。未接实际供电、正式工单、终章或入场。
 
-> 上轮子项交接｜[#708](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/708) 回页北支为原场样例，只写本人的隔离实测，不开正式门。 仅静审，未运行。
+> 上轮子项交接｜[#708](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/708) 回页北支作者稿只记录原隔离试验会留下本人的观察标记与原退路；未执行、未开正式门。
 
 > 上轮子项交接｜回页原内城是实墙，已绘公侧可退，未发现原退路误报；仍无正式接缝。 仅静审，未运行。
 
