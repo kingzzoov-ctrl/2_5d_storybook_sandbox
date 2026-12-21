@@ -44,12 +44,13 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
       (request===undefined?'visit=? AND day=? AND side=?':'request=?'),
       request===undefined?[installation,a.actorId,a.visit,today,side]:[installation,a.actorId,request]);
     if(!row)return null;
-    if(row.room!==room||row.revision!==ORCHARD_MILL_RACES||row.visit!==a.visit||row.side!==side||
+    if(row.room!==room||row.revision!==ORCHARD_MILL_RACES||!count(row.visit)||row.visit<2||
+       row.visit>a.visit||(request===undefined?row.visit!==a.visit:row.request!==request)||row.side!==side||
        !key(row.request)||!key(row.dry)||!key(row.flood)||row.dry===row.flood||!count(row.frame)||row.frame>w.frame||
        !count(row.day)||row.day>today||row.flow!==Math.floor(CAP/2)||row.head!==1||
        row.brake!==brakeLoad(side)||!count(row.teeth)||row.teeth*brakeLoad(side)!==row.flow)
       throw Error('Stale mill trial');
-    return Object.freeze({side,visit:a.visit,day:row.day,frame:row.frame,request:row.request,
+    return Object.freeze({side,visit:row.visit,day:row.day,frame:row.frame,request:row.request,
       dry:row.dry,flood:row.flood,flow:row.flow,head:row.head,brake:row.brake,teeth:row.teeth});
   }
   function read(s:S){
@@ -80,6 +81,7 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
       const prior=receipt(a,side,today,request);
       if(prior){
         if(!same(s,a)||!idle())return deny('mill-unconfirmed');
+        if(prior.visit!==a.visit)return deny('mill-request-from-another-visit');
         return Object.freeze({status:'own-brake-receipt' as const,...prior});
       }
       const t=terraces(s);
@@ -100,14 +102,15 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
           [installation,room,ORCHARD_MILL_RACES,a.actorId,a.visit,request,side,today,frame,dry.request,
            flood.request,flow,drop,brake,teeth]);
         const r=receipt(a,side,today,request);
-        if(insert.changes!==1||!r||r.frame!==frame||r.day!==today||!active()||!same(s,a)||
+        if(insert.changes!==1||!r||r.frame!==frame||r.day!==today||r.visit!==a.visit||r.dry!==dry.request||r.flood!==flood.request||!active()||!same(s,a)||
            !at(a.actorId,side)||w.frame!==frame||day()!==today)throw Error('Mill trial changed');
         return r;
       });
       if(!saved)return deny('need-new-trial-at-original-wheel-or-wait');
       if(!idle()||!same(s,a))return deny('mill-unconfirmed');
       const confirmed=receipt(a,side,today,request);
-      if(!confirmed||confirmed.frame!==saved.frame||confirmed.day!==today||!same(s,a)||!idle())
+      if(!confirmed||confirmed.frame!==saved.frame||confirmed.day!==today||confirmed.visit!==a.visit||
+         confirmed.dry!==dry.request||confirmed.flood!==flood.request||!same(s,a)||!idle())
         return deny('mill-unconfirmed');
       return Object.freeze({status:'own-brake-receipt' as const,...confirmed});
     }catch{return deny('mill-unconfirmed');}finally{busy=false;}
