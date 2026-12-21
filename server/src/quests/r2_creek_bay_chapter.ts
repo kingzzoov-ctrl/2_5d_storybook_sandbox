@@ -36,14 +36,24 @@ const minimumTable={
 const nativeD1Id=(x:unknown):x is string=>typeof x==='string'&&/^d1:[a-f0-9]{64}$/.test(x);
 const routeOf=(x:unknown):x is R2Ch01Route=>routeList.some(r=>r===x);
 const deny=(reason:string)=>({status:'denied' as const,reason});
+class EcologySupersessionReplayFault extends Error {
+  readonly actorId:string;
+  constructor(actorId:string) {
+    super('Unconfirmed Ecology preparation replacement');
+    this.actorId=actorId;
+  }
+}
 const quest={source:'fixed',id:R2_FIXED_CREEK_BAY_ID} as const;
 type P={x:number;y:number;z:number};
 type Stage='prepare'|'work';
 type WorkMode='original'|'equivalent';
+type FreshEcologySurvey=Readonly<{waterRevision:number;terrainRevision:number}>;
 type ProofBase={scope:R2Ch01RequestScope;actorId:string;eventId:string;applied:true};
 type EvidenceKind='board-fit'|'board-seated-and-flow'|'seal-picked-up'|'seal-checked-and-received'|'branch-survey'|'safe-branch-flow';
 export type CreekActionEvidence=ProofBase & {
   route:R2Ch01Route; stage:Stage; kind:EvidenceKind; mode:WorkMode;
+  /** The native shore attaches this only to a currently revalidated, unheld survey. */
+  readonly freshEcologySurvey?:FreshEcologySurvey;
 };
 export type CreekPublicCommission=ProofBase & {
   route:R2Ch01Route; action:'minimum-supply-applied'; priorRevision:number; revision:number;
@@ -88,6 +98,8 @@ type D1FilterRecovery=Readonly<{refunded:string;commission:string}>;
 type MinimumSource=Pick<CreekPublicCommission,'actorId'|'eventId'|'route'|'revision'>;
 type Event=
   |{kind:'reclaim-courier';actor:string;proof:string;seq:number}
+  |{kind:'withdraw-ecology-prepare';actor:string;proof:string}
+  |{kind:'supersede-ecology-prepare';actor:string;proof:string;nextToken:string}
   |{kind:'observation';actor:string;proof:string;mark:'downstream'|'intake';sample:readonly[number,number]}
   |{kind:'public';actor:string;proof:string;route:R2Ch01Route;prior:number}
   |{kind:'fixed';actor:string;proof:string;action:R2FixedAction;party?:R2FixedPartySnapshot;completion?:R2FixedCompletionDraft;
@@ -125,6 +137,14 @@ export function installFormalCreekChapter<S>(options:{
       m.party===null&&m.partyRev===0&&!m.work&&!m.witnessedWith&&p?.preparedRoutes.length===1&&
       p.preparedRoutes[0]==='repair'&&!p.contributedRoutes.length&&!p.witnessedMinimum&&!p.firstRewardIntentKey?m:null;
   }
+  function withdrawableEcologyPreparation(s:Replay,a:string,token:string) {
+    const me=s.fixed.players.get(a),p=s.chapter.players.get(a);
+    if(!validId(a)||!nativeMinimumId('ecology',token)||me?.route!=='ecology'||
+       me.preparedWith!=='prepare:'+token||me.party!==null||me.partyRev!==0||me.work||me.witnessedWith||
+       !p||p.preparedRoutes.length!==1||p.preparedRoutes[0]!=='ecology'||
+       p.contributedRoutes.length||p.witnessedMinimum||p.firstRewardIntentKey!==null)return null;
+    return {me,p};
+  }
   function canReclaim(s:Replay,a:string,seq:number) {
     const fixed=s.fixed.players.get(a),personal=s.chapter.players.get(a);
     if(!fixed||fixed.route!=='courier'||s.reclaimedCouriers.has(a)||fixed.party||fixed.work||fixed.witnessedWith||
@@ -137,6 +157,16 @@ export function installFormalCreekChapter<S>(options:{
       personal?.preparedRoutes.length===1&&personal.preparedRoutes[0]==='courier';
   }
   function project(s:Replay,e:Event) {
+    if(e.kind==='withdraw-ecology-prepare'||e.kind==='supersede-ecology-prepare'){
+      const old=withdrawableEcologyPreparation(s,e.actor,e.proof);
+      if(!old||(e.kind==='supersede-ecology-prepare'&&
+         (!nativeMinimumId('ecology',e.nextToken)||e.nextToken===e.proof)))return false;
+      // Preserve original requests and history. Withdrawal and unheld
+      // revision replacement are distinct facts with the same local projection.
+      s.fixed={...s.fixed,players:new Map(s.fixed.players).set(e.actor,{...old.me,preparedWith:null})};
+      s.chapter={...s.chapter,players:new Map(s.chapter.players).set(e.actor,{...old.p,preparedRoutes:[]})};
+      return true;
+    }
     if(e.kind==='reclaim-courier'){
       if(!Number.isSafeInteger(e.seq)||e.seq<=0||e.proof!=='d2-formal:'+e.seq||
         !canReclaim(s,e.actor,e.seq))return false;
@@ -323,11 +353,24 @@ export function installFormalCreekChapter<S>(options:{
   }
   function replay(selected?:Map<string,string>) {
     const s=fresh();
+    let requiredEcologyPrepare:{actor:string;proof:string}|null=null;
     for(const row of db.all('SELECT event_key,payload FROM r2_creek_chapter_events_v1 WHERE world_save=? AND save_epoch=? ORDER BY seq',key)){
+      if(requiredEcologyPrepare){
+        const {actor,proof}=requiredEcologyPrepare;
+        if(row.event_key!==quote('fixed',actor,proof)||
+           row.payload!==JSON.stringify({kind:'fixed',actor,proof,action:{kind:'prepare',route:'ecology'}}))
+          throw new EcologySupersessionReplayFault(actor);
+      }
       if(typeof row.payload!=='string')throw Error('Corrupt Creek chapter journal');
       const e=JSON.parse(row.payload) as Event;
-      if((e.kind==='fixed'&&(e.replacesRefundedD1!==undefined||e.rebindsRefundedD1ToFilter!==undefined)&&
-          row.event_key!==quote('fixed',e.actor,e.proof))||!project(s,e))throw Error('Corrupt Creek chapter journal');
+      if((((e.kind==='fixed'&&(e.replacesRefundedD1!==undefined||e.rebindsRefundedD1ToFilter!==undefined))||
+          e.kind==='withdraw-ecology-prepare'||e.kind==='supersede-ecology-prepare')&&
+         row.event_key!==quote(e.kind,e.actor,e.proof))||!project(s,e)){
+        const a=requiredEcologyPrepare?.actor??(e.kind==='supersede-ecology-prepare'&&validId(e.actor)?e.actor:null);
+        if(a!==null)throw new EcologySupersessionReplayFault(a);
+        throw Error('Corrupt Creek chapter journal');
+      }
+      requiredEcologyPrepare=e.kind==='supersede-ecology-prepare'?{actor:e.actor,proof:'prepare:'+e.nextToken}:null;
       // Do not treat a legacy public row with the wrong key as the filter's original source.
       if(e.kind==='public'&&row.event_key!==quote('public',e.actor,e.proof))s.minimumSource=null;
       if(selected){
@@ -336,6 +379,7 @@ export function installFormalCreekChapter<S>(options:{
         if(changesRoute(e))selected.set(e.actor,k);
       }
     }
+    if(requiredEcologyPrepare)throw new EcologySupersessionReplayFault(requiredEcologyPrepare.actor);
     return s;
   }
   function append(s:Replay,e:Event){
@@ -363,6 +407,33 @@ export function installFormalCreekChapter<S>(options:{
     const t=host.safeCellAt(Math.floor(p.x),Math.floor(p.y));
     const field=host.fluid();
     return t?.walkable&&t.elev===Elevation.GROUND&&field&&field.amountAt(Math.floor(p.x),Math.floor(p.y))===0?p:null;
+  }
+  function ecologyVisit(session:S,a:string,inside:boolean):number|null {
+    if(db.isTransactionActive?.()!==inside||actor(session)!==a)return null;
+    const b=host.bodyOf(a),visit=b?.visit;
+    return b?.region==='creek-bay'&&b.mapVersion===MAP&&typeof visit==='number'&&
+      Number.isSafeInteger(visit)&&visit>=1&&db.isTransactionActive?.()===inside?visit:null;
+  }
+  // Exact index reads only. Never replay the chapter from the native adult's
+  // movement / custody transaction. Route and token are independent evidence.
+  function ecologyTransferStillOwned(session:S,inside:boolean,expectedToken:string):boolean {
+    try{
+      const a=actor(session),visit=a?ecologyVisit(session,a,inside):null;
+      if(!a||visit===null||currentRoute(session,inside)!=='ecology')return false;
+      const job=db.get('SELECT token,stage FROM r2_creek_d3_shore_v1 WHERE save=? AND epoch=? AND actor=?',[...key,a]);
+      const token=job?.token;
+      if(!nativeMinimumId('ecology',token)||token!==expectedToken||(job?.stage!=='surveyed'&&job?.stage!=='offered'&&
+         job?.stage!=='carrying'&&job?.stage!=='relocated'))return false;
+      const proof='prepare:'+token;
+      const event=db.get(`SELECT payload FROM ${journal} WHERE ${where} AND event_key=?`,[...key,quote('fixed',a,proof)]);
+      if(typeof event?.payload!=='string'||event.payload.length>1024||
+         db.get(`SELECT 1 FROM ${journal} WHERE ${where} AND event_key IN (?,?)`,
+           [...key,quote('withdraw-ecology-prepare',a,token),quote('supersede-ecology-prepare',a,token)])!==undefined)return false;
+      const e=JSON.parse(event.payload) as Event;
+      return e.kind==='fixed'&&e.actor===a&&e.proof===proof&&e.action.kind==='prepare'&&
+        e.action.route==='ecology'&&ecologyVisit(session,a,inside)===visit&&trusted()&&
+        db.isTransactionActive?.()===inside;
+    }catch{return false;}
   }
   function gauges() {
     const field=host.fluid();return field?readCreekBayHydraulicGauges(field):null;
@@ -411,6 +482,100 @@ export function installFormalCreekChapter<S>(options:{
       return row.actor===a?{committed:true,orderId:row.token}:{committed:false};
     }catch{return null;}
   }
+  function hasReleasedD3Withdrawal(a:string,token:string):boolean {
+    try{
+      if(db.isTransactionActive?.()!==true||!nativeMinimumId('ecology',token))return false;
+      const row=db.get(`SELECT d.returned_parts FROM r2_creek_d3_shore_withdraw_v1 d
+        JOIN r2_creek_supply_handoff h ON h.save=d.save AND h.epoch=d.epoch AND h.actor=d.actor AND h.id=d.token
+        WHERE d.save=? AND d.epoch=? AND d.actor=? AND d.token=? AND d.map_version=?
+          AND h.purpose='d3-branch-rack' AND h.state='released' AND h.parts=d.returned_parts`,[...key,a,token,MAP]);
+      if(typeof row?.returned_parts!=='string')return false;
+      const parts:unknown=JSON.parse(row.returned_parts);
+      if(!Array.isArray(parts)||parts.length!==2)return false;
+      const board=parts.find(p=>p?.item===151),rope=parts.find(p=>p?.item===160);
+      return board?.count===2&&rope?.count===1&&validId(board.event)&&validId(rope.event)&&board.event!==rope.event;
+    }catch{return false;} // Missing old receipt/table is not a released rack.
+  }
+  function d3HandoffState(a:string,token:string) {
+    return db.get('SELECT state FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=?',
+      [...key,a,token]);
+  }
+  function readBareD3Survey(raw:unknown,a:string,token:string) {
+    if(typeof raw!=='string'||raw.length>2048)return null;
+    const d=JSON.parse(raw);
+    const version=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
+    if(!d||d.actor!==a||d.token!==token||d.stage!=='surveyed'||d.parked!==undefined||
+       d.boardEvent!==null||d.pickFrame!==null||d.doneFrame!==null||d.maintenanceSigned!==undefined||
+       !version(d.waterRevision)||!version(d.terrainRevision)||!version(d.surveyFrame)||
+       !Array.isArray(d.levels)||d.levels.length!==9||!d.levels.every(n=>Number.isSafeInteger(n)&&n>=280&&n<=650)||
+       (d.maintenanceAgainst!=null&&!validId(d.maintenanceAgainst)))return null;
+    return {detail:raw,waterRevision:d.waterRevision,terrainRevision:d.terrainRevision,
+      maintenanceAgainst:d.maintenanceAgainst as string|null|undefined};
+  }
+  function readFreshEcologySurvey(a:string,token:string,e:CreekActionEvidence) {
+    const revisions=e.freshEcologySurvey;
+    if(!revisions||e.actorId!==a||e.eventId!==token||!same(e.scope)||e.route!=='ecology'||
+       e.stage!=='prepare'||e.kind!=='branch-survey'||e.mode!=='original'||db.isTransactionActive?.()!==true)return null;
+    const row=db.get("SELECT detail FROM r2_creek_d3_shore_v1 WHERE save=? AND epoch=? AND actor=? AND token=? AND stage='surveyed'",
+      [...key,a,token]);
+    if(d3HandoffState(a,token)!==undefined)return null;
+    const job=readBareD3Survey(row?.detail,a,token);
+    return job&&job.waterRevision===revisions.waterRevision&&job.terrainRevision===revisions.terrainRevision?job:null;
+  }
+  function hasSupersededD3Survey(a:string,oldToken:string,newToken:string,
+      fresh:NonNullable<ReturnType<typeof readFreshEcologySurvey>>):boolean {
+    try{
+      if(db.isTransactionActive?.()!==true||!nativeMinimumId('ecology',oldToken)||
+         !nativeMinimumId('ecology',newToken)||oldToken===newToken)return false;
+      const original={kind:'fixed',actor:a,proof:'prepare:'+oldToken,action:{kind:'prepare',route:'ecology'}} as const;
+      if(db.get(`SELECT payload FROM ${journal} WHERE ${where} AND event_key=?`,
+         [...key,quote(original.kind,a,original.proof)])?.payload!==JSON.stringify(original))return false;
+      const edge=db.get(`SELECT old_detail,new_detail,commission_route,commission_actor,commission_token
+        FROM r2_creek_d3_survey_supersession_v1 WHERE save=? AND epoch=? AND actor=? AND old_token=?
+        AND new_token=? AND content=? AND map=?`,[...key,a,oldToken,newToken,R2_REGION_CONTENT_REVISION,MAP]);
+      const old=readBareD3Survey(edge?.old_detail,a,oldToken);
+      const route=edge?.commission_route,carrier=edge?.commission_actor,commission=edge?.commission_token;
+      if(!old||edge?.new_detail!==fresh.detail||old.maintenanceAgainst!==null||
+         !routeOf(route)||!validId(carrier)||!nativeMinimumId(route,commission)||
+         fresh.maintenanceAgainst!==commission||fresh.waterRevision!==old.waterRevision+1||
+         fresh.terrainRevision!==old.terrainRevision+1)return false;
+      // A current absent handoff is not proof. A contrary actual handoff does
+      // invalidate the original no-reservation evidence rather than repair it.
+      if(d3HandoffState(a,oldToken)!==undefined)return false;
+      const water=db.get('SELECT actor,token,content,map,priorPublic,nextPublic,priorTerrain,nextTerrain FROM '+
+        minimumTable[route]+' WHERE save=? AND epoch=?',key);
+      if(water?.actor!==carrier||water.token!==commission||water.content!==R2_REGION_CONTENT_REVISION||
+         water.map!==MAP||water.priorPublic!==old.waterRevision||water.nextPublic!==fresh.waterRevision||
+         water.priorTerrain!==old.terrainRevision||water.nextTerrain!==fresh.terrainRevision)return false;
+      const live=host.latestMinimumCommission();
+      return !!live&&same(live.scope)&&live.applied===true&&live.action==='minimum-supply-applied'&&
+        live.route===route&&live.actorId===carrier&&live.eventId===commission&&live.priorRevision===old.waterRevision&&
+        live.revision===fresh.waterRevision&&live.homesSupplied===true&&live.nurserySupplied===true&&
+        live.nestProtected===true&&witnessedWater()&&db.isTransactionActive?.()===true;
+    }catch{return false;}
+  }
+  function appendEcologySupersession(s:Replay,a:string,token:string,nextToken:string):boolean {
+    const event={kind:'supersede-ecology-prepare',actor:a,proof:token,nextToken} as const;
+    return append(s,event)&&s.fixed.players.get(a)?.preparedWith===null&&
+      s.chapter.players.get(a)?.preparedRoutes.length===0&&
+      db.get(`SELECT payload FROM ${journal} WHERE ${where} AND event_key=?`,
+        [...key,quote(event.kind,a,token)])?.payload===JSON.stringify(event);
+  }
+  function appendEcologyWithdrawal(s:Replay,a:string,token:string):boolean {
+    const event={kind:'withdraw-ecology-prepare',actor:a,proof:token} as const;
+    return append(s,event)&&s.fixed.players.get(a)?.preparedWith===null&&
+      s.chapter.players.get(a)?.preparedRoutes.length===0&&
+      db.get(`SELECT payload FROM ${journal} WHERE ${where} AND event_key=?`,
+        [...key,quote(event.kind,a,token)])?.payload===JSON.stringify(event);
+  }
+  function ownScopedEcologyWorkToken(s:Replay,a:string):string|null {
+    const me=s.fixed.players.get(a);
+    if(me?.route!=='ecology'||me.work?.via!=='self')return null;
+    const token=me.work.id.startsWith('work:')?me.work.id.slice(5):'';
+    if(!nativeMinimumId('ecology',token)||me.preparedWith!=='prepare:'+token)return null;
+    const prep=readOwnRoomEvidence(a,'ecology','prepare'),work=readOwnRoomEvidence(a,'ecology','work');
+    return prep?.mode==='original'&&prep.eventId===token&&work?.mode===me.work.mode&&work.eventId===token?token:null;
+  }
   function handoff(session:S,inside:boolean){
     try {
       if(db.isTransactionActive?.()!==inside)return null;
@@ -418,6 +583,10 @@ export function installFormalCreekChapter<S>(options:{
       const s=replay(),me=s.fixed.players.get(a);
       if(me?.witnessedWith!=='witness:minimum'||!me.work||s.chapter.players.get(a)?.witnessedMinimum!==true||
          actor(session)!==a||db.isTransactionActive?.()!==inside)return null;
+      if(me.route==='ecology'&&me.work.via==='self'){
+        const visit=ecologyVisit(session,a,inside);
+        if(visit===null||ownScopedEcologyWorkToken(s,a)===null||ecologyVisit(session,a,inside)!==visit)return null;
+      }
       return Object.freeze({chapter:'creek-bay' as const,key:'creek-bay:return-water-witness' as const,
         route:me.route,work:me.work.via});
     }catch{return null;}
@@ -504,7 +673,7 @@ export function installFormalCreekChapter<S>(options:{
   return Object.freeze({
     registration:FORMAL_CREEK_REGISTRATION,
     currentRoute:(session:S)=>currentRoute(session),
-    ecologyTransferStillOwned:(session:S)=>currentRoute(session,true)==='ecology',
+    ecologyTransferStillOwned,
     ownHandoff(session:S) {
       // Only return committed work, never an ambient caller's savepoint.
       return handoff(session,false);
@@ -571,12 +740,33 @@ export function installFormalCreekChapter<S>(options:{
       const target=CREEK_BAY_GRAYBOX.water.routes.find(x=>x.id===route);
       if(!target||!near(p,publicNode(target.start),2.5))return deny('go-to-new-route-work-desk');
       const startedOutermost=db.isTransactionActive?.()===false;
-      let checkedD1Switch=false;
-      const result=db.transaction(()=>{
+      let checkedD1Switch=false,checkedD3Switch=false;
+      let d3SwitchVisit:number|null=null;
+      const update=()=>db.transaction(()=>{
         const s=replay(),old=s.fixed.players.get(a);
         if(!old||s.observations.get(a)!==3||host.routeChangeIsClear?.(a,old.route,route)!==true)
           return deny('return-held-work-or-finish-before-switching');
         if(old.route===route)return state(s,a);
+        if(old.route==='ecology'&&old.preparedWith){
+          checkedD3Switch=true;
+          const token=old.preparedWith.slice('prepare:'.length),proof='choose-new-route:'+requestId;
+          const now=roomPos(a);
+          const visit=ecologyVisit(session,a,true);
+          if(!startedOutermost||visit===null||!now||!near(now,publicNode(target.start),2.5)||
+             !withdrawableEcologyPreparation(s,a,token)||!hasReleasedD3Withdrawal(a,token))
+            return deny('recheck-own-d3-withdrawal');
+          // A newer survey is not permission to undo either one by changing
+          // routes. Rebinding a genuine fresh survey is the prepare path.
+          if(db.get("SELECT 1 FROM r2_creek_d3_shore_v1 WHERE save=? AND epoch=? AND actor=? AND token=? AND stage='withdrawn'",
+               [...key,a,token])===undefined)return deny('need-own-current-withdrawn-rack-to-switch');
+          if(db.get(`SELECT 1 FROM ${journal} WHERE ${where} AND event_key=?`,
+               [...key,quote('fixed',a,proof)])!==undefined)return deny('need-new-own-route-request');
+          d3SwitchVisit=visit;
+          if(!appendEcologyWithdrawal(s,a,token)||!fixed(s,a,proof,{kind:'switch-unstarted',route})||
+             s.fixed.players.get(a)?.acceptedWith!==proof||s.fixed.players.get(a)?.route!==route||
+             ecologyVisit(session,a,true)!==visit)throw Error('D3 route change must roll back');
+          return state(s,a);
+        }
         const leavingUnpreparedD1=old.route==='repair'&&!old.preparedWith&&!old.work;
         if(leavingUnpreparedD1){
           if(!startedOutermost)return deny('d1-route-change-requires-own-transaction');
@@ -592,17 +782,71 @@ export function installFormalCreekChapter<S>(options:{
         }
         return state(s,a);
       });
-      return checkedD1Switch&&db.isTransactionActive?.()!==false?deny('recheck-own-d1-room-ledger'):result;
+      try{
+        const result=update();
+        if(d3SwitchVisit!==null&&ecologyVisit(session,a,false)!==d3SwitchVisit)return deny('recheck-own-d3-withdrawal');
+        return checkedD1Switch&&db.isTransactionActive?.()!==false?deny('recheck-own-d1-room-ledger'):result;
+      }catch(e){if(checkedD3Switch)return deny('recheck-own-d3-withdrawal');throw e;}
     },
-    workFromRoom(session:S,stage:Stage){
+    workFromRoom(session:S,stage:Stage,reportOwnD3ReplayFault=false){
       const a=actor(session);if(!a||(stage!=='prepare'&&stage!=='work'))return deny('no-active-owner');
       const rootAtEntry=db.isTransactionActive?.()===false;
       const startedOutermost=stage==='work'&&rootAtEntry;
-      let reconciledD1=false,checkedReboundD1=false,checkedFilter=false;
+      let reconciledD1=false,checkedReboundD1=false,checkedFilter=false,checkedD3=false;
+      let d3ProjectionVisit:number|null=null;
       const record=()=>db.transaction(()=>{
         const s=replay(),m=s.fixed.players.get(a);if(!m)return deny('accept-first');
         const e=readOwnRoomEvidence(a,m.route,stage);
         if(!e)return deny('real-route-action-not-committed');
+        if(m.route==='ecology'){
+          checkedD3=true;
+          const token=e.eventId,prepared='prepare:'+token,visit=ecologyVisit(session,a,true);
+          if(!rootAtEntry||visit===null||!nativeMinimumId('ecology',token))return deny('recheck-own-d3-room-ledger');
+          if(stage==='prepare'){
+            if(e.mode!=='original')return deny('need-fresh-own-ecology-survey');
+            const event={kind:'fixed',actor:a,proof:prepared,action:{kind:'prepare',route:'ecology'}} as const;
+            const prior=db.get(`SELECT payload FROM ${journal} WHERE ${where} AND event_key=?`,
+              [...key,quote(event.kind,a,prepared)]);
+            if(m.preparedWith===prepared){
+              // Previously committed same-rack preparation is read only.
+              // A matching already-held or already-used job is not a new prepare.
+              const routes=s.chapter.players.get(a)?.preparedRoutes;
+              if(prior?.payload!==JSON.stringify(event)||routes?.length!==1||routes[0]!=='ecology'||
+                 d3HandoffState(a,token)?.state==='released'||ecologyVisit(session,a,true)!==visit)
+                return deny('recheck-own-d3-room-ledger');
+              d3ProjectionVisit=visit;
+              return state(s,a);
+            }
+            const foot=roomPos(a),fresh=readFreshEcologySurvey(a,token,e);
+            // New preparation requires the real current shore revisions, not
+            // merely an unused-looking row from a previous water state.
+            if(prior!==undefined||!foot||!near(foot,publicNode('nest-lookout'),1.2)||!fresh)
+              return deny('need-fresh-own-ecology-survey');
+            const previous=m.preparedWith===null?null:m.preparedWith.slice('prepare:'.length);
+            let superseded=false;
+            if(previous!==null){
+              if(!withdrawableEcologyPreparation(s,a,previous))return deny('recheck-own-d3-preparation');
+              if(!hasReleasedD3Withdrawal(a,previous)){
+                if(!hasSupersededD3Survey(a,previous,token,fresh))return deny('recheck-own-d3-withdrawal-or-revision');
+                superseded=true;
+              }
+            }
+            d3ProjectionVisit=visit;
+            if((previous!==null&&!(superseded?appendEcologySupersession(s,a,previous,token):
+                 appendEcologyWithdrawal(s,a,previous)))||!append(s,event))throw Error('D3 preparation must roll back');
+            const routes=s.chapter.players.get(a)?.preparedRoutes;
+            const latest=readOwnRoomEvidence(a,'ecology','prepare');
+            if(s.fixed.players.get(a)?.preparedWith!==prepared||routes?.length!==1||routes[0]!=='ecology'||
+               !latest||readFreshEcologySurvey(a,token,latest)?.detail!==fresh.detail||
+               ecologyVisit(session,a,true)!==visit)throw Error('D3 preparation must roll back');
+            return state(s,a);
+          }else{
+            const prep=readOwnRoomEvidence(a,'ecology','prepare');
+            if(m.preparedWith!==prepared||prep?.mode!=='original'||prep.eventId!==token||
+               ecologyVisit(session,a,true)!==visit)return deny('need-same-own-ecology-preparation');
+          }
+          d3ProjectionVisit=visit;
+        }
         if(m.route==='repair'&&e.mode==='equivalent'&&nativeD1FilterId(e.eventId)){
           const installed=e.eventId,prepared='prepare:'+installed,worked='work:'+installed;
           const known=s.reboundD1FilterWork.get(a);
@@ -675,11 +919,16 @@ export function installFormalCreekChapter<S>(options:{
           return state(s,a);
         }
         if(e.mode==='equivalent'&&!recordPost(s))return deny('no-real-maintenance-baseline');
+        if(d3ProjectionVisit!==null&&ecologyVisit(session,a,true)!==d3ProjectionVisit)throw Error('Lost D3 visit');
         const action:R2FixedAction=stage==='prepare'?{kind:'prepare',route:m.route}:{kind:'work',route:m.route,mode:e.mode};
-        return fixed(s,a,stage+':'+e.eventId,action)?state(s,a):deny('preparation-or-current-work-required');
+        const recorded=fixed(s,a,stage+':'+e.eventId,action);
+        if(d3ProjectionVisit!==null&&ecologyVisit(session,a,true)!==d3ProjectionVisit)throw Error('Lost D3 visit');
+        return recorded?state(s,a):deny('preparation-or-current-work-required');
       });
       try{
         const result=record();
+        if(d3ProjectionVisit!==null&&ecologyVisit(session,a,false)!==d3ProjectionVisit)
+          return deny('recheck-own-d3-room-ledger');
         if(checkedFilter)
           return db.isTransactionActive?.()===false&&actor(session)===a&&db.isTransactionActive?.()===false
             ?result:deny('recheck-own-d1-filter-ledger');
@@ -688,6 +937,10 @@ export function installFormalCreekChapter<S>(options:{
             ?result:deny('recheck-own-d1-room-ledger');
         return reconciledD1&&db.isTransactionActive?.()!==false?deny('recheck-own-d1-room-ledger'):result;
       }catch(e){
+        // The explicit retry may report a broken own D3 pair. Keep the throw
+        // for native receipt wrappers, which already preserve the committed fact.
+        if(checkedD3||(reportOwnD3ReplayFault&&rootAtEntry&&e instanceof EcologySupersessionReplayFault&&e.actorId===a))
+          return deny('recheck-own-d3-room-ledger');
         if(checkedFilter)return deny('recheck-own-d1-filter-ledger');
         if(checkedReboundD1)return deny('recheck-own-d1-room-ledger');
         throw e;
@@ -744,22 +997,36 @@ export function installFormalCreekChapter<S>(options:{
         };
         if(!atWorkingMeter())return deny('visit-working-downstream-meter');
         if(!beforeOrAfterCommit())return deny('recheck-own-witness');
+        let ecologyWitnessVisit:number|null=null;
         const result=db.transaction(()=>{
           if(!insideOwnCommit())return deny('recheck-own-witness');
           const s=replay();
           // Another real invocation may already have committed after the read.
           if(completed(s))return state(s,a);
-          if(!s.fixed.players.get(a)?.work)return deny('own-work-or-live-water-missing');
+          const me=s.fixed.players.get(a);
+          if(!me?.work)return deny('own-work-or-live-water-missing');
+          let ecologyWorkToken:string|null=null;
+          if(me.route==='ecology'&&me.work.via==='self'){
+            const visit=ecologyVisit(session,a,true),token=ownScopedEcologyWorkToken(s,a);
+            if(visit===null||token===null||ecologyVisit(session,a,true)!==visit)
+              return deny('need-same-own-ecology-work-for-witness');
+            ecologyWitnessVisit=visit;
+            ecologyWorkToken=token;
+          }
+          const keepsEcologyWork=()=>ecologyWorkToken===null||
+            (ecologyVisit(session,a,true)===ecologyWitnessVisit&&
+             ownScopedEcologyWorkToken(s,a)===ecologyWorkToken&&ecologyVisit(session,a,true)===ecologyWitnessVisit);
           if(!atWorkingMeter())return deny('visit-working-downstream-meter');
           if(!insideOwnCommit())return deny('recheck-own-witness');
           if(!recordPost(s))return deny('own-work-or-live-water-missing');
-          if(!atWorkingMeter()||!insideOwnCommit()||!fixed(s,a,proof,{kind:'witness'})||
-             !completed(s)||!insideOwnCommit())throw Error('Creek witness must roll back');
+          if(!atWorkingMeter()||!insideOwnCommit()||!keepsEcologyWork()||!fixed(s,a,proof,{kind:'witness'})||
+             !completed(s)||!keepsEcologyWork()||!insideOwnCommit())throw Error('Creek witness must roll back');
           return state(s,a);
         });
         // A failure or stale visit after COMMIT is resolved by reading again,
         // not by repeating work, moving the player, or granting an award.
-        return beforeOrAfterCommit()?result:deny('recheck-own-witness');
+        return beforeOrAfterCommit()&&(ecologyWitnessVisit===null||ecologyVisit(session,a,false)===ecologyWitnessVisit)
+          ?result:deny('recheck-own-witness');
       }catch{return deny('recheck-own-witness');}
     },
   });

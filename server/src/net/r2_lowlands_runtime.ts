@@ -260,12 +260,26 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     seatOf(s:S){const a=crew(s);return a?{actorId:a.actorId,scope,region:creek as typeof creek}:null;},
     mayOperatePublicWater:(a:string)=>authority.mayOperatePublicWater(a),
   };
-  const shore=bindCreekBeaverShore(db,scope,{...waterAuthority,ownEcologyAccepted:a=>ownsRoute(a,'ecology'),
-    ownsActiveCarry(a,inside){
+  class UnconfirmedShoreRouteRead extends Error {}
+  function withShoreRouteRead<T>(run:()=>T) {
+    try{return run();}
+    catch(e){
+      if(e instanceof UnconfirmedShoreRouteRead)return deny('shore-work-unconfirmed');
+      throw e;
+    }
+  }
+  const shore=bindCreekBeaverShore(db,scope,{...waterAuthority,
+    ownEcologyAccepted(a){
+      try{return ownsRoute(a,'ecology');}
+      catch{throw new UnconfirmedShoreRouteRead('Unconfirmed own Ecology journal');}
+    },
+    ownsActiveCarry(a,inside,expectedToken){
+      if(typeof expectedToken!=='string')return false;
       const s=authority.currentSessionOf(a);
       if(!bound||s===null||crew(s)?.actorId!==a)return false;
-      const chapter=bound.bridge.creek;
-      const valid=inside?chapter.ecologyTransferStillOwned(s):chapter.currentRoute(s)==='ecology';
+      // The chapter reads the current native rack; this is only the token
+      // captured by the original caller, never a replacement source.
+      const valid=bound.bridge.creek.ecologyTransferStillOwned(s,inside,expectedToken);
       return valid&&authority.currentSessionOf(a)===s;
     },
     latestMinimumCommission:()=>publicWater()});
@@ -957,14 +971,15 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       }),
       ecology:Object.freeze({
         observe(s:S,request:string){
-          const work=shore.observe(s,request);
+          const work=withShoreRouteRead(()=>shore.observe(s,request));
           if(work.status!=='own-bank-survey')return work;
           try{return Object.freeze({...work,journal:bridge.creek.workFromRoom(s,'prepare')});}
           catch{return Object.freeze({...work,journalStatus:'read-committed-survey-again' as const});}
         },
-        offer:shore.offerRack,refund:shore.releaseUnused,readParked:shore.readParked,
+        offer(s:S){return withShoreRouteRead(()=>shore.offerRack(s));},
+        refund:shore.releaseUnused,readParked:shore.readParked,
         maintain(s:S){
-          const work=shore.signMaintenance(s);
+          const work=withShoreRouteRead(()=>shore.signMaintenance(s));
           if(work.status!=='own-shore-maintenance-signed')return work;
           try {return Object.freeze({...work,journal:bridge.creek.workFromRoom(s,'work')});}
           catch {return Object.freeze({...work,journalStatus:'read-own-maintenance-again' as const});}
@@ -977,7 +992,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
           catch {return Object.freeze({...work,journalStatus:'read-committed-water-again' as const});}
         },
       }),
-      record(s:S,k:'prepare'|'work'){return bridge.creek.workFromRoom(s,k);},
+      record(s:S,k:'prepare'|'work'){return bridge.creek.workFromRoom(s,k,true);},
       witness:bridge.creek.witness,
       /** Authoritative inventory and station data only; no visual bundle is approved here. */
       workshopState(s:S){return workshop.actions.read(s);},
