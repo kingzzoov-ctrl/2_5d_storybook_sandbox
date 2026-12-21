@@ -9,7 +9,7 @@ import { bindOrchardFirstWheat } from './r2_orchard_first_wheat.ts';
 import { bindLowlandsWriters } from './r2_lowlands_writer.ts';
 import { RoomStatus } from '../db/repo.ts';
 import { WorldSim } from '../sim/world_sim.ts';
-import { Elevation } from '../../../shared/types/tile.ts';
+import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { approach,gateAt,dryBankPaths,type LowlandsArea as Area } from './r2_lowlands_gates.ts';
 import { ORCHARD_MILL_RACES, buildOrchardMillRaces, FIRST_WHEAT, buildOrchardHighBank, ORCHARD_FIELDS, ORCHARD_PLOTS, buildOrchardValleyScene, ORCHARD_MAP, ORCHARD_CHAPTER as orchard } from '../world/chapters/orchard_valley_scene.ts';
@@ -239,9 +239,75 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   function arrivalClear(r:Area,foot:readonly[number,number],actor:string) {
     return absent(r,actor)&&padFree(r,foot);
   }
-  function banksClear(actor:string){
-    return !!high&&regions.accepts(creek,MAP)&&regions.accepts(orchard,ORCHARD_MAP)&&
-      dryBankPaths((r,foot)=>stand(r,version[r],foot,actor)&&padFree(r,foot,sim(r).physics.bodies.get(actor)));
+  // The only alternative to the original H centre is the original south
+  // shoulder, on an actual Orchard -> Creek return while H is occupied.
+  const orchardReturnShoulder:readonly (readonly[number,number])[]=[
+    [4,16],[4,17],[5,17],[6,17],[7,17],[8,17],[9,17],[10,17],
+  ];
+  function occupiedOrchardReturnClear(actor:string,reconcilingCheckedShoulder:boolean) {
+    if(!high)return false;
+    const {world:w,room}=high, physics=w.physics;
+    const own=physics.bodies.get(actor), current=bodies.get(actor);
+    if(!own||own.id!==actor||own.radius!==RADIUS_PLAYER||own.z!==0||
+        !Number.isFinite(own.x)||!Number.isFinite(own.y)||
+        Math.floor(own.x)!==4||Math.floor(own.y)!==16||
+        current?.region!==orchard||current.body!==own)return false;
+    const originalDry=(foot:readonly[number,number])=>
+      stand(orchard,ORCHARD_MAP,foot,actor)&&w.grid.fieldsAt(...foot).base===BaseFluid.GRASS;
+    const h=[10,16] as const;
+    try {
+      if(!originalDry(h))return false;
+      let occupantStillCurrent:(()=>boolean)|undefined;
+      if(!reconcilingCheckedShoulder){
+        const blockers=[...physics.bodies.values()].filter(b=>b!==own&&Math.floor(b.x)===h[0]&&Math.floor(b.y)===h[1]);
+        if(blockers.length!==1)return false;
+        const occupant=blockers[0]!;
+        const occupantVisit=bodies.get(occupant.id), v=w.vitalsOf(occupant.id);
+        if(occupant.z!==0||occupant.radius!==RADIUS_PLAYER||physics.bodies.get(occupant.id)!==occupant||
+            !occupantVisit||occupantVisit.region!==orchard||occupantVisit.body!==occupant||
+            room.members.get(occupant.id)?.connected!==true||!v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||
+            !writers.current(occupant.id,orchard,occupantVisit.visit)||!padFree(orchard,h,occupant))return false;
+        // A retained body can look connected locally during an unknown carrier
+        // state. Only the existing verified live session and visit prove H.
+        const session=authority.currentSessionOf(occupant.id);
+        if(session===null)return false;
+        const liveSeat=seat(session);
+        if(!liveSeat||liveSeat.actorId!==occupant.id||liveSeat.region!==orchard||
+            liveSeat.visit!==occupantVisit.visit)return false;
+        occupantStillCurrent=()=>authority.currentSessionOf(occupant.id)===session&&physics.bodies.get(occupant.id)===occupant;
+      }
+      if(!orchardReturnShoulder.every(foot=>originalDry(foot)&&padFree(orchard,foot,own)))return false;
+
+      let x=own.x,y=own.y;
+      for(const [tx,ty] of orchardReturnShoulder){
+        const endX=tx+.5,endY=ty+.5,dx=endX-x,dy=endY-y,len2=dx*dx+dy*dy;
+        // Inflate samples by half the step: every point of the original
+        // segment must have room for the native player circle between samples.
+        const samples=8,radius=RADIUS_PLAYER+Math.sqrt(len2)/(2*samples);
+        for(let n=0;n<=samples;n++){
+          if(physics.isBlockedAt(x+dx*n/samples,y+dy*n/samples,radius))return false;
+        }
+        for(const b of physics.bodies.values()){
+          if(b===own)continue;
+          if(Math.abs(b.z)>Math.max(RADIUS_PLAYER,b.radius))continue;
+          const u=len2===0?0:Math.max(0,Math.min(1,((b.x-x)*dx+(b.y-y)*dy)/len2));
+          if(Math.hypot(b.x-(x+u*dx),b.y-(y+u*dy))<RADIUS_PLAYER+b.radius)return false;
+        }
+        x=endX;y=endY;
+      }
+      return reconcilingCheckedShoulder||occupantStillCurrent?.()===true;
+    } catch {return false;}
+  }
+  type OrchardReturnBankCheck=false|'current'|'checked-shoulder';
+  function checkedBanks(actor:string, orchardReturn:OrchardReturnBankCheck=false) {
+    if(!high||!regions.accepts(creek,MAP)||!regions.accepts(orchard,ORCHARD_MAP))return null;
+    let south=false;
+    const clear=dryBankPaths((r,foot)=>stand(r,version[r],foot,actor)&&padFree(r,foot,sim(r).physics.bodies.get(actor)),
+      orchardReturn?()=>south=occupiedOrchardReturnClear(actor,orchardReturn==='checked-shoulder'):undefined);
+    return clear?(south?'south':'original'):null;
+  }
+  function banksClear(actor:string,returningFromOrchard=false){
+    return checkedBanks(actor,returningFromOrchard?'current':false)!==null;
   }
   function verifiedSeat(s:S) {
     if(draining)return null;
@@ -431,7 +497,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   type Passage={
     actor:string;region:Area;visit:number;to:Area;request:string;
     sourceBody:object;release?:()=>boolean;restore?:()=>boolean;
-    wasSleeping?:boolean;discard?:()=>boolean;targetBody?:object;targetReady?:()=>boolean;
+    wasSleeping?:boolean;discard?:()=>boolean;targetBody?:object;targetReady?:(committedRead?:boolean)=>boolean;
   };
   let pending:Passage|null=null;
   function atSource(p:Passage) {
@@ -453,17 +519,30 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     if(!pair||!areas.includes(to))throw Error('Missing target approach');
     const pad=pair.target;
     const foot=pad.crossing,north=to===orchard||p.region===orchard;
+    const returningFromOrchard=p.region===orchard&&to===creek;
     if(!arrivalClear(to,foot,actor))throw Error('Destination occupied');
     const writer=writers.reserve(actor,p.region,p.visit,to);
     p.restore=writer.restore;
     const w=sim(to), room=runtime(to), store=writers.adapters[to];
     const x=foot[0]+.5,y=foot[1]+.5;
-    let placed:object|undefined, written=false;
-    function physical(){
+    let placed:object|undefined, written=false, checkedSouth=false;
+    function physical(committedRead=false){
       const b=w.physics.bodies.get(actor);
       if(!b||b.id!==actor||b.radius!==RADIUS_PLAYER||b.x!==x||b.y!==y||b.z!==0||
           !w.vitalsOf(actor)||(placed&&b!==placed)||!padFree(to,foot,b)||
-          !stand(to,pad.version,foot,actor)||(north&&!banksClear(actor)))return false;
+          !stand(to,pad.version,foot,actor))return false;
+      if(north){
+        // Only the same passage's pre-commit physical proof can be retained.
+        // Once its exact receipt commits, a third party's grant may change.
+        const returnCheck=returningFromOrchard?
+          (committedRead?(checkedSouth?'checked-shoulder':false):'current'):false;
+        const crossedBank=checkedBanks(actor,returnCheck);
+        if(!crossedBank)return false;
+        if(!committedRead){
+          if(crossedBank==='south'&&dawnCreekTransactionState(db)!=='active')return false;
+          checkedSouth=crossedBank==='south';
+        }
+      }
       placed=b;
       return true;
     }
@@ -472,7 +551,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       holdUncertainGrant(){retired=arrivalUnconfirmed=true;},
       check(phase){
         if(dawnCreekTransactionState(db)!=='active'||!transferring?.stillCurrent?.()||
-            !atSource(p)||!writers.current(actor,to,visit)||!stand(to,pad.version,foot,actor)||(north&&!banksClear(actor)))return false;
+            !atSource(p)||!writers.current(actor,to,visit)||!stand(to,pad.version,foot,actor)||
+            (north&&!banksClear(actor,returningFromOrchard)))return false;
         if(phase==='empty')return arrivalClear(to,foot,actor);
         if(!physical())return false;
         if(phase==='written')written=true;
@@ -488,11 +568,11 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     const snapshot=joined.snapshot;
     if(joined.resumed||!snapshot?.length)throw Error('Missing first target snapshot');
     const member=room.members.get(actor);
-    p.targetReady=()=>{
+    p.targetReady=(committedRead=false)=>{
       const blob=store.get('room_players',{room_id:room.id,user_id:actor})?.snapshot_blob;
       const ps=room.playerState(actor);
       return !!member?.connected&&room.members.get(actor)===member&&
-        ps?.x===x&&ps.y===y&&ps.z===0&&physical()&&writers.current(actor,to,visit)&&
+        ps?.x===x&&ps.y===y&&ps.z===0&&physical(committedRead)&&writers.current(actor,to,visit)&&
         blob instanceof Uint8Array&&blob.length===snapshot.length&&
         blob.every((byte,i)=>byte===snapshot[i]);
     };
@@ -506,7 +586,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     const result=bridge.reconcileCrossing(actor,region,visit,request,committed=>{
       if(!openedSave()||!atSource(p)||!authority.hasOwnCharacter(actor)||(stillRevoked&&!stillRevoked()))return false;
       if(committed) {
-        if(!p.targetBody||!p.targetReady?.()||(stillRevoked&&!stillRevoked())||
+        if(!p.targetBody||!p.targetReady?.(true)||(stillRevoked&&!stillRevoked())||
            !p.release?.()||!absent(region,actor))return false;
         bodies.set(actor,{region:to,visit:visit+1,body:p.targetBody});
       } else {
@@ -670,7 +750,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       return p?{position:p,mapVersion:version[b.region],region:b.region,visit:b.visit}:null;
     },
     canStand:stand,
-    ...(high?{orchardBanksClear:(a:string)=>banksClear(a)&&!post?.holdsMail(a)&&
+    ...(high?{orchardBanksClear:(a:string,returningFromOrchard?:boolean)=>
+      banksClear(a,returningFromOrchard)&&!post?.holdsMail(a)&&
       !workshop.authority.hasHeldHandoff(a)}:{}),
     creek:{
       routeIndex:options.recoverCreekRouteIndex===true?'recover':'fresh',
@@ -881,7 +962,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       const p=sim(a.region).playerPosition(a.actorId),pair=p?gateAt(a.region,p):null;
       if(!pair||!areas.includes(pair.target.area))return deny('need-actual-threshold');
       const {source,target}=pair;
-      if((source.area===orchard||target.area===orchard)&&!banksClear(a.actorId))
+      if((source.area===orchard||target.area===orchard)&&
+          !banksClear(a.actorId,source.area===orchard&&target.area===creek))
         return deny('north-banks-unavailable');
       if(!stand(source.area,source.version,source.crossing,a.actorId)||!stand(target.area,target.version,target.crossing,a.actorId))
         return deny('need-actual-threshold');
