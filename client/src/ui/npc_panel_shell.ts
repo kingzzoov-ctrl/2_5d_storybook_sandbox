@@ -85,6 +85,7 @@ export interface ReceiptFacts {
     readonly status: QuestStatusWord | 'unknown';
     readonly reward: NpcPanelReward | null;
     readonly turnInNote?: string;
+    readonly townReportRefused?: true;
     readonly showOnly?: true;
     /** 仅本次回执确证原无需求物差事已交并发了这一项奖励。 */
     readonly noItemTurnIn?: true;
@@ -142,6 +143,11 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
     && (current === 'accepted' || (current === 'available' && e.questKind === 'report'))
     && e.accepted === undefined && e.turnedIn === undefined
     && e.rewardItemId === undefined && e.rewardCount === undefined;
+  // 阿绘这份回报可以直接汇报；原交付被拒，不表示还缺一次接取。
+  const townReportRefused = npcId === 'npc_painter' && questId === 'quest_town_main3' &&
+    e.questKind === 'report' && showTurnInNote && current === 'available' &&
+    note === '背包装不下谢礼,先腾点地方再来交' && e.needItemId === undefined &&
+    e.needCount === undefined && e.have === undefined && e.ai === undefined;
   // 只认原出示差事的有效已接回执；不从类型猜交差或发奖。
   const showOnly = e.questKind === 'show' && current === 'accepted'
     && (previous === 'available' ? e.accepted === true : previous === 'accepted' && e.accepted === undefined)
@@ -160,6 +166,7 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
       status: current ?? previous ?? 'unknown',
       reward,
       ...(showTurnInNote ? { turnInNote: note } : {}),
+      ...(townReportRefused ? { townReportRefused: true as const } : {}),
       ...(showOnly ? { showOnly: true as const } : {}),
       ...(noItemTurnIn ? { noItemTurnIn: true as const } : {}),
       ...(nextReport === null ? {} : { nextReport }),
@@ -214,7 +221,7 @@ export function panelViewOf(facts: ReceiptFacts, ctx: PanelViewContext): NpcPane
     view = planNpcPanel({ npc, quest: null, status: 'available', have: 0, itemName });
   } else if (q.needItemId === null) {
     const title = q.title.trim() === '' ? '未命名差事' : q.title.trim();
-    const rows = [STORY_STATUS_TEXT[q.status]];
+    const rows = [q.townReportRefused === true ? '这次汇报没交成，谢礼未发。' : STORY_STATUS_TEXT[q.status]];
     if (q.status === 'completed' && q.noItemTurnIn === true && q.reward !== null) {
       rows.push(noItemRewardRow(q.reward, ctx.itemName));
       if (q.nextReport !== undefined) rows.push(`下一步：《${q.nextReport.title}》`);
