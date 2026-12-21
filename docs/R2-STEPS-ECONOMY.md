@@ -38,6 +38,8 @@
 
 ## R2-ECO-01
 
+> **唯一原粒首播记账留草稿**｜[#647](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/647) 已真实发到本人同原安装、冷热账确证只有一粒时，原种扣料、实际新株与原领麦单同一根。旧播/多粒不倒签，不接分粮/双磨或 #586。未合未运行。
+
 > 执行中：经济代理｜受信本人播种的原麦逐粒持有与同根扣料｜12 月 21 日 14:00 北京时间｜基线 `4523e4200e1b4634864c60648d75849c0bc10e29`
 
 > **首粒入包已接受信新档**｜[#573](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/573) 同事务写原株消耗与本人包 +1，满包留株、重试查原单。普通 V1 子项 [#568](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/568) 防实体 1 系统连发和搜索误喂，不改规则。 仅静态复核，未运行。
