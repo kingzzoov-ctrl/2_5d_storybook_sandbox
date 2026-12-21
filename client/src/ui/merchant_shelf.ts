@@ -104,7 +104,8 @@ function confirmedPurchase(e: Record<string, unknown> | null, order: Order): str
   if (e === null || e.kind !== 'merchant-purchase' || !effectAt(e, order.scope) ||
       e.orderId !== order.ref || e.itemId !== order.row.itemId || e.qty !== 1 ||
       e.charged !== true || e.roomKey !== 'CLOUD_DEPOT' || e.cost !== order.row.unitGameCoins || !whole(e.stock, 0)) return null;
-  return '买到了 ' + order.row.name + ' ×1，实扣 ' + e.cost + ' 枚金币。';
+  const bought = '买到了 ' + order.row.name + ' ×1，实扣 ' + e.cost + ' 枚金币。';
+  return e.stock === 0 ? bought + '这单买走了这款商品的最后一件现货。' : bought;
 }
 
 function freshRef(): string | null {
