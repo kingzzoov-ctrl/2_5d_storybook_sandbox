@@ -24,6 +24,8 @@
 
 ## R2-NPC-01
 
+> **河原新专库**　[河原新档的居民与停写](R2-ORCHARD-NATIVE-RESIDENTS.md)已接受信加载，田版即可，须内容方与存档方双端选择。先核首次写入、空表、重复挂接与保存停写，再做旧档恢复。晨曦作者稿保持原范围。
+
 > 本轮作者稿已交：`sol_life_1050`｜[晨曦正式室居民装配作者稿](R2-NPC-01-DAWN-NATIVE-ROSTER-MATERIALIZATION.author.json)。获准完整名册仍空。先封存、在原库同根提交，确认后才挂真实居民；岗位权限另定。未接入。 仅静态核对，未勾。
 
 > 上轮子项交接｜[#708](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/708) 区分旧房绑定、ID 封签和真实已确认初装，没初始化。 仅静审，未运行。
@@ -69,6 +71,8 @@
 - **交件**　交从 defs 到原生加载的调用者、写权交接图、冲突与旧房迁移清单。
 
 ## R2-NPC-02
+
+> **接线起点**　从[河原新档的居民与停写](R2-ORCHARD-NATIVE-RESIDENTS.md)的同档原生挂接取活体。另查在岗与实脚，附近名单不能代替任用或服务。
 
 > [#727](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/727) 已合：普通《蹦蹦绵羊》已接催办说明六把柔韧风草留在本人包里，走近团团再交，不必先喂羊。原交付、奖励、满包和下一口信不变。仅静审，未运行。
 

@@ -67,6 +67,7 @@
 | [#575](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/575) | [8a5d741](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/8a5d7417272bc515aafb2989a35d034d523c62cc) → [2338f69](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/2338f696008b41bdf86718c6f1c0f3ff43de74ab) | session_review、bench_review 审 426d12a，永久撤权核工坊与田单 |
 | [#576](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/576) | [629c0ac](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/629c0acf72cf5d0e2dc48339f1593f08d45149cc) → [de59e3b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/de59e3b2347a6276289a064f42ac45d69d86fbb7) | session_review、cross_review 审 4c556ba，核撤权后的过门原单与终存 |
 | [#577](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/577) | [46968e9](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/46968e9c8b48bb5251009d9380d76915a36fbbd7) → [0161121](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/0161121e73d1a0bcd1c7a5d04c9b3617806bbbd4) | visit_review、water_review 审 4c0da8b，核干湿对照、实脚与同访 |
+| [#586](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/586) | [c290198](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/c290198d5342d9996491abd4b2e34992e5893896) → [5430cff](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/5430cffa3219e96176bb5f21035b6b89259764ac) | visit_review、water_review 核 4d2153a，session_review 核初版和增量。仅制动试转，异常保存待处理 |
 
 ## 当前六路认领
 
@@ -268,7 +269,7 @@
 
 ## 6｜居民、家户与子代
 
-- [ ] **R2-NPC-01｜P1｜阻塞｜居民＋总装：NPC 名册预留接原生加载器。** 只加载实际预留过的同一名册，保同房/同档/同世代、停旧写者，防验完预留至写入之间被抢；手工旧未封非空房不自动接管。 <a name="r2-npc-01"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-01)
+- [ ] **R2-NPC-01｜P1｜进行中（田版新档待联验，旧库未接）｜居民＋总装：NPC 名册预留接原生加载器。** 先查[河原新档的居民与停写](R2-ORCHARD-NATIVE-RESIDENTS.md)。只加载实际预留过的同一名册，保同房/同档/同世代、停旧写者，防验完预留至写入之间被抢；手工旧未封非空房不自动接管。 <a name="r2-npc-01"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-01)
 - [ ] **R2-NPC-02｜P1｜待审（普通退避已合，岗位未交）｜居民：河原居民真的走到岗。** 实体成人、准班、原路线与脚点全真；撞实物、湿路、非当前治理不授岗。公告仍只是等待/找人，不签收或推进任何人的章。 <a name="r2-npc-02"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-02)
   - `sol_lineage_dec19`｜执行中｜12:07（UTC+8）｜基线 `5b62a8e4894a`｜进行中：原成年居民采集真实脚位候选及成长、职业、日常下一卡，不推进正式家户。
   - 儿童夜归 [#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340)｜待验证，未合并：出生到名册和决策的跨层变更，需先核旧居民、对话、避险与原出生回执。未改主干，不推进正式家户。

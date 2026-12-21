@@ -11,6 +11,8 @@
 
 ## 当前进度 / 交付清单
 
+[河原原生居民](docs/R2-ORCHARD-NATIVE-RESIDENTS.md)可在受信田版新专库单独装配，普通入口和岗位任用尚未接通。
+
 [#613](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/613) 指回云顶祭台，[#614](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/614) 不再为普通木地板误落物件层扣料；真正铺地仍未接。[#615](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/615) 是溪湾 D1 原单核账草稿。仅静审。
 
 [#610](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/610) 已修正 Boss 血条阶段刻度的实际画面位置；不改 HP 或阶段规则。仅静审。
