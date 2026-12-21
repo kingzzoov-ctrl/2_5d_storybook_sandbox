@@ -1,0 +1,53 @@
+{
+  "kind": "r2-author-contract@1",
+  "status": "author-only-unregistered",
+  "id": "que-04.orchard-valley.first-sow-revisit-the-same-plot",
+  "source": {
+    "base": "b838fad4ce003bde10f57c5a5da558e76d3a0efd",
+    "map": "orchard-valley-first-mill@1",
+    "fields": "orchard-high-bank@1",
+    "scope": "same live original trusted Orchard installation; no new endpoint, permissions, G action or cold continuation"
+  },
+  "firstPlot": {
+    "plot": 3,
+    "soil": [
+      15,
+      18
+    ],
+    "foot": [
+      15,
+      17
+    ],
+    "retreatInsideRoom": [
+      15,
+      16
+    ]
+  },
+  "once": {
+    "alreadyExistingActions": [
+      "firstWheat.gather at the native footprint",
+      "firstWheat.crops.sow at the native footprint with a distinct request"
+    ],
+    "copy": "第三块田这株已经种下了，先退回高岸小路，回来再看这株，不用补种。",
+    "gate": "Keep the original caller-held gather and sow requests. Own gather +1 and sow action=sow, plant=1, plot=3, bagDelta=-1, groundDelta=0 prove history only unless the host directly confirmed a new native publication. The current response has the same shape on replay: under the current API require the already authorized no-argument inspect to confirm this same own plot 3, plant 1 is still uncut (finite progress in [0,1], ground=0). In all cases require the same current authorized session, sow visit and living body at the actual foot (15,17), with the one-step retreat to (15,16) clear in the current native room. Do not add a read or poll; if any current evidence is unavailable, show only confirmed history or hide. Never infer which unit of a mixed bag was used or sow again."
+  },
+  "revisit": {
+    "entry": "After stepping away in this visit, or on a later independently authorized visit in the same live installation for the original owner, pin the current owner/session/body/visit around existing authorized reads. Return inside the room via (15,16) to original foot (15,17); it does not require crossing a gate and the walk itself does not record a new objective.",
+    "history": "inspect(handle, originalSowRequest) may confirm the historical own receipt with its original visit. It does not establish an existing plant, readiness, or a fresh sow.",
+    "livingNow": "Join the confirmed own sow plot and plant to the same plot and plant in the existing no-argument own-crops read in the current trusted view. Stale, denied, empty, different identities or unconfirmed do not display an in-place or maturity claim.",
+    "young": {
+      "nativeRead": "same crop, finite progress in [0,1), ground=0",
+      "copy": "还是这一株，没熟，先别动它。"
+    },
+    "ripe": {
+      "nativeRead": "same crop, progress=1, ground=0, current owner at the real original foot",
+      "copy": "这株熟了，在原田边亲手割，落下的麦粒还要自己拾。"
+    },
+    "actualNext": "At the real foot the original owner may explicitly harvest the same plot and plant by a new native request. An actual harvest creates the original two-grain ground lot without a bag gain. Pickup with the same plot and plant is a separate eligible original action. A previously harvested or missing original plant never triggers another sow or harvest here."
+  },
+  "notEvidence": [
+    "Visible wheat, coordinates or another actor's bag are not own work.",
+    "The optional native seed witness is internal and not in the current receipts. Earlier visits, old cold files, and elapsed wall time do not prove material provenance or growth.",
+    "No H/F observation, G approval, J contract, split lot, reward, mill or chapter completion."
+  ]
+}
