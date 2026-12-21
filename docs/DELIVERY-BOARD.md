@@ -6,6 +6,11 @@
 
 **状态键：D** 草案；**I** 隔离实件/纯规则；**C** 实际玩家路径已接；**E** 已有注明范围的工程证据（与 I/C 可并列）；**P** 指定产物有真实目标手机/玩家验收；**R** 有签收的公开部署和回滚证据。**C±** 表示局部接线，后文列出未接接口。合并只表示进主线。历史浏览器模拟不是 P；下表没有把当前发布目标标为 P/R。
 
+## 12 月 21 日交接｜10:14（UTC+8）
+
+- [#587](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/587) 已合海叔手机交差卡，[#588](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/588) 已合断线写口窄保护；不保证通知重连必达。只做静审。
+- [#586](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/586) 是另一路受信双磨候选，仍在静审、未合；不能替代原生料斗、制粉、交托或普通入口。
+
 ## 12 月 21 日交接｜10:08（UTC+8）
 
 - [#580](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/580)、[#581](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/581) 已合普通 V1 的倒地恢复和砚书指路；[#582](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/582) 已合受信河原旧访号拒绝提示，未改变个人任务或奖励。
