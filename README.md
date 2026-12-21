@@ -33,6 +33,8 @@
 
 **河原原观察：** [#685](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/685) 受信田版 H/F 原观察按本人当前实际刚体核原干足格与邻人间距，不用假想格心。原同格、湿脚、失权和证据不足仍拒；G 返程规则和待批南肩、双磨、J、章节均未改。 未测试。
 
+**糖汐与居民：** 糖汐 [#688](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/688) 只补原收货脚到原派工桌及北台的两条干撤路线与共用窄口，未接潮窗或渡运。居民 [#689](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/689) 仅在封存预检拒绝同房同一 ID 现役和归档并存；不删除记录，也未挂任何居民加载。只做独立静审，未运行。
+
 **河原原批续播：** [#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
 
 **河原首播来源：** [#680](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/680) 仅在原首株真入本人原零麦背包、同一活访原人实扣首粒并播种时，给原播种账加来源。旧表或证据不清照旧，不补签，仍不接分粮或磨粉。
