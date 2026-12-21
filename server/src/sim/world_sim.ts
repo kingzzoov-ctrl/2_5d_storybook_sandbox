@@ -6036,6 +6036,7 @@ export class WorldSim {
     if (this.npcLive !== live || !this.npcLiveWorldPorts.has(worldPort)) return null;
     const attachment = this.npcLiveAttachment;
     return Object.freeze({
+      current: () => this.npcLive === live && this.npcLiveAttachment === attachment,
       ranInFrame: (frame: number, nativeStepFrame: number) => this.npcLiveAttachment === attachment &&
         frame === this.frameCount && frame === this.npcLiveFrame &&
         nativeStepFrame > attachment.afterFrame && nativeStepFrame <= frame,
