@@ -131,7 +131,7 @@
 
 ## R2-CMB-04
 
-> CMB-04 执行中：战斗｜CMB-05 子项：首 Boss 合格参战者真实结算反馈｜12 月 21 日 10:08 北京时间｜基线 `63ca3bfcaeb1e716f61c95d2a1ddff429e21e282`
+> **首王结算通知保护已合**｜[#588](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/588) 已销毁的套接字不拿走本人排队通知，不改真实经验、资格或同队规则，不承诺重新发送。战利品本人来源仍未接。只做静审，未运行。
 
 > **倒地恢复子项已合**｜[#580](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/580) 在旧救援失效的状态切换清掉读条，不改回营条件。原胜利掉落与回营任务尚无本人来源链。 仅静态复核，未运行。
 
