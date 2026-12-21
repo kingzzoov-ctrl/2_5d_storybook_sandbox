@@ -127,6 +127,19 @@ export type FurnaceClaim =
  * 保证它不随创建过的房间数增长。
  */
 const FURNACE_CLAIMS = new WeakMap<object, Map<string, number>>();
+const ordinaryV1FixedAlchemyLedgerHolds = new WeakMap<WorldSaveHost, {
+  readonly brew: NonNullable<WorldSaveHost['brewAtFurnace']>;
+  readonly blocked: (state: ActionContext['state']) => boolean;
+}>();
+
+/** Bind only the ordinary native assembly's read of the exact fixed-furnace ledger gate. */
+export function bindOrdinaryV1FixedAlchemyLedgerHold(
+  host: WorldSaveHost,
+  blocked: (state: ActionContext['state']) => boolean,
+): void {
+  const brew = host.brewAtFurnace;
+  if (typeof brew === 'function') ordinaryV1FixedAlchemyLedgerHolds.set(host, { brew, blocked });
+}
 /** `ctx.state` 不是对象的手搓桩(单测夹具)共用一份 —— 只有那些桩会走到这里。 */
 const STUB_FURNACE_CLAIMS = new Map<string, number>();
 
@@ -416,6 +429,13 @@ function brewTemplateProduct(
      都取它 ⇒ 两侧同形。见 `furnaceOrderIdOf` 上方「两套键必须不同命名空间」。 */
   const claimOrderId = furnaceOrderIdOf(ctx.actorId, consumedIds, tick, orderId);
   const claimKey = furnaceClaimKeyOf(ctx.actorId, consumedIds, tick, orderId);
+  const ledgerHold = ordinaryV1FixedAlchemyLedgerHolds.get(host);
+  // A real online duplicate keeps its original reply. A corrupt native ledger
+  // is not proof of any earlier order; do not reserve, debit or give a product.
+  if (ledgerHold !== undefined && ledgerHold.brew === host.brewAtFurnace &&
+      FURNACE_CLAIMS.get(ctx.state)?.has(claimKey) !== true && ledgerHold.blocked(ctx.state)) {
+    return { ok: false, kind: 'INVALID', reason: '本房炼金账暂无法核对；这次没有扣材料，也没有发成品。' };
+  }
   const claim = claimFurnaceOrder(ctx.state, claimKey, tick);
   if (!claim.ok) {
     return {
