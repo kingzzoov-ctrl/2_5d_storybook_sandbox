@@ -79,7 +79,7 @@
 - 经济代理进行中：[ECO-02](R2-STEPS-ECONOMY.md#r2-eco-02)，正式首株后下一次真实播种的逐粒去向；不启双磨。
 - 战斗代理进行中：[CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04)，普通 Boss 失败回程的原实际行为；装备仍缺实际原实例与槽。
 - 居民代理进行中：[NPC-03](R2-STEPS-LIFE.md#r2-npc-03)，普通工坊人物的原交接提示；原退隐记录另留审。
-- 任务代理交件待审：[QUE-03](R2-STEPS-STORY.md#r2-que-03)，仅原 U 站本人邮务提交回读，不代记 C1。
+- 任务代理：[#669](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/669) 溪湾原受信 U 站仅在同一人、同一原封件的收件实际提交且查回后报成功；未知不重收、不代记 C1。 河原正式受理仍未接；[首磨节奏与进度边界](R2-STEPS-ECONOMY.md#r2-eco-04) 已拆。
 
 | 路 | 下一件待领 | 交件边界与依赖 |
 | --- | --- | --- |
