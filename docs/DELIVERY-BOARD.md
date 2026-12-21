@@ -8,6 +8,8 @@
 
 ## 12 月 21 日交接｜14:19（UTC+8）
 
+- 已合：[#657](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/657) 晨曦原邮站只在本人的领任章账真正提交、且仍是本次访次与原站后才报已领任。仅原受信房，不发实体信、不签收、不开放入口；未运行。
+- 草稿：[#654](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/654) 阿岭候选名册未注册；[#655](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/655) 粮批分配方案未真占粮；[#656](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/656) 绯樱到云缆保留原脚与退路，未接交通。三项皆未合入。
 - [#649](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/649) 晨曦两处水样与原公所岗位施工单留设计草稿。两样候选是原路肩，需独立审批图版、真实原生水底和正式新档，现行图、旧个人阶段与入口不变；人员名册与任用也不随设计自动批准。
 - [#650](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/650) 只叠在 #647 草稿，不进主干：同原株两粒确实进本人背包并完成原发布，后一播才按原动作实扣其中一个唯一单位。未确认不补计、不重发，不接 J 分粮和双磨。未运行测试。
 
