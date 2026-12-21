@@ -155,7 +155,7 @@ const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
  */
 function heirCandidates(
   store: LivingWorldStore, seat: NpcRow, forward = false,
-): { rows: NpcRow[]; hasColdConflict: boolean } {
+): { rows: NpcRow[]; hasColdConflict: boolean; outgoingPersonId?: string } {
   let hasColdConflict = false;
   const kids = store.listNpcs(seat.roomId, 'ADULT').filter((r) => {
     if (readBreedState(r.state).bornAtMs === undefined) return false;
@@ -182,7 +182,7 @@ function heirCandidates(
   }
   const ranked = kids.map((row) => ({ row, tier: tier(row), born: born(row) }));
   ranked.sort((a, b) => (a.tier - b.tier) || (a.born - b.born) || byString(a.row.npcId, b.row.npcId));
-  return { rows: ranked.map(({ row }) => row), hasColdConflict };
+  return { rows: ranked.map(({ row }) => row), hasColdConflict, outgoingPersonId: current.personId };
 }
 
 /** 学徒:由 (房间, 席位, 新代数) 哈希出 1~2 个性格词条与一组基因,没有双亲。 */
@@ -227,6 +227,7 @@ export function backfillLives(store: LivingWorldStore, roomId: string, nowMs: nu
  */
 function handOver(
   store: LivingWorldStore, seat: NpcRow, life: LifeState, heir: NpcRow | null, nowMs: number, forward = false,
+  outgoingPersonId?: string,
 ): SuccessionRecord {
   const generation = life.generation + 1;
   const roomId = seat.roomId;
@@ -259,17 +260,29 @@ function handOver(
   const genes = heirState === null ? apprentice?.genes : heirState.genes;
   const state = genes === undefined ? seat.state : withBreedState(seat.state, { genes });
   const next = withLifeState(state, { generation, bornAtMs: nowMs, spanMs: lifeSpanMs(roomId, seat.npcId, generation) });
+  /* 事件 id 含上一任的出生时刻:席位 `state.life` 万一丢过一次、代数从头数起,也不会撞上旧史册行(`CHRONICLE_EXISTS`)。 */
+  const eventId = `life_${createHash('sha256').update(`${roomId}|${seat.npcId}|${generation}|${life.bornAtMs}|chronicle`).digest('hex').slice(0, 16)}`;
+  const nextLife = next.life;
+  let nextState = next;
+  if (origin !== undefined) {
+    nextState = withForwardSeatOrigin(seat, next, origin, predecessor);
+  } else if (forward && outgoingPersonId !== undefined && isRecord(nextLife)) {
+    // 与同次在场交接事件一起提交；不作为亲子或后任本人身份证据。
+    nextState = { ...next, life: { ...nextLife, nativeDepartureV1: {
+      rule: 'ordinary-seat-departure@1', roomId, seatId: seat.npcId, eventId,
+      predecessorPersonId: outgoingPersonId, predecessorGeneration: life.generation,
+      predecessorTenureStartedAtMs: life.bornAtMs, successorGeneration: generation, handoverAtMs: nowMs,
+    } } };
+  }
   store.upsertNpc({
     ...seat,
     level: Math.max(1, heir?.level ?? 1, Math.floor(seat.level * LIFE_HEIR_LEVEL_KEEP)),
     xp: 0,
     traits: heir === null ? [...(apprentice?.traits ?? [])] : [...heir.traits],
     parents: heir === null ? [] : heir.parents.filter((p) => p !== seat.npcId),
-    state: origin === undefined ? next : withForwardSeatOrigin(seat, next, origin, predecessor),
+    state: nextState,
   });
 
-  /* 事件 id 含上一任的出生时刻:席位 `state.life` 万一丢过一次、代数从头数起,也不会撞上旧史册行(`CHRONICLE_EXISTS`)。 */
-  const eventId = `life_${createHash('sha256').update(`${roomId}|${seat.npcId}|${generation}|${life.bornAtMs}|chronicle`).digest('hex').slice(0, 16)}`;
   store.appendChronicle({
     eventId,
     roomId,
@@ -305,13 +318,13 @@ function succeedBoundOrdinarySeat(
             life.spanMs !== expected.spanMs) return null;
         /* 当前席本身冲突时也不能更替或借机签上新的本人身份。 */
         if (store.getGenealogy(seat.npcId) !== null) return CONFIRMED_COLD_SEAT;
-        const { rows, hasColdConflict } = heirCandidates(store, seat, true);
+        const { rows, hasColdConflict, outgoingPersonId } = heirCandidates(store, seat, true);
         const eligible = initialIds ??= new Set(rows.map((r) => r.npcId));
         const heir = rows.find((r) => eligible.has(r.npcId) && !skipped.has(r.npcId)) ?? null;
         /* 已证冲突却无其他候补能交接时留原席；健康空池/纯托管阻塞仍走旧学徒兜底。 */
         if (heir === null && hasColdConflict) return null;
         if (heir !== null) attempt.heirId = heir.npcId;
-        return handOver(store, seat, life, heir, nowMs, true);
+        return handOver(store, seat, life, heir, nowMs, true, outgoingPersonId);
       });
     } catch (e) {
       if (attempt.heirId === undefined || !(e instanceof Error) || e.message !== 'ESCROW_OUTSTANDING') throw e;
