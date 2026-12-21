@@ -132,11 +132,17 @@
 **当前认领｜12 月 21 日 18:00 轮（北京时间）｜基线 `cc4bc4e`**：仅静态推进；作者稿、回执和认领不算运行验收。
 
 - `sol_host_1050` 执行中：[INT-01](R2-STEPS-HOST.md#r2-int-01)，真实私有连接、原成员与同档席位的授权交集。
-- `sol_world_1050` 执行中：[WLD-04](R2-STEPS-WORLD.md#r2-wld-04)，潮盐原水工对象故障读回、本人可见和原地退路。
-- `sol_quest_1050` 执行中：[QUE-04](R2-STEPS-STORY.md#r2-que-04)，首个河原个人章节：实际过门、本人岸查、原粮不得互相替代。
+- `sol_world_1050` 作者稿已交：[WLD-04](R2-STEPS-WORLD.md#r2-wld-04)，潮盐原水工对象故障读回、本人可见和原地退路。
+- `sol_quest_1050` 作者稿已交：[QUE-04](R2-STEPS-STORY.md#r2-que-04)，首个河原个人章节：实际过门、本人岸查、原粮不得互相替代。
 - `sol_combat_1050` 执行中：[CMB-01](R2-STEPS-COMBAT.md#r2-cmb-01)，首场普通敌对战斗的实际受伤、撤退或拾取闭环。
 - `sol_economy_1050` 执行中：[ECO-01](R2-STEPS-ECONOMY.md#r2-eco-01)，本人真麦粒逐粒来源，连接双磨用粮和保种。
-- `sol_life_1050` 执行中：[NPC-01](R2-STEPS-LIFE.md#r2-npc-01)，晨曦原房间名册接实际居民生命周期的持久来源。
+- `sol_life_1050` 作者稿已交：[NPC-01](R2-STEPS-LIFE.md#r2-npc-01)，晨曦原房间名册接实际居民生命周期的持久来源。
+
+**本轮静审作者稿（均未接线）**
+
+- [河原两轮勘验作者合同](R2-QUE-04-ORCHARD-OWN-BRAKE-SURVEY.author.md)：原本人 H/F 与双磨同访原单的显式登记建议。当前固定章为空，未接入；不等同磨粉或过门。
+- [潮盐原 T3 排口故障读回作者稿](R2-WLD-04-SALT-T3-OUTLET-FAULT-READBACK.author.json)：现 T3 仅读隔离预置水；将来故障需原设备同人实证。现只交原干路退路，不改水、站点或通行。
+- [晨曦正式室居民装配作者稿](R2-NPC-01-DAWN-NATIVE-ROSTER-MATERIALIZATION.author.json)：获准完整名册仍空。先封存、在原库同根提交，确认后才挂真实居民；岗位权限另定。未接入。
 
 | 路 | 下一件待领 | 交件边界与依赖 |
 | --- | --- | --- |
