@@ -70,14 +70,14 @@
 
 ## 当前六路认领
 
-2026-12-21 北京时间，14:38。晚章首轮交接不算正式接入：夜窑—回页有作者两端，但没有同档真入席；糖汐原炉和货柜没有正式来货；深井仍封；潮盐海叔没有正式名册。原受信同访重连已有当前持库实例路径，跨进程仍不具备。下一轮先做首条正式玩家链的缺口。
+2026-12-21 北京时间。主干实际范围：[#657](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/657) 晨曦原邮站只在本人的领任章账真正提交、且仍是本次访次与原站后才报已领任。仅原受信房，不发实体信、不签收、不开放入口；未运行。 现有六路认领与下一步如下；设计草稿不是正式接入。
 
 - 总装代理进行中：[INT-03](R2-STEPS-HOST.md#r2-int-03)，前三地同一持库实例的逐房终存与关停。
-- 世界代理进行中：[WLD-03](R2-STEPS-WORLD.md#r2-wld-03)，绯樱首条外延接缝、原脚和回撤；仅未注册地图候选。
-- 经济代理进行中：[ECO-04](R2-STEPS-ECONOMY.md#r2-eco-04)，河原同人原麦分仓；两西、两东、一留种，仅独立候选。
-- 战斗代理进行中：[CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02)，普通触屏首战：装备原包、原服务槽与首个技能。
-- 居民代理进行中：[NPC-01](R2-STEPS-LIFE.md#r2-npc-01)，晨曦首位成年居民、原班点与稳定人岗键；仅未注册候选。
-- 任务代理进行中：[QUE-01](R2-STEPS-STORY.md#r2-que-01)，晨曦本人喷泉与简报之后的首个真实动作。晚章回页南线只完成方案，潮盐固定水量仅属隔离版。
+- 世界代理交件：[WLD-03](R2-STEPS-WORLD.md#r2-wld-03) [#656](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/656) 仅双端原脚与回撤数据，不接正式房；当前独立复核总装水页候选。
+- 经济代理进行中：[ECO-05](R2-STEPS-ECONOMY.md#r2-eco-05)，普通合成/炼金同人扣发；河原分粮 [#655](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/655) 草稿待真占粮。
+- 战斗代理进行中：[CMB-03](R2-STEPS-COMBAT.md#r2-cmb-03)，普通触屏真战斗反馈；装备仍缺实际原实例与槽。
+- 居民代理进行中：[NPC-04](R2-STEPS-LIFE.md#r2-npc-04)，真实原档的退隐与在册状态；[#654](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/654) 阿岭名册未注册。
+- 任务代理进行中：[QUE-07](R2-STEPS-STORY.md#r2-que-07)，个人主线与普通协作击杀归属；晨曦原邮站 [#657](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/657) 已合但不是全章。
 
 | 路 | 下一件待领 | 交件边界与依赖 |
 | --- | --- | --- |
