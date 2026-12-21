@@ -107,7 +107,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   const installation=randomUUID();
   const rooms=[roomId,creekRoomId,orchardRoomId??null];
   const marker='r2_lowlands_installation_v1';
-  function ownsInstallation(phase:'installing'|'ready'){
+  function ownsInstallation(phase:'installing'|'ready'|'closed'){
     const row=db.get(`SELECT * FROM ${marker} WHERE slot=1`,[]);
     return row?.installation===installation&&row.phase===phase&&row.owner===ownerId&&
       row.world_save===domain.worldSaveId&&row.save_epoch===domain.saveEpoch&&row.content_rev===domain.contentRevision&&
@@ -546,33 +546,74 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       transferring=null;
     }
   }
+  let sealedVacant=false;
+  function locallyClosed(){return areas.every(region=>closing[region]==='closed');}
+  function sameClosedRooms(){
+    if(!locallyClosed()||bodies.size||transferring)return false;
+    return areas.every(region=>{
+      const room=runtime(region);
+      if(room.status!==RoomStatus.CLOSED||room.members.size)return false;
+      const row=db.get('SELECT id,owner_id,status FROM rooms WHERE id=?',[room.id]);
+      return row?.id===room.id&&row.owner_id===ownerId&&row.status===RoomStatus.CLOSED;
+    });
+  }
+  function idleWithHost(){
+    return dawnCreekTransactionState(db)==='idle'&&validSave()&&dawnCreekTransactionState(db)==='idle';
+  }
+  function closedInstallationConfirmed(){
+    return dawnCreekTransactionState(db)==='idle'&&ownsInstallation('closed')&&sameClosedRooms()&&
+      dawnCreekTransactionState(db)==='idle';
+  }
+  /** The existing installation marker stays a tombstone, never a restart grant.
+   * Write it only after the real dispose saves and terminal room states. */
+  function sealVacantInstallation(){
+    if(!idleWithHost())return false;
+    if(closedInstallationConfirmed())return true;
+    if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('ready'))return false;
+    try {
+      db.transaction(()=>{
+        if(dawnCreekTransactionState(db)!=='active'||!ownsInstallation('ready')||!sameClosedRooms())
+          throw Error('Lowlands rooms not ready to seal');
+        const change=db.run(`UPDATE ${marker} SET phase='closed' WHERE slot=1 AND phase='ready'
+          AND installation=? AND owner=? AND world_save=? AND save_epoch=? AND content_rev=?
+          AND dawn=? AND creek=? AND orchard IS ?`,
+          [installation,ownerId,domain.worldSaveId,domain.saveEpoch,domain.contentRevision,...rooms]);
+        if(change.changes!==1||!ownsInstallation('closed')||!sameClosedRooms()||
+           dawnCreekTransactionState(db)!=='active')throw Error('Unconfirmed Lowlands terminal marker');
+      });
+    } catch { /* Only the original terminal row on an idle connection proves the result. */ }
+    return idleWithHost()&&closedInstallationConfirmed();
+  }
   function closeVacant() {
     const report=()=>Object.freeze({dawn:closing[dawn],creek:closing[creek],
-      orchard:high?closing[orchard]:null,complete:areas.every(r=>closing[r]==='closed')});
-    if(retired||placing||transferring||bodies.size||!validSave()||
-        areas.some(r=>runtime(r).members.size>0)||dawnCreekTransactionState(db)!=='idle')return report();
-    draining=placing=true;
+      orchard:high?closing[orchard]:null,complete:sealedVacant});
+    if(retired||placing||transferring||bodies.size||areas.some(r=>runtime(r).members.size>0))return report();
+    placing=true;
     try {
+      if(!idleWithHost())return report();
+      draining=true;
       for(const region of areas){
         const room=runtime(region);
         try {
-          if(closing[region]==='closed'||!validSave()||dawnCreekTransactionState(db)!=='idle')continue;
+          if(closing[region]==='closed'||!idleWithHost()||!ownsInstallation('ready'))continue;
           if(closing[region]==='unsaved'){
             if(!room.saveWorldNow('dispose')||dawnCreekTransactionState(db)!=='idle')continue;
             const r=room.lastSaveReport;
             if(!r||r.memRow!==1||r.systemsRow!==1||r.hpSkipped||r.ledgerDropped||r.systemsDropped)continue;
             closing[region]='saved';
           }
-          if(validSave()&&room.closeSavedEmptyVisit(writers.adapters[region])&&
-              dawnCreekTransactionState(db)==='idle')closing[region]='closed';
+          if(idleWithHost()&&ownsInstallation('ready')&&
+             room.closeSavedEmptyVisit(writers.adapters[region])&&dawnCreekTransactionState(db)==='idle')
+            closing[region]='closed';
         } catch { /* Keep this room's phase for the next scheduler call. */ }
       }
-      if(report().complete){
+      if(locallyClosed()&&sealVacantInstallation()){
+        sealedVacant=true;
         retired=true;
         regions.retire();bound!.close();
       }
       return report();
-    } finally {placing=false;}
+    } catch {return report();} finally {placing=false;}
   }
   bound=assembleFormalDawnAndCreekOpening(options,{
     opened:()=>validSave()?{db,scope:domain,roomId}:null,
