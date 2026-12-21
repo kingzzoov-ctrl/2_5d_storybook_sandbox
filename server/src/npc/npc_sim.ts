@@ -600,6 +600,14 @@ export function createNpcSim(
   let contactPlayers: { tick: number; snapshot: ReturnType<NpcWorldPort['players']> } | null = null;
   const stats = newStats();
   let events: NpcSimEvent[] = [];
+  // 仅本子代内核持有：原出生证用来取消旧归家工路，不赋给重载后的身体。
+  type CraftBirthMark = Readonly<{ roomId: string; birthNpcId: string; bornAtMs: number; cancelled: boolean }>;
+  const craftBirthMarks = ordinaryBirthStage === undefined ? null : new WeakMap<Agent, CraftBirthMark>();
+
+  function craftBirthClock(birth: object | undefined): number | null {
+    return birth !== undefined && 'bornAtMs' in birth && typeof birth.bornAtMs === 'number' &&
+      Number.isFinite(birth.bornAtMs) ? birth.bornAtMs : null;
+  }
 
   /* ── 世界几何(每次现问端口,不缓存:地图 / 镇子由世界说了算)── */
   const limit = (): number => port.mapSize();
@@ -767,7 +775,7 @@ export function createNpcSim(
       row.roomId === roomId && row.stage === 'CHILD' ? ordinaryBirthStage.birthOf(row) : undefined;
     const confirmedBirthNpcId = birth !== undefined && birth.roomId === roomId && birth.birthNpcId === row.npcId
       ? birth.birthNpcId : null;
-    return {
+    const agent: Agent = {
       npcId: row.npcId, confirmedBirthNpcId, name: row.name, stage: row.stage,
       level: Math.max(1, row.level), xp: Math.max(0, row.xp), classes: { ...row.classes },
       pendingXp: 0, pendingClassXp: {},
@@ -785,6 +793,11 @@ export function createNpcSim(
       lastPersistMs: nowMs, persistedX: x, persistedY: y, levelUpDirty: false, holdUntilMs: keep ? prev.holdUntilMs : 0,
       talkSocialTarget: null, gone: false,
     };
+    const bornAtMs = craftBirthClock(birth);
+    if (confirmedBirthNpcId !== null && bornAtMs !== null) {
+      craftBirthMarks?.set(agent, { roomId, birthNpcId: confirmedBirthNpcId, bornAtMs, cancelled: false });
+    }
+    return agent;
   }
 
   /**
@@ -1664,6 +1677,12 @@ export function createNpcSim(
 
   function act(a: Agent, nowMs: number, rng: () => number, talkTarget: Target | null): void {
     if (a.done || nowMs < a.waitUntilMs) return;
+    if (craftBirthMarks !== null && craftBirthMarks.get(a)?.cancelled === true) {
+      // 只有实际执行已选的新行为，或按原选路就绪的新 CRAFT 目标，才收走负牌。
+      const target = a.target;
+      if (a.behavior !== 'CRAFT' || (target !== null && target.refId === null &&
+          target.x === a.homeX && target.y === a.homeY)) craftBirthMarks.delete(a);
+    }
     switch (a.behavior) {
       case 'PATROL': {
         if (a.target?.nightPost === true) {
@@ -1801,6 +1820,23 @@ export function createNpcSim(
 
   return {
     load(room: string, nowMs: number): NpcLoadReport {
+      // 写回会同步阶段；先认原来的身体、实际归家路或尚未重选的取消负牌。
+      const interruptedHotCraftRoutes = craftBirthMarks !== null && room === roomId &&
+        ordinaryBirthStage?.roomId === room ? new Map<Agent, CraftBirthMark>() : null;
+      if (interruptedHotCraftRoutes !== null && craftBirthMarks !== null) {
+        for (const a of agents) {
+          const mark = craftBirthMarks.get(a);
+          if (mark === undefined || mark.roomId !== room || mark.birthNpcId !== a.npcId ||
+              a.stage !== 'ADULT' || a.gone || !(a.hp > 0) || a.behavior !== 'CRAFT' ||
+              a.craftHomeWork !== null) continue;
+          const target = a.target;
+          const interrupted = mark.cancelled
+            ? a.done && target === null
+            : !a.done && a.mode === 'NEAR' && a.confirmedBirthNpcId === a.npcId &&
+              target !== null && target.refId === null && target.x === a.homeX && target.y === a.homeY;
+          if (interrupted) interruptedHotCraftRoutes.set(a, mark);
+        }
+      }
       for (const a of agents) persist(a, nowMs);
       const prev = new Map(agents.filter((a) => !a.gone).map((a) => [a.npcId, a]));
       const active: NpcRow[] = [];
@@ -1826,6 +1862,16 @@ export function createNpcSim(
             prior.craftHomeWork.untilMs === prior.waitUntilMs && prior.waitUntilMs > 0) {
           const birth = ordinaryBirthStage.birthOf(r);
           if (birth !== undefined && birth.roomId === room && birth.birthNpcId === r.npcId) loaded.done = true;
+        }
+        const mark = prior === undefined ? undefined : interruptedHotCraftRoutes?.get(prior);
+        if (mark !== undefined && ordinaryBirthStage !== undefined && r.roomId === mark.roomId &&
+            r.npcId === mark.birthNpcId && r.stage === 'ADULT' && loaded.hp > 0) {
+          const birth = ordinaryBirthStage.birthOf(r);
+          if (birth?.roomId === mark.roomId && birth.birthNpcId === mark.birthNpcId &&
+              craftBirthClock(birth) === mark.bornAtMs) {
+            loaded.done = true;
+            craftBirthMarks?.set(loaded, { ...mark, cancelled: true });
+          }
         }
         return loaded;
       });
