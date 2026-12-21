@@ -62,6 +62,8 @@
 
 ## R2-ECO-02
 
+> 已合，局部静审：[#660](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/660) 受信河原首株在真正发麦前核对本人当前背包与同档原存，不符不扣发、不取株；不是分粮或磨粉。 保留原满包、复读与归属，未测试。
+
 > **受信新档**　首株本人走[河原播收和原批拾取](R2-ORCHARD-CROP-CYCLE.md)。核两轮实扣、成熟留株、每批两粒、原号恢复，再核五粒余额。原生 V1 产量不变。
 
 > **V1 数字 4 播种已合**｜[#565](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/565) 过滤实体键系统重复，单按、松手再按和手机版原样。[#562](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/562) 只记原双磨与糖汐验批边界，不改产量或库存。 仅静态复核，未运行。
