@@ -27,6 +27,7 @@ interface Host<S>{
 }
 const table='r2_orchard_crop_cycle_v1';
 const seeds='r2_orchard_sow_seed_v1';
+const units='r2_orchard_pickup_unit_v1';
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
 const unknown=()=>deny('crop-commit-unconfirmed');
 const valid=(request:unknown):request is string=>typeof request==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(request);
@@ -60,6 +61,13 @@ export function bindOrchardCrops<S>(host:Host<S>){
       FOREIGN KEY(sow_seq) REFERENCES ${table}(seq),
       UNIQUE(installation,issue_seq,ordinal)
     ) STRICT`);
+    db.exec(`CREATE TABLE ${units} (
+      installation TEXT NOT NULL,source TEXT NOT NULL,actor TEXT NOT NULL,
+      issue_seq INTEGER NOT NULL CHECK(issue_seq>0),issue_request TEXT NOT NULL,
+      ordinal INTEGER NOT NULL CHECK(ordinal IN (1,2)),
+      PRIMARY KEY(installation,issue_seq,ordinal),
+      FOREIGN KEY(issue_seq) REFERENCES ${table}(seq)
+    ) STRICT`);
   }
   function read(request?:string){
     const row=db.get(`SELECT * FROM ${table} `+(request===undefined?'ORDER BY seq DESC LIMIT 1':'WHERE request=?'),
@@ -87,6 +95,17 @@ export function bindOrchardCrops<S>(host:Host<S>){
     return !!seat&&seat.actorId===row.actorId&&seat.visit===row.visit&&source?.actorId===row.actorId&&
       (!last||last.actorId===row.actorId&&last.source===source.after);
   }
+  // An ordinal is a unit of the original stack, not a new item ID or grant.
+  // No point/quantity reconstruction: this pair is written with native PICKUP.
+  function pickupUnits(r:Row):boolean {
+    const rows=db.all(`SELECT installation,source,actor,issue_seq,issue_request,ordinal
+      FROM ${units} WHERE installation=? AND issue_seq=? ORDER BY ordinal`,[installation,r.seq]);
+    if(rows.length===0)return false;
+    if(r.action!=='pickup'||rows.length!==2||rows.some((x,i)=>x.installation!==installation||
+       x.source!==r.source||x.actor!==r.actorId||x.issue_seq!==r.seq||
+       x.issue_request!==r.request||x.ordinal!==i+1))throw Error('Invalid Orchard pickup units');
+    return true;
+  }
   function readSeed(r:Row):SeedUnit|undefined {
     const x=db.get(`SELECT * FROM ${seeds} WHERE sow_seq=?`,[r.seq]);
     if(!x)return undefined;
@@ -94,6 +113,11 @@ export function bindOrchardCrops<S>(host:Host<S>){
     if(r.action!=='sow'||x.installation!==installation||x.source!==r.source||x.actor!==r.actorId||
        !valid(request)||typeof issueSeq!=='number'||!Number.isSafeInteger(issueSeq)||issueSeq<0||issueSeq>=r.seq||
        (ordinal!==1&&ordinal!==2)||(issueSeq===0&&ordinal!==1))throw Error('Invalid original seed debit');
+    if(issueSeq>0){
+      const p=read(request);
+      if(!p||p.action!=='pickup'||p.seq!==issueSeq||p.actorId!==r.actorId||
+         p.source!==r.source||!pickupUnits(p))throw Error('Unconfirmed original pickup units');
+    }
     return {issueSeq,request,ordinal};
   }
   function sameSeed(a:SeedUnit|undefined,b:SeedUnit|undefined){
@@ -110,19 +134,19 @@ export function bindOrchardCrops<S>(host:Host<S>){
     }
     if(!root||root.issue_request!==original||root.sow_seq!==1||
        root.source!==r.source||root.actor!==r.actorId)throw Error('Missing first seed assignment');
-    // Newest settled own pickup with a free unit; unit 1 before unit 2.
-    const x=db.get(`SELECT p.seq,p.request,CASE WHEN a.sow_seq IS NULL THEN 1 ELSE 2 END AS ordinal
-      FROM ${table} p
-      LEFT JOIN ${seeds} a ON a.installation=p.installation AND a.issue_seq=p.seq AND a.ordinal=1
-      LEFT JOIN ${seeds} b ON b.installation=p.installation AND b.issue_seq=p.seq AND b.ordinal=2
-      WHERE p.installation=? AND p.source=? AND p.actor=? AND p.action='pickup' AND p.seq<=?
-        AND (a.sow_seq IS NULL OR b.sow_seq IS NULL)
-      ORDER BY p.seq DESC LIMIT 1`,[installation,r.source,r.actorId,head.seq]);
+    // Allocate only a durably issued unit from a fully published own pickup.
+    const x=db.get(`SELECT u.issue_seq,u.issue_request,u.ordinal FROM ${units} u
+      JOIN ${table} p ON p.seq=u.issue_seq AND p.installation=u.installation AND p.source=u.source
+        AND p.actor=u.actor AND p.request=u.issue_request
+      LEFT JOIN ${seeds} s ON s.installation=u.installation AND s.issue_seq=u.issue_seq AND s.ordinal=u.ordinal
+      WHERE u.installation=? AND u.source=? AND u.actor=? AND p.action='pickup' AND u.issue_seq<=?
+        AND s.sow_seq IS NULL
+      ORDER BY u.issue_seq DESC,u.ordinal LIMIT 1`,[installation,r.source,r.actorId,head.seq]);
     if(!x)return undefined;
-    const {seq,request,ordinal}=x;
+    const {issue_seq:seq,issue_request:request,ordinal}=x;
     const p=valid(request)?read(request):undefined;
     if(!p||p.seq!==seq||p.action!=='pickup'||p.actorId!==r.actorId||p.source!==r.source||
-       p.seq>head.seq||(ordinal!==1&&ordinal!==2))throw Error('Unconfirmed source of Orchard seed');
+       p.seq>head.seq||(ordinal!==1&&ordinal!==2)||!pickupUnits(p))throw Error('Unconfirmed source of Orchard seed');
     return {issueSeq:p.seq,request:p.request,ordinal};
   }
   // Another plot may have advanced the journal head in the meantime.
@@ -145,14 +169,15 @@ export function bindOrchardCrops<S>(host:Host<S>){
     if(!idle()||!verified(r)||host.source()?.after!==r.source||host.source()?.actorId!==r.actorId)return unknown();
     const saved=read(r.request),head=read(),now=host.digest(r.actorId);
     const seed=r.action==='sow'?readSeed(r):undefined;
+    const issued=r.action==='pickup'&&pickupUnits(r);
     if(!backed(c.previous)||!idle()||!verified(r)||c.plan&&!c.plan.current())return unknown();
-    if(!saved&&!seed&&!c.published&&same(last,head)&&now===r.before&&physical(c)){
+    if(!saved&&!seed&&!issued&&!c.published&&same(last,head)&&now===r.before&&physical(c)){
       held=undefined;
       host.pause(false);
       return deny('crop-rolled-back');
     }
     if(!c.written||!same(saved,r)||!same(head,r)||now!==r.after||
-       (r.action==='sow'&&!sameSeed(seed,c.seedUnit)))return unknown();
+       (r.action==='sow'&&!sameSeed(seed,c.seedUnit))||(r.action==='pickup'&&!issued))return unknown();
     // A transient database read failure during bag publication must not repeat
     // a successful native sow, harvest or removal.
     if(!c.published){
@@ -194,9 +219,12 @@ export function bindOrchardCrops<S>(host:Host<S>){
       const out=db.transaction(()=>{
         if(!active()||!current(s,a)||!same(last,read()))throw Error('Stale crop writer');
         const prior=read(request);
-        if(prior)return prior.actorId===actorId&&prior.source===source.after&&prior.visit===visit&&
-          prior.action===action&&prior.plot===plot&&(action==='sow'||prior.plant===plant)?
-          result(prior):deny('crop-request-conflict');
+        if(prior){
+          if(prior.actorId!==actorId||prior.source!==source.after||prior.visit!==visit||
+             prior.action!==action||prior.plot!==plot||(action!=='sow'&&prior.plant!==plant))
+            return deny('crop-request-conflict');
+          return prior.action==='pickup'&&!pickupUnits(prior)?unknown():result(prior);
+        }
         const seq=(last?.seq??0)+1,credit=last?.balance??1;
         const balance=credit+(action==='sow'?-1:action==='pickup'?2:0);
         if(balance<0||!Number.isSafeInteger(seq)||!Number.isSafeInteger(balance))return deny('no-earned-seed');
@@ -229,6 +257,13 @@ export function bindOrchardCrops<S>(host:Host<S>){
             plot,row.plant,balance,before,row.after]).changes!==1||!same(read(request),row)||
            !same(read(),row)||!allowed()||host.digest(actorId)!==row.after||
            (c.plan&&!c.plan.current())||!active())throw Error('Unconfirmed crop settlement');
+        if(action==='pickup'){
+          const own=[installation,row.source,actorId,seq,request];
+          if(db.run(`INSERT INTO ${units}
+            (installation,source,actor,issue_seq,issue_request,ordinal) VALUES(?,?,?,?,?,1),(?,?,?,?,?,2)`,
+            [...own,...own]).changes!==2||!pickupUnits(row)||!allowed()||
+             !c.plan?.current()||!active())throw Error('Unconfirmed Orchard pickup units');
+        }
         if(c.seedUnit){
           const s=c.seedUnit;
           if(db.run(`INSERT INTO ${seeds}
@@ -263,7 +298,8 @@ export function bindOrchardCrops<S>(host:Host<S>){
       if(!a||!current(s,a)||!same(read(),last))return deny('no-own-wheat');
       if(request!==undefined){
         const r=valid(request)?read(request):undefined;
-        return r&&r.actorId===a.actorId&&r.source===host.source()?.after&&current(s,a)&&idle()?
+        return r&&r.actorId===a.actorId&&r.source===host.source()?.after&&
+          (r.action!=='pickup'||pickupUnits(r))&&current(s,a)&&idle()?
           result(r):deny('no-own-crop-receipt');
       }
       for(const p of plots.values())if(!backed(p))return unknown();
