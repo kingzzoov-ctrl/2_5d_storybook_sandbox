@@ -137,7 +137,7 @@ import { bindOrdinaryV1PolePrankNoop } from './net/actions/use_item.ts';
 import { bindOrdinaryV1FixedAlchemyLedgerHold } from './net/actions/use_alchemy_furnace.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
 import { attachStoryWitness, bindOrdinaryV1HotAdultTalkEnd } from './net/actions/npc_talk.ts';
-import { RoomRuntime, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
+import { RoomRuntime, bindOrdinaryV1PickupFullRead, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
 import { AccessMode, RoomStatus, archiveWorldSnapshot, createUser, getUser } from './db/repo.ts';
 import type { DbLike } from './db/repo.ts';
 /* ★ task-70:生产入口终于有了 `driver.sqlite.ts` 的**消费者**。
@@ -755,6 +755,7 @@ export function assemble(deps: AssembleDeps = {}): Assembled {
   const runtime = new RoomRuntime(rtOpts, db);
   if (deps.overworld === true && deps.design !== true && ownConnection !== null &&
       nativeStatus === true && db instanceof SqliteDb && host instanceof WorldSim) {
+    bindOrdinaryV1PickupFullRead(runtime, host, db);
     bindOrdinaryV1ProgressionRead(host, (candidateDb, actorId) => {
       const member = runtime.members.get(actorId);
       return candidateDb === db && runtime.db === db && runtime.worldSaveHost === host &&

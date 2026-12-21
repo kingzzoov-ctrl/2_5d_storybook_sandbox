@@ -143,7 +143,7 @@ import { SqliteDb } from '../db/driver.sqlite.ts';
 import { bindNativeLongPlayerSnapshotOmission, WorldSim } from '../sim/world_sim.ts';
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
 import type { StorefrontActionContext } from './actions/buy_item.ts';
-import type { PickupGroundPrefixPort } from './actions/material.ts';
+import type { PickupFullReadPort, PickupGroundPrefixPort } from './actions/material.ts';
 import { tameOwnerOf } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
 import { knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, restoreStoryWitness, storyWitnessOf, type NpcStoryMarks } from './actions/npc_talk.ts';
@@ -2427,6 +2427,13 @@ type LedgerRestoreKind = PlayerLedgerObservation['kind'] | 'no-db' | 'retained-l
 type OrdinaryStarterRead = { readonly generation: number; uncertain: boolean };
 const unconfirmedStarterLedger = (kind: LedgerRestoreKind): boolean =>
   kind === 'read-error' || kind === 'unreadable' || kind === 'tolerated-empty';
+
+const nativeV1PickupRooms = new WeakMap<RoomRuntime, { host: WorldSim; db: SqliteDb }>();
+
+/** The actual ordinary assembly binds this refusal-only read, not a pickup grant. */
+export function bindOrdinaryV1PickupFullRead(room: RoomRuntime, host: WorldSim, db: SqliteDb): void {
+  if (!nativeV1PickupRooms.has(room)) nativeV1PickupRooms.set(room, { host, db });
+}
 
 type JoinAuditRecord = {
   userId: string;
@@ -5134,12 +5141,15 @@ export class RoomRuntime {
     const storefront = action === RoomAction.BUY_ITEM ? rt.storefrontAdmissions.get(payload) : undefined;
     const pickupPrefix = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined
       ? rt.pickupGroundPrefixFor(actorId) : undefined;
+    const pickupFull = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined &&
+      craftInventory === undefined ? rt.pickupFullReadFor(actorId) : undefined;
     const rewardSeat = action === RoomAction.NPC_TALK ? rt.members.get(actorId) : undefined;
     const rewardUnread = rewardSeat === undefined ? undefined : rt.npcRewardUnreadSeats.get(rewardSeat);
     const ctx: ActionContext & ItemReadPort & CarryCapacityPort &
-      Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort & NpcRewardHoldPort> = {
+      Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort & PickupFullReadPort & NpcRewardHoldPort> = {
       ...(storefront !== undefined && storefront.actorId === actorId ? { admittedStorefront: storefront.current } : {}),
       ...(pickupPrefix === undefined ? {} : { readPickupGroundPrefix: pickupPrefix }),
+      ...(pickupFull === undefined ? {} : { pickupOneKnownFull: pickupFull }),
       ...(rewardSeat === undefined || rewardUnread === undefined ? {} : {
         npcRewardHold: (): ReturnType<NpcRewardHoldPort['npcRewardHold']> =>
           rt.status !== RoomStatus.CLOSED && rt.members.get(actorId) === rewardSeat && rewardSeat.connected
@@ -6103,6 +6113,46 @@ export class RoomRuntime {
     return mat.groundItemsNear(x, y, RoomRuntime.GROUND_VIEW_RADIUS)
       .filter((g) => g.itemId > 0 && Number.isFinite(g.x) && Number.isFinite(g.y))
       .slice(0, RoomRuntime.GROUND_FRAME_MAX);
+  }
+
+  private pickupFullReadFor(actorId: string): PickupFullReadPort['pickupOneKnownFull'] | undefined {
+    const source = nativeV1PickupRooms.get(this);
+    const seat = this.members.get(actorId), generation = this.memberGens.get(actorId);
+    if (source === undefined || seat?.connected !== true || generation === undefined ||
+        this.status !== RoomStatus.OPEN || this.visitLedgers.has(actorId)) return undefined;
+    const savedBasis = this.ordinaryStarterReads.get(seat);
+    const { host, db } = source;
+    if (savedBasis === undefined || savedBasis.generation !== generation || savedBasis.uncertain ||
+        this.worldSaveHost !== host ||
+        this.db !== db || host.inventoryDetailOf !== WorldSim.prototype.inventoryDetailOf ||
+        host.carrySlotsOf !== WorldSim.prototype.carrySlotsOf ||
+        host.groundItemsNear !== WorldSim.prototype.groundItemsNear ||
+        host.takeGroundItemNear !== WorldSim.prototype.takeGroundItemNear) return undefined;
+    const body = host.physics.bodies.get(actorId), row = this.playerState(actorId);
+    if (body === undefined || body.id !== actorId || row === undefined) return undefined;
+    const tick = this.state.meta.tick, grid = host.grid;
+    return (mat, x, y) => {
+      const current = (): boolean => mat === host && this.db === db && this.worldSaveHost === host &&
+        this.status === RoomStatus.OPEN && this.state.meta.tick === tick && this.state.roomId === this.id &&
+        host.roomId === this.id && host.grid === grid && this.members.get(actorId) === seat &&
+        seat.userId === actorId && seat.connected && this.memberGens.get(actorId) === generation &&
+        this.ordinaryStarterReads.get(seat) === savedBasis && !savedBasis.uncertain &&
+        this.playerState(actorId) === row && host.physics.bodies.get(actorId) === body &&
+        body.x === x && body.y === y;
+      if (!current()) return false;
+      const hot = this.inventoryTotals.get(actorId), items = this.itemCounts.get(actorId);
+      if (hot === undefined || !Number.isSafeInteger(hot) || hot < 0 ||
+          hot >= Number.MAX_SAFE_INTEGER || items === undefined) return false;
+      const capacity = this.carryCapacityOf(actorId);
+      // The production inventory() adds only nonnegative saved instances (or falls back to hot).
+      // Therefore this same bounds check on the hot lower bound can prove only a refusal.
+      if (!Number.isSafeInteger(capacity) || capacity <= 0 ||
+          this.ac.readInventoryBounds(actorId, hot, 1, capacity)?.code !== InventoryReject.OVERFLOW) return false;
+      const detail = [...items.values()];
+      if (detail.some(n => !Number.isSafeInteger(n) || n < 0) ||
+          projectInventoryTotal(detail.map(quantity => ({ quantity }))) !== hot) return false;
+      return current() && this.inventoryTotals.get(actorId) === hot && this.itemCounts.get(actorId) === items;
+    };
   }
 
   private pickupGroundPrefixFor(actorId: string): PickupGroundPrefixPort['readPickupGroundPrefix'] | undefined {
