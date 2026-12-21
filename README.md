@@ -11,6 +11,8 @@
 
 ## 当前进度 / 交付清单
 
+**本轮修正：** [#587](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/587) 让海叔手机交差卡保留本次原话；[#588](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/588) 避免已销毁的连接提前消费未读通知。均仅静审，未运行。
+
 **本轮已合：** [#580](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/580) 清掉已失效的倒地救援进度，[#581](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/581) 修正砚书指路，[#582](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/582) 区分河原旧访请求。[#583](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/583) 仅为流体类别草稿，不代表双磨已运转。未运行测试。
 
 **R2 受信河原：** [#573](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/573)、[#574](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/574) 已接本人首粒麦与原批播收；[#577](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/577) 已接本人同一次到访的干阶与淹线观察。[#575](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/575)、[#576](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/576) 补同一原访明确永久撤权后的核账收尾。不代表双磨、普通入口或整体验收。
