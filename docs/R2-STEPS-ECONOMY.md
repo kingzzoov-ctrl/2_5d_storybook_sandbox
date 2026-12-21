@@ -160,7 +160,7 @@
 
 ## R2-ECO-05
 
-> 普通 V1 局部已合：[#672](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/672) 手机本人手动取回时，只有原服务端证明这次因缺材料未扣料且无产物，才解除该单待核；不上推到旧次。 未运行。
+> 普通 V1 局部已合：[#672](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/672) 手机停止等待后本人手动取回，单条终态明确缺材料未扣且无产物时，可解除当前待核；不改旧次或原成功。 未运行。
 
 > 局部已合：[#663](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/663) 普通原线芯配方只在确认发成品和退材料都放不下时于扣料前拒绝。 [#666](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/666) 原获准柜台仅在本人这单实际买走最后一件时说明，不称当前仍售罄。 未测试。
 
