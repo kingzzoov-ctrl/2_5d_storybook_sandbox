@@ -31,6 +31,8 @@
 
 **主线审核**　从[在途独立复审](docs/R2-TASK-BOARD.md#在途独立复审)查确切提交、依赖与失败场景。12 项独审通过并合入。受信新专库可显式装配[晨曦、溪湾和河原高岸往返](docs/R2-ORCHARD-GATE.md)。断线换绑仅限热态，旧库接管与重启恢复待验。
 
+**普通炼金：** [#622](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/622) 已合固定炼金扣料保护：原生结算账确认损坏时，先拒绝，不扣料或发成品；手机重试流程未改。仅静审，未运行测试。
+
 **战斗待审：** [#620](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/620) 普通草甸与现有演示共用的野猪锁向移动草稿；装备槽和真实技能仍未接。不合入、不运行测试。
 
 **制作入口：** [九区 × 八项制作缺口与里程碑](docs/R2-PRODUCTION-INTEGRATION.md)；领取工程子项见[六路任务板](docs/R2-TASK-BOARD.md#当前六路认领)。当前推进世界、玩法、任务等非美术工程，[美术资产](docs/R2-STEPS-ART.md)暂停。现有角色方向和场景、界面素材只作历史参考，不是批准量产的基准。受信新三房可选[河原五田与唯一原株](docs/R2-ORCHARD-FIRST-WHEAT.md)；[河原双磨试转](docs/R2-ORCHARD-MILL-RACES.md)尚不启用。普通 R2 入口未开。暂不运行测试；审核合并与发布验收分开。
