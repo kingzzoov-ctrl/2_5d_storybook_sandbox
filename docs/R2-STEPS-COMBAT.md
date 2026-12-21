@@ -153,7 +153,9 @@
 
 ## R2-CMB-04
 
-> 普通 V1 局部已合：[#671](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/671) 甜莓果冻选到原莓的当帧，不再额外结算那笔误起的通用近战；原已起手、动作和冷却不变。 不是夜窑战斗入口；未运行。
+> 普通 V1 局部已合：[#671](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/671) 只抑制甜莓果冻选中原莓那帧新发起的误近战；原已起手、动作和冷却不变。 不是夜窑战斗入口；未运行。
+
+> 局部已合、未运行：[#675](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/675) 本人确实回营时，只在其命中过的同一只原果冻国王当时仍在场才补报。[#677](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/677) 将本地人物渲染效果与远端身份键分开，不新增美术部件。
 
 > 执行中：战斗代理｜普通 Boss 的当前原失败、撤退与回程反馈｜12 月 21 日 15:00 北京时间｜基线 `8ff21bfb3d1d44e3e1033ba6bace46a5d5e35369`。夜窑仍未接正式宿主。
 
