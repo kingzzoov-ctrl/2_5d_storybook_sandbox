@@ -339,14 +339,14 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     let placed:object|undefined;
     let written=false,confirmed=false,joining=false;
     let sleepingActivityBeforeJoin:number|undefined;
-    function originalOrchardRowStillSleeping(state:'active'|'idle'){
+    const originalOrchardRowStillSleeping=(state:'active'|'idle')=>{
       if(region!==orchard||runtime(region)!==room||sim(region)!==w||
          dawnCreekTransactionState(db)!==state||!openedSave()||!ownsInstallation('ready')||
          !writers.current(actor,region,visit)||room.hasAnyOnlineConnection()||!noOther()||!absent(region,actor))return false;
       const row=writers.adapters[region].get('rooms',{id:room.id});
       return row?.id===room.id&&row.owner_id===ownerId&&row.status===RoomStatus.SLEEPING&&
         dawnCreekTransactionState(db)===state;
-    }
+    };
     const landing:TrustedVisitLanding={
       actorId:actor,x:f.x,y:f.y,profileRoom,
       holdUncertainGrant(){retired=arrivalUnconfirmed=true;},
