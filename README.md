@@ -31,6 +31,7 @@
 
 **主线审核**　从[在途独立复审](docs/R2-TASK-BOARD.md#在途独立复审)查确切提交、依赖与失败场景。12 项独审通过并合入。受信新专库可显式装配[晨曦、溪湾和河原高岸往返](docs/R2-ORCHARD-GATE.md)。断线换绑仅限热态，旧库接管与重启恢复待验。
 
+**原版路线与拾取：** [#678](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/678) 绯樱原任务完成后，先回晨曦镇再走西南路到矿工营地，不沿正南误走姜饼糖屋。[#679](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/679) 普通本人确认满包时，不先移动原地面物再补回；不改容量或未知结果。 未运行。
 **受信新房存档：** [#673](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/673) 仅当受信新装配的每间目标房均确证没有既有地形块、屋顶或世界状态行时启用共用水页存档保护；短周期、离房／过界、关房均走原写根，未变只保留原水页，合法清零写实零。旧 NULL、既存双房日志或无法证实的新旧混合组照旧；不等于冷档恢复、逐块回读或整房关停验收。 仅静态复核，未开放。
 
 **普通角色与战斗：** [#675](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/675) 本人确实回营时，只在其命中过的同一只原果冻国王当时仍在场才补报。[#677](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/677) 将本地人物渲染效果与远端身份键分开，不新增美术部件。
