@@ -202,6 +202,9 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       parts.some(p=>p?.item===151&&p.count===2&&p.event===j.boardEvent)&&
       parts.some(p=>p?.item===160&&p.count===1&&id(p.event)&&p.event!==j.boardEvent);
   }
+  function withdrawalParts(a:string,token:string){
+    return db.get("SELECT d.returned_parts FROM r2_creek_d3_shore_withdraw_v1 d JOIN r2_creek_supply_handoff h ON h.save=d.save AND h.epoch=d.epoch AND h.actor=d.actor AND h.id=d.token WHERE d.save=? AND d.epoch=? AND d.actor=? AND d.token=? AND d.map_version=? AND h.purpose='d3-branch-rack' AND h.state='released' AND h.parts=d.returned_parts",[...key,a,token,MAP])?.returned_parts;
+  }
   function returnedHome(j:Job,inside:boolean){
     const adult=physicalAdult(),r=room();
     return !!adult&&!!r&&near(adult,HOME,.07)&&dry(HOME)&&db.isTransactionActive?.()===inside&&
@@ -318,6 +321,14 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
               remaining(board.event,151,'craft-two-boards')!==2||remaining(rope.event,160,'craft-rope')!==1||
               room()!==r||actor(session)!==a||!ownStand(a,H)||db.isTransactionActive?.()!==true)
             throw Error('Unconfirmed original shore return');
+          db.exec(`CREATE TABLE IF NOT EXISTS r2_creek_d3_shore_withdraw_v1(
+            save TEXT NOT NULL, epoch TEXT NOT NULL, actor TEXT NOT NULL, token TEXT NOT NULL,
+            map_version TEXT NOT NULL, returned_parts TEXT NOT NULL,
+            PRIMARY KEY(save,epoch,actor,token)) STRICT;`);
+          const receipt=db.run('INSERT INTO r2_creek_d3_shore_withdraw_v1(save,epoch,actor,token,map_version,returned_parts) VALUES(?,?,?,?,?,?)',
+            [...key,a,j.token,MAP,held]);
+          if(receipt.changes!==1||withdrawalParts(a,j.token)!==held||db.isTransactionActive?.()!==true)
+            throw Error('Unconfirmed original D3 shore withdrawal receipt');
           return {status:'rack-withdrawn-materials-returned' as const};
         });
         return db.isTransactionActive?.()===false?result:deny('shore-return-unconfirmed');
