@@ -27,7 +27,7 @@ export function assembleR2LowlandsConnections<C extends object>(
   const slots=new Map<string,Slot<C>>();
   const index=new WeakMap<LowlandsHandle,Slot<C>>();
   const closed=new WeakSet<C>();
-  let busy=false,draining=false;
+  let busy=false,draining=false,admissionStopped=false;
   let joining:{connection:C;grant:LowlandsGrant}|null=null;
   function read(c:C):LowlandsGrant|null {
     try {
@@ -145,7 +145,7 @@ export function assembleR2LowlandsConnections<C extends object>(
   }
   type Recovery=Readonly<{kind:'bench'|'crossing'|'wheat'|'crop';request:string}>;
   function attach(c:C,recovery?:Recovery) {
-    if(draining)return deny('rooms-closing');
+    if(admissionStopped||draining)return deny('rooms-closing');
     if(busy)return deny('connection-busy');
     busy=true;
     try {
@@ -194,12 +194,19 @@ export function assembleR2LowlandsConnections<C extends object>(
   return Object.freeze({
     normalEntry:false as const,
     attach,
+    /** The serialized transport owner can stop new attaches while there are
+     * still slots to settle. This does not revoke or release any grant. */
+    stopAdmission(){
+      if(busy)return false;
+      admissionStopped=true;
+      return true;
+    },
     /** Stop transport admission first. Revoke grants at the provider and
      * sweep or explicitly leave each visit before starting the final saves.
      * Refuse to discard an unknown or still-held character. */
     closeVacant(){
       if(busy||slots.size)return null;
-      draining=busy=true;
+      admissionStopped=draining=busy=true;
       try {return runtime.closeVacant();} finally {busy=false;}
     },
     /** Pass this exact binding, not a user id, when the transport closes. */
