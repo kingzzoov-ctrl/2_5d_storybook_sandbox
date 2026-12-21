@@ -295,7 +295,8 @@ export function assembleFormalDawnAndCreekOpening<S,J>(
       hasOwnCharacter:(a)=>worldHost.hasOwnCharacter(a),authoritativeBody:(a)=>worldHost.authoritativeBody(a),
       committedDawnWork:opening.committedDawnWork,canStand:(r,v,p,a)=>worldHost.canStand(r,v,p,a),
       creek:worldHost.creek,
-      ...(worldHost.orchardBanksClear?{orchardBanksClear:(a:string)=>worldHost.orchardBanksClear!(a)}:{}),
+      ...(worldHost.orchardBanksClear?{orchardBanksClear:(a:string,returningFromOrchard?:boolean)=>
+        worldHost.orchardBanksClear!(a,returningFromOrchard)}:{}),
       ...(worldHost.actionPaused?{actionPaused:worldHost.actionPaused}:{}),
       ...(worldHost.characterWrites?{characterWrites:worldHost.characterWrites}:{}),
     });
