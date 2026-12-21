@@ -214,13 +214,19 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     material?.itemId === 123 && material.delta === -2;
   const pineBoards = itemId === 151 && def.station === 502 && made === 2 &&
     def.recipeAnyTag === undefined && material?.itemId === 101 && material.delta === -1;
+  const rope = spendOps[1];
+  const woodenSword = itemId === 711 && def.station === 502 && made === 1 &&
+    def.recipeAnyTag === undefined && spendOps.length === 2 &&
+    material?.itemId === 101 && material.delta === -4 &&
+    rope?.itemId === 160 && rope.delta === -1;
   // "fits" proves the current RoomRuntime capacity path, not a saved old bag
   // or a durable receipt. Only these exact exchanges use one inventory batch.
-  const nativeBatch = space === 'fits' && spendOps.length === 1 && (flour || pineBoards) &&
+  const nativeBatch = space === 'fits' &&
+    ((spendOps.length === 1 && (flour || pineBoards)) || woodenSword) &&
     ctx.host !== null && ordinaryV1ExactCraftWorld.get(ctx.host)?.(ctx.state) === true;
   const batchSource = nativeBatch ? bindItemSource(ctx, itemId, ItemSourcePurpose.CRAFT) : undefined;
 
-  /* 6 原路径照旧先扣。已确认的两条普通配方把扣料和持证发放交给同一批判据。 */
+  /* 6 原路径照旧先扣。已确认的普通配方把扣料和持证发放交给同一批判据。 */
   let spend: ReturnType<ActionContext['applyInventory']>;
   if (batchSource === undefined) {
     spend = ctx.applyInventory(ctx.actorId, { ops: spendOps });
