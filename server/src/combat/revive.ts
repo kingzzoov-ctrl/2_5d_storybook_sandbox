@@ -396,6 +396,11 @@ export function featherRevive(input: RangedReviveInput): {
   };
 }
 
+/** The flag's original half-health rule; callers choose the authoritative ceiling. */
+export function flagReviveHealth(maxHp: number): Pick<ReviveResult, 'hpAfter' | 'maxHpAfter'> {
+  return { hpAfter: Math.round(maxHp * REVIVE_HP_RATIO), maxHpAfter: maxHp };
+}
+
 /**
  * 435 四色队伍出生复活旗:3 格内站在旗旁读条 2 秒 → 半血复活(不消耗道具)。
  */
@@ -426,8 +431,7 @@ export function flagRevive(input: {
       playerId: downed.playerId,
       levelUnchanged: input.progress.level === downed.levelSnapshot,
       equipmentUnchanged: true,
-      hpAfter: Math.round(maxHp * REVIVE_HP_RATIO),
-      maxHpAfter: maxHp,
+      ...flagReviveHealth(maxHp),
       invulnSec: MANUAL_REVIVE_INVULN,
       state: BodyState.NORMAL,
       elapsedSec: FLAG_REVIVE_TIME,

@@ -415,6 +415,7 @@ import {
   tickGhostBubble,
   touchRevive,
   flagRevive,
+  flagReviveHealth,
   FLAG_REVIVE_RADIUS,
   featherRevive,
   bubbleGunHit,
@@ -4853,6 +4854,28 @@ export class WorldSim {
         });
       d = out.downed;
       if (out.revived && out.result !== null) {
+        // Only this completed native flag may synchronize the same body's two ceiling views.
+        if (flag !== null && this.collisionOn && this.nativeObjAt !== null && body !== undefined &&
+            out.result.playerId === id && v.downed && this.physics.bodies.get(id) === body &&
+            this.vitals.get(id) === v && this.downedStates.get(id) === st) {
+          const ceiling = this.deriveMaxHp(id, this.levelOf(id));
+          if (ceiling !== null && ceiling.actual !== null && ceiling.actual >= 1 &&
+              (ceiling.actual !== v.maxHp || ceiling.actual !== out.result.maxHpAfter ||
+               (this.baseMaxHp.get(id) ?? v.maxHp) !== ceiling.base)) {
+            const { actual, base } = ceiling;
+            if (actual !== v.maxHp && !this.syncMaxHp(id, actual)) continue;
+            if (this.vitals.revive(id, flagReviveHealth(actual).hpAfter, out.result.invulnSec)) {
+              const after = this.vitals.get(id);
+              if (after === v && !after.downed && after.maxHp === actual &&
+                  this.physics.bodies.get(id) === body && this.downedStates.get(id) === st) {
+                if (this.baseMaxHp.get(id) !== base) this.baseMaxHp.set(id, base);
+                this.lastRevive = { ...out.result, hpAfter: after.hp, maxHpAfter: after.maxHp };
+                this.downedStates.delete(id);
+              }
+            }
+            continue;
+          }
+        }
         this.lastRevive = out.result;
         /* 复活落账:把 HP 写回 `vitals`(半血)并清掉倒地标记。
            这是「谁负责把状态机结果写回瞬时判定」的必要一步 ——
@@ -6520,6 +6543,13 @@ export class WorldSim {
    * @returns `null` = 该玩家没有档案/玩家不存在 ⇒ 调用方不更新上限
    */
   maxHpForLevel(playerId: string, level: number): number | null {
+    const ceiling = this.deriveMaxHp(playerId, level);
+    if (ceiling === null) return null;
+    this.baseMaxHp.set(playerId, ceiling.base);
+    return ceiling.actual;
+  }
+
+  private deriveMaxHp(playerId: string, level: number): { base: number; actual: number | null } | null {
     /* ★★★ 实测抓到的错:我第一版这里先查 `progresses.get(playerId)`,
      * 没有档案就返回 null。后果:
      * ```
@@ -6551,24 +6581,23 @@ export class WorldSim {
        否则泡温泉时回血填不满上限(上限 130、实际钳在 100)。 */
     const base = stats.maxHp + hpFlat;
     if (!Number.isFinite(base)) return null;
-    this.baseMaxHp.set(playerId, base);
     const st = this.roomEffects.get(playerId);
     const total = st === undefined ? base : Math.round(base * maxHpMulOf(st));
-    return Number.isFinite(total) ? total : null;
+    return { base, actual: Number.isFinite(total) ? total : null };
   }
 
   /**
-   * 最近一次 `maxHpForLevel` 算出的**基准上限**(未套房间乘区)。
+   * 最近一次上限派生写入的**基准上限**(未套房间乘区)。
    *
    * ## 为什么需要它(它不是第二份真值)
    *
-   * 乘区**只能**在 `maxHpForLevel` 里套一次;而 `effectiveMaxHp()` 要能在
+   * 乘区**只能**由同一个上限算子派生;而 `effectiveMaxHp()` 要能在
    * **没经过房间同步**的场景(纯 `WorldSim` 用法、WT-03-64 那类判据)也报同一个数,
-   * 所以它需要**算子入参**这一刻的基准值 —— `v.maxHp` 在房间里已经含乘区,
+   * 所以它需要同次派生的基准值 —— `v.maxHp` 在房间里已经含乘区,
    * 拿它再乘一次就是 ×1.69。
    *
-   * ⚠️ 本表**只由 `maxHpForLevel` 写**。任何地方绕过它去改上限,
-   * 都会让两个读数分叉 —— 那正是"两份实现"的形态。
+   * ⚠️ 常规上限更新和原生复活旗完成同步都只记 `deriveMaxHp` 的同一次基准;
+   * 不从 `v.maxHp` 或复活结果反推。
    */
   private baseMaxHp = new Map<string, number>();
 
