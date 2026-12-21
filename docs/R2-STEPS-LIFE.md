@@ -50,7 +50,7 @@
 
 ## R2-NPC-02
 
-> NPC-02 执行中：居民｜普通成年居民原岗位出入｜12 月 21 日 10:00 北京时间｜基线 `042fddcf3fee6e8c530e68598c3ef52b05c73daa`
+> **砚书两处指路已合**｜[#581](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/581) 从发条考古营营火东南找，不保证居民固定不动。#340 未触碰；未实现真实河原到岗。 仅静态复核，未运行。
 
 > **普通对白已合**｜[#548](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/548) 阿蛮说明给云朵绵羊喂饼干加好感，不推进驯化；三根滑溜香蕉换两块饼干原账不动。#340 留审。 只做静态复核，未运行。
 
