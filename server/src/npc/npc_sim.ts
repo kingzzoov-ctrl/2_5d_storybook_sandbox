@@ -454,6 +454,8 @@ export interface NpcSim {
   flush(nowMs: number): void;
   agentViews(): NpcAgentView[];
   activeBodyOf(npcId: string): NpcActiveBody | null;
+  /** 仅普通子代内核原以 CHILD 载入、已成年且仍有实际身体的同一出生 ID。 */
+  hotAdultBirthBodyOf(room: string, npcId: string): NpcActiveBody | null;
   stats(): NpcSimStats;
   /** 取走并清空待处理事件(最多 `NPC_EVENT_LOG_CAP` 条,溢出丢最旧的)。 */
   drainEvents(): NpcSimEvent[];
@@ -1938,6 +1940,13 @@ export function createNpcSim(
     activeBodyOf(npcId: string): NpcActiveBody | null {
       const a = agents.find(agent => agent.npcId === npcId && !agent.gone && agent.hp > 0 && agent.stage !== 'RETIRED');
       return a ? { npcId: a.npcId, stage: a.stage, x: a.x, y: a.y } : null;
+    },
+
+    hotAdultBirthBodyOf(room: string, npcId: string): NpcActiveBody | null {
+      if (ordinaryBirthStage?.roomId !== room || roomId !== room) return null;
+      const a = agents.find(actor => actor.npcId === npcId && actor.confirmedBirthNpcId === npcId &&
+        actor.stage === 'ADULT' && !actor.gone && actor.hp > 0);
+      return a === undefined ? null : { npcId: a.npcId, stage: a.stage, x: a.x, y: a.y };
     },
 
     stats(): NpcSimStats {
