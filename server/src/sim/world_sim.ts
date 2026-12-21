@@ -6702,6 +6702,26 @@ export class WorldSim {
     return null;
   }
 
+  private offeringAltarNear(biome: string, at: { x: number; y: number }): AltarSite | undefined {
+    return this.altarList.find(
+      (a) => a.biome === biome && Math.hypot(at.x - a.x, at.y - a.y) <= WorldSim.ALTAR_USE_RADIUS,
+    );
+  }
+
+  /** Positive-only read for the original meadow altar's live, already registered Boss. */
+  ordinaryMeadowOfferingAlreadyActive(actorId: string): boolean {
+    if (!this.collisionOn || this.nativeObjAt === null || !this.playerIds.has(actorId) ||
+        this.vitals.get(actorId)?.downed !== false) return false;
+    const def = BOSS_LIST.find((b) => b.summonItem === 734);
+    const me = this.physics.bodies.get(actorId);
+    if (def?.id !== 'boss_jelly_king' || me === undefined) return false;
+    const altar = this.offeringAltarNear(def.biome, me);
+    if (altar?.id !== 'altar_meadow') return false;
+    const live = this.bossRaid.stateOf(def.id);
+    return live !== undefined && live.def === def && Number.isFinite(live.hp) && live.hp > 0 &&
+      live.x === altar.x && live.y === altar.y;
+  }
+
   /**
    * ★ WS-FND-224:祭品的使用语义 = 站在自己群系的祭坛旁召唤那个群系的 Boss,Boss 落在祭坛上。
    *
@@ -6722,9 +6742,7 @@ export class WorldSim {
     if (this.altarList.length === 0) return no('这个世界没有祭坛');
     const me = this.physics.bodies.get(actorId);
     if (me === undefined) return no('拿不到你的位置(不在世界里)');
-    const altar = this.altarList.find(
-      (a) => a.biome === def.biome && Math.hypot(me.x - a.x, me.y - a.y) <= WorldSim.ALTAR_USE_RADIUS,
-    );
+    const altar = this.offeringAltarNear(def.biome, me);
     if (altar === undefined) return no(`要站在召唤「${def.name}」的祭坛旁(${WorldSim.ALTAR_USE_RADIUS} 格内)`);
     let playerCount = 0;
     for (const id of this.playerIds) {
