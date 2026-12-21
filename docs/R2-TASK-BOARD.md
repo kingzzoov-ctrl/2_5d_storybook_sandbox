@@ -71,6 +71,8 @@
 ## 当前六路认领
 
 本次普通世界已合：[#663](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/663) 普通原线芯配方只在确认发成品和退材料都放不下时于扣料前拒绝。 [#664](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/664) 本人已恢复较高等级时，不把原较低等级的余数拼进去；同级经验照旧。 [#666](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/666) 原获准柜台仅在本人这单实际买走最后一件时说明，不称当前仍售罄。　留审：[#665](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/665) 原磨、秤及本人当帧干脚读数供审；干中心线不等于通行，未开水驱或料斗。 下列均为静态进度，不算体验验收。
+已合入本人原批：[#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
+
 河原受信原动作已合：[#680](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/680) 仅在原首株真入本人原零麦背包、同一活访原人实扣首粒并播种时，给原播种账加来源。旧表或证据不清照旧，不补签，仍不接分粮或磨粉。
 
 普通世界已合：[#678](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/678) 绯樱原任务完成后，先回晨曦镇再走西南路到矿工营地，不沿正南误走姜饼糖屋。[#679](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/679) 普通本人确认满包时，不先移动原地面物再补回；不改容量或未知结果。 世界线待确认：河原原 G 返溪湾仍检查 H 中心；另一人占 H 时可能阻返。南侧原干肩作为替代检查等定向确认，尚未改规则；原门、目标落点、个人进度、同档写权和普通入口不改变。
