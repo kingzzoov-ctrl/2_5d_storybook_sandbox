@@ -1,7 +1,8 @@
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
 import {
-  KILN_ARCHIVE_RECORDS, KILN_EMPTY_SOCKET, KILN_PROBE_MARKS, KILN_SITES, NIGHT_KILN_CHAPTER, NIGHT_KILN_CONTENT, type KilnCell,
+  KILN_ARCHIVE_RECORDS, KILN_EMPTY_SOCKET, KILN_PROBE_MARKS, KILN_SITES, NIGHT_KILN_CHAPTER, NIGHT_KILN_CONTENT,
+  nightKilnEngineCellReader, type KilnCell,
 } from '../world/chapters/night_kiln_scene.ts';
 import {
   buildNightKilnShiftStoryScene, KILN_SHIFT_CRATE, KILN_SHIFT_CRATES, KILN_SHIFT_RELAY,
@@ -81,6 +82,7 @@ function installNightKiln<O extends NightKilnShiftStoryOptions | NightKilnK9Opti
   const scope = Object.freeze({ contentKey: o.contentKey, mapVersion: o.mapVersion as O['mapVersion'],
     worldSaveId: o.worldSaveId, saveEpoch: o.saveEpoch, chapter: NIGHT_KILN_CHAPTER });
   const map = k9 ? buildKilnArchiveWalkScene() : buildNightKilnShiftStoryScene();
+  const engineCell = nightKilnEngineCellReader(map);
   const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < map.width && y < map.height;
   const world = new WorldSim({
     sizeCells: map.engineSize, roomId: JSON.stringify([o.mode, scope.worldSaveId, scope.saveEpoch]),
@@ -89,7 +91,7 @@ function installNightKiln<O extends NightKilnShiftStoryOptions | NightKilnK9Opti
     biomeAt: (x,y) => inside(x,y) ? 'CAVERN' : null,
   });
   for (let y = 0; y < map.engineSize; y++) for (let x = 0; x < map.engineSize; x++) {
-    world.setCell(x,y,map.tiles[y * map.engineSize + x]!);
+    world.setCell(x,y,engineCell(x,y));
   }
   const bySeat = new Map<NightKilnShiftSeat, Member>(), byActor = new Map<string, Member>();
   const seats = Object.freeze(actors.map((actor, slot) => {
