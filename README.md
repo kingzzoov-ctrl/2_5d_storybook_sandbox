@@ -31,6 +31,8 @@
 
 **主线审核**　从[在途独立复审](docs/R2-TASK-BOARD.md#在途独立复审)查确切提交、依赖与失败场景。12 项独审通过并合入。受信新专库可显式装配[晨曦、溪湾和河原高岸往返](docs/R2-ORCHARD-GATE.md)。断线换绑仅限热态，旧库接管与重启恢复待验。
 
+**R2 原邮站：** [#657](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/657) 晨曦原邮站只在本人的领任章账真正提交、且仍是本次访次与原站后才报已领任。仅原受信房，不发实体信、不签收、不开放入口；未运行。
+
 **R2 施工候选：** [#649](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/649) 晨曦两处真实水样和首批公所居民，未批准安装；[#650](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/650) 依赖 #647 的河原同株两粒与下一播，未合、不算分粮或磨粉。
 
 **R2 原生接线待审：** 晨曦同访喷泉读回 [#645](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/645)、溪湾北门原三格退路 [#646](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/646)、河原单粒原麦首播 [#647](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/647) 均为独审草稿，未合未运行，不开放正式入口。
