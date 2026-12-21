@@ -1,0 +1,57 @@
+{
+  "kind": "r2-author-contract@1",
+  "id": "que-07.creek-bay.d3.first-own-bank-survey",
+  "status": "author-only-unregistered",
+  "source": {
+    "base": "7eb5a18a9e779ed8aafed59f2bf1d59ff0f3920c",
+    "content": "r2-region-content-set@1",
+    "area": "creek-bay",
+    "map": "creek-bay-graybox@2",
+    "scope": "already authorized same original trusted host only"
+  },
+  "action": {
+    "intent": "巡视巢岸",
+    "copy": "先站到巢滩的干岸上，等河狸回到岸边，再亲手查看巢池。别跟着它下水。",
+    "place": {
+      "stand": [
+        65,
+        51
+      ],
+      "safeOriginalApproach": [
+        64,
+        51
+      ],
+      "adultHome": [
+        65,
+        52
+      ],
+      "pool": {
+        "x": [
+          68,
+          70
+        ],
+        "y": [
+          55,
+          57
+        ]
+      },
+      "notTheRack": [
+        67,
+        55
+      ]
+    },
+    "next": "The existing original creek.ecology.observe(session, explicitRequest), only on the current owner's deliberate action. It is a real write action, not map inspection, a passive sighting or a new permission.",
+    "showWhen": "Use only the already-authorized owner/body/current visit and original currentRoute=ecology in an independently known first-work context. A current route by itself does not identify the shore stage; do not infer first or unfinished from it, absent receipts, history, a failed read or a teammate. Without proof this copy is only static author guidance, not a live next-step badge.",
+    "safety": "The original dry footing, the original protected living adult at its home and actual nine-cell nest water must be confirmed by the original action. If unavailable, stay on confirmed dry land; no forced retry, replacement survey, tracking or shortcut."
+  },
+  "boundaries": {
+    "afterSurvey": "For a direct same-session result with stable native idle, own-bank-survey confirms the original shore observation only and can be a same-revision readback. Never infer a new job token, C1 preparation, rack, water, work, reward or newly written observation from it. A nested missing or rejected journal stays separate.",
+    "offer": "A separate explicit existing creek.ecology.offer at the same H foot must recheck the original current own survey/revisions, free bank and authorized route. It may reserve two boards from one original personal workshop batch and one rope from the same person's native workshop ledger; no ordinary bag count, neighbour's rack or dry stone is that reserve. A parked original is its own branch, never a new survey suggested by this card.",
+    "wildlife": "Waypoint, visual branch and preview acts are not chapter work. The same actual adult must later pass the original pickup/deposit on different real ticks and consume the same held lot before the native work can be recognized. C1, public water and personal witness remain separate."
+  },
+  "never": [
+    "Do not broaden access, add reads or writes, bind a controller, render a live task or run an action from display.",
+    "Do not call creek.read, readParked, observe, offer, ecology-maintenance, water or related actions just to choose the copy.",
+    "No ordinary R2 entry, map/object/NPC changes, art, automated carrying, compensation or rewards."
+  ]
+}
