@@ -1729,6 +1729,10 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     return true;
   };
 
+  const jellyId = 'boss_jelly_king';
+  // At most one absence probe per writable Bobo placement publication on this socket.
+  const pendingJellyMissRefresh = new WeakSet<WsConn>();
+
   /* ★ WS-FND-230(G10 第三刀):Boss 站位下行 —— 线上 `BossState` 没有 Boss 自己的坐标,客户端没处可摆立牌、没处可点。
    * 形状:`{t:'bossAt', items:[[bossId, x, y], …]}`,整表;内容与上次不同才发,Boss 退场后发一帧空表(客户端据此摘立牌)。
    * 握手时指纹起手就是空表 ⇒ 没有 Boss 时一帧都不发。常规推送点同地面物品，也可在原生退场时提前刷新本人。
@@ -1748,7 +1752,15 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     const sig = JSON.stringify(items);
     if (sig === c.bossSig) return false;
     c.bossSig = sig;
-    sendJson(c, { t: 'bossAt', items });
+    pendingJellyMissRefresh.delete(c);
+    const socket = c.socket;
+    const ownerWithJelly = list.some((b) => b.bossId === jellyId) ? activeSeatUserId(c) : null;
+    const sent = sendJson(c, { t: 'bossAt', items });
+    // A writable transport return is not a client ACK. Do not arm on backpressure.
+    if (sent === true && ownerWithJelly !== null && activeSeatUserId(c) === ownerWithJelly &&
+        c.socket === socket && !socket.destroyed && c.bossSig === sig) {
+      pendingJellyMissRefresh.add(c);
+    }
     bossFramesSent += 1;
     return true;
   };
@@ -2381,17 +2393,20 @@ function onAttack(c: WsConn, userId: string | null, msg: { mobId?: unknown; bonu
   /* ★ WS-FND-238:击败那一刀的人在回执之后立刻读到「击败了……」那句话(不必等广播循环那道 200ms 的门)。 */
   pushNotice(c);
 
-  // 本人普攻实扣波波 HP 后，站位表已无它才提早撤旧立牌，不用站位判胜场。
-  const jellyId = 'boss_jelly_king';
+  // Both confirmed positive hits and confirmed misses can trigger only the ordinary placement refresh.
   if (mobId !== `boss:${jellyId}` || useSkill ||
       typeof report !== 'object' || report === null || Array.isArray(report)) return;
   const own = report as Record<string, unknown>;
   const hpLoss = own.hpLoss;
+  const positiveHit = own.hit === true && typeof hpLoss === 'number' && Number.isFinite(hpLoss) && hpLoss > 0;
+  const confirmedMissing = own.hit === false && hpLoss === 0 && own.finalDamage === 0 &&
+    typeof own.tick === 'number' && Number.isSafeInteger(own.tick) && own.tick >= 0;
   if (own.playerId === userId && own.mobId === mobId && own.useSkill === false &&
-      own.outcome === 'OK' && own.hit === true && own.rejected === null &&
+      own.outcome === 'OK' && own.rejected === null &&
       own.dodged === false && own.outOfReach === false &&
-      typeof hpLoss === 'number' && Number.isFinite(hpLoss) && hpLoss > 0 &&
-      activeSeatUserId(c) === userId) {
+      (positiveHit || (confirmedMissing && pendingJellyMissRefresh.has(c))) &&
+      activeSeatUserId(c) === userId &&
+      (positiveHit || pendingJellyMissRefresh.delete(c))) {
     pushBoss(c, jellyId);
   }
 }
