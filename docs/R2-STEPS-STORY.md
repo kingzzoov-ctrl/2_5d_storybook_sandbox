@@ -106,6 +106,8 @@
 
 ## R2-QUE-03
 
+> 执行中：任务代理｜溪湾 D2 本人显式收件后如何回原台、与原回执隔离｜12 月 21 日 17:30 北京时间｜基线 `b51d2feec1e8ec55fb596e1ec7805d2de4c881f2`。
+
 > [溪湾 D1 工后见证作者稿](R2-QUE-03-D1-WORKING-NURSERY-WITNESS.author.json)：本人已真装且章账记出工，才去原育苗圃干岸看水；不是初查岔口、公水卡或找人签字。未注册。
 
 > 上轮子项交接｜[#714](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/714) D1 工后见证是作者稿；本人持板不判断公水。 仅静审，未运行。
@@ -200,7 +202,7 @@
 
 > [绯樱外梯与 W1 练习作者稿](R2-QUE-05-CRIMSON-OWN-EXTERIOR-AND-W1-SIGN.author.json) 只描述原隔离两台检测、本人确认与签练习的顺序；非真实信件、正式岗位或任务结算。
 
-> 执行中：任务代理｜绯樱 W1 原借具、W4/W5 实校及 W3 后真实 W1 练习签｜12 月 21 日 17:16 北京时间｜基线 `ece4e9eee4f20d5932535f0ed9e7e436932d265d`。
+> 上轮子项交接｜[#720](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/720) 绯樱两台、外梯与竹架签回仅练习说明，不算真邮递。 仅静审，未运行。
 
 > 上轮子项交接｜云缆两码头和回撤标的文本候选已交；原预演跨访读牌不能算固定章。 仅静审，未运行。
 
