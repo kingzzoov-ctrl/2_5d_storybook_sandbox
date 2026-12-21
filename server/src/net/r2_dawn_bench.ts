@@ -90,7 +90,7 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
     return authority.current(s,a.actor,a.visit)&&authority.approved(s,a.actor,a.visit,product)===true&&
       ctx.atBench(s,a)&&ITEM_BY_ID.get(product)?.station===bench.obj;
   }
-  function finish(c:Candidate,verified:()=>boolean) {
+  function finish(c:Candidate,verified:()=>boolean,rollbackOnly=false) {
     // Even a failed stage can have reached the character write. Retry only
     // the held operation's projection, never its recipe or SQL mutation.
     if(!idle()||!verified())return uncertain();
@@ -99,9 +99,10 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
     if(!idle()||!verified()||(c.staged&&!c.staged.plan.current()))return uncertain();
     if(!row&&bag===c.before&&samePage){
       held=null;
-      authority.pause(false);
+      if(!rollbackOnly)authority.pause(false);
       return deny('bench-rolled-back');
     }
+    if(rollbackOnly)return uncertain();
     if(!row||!c.staged||row.result.visit!==c.visit||row.result.product!==c.product||
        row.before!==c.before||row.after!==c.staged.after||bag!==c.staged.after||
        (c.product===151?page.phase!==4:!samePage)||!c.staged.plan.publish())return uncertain();
@@ -139,6 +140,7 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
     if(!dawnBenchRequest(request))return deny('bad-action-id');
     busy=true;
     const attempt:{pending?:Candidate}={};
+    let readyToCommit=false;
     try {
       const selected=ctx.seat(s);
       if(!selected||!authority.current(s,selected.actor,selected.visit)||!idle())return deny('no-current-dawn-seat');
@@ -173,6 +175,7 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
            saved.before!==before||saved.after!==after||!authorized(s,selected,product)||
            !plan.current()||digest(actor)!==after||!active())throw Error('Unconfirmed bench transaction');
         attempt.pending.staged={plan,after};
+        readyToCommit=true;
         return saved.result;
       });
       const candidate=attempt.pending;
@@ -181,8 +184,18 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
       authority.pause(true);
       return finish(candidate,()=>authority.current(s,actor,visit));
     } catch {
-      if(attempt.pending) {
-        held=attempt.pending;
+      const candidate=attempt.pending;
+      if(candidate) {
+        held=candidate;
+        if(candidate.product===151&&!readyToCommit){
+          // The original outer callback failed before COMMIT. Check only
+          // for a confirmed rollback while the original bench is still
+          // authorized, before the existing pause blocks ordinary actions.
+          try{
+            const result=finish(candidate,()=>idle()&&authorized(s,candidate,151)&&idle(),true);
+            if(result.status==='denied'&&result.reason==='bench-rolled-back')return result;
+          }catch{/* Keep the original pause if readback is unavailable. */}
+        }
         authority.pause(true);
         return uncertain();
       }
