@@ -7686,15 +7686,21 @@ export class WorldSim {
 
   /** Trusted Lowlands assembly only. Pins the existing adapter and installation scope;
    * it grants no cold restore, access or authority to replace a save. */
-  bindR2SmallWaterRoot(db: DbLike, transactionActive: () => boolean | undefined): void {
+  bindR2SmallWaterRoot(db: DbLike, transactionActive: () => boolean | undefined): () => boolean | undefined {
     if (this.smallWorldWaterRoot || this.ordinaryAssetTransactionActive || this.roomId === '' ||
         this.sizeCells >= 512 || transactionActive() !== false) {
       throw new Error('Cannot bind the original small-world water root');
     }
-    this.smallWorldWaterRoot = {
+    const root: SmallWorldWaterRoot = {
       db, roomId: this.roomId, seed: this.worldSeed,
       biome: this.biomeName, transactionActive, last: null, unknown: false,
     };
+    this.smallWorldWaterRoot = root;
+    const grid = this.grid, field = this.fluid;
+    // An owner-local observation, not a write permit or a confirmed save.
+    return () => this.smallWorldWaterRoot === root && root.db === db && this.roomId === root.roomId &&
+      this.worldSeed === root.seed && this.biomeName === root.biome && this.grid === grid && this.fluid === field
+      ? root.unknown : undefined;
   }
 
   private assertSmallWaterRoot(root: SmallWorldWaterRoot, db: DbLike, roomId: string, active: boolean): void {
