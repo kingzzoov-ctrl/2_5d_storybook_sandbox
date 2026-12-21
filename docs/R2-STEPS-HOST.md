@@ -72,6 +72,8 @@
 
 ## R2-INT-02
 
+> **本轮子项已合**｜[#626](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/626) 普通自开的同一 SQLite 句柄先检查已有 R2 专库标记，再设普通写入参数或迁移；误指时只关本次句柄。此项不提供独占、原身份或 R2 普通入口。仅静审，未运行。
+
 > 执行中：总装代理｜受信同库原生启动的真实持有者与首次入席不确定｜12 月 21 日 13:00 北京时间｜基线 `80b5204ca03eddb515e154085aba8f34c79b8fcf`
 
 > **D1 原单归还重读留草稿**｜[#615](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/615) 原本人 #502 灰区只核已确认的原 A，不误退当前 B；未合、不修损坏旧库。 仅静态复核，未运行。
