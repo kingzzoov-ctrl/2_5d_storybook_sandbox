@@ -84,7 +84,10 @@ type UseItemPayload = ActionPayload & {
  * 缺读口时的行为**不是**「跳过检查」,而是「这条链没接好」⇒ 见下面的
  * `NOT_IMPLEMENTED` 分支。
  */
-type ItemSemanticPort = { itemUseKind?: (itemId: number) => string | null };
+type ItemSemanticPort = {
+  itemUseKind?: (itemId: number) => string | null;
+  ordinaryMeadowOfferingAlreadyActive?: (actorId: string) => boolean;
+};
 
 const BAMBOO_POLE_ITEM_ID = 238;
 type PolePrankHost = Pick<WorldSaveHost, 'applyPrankToTarget' | 'bodyStateOf'>;
@@ -327,6 +330,14 @@ export const useItem: ActionHandler = (ctx): ActionOutcome => {
   if ((itemId === 734 || itemId === 735) && semanticKind === 'OFFERING' && targetDeviceId === undefined
       && host.vitalsOf?.(ctx.actorId)?.downed === true) {
     return { ok: false, kind: 'INVALID', reason: '倒地时不能献上祭品，复苏后再试' };
+  }
+
+  // Confirmed existing original Boss: don't take an offering that may not fit back.
+  if (itemId === 734 && semanticKind === 'OFFERING' && targetDeviceId === undefined) {
+    const alreadyActive = (host as ItemSemanticPort).ordinaryMeadowOfferingAlreadyActive;
+    if (typeof alreadyActive === 'function' && alreadyActive.call(host, ctx.actorId) === true) {
+      return { ok: false, kind: 'INVALID', reason: '果冻国王已经在场，祭品未扣除。' };
+    }
   }
 
   /* 5 **先扣后生效**。扣不动 ⇒ 世界侧**根本没跑**。 */
