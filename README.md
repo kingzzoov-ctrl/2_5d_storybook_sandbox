@@ -11,6 +11,8 @@
 
 ## 当前进度 / 交付清单
 
+[#594](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/594) 修正蘑宝本人接信时去矿工营地找岩心的方向，不改任务或奖励。未运行测试。
+
 **本轮修正：** [#587](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/587) 让海叔手机交差卡保留本次原话；[#588](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/588) 避免已销毁的连接提前消费未读通知。均仅静审，未运行。
 
 **本轮已合：** [#580](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/580) 清掉已失效的倒地救援进度，[#581](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/581) 修正砚书指路，[#582](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/582) 区分河原旧访请求。[#583](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/583) 仅为流体类别草稿，不代表双磨已运转。未运行测试。
