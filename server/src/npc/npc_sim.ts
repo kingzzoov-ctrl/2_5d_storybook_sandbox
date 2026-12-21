@@ -474,6 +474,8 @@ interface Target {
   gatherReservedFor?: string;
   /** 临时夜岗路，不是岗位回执，也不写进脑存档。 */
   nightPost?: true;
+  /** 已证新生的本次夜归目标，不表示床或房屋权属。 */
+  childNightHome?: true;
 }
 
 type NightWatch = Readonly<{ npcId: string; x: number; y: number; isNight: () => boolean | null }>;
@@ -527,6 +529,7 @@ interface Agent {
   /** 家点(REST / CRAFT 的目标)放弃后的冷却截止时刻(毫秒,内核钟);0 = 没在冷却。见 `NPC_HOME_COOL_MS`。 */
   homeCoolUntilMs: number;
   nightPostRetryMs: number;
+  childNightHomeRetryMs: number;
   mode: 'NEAR' | 'FAR';
   lastSummaryMs: number;
   /** 自上次远景摘要以来有未完成的退避;途中到达、放弃也不补算这段做工。 */
@@ -586,6 +589,7 @@ export function createNpcSim(
     ordinaryBirthStage?: {
       roomId: string;
       birthOf(row: NpcRow): Readonly<{ roomId: string; birthNpcId: string }> | undefined;
+      nightHome?: Readonly<{ isNight: () => boolean | null; sawBirth: (npcId: string) => boolean }>;
     };
   } = {},
 ): NpcSim {
@@ -781,6 +785,7 @@ export function createNpcSim(
       stuckTicks: 0, stallTicks: 0, bestDist: Infinity, avoid: keep ? prev.avoid : [],
       homeCoolUntilMs: keep ? prev.homeCoolUntilMs : 0,
       nightPostRetryMs: 0,
+      childNightHomeRetryMs: 0,
       mode: 'NEAR', lastSummaryMs: nowMs, summaryRetreated: false, shelteredAfterFlee: false, workAccumMs: 0,
       lastPersistMs: nowMs, persistedX: x, persistedY: y, levelUpDirty: false, holdUntilMs: keep ? prev.holdUntilMs : 0,
       talkSocialTarget: null, gone: false,
@@ -1131,6 +1136,44 @@ export function createNpcSim(
     return nowMs >= a.nightPostRetryMs && !port.blocked(watch.x, watch.y) ? watch : null;
   }
 
+  /** 只认实际在走、同房出生已确认的儿童；只用原出生家锚和真实夜钟。 */
+  function openChildNightHome(a: Agent, nowMs: number): boolean {
+    const native = ordinaryBirthStage;
+    const night = native?.nightHome;
+    if (native === undefined || native.roomId !== roomId || night === undefined || a.mode !== 'NEAR' ||
+        a.stage !== 'CHILD' || a.gone || a.hp <= 0 ||
+        a.confirmedBirthNpcId !== a.npcId || !night.sawBirth(a.npcId)) return false;
+    if (night.isNight() !== true) {
+      a.childNightHomeRetryMs = 0;
+      return false;
+    }
+    if (nowMs < a.childNightHomeRetryMs || !sanePoint(a.homeX, a.homeY) ||
+        a.homeX !== Math.floor(a.homeX) + 0.5 || a.homeY !== Math.floor(a.homeY) + 0.5 ||
+        Math.hypot(a.x - a.homeX, a.y - a.homeY) > NPC_CHILD_HOME_RADIUS) return false;
+    if (port.blocked(a.homeX, a.homeY)) {
+      a.childNightHomeRetryMs = nowMs + NPC_HOME_COOL_MS;
+      return false;
+    }
+    return true;
+  }
+
+  /** 夜归只容许已经在走的儿童社交自然结束；不向这孩子找新的人。 */
+  function childNightSocialOf(a: Agent, nowMs: number): Target | null {
+    const target = a.target;
+    if (a.behavior !== 'SOCIAL' || a.done || target === null || target.refId === null ||
+        nowMs < a.waitUntilMs || nowMs - a.behaviorSinceMs > NPC_BEHAVIOR_TIMEOUT_MS ||
+        a.avoid.some(entry => entry.id === target.refId && entry.untilMs > nowMs)) return null;
+    let found = false;
+    for (const player of playerSnap) {
+      if (player.id !== target.refId) continue;
+      if (found || !canSocialWhileSheltered(a, player.x, player.y) ||
+          Math.hypot(player.x - a.x, player.y - a.y) > NPC_SOCIAL_RANGE ||
+          Math.hypot(player.x - a.homeX, player.y - a.homeY) > NPC_CHILD_HOME_RADIUS) return null;
+      found = true;
+    }
+    return found ? target : null;
+  }
+
   /** 只保留原驻足后同一目标的一次续步机会；脚和障碍仍由原 actSocial 实步判。 */
   function hasResumableTalkTarget(a: Agent, nowMs: number, exclude: readonly string[]): boolean {
     const t = a.target;
@@ -1142,7 +1185,9 @@ export function createNpcSim(
   }
 
   /* ── 决策 ── */
-  function think(a: Agent, nowMs: number, watch: NightWatch | null): void {
+  function think(
+    a: Agent, nowMs: number, watch: NightWatch | null, childNightHome: boolean, childNightSocial: Target | null,
+  ): void {
     const previousThinkMs = a.lastThinkMs;
     a.lastThinkMs = nowMs;
     pruneAvoid(a, nowMs);
@@ -1205,7 +1250,7 @@ export function createNpcSim(
 
     let gatherTarget: Target | null = null;
     let replacedResourceId: string | undefined;
-    if (nightPost === null && reach >= NPC_MIN_REACH) {
+    if (nightPost === null && !childNightHome && reach >= NPC_MIN_REACH) {
       const target = a.target;
       const previousResourceId = a.behavior === 'GATHER' && target !== null && target.gatherReservedFor === a.npcId
         ? target.refId ?? undefined : undefined;
@@ -1224,13 +1269,13 @@ export function createNpcSim(
 
     const recipe = child || nightPost !== null ? null : pickRecipe(a.npcId);
 
-    let socialTarget: Target | null = null;
+    let socialTarget = childNightSocial;
     const priorSocialId = a.behavior === 'SOCIAL' && a.stage === 'ADULT' && !leashed
       ? a.target?.refId ?? null : null;
     /* 旧目标没出现、读数无效或重复 ID，均不能证明已离开范围。 */
     let priorSocialDistance: number | null | undefined;
     let nearest = Infinity;
-    for (const p of nightPost === null ? playerSnap : []) {
+    for (const p of nightPost === null && !childNightHome ? playerSnap : []) {
       /* 够不着的玩家(隔墙 / 屋内)放弃后记进回避环:否则贴墙侧移每拍都成功,SOCIAL 永远是最高分(stuck 车道 M3)。 */
       if (exclude.includes(p.id)) continue;
       const d = Math.hypot(p.x - a.x, p.y - a.y);
@@ -1254,7 +1299,16 @@ export function createNpcSim(
       canSocial: socialTarget !== null,
       combatBias: pc === 'SWORDSMAN' || pc === 'MAGE',
     };
-    const best = chooseBehavior(scoreBehaviors(needs, scoreContext), a.behavior, NPC_STICKINESS) ?? 'PATROL';
+    const scores = scoreBehaviors(needs, scoreContext);
+    // 夜归保留原巡逻比较基准，不抬高弱休养；已开始且有食物的一餐仍按原饱足线继续。
+    const keepMeal = childNightHome && a.behavior === 'EAT' && !a.done && edible && a.hunger >= NPC_FULL_HUNGER;
+    const best = keepMeal ? 'EAT' : chooseBehavior(
+      childNightHome
+        ? scores.filter(s => s.id === 'PATROL' || s.id === 'EAT' || s.id === 'REST' || s.id === 'FLEE' ||
+          (s.id === 'SOCIAL' && childNightSocial !== null))
+        : scores,
+      a.behavior, NPC_STICKINESS,
+    ) ?? 'PATROL';
     if (nightPost !== null && best === 'PATROL' && hasResumableTalkTarget(a, nowMs, exclude) &&
         chooseBehavior(scoreBehaviors(needs, { ...scoreContext, canSocial: true }), a.behavior, NPC_STICKINESS) === 'SOCIAL') {
       // 不抢旧路的这一步，也不新开一轮驻足。原 actSocial 只走一次；次拍可正常重新决定是否夜巡。
@@ -1269,7 +1323,8 @@ export function createNpcSim(
 
     if (best !== a.behavior) {
       // 紧急逃跑不受最短停留约束;其它切换必须停留满 NPC_MIN_DWELL_MS
-      if (best !== 'FLEE' && nowMs - a.behaviorSinceMs < NPC_MIN_DWELL_MS) return;
+      const leaveChildNightHome = a.target?.childNightHome === true && (best === 'EAT' || best === 'REST');
+      if (best !== 'FLEE' && !leaveChildNightHome && nowMs - a.behaviorSinceMs < NPC_MIN_DWELL_MS) return;
       a.behavior = best;
       a.behaviorSinceMs = nowMs;
       a.waitUntilMs = 0;
@@ -1284,6 +1339,12 @@ export function createNpcSim(
 
     if (nightPost !== null && best === 'PATROL') {
       if (a.target?.nightPost !== true) setTarget(a, { x: nightPost.x, y: nightPost.y, refId: null, nightPost: true });
+      return;
+    }
+    if (childNightHome && best === 'PATROL') {
+      if (a.target?.childNightHome !== true) {
+        setTarget(a, { x: a.homeX, y: a.homeY, refId: null, childNightHome: true });
+      }
       return;
     }
 
@@ -1672,6 +1733,13 @@ export function createNpcSim(
           }
           return;
         }
+        if (a.target?.childNightHome === true) {
+          if (approach(a, a.target, NPC_WALK_STEP, NPC_NIGHT_POST_EPS, nowMs, true) === 'GAVE_UP') {
+            a.childNightHomeRetryMs = nowMs + NPC_HOME_COOL_MS;
+          }
+          // 到原家脚格便停留；需求仍由原评分处理，不送休息、经验或物品。
+          return;
+        }
         if (a.target === null) setTarget(a, pickPatrolTarget(a, rng));
         const r = approach(a, a.target!, NPC_WALK_STEP, NPC_ARRIVE_EPS, nowMs);
         if (r === 'ARRIVED') {
@@ -1697,6 +1765,12 @@ export function createNpcSim(
     if (a.shelteredAfterFlee && (a.stage !== 'ADULT' || a.hp >= NPC_FLEE_HP_RATIO || !inTown(a.x, a.y))) {
       a.shelteredAfterFlee = false;
     }
+    const childNightHome = (a.target?.childNightHome === true || nowMs >= a.holdUntilMs) &&
+      openChildNightHome(a, nowMs);
+    if (!childNightHome && a.target?.childNightHome === true) {
+      a.target = null;
+      a.done = true;
+    }
     if (nowMs < a.holdUntilMs) {
       recheckCraftHomeWork(a);
       continueRetreat(a, nowMs);
@@ -1707,9 +1781,16 @@ export function createNpcSim(
       a.target = null;
       a.done = true;
     }
+    const childNightSocial = childNightHome ? childNightSocialOf(a, nowMs) : null;
+    if (childNightHome && childNightSocial === null && a.behavior === 'SOCIAL' && a.target !== null) {
+      a.target = null;
+      a.done = true;
+    }
     const sinceThink = nowMs - a.lastThinkMs;
     const interval = a.hp < NPC_FLEE_HP_RATIO ? NPC_THINK_MS : NPC_MIN_DWELL_MS;
-    if (sinceThink >= NPC_THINK_MS && (a.done || sinceThink >= interval)) think(a, nowMs, watch);
+    if (sinceThink >= NPC_THINK_MS && (a.done || sinceThink >= interval)) {
+      think(a, nowMs, watch, childNightHome, childNightSocial);
+    }
     if (nowMs - a.behaviorSinceMs > NPC_BEHAVIOR_TIMEOUT_MS) {
       a.behaviorSinceMs = nowMs;
       a.target = null;
