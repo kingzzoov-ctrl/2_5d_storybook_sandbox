@@ -1857,7 +1857,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
   const pushNotice = (c: WsConn): boolean => {
     const take = opts.room.takeNoticesOf;
     const userId = activeSeatUserId(c);
-    if (typeof take !== 'function' || userId === null) return false;
+    if (typeof take !== 'function' || userId === null || c.socket.destroyed) return false;
     let lines: string[] | null;
     try {
       lines = take.call(opts.room, userId);
