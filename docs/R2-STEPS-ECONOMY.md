@@ -220,6 +220,8 @@
 
 ## R2-ECO-06
 
+> 执行中：经济代理｜已有普通面粉到原吐司的真回执与实际玩家提示｜12 月 21 日 17:47 北京时间｜基线 `e65d4bbef2f32d3e3b96934577c3804e4d5a3a10`。
+
 > [糖汐原炉实收作者稿](R2-ECO-06-SUGAR-ORIGINAL-OVEN-INTAKE.author.json) 区分入炉前本人托管的西、东原粉与实际耗尽后同托管的一份封装吐司；生产没有实收写者，未注册。
 
 > 上轮子项交接｜[#706](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/706) 糖汐真炉实耗作者稿，正式写者没接。 仅静审，未运行。
@@ -264,7 +266,7 @@
 
 > [#723](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/723) 已合：原手机面板只在同一连接本人这次投料明确在执行前被限流或拒权时，改显示「这次投炉未执行，未扣材料，也没发成品」，不再沿用上一炉产出。取回、退款和结果不明走原路；仅静审，未运行。
 
-> 执行中：经济代理｜普通炼金失败或退款结果的准确原回执／已有说明｜12 月 21 日 17:30 北京时间｜基线 `b51d2feec1e8ec55fb596e1ec7805d2de4c881f2`。
+> 上轮子项交接｜[#723](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/723) 手机本次明确未执行才替换旧成功，不改取回。 仅静审，未运行。
 
 > [#709](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/709) 已合：原普通炼金本炉真实扣两件河畔红黏土、发一块红砖，但原陈列没收录时，分开提示制作成功和未入陈列。不改扣发、退款、配方、权限或其他提示。仅静审，未运行。
 
