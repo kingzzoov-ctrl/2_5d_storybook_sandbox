@@ -3300,7 +3300,8 @@ export function boot(container: HTMLElement): BootHandle {
         break;
       }
     }
-    const baseW = spriteFx.step('player:self', playerMarker, playerMarker.position.x, playerMarker.position.y, hp, frameNowMs, frameDtSec);
+    // Local material and motion state must not share a wire player's FX key.
+    const baseW = spriteFx.step('local-player:self', playerMarker, playerMarker.position.x, playerMarker.position.y, hp, frameNowMs, frameDtSec);
     contactShadows?.add(playerMarker.position.x, playerMarker.position.y, groundZ, contactShadowRadius(baseW));
   };
 
