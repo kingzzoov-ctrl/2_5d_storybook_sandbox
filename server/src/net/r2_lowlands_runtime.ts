@@ -798,12 +798,42 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   });
   if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('ready')||!validSave())
     throw Error('Lowlands rooms not confirmed');
+  let readOrchardSaveHold:(()=>boolean|undefined)|undefined;
   if(protectFreshWorlds)for(const region of areas){
-    sim(region).bindR2SmallWaterRoot(writers.adapters[region],()=>{
+    const observe=sim(region).bindR2SmallWaterRoot(writers.adapters[region],()=>{
       if(!validSave()||!ownsInstallation('ready'))return undefined;
       const state=dawnCreekTransactionState(db);
       return state==='unknown'?undefined:state==='active';
     });
+    if(region===orchard)readOrchardSaveHold=observe;
+  }
+  // Only an already saved source on a new inward passage may supply this
+  // proof. Do not turn the target's write hold into a general room gate.
+  function orchardEntryHold(p:Passage) {
+    const observe=readOrchardSaveHold,target=high;
+    if(!observe||!target||p.region!==creek||p.to!==orchard)return undefined;
+    const adapter=writers.adapters[orchard];
+    const sameTarget=()=>readOrchardSaveHold===observe&&target.world===sim(orchard)&&target.room===runtime(orchard)&&
+      target.room.id===orchardRoomId&&target.room.status!==RoomStatus.CLOSED&&
+      writers.adapters[orchard]===adapter&&adapter.connection()===db;
+    // The covering small-world source save already checked this exact marker
+    // on the same idle native connection. Do not query a target before the
+    // bridge has validated the original personal departure.
+    const before=observe();
+    const heldAtIdle=before===true&&dawnCreekTransactionState(db)==='idle'&&sameTarget();
+    return (): 'not-held'|'held'|'unavailable' => {
+      const now=observe();
+      if(before===false&&now===false)return 'not-held';
+      if(!heldAtIdle||now!==true)return 'unavailable';
+      try {
+        const source=bodies.get(p.actor);
+        return transferring?.passage===p&&releaseSource===undefined&&
+          source?.region===creek&&source.visit===p.visit&&source.body===p.sourceBody&&
+          world.physics.bodies.get(p.actor)===p.sourceBody&&rt.members.get(p.actor)?.connected===true&&
+          dawnCreekTransactionState(db)==='active'&&sameTarget()&&ownsInstallation('ready')&&
+          observe()===true&&dawnCreekTransactionState(db)==='active'?'held':'unavailable';
+      } catch {return 'unavailable';}
+    };
   }
   wheat?.mount();
   return Object.freeze({
@@ -857,7 +887,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         if(!current||current.actorId!==a.actorId||current.region!==a.region||current.visit!==a.visit||
             (current.region===creek&&post?.holdsMail(current.actorId)))
           return deny('changed-crossing-seat');
-        const result=bridge.crossOwn(s,request);
+        const result=bridge.crossOwn(s,request,orchardEntryHold(passage));
         if(result.status==='crossing-commit-unconfirmed'){
           pending=passage;
           return result;
