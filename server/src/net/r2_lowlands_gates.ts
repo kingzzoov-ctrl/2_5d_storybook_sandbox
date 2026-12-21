@@ -22,8 +22,9 @@ export function gateAt(region:LowlandsArea,p:Position) {
 }
 
 /** Search the actual three-cell R14 and high bank, including both ends.
+ * When supplied, the previous cell is the adjacent center of this route edge.
  * R09 has genuine bridges with water underneath. Do not test R09 as a dry ford. */
-export function dryBankPaths(clear:(region:LowlandsArea,cell:Cell)=>boolean) {
+export function dryBankPaths(clear:(region:LowlandsArea,cell:Cell,from?:Cell)=>boolean) {
   function reaches(region:LowlandsArea,path:readonly Cell[],horizontal:boolean) {
     const begin=path[0]!,end=path[path.length-1]!;
     if(!clear(region,begin))return false;
@@ -34,9 +35,11 @@ export function dryBankPaths(clear:(region:LowlandsArea,cell:Cell)=>boolean) {
         const nx=x+dx,ny=y+dy,k=nx+','+ny;
         if(seen.has(k)||nx<begin[0]-(horizontal?0:1)||nx>end[0]+(horizontal?0:1)||
             ny<begin[1]-(horizontal?1:0)||ny>end[1]+(horizontal?1:0))continue;
-        seen.add(k);
         const next=[nx,ny] as const;
-        if(clear(region,next))queue.push(next);
+        if(!clear(region,next,[x,y]))continue;
+        // Failure on one edge says nothing about reaching this cell from another side.
+        seen.add(k);
+        queue.push(next);
       }
     }
     return false;
