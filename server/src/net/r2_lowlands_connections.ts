@@ -175,7 +175,9 @@ export function assembleR2LowlandsConnections<C extends object>(
         } finally {detach(slot);}
       }
       joining={connection:c,grant};
-      const joined=runtime.materializeOwn(c);
+      // A retained slot already proved its visit. A confirmed recovery above
+      // may update it; neither the socket payload nor a new row may replace it.
+      const joined=runtime.materializeOwn(c,slot?.seat);
       if(joined.status!=='live-member')return joined;
       if(!slot){
         const seat=Object.freeze({...domain,actorId:actor,region:joined.region,visit:joined.visit});

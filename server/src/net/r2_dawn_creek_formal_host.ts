@@ -247,16 +247,23 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
   });
   return Object.freeze({
     normalEntry:false as const,
-    // Server-only: the prior trusted admission owns this new character. Existing
-    // compatible returns are read; corruption or a different realm never respawns.
-    provisionOrRestoreOwn(join:J,expectedActor?:string) {
+    // Server-only: the prior trusted admission owns this new character. A
+    // retained transport slot can require a saved visit, but never authorize it.
+    provisionOrRestoreOwn(join:J,expectedActor?:string,savedSeat?:TrustedDawnCreekSeat) {
       if(pendingCrossing!==null)return reason('crossing-commit-unconfirmed');
+      if(savedSeat!==undefined&&dawnCreekTransactionState(db)!=='idle')return reason('arrival-needs-own-transaction');
       try { return db.transaction(()=>{
         if(!joint())return reason('closed-world');
         const s=host.admissionOf(join);
         if(!s||!sameSave(s,domain)||!id(s.actorId)||(expectedActor!==undefined&&expectedActor!==s.actorId)||
             !host.hasOwnCharacter(s.actorId))return reason('no-trusted-character');
         const v=readVisit(s.actorId);
+        if(savedSeat!==undefined){
+          if(dawnCreekTransactionState(db)!=='active')return reason('arrival-needs-own-transaction');
+          if(!v||!sameSave(savedSeat,domain)||savedSeat.actorId!==s.actorId||
+              savedSeat.region!==v.region||savedSeat.visit!==v.visit)
+            return reason('changed-visit-or-connection');
+        }
         if(v) {
           const p=v.returnPosition;
           if(!host.canStand(v.region,v.mapVersion,[Math.floor(p.x),Math.floor(p.y)],s.actorId))return reason('no-safe-restore');

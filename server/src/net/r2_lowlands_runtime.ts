@@ -305,13 +305,14 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     const a=validSave()?authority.admissionOf(j):null;
     return a&&same(a,domain)&&key(a.actorId)&&authority.hasOwnCharacter(a.actorId)?a:null;
   }
-  function placeOwn(j:J) {
+  function placeOwn(j:J,savedSeat?:TrustedDawnCreekSeat) {
     if(arrivalUnconfirmed)return deny('arrival-unconfirmed');
     if(bridge.unconfirmedCrossing()!==null)return deny('crossing-commit-unconfirmed');
     if(dawnCreekTransactionState(db)!=='idle')return deny('arrival-needs-own-transaction');
     const actor=admit(j)?.actorId;
     if(!actor)return deny('no-verified-join');
-    const r=bridge.provisionOrRestoreOwn(j,actor);if(r.status==='denied')return r;
+    const r=bridge.provisionOrRestoreOwn(j,actor,savedSeat);if(r.status==='denied')return r;
+    if(savedSeat!==undefined&&dawnCreekTransactionState(db)!=='idle')return deny('arrival-needs-own-transaction');
     const {region,visit,returnPosition:f,mapVersion}=r.active;
     const w=sim(region),room=runtime(region);
     const noOther=()=>areas.every(r=>r===region||absent(r,actor));
@@ -322,6 +323,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
           !writers.current(actor,region,visit)||
           !room.playerState(actor)||w.physics.bodies.get(actor)!==linked.body||!w.vitalsOf(actor)||
           !noOther()||!bridge.matchesArrival(j,actor,region,visit))return deny('previous-body-not-retired');
+      if(savedSeat!==undefined&&dawnCreekTransactionState(db)!=='idle')return deny('arrival-needs-own-transaction');
       return Object.freeze({status:'live-member' as const,region,visit});
     }
     const foot=[Math.floor(f.x),Math.floor(f.y)] as const;
@@ -814,10 +816,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     creekHandoff:bridge.creek.ownHandoff,
     /** Trusted server scheduler owns first join and same-visit reattachment.
      * A crossing already places the destination before returning success. */
-    materializeOwn(j:J){
+    materializeOwn(j:J,savedSeat?:TrustedDawnCreekSeat){
       if(draining||placing||transferring)return deny('arrival-in-progress');
       placing=true;
-      try{return placeOwn(j);}
+      try{return placeOwn(j,savedSeat);}
       catch{return deny(arrivalUnconfirmed?'arrival-unconfirmed':'arrival-unavailable');}
       finally{placing=false;}
     },
