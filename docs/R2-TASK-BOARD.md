@@ -73,13 +73,13 @@
 ## 当前六路认领
 
 本次普通世界已合：[#663](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/663) 普通原线芯配方只在确认发成品和退材料都放不下时于扣料前拒绝。 [#664](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/664) 本人已恢复较高等级时，不把原较低等级的余数拼进去；同级经验照旧。 [#666](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/666) 原获准柜台仅在本人这单实际买走最后一件时说明，不称当前仍售罄。　留审：[#665](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/665) 原磨、秤及本人当帧干脚读数供审；干中心线不等于通行，未开水驱或料斗。 下列均为静态进度，不算体验验收。
-受信田版局部已合：[#685](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/685) 受信田版 H/F 原观察按本人当前实际刚体核原干足格与邻人间距，不用假想格心。原同格、湿脚、失权和证据不足仍拒；G 返程规则和待批南肩、双磨、J、章节均未改。 未测试。
+受信田版局部已合：[#685](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/685) 受信田版 H/F 原观察按本人当前实际刚体核原干足格与邻人间距，不用假想格心。原同格、湿脚、失权和证据不足仍拒；该次只改 H/F 观察，不代替另行审定的 G 返程、双磨、J 或章节。 未测试。
 
 已合入本人原批：[#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
 
 河原受信原动作已合：[#680](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/680) 仅在原首株真入本人原零麦背包、同一活访原人实扣首粒并播种时，给原播种账加来源。旧表或证据不清照旧，不补签，仍不接分粮或磨粉。
 
-普通世界已合：[#678](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/678) 绯樱原任务完成后，先回晨曦镇再走西南路到矿工营地，不沿正南误走姜饼糖屋。[#679](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/679) 普通本人确认满包时，不先移动原地面物再补回；不改容量或未知结果。 世界线待确认：河原原 G 返溪湾仍检查 H 中心；另一人占 H 时可能阻返。南侧原干肩作为替代检查等定向确认，尚未改规则；原门、目标落点、个人进度、同档写权和普通入口不改变。
+普通世界已合：[#678](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/678) 绯樱原任务完成后，先回晨曦镇再走西南路到矿工营地，不沿正南误走姜饼糖屋。[#679](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/679) 普通本人确认满包时，不先移动原地面物再补回；不改容量或未知结果。 北门本轮窄保护见 [#735](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/735) 与 [#740](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/740)，不改原落点、任务账、唯一写者或普通入口。
 受信新房已合：[#673](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/673) 仅当受信新装配的每间目标房均确证没有既有地形块、屋顶或世界状态行时启用共用水页存档保护；短周期、离房／过界、关房均走原写根，未变只保留原水页，合法清零写实零。旧 NULL、既存双房日志或无法证实的新旧混合组照旧；不等于冷档恢复、逐块回读或整房关停验收。 旧档仍不自动恢复，双磨不启。
 本次主干新增：[#660](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/660) 受信河原首株在真正发麦前核对本人当前背包与同档原存，不符不扣发、不取株；不是分粮或磨粉。 [#659](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/659)《问问水位》催办改指金穗农庄篝火东南一带，不再误让本人等老浆收竿；不保证人物当前脚位，不改交件条件。　留审：[#661](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/661) 绯樱隔离练习需先在 W1 领本人原具，再用同一次未签借具读 W4/W5；正式当班与交通均未接。 静态复核，不算体验验收或开放。
 2026-12-21 北京时间。主干实际范围：[#657](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/657) 晨曦原邮站只在本人的领任章账真正提交、且仍是本次访次与原站后才报已领任。仅原受信房，不发实体信、不签收、不开放入口；未运行。 现有六路认领与下一步如下；设计草稿不是正式接入。
@@ -111,6 +111,10 @@
 [#729](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/729) 已合：普通《旧门的图》本人已接时，砚书指向考古营篝火西北一带找嘀嗒捎话，不需包里实体图。原本人近身、原门、奖项、其它口信和权限照旧；仅静审，未运行。
 
 [#733](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/733) 已合：仅原受信房间已有已保存席位重接，先在原库按同本人、同档、同房、同访次核原记录；缺失或不符在写新席、挂写者或落身前拒绝。原无席首次、原过门与同号查账不变；不增账号服务或普通入口。静态复核，未运行。
+
+[#735](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/735) 仅限原受信溪湾去河原的新过门：先确认本人原入境条件，若原受保护河原保存确证未决，保本人在溪湾，不迁移写者、不新建访次。结果不能确定时不报成功；原换绑和旧号核账照旧。 [#740](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/740) 仅限原受信河原 G 返溪湾：原 H 中心路优先。确认另一名当前玩家确占原干 H，且既有南肩全程符合干地、地形和身体间距时，只把南肩用于岸线检查。仍从 G 出发，落在原溪湾 R14，不代替 H 观察。仅该笔原返程已确定落账后可沿原已验证的路径核回，不因原占位人断线被再次卡住。 仅静态复核，未运行。
+
+[#742](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/742) 已合：普通野外同一次倒地，原近身进度确由一人推进、并确认最近救援者换成另一真实玩家与身体时，才从头计时。原泡泡水枪前两次未困泡的原状态更新只保留旧救援者证据，不累计时间；第三发、旗、同人、未知和原无人回营规则照旧。仅静态复核，未运行。
 
 [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
 
