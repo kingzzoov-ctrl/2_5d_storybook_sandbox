@@ -86,7 +86,7 @@ import { isBoundOrdinaryFileNpcRoom, readForwardResidentBirth } from './npc_bree
 import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
-  type NpcActiveBody, type NpcAgentView, type NpcBrainState, type NpcGuardedThreatRead, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
+  type ResidentPath, type NpcActiveBody, type NpcAgentView, type NpcBrainState, type NpcGuardedThreatRead, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
 } from './npc_sim.ts';
 
 /** 快脑的运行频率(Hz);与内核的 `NPC_TICK_HZ` 同值,在这里再导出一份是因为调用方只认本模块。 */
@@ -274,6 +274,7 @@ export function createNpcLive(
   breed?: BreedDriverOptions,
   /** Server clock for the ordinary file world's original night watch only. */
   nightClock?: () => boolean | null,
+  residentPath?: ResidentPath,
 ): NpcLive {
   /* 给了持久库才走「库出错不拖垮 tick」的兜底;不给 ⇒ 内存库,tick 的行为与存档接线之前逐位相同(见头注释「存储」)。 */
   const persistent = persistentStore !== undefined;
@@ -476,7 +477,7 @@ export function createNpcLive(
   const sim: NpcSim = createNpcSim(store, portOf(
     askerIn(() => sim.agentViews()),
     ordinaryFile ? (id) => sim.activeBodyOf(id) : undefined,
-  ), ordinaryOpts);
+  ), ordinaryOpts ?? (persistent && residentPath ? { residentPath } : undefined));
   sim.load(roomId, 0);
   const nativeDialogue = ordinaryFile ? breed?.onDialogueRoster : undefined;
   /* 孩子内核:名册视图 `kidStore` 一开始是空的,所以这里不 `load`;孩子入册(`admit`)才载入,没有孩子就一拍都不跑。 */

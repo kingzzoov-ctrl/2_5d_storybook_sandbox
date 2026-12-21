@@ -15,6 +15,7 @@ import { matchesR2NativeResidentDefs, matchesR2NativeResidentRoom,
 import { mulberry32 } from '../sim/world_sim.ts';
 import { ORCHARD_CHAPTER, ORCHARD_MAP, ORCHARD_NODES } from '../world/chapters/orchard_valley_scene.ts';
 import { losBlocked } from '../world/vision.ts';
+import { orchardShiftRoutes } from './r2_orchard_shifts.ts';
 import type { OrchardObservationHost } from './r2_orchard_terraces.ts';
 
 type Adult = Readonly<Pick<NpcDef,'id'|'name'|'home'|'lines'> & {origin:'new-adult'}>;
@@ -50,7 +51,7 @@ const deny=()=>Object.freeze({status:'residents-unavailable' as const});
 
 export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:SqliteDb,
     scope:R2NativeResidentRoomScope,roster:OrchardRoster,nowMs:number,
-    owns:(phase:'installing'|'ready')=>boolean){
+    owns:(phase:'installing'|'ready')=>boolean,dayShifts=false){
   const {db,world,installation,room}=host;
   const {grid,fluid}=world;
   const idle=()=>db.isTransactionActive?.()===false;
@@ -144,7 +145,8 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
   };
   store.adjustNpcItem=()=>{throw Error('Orchard NPC trade is not installed');};
   const port=world.npcLiveWorld();
-  const live=createNpcLive(port,defs,room,743,store);
+  const routes=dayShifts?orchardShiftRoutes(host,scope,dry):null;
+  const live=createNpcLive(port,defs,room,743,store,undefined,undefined,routes?.path);
   if(!idle()||!here()||!owns('installing')||!sealed()||!backed())throw Error('Changed resident load');
   world.attachNpcLive(live);
   const binding=world.captureNpcLiveAttachment(live,port);
@@ -179,7 +181,17 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
       return Object.freeze({status:'nearby-residents' as const,visit:a.visit,frame,people:Object.freeze(people)});
     }catch{return deny();}
   }
+  let shifts:ReturnType<NonNullable<typeof routes>['mount']>|undefined;
+  function startShifts(){
+    if(!routes||shifts||!owner()||!idle()||!backed())throw Error('No initial shift authority');
+    shifts=routes.mount(store,live,owner,(s,id,x,y)=>{
+      const seen=nearby(s);
+      return seen.status==='nearby-residents'&&seen.people.some(p=>p.id===id&&p.x===x&&p.y===y);
+    });
+    return shifts.actions;
+  }
   function stop(){
+    shifts?.retire();
     stopped=true;
     if(attached())world.attachNpcLive(null);
   }
@@ -197,5 +209,5 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
       return true;
     }finally{flushing=false;}
   }
-  return {stop,finish,nearby};
+  return {stop,finish,nearby,startShifts};
 }
