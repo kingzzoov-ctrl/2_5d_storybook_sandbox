@@ -154,6 +154,8 @@
 
 ## R2-QUE-04
 
+> [河原第一株复查作者稿](R2-QUE-04-ORCHARD-ORIGINAL-SOW-REVISIT.author.json) 旧播种回执只记历史；须本人当前核实同一未割原株、原脚和安全退步，才出本访回看指引。不接过界／离线或记新收成。
+
 > [#697 梯田作者稿](R2-QUE-04-ORCHARD-OWN-TERRACE-VISIT.author.json) 只定义怎么显示本人本访两处实查；实时水况仍另判，未注册、未接章账或磨轮。
 
 > 上轮子项交接｜[#697](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/697) 本人同访两次观察只为未接作者投影，没开固定章。 仅静审，未运行。
