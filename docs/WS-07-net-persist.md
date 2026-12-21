@@ -1,5 +1,7 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+[试转异常与停写](R2-ORCHARD-MILL-RACES.md#试转异常与停写)复用原房保存状态。水位未经确认时，居民、过门和空房终存都要停。
+
 [河原新档的居民与停写](R2-ORCHARD-NATIVE-RESIDENTS.md)按同一受信专库和真实挂接读取 nearbyResidents。先原生终存，后摘钩和保存空房。旧档迁移另验。
 
 [河原双磨试转](R2-ORCHARD-MILL-RACES.md)保留同一活访次、河原房间日和干湿原单引用。mills.west 与 mills.east 分号操作，mills.read 读本人当日。

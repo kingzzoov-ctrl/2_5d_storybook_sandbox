@@ -1,5 +1,7 @@
 # 晨曦群岛交付板｜把主线从“有模块”推进到可发布
 
+**受信低地关停**　[试转异常与停写](R2-ORCHARD-MILL-RACES.md#试转异常与停写)已接入代码。保留 #586 的启用限制，待实际验收。
+
 **受信河原新专库**　[河原新档的居民与停写](R2-ORCHARD-NATIVE-RESIDENTS.md)只交付双端选定的成人加载、同帧邻近读取与清场终存。普通房、旧档接管、岗位和生产均待接。
 
 **历史工程快照 [b6e510b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/b6e510bc851c0723537348c2d593ffb619ec6893)，GitHub 主线（2026-12-17，UTC+8）。** 本页只登记执行与签收，不替代[README 当前进度](../README.md)、[设计索引](GAME-DESIGN-INDEX.md)、[九地主线](DESIGN-R2-MAINLINE-SPINE.md)、[30 系统规格](DESIGN-SYSTEMS-AND-RELEASE.md)、[玩法愿景](GAME-VISION.md)、[历史盘点](PROJECT-READINESS.md)、[路线图](PROJECT-ROADMAP.md)。按能力记录，连通真实路径、素材入库或验收改变状态时才同步 README 与清单。每个里程碑贴准确 SHA 或 PR、复验命令／环境、结果与未覆盖项；并行工作由最后一列的负责角色继续交接。

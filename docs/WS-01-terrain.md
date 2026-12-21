@@ -1,5 +1,7 @@
 # WS-01 · 地形位压缩引擎与流体元胞自动机 细化设计
 
+[试转异常与停写](R2-ORCHARD-MILL-RACES.md#试转异常与停写)给 `FluidField.stepClosedLift` 单独保护，正常流体步不创建备份。
+
 [河原水道与设备](R2-ORCHARD-MILL-RACES.md)仅供双端启用的新档。Chunk.watchObject 监视原格，显式 OBJ 写入、整格写入、整图覆盖和换块都使旧引用失效。水层只按原生预算推进。
 
 [高岸五田与唯一原株](R2-ORCHARD-FIRST-WHEAT.md)采用独立田版，加载前复制基图。五格从 (13,18) 至 (17,18)，#301 走调色板。交互脚在原 y=17 干路。读回实格和水量后才可挂株。
