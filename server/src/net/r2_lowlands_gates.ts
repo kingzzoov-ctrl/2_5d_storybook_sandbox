@@ -23,7 +23,7 @@ export function gateAt(region:LowlandsArea,p:Position) {
 
 /** Search the actual three-cell R14 and high bank, including both ends.
  * R09 has genuine bridges with water underneath. Do not test R09 as a dry ford. */
-export function dryBankPaths(clear:(region:LowlandsArea,cell:Cell)=>boolean) {
+export function dryBankPaths(clear:(region:LowlandsArea,cell:Cell)=>boolean, occupiedOrchardReturn?:()=>boolean) {
   function reaches(region:LowlandsArea,path:readonly Cell[],horizontal:boolean) {
     const begin=path[0]!,end=path[path.length-1]!;
     if(!clear(region,begin))return false;
@@ -41,5 +41,6 @@ export function dryBankPaths(clear:(region:LowlandsArea,cell:Cell)=>boolean) {
     }
     return false;
   }
-  return reaches(north.creek.area,creekNorthPath,false)&&reaches(north.orchard.area,orchardDryGatePath,true);
+  return reaches(north.creek.area,creekNorthPath,false)&&
+    (reaches(north.orchard.area,orchardDryGatePath,true)||occupiedOrchardReturn?.()===true);
 }
