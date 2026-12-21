@@ -35,7 +35,7 @@
  * 4. **不重复实现**:子系统已有的逻辑一律调用,本层只负责**顺序与节奏**。
  */
 
-import { TICK_HZ, DT, SIM_DT, SLOW_DT, BASE_MOVE_SPEED, secondsToTicks } from '../../../shared/types/physics.ts';
+import { TICK_HZ, DT, SIM_DT, SLOW_DT, BASE_MOVE_SPEED, secondsToTicks, BodyState } from '../../../shared/types/physics.ts';
 /* ★ WS-FND-185:每格群系。**只读设计意图**(12 个区 → `REGION_BIOME` → 8 个群系键),
    不读世界本身 —— 与 `regionAt` 同一份事实源,刷怪不会自己发明第二张群系地图。 */
 import { biomeAt, regionAt } from '../../../shared/world/design.ts';
@@ -322,7 +322,7 @@ import {
 /* ★ G27:主线 HUD 读口的返回类型(只当类型用;与上面同属 `quests/`,`sim → quests` 这条边本来就在)。 */
 import type { MainlineView } from '../quests/mainline.ts';
 import { MOB_CORPSE_FRAMES, MobHost, MOB_AI_RATE_HZ, BOSS_AI_RATE_HZ, MOB_AI_DT_SEC, BOSS_AI_DT_SEC, tickDueAtRate, type MobHostWorld, type MobTickResult } from '../mobs/host.ts';
-import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, warnHitsPlayer, BLIND_VIEW_MUL, type MobHitResult, type PendingStrike } from '../combat/vitals.ts';
+import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, warnHitsPlayer, BLIND_VIEW_MUL, type MobHitResult, type PendingStrike, type PlayerVitals } from '../combat/vitals.ts';
 /* ★ D2(视线遮挡):纯函数模块(`server/src/world/vision.ts`)。
    生物 → 玩家的打击在**结算前**过一次射线遮挡 —— 修前隔着 1 格墙也能打中
    (`docs/DAMAGE-LOOP.md` D2),因为这条判定在仓库里**根本不存在**。 */
@@ -841,6 +841,33 @@ export function bindOrdinaryV1ProgressionRead(
   host: WorldSim, current: (db: DbLike, actorId: string) => boolean,
 ): void {
   if (!ordinaryV1ProgressionRead.has(host)) ordinaryV1ProgressionRead.set(host, current);
+}
+
+type NativeTouchReviveProgress = Readonly<{
+  patientBody: object;
+  vitals: object;
+  downingHitCount: number;
+  rescuerId: string;
+  rescuerBody: object;
+  progress: number;
+}>;
+const ordinaryV1TouchReviveContinuity = new WeakMap<WorldSim, WeakMap<DownedState, NativeTouchReviveProgress>>();
+
+function matchesNativeTouchReviveProgress(
+  prior: NativeTouchReviveProgress | undefined,
+  state: DownedState,
+  body: object | undefined,
+  vitals: PlayerVitals | null,
+): prior is NativeTouchReviveProgress {
+  return prior !== undefined && vitals !== null && vitals.downed &&
+    state.state === BodyState.GHOST_BUBBLE && state.playerId === vitals.id &&
+    prior.patientBody === body && prior.vitals === vitals && prior.downingHitCount === vitals.hitCount &&
+    prior.progress === state.reviveProgress && prior.rescuerId === state.rescuerId;
+}
+
+/** Bound by the ordinary overworld assembly only; no new action or eligibility. */
+export function bindOrdinaryV1TouchReviveContinuity(host: WorldSim): void {
+  if (!ordinaryV1TouchReviveContinuity.has(host)) ordinaryV1TouchReviveContinuity.set(host, new WeakMap());
 }
 
 /** 原生整档同次返回的范围证明，不是某个角色的存盘收据。 */
@@ -4841,6 +4868,7 @@ export class WorldSim {
       /* 找最近的**其他**玩家作为救援者(自己捞不起自己)。 */
       const body = this.physics.bodies.get(id);
       let bestId: string | null = null;
+      let bestBody: typeof body = undefined;
       let bestDist = Number.POSITIVE_INFINITY;
       if (body !== undefined) {
         for (const other of this.playerIds) {
@@ -4850,7 +4878,7 @@ export class WorldSim {
           const ob = this.physics.bodies.get(other);
           if (ob === undefined) continue;
           const dist = Math.hypot(ob.x - body.x, ob.y - body.y);
-          if (dist < bestDist) { bestDist = dist; bestId = other; }
+          if (dist < bestDist) { bestDist = dist; bestId = other; bestBody = ob; }
         }
       }
 
@@ -4875,6 +4903,17 @@ export class WorldSim {
          (`effects.ts` 死字段、`roomAtCell` 两份判定同族)。
          ⇒ 半径内有旗走 `flagRevive`;否则走 `touchRevive`,既有路径逐字不变。 */
       const flag = this.nearestFlag(id);
+      // In the same Vitals object a new downing always advances the native hit count.
+      const downingHitCount = v.hitCount;
+      const touchContinuity = flag === null && body !== undefined && bestBody !== undefined && bestId !== null &&
+        Number.isSafeInteger(downingHitCount) && downingHitCount > 0 ? ordinaryV1TouchReviveContinuity.get(this) : undefined;
+      const previousTouch = touchContinuity?.get(st);
+      if (matchesNativeTouchReviveProgress(previousTouch, d, body, v) &&
+          previousTouch.rescuerId !== bestId && previousTouch.rescuerBody !== bestBody) {
+        // A different real rescuer cannot finish another person's partial touch.
+        d = { ...d, reviveProgress: 0, rescuerId: null };
+      }
+      const beforeReviveProgress = d.reviveProgress;
       const out = flag === null
         ? touchRevive({
           downed: d,
@@ -4956,6 +4995,15 @@ export class WorldSim {
         continue;
       }
       this.downedStates.set(id, d);
+      if (touchContinuity !== undefined && body !== undefined && bestId !== null && bestBody !== undefined &&
+          beforeReviveProgress === 0 && d.reviveProgress > 0 && d.rescuerId === bestId &&
+          this.physics.bodies.get(id) === body && this.physics.bodies.get(bestId) === bestBody &&
+          this.vitals.get(id) === v && v.downed && v.hitCount === downingHitCount) {
+        touchContinuity.set(d, {
+          patientBody: body, vitals: v, downingHitCount, rescuerId: bestId, rescuerBody: bestBody,
+          progress: d.reviveProgress,
+        });
+      }
     }
   }
 
@@ -6921,6 +6969,18 @@ export class WorldSim {
       if (d !== undefined) {
         const out = bubbleGunHit(d);
         this.downedStates.set(targetId, out.downed);
+        // Non-trapping shots clone the same ghost without changing its active touch read.
+        const touchContinuity = !out.trapped && out.downed !== d ? ordinaryV1TouchReviveContinuity.get(this) : undefined;
+        const previousTouch = touchContinuity?.get(d);
+        if (touchContinuity !== undefined && previousTouch !== undefined) {
+          const body = this.physics.bodies.get(targetId);
+          const v = this.vitals.get(targetId);
+          if (matchesNativeTouchReviveProgress(previousTouch, d, body, v) &&
+              matchesNativeTouchReviveProgress(previousTouch, out.downed, body, v)) {
+            touchContinuity.set(out.downed, previousTouch);
+            touchContinuity.delete(d);
+          }
+        }
         return {
           applied: true, consume: true, reason: 'ok',
           effect: { itemId, targetId, trapped: out.trapped, stacks: out.downed.bubbleStacks, live: 0 },
