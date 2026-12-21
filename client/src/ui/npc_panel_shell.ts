@@ -256,7 +256,7 @@ export function panelViewOf(facts: ReceiptFacts, ctx: PanelViewContext): NpcPane
     if (ctx.touch && facts.npcId === 'npc_carpenter' && q.id === 'quest_first_pick'
       && q.needItemId === 101 && q.needCount === 6) {
       if (q.status === 'accepted' && input.turnInRefused !== true && input.have < q.needCount) {
-        return { ...view, hint: '点「关」去西北松林。靠近暖松点右侧「采集」，石斧会自动使用。' };
+        return { ...view, hint: '点「关」去西北松林。包里有斧，靠近暖松点「采集」。阿榫收六根暖松原木，木板不算。' };
       }
       if (q.status === 'completed') {
         return { ...view, hint: '点「关」去西北高坡。靠近黄铜矿点「采集」试用石镐。' };
