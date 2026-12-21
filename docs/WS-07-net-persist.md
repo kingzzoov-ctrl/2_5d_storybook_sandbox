@@ -1,5 +1,7 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+[河原双磨试转](R2-ORCHARD-MILL-RACES.md)保留同一活访次、河原房间日和干湿原单引用。mills.west 与 mills.east 分号操作，mills.read 读本人当日。
+
 [干阶与淹线](R2-ORCHARD-GATE.md#同一访次的干阶与淹线)只提供同访本人的 dry、flood 和 read 接口，采样来自河原实际地形与水层。原单可重查，读状态时再比活房水量。
 
 [永久撤权后的原单清理](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#永久撤权后的原单清理)只由服务端对原访次执行。确认原单和写者后续办发布与终存。未决过门须按原请求重查起终区域和原访次。只终存有证据的一岸。身份未知、临时断线或跨区结果仍不明时不回收。

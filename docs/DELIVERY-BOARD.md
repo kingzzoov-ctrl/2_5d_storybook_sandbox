@@ -11,6 +11,11 @@
 - [#575](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/575)、[#576](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/576) 补显式永久撤权后依原单与原访证据核账、终存；临时断线、归属不明或提交未确认不放行。后文 19:25 段为当时快照。
 - [#577](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/577) 只接受信田版本人同访实读干阶、淹线；未接双磨负载、正式章末、普通入口或冷恢复。已合改动没有实库、测试或部署验收。
 
+## 12 月 21 日受信低地
+
+- [#575](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/575)、[#576](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/576) 已合[永久撤权后的原单清理](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#永久撤权后的原单清理)。终存结果未知仍会封存。
+- [#577](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/577) 已合[同访干湿对照](R2-ORCHARD-GATE.md#同一访次的干阶与淹线)。[河原双磨试转](R2-ORCHARD-MILL-RACES.md)仅供受信新专库，仍缺料斗、两秤交付和常规入口，待整体验收。
+
 ## 12 月 20 日受信河原｜19:25（UTC+8）
 
 - [#573](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/573) 已合 [五田与原株](R2-ORCHARD-FIRST-WHEAT.md)，早期审查发现的拆株后发布失败及无单暂停均已修正。[#574](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/574) 已合 [播种与原批拾取](R2-ORCHARD-CROP-CYCLE.md)。两支都保留原图与普通 V1 规则。核验提交见[任务板](R2-TASK-BOARD.md#在途独立复审)。
