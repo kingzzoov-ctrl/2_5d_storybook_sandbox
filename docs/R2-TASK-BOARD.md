@@ -90,6 +90,11 @@
 
 [#699](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/699) 已合：只限受信晨曦原 #502 本人一木两板。明确未进提交阶段且同访、工位许可、原背包和本人章页都没变、没有本次回执时，沿用原「已回滚」，不发板也不继续等待。旧待审单、石斧、权限撤销及结果不明仍走原处理。仅静审，未运行。
 
+[#705](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/705) 已合：原受信晨曦同本人回原桶，可回看已提交的观察阶段；不重复写账、不生成本访新回执。原公示牌确认仍要本人另做，不改邮站、早期材料或普通入口。仅静审，未运行。
+
+[糖汐原炉实收作者稿](R2-ECO-06-SUGAR-ORIGINAL-OVEN-INTAKE.author.json) 区分入炉前本人托管的西、东原粉与实际耗尽后同托管的一份封装吐司；生产没有实收写者，未注册。
+[糖汐首次低沟尺作者稿](R2-WLD-07-SUGAR-LOW-GAUGE-RETURN.author.json) 只记去回两条原短步路与原训练动作；成功只记同人训练标记，不是只读权限、不领件或写正式章。
+
 [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
 [#697 梯田作者稿](R2-QUE-04-ORCHARD-OWN-TERRACE-VISIT.author.json) 只定义怎么显示本人本访两处实查；实时水况仍另判，未注册、未接章账或磨轮。 [#697 潮盐／回页作者稿](R2-WLD-05-SALT-T10-ARCHIVE-P1.author.json) 只记两岸原步路、窄口与关闭的候选连线；没有实际跨区、权限或结案。

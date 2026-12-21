@@ -1,0 +1,60 @@
+{
+  "schema": "wld-07-author-local-geography@1",
+  "state": "unregistered-local-only",
+  "reviewedMain": "dba8955e208cf1e12057ea0a1d2a89484cd7f773",
+  "region": "sugar-tide-shoal",
+  "mapVersion": "sugar-tide-shoal-dry-carry@1",
+  "publicEntry": false,
+  "grantsTransport": false,
+  "sources": {
+    "layout": {"path": "server/src/world/chapters/sugar_tide_shoal_scene.ts", "blob": "09df2f9cfb2f30cc19d0de84b3346040c6a2b2e0"},
+    "existingRead": {
+      "path": "server/src/sim/r2_sugar_tide_shoal_preview.ts",
+      "blob": "4a2fef8638912f59b1094eb48555a735b513989e",
+      "method": "readTrainingGauge"
+    },
+    "authoredFirstLook": "docs/R2-CAMPAIGN-PRODUCTION-SCRIPT.md#L54"
+  },
+  "originalLandwardApproach": {
+    "northQuay": [10, 18],
+    "centerSegmentsToDispatch": [[10, 18], [10, 22], [20, 22], [20, 30]],
+    "edges": 22,
+    "notAnAlternateReturnTo": [9, 49]
+  },
+  "dispatch": {
+    "cell": [20, 30],
+    "foot": [20.5, 30.5, 0],
+    "originalMarker": {"at": [19, 29], "obj": 516}
+  },
+  "firstSurvey": {
+    "originalFork": [28, 27],
+    "gauge": {
+      "cell": [29, 35],
+      "foot": [29.5, 35.5, 0],
+      "originalMarker": {"at": [30, 34], "obj": 516}
+    },
+    "outwardViaAuthoredFork": [[20, 30], [28, 30], [28, 27], [28, 35], [29, 35]],
+    "edges": 20,
+    "knownTrainingObservations": {"originalDeepChocolateCell": [32, 35], "isolatedStandingWaterSample": [54, 30], "isolatedStandingWaterAmount": 260},
+    "requiresPhysicalSecondGaugeForFormalTwoReadStep": true,
+    "guidance": "The existing gauge action checks the two original training observations and records only this actor’s surveyed mark in the isolated process. The action itself does not collect a batch or write a formal chapter. It is not read-only and must not be invoked under read-only reuse permission. It cannot prove a second gauge, return flow, tide, draft, temperature, a received batch or authority."
+  },
+  "returnToDispatch": {
+    "centerSegments": [[29, 35], [28, 35], [28, 30], [20, 30]],
+    "edges": 14,
+    "trueSharedBend": [28, 30],
+    "guidance": "Re-use the actual shared bend for the local return. This shorter return is not a replacement for any authored first visit to the fork, and a missing observation does not close the local retreat."
+  },
+  "throat": {
+    "dryRunCells": [[27, 32], [28, 32], [29, 32]],
+    "originalAdjacentRockCells": [[26, 32], [30, 32]],
+    "centerBlockedExample": {
+      "blockedCell": [28, 32],
+      "alreadyAuthoredExistingWestBypass": [[28, 31], [27, 31], [27, 32], [27, 33], [28, 33]]
+    },
+    "onlyIfClearHoldAbove": [28, 31],
+    "onlyIfClearHoldBelow": [28, 33],
+    "failure": "A solitary blockage is not proof of no path. Use a side leg only when actually dry and continuously clear for the actor. When this full slice is blocked, wet or unknown, retain the verified side and hold only at suitable actual dry ground; no shortcut through chocolate, teleport or substitute south exit."
+  },
+  "noNewBehavior": "No new passage, author map, portal, collider rule, reader, operator, ticket, ritual, item, art or chapter write. Ordinary or trusted production use is not authorized by this data."
+}

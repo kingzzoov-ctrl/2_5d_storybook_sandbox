@@ -1,0 +1,139 @@
+{
+  "kind": "unregistered-author-contract@1",
+  "baseline": "dba8955e208cf1e12057ea0a1d2a89484cd7f773",
+  "task": "R2-ECO-06",
+  "review": "HOLD-no-native-flour-source-and-oven-intake-writer",
+  "handoff": "Only the proof that the original Sugar oven actually accepted this original owner's flour; not ready-to-cook, aboard, landed, cold, signed dry, delivered or a chapter receipt.",
+  "proposedNativeVersion": "r2-sugar-original-oven-intake@1",
+  "binding": "none; private author data only; no new route, record, parser, runtime API, action, permissions or UI registration",
+  "currentSourceFindings": [
+    {
+      "authority": "actual trusted Orchard M/N brake only",
+      "source": "server/src/net/r2_orchard_mills.ts:21–31,75–119; server/src/sim/r2_orchard_mill_race.ts:26–55,76–97",
+      "result": "own-brake-receipt",
+      "limits": "Original mill and nearby scale OBJ pinned; no physical grain debit, weighing result, #163 product or custody. This can never be cast to a flour proof."
+    },
+    {
+      "authority": "isolated author recipe rehearsal",
+      "source": "server/src/sim/r2_orchard_valley_preview.ts:60–79,143–151,163–202; server/src/sim/r2_orchard_sugar_transfer.ts:26–58,92–119",
+      "result": "private-trial-evidence / transfer-lot-deposited / private-transfer-rehearsal",
+      "limits": "Memory only. Recipe math for FLOUR=163 and an actor's counter of two deposits do not attest distinct native West and East lots, durability, flour in an owned bag or delivery."
+    },
+    {
+      "authority": "isolated Sugar oven, even inside the broader campaign",
+      "source": "server/src/sim/r2_sugar_tide_shoal_preview.ts:43–81,114–128,165–180,201–249; server/src/sim/r2_creek_orchard_campaign.ts:88–111; server/src/sim/r2_orchard_sugar_passage.ts:245–275",
+      "result": "recipe-resealed / private-dry-carry-rehearsal / private-transfer-rehearsal / first-carry-working-note",
+      "limits": "Captive owned seal only; even the working note's source='two-own-milled-escrow-lots' and acceptedLocalToast=1 are memory signals. Matching numeric quantities, a proof tag or a delivery-like narrative do not make an original intake receipt. The production allowlist has no Sugar room to bind a keeper or writer (server/src/world/r2_production_regions.ts:15–19,69–76)."
+    },
+    {
+      "authority": "original recipe or ordinary kitchen, not this handoff",
+      "source": "shared/constants/items.ts:79,291–292,327; server/src/net/actions/craft.ts:201–239; server/src/sim/world_sim.ts:2041–2049,11579–11620",
+      "result": "Original item metadata; ordinary hot bag / item-ID kitchen stock / public ground outcome",
+      "limits": "No original per-side and per-order flour, sealed same-lot conversion, actor binding or durable Sugar intake. Never infer from two #163 in a bag, shelf, public stock, generic kitchen or world stack."
+    }
+  ],
+  "anchors": {
+    "orchardWest": {
+      "foot": [
+        10,
+        8
+      ],
+      "mill": {
+        "object": 509,
+        "at": [
+          9,
+          7
+        ]
+      },
+      "scaleFixture": {
+        "object": 516,
+        "at": [
+          11,
+          7
+        ]
+      }
+    },
+    "orchardEast": {
+      "foot": [
+        26,
+        6
+      ],
+      "mill": {
+        "object": 509,
+        "at": [
+          25,
+          5
+        ]
+      },
+      "scaleFixture": {
+        "object": 516,
+        "at": [
+          27,
+          5
+        ]
+      }
+    },
+    "sugar": {
+      "authorMap": "sugar-tide-shoal-dry-carry@1",
+      "ovenFoot": [
+        46,
+        27
+      ],
+      "ovenFixture": {
+        "object": 508,
+        "at": [
+          47,
+          26
+        ]
+      },
+      "separateDispatchFoot": [
+        20,
+        30
+      ],
+      "separateFinalReceiveFoot": [
+        73,
+        33
+      ]
+    },
+    "constraint": "Coordinates are the existing author references, not installation, reach widening, object-generation or authorization. #516 in the map is a fixture, not a proved weighing reader. Do not copy preview reach into a new live permission."
+  },
+  "futureProducerBoundary": {
+    "upstream": "Two already independently committed original out-weigh results, West and East of this one approved original Orchard first-mill order, each for its own physically consumed #123×2 and own physically made #163×1, tied to that wheel/scale material generation and a distinct unspent physical lot. Same original owner/order and same save/content revision; no maintenance-lot alias in this version. A historic Orchard visit remains its own source reference; it need not equal the later live Sugar visit.",
+    "intake": "The already-existing-in-future authorized Sugar writer obtains original same-batch unloading and the original owner's subsequent dispatch pickup by reference, not by parcel claims or a quantity. Before the native operation it verifies the original oven generation, the owner's authorized live Sugar body and permission, and that both exact flour portions are unused, dry, sealed and still in that owner's original custody; after the operation it rechecks the same furnace generation, live body and owner authority, and confirms both portions were actually consumed in full and one sealed #602 is in the same original custody. No overflow, partial one-lot intake or path grant from this contract.",
+    "singleRoot": "Only the target native atomic change actually consuming these exact two original flour portions with the existing #508 recipe (2×#163 → 1 sealed #602) stamps this result, with the resulting sealed product still in the original approved custody rather than bag or warehouse. Read prior two mill proofs; do not rerun them or make all rooms join a new transaction. Use only the same existing authorized custody and publication root; this author artifact neither writes nor chooses a second ledger.",
+    "ownerRead": "An already authorized own reader may project only the committed original result, re-read by original request and batch after the native root is confirmed; if native physical publication failed or is unknown, do not claim intake and do not retry. Version and matching origin, current ownership context and original writer provenance are mandatory, never infer validity from an object that merely has these field names."
+  },
+  "minimumInternalEvidence": [
+    "Exact known native version, sole save/epoch and content identity, original source and destination room installations, authenticated own role/actor, original owner order and parcel ID.",
+    "Distinct native West/East mill-and-scale out-weigh refs, exact sealed lot from authorized dispatch, original oven generation and committed native action identity; installed scope at the time of the original action.",
+    "Original request and exact two piece consumption and sealed destination facts; true native transaction completion and expected native publication, not a nested savepoint, a hot pose or a general autosave flag."
+  ],
+  "projection": [
+    {
+      "case": "No bound native producer today, or missing, unknown, sandbox, old/wrong version, different actor/batch/room/session or no signed custody",
+      "show": null,
+      "advances": false
+    },
+    {
+      "case": "Only true out-weigh results, private bake output or arrival/dispatch authorization, without a proven original oven result",
+      "show": null,
+      "advances": false
+    },
+    {
+      "case": "Future supported, confirmed same original native intake on the already-authorized owner read",
+      "label": "本批已交原炉",
+      "line": "原炉已收下本批面粉；干签和终点签收另核。",
+      "advances": false
+    },
+    {
+      "case": "Same committed original request is read again",
+      "show": "Same historical label only; no new action or second consumption. A different request or a replacement lot cannot reconsume that pair.",
+      "advances": false
+    }
+  ],
+  "failClosed": [
+    "Known abort with original dry lot unchanged does not show intake, refund or a stale success. Unconfirmed custody, commit or hot publication does not mean available, refused or refunded: keep old hold and verify the same event, never compensate or re-bake.",
+    "No claim that the flour is currently still held, that this is a cooling-window decision, that the finished toast is in public stock, that transport is open, that a fixed quest is complete or that a reward is due.",
+    "Never project raw actor, requests, save identifiers, product/key internals, distances, or ledger rows; no author map kind is usable as a native authorization. No UI or native rooms are registered by this file."
+  ]
+}
