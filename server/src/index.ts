@@ -136,7 +136,7 @@ import { bindOrdinaryV1LiveAdultPlacement, bindOrdinaryV1ObjectOnlyPlacement } f
 import { bindOrdinaryV1PolePrankNoop } from './net/actions/use_item.ts';
 import { bindOrdinaryV1FixedAlchemyLedgerHold } from './net/actions/use_alchemy_furnace.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
-import { attachStoryWitness } from './net/actions/npc_talk.ts';
+import { attachStoryWitness, bindOrdinaryV1HotAdultTalkEnd } from './net/actions/npc_talk.ts';
 import { RoomRuntime, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
 import { AccessMode, RoomStatus, archiveWorldSnapshot, createUser, getUser } from './db/repo.ts';
 import type { DbLike } from './db/repo.ts';
@@ -657,6 +657,28 @@ export function createHost(
             return body?.stage === 'ADULT' && Math.floor(body.x) === gx && Math.floor(body.y) === gy;
           });
         });
+        if (deps.overworld === true && deps.design !== true && deps.db === undefined &&
+            archiveDb instanceof SqliteDb && ordinaryAssetTransactionActive !== undefined) {
+          const conn = archiveDb.connection();
+          const readTransaction = ordinaryAssetTransactionActive;
+          bindOrdinaryV1HotAdultTalkEnd(sim, (talkRoomId, npcId, x, y) => {
+            if (talkRoomId !== roomId || sim.roomId !== roomId ||
+                !presence.hotAdultBirthMatchesWire(npcId, sim.frame, x, y)) return false;
+            try {
+              if (readTransaction(archiveDb) !== false) return false;
+              const archived = conn.get(
+                'SELECT g.npc_id, g.room_id FROM main.npc_genealogy AS g ' +
+                'WHERE g.npc_id = ? AND g.room_id = ? AND NOT EXISTS ' +
+                '(SELECT 1 FROM main.npcs AS n WHERE n.npc_id = g.npc_id)',
+                [npcId, roomId],
+              );
+              return archived !== undefined && archived.npc_id === npcId && archived.room_id === roomId &&
+                readTransaction(archiveDb) === false;
+            } catch {
+              return false;
+            }
+          });
+        }
       }
     }
     npcFlushOf.set(sim, () => live.flush());

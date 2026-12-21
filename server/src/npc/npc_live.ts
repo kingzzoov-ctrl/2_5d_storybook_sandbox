@@ -181,6 +181,7 @@ type NativeSource = Readonly<{
   store: LivingWorldStore;
   lastStepFrame(): number;
   bodyOf(npcId: string): NpcActiveBody | null;
+  hotAdultBirthBodyOf(npcId: string): NpcActiveBody | null;
 }>;
 const nativeSources = new WeakMap<NpcLive, NativeSource>();
 
@@ -194,6 +195,12 @@ export function bindNativeNpcPresence(live: NpcLive, world: WorldSim, store: Liv
   return Object.freeze({
     bodyOf: (npcId: string, frame: number) =>
       attachment.ranInFrame(frame, source.lastStepFrame()) ? source.bodyOf(npcId) : null,
+    hotAdultBirthMatchesWire(npcId: string, frame: number, x: number, y: number): boolean {
+      if (!attachment.ranInFrame(frame, source.lastStepFrame())) return false;
+      const body = source.hotAdultBirthBodyOf(npcId);
+      return body !== null && body.npcId === npcId &&
+        onWireGrid(body.x - WIRE_OFFSET) === x && onWireGrid(body.y - WIRE_OFFSET) === y;
+    },
   });
 }
 
@@ -652,6 +659,10 @@ export function createNpcLive(
       const original = sim.activeBodyOf(npcId);
       const younger = kidRoster.has(npcId) ? kidSim.activeBodyOf(npcId) : null;
       return original && younger ? null : original ?? younger;
+    },
+    hotAdultBirthBodyOf(npcId) {
+      if (!ordinaryFile || nativeDialogue === undefined || health.failing || roster.has(npcId)) return null;
+      return kidSim.hotAdultBirthBodyOf(roomId, npcId);
     },
   });
   return live;
