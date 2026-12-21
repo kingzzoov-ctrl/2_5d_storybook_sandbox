@@ -25,6 +25,7 @@ const center=([x,y]:Foot)=>Object.freeze({x:x+.5,y:y+.5,z:0});
 const onPad=(p:Position,[x,y]:Foot)=>p.z===0&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.floor(p.x)===x&&Math.floor(p.y)===y;
 const sameFoot=(a:Foot,b:Foot)=>a[0]===b[0]&&a[1]===b[1];
 const UNCONFIRMED_CROSSING=Object.freeze({status:'crossing-commit-unconfirmed' as const});
+const ORCHARD_WORLD_SAVE_HELD=reason('orchard-world-save-unconfirmed');
 
 /** Do not interpret a missing or unreadable engine status as an idle connection. */
 export function dawnCreekTransactionState(db:SqlConnection):'idle'|'active'|'unknown' {
@@ -348,8 +349,9 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
       } catch {return holdUnconfirmedCrossing();}
     },
     /** Only network intent needed is a stable requestId. Neither a client map,
-     * coordinate nor party member can specify arrival or create permission. */
-    crossOwn(session:S,requestId:unknown) {
+     * coordinate nor party member can specify arrival or create permission.
+     * The optional hold check is owner-local, never part of the request. */
+    crossOwn(session:S,requestId:unknown,originalOrchardHold?:()=>'not-held'|'held'|'unavailable') {
       if(pendingCrossing!==null)return pendingCrossing;
       if(!id(requestId))return reason('bad-request-id');
       if(dawnCreekTransactionState(db)!=='idle')return reason('crossing-needs-own-transaction');
@@ -387,6 +389,13 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
             !creekChapter.verifiesDeparture(session,admission.proof)))return reason('own-creek-witness-required');
         if(a.region===orchard&&!orchardOrigin(a.actor,a.visit))return reason('own-orchard-entry-required');
         if(dawnCreekTransactionState(db)!=='active')return reason('crossing-needs-own-transaction');
+        // All original departure proof precedes this optional denial. Neither
+        // negative outcome can begin a visit write or claim an uncertain crossing.
+        if(a.region===creek&&dest===orchard&&originalOrchardHold){
+          const hold=originalOrchardHold();
+          if(hold==='held')return ORCHARD_WORLD_SAVE_HELD;
+          if(hold!=='not-held')return reason('store-unavailable');
+        }
         writeStarted=true;
         attempt={actor:a.actor,region:a.region,destination:dest,visit:a.visit,request:requestId};
         host.characterWrites?.transfer(a.actor,a.region,a.visit,dest);
@@ -413,6 +422,8 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
       };
       try {
         const outcome=db.transaction(writeCrossing);
+        if(outcome===ORCHARD_WORLD_SAVE_HELD&&dawnCreekTransactionState(db)!=='idle')
+          return reason('store-unavailable');
         const crossed=outcome.status==='crossed';
         if(crossed!==readyToCommit||(crossed&&dawnCreekTransactionState(db)!=='idle'))return holdUnconfirmedCrossing();
         return outcome;
