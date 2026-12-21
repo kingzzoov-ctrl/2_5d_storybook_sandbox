@@ -192,7 +192,16 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     .filter((op) => op.delta !== 0);
   const made = Math.max(1, Math.trunc(def.output ?? 1));
   const capacity = ctx as ActionContext & Partial<CraftCapacityReadPort>;
-  const space = capacity.inspectCraftCapacity?.(spendOps, made);
+  const exactWireSpool = itemId === 159 && def.station === 504 && def.recipeAnyTag === undefined && made === 10 &&
+    spendOps.length === 2 && spendOps[0]?.itemId === 116 && spendOps[0]?.delta === -1 &&
+    spendOps[1]?.itemId === 155 && spendOps[1]?.delta === -1;
+  // Reuse the installed ordinary overworld basis. The request selects the
+  // recipe, never the native proof or the capacity policy.
+  const nativeWireSpool = exactWireSpool && ctx.host !== null &&
+    ordinaryV1ExactCraftWorld.get(ctx.host)?.(ctx.state) === true;
+  const space = nativeWireSpool
+    ? capacity.inspectCraftCapacity?.(spendOps, made, true)
+    : capacity.inspectCraftCapacity?.(spendOps, made);
   if (space === 'baseline-unknown') {
     return { ok: false, kind: 'INVALID', reason: '背包暂时无法核对，请稍后重试；材料未扣' };
   }

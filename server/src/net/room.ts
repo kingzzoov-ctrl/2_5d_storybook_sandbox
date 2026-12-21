@@ -140,7 +140,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lookupActionHandler } from './actions/action_table.ts';
 import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
 import { SqliteDb } from '../db/driver.sqlite.ts';
-import { bindNativeLongPlayerSnapshotOmission } from '../sim/world_sim.ts';
+import { bindNativeLongPlayerSnapshotOmission, WorldSim } from '../sim/world_sim.ts';
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
 import type { StorefrontActionContext } from './actions/buy_item.ts';
 import type { PickupGroundPrefixPort } from './actions/material.ts';
@@ -2410,7 +2410,8 @@ type CraftCapacity = 'fits' | 'overflow' | 'not-applicable' | 'baseline-unknown'
 
 /** Server-only CRAFT read bound to the actor of this dispatch. */
 export interface CraftCapacityReadPort {
-  inspectCraftCapacity(materials: readonly InventoryOp[], outputCount: number): CraftCapacity;
+  inspectCraftCapacity(materials: readonly InventoryOp[], outputCount: number,
+    holdNativeWireSpoolOnDoubleOverflow?: true): CraftCapacity;
 }
 
 type CraftInventoryScope = {
@@ -5178,11 +5179,13 @@ export class RoomRuntime {
       itemIdsOf: (userId) => rt.authoritativeItemIds(userId),
       carryCapacityOf: (userId) => rt.carryCapacityOf(userId),
       ...(craftInventory === undefined ? {} : {
-        inspectCraftCapacity: (ops: readonly InventoryOp[], outputCount: number): CraftCapacity => {
+        inspectCraftCapacity: (ops: readonly InventoryOp[], outputCount: number,
+          holdNativeWireSpoolOnDoubleOverflow?: true): CraftCapacity => {
           if (craftInventory.persisted === undefined) craftInventory.persisted = rt.readCraftBaseline(actorId);
           const persisted = craftInventory.persisted;
           if (persisted === null) return 'baseline-unknown';
-          const overflow = rt.wouldOverflowCraft(actorId, ops, outputCount, persisted);
+          const overflow = rt.wouldOverflowCraft(actorId, ops, outputCount, persisted,
+            holdNativeWireSpoolOnDoubleOverflow === true && action === RoomAction.CRAFT && payload.itemId === 159);
           return overflow === null ? 'not-applicable' : overflow ? 'overflow' : 'fits';
         },
       }),
@@ -5920,10 +5923,12 @@ export class RoomRuntime {
    */
   private wouldOverflowCraft(
     userId: string, materials: readonly InventoryOp[], outputCount: number, baseline: number,
+    mayHoldWireSpoolDrift = false,
   ): boolean | null {
     const seat = this.members.get(userId);
     if (!seat?.connected || !Number.isSafeInteger(outputCount) || outputCount <= 0) return null;
     const host = this.worldSaveHost, tick = this.state.meta.tick;
+    const db = this.db, generation = this.memberGens.get(userId);
     try {
       const projection = this.inventoryDetailSource(userId);
       if (projection.source === 'host') return null;
@@ -5932,9 +5937,9 @@ export class RoomRuntime {
       if (!Number.isSafeInteger(local) || local < 0 ||
           !Number.isSafeInteger(capacity) || capacity < 0) return null;
 
-      // Old saves can carry a total that disagrees with the actual room bag.
-      // Leave their original reprojection/retry path alone.
-      if (projection.source === 'room' && projectInventoryTotal(projection.detail) !== local) return null;
+      const detailTotal = projection.source === 'room' ? projectInventoryTotal(projection.detail) : local;
+      const drift = detailTotal !== local;
+      if (drift && !mayHoldWireSpoolDrift) return null;
       const owned = this.itemCounts.get(userId);
       if ((projection.source === 'none') !== (owned === undefined)) return null;
       const afterSpend = new Map<number, number>(owned);
@@ -5962,6 +5967,29 @@ export class RoomRuntime {
 
       const debit = this.ac.readInventoryBounds(userId, before, net, capacity);
       const grant = this.ac.readInventoryBounds(userId, after, outputCount, capacity);
+      if (drift) {
+        // Keep the legacy path unless the native debit can pass but its gain
+        // and refund would both overflow after the room's real reprojection.
+        const [crystal, brass] = materials;
+        const seatRead = this.ordinaryStarterReads.get(seat);
+        if (outputCount !== 10 || materials.length !== 2 ||
+            crystal?.itemId !== 116 || crystal?.delta !== -1 ||
+            brass?.itemId !== 155 || brass?.delta !== -1 ||
+            !(db instanceof SqliteDb) || this.db !== db || this.status !== RoomStatus.OPEN ||
+            !(host instanceof WorldSim) || host.roomId !== this.id ||
+            host.inventoryDetailOf !== WorldSim.prototype.inventoryDetailOf ||
+            host.carrySlotsOf !== WorldSim.prototype.carrySlotsOf ||
+            generation === undefined || this.memberGens.get(userId) !== generation ||
+            seatRead === undefined || seatRead.generation !== generation || seatRead.uncertain ||
+            this.visitLedgers.has(userId) || this.itemCounts.get(userId) !== owned ||
+            (this.inventoryTotals.get(userId) ?? 0) !== local ||
+            !Number.isSafeInteger(baseline) || baseline < 0 || !Number.isSafeInteger(detailTotal) ||
+            !Number.isSafeInteger(before) || !Number.isSafeInteger(after) ||
+            !Number.isSafeInteger(after + outputCount) || !Number.isSafeInteger(after - net) ||
+            debit?.code !== null || grant?.code !== InventoryReject.OVERFLOW) return null;
+        const refund = this.ac.readInventoryBounds(userId, after, -net, capacity);
+        return refund?.code === InventoryReject.OVERFLOW ? true : null;
+      }
       if (!debit || !grant ||
           (debit.code !== null && debit.code !== InventoryReject.OVERFLOW) ||
           (grant.code !== null && grant.code !== InventoryReject.OVERFLOW)) return null;
