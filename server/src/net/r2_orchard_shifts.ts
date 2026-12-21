@@ -125,6 +125,10 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
         if(!a)return waiting('no-current-visit');
         const person=plans[desk].person,foot=ORCHARD_NODES[desk],p=w.playerPosition(a.actorId);
         if(!p||p.z!==0||Math.floor(p.x)!==foot[0]||Math.floor(p.y)!==foot[1])return waiting('visit-original-desk');
+        // Keep the two original feet distinct even if another visitor
+        // walks onto the NPC, which lives outside the player body map.
+        if(!host.clearFoot(a.actorId,foot)||!host.clearFoot(a.actorId,plans[desk].at))
+          return waiting('station-occupied');
         if(assignment(person)!==desk)return waiting(w.isNightNow()?'night':'other-shift');
         const witness=roles.attendingHolder(role(desk),person);
         if(!witness||witness.frame!==frame||witness.revision!==1||!visible(s,person,witness.x,witness.y))

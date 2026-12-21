@@ -860,7 +860,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   const residents=observations&&orchardResidents?mountOrchardResidents(observations,writers.adapters[orchard],
     {...domain,regionKey:orchard,mapVersion:ORCHARD_MAP,roomId:observations.room},orchardResidents,
     options.clock.nowMs(),phase=>openedSave()&&ownsInstallation(phase)&&
-      (phase==='installing'||(canWrite()&&readOrchardSaveHold?.()===false)),!!orchardShifts):null;
+      (phase==='installing'||(canWrite()&&readOrchardSaveHold?.()===false&&
+        (!orchardShifts||regions.accepts(orchard,ORCHARD_MAP)))),!!orchardShifts):null;
   let residentsSaved=!residents;
   const terraces=observations?bindOrchardTerraces(observations):null;
   const mills=observations&&terraces&&orchardMills?bindOrchardMills({
