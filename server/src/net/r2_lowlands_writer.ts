@@ -3,9 +3,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
 import {
-  observePlayerLedger, PLAYER_EQUIPMENT_TABLE, STARTING_INVENTORY_TABLE,
+  BLOB_MAX_BYTES, observePlayerLedger, PLAYER_EQUIPMENT_TABLE, STARTING_INVENTORY_TABLE, WORLD_STATE_TABLE,
   type KeyParts, type Row,
 } from '../db/repo.ts';
+import type { WorldSim } from '../sim/world_sim.ts';
+import { CAP, packFluidAmounts, readFluidAmounts } from '../world/fluid.ts';
 import type { FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
 
 import type { LowlandsArea as Area } from './r2_lowlands_gates.ts';
@@ -20,12 +22,22 @@ function digest(raw:unknown) {
   return createHash('sha256').update(raw).digest('hex');
 }
 
+const sameBytes=(actual:unknown,expected:Uint8Array)=>actual instanceof Uint8Array&&
+  actual.length===expected.length&&actual.every((byte,i)=>byte===expected[i]);
+type FinalFluidPin={
+  readonly live:()=>boolean;
+  readonly origin:(row:Row)=>boolean;
+  readonly prior:Uint8Array|null;
+  readonly levels:Uint8Array;
+};
+
 /** Intercept native DbLike writes, including period saves, starter rollback
  * and reconnect refreshes. Nested transactions use the driver's savepoints.
  * Never let a top-level check done before BEGIN stand in for this check. */
 class RoomDb extends SqliteDb {
   private readonly room:string;
   private readonly check:(actor:string,inventory?:unknown)=>void;
+  private finalFluid:FinalFluidPin|null=null;
   constructor(db:SqlConnection,room:string,check:(actor:string,inventory?:unknown)=>void) {
     super(db);
     this.room=room;
@@ -59,10 +71,71 @@ class RoomDb extends SqliteDb {
       return result;
     });
   }
+  /** The empty room's existing native dispose save, not a second writer.
+   * A small room can omit a new water page while saving changed terrain. */
+  saveFinalWorld(world:WorldSim,owns:()=>boolean,save:()=>boolean):boolean {
+    const db=this.connection();
+    const {grid,fluid,frame,sizeCells,worldSeed,biomeName}=world;
+    if(this.finalFluid||db.isTransactionActive?.()!==false||!owns()||
+        world.roomId!==this.room||sizeCells===512||fluid.width!==sizeCells||fluid.height!==sizeCells||
+        fluid.amount.length!==sizeCells*sizeCells||12+fluid.amount.length*4>BLOB_MAX_BYTES)return false;
+    if(fluid.amount.some((n,i)=>n<0||n>CAP||(n>0&&(fluid.solid[i]!==0||
+        grid.isSolidAt(i%sizeCells,Math.floor(i/sizeCells))))))return false;
+    const levels=packFluidAmounts(fluid),wet=fluid.amount.some(n=>n>0);
+    const chunks=[...grid.chunks].map(([key,chunk])=>({key,chunk,version:chunk.version}));
+    const origin=(row:Row)=>row.room_id===this.room&&row.seed===worldSeed&&
+      row.size_cells===sizeCells&&row.biome===biomeName;
+    const live=()=>owns()&&world.roomId===this.room&&world.grid===grid&&world.fluid===fluid&&
+      world.frame===frame&&world.worldSeed===worldSeed&&world.sizeCells===sizeCells&&world.biomeName===biomeName&&
+      grid.chunks.size===chunks.length&&chunks.every(({key,chunk,version})=>
+        grid.chunks.get(key)===chunk&&chunk.version===version)&&sameBytes(packFluidAmounts(fluid),levels);
+    const table=db.get('SELECT type FROM main.sqlite_master WHERE name=?',[WORLD_STATE_TABLE]);
+    if(table&&table.type!=='table')return false;
+    const old=table?this.get(WORLD_STATE_TABLE,{room_id:this.room}):undefined;
+    if(old&&!origin(old))return false;
+    let prior:Uint8Array|null=null;
+    if(old&&old.fluid_blob!==null){
+      const raw=old.fluid_blob, parsed=raw instanceof Uint8Array?readFluidAmounts(raw):null;
+      if(!(raw instanceof Uint8Array)||!parsed||parsed.width!==sizeCells||parsed.height!==sizeCells||
+          parsed.amount.some(n=>n<0||n>CAP))return false;
+      prior=Uint8Array.from(raw);
+    }
+    if(!live()||db.isTransactionActive?.()!==false)return false;
+    this.finalFluid={live,origin,prior,levels};
+    try {
+      if(!save()||!live()||db.isTransactionActive?.()!==false)return false;
+      const row=this.get(WORLD_STATE_TABLE,{room_id:this.room});
+      return !!row&&origin(row)&&(sameBytes(row.fluid_blob,levels)||
+        (row.fluid_blob===null&&!wet&&prior===null))&&live()&&db.isTransactionActive?.()===false;
+    } finally {this.finalFluid=null;}
+  }
   override insert(name:string,row:Row) {
     return this.write(name,row,undefined,()=>super.insert(name,row));
   }
   override update(name:string,key:KeyParts,patch:Row) {
+    const final=this.finalFluid, prior=final?.prior;
+    if(final&&prior&&name===WORLD_STATE_TABLE&&patch.fluid_blob===null){
+      const db=this.connection();
+      if(key.room_id!==this.room||!final.origin(patch)||!final.live()||
+          db.isTransactionActive?.()!==false)throw Error('Unconfirmed Lowlands final water scope');
+      const committed=this.transaction(()=>{
+        const before=super.get(name,key);
+        if(db.isTransactionActive?.()!==true||!final.live()||!before||!final.origin(before)||
+            !sameBytes(before.fluid_blob,prior)||!sameBytes(before.fluid_blob,final.levels))
+          throw Error('Unconfirmed original Lowlands water page');
+        // NULL from this native omission is not a command to clear water.
+        // Keep the exact row bytes in place; a real new page is never replaced.
+        const {fluid_blob:_omitted,...rest}=patch;
+        const changed=super.update(name,key,rest);
+        const row=super.get(name,key);
+        if(changed!==1||!row||!final.origin(row)||row.frame!==rest.frame||
+            row.updated_at!==rest.updated_at||!sameBytes(row.fluid_blob,prior)||!final.live()||
+            db.isTransactionActive?.()!==true)throw Error('Unconfirmed Lowlands final water row');
+        return changed;
+      });
+      if(db.isTransactionActive?.()!==false)throw Error('Unconfirmed Lowlands final water commit');
+      return committed;
+    }
     return this.write(name,key,patch,()=>super.update(name,key,patch));
   }
   override delete(name:string,key:KeyParts) {

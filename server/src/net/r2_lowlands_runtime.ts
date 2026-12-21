@@ -554,17 +554,18 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     draining=placing=true;
     try {
       for(const region of areas){
-        const room=runtime(region);
+        const room=runtime(region),store=writers.adapters[region];
         try {
           if(closing[region]==='closed'||!validSave()||dawnCreekTransactionState(db)!=='idle')continue;
           if(closing[region]==='unsaved'){
-            if(!room.saveWorldNow('dispose')||dawnCreekTransactionState(db)!=='idle')continue;
+            if(!store.saveFinalWorld(sim(region),()=>validSave()&&ownsInstallation('ready'),
+                ()=>room.saveWorldNow('dispose'))||dawnCreekTransactionState(db)!=='idle')continue;
             const r=room.lastSaveReport;
             if(!r||r.memRow!==1||r.systemsRow!==1||r.hpSkipped||r.ledgerDropped||r.systemsDropped)continue;
             closing[region]='saved';
           }
-          if(validSave()&&room.closeSavedEmptyVisit(writers.adapters[region])&&
-              dawnCreekTransactionState(db)==='idle')closing[region]='closed';
+          if(validSave()&&ownsInstallation('ready')&&room.closeSavedEmptyVisit(store)&&
+              dawnCreekTransactionState(db)==='idle'&&ownsInstallation('ready'))closing[region]='closed';
         } catch { /* Keep this room's phase for the next scheduler call. */ }
       }
       if(report().complete){
