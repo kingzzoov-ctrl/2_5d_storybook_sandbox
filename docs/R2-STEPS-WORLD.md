@@ -381,7 +381,7 @@
 
 > [云缆背风本岸路作者稿](R2-WLD-07-CLOUD-LEE-APRON-WALKBACK.author.json) 只记旧图内原工作脚、东台和三格窄口；原牌属有状态隔离练习，东台不是离岛入口。
 
-> 上轮子项交接｜[#722](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/722) 云缆背风撤路、[#725](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/725) 绥樱竹架至外梯均是已铺本岸的作者稿，尚未接入。 仅静审，未运行。
+> 上轮子项交接｜[#722](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/722) 云缆背风撤路、[#725](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/725) 绯樱竹架至外梯均是已铺本岸的作者稿，尚未接入。 仅静审，未运行。
 
 > [糖汐首次低沟尺作者稿](R2-WLD-07-SUGAR-LOW-GAUGE-RETURN.author.json) 只记去回两条原短步路与原训练动作；成功只记同人训练标记，不是只读权限、不领件或写正式章。
 
