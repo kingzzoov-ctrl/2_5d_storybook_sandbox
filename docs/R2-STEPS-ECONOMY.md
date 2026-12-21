@@ -104,6 +104,8 @@
 
 ## R2-ECO-04
 
+> 执行中：经济代理｜V1 #303 干地真铺、本人撤回与同根库存保存｜12 月 21 日 12:30 北京时间｜基线 `ab04e1aadca76ad902806c41185fa1ff0c05ced9`
+
 > **真实拾取双粒凭据留草稿**｜[#600](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/600) 叠在 [#591](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/591) 上，真入包、原批两单位和旧回执同事务；并非包内五粒分粮或磨粉。 仅静态复核，未运行。
 
 > **加工前**　[河原双磨试转](R2-ORCHARD-MILL-RACES.md)使用当场回流，制动试转后无剩余动力。后续须核真实料斗、在岗人、保留的一粒和两台实秤。
