@@ -7013,7 +7013,15 @@ export class WorldSim {
          `flags.cleanse === true` ⇒ 先过 `cleansePrankBuffs` 再挂新 buff。
          ⚠️ 判据只看**食物自带的 flag**,不看 id:612 的语义在内容表里,
             在编排层再写一次 `itemId === 612` 就是第二份实现。 */
-      const next = foodBuffFrom(food);
+      // Keep the original instant-cleanse marker and receipt without a timed
+      // stat dose. The existing assembly mark is provenance, not use authority.
+      const instantMintMarker = itemId === 612 && targetId === actorId && food.durationSec === 0 &&
+        Number.isFinite(food.instantHealHp) && food.instantHealHp > 0 && food.flags.cleanse === true &&
+        Object.keys(food.statMods).length === 0 && ordinaryV1ProgressionRead.has(this) &&
+        this.playerIds.has(actorId) && this.physics.bodies.has(actorId) && this.vitals.get(actorId) !== null;
+      const next = instantMintMarker
+        ? foodBuffFrom(food, { statMods: mergeFoodBuffs([]) })
+        : foodBuffFrom(food);
       const kept = next.flags.cleanse === true
         ? cleansePrankBuffs(this.foodBuffs.get(actorId) ?? [])
         : (this.foodBuffs.get(actorId) ?? []);
