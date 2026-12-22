@@ -243,8 +243,22 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     },
     readOwn(s:S) {
       if(!outerBoundary())return no('opening-needs-outer-transaction');
-      try {const a=own(s);return a?view(state(a.actor),s,a):no('no-current-dawn-seat');}
-      catch{return no('opening-store-unavailable');}
+      try {
+        const a=own(s);if(!a)return no('no-current-dawn-seat');
+        const page=state(a.actor);
+        if(bench===null||page.phase<4||page.route!=='workshop'||page.pending!==null)return view(page,s,a);
+        const member=runtime.members.get(a.actor), body=world.physics.bodies.get(a.actor);
+        const sceneState=runtime.state, tick=sceneState.meta.tick;
+        const sameBody=()=>{
+          const now=world.playerPosition(a.actor);
+          return !closed&&outerBoundary()&&runtime.state===sceneState&&runtime.state.meta.tick===tick&&
+            member?.connected===true&&runtime.members.get(a.actor)===member&&body?.id===a.actor&&
+            world.physics.bodies.get(a.actor)===body&&now!==null&&now.x===a.body.x&&now.y===a.body.y&&now.z===a.body.z;
+        };
+        const result=view(page,s,a);
+        const receipt=sameBody()?bench.readWoodShift(s,a,page.phase,sameBody):null;
+        return receipt===null?result:Object.freeze({...result,woodShiftReceipt:receipt});
+      }catch{return no('opening-store-unavailable');}
     },
     inspectFountain:(s:S)=>plain(s,'inspect-fountain'),
     confirmFountain:(s:S)=>plain(s,'confirm-fountain'),
