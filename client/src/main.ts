@@ -1048,6 +1048,45 @@ function main(): void {
       // No retry or receipt attribution. An unchanged unknown can be checked after a real reconnect.
     }
   };
+  // The chosen mint drink uses the same native touch actor and real bag as
+  // the other explicit food controls; selection alone never consumes it.
+  const phoneMint = (() => {
+    const itemId = 612;
+    let selection: { welcome: object; bag: typeof bag } | null = null;
+    let pending: { welcome: object; count: number } | null = null;
+    const countOf = () => bag.find((b) => b.id === itemId)?.count ?? 0;
+    const read = (): PhoneTeaPaint | null => {
+      const welcome = phoneTeaWelcome(), picked = selection, count = countOf();
+      if (welcome === null || picked === null || picked.welcome !== welcome || lastItemId !== itemId ||
+          !Number.isSafeInteger(count) || count <= 0) return null;
+      if (pending?.welcome === welcome) {
+        // The next real inventory is not a receipt. Only an explicit new
+        // selection after a lower visible count can arm a different drink.
+        return { welcome, selection: picked, bag, count, verify: true, itemId,
+          ...(count < pending.count ? { reselect: true as const } : {}) };
+      }
+      return picked.bag === bag ? { welcome, selection: picked, bag, count, verify: false, itemId } : null;
+    };
+    return {
+      itemId,
+      read,
+      select(id: number) {
+        const welcome = id === itemId ? phoneTeaWelcome() : null;
+        selection = welcome === null ? null : { welcome, bag };
+        if (welcome !== null && pending?.welcome === welcome && countOf() < pending.count) pending = null;
+      },
+      drink(painted: PhoneTeaPaint) {
+        const live = read();
+        if (live === null || live.verify || !samePhoneTeaPaint(painted, live) || handle.textInputActive()) return;
+        pending = { welcome: live.welcome, count: live.count };
+        try {
+          if (!actionEntry.useItem({ itemId }).sent) pending = null;
+        } catch {
+          // No inferred payment, heal or cleanse; do not auto-retry an uncertain send.
+        }
+      },
+    };
+  })();
   gameHud.mount(root, {
     onPrompt: () => { performPrompt(promptNow().action); },
     onGuardedPrompt: (offer, talk) => {
@@ -1076,9 +1115,15 @@ function main(): void {
         phoneToastSelection = toastWelcome === null ? null : { welcome: toastWelcome, bag };
         if (toastWelcome !== null && phoneToastAttempt?.welcome === toastWelcome &&
             phoneToastCount() < phoneToastAttempt.count) phoneToastAttempt = null;
+        phoneMint.select(id);
       },
-      readPhoneTea: () => lastItemId === phoneToastId ? readPhoneToast() : readPhoneTea(),
-      onPhoneTea: (paint) => (paint.itemId === phoneToastId ? eatPhoneToast(paint) : drinkPhoneTea(paint)),
+      readPhoneTea: () => lastItemId === phoneMint.itemId ? phoneMint.read() :
+        lastItemId === phoneToastId ? readPhoneToast() : readPhoneTea(),
+      onPhoneTea: (paint) => {
+        if (paint.itemId === phoneMint.itemId) phoneMint.drink(paint);
+        else if (paint.itemId === phoneToastId) eatPhoneToast(paint);
+        else drinkPhoneTea(paint);
+      },
       canPlacePhoneTea: (rect) => {
         if (touchBar.active !== UiPanel.NONE || handle.textInputActive() ||
             touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() ||
