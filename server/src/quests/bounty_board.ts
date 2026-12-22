@@ -34,6 +34,7 @@ import type {
 } from '../npc/bounty_port.ts';
 import type { LivingWorldStore, PlayerInventoryPort, QuestRow, QuestStatus } from '../npc/livingworld_types.ts';
 import { acceptQuest, listBoard, turnIn } from './dynamic_quest.ts';
+import { bindNativeBountyOutcome } from './native_bounty_recovery.ts';
 import { tierOfValue } from './valuation.ts';
 
 /** 每人同时在手(已接、未结算)的悬赏数上限。 */
@@ -129,7 +130,7 @@ export function createBountyBoard(store: LivingWorldStore, roomId: string): Boun
     },
 
     turnIn(inv: PlayerInventoryPort, req: { questId: string; playerId: string; nowMs: number }): BountyTurnInOutcome {
-      const r = turnIn(settlementStore, inv, req);
+      const r = turnIn(settlementStore,inv,req,bindNativeBountyOutcome(store,roomId));
       if (r.ok) {
         return { ok: true, questId: r.quest.questId, issuerNpcId: r.quest.issuerNpcId, delivered: r.delivered, rewarded: r.rewarded };
       }
