@@ -98,6 +98,7 @@ import { resolveUserId, withUserId } from './net/identity.ts';
 import { TAP_MAX_MS, TAP_MAX_TRAVEL_PX, tapAttackVerdict } from './net/touch_intent.ts';
 import { createTouchBar, panelOfButtonId, touchButtons, type TouchButtonId } from './ui/touch_bar.ts';
 import { createTouchActions } from './ui/touch_actions.ts';
+import { createPhoneRest, type PhoneRestFoot } from './ui/phone_rest.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
 import { isOwnAlchemyLabRefusal, isOwnAlchemySuccess, type AlchemySentAction } from './ui/alchemy_panel.ts';
 import { createBountyPanel } from './ui/bounty_panel.ts';
@@ -223,6 +224,7 @@ function main(): void {
   let phoneAlchemyReceipt: ((receipt: EntryReceipt) => boolean) | undefined;
   let onNpcDialogueLinkLost: (() => void) | undefined;
   let onMobileBackpack: ((inv: InventoryFrame | null) => void) | undefined;
+  let phoneRest: ReturnType<typeof createPhoneRest> | undefined;
   let touchBountyFrames: {
     retire(): void;
     inventory(items: unknown): void;
@@ -371,8 +373,11 @@ function main(): void {
        全在 `net/action_entry.ts`(零 import、`tests/WS-FND-35-client-entry.test.ts` 有断言);
         键位表在 `net/action_binding.ts`。本文件只做**装配根**:把真会话注进端口。
         —— 把判定留在不可测的入口里,正是本仓反复记的"改坏了没人知道"。 */
+  const nativeActionPorts = sessionPorts(() => session);
   const actionEntry = new ActionEntry({
-    ...sessionPorts(() => session),
+    ...nativeActionPorts,
+    sendAction: (intent) => intent.action === 'SLEEP' && phoneRest !== undefined
+      ? phoneRest.passSleepSend(() => nativeActionPorts.sendAction(intent)) : nativeActionPorts.sendAction(intent),
     gatherViewBlock: ({ x, y }) => gatherViewBlockAt(x, y),
     alchemySendGate: (request) => phoneAlchemySendGate?.(request) ?? null,
   }, () => ({ mainlineStep: mainlineView?.step, isTool: toolFlagOf, craftProductName }));
@@ -727,6 +732,7 @@ function main(): void {
           actionEntry.onActionResult(r);
           /* 炼金回执(含被拒)都递给触屏炼金面板:被拒也要让它的轮询停下。`alchemyPanel` 在下面才创建,回执是异步到的,那时早已初始化。 */
           if (r.action === 'USE_ALCHEMY_FURNACE') alchemyPanel.onResult(r);
+          if (r.action === 'SLEEP') phoneRest?.receive(r);
           /* ★ WS-FND-269:悬赏回执。LIST 成功 ⇒ 整体替换板面(面板与头顶标识共用 `bountyRows`);「这个世界没有板」⇒ 停轮询;
              ACCEPT / TURN_IN 的话走飘字序号(连续两句相同文案也不会被吞);成功的接取 / 交付要立刻再要一次板面。
              `bountyPanel` 在下面才创建,回执是异步到的,那时早已初始化(与 `alchemyPanel` 同一写法)。 */
@@ -1165,6 +1171,8 @@ function main(): void {
     };
   })();
   gameHud.mount(root, {
+    readPhoneRest: () => phoneRest?.read() ?? null,
+    onPhoneRest: (paint) => phoneRest?.activate(paint),
     onPrompt: () => { performPrompt(promptNow().action); },
     onGuardedPrompt: (offer, talk) => {
       const next = promptNow();
@@ -1770,6 +1778,69 @@ function main(): void {
     };
   }
 
+  // The original single bed is only a local interaction hint. The server still
+  // decides COZY_BEDROOM from its native room scan, and the action has no target payload.
+  if (coarsePointer && session !== null) {
+    const restOwner = () => {
+      const current = session, welcome = desktopCraftWelcome;
+      return current !== null && welcome !== null && current.ordinaryActionViewReady &&
+        current.connectionTerrain.ready && craftLabelLink?.firstWelcome === welcome &&
+        welcome.session === current && welcome.epoch === current.epoch &&
+        welcome.actorId === handle.store.localPlayerId && welcome.roomId === handle.store.state.roomId ? welcome : null;
+    };
+    const nearOriginalBed = (): PhoneRestFoot | null => {
+      const owner = restOwner();
+      if (owner === null || touchBar.active !== UiPanel.NONE || handle.textInputActive() ||
+          touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() ||
+          npcPanel.isOpen() || merchantShelf?.isOpen() === true) return null;
+      const me = handle.store.state.players.find((p) => p.id === owner.actorId);
+      if (me === undefined || !Number.isFinite(me.hp) || me.hp <= 0 ||
+          STATE_FLAG_NAMES[me.stateFlag] !== 'NORMAL' ||
+          !Number.isFinite(me.x) || !Number.isFinite(me.y) || !Number.isFinite(me.z)) return null;
+      const foot = cellUnder(me);
+      const predicted = cellUnder(predictor.pos);
+      if (predicted.x !== foot.x || predicted.y !== foot.y) return null;
+      const terrain = owner.session.connectionTerrain;
+      const currentWord = (x: number, y: number): number | null => {
+        if (x < 0 || y < 0 || gatherViewBlockAt(x, y) !== null) return null;
+        const cx = Math.floor(x / CHUNK_SIZE), cy = Math.floor(y / CHUNK_SIZE);
+        return terrain.get(terrainChunkKey(cx, cy))?.tiles[(y - cy * CHUNK_SIZE) * CHUNK_SIZE + x - cx * CHUNK_SIZE] ?? null;
+      };
+      const footWord = currentWord(foot.x, foot.y);
+      if (footWord === null) return null;
+      const at = unpackTile(footWord);
+      if (isFluidBase(at.base) || isSolidObj(at.obj) || groundZOf(at) !== me.z) return null;
+      for (const [dx, dy] of [[-1, 0], [0, -1], [1, 0], [0, 1]] as const) {
+        const bedX = foot.x + dx, bedY = foot.y + dy;
+        const bedWord = currentWord(bedX, bedY);
+        if (bedWord === null) continue;
+        const bed = unpackTile(bedWord);
+        if (bed.obj === 517 && !isFluidBase(bed.base) && groundZOf(bed) === me.z &&
+            promptNow().action.kind === 'none' && restOwner() === owner) {
+          return { owner, transport: { session: owner.session, epoch: owner.epoch },
+            x: foot.x, y: foot.y, bedX, bedY, footWord, bedWord };
+        }
+      }
+      return null;
+    };
+    phoneRest = createPhoneRest({
+      owner: restOwner,
+      // The raw action write checks actual OPEN. Do not require a gameplay
+      // view to record old K traffic, only its actual native connection generation.
+      transport: () => {
+        const wire = session;
+        return wire === null ? null : { session: wire, epoch: wire.epoch };
+      },
+      nearby: nearOriginalBed,
+      send: () => {
+        const out = actionEntry.sleep();
+        lastAction = out.status;
+        return out.sent;
+      },
+      say: (text) => { lastNotice = text; noticeSeq += 1; },
+    });
+  }
+
   /**
    * ★ WS-FND-166:**UI 与摇杆 / 攻击的互斥** —— 先判 UI,再判摇杆。
    *
@@ -2077,6 +2148,7 @@ function main(): void {
           prompt: promptNow().text,
         }),
         offerPrompt: jellyOfferToPaint(meState),
+        restPrompt: phoneRest?.read() ?? null,
         toast: toastText,
         bag, bagCapacity, heldItemId: lastItemId,
         /* ★ WS-FND-485:点放模式开着 ⇒ 手持行补「点地放置中」(`ui/game_hud.ts#heldLineOf`),让人看得出下一次轻点空地会放东西而不是攻击。 */

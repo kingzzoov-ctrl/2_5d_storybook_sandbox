@@ -12,6 +12,8 @@ import {
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
 import { ODDITY_ID_MIN, ODDITY_SUFFIX_DIGITS, disambiguateNames } from './alchemy_panel.ts';
 import type { PromptAction } from '../stage/prank_target.ts';
+import { TAP_MAX_MS, TAP_MAX_TRAVEL_PX } from '../net/touch_intent.ts';
+import { samePhoneRestPrompt, type PhoneRestPrompt } from './phone_rest.ts';
 
 /** 与显示的文字同一次决策所得的付费动作;只作界面意图证据,不代表服务端许可。 */
 export interface GameHudOfferPrompt {
@@ -40,6 +42,8 @@ export interface GameHudView {
   /** 有验证要求的献祭:一并绘制文字和动作证据,不能将证据贴到另一条普通提示上。 */
   offerPrompt?: GameHudOfferPrompt;
   talkPrompt?: GameHudTalkPrompt;
+  /** Only the actually rendered native bedside rest affordance. */
+  restPrompt?: PhoneRestPrompt | null;
   /** 最近一条反馈(动作回执 / 台词);空串 = 不显示 */
   toast: string;
   /** 背包明细(按物品 id 升序);来自服务端的 `inventory` 帧 */
@@ -125,6 +129,8 @@ export interface GameHudEvents {
   onPrompt?: () => void;
   /** true 表示已处理或阻止本次点击;不再走旧分派。只传实际写进卡片的意图。 */
   onGuardedPrompt?: (offer: GameHudOfferPrompt | null, talk?: GameHudTalkPrompt | null) => boolean;
+  readPhoneRest?: () => PhoneRestPrompt | null;
+  onPhoneRest?: (painted: PhoneRestPrompt) => void;
   /** 快捷栏某一格被点(传物品 id) */
   onSelectItem?: (itemId: number) => void;
   /** 只选手机快栏当前真包里的物件，不调用原点放开关。 */
@@ -271,6 +277,7 @@ const S_TEXT_CAP = 'max-height:56px;overflow:hidden;line-height:18px;';
 const S_BAR = 'height:12px;border-radius:6px;background:rgba(0,0,0,.35);overflow:hidden;margin-top:5px;';
 
 type PhoneTeaExposure = { readonly paint: PhoneTeaPaint };
+type PhoneRestExposure = { readonly prompt: PhoneRestPrompt };
 
 type PhoneTeaElements = {
   card: HTMLElement; content: HTMLElement; healthText: HTMLElement; button: HTMLDivElement; verify: HTMLElement;
@@ -320,6 +327,7 @@ export function createGameHud(): GameHud {
   let toastUntil = 0;
   let paintedOffer: GameHudOfferPrompt | null = null;
   let paintedTalk: GameHudTalkPrompt | null = null;
+  let paintedRest: PhoneRestExposure | null = null;
 
   type PageKey = 'Space:0' | 'Enter:0' | 'NumpadEnter:3';
   /** Null welcome means the button swallowed a real first down but never admitted its action. */
@@ -533,8 +541,55 @@ export function createGameHud(): GameHud {
       prompt.id = 'gh_prompt';
       prompt.style.pointerEvents = 'auto';
       prompt.style.cursor = 'pointer';
+      const restLabel = (rest: PhoneRestPrompt): string => rest.waiting ? '休息待确认' : '床边休息';
+      const sameRestExposure = (ev: PointerEvent) => {
+        const shown = paintedRest;
+        if (keysDisposed || shown === null || shown.prompt.waiting || !prompt.isConnected ||
+            prompt.style.display === 'none' || prompt.textContent !== restLabel(shown.prompt) ||
+            !samePhoneRestPrompt(shown.prompt, events?.readPhoneRest?.() ?? null)) return null;
+        const rect = prompt.getBoundingClientRect(), viewport = prompt.ownerDocument.defaultView;
+        return viewport !== null && rect.width >= 44 && rect.height >= 44 && rect.left >= 0 && rect.top >= 0 &&
+          rect.right <= viewport.innerWidth && rect.bottom <= viewport.innerHeight &&
+          ev.clientX >= rect.left && ev.clientX <= rect.right &&
+          ev.clientY >= rect.top && ev.clientY <= rect.bottom ? shown : null;
+      };
+      type RestPress = { pointer: number; type: string; shown: PhoneRestExposure; x: number; y: number; at: number };
+      let restPress: RestPress | null = null;
+      const cancelRest = (ev: PointerEvent) => {
+        if (restPress?.pointer === ev.pointerId) restPress = null;
+      };
+      const restMoved = (ev: PointerEvent, p: RestPress) =>
+        Math.hypot(ev.clientX - p.x, ev.clientY - p.y) > TAP_MAX_TRAVEL_PX;
+      prompt.addEventListener('pointercancel', cancelRest);
+      prompt.addEventListener('lostpointercapture', cancelRest);
+      prompt.addEventListener('pointerleave', cancelRest);
+      prompt.addEventListener('pointermove', (ev) => {
+        const p = restPress;
+        if (p !== null && p.pointer === ev.pointerId && (restMoved(ev, p) || sameRestExposure(ev) !== p.shown)) cancelRest(ev);
+      });
+      prompt.addEventListener('pointerup', (ev) => {
+        const p = restPress;
+        if (p === null || p.pointer !== ev.pointerId) return;
+        restPress = null;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const ms = ev.timeStamp - p.at;
+        if (ev.isTrusted && ev.isPrimary && ev.button === 0 && ev.pointerType === p.type &&
+            ms >= 0 && ms <= TAP_MAX_MS && !restMoved(ev, p) && sameRestExposure(ev) === p.shown) {
+          events?.onPhoneRest?.(p.shown.prompt);
+        }
+      });
       prompt.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
+        if (paintedRest !== null) {
+          ev.stopPropagation();
+          if (!ev.isTrusted || !ev.isPrimary || ev.button !== 0 ||
+              (ev.pointerType !== 'touch' && ev.pointerType !== 'pen')) return;
+          const shown = sameRestExposure(ev);
+          restPress = shown === null ? null : { pointer: ev.pointerId, type: ev.pointerType,
+            shown, x: ev.clientX, y: ev.clientY, at: ev.timeStamp };
+          return; // A stale bedside card never falls through to talk, pickup, an offering or a prank.
+        }
         const visible = prompt.isConnected && prompt.style.display !== 'none';
         const shown = visible && paintedOffer?.text === prompt.textContent ? paintedOffer : null;
         const talk = visible && paintedTalk?.text === prompt.textContent ? paintedTalk : null;
@@ -802,8 +857,28 @@ export function createGameHud(): GameHud {
           : '';
       }
 
-      const promptText = view.offerPrompt?.text ?? view.prompt;
-      els.prompt.style.display = promptText === '' ? 'none' : 'block';
+      const rest = !keysDisposed && view.online && view.offerPrompt === undefined && view.talkPrompt === undefined
+        ? view.restPrompt ?? null : null;
+      const hadRest = paintedRest !== null;
+      if (rest === null) paintedRest = null;
+      else if (!samePhoneRestPrompt(paintedRest?.prompt ?? null, rest)) paintedRest = { prompt: rest };
+      const promptText = rest === null ? view.offerPrompt?.text ?? view.prompt
+        : rest.waiting ? '休息待确认' : '床边休息';
+      els.prompt.style.display = promptText === '' ? 'none' : rest === null ? 'block' : 'grid';
+      if (rest !== null || hadRest) {
+        els.prompt.style.minHeight = rest === null ? '' : '44px';
+        els.prompt.style.minWidth = rest === null ? '' : '44px';
+        els.prompt.style.boxSizing = rest === null ? '' : 'border-box';
+        els.prompt.style.placeItems = rest === null ? '' : 'center';
+        els.prompt.style.touchAction = rest === null ? '' : 'none';
+        if (rest === null) {
+          els.prompt.removeAttribute('role');
+          els.prompt.removeAttribute('aria-disabled');
+        } else {
+          els.prompt.setAttribute('role', rest.waiting ? 'status' : 'button');
+          els.prompt.setAttribute('aria-disabled', String(rest.waiting));
+        }
+      }
       els.prompt.textContent = promptText;
       paintedOffer = promptText === '' ? null : view.offerPrompt ?? null;
       const talk = view.talkPrompt;
