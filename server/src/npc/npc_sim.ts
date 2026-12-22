@@ -547,7 +547,9 @@ interface Agent {
   done: boolean;
   waitUntilMs: number;
   /** 仅普通文件档本轮实到家工时，不落档；换目标或取消即作废。 */
-  craftHomeWork: Readonly<{ x: number; y: number; untilMs: number; recipeStamp?: string }> | null;
+  craftHomeWork: Readonly<{
+    x: number; y: number; untilMs: number; recipeStamp?: string; openedUnderSeatLife?: Readonly<LifeState>;
+  }> | null;
   stuckTicks: number;
   stallTicks: number;
   bestDist: number;
@@ -1657,6 +1659,21 @@ export function createNpcSim(
     a.done = true;
   }
 
+  function actualSeatLifeAtCraftOpen(a: Agent): Readonly<LifeState> | undefined {
+    if (ordinarySeatXp?.roomId !== roomId || ordinaryCraftHomeRoom !== roomId ||
+        a.mode !== 'NEAR' || a.stage !== 'ADULT' || a.gone || tethered(a)) return undefined;
+    try {
+      const row = store.getNpc(a.npcId);
+      if (row === null || row.roomId !== roomId || row.npcId !== a.npcId || row.stage !== 'ADULT' ||
+          store.getGenealogy(a.npcId) !== null) return undefined;
+      const life = ordinarySeatXp.lifeOf(row);
+      return life === undefined ? undefined : { ...life };
+    } catch {
+      // An unconfirmed optional owner must not change the original craft.
+      return undefined;
+    }
+  }
+
   function actCraft(a: Agent, nowMs: number): void {
     const checkHome = checksCraftHome(a);
     const bindRecipe = checkHome && ordinaryBirthStage?.roomId === roomId;
@@ -1681,7 +1698,9 @@ export function createNpcSim(
         a.target = null;
         a.waitUntilMs = untilMs;
         if (checkHome) {
-          const work = { x: target.x, y: target.y, untilMs };
+          const openedUnderSeatLife = recipeStamp === undefined ? actualSeatLifeAtCraftOpen(a) : undefined;
+          const work = { x: target.x, y: target.y, untilMs,
+            ...(openedUnderSeatLife === undefined ? {} : { openedUnderSeatLife }) };
           a.craftHomeWork = recipeStamp === undefined ? work : { ...work, recipeStamp };
         }
       } else if (r === 'GAVE_UP') {
@@ -2092,21 +2111,36 @@ export function createNpcSim(
       if (ordinarySeatXp?.roomId !== progress.roomId || roomId !== progress.roomId) return;
       const a = agents.find(actor => actor.npcId === progress.seatId && actor.stage === 'ADULT' && !actor.gone);
       if (a === undefined) return;
-      if (a.pendingXp === 0 && a.pendingSeatLife === null) {
-        // No dirty personal gain is not proof the fast brain already saw the new incumbent.
-        // Reuse only this brain's exact previous projection and the actual committed incoming row.
-        const incoming = progress.currentLife;
-        if (incoming === undefined || incoming.generation !== progress.previousLife.generation + 1 ||
-            incoming.bornAtMs <= progress.previousLife.bornAtMs ||
-            !sameSeatLife(a.projectedSeatLife, progress.previousLife)) return;
+      const clean = a.pendingXp === 0 && a.pendingSeatLife === null;
+      const priorProjection = clean && sameSeatLife(a.projectedSeatLife, progress.previousLife);
+      const work = a.craftHomeWork;
+      const priorWork = work !== null && work.recipeStamp === undefined &&
+        a.mode === 'NEAR' && a.behavior === 'CRAFT' && !a.done && a.target === null &&
+        work.untilMs === a.waitUntilMs &&
+        sameSeatLife(work.openedUnderSeatLife ?? null, progress.previousLife);
+      // A same-seat ID or an old work timer alone cannot prove either person.
+      const incoming = progress.currentLife;
+      let confirmed = false;
+      if ((priorProjection || priorWork) && incoming !== undefined &&
+          incoming.generation === progress.previousLife.generation + 1 &&
+          incoming.bornAtMs > progress.previousLife.bornAtMs) {
         try {
           const live = store.getNpc(progress.seatId);
-          if (live === null || live.npcId !== a.npcId || live.roomId !== roomId || live.stage !== 'ADULT' ||
-              live.level !== progress.level || live.xp !== progress.xp ||
-              !sameSeatLife(incoming, ordinarySeatXp.lifeOf(live))) return;
+          confirmed = live !== null && live.npcId === a.npcId && live.roomId === roomId && live.stage === 'ADULT' &&
+            live.level === progress.level && live.xp === progress.xp && sameSeatLife(incoming, ordinarySeatXp.lifeOf(live));
         } catch {
-          return; // An unconfirmed incoming row does not replace this projection.
+          // Do not cancel or re-key an original craft on an unconfirmed handover read.
         }
+      }
+      if (priorWork && confirmed && work !== null && a.craftHomeWork === work &&
+          !a.done && a.target === null && work.untilMs === a.waitUntilMs) {
+        // Recipe inputs and outputs were not touched; only retire this predecessor's work timer.
+        a.craftHomeWork = null;
+        a.waitUntilMs = 0;
+        a.done = true;
+      }
+      if (clean) {
+        if (!priorProjection || !confirmed) return;
       } else {
         if (a.pendingXp <= 0 || !sameSeatLife(a.pendingSeatLife, progress.previousLife)) return;
         // 原明确属于前任的个人增量照旧清除；职业和其他快脑事项原样。
