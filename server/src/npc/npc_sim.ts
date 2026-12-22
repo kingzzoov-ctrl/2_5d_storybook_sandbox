@@ -528,6 +528,8 @@ interface Agent {
   pendingXp: number;
   /** 非空表示整笔个人待写经验同属当前精确旧任；缺证或混任不删。 */
   pendingSeatLife: Readonly<LifeState> | null;
+  /** Lifetime corresponding to this fast brain's last proven personal progress projection. */
+  projectedSeatLife: Readonly<LifeState> | null;
   pendingClassXp: NpcClasses;
   x: number;
   y: number;
@@ -831,6 +833,8 @@ export function createNpcSim(
       npcId: row.npcId, confirmedBirthNpcId, name: row.name, stage: row.stage,
       level: Math.max(1, row.level), xp: Math.max(0, row.xp), classes: { ...row.classes },
       pendingXp: 0, pendingSeatLife: null, pendingClassXp: {},
+      projectedSeatLife: ordinarySeatXp?.roomId === roomId && row.roomId === roomId
+        ? ordinarySeatXp.lifeOf(row) ?? null : null,
       x, y, homeX: b.homeX, homeY: b.homeY,
       hp: b.hp, hunger: b.hunger, energy: b.energy, social: b.social,
       behavior: keep ? prev.behavior : b.behavior,
@@ -886,6 +890,8 @@ export function createNpcSim(
     a.xp = xp;
     a.classes = classes;
     a.stage = latest.stage;
+    a.projectedSeatLife = ordinarySeatXp?.roomId === roomId && latest.roomId === roomId
+      ? ordinarySeatXp.lifeOf(latest) ?? null : null;
     a.pendingXp = 0;
     a.pendingSeatLife = null;
     a.pendingClassXp = {};
@@ -2085,10 +2091,29 @@ export function createNpcSim(
     projectCommittedOrdinarySeatXp(progress: CommittedOrdinarySeatXp): void {
       if (ordinarySeatXp?.roomId !== progress.roomId || roomId !== progress.roomId) return;
       const a = agents.find(actor => actor.npcId === progress.seatId && actor.stage === 'ADULT' && !actor.gone);
-      if (a === undefined || a.pendingXp <= 0 || !sameSeatLife(a.pendingSeatLife, progress.previousLife)) return;
-      // 交接只归零个人经验，原岗位仍传艺；职业待写增量和其他快脑状态归原处理。
-      a.pendingXp = 0;
-      a.pendingSeatLife = null;
+      if (a === undefined) return;
+      if (a.pendingXp === 0 && a.pendingSeatLife === null) {
+        // No dirty personal gain is not proof the fast brain already saw the new incumbent.
+        // Reuse only this brain's exact previous projection and the actual committed incoming row.
+        const incoming = progress.currentLife;
+        if (incoming === undefined || incoming.generation !== progress.previousLife.generation + 1 ||
+            incoming.bornAtMs <= progress.previousLife.bornAtMs ||
+            !sameSeatLife(a.projectedSeatLife, progress.previousLife)) return;
+        try {
+          const live = store.getNpc(progress.seatId);
+          if (live === null || live.npcId !== a.npcId || live.roomId !== roomId || live.stage !== 'ADULT' ||
+              live.level !== progress.level || live.xp !== progress.xp ||
+              !sameSeatLife(incoming, ordinarySeatXp.lifeOf(live))) return;
+        } catch {
+          return; // An unconfirmed incoming row does not replace this projection.
+        }
+      } else {
+        if (a.pendingXp <= 0 || !sameSeatLife(a.pendingSeatLife, progress.previousLife)) return;
+        // 原明确属于前任的个人增量照旧清除；职业和其他快脑事项原样。
+        a.pendingXp = 0;
+        a.pendingSeatLife = null;
+      }
+      a.projectedSeatLife = progress.currentLife ?? null;
       a.level = progress.level;
       a.xp = progress.xp;
     },

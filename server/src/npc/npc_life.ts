@@ -78,6 +78,8 @@ export interface CommittedOrdinarySeatXp {
   roomId: string;
   seatId: string;
   previousLife: Readonly<LifeState>;
+  /** The exact incoming lifetime written by this same native handover. */
+  currentLife?: Readonly<LifeState>;
   level: number;
   xp: 0;
 }
@@ -276,7 +278,8 @@ function handOver(
   const seatedOrigin = origin === undefined ? undefined : recheckColdParentBirthRefsForHandover(store, origin, nowMs);
   const genes = heirState === null ? apprentice?.genes : heirState.genes;
   const state = genes === undefined ? seat.state : withBreedState(seat.state, { genes });
-  const next = withLifeState(state, { generation, bornAtMs: nowMs, spanMs: lifeSpanMs(roomId, seat.npcId, generation) });
+  const currentLife: LifeState = { generation, bornAtMs: nowMs, spanMs: lifeSpanMs(roomId, seat.npcId, generation) };
+  const next = withLifeState(state, currentLife);
   const level = Math.max(1, heir?.level ?? 1, Math.floor(seat.level * LIFE_HEIR_LEVEL_KEEP));
   const xp = 0;
   store.upsertNpc({
@@ -302,7 +305,7 @@ function handOver(
   });
   return {
     succession: { seatId: seat.npcId, generation, heirId: heir === null ? null : heir.npcId },
-    committedXp: origin === undefined ? null : { roomId, seatId: seat.npcId, previousLife: life, level, xp },
+    committedXp: origin === undefined ? null : { roomId, seatId: seat.npcId, previousLife: life, currentLife, level, xp },
   };
 }
 
