@@ -450,7 +450,7 @@ export function createNpcLive(
 
   /**
    * 无法核实普通成年采集 probe 的当前活体时,仍按问话点 `(x, y)` 反查。两位居民同点时,
-   * 旧反查只认名册靠前的那位;远景、儿童与狩猎等旧入口保留这一策略。
+   * 旧反查只认名册靠前的那位;远景、儿童与未接原生本人钩子的旧狩猎入口保留这一策略。
    * 不能缓存位置:内核一拍之内居民是逐个走的,缓存会在拍中失效。
    * (`sim` 在下面才创建:这里只在端口被调用时才读它,而端口只会在 `sim.tick` 里被调用。)
    */
@@ -463,6 +463,23 @@ export function createNpcLive(
    * 一个内核实例的世界口。两个实例(原居民 / 孩子)共用同一份读口、同一对扫描器 ⇒ 采集 / 狩猎的预订表也共用,
    * 大人与孩子不会挑中同一格、同一只;只有「谁在问」的反查各读各自实例的视图(孩子与大人的 id 互不相交)。
    */
+  /** One original read with an already resolved owner. Keeps the original threat sample. */
+  function nearestHuntFor(owner: string, x: number, y: number, maxDist: number, exclude?: readonly string[]) {
+    if (hunter === null) return null;
+    const sample = threatSample;
+    const query = sample?.query;
+    const witness = sample !== undefined && query !== undefined && query.npcId === owner && query.x === x && query.y === y &&
+      query.maxDist === maxDist && exclude === undefined ? sample : undefined;
+    if (witness !== undefined) witness.inQuery = true;
+    try {
+      const found = hunter.nearest(owner, x, y, maxDist, exclude, clockMs);
+      if (witness !== undefined) witness.missed = found === null;
+      return found;
+    } finally {
+      if (witness !== undefined) witness.inQuery = false;
+    }
+  }
+
   const portOf = (
     askerOf: (x: number, y: number) => string | null,
     gatherBodyOf?: (npcId: string) => NpcActiveBody | null,
@@ -510,24 +527,20 @@ export function createNpcLive(
           scanner.harvestCurrent(npcId, resourceId, clockMs, current);
       },
     }),
-    /* 狩猎口与采集口同一条纪律:没接通 ⇒ 回答「没有」;问话点反查居民 id(理由见 `askerOf`)。 */
     nearestMob: (x, y, maxDist, exclude) => {
       if (hunter === null) return null;
       const owner = askerOf(x, y);
-      if (owner === null) return null;
-      const sample = threatSample;
-      const query = sample?.query;
-      const witness = sample !== undefined && query !== undefined && query.npcId === owner && query.x === x && query.y === y &&
-        query.maxDist === maxDist && exclude === undefined ? sample : undefined;
-      if (witness !== undefined) witness.inQuery = true;
-      try {
-        const found = hunter.nearest(owner, x, y, maxDist, exclude, clockMs);
-        if (witness !== undefined) witness.missed = found === null;
-        return found;
-      } finally {
-        if (witness !== undefined) witness.inQuery = false;
-      }
+      return owner === null ? null : nearestHuntFor(owner, x, y, maxDist, exclude);
     },
+    ...(gatherBodyOf === undefined || gatherSeatOf === undefined ? {} : {
+      nearestMobForActiveBody(npcId: string, x: number, y: number, maxDist: number, exclude?: readonly string[]) {
+        if (hunter === null || craftOwner?.() !== true) return null;
+        const body = gatherBodyOf?.(npcId) ?? null;
+        if (body === null || body.npcId !== npcId || body.stage !== 'ADULT' || body.x !== x || body.y !== y) return null;
+        // Exactly this original ordinary near agent, even when another stands at the same point.
+        return nearestHuntFor(npcId, x, y, maxDist, exclude);
+      },
+    }),
     hunt: (mobKey, npcLevel, hpRatio) =>
       (hunter === null ? { won: false, drops: [], xp: 0, hpLossRatio: 0 } : hunter.hunt(mobKey, npcLevel, hpRatio)),
     recipes: () => (world.recipes === undefined ? NO_RECIPES : world.recipes()),
