@@ -318,6 +318,7 @@ import {
   killPayload,
   placePayload,
   type MainlineBusPayload,
+  type MainlineEnterRegionPayload,
 } from '../quests/mainline_wiring.ts';
 /* ★ G27:主线 HUD 读口的返回类型(只当类型用;与上面同属 `quests/`,`sim → quests` 这条边本来就在)。 */
 import type { MainlineView } from '../quests/mainline.ts';
@@ -1066,6 +1067,7 @@ export interface MainlineViewHook {
   mainlineOf(userId: string): MainlineView;
   /** ★ WS-FND-318:已完成步数 0..6(存档导出用;不存在 ⇒ 0)。 */
   completedOf(userId: string): number;
+  ownTravelCompletionForLeave?(payload: MainlineEnterRegionPayload): 4 | null;
   /** ★ WS-FND-318:读档回填,只抬不压;返回回填后的已完成步数(见 `MainlineWiring.restore`)。 */
   restore(userId: string, completed: number): number;
 }
@@ -2612,11 +2614,14 @@ export class WorldSim {
    * `after === null`(海上 / 未分区)⇒ **不发**:主线第 4 步认的是 `REGIONS[].id`,
    * 一个 `null` 只会让状态机多判一次「不认识」。
    */
-  private emitRegionChange(playerId: string, fromX: number, fromY: number, toX: number, toY: number): void {
+  private emitRegionChange(playerId: string, fromX: number, fromY: number, toX: number, toY: number):
+      MainlineEnterRegionPayload | undefined {
     const before = this.regionLookup(Math.floor(fromX), Math.floor(fromY));
     const after = this.regionLookup(Math.floor(toX), Math.floor(toY));
     if (after === null || after === before) return;
-    this.emitMainline(MAINLINE_BUS_KIND.enterRegion, playerId, enterRegionPayload(playerId, after));
+    const payload = enterRegionPayload(playerId, after);
+    this.emitMainline(MAINLINE_BUS_KIND.enterRegion, playerId, payload);
+    return payload;
   }
 
   /**
@@ -6018,7 +6023,8 @@ export class WorldSim {
     return best;
   }
 
-  applyPlayerMove(playerId: string, x: number, y: number, z?: number): boolean {
+  applyPlayerMove(playerId: string, x: number, y: number, z?: number,
+    retainOwnTravel?: (read: () => 4 | null) => void): boolean {
     this.lastMoveRejection = null;
     /* 与 `lastMoveRejection` 同一条纪律:每次进入都清。省略 z 的报文 ⇒ 保持 `null`
        (「这条报文没对高度表态」与「裁决结果恰好等于权威值」在断言里必须分得开)。 */
@@ -6082,6 +6088,7 @@ export class WorldSim {
        同一区里来回走一步不发事件)。 */
     const fromX = b.x;
     const fromY = b.y;
+    let entered: MainlineEnterRegionPayload | undefined;
     if (this.collisionOn) {
       /* 贴着障碍滑到走不动为止;落点与申报不同 ⇒ 这一包按「世界拒收」回执,
          房间据此把基准锚回权威位置。
@@ -6092,7 +6099,7 @@ export class WorldSim {
       const s = slideMove(fromX, fromY, x, y, b.radius, b.z, (cx, cy) => this.cellView(cx, cy));
       b.x = s.x;
       b.y = s.y;
-      this.emitRegionChange(playerId, fromX, fromY, s.x, s.y);
+      entered = this.emitRegionChange(playerId, fromX, fromY, s.x, s.y);
       if (Math.abs(s.x - x) > 1e-6 || Math.abs(s.y - y) > 1e-6) {
         this.lastMoveRejection = 'BLOCKED';
         return false;
@@ -6100,7 +6107,7 @@ export class WorldSim {
     } else {
       b.x = x;
       b.y = y;
-      this.emitRegionChange(playerId, fromX, fromY, x, y);
+      entered = this.emitRegionChange(playerId, fromX, fromY, x, y);
     }
     /* ★ WS-FND-147:z 的**服务端权威判定**(修前这里是 `if (z !== undefined) b.z = z;`)。
        两段判(WS-FND-286 在其上又加了一条「陈旧回声」例外,见下方注释),依据与代价都写在方法 docblock 的「z 由谁拥有」一节:
@@ -6132,6 +6139,18 @@ export class WorldSim {
       }
       /* 基线**在写入之后**取:下次进来时 `b.z !== last` 就只可能是物理动过它。 */
       this.zSeen.set(playerId, b.z);
+    }
+    if (retainOwnTravel !== undefined && entered !== undefined) {
+      // Only this accepted native move can supply a pending fact. Keep the
+      // original queued event and its ordinary live delivery unchanged.
+      const payload = entered, view = this.mainlineView, bus = this.bus;
+      const grid = this.grid, frame = this.frameCount;
+      const read = (): 4 | null =>
+        view !== null && this.mainlineView === view && this.bus === bus &&
+        this.grid === grid && this.frameCount === frame && this.playerIds.has(playerId) &&
+        this.physics.bodies.get(playerId) === b && view.ownTravelCompletionForLeave?.(payload) === 4 &&
+        bus.isNextQueuedPayload(MAINLINE_BUS_KIND.enterRegion, payload, playerId) ? 4 : null;
+      if (read() === 4) retainOwnTravel(read);
     }
     return true;
   }

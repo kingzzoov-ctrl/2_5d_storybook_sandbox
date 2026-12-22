@@ -238,6 +238,14 @@ export class EventBus {
     this.queue.push(e);
   }
 
+  /** Read only: the same payload reference must be next in the original FIFO.
+   * An earlier event must never observe a projected checkpoint ahead of it. */
+  isNextQueuedPayload(kind: string, payload: EventPayload, source: string): boolean {
+    const next = this.queue[0];
+    return !this.isDelivering && next !== undefined &&
+      next.kind === kind && next.payload === payload && next.source === source;
+  }
+
   /* ── 投递 ── */
 
   /** 投递当帧队列中的全部事件。返回本帧统计。由编排层每帧调用一次。 */
