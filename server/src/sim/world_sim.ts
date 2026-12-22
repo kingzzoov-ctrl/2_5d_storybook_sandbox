@@ -7799,6 +7799,22 @@ export class WorldSim {
       ? root.unknown : undefined;
   }
 
+  /** Read-only proof from this world's original committed small-water root.
+   * The caller still has to read the matching SQL row inside its own trusted
+   * boundary; this method never binds, saves, restores or authorizes a visit. */
+  matchesR2SmallWaterCheckpoint(db: DbLike, row: WorldStateRecord): boolean {
+    const root = this.smallWorldWaterRoot, last = root?.last;
+    if (!root || root.unknown || root.db !== db || !last || last.grid !== this.grid ||
+        last.field !== this.fluid || last.frame !== this.frameCount || root.roomId !== this.roomId ||
+        root.seed !== this.worldSeed || root.biome !== this.biomeName || !row.fluid_blob) return false;
+    const saved = last.row;
+    return row.room_id === root.roomId && row.room_id === saved.room_id && row.seed === root.seed &&
+      row.seed === saved.seed && row.biome === root.biome && row.biome === saved.biome &&
+      row.size_cells === this.sizeCells && row.size_cells === saved.size_cells && row.frame === last.frame &&
+      row.frame === saved.frame && row.updated_at === saved.updated_at &&
+      Buffer.compare(row.fluid_blob, saved.fluid_blob) === 0;
+  }
+
   private assertSmallWaterRoot(root: SmallWorldWaterRoot, db: DbLike, roomId: string, active: boolean): void {
     if (root !== this.smallWorldWaterRoot || root.unknown || db !== root.db || roomId !== root.roomId ||
         this.roomId !== roomId || this.worldSeed !== root.seed || this.biomeName !== root.biome ||
