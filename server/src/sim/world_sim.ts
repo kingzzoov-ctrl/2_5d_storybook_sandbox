@@ -7577,6 +7577,7 @@ export class WorldSim {
      * 且「没写」这件事**在返回值里看得见**(不静默)。
      */
     playerLedgers?: ReadonlyMap<string, PlayerLedgerSnapshot>,
+    sword?: SwordCheckpoint,
   ): {
     hpSaved: number;
     hpSkipped: number;
@@ -7630,12 +7631,17 @@ export class WorldSim {
     runtimeBytes: number;
   } {
     const nativeRoot = this.assetCheckpointRootForSave(db);
+    if (sword && (!nativeRoot || this.smallWorldWaterRoot || roomId!==this.roomId || !sword.assertCustodyRoot)) {
+      throw Error('V1 sword custody must use its original native ordinary long checkpoint');
+    }
+    sword?.assertCustodyRoot?.(false); // Even the original pre-asset HP/mem writes must see the known writer.
     if (this.smallWorldWaterRoot) this.assertSmallWaterRoot(this.smallWorldWaterRoot, db, roomId, false);
     /* HP 与生物记忆保持原顺序，不宣称它们参与资产提交。 */
     const v = saveVitalsToUsers(db, this.exportVitals(), nowMs);
     const memRow = saveRoomMobMem(db, roomId, this.exportMobMem(), nowMs);
     const { led, sys, runtime, ck, includedPlayerSnapshots } = nativeRoot
-      ? this.saveAssetCheckpoint(db, roomId, nowMs, { playerLedgers }, true)
+      ? (sword===undefined ? this.saveAssetCheckpoint(db, roomId, nowMs, { playerLedgers }, true)
+        : this.saveAssetCheckpoint(db, roomId, nowMs, { playerLedgers }, true, sword))
       : this.writeAssetSegments(db, roomId, nowMs, { playerLedgers });
     const report = {
       hpSaved: v.saved,
@@ -7843,13 +7849,13 @@ export class WorldSim {
     nowMs: number,
     input: AssetCheckpointInput,
     inTxn?: WorldSaveTxn,
+    observeLedger?: SwordCheckpoint['observeSavedLedger'],
   ) {
     const preMigrated = inTxn !== undefined;
     const short = 'snapshotRows' in input ? input : null;
-    const led = short !== null
-      ? savePlayerLedgers(db, short.playerLedgers, nowMs)
-      : input.playerLedgers ? savePlayerLedgers(db, input.playerLedgers, nowMs) :
-        { saved: 0, skipped: 0, rows: 0, dropped: 0 };
+    const ledgers=short?.playerLedgers??input.playerLedgers;
+    const led=ledgers===undefined ? {saved:0,skipped:0,rows:0,dropped:0} :
+      observeLedger===undefined ? savePlayerLedgers(db,ledgers,nowMs) : savePlayerLedgers(db,ledgers,nowMs,observeLedger);
     const snap = short === null
       ? { saved: 0, skipped: 0, dropped: 0 }
       : savePlayerSnapshots(db, short.snapshotRows, nowMs, preMigrated);
@@ -7863,9 +7869,11 @@ export class WorldSim {
     db: DbLike, roomId: string, nowMs: number, input: AssetCheckpointInput, nativeRoot: boolean, sword?: SwordCheckpoint,
   ) {
     if (nativeRoot) this.assertOrdinaryAssetRootIdle(db);
-    if (sword && (!nativeRoot || this.smallWorldWaterRoot || roomId !== this.roomId || !('snapshotRows' in input))) {
-      throw Error('V1 sword source must use its native ordinary short checkpoint');
+    if (sword && (!nativeRoot || this.smallWorldWaterRoot || roomId!==this.roomId ||
+        (!('snapshotRows' in input) && !sword.assertCustodyRoot))) {
+      throw Error('V1 sword source must use its native ordinary checkpoint');
     }
+    sword?.assertCustodyRoot?.(false);
     if (this.smallWorldWaterRoot) this.assertSmallWaterRoot(this.smallWorldWaterRoot, db, roomId, false);
     /* 沿旧短轨，在外层事务前完成原有 DDL 与漂移检查。 */
     const sysMig = migrateRoomSystems(db, nowMs);
@@ -7890,9 +7898,13 @@ export class WorldSim {
     let out: ReturnType<WorldSim['writeAssetSegments']>;
     try {
       out = this.runWorldSaveRoot(db, roomId, (smallWater) => {
-        const written = this.writeAssetSegments(db, roomId, nowMs, input, { deferred, smallWater });
-        if (sword && 'snapshotRows' in input && written.led.saved === input.playerLedgers.size &&
-            written.led.skipped === 0 && written.led.dropped === 0) {
+        sword?.assertCustodyRoot?.(true); // Before writing any bag or sibling asset in this root.
+        const receipt=sword?.observeSavedLedger;
+        const written=receipt===undefined
+          ? this.writeAssetSegments(db, roomId, nowMs, input, { deferred, smallWater })
+          : this.writeAssetSegments(db,roomId,nowMs,input,{deferred,smallWater},receipt);
+        if (sword && (sword.assertCustodyRoot || ('snapshotRows' in input &&
+            written.led.saved===input.playerLedgers.size && written.led.skipped===0 && written.led.dropped===0))) {
           if (this.ordinaryAssetTransactionActive?.(db) !== true || this.grid !== grid || this.fluid !== field ||
               this.worldSeed !== seed || this.biomeName !== biome) throw Error('V1 sword source asset root changed');
           sword.append();
