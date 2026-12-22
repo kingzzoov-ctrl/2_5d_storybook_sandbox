@@ -104,6 +104,9 @@ export interface BreedDriverOptions {
   onDialogueRoster?(children: readonly BreedChildDialogue[]): void;
 }
 
+/** Two existing successful writers from one slow cycle, used only by the native roster. */
+export type NativeMixedBreedRoster = Readonly<{ retiredId: string; newbornId: string; wallMs: number }>;
+
 export interface BreedDriverDeps {
   /** 未过滤的居民库(能看到孩子)。 */
   store: LivingWorldStore;
@@ -117,6 +120,8 @@ export interface BreedDriverDeps {
   onCommittedOrdinarySeatXp?(progress: CommittedOrdinarySeatXp): void;
   /** 普通文件档的同世界只读脚位。只判尚未分配的新生床格，不改住房分组或在世床位。 */
   newbornBedBlocked?(x: number, y: number): boolean;
+  /** Optional original native projection. Existing options.onRoster still receives only the roster. */
+  onNativeMixedRoster?(children: BreedChild[], proof: NativeMixedBreedRoster): void;
 }
 
 export interface BreedDriverStats {
@@ -251,19 +256,21 @@ function bumpAffinity(store: LivingWorldStore, from: string, to: string): void {
 export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
   const { store, roomId, rng, options, residents, onCommittedOrdinarySeatXp, newbornBedBlocked } = deps;
   const publishDialogue = options.onDialogueRoster;
+  const publishNativeMixed = deps.onNativeMixedRoster;
   const initial = readBredRoster(store, roomId);
   let delivered = initial.map(({ child }) => child);
   let dialogueKey = publishDialogue === undefined ? null : JSON.stringify(dialogueRoster(initial));
   let nextAt: number | null = null;
   const st: BreedDriverStats = { cycles: 0, births: 0, grown: 0, retired: 0, successions: 0, errors: 0, lastError: null };
 
-  function syncRoster(): void {
+  function syncRoster(mixed?: NativeMixedBreedRoster): void {
     /* 两个出口共用拍末一次读数。先交原名册，原生入册失败时不抢先更新台词。 */
     const rows = readBredRoster(store, roomId);
     const next = rows.map(({ child }) => child);
     const dialogue = publishDialogue === undefined ? null : dialogueRoster(rows);
     if (JSON.stringify(next) !== JSON.stringify(delivered)) {
-      options.onRoster(next);
+      if (mixed !== undefined && publishNativeMixed !== undefined) publishNativeMixed.call(deps, next, mixed);
+      else options.onRoster(next);
       delivered = next;
     }
     if (publishDialogue !== undefined && dialogue !== null) {
@@ -276,8 +283,8 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
   }
 
   /** 至多一次出生:按(民居 id、npcId)字典序逐对试,被闸挡下的试探无副作用;人口满直接收手;候补孩子池已满则不试。 */
-  function tryOneBirth(nowMs: number, groups: readonly Housing[], hooks: BedPortHooks, newIncumbentSeat?: string): void {
-    if (heirPoolSize(store, roomId) >= LIVING_HEIR_POOL_TARGET) return;
+  function tryOneBirth(nowMs: number, groups: readonly Housing[], hooks: BedPortHooks, newIncumbentSeat?: string): string | null {
+    if (heirPoolSize(store, roomId) >= LIVING_HEIR_POOL_TARGET) return null;
     const occupied = occupiedBeds(store, roomId);
     const checked = new Map<string, boolean>();
     for (const g of groups) {
@@ -297,11 +304,12 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
       for (let i = 0; i < ids.length; i += 1) {
         for (let j = i + 1; j < ids.length; j += 1) {
           const res = tryBreed(store, port, { roomId, aId: ids[i]!, bId: ids[j]!, nowMs, rng });
-          if (res.ok) { st.births += 1; return; }
-          if (res.reason === 'POPULATION_FULL') return;
+          if (res.ok) { st.births += 1; return res.child.npcId; }
+          if (res.reason === 'POPULATION_FULL') return null;
         }
       }
     }
+    return null;
   }
 
   function runCycle(nowMs: number): void {
@@ -323,7 +331,8 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
     st.grown += advanceStages(store, roomId, nowMs).length;
     const { succession } = lifeBeat(store, roomId, nowMs, onCommittedOrdinarySeatXp);
     if (succession !== null) st.successions += 1;
-    st.retired += retireDue(store, createBedPort(roomId, [], new Set(), hooks), roomId, nowMs, rng).retired.length;
+    const retired = retireDue(store, createBedPort(roomId, [], new Set(), hooks), roomId, nowMs, rng).retired;
+    st.retired += retired.length;
 
     const groups = housingGroups(bedHouses(options), residents());
     store.atomic(() => {
@@ -333,8 +342,12 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
     });
     /* 真文件档的新任不能使用交接前读到的健康和避险状态。只跳过这次新生配对，下个慢拍照常取数。 */
     const newIncumbentSeat = succession !== null && isBoundOrdinaryFileNpcRoom(store, roomId) ? succession.seatId : undefined;
-    tryOneBirth(nowMs, groups, hooks, newIncumbentSeat);
-    syncRoster();
+    const newbornId = tryOneBirth(nowMs, groups, hooks, newIncumbentSeat);
+    const departed = retired.length === 1 ? retired[0] : undefined;
+    const mixed = publishNativeMixed !== undefined && isBoundOrdinaryFileNpcRoom(store, roomId) && succession === null &&
+      departed !== undefined && newbornId !== null && departed.npcId !== newbornId && Number.isSafeInteger(nowMs)
+      ? Object.freeze({ retiredId: departed.npcId, newbornId, wallMs: nowMs }) : undefined;
+    syncRoster(mixed);
   }
 
   return {

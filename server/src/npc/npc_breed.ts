@@ -917,6 +917,35 @@ export function confirmsCommittedOrdinaryBornRetirement(
   return fact.kind === 'confirmed' && fact.exit === 'retired' && fact.birth.bornAtMs === bornAtMs;
 }
 
+/** Confirm the original current live newborn and both absent cold rows.
+ * This never starts a transaction or primes the lazy writer. */
+export function confirmsCurrentOrdinaryNewborn(
+  store: LivingWorldStore, roomId: string, birthNpcId: string, bornAtMs: number,
+): boolean {
+  const conn = birthArchiveConnection(store, roomId);
+  if (conn === undefined || !birthNpcIdPattern.test(birthNpcId) || !Number.isSafeInteger(bornAtMs) || bornAtMs < 0) return false;
+  try {
+    if (!isLazyLivingWorldStoreOf(store, conn) || conn.isTransactionActive?.() !== false) return false;
+    const schema = originalNativeRetireSchema(store, conn, roomId, false);
+    if (schema === 'unknown') return false;
+    const cold = schema === 'current'
+      ? ' AND NOT EXISTS (SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=n.npc_id)' : '';
+    // One native read compares the live row and its cold counterparts.
+    const raw = conn.get("SELECT n.npc_id,n.room_id,n.stage,n.state_json,n.parents_json FROM main.npcs n" +
+      " WHERE n.npc_id=? AND n.room_id=? AND n.stage='CHILD'" +
+      ' AND NOT EXISTS (SELECT 1 FROM main.npc_genealogy WHERE npc_id=n.npc_id)' + cold, [birthNpcId,roomId]);
+    if (raw === undefined || raw.npc_id !== birthNpcId || raw.room_id !== roomId || raw.stage !== 'CHILD' ||
+        typeof raw.state_json !== 'string' || typeof raw.parents_json !== 'string') return false;
+    const state: unknown = JSON.parse(raw.state_json), parents: unknown = JSON.parse(raw.parents_json);
+    if (!isRecord(state) || !isRecord(state.breed) || Object.hasOwn(state, 'brain') || !Array.isArray(parents) ||
+        parents.length !== 2 || readBreedState(state).bornAtMs !== bornAtMs) return false;
+    const birth = parseForwardBirth(state.breed.nativeBirthV1, roomId);
+    if (birth === undefined || birth.birthNpcId !== birthNpcId || birth.bornAtMs !== bornAtMs) return false;
+    return birth.parents.every((parent,i) => parent.seatId === parents[i]) && originalNativeRetireSchema(store, conn, roomId, false) === schema &&
+      conn.isTransactionActive?.() === false;
+  } catch { return false; }
+}
+
 /** The two existing transitions still use the original archive operation in their outer transaction. */
 export function archiveOrdinaryResidentBirth(
   store: LivingWorldStore, source: NpcRow, cold: NpcGenealogyRow, exit: BornArchiveExit,

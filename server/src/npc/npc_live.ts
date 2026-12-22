@@ -78,7 +78,7 @@ import { dequantizePos, quantizePos } from '../../../shared/net/delta.ts';
 import { parseBedKey } from './bed_scan.ts';
 import {
   createBreedDriver, listBredChildren,
-  type BreedChild, type BreedChildDialogue, type BreedDriverOptions, type BreedDriverStats,
+  type BreedChild, type BreedChildDialogue, type BreedDriverOptions, type BreedDriverStats, type NativeMixedBreedRoster,
 } from './breed_driver.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import type { NpcDef } from './defs.ts';
@@ -86,7 +86,7 @@ import { createHarvestScanner, type HarvestRead, type HarvestReservation, type H
 import { createHuntScanner, HUNT_PLAYER_KEEPOUT, isResidentPrey, type HuntMobView, type HuntRead, type HuntReservation } from './hunt_scan.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
-import { confirmsCommittedOrdinaryBornRetirement, forwardSeatPerson, isBoundOrdinaryFileNpcRoom, readBreedState, readForwardResidentBirth } from './npc_breed.ts';
+import { confirmsCommittedOrdinaryBornRetirement, confirmsCurrentOrdinaryNewborn, forwardSeatPerson, isBoundOrdinaryFileNpcRoom, readBreedState, readForwardResidentBirth } from './npc_breed.ts';
 import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
@@ -651,15 +651,44 @@ export function createNpcLive(
   });
 
   /**
-   * 孩子名册变了通常照旧重载；仅原生一名真新生追加或一或两名真成年退隐不换其他原身体。
+   * 孩子名册变了通常照旧重载；仅真原生出生、退隐或同拍一退一生的独立证明不换原其余身体。
    * 名册指纹没变就什么都不做(孩子内核一次都不重载);载入抛错时 `walkersKey` / `kids` 不更新,
    * 调度者的 `delivered` 也因回调抛错而不更新,下个周期会再来一遍。
    * 只重载孩子内核:原居民的内核、随机流、目标一概不动。
    */
-  const admitKids = (children: readonly BreedChild[]): void => {
+  const admitKids = (children: readonly BreedChild[], mixed?: NativeMixedBreedRoster): void => {
     const next = children.slice(0, kidSlots);
     const key = next.map((c) => c.npcId).join('|');
     if (key !== walkersKey) {
+      let exchanged = false;
+      if (mixed !== undefined && canReadHotCraft !== undefined && children.length === kids.length &&
+          next.length === walkers.length && next.length >= 2) {
+        const previous = new Map(kids.map(c => [c.npcId,c]));
+        const current = new Set(children.map(c => c.npcId));
+        const walking = new Set(walkers.map(c => c.npcId));
+        const added = children.find(c => c.npcId === mixed.newbornId);
+        if (previous.size === kids.length && current.size === children.length && walking.size === walkers.length &&
+            added !== undefined && !previous.has(added.npcId) && previous.has(mixed.retiredId) &&
+            !current.has(mixed.retiredId) && walking.has(mixed.retiredId) && next.some(c => c === added) &&
+            next.every(c => c === added || walking.has(c.npcId)) &&
+            children.every(c => {
+              if (c === added) return true;
+              const old = previous.get(c.npcId);
+              return old !== undefined && old.name === c.name && old.home.x === c.home.x && old.home.y === c.home.y;
+            })) {
+          exchanged = kidSim.exchangeOrdinaryRetiredForNewborn?.(roomId, clockMs, mixed,
+            next.filter(c => c !== added).map(c => c.npcId),
+            (id,bornAtMs) => confirmsCommittedOrdinaryBornRetirement(base, roomId, id, bornAtMs, mixed.wallMs),
+            () => confirmsCurrentOrdinaryNewborn(base, roomId, mixed.newbornId, mixed.wallMs),
+            (row) => {
+              const bed = readBreedState(row.state).bed, actual = bed === undefined ? null : parseBedKey(bed.bedKey);
+              if (row.roomId !== roomId || row.npcId !== added.npcId || row.name !== added.name ||
+                  actual === null || actual.x !== added.home.x || actual.y !== added.home.y) return null;
+              const brain = initialKidBrain(added);
+              return world.blocked(brain.homeX, brain.homeY) ? null : brain;
+            }) === true;
+        }
+      }
       // Require the FULL roster to add exactly one person, and that same
       // newborn to enter the walking roster without evicting anyone.
       let appended = false;
@@ -714,10 +743,10 @@ export function createNpcLive(
           } catch { /* Keep the original roster reload as the fallback. */ }
         }
       }
-      if (!appended && !removed) seedKidBrains(base, next);
+      if (!exchanged && !appended && !removed) seedKidBrains(base, next);
       kidRoster.clear();
       for (const c of next) kidRoster.add(c.npcId);
-      if (!appended && !removed) kidSim.load(roomId, clockMs);
+      if (!exchanged && !appended && !removed) kidSim.load(roomId, clockMs);
       walkers = next;
       walkersKey = key;
     }
@@ -748,6 +777,12 @@ export function createNpcLive(
         }),
       },
       residents: () => sim.agentViews(),
+      ...(nativeDialogue !== undefined && canReadHotCraft !== undefined ? {
+        onNativeMixedRoster(children: BreedChild[], proof: NativeMixedBreedRoster) {
+          admitKids(children, proof);
+          breed.onRoster(children);
+        },
+      } : {}),
       ...(ordinaryFile ? {
         onCommittedOrdinarySeatXp: (progress: CommittedOrdinarySeatXp) => sim.projectCommittedOrdinarySeatXp(progress),
       } : {}),
