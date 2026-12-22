@@ -14,7 +14,8 @@ import { WorldSim } from '../sim/world_sim.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { approach,gateAt,dryBankPaths,type LowlandsArea as Area } from './r2_lowlands_gates.ts';
-import { ORCHARD_MILL_RACES, buildOrchardMillRaces, FIRST_WHEAT, buildOrchardHighBank, ORCHARD_FIELDS, ORCHARD_PLOTS, buildOrchardValleyScene, ORCHARD_MAP, ORCHARD_CHAPTER as orchard } from '../world/chapters/orchard_valley_scene.ts';
+import { ORCHARD_MILL_RACES, buildOrchardMillRaces, FIRST_WHEAT, buildOrchardHighBank, ORCHARD_FIELDS, ORCHARD_PLOTS, ORCHARD_ROADS, ORCHARD_SITES, buildOrchardValleyScene, ORCHARD_MAP, ORCHARD_CHAPTER as orchard, type OrchardCell } from '../world/chapters/orchard_valley_scene.ts';
+import { readLocalDryRetreat } from '../world/chapters/r2_local_dry_retreat.ts';
 import { createR2ProductionRegions } from '../world/r2_production_regions.ts';
 import { bindCreekWorkshopSupply } from '../sim/r2_creek_workshop_supply_host.ts';
 import { mountFormalCreekPost } from '../sim/r2_creek_formal_post.ts';
@@ -889,10 +890,31 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       if(!body||!p||p.z!==0||Math.floor(p.x)!==fx||Math.floor(p.y)!==fy||
          !v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!padFree(orchard,target.foot,body)||
          !padFree(orchard,target.soil,body)||!stand(orchard,ORCHARD_MAP,target.foot,actor))return false;
-      // Keep the original high road from gate G through the bend to ledger J.
-      for(let x=4;x<=18;x++)if(!stand(orchard,ORCHARD_MAP,[x,16],actor))return false;
-      for(let y=10;y<16;y++)if(!stand(orchard,ORCHARD_MAP,[18,y],actor))return false;
-      return w.grid.objIdAt(18,9)===516;
+      // Recheck the original three-wide high road, not its centerline alone.
+      const [gate,drying,turn,farm]=ORCHARD_ROADS.highOutbound;
+      const sign=ORCHARD_SITES.farmLedger,radius=body.radius;
+      if(!gate||!drying||!turn||!farm||w.grid.objIdAt(...sign.at)!==sign.obj||
+         !Number.isFinite(radius)||radius<=0||radius>=.5)return false;
+      const allowed=([x,y]:OrchardCell)=>
+        (x>=gate[0]&&x<=turn[0]+1&&Math.abs(y-gate[1])<=1)||
+        (Math.abs(x-turn[0])<=1&&y>=farm[1]&&y<=turn[1]);
+      const {grid,fluid}=w, cells=new Map<number,ReturnType<typeof grid.fieldsAt>|null>();
+      const ground={
+        cellAt(x:number,y:number){
+          if(!high.inside(x,y))return null;
+          const i=fluid.index(x,y);
+          if(cells.has(i))return cells.get(i)??null;
+          const c=grid.fieldsAt(x,y);
+          const t=c.obj===0&&fluid.solid[i]===0&&fluid.elev[i]===c.elev&&fluid.base[i]===c.base&&
+            !w.physics.isBlockedAt(x+.5,y+.5,radius)?c:null;
+          cells.set(i,t);
+          return t;
+        },
+        amountAt:(x:number,y:number)=>fluid.amountAt(x,y),
+      };
+      // Keep G, H and J as the same required anchors and the same plot foot.
+      // Cardinal center segments stay within the two verified cells at radius < .5.
+      return [gate,drying,farm].every(end=>readLocalDryRetreat(ground,target.foot,[end],allowed)!==null);
     },
   }):null;
   if(!validSave()||dawnCreekTransactionState(db)!=='idle')throw Error('Lost Lowlands installation');
