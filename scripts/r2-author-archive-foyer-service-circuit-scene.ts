@@ -1,37 +1,19 @@
-import { BaseFluid } from '../shared/types/tile.ts';
 import {
-  ARCHIVE_CHAPTER, ARCHIVE_NODES, ARCHIVE_ROADS, ARCHIVE_SCREEN, ARCHIVE_SITES,
+  ARCHIVE_CHAPTER, ARCHIVE_NODES, ARCHIVE_ROADS, ARCHIVE_SCREEN,
 } from '../server/src/world/chapters/clockwork_archive_scene.ts';
-import { CASE_SITES } from '../server/src/world/chapters/kiln_archive_case_scene.ts';
 import {
-  buildClockworkCaseRelayScene, CLOCKWORK_CASE_RELAY_MAP, RELAY_PADS,
-} from '../server/src/sim/r2_clockwork_archive_relay_gallery.ts';
-import { withR2AuthorCoastPaving } from './r2-author-coast-paving.ts';
+  buildArchiveFoyerServiceCircuitLayout, ARCHIVE_FOYER_SERVICE_CIRCUIT_MAP, CLOCKWORK_CASE_RELAY_MAP, RELAY_PADS,
+} from '../server/src/world/chapters/kiln_archive_case_scene.ts';
 import {
-  authoredLateCell as c, authoredLateLine as line, authoredLateFixture as fixture,
+  authoredLateCell as c, authoredLateLine as line,
   authoredLateReserve as reserve, type R2LateTerrainDraft,
 } from './r2-author-late-terrain-data.ts';
 
-export const ARCHIVE_FOYER_SERVICE_CIRCUIT_MAP='clockwork-archive-foyer-south-service-study@1';
+export { ARCHIVE_FOYER_SERVICE_CIRCUIT_MAP } from '../server/src/world/chapters/kiln_archive_case_scene.ts';
 
 export function buildR2ArchiveFoyerServiceCircuit(): R2LateTerrainDraft {
-  const base=buildClockworkCaseRelayScene(), n=ARCHIVE_NODES, p=RELAY_PADS;
-  if(base.mapVersion!==CLOCKWORK_CASE_RELAY_MAP||base.width!==64||base.height!==40||base.engineSize!==64)
-    throw Error('Archive service underlay changed');
-  const originalFixtures=[
-    ...Object.entries(ARCHIVE_SITES).map(([id,s])=>fixture(id,s.pos,s.obj)),
-    ...Object.entries(CASE_SITES).map(([id,s])=>fixture('case-'+id,s.at,s.obj)),
-    fixture('relay-source',c(46,25),502),fixture('relay-breaker',c(51,25),516),
-    fixture('relay-north',c(57,23),522),fixture('relay-south',c(57,29),522),
-  ];
-  const rectangles=[[37,29,39,29],[37,30,45,31]] as const;
-  // Each added cell centre is over 2.35 cells from every original fixture
-  // centre. This says nothing about offsets within a cell or live contact.
-  for(const [left,top,right,bottom] of rectangles)
-    for(let y=top;y<=bottom;y++) for(let x=left;x<=right;x++)
-      if(originalFixtures.some(s=>Math.hypot(s.at[0]-x,s.at[1]-y)<=2.35))
-        throw Error('Archive service lane cannot add a device contact cell');
-  const cells=withR2AuthorCoastPaving(base,rectangles,BaseFluid.GRASS,21);
+  const base=buildArchiveFoyerServiceCircuitLayout(), n=ARCHIVE_NODES, p=RELAY_PADS;
+  const {cells,retained:originalFixtures}=base;
   const oldChoke=[p.throat,c(44,26),c(45,26)];
   const turn=c(38,30), hallTail=ARCHIVE_ROADS.protectedReturn.slice(1), wait=c(40,31);
   return {
