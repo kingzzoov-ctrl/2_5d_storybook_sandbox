@@ -217,6 +217,12 @@
 
 [#813](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/813) 已合：仅原普通真近景成年居民，同原附挂与真实本体 ID/位置取一次原狩猎感知与预约，不按同坐标首人借预约；原距离、威胁、玩家避让、经验/掉落及其他模式不变。仅静审，未运行。
 
+[#819](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/819) 已合：仅原普通近景成年居民已保留同一只可核猎物的原预约时，随原扫描更新这只猎物的脚位；不重选、不增扫描，不改避让、经验、掉落或其他模式。仅静审，未运行。
+
+[#820](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/820) 已合：普通手机背包只显示当前同一实际连接、入场身份和最新本人完整包；未知显示等待，真实空包才显示为空。只可点查本次已经画出的物品，不新增拖放、装备、丢弃或服务器动作；离线、演示和桌面不变。仅静审，未做真机。
+
+[#821](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/821) 已合：原普通已证出生后辈在原生当前同房、同出生时钟及两亲本人记录均对上且无同号冷档时，只在原事务更新当前阶段，保留其余最新数据。仅静审，未运行。
+
 [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
 
 [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
@@ -238,14 +244,14 @@
 
 [后代可复用部件键作者稿](R2-NPC-04-BORN-LOOK-STAGE-KEYS.author.json) 只定义同一出生键的版本、阶段骨架和缺件不重抽规则；没有新增图、生产渲染或出生读权。 [绯樱 W1 至 W3 原干路作者稿](R2-WLD-04-CRIMSON-W1-W2-W3-DRY-RETURN.author.json) 只记已铺外台原路径、共同窄口和训练状态边界，不开汤屋门或正式任务。 [河原第一株复查作者稿](R2-QUE-04-ORCHARD-ORIGINAL-SOW-REVISIT.author.json) 旧播种回执只记历史；须本人当前核实同一未割原株、原脚和安全退步，才出本访回看指引。不接过界／离线或记新收成。
 
-**当前认领｜12 月 22 日 10:00 轮（北京时间）｜基线 `083aba9`**：仅静态推进；认领不等于运行验收。
+**当前认领｜12 月 22 日 12:47（北京时间）｜主线基线 `e739f414`**：仅静态推进；认领不等于已合、启用或验收。
 
-- `sol_host_1222` 执行中：[ECO-04](R2-STEPS-ECONOMY.md#r2-eco-04)，#786 M/N 与 #807 K 双秤交托已获批合入；筹运输与糖汐原货权/炉具真实宿主（12:13 轮，运输未批准，未勾）。
-- `sol_world_1222` 执行中：[WLD-03](R2-STEPS-WORLD.md#r2-wld-03)，#806 新专库 W0 首趟已获批合入；筹 W1 实走与夜窑、潮盐联合宿主；#817 专库冷档防线已合（12:39 轮，未实际安装，W1 未批，未勾）。
-- `sol_quest_1222` 执行中：[QUE-06](R2-STEPS-STORY.md#r2-que-06)，#785 用户批准的本人终章返镇纪要已合；现筹本人真击杀贡献及个人热章档案隔离、团队协作审计（11:26 轮，未改教程、奖励或队伍规则，未勾）。
-- `sol_combat_1222` 执行中：[CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02)，#779 木剑持有、#782 新私档闭空主手槽已合；筹真实本人认证和同原根单槽权限（11:17 轮，未开放装卸/技能，未勾）。
-- `sol_economy_1222` 执行中：[ECO-07](R2-STEPS-ECONOMY.md#r2-eco-07)，#809 真炼金脚、#810 原悬赏、#812 手机实际真包更新已合； #815 前置未开始、#816 手机净化饮已合；筹本人实际整包显示（12:39 轮，其他未知继续保守、未勾）。ECO-03 #401/#508 私版候选仍待裁定。
-- `sol_life_1222` 执行中：[NPC-04](R2-STEPS-LIFE.md#r2-npc-04)，#783 热成长真工序私证、#787 真接位无待写经验投影已合；现筹原已证前任未结工票的生命周期与多写者原子化边界（11:26 轮，未开放对白，未勾）。
+- `sol_host_1222` 执行中：[ECO-06](R2-STEPS-ECONOMY.md#r2-eco-06)，正在组合同一糖汐专房的可核到货、北侧玩法和炉具依赖；#807 K 本地交托已合，干封仅静审源码，运输、卸货和角色动作尚未批准。
+- `sol_world_1222` 执行中：[WLD-05](R2-STEPS-WORLD.md#r2-wld-05)，夜窑／潮盐真专房的原表和同事务冷档隔离候选待终审；[WLD-06](R2-STEPS-WORLD.md#r2-wld-06) 云缆双站设备已有源码、联动宿主未交。#806 W0 与 #817 格式拒绝已合，W1 未批。
+- `sol_quest_1222` 执行中：[QUE-04](R2-STEPS-STORY.md#r2-que-04) 河原本人首磨里程碑、[QUE-07](R2-STEPS-STORY.md#r2-que-07) 溪湾本人真出工与双人同意工单均有静审源码，尚未合入或获启用批准；#785、#791、#797、#795、#801 的原窄改已合。
+- `sol_combat_1222` 执行中：[CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04)，正核糖汐北侧同实体真跳落和本地怪物／守望的联合宿主候选，未接原货接收；#779／#782 不开放普通装卸或技能。
+- `sol_economy_1222` 执行中：[ECO-07](R2-STEPS-ECONOMY.md#r2-eco-07)，#820 本人真实手机背包已合；下一实际子项是手机本人 #165 两次确认后调用原落地动作的候选，未合未运行。ECO-03 #401／#508 的私版候选继续待裁定。
+- `sol_life_1222` 执行中：[NPC-04](R2-STEPS-LIFE.md#r2-npc-04)，#819 同一已预约猎物的移动追踪已合；#821 真出生到龄后辈只升级本人当前阶段已合；现核同次两名真退隐保留其余原活体，未运行。
 
 **上一轮静审作者稿（均未接线）**
 
@@ -258,11 +264,13 @@
 | 总装 | [INT-02/03：受信专库写入、回收与关停](R2-STEPS-HOST.md#r2-int-02) | P0。优先在真实服务生命周期证明唯一写者、可停收和逐房终存；未确认写入不能被关库或邻房保存覆盖。先做受信闭环，不接普通入口。 |
 | 世界 | [WLD-01/03：前三地闭环、首条外延](R2-STEPS-WORLD.md#r2-wld-01) | 晨曦、溪湾、河原先核同档往返。首扩绯樱一条实际可走接缝与原路返回，不再补孤立预览图；版本批准和总装就绪后才接。其余区按同样判据逐区交付。 |
 | 任务 | [QUE-03/07：溪湾本人章账](R2-STEPS-STORY.md#r2-que-03) | 与战斗分开：只在确有原退料凭据时解对应旧准备；后续真工作只能用自己的原号。固定主线、随机委托和组队参与分账，不拿旁观或队友完成替代。 |
-| 经济 | [ECO-02/04：原粮、留种、磨粉及交托](R2-STEPS-ECONOMY.md#r2-eco-04) | 先审 [#591](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/591) 并为同人原批确定两西、两东、一留种的去向和真出粉；按[试转异常与停写](R2-ORCHARD-MILL-RACES.md#试转异常与停写)核恢复与封存，验收前不启用新版或真送料。晚到种源、贸易、合成、炼金/动态委托随后单列。 |
+| 经济 | [ECO-04/06：双磨与原托管、再接真运输](R2-STEPS-ECONOMY.md#r2-eco-04) | [#775](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/775) J 原批五粒分签、[#786](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/786) M/N 本访两侧分别扣两麦出一粉、[#807](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/807) 本人双秤原粉 K 本地交托各自按窄批准合入，均未实际启用或运行；K 不等于装船、运输、返粉或结章。 先独立核干封、同批原渡具、糖汐卸货与接收；晚到种源、贸易、合成、炼金／动态委托分别算。 |
 | 战斗 | [CMB-03：溪湾实退](R2-STEPS-COMBAT.md#r2-cmb-03)，再 [CMB-01/02](R2-STEPS-COMBAT.md#r2-cmb-01) | 先独立收口 [#596](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/596)，只留真归还原料的凭据，不改任务账。再做普通触屏战斗、装备到技能、Boss 胜利/掉落、失败撤退和成长；不以公共掉落冒充本人章账。 |
 | 居民 | [NPC-01/02：名册接入与成人实际到岗](R2-STEPS-LIFE.md#r2-npc-01) | 先以真实居民、真实站班和可走脚点接原岗位，姓名/最近床不算家庭。再做记忆、家户、出生和子代；外观按身体、脸、头发、服装等可复用组合，不为每个新 NPC 单独生成。#340 保持待审。 |
 
 **当前交付边界：** [#573](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/573)、[#574](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/574)、[#577](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/577) 是已合的受信新档原麦、播收和现场读数，并非普通玩家通关；[#586](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/586) 是已合但暂不启用的单次试转，并未磨粉。[#591](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/591)、[#596](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/596) 为草稿，不签收生产或任务链。**先做安全存档/关停，再完整交付同档前三地一条真实链，同时推进互不重叠的战斗、居民和九区内容。** 美术、测试与发布是后续阶段：美术资产暂停（不出新图、不制新件），暂不跑测试，不开放或部署。
+
+**河原当前实作边界：** [#775](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/775) J 原批五粒分签、[#786](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/786) M/N 本访两侧分别扣两麦出一粉、[#807](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/807) 本人双秤原粉 K 本地交托各自按窄批准合入，均未实际启用或运行；K 不等于装船、运输、返粉或结章。 原双磨试转及历史草稿仍不能代替真磨、原托管或本人固定章。
 
 ## 已勾｜范围内完成
 
@@ -320,7 +328,7 @@
 - [ ] **R2-QUE-03｜P1｜进行中｜故事：本人真实溪湾章末。** 现场看过下游水且有本人的实际贡献才结，旁观者不写；协作必须本人显式参与。纸稿、公水状态、另一人的完成不替代个人见证；给 WLD-01 确切同档证据。 <a name="r2-que-03"></a>[执行卡](R2-STEPS-STORY.md#r2-que-03)
   - [#296](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/296) 已合：晚到独行者确实退 A、装 B、消耗本人的双板与原批，且对上 D1/D2/D3 任一真实首水后补记一次工作；不代签读尺、不开放正式房。
   - [#281](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/281) 已合同人原 A 退料、原 B 实装补记章账，保留旧事件，不跳过本人水尺。
-- [ ] **R2-QUE-04｜P1｜阻塞（已合试转暂不启用，实际进料与首磨未接）｜故事＋经济：河原本人固定首磨。** 已接[河原双磨试转](R2-ORCHARD-MILL-RACES.md)和同访[干阶与淹线](R2-ORCHARD-GATE.md#同一访次的干阶与淹线)。 本人真首渡、看两台实磨、原 J 留种同一固定批、K 真交托；旧批、随机单、他人货或只有背包不算。前置 WLD-01、ECO-03/04、NPC-02。 <a name="r2-que-04"></a>[执行卡](R2-STEPS-STORY.md#r2-que-04)
+- [ ] **R2-QUE-04｜P1｜进行中（本人里程碑源码候选，未启用）｜故事＋经济：河原本人固定首磨。** [#775](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/775) J 原批五粒分签、[#786](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/786) M/N 本访两侧分别扣两麦出一粉、[#807](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/807) 本人双秤原粉 K 本地交托各自按窄批准合入，均未实际启用或运行；K 不等于装船、运输、返粉或结章。 正式全章仍关闭；不以旧批、随机单、他人货、公水或 K 托管替代本人记录。前置 WLD-01、ECO-03/04、NPC-02。 <a name="r2-que-04"></a>[执行卡](R2-STEPS-STORY.md#r2-que-04)
   - [#277](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/277) 已合：桂姨真收第一件差事后，先回鸽哨领第二封，原领取和谢礼不变。
 - [ ] **R2-QUE-05｜P2｜待审｜故事：风廊/夜窑各一步。** W2 真走进汤屋只记退避子步；K2 本人按时还原灯只记借还，不勾全章。未有真实正式房则关闭。 <a name="r2-que-05"></a>[执行卡](R2-STEPS-STORY.md#r2-que-05)
 - [ ] **R2-QUE-06｜P2｜进行中（个人进度）｜故事：剩余九章串到返镇。** 潮盐真信标、糖汐本人批次、云缆双站、回页三链因果与访次回镇分别有真实现场；不拿库存件数顶替证明。分章签收，不等一整包。 <a name="r2-que-06"></a>[执行卡](R2-STEPS-STORY.md#r2-que-06)
@@ -331,6 +339,7 @@
   - [#304](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/304) 萤光溶洞完成出示差事后，提示本人再同蘑宝接《嗡，归位》，再往南到原矿工营地找岩心；任务条件和奖励不变。
   - [普通草甸本人固定狩猎首片设计](R2-STEPS-STORY.md#ordinary-personal-hunt)已交接：原居民接单、同怪真共战、本人完成和同档续接。旧 V1、经验、掉落不改，未接生产。
 - [ ] **R2-QUE-07｜P0｜进行中｜故事：D3 当前路线的有界读口。** 由同档、同人、当前访次真实选线事务读出；换线、离开或撤权立即查到，不在原生快帧重放全档、不得用 TTL 缓存正授权。给 CMB-03 私有接口，默认并不挂。 <a name="r2-que-07"></a>[执行卡](R2-STEPS-STORY.md#r2-que-07)
+  - [#795](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/795) 每人原准备／出工凭据和 [#801](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/801) D1/D3 本人提交时的真实访次与同水证已合。两人各自同意、各凭本人原工、同一原水事件的独立工单只有源码候选，已静审，未合入或启用。最低供水须由另一名合格玩家先实做；不把公共水、队友完成或较早的河狸搬运当本人出工。
   - `sol_story_dec19`｜#270 `264bdc85` 换线原请求接纳后被快索引错拒，独审未过；转核 QUE‑01 零木故事路径。
 
 ## 4｜经济、工坊、炼金
@@ -338,7 +347,7 @@
 - [ ] **R2-ECO-01｜P1｜进行中（本人实包路径待验）｜经济＋世界：首粒麦真来源。** 同档固定自然株一次消耗且恰一粒进本人包或实际唯一落地批；缺回执未知留空，不灌仓、不移用 v1 账号。前置 WLD-02、INT-02。 <a name="r2-eco-01"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-01)
 - [ ] **R2-ECO-02｜P1｜进行中（首株本人可播收，待联验）｜经济：持续净粮。** 实扣一粒、同株成熟、唯一地面批真发两粒、实际拾取剩种。收成结果不明冻结同株可复读，确定没写时可恢复，不先删株再赌落地。前置 ECO-01/03。 <a name="r2-eco-02"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-02)
 - [ ] **R2-ECO-03｜P0｜阻塞（满袋误记同源方案已交）｜经济＋总装：原生普通包提交。** 制作扣发、农仓扣粮、真结果及原动作回执一事务，提交再更新同一活包；旧房不能把已经扣过的账盖回来。不要新增第二个普通库存。前置 INT-02。 <a name="r2-eco-03"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-03)
-- [ ] **R2-ECO-04｜P1｜阻塞（试转已合，未接真研磨）｜经济：固定双磨、留种和真交托。** 四麦两磨再另存一粒，原批两秤、本人 K 交托，材料退出按实际批处理；不给渡票。正式开单需要真实供给、实际岗位与本人原分支绑定。 <a name="r2-eco-04"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-04)
+- [ ] **R2-ECO-04｜P1｜进行中（J／M/N／K 窄项已合，未启用）｜经济：固定双磨、留种和真交托。** 原批四麦两磨，另留一粒；本人 K 只托管两张秤单对应的原粉。原设备负载和整链仍待验，不给渡票；运输、退货、正式章和普通入口不在批准范围。 <a name="r2-eco-04"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-04)
 - [ ] **R2-ECO-05｜P1｜待审｜经济：普通石刃斧。** 真 #502 两木两石出原 #201，由本人实际包对账，首磨前后同样可用，不推进固定章。无材料保留真实借具/首次领取；前置 ECO-03。 <a name="r2-eco-05"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-05)
   - `sol_economy_dec19`｜执行中｜12月19日 13:16（UTC+8）｜基线 #358 `41aa1e35`｜已具素材及工位但缺正常玩家操作的制作链｜未勾。
   - `sol_economy_dec19`｜执行中｜12:07（UTC+8）｜基线 `5b62a8e4894a`｜进行中：[#323](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/323) 已合；盘已加载工位与真手机配方、本人可建工房，不改工位权限。
