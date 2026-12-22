@@ -110,14 +110,20 @@ export interface HarvestReservation {
   untilMs: number;
 }
 
+export type HarvestSettlement =
+  | { kind: 'no-current-reservation' }
+  | { kind: 'attempted'; item: ItemStack | null };
+
 export interface HarvestScanner {
   /** 挑最近的合格格并预订;已持有且仍合格的目标原样返回(不续期)。 */
   nearest(
     owner: string, x: number, y: number, maxDist: number, exclude: readonly string[], nowMs: number,
-    watchOwnedResourceId?: string,
+    watchOwnedResourceId?: string, originalSeat?: string,
   ): HarvestTarget | null;
   /** 出货:世界真拆掉了才给,否则 `null`。 */
   harvest(resourceId: string): ItemStack | null;
+  /** The original ordinary seat must currently hold exactly this actual cell. */
+  harvestCurrent(owner: string, resourceId: string, nowMs: number, originalSeat: string): HarvestSettlement;
   /** 以 (x, y) 为心、`maxDist` 以内的合格格数(不看预订):量保护半径用。 */
   poolSize(x: number, y: number, maxDist: number): number;
   /** 当前预订表(按 (y, x) 排序的副本)。 */
@@ -128,6 +134,7 @@ interface Held {
   cx: number;
   cy: number;
   untilMs: number;
+  originalSeat?: string;
 }
 
 const idOf = (cx: number, cy: number): string => `${cx},${cy}`;
@@ -170,13 +177,31 @@ export function createHarvestScanner(read: HarvestRead, opts: { keepoutRadius?: 
     }
   }
 
+  function takeResource(resourceId: string): ItemStack | null {
+      const m = CELL_ID.exec(resourceId);
+      if (m === null) return null;
+      const cx = Number(m[1]);
+      const cy = Number(m[2]);
+      if (candidateObj(cx, cy, read.townCenter()) === 0) return null;
+      const r = read.harvestCell(cx, cy);
+      if (!r.ok) return null;
+      for (const [who, h] of held) if (h.cx === cx && h.cy === cy) held.delete(who);
+      return { itemId: r.objId, count: 1 };
+  }
+
   return {
-    nearest(owner, x, y, maxDist, exclude, nowMs, watchOwnedResourceId) {
+    nearest(owner, x, y, maxDist, exclude, nowMs, watchOwnedResourceId, originalSeat) {
       for (const [who, h] of held) if (h.untilMs <= nowMs) held.delete(who);
       const town = read.townCenter();
       const skip = new Set(exclude);
 
-      const mine = held.get(owner);
+      let mine = held.get(owner);
+      if (originalSeat !== undefined && mine !== undefined && mine.originalSeat !== originalSeat) {
+        // The same seat can have another incumbent. The old reservation is
+        // not the next person's, and this is not proof the resource vanished.
+        held.delete(owner);
+        mine = undefined;
+      }
       let lostHeld: HarvestTarget['lostHeld'];
       if (mine !== undefined) {
         const id = idOf(mine.cx, mine.cy);
@@ -205,21 +230,19 @@ export function createHarvestScanner(read: HarvestRead, opts: { keepoutRadius?: 
       });
       if (best === null) return null;
       const { cx, cy } = best as { cx: number; cy: number };
-      held.set(owner, { cx, cy, untilMs: nowMs + HARVEST_RESERVE_MS });
+      held.set(owner, { cx, cy, untilMs: nowMs + HARVEST_RESERVE_MS,
+        ...(originalSeat === undefined ? {} : { originalSeat }) });
       const next = { resourceId: idOf(cx, cy), x: cx + 0.5, y: cy + 0.5 };
       return lostHeld !== undefined && lostHeld.resourceId !== next.resourceId ? { ...next, lostHeld } : next;
     },
 
-    harvest(resourceId) {
-      const m = CELL_ID.exec(resourceId);
-      if (m === null) return null;
-      const cx = Number(m[1]);
-      const cy = Number(m[2]);
-      if (candidateObj(cx, cy, read.townCenter()) === 0) return null;
-      const r = read.harvestCell(cx, cy);
-      if (!r.ok) return null;
-      for (const [who, h] of held) if (h.cx === cx && h.cy === cy) held.delete(who);
-      return { itemId: r.objId, count: 1 };
+    harvest: takeResource,
+
+    harvestCurrent(owner, resourceId, nowMs, originalSeat) {
+      const mine = held.get(owner);
+      if (mine === undefined || mine.originalSeat !== originalSeat || idOf(mine.cx, mine.cy) !== resourceId ||
+          !Number.isFinite(nowMs) || mine.untilMs <= nowMs) return { kind: 'no-current-reservation' };
+      return { kind: 'attempted', item: takeResource(resourceId) };
     },
 
     poolSize(x, y, maxDist) {
