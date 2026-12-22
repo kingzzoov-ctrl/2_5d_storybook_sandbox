@@ -188,7 +188,11 @@ export function assembleR2LowlandsConnections<C extends object>(
         detach(slot);
         return deny('changed-visit-or-connection');
       }
-      const h=bind(slot,c);
+      // A repeated attach on the same verified physical connection keeps
+      // its published close handle. The normal arrival checks still run.
+      const previous=slot.binding;
+      const h=!recovery&&previous&&previous.connection===c&&index.get(previous.handle)===slot
+        ?previous.handle:bind(slot,c);
       return Object.freeze({status:'bound' as const,handle:h,region:joined.region,visit:joined.visit});
     } catch {return deny('connection-unavailable');}
     finally {joining=null;busy=false;}
