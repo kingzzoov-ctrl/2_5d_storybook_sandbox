@@ -860,11 +860,12 @@ function birthMatchesColdRow(birth: ForwardResidentBirth, archivedAt: number, ro
 /** Internal read: only a matching cold row and private original proof, never a new live identity. */
 function readBornArchive(
   store: LivingWorldStore, roomId: string, birthNpcId: string, nowMs: number,
+  transaction: 'active' | 'idle' = 'active',
 ): BornArchiveRead {
   const conn = birthArchiveConnection(store, roomId);
   if (conn === undefined) return { kind: 'unrecorded' };
   try {
-    if (conn.isTransactionActive?.() !== true || !birthNpcIdPattern.test(birthNpcId)) return { kind: 'unknown' };
+    if (conn.isTransactionActive?.() !== (transaction === 'active') || !birthNpcIdPattern.test(birthNpcId)) return { kind: 'unknown' };
     const schema = birthArchiveSchema(conn);
     if (schema === 'missing') return { kind: 'unrecorded' };
     if (schema !== 'current') return { kind: 'unknown' };
@@ -884,14 +885,34 @@ function readBornArchive(
       ],
     }, roomId);
     if (birth === undefined || (exit !== 'retired' && exit !== 'seat-transfer') ||
-        !mayArchiveBirthAt(birth, archivedAt, exit) || !Number.isSafeInteger(nowMs) || archivedAt > nowMs ||
-        store.getNpc(birthNpcId) !== null || !birthMatchesColdRow(birth, archivedAt, store.getGenealogy(birthNpcId))) {
+        !mayArchiveBirthAt(birth, archivedAt, exit) || !Number.isSafeInteger(nowMs) || archivedAt > nowMs) {
+      return { kind: 'unknown' };
+    }
+    if (transaction === 'idle') {
+      // A read-only roster choice must not prime the lazy writer or migration.
+      const live = conn.get('SELECT 1 FROM main.npcs WHERE npc_id=?', [birthNpcId]);
+      const cold = conn.get('SELECT npc_id,room_id,archived_at,parents_json FROM main.npc_genealogy WHERE npc_id=?', [birthNpcId]);
+      if (live !== undefined || cold?.npc_id !== birthNpcId || cold.room_id !== roomId ||
+          cold.archived_at !== archivedAt || typeof cold.parents_json !== 'string') return { kind: 'unknown' };
+      const parents: unknown = JSON.parse(cold.parents_json);
+      if (!Array.isArray(parents) || parents.length !== 2 || !birth.parents.every((parent, i) => parent.seatId === parents[i]) ||
+          conn.isTransactionActive?.() !== false) return { kind: 'unknown' };
+    } else if (store.getNpc(birthNpcId) !== null || !birthMatchesColdRow(birth, archivedAt, store.getGenealogy(birthNpcId))) {
       return { kind: 'unknown' };
     }
     return { kind: 'confirmed', birth, archivedAt, exit };
   } catch {
     return { kind: 'unknown' };
   }
+}
+
+/** Private existing archive only; neither a retirement writer nor a succession proof. */
+export function confirmsCommittedOrdinaryBornRetirement(
+  store: LivingWorldStore, roomId: string, npcId: string, bornAtMs: number, atMs: number,
+): boolean {
+  if (!Number.isSafeInteger(bornAtMs) || bornAtMs < 0) return false;
+  const fact = readBornArchive(store, roomId, npcId, atMs, 'idle');
+  return fact.kind === 'confirmed' && fact.exit === 'retired' && fact.birth.bornAtMs === bornAtMs;
 }
 
 /** The two existing transitions still use the original archive operation in their outer transaction. */
