@@ -135,6 +135,12 @@
 
 [#757](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/757) 已合：原私有拾麦回执仅在本人同访、当前同体同帧近处真见禾子时附历史闲聊；不证明当前包、签收、任用或进章，不接普通入口。仅静审，未运行。
 
+[#759](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/759) 已合：原普通原生明确 #401 自动化安装尚无真实格/图/取回写口，原授权及校验通过后扣前保料；独立实物摆件不变，未接实际装配。仅静审，未运行。
+
+[#760](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/760) 已合：[河原、潮盐、糖汐三种独立作者新版](R2-WLD-04-ORCHARD-COAST-DRY-APPROACHES.md)分别新铺 33、42、63 格原岩为干路，原水、工位、封口照旧，现有作者工具选择与读取新版实格；不接正式渡运或章节，未运行。
+
+[#761](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/761) 已合：原本人作物读口在同访真拾、连续原扣及冷热真包核实后可读首批剩余序号；确证耗尽为空，未知缺字段。不记当前五粒、不扣发、未接双磨/分粮。仅静审，未运行。
+
 [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
 
 [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
@@ -158,11 +164,11 @@
 
 **当前认领｜12 月 22 日 10:00 轮（北京时间）｜基线 `083aba9`**：仅静态推进；认领不等于运行验收。
 
-- `sol_host_1222` 执行中：[ECO-04](R2-STEPS-ECONOMY.md#r2-eco-04)，本人原两粒同访归属与双磨输入前置（10:17，基线 `dda314e`；INT-02 #755 已合，未勾）。
-- `sol_world_1222` 执行中：[WLD-04](R2-STEPS-WORLD.md#r2-wld-04)，河原东岸、潮盐和糖汐新版地图、实脚与退路（10:13，基线 `3eec605`；WLD-03 #756 作者地图已合，未勾）。
-- `sol_quest_1222` 执行中：[QUE-06](R2-STEPS-STORY.md#r2-que-06)，普通本人真越区个人章事件与断线存档（10:19，基线 `9f48400`；#754 已合窄切，未勾）。
+- `sol_host_1222` 执行中：[ECO-04](R2-STEPS-ECONOMY.md#r2-eco-04)，后续原单位来源与双磨/保种前置（10:17 轮，基线 `dda314e`；#761 原两粒读口已合，未勾）。
+- `sol_world_1222` 执行中：[WLD-05](R2-STEPS-WORLD.md#r2-wld-05)，夜窑与潮盐维修/货物旁路及真干空脚（10:22，基线 `4b094cf`；WLD-04 #760 作者地图已合，未勾）。
+- `sol_quest_1222` 执行中：[QUE-06](R2-STEPS-STORY.md#r2-que-06)，普通本人真越区个人章事件与断线存档（10:19，基线 `4b094cf`；#754 已合窄切，未勾）。
 - `sol_combat_1222` 执行中：[CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02)，普通木剑、背包、耐久与技能的首个真实装备写口。
-- `sol_economy_1222` 执行中：[ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03)，普通组件电路装配与同档恢复（10:09，基线 `7de3c06`；吐司窄切 #751 已合，未勾）。
+- `sol_economy_1222` 执行中：[ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03)，原组件同根实格实包装配前置（10:24，基线 `aecabdc`；#759 保料已合，未勾）。
 - `sol_life_1222` 执行中：[NPC-04](R2-STEPS-LIFE.md#r2-npc-04)，真出生、本人键与可复用外观组合技术（10:17，基线 `cef7716`；NPC-02 #757 已合，未勾）。
 
 **上一轮静审作者稿（均未接线）**
