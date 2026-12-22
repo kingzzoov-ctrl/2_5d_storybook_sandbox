@@ -195,11 +195,13 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   const exactWireSpool = itemId === 159 && def.station === 504 && def.recipeAnyTag === undefined && made === 10 &&
     spendOps.length === 2 && spendOps[0]?.itemId === 116 && spendOps[0]?.delta === -1 &&
     spendOps[1]?.itemId === 155 && spendOps[1]?.delta === -1;
+  const exactThickToast = itemId === 602 && def.station === 508 && def.recipeAnyTag === undefined && made === 1 &&
+    spendOps.length === 1 && spendOps[0]?.itemId === 163 && spendOps[0]?.delta === -2;
   // Reuse the installed ordinary overworld basis. The request selects the
   // recipe, never the native proof or the capacity policy.
-  const nativeWireSpool = exactWireSpool && ctx.host !== null &&
+  const nativeExactDoubleOverflow = (exactWireSpool || exactThickToast) && ctx.host !== null &&
     ordinaryV1ExactCraftWorld.get(ctx.host)?.(ctx.state) === true;
-  const space = nativeWireSpool
+  const space = nativeExactDoubleOverflow
     ? capacity.inspectCraftCapacity?.(spendOps, made, true)
     : capacity.inspectCraftCapacity?.(spendOps, made);
   if (space === 'baseline-unknown') {
