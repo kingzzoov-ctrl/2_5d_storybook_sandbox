@@ -890,6 +890,8 @@ export type WsRoomLike = {
    */
   issueJoinToken?(userId: string, ttlMs?: number): string;
   leave(userId: string): boolean;
+  /** Only the raw adapter supplies its private, accepted socket-use identity. */
+  leaveRawSocket?(userId: string, rawSeatUse: symbol): boolean;
   disconnect(userId: string): boolean;
   /**
    * ★ WS-FND-161(P1-3):这个 userId 现在是否**还在房间里**(可选)。
@@ -913,14 +915,14 @@ export type WsRoomLike = {
    * 就等于把「什么都没做」写成契约。
    * 而"没实现"这条路径在上行里是**出声**的(见 `onMove`),不是静默。
    *
-   * 形状与 `RoomRuntime.applyMove(userId, intent)` 一致 ⇒
+   * 形状与 `RoomRuntime.applyMove(userId, intent, rawSeatUse?)` 一致，原意图不含席位凭据。
    * `RoomRuntime` **结构性满足**它,本文件不需要 import `room.ts`。
    */
   applyMove?(userId: string, intent: {
     tick: number; x: number; y: number; z: number; speedMul?: number;
     /** ★ WS-FND-122:空格锁存的意图位(能不能起跳由房间/世界侧判)。 */
     jump?: boolean;
-  }): unknown;
+  }, rawSeatUse?: symbol): unknown;
   /**
    * 应用一条攻击意图(`RoomRuntime.applyAttack` 的形状)。
    * 可选,理由同 `applyMove`。
@@ -1339,6 +1341,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
   /* WsConn 对象只证明本裸 WS 的入席代。本适配器必须独占房间的入席传输；
      共用 RoomRuntime 需要其自身提供原生代与条件清席，旧接口不支持。 */
   const currentSeatByUser = new Map<string, WsConn>();
+  const rawSeatUses = new WeakMap<WsConn, symbol>();
   /** 上一次广播的状态快照 —— 增量编码的基准。 */
   let prevState: unknown = null;
   let framesSent = 0;
@@ -1469,11 +1472,16 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     if (userId === null) return;
     /* 用已成功入席、仍归本连接的身份先撤本地权限。不把不可读当成不占席；
        只按单入席宿主契约交回房间，不以这条路径替失败的 join 猜身份。 */
+    const rawSeatUse = consented && c.inRoom ? rawSeatUses.get(c) : undefined;
     currentSeatByUser.delete(userId);
+    rawSeatUses.delete(c);
     c.inRoom = false;
     try {
-      if (consented) opts.room.leave(userId);
-      else opts.room.disconnect(userId);
+      if (consented) {
+        const leaveRaw = opts.room.leaveRawSocket;
+        if (rawSeatUse !== undefined && typeof leaveRaw === 'function') leaveRaw.call(opts.room, userId, rawSeatUse);
+        else opts.room.leave(userId);
+      } else opts.room.disconnect(userId);
     } catch {
       log('close', '已接受席位的原生清理未确认');
     }
@@ -2300,6 +2308,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       return;
     }
     c.inRoom = true;
+    rawSeatUses.set(c, Symbol('accepted raw seat use'));
     writeJsonFrame(c, welcome);
     /* 首次快照:用 room 的 encodeFull 出口 ⇒ **裸字节**(契约 §12.1) */
     /* 首次快照:用 room 的 encodeFull 出口 ⇒ **裸字节**(契约 §12.1)。
@@ -2542,7 +2551,10 @@ function onMove(c: WsConn, userId: string | null, msg: {
   }
   const intent = parsed.intent;
   try {
-    const verdict = apply.call(opts.room, userId, intent) as
+    const rawSeatUse = rawSeatUses.get(c);
+    const verdict = (rawSeatUse !== undefined && typeof opts.room.leaveRawSocket === 'function'
+      ? apply.call(opts.room, userId, intent, rawSeatUse)
+      : apply.call(opts.room, userId, intent)) as
       | { allowed?: boolean; worldRejected?: boolean; corrected?: { x: number; y: number; z: number } }
       | null
       | undefined;
