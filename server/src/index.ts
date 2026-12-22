@@ -146,7 +146,8 @@ import type { DbLike } from './db/repo.ts';
    (`memory_db` 由测试直接 new,`driver` 亦然)⇒ 生产跑起来永远纯内存
    ⇒ 与「读档恢复」直接冲突(没有库就没有档)。
    ⇒ 见 `AssembleDeps.dbPath` 与 `resolveDb`。 */
-import { openNodeSqlite, SqliteDb } from './db/driver.sqlite.ts';
+import { isV1SwordNativeDb, openNodeSqlite, openPrivateSwordNodeSqlite, SqliteDb } from './db/driver.sqlite.ts';
+import { openSwordSourceWriter, type SwordSaveMode, type SwordSourceWriter } from './db/v1_sword_issues.ts';
 import { createLazyLivingWorldStore } from './db/livingworld_lazy_store.ts';
 /* ★ WS-FND-252:炼金服务的生产装配(配方库落 SQLite + LLM 走环境变量)。依赖方向 `index → alchemy`,
    alchemy 自己不 import `db/`:连接以结构类型传进去。 */
@@ -158,7 +159,7 @@ import type { Clock } from './net/anticheat.ts';
    只 import 两个 `node:` 内建:模块加载期**不碰文件系统**(见文件末尾的
    `invokedDirectly`,以及 `tests/WS-FND-09` 的 FND9-11)。 */
 import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 
 /**
  * **服务端默认存档文件**(owner 裁定 2026-11-20:像 Minecraft 一样自动保存)。
@@ -701,10 +702,34 @@ export function createHost(
  * 本仓 8 例「测试全绿 + 生产零消费」的共同形态正是:测试手动装,生产没装。
  */
 export function assemble(deps: AssembleDeps = {}): Assembled {
+  return assembleWithPrivateSword(deps);
+}
+
+/** Only the existing local play command calls this explicit author entry. No injected paths or world dependencies. */
+export function assemblePrivateSwordSource(file: string, mode: SwordSaveMode): Assembled {
+  const configured=process.env['PI_DB_PATH'];
+  if (!file || resolve(file)===resolve(DEFAULT_DB_PATH) || (configured && resolve(file)===resolve(configured))) {
+    throw Error('Private V1 sword source cannot use an ordinary configured save path');
+  }
+  const roomId='play';
+  const {db,resumedEpoch}=openPrivateSwordNodeSqlite(file,mode,roomId);
+  try {
+    const now=Date.now();
+    db.bootstrap(now);
+    db.bootstrapWorldArchives(now);
+    const writer=openSwordSourceWriter(db,roomId,resumedEpoch);
+    return assembleWithPrivateSword({roomId,ownerId:'u_host',overworld:true,mobs:true},writer);
+  } catch (error) {
+    try { db.close(); } catch { /* Keep the original initialization error. */ }
+    throw error;
+  }
+}
+
+function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceWriter): Assembled {
   /* ★ 库**只解析一次**,同一个对象交给 host(归档口)与运行时(落盘/读档)。
      分两次解析在 `dbPath` 下会开两条连接、在 `:memory:` 下会是**两个库** ——
      于是"重置归档了一行,房间里读不到"这种静默错就有了入口。 */
-  const db = resolveDb(deps);
+  const db = swordSource?.db ?? resolveDb(deps);
   /* ★ owner 裁定 2026-11-20(自动存档):**我们自己开的**文件库必须先有房主。
      `Repo.createRoom` 对不存在的房主**直接抛**(「房主不存在」),而
      `RoomRuntime` 的构造器第一步就是 `createRoom` ⇒ 一个全新的
@@ -754,6 +779,10 @@ export function assemble(deps: AssembleDeps = {}): Assembled {
   };
 
   const runtime = new RoomRuntime(rtOpts, db);
+  if (swordSource !== undefined) {
+    if (!(host instanceof WorldSim)) throw Error('V1 sword source requires its native overworld');
+    runtime.bindNativeSwordSource(swordSource, host);
+  }
   if (deps.overworld === true && deps.design !== true && host instanceof WorldSim) {
     bindOrdinaryV1TouchReviveContinuity(host);
   }
@@ -876,7 +905,10 @@ function ensureOwnerUser(db: DbLike, ownerId: string, nowMs: number): void {
 function resolveDb(deps: AssembleDeps): DbLike | null {
   const now = deps.clock?.nowMs() ?? Date.now();
   /* 1 显式注入优先 —— 测试与别处已有连接都走这条,行为与接线前**逐字一致**。 */
-  if (deps.db !== undefined) return deps.db;
+  if (deps.db !== undefined) {
+    if (isV1SwordNativeDb(deps.db)) throw Error('V1 sword source file cannot supply another assembly');
+    return deps.db;
+  }
   /* 2 显式内存模式 —— 赢过下面所有「会落盘」的来源(见 `AssembleDeps.memory`)。 */
   if (deps.memory === true) return null;
   /* 3 给了路径 ⇒ 开真库(建目录 + 建表,见 `openDbFile`)。 */
