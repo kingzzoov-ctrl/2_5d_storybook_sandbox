@@ -65,6 +65,68 @@ export function bindOriginalOrchardMillInventory(room:RoomRuntime,db:SqliteDb,wo
     recheckPrepared:owner.recheckPrepared.bind(owner),committed:owner.committed.bind(owner)});
   byRoom.set(room,{db,world,owner:pinnedOwner,current,used:new WeakSet<object>(),claiming:new WeakSet<object>()});
 }
+export type OriginalOrchardKLoad=Readonly<{
+  actorId:string;visit:number;frame:number;request:string;bagBefore:string;flourBefore:number;
+  wheatBefore:1;
+}>;
+export type OriginalOrchardKBag=Readonly<{before:string;after:string;flourAfter:number;wheatAfter:1}>;
+export interface OriginalOrchardKInventoryOwner {
+  activeLoad(root:object):OriginalOrchardKLoad|null;
+  committed(root:object,load:OriginalOrchardKLoad,bag:OriginalOrchardKBag):boolean;
+}
+type KScope=Readonly<{
+  load:OriginalOrchardKLoad;
+  sameLive():boolean;
+  beforeWrite():boolean;
+  readColdRaw():string|null;
+  readColdHash():string|null;
+  beforePublish(bag:OriginalOrchardKBag):boolean;
+}>;
+type KBinding=Readonly<{mill:Binding;owned:OriginalOrchardKInventoryOwner;
+  used:WeakSet<object>;claiming:WeakSet<object>}>;
+const kByRoom=new WeakMap<RoomRuntime,KBinding>();
+
+/** Requires this actual Orchard mill room, guarded DB and original main users.
+ * This separate authority can neither run the original mill nor act in other rooms. */
+export function bindOriginalOrchardKInventory(room:RoomRuntime,db:SqliteDb,world:WorldSim,
+    owner:OriginalOrchardKInventoryOwner){
+  const mill=byRoom.get(room);
+  if(kByRoom.has(room)||!mill||mill.db!==db||mill.world!==world||!mill.current()||
+     db.connection().isTransactionActive?.()!==false)throw Error('Requires the same original Orchard owner root');
+  const owned=Object.freeze({activeLoad:owner.activeLoad.bind(owner),committed:owner.committed.bind(owner)});
+  kByRoom.set(room,{mill,owned,used:new WeakSet<object>(),claiming:new WeakSet<object>()});
+}
+export function claimOriginalOrchardKInventory(room:RoomRuntime,db:SqliteDb,actor:string,root:object):KScope|null{
+  const b=kByRoom.get(room);
+  if(!b||b.mill.db!==db||!root||typeof root!=='object'||b.used.has(root)||b.claiming.has(root)||!key(actor))return null;
+  const sql=db.connection(),tx=()=>sql.isTransactionActive?.(),{world}=b.mill;
+  b.claiming.add(root);
+  try{
+    if(tx()!==true||!b.mill.current())return null;
+    const {physics,frame}=world,body=physics.bodies.get(actor),load=b.owned.activeLoad(root);
+    if(!body||body.id!==actor||!load||!Object.isFrozen(load)||load.actorId!==actor||!int(load.visit,2)||
+       load.frame!==frame||!key(load.request)||!hash(load.bagBefore)||
+       load.wheatBefore!==1||!int(load.flourBefore,2))return null;
+    const {x,y,z,radius}=body;
+    const sameLive=()=>b.mill.current()&&room.db===db&&db.connection()===sql&&world.frame===frame&&
+      world.physics===physics&&physics.bodies.get(actor)===body&&
+      body.x===x&&body.y===y&&body.z===z&&body.radius===radius;
+    const beforeWrite=()=>tx()===true&&sameLive()&&b.owned.activeLoad(root)===load&&sameLive()&&tx()===true;
+    const readColdRaw=()=>{
+      const raw=b.mill.current()?sql.get('SELECT inventory_json FROM main.users WHERE id=?',[actor])?.inventory_json:null;
+      return typeof raw==='string'?raw:null;
+    };
+    const readColdHash=()=>orchardMillLedgerHash(readColdRaw());
+    if(!beforeWrite()||b.used.has(root))return null;
+    b.used.add(root);
+    return Object.freeze({load,sameLive,beforeWrite,readColdRaw,readColdHash,beforePublish(bag:OriginalOrchardKBag){
+      return tx()===false&&sameLive()&&bag.before===load.bagBefore&&hash(bag.after)&&bag.before!==bag.after&&
+        bag.wheatAfter===1&&bag.flourAfter===load.flourBefore-2&&
+        b.owned.committed(root,load,bag)&&sameLive()&&tx()===false;
+    }});
+  }catch{return null;}finally{b.claiming.delete(root);}
+}
+
 export function claimOriginalOrchardMillInventory(room:RoomRuntime,db:SqliteDb,actor:string,root:object):
     OriginalOrchardInventoryScope|null{
   const b=byRoom.get(room);
