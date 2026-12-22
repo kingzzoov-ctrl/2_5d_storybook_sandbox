@@ -24,6 +24,7 @@ import { ItemCategory } from '../../../shared/types/entities.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { isLazyLivingWorldStoreOf } from '../db/livingworld_lazy_store.ts';
+import { LIVING_WORLD_DDL } from '../db/livingworld_schema.ts';
 import type { ItemStack, LivingWorldStore, NpcClassId, NpcGenealogyRow, NpcRow } from './livingworld_types.ts';
 import {
   makeOrdinaryBornComponentCandidates, readOrdinaryBornComponentCandidates, type OrdinaryBornComponentCandidates,
@@ -1053,7 +1054,7 @@ function recordForwardBirth(
 /**
  * CHILD 满 `CHILD_GROWTH_MS`(从 `state.breed.bornAtMs` 起算)转 ADULT,返回转换的 npcId(字典序)。
  * 没有 `bornAtMs` 的 CHILD 算不出年龄,保持原状 —— 繁衍内核不会产生这种行,出现说明是别处手写的。
- * 一批转换在同一个事务里:调用方一轮看到的要么全转、要么都没转。
+ * 存在原生出生证的当前行进原事务后再核；获准的阶段更新仍同批提交或回滚。
  */
 export function advanceStages(store: LivingWorldStore, roomId: string, nowMs: number): string[] {
   const due = store.listNpcs(roomId, 'CHILD').filter((r) => {
@@ -1061,10 +1062,78 @@ export function advanceStages(store: LivingWorldStore, roomId: string, nowMs: nu
     return born !== undefined && nowMs - born >= CHILD_GROWTH_MS;
   });
   if (due.length === 0) return [];
+  const conn = birthArchiveConnection(store, roomId);
+  const hasForwardTag = (r: NpcRow) => isRecord(r.state) && isRecord(r.state.breed) && Object.hasOwn(r.state.breed, 'nativeBirthV1');
+  if (conn === undefined || !due.some(hasForwardTag)) {
+    store.atomic(() => {
+      for (const r of due) store.upsertNpc({ ...r, stage: 'ADULT' });
+    });
+    return due.map((r) => r.npcId);
+  }
+  const ddls = LIVING_WORLD_DDL.replace(/\r\n/g, '\n').split(';').map(s =>
+    s.trim().replace(/^CREATE (TABLE|INDEX) IF NOT EXISTS /, 'CREATE $1 '));
+  const originals = ([
+    ['table', 'npcs', 'npcs', ddls.find(s => s.startsWith('CREATE TABLE npcs ('))],
+    ['table', 'npc_genealogy', 'npc_genealogy', ddls.find(s => s.startsWith('CREATE TABLE npc_genealogy ('))],
+    ['index', 'idx_npcs_room_stage', 'npcs', ddls.find(s => s.startsWith('CREATE INDEX idx_npcs_room_stage ON npcs ('))],
+    ['index', 'idx_npc_genealogy_room_archived', 'npc_genealogy',
+      ddls.find(s => s.startsWith('CREATE INDEX idx_npc_genealogy_room_archived ON npc_genealogy ('))],
+    ['index', 'sqlite_autoindex_npcs_1', 'npcs', null],
+    ['index', 'sqlite_autoindex_npc_genealogy_1', 'npc_genealogy', null],
+  ] as const);
+  const names = originals.map(([,name]) => name);
+  const originalScope = 'name COLLATE NOCASE IN (' + names.map(() => '?').join(',') + ") OR tbl_name COLLATE NOCASE IN ('npcs','npc_genealogy')";
+  const awake: string[] = [];
   store.atomic(() => {
-    for (const r of due) store.upsertNpc({ ...r, stage: 'ADULT' });
+    let schema: ReturnType<typeof birthArchiveSchema> = 'unknown';
+    try {
+      const files = conn.all('PRAGMA database_list', []);
+      if (isLazyLivingWorldStoreOf(store, conn) && conn.isTransactionActive?.() === true &&
+          files.filter(r => r.name === 'main').length === 1 && files.every(r => r.name === 'main' || r.name === 'temp') &&
+          conn.get('SELECT 1 FROM temp.sqlite_schema WHERE ' + originalScope + ' LIMIT 1', names) === undefined) {
+        const rows = conn.all('SELECT name,type,tbl_name,rootpage,sql FROM main.sqlite_schema WHERE ' + originalScope, names);
+        if (rows.length === originals.length && originals.every(([type,name,table,sql]) => sql !== undefined &&
+            rows.some(r => r.type === type && r.name === name && r.tbl_name === table &&
+              typeof r.rootpage === 'number' && Number.isSafeInteger(r.rootpage) && r.rootpage > 0 &&
+              (typeof r.sql === 'string' ? r.sql.replace(/\r\n/g, '\n') : r.sql) === sql))) schema = birthArchiveSchema(conn);
+      }
+    } catch { /* Optional native maturity proof unavailable; never promote its cached row. */ }
+    const noCold = (id: string) => schema !== 'unknown' &&
+      conn.get('SELECT 1 FROM main.npc_genealogy WHERE npc_id=?', [id]) === undefined &&
+      (schema === 'missing' || conn.get('SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=?', [id]) === undefined);
+    for (const r of due) {
+      if (!hasForwardTag(r)) {
+        const current = store.getNpc(r.npcId);
+        if (current === null || current.roomId !== roomId || current.stage !== 'CHILD' || hasForwardTag(current)) continue;
+        store.upsertNpc({ ...r, stage: 'ADULT' });
+        awake.push(r.npcId);
+        continue;
+      }
+      const origin = schema === 'unknown' ? undefined : readForwardResidentBirth(r);
+      if (origin === undefined || !Number.isSafeInteger(nowMs) || nowMs - origin.bornAtMs < CHILD_GROWTH_MS ||
+          conn.isTransactionActive?.() !== true || !noCold(r.npcId)) continue;
+      const current = store.getNpc(r.npcId);
+      const currentBirth = current === null || !hasForwardTag(current) ? undefined : readForwardResidentBirth(current);
+      const before = conn.get('SELECT * FROM main.npcs WHERE npc_id=?', [r.npcId]);
+      if (current === null || current.npcId !== r.npcId || current.roomId !== roomId || current.stage !== 'CHILD' ||
+          currentBirth === undefined || !sameResidentBirth(origin, currentBirth) || before === undefined ||
+          before.npc_id !== r.npcId || before.room_id !== roomId || before.stage !== 'CHILD' ||
+          typeof before.state_json !== 'string' || typeof before.parents_json !== 'string' ||
+          conn.isTransactionActive?.() !== true) continue;
+      // Keep the original root, and change just the original stage column; no delete/replace or old field rewrite.
+      const coldSide = schema === 'current' ? ' AND NOT EXISTS (SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=?)' : '';
+      const changed = conn.run("UPDATE main.npcs SET stage='ADULT' WHERE npc_id=? AND room_id=? AND stage='CHILD'"+
+        ' AND state_json IS ? AND parents_json IS ? AND NOT EXISTS (SELECT 1 FROM main.npc_genealogy WHERE npc_id=?)' + coldSide,
+        [r.npcId,roomId,before.state_json,before.parents_json,r.npcId,...(schema === 'current' ? [r.npcId] : [])]);
+      const after = conn.get('SELECT * FROM main.npcs WHERE npc_id=?', [r.npcId]);
+      if (changed.changes !== 1 || !after || Object.keys(before).length !== Object.keys(after).length ||
+          !Object.entries(before).every(([k,v]) => Object.hasOwn(after,k) && Object.is(after[k], k === 'stage' ? 'ADULT' : v)) ||
+          !noCold(r.npcId) || conn.isTransactionActive?.() !== true) throw Error('Unconfirmed original native growth');
+      awake.push(r.npcId);
+    }
   });
-  return due.map((r) => r.npcId);
+  if (conn.isTransactionActive?.() !== false) throw Error('Unknown original native growth outcome');
+  return awake;
 }
 
 /* ═════════════════════ 退隐 ═════════════════════ */
