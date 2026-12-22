@@ -114,6 +114,8 @@
 
 > [#847](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/847) 已合：原 D3 本人同访已真实签收岸工、原材料确已用于该工及当前真实原供水都确认而 C1 漏记时，只在原同根恢复本人原准备/工作两事实；不给新签、物资、奖励、开门或借河狸／队友进度。仅静审，未运行。
 
+> [#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 已合：现有溪湾本人 C1 下游水尺原见证，仅核实际同人、当前访、原生房/身体/水尺及同原根的真提交；不加任务、物资、奖励、队伍或门，历史原读保持。仅静审，未运行。
+
 > [溪湾本人 D2 返件作者稿](R2-QUE-03-D2-OWN-STAMPED-RETURN.author.json) 只说明本人同一盖章原件在未签收时的原台归还；岔口只经过，走到不等于归还，未接新入口或读。
 
 > 上轮子项交接｜[#722](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/722) D2 本人退件、[#725](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/725) 河原同人首播回田只有原证作者稿，未登记新章。 仅静审，未运行。
