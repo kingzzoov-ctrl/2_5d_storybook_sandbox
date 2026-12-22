@@ -26,12 +26,54 @@ function digest(raw:unknown) {
 class RoomDb extends SqliteDb {
   private readonly room:string;
   private readonly check:(actor:string,inventory?:unknown)=>void;
+  private bambooFrameHold:(()=>void)|null=null;
+  private bambooUnconfirmed=false;
   constructor(db:SqlConnection,room:string,check:(actor:string,inventory?:unknown)=>void) {
     super(db);
     this.room=room;
     this.check=check;
   }
+  holdPrivateBambooFrame(){
+    if(!this.room.startsWith('r2:windpass-active:')||this.bambooUnconfirmed)return;
+    this.bambooUnconfirmed=true;
+    try{this.bambooFrameHold?.();}catch{/* Same native source remains held. */}
+  }
+  runPrivateBambooFrame(hold:()=>void,run:()=>boolean):boolean {
+    if(!this.room.startsWith('r2:windpass-active:')||this.bambooFrameHold!==null||
+      this.bambooUnconfirmed||this.connection().isTransactionActive?.()!==false)return false;
+    this.bambooFrameHold=hold;
+    try{return run()===true&&!this.bambooUnconfirmed;}
+    catch(error){this.holdPrivateBambooFrame();throw error;}
+    finally{this.bambooFrameHold=null;}
+  }
+  private watchBambooWrite<T>(op:()=>T):T {
+    if(this.bambooUnconfirmed)throw Error('The private moving Windpass writer is held');
+    if(this.bambooFrameHold===null)return op();
+    try{return op();}catch(error){this.holdPrivateBambooFrame();throw error;}
+  }
+  override exec(sql:string):void {
+    this.watchBambooWrite(()=>super.exec(sql));
+  }
+  override transaction<T>(fn:()=>T):T {
+    return this.watchBambooWrite(()=>{
+      if(this.bambooFrameHold===null)return super.transaction(fn);
+      const root=this.connection(),before=root.isTransactionActive?.();
+      if(before!==true&&before!==false)throw Error('Private moving Windpass transaction entry unknown');
+      const out=super.transaction(fn);
+      if(root.isTransactionActive?.()!==before)throw Error('Private moving Windpass transaction exit unknown');
+      return out;
+    });
+  }
   private write<T>(name:string,key:Row,patch:Row|undefined,apply:()=>T):T {
+    return this.watchBambooWrite(()=>{
+      const result=this.writeOriginal(name,key,patch,apply);
+      if(this.bambooFrameHold!==null&&name==='rooms'&&(key.id!==this.room||
+          (typeof result==='number'?result!==1:this.connection().get('SELECT changes() AS n',[])?.n!==1)))
+        throw Error('Private moving Windpass native room row write is unknown');
+      return result;
+    });
+  }
+  private writeOriginal<T>(name:string,key:Row,patch:Row|undefined,apply:()=>T):T {
     if(!guarded.has(name))return apply();
     const column=name==='users'?'id':'user_id', actor=key[column];
     if(typeof actor!=='string'||(name==='room_players'&&key.room_id!==this.room)||
@@ -125,6 +167,9 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
   }
   function receipt(actor:string,region:Area,visit:number,checkProfile=false) {
     if(!available())throw Error('Closed Lowlands writer');
+    return readMountedReceipt(actor,region,visit,checkProfile);
+  }
+  function readMountedReceipt(actor:string,region:Area,visit:number,checkProfile:boolean) {
     const row=db.get(`SELECT ledger_hash,profile_room,profile_hash FROM ${table}
       JOIN r2_dawn_creek_active_visit USING(world_save,save_epoch,content_rev,actor,region,map,visit)
       WHERE ${scope}`,args(actor,region,visit));
@@ -205,6 +250,28 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
       const seat=mounted.get(actor);
       if(!seat||seat.region!==region||seat.visit!==visit)return false;
       try {receipt(actor,region,visit);return true;} catch {return false;}
+    },
+    /** No external callback, writes or authority grant. Used after the
+     * privately authorized moving W0 adapter has taken its access decision. */
+    pinPrivateWindpassWriter(actor:string,visit:number){
+      const region='crimson-windpass',seat=mounted.get(actor);
+      if(seat?.region!==region||seat.visit!==visit||!rooms[region]?.startsWith('r2:windpass-active:'))return null;
+      const current=()=>{
+        if(mounted.get(actor)!==seat||db.isTransactionActive?.()!==false)return false;
+        try{readMountedReceipt(actor,region,visit,false);return mounted.get(actor)===seat&&db.isTransactionActive?.()===false;}
+        catch{return false;}
+      };
+      return current()?current:null;
+    },
+    runPrivateWindpassBambooFrame(actor:string,visit:number,hold:()=>void,run:()=>boolean){
+      const region='crimson-windpass',at=mounted.get(actor);
+      if(!windpass||at?.region!==region||at.visit!==visit||db.isTransactionActive?.()!==false)return false;
+      try{readMountedReceipt(actor,region,visit,false);}catch{return false;}
+      if(mounted.get(actor)!==at)return false;
+      return windpass.runPrivateBambooFrame(hold,run);
+    },
+    holdPrivateWindpassBambooFrame(){
+      windpass?.holdPrivateBambooFrame();
     },
     /** Commit the source of the final reconnect blob even for a same-room exit.
      * reserve() may stage a target writer, never publish a member here. */

@@ -543,6 +543,9 @@ interface CreekWindpassFirstLoopHost<S>{
   originalOwnHandoff(s:S):ChapterHandoff|null;
   verifiesDepartureInOriginalRoot(s:S,proof:ChapterHandoff):boolean;
   nativeSaveKnown(side:Side):boolean;
+  /** A moving private variant has a present frame beyond its last save.
+   * Check the original source's fresh durable checkpoint before issuing a visit. */
+  nativeSourceCheckpointConfirmed?(side:Side):boolean;
   otherNativeRoomsEmptyFor(actor:string):boolean;
   /** The SAME mounted actor table and original guarded character writer used
    * by the other visits. Fresh startup never creates a second owner lease. */
@@ -797,7 +800,8 @@ export function bindCreekWindpassFirstLoop<S>(db:SqlConnection,scope:FormalDawnC
           lease:null,release:null,cleanup:null,target:null,targetMember:null,snapshot:null,
           startingSleep:null,releaseAttempted:false};
         const src=ports[from],dst=ports[to],f=CREEK_WINDPASS_FIRST_FEET[to].foot,pos=center(f);
-        if(!writerAt(p,from,p.visit)||!src.room.saveWorldNow('manual')||dawnCreekTransactionState(db)!=='idle')
+        if(!writerAt(p,from,p.visit)||!src.room.saveWorldNow('manual')||dawnCreekTransactionState(db)!=='idle'||
+            (host.nativeSourceCheckpointConfirmed&&host.nativeSourceCheckpointConfirmed(from)!==true))
           return reason('need-original-source-checkpoint');
         pending=p;
         writingNative=true;
