@@ -1110,6 +1110,60 @@ function main(): void {
       },
     };
   })();
+  const phoneBottleDrop = (() => {
+    const itemId = 165;
+    type Foot = Readonly<{ x: number; y: number }>;
+    let selected: { welcome: object; bag: typeof bag } | null = null;
+    let arm: { selection: object; foot: Foot } | null = null;
+    let pending: { welcome: object; count: number } | null = null;
+    const countOf = () => bag.find((row) => row.id === itemId)?.count ?? 0;
+    const sameFoot = (a: Foot, b: Foot) => a.x === b.x && a.y === b.y;
+    const read = (): PhoneTeaPaint | null => {
+      const owner = phoneTeaWelcome(), pick = selected, me = authoritativeCenter(), count = countOf();
+      if (owner === null || pick === null || pick.welcome !== owner || me === null || lastItemId !== itemId ||
+          !Number.isSafeInteger(count) || count <= 0) { arm = null; return null; }
+      const foot = cellUnder(me);
+      if (!Number.isSafeInteger(foot.x) || !Number.isSafeInteger(foot.y)) { arm = null; return null; }
+      if (arm !== null && (arm.selection !== pick || pick.bag !== bag || !sameFoot(arm.foot, foot))) arm = null;
+      if (pending?.welcome === owner) {
+        return { welcome: owner, selection: pick, bag, count, verify: true, itemId, dropFoot: foot,
+          ...(count < pending.count ? { reselect: true as const } : {}) };
+      }
+      return pick.bag === bag ? { welcome: owner, selection: pick, bag, count, verify: false, itemId, dropFoot: foot,
+        ...(arm !== null ? { confirmDrop: true as const } : {}) } : null;
+    };
+    return {
+      itemId,
+      read,
+      select(id: number) {
+        const owner = id === itemId ? phoneTeaWelcome() : null;
+        arm = null;
+        selected = owner === null ? null : { welcome: owner, bag };
+        if (owner !== null && pending?.welcome === owner && countOf() < pending.count) pending = null;
+      },
+      activate(painted: PhoneTeaPaint) {
+        const live = read(), owner = phoneTeaWelcome();
+        if (live === null || live.verify || live.dropFoot === undefined ||
+            owner === null || owner !== live.welcome || !samePhoneTeaPaint(painted, live) || handle.textInputActive()) return;
+        if (live.confirmDrop !== true) {
+          arm = { selection: live.selection, foot: live.dropFoot };
+          lastNotice = '确认会把 1 个空瓶放到脚下，其他玩家也能捡。';
+          noticeSeq += 1;
+          return;
+        }
+        arm = null;
+        pending = { welcome: owner, count: live.count };
+        const { x, y } = live.dropFoot;
+        try {
+          // The server retains its actual foot, permission and item debit checks.
+          if (!owner.session.sendAction({ action: ACTION_KEYS.g!.action, x, y, itemId, count: 1 })) pending = null;
+          else lastAction = '放下 1 个空瓶 → 已发送';
+        } catch {
+          // Do not reactivate a put-down with an unconfirmed result.
+        }
+      },
+    };
+  })();
   gameHud.mount(root, {
     onPrompt: () => { performPrompt(promptNow().action); },
     onGuardedPrompt: (offer, talk) => {
@@ -1139,11 +1193,14 @@ function main(): void {
         if (toastWelcome !== null && phoneToastAttempt?.welcome === toastWelcome &&
             phoneToastCount() < phoneToastAttempt.count) phoneToastAttempt = null;
         phoneMint.select(id);
+        phoneBottleDrop.select(id);
       },
-      readPhoneTea: () => lastItemId === phoneMint.itemId ? phoneMint.read() :
+      readPhoneTea: () => lastItemId === phoneBottleDrop.itemId ? phoneBottleDrop.read() :
+        lastItemId === phoneMint.itemId ? phoneMint.read() :
         lastItemId === phoneToastId ? readPhoneToast() : readPhoneTea(),
       onPhoneTea: (paint) => {
-        if (paint.itemId === phoneMint.itemId) phoneMint.drink(paint);
+        if (paint.itemId === phoneBottleDrop.itemId) phoneBottleDrop.activate(paint);
+        else if (paint.itemId === phoneMint.itemId) phoneMint.drink(paint);
         else if (paint.itemId === phoneToastId) eatPhoneToast(paint);
         else drinkPhoneTea(paint);
       },
