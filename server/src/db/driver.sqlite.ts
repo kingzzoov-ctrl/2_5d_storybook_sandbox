@@ -43,6 +43,10 @@
  */
 
 import type { Database } from 'better-sqlite3';
+import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { claimSwordSourceResume, readSwordSourceEpoch, V1_SWORD_SAVE_MARKER, type SwordSaveMode } from './v1_sword_issues.ts';
 import {
   TABLE_PRIMARY_KEYS,
   migrate,
@@ -135,6 +139,9 @@ function tableNamesOf(db: SqliteDb): string[] {
 /* ═══════════════════════════ 2. SqliteDb ═══════════════════════════ */
 
 /** 把任意 `SqlConnection` 包装成 `DbLike`。 */
+const privateSwordSqliteConfig = Symbol('private-V1-sword-sqlite');
+const nativeSwordConnections = new WeakSet<SqlConnection>();
+
 export class SqliteDb implements DbLike {
   private conn: SqlConnection;
 
@@ -145,9 +152,21 @@ export class SqliteDb implements DbLike {
    * @param conn 连接。传 `better-sqlite3` 的 `Database` 会自动适配
    *   (保留旧调用方式),也可直接传 `SqlConnection`。
    */
-  constructor(conn: SqlConnection | Database) {
+  constructor(conn: SqlConnection | Database, config?: typeof privateSwordSqliteConfig) {
     this.conn = isSqlConnection(conn) ? conn : betterSqlite3Connection(conn);
-    for (const p of RECOMMENDED_PRAGMAS) this.conn.exec(p);
+    if (nativeSwordConnections.has(this.conn)) throw Error('Cannot rewrap the original private V1 sword connection');
+    if (config === privateSwordSqliteConfig) {
+      for (const pragma of [
+        'PRAGMA main.journal_mode = DELETE',
+        'PRAGMA main.synchronous = FULL',
+        'PRAGMA foreign_keys = ON',
+        'PRAGMA busy_timeout = 5000',
+        'PRAGMA temp_store = MEMORY',
+        'PRAGMA cache_size = -16000',
+      ]) this.conn.exec(pragma);
+    } else {
+      for (const p of RECOMMENDED_PRAGMAS) this.conn.exec(p);
+    }
   }
 
   /** 逃生通道:自省查询用。业务代码不应调用。 */
@@ -496,6 +515,8 @@ export function openNodeSqlite(file = ':memory:', purpose: 'general' | 'ordinary
           .get('r2_lowlands_installation_v1') !== undefined) {
       throw new Error('普通世界拒绝使用已登记的 R2 低地专库');
     }
+    if (file !== ':memory:' && raw.prepare('SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE = ? LIMIT 1')
+      .get(V1_SWORD_SAVE_MARKER) !== undefined) throw Error('V1 sword source save needs its private opener');
     return new SqliteDb(nodeSqliteConnection(raw));
   } catch (configurationError) {
     /* 包装内的 PRAGMA 失败时，调用方尚未拿到句柄，只有这里能尝试关闭。 */
@@ -505,6 +526,132 @@ export function openNodeSqlite(file = ':memory:', purpose: 'general' | 'ordinary
       try { console.warn('[sqlite] 配置失败后，未能确认自开的原生连接已关闭。'); } catch { /* 保留原错误 */ }
     }
     throw configurationError;
+  }
+}
+
+const nativeSwordDatabases = new WeakSet<SqliteDb>();
+export function isV1SwordNativeDb(db: unknown): db is SqliteDb {
+  return db instanceof SqliteDb && nativeSwordDatabases.has(db);
+}
+
+export const V1_SWORD_SAVE_SUFFIX = '.v1-sword-source.sqlite';
+
+/** Local author-only opener. Never falls back to SQLite's CREATE mode. */
+export function openPrivateSwordNodeSqlite(
+  input: string, mode: SwordSaveMode, roomId: string,
+): { db: SqliteDb; resumedEpoch: number | null } {
+  if (!input || /^file:/i.test(input) || input === ':memory:' || !input.endsWith(V1_SWORD_SAVE_SUFFIX) ||
+      (mode !== 'create' && mode !== 'resume') || !roomId) {
+    throw Error('V1 sword source needs an explicit private local save path and room');
+  }
+  const node = process.getBuiltinModule('node:sqlite') as unknown as {
+    DatabaseSync: {
+      new (path: string, opts?: { readOnly?: boolean; open?: boolean }): NodeSqliteDb;
+    };
+  } | undefined;
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (!node || !((major === 22 && minor >= 16) || major >= 24)) {
+    throw Error('Private V1 sword source requires Node 22.16+ or 24+ with native SQLite URI support');
+  }
+  // The native getter is installed on instances. This capability probe never opens a database.
+  const unopened=new node.DatabaseSync(':memory:',{open:false});
+  if (!('isTransaction' in unopened)) throw Error('V1 sword source needs native SQLite transaction state');
+  const file=resolve(input);
+  if (pathToFileURL(file).hostname!=='') throw Error('V1 sword source cannot use a network path');
+  const noSidecars=() => ['-wal','-shm','-journal']
+    .every(s=>lstatSync(file+s,{throwIfNoEntry:false})===undefined);
+  if (!noSidecars()) throw Error('V1 sword source cannot open a path with existing journal files');
+  if (mode==='create') closeSync(openSync(file,'wx',0o600)); // Require an existing directory.
+
+  const original=lstatSync(file,{bigint:true});
+  if (!original.isFile() || original.ino===0n || (mode==='create' && original.size!==0n)) throw Error('V1 sword source requires a regular verifiable file');
+  const expectedPath=realpathSync(file), url=pathToFileURL(expectedPath);
+  if (url.hostname!=='') throw Error('V1 sword source cannot use a network path');
+  const uri=(readOnly:boolean) => {
+    const next=new URL(url.href);
+    next.searchParams.set('mode',readOnly?'ro':'rw');
+    return next.href;
+  };
+  const currentPath=() => {
+    const now=lstatSync(file,{bigint:true});
+    return now.isFile() && now.dev===original.dev && now.ino===original.ino &&
+      realpathSync(file)===expectedPath;
+  };
+  const checkMain=(c: SqlConnection): void => {
+    const main=c.all('PRAGMA database_list',[]).find(r=>r.name==='main');
+    if (typeof main?.file!=='string' || !main.file || realpathSync(main.file)!==expectedPath ||
+        !currentPath()) throw Error('V1 sword native main is not the selected file');
+  };
+  const setExclusive=(c: SqlConnection): void => {
+    if (c.get('PRAGMA main.locking_mode = EXCLUSIVE',[])?.locking_mode!=='exclusive') {
+      throw Error('V1 sword source needs exclusive native file locking');
+    }
+  };
+  const checkColdHeader=(): void => {
+    // A foreign WAL file or pending recovery never reaches SQLite on resume.
+    // See SQLite file format header offsets 18/19: both 1 means rollback journal format.
+    const fd=openSync(file,'r');
+    try {
+      const found=fstatSync(fd,{bigint:true}), bytes=Buffer.alloc(20);
+      if (!found.isFile() || found.dev!==original.dev || found.ino!==original.ino ||
+          readSync(fd,bytes,0,20,0)!==20 || !bytes.subarray(0,16).equals(Buffer.from('SQLite format 3\0','ascii')) ||
+          bytes[18]!==1 || bytes[19]!==1 || !currentPath() || !noSidecars()) {
+        throw Error('V1 sword source resume needs a clean native rollback file');
+      }
+    } finally {
+      closeSync(fd);
+    }
+  };
+  const checkNotLowlands=(c: SqlConnection) => {
+    if (c.get('SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE = ? LIMIT 1',
+      ['r2_lowlands_installation_v1'])!==undefined) throw Error('V1 sword source cannot use R2 Lowlands');
+  };
+  let previousEpoch: number | null=null;
+  if (mode==='resume') {
+    // A wrong existing file never enters a writable SQLite open or general bootstrapping.
+    checkColdHeader();
+    const probe=new node.DatabaseSync(uri(true),{readOnly:true});
+    try {
+      const c=nodeSqliteConnection(probe);
+      setExclusive(c);
+      checkMain(c);
+      checkNotLowlands(c);
+      previousEpoch=readSwordSourceEpoch(c,roomId);
+      if (previousEpoch>=Number.MAX_SAFE_INTEGER) throw Error('V1 sword writer epoch exhausted');
+    } finally {
+      probe.close();
+    }
+  }
+  if (!currentPath() || !noSidecars()) throw Error('V1 sword source file changed during preflight');
+  const raw=new node.DatabaseSync(uri(false));
+  try {
+    const c=nodeSqliteConnection(raw);
+    setExclusive(c); // Before first access to main on this writer.
+    checkMain(c);
+    checkNotLowlands(c);
+    let resumedEpoch: number | null=null;
+    if (previousEpoch!==null) {
+      if (c.get('PRAGMA main.journal_mode',[])?.journal_mode!=='delete' ||
+          readSwordSourceEpoch(c,roomId)!==previousEpoch) throw Error('V1 sword source changed after read-only preflight');
+      c.exec('PRAGMA main.synchronous = FULL');
+      if (c.get('PRAGMA main.synchronous',[])?.synchronous!==2 ||
+          c.get('PRAGMA foreign_keys',[])?.foreign_keys!==1) throw Error('Unknown V1 sword source persistence mode');
+      // Native first write rechecks the installation inside its root, acquiring the real file lock.
+      resumedEpoch=claimSwordSourceResume(c,roomId,previousEpoch);
+    } else if (c.get('SELECT 1 FROM main.sqlite_master LIMIT 1',[])!==undefined) {
+      throw Error('V1 sword source reservation is not empty');
+    }
+    if (!currentPath()) throw Error('V1 sword source file changed before boot');
+    const db=new SqliteDb(c,privateSwordSqliteConfig);
+    if (c.get('PRAGMA main.journal_mode',[])?.journal_mode!=='delete' ||
+        c.get('PRAGMA main.synchronous',[])?.synchronous!==2 ||
+        c.get('PRAGMA foreign_keys',[])?.foreign_keys!==1) throw Error('Unknown V1 sword source persistence mode');
+    nativeSwordConnections.add(c);
+    nativeSwordDatabases.add(db);
+    return {db,resumedEpoch};
+  } catch (error) {
+    try { raw.close(); } catch { /* Keep the original initialization error. */ }
+    throw error;
   }
 }
 
