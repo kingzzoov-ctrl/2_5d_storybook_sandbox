@@ -15,6 +15,8 @@ type TrailChunks = Pick<ClientChunkStore, 'get' | 'terrainRevision'>;
 export type TrailInput = {
   live: boolean; playerId: string | null; me: Point | null; npcs: readonly NpcWireDef[];
   ledger: NpcQuestProgress | null; bag: Bag; chunks: TrailChunks;
+  /** Current native welcome with its own fresh bag and NPC frame; never from the render cache alone. */
+  ownNpcWelcome?: object | null;
   /** The NPC that the existing talk prompt would really select. */
   talkTarget: string | null;
 };
@@ -177,15 +179,28 @@ export function createFirstPickTrail() {
   // The post-reward ore pointer is a brief epilogue for a player who actually
   // saw this delivery this session; returning players keep the general mainline.
   let sawAccepted=false, sawReward=false, triedPick=false;
+  let deliveredOn: object | null = null;
   let cached: { key: string; chunks: TrailChunks; revision: number; search: TrailSearch } | null = null;
   const reset = (bag: Bag, ledger: NpcQuestProgress|null, npcs: readonly NpcWireDef[]): void => {
     openBag=bag; openLedger=ledger; openNpcs=npcs; sawAccepted=false; sawReward=false; triedPick=false; cached=null;
+    deliveredOn=null;
   };
   return {
     reset,
-    gathered(action: string, ok: boolean, effect: Record<string, unknown>|undefined): void {
-      if (sawReward && action==='GATHER' && ok && effect?.objId===BRASS
-        && typeof effect.gained==='number' && effect.gained>0) triedPick=true;
+    observeTurnIn(welcome: object | null, effect: Record<string, unknown> | undefined): void {
+      // The accepted ledger frame and the completed one may arrive before one render.
+      // Keep only the original receipt that actually exchanged wood for this pick.
+      if (welcome !== null && effect?.npcId===CARPENTER && effect.questId==='quest_first_pick' &&
+          effect.questKind===undefined && effect.questStatus==='accepted' && effect.questNow==='completed' &&
+          effect.needItemId===WOOD && effect.needCount===6 && typeof effect.have==='number' &&
+          Number.isSafeInteger(effect.have) && effect.have>=6 &&
+          effect.turnedIn===true && effect.rewardItemId===PICK && effect.rewardCount===1 &&
+          effect.accepted===undefined && effect.note===undefined && effect.ai===undefined) deliveredOn=welcome;
+    },
+    gathered(action: string, ok: boolean, effect: Record<string, unknown>|undefined, welcome: object | null = null): void {
+      if ((sawReward || (welcome!==null && welcome===deliveredOn)) &&
+          action==='GATHER' && ok && effect?.objId===BRASS
+          && typeof effect.gained==='number' && effect.gained>0) triedPick=true;
     },
     read(v:TrailInput): TrailStep|null {
       const {me}=v;
@@ -198,7 +213,8 @@ export function createFirstPickTrail() {
       const status=v.ledger.get(CARPENTER), wood=count(v.bag,WOOD), hasAxe=AXES.some(id=>count(v.bag,id)>0);
       const done=status===NPC_QUEST_COMPLETED;
       if (status===NPC_QUEST_ACCEPTED) sawAccepted=true;
-      if (done && (!sawAccepted || triedPick || count(v.bag,PICK)<1)) return null;
+      const ownDelivery=deliveredOn!==null && deliveredOn===v.ownNpcWelcome;
+      if (done && ((!sawAccepted && !ownDelivery) || triedPick || count(v.bag,PICK)<1)) return null;
       if (done) sawReward=true;
       const seekNpc=!done && (status!==NPC_QUEST_ACCEPTED || wood>=6);
       if (seekNpc && v.talkTarget===CARPENTER) return step(status===NPC_QUEST_ACCEPTED
