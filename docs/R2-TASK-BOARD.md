@@ -187,6 +187,8 @@
 
 [#793](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/793) 已合：仅普通真原生房完整活名册确证恰新增一位真实幼体、无挤位且原现任皆真同体时，保留已有身体、工作与待写经验；新人只做原纯初始脑，无额外存盘，未知照旧。未改人口、谱系、职业或权限。仅静审，未运行。
 
+[#795](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/795) 已合：溪湾内部未开放队伍对账前置，仅各本人确证原准备/工作不同实回执及原同访/事务、真公共水来源才写投影。未证队员不推进；无真实组队工作生产者或入口，原单人、旧回执或奖励不改。仅静审，未运行。
+
 [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
 
 [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
