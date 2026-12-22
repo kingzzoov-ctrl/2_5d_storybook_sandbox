@@ -2662,7 +2662,7 @@ export class RoomRuntime {
   worldSaveHost: WorldSaveHost | null = null;
   private privateRegionalFrameFence:{
     readonly db:SqliteDb;readonly world:WorldSim;readonly raw:ReturnType<SqliteDb['connection']>;
-    readonly current:()=>boolean;readonly hold:()=>void;held:boolean;
+    readonly current:()=>boolean;readonly hold:()=>void;readonly currentBambooActor?:()=>string|null;held:boolean;
   }|null=null;
   /**
    * ★ 2026-11-26(w85):**出生原点**(格)。由装配层按 `deps.design` 传进来。
@@ -4484,6 +4484,20 @@ export class RoomRuntime {
       return current()?this.snapshotFor(actorId):null;
     };
     return current()?Object.freeze({current,member,body,readProjected}):null;
+  }
+
+  /** Read pin for the original private Windpass member admitted by W0.
+   * No join, action, schedule, persistence or independent authority. */
+  pinPrivateBambooVisitActor(db:DbLike,world:WorldSim,actorId:string){
+    if(!this.id.startsWith('r2:windpass-active:')||this.db!==db||this.worldSaveHost!==world)return null;
+    const member=this.visitLedgers.get(actorId),generation=this.memberGens.get(actorId),row=this.playerState(actorId);
+    const {grid,physics}=world,body=physics.bodies.get(actorId);
+    if(!member||generation===undefined||!body||body.id!==actorId||!row)return null;
+    const current=()=>this.db===db&&this.status===RoomStatus.OPEN&&this.worldSaveHost===world&&
+      this.id===world.roomId&&this.state.roomId===this.id&&world.grid===grid&&world.physics===physics&&
+      this.members.get(actorId)===member&&this.visitLedgers.get(actorId)===member&&member.connected&&
+      this.memberGens.get(actorId)===generation&&this.playerState(actorId)===row&&physics.bodies.get(actorId)===body;
+    return current()?Object.freeze({current,member,generation,body}):null;
   }
 
   /**
@@ -7454,18 +7468,22 @@ export class RoomRuntime {
   }
 
   /** Install only on the exact private native, unloaded one-seat room. */
-  bindPrivateRegionalFrameFence(db:SqliteDb,world:WorldSim,authority:Readonly<{current:()=>boolean;hold:()=>void}>):void {
+  bindPrivateRegionalFrameFence(db:SqliteDb,world:WorldSim,authority:Readonly<{current:()=>boolean;hold:()=>void;
+      currentBambooActor?:()=>string|null}>):void {
+    const bamboo=/^r2:windpass-active:[a-zA-Z0-9._-]{1,88}$/.test(this.id);
     if(this.privateRegionalFrameFence!==null||db!==this.db||world!==this.worldSaveHost||world.roomId!==this.id||
-        !/^r2:(?:kiln-joint|salt-t3-t4|cloud-cable-joint|archive-relay-joint|sugar-receiving-rebound):[A-Za-z0-9._-]{1,72}$/.test(this.id)||
+        (!/^r2:(?:kiln-joint|salt-t3-t4|cloud-cable-joint|archive-relay-joint|sugar-receiving-rebound):[A-Za-z0-9._-]{1,72}$/.test(this.id)&&!bamboo)||
         this.status!==RoomStatus.OPEN||this.members.size!==0||this.visitLedgers.size!==0||this.pendingWorldRemovals.size!==0||world.frame!==0||
-        typeof authority?.current!=='function'||typeof authority.hold!=='function')
+        typeof authority?.current!=='function'||typeof authority.hold!=='function'||
+        bamboo!==(typeof authority.currentBambooActor==='function'))
       throw Error('The private native regional frame fence has no exact unloaded room');
     const raw=SqliteDb.prototype.connection.call(db),row=getRoom(db,this.id);
     if(raw.nativeTransactionStatusSupported!==true||raw.isTransactionActive?.()!==false||
         row?.id!==this.id||row.status!==RoomStatus.CLOSED||row.owner_id!==this.ownerId||
         row.world_seed!==world.worldSeed||row.max_players!==1)
       throw Error('The private native regional frame fence needs the original closed file');
-    this.privateRegionalFrameFence={db,world,raw,current:authority.current,hold:authority.hold,held:false};
+    this.privateRegionalFrameFence={db,world,raw,current:authority.current,hold:authority.hold,held:false,
+      ...(bamboo&&authority.currentBambooActor?{currentBambooActor:authority.currentBambooActor}:{})};
   }
 
   private holdPrivateRegionalFrame():false {
@@ -7482,19 +7500,25 @@ export class RoomRuntime {
     if(gate===null)return true;
     if(gate.held)return false;
     try{
-      const m=this.members.get(this.ownerId),generation=this.memberGens.get(this.ownerId),wire=this.state.players[0];
-      const {grid,physics,frame}=gate.world,body=physics.bodies.get(this.ownerId);
+      // Only the opted-in W1 clock may follow its genuine tracked MEMBER.
+      // All other private regional workshops keep their original OWNER rule.
+      const actor=gate.currentBambooActor===undefined?this.ownerId:gate.currentBambooActor();
+      if(typeof actor!=='string'||!actor)return this.holdPrivateRegionalFrame();
+      const role=actor===this.ownerId?RoomRole.OWNER:RoomRole.MEMBER;
+      const m=this.members.get(actor),generation=this.memberGens.get(actor),wire=this.state.players[0];
+      const {grid,physics,frame}=gate.world,body=physics.bodies.get(actor);
       if(this.db===gate.db&&this.worldSaveHost===gate.world&&gate.world.roomId===this.id&&this.state.roomId===this.id&&
         this.status===RoomStatus.OPEN&&this.members.size===1&&this.pendingWorldRemovals.size===0&&
-        this.state.players.length===1&&wire?.id===this.ownerId&&m?.connected&&m.role===RoomRole.OWNER&&
-        this.visitLedgers.get(this.ownerId)===m&&generation!==undefined&&body?.id===this.ownerId&&
+        this.state.players.length===1&&wire?.id===actor&&m?.connected&&m.role===role&&
+        this.visitLedgers.get(actor)===m&&generation!==undefined&&body?.id===actor&&
         gate.raw===SqliteDb.prototype.connection.call(gate.db)&&gate.raw.isTransactionActive?.()===false&&
         !gate.world.ordinaryAssetCommitUnknownFor(gate.db,this.id)&&gate.current()===true&&
+        (gate.currentBambooActor===undefined||gate.currentBambooActor()===actor)&&
         this.db===gate.db&&this.worldSaveHost===gate.world&&this.status===RoomStatus.OPEN&&this.members.size===1&&
         this.pendingWorldRemovals.size===0&&this.state.players.length===1&&this.state.players[0]===wire&&
-        this.members.get(this.ownerId)===m&&this.visitLedgers.get(this.ownerId)===m&&m.connected&&m.role===RoomRole.OWNER&&
-        this.memberGens.get(this.ownerId)===generation&&gate.world.grid===grid&&gate.world.physics===physics&&
-        gate.world.frame===frame&&physics.bodies.get(this.ownerId)===body&&gate.raw.isTransactionActive?.()===false)return true;
+        this.members.get(actor)===m&&this.visitLedgers.get(actor)===m&&m.connected&&m.role===role&&
+        this.memberGens.get(actor)===generation&&gate.world.grid===grid&&gate.world.physics===physics&&
+        gate.world.frame===frame&&physics.bodies.get(actor)===body&&gate.raw.isTransactionActive?.()===false)return true;
     }catch{/* No next private SQL phase or native world advance without proof. */}
     return this.holdPrivateRegionalFrame();
   }
@@ -8091,7 +8115,9 @@ export class RoomRuntime {
        那与修前「只读房永不 trim」是同一个缺陷。
        ⚠️ 与存档轨**无关**:没有世界源 / 存档正在退避时本轨照跑
        (理由见 `EVENT_TRIM_INTERVAL_MS` 的注释)。 */
-    this.maybeTrimEvents();
+    // The separately opted-in moving Windpass shares older rooms' audit
+    // rows. A new local walk is not an extra global retention writer.
+    if(this.privateRegionalFrameFence===null||!this.id.startsWith('r2:windpass-active:'))this.maybeTrimEvents();
     if(this.privateRegionalFrameFence!==null&&this.lastEventTrimError!==null)this.holdPrivateRegionalFrame();
     if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-165(B1):玩家快照的**周期轨** —— 与上面那行逐字同款
