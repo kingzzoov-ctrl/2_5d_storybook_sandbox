@@ -27,7 +27,8 @@
 import { createHash } from 'node:crypto';
 import {
   BREED_TRAIT_POOL, GAME_DAY_MS, forwardSeatPerson, isBoundOrdinaryFileNpcRoom, readBreedState,
-  archiveOrdinaryResidentBirth, readForwardResidentBirth, withBreedState, withForwardSeatOrigin,
+  archiveOrdinaryResidentBirth, readForwardResidentBirth, recheckColdParentBirthRefsForHandover,
+  withBreedState, withForwardSeatOrigin,
 } from './npc_breed.ts';
 import type { BreedGenes } from './npc_breed.ts';
 import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
@@ -272,6 +273,7 @@ function handOver(
     else archiveOrdinaryResidentBirth(store, heir, cold, 'seat-transfer');
   }
 
+  const seatedOrigin = origin === undefined ? undefined : recheckColdParentBirthRefsForHandover(store, origin, nowMs);
   const genes = heirState === null ? apprentice?.genes : heirState.genes;
   const state = genes === undefined ? seat.state : withBreedState(seat.state, { genes });
   const next = withLifeState(state, { generation, bornAtMs: nowMs, spanMs: lifeSpanMs(roomId, seat.npcId, generation) });
@@ -283,7 +285,7 @@ function handOver(
     xp,
     traits: heir === null ? [...(apprentice?.traits ?? [])] : [...heir.traits],
     parents: heir === null ? [] : heir.parents.filter((p) => p !== seat.npcId),
-    state: origin === undefined ? next : withForwardSeatOrigin(seat, next, origin, predecessor),
+    state: seatedOrigin === undefined ? next : withForwardSeatOrigin(seat, next, seatedOrigin, predecessor),
   });
 
   /* 事件 id 含上一任的出生时刻:席位 `state.life` 万一丢过一次、代数从头数起,也不会撞上旧史册行(`CHRONICLE_EXISTS`)。 */
