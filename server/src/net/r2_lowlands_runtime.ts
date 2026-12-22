@@ -945,9 +945,52 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   }
   wheat?.mount();
   const shifts=orchardShifts&&residents?residents.startShifts():null;
+  // Only decorate the existing private lookup of a published pickup. Speech
+  // does not drive the crop action, claim stock now, or attest any duty.
+  type WheatActions=NonNullable<typeof wheat>['actions'];
+  type CropRead=ReturnType<WheatActions['crops']['inspect']>;
+  type OwnCropReceipt=Extract<CropRead,{status:'own-crop-receipt'}>;
+  type CropReadWithAfterword=Exclude<CropRead,OwnCropReceipt>|(OwnCropReceipt&{
+    readonly residentAfterword?:Readonly<{id:string;name:string;frame:number;line:string}>;
+  });
+  type WheatWithAfterword=Omit<WheatActions,'crops'>&{readonly crops:Omit<WheatActions['crops'],'inspect'>&{
+    readonly inspect:(s:S,request?:unknown)=>CropReadWithAfterword;
+  }};
+  function withPickupAfterword(actions:WheatActions,host:OrchardObservationHost<S>,
+      nearby:NonNullable<typeof residents>['nearby']):WheatWithAfterword{
+    const {crops}=actions;
+    function viewer(s:S){
+      if(dawnCreekTransactionState(db)!=='idle')return null;
+      const a=host.current(s),frame=host.world.frame;
+      const body=a&&host.world.physics.bodies.get(a.actorId);
+      return a&&body&&dawnCreekTransactionState(db)==='idle'
+        ?{actorId:a.actorId,visit:a.visit,frame,body,x:body.x,y:body.y,z:body.z}:null;
+    }
+    return Object.freeze({...actions,crops:Object.freeze({...crops,inspect(s:S,request?:unknown):CropReadWithAfterword{
+      if(typeof request!=='string')return crops.inspect(s,request);
+      let before:ReturnType<typeof viewer>=null;
+      try{before=viewer(s);}catch{/* The original receipt is independent of conversation. */}
+      const receipt=crops.inspect(s,request);
+      if(!before||receipt.status!=='own-crop-receipt'||receipt.action!=='pickup'||receipt.request!==request||
+          receipt.visit!==before.visit||receipt.bagDelta!==2||receipt.groundDelta!==-2)return receipt;
+      try{
+        const seen=nearby(s);
+        if(seen.status!=='nearby-residents'||seen.visit!==before.visit||seen.frame!==before.frame)return receipt;
+        const hezi=seen.people.find(p=>p.id==='r2-orchard-hezi'),now=viewer(s);
+        if(!hezi||!now||now.actorId!==before.actorId||now.visit!==before.visit||
+            now.frame!==before.frame||now.body!==before.body||now.x!==before.x||now.y!==before.y||now.z!==before.z)return receipt;
+        return Object.freeze({...receipt,residentAfterword:Object.freeze({
+          id:hezi.id,name:hezi.name,frame:seen.frame,
+          line:'你那回亲手拾回了两粒麦。留种前先看看袋里；要是还有，挑一粒收好，在袋角系道蓝线。'
+        })});
+      }catch{return receipt;}
+    }})});
+  }
+  const firstWheat:WheatWithAfterword|null=wheat&&observations&&residents&&orchardResidents===ORCHARD_FIRST_ROSTER
+    ?withPickupAfterword(wheat.actions,observations,residents.nearby):wheat?.actions??null;
   return Object.freeze({
     normalEntry:false as const,
-    firstWheat:wheat?.actions??null,
+    firstWheat,
     terraces:terraces?.actions??null,
     mills:mills?.actions??null,
     nearbyResidents:residents?.nearby??null,
