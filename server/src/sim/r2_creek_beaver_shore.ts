@@ -5,6 +5,8 @@ import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { openCreekWorkshopSupply } from '../db/r2_creek_workshop_supply.ts';
 import type { CreekActionEvidence, CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
+import { captureCreekMaintenanceVisit,readCreekMaintenanceVisit,type CreekMaintenanceVisitAuthority }
+  from '../quests/r2_creek_native_maintenance_visit.ts';
 import { CREEK_PROTECTED_ADULT } from '../mobs/host.ts';
 import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP,readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
 import { FluidKind } from '../world/fluid.ts';
@@ -34,11 +36,12 @@ export interface CreekBeaverShoreHost<S>{
   mayOperatePublicWater(actorId:string):boolean;
   /** Already committed public result, from this room's one water authority. */
   latestMinimumCommission?():CreekPublicCommission|null;
+  readonly nativeMaintenanceVisit?:CreekMaintenanceVisitAuthority<S>;
 }
 type Job={actor:string;token:string;stage:'surveyed'|'offered'|'carrying'|'relocated'|'withdrawn';
   boardEvent:string|null;terrainRevision:number;waterRevision:number;surveyFrame:number;pickFrame:number|null;
   levels:readonly number[];doneFrame:number|null;
-  parked?:true;maintenanceAgainst?:string|null;maintenanceSigned?:true;};
+  parked?:true;maintenanceAgainst?:string|null;maintenanceSigned?:true;nativeWorkVisit?:unknown;};
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9:._/-]{0,90}$/.test(v);
 const deny=(reason:string)=>({status:'denied' as const,reason});
 const center=([x,y]:Cell)=>({x:x+.5,y:y+.5});
@@ -192,16 +195,21 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
   // A temporarily unavailable worker cannot monopolize the animal. Only
   // after the real adult returns home may we park the job. The original
   // custody remains held. Never consume, refund or select another lot here.
-  function holdsOriginal(j:Job){
-    if(!id(j.boardEvent))return false;
-    const h=db.get(`SELECT parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=?
-      AND id=? AND purpose='d3-branch-rack' AND state='held'`,[...key,j.actor,j.token]);
-    if(typeof h?.parts!=='string')return false;
-    const parts:unknown=JSON.parse(h.parts);
+  function sameRackParts(j:Job,raw:unknown){
+    if(!id(j.boardEvent)||typeof raw!=='string')return false;
+    const parts:unknown=JSON.parse(raw);
     return Array.isArray(parts)&&parts.length===2&&
       parts.some(p=>p?.item===151&&p.count===2&&p.event===j.boardEvent)&&
       parts.some(p=>p?.item===160&&p.count===1&&id(p.event)&&p.event!==j.boardEvent);
   }
+  function holdsOriginal(j:Job){
+    if(!id(j.boardEvent))return false;
+    const h=db.get(`SELECT parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=?
+      AND id=? AND purpose='d3-branch-rack' AND state='held'`,[...key,j.actor,j.token]);
+    return sameRackParts(j,h?.parts);
+  }
+  const ownWork=(j:Job,waterId:string)=>({kind:'d3-shore-sign' as const,scope:realm,actorId:j.actor,workId:j.token,waterId,
+    waterRevision:j.waterRevision,terrainRevision:j.terrainRevision});
   function returnedHome(j:Job,inside:boolean){
     const adult=physicalAdult(),r=room();
     return !!adult&&!!r&&near(adult,HOME,.07)&&dry(HOME)&&db.isTransactionActive?.()===inside&&
@@ -402,9 +410,36 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
         const used=db.get("SELECT parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=? AND purpose='d3-branch-rack' AND state='used'",
           [...key,a,j.token]);
         if(!used)return deny('need-own-used-rack');
-        if(j.maintenanceSigned!==true)update({...j,maintenanceSigned:true});
+        if(j.maintenanceSigned!==true){
+          let visit:ReturnType<typeof captureCreekMaintenanceVisit>=null;
+          try {
+            if(actor(session)===a&&room()===r&&ownStand(a,OPERATE)&&sameRackParts(j,used.parts)&&
+               Number.isSafeInteger(j.pickFrame)&&j.pickFrame>=0&&Number.isSafeInteger(j.doneFrame)&&j.doneFrame<=world.frame)
+              visit=captureCreekMaintenanceVisit(host.nativeMaintenanceVisit,session,ownWork(j,p.eventId));
+          } catch { /* Only the optional proof is unknown. */ }
+          const {nativeWorkVisit:_unstamped,...job}=j;
+          update({...job,maintenanceSigned:true,...(visit===null?{}:{nativeWorkVisit:visit})});
+        }
         return Object.freeze({status:'own-shore-maintenance-signed' as const});
       });}catch{return deny('maintenance-ledger-unavailable');}
+    },
+    nativeOwnMaintenance(session:S) {
+      try {
+        if(db.isTransactionActive?.()!==false)return null;
+        const a=actor(session),r=room();
+        if(!a||!r)return null;
+        const j=own(a),p=verifiedPublic(r);
+        if(!j||!p||j.stage!=='relocated'||j.maintenanceSigned!==true||j.maintenanceAgainst!==p.eventId||
+           j.waterRevision!==r.publicRevision||j.terrainRevision!==r.terrainRevision||
+           j.pickFrame===null||!Number.isSafeInteger(j.pickFrame)||j.pickFrame<0||
+           j.doneFrame===null||!Number.isSafeInteger(j.doneFrame)||j.pickFrame>=j.doneFrame)return null;
+        const used=db.get("SELECT parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=? AND purpose='d3-branch-rack' AND state='used'",
+          [...key,a,j.token]);
+        if(!sameRackParts(j,used?.parts))return null;
+        const work=readCreekMaintenanceVisit(host.nativeMaintenanceVisit,session,ownWork(j,p.eventId),j.nativeWorkVisit);
+        return work!==null&&j.doneFrame<=work.frame&&actor(session)===a&&room()===r&&
+          db.isTransactionActive?.()===false?work:null;
+      } catch {return null;}
     },
     ownMaintenance(actorId:string):CreekActionEvidence|null {
       const j=room()?own(actorId):null;
