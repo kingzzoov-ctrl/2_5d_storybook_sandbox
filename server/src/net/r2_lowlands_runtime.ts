@@ -19,7 +19,8 @@ import {
   createRoom, getRoom, listRoomChunkCoords, loadChunkCells, loadChunkRoofs, loadWorldState,
   MIGRATION_BASELINE_NAME, MIGRATION_BASELINE_VERSION, RoomStatus, setRoomStatus,
 } from '../db/repo.ts';
-import { claimFreshR2TerrainAllocation, SqliteDb, type FreshR2TerrainAllocation, type SqlConnection } from '../db/driver.sqlite.ts';
+import { claimFreshR2TerrainAllocation, R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, SqliteDb,
+  type FreshR2TerrainAllocation, type SqlConnection } from '../db/driver.sqlite.ts';
 import { CHUNK_W, chunkKey, encodeRoofRle } from '../world/chunk.ts';
 import { FluidKind, packFluidAmounts } from '../world/fluid.ts';
 import { canEnter } from '../../../shared/world/passable.ts';
@@ -46,6 +47,9 @@ import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_regi
 import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
 import type { FormalCreekHost, CreekD2RecoveryPin } from '../quests/r2_creek_bay_chapter.ts';
 import type { CreekMaintenanceVisitAuthority,CreekNativeMaintenanceKind } from '../quests/r2_creek_native_maintenance_visit.ts';
+import { bindOrchardPersonalFirstChapter, ORCHARD_CHAPTER_FEET, ORCHARD_PERSONAL_FIRST_CHAPTER, ownsOrchardChapterRead,
+  type OrchardChapterRoot, type OrchardChapterScope } from '../quests/r2_orchard_first_chapter.ts';
+import { claimFreshOrchardChapterAllocation, type FreshOrchardChapterAllocation } from './r2_orchard_chapter_allocation.ts';
 import { bindCreekWindpassFirstLoop,CREEK_WINDPASS_FIRST_LOOP,WINDPASS_FIRST_VISIT_MAP,
   dawnCreekTransactionState,type FormalDawnCreekDomain,type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 
@@ -57,11 +61,18 @@ const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
 function same(a:FormalDawnCreekDomain,b:FormalDawnCreekDomain){
   return a.worldNamespace===b.worldNamespace&&a.contentRevision===b.contentRevision&&a.worldSaveId===b.worldSaveId&&a.saveEpoch===b.saveEpoch;
 }
+export type OrchardPersonalChapterSelection=Readonly<{
+  revision:typeof ORCHARD_PERSONAL_FIRST_CHAPTER;allocation:FreshOrchardChapterAllocation;
+}>;
 export interface R2LowlandsAuthority<S,J> extends Party<S> {
   opened():Readonly<{db:DawnOpeningRoomOptions['db'];domain:FormalDawnCreekDomain;dawnRoomId:string;creekRoomId:string;
     orchard?:Readonly<{roomId:string;mapVersion:typeof ORCHARD_MAP;fieldRevision?:typeof ORCHARD_FIELDS;millRevision?:typeof ORCHARD_MILL_RACES;residents?:OrchardRoster;shifts?:typeof ORCHARD_DAY_SHIFTS;
       grainReservation?:typeof ORCHARD_FIRST_GRAIN_RESERVATION;firstMill?:typeof ORCHARD_NATIVE_FIRST_MILL;
       firstK?:typeof ORCHARD_NATIVE_K;firstKDrySeal?:typeof ORIGINAL_PRIVATE_ORCHARD_K_DRY_SEAL}>}>|null;
+  /** Unused separate owner grant, never inferred from existing Orchard, J, M/N, K or W0 approvals. */
+  openedOrchardPersonalChapter?():Readonly<{
+    db:SqlConnection;domain:FormalDawnCreekDomain;roomId:string;selection:OrchardPersonalChapterSelection;
+  }>|null;
   /** Optional separately approved sealed geography, never part of opened()/actor scope. */
   openedSealedWindpass?():Readonly<{db:SqlConnection;domain:FormalDawnCreekDomain;terrain:SealedWindpassTerrainSpec}>|null;
   /** Separate active pilot authority. Never infer it from sealed map, a login or an old gate. */
@@ -105,6 +116,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     readonly orchardFirstK?:typeof ORCHARD_NATIVE_K;
     /** Separate commissioned local packing; not a K, boat or chapter grant. */
     readonly orchardFirstKDrySeal?:typeof ORIGINAL_PRIVATE_ORCHARD_K_DRY_SEAL;
+    readonly orchardPersonalChapter?:OrchardPersonalChapterSelection;
     readonly orchardResidents?:OrchardRoster;
     readonly orchardMills?:typeof ORCHARD_MILL_RACES;
     readonly orchardFields?:typeof ORCHARD_FIELDS;
@@ -133,7 +145,28 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       !authority.openedWindpassBambooWalk||!authority.mayWalkWindpassBamboo))
     throw Error('Private Windpass bamboo walk needs separate explicit scope and the active first-visit edition');
   const chosen=fourth??first;
+  const chapterSelection=options.orchardPersonalChapter===undefined?null:Object.freeze({...options.orchardPersonalChapter});
+  if(chapterSelection!==null&&(!orchardRoomId||chosen!==null||options.recoverCreekRouteIndex!==undefined||
+     chapterSelection.revision!==ORCHARD_PERSONAL_FIRST_CHAPTER||!authority.openedOrchardPersonalChapter||
+     orchardFields!==ORCHARD_FIELDS||orchardMills!==ORCHARD_MILL_RACES||orchardFirstMill!==ORCHARD_NATIVE_FIRST_MILL||
+     orchardGrainReservation!==ORCHARD_FIRST_GRAIN_RESERVATION||orchardFirstK!==undefined||orchardFirstKDrySeal!==undefined))
+    throw Error('Need a separately selected fresh Orchard personal chapter only');
   const pin=chosen?claimFreshR2TerrainAllocation(chosen.allocation,db):null;
+  const chapterPin=chapterSelection===null?null:claimFreshOrchardChapterAllocation(chapterSelection.allocation,db);
+  let chapterEditionReserved=false;
+  function openedChapterGrant(phase:'idle'|'active'){
+    try{
+      if(chapterSelection===null||chapterPin===null||dawnCreekTransactionState(db)!==phase||!chapterPin.current(phase==='active'))return false;
+      const o=authority.openedOrchardPersonalChapter?.();
+      return o?.db===db&&same(o.domain,domain)&&o.roomId===orchardRoomId&&
+        o.selection.revision===chapterSelection.revision&&o.selection.allocation===chapterSelection.allocation&&
+        chapterPin.current(phase==='active');
+    }catch{return false;}
+  }
+  function originalChapterBoot(phase:'idle'|'active'){
+    return chapterPin?.ownerId===ownerId&&openedChapterGrant(phase)&&
+      chapterPin.pristine(phase==='active')&&dawnCreekTransactionState(db)===phase;
+  }
   function openedFirst(){
     if(!first||!pin)return false;
     try{
@@ -163,6 +196,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     throw Error('Sealed Windpass requires an approved fresh dedicated database');
   if(first&&(!openedFirst()||!coldSealedWindpassBoot(db,ownerId,'idle')))
     throw Error('Private first Windpass loop requires separate new-file approval');
+  if(chapterSelection!==null&&!originalChapterBoot('idle'))
+    throw Error('No verified original fresh Orchard chapter file');
   // An unverified/ambient SQL transaction is not an authoritative boundary
   // for either publishing hydraulics or returning durable route receipts.
   if(dawnCreekTransactionState(db)!=='idle')throw Error('R2 Lowlands requires SQLite outer-transaction status');
@@ -185,6 +220,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   function validSave() {return canWrite()&&openedSave();}
   function openedSave() {
     if(retired||millWaterHeld)return false;
+    if(chapterSelection!==null){
+      const phase=dawnCreekTransactionState(db);
+      if(phase==='unknown'||!openedChapterGrant(phase)||(chapterEditionReserved&&!ownsChapterEdition()))return false;
+    }
     let o:ReturnType<typeof authority.opened>;
     try {o=authority.opened();} catch {o=null;}
     if(o?.db!==db||o.dawnRoomId!==roomId||o.creekRoomId!==creekRoomId||!same(o.domain,domain)||
@@ -225,6 +264,31 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   const installation=randomUUID();
   const rooms=[roomId,creekRoomId,orchardRoomId??null];
   const marker='r2_lowlands_installation_v1';
+  // Exact shared cold-format fence: keep the other regional modes separate.
+  // This name is consumed by the ordinary native raw and injected fences.
+  const privateRegional=R2_PRIVATE_REGIONAL_WORKSHOP_MARKER;
+  const ownEdition='r2_orchard_personal_chapter_edition_v1';
+  const regionalSql='CREATE TABLE '+privateRegional+
+    ' (singleton INTEGER PRIMARY KEY CHECK(singleton=1), map_version TEXT NOT NULL) STRICT';
+  const editionSql='CREATE TABLE '+ownEdition+
+    ' (singleton INTEGER PRIMARY KEY CHECK(singleton=1), installation TEXT NOT NULL, edition TEXT NOT NULL,'+
+    ' owner TEXT NOT NULL, room TEXT NOT NULL, map TEXT NOT NULL) STRICT';
+  function ownsChapterEdition(){
+    try{
+      if(chapterSelection===null)return false;
+      const names=[privateRegional,ownEdition];
+      const rows=db.all('SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE name COLLATE NOCASE IN (?,?) OR tbl_name COLLATE NOCASE IN (?,?)',
+        [...names,...names]);
+      if(rows.length!==2||![[privateRegional,regionalSql],[ownEdition,editionSql]].every(([name,sql])=>
+        rows.some(r=>r.type==='table'&&r.name===name&&r.tbl_name===name&&r.sql===sql)))return false;
+      const tags=db.all('SELECT * FROM main.'+privateRegional+' LIMIT 2',[]);
+      const entries=db.all('SELECT * FROM main.'+ownEdition+' LIMIT 2',[]);
+      const r=entries[0];
+      return tags.length===1&&tags[0]?.singleton===1&&tags[0].map_version===ORCHARD_PERSONAL_FIRST_CHAPTER&&entries.length===1&&
+        r?.singleton===1&&r.installation===installation&&r.edition===ORCHARD_PERSONAL_FIRST_CHAPTER&&
+        r.owner===ownerId&&r.room===orchardRoomId&&r.map===ORCHARD_MAP;
+    }catch{return false;}
+  }
   function ownsInstallation(phase:'installing'|'ready'){
     const row=db.get(`SELECT * FROM ${marker} WHERE slot=1`,[]);
     return row?.installation===installation&&row.phase===phase&&row.owner===ownerId&&
@@ -253,6 +317,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       throw Error('Fresh sealed Windpass preflight changed');
     if(first&&(!openedFirst()||!coldSealedWindpassBoot(db,ownerId,'active')))
       throw Error('Fresh private Windpass preflight changed');
+    if(chapterSelection!==null&&!originalChapterBoot('active'))
+      throw Error('Original Orchard chapter file changed before reservation');
     if(dawnCreekTransactionState(db)!=='active'||db.get('SELECT id FROM users WHERE id=?',[ownerId])?.id!==ownerId)
       throw Error('Missing Lowlands owner');
     // Deliberately no IF NOT EXISTS. A pending, completed or damaged marker
@@ -269,6 +335,15 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     if(db.run(`INSERT INTO ${marker} VALUES(1,?,'installing',?,?,?,?,?,?,?)`,
        [installation,ownerId,domain.worldSaveId,domain.saveEpoch,domain.contentRevision,...rooms]).changes!==1||
        !ownsInstallation('installing')||dawnCreekTransactionState(db)!=='active')throw Error('Lowlands reservation failed');
+    if(chapterSelection!==null){
+      // All three names commit together before any player/room/asset row.
+      db.exec(regionalSql.replace('CREATE TABLE ','CREATE TABLE main.')+';'+editionSql.replace('CREATE TABLE ','CREATE TABLE main.'));
+      if(db.run('INSERT INTO main.'+privateRegional+' VALUES(1,?)',[ORCHARD_PERSONAL_FIRST_CHAPTER]).changes!==1||
+         db.run('INSERT INTO main.'+ownEdition+' VALUES(1,?,?,?,?,?)',
+           [installation,ORCHARD_PERSONAL_FIRST_CHAPTER,ownerId,orchardRoomId,ORCHARD_MAP]).changes!==1||
+         !openedChapterGrant('active')||!ownsChapterEdition())
+        throw Error('Private Orchard chapter edition marker is not confirmed');
+    }
     // Take one advisory read under the existing writer lock, after the
     // original reservation writes. A mixed or unreadable group keeps its
     // existing load path (including two-room journal recovery), unprotected.
@@ -277,6 +352,11 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   });
   if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('installing')||!validSave())
     throw Error('Unconfirmed Lowlands installation');
+  if(chapterSelection!==null){
+    if(!openedChapterGrant('idle')||!ownsChapterEdition()||dawnCreekTransactionState(db)!=='idle')
+      throw Error('Private Orchard chapter edition outcome is unconfirmed');
+    chapterEditionReserved=true;
+  }
   const terrain=buildCreekBayHydraulicTerrain(), side=terrain.engineSize;
   const inside=(x:number,y:number)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x<terrain.width&&y<terrain.height;
   const scope=Object.freeze({...domain,mapVersion:MAP});
@@ -322,6 +402,13 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   }
   const high=orchardRoomId?openOrchard(orchardRoomId):null;
   const regions=createR2ProductionRegions(db,domain,()=>openedSave()?{db,domain}:null);
+  const chapterScope:OrchardChapterScope|null=chapterSelection!==null&&high?Object.freeze({...domain,
+    installation,roomId:high.room.id,mapVersion:ORCHARD_MAP,fields:ORCHARD_FIELDS,mills:ORCHARD_MILL_RACES}):null;
+  let orchardChapter:ReturnType<typeof bindOrchardPersonalFirstChapter<S>>|null=null;
+  function orchardChapterRead(s:S,root:OrchardChapterRoot,step:1|2|3|4,a?:Readonly<{actorId:string;visit:number}>){
+    return chapterScope!==null&&openedChapterGrant('active')&&ownsInstallation('ready')&&
+      ownsOrchardChapterRead(root,db,chapterScope,s,step,a);
+  }
   const live:CreekLiveWater & {readonly world:WorldSim}={scope,world,terrainRevision:0,publicRevision:0,minimumSupply:false};
   attachedWater=live;
   const bodies=new Map<string,{visit:number;region:Area;body:object}>();
@@ -916,6 +1003,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       (windLoop?.blocked()===true&&!ownWindpassChapterProof),
     characterWrites:{begin:writers.begin,transfer,verify:reserveTarget},
     ...(first?{firstWindpassLoop:{revision:first.revision,installation}}:{}),
+    ...(chapterScope!==null?{ownsOrchardChapterOrigin:orchardChapterRead}:{}),
     roomContent(r){
       if(!validSave())return null;
       const read=()=>validSave()?{...domain,regionKey:r,mapVersion:version[r]}:null;
@@ -967,6 +1055,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         current:()=>room.status!==RoomStatus.CLOSED&&runtime(region)===room&&openedSave()
           ?{db,room:{...domain,region,mapVersion,roomId:room.id}}:null,
         services:{fixedChapter:()=>region===orchard?[]:[region],
+          ...(region===orchard&&chapterScope!==null?{fixedMilestones:()=>orchardChapter?.registered()??[]}:{}),
           gameplay:()=>region!==orchard?['region-crossing']:orchardFields?
             ['high-bank-return','first-wheat','hand-harvest','terrace-readings',...(orchardMills?['mill-brake-trial']:[]),
              ...(orchardResidents?['nearby-residents']:[]),...(orchardShifts?['orchard-day-shifts']:[]),
@@ -1027,6 +1116,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   }
   const observations:OrchardObservationHost<S>|null=high&&orchardFields?{
     db,world:high.world,installation,room:high.room.id,
+    ...(chapterScope!==null?{ownChapterRead:orchardChapterRead}:{}),
     current(s){
       if(placing||transferring||!ownsInstallation('ready'))return null;
       const a=seat(s);
@@ -1049,6 +1139,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   let drySeal:ReturnType<typeof bindOriginalKDrySeal<S>>|null=null;
   const wheat=high&&orchardFields?bindOrchardFirstWheat<S>({
     store:writers.adapters[orchard],domain,installation,room:high.room,world:high.world,
+    ...(chapterScope!==null?{ownsStoryJRoot:orchardChapterRead}:{}),
     ...(orchardFirstMill?{ownsNativeMillRoot:(s:S,root:object,side:'west'|'east')=>
       production?.ownsDispatchRoot(root,s,side)===true||custody?.ownsReadRoot(s,root)===true}:{}),
     pause:value=>{wheatPaused=value;},
@@ -1106,6 +1197,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       detached:(actor,visit)=>millWorkHeld&&revokedWriter(actor,orchard,visit),
       currentJ:(s,root,request,side)=>wheat.readJForNativeMill(s,root,request,side),
       ...(orchardFirstK?{ownsKReadRoot:(s:S,root:object)=>custody?.ownsReadRoot(s,root)===true}:{}),
+      ...(chapterScope!==null?{
+        ownsChapterReadRoot:(s:S,root:OrchardChapterRoot,a?:Readonly<{actorId:string;visit:number}>)=>orchardChapterRead(s,root,4,a),
+        chapterJ:(s:S,root:OrchardChapterRoot,request:string)=>wheat.readJForChapter(s,root,4,request),
+      }:{}),
       currentScale(s,root,side){
         const duty=residents.millInOwnedRoot(s,side,root);
         if(!duty||duty.personId!=='r2-orchard-laojiang'||duty.revision!==1)return null;
@@ -1210,7 +1305,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       const a=observations.current(s);
       return readOrchardSaveHold?.()===false?a:null;
     },
-  },terraces.actions.read,value=>{millWaterHeld=value;},production?.raceAuthority):null;
+  },terraces.actions.read,value=>{millWaterHeld=value;},production?.raceAuthority,
+    chapterScope!==null?terraces.readForChapter:undefined):null;
   if(!validSave()||dawnCreekTransactionState(db)!=='idle')throw Error('Lost Lowlands installation');
   db.transaction(()=>{
     wheat?.install();
@@ -1278,6 +1374,86 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     production.attachDrive(mills.loadedWork);
     bindOriginalOrchardMillInventory(high.room,writers.adapters[orchard],high.world,production.bagAuthority);
     if(custody)bindOriginalOrchardKInventory(high.room,writers.adapters[orchard],high.world,custody.bagAuthority);
+  }
+  if(chapterScope!==null){
+    if(!high||!observations||!mills||!wheat||!production||!protectFreshWorlds||readOrchardSaveHold?.()!==false)
+      throw Error('Original Orchard chapter native services are not ready');
+    const {world:w,room}=high,adapter=writers.adapters[orchard],readyScope=chapterScope;
+    function chapterOpened(phase:'idle'|'active'){
+      try{
+        return openedChapterGrant(phase)&&validSave()&&ownsInstallation('ready')&&runtime(orchard)===room&&
+          sim(orchard)===w&&room.id===readyScope.roomId&&w.roomId===readyScope.roomId&&room.db===adapter&&
+          room.worldSaveHost===w&&room.status!==RoomStatus.CLOSED&&adapter.connection()===db&&
+          readOrchardSaveHold?.()===false&&dawnCreekTransactionState(db)===phase;
+      }catch{return false;}
+    }
+    function chapterCurrent(s:S,phase:'idle'|'active'){
+      if(!chapterOpened(phase))return null;
+      const a=observations?.current(s),b=a&&w.physics.bodies.get(a.actorId),v=a&&w.vitalsOf(a.actorId);
+      return a&&b?.id===a.actorId&&b.radius===RADIUS_PLAYER&&v&&v.hp>0&&!v.downed&&
+        room.members.get(a.actorId)?.connected===true&&chapterOpened(phase)?a:null;
+    }
+    const chapter=bindOrchardPersonalFirstChapter<S>({
+      db,scope:readyScope,opened:chapterOpened,current:chapterCurrent,frame:()=>w.frame,
+      captureFoot(s,a,step){
+        const phase=dawnCreekTransactionState(db);
+        if(phase!=='idle')return null;
+        const current=chapterCurrent(s,'idle');
+        if(current?.actorId!==a.actorId||current.visit!==a.visit||current.region!==orchard)return null;
+        const actor=a.actorId,visit=a.visit,physics=w.physics,grid=w.grid,field=w.fluid,frame=w.frame;
+        const body=physics.bodies.get(actor),member=room.members.get(actor),
+          known=bodies.get(actor),state=room.state,player=state.players.find(p=>p.id===actor);
+        if(!body||!member||!player||!known||known.body!==body||known.region!==orchard||known.visit!==visit||
+           body.id!==actor||body.radius!==RADIUS_PLAYER||body.z!==0||!Number.isFinite(body.x)||!Number.isFinite(body.y))return null;
+        const {x,y,z,radius}=body,tick=state.meta.tick;
+        const where:readonly (keyof typeof ORCHARD_CHAPTER_FEET)[]=step===1?['gate']:step===3?['granary']:['west','east'];
+        const place=where.find(k=>{
+          const [fx,fy]=ORCHARD_CHAPTER_FEET[k];
+          return Math.floor(x)===fx&&Math.floor(y)===fy;
+        });
+        if(place===undefined)return null;
+        const foot=ORCHARD_CHAPTER_FEET[place];
+        const fixtures=place==='west'?[ORCHARD_SITES.westMill,ORCHARD_SITES.westScale]:
+          place==='east'?[ORCHARD_SITES.eastMill,ORCHARD_SITES.eastScale]:place==='granary'?[ORCHARD_SITES.farmLedger]:[];
+        // Pure sealing check: do not use stand()/seat()/opened(), which call
+        // external authorization after a pose or an original fixture read.
+        function still(session:S,owner:Readonly<{actorId:string;visit:number}>,wanted:'idle'|'active'){
+          if(session!==s||owner.actorId!==actor||owner.visit!==visit||dawnCreekTransactionState(db)!==wanted||
+             w.frame!==frame||w.physics!==physics||w.grid!==grid||w.fluid!==field||
+             room.status!==RoomStatus.OPEN||room.state!==state||state.meta.tick!==tick||
+             room.worldSaveHost!==w||room.db!==adapter||room.id!==readyScope.roomId||w.roomId!==readyScope.roomId||
+             room.members.get(actor)!==member||member.connected!==true||member.userId!==actor||
+             state.players.find(p=>p.id===actor)!==player||bodies.get(actor)!==known||
+             known.body!==body||known.region!==orchard||known.visit!==visit||physics.bodies.get(actor)!==body||
+             body.id!==actor||body.x!==x||body.y!==y||body.z!==z||body.radius!==radius)return false;
+          const [fx,fy]=foot,v=w.vitalsOf(actor),cell=grid.fieldsAt(fx,fy),fluidIndex=field.index(fx,fy);
+          if(!v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!high?.inside(fx,fy)||
+             cell.elev!==Elevation.GROUND||cell.base!==BaseFluid.GRASS||cell.floor!==2||cell.obj!==0||
+             grid.isSolidAt(fx,fy)||field.amountAt(fx,fy)!==0||field.elev[fluidIndex]!==cell.elev||
+             field.base[fluidIndex]!==cell.base||field.solid[fluidIndex]!==0||
+             physics.isBlockedAt(x,y,radius)||physics.isBlockedAt(fx+.5,fy+.5,radius)||
+             fixtures.some(f=>grid.objIdAt(...f.at)!==f.obj||field.amountAt(...f.at)!==0))return false;
+          for(const other of physics.bodies.values()){
+            if(other===body)continue;
+            if(![other.x,other.y,other.z,other.radius].every(Number.isFinite)||other.radius<=0||
+               (Math.floor(other.x)===fx&&Math.floor(other.y)===fy)||
+               (Math.abs(other.z-z)<=Math.max(other.radius,radius)&&
+                (Math.hypot(other.x-x,other.y-y)<other.radius+radius||
+                 Math.hypot(other.x-fx-.5,other.y-fy-.5)<other.radius+radius)))return false;
+          }
+          return dawnCreekTransactionState(db)===wanted;
+        }
+        return still(s,a,'idle')?Object.freeze({place,still}):null;
+      },
+      origin:(s,root,step)=>bridge.ownOrchardChapterOrigin(s,root,step),
+      survey:(s,root,side)=>mills.readForChapter(s,root,side),
+      ownJ:(s,root)=>wheat.readJForChapter(s,root,3),
+      ownMills:(s,root,j)=>production?.readForChapter(s,root,j)??null,
+    });
+    if(!chapterOpened('idle'))throw Error('Original Orchard chapter attachment is not idle');
+    db.transaction(()=>chapter.install());
+    if(chapter.registered().length!==4)throw Error('Original Orchard chapter installation unconfirmed');
+    orchardChapter=chapter;
   }
   // Only decorate the existing private lookup of a published pickup. Speech
   // does not drive the crop action, claim stock now, or attest any duty.
@@ -1415,6 +1591,23 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     reconcileOwn:(s:S,request:unknown)=>windLoop?.reconcileOwn(s,request)??deny('private-first-loop-unavailable'),
   }):null;
   const pendingFourth=()=>Object.freeze({status:'sealed-terrain-pending' as const,publicEntry:false as const});
+  const orchardChapterIdle=()=>chapterSelection===null||dawnCreekTransactionState(db)==='idle';
+  function requireOrchardChapterIdle(){
+    if(!orchardChapterIdle())throw Error('Private Orchard chapter ingress needs a known idle original root');
+  }
+  function orchardChapterActionView<T extends object>(view:T):T{
+    if(chapterSelection===null)return view;
+    const entries=Object.entries(view).map(([name,value])=>{
+      if(typeof value==='function')return [name,(...args:unknown[])=>{
+        requireOrchardChapterIdle();
+        const result=Reflect.apply(value,view,args);
+        requireOrchardChapterIdle();
+        return result;
+      }] as const;
+      return [name,typeof value==='object'&&value!==null?orchardChapterActionView(value):value] as const;
+    });
+    return Object.freeze(Object.fromEntries(entries)) as T;
+  }
   return Object.freeze({
     normalEntry:false as const,
     ...(pilot?{creekWindpassFirstLoop:pilot}:{}),
@@ -1430,10 +1623,12 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       },
       withdraw(){fourthRoom?.withdraw();},
     })}:{}),
-    firstWheat,
-    terraces:terraces?.actions??null,
-    mills:mills?.actions??null,
-    ...(production?{firstMill:Object.freeze({grind:production.grind,reconcile:production.reconcile,readOwn:production.readOwn})}:{}),
+    firstWheat:firstWheat===null?null:orchardChapterActionView(firstWheat),
+    terraces:terraces?orchardChapterActionView(terraces.actions):null,
+    mills:mills?orchardChapterActionView(mills.actions):null,
+    ...(production?{firstMill:orchardChapterActionView(Object.freeze({
+      grind:production.grind,reconcile:production.reconcile,readOwn:production.readOwn,
+    }))}:{}),
     ...(custody?{firstK:custody.actions}:{}),
     ...(drySeal?{firstKDrySeal:Object.freeze({
       sealAtK:(s:S,k:unknown,request:unknown)=>runKDrySeal(()=>drySeal!.actions.sealAtK(s,k,request),
@@ -1518,7 +1713,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       finally {transferring=null;}
     },
     leaveOwn(s:S){
-      if(kDrySealInvoking)return false;
+      if(!orchardChapterIdle()||kDrySealInvoking)return false;
       const a=seat(s);
       return !!a&&saveVisit(a.actorId,a.region,a.visit,()=>{
         const current=seat(s);
@@ -1546,7 +1741,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     /** Server-only cleanup of a known visit, including committed but not yet
      * rebound arrivals. A dropped transport has no gameplay authority here. */
     settleDetached(actor:string,region:Area,visit:number,mode:'grace'|'revoked'){
-      if(kDrySealInvoking||(mode!=='grace'&&mode!=='revoked'))return false;
+      if(!orchardChapterIdle()||kDrySealInvoking||(mode!=='grace'&&mode!=='revoked'))return false;
       if(millWorkHeld&&(mode!=='revoked'||region!==orchard||!revokedWriter(actor,region,visit)||
          !production?.settleRevoked(actor,visit)))return false;
       if(kCustodyHeld&&(mode!=='revoked'||region!==orchard||!revokedWriter(actor,region,visit)||
@@ -1563,16 +1758,16 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         mode==='revoked');
     },
     moveOwn(s:S,move:Parameters<RoomRuntime['applyMove']>[1]){
-      if(placing||transferring||kDrySealInvoking||windLoop?.blocked())return null;
+      if(!orchardChapterIdle()||placing||transferring||kDrySealInvoking||windLoop?.blocked())return null;
       // Pilot W0 is a real station/return foot, not permission to roam the region.
-      const a=seat(s);return a&&a.region!==windpass?runtime(a.region).applyMove(a.actorId,move):null;
+      const a=seat(s);return a&&a.region!==windpass&&orchardChapterIdle()?runtime(a.region).applyMove(a.actorId,move):null;
     },
     /** No authority/preview tool, unrestricted legacy RoomRuntime action or identity is projected. */
-    dawn:Object.freeze({read:opening.readOwn,inspect:opening.inspectFountain,confirm:opening.confirmFountain,
+    dawn:orchardChapterActionView(Object.freeze({read:opening.readOwn,inspect:opening.inspectFountain,confirm:opening.confirmFountain,
       choose:opening.chooseShift,take:opening.takePost,return:opening.returnPost,deliver:opening.deliverPost,
       lamp:opening.readReturnLamp,bookmark:opening.keepBookmark,craft:opening.craftOnBench,
-      craftAxe:opening.craftAxe,readBench:opening.readBench,reconcileBench:opening.reconcileBench}),
-    creek:Object.freeze({
+      craftAxe:opening.craftAxe,readBench:opening.readBench,reconcileBench:opening.reconcileBench})),
+    creek:orchardChapterActionView(Object.freeze({
       read(s:S){
         // The trusted host's standalone read must not report a staged journal.
         try {
@@ -1593,7 +1788,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       fit(...args:Parameters<typeof repair.actions.fit>){
         const work=repair.actions.fit(...args);
         if(work.status!=='guide-board-held')return work;
-        try {return Object.freeze({...work,journal:bridge.creek.workFromRoom(args[0],'prepare')});}
+        try {requireOrchardChapterIdle();return Object.freeze({...work,journal:bridge.creek.workFromRoom(args[0],'prepare')});}
         catch {return Object.freeze({...work,journalStatus:'read-owned-preparation-again' as const});}
       },
       install(...args:Parameters<typeof repair.actions.install>){
@@ -1601,8 +1796,12 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         if(work.status!=='installed-and-flowing')return work;
         // The real commit is already durable. If C1 bookkeeping fails, expose
         // the committed water and explicit retry of the journal only (no re-spend).
-        try {return Object.freeze({...work,journal:bridge.creek.workFromRoom(args[0],'work'),
-          commission:bridge.creek.syncMinimumFromRoom()});}
+        try {
+          requireOrchardChapterIdle();
+          const journal=bridge.creek.workFromRoom(args[0],'work');
+          requireOrchardChapterIdle();
+          return Object.freeze({...work,journal,commission:bridge.creek.syncMinimumFromRoom()});
+        }
         catch {return Object.freeze({...work,journalStatus:'read-committed-water-again' as const});}
       },
       refund:repair.actions.refundUnused,
@@ -1612,8 +1811,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
           const work=filterWork.install(s);
           if(work.status!=='own-filter-fitted')return work;
           try{
+            requireOrchardChapterIdle();
             const p=bridge.creek.workFromRoom(s,'prepare');
             if(p.status!=='own-creek-journal')return Object.freeze({...work,journal:p});
+            requireOrchardChapterIdle();
             return Object.freeze({...work,journal:bridge.creek.workFromRoom(s,'work')});
           }catch{return Object.freeze({...work,journalStatus:'read-own-fitted-filter-again' as const});}
         },
@@ -1630,8 +1831,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
           // Both facts derive from one already received batch. Durable mail is
           // never reissued or re-signed to retry a C1 write.
           try {
+            requireOrchardChapterIdle();
             const prep=bridge.creek.workFromRoom(s,'prepare');
             if(prep.status!=='own-creek-journal')return Object.freeze({...received,journal:prep});
+            requireOrchardChapterIdle();
             // A delivered packet without live water cannot sign work. The
             // same physical batch remains available to the qualified courier.
             if(!repair.latestMinimumCommission())return Object.freeze({...received,journal:prep});
@@ -1651,10 +1854,15 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
             const prep=bridge.creek.workFromRoom(s,'prepare');
             if(prep.status!=='own-creek-journal'||prep.route!=='courier'||!prep.conditions.prepared)return prep;
           }catch{return deny('read-committed-mail-again');}
+          requireOrchardChapterIdle();
           const work=repair.actions.openCourierSluice(s,request);
           if(work.status!=='courier-sluice-installed-and-flowing')return work;
-          try{return Object.freeze({...work,journal:bridge.creek.workFromRoom(s,'work'),
-            commission:bridge.creek.syncMinimumFromRoom()});}
+          try{
+            requireOrchardChapterIdle();
+            const journal=bridge.creek.workFromRoom(s,'work');
+            requireOrchardChapterIdle();
+            return Object.freeze({...work,journal,commission:bridge.creek.syncMinimumFromRoom()});
+          }
           catch{return Object.freeze({...work,journalStatus:'read-committed-d2-water-again' as const});}
         },
       }),
@@ -1662,21 +1870,25 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         observe(s:S,request:string){
           const work=shore.observe(s,request);
           if(work.status!=='own-bank-survey')return work;
-          try{return Object.freeze({...work,journal:bridge.creek.workFromRoom(s,'prepare')});}
+          try{requireOrchardChapterIdle();return Object.freeze({...work,journal:bridge.creek.workFromRoom(s,'prepare')});}
           catch{return Object.freeze({...work,journalStatus:'read-committed-survey-again' as const});}
         },
         offer:shore.offerRack,refund:shore.releaseUnused,readParked:shore.readParked,
         maintain(s:S){
           const work=shore.signMaintenance(s);
           if(work.status!=='own-shore-maintenance-signed')return work;
-          try {return Object.freeze({...work,journal:bridge.creek.workFromRoom(s,'work')});}
+          try {requireOrchardChapterIdle();return Object.freeze({...work,journal:bridge.creek.workFromRoom(s,'work')});}
           catch {return Object.freeze({...work,journalStatus:'read-own-maintenance-again' as const});}
         },
         spill(...args:Parameters<typeof repair.actions.openEcologySpillway>){
           const work=repair.actions.openEcologySpillway(...args);
           if(work.status!=='ecology-spillway-installed-and-flowing')return work;
-          try {return Object.freeze({...work,journal:bridge.creek.workFromRoom(args[0],'work'),
-            commission:bridge.creek.syncMinimumFromRoom()});}
+          try {
+            requireOrchardChapterIdle();
+            const journal=bridge.creek.workFromRoom(args[0],'work');
+            requireOrchardChapterIdle();
+            return Object.freeze({...work,journal,commission:bridge.creek.syncMinimumFromRoom()});
+          }
           catch {return Object.freeze({...work,journalStatus:'read-committed-water-again' as const});}
         },
       }),
@@ -1684,7 +1896,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       witness:bridge.creek.witness,
       /** Authoritative inventory and station data only; no visual bundle is approved here. */
       workshopState(s:S){return workshop.actions.read(s);},
-    }),
+    })),
     advance() {
       // Room steps also save current bodies and bags in the background.
       if(draining||placing||transferring||kDrySealInvoking||windLoop?.blocked()||bridge.unconfirmedCrossing()!==null||!validSave())return false;
@@ -1692,18 +1904,31 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       // Restored mill water does not prove that the original SQLite root is idle.
       // J reservations use the same root. Room steps can write metadata outside the asset save.
       if((mills||orchardGrainReservation)&&dawnCreekTransactionState(db)!=='idle')return false;
-      opening.runtime.step(null);rt.step(null);high?.room.step(null);shore.afterMobTick();
-      if(windLoop)bambooWalk?.advance(); // Never step a station-only or unverified fourth room.
-      return true;
+      if(chapterSelection===null){
+        opening.runtime.step(null);rt.step(null);high?.room.step(null);shore.afterMobTick();
+        if(windLoop)bambooWalk?.advance(); // Never step a station-only or unverified fourth room.
+        return true;
+      }
+      if(!orchardChapterIdle())return false;
+      opening.runtime.step(null);
+      if(!orchardChapterIdle())return false;
+      rt.step(null);
+      if(!orchardChapterIdle())return false;
+      high?.room.step(null);
+      if(!orchardChapterIdle())return false;
+      shore.afterMobTick();
+      return orchardChapterIdle();
     },
     // Actual stage hosts stay server-only. The room owner uses them for private render/input and shutdown.
     internal:Object.freeze({dawn:opening.world,creek:world,orchard:high?.world??null,
+      ...(orchardChapter===null?{}:{orchardPersonalChapter:orchardChapter.actions}),
       creekOwnMaintenance(s:S,kind:CreekNativeMaintenanceKind){
         return kind==='d1-filter-install'?filterWork.nativeOwnMaintenance(s):
           kind==='d3-shore-sign'?shore.nativeOwnMaintenance(s):null;
       },
     }),
-    retire(){if(windLoop?.blocked())return;retired=true;residents?.stop();regions.retire();bound!.close();bodies.clear();},
+    retire(){if(!orchardChapterIdle()||windLoop?.blocked())return;
+      retired=true;residents?.stop();regions.retire();bound!.close();bodies.clear();},
   });
 }
 
