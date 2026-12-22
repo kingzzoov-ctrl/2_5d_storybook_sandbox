@@ -155,7 +155,7 @@ import type { StorefrontActionContext } from './actions/buy_item.ts';
 import type { PickupFullReadPort, PickupGroundPrefixPort } from './actions/material.ts';
 import { tameOwnerOf } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
-import { knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalk, npcTalkLedgerOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, restoreStoryWitness, storyWitnessOf, type NpcStoryMarks } from './actions/npc_talk.ts';
+import { hasOrdinaryV1NpcLedgerScope, knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalk, npcTalkLedgerOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, restoreStoryWitness, storyWitnessOf, type NpcStoryMarks } from './actions/npc_talk.ts';
 /* ★ WS-FND-131:世界换代时**顺带**给玩家睡眠登记换代(唯一的换代点在
    `dispatchAction` 的 RESET_WORLD 成功那一刻,见那里的注释)。
    ⚠️ 不引入运行时环:`actions/sleep.ts` 只 `import type` 本文件的类型(擦除)。 */
@@ -6733,6 +6733,9 @@ export class RoomRuntime {
     const ids = new Set<string>([...this.itemCounts.keys(), ...this.inventoryTotals.keys(), ...this.members.keys()]);
     const finaleTown = source === ASSET_LEDGER_EXPORT ? this.ordinaryFinaleTownRoot() : undefined;
     for (const userId of ids) {
+      // Even a real newer hot item/quest cannot replace a native row we
+      // proved was unreadable. Preserve the entire original cold value.
+      if (this.ordinaryUnreadableQuestFiles.get(userId) === this.db) continue;
       const localCounts = this.itemCounts.get(userId);
       let counts = localCounts ?? new Map<number, number>();
       let sum = 0;
@@ -6858,6 +6861,11 @@ export class RoomRuntime {
       this.lastLedgerRestore = { userId, applied: false, counts: 0, total: 0, drift: false };
       return { kind: 'read-error', applied: false };
     }
+    return this.installObservedPlayerLedger(userId, observed);
+  }
+
+  private installObservedPlayerLedger(userId: string, observed: PlayerLedgerObservation):
+      { kind: LedgerRestoreKind; applied: boolean } {
     const row = observed.ledger;
     if (row === undefined) {
       this.lastLedgerRestore = { userId, applied: false, counts: 0, total: 0, drift: false };
@@ -6955,6 +6963,36 @@ export class RoomRuntime {
    * **成功读回并把库里的账并进进程内账之后才清**(见 `restorePlayerQuests`)。
    */
   private readonly questUnread = new Set<string>();
+  // Only whole-row unreadable proof from the original exact native file.
+  // The hold follows that file while this room can still export the actor.
+  private readonly ordinaryUnreadableQuestFiles = new Map<string, SqliteDb>();
+
+  private recoverOrdinaryUnreadableBag(userId: string, observed: PlayerLedgerObservation): boolean {
+    // Already known unreadable: a tolerant parse can silently drop bad items
+    // or metadata and look empty. Only a canonical real replacement can release it.
+    if (observed.kind !== 'canonical-positive' && observed.kind !== 'canonical-empty') return false;
+    const stored = observed.ledger;
+    if (stored === undefined || stored.drift || !Number.isSafeInteger(stored.total) || stored.total < 0) return false;
+    let sum = 0;
+    for (const [id, count] of stored.counts) {
+      if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(count) || count <= 0 ||
+          count > Number.MAX_SAFE_INTEGER - sum) return false;
+      sum += count;
+    }
+    if (sum !== stored.total) return false;
+    const counts = this.itemCounts.get(userId), total = this.inventoryTotals.get(userId);
+    if (counts === undefined && total === undefined) {
+      this.installObservedPlayerLedger(userId, observed);
+      return true;
+    }
+    if (counts === undefined || total !== stored.total) return false;
+    for (const [id, count] of counts) {
+      if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(count) || count < 0 ||
+          count !== (stored.counts.get(id) ?? 0)) return false;
+    }
+    for (const [id, count] of stored.counts) if (counts.get(id) !== count) return false;
+    return true;
+  }
 
   /**
    * 入场时把 `users.inventory_json.$q` 读回进程内差事账本;读库失败不抛,但留 `lastQuestRestore.error`,
@@ -6970,7 +7008,33 @@ export class RoomRuntime {
     const db = this.db;
     if (db === null) return 0;
     try {
-      const row = loadPlayerLedger(db, userId);
+      const held = this.ordinaryUnreadableQuestFiles.get(userId) === db;
+      const native = nativeV1PickupRooms.get(this);
+      const connection = native !== undefined && native.db === db ? native.db.connection() : undefined;
+      const ordinaryFile = native !== undefined && connection?.isTransactionActive?.() === false &&
+        native.host === this.worldSaveHost && hasOrdinaryV1NpcLedgerScope(this.state, native.host);
+      const seen = ordinaryFile ? observePlayerLedger(db, userId) : undefined;
+      if (held || seen?.kind === 'unreadable') {
+        // Only the original SQLite users table can establish or clear this
+        // hold. A temporary shadow, ambient transaction or changed room
+        // cannot manufacture proof from a tolerant read.
+        const file = connection?.all('PRAGMA database_list', []).find(row => row.name === 'main')?.file;
+        const exact = ordinaryFile && native !== undefined && connection !== undefined &&
+          typeof file === 'string' && file !== '' && file !== ':memory:' &&
+          native.db === this.db && native.db.connection() === connection &&
+          native.host === this.worldSaveHost && ordinaryFinaleTownNativeUsers(connection, file, false);
+        if (exact && native !== undefined && seen?.kind === 'unreadable') {
+          this.ordinaryUnreadableQuestFiles.set(userId, native.db);
+          throw Error('原背包和差事账格式未确认，本次未读回');
+        }
+        if (held) {
+          const seat = this.members.get(userId);
+          if (!exact || native === undefined || seen === undefined || seat?.connected !== true || this.playerState(userId)?.id !== userId ||
+              native.host.physics.bodies.get(userId)?.id !== userId || this.visitLedgers.has(userId) ||
+              !this.recoverOrdinaryUnreadableBag(userId, seen)) throw Error('原背包和差事账尚未确认');
+        }
+      }
+      const row = seen === undefined ? loadPlayerLedger(db, userId) : seen.ledger;
       let restored = row === undefined ? 0 : restoreNpcTalkQuests(this.id, userId, row.quests, this.state);
       if (this.questUnread.has(userId)) {
         if (row !== undefined) restored += mergeNpcTalkQuests(this.id, userId, row.quests, this.state);
@@ -6981,6 +7045,7 @@ export class RoomRuntime {
       this.restorePlayerMainline(userId, row);
       /* ★ L7:见证账同一次读、同一个 try ⇒ 读失败时与 `$q` / `$m` 一起走下面的 catch;并集读回,标记清除与否仍只由上面那一处决定。 */
       this.restorePlayerWitness(userId, row);
+      if (held) this.ordinaryUnreadableQuestFiles.delete(userId);
       return restored;
     } catch (e) {
       this.questUnread.add(userId);
