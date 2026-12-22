@@ -191,6 +191,8 @@
 
 [#797](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/797) 已合：仅真实普通自开文件房的本人原冷整包确证不可读时，固定差事和原包导出保原字，不将坏包当真空发奖；纯闲聊、原未持冻结的合法旧包、真空及其他模式照旧。只有真实规范包且原冷热协调才解除。仅静审，未运行。
 
+[#799](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/799) 已合：仅真实普通近景成年居民到原脚时复核本人当班身份寿数与原格当前预约；已知过期、旧前任或他人后订不拆、不误清他人预约。原实际采集、经验、旧合法路径、子代与其他区域不变，不声明跨写者原子化。仅静审，未运行。
+
 [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
 
 [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
