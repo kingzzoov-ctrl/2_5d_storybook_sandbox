@@ -226,6 +226,10 @@
 
 > [#831](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/831) 按用户窄批准已合：新的显式私有夜窑专库，真实同一原生世界及原本人席，有限热源、原生活塞通风、三种原生怪物营地和窑铃守卫；原生帧及实际写入异常停写保护。原封存 K9、普通入口、交通、正式章和装备权限不变，未实际建库、启房或运行。 [#833](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/833) 已合原日志合法裁剪兼容：只在原同房实际事件键匹配且确变一行才允许原有限裁剪，未实际删记录、运行或验收。
 
+> [#849](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/849) 已合：单独提取夜窑已使用的私有写者，原停写、原合法迁移、本房日志和原人包策略不变，尚无其他区借此获得写权或启动。仅静审，未运行。
+>
+> [#851](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/851) 已合：原夜窑实际关房提交确认后，同原未撤读权、同仍持有原生专库连接的本人可核终态帧与地块数；不是重开档、跨进程恢复、续访或写权，不启动房。仅静审，未运行。
+
 > 执行中：`sol_world_1222`｜夜窑 #831 狭范围已合；潮盐独立候选继续静审，不启动；不启用房间，不开放故障工单或交通。
 
 > 已合地图子项｜[#763](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/763) 已合：[夜窑与潮盐新版作者图](R2-WLD-05-KILN-SALT-MAINTENANCE-TERRAIN.md)新增 40/57 格真实干路与空置候货、维护脚，保原物、封口和潮盐静态原水。仅作者选择，不接实机/故障/正式交通，未运行。 整卡未勾。

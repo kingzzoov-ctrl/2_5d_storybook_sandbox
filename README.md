@@ -197,6 +197,14 @@
 
 **溪湾本人岸工复账：** [#847](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/847) 已合：原 D3 本人同访已真实签收岸工、原材料确已用于该工及当前真实原供水都确认而 C1 漏记时，只在原同根恢复本人原准备/工作两事实；不给新签、物资、奖励、开门或借河狸／队友进度。仅静审，未运行。
 
+**夜窑原生写者共用：** [#849](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/849) 已合：单独提取夜窑已使用的私有写者，原停写、原合法迁移、本房日志和原人包策略不变，尚无其他区借此获得写权或启动。仅静审，未运行。
+
+**手机四种原料理自用：** [#850](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/850) 已合：手机真实本人当前原包选择 #603–606 四种原有普通料理后，可按原真实触控调用原 USE_ITEM；原扣件、增益及桌面不变，未知不自动重复，不扩多人效果。仅静审，未做真机。
+
+**夜窑原关房终态回读：** [#851](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/851) 已合：原夜窑实际关房提交确认后，同原未撤读权、同仍持有原生专库连接的本人可核终态帧与地块数；不是重开档、跨进程恢复、续访或写权，不启动房。仅静审，未运行。
+
+**溪湾本人下游水尺原见证：** [#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 已合：现有溪湾本人 C1 下游水尺原见证，仅核实际同人、当前访、原生房/身体/水尺及同原根的真提交；不加任务、物资、奖励、队伍或门，历史原读保持。仅静审，未运行。
+
 **河原居民原生窄端口：** [#841](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/841) 已合：既有明确非交易的河原私版名册使用原生世界的真实移动、地形和到岗读口，不带原采猎、配方或食物端口；原本人活体、脑状态、日班和普通默认行为不改，不新增居民或打开晨曦。仅静审，未运行。
 
 **晨曦四位首班居民设计：** [#843](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/843) 已合作者资料：[晨曦首班四位完整居民](docs/R2-NPC-01-DAWN-FIRST-CAST.author.json) 有候选稳定键、真实原办理脚、候班路线与条件对白，不是已批准或已挂载人员/岗位。仅文档，未运行。
