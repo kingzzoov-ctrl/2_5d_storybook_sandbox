@@ -144,6 +144,21 @@ export interface FluidStepReport {
   deferredAmount: number;
 }
 
+export type DirectedFluidEdge = Readonly<{ fromX: number; fromY: number; toX: number; toY: number }>;
+
+/** Actual signed contribution of one evaluated edge to the most recent settled step. */
+export interface FluidEdgeTransfer {
+  readonly signedMilliCells: number;
+  isCurrent(): boolean;
+}
+
+export interface FluidObservedStepReport extends FluidStepReport {
+  /** Null if not evaluated, invalid, or a phase projection is pending. Zero is an evaluated edge. */
+  readonly edgeTransfer: FluidEdgeTransfer | null;
+}
+
+type EdgeCapture = { from: number; to: number; signedMilliCells: number | null };
+
 /* ═══════════════════════ 3. FluidField ═══════════════════════ */
 
 export class FluidField {
@@ -193,6 +208,7 @@ export class FluidField {
    * 复用后靠「落账时把用过的位置清零」保持正确,不依赖 GC。
    */
   private readonly deltaBuf: Int32Array;
+  private lastEdgeTransfer: FluidEdgeTransfer | null = null;
   /** 相变累计销毁**水量**,跨帧累计 */
   totalConsumedByPhase: number;
   /** 相变累计销毁**熔岩量**,跨帧累计 */
@@ -266,6 +282,13 @@ export class FluidField {
 
   inBounds(x: number, y: number): boolean {
     return x >= 0 && x < this.width && y >= 0 && y < this.height;
+  }
+
+  canObserveEdge({ fromX, fromY, toX, toY }: DirectedFluidEdge): boolean {
+    return Number.isInteger(fromX) && Number.isInteger(fromY) &&
+      Number.isInteger(toX) && Number.isInteger(toY) &&
+      this.inBounds(fromX, fromY) && this.inBounds(toX, toY) &&
+      Math.abs(fromX - toX) + Math.abs(fromY - toY) === 1;
   }
 
   kindAt(x: number, y: number): FluidKind {
@@ -412,10 +435,16 @@ export class FluidField {
    * `applyRestore` 走 `setCell({ amount })`,顺手 `markActive` 把活跃集重新长出来),
    * 所以「活跃集丢了 ⇒ 水不流」这种状态不可能被存档带出去。
    */
-  step(budget: number = FLUID_CELL_BUDGET): FluidStepReport {
+  step(budget: number, edge: DirectedFluidEdge): FluidObservedStepReport;
+  step(budget?: number): FluidStepReport;
+  step(budget: number = FLUID_CELL_BUDGET, edge?: DirectedFluidEdge): FluidStepReport | FluidObservedStepReport {
+    if (this.lastEdgeTransfer !== null) this.lastEdgeTransfer = null;
     if (!Number.isInteger(budget) || budget <= 0) {
       throw new RangeError(`FluidField.step 预算非法:${budget}`);
     }
+    const capture: EdgeCapture | undefined = edge !== undefined && this.canObserveEdge(edge) ? {
+      from: this.index(edge.fromX, edge.fromY), to: this.index(edge.toX, edge.toY), signedMilliCells: null,
+    } : undefined;
     const report: FluidStepReport = {
       processed: 0, visited: 0, active: 0, moved: 0,
       phaseChanges: 0, consumedByPhase: 0, consumedLava: 0, truncated: false,
@@ -432,7 +461,7 @@ export class FluidField {
     const delta = this.deltaBuf;
     const n = this.amount.length;
     const limit = Math.min(budget, n);
-    const touched = this.fluxPass(limit, delta, report);
+    const touched = this.fluxPass(limit, delta, report, capture);
     if (n > limit) report.truncated = true;
 
     /* — 4.3 落账:delta 由成对写入构成,净额恒为 0 —
@@ -468,7 +497,17 @@ export class FluidField {
     /* `active` 取**本帧开始时的**活跃格数:落账阶段会往里加新格,
        若在这里读会把「水流过的地方」也算进去,数字就不再是「参与流动的格数」。 */
     report.active = activeAtStart;
-    return report;
+    if (edge === undefined) return report;
+    const signedMilliCells = capture?.signedMilliCells;
+    if (signedMilliCells == null || report.phaseChanges !== 0 || this.pendingObj.length !== 0) {
+      return { ...report, edgeTransfer: null };
+    }
+    const transfer: FluidEdgeTransfer = Object.freeze({
+      signedMilliCells,
+      isCurrent: (): boolean => this.lastEdgeTransfer === transfer,
+    });
+    this.lastEdgeTransfer = transfer;
+    return { ...report, edgeTransfer: transfer };
   }
 
   /**
@@ -505,7 +544,7 @@ export class FluidField {
    * 活跃集合是**缓存**,不是真相:`amount` 永远是唯一真相。
    * 所以即使缓存漏了某格,也只是它这一帧不流动,不会算错 —— 游标会补上。
    */
-  private fluxPass(limit: number, delta: Int32Array, report: FluidStepReport): Set<number> {
+  private fluxPass(limit: number, delta: Int32Array, report: FluidStepReport, capture?: EdgeCapture): Set<number> {
     const n = this.amount.length;
     /*
      * 必须用**去重集合**。一格会作为三种身份被触及:自己的 `i`、
@@ -518,7 +557,7 @@ export class FluidField {
     const visited = new Set<number>();
     let done = 0;
 
-    const visit = (i: number): void => {
+    const visitCell = (i: number): void => {
       if (visited.has(i)) return;
       visited.add(i);
       done += 1;
@@ -543,6 +582,26 @@ export class FluidField {
         if (x > 0) touched.add(i + this.width - 1);
       }
     };
+
+    // Choose once. The ordinary path calls the original visitor directly.
+    let visit = visitCell;
+    if (capture) {
+      const first = Math.min(capture.from, capture.to);
+      const second = Math.max(capture.from, capture.to);
+      const forward = capture.from === first;
+      visit = (i: number): void => {
+        if (i !== first || visited.has(i) || this.solid[i] === 1) {
+          visitCell(i);
+          return;
+        }
+        // The original visit touches only the right and lower edges. Of
+        // those two edge calls, exactly one can change delta[second].
+        const before = delta[second];
+        visitCell(i);
+        const after = delta[second];
+        capture.signedMilliCells = forward ? after - before : before - after;
+      };
+    }
 
     /* ① 活跃格优先(轮转,保证公平) —— 水的边缘总被尽快推进。
        

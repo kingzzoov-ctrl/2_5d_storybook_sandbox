@@ -92,7 +92,10 @@ import { NEUTRAL_AFFINITY } from '../alchemy/degrade.ts';
    而解码/计划**只能有一份实现**(在 `world/archive.ts`),本文件不重写任何一条
    解码规则。方向仍是单向:`world/archive.ts` 只认识 `Chunk`,不认识 sim。 */
 import { decodeWorldArchive, planRestore, type RestorePlan } from '../world/archive.ts';
-import { CAP, FluidField, FLUID_CELL_BUDGET, FLUID_RATE_HZ, packFluidAmounts, readFluidAmounts, applyFluidAmounts } from '../world/fluid.ts';
+import {
+  CAP, FluidField, FLUID_CELL_BUDGET, FLUID_RATE_HZ, packFluidAmounts, readFluidAmounts, applyFluidAmounts,
+  type DirectedFluidEdge, type FluidEdgeTransfer,
+} from '../world/fluid.ts';
 import { packWorldFluid512, readWorldFluid512 } from './world_fluid_512.ts';
 /* ★ WS-FND-98:`safeMass` 是「质量归一 / 非法质量拒绝」的**唯一入口**(见 `physics/world.ts` §0)。 */
 import { PhysicsWorld, safeMass, type StepReport } from '../physics/world.ts';
@@ -1305,6 +1308,13 @@ type PendingSkillTick = {
 /** 自然资源再生队列的一条:`(x,y)` 这一格在帧号 `due` 起长回 `obj`(见 `WorldSim.regrowQueue`)。 */
 type RegrowEntry = { x: number; y: number; obj: number; due: number };
 
+interface NativeFluidEdgeWatch {
+  readonly grid: WorldGrid;
+  readonly field: FluidField;
+  readonly edge: DirectedFluidEdge;
+  sample: Readonly<{ frame: number; transfer: FluidEdgeTransfer }> | null;
+}
+
 /**
  * 可运行的世界。
  *
@@ -1452,6 +1462,7 @@ export class WorldSim {
   private combatRng: () => number;
   private readonly fluidBudget: number;
   private readonly allowFluidAdvance: () => boolean;
+  private nativeFluidEdgeWatch: NativeFluidEdgeWatch | null = null;
   private readonly wiringOn: boolean;
   private readonly mobsOn: boolean;
   /**
@@ -6159,6 +6170,28 @@ export class WorldSim {
     });
   }
 
+  /** Server-only attachment for one edge. Reading never steps or changes the field. */
+  watchFluidEdge(edge: DirectedFluidEdge) {
+    const field = this.fluid, grid = this.grid, existing = this.nativeFluidEdgeWatch;
+    const exactEdge = Object.freeze({ ...edge });
+    if ((existing && this.ownsFluidEdgeWatch(existing)) || !field.canObserveEdge(exactEdge)) return null;
+    const watch: NativeFluidEdgeWatch = { grid, field, edge: exactEdge, sample: null };
+    this.nativeFluidEdgeWatch = watch;
+    return Object.freeze({
+      read: () => {
+        const sample = watch.sample;
+        if (!sample || !this.ownsFluidEdgeWatch(watch) ||
+            sample.frame !== this.frameCount || !sample.transfer.isCurrent()) return null;
+        return Object.freeze({ frame: sample.frame, signedMilliCells: sample.transfer.signedMilliCells });
+      },
+      close: () => { if (this.nativeFluidEdgeWatch === watch) this.nativeFluidEdgeWatch = null; },
+    });
+  }
+
+  private ownsFluidEdgeWatch(watch: NativeFluidEdgeWatch): boolean {
+    return this.nativeFluidEdgeWatch === watch && this.grid === watch.grid && this.fluid === watch.field;
+  }
+
   /** ★ WS-FND-267:挂上悬赏板(装配层调;`null` = 摘掉)。`tick()` 每个快帧调一次它的 `tick()`。 */
   attachBounty(hook: BountyHook | null): void {
     this.bounty = hook;
@@ -9333,6 +9366,7 @@ export class WorldSim {
    * (等级/装备)是**破坏玩家数据**的超范围动作,不属于"重建世界"。
    */
   private rebuildWorld(seed: number): void {
+    this.nativeFluidEdgeWatch = null;
     // Legacy wire/behavior survives rebuild, but old native proofs never cross world generations.
     this.npcLiveWorldPorts = new WeakSet<object>();
     this.npcLiveAttachment = { afterFrame: this.frameCount };
@@ -13557,6 +13591,9 @@ export class WorldSim {
   tick(): SimFrameReport {
     this.frameCount += 1;
     const frame = this.frameCount;
+    const edgeWatch = this.nativeFluidEdgeWatch;
+    if (edgeWatch) edgeWatch.sample = null;
+    let edgeTransfer: FluidEdgeTransfer | null = null;
     /* ★ WS-FND-222:活 NPC 每快帧喂一次(它自己量化成 8Hz);放在最前面,后面任何早退都挡不住它。 */
     const live = this.npcLive, attachment = this.npcLiveAttachment;
     live?.tick(frame);
@@ -13714,7 +13751,9 @@ export class WorldSim {
        每 `frameStrideAtRate(FLUID_RATE_HZ)` 快帧推进一次(32Hz ÷ 8Hz = 4);
        改 `FAST_PER_SLOW` 不影响它。 */
     if (fluidDue && this.fluid !== null && this.allowFluidAdvance()) {
-        const fr = this.fluid.step(this.fluidBudget);
+        const observed = edgeWatch && frame === this.frameCount && this.ownsFluidEdgeWatch(edgeWatch)
+          ? this.fluid.step(this.fluidBudget, edgeWatch.edge) : null;
+        const fr = observed ?? this.fluid.step(this.fluidBudget);
         fluidProcessed = fr.processed;
         fluidActive = fr.active;
         fluidMoved = fr.moved;
@@ -13744,6 +13783,7 @@ export class WorldSim {
           this.setCell(p.x, p.y, { obj: p.obj });
           phaseProducts += 1;
         }
+        if (phaseProducts === 0) edgeTransfer = observed?.edgeTransfer ?? null;
     }
 
     if (isSlow) {
@@ -13880,6 +13920,10 @@ export class WorldSim {
        难以推理,也放大了死循环风险(`EventBus` 自身的重入深度上限是第二道防线)。 */
     this.bus.drain();
 
+    if (edgeWatch && edgeTransfer && frame === this.frameCount &&
+        this.ownsFluidEdgeWatch(edgeWatch) && edgeTransfer.isCurrent()) {
+      edgeWatch.sample = { frame, transfer: edgeTransfer };
+    }
     return {
       frame,
       phase: isSlow ? 'SLOW' : 'FAST',
