@@ -193,6 +193,10 @@
 
 [#799](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/799) 已合：仅真实普通近景成年居民到原脚时复核本人当班身份寿数与原格当前预约；已知过期、旧前任或他人后订不拆、不误清他人预约。原实际采集、经验、旧合法路径、子代与其他区域不变，不声明跨写者原子化。仅静审，未运行。
 
+[#801](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/801) 已合：溪湾首次真实滤板安装及河岸签收，真本人同本访原工、原水版、地形与帧在原实际成功事务内记可选私证。旧工不补，签收不等于早先河狸搬运同访，未知不改变原单人。无实际组队入口。仅静审，未运行。
+
+[#802](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/802) 已合：真实普通近景成年同本人已吃过原首口且到点，若原评分仅选普通巡逻、无紧急/夜岗，核原真库存后只续一口；未知停止本人本拍、不重扣或回复，不冻结全房。原 EAT、经验/恢复数值及其他路径不改。仅静审，未运行。
+
 [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
 
 [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
