@@ -1,8 +1,8 @@
 # Orchard Valley: private native K custody
 
-**Source candidate only.** K handoff is not yet approved. No caller selects it by default. The separate owner approval for M/N permits same-visit grinding, not K. The original current-room visit, M/N work, and earlier J rows are prerequisites, not substitute permissions.
+**Approved local handoff only; merged in [#807](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/807) after independent static review.** Not installed or run. No caller selects it by default. The separate owner approval for M/N permits same-visit grinding, not K. The original current-room visit, M/N work, and earlier J rows are prerequisites, not substitute permissions.
 
-## Proposed first K operation
+## Approved first K operation
 
 At K, the same current holder stands at the original goods foot (34,10) with their actual body fully clear. The native ferryman must be present, visible, at his original shift station in that frame, and the original ledger #516 (35,9) must remain intact. Recheck with the current K writer’s native root, never a historical shift answer or a detached authority.
 
@@ -13,7 +13,7 @@ The original guarded RoomRuntime updates only the original actor's bag (-2 #163,
 ## Refusal and readback
 
 - No commit and exact old bag/row: the actor keeps their own flour; no false refund or counter completion. An actual attempted number stays terminal for the original installation. Invalid inputs that never attempt the writer may be corrected. A new operation still needs the whole current proof.
-- Exact cold commit: the warm bag updates once on the original body/visit; a held client may read the same private signed result, never transfer again. A changed original warm body, missing row or conflicting bag cannot be cleared by a guess. Unknown freezes native writes across the three original rooms with no repeated attempt. A verified cold-only answer grants no new writable seat.
+- Exact cold commit: the warm bag updates once on the original body/visit; a held client may read the same private signed result, never transfer again. A changed original warm body, missing row or conflicting bag cannot be cleared by a guess. Unknown freezes native writes across the three original rooms with no repeated attempt, and blocks W0's original save/transaction prelude until confirmed. A verified cold-only answer grants no new writable seat.
 - There is no refund action, withdrawal setting or transport writer in this slice. A known failed handoff never moved those goods. When a handoff really committed the original goods stay in that named K custody.
 
 Both the trusted boot option and its original owner must agree on `orchard-native-k-custody@1`, in addition to already approved private M/N. It is not selected by default. No changes to original menus, public protocol, rooms, travel rights, branch progress, or standard CRAFT.

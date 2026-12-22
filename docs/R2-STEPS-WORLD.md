@@ -114,9 +114,11 @@
 
 ## R2-WLD-03
 
-> 执行中：`sol_world_1222`｜溪湾本岸到绯樱 W0 的实际同人往返候选｜12 月 22 日 11:17（北京时间）｜#777 封存房与 #781 后五区目录已合，无新通行/启用批准，仅静态，未勾。
+> 执行中：`sol_world_1222`｜#806 新专库 W0 首趟真实往返已获批合入；筹 W1 独立真实本地步行及夜窑单世界联合热/风/怪物宿主｜12 月 22 日 12:13（北京时间）｜W1 与实际启用未批，仅静态，未勾。
 
 > [#777](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/777) 已合：仅用户批准的新专库可选封存绯樱第四房代码，原生 CLOSED 地图地形、屋顶和水页可同库确核；普通列表、入席、过门、原三房与 J 均不动。未实际安装或运行。 详情：[绯樱封存第四房](R2-WLD-03-SEALED-WINDPASS-FOURTH-ROOM.md)。
+>
+> [#806](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/806) 已合：用户仅批准新专库 W0 真实同人一去一回，溪湾原干脚与绯樱原 W0、原本人西口/C1及同真实写者须俱证；停留只站与返程，不转启旧 #777、不开放 W1、任务、物资、普通入口。未实际安装或运行。 详情：[W0 首趟](R2-CREEK-WINDPASS-PRIVATE-FIRST-LOOP.md)。
 >
 > [#781](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/781) 已合：五区原图与作者工具同源、后五区封存版原生目录和当前持久化读回共用底座（16 文件），未安装、入席、过门或增原生产白名单。仅静审，未运行。 详情：[后五区原图目录](R2-LATE-SEALED-NATIVE-TERRAIN-MANIFEST.md)。
 
