@@ -85,6 +85,10 @@
 
 - [#817](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/817) 已合：普通原 SQLite 打开及真实注入装配拒绝已标记的夜窑、潮盐、糖汐专库；只新增只读格式拒绝，未建库、启房或改变旧权限。仅静审，未运行。
 - [#813](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/813) 已合：仅原普通真近景成年居民，同原附挂与真实本体 ID/位置取一次原狩猎感知与预约，不按同坐标首人借预约；原距离、威胁、玩家避让、经验/掉落及其他模式不变。仅静审，未运行。
+- [#819](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/819) 已合：仅原普通近景成年居民已保留同一只可核猎物的原预约时，随原扫描更新这只猎物的脚位；不重选、不增扫描，不改避让、经验、掉落或其他模式。仅静审，未运行。
+- [#820](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/820) 已合：普通手机背包只显示当前同一实际连接、入场身份和最新本人完整包；未同步显示等待；只在本次真实库存帧未列物品时显示当前 0 件，不判断旧档空包。只可点查本次已经画出的物品，不新增拖放、装备、丢弃或服务器动作；离线、演示和桌面不变。仅静审，未做真机。
+
+- [#821](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/821) 已合：原普通已证出生后辈在原生当前同房、同出生时钟及两亲本人记录均对上且无同号冷档时，只在原事务更新当前阶段，保留其余最新数据。仅静审，未运行。
 - [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
 - 已合、未运行：[#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
