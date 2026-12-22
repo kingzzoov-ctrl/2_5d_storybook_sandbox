@@ -1465,6 +1465,7 @@ function main(): void {
   }
   const onAlchemyRecoveryKey = (ev: KeyboardEvent): void => {
     // No legacy send may precede or overlap an untagged recovery collect on this new socket.
+    if (touchActions.ownsRecipeSearchKey(ev.target)) return;
     if (ev.key !== '3' || !alchemyPanel.blocksLegacyBrew()) return;
     ev.preventDefault();
     ev.stopImmediatePropagation();
@@ -2139,6 +2140,7 @@ function main(): void {
     if (ev.isTrusted && !ev.repeat && ev.code === npcTalkHeldCode) clearNpcTalkPress();
     if (handle.textInputActive()) return;
     if (touchActions.ownsDesktopKey(ev.target)) return;
+    if (touchActions.ownsRecipeSearchKey(ev.target)) return;
     /* ═══ ★ WS-FND-188:`T` 的**一键两义**(与空格=攻击+跳跃同一形态,但这里分成两支) ═══
      *
      * ## 为什么与 `USE_ITEM` 共用 `T`
