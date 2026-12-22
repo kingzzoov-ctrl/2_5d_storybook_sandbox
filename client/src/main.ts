@@ -99,7 +99,7 @@ import { TAP_MAX_MS, TAP_MAX_TRAVEL_PX, tapAttackVerdict } from './net/touch_int
 import { createTouchBar, panelOfButtonId, touchButtons, type TouchButtonId } from './ui/touch_bar.ts';
 import { createTouchActions } from './ui/touch_actions.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
-import { isOwnAlchemySuccess, type AlchemySentAction } from './ui/alchemy_panel.ts';
+import { isOwnAlchemyLabRefusal, isOwnAlchemySuccess, type AlchemySentAction } from './ui/alchemy_panel.ts';
 import { createBountyPanel } from './ui/bounty_panel.ts';
 import { createMerchantShelf, type MerchantShelfOwner, type MerchantShelfPanel, type MerchantShelfView } from './ui/merchant_shelf.ts';
 /* ★ WS-FND-311(G27):主线指引那一行 —— 文案纯函数在 `ui/mainline_hud.ts`,DOM 在 `ui/mainline_line.ts`,数据来自服务端 `{t:'mainline'}` 帧。 */
@@ -1395,6 +1395,11 @@ function main(): void {
       // The current welcome and single real send own the reply. Fields check its shape, not a request ID.
       if (receipt.ok === true && receipt.kind === 'OK' && receipt.reason === undefined &&
           isOwnAlchemySuccess(pending, receipt.effect, (id) => ITEM_BY_ID.get(id)?.name)) {
+        flight = null;
+        return true;
+      }
+      if ((pending.kind === 'material' || pending.kind === 'legacy') &&
+          isOwnAlchemyLabRefusal(receipt, pending.kind)) {
         flight = null;
         return true;
       }

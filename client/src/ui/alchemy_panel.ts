@@ -154,6 +154,15 @@ const isWireText = (value: unknown): value is string => typeof value === 'string
 const isWireJob = (value: unknown): value is string => isWireText(value) && value === value.trim();
 const isWireNote = (value: unknown): boolean => value === null || typeof value === 'string';
 
+/** Original mounted native stand refusal, not a request ID or a general INVALID reply. */
+export function isOwnAlchemyLabRefusal(receipt: AlchemyReceiptLike, input: 'material' | 'legacy'): boolean {
+  const e = receipt.effect;
+  return 'action' in receipt && receipt.action === 'USE_ALCHEMY_FURNACE' &&
+    receipt.ok === false && receipt.kind === 'INVALID' && isWireText(receipt.reason) &&
+    isRecord(e) && Object.keys(e).length === 3 && e.phase === 'not-started' &&
+    e.guard === 'native-alchemy-lab-standing@1' && e.input === input;
+}
+
 /** Only the ordinary phone connection gate uses this strict check. Old display helpers stay tolerant. */
 export function isOwnAlchemySuccess(
   sent: AlchemySentAction,
@@ -1260,11 +1269,14 @@ export function createAlchemyPanel(ports: AlchemyPanelPorts): AlchemyPanel {
       } else if (sentMaterialBrew && manual === null && collectOwner !== null &&
                  owner === collectOwner && ready && receivesForOwner && !recovery &&
                  unconfirmedLine === null && readOwner?.() === collectOwner && readWait?.() === null &&
-                 'action' in receipt && receipt.action === 'USE_ALCHEMY_FURNACE' &&
-                 receipt.ok === false && receipt.effect === undefined && isWireText(receipt.reason) &&
-                 (receipt.kind === 'THROTTLED' || receipt.kind === 'PERMISSION')) {
+                 (isOwnAlchemyLabRefusal(receipt, 'material') ||
+                  ('action' in receipt && receipt.action === 'USE_ALCHEMY_FURNACE' &&
+                   receipt.ok === false && receipt.effect === undefined && isWireText(receipt.reason) &&
+                   (receipt.kind === 'THROTTLED' || receipt.kind === 'PERMISSION')))) {
         // The current material submission was refused before any furnace work.
-        line = '这次投炉未执行，未扣材料，也没发成品。';
+        line = isOwnAlchemyLabRefusal(receipt, 'material')
+          ? '这次没开始炼金，也没扣材料。炼金室确认后可以再投。'
+          : '这次投炉未执行，未扣材料，也没发成品。';
         lineIsCollectReceipt = false;
       } else if (manual !== null && owner === manual.owner && els?.entry === manual.entry &&
                  ready && receivesForOwner && !recovery && unconfirmedLine === null &&
