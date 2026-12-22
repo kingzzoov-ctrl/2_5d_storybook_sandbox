@@ -22,6 +22,7 @@ import { createHash } from 'node:crypto';
 import { ITEM_BY_ID, itemValue, type ItemDef } from '../../../shared/constants/items.ts';
 import { ItemCategory } from '../../../shared/types/entities.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
+import { BED_SLOTS, parseBedKey } from './bed_scan.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { isLazyLivingWorldStoreOf } from '../db/livingworld_lazy_store.ts';
 import { LIVING_WORLD_DDL, LIVING_WORLD_MIGRATION_NAME } from '../db/livingworld_schema.ts';
@@ -538,6 +539,53 @@ function buildChild(
  * 为什么床位先订、store 后写:床位在世界侧,无法并入 store 事务;先订后写,写失败还能放回去,
  * 反过来(先写后订)订不上时就得手工回滚一整个事务。
  */
+type NativeBirthReservation = 'ready' | 'POPULATION_FULL' | 'NO_BED' | 'id-taken' | 'unknown';
+const originalMaxBedSlots = Math.max(...Object.values(BED_SLOTS));
+
+function nativeBedSlot(bed: BedRef) {
+  const slot = parseBedKey(bed.bedKey);
+  return slot !== null && bed.homeRoomId.length > 0 && [slot.x,slot.y,slot.slot].every(Number.isSafeInteger) &&
+    slot.x >= 0 && slot.y >= 0 && slot.slot >= 0 && slot.slot < originalMaxBedSlots ? slot : null;
+}
+
+/** Recheck this exact original berth, capacity and new ID after the original
+ * native BEGIN IMMEDIATE, never relaxing a prior world decision. */
+function nativeBirthReservation(
+  store: LivingWorldStore, conn: SqlConnection, roomId: string, childId: string, bed: BedRef,
+): NativeBirthReservation {
+  try {
+    const schema = originalNativeRetireSchema(store, conn, roomId, true);
+    const chosen = nativeBedSlot(bed);
+    if (schema === 'unknown' || chosen === null ||
+        bed.bedKey !== 'bed@' + chosen.x + ',' + chosen.y + '#' + chosen.slot) return 'unknown';
+    if (conn.get('SELECT 1 FROM main.npcs WHERE npc_id=?', [childId]) !== undefined ||
+        conn.get('SELECT 1 FROM main.npc_genealogy WHERE npc_id=?', [childId]) !== undefined ||
+        (schema === 'current' && conn.get('SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=?', [childId]) !== undefined))
+      return 'id-taken';
+    const live = conn.all("SELECT state_json FROM main.npcs WHERE room_id=? AND stage IN ('CHILD','ADULT')", [roomId]);
+    if (live.length >= LIVING_NPC_MAX_ACTIVE) return 'POPULATION_FULL';
+    for (const row of live) {
+      if (typeof row.state_json !== 'string') return 'unknown';
+      const state: unknown = JSON.parse(row.state_json);
+      if (!isRecord(state)) return 'unknown';
+      if (!Object.hasOwn(state, 'breed')) continue;
+      const breed = state.breed;
+      if (!isRecord(breed)) return 'unknown';
+      if (!Object.hasOwn(breed, 'bed')) {
+        // Authored adults need not have a brood bed; a born resident without
+        // its original slot cannot establish that the proposed bed is free.
+        if (Object.hasOwn(breed, 'bornAtMs') || Object.hasOwn(breed, 'nativeBirthV1')) return 'unknown';
+        continue;
+      }
+      const reservation = readBed(breed.bed);
+      const slot = reservation === undefined ? null : nativeBedSlot(reservation);
+      if (slot === null) return 'unknown';
+      if (slot.x === chosen.x && slot.y === chosen.y && slot.slot === chosen.slot) return 'NO_BED';
+    }
+    return conn.isTransactionActive?.() === true ? 'ready' : 'unknown';
+  } catch { return 'unknown'; }
+}
+
 export function tryBreed(store: LivingWorldStore, port: BreedWorldPort, input: BreedInput): BreedResult {
   const { roomId, aId, bId, nowMs, rng } = input;
 
@@ -587,9 +635,12 @@ export function tryBreed(store: LivingWorldStore, port: BreedWorldPort, input: B
   try {
     const childId = newChildId(store, roomId, aId, bId, nowMs);
     const ordinaryFile = isBoundOrdinaryFileNpcRoom(store, roomId);
+    const conn = ordinaryFile ? birthArchiveConnection(store, roomId) : undefined;
+    if (conn !== undefined && originalNativeRetireSchema(store, conn, roomId, false) === 'unknown')
+      throw Error('ORDINARY_BIRTH_RESERVATION_UNKNOWN');
     let child = buildChild(a, b, childId, freeBed, nowMs, rng, ordinaryFile);
     const consumed = mergeTakes(takes);
-    store.atomic(() => {
+    const refused = store.atomic((): 'POPULATION_FULL' | 'NO_BED' | null => {
       let parents: [NpcRow, NpcRow] = [a, b];
       if (ordinaryFile) {
         const nextA = store.getNpc(aId);
@@ -598,6 +649,12 @@ export function tryBreed(store: LivingWorldStore, port: BreedWorldPort, input: B
         if (nextA === null || nextB === null || JSON.stringify(nextA) !== JSON.stringify(a) ||
             JSON.stringify(nextB) !== JSON.stringify(b)) throw new Error('ORDINARY_BIRTH_PARENTS_CHANGED');
         if (store.getNpc(childId) !== null || store.getGenealogy(childId) !== null) throw new Error('ORDINARY_BIRTH_ID_TAKEN');
+        if (conn !== undefined) {
+          const reservation = nativeBirthReservation(store, conn, roomId, childId, freeBed);
+          if (reservation === 'POPULATION_FULL' || reservation === 'NO_BED') return reservation;
+          if (reservation === 'id-taken') throw Error('ORDINARY_BIRTH_ID_TAKEN');
+          if (reservation !== 'ready') throw Error('ORDINARY_BIRTH_RESERVATION_UNKNOWN');
+        }
         const forward = recordForwardBirth(store, nextA, nextB, child, nowMs);
         child = forward?.child ?? child;
         parents = forward?.parents ?? [nextA, nextB];
@@ -608,7 +665,9 @@ export function tryBreed(store: LivingWorldStore, port: BreedWorldPort, input: B
         const children = [...(readBreedState(parent.state).children ?? []), childId];
         store.upsertNpc({ ...parent, state: withBreedState(parent.state, { lastBredAtMs: nowMs, children }) });
       }
+      return null;
     });
+    if (refused !== null) return reject(refused);
     committed = true;
     return { ok: true, child, consumed, bed: freeBed };
   } finally {
