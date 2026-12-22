@@ -38,7 +38,10 @@ const approved:Readonly<Partial<Record<R2ProductionRegion,string>>>=Object.freez
 });
 const keys:ReadonlySet<unknown>=new Set(R2_PRODUCTION_REGION_KEYS);
 export const isR2ProductionRegion=(v:unknown):v is R2ProductionRegion=>keys.has(v);
-export type R2RegionServices=Readonly<Record<'fixedChapter'|'gameplay',()=>readonly string[]>>;
+export type R2RegionServices=Readonly<Record<'fixedChapter'|'gameplay',()=>readonly string[]>&{
+  /** Actual installed partial fixed steps; never satisfies the full chapter. */
+  fixedMilestones?:()=>readonly string[];
+}>;
 export type R2ProductionSave=Readonly<{worldNamespace:typeof R2_REGION_NAMESPACE;
   contentRevision:typeof R2_REGION_CONTENT_REVISION;worldSaveId:string;saveEpoch:string}>;
 type RoomHeader=Readonly<R2ProductionSave&{region:R2ProductionRegion;mapVersion:string;roomId:string}>;
@@ -102,7 +105,8 @@ export function createR2ProductionRegions(db:SqlConnection,save:R2ProductionSave
         const requirements = !r ? ['production-room','fixed-chapter','gameplay'] :
           [...(!fixedChapter.length?['fixed-chapter']:[]),...(!gameplay.length?['gameplay']:[])];
         return Object.freeze({region,mapVersion:r?.expected.mapVersion??null,status:r?'room-registered':'closed',
-          fixedChapter,gameplay,closedRequirements:Object.freeze(requirements),publicEntry:false as const});
+          fixedChapter,...(r?.port.services.fixedMilestones?{fixedMilestones:serviceKeys(r.port.services.fixedMilestones)}:{}),
+          gameplay,closedRequirements:Object.freeze(requirements),publicEntry:false as const});
       }));
     },
     retire(){closed=true;rooms.clear();roomIds.clear();},
