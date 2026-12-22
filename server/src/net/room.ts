@@ -139,7 +139,8 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { lookupActionHandler } from './actions/action_table.ts';
 import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
-import { SqliteDb } from '../db/driver.sqlite.ts';
+import { isV1SwordNativeDb, SqliteDb } from '../db/driver.sqlite.ts';
+import { isSwordSourceWriter, type SwordCheckpoint, type SwordIssueDraft, type SwordSourceWriter } from '../db/v1_sword_issues.ts';
 import { bindNativeLongPlayerSnapshotOmission, WorldSim } from '../sim/world_sim.ts';
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
 import type { StorefrontActionContext } from './actions/buy_item.ts';
@@ -1203,6 +1204,7 @@ export interface WorldSaveHost {
       playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot>;
       snapshotRows: readonly PlayerSnapshotRow[];
     },
+    sword?: SwordCheckpoint,
   ): LedgerTrackHostReport;
   /**
    * ★ WS-FND-168:房间运行时状态(**房间系统状态 / 百货机库存 / 地面掉落 / 电路件 /
@@ -2553,6 +2555,8 @@ export interface TerrainDelta {
  * 单个房间的运行时。**不 import colyseus** —— colyseus 的 Room 只是薄装配层
  * (`room.colyseus.ts`),把它的 onTick/onJoin 转发到这里的方法。
  */
+const swordRoomOwners = new WeakSet<SqliteDb>();
+
 export class RoomRuntime {
   readonly id: string;
   readonly ownerId: string;
@@ -2890,7 +2894,15 @@ export class RoomRuntime {
   sleepCount = 0;
   wakeCount = 0;
 
+  private swordSource: { writer: SwordSourceWriter; host: WorldSim } | null = null;
+  private readonly swordSeats = new WeakSet<MemberSession>();
+  private readonly swordPending = new Map<string, { current: () => boolean; chain: readonly SwordIssueDraft[] }>();
+
   constructor(opts: RoomRuntimeOptions, db: DbLike | null = null) {
+    if (isV1SwordNativeDb(db)) {
+      if (swordRoomOwners.has(db)) throw Error('Private V1 sword save already has its ordinary room writer');
+      swordRoomOwners.add(db);
+    }
     this.id = opts.roomId;
     this.ownerId = opts.ownerId;
     this.clock = opts.clock;
@@ -3468,7 +3480,10 @@ export class RoomRuntime {
         if (!starter.isCurrent()) throw new Error('起始背包发放席位已变更');
         const source = { generation: memberGen, uncertain: unconfirmedStarterLedger(ledgerRead.kind) };
         this.ordinaryStarterReads.set(session, source);
-        this.grantStartingInventoryForAttempt(starter, { source, first: ledgerRead.kind });
+        const initial = this.grantStartingInventoryForAttempt(starter, { source, first: ledgerRead.kind });
+        if (this.swordSource && starter.isCurrent() && !source.uncertain &&
+            ((ledgerRead.kind === 'canonical-positive' && ledgerRead.applied) ||
+              ledgerRead.kind === 'canonical-empty' || initial.verdict === 'GRANTED')) this.swordSeats.add(session);
       } else {
         this.grantStartingInventoryForAttempt(starter);
       }
@@ -4138,6 +4153,7 @@ export class RoomRuntime {
    *   FND106-6(数 host 上真实发生的调用)+ FND106-8(数调用点数量)。
    */
   private purgeSeat(userId: string): void {
+    this.swordPending.delete(userId);
     /* ★ WS-FND-131(P2):修前世界侧(`host.removePlayer`)排在**最后**且没有
        try — 它一抛就整条 `leave()` 被吞,而 `members` 已删 ⇒ **没有重试点**
        (席位没了、刚体/AOI/vitals 还在,同名重进会在世界里叠出第二份刚体)。
@@ -4621,6 +4637,7 @@ export class RoomRuntime {
     if (assetBag !== undefined) delete assetBag.travelAtLeave;
     const now = this.clock.nowMs();
     s.connected = false;
+    this.swordPending.delete(userId);
     s.token = null;
     s.disconnectedAtMs = now;
     // 关房时已尝试终存；迟到的断线仍记为离线，但不再刷新重连快照。
@@ -5213,13 +5230,18 @@ export class RoomRuntime {
       materialsOf: () => rt.materialsOf(),
       hostPositionOf: (userId) => rt.hostPositionOf(userId),
       applyInventory: (userId, input) => {
-        if (craftInventory === undefined) return rt.applyInventory(userId, input);
+        if (craftInventory === undefined) {
+          return rt.swordSource === null ? rt.applyInventory(userId, input) :
+            rt.observeSwordInventory(userId, input.ops, false, () => rt.applyInventory(userId, input));
+        }
         const persisted = craftInventory.persisted;
         if (userId !== actorId || persisted == null) throw new Error('CRAFT has no current inventory basis');
         const scopedInput = { ops: input.ops };
         rt.craftInventoryInputs.set(scopedInput, { actorId, persisted });
         try {
-          return rt.applyInventory(userId, scopedInput);
+          return rt.swordSource === null ? rt.applyInventory(userId, scopedInput) :
+            rt.observeSwordInventory(userId, scopedInput.ops, action === RoomAction.CRAFT && payload.itemId === 711,
+              () => rt.applyInventory(userId, scopedInput));
         } finally {
           rt.craftInventoryInputs.delete(scopedInput);
         }
@@ -7191,6 +7213,89 @@ export class RoomRuntime {
     return saved;
   }
 
+  /** Transport constraint only; never a player authorization. */
+  requiresPrivateSwordLoopback(): boolean {
+    return isV1SwordNativeDb(this.db);
+  }
+
+  /** One private edition, bound before the first member exists. */
+  bindNativeSwordSource(writer: SwordSourceWriter, host: WorldSim): void {
+    if (this.swordSource !== null || !isSwordSourceWriter(writer) || !isV1SwordNativeDb(this.db) ||
+        this.db !== writer.db || !swordRoomOwners.has(writer.db) || this.id !== writer.roomId ||
+        this.worldSaveHost !== host || host.roomId !== this.id || this.members.size !== 0) {
+      throw Error('Wrong ordinary native sword source');
+    }
+    this.swordSource = { writer, host };
+  }
+
+  private observeSwordInventory<T extends { allowed: boolean }>(
+    userId: string, ops: readonly InventoryOp[], originalCraft: boolean, run: () => T,
+  ): T {
+    const source = this.swordSource;
+    if (!source || !ops.some(o => Number.isFinite(o.itemId) && Math.trunc(o.itemId) === 711)) return run();
+    const { writer, host } = source;
+    const seat = this.members.get(userId), generation = this.memberGens.get(userId);
+    const body = host.physics.bodies.get(userId), row = this.playerState(userId), grid = host.grid;
+    const bag = this.itemCounts.get(userId), before = bag?.get(711) ?? 0;
+    const current = () => this.swordSource === source && this.status === RoomStatus.OPEN &&
+      this.db === writer.db && this.id === writer.roomId && this.state.roomId === writer.roomId &&
+      this.worldSaveHost === host && host.roomId === this.id && host.grid === grid &&
+      seat !== undefined && seat.userId === userId && seat.connected && this.swordSeats.has(seat) &&
+      generation !== undefined && this.members.get(userId) === seat && this.memberGens.get(userId) === generation &&
+      !this.visitLedgers.has(userId) && body !== undefined && body.id === userId &&
+      host.physics.bodies.get(userId) === body && row !== undefined && this.playerState(userId) === row &&
+      bag !== undefined && this.itemCounts.get(userId) === bag;
+    const prior = this.swordPending.get(userId);
+    const exact = originalCraft && current() && ops.length === 3 &&
+      ops[0]?.itemId === 101 && ops[0].delta === -4 && ops[1]?.itemId === 160 && ops[1].delta === -1 &&
+      ops[2]?.itemId === 711 && ops[2].delta === 1 && typeof ops[2].source === 'string';
+    // An uncertain original call must not preserve an unpublished source claim.
+    this.swordPending.delete(userId);
+    const verdict = run();
+    if (!verdict.allowed) {
+      if (prior?.current() && (bag?.get(711) ?? 0) === before) this.swordPending.set(userId, prior);
+      return verdict;
+    }
+    if (exact && current() && Number.isSafeInteger(before) && before >= 0 && bag?.get(711) === before+1) {
+      const chain = prior?.current() && prior.chain.at(-1)?.countAfter === before ? prior.chain : [];
+      try {
+        const draft = writer.allocate(userId, this.state.meta.tick, before+1);
+        this.swordPending.set(userId, { current, chain: [...chain, draft] });
+      } catch { /* No new source proof. Do not roll back an already allowed original craft. */ }
+    }
+    return verdict;
+  }
+
+  private prepareSwordCheckpoint(
+    db: DbLike, host: WorldSaveHost, ledgers: ReadonlyMap<string, PlayerLedgerSnapshot>,
+  ): { hook: SwordCheckpoint; retire: () => void } | null {
+    const source = this.swordSource;
+    if (!source || db !== source.writer.db || host !== source.host ||
+        host.saveLedgerTrackToDb !== WorldSim.prototype.saveLedgerTrackToDb) return null;
+    const picked = [...this.swordPending].filter(([id,p]) => p.current() &&
+      ledgers.get(id)?.counts.get(711) === p.chain.at(-1)?.countAfter);
+    const drafts = picked.flatMap(([,p]) => p.chain);
+    if (!drafts.length) return null;
+    const pins = () => picked.every(([id,p]) => this.swordPending.get(id) === p && p.current());
+    let confirmed = false;
+    return {
+      hook: {
+        append: () => {
+          if (!pins()) throw Error('V1 sword source seat changed before save');
+          source.writer.append(drafts, ledgers);
+          if (!pins()) throw Error('V1 sword source seat changed in save');
+        },
+        confirm: () => {
+          if (!pins() || !source.writer.confirms(drafts)) throw Error('V1 sword source save could not be confirmed');
+          confirmed = true;
+        },
+      },
+      retire: () => {
+        if (confirmed) for (const [id,p] of picked) if (this.swordPending.get(id) === p) this.swordPending.delete(id);
+      },
+    };
+  }
+
   /**
    * ★ WS-FND-450(短周期落库轨):**立刻**把「背包账 + 差事账 + 玩家快照 + 结算台账 +
    * 运行时五段 + 地形脏块」在**同一个事务**里写进库(调度入口是 `maybeSaveLedgerTrack`)。
@@ -7239,10 +7344,13 @@ export class RoomRuntime {
         if (ps === undefined) return r;
         return { ...r, dir: ps.dir, heldItemId: ps.heldItemId };
       });
-      const r = host.saveLedgerTrackToDb(db, this.id, now, {
-        playerLedgers: this.collectPlayerLedgers(ASSET_LEDGER_EXPORT),
-        snapshotRows,
-      });
+      const playerLedgers = this.collectPlayerLedgers(ASSET_LEDGER_EXPORT);
+      const committedSword = this.prepareSwordCheckpoint(db, host, playerLedgers);
+      const input = { playerLedgers, snapshotRows };
+      const r = committedSword === null
+        ? host.saveLedgerTrackToDb(db, this.id, now, input)
+        : host.saveLedgerTrackToDb(db, this.id, now, input, committedSword.hook);
+      committedSword?.retire();
       this.lastLedgerTrackReport = { tick: this.state.meta.tick, reason, ...r };
       this.lastLedgerTrackAt = now;
       this.ledgerTrackCount += 1;
