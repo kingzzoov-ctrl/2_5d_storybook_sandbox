@@ -3,9 +3,9 @@
 import {createHash} from 'node:crypto';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
-import { openCreekWorkshopSupply } from '../db/r2_creek_workshop_supply.ts';
+import { hasOriginalCreekSupplyHandoffSchema, openCreekWorkshopSupply } from '../db/r2_creek_workshop_supply.ts';
 import type { CreekActionEvidence, CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
-import { captureCreekMaintenanceVisit,readCreekMaintenanceVisit,type CreekMaintenanceVisitAuthority }
+import { captureCreekMaintenanceVisit,readCreekMaintenanceVisit,type CreekMaintenanceVisitAuthority,type CreekNativeMaintenanceFact }
   from '../quests/r2_creek_native_maintenance_visit.ts';
 import { CREEK_PROTECTED_ADULT } from '../mobs/host.ts';
 import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP,readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
@@ -46,6 +46,49 @@ const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9:.
 const deny=(reason:string)=>({status:'denied' as const,reason});
 const center=([x,y]:Cell)=>({x:x+.5,y:y+.5});
 const near=(p:{x:number;y:number},[x,y]:Cell,reach:number)=>Math.hypot(p.x-x-.5,p.y-y-.5)<=reach;
+const d3ShoreDdl=`CREATE TABLE IF NOT EXISTS r2_creek_d3_shore_v1(
+    save TEXT NOT NULL,epoch TEXT NOT NULL,actor TEXT NOT NULL,token TEXT NOT NULL,
+    stage TEXT NOT NULL CHECK(stage IN ('surveyed','offered','carrying','relocated','withdrawn')),
+    detail TEXT NOT NULL, PRIMARY KEY(save,epoch,actor), UNIQUE(save,epoch,token)) STRICT;
+    CREATE UNIQUE INDEX IF NOT EXISTS r2_creek_d3_one_active ON r2_creek_d3_shore_v1(save,epoch)
+      WHERE stage IN ('offered','carrying');
+    CREATE INDEX IF NOT EXISTS r2_creek_d3_history ON r2_creek_d3_shore_v1(save,epoch,actor)
+      WHERE stage='relocated';`;
+
+export type CreekD3C1Stamp=Readonly<{
+  fact:CreekNativeMaintenanceFact; unchanged(inside:boolean):boolean;
+}>;
+
+function hasOriginalD3C1Schema(db:SqlConnection) {
+  try {
+    const dbs=db.all('PRAGMA database_list',[]), main=dbs.filter(r=>r.name==='main');
+    if(db.nativeTransactionStatusSupported!==true||main.length!==1||main[0]?.seq!==0||
+       typeof main[0]?.file!=='string'||main[0].file===''||dbs.some(r=>r.name!=='main'&&r.name!=='temp')||
+       db.get('PRAGMA foreign_keys',[])?.foreign_keys!==1||
+       db.get('PRAGMA ignore_check_constraints',[])?.ignore_check_constraints!==0||
+       db.get('PRAGMA writable_schema',[])?.writable_schema!==0||!hasOriginalCreekSupplyHandoffSchema(db))return false;
+    const table='r2_creek_d3_shore_v1', active='r2_creek_d3_one_active', history='r2_creek_d3_history';
+    const pk='sqlite_autoindex_'+table+'_1', event='sqlite_autoindex_'+table+'_2';
+    const names=[table,active,history,pk,event], selection='name COLLATE NOCASE IN (?,?,?,?,?) OR tbl_name COLLATE NOCASE IN (?,?,?,?,?)';
+    if(db.all('SELECT name FROM sqlite_temp_schema WHERE '+selection,[...names,...names]).length!==0)return false;
+    const rows=db.all('SELECT name,type,tbl_name,sql FROM main.sqlite_schema WHERE '+selection,[...names,...names]);
+    const listed=db.all("PRAGMA main.table_list('r2_creek_d3_shore_v1')",[]), native=listed[0];
+    if(rows.length!==5||listed.length!==1||native?.schema!=='main'||native.name!==table||native.type!=='table'||
+       native.strict!==1)return false;
+    const normalize=(s:string)=>s.replace(/\s+/g,' ').trim().replace(/;$/,'')
+      .replace(/^CREATE (TABLE|UNIQUE INDEX|INDEX) IF NOT EXISTS /,'CREATE $1 ');
+    const known=d3ShoreDdl.split(';').map(normalize);
+    const matches=(name:string,type:string,prefix:string)=>{
+      const row=rows.find(o=>o.name===name&&o.type===type&&o.tbl_name===table);
+      const expect=known.find(sql=>sql.startsWith(prefix));
+      return typeof row?.sql==='string'&&expect!==undefined&&normalize(row.sql)===expect;
+    };
+    return matches(table,'table','CREATE TABLE '+table+'(')&&matches(active,'index','CREATE UNIQUE INDEX '+active+' ON ')&&
+      matches(history,'index','CREATE INDEX '+history+' ON ')&&[pk,event].every(name=>
+        rows.find(o=>o.name===name&&o.type==='index'&&o.tbl_name===table)?.sql===null);
+  } catch {return false;}
+}
+
 export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBeaverShoreHost<S>){
   const realm=Object.freeze({...input}), scope={worldSaveId:realm.worldSaveId,saveEpoch:realm.saveEpoch,mapVersion:realm.mapVersion};
   if(realm.worldNamespace!=='storybook-r2'||realm.contentRevision!=='r2-region-content-set@1'||realm.mapVersion!==MAP||
@@ -57,14 +100,7 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
   const start=room();
   if(!start)throw Error('D3 room and save must be joined by the normal host');
   const world=start.world,supply=openCreekWorkshopSupply(db,scope);
-  db.exec(`CREATE TABLE IF NOT EXISTS r2_creek_d3_shore_v1(
-    save TEXT NOT NULL,epoch TEXT NOT NULL,actor TEXT NOT NULL,token TEXT NOT NULL,
-    stage TEXT NOT NULL CHECK(stage IN ('surveyed','offered','carrying','relocated','withdrawn')),
-    detail TEXT NOT NULL, PRIMARY KEY(save,epoch,actor), UNIQUE(save,epoch,token)) STRICT;
-    CREATE UNIQUE INDEX IF NOT EXISTS r2_creek_d3_one_active ON r2_creek_d3_shore_v1(save,epoch)
-      WHERE stage IN ('offered','carrying');
-    CREATE INDEX IF NOT EXISTS r2_creek_d3_history ON r2_creek_d3_shore_v1(save,epoch,actor)
-      WHERE stage='relocated';`);
+  db.exec(d3ShoreDdl);
   const stmt=' FROM r2_creek_d3_shore_v1 WHERE save=? AND epoch=?';
   function read(row:Record<string,unknown>|undefined):Job|null{
     if(!row)return null;
@@ -210,6 +246,25 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
   }
   const ownWork=(j:Job,waterId:string)=>({kind:'d3-shore-sign' as const,scope:realm,actorId:j.actor,workId:j.token,waterId,
     waterRevision:j.waterRevision,terrainRevision:j.terrainRevision});
+  function readSignedMaintenance(session:S) {
+    try {
+      if(db.isTransactionActive?.()!==false)return null;
+      const a=actor(session),r=room();
+      if(!a||!r)return null;
+      const saved=db.get('SELECT *'+stmt+' AND actor=?',[...key,a]);
+      const j=read(saved),p=verifiedPublic(r);
+      if(!j||!p||j.stage!=='relocated'||j.maintenanceSigned!==true||j.maintenanceAgainst!==p.eventId||
+         j.waterRevision!==r.publicRevision||j.terrainRevision!==r.terrainRevision||
+         j.pickFrame===null||!Number.isSafeInteger(j.pickFrame)||j.pickFrame<0||
+         j.doneFrame===null||!Number.isSafeInteger(j.doneFrame)||j.pickFrame>=j.doneFrame)return null;
+      const used=db.get("SELECT parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=? AND purpose='d3-branch-rack' AND state='used'",
+        [...key,a,j.token]);
+      if(!sameRackParts(j,used?.parts))return null;
+      const work=readCreekMaintenanceVisit(host.nativeMaintenanceVisit,session,ownWork(j,p.eventId),j.nativeWorkVisit);
+      return work!==null&&j.doneFrame<=work.frame&&actor(session)===a&&room()===r&&
+        db.isTransactionActive?.()===false?{work,detail:saved?.detail,parts:used?.parts}:null;
+    } catch {return null;}
+  }
   function returnedHome(j:Job,inside:boolean){
     const adult=physicalAdult(),r=room();
     return !!adult&&!!r&&near(adult,HOME,.07)&&dry(HOME)&&db.isTransactionActive?.()===inside&&
@@ -423,23 +478,27 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
         return Object.freeze({status:'own-shore-maintenance-signed' as const});
       });}catch{return deny('maintenance-ledger-unavailable');}
     },
-    nativeOwnMaintenance(session:S) {
+    nativeOwnMaintenance(session:S) {return readSignedMaintenance(session)?.work??null;},
+    /** The exact #801 receipt and two original rows, no authority call in the C1 root. */
+    pinOwnD3C1Maintenance(session:S):CreekD3C1Stamp|null {
       try {
-        if(db.isTransactionActive?.()!==false)return null;
-        const a=actor(session),r=room();
-        if(!a||!r)return null;
-        const j=own(a),p=verifiedPublic(r);
-        if(!j||!p||j.stage!=='relocated'||j.maintenanceSigned!==true||j.maintenanceAgainst!==p.eventId||
-           j.waterRevision!==r.publicRevision||j.terrainRevision!==r.terrainRevision||
-           j.pickFrame===null||!Number.isSafeInteger(j.pickFrame)||j.pickFrame<0||
-           j.doneFrame===null||!Number.isSafeInteger(j.doneFrame)||j.pickFrame>=j.doneFrame)return null;
-        const used=db.get("SELECT parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=? AND purpose='d3-branch-rack' AND state='used'",
-          [...key,a,j.token]);
-        if(!sameRackParts(j,used?.parts))return null;
-        const work=readCreekMaintenanceVisit(host.nativeMaintenanceVisit,session,ownWork(j,p.eventId),j.nativeWorkVisit);
-        return work!==null&&j.doneFrame<=work.frame&&actor(session)===a&&room()===r&&
-          db.isTransactionActive?.()===false?work:null;
-      } catch {return null;}
+        if(db.isTransactionActive?.()!==false||!hasOriginalD3C1Schema(db))return null;
+        const saved=readSignedMaintenance(session);
+        if(!saved||saved.work.kind!=='d3-shore-sign'||typeof saved.detail!=='string'||typeof saved.parts!=='string')return null;
+        const {work,detail,parts}=saved;
+        const unchanged=(inside:boolean)=>{
+          try {
+            if(db.isTransactionActive?.()!==inside||!hasOriginalD3C1Schema(db))return false;
+            const job=db.get(`SELECT stage,detail FROM main.r2_creek_d3_shore_v1
+              WHERE save=? AND epoch=? AND actor=? AND token=?`,[...key,work.actorId,work.workId]);
+            const hold=db.get(`SELECT parts,purpose,state FROM main.r2_creek_supply_handoff
+              WHERE save=? AND epoch=? AND actor=? AND id=?`,[...key,work.actorId,work.workId]);
+            return job?.stage==='relocated'&&job.detail===detail&&hold?.purpose==='d3-branch-rack'&&
+              hold.state==='used'&&hold.parts===parts&&db.isTransactionActive?.()===inside;
+          }catch{return false;}
+        };
+        return unchanged(false)?Object.freeze({fact:work,unchanged}):null;
+      }catch{return null;}
     },
     ownMaintenance(actorId:string):CreekActionEvidence|null {
       const j=room()?own(actorId):null;

@@ -8,6 +8,8 @@ import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
 import { CREEK_POST_STATIONS_VERSION } from '../world/chapters/creek_bay_post_stations.ts';
 import { hasOriginalFormalCreekPostSchema } from '../sim/r2_creek_formal_post.ts';
 import { hasOriginalCreekFirstWaterSchema } from '../sim/r2_creek_repair_room.ts';
+import type { CreekD3C1Stamp } from '../sim/r2_creek_beaver_shore.ts';
+import type { CreekNativeMaintenanceFact } from './r2_creek_native_maintenance_visit.ts';
 import {
   CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, creekBayDownstreamInRange, readCreekBayHydraulicGauges,
 } from '../world/chapters/creek_bay_hydraulics.ts';
@@ -84,6 +86,9 @@ export interface FormalCreekHost<S> {
   latestMinimumCommission():CreekPublicCommission|null;
   /** Only the mounted native writer may supply a local immutable-frame probe. */
   pinOwnD2Recovery?(session:S,pin:CreekD2RecoveryPin,revision:number):((inside:boolean)=>boolean)|null;
+  /** The actual original #801 native D3 source plus its pure raw readback. */
+  ownD3C1Stamp?(session:S):CreekD3C1Stamp|null;
+  pinOwnD3Recovery?(session:S,pin:CreekD2RecoveryPin,fact:CreekNativeMaintenanceFact):((inside:boolean)=>boolean)|null;
   /** Check live target availability and the old route's actual custody. A
    * missing adapter is not permission to discard a held consignment. */
   routeChangeIsClear?(actor:string,from:R2Ch01Route,to:R2Ch01Route):boolean;
@@ -622,6 +627,71 @@ export function installFormalCreekChapter<S>(options:{
       return exactD2Recovered(saved,a,source,prepare.proof,work.proof)&&check(false)?state(saved,a):fail();
     }catch{return considered?fail():null;}
   }
+  function pristineD3Recovery(s:Replay,a:string) {
+    const own=s.fixed.players.get(a), personal=s.chapter.players.get(a);
+    return own?.route==='ecology'&&own.preparedWith===null&&own.work===null&&own.witnessedWith===null&&
+      own.party===null&&own.partyRev===0&&!s.reclaimedCouriers.has(a)&&!personal?.preparedRoutes.length&&
+      !personal?.contributedRoutes.length&&!personal?.witnessedMinimum&&!personal?.firstRewardIntentKey;
+  }
+  function exactD3Recovered(s:Replay,a:string,source:Extract<Event,{kind:'public'}>,prepare:string,work:string) {
+    const own=s.fixed.players.get(a), personal=s.chapter.players.get(a);
+    return sameMinimumSource(s,{actorId:source.actor,eventId:source.proof,route:source.route,revision:source.prior+1})&&
+      own?.route==='ecology'&&own.preparedWith===prepare&&own.work?.id===work&&
+      own.work.mode==='equivalent'&&own.work.via==='self'&&personal?.preparedRoutes.length===1&&
+      personal.preparedRoutes[0]==='ecology'&&personal.contributedRoutes.length===1&&personal.contributedRoutes[0]==='ecology';
+  }
+  /** Original signed D3 own work only. The older animal movement and another
+   * person's public source cannot replace the #801 physical player signature. */
+  function recoverIdleSignedD3Work(session:S,a:string) {
+    const readStamp=host.ownD3C1Stamp, bind=host.pinOwnD3Recovery, fail=()=>deny('recheck-own-d3-signed-work');
+    let considered=false;
+    try {
+      if(!readStamp||!bind||db.isTransactionActive?.()!==false||!trusted())return null;
+      const candidate=db.get(`SELECT route,reclaimed FROM main.${heads} WHERE ${where} AND actor=?`,[...key,a]);
+      if(candidate?.route!=='ecology'||candidate.reclaimed!==0)return null;
+      const before=replay(), publicBefore=before.chapter.public;
+      if(!pristineD3Recovery(before,a))return null;
+      const w=readOwnRoomEvidence(a,'ecology','work');
+      if(w?.mode!=='equivalent'||!nativeMinimumId('ecology',w.eventId))return null;
+      considered=true;
+      const original=w.eventId, p=readOwnRoomEvidence(a,'ecology','prepare');
+      const stamp=readStamp(session),fact=stamp?.fact,pin=ownD2RecoveryPin(session,a);
+      const source=currentMinimumEvent(publicBefore.publicRev-(publicBefore.minimumSupply?1:0));
+      if(p?.mode!=='original'||p.eventId!==original||!stamp||!fact||!pin||fact.kind!=='d3-shore-sign'||
+         fact.actorId!==a||fact.visit!==pin.visit||fact.workId!==original||!same(fact.scope)||
+         fact.scope.worldNamespace!=='storybook-r2'||fact.scope.contentRevision!==R2_REGION_CONTENT_REVISION||
+         !source||source.actor===a||source.proof!==fact.waterId||source.prior+1!==fact.waterRevision||
+         !nativeMinimumId(source.route,source.proof)||currentRoute(session)!=='ecology')return fail();
+      const first=readOwnRoomEvidence(source.actor,source.route,'work');
+      if(first?.eventId!==source.proof||first.mode!=='original')return fail();
+      const check=bind(session,pin,fact);
+      if(check===null||!check(false)||!stamp.unchanged(false)||
+         !hasOriginalCreekFirstWaterSchema(db)||!exactC1RecoverySchema())return fail();
+      const minimum={actorId:source.actor,eventId:source.proof,route:source.route,revision:source.prior+1};
+      const prepare={kind:'fixed',actor:a,proof:'prepare:'+original,action:{kind:'prepare',route:'ecology'}} as const;
+      const work={kind:'fixed',actor:a,proof:'work:'+original,action:{kind:'work',route:'ecology',mode:'equivalent'}} as const;
+      // The earlier D2 validators also verify these generic original C1 rows
+      // and raw minimum headers; neither calls any external authority.
+      const result=db.transaction(()=>{
+        if(!check(true)||!trusted()||!stamp.unchanged(true)||!hasOriginalCreekFirstWaterSchema(db)||
+           !exactC1RecoverySchema()||!sameOriginalD2Water(source))return fail();
+        const s=replay(),pub=s.chapter.public;
+        if(!pristineD3Recovery(s,a)||pub.publicRev-(pub.minimumSupply?1:0)!==source.prior||
+           (pub.minimumSupply&&!sameMinimumSource(s,minimum))||!check(true))return fail();
+        if((!pub.minimumSupply&&!append(s,source))||!append(s,prepare)||!append(s,work)||
+           !exactD3Recovered(s,a,source,prepare.proof,work.proof)||!durableD2Fixed(prepare)||!durableD2Fixed(work)||
+           !stamp.unchanged(true)||!sameOriginalD2Water(source)||!check(true))
+          throw Error('D3 signed own work must roll back');
+        return state(s,a);
+      });
+      if(result.status!=='own-creek-journal')return result;
+      if(!check(false)||currentRoute(session)!=='ecology'||!check(false)||!stamp.unchanged(false)||
+         !hasOriginalCreekFirstWaterSchema(db)||!exactC1RecoverySchema()||!sameOriginalD2Water(source)||
+         !durableD2Fixed(prepare)||!durableD2Fixed(work))return fail();
+      const saved=replay();
+      return exactD3Recovered(saved,a,source,prepare.proof,work.proof)&&check(false)?state(saved,a):fail();
+    }catch{return considered?fail():null;}
+  }
   function state(s:Replay,a:string) {
     const m=s.fixed.players.get(a),marks=s.observations.get(a)??0;
     return {status:'own-creek-journal' as const, route:m?.route??null, conditions:{
@@ -729,6 +799,8 @@ export function installFormalCreekChapter<S>(options:{
       if(stage==='work'&&db.isTransactionActive?.()===false){
         const lateD2=recoverIdleSignedD2Work(session,a);
         if(lateD2!==null)return lateD2;
+        const lateD3=recoverIdleSignedD3Work(session,a);
+        if(lateD3!==null)return lateD3;
       }
       const rootAtEntry=db.isTransactionActive?.()===false;
       const startedOutermost=stage==='work'&&rootAtEntry;

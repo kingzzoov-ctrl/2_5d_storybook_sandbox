@@ -46,7 +46,7 @@ import { DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_region_content_registry.ts';
 import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
 import type { FormalCreekHost, CreekD2RecoveryPin } from '../quests/r2_creek_bay_chapter.ts';
-import type { CreekMaintenanceVisitAuthority,CreekNativeMaintenanceKind } from '../quests/r2_creek_native_maintenance_visit.ts';
+import type { CreekMaintenanceVisitAuthority,CreekNativeMaintenanceKind,CreekNativeMaintenanceFact } from '../quests/r2_creek_native_maintenance_visit.ts';
 import { bindOrchardPersonalFirstChapter, ORCHARD_CHAPTER_FEET, ORCHARD_PERSONAL_FIRST_CHAPTER, ownsOrchardChapterRead,
   type OrchardChapterRoot, type OrchardChapterScope } from '../quests/r2_orchard_first_chapter.ts';
 import { claimFreshOrchardChapterAllocation, type FreshOrchardChapterAllocation } from './r2_orchard_chapter_allocation.ts';
@@ -579,6 +579,35 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     };
     return check(false)?check:null;
   }
+  /** Separate existing D3 facts only; do not change the stricter D2 water predicate. */
+  function pinOwnD3Recovery(s:S,pin:CreekD2RecoveryPin,fact:CreekNativeMaintenanceFact):((inside:boolean)=>boolean)|null {
+    const {waterRevision:revision,terrainRevision:terrain}=fact;
+    if(fact.kind!=='d3-shore-sign'||fact.actorId!==pin.actor||fact.visit!==pin.visit||fact.roomId!==creekRoomId||
+       fact.scope.worldNamespace!==scope.worldNamespace||fact.scope.contentRevision!==scope.contentRevision||
+       fact.scope.worldSaveId!==scope.worldSaveId||fact.scope.saveEpoch!==scope.saveEpoch||fact.scope.mapVersion!==MAP)return null;
+    if(dawnCreekTransactionState(db)!=='idle'||!Number.isSafeInteger(revision)||revision<1||
+       !Number.isSafeInteger(terrain)||terrain<0)return null;
+    const seat=crew(s);
+    if(seat?.actorId!==pin.actor||seat.visit!==pin.visit)return null;
+    const a=pin.actor,b=bodies.get(a),member=rt.members.get(a),physics=world.physics,fluid=world.fluid;
+    if(b?.region!==creek||b.visit!==pin.visit||physics.bodies.get(a)!==b.body||
+       !member?.connected||member.userId!==a||world.roomId!==creekRoomId||rt.id!==creekRoomId||scope.mapVersion!==MAP)
+      return null;
+    const state=rt.state,tick=state.meta.tick,frame=world.frame,grid=world.grid;
+    const check=(inside:boolean)=>{
+      if(dawnCreekTransactionState(db)!==(inside?'active':'idle')||retired||draining||placing||transferring||
+         rt.status!==RoomStatus.OPEN||rt.state!==state||rt.state.meta.tick!==tick||world.frame!==frame||
+         world.grid!==grid||world.fluid!==fluid||world.physics!==physics||bodies.get(a)!==b||
+         physics.bodies.get(a)!==b.body||rt.members.get(a)!==member||!member.connected||
+         !live.minimumSupply||live.publicRevision!==revision||live.terrainRevision!==terrain)return false;
+      const p=world.playerPosition(a),pos=pin.position;
+      if(p===null||p.x!==pos.x||p.y!==pos.y||p.z!==pos.z)return false;
+      const g=readCreekBayHydraulicGauges(fluid),water=CREEK_BAY_GRAYBOX.water;
+      return g.homes>0&&g.nursery>0&&g.split>0&&fluid.kindAt(...water.split.at)===FluidKind.WATER&&
+        water.recipients.slice(0,2).every(r=>fluid.kindAt(...r.at)===FluidKind.WATER);
+    };
+    return check(false)?check:null;
+  }
   function ownsRoute(a:string,route:'repair'|'courier'|'ecology') {
     const s=authority.currentSessionOf(a);
     if(s===null||crew(s)?.actorId!==a)return false;
@@ -1028,6 +1057,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         repair.ownCommittedWork(a,r,k)??(r==='ecology'?(k==='prepare'?shore.ownPreparation(a):shore.ownMaintenance(a)):filterWork.ownEvidence(a,k)),
       latestMinimumCommission:repair.latestMinimumCommission,
       pinOwnD2Recovery,
+      pinOwnD3Recovery,
+      ownD3C1Stamp:(s:S)=>shore.pinOwnD3C1Maintenance(s),
       routeChangeIsClear:(a,_from,to)=>
         (to!=='courier'||post?.allowsWork()===true)&&(!post||!post.blocksRouteChange(a))&&
         !workshop.authority.hasHeldHandoff(a),
