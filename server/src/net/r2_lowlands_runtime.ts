@@ -10,6 +10,8 @@ import { bindOrchardMills } from './r2_orchard_mills.ts';
 import { bindNativeOrchardMillProduct, ORCHARD_NATIVE_FIRST_MILL } from './r2_orchard_native_mill_product.ts';
 import { bindOriginalOrchardMillInventory, bindOriginalOrchardKInventory } from './r2_orchard_mill_inventory_scope.ts';
 import { bindOriginalOrchardK, ORCHARD_NATIVE_K } from './r2_orchard_native_k_custody.ts';
+import { bindOriginalKDrySeal, ORIGINAL_PRIVATE_ORCHARD_K_DRY_SEAL,
+  type OriginalKDryRoot } from './r2_original_orchard_k_dry_seal.ts';
 import { bindOrchardTerraces, type OrchardObservationHost } from './r2_orchard_terraces.ts';
 import { bindOrchardFirstWheat } from './r2_orchard_first_wheat.ts';
 import { bindLowlandsWriters } from './r2_lowlands_writer.ts';
@@ -59,12 +61,14 @@ export interface R2LowlandsAuthority<S,J> extends Party<S> {
   opened():Readonly<{db:DawnOpeningRoomOptions['db'];domain:FormalDawnCreekDomain;dawnRoomId:string;creekRoomId:string;
     orchard?:Readonly<{roomId:string;mapVersion:typeof ORCHARD_MAP;fieldRevision?:typeof ORCHARD_FIELDS;millRevision?:typeof ORCHARD_MILL_RACES;residents?:OrchardRoster;shifts?:typeof ORCHARD_DAY_SHIFTS;
       grainReservation?:typeof ORCHARD_FIRST_GRAIN_RESERVATION;firstMill?:typeof ORCHARD_NATIVE_FIRST_MILL;
-      firstK?:typeof ORCHARD_NATIVE_K}>}>|null;
+      firstK?:typeof ORCHARD_NATIVE_K;firstKDrySeal?:typeof ORIGINAL_PRIVATE_ORCHARD_K_DRY_SEAL}>}>|null;
   /** Optional separately approved sealed geography, never part of opened()/actor scope. */
   openedSealedWindpass?():Readonly<{db:SqlConnection;domain:FormalDawnCreekDomain;terrain:SealedWindpassTerrainSpec}>|null;
   /** Separate active pilot authority. Never infer it from sealed map, a login or an old gate. */
   openedCreekWindpassFirstLoop?():Readonly<{db:SqlConnection;domain:FormalDawnCreekDomain;pilot:CreekWindpassFirstLoopSpec}>|null;
   mayDepartToWindpass?(session:S,seat:TrustedDawnCreekSeat):boolean;
+  /** Independently granted on the actual native user, not inferred from K. */
+  maySealOriginalOrchardK?(session:S,seat:TrustedDawnCreekSeat):boolean;
   /** A W0 pilot is not permission for this site's movement or marker. */
   openedWindpassBambooWalk?():Readonly<{db:SqlConnection;domain:FormalDawnCreekDomain;roomId:string;
     mapVersion:typeof WINDPASS_FIRST_VISIT_MAP;allocation:FreshR2TerrainAllocation;revision:typeof WINDPASS_BAMBOO_WALK}>|null;
@@ -99,6 +103,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     readonly orchardGrainReservation?:typeof ORCHARD_FIRST_GRAIN_RESERVATION;
     readonly orchardFirstMill?:typeof ORCHARD_NATIVE_FIRST_MILL;
     readonly orchardFirstK?:typeof ORCHARD_NATIVE_K;
+    /** Separate commissioned local packing; not a K, boat or chapter grant. */
+    readonly orchardFirstKDrySeal?:typeof ORIGINAL_PRIVATE_ORCHARD_K_DRY_SEAL;
     readonly orchardResidents?:OrchardRoster;
     readonly orchardMills?:typeof ORCHARD_MILL_RACES;
     readonly orchardFields?:typeof ORCHARD_FIELDS;
@@ -111,7 +117,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   options=Object.freeze({...options,domain:Object.freeze({...options.domain})});
   const {db,roomId,creekRoomId,ownerId,domain}=options;
   const {orchardRoomId,orchardFields,orchardMills,orchardResidents,orchardShifts,orchardGrainReservation,
-    orchardFirstMill,orchardFirstK}=options;
+    orchardFirstMill,orchardFirstK,orchardFirstKDrySeal}=options;
   const areas:readonly Area[]=orchardRoomId?[dawn,creek,orchard]:[dawn,creek];
   const selected=options.sealedWindpassTerrain;
   if(selected!==undefined&&(!orchardRoomId||options.recoverCreekRouteIndex===true||
@@ -162,12 +168,18 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   if(dawnCreekTransactionState(db)!=='idle')throw Error('R2 Lowlands requires SQLite outer-transaction status');
   let retired=false,arrivalUnconfirmed=false,benchPaused=false,wheatPaused=false;
   let bound:ReturnType<typeof assembleFormalDawnAndCreekOpening<S,J>>|null=null;
-  let millWaterHeld=false,millWorkHeld=false,kCustodyHeld=false;
+  let millWaterHeld=false,millWorkHeld=false,kCustodyHeld=false,kDrySealHeld=false;
+  let kDrySealInvoking=false;
+  function runKDrySeal<T>(work:()=>T,denied:()=>T):T {
+    if(kDrySealInvoking)return denied();
+    kDrySealInvoking=true;
+    try{return work();}finally{kDrySealInvoking=false;}
+  }
   let windLoop:ReturnType<typeof bindCreekWindpassFirstLoop<S>>|null=null, ownWindpassChapterProof=false;
   let activeWind:ReturnType<typeof installWindpassFirstNativeRoom>|null=null;
   let bambooWalk:ReturnType<typeof bindWindpassBambooWalk<S>>|null=null;
   const liveWindKnown=()=>bambooWalk?!bambooWalk.held()&&activeWind?.nativeKnown()===true:activeWind?.nativeReady()===true;
-  function canWrite(){return !millWaterHeld&&!millWorkHeld&&!kCustodyHeld&&!wheatPaused&&!benchPaused&&
+  function canWrite(){return !millWaterHeld&&!millWorkHeld&&!kCustodyHeld&&!kDrySealHeld&&!wheatPaused&&!benchPaused&&
     (!bound||bound.bridge.unconfirmedCrossing()===null)&&
     (!windLoop?.held()||windLoop.nativeWriteWindow());}
   function validSave() {return canWrite()&&openedSave();}
@@ -180,7 +192,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
          o.orchard.fieldRevision!==orchardFields||o.orchard.millRevision!==orchardMills||
          o.orchard.residents!==orchardResidents||o.orchard.shifts!==orchardShifts||
          o.orchard.grainReservation!==orchardGrainReservation||o.orchard.firstMill!==orchardFirstMill||
-         o.orchard.firstK!==orchardFirstK))){
+         o.orchard.firstK!==orchardFirstK||o.orchard.firstKDrySeal!==orchardFirstKDrySeal))){
       retired=true;return false;
     }
     return true;
@@ -192,6 +204,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
      typeof creekRoomId!=='string'||typeof ownerId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(ownerId)||
      (orchardRoomId!==undefined&&(typeof orchardRoomId!=='string'||!/^r2:orchard:[a-zA-Z0-9._-]{1,88}$/.test(orchardRoomId)))||
      (orchardFirstK!==undefined&&(orchardFirstK!==ORCHARD_NATIVE_K||orchardFirstMill!==ORCHARD_NATIVE_FIRST_MILL))||
+     (orchardFirstKDrySeal!==undefined&&(orchardFirstKDrySeal!==ORIGINAL_PRIVATE_ORCHARD_K_DRY_SEAL||orchardFirstK!==ORCHARD_NATIVE_K||
+       typeof authority.maySealOriginalOrchardK!=='function'||db.nativeTransactionStatusSupported!==true||
+       db.get('PRAGMA main.locking_mode',[])?.locking_mode!=='exclusive'||
+       !db.all('PRAGMA database_list',[]).some(r=>r.name==='main'&&typeof r.file==='string'&&r.file.length>0)))||
      (orchardFirstMill!==undefined&&(orchardFirstMill!==ORCHARD_NATIVE_FIRST_MILL||orchardMills!==ORCHARD_MILL_RACES||
        orchardGrainReservation!==ORCHARD_FIRST_GRAIN_RESERVATION))||
      (orchardGrainReservation!==undefined&&(orchardGrainReservation!==ORCHARD_FIRST_GRAIN_RESERVATION||
@@ -532,6 +548,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     return a&&same(a,domain)&&key(a.actorId)&&authority.hasOwnCharacter(a.actorId)?a:null;
   }
   function placeOwn(j:J,savedSeat?:TrustedDawnCreekSeat) {
+    if(kDrySealHeld||kDrySealInvoking)return deny('orchard-k-dry-seal-readback-required');
     if(millWorkHeld||kCustodyHeld)return deny(kCustodyHeld?'orchard-k-readback-required':'mill-work-readback-required');
     if(arrivalUnconfirmed)return deny('arrival-unconfirmed');
     if(bridge.unconfirmedCrossing()!==null)return deny('crossing-commit-unconfirmed');
@@ -846,7 +863,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     const report=()=>Object.freeze({dawn:closing[dawn],creek:closing[creek],
       orchard:high?closing[orchard]:null,...(first?{windpass:activeWind?closing[windpass]:null}:{}),
       complete:selectedAreas.every(r=>closing[r]==='closed')});
-    if(retired||placing||transferring||windLoop?.blocked()||bodies.size||!validSave()||
+    if(retired||placing||transferring||kDrySealInvoking||windLoop?.blocked()||bodies.size||!validSave()||
         selectedAreas.some(r=>runtime(r).members.size>0)||dawnCreekTransactionState(db)!=='idle')return report();
     draining=placing=true;
     try {
@@ -895,7 +912,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     seatOf:verifiedSeat,
   },{
     openedSave:()=>validSave()?{connection:db,domain}:null,
-    actionPaused:()=>benchPaused||wheatPaused||millWorkHeld||kCustodyHeld||
+    actionPaused:()=>benchPaused||wheatPaused||millWorkHeld||kCustodyHeld||kDrySealHeld||
       (windLoop?.blocked()===true&&!ownWindpassChapterProof),
     characterWrites:{begin:writers.begin,transfer,verify:reserveTarget},
     ...(first?{firstWindpassLoop:{revision:first.revision,installation}}:{}),
@@ -955,7 +972,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
              ...(orchardResidents?['nearby-residents']:[]),...(orchardShifts?['orchard-day-shifts']:[]),
              ...(orchardGrainReservation?['orchard-j-first-grain-reservation']:[]),
              ...(orchardFirstMill?['orchard-private-first-mill-work']:[]),
-             ...(orchardFirstK?['orchard-private-k-custody']:[])]:['high-bank-return']},
+             ...(orchardFirstK?['orchard-private-k-custody']:[]),
+             ...(orchardFirstKDrySeal?['orchard-private-k-dry-seal']:[])]:['high-bank-return']},
       }))throw Error('Unregistered Lowlands room');
     }
   }
@@ -1028,6 +1046,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   const terraces=observations?bindOrchardTerraces(observations):null;
   let production:ReturnType<typeof bindNativeOrchardMillProduct<S>>|null=null;
   let custody:ReturnType<typeof bindOriginalOrchardK<S>>|null=null;
+  let drySeal:ReturnType<typeof bindOriginalKDrySeal<S>>|null=null;
   const wheat=high&&orchardFields?bindOrchardFirstWheat<S>({
     store:writers.adapters[orchard],domain,installation,room:high.room,world:high.world,
     ...(orchardFirstMill?{ownsNativeMillRoot:(s:S,root:object,side:'west'|'east')=>
@@ -1097,6 +1116,20 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     });
   }
   if(orchardFirstMill&&!production)throw Error('Original mill production authority unavailable');
+  function packingSeat(s:S,recovery:boolean){
+    if(!high||!observations||readOrchardSaveHold?.()!==false)return null;
+    if(!recovery){
+      const live=observations.current(s),a=verifiedSeat(s);
+      if(!live||a?.region!==orchard||live.actorId!==a.actorId||live.visit!==a.visit||
+         authority.maySealOriginalOrchardK?.(s,Object.freeze({...a}))!==true)return null;
+      const now=observations.current(s);
+      return now?.actorId===a.actorId&&now.visit===a.visit?now:null;
+    }
+    if(!kDrySealHeld||placing||transferring||draining||!openedSave()||!ownsInstallation('ready'))return null;
+    const a=verifiedSeat(s);
+    return a?.region===orchard&&authority.hasOwnCharacter(a.actorId)&&
+      high.room.members.get(a.actorId)?.connected===true?a:null;
+  }
   if(orchardFirstK&&production&&high&&observations&&residents){
     const paid=production;
     custody=bindOriginalOrchardK<S>({
@@ -1135,9 +1168,42 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       },
       paidMills:(s,root,j)=>paid.readForOwnedK(s,root,j),
       hold:value=>{kCustodyHeld=value;},
+      ...(orchardFirstKDrySeal?{packing:{
+        ownsRoot:(s:S,root:object,request:string,phase:'active'|'recovery')=>
+          drySeal?.ownsRoot(s,root as OriginalKDryRoot,request,phase)===true,
+        current:packingSeat,
+        ownsDetachedRoot:(actor:string,visit:number,root:object,request:string)=>
+          drySeal?.ownsDetachedRoot(actor,visit,root,request)===true,
+      }}:{}),
     });
   }
   if(orchardFirstK&&!custody)throw Error('Original K custody authority unavailable');
+  if(orchardFirstKDrySeal&&custody&&high&&observations&&residents){
+    const originalK=custody;
+    drySeal=bindOriginalKDrySeal<S>({
+      db:writers.adapters[orchard],room:high.room,world:high.world,
+      scope:Object.freeze({...domain,roomId:high.room.id,installation}),
+      opened:phase=>openedSave()&&ownsInstallation(phase==='fresh-install'?'installing':'ready')&&
+        (phase==='fresh-install'||readOrchardSaveHold?.()===false),
+      current:packingSeat,
+      originalLocal:(s,root,request,phase)=>originalK.readForOwnedPacking(s,root,request,phase),
+      originalLocalDetached:(actor,visit,root,request)=>originalK.readForDetachedPacking(actor,visit,root,request),
+      detached:(actor,visit)=>revokedWriter(actor,orchard,visit),
+      ferryman:(s,root)=>residents.ferryInOwnedRoot(s,root),
+      holdWriters:()=>{kDrySealHeld=true;},
+      writersPaused:()=>kDrySealHeld,
+      releaseOriginalHeld(root,done){
+        if(!kDrySealInvoking||!kDrySealHeld||drySeal?.readyToRelease(root)!==true||
+           dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('ready'))return false;
+        // Native release is one synchronous final primitive. Do not invoke
+        // authority/grant/visit/scheduler code after this flag has changed.
+        done();
+        kDrySealHeld=false;
+        return kDrySealHeld===false;
+      },
+    },orchardFirstKDrySeal);
+  }
+  if(orchardFirstKDrySeal&&!drySeal)throw Error('Original K dry-seal authority unavailable');
   const mills=observations&&terraces&&orchardMills?bindOrchardMills({
     ...observations,
     current(s){
@@ -1152,6 +1218,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     mills?.install();
     production?.install();
     custody?.install();
+    drySeal?.installInOwnerRoot();
     if(dawnCreekTransactionState(db)!=='active'||!ownsInstallation('installing')||
        rooms.some(id=>id!==null&&db.get('SELECT owner_id FROM rooms WHERE id=?',[id])?.owner_id!==ownerId)||
        db.run(`UPDATE ${marker} SET phase='ready' WHERE slot=1 AND installation=? AND phase='installing'`,
@@ -1198,7 +1265,13 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   }
   wheat?.mount();
   const shifts=orchardShifts&&residents?residents.startShifts(orchardGrainReservation?
-    root=>wheat?.ownsActiveJRoot(root)===true:undefined,production?.ownsAttendanceRoot,custody?.ownsAttendanceRoot):null;
+    root=>wheat?.ownsActiveJRoot(root)===true:undefined,production?.ownsAttendanceRoot,
+    drySeal?(root=>custody?.ownsAttendanceRoot(root)===true||drySeal?.ownsAttendanceRoot(root)===true):
+      custody?.ownsAttendanceRoot):null;
+  if(drySeal){
+    if(!shifts)throw Error('Original K packing cannot operate without its original roster');
+    drySeal.bindAfterOwnerReady();
+  }
   if(production){
     if(!high||!shifts||!mills||!('loadedWork' in mills)||!mills.loadedWork)
       throw Error('Original Orchard production mount unconfirmed');
@@ -1295,7 +1368,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       windLoop=bindCreekWindpassFirstLoop<S>(db,domain,installation,{
         opened:()=>grant()&&activeWind===wind?both:null,
         idleOtherTransfers:()=>!placing&&!transferring&&!draining&&!arrivalUnconfirmed&&!retired&&
-          !benchPaused&&!wheatPaused&&!millWaterHeld&&!millWorkHeld&&!kCustodyHeld&&bridge.unconfirmedCrossing()===null,
+          !benchPaused&&!wheatPaused&&!millWaterHeld&&!millWorkHeld&&!kCustodyHeld&&!kDrySealHeld&&!kDrySealInvoking&&bridge.unconfirmedCrossing()===null,
         seatOf:s=>authority.seatOf(s),currentSessionOf:a=>authority.currentSessionOf(a),
         hasOwnCharacter:a=>authority.hasOwnCharacter(a),
         sourceVisitRevoked:(a,from,visit)=>authority.detachedVisit?.(a,from,visit)==='revoked',
@@ -1362,6 +1435,12 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     mills:mills?.actions??null,
     ...(production?{firstMill:Object.freeze({grind:production.grind,reconcile:production.reconcile,readOwn:production.readOwn})}:{}),
     ...(custody?{firstK:custody.actions}:{}),
+    ...(drySeal?{firstKDrySeal:Object.freeze({
+      sealAtK:(s:S,k:unknown,request:unknown)=>runKDrySeal(()=>drySeal!.actions.sealAtK(s,k,request),
+        ()=>deny('orchard-k-dry-seal-in-progress')),
+      reconcile:(s:S,request:unknown)=>runKDrySeal(()=>drySeal!.actions.reconcile(s,request),
+        ()=>deny('orchard-k-dry-seal-in-progress')),
+    })}:{}),
     nearbyResidents:residents?.nearby??null,
     shifts,
     closeVacant,
@@ -1377,7 +1456,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       finally{placing=false;}
     },
     crossOwn(s:S,request:unknown){
-      if(placing||transferring||windLoop?.blocked())return deny('transfer-in-progress');
+      if(placing||transferring||kDrySealInvoking||windLoop?.blocked())return deny('transfer-in-progress');
       const hold=bridge.unconfirmedCrossing();
       if(hold!==null)return hold;
       if(dawnCreekTransactionState(db)!=='idle')return deny('crossing-needs-own-transaction');
@@ -1426,7 +1505,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     /** Same request, held installation only. Do not retry the crossing. */
     reconcileCrossing(s:S,request:unknown){
       const p=pending;
-      if(!p||request!==p.request||transferring||placing||millWorkHeld||kCustodyHeld||!openedSave()||
+      if(!p||request!==p.request||transferring||placing||millWorkHeld||kCustodyHeld||kDrySealHeld||kDrySealInvoking||!openedSave()||
           dawnCreekTransactionState(db)!=='idle')return deny('no-matching-held-crossing');
       transferring=p;
       try {
@@ -1439,6 +1518,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       finally {transferring=null;}
     },
     leaveOwn(s:S){
+      if(kDrySealInvoking)return false;
       const a=seat(s);
       return !!a&&saveVisit(a.actorId,a.region,a.visit,()=>{
         const current=seat(s);
@@ -1449,10 +1529,11 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
      * No request is supplied and no new crossing, admission or token is made.
      * Keep the grant detached even when the committed target wins. */
     settleRevokedCrossing(actor:string,region:Area,visit:number){
+      if(kDrySealInvoking)return null;
       if(windLoop?.held())return windLoop.settleRevoked(actor,region,visit);
       const p=pending;
       if(!p||p.actor!==actor||p.region!==region||p.visit!==visit||draining||placing||transferring||
-         benchPaused||wheatPaused||millWorkHeld||kCustodyHeld||bridge.unconfirmedCrossing()===null)return null;
+         benchPaused||wheatPaused||millWorkHeld||kCustodyHeld||kDrySealHeld||bridge.unconfirmedCrossing()===null)return null;
       const revoked=()=>pending===p&&dawnCreekTransactionState(db)==='idle'&&openedSave()&&
         ownsInstallation('ready')&&authority.hasOwnCharacter(actor)&&authority.currentSessionOf(actor)===null&&
         authority.detachedVisit?.(actor,region,visit)==='revoked';
@@ -1465,11 +1546,13 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     /** Server-only cleanup of a known visit, including committed but not yet
      * rebound arrivals. A dropped transport has no gameplay authority here. */
     settleDetached(actor:string,region:Area,visit:number,mode:'grace'|'revoked'){
-      if(mode!=='grace'&&mode!=='revoked')return false;
+      if(kDrySealInvoking||(mode!=='grace'&&mode!=='revoked'))return false;
       if(millWorkHeld&&(mode!=='revoked'||region!==orchard||!revokedWriter(actor,region,visit)||
          !production?.settleRevoked(actor,visit)))return false;
       if(kCustodyHeld&&(mode!=='revoked'||region!==orchard||!revokedWriter(actor,region,visit)||
          !custody?.settleRevoked(actor,visit)))return false;
+      if(kDrySealHeld&&(mode!=='revoked'||region!==orchard||!revokedWriter(actor,region,visit)||
+         !runKDrySeal(()=>drySeal?.settleRevoked(actor,visit)===true,()=>false)))return false;
       if(benchPaused||wheatPaused){
         if(mode!=='revoked'||!revokedWriter(actor,region,visit))return false;
         if(benchPaused&&(region!==dawn||!opening.settleRevokedBench(actor,visit)))return false;
@@ -1480,7 +1563,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         mode==='revoked');
     },
     moveOwn(s:S,move:Parameters<RoomRuntime['applyMove']>[1]){
-      if(placing||transferring||windLoop?.blocked())return null;
+      if(placing||transferring||kDrySealInvoking||windLoop?.blocked())return null;
       // Pilot W0 is a real station/return foot, not permission to roam the region.
       const a=seat(s);return a&&a.region!==windpass?runtime(a.region).applyMove(a.actorId,move):null;
     },
@@ -1604,7 +1687,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     }),
     advance() {
       // Room steps also save current bodies and bags in the background.
-      if(draining||placing||transferring||windLoop?.blocked()||bridge.unconfirmedCrossing()!==null||!validSave())return false;
+      if(draining||placing||transferring||kDrySealInvoking||windLoop?.blocked()||bridge.unconfirmedCrossing()!==null||!validSave())return false;
       for(const [actor,b] of bodies)if(!writers.current(actor,b.region,b.visit))return false;
       // Restored mill water does not prove that the original SQLite root is idle.
       // J reservations use the same root. Room steps can write metadata outside the asset save.
