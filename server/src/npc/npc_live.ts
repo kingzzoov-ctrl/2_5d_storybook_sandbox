@@ -193,9 +193,10 @@ export function bindNativeNpcPresence(live: NpcLive, world: WorldSim, store: Liv
   if (!source || source.store !== store || source.roomId !== world.roomId) return null;
   const attachment = world.captureNpcLiveAttachment(live, source.world);
   if (!attachment) return null;
+  const inFrame = (frame: number) => attachment.ranInFrame(frame, source.lastStepFrame());
   return Object.freeze({
-    bodyOf: (npcId: string, frame: number) =>
-      attachment.ranInFrame(frame, source.lastStepFrame()) ? source.bodyOf(npcId) : null,
+    inFrame,
+    bodyOf: (npcId: string, frame: number) => inFrame(frame) ? source.bodyOf(npcId) : null,
     hotAdultBirthMatchesWire(npcId: string, frame: number, x: number, y: number): boolean {
       if (!attachment.ranInFrame(frame, source.lastStepFrame())) return false;
       const body = source.hotAdultBirthBodyOf(npcId);

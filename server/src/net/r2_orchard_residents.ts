@@ -152,13 +152,14 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
   const binding=world.captureNpcLiveAttachment(live,port);
   const presence=bindNativeNpcPresence(live,world,store);
   if(!binding||!presence)throw Error('Missing native resident binding');
-  const bodyOf=presence.bodyOf;
+  const {bodyOf,inFrame}=presence;
   attached=binding.current;
   function nearby(s:S){
     try{
       if(!idle()||!owner()||live.storeHealth().failing||!backed())return deny();
       const a=host.current(s),frame=world.frame;
-      if(!a)return deny();
+      // An empty roster still needs the current attachment's first native step.
+      if(!a||!inFrame(frame))return deny();
       const p=world.physics.bodies.get(a.actorId),v=world.vitalsOf(a.actorId);
       if(!p||p.id!==a.actorId||p.z!==0||p.radius!==RADIUS_PLAYER||!v||v.downed||!Number.isFinite(v.hp)||
          v.hp<=0||!dry(Math.floor(p.x),Math.floor(p.y))||world.physics.isBlockedAt(p.x,p.y,p.radius))return deny();
