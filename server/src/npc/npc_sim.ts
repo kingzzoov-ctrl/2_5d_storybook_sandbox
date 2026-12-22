@@ -26,6 +26,7 @@
  */
 
 import type { NpcDef } from './defs.ts';
+import type { HarvestSettlement } from './harvest_scan.ts';
 import { LIVING_NPC_FAR_DISTANCE, LIVING_NPC_FAR_RATE_HZ, LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow, NpcStage } from './livingworld_types.ts';
 import type { CommittedOrdinarySeatXp, LifeState } from './npc_life.ts';
@@ -152,6 +153,7 @@ interface NpcGatherTarget {
   y: number;
   reservedFor?: string;
   replacedResourceId?: string;
+  originalSeat?: string;
 }
 
 /**
@@ -185,6 +187,10 @@ export interface NpcWorldPort {
    * 守恒由**世界**保证(同一资源点不会被采两次);已枯竭 / 不存在 ⇒ 返回 null。
    */
   harvest(resourceId: string): ItemStack | null;
+  /** Current in-flight native ordinary work only; not the legacy/far harvest port. */
+  harvestOwnReservation?(
+    npcId: string, x: number, y: number, resourceId: string, originalSeat?: string,
+  ): HarvestSettlement;
   /** 同 `nearestResource` 的约定(`exclude`、返回点必须在图内且在 `maxDist` 之内,`level` 必须是有限数)。 */
   nearestMob(
     x: number,
@@ -493,6 +499,8 @@ interface Target {
   refId: string | null;
   /** 仅采集目标，用于核对起初是否真由本人预订。 */
   gatherReservedFor?: string;
+  /** Original incumbent at the decision, private and never written to the save. */
+  gatherOriginalSeat?: string;
   /** 临时夜岗路，不是岗位回执，也不写进脑存档。 */
   nightPost?: true;
 }
@@ -785,6 +793,7 @@ export function createNpcSim(
       return {
         ...target,
         reservedFor: a.npcId,
+        ...(typeof raw.originalSeat === 'string' && raw.originalSeat.length > 0 ? { originalSeat: raw.originalSeat } : {}),
         ...(previous !== undefined && previous !== target.resourceId &&
           raw.replacedResourceId === previous ? { replacedResourceId: previous } : {}),
       };
@@ -1392,6 +1401,7 @@ export function createNpcSim(
         gatherTarget = {
           x: res.x, y: res.y, refId: res.resourceId,
           ...(res.reservedFor === undefined ? {} : { gatherReservedFor: res.reservedFor }),
+          ...(res.originalSeat === undefined ? {} : { gatherOriginalSeat: res.originalSeat }),
         };
         replacedResourceId = res.replacedResourceId;
       }
@@ -1465,7 +1475,8 @@ export function createNpcSim(
     if (a.target !== null) {
       if (best === 'GATHER' && a.stage === 'ADULT' && a.target.refId !== null &&
           a.target.gatherReservedFor === a.npcId && replacedResourceId === a.target.refId &&
-          gatherTarget !== null && gatherTarget.gatherReservedFor === a.npcId && gatherTarget.refId !== a.target.refId) {
+          gatherTarget !== null && gatherTarget.gatherReservedFor === a.npcId && gatherTarget.refId !== a.target.refId &&
+          gatherTarget.gatherOriginalSeat === a.target.gatherOriginalSeat) {
         /* 只换失效目标的路，不切行为或重计原时限。 */
         setTarget(a, gatherTarget);
       } else if (best === 'SOCIAL' && a.target.refId === priorSocialId &&
@@ -1523,7 +1534,18 @@ export function createNpcSim(
     a.waitUntilMs = nowMs + NPC_GATHER_PAUSE_MS;
     const active = alive(a);
     if (active === null) return;
-    const got = port.harvest(t.refId!);
+    const harvestOwn = port.harvestOwnReservation;
+    let got: ItemStack | null;
+    if (checkGatherFoot && harvestOwn !== undefined) {
+      const settled = harvestOwn(a.npcId, a.x, a.y, t.refId!, t.gatherOriginalSeat);
+      // A reservation lapse is not a resource loss. Let the next normal
+      // decision reselect without poisoning the old cell or renewing here.
+      if (settled.kind === 'no-current-reservation') return;
+      got = settled.item;
+    } else {
+      if (t.gatherOriginalSeat !== undefined) return;
+      got = port.harvest(t.refId!);
+    }
     if (got === null) {
       addAvoid(a, t.refId!, nowMs);
       return;
