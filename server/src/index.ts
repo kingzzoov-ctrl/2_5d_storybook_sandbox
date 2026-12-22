@@ -117,7 +117,7 @@ import { OVERWORLD_NPCS } from './npc/overworld_npcs.ts';
 import { STORY_NPCS, STORY_NPC_SPOTS } from './npc/story_npcs.ts';
 import { STORY_QUESTS } from './npc/story_quest_data.ts';
 import { setStoryWiring } from './npc/story_wiring.ts';
-import { bindNativeNpcPresence, createNpcLive } from './npc/npc_live.ts';
+import { bindNativeNpcPresence, bindOrdinaryHotCraftRead, createNpcLive } from './npc/npc_live.ts';
 import { bindOrdinaryBirthColourRoom, bindOrdinaryBornArchive, isBoundOrdinaryFileNpcRoom } from './npc/npc_breed.ts';
 import { breedChildDef, listBredChildDialogue } from './npc/breed_driver.ts';
 import type { BreedChildDialogue, BreedDriverOptions } from './npc/breed_driver.ts';
@@ -636,6 +636,7 @@ export function createHost(
           if (deps.overworld === true && deps.design !== true && deps.db === undefined &&
               ordinaryAssetTransactionActive !== undefined && !isV1SwordNativeDb(archiveDb)) {
             bindOrdinaryBornArchive(lazyStore, roomId, birthArchiveConn);
+            bindOrdinaryHotCraftRead(lazyStore, roomId, birthArchiveConn);
           }
           const grid = sim.grid;
           // Use the same live night boundary as sensors and spawns; an old hook cannot keep a new world's watch.
