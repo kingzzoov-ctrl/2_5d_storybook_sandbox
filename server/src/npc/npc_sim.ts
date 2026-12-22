@@ -470,6 +470,11 @@ export interface NpcSim {
   removeOrdinaryRetired?(
     roomId: string, retiredId: string, kept: readonly string[], confirmsArchive: (bornAtMs: number) => boolean,
   ): boolean;
+  /** One roster publication can contain two independently confirmed original retirements. */
+  removeOrdinaryRetiredPair?(
+    roomId: string, retired: readonly [string, string], kept: readonly string[],
+    confirmsArchive: (npcId: string, bornAtMs: number) => boolean,
+  ): boolean;
   /** 推进一个 8Hz tick。`nowMs` 必须是调用方的单调时间,`rng` 是调用方注入的随机源。 */
   tick(nowMs: number, rng: () => number): void;
   /**
@@ -2157,6 +2162,57 @@ export function createNpcSim(
     }
   }
 
+  function removeConfirmedOrdinaryRetired(
+    room: string, retiredIds: readonly [string] | readonly [string, string], kept: readonly string[],
+    confirmsArchive: (npcId: string, bornAtMs: number) => boolean,
+  ): boolean {
+    const readNative = ordinaryBirthStage?.canReadHotCraft;
+    if (readNative === undefined || room !== roomId || kept.length === 0 ||
+        (retiredIds.length !== 1 && retiredIds.length !== 2) || kept.length + retiredIds.length !== agents.length) return false;
+    const original = agents, expected = new Set(kept), missing = new Set(retiredIds);
+    if (expected.size !== kept.length || missing.size !== retiredIds.length || retiredIds.some((id) => expected.has(id))) return false;
+    if (!original.some((a) => expected.has(a.npcId) && a.stage === 'ADULT' && a.mode === 'NEAR')) return false;
+    const retained: Array<{ actor: Agent; mark: CraftBirthMark }> = [];
+    const departed: typeof retained = [];
+    try {
+      if (!readNative()) return false;
+      for (const a of original) {
+        const mark = craftBirthMarks?.get(a);
+        if (a.gone || !(a.hp > 0) || a.confirmedBirthNpcId !== a.npcId || mark === undefined ||
+            mark.cancelled || mark.roomId !== roomId || mark.birthNpcId !== a.npcId ||
+            !Number.isSafeInteger(mark.bornAtMs) || mark.bornAtMs < 0) return false;
+        if (missing.delete(a.npcId)) {
+          if (a.stage !== 'ADULT') return false;
+          departed.push({ actor: a, mark });
+        } else {
+          if (!expected.delete(a.npcId)) return false;
+          retained.push({ actor: a, mark });
+        }
+      }
+      const liveOnSameHome = ({ actor: a, mark }: (typeof retained)[number]): boolean => {
+        const live = ordinaryBirthRow(a.npcId);
+        const brain = live === null ? null : readBrain(live.row.state);
+        return !a.gone && a.hp > 0 && craftBirthMarks?.get(a) === mark && live !== null &&
+          live.row.stage === a.stage && live.row.name === a.name && live.bornAtMs === mark.bornAtMs &&
+          brain !== null && brain.homeX === a.homeX && brain.homeY === a.homeY;
+      };
+      const stillRetired = ({ actor: a, mark }: (typeof departed)[number]): boolean =>
+        !a.gone && a.hp > 0 && a.stage === 'ADULT' && craftBirthMarks?.get(a) === mark &&
+        confirmsArchive(a.npcId, mark.bornAtMs);
+      if (expected.size !== 0 || missing.size !== 0 || departed.length !== retiredIds.length ||
+          !retained.every(liveOnSameHome) || !departed.every(stillRetired) || !readNative() || agents !== original) return false;
+      if (!retained.every(liveOnSameHome) || !departed.every(stillRetired) ||
+          !readNative() || agents !== original) return false;
+      // Preserve the exact surviving Agents; retirements were committed by
+      // their own original transactions, not by this roster projection.
+      agents = retained.map(({ actor }) => actor);
+      lodAtTick = -1;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function view(a: Agent): NpcAgentView {
     return {
       npcId: a.npcId, stage: a.stage, level: a.level, x: a.x, y: a.y, homeX: a.homeX, homeY: a.homeY,
@@ -2272,50 +2328,12 @@ export function createNpcSim(
       }
     },
 
-    removeOrdinaryRetired(
-      room: string, retiredId: string, kept: readonly string[], confirmsArchive: (bornAtMs: number) => boolean,
-    ): boolean {
-      const readNative = ordinaryBirthStage?.canReadHotCraft;
-      if (readNative === undefined || room !== roomId || kept.length === 0 || kept.length + 1 !== agents.length) return false;
-      const original = agents, expected = new Set(kept);
-      if (expected.size !== kept.length || expected.has(retiredId)) return false;
-      if (!original.some((a) => expected.has(a.npcId) && a.stage === 'ADULT' && a.mode === 'NEAR')) return false;
-      const retained: Array<{ actor: Agent; mark: CraftBirthMark }> = [];
-      let departed: CraftBirthMark | undefined;
-      try {
-        if (!readNative()) return false;
-        for (const a of original) {
-          const mark = craftBirthMarks?.get(a);
-          if (a.gone || !(a.hp > 0) || a.confirmedBirthNpcId !== a.npcId || mark === undefined ||
-              mark.cancelled || mark.roomId !== roomId || mark.birthNpcId !== a.npcId ||
-              !Number.isSafeInteger(mark.bornAtMs) || mark.bornAtMs < 0) return false;
-          if (a.npcId === retiredId) {
-            if (departed !== undefined || a.stage !== 'ADULT') return false;
-            departed = mark;
-          } else {
-            if (!expected.delete(a.npcId)) return false;
-            retained.push({ actor: a, mark });
-          }
-        }
-        const liveOnSameHome = ({ actor: a, mark }: (typeof retained)[number]): boolean => {
-          const live = ordinaryBirthRow(a.npcId);
-          const brain = live === null ? null : readBrain(live.row.state);
-          return !a.gone && a.hp > 0 && craftBirthMarks?.get(a) === mark && live !== null &&
-            live.row.stage === a.stage && live.row.name === a.name && live.bornAtMs === mark.bornAtMs &&
-            brain !== null && brain.homeX === a.homeX && brain.homeY === a.homeY;
-        };
-        if (expected.size !== 0 || departed === undefined || !retained.every(liveOnSameHome) ||
-            !confirmsArchive(departed.bornAtMs) || !readNative() || agents !== original) return false;
-        if (!retained.every(liveOnSameHome) || !confirmsArchive(departed.bornAtMs) ||
-            !readNative() || agents !== original) return false;
-        // Preserve each exact Agent, its in-flight work and pending progression.
-        // The already-committed old adult has no new body or writer.
-        agents = retained.map(({ actor }) => actor);
-        lodAtTick = -1;
-        return true;
-      } catch {
-        return false;
-      }
+    removeOrdinaryRetired(room, retiredId, kept, confirmsArchive): boolean {
+      return removeConfirmedOrdinaryRetired(room, [retiredId], kept, (_npcId, bornAtMs) => confirmsArchive(bornAtMs));
+    },
+
+    removeOrdinaryRetiredPair(room, retired, kept, confirmsArchive): boolean {
+      return removeConfirmedOrdinaryRetired(room, retired, kept, confirmsArchive);
     },
 
     tick(nowMs: number, rng: () => number): void {
