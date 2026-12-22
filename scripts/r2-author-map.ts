@@ -3,16 +3,19 @@ import { fileURLToPath } from 'node:url';
 import type { TileFields } from '../shared/types/tile.ts';
 import { CREEK_WINDPASS_AUTHOR_MAPS, loadR2CreekWindpassNorthTerrain } from './r2-author-creek-windpass-north-terrain.ts';
 import { ORCHARD_COAST_AUTHOR_MAPS, loadR2OrchardCoastTerrain } from './r2-author-orchard-coast-terrain.ts';
+import { KILN_SALT_MAINTENANCE_AUTHOR_MAPS, loadR2KilnSaltMaintenanceTerrain } from './r2-author-kiln-salt-maintenance-terrain.ts';
 
 /** Explicit offline author readback, never a player entrance or a scene mutation. */
 function main(args: readonly string[]): void {
   const requested = args.length === 1 ? args[0] : undefined;
   const north = CREEK_WINDPASS_AUTHOR_MAPS.find(map => map === requested);
   const coast = ORCHARD_COAST_AUTHOR_MAPS.find(map => map === requested);
+  const maintenance = KILN_SALT_MAINTENANCE_AUTHOR_MAPS.find(map => map === requested);
   const selected = north !== undefined ? {group:'north' as const,mapVersion:north} :
-    coast !== undefined ? {group:'coast' as const,mapVersion:coast} : null;
+    coast !== undefined ? {group:'coast' as const,mapVersion:coast} :
+    maintenance !== undefined ? {group:'maintenance' as const,mapVersion:maintenance} : null;
   if (!selected) {
-    process.stderr.write(`Usage: node scripts/r2-author-map.ts <${[...CREEK_WINDPASS_AUTHOR_MAPS,...ORCHARD_COAST_AUTHOR_MAPS].join('|')}>\n`);
+    process.stderr.write(`Usage: node scripts/r2-author-map.ts <${[...CREEK_WINDPASS_AUTHOR_MAPS,...ORCHARD_COAST_AUTHOR_MAPS,...KILN_SALT_MAINTENANCE_AUTHOR_MAPS].join('|')}>\n`);
     process.exitCode = 2;
     return;
   }
@@ -20,8 +23,10 @@ function main(args: readonly string[]): void {
   try {
     const scene = selected.group === 'north' ? loadR2CreekWindpassNorthTerrain({
       mode:'in-process-creek-windpass-north-terrain@1',backend:'memory',mapVersion:selected.mapVersion,
-    }) : loadR2OrchardCoastTerrain({
+    }) : selected.group === 'coast' ? loadR2OrchardCoastTerrain({
       mode:'in-process-orchard-coast-terrain@1',backend:'memory',mapVersion:selected.mapVersion,
+    }) : loadR2KilnSaltMaintenanceTerrain({
+      mode:'in-process-kiln-salt-maintenance-terrain@1',backend:'memory',mapVersion:selected.mapVersion,
     });
     const cells: Readonly<TileFields>[] = [];
     const water: (readonly [number, number, number])[] = [];
@@ -44,6 +49,7 @@ function main(args: readonly string[]): void {
       closedEdge: scene.closedEdge, publicEntry: scene.publicEntry,
       layout: 'rectangular-row-major', cells, water,
       ...('coastLocal' in scene ? { coastLocal: scene.coastLocal } : {}),
+      ...('maintenanceLocal' in scene ? { maintenanceLocal: scene.maintenanceLocal } : {}),
     };
     process.stdout.write(JSON.stringify(report) + '\n');
   } catch (error) {
