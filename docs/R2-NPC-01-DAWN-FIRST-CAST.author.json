@@ -1,0 +1,534 @@
+{
+  "schema": "r2-dawn-first-cast.author@1",
+  "status": "author-proposal-not-approved-not-mounted",
+  "authoredRevision": "dawn-first-cast@2-author",
+  "intent": "首发四位完整成人，让 D0 的看桶、选班、交笺或木工、巡灯和回门有可记住的人。旧动作仍由玩家到原现场自己办；无居民或换班不挡 D0。候班脚不是住处、床位、土地或入镇许可。",
+  "map": {
+    "region": "dawn-town",
+    "version": "dawn-town-first-shift@1",
+    "source": "server/src/world/chapters/dawn_town_scene.ts",
+    "coordinates": "Dry cells are integer world tiles. Suggested player/body positions use their centers. Proposed movements follow cardinal segments; TALK is not a physical fixture action. Existing Room never changes a road or tile here."
+  },
+  "previous": {
+    "#649": "保留阿岭、阿榫与鸽哨的作者内容位；此处首次给后两人明确候选本地键，不把它们变成已批准 ID。",
+    "#654": "保留本人阿岭候选键和原 B(10,12)；旧资料不证明已出生、在岗或授权。",
+    "materialization": "R2-NPC-01-DAWN-NATIVE-ROSTER-MATERIALIZATION.author.json"
+  },
+  "fixedOrder": [
+    "r2-dawn-town-aling",
+    "r2-dawn-town-asun",
+    "r2-dawn-town-geshao",
+    "r2-dawn-town-dengsui"
+  ],
+  "identity": {
+    "cohort": "all separately authored new-adult, no aliases or borrowed V1/R2 occupants",
+    "technicalHome": "Each rest cell proposes the private technical anchor for a future NpcDef.home and native brain center. This map currently has no authored residential home/bed; approve it explicitly as a non-residential anchor or review a new private location. Never turn it into housing, genealogy or breeding room.",
+    "onCold": "No adoption from old ID/label/outfit/reserved slot. Birth source, parents, resulting children and heirs are unspecified, not completed or inferred; no generated/model asset. Future scoped identity includes original worldNamespace, contentRevision, worldSaveId, saveEpoch, region, mapVersion, roomId and original resident ID with its verified native row.",
+    "namedRelations": [
+      {
+        "from": "r2-dawn-town-aling",
+        "to": "r2-dawn-town-geshao",
+        "relation": "阿岭教鸽哨认旧折痕，鸽哨替他核记牌字是否看得清。仅叙事同事。"
+      },
+      {
+        "from": "r2-dawn-town-asun",
+        "to": "r2-dawn-town-dengsui",
+        "relation": "阿榫为灯穗检查灯罩木框，灯穗提醒他哪一角迎风。仅叙事同事。"
+      }
+    ]
+  },
+  "places": {
+    "bucket": {
+      "fixture": [
+        8,
+        10
+      ],
+      "obj": 528,
+      "suggestedPlayerFoot": [
+        9,
+        10
+      ],
+      "originalAnchor": "fountain"
+    },
+    "briefing": {
+      "fixture": [
+        12,
+        11
+      ],
+      "obj": 516,
+      "suggestedPlayerFoot": [
+        11,
+        11
+      ],
+      "originalAnchor": "fountain"
+    },
+    "bench": {
+      "fixture": [
+        9,
+        4
+      ],
+      "obj": 502,
+      "suggestedPlayerFoot": [
+        10,
+        4
+      ],
+      "originalAnchor": "workshop"
+    },
+    "dispatch": {
+      "fixture": [
+        26,
+        4
+      ],
+      "obj": 516,
+      "suggestedPlayerFoot": [
+        25,
+        5
+      ],
+      "originalAnchor": "post"
+    },
+    "relay": {
+      "fixture": [
+        16,
+        15
+      ],
+      "obj": 516,
+      "suggestedPlayerFoot": [
+        16,
+        16
+      ],
+      "originalAnchor": "outer"
+    },
+    "lamp": {
+      "fixture": [
+        26,
+        17
+      ],
+      "obj": 522,
+      "suggestedPlayerFoot": [
+        25,
+        16
+      ],
+      "originalAnchor": "lamp"
+    },
+    "returnBoard": {
+      "fixture": [
+        3,
+        11
+      ],
+      "obj": 516,
+      "suggestedPlayerFoot": [
+        4,
+        12
+      ],
+      "originalAnchor": "gate"
+    }
+  },
+  "residents": [
+    {
+      "id": "r2-dawn-town-aling",
+      "origin": "new-adult",
+      "name": "阿岭",
+      "storyPosition": "公所晨班带路人。说话短，分得清自己看见的和别人转述的。",
+      "restFoot": [
+        8,
+        14
+      ],
+      "proposedDutyFoot": [
+        10,
+        12
+      ],
+      "suggestedTalkFoot": [
+        11,
+        11
+      ],
+      "outboundCardinalWaypoints": [
+        [
+          8,
+          14
+        ],
+        [
+          9,
+          14
+        ],
+        [
+          9,
+          13
+        ],
+        [
+          10,
+          13
+        ],
+        [
+          10,
+          12
+        ]
+      ],
+      "returnWaypoints": [
+        [
+          10,
+          12
+        ],
+        [
+          10,
+          13
+        ],
+        [
+          9,
+          13
+        ],
+        [
+          9,
+          14
+        ],
+        [
+          8,
+          14
+        ]
+      ],
+      "shiftProposalMinuteOfNativeLocalDay": [
+        [
+          360,
+          600
+        ]
+      ],
+      "optionalSeparateExistingRole": "dawn-town:dawn-council-guide",
+      "defaultLines": [
+        "早。先看桶沿，别急着看牌。",
+        "春天的石缝最先绿，井绳反倒总是最先旧。",
+        "我这儿只记自己见过的。别人告诉你的，当作线索就好。",
+        "今天哪班接得了，先看公所牌。"
+      ],
+      "ownContextLineOnly": [
+        {
+          "when": "已读到同一当前本人真原页，observed=false、workshopReview=false；只指路，不判断到底看没看过桶",
+          "line": "先去喷泉边看那只空桶，再到公所牌旁，把你看到的记清。",
+          "follow": "bucket → briefing"
+        },
+        {
+          "when": "本人原页 observed=true、shift=null、holdingPostal=false、workshopReview=false",
+          "line": "桶的事记上了。先到公所牌看看，你今天能接哪一班。",
+          "follow": "briefing"
+        },
+        {
+          "when": "本人原页 workshopReview=true",
+          "line": "那页工单还没核清，先别再办一遍。",
+          "follow": null
+        }
+      ]
+    },
+    {
+      "id": "r2-dawn-town-asun",
+      "origin": "new-adult",
+      "name": "阿榫",
+      "storyPosition": "在原工棚讲解木料的本镇成人，不是普通 V1 的木匠记录；先摸清木纹，再说怎么做。",
+      "restFoot": [
+        8,
+        7
+      ],
+      "proposedDutyFoot": [
+        11,
+        4
+      ],
+      "suggestedTalkFoot": [
+        10,
+        4
+      ],
+      "outboundCardinalWaypoints": [
+        [
+          8,
+          7
+        ],
+        [
+          9,
+          7
+        ],
+        [
+          11,
+          7
+        ],
+        [
+          11,
+          4
+        ]
+      ],
+      "returnWaypoints": [
+        [
+          11,
+          4
+        ],
+        [
+          11,
+          7
+        ],
+        [
+          9,
+          7
+        ],
+        [
+          8,
+          7
+        ]
+      ],
+      "shiftProposalMinuteOfNativeLocalDay": [
+        [
+          480,
+          690
+        ],
+        [
+          840,
+          1020
+        ]
+      ],
+      "optionalSeparateExistingRole": null,
+      "defaultLines": [
+        "摸摸这面，顺着木纹走才不扎手。",
+        "灯穗拿来的罩框，坏的总是朝风那一角。",
+        "刨刀这会儿在响，站靠外一格，听得清。",
+        "邮台在东边。没看清木纹，就不下刨。"
+      ],
+      "ownContextLineOnly": [
+        {
+          "when": "本人原页 observed=true、workshopAvailable=true、workshopReview=false；仅记录原授权可用，不当已选",
+          "line": "要做木工班，先到公所牌选班，再到这台木机。暖松木放一份，原工单会记两块板。",
+          "follow": "briefing → bench"
+        },
+        {
+          "when": "本人原页 shift='workshop' 且真原 woodShiftReceipt.product=151",
+          "line": "你的木工班在原工单上记清了。手上还有几块板，得看你自己的包。",
+          "follow": "lamp"
+        },
+        {
+          "when": "已读到同一当前本人真原页，workshopReview=true；不根据许可未知或 workshopAvailable=false 推断",
+          "line": "这页木工正等核对。先别再开一笔，等原工单给准话。",
+          "follow": null
+        }
+      ]
+    },
+    {
+      "id": "r2-dawn-town-geshao",
+      "origin": "new-adult",
+      "name": "鸽哨",
+      "storyPosition": "邮台看笺人。记路比记钟准，习惯用方向、声音和手边的小物说话。",
+      "restFoot": [
+        27,
+        7
+      ],
+      "proposedDutyFoot": [
+        26,
+        6
+      ],
+      "suggestedTalkFoot": [
+        25,
+        5
+      ],
+      "outboundCardinalWaypoints": [
+        [
+          27,
+          7
+        ],
+        [
+          26,
+          7
+        ],
+        [
+          26,
+          6
+        ]
+      ],
+      "returnWaypoints": [
+        [
+          26,
+          6
+        ],
+        [
+          26,
+          7
+        ],
+        [
+          27,
+          7
+        ]
+      ],
+      "shiftProposalMinuteOfNativeLocalDay": [
+        [
+          420,
+          660
+        ],
+        [
+          780,
+          960
+        ]
+      ],
+      "optionalSeparateExistingRole": null,
+      "defaultLines": [
+        "邮笺先折一道，沿路簌簌响的是树叶，不是催你。",
+        "东边这一街灯还没亮，牌却一直在。",
+        "外圈投递牌在南边。走到路拐弯，别跟着鸽子走。",
+        "阿岭认得旧折痕，我认得回来的脚步。"
+      ],
+      "ownContextLineOnly": [
+        {
+          "when": "本人原页 observed=true、route='postal'、shift=null、holdingPostal=false、workshopReview=false",
+          "line": "邮班选好了，去原领单牌办领笺。我这里说一声不算领。",
+          "follow": "dispatch"
+        },
+        {
+          "when": "本人原页 holdingPostal=true、route='postal'、workshopReview=false",
+          "line": "你这页记着领过笺了。往南到外圈投递牌；想改班，就回领单牌归还。",
+          "follow": "relay、或 dispatch 原归还"
+        },
+        {
+          "when": "本人原页 shift='postal'；只确认班次已办，不判断当下物品",
+          "line": "外圈那笔在你的簿上记成了。绕去东南看灯，再往西门回。",
+          "follow": "lamp"
+        }
+      ]
+    },
+    {
+      "id": "r2-dawn-town-dengsui",
+      "origin": "new-adult",
+      "name": "灯穗",
+      "storyPosition": "巡灯人，惦记走慢的晚归人。她连修灯的轮班也会把回程说清。",
+      "restFoot": [
+        27,
+        18
+      ],
+      "proposedDutyFoot": [
+        24,
+        17
+      ],
+      "suggestedTalkFoot": [
+        25,
+        16
+      ],
+      "outboundCardinalWaypoints": [
+        [
+          27,
+          18
+        ],
+        [
+          24,
+          18
+        ],
+        [
+          24,
+          17
+        ]
+      ],
+      "returnWaypoints": [
+        [
+          24,
+          17
+        ],
+        [
+          24,
+          18
+        ],
+        [
+          27,
+          18
+        ]
+      ],
+      "shiftProposalMinuteOfNativeLocalDay": [
+        [
+          1080,
+          1320
+        ]
+      ],
+      "optionalSeparateExistingRole": null,
+      "defaultLines": [
+        "擦灯罩，我总先擦朝家的那一面。",
+        "灯亮是在叫人回去，不是叫人赶路。",
+        "灯看完得回西门收折页。灯底下没有捷径。",
+        "晚一点也行，路还在原处。"
+      ],
+      "ownContextLineOnly": [
+        {
+          "when": "本人原页 shift 非空、lamp=false、bookmark=false、workshopReview=false",
+          "line": "你的那班办完了。站到灯旁看清楚，再沿外圈回西门。",
+          "follow": "lamp → returnBoard"
+        },
+        {
+          "when": "本人原页 lamp=true、bookmark=false、workshopReview=false",
+          "line": "你那页巡灯已经记了。回西门牌边收折页，别把这盏灯当路签。",
+          "follow": "returnBoard"
+        },
+        {
+          "when": "本人原页 bookmark=true；仅章节个人书签事实",
+          "line": "这趟的折页收好啦。下次回镇，再给我讲路上听见了什么。",
+          "follow": null
+        }
+      ]
+    }
+  ],
+  "existingGameplay": [
+    {
+      "step": "0 → 1 → 2",
+      "link": [
+        "bucket",
+        "briefing"
+      ],
+      "owner": "original Dawn bucket observation and posted confirmation",
+      "resident": "r2-dawn-town-aling",
+      "read": "`readOwn.observed` only becomes true at 2. A generic hint before 2 cannot claim inspection or use another person's view."
+    },
+    {
+      "step": "2 → 3 → 4 (or return 3 → 2 and clear route)",
+      "link": [
+        "briefing",
+        "dispatch",
+        "relay"
+      ],
+      "owner": "original own chooseShift/takePost/deliverPost; returnPost remains at dispatch",
+      "resident": "r2-dawn-town-geshao",
+      "read": "`holdingPostal` reports the original personal journal, not a bag item, new receipt, cargo or ferry. Nothing changes until the player runs the original action."
+    },
+    {
+      "step": "2 → 4 only after approved original #502 #151 material/workflow",
+      "link": [
+        "briefing",
+        "bench"
+      ],
+      "owner": "original chooseShift/workshop/own bench adapter",
+      "resident": "r2-dawn-town-asun",
+      "read": "`workshopAvailable` is only the existing personal product 151 permission at 2. The original #151 service alone consumes #101×1 to give #151×2. `woodShiftReceipt.product=151` may be an original historical receipt, not a current bag or this visit's execution. Optional #201 needs separate original permit; no NPC/item transfer."
+    },
+    {
+      "step": "4 → 5 → 6",
+      "link": [
+        "lamp",
+        "returnBoard"
+      ],
+      "owner": "original own lamp/bookmark exact on-site steps, independently native post-commit readback",
+      "resident": "r2-dawn-town-dengsui",
+      "read": "Use only same current person's original `lamp`/`bookmark` flags. Original verified prior saved progress is not a new original action or a route/chapter unlock. Both stations still usable without residents."
+    }
+  ],
+  "behaviorProposal": {
+    "planAt": "Proposed [start,end) local native minutes. Only a future reviewed native clock source and hard current feet prove duty; wall clock, cached defs, timer or schedule alone never do.",
+    "onDuty": "Actual healthy attached native adult, same original world/room/schema writer, current native NPC frame and exact allowed foot. No teleports to catch a shift. Wet/blocked/unknown/missing/tired household not counted in role; optional line absent. Regular original fixture flow remains independent.",
+    "ownDialogue": "First require the same original player grant, connected MemberSession, current physical body/visit/frame in that same Dawn and the actual living native resident now near, dry, in line of sight and on the exact scoped foot. Resolve only that person's confirmed original readOwn under unchanged root idle state. Without a confirmed own page or with uncertain required permission, never enter ownContextLineOnly; a purely ambient line may survive only if nearby access itself is confirmed. `workshopAvailable=false` is not proof of known denial, and `observed=false` is not proof of never inspecting. No speaker identity, synthetic state, attempts, reconnect or delivery from author flags.",
+    "priority": [
+      "Unconfirmed resident/body/access: no resident dialogue; original fixture route preserved.",
+      "At confirmed contact and confirmed original own page: a positive pending flag may say not to repeat; then the most specific original personal completion/holding; then verified next stage. Unknown required permission never selects a personal line. Otherwise use character ambient.",
+      "If an original fixture already returns a receipt, that remains primary. Resident line cannot be replayed as an action."
+    ],
+    "behaviorExcluded": [
+      "perform an actual D0 action in the player's name",
+      "birth/family/job assignment",
+      "author ability as a native role",
+      "speak globally or right across a gate",
+      "random quest or item/XP output",
+      "fast travel or add paths"
+    ]
+  },
+  "nextInstallationGate": {
+    "contentStatus": "unregistered, no approvedCompletePlans and no installedResidentReceipts added",
+    "hostInput": "Original single Lowlands opener needs a distinct reviewed server-only Dawn option for this whole order in a genuinely fresh private save with exact original Dawn Room/World/SQL pins and no old writer or ready install. Nothing in opened() or the Orchard marker already authorizes it.",
+    "prerequisites": "The existing least-capability native move port shipped for Orchard only in #841; Dawn reuse needs separate first-install scope. Prove raw SQLite ownership/namespace/epoch first; reserve IDs in the existing idle-only way and use an exact raw main read of the reservation rows under the later owned install transaction, not the idle-only matcher there. Under that same transaction require exact live and all applicable cold ID absence; seed exactly these adults with empty inventory from approved exact defs and read one positive roster receipt before and after commit. A reservation, empty list or this JSON is never a loaded person.",
+    "attachAfterCommit": "Read exact positive commit under the same original idle source before attaching at all; createNpcLive uses original second ensure-seeder with real existing-only guard. No readiness or nearby at rest if unknown. Single actual same-frame bound presence; no public export or separate fake display body.",
+    "retire": "Before native close, quiesce writer/tick/appointments, only original scoped adult brain flush, verify original durable commit and detach same hook. Hold unknown instead of reinstall, no new routine cold recovery. Disallow other regions and ordinary V1 + #340.",
+    "approvalSplit": "1) Complete roster/content/reference and designated technical anchors, 2) materialization in exact chosen private first save, 3) only if separately approved the real council slot at B and separate current-view read. No office/authority for the other three; no installation from document merge."
+  },
+  "authorOnly": true
+}
