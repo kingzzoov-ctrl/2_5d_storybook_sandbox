@@ -92,6 +92,14 @@
 
 - [#824](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/824) 已合：同次普通原生名册只退隐两位本人且分别原真实归档，两位冷凭证及其余原身体的身份均确认时，保留其余真 Agent 的原工时、待写经验与活体，不重造、不重复遗赠，不称同一事务。仅静审，未运行。
 
+- [#826](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/826) 已合：既有受信晨曦本人读页在确认原人、原访、实身体、同一原生写者和原木班唯一真实付费回单后，可附历史原收条；不由当前包倒推、不重制或推进章节。仅静审，未运行。
+
+- [#827](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/827) 已合：晨曦原归灯及书签仅当前真实本人、同一原访/身体与原地点有效，原事务真实提交后复读该本人阶段才确认。原顺序、奖励、门及其他步骤不变。仅静审，未运行。
+
+- [#828](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/828) 已合：手机合成可搜索全部原登记配方（即使当前无材料），显示原材料与工位；真实本人当前完整包、原已画行且同一真实触控才调用原 CRAFT，未同步仅查看参考，不发送。未新增配方、费用、装备权限。仅静审，未做真机。
+
+- [#829](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/829) 已合：普通已证出生居民原生退隐在原每人事务内复核当前本人、原规则的实际同房活继承人及原未过滤完整库存；未知坏行不算真空，保持原份额、挂账拒绝和回滚保护。仅静审，未运行。
+
 - [#821](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/821) 已合：原普通已证出生后辈在原生当前同房、同出生时钟及两亲本人记录均对上且无同号冷档时，只在原事务更新当前阶段，保留其余最新数据。仅静审，未运行。
 - [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
