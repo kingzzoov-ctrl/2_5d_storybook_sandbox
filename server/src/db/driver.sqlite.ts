@@ -46,7 +46,8 @@ import type { Database } from 'better-sqlite3';
 import { closeSync, fstatSync, lstatSync, mkdtempSync, openSync, readSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { claimSwordSourceResume, readSwordSourceEpoch, V1_SWORD_SAVE_MARKER, type SwordSaveMode } from './v1_sword_issues.ts';
+import { claimSwordSourceResume, readSwordSourceStamp, V1_SWORD_SAVE_MARKER,
+  type SwordSaveMode, type SwordSourceStamp } from './v1_sword_issues.ts';
 import {
   TABLE_PRIMARY_KEYS,
   createUser,
@@ -607,7 +608,7 @@ export function openPrivateSwordNodeSqlite(
     if (c.get('SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE = ? LIMIT 1',
       ['r2_lowlands_installation_v1'])!==undefined) throw Error('V1 sword source cannot use R2 Lowlands');
   };
-  let previousEpoch: number | null=null;
+  let previousStamp: SwordSourceStamp | null=null;
   if (mode==='resume') {
     // A wrong existing file never enters a writable SQLite open or general bootstrapping.
     checkColdHeader();
@@ -617,8 +618,8 @@ export function openPrivateSwordNodeSqlite(
       setExclusive(c);
       checkMain(c);
       checkNotLowlands(c);
-      previousEpoch=readSwordSourceEpoch(c,roomId);
-      if (previousEpoch>=Number.MAX_SAFE_INTEGER) throw Error('V1 sword writer epoch exhausted');
+      previousStamp=readSwordSourceStamp(c,roomId);
+      if (previousStamp.epoch>=Number.MAX_SAFE_INTEGER) throw Error('V1 sword writer epoch exhausted');
     } finally {
       probe.close();
     }
@@ -631,14 +632,17 @@ export function openPrivateSwordNodeSqlite(
     checkMain(c);
     checkNotLowlands(c);
     let resumedEpoch: number | null=null;
-    if (previousEpoch!==null) {
+    if (previousStamp!==null) {
+      const locked=readSwordSourceStamp(c,roomId);
       if (c.get('PRAGMA main.journal_mode',[])?.journal_mode!=='delete' ||
-          readSwordSourceEpoch(c,roomId)!==previousEpoch) throw Error('V1 sword source changed after read-only preflight');
+          locked.epoch!==previousStamp.epoch||locked.layout!==previousStamp.layout) {
+        throw Error('V1 sword source changed after read-only preflight');
+      }
       c.exec('PRAGMA main.synchronous = FULL');
       if (c.get('PRAGMA main.synchronous',[])?.synchronous!==2 ||
           c.get('PRAGMA foreign_keys',[])?.foreign_keys!==1) throw Error('Unknown V1 sword source persistence mode');
       // Native first write rechecks the installation inside its root, acquiring the real file lock.
-      resumedEpoch=claimSwordSourceResume(c,roomId,previousEpoch);
+      resumedEpoch=claimSwordSourceResume(c,roomId,previousStamp);
     } else if (c.get('SELECT 1 FROM main.sqlite_master LIMIT 1',[])!==undefined) {
       throw Error('V1 sword source reservation is not empty');
     }

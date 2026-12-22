@@ -1,6 +1,8 @@
 import type { SqlConnection, SqliteDb } from './driver.sqlite.ts';
 import { observePlayerLedger, readSchemaSql, type PlayerLedgerSnapshot } from './repo.ts';
 import type { SwordIssueDraft } from './v1_sword_issues.ts';
+import { CLOSED_SWORD_SLOT, CLOSED_SWORD_SLOT_OWNER_KEY, CLOSED_SWORD_SLOT_OWNER_KEY_SQL, CLOSED_SWORD_SLOT_SQL,
+  openClosedSwordSlot, type ClosedSwordSlot } from './v1_sword_closed_slot.ts';
 
 const OWNER='v1_sword_custody_owner';
 const UNIT='v1_sword_custody_unit';
@@ -36,18 +38,25 @@ function expectedBaselineWriters():BaselineWriters {
 }
 
 function custodyObjects(c:SqlConnection,source:'main'|'temp') {
+  const names=[OWNER,UNIT,CLOSED_SWORD_SLOT,CLOSED_SWORD_SLOT_OWNER_KEY];
   return c.all('SELECT type,name,tbl_name,sql FROM '+source+'.sqlite_schema '+
-    'WHERE name COLLATE NOCASE IN (?,?) OR tbl_name COLLATE NOCASE IN (?,?)',[OWNER,UNIT,OWNER,UNIT]);
+    'WHERE name COLLATE NOCASE IN (?,?,?,?) OR tbl_name COLLATE NOCASE IN (?,?,?,?)',[...names,...names]);
 }
 
-/** A pre-existing source-only file stays source-only; partial/foreign data is not adopted. */
-export function hasSwordCustodySchema(c: SqlConnection): boolean {
+export type SwordCustodyLayout='source-only'|'custody'|'closed-slot';
+
+/** Source-only and old custody files are recognized without an in-place slot upgrade. */
+export function readSwordCustodyLayout(c: SqlConnection): SwordCustodyLayout {
   const tables=custodyObjects(c,'main');
   if (custodyObjects(c,'temp').length) throw Error('Shadowed V1 sword custody');
-  if (!tables.length) return false;
-  // These two STRICT WITHOUT ROWID layouts have no separate PK schema index row.
-  if (tables.length!==2||!tables.some(r=>r.type==='table'&&r.name===OWNER&&r.tbl_name===OWNER&&r.sql===OWNER_SQL)||
-      !tables.some(r=>r.type==='table'&&r.name===UNIT&&r.tbl_name===UNIT&&r.sql===UNIT_SQL)) {
+  if (!tables.length) return 'source-only';
+  // STRICT WITHOUT ROWID has no separate PK schema index row. The slot's
+  // deferred revision reference allows exactly its one named composite index.
+  const table=(n:string,sql:string)=>tables.some(r=>r.type==='table'&&r.name===n&&r.tbl_name===n&&r.sql===sql);
+  const hasSlot=tables.length===4&&table(CLOSED_SWORD_SLOT,CLOSED_SWORD_SLOT_SQL)&&
+    tables.some(r=>r.type==='index'&&r.name===CLOSED_SWORD_SLOT_OWNER_KEY&&r.tbl_name===OWNER&&
+      r.sql===CLOSED_SWORD_SLOT_OWNER_KEY_SQL);
+  if ((tables.length!==2&&!hasSlot)||!table(OWNER,OWNER_SQL)||!table(UNIT,UNIT_SQL)) {
     throw Error('Unrecognized V1 sword custody schema');
   }
   // The original ledger writer uses unqualified users. Do not authorize a subject whose
@@ -68,23 +77,25 @@ export function hasSwordCustodySchema(c: SqlConnection): boolean {
       !writers.some(r=>r.type==='table'&&r.name==='users'&&withLf(r.sql)===expected.users)||
       !writers.some(r=>r.type==='trigger'&&r.name==='trg_rooms_status_change'&&r.tbl_name==='rooms'&&
         withLf(r.sql)===expected.roomStatusTrigger)) throw Error('Unrecognized V1 sword custody source writer objects');
-  return true;
+  return hasSlot?'closed-slot':'custody';
 }
 
 /** Only the fresh source installation calls this in its existing native root. */
 export function installSwordCustody(c: SqlConnection): void {
   if (c.nativeTransactionStatusSupported!==true || c.isTransactionActive?.()!==true ||
-      c.get('PRAGMA foreign_keys',[])?.foreign_keys!==1 || hasSwordCustodySchema(c)) {
+      c.get('PRAGMA foreign_keys',[])?.foreign_keys!==1 || readSwordCustodyLayout(c)!=='source-only') {
     throw Error('V1 sword custody requires a fresh native source installation');
   }
-  c.exec(`${OWNER_SQL};\n${UNIT_SQL};`);
-  if (!hasSwordCustodySchema(c)) throw Error('V1 sword custody schema not confirmed');
+  c.exec(`${OWNER_SQL};\n${UNIT_SQL};\n${CLOSED_SWORD_SLOT_OWNER_KEY_SQL};\n${CLOSED_SWORD_SLOT_SQL};`);
+  if (readSwordCustodyLayout(c)!=='closed-slot') throw Error('V1 closed sword custody schema not confirmed');
 }
 
 export type SwordLedgerWrite=Readonly<{source:PlayerLedgerSnapshot; dropped:number}>;
 export type SwordLedgerWrites=ReadonlyMap<string,SwordLedgerWrite>;
 export type CurrentSwordUnits=Readonly<{
   epoch:number; revision:number; units:readonly Readonly<{epoch:number;seq:number}>[];
+  /** Storage-only in the latest fresh private edition; never chooses a unit. */
+  closedSlot?:ClosedSwordSlot;
 }>;
 type Live=Readonly<{
   bag:ReadonlyMap<number,number>|null; current:(()=>boolean)|null;
@@ -129,7 +140,10 @@ export function openSwordCustody(db:SqliteDb,epoch:number,owns:(active:boolean)=
   const native=(active:boolean)=>db.connection()===c&&owns(active)&&c.get('PRAGMA foreign_keys',[])?.foreign_keys===1&&
     c.get('PRAGMA writable_schema',[])?.writable_schema===0&&c.get('PRAGMA ignore_check_constraints',[])?.ignore_check_constraints===0;
   if (!native(false)) throw Error('V1 sword custody requires its original source writer');
-  if (!hasSwordCustodySchema(c)) return null;
+  const layout=readSwordCustodyLayout(c);
+  if (layout==='source-only') return null;
+  const slot=layout==='closed-slot'?openClosedSwordSlot(c,epoch,native):null;
+  type SlotVersion=ReturnType<NonNullable<typeof slot>['afterReplacingOwner']>;
   const byActor=new Map<string,Live>();
   let revision=0, disabled=false;
   const empty=Object.freeze([] as number[]);
@@ -193,6 +207,7 @@ export function openSwordCustody(db:SqliteDb,epoch:number,owns:(active:boolean)=
       const states=new Map([...byActor].filter(([,s])=>s.dirty));
       if (!states.size||disabled) return null;
       let materialized:Map<string,Materialized|null>|null=null;
+      const slotVersions=new Map<string,SlotVersion>();
       const pinned=(actor:string,s:Live)=>byActor.get(actor)===s&&!disabled;
       const accepts=(actor:string,written:SwordLedgerWrites)=>{
         const s=states.get(actor), ledger=ledgers.get(actor), receipt=written.get(actor);
@@ -219,6 +234,7 @@ export function openSwordCustody(db:SqliteDb,epoch:number,owns:(active:boolean)=
             if (!good&&additions.length) throw Error('V1 sword issue lost exact native custody after write');
             const units=good?Object.freeze([...s.units,...additions].sort((a,b)=>a-b)):empty;
             if (units.length>s.count||new Set(units).size!==units.length) throw Error('Invalid V1 sword custody unit set');
+            const beforeSlot=slot?.beforeReplacingOwner(actor)??null;
             if (c.run(`DELETE FROM main.${OWNER} WHERE actor_id=?`,[actor]).changes>1)
               throw Error('V1 sword custody owner is not unique');
             if (good) {
@@ -233,6 +249,9 @@ export function openSwordCustody(db:SqliteDb,epoch:number,owns:(active:boolean)=
             } else {
               done.set(actor,null);
             }
+            // Old slot FK is deferred: it follows this exact new custody row
+            // or drops its witness before the original checkpoint commits.
+            if (slot) slotVersions.set(actor,slot.afterReplacingOwner(actor,beforeSlot,good?s.revision:null));
           }
           if (!native(true)) throw Error('V1 sword custody writer changed in checkpoint');
           materialized=done;
@@ -246,6 +265,8 @@ export function openSwordCustody(db:SqliteDb,epoch:number,owns:(active:boolean)=
                 : !sameStored(actor,s,result.units)||readCanonical(actor,s,result.saved)===null)) {
               throw Error('V1 sword custody did not read back after commit');
             }
+            const v=slotVersions.get(actor);
+            if (slot&&(v===undefined||!slot.committed(actor,v))) throw Error('Closed sword slot did not read back after commit');
           }
           if (!native(false)) throw Error('V1 sword custody writer changed after checkpoint');
           for (const [actor,s] of states) {
@@ -263,8 +284,11 @@ export function openSwordCustody(db:SqliteDb,epoch:number,owns:(active:boolean)=
         const saved=s.bag===bag&&inScope(s)&&native(false)?observePlayerLedger(db,actor):null;
         if (saved && (saved.kind==='canonical-positive'||saved.kind==='canonical-empty') &&
             itemCount(saved.ledger.counts)===s.count&&sameStored(actor,s,s.units)&&native(false)&&inScope(s)) {
+          const closedSlot=slot?.readCurrent(actor,s.revision);
+          if (slot&&closedSlot==null) { forget(actor); return null; }
+          if (!inScope(s)) { forget(actor); return null; }
           const units=Object.freeze(s.units.map(seq=>Object.freeze({epoch,seq})));
-          return Object.freeze({epoch,revision:s.revision,units});
+          return Object.freeze({epoch,revision:s.revision,units,...(closedSlot?{closedSlot}:{})});
         }
       } catch { /* Treat a real read failure as unknown, never as an empty slot. */ }
       forget(actor);
