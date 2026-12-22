@@ -32,6 +32,7 @@ interface DawnBenchContext<S> {
   journal(actor:string):Journal;
 }
 const table='r2_dawn_bench_action_v1';
+const openingTable='r2_dawn_opening_v1';
 const where='world_save=? AND save_epoch=? AND content_rev=? AND actor=?';
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
 const uncertain=()=>deny('bench-commit-unconfirmed');
@@ -66,8 +67,7 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
     if(typeof raw!=='string')throw Error('Missing ordinary inventory');
     return createHash('sha256').update(raw).digest('hex');
   }
-  function original(actor:string,request:string) {
-    const row=db.get(`SELECT * FROM ${table} WHERE ${where} AND request_id=?`,[...owner(actor),request]);
+  function checkedOriginal(actor:string,request:string,row:Record<string,unknown>|undefined,knownPage?:Journal) {
     if(!row)return null;
     if(row.product!==151&&row.product!==201)throw Error('Unknown bench operation');
     const {wood,stone,made}=expected(row.product);
@@ -79,12 +79,16 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
        !/^[a-f0-9]{64}$/.test(row.before_hash)||!/^[a-f0-9]{64}$/.test(row.after_hash))
       throw Error('Invalid bench action receipt');
     if(row.product===151) {
-      const page=ctx.journal(actor);
+      const page=knownPage??ctx.journal(actor);
       if(page.phase<4||page.route!=='workshop'||page.pending!==null)throw Error('Unpaired wood receipt');
     }
     const result=Object.freeze({status:'own-bench-receipt' as const,request,visit:row.visit,
       station:bench.obj,product:row.product,produced:made,woodSpent:wood,stoneSpent:stone});
     return {result,after:row.after_hash,before:row.before_hash};
+  }
+  function original(actor:string,request:string) {
+    return checkedOriginal(actor,request,
+      db.get(`SELECT * FROM ${table} WHERE ${where} AND request_id=?`,[...owner(actor),request]));
   }
   function authorized(s:S,a:Seat,product:Product) {
     return authority.current(s,a.actor,a.visit)&&authority.approved(s,a.actor,a.visit,product)===true&&
@@ -133,6 +137,39 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
       const row=original(a.actor,request);
       return row&&idle()&&authority.current(s,a.actor,a.visit)?row.result:deny('no-own-bench-receipt');
     } catch {return deny('bench-read-unavailable');}
+  }
+  /** Existing own Dawn page only. Discover the one original paid wood action
+   * without a caller-cached request id; never infer it from current contents. */
+  function readWoodShift(s:S,pinned:Seat,phase:number,sameBody:()=>boolean) {
+    if(held||busy||!idle()||!Number.isSafeInteger(pinned.visit)||pinned.visit<0||
+        !Number.isSafeInteger(phase)||phase<4||phase>6)return null;
+    busy=true;
+    try {
+      const a=ctx.seat(s);
+      if(!a||a.actor!==pinned.actor||a.visit!==pinned.visit||
+         !authority.current(s,a.actor,a.visit)||!sameBody()||!idle())return null;
+      for(const name of [table,openingTable]) {
+        const native=db.all(`PRAGMA main.table_list('${name}')`,[]);
+        const found=native[0];
+        if(native.length!==1||found?.schema!=='main'||found.name!==name||
+           found.type!=='table'||found.strict!==1)return null;
+      }
+      // Do not pair a native receipt with a shadowed opening page.
+      const temp=db.all(`SELECT name FROM sqlite_temp_schema
+        WHERE name COLLATE NOCASE IN (?,?) OR tbl_name COLLATE NOCASE IN (?,?)`,
+        [table,openingTable,table,openingTable]);
+      if(temp.length!==0)return null;
+      const rows=db.all(`SELECT b.*,m.phase AS own_phase,m.route AS own_route,m.pending AS own_pending
+        FROM main.${table} b JOIN main.${openingTable} m USING(world_save,save_epoch,content_rev,actor)
+        WHERE b.world_save=? AND b.save_epoch=? AND b.content_rev=? AND b.actor=? AND b.product=151 LIMIT 2`,
+        owner(a.actor));
+      const row=rows[0];
+      if(rows.length!==1||!row||!dawnBenchRequest(row.request_id)||row.own_phase!==phase||
+         row.own_route!=='workshop'||row.own_pending!==null)return null;
+      const receipt=checkedOriginal(a.actor,row.request_id,row,{phase,route:'workshop',pending:null});
+      return receipt&&receipt.result.product===151&&receipt.result.visit<=a.visit&&
+        receipt.before!==receipt.after&&sameBody()&&idle()?receipt.result:null;
+    }catch{return null;}finally{busy=false;}
   }
   function run(s:S,request:unknown,product:Product) {
     if(held)return uncertain();
@@ -202,5 +239,5 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
       return deny('bench-store-unavailable');
     } finally {busy=false;}
   }
-  return Object.freeze({run,read,recover,settleRevoked});
+  return Object.freeze({run,read,readWoodShift,recover,settleRevoked});
 }
