@@ -112,6 +112,8 @@
 
 - [#840](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/840) 已合：原受信本人 D2 晚到签收后漏两条原记录时，仅同一真实原签件、本人原工作及独立真实供水均确认，才在同一原事务恢复既有本人准备和出工事实；不重签、不发奖、不借公水或队友作为本人工作，不开门。仅静审，未运行。
 
+- [#847](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/847) 已合：原 D3 本人同访已真实签收岸工、原材料确已用于该工及当前真实原供水都确认而 C1 漏记时，只在原同根恢复本人原准备/工作两事实；不给新签、物资、奖励、开门或借河狸／队友进度。仅静审，未运行。
+
 - [#841](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/841) 已合：既有明确非交易的河原私版名册使用原生世界的真实移动、地形和到岗读口，不带原采猎、配方或食物端口；原本人活体、脑状态、日班和普通默认行为不改，不新增居民或打开晨曦。仅静审，未运行。
 
 - [#843](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/843) 已合作者资料：[晨曦首班四位完整居民](R2-NPC-01-DAWN-FIRST-CAST.author.json) 有候选稳定键、真实原办理脚、候班路线与条件对白，不是已批准或已挂载人员/岗位。仅文档，未运行。
