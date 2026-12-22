@@ -10,7 +10,17 @@ import { bindOrchardMills } from './r2_orchard_mills.ts';
 import { bindOrchardTerraces, type OrchardObservationHost } from './r2_orchard_terraces.ts';
 import { bindOrchardFirstWheat } from './r2_orchard_first_wheat.ts';
 import { bindLowlandsWriters } from './r2_lowlands_writer.ts';
-import { RoomStatus } from '../db/repo.ts';
+import {
+  createRoom, getRoom, listRoomChunkCoords, loadChunkCells, loadChunkRoofs, loadWorldState,
+  MIGRATION_BASELINE_NAME, MIGRATION_BASELINE_VERSION, RoomStatus, setRoomStatus,
+} from '../db/repo.ts';
+import { claimFreshR2TerrainAllocation, SqliteDb, type FreshR2TerrainAllocation, type SqlConnection } from '../db/driver.sqlite.ts';
+import { CHUNK_W, chunkKey, encodeRoofRle } from '../world/chunk.ts';
+import { packFluidAmounts } from '../world/fluid.ts';
+import { canEnter } from '../../../shared/world/passable.ts';
+import {
+  buildCrimsonWindpassCreekApproachScene, WINDPASS_CHAPTER, WINDPASS_CREEK_APPROACH, WINDPASS_CREEK_APPROACH_MAP, WINDPASS_NODES,
+} from '../world/chapters/crimson_windpass_scene.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
@@ -42,6 +52,8 @@ export interface R2LowlandsAuthority<S,J> extends Party<S> {
   opened():Readonly<{db:DawnOpeningRoomOptions['db'];domain:FormalDawnCreekDomain;dawnRoomId:string;creekRoomId:string;
     orchard?:Readonly<{roomId:string;mapVersion:typeof ORCHARD_MAP;fieldRevision?:typeof ORCHARD_FIELDS;millRevision?:typeof ORCHARD_MILL_RACES;residents?:OrchardRoster;shifts?:typeof ORCHARD_DAY_SHIFTS;
       grainReservation?:typeof ORCHARD_FIRST_GRAIN_RESERVATION}>}>|null;
+  /** Optional separately approved sealed geography, never part of opened()/actor scope. */
+  openedSealedWindpass?():Readonly<{db:SqlConnection;domain:FormalDawnCreekDomain;terrain:SealedWindpassTerrainSpec}>|null;
   admissionOf(j:J):Readonly<FormalDawnCreekDomain & {actorId:string}>|null;
   seatOf(s:S):TrustedDawnCreekSeat|null;
   /** Read a still-authorized live session for this actor, not persisted identity alone. */
@@ -73,6 +85,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     readonly orchardResidents?:OrchardRoster;
     readonly orchardMills?:typeof ORCHARD_MILL_RACES;
     readonly orchardFields?:typeof ORCHARD_FIELDS;
+    readonly sealedWindpassTerrain?:SealedWindpassTerrainSpec;
     /** Trusted boot only, after verifying this journal and excluding older writers. */
     readonly recoverCreekRouteIndex?:true;
   }, authority:R2LowlandsAuthority<S,J>){
@@ -80,6 +93,21 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   const {db,roomId,creekRoomId,ownerId,domain}=options;
   const {orchardRoomId,orchardFields,orchardMills,orchardResidents,orchardShifts,orchardGrainReservation}=options;
   const areas:readonly Area[]=orchardRoomId?[dawn,creek,orchard]:[dawn,creek];
+  const selected=options.sealedWindpassTerrain;
+  if(selected!==undefined&&(!orchardRoomId||options.recoverCreekRouteIndex===true||
+      !isSealedWindpassTerrainSpec(selected)))throw Error('Explicit fresh sealed Windpass selection required');
+  const fourth=selected===undefined?null:Object.freeze({...selected});
+  const pin=fourth?claimFreshR2TerrainAllocation(fourth.allocation,db):null;
+  function openedFourth(){
+    if(!fourth||!pin?.())return false;
+    try{
+      const o=authority.openedSealedWindpass?.();
+      return o?.db===db&&same(o.domain,domain)&&o.terrain.roomId===fourth.roomId&&
+        o.terrain.mapVersion===fourth.mapVersion&&o.terrain.allocation===fourth.allocation;
+    }catch{return false;}
+  }
+  if(fourth&&(!openedFourth()||!coldSealedWindpassBoot(db,ownerId,'idle')))
+    throw Error('Sealed Windpass requires an approved fresh dedicated database');
   // An unverified/ambient SQL transaction is not an authoritative boundary
   // for either publishing hydraulics or returning durable route receipts.
   if(dawnCreekTransactionState(db)!=='idle')throw Error('R2 Lowlands requires SQLite outer-transaction status');
@@ -145,6 +173,9 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   }
   if(dawnCreekTransactionState(db)!=='idle')throw Error('Cannot reserve inside a transaction');
   db.transaction(()=>{
+    // The isolated option's last read-only preflight is still before the first schema statement.
+    if(fourth&&(!openedFourth()||!coldSealedWindpassBoot(db,ownerId,'active')))
+      throw Error('Fresh sealed Windpass preflight changed');
     if(dawnCreekTransactionState(db)!=='active'||db.get('SELECT id FROM users WHERE id=?',[ownerId])?.id!==ownerId)
       throw Error('Missing Lowlands owner');
     // Deliberately no IF NOT EXISTS. A pending, completed or damaged marker
@@ -1015,8 +1046,29 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   }
   const firstWheat:WheatWithAfterword|null=wheat&&observations&&residents&&orchardResidents===ORCHARD_FIRST_ROSTER
     ?withPickupAfterword(wheat.actions,observations,residents.nearby):wheat?.actions??null;
+  // The original three rooms are already ready. A failed fourth installation
+  // is quarantined in its own scope, never a reason to revoke their writers.
+  let fourthRoom:ReturnType<typeof installSealedWindpassRoom>|null=null;
+  if(fourth){
+    try{
+      if(validSave()&&ownsInstallation('ready')&&openedFourth())
+        fourthRoom=installSealedWindpassRoom(db,domain,ownerId,installation,fourth,options.clock,openedFourth);
+    }catch{/* Keep the sealed candidate pending, without retrying or weakening the original SQLite boundary. */}
+  }
+  const pendingFourth=()=>Object.freeze({status:'sealed-terrain-pending' as const,publicEntry:false as const});
   return Object.freeze({
     normalEntry:false as const,
+    ...(fourth?{sealedWindpass:Object.freeze({
+      status:()=>placing||transferring||draining?pendingFourth():fourthRoom?.status()??pendingFourth(),
+      close(){
+        try{
+          if(!placing&&!transferring&&!draining&&fourthRoom?.close())
+            return Object.freeze({status:'sealed-terrain-closed' as const,publicEntry:false as const});
+        }catch{/* A sealed close can be retried without closing or writing any original room. */}
+        return pendingFourth();
+      },
+      withdraw(){fourthRoom?.withdraw();},
+    })}:{}),
     firstWheat,
     terraces:terraces?.actions??null,
     mills:mills?.actions??null,
@@ -1267,4 +1319,191 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     internal:Object.freeze({dawn:opening.world,creek:world,orchard:high?.world??null}),
     retire(){retired=true;residents?.stop();regions.retire();bound!.close();bodies.clear();},
   });
+}
+
+
+/** Only the allocator's baseline plus its one initial, pristine owner may
+ * precede an explicit sealed install. Unreadable is not clean. */
+function coldSealedWindpassBoot(db:SqlConnection,owner:string,state:'idle'|'active'){
+  const empty=['rooms','room_players','room_chunks','user_sessions','ai_alchemy_recipes','ai_item_instances','room_events'];
+  try{
+    if(dawnCreekTransactionState(db)!==state||db.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[]))return false;
+    const tables=db.all("SELECT name FROM main.sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'",[]);
+    if(tables.length!==empty.length+2||!['schema_migrations','users',...empty].every(name=>tables.some(t=>t.name===name))||
+        empty.some(name=>db.get('SELECT 1 FROM main.'+name+' LIMIT 1',[])))return false;
+    const migrations=db.all('SELECT version,name FROM main.schema_migrations',[]);
+    if(migrations.length!==1||migrations[0]?.version!==MIGRATION_BASELINE_VERSION||
+        migrations[0].name!==MIGRATION_BASELINE_NAME)return false;
+    const owners=db.all('SELECT * FROM main.users LIMIT 2',[]),u=owners[0];
+    return owners.length===1&&u?.id===owner&&u.inventory_json==='{}'&&u.talent_json==='[]'&&
+      u.level===1&&u.exp===0&&u.hp===100&&u.max_hp===100&&u.pos_x===0&&u.pos_y===0&&u.pos_z===0&&
+      u.dir===0&&u.state_flag===0&&u.weapon_id===null&&u.ai_weapon_recipe_hash===null&&u.held_item_id===null&&
+      u.carrying_entity_id===null&&u.home_room_id===null&&dawnCreekTransactionState(db)===state;
+  }catch{return false;}
+}
+/** Optional sealed native map installation; never a Lowlands Area or actor route. */
+export const SEALED_WINDPASS_TERRAIN_MAP='crimson-windpass-fourth-room-native-terrain@1';
+export interface SealedWindpassTerrainSpec {
+  readonly roomId:string;
+  readonly mapVersion:typeof SEALED_WINDPASS_TERRAIN_MAP;
+  readonly allocation:FreshR2TerrainAllocation;
+}
+function isSealedWindpassTerrainSpec(v:SealedWindpassTerrainSpec|undefined):v is SealedWindpassTerrainSpec {
+  return !!v&&v.mapVersion===SEALED_WINDPASS_TERRAIN_MAP&&typeof v.roomId==='string'&&
+    /^r2:windpass-terrain:[a-zA-Z0-9._-]{1,88}$/.test(v.roomId);
+}
+
+function installSealedWindpassRoom(db:SqlConnection,domain:FormalDawnCreekDomain,ownerId:string,installation:string,
+    spec:SealedWindpassTerrainSpec,clock:DawnOpeningRoomOptions['clock'],authorized:()=>boolean) {
+  const {roomId,mapVersion}=spec;
+  const reservation='r2_lowlands_windpass_terrain_v1';
+  const seed=745, biome='SAKURA';
+  const scoped={rooms:'id',room_players:'room_id',room_chunks:'room_id',room_chunk_roofs:'room_id',
+    room_world_state:'room_id',room_systems_state:'room_id',room_runtime_state:'room_id'} as const;
+  function owned(phase:'installing'|'ready'){
+    const r=db.get('SELECT * FROM main.'+reservation+' WHERE slot=1',[]);
+    return !!r&&r.phase===phase&&r.installation===installation&&r.namespace===domain.worldNamespace&&
+      r.world_save===domain.worldSaveId&&r.save_epoch===domain.saveEpoch&&r.content_rev===domain.contentRevision&&
+      r.owner===ownerId&&r.room_id===roomId&&r.map_version===mapVersion;
+  }
+  function absentAssets(){
+    for(const [table,col] of Object.entries(scoped)){
+      if(db.get('SELECT 1 FROM temp.sqlite_schema WHERE name COLLATE NOCASE=?',[table]))return false;
+      const s=db.get('SELECT name,type FROM main.sqlite_schema WHERE name COLLATE NOCASE=?',[table]);
+      if(!s){
+        if(table==='rooms'||table==='room_players'||table==='room_chunks')return false;
+      }else if(s.name!==table||s.type!=='table'||
+          db.get('SELECT 1 FROM main.'+table+' WHERE '+col+'=? LIMIT 1',[roomId]))return false;
+    }
+    return !db.get("SELECT 1 FROM temp.sqlite_schema WHERE name COLLATE NOCASE IN "+
+      "('schema_migrations','users','r2_lowlands_installation_v1',?)",[reservation]);
+  }
+  function reserve(){
+    // Independent root; original writers are already bound and never consult this slot.
+    if(!authorized()||dawnCreekTransactionState(db)!=='active'||!absentAssets())
+      throw Error('Sealed Windpass slot is not fresh or approved');
+    db.exec('CREATE TABLE main.'+reservation+' ('+
+      'slot INTEGER PRIMARY KEY CHECK(slot=1),phase TEXT NOT NULL CHECK(phase IN (\'installing\',\'ready\')),installation TEXT NOT NULL,namespace TEXT NOT NULL,'+
+      'world_save TEXT NOT NULL,save_epoch TEXT NOT NULL,content_rev TEXT NOT NULL,owner TEXT NOT NULL,'+
+      'room_id TEXT NOT NULL,map_version TEXT NOT NULL) STRICT');
+    if(db.run('INSERT INTO main.'+reservation+" VALUES(1,'installing',?,?,?,?,?,?,?,?)",
+      [installation,domain.worldNamespace,domain.worldSaveId,domain.saveEpoch,domain.contentRevision,
+        ownerId,roomId,mapVersion]).changes!==1||!owned('installing')||!authorized())throw Error('Unconfirmed sealed Windpass reservation');
+  }
+
+  if(!authorized()||dawnCreekTransactionState(db)!=='idle')throw Error('Unavailable sealed Windpass installation');
+  db.transaction(reserve);
+  {
+    let closed=false, withdrawn=false;
+    const guarded=(phase:'installing'|'ready',state:'idle'|'active')=>
+      !withdrawn&&dawnCreekTransactionState(db)===state&&authorized()&&owned(phase);
+    if(!guarded('installing','idle'))throw Error('Unconfirmed sealed Windpass reservation root');
+    const scene=buildCrimsonWindpassCreekApproachScene();
+    if(scene.mapVersion!==WINDPASS_CREEK_APPROACH_MAP||scene.width!==80||scene.height!==64||
+        scene.engineSize!==80||scene.tiles.length!==6400)throw Error('Changed sealed Windpass terrain source');
+    const world=new WorldSim({sizeCells:scene.engineSize,roomId,seed,biome,collision:true,mobs:false,wiring:false,
+      camps:[],altars:[],archiveSink:null,regionAt:(x,y)=>inside(x,y)?WINDPASS_CHAPTER:null,
+      biomeAt:(x,y)=>inside(x,y)?biome:null,allowFluidAdvance:()=>false});
+    function inside(x:number,y:number){
+      return Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x<scene.width&&y<scene.height;
+    }
+    for(let i=0;i<scene.tiles.length;i++){
+      const t=scene.tiles[i]!,x=i%scene.engineSize,y=Math.floor(i/scene.engineSize);
+      world.setCell(x,y,t);
+      world.fluid.setCell(x,y,{elev:t.elev,base:t.base,solid:world.grid.isSolidAt(x,y),amount:0});
+    }
+    for(const [x,y] of [scene.entry,WINDPASS_CREEK_APPROACH.staging]){
+      const t=world.grid.fieldsAt(x,y);
+      if(!inside(x,y)||t.elev!==Elevation.GROUND||t.base!==BaseFluid.GRASS||t.floor!==2||t.obj!==0||
+          world.fluid.amountAt(x,y)!==0||!canEnter(null,t,0)||world.physics.isBlockedAt(x+.5,y+.5,RADIUS_PLAYER))
+        throw Error('Sealed Windpass original foot changed');
+    }
+    for(const [x,y] of [WINDPASS_CREEK_APPROACH.boundaryRock,WINDPASS_NODES.closedBridge,
+      WINDPASS_NODES.closedCloud,WINDPASS_NODES.closedShrine]){
+      const t=world.grid.fieldsAt(x,y);
+      if(!inside(x,y)||t.elev!==Elevation.GROUND||t.base!==BaseFluid.ROCK||t.floor!==0||t.obj!==351||
+          world.fluid.amountAt(x,y)!==0||canEnter(null,t,0))throw Error('Sealed Windpass original closure changed');
+    }
+
+    const store=new SqliteDb(db), now=clock.nowMs();
+    const roomRow=()=>{
+      const r=getRoom(store,roomId);
+      return !!r&&r.id===roomId&&r.owner_id===ownerId&&r.status===RoomStatus.CLOSED&&r.world_seed===seed;
+    };
+    if(store.connection()!==db||!Number.isSafeInteger(now)||!guarded('installing','idle'))
+      throw Error('Changed sealed Windpass clock or save');
+    db.transaction(()=>{
+      if(!guarded('installing','active')||!absentAssets())throw Error('Occupied sealed Windpass room key');
+      createRoom(store,{id:roomId,ownerId,maxPlayers:1,worldSeed:seed,nowMs:now});
+      // Never commit an OPEN or SLEEPING row. The ordinary registries have
+      // no object for it and SQL listings always exclude CLOSED rows.
+      if(setRoomStatus(store,roomId,RoomStatus.CLOSED,now)!==1||!roomRow()||!guarded('installing','active'))
+        throw Error('Could not reserve a closed Windpass row');
+    });
+    if(!guarded('installing','idle')||!roomRow())throw Error('Closed Windpass row not confirmed');
+
+    const room=new RoomRuntime({roomId,ownerId,clock,host:world,worldSeed:seed,maxPlayers:1,requireJoinToken:true,
+      spawnOrigin:{x:scene.entry[0]+.5,y:scene.entry[1]+.5}},store);
+    const rootState=()=>{
+      if(!authorized()||!owned('installing')||!roomRow()||withdrawn)return undefined;
+      const state=dawnCreekTransactionState(db);
+      return state==='unknown'?undefined:state==='active';
+    };
+    const saveUnknown=world.bindR2SmallWaterRoot(store,rootState);
+    const span=scene.engineSize/CHUNK_W;
+    const bytesEqual=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+    function exactSaved(){
+      if(!roomRow()||room.status!==RoomStatus.OPEN||room.members.size||world.physics.bodies.size||
+          world.frame!==0||saveUnknown()!==false||world.dirtyChunkCount()!==0)return false;
+      const coords=listRoomChunkCoords(store,roomId), s=loadWorldState(store,roomId);
+      if(coords.length!==span*span||coords.length!==world.grid.chunks.size||
+          !s||s.room_id!==roomId||s.seed!==seed||s.biome!==biome||s.size_cells!==scene.engineSize||s.frame!==0||
+          !(s.fluid_blob instanceof Uint8Array)||!bytesEqual(s.fluid_blob,packFluidAmounts(world.fluid)))return false;
+      for(const {cx,cy} of coords){
+        if(cx<0||cy<0||cx>=span||cy>=span)return false;
+        const chunk=world.grid.chunks.get(chunkKey(cx,cy)), tile=loadChunkCells(store,roomId,cx,cy);
+        const roof=loadChunkRoofs(store,roomId,cx,cy);
+        if(!chunk||!tile||tile.length!==chunk.cells.length||!tile.every((v,i)=>v===chunk.cells[i])||
+            !roof||!bytesEqual(roof,encodeRoofRle(chunk.roofs)))return false;
+      }
+      return db.get('SELECT 1 FROM main.room_players WHERE room_id=? LIMIT 1',[roomId])===undefined;
+    }
+    function checked(phase:'installing'|'ready'){
+      if(closed||!guarded(phase,'idle'))return false;
+      const read=db.transaction(()=>guarded(phase,'active')&&exactSaved()&&guarded(phase,'active'));
+      return read&&guarded(phase,'idle');
+    }
+    // Only this original empty native save runs. Neither the scheduler nor
+    // any token, world object, player port or gameplay service is published.
+    if(!guarded('installing','idle')||!room.saveWorldNow('dispose'))throw Error('Sealed Windpass native save failed');
+    const report=room.lastSaveReport;
+    if(!report||report.tick!==0||report.memRow!==1||report.systemsRow!==1||report.hpSaved||report.hpSkipped||
+        report.ledgerSaved||report.ledgerDropped||report.systemsDropped||!checked('installing'))
+      throw Error('Sealed Windpass native checkpoint did not read back');
+
+    db.transaction(()=>{
+      if(!guarded('installing','active')||!exactSaved()||db.run('UPDATE main.'+reservation+
+          " SET phase='ready' WHERE slot=1 AND phase='installing' AND installation=?",[installation]).changes!==1||
+          !guarded('ready','active'))throw Error('Sealed Windpass ready state not confirmed');
+    });
+    if(!checked('ready'))throw Error('Unconfirmed sealed Windpass registration');
+    return Object.freeze({
+      status(){
+        try{
+          if(!checked('ready'))return null;
+          return Object.freeze({status:'sealed-native-terrain' as const,region:WINDPASS_CHAPTER,mapVersion,
+            sourceMap:WINDPASS_CREEK_APPROACH_MAP,roomId,width:scene.width,height:scene.height,frame:0 as const,
+            terrainPersisted:true as const,publicEntry:false as const,passage:false as const,
+            gameplay:false as const,fixedChapter:false as const});
+        }catch{return null;}
+      },
+      close(){
+        if(closed)return true;
+        if(!checked('ready')||!room.closeSavedEmptyVisit(store)||!guarded('ready','idle'))return false;
+        closed=true;
+        return true;
+      },
+      withdraw(){withdrawn=true;},
+    });
+  }
 }
