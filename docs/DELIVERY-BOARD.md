@@ -34,6 +34,9 @@
 - [#742](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/742) 已合：普通野外同一次倒地，只有此前原近身半秒仍有可核的救援者证据、且确认换成另一真实玩家与身体，才从头计时。前两次原泡泡水枪只叠层时保留同一份证据，不积计时间；没有原证的后续不在此改动覆盖内。第三发、旗、同人、未知和无人回营规则照旧。仅静态复核，未运行。
 - [#744](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/744) 已合：普通本人饮用原 #612 净化饮仍真扣一瓶、即时回血并清整蛊；0 秒记录不再误带持续属性。保真实在效料理、记录计数和其它模式。仅静态复核，未运行。
 - [#748](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/748) 已合：实际双磨版确认原 SQLite 连接空闲后才推进三房，水场已恢复不代表 SQL 空闲。原水场停写、核原号、去返程、关房与无磨版照旧。仅静态复核，未运行。
+- [#750](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/750) 已合：原受信物理连接、原持久访次和活体写者全核通过且原柄仍有效时，非恢复重复接入沿用原柄；不同连接、过门、核账和新授撤权原路。仅静审，未运行。
+- [#751](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/751) 已合：普通 #602 原配方（#163×2→#602×1）仅在已确认同席实包与旧热总量不一、扣料能过但产物和退款都确证超容量时，扣前拒绝保两份面粉。其余制作与消费不变，未证实炉运行。仅静审，未运行。
+- [#752](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/752) 已合：河原显式空名册也必须等本挂接原生首个真节拍，才确认当前附近为空；非空、合法空表、当前访次与四岗原读口不变。仅静审，未运行。
 - [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
 - 已合、未运行：[#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
