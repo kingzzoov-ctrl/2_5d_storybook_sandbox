@@ -76,3 +76,50 @@ export function buildCrimsonWindpassScene() {
   }
   return Object.freeze({ width: SIDE, height: HEIGHT, engineSize: SIDE, entry: n.creek, tiles: Object.freeze(tiles) });
 }
+
+/** A new local approach layout, not the old rehearsal's map or a gate key. */
+export const WINDPASS_CREEK_APPROACH_MAP = 'crimson-windpass-creek-approach-study@1';
+const staging = point(18, 61);
+export const WINDPASS_CREEK_APPROACH = Object.freeze({
+  underlayMap: WINDPASS_MAP,
+  originalW0: WINDPASS_NODES.creek,
+  staging,
+  // The original W0 is the proposed area-side foot. The south end is only
+  // a dry staging point on this map, never another landing.
+  toSafety: WINDPASS_ROADS.creek,
+  stagingToW0: Object.freeze([staging, WINDPASS_NODES.creek]),
+  boundaryRock: point(18, 62),
+});
+
+
+export function buildCrimsonWindpassCreekApproachScene() {
+  const old = buildCrimsonWindpassScene();
+  const { width, height, engineSize } = old;
+  if (width !== 80 || height !== 64 || engineSize !== 80 ||
+      old.tiles.length !== engineSize * engineSize || old.entry[0] !== 18 || old.entry[1] !== 55) {
+    throw Error('Unexpected Windpass approach underlay');
+  }
+  function expect(x: number, y: number, expected: Readonly<TileFields>) {
+    const i = y * engineSize + x;
+    const t = old.tiles[i];
+    if (!t || t.elev !== expected.elev || t.base !== expected.base || t.floor !== expected.floor ||
+        t.obj !== expected.obj || t.wire !== expected.wire || t.meta !== expected.meta) {
+      throw Error('Windpass Creek approach preimage drift at ' + x + ',' + y);
+    }
+    return i;
+  }
+  // Connect only to the already dry W0 apron. Two intact southern rock
+  // rows and the side rock walls keep the new lane inside this scene.
+  for (let x = 17; x <= 19; x++) {
+    for (let y = 55; y <= 57; y++) expect(x, y, WALK);
+    expect(x, 62, WALL);
+    expect(x, 63, WALL);
+  }
+  const tiles = old.tiles.slice();
+  for (let y = 58; y <= 61; y++) {
+    expect(16, y, WALL);
+    expect(20, y, WALL);
+    for (let x = 17; x <= 19; x++) tiles[expect(x, y, WALL)] = WALK;
+  }
+  return Object.freeze({ ...old, mapVersion: WINDPASS_CREEK_APPROACH_MAP, tiles: Object.freeze(tiles) });
+}

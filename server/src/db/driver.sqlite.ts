@@ -43,12 +43,13 @@
  */
 
 import type { Database } from 'better-sqlite3';
-import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { closeSync, fstatSync, lstatSync, mkdtempSync, openSync, readSync, realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { claimSwordSourceResume, readSwordSourceEpoch, V1_SWORD_SAVE_MARKER, type SwordSaveMode } from './v1_sword_issues.ts';
 import {
   TABLE_PRIMARY_KEYS,
+  createUser,
   migrate,
   migrateStartingInventoryIfInstalled,
   /* ★ WS-FND-165:房间系统台账(结算幂等键集)的启动漂移检查 —— 与上面两段同一处置。 */
@@ -744,4 +745,83 @@ export function maybeVacuum(
     /* 不静默吞:原因与错误文本一起回给调用方,由它决定记日志还是告警。 */
     return { ran: false, reason: 'failed', error: msg, ...base };
   }
+}
+
+const freshR2TerrainBrand=Symbol('fresh-private-r2-terrain-allocation');
+export interface FreshR2TerrainAllocation {readonly [freshR2TerrainBrand]:true}
+const freshTerrainAllocations=new WeakMap<FreshR2TerrainAllocation,
+  {readonly db:SqlConnection;readonly current:()=>boolean;claimed:boolean}>();
+
+/** Explicit, create-only native allocator for a separately approved private
+ * terrain installation. No caller-supplied database path, resume or fallback. */
+export function allocateFreshR2TerrainSqlite(directory:string,owner:Readonly<{
+  id:string;displayName:string;nowMs:number;
+}>):Readonly<{db:SqliteDb;allocation:FreshR2TerrainAllocation}> {
+  if(!directory||!owner.id||!Number.isSafeInteger(owner.nowMs))throw Error('Explicit fresh R2 terrain allocation required');
+  const node=process.getBuiltinModule('node:sqlite') as unknown as {
+    DatabaseSync:new(path:string,opts?:{open?:boolean})=>NodeSqliteDb;
+  }|undefined;
+  const [major,minor]=process.versions.node.split('.').map(Number);
+  if(!node||!((major===22&&minor>=16)||major>=24)||
+      !('isTransaction' in new node.DatabaseSync(':memory:',{open:false})))
+    throw Error('Fresh R2 terrain needs native SQLite URI and transaction support');
+  const parent=realpathSync(directory);
+  if(pathToFileURL(parent).hostname!=='')throw Error('Fresh R2 terrain requires a local parent directory');
+  const dir=mkdtempSync(join(parent,'r2-sealed-terrain-'));
+  const file=join(dir,'lowlands.sqlite');
+  closeSync(openSync(file,'wx',0o600));
+  const pinned=lstatSync(file,{bigint:true}), real=realpathSync(file), uri=pathToFileURL(real);
+  const sameFile=()=>{
+    const n=lstatSync(file,{bigint:true});
+    return n.isFile()&&n.ino===pinned.ino&&n.dev===pinned.dev&&realpathSync(file)===real;
+  };
+  if(!pinned.isFile()||pinned.ino===0n||pinned.size!==0n||uri.hostname!==''||!sameFile()||
+      ['-wal','-shm','-journal'].some(s=>lstatSync(file+s,{throwIfNoEntry:false})!==undefined))
+    throw Error('Fresh R2 terrain allocation is not the exclusively created local file');
+  uri.searchParams.set('mode','rw');
+  const raw=new node.DatabaseSync(uri.href);
+  try{
+    const conn=nodeSqliteConnection(raw);
+    const sameMain=()=>{
+      try{
+        if(!sameFile())return false;
+        const databases=conn.all('PRAGMA database_list',[]);
+        const main=databases.find(r=>r.name==='main');
+        return !!main&&typeof main.file==='string'&&realpathSync(main.file)===real&&
+          databases.every(r=>r.name==='main'||r.name==='temp');
+      }catch{return false;}
+    };
+    const current=()=>{
+      try{
+        return sameMain()&&conn.nativeTransactionStatusSupported===true&&
+          conn.get('PRAGMA main.locking_mode',[])?.locking_mode==='exclusive'&&
+          conn.get('PRAGMA foreign_keys',[])?.foreign_keys===1;
+      }catch{return false;}
+    };
+    if(!sameMain()||conn.nativeTransactionStatusSupported!==true||conn.isTransactionActive?.()!==false||
+        conn.get('PRAGMA main.locking_mode = EXCLUSIVE',[])?.locking_mode!=='exclusive')
+      throw Error('Fresh R2 terrain file does not have an exclusive native connection');
+    conn.exec('PRAGMA foreign_keys = ON');
+    if(!current()||
+        conn.get('SELECT 1 FROM main.sqlite_schema LIMIT 1',[])!==undefined)
+      throw Error('Cannot verify a fresh dedicated R2 native main database');
+    const db=new SqliteDb(conn);
+    db.bootstrap(owner.nowMs);
+    createUser(db,owner);
+    if(!current()||conn.isTransactionActive?.()!==false)throw Error('Fresh R2 terrain file changed in baseline boot');
+    const allocation:FreshR2TerrainAllocation=Object.freeze({[freshR2TerrainBrand]:true as const});
+    freshTerrainAllocations.set(allocation,{db:conn,current,claimed:false});
+    return Object.freeze({db,allocation});
+  }catch(error){
+    try{raw.close();}catch{/* Keep the primary failure and quarantine the new file. */}
+    throw error;
+  }
+}
+
+/** Claim once, on the same raw SQLite connection before any room schema/install. */
+export function claimFreshR2TerrainAllocation(value:FreshR2TerrainAllocation,db:SqlConnection):(()=>boolean)|null {
+  const r=freshTerrainAllocations.get(value);
+  if(!r||r.claimed||r.db!==db||db.isTransactionActive?.()!==false||!r.current())return null;
+  r.claimed=true;
+  return r.current;
 }
