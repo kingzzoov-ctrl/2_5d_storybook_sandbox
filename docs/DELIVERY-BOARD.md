@@ -41,6 +41,9 @@
 - [#755](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/755) 已合：普通原生 SQLite 原规范正包同席实际扣至零时，原短长资产轨写规范空账；未知/容错旧账、新建、原 #395 合成空与 R2 不改，未确认保存不称落库。仅静审，未运行。
 - [#756](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/756) 已合：[双端作者地图与导出](R2-WLD-03-CREEK-WINDPASS-NORTH-TERRAIN.md)有溪湾北坡 31 格、绯樱南坡 12 格与原生地形/水/双向干路的显式离线单图读取。旧 #529 已由此替代，正式房、过门及普通玩家入口未接；工具未运行。
 - [#757](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/757) 已合：原私有拾麦回执仅在本人同访、当前同体同帧近处真见禾子时附历史闲聊；不证明当前包、签收、任用或进章，不接普通入口。仅静审，未运行。
+- [#759](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/759) 已合：原普通原生明确 #401 自动化安装尚无真实格/图/取回写口，原授权及校验通过后扣前保料；独立实物摆件不变，未接实际装配。仅静审，未运行。
+- [#760](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/760) 已合：[河原、潮盐、糖汐三种独立作者新版](R2-WLD-04-ORCHARD-COAST-DRY-APPROACHES.md)分别新铺 33、42、63 格原岩为干路，原水、工位、封口照旧，现有作者工具选择与读取新版实格；不接正式渡运或章节，未运行。
+- [#761](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/761) 已合：原本人作物读口在同访真拾、连续原扣及冷热真包核实后可读首批剩余序号；确证耗尽为空，未知缺字段。不记当前五粒、不扣发、未接双磨/分粮。仅静审，未运行。
 - [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
 - 已合、未运行：[#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
