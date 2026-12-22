@@ -1188,6 +1188,9 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       // Room steps also save current bodies and bags in the background.
       if(draining||placing||transferring||bridge.unconfirmedCrossing()!==null||!validSave())return false;
       for(const [actor,b] of bodies)if(!writers.current(actor,b.region,b.visit))return false;
+      // Restored mill water does not prove that the original SQLite root is
+      // idle. A room step can write metadata outside the protected asset save.
+      if(mills&&dawnCreekTransactionState(db)!=='idle')return false;
       opening.runtime.step(null);rt.step(null);high?.room.step(null);shore.afterMobTick();return true;
     },
     // Actual stage hosts stay server-only. The room owner uses them for private render/input and shutdown.
