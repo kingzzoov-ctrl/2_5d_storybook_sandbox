@@ -4486,6 +4486,19 @@ export class RoomRuntime {
     return current()?Object.freeze({current,member,body,readProjected}):null;
   }
 
+  /** Server-only check on an admitted original Creek C1 visit. No action or write. */
+  pinNativeCreekWitnessActor(db:DbLike,world:WorldSim,actorId:string):(()=>boolean)|null {
+    if(!/^r2:creek:[A-Za-z0-9._-]{1,88}$/.test(this.id)||this.db!==db||this.worldSaveHost!==world)return null;
+    const state=this.state,member=this.visitLedgers.get(actorId),generation=this.memberGens.get(actorId);
+    const row=this.playerState(actorId),physics=world.physics,body=physics.bodies.get(actorId);
+    if(!member||generation===undefined||row?.id!==actorId||body?.id!==actorId)return null;
+    const current=()=>this.db===db&&this.status===RoomStatus.OPEN&&this.worldSaveHost===world&&this.state===state&&
+      this.id===world.roomId&&state.roomId===this.id&&world.physics===physics&&
+      this.members.get(actorId)===member&&this.visitLedgers.get(actorId)===member&&member.connected&&member.userId===actorId&&
+      this.memberGens.get(actorId)===generation&&this.playerState(actorId)===row&&physics.bodies.get(actorId)===body;
+    return current()?current:null;
+  }
+
   /** Read pin for the original private Windpass member admitted by W0.
    * No join, action, schedule, persistence or independent authority. */
   pinPrivateBambooVisitActor(db:DbLike,world:WorldSim,actorId:string){

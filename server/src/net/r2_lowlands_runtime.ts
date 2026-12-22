@@ -23,6 +23,7 @@ import { claimFreshR2TerrainAllocation, R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, Sql
   type FreshR2TerrainAllocation, type SqlConnection } from '../db/driver.sqlite.ts';
 import { CHUNK_W, chunkKey, encodeRoofRle } from '../world/chunk.ts';
 import { FluidKind, packFluidAmounts } from '../world/fluid.ts';
+import { exactOriginalCreekWitnessTable, pinOriginalCreekWitnessFile } from '../db/r2_native_creek_witness_schema.ts';
 import { canEnter } from '../../../shared/world/passable.ts';
 import {
   buildCrimsonWindpassCreekApproachScene, WINDPASS_CHAPTER, WINDPASS_CREEK_APPROACH, WINDPASS_CREEK_APPROACH_MAP, WINDPASS_NODES,
@@ -40,12 +41,12 @@ import { bindCreekFilterMaintenance } from '../sim/r2_creek_filter_maintenance.t
 import { bindCreekBeaverShore } from '../sim/r2_creek_beaver_shore.ts';
 import { bindFormalCreekRepairRoom,type CreekLiveWater } from '../sim/r2_creek_repair_room.ts';
 import { CREEK_SUPPLY_VERSION, planCreekSupplySites } from '../world/chapters/creek_bay_supply_sites.ts';
-import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, buildCreekBayHydraulicTerrain, readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
+import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, buildCreekBayHydraulicTerrain, creekBayDownstreamInRange, readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
 import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
 import { DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_region_content_registry.ts';
 import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
-import type { FormalCreekHost, CreekD2RecoveryPin } from '../quests/r2_creek_bay_chapter.ts';
+import type { FormalCreekHost, CreekD2RecoveryPin, CreekMinimumWitnessPin } from '../quests/r2_creek_bay_chapter.ts';
 import type { CreekMaintenanceVisitAuthority,CreekNativeMaintenanceKind,CreekNativeMaintenanceFact } from '../quests/r2_creek_native_maintenance_visit.ts';
 import { bindOrchardPersonalFirstChapter, ORCHARD_CHAPTER_FEET, ORCHARD_PERSONAL_FIRST_CHAPTER, ownsOrchardChapterRead,
   type OrchardChapterRoot, type OrchardChapterScope } from '../quests/r2_orchard_first_chapter.ts';
@@ -289,6 +290,18 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         r.owner===ownerId&&r.room===orchardRoomId&&r.map===ORCHARD_MAP;
     }catch{return false;}
   }
+  const markerDdl=`CREATE TABLE ${marker}(
+      slot INTEGER PRIMARY KEY CHECK(slot=1),installation TEXT NOT NULL,phase TEXT NOT NULL,
+      owner TEXT NOT NULL,world_save TEXT NOT NULL,save_epoch TEXT NOT NULL,content_rev TEXT NOT NULL,
+      dawn TEXT NOT NULL,creek TEXT NOT NULL,orchard TEXT
+    ) STRICT`;
+  function exactCreekWitnessInstallation() {
+    if(!exactOriginalCreekWitnessTable(db,marker,markerDdl,true,false))return false;
+    const rows=db.all('SELECT * FROM main.'+marker+' LIMIT 2',[]), row=rows[0];
+    return rows.length===1&&row?.slot===1&&row?.installation===installation&&row.phase==='ready'&&row.owner===ownerId&&
+      row.world_save===domain.worldSaveId&&row.save_epoch===domain.saveEpoch&&row.content_rev===domain.contentRevision&&
+      row.dawn===roomId&&row.creek===creekRoomId&&row.orchard===(orchardRoomId??null);
+  }
   function ownsInstallation(phase:'installing'|'ready'){
     const row=db.get(`SELECT * FROM ${marker} WHERE slot=1`,[]);
     return row?.installation===installation&&row.phase===phase&&row.owner===ownerId&&
@@ -323,11 +336,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       throw Error('Missing Lowlands owner');
     // Deliberately no IF NOT EXISTS. A pending, completed or damaged marker
     // must reject re-entry before even one existing room can be touched.
-    db.exec(`CREATE TABLE ${marker}(
-      slot INTEGER PRIMARY KEY CHECK(slot=1),installation TEXT NOT NULL,phase TEXT NOT NULL,
-      owner TEXT NOT NULL,world_save TEXT NOT NULL,save_epoch TEXT NOT NULL,content_rev TEXT NOT NULL,
-      dawn TEXT NOT NULL,creek TEXT NOT NULL,orchard TEXT
-    ) STRICT`);
+    db.exec(markerDdl);
     if(db.get("SELECT 1 FROM sqlite_schema WHERE name='r2_lowlands_orchard_entry_v1'",[])||
        (orchardRoomId!==undefined&&(db.get("SELECT 1 FROM sqlite_schema WHERE name='r2_dawn_creek_active_visit'",[])||
          db.get('SELECT 1 FROM rooms WHERE id IN (?,?,?) LIMIT 1',rooms))))
@@ -551,6 +560,42 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         world.frame===frame&&dawnCreekTransactionState(db)===phase?Object.freeze({visit:active.visit,frame}):null;
     },
   });
+  function pinOwnMinimumWitness(s:S,a:string):CreekMinimumWitnessPin|null {
+    if(dawnCreekTransactionState(db)!=='idle')return null;
+    const active=crew(s);
+    if(active?.actorId!==a||!Number.isSafeInteger(active.visit)||active.visit<1)return null;
+    const b=bodies.get(a), member=rt.members.get(a), physics=world.physics, grid=world.grid, fluid=world.fluid;
+    const p=world.playerPosition(a), state=rt.state, tick=state.meta.tick, frame=world.frame;
+    const revision=live.publicRevision, terrain=live.terrainRevision;
+    if(b?.region!==creek||b.visit!==active.visit||physics.bodies.get(a)!==b.body||
+       member?.connected!==true||member.userId!==a||rt.id!==creekRoomId||world.roomId!==creekRoomId||
+       !p||p.z!==0||!Number.isFinite(p.x)||!Number.isFinite(p.y)||!Number.isSafeInteger(revision)||revision<1)return null;
+    const w=CREEK_BAY_GRAYBOX.water,target=w.recipients[1]!.at,x=Math.floor(p.x),y=Math.floor(p.y);
+    if(!inside(x,y)||Math.hypot(p.x-target[0]-.5,p.y-target[1]-.5)>4||
+       rt.worldSaveHost!==world||rt.db!==roomDb||roomDb.connection()!==db)return null;
+    const generation=rt.pinNativeCreekWitnessActor(roomDb,world,a);
+    const nativeRoot=pinOriginalCreekWitnessFile(db);
+    const writer=writers.pinCreekWitnessWriter(a,active.visit);
+    if(!generation||!nativeRoot||!writer)return null;
+    const reading=readCreekBayHydraulicGauges(fluid);
+    // Engine references/readers only; never ask external authority while the chapter owns the root.
+    const current=(inRoot:boolean)=>{
+      if(dawnCreekTransactionState(db)!==(inRoot?'active':'idle')||retired||draining||placing||transferring||
+         kDrySealInvoking||!canWrite()||windLoop?.blocked()===true||rt.status!==RoomStatus.OPEN||
+         rt.state!==state||rt.state.meta.tick!==tick||world.frame!==frame||world.physics!==physics||
+         world.grid!==grid||world.fluid!==fluid||bodies.get(a)!==b||physics.bodies.get(a)!==b.body||
+         rt.members.get(a)!==member||!member.connected||rt.worldSaveHost!==world||rt.db!==roomDb||
+         roomDb.connection()!==db||!live.minimumSupply||live.publicRevision!==revision||live.terrainRevision!==terrain||
+         !generation()||!nativeRoot(inRoot)||!exactCreekWitnessInstallation()||!writer(inRoot))return false;
+      const actual=world.playerPosition(a),g=readCreekBayHydraulicGauges(fluid);
+      return !!actual&&actual.x===p.x&&actual.y===p.y&&actual.z===p.z&&grid.fieldsAt(x,y).elev===Elevation.GROUND&&
+        !grid.isSolidAt(x,y)&&fluid.amountAt(x,y)===0&&creekBayDownstreamInRange(g)&&
+        g.homes===reading.homes&&g.nursery===reading.nursery&&g.split===reading.split&&
+        fluid.kindAt(...w.split.at)===FluidKind.WATER&&w.recipients.slice(0,2).every(r=>fluid.kindAt(...r.at)===FluidKind.WATER)&&
+        generation()&&dawnCreekTransactionState(db)===(inRoot?'active':'idle');
+    };
+    return current(false)?Object.freeze({revision,current}):null;
+  }
   /** A real Creek writer can issue an internal check of this exact frame.
    * Its returned function has no account, scene, time or authority callbacks. */
   function pinOwnD2Recovery(s:S,pin:CreekD2RecoveryPin,revision:number):((inside:boolean)=>boolean)|null {
@@ -1056,6 +1101,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       ownCommittedWork:(a,r,k)=>r==='courier'?repair.ownCommittedWork(a,r,k)??post?.ownCommittedWork(a,k)??null:
         repair.ownCommittedWork(a,r,k)??(r==='ecology'?(k==='prepare'?shore.ownPreparation(a):shore.ownMaintenance(a)):filterWork.ownEvidence(a,k)),
       latestMinimumCommission:repair.latestMinimumCommission,
+      pinOwnMinimumWitness,
       pinOwnD2Recovery,
       pinOwnD3Recovery,
       ownD3C1Stamp:(s:S)=>shore.pinOwnD3C1Maintenance(s),
