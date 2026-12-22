@@ -331,6 +331,8 @@
 - [ ] **在世集：接已提交的本人，不顺便开启生育。** [普通构造器](../server/src/npc/npc_live.ts#L478-L549)把后辈入快脑和持久慢调度绑在一起：持久库加 `breed` 会沿原库跑[成长、接位、退隐和新生](../server/src/npc/breed_driver.ts#L321-L335)；不给就没有现成后辈入册路径。只读回看已提交出生与年龄，不等于加载活体，也不授予快脑写入。正式接线前须能独立复用已提交的同房本人、两个父母本人键、同档逻辑出生钟和阶段；真长成且完成当前活体拍后，仍按原资格和实际任用决定能否工作，不带入退休前的旧班次或在途工票。
 - [ ] **退隐与重启验收：不让同号复活。** [原归档](../server/src/db/livingworld_sqlite_store.ts#L714-L732)在一次原操作里写冷行并删活行；旧冷表只有原关系编号和归档摘要，没有可授权重建完整出生钟或双亲本人键的字段。冷档单行只证明这个旧编号退出活体；接过岗位者另核原本人。冷活双行、错房或来源未知都先待审，不认现任。以同一真实后辈的首次提交、成长后重新入册及退隐后重开依序对账；不能重扣物资、重复长成人、复活或多记一个身份。当前 [R2 家庭预演](../server/src/npc/r2_family_birth_preview.ts)只接受指定空档和预给教学物资，正式家庭写者没有已批准的接线，不能借它做上述验收。
 
+> **普通原生退隐先核当前本人和全包。** 只有原普通文件房已有真实出生记号、仍是同房当前同一成年本人且原年龄到期，原每人退隐事务才用当前活行、原规则算当前同房活继承人、原包正投影与全部原件逐一对齐后转存和冷归档。新增或更新包不能用旧包签退隐；未知非正、错房、同号活冷冲突不算真空或合格，原挂账拒绝、排序分份、无继承人的房内遗产池、年龄、退隐限额及旧未标/R2 不改。原本就拒绝仍有正件的归档；不宣称补回物资或复现丢失。未运行。
+
 **持久保存子代、成长与多世代关系** · [认领与原范围](R2-TASK-BOARD.md#r2-npc-04) · [总索引](R2-EXECUTION.md)
 
 **先读**　[npc_life.ts](../server/src/npc/npc_life.ts) · [npc_breed.ts](../server/src/npc/npc_breed.ts) · [livingworld_sqlite_store.ts](../server/src/db/livingworld_sqlite_store.ts) · [r2_birth_appearance.ts](../server/src/npc/r2_birth_appearance.ts) · [r2_appearance_projection.ts](../server/src/npc/r2_appearance_projection.ts)
