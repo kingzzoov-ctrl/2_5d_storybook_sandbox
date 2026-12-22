@@ -127,6 +127,14 @@
 
 [#752](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/752) 已合：河原显式空名册也必须等本挂接原生首个真节拍，才确认当前附近为空；非空、合法空表、当前访次与四岗原读口不变。仅静审，未运行。
 
+[#754](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/754) 已合：若本人真实首镐交付却漏过已接画面，同欢迎原回执与当前真任务账、包及实地图俱确认后才恢复原黄铜采集目标；不代采、不改任务/奖励。仅静审，未运行。
+
+[#755](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/755) 已合：普通原生 SQLite 原规范正包同席实际扣至零时，原短长资产轨写规范空账；未知/容错旧账、新建、原 #395 合成空与 R2 不改，未确认保存不称落库。仅静审，未运行。
+
+[#756](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/756) 已合：[双端作者地图与导出](R2-WLD-03-CREEK-WINDPASS-NORTH-TERRAIN.md)有溪湾北坡 31 格、绯樱南坡 12 格与原生地形/水/双向干路的显式离线单图读取。旧 #529 已由此替代，正式房、过门及普通玩家入口未接；工具未运行。
+
+[#757](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/757) 已合：原私有拾麦回执仅在本人同访、当前同体同帧近处真见禾子时附历史闲聊；不证明当前包、签收、任用或进章，不接普通入口。仅静审，未运行。
+
 [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
 
 [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
@@ -150,12 +158,12 @@
 
 **当前认领｜12 月 22 日 10:00 轮（北京时间）｜基线 `083aba9`**：仅静态推进；认领不等于运行验收。
 
-- `sol_host_1222` 执行中：[INT-02](R2-STEPS-HOST.md#r2-int-02)，普通确证实包扣到零的资产保存（10:11，基线 `dfc2a5d`；INT-04 已合窄切 #750，未勾）。
-- `sol_world_1222` 执行中：[WLD-03](R2-STEPS-WORLD.md#r2-wld-03)，溪湾北坡与绯樱风廊双端新版地图、原生脚与退路（10:07，基线 `a956163`；WLD-02 仅部分静审交接）。
-- `sol_quest_1222` 执行中：[QUE-06](R2-STEPS-STORY.md#r2-que-06)，普通线子项：同人首次交付与下一固定任务实状态。
+- `sol_host_1222` 执行中：[ECO-04](R2-STEPS-ECONOMY.md#r2-eco-04)，本人原两粒同访归属与双磨输入前置（10:17，基线 `dda314e`；INT-02 #755 已合，未勾）。
+- `sol_world_1222` 执行中：[WLD-04](R2-STEPS-WORLD.md#r2-wld-04)，河原东岸、潮盐和糖汐新版地图、实脚与退路（10:13，基线 `3eec605`；WLD-03 #756 作者地图已合，未勾）。
+- `sol_quest_1222` 执行中：[QUE-06](R2-STEPS-STORY.md#r2-que-06)，普通本人真越区个人章事件与断线存档（10:19，基线 `9f48400`；#754 已合窄切，未勾）。
 - `sol_combat_1222` 执行中：[CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02)，普通木剑、背包、耐久与技能的首个真实装备写口。
 - `sol_economy_1222` 执行中：[ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03)，普通组件电路装配与同档恢复（10:09，基线 `7de3c06`；吐司窄切 #751 已合，未勾）。
-- `sol_life_1222` 执行中：[NPC-02](R2-STEPS-LIFE.md#r2-npc-02)，河原已接附近居民读口的真帧、真访次与后置对白条件。
+- `sol_life_1222` 执行中：[NPC-04](R2-STEPS-LIFE.md#r2-npc-04)，真出生、本人键与可复用外观组合技术（10:17，基线 `cef7716`；NPC-02 #757 已合，未勾）。
 
 **上一轮静审作者稿（均未接线）**
 
