@@ -30,6 +30,7 @@ import type { HarvestSettlement } from './harvest_scan.ts';
 import { LIVING_NPC_FAR_DISTANCE, LIVING_NPC_FAR_RATE_HZ, LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow, NpcStage } from './livingworld_types.ts';
 import type { CommittedOrdinarySeatXp, LifeState } from './npc_life.ts';
+import type { NativeMixedBreedRoster } from './breed_driver.ts';
 import {
   NPC_CLASS_IDS,
   accrueClassXp,
@@ -474,6 +475,13 @@ export interface NpcSim {
   removeOrdinaryRetiredPair?(
     roomId: string, retired: readonly [string, string], kept: readonly string[],
     confirmsArchive: (npcId: string, bornAtMs: number) => boolean,
+  ): boolean;
+  /** Install one proven newborn and remove one genuine retirement in one memory projection only. */
+  exchangeOrdinaryRetiredForNewborn?(
+    roomId: string, nowMs: number, proof: NativeMixedBreedRoster, kept: readonly string[],
+    confirmsArchive: (npcId: string, bornAtMs: number) => boolean,
+    confirmsNewborn: () => boolean,
+    originalBrainOf: (row: NpcRow) => NpcBrainState | null,
   ): boolean;
   /** 推进一个 8Hz tick。`nowMs` 必须是调用方的单调时间,`rng` 是调用方注入的随机源。 */
   tick(nowMs: number, rng: () => number): void;
@@ -2165,12 +2173,17 @@ export function createNpcSim(
   function removeConfirmedOrdinaryRetired(
     room: string, retiredIds: readonly [string] | readonly [string, string], kept: readonly string[],
     confirmsArchive: (npcId: string, bornAtMs: number) => boolean,
+    newborn?: Readonly<{ id: string; bornAtMs: number; nowMs: number;
+      confirms: () => boolean; brainOf: (row: NpcRow) => NpcBrainState | null }>,
   ): boolean {
     const readNative = ordinaryBirthStage?.canReadHotCraft;
     if (readNative === undefined || room !== roomId || kept.length === 0 ||
         (retiredIds.length !== 1 && retiredIds.length !== 2) || kept.length + retiredIds.length !== agents.length) return false;
     const original = agents, expected = new Set(kept), missing = new Set(retiredIds);
     if (expected.size !== kept.length || missing.size !== retiredIds.length || retiredIds.some((id) => expected.has(id))) return false;
+    if (newborn !== undefined && (retiredIds.length !== 1 || agents.length > LIVING_NPC_MAX_ACTIVE ||
+        !Number.isFinite(newborn.nowMs) || !Number.isSafeInteger(newborn.bornAtMs) ||
+        original.some(a => a.npcId === newborn.id))) return false;
     if (!original.some((a) => expected.has(a.npcId) && a.stage === 'ADULT' && a.mode === 'NEAR')) return false;
     const retained: Array<{ actor: Agent; mark: CraftBirthMark }> = [];
     const departed: typeof retained = [];
@@ -2201,11 +2214,31 @@ export function createNpcSim(
         confirmsArchive(a.npcId, mark.bornAtMs);
       if (expected.size !== 0 || missing.size !== 0 || departed.length !== retiredIds.length ||
           !retained.every(liveOnSameHome) || !departed.every(stillRetired) || !readNative() || agents !== original) return false;
-      if (!retained.every(liveOnSameHome) || !departed.every(stillRetired) ||
-          !readNative() || agents !== original) return false;
-      // Preserve the exact surviving Agents; retirements were committed by
-      // their own original transactions, not by this roster projection.
-      agents = retained.map(({ actor }) => actor);
+      let arrival: { agent: Agent; source: NpcRow } | null = null;
+      if (newborn !== undefined) {
+        if (!newborn.confirms()) return false;
+        const live = ordinaryBirthRow(newborn.id);
+        if (live === null || live.bornAtMs !== newborn.bornAtMs || live.row.stage !== 'CHILD' ||
+            Object.hasOwn(live.row.state, 'brain')) return false;
+        const anchor = newborn.brainOf(live.row);
+        if (anchor === null) return false;
+        const row = { ...live.row, state: { ...live.row.state, brain: anchor } };
+        const agent = agentFromRow(row, newborn.nowMs, undefined);
+        if (agent.confirmedBirthNpcId !== newborn.id || !(agent.hp > 0)) return false;
+        arrival = { agent, source: live.row };
+      }
+      if (!retained.every(liveOnSameHome) || !departed.every(stillRetired)) return false;
+      if (newborn !== undefined) {
+        const current = ordinaryBirthRow(newborn.id);
+        if (arrival === null || current === null || current.bornAtMs !== newborn.bornAtMs ||
+            JSON.stringify(current.row) !== JSON.stringify(arrival.source) || newborn.brainOf(current.row) === null ||
+            !newborn.confirms()) return false;
+      }
+      if (!readNative() || agents !== original) return false;
+      // Keep every existing survivor object; the two durable operations still
+      // belong to their own original transactions, never to this publication.
+      const survivors = retained.map(({ actor }) => actor);
+      agents = arrival === null ? survivors : [...survivors, arrival.agent].sort((a,b) => cmpStr(a.npcId,b.npcId));
       lodAtTick = -1;
       return true;
     } catch {
@@ -2334,6 +2367,12 @@ export function createNpcSim(
 
     removeOrdinaryRetiredPair(room, retired, kept, confirmsArchive): boolean {
       return removeConfirmedOrdinaryRetired(room, retired, kept, confirmsArchive);
+    },
+
+    exchangeOrdinaryRetiredForNewborn(room, nowMs, proof, kept, confirmsArchive, confirmsNewborn, originalBrainOf): boolean {
+      if (proof.retiredId === proof.newbornId) return false;
+      return removeConfirmedOrdinaryRetired(room, [proof.retiredId], kept, confirmsArchive,
+        { id: proof.newbornId, bornAtMs: proof.wallMs, nowMs, confirms: confirmsNewborn, brainOf: originalBrainOf });
     },
 
     tick(nowMs: number, rng: () => number): void {
