@@ -221,6 +221,12 @@ function main(): void {
   let phoneAlchemySendGate: ((request: Readonly<ActionRequest>) => AlchemySendGate | null) | undefined;
   let phoneAlchemyReceipt: ((receipt: EntryReceipt) => boolean) | undefined;
   let onNpcDialogueLinkLost: (() => void) | undefined;
+  let touchBountyFrames: {
+    retire(): void;
+    inventory(items: unknown): void;
+    listed(rows: readonly BountyRowView[], knownList: boolean): void;
+    applied(questId: string, npcId: string): void;
+  } | undefined;
   let retireDesktopCraft: ((welcomed: boolean) => void) | undefined;
   let desktopCraftWelcome: Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }> | null = null;
   let craftLabelLink: Readonly<{ session: SessionHandle; epoch: number; firstWelcome: object | null }> | null = null;
@@ -468,7 +474,7 @@ function main(): void {
    */
   const chunkStore = new ClientChunkStore();
   const firstPick = createFirstPickTrail();
-  // The render store does not publish a room id. Keep the actual welcome seat for desktop crafting only.
+  // Keep the real accepted welcome separate from room/player fields in render snapshots.
   const withDesktopCraftWelcome = (events: SessionEvents): SessionEvents => ({
     ...events,
     onWelcome(w) {
@@ -485,7 +491,13 @@ function main(): void {
     },
     onState(state, detail) {
       if (state !== 'live') desktopCraftWelcome = null;
+      // A new welcome (even on the same wire) or a departure retires both views.
+      touchBountyFrames?.retire();
       events.onState?.(state, detail);
+    },
+    onInventory(inv) {
+      try { events.onInventory?.(inv); }
+      finally { touchBountyFrames?.inventory(inv.items); }
     },
   });
 
@@ -713,7 +725,31 @@ function main(): void {
              `bountyPanel` 在下面才创建,回执是异步到的,那时早已初始化(与 `alchemyPanel` 同一写法)。 */
           if (r.action === 'BOUNTY_BOARD') {
             const got = bountyReceiptOf(r, (id) => alchemyPanel.nameOf(id));
-            if (got.rows !== null) { bountyRows = got.rows; bountyPanel.setRows(got.rows); }
+            const e = r.effect;
+            if (got.rows !== null) {
+              const rows = got.rows;
+              bountyRows = rows;
+              if (touchBountyFrames === undefined) bountyPanel.setRows(rows);
+              else {
+                // Reject an incomplete list instead of letting the old general
+                // parser turn malformed mine/lock bits into false on a hot button.
+                const known = r.ok === true && r.kind === 'OK' && e?.op === 'LIST' && e.n === rows.length &&
+                  (e.trunc === 0 || e.trunc === 1) && typeof e.now === 'number' && Number.isFinite(e.now) &&
+                  rows.every((row, i) => {
+                    const mine = e[`q${i}_mine`], lock = e[`q${i}_lock`], expiry = e[`q${i}_exp`];
+                    return (mine === 0 || mine === 1) && (lock === 0 || lock === 1) &&
+                      typeof expiry === 'number' && Number.isFinite(expiry) && expiry > 0 &&
+                      Number.isFinite(row.leftMs) && row.npcId !== '' && Number.isSafeInteger(row.itemId) &&
+                      Number.isSafeInteger(row.need);
+                  }) && new Set(rows.map((row) => row.questId)).size === rows.length;
+                touchBountyFrames.listed(rows, got.unavailable || known);
+              }
+            }
+            if (r.ok === true && r.kind === 'OK' && (e?.op === 'ACCEPT' || e?.op === 'TURN_IN') &&
+                typeof e.questId === 'string' && e.questId.length > 0 && e.questId.length <= 64 &&
+                typeof e.npcId === 'string' && e.npcId !== '') {
+              touchBountyFrames?.applied(e.questId, e.npcId);
+            }
             if (got.unavailable) bountyAvailable = false;
             if (got.text !== '' && (!got.unavailable || bountyPanel.isOpen())) { lastNotice = got.text; noticeSeq += 1; }
             if (got.refreshList) actionEntry.bountyBoard({ op: 'LIST' });
@@ -1217,6 +1253,64 @@ function main(): void {
   touchActions.subscribeOpened(() => { alchemyPanel.close(); bountyPanel.close(); });
   /* 头顶标识的悬赏事实(卷轴 / 锁 / 问号)由最近一次 LIST 的行折出来;`boot` 逐帧逐居民问一次,所以这里只做 O(行数 ≤ 8) 的读。 */
   handle.setBountyFactsSource((npcId) => bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0));
+  if (coarsePointer && session !== null) {
+    type BountyWelcome = Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }>;
+    let listOwner: BountyWelcome | null = null;
+    let ownBag: Readonly<{ owner: BountyWelcome; counts: ReadonlyMap<number, number> }> | null = null;
+    const ownerNow = (): BountyWelcome | null => {
+      const current = session, owner = desktopCraftWelcome;
+      // LIST and inventory have no welcome tag. Never relabel an older
+      // reply on a physical connection that has welcomed again.
+      return owner !== null && current?.connectionTerrain.ready === true &&
+        craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
+        owner.actorId === handle.store.localPlayerId ? owner : null;
+    };
+    const inventoryOn = (items: unknown): ReadonlyMap<number, number> | null => {
+      if (items === null || typeof items !== 'object' || Array.isArray(items)) return null;
+      const counts = new Map<number, number>();
+      // The native wire sends a complete object of positive item id/count pairs.
+      // A malformed or absent frame is not a real zero.
+      for (const [key, n] of Object.entries(items)) {
+        const id = Number(key);
+        if (!Number.isSafeInteger(id) || id <= 0 || String(id) !== key ||
+            typeof n !== 'number' || !Number.isSafeInteger(n) || n <= 0) return null;
+        counts.set(id, n);
+      }
+      return counts;
+    };
+    bountyPanel.bindOwnMaterials({
+      listCurrent: () => listOwner !== null && listOwner === ownerNow(),
+      count: (itemId) => {
+        const owner = ownerNow(), bag = ownBag;
+        return owner !== null && listOwner === owner && bag !== null && bag.owner === owner
+          ? (bag.counts.get(itemId) ?? 0) : null;
+      },
+    });
+    touchBountyFrames = {
+      retire() {
+        listOwner = null;
+        ownBag = null;
+        bountyPanel.refreshOwnMaterials();
+      },
+      inventory(items) {
+        const owner = ownerNow(), counts = owner === null ? null : inventoryOn(items);
+        ownBag = owner !== null && counts !== null ? { owner, counts } : null;
+        bountyPanel.refreshOwnMaterials();
+      },
+      listed(rows, knownList) {
+        listOwner = knownList ? ownerNow() : null;
+        bountyPanel.setRows(listOwner === null ? [] : rows);
+      },
+      applied(questId, npcId) {
+        if (listOwner === null || listOwner !== ownerNow() ||
+            !bountyRows.some((row) => row.questId === questId && row.npcId === npcId)) return;
+        // The original success already changed this row. The original
+        // immediate LIST will repaint it; remaining stock cannot revive it.
+        listOwner = null;
+        bountyPanel.refreshOwnMaterials();
+      },
+    };
+  }
   if (coarsePointer && session !== null) {
     touchActions.setTouchCraftWelcomeSource(() => {
       const current = session, owner = desktopCraftWelcome;
@@ -2492,6 +2586,7 @@ function main(): void {
     phoneAlchemySendGate = undefined;
     phoneAlchemyReceipt = undefined;
     alchemyPanel.dispose();
+    touchBountyFrames = undefined;
     bountyPanel.dispose();
     mainlineLine.dispose();
     detachGestures();
