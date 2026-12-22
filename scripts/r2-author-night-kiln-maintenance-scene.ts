@@ -1,4 +1,3 @@
-import { BaseFluid } from '../shared/types/tile.ts';
 import {
   NIGHT_KILN_CHAPTER, KILN_NODES, KILN_ROADS, KILN_SITES, KILN_EMPTY_SOCKET,
   KILN_PROBE_MARKS, type KilnCell,
@@ -7,11 +6,10 @@ import {
   KILN_SHIFT_CRATE, KILN_SHIFT_CRATES,
 } from '../server/src/world/chapters/night_kiln_shift_story_scene.ts';
 import {
-  KILN_ARCHIVE_EXIT, KILN_ARCHIVE_K9_MAP, KILN_ARCHIVE_WALK, buildKilnArchiveWalkScene,
+  KILN_ARCHIVE_EXIT, KILN_ARCHIVE_K9_MAP, KILN_ARCHIVE_WALK,
 } from '../server/src/world/chapters/kiln_archive_case_scene.ts';
-import { withR2AuthorCoastPaving } from './r2-author-coast-paving.ts';
-
-export const NIGHT_KILN_MAINTENANCE_AUTHOR_MAP='night-kiln-maintenance-dry-shoulder-study@1';
+import { NIGHT_KILN_MAINTENANCE_AUTHOR_MAP } from '../server/src/world/chapters/kiln_archive_case_scene.ts';
+export { NIGHT_KILN_MAINTENANCE_AUTHOR_MAP, buildNightKilnMaintenanceAuthorScene } from '../server/src/world/chapters/kiln_archive_case_scene.ts';
 const cell=(x:number,y:number):KilnCell=>Object.freeze([x,y] as const);
 const n=KILN_NODES;
 const k3Shoulder=cell(46,29);
@@ -51,21 +49,3 @@ export const NIGHT_KILN_MAINTENANCE_AUTHOR=Object.freeze({
   preservedEmptySocket:KILN_EMPTY_SOCKET,
   preservedRehearsalMarkers:KILN_PROBE_MARKS,
 });
-
-/** Spare floor for future work, not an installation. Keep the old empty
- * socket/lever and its planned checkout meanings; no crate or actuator is
- * placed on the new reserved candidate cells. */
-export function buildNightKilnMaintenanceAuthorScene() {
-  const base=buildKilnArchiveWalkScene();
-  if (base.width!==96 || base.height!==64 || base.engineSize!==96 || base.mapVersion!==KILN_ARCHIVE_K9_MAP)
-    throw Error('Unexpected Night Kiln maintenance underlay');
-  const cells=withR2AuthorCoastPaving(base,[
-    [45,23,47,29], [44,23,44,25], // east local bypass, 24
-    [48,26,49,28], [41,10,43,11], // K3/K4 side shelves, 12
-    [78,38,79,39],                // K7 dry waiting extension, 4
-  ],BaseFluid.ROCK,40);
-  return Object.freeze({
-    width:base.width,height:base.height,engineSize:base.engineSize,cells,entry:base.entry,
-    mapVersion:NIGHT_KILN_MAINTENANCE_AUTHOR_MAP,underlay:KILN_ARCHIVE_K9_MAP,
-  });
-}
