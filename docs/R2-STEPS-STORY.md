@@ -160,9 +160,11 @@
 
 ## R2-QUE-04
 
+> [#845](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/845) 按窄批准已合：独立新私档只登记本人原首渡 G、H/F 与 M/N 实察、本人 J 原五粒分签、两侧实付磨粉原凭据四段。原普通/旧 W0/W1/K 选项不并装或借权，正式全章为空、无新奖励或通行，未启用或运行。
+
 > **当班条件**　按[河原四岗首班](R2-ORCHARD-DAY-SHIFTS.md)核实禾子、老浆、渡工。只读到岗不能代扣原粮或推进章末，写入时需在同一事务复核。
 
-> 执行中：`sol_quest_1222`｜本人固定首磨的私版源码候选已独立静审：真首渡到 G、同访 H/F 与两台制动原单、本人 J 原五粒及两侧实磨；不凭公水、队友、旧访或 K 托管补记。候选未合入、未获启用批准，现有正式固定全章仍关闭，无新奖励或通行。
+> 执行中：`sol_quest_1222`｜本人固定首磨的独立私版 #845 已按窄批准合入：真首渡到 G、同访 H/F 与两台制动原单、本人 J 原五粒及两侧实磨；不凭公水、队友、旧访或 K 托管补记。源码已合但未启用，现有正式固定全章仍关闭，无新奖励或通行。
 >
 > [#775](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/775) J 原批五粒分签、[#786](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/786) M/N 本访两侧分别扣两麦出一粉、[#807](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/807) 本人双秤原粉 K 本地交托各自按窄批准合入，均未实际启用或运行；K 不等于装船、运输、返粉或结章。
 
