@@ -1,5 +1,6 @@
+import { withR2AuthorCoastPaving } from './r2_local_dry_retreat.ts';
 import { BaseFluid, Elevation, type TileFields } from '../../../../shared/types/tile.ts';
-import { buildSaltTideBeaconStoryScene } from './salt_tide_beacon_story_scene.ts';
+import { buildSaltTideBeaconStoryScene, SALT_STORY_WATER } from './salt_tide_beacon_story_scene.ts';
 import { SALT_TIDE_NODES, type SaltTideCell } from './salt_tide_strait_scene.ts';
 
 export const SALT_ARCHIVE_LANDING_MAP = 'salt-tide-strait-archive-walk@1';
@@ -40,4 +41,39 @@ export function buildSaltArchiveLandingScene() {
   if([SALT_TIDE_NODES.cloudClosed,SALT_TIDE_NODES.arenaClosed].some(([x,y])=>tiles[k(x,y)]?.obj!==351))
     throw Error('T10 never opens Cloud or the arena');
   return Object.freeze({...base,mapVersion:SALT_ARCHIVE_LANDING_MAP,tiles:Object.freeze(tiles)});
+}
+
+export const SALT_EAST_SHORE_AUTHOR_MAP='salt-tide-strait-east-bank-shoulder-study@1';
+/** One stable Salt map can retain the already-authored T10 interior dry
+ * path; the added eastern local walk cannot mount a ferry or an archive gate. */
+export function buildSaltEastShoreAuthorScene() {
+  const base=buildSaltArchiveLandingScene();
+  if (base.width!==104 || base.height!==72 || base.engineSize!==104 || base.mapVersion!==SALT_ARCHIVE_LANDING_MAP)
+    throw Error('Unexpected Salt coastal underlay');
+  const cells=withR2AuthorCoastPaving(base,[[13,34,19,36],[17,31,19,33],[20,31,23,33]],BaseFluid.GRASS,42);
+  const initialAmounts=new Array<number>(cells.length).fill(0);
+  const [x,y]=SALT_STORY_WATER.at;
+  initialAmounts[y*base.engineSize+x]=SALT_STORY_WATER.amount;
+  return Object.freeze({
+    width:base.width,height:base.height,engineSize:base.engineSize,cells,initialAmounts:Object.freeze(initialAmounts),
+    mapVersion:SALT_EAST_SHORE_AUTHOR_MAP,underlay:SALT_ARCHIVE_LANDING_MAP,
+  });
+}
+
+export const SALT_HIGH_BANK_MAINTENANCE_AUTHOR_MAP='salt-tide-strait-high-bank-maintenance-study@1';
+/** Two off-line dry recesses and a dry western rise. The original deep
+ * basin, its separating rock, source amount and marker readings do not change. */
+export function buildSaltHighBankMaintenanceAuthorScene() {
+  const base=buildSaltEastShoreAuthorScene();
+  if (base.width!==104 || base.height!==72 || base.engineSize!==104 || base.mapVersion!==SALT_EAST_SHORE_AUTHOR_MAP)
+    throw Error('Unexpected Salt maintenance underlay');
+  const [x,y]=SALT_STORY_WATER.at,i=y*base.engineSize+x,t=base.cells[i];
+  if (t?.elev!==Elevation.DEEP || t.base!==BaseFluid.SHALLOW_WATER || t.floor!==0 || t.obj!==0 ||
+      base.initialAmounts[i]!==SALT_STORY_WATER.amount) throw Error('Missing original Salt standing basin');
+  const cells=withR2AuthorCoastPaving({...base,tiles:base.cells},[
+    [33,29,35,43], // western dry rise, 45
+    [37,48,39,50], // T3 empty service recess, 9
+    [70,33,70,35], // T6 freight layby, only old inland rock, 3
+  ],BaseFluid.GRASS,57);
+  return Object.freeze({...base,mapVersion:SALT_HIGH_BANK_MAINTENANCE_AUTHOR_MAP,underlay:SALT_EAST_SHORE_AUTHOR_MAP,cells});
 }
