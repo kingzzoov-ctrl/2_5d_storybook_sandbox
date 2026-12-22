@@ -144,7 +144,7 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
     else throw Error('Unexpected native resident transaction');
   };
   store.adjustNpcItem=()=>{throw Error('Orchard NPC trade is not installed');};
-  const port=world.npcLiveWorld();
+  const port=world.npcLiveWorld('move-and-attend');
   const routes=dayShifts?orchardShiftRoutes(host,scope,dry):null;
   const live=createNpcLive(port,defs,room,743,store,undefined,undefined,routes?.path);
   if(!idle()||!here()||!owns('installing')||!sealed()||!backed())throw Error('Changed resident load');
