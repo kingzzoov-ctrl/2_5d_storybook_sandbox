@@ -25,6 +25,7 @@ import { BodyState } from '../../../shared/types/physics.ts';
 /* ★ 唯一的跨层 import:WSA1 解码/裁剪器(理由见文件头第 1 条)。
    `import type` 与值导入分开写:类型面不进运行时,裁剪函数才进。 */
 import { fitWorldArchive, type ArchiveTrimReport } from '../world/archive.ts';
+import type { SqlConnection, SqliteDb } from './driver.sqlite.ts';
 
 /* ═══════════════════════════ 1. 依赖注入契约 ═══════════════════════════ */
 
@@ -2192,6 +2193,82 @@ export interface PlayerLedgerSnapshot {
 
 const roomAssetMetadataSources = new WeakMap<PlayerLedgerSnapshot, { db: DbLike; userId: string }>();
 
+export const ORDINARY_FINALE_REPORT_ID = 'quest_finale_finale4';
+const ORDINARY_FINALE_TOWN_KEY = '$v1FinaleTown';
+type OrdinaryFinaleTownFact = Readonly<{ roomId: string; stage: 1 | 2 }>;
+type OrdinaryFinaleTownWire = readonly [version: 1, roomId: string, stage: 1 | 2];
+
+export function isOrdinaryFinaleTownRoomId(roomId: string): boolean {
+  return roomId.length > 0 && roomId.length <= 32 && !/[^A-Za-z0-9_-]/.test(roomId);
+}
+const ordinaryFinaleTownReads = new WeakMap<PlayerLedgerRead, OrdinaryFinaleTownFact>();
+
+type OrdinaryFinaleUsersBaseline = Readonly<{ users: string; roomsAudit: string }>;
+let ordinaryFinaleUsersBaseline: OrdinaryFinaleUsersBaseline | undefined;
+const schemaLf = (sql: unknown): string | undefined => typeof sql === 'string' ? sql.replace(/\r\n/g, '\n') : undefined;
+
+function originalFinaleUsersBaseline(): OrdinaryFinaleUsersBaseline | undefined {
+  if (ordinaryFinaleUsersBaseline !== undefined) return ordinaryFinaleUsersBaseline;
+  const ddl = schemaLf(readSchemaSql());
+  const users = ddl?.match(/^CREATE TABLE IF NOT EXISTS users \(\n[\s\S]*?^\);/m)?.[0];
+  const audit = ddl?.match(/^CREATE TRIGGER IF NOT EXISTS trg_rooms_status_change\n[\s\S]*?^END;/m)?.[0];
+  if (users === undefined || audit === undefined) return undefined;
+  ordinaryFinaleUsersBaseline = Object.freeze({
+    users: users.replace('CREATE TABLE IF NOT EXISTS ', 'CREATE TABLE ').slice(0, -1),
+    roomsAudit: audit.replace('CREATE TRIGGER IF NOT EXISTS ', 'CREATE TRIGGER ').slice(0, -1),
+  });
+  return ordinaryFinaleUsersBaseline;
+}
+
+/** Optional witness authority only; the old ordinary writer never depends on this predicate. */
+export function ordinaryFinaleTownNativeUsers(conn: SqlConnection, file: string, active: boolean): boolean {
+  try {
+    if (!file || file === ':memory:' || conn.nativeTransactionStatusSupported !== true ||
+        conn.isTransactionActive?.() !== active || conn.get('PRAGMA foreign_keys', [])?.foreign_keys !== 1 ||
+        conn.get('PRAGMA writable_schema', [])?.writable_schema !== 0 ||
+        conn.get('PRAGMA ignore_check_constraints', [])?.ignore_check_constraints !== 0) return false;
+    const databases = conn.all('PRAGMA database_list', []);
+    if (databases.filter(r => r.name === 'main' && r.file === file).length !== 1 ||
+        databases.some(r => r.name !== 'main' && r.name !== 'temp') ||
+        conn.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1', []) !== undefined) return false;
+    const nativeUsers = conn.all("PRAGMA main.table_list('users')", []);
+    if (nativeUsers.length !== 1 || !nativeUsers.some(r => r.schema === 'main' && r.name === 'users' && r.type === 'table')) return false;
+    const actual = conn.all("SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE type='trigger' OR "+
+      "name COLLATE NOCASE = 'users' OR tbl_name COLLATE NOCASE = 'users'", []);
+    const expected = originalFinaleUsersBaseline();
+    return expected !== undefined && actual.length === 3 &&
+      actual.some(r => r.type === 'table' && r.name === 'users' && r.tbl_name === 'users' && schemaLf(r.sql) === expected.users) &&
+      actual.some(r => r.type === 'index' && r.name === 'sqlite_autoindex_users_1' && r.tbl_name === 'users' && r.sql === null) &&
+      actual.some(r => r.type === 'trigger' && r.name === 'trg_rooms_status_change' && r.tbl_name === 'rooms' &&
+        schemaLf(r.sql) === expected.roomsAudit);
+  } catch { return false; }
+}
+
+function parseOrdinaryFinaleTownFact(raw: unknown): OrdinaryFinaleTownFact | undefined {
+  if (!Array.isArray(raw) || raw.length !== 3 || raw[0] !== 1 || typeof raw[1] !== 'string' ||
+      !isOrdinaryFinaleTownRoomId(raw[1]) || (raw[2] !== 1 && raw[2] !== 2)) return undefined;
+  return Object.freeze({ roomId: raw[1], stage: raw[2] });
+}
+
+/** Authoritative cold use is stricter than carrying the already stored field through a save. */
+export function ordinaryFinaleTownFactOf(own: PlayerLedgerObservation): OrdinaryFinaleTownFact | undefined {
+  return own.kind === 'canonical-empty' || own.kind === 'canonical-positive'
+    ? ordinaryFinaleTownReads.get(own.ledger) : undefined;
+}
+
+type OrdinaryFinaleTownLedger = Readonly<{
+  db: SqliteDb; connection: SqlConnection; file: string; userId: string; roomId: string; issued: boolean; returned: boolean;
+}>;
+const ordinaryFinaleTownLedgerSources = new WeakMap<PlayerLedgerSnapshot, OrdinaryFinaleTownLedger>();
+
+/** Only the original ordinary asset writer tags its exact per-player snapshot, never the legacy hot quest ledger. */
+export function markOrdinaryFinaleTownLedger(db: SqliteDb, connection: SqlConnection, file: string, userId: string,
+  ledger: PlayerLedgerSnapshot, roomId: string, issued: boolean, returned: boolean): void {
+  if (isOrdinaryFinaleTownRoomId(roomId) && (issued || returned)) {
+    ordinaryFinaleTownLedgerSources.set(ledger, { db, connection, file, userId, roomId, issued, returned });
+  }
+}
+
 /** 同库本人的房间纯元数据导出标记；不序列化，也不授权写入。 */
 export function markRoomAssetMetadataLedger(db: DbLike, userId: string, ledger: PlayerLedgerSnapshot): void {
   roomAssetMetadataSources.set(ledger, { db, userId });
@@ -2237,6 +2314,7 @@ export interface PlayerLedgerRead {
  */
 function serializePlayerLedger(
   ledger: PlayerLedgerSnapshot,
+  ordinaryFinale?: OrdinaryFinaleTownFact,
 ): { json: string; kept: number; dropped: number; total: number } {
   const entries: [number, number][] = [];
   let dropped = 0;
@@ -2256,7 +2334,7 @@ function serializePlayerLedger(
   }
   const rawTotal = ledger.total;
   const total = Number.isFinite(rawTotal) && rawTotal >= 0 ? Math.trunc(rawTotal) : 0;
-  const obj: Record<string, number | Record<string, number> | string[]> = {
+  const obj: Record<string, number | Record<string, number> | string[] | OrdinaryFinaleTownWire> = {
     [PLAYER_LEDGER_VERSION_KEY]: PLAYER_LEDGER_VERSION,
     [PLAYER_LEDGER_TOTAL_KEY]: total,
   };
@@ -2272,6 +2350,7 @@ function serializePlayerLedger(
   /* ★ L7:见证账。空 / 缺省 / 非数组 / 全是垃圾 ⇒ 不写,没见证过的玩家落盘字节与改前逐字节相同;排在 `$q`、`$m` 之后(末尾追加)。 */
   const witness = sanitizeWitnessIds(ledger.witness, PLAYER_LEDGER_WITNESS_MAX);
   if (witness.length > 0) obj[PLAYER_LEDGER_WITNESS_KEY] = witness;
+  if (ordinaryFinale !== undefined) obj[ORDINARY_FINALE_TOWN_KEY] = [1, ordinaryFinale.roomId, ordinaryFinale.stage] as const;
   return { json: JSON.stringify(obj), kept, dropped, total };
 }
 
@@ -2321,7 +2400,7 @@ function parsePlayerLedger(raw: unknown): PlayerLedgerRead | undefined {
      没有这个键(旧库)⇒ 空且不标坏。读口不在这里截断条数:读回的过滤交给房间(只认内容表里的 Boss)。 */
   const rawWitness = obj[PLAYER_LEDGER_WITNESS_KEY];
   const witnessAbsent = !Object.prototype.hasOwnProperty.call(obj, PLAYER_LEDGER_WITNESS_KEY);
-  return {
+  const ledger: PlayerLedgerRead = {
     counts,
     total: readable ? storedTotal : sum,
     drift: readable ? storedTotal !== sum : false,
@@ -2332,6 +2411,9 @@ function parsePlayerLedger(raw: unknown): PlayerLedgerRead | undefined {
     witness: sanitizeWitnessIds(rawWitness, Number.POSITIVE_INFINITY),
     witnessInvalid: !witnessAbsent && !Array.isArray(rawWitness),
   };
+  const ordinaryFinale = parseOrdinaryFinaleTownFact(obj[ORDINARY_FINALE_TOWN_KEY]);
+  if (ordinaryFinale !== undefined) ordinaryFinaleTownReads.set(ledger, ordinaryFinale);
+  return ledger;
 }
 
 /**
@@ -2380,6 +2462,45 @@ function mergeStoredWitnessInto(ledger: PlayerLedgerSnapshot, row: PlayerRecord)
 
 /** Optional native caller receipt only. It is not committed until its original outer root finishes. */
 export type NativePlayerLedgerWriteObserver=(actorId:string, source:PlayerLedgerSnapshot, dropped:number)=>void;
+
+/** Since the same users row may be saved from another room, always carry its own strict private field.
+ * Neither carrying it nor losing the legacy hot quest ledger creates a return or restores an old quest.
+ */
+function ordinaryFinaleTownForSave(db: DbLike, userId: string, source: PlayerLedgerSnapshot, row: PlayerRecord,
+  ledger: PlayerLedgerSnapshot): OrdinaryFinaleTownFact | undefined {
+  const candidate = ordinaryFinaleTownLedgerSources.get(source);
+  const claim = candidate !== undefined && candidate.db === db && candidate.userId === userId ? candidate : undefined;
+  const nativeClaim = (): boolean => claim !== undefined && claim.db.connection() === claim.connection &&
+    ordinaryFinaleTownNativeUsers(claim.connection, claim.file, true);
+  const raw = row.inventory_json;
+  if (row.id !== userId || typeof raw !== 'string') return undefined;
+  const hasPrivateField = raw.includes(JSON.stringify(ORDINARY_FINALE_TOWN_KEY));
+  if (claim === undefined && !hasPrivateField) return undefined;
+  const cold = parsePlayerLedger(raw);
+  if (cold === undefined) return undefined;
+  const previous = ordinaryFinaleTownReads.get(cold);
+  const outgoingOwnCompletion = (): boolean => {
+    const json = serializePlayerLedger(ledger).json;
+    const outgoing = parsePlayerLedger(json);
+    return outgoing !== undefined && outgoing.quests[ORDINARY_FINALE_REPORT_ID] === 2 &&
+      isCanonicalStoredPlayerLedger(json, outgoing);
+  };
+  if (previous !== undefined) {
+    // A normal writer can record a mismatched bag total. Preserve the exact writer-shaped
+    // old private field without treating such an inventory row as authority to advance.
+    if (serializePlayerLedger(cold, previous).json !== raw) return undefined;
+    if (claim?.returned === true && previous.roomId === claim.roomId && previous.stage === 1 &&
+        cold.quests[ORDINARY_FINALE_REPORT_ID] === 2 && isCanonicalStoredPlayerLedger(raw, cold) &&
+        outgoingOwnCompletion() && nativeClaim()) return { roomId: previous.roomId, stage: 2 };
+    return previous;
+  }
+  const coldFinal = cold.quests[ORDINARY_FINALE_REPORT_ID];
+  // The original receipt already established absence before creating this room-local claim.
+  // An ordinary save may meanwhile have persisted the original q4, but cannot create this claim.
+  if (hasPrivateField || claim?.issued !== true || (coldFinal !== undefined && coldFinal !== 2) ||
+      !isCanonicalStoredPlayerLedger(raw, cold) || !outgoingOwnCompletion() || !nativeClaim()) return undefined;
+  return { roomId: claim.roomId, stage: 1 };
+}
 
 /**
  * 批量落库玩家背包账(唯一写口;一次调用 = **一个事务**)。
@@ -2437,7 +2558,11 @@ export function savePlayerLedgers(
       /* ★ WS-FND-304:带「差事账未读回」标记的玩家,用这次本来就要做的 `getUser` 读到的行并入库里现有的 `$q`
          (读与写在同一个事务里);无标记 ⇒ 原样整行覆盖,落盘字节与改前逐字节相同。 */
       /* ★ L7:见证账同理(各管各的标记 `mergeStoredWitness`),取并集;无标记 ⇒ 原样返回同一对象,字节不变。 */
-      const ser = serializePlayerLedger(mergeStoredWitnessInto(mergeStoredQuestsInto(patch, stored), stored));
+      const merged = mergeStoredWitnessInto(mergeStoredQuestsInto(patch, stored), stored);
+      let ordinaryFinale: OrdinaryFinaleTownFact | undefined;
+      try { ordinaryFinale = ordinaryFinaleTownForSave(db, userId, ledger, stored, merged); }
+      catch { /* An unconfirmed optional field cannot block the original ledger save. */ }
+      const ser = ordinaryFinale === undefined ? serializePlayerLedger(merged) : serializePlayerLedger(merged, ordinaryFinale);
       const changed = db.update('users', { id: userId }, {
         inventory_json: ser.json,
         updated_at: nowMs,
@@ -2490,7 +2615,7 @@ function isCanonicalStoredPlayerLedger(raw: string, ledger: PlayerLedgerRead): b
     if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(count) || count <= 0) return false;
   }
   /* 只作比对：正规写器原样往返才给严格标签。容错解析的结果仍原样交给普通读回。 */
-  try { return serializePlayerLedger(ledger).json === raw; } catch { return false; }
+  try { return serializePlayerLedger(ledger, ordinaryFinaleTownReads.get(ledger)).json === raw; } catch { return false; }
 }
 
 /** 只辨认可无损读出的旧十进制物品，不以容错解析结果代替原始键值。 */
