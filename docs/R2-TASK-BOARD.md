@@ -140,14 +140,14 @@
 
 [后代可复用部件键作者稿](R2-NPC-04-BORN-LOOK-STAGE-KEYS.author.json) 只定义同一出生键的版本、阶段骨架和缺件不重抽规则；没有新增图、生产渲染或出生读权。 [绯樱 W1 至 W3 原干路作者稿](R2-WLD-04-CRIMSON-W1-W2-W3-DRY-RETURN.author.json) 只记已铺外台原路径、共同窄口和训练状态边界，不开汤屋门或正式任务。 [河原第一株复查作者稿](R2-QUE-04-ORCHARD-ORIGINAL-SOW-REVISIT.author.json) 旧播种回执只记历史；须本人当前核实同一未割原株、原脚和安全退步，才出本访回看指引。不接过界／离线或记新收成。
 
-**当前认领｜12 月 21 日 18:30 轮（北京时间）｜基线 `e9cf296`**：仅静态推进；认领不等于运行验收。
+**当前认领｜12 月 22 日 10:00 轮（北京时间）｜基线 `083aba9`**：仅静态推进；认领不等于运行验收。
 
-- `sol_host_1050` 执行中：[INT-03](R2-STEPS-HOST.md#r2-int-03)，双磨实际流体单步与结果不明时的同档停写。
-- `sol_world_1050` 执行中：[WLD-02](R2-STEPS-WORLD.md#r2-wld-02)，河原新增名册保留真实服务脚，初生站位与巡走分开。
-- `sol_quest_1050` 执行中：[QUE-06](R2-STEPS-STORY.md#r2-que-06)，普通线子项：同人首次交付与下一固定任务实状态。
-- `sol_combat_1050` 执行中：[CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02)，普通木剑、背包、耐久与技能的首个真实装备写口。
-- `sol_economy_1050` 执行中：[ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03)，普通工作站的真实原扣、产物与消费，保原库存。
-- `sol_life_1050` 执行中：[NPC-02](R2-STEPS-LIFE.md#r2-npc-02)，河原已接附近居民读口的真帧、真访次与后置对白条件。
+- `sol_host_1222` 执行中：[INT-03](R2-STEPS-HOST.md#r2-int-03)，双磨实际流体单步与结果不明时的同档停写。
+- `sol_world_1222` 执行中：[WLD-02](R2-STEPS-WORLD.md#r2-wld-02)，河原新增名册保留真实服务脚，初生站位与巡走分开。
+- `sol_quest_1222` 执行中：[QUE-06](R2-STEPS-STORY.md#r2-que-06)，普通线子项：同人首次交付与下一固定任务实状态。
+- `sol_combat_1222` 执行中：[CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02)，普通木剑、背包、耐久与技能的首个真实装备写口。
+- `sol_economy_1222` 执行中：[ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03)，普通工作站的真实原扣、产物与消费，保原库存。
+- `sol_life_1222` 执行中：[NPC-02](R2-STEPS-LIFE.md#r2-npc-02)，河原已接附近居民读口的真帧、真访次与后置对白条件。
 
 **上一轮静审作者稿（均未接线）**
 
