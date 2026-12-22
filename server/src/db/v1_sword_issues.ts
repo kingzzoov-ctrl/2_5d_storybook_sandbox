@@ -1,5 +1,6 @@
 import type { SqlConnection, SqliteDb } from './driver.sqlite.ts';
-import { observePlayerLedger, type PlayerLedgerSnapshot } from './repo.ts';
+import { observePlayerLedger, type NativePlayerLedgerWriteObserver, type PlayerLedgerSnapshot } from './repo.ts';
+import { hasSwordCustodySchema, installSwordCustody, openSwordCustody, type SwordCustody } from './v1_sword_custody.ts';
 
 export const V1_SWORD_SAVE_MARKER = 'v1_sword_source_installation';
 const ISSUES = 'v1_sword_source_issue';
@@ -26,6 +27,8 @@ export interface SwordIssueDraft {
 
 /** A room prepares one attachment for its original ordinary asset transaction. */
 export interface SwordCheckpoint {
+  readonly assertCustodyRoot?: (active:boolean)=>void;
+  readonly observeSavedLedger?: NativePlayerLedgerWriteObserver;
   append(): void;
   confirm(): void;
 }
@@ -34,6 +37,7 @@ export interface SwordSourceWriter {
   readonly db: SqliteDb;
   readonly roomId: string;
   readonly epoch: number;
+  readonly custody: SwordCustody | null;
   allocate(actor: string, frame: number, countAfter: number): SwordIssueDraft;
   append(pending: readonly SwordIssueDraft[], ledgers: ReadonlyMap<string, PlayerLedgerSnapshot>): void;
   confirms(pending: readonly SwordIssueDraft[]): boolean;
@@ -60,11 +64,15 @@ function nativePhase(c: SqlConnection, active: boolean): boolean {
 }
 
 /** Read-only format and room check; the driver uses this before any normal boot write. */
-export function readSwordSourceEpoch(c: SqlConnection, roomId: string, allowUnclaimed = false): number {
+export function readSwordSourceEpoch(
+  c:SqlConnection, roomId:string, allowUnclaimed=false, requireCustody=false,
+):number {
   const schema=(name:string) => c.get("SELECT sql FROM main.sqlite_master WHERE type='table' AND name=?",[name])?.sql;
   if (schema(V1_SWORD_SAVE_MARKER)!==INSTALL_SQL || schema(ISSUES)!==ISSUE_SQL ||
       c.get("SELECT 1 FROM main.sqlite_master WHERE type='trigger' AND tbl_name IN (?,?) LIMIT 1",
         [V1_SWORD_SAVE_MARKER,ISSUES])!==undefined) throw Error('Unrecognized V1 sword source schema');
+  const custody=hasSwordCustodySchema(c); // Recognized absent is legacy history-only, never an in-place upgrade.
+  if (requireCustody&&!custody) throw Error('Original V1 sword custody schema disappeared');
   const old=c.get(`SELECT room_id,format,epoch FROM main.${V1_SWORD_SAVE_MARKER} WHERE singleton=1`,[]), n=old?.epoch;
   if (!roomId || old===undefined || old.room_id!==roomId || old.format!==FORMAT || typeof n!=='number' ||
       !Number.isSafeInteger(n) || n < (allowUnclaimed ? 0 : 1)) throw Error('Wrong V1 sword installation');
@@ -91,7 +99,7 @@ export function claimSwordSourceResume(c: SqlConnection, roomId: string, expecte
 
 const writerDatabases = new WeakSet<SqliteDb>();
 
-/** Historical, local-to-this-save #711 units only. No current ownership or equipment. */
+/** Local-to-this-save #711 history, and optional current-epoch custody on a new private save. No equipment. */
 export function openSwordSourceWriter(db: SqliteDb, roomId: string, resumedEpoch: number | null): SwordSourceWriter {
   const c=db.connection();
   const phase=(active:boolean) => db.connection()===c && nativePhase(c,active);
@@ -104,10 +112,13 @@ export function openSwordSourceWriter(db: SqliteDb, roomId: string, resumedEpoch
     c.exec(`${INSTALL_SQL};\n${ISSUE_SQL};`);
     if (c.run(`INSERT INTO main.${V1_SWORD_SAVE_MARKER}(singleton,room_id,format,epoch) VALUES(1,?,?,0)`,
       [roomId,FORMAT]).changes!==1) throw Error('V1 sword installation did not write once');
+    installSwordCustody(c);
     return advanceSwordEpoch(c,roomId,0,true);
   });
+  const custodyEnabled=hasSwordCustodySchema(c);
   const owns=(active:boolean) => {
     if (!phase(active)) return false;
+    if (custodyEnabled) return readSwordSourceEpoch(c,roomId,false,true)===epoch;
     const m=c.get(`SELECT room_id,format,epoch FROM main.${V1_SWORD_SAVE_MARKER} WHERE singleton=1`,[]);
     return m!==undefined && m.room_id===roomId && m.format===FORMAT && m.epoch===epoch;
   };
@@ -116,7 +127,7 @@ export function openSwordSourceWriter(db: SqliteDb, roomId: string, resumedEpoch
   const issued=new WeakSet<SwordIssueDraft>();
   const read=(d:SwordIssueDraft) => c.get(`SELECT actor_id,frame,count_after,item_id,ordinal FROM main.${ISSUES} WHERE epoch=? AND seq=?`,[epoch,d.seq]);
   const writer: SwordSourceWriter = {
-    db,roomId,epoch,
+    db,roomId,epoch,custody:openSwordCustody(db,epoch,owns),
     allocate(actor,frame,countAfter) {
       if (!actor || !Number.isSafeInteger(frame) || frame<0 || !Number.isSafeInteger(countAfter) || countAfter<1 || seq>=Number.MAX_SAFE_INTEGER) {
         throw Error('Invalid V1 sword craft basis');
