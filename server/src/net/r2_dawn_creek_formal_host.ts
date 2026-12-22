@@ -291,6 +291,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     safeCellAt:(x,y)=>host.creek.safeCellAt(x,y), fluid:()=>host.creek.fluid(),
     ownCommittedWork:(a,r,s)=>host.creek.ownCommittedWork(a,r,s),
     latestMinimumCommission:()=>joint()?host.creek.latestMinimumCommission():null,
+    pinOwnD2Recovery:(s,pin,revision)=>joint()?host.creek.pinOwnD2Recovery?.(s,pin,revision)??null:null,
     routeChangeIsClear:(a,current,target)=>joint()&&host.creek.routeChangeIsClear?.(a,current,target)===true,
     reclaimReceivedMail:(s,a,seq)=>joint()&&host.creek.reclaimReceivedMail?.(s,a,seq)===true,
     partyFor:(a)=>host.creek.partyFor(a),partyCompletion:(e)=>host.creek.partyCompletion(e),
