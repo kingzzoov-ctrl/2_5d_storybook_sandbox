@@ -75,6 +75,7 @@ import { LIVING_WORLD_DDL } from '../db/livingworld_schema.ts';
 import { createMemoryLivingWorldStore } from '../db/livingworld_memory_store.ts';
 import { tickDueAtRate } from '../mobs/host.ts';
 import { dequantizePos, quantizePos } from '../../../shared/net/delta.ts';
+import { parseBedKey } from './bed_scan.ts';
 import {
   createBreedDriver, listBredChildren,
   type BreedChild, type BreedChildDialogue, type BreedDriverOptions, type BreedDriverStats,
@@ -85,7 +86,7 @@ import { createHarvestScanner, type HarvestRead, type HarvestReservation } from 
 import { createHuntScanner, HUNT_PLAYER_KEEPOUT, isResidentPrey, type HuntMobView, type HuntRead, type HuntReservation } from './hunt_scan.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
-import { isBoundOrdinaryFileNpcRoom, readForwardResidentBirth } from './npc_breed.ts';
+import { isBoundOrdinaryFileNpcRoom, readBreedState, readForwardResidentBirth } from './npc_breed.ts';
 import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
@@ -295,6 +296,12 @@ function nearestIn(list: readonly NpcLivePosition[], x: number, y: number, radiu
   return best === null ? null : { ...best };
 }
 
+function initialKidBrain(child: BreedChild): NpcBrainState {
+  const x = child.home.x + WIRE_OFFSET;
+  const y = child.home.y + WIRE_OFFSET;
+  return { v: 1, x, y, homeX: x, homeY: y, hp: 1, hunger: 0.3, energy: 0.9, social: 0.3, behavior: 'PATROL' };
+}
+
 /**
  * 孩子第一次入册:给还没有 `state.brain` 的孩子在**床格**落一份脑状态(家点 = 床格)。
  * 为什么不让内核自己懒初始化:内核对没有脑状态的行取「镇心附近的确定性散点」当位置与家点,孩子会一出生就被传送到镇子中央,
@@ -305,12 +312,7 @@ function seedKidBrains(store: LivingWorldStore, kids: readonly BreedChild[]): vo
   for (const c of kids) {
     const row = store.getNpc(c.npcId);
     if (row === null || readBrain(row.state) !== null) continue;
-    const x = c.home.x + WIRE_OFFSET;
-    const y = c.home.y + WIRE_OFFSET;
-    const brain: NpcBrainState = {
-      v: 1, x, y, homeX: x, homeY: y, hp: 1, hunger: 0.3, energy: 0.9, social: 0.3, behavior: 'PATROL',
-    };
-    store.upsertNpc({ ...row, state: { ...row.state, brain } });
+    store.upsertNpc({ ...row, state: { ...row.state, brain: initialKidBrain(c) } });
   }
 }
 
@@ -571,10 +573,33 @@ export function createNpcLive(
     const next = children.slice(0, kidSlots);
     const key = next.map((c) => c.npcId).join('|');
     if (key !== walkersKey) {
-      seedKidBrains(base, next);
+      // Require the FULL roster to add exactly one person, and that same
+      // newborn to enter the walking roster without evicting anyone.
+      let appended = false;
+      if (canReadHotCraft !== undefined && walkers.length > 0 && children.length === kids.length + 1 &&
+          next.length === walkers.length + 1 && new Set(children.map((c) => c.npcId)).size === children.length) {
+        const previous = new Map(kids.map((c) => [c.npcId, c]));
+        const missing = children.filter((c) => !previous.has(c.npcId));
+        const added = missing.length === 1 ? missing[0] : undefined;
+        const kept = new Set(walkers.map((c) => c.npcId));
+        if (previous.size === kids.length && added !== undefined && next.some((c) => c.npcId === added.npcId) &&
+            kept.size === walkers.length && walkers.every((old) => next.some((c) => c.npcId === old.npcId)) &&
+            children.every((c) => {
+              const old = previous.get(c.npcId);
+              return old === undefined || old.name === c.name && old.home.x === c.home.x && old.home.y === c.home.y;
+            })) {
+          appended = kidSim.appendOrdinaryNewborn?.(roomId, clockMs, [...kept], added.npcId, (row) => {
+            const bed = readBreedState(row.state).bed;
+            const actual = bed === undefined ? null : parseBedKey(bed.bedKey);
+            return row.roomId === roomId && row.npcId === added.npcId && row.name === added.name && actual !== null &&
+              actual.x === added.home.x && actual.y === added.home.y ? initialKidBrain(added) : null;
+          }) === true;
+        }
+      }
+      if (!appended) seedKidBrains(base, next);
       kidRoster.clear();
       for (const c of next) kidRoster.add(c.npcId);
-      kidSim.load(roomId, clockMs);
+      if (!appended) kidSim.load(roomId, clockMs);
       walkers = next;
       walkersKey = key;
     }
