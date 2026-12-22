@@ -70,7 +70,7 @@
  */
 
 import type { SqlConnection } from '../db/driver.sqlite.ts';
-import { isLazyLivingWorldStoreOf } from '../db/livingworld_lazy_store.ts';
+import { carryOriginalLivingBountyRead, isLazyLivingWorldStoreOf } from '../db/livingworld_lazy_store.ts';
 import { LIVING_WORLD_DDL } from '../db/livingworld_schema.ts';
 import { createMemoryLivingWorldStore } from '../db/livingworld_memory_store.ts';
 import { tickDueAtRate } from '../mobs/host.ts';
@@ -570,6 +570,9 @@ export function createNpcLive(
   const craftPort = ordinaryFile ? hotCraftStore.get(base) : undefined;
   let craftOwner: (() => boolean) | undefined;
   const craftConn = craftPort !== undefined && craftPort.roomId === roomId ? craftPort.conn : undefined;
+  // Only the existing self-open ordinary source plus its installed native
+  // WorldSim attachment, never an injected, design, sword or child view.
+  if(craftConn!==undefined)carryOriginalLivingBountyRead(base,store,craftConn,roomId,()=>craftOwner?.()===true);
   const canReadHotCraft = craftConn === undefined ? undefined : () => {
     if (craftConn === undefined || craftOwner?.() !== true) return false;
     return isLazyLivingWorldStoreOf(base, craftConn) &&

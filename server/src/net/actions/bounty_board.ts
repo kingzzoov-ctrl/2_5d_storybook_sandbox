@@ -222,7 +222,7 @@ export const bountyBoard: ActionHandler = (ctx: ActionContext): ActionOutcome =>
       },
     };
   } catch (e) {
-    /* 板内核在抛错前已回滚存储并靠 `give` 把交付物修复回包;这里只负责不让异常漏出动作层、并留一条可追查的日志。 */
+    /* 原生付款有可能仍待核。只交现有失败回执，不猜材料或报酬状态，也不重试。 */
     console.error(`[bounty] TURN_IN 异常 questId=${questId} actor=${ctx.actorId}:${e instanceof Error ? e.message : String(e)}`);
     return invalid('BOUNTY_TURN_IN_FAILED');
   }
