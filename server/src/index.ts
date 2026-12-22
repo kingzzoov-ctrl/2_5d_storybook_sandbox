@@ -118,7 +118,7 @@ import { STORY_NPCS, STORY_NPC_SPOTS } from './npc/story_npcs.ts';
 import { STORY_QUESTS } from './npc/story_quest_data.ts';
 import { setStoryWiring } from './npc/story_wiring.ts';
 import { bindNativeNpcPresence, createNpcLive } from './npc/npc_live.ts';
-import { bindOrdinaryBirthColourRoom, isBoundOrdinaryFileNpcRoom } from './npc/npc_breed.ts';
+import { bindOrdinaryBirthColourRoom, bindOrdinaryBornArchive, isBoundOrdinaryFileNpcRoom } from './npc/npc_breed.ts';
 import { breedChildDef, listBredChildDialogue } from './npc/breed_driver.ts';
 import type { BreedChildDialogue, BreedDriverOptions } from './npc/breed_driver.ts';
 import { addScore, partyStateOf } from './net/actions/start_party.ts';
@@ -632,6 +632,11 @@ export function createHost(
         let nightClock: (() => boolean | null) | undefined;
         if (typeof mainFile === 'string' && mainFile.length > 0 && mainFile !== ':memory:') {
           bindOrdinaryBirthColourRoom(lazyStore, roomId);
+          const birthArchiveConn = archiveDb.connection();
+          if (deps.overworld === true && deps.design !== true && deps.db === undefined &&
+              ordinaryAssetTransactionActive !== undefined && !isV1SwordNativeDb(archiveDb)) {
+            bindOrdinaryBornArchive(lazyStore, roomId, birthArchiveConn);
+          }
           const grid = sim.grid;
           // Use the same live night boundary as sensors and spawns; an old hook cannot keep a new world's watch.
           nightClock = () => sim.grid === grid && sim.roomId === roomId ? sim.isNightNow() : null;
