@@ -189,6 +189,8 @@
 
 [#795](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/795) 已合：溪湾内部未开放队伍对账前置，仅凭各本人原准备、原工作回执且不同人不共用工作号；提交人须同一原活访，等价工作另核真公共水，才在原事务记账。未证队员不推进；无真实组队工作生产者或入口，原单人、旧回执或奖励不改。仅静审，未运行。
 
+[#797](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/797) 已合：仅真实普通自开文件房的本人原冷整包确证不可读时，固定差事和原包导出保原字，不将坏包当真空发奖；纯闲聊、原未持冻结的合法旧包、真空及其他模式照旧。只有真实规范包且原冷热协调才解除。仅静审，未运行。
+
 [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
 
 [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
