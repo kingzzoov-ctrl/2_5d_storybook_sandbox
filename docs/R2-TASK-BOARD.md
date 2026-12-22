@@ -141,6 +141,14 @@
 
 [#761](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/761) 已合：原本人作物读口在同访真拾、连续原扣及冷热真包核实后可读首批剩余序号；确证耗尽为空，未知缺字段。不记当前五粒、不扣发、未接双磨/分粮。仅静审，未运行。
 
+[#763](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/763) 已合：[夜窑与潮盐新版作者图](R2-WLD-05-KILN-SALT-MAINTENANCE-TERRAIN.md)新增 40/57 格真实干路与空置候货、维护脚，保原物、封口和潮盐静态原水。仅作者选择，不接实机/故障/正式交通，未运行。
+
+[#764](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/764) 已合：原普通双亲本人已核的真实出生，保存八槽稳定未绑定候选索引，原成长/接位沿原出生来源；不重选、无素材绑定、不推定旧谱系，不接普通渲染。仅静审，未运行。
+
+[#765](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/765) 已合：原普通本人真实越区的原 FIFO 队头与同真实 raw 连接主动离场、#755 实空包俱可证时，只在原离场存档保原个人第4步。非队头、其它退出或未知原样，不改热账和原授予。双静审，未运行。
+
+[#766](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/766) 已合：原本人同访已发布的真种、收、拾链可证当前至少五粒时，原作物读口列逐批未耗原单位；混扣/未知不出证。不分粮、不磨粉、不授章。仅静审，未运行。
+
 [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
 
 [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
@@ -164,12 +172,12 @@
 
 **当前认领｜12 月 22 日 10:00 轮（北京时间）｜基线 `083aba9`**：仅静态推进；认领不等于运行验收。
 
-- `sol_host_1222` 执行中：[ECO-04](R2-STEPS-ECONOMY.md#r2-eco-04)，后续原单位来源与双磨/保种前置（10:17 轮，基线 `dda314e`；#761 原两粒读口已合，未勾）。
-- `sol_world_1222` 执行中：[WLD-05](R2-STEPS-WORLD.md#r2-wld-05)，夜窑与潮盐维修/货物旁路及真干空脚（10:22，基线 `4b094cf`；WLD-04 #760 作者地图已合，未勾）。
-- `sol_quest_1222` 执行中：[QUE-06](R2-STEPS-STORY.md#r2-que-06)，普通本人真越区个人章事件与断线存档（10:19，基线 `4b094cf`；#754 已合窄切，未勾）。
+- `sol_host_1222` 执行中：[ECO-04](R2-STEPS-ECONOMY.md#r2-eco-04)，J/M/N 原班同根、原磨脚与五粒真实分麦前置（10:37，基线 `5ab14dd`；#766 已合，未勾）。
+- `sol_world_1222` 执行中：[WLD-03](R2-STEPS-WORLD.md#r2-wld-03)，私有非启用第四房实际原生地图（10:35，基线 `ae3639c`；#763 已合，WLD-06 候选在审）。
+- `sol_quest_1222` 执行中：[QUE-06](R2-STEPS-STORY.md#r2-que-06)，真实 NPC 首按 T 的跨上下文重复防误用（10:35 轮；#765 已合窄切，未勾）。
 - `sol_combat_1222` 执行中：[CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02)，普通木剑、背包、耐久与技能的首个真实装备写口。
 - `sol_economy_1222` 执行中：[ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03)，原组件同根实格实包装配前置（10:24，基线 `aecabdc`；#759 保料已合，未勾）。
-- `sol_life_1222` 执行中：[NPC-04](R2-STEPS-LIFE.md#r2-npc-04)，真出生、本人键与可复用外观组合技术（10:17，基线 `cef7716`；NPC-02 #757 已合，未勾）。
+- `sol_life_1222` 执行中：[NPC-04](R2-STEPS-LIFE.md#r2-npc-04)，原已出生本人退隐、接位冷档证（10:35，基线 `ae3639c`；#764 已合窄切，未勾）。
 
 **上一轮静审作者稿（均未接线）**
 
