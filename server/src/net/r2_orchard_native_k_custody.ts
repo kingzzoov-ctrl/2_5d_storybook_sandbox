@@ -1,0 +1,242 @@
+/** Native private K first custody only: no withdrawal, freight or chapter. */
+import type { SqliteDb } from '../db/driver.sqlite.ts';
+import { observePlayerLedger } from '../db/repo.ts';
+import { ORCHARD_SITES } from '../world/chapters/orchard_valley_scene.ts';
+import { dawnCreekTransactionState } from './r2_dawn_creek_formal_host.ts';
+import { orchardMillLedgerHash, type OriginalOrchardKInventoryOwner, type OriginalOrchardKLoad } from './r2_orchard_mill_inventory_scope.ts';
+import type { OriginalOrchardKSource } from './r2_orchard_native_mill_product.ts';
+import type { RoomRuntime } from './room.ts';
+
+export const ORCHARD_NATIVE_K='orchard-native-k-custody@1';
+type Seat=Readonly<{actorId:string;visit:number}>;
+type Duty=Readonly<{frame:number;personId:'r2-orchard-ferryman';revision:1}>;
+type Host<S>=Readonly<{
+  db:SqliteDb;room:RoomRuntime;installation:string;
+  current(s:S,recovery:boolean):Seat|null;
+  detached(actor:string,visit:number):boolean;
+  currentFerry(s:S,root:object):Duty|null;
+  paidMills(s:S,root:object,j:string):OriginalOrchardKSource|null;
+  hold(value:boolean):void;
+}>;
+type Row=Readonly<{
+  j:string;request:string;west:string;east:string;seed:string;westUnits:string;eastUnits:string;
+  frame:number;before:string;after:string;flour:number;
+}>;
+type Pending<S>={
+  s:S;seat:Seat;request:string;root:object;duty:Duty;origin:OriginalOrchardKSource;load:OriginalOrchardKLoad;
+  plan?:Extract<ReturnType<RoomRuntime['stageVisitOriginalOrchardK']>,{ok:true}>;
+  next?:Row;committed:boolean;published:boolean;
+};
+const table='r2_orchard_first_k_custody_v1';
+const DDL=`(
+  installation TEXT NOT NULL,room TEXT NOT NULL,actor TEXT NOT NULL,visit INTEGER NOT NULL CHECK(visit>=2),
+  j TEXT NOT NULL,request TEXT NOT NULL,west TEXT NOT NULL,east TEXT NOT NULL CHECK(east<>west),
+  seed TEXT NOT NULL,west_units TEXT NOT NULL,east_units TEXT NOT NULL,
+  ferry_x INTEGER NOT NULL,ferry_y INTEGER NOT NULL,frame INTEGER NOT NULL CHECK(frame>=0),
+  before_hash TEXT NOT NULL,after_hash TEXT NOT NULL CHECK(after_hash<>before_hash),
+  flour INTEGER NOT NULL CHECK(flour>=0),
+  PRIMARY KEY(installation,actor,visit,j),UNIQUE(installation,actor,request)
+) STRICT`;
+const [ferryX,ferryY]=ORCHARD_SITES.ferryLedger.at;
+const key=(u:unknown):u is string=>typeof u==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(u);
+const hash=(u:unknown):u is string=>typeof u==='string'&&/^[a-f0-9]{64}$/.test(u);
+const int=(u:unknown,min=0):u is number=>typeof u==='number'&&Number.isSafeInteger(u)&&u>=min;
+const equal=(a:Seat|null,b:Seat)=>!!a&&a.actorId===b.actorId&&a.visit===b.visit;
+const sameDuty=(a:Duty|null,b:Duty)=>!!a&&a.frame===b.frame&&a.revision===b.revision&&a.personId===b.personId;
+const sameRow=(a:Row|null,b:Row)=>a!==null&&a.j===b.j&&a.request===b.request&&a.west===b.west&&a.east===b.east&&
+  a.seed===b.seed&&a.westUnits===b.westUnits&&a.eastUnits===b.eastUnits&&a.frame===b.frame&&
+  a.before===b.before&&a.after===b.after&&a.flour===b.flour;
+const sameOrigin=(a:OriginalOrchardKSource|null,b:OriginalOrchardKSource)=>!!a&&
+  a.actorId===b.actorId&&a.visit===b.visit&&a.j===b.j&&a.west===b.west&&a.east===b.east&&a.seed===b.seed&&
+  a.westUnits===b.westUnits&&a.eastUnits===b.eastUnits&&a.before===b.before&&a.flour===b.flour&&a.lastFrame===b.lastFrame;
+const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
+const unknown=()=>deny('orchard-k-custody-outcome-unconfirmed');
+const reply=(a:Seat,r:Row)=>Object.freeze({status:'own-orchard-k-receipt' as const,custody:'held-at-k' as const,
+  visit:a.visit,request:r.request,j:r.j,desk:Object.freeze([ferryX,ferryY] as const),itemId:163 as const,count:2 as const});
+
+export function bindOriginalOrchardK<S>(host:Host<S>){
+  const {db,room,installation}=host,sql=db.connection(),act=()=>dawnCreekTransactionState(sql)==='active',
+    idle=()=>dawnCreekTransactionState(sql)==='idle';
+  const keys=[table,table],names='name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=?';
+  let schemaPin:string|undefined,busy=false,staged:Pending<S>|undefined,held:Pending<S>|undefined;
+  let opening:Readonly<{s:S;seat:Seat;root:object}>|undefined;
+  const attempted=new Set<string>(),attemptLimit=256;
+  const ownsReadRoot=(s:S,root:object)=>act()&&opening?.root===root&&opening.s===s;
+  const ownsAttendanceRoot=(root:object)=>act()&&opening?.root===root;
+  const hasShadow=()=>sql.get('SELECT 1 FROM temp.sqlite_schema WHERE '+names+' LIMIT 1',keys)!==undefined;
+  function schemaIdentity(){
+    if(hasShadow())return undefined;
+    const rows=sql.all('SELECT type,name,tbl_name,rootpage,sql FROM main.sqlite_schema WHERE '+names+
+      ' ORDER BY name COLLATE BINARY LIMIT 4',keys);
+    if(rows.length!==3||!rows.every(r=>r.tbl_name===table&&int(r.rootpage,1)&&
+       (r.name===table?r.type==='table'&&r.sql===`CREATE TABLE ${table}${DDL}`:
+        r.type==='index'&&r.sql===null&&(r.name===`sqlite_autoindex_${table}_1`||r.name===`sqlite_autoindex_${table}_2`))))
+      return undefined;
+    return JSON.stringify(rows.map(r=>[r.name,r.rootpage]));
+  }
+  function schema(){
+    if(schemaPin===undefined||schemaIdentity()!==schemaPin)throw Error('Changed original K custody schema');
+  }
+  function install(){
+    if(!act()||hasShadow())throw Error('No original Orchard installation root');
+    sql.exec(`CREATE TABLE main.${table}${DDL}`);
+    schemaPin=schemaIdentity();
+    schema();
+  }
+  function decode(a:Seat,r:Record<string,unknown>):Row{
+    if(r.room!==room.id||r.visit!==a.visit||!key(r.j)||!key(r.request)||!key(r.west)||!key(r.east)||
+       r.east===r.west||r.ferry_x!==ferryX||r.ferry_y!==ferryY||!int(r.frame)||!int(r.flour)||
+       !hash(r.before_hash)||!hash(r.after_hash)||r.before_hash===r.after_hash||
+       typeof r.seed!=='string'||typeof r.west_units!=='string'||typeof r.east_units!=='string')
+      throw Error('Unknown original K custody row');
+    return {j:r.j,request:r.request,west:r.west,east:r.east,seed:r.seed,westUnits:r.west_units,eastUnits:r.east_units,
+      frame:r.frame,before:r.before_hash,after:r.after_hash,flour:r.flour};
+  }
+  function readJob(a:Seat,j:string){
+    schema();
+    const r=sql.get(`SELECT * FROM main.${table} WHERE installation=? AND actor=? AND visit=? AND j=?`,
+      [installation,a.actorId,a.visit,j]);
+    return r?decode(a,r):null;
+  }
+  function readRequest(a:Seat,request:string){
+    schema();
+    const r=sql.get(`SELECT * FROM main.${table} WHERE installation=? AND actor=? AND request=?`,
+      [installation,a.actorId,request]);
+    return r?decode(a,r):null;
+  }
+  const digest=(a:Seat)=>orchardMillLedgerHash(sql.get('SELECT inventory_json FROM main.users WHERE id=?',[a.actorId])?.inventory_json);
+  function stillOwned(c:Pending<S>,beforeInsert:boolean){
+    return act()&&staged===c&&opening?.root===c.root&&opening.s===c.s&&opening.seat===c.seat&&
+      equal(host.current(c.s,false),c.seat)&&sameDuty(host.currentFerry(c.s,c.root),c.duty)&&
+      sameOrigin(host.paidMills(c.s,c.root,c.origin.j),c.origin)&&
+      (!beforeInsert||readJob(c.seat,c.origin.j)===null)&&equal(host.current(c.s,false),c.seat)&&act();
+  }
+  const bagAuthority:OriginalOrchardKInventoryOwner=Object.freeze({
+    activeLoad(root){
+      const c=staged;
+      return c?.root===root&&stillOwned(c,true)?c.load:null;
+    },
+    committed(root,load,bag){
+      const c=held;
+      if(!c||c.root!==root||c.load!==load||!c.committed||!c.next||!c.plan||!idle())return false;
+      const current=readJob(c.seat,c.origin.j),planned=c.plan.bag;
+      return planned.before===bag.before&&planned.after===bag.after&&planned.wheatAfter===bag.wheatAfter&&
+        planned.flourAfter===bag.flourAfter&&sameRow(current,c.next)&&digest(c.seat)===bag.after&&idle();
+    },
+  });
+  function finish(c:Pending<S>,valid:(a:Seat)=>boolean){
+    if(held!==c||!idle()||!valid(c.seat))return unknown();
+    const r=readJob(c.seat,c.origin.j),d=digest(c.seat);
+    if(c.next&&c.plan&&sameRow(r,c.next)&&d===c.plan.bag.after&&idle()){
+      c.committed=true;
+      if(!c.published){
+        if(!c.plan.publish())return unknown();
+        c.published=true;
+      }
+      if(!idle()||!valid(c.seat))return unknown();
+      held=undefined;
+      host.hold(false);
+      return reply(c.seat,c.next);
+    }
+    if(!c.committed&&!c.published&&r===null&&d===c.load.bagBefore&&idle()&&valid(c.seat)){
+      held=undefined;
+      host.hold(false);
+      return deny('original-k-not-handed-over');
+    }
+    return unknown();
+  }
+  function handoff(s:S,j:unknown,request:unknown){
+    if(held)return unknown();
+    if(busy||!idle()||!key(request)||!key(j)||j===request)return deny('original-k-unavailable');
+    busy=true;
+    let attempt:Pending<S>|undefined;
+    try{
+      const a=host.current(s,false);
+      if(!a||!int(a.visit,2)||!idle())return deny('no-own-orchard-visit');
+      const out=sql.transaction(()=>{
+        if(!act()||!equal(host.current(s,false),a))return deny('no-own-orchard-visit');
+        const old=readRequest(a,request);
+        if(old)return old.j===j?reply(a,old):deny('original-k-request-conflict');
+        const runKey=JSON.stringify([a.actorId,a.visit,request]);
+        if(attempted.has(runKey))return deny('original-k-request-already-attempted');
+        if(attempted.size>=attemptLimit)return deny('original-k-attempt-register-unavailable');
+        if(readJob(a,j)!==null)return deny('original-k-job-already-handed-over');
+        const root=Object.freeze({});
+        opening={s,seat:a,root};
+        const duty=host.currentFerry(s,root),origin=host.paidMills(s,root,j);
+        if(!duty||duty.personId!=='r2-orchard-ferryman'||duty.revision!==1||!int(duty.frame)||
+           !origin||!equal(origin,a)||origin.j!==j||origin.lastFrame>=duty.frame)
+          return deny('need-original-k-ferryman-and-cargo');
+        const cold=observePlayerLedger(db,a.actorId),before=digest(a);
+        if(cold.kind!=='canonical-positive'||!hash(before)||origin.before!==before||
+           cold.ledger.counts.get(163)!==origin.flour||!int(origin.flour,2)||cold.ledger.counts.get(123)!==1)
+          return deny('original-k-two-mill-cargo-unconfirmed');
+        const load:OriginalOrchardKLoad=Object.freeze({...a,frame:duty.frame,request,
+          bagBefore:before,flourBefore:origin.flour,wheatBefore:1});
+        const c:Pending<S>={s,seat:a,request,root,duty,origin,load,committed:false,published:false};
+        staged=c;
+        if(!stillOwned(c,true))return deny('changed-original-k-ferryman-or-cargo');
+        attempted.add(runKey);
+        attempt=c;
+        const plan=room.stageVisitOriginalOrchardK(db,a.actorId,root);
+        if(!plan.ok){attempt=undefined;return deny(plan.reason);}
+        c.plan=plan;
+        const bag=plan.bag;
+        if(bag.before!==before||bag.flourAfter!==origin.flour-2||bag.wheatAfter!==1||
+           digest(a)!==bag.after||!plan.current()||!stillOwned(c,true))
+          throw Error('Unconfirmed original K custody cargo');
+        const next:Row={j,request,west:origin.west,east:origin.east,seed:origin.seed,
+          westUnits:origin.westUnits,eastUnits:origin.eastUnits,frame:duty.frame,before,after:bag.after,flour:bag.flourAfter};
+        c.next=next;
+        schema();
+        const written=sql.run(`INSERT INTO main.${table}(installation,room,actor,visit,j,request,west,east,seed,
+          west_units,east_units,ferry_x,ferry_y,frame,before_hash,after_hash,flour)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,[installation,room.id,a.actorId,a.visit,j,request,next.west,
+          next.east,next.seed,next.westUnits,next.eastUnits,ferryX,ferryY,next.frame,next.before,next.after,next.flour]);
+        if(written.changes!==1||!sameRow(readJob(a,j),next)||!sameRow(readRequest(a,request),next)||
+           digest(a)!==bag.after||!plan.current()||!stillOwned(c,false))throw Error('Unconfirmed K custody settlement');
+        return reply(a,next);
+      });
+      staged=undefined;
+      opening=undefined;
+      if(!attempt)return idle()&&equal(host.current(s,false),a)?out:unknown();
+      held=attempt;
+      const answer=finish(attempt,b=>equal(host.current(s,false),b));
+      if(held)host.hold(true);
+      return answer;
+    }catch{
+      if(attempt){held=attempt;host.hold(true);return unknown();}
+      return deny('original-k-unavailable');
+    }finally{staged=undefined;opening=undefined;busy=false;}
+  }
+  function reconcile(s:S,request:unknown){
+    const c=held;
+    if(!c||busy||request!==c.request)return deny('no-held-original-k-request');
+    busy=true;
+    try{return finish(c,a=>equal(host.current(s,true),a));}
+    catch{return unknown();}finally{busy=false;}
+  }
+  function readOwn(s:S,request:unknown){
+    if(busy||!idle()||!key(request))return deny('original-k-unavailable');
+    try{
+      const a=host.current(s,held!==undefined);
+      if(!a)return deny('no-own-original-k-receipt');
+      const r=readRequest(a,request),c=held;
+      if(!idle()||!equal(host.current(s,held!==undefined),a))return unknown();
+      if(c&&equal(a,c.seat)&&request===c.request){
+        if(!r||!c.next||!c.plan||!sameRow(r,c.next)||digest(a)!==c.plan.bag.after)return unknown();
+        return Object.freeze({status:'own-orchard-k-cold-only' as const,receipt:reply(a,r)});
+      }
+      return r?reply(a,r):deny('no-own-original-k-receipt');
+    }catch{return unknown();}
+  }
+  function settleRevoked(actor:string,visit:number){
+    const c=held;
+    if(!c||busy||c.seat.actorId!==actor||c.seat.visit!==visit)return false;
+    busy=true;
+    try{finish(c,()=>host.detached(actor,visit));return held===undefined;}
+    catch{return false;}finally{busy=false;}
+  }
+  return Object.freeze({install,ownsReadRoot,ownsAttendanceRoot,bagAuthority,
+    actions:Object.freeze({handoff,readOwn,reconcile}),settleRevoked});
+}
