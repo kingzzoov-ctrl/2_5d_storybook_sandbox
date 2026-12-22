@@ -69,6 +69,9 @@
  * 进入 / 退出故障态各 `console.warn` 一行,不会逐拍刷屏。启动期(构造里播种)的错误**不吞**,原样抛给装配层去降级。
  */
 
+import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { isLazyLivingWorldStoreOf } from '../db/livingworld_lazy_store.ts';
+import { LIVING_WORLD_DDL } from '../db/livingworld_schema.ts';
 import { createMemoryLivingWorldStore } from '../db/livingworld_memory_store.ts';
 import { tickDueAtRate } from '../mobs/host.ts';
 import { dequantizePos, quantizePos } from '../../../shared/net/delta.ts';
@@ -86,7 +89,7 @@ import { isBoundOrdinaryFileNpcRoom, readForwardResidentBirth } from './npc_bree
 import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
-  type ResidentPath, type NpcActiveBody, type NpcAgentView, type NpcBrainState, type NpcGuardedThreatRead, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
+  type ResidentPath, type HotAdultCraftCompletion, type NpcActiveBody, type NpcAgentView, type NpcBrainState, type NpcGuardedThreatRead, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
 } from './npc_sim.ts';
 
 /** 快脑的运行频率(Hz);与内核的 `NPC_TICK_HZ` 同值,在这里再导出一份是因为调用方只认本模块。 */
@@ -183,8 +186,53 @@ type NativeSource = Readonly<{
   lastStepFrame(): number;
   bodyOf(npcId: string): NpcActiveBody | null;
   hotAdultBirthBodyOf(npcId: string): NpcActiveBody | null;
+  bindCraftAttachment(current: () => boolean): void;
+  hotAdultCraftOf(npcId: string): HotAdultCraftCompletion | null;
 }>;
 const nativeSources = new WeakMap<NpcLive, NativeSource>();
+const hotCraftStore = new WeakMap<LivingWorldStore, Readonly<{ roomId: string; conn: SqlConnection }>>();
+const HOT_CRAFT_TABLES = ['npcs', 'npc_inventory', 'npc_genealogy'] as const;
+
+/** Ordinary self-opened native file assembly only. A read boundary, not a new inventory writer. */
+export function bindOrdinaryHotCraftRead(store: LivingWorldStore, roomId: string, conn: SqlConnection): void {
+  if (isBoundOrdinaryFileNpcRoom(store, roomId) && isLazyLivingWorldStoreOf(store, conn) &&
+      conn.nativeTransactionStatusSupported === true && !hotCraftStore.has(store)) {
+    hotCraftStore.set(store, { roomId, conn });
+  }
+}
+
+const ORIGINAL_HOT_CRAFT_DDL = LIVING_WORLD_DDL.replace(/\r\n/g, '\n').split(';').map((sql) =>
+  sql.trim().replace(/^CREATE (TABLE|INDEX) IF NOT EXISTS /, 'CREATE $1 '));
+const HOT_CRAFT_OBJECTS = [
+  ...HOT_CRAFT_TABLES.map((name) => ({
+    name, table: name, type: 'table', sql: ORIGINAL_HOT_CRAFT_DDL.find((ddl) => ddl.startsWith(`CREATE TABLE ${name} (`)),
+  })),
+  ...([
+    ['idx_npcs_room_stage', 'npcs'], ['idx_npc_genealogy_room_archived', 'npc_genealogy'],
+  ] as const).map(([name, table]) => ({
+    name, table, type: 'index', sql: ORIGINAL_HOT_CRAFT_DDL.find((ddl) => ddl.startsWith(`CREATE INDEX ${name} ON ${table} `)),
+  })),
+  ...['npcs', 'npc_genealogy'].map((table) => ({ name: `sqlite_autoindex_${table}_1`, table, type: 'index', sql: null })),
+];
+const CRAFT_SCHEMA_KEYS = [...HOT_CRAFT_OBJECTS.map((o) => o.name), ...HOT_CRAFT_TABLES];
+const CRAFT_SCHEMA_SCOPE = 'name COLLATE NOCASE IN (' + HOT_CRAFT_OBJECTS.map(() => '?').join(',') +
+  ') OR tbl_name COLLATE NOCASE IN (?,?,?)';
+
+function originalHotCraftTablesReadIdle(conn: SqlConnection): boolean {
+  if (conn.isTransactionActive?.() !== false) return false;
+  const files = conn.all('PRAGMA database_list', []);
+  if (files.filter((r) => r.name === 'main').length !== 1 ||
+      files.some((r) => r.name !== 'main' && r.name !== 'temp') ||
+      conn.get('SELECT 1 FROM temp.sqlite_schema WHERE ' + CRAFT_SCHEMA_SCOPE + ' LIMIT 1', CRAFT_SCHEMA_KEYS) !== undefined) return false;
+  const originals = conn.all('SELECT name,type,tbl_name,rootpage,sql FROM main.sqlite_schema WHERE ' +
+    CRAFT_SCHEMA_SCOPE, CRAFT_SCHEMA_KEYS);
+  // WITHOUT ROWID npc_inventory has no separate primary-key index row.
+  return originals.length === HOT_CRAFT_OBJECTS.length && HOT_CRAFT_OBJECTS.every((object) =>
+    object.sql !== undefined && originals.some((row) => row.name === object.name && row.tbl_name === object.table &&
+      row.type === object.type && typeof row.rootpage === 'number' && Number.isSafeInteger(row.rootpage) && row.rootpage > 0 &&
+      (typeof row.sql === 'string' ? row.sql.replace(/\r\n/g, '\n') : row.sql) === object.sql)) &&
+    conn.isTransactionActive?.() === false;
+}
 
 /** A body lookup only for the real factory hook, exact resident store, and
  * geometry epoch of the WorldSim actually driving it. Never reads wire caches. */
@@ -193,6 +241,7 @@ export function bindNativeNpcPresence(live: NpcLive, world: WorldSim, store: Liv
   if (!source || source.store !== store || source.roomId !== world.roomId) return null;
   const attachment = world.captureNpcLiveAttachment(live, source.world);
   if (!attachment) return null;
+  source.bindCraftAttachment(attachment.current);
   const inFrame = (frame: number) => attachment.ranInFrame(frame, source.lastStepFrame());
   return Object.freeze({
     inFrame,
@@ -481,11 +530,34 @@ export function createNpcLive(
   ), ordinaryOpts ?? (persistent && residentPath ? { residentPath } : undefined));
   sim.load(roomId, 0);
   const nativeDialogue = ordinaryFile ? breed?.onDialogueRoster : undefined;
+  const craftPort = ordinaryFile ? hotCraftStore.get(base) : undefined;
+  let craftOwner: (() => boolean) | undefined;
+  const craftConn = craftPort !== undefined && craftPort.roomId === roomId ? craftPort.conn : undefined;
+  const canReadHotCraft = craftConn === undefined ? undefined : () => {
+    if (craftConn === undefined || craftOwner?.() !== true) return false;
+    return isLazyLivingWorldStoreOf(base, craftConn) &&
+      originalHotCraftTablesReadIdle(craftConn) && craftOwner?.() === true;
+  };
+  const readHotCraftCounts = craftConn === undefined ? undefined : (npcId: string) => {
+    if (craftConn === undefined || canReadHotCraft?.() !== true) return null;
+    const raw = craftConn.all(`SELECT npc_id,item_id,count,typeof(item_id) AS item_type,typeof(count) AS count_type
+      FROM main.npc_inventory WHERE npc_id=? ORDER BY item_id`, [npcId]);
+    const counts = new Map<number, number>();
+    for (const row of raw) {
+      const { item_id: id, count } = row;
+      if (row.npc_id !== npcId || row.item_type !== 'integer' || row.count_type !== 'integer' ||
+          typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0 || counts.has(id) ||
+          typeof count !== 'number' || !Number.isSafeInteger(count) || count <= 0) return null;
+      counts.set(id, count);
+    }
+    return canReadHotCraft?.() === true ? counts : null;
+  };
   /* 孩子内核:名册视图 `kidStore` 一开始是空的,所以这里不 `load`;孩子入册(`admit`)才载入,没有孩子就一拍都不跑。 */
   const kidSim: NpcSim = createNpcSim(kidStore, portOf(askerIn(() => kidSim.agentViews())), {
     leashAll: true,
     ...(nativeDialogue === undefined ? {} : {
-      ordinaryBirthStage: { roomId, birthOf: readForwardResidentBirth },
+      ordinaryBirthStage: { roomId, birthOf: readForwardResidentBirth,
+        ...(canReadHotCraft === undefined || readHotCraftCounts === undefined ? {} : { canReadHotCraft, readHotCraftCounts }) },
     }),
   });
 
@@ -578,6 +650,7 @@ export function createNpcLive(
     sim.tick(clockMs, rng);
     if (walkers.length > 0) kidSim.tick(clockMs, kidRng);
     refresh();
+    if (canReadHotCraft !== undefined && walkers.length > 0) kidSim.acceptHotCraftFrame?.(roomId, clockMs);
   };
 
   const live: NpcLive = {
@@ -674,6 +747,13 @@ export function createNpcLive(
     hotAdultBirthBodyOf(npcId) {
       if (!ordinaryFile || nativeDialogue === undefined || health.failing || roster.has(npcId)) return null;
       return kidSim.hotAdultBirthBodyOf(roomId, npcId);
+    },
+    bindCraftAttachment(current) {
+      if (canReadHotCraft !== undefined && craftOwner === undefined) craftOwner = current;
+    },
+    hotAdultCraftOf(npcId) {
+      if (canReadHotCraft === undefined || health.failing || roster.has(npcId) || !kidRoster.has(npcId)) return null;
+      return kidSim.hotAdultCraftCompletionOf?.(roomId, npcId) ?? null;
     },
   });
   return live;
