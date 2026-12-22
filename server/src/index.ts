@@ -137,7 +137,7 @@ import { bindOrdinaryV1PolePrankNoop } from './net/actions/use_item.ts';
 import { bindOrdinaryV1LightPlateHold } from './net/actions/place_automation.ts';
 import { bindOrdinaryV1FixedAlchemyLedgerHold } from './net/actions/use_alchemy_furnace.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
-import { attachStoryWitness, bindOrdinaryV1HotAdultTalkEnd } from './net/actions/npc_talk.ts';
+import { attachStoryWitness, bindOrdinaryV1HotAdultTalkEnd, bindOrdinaryV1NpcLedgerScope } from './net/actions/npc_talk.ts';
 import { RoomRuntime, bindOrdinaryV1FinaleTownReturn, bindOrdinaryV1PickupFullRead, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
 import { AccessMode, RoomStatus, archiveWorldSnapshot, createUser, getUser } from './db/repo.ts';
 import type { DbLike } from './db/repo.ts';
@@ -799,6 +799,9 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
       // An unconfirmed file or authored site does not affect ordinary assembly.
       try {
         const file = ownConnection.all('PRAGMA database_list', []).find(row => row.name === 'main')?.file;
+        if (typeof file === 'string' && file !== '' && file !== ':memory:') {
+          bindOrdinaryV1NpcLedgerScope(runtime.state, host, host.bus);
+        }
         const hai = STORY_NPC_SPOTS['npc_lighthouse'], painter = STORY_NPC_SPOTS['npc_painter'];
         if (typeof file === 'string' && file !== '' && file !== ':memory:' && hai !== undefined && painter !== undefined) {
           const origin = overworld('v1'), island = REGION_DEFS.findIndex(r => r.id === 'islet');
