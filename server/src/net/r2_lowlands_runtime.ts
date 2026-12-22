@@ -1225,7 +1225,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       windLoop=bindCreekWindpassFirstLoop<S>(db,domain,installation,{
         opened:()=>grant()&&activeWind===wind?both:null,
         idleOtherTransfers:()=>!placing&&!transferring&&!draining&&!arrivalUnconfirmed&&!retired&&
-          !benchPaused&&!wheatPaused&&!millWaterHeld&&!millWorkHeld&&bridge.unconfirmedCrossing()===null,
+          !benchPaused&&!wheatPaused&&!millWaterHeld&&!millWorkHeld&&!kCustodyHeld&&bridge.unconfirmedCrossing()===null,
         seatOf:s=>authority.seatOf(s),currentSessionOf:a=>authority.currentSessionOf(a),
         hasOwnCharacter:a=>authority.hasOwnCharacter(a),
         sourceVisitRevoked:(a,from,visit)=>authority.detachedVisit?.(a,from,visit)==='revoked',
