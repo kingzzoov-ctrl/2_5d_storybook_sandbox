@@ -1,3 +1,4 @@
+import { withR2AuthorCoastPaving } from './r2_local_dry_retreat.ts';
 import { BaseFluid, Elevation, type TileFields } from '../../../../shared/types/tile.ts';
 
 /** Local rehearsal coordinates, not a final regional map. Chocolate terrain
@@ -98,5 +99,20 @@ export function buildSugarTideShoalScene() {
   return Object.freeze({
     width: SIDE, height: HEIGHT, engineSize: SIDE,
     tiles: Object.freeze(tiles), initialWater: Object.freeze(initialWater),
+  });
+}
+
+export const SUGAR_COOL_RETURN_AUTHOR_MAP='sugar-tide-shoal-cool-outer-walk-study@1';
+/** Give the receiving side a northern dry return independent of the old
+ * west-oven choke, without substituting for the original oven intake. */
+export function buildSugarCoolReturnAuthorScene() {
+  const base=buildSugarTideShoalScene();
+  if (base.width!==88 || base.height!==64 || base.engineSize!==88) throw Error('Unexpected Sugar coastal underlay');
+  const cells=withR2AuthorCoastPaving(base,[[27,19,29,24],[30,19,44,21]],BaseFluid.GOLD_SAND,63);
+  const initialAmounts=new Array<number>(cells.length).fill(0);
+  for(const {at:[x,y],amount} of base.initialWater) initialAmounts[y*base.engineSize+x]=amount;
+  return Object.freeze({
+    width:base.width,height:base.height,engineSize:base.engineSize,cells,initialAmounts:Object.freeze(initialAmounts),
+    mapVersion:SUGAR_COOL_RETURN_AUTHOR_MAP,underlay:SUGAR_TIDE_MAP,
   });
 }
