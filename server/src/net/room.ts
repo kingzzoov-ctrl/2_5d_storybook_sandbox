@@ -2423,8 +2423,12 @@ const ASSET_LEDGER_EXPORT = Symbol('assetLedgerExport');
 
 type LedgerRestoreKind = PlayerLedgerObservation['kind'] | 'no-db' | 'retained-local' | 'read-error';
 
-// Negative evidence from the original transport seat, not an entitlement to a gift.
-type OrdinaryStarterRead = { readonly generation: number; uncertain: boolean };
+// Evidence from the original transport seat, not an entitlement to a gift.
+type OrdinaryStarterRead = {
+  readonly generation: number;
+  uncertain: boolean;
+  assetBag?: { readonly isCurrent: () => boolean; emptied: boolean };
+};
 const unconfirmedStarterLedger = (kind: LedgerRestoreKind): boolean =>
   kind === 'read-error' || kind === 'unreadable' || kind === 'tolerated-empty';
 
@@ -3415,6 +3419,8 @@ export class RoomRuntime {
          也必须在 `restoreFromProfile` **之后**(容量按恢复后的档案算,与起始包同一理由)。 */
       const coldBagDb = this.db;
       const ledgerRead = this.restorePlayerLedgerWithSource(input.userId);
+      const originalOrdinaryBag = ordinaryStarter && ledgerRead.applied && ledgerRead.kind === 'canonical-positive'
+        ? this.itemCounts.get(starterUserId) : undefined;
       if (ordinaryStarter && ledgerRead.kind === 'read-error' && coldBagDb !== null
           && this.db === coldBagDb && starter.isCurrent()) {
         this.npcRewardUnreadSeats.set(session, { generation: memberGen, db: coldBagDb });
@@ -3539,6 +3545,27 @@ export class RoomRuntime {
         if (this.removalConflicts.length > REMOVAL_CONFLICT_LOG_MAX) this.removalConflicts.shift();
       }
       const sameSeat = this.members.get(input.userId) === session && session.connected;
+      if (sameSeat && originalOrdinaryBag !== undefined && body !== undefined) {
+        // Reuse the installed native assembly identity; require the exact restored bag.
+        const source = this.ordinaryStarterReads.get(session);
+        const native = nativeV1PickupRooms.get(this);
+        const nativeBody = native?.host.physics.bodies.get(starterUserId);
+        if (source !== undefined && native !== undefined && native.db === coldBagDb &&
+            native.host === host && nativeBody?.id === starterUserId) {
+          const { db, host: world } = native, grid = world.grid;
+          const isCurrent = () => this.status !== RoomStatus.CLOSED && this.db === db &&
+            this.worldSaveHost === world && world.grid === grid && world.roomId === this.id &&
+            this.state.roomId === this.id && world.inventoryDetailOf === WorldSim.prototype.inventoryDetailOf &&
+            world.saveToDb === WorldSim.prototype.saveToDb &&
+            world.saveLedgerTrackToDb === WorldSim.prototype.saveLedgerTrackToDb &&
+            this.members.get(starterUserId) === session && session.userId === starterUserId &&
+            this.memberGens.get(starterUserId) === memberGen && source.generation === memberGen &&
+            this.ordinaryStarterReads.get(session) === source && !source.uncertain &&
+            this.playerState(starterUserId) === body && world.physics.bodies.get(starterUserId) === nativeBody &&
+            !this.visitLedgers.has(starterUserId) && this.itemCounts.get(starterUserId) === originalOrdinaryBag;
+          if (isCurrent()) source.assetBag = { isCurrent, emptied: false };
+        }
+      }
       if (sameSeat && landing?.profileRoom !== undefined) {
         // A zero must have an actual, successfully read pair of counters.
         if (!this.itemCounts.has(starterUserId)) this.itemCounts.set(starterUserId, new Map());
@@ -5799,6 +5826,8 @@ export class RoomRuntime {
   ): ReturnType<AntiCheatRoom['inventory']> {
     const craft = this.craftInventoryInputs.get(input);
     if (craft !== undefined && craft.actorId !== userId) throw new Error('CRAFT inventory basis belongs to another actor');
+    const seat = this.members.get(userId);
+    const assetBag = seat?.connected === true ? this.ordinaryStarterReads.get(seat)?.assetBag : undefined;
     const r = this.ac.inventory(userId, {
       tick: this.state.meta.tick,
       ops: input.ops,
@@ -5828,6 +5857,13 @@ export class RoomRuntime {
           前者是**权威重算**(走明细)。host 提供明细时以**重算**为准
           (见 projectInventoryTotalFor 与 projectInventoryTotal 的 docblock)。 */
     this.projectInventoryTotalFor(userId);
+    if (r.allowed && assetBag !== undefined && input.ops.length > 0 &&
+        input.ops.every((op) => op.delta < 0) && this.inventoryTotals.get(userId) === 0 &&
+        assetBag.isCurrent()) {
+      const counts = this.itemCounts.get(userId);
+      assetBag.emptied = counts !== undefined && counts.size > 0 &&
+        [...counts].every(([id, n]) => Number.isSafeInteger(id) && id > 0 && n === 0);
+    }
     return r;
   }
 
@@ -6424,6 +6460,8 @@ export class RoomRuntime {
   /** 把一次**已放行**的 ops 记到按件账上(唯一写入口)。 */
   private applyItemCountDelta(userId: string, ops: readonly InventoryOp[]): void {
     let m = this.itemCounts.get(userId);
+    const seat = this.members.get(userId);
+    const assetBag = seat === undefined ? undefined : this.ordinaryStarterReads.get(seat)?.assetBag;
     for (const op of ops) {
       if (!Number.isFinite(op.itemId) || !Number.isInteger(op.delta)) continue;
       const id = Math.trunc(op.itemId);
@@ -6431,13 +6469,15 @@ export class RoomRuntime {
         m = new Map<number, number>();
         this.itemCounts.set(userId, m);
       }
-      const next = (m.get(id) ?? 0) + op.delta;
+      const before = m.get(id) ?? 0, next = before + op.delta;
       /* 不允许负件数 —— 与总量记账的 `next < 0 ? 0` 同一取舍(账面异常夹到 0)。
          ★ 经入口(`applyInventory` → `checkInventory` 的按件判据)时**这里已不可达**:
          不足件的负 delta 在 `checkInventory` 就被 `ITEM_NEGATIVE` 拒掉,本函数只处理
          **已放行**的 ops。留着它是给「账面本来就不一致」的兜底,不是判据 ——
          判据在入口,**不要**把这里当「扣超了也无所谓」的依据(那就是修前的静默夹零)。 */
-      m.set(id, next > 0 ? next : 0);
+      const stored = next > 0 ? next : 0;
+      if (assetBag !== undefined && stored !== before) assetBag.emptied = false;
+      m.set(id, stored);
     }
   }
 
@@ -6464,8 +6504,7 @@ export class RoomRuntime {
   /**
    * 把本房间的玩家背包账导出成落库形状(存档主机与存档报告共用)。
    *
-   * 空账**不导出**:一个从未拿到东西的玩家不该在库里占一行,
-   * 也不该把别人(或上一局)的账覆盖成空。
+   * 无来源的空账不导出，不覆盖上一局。普通原生资产根仅保留已确证扣空的原实包。
    */
   private readonly visitLedgers = new Map<string, MemberSession>();
 
@@ -6504,7 +6543,16 @@ export class RoomRuntime {
       /* ★ L7:见证过 Boss 也是「非空账」的一项 —— 背包清空、没接差事、没推进主线、只见证过 Boss 的玩家同样要落盘。
          没见证 ⇒ 空数组 ⇒ 判据与快照都与改前相同。 */
       const witness = storyWitnessOf(this.id, userId);
-      if (!visit && sum === 0 && total === 0 && Object.keys(quests).length === 0 && mainline === 0 && witness.length === 0) continue;
+      if (!visit && sum === 0 && total === 0 && Object.keys(quests).length === 0 && mainline === 0 && witness.length === 0) {
+        if (source !== ASSET_LEDGER_EXPORT || this.questUnread.has(userId)) continue;
+        const seat = this.members.get(userId);
+        const assetBag = seat === undefined ? undefined : this.ordinaryStarterReads.get(seat)?.assetBag;
+        if (assetBag?.emptied !== true || !assetBag.isCurrent() || this.inventoryTotals.get(userId) !== 0 ||
+            localCounts === undefined || localCounts.size === 0 ||
+            [...localCounts].some(([id, n]) => !Number.isSafeInteger(id) || id <= 0 || n !== 0)) continue;
+        // This is a real zero, not synthetic metadata and not dropped tombstones.
+        counts = new Map<number, number>();
+      }
       const mainlinePart = mainline > 0 ? { mainline } : {};
       const witnessPart = witness.length > 0 ? { witness } : {};
       /* ★ WS-FND-304:差事账入场时没读回来的玩家,进程内 `quests` 可能是空的(「真没有」与「没读回来」在这里分不开),
