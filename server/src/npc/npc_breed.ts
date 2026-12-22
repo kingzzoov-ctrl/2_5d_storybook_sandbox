@@ -23,6 +23,9 @@ import { ITEM_BY_ID, itemValue, type ItemDef } from '../../../shared/constants/i
 import { ItemCategory } from '../../../shared/types/entities.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow } from './livingworld_types.ts';
+import {
+  makeOrdinaryBornComponentCandidates, readOrdinaryBornComponentCandidates, type OrdinaryBornComponentCandidates,
+} from './ordinary_born_component_candidates.ts';
 
 /* ═════════════════════ 时间与阈值常量 ═════════════════════ */
 
@@ -622,6 +625,7 @@ export interface ForwardResidentBirth {
   birthNpcId: string;
   bornAtMs: number;
   parents: [ForwardBirthParent, ForwardBirthParent];
+  readonly componentCandidates?: OrdinaryBornComponentCandidates;
 }
 
 export interface ForwardSeatPerson {
@@ -660,7 +664,10 @@ function parseForwardBirth(raw: unknown, roomId: string): ForwardResidentBirth |
   if (bornAtMs === undefined || a === undefined || b === undefined ||
       a.seatId >= b.seatId || a.seatId === raw.birthNpcId || b.seatId === raw.birthNpcId ||
       a.personId === b.personId || a.personId === own || b.personId === own) return undefined;
-  return { rule: FORWARD_PERSON_RULE, roomId, birthNpcId: raw.birthNpcId, bornAtMs, parents: [a, b] };
+  const birth = { roomId, birthNpcId: raw.birthNpcId, bornAtMs };
+  const componentCandidates = readOrdinaryBornComponentCandidates(birth, raw.componentCandidates);
+  return { rule: FORWARD_PERSON_RULE, ...birth, parents: [a, b],
+    ...(componentCandidates === undefined ? {} : { componentCandidates }) };
 }
 
 /** 解读原生出生行的前向证；调用方仍须先核真普通文件库的同房范围。 */
@@ -766,9 +773,12 @@ function recordForwardBirth(
   const right = markForwardBirthParent(store, second, child, 1, nowMs);
   const breed = child.state.breed;
   if (left === undefined || right === undefined || left.personId === right.personId || !isRecord(breed)) return undefined;
+  const birth = { roomId: child.roomId, birthNpcId: child.npcId, bornAtMs: nowMs };
+  const componentCandidates = makeOrdinaryBornComponentCandidates(birth);
   const nativeBirthV1: ForwardResidentBirth = {
-    rule: FORWARD_PERSON_RULE, roomId: child.roomId, birthNpcId: child.npcId, bornAtMs: nowMs,
+    rule: FORWARD_PERSON_RULE, ...birth,
     parents: [{ seatId: first.npcId, personId: left.personId }, { seatId: second.npcId, personId: right.personId }],
+    ...(componentCandidates === undefined ? {} : { componentCandidates }),
   };
   return {
     child: { ...child, state: { ...child.state, breed: { ...breed, nativeBirthV1 } } },
