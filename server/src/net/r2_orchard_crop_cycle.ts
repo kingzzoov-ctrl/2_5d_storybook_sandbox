@@ -38,6 +38,7 @@ interface Host<S>{
   pause(value:boolean):void;
   revoked(actor:string,visit:number):boolean;
   grainReservation?:OrchardJHost<S>;
+  ownsNativeMillRoot?(s:S,root:object,side:'west'|'east'):boolean;
 }
 const table='r2_orchard_crop_cycle_v1';
 // A first stock proof stays bounded. Longer or uncertain chains keep the old crop actions.
@@ -492,7 +493,14 @@ export function bindOrchardCrops<S>(host:Host<S>){
       return !held;
     }catch{return false;}finally{busy=false;}
   }
-  return {install,settleRevoked,ownsActiveJRoot:(root:object)=>j?.ownsActiveRoot(root)===true,
+  function readJForNativeMill(s:S,root:object,request:string,side:'west'|'east'){
+    if(!j||busy||held||j.held()||!active()||host.ownsNativeMillRoot?.(s,root,side)!==true)return null;
+    const a=host.seat(s,false);
+    if(!a||!current(s,a))return null;
+    const out=j.readInOwnedMillRoot(a,request);
+    return active()&&current(s,a)&&host.ownsNativeMillRoot?.(s,root,side)===true?out:null;
+  }
+  return {install,settleRevoked,readJForNativeMill,ownsActiveJRoot:(root:object)=>j?.ownsActiveRoot(root)===true,
     actions:Object.freeze({inspect,reconcile,...(j?{grainReservation:j.actions}:{}),
     sow:(s:S,request:string,plot:number)=>run(s,request,'sow',plot),
     harvest:(s:S,request:string,plot:number,plant:number)=>run(s,request,'harvest',plot,plant),
