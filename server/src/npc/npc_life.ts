@@ -27,7 +27,7 @@
 import { createHash } from 'node:crypto';
 import {
   BREED_TRAIT_POOL, GAME_DAY_MS, forwardSeatPerson, isBoundOrdinaryFileNpcRoom, readBreedState,
-  readForwardResidentBirth, withBreedState, withForwardSeatOrigin,
+  archiveOrdinaryResidentBirth, readForwardResidentBirth, withBreedState, withForwardSeatOrigin,
 } from './npc_breed.ts';
 import type { BreedGenes } from './npc_breed.ts';
 import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
@@ -256,7 +256,7 @@ function handOver(
       store.adjustNpcItem(heir.npcId, s.itemId, -s.count);
       store.adjustNpcItem(seat.npcId, s.itemId, s.count);
     }
-    store.archiveNpc({
+    const cold = {
       npcId: heir.npcId,
       roomId,
       name: heir.name,
@@ -267,7 +267,9 @@ function handOver(
       bequest,
       archivedAt: nowMs,
       epitaph: `接过了${seat.name}的位置`,
-    });
+    };
+    if (origin === undefined) store.archiveNpc(cold);
+    else archiveOrdinaryResidentBirth(store, heir, cold, 'seat-transfer');
   }
 
   const genes = heirState === null ? apprentice?.genes : heirState.genes;

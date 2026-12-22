@@ -22,7 +22,9 @@ import { createHash } from 'node:crypto';
 import { ITEM_BY_ID, itemValue, type ItemDef } from '../../../shared/constants/items.ts';
 import { ItemCategory } from '../../../shared/types/entities.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
-import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow } from './livingworld_types.ts';
+import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { isLazyLivingWorldStoreOf } from '../db/livingworld_lazy_store.ts';
+import type { ItemStack, LivingWorldStore, NpcClassId, NpcGenealogyRow, NpcRow } from './livingworld_types.ts';
 import {
   makeOrdinaryBornComponentCandidates, readOrdinaryBornComponentCandidates, type OrdinaryBornComponentCandidates,
 } from './ordinary_born_component_candidates.ts';
@@ -748,6 +750,175 @@ export function withForwardSeatOrigin(
   return { ...state, life: { ...state.life, nativePersonV1 } };
 }
 
+/* ═════ 私有普通文件档的出生冷证；不改 npc_genealogy 的行或公开读取。 ═════ */
+
+type BornArchiveExit = 'retired' | 'seat-transfer';
+type BornArchiveRead = { kind: 'unrecorded' } | { kind: 'unknown' } |
+  { kind: 'confirmed'; birth: ForwardResidentBirth; archivedAt: number; exit: BornArchiveExit };
+
+const BORN_ARCHIVE = 'npc_ordinary_born_archive_v1';
+const BORN_ARCHIVE_SQL = `CREATE TABLE ${BORN_ARCHIVE} (
+  birth_npc_id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL,
+  born_at_ms INTEGER NOT NULL CHECK(born_at_ms>=0),
+  archived_at_ms INTEGER NOT NULL CHECK(archived_at_ms>=born_at_ms),
+  exit_kind TEXT NOT NULL CHECK(exit_kind IN ('retired','seat-transfer')),
+  parent_a_seat TEXT NOT NULL, parent_a_person TEXT NOT NULL,
+  parent_b_seat TEXT NOT NULL, parent_b_person TEXT NOT NULL,
+  FOREIGN KEY (birth_npc_id) REFERENCES npc_genealogy(npc_id) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID`;
+
+const ordinaryBornArchivePorts = new WeakMap<LivingWorldStore, { roomId: string; conn: SqlConnection }>();
+
+/** Only the ordinary self-opened file assembly supplies the lazy store's native connection. */
+export function bindOrdinaryBornArchive(store: LivingWorldStore, roomId: string, conn: SqlConnection): void {
+  if (isBoundOrdinaryFileNpcRoom(store, roomId) && isLazyLivingWorldStoreOf(store, conn) &&
+      conn.nativeTransactionStatusSupported === true && !ordinaryBornArchivePorts.has(store)) ordinaryBornArchivePorts.set(store, { roomId, conn });
+}
+
+function birthArchiveConnection(store: LivingWorldStore, roomId: string): SqlConnection | undefined {
+  const port = ordinaryBornArchivePorts.get(store);
+  return port !== undefined && port.roomId === roomId && isBoundOrdinaryFileNpcRoom(store, roomId) ? port.conn : undefined;
+}
+
+function birthArchiveSchema(conn: SqlConnection): 'missing' | 'current' | 'unknown' {
+  // Ordinary lookups also use the two original tables. A TEMP shadow or
+  // trigger leaves their native provenance unconfirmed for the optional proof.
+  if (conn.get(`SELECT 1 FROM temp.sqlite_schema
+    WHERE name COLLATE NOCASE IN (?,?,?) OR (type='trigger' AND tbl_name COLLATE NOCASE IN (?,?,?)) LIMIT 1`,
+    [BORN_ARCHIVE, 'npcs', 'npc_genealogy', BORN_ARCHIVE, 'npcs', 'npc_genealogy']) !== undefined) return 'unknown';
+  const originals = conn.all(`SELECT name,type FROM main.sqlite_schema
+    WHERE name COLLATE NOCASE IN ('npcs','npc_genealogy')
+      OR (type='trigger' AND tbl_name COLLATE NOCASE IN ('npcs','npc_genealogy'))`, []);
+  if (originals.length !== 2 || !['npcs','npc_genealogy'].every(name => {
+    if (!originals.some(row => row.name === name && row.type === 'table')) return false;
+    const table = conn.get(`PRAGMA main.table_list('${name}')`, []);
+    return table !== undefined && table.schema === 'main' && table.name === name && table.type === 'table';
+  })) return 'unknown';
+
+  // The explicit WITHOUT ROWID primary key has no separate schema record.
+  // Every additional object on or colliding with this table is out of scope.
+  const rows = conn.all(`SELECT name,type,tbl_name,sql FROM main.sqlite_schema
+    WHERE name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=?`, [BORN_ARCHIVE, BORN_ARCHIVE]);
+  if (rows.length === 0) return 'missing';
+  const row = rows[0];
+  return rows.length === 1 && row.name === BORN_ARCHIVE && row.type === 'table' &&
+    row.tbl_name === BORN_ARCHIVE && row.sql === BORN_ARCHIVE_SQL ? 'current' : 'unknown';
+}
+
+function mayArchiveBirthAt(birth: ForwardResidentBirth, archivedAt: unknown, exit: BornArchiveExit): archivedAt is number {
+  return Number.isSafeInteger(birth.bornAtMs) && birth.bornAtMs >= 0 &&
+    typeof archivedAt === 'number' && Number.isSafeInteger(archivedAt) &&
+    archivedAt - birth.bornAtMs >= (exit === 'retired' ? RETIRE_AGE_MS : CHILD_GROWTH_MS);
+}
+
+function sameResidentBirth(a: ForwardResidentBirth, b: ForwardResidentBirth): boolean {
+  return a.roomId === b.roomId && a.birthNpcId === b.birthNpcId && a.bornAtMs === b.bornAtMs &&
+    a.parents.every((p, i) => p.seatId === b.parents[i].seatId && p.personId === b.parents[i].personId);
+}
+
+function birthMatchesColdRow(birth: ForwardResidentBirth, archivedAt: number, row: NpcGenealogyRow | null): boolean {
+  return row !== null && row.npcId === birth.birthNpcId && row.roomId === birth.roomId &&
+    row.archivedAt === archivedAt && Array.isArray(row.parents) && row.parents.length === 2 &&
+    birth.parents.every((p, i) => p.seatId === row.parents[i]);
+}
+
+/** Internal read: only a matching cold row and private original proof, never a new live identity. */
+function readBornArchive(
+  store: LivingWorldStore, roomId: string, birthNpcId: string, nowMs: number,
+): BornArchiveRead {
+  const conn = birthArchiveConnection(store, roomId);
+  if (conn === undefined) return { kind: 'unrecorded' };
+  try {
+    if (conn.isTransactionActive?.() !== true || !birthNpcIdPattern.test(birthNpcId)) return { kind: 'unknown' };
+    const schema = birthArchiveSchema(conn);
+    if (schema === 'missing') return { kind: 'unrecorded' };
+    if (schema !== 'current') return { kind: 'unknown' };
+    const row = conn.get(`SELECT born_at_ms,archived_at_ms,exit_kind,parent_a_seat,parent_a_person,parent_b_seat,parent_b_person
+      FROM main.${BORN_ARCHIVE} WHERE birth_npc_id=? AND room_id=?`, [birthNpcId, roomId]);
+    if (row === undefined) {
+      const other = conn.get(`SELECT 1 FROM main.${BORN_ARCHIVE} WHERE birth_npc_id=?`, [birthNpcId]);
+      return { kind: other === undefined ? 'unrecorded' : 'unknown' };
+    }
+    const exit = row.exit_kind;
+    const archivedAt = row.archived_at_ms;
+    const birth = parseForwardBirth({
+      rule: FORWARD_PERSON_RULE, roomId, birthNpcId, bornAtMs: row.born_at_ms,
+      parents: [
+        { seatId: row.parent_a_seat, personId: row.parent_a_person },
+        { seatId: row.parent_b_seat, personId: row.parent_b_person },
+      ],
+    }, roomId);
+    if (birth === undefined || (exit !== 'retired' && exit !== 'seat-transfer') ||
+        !mayArchiveBirthAt(birth, archivedAt, exit) || !Number.isSafeInteger(nowMs) || archivedAt > nowMs ||
+        store.getNpc(birthNpcId) !== null || !birthMatchesColdRow(birth, archivedAt, store.getGenealogy(birthNpcId))) {
+      return { kind: 'unknown' };
+    }
+    return { kind: 'confirmed', birth, archivedAt, exit };
+  } catch {
+    return { kind: 'unknown' };
+  }
+}
+
+/** The two existing transitions still use the original archive operation in their outer transaction. */
+export function archiveOrdinaryResidentBirth(
+  store: LivingWorldStore, source: NpcRow, cold: NpcGenealogyRow, exit: BornArchiveExit,
+): void {
+  const conn = birthArchiveConnection(store, source.roomId);
+  const birth = conn === undefined || source.stage !== 'ADULT' ? undefined : readForwardResidentBirth(source);
+  if (conn === undefined || birth === undefined || !mayArchiveBirthAt(birth, cold.archivedAt, exit)) {
+    store.archiveNpc(cold);
+    return;
+  }
+  if (conn.isTransactionActive?.() !== true || !birthMatchesColdRow(birth, cold.archivedAt, cold)) {
+    throw new Error('ORDINARY_BIRTH_ARCHIVE_SCOPE_CHANGED');
+  }
+  const schema = birthArchiveSchema(conn);
+  if (schema === 'unknown') {
+    // An incompatible optional table cannot block the original archive.
+    store.archiveNpc(cold);
+    return;
+  }
+  const live = store.getNpc(source.npcId);
+  const original = live?.stage === 'ADULT' ? readForwardResidentBirth(live) : undefined;
+  if (original === undefined || !sameResidentBirth(original, birth)) throw new Error('ORDINARY_BIRTH_ARCHIVE_SOURCE_CHANGED');
+  store.archiveNpc(cold);
+  if (conn.isTransactionActive?.() !== true || store.getNpc(source.npcId) !== null ||
+      !birthMatchesColdRow(birth, cold.archivedAt, store.getGenealogy(source.npcId))) {
+    throw new Error('ORDINARY_BIRTH_ARCHIVE_NOT_CONFIRMED');
+  }
+  if (schema === 'missing') {
+    conn.exec(BORN_ARCHIVE_SQL);
+    if (birthArchiveSchema(conn) !== 'current') throw new Error('ORDINARY_BIRTH_ARCHIVE_SCHEMA_UNKNOWN');
+  }
+  const [a, b] = birth.parents;
+  if (conn.run(`INSERT INTO main.${BORN_ARCHIVE}
+    (birth_npc_id,room_id,born_at_ms,archived_at_ms,exit_kind,parent_a_seat,parent_a_person,parent_b_seat,parent_b_person)
+    VALUES (?,?,?,?,?,?,?,?,?)`, [birth.birthNpcId, birth.roomId, birth.bornAtMs, cold.archivedAt, exit,
+    a.seatId, a.personId, b.seatId, b.personId]).changes !== 1) {
+    throw new Error('ORDINARY_BIRTH_ARCHIVE_NOT_CONFIRMED');
+  }
+  const saved = readBornArchive(store, birth.roomId, birth.birthNpcId, cold.archivedAt);
+  if (saved.kind !== 'confirmed' || saved.archivedAt !== cold.archivedAt || saved.exit !== exit ||
+      !sameResidentBirth(saved.birth, birth)) throw new Error('ORDINARY_BIRTH_ARCHIVE_NOT_CONFIRMED');
+}
+
+function forwardParentArchiveAgrees(store: LivingWorldStore, person: ForwardSeatPerson, nowMs: number): boolean {
+  const origin = person.origin;
+  const observed = origin === undefined ? observedPersonPattern.exec(person.personId) : null;
+  const anchorId = origin?.birthNpcId ?? observed?.[1];
+  if (anchorId === undefined) return false;
+  const proof = readBornArchive(store, person.roomId, anchorId, nowMs);
+  if (proof.kind === 'unrecorded') return true; // Keep the old live marker; this is not a proven archive.
+  if (proof.kind !== 'confirmed') return false;
+  if (origin !== undefined) {
+    return proof.exit === 'seat-transfer' && proof.archivedAt <= nowMs && sameResidentBirth(origin, proof.birth);
+  }
+  const side = observed?.[2] === '0' ? 0 : 1;
+  const parent = proof.birth.parents[side];
+  return parent.seatId === person.seatId && parent.personId === person.personId;
+}
+
 function markForwardBirthParent(
   store: LivingWorldStore, parent: NpcRow, child: NpcRow, side: 0 | 1, nowMs: number,
 ): { row: NpcRow; personId: string } | undefined {
@@ -757,7 +928,9 @@ function markForwardBirthParent(
   /* 冷活同 ID 的在位者不能签前向出生证；原出生仍可按旧规则，不补半套本人键。 */
   if (store.getGenealogy(parent.npcId) !== null) return undefined;
   const current = readForwardSeatPerson(store, parent);
-  if (current !== undefined) return { row: parent, personId: current.personId };
+  if (current !== undefined) {
+    return forwardParentArchiveAgrees(store, current, nowMs) ? { row: parent, personId: current.personId } : undefined;
+  }
   if (Object.prototype.hasOwnProperty.call(life, 'nativePersonV1')) return undefined;
   const nativePersonV1: ForwardSeatPerson = {
     rule: FORWARD_PERSON_RULE, roomId: parent.roomId, seatId: parent.npcId, personId: `observed@${child.npcId}#${side}`,
@@ -902,7 +1075,7 @@ export function retireDue(
     try {
       store.atomic(() => {
         bequeath(store, row, heirs, bequest);
-        store.archiveNpc({
+        archiveOrdinaryResidentBirth(store, row, {
           npcId: row.npcId,
           roomId: row.roomId,
           name: row.name,
@@ -913,7 +1086,7 @@ export function retireDue(
           bequest,
           archivedAt: nowMs,
           epitaph,
-        });
+        }, 'retired');
       });
     } catch (e) {
       if (e instanceof Error && e.message === 'ESCROW_OUTSTANDING') {

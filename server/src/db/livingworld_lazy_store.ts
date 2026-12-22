@@ -31,12 +31,19 @@
  * 全部同步;不读 `Date.now()`:迁移登记的时间由调用方的 `nowMs` 给。
  */
 
-import type { SqliteDb } from './driver.sqlite.ts';
+import type { SqlConnection, SqliteDb } from './driver.sqlite.ts';
 import { LIVING_WORLD_TABLE_NAMES, migrateLivingWorld } from './livingworld_schema.ts';
 import { createSqliteLivingWorldStore } from './livingworld_sqlite_store.ts';
 import type { SqliteLivingWorldStoreOptions } from './livingworld_sqlite_store.ts';
 import { QUEST_COUNTERS_TABLE, QUEST_COUNTERS_TABLE_EXISTS_SQL, migrateQuestCounters } from './quest_counters.ts';
 import type { LivingWorldStore } from '../npc/livingworld_types.ts';
+
+const lazyConnectionOf = new WeakMap<LivingWorldStore, SqlConnection>();
+
+/** Check an original assembler-created store against its own native connection. */
+export function isLazyLivingWorldStoreOf(store: LivingWorldStore, conn: SqlConnection): boolean {
+  return lazyConnectionOf.get(store) === conn;
+}
 
 /** 七张表里有没有任何一张。表名走绑参,不在 SQL 文本里出现。 */
 const ANY_LIVING_TABLE_SQL =
@@ -109,7 +116,7 @@ export function createLazyLivingWorldStore(
     return store;
   }
 
-  return {
+  const store: LivingWorldStore = {
     atomic: <T>(fn: () => T): T => forWrite().atomic(fn),
 
     upsertNpc: (row) => forWrite().upsertNpc(row),
@@ -140,4 +147,6 @@ export function createLazyLivingWorldStore(
     getGenealogy: (npcId) => forRead()?.getGenealogy(npcId) ?? null,
     listGenealogy: (roomId, limit) => forRead()?.listGenealogy(roomId, limit) ?? [],
   };
+  lazyConnectionOf.set(store, conn);
+  return store;
 }
