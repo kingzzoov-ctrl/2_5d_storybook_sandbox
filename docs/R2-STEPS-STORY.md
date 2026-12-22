@@ -110,6 +110,8 @@
 
 ## R2-QUE-03
 
+> [#840](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/840) 已合：原受信本人 D2 晚到签收后漏两条原记录时，仅同一真实原签件、本人原工作及独立真实供水均确认，才在同一原事务恢复既有本人准备和出工事实；不重签、不发奖、不借公水或队友作为本人工作，不开门。仅静审，未运行。
+
 > [溪湾本人 D2 返件作者稿](R2-QUE-03-D2-OWN-STAMPED-RETURN.author.json) 只说明本人同一盖章原件在未签收时的原台归还；岔口只经过，走到不等于归还，未接新入口或读。
 
 > 上轮子项交接｜[#722](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/722) D2 本人退件、[#725](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/725) 河原同人首播回田只有原证作者稿，未登记新章。 仅静审，未运行。
