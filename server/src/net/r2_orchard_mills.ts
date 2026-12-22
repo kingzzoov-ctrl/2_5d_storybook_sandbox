@@ -1,6 +1,7 @@
 /** The two wheels share a daily brake test, not grain or stored power. */
 import { brakeLoad, mountOrchardRaces, type OrchardWheel } from '../sim/r2_orchard_mill_race.ts';
 import { MILL_RACES, ORCHARD_MILL_RACES } from '../world/chapters/orchard_valley_scene.ts';
+import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { CAP } from '../world/fluid.ts';
 import { dawnCreekTransactionState, type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 import type { bindOrchardTerraces, OrchardObservationHost } from './r2_orchard_terraces.ts';
@@ -35,9 +36,22 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
     return a.region==='orchard-valley'&&b?.actorId===a.actorId&&b.visit===a.visit&&b.region===a.region;
   }
   function at(actor:string,side:OrchardWheel){
-    const p=w.playerPosition(actor),v=w.vitalsOf(actor),foot=MILL_RACES[side].foot;
-    return !!p&&p.z===0&&Math.floor(p.x)===foot[0]&&Math.floor(p.y)===foot[1]&&
-      !!v&&!v.downed&&Number.isFinite(v.hp)&&v.hp>0&&host.clearFoot(actor,foot)&&race.original(side);
+    const physics=w.physics,body=physics.bodies.get(actor),v=w.vitalsOf(actor),foot=MILL_RACES[side].foot;
+    if(!body||body.id!==actor||body.radius!==RADIUS_PLAYER||body.z!==0||
+       !Number.isFinite(body.x)||!Number.isFinite(body.y)||
+       Math.floor(body.x)!==foot[0]||Math.floor(body.y)!==foot[1]||
+       !v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!host.clearFoot(actor,foot)||!race.original(side)||
+       physics.isBlockedAt(body.x,body.y,body.radius))return false;
+    // clearFoot checks the original tile's centre; a player may be at its edge.
+    // A brake operation needs this body's actual circle clear as well.
+    for(const other of physics.bodies.values()){
+      if(other===body)continue;
+      if(!Number.isFinite(other.x)||!Number.isFinite(other.y)||!Number.isFinite(other.z)||
+         !Number.isFinite(other.radius)||other.radius<=0)return false;
+      if(Math.abs(other.z-body.z)<=Math.max(other.radius,body.radius)&&
+         Math.hypot(other.x-body.x,other.y-body.y)<other.radius+body.radius)return false;
+    }
+    return w.physics===physics&&physics.bodies.get(actor)===body;
   }
   function receipt(a:TrustedDawnCreekSeat,side:OrchardWheel,today:number,request?:string){
     const row=db.get(`SELECT * FROM ${table} WHERE installation=? AND actor=? AND `+
