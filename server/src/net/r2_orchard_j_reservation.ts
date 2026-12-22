@@ -128,6 +128,16 @@ export function bindOrchardJReservation<S>(host:Source<S>){
     return committed?reply(c.after):deny('orchard-j-reservation-rolled-back');
   }
   function ownsActiveRoot(raw:object){return schemaPin!==undefined&&busy&&root===raw&&active();}
+  /** Only a separately approved private mill root calls this, never the
+   * player's reservation lookup or an old inactive row. */
+  function readInOwnedMillRoot(a:Seat,request:string){
+    if(!active()||busy||held||!key(request))return null;
+    const r=read(a);
+    if(!r||r.request!==request||r.release!==null)return null;
+    return Object.freeze({actorId:a.actorId,visit:a.visit,request:r.request,bagBefore:r.digest,
+      west:Object.freeze([r.units[0]!,r.units[1]!] as const),east:Object.freeze([r.units[2]!,r.units[3]!] as const),
+      seed:r.units[4]!});
+  }
   function reservedForSow(a:Seat){
     if(!active()||held||busy)throw Error('Unknown J allocation boundary');
     return read(a)?.units??null;
@@ -223,7 +233,7 @@ export function bindOrchardJReservation<S>(host:Source<S>){
     busy=true;
     try{finish(c,verified);return !held;}catch{return false;}finally{busy=false;}
   }
-  return {install,ownsActiveRoot,reservedForSow,hidesFreeStock:(a:Seat)=>read(a)?.release===null,
+  return {install,ownsActiveRoot,readInOwnedMillRoot,reservedForSow,hidesFreeStock:(a:Seat)=>read(a)?.release===null,
     busy:()=>busy,held:()=>held!==undefined,reconcile,settleRevoked,
     actions:Object.freeze({reserve:(s:S,request:string)=>mutate(s,request,false),
       cancel:(s:S,reservationRequest:string,request:string)=>mutate(s,request,true,reservationRequest),lookup})};
