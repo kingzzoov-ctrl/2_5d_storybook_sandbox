@@ -133,7 +133,7 @@ import { addSortFilter, roomSystemsPortOf } from '../../systems/intake.ts';
 import type { SortFilter } from '../../systems/greenhouse.ts';
 /* ★ WS-FND-119:播种形态的实现(种子判定 / 扣件 / 退回)。 */
 import { plantSeedAt } from './plant_crop.ts';
-import type { ActionOutcome, ActionPayload } from '../room.ts';
+import type { ActionOutcome, ActionPayload, WorldSaveHost } from '../room.ts';
 import type { ActionContext, ActionHandler } from './types.ts';
 
 /* ═══════════════════════ 1. 记录、登记表与时钟 ═══════════════════════ */
@@ -172,6 +172,14 @@ export const FALLBACK_MAX_CELL = 511;
  * 不是报文里的字符串。
  */
 export const SORTER_COMPONENT_ID = 429;
+
+type NativeLightPlateWorld = (state: ActionContext['state']) => boolean;
+const nativeLightPlateHolds = new WeakMap<WorldSaveHost, NativeLightPlateWorld>();
+
+/** Current native assembly marker. Enables no install or inventory write. */
+export function bindOrdinaryV1LightPlateHold(host: WorldSaveHost, current: NativeLightPlateWorld): void {
+  if (!nativeLightPlateHolds.has(host)) nativeLightPlateHolds.set(host, current);
+}
 
 /**
  * 房间 → (格子键 → 放置记录)。**本模块是唯一写者**(`PLACE_AUTOMATION` 的处理器)。
@@ -462,6 +470,13 @@ export const placeAutomation: ActionHandler = (ctx: ActionContext): ActionOutcom
       reason: `背包里没有这件自动化件 ${spec.id}(${spec.name})`
         + `(服务端账面 ${owned} 件)⇒ 放不了 ${kindName}`,
     };
+  }
+  // The exact native light plate has no real OBJ, graph, or reclaim writer here.
+  // Do not charge its real item merely to write the legacy placement index.
+  if (spec.id === 401 && spec.kind === 'SENSOR_PLATE_LIGHT' &&
+      ctx.host !== null && mat !== null && Object.is(mat, ctx.host) &&
+      nativeLightPlateHolds.get(ctx.host)?.(ctx.state) === true) {
+    return { ok: false, kind: 'NOT_IMPLEMENTED', reason: '轻触板的原生安装与取回尚未接通，未扣轻触板。' };
   }
   const spend = ctx.applyInventory(ctx.actorId, { ops: [{ itemId: spec.id, delta: -1 }] });
   if (!spend.allowed) {
