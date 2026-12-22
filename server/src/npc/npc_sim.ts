@@ -450,6 +450,11 @@ export type HotAdultCraftCompletion = Readonly<{
 export interface NpcSim {
   /** (重新)加载一个房间:只加载 CHILD + ADULT,超过硬帽只取 npcId 字典序前 N 个。会先写回已加载者。 */
   load(roomId: string, nowMs: number): NpcLoadReport;
+  /** Only the native child roster can append once without reloading the already-proven bodies. */
+  appendOrdinaryNewborn?(
+    roomId: string, nowMs: number, kept: readonly string[], newbornId: string,
+    originalBrainOf: (row: NpcRow) => NpcBrainState | null,
+  ): boolean;
   /** 推进一个 8Hz tick。`nowMs` 必须是调用方的单调时间,`rng` 是调用方注入的随机源。 */
   tick(nowMs: number, rng: () => number): void;
   /**
@@ -651,6 +656,17 @@ export function createNpcSim(
   function craftBirthClock(birth: object | undefined): number | null {
     return birth !== undefined && 'bornAtMs' in birth && typeof birth.bornAtMs === 'number' &&
       Number.isFinite(birth.bornAtMs) ? birth.bornAtMs : null;
+  }
+
+  function ordinaryBirthRow(npcId: string) {
+    const origin = ordinaryBirthStage;
+    if (origin === undefined || origin.roomId !== roomId) return null;
+    const row = store.getNpc(npcId);
+    if (row === null || row.roomId !== roomId || row.npcId !== npcId ||
+        (row.stage !== 'ADULT' && row.stage !== 'CHILD') || store.getGenealogy(npcId) !== null) return null;
+    const birth = origin.birthOf(row), bornAtMs = craftBirthClock(birth);
+    return birth?.roomId === roomId && birth.birthNpcId === npcId && bornAtMs !== null &&
+      Number.isSafeInteger(bornAtMs) && bornAtMs >= 0 ? { row, bornAtMs } : null;
   }
 
   /* ── 世界几何(每次现问端口,不缓存:地图 / 镇子由世界说了算)── */
@@ -2053,6 +2069,55 @@ export function createNpcSim(
       });
       lodAtTick = -1;
       return { roomId, loaded: agents.length, blocked: blockedIds.length, blockedIds, retired };
+    },
+
+    appendOrdinaryNewborn(
+      room: string, nowMs: number, kept: readonly string[], newbornId: string,
+      originalBrainOf: (row: NpcRow) => NpcBrainState | null,
+    ): boolean {
+      // The already-pinned ordinary native store and the same attached child world.
+      // This path neither seeds SQLite nor flushes an older body's pending experience.
+      const readNative = ordinaryBirthStage?.canReadHotCraft;
+      if (readNative === undefined || room !== roomId || !Number.isFinite(nowMs) ||
+          kept.length !== agents.length || agents.length === 0 || agents.length >= LIVING_NPC_MAX_ACTIVE) return false;
+      const original = agents, expected = new Set(kept);
+      if (expected.size !== kept.length || expected.has(newbornId) || !original.some((a) => a.stage === 'ADULT')) return false;
+      const retained = new Map<Agent, Readonly<{ stage: NpcStage; bornAtMs: number }>>();
+      try {
+        if (!readNative()) return false;
+        for (const a of original) {
+          if (!expected.delete(a.npcId) || a.gone || !(a.hp > 0) || a.confirmedBirthNpcId !== a.npcId) return false;
+          const mark = craftBirthMarks?.get(a), live = ordinaryBirthRow(a.npcId);
+          const brain = live === null ? null : readBrain(live.row.state);
+          if (mark === undefined || mark.cancelled || mark.roomId !== roomId || mark.birthNpcId !== a.npcId ||
+              live === null || live.bornAtMs !== mark.bornAtMs || live.row.stage !== a.stage ||
+              brain === null || brain.homeX !== a.homeX || brain.homeY !== a.homeY) return false;
+          retained.set(a, { stage: a.stage, bornAtMs: mark.bornAtMs });
+        }
+        const newborn = ordinaryBirthRow(newbornId);
+        if (expected.size !== 0 || newborn === null || newborn.row.stage !== 'CHILD') return false;
+        const anchor = originalBrainOf(newborn.row), saved = readBrain(newborn.row.state);
+        if (anchor === null || (saved === null ? Object.hasOwn(newborn.row.state, 'brain') :
+            saved.homeX !== anchor.homeX || saved.homeY !== anchor.homeY)) return false;
+        const row = saved === null ? { ...newborn.row, state: { ...newborn.row.state, brain: anchor } } : newborn.row;
+        const arrived = agentFromRow(row, nowMs, undefined);
+        if (arrived.confirmedBirthNpcId !== newbornId || agents !== original || !readNative()) return false;
+        const current = ordinaryBirthRow(newbornId);
+        if (current === null || current.bornAtMs !== newborn.bornAtMs ||
+            JSON.stringify(current.row) !== JSON.stringify(newborn.row)) return false;
+        for (const a of original) {
+          const prior = retained.get(a), mark = craftBirthMarks?.get(a), live = ordinaryBirthRow(a.npcId);
+          if (a.gone || prior === undefined || mark === undefined || live === null || a.stage !== prior.stage ||
+              live.row.stage !== prior.stage || mark.bornAtMs !== prior.bornAtMs || live.bornAtMs !== prior.bornAtMs) return false;
+        }
+        if (!readNative() || agents !== original) return false;
+        agents = [...original, arrived].sort((a, b) => cmpStr(a.npcId, b.npcId));
+        lodAtTick = -1;
+        return true;
+      } catch {
+        // No original writes occurred in this branch; the old reload remains the fallback.
+        return false;
+      }
     },
 
     tick(nowMs: number, rng: () => number): void {
