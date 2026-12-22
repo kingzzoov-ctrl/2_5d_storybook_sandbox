@@ -65,6 +65,7 @@
 - [#786](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/786) 已合：用户仅批准 M/N 当访真磨。原 J 同人五粒分签、老浆同班和本次全载实水轴俱证才在原同根扣该侧2粒麦、发1份粉及秤单，保种不动；未知停写、旧失败号不重磨，原型负载留待调校。默认不启、不开放 K、章或通行。仅静审，未运行。
 - [#787](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/787) 已合：真普通已提交接位同原快脑无待写个人 XP 时，只在原冷行新寿数及实际等级/经验匹配后即时同步；旧待写保护、继承规则和职业不变。仅静审，未运行。
 - [#789](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/789) 已合：已证真继任后，只作废仍在的原前任本人未结且尚未扣发的岗位工票；未知、已完成、新任、学徒和子代不动，不改配方或库存。仅静审，未运行。
+- [#791](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/791) 已合：真实普通自开文件房按该原世界与原房状态隔离个人固定任务热账，避免不同真文件同房名和同 actor 串读；原 NPC 状态、Boss 见证、长短存档与终章共用此房范围。原冷包、奖励、组队和其他模式不改。仅静审，未运行。
 - [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
 - 已合、未运行：[#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。

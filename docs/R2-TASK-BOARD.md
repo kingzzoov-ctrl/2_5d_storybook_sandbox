@@ -183,6 +183,8 @@
 
 [#789](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/789) 已合：已证真继任后，只作废仍在的原前任本人未结且尚未扣发的岗位工票；未知、已完成、新任、学徒和子代不动，不改配方或库存。仅静审，未运行。
 
+[#791](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/791) 已合：真实普通自开文件房按该原世界与原房状态隔离个人固定任务热账，避免不同真文件同房名和同 actor 串读；原 NPC 状态、Boss 见证、长短存档与终章共用此房范围。原冷包、奖励、组队和其他模式不改。仅静审，未运行。
+
 [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
 
 [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
