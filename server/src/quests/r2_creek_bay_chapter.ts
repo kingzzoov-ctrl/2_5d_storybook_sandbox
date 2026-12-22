@@ -381,13 +381,17 @@ export function installFormalCreekChapter<S>(options:{
     return host.ownDawnBookmark(a)&&!!p&&p.actual===true&&p.from==='dawn-town'&&p.to==='creek-bay'&&validId(p.id)&&
       atPair(p.townFoot,i.townFoot)&&atPair(p.creekFoot,i.creekFoot);
   }
-  function recordPost(s:Replay) {
-    if(s.chapter.public.minimumSupply)return true;
+  function currentMinimumEvent(prior:number):Extract<Event,{kind:'public'}>|null {
     const p=host.latestMinimumCommission();
     if(!p||!same(p.scope)||!validId(p.eventId)||!validId(p.actorId)||!routeOf(p.route)||p.applied!==true||
-       p.action!=='minimum-supply-applied'||p.priorRevision!==s.chapter.public.publicRev||p.revision!==p.priorRevision+1||
-       p.homesSupplied!==true||p.nurserySupplied!==true||p.nestProtected!==true||!witnessedWater())return false;
-    return append(s,{kind:'public',actor:p.actorId,proof:p.eventId,route:p.route,prior:p.priorRevision});
+       p.action!=='minimum-supply-applied'||p.priorRevision!==prior||p.revision!==prior+1||
+       p.homesSupplied!==true||p.nurserySupplied!==true||p.nestProtected!==true||!witnessedWater())return null;
+    return {kind:'public',actor:p.actorId,proof:p.eventId,route:p.route,prior:p.priorRevision};
+  }
+  function recordPost(s:Replay) {
+    if(s.chapter.public.minimumSupply)return true;
+    const e=currentMinimumEvent(s.chapter.public.publicRev);
+    return e!==null&&append(s,e);
   }
   function fixed(s:Replay,a:string,proof:string,action:R2FixedAction,party?:R2FixedPartySnapshot,completion?:R2FixedCompletionDraft){
     return append(s,{kind:'fixed',actor:a,proof,action,party,completion});
@@ -707,15 +711,72 @@ export function installFormalCreekChapter<S>(options:{
       });
     },
     ownTeamWorkFromRoom(session:S,eventId:string) {
-      const a=actor(session);if(!a||!validId(eventId))return deny('no-active-owner');
-      return db.transaction(()=>{
-        const s=replay(),c=host.partyCompletion(eventId);
-        if(!c||c.eventId!==eventId||c.fixedQuestId!==quest.id)return deny('no-completion-snapshot');
-        if(c.members.some(m=>m.contribution?.mode==='equivalent')&&!recordPost(s))return deny('no-real-maintenance-baseline');
-        // Legacy team adjudicator checks opt-in, prep, active label and work proof independently.
-        const actions={kind:'team-work',partyId:c.partyId,eventId,membershipRev:c.membershipRev} as const;
-        return fixed(s,a,'team:'+eventId,actions,undefined,c)?state(s,a):deny('no-eligible-team-contribution');
-      });
+      try {
+        if(db.isTransactionActive?.()!==false||!validId(eventId))return deny('no-active-owner');
+        const a=actor(session);if(!a)return deny('no-active-owner');
+        const body=host.bodyOf(a),visit=body?.visit;
+        if(body?.region!=='creek-bay'||body.mapVersion!==MAP||
+           typeof visit!=='number'||!Number.isSafeInteger(visit)||visit<1)return deny('no-active-owner');
+        const sameVisit=(active:boolean)=>{
+          if(db.isTransactionActive?.()!==active||actor(session)!==a)return false;
+          const now=host.bodyOf(a);
+          return now?.region==='creek-bay'&&now.mapVersion===MAP&&now.visit===visit&&
+            db.isTransactionActive?.()===active;
+        };
+        const answer=db.transaction(()=>{
+          if(!sameVisit(true))return deny('recheck-own-team-work');
+          const s=replay(),draft=host.partyCompletion(eventId);
+          if(!draft||draft.eventId!==eventId||draft.fixedQuestId!==quest.id)return deny('no-completion-snapshot');
+          const c=captureR2FixedCompletion(draft);
+          const action={kind:'team-work',partyId:c.partyId,eventId,membershipRev:c.membershipRev} as const;
+          const e={kind:'fixed',actor:a,proof:'team:'+eventId,action,completion:c} as const;
+          const prior=db.get('SELECT payload FROM r2_creek_chapter_events_v1 WHERE world_save=? AND save_epoch=? AND event_key=?',
+            [...key,quote('fixed',a,e.proof)]);
+          if(prior!==undefined)return prior.payload===JSON.stringify(e)?state(s,a):deny('no-completion-snapshot');
+
+          const receipts=new Set<string>();
+          for(const member of c.members){
+            const p=member.contribution;
+            if(p===undefined)continue;
+            if(!p||!validId(p.workProofId)||receipts.has(p.workProofId))return deny('no-distinct-team-work');
+            receipts.add(p.workProofId);
+          }
+
+          // Evaluate only in a scratch replay. An unproven team request cannot
+          // record public water before we know who actually has personal work.
+          const staged={...s};
+          let publicEvent:Extract<Event,{kind:'public'}>|null=null;
+          if(c.members.some(m=>m.contribution?.mode==='equivalent')){
+            const pub=staged.chapter.public;
+            const source=currentMinimumEvent(pub.publicRev-(pub.minimumSupply?1:0));
+            if(source===null)return deny('no-real-maintenance-baseline');
+            if(pub.minimumSupply){
+              if(!sameMinimumSource(staged,{actorId:source.actor,eventId:source.proof,route:source.route,
+                  revision:source.prior+1}))return deny('no-real-maintenance-baseline');
+            }else{
+              if(!project(staged,source))return deny('no-real-maintenance-baseline');
+              publicEvent=source;
+            }
+          }
+          if(!project(staged,e))return deny('no-eligible-team-contribution');
+          let proven=0;
+          for(const member of c.members){
+            const p=member.contribution,old=s.fixed.players.get(member.actorId);
+            const next=staged.fixed.players.get(member.actorId);
+            if(!p||old?.work||next?.work?.via!=='team')continue;
+            const prepared=readOwnRoomEvidence(member.actorId,p.route,'prepare');
+            const worked=readOwnRoomEvidence(member.actorId,p.route,'work');
+            if(!prepared||!worked||worked.mode!==p.mode||p.preparationProofId!=='prepare:'+prepared.eventId||
+               p.workProofId!=='work:'+worked.eventId)return deny('no-native-own-team-work');
+            proven++;
+          }
+          if(proven===0||!sameVisit(true))return deny('no-native-own-team-work');
+          if((publicEvent!==null&&!append(s,publicEvent))||!append(s,e)||!sameVisit(true))
+            throw Error('Creek team journal must roll back');
+          return state(s,a);
+        });
+        return sameVisit(false)?answer:deny('recheck-own-team-work');
+      } catch {return deny('recheck-own-team-work');}
     },
     witness(session:S){
       try {
