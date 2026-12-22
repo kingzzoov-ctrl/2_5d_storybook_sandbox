@@ -209,6 +209,8 @@ export interface EntryInputs {
    * 这正是本层要保证的那条:按了没反应必须变成**按了有话说**。
    */
   useItem?(): UseItemInput;
+  /** The host may have already routed this held physical key to NPC talk. */
+  ignoreUseItemKeyRepeat?(code: string): boolean;
   /*
    * ★ 第十轮:四个新槽位的参数来源,**全部可选**。
    *
@@ -267,6 +269,7 @@ type ActionKeyEvent = {
   readonly defaultPrevented?: boolean;
   readonly isTrusted?: boolean;
   readonly repeat?: boolean;
+  readonly code?: string;
   preventDefault(): void;
 };
 
@@ -363,6 +366,9 @@ export function createActionBinding(opts: {
       if (ev.defaultPrevented === true && ENTRY_KEYS[ev.key.toLowerCase()]?.slot === 'craft') return;
       if (ev.isTrusted === true) {
         const k = ev.key.toLowerCase();
+        // A repeat from a press claimed by talk is not a new item-use intent.
+        if (k === 't' && ev.repeat === true && typeof ev.code === 'string' &&
+            inputs.ignoreUseItemKeyRepeat?.(ev.code) === true) return;
         // 物理 N 的系统自动重复不是另一次明确合成。
         if (k === 'n' && ENTRY_KEYS[k]?.slot === 'craft' && ev.repeat === true) return;
         // 搜索已消费的数字 4 或系统自动重复，不是另一次明确播种。
