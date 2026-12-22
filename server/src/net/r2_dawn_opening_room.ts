@@ -151,8 +151,6 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
         }
         if(command==='return-post'&&m.phase===3&&m.route==='postal'&&at(a.body,'dispatch'))return advance(2,null);
         if(command==='deliver-post'&&m.phase===3&&m.route==='postal'&&at(a.body,'relay'))return advance(4);
-        if(command==='read-return-lamp'&&m.phase===4&&at(a.body,'lamp'))return advance(5);
-        if(command==='keep-bookmark'&&m.phase===5&&at(a.body,'returnBoard'))return advance(6);
         return no('wrong-stage-or-physical-site');
       });
       if(reply.status!=='dawn-fountain-existing-stage')return reply;
@@ -172,6 +170,57 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       if(!inspection(page))return no('opening-store-unavailable');
       const result=view(page,s,now);
       return atSameBucket()&&inspection(state(actor))&&outerBoundary()?result:no('opening-store-unavailable');
+    }catch{return no('opening-store-unavailable');}
+  }
+  /** The last two original D0 steps cannot acknowledge a stale visit or a
+   * phase only staged in an outer transaction. No extra task or passage. */
+  function finishReturn(s:S,site:'lamp'|'returnBoard') {
+    if(!outerBoundary())return no('opening-needs-outer-transaction');
+    const prior=site==='lamp'?4:5, next=prior+1;
+    try {
+      const a=own(s);
+      if(!a)return no('no-current-dawn-seat');
+      const member=runtime.members.get(a.actor), physics=world.physics, body=physics.bodies.get(a.actor);
+      if(!member?.connected||member.userId!==a.actor||body?.id!==a.actor)return no('no-current-dawn-seat');
+      const sceneState=runtime.state, tick=sceneState.meta.tick, frame=world.frame, roomStatus=runtime.status;
+      const hasBoundary=(active:boolean)=>db.isTransactionActive?.()===active;
+      const pinnedBody=(active:boolean)=>{
+        const p=world.playerPosition(a.actor);
+        return !closed&&hasBoundary(active)&&runtime.status===roomStatus&&runtime.state===sceneState&&
+          runtime.state.meta.tick===tick&&world.frame===frame&&world.physics===physics&&
+          member.connected&&runtime.members.get(a.actor)===member&&physics.bodies.get(a.actor)===body&&
+          p!==null&&p.x===a.body.x&&p.y===a.body.y&&p.z===a.body.z?p:null;
+      };
+      const nativeSite=(active:boolean)=>{
+        const p=pinnedBody(active);return p!==null&&at(p,site);
+      };
+      const currentSeat=(active:boolean)=>{
+        if(!hasBoundary(active))return null;
+        const now=own(s);
+        return now?.actor===a.actor&&now.visit===a.visit&&pinnedBody(active)!==null?now:null;
+      };
+      const equalsPage=(page:OpeningState,phase:number,route:PathChoice|null)=>
+        page.phase===phase&&page.route===route&&page.pending===null;
+      if(!outerBoundary())return no('opening-needs-outer-transaction');
+      const staged=db.transaction(()=>{
+        if(!currentSeat(true))return no('no-current-dawn-seat');
+        const m=state(a.actor);
+        if(m.pending!==null)return pending();
+        if(m.phase!==prior||!nativeSite(true))return no('wrong-stage-or-physical-site');
+        const changed=db.run(`UPDATE r2_dawn_opening_v1 SET phase=? WHERE ${pred}
+          AND phase=? AND route IS ? AND pending IS NULL`,[next,...key(a.actor),prior,m.route]);
+        if(changed.changes!==1||!currentSeat(true)||!equalsPage(state(a.actor),next,m.route)||!nativeSite(true))
+          throw Error('Unconfirmed original Dawn return step');
+        return {status:'dawn-return-staged' as const,route:m.route};
+      });
+      if(staged.status!=='dawn-return-staged')return staged;
+      const now=currentSeat(false);
+      if(!now)return no('opening-store-unavailable');
+      const saved=state(a.actor);
+      if(!equalsPage(saved,next,staged.route)||!nativeSite(false))return no('opening-store-unavailable');
+      const result=view(saved,s,now);
+      return currentSeat(false)&&equalsPage(state(a.actor),next,staged.route)&&nativeSite(false)?
+        result:no('opening-store-unavailable');
     }catch{return no('opening-store-unavailable');}
   }
   /** The original dispatch action advances only this person's postal journal.
@@ -266,8 +315,8 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     takePost,
     returnPost:(s:S)=>plain(s,'return-post'),
     deliverPost:(s:S)=>plain(s,'deliver-post'),
-    readReturnLamp:(s:S)=>plain(s,'read-return-lamp'),
-    keepBookmark:(s:S)=>plain(s,'keep-bookmark'),
+    readReturnLamp:(s:S)=>finishReturn(s,'lamp'),
+    keepBookmark:(s:S)=>finishReturn(s,'returnBoard'),
     craftOnBench:craft,
     craftAxe:(s:S,request:unknown)=>bench?.run(s,request,201)??no('ordinary-axe-unavailable'),
     readBench:(s:S,request:unknown)=>bench?.read(s,request)??no('bench-read-unavailable'),
