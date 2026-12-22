@@ -22,7 +22,7 @@ const key=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9.
 const handle=()=>Object.freeze({}) as LowlandsHandle;
 
 export function assembleR2LowlandsConnections<C extends object>(
-    options:Omit<Parameters<typeof assembleR2LowlandsRuntime>[0],'recoverCreekRouteIndex'>,host:LowlandsConnectionHost<C>){
+    options:Omit<Parameters<typeof assembleR2LowlandsRuntime>[0],'recoverCreekRouteIndex'|'orchardPersonalChapter'>,host:LowlandsConnectionHost<C>){
   const domain=Object.freeze({...options.domain});
   const slots=new Map<string,Slot<C>>();
   const index=new WeakMap<LowlandsHandle,Slot<C>>();
