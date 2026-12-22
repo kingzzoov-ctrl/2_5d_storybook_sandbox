@@ -58,6 +58,9 @@
 - [#777](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/777) 已合：仅用户批准的新专库可选封存绯樱第四房代码，原生 CLOSED 地图地形、屋顶和水页可同库确核；普通列表、入席、过门、原三房与 J 均不动。未实际安装或运行。
 - [#778](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/778) 已合：普通原生两次真出生，在同房原生实际接位时逐侧复核本人父母的真实冷出生证，只保已知的私有连接；旧观察、纯退隐和未知不补，不改身份、家谱公开、继承或 #340。仅静审，未运行。
 - [#779](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/779) 已合：仅显式新木剑私档，原短长轨核真实同本人原包和现 writer epoch 的单件持有；实际离包、换席或未知均不能复活，旧源档不迁。无认证、公开入口、装卸、技能或耐久。仅静审，未运行。
+- [#781](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/781) 已合：五区原图与作者工具同源、后五区封存版原生目录和当前持久化读回共用底座（16 文件），未安装、入席、过门或增原生产白名单。仅静审，未运行。
+- [#782](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/782) 已合：只在显式新木剑私档，原持有证和一人一闭空主手槽同根写读，旧私档不迁，装备两列强制空；无装卸、真人权限、技能或伤害变化。仅静审，未运行。
+- [#783](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/783) 已合：同一真实热成长成年后辈，原 native 本人全包、原两次实扣发及正常快拍终了才记私有工序证（甜莓3→果酱1）；未动原补偿、不接对白或新权限。仅静审，未运行。
 - [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
 - 已合、未运行：[#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。

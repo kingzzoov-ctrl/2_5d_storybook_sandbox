@@ -114,9 +114,11 @@
 
 ## R2-WLD-03
 
-> 执行中：`sol_world_1222`｜溪湾本岸到绯樱 W0 的实际同人往返候选，后五区共用封存版底座｜12 月 22 日 11:08（北京时间）｜#777 已合；无新通行/启用批准，仅静态，未勾。
+> 执行中：`sol_world_1222`｜溪湾本岸到绯樱 W0 的实际同人往返候选｜12 月 22 日 11:17（北京时间）｜#777 封存房与 #781 后五区目录已合，无新通行/启用批准，仅静态，未勾。
 
 > [#777](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/777) 已合：仅用户批准的新专库可选封存绯樱第四房代码，原生 CLOSED 地图地形、屋顶和水页可同库确核；普通列表、入席、过门、原三房与 J 均不动。未实际安装或运行。 详情：[绯樱封存第四房](R2-WLD-03-SEALED-WINDPASS-FOURTH-ROOM.md)。
+>
+> [#781](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/781) 已合：五区原图与作者工具同源、后五区封存版原生目录和当前持久化读回共用底座（16 文件），未安装、入席、过门或增原生产白名单。仅静审，未运行。 详情：[后五区原图目录](R2-LATE-SEALED-NATIVE-TERRAIN-MANIFEST.md)。
 
 > 已合地图子项｜[#756](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/756) 已合：[双端作者地图与导出](R2-WLD-03-CREEK-WINDPASS-NORTH-TERRAIN.md)有溪湾北坡 31 格、绯樱南坡 12 格与原生地形/水/双向干路的显式离线单图读取。旧 #529 已由此替代，正式房、过门及普通玩家入口未接；工具未运行。 整卡未勾。
 
