@@ -86,7 +86,7 @@ import { createHarvestScanner, type HarvestRead, type HarvestReservation, type H
 import { createHuntScanner, HUNT_PLAYER_KEEPOUT, isResidentPrey, type HuntMobView, type HuntRead, type HuntReservation } from './hunt_scan.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
-import { forwardSeatPerson, isBoundOrdinaryFileNpcRoom, readBreedState, readForwardResidentBirth } from './npc_breed.ts';
+import { confirmsCommittedOrdinaryBornRetirement, forwardSeatPerson, isBoundOrdinaryFileNpcRoom, readBreedState, readForwardResidentBirth } from './npc_breed.ts';
 import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
@@ -624,7 +624,7 @@ export function createNpcLive(
   });
 
   /**
-   * 孩子名册变了(出生 / 退隐 / 被世代更替归档)或启动时:给新入册的孩子落脑状态、重载孩子内核、刷新位置缓存。
+   * 孩子名册变了通常照旧重载；仅原生一名真新生追加或一名真成年退隐不换其他原身体。
    * 名册指纹没变就什么都不做(孩子内核一次都不重载);载入抛错时 `walkersKey` / `kids` 不更新,
    * 调度者的 `delivered` 也因回调抛错而不更新,下个周期会再来一遍。
    * 只重载孩子内核:原居民的内核、随机流、目标一概不动。
@@ -656,10 +656,33 @@ export function createNpcLive(
           }) === true;
         }
       }
-      if (!appended) seedKidBrains(base, next);
+      let removed = false;
+      if (!appended && canReadHotCraft !== undefined && breed !== undefined && next.length > 0 &&
+          children.length + 1 === kids.length && next.length + 1 === walkers.length) {
+        const remaining = new Map(children.map((c) => [c.npcId, c]));
+        const previous = new Map(kids.map((c) => [c.npcId, c]));
+        const walking = new Set(walkers.map((c) => c.npcId));
+        const missing = kids.filter((c) => !remaining.has(c.npcId));
+        const retired = missing.length === 1 ? missing[0] : undefined;
+        if (remaining.size === children.length && previous.size === kids.length && walking.size === walkers.length &&
+            retired !== undefined && walking.has(retired.npcId) && next.every((c) => walking.has(c.npcId)) &&
+            children.every((c) => {
+              const old = previous.get(c.npcId);
+              return old !== undefined && old.name === c.name && old.home.x === c.home.x && old.home.y === c.home.y;
+            })) {
+          try {
+            const wallMs = breed.nowMs();
+            if (Number.isSafeInteger(wallMs)) {
+              removed = kidSim.removeOrdinaryRetired?.(roomId, retired.npcId, next.map((c) => c.npcId), (bornAtMs) =>
+                confirmsCommittedOrdinaryBornRetirement(base, roomId, retired.npcId, bornAtMs, wallMs)) === true;
+            }
+          } catch { /* Keep the original roster reload as the fallback. */ }
+        }
+      }
+      if (!appended && !removed) seedKidBrains(base, next);
       kidRoster.clear();
       for (const c of next) kidRoster.add(c.npcId);
-      if (!appended) kidSim.load(roomId, clockMs);
+      if (!appended && !removed) kidSim.load(roomId, clockMs);
       walkers = next;
       walkersKey = key;
     }
