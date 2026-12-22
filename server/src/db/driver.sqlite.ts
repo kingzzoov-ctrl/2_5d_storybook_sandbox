@@ -497,6 +497,28 @@ export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
   };
 }
 
+/** Exact private format tag shared by the new optional regional workshops.
+ * Reading a tag is never evidence that a private file can be resumed. */
+export const R2_PRIVATE_REGIONAL_WORKSHOP_MARKER='r2_private_regional_workshop_native_v1';
+const R2_PRIVATE_REGIONAL_MARKERS=Object.freeze([
+  R2_PRIVATE_REGIONAL_WORKSHOP_MARKER,
+  'r2_night_kiln_joint_host_v1',
+  'r2_salt_t3_t4_joint_host_v1',
+  'r2_lowlands_sealed_sugar_terrain_v1',
+]);
+const R2_PRIVATE_REGIONAL_LOOKUP=
+  'SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE IN (?, ?, ?, ?) LIMIT 1';
+const R2_PRIVATE_REGIONAL_REFUSAL='普通世界不能装配已标记的 R2 本地区域专档';
+
+/** Same cold read for an already injected native SQLite adapter as for a
+ * normal opener. An ambiguous/unreadable schema is not ordinary authority. */
+export function assertOrdinaryR2RegionalDb(db:unknown):void{
+  if(!(db instanceof SqliteDb))return;
+  const raw=SqliteDb.prototype.connection.call(db);
+  if(raw.get(R2_PRIVATE_REGIONAL_LOOKUP,R2_PRIVATE_REGIONAL_MARKERS)!==undefined)
+    throw Error(R2_PRIVATE_REGIONAL_REFUSAL);
+}
+
 /**
  * 打开一个零依赖 SQLite 库(内存或文件)。
  *
@@ -519,6 +541,8 @@ export function openNodeSqlite(file = ':memory:', purpose: 'general' | 'ordinary
     }
     if (file !== ':memory:' && raw.prepare('SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE = ? LIMIT 1')
       .get(V1_SWORD_SAVE_MARKER) !== undefined) throw Error('V1 sword source save needs its private opener');
+    if (file !== ':memory:' && raw.prepare(R2_PRIVATE_REGIONAL_LOOKUP).get(...R2_PRIVATE_REGIONAL_MARKERS) !== undefined)
+      throw Error(R2_PRIVATE_REGIONAL_REFUSAL);
     return new SqliteDb(nodeSqliteConnection(raw));
   } catch (configurationError) {
     /* 包装内的 PRAGMA 失败时，调用方尚未拿到句柄，只有这里能尝试关闭。 */

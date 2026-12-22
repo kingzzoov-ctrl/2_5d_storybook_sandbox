@@ -146,7 +146,7 @@ import type { DbLike } from './db/repo.ts';
    (`memory_db` 由测试直接 new,`driver` 亦然)⇒ 生产跑起来永远纯内存
    ⇒ 与「读档恢复」直接冲突(没有库就没有档)。
    ⇒ 见 `AssembleDeps.dbPath` 与 `resolveDb`。 */
-import { isV1SwordNativeDb, openNodeSqlite, openPrivateSwordNodeSqlite, SqliteDb } from './db/driver.sqlite.ts';
+import { assertOrdinaryR2RegionalDb, isV1SwordNativeDb, openNodeSqlite, openPrivateSwordNodeSqlite, SqliteDb } from './db/driver.sqlite.ts';
 import { openSwordSourceWriter, type SwordSaveMode, type SwordSourceWriter } from './db/v1_sword_issues.ts';
 import { createLazyLivingWorldStore } from './db/livingworld_lazy_store.ts';
 /* ★ WS-FND-252:炼金服务的生产装配(配方库落 SQLite + LLM 走环境变量)。依赖方向 `index → alchemy`,
@@ -448,6 +448,7 @@ export function createHost(
   /* ★ D-06 归档口:显式注入优先(`deps.archiveSink`),否则由**库**派生。
      `deps.db` 也认(调用方显式给了同一个库对象时,不必再传第二遍)。 */
   const archiveDb = db ?? deps.db ?? null;
+  assertOrdinaryR2RegionalDb(archiveDb);
   const archiveSink: WorldArchiveSink | null =
     deps.archiveSink ?? (archiveDb === null ? null : makeArchiveSink(archiveDb));
   /* ⚠️ `WorldSimOptions` 透传的口子见那边的 interface。**没有 `worldSeed`**:
@@ -934,6 +935,7 @@ function resolveDb(deps: AssembleDeps): DbLike | null {
   /* 1 显式注入优先 —— 测试与别处已有连接都走这条,行为与接线前**逐字一致**。 */
   if (deps.db !== undefined) {
     if (isV1SwordNativeDb(deps.db)) throw Error('V1 sword source file cannot supply another assembly');
+    assertOrdinaryR2RegionalDb(deps.db);
     return deps.db;
   }
   /* 2 显式内存模式 —— 赢过下面所有「会落盘」的来源(见 `AssembleDeps.memory`)。 */
