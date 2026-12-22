@@ -180,6 +180,8 @@
 
 > **普通原成人当拍只续一口**　真实同房在位成年人已经按原口粮结算并核实至少一口，仍由同一近景活体、同一本人和原餐时钟，准确到点且原评分只将转普通巡逻，才不多开一轮地吃完本拍这一口。弱证、换任、越时、驻足、远景、原岗、避险与休养、孩子内核都不借。追加扣件异常不发补口成功、不在后来重跑；原配方/回复量、客户端与玩家背包不变。静审候选，未运行。
 
+> **普通近景成人的狩猎询问归本人。** 当前原生附挂的普通成年活体，以原 ID 与原足位置对齐后，把既有威胁／猎物／到场复核直接归这位询问者，避免两人同点时后者借前者的预约。仍用一次原扫描与原战斗结算，保留玩家避让、腿程与强弱规则；不加查怪、权限、产物或经验。附挂或本人不明，不退猜坐标上的另一人；孩子、远景、R2、夹具和旧装配保持原呼叫。不处理同一席跨世代的既有狩猎票，未运行测试。
+
 **核实河原居民本人走到工作岗位** · [认领与原范围](R2-TASK-BOARD.md#r2-npc-02) · [总索引](R2-EXECUTION.md)
 
 **先读**　[orchard_valley_scene.ts](../server/src/world/chapters/orchard_valley_scene.ts) · [npc_sim.ts](../server/src/npc/npc_sim.ts) · [r2_resident_role_registry.ts](../server/src/npc/r2_resident_role_registry.ts) · [r2_role_contact.ts](../server/src/npc/r2_role_contact.ts)
