@@ -105,8 +105,8 @@ export interface PhoneTeaPaint {
   readonly bag: GameHudView['bag'];
   readonly count: number;
   readonly verify: boolean;
-  /** The original tea has no tag. Toast may use this slot only on an explicit new drawing. */
-  readonly itemId?: 602;
+  /** The original tea has no tag; each other selected food has its own exact drawing. */
+  readonly itemId?: 602 | 612;
   readonly reselect?: true;
 }
 
@@ -652,18 +652,24 @@ export function createGameHud(): GameHud {
         // Retiring a drawing always destroys its identity, including a temporary hide with the same bag.
         if (next === null) teaExposure = null;
         else if (!samePhoneTeaPaint(teaExposure?.paint ?? null, next)) teaExposure = { paint: next };
-        const toast = next?.itemId === 602;
-        const useText = toast ? '吃吐司' : '喝茶';
+        const toast = next?.itemId === 602, mint = next?.itemId === 612;
+        const useText = mint ? '喝薄荷' : toast ? '吃吐司' : '喝茶';
         if (tea.button.textContent !== useText) {
           tea.button.textContent = useText;
-          tea.button.setAttribute('aria-label', toast ? '食用黄金麦香厚吐司' : '饮用暖心甜莓果茶');
+          tea.button.setAttribute('aria-label', mint ? '饮用冰爽薄荷净化饮'
+            : toast ? '食用黄金麦香厚吐司' : '饮用暖心甜莓果茶');
         }
-        const verifyText = toast ? next?.reselect === true ? '重选吐司' : '查包或重连' : '核对背包';
+        const reselect = next?.reselect === true;
+        const verifyText = mint ? reselect ? '重选薄荷' : '核对薄荷'
+          : toast ? reselect ? '重选吐司' : '查包或重连' : '核对背包';
         if (tea.verify.textContent !== verifyText) {
           tea.verify.textContent = verifyText;
-          tea.verify.setAttribute('aria-label', !toast ? '饮用结果未确认，请核对当前背包和血条'
-            : next?.reselect === true ? '背包数量已变化；如要再吃一份，请从当前背包重新选择吐司'
-            : '食用结果未确认，请核对当前背包；仍不明时可重连后再确认');
+          tea.verify.setAttribute('aria-label', mint
+            ? reselect ? '背包数量已变化；如要再喝一份，请从当前背包重新选择薄荷净化饮'
+              : '薄荷净化饮的结果未确认，请核对当前背包；仍不明时可重连后再确认'
+            : !toast ? '饮用结果未确认，请核对当前背包和血条'
+              : reselect ? '背包数量已变化；如要再吃一份，请从当前背包重新选择吐司'
+                : '食用结果未确认，请核对当前背包；仍不明时可重连后再确认');
         }
         tea.button.style.visibility = next !== null && !next.verify ? 'visible' : 'hidden';
         tea.verify.style.visibility = next?.verify === true ? 'visible' : 'hidden';
