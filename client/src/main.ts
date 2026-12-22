@@ -39,7 +39,7 @@ import { ALTAR_PLACES, ALTAR_USE_RANGE, type AltarPlace } from './stage/altar_of
 /* 攻击反馈只读当前本人的回执；生物与 Boss 的场上血条仍走权威快照。 */
 import { describeAttackFeedback, describeAttackSent } from './net/attack_feedback.ts';
 import { createFirstPickTrail } from './ui/first_pick_trail.ts';
-import { createGameHud, samePhoneTeaPaint, type GameHudOfferPrompt, type GameHudTalkPrompt, type GameHudView, type PhoneTeaPaint } from './ui/game_hud.ts';
+import { createGameHud, isPhoneSelfMealId, samePhoneTeaPaint, type GameHudOfferPrompt, type GameHudTalkPrompt, type GameHudView, type PhoneSelfMealId, type PhoneTeaPaint } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
 import { ITEM_BY_ID } from '../../shared/constants/items.ts';
 /* NPC 表的**线上形状** —— 与 `boot.setNpcs` 的入参是同一个类型(共享协议层)。 */
@@ -1116,6 +1116,53 @@ function main(): void {
       },
     };
   })();
+  const phoneSelfMeals = (() => {
+    let selection: { welcome: object; bag: typeof bag; itemId: PhoneSelfMealId } | null = null;
+    const waiting = new Map<PhoneSelfMealId, { welcome: object; count: number }>();
+    const ownWelcome = () => {
+      const welcome = phoneTeaWelcome();
+      return welcome !== null && bagFromServer && welcome.roomId === handle.store.state.roomId ? welcome : null;
+    };
+    const countOf = (itemId: PhoneSelfMealId) => bag.find((b) => b.id === itemId)?.count ?? 0;
+    const read = (): PhoneTeaPaint | null => {
+      const welcome = ownWelcome(), picked = selection;
+      if (welcome === null || picked === null || picked.welcome !== welcome ||
+          picked.itemId !== lastItemId) return null;
+      const { itemId } = picked, count = countOf(itemId), pending = waiting.get(itemId);
+      if (!Number.isSafeInteger(count) || count <= 0) return null;
+      if (pending?.welcome === welcome) {
+        return { welcome, selection: picked, bag, count, verify: true, itemId,
+          ...(count < pending.count ? { reselect: true as const } : {}) };
+      }
+      return picked.bag === bag ? { welcome, selection: picked, bag, count, verify: false, itemId } : null;
+    };
+    return {
+      read,
+      select(itemId: number, physical: boolean) {
+        const welcome = ownWelcome();
+        if (!physical || !isPhoneSelfMealId(itemId) || welcome === null) { selection = null; return; }
+        const count = countOf(itemId);
+        if (!Number.isSafeInteger(count) || count <= 0) { selection = null; return; }
+        selection = { welcome, bag, itemId };
+        const pending = waiting.get(itemId);
+        // Only a fresh physical reselection of the real current bag may arm a new meal.
+        // A quantity change is never interpreted as a receipt for the old request.
+        if (pending?.welcome === welcome && count < pending.count) waiting.delete(itemId);
+      },
+      use(painted: PhoneTeaPaint) {
+        const live = read(), itemId = painted.itemId;
+        if (!isPhoneSelfMealId(itemId) || live === null || live.verify ||
+            !samePhoneTeaPaint(painted, live) || handle.textInputActive()) return;
+        waiting.set(itemId, { welcome: live.welcome, count: live.count });
+        try {
+          // No target, no reply rewrite: the ordinary server derives and resolves self-use.
+          if (!actionEntry.useItem({ itemId }).sent) waiting.delete(itemId);
+        } catch {
+          // Unknown delivery does not consume a second meal or promise its buff.
+        }
+      },
+    };
+  })();
   const phoneBottleDrop = (() => {
     const itemId = 165;
     type Foot = Readonly<{ x: number; y: number }>;
@@ -1188,7 +1235,7 @@ function main(): void {
           owner.session === current && owner.epoch === current.epoch &&
           owner.actorId === handle.store.localPlayerId ? { owner, welcome: owner, bag } : null;
       },
-      onSelectTouchItem: (id: number) => {
+      onSelectTouchItem: (id: number, physicalMeal?: true) => {
         // This phone strip selects only. Re-tapping the same item does not arm a ground placement.
         if (id !== lastItemId) tapPlaceMode = 0;
         lastItemId = id;
@@ -1202,13 +1249,16 @@ function main(): void {
             phoneToastCount() < phoneToastAttempt.count) phoneToastAttempt = null;
         phoneMint.select(id);
         phoneBottleDrop.select(id);
+        phoneSelfMeals.select(id, physicalMeal === true);
       },
       readPhoneTea: () => lastItemId === phoneBottleDrop.itemId ? phoneBottleDrop.read() :
         lastItemId === phoneMint.itemId ? phoneMint.read() :
+        isPhoneSelfMealId(lastItemId) ? phoneSelfMeals.read() :
         lastItemId === phoneToastId ? readPhoneToast() : readPhoneTea(),
       onPhoneTea: (paint) => {
         if (paint.itemId === phoneBottleDrop.itemId) phoneBottleDrop.activate(paint);
         else if (paint.itemId === phoneMint.itemId) phoneMint.drink(paint);
+        else if (isPhoneSelfMealId(paint.itemId)) phoneSelfMeals.use(paint);
         else if (paint.itemId === phoneToastId) eatPhoneToast(paint);
         else drinkPhoneTea(paint);
       },
