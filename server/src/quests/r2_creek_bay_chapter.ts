@@ -48,6 +48,7 @@ const c1JournalDdl=`CREATE TABLE IF NOT EXISTS r2_creek_chapter_events_v1 (
   ) STRICT;`;
 type P={x:number;y:number;z:number};
 export type CreekD2RecoveryPin=Readonly<{actor:string;visit:number;position:P}>;
+export type CreekMinimumWitnessPin=Readonly<{revision:number;current(inside:boolean):boolean}>;
 type Stage='prepare'|'work';
 type WorkMode='original'|'equivalent';
 type ProofBase={scope:R2Ch01RequestScope;actorId:string;eventId:string;applied:true};
@@ -86,6 +87,8 @@ export interface FormalCreekHost<S> {
   latestMinimumCommission():CreekPublicCommission|null;
   /** Only the mounted native writer may supply a local immutable-frame probe. */
   pinOwnD2Recovery?(session:S,pin:CreekD2RecoveryPin,revision:number):((inside:boolean)=>boolean)|null;
+  /** Explicit native Lowlands own body and actual downstream frame, never client input. */
+  pinOwnMinimumWitness?(session:S,actor:string):CreekMinimumWitnessPin|null;
   /** The actual original #801 native D3 source plus its pure raw readback. */
   ownD3C1Stamp?(session:S):CreekD3C1Stamp|null;
   pinOwnD3Recovery?(session:S,pin:CreekD2RecoveryPin,fact:CreekNativeMaintenanceFact):((inside:boolean)=>boolean)|null;
@@ -692,6 +695,63 @@ export function installFormalCreekChapter<S>(options:{
       return exactD3Recovered(saved,a,source,prepare.proof,work.proof)&&check(false)?state(saved,a):fail();
     }catch{return considered?fail():null;}
   }
+  function nativeWitnessSource(e:Extract<Event,{kind:'public'}>) {
+    const fields='actor,token,content,map,priorPublic,nextPublic,priorTerrain,nextTerrain,outbox';
+    const all=db.all(routeList.map(r=>"SELECT '"+r+"' AS route,"+fields+" FROM main."+minimumTable[r]+
+      ' WHERE save=? AND epoch=?').join(' UNION ALL '),routeList.flatMap(()=>key));
+    const row=all[0];
+    if(all.length!==1||row?.route!==e.route||row.actor!==e.actor||row.token!==e.proof||
+       row.content!==R2_REGION_CONTENT_REVISION||row.map!==MAP||row.priorPublic!==e.prior||
+       row.nextPublic!==e.prior+1||typeof row.priorTerrain!=='number'||!Number.isSafeInteger(row.priorTerrain)||
+       row.priorTerrain<0||row.nextTerrain!==row.priorTerrain+1||typeof row.outbox!=='string')return null;
+    const saved=JSON.parse(row.outbox) as {orderId?:unknown;public?:CreekPublicCommission;work?:CreekActionEvidence}|null;
+    const commission=saved?.public, work=saved?.work;
+    if(saved?.orderId!==e.proof||!commission?.scope||!same(commission.scope)||commission.actorId!==e.actor||
+       commission.eventId!==e.proof||commission.route!==e.route||commission.applied!==true||
+       commission.action!=='minimum-supply-applied'||commission.priorRevision!==e.prior||commission.revision!==e.prior+1||
+       commission.homesSupplied!==true||commission.nurserySupplied!==true||commission.nestProtected!==true||
+       !work?.scope||!same(work.scope)||work.actorId!==e.actor||work.eventId!==e.proof||work.route!==e.route||
+       work.applied!==true||work.stage!=='work'||work.kind!==actionKinds[e.route].work||work.mode!=='original')return null;
+    return quote(e.route,e.actor,e.proof,row.priorTerrain,row.nextTerrain,row.outbox);
+  }
+  function nativeOwnWitness(a:string,proof:string,meter:CreekMinimumWitnessPin,externalOwner:()=>boolean,
+      completed:(s:Replay)=>boolean) {
+    const fail=()=>deny('recheck-own-witness');
+    const schemas=()=>exactC1RecoverySchema()&&hasOriginalCreekFirstWaterSchema(db);
+    if(!meter.current(false)||!schemas()||!trusted())return fail();
+    const observed=replay(), initial=observed.chapter.public;
+    if(!observed.fixed.players.get(a)?.work)return deny('own-work-or-live-water-missing');
+    const source=currentMinimumEvent(initial.publicRev-(initial.minimumSupply?1:0));
+    if(!source||!nativeMinimumId(source.route,source.proof)||source.prior+1!==meter.revision)
+      return deny('own-work-or-live-water-missing');
+    // All opened/seat/commission provider reads finish before the final pure source and frame proof.
+    if(!externalOwner()||!schemas()||!trusted()||!meter.current(false))return fail();
+    const sourceBytes=nativeWitnessSource(source);
+    if(sourceBytes===null||!meter.current(false))return fail();
+    const minimum={actorId:source.actor,eventId:source.proof,route:source.route,revision:source.prior+1};
+    const event={kind:'fixed',actor:a,proof,action:{kind:'witness'}} as const;
+    const committed=()=>{
+      if(!schemas()||!trusted()||nativeWitnessSource(source)!==sourceBytes||!durableD2Fixed(event))return null;
+      const actual=replay();
+      return completed(actual)&&sameMinimumSource(actual,minimum)?actual:null;
+    };
+    const result=db.transaction(()=>{
+      if(!meter.current(true)||!schemas()||!trusted()||nativeWitnessSource(source)!==sourceBytes)return fail();
+      const s=replay(), pub=s.chapter.public;
+      if(pub.minimumSupply?!sameMinimumSource(s,minimum):pub.publicRev!==source.prior)return fail();
+      if(completed(s))return durableD2Fixed(event)&&meter.current(true)?state(s,a):fail();
+      if(!s.fixed.players.get(a)?.work)return deny('own-work-or-live-water-missing');
+      // No host callback can intervene between this real same-frame proof and COMMIT.
+      if(!meter.current(true))return fail();
+      if((!pub.minimumSupply&&!append(s,source))||!append(s,event)||!committed()||!meter.current(true))
+        throw Error('Native Creek witness must roll back');
+      return state(s,a);
+    });
+    if(result.status!=='own-creek-journal')return result;
+    if(!externalOwner()||!meter.current(false))return fail();
+    const final=committed();
+    return final&&meter.current(false)?state(final,a):fail();
+  }
   function state(s:Replay,a:string) {
     const m=s.fixed.players.get(a),marks=s.observations.get(a)??0;
     return {status:'own-creek-journal' as const, route:m?.route??null, conditions:{
@@ -1001,6 +1061,10 @@ export function installFormalCreekChapter<S>(options:{
           return completed(previous)&&beforeOrAfterCommit()?state(previous,a):deny('recheck-own-witness');
         }
 
+        if(host.pinOwnMinimumWitness){
+          const meter=host.pinOwnMinimumWitness(session,a);
+          return meter?nativeOwnWitness(a,proof,meter,beforeOrAfterCommit,completed):deny('visit-working-downstream-meter');
+        }
         const atWorkingMeter=()=>{
           const p=roomPos(a);
           return !!p&&near(p,CREEK_BAY_GRAYBOX.water.recipients[1]!.at,4)&&witnessedWater(true);
