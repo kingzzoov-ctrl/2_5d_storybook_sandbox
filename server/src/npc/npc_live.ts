@@ -82,11 +82,11 @@ import {
 } from './breed_driver.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import type { NpcDef } from './defs.ts';
-import { createHarvestScanner, type HarvestRead, type HarvestReservation } from './harvest_scan.ts';
+import { createHarvestScanner, type HarvestRead, type HarvestReservation, type HarvestSettlement } from './harvest_scan.ts';
 import { createHuntScanner, HUNT_PLAYER_KEEPOUT, isResidentPrey, type HuntMobView, type HuntRead, type HuntReservation } from './hunt_scan.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
-import { isBoundOrdinaryFileNpcRoom, readBreedState, readForwardResidentBirth } from './npc_breed.ts';
+import { forwardSeatPerson, isBoundOrdinaryFileNpcRoom, readBreedState, readForwardResidentBirth } from './npc_breed.ts';
 import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
@@ -272,6 +272,9 @@ function rngOf(seed: number): () => number {
 }
 
 const NO_RECIPES: readonly NpcRecipe[] = [];
+const VERIFIED_LEGACY_GATHER_SEAT = 'original-ordinary-legacy-near@1';
+const originalStateRecord = (raw: unknown): raw is Record<string, unknown> =>
+  raw !== null && typeof raw === 'object' && Object.getPrototypeOf(raw) === Object.prototype;
 
 /** 内核坐标(格心)到线上坐标(格角)的偏移。 */
 const WIRE_OFFSET = 0.5;
@@ -463,6 +466,7 @@ export function createNpcLive(
   const portOf = (
     askerOf: (x: number, y: number) => string | null,
     gatherBodyOf?: (npcId: string) => NpcActiveBody | null,
+    gatherSeatOf?: (npcId: string) => string | null,
   ): NpcWorldPort => ({
     mapSize: () => world.mapSize(),
     townCenter: () => world.townCenter(),
@@ -473,20 +477,39 @@ export function createNpcLive(
       if (scanner === null) return null;
       /* 原近景决策的内部 ID 和本内核当前活体的脚同证,同点也不改订到另一人。 */
       const body = probe === undefined ? null : gatherBodyOf?.(probe.npcId) ?? null;
-      const owner = body !== null && body.npcId === probe?.npcId && body.stage === 'ADULT' &&
-        body.x === x && body.y === y ? body.npcId : askerOf(x, y);
+      const ownBody = body !== null && body.npcId === probe?.npcId && body.stage === 'ADULT' &&
+        body.x === x && body.y === y ? body : null;
+      // A native near probe never substitutes another body or an unreadable incumbent.
+      const originalSeat = probe !== undefined && gatherSeatOf !== undefined
+        ? ownBody === null ? null : gatherSeatOf(probe.npcId) : undefined;
+      if (originalSeat === null) return null;
+      const owner = ownBody?.npcId ?? askerOf(x, y);
       if (owner === null) return null;
       const previous = probe?.npcId === owner ? probe.previousResourceId : undefined;
-      const found = scanner.nearest(owner, x, y, maxDist, exclude ?? [], clockMs, previous);
+      const found = scanner.nearest(owner, x, y, maxDist, exclude ?? [], clockMs, previous, originalSeat);
       if (found === null || probe?.npcId !== owner) return found;
       const { resourceId, x: targetX, y: targetY, lostHeld } = found;
       /* 只认可扫描器同次实判的本人旧格，不从另一格、过期或缩半径推断。 */
       return {
         resourceId, x: targetX, y: targetY, reservedFor: owner,
+        ...(originalSeat === undefined ? {} : { originalSeat }),
         ...(previous !== undefined && lostHeld?.resourceId === previous ? { replacedResourceId: previous } : {}),
       };
     },
     harvest: (resourceId) => (scanner === null ? null : scanner.harvest(resourceId)),
+    ...(gatherSeatOf === undefined ? {} : {
+      harvestOwnReservation(npcId: string, x: number, y: number, resourceId: string, originalSeat?: string): HarvestSettlement {
+        const body = gatherBodyOf?.(npcId);
+        if (gatherSeatOf === undefined || scanner === null || !body || body.stage !== 'ADULT' ||
+            body.npcId !== npcId || body.x !== x || body.y !== y)
+          return { kind: 'no-current-reservation' };
+        const current = gatherSeatOf(npcId);
+        if (current === null || current !== originalSeat) return { kind: 'no-current-reservation' };
+        // No native person record is a checked original legacy case, not an unreadable guarded ticket.
+        return current === VERIFIED_LEGACY_GATHER_SEAT ? { kind: 'attempted', item: scanner.harvest(resourceId) } :
+          scanner.harvestCurrent(npcId, resourceId, clockMs, current);
+      },
+    }),
     /* 狩猎口与采集口同一条纪律:没接通 ⇒ 回答「没有」;问话点反查居民 id(理由见 `askerOf`)。 */
     nearestMob: (x, y, maxDist, exclude) => {
       if (hunter === null) return null;
@@ -529,6 +552,7 @@ export function createNpcLive(
   const sim: NpcSim = createNpcSim(store, portOf(
     askerIn(() => sim.agentViews()),
     ordinaryFile ? (id) => sim.activeBodyOf(id) : undefined,
+    ordinaryFile && hotCraftStore.get(base)?.roomId === roomId ? readOrdinaryGatherSeat : undefined,
   ), ordinaryOpts ?? (persistent && residentPath ? { residentPath } : undefined));
   sim.load(roomId, 0);
   const nativeDialogue = ordinaryFile ? breed?.onDialogueRoster : undefined;
@@ -540,6 +564,31 @@ export function createNpcLive(
     return isLazyLivingWorldStoreOf(base, craftConn) &&
       originalHotCraftTablesReadIdle(craftConn) && craftOwner?.() === true;
   };
+  // Used only by the original adult core, after its native attachment is bound.
+  // The legacy sentinel is explicit: an omitted seat belongs to the FAR/old ports.
+  function readOrdinaryGatherSeat(npcId: string): string | null {
+    try {
+      const ready = canReadHotCraft;
+      if (!roster.has(npcId) || ready === undefined || !ready()) return null;
+      const row = base.getNpc(npcId);
+      if (row === null || row.npcId !== npcId || row.roomId !== roomId || row.stage !== 'ADULT' ||
+          !originalStateRecord(row.state) || base.getGenealogy(npcId) !== null) return null;
+      const state = row.state, breed = state.breed;
+      if (Object.hasOwn(state, 'breed') && (!originalStateRecord(breed) || Object.hasOwn(breed, 'bornAtMs') ||
+          Object.hasOwn(breed, 'nativeBirthV1'))) return null;
+      if (!Object.hasOwn(state, 'life')) return ready() ? VERIFIED_LEGACY_GATHER_SEAT : null;
+      const raw = state.life, life = readLifeState(state);
+      if (life === undefined || !originalStateRecord(raw) ||
+          !Number.isSafeInteger(life.generation) || !Number.isSafeInteger(life.bornAtMs) || !Number.isSafeInteger(life.spanMs))
+        return null;
+      if (!Object.hasOwn(raw, 'nativePersonV1')) return ready() ? VERIFIED_LEGACY_GATHER_SEAT : null;
+      const person = forwardSeatPerson(base, row);
+      return person !== undefined && person.roomId === roomId && person.seatId === npcId && ready()
+        ? JSON.stringify([person.personId, life.generation, life.bornAtMs, life.spanMs]) : null;
+    } catch {
+      return null;
+    }
+  }
   const readHotCraftCounts = craftConn === undefined ? undefined : (npcId: string) => {
     if (craftConn === undefined || canReadHotCraft?.() !== true) return null;
     const raw = craftConn.all(`SELECT npc_id,item_id,count,typeof(item_id) AS item_type,typeof(count) AS count_type
