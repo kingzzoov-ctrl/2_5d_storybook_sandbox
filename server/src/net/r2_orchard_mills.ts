@@ -5,6 +5,7 @@ import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { CAP } from '../world/fluid.ts';
 import { dawnCreekTransactionState, type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 import type { bindOrchardTerraces, OrchardObservationHost } from './r2_orchard_terraces.ts';
+import type { OrchardShaftAuthority, OrchardShaftLoad, OrchardShaftWork } from '../sim/r2_orchard_loaded_shaft.ts';
 
 const table='r2_orchard_brake_trial_v1';
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
@@ -12,9 +13,50 @@ const key=(x:unknown):x is string=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9.
 const count=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
 type ReadTerraces<S>=ReturnType<typeof bindOrchardTerraces<S>>['actions']['read'];
 
-export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:ReadTerraces<S>,hold:(value:boolean)=>void){
+/** Only the future private original grain writer may provide this. It is
+ * not a room option, a playable action, an approved recipe, or a display read. */
+export interface OrchardOwnedMillWork<S> {
+  readonly version:OrchardShaftAuthority['version'];
+  activeLoad(root:object,side:OrchardWheel):Readonly<{session:S;load:OrchardShaftLoad}>|null;
+  /** Optional recovery-only check for the exact committed root and same bound session. */
+  settledOriginalOperator?(root:object,session:S,load:OrchardShaftLoad):Readonly<{actorId:string;visit:number}>|null;
+  ownedOutcome(root:object,load:OrchardShaftLoad,work:OrchardShaftWork):ReturnType<OrchardShaftAuthority['readOwnedOutcome']>;
+}
+
+export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:ReadTerraces<S>,hold:(value:boolean)=>void,
+    workWriter?:OrchardOwnedMillWork<S>){
   const {db,world:w,installation,room}=host;
-  const race=mountOrchardRaces(w,hold);
+  const race=mountOrchardRaces(w,hold,workWriter===undefined?undefined:{
+    version:workWriter.version,
+    readLoadedRoot(root,side){
+      if(!active())return null;
+      const prepared=workWriter.activeLoad(root,side);
+      if(!prepared)return null;
+      const {session,load}=prepared,a=host.current(session),physics=w.physics,frame=w.frame;
+      const body=a&&physics.bodies.get(a.actorId);
+      if(!a||!body||load.side!==side||a.actorId!==load.actorId||a.visit!==load.visit)return null;
+      const {x,y,z,radius}=body;
+      const samePose=()=>w.frame===frame&&w.physics===physics&&physics.bodies.get(a.actorId)===body&&
+        body.x===x&&body.y===y&&body.z===z&&body.radius===radius;
+      const operator=()=>{
+        if(same(session,a))return true;
+        const old=idle()?workWriter.settledOriginalOperator?.(root,session,load):null;
+        return old?.actorId===a.actorId&&old.visit===a.visit;
+      };
+      const sameLiveOperator=()=>samePose()&&operator()&&at(a.actorId,side)&&operator()&&samePose();
+      const sameActiveRoot=()=>{
+        if(!active()||!sameLiveOperator())return false;
+        const next=workWriter.activeLoad(root,side);
+        return next!==null&&next.session===session&&next.load===load&&active()&&samePose();
+      };
+      return sameActiveRoot()?Object.freeze({load,sameActiveRoot,sameLiveOperator}):null;
+    },
+    readOwnedOutcome(root,load,work){
+      if(!idle())return 'unknown';
+      const found=workWriter.ownedOutcome(root,load,work);
+      return idle()?found:'unknown';
+    },
+  });
   const day=()=>w.exportRoomSystemsSnapshot().dayIndex;
   const idle=()=>dawnCreekTransactionState(db)==='idle';
   const active=()=>dawnCreekTransactionState(db)==='active';
@@ -130,6 +172,6 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
       return Object.freeze({status:'own-brake-receipt' as const,...confirmed});
     }catch{return deny('mill-unconfirmed');}finally{busy=false;}
   }
-  return {install,actions:Object.freeze({read,
+  return {install,...('loaded' in race?{loadedWork:race.loaded}:{}),actions:Object.freeze({read,
     west:(s:S,id:string)=>trial(s,id,'west'),east:(s:S,id:string)=>trial(s,id,'east')})};
 }
