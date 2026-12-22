@@ -5126,7 +5126,7 @@ export class RoomRuntime {
     const root = this.ordinaryFinaleTownRoot();
     if (stage === undefined || root === undefined ||
         (stage === 'origin' ? root.issued.has(actorId) : root.returned.has(actorId))) return undefined;
-    const wasFinaleDone = npcTalkLedgerOf(this.id, actorId).quests[ORDINARY_FINALE_REPORT_ID] === 'completed';
+    const wasFinaleDone = npcTalkLedgerOf(this.id, actorId, this.state).quests[ORDINARY_FINALE_REPORT_ID] === 'completed';
     if (wasFinaleDone !== (stage === 'return')) return undefined;
     const member = this.members.get(actorId), generation = this.memberGens.get(actorId);
     const projection = this.playerState(actorId), physics = root.host.physics, body = physics.bodies.get(actorId);
@@ -5149,7 +5149,7 @@ export class RoomRuntime {
     if (!current()) return undefined;
     return effect => {
       if (effect === undefined || effect.npcId !== npcId || effect.x !== spot.x || effect.y !== spot.y ||
-          npcTalkLedgerOf(this.id, actorId).quests[ORDINARY_FINALE_REPORT_ID] !== 'completed') return false;
+          npcTalkLedgerOf(this.id, actorId, this.state).quests[ORDINARY_FINALE_REPORT_ID] !== 'completed') return false;
       // A report really completes in one talk only after the original reward batch was allowed.
       if (stage === 'origin' && (effect.questId !== ORDINARY_FINALE_REPORT_ID || effect.questKind !== 'report' ||
           effect.questStatus !== 'available' || effect.questNow !== 'completed' || effect.turnedIn !== true ||
@@ -6512,7 +6512,7 @@ export class RoomRuntime {
    */
   npcQuestsOf(userId: string): Record<string, QuestStatus> | null {
     if (!this.members.has(userId)) return null;
-    return npcQuestStatesOf(this.id, userId, activeNpcs());
+    return npcQuestStatesOf(this.id, userId, activeNpcs(), this.state);
   }
 
   /**
@@ -6530,7 +6530,7 @@ export class RoomRuntime {
   npcStoryOf(userId: string): NpcStoryMarks | null {
     if (!this.members.has(userId)) return null;
     if (this.questUnread.has(userId)) return null;
-    return npcStoryMarksOf(this.id, userId, activeNpcs());
+    return npcStoryMarksOf(this.id, userId, activeNpcs(), this.state);
   }
 
   /**
@@ -6753,7 +6753,7 @@ export class RoomRuntime {
         if (positive.size > PLAYER_LEDGER_ITEM_MAX) throw Error('访次背包超过保存上限');
         counts = positive;
       }
-      const quests = npcTalkQuestCodesOf(this.id, userId);
+      const quests = npcTalkQuestCodesOf(this.id, userId, this.state);
       /* ★ WS-FND-318(G30):主线进度也是「非空账」的一项 —— 背包清空、没接差事、只剩主线进度的玩家同样要落盘,
          否则这类玩家的进度只活在内存里(修前的形态)。没推进过 / 没挂账本 ⇒ 0 ⇒ 快照里**没有** `mainline` 键,落盘字节与改前相同。 */
       const completed = this.mainlineCompletedFor(userId);
@@ -6766,7 +6766,7 @@ export class RoomRuntime {
         pendingTravel.read() === 4 ? 4 : completed;
       /* ★ L7:见证过 Boss 也是「非空账」的一项 —— 背包清空、没接差事、没推进主线、只见证过 Boss 的玩家同样要落盘。
          没见证 ⇒ 空数组 ⇒ 判据与快照都与改前相同。 */
-      const witness = storyWitnessOf(this.id, userId);
+      const witness = storyWitnessOf(this.id, userId, this.state);
       if (!visit && sum === 0 && total === 0 && Object.keys(quests).length === 0 && mainline === 0 && witness.length === 0) {
         if (source !== ASSET_LEDGER_EXPORT || this.questUnread.has(userId) ||
             this.ordinaryExactEmptyBag(userId) === undefined) continue;
@@ -6940,7 +6940,7 @@ export class RoomRuntime {
    * 与差事账不同,见证单调(Boss 被打倒是已发生的事实),所以「首次读回」与「读失败后补读」是同一条路,不需要另一个并入分支。
    */
   private restorePlayerWitness(userId: string, row: ReturnType<typeof loadPlayerLedger>): void {
-    const restored = row === undefined ? 0 : restoreStoryWitness(this.id, userId, row.witness);
+    const restored = row === undefined ? 0 : restoreStoryWitness(this.id, userId, row.witness, this.state);
     this.lastWitnessRestore = { userId, restored, invalid: row?.witnessInvalid === true, error: null };
   }
 
@@ -6971,9 +6971,9 @@ export class RoomRuntime {
     if (db === null) return 0;
     try {
       const row = loadPlayerLedger(db, userId);
-      let restored = row === undefined ? 0 : restoreNpcTalkQuests(this.id, userId, row.quests);
+      let restored = row === undefined ? 0 : restoreNpcTalkQuests(this.id, userId, row.quests, this.state);
       if (this.questUnread.has(userId)) {
-        if (row !== undefined) restored += mergeNpcTalkQuests(this.id, userId, row.quests);
+        if (row !== undefined) restored += mergeNpcTalkQuests(this.id, userId, row.quests, this.state);
         this.questUnread.delete(userId);
       }
       this.lastQuestRestore = { userId, restored, error: null };
