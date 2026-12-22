@@ -254,6 +254,8 @@
 > [#785](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/785) 已合：仅普通 V1 原生自开文件房同一本人真向海叔完成原终章，再实回晨曦镇见阿绘，才记个人收尾；无新奖励、旧档补记或支线改变。仅静审，未运行。
 >
 > [#791](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/791) 已合：真实普通自开文件房按该原世界与原房状态隔离个人固定任务热账，避免不同真文件同房名和同 actor 串读；原 NPC 状态、Boss 见证、长短存档与终章共用此房范围。原冷包、奖励、组队和其他模式不改。仅静审，未运行。
+>
+> [#795](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/795) 已合：溪湾内部未开放队伍对账前置，仅凭各本人原准备、原工作回执且不同人不共用工作号；提交人须同一原活访，等价工作另核真公共水，才在原事务记账。未证队员不推进；无真实组队工作生产者或入口，原单人、旧回执或奖励不改。仅静审，未运行。
 
 > 已合静态窄切｜[#769](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/769) 已合：同一个已归原 NPC 对话的真实 T 按键，在离开 NPC 后的重复输入不再改用原道具；新按、触屏与原服务端不变。仅静审，未运行。 整卡未勾。
 
