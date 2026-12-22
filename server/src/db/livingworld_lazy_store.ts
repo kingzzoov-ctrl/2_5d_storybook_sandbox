@@ -37,8 +37,42 @@ import { createSqliteLivingWorldStore } from './livingworld_sqlite_store.ts';
 import type { SqliteLivingWorldStoreOptions } from './livingworld_sqlite_store.ts';
 import { QUEST_COUNTERS_TABLE, QUEST_COUNTERS_TABLE_EXISTS_SQL, migrateQuestCounters } from './quest_counters.ts';
 import type { LivingWorldStore } from '../npc/livingworld_types.ts';
+import { createNativeBountyRead, type NativeBountyRead } from './livingworld_native_bounty_read.ts';
 
 const lazyConnectionOf = new WeakMap<LivingWorldStore, SqlConnection>();
+type NativeBountyBinding={conn:SqlConnection;room:string;originalAttachment:()=>boolean;
+  file?:string|null;read?:NativeBountyRead};
+const nativeBountyBindingOf = new WeakMap<LivingWorldStore,NativeBountyBinding>();
+
+/** This narrow forwarding is only for the live adult roster projection.
+ * No generic lazy-store brand, raw connection, or authority is shared. */
+export function carryOriginalLivingBountyRead(base:LivingWorldStore,roster:LivingWorldStore,conn:SqlConnection,
+    room:string,originalAttachment:()=>boolean):void {
+  if(lazyConnectionOf.get(base)!==conn||conn.nativeTransactionStatusSupported!==true||!room||roster===base||
+     nativeBountyBindingOf.has(roster)||base.listNpcs===roster.listNpcs)return;
+  const delegates=['atomic','getQuest','getNpc','upsertQuest','getEscrowByQuest','adjustNpcItem',
+    'deleteEscrow','getRelation','upsertRelation'] as const;
+  if(delegates.every(k=>base[k]===roster[k]))
+    nativeBountyBindingOf.set(roster,{conn,room,originalAttachment});
+}
+function originalBountyMainFile(b:NativeBountyBinding):string|null|undefined {
+  if(b.file!==undefined)return b.file;
+  try{
+    const main=b.conn.all('PRAGMA database_list',[]).filter(row=>row.name==='main');
+    const file=main.length===1?main[0]?.file:undefined;
+    if(typeof file==='string')b.file=file===''||file===':memory:'?null:file;
+  }catch{/* Unknown cannot become a legacy memory writer. */}
+  return b.file;
+}
+
+/** For the original native file's dynamic board only. The same pinned
+ * reader survives temporary read errors, including through the sole roster
+ * view, so the running native order's prior hold is never replaced. */
+export function originalNativeLivingBountyRead(store:LivingWorldStore):NativeBountyRead|undefined {
+  const b=nativeBountyBindingOf.get(store);
+  if(!b||b.conn.nativeTransactionStatusSupported!==true||originalBountyMainFile(b)===null)return undefined;
+  return b.read??=(createNativeBountyRead(b.conn,b.room,()=>originalBountyMainFile(b),b.originalAttachment));
+}
 
 /** Check an original assembler-created store against its own native connection. */
 export function isLazyLivingWorldStoreOf(store: LivingWorldStore, conn: SqlConnection): boolean {
