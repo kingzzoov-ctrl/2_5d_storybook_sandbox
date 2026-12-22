@@ -2411,7 +2411,7 @@ type CraftCapacity = 'fits' | 'overflow' | 'not-applicable' | 'baseline-unknown'
 /** Server-only CRAFT read bound to the actor of this dispatch. */
 export interface CraftCapacityReadPort {
   inspectCraftCapacity(materials: readonly InventoryOp[], outputCount: number,
-    holdNativeWireSpoolOnDoubleOverflow?: true): CraftCapacity;
+    holdNativeExactCraftOnDoubleOverflow?: true): CraftCapacity;
 }
 
 type CraftInventoryScope = {
@@ -5190,12 +5190,14 @@ export class RoomRuntime {
       carryCapacityOf: (userId) => rt.carryCapacityOf(userId),
       ...(craftInventory === undefined ? {} : {
         inspectCraftCapacity: (ops: readonly InventoryOp[], outputCount: number,
-          holdNativeWireSpoolOnDoubleOverflow?: true): CraftCapacity => {
+          holdNativeExactCraftOnDoubleOverflow?: true): CraftCapacity => {
           if (craftInventory.persisted === undefined) craftInventory.persisted = rt.readCraftBaseline(actorId);
           const persisted = craftInventory.persisted;
           if (persisted === null) return 'baseline-unknown';
+          const product = holdNativeExactCraftOnDoubleOverflow === true && action === RoomAction.CRAFT
+            ? payload.itemId : undefined;
           const overflow = rt.wouldOverflowCraft(actorId, ops, outputCount, persisted,
-            holdNativeWireSpoolOnDoubleOverflow === true && action === RoomAction.CRAFT && payload.itemId === 159);
+            product === 159 || product === 602 ? product : undefined);
           return overflow === null ? 'not-applicable' : overflow ? 'overflow' : 'fits';
         },
       }),
@@ -5933,7 +5935,7 @@ export class RoomRuntime {
    */
   private wouldOverflowCraft(
     userId: string, materials: readonly InventoryOp[], outputCount: number, baseline: number,
-    mayHoldWireSpoolDrift = false,
+    mayHoldNativeDriftFor?: 159 | 602,
   ): boolean | null {
     const seat = this.members.get(userId);
     if (!seat?.connected || !Number.isSafeInteger(outputCount) || outputCount <= 0) return null;
@@ -5949,7 +5951,7 @@ export class RoomRuntime {
 
       const detailTotal = projection.source === 'room' ? projectInventoryTotal(projection.detail) : local;
       const drift = detailTotal !== local;
-      if (drift && !mayHoldWireSpoolDrift) return null;
+      if (drift && mayHoldNativeDriftFor === undefined) return null;
       const owned = this.itemCounts.get(userId);
       if ((projection.source === 'none') !== (owned === undefined)) return null;
       const afterSpend = new Map<number, number>(owned);
@@ -5980,11 +5982,15 @@ export class RoomRuntime {
       if (drift) {
         // Keep the legacy path unless the native debit can pass but its gain
         // and refund would both overflow after the room's real reprojection.
-        const [crystal, brass] = materials;
+        const [first, second] = materials;
+        const exactExchange = mayHoldNativeDriftFor === 159
+          ? outputCount === 10 && materials.length === 2 &&
+            first?.itemId === 116 && first?.delta === -1 &&
+            second?.itemId === 155 && second?.delta === -1
+          : mayHoldNativeDriftFor === 602 && outputCount === 1 && materials.length === 1 &&
+            first?.itemId === 163 && first?.delta === -2;
         const seatRead = this.ordinaryStarterReads.get(seat);
-        if (outputCount !== 10 || materials.length !== 2 ||
-            crystal?.itemId !== 116 || crystal?.delta !== -1 ||
-            brass?.itemId !== 155 || brass?.delta !== -1 ||
+        if (!exactExchange ||
             !(db instanceof SqliteDb) || this.db !== db || this.status !== RoomStatus.OPEN ||
             !(host instanceof WorldSim) || host.roomId !== this.id ||
             host.inventoryDetailOf !== WorldSim.prototype.inventoryDetailOf ||
