@@ -46,7 +46,7 @@ import { ITEM_BY_ID } from '../../shared/constants/items.ts';
 import { type NpcWireDef } from '../../shared/net/delta.ts';
 import {
   CONNECT_TIMEOUT_MS, HANDSHAKE_TIMEOUT_MS, RECONNECT_FACTOR, RECONNECT_MAX_MS,
-  createSession, type SessionEvents, type SessionHandle,
+  createSession, type InventoryFrame, type SessionEvents, type SessionHandle,
 } from './net/session.ts';
 /* ★ WS-FND-184:地形块存储 —— 服务端下行的块在客户端这一侧的落点(`net/chunk_store.ts`)。
    与 `store` 同一纪律:**由本文件持有、传给会话**(理由见下面 `createSession` 的接线点)。 */
@@ -101,6 +101,7 @@ import { createTouchActions } from './ui/touch_actions.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
 import { isOwnAlchemyLabRefusal, isOwnAlchemySuccess, type AlchemySentAction } from './ui/alchemy_panel.ts';
 import { createBountyPanel } from './ui/bounty_panel.ts';
+import { parseOwnInventory } from './ui/inventory.ts';
 import { createMerchantShelf, type MerchantShelfOwner, type MerchantShelfPanel, type MerchantShelfView } from './ui/merchant_shelf.ts';
 /* ★ WS-FND-311(G27):主线指引那一行 —— 文案纯函数在 `ui/mainline_hud.ts`,DOM 在 `ui/mainline_line.ts`,数据来自服务端 `{t:'mainline'}` 帧。 */
 import { planMainlineHud } from './ui/mainline_hud.ts';
@@ -221,6 +222,7 @@ function main(): void {
   let phoneAlchemySendGate: ((request: Readonly<ActionRequest>) => AlchemySendGate | null) | undefined;
   let phoneAlchemyReceipt: ((receipt: EntryReceipt) => boolean) | undefined;
   let onNpcDialogueLinkLost: (() => void) | undefined;
+  let onMobileBackpack: ((inv: InventoryFrame | null) => void) | undefined;
   let touchBountyFrames: {
     retire(): void;
     inventory(items: unknown): void;
@@ -491,13 +493,18 @@ function main(): void {
     },
     onState(state, detail) {
       if (state !== 'live') desktopCraftWelcome = null;
-      // A new welcome (even on the same wire) or a departure retires both views.
+      // A new welcome (even on the same wire) or a departure retires prior views.
+      onMobileBackpack?.(null);
       touchBountyFrames?.retire();
       events.onState?.(state, detail);
     },
     onInventory(inv) {
+      const owner = desktopCraftWelcome;
       try { events.onInventory?.(inv); }
-      finally { touchBountyFrames?.inventory(inv.items); }
+      finally {
+        try { touchBountyFrames?.inventory(inv.items); }
+        finally { if (desktopCraftWelcome === owner) onMobileBackpack?.(inv); }
+      }
     },
   });
 
@@ -822,6 +829,22 @@ function main(): void {
      `matchMedia` 不存在(node 断言环境)⇒ 按键盘设备处理。 */
   const coarsePointer = typeof window.matchMedia === 'function'
     && window.matchMedia('(pointer: coarse)').matches;
+  if (coarsePointer && session !== null) {
+    // Current full on-wire backpack only. No hint counts, catalog defaults
+    // or old actor data can enter the existing mobile backpack panel.
+    let latestFrame: object | null = null;
+    onMobileBackpack = (inv) => {
+      const current = session, owner = desktopCraftWelcome, pin = inv === null ? null : {};
+      latestFrame = pin;
+      const stillCurrent = (): boolean => pin !== null && latestFrame === pin &&
+        owner !== null && desktopCraftWelcome === owner && current === session && current?.connectionTerrain.ready === true &&
+        craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
+        owner.actorId === handle.store.localPlayerId;
+      const snapshot = inv !== null && stillCurrent() ? parseOwnInventory(inv.items, inv.capacity, inv.names) : null;
+      handle.setMobileBackpack(snapshot !== null && stillCurrent() ? Object.freeze({ snapshot, stillCurrent }) : null);
+    };
+    onMobileBackpack(null);
+  }
   const gameHud = createGameHud();
   /**
    * ★ WS-FND-257:**权威位置**的唯一取数点 —— 提示卡文案、点击动作、键盘 T 的整蛊目标读的都是它,
@@ -2636,6 +2659,7 @@ function main(): void {
     phoneAlchemySendGate = undefined;
     phoneAlchemyReceipt = undefined;
     alchemyPanel.dispose();
+    onMobileBackpack = undefined;
     touchBountyFrames = undefined;
     bountyPanel.dispose();
     mainlineLine.dispose();

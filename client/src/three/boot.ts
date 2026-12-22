@@ -96,9 +96,11 @@ import {
 import { UiPanel, UiStateMachine, DragController } from '../ui/state_machine.ts';
 import {
   type InventoryView,
+  type OwnInventoryFrameView,
   SortKey,
   applySlotMove,
   buildView,
+  buildOwnInventoryView,
   defaultSlotItemIds,
   slotFingerprint,
   usedSlotRatio,
@@ -382,6 +384,8 @@ export interface BootHandle {
    * 与服务端认为它该听到的那句不同",两端都不报错)。
    */
   showTalk: (text: string) => void;
+  /** Attached only to the mobile online backpack. Null is not a bag frame. */
+  setMobileBackpack: (snapshot: OwnInventoryFrameView | null) => void;
   /** ★ WS-FND-269:悬赏事实源的注入口(`main.ts` 调;逐帧逐居民被问一次)。 */
   setBountyFactsSource: (fn: (npcId: string) => BountyNpcFacts | undefined) => void;
   /** ★ WS-FND-284:固定差事对头顶标识的贡献(叹号 / 问号)的注入口(`main.ts` 调;逐帧逐居民被问一次,实现要 O(1))。不注入 = 帧未到的口径(有差事就按可接)。 */
@@ -2276,7 +2280,22 @@ export function boot(container: HTMLElement): BootHandle {
   /** 真的成交过几次(自检口径;`lastMove` 只是最近那一条文案) */
   let slotMoveCount = 0;
   let invView: InventoryView = buildView({ page: 0, slotItemIds });
+  let mobileBackpack: OwnInventoryFrameView | null | undefined;
+  let mobileInspectedItem: number | null = null;
+  const retireStaleMobileBackpack = (): boolean => {
+    if (mobileBackpack == null || mobileBackpack.stillCurrent()) return false;
+    mobileBackpack = null;
+    mobileInspectedItem = null;
+    if (uiFsm.activePanel === UiPanel.INVENTORY) invPage = 0;
+    return true;
+  };
   const refreshInventory = (): void => {
+    retireStaleMobileBackpack();
+    if (mobileBackpack !== undefined && uiFsm.activePanel === UiPanel.INVENTORY) {
+      invView = buildOwnInventoryView(mobileBackpack?.snapshot ?? null, { page: invPage, category: invCategory, query: invQuery });
+      invPage = invView.page;
+      return;
+    }
     invView = buildView({
       page: invPage,
       category: invCategory,
@@ -2739,6 +2758,9 @@ export function boot(container: HTMLElement): BootHandle {
    *   · `party` 由 `drawNotes` 画成一行(派对/比分此前**零读者**)。
    */
   const uiState = (): UiDrawState => {
+    // Drawing and input both use this existing state read. A known socket
+    // that is no longer physically open immediately loses its old pack.
+    if (retireStaleMobileBackpack() && uiFsm.activePanel === UiPanel.INVENTORY) refreshInventory();
     const bv = bossView();
     return {
       /* 预警圈多边形由主循环在 `ui.draw(st)` 之前填入(它要用**本帧**的相机);
@@ -2752,7 +2774,8 @@ export function boot(container: HTMLElement): BootHandle {
       openProgress: uiFsm.state === 'OPEN' ? 1 : uiFsm.openingProgress,
       dragging: dragCtl.isDragging,
       dragFrom: dragCtl.dragging === null ? -1 : dragCtl.dragging.fromSlot,
-      hoverSlot: dragCtl.hover,
+      hoverSlot: invView.owned === undefined ? dragCtl.hover :
+        invView.slots.findIndex((slot) => slot.item.id === mobileInspectedItem),
       view: invView,
       invQuery,
       activeCategory: invCategory,
@@ -2849,14 +2872,22 @@ export function boot(container: HTMLElement): BootHandle {
       if (hit.kind === 'tab') {
         invCategory = hit.category;
         invPage = 0;
+        mobileInspectedItem = null;
         refreshInventory();
       } else if (hit.kind === 'pager') {
         invPage = Math.max(0, Math.min(invView.pageCount - 1, invPage + hit.delta));
+        mobileInspectedItem = null;
         refreshInventory();
       } else if (hit.kind === 'slot') {
         /* 悬停高亮走 state_machine 的 DragController(拿起 → 悬停 → 放下) */
         const sl = invView.slots[hit.indexInPage];
-        if (sl) {
+        if (invView.owned !== undefined) {
+          // A raw update can arrive before the next actual paint. Do not
+          // let the old painted slot pick a different ID from the next view.
+          if (st.view === invView && ui.hasPaintedOwnedBackpack(invView) && mobileBackpack?.stillCurrent() === true) {
+            mobileInspectedItem = sl?.item.id ?? null;
+          }
+        } else if (sl) {
           /* ⚠ 拿起与悬停**必须用同一个下标口径**(页内下标):`drop(slot)` 比的是
              `fromSlot === slot`;若一处给全局槽位、另一处给页内下标,同一格会
              永远"不相等" ⇒ 放下被当成"放回原处"而静默变成取消。 */
@@ -2944,6 +2975,7 @@ export function boot(container: HTMLElement): BootHandle {
      * ⚠ 悬停为 `-1`(面板外/空白)时**不能**调 `drop(-1)`:它会返回一个
      *   `toSlot = -1` 的"成交",让上层把一个物品搬到不存在的格子里。
      */
+    if (dragCtl.isDragging && invView.owned !== undefined) dragCtl.cancel();
     if (dragCtl.isDragging) {
       const hover = dragCtl.hover;
       const moved = hover >= 0 ? dragCtl.drop(hover) : null;
@@ -3729,6 +3761,17 @@ export function boot(container: HTMLElement): BootHandle {
     setNpcs: (npcs) => { setNpcs(npcs); },
     showTalk: (text) => { showTalk(text); },
     setBountyFactsSource: (fn) => { bountyFactsFor = fn; },
+    setMobileBackpack(frame) {
+      mobileBackpack = frame !== null && frame.stillCurrent() ? frame : null;
+      if (mobileBackpack === null) {
+        mobileInspectedItem = null;
+        if (uiFsm.activePanel === UiPanel.INVENTORY) invPage = 0;
+      }
+      if (uiFsm.activePanel === UiPanel.INVENTORY) {
+        dragCtl.cancel();
+        refreshInventory();
+      }
+    },
     /* ★ WS-FND-284:固定差事叹号 / 问号的事实源入口(`main.ts` 调它)。 */
     setNpcQuestOfferSource: (fn) => { npcQuestOfferFor = fn; },
     setNpcStoryOfferSource: (fn) => { npcStoryOfferFor = fn; },
