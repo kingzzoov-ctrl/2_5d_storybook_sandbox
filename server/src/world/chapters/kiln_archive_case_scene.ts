@@ -1,5 +1,6 @@
+import { withR2AuthorCoastPaving } from './r2_local_dry_retreat.ts';
 import { BaseFluid, Elevation, type TileFields } from '../../../../shared/types/tile.ts';
-import { ARCHIVE_NODES, buildClockworkArchiveScene } from './clockwork_archive_scene.ts';
+import { ARCHIVE_NODES, ARCHIVE_SITES, buildClockworkArchiveScene, type ArchiveCell } from './clockwork_archive_scene.ts';
 import { KILN_NODES, type KilnCell } from './night_kiln_scene.ts';
 import { buildNightKilnShiftStoryScene } from './night_kiln_shift_story_scene.ts';
 
@@ -86,4 +87,87 @@ export function buildArchiveOpeningScene() {
   if (tiles[ARCHIVE_NODES.closedDial[1] * old.engineSize + ARCHIVE_NODES.closedDial[0]]?.obj !== 351)
     throw new Error('First case cannot open the Clockwork dial');
   return Object.freeze({ ...old, mapVersion: KILN_ARCHIVE_FOYER_MAP, tiles: Object.freeze(tiles) });
+}
+
+export const NIGHT_KILN_MAINTENANCE_AUTHOR_MAP='night-kiln-maintenance-dry-shoulder-study@1';
+/** Spare floor for future work, not an installation. Keep the old empty
+ * socket/lever and its planned checkout meanings; no crate or actuator is
+ * placed on the new reserved candidate cells. */
+export function buildNightKilnMaintenanceAuthorScene() {
+  const base=buildKilnArchiveWalkScene();
+  if (base.width!==96 || base.height!==64 || base.engineSize!==96 || base.mapVersion!==KILN_ARCHIVE_K9_MAP)
+    throw Error('Unexpected Night Kiln maintenance underlay');
+  const cells=withR2AuthorCoastPaving(base,[
+    [45,23,47,29], [44,23,44,25], // east local bypass, 24
+    [48,26,49,28], [41,10,43,11], // K3/K4 side shelves, 12
+    [78,38,79,39],                // K7 dry waiting extension, 4
+  ],BaseFluid.ROCK,40);
+  return Object.freeze({
+    width:base.width,height:base.height,engineSize:base.engineSize,cells,entry:base.entry,
+    mapVersion:NIGHT_KILN_MAINTENANCE_AUTHOR_MAP,underlay:KILN_ARCHIVE_K9_MAP,
+  });
+}
+
+export const CLOCKWORK_CASE_RELAY_MAP='clockwork-archive-case-relay-workshop@1';
+const relayCell=(x:number,y:number):ArchiveCell=>Object.freeze([x,y]);
+export const RELAY_PADS=Object.freeze({
+  source:relayCell(46,26), breaker:relayCell(51,26), north:relayCell(56,23), south:relayCell(56,29),
+  throat:relayCell(43,26), relief:ARCHIVE_NODES.relief,
+});
+const p=RELAY_PADS;
+const relaySite=(at:ArchiveCell,anchor:ArchiveCell,obj:number)=>Object.freeze({at,anchor,obj});
+export const CLOCKWORK_RELAY_FIXTURES=Object.freeze({
+  source:relaySite(relayCell(46,25),p.source,502),breaker:relaySite(relayCell(51,25),p.breaker,516),
+  north:relaySite(relayCell(57,23),p.north,522),south:relaySite(relayCell(57,29),p.south,522),
+  freight:relaySite(relayCell(6,13),ARCHIVE_NODES.freight,516),landing:relaySite(relayCell(6,25),ARCHIVE_NODES.landing,516),
+  relief:relaySite(relayCell(25,27),ARCHIVE_NODES.relief,522),
+  petition:CASE_SITES.petition,
+});
+export const RELAY_SOFT_APRONS=Object.freeze([CLOCKWORK_RELAY_FIXTURES.north,CLOCKWORK_RELAY_FIXTURES.south] as const);
+const ground:Readonly<TileFields>=Object.freeze({elev:Elevation.GROUND,base:BaseFluid.GRASS,floor:2,obj:0,wire:0,meta:0});
+export function buildClockworkRelayGalleryLayout<Scene extends ReturnType<typeof buildClockworkArchiveScene>>(base:Scene) {
+  const tiles=base.tiles.slice();
+  const at=(x:number,y:number)=>y*base.engineSize+x;
+  function paint(x:number,y:number) {
+    if(tiles[at(x,y)]?.obj!==351) throw new Error('Relay extension would overwrite foyer fixture');
+    tiles[at(x,y)]=ground;
+  }
+  for(let x=43;x<46;x++) paint(x,26);
+  for(let y=22;y<=31;y++) for(let x=46;x<=60;x++) paint(x,y);
+  for(const {at:[x,y],obj} of [CLOCKWORK_RELAY_FIXTURES.source,CLOCKWORK_RELAY_FIXTURES.breaker,CLOCKWORK_RELAY_FIXTURES.north,CLOCKWORK_RELAY_FIXTURES.south]) {
+    if(tiles[at(x,y)]!==ground) throw new Error('Missing relay apron');
+    tiles[at(x,y)]=Object.freeze({...ground,obj});
+  }
+  if(tiles[at(...ARCHIVE_NODES.closedDial)]?.obj!==351) throw new Error('Relay does not open Clockwork dial');
+  return Object.freeze({...base,tiles:Object.freeze(tiles)});
+}
+/** The only combined layout: fixed real case foyer plus the original relay
+ * overlay. No supplied geometry, updated dial, third room or alternate exit. */
+export function buildClockworkCaseRelayScene() {
+  return Object.freeze({...buildClockworkRelayGalleryLayout(buildArchiveOpeningScene()),mapVersion:CLOCKWORK_CASE_RELAY_MAP});
+}
+
+export const ARCHIVE_FOYER_SERVICE_CIRCUIT_MAP='clockwork-archive-foyer-south-service-study@1';
+
+export function buildArchiveFoyerServiceCircuitLayout() {
+  const base=buildClockworkCaseRelayScene();
+  if(base.mapVersion!==CLOCKWORK_CASE_RELAY_MAP||base.width!==64||base.height!==40||base.engineSize!==64)
+    throw Error('Archive service underlay changed');
+  const mark=(id:string,at:ArchiveCell,obj:number)=>Object.freeze({id,at,obj});
+  const retained=Object.freeze([
+    ...Object.entries(ARCHIVE_SITES).map(([id,s])=>mark(id,s.pos,s.obj)),
+    ...Object.entries(CASE_SITES).map(([id,s])=>mark('case-'+id,s.at,s.obj)),
+    ...(['source','breaker','north','south'] as const).map(id=>{
+      const f=CLOCKWORK_RELAY_FIXTURES[id];return mark('relay-'+id,f.at,f.obj);
+    }),
+  ]);
+  const rectangles=[[37,29,39,29],[37,30,45,31]] as const;
+  // The original WLD-06 rule applies to cell centres, not arbitrary live feet.
+  for(const [left,top,right,bottom] of rectangles)
+    for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++)
+      if(retained.some(s=>Math.hypot(s.at[0]-x,s.at[1]-y)<=2.35))
+        throw Error('Archive service lane cannot add a device contact cell');
+  const cells=withR2AuthorCoastPaving(base,rectangles,BaseFluid.GRASS,21);
+  return Object.freeze({width:base.width,height:base.height,engineSize:base.engineSize,cells,
+    mapVersion:ARCHIVE_FOYER_SERVICE_CIRCUIT_MAP,underlay:CLOCKWORK_CASE_RELAY_MAP,retained});
 }
