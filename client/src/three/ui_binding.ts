@@ -284,6 +284,7 @@ export class UiOverlay {
   private pitch!: PitchPanelLayout;
   /** 最近一次绘制的背包布局(命中测试要用同一份,避免两处各算一次) */
   private lastInvLayout: InventoryPanelLayout | null = null;
+  private paintedOwnedBackpack: InventoryView | null = null;
   /**
    * ★ WS-FND-166:`prefers-reduced-motion` —— **面板动画也在它管辖范围内**。
    *
@@ -317,6 +318,7 @@ export class UiOverlay {
   }
 
   resize(w: number, h: number): void {
+    this.paintedOwnedBackpack = null;
     const dpr = Math.min(window.devicePixelRatio, 2);
     this.w = w;
     this.h = h;
@@ -341,7 +343,12 @@ export class UiOverlay {
 
   /* ────────────────────── 绘制 ────────────────────── */
 
+  hasPaintedOwnedBackpack(view: InventoryView): boolean {
+    return this.paintedOwnedBackpack === view && this.lastInvLayout === this.inv && this.canvas.isConnected;
+  }
+
   draw(s: UiDrawState): void {
+    this.paintedOwnedBackpack = null;
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.w, this.h);
     /* 打开动画:整体淡入,进度来自 state_machine.openingProgress。
@@ -364,6 +371,7 @@ export class UiOverlay {
     if (s.panel === 'PARTY') this.drawParty(s, a);
     this.drawBoss(s, a);
     this.drawNotes(s, a);
+    if (s.panel === 'INVENTORY' && s.view.owned?.state === 'shown' && a > 0) this.paintedOwnedBackpack = s.view;
   }
 
   /** 地面预警圈:多边形顶点全部来自 boss_hud.buildTelegraph */
@@ -438,10 +446,17 @@ export class UiOverlay {
        · `hasAtlas === false` 时格子是色块占位,标题必须说出来(否则玩家以为图挂了)。 */
     const queryNote = s.invQuery === '' ? '' : `  ·  搜索"${s.invQuery}"`;
     const atlasNote = this.hasAtlas ? '' : '  ·  无图集(色块占位)';
-    ctx.fillText(
-      `背包  ${s.view.visibleCount}/${total} 件  ·  已用 ${(usedSlotRatio(s.view.visibleCount) * 100).toFixed(0)}%${queryNote}${atlasNote}`,
-      L.title.x, L.title.y + L.title.h / 2,
-    );
+    const owned = s.view.owned;
+    if (owned !== undefined) {
+      const title = owned.state === 'waiting' ? '背包尚未同步' :
+        `当前背包 ${owned.total}/${owned.capacity} 件${queryNote}`;
+      ctx.fillText(title, L.title.x, L.title.y + L.title.h / 2, L.title.w);
+    } else {
+      ctx.fillText(
+        `背包  ${s.view.visibleCount}/${total} 件  ·  已用 ${(usedSlotRatio(s.view.visibleCount) * 100).toFixed(0)}%${queryNote}${atlasNote}`,
+        L.title.x, L.title.y + L.title.h / 2,
+      );
+    }
 
     /* 分类标签条:12 个分类,按桶宽平分(★ WS-FND-166:与命中用**同一份** `INVENTORY_TABS`) */
     const tabs = INVENTORY_TABS;
@@ -465,7 +480,8 @@ export class UiOverlay {
     for (let i = 0; i < L.cols * L.rows; i += 1) {
       const r = slotRect(L, i);
       const slot = start + i;
-      const filled = slot < s.view.slots.length && s.view.slots[i] !== undefined && s.view.slots[i]!.visible;
+      const filled = owned !== undefined ? s.view.slots[i]?.visible === true :
+        slot < s.view.slots.length && s.view.slots[i] !== undefined && s.view.slots[i]!.visible;
       ctx.fillStyle = C.cellBg;
       ctx.fillRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
       const isSource = s.dragging && i === s.dragFrom;
@@ -487,6 +503,26 @@ export class UiOverlay {
       if (!filled) continue;
       const sl = s.view.slots[i]!;
       this.drawItemIcon(sl.item.id, r);
+      if (owned !== undefined && sl.ownedCount !== undefined) {
+        ctx.save();
+        const right = r.x + r.w - 2;
+        if (this.hasAtlas && cellIndexFromId(sl.item.id) < 0) {
+          ctx.fillStyle = C.dim;
+          ctx.fillText('◇', r.x + 2, r.y + r.h / 2, Math.max(1, r.w / 2));
+        }
+        // Very small landscape tiles still get the exact count in the tap detail.
+        if (r.w >= 14 && r.h >= 16) {
+          ctx.fillStyle = C.cellBg;
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'bottom';
+          const qty = String(sl.ownedCount);
+          const w = Math.min(r.w - 4, ctx.measureText(qty).width + 2);
+          ctx.fillRect(right - w, r.y + r.h - 13, w, 11);
+          ctx.fillStyle = C.title;
+          ctx.fillText(qty, right, r.y + r.h - 2, r.w - 4);
+        }
+        ctx.restore();
+      }
       /* 拖拽中的源格:图标变半透明 —— "它正在被搬走"必须看得出来 */
       if (isSource) {
         ctx.save();
@@ -494,6 +530,23 @@ export class UiOverlay {
         ctx.fillStyle = C.cellBg;
         ctx.fillRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
         ctx.restore();
+      }
+    }
+    if (owned !== undefined) {
+      const box = L.pager, yl = box.y + box.h / 2;
+      const chosen = s.hoverSlot < 0 ? undefined : s.view.slots[s.hoverSlot];
+      const name = chosen?.ownedCount !== undefined ? `${chosen.item.name} ×${chosen.ownedCount}` :
+        owned.state === 'waiting' ? '等待本次背包读数' : owned.total === 0 ? '本次背包帧未列出物品' :
+        s.view.visibleCount === 0 ? '没有符合筛选的物品' : '点物品查看名称和件数';
+      ctx.fillStyle = C.title;
+      if (s.view.pageCount > 1) {
+        const edge = Math.min(50, Math.floor(box.w / 4));
+        ctx.textAlign = 'center';
+        ctx.fillText('上一页', box.x + edge / 2, yl, edge);
+        ctx.fillText('下一页', box.x + box.w - edge / 2, yl, edge);
+        ctx.fillText(`${s.view.page + 1}/${s.view.pageCount} · ${name}`, box.x + box.w / 2, yl, Math.max(1, box.w - edge * 2));
+      } else {
+        ctx.fillText(name, box.x, yl, box.w);
       }
     }
     ctx.restore();
@@ -814,7 +867,7 @@ export class UiOverlay {
     /* ── ★ 第六轮审计 P3:背包 tooltip ──
        `UiOverlay.tooltipFor()` 修前**零读者** ⇒ 悬停到格子上永远看不到物品说明。
        现在悬停格有 tooltip(文本仍由 `inventory.slotTooltip` 给出,本层只画)。 */
-    if (s.hoverSlot >= 0 && (s.panel === 'INVENTORY' || s.panel === 'RECIPE_TREE')) {
+    if (s.view.owned === undefined && s.hoverSlot >= 0 && (s.panel === 'INVENTORY' || s.panel === 'RECIPE_TREE')) {
       const text = this.tooltipFor(s.view.page * 160 + s.hoverSlot, s.view);
       const L = this.invLayout;
       if (text !== '') {
