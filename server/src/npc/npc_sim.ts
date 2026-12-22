@@ -439,6 +439,14 @@ export interface NpcLoadReport {
   retired: number;
 }
 
+export type HotAdultCraftCompletion = Readonly<{
+  roomId: string;
+  birthNpcId: string;
+  bornAtMs: number;
+  recipeId: 'craft_164';
+  finishedAtMs: number;
+}>;
+
 export interface NpcSim {
   /** (重新)加载一个房间:只加载 CHILD + ADULT,超过硬帽只取 npcId 字典序前 N 个。会先写回已加载者。 */
   load(roomId: string, nowMs: number): NpcLoadReport;
@@ -459,6 +467,9 @@ export interface NpcSim {
   activeBodyOf(npcId: string): NpcActiveBody | null;
   /** 仅普通子代内核原以 CHILD 载入、已成年且仍有实际身体的同一出生 ID。 */
   hotAdultBirthBodyOf(room: string, npcId: string): NpcActiveBody | null;
+  /** Native child hook seals only results from its fully successful attached tick. */
+  acceptHotCraftFrame?(room: string, nowMs: number): void;
+  hotAdultCraftCompletionOf?(room: string, npcId: string): HotAdultCraftCompletion | null;
   stats(): NpcSimStats;
   /** 取走并清空待处理事件(最多 `NPC_EVENT_LOG_CAP` 条,溢出丢最旧的)。 */
   drainEvents(): NpcSimEvent[];
@@ -606,6 +617,8 @@ export function createNpcSim(
     ordinaryBirthStage?: {
       roomId: string;
       birthOf(row: NpcRow): Readonly<{ roomId: string; birthNpcId: string }> | undefined;
+      canReadHotCraft?: () => boolean;
+      readHotCraftCounts?(npcId: string): ReadonlyMap<number, number> | null;
     };
   } = {},
 ): NpcSim {
@@ -625,6 +638,11 @@ export function createNpcSim(
   // 仅本子代内核持有：原出生证用来取消旧归家工路，不赋给重载后的身体。
   type CraftBirthMark = Readonly<{ roomId: string; birthNpcId: string; bornAtMs: number; cancelled: boolean }>;
   const craftBirthMarks = ordinaryBirthStage === undefined ? null : new WeakMap<Agent, CraftBirthMark>();
+  const hotCraft = ordinaryBirthStage === undefined || ordinaryBirthStage.canReadHotCraft === undefined ||
+    ordinaryBirthStage.readHotCraftCounts === undefined ? null : {
+    staged: new WeakMap<Agent, HotAdultCraftCompletion>(),
+    done: new WeakMap<Agent, HotAdultCraftCompletion>(),
+  };
 
   function craftBirthClock(birth: object | undefined): number | null {
     return birth !== undefined && 'bornAtMs' in birth && typeof birth.bornAtMs === 'number' &&
@@ -1139,21 +1157,106 @@ export function createNpcSim(
     return JSON.stringify([recipe.recipeId, inputs, outputs, craftXpClass(recipe)]);
   }
 
+  type HotCraftObservation = {
+    readonly completion: HotAdultCraftCompletion;
+    readonly expected: ReadonlyMap<number, number>;
+    seen: number;
+    matched: boolean;
+  };
+
+  function nativeCraftBirth(a: Agent): CraftBirthMark | null {
+    const stage = ordinaryBirthStage, mark = craftBirthMarks?.get(a);
+    if (stage === undefined || stage.roomId !== roomId || mark === undefined || mark.cancelled ||
+        mark.roomId !== roomId || mark.birthNpcId !== a.npcId ||
+        !Number.isSafeInteger(mark.bornAtMs) || mark.bornAtMs < 0 ||
+        a.stage !== 'ADULT' || a.mode !== 'NEAR' || a.gone || !(a.hp > 0) ||
+        a.confirmedBirthNpcId !== a.npcId || stage.canReadHotCraft?.() !== true) return null;
+    const row = store.getNpc(a.npcId);
+    if (row?.stage !== 'ADULT' || row.roomId !== roomId || row.npcId !== a.npcId ||
+        store.getGenealogy(a.npcId) !== null) return null;
+    const birth = stage.birthOf(row);
+    return birth?.roomId === roomId && birth.birthNpcId === a.npcId &&
+      craftBirthClock(birth) === mark.bornAtMs ? mark : null;
+  }
+
+  function hotCraftCounts(a: Agent): Map<number, number> | null {
+    const raw = ordinaryBirthStage?.readHotCraftCounts?.(a.npcId);
+    if (raw == null) return null;
+    const projection = store.npcItems(a.npcId);
+    const seen = new Set<number>();
+    for (const { itemId, count } of projection) {
+      if (seen.has(itemId) || raw.get(itemId) !== count) return null;
+      seen.add(itemId);
+    }
+    return seen.size === raw.size ? new Map(raw) : null;
+  }
+
+  function observeHotCraftStart(
+    a: Agent, work: NonNullable<Agent['craftHomeWork']>, nowMs: number, recipe: NpcRecipe,
+  ): HotCraftObservation | undefined {
+    if (hotCraft === null) return undefined;
+    hotCraft.staged.delete(a);
+    hotCraft.done.delete(a);
+    try {
+      if (recipe.recipeId !== 'craft_164' || work.recipeStamp === undefined ||
+          work.recipeStamp !== craftRecipeStamp(recipe) || nowMs < work.untilMs) return undefined;
+      const input = mergeStacks(recipe.inputs), output = mergeStacks(recipe.outputs);
+      if (input.size !== 1 || input.get(121) !== 3 || output.size !== 1 || output.get(164) !== 1) return undefined;
+      const birth = nativeCraftBirth(a);
+      const expected = birth === null ? null : hotCraftCounts(a);
+      if (birth === null || expected === null) return undefined;
+      const berries = (expected.get(121) ?? 0) - 3, jam = (expected.get(164) ?? 0) + 1;
+      if (berries < 0 || !Number.isSafeInteger(jam)) return undefined;
+      if (berries === 0) expected.delete(121);
+      else expected.set(121, berries);
+      expected.set(164, jam);
+      return { completion: Object.freeze({ roomId, birthNpcId: birth.birthNpcId, bornAtMs: birth.bornAtMs,
+        recipeId: 'craft_164', finishedAtMs: nowMs }), expected, seen: 0, matched: true };
+    } catch {
+      return undefined;
+    }
+  }
+
+  function observeHotCraftWrite(observed: HotCraftObservation, itemId: number, delta: number, count: number): void {
+    observed.seen++;
+    if (!(observed.seen === 1 ? itemId === 121 && delta === -3 : observed.seen === 2 && itemId === 164 && delta === 1) ||
+        count !== (observed.expected.get(itemId) ?? 0)) observed.matched = false;
+  }
+
+  function stageHotCraftResult(a: Agent, observed: HotCraftObservation): void {
+    if (hotCraft === null || !observed.matched || observed.seen !== 2) return;
+    try {
+      if (nativeCraftBirth(a)?.bornAtMs !== observed.completion.bornAtMs) return;
+      const after = hotCraftCounts(a);
+      if (after === null || after.size !== observed.expected.size ||
+          [...observed.expected].some(([id, count]) => after.get(id) !== count) ||
+          ordinaryBirthStage?.canReadHotCraft?.() !== true) return;
+      hotCraft.staged.set(a, observed.completion);
+    } catch {
+      // Unknown reads never certify, refund or retry an original craft.
+    }
+  }
+
   /**
    * 合成:先扣输入、再加输出,任一步抛错就把已生效的变更反向冲掉再重抛 ——
    * 没有 `atomic` 可用(不可嵌套),所以「要么全成、要么库存原样」由这里自己保证。
    */
-  function craftNow(a: Agent, nowMs: number, recipe: NpcRecipe | null = pickRecipe(a.npcId), active?: NpcRow): void {
+  function craftNow(
+    a: Agent, nowMs: number, recipe: NpcRecipe | null = pickRecipe(a.npcId), active?: NpcRow,
+    observation?: HotCraftObservation,
+  ): void {
     if (recipe === null) return;
     const applied: { itemId: number; delta: number }[] = [];
     try {
       for (const [itemId, n] of mergeStacks(recipe.inputs)) {
-        store.adjustNpcItem(a.npcId, itemId, -n);
+        const count = store.adjustNpcItem(a.npcId, itemId, -n);
         applied.push({ itemId, delta: -n });
+        if (observation !== undefined) observeHotCraftWrite(observation, itemId, -n, count);
       }
       for (const [itemId, n] of mergeStacks(recipe.outputs)) {
-        store.adjustNpcItem(a.npcId, itemId, n);
+        const count = store.adjustNpcItem(a.npcId, itemId, n);
         applied.push({ itemId, delta: n });
+        if (observation !== undefined) observeHotCraftWrite(observation, itemId, n, count);
       }
     } catch (e) {
       for (let i = applied.length - 1; i >= 0; i--) {
@@ -1595,7 +1698,9 @@ export function createNpcSim(
         a.waitUntilMs = 0;
         return;
       }
-      craftNow(a, nowMs, recipe);
+      const observation = work === null ? undefined : observeHotCraftStart(a, work, nowMs, recipe);
+      craftNow(a, nowMs, recipe, undefined, observation);
+      if (observation !== undefined) stageHotCraftResult(a, observation);
       return;
     }
     const active = alive(a);
@@ -2007,6 +2112,33 @@ export function createNpcSim(
       const a = agents.find(actor => actor.npcId === npcId && actor.confirmedBirthNpcId === npcId &&
         actor.stage === 'ADULT' && !actor.gone && actor.hp > 0);
       return a === undefined ? null : { npcId: a.npcId, stage: a.stage, x: a.x, y: a.y };
+    },
+
+    acceptHotCraftFrame(room: string, nowMs: number): void {
+      if (hotCraft === null || room !== roomId) return;
+      for (const a of agents) {
+        const staged = hotCraft.staged.get(a);
+        if (staged === undefined) continue;
+        hotCraft.staged.delete(a);
+        if (staged.finishedAtMs !== nowMs) continue;
+        try {
+          if (nativeCraftBirth(a)?.bornAtMs === staged.bornAtMs) hotCraft.done.set(a, staged);
+        } catch {
+          // A successful outer resident frame still needs the same original live birth.
+        }
+      }
+    },
+
+    hotAdultCraftCompletionOf(room: string, npcId: string): HotAdultCraftCompletion | null {
+      if (hotCraft === null || room !== roomId) return null;
+      const a = agents.find((actor) => actor.npcId === npcId);
+      const found = a === undefined ? undefined : hotCraft.done.get(a);
+      if (a === undefined || found === undefined) return null;
+      try {
+        return nativeCraftBirth(a)?.bornAtMs === found.bornAtMs ? found : null;
+      } catch {
+        return null;
+      }
     },
 
     stats(): NpcSimStats {
