@@ -2660,6 +2660,10 @@ export class RoomRuntime {
    * `lastSaveReport` 暴露出来,而不是让调用方以为「已经存过了」。
    */
   worldSaveHost: WorldSaveHost | null = null;
+  private privateRegionalFrameFence:{
+    readonly db:SqliteDb;readonly world:WorldSim;readonly raw:ReturnType<SqliteDb['connection']>;
+    readonly current:()=>boolean;readonly hold:()=>void;held:boolean;
+  }|null=null;
   /**
    * ★ 2026-11-26(w85):**出生原点**(格)。由装配层按 `deps.design` 传进来。
    *
@@ -4456,6 +4460,30 @@ export class RoomRuntime {
       }
       return this.removeMember(userId, s);
     };
+  }
+
+  /** Private, server-only read pin for an actually admitted native visit.
+   * This never calls join, mounts a writer, or grants a new action. */
+  pinPrivateNativeVisitBody(db: DbLike, world: WorldSim, actorId: string) {
+    if(!this.id.startsWith('r2:kiln-joint:')||db!==this.db||this.ownerId!==actorId)return null;
+    const member=this.visitLedgers.get(actorId), generation=this.memberGens.get(actorId);
+    const body=world.physics.bodies.get(actorId), row=this.playerState(actorId), grid=world.grid;
+    if(!member||generation===undefined||!body||body.id!==actorId||!row)return null;
+    const current=()=>this.db===db&&this.status===RoomStatus.OPEN&&this.worldSaveHost===world&&
+      this.id===world.roomId&&this.state.roomId===this.id&&world.grid===grid&&
+      this.members.get(actorId)===member&&this.visitLedgers.get(actorId)===member&&member.connected&&member.role===RoomRole.OWNER&&
+      this.memberGens.get(actorId)===generation&&this.playerState(actorId)===row&&
+      world.physics.bodies.get(actorId)===body;
+    const readProjected=()=>{
+      if(!current())return null;
+      const view=this.simReadView();
+      if(view===null||!current())return null;
+      // Read the authoritative post-step values into this actor's wire row.
+      // The ordinary pre-step max-HP derivation must not run on a read.
+      projectPlayer(view,actorId,row);
+      return current()?this.snapshotFor(actorId):null;
+    };
+    return current()?Object.freeze({current,member,body,readProjected}):null;
   }
 
   /**
@@ -7425,6 +7453,52 @@ export class RoomRuntime {
     }
   }
 
+  /** Install only on the exact private native, unloaded one-seat room. */
+  bindPrivateRegionalFrameFence(db:SqliteDb,world:WorldSim,authority:Readonly<{current:()=>boolean;hold:()=>void}>):void {
+    if(this.privateRegionalFrameFence!==null||db!==this.db||world!==this.worldSaveHost||world.roomId!==this.id||
+        !/^r2:(?:kiln-joint|salt-t3-t4|cloud-cable-joint|archive-relay-joint|sugar-receiving-rebound):[A-Za-z0-9._-]{1,72}$/.test(this.id)||
+        this.status!==RoomStatus.OPEN||this.members.size!==0||this.visitLedgers.size!==0||this.pendingWorldRemovals.size!==0||world.frame!==0||
+        typeof authority?.current!=='function'||typeof authority.hold!=='function')
+      throw Error('The private native regional frame fence has no exact unloaded room');
+    const raw=SqliteDb.prototype.connection.call(db),row=getRoom(db,this.id);
+    if(raw.nativeTransactionStatusSupported!==true||raw.isTransactionActive?.()!==false||
+        row?.id!==this.id||row.status!==RoomStatus.CLOSED||row.owner_id!==this.ownerId||
+        row.world_seed!==world.worldSeed||row.max_players!==1)
+      throw Error('The private native regional frame fence needs the original closed file');
+    this.privateRegionalFrameFence={db,world,raw,current:authority.current,hold:authority.hold,held:false};
+  }
+
+  private holdPrivateRegionalFrame():false {
+    const gate=this.privateRegionalFrameFence;
+    if(gate!==null&&!gate.held){
+      gate.held=true;
+      try{gate.hold();}catch{/* The Room-side hold remains sticky. */}
+    }
+    return false;
+  }
+
+  private privateRegionalFrameKnown():boolean {
+    const gate=this.privateRegionalFrameFence;
+    if(gate===null)return true;
+    if(gate.held)return false;
+    try{
+      const m=this.members.get(this.ownerId),generation=this.memberGens.get(this.ownerId),wire=this.state.players[0];
+      const {grid,physics,frame}=gate.world,body=physics.bodies.get(this.ownerId);
+      if(this.db===gate.db&&this.worldSaveHost===gate.world&&gate.world.roomId===this.id&&this.state.roomId===this.id&&
+        this.status===RoomStatus.OPEN&&this.members.size===1&&this.pendingWorldRemovals.size===0&&
+        this.state.players.length===1&&wire?.id===this.ownerId&&m?.connected&&m.role===RoomRole.OWNER&&
+        this.visitLedgers.get(this.ownerId)===m&&generation!==undefined&&body?.id===this.ownerId&&
+        gate.raw===SqliteDb.prototype.connection.call(gate.db)&&gate.raw.isTransactionActive?.()===false&&
+        !gate.world.ordinaryAssetCommitUnknownFor(gate.db,this.id)&&gate.current()===true&&
+        this.db===gate.db&&this.worldSaveHost===gate.world&&this.status===RoomStatus.OPEN&&this.members.size===1&&
+        this.pendingWorldRemovals.size===0&&this.state.players.length===1&&this.state.players[0]===wire&&
+        this.members.get(this.ownerId)===m&&this.visitLedgers.get(this.ownerId)===m&&m.connected&&m.role===RoomRole.OWNER&&
+        this.memberGens.get(this.ownerId)===generation&&gate.world.grid===grid&&gate.world.physics===physics&&
+        gate.world.frame===frame&&physics.bodies.get(this.ownerId)===body&&gate.raw.isTransactionActive?.()===false)return true;
+    }catch{/* No next private SQL phase or native world advance without proof. */}
+    return this.holdPrivateRegionalFrame();
+  }
+
   /**
    * ★ WS-FND-165(B1):**把在场玩家的快照写进库**(周期轨的唯一落点)。
    *
@@ -7492,6 +7566,7 @@ export class RoomRuntime {
    * `CLOSED` 房间不再推进(席位已由装配层收走)。
    */
   maybeSavePlayerSnapshots(): boolean {
+    if (!this.privateRegionalFrameKnown()) return false;
     if (this.db === null) return false;
     if (this.status === RoomStatus.CLOSED) return false;
     const now = this.clock.nowMs();
@@ -7501,9 +7576,16 @@ export class RoomRuntime {
     if (now - this.lastPlayerSnapshotAtMs < PLAYER_SNAPSHOT_INTERVAL_MS) return false;
     this.lastPlayerSnapshotAtMs = now;
     const saved = this.savePlayerSnapshotsNow('interval');
+    if(this.privateRegionalFrameFence!==null){
+      const r=this.lastPlayerSnapshotReport;
+      if(!saved||r?.reason!=='interval'||r.saved!==1||r.dropped!==0||r.skipped!==0)return this.holdPrivateRegionalFrame();
+      if(!this.privateRegionalFrameKnown())return false;
+    }
     /* ★ WS-FND-319(G35):同一个 10 秒节拍也把在线成员的**重连快照**刷新一遍(入场位置只读它)。
        放在 `users.*` 那条轨**之后**、且互不影响:刷新失败不拖垮上一行,上一行退避也不挡它。 */
-    this.refreshReconnectSnapshots('interval');
+    const refreshed=this.refreshReconnectSnapshots('interval');
+    if(this.privateRegionalFrameFence!==null&&(refreshed!==1||this.lastReconnectRefresh?.failed!==0))
+      return this.holdPrivateRegionalFrame();
     return saved;
   }
 
@@ -7991,6 +8073,7 @@ export class RoomRuntime {
    * `prev` 由调用方持有(通常是「上一帧已发给该客户端的快照」)。
    */
   step(prevSnapshot: RoomState | null = null): Uint8Array {
+    if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-131(P2/SLEEPING):回收**不受 status 限制**。
        修前这条早退写在 `reapExpiredDisconnects()` **之前** ⇒ 全员断线 → 房间
        SLEEPING ⇒ 到期席位与世界刚体一直挂着(step 根本走不到回收那一行);
@@ -8001,6 +8084,7 @@ export class RoomRuntime {
        `CLOSED` 例外:房间已销毁,回收没有意义(席位由装配层 onDispose 收)。
        这两步**都不推进 `meta.tick`** ⇒ F07「休眠房不推进帧号」照旧成立。 */
     this.retryPendingWorldRemovals();
+    if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-163(A1):`room_events` 有界保留的周期轨 —— 位置与上面那行
        **逐字同款**:在 `status !== OPEN` 早退**之前**。只读房的形态正是
        `SLEEPING`(玩家全走了、帧号不再推进),放在早退之后就永远跑不到,
@@ -8008,12 +8092,15 @@ export class RoomRuntime {
        ⚠️ 与存档轨**无关**:没有世界源 / 存档正在退避时本轨照跑
        (理由见 `EVENT_TRIM_INTERVAL_MS` 的注释)。 */
     this.maybeTrimEvents();
+    if(this.privateRegionalFrameFence!==null&&this.lastEventTrimError!==null)this.holdPrivateRegionalFrame();
+    if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-165(B1):玩家快照的**周期轨** —— 与上面那行逐字同款
        (在 `status !== OPEN` 早退**之前**,因为休眠房里也要把人物状态落住;
         本轨自带 `PLAYER_SNAPSHOT_INTERVAL_MS` 水位 + 失败退避)。
        ⚠️ 与自动存档轨**无关**:存档在退避 / 没有世界源时本轨照跑。 */
     const playerSnapshotClock = this.lastPlayerSnapshotAtMs;
     this.maybeSavePlayerSnapshots();
+    if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-450:短周期落库轨(背包账 + 差事账 + 玩家快照 + 结算台账 + 运行时五段 + 地形脏块,
        **同一事务**,每 `LEDGER_TRACK_INTERVAL_MS` 一次)。与上面那行同款:在 `status !== OPEN`
        早退**之前**(休眠房里账也要落住);与 `saveWorldNow` 共用在途闸,不会同时写库;
@@ -8024,12 +8111,20 @@ export class RoomRuntime {
     const previousLedgerTrackFrame = this.ledgerTrackFrame;
     this.ledgerTrackFrame = ledgerTrackFrame;
     try {
-      this.maybeSaveLedgerTrack();
+      const saved=this.maybeSaveLedgerTrack();
+      if(this.privateRegionalFrameFence!==null&&saved){
+        const r=this.lastLedgerTrackReport;
+        if(!r||r.ledgerSaved!==1||r.ledgerSkipped!==0||r.snapshotsSaved!==1||
+          r.snapshotsSkipped!==0||r.snapshotsDropped!==0||r.systemsRow!==1||r.runtimeRow!==1)
+          this.holdPrivateRegionalFrame();
+      }
     } finally {
       this.ledgerTrackFrame = previousLedgerTrackFrame;
     }
+    if(this.privateRegionalFrameFence!==null&&this.lastLedgerTrackError!==null)this.holdPrivateRegionalFrame();
+    if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     if (this.status !== RoomStatus.CLOSED) this.reapExpiredDisconnects();
-    if (this.status !== RoomStatus.OPEN) return new Uint8Array(0);
+    if (this.status !== RoomStatus.OPEN||!this.privateRegionalFrameKnown()) return new Uint8Array(0);
     this.state.meta.tick += 1;
     /* ★ WS-FND-123:世界总线订阅必须在**第一次 advance 之前**接上 ——
        播报是在 `advance()` 内部 `bus.drain()` 时投递的,晚一帧接就丢掉第一帧的
@@ -8110,9 +8205,11 @@ export class RoomRuntime {
        修掉的病根。`MAX_MOVE_CATCHUP_TICKS` 只要求**服务端时钟单调**,
        本方法已用 `meta.tick` 保证,不需要与 `sim.frame` 对齐。 */
     const host = this.worldSaveHost;
+    if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     if (host !== null && typeof host.advance === 'function') {
       host.advance(1);
     }
+    if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-174:把**世界钟读数**推给睡眠登记(`actions/sleep.ts`)。
        为什么必须由房间推:打盹窗口的两端必须与世界侧的回血/露水
        (`tickAfk` 收到的 `nowSec`)同一个时基,而房间是**唯一**驱动世界的人 ——
@@ -8129,6 +8226,7 @@ export class RoomRuntime {
     this.syncPartyHud();
 
     this.checkIdleSleep();
+    if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ══════════ ★ 自动存档(owner 裁定 2026-11-20:不提供手动 SAVE/LOAD)══════════
      * 两条轨的关系见 `autosaveDue()`(**墙钟是触发源,帧节流只能更慢**):
      *   · 墙钟(每 `AUTOSAVE_INTERVAL_MS` = 30 秒)—— 稳态**唯一**触发器;
@@ -8144,13 +8242,18 @@ export class RoomRuntime {
           last_active_at: this.lastActivityMs,
         });
       }
+      if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
       const due = this.autosaveDue();
       try {
         if (due === 'interval') this.ledgerTrackFrame = ledgerTrackFrame;
-        if (due !== null) this.saveWorldNow(due);
+        if (due !== null) {
+          const saved=this.saveWorldNow(due);
+          if(this.privateRegionalFrameFence!==null&&!saved)this.holdPrivateRegionalFrame();
+        }
       } finally {
         this.ledgerTrackFrame = previousLedgerTrackFrame;
       }
+      if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
       /* ⚠️ 为什么 `world_tick` 写在**存档之前**:`saveToDb` 里 `saveRoomMobMem`
          也会写 `last_active_at`,先写帧号再写内容,两者落在同一秒;
          顺序固定,读回时 `world_tick` 与 `mob_mem_json` 必然同版。

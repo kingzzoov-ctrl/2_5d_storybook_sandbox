@@ -1,0 +1,374 @@
+/**
+ * Optional private, in-process Night Kiln machine subassembly. Not an author
+ * readback, a test, or a listener. Importing it does not construct or start
+ * a room. Only a reviewed trusted private installer may supply the native
+ * room/store and its actual owner/visit writer. No default game import.
+ */
+import { makeComponent } from '../server/src/wiring/components.ts';
+import { getRoom,loadWorldState,RoomStatus } from '../server/src/db/repo.ts';
+import { SqliteDb,type SqlConnection } from '../server/src/db/driver.sqlite.ts';
+import type { RoomRuntime } from '../server/src/net/room.ts';
+import { WorldSim } from '../server/src/sim/world_sim.ts';
+import { FluidKind } from '../server/src/world/fluid.ts';
+import { NIGHT_KILN_CHAPTER,type KilnCell } from '../server/src/world/chapters/night_kiln_scene.ts';
+import { buildNightKilnPrivateHeatScene,expandNativeKilnPoints,KILN_NATIVE_HEAT_LAYOUT,
+  KILN_NATIVE_HOT_CHARGE,NIGHT_KILN_PRIVATE_HEAT_MAP } from '../server/src/world/chapters/kiln_archive_case_scene.ts';
+import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE,type R2ProductionSave } from '../server/src/world/r2_production_regions.ts';
+import { BaseFluid,Elevation,WireColor,packTile } from '../shared/types/tile.ts';
+import { canEnter } from '../shared/world/passable.ts';
+import { RADIUS_PLAYER } from '../shared/types/physics.ts';
+import { buildNightKilnPrivateJointScene,NIGHT_KILN_PRIVATE_JOINT_MAP,NIGHT_KILN_PRIVATE_JOINT_MODE,
+  NIGHT_KILN_PRIVATE_JOINT_SEED } from './r2-private-night-kiln-joint-layout.ts';
+
+export const NIGHT_KILN_PRIVATE_HEAT_MODE='in-process-night-kiln-native-workshop@1';
+const k=KILN_NATIVE_HEAT_LAYOUT;
+const ROOM_SEED=1779;
+const BIOME='CAVERN';
+const MAX_STROKE_GAS=24, EXHAUST_CAPACITY=84;
+const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,90}$/.test(v);
+const miss=(reason:string)=>Object.freeze({status:'denied' as const,reason});
+const held=Object.freeze({status:'local-kiln-work-unconfirmed' as const});
+// Abstract gameplay quantities, not temperatures, real gases or instructions.
+type Gas=Readonly<{inletAir:number;outletAir:number;inletHeat:number;outletHeat:number}>;
+const gasAtRest:Gas=Object.freeze({inletAir:120,outletAir:24,inletHeat:0,outletHeat:0});
+
+declare const brand:unique symbol;
+type PreparedKiln=Readonly<{[brand]:true}>;
+type Scene=ReturnType<typeof buildNightKilnPrivateHeatScene>|ReturnType<typeof buildNightKilnPrivateJointScene>;
+type Device=ReturnType<typeof makeComponent>;
+type Selected=Readonly<{mode:typeof NIGHT_KILN_PRIVATE_HEAT_MODE;mapVersion:typeof NIGHT_KILN_PRIVATE_HEAT_MAP}>|
+  Readonly<{mode:typeof NIGHT_KILN_PRIVATE_JOINT_MODE;mapVersion:typeof NIGHT_KILN_PRIVATE_JOINT_MAP}>;
+export type NativeNightKilnStamp=Readonly<R2ProductionSave&{db:SqlConnection;installation:string;roomId:string}>&Selected;
+type Stamp=NativeNightKilnStamp;
+interface Pin {
+  readonly scene:Scene;
+  readonly selected:Selected;
+  readonly seed:number;
+  readonly world:WorldSim;
+  readonly grid:WorldSim['grid'];
+  readonly code:WorldSim['wiring'];
+  readonly fluid:WorldSim['fluid'];
+  readonly piston:Device;
+  readonly lever:Device;
+}
+const prepared=new WeakMap<PreparedKiln,Pin>();
+
+export function prepareNightKilnNativeWorkshop(input:Readonly<{
+    roomId:string;mode:typeof NIGHT_KILN_PRIVATE_HEAT_MODE;mapVersion:typeof NIGHT_KILN_PRIVATE_HEAT_MAP;
+  }>){
+  if(input.mode!==NIGHT_KILN_PRIVATE_HEAT_MODE||input.mapVersion!==NIGHT_KILN_PRIVATE_HEAT_MAP||
+      !/^r2:kiln-heat:[a-zA-Z0-9._-]{1,88}$/.test(input.roomId))throw Error('Select the exact new private Night Kiln map');
+  return projectNativeKiln(input.roomId,input,buildNightKilnPrivateHeatScene());
+}
+
+export function prepareJointNightKilnNativeWorkshop(input:Readonly<{
+    roomId:string;mode:typeof NIGHT_KILN_PRIVATE_JOINT_MODE;mapVersion:typeof NIGHT_KILN_PRIVATE_JOINT_MAP;
+  }>){
+  if(input.mode!==NIGHT_KILN_PRIVATE_JOINT_MODE||input.mapVersion!==NIGHT_KILN_PRIVATE_JOINT_MAP||
+      !/^r2:kiln-joint:[a-zA-Z0-9._-]{1,88}$/.test(input.roomId))throw Error('Select the exact new joint Night Kiln map');
+  return projectNativeKiln(input.roomId,input,buildNightKilnPrivateJointScene());
+}
+
+function projectNativeKiln(roomId:string,selected:Selected,scene:Scene){
+  if(scene.mapVersion!==selected.mapVersion)throw Error('Wrong exact native Night Kiln projection');
+  const joint='camps' in scene?scene:null,seed=joint?NIGHT_KILN_PRIVATE_JOINT_SEED:ROOM_SEED;
+  const inside=(x:number,y:number)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&x<scene.width&&y>=0&&y<scene.height;
+  const spawn={x:scene.entry[0]+.5,y:scene.entry[1]+.5};
+  const world=new WorldSim({roomId,sizeCells:scene.engineSize,seed,biome:BIOME,
+    collision:true,mobs:joint!==null,wiring:false,archiveSink:null,camps:joint?.camps??[],altars:[],allowFluidAdvance:()=>false,
+    ...(joint?{townCenter:spawn,respawnPoint:spawn,soloRespawnSec:5}:{}),
+    regionAt:(x,y)=>inside(x,y)?NIGHT_KILN_CHAPTER:null,biomeAt:(x,y)=>inside(x,y)?BIOME:null});
+  const {grid,fluid,wiring:code}=world;
+  for(let i=0;i<scene.cells.length;i++){
+    const t=scene.cells[i]!,x=i%scene.engineSize,y=Math.floor(i/scene.engineSize),amount=scene.initialAmounts[i]!;
+    world.setCell(x,y,t);
+    // setCell is the sole native tile/elevation/solid projection. Initialize
+    // only the authored liquid kind and amount, once, on that same field.
+    fluid.setCell(x,y,{base:t.base,amount});
+    if(packTile(grid.fieldsAt(x,y))!==packTile(t)||fluid.amountAt(x,y)!==amount||
+        fluid.elev[i]!==t.elev||fluid.base[i]!==t.base||(fluid.solid[i]!==0)!==grid.isSolidAt(x,y))
+      throw Error('Private kiln map did not mount its native cells');
+  }
+  // The two independently placed private components are real graph nodes.
+  // Neither of the old K3 rehearsal or K4 marker objects is wired here.
+  const lever=makeComponent('private-kiln-k4-lever',403,...k.lever,{outputs:[WireColor.RED]});
+  lever.params.togglePulse=0;
+  const piston=makeComponent('private-kiln-k4-bellows',424,...k.piston);
+  if(lever.kind!=='SENSOR_LEVER'||piston.kind!=='ACT_PISTON_ARM'||code.components.size||
+      !code.addWire(...k.lever,WireColor.RED)||!code.addWire(...k.piston,WireColor.RED))
+    throw Error('Wrong original native kiln machine instances');
+  code.addComponent(lever);
+  code.addComponent(piston);
+  const handle=Object.freeze({}) as PreparedKiln;
+  prepared.set(handle,{scene,selected:Object.freeze({...selected}),seed,world,grid,fluid,code,piston,lever});
+  return Object.freeze({world,handle,entry:scene.entry,mapVersion:scene.mapVersion,publicEntry:false as const});
+}
+
+type Seat=Readonly<Stamp&{actorId:string;visit:number}>;
+export interface NativeNightKilnAuthority<S>{
+  opened():Stamp|null;
+  seatOf(s:S):Seat|null;
+  currentSessionOf(actorId:string):S|null;
+  originalWriterCurrent(s:S,seat:Seat):boolean;
+  mayOperate(s:S,seat:Seat,station:'heat'|'vent'):boolean;
+}
+type Body=NonNullable<ReturnType<WorldSim['physics']['bodies']['get']>>;
+type Member=NonNullable<ReturnType<RoomRuntime['members']['get']>>;
+type Reading=Readonly<{seat:Seat;body:Body;member:Member;frame:number;x:number;y:number;z:number}>;
+type HeatWork=Readonly<{actor:string;visit:number;request:string;frame:number;body:Body;member:Member;
+  moltenBefore:number;moltenAfter:number;contactBefore:number;contactAfter:number;heatAdded:number;gas:Gas}>;
+type VentWork=Readonly<{frame:number;actualExtend:number;actualRetract:number;machineTickBefore:number;machineTickAfter:number;
+  movedAir:number;movedHeat:number;before:Gas;after:Gas}>;
+type Trial={state:'empty'}
+  | {state:'uncertain';actor:string;visit:number;request:string;stage:'heat'|'vent'}
+  | {state:'heated';heat:HeatWork}
+  | {state:'finished';heat:HeatWork;vent:VentWork};
+function sameStamp(a:Stamp,b:Stamp){
+  return a.db===b.db&&a.worldNamespace===b.worldNamespace&&a.contentRevision===b.contentRevision&&
+    a.worldSaveId===b.worldSaveId&&a.saveEpoch===b.saveEpoch&&a.installation===b.installation&&
+    a.roomId===b.roomId&&a.mode===b.mode&&a.mapVersion===b.mapVersion;
+}
+const center=([x,y]:KilnCell)=>({x:x+.5,y:y+.5});
+
+export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRuntime,authority:NativeNightKilnAuthority<S>){
+  const p=prepared.get(handle), open=authority.opened(), store=room.db;
+  if(!p||!open||!(store instanceof SqliteDb)||!id(open.installation)||!id(open.worldSaveId)||!id(open.saveEpoch)||
+      open.worldNamespace!==R2_REGION_NAMESPACE||open.contentRevision!==R2_REGION_CONTENT_REVISION||
+      open.mode!==p.selected.mode||open.mapVersion!==p.selected.mapVersion||
+      room.id!==open.roomId||room.id!==p.world.roomId||room.worldSaveHost!==p.world||store.connection()!==open.db)
+    throw Error('Expected the separately authorized actual Night Kiln room');
+  const scope=Object.freeze({...open}),db=scope.db;
+  const {world,scene,fluid,code,grid,lever,piston}=p;
+  const heatPath=expandNativeKilnPoints(k.heatRetreat),ventPath=expandNativeKilnPoints(k.ventRetreat);
+  const duct=expandNativeKilnPoints(k.belowFloor);
+  let gas=gasAtRest,trial:Trial={state:'empty'},busy=false,closed=false;
+  const beforeCell=(cell:KilnCell)=>scene.cells[cell[1]*scene.engineSize+cell[0]]!;
+  function fixed(){
+    return [...k.housing,k.heater,k.heatFoot,k.piston,k.lever,k.ventFoot,k.molten,k.contact,...duct].every(([x,y])=>
+      packTile(grid.fieldsAt(x,y))===packTile(beforeCell([x,y])))&&
+      code.components.size===2&&code.get(lever.id)===lever&&code.get(piston.id)===piston&&
+      lever.x===k.lever[0]&&lever.y===k.lever[1]&&lever.kind==='SENSOR_LEVER'&&
+      lever.outputs.length===1&&lever.outputs[0]===WireColor.RED&&
+      piston.x===k.piston[0]&&piston.y===k.piston[1]&&piston.kind==='ACT_PISTON_ARM'&&
+      code.wiredCellCount()===2&&code.wireAt(...k.lever,WireColor.RED)&&code.wireAt(...k.piston,WireColor.RED)&&
+      !grid.isSolidAt(...k.molten)&&!grid.isSolidAt(...k.contact)&&k.housing.every(f=>grid.isSolidAt(...f));
+  }
+  /** Native final fence: no authority/actor callback is invoked here. */
+  function nativeOpen(requireEquipment=true){
+    if(closed||db.nativeTransactionStatusSupported!==true||
+        db.isTransactionActive?.()!==false||db.get('PRAGMA main.locking_mode',[])?.locking_mode!=='exclusive'||
+        db.get('PRAGMA foreign_keys',[])?.foreign_keys!==1||db.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])||
+        room.db!==store||store.connection()!==db||
+        room.status!==RoomStatus.OPEN||room.worldSaveHost!==world||world.roomId!==room.id||
+        world.grid!==grid||world.fluid!==fluid||world.wiring!==code||world.worldSeed!==p.seed||
+        (requireEquipment&&!fixed()))return false;
+    const row=getRoom(store,room.id);
+    return row?.id===room.id&&row.owner_id===room.ownerId&&row.world_seed===p.seed&&row.status===RoomStatus.CLOSED&&
+      db.isTransactionActive?.()===false;
+  }
+  function opened(requireEquipment=true){
+    const now=authority.opened();
+    return !!now&&sameStamp(now,scope)&&nativeOpen(requireEquipment);
+  }
+  function molten(){
+    if(fluid.kindAt(...k.molten)!==FluidKind.LAVA||fluid.kindAt(...k.contact)!==FluidKind.LAVA||
+        fluid.totalConsumedLava!==0||fluid.totalConsumedByPhase!==0)return null;
+    const source=fluid.amountAt(...k.molten),contact=fluid.amountAt(...k.contact);
+    if(!Number.isSafeInteger(source)||!Number.isSafeInteger(contact)||source<0||contact<0||
+        source+contact!==KILN_NATIVE_HOT_CHARGE)return null;
+    const a=fluid.index(...k.molten),b=fluid.index(...k.contact);
+    if(fluid.amount.some((n,i)=>n!==0&&i!==a&&i!==b))return null;
+    return {source,contact};
+  }
+  if(!opened()||world.frame!==0||room.members.size||world.physics.bodies.size)
+    throw Error('A live or unknown kiln may not be selected as a fresh native workshop');
+  const fresh=molten(),s=loadWorldState(store,room.id);
+  if(!fresh||fresh.source!==KILN_NATIVE_HOT_CHARGE||fresh.contact!==0||
+      !s||!world.matchesR2SmallWaterCheckpoint(store,s)||!opened())
+    throw Error('An old or unsaved kiln may not be mounted as fresh native work');
+  prepared.delete(handle);
+
+  function onDry(p:KilnCell,own:Body,point=center(p)){
+    const t=grid.fieldsAt(...p);
+    if(t.elev!==Elevation.GROUND||t.base!==BaseFluid.ROCK||t.floor!==2||t.obj!==0||
+        fluid.amountAt(...p)!==0||!canEnter(null,t,0)||world.physics.isBlockedAt(point.x,point.y,RADIUS_PLAYER))return false;
+    for(const b of world.physics.bodies.values()){
+      if(b===own)continue;
+      if(![b.x,b.y,b.z,b.radius].every(Number.isFinite)||b.radius<=0||
+          (Math.abs(b.z)<=Math.max(b.radius,RADIUS_PLAYER)&&Math.hypot(b.x-point.x,b.y-point.y)<b.radius+RADIUS_PLAYER))
+        return false;
+    }
+    return true;
+  }
+  function at(a:Reading,p:KilnCell){
+    const point=center(p);
+    return a.z===0&&Math.abs(a.x-point.x)<=.22&&Math.abs(a.y-point.y)<=.22&&onDry(p,a.body,a);
+  }
+  function nativeActor(seat:Seat,requireEquipment=true):Reading|null{
+    if(!nativeOpen(requireEquipment))return null;
+    const {actorId}=seat,body=world.physics.bodies.get(actorId),member=room.members.get(actorId),vital=world.vitalsOf(actorId);
+    const stored=store.get('room_players',{room_id:room.id,user_id:actorId});
+    if(!member?.connected||member.userId!==actorId||!body||body.id!==actorId||body.radius!==RADIUS_PLAYER||
+        !vital||vital.downed||!Number.isFinite(vital.hp)||vital.hp<=0||!room.playerState(actorId)||
+        !stored||stored.user_id!==actorId||stored.room_id!==room.id||!(stored.snapshot_blob instanceof Uint8Array)||
+        stored.snapshot_blob.length===0||![body.x,body.y,body.z,world.frame].every(Number.isFinite)||
+        db.isTransactionActive?.()!==false)return null;
+    return {seat,body,member,frame:world.frame,x:body.x,y:body.y,z:body.z};
+  }
+  function actor(s:S,requireEquipment=true):Reading|null{
+    const seat=authority.seatOf(s);
+    if(!seat||!sameStamp(seat,scope)||!id(seat.actorId)||!Number.isSafeInteger(seat.visit)||seat.visit<=0)return null;
+    const pin=Object.freeze({...seat}),now=authority.opened();
+    if(!now||!sameStamp(now,scope)||!authority.originalWriterCurrent(s,pin)||
+        authority.currentSessionOf(pin.actorId)!==s)return null;
+    return nativeActor(pin,requireEquipment);
+  }
+  function identical(a:Reading,now:Reading|null,side:'heat'|'vent'){
+    return !!now&&now.seat.actorId===a.seat.actorId&&now.seat.visit===a.seat.visit&&now.body===a.body&&
+      now.member===a.member&&now.frame===a.frame&&now.x===a.x&&now.y===a.y&&now.z===a.z&&
+      at(now,side==='heat'?k.heatFoot:k.ventFoot);
+  }
+  function check(s:S,a:Reading,side:'heat'|'vent'){
+    return authority.mayOperate(s,a.seat,side)===true&&identical(a,actor(s),side);
+  }
+  const sameOwner=(a:Reading,v:Readonly<{actor:string;visit:number}>)=>a.seat.actorId===v.actor&&a.seat.visit===v.visit;
+  function heatRead(h:HeatWork){
+    return Object.freeze({status:'own-local-kiln-heat' as const,request:h.request,visit:h.visit,frame:h.frame,
+      moltenBefore:h.moltenBefore,moltenAfter:h.moltenAfter,contactBefore:h.contactBefore,contactAfter:h.contactAfter,
+      heatAdded:h.heatAdded,units:'kiln-game-units' as const,durable:false as const});
+  }
+  function ventRead(h:HeatWork,v:VentWork){
+    return Object.freeze({status:'own-local-kiln-vent-stroke' as const,request:h.request,visit:h.visit,frame:v.frame,
+      heaterFrame:h.frame,graphTicks:Object.freeze([v.machineTickBefore,v.machineTickAfter] as const),
+      extend:v.actualExtend,retract:v.actualRetract,movedAir:v.movedAir,movedHeat:v.movedHeat,
+      exhaustBefore:Object.freeze({air:v.before.outletAir,heat:v.before.outletHeat}),
+      exhaustAfter:Object.freeze({air:v.after.outletAir,heat:v.after.outletHeat}),
+      units:'kiln-game-units' as const,durable:false as const,fixedChapter:false as const});
+  }
+  function off(){
+    return lever.state.on===0&&piston.state.extended===0&&!code.liveAt(...k.piston,WireColor.RED)&&
+      lever.params.togglePulse===0&&lever.pending.every(w=>!w.on)&&piston.pending.length===0;
+  }
+  function tickPulse(a:Reading){
+    // Original lever evaluator emits one native delayed red transition;
+    // native propagation, not direct assignment, drives the piston.
+    if(!identical(a,nativeActor(a.seat),'vent'))throw Error('Lost native actor at kiln pulse');
+    lever.params.togglePulse=1;
+    try{code.tick();}finally{lever.params.togglePulse=0;}
+    if(!identical(a,nativeActor(a.seat),'vent'))throw Error('Lost native actor inside kiln pulse');
+    code.tick();
+  }
+
+  return Object.freeze({
+    heat(s:S,request:unknown){
+      if(!id(request)||busy)return miss('need-private-k3-request');
+      busy=true;
+      try{
+        const a=actor(s);
+        if(!a)return miss('no-current-private-kiln-seat');
+        if(trial.state==='uncertain')return sameOwner(a,trial)&&request===trial.request?held:miss('kiln-needs-own-readback');
+        if(trial.state!=='empty')return sameOwner(a,trial.heat)&&request===trial.heat.request?
+          heatRead(trial.heat):miss('fixed-local-kiln-charge-already-in-use');
+        if(!check(s,a,'heat'))return miss('need-real-k3-source-and-dry-retreat');
+        // From here through the physical write there are no owner callbacks.
+        const before=molten();
+        if(!before||before.source!==KILN_NATIVE_HOT_CHARGE||before.contact!==0||gas!==gasAtRest||
+            !heatPath.every(f=>onDry(f,a.body))||!identical(a,nativeActor(a.seat),'heat'))
+          return miss('need-real-k3-source-and-dry-retreat');
+        trial={state:'uncertain',actor:a.seat.actorId,visit:a.seat.visit,request,stage:'heat'};
+        const actual=fluid.step(fluid.amount.length);
+        if(!check(s,a,'heat'))return held;
+        const after=molten(),gain=after?after.contact-before.contact:0;
+        if(!after||!Number.isSafeInteger(gain)||gain<8||before.source-after.source!==gain||
+            actual.moved!==gain||actual.truncated||actual.deferredCells||actual.phaseChanges||
+            actual.consumedLava||actual.consumedByPhase||!heatPath.every(f=>onDry(f,a.body))||
+            !identical(a,nativeActor(a.seat),'heat'))return held;
+        gas=Object.freeze({...gasAtRest,inletHeat:gain});
+        const proof=Object.freeze({actor:a.seat.actorId,visit:a.seat.visit,request,frame:a.frame,body:a.body,member:a.member,
+          moltenBefore:before.source,moltenAfter:after.source,contactBefore:before.contact,
+          contactAfter:after.contact,heatAdded:gain,gas});
+        trial={state:'heated',heat:proof};
+        return heatRead(proof);
+      }catch{return trial.state==='uncertain'?held:miss('kiln-native-read-unavailable');}finally{busy=false;}
+    },
+
+    vent(s:S,request:unknown){
+      if(!id(request)||busy)return miss('need-private-k4-request');
+      busy=true;
+      try{
+        const a=actor(s);
+        if(!a)return miss('no-current-private-kiln-seat');
+        if(trial.state==='uncertain')return sameOwner(a,trial)&&request===trial.request?held:miss('kiln-needs-own-readback');
+        if(trial.state==='finished')return sameOwner(a,trial.heat)&&request===trial.heat.request?
+          ventRead(trial.heat,trial.vent):miss('fixed-local-kiln-charge-already-in-use');
+        if(trial.state!=='heated'||!sameOwner(a,trial.heat)||request!==trial.heat.request||a.frame<=trial.heat.frame||
+            trial.heat.body!==a.body||trial.heat.member!==a.member||!check(s,a,'vent'))
+          return miss('need-own-real-k3-heat-and-dry-k4-retreat');
+        const h=trial.heat,before=gas,stored=molten();
+        const tick=code.tickCount, strokes=piston.state.strokes;
+        const pressure=Math.floor((before.inletAir-before.outletAir)/2);
+        if(!stored||stored.source!==h.moltenAfter||stored.contact!==h.contactAfter||!Number.isSafeInteger(tick)||
+            !Number.isSafeInteger(strokes)||strokes<0||pressure<=0||gas!==h.gas||!off()||
+            !ventPath.every(f=>onDry(f,a.body))||!identical(a,nativeActor(a.seat),'vent'))
+          return miss('private-vent-baseline-unavailable');
+        const stillLiquid=()=>{const value=molten();return value?.source===stored.source&&value.contact===stored.contact;};
+        const stillExtended=()=>code.tickCount===tick+2&&lever.state.on===1&&piston.state.extended===1&&
+          piston.state.strokes===strokes+1&&code.liveAt(...k.piston,WireColor.RED);
+        trial={state:'uncertain',actor:a.seat.actorId,visit:a.seat.visit,request,stage:'vent'};
+        tickPulse(a);
+        if(!check(s,a,'vent')||!stillExtended()||!stillLiquid()||
+            !ventPath.every(f=>onDry(f,a.body))||!identical(a,nativeActor(a.seat),'vent'))return held;
+        const actualExtend=piston.state.strokes;
+        // An observed native stroke drives the closed gameplay duct. The
+        // exhausted volume derives from pressure and receiving capacity.
+        // Both quantities have an actual before/after field, not a power flag.
+        const air=Math.min(MAX_STROKE_GAS,pressure,before.inletAir,EXHAUST_CAPACITY-before.outletAir);
+        const heat=Math.floor(before.inletHeat*air/before.inletAir);
+        if(!Number.isSafeInteger(air)||!Number.isSafeInteger(heat)||air<=0||heat<=0||heat>before.inletHeat)return held;
+        gas=Object.freeze({inletAir:before.inletAir-air,outletAir:before.outletAir+air,
+          inletHeat:before.inletHeat-heat,outletHeat:before.outletHeat+heat});
+        if(!check(s,a,'vent')||!stillExtended()||!stillLiquid()||
+            !ventPath.every(f=>onDry(f,a.body))||!identical(a,nativeActor(a.seat),'vent'))return held;
+        tickPulse(a);
+        if(!check(s,a,'vent'))return held;
+        const actualRetract=piston.state.strokes,after=gas;
+        if(code.tickCount!==tick+4||actualRetract!==actualExtend+1||!off()||!stillLiquid()||
+            !ventPath.every(f=>onDry(f,a.body))||!identical(a,nativeActor(a.seat),'vent')||
+            after.inletAir+after.outletAir!==before.inletAir+before.outletAir||
+            after.inletHeat+after.outletHeat!==before.inletHeat+before.outletHeat||
+            after.outletAir-before.outletAir!==air||after.outletHeat-before.outletHeat!==heat)return held;
+        const proof=Object.freeze({frame:a.frame,actualExtend,actualRetract,machineTickBefore:tick,
+          machineTickAfter:code.tickCount,movedAir:air,movedHeat:heat,before,after});
+        trial={state:'finished',heat:h,vent:proof};
+        return ventRead(h,proof);
+      }catch{return trial.state==='uncertain'?held:miss('kiln-native-read-unavailable');}finally{busy=false;}
+    },
+    readOwn(s:S,request:unknown){
+      if(!id(request)||busy)return miss('need-private-kiln-request');
+      try{
+        const a=actor(s);
+        if(!a)return miss('no-current-private-kiln-seat');
+        if(trial.state==='uncertain')return sameOwner(a,trial)&&request===trial.request?held:miss('no-own-local-kiln-work');
+        if(trial.state==='empty'||!sameOwner(a,trial.heat)||request!==trial.heat.request)return miss('no-own-local-kiln-work');
+        return trial.state==='heated'?heatRead(trial.heat):ventRead(trial.heat,trial.vent);
+      }catch{return miss('kiln-native-read-unavailable');}
+    },
+    retreat(s:S){
+      if(busy)return miss('kiln-native-read-unavailable');
+      try{
+        const a=actor(s,false);
+        if(!a)return miss('no-current-private-kiln-seat');
+        const path=at(a,k.ventFoot)?ventPath:at(a,k.heatFoot)?heatPath:null;
+        if(!path)return miss('not-at-native-kiln-service-foot');
+        const clear:KilnCell[]=[];
+        for(const f of path){if(!onDry(f,a.body))break;clear.push(f);}
+        // A local physical reading, no admission, movement, or alternative
+        // machine command, even when the machine result remains unknown.
+        return Object.freeze({status:'local-kiln-checked-retreat' as const,frame:a.frame,
+          locallyClear:Object.freeze(clear),reachesMarket:clear.length===path.length,publicEntry:false as const});
+      }catch{return miss('kiln-native-read-unavailable');}
+    },
+    ownWorkUnconfirmed(){return trial.state==='uncertain';},
+    withdraw(){closed=true;},
+  });
+}

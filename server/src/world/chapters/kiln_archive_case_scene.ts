@@ -1,5 +1,5 @@
 import { withR2AuthorCoastPaving } from './r2_local_dry_retreat.ts';
-import { BaseFluid, Elevation, type TileFields } from '../../../../shared/types/tile.ts';
+import { BaseFluid, Elevation, WireColor, WIRE_BIT, type TileFields } from '../../../../shared/types/tile.ts';
 import { ARCHIVE_NODES, ARCHIVE_SITES, buildClockworkArchiveScene, type ArchiveCell } from './clockwork_archive_scene.ts';
 import { KILN_NODES, type KilnCell } from './night_kiln_scene.ts';
 import { buildNightKilnShiftStoryScene } from './night_kiln_shift_story_scene.ts';
@@ -107,6 +107,71 @@ export function buildNightKilnMaintenanceAuthorScene() {
     mapVersion:NIGHT_KILN_MAINTENANCE_AUTHOR_MAP,underlay:KILN_ARCHIVE_K9_MAP,
   });
 }
+
+export const NIGHT_KILN_PRIVATE_HEAT_MAP='night-kiln-private-k3-k4-workshop-native@1';
+/** Game units for a finite private charge. No ordinary recipe or chapter. */
+export const KILN_NATIVE_HOT_CHARGE=640;
+export const KILN_NATIVE_HEAT_LAYOUT=Object.freeze({
+  heater:cell(48,27), heatFoot:cell(49,27),
+  piston:cell(42,11), lever:cell(43,11), ventFoot:cell(42,10),
+  molten:cell(51,27), contact:cell(51,28),
+  housing:Object.freeze([cell(50,27),cell(52,27),cell(51,26),cell(50,28),cell(52,28),cell(51,29)]),
+  heatRetreat:Object.freeze([cell(49,27),cell(49,28),cell(46,28),cell(46,29),cell(42,29),KILN_NODES.fork,
+    cell(32,31),cell(32,28),KILN_NODES.market]),
+  ventRetreat:Object.freeze([cell(42,10),cell(41,10),cell(41,13),KILN_NODES.retreat,cell(25,13),KILN_NODES.market]),
+  // Private below-floor air-work. Its XY may coincide with walk cells in a
+  // newer overlay, but it does not lay floor or open an original rock edge.
+  belowFloor:Object.freeze([cell(50,28),cell(50,12),cell(43,12),cell(43,11)]),
+});
+
+export function expandNativeKilnPoints(points:readonly KilnCell[]){
+  const out:KilnCell[]=[];
+  for(let i=0;i<points.length;i++){
+    const finish=points[i]!;
+    if(i===0){out.push(finish);continue;}
+    let [x,y]=points[i-1]!;
+    if((x!==finish[0]&&y!==finish[1])||(x===finish[0]&&y===finish[1]))
+      throw Error('Native kiln path needs distinct straight edges');
+    while(x!==finish[0]||y!==finish[1]){
+      x+=Math.sign(finish[0]-x);y+=Math.sign(finish[1]-y);out.push(cell(x,y));
+    }
+  }
+  return Object.freeze(out);
+}
+
+/** Exact new source image; old K9, old #403 line-of-sight rehearsal, and
+ * the approved empty-foot/geography versions keep their original bytes. */
+export function buildNightKilnPrivateHeatScene(){
+  const base=buildNightKilnMaintenanceAuthorScene(), k=KILN_NATIVE_HEAT_LAYOUT;
+  const cells=base.cells.slice(), index=([x,y]:KilnCell)=>y*base.engineSize+x;
+  const foot=(p:KilnCell)=>{
+    const t=cells[index(p)];
+    return t?.elev===Elevation.GROUND&&t.base===BaseFluid.ROCK&&t.floor===2&&t.obj===0&&t.wire===0&&t.meta===0;
+  };
+  const wall=(p:KilnCell)=>{
+    const t=cells[index(p)];
+    return t?.elev===Elevation.GROUND&&t.base===BaseFluid.ROCK&&t.floor===0&&t.obj===351&&t.wire===0&&t.meta===0;
+  };
+  if(base.mapVersion!==NIGHT_KILN_MAINTENANCE_AUTHOR_MAP||base.engineSize!==96||base.height!==64||
+      ![k.heater,k.piston,k.lever,k.heatFoot,k.ventFoot].every(foot)||
+      ![k.molten,k.contact,...k.housing].every(wall))throw Error('Changed exact private kiln equipment preimage');
+  const red=WIRE_BIT[WireColor.RED];
+  for(const [p,obj,wire] of [[k.heater,503,0],[k.piston,424,red],[k.lever,403,red]] as const){
+    const i=index(p);
+    cells[i]=Object.freeze({...cells[i]!,obj,wire});
+  }
+  for(const p of [k.molten,k.contact]){
+    cells[index(p)]=Object.freeze({elev:Elevation.DEEP,base:BaseFluid.LAVA,floor:0,obj:0,wire:0,meta:0});
+  }
+  if(![...expandNativeKilnPoints(k.heatRetreat),...expandNativeKilnPoints(k.ventRetreat)].every(foot)||
+      ![...k.housing,KILN_NODES.closedDeep,KILN_NODES.closedCoast,KILN_NODES.closedSweets].every(wall))
+    throw Error('Private kiln changes an old retreat or closed region edge');
+  const initialAmounts=new Array<number>(cells.length).fill(0);
+  initialAmounts[index(k.molten)]=KILN_NATIVE_HOT_CHARGE;
+  return Object.freeze({...base,mapVersion:NIGHT_KILN_PRIVATE_HEAT_MAP,underlay:base.mapVersion,
+    cells:Object.freeze(cells),initialAmounts:Object.freeze(initialAmounts)});
+}
+
 
 export const CLOCKWORK_CASE_RELAY_MAP='clockwork-archive-case-relay-workshop@1';
 const relayCell=(x:number,y:number):ArchiveCell=>Object.freeze([x,y]);
