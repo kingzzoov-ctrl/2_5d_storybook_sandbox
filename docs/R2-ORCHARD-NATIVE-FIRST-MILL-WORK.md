@@ -1,8 +1,8 @@
 # Orchard Valley: native M/N first paid mill work
 
-**Status: exact source candidate, awaiting a separate product decision.** Nothing enabled or run, no new normal player entry. The approved #775 J work signs and reversibly reserves a proven original five-unit batch without deducting it. This candidate adds a different server-only operation. Do not infer permission from #775, the old diagnostic brake report, a #509 label, or an ordinary V1 CRAFT approval.
+**Status: approved within the exact same-visit M/N scope and merged in [#786](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/786).** Optional trusted installation only; nothing enabled or run, no new normal player entry. The approved #775 J work signs and reversibly reserves a proven original five-unit batch without deducting it. The merged code adds a separately approved server-only operation. Do not infer permission from #775, the old diagnostic brake report, a #509 label, or an ordinary V1 CRAFT approval.
 
-## Proposed one-visit scope
+## Approved one-visit scope
 
 - The same current holder stands on the native dry M (west) or N (east) mill work foot. Original Lao Jiang must have arrived for that side, in the actual frame and sight check, with its original #509 and #516 in place. The player's actual body circle, dry and clear foot, mount and current visitor are rechecked. Direct ordinary CRAFT cannot run this work.
 - An active original J signature locks two named #123 units for this side from the proven five, with a separately named grain kept for seed. This side takes those exact units from the same full canonical hot and cold bag. Either side may go first; the second requires the exact original other-side receipt and its unchanged cold after-bag, not a count match. New items or uncertain inventory between sides stop the later stroke safely rather than substituting grains.
@@ -13,4 +13,4 @@
 
 ## Boundaries
 
-The new trusted installation flag and its owning authority both must select `orchard-native-first-mill@1` together with the existing original private field, mills, shifts and approved J flag. No default caller, public protocol, network route, additional inventory action, fixed chapter, K loading, travel or other access changes. No release, tests, build, gameplay, art or deployment. Inspect actual writer ordering, rollback/readback, and exact source hashes before any approved integration.
+The new trusted installation flag and its owning authority both must select `orchard-native-first-mill@1` together with the existing original private field, mills, shifts and approved J flag. No default caller, public protocol, network route, additional inventory action, fixed chapter, K loading, travel or other access changes. No release, tests, build, gameplay, art or deployment. Actual writer ordering, rollback/readback and all 14 exact source postimages received independent static review; no live acceptance claimed.

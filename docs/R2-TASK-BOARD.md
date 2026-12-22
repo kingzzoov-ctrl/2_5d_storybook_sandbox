@@ -181,6 +181,8 @@
 
 [#787](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/787) 已合：真普通已提交接位同原快脑无待写个人 XP 时，只在原冷行新寿数及实际等级/经验匹配后即时同步；旧待写保护、继承规则和职业不变。仅静审，未运行。
 
+[#789](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/789) 已合：已证真继任后，只作废仍在的原前任本人未结且尚未扣发的岗位工票；未知、已完成、新任、学徒和子代不动，不改配方或库存。仅静审，未运行。
+
 [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
 
 [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
