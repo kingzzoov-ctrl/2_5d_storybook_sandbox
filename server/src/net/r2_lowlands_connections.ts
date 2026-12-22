@@ -97,6 +97,13 @@ export function assembleR2LowlandsConnections<C extends object>(
           slot.seat.visit===seat.visit&&host.mayWalkWindpassBamboo?.(binding.connection,seat)===true&&owner(h)===slot;
       },
     }:{}),
+    ...(host.maySealOriginalOrchardK?{
+      maySealOriginalOrchardK:(h:LowlandsHandle,seat:TrustedDawnCreekSeat)=>{
+        const slot=owner(h),binding=slot?.binding;
+        return !!slot&&!!binding&&slot.seat.actorId===seat.actorId&&slot.seat.region===seat.region&&
+          slot.seat.visit===seat.visit&&host.maySealOriginalOrchardK?.(binding.connection,seat)===true&&owner(h)===slot;
+      },
+    }:{}),
     displayBound:h=>index.get(h)?.binding?.handle===h,
     admissionOf(c) {
       const ticket=joining;
@@ -164,7 +171,7 @@ export function assembleR2LowlandsConnections<C extends object>(
     slot.parked=true;
     return 'parked' as const;
   }
-  type Recovery=Readonly<{kind:'bench'|'crossing'|'wheat'|'crop'|'mill'|'windpass-first-loop'|'orchard-k';request:string}>;
+  type Recovery=Readonly<{kind:'bench'|'crossing'|'wheat'|'crop'|'mill'|'windpass-first-loop'|'orchard-k'|'orchard-k-dry-seal';request:string}>;
   function attach(c:C,recovery?:Recovery) {
     if(draining)return deny('rooms-closing');
     if(busy)return deny('connection-busy');
@@ -184,7 +191,8 @@ export function assembleR2LowlandsConnections<C extends object>(
       if(recovery){
         if(!slot||!(recovery.kind==='bench'||recovery.kind==='wheat'||recovery.kind==='crop'||
             (recovery.kind==='mill'&&runtime.firstMill!==undefined)||
-            (recovery.kind==='orchard-k'&&runtime.firstK!==undefined)?dawnBenchRequest(recovery.request):
+            (recovery.kind==='orchard-k'&&runtime.firstK!==undefined)||
+            (recovery.kind==='orchard-k-dry-seal'&&runtime.firstKDrySeal!==undefined)?dawnBenchRequest(recovery.request):
             (recovery.kind==='crossing'||recovery.kind==='windpass-first-loop'&&runtime.creekWindpassFirstLoop!==undefined)&&key(recovery.request)))
           return deny('no-previous-visit');
         // A temporary identity may only reconcile the original durable request.
@@ -207,6 +215,7 @@ export function assembleR2LowlandsConnections<C extends object>(
             const cold=runtime.firstK?.readOwn(temp,recovery.request);
             if(cold?.status==='own-orchard-k-cold-only')return cold;
           }
+          else if(recovery.kind==='orchard-k-dry-seal')runtime.firstKDrySeal?.reconcile(temp,recovery.request);
           else if(recovery.kind==='wheat')runtime.firstWheat?.reconcile(temp,recovery.request);
           else runtime.dawn.reconcileBench(temp,recovery.request);
         } finally {detach(slot);}
@@ -331,6 +340,20 @@ export function assembleR2LowlandsConnections<C extends object>(
     mills:runtime.mills,terraces:runtime.terraces,firstWheat:runtime.firstWheat,
     ...(runtime.firstMill?{firstMill:runtime.firstMill}:{}),
     ...(runtime.firstK?{firstK:runtime.firstK}:{}),
+    ...(runtime.firstKDrySeal?{firstKDrySeal:Object.freeze({
+      sealAtK(h:LowlandsHandle,k:unknown,request:unknown){
+        if(busy||draining)return deny('connection-busy');
+        busy=true;
+        try{return owner(h)?runtime.firstKDrySeal!.sealAtK(h,k,request):deny('no-current-connection');}
+        finally{busy=false;}
+      },
+      reconcile(h:LowlandsHandle,request:unknown){
+        if(busy||draining)return deny('connection-busy');
+        busy=true;
+        try{return owner(h)?runtime.firstKDrySeal!.reconcile(h,request):deny('no-current-connection');}
+        finally{busy=false;}
+      },
+    })}:{}),
     moveOwn:runtime.moveOwn,dawn:runtime.dawn,creek:runtime.creek,
     advance:()=>!draining&&!busy&&runtime.advance(),
   });
