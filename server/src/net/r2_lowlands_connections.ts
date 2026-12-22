@@ -87,6 +87,16 @@ export function assembleR2LowlandsConnections<C extends object>(
           slot.seat.visit===seat.visit&&host.mayDepartToWindpass?.(binding.connection,seat)===true&&owner(h)===slot;
       },
     }:{}),
+    ...(host.openedWindpassBambooWalk?{
+      openedWindpassBambooWalk:()=>host.openedWindpassBambooWalk?.()??null,
+    }:{}),
+    ...(host.mayWalkWindpassBamboo?{
+      mayWalkWindpassBamboo:(h:LowlandsHandle,seat:TrustedDawnCreekSeat)=>{
+        const slot=owner(h),binding=slot?.binding;
+        return !!slot&&!!binding&&slot.seat.actorId===seat.actorId&&slot.seat.region===seat.region&&
+          slot.seat.visit===seat.visit&&host.mayWalkWindpassBamboo?.(binding.connection,seat)===true&&owner(h)===slot;
+      },
+    }:{}),
     displayBound:h=>index.get(h)?.binding?.handle===h,
     admissionOf(c) {
       const ticket=joining;
@@ -241,9 +251,23 @@ export function assembleR2LowlandsConnections<C extends object>(
       }finally{busy=false;}
     },
   }):null;
+  const bamboo=runtime.windpassBambooWalk;
+  const windpassBambooWalk=bamboo?Object.freeze({
+    move(h:LowlandsHandle,intent:unknown){
+      if(draining||busy||!owner(h))return deny('no-current-private-bamboo-connection');
+      busy=true;
+      try{return bamboo.move(h,intent);}finally{busy=false;}
+    },
+    read(h:LowlandsHandle){
+      if(draining||busy||!owner(h))return deny('no-current-private-bamboo-connection');
+      busy=true;
+      try{return bamboo.read(h);}finally{busy=false;}
+    },
+  }):null;
   return Object.freeze({
     normalEntry:false as const,
     ...(creekWindpassFirstLoop?{creekWindpassFirstLoop}:{}),
+    ...(windpassBambooWalk?{windpassBambooWalk}:{}),
     attach,
     /** Stop transport admission first. Revoke grants at the provider and
      * sweep or explicitly leave each visit before starting the final saves.
