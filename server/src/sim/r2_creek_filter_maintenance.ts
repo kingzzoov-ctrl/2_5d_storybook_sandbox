@@ -7,6 +7,8 @@ import { isSolidObj } from '../../../shared/world/passable.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { openCreekWorkshopSupply,type CreekSupplyPortion } from '../db/r2_creek_workshop_supply.ts';
 import type { CreekActionEvidence,CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
+import { captureCreekMaintenanceVisit,readCreekMaintenanceVisit,type CreekMaintenanceVisitAuthority }
+  from '../quests/r2_creek_native_maintenance_visit.ts';
 import { CREEK_D1_STATIONS } from './r2_creek_repair_works.ts';
 import type { CreekLiveWater } from './r2_creek_repair_room.ts';
 import { FluidKind } from '../world/fluid.ts';
@@ -18,13 +20,14 @@ type Ties='rope'|'stone';
 type Reading=Readonly<{inlet:number;split:number;homes:number;nursery:number;nest:number}>;
 type Cell=readonly [number,number];
 type Order={token:string;visitRev:number;terrainRev:number;publicEvent:string;stage:'sampled'|'held'|'installed'|'returned';
-  map:string;reading:Reading;tie:Ties|null;board:string|null};
+  map:string;reading:Reading;tie:Ties|null;board:string|null;nativeWorkVisit?:unknown};
 export interface CreekFilterMaintenanceHost<S>{
   openedSave():{connection:SqlConnection;scope:Scope}|null;
   room():CreekLiveWater|null;
   seatOf(session:S):{actorId:string;scope:Scope;region:'creek-bay'}|null;
   ownRepairAccepted(actorId:string):boolean;
   latestMinimumCommission():CreekPublicCommission|null;
+  readonly nativeMaintenanceVisit?:CreekMaintenanceVisitAuthority<S>;
 }
 const key=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,90}$/.test(v);
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
@@ -105,6 +108,8 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
     return a.length===1&&a[0]?.event===o.board&&a[0].count===2&&a.length+b.length===rows.length&&
       b.reduce((n,p)=>n+p.count,0)===(o.tie==='rope'?1:2);
   }
+  const ownWork=(a:string,d:Order)=>({kind:'d1-filter-install' as const,scope:expected,actorId:a,workId:d.token,
+    waterId:d.publicEvent,waterRevision:d.visitRev,terrainRevision:d.terrainRev});
   function filter(a:string,d:Order) {
     if(d.stage!=='installed')return null;
     const rows=db.all('SELECT token,slot,object_id,source_event FROM r2_creek_d1_private_filter WHERE '+where,ownKey(a));
@@ -163,10 +168,20 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
           return deny('flow-or-work-changed-return-own-parts');
         const wrote=supply.consumeForWork(a,d.token,holdKind(d.tie),h=>{
           const now=room(),sample=now===r?meter(r):null;
-          if(!sample||!unchanged(d,sample)||!partsMatch(h.parts,d)||!there(a,r,station,0)||own(a)?.stage!=='held')return false;
+          if(!sample||!unchanged(d,sample)||!partsMatch(h.parts,d)||!there(a,r,station,0))return false;
+          const held=own(a);if(held?.stage!=='held')return false;
           for(const panel of panels)if(db.run('INSERT INTO r2_creek_d1_private_filter VALUES(?,?,?,?,?,?,151,?)',
             [...ownKey(a),d.token,panel,d.board]).changes!==1)throw Error('Incomplete physical filter');
-          set(a,{...d,stage:'installed'});
+          let visit:ReturnType<typeof captureCreekMaintenanceVisit>=null;
+          // Seal only this new installation by this native actor on this water.
+          // Any optional ambiguity leaves the original solo transaction unchanged.
+          try {
+            if(held.token===d.token&&held.board===d.board&&held.tie===d.tie&&unchanged(held,sample)&&
+               actor(s)===a&&room()===r&&there(a,r,station,0))
+              visit=captureCreekMaintenanceVisit(host.nativeMaintenanceVisit,s,ownWork(a,d));
+          } catch { /* Only the optional proof is unknown. */ }
+          const {nativeWorkVisit:_unstamped,...order}=d;
+          set(a,{...order,stage:'installed',...(visit===null?{}:{nativeWorkVisit:visit})});
           return true;
         });
         if(wrote.status!=='consumed-by-authorized-work')return deny('filter-not-installed');
@@ -176,6 +191,17 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
     read(s:S){try{const a=actor(s),d=a?own(a):null;return a&&d?
       filter(a,d)??Object.freeze({status:'own-filter-order' as const,stage:d.stage}):deny('no-active-own-filter');}
       catch{return deny('verify-filter-ledger');}},
+    nativeOwnMaintenance(session:S) {
+      try {
+        if(db.isTransactionActive?.()!==false)return null;
+        const a=actor(session),r=room();
+        if(!a||!r)return null;
+        const d=own(a),m=meter(r);
+        if(!d||!m||!unchanged(d,m)||!filter(a,d))return null;
+        const work=readCreekMaintenanceVisit(host.nativeMaintenanceVisit,session,ownWork(a,d),d.nativeWorkVisit);
+        return work!==null&&actor(session)===a&&room()===r&&db.isTransactionActive?.()===false?work:null;
+      } catch {return null;}
+    },
     /** Both facts point to the same actual fitted device, never a gauge sighting. */
     ownEvidence(a:string,stage:'prepare'|'work'):CreekActionEvidence|null {
       try{
