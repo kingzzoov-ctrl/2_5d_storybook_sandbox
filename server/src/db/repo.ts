@@ -2378,6 +2378,9 @@ function mergeStoredWitnessInto(ledger: PlayerLedgerSnapshot, row: PlayerRecord)
   return { ...ledger, witness: [...merged] };
 }
 
+/** Optional native caller receipt only. It is not committed until its original outer root finishes. */
+export type NativePlayerLedgerWriteObserver=(actorId:string, source:PlayerLedgerSnapshot, dropped:number)=>void;
+
 /**
  * 批量落库玩家背包账(唯一写口;一次调用 = **一个事务**)。
  *
@@ -2396,6 +2399,7 @@ export function savePlayerLedgers(
   db: DbLike,
   ledgers: ReadonlyMap<string, PlayerLedgerSnapshot>,
   nowMs: number,
+  observeWrite?: NativePlayerLedgerWriteObserver,
 ): { saved: number; skipped: number; rows: number; dropped: number } {
   return db.transaction(() => {
     let saved = 0;
@@ -2447,6 +2451,8 @@ export function savePlayerLedgers(
       if (changed !== 1) throw new Error('玩家背包账更新的影响行数不符合主键约束');
       rows += changed;
       saved += 1;
+      // A metadata-only carrier is not an observed write of the live player's bag.
+      if (assetSource===undefined && stored.id===userId) observeWrite?.(userId,ledger,ser.dropped);
     }
     return { saved, skipped, rows, dropped };
   });
