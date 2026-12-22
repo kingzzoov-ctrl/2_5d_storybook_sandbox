@@ -48,6 +48,11 @@
 - [#764](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/764) 已合：原普通双亲本人已核的真实出生，保存八槽稳定未绑定候选索引，原成长/接位沿原出生来源；不重选、无素材绑定、不推定旧谱系，不接普通渲染。仅静审，未运行。
 - [#765](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/765) 已合：原普通本人真实越区的原 FIFO 队头与同真实 raw 连接主动离场、#755 实空包俱可证时，只在原离场存档保原个人第4步。非队头、其它退出或未知原样，不改热账和原授予。双静审，未运行。
 - [#766](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/766) 已合：原本人同访已发布的真种、收、拾链可证当前至少五粒时，原作物读口列逐批未耗原单位；混扣/未知不出证。不分粮、不磨粉、不授章。仅静审，未运行。
+- [#768](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/768) 已合：[绯樱、云缆、回页发条城新版作者图](R2-WLD-06-WIND-CLOUD-FOYER-SERVICE-TERRAIN.md)新增 52 格与真服务/回撤空间，封岩、旧路线及原 CLI 输出保持。九区已有独立可审地图本体，正式同档相连仍待接，未运行。
+- [#769](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/769) 已合：同一个已归原 NPC 对话的真实 T 按键，在离开 NPC 后的重复输入不再改用原道具；新按、触屏与原服务端不变。仅静审，未运行。
+- [#770](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/770) 已合：只在显式本地私有新档原生版本，原 #711 真合成和本人原资产短存同根核实后记历史发行。旧/default 路不接，不认证现实账号、不证明现持有、不开放装备/耐久/技能。深静审，未运行。
+- [#771](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/771) 已合：独立作者脚本读取真实普通 V1 原格/Chunk 并用原 SPEC #401 创建私有无输出节点。不付料、不保存、不步进、不接普通安装或取回，工具未运行。
+- [#772](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/772) 已合：仅原 M/N 试转前后加真实本体实际圆与地形/邻近身体占据核验，原中心、回执、旧水与通行不改。不开放真实磨粉，未运行。
 - [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
 - 已合、未运行：[#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
