@@ -68,6 +68,7 @@ import { checkInventory, createAcState, InventoryReject, ItemSourcePurpose, type
 import { authoritativeStock, bindItemSource, missingItemReadPort, unbindItemSource } from './item_source.ts';
 import type { ActionOutcome, CarryCapacityPort, WorldSaveHost } from '../room.ts';
 import type { ActionContext, ActionHandler } from './types.ts';
+import type { RoomState } from '../schema.ts';
 
 type OrdinaryHotAdultTalkEnd = (roomId: string, npcId: string, x: number, y: number) => boolean;
 const ordinaryHotAdultTalkEnds = new WeakMap<WorldSaveHost, OrdinaryHotAdultTalkEnd>();
@@ -101,9 +102,35 @@ export function npcTalkStateKeyOf(roomId: string, actorId: string): string {
  */
 const QUEST_LEDGER = new Map<string, NpcPlayerState>();
 
+type OrdinaryNpcLedgerScope = Readonly<{
+  roomId: string;
+  host: WorldSaveHost;
+  quests: Map<string, NpcPlayerState>;
+  witness: Map<string, Set<string>>;
+}>;
+const ordinaryNpcLedgerScopes = new WeakMap<RoomState, OrdinaryNpcLedgerScope>();
+const ordinaryLedgerStateByBossBus = new WeakMap<StoryWitnessBusLike, RoomState>();
+
+/** One actual ordinary file-room state and its original bus; never a name alone. */
+export function bindOrdinaryV1NpcLedgerScope(state: RoomState, host: WorldSaveHost, bus: StoryWitnessBusLike): void {
+  if (ordinaryNpcLedgerScopes.has(state) || ordinaryLedgerStateByBossBus.has(bus)) return;
+  ordinaryNpcLedgerScopes.set(state, {
+    roomId: state.roomId, host, quests: new Map(), witness: new Map(),
+  });
+  ordinaryLedgerStateByBossBus.set(bus, state);
+}
+
+function ordinaryNpcLedgerFor(owner?: RoomState): OrdinaryNpcLedgerScope | undefined {
+  return owner === undefined ? undefined : ordinaryNpcLedgerScopes.get(owner);
+}
+
+function questsFor(owner?: RoomState): Map<string, NpcPlayerState> {
+  return ordinaryNpcLedgerFor(owner)?.quests ?? QUEST_LEDGER;
+}
+
 /** 取一份**可给 `dialogue` 用**的只读快照(缺省 = 新玩家:空背包 + 空账本)。 */
-export function npcTalkLedgerOf(roomId: string, actorId: string): NpcPlayerState {
-  return QUEST_LEDGER.get(npcTalkStateKeyOf(roomId, actorId))
+export function npcTalkLedgerOf(roomId: string, actorId: string, owner?: RoomState): NpcPlayerState {
+  return questsFor(owner).get(npcTalkStateKeyOf(roomId, actorId))
     ?? { inventory: {}, quests: {} };
 }
 
@@ -117,8 +144,9 @@ export function npcTalkLedgerOf(roomId: string, actorId: string): NpcPlayerState
  * 没有差事的居民(镇长)不出现在结果里;账本里没有这位的记录 = `available`(与 `npcTalk` 回执的 `questStatus` 同一口径)。
  * `npcs` 由调用方传(房间传 `activeNpcs()`):本文件不去读「当前名册」,免得和下行的 NPC 帧各取一份。
  */
-export function npcQuestStatesOf(roomId: string, actorId: string, npcs: readonly NpcDef[]): Record<string, QuestStatus> {
-  const quests = npcTalkLedgerOf(roomId, actorId).quests;
+export function npcQuestStatesOf(roomId: string, actorId: string, npcs: readonly NpcDef[],
+  owner?: RoomState): Record<string, QuestStatus> {
+  const quests = npcTalkLedgerOf(roomId, actorId, owner).quests;
   const out: Record<string, QuestStatus> = {};
   for (const n of npcs) {
     if (n.quest !== undefined) out[n.id] = quests[n.quest.id] ?? 'available';
@@ -127,8 +155,8 @@ export function npcQuestStatesOf(roomId: string, actorId: string, npcs: readonly
 }
 
 /** 落账(只有"状态真的变了"才写;`talk` 本身不改状态,留给领奖那条路用)。 */
-export function setNpcTalkLedger(roomId: string, actorId: string, state: NpcPlayerState): void {
-  QUEST_LEDGER.set(npcTalkStateKeyOf(roomId, actorId), state);
+export function setNpcTalkLedger(roomId: string, actorId: string, state: NpcPlayerState, owner?: RoomState): void {
+  questsFor(owner).set(npcTalkStateKeyOf(roomId, actorId), state);
 }
 
 /**
@@ -140,19 +168,24 @@ export function setNpcTalkLedger(roomId: string, actorId: string, state: NpcPlay
  */
 const WITNESS_LEDGER = new Map<string, Set<string>>();
 
+function witnessFor(owner?: RoomState): Map<string, Set<string>> {
+  return ordinaryNpcLedgerFor(owner)?.witness ?? WITNESS_LEDGER;
+}
+
 /**
  * 记一次见证:`userId` 在 `roomId` 里亲眼见证了 `bossId` 被打倒。返回「是不是真的新增了一条」(重复 ⇒ false,不多记)。
  * 垃圾一律不入账也不建账:空 `roomId` / `actorId`、非字符串、内容表之外的 Boss id(含原型链键)。
  */
-export function recordStoryWitness(roomId: string, actorId: string, bossId: string): boolean {
+export function recordStoryWitness(roomId: string, actorId: string, bossId: string, owner?: RoomState): boolean {
   if (typeof roomId !== 'string' || roomId.length === 0) return false;
   if (typeof actorId !== 'string' || actorId.length === 0) return false;
   if (!isWitnessableBoss(bossId)) return false;
   const key = npcTalkStateKeyOf(roomId, actorId);
-  let seen = WITNESS_LEDGER.get(key);
+  const witness = witnessFor(owner);
+  let seen = witness.get(key);
   if (seen === undefined) {
     seen = new Set<string>();
-    WITNESS_LEDGER.set(key, seen);
+    witness.set(key, seen);
   }
   if (seen.has(bossId)) return false;
   seen.add(bossId);
@@ -160,8 +193,8 @@ export function recordStoryWitness(roomId: string, actorId: string, bossId: stri
 }
 
 /** 某玩家见证过的 Boss id:升序去重的**副本**(改它不动账);没见证 / 没账 ⇒ 空数组。 */
-export function storyWitnessOf(roomId: string, actorId: string): string[] {
-  const seen = WITNESS_LEDGER.get(npcTalkStateKeyOf(roomId, actorId));
+export function storyWitnessOf(roomId: string, actorId: string, owner?: RoomState): string[] {
+  const seen = witnessFor(owner).get(npcTalkStateKeyOf(roomId, actorId));
   return seen === undefined ? [] : [...seen].sort();
 }
 
@@ -170,11 +203,11 @@ export function storyWitnessOf(roomId: string, actorId: string): string[] {
  * 与 `restoreNpcTalkQuests` 不同,这里**不**因「进程内已有账」而跳过:见证单调,并集永远不会把一次真的见证当脏数据,
  * 所以「首次读回」与「读失败后补读」是同一条路。认不得的 id 与坏入参(非数组、数组里夹垃圾)丢弃,不抛。
  */
-export function restoreStoryWitness(roomId: string, actorId: string, bossIds: readonly string[]): number {
+export function restoreStoryWitness(roomId: string, actorId: string, bossIds: readonly string[], owner?: RoomState): number {
   if (!Array.isArray(bossIds)) return 0;
   let added = 0;
   for (const id of bossIds) {
-    if (recordStoryWitness(roomId, actorId, id)) added += 1;
+    if (recordStoryWitness(roomId, actorId, id, owner)) added += 1;
   }
   return added;
 }
@@ -189,7 +222,10 @@ export function restoreStoryWitness(roomId: string, actorId: string, bossIds: re
 export function attachStoryWitness(bus: StoryWitnessBusLike, roomId: string): () => void {
   return bus.on(STORY_BOSS_WITNESS_KIND, (e) => {
     const w = witnessOfEvent(e);
-    if (w !== null) recordStoryWitness(roomId, w.userId, w.bossId);
+    const owner = ordinaryLedgerStateByBossBus.get(bus);
+    if (w !== null && (owner === undefined || owner.roomId === roomId)) {
+      recordStoryWitness(roomId, w.userId, w.bossId, owner);
+    }
   });
 }
 
@@ -199,10 +235,10 @@ export function attachStoryWitness(bus: StoryWitnessBusLike, roomId: string): ()
  * 生产里**没有**调用点:退房(`purgeSeat`)有意不清这两本账 —— 进程内账比库新,读回(`restoreNpcTalkQuests`)靠「已有账就不覆盖」
  * 保住存盘失败那一局的在途进度(WS-FND-297-12 / 304-7)。代价是账随进程存活只增不减(每个进过房的「房间 + 玩家」一条)。
  */
-export function forgetNpcTalk(roomId: string, actorId: string): boolean {
+export function forgetNpcTalk(roomId: string, actorId: string, owner?: RoomState): boolean {
   const key = npcTalkStateKeyOf(roomId, actorId);
-  WITNESS_LEDGER.delete(key);
-  return QUEST_LEDGER.delete(key);
+  witnessFor(owner).delete(key);
+  return questsFor(owner).delete(key);
 }
 
 const QUEST_CODE_OF: Readonly<Record<string, number>> = { accepted: 1, completed: 2 };
@@ -230,10 +266,10 @@ export function knownQuestIds(): Set<string> {
 }
 
 /** 导出落库形状:`差事id → 1 已接 | 2 已交`(与下行帧 `npcQuests` 同码;`available` 不入账;只导出名册里认得的差事 id)。 */
-export function npcTalkQuestCodesOf(roomId: string, actorId: string): Record<string, number> {
+export function npcTalkQuestCodesOf(roomId: string, actorId: string, owner?: RoomState): Record<string, number> {
   const known = knownQuestIds();
   const out: Record<string, number> = {};
-  for (const [id, st] of Object.entries(npcTalkLedgerOf(roomId, actorId).quests)) {
+  for (const [id, st] of Object.entries(npcTalkLedgerOf(roomId, actorId, owner).quests)) {
     if (!known.has(id)) continue;
     const c = QUEST_CODE_OF[st];
     if (c !== undefined) out[id] = c;
@@ -242,8 +278,10 @@ export function npcTalkQuestCodesOf(roomId: string, actorId: string): Record<str
 }
 
 /** 入场读回:进程内已有这位的账 ⇒ 不覆盖(内存比库新);否则按码还原,只还原名册里认得的差事 id。返回还原条数。 */
-export function restoreNpcTalkQuests(roomId: string, actorId: string, codes: Readonly<Record<string, number>>): number {
-  if (QUEST_LEDGER.has(npcTalkStateKeyOf(roomId, actorId))) return 0;
+export function restoreNpcTalkQuests(roomId: string, actorId: string, codes: Readonly<Record<string, number>>,
+  owner?: RoomState): number {
+  const ledger = questsFor(owner);
+  if (ledger.has(npcTalkStateKeyOf(roomId, actorId))) return 0;
   const known = knownQuestIds();
   const quests: Record<string, QuestStatus> = {};
   let n = 0;
@@ -253,7 +291,7 @@ export function restoreNpcTalkQuests(roomId: string, actorId: string, codes: Rea
     if (st !== undefined) { quests[id] = st; n += 1; }
   }
   if (n === 0) return 0;
-  QUEST_LEDGER.set(npcTalkStateKeyOf(roomId, actorId), { inventory: {}, quests });
+  ledger.set(npcTalkStateKeyOf(roomId, actorId), { inventory: {}, quests });
   return n;
 }
 
@@ -268,9 +306,11 @@ export function restoreNpcTalkQuests(roomId: string, actorId: string, codes: Rea
  * - 进程内没有这位的账 ⇒ 返回 0 且**不建账**(建账是 `restoreNpcTalkQuests` 的事,两条路不重叠)。
  * - 只认名册里认得的差事 id、只认 1 / 2 两个码(与 `restoreNpcTalkQuests` 同一口径);名册外 id 与坏码丢弃。
  */
-export function mergeNpcTalkQuests(roomId: string, actorId: string, codes: Readonly<Record<string, number>>): number {
+export function mergeNpcTalkQuests(roomId: string, actorId: string, codes: Readonly<Record<string, number>>,
+  owner?: RoomState): number {
   const key = npcTalkStateKeyOf(roomId, actorId);
-  const cur = QUEST_LEDGER.get(key);
+  const ledger = questsFor(owner);
+  const cur = ledger.get(key);
   if (cur === undefined) return 0;
   const known = knownQuestIds();
   const quests: Record<string, QuestStatus> = { ...cur.quests };
@@ -281,13 +321,13 @@ export function mergeNpcTalkQuests(roomId: string, actorId: string, codes: Reado
     if (st === undefined) continue;
     if (c > (QUEST_CODE_OF[quests[id] ?? 'available'] ?? 0)) { quests[id] = st; n += 1; }
   }
-  if (n > 0) QUEST_LEDGER.set(key, { inventory: cur.inventory, quests });
+  if (n > 0) ledger.set(key, { inventory: cur.inventory, quests });
   return n;
 }
 
 /** 当前账本条数(自检读数:它证明"这条链真的写过东西",而不是只在内存里声明过)。 */
-export function npcTalkLedgerSize(): number {
-  return QUEST_LEDGER.size;
+export function npcTalkLedgerSize(owner?: RoomState): number {
+  return questsFor(owner).size;
 }
 
 /** `ctx.state` 里那个 `roomId` —— 读不到时给空串(仍是**一个**键,不与别的房间撞)。 */
@@ -442,9 +482,10 @@ export interface NpcStoryMarks {
  * (握手首帧必发,客户端靠它把断线前的旧标记整表清掉)。
  * 只读:不写账本、不读背包、不给没有账本的玩家建账(`npcTalkLedgerOf` 缺项返回一份新对象,不入库)。名册由调用方传(同 `npcQuestStatesOf`)。
  */
-export function npcStoryMarksOf(roomId: string, actorId: string, npcs: readonly NpcDef[]): NpcStoryMarks | null {
+export function npcStoryMarksOf(roomId: string, actorId: string, npcs: readonly NpcDef[],
+  owner?: RoomState): NpcStoryMarks | null {
   if (storyTable().length === 0) return null;
-  const quests = npcTalkLedgerOf(roomId, actorId).quests;
+  const quests = npcTalkLedgerOf(roomId, actorId, owner).quests;
   const a: string[] = [];
   const d: string[] = [];
   const n: Record<string, readonly [number, number]> = {};
@@ -519,7 +560,12 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
 
   /* ── 6 说话(纯函数:`talk` 只读,不掷骰、不取时间)── */
   const roomId = roomIdOf(ctx);
-  const ledger = npcTalkLedgerOf(roomId, ctx.actorId);
+  const owner = ctx.state;
+  const bound = ordinaryNpcLedgerFor(owner);
+  if (bound !== undefined && (bound.roomId !== roomId || bound.host !== host)) {
+    return { ok: false, kind: 'INVALID', reason: '当前差事原房未确认' };
+  }
+  const ledger = npcTalkLedgerOf(roomId, ctx.actorId, owner);
   const state: NpcPlayerState = { inventory: stock, quests: ledger.quests };
   const said = talk(requested, state);
   const distance = Math.hypot(at.x - found.x, at.y - found.y);
@@ -558,7 +604,7 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   }
   if (step !== null) {
     if (step.outcome === 'ACCEPTED') {
-      setNpcTalkLedger(roomId, ctx.actorId, { inventory: {}, quests: step.quests });
+      setNpcTalkLedger(roomId, ctx.actorId, { inventory: {}, quests: step.quests }, owner);
       questNow = 'accepted';
       extra.accepted = true;
     } else if (step.outcome === 'COMPLETED' && step.awarded !== null) {
@@ -608,7 +654,7 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
           ],
         });
         if (turnIn.allowed) {
-          setNpcTalkLedger(roomId, ctx.actorId, { inventory: {}, quests: step.quests });
+          setNpcTalkLedger(roomId, ctx.actorId, { inventory: {}, quests: step.quests }, owner);
           questNow = 'completed';
           line = story !== null ? story.lines[2] : talk(requested, { inventory: stock, quests: step.quests }).line;
           if (story?.kind === 'relay' && story.to === near.id) {
@@ -622,7 +668,7 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
             } else if (story.id === 'quest_finale_finale2' && story.giver === 'npc_watchman' && near.id === 'npc_tick') {
               // Only project the next selected report from this actor's actual
               // newly written ledger. Receiving the relay never starts it.
-              const saved = npcTalkLedgerOf(roomId, ctx.actorId);
+              const saved = npcTalkLedgerOf(roomId, ctx.actorId, owner);
               const next = storyViewFor(near, saved.quests);
               if (saved.quests === step.quests && saved.quests.quest_finale_finale1 === 'completed' &&
                   storyGateOpen('C', saved.quests) && next?.id === 'quest_finale_finale3' &&
