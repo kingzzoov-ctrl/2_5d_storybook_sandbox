@@ -461,6 +461,10 @@ export interface NpcSim {
     roomId: string, nowMs: number, kept: readonly string[], newbornId: string,
     originalBrainOf: (row: NpcRow) => NpcBrainState | null,
   ): boolean;
+  /** Remove just the proven retired adult; never enter a new body or flush a survivor. */
+  removeOrdinaryRetired?(
+    roomId: string, retiredId: string, kept: readonly string[], confirmsArchive: (bornAtMs: number) => boolean,
+  ): boolean;
   /** 推进一个 8Hz tick。`nowMs` 必须是调用方的单调时间,`rng` 是调用方注入的随机源。 */
   tick(nowMs: number, rng: () => number): void;
   /**
@@ -2236,6 +2240,52 @@ export function createNpcSim(
         return true;
       } catch {
         // No original writes occurred in this branch; the old reload remains the fallback.
+        return false;
+      }
+    },
+
+    removeOrdinaryRetired(
+      room: string, retiredId: string, kept: readonly string[], confirmsArchive: (bornAtMs: number) => boolean,
+    ): boolean {
+      const readNative = ordinaryBirthStage?.canReadHotCraft;
+      if (readNative === undefined || room !== roomId || kept.length === 0 || kept.length + 1 !== agents.length) return false;
+      const original = agents, expected = new Set(kept);
+      if (expected.size !== kept.length || expected.has(retiredId)) return false;
+      if (!original.some((a) => expected.has(a.npcId) && a.stage === 'ADULT' && a.mode === 'NEAR')) return false;
+      const retained: Array<{ actor: Agent; mark: CraftBirthMark }> = [];
+      let departed: CraftBirthMark | undefined;
+      try {
+        if (!readNative()) return false;
+        for (const a of original) {
+          const mark = craftBirthMarks?.get(a);
+          if (a.gone || !(a.hp > 0) || a.confirmedBirthNpcId !== a.npcId || mark === undefined ||
+              mark.cancelled || mark.roomId !== roomId || mark.birthNpcId !== a.npcId ||
+              !Number.isSafeInteger(mark.bornAtMs) || mark.bornAtMs < 0) return false;
+          if (a.npcId === retiredId) {
+            if (departed !== undefined || a.stage !== 'ADULT') return false;
+            departed = mark;
+          } else {
+            if (!expected.delete(a.npcId)) return false;
+            retained.push({ actor: a, mark });
+          }
+        }
+        const liveOnSameHome = ({ actor: a, mark }: (typeof retained)[number]): boolean => {
+          const live = ordinaryBirthRow(a.npcId);
+          const brain = live === null ? null : readBrain(live.row.state);
+          return !a.gone && a.hp > 0 && craftBirthMarks?.get(a) === mark && live !== null &&
+            live.row.stage === a.stage && live.row.name === a.name && live.bornAtMs === mark.bornAtMs &&
+            brain !== null && brain.homeX === a.homeX && brain.homeY === a.homeY;
+        };
+        if (expected.size !== 0 || departed === undefined || !retained.every(liveOnSameHome) ||
+            !confirmsArchive(departed.bornAtMs) || !readNative() || agents !== original) return false;
+        if (!retained.every(liveOnSameHome) || !confirmsArchive(departed.bornAtMs) ||
+            !readNative() || agents !== original) return false;
+        // Preserve each exact Agent, its in-flight work and pending progression.
+        // The already-committed old adult has no new body or writer.
+        agents = retained.map(({ actor }) => actor);
+        lodAtTick = -1;
+        return true;
+      } catch {
         return false;
       }
     },
