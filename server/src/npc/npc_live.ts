@@ -535,6 +535,7 @@ export function createNpcLive(
   });
   /* 类型标注不能省:两个实例的「谁在问」反查都引用自己(惰性,只在 tick 里被调用),没有标注 TS 推不出类型。 */
   const ordinaryFile = isBoundOrdinaryFileNpcRoom(base, roomId);
+  const hasOriginalFileSeat = ordinaryFile && hotCraftStore.get(base)?.roomId === roomId;
   const guards = ordinaryFile && nightClock !== undefined ? defs.filter(d => d.id === 'npc_ruins_guard') : [];
   const guard = guards.length === 1 ? guards[0] : undefined;
   const ordinaryOpts = ordinaryFile ? {
@@ -544,6 +545,16 @@ export function createNpcLive(
       lifeOf: (row: NpcRow) => row.roomId === roomId && row.stage === 'ADULT' && roster.has(row.npcId)
         ? readLifeState(row.state) : undefined,
     },
+    ...(hasOriginalFileSeat ? {
+      ordinaryOriginalMeal: {
+        roomId,
+        seatOf(npcId: string) {
+          const seat = readOrdinaryGatherSeat(npcId);
+          return seat === VERIFIED_LEGACY_GATHER_SEAT ? null : seat;
+        },
+        countsOf: (npcId: string) => readHotCraftCounts?.(npcId) ?? null,
+      },
+    } : {}),
     ...(hunter === null ? {} : { ordinaryGuardedThreat: readGuardedThreat }),
     ...(guard !== undefined && nightClock !== undefined && Number.isSafeInteger(guard.home.x) && Number.isSafeInteger(guard.home.y) ? {
       nightWatch: { npcId: guard.id, x: guard.home.x + WIRE_OFFSET, y: guard.home.y + WIRE_OFFSET, isNight: nightClock },
@@ -552,7 +563,7 @@ export function createNpcLive(
   const sim: NpcSim = createNpcSim(store, portOf(
     askerIn(() => sim.agentViews()),
     ordinaryFile ? (id) => sim.activeBodyOf(id) : undefined,
-    ordinaryFile && hotCraftStore.get(base)?.roomId === roomId ? readOrdinaryGatherSeat : undefined,
+    hasOriginalFileSeat ? readOrdinaryGatherSeat : undefined,
   ), ordinaryOpts ?? (persistent && residentPath ? { residentPath } : undefined));
   sim.load(roomId, 0);
   const nativeDialogue = ordinaryFile ? breed?.onDialogueRoster : undefined;

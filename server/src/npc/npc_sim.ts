@@ -631,6 +631,11 @@ export function createNpcSim(
       roomId: string;
       lifeOf(row: NpcRow): Readonly<LifeState> | undefined;
     };
+    ordinaryOriginalMeal?: {
+      roomId: string;
+      seatOf(npcId: string): string | null;
+      countsOf(npcId: string): ReadonlyMap<number, number> | null;
+    };
     ordinaryBirthStage?: {
       roomId: string;
       birthOf(row: NpcRow): Readonly<{ roomId: string; birthNpcId: string }> | undefined;
@@ -645,6 +650,9 @@ export function createNpcSim(
   const residentPath = !opts.leashAll && !ordinaryCraftHomeRoom && !nightWatch ? opts.residentPath : undefined;
   const ordinarySeatXp = opts.leashAll === true ? undefined : opts.ordinarySeatXp;
   const ordinaryBirthStage = opts.leashAll === true ? opts.ordinaryBirthStage : undefined;
+  const ordinaryMeal = opts.leashAll === true ? undefined : opts.ordinaryOriginalMeal;
+  type MealTicket = Readonly<{ seat: string; beganAt: number; untilMs: number }>;
+  const originalMeal = ordinaryMeal === undefined ? null : new WeakMap<Agent, MealTicket>();
   let roomId = '';
   let agents: Agent[] = [];
   let lodAtTick = -1;
@@ -1141,24 +1149,33 @@ export function createNpcSim(
     return true;
   }
 
-  /** 吃一件库存里回复量最大的食物(同值取 itemId 小者);返回回复量,没得吃 ⇒ 0。 */
-  function eatOne(a: Agent): number {
-    let bestId = -1;
-    let bestV = 0;
-    for (const s of store.npcItems(a.npcId)) {
-      const v = foodOf(s.itemId);
-      if (v > bestV) {
-        bestV = v;
-        bestId = s.itemId;
-      }
+  type MealChoice = Readonly<{ itemId: number; count: number; value: number }>;
+  /** Same original choice: highest food value, order ties on original inventory order. */
+  function pickMeal(items: readonly ItemStack[]): MealChoice | null {
+    let best: MealChoice | null = null;
+    for (const s of items) {
+      const value = foodOf(s.itemId);
+      if (value > (best?.value ?? 0)) best = { itemId: s.itemId, count: s.count, value };
     }
-    if (bestId < 0) return 0;
-    store.adjustNpcItem(a.npcId, bestId, -1);
-    bump(stats.eaten, bestId, 1);
+    return best;
+  }
+
+  function creditMeal(a: Agent, meal: MealChoice): number {
+    const { itemId, value } = meal;
+    bump(stats.eaten, itemId, 1);
     stats.meals++;
-    a.hunger = clamp01(a.hunger - bestV);
-    a.hp = clamp01(a.hp + bestV * 0.1);
-    return bestV;
+    a.hunger = clamp01(a.hunger - value);
+    a.hp = clamp01(a.hp + value * 0.1);
+    return value;
+  }
+
+  function eatOne(a: Agent, observedDebit?: (meal: MealChoice, after: number) => void): number {
+    const meal = pickMeal(store.npcItems(a.npcId));
+    if (meal === null) return 0;
+    const after = store.adjustNpcItem(a.npcId, meal.itemId, -1);
+    const value = creditMeal(a, meal);
+    observedDebit?.(meal, after);
+    return value;
   }
 
   function pickRecipe(npcId: string, onlyStamp?: string): NpcRecipe | null {
@@ -1326,7 +1343,7 @@ export function createNpcSim(
   }
 
   /* ── 决策 ── */
-  function think(a: Agent, nowMs: number, watch: Pick<NightWatch, 'x' | 'y'> | null): void {
+  function think(a: Agent, nowMs: number, watch: Pick<NightWatch, 'x' | 'y'> | null): MealTicket | undefined {
     const previousThinkMs = a.lastThinkMs;
     a.lastThinkMs = nowMs;
     pruneAvoid(a, nowMs);
@@ -1452,9 +1469,20 @@ export function createNpcSim(
         (!tethered(a) || (a.craftHomeWork !== null && checksCraftHome(a))) &&
         !a.done && a.target === null && a.waitUntilMs > 0) return;
 
+    let dueMeal: MealTicket | undefined;
     if (best !== a.behavior) {
       // 紧急逃跑不受最短停留约束;其它切换必须停留满 NPC_MIN_DWELL_MS
       if (best !== 'FLEE' && nowMs - a.behaviorSinceMs < NPC_MIN_DWELL_MS) return;
+      if (a.behavior === 'EAT' && originalMeal !== null) {
+        const meal = originalMeal.get(a);
+        originalMeal.delete(a);
+        if (meal !== undefined && best === 'PATROL' && nightPost === null && watch === null && edible &&
+            a.mode === 'NEAR' && a.stage === 'ADULT' && !leashed && !a.gone && a.hp > 0 &&
+            !a.done && a.target === null && nowMs >= a.holdUntilMs &&
+            nowMs - a.behaviorSinceMs <= NPC_BEHAVIOR_TIMEOUT_MS &&
+            a.hunger >= NPC_FULL_HUNGER && a.hunger < 0.5 &&
+            meal.beganAt === a.behaviorSinceMs && meal.untilMs === nowMs && a.waitUntilMs === nowMs) dueMeal = meal;
+      }
       a.behavior = best;
       a.behaviorSinceMs = nowMs;
       a.waitUntilMs = 0;
@@ -1515,6 +1543,7 @@ export function createNpcSim(
       default:
         break;
     }
+    return dueMeal;
   }
 
   /* ── 行为执行 ── */
@@ -1650,13 +1679,78 @@ export function createNpcSim(
     if (a.energy >= 0.95 && a.hp >= 0.9) a.done = true;
   }
 
+  function mealSeat(a: Agent): string | null {
+    if (ordinaryMeal === undefined || ordinaryMeal.roomId !== roomId || a.mode !== 'NEAR' ||
+        a.stage !== 'ADULT' || a.gone || !(a.hp > 0) || tethered(a)) return null;
+    try { return ordinaryMeal.seatOf(a.npcId); } catch { return null; }
+  }
+
+  function mealCounts(a: Agent): ReadonlyMap<number, number> | null {
+    try { return ordinaryMeal?.countsOf(a.npcId) ?? null; } catch { return null; }
+  }
+
+  function exactMealDebit(
+    a: Agent, seat: string, before: ReadonlyMap<number, number>, itemId: number, had: number, count: number,
+  ): boolean {
+    if (!Number.isSafeInteger(had) || had <= 0 || before.get(itemId) !== had || count !== had - 1) return false;
+    const after = mealCounts(a);
+    if (after === null || after.size !== before.size - (count === 0 ? 1 : 0) ||
+        (count === 0 ? after.has(itemId) : after.get(itemId) !== count)) return false;
+    return [...before].every(([id, n]) => id === itemId || after.get(id) === n) && mealSeat(a) === seat;
+  }
+
   function actEat(a: Agent, nowMs: number): void {
+    const prev = originalMeal?.get(a);
+    originalMeal?.delete(a);
     if (!alive(a)) return;
-    if (a.hunger < NPC_FULL_HUNGER || eatOne(a) === 0) {
+    if (a.hunger < NPC_FULL_HUNGER) {
+      a.done = true;
+      return;
+    }
+    const seat = originalMeal === null ? null : mealSeat(a);
+    const before = seat !== null && (a.waitUntilMs === 0 ||
+      (prev?.seat === seat && prev.beganAt === a.behaviorSinceMs && prev.untilMs === a.waitUntilMs && nowMs === prev.untilMs))
+      ? mealCounts(a) : null;
+    let verified = false;
+    const eaten = eatOne(a, seat === null || before === null ? undefined : (meal, count) => {
+      // Keep the already completed original meal even if the optional evidence fails.
+      try { verified = exactMealDebit(a, seat, before, meal.itemId, meal.count, count); } catch { /* Unknown. */ }
+    });
+    if (eaten === 0) {
       a.done = true;
       return;
     }
     a.waitUntilMs = nowMs + NPC_EAT_GAP_MS;
+    if (verified && seat !== null) originalMeal?.set(a, { seat, beganAt: a.behaviorSinceMs, untilMs: a.waitUntilMs });
+  }
+
+  function finishOneOriginalBite(
+    a: Agent, nowMs: number, due: MealTicket | undefined,
+  ): 'not-attempted' | 'confirmed' | 'unconfirmed' {
+    if (due === undefined || due.untilMs !== nowMs || a.behavior !== 'PATROL' || a.behaviorSinceMs !== nowMs ||
+        a.target !== null || a.hunger < NPC_FULL_HUNGER || a.hunger >= 0.5 ||
+        nowMs < a.holdUntilMs || mealSeat(a) !== due.seat) return 'not-attempted';
+    const before = mealCounts(a);
+    if (before === null) return 'not-attempted';
+    let meal: MealChoice | null;
+    try {
+      const positive = store.npcItems(a.npcId), unique = new Set<number>();
+      for (const { itemId, count } of positive) {
+        if (unique.has(itemId) || before.get(itemId) !== count) return 'not-attempted';
+        unique.add(itemId);
+      }
+      if (unique.size !== before.size) return 'not-attempted';
+      meal = pickMeal(positive);
+    } catch {return 'not-attempted';}
+    if (meal === null || mealSeat(a) !== due.seat) return 'not-attempted';
+    // The old ticket was already consumed by the normal switch. The actual
+    // writer can throw as before, but an optional readback cannot fail a room.
+    const remaining = store.adjustNpcItem(a.npcId, meal.itemId, -1);
+    try {
+      if (!exactMealDebit(a, due.seat, before, meal.itemId, meal.count, remaining)) return 'unconfirmed';
+    } catch {return 'unconfirmed';}
+    creditMeal(a, meal);
+    return 'confirmed';
   }
 
   function checksCraftHome(a: Agent): boolean {
@@ -1881,7 +1975,9 @@ export function createNpcSim(
     }
   }
 
-  function act(a: Agent, nowMs: number, rng: () => number, talkTarget: Target | null): void {
+  function act(
+    a: Agent, nowMs: number, rng: () => number, talkTarget: Target | null, dueMeal: MealTicket | undefined,
+  ): void {
     if (a.done || nowMs < a.waitUntilMs) return;
     // 同一 CRAFT 中不拦新路和完工；真正执行别的行为才收走重载负牌。
     if (a.behavior !== 'CRAFT' && craftBirthMarks !== null &&
@@ -1894,6 +1990,7 @@ export function createNpcSim(
           }
           return;
         }
+        if (finishOneOriginalBite(a, nowMs, dueMeal) !== 'not-attempted') return;
         if (a.target === null) setTarget(a, pickPatrolTarget(a, rng));
         const r = approach(a, a.target!, NPC_WALK_STEP, NPC_ARRIVE_EPS, nowMs);
         if (r === 'ARRIVED') {
@@ -1933,7 +2030,7 @@ export function createNpcSim(
     }
     const sinceThink = nowMs - a.lastThinkMs;
     const interval = a.hp < NPC_FLEE_HP_RATIO ? NPC_THINK_MS : NPC_MIN_DWELL_MS;
-    if (sinceThink >= NPC_THINK_MS && (a.done || sinceThink >= interval)) think(a, nowMs, watch);
+    const dueMeal = sinceThink >= NPC_THINK_MS && (a.done || sinceThink >= interval) ? think(a, nowMs, watch) : undefined;
     if (nowMs - a.behaviorSinceMs > NPC_BEHAVIOR_TIMEOUT_MS) {
       a.behaviorSinceMs = nowMs;
       a.target = null;
@@ -1953,7 +2050,7 @@ export function createNpcSim(
       }
       return;
     }
-    act(a, nowMs, rng, talkTarget);
+    act(a, nowMs, rng, talkTarget, dueMeal);
   }
 
   /**
@@ -2012,6 +2109,7 @@ export function createNpcSim(
       for (const p of playerSnap) d = Math.min(d, Math.hypot(p.x - a.x, p.y - a.y));
       const mode = d > LIVING_NPC_FAR_DISTANCE ? 'FAR' : 'NEAR';
       if (mode !== a.mode) {
+        originalMeal?.delete(a);
         a.mode = mode;
         a.talkSocialTarget = null;
         a.shelteredAfterFlee = false;
