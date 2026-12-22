@@ -53,6 +53,8 @@
 - [#770](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/770) 已合：只在显式本地私有新档原生版本，原 #711 真合成和本人原资产短存同根核实后记历史发行。旧/default 路不接，不认证现实账号、不证明现持有、不开放装备/耐久/技能。深静审，未运行。
 - [#771](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/771) 已合：独立作者脚本读取真实普通 V1 原格/Chunk 并用原 SPEC #401 创建私有无输出节点。不付料、不保存、不步进、不接普通安装或取回，工具未运行。
 - [#772](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/772) 已合：仅原 M/N 试转前后加真实本体实际圆与地形/邻近身体占据核验，原中心、回执、旧水与通行不改。不开放真实磨粉，未运行。
+- [#774](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/774) 已合：实际普通自开原生房已核出生的真退隐/接位，同根私证留本人原出生及双亲本人键；下一真实出生可复核原冷证，纯退隐不充现任、旧缺不补，不改家谱公开或 #340。仅静审，未运行。
+- [#775](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/775) 已合：经批准的可选 J 同访真五粒分签，西2东2留1，仅占用可撤、原包不扣。本人原实脚/禾子同班/逐粒同根、旧撤号目标明确，未知保原号，换访失效；不开放 M/N/K、磨粉、章或通行。仅静审，未运行。
 - [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
 - 已合、未运行：[#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
