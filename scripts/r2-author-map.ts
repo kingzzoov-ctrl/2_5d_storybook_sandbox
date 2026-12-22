@@ -2,19 +2,26 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { TileFields } from '../shared/types/tile.ts';
 import { CREEK_WINDPASS_AUTHOR_MAPS, loadR2CreekWindpassNorthTerrain } from './r2-author-creek-windpass-north-terrain.ts';
+import { ORCHARD_COAST_AUTHOR_MAPS, loadR2OrchardCoastTerrain } from './r2-author-orchard-coast-terrain.ts';
 
 /** Explicit offline author readback, never a player entrance or a scene mutation. */
 function main(args: readonly string[]): void {
-  const mapVersion = args.length === 1 ? CREEK_WINDPASS_AUTHOR_MAPS.find(map => map === args[0]) : undefined;
-  if (mapVersion === undefined) {
-    process.stderr.write(`Usage: node scripts/r2-author-map.ts <${CREEK_WINDPASS_AUTHOR_MAPS.join('|')}>\n`);
+  const requested = args.length === 1 ? args[0] : undefined;
+  const north = CREEK_WINDPASS_AUTHOR_MAPS.find(map => map === requested);
+  const coast = ORCHARD_COAST_AUTHOR_MAPS.find(map => map === requested);
+  const selected = north !== undefined ? {group:'north' as const,mapVersion:north} :
+    coast !== undefined ? {group:'coast' as const,mapVersion:coast} : null;
+  if (!selected) {
+    process.stderr.write(`Usage: node scripts/r2-author-map.ts <${[...CREEK_WINDPASS_AUTHOR_MAPS,...ORCHARD_COAST_AUTHOR_MAPS].join('|')}>\n`);
     process.exitCode = 2;
     return;
   }
 
   try {
-    const scene = loadR2CreekWindpassNorthTerrain({
-      mode: 'in-process-creek-windpass-north-terrain@1', backend: 'memory', mapVersion,
+    const scene = selected.group === 'north' ? loadR2CreekWindpassNorthTerrain({
+      mode:'in-process-creek-windpass-north-terrain@1',backend:'memory',mapVersion:selected.mapVersion,
+    }) : loadR2OrchardCoastTerrain({
+      mode:'in-process-orchard-coast-terrain@1',backend:'memory',mapVersion:selected.mapVersion,
     });
     const cells: Readonly<TileFields>[] = [];
     const water: (readonly [number, number, number])[] = [];
@@ -36,6 +43,7 @@ function main(args: readonly string[]): void {
       auxiliaryWalk: scene.auxiliaryWalk, reverseAuxiliaryWalk: scene.reverseAuxiliaryWalk,
       closedEdge: scene.closedEdge, publicEntry: scene.publicEntry,
       layout: 'rectangular-row-major', cells, water,
+      ...('coastLocal' in scene ? { coastLocal: scene.coastLocal } : {}),
     };
     process.stdout.write(JSON.stringify(report) + '\n');
   } catch (error) {
