@@ -134,6 +134,7 @@ import { bindOrdinaryV1LegacyBuyHold } from './net/actions/buy_item.ts';
 import { bindOrdinaryV1FlourBatch } from './net/actions/craft.ts';
 import { bindOrdinaryV1LiveAdultPlacement, bindOrdinaryV1ObjectOnlyPlacement } from './net/actions/material.ts';
 import { bindOrdinaryV1PolePrankNoop } from './net/actions/use_item.ts';
+import { bindOrdinaryV1LightPlateHold } from './net/actions/place_automation.ts';
 import { bindOrdinaryV1FixedAlchemyLedgerHold } from './net/actions/use_alchemy_furnace.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
 import { attachStoryWitness, bindOrdinaryV1HotAdultTalkEnd } from './net/actions/npc_talk.ts';
@@ -774,6 +775,9 @@ export function assemble(deps: AssembleDeps = {}): Assembled {
     bindOrdinaryV1FlourBatch(host, (state) =>
       runtime.status === RoomStatus.OPEN && runtime.db === db && runtime.worldSaveHost === host &&
       runtime.id === roomId && state === runtime.state && state.roomId === roomId);
+    bindOrdinaryV1LightPlateHold(host, (state) =>
+      runtime.status === RoomStatus.OPEN && runtime.db === db && runtime.worldSaveHost === host &&
+      runtime.id === roomId && host.roomId === roomId && state === runtime.state && state.roomId === roomId);
     const readNativeLedgerBlock = WorldSim.prototype.roomSystemsReplayBlocked;
     if (host.brewAtFurnace === WorldSim.prototype.brewAtFurnace) {
       bindOrdinaryV1FixedAlchemyLedgerHold(host, (state) =>
