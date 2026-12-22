@@ -192,6 +192,8 @@ export interface InventorySlot {
   row: number;
   col: number;
   item: ItemDef;
+  /** Only the live backpack has actual quantities. */
+  ownedCount?: number;
   /** 排序/过滤时是否可见 */
   visible: boolean;
 }
@@ -218,6 +220,19 @@ export interface InventoryView {
   pageCount: number;
   /** 过滤后可见格子数 */
   visibleCount: number;
+  owned?: Readonly<{ state: 'waiting' } | { state: 'shown'; total: number; capacity: number }>;
+}
+
+export interface OwnInventorySnapshot {
+  readonly items: readonly Readonly<{ id: number; count: number; label: string | null }>[];
+  readonly total: number;
+  readonly capacity: number;
+}
+
+/** A complete frame pinned by the actual mobile connection owner. */
+export interface OwnInventoryFrameView {
+  readonly snapshot: OwnInventorySnapshot;
+  stillCurrent(): boolean;
 }
 
 /* ───────────────────── 索引构建 ───────────────────── */
@@ -528,6 +543,67 @@ export function buildView(opts: FilterOptions & { sort?: SortKey; page?: number 
     page,
     pageCount,
     visibleCount: filtered.length,
+  };
+}
+
+/** One complete native inventory display. Invalid counts do not become a zero. */
+export function parseOwnInventory(
+  items: unknown, capacity: unknown, names: unknown,
+): OwnInventorySnapshot | null {
+  const packet = (x: unknown): x is Record<string, unknown> =>
+    typeof x === 'object' && x !== null && !Array.isArray(x) &&
+    (Object.getPrototypeOf(x) === Object.prototype || Object.getPrototypeOf(x) === null);
+  if (!packet(items) || typeof capacity !== 'number' || !Number.isSafeInteger(capacity) || capacity <= 0) return null;
+  const rows: Array<OwnInventorySnapshot['items'][number]> = [];
+  const labels = packet(names) ? names : null;
+  let total = 0;
+  for (const [key, count] of Object.entries(items)) {
+    const id = Number(key);
+    if (!Number.isSafeInteger(id) || id <= 0 || String(id) !== key ||
+        typeof count !== 'number' || !Number.isSafeInteger(count) || count <= 0) return null;
+    total += count;
+    if (!Number.isSafeInteger(total)) return null;
+    const label = labels !== null && Object.hasOwn(labels, key) ? labels[key] : null;
+    const candidate = typeof label === 'string' ? label.trim() : '';
+    rows.push(Object.freeze({ id, count, label: candidate !== '' && candidate.length <= 64 &&
+      !/[\x00-\x1f\x7f\u2028\u2029]/.test(candidate) ? candidate : null }));
+  }
+  return Object.freeze({ items: Object.freeze(rows.sort((a, b) => a.id - b.id)), total, capacity });
+}
+
+/** Read-only, sorted native stacks; no fabricated server slot or item source. */
+export function buildOwnInventoryView(
+  snapshot: OwnInventorySnapshot | null, opts: Pick<FilterOptions, 'category' | 'query'> & { page?: number } = {},
+): InventoryView {
+  const category = opts.category ?? null, query = opts.query ?? '';
+  const buckets: CategoryBucket[] = BUCKETS.map((b) => ({
+    category: b.category, label: b.label, color: b.color, itemIds: [], slots: [], firstSlot: -1,
+  }));
+  const slots: InventorySlot[] = [];
+  for (const [slot, row] of (snapshot?.items ?? []).entries()) {
+    const known = itemById(row.id);
+    const item: ItemDef = known ?? {
+      id: row.id, name: row.label ?? `物品 ${row.id}`, category: ItemCategory.AI_CRAFTED, tags: [], value: 0, note: '',
+    };
+    // Only real catalog categories or native alchemy's established ID range
+    // can assign a tab. Unindexed old IDs still appear under "全部".
+    const tab = known?.category ?? (row.id >= 10_000_000 ? ItemCategory.AI_CRAFTED : null);
+    const bucket = tab === null ? undefined : buckets.find((b) => b.category === tab);
+    if (bucket !== undefined) {
+      if (bucket.firstSlot < 0) bucket.firstSlot = slot;
+      bucket.itemIds.push(row.id);
+      bucket.slots.push(slot);
+    }
+    if ((category !== null && category !== 'ALL' && category !== tab) || !matchesQuery(item, query)) continue;
+    slots.push({ slot, row: Math.floor(slot / SLOTS_PER_ROW), col: slot % SLOTS_PER_ROW, item, visible: true, ownedCount: row.count });
+  }
+  const pageCount = Math.max(1, Math.ceil(slots.length / SLOTS_PER_PAGE));
+  const page = Math.max(0, Math.min(pageCount - 1, Math.trunc(opts.page ?? 0)));
+  return {
+    slots: slots.slice(page * SLOTS_PER_PAGE, (page + 1) * SLOTS_PER_PAGE),
+    buckets, activeCategory: category, query, page, pageCount, visibleCount: slots.length,
+    owned: snapshot === null ? { state: 'waiting' } :
+      { state: 'shown', total: snapshot.total, capacity: snapshot.capacity },
   };
 }
 
