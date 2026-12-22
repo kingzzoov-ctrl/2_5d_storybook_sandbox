@@ -27,6 +27,7 @@ import { pinPrivateRegionalNativeSchema } from './r2-private-regional-store-proo
 const ownerName='r2_night_kiln_joint_host_v1';
 const ownerSlot='main.'+ownerName;
 const actorTables=new Set(['users','room_players',STARTING_INVENTORY_TABLE,PLAYER_EQUIPMENT_TABLE]);
+const roomTables=new Set(['room_chunks','room_chunk_roofs','room_world_state','room_systems_state','room_runtime_state','room_events']);
 const key=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v);
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
 const sameDomain=(a:R2ProductionSave,b:R2ProductionSave)=>a.worldNamespace===b.worldNamespace&&
@@ -124,6 +125,8 @@ class JointNightKilnDb extends SqliteDb{
   }
   private applyKnown<T>(table:string,row:Row,patch:Row|undefined,op:()=>T):T{
     const root=this.connection(),pending=this.pendingDdl;
+    if(!actorTables.has(table)&&!roomTables.has(table)&&table!=='rooms'&&table!=='schema_migrations')
+      throw Error('Unknown private regional native write table');
     if(pending!==null?(table!=='schema_migrations'||patch!==undefined||row.version!==pending.version||
         row.name!==pending.name||row.checksum!==pending.checksum||typeof row.applied_at!=='number'||
         !Number.isSafeInteger(row.applied_at)||row.applied_at<0):table==='schema_migrations')
@@ -135,9 +138,7 @@ class JointNightKilnDb extends SqliteDb{
     if(table==='rooms'&&(row.id!==this.roomId||patch?.id!==undefined||
         (patch?.status!==undefined&&patch.status!==RoomStatus.CLOSED)))
       throw Error('The joint Night Kiln must not appear in room listings');
-    if((table==='room_chunks'||table==='room_chunk_roofs'||table==='room_world_state'||
-         table==='room_systems_state'||table==='room_runtime_state'||table==='room_events')&&
-        (row.room_id!==this.roomId||patch?.room_id!==undefined))throw Error('Wrong private Night Kiln map write');
+    if(roomTables.has(table)&&(row.room_id!==this.roomId||patch?.room_id!==undefined))throw Error('Wrong private Night Kiln map write');
     return this.transaction(()=>{
       this.check(pinnedActor);
       const hasBag=pinnedActor&&table==='users'&&(patch?.inventory_json!==undefined||row.inventory_json!==undefined);
@@ -173,6 +174,21 @@ class JointNightKilnDb extends SqliteDb{
   override insert(t:string,r:Row){return this.apply(t,r,undefined,()=>super.insert(t,r));}
   override update(t:string,r:KeyParts,p:Row){return this.apply(t,r,p,()=>super.update(t,r,p));}
   override delete(t:string,r:KeyParts){
+    if(t==='room_events'){
+      // The original bounded retention loop supplies only its chosen id.
+      // This dedicated store can delete strictly one event of this room.
+      const id=r.id;
+      if(Reflect.ownKeys(r).length!==1||!Object.hasOwn(r,'id')||typeof id!=='number'||
+          !Number.isSafeInteger(id)||id<=0){
+        this.holdWrite();throw Error('Invalid original private room event retention key');
+      }
+      const own={id,room_id:this.roomId};
+      return this.apply(t,own,undefined,()=>{
+        const removed=super.delete(t,own);
+        if(removed!==1)throw Error('Original private room event retention was not confirmed');
+        return removed;
+      });
+    }
     if(t==='rooms'||t==='users'){
       this.holdWrite();throw Error('No private host room or profile deletion');
     }
