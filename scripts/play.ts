@@ -59,7 +59,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_DB_PATH, assemble, errorText, shutdownServer } from '../server/src/index.ts';
+import { DEFAULT_DB_PATH, assemble, assemblePrivateSwordSource, errorText, shutdownServer, type AssembleDeps } from '../server/src/index.ts';
 import { DESIGN_SIZE } from '../shared/world/design.ts';
 import { WORLD_SIZE } from '../shared/world/overworld.ts';
 import { startWsServer } from '../server/src/net/ws_server.ts';
@@ -131,6 +131,8 @@ const DB_FLAG_AT = argv.indexOf('--db');
 const DB_PATH = DB_FLAG_AT >= 0 ? (argv[DB_FLAG_AT + 1] ?? '') : '';
 /** 落盘目标(内存模式下为 `null`,永不打开)。 */
 const DB_TARGET: string | null = MEMORY_MODE ? null : (DB_PATH !== '' ? DB_PATH : DEFAULT_DB_PATH);
+const SWORD_SOURCE_AT = argv.indexOf('--private-sword-source');
+const SWORD_SOURCE = SWORD_SOURCE_AT < 0 ? undefined : argv[SWORD_SOURCE_AT+1];
 
 const log = (m: string): void => { console.log(`  [play] ${m}`); };
 
@@ -171,9 +173,15 @@ export function installTickProbe(room: object): TickProbe {
 }
 
 async function main(): Promise<void> {
+  if (SWORD_SOURCE_AT>=0 &&
+      ((SWORD_SOURCE!=='create' && SWORD_SOURCE!=='resume') ||
+        WORLD_KEY!=='overworld' || HOST!=='127.0.0.1' || MEMORY_MODE || !DB_PATH || DB_PATH.startsWith('--'))) {
+    throw Error('Private V1 sword source needs create/resume, ordinary overworld, loopback and a separate author file');
+  }
+  const swordMode=SWORD_SOURCE==='create' || SWORD_SOURCE==='resume' ? SWORD_SOURCE : undefined;
   /* ── 1 真实世界 + 房间 ── */
   log(`装配世界(${WORLD_CELLS}×${WORLD_CELLS},带怪)…`);
-  const assembled = assemble({
+  const playDeps: AssembleDeps = {
     roomId: 'play',
     ownerId: 'u_host',
     sizeCells: WORLD_CELLS,
@@ -183,7 +191,8 @@ async function main(): Promise<void> {
     /* ★ 两种模式**互斥且显式**:内存模式给 `memory: true`,否则给文件路径。
        不给路径又不给 `--memory` ⇒ 走 `DEFAULT_DB_PATH`(而不是悄悄不落盘)。 */
     ...(DB_TARGET === null ? { memory: true } : { dbPath: DB_TARGET }),
-  });
+  };
+  const assembled = swordMode === undefined ? assemble(playDeps) : assemblePrivateSwordSource(DB_PATH,swordMode);
   log(DB_TARGET === null
     ? '存档:内存模式(--memory)⇒ 不落盘,退出即丢'
     + `;房间仍会按 AUTOSAVE_INTERVAL_MS 调 saveWorldNow(只是没有库可写)`
@@ -245,6 +254,7 @@ async function main(): Promise<void> {
   /* ── 2 WS 服务端(32Hz;room.step 推进世界) ── */
   const srv = await startWsServer({
     port: WS_PORT,
+    ...(swordMode === undefined ? {} : { loopbackOnly: true as const }),
     room: assembled.runtime as never,
     frameMs: NOMINAL_TICK_MS,
     /* ★★ 2026-11-22(w82):**play 模式不强制加入凭证**。
