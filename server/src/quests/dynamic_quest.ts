@@ -45,6 +45,8 @@ import {
   estimateDifficulty, minPlayerLevelForDifficulty, normalizeStacks, tierOfValue, validateReward,
   type RewardReject, type ValuationReject,
 } from './valuation.ts';
+import { nativeBountySettlementPending, type NativeBountyAttempt, type NativeBountyOutcome }
+  from './native_bounty_recovery.ts';
 
 /* ═════════════════════ 1. 数据口径 ═════════════════════ */
 
@@ -426,7 +428,8 @@ function repairPlayerBag(
 /**
  * 交付即原子划转:扣玩家交付物 → 转入 NPC 库存 → 托管释放给玩家 → 写好感 → SETTLED。
  * 预检(状态、归属、到期、进度、交付物够不够、背包放不放得下报酬)全部通过才动手;
- * 动手后任何一步抛错 ⇒ 存储事务回滚 + 玩家背包按快照修复,然后原样重抛,各方库存总量不变。
+ * 非持久／旧宿主沿旧修复。原生普通文件中的单条采交单只在核到了本次提交或原样回滚后定案；
+ * 结果不明先保原单，不凭异常反向改玩家物品，也不自动重发或退款。
  *
  * `INVENTORY_FULL` 是保守的:预检在收走交付物之前做,所以「背包刚好被交付物占满、收走后其实放得下」
  * 也会被拒 —— 宁可让玩家腾一格再来,也不在端口不可回滚的前提下赌「收走之后放得下」。
@@ -435,12 +438,17 @@ export function turnIn(
   store: LivingWorldStore,
   port: PlayerInventoryPort,
   req: { questId: string; playerId: string; nowMs: number },
+  native?:NativeBountyOutcome,
 ): TurnInResult {
   assertNow(req.nowMs);
-  /* 用对象而不是 let:快照是在事务回调里赋的,TS 的流分析看不到闭包内的赋值,会把 let 收窄成 null。 */
-  const guard: { before: Map<number, number> | null } = { before: null };
+  if(native?.held(req.questId))throw Error('NATIVE_BOUNTY_OUTCOME_UNCONFIRMED');
+  const guard:{
+    before:Map<number,number>|null; native?:NativeBountyAttempt;
+    completed?:Extract<TurnInResult,{ok:true}>;
+  }={before:null};
+  let result:TurnInResult|undefined,error:unknown;
   try {
-    return store.atomic<TurnInResult>(() => {
+    result=store.atomic<TurnInResult>(() => {
       const q = loadDynamic(store, req.questId);
       if (q === null) return { ok: false, reason: 'QUEST_NOT_FOUND' };
       if (q.status === 'SETTLED') return { ok: false, reason: 'ALREADY_SETTLED' };
@@ -465,6 +473,7 @@ export function turnIn(
       for (const s of [...delivery, ...escrow.items]) {
         if (!before.has(s.itemId)) before.set(s.itemId, port.count(req.playerId, s.itemId));
       }
+      guard.native=native?.prepare(q,escrow,delivery,before);
       guard.before = before;
 
       for (const s of delivery) {
@@ -483,14 +492,46 @@ export function turnIn(
         trust: prev?.trust ?? 0,
         memorySummary: prev?.memorySummary ?? '',
       });
-      const quest: QuestRow = { ...q, status: 'SETTLED' };
+      const quest: QuestRow = guard.native===undefined?{...q,status:'SETTLED'}:
+        {...q,status:'SETTLED',progress:guard.native.settlementProgress()};
       store.upsertQuest(quest);
-      return { ok: true, quest, delivered: delivery, rewarded: escrow.items, affinityGained: q.rewards.affinity };
+      const complete={ok:true as const,quest,delivered:delivery,rewarded:escrow.items,affinityGained:q.rewards.affinity};
+      if(guard.native){
+        if(!guard.native.exactWarmAfter(id=>port.count(req.playerId,id)))
+          throw Error('NATIVE_BOUNTY_HOT_POSTIMAGE_UNCONFIRMED');
+        guard.native.stage();
+        guard.completed=complete;
+      }
+      return complete;
     });
-  } catch (e) {
-    if (guard.before !== null) repairPlayerBag(port, req.playerId, guard.before, e);
-    throw e;
+  } catch(e) {
+    error=e;
   }
+  if(guard.native){
+    const settled=guard.native.status();
+    if(settled==='committed'&&guard.completed&&guard.native.exactWarmAfter(id=>port.count(req.playerId,id))){
+      // This synchronous original call already delivered. Do not compensate
+      // or re-run a commit which returned an error after it had taken effect.
+      guard.native.release();
+      return guard.completed;
+    }
+    if(settled==='rolled-back'&&result===undefined&&guard.before!==null){
+      const before=guard.before;
+      if(!guard.native.repairDefiniteOld(()=>{
+        repairPlayerBag(port,req.playerId,before,error);
+        if([...before].some(([id,n])=>port.count(req.playerId,id)!==n))
+          throw Error('Original bounty hot rollback did not match its before image');
+      }))throw Error('NATIVE_BOUNTY_ROLLBACK_WARM_UNCONFIRMED',{cause:error});
+      guard.native.release();
+      throw error;
+    }
+    // No cold/heat agreement: no compensation, normal retry or expiry of
+    // this order. Never infer success from a missing row or inactive root.
+    throw Error('NATIVE_BOUNTY_OUTCOME_UNCONFIRMED',{cause:error});
+  }
+  if(result!==undefined)return result;
+  if(guard.before!==null)repairPlayerBag(port,req.playerId,guard.before,error);
+  throw error;
 }
 
 /* ═════════════════════ 5. 到期与撤单 ═════════════════════ */
@@ -507,14 +548,15 @@ export function expireDue(store: LivingWorldStore, roomId: string, nowMs: number
   for (const status of OPEN_STATUSES) {
     for (const row of store.listQuests(roomId, status)) {
       const q = asDynamic(row);
-      if (q !== null && isDue(q, nowMs)) due.push(q);
+      if (q !== null && isDue(q, nowMs) && !nativeBountySettlementPending(store,roomId,q.questId)) due.push(q);
     }
   }
   due.sort((a, b) => (a.questId < b.questId ? -1 : a.questId > b.questId ? 1 : 0));
   const result: ExpireResult = { refunded: [], orphaned: [] };
   for (const q of due) {
-    const refunded = store.atomic<boolean>(() => closeWithRefund(store, q, 'EXPIRED'));
-    (refunded ? result.refunded : result.orphaned).push(q.questId);
+    const refunded = store.atomic<boolean|null>(() => nativeBountySettlementPending(store,roomId,q.questId)
+      ?null:closeWithRefund(store,q,'EXPIRED'));
+    if(refunded!==null)(refunded ? result.refunded : result.orphaned).push(q.questId);
   }
   return result;
 }
@@ -528,7 +570,8 @@ export function cancelQuest(store: LivingWorldStore, req: { questId: string; iss
     const q = loadDynamic(store, req.questId);
     if (q === null) return { ok: false, reason: 'QUEST_NOT_FOUND' };
     if (q.issuerNpcId !== req.issuerNpcId) return { ok: false, reason: 'NOT_ISSUER' };
-    if (isActive(q)) return { ok: false, reason: 'ALREADY_ACCEPTED' };
+    if (isActive(q)||nativeBountySettlementPending(store,q.roomId,q.questId))
+      return { ok: false, reason: 'ALREADY_ACCEPTED' };
     if (q.status !== 'POSTED') return { ok: false, reason: 'ALREADY_CLOSED' };
     const refunded = closeWithRefund(store, q, 'CANCELLED');
     return { ok: true, quest: { ...q, status: 'CANCELLED' }, refunded };
