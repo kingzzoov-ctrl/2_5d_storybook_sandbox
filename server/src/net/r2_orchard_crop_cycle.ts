@@ -15,6 +15,7 @@ type Plan=Extract<ReturnType<RoomRuntime['stageVisitFarm']>,{ok:true}>;
 type Action='sow'|'harvest'|'pickup';
 type Row=Seat & {seq:number;request:string;action:Action;plot:number;plant:number;balance:number;
   before:string;after:string;source:string};
+type PairBasis=Pick<Row,'actorId'|'visit'|'source'|'before'>;
 type Live={plant:number;crop:Plant;seed:Row;harvest?:Row;lot?:Lot};
 type FirstPair=Readonly<{pickup:Row;seed:Row;harvest:Row;nativeRequest:string;originalBody:()=>boolean}>;
 type SeedUnit=Readonly<{issue:3;ordinal:1|2}>;
@@ -122,14 +123,14 @@ export function bindOrchardCrops<S>(host:Host<S>){
     return ['seed_issue','seed_ordinal'].every(key=>columns.some(c=>c.name===key&&
       c.type==='INTEGER'&&c.notnull===0&&c.pk===0));
   }
-  function settledWheat(r:Row,count:number){
+  function settledWheat(r:PairBasis,count:number){
     const observed=observePlayerLedger(store,r.actorId);
     if(observed.kind!=='canonical-positive'&&observed.kind!=='canonical-empty')return false;
     const cold=observed.ledger,hot=room.exportPlayerLedgers().get(r.actorId);
     return (cold.counts.get(123)??0)===count&&!!hot&&hot.total===cold.total&&hot.counts.size===cold.counts.size&&
       [...cold.counts].every(([id,n])=>hot.counts.get(id)===n)&&host.digest(r.actorId)===r.before&&active();
   }
-  function sameOrigin(a:Row,b:Row){return a.actorId===b.actorId&&a.source===b.source;}
+  function sameOrigin(a:PairBasis,b:PairBasis){return a.actorId===b.actorId&&a.source===b.source;}
   function firstPairForPickup(r:Row,origin:Origin,live:Live|undefined):FirstPair|undefined {
     const seed=live?.seed,cut=live?.harvest;
     if(r.action!=='pickup'||r.seq!==3||r.plant!==1||!seed||!cut||cut!==last||
@@ -147,9 +148,9 @@ export function bindOrchardCrops<S>(host:Host<S>){
         member.connected&&w.physics.bodies.get(r.actorId)===body};
     }catch{return undefined;}
   }
-  function firstPairUnit(r:Row,origin:Origin):SeedUnit|null {
+  function firstPairSpent(r:PairBasis,origin:Origin,readExhausted=false):number|null {
     const pair=publishedFirstPair,head=last;
-    if(r.action!=='sow'||!pair||!head||pair.pickup.visit!==r.visit||!sameOrigin(pair.pickup,r)||
+    if(!pair||!head||pair.pickup.visit!==r.visit||!sameOrigin(pair.pickup,r)||
        origin.request!==pair.nativeRequest||origin.visit!==pair.seed.visit||origin.actorId!==r.actorId||
        origin.after!==r.source||head.seq<pair.pickup.seq||head.seq-pair.pickup.seq>4||
        r.before!==head.after)return null;
@@ -173,9 +174,36 @@ export function bindOrchardCrops<S>(host:Host<S>){
         spent++;
         linked=after;
       }
-      if(linked!==head.after||linked!==r.before||spent>=2||!settledWheat(r,2-spent)||!pair.originalBody())
-        return null;
-      return {issue:3,ordinal:spent===0?1:2};
+      if(linked!==head.after||linked!==r.before||(!readExhausted&&spent>=2)||
+         !settledWheat(r,2-spent)||!pair.originalBody())return null;
+      return spent;
+    }catch{return null;}
+  }
+  function firstPairUnit(r:Row,origin:Origin):SeedUnit|null {
+    if(r.action!=='sow')return null;
+    const spent=firstPairSpent(r,origin);
+    return spent===null?null:{issue:3,ordinal:spent===0?1:2};
+  }
+  // Existing own-crops read: attest currently unspent native ordinals only.
+  // This creates no reservation, new receipt, stocking or mill permission.
+  function readFirstPair(s:S,a:Seat){
+    const pair=publishedFirstPair,head=last,frame=w.frame,grid=w.grid,field=w.fluid;
+    if(!pair||!head||pair.pickup.actorId!==a.actorId||pair.pickup.visit!==a.visit||!idle())return null;
+    try {
+      const origin=host.source();
+      if(!origin||origin.actorId!==a.actorId)return null;
+      const original=()=>pair===publishedFirstPair&&head===last&&pair.originalBody()&&
+        w.frame===frame&&w.grid===grid&&w.fluid===field&&current(s,a);
+      const spent=db.transaction(()=>{
+        if(!active()||!original()||!same(read(),head))return null;
+        const witness=firstPairSpent({...a,source:origin.after,before:host.digest(a.actorId)},origin,true);
+        return witness!==null&&original()&&active()?witness:null;
+      });
+      if((spent!==0&&spent!==1&&spent!==2)||!idle()||!original()||!same(read(),head)||
+         host.digest(a.actorId)!==head.after||!original()||!idle())return null;
+      const ordinals: (1|2)[]=spent===0?[1,2]:spent===1?[2]:[];
+      return Object.freeze({pickupRequest:pair.pickup.request,plant:pair.pickup.plant,visit:a.visit,
+        remainingOrdinals:Object.freeze(ordinals)});
     }catch{return null;}
   }
   function current(s:S,row:Seat,recovery=false){
@@ -315,8 +343,10 @@ export function bindOrchardCrops<S>(host:Host<S>){
       for(const p of plots.values())if(!backed(p))return unknown();
       const cells=Array.from(plots,([plot,p])=>Object.freeze({plot,plant:p.plant,
         progress:p.lot?null:p.crop.progress(),ground:p.lot?.present()?2:0}));
+      const firstPair=readFirstPair(s,a);
       if(cells.some(c=>c.progress===null&&c.ground!==2)||!current(s,a)||!idle())return unknown();
-      return Object.freeze({status:'own-crops' as const,earned:last?.balance??1,plots:Object.freeze(cells)});
+      return Object.freeze({status:'own-crops' as const,earned:last?.balance??1,plots:Object.freeze(cells),
+        ...(firstPair===null?{}:{firstPair})});
     }catch{return deny('crop-unavailable');}finally{busy=false;}
   }
   // No client session or request is minted. Only the internal attempt
