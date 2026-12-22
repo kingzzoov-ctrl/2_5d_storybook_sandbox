@@ -43,6 +43,8 @@ export interface R2ResidentRoomAuthority<C, S> {
   approvedChange(command: C, current: SeenScene): R2ResidentRoleChange | null;
   /** Synchronous, read-only schedule authority. A schedule alone is not physical presence. */
   onDuty(now: SeenScene, key: R2ResidentRoleKey, personId: string): boolean;
+  /** Optional trusted business-root identity. Never decoded from a player request. */
+  ownsAttendanceRoot?(root: object): boolean;
   /** Includes real current player visit/revocation and the selected fixed step's route. */
   viewer(session: S): R2ResidentViewer | null;
 }
@@ -276,9 +278,9 @@ export function mountR2ResidentRoles<C, S>(
   /** Internal attendance only. No chapter routing, viewer disclosure or
    * permission to transact. Require the caller's expected incumbent and
    * an exact native body at the current scheduled post. */
-  function attendingHolder(key: R2ResidentRoleKey, personId: string) {
+  function readAttendingHolder(key: R2ResidentRoleKey, personId: string, permittedRead: () => boolean) {
     try {
-      if (db.isTransactionActive?.() !== false || !presence || nativeProofRevoked) return null;
+      if (!permittedRead() || !presence || nativeProofRevoked) return null;
       const first = current(), service = plan(key);
       if (!first || !service || nativeProofRevoked) return null;
       const role = read(key);
@@ -287,9 +289,13 @@ export function mountR2ResidentRoles<C, S>(
       const again = read(key), body = presence.bodyOf(personId, first.frame);
       if (again.revision !== role.revision || again.holder !== personId || body?.stage !== 'ADULT' ||
           !dry(body.x, body.y) || Math.floor(body.x) !== service.at[0] || Math.floor(body.y) !== service.at[1] ||
-          db.isTransactionActive?.() !== false) return null;
+          !permittedRead()) return null;
       return Object.freeze({ revision: role.revision, frame: first.frame, personId, x: body.x, y: body.y });
     } catch { return null; }
   }
-  return Object.freeze({ record, attendingHolder, resolveForFixedStep, retireInstance() { retired = true; } });
+  const attendingHolder = (key: R2ResidentRoleKey, personId: string) =>
+    readAttendingHolder(key, personId, () => db.isTransactionActive?.() === false);
+  const attendingHolderInOwnedRoot = (key: R2ResidentRoleKey, personId: string, root: object) =>
+    readAttendingHolder(key, personId, () => db.isTransactionActive?.() === true && authority.ownsAttendanceRoot?.(root) === true);
+  return Object.freeze({ record, attendingHolder, attendingHolderInOwnedRoot, resolveForFixedStep, retireInstance() { retired = true; } });
 }
