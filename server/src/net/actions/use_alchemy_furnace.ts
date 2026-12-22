@@ -345,7 +345,7 @@ export const useAlchemyFurnace: ActionHandler = (ctx: ActionContext): ActionOutc
   }
 
   /* 3/4 站位:只认世界源慢帧的房间判定(判定本体与理由见 `labStandingRejection`)。 */
-  const standing = labStandingRejection(ctx.host, ctx.actorId);
+  const standing = labStandingRejection(ctx.host, ctx.actorId, 'legacy');
   if (standing !== null) return standing;
 
   /* 5 参数:缺项/形状不对一律显式拒绝(不猜默认值)。 */
@@ -597,12 +597,16 @@ function brewTemplateProduct(
  * 站位判定:玩家当前必须在炼金室(`ALCHEMY_LAB`)里;通过 ⇒ `null`,否则返回要原样交出的拒绝回执。
  * 旧 `{ itemId }` 形态与新 `{ itemIds }` 合成共用这一份(取回 `{ collect }` 不判站位)。
  */
+function boundOriginalNativeFurnace(host: WorldSaveHost): host is WorldSim {
+  const bound = ordinaryV1FixedAlchemyLedgerHolds.get(host);
+  return bound !== undefined && bound.brew === host.brewAtFurnace && host instanceof WorldSim;
+}
+
 /** Last slow-frame effects can only retain the old restriction. They do
  * not prove this same native actor still stands inside a valid lab when the
  * original raw materials are about to be taken. */
 function originalNativeLabStillHere(host:WorldSaveHost,actorId:string):boolean|undefined {
-  const bound=ordinaryV1FixedAlchemyLedgerHolds.get(host);
-  if(bound===undefined||bound.brew!==host.brewAtFurnace||!(host instanceof WorldSim))return undefined;
+  if(!boundOriginalNativeFurnace(host))return undefined;
   try{
     const {grid,physics,frame}=host,body=physics.bodies.get(actorId);
     const pose=WorldSim.prototype.playerPosition.call(host,actorId);
@@ -622,7 +626,18 @@ function originalNativeLabStillHere(host:WorldSaveHost,actorId:string):boolean|u
   }catch{return false;}
 }
 
-function labStandingRejection(host: WorldSaveHost, actorId: string): ActionOutcome | null {
+function labStandingRejection(
+  host: WorldSaveHost, actorId: string, input: 'legacy' | 'material',
+): ActionOutcome | null {
+  // This branch precedes claims, charges, jobs and goods. Keep the old
+  // reason and rejection; only the mounted ordinary native producer can
+  // certify this operation did not start. These are not collection replies.
+  const refused = (reason: string): ActionOutcome => ({
+    ok: false, kind: 'INVALID', reason,
+    ...(boundOriginalNativeFurnace(host) ? {
+      effect: { phase: 'not-started', guard: 'native-alchemy-lab-standing@1', input },
+    } : {}),
+  });
   /* 3/4 站位:只认世界源慢帧的房间判定,不自己识别房间。
      ★ 第五轮 P2:`lastRoomEffects` 现在**声明在 `WorldSaveHost` 里** ⇒ 直接读宿主的,
      不再 `as unknown as AlchemyLabReadPort`(那个局部窄类型已删:它的存在本身就是
@@ -630,17 +645,11 @@ function labStandingRejection(host: WorldSaveHost, actorId: string): ActionOutco
      显式 `INVALID`,不静默跳过。 */
   const rows = host.lastRoomEffects;
   if (!Array.isArray(rows)) {
-    return {
-      ok: false, kind: 'INVALID',
-      reason: '世界源不提供房间效果判定(lastRoomEffects)⇒ 无法确认是否站在炼金台上',
-    };
+    return refused('世界源不提供房间效果判定(lastRoomEffects)⇒ 无法确认是否站在炼金台上');
   }
   const row = rows.find((r) => r.playerId === actorId);
   if (row === undefined) {
-    return {
-      ok: false, kind: 'INVALID',
-      reason: '拿不到该玩家的房间归属(不在世界里,或房间效果慢帧还没跑到)⇒ 无法确认是否站在炼金台上',
-    };
+    return refused('拿不到该玩家的房间归属(不在世界里,或房间效果慢帧还没跑到)⇒ 无法确认是否站在炼金台上');
   }
   if (row.roomKey !== ALCHEMY_LAB_ROOM_KEY) {
     const required = ROOM_RECIPES.find((recipe) => recipe.key === ALCHEMY_LAB_ROOM_KEY)?.required;
@@ -650,16 +659,13 @@ function labStandingRejection(host: WorldSaveHost, actorId: string): ActionOutco
         const name = ITEM_BY_ID.get(id)?.name;
         return (typeof name === 'string' && name.trim()) || `#${id}`;
       }).join('、') : null;
-    return {
-      ok: false, kind: 'INVALID',
-      reason: fixtures === null
-        ? '请进入已识别的炼金室再投料，露天炉旁不算。'
-        : `请进入炼金室再投料：在同一间围合房内摆齐${fixtures}。`,
-    };
+    return refused(fixtures === null
+      ? '请进入已识别的炼金室再投料，露天炉旁不算。'
+      : `请进入炼金室再投料：在同一间围合房内摆齐${fixtures}。`);
   }
 
   if(originalNativeLabStillHere(host,actorId)===false){
-    return {ok:false,kind:'INVALID',reason:'本次未确认你脚下仍是完整的炼金室，未投炉、未扣材料。'};
+    return refused('本次未确认你脚下仍是完整的炼金室，未投炉、未扣材料。');
   }
   return null;
 }
@@ -814,7 +820,7 @@ function templateReceipt(out: ActionOutcome, itemId: number, host: WorldSaveHost
  * 订单预占在 2 / 3 的任何副作用之前;失败一律释放(同单号补齐条件后仍可再投)。
  */
 function submitForge(ctx: ActionContext, host: WorldSaveHost, port: AlchemyForgePort): ActionOutcome {
-  const standing = labStandingRejection(host, ctx.actorId);
+  const standing = labStandingRejection(host, ctx.actorId, 'material');
   if (standing !== null) return standing;
 
   const parsed = forgeIdsField(ctx.payload);
