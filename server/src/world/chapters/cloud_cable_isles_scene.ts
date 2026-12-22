@@ -1,3 +1,4 @@
+import { withR2AuthorCoastPaving } from './r2_local_dry_retreat.ts';
 import { BaseFluid, Elevation, type TileFields } from '../../../../shared/types/tile.ts';
 
 /** Provisional x/y for named docks in the Late Regions brief. This packed dry
@@ -73,4 +74,13 @@ export function buildCloudCableIslesScene() {
     if (tiles[index(x, y)] !== WALL) throw new Error('Dry Cloud study must not open an aerial route');
   }
   return Object.freeze({ width: SIDE, height: HEIGHT, engineSize: SIDE, tiles: Object.freeze(tiles) });
+}
+
+export const CLOUD_DOCK_SERVICE_CIRCUITS_MAP='cloud-cable-isles-dry-service-circuits-study@1';
+export function buildCloudDockServiceCircuitsLayout() {
+  const base=buildCloudCableIslesScene();
+  if(base.width!==64||base.height!==40||base.engineSize!==64)throw Error('Cloud dock service underlay changed');
+  const cells=withR2AuthorCoastPaving(base,[[6,10,11,11],[49,20,53,21]],BaseFluid.GRASS,22);
+  return Object.freeze({width:base.width,height:base.height,engineSize:base.engineSize,cells,
+    mapVersion:CLOUD_DOCK_SERVICE_CIRCUITS_MAP,underlay:CLOUD_DOCK_MAP});
 }

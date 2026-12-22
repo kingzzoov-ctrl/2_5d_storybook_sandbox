@@ -1,16 +1,14 @@
-import { BaseFluid, Elevation } from '../shared/types/tile.ts';
 import {
-  SALT_TIDE_CHAPTER, SALT_TIDE_NODES, SALT_TIDE_ROADS, SALT_TIDE_SITES, type SaltTideCell,
+  SALT_TIDE_CHAPTER, SALT_TIDE_NODES, SALT_TIDE_ROADS, type SaltTideCell,
 } from '../server/src/world/chapters/salt_tide_strait_scene.ts';
 import {
   SALT_BEACON_STORY_SITES, SALT_STORY_WATER,
 } from '../server/src/world/chapters/salt_tide_beacon_story_scene.ts';
 import {
-  SALT_EAST_SHORE_AUTHOR, SALT_EAST_SHORE_AUTHOR_MAP, buildSaltEastShoreAuthorScene,
+  SALT_EAST_SHORE_AUTHOR, SALT_EAST_SHORE_AUTHOR_MAP,
 } from './r2-author-salt-river-bank-scene.ts';
-import { withR2AuthorCoastPaving } from './r2-author-coast-paving.ts';
-
-export const SALT_HIGH_BANK_MAINTENANCE_AUTHOR_MAP='salt-tide-strait-high-bank-maintenance-study@1';
+import { SALT_HIGH_BANK_MAINTENANCE_AUTHOR_MAP } from '../server/src/world/chapters/salt_archive_landing_scene.ts';
+export { SALT_HIGH_BANK_MAINTENANCE_AUTHOR_MAP, buildSaltHighBankMaintenanceAuthorScene } from '../server/src/world/chapters/salt_archive_landing_scene.ts';
 const cell=(x:number,y:number):SaltTideCell=>Object.freeze([x,y] as const);
 const n=SALT_TIDE_NODES;
 const wallBeforeBasin=cell(40,46);
@@ -40,20 +38,3 @@ export const SALT_HIGH_BANK_MAINTENANCE_AUTHOR=Object.freeze({
   originalStandingWater:SALT_STORY_WATER,
   wallBeforeBasin,
 });
-
-/** Two off-line dry recesses and a dry western rise. The original deep
- * basin, its separating rock, source amount and marker readings do not change. */
-export function buildSaltHighBankMaintenanceAuthorScene() {
-  const base=buildSaltEastShoreAuthorScene();
-  if (base.width!==104 || base.height!==72 || base.engineSize!==104 || base.mapVersion!==SALT_EAST_SHORE_AUTHOR_MAP)
-    throw Error('Unexpected Salt maintenance underlay');
-  const [x,y]=SALT_STORY_WATER.at,i=y*base.engineSize+x,t=base.cells[i];
-  if (t?.elev!==Elevation.DEEP || t.base!==BaseFluid.SHALLOW_WATER || t.floor!==0 || t.obj!==0 ||
-      base.initialAmounts[i]!==SALT_STORY_WATER.amount) throw Error('Missing original Salt standing basin');
-  const cells=withR2AuthorCoastPaving({...base,tiles:base.cells},[
-    [33,29,35,43], // western dry rise, 45
-    [37,48,39,50], // T3 empty service recess, 9
-    [70,33,70,35], // T6 freight layby, only old inland rock, 3
-  ],BaseFluid.GRASS,57);
-  return Object.freeze({...base,mapVersion:SALT_HIGH_BANK_MAINTENANCE_AUTHOR_MAP,underlay:SALT_EAST_SHORE_AUTHOR_MAP,cells});
-}

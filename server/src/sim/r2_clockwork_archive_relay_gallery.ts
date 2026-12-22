@@ -1,30 +1,18 @@
-import { BaseFluid, Elevation, WireColor, type TileFields } from '../../../shared/types/tile.ts';
+import { BaseFluid, Elevation, WireColor } from '../../../shared/types/tile.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
 import { SignalGraph } from '../wiring/graph.ts';
-import { ARCHIVE_CONTENT, ARCHIVE_NODES, buildClockworkArchiveScene, type ArchiveCell } from '../world/chapters/clockwork_archive_scene.ts';
-import { buildArchiveOpeningScene, CASE_SITES } from '../world/chapters/kiln_archive_case_scene.ts';
+import { ARCHIVE_CONTENT, ARCHIVE_NODES, buildClockworkArchiveScene } from '../world/chapters/clockwork_archive_scene.ts';
+import {
+  CLOCKWORK_RELAY_FIXTURES as fixtures, RELAY_PADS as p, buildClockworkRelayGalleryLayout as authoredGallery,
+} from '../world/chapters/kiln_archive_case_scene.ts';
+export {
+  CLOCKWORK_CASE_RELAY_MAP, RELAY_PADS, RELAY_SOFT_APRONS, buildClockworkCaseRelayScene,
+} from '../world/chapters/kiln_archive_case_scene.ts';
 import { losBlocked } from '../world/vision.ts';
 import { WorldSim } from './world_sim.ts';
 
 export const RELAY_MAP='clockwork-archive-relay-gallery-study@1';
 export const RELAY_REHEARSAL='clockwork-archive:isolated-relay-rehearsal';
-export const CLOCKWORK_CASE_RELAY_MAP='clockwork-archive-case-relay-workshop@1';
-const cell=(x:number,y:number):ArchiveCell=>Object.freeze([x,y]);
-export const RELAY_PADS=Object.freeze({
-  source:cell(46,26), breaker:cell(51,26), north:cell(56,23), south:cell(56,29),
-  throat:cell(43,26), relief:ARCHIVE_NODES.relief,
-});
-const p=RELAY_PADS;
-const site=(at:ArchiveCell,anchor:ArchiveCell,obj:number)=>Object.freeze({at,anchor,obj});
-const fixtures=Object.freeze({
-  source:site(cell(46,25),p.source,502),breaker:site(cell(51,25),p.breaker,516),
-  north:site(cell(57,23),p.north,522),south:site(cell(57,29),p.south,522),
-  freight:site(cell(6,13),ARCHIVE_NODES.freight,516),landing:site(cell(6,25),ARCHIVE_NODES.landing,516),
-  relief:site(cell(25,27),ARCHIVE_NODES.relief,522),
-  petition:CASE_SITES.petition,
-});
-export const RELAY_SOFT_APRONS=Object.freeze([fixtures.north,fixtures.south] as const);
-const ground:Readonly<TileFields>=Object.freeze({elev:Elevation.GROUND,base:BaseFluid.GRASS,floor:2,obj:0,wire:0,meta:0});
 type Site=keyof typeof fixtures;
 type Entry='freight'|'landing';
 type Terminal='north'|'south';
@@ -37,27 +25,6 @@ function makeGraph() {
   for(const y of [1,5]) for(let x=1;x<=8;x++) graph.addWire(x,y,StudyColor);
   for(let y=2;y<=4;y++) graph.addWire(4,y,StudyColor);
   return graph;
-}
-function authoredGallery<Scene extends ReturnType<typeof buildClockworkArchiveScene>>(base:Scene) {
-  const tiles=base.tiles.slice();
-  const at=(x:number,y:number)=>y*base.engineSize+x;
-  function paint(x:number,y:number) {
-    if(tiles[at(x,y)]?.obj!==351) throw new Error('Relay extension would overwrite foyer fixture');
-    tiles[at(x,y)]=ground;
-  }
-  for(let x=43;x<46;x++) paint(x,26);
-  for(let y=22;y<=31;y++) for(let x=46;x<=60;x++) paint(x,y);
-  for(const {at:[x,y],obj} of [fixtures.source,fixtures.breaker,fixtures.north,fixtures.south]) {
-    if(tiles[at(x,y)]!==ground) throw new Error('Missing relay apron');
-    tiles[at(x,y)]=Object.freeze({...ground,obj});
-  }
-  if(tiles[at(...ARCHIVE_NODES.closedDial)]?.obj!==351) throw new Error('Relay does not open Clockwork dial');
-  return Object.freeze({...base,tiles:Object.freeze(tiles)});
-}
-/** The only combined layout: fixed real case foyer plus the original relay
- * overlay. No supplied geometry, updated dial, third room or alternate exit. */
-export function buildClockworkCaseRelayScene() {
-  return Object.freeze({...authoredGallery(buildArchiveOpeningScene()),mapVersion:CLOCKWORK_CASE_RELAY_MAP});
 }
 export interface ClockworkRelayOptions {
   readonly mode:'in-process-clockwork-relay-gallery@1';
