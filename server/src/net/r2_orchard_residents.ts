@@ -154,9 +154,9 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
   if(!binding||!presence)throw Error('Missing native resident binding');
   const {bodyOf,inFrame}=presence;
   attached=binding.current;
-  function nearby(s:S){
+  function nearbyAt(s:S,permittedRead:()=>boolean){
     try{
-      if(!idle()||!owner()||live.storeHealth().failing||!backed())return deny();
+      if(!permittedRead()||!owner()||live.storeHealth().failing||!backed())return deny();
       const a=host.current(s),frame=world.frame;
       // An empty roster still needs the current attachment's first native step.
       if(!a||!inFrame(frame))return deny();
@@ -178,19 +178,21 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
         people.push(Object.freeze({id:d.id,name:d.name,x:b.x,y:b.y}));
       }
       const last=host.current(s);
-      if(last?.actorId!==a.actorId||last.visit!==a.visit||frame!==world.frame||!owner()||!idle())return deny();
+      if(last?.actorId!==a.actorId||last.visit!==a.visit||frame!==world.frame||!owner()||!permittedRead())return deny();
       return Object.freeze({status:'nearby-residents' as const,visit:a.visit,frame,people:Object.freeze(people)});
     }catch{return deny();}
   }
+  const nearby=(s:S)=>nearbyAt(s,idle);
   let shifts:ReturnType<NonNullable<typeof routes>['mount']>|undefined;
-  function startShifts(){
+  function startShifts(ownsJRoot?: (root:object)=>boolean){
     if(!routes||shifts||!owner()||!idle()||!backed())throw Error('No initial shift authority');
-    shifts=routes.mount(store,live,owner,(s,id,x,y)=>{
-      const seen=nearby(s);
+    shifts=routes.mount(store,live,owner,(s,id,x,y,root)=>{
+      const seen=root===undefined?nearby(s):nearbyAt(s,()=>active()&&ownsJRoot?.(root)===true);
       return seen.status==='nearby-residents'&&seen.people.some(p=>p.id===id&&p.x===x&&p.y===y);
-    });
+    },ownsJRoot);
     return shifts.actions;
   }
+  function farmInOwnedRoot(s:S,root:object){return shifts?.farmInOwnedRoot(s,root)??null;}
   function stop(){
     shifts?.retire();
     stopped=true;
@@ -210,5 +212,5 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
       return true;
     }finally{flushing=false;}
   }
-  return {stop,finish,nearby,startShifts};
+  return {stop,finish,nearby,startShifts,farmInOwnedRoot};
 }

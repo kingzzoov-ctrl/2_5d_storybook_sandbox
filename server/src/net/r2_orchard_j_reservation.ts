@@ -1,0 +1,230 @@
+/** Optional private J reservation. It holds existing units, never adds or removes them. */
+import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { dawnCreekTransactionState } from './r2_dawn_creek_formal_host.ts';
+
+export const ORCHARD_FIRST_GRAIN_RESERVATION='orchard-j-first-grain-reservation@1';
+type Seat=Readonly<{actorId:string;visit:number}>;
+export type JGrain=Readonly<{issue:number;ordinal:1|2;pickupRequest:string;plant:number;visit:number}>;
+export type JStock=Readonly<{firstPickupRequest:string;through:number;digest:string;units:readonly JGrain[]}>;
+type Keeper=Readonly<{frame:number;revision:number;personId:string}>;
+type Header=Seat & Readonly<{request:string;firstPickupRequest:string;head:number;digest:string;frame:number;
+  units:readonly JGrain[];release:string|null;releaseFrame:number|null}>;
+type Pending=Readonly<{before:Header|null;after:Header;request:string}>;
+type Source<S>=Readonly<{
+  db:SqlConnection;installation:string;room:string;
+  current(s:S,recovery:boolean):Seat|null;
+  atJ(s:S,a:Seat):boolean;
+  frame():number;
+  stock(s:S,a:Seat,root:object):JStock|null;
+  keeper(s:S,root:object):Keeper|null;
+  cropBusy():boolean;
+  pause(value:boolean):void;
+}>;
+const table='r2_orchard_j_first_grain_reservation_v1';
+const liveIndex='r2_orchard_j_one_current_v1';
+const tableBody=`(
+      installation TEXT NOT NULL,room TEXT NOT NULL,actor TEXT NOT NULL,visit INTEGER NOT NULL CHECK(visit>=2),
+      request TEXT NOT NULL,first_pickup TEXT NOT NULL,head INTEGER NOT NULL CHECK(head>=3),bag_hash TEXT NOT NULL,
+      frame INTEGER NOT NULL CHECK(frame>=0),keeper TEXT NOT NULL CHECK(keeper='r2-orchard-hezi'),
+      revision INTEGER NOT NULL CHECK(revision=1),units TEXT NOT NULL,release_request TEXT,release_frame INTEGER,
+      CHECK((release_request IS NULL AND release_frame IS NULL) OR
+        (release_request IS NOT NULL AND release_request<>request AND release_frame IS NOT NULL AND release_frame>=frame)),
+      PRIMARY KEY(installation,actor,visit,request),UNIQUE(installation,actor,request),UNIQUE(installation,actor,release_request)
+    ) STRICT`;
+const indexBody=` ON ${table}(installation,actor,visit) WHERE release_request IS NULL`;
+const ownedSchema=new Map<string,{type:'table'|'index';sql:string|null}>([
+  [table,{type:'table',sql:`CREATE TABLE ${table}${tableBody}`}],
+  [liveIndex,{type:'index',sql:`CREATE UNIQUE INDEX ${liveIndex}${indexBody}`}],
+  ...[1,2,3].map(n=>[`sqlite_autoindex_${table}_${n}`,{type:'index',sql:null}] as const),
+]);
+const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
+const unknown=()=>deny('orchard-j-reservation-unconfirmed');
+const key=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v);
+const int=(v:unknown,min=0):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min;
+const hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const sameSeat=(a:Seat|null,b:Seat)=>!!a&&a.actorId===b.actorId&&a.visit===b.visit;
+const order=(a:JGrain,b:JGrain)=>a.issue-b.issue||a.ordinal-b.ordinal;
+const encode=(grains:readonly JGrain[])=>JSON.stringify(grains.map(g=>[g.issue,g.ordinal,g.pickupRequest,g.plant,g.visit]));
+const sorted=(g:readonly JGrain[])=>encode([...g].sort(order));
+function decode(raw:unknown,visit:number,head:number):readonly JGrain[]{
+  if(typeof raw!=='string')throw Error('Missing J allocation');
+  const v:unknown=JSON.parse(raw);
+  if(!Array.isArray(v)||v.length!==5)throw Error('Not five original units');
+  const units:JGrain[]=[];
+  for(const item of v){
+    if(!Array.isArray(item)||item.length!==5)throw Error('Invalid J allocation');
+    const [issue,ordinal,pickupRequest,plant,savedVisit]=item as unknown[];
+    if(!int(issue,3)||issue>head||(ordinal!==1&&ordinal!==2)||!key(pickupRequest)||
+       !int(plant,1)||plant>=issue||savedVisit!==visit)throw Error('Invalid original grain');
+    const grain=Object.freeze({issue,ordinal,pickupRequest,plant,visit});
+    if(units.length&&order(units.at(-1)!,grain)>=0)throw Error('Repeated or misplaced grain');
+    for(const g of units)if(g.issue===issue?(g.pickupRequest!==pickupRequest||g.plant!==plant):
+        (g.pickupRequest===pickupRequest||g.plant===plant))throw Error('Changed original grain lot');
+    units.push(grain);
+  }
+  if(encode(units)!==raw)throw Error('Noncanonical J allocation');
+  return Object.freeze(units);
+}
+const same=(a:Header|null,b:Header|null)=>a===b||!!a&&!!b&&sameSeat(a,b)&&a.request===b.request&&
+  a.firstPickupRequest===b.firstPickupRequest&&a.head===b.head&&a.digest===b.digest&&a.frame===b.frame&&
+  a.release===b.release&&a.releaseFrame===b.releaseFrame&&encode(a.units)===encode(b.units);
+const reply=(h:Header)=>Object.freeze({status:'own-orchard-j-reservation' as const,request:h.request,
+  visit:h.visit,frame:h.frame,state:h.release===null?'reserved' as const:'released' as const,
+  west:Object.freeze(h.units.slice(0,2)),east:Object.freeze(h.units.slice(2,4)),seed:h.units[4]!,
+  releaseRequest:h.release});
+
+export function bindOrchardJReservation<S>(host:Source<S>){
+  const {db,room,installation}=host;
+  const idle=()=>dawnCreekTransactionState(db)==='idle',active=()=>dawnCreekTransactionState(db)==='active';
+  let busy=false,held:Pending|undefined,root:object|undefined,schemaPin:string|undefined;
+  const schemaMatch='name COLLATE NOCASE IN (?,?) OR tbl_name COLLATE NOCASE=?';
+  const schemaKeys=[table,liveIndex,table];
+  const shadow=()=>db.get('SELECT 1 FROM temp.sqlite_schema WHERE '+schemaMatch+' LIMIT 1',schemaKeys)!==undefined;
+  function schemaIdentity(){
+    if(shadow())return undefined;
+    const rows=db.all('SELECT type,name,tbl_name,rootpage,sql FROM main.sqlite_schema WHERE '+schemaMatch+
+      ' ORDER BY name COLLATE BINARY LIMIT ?', [...schemaKeys,ownedSchema.size+1]);
+    if(rows.length!==ownedSchema.size||!rows.every(row=>{
+      const declared=typeof row.name==='string'?ownedSchema.get(row.name):undefined;
+      return !!declared&&row.type===declared.type&&row.tbl_name===table&&
+        row.sql===declared.sql&&int(row.rootpage,1);
+    }))return undefined;
+    return JSON.stringify(rows.map(row=>[row.name,row.rootpage]));
+  }
+  function install(){
+    if(!active()||shadow())throw Error('Missing original Orchard installation root or shadowed J schema');
+    db.exec(`CREATE TABLE main.${table}${tableBody};
+      CREATE UNIQUE INDEX main.${liveIndex}${indexBody}`);
+    schemaPin=schemaIdentity();
+    if(schemaPin===undefined||!active())throw Error('Unconfirmed original J schema');
+  }
+  function requireOriginalSchema(){
+    if(schemaPin===undefined||schemaIdentity()!==schemaPin)throw Error('Original J schema changed');
+  }
+  function read(a:Seat,request?:string):Header|null{
+    requireOriginalSchema();
+    const rows=db.all(`SELECT * FROM main.${table} WHERE installation=? AND actor=? AND visit=? AND `+
+      (request===undefined?'release_request IS NULL':'(request=? OR release_request=?)')+' LIMIT 2',
+      request===undefined?[installation,a.actorId,a.visit]:[installation,a.actorId,a.visit,request,request]);
+    if(rows.length>1)throw Error('Ambiguous original J history');
+    const r=rows[0];
+    if(!r)return null;
+    const now=host.frame();
+    if(r.room!==room||r.keeper!=='r2-orchard-hezi'||r.revision!==1||!key(r.request)||!key(r.first_pickup)||
+       !int(r.head,3)||!hash(r.bag_hash)||!int(r.frame)||r.frame>now||
+       (r.release_request===null?r.release_frame!==null:!key(r.release_request)||r.release_request===r.request||
+         !int(r.release_frame,r.frame)||r.release_frame>now))throw Error('Invalid original J reservation');
+    return {...a,request:r.request,firstPickupRequest:r.first_pickup,head:r.head,digest:r.bag_hash,frame:r.frame,
+      units:decode(r.units,a.visit,r.head),release:r.release_request as string|null,releaseFrame:r.release_frame as number|null};
+  }
+  function finish(c:Pending,valid:(a:Seat)=>boolean){
+    if(held!==c||!idle()||!valid(c.after))return unknown();
+    const seen=read(c.after,c.after.request);
+    if(!idle()||!valid(c.after))return unknown();
+    const committed=same(seen,c.after);
+    if(!committed&&!same(seen,c.before))return unknown();
+    held=undefined;
+    host.pause(false);
+    return committed?reply(c.after):deny('orchard-j-reservation-rolled-back');
+  }
+  function ownsActiveRoot(raw:object){return schemaPin!==undefined&&busy&&root===raw&&active();}
+  function reservedForSow(a:Seat){
+    if(!active()||held||busy)throw Error('Unknown J allocation boundary');
+    return read(a)?.units??null;
+  }
+  function mutate(s:S,request:unknown,releasing:boolean,targetRequest?:unknown){
+    if(held)return unknown();
+    const target=releasing&&key(targetRequest)?targetRequest:null;
+    if(schemaPin===undefined||busy||host.cropBusy()||!idle()||!key(request)||
+       (releasing&&(target===null||target===request)))return deny('bad-orchard-j-request');
+    busy=true;
+    const attempt:{pending?:Pending}={};
+    try {
+      const a=host.current(s,false);
+      if(!a||!int(a.visit,2)||!idle())return deny('no-own-orchard-visit');
+      const current=()=>active()&&sameSeat(host.current(s,false),a);
+      const out=db.transaction(()=>{
+        if(!current())return deny('no-own-orchard-visit');
+        const before=read(a);
+        const old=db.all(`SELECT visit FROM main.${table} WHERE installation=? AND actor=? AND (request=? OR release_request=?) LIMIT 2`,
+          [installation,a.actorId,request,request]);
+        if(old.length>1)throw Error('Ambiguous original J request');
+        if(old[0]&&old[0].visit!==a.visit)return deny('orchard-j-request-from-another-visit');
+        const exact=read(a,request);
+        if(releasing&&exact?.release===request)return exact.request===target?reply(exact):deny('orchard-j-cancel-target-conflict');
+        if(!releasing&&exact?.request===request)return reply(exact);
+        if(old.length||(!releasing&&before))return deny('orchard-j-request-conflict');
+        const frame=host.frame(),currentJ=()=>current()&&host.frame()===frame&&host.atJ(s,a)&&current();
+        if(!int(frame)||!currentJ())return deny('visit-original-j-desk');
+        if(releasing){
+          if(target===null)return deny('orchard-j-cancel-target-conflict');
+          const wanted=read(a,target);
+          if(!wanted||wanted.request!==target||wanted.release!==null||!same(wanted,before))
+            return deny('no-matching-active-orchard-j-reservation');
+          const after={...wanted,release:request,releaseFrame:frame};
+          requireOriginalSchema();
+          attempt.pending={before:wanted,after,request};
+          if(db.run(`UPDATE main.${table} SET release_request=?,release_frame=? WHERE installation=? AND actor=? AND visit=?
+            AND request=? AND release_request IS NULL`,[request,frame,installation,a.actorId,a.visit,target]).changes!==1||
+             !same(read(a,target),after)||read(a)!==null||!currentJ())throw Error('Unconfirmed J release');
+          return reply(after);
+        }
+        const token=Object.freeze({});
+        root=token;
+        const duty=()=>{const k=host.keeper(s,token);return k?.personId==='r2-orchard-hezi'&&k.revision===1&&k.frame===frame;};
+        const own=host.stock(s,a,token);
+        if(!own||own.units.length!==5||!duty()||!currentJ())return deny('need-five-original-grains-and-j-keeper');
+        const units=decode(sorted(own.units),a.visit,own.through);
+        const after:Header={...a,request,firstPickupRequest:own.firstPickupRequest,head:own.through,
+          digest:own.digest,frame,units,release:null,releaseFrame:null};
+        requireOriginalSchema();
+        attempt.pending={before:null,after,request};
+        if(db.run(`INSERT INTO main.${table}
+          (installation,room,actor,visit,request,first_pickup,head,bag_hash,frame,keeper,revision,units)
+          VALUES(?,?,?,?,?,?,?,?,?,'r2-orchard-hezi',1,?)`,
+          [installation,room,a.actorId,a.visit,request,own.firstPickupRequest,own.through,own.digest,frame,encode(units)]).changes!==1||
+           !same(read(a),after)||!currentJ()||!duty())throw Error('Unconfirmed J reservation');
+        const again=host.stock(s,a,token);
+        if(!again||again.firstPickupRequest!==own.firstPickupRequest||again.through!==own.through||
+           again.digest!==own.digest||sorted(again.units)!==encode(units)||!duty()||!currentJ())
+          throw Error('J original stock changed');
+        return reply(after);
+      });
+      root=undefined;
+      const c=attempt.pending;
+      if(!c)return idle()&&sameSeat(host.current(s,false),a)?out:deny('orchard-j-unavailable');
+      held=c;
+      host.pause(true);
+      return finish(c,b=>sameSeat(host.current(s,true),b));
+    }catch{
+      if(attempt.pending){held=attempt.pending;host.pause(true);return unknown();}
+      return deny('orchard-j-unavailable');
+    }finally{root=undefined;busy=false;}
+  }
+  function lookup(s:S,request:unknown){
+    if(schemaPin===undefined||held||busy||host.cropBusy()||!idle()||!key(request))return deny('orchard-j-unavailable');
+    busy=true;
+    try {
+      const a=host.current(s,false),r=a&&read(a,request);
+      return r&&(request===r.request||request===r.release)&&idle()&&sameSeat(host.current(s,false),r)
+        ?reply(r):deny('no-own-orchard-j-reservation');
+    }catch{return deny('orchard-j-unavailable');}finally{busy=false;}
+  }
+  function reconcile(s:S,request:unknown){
+    const c=held;
+    if(!c||busy||request!==c.request)return deny('no-held-orchard-j-reservation');
+    busy=true;
+    try{return finish(c,a=>sameSeat(host.current(s,true),a));}
+    catch{return unknown();}finally{busy=false;}
+  }
+  function settleRevoked(actor:string,visit:number,verified:()=>boolean){
+    const c=held;
+    if(!c||busy||c.after.actorId!==actor||c.after.visit!==visit)return false;
+    busy=true;
+    try{finish(c,verified);return !held;}catch{return false;}finally{busy=false;}
+  }
+  return {install,ownsActiveRoot,reservedForSow,hidesFreeStock:(a:Seat)=>read(a)?.release===null,
+    busy:()=>busy,held:()=>held!==undefined,reconcile,settleRevoked,
+    actions:Object.freeze({reserve:(s:S,request:string)=>mutate(s,request,false),
+      cancel:(s:S,reservationRequest:string,request:string)=>mutate(s,request,true,reservationRequest),lookup})};
+}

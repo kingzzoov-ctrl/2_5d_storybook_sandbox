@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
 import { ORCHARD_DAY_SHIFTS } from './r2_orchard_shifts.ts';
+import { ORCHARD_FIRST_GRAIN_RESERVATION } from './r2_orchard_j_reservation.ts';
 import { ORCHARD_FIRST_ROSTER } from './r2_orchard_first_roster.ts';
 import { isOrchardRoster, mountOrchardResidents, type OrchardRoster } from './r2_orchard_residents.ts';
 import { bindOrchardMills } from './r2_orchard_mills.ts';
@@ -14,7 +15,7 @@ import { WorldSim } from '../sim/world_sim.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { approach,gateAt,dryBankPaths,type LowlandsArea as Area } from './r2_lowlands_gates.ts';
-import { ORCHARD_MILL_RACES, buildOrchardMillRaces, FIRST_WHEAT, buildOrchardHighBank, ORCHARD_FIELDS, ORCHARD_PLOTS, buildOrchardValleyScene, ORCHARD_MAP, ORCHARD_CHAPTER as orchard } from '../world/chapters/orchard_valley_scene.ts';
+import { ORCHARD_MILL_RACES, buildOrchardMillRaces, FIRST_WHEAT, buildOrchardHighBank, ORCHARD_FIELDS, ORCHARD_NODES, ORCHARD_PLOTS, buildOrchardValleyScene, ORCHARD_MAP, ORCHARD_CHAPTER as orchard } from '../world/chapters/orchard_valley_scene.ts';
 import { createR2ProductionRegions } from '../world/r2_production_regions.ts';
 import { bindCreekWorkshopSupply } from '../sim/r2_creek_workshop_supply_host.ts';
 import { mountFormalCreekPost } from '../sim/r2_creek_formal_post.ts';
@@ -39,7 +40,8 @@ function same(a:FormalDawnCreekDomain,b:FormalDawnCreekDomain){
 }
 export interface R2LowlandsAuthority<S,J> extends Party<S> {
   opened():Readonly<{db:DawnOpeningRoomOptions['db'];domain:FormalDawnCreekDomain;dawnRoomId:string;creekRoomId:string;
-    orchard?:Readonly<{roomId:string;mapVersion:typeof ORCHARD_MAP;fieldRevision?:typeof ORCHARD_FIELDS;millRevision?:typeof ORCHARD_MILL_RACES;residents?:OrchardRoster;shifts?:typeof ORCHARD_DAY_SHIFTS}>}>|null;
+    orchard?:Readonly<{roomId:string;mapVersion:typeof ORCHARD_MAP;fieldRevision?:typeof ORCHARD_FIELDS;millRevision?:typeof ORCHARD_MILL_RACES;residents?:OrchardRoster;shifts?:typeof ORCHARD_DAY_SHIFTS;
+      grainReservation?:typeof ORCHARD_FIRST_GRAIN_RESERVATION}>}>|null;
   admissionOf(j:J):Readonly<FormalDawnCreekDomain & {actorId:string}>|null;
   seatOf(s:S):TrustedDawnCreekSeat|null;
   /** Read a still-authorized live session for this actor, not persisted identity alone. */
@@ -67,6 +69,7 @@ export interface R2LowlandsAuthority<S,J> extends Party<S> {
 export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     readonly creekRoomId:string;
     readonly orchardShifts?:typeof ORCHARD_DAY_SHIFTS;
+    readonly orchardGrainReservation?:typeof ORCHARD_FIRST_GRAIN_RESERVATION;
     readonly orchardResidents?:OrchardRoster;
     readonly orchardMills?:typeof ORCHARD_MILL_RACES;
     readonly orchardFields?:typeof ORCHARD_FIELDS;
@@ -75,7 +78,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   }, authority:R2LowlandsAuthority<S,J>){
   options=Object.freeze({...options,domain:Object.freeze({...options.domain})});
   const {db,roomId,creekRoomId,ownerId,domain}=options;
-  const {orchardRoomId,orchardFields,orchardMills,orchardResidents,orchardShifts}=options;
+  const {orchardRoomId,orchardFields,orchardMills,orchardResidents,orchardShifts,orchardGrainReservation}=options;
   const areas:readonly Area[]=orchardRoomId?[dawn,creek,orchard]:[dawn,creek];
   // An unverified/ambient SQL transaction is not an authoritative boundary
   // for either publishing hydraulics or returning durable route receipts.
@@ -92,7 +95,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     if(o?.db!==db||o.dawnRoomId!==roomId||o.creekRoomId!==creekRoomId||!same(o.domain,domain)||
        (orchardRoomId!==undefined&&(o.orchard?.roomId!==orchardRoomId||o.orchard.mapVersion!==ORCHARD_MAP||
          o.orchard.fieldRevision!==orchardFields||o.orchard.millRevision!==orchardMills||
-         o.orchard.residents!==orchardResidents||o.orchard.shifts!==orchardShifts))){
+         o.orchard.residents!==orchardResidents||o.orchard.shifts!==orchardShifts||
+         o.orchard.grainReservation!==orchardGrainReservation))){
       retired=true;return false;
     }
     return true;
@@ -103,6 +107,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   if(typeof roomId!=='string'||!/^r2:dawn:[a-zA-Z0-9._-]{1,88}$/.test(roomId)||
      typeof creekRoomId!=='string'||typeof ownerId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(ownerId)||
      (orchardRoomId!==undefined&&(typeof orchardRoomId!=='string'||!/^r2:orchard:[a-zA-Z0-9._-]{1,88}$/.test(orchardRoomId)))||
+     (orchardGrainReservation!==undefined&&(orchardGrainReservation!==ORCHARD_FIRST_GRAIN_RESERVATION||
+       orchardShifts!==ORCHARD_DAY_SHIFTS))||
      (orchardShifts!==undefined&&(orchardShifts!==ORCHARD_DAY_SHIFTS||orchardResidents!==ORCHARD_FIRST_ROSTER))||
      (orchardResidents!==undefined&&(!orchardFields||!isOrchardRoster(orchardResidents)))||
      (orchardMills!==undefined&&(!orchardFields||orchardMills!==ORCHARD_MILL_RACES))||
@@ -794,7 +800,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         services:{fixedChapter:()=>region===orchard?[]:[region],
           gameplay:()=>region!==orchard?['region-crossing']:orchardFields?
             ['high-bank-return','first-wheat','hand-harvest','terrace-readings',...(orchardMills?['mill-brake-trial']:[]),
-             ...(orchardResidents?['nearby-residents']:[]),...(orchardShifts?['orchard-day-shifts']:[])]:['high-bank-return']},
+             ...(orchardResidents?['nearby-residents']:[]),...(orchardShifts?['orchard-day-shifts']:[]),
+             ...(orchardGrainReservation?['orchard-j-first-grain-reservation']:[])]:['high-bank-return']},
       }))throw Error('Unregistered Lowlands room');
     }
   }
@@ -875,6 +882,25 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     store:writers.adapters[orchard],domain,installation,room:high.room,world:high.world,
     pause:value=>{wheatPaused=value;},
     revoked:(actor,visit)=>wheatPaused&&revokedWriter(actor,orchard,visit),
+    ...(orchardGrainReservation&&observations&&residents?{grainReservation:{
+      atJ(s:S,a:Readonly<{actorId:string;visit:number}>){
+        const w=high.world,physics=w.physics,body=physics.bodies.get(a.actorId),v=w.vitalsOf(a.actorId);
+        const live=observations.current(s),[x,y]=ORCHARD_NODES.farm;
+        if(live?.actorId!==a.actorId||live.visit!==a.visit||readOrchardSaveHold?.()!==false||
+           !body||body.id!==a.actorId||body.radius!==RADIUS_PLAYER||body.z!==0||
+           Math.floor(body.x)!==x||Math.floor(body.y)!==y||!v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||
+           !observations.clearFoot(a.actorId,ORCHARD_NODES.farm)||physics.isBlockedAt(body.x,body.y,body.radius))
+          return false;
+        for(const other of physics.bodies.values()){
+          if(other===body)continue;
+          if(![other.x,other.y,other.z,other.radius].every(Number.isFinite)||other.radius<=0||
+             (Math.abs(other.z-body.z)<=Math.max(other.radius,body.radius)&&
+              Math.hypot(other.x-body.x,other.y-body.y)<other.radius+body.radius))return false;
+        }
+        return w.physics===physics&&physics.bodies.get(a.actorId)===body;
+      },
+      keeper:(s:S,root:object)=>residents.farmInOwnedRoot(s,root),
+    }}:{}),
     seat(s,recovery){
       if(placing||transferring||recovery!==wheatPaused||!openedSave()||!ownsInstallation('ready'))return null;
       const a=recovery?verifiedSeat(s):seat(s);
@@ -944,7 +970,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     };
   }
   wheat?.mount();
-  const shifts=orchardShifts&&residents?residents.startShifts():null;
+  const shifts=orchardShifts&&residents?residents.startShifts(orchardGrainReservation?
+    root=>wheat?.ownsActiveJRoot(root)===true:undefined):null;
   // Only decorate the existing private lookup of a published pickup. Speech
   // does not drive the crop action, claim stock now, or attest any duty.
   type WheatActions=NonNullable<typeof wheat>['actions'];
@@ -1231,9 +1258,9 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       // Room steps also save current bodies and bags in the background.
       if(draining||placing||transferring||bridge.unconfirmedCrossing()!==null||!validSave())return false;
       for(const [actor,b] of bodies)if(!writers.current(actor,b.region,b.visit))return false;
-      // Restored mill water does not prove that the original SQLite root is
-      // idle. A room step can write metadata outside the protected asset save.
-      if(mills&&dawnCreekTransactionState(db)!=='idle')return false;
+      // Restored mill water does not prove that the original SQLite root is idle.
+      // J reservations use the same root. Room steps can write metadata outside the asset save.
+      if((mills||orchardGrainReservation)&&dawnCreekTransactionState(db)!=='idle')return false;
       opening.runtime.step(null);rt.step(null);high?.room.step(null);shore.afterMobTick();return true;
     },
     // Actual stage hosts stay server-only. The room owner uses them for private render/input and shutdown.

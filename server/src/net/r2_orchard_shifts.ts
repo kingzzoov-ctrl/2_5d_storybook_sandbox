@@ -86,7 +86,7 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
   };
 
   function mount(store:LivingWorldStore,live:NpcLive,current:()=>boolean,
-      visible:(s:S,id:string,x:number,y:number)=>boolean){
+      visible:(s:S,id:string,x:number,y:number,root?:object)=>boolean,ownsJRoot?: (root:object)=>boolean){
     const scene:R2ResidentScene={...scope,instanceId:installation,regionKey:ORCHARD_CHAPTER};
     const registry=createR2ResidentRoleRegistry(desks.map(d=>({
       roleKey:role(d),roleId:plans[d].id,regionKey:ORCHARD_CHAPTER,mapVersion:ORCHARD_MAP,
@@ -101,6 +101,7 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
       existingAppointments:()=>[],
       approvedChange:d=>installing?{kind:'appoint',roleKey:role(d),personId:plans[d].person,expectedRevision:0}:null,
       viewer:()=>null,
+      ...(ownsJRoot===undefined?{}:{ownsAttendanceRoot:ownsJRoot}),
       onDuty(now,key,id){
         const a=arrivals.get(id);
         return !!a&&role(a.desk)===key&&assignment(id)===a.desk&&now.frame>=a.frame&&
@@ -118,9 +119,11 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
     });
     installing=false;
     if(db.isTransactionActive?.()!==false||!current())throw Error('Unconfirmed Orchard shifts');
-    function inspect(s:S,desk:Desk){
+    function inspect(s:S,desk:Desk,root?:object){
+      const permitted=()=>root===undefined?db.isTransactionActive?.()===false:
+        desk==='farm'&&db.isTransactionActive?.()===true&&ownsJRoot?.(root)===true;
       try{
-        if(db.isTransactionActive?.()!==false||!current())return waiting('unavailable');
+        if(!permitted()||!current())return waiting('unavailable');
         const a=host.current(s),frame=w.frame;
         if(!a)return waiting('no-current-visit');
         const person=plans[desk].person,foot=ORCHARD_NODES[desk],p=w.playerPosition(a.actorId);
@@ -130,17 +133,21 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
         if(!host.clearFoot(a.actorId,foot)||!host.clearFoot(a.actorId,plans[desk].at))
           return waiting('station-occupied');
         if(assignment(person)!==desk)return waiting(w.isNightNow()?'night':'other-shift');
-        const witness=roles.attendingHolder(role(desk),person);
-        if(!witness||witness.frame!==frame||witness.revision!==1||!visible(s,person,witness.x,witness.y))
+        const witness=root===undefined?roles.attendingHolder(role(desk),person):
+          roles.attendingHolderInOwnedRoot(role(desk),person,root);
+        if(!witness||witness.frame!==frame||witness.revision!==1||!visible(s,person,witness.x,witness.y,root))
           return waiting('no-verified-attendance');
         const b=host.current(s);
         if(b?.actorId!==a.actorId||b.visit!==a.visit||!current()||frame!==w.frame||
-           !pins[desks.indexOf(desk)]!.every(pin=>pin())||db.isTransactionActive?.()!==false)
+           !pins[desks.indexOf(desk)]!.every(pin=>pin())||!permitted())
           return waiting('station-changed');
         return Object.freeze({status:'on-duty' as const,desk,role:role(desk),visit:a.visit,...witness});
       }catch{return waiting('unavailable');}
     }
-    return {retire:roles.retireInstance,actions:Object.freeze({
+    return {retire:roles.retireInstance,farmInOwnedRoot:(s:S,root:object)=>{
+      const fact=inspect(s,'farm',root);
+      return fact.status==='on-duty'?fact:null;
+    },actions:Object.freeze({
       farm:(s:S)=>inspect(s,'farm'),west:(s:S)=>inspect(s,'west'),
       east:(s:S)=>inspect(s,'east'),ferry:(s:S)=>inspect(s,'ferry'),
     })};

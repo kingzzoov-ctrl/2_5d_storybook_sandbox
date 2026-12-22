@@ -6,8 +6,13 @@ import type { WorldSim } from '../sim/world_sim.ts';
 import { ORCHARD_PLOTS } from '../world/chapters/orchard_valley_scene.ts';
 import { dawnCreekTransactionState } from './r2_dawn_creek_formal_host.ts';
 import type { RoomRuntime } from './room.ts';
+import { bindOrchardJReservation, type JGrain, type JStock } from './r2_orchard_j_reservation.ts';
 
 type Seat=Readonly<{actorId:string;visit:number}>;
+export type OrchardJHost<S>=Readonly<{
+  atJ(s:S,a:Seat):boolean;
+  keeper(s:S,root:object):Readonly<{frame:number;revision:number;personId:string}>|null;
+}>;
 type Origin=Readonly<{actorId:string;after:string;request:string;visit?:number;sameSingletonBody?:(()=>boolean)|undefined}>;
 type Plant=NonNullable<ReturnType<WorldSim['plantHandWheat']>>;
 type Lot=NonNullable<ReturnType<Plant['harvest']>>;
@@ -32,6 +37,7 @@ interface Host<S>{
   digest(actor:string):string;
   pause(value:boolean):void;
   revoked(actor:string,visit:number):boolean;
+  grainReservation?:OrchardJHost<S>;
 }
 const table='r2_orchard_crop_cycle_v1';
 // A first stock proof stays bounded. Longer or uncertain chains keep the old crop actions.
@@ -54,6 +60,12 @@ export function bindOrchardCrops<S>(host:Host<S>){
   // Hold same-live-world continuity only after the original finish succeeds.
   let publishedFirstPair:FirstPair|undefined,publishedStock:ExactStock|undefined;
   let nativeWitnessInstalled=false;
+  const reservation=host.grainReservation;
+  const j=reservation===undefined?null:bindOrchardJReservation<S>({
+    db,room:room.id,installation,current:(s,recovery)=>host.seat(s,recovery),frame:()=>w.frame,stock:readStockAtJ,
+    atJ:(s,a)=>reservation.atJ(s,a),keeper:(s,root)=>reservation.keeper(s,root),
+    cropBusy:()=>busy||held!==undefined,pause:value=>host.pause(value),
+  });
   function install(){
     if(!active())throw Error('No crop installation transaction');
     db.exec(`CREATE TABLE ${table} (
@@ -71,6 +83,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
          seed_ordinal IS NOT NULL AND seed_ordinal IN (1,2))),
       UNIQUE(plant,action),UNIQUE(installation,seed_issue,seed_ordinal)
     ) STRICT`);
+    j?.install();
     nativeWitnessInstalled=true;
   }
   function read(request?:string){
@@ -244,7 +257,8 @@ export function bindOrchardCrops<S>(host:Host<S>){
         raw.seed_issue===(step.unit?.issue??null)&&raw.seed_ordinal===(step.unit?.ordinal??null);
     })&&stock.original()&&active();
   }
-  function stockForNext(r:Row,origin:Origin,live:Live|undefined,first:FirstPair|undefined,oldUnit:SeedUnit|null):
+  function stockForNext(r:Row,origin:Origin,live:Live|undefined,first:FirstPair|undefined,oldUnit:SeedUnit|null,
+      locked:readonly JGrain[]|null):
       ExactStock|undefined {
     try {
       if(first) {
@@ -264,14 +278,18 @@ export function bindOrchardCrops<S>(host:Host<S>){
          !sameStockHead(stock,head,origin)||!settledWheat(r,stock.free.length))return undefined;
       let unit:SeedUnit|null=null,issued=false,free=stock.free;
       if(r.action==='sow') {
-        const firstFree=free[0];
-        // Same-lot twins are labeled in the existing first/second order.
-        // A fungible debit across different source lots identifies no single grain.
-        if(!firstFree||!free.every(g=>g.issue===firstFree.issue)||
+        const sameUnit=(a:JGrain,b:JGrain)=>a.issue===b.issue&&a.ordinal===b.ordinal&&a.visit===b.visit&&
+          a.plant===b.plant&&a.pickupRequest===b.pickupRequest;
+        if(locked&&!locked.every(a=>free.some(b=>sameUnit(a,b))))return undefined;
+        const available=locked?free.filter(a=>!locked.some(b=>sameUnit(a,b))):free;
+        const firstFree=available[0];
+        // The native crop debit remains one #123. Never label it as a reserved unit
+        // or guess across different unreserved lots.
+        if(!firstFree||!available.every(g=>g.issue===firstFree.issue)||
            (firstFree.issue===3?oldUnit===null||oldUnit.issue!==3||oldUnit.ordinal!==firstFree.ordinal:oldUnit!==null))
           return undefined;
         unit={issue:firstFree.issue,ordinal:firstFree.ordinal};
-        free=free.slice(1);
+        free=free.filter(g=>g!==firstFree);
       } else {
         if(!live||!stock.steps.some(step=>step.row===live.seed&&step.unit!==null))return undefined;
         if(r.action==='pickup') {
@@ -298,6 +316,15 @@ export function bindOrchardCrops<S>(host:Host<S>){
       return Object.freeze({firstPickupRequest:stock.first.pickup.request,visit:a.visit,
         through:head.seq,units:Object.freeze([...stock.free])});
     }catch{return null;}
+  }
+  /** The next writer re-reads inside its own root; the standalone snapshot is never a credential. */
+  function readStockAtJ(s:S,a:Seat,root:object):JStock|null{
+    const stock=publishedStock,head=last,source=host.source(),frame=w.frame;
+    if(!active()||j?.ownsActiveRoot(root)!==true||!stock||!head||!source||head.actorId!==a.actorId||head.visit!==a.visit||!current(s,a)||
+       !same(read(),head)||!sameStockHead(stock,head,source)||
+       !settledWheat({...a,source:source.after,before:head.after},stock.free.length)||
+       w.frame!==frame||!stock.original()||!current(s,a)||!active())return null;
+    return Object.freeze({firstPickupRequest:stock.first.pickup.request,through:head.seq,digest:head.after,units:stock.free});
   }
   function current(s:S,row:Seat,recovery=false){
     const seat=host.seat(s,recovery),source=host.source();
@@ -364,8 +391,8 @@ export function bindOrchardCrops<S>(host:Host<S>){
     return result(r);
   }
   function run(s:S,request:unknown,action:Action,plot:number,plant?:number){
-    if(held)return unknown();
-    if(busy||!idle()||!valid(request)||!Number.isInteger(plot)||plot<1||plot>ORCHARD_PLOTS.length||
+    if(held||j?.held())return unknown();
+    if(busy||j?.busy()||!idle()||!valid(request)||!Number.isInteger(plot)||plot<1||plot>ORCHARD_PLOTS.length||
        (action!=='sow'&&!Number.isSafeInteger(plant)))return deny('invalid-crop-action');
     busy=true;
     const attempt:{pending?:Attempt}={};
@@ -379,6 +406,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
         if(prior)return prior.actorId===actorId&&prior.source===source.after&&prior.visit===visit&&
           prior.action===action&&prior.plot===plot&&(action==='sow'||prior.plant===plant)?
           result(prior):deny('crop-request-conflict');
+        const locked=action==='sow'?j?.reservedForSow(a)??null:null;
         const seq=(last?.seq??0)+1,credit=last?.balance??1;
         const balance=credit+(action==='sow'?-1:action==='pickup'?2:0);
         if(balance<0||!Number.isSafeInteger(seq)||!Number.isSafeInteger(balance))return deny('no-earned-seed');
@@ -394,8 +422,9 @@ export function bindOrchardCrops<S>(host:Host<S>){
         const firstPair=firstPairForPickup(row,source,c.previous);
         if(firstPair)c.firstPair=firstPair;
         const unit=firstPairUnit(row,source);
-        c.stock=stockForNext(row,source,c.previous,c.firstPair,unit);
+        c.stock=stockForNext(row,source,c.previous,c.firstPair,unit,locked);
         const mark=c.stock?.steps.at(-1);
+        if(locked&&!mark?.unit)return deny('orchard-first-grains-reserved-or-free-grain-unconfirmed');
         attempt.pending=c;
         if(action!=='harvest'){
           const plan=room.stageVisitFarm(store,actorId,x,y,action,()=>physical(c));
@@ -407,7 +436,8 @@ export function bindOrchardCrops<S>(host:Host<S>){
           row.after=host.digest(actorId);
         }
         if(!allowed()||!same(last,read())||addReceipt(row,natural,mark?.unit??unit,mark?.issued===true).changes!==1||
-           !confirmReceipt(c)||!same(read(),row)||!allowed()||host.digest(actorId)!==row.after||
+           !confirmReceipt(c)||(locked!==null&&c.stock===undefined)||
+           !same(read(),row)||!allowed()||host.digest(actorId)!==row.after||
            (c.plan&&!c.plan.current())||!active())throw Error('Unconfirmed crop settlement');
         c.written=true;
         return result(row);
@@ -423,12 +453,13 @@ export function bindOrchardCrops<S>(host:Host<S>){
     }finally{busy=false;}
   }
   function reconcile(s:S,request:unknown){
+    if(j?.held())return j.reconcile(s,request);
     if(busy||!held||request!==held.row.request)return deny('no-held-crop');
     busy=true;
     try{return finish(held,a=>current(s,a,true));}catch{return unknown();}finally{busy=false;}
   }
   function inspect(s:S,request?:unknown){
-    if(busy||held||!idle())return deny('crop-unavailable');
+    if(busy||held||j?.busy()||j?.held()||!idle())return deny('crop-unavailable');
     busy=true;
     try{
       const a=host.seat(s,false);
@@ -441,7 +472,9 @@ export function bindOrchardCrops<S>(host:Host<S>){
       for(const p of plots.values())if(!backed(p))return unknown();
       const cells=Array.from(plots,([plot,p])=>Object.freeze({plot,plant:p.plant,
         progress:p.lot?null:p.crop.progress(),ground:p.lot?.present()?2:0}));
-      const firstPair=readFirstPair(s,a),ownGrownStock=readOwnGrownStock(s,a);
+      const firstPair=readFirstPair(s,a);
+      let ownGrownStock:ReturnType<typeof readOwnGrownStock>=null;
+      try{if(!j?.hidesFreeStock(a))ownGrownStock=readOwnGrownStock(s,a);}catch{/* Only omit the optional stock proof. */}
       if(cells.some(c=>c.progress===null&&c.ground!==2)||!current(s,a)||!idle())return unknown();
       return Object.freeze({status:'own-crops' as const,earned:last?.balance??1,plots:Object.freeze(cells),
         ...(firstPair===null?{}:{firstPair}),...(ownGrownStock===null?{}:{ownGrownStock})});
@@ -450,6 +483,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
   // No client session or request is minted. Only the internal attempt
   // already held for this exact, explicitly revoked visit may be completed.
   function settleRevoked(actor:string,visit:number){
+    if(j?.held())return j.settleRevoked(actor,visit,()=>host.revoked(actor,visit));
     const c=held;
     if(!c||busy||c.row.actorId!==actor||c.row.visit!==visit)return false;
     busy=true;
@@ -458,7 +492,8 @@ export function bindOrchardCrops<S>(host:Host<S>){
       return !held;
     }catch{return false;}finally{busy=false;}
   }
-  return {install,settleRevoked,actions:Object.freeze({inspect,reconcile,
+  return {install,settleRevoked,ownsActiveJRoot:(root:object)=>j?.ownsActiveRoot(root)===true,
+    actions:Object.freeze({inspect,reconcile,...(j?{grainReservation:j.actions}:{}),
     sow:(s:S,request:string,plot:number)=>run(s,request,'sow',plot),
     harvest:(s:S,request:string,plot:number,plant:number)=>run(s,request,'harvest',plot,plant),
     pickup:(s:S,request:string,plot:number,plant:number)=>run(s,request,'pickup',plot,plant),
