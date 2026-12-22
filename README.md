@@ -167,6 +167,12 @@
 
 **居民狩猎本人身份：** [#813](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/813) 已合：仅原普通真近景成年居民，同原附挂与真实本体 ID/位置取一次原狩猎感知与预约，不按同坐标首人借预约；原距离、威胁、玩家避让、经验/掉落及其他模式不变。仅静审，未运行。
 
+**居民原猎物移动：** [#819](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/819) 已合：仅原普通近景成年居民已保留同一只可核猎物的原预约时，随原扫描更新这只猎物的脚位；不重选、不增扫描，不改避让、经验、掉落或其他模式。仅静审，未运行。
+
+**普通手机本人背包：** [#820](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/820) 已合：普通手机背包只显示当前同一实际连接、入场身份和最新本人完整包；未知显示等待，真实空包才显示为空。只可点查本次已经画出的物品，不新增拖放、装备、丢弃或服务器动作；离线、演示和桌面不变。仅静审，未做真机。
+
+**原生儿童本人到龄：** [#821](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/821) 已合：原普通已证出生后辈在原生当前同房、同出生时钟及两亲本人记录均对上且无同号冷档时，只在原事务更新当前阶段，保留其余最新数据。仅静审，未运行。
+
 **普通居民与战斗：** [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
 **河原原批续播：** [#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
@@ -202,7 +208,7 @@
 
 **战斗待审：** [#620](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/620) 普通草甸与现有演示共用的野猪锁向移动草稿；装备槽和真实技能仍未接。不合入、不运行测试。
 
-**制作入口：** [九区 × 八项制作缺口与里程碑](docs/R2-PRODUCTION-INTEGRATION.md)；领取工程子项见[六路任务板](docs/R2-TASK-BOARD.md#当前六路认领)。当前推进世界、玩法、任务等非美术工程，[美术资产](docs/R2-STEPS-ART.md)暂停。现有角色方向和场景、界面素材只作历史参考，不是批准量产的基准。受信新三房可选[河原五田与唯一原株](docs/R2-ORCHARD-FIRST-WHEAT.md)；[河原双磨试转](docs/R2-ORCHARD-MILL-RACES.md)尚不启用。普通 R2 入口未开。暂不运行测试；审核合并与发布验收分开。
+**制作入口：** [九区 × 八项制作缺口与里程碑](docs/R2-PRODUCTION-INTEGRATION.md)；领取工程子项见[六路任务板](docs/R2-TASK-BOARD.md#当前六路认领)。当前推进世界、玩法、任务等非美术工程，[美术资产](docs/R2-STEPS-ART.md)暂停。现有角色方向和场景、界面素材只作历史参考，不是批准量产的基准。受信新三房可选[河原五田与唯一原株](docs/R2-ORCHARD-FIRST-WHEAT.md)；[河原双磨试转](docs/R2-ORCHARD-MILL-RACES.md)与 J 分签、M/N 实磨、K 本地交托的可选代码已合，均未启用；正式个人章与运输未接。普通 R2 入口未开。暂不运行测试；审核合并与发布验收分开。
 
 **晨曦群岛 R2 开发中，尚未开放试玩。** 制作状态更新于 2026-12-20 15:05（UTC+8）。普通 V1 [#505](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/505) 已在玩家明确倒地时先拒绝河谷祭品，不扣材料；[#508](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/508) 把三条给阿岭送口信的催办改指向广场南边的篝火茶座。四项[制作卡 #504](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/504)不是已接入玩法。[#510](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/510) 与 [#511](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/511) 校正炼金失败和部分回滚的反馈，[#512](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/512) 将桌面主线第二步指向「制作配方」。[#520](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/520) 补阿榫发石镐后的黄铜采集和首锭指引。[#526](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/526) 给糖霜旧差事补跳跳菇的两处来源和原陆路。[九区可玩覆盖](docs/R2-WORLD-PLAYABILITY-COVERAGE.md)区分 V1、受信装配与隔离玩法。普通旧柜台后端曾合 [#231](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/231)；当前浏览器手机货架入口仍待复核，不计当前可用功能。[#347](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/347) 新增普通手机本人果茶自用，也未做真机体验。[交付板](docs/DELIVERY-BOARD.md)另列普通路径和低地服务端最近合入，以及正式入口仍缺什么。
 
