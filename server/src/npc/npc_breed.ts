@@ -621,6 +621,13 @@ interface ForwardBirthParent {
   personId: string;
 }
 
+type ColdParentBirthRef = Readonly<{
+  side: 0 | 1;
+  birthNpcId: string;
+  bornAtMs: number;
+  seatTransferAtMs: number;
+}>;
+
 export interface ForwardResidentBirth {
   rule: typeof FORWARD_PERSON_RULE;
   roomId: string;
@@ -628,6 +635,8 @@ export interface ForwardResidentBirth {
   bornAtMs: number;
   parents: [ForwardBirthParent, ForwardBirthParent];
   readonly componentCandidates?: OrdinaryBornComponentCandidates;
+  /** Optional same-room birth anchors, never a second identity or a family-tree grant. */
+  readonly coldParentBirthRefsV1?: readonly ColdParentBirthRef[];
 }
 
 export interface ForwardSeatPerson {
@@ -655,6 +664,28 @@ function readForwardBirthParent(raw: unknown): ForwardBirthParent | undefined {
   return { seatId: raw.seatId, personId: raw.personId };
 }
 
+function readColdParentBirthRefs(
+  raw: unknown, parents: readonly [ForwardBirthParent, ForwardBirthParent], childBornAt: number,
+): readonly ColdParentBirthRef[] | undefined {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 2 ||
+      !Number.isSafeInteger(childBornAt) || childBornAt <= 0) return undefined;
+  const refs: ColdParentBirthRef[] = [];
+  let lastSide = -1;
+  for (const item of raw) {
+    if (!isRecord(item) || Object.keys(item).length !== 4) return undefined;
+    const { side, birthNpcId, bornAtMs, seatTransferAtMs } = item;
+    if ((side !== 0 && side !== 1) || side <= lastSide ||
+        typeof birthNpcId !== 'string' || !birthNpcIdPattern.test(birthNpcId) ||
+        parents[side].personId !== bornPersonId(birthNpcId) ||
+        typeof bornAtMs !== 'number' || !Number.isSafeInteger(bornAtMs) || bornAtMs < 0 ||
+        typeof seatTransferAtMs !== 'number' || !Number.isSafeInteger(seatTransferAtMs) ||
+        seatTransferAtMs - bornAtMs < CHILD_GROWTH_MS || seatTransferAtMs >= childBornAt) return undefined;
+    refs.push(Object.freeze({ side, birthNpcId, bornAtMs, seatTransferAtMs }));
+    lastSide = side;
+  }
+  return Object.freeze(refs);
+}
+
 function parseForwardBirth(raw: unknown, roomId: string): ForwardResidentBirth | undefined {
   if (!isRecord(raw) || raw.rule !== FORWARD_PERSON_RULE || raw.roomId !== roomId ||
       typeof raw.birthNpcId !== 'string' || !birthNpcIdPattern.test(raw.birthNpcId) ||
@@ -667,9 +698,12 @@ function parseForwardBirth(raw: unknown, roomId: string): ForwardResidentBirth |
       a.seatId >= b.seatId || a.seatId === raw.birthNpcId || b.seatId === raw.birthNpcId ||
       a.personId === b.personId || a.personId === own || b.personId === own) return undefined;
   const birth = { roomId, birthNpcId: raw.birthNpcId, bornAtMs };
+  const parents: ForwardResidentBirth['parents'] = [a, b];
   const componentCandidates = readOrdinaryBornComponentCandidates(birth, raw.componentCandidates);
-  return { rule: FORWARD_PERSON_RULE, ...birth, parents: [a, b],
-    ...(componentCandidates === undefined ? {} : { componentCandidates }) };
+  const coldParentBirthRefsV1 = readColdParentBirthRefs(raw.coldParentBirthRefsV1, parents, bornAtMs);
+  return { rule: FORWARD_PERSON_RULE, ...birth, parents,
+    ...(componentCandidates === undefined ? {} : { componentCandidates }),
+    ...(coldParentBirthRefsV1 === undefined ? {} : { coldParentBirthRefsV1 }) };
 }
 
 /** 解读原生出生行的前向证；调用方仍须先核真普通文件库的同房范围。 */
@@ -903,25 +937,48 @@ export function archiveOrdinaryResidentBirth(
       !sameResidentBirth(saved.birth, birth)) throw new Error('ORDINARY_BIRTH_ARCHIVE_NOT_CONFIRMED');
 }
 
-function forwardParentArchiveAgrees(store: LivingWorldStore, person: ForwardSeatPerson, nowMs: number): boolean {
+/** Called after the incoming child's original archive in the same native handover root. */
+export function recheckColdParentBirthRefsForHandover(
+  store: LivingWorldStore, birth: ForwardResidentBirth, handedOverAt: number,
+): ForwardResidentBirth {
+  const { coldParentBirthRefsV1: refs, ...origin } = birth;
+  if (refs === undefined) return birth;
+  const child = readBornArchive(store, birth.roomId, birth.birthNpcId, handedOverAt);
+  if (child.kind !== 'confirmed' || child.exit !== 'seat-transfer' ||
+      child.archivedAt !== handedOverAt || !sameResidentBirth(child.birth, birth)) return origin;
+  const verified = refs.filter((ref) => {
+    const parent = readBornArchive(store, birth.roomId, ref.birthNpcId, birth.bornAtMs);
+    return parent.kind === 'confirmed' && parent.exit === 'seat-transfer' &&
+      parent.archivedAt === ref.seatTransferAtMs && parent.birth.bornAtMs === ref.bornAtMs &&
+      child.birth.parents[ref.side].personId === bornPersonId(parent.birth.birthNpcId);
+  });
+  return verified.length === 0 ? origin : { ...origin, coldParentBirthRefsV1: Object.freeze(verified) };
+}
+
+function readForwardParentArchiveBasis(
+  store: LivingWorldStore, person: ForwardSeatPerson, nowMs: number,
+): { cold?: Omit<ColdParentBirthRef, 'side'> } | undefined {
   const origin = person.origin;
   const observed = origin === undefined ? observedPersonPattern.exec(person.personId) : null;
   const anchorId = origin?.birthNpcId ?? observed?.[1];
-  if (anchorId === undefined) return false;
+  if (anchorId === undefined) return undefined;
   const proof = readBornArchive(store, person.roomId, anchorId, nowMs);
-  if (proof.kind === 'unrecorded') return true; // Keep the old live marker; this is not a proven archive.
-  if (proof.kind !== 'confirmed') return false;
+  if (proof.kind === 'unrecorded') return {}; // Keep the old live marker without a new cold reference.
+  if (proof.kind !== 'confirmed') return undefined;
   if (origin !== undefined) {
-    return proof.exit === 'seat-transfer' && proof.archivedAt <= nowMs && sameResidentBirth(origin, proof.birth);
+    if (proof.exit !== 'seat-transfer' || proof.archivedAt > nowMs ||
+        !sameResidentBirth(origin, proof.birth)) return undefined;
+    return { cold: { birthNpcId: proof.birth.birthNpcId, bornAtMs: proof.birth.bornAtMs, seatTransferAtMs: proof.archivedAt } };
   }
   const side = observed?.[2] === '0' ? 0 : 1;
   const parent = proof.birth.parents[side];
-  return parent.seatId === person.seatId && parent.personId === person.personId;
+  // An observed anchor is that person's earlier child, not the person’s own birth.
+  return parent.seatId === person.seatId && parent.personId === person.personId ? {} : undefined;
 }
 
 function markForwardBirthParent(
   store: LivingWorldStore, parent: NpcRow, child: NpcRow, side: 0 | 1, nowMs: number,
-): { row: NpcRow; personId: string } | undefined {
+): { row: NpcRow; personId: string; coldParentBirthRef?: ColdParentBirthRef } | undefined {
   const life = forwardSeatLife(parent);
   /* 普通慢拍先取健康快照、再换位；本拍接位者不借前任快照签新出生证。 */
   if (life === undefined || life.bornAtMs === nowMs) return undefined;
@@ -929,7 +986,13 @@ function markForwardBirthParent(
   if (store.getGenealogy(parent.npcId) !== null) return undefined;
   const current = readForwardSeatPerson(store, parent);
   if (current !== undefined) {
-    return forwardParentArchiveAgrees(store, current, nowMs) ? { row: parent, personId: current.personId } : undefined;
+    const basis = readForwardParentArchiveBasis(store, current, nowMs);
+    if (basis === undefined) return undefined;
+    const cold = basis.cold;
+    // Only the earlier archive from this actual incumbent's time of taking the seat counts.
+    const coldParentBirthRef = cold !== undefined && cold.seatTransferAtMs === life.bornAtMs
+      ? { side, ...cold } : undefined;
+    return { row: parent, personId: current.personId, ...(coldParentBirthRef === undefined ? {} : { coldParentBirthRef }) };
   }
   if (Object.prototype.hasOwnProperty.call(life, 'nativePersonV1')) return undefined;
   const nativePersonV1: ForwardSeatPerson = {
@@ -948,10 +1011,15 @@ function recordForwardBirth(
   if (left === undefined || right === undefined || left.personId === right.personId || !isRecord(breed)) return undefined;
   const birth = { roomId: child.roomId, birthNpcId: child.npcId, bornAtMs: nowMs };
   const componentCandidates = makeOrdinaryBornComponentCandidates(birth);
+  const parents: ForwardResidentBirth['parents'] = [
+    { seatId: first.npcId, personId: left.personId }, { seatId: second.npcId, personId: right.personId },
+  ];
+  const knownRefs = [left.coldParentBirthRef, right.coldParentBirthRef].filter((ref) => ref !== undefined);
+  const coldParentBirthRefsV1 = readColdParentBirthRefs(knownRefs, parents, nowMs);
   const nativeBirthV1: ForwardResidentBirth = {
-    rule: FORWARD_PERSON_RULE, ...birth,
-    parents: [{ seatId: first.npcId, personId: left.personId }, { seatId: second.npcId, personId: right.personId }],
+    rule: FORWARD_PERSON_RULE, ...birth, parents,
     ...(componentCandidates === undefined ? {} : { componentCandidates }),
+    ...(coldParentBirthRefsV1 === undefined ? {} : { coldParentBirthRefsV1 }),
   };
   return {
     child: { ...child, state: { ...child.state, breed: { ...breed, nativeBirthV1 } } },
