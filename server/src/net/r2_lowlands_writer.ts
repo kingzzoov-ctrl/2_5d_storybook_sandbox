@@ -2,6 +2,7 @@
  * freshly constructed world to overwrite the previous installation's save. */
 import { createHash, randomUUID } from 'node:crypto';
 import { SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
+import { exactOriginalCreekWitnessTable } from '../db/r2_native_creek_witness_schema.ts';
 import {
   observePlayerLedger, PLAYER_EQUIPMENT_TABLE, STARTING_INVENTORY_TABLE,
   type KeyParts, type Row,
@@ -10,6 +11,11 @@ import type { FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
 
 import type { LowlandsArea as Area } from './r2_lowlands_gates.ts';
 const table='r2_lowlands_character_writer_v1';
+const writerDdl=`CREATE TABLE IF NOT EXISTS ${table} (
+    actor TEXT PRIMARY KEY, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL,
+    owner TEXT NOT NULL, room_id TEXT NOT NULL, region TEXT NOT NULL, map TEXT NOT NULL,
+    visit INTEGER NOT NULL CHECK(visit>=0), ledger_hash TEXT, profile_room TEXT, profile_hash TEXT
+  ) STRICT`;
 const guarded=new Set(['users','room_players',PLAYER_EQUIPMENT_TABLE,STARTING_INVENTORY_TABLE]);
 const scope='world_save=? AND save_epoch=? AND content_rev=? AND actor=? AND owner=? AND room_id=? AND region=? AND map=? AND visit=?';
 function requireOne(changes:number) {
@@ -118,11 +124,7 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
     available:()=>boolean,canWrite:()=>boolean) {
   // users.id is file-wide. Scoping the PK by room, epoch or revision would
   // allow two owners to mutate the same users row. No expiry or login takeover.
-  db.exec(`CREATE TABLE IF NOT EXISTS ${table} (
-    actor TEXT PRIMARY KEY, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL,
-    owner TEXT NOT NULL, room_id TEXT NOT NULL, region TEXT NOT NULL, map TEXT NOT NULL,
-    visit INTEGER NOT NULL CHECK(visit>=0), ledger_hash TEXT, profile_room TEXT, profile_hash TEXT
-  ) STRICT`);
+  db.exec(writerDdl);
   const owner=randomUUID(), base=[domain.worldSaveId,domain.saveEpoch,domain.contentRevision];
   const mounted=new Map<string,{region:Area;visit:number}>();
   function roomFor(region:Area){
@@ -250,6 +252,25 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
       const seat=mounted.get(actor);
       if(!seat||seat.region!==region||seat.visit!==visit)return false;
       try {receipt(actor,region,visit);return true;} catch {return false;}
+    },
+    /** No callbacks: the original mounted writer and main-store visit through C1's own commit. */
+    pinCreekWitnessWriter(actor:string,visit:number){
+      const region='creek-bay',seat=mounted.get(actor);
+      if(seat?.region!==region||seat.visit!==visit)return null;
+      const current=(inside:boolean)=>{
+        if(mounted.get(actor)!==seat||db.isTransactionActive?.()!==inside)return false;
+        try{
+          if(!exactOriginalCreekWitnessTable(db,table,writerDdl,true,true))return false;
+          const proof=db.all(`SELECT ledger_hash,profile_room FROM main.${table}
+            JOIN main.r2_dawn_creek_active_visit USING(world_save,save_epoch,content_rev,actor,region,map,visit)
+            WHERE ${scope} LIMIT 2`,args(actor,region,visit));
+          const users=db.all('SELECT inventory_json FROM main.users WHERE id=? LIMIT 2',[actor]);
+          const row=proof[0],user=users[0];
+          return proof.length===1&&users.length===1&&!!row&&!!user&&typeof row.profile_room==='string'&&Object.values(rooms).includes(row.profile_room)&&
+            row.ledger_hash===digest(user.inventory_json)&&mounted.get(actor)===seat&&db.isTransactionActive?.()===inside;
+        }catch{return false;}
+      };
+      return current(false)?current:null;
     },
     /** No external callback, writes or authority grant. Used after the
      * privately authorized moving W0 adapter has taken its access decision. */
