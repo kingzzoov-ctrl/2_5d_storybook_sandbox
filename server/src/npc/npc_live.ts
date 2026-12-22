@@ -651,7 +651,7 @@ export function createNpcLive(
   });
 
   /**
-   * 孩子名册变了通常照旧重载；仅原生一名真新生追加或一名真成年退隐不换其他原身体。
+   * 孩子名册变了通常照旧重载；仅原生一名真新生追加或一或两名真成年退隐不换其他原身体。
    * 名册指纹没变就什么都不做(孩子内核一次都不重载);载入抛错时 `walkersKey` / `kids` 不更新,
    * 调度者的 `delivered` 也因回调抛错而不更新,下个周期会再来一遍。
    * 只重载孩子内核:原居民的内核、随机流、目标一概不动。
@@ -684,24 +684,32 @@ export function createNpcLive(
         }
       }
       let removed = false;
+      const retiredCount = kids.length - children.length;
       if (!appended && canReadHotCraft !== undefined && breed !== undefined && next.length > 0 &&
-          children.length + 1 === kids.length && next.length + 1 === walkers.length) {
+          (retiredCount === 1 || retiredCount === 2) && next.length + retiredCount === walkers.length) {
         const remaining = new Map(children.map((c) => [c.npcId, c]));
         const previous = new Map(kids.map((c) => [c.npcId, c]));
         const walking = new Set(walkers.map((c) => c.npcId));
         const missing = kids.filter((c) => !remaining.has(c.npcId));
-        const retired = missing.length === 1 ? missing[0] : undefined;
         if (remaining.size === children.length && previous.size === kids.length && walking.size === walkers.length &&
-            retired !== undefined && walking.has(retired.npcId) && next.every((c) => walking.has(c.npcId)) &&
-            children.every((c) => {
+            missing.length === retiredCount && missing.every((c) => walking.has(c.npcId)) &&
+            next.every((c) => walking.has(c.npcId)) && children.every((c) => {
               const old = previous.get(c.npcId);
               return old !== undefined && old.name === c.name && old.home.x === c.home.x && old.home.y === c.home.y;
             })) {
           try {
             const wallMs = breed.nowMs();
-            if (Number.isSafeInteger(wallMs)) {
-              removed = kidSim.removeOrdinaryRetired?.(roomId, retired.npcId, next.map((c) => c.npcId), (bornAtMs) =>
-                confirmsCommittedOrdinaryBornRetirement(base, roomId, retired.npcId, bornAtMs, wallMs)) === true;
+            const [first, second] = missing;
+            if (first !== undefined && Number.isSafeInteger(wallMs)) {
+              const keep = next.map((c) => c.npcId);
+              const confirmed = (id: string, bornAtMs: number) =>
+                confirmsCommittedOrdinaryBornRetirement(base, roomId, id, bornAtMs, wallMs);
+              if (retiredCount === 1) {
+                removed = kidSim.removeOrdinaryRetired?.(roomId, first.npcId, keep, (bornAtMs) =>
+                  confirmed(first.npcId, bornAtMs)) === true;
+              } else if (second !== undefined) {
+                removed = kidSim.removeOrdinaryRetiredPair?.(roomId, [first.npcId, second.npcId], keep, confirmed) === true;
+              }
             }
           } catch { /* Keep the original roster reload as the fallback. */ }
         }
