@@ -6,6 +6,7 @@ import { CHUNK_W } from '../world/chunk.ts';
 import { CAP } from '../world/fluid.ts';
 import { MILL_RACES, type OrchardCell } from '../world/chapters/orchard_valley_scene.ts';
 import type { WorldSim } from './world_sim.ts';
+import { bindOrchardLoadedShaft, type OrchardShaftAuthority } from './r2_orchard_loaded_shaft.ts';
 
 export type OrchardWheel = keyof typeof MILL_RACES;
 
@@ -15,7 +16,7 @@ export function brakeLoad(side: OrchardWheel) {
   return side === 'west' ? 50 : 100;
 }
 
-export function mountOrchardRaces(w: WorldSim, hold: (value: boolean) => void) {
+export function mountOrchardRaces(w: WorldSim, hold: (value: boolean) => void, loadedAuthority?:OrchardShaftAuthority) {
   const { grid, fluid } = w;
   // Keep the real fluid budget per world frame, but do not let repeated
   // attempts at one wheel borrow the other wheel's entire cooldown.
@@ -77,5 +78,9 @@ export function mountOrchardRaces(w: WorldSim, hold: (value: boolean) => void) {
     const drop = grid.elevAt(...head) - grid.elevAt(...pool);
     return Object.freeze({ flow, drop, frame: w.frame });
   }
-  return Object.freeze({ original: (side: OrchardWheel) => original[side](), stroke });
+  const current=(side:OrchardWheel)=>original[side]();
+  if(loadedAuthority===undefined)return Object.freeze({original:current,stroke});
+  // Both paths share this exact world's solver, wet restore and frame budget.
+  const loaded=bindOrchardLoadedShaft(loadedAuthority,{current,frame:()=>w.frame,pulse:stroke});
+  return Object.freeze({original:current,stroke:(side:OrchardWheel)=>loaded.blocked()?null:stroke(side),loaded});
 }
