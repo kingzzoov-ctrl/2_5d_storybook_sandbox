@@ -23,6 +23,7 @@ import { packFluidAmounts } from '../world/fluid.ts';
 import { canEnter } from '../../../shared/world/passable.ts';
 import {
   buildCrimsonWindpassCreekApproachScene, WINDPASS_CHAPTER, WINDPASS_CREEK_APPROACH, WINDPASS_CREEK_APPROACH_MAP, WINDPASS_NODES,
+  WINDPASS_ROADS,WINDPASS_SITES,
 } from '../world/chapters/crimson_windpass_scene.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
@@ -63,6 +64,10 @@ export interface R2LowlandsAuthority<S,J> extends Party<S> {
   /** Separate active pilot authority. Never infer it from sealed map, a login or an old gate. */
   openedCreekWindpassFirstLoop?():Readonly<{db:SqlConnection;domain:FormalDawnCreekDomain;pilot:CreekWindpassFirstLoopSpec}>|null;
   mayDepartToWindpass?(session:S,seat:TrustedDawnCreekSeat):boolean;
+  /** A W0 pilot is not permission for this site's movement or marker. */
+  openedWindpassBambooWalk?():Readonly<{db:SqlConnection;domain:FormalDawnCreekDomain;roomId:string;
+    mapVersion:typeof WINDPASS_FIRST_VISIT_MAP;allocation:FreshR2TerrainAllocation;revision:typeof WINDPASS_BAMBOO_WALK}>|null;
+  mayWalkWindpassBamboo?(session:S,seat:TrustedDawnCreekSeat):boolean;
   admissionOf(j:J):Readonly<FormalDawnCreekDomain & {actorId:string}>|null;
   seatOf(s:S):TrustedDawnCreekSeat|null;
   /** Read a still-authorized live session for this actor, not persisted identity alone. */
@@ -98,6 +103,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     readonly orchardFields?:typeof ORCHARD_FIELDS;
     readonly sealedWindpassTerrain?:SealedWindpassTerrainSpec;
     readonly creekWindpassFirstLoop?:CreekWindpassFirstLoopSpec;
+    readonly windpassBambooWalk?:typeof WINDPASS_BAMBOO_WALK;
     /** Trusted boot only, after verifying this journal and excluding older writers. */
     readonly recoverCreekRouteIndex?:true;
   }, authority:R2LowlandsAuthority<S,J>){
@@ -115,6 +121,10 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       !isCreekWindpassFirstLoopSpec(firstSelected)||!authority.openedCreekWindpassFirstLoop||!authority.mayDepartToWindpass))
     throw Error('First Windpass visit requires its own explicit new installation');
   const first=firstSelected===undefined?null:Object.freeze({...firstSelected});
+  const withBamboo=options.windpassBambooWalk;
+  if(withBamboo!==undefined&&(withBamboo!==WINDPASS_BAMBOO_WALK||!first||
+      !authority.openedWindpassBambooWalk||!authority.mayWalkWindpassBamboo))
+    throw Error('Private Windpass bamboo walk needs separate explicit scope and the active first-visit edition');
   const chosen=fourth??first;
   const pin=chosen?claimFreshR2TerrainAllocation(chosen.allocation,db):null;
   function openedFirst(){
@@ -124,6 +134,14 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       const o=authority.openedCreekWindpassFirstLoop?.();
       return o?.db===db&&same(o.domain,domain)&&o.pilot.roomId===first.roomId&&o.pilot.mapVersion===first.mapVersion&&
         o.pilot.revision===first.revision&&o.pilot.allocation===first.allocation;
+    }catch{return false;}
+  }
+  function openedBamboo(){
+    if(withBamboo!==WINDPASS_BAMBOO_WALK||!first||!openedFirst())return false;
+    try{
+      const o=authority.openedWindpassBambooWalk?.();
+      return o?.db===db&&same(o.domain,domain)&&o.roomId===first.roomId&&o.mapVersion===first.mapVersion&&
+        o.allocation===first.allocation&&o.revision===withBamboo;
     }catch{return false;}
   }
   function openedFourth(){
@@ -146,6 +164,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   let millWaterHeld=false,millWorkHeld=false,kCustodyHeld=false;
   let windLoop:ReturnType<typeof bindCreekWindpassFirstLoop<S>>|null=null, ownWindpassChapterProof=false;
   let activeWind:ReturnType<typeof installWindpassFirstNativeRoom>|null=null;
+  let bambooWalk:ReturnType<typeof bindWindpassBambooWalk<S>>|null=null;
+  const liveWindKnown=()=>bambooWalk?!bambooWalk.held()&&activeWind?.nativeKnown()===true:activeWind?.nativeReady()===true;
   function canWrite(){return !millWaterHeld&&!millWorkHeld&&!kCustodyHeld&&!wheatPaused&&!benchPaused&&
     (!bound||bound.bridge.unconfirmedCrossing()===null)&&
     (!windLoop?.held()||windLoop.nativeWriteWindow());}
@@ -302,7 +322,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   }
   function stand(r:Area,map:string,[x,y]:readonly[number,number],_a:string) {
     if(!openedSave()||map!==version[r]||(r===creek&&!inside(x,y))||(r===orchard&&!high?.inside(x,y))||
-        (r===windpass&&(!activeWind?.inside(x,y)||!activeWind.nativeReady()||!openedFirst())))return false;
+        (r===windpass&&(!activeWind?.inside(x,y)||!liveWindKnown()||!openedFirst())))return false;
     const w=sim(r),c=w.grid.fieldsAt(x,y);
     return c.elev===Elevation.GROUND&&c.floor===2&&c.obj===0&&!w.grid.isSolidAt(x,y)&&w.fluid.amountAt(x,y)===0;
   }
@@ -763,7 +783,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   }
   function saveVisit(actor:string,region:Area,visit:number,authorized:()=>boolean,remove:boolean) {
     if(placing||transferring||windLoop?.blocked()||!validSave()||
-        (region===windpass&&(!openedFirst()||!activeWind?.nativeReady()))||dawnCreekTransactionState(db)!=='idle')return false;
+        (region===windpass&&(!openedFirst()||!liveWindKnown()))||dawnCreekTransactionState(db)!=='idle')return false;
     const b=bodies.get(actor);
     if(!b||b.region!==region||b.visit!==visit)return false;
     const current=()=>bodies.get(actor)===b&&sim(region).physics.bodies.get(actor)===b.body&&
@@ -805,7 +825,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         const room=runtime(region);
         try {
           if(closing[region]==='closed'||!validSave()||dawnCreekTransactionState(db)!=='idle'||
-              (region===windpass&&(!openedFirst()||!activeWind?.nativeReady())))continue;
+              (region===windpass&&(!openedFirst()||!liveWindKnown())))continue;
           if(region===orchard&&residents&&!residentsSaved){
             if(!residents.finish())continue;
             residentsSaved=true;
@@ -1214,10 +1234,30 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     try{
       const grant=()=>openedFirst()&&openedSave()&&ownsInstallation('ready');
       if(!protectFreshWorlds||!readCreekSaveHold||!grant())throw Error('Private Windpass original store unavailable');
-      const wind=installWindpassFirstNativeRoom(db,writers.adapters[windpass],domain,ownerId,installation,first,options.clock,grant);
+      const wind=installWindpassFirstNativeRoom(db,writers.adapters[windpass],domain,ownerId,installation,first,options.clock,grant,
+        withBamboo===WINDPASS_BAMBOO_WALK);
       const original=Object.freeze({room:rt,world,store:writers.adapters[creek]});
       const both=Object.freeze({db,domain,installation,revision:first.revision,creek:original,windpass:wind.port});
       activeWind=wind;
+      if(openedBamboo()){
+        try{
+          bambooWalk=bindWindpassBambooWalk<S>({
+            room:wind.port.room,world:wind.port.world,
+            nativeKnown:()=>!placing&&!transferring&&!draining&&!arrivalUnconfirmed&&!retired&&!windLoop?.blocked()&&
+              canWrite()&&pin?.()===true&&ownsInstallation('ready')&&dawnCreekTransactionState(db)==='idle'&&wind.nativeKnown(),
+            current:s=>grant()?seat(s):null,currentSessionOf:a=>authority.currentSessionOf(a),
+            markerIsOriginal:wind.markerIsOriginal,
+            runNativeFrame:(a,hold,run)=>writers.runPrivateWindpassBambooFrame(a.actorId,a.visit,hold,run),
+            holdNativeFrame:()=>writers.holdPrivateWindpassBambooFrame(),
+            mayWalk:(s,a)=>openedBamboo()&&authority.mayWalkWindpassBamboo?.(s,a)===true,
+            nativeWriter:a=>{
+              const boundBody=bodies.get(a.actorId), originalWriter=writers.pinPrivateWindpassWriter(a.actorId,a.visit);
+              if(boundBody?.region!==windpass||boundBody.visit!==a.visit||!originalWriter)return null;
+              return Object.freeze({body:boundBody.body,current:()=>bodies.get(a.actorId)===boundBody&&originalWriter()});
+            },
+          });
+        }catch{/* Optional walk refusal does not revoke an otherwise valid W0 pilot. */}
+      }
       function ownCreekChapter<T>(read:()=>T):T{
         ownWindpassChapterProof=true;
         try{return read();}finally{ownWindpassChapterProof=false;}
@@ -1242,7 +1282,19 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         otherNativeRoomsEmptyFor:a=>([dawn,orchard] as const).every(r=>absent(r,a)),
         originalOwnHandoff:s=>ownCreekChapter(()=>bridge.creek.ownHandoff(s)),
         verifiesDepartureInOriginalRoot:(s,p)=>ownCreekChapter(()=>bridge.creek.verifiesDeparture(s,p)),
-        nativeSaveKnown:side=>side===creek?readCreekSaveHold?.()===false:wind.nativeReady(),
+        nativeSaveKnown:side=>{
+          if(side===creek)return readCreekSaveHold?.()===false;
+          if(!bambooWalk)return wind.nativeReady(); // Original W0 station-only.
+          if(bambooWalk.held())return false;
+          const phase=dawnCreekTransactionState(db);
+          if(phase==='idle')return wind.nativeKnown();
+          // ORIGINAL crossing owns this exact ACTIVE native call. Unlike
+          // the moving actor's idle read, it can use a prior committed page
+          // but must not make an uncommitted row a new proof.
+          return phase==='active'&&windLoop?.nativeWriteWindow()===true&&wind.nativeKnown('active');
+        },
+        ...(bambooWalk?{nativeSourceCheckpointConfirmed:(side:typeof creek|typeof windpass)=>
+          side===creek?readCreekSaveHold?.()===false:!bambooWalk?.held()&&wind.sourceSaveConfirmed()}:{}),
         bodies,writers,
       });
     }catch{/* Never start it again on this database or infer fresh authority. Old rooms remain independent. */}
@@ -1250,7 +1302,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   const pilot=first?Object.freeze({
     status(){
       try{
-        if(placing||transferring||draining||!openedFirst()||!windLoop||!activeWind?.nativeReady())
+        if(placing||transferring||draining||!openedFirst()||!windLoop||!liveWindKnown())
           return Object.freeze({status:'private-first-loop-pending' as const,publicEntry:false as const});
         return Object.freeze({status:windLoop.held()?'private-first-loop-held' as const:'private-first-loop-ready' as const,
           publicEntry:false as const,mapVersion:WINDPASS_FIRST_VISIT_MAP});
@@ -1263,6 +1315,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   return Object.freeze({
     normalEntry:false as const,
     ...(pilot?{creekWindpassFirstLoop:pilot}:{}),
+    ...(bambooWalk&&windLoop?{windpassBambooWalk:Object.freeze({move:bambooWalk.move,read:bambooWalk.read})}:{}),
     ...(fourth?{sealedWindpass:Object.freeze({
       status:()=>placing||transferring||draining?pendingFourth():fourthRoom?.status()??pendingFourth(),
       close(){
@@ -1526,7 +1579,9 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       // Restored mill water does not prove that the original SQLite root is idle.
       // J reservations use the same root. Room steps can write metadata outside the asset save.
       if((mills||orchardGrainReservation)&&dawnCreekTransactionState(db)!=='idle')return false;
-      opening.runtime.step(null);rt.step(null);high?.room.step(null);shore.afterMobTick();return true;
+      opening.runtime.step(null);rt.step(null);high?.room.step(null);shore.afterMobTick();
+      if(windLoop)bambooWalk?.advance(); // Never step a station-only or unverified fourth room.
+      return true;
     },
     // Actual stage hosts stay server-only. The room owner uses them for private render/input and shutdown.
     internal:Object.freeze({dawn:opening.world,creek:world,orchard:high?.world??null,
@@ -1750,13 +1805,21 @@ function isCreekWindpassFirstLoopSpec(v:CreekWindpassFirstLoopSpec):boolean{
  * Failure leaves this new room quarantined, never published or taken over. */
 function installWindpassFirstNativeRoom(db:SqlConnection,store:SqliteDb,domain:FormalDawnCreekDomain,
     ownerId:string,installation:string,spec:CreekWindpassFirstLoopSpec,clock:DawnOpeningRoomOptions['clock'],
-    authorized:()=>boolean){
+    authorized:()=>boolean,watchBamboo=false){
   const {roomId,revision,mapVersion}=spec, table='main.r2_lowlands_active_windpass_v1';
   const seed=WINDPASS_NATIVE_SEED, biome=WINDPASS_NATIVE_BIOME;
   const scoped=[installation,domain.worldNamespace,domain.worldSaveId,domain.saveEpoch,domain.contentRevision,
     ownerId,roomId,mapVersion,revision];
   const selector='slot=1 AND installation=? AND namespace=? AND world_save=? AND save_epoch=? AND content_rev=? AND owner=? AND room_id=? AND map_version=? AND revision=?';
   const {scene,world,inside}=buildWindpassNative(roomId);
+  const markerIsOriginal=(()=>{
+    if(!watchBamboo)return ()=>false;
+    const [x,y]=WINDPASS_SITES.loanDesk.at,grid=world.grid,cx=Math.floor(x/CHUNK_W),cy=Math.floor(y/CHUNK_W);
+    const chunk=grid.getChunk(cx,cy);
+    if(!chunk)throw Error('Original bamboo marker not installed');
+    const current=chunk.watchObject(x%CHUNK_W,y%CHUNK_W,WINDPASS_SITES.loanDesk.obj);
+    return ()=>world.grid===grid&&grid.getChunk(cx,cy)===chunk&&current();
+  })();
   const now=clock.nowMs();
   const owns=(phase:'installing'|'ready')=>db.get('SELECT phase FROM '+table+' WHERE '+selector,scoped)?.phase===phase;
   function closedRow(){
@@ -1792,11 +1855,33 @@ function installWindpassFirstNativeRoom(db:SqlConnection,store:SqliteDb,domain:F
     if(state==='unknown'||!under(state)||!closedRow()||!(owns('installing')||owns('ready')))return undefined;
     return state==='active';
   });
-  function exactRoot(){
+  function knownWorldRow(){
     if(!closedRow()||saveUnknown()!==false||room.status!==RoomStatus.OPEN||room.worldSaveHost!==world||
-        room.db!==store||world.roomId!==roomId||world.worldSeed!==seed)return false;
+        room.db!==store||world.roomId!==roomId||world.worldSeed!==seed)return null;
     const persisted=loadWorldState(store,roomId);
-    return !!persisted&&world.matchesR2SmallWaterCheckpoint(store,persisted);
+    return persisted?.room_id===roomId&&persisted.seed===seed&&persisted.biome===biome&&
+      persisted.size_cells===scene.engineSize&&persisted.fluid_blob instanceof Uint8Array&&
+      Number.isSafeInteger(persisted.frame)&&persisted.frame>=0&&persisted.frame<=world.frame?persisted:null;
+  }
+  function exactRoot(){
+    const s=knownWorldRow();
+    return s!==null&&world.matchesR2SmallWaterCheckpoint(store,s);
+  }
+  type WaterWitness=Readonly<{frame:number;updatedAt:number;bytes:Uint8Array}>;
+  let committedWater:WaterWitness|null=null;
+  const sameBytes=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
+  function nativeKnown(phase:'idle'|'active'='idle'){
+    // No external authority callback. The original small-water root and the
+    // original committed byte copy, not a plausible pack or old frame number.
+    if(dawnCreekTransactionState(db)!==phase||!owns('ready'))return false;
+    const persisted=knownWorldRow();
+    if(!persisted?.fluid_blob||!sameBytes(persisted.fluid_blob,packFluidAmounts(world.fluid)))return false;
+    const prior=committedWater;
+    if(prior&&prior.frame===persisted.frame&&prior.updatedAt===persisted.updated_at&&
+        sameBytes(prior.bytes,persisted.fluid_blob))return true;
+    if(phase!=='idle'||!world.matchesR2SmallWaterCheckpoint(store,persisted))return false;
+    committedWater=Object.freeze({frame:persisted.frame,updatedAt:persisted.updated_at,bytes:Uint8Array.from(persisted.fluid_blob)});
+    return true;
   }
   function exactUntouchedTerrain(){
     if(!exactRoot()||world.frame!==0||world.dirtyChunkCount()!==0||room.members.size||world.physics.bodies.size||
@@ -1824,10 +1909,246 @@ function installWindpassFirstNativeRoom(db:SqlConnection,store:SqliteDb,domain:F
         db.run('UPDATE '+table+" SET phase='ready' WHERE "+selector+" AND phase='installing'",scoped).changes!==1||
         !owns('ready')||!under('active'))throw Error('Private Windpass checkpoint not confirmed');
   });
-  if(!under('idle')||!owns('ready')||!exactUntouchedTerrain())throw Error('Private Windpass readiness unconfirmed');
+  if(!under('idle')||!owns('ready')||!exactUntouchedTerrain()||(watchBamboo&&!nativeKnown()))
+    throw Error('Private Windpass readiness unconfirmed');
   const port=Object.freeze({room,world,store});
-  return Object.freeze({port,inside,nativeReady(){
+  return Object.freeze({port,inside,nativeKnown,markerIsOriginal,sourceSaveConfirmed(){
+    // Original saveWorldNow already succeeded for this current source.
+    // A clean map may retain its exact prior water row at an earlier frame.
+    const saved=room.lastSaveReport;
+    return nativeKnown()&&world.dirtyChunkCount()===0&&!!saved&&saved.tick===room.state.meta.tick&&
+      saved.memRow===1&&saved.systemsRow===1&&saved.hpSaved===1&&saved.hpSkipped===0&&
+      saved.ledgerSaved===1&&saved.ledgerDropped===0&&saved.systemsDropped===0;
+  },nativeReady(){
     if(!authorized()||!owns('ready')||!exactRoot())return false;
     return authorized();
   }});
+}
+
+/** Private W0 movement sub-port. This stays in its real Lowlands assembly;
+ * importing the normal game never adds a route or new permission. */
+export const WINDPASS_BAMBOO_WALK='private-windpass-w0-bamboo-walk@1';
+interface BambooHost<S>{
+  readonly room:RoomRuntime;
+  readonly world:WorldSim;
+  nativeKnown():boolean;
+  markerIsOriginal():boolean;
+  runNativeFrame(seat:TrustedDawnCreekSeat,hold:()=>void,run:()=>boolean):boolean;
+  holdNativeFrame():void;
+  nativeWriter(seat:TrustedDawnCreekSeat):Readonly<{
+    body:NonNullable<ReturnType<WorldSim['physics']['bodies']['get']>>;current():boolean;
+  }>|null;
+  current(session:S):TrustedDawnCreekSeat|null;
+  currentSessionOf(actor:string):S|null;
+  mayWalk(s:S,seat:TrustedDawnCreekSeat):boolean;
+}
+
+function bindWindpassBambooWalk<S>(host:BambooHost<S>){
+  const unavailable=Object.freeze({status:'windpass-bamboo-unavailable' as const});
+  const refused=Object.freeze({status:'windpass-original-walk-refused' as const});
+  const unconfirmed=Object.freeze({status:'windpass-original-move-unconfirmed' as const});
+  const PAD_HALF=0.21;
+  const MAX_INTENT=0.19;
+  type Pose=Readonly<{x:number;y:number;z:number}>;
+  type Body=NonNullable<ReturnType<WorldSim['physics']['bodies']['get']>>;
+  type Member=NonNullable<ReturnType<RoomRuntime['members']['get']>>;
+  type Window=Readonly<{left:number;right:number;top:number;bottom:number}>;
+  type Trace=Readonly<{body:Body;member:Member;generation:number;visit:number;last:Pose;reachedShelf:boolean}>;
+  type Point=readonly [number,number];
+  const center=([x,y]:Point):Pose=>Object.freeze({x:x+.5,y:y+.5,z:0});
+  const at=(p:Pose,f:Pose)=>Math.abs(p.x-f.x)<=PAD_HALF&&Math.abs(p.y-f.y)<=PAD_HALF&&p.z===0;
+  const inside=(p:Pose,f:Window)=>p.x>=f.left&&p.x<=f.right&&p.y>=f.top&&p.y<=f.bottom&&p.z===0;
+  const same=(a:Pose,b:Pose)=>a.x===b.x&&a.y===b.y&&a.z===b.z;
+  const {room,world}=host;
+  const [from,miter,land]=WINDPASS_ROADS.creek;
+  const stand=center(WINDPASS_NODES.creek),shelf=center(WINDPASS_NODES.shelf);
+  if(!from||!miter||!land||!same(center(from),stand)||!same(center(land),shelf)||
+      WINDPASS_ROADS.creek.length!==3||from[0]!==miter[0]||miter[1]!==land[1]||
+      from[1]<=miter[1]||miter[0]>=land[0]||(from[1]-miter[1])+(land[0]-miter[0])!==16||
+      WINDPASS_SITES.loanDesk.anchor!=='shelf'||WINDPASS_SITES.loanDesk.obj!==516)
+    throw Error('Original W0 to bamboo shelf changed');
+  const windows:readonly Window[]=WINDPASS_ROADS.creek.slice(1).map((cell,i)=>{
+    const start=center(WINDPASS_ROADS.creek[i]!),finish=center(cell);
+    return Object.freeze({left:Math.min(start.x,finish.x)-PAD_HALF,right:Math.max(start.x,finish.x)+PAD_HALF,
+      top:Math.min(start.y,finish.y)-PAD_HALF,bottom:Math.max(start.y,finish.y)+PAD_HALF});
+  });
+  const rank=(p:Pose)=>Math.max(0,stand.y-p.y)+Math.max(0,p.x-stand.x);
+  let trace:Trace|null=null,running=false,permanentFrameHold=false;
+  function nativeBoundary(){
+    return !permanentFrameHold&&room.status===RoomStatus.OPEN&&room.worldSaveHost===world&&room.id===world.roomId&&
+      Object.getPrototypeOf(world)===WorldSim.prototype&&world.applyPlayerMove===WorldSim.prototype.applyPlayerMove&&
+      room.applyMove===RoomRuntime.prototype.applyMove&&host.nativeKnown();
+  }
+  function onDry(p:Pose,mine:Body){
+    if(!Number.isFinite(p.x)||!Number.isFinite(p.y)||p.z!==0||!windows.some(win=>inside(p,win)))return false;
+    const x=Math.floor(p.x),y=Math.floor(p.y),t=world.grid.fieldsAt(x,y);
+    if(t.elev!==Elevation.GROUND||t.base!==BaseFluid.GRASS||t.floor!==2||t.obj!==0||
+       world.fluid.amountAt(x,y)!==0||!canEnter(null,t,0)||world.physics.isBlockedAt(p.x,p.y,RADIUS_PLAYER))return false;
+    for(const b of world.physics.bodies.values()){
+      if(b===mine)continue;
+      if(![b.x,b.y,b.z,b.radius].every(Number.isFinite)||b.radius<=0||
+          (Math.abs(b.z)<=Math.max(RADIUS_PLAYER,b.radius)&&Math.hypot(b.x-p.x,b.y-p.y)<RADIUS_PLAYER+b.radius))return false;
+    }
+    return true;
+  }
+  function externalSeat(s:S){
+    const seen=host.current(s);
+    if(!seen)return null;
+    // Copy before the last server-held session lookup; no later code
+    // reads a caller's mutable seat object during the physical fences.
+    const a=Object.freeze({...seen});
+    return a.region===WINDPASS_CHAPTER&&Number.isSafeInteger(a.visit)&&a.visit>0&&
+      host.currentSessionOf(a.actorId)===s?a:null;
+  }
+  function locate(a:TrustedDawnCreekSeat){
+    const store=room.db;
+    if(!store||!nativeBoundary())return null;
+    const writer=host.nativeWriter(a),p=room.pinPrivateBambooVisitActor(store,world,a.actorId);
+    if(!writer||!p||p.body!==writer.body||!p.current()||!writer.current())return null;
+    const b=p.body,member=p.member,row=room.playerState(a.actorId),vital=world.vitalsOf(a.actorId);
+    if(!member.connected||member.userId!==a.actorId||room.members.size!==1||b.id!==a.actorId||b.radius!==RADIUS_PLAYER||
+        !vital||vital.downed||!Number.isFinite(vital.hp)||vital.hp<=0||!row||!same(row,b)||!onDry(b,b))return null;
+    const pos=Object.freeze({x:b.x,y:b.y,z:b.z});
+    return Object.freeze({a,member,b,pos,frame:world.frame,generation:p.generation,mark:()=>p.current()&&writer.current()});
+  }
+  type View=NonNullable<ReturnType<typeof locate>>;
+  let frameVisit:View|null=null,optedIn:View|null=null,actuallyWalked:View|null=null;
+  function stopFrame(){
+    permanentFrameHold=true;
+    trace=null;optedIn=null;actuallyWalked=null;
+    host.holdNativeFrame();
+  }
+  const store=room.db;
+  if(!(store instanceof SqliteDb))throw Error('Private bamboo walk needs the original native Windpass writer');
+  room.bindPrivateRegionalFrameFence(store,world,{
+    hold:stopFrame,
+    currentBambooActor:()=>frameVisit?.a.actorId??null,
+    current(){
+      const f=frameVisit;
+      if(!f||!running||!nativeBoundary()||!f.mark()||world.physics.bodies.get(f.a.actorId)!==f.b||
+        room.members.get(f.a.actorId)!==f.member||!f.member.connected||!onDry(f.b,f.b)||
+        (world.frame!==f.frame&&world.frame!==f.frame+1))return false;
+      const vitality=world.vitalsOf(f.a.actorId);
+      return !!vitality&&!vitality.downed&&Number.isFinite(vitality.hp)&&vitality.hp>0;
+    },
+  });
+  const matches=(v:View,t:Trace|null):t is Trace=>!!t&&t.visit===v.a.visit&&t.body===v.b&&t.member===v.member&&
+    t.generation===v.generation&&same(t.last,v.pos);
+  const sameActor=(a:TrustedDawnCreekSeat,b:TrustedDawnCreekSeat)=>a.actorId===b.actorId&&a.region===b.region&&
+    a.visit===b.visit&&a.worldNamespace===b.worldNamespace&&a.worldSaveId===b.worldSaveId&&
+    a.contentRevision===b.contentRevision&&a.saveEpoch===b.saveEpoch;
+  const sameBinding=(a:View,b:View)=>a.member===b.member&&a.generation===b.generation&&a.b===b.b&&sameActor(a.a,b.a);
+  const needsOriginalRetreat=(a:View)=>actuallyWalked!==null&&sameBinding(a,actuallyWalked)&&!at(a.pos,stand);
+  const allowed=(s:S,a:TrustedDawnCreekSeat)=>{
+    try{return host.mayWalk(s,a)===true;}catch{return false;}
+  };
+  function begin(s:S,askWalk:boolean){
+    const a=externalSeat(s),first=a&&locate(a);
+    if(!first)return null;
+    const walk=askWalk&&allowed(s,first.a),last=externalSeat(s);
+    // Both permission callbacks and both session lookups are complete.
+    // Only local fields/original SQLite are read from this point to write.
+    const final=last&&sameActor(last,first.a)&&locate(last);
+    return final&&first.mark()&&sameBinding(first,final)&&same(first.pos,final.pos)&&first.frame===final.frame?
+      Object.freeze({view:final,walk}):null;
+  }
+  function proof(a:View,last:Pose,reachedShelf:boolean):Trace{
+    return Object.freeze({body:a.b,member:a.member,generation:a.generation,visit:a.a.visit,last,reachedShelf});
+  }
+  function swept(start:Pose,finish:Pose,b:Body){
+    // A step must fit inside one original run. To make the ninety-degree
+    // turn, pass through the actual overlap rather than cutting a corner.
+    if(!windows.some(w=>inside(start,w)&&inside(finish,w)))return false;
+    const dist=Math.hypot(finish.x-start.x,finish.y-start.y);
+    if(dist>MAX_INTENT)return false;
+    const count=Math.max(1,Math.ceil(dist/.05));
+    for(let i=0;i<=count;i++){
+      const ratio=i/count;
+      if(!onDry({x:start.x+(finish.x-start.x)*ratio,y:start.y+(finish.y-start.y)*ratio,z:0},b))return false;
+    }
+    return true;
+  }
+  return Object.freeze({
+    move(s:S,input:unknown){
+      if(running||!input||typeof input!=='object'||Array.isArray(input))return refused;
+      running=true;
+      try{
+        const {x,y,z,tick,jump}=input as Partial<Parameters<RoomRuntime['applyMove']>[1]>;
+        if(typeof x!=='number'||typeof y!=='number'||!Number.isFinite(x)||!Number.isFinite(y)||z!==0||
+            typeof tick!=='number'||!Number.isSafeInteger(tick)||tick<0||jump===true)return refused;
+        const state=begin(s,true);
+        if(!state)return unavailable;
+        const a=state.view,next=Object.freeze({x,y,z:0}),advance=state.walk;
+        if(!swept(a.pos,next,a.b)||(!advance&&(!needsOriginalRetreat(a)||rank(next)>rank(a.pos)+1e-9)))return refused;
+        if(advance)optedIn=a;
+        if(!matches(a,trace))trace=at(a.pos,stand)?proof(a,a.pos,false):null;
+        const original=trace;
+        // Normal anti-cheat and native physical readback are still used.
+        // No raw-transport-only effects, jump or unverified speed multiplier.
+        const r=room.applyMove(a.a.actorId,{x,y,z:0,tick,speedMul:1});
+        const b=locate(a.a);
+        if(!b||!a.mark()||!sameBinding(a,b)||b.frame!==a.frame||
+            (!same(a.pos,b.pos)&&(!r.allowed||!swept(a.pos,b.pos,a.b)||(!advance&&rank(b.pos)>rank(a.pos)+1e-9)))){
+          trace=null;return unconfirmed;
+        }
+        if(!r.allowed)return Object.freeze({status:'windpass-original-walk-refused' as const,position:b.pos});
+        if(original)trace=proof(b,b.pos,original.reachedShelf||at(b.pos,shelf));
+        if(at(b.pos,stand))actuallyWalked=null;
+        else if(advance&&original&&!same(a.pos,b.pos))actuallyWalked=b;
+        return Object.freeze({status:same(a.pos,b.pos)?'windpass-still-standing' as const:'windpass-original-step' as const,
+          position:b.pos,frame:b.frame});
+      }catch{trace=null;return unconfirmed;}finally{running=false;}
+    },
+    read(s:S){
+      if(running)return unavailable;
+      running=true;
+      try{
+        const before=begin(s,true);
+        if(!before)return unavailable;
+        const a=before.view;
+        if(before.walk)optedIn=a;
+        if(matches(a,trace)&&trace.reachedShelf&&at(a.pos,shelf)&&before.walk){
+          const [x,y]=WINDPASS_SITES.loanDesk.at,t=world.grid.fieldsAt(x,y);
+          if(t.elev===Elevation.GROUND&&t.base===BaseFluid.GRASS&&t.floor===2&&t.obj===516&&
+              world.fluid.amountAt(x,y)===0&&host.markerIsOriginal()&&a.mark()&&world.frame===a.frame)
+            return Object.freeze({status:'own-bamboo-way-marker' as const,visit:a.a.visit,frame:a.frame,
+              position:a.pos,marker:Object.freeze([x,y] as const),returnFoot:stand,loans:false as const,fixedChapter:false as const});
+        }
+        return Object.freeze({status:'windpass-original-stand' as const,visit:a.a.visit,frame:a.frame,position:a.pos,
+          walkedBackToW0:at(a.pos,stand)&&matches(a,trace)&&trace.reachedShelf,returnFoot:stand});
+      }catch{return unavailable;}finally{running=false;}
+    },
+    held:()=>permanentFrameHold,
+    advance(){
+      if(running||permanentFrameHold)return false;
+      if(!room.members.size){trace=null;optedIn=null;actuallyWalked=null;return true;}
+      running=true;
+      try{
+        if(room.members.size!==1||!nativeBoundary())return false;
+        const member=room.members.values().next().value;
+        const s=member?.connected?host.currentSessionOf(member.userId):null;
+        if(s===null)return false;
+        const update=begin(s,true),before=update?.view;
+        if(!update||!before||before.member!==member||!before.mark())return false;
+        // A legal actor merely using original W0 gets no new scheduled
+        // write. Losing W1 permission leaves frames only for the same body
+        // that actually walked and is still off the original retreat foot.
+        if(!optedIn||!sameBinding(before,optedIn)){optedIn=null;actuallyWalked=null;trace=null;return true;}
+        if(!update.walk&&!needsOriginalRetreat(before))return true;
+        // An empty, withdrawn or no-longer-known seat never ticks or wakes
+        // this CLOSED-row private room. This is the real anti-cheat clock.
+        frameVisit=before;
+        return host.runNativeFrame(before.a,stopFrame,()=>{
+          room.step(null);
+          const after=locate(before.a);
+          if(!after||!before.mark()||!sameBinding(before,after)||after.frame!==before.frame+1){
+            stopFrame();return false;
+          }
+          if(!same(after.pos,before.pos))trace=null;
+          return true;
+        });
+      }catch{if(frameVisit!==null)stopFrame();else trace=null;return false;}
+      finally{frameVisit=null;running=false;}
+    },
+  });
 }
