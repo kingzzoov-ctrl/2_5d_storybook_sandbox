@@ -40,6 +40,7 @@ import { DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_region_content_registry.ts';
 import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
 import type { FormalCreekHost } from '../quests/r2_creek_bay_chapter.ts';
+import type { CreekMaintenanceVisitAuthority,CreekNativeMaintenanceKind } from '../quests/r2_creek_native_maintenance_visit.ts';
 import { dawnCreekTransactionState,type FormalDawnCreekDomain,type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 
 const dawn='dawn-town',creek='creek-bay';
@@ -369,6 +370,22 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     return verifiedSeat(s);
   }
   function crew(s:S) {const a=seat(s);return a?.region===creek?a:null;}
+  const maintenanceVisit:CreekMaintenanceVisitAuthority<S>=Object.freeze({
+    roomId:creekRoomId,
+    ownVisit(s:S,a:string,phase:'idle'|'active'){
+      if(dawnCreekTransactionState(db)!==phase||rt.status!==RoomStatus.OPEN||
+         world.roomId!==creekRoomId||rt.id!==creekRoomId||scope.mapVersion!==MAP)return null;
+      const active=crew(s),body=bodies.get(a),member=rt.members.get(a),physics=world.physics;
+      const vital=world.vitalsOf(a),frame=world.frame;
+      if(active?.actorId!==a||!Number.isSafeInteger(active.visit)||active.visit<1||
+         body?.region!==creek||body.visit!==active.visit||physics.bodies.get(a)!==body.body||
+         member?.connected!==true||member.userId!==a||!vital||vital.downed||!Number.isFinite(vital.hp)||vital.hp<=0)return null;
+      const final=crew(s);
+      return final?.actorId===a&&final.visit===active.visit&&rt.status===RoomStatus.OPEN&&rt.members.get(a)===member&&
+        member.connected&&bodies.get(a)===body&&world.physics===physics&&physics.bodies.get(a)===body.body&&
+        world.frame===frame&&dawnCreekTransactionState(db)===phase?Object.freeze({visit:active.visit,frame}):null;
+    },
+  });
   function ownsRoute(a:string,route:'repair'|'courier'|'ecology') {
     const s=authority.currentSessionOf(a);
     if(s===null||crew(s)?.actorId!==a)return false;
@@ -397,7 +414,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     seatOf(s:S){const a=crew(s);return a?{actorId:a.actorId,scope,region:creek as typeof creek}:null;},
     mayOperatePublicWater:(a:string)=>authority.mayOperatePublicWater(a),
   };
-  const shore=bindCreekBeaverShore(db,scope,{...waterAuthority,ownEcologyAccepted:a=>ownsRoute(a,'ecology'),
+  const shore=bindCreekBeaverShore(db,scope,{...waterAuthority,nativeMaintenanceVisit:maintenanceVisit,
+    ownEcologyAccepted:a=>ownsRoute(a,'ecology'),
     ownsActiveCarry(a,inside){
       const s=authority.currentSessionOf(a);
       if(!bound||s===null||crew(s)?.actorId!==a)return false;
@@ -417,7 +435,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   });
   publicWater=repair.latestMinimumCommission;
   canBeginCourierCommission=repair.canBeginCourierCommission;
-  const filterWork=bindCreekFilterMaintenance(db,scope,{...waterAuthority,
+  const filterWork=bindCreekFilterMaintenance(db,scope,{...waterAuthority,nativeMaintenanceVisit:maintenanceVisit,
     ownRepairAccepted:a=>ownsRoute(a,'repair'),latestMinimumCommission:repair.latestMinimumCommission});
   function admit(j:J){
     const a=validSave()?authority.admissionOf(j):null;
@@ -1359,7 +1377,12 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       opening.runtime.step(null);rt.step(null);high?.room.step(null);shore.afterMobTick();return true;
     },
     // Actual stage hosts stay server-only. The room owner uses them for private render/input and shutdown.
-    internal:Object.freeze({dawn:opening.world,creek:world,orchard:high?.world??null}),
+    internal:Object.freeze({dawn:opening.world,creek:world,orchard:high?.world??null,
+      creekOwnMaintenance(s:S,kind:CreekNativeMaintenanceKind){
+        return kind==='d1-filter-install'?filterWork.nativeOwnMaintenance(s):
+          kind==='d3-shore-sign'?shore.nativeOwnMaintenance(s):null;
+      },
+    }),
     retire(){retired=true;residents?.stop();regions.retire();bound!.close();bodies.clear();},
   });
 }
