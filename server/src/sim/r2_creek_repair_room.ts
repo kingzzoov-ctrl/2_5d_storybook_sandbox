@@ -44,6 +44,62 @@ const fixedGates={repair:[[51,11],[56,40]],ecology:[[55,8],[58,40]],courier:[[54
 type WaterRoute=keyof typeof fixedGates;
 const minimumTables={repair:'r2_creek_d1_minimum_v1',courier:'r2_creek_d2_minimum_v1',ecology:'r2_creek_d3_minimum_v1'} as const;
 const waterRoutes=Object.keys(minimumTables) as WaterRoute[];
+const repairSchema=`
+    CREATE TABLE IF NOT EXISTS r2_creek_d1_orders_v1 (
+      save TEXT NOT NULL, epoch TEXT NOT NULL, actor TEXT NOT NULL, token TEXT NOT NULL,
+      state TEXT NOT NULL CHECK(state IN ('held','released','installed')), data TEXT NOT NULL,
+      PRIMARY KEY(save,epoch,actor,token)
+    ) STRICT;
+    CREATE UNIQUE INDEX IF NOT EXISTS r2_creek_d1_one_active ON r2_creek_d1_orders_v1(save,epoch,actor) WHERE state='held';
+    CREATE TABLE IF NOT EXISTS r2_creek_d1_minimum_v1 (
+      save TEXT NOT NULL, epoch TEXT NOT NULL, actor TEXT NOT NULL, token TEXT NOT NULL,
+      content TEXT NOT NULL, map TEXT NOT NULL, priorPublic INTEGER NOT NULL, nextPublic INTEGER NOT NULL CHECK(nextPublic=priorPublic+1),
+      priorTerrain INTEGER NOT NULL, nextTerrain INTEGER NOT NULL CHECK(nextTerrain=priorTerrain+1),
+      request TEXT NOT NULL, gates TEXT NOT NULL, water BLOB NOT NULL, outbox TEXT NOT NULL,
+      PRIMARY KEY(save,epoch), FOREIGN KEY(save,epoch,actor,token) REFERENCES r2_creek_d1_orders_v1(save,epoch,actor,token)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS r2_creek_d3_minimum_v1 (
+      save TEXT NOT NULL, epoch TEXT NOT NULL, actor TEXT NOT NULL, token TEXT NOT NULL,
+      content TEXT NOT NULL, map TEXT NOT NULL, priorPublic INTEGER NOT NULL, nextPublic INTEGER NOT NULL CHECK(nextPublic=priorPublic+1),
+      priorTerrain INTEGER NOT NULL, nextTerrain INTEGER NOT NULL CHECK(nextTerrain=priorTerrain+1),
+      request TEXT NOT NULL, gates TEXT NOT NULL, water BLOB NOT NULL, outbox TEXT NOT NULL,
+      PRIMARY KEY(save,epoch)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS r2_creek_d2_minimum_v1 (
+      save TEXT NOT NULL, epoch TEXT NOT NULL, actor TEXT NOT NULL, token TEXT NOT NULL,
+      content TEXT NOT NULL, map TEXT NOT NULL, priorPublic INTEGER NOT NULL, nextPublic INTEGER NOT NULL CHECK(nextPublic=priorPublic+1),
+      priorTerrain INTEGER NOT NULL, nextTerrain INTEGER NOT NULL CHECK(nextTerrain=priorTerrain+1),
+      request TEXT NOT NULL, gates TEXT NOT NULL, water BLOB NOT NULL, outbox TEXT NOT NULL,
+      PRIMARY KEY(save,epoch)
+    ) STRICT;`;
+
+/** Only the three original first-water tables and their original D1 parent. */
+export function hasOriginalCreekFirstWaterSchema(db:SqlConnection):boolean {
+  try {
+    const tables=['r2_creek_d1_orders_v1',...waterRoutes.map(route=>minimumTables[route])];
+    const unique='r2_creek_d1_one_active';
+    const auto=(name:string)=>'sqlite_autoindex_'+name+'_1';
+    const names=[...tables,...tables.map(auto),unique], slots=names.map(()=>'?').join(',');
+    const where=`name COLLATE NOCASE IN (${slots}) OR tbl_name COLLATE NOCASE IN (${slots})`;
+    if(db.all('SELECT name FROM sqlite_temp_schema WHERE '+where,[...names,...names]).length!==0)return false;
+    const objects=db.all('SELECT name,type,tbl_name,sql FROM main.sqlite_schema WHERE '+where,[...names,...names]);
+    if(objects.length!==names.length)return false;
+    const normalize=(s:string)=>s.replace(/\s+/g,' ').trim().replace(/;$/,'')
+      .replace(/^CREATE (TABLE|UNIQUE INDEX) IF NOT EXISTS /,'CREATE $1 ');
+    const ddl=repairSchema.split(';').map(normalize);
+    for(const name of tables) {
+      const known=db.all(`PRAGMA main.table_list('${name}')`,[]), found=known[0];
+      const row=objects.find(r=>r.name===name&&r.type==='table'&&r.tbl_name===name);
+      const pk=objects.find(r=>r.name===auto(name)&&r.type==='index'&&r.tbl_name===name);
+      const exact=ddl.find(d=>d.startsWith(`CREATE TABLE ${name} (`));
+      if(known.length!==1||found?.schema!=='main'||found.name!==name||found.type!=='table'||found.strict!==1||
+        typeof row?.sql!=='string'||exact===undefined||normalize(row.sql)!==exact||pk?.sql!==null)return false;
+    }
+    const expected=ddl.find(d=>d.startsWith(`CREATE UNIQUE INDEX ${unique} `));
+    const row=objects.find(r=>r.name===unique&&r.type==='index'&&r.tbl_name===tables[0]);
+    return typeof row?.sql==='string'&&expected!==undefined&&normalize(row.sql)===expected;
+  }catch{return false;}
+}
 // One snapshot of the three possible first commits. Never read a player's
 // outbox or the saved fluid blob just to display the public instrument.
 const meterQuery=waterRoutes.map(route=>
@@ -75,34 +131,7 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     initialRoom.world.grid.objIdAt(...repairBench)!==502)throw Error('D1 room needs exact opened save and installed #502');
   if(db.isTransactionActive?.()!==false)throw Error('D1 projection requires a verified outermost SQLite connection');
   const supply=openCreekWorkshopSupply(db,expected);
-  db.transaction(()=>db.exec(`
-    CREATE TABLE IF NOT EXISTS r2_creek_d1_orders_v1 (
-      save TEXT NOT NULL, epoch TEXT NOT NULL, actor TEXT NOT NULL, token TEXT NOT NULL,
-      state TEXT NOT NULL CHECK(state IN ('held','released','installed')), data TEXT NOT NULL,
-      PRIMARY KEY(save,epoch,actor,token)
-    ) STRICT;
-    CREATE UNIQUE INDEX IF NOT EXISTS r2_creek_d1_one_active ON r2_creek_d1_orders_v1(save,epoch,actor) WHERE state='held';
-    CREATE TABLE IF NOT EXISTS r2_creek_d1_minimum_v1 (
-      save TEXT NOT NULL, epoch TEXT NOT NULL, actor TEXT NOT NULL, token TEXT NOT NULL,
-      content TEXT NOT NULL, map TEXT NOT NULL, priorPublic INTEGER NOT NULL, nextPublic INTEGER NOT NULL CHECK(nextPublic=priorPublic+1),
-      priorTerrain INTEGER NOT NULL, nextTerrain INTEGER NOT NULL CHECK(nextTerrain=priorTerrain+1),
-      request TEXT NOT NULL, gates TEXT NOT NULL, water BLOB NOT NULL, outbox TEXT NOT NULL,
-      PRIMARY KEY(save,epoch), FOREIGN KEY(save,epoch,actor,token) REFERENCES r2_creek_d1_orders_v1(save,epoch,actor,token)
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS r2_creek_d3_minimum_v1 (
-      save TEXT NOT NULL, epoch TEXT NOT NULL, actor TEXT NOT NULL, token TEXT NOT NULL,
-      content TEXT NOT NULL, map TEXT NOT NULL, priorPublic INTEGER NOT NULL, nextPublic INTEGER NOT NULL CHECK(nextPublic=priorPublic+1),
-      priorTerrain INTEGER NOT NULL, nextTerrain INTEGER NOT NULL CHECK(nextTerrain=priorTerrain+1),
-      request TEXT NOT NULL, gates TEXT NOT NULL, water BLOB NOT NULL, outbox TEXT NOT NULL,
-      PRIMARY KEY(save,epoch)
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS r2_creek_d2_minimum_v1 (
-      save TEXT NOT NULL, epoch TEXT NOT NULL, actor TEXT NOT NULL, token TEXT NOT NULL,
-      content TEXT NOT NULL, map TEXT NOT NULL, priorPublic INTEGER NOT NULL, nextPublic INTEGER NOT NULL CHECK(nextPublic=priorPublic+1),
-      priorTerrain INTEGER NOT NULL, nextTerrain INTEGER NOT NULL CHECK(nextTerrain=priorTerrain+1),
-      request TEXT NOT NULL, gates TEXT NOT NULL, water BLOB NOT NULL, outbox TEXT NOT NULL,
-      PRIMARY KEY(save,epoch)
-    ) STRICT;`));
+  db.transaction(()=>db.exec(repairSchema));
   const board=buildCreekBayHydraulicTerrain(), side=board.engineSize;
   const baseline=(x:number,y:number)=>board.cells[y*side+x]!;
   const registeredPostFixtures=host.registeredPostFixtures?.()===true;

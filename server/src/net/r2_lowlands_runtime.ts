@@ -19,7 +19,7 @@ import {
 } from '../db/repo.ts';
 import { claimFreshR2TerrainAllocation, SqliteDb, type FreshR2TerrainAllocation, type SqlConnection } from '../db/driver.sqlite.ts';
 import { CHUNK_W, chunkKey, encodeRoofRle } from '../world/chunk.ts';
-import { packFluidAmounts } from '../world/fluid.ts';
+import { FluidKind, packFluidAmounts } from '../world/fluid.ts';
 import { canEnter } from '../../../shared/world/passable.ts';
 import {
   buildCrimsonWindpassCreekApproachScene, WINDPASS_CHAPTER, WINDPASS_CREEK_APPROACH, WINDPASS_CREEK_APPROACH_MAP, WINDPASS_NODES,
@@ -37,11 +37,12 @@ import { bindCreekFilterMaintenance } from '../sim/r2_creek_filter_maintenance.t
 import { bindCreekBeaverShore } from '../sim/r2_creek_beaver_shore.ts';
 import { bindFormalCreekRepairRoom,type CreekLiveWater } from '../sim/r2_creek_repair_room.ts';
 import { CREEK_SUPPLY_VERSION, planCreekSupplySites } from '../world/chapters/creek_bay_supply_sites.ts';
-import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, buildCreekBayHydraulicTerrain } from '../world/chapters/creek_bay_hydraulics.ts';
+import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, buildCreekBayHydraulicTerrain, readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
+import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
 import { DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_region_content_registry.ts';
 import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
-import type { FormalCreekHost } from '../quests/r2_creek_bay_chapter.ts';
+import type { FormalCreekHost, CreekD2RecoveryPin } from '../quests/r2_creek_bay_chapter.ts';
 import type { CreekMaintenanceVisitAuthority,CreekNativeMaintenanceKind } from '../quests/r2_creek_native_maintenance_visit.ts';
 import { bindCreekWindpassFirstLoop,CREEK_WINDPASS_FIRST_LOOP,WINDPASS_FIRST_VISIT_MAP,
   dawnCreekTransactionState,type FormalDawnCreekDomain,type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
@@ -447,6 +448,34 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         world.frame===frame&&dawnCreekTransactionState(db)===phase?Object.freeze({visit:active.visit,frame}):null;
     },
   });
+  /** A real Creek writer can issue an internal check of this exact frame.
+   * Its returned function has no account, scene, time or authority callbacks. */
+  function pinOwnD2Recovery(s:S,pin:CreekD2RecoveryPin,revision:number):((inside:boolean)=>boolean)|null {
+    if(dawnCreekTransactionState(db)!=='idle'||!Number.isSafeInteger(revision)||revision<1)return null;
+    const seat=crew(s);
+    if(seat?.actorId!==pin.actor||seat.visit!==pin.visit)return null;
+    const a=pin.actor, b=bodies.get(a), member=rt.members.get(a), physics=world.physics, fluid=world.fluid;
+    if(b?.region!==creek||b.visit!==pin.visit||physics.bodies.get(a)!==b.body||
+       !member?.connected||member.userId!==a||world.roomId!==creekRoomId||rt.id!==creekRoomId||scope.mapVersion!==MAP)
+      return null;
+    const state=rt.state, tick=state.meta.tick, frame=world.frame, terrain=live.terrainRevision, grid=world.grid;
+    const actual=()=>{
+      const p=world.playerPosition(a), pos=pin.position;
+      return !retired&&!draining&&!placing&&!transferring&&rt.status===RoomStatus.OPEN&&rt.state===state&&
+        rt.state.meta.tick===tick&&world.frame===frame&&world.grid===grid&&world.fluid===fluid&&
+        world.physics===physics&&bodies.get(a)===b&&physics.bodies.get(a)===b.body&&
+        rt.members.get(a)===member&&member.connected&&p!==null&&p.x===pos.x&&p.y===pos.y&&p.z===pos.z&&
+        live.minimumSupply&&live.publicRevision===revision&&live.terrainRevision===terrain;
+    };
+    const check=(inside:boolean)=>{
+      if(dawnCreekTransactionState(db)!==(inside?'active':'idle')||!actual())return false;
+      const gauges=readCreekBayHydraulicGauges(fluid), water=CREEK_BAY_GRAYBOX.water;
+      return gauges.homes>=330&&gauges.nursery>=330&&gauges.split>=340&&
+        fluid.kindAt(...water.split.at)===FluidKind.WATER&&
+        water.recipients.slice(0,2).every(r=>fluid.kindAt(...r.at)===FluidKind.WATER);
+    };
+    return check(false)?check:null;
+  }
   function ownsRoute(a:string,route:'repair'|'courier'|'ecology') {
     const s=authority.currentSessionOf(a);
     if(s===null||crew(s)?.actorId!==a)return false;
@@ -893,6 +922,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       ownCommittedWork:(a,r,k)=>r==='courier'?repair.ownCommittedWork(a,r,k)??post?.ownCommittedWork(a,k)??null:
         repair.ownCommittedWork(a,r,k)??(r==='ecology'?(k==='prepare'?shore.ownPreparation(a):shore.ownMaintenance(a)):filterWork.ownEvidence(a,k)),
       latestMinimumCommission:repair.latestMinimumCommission,
+      pinOwnD2Recovery,
       routeChangeIsClear:(a,_from,to)=>
         (to!=='courier'||post?.allowsWork()===true)&&(!post||!post.blocksRouteChange(a))&&
         !workshop.authority.hasHeldHandoff(a),

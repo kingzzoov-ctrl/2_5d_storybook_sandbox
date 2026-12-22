@@ -5,6 +5,9 @@ import { r2ChapterOrders } from '../../../shared/content/r2_campaign_book.ts';
 import { Elevation } from '../../../shared/types/tile.ts';
 import { DAWN_TOWN_NODES } from '../world/chapters/dawn_town_scene.ts';
 import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
+import { CREEK_POST_STATIONS_VERSION } from '../world/chapters/creek_bay_post_stations.ts';
+import { hasOriginalFormalCreekPostSchema } from '../sim/r2_creek_formal_post.ts';
+import { hasOriginalCreekFirstWaterSchema } from '../sim/r2_creek_repair_room.ts';
 import {
   CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, creekBayDownstreamInRange, readCreekBayHydraulicGauges,
 } from '../world/chapters/creek_bay_hydraulics.ts';
@@ -37,7 +40,12 @@ const nativeD1Id=(x:unknown):x is string=>typeof x==='string'&&/^d1:[a-f0-9]{64}
 const routeOf=(x:unknown):x is R2Ch01Route=>routeList.some(r=>r===x);
 const deny=(reason:string)=>({status:'denied' as const,reason});
 const quest={source:'fixed',id:R2_FIXED_CREEK_BAY_ID} as const;
+const c1JournalDdl=`CREATE TABLE IF NOT EXISTS r2_creek_chapter_events_v1 (
+    seq INTEGER PRIMARY KEY, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, event_key TEXT NOT NULL,
+    payload TEXT NOT NULL, UNIQUE(world_save,save_epoch,event_key)
+  ) STRICT;`;
 type P={x:number;y:number;z:number};
+export type CreekD2RecoveryPin=Readonly<{actor:string;visit:number;position:P}>;
 type Stage='prepare'|'work';
 type WorkMode='original'|'equivalent';
 type ProofBase={scope:R2Ch01RequestScope;actorId:string;eventId:string;applied:true};
@@ -74,6 +82,8 @@ export interface FormalCreekHost<S> {
   /** Persisted committed records from the actual room action/outbox. */
   ownCommittedWork(actor:string,route:R2Ch01Route,stage:Stage):CreekActionEvidence|null;
   latestMinimumCommission():CreekPublicCommission|null;
+  /** Only the mounted native writer may supply a local immutable-frame probe. */
+  pinOwnD2Recovery?(session:S,pin:CreekD2RecoveryPin,revision:number):((inside:boolean)=>boolean)|null;
   /** Check live target availability and the old route's actual custody. A
    * missing adapter is not permission to discard a held consignment. */
   routeChangeIsClear?(actor:string,from:R2Ch01Route,to:R2Ch01Route):boolean;
@@ -104,10 +114,7 @@ export function installFormalCreekChapter<S>(options:{
   const scope={worldSaveId:options.worldSaveId,saveEpoch:options.saveEpoch,mapVersion:options.mapVersion};
   const key=[scope.worldSaveId,scope.saveEpoch];
   // Same v1/D2 isolated table/schema untouched; formal outbox/events are separate.
-  db.exec(`CREATE TABLE IF NOT EXISTS r2_creek_chapter_events_v1 (
-    seq INTEGER PRIMARY KEY, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, event_key TEXT NOT NULL,
-    payload TEXT NOT NULL, UNIQUE(world_save,save_epoch,event_key)
-  ) STRICT;`);
+  db.exec(c1JournalDdl);
   const same=(s:R2Ch01RequestScope)=>s.worldSaveId===scope.worldSaveId&&s.saveEpoch===scope.saveEpoch&&s.mapVersion===MAP;
   function fresh(){return {
     chapter:createR2Ch01State(scope), fixed:createR2FixedState(scope), observations:new Map<string,number>(),
@@ -226,25 +233,52 @@ export function installFormalCreekChapter<S>(options:{
   const journal='r2_creek_chapter_events_v1';
   const where='world_save=? AND save_epoch=?';
   const revision=[R2_REGION_CONTENT_REVISION,MAP];
-  function createIndex() {
-    db.exec(`CREATE TABLE IF NOT EXISTS ${cursor}(
+  const c1IndexDdl=`CREATE TABLE IF NOT EXISTS ${cursor}(
       world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content TEXT NOT NULL, map TEXT NOT NULL,
       valid INTEGER NOT NULL CHECK(valid IN (0,1)), PRIMARY KEY(world_save,save_epoch)) STRICT;
       CREATE TABLE IF NOT EXISTS ${heads}(
       world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, actor TEXT NOT NULL,
       event_key TEXT NOT NULL, route TEXT NOT NULL CHECK(route IN ('repair','courier','ecology')),
-      reclaimed INTEGER NOT NULL CHECK(reclaimed IN (0,1)), PRIMARY KEY(world_save,save_epoch,actor)) STRICT;`);
-    for(const table of [journal,heads]){
-      for(const action of ['INSERT','UPDATE','DELETE']){
-        const invalidate=(ref:string)=>`UPDATE ${cursor} SET valid=0
+      reclaimed INTEGER NOT NULL CHECK(reclaimed IN (0,1)), PRIMARY KEY(world_save,save_epoch,actor)) STRICT;`;
+  const c1TriggerActions=['INSERT','UPDATE','DELETE'] as const;
+  function c1TriggerDdl(table:string,action:(typeof c1TriggerActions)[number]) {
+    const invalidate=(ref:string)=>`UPDATE ${cursor} SET valid=0
           WHERE world_save=${ref}.world_save AND save_epoch=${ref}.save_epoch;`;
-        db.exec(`CREATE TRIGGER IF NOT EXISTS ${table}_invalidate_route_${action}
+    return `CREATE TRIGGER IF NOT EXISTS ${table}_invalidate_route_${action}
           AFTER ${action} ON ${table} BEGIN
           ${action==='INSERT'?'':invalidate('OLD')}
           ${action==='DELETE'?'':invalidate('NEW')}
-          END;`);
-      }
+          END;`;
+  }
+  function createIndex() {
+    db.exec(c1IndexDdl);
+    for(const table of [journal,heads])for(const action of c1TriggerActions)db.exec(c1TriggerDdl(table,action));
+  }
+  function exactC1RecoverySchema() {
+    const tables=[journal,heads,cursor], auto=(name:string)=>'sqlite_autoindex_'+name+'_1';
+    const triggers=[journal,heads].flatMap(table=>c1TriggerActions.map(action=>({
+      name:`${table}_invalidate_route_${action}`,table,sql:c1TriggerDdl(table,action),
+    })));
+    const names=[...tables,...tables.map(auto),...triggers.map(r=>r.name)], params=names.map(()=>'?').join(',');
+    const selection=`name COLLATE NOCASE IN (${params}) OR tbl_name COLLATE NOCASE IN (${params})`;
+    if(db.all('SELECT name FROM sqlite_temp_schema WHERE '+selection,[...names,...names]).length!==0)return false;
+    const objects=db.all('SELECT name,type,tbl_name,sql FROM main.sqlite_schema WHERE '+selection,[...names,...names]);
+    if(objects.length!==names.length)return false;
+    const normalize=(s:string)=>s.replace(/\s+/g,' ').trim().replace(/;$/,'')
+      .replace(/^CREATE (TABLE|TRIGGER) IF NOT EXISTS /,'CREATE $1 ');
+    const ddl=[c1JournalDdl,...c1IndexDdl.split(';')].map(normalize);
+    for(const name of tables) {
+      const rows=db.all(`PRAGMA main.table_list('${name}')`,[]), table=rows[0];
+      const row=objects.find(r=>r.name===name&&r.type==='table'&&r.tbl_name===name);
+      const pk=objects.find(r=>r.name===auto(name)&&r.type==='index'&&r.tbl_name===name);
+      const expected=ddl.find(d=>d.startsWith(`CREATE TABLE ${name}(`)||d.startsWith(`CREATE TABLE ${name} (`));
+      if(rows.length!==1||table?.schema!=='main'||table.name!==name||table.type!=='table'||table.strict!==1||
+         typeof row?.sql!=='string'||expected===undefined||normalize(row.sql)!==expected||pk?.sql!==null)return false;
     }
+    return triggers.every(t=>{
+      const row=objects.find(r=>r.name===t.name&&r.type==='trigger'&&r.tbl_name===t.table);
+      return typeof row?.sql==='string'&&normalize(row.sql)===normalize(t.sql);
+    });
   }
   function trusted(){
     return tracking&&db.get(`SELECT valid FROM ${cursor} WHERE ${where} AND content=? AND map=?`,
@@ -497,6 +531,97 @@ export function installFormalCreekChapter<S>(options:{
     const source=s.minimumSource;
     return source!==null&&source.actorId===c.actorId&&source.eventId===c.eventId&&source.route===c.route&&source.revision===c.revision;
   }
+  function stillReceivedOriginalD2(a:string,eventId:string) {
+    if(!nativeMinimumId('courier',eventId))return false;
+    const seq=Number(eventId.slice('d2-formal:'.length)), meta=[...key,R2_REGION_CONTENT_REVISION];
+    const installed=db.get(`SELECT map,station_pack FROM main.r2_creek_post_installation
+      WHERE world_save=? AND save_epoch=? AND content_rev=?`,meta);
+    if(installed?.map!==MAP||installed.station_pack!==CREEK_POST_STATIONS_VERSION)return false;
+    const rows=db.all(`SELECT c.seq,c.phase,r.seq AS reclaimed FROM main.r2_creek_post_consignment c
+      LEFT JOIN main.r2_creek_post_reclaim r ON r.seq=c.seq
+      WHERE c.world_save=? AND c.save_epoch=? AND c.content_rev=? AND c.actor=? AND c.phase!='returned' LIMIT 2`,[...meta,a]);
+    const row=rows[0];
+    return rows.length===1&&row?.seq===seq&&row.phase==='received'&&row.reclaimed===null;
+  }
+  function sameOriginalD2Water(event:Extract<Event,{kind:'public'}>) {
+    const rows=db.all('SELECT actor,token,content,map,priorPublic,nextPublic FROM main.'+minimumTable[event.route]+
+      ' WHERE save=? AND epoch=? LIMIT 2',key), row=rows[0];
+    return rows.length===1&&row?.actor===event.actor&&row.token===event.proof&&row.content===R2_REGION_CONTENT_REVISION&&row.map===MAP&&
+      row.priorPublic===event.prior&&row.nextPublic===event.prior+1;
+  }
+  function durableD2Fixed(event:Extract<Event,{kind:'fixed'}>) {
+    return db.get(`SELECT payload FROM main.${journal} WHERE world_save=? AND save_epoch=? AND event_key=?`,
+      [...key,quote('fixed',event.actor,event.proof)])?.payload===JSON.stringify(event);
+  }
+  function exactD2Recovered(s:Replay,a:string,source:Extract<Event,{kind:'public'}>,prepare:string,work:string) {
+    const own=s.fixed.players.get(a), personal=s.chapter.players.get(a);
+    return sameMinimumSource(s,{actorId:source.actor,eventId:source.proof,route:source.route,revision:source.prior+1})&&
+      own?.route==='courier'&&own.preparedWith===prepare&&own.work?.id===work&&
+      own.work.mode==='equivalent'&&own.work.via==='self'&&personal?.preparedRoutes.length===1&&
+      personal.preparedRoutes[0]==='courier'&&personal.contributedRoutes.length===1&&personal.contributedRoutes[0]==='courier';
+  }
+  function ownD2RecoveryPin(session:S,a:string):CreekD2RecoveryPin|null {
+    const b=host.bodyOf(a),p=b?.position,visit=b?.visit;
+    return b?.region==='creek-bay'&&b.mapVersion===MAP&&p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&
+      Number.isFinite(p.z)&&typeof visit==='number'&&Number.isSafeInteger(visit)&&visit>=1&&actor(session)===a?
+      {actor:a,visit,position:{x:p.x,y:p.y,z:p.z}}:null;
+  }
+  function pristineD2Recovery(s:Replay,a:string) {
+    const own=s.fixed.players.get(a), personal=s.chapter.players.get(a);
+    return own?.route==='courier'&&own.preparedWith===null&&own.work===null&&own.witnessedWith===null&&
+      own.party===null&&own.partyRev===0&&!s.reclaimedCouriers.has(a)&&!personal?.preparedRoutes.length&&
+      !personal?.contributedRoutes.length&&!personal?.witnessedMinimum&&!personal?.firstRewardIntentKey;
+  }
+  /** Use only the old explicit own C1 work recovery port. All authority,
+   * body and live-source callbacks complete while idle, never in this root. */
+  function recoverIdleSignedD2Work(session:S,a:string) {
+    const bind=host.pinOwnD2Recovery, fail=()=>deny('recheck-own-d2-signed-work');
+    let considered=false;
+    try {
+      if(!bind||db.isTransactionActive?.()!==false||!trusted())return null;
+      const candidate=db.get(`SELECT route,reclaimed FROM main.${heads} WHERE ${where} AND actor=?`,[...key,a]);
+      if(candidate?.route!=='courier'||candidate.reclaimed!==0)return null;
+      const before=replay(), publicBefore=before.chapter.public;
+      if(!pristineD2Recovery(before,a)||!hasOriginalFormalCreekPostSchema(db))return null;
+      const w=readOwnRoomEvidence(a,'courier','work');
+      if(w?.mode!=='equivalent'||!nativeMinimumId('courier',w.eventId))return null;
+      considered=true;
+      const original=w.eventId, p=readOwnRoomEvidence(a,'courier','prepare');
+      const source=currentMinimumEvent(publicBefore.publicRev-(publicBefore.minimumSupply?1:0));
+      const pin=ownD2RecoveryPin(session,a);
+      if(p?.mode!=='original'||p.eventId!==original||!pin||!source||source.actor===a||
+         !nativeMinimumId(source.route,source.proof)||currentRoute(session)!=='courier')return fail();
+      const first=readOwnRoomEvidence(source.actor,source.route,'work');
+      if(first?.eventId!==source.proof||first.mode!=='original')return fail();
+      const check=bind(session,pin,source.prior+1);
+      if(check===null||!check(false)||!hasOriginalFormalCreekPostSchema(db)||
+         !hasOriginalCreekFirstWaterSchema(db)||!exactC1RecoverySchema())return fail();
+      const minimum={actorId:source.actor,eventId:source.proof,route:source.route,revision:source.prior+1};
+      const prepare={kind:'fixed',actor:a,proof:'prepare:'+original,action:{kind:'prepare',route:'courier'}} as const;
+      const work={kind:'fixed',actor:a,proof:'work:'+original,action:{kind:'work',route:'courier',mode:'equivalent'}} as const;
+      const result=db.transaction(()=>{
+        if(!check(true)||!trusted()||!hasOriginalFormalCreekPostSchema(db)||
+           !hasOriginalCreekFirstWaterSchema(db)||!exactC1RecoverySchema()||!stillReceivedOriginalD2(a,original)||
+           !sameOriginalD2Water(source))return fail();
+        // Fresh native replay after all external reads, immediately before the
+        // two existing personal writes and any existing public mirror write.
+        const s=replay(), pub=s.chapter.public;
+        if(!pristineD2Recovery(s,a)||pub.publicRev-(pub.minimumSupply?1:0)!==source.prior||
+           (pub.minimumSupply&&!sameMinimumSource(s,minimum))||!check(true))return fail();
+        if((!pub.minimumSupply&&!append(s,source))||!append(s,prepare)||!append(s,work)||
+           !exactD2Recovered(s,a,source,prepare.proof,work.proof)||!durableD2Fixed(prepare)||!durableD2Fixed(work)||
+           !stillReceivedOriginalD2(a,original)||!sameOriginalD2Water(source)||!check(true))
+          throw Error('D2 signed own work must roll back');
+        return state(s,a);
+      });
+      if(result.status!=='own-creek-journal')return result;
+      if(!check(false)||currentRoute(session)!=='courier'||!check(false)||!hasOriginalFormalCreekPostSchema(db)||
+         !hasOriginalCreekFirstWaterSchema(db)||!exactC1RecoverySchema()||!stillReceivedOriginalD2(a,original)||
+         !sameOriginalD2Water(source)||!durableD2Fixed(prepare)||!durableD2Fixed(work))return fail();
+      const saved=replay();
+      return exactD2Recovered(saved,a,source,prepare.proof,work.proof)&&check(false)?state(saved,a):fail();
+    }catch{return considered?fail():null;}
+  }
   function state(s:Replay,a:string) {
     const m=s.fixed.players.get(a),marks=s.observations.get(a)??0;
     return {status:'own-creek-journal' as const, route:m?.route??null, conditions:{
@@ -600,6 +725,11 @@ export function installFormalCreekChapter<S>(options:{
     },
     workFromRoom(session:S,stage:Stage){
       const a=actor(session);if(!a||(stage!=='prepare'&&stage!=='work'))return deny('no-active-owner');
+      // Never seek the additional two-fact recovery inside a caller's savepoint.
+      if(stage==='work'&&db.isTransactionActive?.()===false){
+        const lateD2=recoverIdleSignedD2Work(session,a);
+        if(lateD2!==null)return lateD2;
+      }
       const rootAtEntry=db.isTransactionActive?.()===false;
       const startedOutermost=stage==='work'&&rootAtEntry;
       let reconciledD1=false,checkedReboundD1=false,checkedFilter=false;
