@@ -26,6 +26,7 @@ type Context<S> = {
   pause(value:boolean):void;
   revoked(actor:string,visit:number):boolean;
   grainReservation?:OrchardJHost<S>;
+  ownsNativeMillRoot?(s:S,root:object,side:'west'|'east'):boolean;
 };
 const table='r2_orchard_first_wheat_v1';
 const {soil:[x,y],foot:[fx,fy]}=FIRST_WHEAT;
@@ -226,5 +227,6 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
       return !held;
     }catch{return false;}finally{busy=false;}
   }
-  return {install,mount,settleRevoked,ownsActiveJRoot:crops.ownsActiveJRoot,actions:Object.freeze({gather,lookup,reconcile,crops:crops.actions})};
+  return {install,mount,settleRevoked,ownsActiveJRoot:crops.ownsActiveJRoot,readJForNativeMill:crops.readJForNativeMill,
+    actions:Object.freeze({gather,lookup,reconcile,crops:crops.actions})};
 }

@@ -143,6 +143,8 @@ import { PartyPhase, endParty, partyStateOf } from './actions/start_party.ts';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { lookupActionHandler } from './actions/action_table.ts';
+import { claimOriginalOrchardMillInventory, orchardMillLedgerHash,
+  type OriginalOrchardInventoryScope, type OriginalOrchardMillBag } from './r2_orchard_mill_inventory_scope.ts';
 import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
 import { isV1SwordNativeDb, SqliteDb } from '../db/driver.sqlite.ts';
 import { isSwordSourceWriter, type SwordCheckpoint, type SwordIssueDraft, type SwordSourceWriter } from '../db/v1_sword_issues.ts';
@@ -4479,10 +4481,19 @@ export class RoomRuntime {
     return this.stageVisitItems(db, userId, { product: 123, x, y, farm, current });
   }
 
+  /** Only the bound native mill writer can stage a complete paid flour draft.
+   * Nothing dispatches this method as a player CRAFT. */
+  stageVisitOriginalOrchardMill(db:SqliteDb,userId:string,ownerRoot:object){
+    const mill=claimOriginalOrchardMillInventory(this,db,userId,ownerRoot);
+    return mill===null?{ok:false as const,reason:'original-orchard-mill-unavailable'}:
+      this.stageVisitItems(db,userId,{product:163,mill});
+  }
+
   private stageVisitItems(db: SqliteDb, userId: string,
     input: { product: 151 | 201 } | { product: 123; x: number; y: number;
-      farm?: 'sow' | 'pickup'; current?: () => boolean }) {
+      farm?: 'sow' | 'pickup'; current?: () => boolean } | {product:163;mill:OriginalOrchardInventoryScope}) {
     const { product } = input;
+    const mill=input.product===163?input.mill:undefined;
     const farm = input.product === 123 ? input.farm : undefined;
     const action = farm === 'sow' ? RoomAction.PLACE_AUTOMATION : farm === 'pickup' ?
       RoomAction.PICKUP_ITEM : product === 123 ? RoomAction.GATHER : RoomAction.CRAFT;
@@ -4492,13 +4503,28 @@ export class RoomRuntime {
     const fail = (reason: string) => ({ ok: false as const, reason });
     if (db !== this.db || db.connection().isTransactionActive?.() !== true ||
         !session?.connected || this.members.get(userId) !== session || !source ||
-        this.status !== RoomStatus.OPEN || !handler || (product !== 151 && product !== 201 && product !== 123)) {
+        this.status !== RoomStatus.OPEN || !handler ||
+        (product !== 151 && product !== 201 && product !== 123 && (product!==163||!mill?.beforeWrite()))) {
       return fail('bench-writer-unavailable');
     }
     const budget = this.consumeActionBudget(userId, action);
     if (budget !== null) return fail('bench-throttled');
     const before = this.exportPlayerLedgers().get(userId);
     if (!before) return fail('bench-bag-unavailable');
+    const originalUserTable=()=>{
+      const connection=db.connection();
+      return connection.get("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='users' AND rootpage>0",[])!==undefined&&
+        connection.get("SELECT 1 FROM temp.sqlite_schema WHERE name COLLATE NOCASE='users' OR tbl_name COLLATE NOCASE='users' LIMIT 1",[])===undefined;
+    };
+    const currentMillDigest=()=>originalUserTable()?orchardMillLedgerHash(db.connection().get(
+      'SELECT inventory_json FROM main.users WHERE id=?',[userId])?.inventory_json):null;
+    if(mill){
+      const original=observePlayerLedger(db,userId);
+      if(original.kind!=='canonical-positive'||before.counts.get(123)!==mill.load.wheatBefore||
+         original.ledger.total!==before.total||original.ledger.counts.size!==before.counts.size||
+         [...original.ledger.counts].some(([id,n])=>before.counts.get(id)!==n)||
+         currentMillDigest()!==mill.load.bagBefore||!mill.beforeWrite())return fail('original-mill-bag-unconfirmed');
+    }
     const counts = new Map(before.counts);
     const sources = new Set<string>();
     const accepted: InventoryOp[] = [];
@@ -4602,6 +4628,13 @@ export class RoomRuntime {
     const made = accepted.filter(op => op.delta > 0);
     const spent = accepted.filter(op => op.delta < 0);
     const produced = made.reduce((sum, op) => sum + op.delta, 0);
+    if(mill&&(accepted.length!==2||spent.length!==1||spent[0]?.itemId!==123||spent[0].delta!==-2||
+       made.length!==1||made[0]?.itemId!==163||made[0].delta!==1||!made[0].source||produced!==1||
+       total!==before.total-1||counts.get(123)!==mill.load.wheatBefore-2||
+       counts.get(163)!==(before.counts.get(163)??0)+1||
+       [...counts].some(([id,n])=>id!==123&&id!==163&&before.counts.get(id)!==n)||
+       [...before.counts].some(([id,n])=>id!==123&&id!==163&&counts.get(id)!==n)))
+      return fail('original-mill-recipe-unconfirmed');
     if (farm === 'sow') {
       if (!reserved || accepted.length !== 1 || spent[0]?.itemId !== 123 || spent[0].delta !== -1)
         return fail('wheat-not-sown');
@@ -4618,12 +4651,14 @@ export class RoomRuntime {
     const current = () => {
       if (this.status !== RoomStatus.OPEN || this.visitLedgers.get(userId) !== session ||
           this.members.get(userId) !== session || !session.connected || this.itemCounts.get(userId) !== source ||
-          this.inventoryTotals.get(userId) !== before.total) return false;
+          this.inventoryTotals.get(userId) !== before.total || (mill&&!mill.sameLive())) return false;
       for (const [id, n] of source) if (n !== (before.counts.get(id) ?? 0)) return false;
       for (const [id, n] of before.counts) if (source.get(id) !== n) return false;
       return true;
     };
     if (!current()) throw Error('Bench seat changed');
+    if(mill&&(currentMillDigest()!==mill.load.bagBefore||!mill.beforeWrite()))
+      throw Error('Original mill root or input changed');
     const saved = savePlayerLedgers(db, new Map([[userId, { ...before, counts, total }]]), this.clock.nowMs());
     const stored = observePlayerLedger(db, userId);
     if (saved.saved !== 1 || saved.dropped !== 0 ||
@@ -4632,15 +4667,24 @@ export class RoomRuntime {
         [...counts].some(([id, n]) => stored.ledger.counts.get(id) !== n) || !current()) {
       throw Error('Unconfirmed bench inventory write');
     }
+    let millBag:OriginalOrchardMillBag|undefined;
+    if(mill){
+      const digest=currentMillDigest();
+      if(digest===null||digest===mill.load.bagBefore||!mill.beforeWrite())throw Error('Unconfirmed original mill bag');
+      millBag=Object.freeze({before:mill.load.bagBefore,after:digest,
+        wheatAfter:counts.get(123)!,flourAfter:counts.get(163)!});
+    }
     // Called only after the owner has re-read the exact durable action.
     // The same member must still own the original bag. Never apply twice.
     let published = false;
     return {
-      ok: true as const, produced,
+      ok: true as const, produced,...(millBag?{millBag}:{}),
       consumed: spent.map(op => ({ itemId: op.itemId, quantity: -op.delta })),
       current,
       publish: () => {
         if (published || db.connection().isTransactionActive?.() !== false || !current()) return false;
+        if(mill&&(!millBag||currentMillDigest()!==millBag.after||!mill.beforePublish(millBag)||
+           currentMillDigest()!==millBag.after||!current()))return false;
         published = true;
         this.applyItemCountDelta(userId, accepted);
         this.applyItemTotalDelta(userId, accepted);
