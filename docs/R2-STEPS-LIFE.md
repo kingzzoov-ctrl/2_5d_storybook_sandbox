@@ -339,6 +339,8 @@
 
 > **普通原生退隐先核当前本人和全包。** 只有原普通文件房已有真实出生记号、仍是同房当前同一成年本人且原年龄到期，原每人退隐事务才用当前活行、原规则算当前同房活继承人、原包正投影与全部原件逐一对齐后转存和冷归档。新增或更新包不能用旧包签退隐；未知非正、错房、同号活冷冲突不算真空或合格，原挂账拒绝、排序分份、无继承人的房内遗产池、年龄、退隐限额及旧未标/R2 不改。原本就拒绝仍有正件的归档；不宣称补回物资或复现丢失。未运行。
 
+> **普通原生真出生在扣食物前重新认床和人口。** 保留原七道闸、世界选床与本轮原物资；在真正原普通文件库的已有出生事务里，再核同房当前活人数量、这张原床的确切槽号没有同房活人占、本人新编号在活表和两原冷证均无。两层床仍各有原 #0／#1，同层已占或当前人口已满按原拒因，未知不把床当空。拒绝不扣食物、不落新人、不升双亲冷却，退还旧临时预订，不新建表、席位或只读权限。不宣称实测重复出生。未运行。
+
 **持久保存子代、成长与多世代关系** · [认领与原范围](R2-TASK-BOARD.md#r2-npc-04) · [总索引](R2-EXECUTION.md)
 
 **先读**　[npc_life.ts](../server/src/npc/npc_life.ts) · [npc_breed.ts](../server/src/npc/npc_breed.ts) · [livingworld_sqlite_store.ts](../server/src/db/livingworld_sqlite_store.ts) · [r2_birth_appearance.ts](../server/src/npc/r2_birth_appearance.ts) · [r2_appearance_projection.ts](../server/src/npc/r2_appearance_projection.ts)
