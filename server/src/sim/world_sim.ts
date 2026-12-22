@@ -511,6 +511,7 @@ import {
   type PlayerSnapshotRow,
   type DbLike,
 } from '../db/repo.ts';
+import type { SwordCheckpoint } from '../db/v1_sword_issues.ts';
 /*
  * ── 炼金炉(WS-06)—— 2026-11-12 接线 ──
  *
@@ -7720,6 +7721,7 @@ export class WorldSim {
       playerLedgers: ReadonlyMap<string, PlayerLedgerSnapshot>;
       snapshotRows: readonly PlayerSnapshotRow[];
     },
+    sword?: SwordCheckpoint,
   ) {
     const nativeRoot = this.assetCheckpointRootForSave(db);
     if (nativeRoot) {
@@ -7730,7 +7732,7 @@ export class WorldSim {
         throw new Error('原生资产短保存必须使用本宿主的房间号');
       }
     }
-    const { led, snap, sys, runtime, ck } = this.saveAssetCheckpoint(db, roomId, nowMs, input, nativeRoot);
+    const { led, snap, sys, runtime, ck } = this.saveAssetCheckpoint(db, roomId, nowMs, input, nativeRoot, sword);
     return {
       ledgerSaved: led.saved,
       ledgerSkipped: led.skipped,
@@ -7857,8 +7859,13 @@ export class WorldSim {
     return { led, snap, sys, runtime, ck, includedPlayerSnapshots: short !== null };
   }
 
-  private saveAssetCheckpoint(db: DbLike, roomId: string, nowMs: number, input: AssetCheckpointInput, nativeRoot: boolean) {
+  private saveAssetCheckpoint(
+    db: DbLike, roomId: string, nowMs: number, input: AssetCheckpointInput, nativeRoot: boolean, sword?: SwordCheckpoint,
+  ) {
     if (nativeRoot) this.assertOrdinaryAssetRootIdle(db);
+    if (sword && (!nativeRoot || this.smallWorldWaterRoot || roomId !== this.roomId || !('snapshotRows' in input))) {
+      throw Error('V1 sword source must use its native ordinary short checkpoint');
+    }
     if (this.smallWorldWaterRoot) this.assertSmallWaterRoot(this.smallWorldWaterRoot, db, roomId, false);
     /* 沿旧短轨，在外层事务前完成原有 DDL 与漂移检查。 */
     const sysMig = migrateRoomSystems(db, nowMs);
@@ -7879,16 +7886,25 @@ export class WorldSim {
     const grid = this.grid;
     const field = this.fluid, seed = this.worldSeed, biome = this.biomeName;
     let readyToCommit = false;
+    let appendedSword = false;
     let out: ReturnType<WorldSim['writeAssetSegments']>;
     try {
       out = this.runWorldSaveRoot(db, roomId, (smallWater) => {
         const written = this.writeAssetSegments(db, roomId, nowMs, input, { deferred, smallWater });
+        if (sword && 'snapshotRows' in input && written.led.saved === input.playerLedgers.size &&
+            written.led.skipped === 0 && written.led.dropped === 0) {
+          if (this.ordinaryAssetTransactionActive?.(db) !== true || this.grid !== grid || this.fluid !== field ||
+              this.worldSeed !== seed || this.biomeName !== biome) throw Error('V1 sword source asset root changed');
+          sword.append();
+          appendedSword = true;
+        }
         readyToCommit = true;
         return written;
       });
       if (nativeRoot && this.ordinaryAssetTransactionActive?.(db) !== false) {
         throw new Error('普通资产提交后未能确认 SQLite 已退出事务');
       }
+      if (appendedSword) sword!.confirm();
     } catch (error) {
       if (nativeRoot) {
         let knownUncommitted = false;
