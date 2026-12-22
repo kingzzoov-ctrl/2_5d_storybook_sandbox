@@ -648,6 +648,8 @@ export function readTokenFromUrl(url: string | undefined): string | null {
 
 export type WsServerOptions = {
   port?: number;
+  /** Explicit private developer edition: restrict listener without changing admission rules. */
+  loopbackOnly?: true;
   /** 世界源:提供需要的方法(结构化,不 import 具体类)。 */
   room: WsRoomLike;
   /** 每帧间隔 ms(默认 `TICK_MS` = 1000 / `TICK_HZ`,与 room.step 外部驱动对齐)。 */
@@ -781,6 +783,7 @@ export function parseMoveIntent(msg: {
 }
 
 export type WsRoomLike = {
+  requiresPrivateSwordLoopback?(): boolean;
   readonly id: string;
   step(prevSnapshot: unknown): Uint8Array;
   snapshotFor(userId: string): Uint8Array;
@@ -1248,6 +1251,9 @@ export function defaultWsLog(line: string): void {
   try { console.error(line); } catch { /* 控制台不可用时不抛 */ }
 }
 export async function startWsServer(opts: WsServerOptions): Promise<WsServerHandle> {
+  if (opts.room.requiresPrivateSwordLoopback?.() === true && opts.loopbackOnly !== true) {
+    throw Error('Private V1 sword source requires the loopback listener');
+  }
   const port = opts.port ?? 0;
   const frameMs = opts.frameMs ?? TICK_MS;
   /* ═══════════ ★ WS-FND-134(P1-2):日志**出口**与计数 ═══════════
@@ -2715,7 +2721,10 @@ function onMove(c: WsConn, userId: string | null, msg: {
   }, frameMs);
   if (typeof timer.unref === 'function') timer.unref();
 
-  await new Promise<void>((resolve) => { server.listen(port, resolve); });
+  await new Promise<void>((resolve) => {
+    if (opts.loopbackOnly === true) server.listen(port, '127.0.0.1', resolve);
+    else server.listen(port, resolve);
+  });
   const addr = server.address();
   const actualPort = typeof addr === 'object' && addr !== null ? addr.port : port;
 
