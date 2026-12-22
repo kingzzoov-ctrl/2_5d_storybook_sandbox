@@ -24,7 +24,8 @@ import { ItemCategory } from '../../../shared/types/entities.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { isLazyLivingWorldStoreOf } from '../db/livingworld_lazy_store.ts';
-import { LIVING_WORLD_DDL } from '../db/livingworld_schema.ts';
+import { LIVING_WORLD_DDL, LIVING_WORLD_MIGRATION_NAME } from '../db/livingworld_schema.ts';
+import { checksumOf, LIVING_WORLD_MIGRATION_VERSION } from '../db/repo.ts';
 import type { ItemStack, LivingWorldStore, NpcClassId, NpcGenealogyRow, NpcRow } from './livingworld_types.ts';
 import {
   makeOrdinaryBornComponentCandidates, readOrdinaryBornComponentCandidates, type OrdinaryBornComponentCandidates,
@@ -1211,6 +1212,100 @@ function bequeath(store: LivingWorldStore, row: NpcRow, heirs: readonly string[]
   }
 }
 
+type RetireInputs = Readonly<{ row: NpcRow; heirs: string[]; bequest: ItemStack[] }>;
+const nativeRetireDdl = LIVING_WORLD_DDL.replace(/\r\n/g, '\n').split(';').map(s =>
+  s.trim().replace(/^CREATE (TABLE|INDEX) IF NOT EXISTS /, 'CREATE $1 '));
+const nativeRetireTables = ['npcs', 'npc_inventory', 'npc_genealogy', 'quest_escrow'] as const;
+const nativeRetireObjects = [
+  ...nativeRetireTables.map(name => ({ type: 'table', name, table: name,
+    sql: nativeRetireDdl.find(s => s.startsWith('CREATE TABLE ' + name + ' (')) })),
+  ...([
+    ['idx_npcs_room_stage', 'npcs'], ['idx_npc_genealogy_room_archived', 'npc_genealogy'],
+    ['idx_quest_escrow_npc', 'quest_escrow'],
+  ] as const).map(([name,table]) => ({ type: 'index', name, table,
+    sql: nativeRetireDdl.find(s => s.startsWith('CREATE INDEX ' + name + ' ON ' + table + ' (')) })),
+  ...([
+    ['sqlite_autoindex_npcs_1','npcs'], ['sqlite_autoindex_npc_genealogy_1','npc_genealogy'],
+    ['sqlite_autoindex_quest_escrow_1','quest_escrow'], ['sqlite_autoindex_quest_escrow_2','quest_escrow'],
+  ] as const).map(([name,table]) => ({ type: 'index', name, table, sql: null })),
+];
+// The original WITHOUT ROWID inventory has no separate automatic index row.
+const nativeRetireNames = nativeRetireObjects.map(o => o.name);
+const nativeRetireScope = 'name COLLATE NOCASE IN (' + nativeRetireNames.map(() => '?').join(',') +
+  ") OR tbl_name COLLATE NOCASE IN ('npcs','npc_inventory','npc_genealogy','quest_escrow')";
+const nativeRetireMigration = "name COLLATE NOCASE='schema_migrations' OR (type='trigger' AND tbl_name COLLATE NOCASE='schema_migrations')";
+const nativeRetireChecksum = checksumOf(LIVING_WORLD_DDL);
+
+function originalNativeRetireSchema(store: LivingWorldStore, conn: SqlConnection, roomId: string,
+  active: boolean): ReturnType<typeof birthArchiveSchema> {
+  try {
+    if (birthArchiveConnection(store, roomId) !== conn || !isLazyLivingWorldStoreOf(store, conn) ||
+        conn.isTransactionActive?.() !== active || conn.get('PRAGMA foreign_keys', [])?.foreign_keys !== 1 ||
+        conn.get('PRAGMA writable_schema', [])?.writable_schema !== 0 ||
+        conn.get('PRAGMA ignore_check_constraints', [])?.ignore_check_constraints !== 0) return 'unknown';
+    const files = conn.all('PRAGMA database_list', []);
+    if (files.filter(r => r.name === 'main' && typeof r.file === 'string' && r.file.length > 0 && r.file !== ':memory:').length !== 1 ||
+        files.some(r => r.name !== 'main' && r.name !== 'temp') ||
+        conn.get('SELECT 1 FROM temp.sqlite_schema WHERE ' + nativeRetireScope + ' OR ' +
+          nativeRetireMigration + ' LIMIT 1', nativeRetireNames) !== undefined) return 'unknown';
+    const rows = conn.all('SELECT name,type,tbl_name,rootpage,sql FROM main.sqlite_schema WHERE ' +
+      nativeRetireScope, nativeRetireNames);
+    if (rows.length !== nativeRetireObjects.length || !nativeRetireObjects.every(o => o.sql !== undefined &&
+        rows.some(r => r.name === o.name && r.tbl_name === o.table && r.type === o.type &&
+          typeof r.rootpage === 'number' && Number.isSafeInteger(r.rootpage) && r.rootpage > 0 &&
+          (typeof r.sql === 'string' ? r.sql.replace(/\r\n/g, '\n') : r.sql) === o.sql))) return 'unknown';
+    const migrations = conn.all('SELECT name,type FROM main.sqlite_schema WHERE ' + nativeRetireMigration, []);
+    if (migrations.length !== 1 || migrations[0]?.name !== 'schema_migrations' || migrations[0].type !== 'table' ||
+        conn.get("PRAGMA main.table_list('schema_migrations')", [])?.type !== 'table') return 'unknown';
+    const originalMigration = conn.get('SELECT name,checksum FROM main.schema_migrations WHERE version=?',
+      [LIVING_WORLD_MIGRATION_VERSION]);
+    return originalMigration?.name === LIVING_WORLD_MIGRATION_NAME && originalMigration.checksum === nativeRetireChecksum &&
+      conn.isTransactionActive?.() === active ? birthArchiveSchema(conn) : 'unknown';
+  } catch { return 'unknown'; }
+}
+
+function nativeRetirementInputs(
+  store: LivingWorldStore, conn: SqlConnection, roomId: string, previous: NpcRow, nowMs: number,
+): RetireInputs | null {
+  try {
+    const schema = originalNativeRetireSchema(store, conn, roomId, true);
+    if (schema === 'unknown' || !Array.isArray(previous.parents)) return null;
+    const noneCold = (id: string) => conn.get('SELECT 1 FROM main.npc_genealogy WHERE npc_id=?', [id]) === undefined &&
+      (schema === 'missing' || conn.get('SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=?', [id]) === undefined);
+    const birth = readForwardResidentBirth(previous), row = store.getNpc(previous.npcId);
+    if (birth === undefined || !mayArchiveBirthAt(birth, nowMs, 'retired') || row === null ||
+        row.npcId !== previous.npcId || row.roomId !== roomId || row.stage !== 'ADULT' ||
+        typeof row.name !== 'string' || !Number.isSafeInteger(row.level) ||
+        !isRecord(row.classes) || !isRecord(row.state) || !Array.isArray(row.parents)) return null;
+    const currentBirth = readForwardResidentBirth(row);
+    if (currentBirth === undefined || !sameResidentBirth(birth, currentBirth) || !noneCold(row.npcId)) return null;
+    // Reject malformed parent projections before the original heir and children rules inspect them.
+    const peers = store.listNpcs(roomId);
+    if (peers.some(peer => peer.roomId !== roomId || typeof peer.npcId !== 'string' ||
+        !Array.isArray(peer.parents) || peer.parents.some(id => typeof id !== 'string' || id.length === 0))) return null;
+    const heirs = findHeirs(store, row);
+    if (new Set(heirs).size !== heirs.length || !heirs.every(id =>
+        peers.some(peer => peer.npcId === id && peer.stage === 'ADULT') && noneCold(id))) return null;
+    // npcItems deliberately hides non-positive rows; a real retiring bag
+    // must not mistake an unrecognized row for a known empty inventory.
+    const rawBag = conn.all([
+      'SELECT npc_id,item_id,count,typeof(item_id) AS item_type,typeof(count) AS count_type',
+      'FROM main.npc_inventory WHERE npc_id=? ORDER BY item_id',
+    ].join(' '), [row.npcId]);
+    const bequest = store.npcItems(row.npcId), seen = new Set<number>();
+    if (rawBag.length !== bequest.length || !rawBag.every((item,i) => {
+      const id = item.item_id, count = item.count, original = bequest[i];
+      if (item.npc_id !== row.npcId || item.item_type !== 'integer' || item.count_type !== 'integer' ||
+          typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0 || seen.has(id) ||
+          typeof count !== 'number' || !Number.isSafeInteger(count) || count <= 0 ||
+          original === undefined || original.itemId !== id || original.count !== count) return false;
+      seen.add(id);
+      return true;
+    }) || conn.isTransactionActive?.() !== true) return null;
+    return { row, heirs, bequest };
+  } catch { return null; } // Before any retirement item/cold write, never fall back for an uncertain marked resident.
+}
+
 /**
  * 退隐到期的 ADULT,每次最多 `MAX_RETIRE_PER_CALL` 个(按 npcId 字典序挑)。
  * **只处理带 `bornAtMs` 的行**(见 `retireReasonOf`):原居民没有出生记录,无论多老、多久没人搭话都不归档。
@@ -1223,16 +1318,28 @@ export function retireDue(
   store: LivingWorldStore, port: BreedWorldPort, roomId: string, nowMs: number, rng: () => number,
 ): RetireResult {
   const result: RetireResult = { retired: [], skipped: [] };
-  for (const row of store.listNpcs(roomId, 'ADULT')) {
+  const nativeRoom = birthArchiveConnection(store, roomId);
+  for (const candidate of store.listNpcs(roomId, 'ADULT')) {
     if (result.retired.length >= MAX_RETIRE_PER_CALL) break;
-    const reason = retireReasonOf(row, nowMs);
+    const reason = retireReasonOf(candidate, nowMs);
     if (reason === null) continue;
     const epitaph = pickOne(EPITAPHS[reason], rng);
-    const heirs = findHeirs(store, row);
-    const bequest = store.npcItems(row.npcId);
+    const native = isRecord(candidate.state) && isRecord(candidate.state.breed) &&
+      Object.hasOwn(candidate.state.breed, 'nativeBirthV1') ? nativeRoom : undefined;
+    if (native !== undefined && originalNativeRetireSchema(store, native, roomId, false) === 'unknown') continue;
+    const legacy = native === undefined
+      ? { row: candidate, heirs: findHeirs(store, candidate), bequest: store.npcItems(candidate.npcId) } : null;
+    let confirmed: RetireInputs | null;
     try {
-      store.atomic(() => {
+      confirmed = store.atomic(() => {
+        const current = native === undefined ? legacy : nativeRetirementInputs(store, native, roomId, candidate, nowMs);
+        if (current === null) return null;
+        const { row, heirs, bequest } = current;
         bequeath(store, row, heirs, bequest);
+        if (native !== undefined && (native.isTransactionActive?.() !== true ||
+            native.get('SELECT 1 FROM main.npc_inventory WHERE npc_id=? LIMIT 1', [row.npcId]) !== undefined)) {
+          throw Error('Unconfirmed original retired inventory transfer');
+        }
         archiveOrdinaryResidentBirth(store, row, {
           npcId: row.npcId,
           roomId: row.roomId,
@@ -1245,14 +1352,18 @@ export function retireDue(
           archivedAt: nowMs,
           epitaph,
         }, 'retired');
+        return current;
       });
     } catch (e) {
       if (e instanceof Error && e.message === 'ESCROW_OUTSTANDING') {
-        result.skipped.push({ npcId: row.npcId, reason: 'ESCROW_OUTSTANDING' });
+        result.skipped.push({ npcId: candidate.npcId, reason: 'ESCROW_OUTSTANDING' });
         continue;
       }
       throw e;
     }
+    if (confirmed === null) continue;
+    if (native !== undefined && native.isTransactionActive?.() !== false) throw Error('Unknown original retirement outcome');
+    const { row, heirs, bequest } = confirmed;
     const bed = readBreedState(row.state).bed;
     if (bed !== undefined) port.releaseBed(bed);
     result.retired.push({ npcId: row.npcId, reason, heirs, toEstate: heirs.length === 0, bequest });
