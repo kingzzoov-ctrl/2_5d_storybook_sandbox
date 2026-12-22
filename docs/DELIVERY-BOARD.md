@@ -78,6 +78,12 @@
 - [#809](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/809) 已合：仅原普通真炼金绑定且原慢帧已准，实际投料前再核当前本人真脚、实围合房及原 #536/#537 两实体，离房或拆件不借旧许可。原配方、付退、领取与其他模式不变。仅静审，未运行。
 - [#810](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/810) 已合：仅普通自开真 native 居民悬赏，本次原交换的独一凭据同根写读；确认真提交不反补，确证旧像才一次原热修复，未知仅挂该单不再提交、到期或退款。原动态金额、固定任务、其他模式不改，不声明玩家包跨重启持久。仅静审，未运行。
 - [#812](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/812) 已合：当前同物理联机及本人的真任务列表、实际全包帧，手机悬赏板实时刷新原交付可按性；原确知成功立即退旧行防重复，旧无效帧不发。沿原 TURN_IN，无新请求或服务器权限/价格奖励。仅静审，未运行。
+
+- [#815](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/815) 已合：原真实炼金前置站位拒绝且确定未开始，才以对应模式回执清除手机同一发送的未知锁；不自动重发，其他未知/返还/实际扣发不变。仅静审，未运行。
+
+- [#816](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/816) 已合：手机真本人现包选中 #612 净化饮后，明确独立触控才走原 USE_ITEM；未知结果阻重复，观察实际减少并重新选择才可再操作。原配方、普通桌面及服务器清净机制不变。仅静审，未运行。
+
+- [#817](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/817) 已合：普通原 SQLite 打开及真实注入装配拒绝已标记的夜窑、潮盐、糖汐专库；只新增只读格式拒绝，未建库、启房或改变旧权限。仅静审，未运行。
 - [#813](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/813) 已合：仅原普通真近景成年居民，同原附挂与真实本体 ID/位置取一次原狩猎感知与预约，不按同坐标首人借预约；原距离、威胁、玩家避让、经验/掉落及其他模式不变。仅静审，未运行。
 - [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
