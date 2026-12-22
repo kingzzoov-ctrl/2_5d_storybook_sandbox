@@ -86,13 +86,33 @@ function touchesBag(def: ItemDef, ownedIds: readonly number[]): boolean {
  * 可合成的排前面,两组内都按编号升序 —— 手指够得着的在最上面,且刷新不跳序。
  */
 export function craftRows(have: HaveDetail): CraftRow[] {
+  return rowsOfCraft(have, '');
+}
+
+/** Explicit search can show recipes even with none of their materials owned. */
+export function searchCraftRows(have: HaveDetail, input: string): CraftRow[] {
+  return rowsOfCraft(have, input.trim().slice(0, 48).toLowerCase());
+}
+
+function rowsOfCraft(have: HaveDetail, search: string): CraftRow[] {
   const ownedIds = Object.entries(have).filter(([, n]) => n > 0).map(([k]) => Number(k));
+  const exactId = /^#?([1-9]\d*)$/.exec(search)?.[1];
+  const terms = search === '' ? [] : search.split(/\s+/);
   const can: CraftRow[] = [];
   const blocked: CraftRow[] = [];
   for (const def of RECIPE_DEFS) {
+    let needsForQuery: string | null = null;
+    if (search !== '') {
+      if (exactId !== undefined && String(def.id) !== exactId) continue;
+      needsForQuery = needsText(def);
+      if (exactId === undefined) {
+        const haystack = `#${def.id} ${def.name} ${needsForQuery} ${stationHintOf(def) ?? ''}`.toLowerCase();
+        if (!terms.every((term) => haystack.includes(term))) continue;
+      }
+    }
     const m = matchRecipeByTags(def.id, have);
-    if (!m.ok && !touchesBag(def, ownedIds)) continue;
-    const needs = needsText(def);
+    if (search === '' && !m.ok && !touchesBag(def, ownedIds)) continue;
+    const needs = needsForQuery ?? needsText(def);
     const showsOnlyTwoWheat = def.id === 163 && def.station === 509 && m.ok
       && m.consumed[123] === 2 && have[123] === 2;
     const row: CraftRow = {

@@ -16,7 +16,8 @@ import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
 import { ENTRY_IDLE_STATUS, panelStatusOf, type EntryOutcome } from '../net/action_entry.ts';
 import { ACTION_KEYS, facingLabel } from '../net/action_target.ts';
 import type { HaveDetail } from '../net/have_ledger.ts';
-import { craftRows, craftSummary, craftTap, type CraftRow } from './craft_panel.ts';
+import { TAP_MAX_MS, TAP_MAX_TRAVEL_PX } from '../net/touch_intent.ts';
+import { craftRows, craftSummary, craftTap, searchCraftRows, type CraftRow } from './craft_panel.ts';
 import { placeTap, type PlaceTapOutcome, type PlaceView } from './place_tap.ts';
 
 type PlaceRequest = Extract<PlaceTapOutcome, { send: true }>['request'];
@@ -56,6 +57,8 @@ export interface TouchActions {
   mountDesktopCraft: (root: HTMLElement, readOwner: ReadDesktopCraftOwner) => void;
   /** Only the online mobile recipe rows use this source; offline preview has none. */
   setTouchCraftWelcomeSource: (readWelcome: () => object | null) => void;
+  /** Native touch recipe search owns the text key, including capture-phase bindings. */
+  ownsRecipeSearchKey: (target: EventTarget | null) => boolean;
   /** Stops the window's capture-phase NPC binding before a desktop panel key reaches its target. */
   ownsDesktopKey: (target: EventTarget | null) => boolean;
   /** 屏幕点是否落在本组控件上(给「UI 先于摇杆 / 攻击」的互斥判定用)。 */
@@ -120,6 +123,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     layer: HTMLElement; craftBtn: HTMLElement; placeBtn: HTMLElement | null; badge: HTMLElement;
     panel: HTMLElement; summary: HTMLElement; list: HTMLElement; status: HTMLElement;
     sowButton: HTMLButtonElement | null;
+    recipeSearch: HTMLInputElement | null;
     close: HTMLElement; notice: HTMLElement;
   } | null = null;
   let open = false;
@@ -128,6 +132,12 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
   let desktopSubmitted = false;
   let readTouchCraftWelcome: (() => object | null) | undefined;
   let paintedTouchCraft: TouchCraftPaint | null = null;
+  type SearchPress = Readonly<{
+    pointer: number; row: HTMLElement; paint: TouchCraftPaint;
+    x: number; y: number; at: number;
+  }>;
+  let searchPress: SearchPress | null = null;
+  let suppressSearchClick = false;
   const touchCraftRows = new WeakMap<HTMLElement, { paint: TouchCraftPaint; itemId: number }>();
   /** 「收起 → 展开」通知的订阅者(装配根登记,用来收起占同一位置的炼金 / 悬赏面板;WS-FND-307)。 */
   const openedSubs: Array<() => void> = [];
@@ -176,18 +186,25 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     const keep = els.list.scrollTop;
     const desktop = readDesktopOwner !== undefined;
     const touchWelcome = desktop ? null : (readTouchCraftWelcome?.() ?? null);
-    const touchPaint: TouchCraftPaint | null = touchWelcome !== null && lastHave !== null
+    const touchPaint: TouchCraftPaint | null = touchWelcome !== null && lastHave !== null && lastHave === ports.have()
       ? { welcome: touchWelcome, have: lastHave } : null;
+    const onlineTouch = !desktop && readTouchCraftWelcome !== undefined;
+    const query = onlineTouch ? (els.recipeSearch?.value.trim() ?? '') : '';
+    const searched = query === '' ? null : searchCraftRows(touchPaint?.have ?? {}, query);
+    const visibleRows = searched === null ? (onlineTouch && touchPaint === null ? [] : rows)
+      : touchPaint === null ? searched.map((row) => ({ ...row, craftable: false })) : searched;
     paintedTouchCraft = null;
+    searchPress = null;
     const focused = desktop && doc.activeElement?.parentElement === els.list
       ? doc.activeElement.getAttribute('data-craft-id') : null;
     let focusAgain: HTMLElement | undefined;
-    if (els.sowButton === null) els.list.textContent = '';
+    if (els.sowButton === null && els.recipeSearch === null) els.list.textContent = '';
     else {
-      // Preserve the separate sow control (including keyboard focus), and keep recipe rows direct.
-      for (const child of Array.from(els.list.children)) if (child !== els.sowButton) child.remove();
+      // Keep real input/IME and sow nodes while the existing scroll list changes.
+      for (const child of Array.from(els.list.children))
+        if (child !== els.sowButton && child !== els.recipeSearch) child.remove();
     }
-    for (const r of rows) {
+    for (const r of visibleRows) {
       const row = desktop ? desktopButton(doc) : doc.createElement('div');
       row.style.cssText = S_ROW + (desktop
         ? 'width:100%;align-items:flex-start;text-align:left;border-radius:0;'
@@ -202,7 +219,8 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       title.textContent = r.output > 1 ? `${r.name} ×${r.output}` : r.name;
       const sub = doc.createElement(desktop ? 'span' : 'div');
       sub.style.cssText = 'font-size:12px;opacity:.85;';
-      sub.textContent = r.craftable ? r.needs : r.reason;
+      sub.textContent = r.craftable ? r.needs : query === '' ? r.reason :
+        `${r.needs} · ${touchPaint === null ? '背包尚未同步' : r.reason}`;
       row.append(title, sub);
       if (r.stationHint !== null) {
         const station = doc.createElement(desktop ? 'span' : 'div');
@@ -215,7 +233,10 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       if (focused === row.dataset.craftId) focusAgain = row;
     }
     els.list.scrollTop = keep;
-    els.summary.textContent = summary;
+    els.summary.textContent = query === '' ? (onlineTouch && touchPaint === null ? '背包尚未同步 · 可先搜索配方' : summary)
+      : visibleRows.length === 0 ? '没有匹配的原配方' : touchPaint === null
+        ? `${visibleRows.length} 个配方 · 背包尚未同步`
+        : `${visibleRows.length} 个配方 · ${visibleRows.filter((r) => r.craftable).length} 个材料齐备`;
     paintedTouchCraft = touchPaint;
     if (focused !== null) (focusAgain ?? els.close).focus({ preventScroll: true });
   };
@@ -253,7 +274,11 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       if (next) refresh();
     }
     open = next;
-    if (!open) paintedTouchCraft = null;
+    if (!open) {
+      paintedTouchCraft = null;
+      searchPress = null;
+      els.recipeSearch?.blur?.();
+    }
     note = '';
     els.panel.style.display = open ? 'flex' : 'none';
     els.craftBtn.style.borderColor = open ? '#ff9f43' : '#3e2723';
@@ -432,7 +457,51 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         list.appendChild(sow);
         sowButton = sow;
       }
+      const hasSearch = () => (els?.recipeSearch?.value.trim() ?? '') !== '';
+      const searchRow = (ev: Event) => (ev.target as HTMLElement).closest<HTMLElement>('[data-craft-id]');
+      const searchTravel = (down: SearchPress, ev: PointerEvent) => Math.hypot(ev.clientX - down.x, ev.clientY - down.y);
+      list.addEventListener('pointerdown', (ev) => {
+        suppressSearchClick = hasSearch();
+        if (!suppressSearchClick) return;
+        searchPress = null;
+        if (!ev.isTrusted || !ev.isPrimary || ev.button !== 0 ||
+            (ev.pointerType !== 'touch' && ev.pointerType !== 'pen')) return;
+        const row = searchRow(ev), paint = paintedTouchCraft;
+        if (open && row?.parentNode === list && paint !== null && touchCraftRows.get(row)?.paint === paint)
+          searchPress = { pointer: ev.pointerId, row, paint, x: ev.clientX, y: ev.clientY, at: ev.timeStamp };
+      });
+      list.addEventListener('pointermove', (ev) => {
+        const down = searchPress;
+        if (down !== null && down.pointer === ev.pointerId && searchTravel(down, ev) > TAP_MAX_TRAVEL_PX)
+          searchPress = null;
+      });
+      list.addEventListener('pointercancel', (ev) => {
+        if (searchPress?.pointer === ev.pointerId) searchPress = null;
+      });
+      list.addEventListener('pointerup', (ev) => {
+        const down = searchPress;
+        if (down === null || down.pointer !== ev.pointerId) return;
+        searchPress = null;
+        const row = down.row, paint = paintedTouchCraft, elapsed = ev.timeStamp - down.at, travel = searchTravel(down, ev);
+        if (!hasSearch() || !open || els?.list !== list || !row.isConnected || row.parentNode !== list ||
+            !ev.isTrusted || !ev.isPrimary || row !== searchRow(ev) || !Number.isFinite(elapsed) ||
+            elapsed < 0 || elapsed > TAP_MAX_MS || !Number.isFinite(travel) || travel > TAP_MAX_TRAVEL_PX ||
+            paint === null || paint !== down.paint ||
+            paint.welcome !== readTouchCraftWelcome?.() || paint.have !== ports.have()) return;
+        const rect = row.getBoundingClientRect(), recipe = touchCraftRows.get(row);
+        if (recipe === undefined || recipe.paint !== paint || ev.clientX < rect.left || ev.clientX > rect.right ||
+            ev.clientY < rect.top || ev.clientY > rect.bottom) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        onCraftRow(recipe.itemId, paint.have);
+      });
       list.addEventListener('click', (ev) => {
+        // Search sends from the one confirmed physical up, never from a later click.
+        if (hasSearch() || (suppressSearchClick && ev.detail > 0)) {
+          suppressSearchClick = false;
+          ev.stopPropagation();
+          return;
+        }
         const row = (ev.target as HTMLElement).closest<HTMLElement>('[data-craft-id]');
         if (desktop) {
           ev.stopPropagation();
@@ -462,7 +531,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         + 'font-size:13px;text-align:center;display:none;', layer);
       notice.id = 'touch_notice';
 
-      els = { layer, craftBtn, placeBtn, badge, panel, summary: summaryEl, list, sowButton, status, close, notice };
+      els = { layer, craftBtn, placeBtn, badge, panel, summary: summaryEl, list, sowButton, recipeSearch: null, status, close, notice };
     },
 
     mountDesktopCraft(root: HTMLElement, readOwner: ReadDesktopCraftOwner): void {
@@ -471,6 +540,44 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     setTouchCraftWelcomeSource(readWelcome: () => object | null): void {
       readTouchCraftWelcome = readWelcome;
       paintedTouchCraft = null;
+      if (els !== null && readDesktopOwner === undefined && els.recipeSearch === null) {
+        const input = els.panel.ownerDocument.createElement('input');
+        input.type = 'search';
+        input.maxLength = 48;
+        input.placeholder = '搜产物、编号或材料';
+        input.setAttribute('aria-label', '写下配方产物、编号或材料');
+        input.style.cssText = 'display:block;width:calc(100% - 16px);min-height:44px;margin:0 8px 4px;padding:6px 8px;box-sizing:border-box;'
+          + 'font:16px system-ui,sans-serif;color:#3e2723;background:#fff8ec;border:1px solid #f6d9a8;border-radius:6px;';
+        // The native text field still owns its defaults (IME, selection, keyboard).
+        // Its keys must not bubble to adventure, drop, hotbar or crafting bindings.
+        input.addEventListener('keydown', (ev) => {
+          ev.stopPropagation();
+          if (ev.key === 'Enter' && !ev.isComposing) {
+            ev.preventDefault();
+            input.blur();
+            if (els?.recipeSearch === input && input.value.trim() !== '') {
+              const first = els.list.querySelector<HTMLElement>('[data-craft-id]');
+              if (first !== null) {
+                const viewport = els.list.getBoundingClientRect();
+                els.list.scrollTop += Math.max(0, first.getBoundingClientRect().top - viewport.top);
+              }
+            }
+          }
+        });
+        input.addEventListener('input', () => {
+          if (els?.recipeSearch !== input || !open || !input.isConnected) return;
+          note = '';
+          els.list.scrollTop = 0;
+          paintList();
+          paintStatus();
+        });
+        els.recipeSearch = input;
+        els.list.insertBefore(input, els.list.children[0] ?? null);
+        if (open) paintList();
+      }
+    },
+    ownsRecipeSearchKey(target) {
+      return open && els?.recipeSearch != null && target === els.recipeSearch;
     },
     isOpen() { return open; },
     close() { if (open) setOpen(false); },
@@ -501,8 +608,12 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       }
       refresh();
       // FULL may make the welcome usable after the bag already triggered a paint.
-      if (open && readDesktopOwner === undefined && readTouchCraftWelcome !== undefined &&
-          (paintedTouchCraft?.welcome ?? null) !== readTouchCraftWelcome()) paintList();
+      if (readDesktopOwner === undefined && readTouchCraftWelcome !== undefined) {
+        const welcome = readTouchCraftWelcome();
+        const badgeDisplay = welcome !== null && lastHave === ports.have() && rows[0]?.craftable === true ? 'flex' : 'none';
+        if (els.badge.style.display !== badgeDisplay) els.badge.style.display = badgeDisplay;
+        if (open && (paintedTouchCraft?.welcome ?? null) !== welcome) paintList();
+      }
       paintStatus();
     },
 
