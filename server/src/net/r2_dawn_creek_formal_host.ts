@@ -13,6 +13,7 @@ import { WINDPASS_NODES, WINDPASS_ROADS } from '../world/chapters/crimson_windpa
 import { approach as gatePair,gateAt,type LowlandsArea } from './r2_lowlands_gates.ts';
 import { CREEK_ORCHARD_PADS as north } from '../world/chapters/creek_orchard_thresholds.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { exactOriginalCreekWitnessTable } from '../db/r2_native_creek_witness_schema.ts';
 import type { OrchardChapterRoot } from '../quests/r2_orchard_first_chapter.ts';
 import { DAWN_TOWN_NODES } from '../world/chapters/dawn_town_scene.ts';
 import { DAWN_CREEK_THRESHOLDS as pads } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
@@ -154,12 +155,13 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     throw Error('First Windpass visit requires a fresh separately approved Lowlands writer schema');
   const areas=windBoot?"'dawn-town','creek-bay','orchard-valley','crimson-windpass'":
     hasOrchard?"'dawn-town','creek-bay','orchard-valley'":"'dawn-town','creek-bay'";
-  db.exec(`CREATE TABLE IF NOT EXISTS r2_dawn_creek_active_visit (
+  const activeVisitDdl=`CREATE TABLE IF NOT EXISTS r2_dawn_creek_active_visit (
     world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL, actor TEXT NOT NULL,
     visit INTEGER NOT NULL CHECK(visit >= 0), region TEXT NOT NULL CHECK(region IN (${areas})),
     map TEXT NOT NULL, foot_x INTEGER NOT NULL, foot_y INTEGER NOT NULL,
     PRIMARY KEY(world_save,save_epoch,content_rev,actor)
-  ) STRICT;
+  ) STRICT`;
+  db.exec(`${activeVisitDdl};
   CREATE TABLE IF NOT EXISTS r2_dawn_creek_physical_crossing (
     id INTEGER PRIMARY KEY, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL,
     actor TEXT NOT NULL, visit INTEGER NOT NULL CHECK(visit > 0), source TEXT NOT NULL,
@@ -295,6 +297,16 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     ownCommittedWork:(a,r,s)=>host.creek.ownCommittedWork(a,r,s),
     latestMinimumCommission:()=>joint()?host.creek.latestMinimumCommission():null,
     pinOwnD2Recovery:(s,pin,revision)=>joint()?host.creek.pinOwnD2Recovery?.(s,pin,revision)??null:null,
+    ...(host.creek.pinOwnMinimumWitness?{
+      pinOwnMinimumWitness(s:S,a:string){
+        if(!joint())return null;
+        const native=host.creek.pinOwnMinimumWitness?.(s,a);
+        if(!native)return null;
+        const current=(inside:boolean)=>
+          exactOriginalCreekWitnessTable(db,'r2_dawn_creek_active_visit',activeVisitDdl,true,true)&&native.current(inside);
+        return current(false)?Object.freeze({revision:native.revision,current}):null;
+      },
+    }:{}),
     pinOwnD3Recovery:(s,pin,fact)=>joint()?host.creek.pinOwnD3Recovery?.(s,pin,fact)??null:null,
     ownD3C1Stamp:s=>joint()?host.creek.ownD3C1Stamp?.(s)??null:null,
     routeChangeIsClear:(a,current,target)=>joint()&&host.creek.routeChangeIsClear?.(a,current,target)===true,
