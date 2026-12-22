@@ -138,6 +138,21 @@ export function bindOrchardJReservation<S>(host:Source<S>){
       west:Object.freeze([r.units[0]!,r.units[1]!] as const),east:Object.freeze([r.units[2]!,r.units[3]!] as const),
       seed:r.units[4]!});
   }
+  /** Internally gated by the Orchard chapter reader, never a stock grant.
+   * The first acknowledgement needs an active J row. A later proof may
+   * refer to exactly that prior row and distinguish its actual release. */
+  function readForOwnedChapter(a:Seat,request?:string){
+    if(!active()||busy||held||(request!==undefined&&!key(request)))return null;
+    const r=read(a,request);
+    if(!r||(request===undefined?r.release!==null:r.request!==request))return null;
+    const descriptor=(g:JGrain)=>JSON.stringify([g.issue,g.ordinal,g.pickupRequest,g.plant,g.visit]);
+    return Object.freeze({actorId:a.actorId,visit:a.visit,request:r.request,firstPickupRequest:r.firstPickupRequest,
+      bagBefore:r.digest,frame:r.frame,releaseFrame:r.releaseFrame,
+      stock:Object.freeze([descriptor(r.units[0]!),descriptor(r.units[1]!),descriptor(r.units[2]!),
+        descriptor(r.units[3]!),descriptor(r.units[4]!)] as const),
+      west:Object.freeze([r.units[0]!,r.units[1]!] as const),east:Object.freeze([r.units[2]!,r.units[3]!] as const),
+      seed:r.units[4]!});
+  }
   function reservedForSow(a:Seat){
     if(!active()||held||busy)throw Error('Unknown J allocation boundary');
     return read(a)?.units??null;
@@ -233,7 +248,7 @@ export function bindOrchardJReservation<S>(host:Source<S>){
     busy=true;
     try{finish(c,verified);return !held;}catch{return false;}finally{busy=false;}
   }
-  return {install,ownsActiveRoot,readInOwnedMillRoot,reservedForSow,hidesFreeStock:(a:Seat)=>read(a)?.release===null,
+  return {install,ownsActiveRoot,readInOwnedMillRoot,readForOwnedChapter,reservedForSow,hidesFreeStock:(a:Seat)=>read(a)?.release===null,
     busy:()=>busy,held:()=>held!==undefined,reconcile,settleRevoked,
     actions:Object.freeze({reserve:(s:S,request:string)=>mutate(s,request,false),
       cancel:(s:S,reservationRequest:string,request:string)=>mutate(s,request,true,reservationRequest),lookup})};
