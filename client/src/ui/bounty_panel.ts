@@ -70,8 +70,16 @@ export interface BountyPanelPorts {
   onOpened?(): void;
 }
 
+interface OwnMaterials {
+  listCurrent(): boolean;
+  /** Count in this owner's last inventory frame; null is unknown, not zero. */
+  count(itemId: number): number | null;
+}
+
 export interface BountyPanel {
   mount(root: HTMLElement): void;
+  bindOwnMaterials(source: OwnMaterials): void;
+  refreshOwnMaterials(): void;
   /** 屏幕点是否落在本组控件上(给「UI 先于摇杆 / 攻击」的互斥判定用)。 */
   hitAt(x: number, y: number): boolean;
   /** 换上最新的悬赏行并重画(回执回来后由调用方调用);只画前 `BOUNTY_ROWS_CAP` 行。 */
@@ -213,7 +221,7 @@ interface DrawnRow {
  * 用 JSON 拼接:字段里即便出现分隔符,两行不同的内容也不会撞出同一个签名。
  */
 function rowSig(row: BountyRowView, t: BountyRowText): string {
-  return JSON.stringify([row.questId, row.npcId, t.title, t.tier, t.hint, t.action, t.actionLabel]);
+  return JSON.stringify([row.questId, row.npcId, row.itemId, row.need, t.title, t.tier, t.hint, t.action, t.actionLabel]);
 }
 
 export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
@@ -221,6 +229,7 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
   /** 「收起 → 展开」通知的订阅者(装配根登记,用来收起触屏合成面板;WS-FND-307)。 */
   const openedSubs: Array<() => void> = [];
   let rows: readonly BountyRowView[] = [];
+  let ownMaterials: OwnMaterials | null = null;
   let els: { layer: HTMLElement; entry: HTMLElement; panel: HTMLElement; list: HTMLElement; status: HTMLElement } | null = null;
   /* 当前画在列表里的每一行(与屏幕上的节点一一对应,顺序 = 屏幕顺序;`render` 对账后立刻与之同步)。
      1 Hz 定时器只改其中「发布者」节点的文字,不碰按钮所在的行;行被移除时必须同时出表,否则定时器会去刷一个已摘下的节点。 */
@@ -246,6 +255,16 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
     ticker = null;
   }
 
+  function sameOwnDelivery(row: BountyRowView, source: OwnMaterials): boolean {
+    const candidates = rows.filter((latest) => latest.questId === row.questId);
+    const latest = candidates.length === 1 ? candidates[0] : undefined;
+    if (latest === undefined || !latest.mine || confirmedExpiredOwn(latest) ||
+        latest.npcId !== row.npcId || !Number.isSafeInteger(latest.itemId) || latest.itemId !== row.itemId ||
+        !Number.isSafeInteger(latest.need) || latest.need !== row.need) return false;
+    const n = source.count(latest.itemId);
+    return n !== null && n >= latest.need;
+  }
+
   /* 新建一行。按钮的点击闭包捕获的是 `row.questId` 与 `t.action`,它们都在行签名里(见 `rowSig`):
      所以「复用旧行」永远不会留着过期闭包 —— 动作类型或 questId 变了,签名就变,这一行(连按钮)整行重建。 */
   function buildRow(row: BountyRowView, t: BountyRowText, sig: string): DrawnRow {
@@ -260,16 +279,20 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
     );
     const btn = el(t.action === null ? `${S_BTN_IN_LIST}opacity:.5;` : S_BTN_IN_LIST, t.actionLabel);
     const action = t.action;
+    const box = el(S_ROW);
     /* 灰着的行不挂点击处理:点了没有任何动作(也不会发一条注定被服务端拒掉的请求)。 */
     if (action !== null) {
       onClick(btn, () => {
         // 新表已确认本人这张到期时，旧行的迟到点击也不发。
         if (action === 'TURN_IN' && rows.some((latest) => latest.questId === row.questId && confirmedExpiredOwn(latest))) return;
+        if (ownMaterials !== null) {
+          if (!open || !ownMaterials.listCurrent() || !drawn.some((d) => d.box === box)) return;
+          if (action === 'TURN_IN' && !sameOwnDelivery(row, ownMaterials)) return;
+        }
         const sent = action === 'ACCEPT' ? ports.accept(row.questId) : ports.turnIn(row.questId);
         if (!sent) ports.say(OFFLINE_ACT);
       });
     }
-    const box = el(S_ROW);
     box.append(info, btn);
     return { sig, npcId: row.npcId, box, issuer, meta };
   }
@@ -283,8 +306,10 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
   function render(): void {
     if (els === null) return;
     const list = els.list;
-    const shown = rows.slice(0, BOUNTY_ROWS_CAP);
-    els.status.textContent = shown.length === 0 ? `${BOARD_ROUTE_HINT} ${EMPTY_TEXT}` : BOARD_ROUTE_HINT;
+    const listCurrent = ownMaterials?.listCurrent() ?? true;
+    const shown = listCurrent ? rows.slice(0, BOUNTY_ROWS_CAP) : [];
+    els.status.textContent = !listCurrent ? `${BOARD_ROUTE_HINT} 悬赏尚未同步。` :
+      shown.length === 0 ? `${BOARD_ROUTE_HINT} ${EMPTY_TEXT}` : BOARD_ROUTE_HINT;
     /* 旧行按签名排队认领:同签名出现多行(服务端重复发同一张)时按先后顺序一对一认领,
        一个旧节点只会被认领一次(不会一行对两处),认不到的新行才重建。 */
     const pool = new Map<string, DrawnRow[]>();
@@ -292,7 +317,11 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
     const kept = new Set<DrawnRow>();
     const next: DrawnRow[] = [];
     for (const row of shown) {
-      const t = bountyRowText(row, ports.have(row.itemId), (id) => ports.nameOf(id));
+      const mine = row.mine && !confirmedExpiredOwn(row);
+      const count = ownMaterials !== null && mine ? ownMaterials.count(row.itemId) : ports.have(row.itemId);
+      const base = bountyRowText(row, count ?? 0, (id) => ports.nameOf(id));
+      const t: BountyRowText = count === null
+        ? { ...base, action: null, actionLabel: '等待同步', hint: '等待本次背包同步后再交付' } : base;
       const sig = rowSig(row, t);
       const hit = pool.get(sig)?.shift();
       if (hit === undefined) {
@@ -378,6 +407,13 @@ export function createBountyPanel(ports: BountyPanelPorts): BountyPanel {
     setRows(next) {
       rows = next;
       render();
+    },
+    bindOwnMaterials(source) {
+      ownMaterials = source;
+      if (open) render();
+    },
+    refreshOwnMaterials() {
+      if (open) render();
     },
     isOpen: () => open,
     close: () => { setOpen(false); },
