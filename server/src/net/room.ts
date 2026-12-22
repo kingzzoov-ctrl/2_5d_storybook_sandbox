@@ -141,6 +141,7 @@ import { lookupActionHandler } from './actions/action_table.ts';
 import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
 import { isV1SwordNativeDb, SqliteDb } from '../db/driver.sqlite.ts';
 import { isSwordSourceWriter, type SwordCheckpoint, type SwordIssueDraft, type SwordSourceWriter } from '../db/v1_sword_issues.ts';
+import type { CurrentSwordUnits, SwordLedgerWrite } from '../db/v1_sword_custody.ts';
 import { bindNativeLongPlayerSnapshotOmission, WorldSim } from '../sim/world_sim.ts';
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
 import type { StorefrontActionContext } from './actions/buy_item.ts';
@@ -1151,6 +1152,7 @@ export interface WorldSaveHost {
     roomId: string,
     nowMs: number,
     playerLedgers?: ReadonlyMap<string, PlayerLedgerSnapshot>,
+    sword?: SwordCheckpoint,
   ): {
     hpSaved: number;
     hpSkipped: number;
@@ -4172,6 +4174,7 @@ export class RoomRuntime {
    * 「一步抛 ⇒ 整条路径没做完」的老形态),但要留下 `lastRemoveError`。
    */
   private clearSeatTraces(userId: string): void {
+    this.swordSource?.writer.custody?.forget(userId);
     this.visitLedgers.delete(userId);
     this.members.delete(userId);
     /* ★ P1(2026-11-21):入场世代随席位一起清。留着它,下一次重进就会与「上一代的
@@ -4638,6 +4641,7 @@ export class RoomRuntime {
     const now = this.clock.nowMs();
     s.connected = false;
     this.swordPending.delete(userId);
+    this.swordSource?.writer.custody?.forget(userId);
     s.token = null;
     s.disconnectedAtMs = now;
     // 关房时已尝试终存；迟到的断线仍记为离线，但不再刷新重连快照。
@@ -6528,6 +6532,13 @@ export class RoomRuntime {
       const stored = next > 0 ? next : 0;
       if (assetBag !== undefined && stored !== before) assetBag.emptied = false;
       m.set(id, stored);
+      const custody=id===711?this.swordSource?.writer.custody:null;
+      if (custody) {
+        // One true SKU mutation must invalidate unpublished identity unless the original craft
+        // caller observed this exact output and stages its fresh issue after the real write.
+        if (stored!==before || op.delta!==0) this.swordPending.delete(userId);
+        custody.noteNativeWrite(userId,m,before,stored,op.delta);
+      }
     }
   }
 
@@ -6902,7 +6913,11 @@ export class RoomRuntime {
       const readNativeOmission = yieldedLedgerAtMs !== null && this.canUseIntervalLedgerHost(host)
         && db instanceof SqliteDb && db.connection().nativeTransactionStatusSupported === true
         ? bindNativeLongPlayerSnapshotOmission(host, db, this.id) : null;
-      const r = host.saveToDb(db, this.id, this.lastActivityMs, playerLedgers);
+      const committedSword = this.prepareSwordCheckpoint(db, host, playerLedgers, 'long');
+      const r = committedSword === null
+        ? host.saveToDb(db, this.id, this.lastActivityMs, playerLedgers)
+        : host.saveToDb(db, this.id, this.lastActivityMs, playerLedgers, committedSword.hook);
+      committedSword?.retire();
       /* 报告与库是**同一份**写入的结果:报告的 tick 取**存档后**的房间帧号,
          与 `world_tick` 同版(否则读回时两者会差一帧)。 */
       this.lastSaveReport = {
@@ -7228,6 +7243,13 @@ export class RoomRuntime {
     this.swordSource = { writer, host };
   }
 
+  /** Private server read only. Not a socket action, authority grant, or equip slot. */
+  readNativeCurrentSwordUnits(userId:string):CurrentSwordUnits|null {
+    const source=this.swordSource, bag=this.itemCounts.get(userId);
+    if (!source||!bag||source.host.ordinaryAssetCommitUnknownFor(source.writer.db,this.id)) return null;
+    return source.writer.custody?.read(userId,bag)??null;
+  }
+
   private observeSwordInventory<T extends { allowed: boolean }>(
     userId: string, ops: readonly InventoryOp[], originalCraft: boolean, run: () => T,
   ): T {
@@ -7251,15 +7273,22 @@ export class RoomRuntime {
       ops[2]?.itemId === 711 && ops[2].delta === 1 && typeof ops[2].source === 'string';
     // An uncertain original call must not preserve an unpublished source claim.
     this.swordPending.delete(userId);
-    const verdict = run();
+    let verdict: T;
+    try {
+      verdict=run();
+    } catch (error) {
+      writer.custody?.forget(userId);
+      throw error;
+    }
     if (!verdict.allowed) {
       if (prior?.current() && (bag?.get(711) ?? 0) === before) this.swordPending.set(userId, prior);
       return verdict;
     }
-    if (exact && current() && Number.isSafeInteger(before) && before >= 0 && bag?.get(711) === before+1) {
+    if (exact && current() && bag!==undefined && Number.isSafeInteger(before) && before>=0 && bag.get(711)===before+1) {
       const chain = prior?.current() && prior.chain.at(-1)?.countAfter === before ? prior.chain : [];
       try {
         const draft = writer.allocate(userId, this.state.meta.tick, before+1);
+        writer.custody?.bindCraft(userId,bag,current);
         this.swordPending.set(userId, { current, chain: [...chain, draft] });
       } catch { /* No new source proof. Do not roll back an already allowed original craft. */ }
     }
@@ -7267,13 +7296,65 @@ export class RoomRuntime {
   }
 
   private prepareSwordCheckpoint(
-    db: DbLike, host: WorldSaveHost, ledgers: ReadonlyMap<string, PlayerLedgerSnapshot>,
+    db: DbLike, host: WorldSaveHost, ledgers: ReadonlyMap<string, PlayerLedgerSnapshot>, track: 'short'|'long'='short',
   ): { hook: SwordCheckpoint; retire: () => void } | null {
     const source = this.swordSource;
-    if (!source || db !== source.writer.db || host !== source.host ||
-        host.saveLedgerTrackToDb !== WorldSim.prototype.saveLedgerTrackToDb) return null;
+    if (!source || db !== source.writer.db || host !== source.host) return null;
+    if (track==='short' ? host.saveLedgerTrackToDb!==WorldSim.prototype.saveLedgerTrackToDb :
+        !source.writer.custody || host.saveToDb!==WorldSim.prototype.saveToDb) return null;
     const picked = [...this.swordPending].filter(([id,p]) => p.current() &&
       ledgers.get(id)?.counts.get(711) === p.chain.at(-1)?.countAfter);
+    const custody=source.writer.custody;
+    if (custody) {
+      const assertCustodyRoot=(active:boolean)=>{
+        try { custody.assertWriter(active); }
+        catch (error) {
+          // A writer/schema failure also loses unpublished history drafts.
+          this.swordPending.clear();
+          throw error;
+        }
+      };
+      const plan=custody.prepare(ledgers);
+      if (!plan) return {
+        hook:{
+          assertCustodyRoot,
+          append:()=>assertCustodyRoot(true),
+          confirm:()=>assertCustodyRoot(false),
+        },
+        retire:()=>{},
+      };
+      const end=[...this.swordPending].filter(([id])=>plan.actors.has(id));
+      const written=new Map<string,SwordLedgerWrite>();
+      let published: typeof picked=[];
+      let confirmed=false;
+      const pinned=()=>published.every(([id,p])=>this.swordPending.get(id)===p&&p.current());
+      return {
+        hook:{
+          assertCustodyRoot,
+          observeSavedLedger:(id,receipt,dropped)=>{
+            if (plan.actors.has(id)) written.set(id,{source:receipt,dropped});
+          },
+          append:()=>{
+            published=picked.filter(([id,p])=>this.swordPending.get(id)===p&&p.current()&&plan.accepts(id,written));
+            const drafts=published.flatMap(([,p])=>p.chain);
+            if (drafts.length) source.writer.append(drafts,ledgers);
+            plan.append(drafts,written);
+            if (!pinned()) throw Error('V1 sword custody changed inside original save');
+          },
+          confirm:()=>{
+            if (!pinned()||!source.writer.confirms(published.flatMap(([,p])=>p.chain))) {
+              throw Error('V1 sword source receipts did not read back');
+            }
+            plan.confirm();
+            confirmed=true;
+          },
+        },
+        retire:()=>{
+          if (confirmed) for (const [id,p] of end) if (this.swordPending.get(id)===p) this.swordPending.delete(id);
+        },
+      };
+    }
+    // The pre-existing, explicitly history-only edition keeps its original short-track behavior.
     const drafts = picked.flatMap(([,p]) => p.chain);
     if (!drafts.length) return null;
     const pins = () => picked.every(([id,p]) => this.swordPending.get(id) === p && p.current());
