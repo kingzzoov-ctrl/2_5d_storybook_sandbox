@@ -1,11 +1,9 @@
-import { BaseFluid } from '../shared/types/tile.ts';
 import {
   SUGAR_TIDE_CHAPTER, SUGAR_TIDE_MAP, SHOAL_NODES, SHOAL_ROADS, SHOAL_SITES,
-  buildSugarTideShoalScene, type ShoalCell,
+  type ShoalCell,
 } from '../server/src/world/chapters/sugar_tide_shoal_scene.ts';
-import { withR2AuthorCoastPaving } from './r2-author-coast-paving.ts';
-
-export const SUGAR_COOL_RETURN_AUTHOR_MAP='sugar-tide-shoal-cool-outer-walk-study@1';
+import { SUGAR_COOL_RETURN_AUTHOR_MAP } from '../server/src/world/chapters/sugar_tide_shoal_scene.ts';
+export { SUGAR_COOL_RETURN_AUTHOR_MAP, buildSugarCoolReturnAuthorScene } from '../server/src/world/chapters/sugar_tide_shoal_scene.ts';
 const cell=(x: number,y: number): ShoalCell=>Object.freeze([x,y] as const);
 const n=SHOAL_NODES;
 const behindStove=Object.freeze([n.receiving,cell(73,17),n.shade,cell(46,17)]);
@@ -29,17 +27,3 @@ export const SUGAR_COOL_RETURN_AUTHOR=Object.freeze({
     Object.freeze({key:'receiving-board',foot:n.receiving,fixtures:Object.freeze([SHOAL_SITES.receiving])}),
   ]),
 });
-
-/** Give the receiving side a northern dry return independent of the old
- * west-oven choke, without substituting for the original oven intake. */
-export function buildSugarCoolReturnAuthorScene() {
-  const base=buildSugarTideShoalScene();
-  if (base.width!==88 || base.height!==64 || base.engineSize!==88) throw Error('Unexpected Sugar coastal underlay');
-  const cells=withR2AuthorCoastPaving(base,[[27,19,29,24],[30,19,44,21]],BaseFluid.GOLD_SAND,63);
-  const initialAmounts=new Array<number>(cells.length).fill(0);
-  for(const {at:[x,y],amount} of base.initialWater) initialAmounts[y*base.engineSize+x]=amount;
-  return Object.freeze({
-    width:base.width,height:base.height,engineSize:base.engineSize,cells,initialAmounts:Object.freeze(initialAmounts),
-    mapVersion:SUGAR_COOL_RETURN_AUTHOR_MAP,underlay:SUGAR_TIDE_MAP,
-  });
-}
