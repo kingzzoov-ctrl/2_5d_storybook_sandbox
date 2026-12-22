@@ -8,6 +8,7 @@ import type { OrchardOwnedMillWork } from './r2_orchard_mills.ts';
 import { orchardMillLedgerHash, type OriginalOrchardInventoryOwner,
   type OriginalOrchardMillBag, type OriginalOrchardMillLoad } from './r2_orchard_mill_inventory_scope.ts';
 import type { RoomRuntime } from './room.ts';
+import type { OrchardChapterMills, OrchardChapterRoot } from '../quests/r2_orchard_first_chapter.ts';
 
 type Side='west'|'east';
 type Grain=OrchardShaftLoad['units'][number];
@@ -30,6 +31,8 @@ type Host<S>=Readonly<{
   currentJ(s:S,root:object,request:string,side:Side):OriginalMillingReservation|null;
   /** Separate native K reader root only, not the ordinary receipt export. */
   ownsKReadRoot?(s:S,root:object):boolean;
+  ownsChapterReadRoot?(s:S,root:OrchardChapterRoot,a?:Seat):boolean;
+  chapterJ?(s:S,root:OrchardChapterRoot,request:string):OriginalMillingReservation&Readonly<{frame:number;releaseFrame:number|null;stock:OrchardChapterMills['jStock']}>|null;
   /** Actual same-frame, same-root native incumbent and original #509/#516 at this side. */
   currentScale(s:S,root:object,side:Side):Scale|null;
   /** A distinct held business state; never put it into the fluid restoration flag. */
@@ -329,16 +332,35 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     if(!a)return null;
     const j=host.currentJ(s,root,jRequest,'west');
     if(!j||!equal(j,a)||j.request!==jRequest)return null;
-    const west=previous(a,jRequest,'west'),east=previous(a,jRequest,'east'),seed=seedData(j.seed);
+    const paid=ownPaidPair(a,j);
+    if(!paid||!equal(host.current(s,false),a)||host.ownsKReadRoot?.(s,root)!==true||!act())return null;
+    const {west,east,seed,last}=paid;
+    return Object.freeze({...a,j:jRequest,west:west.request,east:east.request,seed,
+      westUnits:west.units,eastUnits:east.units,before:last.after,flour:last.flour,lastFrame:last.frame});
+  }
+  function ownPaidPair(a:Seat,j:OriginalMillingReservation){
+    const west=previous(a,j.request,'west'),east=previous(a,j.request,'east'),seed=seedData(j.seed);
     if(!west||!east||west.request===east.request||west.units!==unitData(j.west)||east.units!==unitData(j.east)||
        west.seed!==seed||east.seed!==seed)return null;
     const pair=west.before===j.bagBefore&&west.after===east.before?[west,east] as const:
       east.before===j.bagBefore&&east.after===west.before?[east,west] as const:null;
     if(!pair||pair[0].wheat!==3||pair[1].wheat!==1||pair[0].flour<1||pair[1].flour!==pair[0].flour+1||
-       pair[1].frame<=pair[0].frame||pair[1].after===j.bagBefore||
-       !equal(host.current(s,false),a)||host.ownsKReadRoot?.(s,root)!==true||!act())return null;
-    return Object.freeze({...a,j:jRequest,west:west.request,east:east.request,seed,
-      westUnits:west.units,eastUnits:east.units,before:pair[1].after,flour:pair[1].flour,lastFrame:pair[1].frame});
+       pair[1].frame<=pair[0].frame||pair[1].after===j.bagBefore)return null;
+    return {west,east,seed,first:pair[0],last:pair[1]};
+  }
+  /** Same original committed scales only. Do not consult K or claim that the
+   * flour or seed is still in the player's bag. No asset writer is exposed. */
+  function readForChapter(s:S,root:OrchardChapterRoot,request:string):OrchardChapterMills|null{
+    if(held||busy||!act()||!valid(request)||host.ownsChapterReadRoot?.(s,root)!==true)return null;
+    const a=host.current(s,false),j=host.chapterJ?.(s,root,request);
+    if(!a||!j||!equal(j,a)||j.request!==request||host.ownsChapterReadRoot?.(s,root,a)!==true)return null;
+    const proof=ownPaidPair(a,j);
+    if(!proof||proof.first.frame<j.frame||(j.releaseFrame!==null&&proof.last.frame>j.releaseFrame))return null;
+    const westWork=(JSON.parse(proof.west.work) as unknown[])[4],eastWork=(JSON.parse(proof.east.work) as unknown[])[4];
+    return int(westWork,1)&&int(eastWork,1)&&equal(host.current(s,false),a)&&act()&&
+      host.ownsChapterReadRoot?.(s,root,a)===true?Object.freeze({...a,j:request,
+        west:proof.west.request,east:proof.east.request,westFrame:proof.west.frame,eastFrame:proof.east.frame,
+        westWork,eastWork,jFrame:j.frame,jBefore:j.bagBefore,jStock:j.stock}):null;
   }
   function settleRevoked(actor:string,visit:number){
     const c=held;
@@ -348,5 +370,5 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     catch{return false;}finally{busy=false;}
   }
   return Object.freeze({install,attachDrive,ownsDispatchRoot,ownsAttendanceRoot,raceAuthority,bagAuthority,
-    grind,reconcile,readOwn,readForOwnedK,settleRevoked,pending:()=>held!==undefined});
+    grind,reconcile,readOwn,readForOwnedK,readForChapter,settleRevoked,pending:()=>held!==undefined});
 }
