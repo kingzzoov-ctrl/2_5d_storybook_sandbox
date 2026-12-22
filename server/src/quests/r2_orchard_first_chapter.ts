@@ -1,0 +1,265 @@
+/** Personal Orchard Valley first local milestones. No public entry or chapter-end grant. */
+import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { ORCHARD_FIELDS, ORCHARD_MAP, ORCHARD_MILL_RACES, ORCHARD_NODES, type OrchardCell } from '../world/chapters/orchard_valley_scene.ts';
+
+export const ORCHARD_PERSONAL_FIRST_CHAPTER='orchard-valley-personal-first-chapter@1';
+export const ORCHARD_PERSONAL_FIRST_MILESTONES=Object.freeze([
+  'orchard-valley:arrive-at-g', 'orchard-valley:read-the-terraces',
+  'orchard-valley:stage-two-loads', 'orchard-valley:own-first-mill-work',
+] as const);
+type Step=1|2|3|4;
+type Phase='idle'|'active';
+export type OrchardChapterPlace='gate'|'west'|'east'|'granary';
+type Place=OrchardChapterPlace;
+type Seat=Readonly<{actorId:string;visit:number}>;
+type FootPin<S>=Readonly<{place:Place;still(s:S,a:Seat,phase:Phase):boolean}>;
+export type OrchardChapterArrival=Readonly<Seat&{westId:number;request:string}>;
+export type OrchardChapterSurvey=Readonly<Seat&{
+  dry:string;flood:string;dryFrame:number;floodFrame:number;west:string;east:string;
+  westFrame:number;eastFrame:number;day:number;westBraking:number;eastBraking:number;
+}>;
+export type OrchardChapterJ=Readonly<Seat&{
+  request:string;firstPickupRequest:string;frame:number;bagBefore:string;
+  stock:readonly [string,string,string,string,string];
+}>;
+export type OrchardChapterMills=Readonly<Seat&{
+  j:string;west:string;east:string;westFrame:number;eastFrame:number;westWork:number;eastWork:number;
+  jFrame:number;jBefore:string;jStock:OrchardChapterJ['stock'];
+}>;
+export type OrchardChapterScope=Readonly<{
+  worldNamespace:'storybook-r2';worldSaveId:string;saveEpoch:string;contentRevision:string;
+  installation:string;roomId:string;mapVersion:typeof ORCHARD_MAP;
+  fields:typeof ORCHARD_FIELDS;mills:typeof ORCHARD_MILL_RACES;
+}>;
+export const ORCHARD_CHAPTER_FEET:Readonly<Record<Place,OrchardCell>>=Object.freeze({
+  gate:ORCHARD_NODES.gate,west:ORCHARD_NODES.west,east:ORCHARD_NODES.east,granary:ORCHARD_NODES.farm,
+});
+const mark:unique symbol=Symbol('Original Orchard personal chapter write root');
+export type OrchardChapterRoot=Readonly<{[mark]:true}>;
+type WritePin={db:SqlConnection;scope:OrchardChapterScope;session:unknown;seat:Seat;step:Step};
+const active=new WeakMap<OrchardChapterRoot,WritePin>();
+export function ownsOrchardChapterRead(root:OrchardChapterRoot,db:SqlConnection,scope:OrchardChapterScope,
+    session:unknown,wanted:Step,seat?:Seat):boolean{
+  const pin=active.get(root);
+  return pin?.db===db&&pin.scope===scope&&pin.session===session&&pin.step===wanted&&
+    (seat===undefined||(pin.seat.actorId===seat.actorId&&pin.seat.visit===seat.visit))&&db.isTransactionActive?.()===true;
+}
+type Source<S>=Readonly<{
+  db:SqlConnection;scope:OrchardChapterScope;
+  opened(phase:Phase):boolean;
+  current(s:S,phase:Phase):Seat|null;
+  captureFoot(s:S,a:Seat,step:Step):FootPin<S>|null;
+  frame():number;
+  origin(s:S,root:OrchardChapterRoot,step:Step):OrchardChapterArrival|null;
+  survey(s:S,root:OrchardChapterRoot,side:'west'|'east'):OrchardChapterSurvey|null;
+  ownJ(s:S,root:OrchardChapterRoot):OrchardChapterJ|null;
+  ownMills(s:S,root:OrchardChapterRoot,j:string):OrchardChapterMills|null;
+}>;
+type OriginProof=readonly [number,string];
+type SurveyProof=readonly ['west'|'east',string,string,number,number,string,string,number,number,number,number,number];
+type JProof=readonly [string,string,number,string,...OrchardChapterJ['stock']];
+type MillsProof=readonly ['west'|'east',string,string,string,number,number,number,number];
+type Proof=OriginProof|SurveyProof|JProof|MillsProof;
+type Event=Readonly<{step:Step;request:string;frame:number;proof:Proof}>;
+const table='r2_orchard_own_first_chapter_v1';
+const ddl='CREATE TABLE '+table+' ('+
+  'installation TEXT NOT NULL, save TEXT NOT NULL, epoch TEXT NOT NULL, content TEXT NOT NULL, room TEXT NOT NULL,'+
+  'map TEXT NOT NULL, fields TEXT NOT NULL, mills TEXT NOT NULL, actor TEXT NOT NULL, visit INTEGER NOT NULL CHECK(visit>=2),'+
+  'step INTEGER NOT NULL CHECK(step BETWEEN 1 AND 4), request TEXT NOT NULL, frame INTEGER NOT NULL CHECK(frame>=0), proof TEXT NOT NULL,'+
+  'PRIMARY KEY(installation,save,epoch,content,room,map,fields,mills,actor,visit,step)) STRICT, WITHOUT ROWID';
+const prefix='installation=? AND save=? AND epoch=? AND content=? AND room=? AND map=? AND fields=? AND mills=? AND actor=?';
+const mounts='name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=?';
+const js=(x:unknown)=>JSON.stringify(x);
+const valid=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&
+  /^[A-Za-z0-9]/.test(x)&&!/[^A-Za-z0-9._:@-]/.test(x);
+const int=(x:unknown,min=0):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=min;
+const finitePositive=(x:unknown):x is number=>typeof x==='number'&&Number.isFinite(x)&&x>0;
+const side=(x:unknown):x is 'west'|'east'=>x==='west'||x==='east';
+const step=(x:unknown):x is Step=>x===1||x===2||x===3||x===4;
+const hash=(x:unknown):x is string=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+const same=(a:Seat|null,b:Seat)=>a?.actorId===b.actorId&&a.visit===b.visit;
+const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
+function grain(x:unknown,visit:number):boolean{
+  if(typeof x!=='string'||x.length>512)return false;
+  const a=JSON.parse(x) as unknown;
+  return Array.isArray(a)&&a.length===5&&int(a[0],3)&&(a[1]===1||a[1]===2)&&valid(a[2])&&
+    int(a[3],1)&&a[3]<a[0]&&a[4]===visit&&js(a)===x;
+}
+function unpack(v:unknown,k:Step,visit:number,frame:number):Proof {
+  if(typeof v!=='string'||v.length>4096)throw Error('Malformed original Orchard milestone');
+  const b=JSON.parse(v) as unknown;
+  if(!Array.isArray(b)||js(b)!==v)throw Error('Noncanonical original Orchard milestone');
+  switch(k){
+    case 1:
+      if(b.length===2&&int(b[0],1)&&valid(b[1]))return b as unknown as OriginProof;
+      break;
+    case 2:
+      if(b.length===12&&side(b[0])&&valid(b[1])&&valid(b[2])&&b[1]!==b[2]&&
+         int(b[3])&&int(b[4])&&valid(b[5])&&valid(b[6])&&b[5]!==b[6]&&int(b[7])&&int(b[8])&&b[7]!==b[8]&&
+         Math.max(b[3],b[4])<=Math.min(b[7],b[8])&&Math.max(b[7],b[8])<=frame&&int(b[9])&&
+         finitePositive(b[10])&&finitePositive(b[11])&&b[10]!==b[11])return b as unknown as SurveyProof;
+      break;
+    case 3: {
+      const lots=b.slice(4);
+      if(b.length===9&&valid(b[0])&&valid(b[1])&&int(b[2])&&b[2]<=frame&&hash(b[3])&&
+         lots.every(x=>grain(x,visit))&&new Set(lots).size===5)return b as unknown as JProof;
+      break;
+    }
+    case 4:
+      if(b.length===8&&side(b[0])&&valid(b[1])&&valid(b[2])&&valid(b[3])&&b[2]!==b[3]&&int(b[4])&&int(b[5])&&
+         b[4]!==b[5]&&Math.max(b[4],b[5])<=frame&&int(b[6],1)&&int(b[7],1))return b as unknown as MillsProof;
+      break;
+  }
+  throw Error('Unconfirmed original Orchard milestone evidence');
+}
+
+export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
+  const {db,scope}=source;
+  const scopeKey=[scope.installation,scope.worldSaveId,scope.saveEpoch,scope.contentRevision,scope.roomId,
+    scope.mapVersion,scope.fields,scope.mills];
+  if(scope.worldNamespace!=='storybook-r2'||scope.mapVersion!==ORCHARD_MAP||scope.fields!==ORCHARD_FIELDS||
+     scope.mills!==ORCHARD_MILL_RACES||!scopeKey.every(valid))throw Error('Wrong original Orchard chapter scope');
+  let schemaPin:number|undefined,busy=false;
+  const phase=(p:Phase)=>db.nativeTransactionStatusSupported===true&&db.isTransactionActive?.()===(p==='active')&&
+    source.opened(p)&&db.isTransactionActive?.()===(p==='active');
+  function nativeSchema(){
+    if(db.get('SELECT 1 FROM temp.sqlite_schema WHERE '+mounts+' LIMIT 1',[table,table])!==undefined)return undefined;
+    const rows=db.all('SELECT type,name,tbl_name,rootpage,sql FROM main.sqlite_schema WHERE '+mounts+' LIMIT 2',[table,table]);
+    const t=rows[0];
+    return rows.length===1&&t?.name===table&&t.tbl_name===table&&t.type==='table'&&t.sql===ddl&&int(t.rootpage,1)?t.rootpage:undefined;
+  }
+  function ready(p:Phase){return phase(p)&&schemaPin!==undefined&&nativeSchema()===schemaPin&&phase(p);}
+  function install(){
+    if(!phase('active')||schemaPin!==undefined)throw Error('No original Orchard chapter installation root');
+    db.exec(ddl.replace('CREATE TABLE ','CREATE TABLE main.'));
+    schemaPin=nativeSchema();
+    if(!ready('active'))throw Error('Original Orchard chapter installation unavailable');
+  }
+  function events(a:Seat):readonly Event[]{
+    const rows=db.all('SELECT step,request,frame,proof FROM main.'+table+' WHERE '+prefix+' AND visit=? ORDER BY step LIMIT 5',
+      [...scopeKey,a.actorId,a.visit]);
+    if(rows.length>4)throw Error('Ambiguous Orchard chapter state');
+    const out:Event[]=[];
+    let frame=-1;const requests=new Set<string>();
+    for(const row of rows){
+      if(!step(row.step)||row.step!==out.length+1||!valid(row.request)||requests.has(row.request)||
+         !int(row.frame)||row.frame<frame||row.frame>source.frame())throw Error('Unconfirmed Orchard chapter order');
+      const proof=unpack(row.proof,row.step,a.visit,row.frame);
+      if(row.step===4&&((proof as MillsProof)[1]!==((out[2]?.proof as JProof|undefined)?.[0])||
+         Math.min((proof as MillsProof)[4],(proof as MillsProof)[5])<Number((out[2]?.proof as JProof|undefined)?.[2])))
+        throw Error('Orchard production did not come from its own J reservation');
+      requests.add(row.request);frame=row.frame;
+      out.push({step:row.step,request:row.request,frame:row.frame,proof});
+    }
+    return out;
+  }
+  function running(s:S,a:Seat,p:Phase){return same(source.current(s,p),a)&&phase(p);}
+  function previousBest(a:Seat){
+    const prev=db.get('SELECT visit,step FROM main.'+table+' WHERE '+prefix+
+      ' AND visit<? ORDER BY step DESC,visit DESC LIMIT 1',[...scopeKey,a.actorId,a.visit]);
+    if(prev===undefined)return null;
+    if(!int(prev.visit,2)||prev.visit>=a.visit||!step(prev.step))throw Error('Unconfirmed earlier Orchard history');
+    const known=events({actorId:a.actorId,visit:prev.visit});
+    if(known.length!==prev.step)throw Error('Incomplete earlier Orchard receipt');
+    return Object.freeze({visit:prev.visit,completed:Object.freeze(known.map(e=>ORCHARD_PERSONAL_FIRST_MILESTONES[e.step-1]))});
+  }
+  function view(s:S,a:Seat,history:readonly Event[]){
+    const former=previousBest(a),completed=Object.freeze(history.map(e=>ORCHARD_PERSONAL_FIRST_MILESTONES[e.step-1]));
+    return ready('idle')&&running(s,a,'idle')?
+      Object.freeze({status:'own-orchard-first-milestones' as const,visit:a.visit,
+        completed:former!==null&&former.completed.length>completed.length?former.completed:completed,
+        thisVisit:completed,earlierOwnBest:former,nextThisVisit:ORCHARD_PERSONAL_FIRST_MILESTONES[history.length]??null,
+        chapterComplete:false as const,publicEntry:false as const}):deny('personal-orchard-unavailable');
+  }
+  function currentOrigin(s:S,a:Seat,root:OrchardChapterRoot,k:Step):OriginProof|null{
+    const o=source.origin(s,root,k);
+    return o&&same(o,a)&&int(o.westId,1)&&valid(o.request)?[o.westId,o.request]:null;
+  }
+  function facts(s:S,a:Seat,k:Step,loc:Place,root:OrchardChapterRoot,previous:readonly Event[],frame:number):Proof|null{
+    const o=currentOrigin(s,a,root,k);
+    if(o===null||(k!==1&&js(o)!==js(previous[0]?.proof)))return null;
+    if(k===1)return o;
+    if(k===2){
+      if(!side(loc))return null;
+      const q=source.survey(s,root,loc);
+      if(!q||!same(q,a)||Math.min(q.dryFrame,q.floodFrame)<previous[0].frame)return null;
+      return [loc,q.dry,q.flood,q.dryFrame,q.floodFrame,q.west,q.east,q.westFrame,q.eastFrame,q.day,q.westBraking,q.eastBraking];
+    }
+    if(k===3){
+      const j=source.ownJ(s,root);
+      if(!j||!same(j,a)||j.frame<previous[0].frame)return null;
+      return [j.request,j.firstPickupRequest,j.frame,j.bagBefore,...j.stock];
+    }
+    if(!side(loc))return null;
+    const j=previous[2]?.proof as JProof|undefined;
+    if(!j)return null;
+    const m=source.ownMills(s,root,j[0]);
+    if(!m||!same(m,a)||m.j!==j[0]||m.jFrame!==j[2]||m.jBefore!==j[3]||js(m.jStock)!==js(j.slice(4))||
+       Math.min(m.westFrame,m.eastFrame)<j[2]||Math.max(m.westFrame,m.eastFrame)>frame)return null;
+    return [loc,m.j,m.west,m.east,m.westFrame,m.eastFrame,m.westWork,m.eastWork];
+  }
+  function record(s:S,request:unknown,k:Step){
+    if(busy||!valid(request))return deny('bad-personal-orchard-request');
+    busy=true;
+    try{
+      if(!ready('idle'))return deny('personal-orchard-unavailable');
+      const a=source.current(s,'idle');
+      if(!a||!valid(a.actorId)||!int(a.visit,2)||!running(s,a,'idle'))return deny('no-current-own-orchard-visit');
+      const before=events(a), previous=before.find(e=>e.request===request);
+      if(previous)return previous.step===k&&ready('idle')&&running(s,a,'idle')?
+        view(s,a,before):deny('personal-orchard-request-conflict');
+      if(before.length!==k-1)return deny('finish-own-prior-orchard-step');
+      const foot=source.captureFoot(s,a,k),frame=source.frame();
+      if(foot===null||!int(frame)||!ready('idle')||!running(s,a,'idle')||!foot.still(s,a,'idle'))
+        return deny('need-current-original-orchard-foot');
+      const loc=foot.place;
+      const expected=db.transaction(()=>{
+        if(!ready('active')||!running(s,a,'active')||js(events(a))!==js(before)||
+           source.frame()!==frame||db.get('SELECT 1 FROM main.'+table+' WHERE '+prefix+' AND request=? LIMIT 1',
+             [...scopeKey,a.actorId,request])!==undefined||!foot.still(s,a,'active'))return null;
+        const root=Object.freeze({[mark]:true as const});
+        active.set(root,{db,scope,session:s,seat:a,step:k});
+        try {
+          const proof=facts(s,a,k,loc,root,before,frame);
+          if(proof===null)return null;
+          const packed=js(proof),wanted=[...before,{step:k,request,frame,proof}];
+          unpack(packed,k,a.visit,frame);
+          // Complete every external/provenance check before comparing the
+          // original exact world and seat pin. Only native SQL follows it.
+          if(!ready('active')||!running(s,a,'active')||source.frame()!==frame||!foot.still(s,a,'active'))return null;
+          const inserted=db.run('INSERT INTO main.'+table+' VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            [...scopeKey,a.actorId,a.visit,k,request,frame,packed]).changes;
+          // Reread the genuine origin/work inside the same outer root. No
+          // authority, source or actor callback follows the final pure seal.
+          if(inserted!==1||js(events(a))!==js(wanted)||
+             js(facts(s,a,k,loc,root,before,frame))!==packed||
+             !ready('active')||!running(s,a,'active')||source.frame()!==frame||
+             !foot.still(s,a,'active'))throw Error('Original Orchard milestone must roll back');
+          return wanted;
+        }finally{active.delete(root);}
+      });
+      return expected!==null&&ready('idle')&&running(s,a,'idle')&&js(events(a))===js(expected)&&
+        ready('idle')&&running(s,a,'idle')?view(s,a,expected):deny('personal-orchard-needs-original-evidence');
+    }catch{return deny('personal-orchard-recheck-own-request');}
+    finally{busy=false;}
+  }
+  return Object.freeze({
+    install,
+    registered:()=>ready('idle')?ORCHARD_PERSONAL_FIRST_MILESTONES:Object.freeze([]),
+    actions:Object.freeze({
+      readOwn(s:S){
+        try{
+          if(busy||!ready('idle'))return deny('personal-orchard-unavailable');
+          const a=source.current(s,'idle');
+          if(!a||!valid(a.actorId)||!int(a.visit,2))return deny('no-current-own-orchard-visit');
+          const r=events(a);
+          return ready('idle')&&running(s,a,'idle')?view(s,a,r):deny('personal-orchard-unavailable');
+        }catch{return deny('personal-orchard-unavailable');}
+      },
+      arrive:(s:S,request:string)=>record(s,request,1),
+      registerSurvey:(s:S,request:string)=>record(s,request,2),
+      registerOwnLoads:(s:S,request:string)=>record(s,request,3),
+      witnessOwnMills:(s:S,request:string)=>record(s,request,4),
+    }),
+  });
+}

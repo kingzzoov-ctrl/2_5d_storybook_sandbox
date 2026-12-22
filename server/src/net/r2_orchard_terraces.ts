@@ -4,6 +4,7 @@ import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
+import type { OrchardChapterRoot } from '../quests/r2_orchard_first_chapter.ts';
 import { ORCHARD_FIELDS, ORCHARD_MAP, ORCHARD_NODES, ORCHARD_SITES,
   type OrchardCell } from '../world/chapters/orchard_valley_scene.ts';
 import { dawnCreekTransactionState, type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
@@ -13,6 +14,7 @@ export type OrchardObservationHost<S>={
   db:SqlConnection;world:WorldSim;installation:string;room:string;
   current(s:S):TrustedDawnCreekSeat|null;
   clearFoot(actor:string,foot:OrchardCell):boolean;
+  ownChapterRead?(s:S,root:OrchardChapterRoot,step:2|3|4,a?:Readonly<{actorId:string;visit:number}>):boolean;
 };
 const table='r2_orchard_terrace_reading_v1';
 const sites={
@@ -142,6 +144,15 @@ export function bindOrchardTerraces<S>(host:OrchardObservationHost<S>){
       return Object.freeze({status:'own-terrace-receipt' as const,...saved});
     }catch{return deny('terrace-unconfirmed');}finally{busy=false;}
   }
-  return {install,actions:Object.freeze({read,
+  function readForChapter(s:S,root:OrchardChapterRoot){
+    if(busy||!active()||host.ownChapterRead?.(s,root,2)!==true)return null;
+    const a=host.current(s);
+    if(!a||host.ownChapterRead?.(s,root,2,a)!==true)return null;
+    const dry=reading(a,'dry'),flood=reading(a,'flood'),frame=w.frame;
+    return dry&&flood&&dry.request!==flood.request&&dry.amount===sample('dry')&&flood.amount===sample('flood')&&
+      unchanged(s,a)&&active()&&w.frame===frame&&host.ownChapterRead?.(s,root,2,a)===true?
+      Object.freeze({actorId:a.actorId,visit:a.visit,dry,flood}):null;
+  }
+  return {install,readForChapter,actions:Object.freeze({read,
     dry:(s:S,id:string)=>observe(s,id,'dry'),flood:(s:S,id:string)=>observe(s,id,'flood')})};
 }

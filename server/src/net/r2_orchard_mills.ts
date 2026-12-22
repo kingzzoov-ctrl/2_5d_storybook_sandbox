@@ -6,6 +6,7 @@ import { CAP } from '../world/fluid.ts';
 import { dawnCreekTransactionState, type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 import type { bindOrchardTerraces, OrchardObservationHost } from './r2_orchard_terraces.ts';
 import type { OrchardShaftAuthority, OrchardShaftLoad, OrchardShaftWork } from '../sim/r2_orchard_loaded_shaft.ts';
+import type { OrchardChapterRoot, OrchardChapterSurvey } from '../quests/r2_orchard_first_chapter.ts';
 
 const table='r2_orchard_brake_trial_v1';
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
@@ -24,7 +25,7 @@ export interface OrchardOwnedMillWork<S> {
 }
 
 export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:ReadTerraces<S>,hold:(value:boolean)=>void,
-    workWriter?:OrchardOwnedMillWork<S>){
+    workWriter?:OrchardOwnedMillWork<S>,terracesForChapter?:ReturnType<typeof bindOrchardTerraces<S>>['readForChapter']){
   const {db,world:w,installation,room}=host;
   const race=mountOrchardRaces(w,hold,workWriter===undefined?undefined:{
     version:workWriter.version,
@@ -172,6 +173,21 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
       return Object.freeze({status:'own-brake-receipt' as const,...confirmed});
     }catch{return deny('mill-unconfirmed');}finally{busy=false;}
   }
-  return {install,...('loaded' in race?{loadedWork:race.loaded}:{}),actions:Object.freeze({read,
+  function readForChapter(s:S,root:OrchardChapterRoot,side:OrchardWheel):OrchardChapterSurvey|null{
+    if(busy||!active()||host.ownChapterRead?.(s,root,2)!==true)return null;
+    const a=host.current(s),today=day(),frame=w.frame;
+    if(!a||!count(today)||!at(a.actorId,side)||host.ownChapterRead?.(s,root,2,a)!==true)return null;
+    const t=terracesForChapter?.(s,root);
+    if(!t||t.actorId!==a.actorId||t.visit!==a.visit)return null;
+    const west=receipt(a,'west',today),east=receipt(a,'east',today);
+    if(!west||!east||west.request===east.request||west.brake===east.brake||west.frame===east.frame||
+       west.dry!==t.dry.request||east.dry!==t.dry.request||west.flood!==t.flood.request||east.flood!==t.flood.request||
+       !race.original('west')||!race.original('east')||!same(s,a)||!at(a.actorId,side)||w.frame!==frame||
+       day()!==today||!active()||host.ownChapterRead?.(s,root,2,a)!==true)return null;
+    return Object.freeze({actorId:a.actorId,visit:a.visit,dry:t.dry.request,flood:t.flood.request,
+      dryFrame:t.dry.frame,floodFrame:t.flood.frame,west:west.request,east:east.request,
+      westFrame:west.frame,eastFrame:east.frame,day:today,westBraking:west.brake,eastBraking:east.brake});
+  }
+  return {install,readForChapter,...('loaded' in race?{loadedWork:race.loaded}:{}),actions:Object.freeze({read,
     west:(s:S,id:string)=>trial(s,id,'west'),east:(s:S,id:string)=>trial(s,id,'east')})};
 }

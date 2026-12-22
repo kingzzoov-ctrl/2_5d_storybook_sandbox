@@ -13,6 +13,7 @@ import { WINDPASS_NODES, WINDPASS_ROADS } from '../world/chapters/crimson_windpa
 import { approach as gatePair,gateAt,type LowlandsArea } from './r2_lowlands_gates.ts';
 import { CREEK_ORCHARD_PADS as north } from '../world/chapters/creek_orchard_thresholds.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
+import type { OrchardChapterRoot } from '../quests/r2_orchard_first_chapter.ts';
 import { DAWN_TOWN_NODES } from '../world/chapters/dawn_town_scene.ts';
 import { DAWN_CREEK_THRESHOLDS as pads } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
 import { installFormalCreekChapter, FORMAL_CREEK_REGISTRATION, type FormalCreekHost } from '../quests/r2_creek_bay_chapter.ts';
@@ -92,6 +93,8 @@ export interface TrustedDawnCreekRuntime<S,J> {
   canStand(region:Area,version:string,foot:Foot,actorId:string):boolean;
   /** Installed only with the third room and the same guarded character writer. */
   orchardBanksClear?(actor:string,returningFromOrchard?:boolean):boolean;
+  /** Separate local read proof. The original route never supplies it. */
+  ownsOrchardChapterOrigin?(s:S,root:OrchardChapterRoot,step:1|2|3|4):boolean;
   /** Only the separately approved fresh active variant, never #777 sealed-only. */
   readonly firstWindpassLoop?:Readonly<{revision:typeof CREEK_WINDPASS_FIRST_LOOP;installation:string}>;
   /** C1 reads real water, committed work/outbox and completion-time party state. */
@@ -339,6 +342,25 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
         const current=readVisit(actor);
         return current?.region===region&&current.visit===visit;
       } catch {return false;}
+    },
+    /** Internal read for an explicitly selected personal Orchard journal. The
+     * admitted native crossing and independently bound current original body
+     * are required; no receipt is issued and no path is opened here. */
+    ownOrchardChapterOrigin(session:S,root:OrchardChapterRoot,step:1|2|3|4) {
+      try{
+        if(dawnCreekTransactionState(db)!=='active'||host.ownsOrchardChapterOrigin?.(session,root,step)!==true)return null;
+        const a=active(session);
+        if(!a||a.region!==orchard||a.mapVersion!==north.orchard.version||!liveBody(a.actor))return null;
+        const westId=orchardOrigin(a.actor,a.visit);
+        if(westId===null)return null;
+        const row=db.get('SELECT request_id FROM main.r2_lowlands_orchard_entry_v1 WHERE '+where+' AND visit=?',
+          [...self(a.actor),a.visit]);
+        const again=active(session);
+        return id(row?.request_id)&&again?.actor===a.actor&&again.visit===a.visit&&again.region===orchard&&
+          dawnCreekTransactionState(db)==='active'&&host.ownsOrchardChapterOrigin?.(session,root,step)===true&&
+          orchardOrigin(a.actor,a.visit)===westId?
+          Object.freeze({actorId:a.actor,visit:a.visit,westId,request:row.request_id}):null;
+      }catch{return null;}
     },
     /** Gate live room inputs with this before dispatch. Restoring a durable visit
      * is separate from actually materializing its currently authorized body. */

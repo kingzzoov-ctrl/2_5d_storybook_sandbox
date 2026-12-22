@@ -1,6 +1,7 @@
 /** A single natural plant per fresh high-bank installation. The plot is a
  * projection of a durable source, never a respawn point or a per-player gift. */
 import { bindOrchardCrops, type OrchardJHost } from './r2_orchard_crop_cycle.ts';
+import type { OrchardChapterRoot } from '../quests/r2_orchard_first_chapter.ts';
 import { createHash } from 'node:crypto';
 import type { SqliteDb } from '../db/driver.sqlite.ts';
 import { observePlayerLedger } from '../db/repo.ts';
@@ -27,6 +28,7 @@ type Context<S> = {
   revoked(actor:string,visit:number):boolean;
   grainReservation?:OrchardJHost<S>;
   ownsNativeMillRoot?(s:S,root:object,side:'west'|'east'):boolean;
+  ownsStoryJRoot?(s:S,root:OrchardChapterRoot,step:3|4,a?:Seat):boolean;
 };
 const table='r2_orchard_first_wheat_v1';
 const {soil:[x,y],foot:[fx,fy]}=FIRST_WHEAT;
@@ -228,5 +230,6 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
     }catch{return false;}finally{busy=false;}
   }
   return {install,mount,settleRevoked,ownsActiveJRoot:crops.ownsActiveJRoot,readJForNativeMill:crops.readJForNativeMill,
+    readJForChapter:crops.readJForChapter,
     actions:Object.freeze({gather,lookup,reconcile,crops:crops.actions})};
 }
