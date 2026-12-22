@@ -4,7 +4,8 @@ import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
-import { ORCHARD_FIELDS, ORCHARD_MAP, ORCHARD_NODES, ORCHARD_SITES,
+import { CHUNK_W } from '../world/chunk.ts';
+import { ORCHARD_FIELDS, ORCHARD_MAP, ORCHARD_NODES, ORCHARD_ROADS, ORCHARD_SITES,
   type OrchardCell } from '../world/chapters/orchard_valley_scene.ts';
 import { dawnCreekTransactionState, type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 
@@ -19,11 +20,19 @@ const sites={
   dry:{foot:ORCHARD_NODES.drying,sign:ORCHARD_SITES.drySign.at,sample:ORCHARD_NODES.drying},
   flood:{foot:ORCHARD_NODES.floodedEdge,sign:ORCHARD_SITES.wetSign.at,sample:[22,18] as const},
 };
+const millSites=[
+  {side:'west',foot:ORCHARD_NODES.west,mill:ORCHARD_SITES.westMill.at,mark:ORCHARD_SITES.westScale.at,
+    home:[...ORCHARD_ROADS.west.slice().reverse(),ORCHARD_NODES.gate]},
+  {side:'east',foot:ORCHARD_NODES.east,mill:ORCHARD_SITES.eastMill.at,mark:ORCHARD_SITES.eastScale.at,
+    home:[...ORCHARD_ROADS.east.slice().reverse(),...ORCHARD_ROADS.highOutbound.slice(0,3).reverse()]},
+] as const;
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
 const valid=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v);
 
 export function bindOrchardTerraces<S>(host:OrchardObservationHost<S>){
   const {db,world:w,installation,room}=host;
+  const {grid,fluid,physics}=w;
+  const mills=millSites.map(installMillFooting);
   const idle=()=>dawnCreekTransactionState(db)==='idle';
   const active=()=>dawnCreekTransactionState(db)==='active';
   let busy=false;
@@ -59,6 +68,66 @@ export function bindOrchardTerraces<S>(host:OrchardObservationHost<S>){
     return tile([21,18],0)&&c.elev===Elevation.DEEP&&c.base===BaseFluid.SHALLOW_WATER&&
       c.obj===0&&c.floor===0&&f.elev[i]===c.elev&&f.solid[i]===0&&f.kindAt(x,y)==='WATER'&&
       Number.isInteger(amount)&&amount>0&&amount<=1000?amount:null;
+  }
+  // Install-time watch in the original native room. Never re-pin after a
+  // same-id replacement, another chunk, or a new native Grid/FluidField.
+  function watch(at:OrchardCell,obj:number):()=>boolean{
+    const [x,y]=at,cx=Math.floor(x/CHUNK_W),cy=Math.floor(y/CHUNK_W);
+    try{
+      const chunk=grid.getChunk(cx,cy);
+      if(chunk&&tile(at,obj)){
+        const stillOriginal=chunk.watchObject(x-cx*CHUNK_W,y-cy*CHUNK_W,obj);
+        return ()=>grid.getChunk(cx,cy)===chunk&&stillOriginal();
+      }
+    }catch{/* An unreadable original is not a replacement. */}
+    return ()=>false;
+  }
+  function installMillFooting(site:(typeof millSites)[number]){
+    try{
+      // The optional wetted race revision is not this frozen dry apron.
+      if(dryShoulder(site.mill))return {site,knownMill:watch(site.mill,509),knownMark:watch(site.mark,516)};
+    }catch{/* Do not change the original terrace installation on a bad fixture. */}
+    return null;
+  }
+  function dryCenterline(points:readonly OrchardCell[]){
+    let [x,y]=points[0]!;
+    if(!tile([x,y],0))return false;
+    for(const [tx,ty] of points.slice(1)){
+      if(x!==tx&&y!==ty)return false;
+      while(x!==tx||y!==ty){
+        x+=Math.sign(tx-x);y+=Math.sign(ty-y);
+        if(!tile([x,y],0))return false;
+      }
+    }
+    return x===ORCHARD_NODES.gate[0]&&y===ORCHARD_NODES.gate[1];
+  }
+  function dryShoulder([x,y]:OrchardCell) {
+    const rock=grid.fieldsAt(x,y-2),i=fluid.index(x,y-2);
+    if(rock.elev!==Elevation.GROUND||rock.base!==BaseFluid.ROCK||rock.floor!==0||rock.obj!==351||
+       !grid.isSolidAt(x,y-2)||fluid.elev[i]!==rock.elev||fluid.base[i]!==rock.base||
+       fluid.solid[i]!==1||fluid.amountAt(x,y-2)!==0)return false;
+    return tile([x-1,y],0)&&tile([x+1,y],0)&&tile([x,y-1],0)&&tile([x,y+1],0);
+  }
+  // Optional own-frame observation, not a load measurement, proof or door.
+  function readMillFooting(actor:string,dryAmount:number,floodAmount:number){
+    try{
+      if(w.roomId!==room||w.grid!==grid||w.fluid!==fluid||w.physics!==physics)return null;
+      const b=physics.bodies.get(actor),v=w.vitalsOf(actor);
+      if(!b||!v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!Number.isFinite(b.x)||!Number.isFinite(b.y)||
+         !Number.isFinite(b.radius)||b.radius<=0||b.z!==0||b.vz!==0||b.carriedBy!==null)return null;
+      const at=mills.find(m=>m&&Math.floor(b.x)===m.site.foot[0]&&Math.floor(b.y)===m.site.foot[1]);
+      if(!at)return null;
+      const {site:{side,foot,mill,mark,home},knownMill,knownMark}=at;
+      // The actual own circle must lie inside this one confirmed dry ground cell.
+      if(Math.max(Math.abs(b.x-foot[0]-.5),Math.abs(b.y-foot[1]-.5))+b.radius>.5||
+         !tile(foot,0)||!knownMill()||!knownMark()||!tile(mill,509)||!tile(mark,516)||
+         sample('dry')!==dryAmount||sample('flood')!==floodAmount)return null;
+      const frame=w.frame;
+      if(!dryShoulder(mill)||!Number.isSafeInteger(frame)||frame<0)return null;
+      return Object.freeze({status:'original-footing-only' as const,side,frame,intake:'original-dry-shoulder' as const,
+        retreat:dryCenterline(home)?'original-dry-centerline' as const:'unknown' as const,
+        drive:'unknown' as const,load:'unknown' as const});
+    }catch{return null;}
   }
   function present(actor:string,point:Point){
     const physics=w.physics,body=physics.bodies.get(actor),v=w.vitalsOf(actor),foot=sites[point].foot;
@@ -104,7 +173,9 @@ export function bindOrchardTerraces<S>(host:OrchardObservationHost<S>){
       const dry=reading(a,'dry'),flood=reading(a,'flood');
       const compared=!!dry&&!!flood&&dry.amount===sample('dry')&&flood.amount===sample('flood');
       if(!unchanged(s,a)||!idle())return deny('terrace-unavailable');
+      const millFooting=compared&&dry&&flood?readMillFooting(a.actorId,dry.amount,flood.amount):null;
       return Object.freeze({status:'own-terrace-readings' as const,visit:a.visit,dry,flood,compared,
+        ...(millFooting?{millFooting}:{}),
         next:!dry||dry.amount!==sample('dry')?'dry':!compared?'flood':'mill-inspection-required'});
     }catch{return deny('terrace-unavailable');}finally{busy=false;}
   }
