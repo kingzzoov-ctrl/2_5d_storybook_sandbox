@@ -182,6 +182,8 @@
 
 > **普通近景成人的狩猎询问归本人。** 当前原生附挂的普通成年活体，以原 ID 与原足位置对齐后，把既有威胁／猎物／到场复核直接归这位询问者，避免两人同点时后者借前者的预约。仍用一次原扫描与原战斗结算，保留玩家避让、腿程与强弱规则；不加查怪、权限、产物或经验。附挂或本人不明，不退猜坐标上的另一人；孩子、远景、R2、夹具和旧装配保持原呼叫。不处理同一席跨世代的既有狩猎票，未运行测试。
 
+> **原本已选的同一真猎物挪脚时，不追空地。** 仅普通近景已证现任本人、当前原决策仍选 HUNT，且这一个猎物、原在途目标和未过期原预约对象都未换时，沿用本拍原扫描的实际新 x/y。保持旧目标对象、原期限、到场复核、体力与回避；不因重新预约、目标不明或换任重开狩猎，不加地图扫描、距离、技能或掉落。证据不足照旧。未运行。
+
 **核实河原居民本人走到工作岗位** · [认领与原范围](R2-TASK-BOARD.md#r2-npc-02) · [总索引](R2-EXECUTION.md)
 
 **先读**　[orchard_valley_scene.ts](../server/src/world/chapters/orchard_valley_scene.ts) · [npc_sim.ts](../server/src/npc/npc_sim.ts) · [r2_resident_role_registry.ts](../server/src/npc/r2_resident_role_registry.ts) · [r2_role_contact.ts](../server/src/npc/r2_role_contact.ts)
