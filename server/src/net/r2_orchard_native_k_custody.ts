@@ -17,10 +17,20 @@ type Host<S>=Readonly<{
   currentFerry(s:S,root:object):Duty|null;
   paidMills(s:S,root:object,j:string):OriginalOrchardKSource|null;
   hold(value:boolean):void;
+  /** No write authority. The separately selected packing action supplies
+   * only its own exact root and same mounted original actor. */
+  packing?:Readonly<{
+    ownsRoot(s:S,root:object,request:string,phase:'active'|'recovery'):boolean;
+    current(s:S,recovery:boolean):Seat|null;
+    ownsDetachedRoot(actor:string,visit:number,root:object,request:string):boolean;
+  }>;
 }>;
 type Row=Readonly<{
   j:string;request:string;west:string;east:string;seed:string;westUnits:string;eastUnits:string;
   frame:number;before:string;after:string;flour:number;
+}>;
+export type OriginalOrchardKLocalDeposit=Row&Readonly<{
+  kind:'original-orchard-k-local-deposit@1';installation:string;roomId:string;actorId:string;visit:number;
 }>;
 type Pending<S>={
   s:S;seat:Seat;request:string;root:object;duty:Duty;origin:OriginalOrchardKSource;load:OriginalOrchardKLoad;
@@ -103,6 +113,26 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
     const r=sql.get(`SELECT * FROM main.${table} WHERE installation=? AND actor=? AND request=?`,
       [installation,a.actorId,request]);
     return r?decode(a,r):null;
+  }
+  /** Read the committed source already in local K custody. The caller
+   * neither re-hands it over nor gets a path to an original bag or J. */
+  function readForOwnedPacking(s:S,root:object,request:string,phase:'active'|'recovery'):OriginalOrchardKLocalDeposit|null{
+    const input=host.packing,recovery=phase==='recovery',rightPhase=()=>recovery?idle():act();
+    if(!input||busy||held||!key(request)||!rightPhase()||!input.ownsRoot(s,root,request,phase))return null;
+    const a=input.current(s,recovery);
+    if(!a||!int(a.visit,2)||!key(a.actorId))return null;
+    const row=readRequest(a,request);
+    return row&&row.request===request&&equal(input.current(s,recovery),a)&&input.ownsRoot(s,root,request,phase)&&rightPhase()?
+      Object.freeze({...row,kind:'original-orchard-k-local-deposit@1' as const,
+        installation,roomId:room.id,actorId:a.actorId,visit:a.visit}):null;
+  }
+  function readForDetachedPacking(actor:string,visit:number,root:object,request:string):OriginalOrchardKLocalDeposit|null{
+    const p=host.packing,a=Object.freeze({actorId:actor,visit});
+    if(!p||busy||held||!key(actor)||!int(visit,2)||!key(request)||!idle()||
+       !p.ownsDetachedRoot(actor,visit,root,request))return null;
+    const r=readRequest(a,request);
+    return r&&r.request===request&&p.ownsDetachedRoot(actor,visit,root,request)&&idle()?
+      Object.freeze({...r,kind:'original-orchard-k-local-deposit@1' as const,installation,roomId:room.id,actorId:actor,visit}):null;
   }
   const digest=(a:Seat)=>orchardMillLedgerHash(sql.get('SELECT inventory_json FROM main.users WHERE id=?',[a.actorId])?.inventory_json);
   function stillOwned(c:Pending<S>,beforeInsert:boolean){
@@ -237,6 +267,6 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
     try{finish(c,()=>host.detached(actor,visit));return held===undefined;}
     catch{return false;}finally{busy=false;}
   }
-  return Object.freeze({install,ownsReadRoot,ownsAttendanceRoot,bagAuthority,
+  return Object.freeze({install,ownsReadRoot,ownsAttendanceRoot,bagAuthority,readForOwnedPacking,readForDetachedPacking,
     actions:Object.freeze({handoff,readOwn,reconcile}),settleRevoked});
 }
