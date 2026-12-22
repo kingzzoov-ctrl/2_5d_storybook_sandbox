@@ -124,6 +124,12 @@ function ordinaryNpcLedgerFor(owner?: RoomState): OrdinaryNpcLedgerScope | undef
   return owner === undefined ? undefined : ordinaryNpcLedgerScopes.get(owner);
 }
 
+/** Same native ordinary file-room scope as #791, not a room name or client claim. */
+export function hasOrdinaryV1NpcLedgerScope(owner: RoomState, host: WorldSaveHost): boolean {
+  const scope = ordinaryNpcLedgerFor(owner);
+  return scope !== undefined && scope.host === host && scope.roomId === owner.roomId;
+}
+
 function questsFor(owner?: RoomState): Map<string, NpcPlayerState> {
   return ordinaryNpcLedgerFor(owner)?.quests ?? QUEST_LEDGER;
 }
