@@ -184,17 +184,19 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
   }
   const nearby=(s:S)=>nearbyAt(s,idle);
   let shifts:ReturnType<NonNullable<typeof routes>['mount']>|undefined;
-  function startShifts(ownsJRoot?: (root:object)=>boolean,ownsMillRoot?: (root:object,side:'west'|'east')=>boolean){
+  function startShifts(ownsJRoot?: (root:object)=>boolean,ownsMillRoot?: (root:object,side:'west'|'east')=>boolean,
+      ownsKRoot?: (root:object)=>boolean){
     if(!routes||shifts||!owner()||!idle()||!backed())throw Error('No initial shift authority');
     shifts=routes.mount(store,live,owner,(s,id,x,y,root)=>{
       const seen=root===undefined?nearby(s):nearbyAt(s,()=>active()&&
-        (ownsJRoot?.(root)===true||ownsMillRoot?.(root,'west')===true||ownsMillRoot?.(root,'east')===true));
+        (ownsJRoot?.(root)===true||ownsMillRoot?.(root,'west')===true||ownsMillRoot?.(root,'east')===true||ownsKRoot?.(root)===true));
       return seen.status==='nearby-residents'&&seen.people.some(p=>p.id===id&&p.x===x&&p.y===y);
-    },ownsJRoot,ownsMillRoot);
+    },ownsJRoot,ownsMillRoot,ownsKRoot);
     return shifts.actions;
   }
   function farmInOwnedRoot(s:S,root:object){return shifts?.farmInOwnedRoot(s,root)??null;}
   function millInOwnedRoot(s:S,side:'west'|'east',root:object){return shifts?.millInOwnedRoot(s,side,root)??null;}
+  function ferryInOwnedRoot(s:S,root:object){return shifts?.ferryInOwnedRoot(s,root)??null;}
   function stop(){
     shifts?.retire();
     stopped=true;
@@ -214,5 +216,5 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
       return true;
     }finally{flushing=false;}
   }
-  return {stop,finish,nearby,startShifts,farmInOwnedRoot,millInOwnedRoot};
+  return {stop,finish,nearby,startShifts,farmInOwnedRoot,millInOwnedRoot,ferryInOwnedRoot};
 }

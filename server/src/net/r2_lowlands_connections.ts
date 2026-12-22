@@ -154,7 +154,7 @@ export function assembleR2LowlandsConnections<C extends object>(
     slot.parked=true;
     return 'parked' as const;
   }
-  type Recovery=Readonly<{kind:'bench'|'crossing'|'wheat'|'crop'|'mill'|'windpass-first-loop';request:string}>;
+  type Recovery=Readonly<{kind:'bench'|'crossing'|'wheat'|'crop'|'mill'|'windpass-first-loop'|'orchard-k';request:string}>;
   function attach(c:C,recovery?:Recovery) {
     if(draining)return deny('rooms-closing');
     if(busy)return deny('connection-busy');
@@ -173,7 +173,8 @@ export function assembleR2LowlandsConnections<C extends object>(
       if(!matches(c,grant))return deny('changed-connection');
       if(recovery){
         if(!slot||!(recovery.kind==='bench'||recovery.kind==='wheat'||recovery.kind==='crop'||
-            (recovery.kind==='mill'&&runtime.firstMill!==undefined)?dawnBenchRequest(recovery.request):
+            (recovery.kind==='mill'&&runtime.firstMill!==undefined)||
+            (recovery.kind==='orchard-k'&&runtime.firstK!==undefined)?dawnBenchRequest(recovery.request):
             (recovery.kind==='crossing'||recovery.kind==='windpass-first-loop'&&runtime.creekWindpassFirstLoop!==undefined)&&key(recovery.request)))
           return deny('no-previous-visit');
         // A temporary identity may only reconcile the original durable request.
@@ -190,6 +191,11 @@ export function assembleR2LowlandsConnections<C extends object>(
             runtime.firstMill?.reconcile(temp,recovery.request);
             const cold=runtime.firstMill?.readOwn(temp,recovery.request);
             if(cold?.status==='own-orchard-mill-cold-only')return cold;
+          }
+          else if(recovery.kind==='orchard-k'){
+            runtime.firstK?.reconcile(temp,recovery.request);
+            const cold=runtime.firstK?.readOwn(temp,recovery.request);
+            if(cold?.status==='own-orchard-k-cold-only')return cold;
           }
           else if(recovery.kind==='wheat')runtime.firstWheat?.reconcile(temp,recovery.request);
           else runtime.dawn.reconcileBench(temp,recovery.request);
@@ -300,6 +306,7 @@ export function assembleR2LowlandsConnections<C extends object>(
     nearbyResidents:runtime.nearbyResidents,
     mills:runtime.mills,terraces:runtime.terraces,firstWheat:runtime.firstWheat,
     ...(runtime.firstMill?{firstMill:runtime.firstMill}:{}),
+    ...(runtime.firstK?{firstK:runtime.firstK}:{}),
     moveOwn:runtime.moveOwn,dawn:runtime.dawn,creek:runtime.creek,
     advance:()=>!draining&&!busy&&runtime.advance(),
   });

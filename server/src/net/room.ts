@@ -143,8 +143,8 @@ import { PartyPhase, endParty, partyStateOf } from './actions/start_party.ts';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { lookupActionHandler } from './actions/action_table.ts';
-import { claimOriginalOrchardMillInventory, orchardMillLedgerHash,
-  type OriginalOrchardInventoryScope, type OriginalOrchardMillBag } from './r2_orchard_mill_inventory_scope.ts';
+import { claimOriginalOrchardMillInventory, claimOriginalOrchardKInventory, orchardMillLedgerHash,
+  type OriginalOrchardInventoryScope, type OriginalOrchardMillBag, type OriginalOrchardKBag } from './r2_orchard_mill_inventory_scope.ts';
 import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
 import { isV1SwordNativeDb, SqliteDb } from '../db/driver.sqlite.ts';
 import { isSwordSourceWriter, type SwordCheckpoint, type SwordIssueDraft, type SwordSourceWriter } from '../db/v1_sword_issues.ts';
@@ -4487,6 +4487,70 @@ export class RoomRuntime {
     const mill=claimOriginalOrchardMillInventory(this,db,userId,ownerRoot);
     return mill===null?{ok:false as const,reason:'original-orchard-mill-unavailable'}:
       this.stageVisitItems(db,userId,{product:163,mill});
+  }
+
+
+  /** Paid two-piece custody for the exact native K range only. No drop,
+   * standard CRAFT, generic grants or new client inventory action. */
+  stageVisitOriginalOrchardK(db:SqliteDb,userId:string,root:object){
+    const fail=(reason:string)=>({ok:false as const,reason});
+    const scope=claimOriginalOrchardKInventory(this,db,userId,root);
+    const session=this.visitLedgers.get(userId),source=this.itemCounts.get(userId);
+    if(!scope||db!==this.db||this.status!==RoomStatus.OPEN||!session?.connected||
+       this.members.get(userId)!==session||!source||!scope.beforeWrite())
+      return fail('original-k-bag-unavailable');
+    const before=this.exportPlayerLedgers().get(userId);
+    const cold=observePlayerLedger(db,userId),{load}=scope;
+    const baseline=this.readCraftBaseline(userId),raw=scope.readColdRaw();
+    if(!before||raw===null||!scope.beforeWrite()||orchardMillLedgerHash(raw)!==load.bagBefore||baseline===null||
+       !Number.isSafeInteger(baseline)||baseline<0||(cold.kind!=='canonical-positive'&&cold.kind!=='canonical-empty')||
+       before.total!==cold.ledger.total||before.counts.size!==cold.ledger.counts.size||
+       [...before.counts].some(([id,n])=>cold.ledger.counts.get(id)!==n)||
+       (before.counts.get(123)??0)!==load.wheatBefore||(before.counts.get(163)??0)!==load.flourBefore)
+      return fail('original-k-bag-unconfirmed');
+    const delta=-2,flour=load.flourBefore+delta,total=before.total+delta;
+    if(!Number.isSafeInteger(total)||total<0||!Number.isSafeInteger(flour)||flour<0||
+       !Number.isSafeInteger(baseline+before.total)||
+       this.ac.readInventoryBounds(userId,baseline+before.total,delta,this.carryCapacityOf(userId))?.code!==null)
+      return fail('original-k-inventory-bounds');
+    const tick=this.state.meta.tick,counts=new Map(before.counts);
+    if(flour===0)counts.delete(163);else counts.set(163,flour);
+    if(counts.size>PLAYER_LEDGER_ITEM_MAX)return fail('original-k-inventory-bounds');
+    // A canonical relay may also carry private quests or finale metadata.
+    // K changes no other cold bytes even if unrelated warm metadata differs.
+    const expected=JSON.parse(raw) as Record<string,unknown>;
+    expected.$total=total;
+    if(flour===0)delete expected['163'];else expected['163']=flour;
+    const expectedRaw=JSON.stringify(expected);
+    const ops:readonly InventoryOp[]=Object.freeze([{itemId:163,delta}]);
+    const verdict=this.ac.inventory(userId,{tick,ops,allowedSources:new Set(),
+      beforeTotal:baseline+before.total,beforeByItem:before.counts,capacity:this.carryCapacityOf(userId)});
+    if(!verdict.allowed)return fail('original-k-inventory-refused');
+    const current=()=>this.status===RoomStatus.OPEN&&this.visitLedgers.get(userId)===session&&
+      this.members.get(userId)===session&&session.connected&&this.state.meta.tick===tick&&
+      this.itemCounts.get(userId)===source&&this.inventoryTotals.get(userId)===before.total&&scope.sameLive()&&
+      [...source].every(([id,n])=>n===(before.counts.get(id)??0))&&
+      [...before.counts].every(([id,n])=>source.get(id)===n);
+    if(!current()||!scope.beforeWrite()||scope.readColdHash()!==load.bagBefore)
+      throw Error('Changed Orchard cargo bag before write');
+    const result=savePlayerLedgers(db,new Map([[userId,{...before,counts,total}]]),this.clock.nowMs());
+    const observed=observePlayerLedger(db,userId),storedRaw=scope.readColdRaw(),after=orchardMillLedgerHash(storedRaw);
+    if(result.saved!==1||result.dropped!==0||storedRaw!==expectedRaw||observed.kind!=='canonical-positive'||
+       observed.ledger.total!==total||observed.ledger.counts.size!==counts.size||
+       [...counts].some(([id,n])=>observed.ledger.counts.get(id)!==n)||
+       after===null||after===load.bagBefore||!current()||!scope.beforeWrite())
+      throw Error('Unconfirmed Orchard cargo bag');
+    const bag:OriginalOrchardKBag=Object.freeze({before:load.bagBefore,after,flourAfter:flour,wheatAfter:load.wheatBefore});
+    let published=false;
+    return {ok:true as const,bag,current,publish:()=>{
+      if(published||!current()||scope.readColdHash()!==bag.after||!scope.beforePublish(bag)||
+         !current()||scope.readColdHash()!==bag.after)return false;
+      published=true;
+      this.applyItemCountDelta(userId,ops);
+      this.applyItemTotalDelta(userId,ops);
+      return this.inventoryTotals.get(userId)===total&&[...source].every(([id,n])=>n===(counts.get(id)??0))&&
+        [...counts].every(([id,n])=>source.get(id)===n);
+    }};
   }
 
   private stageVisitItems(db: SqliteDb, userId: string,

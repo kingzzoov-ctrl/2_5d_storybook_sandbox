@@ -28,6 +28,8 @@ type Host<S>=Readonly<{
   detached(actor:string,visit:number):boolean;
   /** Private projection of the approved actual same-visit J writer, not its public historical reply. */
   currentJ(s:S,root:object,request:string,side:Side):OriginalMillingReservation|null;
+  /** Separate native K reader root only, not the ordinary receipt export. */
+  ownsKReadRoot?(s:S,root:object):boolean;
   /** Actual same-frame, same-root native incumbent and original #509/#516 at this side. */
   currentScale(s:S,root:object,side:Side):Scale|null;
   /** A distinct held business state; never put it into the fluid restoration flag. */
@@ -62,6 +64,10 @@ const unitData=(a:readonly Grain[])=>JSON.stringify(a.map(grain));
 const seedData=(s:Grain)=>JSON.stringify(grain(s));
 const signedJ=(r:OriginalMillingReservation)=>JSON.stringify([r.actorId,r.visit,r.request,r.bagBefore,
   unitData(r.west),unitData(r.east),seedData(r.seed)]);
+export type OriginalOrchardKSource=Readonly<Seat & {
+  j:string;west:string;east:string;seed:string;westUnits:string;eastUnits:string;
+  before:string;flour:number;lastFrame:number;
+}>;
 export const ORCHARD_NATIVE_FIRST_MILL='orchard-native-first-mill@1';
 const scale=Object.freeze({west:ORCHARD_SITES.westScale.at,east:ORCHARD_SITES.eastScale.at});
 const sideOf=(s:unknown):s is Side=>s==='west'||s==='east';
@@ -315,6 +321,25 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
       return reply(r);
     }catch{return unconfirmed();}
   }
+  /** Private K root may prove exact origin and the unique two paid side
+   * chain. The K writer separately proves its own bag and original desk. */
+  function readForOwnedK(s:S,root:object,jRequest:string):OriginalOrchardKSource|null{
+    if(held||busy||!act()||!valid(jRequest)||host.ownsKReadRoot?.(s,root)!==true)return null;
+    const a=host.current(s,false);
+    if(!a)return null;
+    const j=host.currentJ(s,root,jRequest,'west');
+    if(!j||!equal(j,a)||j.request!==jRequest)return null;
+    const west=previous(a,jRequest,'west'),east=previous(a,jRequest,'east'),seed=seedData(j.seed);
+    if(!west||!east||west.request===east.request||west.units!==unitData(j.west)||east.units!==unitData(j.east)||
+       west.seed!==seed||east.seed!==seed)return null;
+    const pair=west.before===j.bagBefore&&west.after===east.before?[west,east] as const:
+      east.before===j.bagBefore&&east.after===west.before?[east,west] as const:null;
+    if(!pair||pair[0].wheat!==3||pair[1].wheat!==1||pair[0].flour<1||pair[1].flour!==pair[0].flour+1||
+       pair[1].frame<=pair[0].frame||pair[1].after===j.bagBefore||
+       !equal(host.current(s,false),a)||host.ownsKReadRoot?.(s,root)!==true||!act())return null;
+    return Object.freeze({...a,j:jRequest,west:west.request,east:east.request,seed,
+      westUnits:west.units,eastUnits:east.units,before:pair[1].after,flour:pair[1].flour,lastFrame:pair[1].frame});
+  }
   function settleRevoked(actor:string,visit:number){
     const c=held;
     if(!c||busy||c.job.seat.actorId!==actor||c.job.seat.visit!==visit)return false;
@@ -323,5 +348,5 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     catch{return false;}finally{busy=false;}
   }
   return Object.freeze({install,attachDrive,ownsDispatchRoot,ownsAttendanceRoot,raceAuthority,bagAuthority,
-    grind,reconcile,readOwn,settleRevoked,pending:()=>held!==undefined});
+    grind,reconcile,readOwn,readForOwnedK,settleRevoked,pending:()=>held!==undefined});
 }

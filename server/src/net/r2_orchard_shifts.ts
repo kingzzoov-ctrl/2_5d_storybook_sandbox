@@ -87,7 +87,8 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
 
   function mount(store:LivingWorldStore,live:NpcLive,current:()=>boolean,
       visible:(s:S,id:string,x:number,y:number,root?:object)=>boolean,ownsJRoot?: (root:object)=>boolean,
-      ownsMillRoot?: (root:object,side:'west'|'east')=>boolean){
+      ownsMillRoot?: (root:object,side:'west'|'east')=>boolean,
+      ownsKRoot?: (root:object)=>boolean){
     const scene:R2ResidentScene={...scope,instanceId:installation,regionKey:ORCHARD_CHAPTER};
     const registry=createR2ResidentRoleRegistry(desks.map(d=>({
       roleKey:role(d),roleId:plans[d].id,regionKey:ORCHARD_CHAPTER,mapVersion:ORCHARD_MAP,
@@ -102,8 +103,9 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
       existingAppointments:()=>[],
       approvedChange:d=>installing?{kind:'appoint',roleKey:role(d),personId:plans[d].person,expectedRevision:0}:null,
       viewer:()=>null,
-      ...(!ownsJRoot&&!ownsMillRoot?{}:{ownsAttendanceRoot:(root:object)=>
-        ownsJRoot?.(root)===true||ownsMillRoot?.(root,'west')===true||ownsMillRoot?.(root,'east')===true}),
+      ...(!ownsJRoot&&!ownsMillRoot&&!ownsKRoot?{}:{ownsAttendanceRoot:(root:object)=>
+        ownsJRoot?.(root)===true||ownsMillRoot?.(root,'west')===true||ownsMillRoot?.(root,'east')===true||
+        ownsKRoot?.(root)===true}),
       onDuty(now,key,id){
         const a=arrivals.get(id);
         return !!a&&role(a.desk)===key&&assignment(id)===a.desk&&now.frame>=a.frame&&
@@ -123,7 +125,8 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
     if(db.isTransactionActive?.()!==false||!current())throw Error('Unconfirmed Orchard shifts');
     function inspect(s:S,desk:Desk,root?:object){
       const permitted=()=>root===undefined?db.isTransactionActive?.()===false:db.isTransactionActive?.()===true&&
-        (desk==='farm'?ownsJRoot?.(root)===true:(desk==='west'||desk==='east')&&ownsMillRoot?.(root,desk)===true);
+        (desk==='farm'?ownsJRoot?.(root)===true:desk==='ferry'?ownsKRoot?.(root)===true:
+          (desk==='west'||desk==='east')&&ownsMillRoot?.(root,desk)===true);
       try{
         if(!permitted()||!current())return waiting('unavailable');
         const a=host.current(s),frame=w.frame;
@@ -151,6 +154,9 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
       return fact.status==='on-duty'?fact:null;
     },millInOwnedRoot:(s:S,side:'west'|'east',root:object)=>{
       const fact=inspect(s,side,root);
+      return fact.status==='on-duty'?fact:null;
+    },ferryInOwnedRoot:(s:S,root:object)=>{
+      const fact=inspect(s,'ferry',root);
       return fact.status==='on-duty'?fact:null;
     },actions:Object.freeze({
       farm:(s:S)=>inspect(s,'farm'),west:(s:S)=>inspect(s,'west'),
