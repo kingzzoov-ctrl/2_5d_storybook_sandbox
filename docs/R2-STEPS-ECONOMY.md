@@ -316,6 +316,8 @@
 
 > [#838](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/838) 已合：普通手机本人同现实际连接与本人原脚，在实际已加载原 #517 床附近明确触控才调用原 SLEEP；床仅提示，原服务器判断实际卧室。旧 K 同物理回执不借给手机，未知不自动重发；不改休息效果或原权限。仅静审，未做真机。
 
+> [#850](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/850) 已合：手机真实本人当前原包选择 #603–606 四种原有普通料理后，可按原真实触控调用原 USE_ITEM；原扣件、增益及桌面不变，未知不自动重复，不扩多人效果。仅静审，未做真机。
+
 > [#723](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/723) 已合：原手机面板只在同一连接本人这次投料明确在执行前被限流或拒权时，改显示「这次投炉未执行，未扣材料，也没发成品」，不再沿用上一炉产出。取回、退款和结果不明走原路；仅静审，未运行。
 
 > 上轮子项交接｜[#723](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/723) 手机本次明确未执行才替换旧成功，不改取回。 仅静审，未运行。
