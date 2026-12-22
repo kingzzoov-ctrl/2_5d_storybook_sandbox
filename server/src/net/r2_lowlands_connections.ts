@@ -77,6 +77,16 @@ export function assembleR2LowlandsConnections<C extends object>(
   // methods on a prototype. No optional capability is implicitly enabled.
   const runtime=assembleR2LowlandsRuntime<LowlandsHandle,C>(options,{
     opened:()=>host.opened(),
+    ...(host.openedCreekWindpassFirstLoop?{
+      openedCreekWindpassFirstLoop:()=>host.openedCreekWindpassFirstLoop?.()??null,
+    }:{}),
+    ...(host.mayDepartToWindpass?{
+      mayDepartToWindpass:(h:LowlandsHandle,seat:TrustedDawnCreekSeat)=>{
+        const slot=owner(h),binding=slot?.binding;
+        return !!slot&&!!binding&&slot.seat.actorId===seat.actorId&&slot.seat.region===seat.region&&
+          slot.seat.visit===seat.visit&&host.mayDepartToWindpass?.(binding.connection,seat)===true&&owner(h)===slot;
+      },
+    }:{}),
     displayBound:h=>index.get(h)?.binding?.handle===h,
     admissionOf(c) {
       const ticket=joining;
@@ -106,7 +116,8 @@ export function assembleR2LowlandsConnections<C extends object>(
       return !!b&&host.mayCraftDawn?.(b.connection,actor,visit,product)===true;
     },
   });
-  function moveBinding(slot:Slot<C>,result:ReturnType<typeof runtime.crossOwn>) {
+  type FirstLoopPort=NonNullable<typeof runtime.creekWindpassFirstLoop>;
+  function moveBinding(slot:Slot<C>,result:ReturnType<typeof runtime.crossOwn>|ReturnType<FirstLoopPort['crossOwn']>) {
     if(result.status==='crossed'&&result.visit!==slot.seat.visit){
       // Keep the new visit even if the transport disappears before handshake.
       // The old handle is never promoted into the next region.
@@ -130,7 +141,7 @@ export function assembleR2LowlandsConnections<C extends object>(
     if(mode==='grace'&&slot.parked)return 'parked' as const;
     if(mode==='revoked'){
       const outcome=runtime.settleRevokedCrossing(actor,region,visit);
-      if(outcome?.status==='crossing-commit-unconfirmed')return 'pending' as const;
+      if(outcome?.status==='crossing-commit-unconfirmed'||outcome?.status==='windpass-crossing-unconfirmed')return 'pending' as const;
       // Bind only the durable visit for cleanup. No live handle is issued.
       // A failed final save must retain this exact visit for the next sweep.
       if(outcome?.status==='crossed')moveBinding(slot,outcome);
@@ -143,7 +154,7 @@ export function assembleR2LowlandsConnections<C extends object>(
     slot.parked=true;
     return 'parked' as const;
   }
-  type Recovery=Readonly<{kind:'bench'|'crossing'|'wheat'|'crop'|'mill';request:string}>;
+  type Recovery=Readonly<{kind:'bench'|'crossing'|'wheat'|'crop'|'mill'|'windpass-first-loop';request:string}>;
   function attach(c:C,recovery?:Recovery) {
     if(draining)return deny('rooms-closing');
     if(busy)return deny('connection-busy');
@@ -163,13 +174,17 @@ export function assembleR2LowlandsConnections<C extends object>(
       if(recovery){
         if(!slot||!(recovery.kind==='bench'||recovery.kind==='wheat'||recovery.kind==='crop'||
             (recovery.kind==='mill'&&runtime.firstMill!==undefined)?dawnBenchRequest(recovery.request):
-            recovery.kind==='crossing'&&key(recovery.request)))
+            (recovery.kind==='crossing'||recovery.kind==='windpass-first-loop'&&runtime.creekWindpassFirstLoop!==undefined)&&key(recovery.request)))
           return deny('no-previous-visit');
         // A temporary identity may only reconcile the original durable request.
         // Never expose it to the transport or turn it into the input handle.
         const temp=bind(slot,c);
         try {
           if(recovery.kind==='crossing')moveBinding(slot,runtime.reconcileCrossing(temp,recovery.request));
+          else if(recovery.kind==='windpass-first-loop'){
+            const report=runtime.creekWindpassFirstLoop?.reconcileOwn(temp,recovery.request);
+            if(report)moveBinding(slot,report);
+          }
           else if(recovery.kind==='crop')runtime.firstWheat?.crops.reconcile(temp,recovery.request);
           else if(recovery.kind==='mill'){
             runtime.firstMill?.reconcile(temp,recovery.request);
@@ -203,8 +218,26 @@ export function assembleR2LowlandsConnections<C extends object>(
     } catch {return deny('connection-unavailable');}
     finally {joining=null;busy=false;}
   }
+  const pilot=runtime.creekWindpassFirstLoop;
+  const creekWindpassFirstLoop=pilot?Object.freeze({
+    status:pilot.status,
+    // This namespace is for the existing verified in-process connection
+    // scheduler. No new browser message or normal world route is registered.
+    crossOwn(h:LowlandsHandle,request:unknown){
+      if(draining||busy)return deny('connection-busy');
+      busy=true;
+      try{
+        const slot=owner(h);
+        if(!slot)return deny('no-current-connection');
+        const result=pilot.crossOwn(h,request);
+        moveBinding(slot,result);
+        return result;
+      }finally{busy=false;}
+    },
+  }):null;
   return Object.freeze({
     normalEntry:false as const,
+    ...(creekWindpassFirstLoop?{creekWindpassFirstLoop}:{}),
     attach,
     /** Stop transport admission first. Revoke grants at the provider and
      * sweep or explicitly leave each visit before starting the final saves.

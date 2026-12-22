@@ -41,11 +41,12 @@ import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_regi
 import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
 import type { FormalCreekHost } from '../quests/r2_creek_bay_chapter.ts';
 import type { CreekMaintenanceVisitAuthority,CreekNativeMaintenanceKind } from '../quests/r2_creek_native_maintenance_visit.ts';
-import { dawnCreekTransactionState,type FormalDawnCreekDomain,type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
+import { bindCreekWindpassFirstLoop,CREEK_WINDPASS_FIRST_LOOP,WINDPASS_FIRST_VISIT_MAP,
+  dawnCreekTransactionState,type FormalDawnCreekDomain,type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 
-const dawn='dawn-town',creek='creek-bay';
+const dawn='dawn-town',creek='creek-bay',windpass=WINDPASS_CHAPTER;
 type Party<S>=Pick<FormalCreekHost<S>,'partyFor'|'partyCompletion'>;
-const version={ [dawn]:DAWN_TOWN_VERSION,[creek]:MAP,[orchard]:ORCHARD_MAP } as const;
+const version={ [dawn]:DAWN_TOWN_VERSION,[creek]:MAP,[orchard]:ORCHARD_MAP,[windpass]:WINDPASS_FIRST_VISIT_MAP } as const;
 const key=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,90}$/.test(v);
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
 function same(a:FormalDawnCreekDomain,b:FormalDawnCreekDomain){
@@ -57,6 +58,9 @@ export interface R2LowlandsAuthority<S,J> extends Party<S> {
       grainReservation?:typeof ORCHARD_FIRST_GRAIN_RESERVATION;firstMill?:typeof ORCHARD_NATIVE_FIRST_MILL}>}>|null;
   /** Optional separately approved sealed geography, never part of opened()/actor scope. */
   openedSealedWindpass?():Readonly<{db:SqlConnection;domain:FormalDawnCreekDomain;terrain:SealedWindpassTerrainSpec}>|null;
+  /** Separate active pilot authority. Never infer it from sealed map, a login or an old gate. */
+  openedCreekWindpassFirstLoop?():Readonly<{db:SqlConnection;domain:FormalDawnCreekDomain;pilot:CreekWindpassFirstLoopSpec}>|null;
+  mayDepartToWindpass?(session:S,seat:TrustedDawnCreekSeat):boolean;
   admissionOf(j:J):Readonly<FormalDawnCreekDomain & {actorId:string}>|null;
   seatOf(s:S):TrustedDawnCreekSeat|null;
   /** Read a still-authorized live session for this actor, not persisted identity alone. */
@@ -90,6 +94,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     readonly orchardMills?:typeof ORCHARD_MILL_RACES;
     readonly orchardFields?:typeof ORCHARD_FIELDS;
     readonly sealedWindpassTerrain?:SealedWindpassTerrainSpec;
+    readonly creekWindpassFirstLoop?:CreekWindpassFirstLoopSpec;
     /** Trusted boot only, after verifying this journal and excluding older writers. */
     readonly recoverCreekRouteIndex?:true;
   }, authority:R2LowlandsAuthority<S,J>){
@@ -101,7 +106,22 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   if(selected!==undefined&&(!orchardRoomId||options.recoverCreekRouteIndex===true||
       !isSealedWindpassTerrainSpec(selected)))throw Error('Explicit fresh sealed Windpass selection required');
   const fourth=selected===undefined?null:Object.freeze({...selected});
-  const pin=fourth?claimFreshR2TerrainAllocation(fourth.allocation,db):null;
+  const firstSelected=options.creekWindpassFirstLoop;
+  if(firstSelected!==undefined&&(!firstSelected||fourth||!orchardRoomId||options.recoverCreekRouteIndex===true||
+      !isCreekWindpassFirstLoopSpec(firstSelected)||!authority.openedCreekWindpassFirstLoop||!authority.mayDepartToWindpass))
+    throw Error('First Windpass visit requires its own explicit new installation');
+  const first=firstSelected===undefined?null:Object.freeze({...firstSelected});
+  const chosen=fourth??first;
+  const pin=chosen?claimFreshR2TerrainAllocation(chosen.allocation,db):null;
+  function openedFirst(){
+    if(!first||!pin)return false;
+    try{
+      if(!pin())return false;
+      const o=authority.openedCreekWindpassFirstLoop?.();
+      return o?.db===db&&same(o.domain,domain)&&o.pilot.roomId===first.roomId&&o.pilot.mapVersion===first.mapVersion&&
+        o.pilot.revision===first.revision&&o.pilot.allocation===first.allocation;
+    }catch{return false;}
+  }
   function openedFourth(){
     if(!fourth||!pin?.())return false;
     try{
@@ -112,13 +132,18 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   }
   if(fourth&&(!openedFourth()||!coldSealedWindpassBoot(db,ownerId,'idle')))
     throw Error('Sealed Windpass requires an approved fresh dedicated database');
+  if(first&&(!openedFirst()||!coldSealedWindpassBoot(db,ownerId,'idle')))
+    throw Error('Private first Windpass loop requires separate new-file approval');
   // An unverified/ambient SQL transaction is not an authoritative boundary
   // for either publishing hydraulics or returning durable route receipts.
   if(dawnCreekTransactionState(db)!=='idle')throw Error('R2 Lowlands requires SQLite outer-transaction status');
   let retired=false,arrivalUnconfirmed=false,benchPaused=false,wheatPaused=false;
   let bound:ReturnType<typeof assembleFormalDawnAndCreekOpening<S,J>>|null=null;
   let millWaterHeld=false,millWorkHeld=false;
-  function canWrite(){return !millWaterHeld&&!millWorkHeld&&!wheatPaused&&!benchPaused&&(!bound||bound.bridge.unconfirmedCrossing()===null);}
+  let windLoop:ReturnType<typeof bindCreekWindpassFirstLoop<S>>|null=null, ownWindpassChapterProof=false;
+  let activeWind:ReturnType<typeof installWindpassFirstNativeRoom>|null=null;
+  function canWrite(){return !millWaterHeld&&!millWorkHeld&&!wheatPaused&&!benchPaused&&(!bound||bound.bridge.unconfirmedCrossing()===null)&&
+    (!windLoop?.held()||windLoop.nativeWriteWindow());}
   function validSave() {return canWrite()&&openedSave();}
   function openedSave() {
     if(retired||millWaterHeld)return false;
@@ -182,6 +207,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     // The isolated option's last read-only preflight is still before the first schema statement.
     if(fourth&&(!openedFourth()||!coldSealedWindpassBoot(db,ownerId,'active')))
       throw Error('Fresh sealed Windpass preflight changed');
+    if(first&&(!openedFirst()||!coldSealedWindpassBoot(db,ownerId,'active')))
+      throw Error('Fresh private Windpass preflight changed');
     if(dawnCreekTransactionState(db)!=='active'||db.get('SELECT id FROM users WHERE id=?',[ownerId])?.id!==ownerId)
       throw Error('Missing Lowlands owner');
     // Deliberately no IF NOT EXISTS. A pending, completed or damaged marker
@@ -222,7 +249,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     world.setCell(x,y,cell);
     world.fluid.setCell(x,y,{elev:cell.elev,base:cell.base,solid:world.grid.isSolidAt(x,y),amount:terrain.initialAmounts[i]});
   }
-  const writers=bindLowlandsWriters(db,domain,{[dawn]:roomId,[creek]:creekRoomId,[orchard]:orchardRoomId},version,openedSave,canWrite);
+  const writers=bindLowlandsWriters(db,domain,{[dawn]:roomId,[creek]:creekRoomId,[orchard]:orchardRoomId,
+    ...(first?{[windpass]:first.roomId}:{})},version,openedSave,canWrite);
   const roomDb=writers.adapters[creek];
   const rt=new RoomRuntime({roomId:creekRoomId,ownerId:options.ownerId,clock:options.clock,host:world,
     spawnOrigin:{x:terrain.entry[0]+.5,y:terrain.entry[1]+.5}},roomDb);
@@ -255,13 +283,19 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   const bodies=new Map<string,{visit:number;region:Area;body:object}>();
   let placing=false,draining=false;
   type ClosePhase='unsaved'|'saved'|'closed';
-  const closing:Record<Area,ClosePhase>={[dawn]:'unsaved',[creek]:'unsaved',[orchard]:'unsaved'};
+  const closing:Record<Area,ClosePhase>={[dawn]:'unsaved',[creek]:'unsaved',[orchard]:'unsaved',[windpass]:'unsaved'};
+  const nativeAreas=():readonly Area[]=>activeWind?[...areas,windpass]:areas;
   let transferring:{actor:string;region:Area;visit:number;to:Area;passage?:Passage;stillCurrent?:()=>boolean}|null=null;
   let releaseSource:(()=>boolean)|undefined;
-  function runtime(r:Area):RoomRuntime {return r===dawn?bound!.opening.runtime:r===creek?rt:high!.room;}
-  function sim(r:Area):WorldSim {return r===dawn?bound!.opening.world:r===creek?world:high!.world;}
+  function runtime(r:Area):RoomRuntime {
+    return r===dawn?bound!.opening.runtime:r===creek?rt:r===orchard?high!.room:activeWind!.port.room;
+  }
+  function sim(r:Area):WorldSim {
+    return r===dawn?bound!.opening.world:r===creek?world:r===orchard?high!.world:activeWind!.port.world;
+  }
   function stand(r:Area,map:string,[x,y]:readonly[number,number],_a:string) {
-    if(!openedSave()||map!==version[r]||(r===creek&&!inside(x,y))||(r===orchard&&!high?.inside(x,y)))return false;
+    if(!openedSave()||map!==version[r]||(r===creek&&!inside(x,y))||(r===orchard&&!high?.inside(x,y))||
+        (r===windpass&&(!activeWind?.inside(x,y)||!activeWind.nativeReady()||!openedFirst())))return false;
     const w=sim(r),c=w.grid.fieldsAt(x,y);
     return c.elev===Elevation.GROUND&&c.floor===2&&c.obj===0&&!w.grid.isSolidAt(x,y)&&w.fluid.amountAt(x,y)===0;
   }
@@ -366,7 +400,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       writers.current(a.actorId,a.region,a.visit)?a:null;
   }
   function seat(s:S) {
-    if(!bound||!validSave()||!bound.bridge.allowsLiveBody(s))return null;
+    if(!bound||windLoop?.blocked()||!validSave()||!bound.bridge.allowsLiveBody(s))return null;
     return verifiedSeat(s);
   }
   function crew(s:S) {const a=seat(s);return a?.region===creek?a:null;}
@@ -452,7 +486,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     if(savedSeat!==undefined&&dawnCreekTransactionState(db)!=='idle')return deny('arrival-needs-own-transaction');
     const {region,visit,returnPosition:f,mapVersion}=r.active;
     const w=sim(region),room=runtime(region);
-    const noOther=()=>areas.every(r=>r===region||absent(r,actor));
+    const noOther=()=>nativeAreas().every(r=>r===region||absent(r,actor));
     const linked=bodies.get(actor);
     if(linked) {
       // A repeated request for the same visit must not respawn or move a live player.
@@ -569,7 +603,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   function atSource(p:Passage) {
     const {region,actor,visit}=p, live=bodies.get(actor), w=sim(region);
     const pad=approach(region,p.to)?.source,pos=w.playerPosition(actor);
-    if(!pad||!areas.every(r=>r===region||r===p.to||absent(r,actor)))return false;
+    if(!pad||!nativeAreas().every(r=>r===region||r===p.to||absent(r,actor)))return false;
     const v=w.vitalsOf(actor);
     return live?.region===region&&live.visit===visit&&live.body===p.sourceBody&&
       w.physics.bodies.get(actor)===p.sourceBody&&!!v&&!v.downed&&Number.isFinite(v.hp)&&v.hp>0&&
@@ -713,7 +747,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
   // A permanent revocation can authorize cleanup of a committed local
   // projection. It never constitutes an admission, input or new action.
   function revokedWriter(actor:string,region:Area,visit:number){
-    if(placing||transferring||draining||!openedSave()||!ownsInstallation('ready')||
+    if(placing||transferring||draining||windLoop?.blocked()||!openedSave()||!ownsInstallation('ready')||
        !authority.hasOwnCharacter(actor)||bridge.unconfirmedCrossing()!==null)return false;
     const b=bodies.get(actor);
     return b?.region===region&&b.visit===visit&&sim(region).physics.bodies.get(actor)===b.body&&
@@ -721,7 +755,8 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       authority.currentSessionOf(actor)===null&&authority.detachedVisit?.(actor,region,visit)==='revoked';
   }
   function saveVisit(actor:string,region:Area,visit:number,authorized:()=>boolean,remove:boolean) {
-    if(placing||transferring||!validSave()||dawnCreekTransactionState(db)!=='idle')return false;
+    if(placing||transferring||windLoop?.blocked()||!validSave()||
+        (region===windpass&&(!openedFirst()||!activeWind?.nativeReady()))||dawnCreekTransactionState(db)!=='idle')return false;
     const b=bodies.get(actor);
     if(!b||b.region!==region||b.visit!==visit)return false;
     const current=()=>bodies.get(actor)===b&&sim(region).physics.bodies.get(actor)===b.body&&
@@ -751,16 +786,19 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     }
   }
   function closeVacant() {
+    const selectedAreas=nativeAreas();
     const report=()=>Object.freeze({dawn:closing[dawn],creek:closing[creek],
-      orchard:high?closing[orchard]:null,complete:areas.every(r=>closing[r]==='closed')});
-    if(retired||placing||transferring||bodies.size||!validSave()||
-        areas.some(r=>runtime(r).members.size>0)||dawnCreekTransactionState(db)!=='idle')return report();
+      orchard:high?closing[orchard]:null,...(first?{windpass:activeWind?closing[windpass]:null}:{}),
+      complete:selectedAreas.every(r=>closing[r]==='closed')});
+    if(retired||placing||transferring||windLoop?.blocked()||bodies.size||!validSave()||
+        selectedAreas.some(r=>runtime(r).members.size>0)||dawnCreekTransactionState(db)!=='idle')return report();
     draining=placing=true;
     try {
-      for(const region of areas){
+      for(const region of selectedAreas){
         const room=runtime(region);
         try {
-          if(closing[region]==='closed'||!validSave()||dawnCreekTransactionState(db)!=='idle')continue;
+          if(closing[region]==='closed'||!validSave()||dawnCreekTransactionState(db)!=='idle'||
+              (region===windpass&&(!openedFirst()||!activeWind?.nativeReady())))continue;
           if(region===orchard&&residents&&!residentsSaved){
             if(!residents.finish())continue;
             residentsSaved=true;
@@ -789,7 +827,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       pause:value=>{benchPaused=value;},
       revoked:(actor,visit)=>benchPaused&&revokedWriter(actor,dawn,visit),
       current(s,actor,visit){
-        if(placing||transferring||!openedSave()||!authority.hasOwnCharacter(actor))return false;
+        if(placing||transferring||windLoop?.blocked()||!openedSave()||!authority.hasOwnCharacter(actor))return false;
         const a=authority.seatOf(s),b=bodies.get(actor);
         return !!a&&same(a,domain)&&a.actorId===actor&&a.visit===visit&&a.region===dawn&&
           b?.region===dawn&&b.visit===visit&&sim(dawn).physics.bodies.get(actor)===b.body&&
@@ -801,8 +839,9 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     seatOf:verifiedSeat,
   },{
     openedSave:()=>validSave()?{connection:db,domain}:null,
-    actionPaused:()=>benchPaused||wheatPaused||millWorkHeld,
+    actionPaused:()=>benchPaused||wheatPaused||millWorkHeld||(windLoop?.blocked()===true&&!ownWindpassChapterProof),
     characterWrites:{begin:writers.begin,transfer,verify:reserveTarget},
+    ...(first?{firstWindpassLoop:{revision:first.revision,installation}}:{}),
     roomContent(r){
       if(!validSave())return null;
       const read=()=>validSave()?{...domain,regionKey:r,mapVersion:version[r]}:null;
@@ -880,7 +919,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       function present(){
         try{
           if(!closed&&!retired&&(!authority.displayBound||authority.displayBound(session)===true)&&
-            bridge.unconfirmedCrossing()===null&&bodies.get(actorId)===body&&
+            bridge.unconfirmedCrossing()===null&&!windLoop?.blocked()&&bodies.get(actorId)===body&&
             world.physics.bodies.get(actorId)===nativeBody&&rt.members.get(actorId)?.connected===true&&
             repair.atWaterworks(actorId))return true;
         }catch{/* Never keep the last picture on an unreadable body. */}
@@ -920,6 +959,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       padFree(orchard,foot,high.world.physics.bodies.get(actor)),
   }:null;
   let readOrchardSaveHold:(()=>boolean|undefined)|undefined;
+  let readCreekSaveHold:(()=>boolean|undefined)|undefined;
   const residents=observations&&orchardResidents?mountOrchardResidents(observations,writers.adapters[orchard],
     {...domain,regionKey:orchard,mapVersion:ORCHARD_MAP,roomId:observations.room},orchardResidents,
     options.clock.nowMs(),phase=>openedSave()&&ownsInstallation(phase)&&
@@ -1023,6 +1063,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
       return state==='unknown'?undefined:state==='active';
     });
     if(region===orchard)readOrchardSaveHold=observe;
+    if(region===creek&&first)readCreekSaveHold=observe;
   }
   // Only an already saved source on a new inward passage may supply this
   // proof. Do not turn the target's write hold into a general room gate.
@@ -1113,9 +1154,61 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         fourthRoom=installSealedWindpassRoom(db,domain,ownerId,installation,fourth,options.clock,openedFourth);
     }catch{/* Keep the sealed candidate pending, without retrying or weakening the original SQLite boundary. */}
   }
+  // #777 is not recoverable as an active visit. Only an explicitly selected
+  // new file enters this branch, after the original rooms are already ready.
+  if(first){
+    try{
+      const grant=()=>openedFirst()&&openedSave()&&ownsInstallation('ready');
+      if(!protectFreshWorlds||!readCreekSaveHold||!grant())throw Error('Private Windpass original store unavailable');
+      const wind=installWindpassFirstNativeRoom(db,writers.adapters[windpass],domain,ownerId,installation,first,options.clock,grant);
+      const original=Object.freeze({room:rt,world,store:writers.adapters[creek]});
+      const both=Object.freeze({db,domain,installation,revision:first.revision,creek:original,windpass:wind.port});
+      activeWind=wind;
+      function ownCreekChapter<T>(read:()=>T):T{
+        ownWindpassChapterProof=true;
+        try{return read();}finally{ownWindpassChapterProof=false;}
+      }
+      windLoop=bindCreekWindpassFirstLoop<S>(db,domain,installation,{
+        opened:()=>grant()&&activeWind===wind?both:null,
+        idleOtherTransfers:()=>!placing&&!transferring&&!draining&&!arrivalUnconfirmed&&!retired&&
+          !benchPaused&&!wheatPaused&&!millWaterHeld&&!millWorkHeld&&bridge.unconfirmedCrossing()===null,
+        seatOf:s=>authority.seatOf(s),currentSessionOf:a=>authority.currentSessionOf(a),
+        hasOwnCharacter:a=>authority.hasOwnCharacter(a),
+        sourceVisitRevoked:(a,from,visit)=>authority.detachedVisit?.(a,from,visit)==='revoked',
+        mayDepart(s){
+          const a=authority.seatOf(s);
+          return !!a&&a.region===creek&&same(a,domain)&&authority.currentSessionOf(a.actorId)===s&&
+            authority.mayDepartToWindpass?.(s,Object.freeze({...a}))===true;
+        },
+        departureClear(s){
+          const a=authority.seatOf(s);
+          return validSave()&&!!a&&a.region===creek&&same(a,domain)&&authority.currentSessionOf(a.actorId)===s&&
+            !post?.holdsMail(a.actorId)&&!workshop.authority.hasHeldHandoff(a.actorId);
+        },
+        otherNativeRoomsEmptyFor:a=>([dawn,orchard] as const).every(r=>absent(r,a)),
+        originalOwnHandoff:s=>ownCreekChapter(()=>bridge.creek.ownHandoff(s)),
+        verifiesDepartureInOriginalRoot:(s,p)=>ownCreekChapter(()=>bridge.creek.verifiesDeparture(s,p)),
+        nativeSaveKnown:side=>side===creek?readCreekSaveHold?.()===false:wind.nativeReady(),
+        bodies,writers,
+      });
+    }catch{/* Never start it again on this database or infer fresh authority. Old rooms remain independent. */}
+  }
+  const pilot=first?Object.freeze({
+    status(){
+      try{
+        if(placing||transferring||draining||!openedFirst()||!windLoop||!activeWind?.nativeReady())
+          return Object.freeze({status:'private-first-loop-pending' as const,publicEntry:false as const});
+        return Object.freeze({status:windLoop.held()?'private-first-loop-held' as const:'private-first-loop-ready' as const,
+          publicEntry:false as const,mapVersion:WINDPASS_FIRST_VISIT_MAP});
+      }catch{return Object.freeze({status:'private-first-loop-pending' as const,publicEntry:false as const});}
+    },
+    crossOwn:(s:S,request:unknown)=>windLoop?.crossOwn(s,request)??deny('private-first-loop-unavailable'),
+    reconcileOwn:(s:S,request:unknown)=>windLoop?.reconcileOwn(s,request)??deny('private-first-loop-unavailable'),
+  }):null;
   const pendingFourth=()=>Object.freeze({status:'sealed-terrain-pending' as const,publicEntry:false as const});
   return Object.freeze({
     normalEntry:false as const,
+    ...(pilot?{creekWindpassFirstLoop:pilot}:{}),
     ...(fourth?{sealedWindpass:Object.freeze({
       status:()=>placing||transferring||draining?pendingFourth():fourthRoom?.status()??pendingFourth(),
       close(){
@@ -1139,14 +1232,14 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     /** Trusted server scheduler owns first join and same-visit reattachment.
      * A crossing already places the destination before returning success. */
     materializeOwn(j:J,savedSeat?:TrustedDawnCreekSeat){
-      if(draining||placing||transferring)return deny('arrival-in-progress');
+      if(draining||placing||transferring||windLoop?.blocked())return deny('arrival-in-progress');
       placing=true;
       try{return placeOwn(j,savedSeat);}
       catch{return deny(arrivalUnconfirmed?'arrival-unconfirmed':'arrival-unavailable');}
       finally{placing=false;}
     },
     crossOwn(s:S,request:unknown){
-      if(placing||transferring)return deny('transfer-in-progress');
+      if(placing||transferring||windLoop?.blocked())return deny('transfer-in-progress');
       const hold=bridge.unconfirmedCrossing();
       if(hold!==null)return hold;
       if(dawnCreekTransactionState(db)!=='idle')return deny('crossing-needs-own-transaction');
@@ -1218,6 +1311,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
      * No request is supplied and no new crossing, admission or token is made.
      * Keep the grant detached even when the committed target wins. */
     settleRevokedCrossing(actor:string,region:Area,visit:number){
+      if(windLoop?.held())return windLoop.settleRevoked(actor,region,visit);
       const p=pending;
       if(!p||p.actor!==actor||p.region!==region||p.visit!==visit||draining||placing||transferring||
          benchPaused||wheatPaused||millWorkHeld||bridge.unconfirmedCrossing()===null)return null;
@@ -1246,8 +1340,9 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
         mode==='revoked');
     },
     moveOwn(s:S,move:Parameters<RoomRuntime['applyMove']>[1]){
-      if(placing||transferring)return null;
-      const a=seat(s);return a?runtime(a.region).applyMove(a.actorId,move):null;
+      if(placing||transferring||windLoop?.blocked())return null;
+      // Pilot W0 is a real station/return foot, not permission to roam the region.
+      const a=seat(s);return a&&a.region!==windpass?runtime(a.region).applyMove(a.actorId,move):null;
     },
     /** No authority/preview tool, unrestricted legacy RoomRuntime action or identity is projected. */
     dawn:Object.freeze({read:opening.readOwn,inspect:opening.inspectFountain,confirm:opening.confirmFountain,
@@ -1369,7 +1464,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
     }),
     advance() {
       // Room steps also save current bodies and bags in the background.
-      if(draining||placing||transferring||bridge.unconfirmedCrossing()!==null||!validSave())return false;
+      if(draining||placing||transferring||windLoop?.blocked()||bridge.unconfirmedCrossing()!==null||!validSave())return false;
       for(const [actor,b] of bodies)if(!writers.current(actor,b.region,b.visit))return false;
       // Restored mill water does not prove that the original SQLite root is idle.
       // J reservations use the same root. Room steps can write metadata outside the asset save.
@@ -1383,7 +1478,7 @@ export function assembleR2LowlandsRuntime<S,J>(options:DawnOpeningRoomOptions&{
           kind==='d3-shore-sign'?shore.nativeOwnMaintenance(s):null;
       },
     }),
-    retire(){retired=true;residents?.stop();regions.retire();bound!.close();bodies.clear();},
+    retire(){if(windLoop?.blocked())return;retired=true;residents?.stop();regions.retire();bound!.close();bodies.clear();},
   });
 }
 
@@ -1419,11 +1514,43 @@ function isSealedWindpassTerrainSpec(v:SealedWindpassTerrainSpec|undefined):v is
     /^r2:windpass-terrain:[a-zA-Z0-9._-]{1,88}$/.test(v.roomId);
 }
 
+const WINDPASS_NATIVE_SEED=745, WINDPASS_NATIVE_BIOME="SAKURA";
+/** Exactly the same original authored geometry for the sealed and private first-visit variants. */
+function buildWindpassNative(roomId:string){
+  const scene=buildCrimsonWindpassCreekApproachScene();
+  if(scene.mapVersion!==WINDPASS_CREEK_APPROACH_MAP||scene.width!==80||scene.height!==64||
+      scene.engineSize!==80||scene.tiles.length!==6400)throw Error('Changed sealed Windpass terrain source');
+  const world=new WorldSim({sizeCells:scene.engineSize,roomId,seed:WINDPASS_NATIVE_SEED,biome:WINDPASS_NATIVE_BIOME,collision:true,mobs:false,wiring:false,
+    camps:[],altars:[],archiveSink:null,regionAt:(x,y)=>inside(x,y)?WINDPASS_CHAPTER:null,
+    biomeAt:(x,y)=>inside(x,y)?WINDPASS_NATIVE_BIOME:null,allowFluidAdvance:()=>false});
+  function inside(x:number,y:number){
+    return Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x<scene.width&&y<scene.height;
+  }
+  for(let i=0;i<scene.tiles.length;i++){
+    const t=scene.tiles[i]!,x=i%scene.engineSize,y=Math.floor(i/scene.engineSize);
+    world.setCell(x,y,t);
+    world.fluid.setCell(x,y,{elev:t.elev,base:t.base,solid:world.grid.isSolidAt(x,y),amount:0});
+  }
+  for(const [x,y] of [scene.entry,WINDPASS_CREEK_APPROACH.staging]){
+    const t=world.grid.fieldsAt(x,y);
+    if(!inside(x,y)||t.elev!==Elevation.GROUND||t.base!==BaseFluid.GRASS||t.floor!==2||t.obj!==0||
+        world.fluid.amountAt(x,y)!==0||!canEnter(null,t,0)||world.physics.isBlockedAt(x+.5,y+.5,RADIUS_PLAYER))
+      throw Error('Sealed Windpass original foot changed');
+  }
+  for(const [x,y] of [WINDPASS_CREEK_APPROACH.boundaryRock,WINDPASS_NODES.closedBridge,
+    WINDPASS_NODES.closedCloud,WINDPASS_NODES.closedShrine]){
+    const t=world.grid.fieldsAt(x,y);
+    if(!inside(x,y)||t.elev!==Elevation.GROUND||t.base!==BaseFluid.ROCK||t.floor!==0||t.obj!==351||
+        world.fluid.amountAt(x,y)!==0||canEnter(null,t,0))throw Error('Sealed Windpass original closure changed');
+  }
+  return {scene,world,inside};
+}
+
 function installSealedWindpassRoom(db:SqlConnection,domain:FormalDawnCreekDomain,ownerId:string,installation:string,
     spec:SealedWindpassTerrainSpec,clock:DawnOpeningRoomOptions['clock'],authorized:()=>boolean) {
   const {roomId,mapVersion}=spec;
   const reservation='r2_lowlands_windpass_terrain_v1';
-  const seed=745, biome='SAKURA';
+  const seed=WINDPASS_NATIVE_SEED, biome=WINDPASS_NATIVE_BIOME;
   const scoped={rooms:'id',room_players:'room_id',room_chunks:'room_id',room_chunk_roofs:'room_id',
     room_world_state:'room_id',room_systems_state:'room_id',room_runtime_state:'room_id'} as const;
   function owned(phase:'installing'|'ready'){
@@ -1464,32 +1591,7 @@ function installSealedWindpassRoom(db:SqlConnection,domain:FormalDawnCreekDomain
     const guarded=(phase:'installing'|'ready',state:'idle'|'active')=>
       !withdrawn&&dawnCreekTransactionState(db)===state&&authorized()&&owned(phase);
     if(!guarded('installing','idle'))throw Error('Unconfirmed sealed Windpass reservation root');
-    const scene=buildCrimsonWindpassCreekApproachScene();
-    if(scene.mapVersion!==WINDPASS_CREEK_APPROACH_MAP||scene.width!==80||scene.height!==64||
-        scene.engineSize!==80||scene.tiles.length!==6400)throw Error('Changed sealed Windpass terrain source');
-    const world=new WorldSim({sizeCells:scene.engineSize,roomId,seed,biome,collision:true,mobs:false,wiring:false,
-      camps:[],altars:[],archiveSink:null,regionAt:(x,y)=>inside(x,y)?WINDPASS_CHAPTER:null,
-      biomeAt:(x,y)=>inside(x,y)?biome:null,allowFluidAdvance:()=>false});
-    function inside(x:number,y:number){
-      return Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x<scene.width&&y<scene.height;
-    }
-    for(let i=0;i<scene.tiles.length;i++){
-      const t=scene.tiles[i]!,x=i%scene.engineSize,y=Math.floor(i/scene.engineSize);
-      world.setCell(x,y,t);
-      world.fluid.setCell(x,y,{elev:t.elev,base:t.base,solid:world.grid.isSolidAt(x,y),amount:0});
-    }
-    for(const [x,y] of [scene.entry,WINDPASS_CREEK_APPROACH.staging]){
-      const t=world.grid.fieldsAt(x,y);
-      if(!inside(x,y)||t.elev!==Elevation.GROUND||t.base!==BaseFluid.GRASS||t.floor!==2||t.obj!==0||
-          world.fluid.amountAt(x,y)!==0||!canEnter(null,t,0)||world.physics.isBlockedAt(x+.5,y+.5,RADIUS_PLAYER))
-        throw Error('Sealed Windpass original foot changed');
-    }
-    for(const [x,y] of [WINDPASS_CREEK_APPROACH.boundaryRock,WINDPASS_NODES.closedBridge,
-      WINDPASS_NODES.closedCloud,WINDPASS_NODES.closedShrine]){
-      const t=world.grid.fieldsAt(x,y);
-      if(!inside(x,y)||t.elev!==Elevation.GROUND||t.base!==BaseFluid.ROCK||t.floor!==0||t.obj!==351||
-          world.fluid.amountAt(x,y)!==0||canEnter(null,t,0))throw Error('Sealed Windpass original closure changed');
-    }
+    const {scene,world}=buildWindpassNative(roomId);
 
     const store=new SqliteDb(db), now=clock.nowMs();
     const roomRow=()=>{
@@ -1572,4 +1674,103 @@ function installSealedWindpassRoom(db:SqlConnection,domain:FormalDawnCreekDomain
       withdraw(){withdrawn=true;},
     });
   }
+}
+
+/** Not #777's sealed-only room. This spec is a separate private authority
+ * choice on another genuinely newly allocated database. Never migrate. */
+export interface CreekWindpassFirstLoopSpec {
+  readonly revision:typeof CREEK_WINDPASS_FIRST_LOOP;
+  readonly roomId:string;
+  readonly mapVersion:typeof WINDPASS_FIRST_VISIT_MAP;
+  readonly allocation:FreshR2TerrainAllocation;
+}
+function isCreekWindpassFirstLoopSpec(v:CreekWindpassFirstLoopSpec):boolean{
+  return v.revision===CREEK_WINDPASS_FIRST_LOOP&&v.mapVersion===WINDPASS_FIRST_VISIT_MAP&&
+    typeof v.roomId==='string'&&/^r2:windpass-active:[a-zA-Z0-9._-]{1,88}$/.test(v.roomId);
+}
+
+/** All native writes stay on the original connection and original actor adapter.
+ * Failure leaves this new room quarantined, never published or taken over. */
+function installWindpassFirstNativeRoom(db:SqlConnection,store:SqliteDb,domain:FormalDawnCreekDomain,
+    ownerId:string,installation:string,spec:CreekWindpassFirstLoopSpec,clock:DawnOpeningRoomOptions['clock'],
+    authorized:()=>boolean){
+  const {roomId,revision,mapVersion}=spec, table='main.r2_lowlands_active_windpass_v1';
+  const seed=WINDPASS_NATIVE_SEED, biome=WINDPASS_NATIVE_BIOME;
+  const scoped=[installation,domain.worldNamespace,domain.worldSaveId,domain.saveEpoch,domain.contentRevision,
+    ownerId,roomId,mapVersion,revision];
+  const selector='slot=1 AND installation=? AND namespace=? AND world_save=? AND save_epoch=? AND content_rev=? AND owner=? AND room_id=? AND map_version=? AND revision=?';
+  const {scene,world,inside}=buildWindpassNative(roomId);
+  const now=clock.nowMs();
+  const owns=(phase:'installing'|'ready')=>db.get('SELECT phase FROM '+table+' WHERE '+selector,scoped)?.phase===phase;
+  function closedRow(){
+    const r=getRoom(store,roomId);
+    return r?.id===roomId&&r.owner_id===ownerId&&r.status===RoomStatus.CLOSED&&r.world_seed===seed&&r.max_players===1;
+  }
+  function under(state:'idle'|'active'){
+    return dawnCreekTransactionState(db)===state&&store.connection()===db&&authorized()&&
+      !db.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])&&dawnCreekTransactionState(db)===state;
+  }
+  if(!Number.isSafeInteger(now)||!under('idle'))throw Error('Invalid private Windpass native installation');
+  db.transaction(()=>{
+    if(!under('active')||getRoom(store,roomId)||
+        db.get('SELECT 1 FROM main.room_players WHERE room_id=? LIMIT 1',[roomId])||
+        db.get('SELECT 1 FROM main.room_chunks WHERE room_id=? LIMIT 1',[roomId]))
+      throw Error('Private Windpass room key not fresh');
+    db.exec('CREATE TABLE '+table+" (slot INTEGER PRIMARY KEY CHECK(slot=1),phase TEXT NOT NULL CHECK(phase IN ('installing','ready')),"+
+      'installation TEXT NOT NULL,namespace TEXT NOT NULL,world_save TEXT NOT NULL,save_epoch TEXT NOT NULL,content_rev TEXT NOT NULL,'+
+      'owner TEXT NOT NULL,room_id TEXT NOT NULL,map_version TEXT NOT NULL,revision TEXT NOT NULL) STRICT');
+    if(db.run('INSERT INTO '+table+" VALUES(1,'installing',?,?,?,?,?,?,?,?,?)",scoped).changes!==1||!owns('installing'))
+      throw Error('Private Windpass native reservation missing');
+    createRoom(store,{id:roomId,ownerId,maxPlayers:1,worldSeed:seed,nowMs:now});
+    if(setRoomStatus(store,roomId,RoomStatus.CLOSED,now)!==1||!closedRow()||!under('active'))
+      throw Error('Private Windpass must never commit a listed room');
+  });
+  if(!under('idle')||!owns('installing')||!closedRow())throw Error('Private Windpass reservation unconfirmed');
+  // The native trusted landing rejects the admission-token branch. This
+  // in-process object is not reachable by a Room list, join route or socket.
+  const room=new RoomRuntime({roomId,ownerId,clock,host:world,worldSeed:seed,maxPlayers:1,requireJoinToken:false,
+    spawnOrigin:{x:scene.entry[0]+.5,y:scene.entry[1]+.5}},store);
+  const saveUnknown=world.bindR2SmallWaterRoot(store,()=>{
+    const state=dawnCreekTransactionState(db);
+    if(state==='unknown'||!under(state)||!closedRow()||!(owns('installing')||owns('ready')))return undefined;
+    return state==='active';
+  });
+  function exactRoot(){
+    if(!closedRow()||saveUnknown()!==false||room.status!==RoomStatus.OPEN||room.worldSaveHost!==world||
+        room.db!==store||world.roomId!==roomId||world.worldSeed!==seed)return false;
+    const persisted=loadWorldState(store,roomId);
+    return !!persisted&&world.matchesR2SmallWaterCheckpoint(store,persisted);
+  }
+  function exactUntouchedTerrain(){
+    if(!exactRoot()||world.frame!==0||world.dirtyChunkCount()!==0||room.members.size||world.physics.bodies.size||
+        db.get('SELECT 1 FROM main.room_players WHERE room_id=? LIMIT 1',[roomId]))return false;
+    const span=scene.engineSize/CHUNK_W, coords=listRoomChunkCoords(store,roomId);
+    const persisted=loadWorldState(store,roomId), water=packFluidAmounts(world.fluid);
+    if(!persisted?.fluid_blob||persisted.fluid_blob.length!==water.length||
+        !water.every((b,i)=>b===persisted.fluid_blob![i])||coords.length!==span*span||
+        coords.length!==world.grid.chunks.size)return false;
+    for(const {cx,cy} of coords){
+      if(cx<0||cy<0||cx>=span||cy>=span)return false;
+      const chunk=world.grid.chunks.get(chunkKey(cx,cy)),tile=loadChunkCells(store,roomId,cx,cy);
+      const roof=loadChunkRoofs(store,roomId,cx,cy), expected=chunk?encodeRoofRle(chunk.roofs):null;
+      if(!chunk||!tile||!roof||!expected||tile.length!==chunk.cells.length||roof.length!==expected.length||
+          !tile.every((b,i)=>b===chunk.cells[i])||!roof.every((b,i)=>b===expected[i]))return false;
+    }
+    return true;
+  }
+  if(!under('idle')||!owns('installing')||!room.saveWorldNow('dispose'))throw Error('Private Windpass original native save failed');
+  const report=room.lastSaveReport;
+  if(!report||report.tick!==0||report.memRow!==1||report.systemsRow!==1||report.hpSaved||report.hpSkipped||
+      report.ledgerSaved||report.ledgerDropped||report.systemsDropped)throw Error('Private Windpass initial native receipt unavailable');
+  db.transaction(()=>{
+    if(!under('active')||!owns('installing')||!exactUntouchedTerrain()||
+        db.run('UPDATE '+table+" SET phase='ready' WHERE "+selector+" AND phase='installing'",scoped).changes!==1||
+        !owns('ready')||!under('active'))throw Error('Private Windpass checkpoint not confirmed');
+  });
+  if(!under('idle')||!owns('ready')||!exactUntouchedTerrain())throw Error('Private Windpass readiness unconfirmed');
+  const port=Object.freeze({room,world,store});
+  return Object.freeze({port,inside,nativeReady(){
+    if(!authorized()||!owns('ready')||!exactRoot())return false;
+    return authorized();
+  }});
 }

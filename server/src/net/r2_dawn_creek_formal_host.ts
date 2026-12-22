@@ -1,6 +1,15 @@
 /** Callable by a verified R2 host only. No login, listener, default realm or preview seats.
  * The durable active visit is canonical. The room materializes/rebuilds a body from
  * that record before accepting input; an old body cannot mutate the destination. */
+import { SqliteDb } from '../db/driver.sqlite.ts';
+import { AccessMode, getRoom, RoomStatus } from '../db/repo.ts';
+import type { RoomRuntime, TrustedVisitLanding } from './room.ts';
+import type { WorldSim } from '../sim/world_sim.ts';
+import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
+import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
+import { canEnter } from '../../../shared/world/passable.ts';
+import { CREEK_EARLY_BRANCH_GEOGRAPHY } from '../world/chapters/r2_creek_early_branch_geography.ts';
+import { WINDPASS_NODES, WINDPASS_ROADS } from '../world/chapters/crimson_windpass_scene.ts';
 import { approach as gatePair,gateAt,type LowlandsArea } from './r2_lowlands_gates.ts';
 import { CREEK_ORCHARD_PADS as north } from '../world/chapters/creek_orchard_thresholds.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
@@ -13,13 +22,14 @@ import { bindR2RegionContent, R2_REGION_CONTENT_REVISION, R2_REGION_NAMESPACE,
 const town=pads.town.area, creek=pads.creek.area;
 const orchard=north.orchard.area;
 type Area=LowlandsArea;
+type OriginalArea=Exclude<Area,'crimson-windpass'>;
 const placement=Object.freeze({[town]:pads.town,[creek]:pads.creek,[orchard]:north.orchard});
 type Foot=readonly [number,number];
 type Position=Readonly<{x:number;y:number;z:number}>;
 const ownKeys=['dawn-town:empty-bucket','dawn-town:first-shift','dawn-town:first-return-bookmark'] as const;
 type DawnFact=typeof ownKeys[number];
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v);
-const area=(v:unknown):v is Area=>v===town||v===creek||v===orchard;
+const area=(v:unknown):v is OriginalArea=>v===town||v===creek||v===orchard;
 const reason=(reason:string)=>Object.freeze({status:'denied' as const,reason});
 const center=([x,y]:Foot)=>Object.freeze({x:x+.5,y:y+.5,z:0});
 const onPad=(p:Position,[x,y]:Foot)=>p.z===0&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.floor(p.x)===x&&Math.floor(p.y)===y;
@@ -82,6 +92,8 @@ export interface TrustedDawnCreekRuntime<S,J> {
   canStand(region:Area,version:string,foot:Foot,actorId:string):boolean;
   /** Installed only with the third room and the same guarded character writer. */
   orchardBanksClear?(actor:string,returningFromOrchard?:boolean):boolean;
+  /** Only the separately approved fresh active variant, never #777 sealed-only. */
+  readonly firstWindpassLoop?:Readonly<{revision:typeof CREEK_WINDPASS_FIRST_LOOP;installation:string}>;
   /** C1 reads real water, committed work/outbox and completion-time party state. */
   creek:ChapterUpstream<S>;
 }
@@ -98,7 +110,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
   if(FORMAL_CREEK_REGISTRATION.mapVersion!==pads.creek.version||!sameFoot(approach.townFoot,pads.town.crossing)||
       !sameFoot(approach.creekFoot,pads.creek.crossing)||!sameFoot(approach.receivingStand,pads.creek.landmark)||
       approach.firstRoad!==pads.creek.road)throw Error('C1 and the formal threshold disagree');
-  function binds(region:Area) {
+  function binds(region:OriginalArea) {
     const port=host.roomContent(region);
     const real=(d:R2OpenedContentDomain|null)=>d&&sameSave(d,domain)&&d.regionKey===region&&
       d.mapVersion===placement[region].version?d:null;
@@ -132,7 +144,13 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
   }
   const key=[domain.worldSaveId,domain.saveEpoch,domain.contentRevision];
   const hasOrchard=!!host.orchardBanksClear&&!!host.characterWrites;
-  const areas=hasOrchard?"'dawn-town','creek-bay','orchard-valley'":"'dawn-town','creek-bay'";
+  const windBoot=host.firstWindpassLoop;
+  if(windBoot&&(!hasOrchard||windBoot.revision!==CREEK_WINDPASS_FIRST_LOOP||!id(windBoot.installation)||
+      dawnCreekTransactionState(db)!=='idle'||db.get(
+        "SELECT 1 FROM main.sqlite_schema WHERE name IN ('r2_dawn_creek_active_visit','"+loopTable+"') LIMIT 1",[])))
+    throw Error('First Windpass visit requires a fresh separately approved Lowlands writer schema');
+  const areas=windBoot?"'dawn-town','creek-bay','orchard-valley','crimson-windpass'":
+    hasOrchard?"'dawn-town','creek-bay','orchard-valley'":"'dawn-town','creek-bay'";
   db.exec(`CREATE TABLE IF NOT EXISTS r2_dawn_creek_active_visit (
     world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL, actor TEXT NOT NULL,
     visit INTEGER NOT NULL CHECK(visit >= 0), region TEXT NOT NULL CHECK(region IN (${areas})),
@@ -153,6 +171,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     route TEXT NOT NULL CHECK(route IN ('repair','courier','ecology')), via TEXT NOT NULL CHECK(via IN ('self','team')),
     PRIMARY KEY(world_save,save_epoch,content_rev,actor,visit),
     UNIQUE(world_save,save_epoch,content_rev,actor,request_id)) STRICT;`);
+  if(windBoot)db.exec(CREEK_WINDPASS_FIRST_LOOP_SCHEMA);
   const self=(actor:string)=>[...key,actor];
   const where='world_save=? AND save_epoch=? AND content_rev=? AND actor=?';
   function orchardOrigin(actor:string,visit:number){
@@ -171,9 +190,37 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
       [...self(actor),proof.west_id,visit,town,creek,pads.town.version,pads.creek.version]);
     return original?.id===proof.west_id?proof.west_id:null;
   }
+  function windpassArrival(actor:string,region:'creek-bay'|'crimson-windpass',visit:number){
+    if(!windBoot||!Number.isSafeInteger(visit))return null;
+    const row=db.get('SELECT * FROM main.'+loopTable+' WHERE '+where,self(actor));
+    if(!row||row.installation!==windBoot.installation||!Number.isSafeInteger(row.from_visit)||
+        typeof row.from_visit!=='number'||row.from_visit<1||row.from_visit>Number.MAX_SAFE_INTEGER-2||
+        !id(row.out_request)||typeof row.west_id!=='number'||!Number.isSafeInteger(row.west_id)||row.west_id<=0)
+      return null;
+    const west=db.get('SELECT id,source,destination,old_map,new_map FROM main.r2_dawn_creek_physical_crossing WHERE '+
+      where+' AND visit=?',[...self(actor),row.from_visit]);
+    const out=crossingRow(actor,row.out_request);
+    if(west?.id!==row.west_id||west.source!==town||west.destination!==creek||
+        west.old_map!==pads.town.version||west.new_map!==pads.creek.version||out?.source!==creek||
+        out.destination!==firstWind||out.visit!==row.from_visit+1||
+        out.old_map!==pads.creek.version||out.new_map!==WINDPASS_FIRST_VISIT_MAP)return null;
+    if(region===firstWind)return visit===row.from_visit+1&&row.return_request===null?row.west_id:null;
+    if(visit!==row.from_visit+2||!id(row.return_request)||row.return_request===row.out_request)return null;
+    const back=crossingRow(actor,row.return_request);
+    return back?.source===firstWind&&back.destination===creek&&back.visit===visit&&
+      back.old_map===WINDPASS_FIRST_VISIT_MAP&&back.new_map===pads.creek.version?row.west_id:null;
+  }
   function readVisit(actor:string) {
     const row=db.get('SELECT visit,region,map,foot_x,foot_y FROM r2_dawn_creek_active_visit WHERE '+where,self(actor));
-    if(!row||!area(row.region)||typeof row.visit!=='number'||!Number.isSafeInteger(row.visit)||row.visit<0)return null;
+    if(!row||typeof row.visit!=='number'||!Number.isSafeInteger(row.visit)||row.visit<0)return null;
+    if(windBoot&&(row.region===firstWind||(row.region===creek&&
+        row.foot_x===creekBranch.standingCell[0]&&row.foot_y===creekBranch.standingCell[1]))){
+      const region=row.region, pad=CREEK_WINDPASS_FIRST_FEET[region];
+      return row.map===pad.map&&row.foot_x===pad.foot[0]&&row.foot_y===pad.foot[1]&&
+        windpassArrival(actor,region,row.visit)!==null?
+        Object.freeze({region,mapVersion:pad.map,visit:row.visit,returnPosition:center(pad.foot)}):null;
+    }
+    if(!area(row.region))return null;
     const map=placement[row.region];
     let designated:Foot=DAWN_TOWN_NODES.gate;
     if(row.visit===0){
@@ -223,7 +270,9 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
   }
   function incoming(actor:string) {
     const v=readVisit(actor);if(v?.region!==creek)return null;
-    const found=onPad(v.returnPosition,north.creek.crossing)?{id:orchardOrigin(actor,v.visit-1)}:
+    const returnedFromWindpass=windBoot&&onPad(v.returnPosition,creekBranch.standingCell);
+    const found=returnedFromWindpass?{id:windpassArrival(actor,creek,v.visit)}:
+      onPad(v.returnPosition,north.creek.crossing)?{id:orchardOrigin(actor,v.visit-1)}:
       db.get('SELECT id FROM r2_dawn_creek_physical_crossing WHERE '+where+
       ' AND visit=? AND source=? AND destination=? AND old_map=? AND new_map=?',
       [...self(actor),v.visit,town,creek,pads.town.version,pads.creek.version]);
@@ -439,5 +488,378 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
      * outboxes. No nested transaction wrapping these chapter operations. */
     creek:creekChapter,
     retire(){home.retire();away.retire();},
+  });
+}
+
+/** Separate first-loop candidate. A sealed-only #777 host MUST NOT call this. */
+export const CREEK_WINDPASS_FIRST_LOOP='private-creek-windpass-first-loop@1';
+export const WINDPASS_FIRST_VISIT_MAP='crimson-windpass-first-visit-native@1';
+const firstWind='crimson-windpass';
+type Side=typeof creek|typeof firstWind;
+type Realm=Area|typeof firstWind;
+type Bodies=WorldSim['physics']['bodies'];
+type NativeBody=NonNullable<ReturnType<Bodies['get']>>;
+type LiveEntry=Readonly<{region:Realm;visit:number;body:object}>;
+type SidePort=Readonly<{room:RoomRuntime;world:WorldSim;store:SqliteDb}>;
+type ChapterHandoff=Readonly<{chapter:'creek-bay';key:'creek-bay:return-water-witness';
+  route:'repair'|'courier'|'ecology';work:'self'|'team'}>;
+type WindpassSeat=FormalDawnCreekDomain&Readonly<{actorId:string;region:Realm;visit:number}>;
+
+const creekBranch=CREEK_EARLY_BRANCH_GEOGRAPHY['windpass-north'].creek;
+export const CREEK_WINDPASS_FIRST_FEET=Object.freeze({
+  [creek]:Object.freeze({foot:creekBranch.standingCell,map:pads.creek.version}),
+  [firstWind]:Object.freeze({foot:WINDPASS_NODES.creek,map:WINDPASS_FIRST_VISIT_MAP}),
+});
+const loopTable='r2_lowlands_creek_windpass_first_loop_v1';
+const heldWindpass=Object.freeze({status:'windpass-crossing-unconfirmed' as const});
+
+/** Run only from a separately approved, dedicated first-loop boot. The
+ * existing active_visit schema is also explicitly versioned by that boot. */
+export const CREEK_WINDPASS_FIRST_LOOP_SCHEMA=`CREATE TABLE ${loopTable}(
+  world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL, actor TEXT NOT NULL,
+  installation TEXT NOT NULL, from_visit INTEGER NOT NULL CHECK(from_visit>0),
+  west_id INTEGER NOT NULL CHECK(west_id>0), out_request TEXT NOT NULL, return_request TEXT,
+  route TEXT NOT NULL CHECK(route IN ('repair','courier','ecology')),
+  performed TEXT NOT NULL CHECK(performed IN ('self','team')),
+  PRIMARY KEY(world_save,save_epoch,content_rev,actor),
+  CHECK(return_request IS NULL OR return_request<>out_request)
+) STRICT`;
+
+interface CreekWindpassFirstLoopHost<S>{
+  /** Real scope of the NEW active-visit installation, not the sealed terrain
+   * option, a browser claim, a different DB connection or a role exercise. */
+  opened():Readonly<{
+    db:SqlConnection;domain:FormalDawnCreekDomain;installation:string;revision:typeof CREEK_WINDPASS_FIRST_LOOP;
+    creek:SidePort;windpass:SidePort;
+  }>|null;
+  idleOtherTransfers():boolean;
+  seatOf(s:S):WindpassSeat|null;
+  currentSessionOf(actor:string):S|null;
+  hasOwnCharacter(actor:string):boolean;
+  sourceVisitRevoked(actor:string,region:Side,visit:number):boolean;
+  mayDepart(s:S):boolean;
+  /** Exact native mail/crop/work holds for the existing room; unknown refuses. */
+  departureClear(s:S):boolean;
+  originalOwnHandoff(s:S):ChapterHandoff|null;
+  verifiesDepartureInOriginalRoot(s:S,proof:ChapterHandoff):boolean;
+  nativeSaveKnown(side:Side):boolean;
+  otherNativeRoomsEmptyFor(actor:string):boolean;
+  /** The SAME mounted actor table and original guarded character writer used
+   * by the other visits. Fresh startup never creates a second owner lease. */
+  readonly bodies:Map<string,LiveEntry>;
+  readonly writers:Readonly<{
+    current(actor:string,r:Realm,visit:number):boolean;
+    move(actor:string,r:Realm,visit:number,to:Realm):void;
+    reserve(actor:string,from:Realm,visit:number,to:Realm):Readonly<{profileRoom:string;restore:()=>boolean}>;
+    verify(actor:string,r:Realm,visit:number):void;
+  }>;
+}
+export function bindCreekWindpassFirstLoop<S>(db:SqlConnection,scope:FormalDawnCreekDomain,
+    installation:string,host:CreekWindpassFirstLoopHost<S>){
+  const domain=Object.freeze({...scope}), bound=host.opened();
+  const where='world_save=? AND save_epoch=? AND content_rev=? AND actor=?';
+  const key=(a:string)=>[domain.worldSaveId,domain.saveEpoch,domain.contentRevision,a];
+  if(!bound||bound.db!==db||!sameSave(bound.domain,domain)||!id(installation)||bound.installation!==installation||
+      bound.revision!==CREEK_WINDPASS_FIRST_LOOP||bound.creek.room.id===bound.windpass.room.id||
+      dawnCreekTransactionState(db)!=='idle'||db.nativeTransactionStatusSupported!==true)
+    throw Error('First-loop needs its separately approved real installation');
+  const ports=Object.freeze({[creek]:bound.creek,[firstWind]:bound.windpass});
+  for(const side of [creek,firstWind] as const){
+    const p=ports[side];
+    if(!(p.store instanceof SqliteDb)||p.store.connection()!==db||p.room.db!==p.store||
+        p.room.worldSaveHost!==p.world||p.room.id!==p.world.roomId)throw Error('First-loop native room mismatch');
+  }
+  const activeSchema=db.get("SELECT sql FROM main.sqlite_schema WHERE type='table' AND name='r2_dawn_creek_active_visit'",[]);
+  if(typeof activeSchema?.sql!=='string'||!activeSchema.sql.includes("'crimson-windpass'")||
+      !db.get('SELECT 1 FROM main.sqlite_schema WHERE type=\'table\' AND name=?',[loopTable]))
+    throw Error('First-loop requires its new visit schema; never alter a sealed-only save');
+  let running=false, writingNative=false, pending:Passage|null=null;
+  type Passage={
+    actor:string;from:Side;to:Side;visit:number;request:string;body:NativeBody;writerOwner:string;old:LiveEntry;
+    west:number;proof:ChapterHandoff|null;lease:(()=>boolean)|null;release:(()=>boolean)|null;
+    cleanup:(()=>boolean)|null;target:NativeBody|null;targetMember:object|null;snapshot:Uint8Array|null;
+    startingSleep:number|null;releaseAttempted:boolean;
+  };
+  const row=(a:string)=>db.get('SELECT visit,region,map,foot_x,foot_y FROM main.r2_dawn_creek_active_visit WHERE '+where,key(a));
+  const cross=(a:string,v:number)=>db.get('SELECT id,source,destination,old_map,new_map,request_id FROM '+
+    'main.r2_dawn_creek_physical_crossing WHERE '+where+' AND visit=?',[...key(a),v]);
+  const loop=(a:string)=>db.get('SELECT * FROM main.'+loopTable+' WHERE '+where,key(a));
+  const writer=(a:string)=>db.get('SELECT owner,room_id,region,map,visit,profile_room FROM '+
+    'main.r2_lowlands_character_writer_v1 WHERE '+where,key(a));
+  function open(){
+    const o=host.opened();
+    return !!o&&o.db===db&&sameSave(o.domain,domain)&&o.installation===installation&&
+      o.revision===CREEK_WINDPASS_FIRST_LOOP&&o.creek===ports[creek]&&o.windpass===ports[firstWind];
+  }
+  function actual(side:Side){
+    const p=ports[side],s=getRoom(p.store,p.room.id),w=p.world;
+    if(p.room.worldSaveHost!==w||p.room.db!==p.store||p.store.connection()!==db||p.room.id!==w.roomId||
+        p.room.requireJoinToken||p.room.accessMode!==AccessMode.PUBLIC||!s||s.id!==p.room.id||
+        s.owner_id!==p.room.ownerId||p.room.status===RoomStatus.CLOSED||
+        (side===firstWind&&(s.status!==RoomStatus.CLOSED||p.room.status!==RoomStatus.OPEN))||
+        (side===creek&&s.status!==p.room.status))return false;
+    return host.nativeSaveKnown(side);
+  }
+  function dry(side:Side,[x,y]:Foot){
+    const w=ports[side].world,t=w.grid.fieldsAt(x,y);
+    return t.elev===Elevation.GROUND&&t.floor===2&&t.obj===0&&w.fluid.amountAt(x,y)===0&&canEnter(null,t,0)?t:null;
+  }
+  function blocked(side:Side,f:Foot,allowed?:NativeBody,at?:Position){
+    const w=ports[side].world,x=at?.x??f[0]+.5,y=at?.y??f[1]+.5;
+    if(!dry(side,f)||w.physics.isBlockedAt(x,y,RADIUS_PLAYER))return true;
+    for(const b of w.physics.bodies.values()){
+      if(b===allowed)continue;
+      if(![b.x,b.y,b.z,b.radius].every(Number.isFinite)||b.radius<=0||
+          (Math.floor(b.x)===f[0]&&Math.floor(b.y)===f[1])||
+          (Math.abs(b.z)<=Math.max(RADIUS_PLAYER,b.radius)&&Math.hypot(b.x-x,b.y-y)<RADIUS_PLAYER+b.radius))
+        return true;
+    }
+    return false;
+  }
+  function rock(side:Side,[x,y]:Foot){
+    const w=ports[side].world,t=w.grid.fieldsAt(x,y);
+    return t.elev===Elevation.GROUND&&t.base===BaseFluid.ROCK&&t.floor===0&&t.obj===351&&w.fluid.amountAt(x,y)===0;
+  }
+  function geometry(){
+    const a=creekBranch.toSafety,b=WINDPASS_ROADS.creek,steps:Foot[]=[];
+    for(let i=1;i<b.length;i++){
+      let [x,y]=b[i-1]!;const [tx,ty]=b[i]!;
+      if(i===1)steps.push([x,y]);
+      if(x!==tx&&y!==ty)return false;
+      while(x!==tx||y!==ty){x+=Math.sign(tx-x);y+=Math.sign(ty-y);steps.push([x,y]);}
+    }
+    return a.length===8&&steps.length===17&&a.every(f=>!!dry(creek,f))&&steps.every(f=>!!dry(firstWind,f))&&
+      rock(creek,creekBranch.firstRock)&&rock(creek,creekBranch.boundaryRock)&&rock(firstWind,[18,62]);
+  }
+  function absent(a:string,side:Side){
+    const {room,world}=ports[side];
+    return !room.members.has(a)&&!room.playerState(a)&&!world.physics.bodies.has(a)&&!world.vitalsOf(a);
+  }
+  function nativeBody(a:string,side:Side,body:NativeBody,member?:object,centered=false){
+    const {room,world}=ports[side],f=CREEK_WINDPASS_FIRST_FEET[side].foot;
+    const m=room.members.get(a),v=world.vitalsOf(a),tol=centered?0:.25;
+    return !!m?.connected&&(!member||member===m)&&world.physics.bodies.get(a)===body&&body.id===a&&
+      body.radius===RADIUS_PLAYER&&body.z===0&&Math.abs(body.x-(f[0]+.5))<=tol&&Math.abs(body.y-(f[1]+.5))<=tol&&
+      !!v&&!v.downed&&Number.isFinite(v.hp)&&v.hp>0&&!blocked(side,f,body,body);
+  }
+  function active(a:string,side:Side,visit:number,initialWest=false){
+    const r=row(a),slot=CREEK_WINDPASS_FIRST_FEET[side],f=initialWest?pads.creek.crossing:slot.foot;
+    return r?.visit===visit&&r.region===side&&r.map===slot.map&&r.foot_x===f[0]&&r.foot_y===f[1];
+  }
+  function typedCross(r:ReturnType<typeof cross>,from:Side,to:Side,request:unknown){
+    return r?.source===from&&r.destination===to&&r.old_map===CREEK_WINDPASS_FIRST_FEET[from].map&&
+      r.new_map===CREEK_WINDPASS_FIRST_FEET[to].map&&r.request_id===request;
+  }
+  function ownWest(a:string,westVisit:number){
+    const r=cross(a,westVisit);
+    return r?.source===town&&r.destination===creek&&r.old_map===pads.town.version&&r.new_map===pads.creek.version&&
+      typeof r.id==='number'&&Number.isSafeInteger(r.id)&&r.id>0?r.id:null;
+  }
+  function origin(a:string,windVisit:number){
+    const o=loop(a);
+    return o?.installation===installation&&o.from_visit===windVisit-1&&ownWest(a,windVisit-1)===o.west_id&&
+      typeof o.west_id==='number'&&typedCross(cross(a,windVisit),creek,firstWind,o.out_request)?o:null;
+  }
+  function writerAt(p:Passage,side:Side,visit:number,sourceProfile=false){
+    const r=writer(p.actor);
+    return r?.owner===p.writerOwner&&r.room_id===ports[side].room.id&&r.region===side&&
+      r.map===CREEK_WINDPASS_FIRST_FEET[side].map&&r.visit===visit&&
+      (!sourceProfile||r.profile_room===ports[p.from].room.id)&&host.writers.current(p.actor,side,visit);
+  }
+  function currentSession(s:S,p:Passage,settling=false){
+    const a=host.seatOf(s);
+    return !!a&&a.actorId===p.actor&&sameSave(a,domain)&&host.currentSessionOf(a.actorId)===s&&
+      host.hasOwnCharacter(a.actorId)&&
+      ((a.region===p.from&&a.visit===p.visit)||(settling&&a.region===p.to&&a.visit===p.visit+1));
+  }
+  function targetExact(p:Passage){
+    const {to,actor,target,targetMember,snapshot}=p, {room,store}=ports[to],f=CREEK_WINDPASS_FIRST_FEET[to].foot;
+    const ps=room.playerState(actor),blob=store.get('room_players',{room_id:room.id,user_id:actor})?.snapshot_blob;
+    return !!target&&!!targetMember&&!!snapshot&&nativeBody(actor,to,target,targetMember,true)&&
+      ps?.x===f[0]+.5&&ps.y===f[1]+.5&&ps.z===0&&blob instanceof Uint8Array&&blob.length===snapshot.length&&
+      blob.every((v,i)=>v===snapshot[i])&&writerAt(p,to,p.visit+1,true);
+  }
+  function readOutcome(p:Passage){
+    const next=cross(p.actor,p.visit+1),o=origin(p.actor,p.from===creek?p.visit+1:p.visit);
+    if(active(p.actor,p.to,p.visit+1)&&typedCross(next,p.from,p.to,p.request)&&writerAt(p,p.to,p.visit+1,true)&&
+        o?.west_id===p.west&&(p.from===creek?(o.out_request===p.request&&o.return_request===null):
+          o.return_request===p.request))return 'arrival';
+    if(active(p.actor,p.from,p.visit,p.from===creek)&&!next&&writer(p.actor)?.owner===p.writerOwner&&
+        (p.from===creek?!loop(p.actor):o?.west_id===p.west&&o.return_request===null))return 'source';
+    return null;
+  }
+  function settle(p:Passage,current:(allowArrival:boolean)=>boolean){
+    if(!open()||!host.idleOtherTransfers()||!current(true)||!host.otherNativeRoomsEmptyFor(p.actor)||
+        dawnCreekTransactionState(db)!=='idle')return heldWindpass;
+    const result=db.transaction(()=>{
+      if(dawnCreekTransactionState(db)!=='active'||!open())return null;
+      return readOutcome(p);
+    });
+    if(dawnCreekTransactionState(db)!=='idle'||!open()||!current(true))return heldWindpass;
+    if(result==='arrival'){
+      if(!targetExact(p)||host.bodies.get(p.actor)!==p.old)return heldWindpass;
+      if(!absent(p.actor,p.from)){
+        if(!nativeBody(p.actor,p.from,p.body)||!p.release)return heldWindpass;
+        p.releaseAttempted=true;
+        if(!p.release())return heldWindpass;
+      }
+      if(!p.releaseAttempted||!absent(p.actor,p.from)||!open()||!current(true)||
+          !host.otherNativeRoomsEmptyFor(p.actor))return heldWindpass;
+      host.bodies.set(p.actor,{region:p.to,visit:p.visit+1,body:p.target!});
+      pending=null;
+      return Object.freeze({status:'crossed' as const,region:p.to,visit:p.visit+1,
+        mapVersion:CREEK_WINDPASS_FIRST_FEET[p.to].map,returnPosition:center(CREEK_WINDPASS_FIRST_FEET[p.to].foot)});
+    }
+    if(result!=='source'||host.bodies.get(p.actor)!==p.old||!current(false)||!nativeBody(p.actor,p.from,p.body))
+      return heldWindpass;
+    if(p.lease){if(!p.lease())return heldWindpass;p.lease=null;}
+    if(!writerAt(p,p.from,p.visit))return heldWindpass;
+    if(!absent(p.actor,p.to)){
+      // A successful private join may have failed before obtaining the
+      // cancellation handle. Reacquire it only for this proven rollback and
+      // the exact provisional member/body that this landing already recorded.
+      if(!p.cleanup){
+        if(!p.target||!p.targetMember||!nativeBody(p.actor,p.to,p.target,p.targetMember,true))return heldWindpass;
+        const {room,store}=ports[p.to];
+        p.cleanup=room.prepareVisitRemoval(store,p.actor,'cancel-reservation');
+      }
+      if(!current(false)||(!p.cleanup()&&!absent(p.actor,p.to)))return heldWindpass;
+    }
+    if(!absent(p.actor,p.to))return heldWindpass;
+    p.cleanup=null;
+    if(p.startingSleep!==null){
+      const {room,store}=ports[p.to];
+      if(p.to!==creek||getRoom(store,room.id)?.status!==RoomStatus.SLEEPING||room.status===RoomStatus.CLOSED)
+        return heldWindpass;
+      room.status=RoomStatus.SLEEPING;room.touch(p.startingSleep);
+    }
+    if(!open()||!current(false))return heldWindpass;
+    pending=null;
+    return reason('windpass-crossing-rolled-back');
+  }
+
+  return Object.freeze({
+    blocked:()=>running||pending!==null,
+    held:()=>pending!==null,
+    // A mounted adapter may write only in this synchronous original root.
+    // Later outcome reads and reconciliation never create another write window.
+    nativeWriteWindow:()=>running&&writingNative,
+    reconcileOwn(s:S,request:unknown){
+      const p=pending;
+      if(running||!p||request!==p.request)return heldWindpass;
+      running=true;
+      try{return settle(p,arrival=>currentSession(s,p,arrival));}catch{return heldWindpass;}finally{running=false;}
+    },
+    settleRevoked(actor:string,from:Realm,visit:number){
+      const p=pending;
+      if(!p||p.actor!==actor||p.from!==from||p.visit!==visit)return null;
+      if(running)return heldWindpass;
+      const revoked=()=>pending===p&&host.hasOwnCharacter(actor)&&host.currentSessionOf(actor)===null&&
+        host.sourceVisitRevoked(actor,p.from,p.visit)&&host.currentSessionOf(actor)===null;
+      running=true;
+      // Exact readback only: never open a new writer window or grant a seat.
+      try{return settle(p,revoked);}catch{return heldWindpass;}finally{running=false;}
+    },
+    crossOwn(s:S,request:unknown){
+      if(running||pending)return heldWindpass;
+      if(!id(request)||dawnCreekTransactionState(db)!=='idle'||!host.idleOtherTransfers())return reason('need-first-loop-root');
+      running=true;
+      try{
+        const a=host.seatOf(s);
+        if(!open()||!a||!sameSave(a,domain)||(a.region!==creek&&a.region!==firstWind)||
+            !id(a.actorId)||!Number.isSafeInteger(a.visit)||a.visit<=0||a.visit>=Number.MAX_SAFE_INTEGER||
+            host.currentSessionOf(a.actorId)!==s||!host.hasOwnCharacter(a.actorId))return reason('no-current-first-loop-actor');
+        const from=a.region,to=from===creek?firstWind:creek,old=host.bodies.get(a.actorId),w=writer(a.actorId);
+        if(!host.otherNativeRoomsEmptyFor(a.actorId)||(from===creek&&a.visit>Number.MAX_SAFE_INTEGER-2))
+          return reason('need-single-first-loop-body-and-return-visit');
+        const oldLoop=loop(a.actorId),prior=origin(a.actorId,a.visit);
+        if(oldLoop&&(request===oldLoop.out_request||request===oldLoop.return_request)){
+          const b=ports[from].world.physics.bodies.get(a.actorId),v=oldLoop.from_visit;
+          const live=old?.region===from&&old.visit===a.visit&&old.body===b&&!!b&&nativeBody(a.actorId,from,b)&&
+            actual(from)&&active(a.actorId,from,a.visit)&&host.writers.current(a.actorId,from,a.visit);
+          const arrived=typeof v==='number'&&Number.isSafeInteger(v)&&
+            (from===firstWind?a.visit===v+1&&prior?.return_request===null&&prior.out_request===request:
+              a.visit===v+2&&oldLoop.return_request===request&&!!origin(a.actorId,v+1)&&
+              typedCross(cross(a.actorId,a.visit),firstWind,creek,request));
+          return live&&arrived?Object.freeze({status:'crossed' as const,region:from,visit:a.visit,
+            mapVersion:CREEK_WINDPASS_FIRST_FEET[from].map,returnPosition:center(CREEK_WINDPASS_FIRST_FEET[from].foot)}):
+            reason('first-loop-request-from-another-visit');
+        }
+        const west=from===creek?ownWest(a.actorId,a.visit):prior?.west_id;
+        const proof=from===creek?host.originalOwnHandoff(s):null;
+        const b=ports[from].world.physics.bodies.get(a.actorId);
+        if(typeof west!=='number'||(from===creek?(oldLoop||!proof||!host.mayDepart(s)||!host.departureClear(s)):
+            (!prior||prior.return_request!==null))||!old||old.region!==from||old.visit!==a.visit||!b||old.body!==b||
+            !w||!id(w.owner)||!active(a.actorId,from,a.visit,from===creek)||!actual(from)||!actual(to)||!geometry()||
+            !nativeBody(a.actorId,from,b)||!absent(a.actorId,to)||blocked(to,CREEK_WINDPASS_FIRST_FEET[to].foot))
+          return reason('need-original-first-loop-proof');
+        const p:Passage={actor:a.actorId,from,to,visit:a.visit,request,body:b,writerOwner:w.owner,old,west,proof,
+          lease:null,release:null,cleanup:null,target:null,targetMember:null,snapshot:null,
+          startingSleep:null,releaseAttempted:false};
+        const src=ports[from],dst=ports[to],f=CREEK_WINDPASS_FIRST_FEET[to].foot,pos=center(f);
+        if(!writerAt(p,from,p.visit)||!src.room.saveWorldNow('manual')||dawnCreekTransactionState(db)!=='idle')
+          return reason('need-original-source-checkpoint');
+        pending=p;
+        writingNative=true;
+        try{
+          db.transaction(()=>{
+            if(dawnCreekTransactionState(db)!=='active'||!open()||!currentSession(s,p)||!actual(from)||!actual(to)||
+                !geometry()||!nativeBody(p.actor,from,p.body)||!writerAt(p,from,p.visit)||!absent(p.actor,to)||
+                !host.otherNativeRoomsEmptyFor(p.actor)||blocked(to,f)||!active(p.actor,from,p.visit,from===creek)||
+                db.get('SELECT 1 FROM main.r2_dawn_creek_physical_crossing WHERE '+where+' AND request_id=?',[...key(p.actor),request])||
+                (from===creek?(!proof||!host.mayDepart(s)||!host.departureClear(s)||!host.verifiesDepartureInOriginalRoot(s,proof)):
+                  origin(p.actor,p.visit)?.return_request!==null))throw Error('Original first-loop source changed');
+            p.release=src.room.checkpointVisit(src.store,p.actor);
+            host.writers.move(p.actor,from,p.visit,to);
+            const target=CREEK_WINDPASS_FIRST_FEET[to], source=CREEK_WINDPASS_FIRST_FEET[from],v=p.visit+1;
+            if(db.run('UPDATE main.r2_dawn_creek_active_visit SET visit=?,region=?,map=?,foot_x=?,foot_y=? WHERE '+where+
+                ' AND visit=? AND region=? AND map=?',[v,to,target.map,...f,...key(p.actor),p.visit,from,source.map]).changes!==1||
+                db.run('INSERT INTO main.r2_dawn_creek_physical_crossing'+
+                  '(world_save,save_epoch,content_rev,actor,visit,source,destination,old_map,new_map,request_id) VALUES(?,?,?,?,?,?,?,?,?,?)',
+                  [...key(p.actor),v,from,to,source.map,target.map,request]).changes!==1)throw Error('Missing first-loop active visit proof');
+            if(from===creek){
+              if(!proof||db.run('INSERT INTO main.'+loopTable+' VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                  [...key(p.actor),installation,p.visit,p.west,request,null,proof.route,proof.work]).changes!==1)
+                throw Error('Missing original first-loop ancestry');
+            }else if(db.run('UPDATE main.'+loopTable+' SET return_request=? WHERE '+where+
+                ' AND installation=? AND from_visit=? AND return_request IS NULL',[request,...key(p.actor),installation,p.visit-1]).changes!==1)
+              throw Error('Missing exact original Windpass return');
+            const lease=host.writers.reserve(p.actor,from,p.visit,to);
+            p.lease=lease.restore;
+            if(lease.profileRoom!==src.room.id)throw Error('First-loop profile crossed from the wrong room');
+            let persisted=false;
+            if(dst.room.status===RoomStatus.SLEEPING){
+              if(to!==creek||!Number.isFinite(dst.room.lastActivityMs))throw Error('Unproved original room sleep');
+              p.startingSleep=dst.room.lastActivityMs;
+            }
+            const landing:TrustedVisitLanding={
+              actorId:p.actor,x:pos.x,y:pos.y,profileRoom:src.room.id,
+              holdUncertainGrant(){/* pending stays private until exact readback */},
+              check(stage){
+                if(dawnCreekTransactionState(db)!=='active'||!open()||!currentSession(s,p)||
+                    !nativeBody(p.actor,from,p.body)||!writerAt(p,to,v,true)||!dry(to,f))return false;
+                if(stage==='empty')return absent(p.actor,to)&&!blocked(to,f);
+                const q=dst.world.physics.bodies.get(p.actor),member=dst.room.members.get(p.actor);
+                if(!q||!member?.connected||q.x!==pos.x||q.y!==pos.y||q.z!==0||q.radius!==RADIUS_PLAYER||
+                    (p.target&&p.target!==q)||(p.targetMember&&p.targetMember!==member)||blocked(to,f,q))return false;
+                p.target=q;p.targetMember=member;
+                if(stage==='written')persisted=true;
+                return true;
+              },
+            };
+            const arrived=dst.room.join({userId:p.actor},landing);
+            if(!arrived.ok)throw Error('First-loop native join blocked');
+            p.snapshot=arrived.snapshot?Uint8Array.from(arrived.snapshot):null;
+            p.cleanup=dst.room.prepareVisitRemoval(dst.store,p.actor,'cancel-reservation');
+            if(!persisted||arrived.resumed||!p.snapshot?.length||!targetExact(p)||readOutcome(p)!=='arrival')
+              throw Error('First-loop target snapshot did not read back');
+            host.writers.verify(p.actor,to,v);
+          });
+        }catch{/* Even an idle connection after a write is not the outcome. */}
+        finally{writingNative=false;}
+        return settle(p,arrival=>currentSession(s,p,arrival));
+      }catch{return pending?heldWindpass:reason('first-loop-unavailable');}
+      finally{running=false;}
+    },
   });
 }

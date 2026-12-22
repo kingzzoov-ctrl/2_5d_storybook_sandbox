@@ -71,7 +71,9 @@ class RoomDb extends SqliteDb {
 }
 
 export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomain,
-    rooms:Record<Area,string|undefined>,maps:Record<Area,string>,available:()=>boolean,canWrite:()=>boolean) {
+    rooms:Record<Exclude<Area,'crimson-windpass'>,string|undefined>&Partial<Record<'crimson-windpass',string>>,
+    maps:Record<Exclude<Area,'crimson-windpass'>,string>&Partial<Record<'crimson-windpass',string>>,
+    available:()=>boolean,canWrite:()=>boolean) {
   // users.id is file-wide. Scoping the PK by room, epoch or revision would
   // allow two owners to mutate the same users row. No expiry or login takeover.
   db.exec(`CREATE TABLE IF NOT EXISTS ${table} (
@@ -86,7 +88,10 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
     if(!room)throw Error('Inactive Lowlands room');
     return room;
   }
-  const args=(actor:string,region:Area,visit:number)=>[...base,actor,owner,roomFor(region),region,maps[region],visit];
+  const args=(actor:string,region:Area,visit:number)=>{
+    const map=maps[region];if(!map)throw Error('Inactive Lowlands map');
+    return [...base,actor,owner,roomFor(region),region,map,visit];
+  };
   function requireTransaction() {
     if(!available()||!canWrite()||db.isTransactionActive?.()!==true)throw Error('Lost Lowlands write boundary');
   }
@@ -146,7 +151,12 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
   }
   const adapter=(region:Area)=>new RoomDb(db,roomFor(region),(actor,inventory)=>check(region,actor,inventory));
   const highBank=rooms['orchard-valley']?adapter('orchard-valley'):null;
+  const windpass=rooms['crimson-windpass']?adapter('crimson-windpass'):null;
   const adapters={'dawn-town':adapter('dawn-town'),'creek-bay':adapter('creek-bay'),
+    get 'crimson-windpass'():RoomDb{
+      if(!windpass)throw Error('Windpass writer is not installed');
+      return windpass;
+    },
     get 'orchard-valley'():RoomDb{
       if(!highBank)throw Error('Orchard writer is not installed');
       return highBank;

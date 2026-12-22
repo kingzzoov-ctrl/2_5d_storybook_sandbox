@@ -298,6 +298,7 @@ export function assembleFormalDawnAndCreekOpening<S,J>(
       ...(worldHost.orchardBanksClear?{orchardBanksClear:(a:string,returningFromOrchard?:boolean)=>
         worldHost.orchardBanksClear!(a,returningFromOrchard)}:{}),
       ...(worldHost.actionPaused?{actionPaused:worldHost.actionPaused}:{}),
+      ...(worldHost.firstWindpassLoop?{firstWindpassLoop:worldHost.firstWindpassLoop}:{}),
       ...(worldHost.characterWrites?{characterWrites:worldHost.characterWrites}:{}),
     });
     current=bridge;
