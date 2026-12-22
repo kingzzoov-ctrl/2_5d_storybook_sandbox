@@ -319,6 +319,7 @@ function main(): void {
    *   (PLAY.md「先拿到一件」一节 + `client/index.html` 的提示条)。
    */
   let lastItemId = 0;
+  let npcTalkHeldCode: string | null = null;
   /**
    * ★ 第七轮审计 P1:**朝向**。
    *
@@ -402,6 +403,7 @@ function main(): void {
        * `prankNow` 在下面才定义:这里是闭包,只在按键时才被调用,那时它早已初始化。
        */
       useItem: () => useItemInputOf(lastItemId, prankNow()),
+      ignoreUseItemKeyRepeat: (code) => npcTalkHeldCode === code,
       /*
        * ★ 第十轮(WS-FND-138):四个此前**玩家按不到**的动作,现在有了宿主参数来源。
        * 参数一律取**权威快照**里的东西(最近的生物 / 最近碰过的物品),不编造:
@@ -1903,7 +1905,14 @@ function main(): void {
      `T` 不在 `ACTION_KEYS` 里(它属于 `ENTRY_KEYS`)⇒ 写在下面那条监听里时,
      会先被 `keyGuard.handles` 挡回去,对话永远发不出;同时动作入口那条监听
      会把同一次按键当成「使用道具」。捕获阶段先于两者执行,命中后截断传播。 */
+  const clearNpcTalkPress = (): void => { npcTalkHeldCode = null; };
+  const releaseNpcTalkPress = (ev: KeyboardEvent): void => {
+    if (ev.isTrusted && ev.code === npcTalkHeldCode) clearNpcTalkPress();
+  };
+  window.addEventListener('keyup', releaseNpcTalkPress, true);
+  window.addEventListener('blur', clearNpcTalkPress);
   window.addEventListener('keydown', (ev) => {
+    if (ev.isTrusted && !ev.repeat && ev.code === npcTalkHeldCode) clearNpcTalkPress();
     if (handle.textInputActive()) return;
     if (touchActions.ownsDesktopKey(ev.target)) return;
     /* ═══ ★ WS-FND-188:`T` 的**一键两义**(与空格=攻击+跳跃同一形态,但这里分成两支) ═══
@@ -1941,6 +1950,10 @@ function main(): void {
       return;
     }
     if (ev.key.toLowerCase() === NPC_TALK_KEY && talkToNearbyNpc()) {
+      // This physical press belongs to talk even if later repeats see no NPC.
+      if (session?.state === 'live' && ev.isTrusted && !ev.repeat && ev.code !== '' && ev.code !== 'Unidentified') {
+        npcTalkHeldCode = ev.code;
+      }
       ev.preventDefault();
       /* 这一下已经归 NPC:别的监听(动作入口的 `T` = 使用道具)不该再处理它。 */
       ev.stopImmediatePropagation();
@@ -2492,6 +2505,9 @@ function main(): void {
     clearInterval(inputLoop);
     session?.close();
     detachActionKeys();
+    window.removeEventListener('keyup', releaseNpcTalkPress, true);
+    window.removeEventListener('blur', clearNpcTalkPress);
+    clearNpcTalkPress();
     handle.dispose();
   });
 }
