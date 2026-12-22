@@ -464,7 +464,8 @@ export function createNpcLive(
    * 大人与孩子不会挑中同一格、同一只;只有「谁在问」的反查各读各自实例的视图(孩子与大人的 id 互不相交)。
    */
   /** One original read with an already resolved owner. Keeps the original threat sample. */
-  function nearestHuntFor(owner: string, x: number, y: number, maxDist: number, exclude?: readonly string[]) {
+  function nearestHuntFor(owner: string, x: number, y: number, maxDist: number, exclude?: readonly string[],
+    observeOwnHold?: true) {
     if (hunter === null) return null;
     const sample = threatSample;
     const query = sample?.query;
@@ -472,7 +473,9 @@ export function createNpcLive(
       query.maxDist === maxDist && exclude === undefined ? sample : undefined;
     if (witness !== undefined) witness.inQuery = true;
     try {
-      const found = hunter.nearest(owner, x, y, maxDist, exclude, clockMs);
+      const found = observeOwnHold === true
+        ? hunter.nearest(owner, x, y, maxDist, exclude, clockMs, true)
+        : hunter.nearest(owner, x, y, maxDist, exclude, clockMs);
       if (witness !== undefined) witness.missed = found === null;
       return found;
     } finally {
@@ -537,8 +540,16 @@ export function createNpcLive(
         if (hunter === null || craftOwner?.() !== true) return null;
         const body = gatherBodyOf?.(npcId) ?? null;
         if (body === null || body.npcId !== npcId || body.stage !== 'ADULT' || body.x !== x || body.y !== y) return null;
-        // Exactly this original ordinary near agent, even when another stands at the same point.
-        return nearestHuntFor(npcId, x, y, maxDist, exclude);
+        // Only the old named target decision uses a pursuit witness; threat and contact stay as before.
+        let incumbent: string | null = null;
+        if (exclude !== undefined) {
+          try { incumbent = gatherSeatOf?.(npcId) ?? null; }
+          catch { /* Optional provenance never changes the existing scan. */ }
+        }
+        const track = incumbent !== null && incumbent !== VERIFIED_LEGACY_GATHER_SEAT ? incumbent : null;
+        const found = nearestHuntFor(npcId, x, y, maxDist, exclude, track === null ? undefined : true);
+        return found !== null && track !== null && found.originalHold !== undefined && craftOwner?.() === true
+          ? { ...found, nativePursuit: { incumbent: track, ...found.originalHold } } : found;
       },
     }),
     hunt: (mobKey, npcLevel, hpRatio) =>

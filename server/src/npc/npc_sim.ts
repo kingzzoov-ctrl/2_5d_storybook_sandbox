@@ -147,6 +147,8 @@ interface NpcGatherProbe {
   previousResourceId?: string;
 }
 
+type NativePursuit = Readonly<{ incumbent: string; untilMs: number; retained: boolean; lease: object }>;
+
 interface NpcGatherTarget {
   resourceId: string;
   x: number;
@@ -816,12 +818,24 @@ export function createNpcSim(
     return rejectBadTarget(a, isRecord(raw) ? raw.resourceId : undefined, nowMs);
   }
 
+  const pursuitMarks = new WeakMap<Target, NativePursuit>();
+  function refreshTrackedPrey(a: Agent, next: Target): void {
+    const t = a.target;
+    if (a.behavior !== 'HUNT' || a.done || !t || t.refId === null || next.refId !== t.refId) return;
+    const previous = pursuitMarks.get(t), observed = pursuitMarks.get(next);
+    if (previous === undefined || observed?.retained !== true || previous.incumbent !== observed.incumbent ||
+        previous.untilMs !== observed.untilMs || previous.lease !== observed.lease) return;
+    // Only the original point moves. No new target/timer or fresh stall/avoidance budget.
+    t.x = next.x;
+    t.y = next.y;
+  }
+
   function findMob(
     a: Agent,
     maxDist: number,
     exclude: readonly string[] | undefined,
     nowMs: number,
-  ): { mobKey: string; x: number; y: number; level: number } | null {
+  ): { mobKey: string; x: number; y: number; level: number; nativePursuit?: NativePursuit } | null {
     const native = ordinaryCraftHomeRoom === roomId && a.mode === 'NEAR' && a.stage === 'ADULT' &&
       !a.gone && a.hp > 0 && !tethered(a) && port.nearestMobForActiveBody !== undefined;
     const raw: unknown = native
@@ -833,7 +847,13 @@ export function createNpcSim(
       typeof raw.level === 'number' && Number.isFinite(raw.level) &&
       sanePoint(raw.x, raw.y) && Math.hypot(raw.x - a.x, raw.y - a.y) <= maxDist + 1e-6
     ) {
-      return { mobKey: raw.mobKey, x: raw.x, y: raw.y, level: raw.level };
+      const mark = native ? raw.nativePursuit : undefined;
+      const proven = isRecord(mark) && typeof mark.incumbent === 'string' && mark.incumbent.length > 0 &&
+        typeof mark.untilMs === 'number' && Number.isSafeInteger(mark.untilMs) && mark.untilMs > nowMs &&
+        typeof mark.retained === 'boolean' && mark.lease !== null && typeof mark.lease === 'object' && Object.isFrozen(mark.lease)
+        ? { incumbent: mark.incumbent, untilMs: mark.untilMs, retained: mark.retained, lease: mark.lease } : undefined;
+      return { mobKey: raw.mobKey, x: raw.x, y: raw.y, level: raw.level,
+        ...(proven === undefined ? {} : { nativePursuit: proven }) };
     }
     return rejectBadTarget(a, isRecord(raw) ? raw.mobKey : undefined, nowMs);
   }
@@ -1412,6 +1432,7 @@ export function createNpcSim(
       if (m !== null) {
         if (inTown(m.x, m.y) || m.level - a.level > NPC_HUNT_MAX_LEVEL_GAP) addAvoid(a, m.mobKey, nowMs);
         else huntTarget = { x: m.x, y: m.y, refId: m.mobKey };
+        if (huntTarget !== null && m.nativePursuit !== undefined) pursuitMarks.set(huntTarget, m.nativePursuit);
       }
     }
 
@@ -1523,7 +1544,7 @@ export function createNpcSim(
           socialTarget !== null && socialTarget.refId !== priorSocialId) {
         /* 另一个人够近不代表原来那位还够近；只换已确认超距的目标。 */
         setTarget(a, socialTarget);
-      }
+      } else if (best === 'HUNT' && huntTarget !== null) refreshTrackedPrey(a, huntTarget);
       return;
     }
     switch (best) {

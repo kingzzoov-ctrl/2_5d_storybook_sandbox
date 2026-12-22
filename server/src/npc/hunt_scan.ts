@@ -94,6 +94,8 @@ export interface HuntTarget {
   x: number;
   y: number;
   level: number;
+  /** Private scanner observation only on the exact native pursuit request. */
+  originalHold?: Readonly<{ untilMs: number; retained: boolean; lease: object }>;
 }
 
 export interface HuntReservation {
@@ -112,6 +114,7 @@ export interface HuntResult {
 export interface HuntScanner {
   nearest(
     owner: string, x: number, y: number, maxDist: number, exclude: readonly string[] | undefined, nowMs: number,
+    observeOwnHold?: true,
   ): HuntTarget | null;
   hunt(mobKey: string, npcLevel: number, hpRatio: number): HuntResult;
   reservations(): HuntReservation[];
@@ -147,9 +150,21 @@ export function createHuntScanner(read: HuntRead): HuntScanner {
     players.some((p) => Math.hypot(p.x - v.x, p.y - v.y) < HUNT_PLAYER_KEEPOUT);
 
   const targetOf = (v: HuntMobView): HuntTarget => ({ mobKey: v.mobId, x: v.x, y: v.y, level: v.level });
+  const leaseMarks = new WeakMap<object, object>();
+  function targetWithHold(v: HuntMobView, hold: { untilMs: number }, retained: boolean, observe?: true): HuntTarget {
+    const base = targetOf(v);
+    if (observe !== true) return base;
+    let lease = leaseMarks.get(hold);
+    if (lease === undefined) {
+      lease = Object.freeze({});
+      leaseMarks.set(hold, lease);
+    }
+    // A same-time release and new lease cannot copy this original reservation identity.
+    return { ...base, originalHold: Object.freeze({ untilMs: hold.untilMs, retained, lease }) };
+  }
 
   return {
-    nearest(owner, x, y, maxDist, exclude, nowMs) {
+    nearest(owner, x, y, maxDist, exclude, nowMs, observeOwnHold) {
       for (const [who, h] of held) if (h.untilMs <= nowMs) held.delete(who);
       const skip = new Set(exclude ?? []);
       const players = read.players();
@@ -162,7 +177,7 @@ export function createHuntScanner(read: HuntRead): HuntScanner {
       const mine = held.get(owner);
       if (mine !== undefined) {
         const v = read.mobOf(mine.mobKey);
-        if (v !== null && ok(v)) return targetOf(v);
+        if (v !== null && ok(v)) return targetWithHold(v, mine, true, observeOwnHold);
         held.delete(owner);
       }
 
@@ -180,8 +195,9 @@ export function createHuntScanner(read: HuntRead): HuntScanner {
         }
       }
       if (best === null) return null;
-      held.set(owner, { mobKey: best.mobId, untilMs: nowMs + HUNT_RESERVE_MS });
-      return targetOf(best);
+      const next = { mobKey: best.mobId, untilMs: nowMs + HUNT_RESERVE_MS };
+      held.set(owner, next);
+      return targetWithHold(best, next, false, observeOwnHold);
     },
 
     hunt(mobKey, npcLevel, hpRatio) {
