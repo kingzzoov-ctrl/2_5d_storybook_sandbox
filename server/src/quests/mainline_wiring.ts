@@ -239,6 +239,8 @@ export interface MainlineWiring {
   mainlineOf(userId: string): MainlineView;
   /** 已完成步数 0..6(诊断 / 断言用;不存在 ⇒ 0)。 */
   completedOf(userId: string): number;
+  /** Existing own travel step only; a snapshot read, never a ledger mutation. */
+  ownTravelCompletionForLeave(payload: MainlineEnterRegionPayload): 4 | null;
   /**
    * 读档回填(WS-FND-318):把存档里的「已完成步数」补回账本,**只抬不压**。
    * 返回回填后该玩家的已完成步数;非整数 / 越界(<0 或 >六步)/ 不高于现有进度 ⇒ 不改账、返回现有值。
@@ -271,6 +273,7 @@ export interface MainlineWiring {
  */
 export function attachMainline(bus: Pick<EventBus, 'on'>): MainlineWiring {
   const states = new Map<string, MainlineState>();
+  let attached = true;
 
   /**
    * 一条事件的唯一处理路径:收窄 → 分账 → 推进 → (仅推进时)落账。
@@ -308,6 +311,11 @@ export function attachMainline(bus: Pick<EventBus, 'on'>): MainlineWiring {
     completedOf(userId: string): number {
       return states.get(userId)?.completed ?? 0;
     },
+    ownTravelCompletionForLeave(payload: MainlineEnterRegionPayload): 4 | null {
+      const before = states.get(payload.userId);
+      if (!attached || before?.completed !== 3) return null;
+      return applyEvent(before, onEnterRegion(payload.regionId)).completed === 4 ? 4 : null;
+    },
     restore(userId: string, completed: number): number {
       const have = states.get(userId)?.completed ?? 0;
       /* 只抬不压:非整数 / 越界 / 不高于现有进度一概不改账(外部改不小、也越不过六步)。 */
@@ -319,6 +327,7 @@ export function attachMainline(bus: Pick<EventBus, 'on'>): MainlineWiring {
       return states.size;
     },
     detach(): void {
+      attached = false;
       for (const off of offs) off();
       states.clear();
     },
