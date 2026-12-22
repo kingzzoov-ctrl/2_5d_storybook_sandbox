@@ -102,6 +102,13 @@ function sameHotbarOwner(a: TouchHotbarSnapshot['owner'], b: TouchHotbarSnapshot
   return a.session === b.session && a.epoch === b.epoch && a.roomId === b.roomId && a.actorId === b.actorId;
 }
 
+// These four already-supported, non-prank foods have only the original self-use action here.
+const PHONE_SELF_MEAL_LABEL = {603:'吃果派',604:'喝菇汤',605:'吃海鲜',606:'吃肉排'} as const;
+export type PhoneSelfMealId = keyof typeof PHONE_SELF_MEAL_LABEL;
+export function isPhoneSelfMealId(itemId:number|undefined):itemId is PhoneSelfMealId {
+  return itemId!==undefined&&Object.prototype.hasOwnProperty.call(PHONE_SELF_MEAL_LABEL,itemId);
+}
+
 /** One actual, selected phone-bag view, never an acknowledgement of a drink. */
 export interface PhoneTeaPaint {
   readonly welcome: object;
@@ -110,7 +117,7 @@ export interface PhoneTeaPaint {
   readonly count: number;
   readonly verify: boolean;
   /** The original tea has no tag; other selected uses have their own exact drawing. */
-  readonly itemId?: 165 | 602 | 612;
+  readonly itemId?: 165 | 602 | 612 | PhoneSelfMealId;
   readonly reselect?: true;
   readonly dropFoot?: Readonly<{ x: number; y: number }>;
   readonly confirmDrop?: true;
@@ -134,7 +141,7 @@ export interface GameHudEvents {
   /** 快捷栏某一格被点(传物品 id) */
   onSelectItem?: (itemId: number) => void;
   /** 只选手机快栏当前真包里的物件，不调用原点放开关。 */
-  onSelectTouchItem?: (itemId: number) => void;
+  onSelectTouchItem?: (itemId: number, physicalMeal?: true) => void;
   /** 只供普通触屏宿主，未给时旧八格与点击行为不变。 */
   readTouchHotbar?: () => TouchHotbarSnapshot | null;
   readPhoneTea?: () => PhoneTeaPaint | null;
@@ -711,21 +718,31 @@ export function createGameHud(): GameHud {
         if (next === null) teaExposure = null;
         else if (!samePhoneTeaPaint(teaExposure?.paint ?? null, next)) teaExposure = { paint: next };
         const toast = next?.itemId === 602, mint = next?.itemId === 612, bottle = next?.itemId === 165;
+        const selectedMeal = next?.itemId;
+        const mealId = isPhoneSelfMealId(selectedMeal) ? selectedMeal : undefined;
         const confirming = next?.confirmDrop === true;
-        const useText = bottle ? confirming ? '确认放' : '放空瓶' : mint ? '喝薄荷' : toast ? '吃吐司' : '喝茶';
+        const useText = mealId === undefined
+          ? (bottle ? confirming ? '确认放' : '放空瓶' : mint ? '喝薄荷' : toast ? '吃吐司' : '喝茶')
+          : PHONE_SELF_MEAL_LABEL[mealId];
         if (tea.button.textContent !== useText) {
           tea.button.textContent = useText;
-          tea.button.setAttribute('aria-label', bottle
+          tea.button.setAttribute('aria-label', mealId !== undefined
+            ? ('食用' + (nameOf?.(mealId) ?? '所选料理'))
+            : bottle
             ? confirming ? '把一个空瓶放到脚下，其他玩家也能捡' : '准备在脚下放一个空瓶'
             : mint ? '饮用冰爽薄荷净化饮' : toast ? '食用黄金麦香厚吐司' : '饮用暖心甜莓果茶');
         }
         const reselect = next?.reselect === true;
-        const verifyText = bottle ? reselect ? '重选空瓶' : '核对空瓶'
+        const verifyText = mealId !== undefined ? reselect ? '重选料理' : '核对料理'
+          : bottle ? reselect ? '重选空瓶' : '核对空瓶'
           : mint ? reselect ? '重选薄荷' : '核对薄荷'
             : toast ? reselect ? '重选吐司' : '查包或重连' : '核对背包';
         if (tea.verify.textContent !== verifyText) {
           tea.verify.textContent = verifyText;
-          tea.verify.setAttribute('aria-label', bottle
+          tea.verify.setAttribute('aria-label', mealId !== undefined
+            ? reselect ? '背包数量已变化；如要再用，请重新选择同种料理'
+              : '食用结果未确认，请核对当前背包'
+            : bottle
             ? reselect ? '背包数量已变化；如要再放一个，请从当前背包重新选择空瓶'
               : '放空瓶的结果未确认，请核对当前背包或脚下'
             : mint
@@ -831,8 +848,13 @@ export function createGameHud(): GameHud {
               const actual = live.bag[index];
               if (actual === undefined || actual.id !== id || !Number.isSafeInteger(id) || id <= 0 ||
                   !Number.isSafeInteger(actual.count) || actual.count <= 0) return;
-              if (live.welcome !== undefined) onSelectTouch?.(id);
-              else if (onSelectTouch === undefined) onSelect?.(id);
+              if (live.welcome !== undefined) {
+                if (isPhoneSelfMealId(id)) {
+                  const physical = ev.isTrusted && ev.isPrimary && ev.button === 0 &&
+                    (ev.pointerType === 'touch' || ev.pointerType === 'pen');
+                  onSelectTouch?.(id, physical ? true : undefined);
+                } else onSelectTouch?.(id);
+              } else if (onSelectTouch === undefined) onSelect?.(id);
             });
           }
           els.hotbar.appendChild(cell);
