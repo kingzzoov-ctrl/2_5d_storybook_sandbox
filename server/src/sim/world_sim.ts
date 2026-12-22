@@ -6247,7 +6247,7 @@ export class WorldSim {
    *   事件、不带采集乘子、不落地面掉落物、不碰任何玩家背包;被采走的自然资源由再生队列
    *   (WS-FND-229)按原生 id 长回来。`ok` 是调用方出货的**唯一**凭据。
    */
-  npcLiveWorld(): {
+  npcLiveWorld(capability: 'ordinary' | 'move-and-attend' = 'ordinary'): {
     mapSize(): number;
     townCenter(): { x: number; y: number };
     townRadius(): number;
@@ -6261,11 +6261,8 @@ export class WorldSim {
     mobOf?(mobId: string): HuntMobView | null;
     slayMob?(mobId: string): { drops: NpcItemStack[]; exp: number } | null;
   } {
-    /* 怪的只读视图:读宿主运行时,等级 / 行为 / 经验取自怪定义(`rt.def`);坐标是世界口径(格心)。 */
-    const viewOf = (rt: { id: string; x: number; y: number; def: { level: number; behavior: HuntMobView['behavior']; exp: number } }): HuntMobView => ({
-      mobId: rt.id, x: rt.x, y: rt.y, level: rt.def.level, behavior: rt.def.behavior, exp: rt.def.exp,
-    });
-    const port: ReturnType<WorldSim['npcLiveWorld']> = {
+    const motion: Pick<ReturnType<WorldSim['npcLiveWorld']>,
+      'mapSize' | 'townCenter' | 'townRadius' | 'players' | 'blocked'> = {
       mapSize: () => this.sizeCells,
       townCenter: () => this.townCenterPos ?? { x: (this.sizeCells / 2) | 0, y: (this.sizeCells / 2) | 0 },
       townRadius: () => townSafeRadiusFor(this.roomId),
@@ -6283,6 +6280,20 @@ export class WorldSim {
         const c = this.cellView(cx, cy);
         return c === null || isDeepWater(c) || isSolidObj(c.obj) || this.regionLookup(cx, cy) === null;
       },
+    };
+    if (capability === 'move-and-attend') {
+      // Mint the restricted port here so native attachment can still prove
+      // the exact WorldSim geometry. No optional economy hooks are issued.
+      this.npcLiveWorldPorts.add(motion);
+      return Object.freeze(motion);
+    }
+    if (capability !== 'ordinary') throw Error('Unknown native resident world capability');
+    /* 怪的只读视图:读宿主运行时,等级 / 行为 / 经验取自怪定义(`rt.def`);坐标是世界口径(格心)。 */
+    const viewOf = (rt: { id: string; x: number; y: number; def: { level: number; behavior: HuntMobView['behavior']; exp: number } }): HuntMobView => ({
+      mobId: rt.id, x: rt.x, y: rt.y, level: rt.def.level, behavior: rt.def.behavior, exp: rt.def.exp,
+    });
+    const port: ReturnType<WorldSim['npcLiveWorld']> = {
+      ...motion,
       /* 只认「原生的自然资源」:`nativeAt` 要求这一格的物件 === 世界生成器摆的那一件,所以玩家 / 居民放的墙、
          换过 id 的格、没有原生地图的世界(`nativeObjAt === null`)都回 0;世界外由 `nativeAt` 自己挡。
          类别再收一道(与 `breakBlock` 的「原生非自然资源拆不掉」同一条规则):镇上的墙、家具、地标回 0。 */
