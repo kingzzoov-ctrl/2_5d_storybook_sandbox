@@ -169,8 +169,7 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
         !['installing','ready','joining','occupied','parked'].includes(String(phase())))return undefined;
     return activity;
   });
-  function exactSaved(first=false){
-    if(!native(false)||!sourceRoom()||nativeSaveUnknown()!==false)return false;
+  function storedTerrainMatches(first=false){
     const s=loadWorldState(store,roomId),coords=listRoomChunkCoords(store,roomId);
     if(!s?.fluid_blob||s.room_id!==world.roomId||s.seed!==world.worldSeed||s.biome!==world.biomeName||
         s.size_cells!==world.sizeCells||!Number.isSafeInteger(s.frame)||s.frame<0||s.frame>world.frame||
@@ -183,7 +182,11 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
       const current=world.grid.getChunk(cx,cy),saved=loadChunk(store,roomId,cx,cy),roof=loadChunkRoofs(store,roomId,cx,cy);
       return !!current&&!!saved&&saved.room_id===roomId&&saved.chunk_x===cx&&saved.chunk_y===cy&&!!roof&&
         sameBytes(saved.tiles_blob,current.serialize())&&sameBytes(roof,encodeRoofRle(current.roofs));
-    })&&native(false)&&sourceRoom()&&nativeSaveUnknown()===false;
+    });
+  }
+  function exactSaved(first=false){
+    return native(false)&&sourceRoom()&&nativeSaveUnknown()===false&&storedTerrainMatches(first)&&
+      native(false)&&sourceRoom()&&nativeSaveUnknown()===false;
   }
   if(!approved()||!native(false)||!sourceRoom()||!room.saveWorldNow('dispose')||!exactSaved(true)||
       world.frame!==0||room.members.size||world.physics.bodies.size)
@@ -340,6 +343,87 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
         world.ordinaryAssetCommitUnknownFor(store,roomId))throw Error('Joint native wildlife action unknown');
     return Object.freeze({status:'private-joint-native-wildlife-verdict' as const,verdict});
   }
+  // Original retained connection only. The terminal observation is not a
+  // file opener, restart recovery, a replacement world, or a live visit.
+  type ArchiveAtom=string|number|null|Uint8Array;
+  type ArchiveRow=Readonly<Record<string,ArchiveAtom>>;
+  type ArchivePin=Readonly<{
+    records:readonly ArchiveRow[];frame:number;terrainFrame:number;chunks:number;
+  }>;
+  let archive:ArchivePin|null=null;
+  function copyArchiveRow(raw:Readonly<Record<string,unknown>>|undefined):ArchiveRow|null{
+    if(!raw)return null;
+    const row:Record<string,ArchiveAtom>={};
+    for(const [name,value] of Object.entries(raw)){
+      if(value instanceof Uint8Array)row[name]=Uint8Array.from(value);
+      else if(value===null||typeof value==='string'||typeof value==='number'&&Number.isFinite(value))row[name]=value;
+      else return null;
+    }
+    return Object.freeze(row);
+  }
+  function equalArchiveRow(a:ArchiveRow,b:ArchiveRow){
+    const fields=Object.keys(a);
+    return fields.length===Object.keys(b).length&&fields.every(name=>{
+      const x=a[name],y=b[name];
+      return x instanceof Uint8Array?y instanceof Uint8Array&&sameBytes(x,y):Object.hasOwn(b,name)&&x===y;
+    });
+  }
+  function archiveCurrent(s:S){
+    return withdrawn&&!held&&!localWorkHold&&binding===null&&
+      ownsPermission(s,'read')&&allocationPin()&&SqliteDb.prototype.connection.call(originalStore)===db&&
+      schema.known(true,false)&&sourceRoom()&&isPhase('closed',1)&&nativeSaveUnknown()===false&&
+      room.status===RoomStatus.CLOSED&&room.worldSaveHost===world&&room.members.size===0&&
+      !world.physics.bodies.has(ownerId)&&room.playerState(ownerId)===undefined;
+  }
+  function readOriginalArchive(s:S):ArchivePin|null{
+    try{
+      if(!archiveCurrent(s)||!storedTerrainMatches())return null;
+      const finalFrame=world.frame,last=loadWorldState(store,roomId);
+      const terrainFrame=last?.frame;
+      if(!last?.fluid_blob||terrainFrame===undefined||!Number.isSafeInteger(terrainFrame)||
+          terrainFrame<0||terrainFrame>finalFrame||!Number.isSafeInteger(finalFrame))return null;
+      const chunks=world.grid.chunks.size;
+      // World/roof bytes were checked against the stopped original world
+      // above. Revalidate the same committed own reconnect, profile, bag and
+      // equipment together with both original persisted room auxiliaries.
+      const savedRoom=db.get('SELECT id,owner_id,status,world_seed,world_tick,saved_at FROM main.rooms WHERE id=?',[roomId]);
+      const savedPlayer=db.get('SELECT room_id,user_id,role,joined_at,last_seen_at,snapshot_blob FROM main.room_players WHERE room_id=? AND user_id=?',[roomId,ownerId]);
+      const savedOwn=db.get('SELECT id,level,exp,hp,max_hp,pos_x,pos_y,pos_z,dir,state_flag,weapon_id,ai_weapon_recipe_hash,held_item_id,carrying_entity_id,inventory_json,talent_json,updated_at FROM main.users WHERE id=?',[ownerId]);
+      const ownEquipment=db.get('SELECT user_id,equipment_json,saved_at FROM main.player_equipment_state WHERE user_id=?',[ownerId]);
+      const roomState=db.get('SELECT room_id,systems_json,depot_json,drops_json,wiring_json,mobs_json,saved_at FROM main.room_runtime_state WHERE room_id=?',[roomId]);
+      const systems=db.get('SELECT room_id,day_index,settled_json,key_count,saved_at FROM main.room_systems_state WHERE room_id=?',[roomId]);
+      if(savedRoom?.id!==roomId||savedRoom.owner_id!==ownerId||savedRoom.status!==RoomStatus.CLOSED||
+          savedRoom.world_seed!==NIGHT_KILN_PRIVATE_JOINT_SEED||
+          savedPlayer?.room_id!==roomId||savedPlayer.user_id!==ownerId||savedPlayer.role!=='OWNER'||
+          !(savedPlayer.snapshot_blob instanceof Uint8Array)||!savedPlayer.snapshot_blob.length||
+          savedOwn?.id!==ownerId||ownEquipment?.user_id!==ownerId||
+          roomState?.room_id!==roomId||systems?.room_id!==roomId)return null;
+      const ledger=observePlayerLedger(store,ownerId);
+      if(ledger.kind!=='canonical-empty'&&ledger.kind!=='canonical-positive')return null;
+      const records=[savedRoom,savedPlayer,savedOwn,ownEquipment,roomState,systems,{
+        room_id:last.room_id,seed:last.seed,biome:last.biome,size_cells:last.size_cells,
+        frame:terrainFrame,updated_at:last.updated_at,fluid_blob:last.fluid_blob,
+      }].map(copyArchiveRow);
+      if(records.some(row=>row===null)||!archiveCurrent(s)||world.frame!==finalFrame)return null;
+      return Object.freeze({records:Object.freeze(records.filter((row):row is ArchiveRow=>row!==null)),
+        frame:finalFrame,terrainFrame,chunks});
+    }catch{return null;}
+  }
+  function readClosedArchive(s:S){
+    const expected=archive;
+    if(busy||!expected)return deny('private-joint-archive-unconfirmed');
+    const actual=readOriginalArchive(s);
+    if(!actual||actual.frame!==expected.frame||actual.terrainFrame!==expected.terrainFrame||actual.chunks!==expected.chunks||
+        actual.records.length!==expected.records.length||actual.records.some((row,i)=>{
+          const prior=expected.records[i];
+          return !prior||!equalArchiveRow(row,prior);
+        }))
+      return deny('private-joint-archive-unconfirmed');
+    return Object.freeze({status:'own-private-joint-closed-archive-observed' as const,
+      frame:actual.frame,terrainFrame:actual.terrainFrame,chunks:actual.chunks,
+      publicEntry:false as const,resume:false as const});
+  }
+
   function finishExact(s:S){
     const a=nativeActor(s);
     if(!a||!binding||!bell||!sourceRoom())return deny('no-valid-joint-owner-to-finish');
@@ -368,6 +452,9 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     });
     if(!native(false)||!sourceRoom()||!isPhase('closed',1))throw Error('Joint close outcome unknown');
     withdrawn=true;
+    // Optional readback. Failure cannot negate or repeat the original
+    // confirmed save/close. No archive pin is issued for an uncertain close.
+    archive=readOriginalArchive(s);
     return Object.freeze({status:'private-joint-closed' as const});
   }
 
@@ -398,6 +485,7 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
       run(session,'presentation',()=>bell?.deliveredWarning(session,warning)??false),
     attackNativeWildlifeOwn:(session:S,target:unknown)=>run(session,'wildlife',()=>nativeWildAttack(session,target)),
     finishOwner:(session:S)=>run(session,'finish',()=>finishExact(session)),
+    readOwnClosedArchive:(session:S)=>readClosedArchive(session),
     status(){
       if(busy)return Object.freeze({status:'private-joint-busy' as const,publicEntry:false as const});
       if(held)return Object.freeze({status:'private-joint-native-held' as const,publicEntry:false as const});
@@ -414,7 +502,7 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     },
     withdraw(){
       if(busy)return false;
-      withdrawn=true;
+      withdrawn=true;archive=null;
       // Never guess at a final profile save, stop the closed private object.
       bell?.close();heat.withdraw();
       return true;
