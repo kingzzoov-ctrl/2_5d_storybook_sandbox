@@ -198,6 +198,9 @@ export interface NpcWorldPort {
     maxDist: number,
     exclude?: readonly string[],
   ): { mobKey: string; x: number; y: number; level: number } | null;
+  /** Current ordinary original near body only. No coordinate alias, alternate scan or new action. */
+  nearestMobForActiveBody?(npcId: string, x: number, y: number, maxDist: number,
+    exclude?: readonly string[]): ReturnType<NpcWorldPort['nearestMob']>;
   /**
    * 狩猎:结算一场战斗。`drops` 是 NPC 库存里「战利品」的**唯一**来源,守恒由**世界**保证
    * (掉落表与魔物的生死在世界手里);失败 ⇒ `won=false`、`drops` 为空。
@@ -819,7 +822,11 @@ export function createNpcSim(
     exclude: readonly string[] | undefined,
     nowMs: number,
   ): { mobKey: string; x: number; y: number; level: number } | null {
-    const raw: unknown = port.nearestMob(a.x, a.y, maxDist, exclude);
+    const native = ordinaryCraftHomeRoom === roomId && a.mode === 'NEAR' && a.stage === 'ADULT' &&
+      !a.gone && a.hp > 0 && !tethered(a) && port.nearestMobForActiveBody !== undefined;
+    const raw: unknown = native
+      ? port.nearestMobForActiveBody!(a.npcId, a.x, a.y, maxDist, exclude)
+      : port.nearestMob(a.x, a.y, maxDist, exclude);
     if (raw === null) return null;
     if (
       isRecord(raw) && typeof raw.mobKey === 'string' && typeof raw.x === 'number' && typeof raw.y === 'number' &&
