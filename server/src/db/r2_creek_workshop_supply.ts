@@ -19,6 +19,42 @@ export type CreekSupplyPortion=Readonly<{event:string;count:number;item:number}>
 type Hold=Readonly<{id:string;purpose:CreekWorkKind;state:'held'|'released'|'used';parts:readonly CreekSupplyPortion[];stockRevision:number}>;
 type Parts=Readonly<Partial<Record<(typeof PARTS)[number],number>>>;
 
+const supplyDdl=`
+    CREATE TABLE IF NOT EXISTS r2_creek_supply_revision(save TEXT,epoch TEXT,actor TEXT,rev INTEGER NOT NULL,
+      PRIMARY KEY(save,epoch,actor)) STRICT;
+    CREATE TABLE IF NOT EXISTS r2_creek_supply_lot(save TEXT,epoch TEXT,actor TEXT,event TEXT,request TEXT,kind TEXT NOT NULL,
+      item INTEGER NOT NULL,remaining INTEGER NOT NULL CHECK(remaining>=0),source TEXT,rev INTEGER NOT NULL,inputs_json TEXT NOT NULL,
+      PRIMARY KEY(save,epoch,actor,event), UNIQUE(save,epoch,actor,request)) STRICT;
+    CREATE TABLE IF NOT EXISTS r2_creek_supply_handoff(save TEXT,epoch TEXT,actor TEXT,id TEXT,purpose TEXT NOT NULL,
+      parts TEXT NOT NULL,stockRevision INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('held','released','used')),
+      PRIMARY KEY(save,epoch,actor,id)) STRICT;
+    CREATE UNIQUE INDEX IF NOT EXISTS r2_creek_supply_one_hold ON r2_creek_supply_handoff(save,epoch,actor) WHERE state='held';
+  `;
+
+/** Read-only exact original custody layout used to verify a signed D3 root. */
+export function hasOriginalCreekSupplyHandoffSchema(db:SqlConnection):boolean {
+  try {
+    const table='r2_creek_supply_handoff', active='r2_creek_supply_one_hold', pk='sqlite_autoindex_'+table+'_1';
+    const key=[table,active,pk], selection='name COLLATE NOCASE IN (?,?,?) OR tbl_name COLLATE NOCASE IN (?,?,?)';
+    if(db.all('SELECT name FROM sqlite_temp_schema WHERE '+selection,[...key,...key]).length!==0)return false;
+    const rows=db.all('SELECT name,type,tbl_name,sql FROM main.sqlite_schema WHERE '+selection,[...key,...key]);
+    const listed=db.all("PRAGMA main.table_list('r2_creek_supply_handoff')",[]), native=listed[0];
+    if(rows.length!==3||listed.length!==1||native?.schema!=='main'||native.name!==table||
+       native.type!=='table'||native.strict!==1)return false;
+    const normalize=(s:string)=>s.replace(/\s+/g,' ').trim().replace(/;$/,'')
+      .replace(/^CREATE (TABLE|UNIQUE INDEX) IF NOT EXISTS /,'CREATE $1 ');
+    const known=supplyDdl.split(';').map(normalize);
+    const matches=(name:string,type:string,prefix:string)=>{
+      const row=rows.find(o=>o.name===name&&o.type===type&&o.tbl_name===table);
+      const expect=known.find(sql=>sql.startsWith(prefix));
+      return typeof row?.sql==='string'&&expect!==undefined&&normalize(row.sql)===expect;
+    };
+    return matches(table,'table','CREATE TABLE '+table+'(')&&
+      matches(active,'index','CREATE UNIQUE INDEX '+active+' ON ')&&
+      rows.find(o=>o.name===pk&&o.type==='index'&&o.tbl_name===table)?.sql===null;
+  } catch {return false;}
+}
+
 /** Keep this port on the server. World proximity and identity are verified by
  * the assembly adapter; the settlement callback uses this same connection. */
 export function openCreekWorkshopSupply(db:SqlConnection,scope:CreekSupplyScope){
@@ -29,17 +65,7 @@ export function openCreekWorkshopSupply(db:SqlConnection,scope:CreekSupplyScope)
     if(!m.ok||Object.keys(m.consumed).length!==1||m.consumed[item]!==n||d?.station!==502||(d.output??1)!==yieldCount||
       Object.keys(d.recipe??{}).length!==1||d.recipeAnyTag?.length)throw new Error('Creek workshop recipe drift');
   }
-  db.transaction(()=>db.exec(`
-    CREATE TABLE IF NOT EXISTS r2_creek_supply_revision(save TEXT,epoch TEXT,actor TEXT,rev INTEGER NOT NULL,
-      PRIMARY KEY(save,epoch,actor)) STRICT;
-    CREATE TABLE IF NOT EXISTS r2_creek_supply_lot(save TEXT,epoch TEXT,actor TEXT,event TEXT,request TEXT,kind TEXT NOT NULL,
-      item INTEGER NOT NULL,remaining INTEGER NOT NULL CHECK(remaining>=0),source TEXT,rev INTEGER NOT NULL,inputs_json TEXT NOT NULL,
-      PRIMARY KEY(save,epoch,actor,event), UNIQUE(save,epoch,actor,request)) STRICT;
-    CREATE TABLE IF NOT EXISTS r2_creek_supply_handoff(save TEXT,epoch TEXT,actor TEXT,id TEXT,purpose TEXT NOT NULL,
-      parts TEXT NOT NULL,stockRevision INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('held','released','used')),
-      PRIMARY KEY(save,epoch,actor,id)) STRICT;
-    CREATE UNIQUE INDEX IF NOT EXISTS r2_creek_supply_one_hold ON r2_creek_supply_handoff(save,epoch,actor) WHERE state='held';
-  `));
+  db.transaction(()=>db.exec(supplyDdl));
   const lotTable=' FROM r2_creek_supply_lot WHERE save=? AND epoch=? AND actor=?';
   const q='SELECT event,item,remaining,source,rev,kind'+lotTable;
   const one=(actor:string,extra:string,values:readonly (string|number)[])=>db.get(q+extra,[...key,actor,...values]) as unknown as Lot|undefined;
