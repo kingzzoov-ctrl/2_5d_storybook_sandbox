@@ -138,7 +138,7 @@ import { bindOrdinaryV1LightPlateHold } from './net/actions/place_automation.ts'
 import { bindOrdinaryV1FixedAlchemyLedgerHold } from './net/actions/use_alchemy_furnace.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
 import { attachStoryWitness, bindOrdinaryV1HotAdultTalkEnd } from './net/actions/npc_talk.ts';
-import { RoomRuntime, bindOrdinaryV1PickupFullRead, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
+import { RoomRuntime, bindOrdinaryV1FinaleTownReturn, bindOrdinaryV1PickupFullRead, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
 import { AccessMode, RoomStatus, archiveWorldSnapshot, createUser, getUser } from './db/repo.ts';
 import type { DbLike } from './db/repo.ts';
 /* ★ task-70:生产入口终于有了 `driver.sqlite.ts` 的**消费者**。
@@ -795,6 +795,24 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
   if (deps.overworld === true && deps.design !== true && ownConnection !== null &&
       nativeStatus === true && db instanceof SqliteDb && host instanceof WorldSim) {
     bindOrdinaryV1PickupFullRead(runtime, host, db);
+    if (swordSource === undefined) {
+      // An unconfirmed file or authored site does not affect ordinary assembly.
+      try {
+        const file = ownConnection.all('PRAGMA database_list', []).find(row => row.name === 'main')?.file;
+        const hai = STORY_NPC_SPOTS['npc_lighthouse'], painter = STORY_NPC_SPOTS['npc_painter'];
+        if (typeof file === 'string' && file !== '' && file !== ':memory:' && hai !== undefined && painter !== undefined) {
+          const origin = overworld('v1'), island = REGION_DEFS.findIndex(r => r.id === 'islet');
+          const town = REGION_DEFS.findIndex(r => r.id === 'town');
+          const nativeRegion = (at: number) => (x: number, y: number) => at >= 0 && Number.isInteger(x) &&
+            Number.isInteger(y) && x >= 0 && y >= 0 && x < origin.size && y < origin.size &&
+            origin.region[y * origin.size + x] === at;
+          bindOrdinaryV1FinaleTownReturn(runtime, file, {
+            origin: { x: hai.x, y: hai.y, inRegion: nativeRegion(island) },
+            return: { x: painter.x, y: painter.y, inRegion: nativeRegion(town) },
+          });
+        }
+      } catch { /* Unconfirmed original save or map: retain only the existing talks. */ }
+    }
     bindOrdinaryV1ProgressionRead(host, (candidateDb, actorId) => {
       const member = runtime.members.get(actorId);
       return candidateDb === db && runtime.db === db && runtime.worldSaveHost === host &&
