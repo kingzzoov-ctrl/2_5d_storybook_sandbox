@@ -99,6 +99,16 @@
 
 **真五粒来源：** [#766](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/766) 已合：原本人同访已发布的真种、收、拾链可证当前至少五粒时，原作物读口列逐批未耗原单位；混扣/未知不出证。不分粮、不磨粉、不授章。仅静审，未运行。
 
+**三地服务地图：** [#768](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/768) 已合：[绯樱、云缆、回页发条城新版作者图](docs/R2-WLD-06-WIND-CLOUD-FOYER-SERVICE-TERRAIN.md)新增 52 格与真服务/回撤空间，封岩、旧路线及原 CLI 输出保持。九区已有独立可审地图本体，正式同档相连仍待接，未运行。
+
+**对话键防误用：** [#769](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/769) 已合：同一个已归原 NPC 对话的真实 T 按键，在离开 NPC 后的重复输入不再改用原道具；新按、触屏与原服务端不变。仅静审，未运行。
+
+**木剑私有发行记录：** [#770](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/770) 已合：只在显式本地私有新档原生版本，原 #711 真合成和本人原资产短存同根核实后记历史发行。旧/default 路不接，不认证现实账号、不证明现持有、不开放装备/耐久/技能。深静审，未运行。
+
+**轻触板原生作者投影：** [#771](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/771) 已合：独立作者脚本读取真实普通 V1 原格/Chunk 并用原 SPEC #401 创建私有无输出节点。不付料、不保存、不步进、不接普通安装或取回，工具未运行。
+
+**原双磨脚位：** [#772](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/772) 已合：仅原 M/N 试转前后加真实本体实际圆与地形/邻近身体占据核验，原中心、回执、旧水与通行不改。不开放真实磨粉，未运行。
+
 **普通居民与战斗：** [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
 **河原原批续播：** [#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
