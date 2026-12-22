@@ -91,6 +91,14 @@
 
 **原两粒余序：** [#761](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/761) 已合：原本人作物读口在同访真拾、连续原扣及冷热真包核实后可读首批剩余序号；确证耗尽为空，未知缺字段。不记当前五粒、不扣发、未接双磨/分粮。仅静审，未运行。
 
+**两地维护地形：** [#763](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/763) 已合：[夜窑与潮盐新版作者图](docs/R2-WLD-05-KILN-SALT-MAINTENANCE-TERRAIN.md)新增 40/57 格真实干路与空置候货、维护脚，保原物、封口和潮盐静态原水。仅作者选择，不接实机/故障/正式交通，未运行。
+
+**原出生稳定部件候选：** [#764](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/764) 已合：原普通双亲本人已核的真实出生，保存八槽稳定未绑定候选索引，原成长/接位沿原出生来源；不重选、无素材绑定、不推定旧谱系，不接普通渲染。仅静审，未运行。
+
+**本人主线离场存档：** [#765](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/765) 已合：原普通本人真实越区的原 FIFO 队头与同真实 raw 连接主动离场、#755 实空包俱可证时，只在原离场存档保原个人第4步。非队头、其它退出或未知原样，不改热账和原授予。双静审，未运行。
+
+**真五粒来源：** [#766](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/766) 已合：原本人同访已发布的真种、收、拾链可证当前至少五粒时，原作物读口列逐批未耗原单位；混扣/未知不出证。不分粮、不磨粉、不授章。仅静审，未运行。
+
 **普通居民与战斗：** [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
 **河原原批续播：** [#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
