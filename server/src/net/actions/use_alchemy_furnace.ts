@@ -76,6 +76,7 @@ import { ROOM_RECIPES } from '../../../../shared/constants/bosses.ts';
 import { ITEM_BY_ID, matchRecipeByTags } from '../../../../shared/constants/items.ts';
 import { ALCHEMY_FURNACE_ID, ALCHEMY_GALLERY_ID, DEW_ITEM_ID } from '../../../../shared/types/alchemy.ts';
 import { SETTLEMENT_LEDGER_CAPACITY, SETTLEMENT_ROOMS, settleKeyOf } from '../../systems/idempotency.ts';
+import { WorldSim } from '../../sim/world_sim.ts';
 import { ItemSourcePurpose } from '../anticheat.ts';
 import { authoritativeStock, bindItemSource, missingItemReadPort, unbindItemSource } from './item_source.ts';
 import type { ActionOutcome, EffectRecord, EffectValue, WorldSaveHost } from '../room.ts';
@@ -596,6 +597,31 @@ function brewTemplateProduct(
  * 站位判定:玩家当前必须在炼金室(`ALCHEMY_LAB`)里;通过 ⇒ `null`,否则返回要原样交出的拒绝回执。
  * 旧 `{ itemId }` 形态与新 `{ itemIds }` 合成共用这一份(取回 `{ collect }` 不判站位)。
  */
+/** Last slow-frame effects can only retain the old restriction. They do
+ * not prove this same native actor still stands inside a valid lab when the
+ * original raw materials are about to be taken. */
+function originalNativeLabStillHere(host:WorldSaveHost,actorId:string):boolean|undefined {
+  const bound=ordinaryV1FixedAlchemyLedgerHolds.get(host);
+  if(bound===undefined||bound.brew!==host.brewAtFurnace||!(host instanceof WorldSim))return undefined;
+  try{
+    const {grid,physics,frame}=host,body=physics.bodies.get(actorId);
+    const pose=WorldSim.prototype.playerPosition.call(host,actorId);
+    if(!pose||!body||body.id!==actorId||![pose.x,pose.y,pose.z].every(Number.isFinite))return false;
+    const rooms=WorldSim.prototype.rooms.call(host),cells=host.lastRoomCells;
+    if(rooms.length!==cells.length)return false;
+    const x=Math.floor(pose.x),y=Math.floor(pose.y);
+    // Match the original roomAtCell first non-null classified room and its
+    // actual world-cell list. Never accept a nearby or separately typed lab.
+    const i=rooms.findIndex((r,index)=>r.key!==null&&cells[index]?.some(c=>c.x===x&&c.y===y));
+    const site=cells[i];
+    if(i<0||rooms[i]?.key!==ALCHEMY_LAB_ROOM_KEY||!site)return false;
+    const contains=(id:number)=>site.some(c=>grid.objIdAt(c.x,c.y)===id);
+    return contains(ALCHEMY_FURNACE_ID)&&contains(ALCHEMY_GALLERY_ID)&&
+      host.grid===grid&&host.physics===physics&&host.frame===frame&&host.lastRoomCells===cells&&cells[i]===site&&
+      physics.bodies.get(actorId)===body&&body.x===pose.x&&body.y===pose.y&&body.z===pose.z;
+  }catch{return false;}
+}
+
 function labStandingRejection(host: WorldSaveHost, actorId: string): ActionOutcome | null {
   /* 3/4 站位:只认世界源慢帧的房间判定,不自己识别房间。
      ★ 第五轮 P2:`lastRoomEffects` 现在**声明在 `WorldSaveHost` 里** ⇒ 直接读宿主的,
@@ -632,6 +658,9 @@ function labStandingRejection(host: WorldSaveHost, actorId: string): ActionOutco
     };
   }
 
+  if(originalNativeLabStillHere(host,actorId)===false){
+    return {ok:false,kind:'INVALID',reason:'本次未确认你脚下仍是完整的炼金室，未投炉、未扣材料。'};
+  }
   return null;
 }
 
