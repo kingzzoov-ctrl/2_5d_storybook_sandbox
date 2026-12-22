@@ -28,6 +28,7 @@ import { RoomRuntime, RoomRegistry, type RoomRuntimeOptions, type WorldSaveHost 
 import { DT } from '../../../shared/types/physics.ts';
 import { AccessMode, writeEvent } from '../db/repo.ts';
 import type { DbLike } from '../db/repo.ts';
+import { assertOrdinaryR2RegionalDb } from '../db/driver.sqlite.ts';
 import { createHost, resolveAssembly } from '../index.ts';
 /* ★ P2(2026-11-21):模块级**侧账**的回收口。
    三本账(`chestsByRoom` / `PLACEMENTS` / `ROOM_PETS`,以及炼金订单的预占)住在
@@ -302,7 +303,9 @@ export function resolveRoomHost(deps?: NetPersistRoomOptions): WorldSaveHost | n
  */
 export function resolveRoomDb(deps?: NetPersistRoomOptions): DbLike | null {
   if (deps === undefined) return resolveAssembly().db;
-  return deps.db ?? null;
+  const db=deps.db??null;
+  assertOrdinaryR2RegionalDb(db); // This path can receive a prebuilt host and skip ordinary createHost.
+  return db;
 }
 
 export type RoomCreateOptions = {
