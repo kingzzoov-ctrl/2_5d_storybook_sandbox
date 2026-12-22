@@ -77,6 +77,14 @@
 
 **河原原生帧：** [#752](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/752) 已合：河原显式空名册也必须等本挂接原生首个真节拍，才确认当前附近为空；非空、合法空表、当前访次与四岗原读口不变。仅静审，未运行。
 
+**首镐原采集：** [#754](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/754) 已合：若本人真实首镐交付却漏过已接画面，同欢迎原回执与当前真任务账、包及实地图俱确认后才恢复原黄铜采集目标；不代采、不改任务/奖励。仅静审，未运行。
+
+**真实空包存档：** [#755](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/755) 已合：普通原生 SQLite 原规范正包同席实际扣至零时，原短长资产轨写规范空账；未知/容错旧账、新建、原 #395 合成空与 R2 不改，未确认保存不称落库。仅静审，未运行。
+
+**双端新版地图：** [#756](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/756) 已合：[双端作者地图与导出](docs/R2-WLD-03-CREEK-WINDPASS-NORTH-TERRAIN.md)有溪湾北坡 31 格、绯樱南坡 12 格与原生地形/水/双向干路的显式离线单图读取。旧 #529 已由此替代，正式房、过门及普通玩家入口未接；工具未运行。
+
+**拾麦后置对白：** [#757](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/757) 已合：原私有拾麦回执仅在本人同访、当前同体同帧近处真见禾子时附历史闲聊；不证明当前包、签收、任用或进章，不接普通入口。仅静审，未运行。
+
 **普通居民与战斗：** [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
 **河原原批续播：** [#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
