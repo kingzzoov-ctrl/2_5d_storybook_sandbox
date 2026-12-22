@@ -119,6 +119,8 @@
 
 [#744](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/744) 已合：普通本人饮用原 #612 净化饮仍真扣一瓶、即时回血并清整蛊；0 秒记录不再误带持续属性。保真实在效料理、记录计数和其它模式。仅静态复核，未运行。
 
+[#748](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/748) 已合：实际双磨版确认原 SQLite 连接空闲后才推进三房，水场已恢复不代表 SQL 空闲。原水场停写、核原号、去返程、关房与无磨版照旧。仅静态复核，未运行。
+
 [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
 
 [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
@@ -142,7 +144,7 @@
 
 **当前认领｜12 月 22 日 10:00 轮（北京时间）｜基线 `083aba9`**：仅静态推进；认领不等于运行验收。
 
-- `sol_host_1222` 执行中：[INT-03](R2-STEPS-HOST.md#r2-int-03)，双磨实际流体单步与结果不明时的同档停写。
+- `sol_host_1222` 执行中：[INT-04](R2-STEPS-HOST.md#r2-int-04)，现有私有同档连接、原访席和重绑撤权链（10:06，基线 `a956163`；INT-03 已合窄切 #748，未勾）。
 - `sol_world_1222` 执行中：[WLD-02](R2-STEPS-WORLD.md#r2-wld-02)，河原新增名册保留真实服务脚，初生站位与巡走分开。
 - `sol_quest_1222` 执行中：[QUE-06](R2-STEPS-STORY.md#r2-que-06)，普通线子项：同人首次交付与下一固定任务实状态。
 - `sol_combat_1222` 执行中：[CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02)，普通木剑、背包、耐久与技能的首个真实装备写口。
