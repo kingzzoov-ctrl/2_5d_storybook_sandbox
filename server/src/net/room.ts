@@ -90,6 +90,11 @@ import {
   loadPlayerEquipmentState,
   savePlayerLedgers,
   markRoomAssetMetadataLedger,
+  markOrdinaryFinaleTownLedger,
+  ordinaryFinaleTownNativeUsers,
+  isOrdinaryFinaleTownRoomId,
+  ordinaryFinaleTownFactOf,
+  ORDINARY_FINALE_REPORT_ID,
   type PlayerLedgerObservation,
   /* ★ WS-FND-165(B1):两段新落库口 ——
      1 `savePlayerSnapshots`(repo §18):等级 / 经验 / 天赋 / 位置 / 血量(玩家快照);
@@ -148,7 +153,7 @@ import type { StorefrontActionContext } from './actions/buy_item.ts';
 import type { PickupFullReadPort, PickupGroundPrefixPort } from './actions/material.ts';
 import { tameOwnerOf } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
-import { knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, restoreStoryWitness, storyWitnessOf, type NpcStoryMarks } from './actions/npc_talk.ts';
+import { knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalk, npcTalkLedgerOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, restoreStoryWitness, storyWitnessOf, type NpcStoryMarks } from './actions/npc_talk.ts';
 /* ★ WS-FND-131:世界换代时**顺带**给玩家睡眠登记换代(唯一的换代点在
    `dispatchAction` 的 RESET_WORLD 成功那一刻,见那里的注释)。
    ⚠️ 不引入运行时环:`actions/sleep.ts` 只 `import type` 本文件的类型(擦除)。 */
@@ -2443,6 +2448,34 @@ const unconfirmedStarterLedger = (kind: LedgerRestoreKind): boolean =>
   kind === 'read-error' || kind === 'unreadable' || kind === 'tolerated-empty';
 
 const nativeV1PickupRooms = new WeakMap<RoomRuntime, { host: WorldSim; db: SqliteDb }>();
+
+type OrdinaryFinaleTownStage = 'origin' | 'return';
+type OrdinaryFinaleTownSpot = Readonly<{ x: number; y: number; inRegion(x: number, y: number): boolean }>;
+type OrdinaryFinaleTownPin = Readonly<{
+  host: WorldSim;
+  db: SqliteDb;
+  connection: ReturnType<SqliteDb['connection']>;
+  file: string;
+  grid: WorldSim['grid'];
+  sites: Readonly<Record<OrdinaryFinaleTownStage, OrdinaryFinaleTownSpot>>;
+  issued: Set<string>;
+  returned: Set<string>;
+}>;
+const ordinaryFinaleTownRooms = new WeakMap<RoomRuntime, OrdinaryFinaleTownPin>();
+
+/** Optional observation of two original talks, bound only by the ordinary file assembly. */
+export function bindOrdinaryV1FinaleTownReturn(room: RoomRuntime, file: string,
+  sites: OrdinaryFinaleTownPin['sites']): void {
+  const native = nativeV1PickupRooms.get(room);
+  if (native === undefined || !isOrdinaryFinaleTownRoomId(room.id) || ordinaryFinaleTownRooms.has(room) ||
+      !sites.origin.inRegion(sites.origin.x, sites.origin.y) || !sites.return.inRegion(sites.return.x, sites.return.y)) return;
+  const connection = native.db.connection();
+  if (!ordinaryFinaleTownNativeUsers(connection, file, false)) return;
+  ordinaryFinaleTownRooms.set(room, {
+    ...native, connection, file, grid: native.host.grid, sites,
+    issued: new Set(), returned: new Set(),
+  });
+}
 
 /** The actual ordinary assembly binds this refusal-only read, not a pickup grant. */
 export function bindOrdinaryV1PickupFullRead(room: RoomRuntime, host: WorldSim, db: SqliteDb): void {
@@ -4999,6 +5032,8 @@ export class RoomRuntime {
         if (this.questUnread.has(actorId)) return { ok: false, kind: 'INVALID', reason: '账本暂时读不出来,稍后再试' };
       }
     }
+    const townReturn = action === RoomAction.NPC_TALK && handler === npcTalk
+      ? this.captureOwnFinaleTownTalk(actorId, payload.npcId) : undefined;
     const outcome = action === RoomAction.CRAFT ? (() => {
       const inventory: CraftInventoryScope = { persisted: undefined };
       try {
@@ -5027,7 +5062,73 @@ export class RoomRuntime {
        失败回执的形状一个字节都不动(既有断言不受影响)。 */
     // Private storefront replies leave room-wide notices for the next ordinary action receipt.
     if (action === RoomAction.BUY_ITEM && this.storefrontAdmissions.get(payload)?.actorId === actorId) return outcome;
+    if (outcome.ok && outcome.kind === 'OK' && townReturn?.(outcome.effect) === true) {
+      return this.withPartyReceipt({ ...outcome, effect: { ...outcome.effect, ownFinaleTownReturn: true } });
+    }
     return outcome.ok ? this.withPartyReceipt(outcome) : outcome;
+  }
+
+  private ordinaryFinaleTownRoot(): OrdinaryFinaleTownPin | undefined {
+    const root = ordinaryFinaleTownRooms.get(this);
+    return root !== undefined && this.db === root.db && this.worldSaveHost === root.host &&
+      this.state.roomId === this.id && root.host.roomId === this.id &&
+      root.host.saveToDb === WorldSim.prototype.saveToDb ? root : undefined;
+  }
+
+  private captureOwnFinaleTownTalk(actorId: string, npcId: ActionPayload['npcId']):
+      ((effect: ActionOutcome['effect']) => boolean) | undefined {
+    const stage: OrdinaryFinaleTownStage | undefined =
+      npcId === 'npc_lighthouse' ? 'origin' : npcId === 'npc_painter' ? 'return' : undefined;
+    const root = this.ordinaryFinaleTownRoot();
+    if (stage === undefined || root === undefined ||
+        (stage === 'origin' ? root.issued.has(actorId) : root.returned.has(actorId))) return undefined;
+    const wasFinaleDone = npcTalkLedgerOf(this.id, actorId).quests[ORDINARY_FINALE_REPORT_ID] === 'completed';
+    if (wasFinaleDone !== (stage === 'return')) return undefined;
+    const member = this.members.get(actorId), generation = this.memberGens.get(actorId);
+    const projection = this.playerState(actorId), physics = root.host.physics, body = physics.bodies.get(actorId);
+    if (member?.connected !== true || projection?.id !== actorId || body === undefined || body.id !== actorId ||
+        generation === undefined || this.visitLedgers.has(actorId) || this.questUnread.has(actorId) ||
+        !Number.isFinite(body.x) || !Number.isFinite(body.y) || !Number.isFinite(body.z)) return undefined;
+    const { x, y, z } = body, frame = this.state.meta.tick;
+    const spot = root.sites[stage];
+    if (!spot.inRegion(Math.floor(x), Math.floor(y))) return undefined;
+    const current = (): boolean => {
+      const vitals = root.host.vitalsOf(actorId);
+      return this.ordinaryFinaleTownRoot() === root && root.host.grid === root.grid && this.status === RoomStatus.OPEN &&
+        this.state.meta.tick === frame && !root.host.ordinaryAssetCommitUnknownFor(root.db, this.id) &&
+        this.members.get(actorId) === member && member.userId === actorId &&
+        member.connected && this.memberGens.get(actorId) === generation &&
+        this.playerState(actorId) === projection && root.host.physics === physics && physics.bodies.get(actorId) === body &&
+        body.x === x && body.y === y && body.z === z && vitals !== null && !vitals.downed &&
+        Number.isFinite(vitals.hp) && vitals.hp > 0 && !this.visitLedgers.has(actorId) && !this.questUnread.has(actorId);
+    };
+    if (!current()) return undefined;
+    return effect => {
+      if (effect === undefined || effect.npcId !== npcId || effect.x !== spot.x || effect.y !== spot.y ||
+          npcTalkLedgerOf(this.id, actorId).quests[ORDINARY_FINALE_REPORT_ID] !== 'completed') return false;
+      // A report really completes in one talk only after the original reward batch was allowed.
+      if (stage === 'origin' && (effect.questId !== ORDINARY_FINALE_REPORT_ID || effect.questKind !== 'report' ||
+          effect.questStatus !== 'available' || effect.questNow !== 'completed' || effect.turnedIn !== true ||
+          effect.rewardItemId !== 162 || effect.rewardCount !== 2 || root.issued.has(actorId))) return false;
+      try {
+        const conn = root.connection;
+        if (!current() || root.db.connection() !== conn || !ordinaryFinaleTownNativeUsers(conn, root.file, false)) return false;
+        const own = observePlayerLedger(root.db, actorId);
+        if ((own.kind !== 'canonical-positive' && own.kind !== 'canonical-empty') || !current() ||
+            root.db.connection() !== conn || !ordinaryFinaleTownNativeUsers(conn, root.file, false)) return false;
+        const quests = own.ledger.quests, fact = ordinaryFinaleTownFactOf(own);
+        if (stage === 'origin') {
+          // Do not manufacture provenance for previously stored ordinary completions.
+          if (quests[ORDINARY_FINALE_REPORT_ID] !== undefined || fact !== undefined) return false;
+          root.issued.add(actorId);
+          return false; // The original lighthouse receipt is unchanged.
+        }
+        if (quests[ORDINARY_FINALE_REPORT_ID] !== 2 || fact?.roomId !== this.id || fact.stage !== 1 ||
+            root.returned.has(actorId)) return false;
+        root.returned.add(actorId);
+        return true; // Meeting seen, not a database-commit receipt.
+      } catch { return false; }
+    };
   }
 
   /**
@@ -6586,6 +6687,7 @@ export class RoomRuntime {
       Map<string, PlayerLedgerSnapshot> {
     const out = new Map<string, PlayerLedgerSnapshot>();
     const ids = new Set<string>([...this.itemCounts.keys(), ...this.inventoryTotals.keys(), ...this.members.keys()]);
+    const finaleTown = source === ASSET_LEDGER_EXPORT ? this.ordinaryFinaleTownRoot() : undefined;
     for (const userId of ids) {
       const localCounts = this.itemCounts.get(userId);
       let counts = localCounts ?? new Map<number, number>();
@@ -6641,6 +6743,10 @@ export class RoomRuntime {
       // 没有本地明细时，上面的空 Map 只为携带任务元数据；真正扣到零的 Map 不作此标记。
       if (source === ASSET_LEDGER_EXPORT && this.db !== null && localCounts === undefined && total === 0) {
         markRoomAssetMetadataLedger(this.db, userId, ledger);
+      }
+      if (finaleTown !== undefined && !visit) {
+        markOrdinaryFinaleTownLedger(finaleTown.db, finaleTown.connection, finaleTown.file, userId, ledger, this.id,
+          finaleTown.issued.has(userId), finaleTown.returned.has(userId));
       }
       out.set(userId, ledger);
     }
