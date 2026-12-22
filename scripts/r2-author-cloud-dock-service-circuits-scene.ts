@@ -1,22 +1,16 @@
-import { BaseFluid } from '../shared/types/tile.ts';
 import {
-  buildCloudCableIslesScene, CLOUD_DOCK_CHAPTER, CLOUD_DOCK_MAP, CLOUD_DOCK_NODES, CLOUD_DOCK_ROADS,
-  CLOUD_DOCK_SITES, CLOUD_WIND_SCREEN,
+  buildCloudDockServiceCircuitsLayout, CLOUD_DOCK_CHAPTER, CLOUD_DOCK_MAP, CLOUD_DOCK_NODES, CLOUD_DOCK_ROADS,
+  CLOUD_DOCK_SITES, CLOUD_WIND_SCREEN, CLOUD_DOCK_SERVICE_CIRCUITS_MAP,
 } from '../server/src/world/chapters/cloud_cable_isles_scene.ts';
-import { withR2AuthorCoastPaving } from './r2-author-coast-paving.ts';
 import {
   authoredLateCell as c, authoredLateLine as line, authoredLateFixture as fixture,
   authoredLateReserve as reserve, type R2LateTerrainDraft,
 } from './r2-author-late-terrain-data.ts';
 
-export const CLOUD_DOCK_SERVICE_CIRCUITS_MAP='cloud-cable-isles-dry-service-circuits-study@1';
+export { CLOUD_DOCK_SERVICE_CIRCUITS_MAP } from '../server/src/world/chapters/cloud_cable_isles_scene.ts';
 
 export function buildR2CloudDockServiceCircuits(): R2LateTerrainDraft {
-  const base=buildCloudCableIslesScene(), n=CLOUD_DOCK_NODES;
-  if(base.width!==64||base.height!==40||base.engineSize!==64) throw Error('Cloud dock service underlay changed');
-  // The old two spine routes stay where they were. The two new arcs avoid
-  // their respective local cuts and do not reach an edge or a closed anchor.
-  const cells=withR2AuthorCoastPaving(base,[[6,10,11,11],[49,20,53,21]],BaseFluid.GRASS,22);
+  const base=buildCloudDockServiceCircuitsLayout(), n=CLOUD_DOCK_NODES, {cells}=base;
   const westWait=c(8,11), eastWait=c(53,21), leeCheck=c(49,24);
   return {
     region:CLOUD_DOCK_CHAPTER,mapVersion:CLOUD_DOCK_SERVICE_CIRCUITS_MAP,underlay:CLOUD_DOCK_MAP,
