@@ -701,7 +701,7 @@ function main(): void {
           // A correlated shelf reply is never an old hotkey buy, a local grant or quest progress.
           if (merchantShelf?.onActionResult(r) === true ||
               (r.action === 'BUY_ITEM' && (r.effect?.kind === 'merchant-catalog' || r.effect?.kind === 'merchant-purchase'))) return;
-          firstPick.gathered(r.action, r.ok, r.effect);
+          firstPick.gathered(r.action, r.ok, r.effect, r.action === 'GATHER' && r.kind === 'OK' ? npcPromptWelcome() : null);
           lastAction = describeActionResult(r);
           actionEntry.onActionResult(r);
           /* 炼金回执(含被拒)都递给触屏炼金面板:被拒也要让它的轮询停下。`alchemyPanel` 在下面才创建,回执是异步到的,那时早已初始化。 */
@@ -733,6 +733,7 @@ function main(): void {
            * ⚠️ 被拒(`ok === false`)时**不**写这一行:那会留下上一句话,
            *   看起来像"这次也说成功了"(与 `have_ledger` 不落被拒回执同一条纪律)。 */
           if (r.action === 'NPC_TALK' && r.ok) {
+            if (r.kind === 'OK') firstPick.observeTurnIn(npcPromptWelcome(), r.effect);
             const said = npcTalkTextOf(r.effect);
             if (said !== '') {
               lastNpcTalk = said;
@@ -879,6 +880,7 @@ function main(): void {
     const me = authoritativeCenter();
     return firstPick.read({ live: terrain.ready, playerId, me,
       npcs: npcList, ledger: npcQuestProgress, bag, chunks: terrain,
+      ownNpcWelcome: session?.ordinaryActionViewReady === true ? npcPromptWelcome() : null,
       talkTarget: me === null ? null : nearbyNpc(npcList, me.x, me.y)?.id ?? null });
   };
   const jellyAltar = ALTAR_PLACES.find((p) => p.offeringId === 734 && p.bossId === 'boss_jelly_king');
