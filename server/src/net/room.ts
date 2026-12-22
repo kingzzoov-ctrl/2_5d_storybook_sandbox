@@ -2424,10 +2424,16 @@ const ASSET_LEDGER_EXPORT = Symbol('assetLedgerExport');
 type LedgerRestoreKind = PlayerLedgerObservation['kind'] | 'no-db' | 'retained-local' | 'read-error';
 
 // Evidence from the original transport seat, not an entitlement to a gift.
+type OrdinaryNativeAssetBag = {
+  readonly isCurrent: () => boolean;
+  emptied: boolean;
+  travelAtLeave?: Readonly<{ rawSeatUse: symbol; read: () => 4 | null }>;
+};
+type RawTravelLeave = Readonly<{ seat: MemberSession; rawSeatUse: symbol }>;
 type OrdinaryStarterRead = {
   readonly generation: number;
   uncertain: boolean;
-  assetBag?: { readonly isCurrent: () => boolean; emptied: boolean };
+  assetBag?: OrdinaryNativeAssetBag;
 };
 const unconfirmedStarterLedger = (kind: LedgerRestoreKind): boolean =>
   kind === 'read-error' || kind === 'unreadable' || kind === 'tolerated-empty';
@@ -4301,6 +4307,15 @@ export class RoomRuntime {
 
   /** 主动离开(非掉线):立刻回收席位与快照。 */
   leave(userId: string): boolean {
+    return this.leaveMember(userId);
+  }
+
+  /** The raw adapter calls this only for the owning socket's incoming close. */
+  leaveRawSocket(userId: string, rawSeatUse: symbol): boolean {
+    return this.leaveMember(userId, rawSeatUse);
+  }
+
+  private leaveMember(userId: string, rawSeatUse?: symbol): boolean {
     const s = this.members.get(userId);
     if (!s) return false;
     if (this.status !== RoomStatus.CLOSED) {
@@ -4308,7 +4323,8 @@ export class RoomRuntime {
          反序的话离场者已从 `vitals` 里被摘掉 ⇒ 他这一局的血量/进度永远存不进去
          (库里留着的是上一版的旧值,而没有任何东西会报错)。
          `purgeSeat` 之后的下一次存档(周期 / 销毁)因此**不含这个幽灵实体**。 */
-      this.saveWorldNow('leave');
+      if (rawSeatUse === undefined) this.saveWorldNow('leave');
+      else this.attemptWorldSave('leave', { seat: s, rawSeatUse });
       /* ★ WS-FND-319(G35):离场前把这一个人的重连快照也刷成「此刻」(摘席位之后 `snapshotFor` 就编不出他了)。
          修前正常离场再回来,位置只回到上一次入场点。失败不抛,只留 `lastReconnectRefresh`。 */
       this.refreshReconnectSnapshots('leave', userId);
@@ -4600,6 +4616,9 @@ export class RoomRuntime {
   disconnect(userId: string): boolean {
     const s = this.members.get(userId);
     if (!s || !s.connected) return false;
+    // The optional leave proof belongs to the original connected seat use.
+    const assetBag = this.ordinaryStarterReads.get(s)?.assetBag;
+    if (assetBag !== undefined) delete assetBag.travelAtLeave;
     const now = this.clock.nowMs();
     s.connected = false;
     s.token = null;
@@ -5321,7 +5340,7 @@ export class RoomRuntime {
    * 同一 null 契约)。这不是「两份实现」:写入点始终只有这一处,
    * 分支判据是「有没有世界」。
    */
-  applyMove(userId: string, intent: Omit<MoveIntent, 'playerId'>): Verdict {
+  applyMove(userId: string, intent: Omit<MoveIntent, 'playerId'>, rawSeatUse?: symbol): Verdict {
     /* ★ WS-FND-135(P1):快照必须在 `ac.move` **之前**取 —— 它放行时会把两样东西
        一起推进:`s.window`(窗口式移速的时间轴)与水位(`lastX/Y/Z` + `lastMoveTick`)。
        而「世界是否**接受**这组坐标」要等下面那一行 `applyPlayerMove` 的返回值。 */
@@ -5452,7 +5471,16 @@ export class RoomRuntime {
     const authBefore = this.hostPositionOf(userId);
     let worldAccepted = true;
     if (host !== null && typeof host.applyPlayerMove === 'function') {
-      worldAccepted = host.applyPlayerMove(userId, intent.x, intent.y, intent.z) !== false;
+      const native = rawSeatUse === undefined ? undefined : nativeV1PickupRooms.get(this);
+      const seat = native === undefined ? undefined : this.members.get(userId);
+      const bag = seat?.connected === true ? this.ordinaryStarterReads.get(seat)?.assetBag : undefined;
+      worldAccepted = rawSeatUse !== undefined && bag?.emptied === true && native !== undefined && native.host === host &&
+        host.applyPlayerMove === WorldSim.prototype.applyPlayerMove && authBefore !== null &&
+        this.status === RoomStatus.OPEN && !this.questUnread.has(userId)
+        ? native.host.applyPlayerMove(userId, intent.x, intent.y, intent.z, (read) => {
+          if (this.ordinaryExactEmptyBag(userId) === bag) bag.travelAtLeave = { rawSeatUse, read };
+        })
+        : host.applyPlayerMove(userId, intent.x, intent.y, intent.z) !== false;
     }
     if (!worldAccepted && authBefore !== null) {
       /* 回滚窗口与水位(不是「保留一部分」):幻影坐标不许成为下一包的基准。
@@ -6512,7 +6540,17 @@ export class RoomRuntime {
     return this.collectPlayerLedgers();
   }
 
-  private collectPlayerLedgers(source?: typeof ASSET_LEDGER_EXPORT): Map<string, PlayerLedgerSnapshot> {
+  private ordinaryExactEmptyBag(userId: string): OrdinaryNativeAssetBag | undefined {
+    const seat = this.members.get(userId);
+    const assetBag = seat === undefined ? undefined : this.ordinaryStarterReads.get(seat)?.assetBag;
+    const counts = this.itemCounts.get(userId);
+    return assetBag?.emptied === true && assetBag.isCurrent() && this.inventoryTotals.get(userId) === 0 &&
+      counts !== undefined && counts.size > 0 &&
+      [...counts].every(([id, n]) => Number.isSafeInteger(id) && id > 0 && n === 0) ? assetBag : undefined;
+  }
+
+  private collectPlayerLedgers(source?: typeof ASSET_LEDGER_EXPORT, leaving?: RawTravelLeave):
+      Map<string, PlayerLedgerSnapshot> {
     const out = new Map<string, PlayerLedgerSnapshot>();
     const ids = new Set<string>([...this.itemCounts.keys(), ...this.inventoryTotals.keys(), ...this.members.keys()]);
     for (const userId of ids) {
@@ -6539,17 +6577,20 @@ export class RoomRuntime {
       const quests = npcTalkQuestCodesOf(this.id, userId);
       /* ★ WS-FND-318(G30):主线进度也是「非空账」的一项 —— 背包清空、没接差事、只剩主线进度的玩家同样要落盘,
          否则这类玩家的进度只活在内存里(修前的形态)。没推进过 / 没挂账本 ⇒ 0 ⇒ 快照里**没有** `mainline` 键,落盘字节与改前相同。 */
-      const mainline = this.mainlineCompletedFor(userId);
+      const completed = this.mainlineCompletedFor(userId);
+      // Only the existing write before this exact connected owner leaves may
+      // carry the genuine queued travel fact; never advance the live ledger here.
+      const pendingTravel = completed === 3 && leaving !== undefined && leaving.seat.userId === userId && leaving.seat.connected &&
+        this.members.get(userId) === leaving.seat && !this.questUnread.has(userId)
+        ? this.ordinaryExactEmptyBag(userId)?.travelAtLeave : undefined;
+      const mainline = pendingTravel !== undefined && pendingTravel.rawSeatUse === leaving?.rawSeatUse &&
+        pendingTravel.read() === 4 ? 4 : completed;
       /* ★ L7:见证过 Boss 也是「非空账」的一项 —— 背包清空、没接差事、没推进主线、只见证过 Boss 的玩家同样要落盘。
          没见证 ⇒ 空数组 ⇒ 判据与快照都与改前相同。 */
       const witness = storyWitnessOf(this.id, userId);
       if (!visit && sum === 0 && total === 0 && Object.keys(quests).length === 0 && mainline === 0 && witness.length === 0) {
-        if (source !== ASSET_LEDGER_EXPORT || this.questUnread.has(userId)) continue;
-        const seat = this.members.get(userId);
-        const assetBag = seat === undefined ? undefined : this.ordinaryStarterReads.get(seat)?.assetBag;
-        if (assetBag?.emptied !== true || !assetBag.isCurrent() || this.inventoryTotals.get(userId) !== 0 ||
-            localCounts === undefined || localCounts.size === 0 ||
-            [...localCounts].some(([id, n]) => !Number.isSafeInteger(id) || id <= 0 || n !== 0)) continue;
+        if (source !== ASSET_LEDGER_EXPORT || this.questUnread.has(userId) ||
+            this.ordinaryExactEmptyBag(userId) === undefined) continue;
         // This is a real zero, not synthetic metadata and not dropped tombstones.
         counts = new Map<number, number>();
       }
@@ -6603,7 +6644,7 @@ export class RoomRuntime {
    * ## 为什么只在「本房间没有这个人的账」时才读
    * 内存账永远不比库旧:
    * ```text
-   * 离场前已经存过一次(leave() 先 saveWorldNow('leave') 再 purgeSeat)
+   * 离场前已经存过一次(leave() 先原生世界保存，再 purgeSeat)
    * 存失败时库里那份才是**更旧的**(失败已记账,但没有改库)
    * ```
    * ⇒ 无条件覆盖写会把「这一局刚产出的东西」抹成「上一次的存档」。
@@ -6807,7 +6848,7 @@ export class RoomRuntime {
     return this.attemptWorldSave(reason) === 'saved';
   }
 
-  private attemptWorldSave(reason: AutosaveReason): WorldSaveAttempt {
+  private attemptWorldSave(reason: AutosaveReason, leaving?: RawTravelLeave): WorldSaveAttempt {
     if (this.status === RoomStatus.CLOSED) return 'not-applicable';
     const db = this.db;
     const host = this.worldSaveHost;
@@ -6835,7 +6876,7 @@ export class RoomRuntime {
          **同一次写入、同一个落点** —— 存档动作仍然只有一个实现。
          传的是**导出结果**(空账就是空 Map):「这一次写了几份」由报告如实带出来,
          不在这里猜,也不另开第二条存档路径。 */
-      const playerLedgers = this.collectPlayerLedgers(ASSET_LEDGER_EXPORT);
+      const playerLedgers = this.collectPlayerLedgers(ASSET_LEDGER_EXPORT, reason === 'leave' ? leaving : undefined);
       const readNativeOmission = yieldedLedgerAtMs !== null && this.canUseIntervalLedgerHost(host)
         && db instanceof SqliteDb && db.connection().nativeTransactionStatusSupported === true
         ? bindNativeLongPlayerSnapshotOmission(host, db, this.id) : null;
