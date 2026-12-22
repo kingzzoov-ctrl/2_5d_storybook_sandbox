@@ -32,6 +32,58 @@ const same=(a:Scope,b:Scope)=>a.worldNamespace===b.worldNamespace&&a.contentRevi
   a.worldSaveId===b.worldSaveId&&a.saveEpoch===b.saveEpoch&&a.mapVersion===b.mapVersion;
 const no=(reason:string)=>Object.freeze({status:'denied' as const,reason});
 const sqlKey='world_save=? AND save_epoch=? AND content_rev=?';
+// One original DDL source for cold verification and the unchanged installer.
+const postDdl=`CREATE TABLE IF NOT EXISTS r2_creek_post_installation (
+      world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL, map TEXT NOT NULL, station_pack TEXT NOT NULL,
+      PRIMARY KEY(world_save,save_epoch,content_rev)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS r2_creek_post_consignment (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL,
+      actor TEXT NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('sealed','stamped','received','returned'))
+    ) STRICT;
+    CREATE UNIQUE INDEX IF NOT EXISTS r2_creek_post_single_open_or_received
+      ON r2_creek_post_consignment(world_save,save_epoch,content_rev,actor) WHERE phase!='returned';
+    -- A reclaimed parcel retains its original stamp but can only go back to P.
+    -- seq is the immutable global primary key of the original consignment.
+    CREATE TABLE IF NOT EXISTS r2_creek_post_reclaim (
+      seq INTEGER PRIMARY KEY REFERENCES r2_creek_post_consignment(seq)
+    ) STRICT;`;
+const postSchemaTables=['r2_creek_post_installation','r2_creek_post_consignment','r2_creek_post_reclaim'] as const;
+const postOpenIndex='r2_creek_post_single_open_or_received';
+const postInstallPk='sqlite_autoindex_r2_creek_post_installation_1';
+
+/** The original paid-custody layout only. Read-only and never an authority by itself. */
+export function hasOriginalFormalCreekPostSchema(db:SqlConnection):boolean {
+  try {
+    const dbs=db.all('PRAGMA database_list',[]), main=dbs.filter(r=>r.name==='main');
+    if(db.nativeTransactionStatusSupported!==true||main.length!==1||main[0]?.seq!==0||
+       typeof main[0]?.file!=='string'||main[0].file===''||
+       dbs.some(r=>r.name!=='main'&&r.name!=='temp')||
+       db.get('PRAGMA foreign_keys',[])?.foreign_keys!==1||
+       db.get('PRAGMA ignore_check_constraints',[])?.ignore_check_constraints!==0||
+       db.get('PRAGMA writable_schema',[])?.writable_schema!==0)return false;
+    const names=[...postSchemaTables,postOpenIndex,postInstallPk];
+    const marks=names.map(()=>'?').join(',');
+    const namesOrTargets=`name COLLATE NOCASE IN (${marks}) OR tbl_name COLLATE NOCASE IN (${marks})`;
+    if(db.all('SELECT name FROM sqlite_temp_schema WHERE '+namesOrTargets,[...names,...names]).length!==0)return false;
+    const mainObjects=db.all('SELECT name,type,tbl_name,sql FROM main.sqlite_schema WHERE '+namesOrTargets,[...names,...names]);
+    if(mainObjects.length!==5)return false;
+    const normalize=(sql:string)=>sql.replace(/\s+/g,' ').trim().replace(/;$/,'')
+      .replace(/^CREATE (TABLE|UNIQUE INDEX) IF NOT EXISTS /,'CREATE $1 ');
+    const ddl=postDdl.split(';').map(part=>part.slice(part.indexOf('CREATE '))).map(normalize);
+    for(const name of postSchemaTables){
+      const tables=db.all(`PRAGMA main.table_list('${name}')`,[]), table=tables[0];
+      const obj=mainObjects.find(o=>o.name===name&&o.type==='table'&&o.tbl_name===name);
+      const def=ddl.find(d=>d.startsWith(`CREATE TABLE ${name} (`));
+      if(tables.length!==1||table?.name!==name||table.schema!=='main'||table.type!=='table'||table.strict!==1||
+        typeof obj?.sql!=='string'||def===undefined||normalize(obj.sql)!==def)return false;
+    }
+    const index=mainObjects.find(o=>o.name===postOpenIndex&&o.type==='index'&&o.tbl_name===postSchemaTables[1]);
+    const def=ddl.find(d=>d.startsWith(`CREATE UNIQUE INDEX ${postOpenIndex} `));
+    const pk=mainObjects.find(o=>o.name===postInstallPk&&o.type==='index'&&o.tbl_name===postSchemaTables[0]);
+    return typeof index?.sql==='string'&&def!==undefined&&normalize(index.sql)===def&&pk?.sql===null;
+  } catch {return false;}
+}
 
 /** For irreversible D2 work only. A body position alone may be a downed player. */
 export function hasCreekPostWorkVitals(world:Partial<Pick<WorldSim,'vitalsOf'>>,actorId:string):boolean {
@@ -51,21 +103,7 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
   if(!registered&&!host.installationApproved())return null;
   if(!planFormalCreekPostStations(scope.mapVersion,cells,water,false))throw Error('Cannot install postal fixtures over occupied or wet ground');
   db.transaction(()=>{
-    db.exec(`CREATE TABLE IF NOT EXISTS r2_creek_post_installation (
-      world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL, map TEXT NOT NULL, station_pack TEXT NOT NULL,
-      PRIMARY KEY(world_save,save_epoch,content_rev)
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS r2_creek_post_consignment (
-      seq INTEGER PRIMARY KEY AUTOINCREMENT, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL,
-      actor TEXT NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('sealed','stamped','received','returned'))
-    ) STRICT;
-    CREATE UNIQUE INDEX IF NOT EXISTS r2_creek_post_single_open_or_received
-      ON r2_creek_post_consignment(world_save,save_epoch,content_rev,actor) WHERE phase!='returned';
-    -- A reclaimed parcel retains its original stamp but can only go back to P.
-    -- seq is the immutable global primary key of the original consignment.
-    CREATE TABLE IF NOT EXISTS r2_creek_post_reclaim (
-      seq INTEGER PRIMARY KEY REFERENCES r2_creek_post_consignment(seq)
-    ) STRICT;`);
+    db.exec(postDdl);
     const e=db.get('SELECT map,station_pack FROM r2_creek_post_installation WHERE '+sqlKey,prefix);
     if(e&&(e.map!==scope.mapVersion||e.station_pack!==CREEK_POST_STATIONS_VERSION))throw Error('Postal installation belongs to another version');
     if(!e)db.run('INSERT INTO r2_creek_post_installation VALUES(?,?,?,?,?)',[...prefix,scope.mapVersion,CREEK_POST_STATIONS_VERSION]);
