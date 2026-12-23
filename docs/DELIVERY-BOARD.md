@@ -132,6 +132,12 @@
 
 - [#861](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/861) 原显式内存手机红砖实制成功但不入陈列的说明修复；文件房 #709 和原配方、失败不动。未运行。
 
+- [#863](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/863) 原 C1 本人未开工换线真托管/首水及提交回读，无新路、退料或奖励；未运行。
+
+- [#864](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/864) 普通真实成年后辈在原两件合法近似评分闲活中按本人性格取舍，无新岗位、存档或奖励；未运行。
+
+- [#865](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/865) 手机悬赏头顶标记只读当前本人实包与原列表，原刷新、价格与权限不改；未运行。
+
 - [#841](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/841) 已合：既有明确非交易的河原私版名册使用原生世界的真实移动、地形和到岗读口，不带原采猎、配方或食物端口；原本人活体、脑状态、日班和普通默认行为不改，不新增居民或打开晨曦。仅静审，未运行。
 
 - [#843](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/843) 已合作者资料：[晨曦首班四位完整居民](R2-NPC-01-DAWN-FIRST-CAST.author.json) 有候选稳定键、真实原办理脚、候班路线与条件对白，不是已批准或已挂载人员/岗位。仅文档，未运行。
