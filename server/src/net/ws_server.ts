@@ -83,6 +83,7 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { createHash } from 'node:crypto';
 import type { Socket } from 'node:net';
+import { isOriginalOrdinaryPlayWriterRoom } from './original_ordinary_play_writer_mount.ts';
 /* ★ 2026-11-14(task-85 分片 2):上行二进制**真解析**。
  *
  * ## 为什么**必须** import 而不是在这里自己写一份
@@ -1251,6 +1252,8 @@ export function defaultWsLog(line: string): void {
   try { console.error(line); } catch { /* 控制台不可用时不抛 */ }
 }
 export async function startWsServer(opts: WsServerOptions): Promise<WsServerHandle> {
+  if(isOriginalOrdinaryPlayWriterRoom(opts.room))
+    throw Error('The original owned normal play room requires its selected authenticated direct TLS adapter');
   if (opts.room.requiresPrivateSwordLoopback?.() === true && opts.loopbackOnly !== true) {
     throw Error('Private V1 sword source requires the loopback listener');
   }
