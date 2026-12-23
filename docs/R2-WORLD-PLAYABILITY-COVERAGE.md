@@ -9,6 +9,8 @@
 - [通用区域登记](../server/src/world/r2_production_regions.ts)仍为 **9 个区域、3 个受信可登记版**（镇、溪湾、河原），[正式首章登记](../server/src/world/r2_region_content_registry.ts)仍只列晨曦和溪湾。[#845](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/845) 的独立河原专版只允许报告局部里程碑，不扩登记白名单或补整章。**普通 R2 入口仍为 0/9。**
 - [#756](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/756)、[#760](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/760)、[#763](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/763)、[#768](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/768)陆续补入真实作者地形；[#781](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/781)还汇入[后五区同源地图与封存读回底座](R2-LATE-SEALED-NATIVE-TERRAIN-MANIFEST.md)。有可读地块不等于已安装、入席、过门或有本地任务。普通 V1 的旧世界与差事仍可作参照，但不供 R2 个人原件、来向或批准凭证。
 
+**统一地图单列，未计入下表已合栏。** 同一原生图的九区 8 条双向步行边已过双独立静审，其中 7 条对应原 16 项接缝合同；新糖汐支路只达内陆，不是靠泊、运输或原航线交接。候选待窄批，未合、未装房、未启用或测试。手机与原席暖回、真站所读取分开候审，不改普通 R2 入口 0/9。见[世界执行卡](R2-STEPS-WORLD.md#r2-wld-03)。
+
 ## 九区现况与下一张地理卡
 
 | 地区 | 正式分支当前所到范围 | 独审候选与待做的真实地图/业务 |
