@@ -119,8 +119,8 @@ class RoomDb extends SqliteDb {
 }
 
 export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomain,
-    rooms:Record<Exclude<Area,'crimson-windpass'>,string|undefined>&Partial<Record<'crimson-windpass',string>>,
-    maps:Record<Exclude<Area,'crimson-windpass'>,string>&Partial<Record<'crimson-windpass',string>>,
+    rooms:Record<Exclude<Area,'crimson-windpass'|'night-kiln'>,string|undefined>&Partial<Record<'crimson-windpass'|'night-kiln',string>>,
+    maps:Record<Exclude<Area,'crimson-windpass'|'night-kiln'>,string>&Partial<Record<'crimson-windpass'|'night-kiln',string>>,
     available:()=>boolean,canWrite:()=>boolean) {
   // users.id is file-wide. Scoping the PK by room, epoch or revision would
   // allow two owners to mutate the same users row. No expiry or login takeover.
@@ -199,7 +199,12 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
   const adapter=(region:Area)=>new RoomDb(db,roomFor(region),(actor,inventory)=>check(region,actor,inventory));
   const highBank=rooms['orchard-valley']?adapter('orchard-valley'):null;
   const windpass=rooms['crimson-windpass']?adapter('crimson-windpass'):null;
+  const kiln=rooms['night-kiln']?adapter('night-kiln'):null;
   const adapters={'dawn-town':adapter('dawn-town'),'creek-bay':adapter('creek-bay'),
+    get 'night-kiln'():RoomDb{
+      if(!kiln)throw Error('Private K0 writer is not installed');
+      return kiln;
+    },
     get 'crimson-windpass'():RoomDb{
       if(!windpass)throw Error('Windpass writer is not installed');
       return windpass;
@@ -307,6 +312,31 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
     },
     holdPrivateWindpassBambooFrame(){
       windpass?.holdPrivateBambooFrame();
+    },
+    /** Private selected south pair only. Captures the exact original mounted
+     * object and native rows without availability/provider callbacks. */
+    pinPrivateCreekKilnSouthWriter(actor:string,region:'creek-bay'|'night-kiln',visit:number,
+        sourceProfile:string,inside:boolean,verifyHandoff:boolean){
+      const seat=mounted.get(actor),kiln=rooms['night-kiln'];
+      if(!seat||seat.region!==region||seat.visit!==visit||!kiln?.startsWith('r2:kiln-south-active:')||
+          sourceProfile===rooms[region]||
+          (sourceProfile!==rooms['dawn-town']&&sourceProfile!==rooms['creek-bay']&&sourceProfile!==kiln))return null;
+      const current=(active:boolean)=>{
+        try{
+          if(mounted.get(actor)!==seat||db.nativeTransactionStatusSupported!==true||
+              db.isTransactionActive?.()!==active||!exactOriginalCreekWitnessTable(db,table,writerDdl,true,true))
+            return false;
+          const rows=db.all(`SELECT ledger_hash,profile_room,profile_hash FROM main.${table}
+            JOIN main.r2_dawn_creek_active_visit USING(world_save,save_epoch,content_rev,actor,region,map,visit)
+            WHERE ${scope} LIMIT 2`,args(actor,region,visit));
+          const users=db.all('SELECT inventory_json FROM main.users WHERE id=? LIMIT 2',[actor]),row=rows[0];
+          return rows.length===1&&users.length===1&&row?.profile_room===sourceProfile&&
+            row.ledger_hash===digest(users[0]?.inventory_json)&&
+            (!verifyHandoff||row.profile_hash===profileDigest(actor,sourceProfile))&&
+            mounted.get(actor)===seat&&db.isTransactionActive?.()===active;
+        }catch{return false;}
+      };
+      return current(inside)?current:null;
     },
     /** Commit the source of the final reconnect blob even for a same-room exit.
      * reserve() may stage a target writer, never publish a member here. */
