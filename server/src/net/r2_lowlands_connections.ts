@@ -3,7 +3,11 @@
 import { dawnBenchRequest } from './r2_dawn_bench.ts';
 import { pinOriginalLowlandsVerifiedTransport } from './r2_lowlands_verified_provider.ts';
 import { isOriginalDirectTlsHttp1Socket } from './r2_lowlands_direct_tls_observation.ts';
-import { assembleR2LowlandsRuntime,assembleR2LowlandsCreekKilnSouth,type R2LowlandsAuthority,
+import { claimFreshOriginalFormalLowlandsFile, type FormalOriginalFileProof,
+  type FreshOriginalFormalLowlandsFile } from '../db/driver.sqlite.ts';
+import { selectOriginalFormalDirectMiddleware,originalFormalMiddlewarePolicy,type OriginalFormalSelectedMiddleware } from './r2_lowlands_trusted_upgrade_bridge.ts';
+import type { TLSSocket } from 'node:tls';
+import { assembleOriginalFormalExclusiveLowlandsRuntime, assembleR2LowlandsRuntime,assembleR2LowlandsCreekKilnSouth,type R2LowlandsAuthority,
   type CreekKilnSouthAuthority,type CreekKilnSouthSelection } from './r2_lowlands_runtime.ts';
 import type { FormalDawnCreekDomain, TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 
@@ -37,10 +41,27 @@ export function assembleR2LowlandsCreekKilnSouthConnections<C extends object>(
     options:ConnectionOptions,host:SouthProvider<C>,choice:CreekKilnSouthSelection){
   return assembleR2LowlandsConnectionsCore(options,host,Object.freeze({host,choice:Object.freeze({...choice})}));
 }
+/** Explicit server-only native assembly. No default owner file, middleware,
+ * listener, restart or transport is chosen here. Old adapters never use it. */
+export function assembleOriginalFormalLowlandsConnections(options:ConnectionOptions,
+    host:LowlandsConnectionHost<TLSSocket>,file:FreshOriginalFormalLowlandsFile,exactMiddleware:object){
+  const ingress=selectOriginalFormalDirectMiddleware(exactMiddleware,options.db,options.domain,host);
+  if(!ingress)throw Error('No configured original formal direct middleware on the selected file');
+  const owner=claimFreshOriginalFormalLowlandsFile(file,options.db,options.ownerId,options.domain);
+  if(!owner)throw Error('No fresh original formal owner claim on this connection');
+  return assembleR2LowlandsConnectionsCore(options,host,null,Object.freeze({owner,ingress}));
+}
 function assembleR2LowlandsConnectionsCore<C extends object>(
-    options:ConnectionOptions,host:LowlandsConnectionHost<C>,south:SouthIngress<C>|null){
+    options:ConnectionOptions,host:LowlandsConnectionHost<C>,south:SouthIngress<C>|null,
+    formal:Readonly<{owner:FormalOriginalFileProof;ingress:OriginalFormalSelectedMiddleware}>|null=null){
   const domain=Object.freeze({...options.domain}),selectedOwner=south===null?null:options.ownerId;
   const originalRaw=options.db;
+  const directPolicy=formal===null?null:originalFormalMiddlewarePolicy(formal.ingress);
+  if(formal!==null&&!directPolicy)throw Error('No exact original formal provider policy');
+  // Only the explicit TLSSocket-typed factory can set formal; read() also
+  // checks the real socket. Keep the original policy functions, not wrappers.
+  const verification:Pick<LowlandsConnectionHost<C>,'resolve'|'presence'|'hasOwnCharacter'>=
+    directPolicy===null?host:directPolicy as unknown as Pick<LowlandsConnectionHost<C>,'resolve'|'presence'|'hasOwnCharacter'>;
   const slots=new Map<string,Slot<C>>();
   const index=new WeakMap<LowlandsHandle,Slot<C>>();
   // Reverse ownership is only by the actual in-process connection object.
@@ -50,13 +71,13 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
   let joining:{connection:C;grant:LowlandsGrant}|null=null;
   function read(c:C):LowlandsGrant|null {
     try {
-      if(!c||typeof c!=='object'||closed.has(c))return null;
-      const a=host.resolve(c);
+      if(!c||typeof c!=='object'||closed.has(c)||(formal!==null&&!isOriginalDirectTlsHttp1Socket(c)))return null;
+      const a=verification.resolve(c);
       if(!a||!key(a.actorId)||!key(a.grantId)||(selectedOwner!==null&&a.actorId!==selectedOwner)||a.worldNamespace!==domain.worldNamespace||
           a.worldSaveId!==domain.worldSaveId||a.saveEpoch!==domain.saveEpoch||
           a.contentRevision!==domain.contentRevision)return null;
       const grant=Object.freeze({...domain,actorId:a.actorId,grantId:a.grantId});
-      const p=host.presence(grant);
+      const p=verification.presence(grant);
       return p.state==='live'&&p.connection===c&&!closed.has(c)?grant:null;
     } catch {return null;}
   }
@@ -93,7 +114,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
   function detached(slot:Slot<C>):'grace'|'revoked'|'unknown' {
     if(slot.binding||slots.get(slot.grant.actorId)!==slot)return 'unknown';
     try {
-      const p=host.presence(slot.grant);
+      const p=verification.presence(slot.grant);
       return p.state==='revoked'||p.state==='grace'?p.state:'unknown';
     } catch {return 'unknown';}
   }
@@ -142,7 +163,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       const slot=slots.get(actor);
       return slot&&slot.seat.region===region&&slot.seat.visit===visit?detached(slot):'unknown';
     },
-    hasOwnCharacter:a=>host.hasOwnCharacter(a),
+    hasOwnCharacter:a=>verification.hasOwnCharacter(a),
     mayOperatePublicWater:a=>host.mayOperatePublicWater(a),
     hasActiveAxeLoan:a=>host.hasActiveAxeLoan(a),
     partyFor:a=>host.partyFor(a),
@@ -160,7 +181,9 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       return !!b&&host.mayCraftDawn?.(b.connection,actor,visit,product)===true;
     },
   };
-  const runtime=south===null?assembleR2LowlandsRuntime<LowlandsHandle,C>(options,ownerAuthority):
+  const runtime=formal?assembleOriginalFormalExclusiveLowlandsRuntime<LowlandsHandle,C>(
+      options,ownerAuthority,formal.owner,formal.ingress):
+    south===null?assembleR2LowlandsRuntime<LowlandsHandle,C>(options,ownerAuthority):
     assembleR2LowlandsCreekKilnSouth<LowlandsHandle,C>(options,{
       ...ownerAuthority,
       openedCreekKilnSouth:()=>south.host.openedCreekKilnSouth(),
@@ -189,7 +212,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       if(online(slot))return 'live' as const;
       // An unreadable verifier blocks actions, but cannot tear down a member.
       let p:Presence<C>;
-      try {p=host.presence(slot.grant);} catch {return 'unknown' as const;}
+      try {p=verification.presence(slot.grant);} catch {return 'unknown' as const;}
       if(p.state!=='grace'&&p.state!=='revoked')return 'unknown' as const;
       detach(slot);
     }
@@ -383,7 +406,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     if(!local())return unavailable;
     busy=true;
     try{
-      const authenticated=pinOriginalLowlandsVerifiedTransport(host,originalRaw,c,g);
+      const authenticated=pinOriginalLowlandsVerifiedTransport(verification,originalRaw,c,g);
       if(!authenticated||!local())return unavailable;
       const native=runtime.pinOriginalPublishedCharacterWriter(seat,authenticated.installation);
       const current=()=>authenticated.current()&&native?.()===true&&local();
@@ -394,7 +417,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       const answer=read(seat);
       // A report itself may consult authorized providers. Reaffirm current
       // physical S/role/custody afterwards, then finish purely native/local.
-      const last=pinOriginalLowlandsVerifiedTransport(host,originalRaw,c,g);
+      const last=pinOriginalLowlandsVerifiedTransport(verification,originalRaw,c,g);
       return last!==null&&last.installation===authenticated.installation&&last.current()&&current()&&
         originalRaw.get('SELECT total_changes() AS observed',[])?.observed===changes?answer:unavailable;
     }catch{return unavailable;}finally{busy=false;}
@@ -450,6 +473,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     ...(creekKilnSouthFirstLoop?{creekKilnSouthFirstLoop}:{}),
     ...(windpassBambooWalk?{windpassBambooWalk}:{}),
     attach,
+    ...(formal===null?{}:{readOriginalFormalInstallation:()=>runtime.readOriginalFormalInstallation?.()??null}),
     /** An inert server-only read over this already-issued handle and matching
      * real direct-TLS connection. It is not a cacheable writer permission. */
     confirmOriginalPublishedCharacterWriter(h:LowlandsHandle,c:C):boolean {
