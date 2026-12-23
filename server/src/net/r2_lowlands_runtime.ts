@@ -36,7 +36,8 @@ import { approach,gateAt,dryBankPaths,type LowlandsArea as Area } from './r2_low
 import { ORCHARD_MILL_RACES, buildOrchardMillRaces, FIRST_WHEAT, buildOrchardHighBank, ORCHARD_FIELDS, ORCHARD_NODES, ORCHARD_SITES, ORCHARD_PLOTS, buildOrchardValleyScene, ORCHARD_MAP, ORCHARD_CHAPTER as orchard } from '../world/chapters/orchard_valley_scene.ts';
 import { createR2ProductionRegions } from '../world/r2_production_regions.ts';
 import { bindCreekWorkshopSupply } from '../sim/r2_creek_workshop_supply_host.ts';
-import { mountFormalCreekPost } from '../sim/r2_creek_formal_post.ts';
+import { hasCreekPostWorkVitals,mountFormalCreekPost } from '../sim/r2_creek_formal_post.ts';
+import { CREEK_POST_STATIONS,planFormalCreekPostStations } from '../world/chapters/creek_bay_post_stations.ts';
 import { bindCreekFilterMaintenance } from '../sim/r2_creek_filter_maintenance.ts';
 import { bindCreekBeaverShore } from '../sim/r2_creek_beaver_shore.ts';
 import { isCreekD1BenchStand,isCreekD1ControlStand } from '../sim/r2_creek_repair_works.ts';
@@ -702,7 +703,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   }
   function pinOwnEarlyChapterAction(s:S,a:string,operation:CreekNativeStoryBodyOperation):CreekEarlyChapterPin|null {
     if(dawnCreekTransactionState(db)!=='idle')return null;
-    if(operation.kind==='accept'&&operation.route==='courier'&&post?.allowsWork()!==true)return null;
+    if((operation.kind==='d2-original-receive'||(operation.kind==='accept'&&operation.route==='courier'))&&
+       post?.allowsWork()!==true)return null;
     const active=crew(s);
     if(active?.actorId!==a||!Number.isSafeInteger(active.visit)||active.visit<1)return null;
     const b=bodies.get(a),member=rt.members.get(a),physics=world.physics,grid=world.grid,fluid=world.fluid;
@@ -722,6 +724,9 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       return operation.mark==='downstream'?[g.homes,g.nursery] as const:[g.inlet,g.split] as const;
     };
     const measure=reading(),sample=measure&&Object.freeze(measure),position=Object.freeze({x:p.x,y:p.y,z:p.z});
+    const atOriginalReceipt=()=>x===CREEK_POST_STATIONS.receive.foot[0]&&y===CREEK_POST_STATIONS.receive.foot[1]&&
+      hasCreekPostWorkVitals(world,a)&&!!planFormalCreekPostStations(MAP,(tx,ty)=>grid.fieldsAt(tx,ty),
+        (tx,ty)=>fluid.amountAt(tx,ty),true);
     const current=(inRoot:boolean)=>{
       if(dawnCreekTransactionState(db)!==(inRoot?'active':'idle')||retired||draining||placing||transferring||
          kDrySealInvoking||!canWrite()||windLoop?.blocked()===true||rt.status!==RoomStatus.OPEN||
@@ -737,6 +742,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         (operation.kind!=='d1-original-fit'||isCreekD1BenchStand(actual,grid,fluid,terrain))&&
         (operation.kind!=='d1-original-install'||(isCreekD1ControlStand(actual,grid,fluid,terrain)&&
           live.minimumSupply&&live.publicRevision===operation.revision&&terrainRevision===operation.terrainRevision))&&
+        (operation.kind!=='d2-original-receive'||atOriginalReceipt())&&
         generation()&&dawnCreekTransactionState(db)===(inRoot?'active':'idle');
     };
     return current(false)?Object.freeze({visit:active.visit,position,sample,current}):null;
@@ -2140,7 +2146,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
           // never reissued or re-signed to retry a C1 write.
           try {
             requireOrchardChapterIdle();
-            const prep=bridge.creek.workFromRoom(s,'prepare');
+            const prep=bridge.creek.workFromRoom(s,'prepare',Object.freeze({kind:'d2-original-receive',seq:received.consignmentSeq}));
             if(prep.status!=='own-creek-journal')return Object.freeze({...received,journal:prep});
             requireOrchardChapterIdle();
             // A delivered packet without live water cannot sign work. The
