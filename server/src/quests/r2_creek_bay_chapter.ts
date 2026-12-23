@@ -56,7 +56,8 @@ export type CreekD2RecoveryPin=Readonly<{actor:string;visit:number;position:P}>;
 export type CreekMinimumWitnessPin=Readonly<{revision:number;current(inside:boolean):boolean}>;
 type CreekEarlyChapterMark='downstream'|'intake';
 export type CreekEarlyChapterOperation=Readonly<{kind:'observe';mark:CreekEarlyChapterMark}|{kind:'accept';route:R2Ch01Route}>;
-export type CreekNativeStoryBodyOperation=CreekEarlyChapterOperation|Readonly<{kind:'d1-original-fit'}>;
+export type CreekNativeStoryBodyOperation=CreekEarlyChapterOperation|Readonly<{kind:'d1-original-fit'}>|
+  Readonly<{kind:'d1-original-install';revision:number;terrainRevision:number}>;
 /** Snapshot from the mounted native writer. The root check has no host callbacks. */
 export type CreekEarlyChapterPin=Readonly<{
   visit:number; position:Readonly<P>; sample:readonly [number,number]|null;
@@ -940,13 +941,14 @@ export function installFormalCreekChapter<S>(options:{
     }catch{return uncertain();}
     finally{earlyChapterInFlight=false;}
   }
-  /** The fit producer's actual held order and parts, not workshop possibility or a requested item. */
-  function nativeHeldD1Fit(a:string,orderId:string) {
+  /** The actual original fit / installation's own order and parts, not a requested item. */
+  function nativeD1PartLineage(a:string,orderId:string,phase:'held'|'installed'='held') {
     if(!nativeD1Id(orderId)||!hasOriginalCreekFirstWaterSchema(db)||!hasOriginalCreekSupplyHandoffSchema(db)||
        !hasOriginalCreekSupplyLotSchema(db))return null;
     const selected=db.all("SELECT o.data,h.parts,h.purpose,h.stockRevision FROM main.r2_creek_d1_orders_v1 o "+
       "JOIN main.r2_creek_supply_handoff h ON h.save=o.save AND h.epoch=o.epoch AND h.actor=o.actor AND h.id=o.token "+
-      "WHERE o.save=? AND o.epoch=? AND o.actor=? AND o.token=? AND o.state='held' AND h.state='held' LIMIT 2",[...key,a,orderId]);
+      "WHERE o.save=? AND o.epoch=? AND o.actor=? AND o.token=? AND o.state=? AND h.state=? LIMIT 2",
+      [...key,a,orderId,phase,phase==='held'?'held':'used']);
     const row=selected[0];
     if(selected.length!==1||typeof row?.data!=='string'||typeof row.parts!=='string')return null;
     const order=JSON.parse(row.data) as {scope?:R2Ch01RequestScope;actorId?:unknown;id?:unknown;tie?:unknown;phase?:unknown;
@@ -999,10 +1001,10 @@ export function installFormalCreekChapter<S>(options:{
       if(!a||!entered(a))return deny('no-active-owner');
       const pin=host.pinOwnEarlyChapterAction?.(session,a,Object.freeze({kind:'d1-original-fit'}));
       if(!pin||!pin.current(false)||!exactC1RecoverySchema()||!trusted())return fail();
-      const original=nativeHeldD1Fit(a,orderId);
+      const original=nativeD1PartLineage(a,orderId);
       if(original===null)return deny('real-route-action-not-committed');
       const own=()=>db.isTransactionActive?.()===false&&entered(a)&&actor(session)===a&&pin.current(false);
-      const matches=(inside:boolean)=>pin.current(inside)&&exactC1RecoverySchema()&&trusted()&&nativeHeldD1Fit(a,orderId)===original;
+      const matches=(inside:boolean)=>pin.current(inside)&&exactC1RecoverySchema()&&trusted()&&nativeD1PartLineage(a,orderId)===original;
       if(!own()||!matches(false))return fail();
       const event={kind:'fixed',actor:a,proof:'prepare:'+orderId,action:{kind:'prepare',route:'repair'}} as const;
       const consistent=(s:Replay)=>s.fixed.players.get(a)?.route==='repair'&&
@@ -1019,6 +1021,68 @@ export function installFormalCreekChapter<S>(options:{
       if(!own()||!matches(false)||!durableD2Fixed(event))return fail();
       const actual=replay(new Map());
       return consistent(actual)&&pin.current(false)?state(actual,a):fail();
+    }catch{return fail();}
+    finally{earlyChapterInFlight=false;}
+  }
+  /** Exact first-water order belonging to the same original install response. */
+  function originalNativeInstallation(a:string,revision:number) {
+    if(!Number.isSafeInteger(revision)||revision<1||!hasOriginalCreekFirstWaterSchema(db))return null;
+    const rows=db.all('SELECT actor,token,nextPublic,nextTerrain,outbox FROM main.r2_creek_d1_minimum_v1 WHERE save=? AND epoch=? LIMIT 2',key);
+    const w=rows[0];
+    if(rows.length!==1||w.actor!==a||!nativeD1Id(w.token)||w.nextPublic!==revision||typeof w.outbox!=='string'||
+       typeof w.nextTerrain!=='number'||!Number.isSafeInteger(w.nextTerrain)||w.nextTerrain<1)return null;
+    const source={kind:'public',actor:a,proof:w.token,route:'repair',prior:revision-1} as const;
+    const bytes=nativeWitnessSource(source), used=nativeD1PartLineage(a,w.token,'installed');
+    if(bytes===null||used===null)return null;
+    const out=JSON.parse(w.outbox) as {prepare?:CreekActionEvidence}|null;
+    if(!out?.prepare?.scope||!same(out.prepare.scope)||out.prepare.actorId!==a||out.prepare.eventId!==w.token||
+       out.prepare.applied!==true||out.prepare.route!=='repair'||out.prepare.kind!=='board-fit'||out.prepare.stage!=='prepare'||
+       out.prepare.mode!=='original')return null;
+    return {token:w.token,terrain:w.nextTerrain,bytes:quote(bytes,used)};
+  }
+  /** Only the already-prepared ordinary original D1 case. Existing later or rebound
+   * recovery remains in its own legacy branch and cannot use this shortcut. */
+  function ownNativeD1InstallJournal(session:S,revision:number) {
+    const fail=()=>deny('recheck-own-d1-room-ledger');
+    if(earlyChapterInFlight)return fail();
+    earlyChapterInFlight=true;
+    try{
+      if(db.isTransactionActive?.()!==false)return fail();
+      const a=actor(session);
+      if(!a||!entered(a))return deny('no-active-owner');
+      const source=originalNativeInstallation(a,revision);
+      if(!source||!exactC1RecoverySchema()||!trusted())return fail();
+      const prepared='prepare:'+source.token,worked='work:'+source.token;
+      const belongs=(s:Replay)=>s.fixed.players.get(a)?.route==='repair'&&
+        s.fixed.players.get(a)?.preparedWith===prepared&&!s.reboundD1Work.has(a)&&!s.reboundD1FilterWork.has(a);
+      const earlier=replay(new Map());
+      if(earlier.fixed.players.get(a)?.route!=='repair')return deny('accept-first');
+      if(!belongs(earlier))return null;
+      const pin=host.pinOwnEarlyChapterAction?.(session,a,Object.freeze({kind:'d1-original-install',revision,terrainRevision:source.terrain}));
+      if(!pin||!pin.current(false))return fail();
+      const own=()=>db.isTransactionActive?.()===false&&entered(a)&&actor(session)===a&&pin.current(false);
+      const exact=(inside:boolean)=>pin.current(inside)&&exactC1RecoverySchema()&&trusted()&&
+        originalNativeInstallation(a,revision)?.bytes===source.bytes;
+      const event={kind:'fixed',actor:a,proof:worked,action:{kind:'work',route:'repair',mode:'original'}} as const;
+      const prepare={kind:'fixed',actor:a,proof:prepared,action:{kind:'prepare',route:'repair'}} as const;
+      const completed=(s:Replay)=>{
+        const w=s.fixed.players.get(a)?.work;
+        return belongs(s)&&w?.id===worked&&w.mode==='original'&&w.via==='self'&&
+          s.chapter.players.get(a)?.contributedRoutes.includes('repair')===true;
+      };
+      if(!own()||!exact(false)||!durableD2Fixed(prepare))return fail();
+      const staged=db.transaction(()=>{
+        if(!exact(true)||!durableD2Fixed(prepare))return fail();
+        const s=replay(new Map());
+        if(!belongs(s))return fail();
+        if(!append(s,event))return deny('preparation-or-current-work-required');
+        if(!completed(s)||!durableD2Fixed(event)||!exact(true))throw Error('Native original D1 work journal must roll back');
+        return {status:'native-own-d1-work-staged' as const};
+      });
+      if(staged.status!=='native-own-d1-work-staged')return staged;
+      if(!own()||!exact(false)||!durableD2Fixed(prepare)||!durableD2Fixed(event))return fail();
+      const actual=replay(new Map());
+      return completed(actual)&&pin.current(false)?state(actual,a):fail();
     }catch{return fail();}
     finally{earlyChapterInFlight=false;}
   }
@@ -1229,9 +1293,13 @@ export function installFormalCreekChapter<S>(options:{
       });
       return checkedD1Switch&&db.isTransactionActive?.()!==false?deny('recheck-own-d1-room-ledger'):result;
     },
-    workFromRoom(session:S,stage:Stage,originalFitOrder?:string){
+    workFromRoom(session:S,stage:Stage,originalFitOrder?:string,originalInstallRevision?:number){
       if(stage==='prepare'&&originalFitOrder!==undefined&&host.pinOwnEarlyChapterAction)
         return recordOwnNativeD1Fit(session,originalFitOrder);
+      if(stage==='work'&&originalInstallRevision!==undefined&&host.pinOwnEarlyChapterAction){
+        const ownWork=ownNativeD1InstallJournal(session,originalInstallRevision);
+        if(ownWork!==null)return ownWork;
+      }
       const a=actor(session);if(!a||(stage!=='prepare'&&stage!=='work'))return deny('no-active-owner');
       // Never seek the additional two-fact recovery inside a caller's savepoint.
       if(stage==='work'&&db.isTransactionActive?.()===false){
