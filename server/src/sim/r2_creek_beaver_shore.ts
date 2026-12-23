@@ -563,6 +563,42 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       return j?.stage==='relocated'&&j.maintenanceSigned===true
         ?{scope,actorId,eventId:j.token,applied:true,route:'ecology',stage:'work',kind:'safe-branch-flow',mode:'equivalent'}:null;
     },
+    /** The original already-relocated rack and used materials from this
+     * person's actual first water. Only this pure read is returned to C1. */
+    pinOriginalC1FirstFlow(session:S,a:string,token:string,revision:number,terrainRevision:number) {
+      try{
+        if(db.isTransactionActive?.()!==false||!/^d3:[a-f0-9]{64}$/.test(token)||actor(session)!==a||
+           !Number.isSafeInteger(revision)||revision<1||!Number.isSafeInteger(terrainRevision)||terrainRevision<1||
+           !hasOriginalD3C1Schema(db))return null;
+        const r=room(),p=world.playerPosition(a);
+        if(!r||!p||!ownStand(a,OPERATE))return null;
+        const {grid,fluid,physics,frame}=world,pose=Object.freeze({...p});
+        const job='SELECT actor,token,stage,detail FROM main.r2_creek_d3_shore_v1 WHERE save=? AND epoch=? AND actor=? AND token=?';
+        const custody="SELECT purpose,state,parts FROM main.r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=?";
+        const args=[...key,a,token],saved=db.get(job,args),item=db.get(custody,args),j=read(saved);
+        if(!j||j.stage!=='relocated'||j.maintenanceAgainst!=null||j.maintenanceSigned===true||
+           j.waterRevision!==revision-1||j.terrainRevision!==terrainRevision-1||j.pickFrame===null||j.doneFrame===null||
+           !Number.isSafeInteger(j.pickFrame)||!Number.isSafeInteger(j.doneFrame)||j.pickFrame<0||
+           j.doneFrame<=j.pickFrame||j.doneFrame>frame||typeof saved?.detail!=='string'||
+           item?.purpose!=='d3-branch-rack'||item.state!=='used'||typeof item.parts!=='string'||
+           !sameRackParts(j,item.parts))return null;
+        const detail=saved.detail,parts=item.parts;
+        const current=(inside:boolean)=>{
+          try{
+            if(db.isTransactionActive?.()!==inside||!hasOriginalD3C1Schema(db)||world.grid!==grid||
+               world.fluid!==fluid||world.physics!==physics||world.frame!==frame||!r.minimumSupply||
+               r.publicRevision!==revision||r.terrainRevision!==terrainRevision||!ownStand(a,OPERATE)||
+               !surveyBank(pool(),grid.fieldsAt(...RACK)))return false;
+            const v=world.vitalsOf(a),n=world.playerPosition(a);
+            if(!n||n.x!==pose.x||n.y!==pose.y||n.z!==pose.z||!v||v.downed||!Number.isFinite(v.hp)||v.hp<=0)return false;
+            const latest=db.get(job,args),handoff=db.get(custody,args);
+            return latest?.actor===a&&latest.token===token&&latest.stage==='relocated'&&latest.detail===detail&&
+              handoff?.purpose==='d3-branch-rack'&&handoff.state==='used'&&handoff.parts===parts&&db.isTransactionActive?.()===inside;
+          }catch{return false;}
+        };
+        return current(false)?current:null;
+      }catch{return null;}
+    },
     /** Paid shore work stays in history. Opening water additionally needs
      * the current living owner, still on this route and at the real control. */
     ownSafeWindow(session:S):CreekEcologyWindow|null{
