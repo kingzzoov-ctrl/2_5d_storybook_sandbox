@@ -3,8 +3,10 @@
 import type { Clock } from './anticheat.ts';
 import { bindDawnBench, type DawnBenchAuthority } from './r2_dawn_bench.ts';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
-import { SqliteDb, mustHoldOriginalFormalLowlandsOutsideService, type SqlConnection } from '../db/driver.sqlite.ts';
-import { exactOriginalCreekWitnessTable as exactOriginalDawnPageTable } from '../db/r2_native_creek_witness_schema.ts';
+import { SqliteDb, hasOriginalNodeSqliteAdapter, mustHoldOriginalFormalLowlandsOutsideService,
+  type SqlConnection } from '../db/driver.sqlite.ts';
+import { exactOriginalCreekWitnessTable as exactOriginalDawnPageTable,
+  pinOriginalCreekWitnessFile } from '../db/r2_native_creek_witness_schema.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
@@ -27,6 +29,8 @@ type Point=Readonly<{x:number;y:number;z:number}>;
 type OpeningState={phase:number;route:PathChoice|null;pending:string|null};
 export interface DawnOpeningRuntimeAuthority<S,J> {
   readonly bench?:DawnBenchAuthority<S>;
+  /** Existing original live actor-wide writer, for a committed bucket report only. */
+  pinOriginalBucketWriter?(actor:string,visit:number):(()=>boolean)|null;
   /** The host selects an already-open dedicated R2 SQLite shard, never a v1 DB. */
   opened():Readonly<{db:SqlConnection;scope:FormalDawnCreekDomain;roomId:string}>|null;
   /** Reuse established server admission for a real character, not a client actor string. */
@@ -132,6 +136,37 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     lamp:s.phase>=5, bookmark:s.phase===6,
     workshopAvailable:s.phase===2&&s.pending===null&&permitted(session,a,151),
     axeAvailable:s.pending===null&&permitted(session,a,201),workshopReview:s.pending!==null});
+  /** Phase 1 (looked) is not phase 2 (reported at the original public desk).
+   * Only the original stand-alone report distinguishes the two; no action
+   * handler, site, line, shift gate or proof of two water samples follows. */
+  function originalBucketCheckpoint(s:S,a:NonNullable<ReturnType<typeof own>>,page:OpeningState) {
+    if(!outerBoundary()||!hasOriginalNodeSqliteAdapter(db)||a.visit!==0||
+       (page.phase!==0&&page.phase!==1)||page.route!==null||page.pending!==null)return null;
+    const state=runtime.state,tick=state.meta.tick,frame=world.frame,physics=world.physics;
+    const member=runtime.members.get(a.actor),body=physics.bodies.get(a.actor),p=a.body;
+    if(member?.connected!==true||member.userId!==a.actor||body?.id!==a.actor||
+        SqliteDb.prototype.connection.call(roomDb)!==db)return null;
+    const generation=runtime.pinNativeDawnPostalActor(roomDb,world,a.actor),file=pinOriginalCreekWitnessFile(db),
+      writer=authority.pinOriginalBucketWriter?.(a.actor,a.visit);
+    const version=db.get('PRAGMA main.data_version',[])?.data_version;
+    if(!generation||!file||!writer||typeof version!=='number'||!Number.isSafeInteger(version))return null;
+    const current=()=>{
+      const now=world.playerPosition(a.actor);
+      return !closed&&outerBoundary()&&hasOriginalNodeSqliteAdapter(db)&&runtime.state===state&&
+        runtime.state.meta.tick===tick&&world.frame===frame&&world.physics===physics&&
+        runtime.members.get(a.actor)===member&&member.connected&&physics.bodies.get(a.actor)===body&&
+        !!now&&now.x===p.x&&now.y===p.y&&now.z===p.z&&SqliteDb.prototype.connection.call(roomDb)===db&&
+        generation()&&file(false)&&writer()&&exactOriginalDawnPageTable(db,'r2_dawn_opening_v1',dawnOpeningDdl,true,true)&&
+        db.get('PRAGMA main.data_version',[])?.data_version===version&&outerBoundary();
+    };
+    if(!current())return null;
+    const again=own(s); // Last external authority read.
+    if(again?.actor!==a.actor||again.visit!==a.visit||!current())return null;
+    const rows=db.all('SELECT phase,route,pending FROM main.r2_dawn_opening_v1 WHERE '+pred+' LIMIT 2',key(a.actor));
+    const row=rows[0];
+    const matches=rows.length===0?page.phase===0:rows.length===1&&!!row&&row.phase===page.phase&&row.route===null&&row.pending===null;
+    return matches&&current()?(page.phase===1?'confirm-at-original-desk' as const:'inspect-original-bucket' as const):null;
+  }
   const pending=()=>Object.freeze({status:'workshop-review-required' as const});
   const unavailable=()=>no('workshop-unavailable-choose-postal');
   function plain(s:S,command:string,route?:PathChoice) {
@@ -358,6 +393,11 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       try {
         const a=own(s);if(!a)return no('no-current-dawn-seat');
         const page=state(a.actor);
+        if(authority.pinOriginalBucketWriter&&a.visit===0&&page.phase<2){
+          const result=view(page,s,a);
+          const bucketStep=originalBucketCheckpoint(s,a,page);
+          return bucketStep===null?no('opening-store-unavailable'):Object.freeze({...result,bucketStep});
+        }
         if(bench===null||page.phase<4||page.route!=='workshop'||page.pending!==null)return view(page,s,a);
         const member=runtime.members.get(a.actor), body=world.physics.bodies.get(a.actor);
         const sceneState=runtime.state, tick=sceneState.meta.tick;
@@ -412,6 +452,7 @@ export function assembleFormalDawnAndCreekOpening<S,J>(
   const opening=assembleDawnOpeningRoom(options,{
     opened:()=>dawn.opened(),admissionOf:(j:J)=>dawn.admissionOf(j),seatOf:(s:S)=>worldHost.seatOf(s),
     ...(dawn.bench?{bench:dawn.bench}:{}),
+    ...(dawn.pinOriginalBucketWriter?{pinOriginalBucketWriter:dawn.pinOriginalBucketWriter}:{}),
     allowsLiveBody:(s:S)=>current?.allowsLiveBody(s)===true,
   },characterDb);
   try {
