@@ -1005,15 +1005,15 @@ export function confirmsCurrentOrdinaryNewborn(
   } catch { return false; }
 }
 
-/** Idle-only native read for the same original birth's current adult.
+/** Read the same original birth's current adult in the claimed native phase.
  * Both original cold stores must be absent. Asking for traits is optional. */
 function readCurrentOrdinaryBornAdult(
-  store: LivingWorldStore, roomId: string, birthNpcId: string, bornAtMs: number, includeTraits: boolean,
+  store: LivingWorldStore, roomId: string, birthNpcId: string, bornAtMs: number, includeTraits: boolean, active = false,
 ): Record<string, unknown> | null {
   const conn = birthArchiveConnection(store, roomId);
   if (conn === undefined || !birthNpcIdPattern.test(birthNpcId) || !Number.isSafeInteger(bornAtMs) || bornAtMs < 0) return null;
   try {
-    const schema = originalNativeRetireSchema(store, conn, roomId, false);
+    const schema = originalNativeRetireSchema(store, conn, roomId, active);
     if (schema === 'unknown') return null;
     const cold = schema === 'current'
       ? ' AND NOT EXISTS (SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=n.npc_id)' : '';
@@ -1029,8 +1029,17 @@ function readCurrentOrdinaryBornAdult(
     const birth = parseForwardBirth(state.breed.nativeBirthV1, roomId);
     return birth !== undefined && birth.birthNpcId === birthNpcId && birth.bornAtMs === bornAtMs &&
       birth.parents.every((parent,i) => parent.seatId === parents[i]) &&
-      originalNativeRetireSchema(store, conn, roomId, false) === schema && conn.isTransactionActive?.() === false ? raw : null;
+      originalNativeRetireSchema(store, conn, roomId, active) === schema && conn.isTransactionActive?.() === active ? raw : null;
   } catch { return null; }
+}
+
+/** The original file's same adult inside a caller-owned native work root.
+ * A read pin only; the original NpcLive decides when to start that root. */
+export function confirmsOriginalOrdinaryBornHotWork(
+  store: LivingWorldStore, conn: SqlConnection, roomId: string, birthNpcId: string, bornAtMs: number, active: boolean,
+): boolean {
+  return birthArchiveConnection(store, roomId) === conn &&
+    readCurrentOrdinaryBornAdult(store, roomId, birthNpcId, bornAtMs, false, active) !== null;
 }
 
 /** Optional confirmation of the original, just-committed adult still in
