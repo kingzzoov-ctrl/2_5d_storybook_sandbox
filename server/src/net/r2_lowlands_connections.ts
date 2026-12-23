@@ -1,6 +1,8 @@
 /** Server-only adapter for an already authenticated, serialized transport.
  * Neither a connection nor a handle may be read from a browser payload. */
 import { dawnBenchRequest } from './r2_dawn_bench.ts';
+import { pinOriginalLowlandsVerifiedTransport } from './r2_lowlands_verified_provider.ts';
+import { isOriginalDirectTlsHttp1Socket } from './r2_lowlands_direct_tls_observation.ts';
 import { assembleR2LowlandsRuntime,assembleR2LowlandsCreekKilnSouth,type R2LowlandsAuthority,
   type CreekKilnSouthAuthority,type CreekKilnSouthSelection } from './r2_lowlands_runtime.ts';
 import type { FormalDawnCreekDomain, TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
@@ -38,6 +40,7 @@ export function assembleR2LowlandsCreekKilnSouthConnections<C extends object>(
 function assembleR2LowlandsConnectionsCore<C extends object>(
     options:ConnectionOptions,host:LowlandsConnectionHost<C>,south:SouthIngress<C>|null){
   const domain=Object.freeze({...options.domain}),selectedOwner=south===null?null:options.ownerId;
+  const originalRaw=options.db;
   const slots=new Map<string,Slot<C>>();
   const index=new WeakMap<LowlandsHandle,Slot<C>>();
   // Reverse ownership is only by the actual in-process connection object.
@@ -372,6 +375,26 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     ...(creekKilnSouthFirstLoop?{creekKilnSouthFirstLoop}:{}),
     ...(windpassBambooWalk?{windpassBambooWalk}:{}),
     attach,
+    /** An inert server-only read over this already-issued handle and the
+     * matching real direct-TLS connection. Not a credential, cacheable right,
+     * or substitute for any existing per-action writer/transaction check. */
+    confirmOriginalPublishedCharacterWriter(h:LowlandsHandle,c:C):boolean {
+      if(draining||busy||!isOriginalDirectTlsHttp1Socket(c))return false;
+      const slot=index.get(h),binding=slot?.binding,seat=slot?.seat,g=slot?.grant;
+      if(!slot||!binding||!seat||!g||binding.connection!==c||binding.handle!==h)return false;
+      const local=()=>!draining&&!closed.has(c)&&isOriginalDirectTlsHttp1Socket(c)&&
+        slot.binding===binding&&slot.seat===seat&&slot.grant===g&&!slot.parked&&slots.get(g.actorId)===slot&&
+        physicalBindings.get(c)===slot&&index.get(h)===slot;
+      if(!local())return false;
+      busy=true;
+      try{
+        const authenticated=pinOriginalLowlandsVerifiedTransport(host,originalRaw,c,g);
+        if(!authenticated||!local())return false;
+        const native=runtime.pinOriginalPublishedCharacterWriter(seat,authenticated.installation);
+        // No external verifier after the authentic middleware returns.
+        return native!==null&&authenticated.current()&&native()&&local();
+      }catch{return false;}finally{busy=false;}
+    },
     /** Stop transport admission first. Revoke grants at the provider and
      * sweep or explicitly leave each visit before starting the final saves.
      * Refuse to discard an unknown or still-held character. */
