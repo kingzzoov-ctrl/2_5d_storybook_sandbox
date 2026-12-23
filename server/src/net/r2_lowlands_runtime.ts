@@ -23,7 +23,8 @@ import {
   createRoom, getRoom, listRoomChunkCoords, loadChunkCells, loadChunkRoofs, loadReconnectSnapshot, loadWorldState,
   MIGRATION_BASELINE_NAME, MIGRATION_BASELINE_VERSION, observePlayerLedger, RoomStatus, setRoomStatus,
 } from '../db/repo.ts';
-import { claimFreshR2CreekPairAllocation, claimFreshR2TerrainAllocation, R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, SqliteDb,
+import { claimFreshR2CreekPairAllocation, claimFreshR2TerrainAllocation, hasOriginalNodeSqliteAdapter,
+  R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, SqliteDb,
   type FreshR2CreekPairAllocation, type FreshR2TerrainAllocation, type SqlConnection } from '../db/driver.sqlite.ts';
 import { CHUNK_W, chunkKey, encodeRoofRle } from '../world/chunk.ts';
 import { FluidKind, packFluidAmounts } from '../world/fluid.ts';
@@ -2178,6 +2179,47 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   }
   return Object.freeze({
     normalEntry:false as const,
+    /** A synchronous private proof for the already-bound original connection
+     * adapter, not a raw write permit or a basis to open a room. No authority
+     * callback can run after this method begins. */
+    pinOriginalPublishedCharacterWriter(a:TrustedDawnCreekSeat,openedInstallation:string) {
+      const {actorId:actor,region,visit}=a;
+      if(!same(a,domain)||!key(actor)||!Number.isSafeInteger(visit)||visit<0||
+          (region!==dawn&&region!==creek&&region!==orchard)||!areas.includes(region)||
+          openedInstallation!==installation||chosen||authorPair||chapterSelection||southOpen||
+          orchardFields||orchardMills||orchardResidents||orchardShifts||orchardGrainReservation||
+          orchardFirstMill||orchardFirstK||orchardFirstKDrySeal||options.recoverCreekRouteIndex!==undefined)return null;
+      try{
+        if(!hasOriginalNodeSqliteAdapter(db))return null;
+        const file=pinOriginalCreekWitnessFile(db);
+        const versionAtRead=db.get('PRAGMA main.data_version',[])?.data_version;
+        if(!file||typeof versionAtRead!=='number'||!Number.isSafeInteger(versionAtRead))return null;
+        const room=runtime(region),world=sim(region),store=writers.adapters[region],
+          local=bodies.get(actor),physics=world.physics,body=physics.bodies.get(actor);
+        if(!local||local.region!==region||local.visit!==visit||!body||local.body!==body||
+            SqliteDb.prototype.connection.call(store)!==db)return null;
+        const native=room.pinOriginalDetachedLowlandsActor(store,world,actor);
+        const durableVisit=bridge.pinOriginalPublishedVisit(actor,region,visit,version[region]);
+        const exclusiveWriter=writers.pinOriginalPublishedWriter(actor,region,visit);
+        if(!native||!durableVisit||!exclusiveWriter)return null;
+        const current=()=>{
+          try{
+            return !retired&&!arrivalUnconfirmed&&!placing&&!transferring&&!draining&&canWrite()&&
+              // This is a precondition, not an assertion that reading a PRAGMA acquired a file lock.
+              db.get('PRAGMA main.locking_mode',[])?.locking_mode==='exclusive'&&
+              db.get('PRAGMA main.data_version',[])?.data_version===versionAtRead&&file(false)&&
+              !db.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=? LIMIT 1',
+                [privateRegional,privateRegional])&&exactCreekWitnessInstallation()&&
+              runtime(region)===room&&sim(region)===world&&world.physics===physics&&
+              SqliteDb.prototype.connection.call(store)===db&&
+              bodies.get(actor)===local&&physics.bodies.get(actor)===body&&native()&&durableVisit()&&exclusiveWriter()&&
+              file(false)&&db.get('PRAGMA main.locking_mode',[])?.locking_mode==='exclusive'&&
+              db.get('PRAGMA main.data_version',[])?.data_version===versionAtRead;
+          }catch{return false;}
+        };
+        return current()?current:null;
+      }catch{return null;}
+    },
     ...(pilot?{creekWindpassFirstLoop:pilot}:{}),
     ...(kilnSouth?{creekKilnSouthFirstLoop:kilnSouth}:{}),
     ...(bambooWalk&&windLoop?{windpassBambooWalk:Object.freeze({move:bambooWalk.move,read:bambooWalk.read})}:{}),

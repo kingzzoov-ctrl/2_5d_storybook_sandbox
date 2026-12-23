@@ -456,6 +456,28 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     },
     // The composition also pauses simulation and admission while this is unresolved.
     unconfirmedCrossing:()=>pendingCrossing,
+    /** Original committed visit/landing only, with no joint()/host callback.
+     * This internal read cannot create a visit, membership or action right. */
+    pinOriginalPublishedVisit(actor:string,region:OriginalArea,visit:number,map:string) {
+      if(windBoot||southBoot||pendingCrossing!==null||attempt!==null||!id(actor)||
+          dawnCreekTransactionState(db)!=='idle')return null;
+      try{
+        if(!exactOriginalCreekWitnessTable(db,'r2_dawn_creek_active_visit',activeVisitDdl,true,true))return null;
+        const prior=readVisit(actor);
+        if(prior?.region!==region||prior.visit!==visit||prior.mapVersion!==map)return null;
+        const current=()=>{
+          try{
+            if(pendingCrossing!==null||attempt!==null||dawnCreekTransactionState(db)!=='idle'||
+                !exactOriginalCreekWitnessTable(db,'r2_dawn_creek_active_visit',activeVisitDdl,true,true))return false;
+            const row=readVisit(actor);
+            return row?.region===region&&row.visit===visit&&row.mapVersion===map&&
+              row.returnPosition.x===prior.returnPosition.x&&row.returnPosition.y===prior.returnPosition.y&&
+              pendingCrossing===null&&attempt===null&&dawnCreekTransactionState(db)==='idle';
+          }catch{return false;}
+        };
+        return current()?current:null;
+      }catch{return null;}
+    },
     /** A retried request may acknowledge only the current physical arrival.
      * Never reposition a member who already walked away from that foot. */
     replayOwn(session:S,request:string) {
