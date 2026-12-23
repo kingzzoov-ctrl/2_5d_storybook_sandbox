@@ -4,6 +4,7 @@ import type { Clock } from './anticheat.ts';
 import { bindDawnBench, type DawnBenchAuthority } from './r2_dawn_bench.ts';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
 import { SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
+import { exactOriginalCreekWitnessTable as exactOriginalDawnPageTable } from '../db/r2_native_creek_witness_schema.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
@@ -65,12 +66,13 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
   if(roomDb.connection()!==db)throw Error('Dawn character store connection mismatch');
   const runtime=new RoomRuntime({roomId,ownerId,clock:options.clock,host:world,
     spawnOrigin:{x:scene.entry[0]+.5,y:scene.entry[1]+.5}},roomDb);
-  db.exec(`CREATE TABLE IF NOT EXISTS r2_dawn_opening_v1 (
+  const dawnOpeningDdl=`CREATE TABLE IF NOT EXISTS r2_dawn_opening_v1 (
     world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL, actor TEXT NOT NULL,
     phase INTEGER NOT NULL CHECK(phase BETWEEN 0 AND 6), route TEXT CHECK(route IS NULL OR route IN ('workshop','postal')),
     pending TEXT, PRIMARY KEY(world_save,save_epoch,content_rev,actor),
     CHECK(pending IS NULL OR (phase=3 AND route='workshop'))
-  ) STRICT;`);
+  ) STRICT;`;
+  db.exec(dawnOpeningDdl);
   const prefix=[domain.worldSaveId,domain.saveEpoch,domain.contentRevision], key=(a:string)=>[...prefix,a];
   const pred='world_save=? AND save_epoch=? AND content_rev=? AND actor=?';
   function state(a:string):OpeningState {
@@ -266,6 +268,61 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       return dispatchAt(false)&&postalHeld(state(a.actor))&&outerBoundary()?result:no('opening-store-unavailable');
     }catch{return no('opening-store-unavailable');}
   }
+  /** In the mounted original Lowlands room, the old postal delivery reports
+   * phase four only after the actor at the actual relay signed it durably. */
+  function deliverPost(s:S) {
+    if(characterDb===undefined)return plain(s,'deliver-post');
+    if(!outerBoundary())return no('opening-needs-outer-transaction');
+    try {
+      const a=own(s);
+      if(!a)return no('no-current-dawn-seat');
+      const member=runtime.pinNativeDawnPostalActor(roomDb,world,a.actor);
+      if(!member||roomDb.connection()!==db)return no('no-current-dawn-seat');
+      const grid=world.grid,fluid=world.fluid,stateNow=runtime.state,tick=stateNow.meta.tick,frame=world.frame;
+      const sameNative=(inside:boolean)=>{
+        const p=world.playerPosition(a.actor);
+        return !closed&&db.isTransactionActive?.()===inside&&roomDb.connection()===db&&member()&&
+          runtime.state===stateNow&&runtime.state.meta.tick===tick&&world.frame===frame&&world.grid===grid&&world.fluid===fluid&&
+          p!==null&&p.x===a.body.x&&p.y===a.body.y&&p.z===a.body.z;
+      };
+      const sameRelay=(inside:boolean)=>sameNative(inside)&&at(a.body,'relay');
+      const actualPage=()=>{
+        if(!exactOriginalDawnPageTable(db,'r2_dawn_opening_v1',dawnOpeningDdl,true,true))
+          throw Error('Unknown original Dawn postal journal');
+        const rows=db.all('SELECT phase,route,pending FROM main.r2_dawn_opening_v1 WHERE '+pred+' LIMIT 2',key(a.actor));
+        const page=rows[0];
+        if(rows.length>1||(page!==undefined&&(
+           typeof page.phase!=='number'||!Number.isSafeInteger(page.phase)||page.phase<0||page.phase>6||
+           !(page.route===null||page.route==='postal'||page.route==='workshop')||
+           !(page.pending===null||valid(page.pending)))))
+          throw Error('Ambiguous original Dawn postal journal');
+        return page;
+      };
+      const delivered=(p:ReturnType<typeof actualPage>)=>p?.phase===4&&p.route==='postal'&&p.pending===null;
+      const ownerAtRelay=()=>{
+        if(!outerBoundary())return null;
+        const now=own(s);
+        return now?.actor===a.actor&&now.visit===a.visit&&sameRelay(false)?now:null;
+      };
+      if(!sameNative(false))return no('no-current-dawn-seat');
+      const staged=db.transaction(()=>{
+        if(!sameNative(true))return no('no-current-dawn-seat');
+        const page=actualPage();
+        // The original review notice takes precedence, even away from the postal relay.
+        if(page?.pending)return pending();
+        if(page?.phase!==3||page.route!=='postal'||page.pending!==null||!sameRelay(true))return no('wrong-stage-or-physical-site');
+        const writes=db.run(`UPDATE main.r2_dawn_opening_v1 SET phase=4 WHERE ${pred}
+          AND phase=3 AND route='postal' AND pending IS NULL`,key(a.actor)).changes;
+        if(writes!==1||!delivered(actualPage())||!sameRelay(true))throw Error('Unconfirmed original Dawn post delivery');
+        return {status:'dawn-post-delivery-staged' as const};
+      });
+      if(staged.status!=='dawn-post-delivery-staged')return staged;
+      const now=ownerAtRelay();
+      if(!now||!delivered(actualPage())||!sameRelay(false))return no('opening-store-unavailable');
+      const result=view({phase:4,route:'postal',pending:null},s,now);
+      return ownerAtRelay()&&delivered(actualPage())&&sameRelay(false)?result:no('opening-store-unavailable');
+    }catch{return no('opening-store-unavailable');}
+  }
   function craft(s:S,actionId:unknown) {
     if(!outerBoundary())return no('opening-needs-outer-transaction');
     if(!valid(actionId))return no('bad-action-id');
@@ -314,7 +371,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     chooseShift:(s:S,r:PathChoice)=>plain(s,'choose-shift',r),
     takePost,
     returnPost:(s:S)=>plain(s,'return-post'),
-    deliverPost:(s:S)=>plain(s,'deliver-post'),
+    deliverPost,
     readReturnLamp:(s:S)=>finishReturn(s,'lamp'),
     keepBookmark:(s:S)=>finishReturn(s,'returnBoard'),
     craftOnBench:craft,
