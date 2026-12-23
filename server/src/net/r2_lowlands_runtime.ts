@@ -1533,6 +1533,15 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   }
   bound=assembleFormalDawnAndCreekOpening(options,{
     opened:()=>validSave()?{db,scope:domain,roomId}:null,
+    ...(orchardRoomId===undefined&&chosen===null&&authorPair===null&&southOpen===null&&dawnPrivate===null&&
+        options.recoverCreekRouteIndex===undefined&&hasOriginalNodeSqliteAdapter(db)&&!explicitMemoryCreekChapter()?{
+      pinOriginalBucketWriter(a:string,visit:number){
+        if(visit!==0||!bound)return null;
+        const own=bound.bridge.pinOriginalPublishedVisit(a,dawn,visit,version[dawn]);
+        const writer=writers.pinOriginalPublishedWriter(a,dawn,visit);
+        return own&&writer?()=>own()&&writer():null;
+      },
+    }:{}),
     bench:{
       approved:(s,actor,visit,product)=>!benchPaused&&authority.mayCraftDawn?.(s,actor,visit,product)===true,
       pause:value=>{benchPaused=value;},
