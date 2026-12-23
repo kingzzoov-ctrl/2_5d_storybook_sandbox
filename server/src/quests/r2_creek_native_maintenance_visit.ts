@@ -46,11 +46,11 @@ export function captureCreekMaintenanceVisit<S>(
 /** Read a committed recorded visit. Current visit is only compared against
  * the saved visit; it is never a substitute for an absent historical field. */
 export function readCreekMaintenanceVisit<S>(
-  authority:CreekMaintenanceVisitAuthority<S>|undefined,session:S,work:Work,raw:unknown,
+  authority:CreekMaintenanceVisitAuthority<S>|undefined,session:S,work:Work,raw:unknown,phase:'idle'|'active'='idle',
 ):CreekNativeMaintenanceFact|null {
   try {
     if(authority===undefined||!Array.isArray(raw)||!integer(raw[14],0))return null;
-    const frame=raw[14],active=authority.ownVisit(session,work.actorId,'idle');
+    const frame=raw[14],active=authority.ownVisit(session,work.actorId,phase);
     if(active===null)return null;
     const {visit}=active,expected=stamp(authority.roomId,work,visit,frame);
     if(expected===null||raw.length!==expected.length||expected.some((part,i)=>part!==raw[i]))return null;
