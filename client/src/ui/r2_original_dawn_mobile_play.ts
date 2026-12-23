@@ -1,0 +1,222 @@
+/** The selected formal Dawn screen. Its caller owns the real authenticated
+ * native WebSocket and the page. This file never opens another connection. */
+import { mountOriginalFirstChapterCardOnSocket } from './r2_original_first_chapter_card.ts';
+import { readOriginalFirstChapterSeatState } from '../../../shared/types/r2_original_first_chapter_view.ts';
+import {
+  ORIGINAL_DAWN_ACTION_SITE,ORIGINAL_DAWN_HEIGHT,ORIGINAL_DAWN_INPUT,ORIGINAL_DAWN_WIDTH,
+  originalDawnActions,readOriginalDawnFrame,type OriginalDawnDirection,type OriginalDawnInput,
+  type OriginalDawnInteraction,type OriginalDawnOutcome,type OriginalDawnScene,type OriginalDawnSite,
+} from '../../../shared/types/r2_original_dawn_play.ts';
+
+const siteWords:Readonly<Record<OriginalDawnSite,string>>=Object.freeze({
+  bucket:'水桶',briefing:'公所',dispatch:'邮站',relay:'外桥',lamp:'回程灯',returnBoard:'回程牌',
+});
+const verbWords:Readonly<Record<OriginalDawnInteraction,string>>=Object.freeze({
+  'inspect-bucket':'查看水桶','confirm-at-desk':'向公所确认','choose-postal':'选邮班',
+  'take-post':'领封笺','return-post':'退回封笺','deliver-post':'交封笺',
+  'read-lamp':'查看回程灯','keep-bookmark':'记下自己的书签',
+});
+const outcomes:Readonly<Record<OriginalDawnOutcome,string>>=Object.freeze({
+  applied:'这一步已经记下。',blocked:'前面过不去，换个方向。', 'out-of-reach':'先走到原地点旁。',
+  'wrong-step':'这一步尚不可用，请以刚更新的本人记录为准。','not-ready':'等当前一帧确认。',
+  unavailable:'本次结果未核实，不要重复做，先看本人记录。',
+});
+const tones=Object.freeze({d:'#b8cd98',r:'#43574d',w:'#4394ad',o:'#ac8f66'});
+const mountings=new WeakSet<HTMLElement>();
+const sides=['up','right','down','left'] as const;
+const arrows=Object.freeze({up:'↑',right:'→',down:'↓',left:'←'});
+const names=Object.freeze({up:'上',right:'右',down:'下',left:'左'});
+
+export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,path:string){
+  const d=host.ownerDocument,win=d.defaultView;
+  if(!win||mountings.has(host))return null;
+  const w=win; // Keep the chosen owner document's native window.
+  const section=d.createElement('section'),title=d.createElement('h1'),map=d.createElement('canvas'),
+    journal=d.createElement('div'),info=d.createElement('p'),foot=d.createElement('p'),
+    pad=d.createElement('div'),panel=d.createElement('div');
+  const card=mountOriginalFirstChapterCardOnSocket(journal,socket,path);
+  if(!card)return null;
+  const ctx=map.getContext('2d');
+  if(!ctx){card.dispose();return null;}
+  const paint=ctx,tile=20;
+  map.width=ORIGINAL_DAWN_WIDTH*tile;map.height=ORIGINAL_DAWN_HEIGHT*tile;
+  map.setAttribute('aria-label','晨曦镇原地图和你的位置');
+  map.style.cssText='display:block;width:100%;height:auto;border-radius:.5rem;background:#43574d';
+  section.setAttribute('aria-label','正式原晨曦首班');
+  section.lang='zh-CN';
+  section.style.cssText='max-width:40rem;margin-inline:auto;padding:.65rem;box-sizing:border-box';
+  title.textContent='晨曦镇 · 第一个邮班';
+  foot.textContent='正在核对本人位置。';
+  info.setAttribute('role','status');info.setAttribute('aria-live','polite');
+  pad.setAttribute('role','group');pad.setAttribute('aria-label','按住方向键移动');
+  pad.style.cssText='display:grid;grid-template:repeat(2,3.25rem)/repeat(3,3.25rem);gap:.2rem;justify-content:center;touch-action:none';
+  panel.setAttribute('role','group');panel.setAttribute('aria-label','当前本人差事');
+  panel.style.cssText='display:flex;gap:.5rem;flex-wrap:wrap;margin-block:.6rem';
+  section.append(title,map,foot,pad,panel,info,journal);
+
+  const lifetime=new w.AbortController(),listener={signal:lifetime.signal},
+    buttons=new Map<OriginalDawnInteraction,HTMLButtonElement>(),
+    walk=new Map<OriginalDawnDirection,HTMLButtonElement>(),seen=new Set<string>();
+  type Held={button:HTMLButtonElement;id:number;direction:OriginalDawnDirection};
+  let epoch:string|null=null,latest:OriginalDawnScene|null=null,held:Held|null=null,dead=false;
+  let sceneSeq=0,inputSeq=0,waiting:Readonly<{seq:number;op:'move'|OriginalDawnInteraction}>|null=null;
+  let pump:number|undefined,confirmTimer:number|undefined;
+
+  function cancelHold(){
+    const prior=held;
+    held=null;
+    if(pump!==undefined){w.clearInterval(pump);pump=undefined;}
+    if(prior)try{if(prior.button.hasPointerCapture(prior.id))prior.button.releasePointerCapture(prior.id);}catch{/* Native release. */}
+  }
+  function clearPending(){
+    waiting=null;
+    if(confirmTimer!==undefined){w.clearTimeout(confirmTimer);confirmTimer=undefined;}
+  }
+  function renderControls(){
+    const scene=latest;
+    const options=scene?originalDawnActions(scene.stage):[];
+    for(const [op,button] of buttons){
+      button.hidden=!options.includes(op);
+      button.disabled=!scene?.canAct||waiting!==null||!scene.reachable.includes(ORIGINAL_DAWN_ACTION_SITE[op]);
+    }
+    for(const button of walk.values())button.disabled=!scene?.canAct;
+    if(!scene?.canAct)cancelHold();
+  }
+  function draw(){
+    const scene=latest;
+    paint.clearRect(0,0,map.width,map.height);
+    if(scene===null){foot.textContent='本人位置待核。';renderControls();return;}
+    const options=originalDawnActions(scene.stage),target=options.length?ORIGINAL_DAWN_ACTION_SITE[options[0]!]:null;
+    for(let y=0;y<ORIGINAL_DAWN_HEIGHT;y++)for(let x=0;x<ORIGINAL_DAWN_WIDTH;x++){
+      const k=scene.terrain[y*ORIGINAL_DAWN_WIDTH+x] as keyof typeof tones;
+      paint.fillStyle=tones[k];paint.fillRect(x*tile,y*tile,tile,tile);
+    }
+    for(const point of scene.sites){
+      const x=(point.x+.5)*tile,y=(point.y+.5)*tile,focus=point.site===target;
+      paint.beginPath();paint.arc(x,y,focus?10:5,0,2*Math.PI);
+      paint.fillStyle=focus?'#ffdb73':'#f6f0d9';paint.fill();
+      if(focus){
+        paint.font='600 18px sans-serif';paint.textAlign=x>map.width-120?'right':'left';
+        paint.lineWidth=3;paint.strokeStyle='#24392c';
+        const labelX=x>map.width-120?x-13:x+13,labelY=Math.max(19,y-12);
+        paint.strokeText(siteWords[point.site],labelX,labelY);
+        paint.fillStyle='#faf1cb';paint.fillText(siteWords[point.site],labelX,labelY);
+      }
+    }
+    paint.beginPath();paint.arc(scene.x*tile,scene.y*tile,6,0,2*Math.PI);
+    paint.fillStyle='#f7f5ee';paint.fill();paint.lineWidth=3;paint.strokeStyle='#203b31';paint.stroke();
+    const shown=target!==null&&scene.sites.some(p=>p.site===target);
+    foot.textContent='本人位置：'+Math.floor(scene.x)+'，'+Math.floor(scene.y)+
+      (target===null?'。':shown?'。目标：'+siteWords[target]+'（图中黄色标记）。':'。当前原设施待核。');
+    renderControls();
+  }
+  function clear(text:string){
+    epoch=null;latest=null;sceneSeq=inputSeq=0;
+    cancelHold();clearPending();draw();info.textContent=text;
+  }
+  function stop(text:string){
+    if(dead)return;
+    dead=true;lifetime.abort();clear(text);card.invalidate();
+  }
+  function send(intent:Readonly<{op:'move';direction:OriginalDawnDirection}|{op:OriginalDawnInteraction}>){
+    if(dead||d.hidden||!latest?.canAct||!epoch||waiting||socket.readyState!==w.WebSocket.OPEN||
+       socket.bufferedAmount>16384)return;
+    if(inputSeq>=Number.MAX_SAFE_INTEGER){stop('这一连接已失效，请重新进入。');return;}
+    const seq=++inputSeq,input:OriginalDawnInput={type:ORIGINAL_DAWN_INPUT,viewEpoch:epoch,seq,...intent};
+    waiting=Object.freeze({seq,op:intent.op});
+    try{socket.send(JSON.stringify(input));}
+    catch{stop('连接没有送出，请重新进入。');return;}
+    // Never retry a possibly committed interaction or keep advancing on a
+    // silent connection. A verified new session can read its actual record.
+    confirmTimer=w.setTimeout(()=>stop('未收到本人最新状态，已经停下。请重新进入核对记录。'),5000);
+    renderControls();
+  }
+  function press(event:PointerEvent,button:HTMLButtonElement,direction:OriginalDawnDirection){
+    if(!event.isTrusted||!event.isPrimary||event.button!==0||
+       (event.pointerType!=='touch'&&event.pointerType!=='pen'&&event.pointerType!=='mouse')||
+       !Number.isSafeInteger(event.pointerId)||event.pointerId<0||!latest?.canAct||held||dead||d.hidden)return;
+    try{
+      button.setPointerCapture(event.pointerId);
+      if(!button.hasPointerCapture(event.pointerId))return;
+    }catch{return;}
+    held={button,id:event.pointerId,direction};
+    if(event.cancelable)event.preventDefault();
+    pulse();
+    if(held)pump=w.setInterval(pulse,50);
+  }
+  function pulse(){
+    if(!held)return;
+    try{if(!held.button.hasPointerCapture(held.id)){cancelHold();return;}}
+    catch{cancelHold();return;}
+    send({op:'move',direction:held.direction});
+  }
+  function release(event:PointerEvent){
+    if(event.isTrusted&&held?.id===event.pointerId&&held.button===event.currentTarget)cancelHold();
+  }
+  const cells=Object.freeze({up:'1 / 2',left:'2 / 1',down:'2 / 2',right:'2 / 3'});
+  for(const direction of sides){
+    const b=d.createElement('button');
+    b.type='button';b.textContent=arrows[direction];b.setAttribute('aria-label','向'+names[direction]+'移动');
+    b.style.cssText='touch-action:none;min-height:44px;font-size:1.35rem;grid-area:'+cells[direction];
+    b.addEventListener('pointerdown',event=>press(event,b,direction),listener);
+    b.addEventListener('pointerup',release,listener);
+    b.addEventListener('pointercancel',release,listener);
+    b.addEventListener('lostpointercapture',release,listener);
+    b.addEventListener('click',event=>{if(event.isTrusted&&event.detail===0)send({op:'move',direction});},listener);
+    walk.set(direction,b);pad.append(b);
+  }
+  for(const op of Object.keys(verbWords) as OriginalDawnInteraction[]){
+    const b=d.createElement('button');
+    b.type='button';b.textContent=verbWords[op];b.style.cssText='min-height:44px;padding:.5rem .8rem';
+    b.addEventListener('click',event=>{
+      if(!event.isTrusted||!latest?.canAct||!originalDawnActions(latest.stage).includes(op)||
+         !latest.reachable.includes(ORIGINAL_DAWN_ACTION_SITE[op]))return;
+      cancelHold();
+      send({op});
+    },listener);
+    buttons.set(op,b);panel.append(b);
+  }
+  function receive(event:MessageEvent){
+    if(dead||!event.isTrusted||event.currentTarget!==socket||socket.readyState!==w.WebSocket.OPEN)return;
+    const state=readOriginalFirstChapterSeatState(event.data);
+    if(state){
+      if(state.state==='cleared'){
+        if(state.viewEpoch===epoch)clear('当前席位已清除。');
+      }else if(state.viewEpoch!==epoch&&!seen.has(state.viewEpoch)){
+        if(seen.size>=256){stop('这一连接已失效，请重新进入。');return;}
+        clear('正在核对原晨曦身体。');
+        epoch=state.viewEpoch;seen.add(epoch);
+      }
+      return;
+    }
+    const frame=readOriginalDawnFrame(event.data);
+    if(!epoch||!frame||frame.viewEpoch!==epoch||frame.seq<=sceneSeq)return;
+    sceneSeq=frame.seq;
+    const matched=waiting!==null&&frame.ack?.seq===waiting.seq?waiting:null;
+    if(matched)clearPending();
+    latest=frame.current;
+    if(latest===null){
+      cancelHold();
+      clearPending();
+      info.textContent='原晨曦状态暂未核实。';
+    }else if(matched){
+      const outcome=frame.ack!.outcome;
+      info.textContent=matched.op==='move'&&outcome==='applied'?'':outcomes[outcome];
+    }else if(!waiting)info.textContent='';
+    draw();
+  }
+  function ended(event:Event){
+    if(event.isTrusted&&event.currentTarget===socket)stop('连接已断开，原任务保留。');
+  }
+  socket.addEventListener('message',receive,listener);
+  socket.addEventListener('close',ended,listener);
+  socket.addEventListener('error',ended,listener);
+  w.addEventListener('blur',cancelHold,listener);
+  w.addEventListener('pagehide',()=>stop('本页已离开。'),listener);
+  d.addEventListener('visibilitychange',()=>{if(d.hidden)cancelHold();},listener);
+  draw();host.append(section);mountings.add(host);
+  return Object.freeze({
+    invalidate(){stop('当前角色或席位已换。');},
+    dispose(){stop('本页已离开。');card.dispose();section.remove();mountings.delete(host);},
+  });
+}

@@ -2,7 +2,7 @@
  * authenticated formal session. Does not open sockets, send actions, infer a
  * character, or touch the ordinary V1 browser entry. */
 import {
-  originalFirstChapterPath,originalFirstChapterViewEpoch,readOriginalFirstChapterFrame,
+  originalFirstChapterPath,originalFirstChapterViewEpoch,readOriginalFirstChapterFrame,readOriginalFirstChapterSeatState,
   type OriginalCreekView,type OriginalDawnView,type OriginalFirstChapterView,
 } from '../../../shared/types/r2_original_first_chapter_view.ts';
 
@@ -144,4 +144,57 @@ export function mountOriginalFirstChapterCard(host:HTMLElement) {
       alive=false;retire(unavailable);section.remove();mounted.delete(host);
     },
   });
+}
+
+const watchedFormalSockets=new WeakSet<WebSocket>();
+
+/** For the actual selected formal page's existing native socket. Install
+ * before its first server frame. No socket is opened here, no ID or
+ * epoch enters from the page, and no user action is sent. */
+export function mountOriginalFirstChapterCardOnSocket(
+    host:HTMLElement,socket:WebSocket,path:string){
+  const win=host.ownerDocument.defaultView;
+  if(!win||typeof win.WebSocket!=='function'||!(socket instanceof win.WebSocket)||
+     !originalFirstChapterPath(path)||win.location.protocol!=='https:'||watchedFormalSockets.has(socket)||
+     (socket.readyState!==win.WebSocket.CONNECTING&&socket.readyState!==win.WebSocket.OPEN))return null;
+  try{
+    const url=new win.URL(socket.url);
+    if(url.protocol!=='wss:'||url.host!==win.location.host||url.pathname!==path||
+       url.search||url.hash||url.username||url.password)return null;
+  }catch{return null;}
+
+  const card=mountOriginalFirstChapterCard(host), open=win.WebSocket.OPEN;
+  watchedFormalSockets.add(socket);
+  const seen=new Set<string>();
+  let current:string|null=null,stopped=false;
+  function invalidate(){
+    if(stopped)return;
+    stopped=true;
+    current=null;
+    socket.removeEventListener('message',message);
+    socket.removeEventListener('close',terminal);
+    socket.removeEventListener('error',terminal);
+    card.clearSeat();
+  }
+  function terminal(event:Event){
+    if(event.isTrusted&&event.currentTarget===socket)invalidate();
+  }
+  function message(event:MessageEvent){
+    if(stopped||!event.isTrusted||event.currentTarget!==socket||socket.readyState!==open)return;
+    const state=readOriginalFirstChapterSeatState(event.data);
+    if(!state)return;
+    const {viewEpoch}=state;
+    if(state.state==='cleared'){
+      if(current===viewEpoch){current=null;card.clearSeat();}
+      return;
+    }
+    if(current===viewEpoch||seen.has(viewEpoch))return;
+    if(seen.size>=256||!card.bindAfterVerifiedSeat({socket,path,viewEpoch})){invalidate();return;}
+    seen.add(viewEpoch);
+    current=viewEpoch;
+  }
+  socket.addEventListener('message',message);
+  socket.addEventListener('close',terminal);
+  socket.addEventListener('error',terminal);
+  return Object.freeze({invalidate,dispose(){invalidate();card.dispose();}});
 }

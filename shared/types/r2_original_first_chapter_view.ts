@@ -3,6 +3,11 @@
  * Only the optional formal service with its verified original C/H may emit
  * these snapshots. This module does not add an incoming or outgoing route. */
 export const ORIGINAL_FIRST_CHAPTER_VIEW='r2-original-first-chapter-view@1';
+export const ORIGINAL_FIRST_CHAPTER_SEAT_STATE='r2-original-first-chapter-seat-state@1';
+/** Formal sender control for the current verified physical peer only. */
+export type OriginalFirstChapterSeatState=Readonly<{
+  type:typeof ORIGINAL_FIRST_CHAPTER_SEAT_STATE;viewEpoch:string;state:'bound'|'cleared';
+}>;
 const dawnStages=[
   'inspect-bucket','confirm-bucket-at-desk','choose-shift','take-original-post',
   'carry-original-post','workshop-shift','review-workshop-order','read-return-lamp',
@@ -41,6 +46,7 @@ function includes<T extends string>(values:readonly T[],v:unknown):v is T {
 }
 export const originalFirstChapterViewEpoch=(v:unknown):v is string=>
   typeof v==='string'&&/^[A-Za-z0-9_-]{24,64}$/.exec(v)?.[0]===v;
+export const originalDawnStage=(v:unknown):v is OriginalDawnView['stage']=>includes(dawnStages,v);
 export const originalFirstChapterPath=(v:unknown):v is string=>
   typeof v==='string'&&/^\/r2-native\/[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.exec(v)?.[0]===v;
 
@@ -60,6 +66,18 @@ function snapshot(v:unknown):OriginalFirstChapterView|null {
       recordedPublicSupply:v.recordedPublicSupply});
   }
   return null;
+}
+
+/** Process only native messages of the selected formal socket. This strictly
+ * checks data; it cannot decide whether a socket really owns a seat. */
+export function readOriginalFirstChapterSeatState(raw:unknown):OriginalFirstChapterSeatState|null {
+  if(typeof raw!=='string'||raw.length<1||raw.length>256)return null;
+  try{
+    const v:unknown=JSON.parse(raw);
+    if(!exact(v,['type','viewEpoch','state'])||v.type!==ORIGINAL_FIRST_CHAPTER_SEAT_STATE||
+       !originalFirstChapterViewEpoch(v.viewEpoch)||(v.state!=='bound'&&v.state!=='cleared'))return null;
+    return Object.freeze({type:ORIGINAL_FIRST_CHAPTER_SEAT_STATE,viewEpoch:v.viewEpoch,state:v.state});
+  }catch{return null;}
 }
 
 /** Bad or unavailable data on a known envelope cannot keep an old objective
