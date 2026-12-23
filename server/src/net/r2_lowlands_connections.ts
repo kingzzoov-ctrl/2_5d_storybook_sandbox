@@ -1,6 +1,8 @@
 /** Server-only adapter for an already authenticated, serialized transport.
  * Neither a connection nor a handle may be read from a browser payload. */
+import { randomUUID } from 'node:crypto';
 import { dawnBenchRequest } from './r2_dawn_bench.ts';
+import { ORIGINAL_FIRST_CHAPTER_VIEW,type OriginalFirstChapterFrame } from '../../../shared/types/r2_original_first_chapter_view.ts';
 import { pinOriginalLowlandsVerifiedTransport } from './r2_lowlands_verified_provider.ts';
 import { isOriginalDirectTlsHttp1Socket } from './r2_lowlands_direct_tls_observation.ts';
 import { claimFreshOriginalFormalLowlandsFile, type FormalOriginalFileProof,
@@ -423,6 +425,9 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     }catch{return unavailable;}finally{busy=false;}
   }
 
+  // Display ordering only. A true reattach keeps the same private binding;
+  // a crossing/new visit or C must start a different view, never a new grant.
+  const firstChapterDisplays=new WeakMap<Binding<C>,{readonly viewEpoch:string;seq:number}>();
   const firstChapterUnavailable=()=>deny('original-first-chapter-unavailable');
   function originalFirstChapter(h:LowlandsHandle,seat:TrustedDawnCreekSeat) {
     if(seat.region==='dawn-town'){
@@ -486,6 +491,33 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       if(!runtime.originalFirstChapterScope())return unavailable;
       return onOriginalPublished<ReturnType<typeof originalFirstChapter>>(h,c,unavailable,unavailable,
         seat=>originalFirstChapter(h,seat));
+    },
+    /** Optional formal sender's source, not a socket or RPC method exposed
+     * to a browser. Only an existing attached native C/H can order its own
+     * display. A trusted current seat with uncertain chapter data yields null
+     * data; an unverified/stale seat yields no frame at all. */
+    originalFirstChapterDisplayFrame(h:LowlandsHandle,c:C):OriginalFirstChapterFrame|null{
+      if(formal===null||!runtime.originalFirstChapterScope())return null;
+      const slot=index.get(h),binding=slot?.binding;
+      if(!binding||binding.connection!==c||binding.handle!==h)return null;
+      const report=onOriginalPublished<Readonly<{current:OriginalFirstChapterFrame['current']}>|null>(
+        h,c,null,null,seat=>{
+          const r=originalFirstChapter(h,seat);
+          return Object.freeze({current:r.status==='own-original-first-chapter'?r:null});
+        });
+      if(!report||index.get(h)!==slot||slot?.binding!==binding||
+         physicalBindings.get(c)!==slot||closed.has(c))return null;
+      try{
+        let display=firstChapterDisplays.get(binding);
+        if(!display){
+          display={viewEpoch:randomUUID().replace(/-/g,''),seq:0};
+          firstChapterDisplays.set(binding,display);
+        }
+        if(display.seq>=Number.MAX_SAFE_INTEGER)return null;
+        display.seq++;
+        return Object.freeze({type:ORIGINAL_FIRST_CHAPTER_VIEW,
+          viewEpoch:display.viewEpoch,seq:display.seq,current:report.current});
+      }catch{return null;}
     },
     /** Stop transport admission first. Revoke grants at the provider and
      * sweep or explicitly leave each visit before starting the final saves.
