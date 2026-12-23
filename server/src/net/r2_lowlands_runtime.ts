@@ -875,6 +875,36 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         (main?.file===''||main?.file===':memory:');
     }catch{return false;}
   }
+  /** Reaffirm the original two-room native visit for the existing own journal
+   * report. This neither opens a reader/room nor grants an action or crossing. */
+  function pinOwnStandaloneJournalRead(s:S,a:string):(()=>boolean)|null {
+    if(dawnPrivate!==null||!hasOriginalNodeSqliteAdapter(db)||dawnCreekTransactionState(db)!=='idle')return null;
+    const seatAtRead=crew(s);
+    if(seatAtRead?.actorId!==a||!Number.isSafeInteger(seatAtRead.visit)||seatAtRead.visit<1)return null;
+    const visit=seatAtRead.visit,local=bodies.get(a),physics=world.physics,member=rt.members.get(a),
+      state=rt.state,tick=state.meta.tick,frame=world.frame;
+    if(local?.region!==creek||local.visit!==visit||physics.bodies.get(a)!==local.body||
+        member?.connected!==true||member.userId!==a||rt.id!==creekRoomId||world.roomId!==creekRoomId||
+        SqliteDb.prototype.connection.call(roomDb)!==db)return null;
+    const generation=rt.pinNativeCreekWitnessActor(roomDb,world,a),file=pinOriginalCreekWitnessFile(db),
+      writer=writers.pinCreekWitnessWriter(a,visit);
+    const dataVersion=db.get('PRAGMA main.data_version',[])?.data_version;
+    if(!generation||!file||!writer||typeof dataVersion!=='number'||!Number.isSafeInteger(dataVersion))return null;
+    const current=()=>!retired&&!arrivalUnconfirmed&&!placing&&!transferring&&!draining&&canWrite()&&
+      rt.status===RoomStatus.OPEN&&rt.state===state&&rt.state.meta.tick===tick&&world.frame===frame&&
+      world.physics===physics&&bodies.get(a)===local&&physics.bodies.get(a)===local.body&&
+      rt.members.get(a)===member&&member.connected&&rt.worldSaveHost===world&&rt.db===roomDb&&
+      SqliteDb.prototype.connection.call(roomDb)===db&&file(false)&&exactCreekWitnessInstallation()&&
+      generation()&&writer(false)&&db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&
+      hasOriginalNodeSqliteAdapter(db)&&dawnCreekTransactionState(db)==='idle';
+    if(!current())return null;
+    const still=crew(s);
+    // The last authority callback is above. A synchronous reentry cannot
+    // substitute another member, writer, visit, file or read result.
+    return still?.actorId===a&&still.visit===visit&&current()?current:null;
+  }
+  const originalStandaloneJournalRead=orchardRoomId===undefined&&chosen===null&&authorPair===null&&southOpen===null&&dawnPrivate===null&&
+    options.recoverCreekRouteIndex===undefined&&!(hasOriginalNodeSqliteAdapter(db)&&explicitMemoryCreekChapter());
   const routeChangeIsClear=(a:string,to:'repair'|'courier'|'ecology')=>
     (to!=='courier'||post?.allowsWork()===true)&&(!post||!post.blocksRouteChange(a))&&
     !workshop.authority.hasHeldHandoff(a);
@@ -1552,6 +1582,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         repair.ownCommittedWork(a,r,k)??(r==='ecology'?(k==='prepare'?shore.ownPreparation(a):shore.ownMaintenance(a)):filterWork.ownEvidence(a,k)),
       latestMinimumCommission:repair.latestMinimumCommission,
       pinOwnMinimumWitness,
+      ...(originalStandaloneJournalRead?{pinOwnStandaloneJournalRead}:{}),
       ...(!explicitMemoryCreekChapter()?{pinOwnEarlyChapterAction,ownNativeSwitchAccess}:{}),
       pinOwnD2Recovery,
       pinOwnD3Recovery,
@@ -2501,6 +2532,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       craftAxe:opening.craftAxe,readBench:opening.readBench,reconcileBench:opening.reconcileBench})),
     creek:orchardChapterActionView(Object.freeze({
       read(s:S){
+        if(originalStandaloneJournalRead)return hasOriginalNodeSqliteAdapter(db)?
+          bridge.creek.readOwnCommittedNative(s):deny('creek-journal-read-unavailable');
         // The trusted host's standalone read must not report a staged journal.
         try {
           if(dawnCreekTransactionState(db)==='idle'){
