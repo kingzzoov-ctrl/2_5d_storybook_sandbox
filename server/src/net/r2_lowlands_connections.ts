@@ -9,7 +9,7 @@ type Presence<C>=Readonly<{state:'live';connection:C}>|Readonly<{state:'grace'|'
 /** A grant is stable across reconnects, unique per authorization, and revoked
  * permanently on expiration. Connection identity must be unique per socket. */
 export interface LowlandsConnectionHost<C extends object> extends Omit<R2LowlandsAuthority<C,C>,
-    'admissionOf'|'seatOf'|'currentSessionOf'|'detachedVisit'|'displayBound'> {
+    'admissionOf'|'seatOf'|'currentSessionOf'|'detachedVisit'|'displayBound'|'originalAdmissionTransportClosed'> {
   resolve(connection:C):LowlandsGrant|null;
   presence(grant:LowlandsGrant):Presence<C>;
 }
@@ -115,6 +115,9 @@ export function assembleR2LowlandsConnections<C extends object>(
     admissionOf(c) {
       const ticket=joining;
       return ticket&&ticket.connection===c&&matches(c,ticket.grant)?ticket.grant:null;
+    },
+    originalAdmissionTransportClosed(c,actor) {
+      return joining?.connection===c&&joining.grant.actorId===actor&&closed.has(c);
     },
     seatOf:h=>owner(h)?.seat??null,
     currentSessionOf:actor=>online(slots.get(actor))?.handle??null,
@@ -253,6 +256,13 @@ export function assembleR2LowlandsConnections<C extends object>(
       // A retained slot already proved its visit. A confirmed recovery above
       // may update it; neither the socket payload nor a new row may replace it.
       const joined=runtime.materializeOwn(c,slot?.seat);
+      if(joined.status==='committed-unbound-member'){
+        // Keep only the current captured original grant and no input handle.
+        // The same provider still decides grace or permanent revocation.
+        const seat=Object.freeze({...domain,actorId:actor,region:joined.region,visit:joined.visit});
+        slots.set(actor,{grant,seat,binding:null,parked:false});
+        return deny('changed-visit-or-connection');
+      }
       if(joined.status!=='live-member')return joined;
       if(!slot){
         const seat=Object.freeze({...domain,actorId:actor,region:joined.region,visit:joined.visit});
