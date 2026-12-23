@@ -46,7 +46,8 @@ import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
 import { DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_region_content_registry.ts';
 import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
-import type { FormalCreekHost, CreekD2RecoveryPin, CreekMinimumWitnessPin } from '../quests/r2_creek_bay_chapter.ts';
+import type { FormalCreekHost, CreekD2RecoveryPin, CreekMinimumWitnessPin, CreekEarlyChapterOperation,
+  CreekEarlyChapterPin } from '../quests/r2_creek_bay_chapter.ts';
 import type { CreekMaintenanceVisitAuthority,CreekNativeMaintenanceKind,CreekNativeMaintenanceFact } from '../quests/r2_creek_native_maintenance_visit.ts';
 import { installNativeCreekPairedOrder,type NativeCreekPairSource } from '../quests/r2_creek_native_paired_order.ts';
 import { bindOrchardPersonalFirstChapter, ORCHARD_CHAPTER_FEET, ORCHARD_PERSONAL_FIRST_CHAPTER, ownsOrchardChapterRead,
@@ -681,6 +682,53 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     };
     return current(false)?Object.freeze({revision,current}):null;
   }
+  /** Keep the expressly ephemeral old assembly; unknown file identity never falls back. */
+  function explicitMemoryCreekChapter(){
+    try {
+      if(db.nativeTransactionStatusSupported!==true||dawnCreekTransactionState(db)!=='idle')return false;
+      const names=db.all('PRAGMA database_list',[]),main=names.find(r=>r.name==='main');
+      return names.filter(r=>r.name==='main').length===1&&names.every(r=>r.name==='main'||r.name==='temp')&&
+        (main?.file===''||main?.file===':memory:');
+    }catch{return false;}
+  }
+  function pinOwnEarlyChapterAction(s:S,a:string,operation:CreekEarlyChapterOperation):CreekEarlyChapterPin|null {
+    if(dawnCreekTransactionState(db)!=='idle')return null;
+    if(operation.kind==='accept'&&operation.route==='courier'&&post?.allowsWork()!==true)return null;
+    const active=crew(s);
+    if(active?.actorId!==a||!Number.isSafeInteger(active.visit)||active.visit<1)return null;
+    const b=bodies.get(a),member=rt.members.get(a),physics=world.physics,grid=world.grid,fluid=world.fluid;
+    const p=world.playerPosition(a),state=rt.state,tick=state.meta.tick,frame=world.frame,terrain=live.terrainRevision;
+    if(b?.region!==creek||b.visit!==active.visit||physics.bodies.get(a)!==b.body||
+       member?.connected!==true||member.userId!==a||!p||p.z!==0||!Number.isFinite(p.x)||!Number.isFinite(p.y)||
+       rt.id!==creekRoomId||world.roomId!==creekRoomId||scope.mapVersion!==MAP||
+       rt.worldSaveHost!==world||rt.db!==roomDb||roomDb.connection()!==db)return null;
+    const x=Math.floor(p.x),y=Math.floor(p.y);
+    if(!inside(x,y))return null;
+    const generation=rt.pinNativeCreekWitnessActor(roomDb,world,a), nativeRoot=pinOriginalCreekWitnessFile(db);
+    const writer=writers.pinCreekWitnessWriter(a,active.visit);
+    if(!generation||!nativeRoot||!writer)return null;
+    const reading=()=>{
+      if(operation.kind!=='observe')return null;
+      const g=readCreekBayHydraulicGauges(fluid);
+      return operation.mark==='downstream'?[g.homes,g.nursery] as const:[g.inlet,g.split] as const;
+    };
+    const measure=reading(),sample=measure&&Object.freeze(measure),position=Object.freeze({x:p.x,y:p.y,z:p.z});
+    const current=(inRoot:boolean)=>{
+      if(dawnCreekTransactionState(db)!==(inRoot?'active':'idle')||retired||draining||placing||transferring||
+         kDrySealInvoking||!canWrite()||windLoop?.blocked()===true||rt.status!==RoomStatus.OPEN||
+         rt.state!==state||rt.state.meta.tick!==tick||world.frame!==frame||world.physics!==physics||
+         world.grid!==grid||world.fluid!==fluid||live.terrainRevision!==terrain||bodies.get(a)!==b||
+         physics.bodies.get(a)!==b.body||rt.members.get(a)!==member||!member.connected||
+         rt.worldSaveHost!==world||rt.db!==roomDb||roomDb.connection()!==db||
+         !generation()||!nativeRoot(inRoot)||!exactCreekWitnessInstallation()||!writer(inRoot))return false;
+      const actual=world.playerPosition(a),latest=reading();
+      return !!actual&&actual.x===position.x&&actual.y===position.y&&actual.z===position.z&&
+        grid.fieldsAt(x,y).elev===Elevation.GROUND&&!grid.isSolidAt(x,y)&&fluid.amountAt(x,y)===0&&
+        (sample===null?latest===null:latest!==null&&latest[0]===sample[0]&&latest[1]===sample[1])&&
+        generation()&&dawnCreekTransactionState(db)===(inRoot?'active':'idle');
+    };
+    return current(false)?Object.freeze({visit:active.visit,position,sample,current}):null;
+  }
   /** A real Creek writer can issue an internal check of this exact frame.
    * Its returned function has no account, scene, time or authority callbacks. */
   function pinOwnD2Recovery(s:S,pin:CreekD2RecoveryPin,revision:number):((inside:boolean)=>boolean)|null {
@@ -1191,6 +1239,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         repair.ownCommittedWork(a,r,k)??(r==='ecology'?(k==='prepare'?shore.ownPreparation(a):shore.ownMaintenance(a)):filterWork.ownEvidence(a,k)),
       latestMinimumCommission:repair.latestMinimumCommission,
       pinOwnMinimumWitness,
+      ...(!explicitMemoryCreekChapter()?{pinOwnEarlyChapterAction}:{}),
       pinOwnD2Recovery,
       pinOwnD3Recovery,
       ownD3C1Stamp:(s:S)=>shore.pinOwnD3C1Maintenance(s),
