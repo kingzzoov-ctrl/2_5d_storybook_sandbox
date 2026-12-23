@@ -130,7 +130,7 @@ import {
   type PetSlot,
 } from '../../mobs/taming.ts';
 /* ★ 实例 id → 物种 id 的唯一规则在 `mobs/spawner.ts`;这里只用来对账客户端带来的 mobId。 */
-import { mobSpeciesId } from '../../mobs/spawner.ts';
+import { MOB_INSTANCE_SEP, mobInstanceId, mobSpeciesId } from '../../mobs/spawner.ts';
 /* ★ WS-FND-119:圈养名单的判定在 systems 层(纯函数);本文件只把结果交给宿主。 */
 import { addPetToRanch, roomSystemsPortOf } from '../../systems/intake.ts';
 import { ownedItemCount } from './item_source.ts';
@@ -322,6 +322,18 @@ function strField(v: unknown): string | null {
   return typeof v === 'string' && v !== '' ? v : null;
 }
 
+/** This port is present only on the ordinary native file's real FEED path.
+ * It confirms the target, not feeding range, future affinity or ownership. */
+export interface NativeInitialWildFeedPort {
+  pinCurrentWildFeedTarget(instanceId:string,speciesId:string):(()=>boolean)|null|undefined;
+}
+
+function isOrdinaryWildFeedInstance(id:string):boolean {
+  const species=mobSpeciesId(id),ordinal=Number(id.slice(species.length+MOB_INSTANCE_SEP.length));
+  return species!==id&&TAMEABLE_MOB_IDS.has(species)&&Number.isSafeInteger(ordinal)&&ordinal>0&&
+    mobInstanceId(species,ordinal)===id;
+}
+
 /* ═══════════════════════ 4. 处理器 ═══════════════════════ */
 
 /**
@@ -485,6 +497,11 @@ export const breedTame: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     }
     /* ★ 按件权威读口:能投喂的只有**背包里真的有的那一件**。缺读口时退回下面的
        总量守恒路径(生产路径的 `ctx` 一定带读口;这条 fallback 只可能被手搓桩走到)。 */
+    const pin=(ctx as ActionContext & Partial<NativeInitialWildFeedPort>).pinCurrentWildFeedTarget;
+    const current=slot===null&&mobId!==null&&pin&&isOrdinaryWildFeedInstance(petId)?
+      pin(petId,mobSpeciesId(mobId)):undefined;
+    const targetUnknown=():ActionOutcome=>({ok:false,kind:'INVALID',reason:'没确认到这只野生动物，重新选中后再投喂'});
+    if(current===null)return targetUnknown();
     const owned = ownedItemCount(ctx, itemId);
     if (owned !== null && owned < 1) {
       return {
@@ -492,6 +509,7 @@ export const breedTame: ActionHandler = (ctx: ActionContext): ActionOutcome => {
         reason: `背包里没有可投喂的 ${itemId}(服务端账面 ${owned} 件)⇒ 好感未变`,
       };
     }
+    if(current!==undefined&&!current())return targetUnknown();
     /* 唯一的失败写入点。**先扣、再提交容器**:扣失败 ⇒ 容器原封不动。 */
     const spend = ctx.applyInventory(ctx.actorId, { ops: [{ itemId, delta: -1 }] });
     if (!spend.allowed) {
