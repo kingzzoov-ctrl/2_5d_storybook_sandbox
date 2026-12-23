@@ -122,6 +122,12 @@
 
 - [#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 已合：现有溪湾本人 C1 下游水尺原见证，仅核实际同人、当前访、原生房/身体/水尺及同原根的真提交；不加任务、物资、奖励、队伍或门，历史原读保持。仅静审，未运行。
 
+- [#856](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/856) 按窄批准已合：[潮盐 T3/T4 联合专库](R2-SALT-TIDE-PRIVATE-T3-T4-NATIVE.md)。仅限显式选择的新潮盐专库：同一原生房内分别核 T3 独立水口的真故障／放水和 T4 独立水闸守望，旧 480 水盆不动。原野怪实伤、倒下和回收保留，不发经验、掉落、赛局分或主线击杀事件；无通行、运输或普通入口，未建库、启用或运行；原入席首访礼包另作窄修。
+
+- [#854](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/854) 溪湾新专库双人原工单已合：独立同意、各本人实工，第三人原供水；不代个人见证或新增奖励、普通组队。未启用或运行。
+
+- [#857](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/857) 晨曦原邮递已合：本人同访原外桥 #516、原账真提交和回读；旧木班待审顺序不动。仅静审，未运行。
+
 - [#841](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/841) 已合：既有明确非交易的河原私版名册使用原生世界的真实移动、地形和到岗读口，不带原采猎、配方或食物端口；原本人活体、脑状态、日班和普通默认行为不改，不新增居民或打开晨曦。仅静审，未运行。
 
 - [#843](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/843) 已合作者资料：[晨曦首班四位完整居民](R2-NPC-01-DAWN-FIRST-CAST.author.json) 有候选稳定键、真实原办理脚、候班路线与条件对白，不是已批准或已挂载人员/岗位。仅文档，未运行。
@@ -131,6 +137,7 @@
 - [#845](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/845) 按窄批准已合：独立新私档只登记本人原首渡 G、H/F 与 M/N 实察、本人 J 原五粒分签、两侧实付磨粉原凭据四段。原普通/旧 W0/W1/K 选项不并装或借权，正式全章为空、无新奖励或通行，未启用或运行。
 
 - [#821](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/821) 已合：原普通已证出生后辈在原生当前同房、同出生时钟及两亲本人记录均对上且无同号冷档时，只在原事务更新当前阶段，保留其余最新数据。仅静审，未运行。
+- [#855](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/855) 已合：原普通文件房的后辈已在原事务长成，即使同轮后续家户步骤异常，也只把仍在同一世界挂接、原出生完全对上且无冷档的当前原活体同步为成年。保留原身体、脑与在途工作，不补写数据库、不重跑成长或吞掉原错误，不增加岗位、权限或 R2 接入。仅静审，未运行。
 - [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
 - 已合、未运行：[#683](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/683) 原首株的两粒确实拾进本人包后，后续各一次实播才可按原记录贯通来源；断链、旧表或证据不明不补签，仍沿原播种。没有称重、分粮、出粉或冷接管。 未运行。
