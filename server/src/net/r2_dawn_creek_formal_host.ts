@@ -1,7 +1,7 @@
 /** Callable by a verified R2 host only. No login, listener, default realm or preview seats.
  * The durable active visit is canonical. The room materializes/rebuilds a body from
  * that record before accepting input; an old body cannot mutate the destination. */
-import { SqliteDb } from '../db/driver.sqlite.ts';
+import { SqliteDb, mustHoldOriginalFormalLowlandsOutsideService } from '../db/driver.sqlite.ts';
 import { AccessMode, getRoom, RoomStatus } from '../db/repo.ts';
 import type { RoomRuntime, TrustedVisitLanding } from './room.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
@@ -113,6 +113,8 @@ const sameSave=(a:OpenedIdentity,b:OpenedIdentity)=>
 
 export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawnCreekDomain, host:TrustedDawnCreekRuntime<S,J>) {
   const domain=Object.freeze({...scope});
+  if(mustHoldOriginalFormalLowlandsOutsideService(db))
+    throw Error('Original formal owner format requires its own installed visit service');
   if(domain.worldNamespace!==R2_REGION_NAMESPACE||domain.contentRevision!==R2_REGION_CONTENT_REVISION||
       !id(domain.worldSaveId)||!id(domain.saveEpoch)) throw Error('Expected the approved formal R2 save and revision');
   const approach=FORMAL_CREEK_REGISTRATION.approach;
@@ -170,7 +172,10 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     map TEXT NOT NULL, foot_x INTEGER NOT NULL, foot_y INTEGER NOT NULL,
     PRIMARY KEY(world_save,save_epoch,content_rev,actor)
   ) STRICT`;
-  const installNativeVisits=()=>db.exec(`${activeVisitDdl};
+  const installNativeVisits=()=>{
+    if(mustHoldOriginalFormalLowlandsOutsideService(db))
+      throw Error('Original formal owner format cannot use the old visit schema');
+    db.exec(`${activeVisitDdl};
   CREATE TABLE IF NOT EXISTS r2_dawn_creek_physical_crossing (
     id INTEGER PRIMARY KEY, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL,
     actor TEXT NOT NULL, visit INTEGER NOT NULL CHECK(visit > 0), source TEXT NOT NULL,
@@ -178,6 +183,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     UNIQUE(world_save,save_epoch,content_rev,actor,visit),
     UNIQUE(world_save,save_epoch,content_rev,actor,request_id)
   ) STRICT;`);
+  };
   if(southBoot){
     db.transaction(()=>{
       if(dawnCreekTransactionState(db)!=='active'||!connectedSave())throw Error('No original Creek South visit installation root');

@@ -3,7 +3,7 @@
 import type { Clock } from './anticheat.ts';
 import { bindDawnBench, type DawnBenchAuthority } from './r2_dawn_bench.ts';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
-import { SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
+import { SqliteDb, mustHoldOriginalFormalLowlandsOutsideService, type SqlConnection } from '../db/driver.sqlite.ts';
 import { exactOriginalCreekWitnessTable as exactOriginalDawnPageTable } from '../db/r2_native_creek_witness_schema.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
@@ -49,6 +49,8 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     try {return db.isTransactionActive?.()===false;}catch{return false;}
   };
   if(!outerBoundary())throw Error('Formal Dawn requires SQLite outer-transaction status');
+  if(mustHoldOriginalFormalLowlandsOutsideService(db))
+    throw Error('Original formal owner format requires its own installed Dawn service');
   const opened=()=>{
     const o=authority.opened();
     return !!o&&o.db===db&&o.roomId===roomId&&same(o.scope,domain);
@@ -62,6 +64,8 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     camps:[],altars:[],archiveSink:null,regionAt:(x,y)=>inside(x,y)?REGION:null,biomeAt:(x,y)=>inside(x,y)?'MEADOW':null});
   for(let y=0;y<scene.engineSize;y++) for(let x=0;x<scene.engineSize;x++)
     world.setCell(x,y,inside(x,y)?scene.tiles[y*scene.width+x]!:scene.tiles[0]!);
+  if(mustHoldOriginalFormalLowlandsOutsideService(db))
+    throw Error('Original formal owner format cannot use the old Dawn room');
   const roomDb=characterDb??new SqliteDb(db);
   if(roomDb.connection()!==db)throw Error('Dawn character store connection mismatch');
   const runtime=new RoomRuntime({roomId,ownerId,clock:options.clock,host:world,
@@ -72,6 +76,8 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     pending TEXT, PRIMARY KEY(world_save,save_epoch,content_rev,actor),
     CHECK(pending IS NULL OR (phase=3 AND route='workshop'))
   ) STRICT;`;
+  if(mustHoldOriginalFormalLowlandsOutsideService(db))
+    throw Error('Original formal owner format cannot use the old Dawn journal');
   db.exec(dawnOpeningDdl);
   const prefix=[domain.worldSaveId,domain.saveEpoch,domain.contentRevision], key=(a:string)=>[...prefix,a];
   const pred='world_save=? AND save_epoch=? AND content_rev=? AND actor=?';

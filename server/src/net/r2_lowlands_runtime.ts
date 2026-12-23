@@ -25,7 +25,8 @@ import {
 } from '../db/repo.ts';
 import { claimFreshR2CreekPairAllocation, claimFreshR2TerrainAllocation, hasOriginalNodeSqliteAdapter,
   R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, SqliteDb,
-  type FreshR2CreekPairAllocation, type FreshR2TerrainAllocation, type SqlConnection } from '../db/driver.sqlite.ts';
+  mustHoldOriginalFormalLowlandsOutsideService, type FreshR2CreekPairAllocation, type FreshR2TerrainAllocation,
+  type SqlConnection } from '../db/driver.sqlite.ts';
 import { CHUNK_W, chunkKey, encodeRoofRle } from '../world/chunk.ts';
 import { FluidKind, packFluidAmounts } from '../world/fluid.ts';
 import { exactOriginalCreekWitnessTable, pinOriginalCreekWitnessFile } from '../db/r2_native_creek_witness_schema.ts';
@@ -240,6 +241,9 @@ export function assembleR2LowlandsAuthorPairedRuntime<S,J>(options:LowlandsOptio
 }
 function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2LowlandsAuthority<S,J>,
     authorPair:CreekAuthorPairOpen|null,southOpen:CreekKilnSouthOpen<S>|null){
+  // The uninstalled formal raw or durable format is never a generic, author or regional room.
+  if(mustHoldOriginalFormalLowlandsOutsideService(options.db))
+    throw Error('Original formal owner file requires a separately installed service');
   options=Object.freeze({...options,domain:Object.freeze({...options.domain})});
   const {db,roomId,creekRoomId,ownerId,domain}=options;
   const {orchardRoomId,orchardFields,orchardMills,orchardResidents,orchardShifts,orchardGrainReservation,
@@ -482,6 +486,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       throw Error('Original Orchard chapter file changed before reservation');
     if(dawnCreekTransactionState(db)!=='active'||db.get('SELECT id FROM users WHERE id=?',[ownerId])?.id!==ownerId)
       throw Error('Missing Lowlands owner');
+    if(mustHoldOriginalFormalLowlandsOutsideService(db))
+      throw Error('Original formal owner format cannot use the old Lowlands reservation');
     // Deliberately no IF NOT EXISTS. A pending, completed or damaged marker
     // must reject re-entry before even one existing room can be touched.
     db.exec(markerDdl);
@@ -521,8 +527,11 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         throw Error('Native Creek–Kiln cold marker was not reserved');
     }
     if((orchardResidents||orchardMills)&&!protectFreshWorlds)throw Error('Orchard services require fresh world assets');
+    if(mustHoldOriginalFormalLowlandsOutsideService(db))
+      throw Error('Original formal owner format changed before old Lowlands reservation commit');
   });
-  if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('installing')||!validSave())
+  if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('installing')||!validSave()||
+      mustHoldOriginalFormalLowlandsOutsideService(db))
     throw Error('Unconfirmed Lowlands installation');
   if(authorPair!==null){
     if(!authorPair.current('idle')||!knownAuthorPairColdFormat()||dawnCreekTransactionState(db)!=='idle')
