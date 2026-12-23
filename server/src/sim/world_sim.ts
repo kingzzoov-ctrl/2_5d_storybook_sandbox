@@ -705,6 +705,9 @@ export interface WorldSimOptions {
    * 一级玩家刚走出镇子就被围殴 —— 2026-11-27 真浏览器实测倒地复活 4 次。)
    */
   camps?: readonly MobCamp[];
+  /** Reserved for the exact opt-in Salt joint private assembler. This is
+   * not an admission flag or a transport/player option. */
+  privateSaltT3T4CombatEdition?: 'salt-tide-private-t3-t4-native@1';
   /**
    * 祭坛(WS-FND-224):祭品召唤 Boss 的地点。`biome` 与 `BossDef.biome` 同一套词。
    * 缺省 / 空 = 这个世界没有祭坛:对祭品按「使用」被拒,动作层把祭品退回。
@@ -2188,6 +2191,7 @@ export class WorldSim {
   private ordinaryAssetCommitUnknown = false;
   private ordinaryAssetUnknownAt: Readonly<{ db: DbLike; roomId: string; grid: WorldGrid }> | null = null;
   private smallWorldWaterRoot: SmallWorldWaterRoot | null = null;
+  private readonly privateSaltT3T4NoKillSettlement: boolean;
   constructor(opts: WorldSimOptions = {}) {
     this.sizeCells = Math.max(16, Math.trunc(opts.sizeCells ?? 64));
     this.fluidBudget = Math.max(1, Math.trunc(opts.fluidBudget ?? FLUID_CELL_BUDGET));
@@ -2214,6 +2218,12 @@ export class WorldSim {
     /* ★ 种子**身份**先落位:`rng` 的默认值由它派生(没给 `seed` ⇒ 0x5eed,
        与接线前 `mulberry32(0x5eed)` 逐字一致)。 */
     this.worldSeed = Number.isFinite(opts.seed) ? Math.trunc(opts.seed as number) : 0x5eed;
+    const saltCombatEdition = opts.privateSaltT3T4CombatEdition;
+    this.privateSaltT3T4NoKillSettlement = saltCombatEdition === 'salt-tide-private-t3-t4-native@1';
+    if (saltCombatEdition !== undefined && (!this.privateSaltT3T4NoKillSettlement ||
+        !/^r2:salt-t3-t4:[a-zA-Z0-9._-]{1,72}$/.test(this.roomId) ||
+        opts.seed !== 3787 || opts.sizeCells !== 104 || opts.biome !== 'OASIS' || opts.archiveSink !== null ||
+        opts.altars?.length !== 0)) throw Error('Wrong native world for private Salt combat rules');
     this.archiveSink = opts.archiveSink ?? null;
     this.ordinaryAssetTransactionActive = opts.ordinaryAssetTransactionActive;
     this.rng = opts.rng ?? mulberry32(this.worldSeed);
@@ -4582,7 +4592,10 @@ export class WorldSim {
      * 另外 `KillLedger` 做第二道去重(同一实例只结算一次),两道防线
      * 各自独立:前者防「尸体反复结算」,后者防「同一怪被多路径结算」。 */
     if (wasAlive && after !== null && !after.alive) {
-      this.settleKill(mobId, after.x, after.y);
+      /* The separately chosen private Salt encounter has real damage and
+         corpse cleanup, but no XP, quest, party, or item settlement. Every
+         other world still executes the original settlement unchanged. */
+      if (!this.privateSaltT3T4NoKillSettlement) this.settleKill(mobId, after.x, after.y);
       /* ★ WS-FND-135(P1):**标记待收** —— 修前击杀只把 `alive` 置 false,
          而 `mobHost.removeMob` / `aoi.unregisterMob` / `physics.remove` /
          `spawner.remove` 全仓**零调用** ⇒ 尸体永久留在三张表里:

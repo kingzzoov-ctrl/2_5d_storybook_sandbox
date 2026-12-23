@@ -959,6 +959,44 @@ export class FluidField {
     return null;
   }
 
+  /** Explicit bounded water-service pulse, not a world tick. Only the
+   * original native two-cell edge is evaluated, with the six outside
+   * neighbors actually solid. No tide, dry-bank flow, chemistry or second
+   * field; the default scheduler never calls this entry. */
+  stepEnclosedWaterServiceEdge(x:number,y:number,rx:number,ry:number){
+    if(![x,y,rx,ry].every(Number.isInteger)||!this.inBounds(x,y)||!this.inBounds(rx,ry)||
+        Math.abs(x-rx)+Math.abs(y-ry)!==1)return null;
+    const a=this.index(x,y),b=this.index(rx,ry),before=this.amount[a],receiveBefore=this.amount[b];
+    if(this.kindAt(x,y)!==FluidKind.WATER||this.kindAt(rx,ry)!==FluidKind.WATER||
+        this.elev[a]!==Elevation.DEEP||this.elev[b]!==Elevation.DEEP||this.solid[a]!==0||
+        before<=receiveBefore||before>CAP||receiveBefore<0||(this.solid[b]!==0&&receiveBefore!==0)||
+        this.deltaBuf[a]!==0||this.deltaBuf[b]!==0||this.pendingObj.length)return null;
+    for(const [sx,sy] of [[x,y],[rx,ry]]){
+      for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1]]){
+        const nx=sx+dx,ny=sy+dy;
+        if(!this.inBounds(nx,ny))return null;
+        const n=this.index(nx,ny);
+        if(n===a||n===b)continue;
+        if(this.solid[n]!==1||this.amount[n]!==0)return null;
+      }
+    }
+    const report:FluidStepReport={processed:2,visited:2,active:2,moved:0,phaseChanges:0,
+      consumedByPhase:0,consumedLava:0,truncated:false,deferredCells:0,deferredAmount:0};
+    const delta=this.deltaBuf,blocked=this.solid[b]===1;
+    try{
+      const moved=this.fluxEdge(a,b,delta,report);
+      if(moved!==report.moved||delta[a]!==-moved||delta[b]!==moved||moved<0||
+          before-moved<0||receiveBefore+moved>CAP||(blocked&&moved!==0))
+        throw Error('Unconfirmed enclosed native water edge');
+      if(moved>0){
+        this.amount[a]=before-moved;this.amount[b]=receiveBefore+moved;
+        this.markActive(a);this.markActive(b);
+      }
+      return Object.freeze({status:blocked?'blocked' as const:moved>0?'moved' as const:'no-transfer' as const,moved,
+        sourceBefore:before,sourceAfter:this.amount[a],receiverBefore:receiveBefore,receiverAfter:this.amount[b]});
+    }finally{delta[a]=0;delta[b]=0;}
+  }
+
   /** 单步模拟耗时(毫秒,按 `FLUID_RATE_HZ` 折算每秒成本),用于文档里的实测数字。 */
   static perStepMillis(field: FluidField, frames: number): number {
     const t0 = performance.now();

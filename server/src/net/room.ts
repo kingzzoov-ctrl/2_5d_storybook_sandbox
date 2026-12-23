@@ -4444,6 +4444,27 @@ export class RoomRuntime {
     return this.prepareVisitRemoval(db, userId, 'departure');
   }
 
+  /** Verify the current original actor for the optional closed-row Salt
+   * Tide joint workshop. No admission, permission, writer or scheduler. */
+  pinPrivateSaltTideVisitBody(db:DbLike,world:WorldSim,actorId:string){
+    if(!this.id.startsWith('r2:salt-t3-t4:')||db!==this.db||this.ownerId!==actorId)return null;
+    const member=this.visitLedgers.get(actorId),generation=this.memberGens.get(actorId);
+    const {grid,physics}=world,body=physics.bodies.get(actorId),row=this.playerState(actorId);
+    if(!member||generation===undefined||!body||body.id!==actorId||!row)return null;
+    const current=()=>this.db===db&&this.status===RoomStatus.OPEN&&this.worldSaveHost===world&&
+      this.id===world.roomId&&this.state.roomId===this.id&&world.grid===grid&&world.physics===physics&&
+      this.members.get(actorId)===member&&this.visitLedgers.get(actorId)===member&&member.connected&&member.role===RoomRole.OWNER&&
+      this.memberGens.get(actorId)===generation&&this.playerState(actorId)===row&&physics.bodies.get(actorId)===body;
+    const readProjected=()=>{
+      if(!current())return null;
+      const view=this.simReadView();
+      if(view===null||!current())return null;
+      projectPlayer(view,actorId,row);
+      return current()?this.snapshotFor(actorId):null;
+    };
+    return current()?Object.freeze({current,member,body,readProjected}):null;
+  }
+
   /** Pin the exact member. Used after a source commit or after proving the
    * destination reservation was rolled back. No second save on either path. */
   prepareVisitRemoval(db: DbLike, userId: string, mode: 'departure' | 'cancel-reservation'): () => boolean {
