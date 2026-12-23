@@ -7979,6 +7979,32 @@ export class WorldSim {
       Buffer.compare(row.fluid_blob, saved.fluid_blob) === 0;
   }
 
+  /** A selected Creek South reader pins just the original warm save root.
+   * Official D1/D2/D3 hydraulic commits can replace its live grid/field pair.
+   * This is not proof those objects were saved and grants no write or restore. */
+  pinPrivateCreekKilnSouthWaterRoot(db: DbLike): (()=>boolean)|null {
+    const root=this.smallWorldWaterRoot;
+    if(!root||!/^r2:creek:[A-Za-z0-9._-]{1,88}$/.test(this.roomId)||this.worldSeed!==0x7258)return null;
+    const sameRoot=()=>this.smallWorldWaterRoot===root&&root.db===db&&!root.unknown&&
+      root.roomId===this.roomId&&root.seed===this.worldSeed&&root.biome===this.biomeName;
+    return sameRoot()?sameRoot:null;
+  }
+
+  /** Same original Creek hydro page, even when a clean later save did not
+   * rewrite its older terrain frame. The private south crossing must still
+   * prove the current field bytes and native player save independently. */
+  matchesPrivateCreekKilnSouthWaterPage(db: DbLike, row: WorldStateRecord): boolean {
+    const root=this.smallWorldWaterRoot,last=root?.last,saved=last?.row;
+    if(!/^r2:creek:[A-Za-z0-9._-]{1,88}$/.test(this.roomId)||!root||root.unknown||root.db!==db||
+        !last||!saved||last.grid!==this.grid||last.field!==this.fluid||last.frame>this.frameCount||
+        root.roomId!==this.roomId||root.seed!==this.worldSeed||root.biome!==this.biomeName||
+        !row.fluid_blob||!saved.fluid_blob)return false;
+    return row.room_id===root.roomId&&row.room_id===saved.room_id&&row.seed===root.seed&&row.seed===saved.seed&&
+      row.biome===root.biome&&row.biome===saved.biome&&row.size_cells===this.sizeCells&&row.size_cells===saved.size_cells&&
+      row.frame===last.frame&&row.frame===saved.frame&&row.updated_at===saved.updated_at&&
+      Buffer.compare(row.fluid_blob,saved.fluid_blob)===0;
+  }
+
   private assertSmallWaterRoot(root: SmallWorldWaterRoot, db: DbLike, roomId: string, active: boolean): void {
     if (root !== this.smallWorldWaterRoot || root.unknown || db !== root.db || roomId !== root.roomId ||
         this.roomId !== roomId || this.worldSeed !== root.seed || this.biomeName !== root.biome ||

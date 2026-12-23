@@ -2,7 +2,8 @@
 import { DAWN_CREEK_THRESHOLDS as west } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
 import { CREEK_ORCHARD_PADS as north, creekNorthPath, orchardDryGatePath } from '../world/chapters/creek_orchard_thresholds.ts';
 
-export type LowlandsArea=typeof west.town.area|typeof west.creek.area|typeof north.orchard.area|'crimson-windpass';
+// K0 is typed for the private shared writer/visit only. No generic gate below admits it.
+export type LowlandsArea=typeof west.town.area|typeof west.creek.area|typeof north.orchard.area|'crimson-windpass'|'night-kiln';
 type Cell=readonly[number,number];
 type Position=Readonly<{x:number;y:number;z:number}>;
 export function approach(from:LowlandsArea,to:LowlandsArea) {

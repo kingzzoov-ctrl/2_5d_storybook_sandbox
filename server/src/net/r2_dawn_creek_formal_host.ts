@@ -14,6 +14,8 @@ import { approach as gatePair,gateAt,type LowlandsArea } from './r2_lowlands_gat
 import { CREEK_ORCHARD_PADS as north } from '../world/chapters/creek_orchard_thresholds.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { exactOriginalCreekWitnessTable } from '../db/r2_native_creek_witness_schema.ts';
+import { CREEK_KILN_SOUTH_ACTIVE_DDL,CREEK_KILN_SOUTH_LOOP_DDL,readOriginalCreekKilnSouthWestArrival } from './r2_creek_kiln_south_first_loop.ts';
+import { CREEK_KILN_SOUTH_FIRST_LOOP,CREEK_KILN_SOUTH_LANDINGS } from './r2_lowlands_creek_kiln_terrain.ts';
 import type { OrchardChapterRoot } from '../quests/r2_orchard_first_chapter.ts';
 import { DAWN_TOWN_NODES } from '../world/chapters/dawn_town_scene.ts';
 import { DAWN_CREEK_THRESHOLDS as pads } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
@@ -23,9 +25,9 @@ import { bindR2RegionContent, R2_REGION_CONTENT_REVISION, R2_REGION_NAMESPACE,
   type R2ContentHostPort, type R2OpenedContentDomain } from '../world/r2_region_content_registry.ts';
 
 const town=pads.town.area, creek=pads.creek.area;
-const orchard=north.orchard.area;
+const orchard=north.orchard.area,kiln='night-kiln';
 type Area=LowlandsArea;
-type OriginalArea=Exclude<Area,'crimson-windpass'>;
+type OriginalArea=Exclude<Area,'crimson-windpass'|'night-kiln'>;
 const placement=Object.freeze({[town]:pads.town,[creek]:pads.creek,[orchard]:north.orchard});
 type Foot=readonly [number,number];
 type Position=Readonly<{x:number;y:number;z:number}>;
@@ -99,6 +101,8 @@ export interface TrustedDawnCreekRuntime<S,J> {
   ownsOrchardChapterOrigin?(s:S,root:OrchardChapterRoot,step:1|2|3|4):boolean;
   /** Only the separately approved fresh active variant, never #777 sealed-only. */
   readonly firstWindpassLoop?:Readonly<{revision:typeof CREEK_WINDPASS_FIRST_LOOP;installation:string}>;
+  /** Distinct cold Lowlands installation, never an older regional selector. */
+  readonly firstKilnSouthLoop?:Readonly<{revision:typeof CREEK_KILN_SOUTH_FIRST_LOOP;installation:string}>;
   /** C1 reads real water, committed work/outbox and completion-time party state. */
   creek:ChapterUpstream<S>;
 }
@@ -149,20 +153,24 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
   }
   const key=[domain.worldSaveId,domain.saveEpoch,domain.contentRevision];
   const hasOrchard=!!host.orchardBanksClear&&!!host.characterWrites;
-  const windBoot=host.firstWindpassLoop;
+  const windBoot=host.firstWindpassLoop,southBoot=host.firstKilnSouthLoop;
+  if(southBoot&&(windBoot||hasOrchard||!host.characterWrites||southBoot.revision!==CREEK_KILN_SOUTH_FIRST_LOOP||
+      !id(southBoot.installation)||dawnCreekTransactionState(db)!=='idle'||db.get(
+        "SELECT 1 FROM main.sqlite_schema WHERE name IN ('r2_dawn_creek_active_visit','r2_dawn_creek_physical_crossing','r2_lowlands_creek_kiln_south_loop_v1') LIMIT 1",[])))
+    throw Error('Creek South needs its own verified new Lowlands session ledger');
   if(windBoot&&(!hasOrchard||windBoot.revision!==CREEK_WINDPASS_FIRST_LOOP||!id(windBoot.installation)||
       dawnCreekTransactionState(db)!=='idle'||db.get(
         "SELECT 1 FROM main.sqlite_schema WHERE name IN ('r2_dawn_creek_active_visit','"+loopTable+"') LIMIT 1",[])))
     throw Error('First Windpass visit requires a fresh separately approved Lowlands writer schema');
   const areas=windBoot?"'dawn-town','creek-bay','orchard-valley','crimson-windpass'":
     hasOrchard?"'dawn-town','creek-bay','orchard-valley'":"'dawn-town','creek-bay'";
-  const activeVisitDdl=`CREATE TABLE IF NOT EXISTS r2_dawn_creek_active_visit (
+  const activeVisitDdl=southBoot?CREEK_KILN_SOUTH_ACTIVE_DDL:`CREATE TABLE IF NOT EXISTS r2_dawn_creek_active_visit (
     world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL, actor TEXT NOT NULL,
     visit INTEGER NOT NULL CHECK(visit >= 0), region TEXT NOT NULL CHECK(region IN (${areas})),
     map TEXT NOT NULL, foot_x INTEGER NOT NULL, foot_y INTEGER NOT NULL,
     PRIMARY KEY(world_save,save_epoch,content_rev,actor)
   ) STRICT`;
-  db.exec(`${activeVisitDdl};
+  const installNativeVisits=()=>db.exec(`${activeVisitDdl};
   CREATE TABLE IF NOT EXISTS r2_dawn_creek_physical_crossing (
     id INTEGER PRIMARY KEY, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL,
     actor TEXT NOT NULL, visit INTEGER NOT NULL CHECK(visit > 0), source TEXT NOT NULL,
@@ -170,6 +178,17 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     UNIQUE(world_save,save_epoch,content_rev,actor,visit),
     UNIQUE(world_save,save_epoch,content_rev,actor,request_id)
   ) STRICT;`);
+  if(southBoot){
+    db.transaction(()=>{
+      if(dawnCreekTransactionState(db)!=='active'||!connectedSave())throw Error('No original Creek South visit installation root');
+      installNativeVisits();
+      db.exec(CREEK_KILN_SOUTH_LOOP_DDL.replace('CREATE TABLE ','CREATE TABLE main.'));
+      if(!exactOriginalCreekWitnessTable(db,'r2_dawn_creek_active_visit',activeVisitDdl,true,true)||
+          !exactOriginalCreekWitnessTable(db,'r2_lowlands_creek_kiln_south_loop_v1',CREEK_KILN_SOUTH_LOOP_DDL,true,true)||
+          dawnCreekTransactionState(db)!=='active'||!connectedSave())throw Error('Unconfirmed selected Creek South visit schema');
+    });
+    if(dawnCreekTransactionState(db)!=='idle'||!connectedSave())throw Error('Unconfirmed Creek South visit installation');
+  }else installNativeVisits();
   if(hasOrchard)db.exec(`CREATE TABLE IF NOT EXISTS r2_lowlands_orchard_entry_v1(
     world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL, actor TEXT NOT NULL,
     visit INTEGER NOT NULL CHECK(visit>1), west_id INTEGER NOT NULL CHECK(west_id>0),
@@ -219,6 +238,13 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
   function readVisit(actor:string) {
     const row=db.get('SELECT visit,region,map,foot_x,foot_y FROM r2_dawn_creek_active_visit WHERE '+where,self(actor));
     if(!row||typeof row.visit!=='number'||!Number.isSafeInteger(row.visit)||row.visit<0)return null;
+    if(southBoot&&(row.region===kiln||(row.region===creek&&
+        row.foot_x===CREEK_KILN_SOUTH_LANDINGS[creek].at[0]&&row.foot_y===CREEK_KILN_SOUTH_LANDINGS[creek].at[1]))){
+      const region=row.region,pad=CREEK_KILN_SOUTH_LANDINGS[region];
+      return row.map===pad.map&&row.foot_x===pad.at[0]&&row.foot_y===pad.at[1]&&
+        readOriginalCreekKilnSouthWestArrival(db,domain,southBoot.installation,actor,region,row.visit)!==null?
+        Object.freeze({region,mapVersion:pad.map,visit:row.visit,returnPosition:center(pad.at)}):null;
+    }
     if(windBoot&&(row.region===firstWind||(row.region===creek&&
         row.foot_x===creekBranch.standingCell[0]&&row.foot_y===creekBranch.standingCell[1]))){
       const region=row.region, pad=CREEK_WINDPASS_FIRST_FEET[region];
@@ -277,7 +303,9 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
   function incoming(actor:string) {
     const v=readVisit(actor);if(v?.region!==creek)return null;
     const returnedFromWindpass=windBoot&&onPad(v.returnPosition,creekBranch.standingCell);
+    const returnedFromSouth=southBoot&&onPad(v.returnPosition,CREEK_KILN_SOUTH_LANDINGS[creek].at);
     const found=returnedFromWindpass?{id:windpassArrival(actor,creek,v.visit)}:
+      returnedFromSouth?{id:readOriginalCreekKilnSouthWestArrival(db,domain,southBoot.installation,actor,creek,v.visit)}:
       onPad(v.returnPosition,north.creek.crossing)?{id:orchardOrigin(actor,v.visit-1)}:
       db.get('SELECT id FROM r2_dawn_creek_physical_crossing WHERE '+where+
       ' AND visit=? AND source=? AND destination=? AND old_map=? AND new_map=?',
