@@ -37,6 +37,9 @@
     "build:client": "vite build",
     "preview:client": "vite preview"
   },
+  "dependencies": {
+    "ws": "8.23.4"
+  },
   "optionalDependencies": {
     "@colyseus/schema": "^2.0.34",
     "better-sqlite3": "^11.3.0",
