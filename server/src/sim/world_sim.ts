@@ -3598,10 +3598,12 @@ export class WorldSim {
       return { outcome: 'OUT_OF_AOI', hit: null, rejected: 'LOS_BLOCKED' };
     }
 
-    // 已确认的尸体和普通原图里已逃出的姜饼都不是这次普攻的受击者。
+    // 原生普通地图的活怪表和收尸口都以 alive 为准。汤锅河蟹、
+    // 逃走的姜饼或炸开的宝箱可以留着正 HP 等原回收；旧画面仍
+    // 点到它时，这是原「目标不在册」，不是本人的一击。技能
+    // 与非原生地图的旧判断保持原样。
     if (opts.useSkill !== true && rt.alive === false &&
-        (rt.hp === 0 || (this.collisionOn && this.nativeObjAt !== null &&
-          rt.def === mobDefOf('mob_ginger_imp') && rt.mem.escaped === 1))) {
+        (rt.hp === 0 || (this.collisionOn && this.nativeObjAt !== null))) {
       return { outcome: 'OK', hit: null, rejected: null };
     }
 
