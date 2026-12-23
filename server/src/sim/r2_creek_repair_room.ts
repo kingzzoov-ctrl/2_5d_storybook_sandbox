@@ -451,7 +451,8 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
   }
   /** Pure readback of the actual original courier opening. All external owner
    * callbacks in matches() finish before the returned root check can run. */
-  function pinOriginalCourierCommissionImage(a:string,revision:number,terrainRevision:number,requestId:string) {
+  function pinOriginalFirstCommissionImage(route:'courier'|'ecology',a:string,
+      revision:number,terrainRevision:number,requestId:string) {
     if(db.isTransactionActive?.()!==false||!id(a)||!id(requestId)||!rev(revision)||revision<1||
        !rev(terrainRevision)||terrainRevision<1)return null;
     const r=matches();
@@ -461,14 +462,14 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       try{
         if(db.isTransactionActive?.()!==inside||!r.minimumSupply||r.publicRevision!==revision||
            r.terrainRevision!==terrainRevision||r.world.grid!==grid||r.world.fluid!==fluid||
-           fluid.pendingObj.length!==0||!formalPostTrialInput(fluid,true))return false;
-        const row=db.get('SELECT priorPublic,priorTerrain,gates,water FROM main.r2_creek_d2_minimum_v1'+
+           fluid.pendingObj.length!==0||!formalPostTrialInput(fluid,route==='courier'||registeredPostFixtures))return false;
+        const row=db.get('SELECT priorPublic,priorTerrain,gates,water FROM main.'+minimumTables[route]+
           ' WHERE save=? AND epoch=? AND actor=? AND content=? AND map=? AND request=? AND nextPublic=? AND nextTerrain=?',
           [...key,a,expected.contentRevision,MAP,requestId,revision,terrainRevision]);
         if(row?.priorPublic!==revision-1||row.priorTerrain!==terrainRevision-1||
            typeof row.gates!=='string'||row.gates.length>1024||!(row.water instanceof Uint8Array))return false;
         const gates=JSON.parse(row.gates) as Gates;
-        if(!canonicalGates(gates,'courier')||!gates.every(g=>grid.cellAt(...g.at)===g.after))return false;
+        if(!canonicalGates(gates,route)||!gates.every(g=>grid.cellAt(...g.at)===g.after))return false;
         const g=readCreekBayHydraulicGauges(fluid),w=CREEK_BAY_GRAYBOX.water;
         if(g.homes<330||g.homes>650||g.nursery<330||g.nursery>650||g.split<340||g.split>650||
            g.nest!==300||fluid.kindAt(...w.split.at)!==FluidKind.WATER||
@@ -513,6 +514,7 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       o.pickFrame===w.pickFrame&&o.doneFrame===w.doneFrame&&o.levels.length===9&&o.levels.every((n,i)=>n===w.nestLevels[i])&&
       Object.keys(m).length===2&&m[151]===2&&m[160]===1&&parts.some(p=>p.item===151&&p.count===2&&p.event===o.boardEvent);
   }
+  const originalEcologyResults=new WeakMap<object,Readonly<{token:string;requestId:string}>>();
   function openEcologySpillway(session:S,input:{requestId:string;expectedPublicRevision:number}) {
     if(!input||Object.keys(input).length!==2||!id(input.requestId)||!rev(input.expectedPublicRevision)||
       db.isTransactionActive?.()!==false)return reject('invalid-d3-water-request');
@@ -543,6 +545,7 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       work:{...event,stage:'work',kind:'safe-branch-flow',mode:'original'},
       public:{...event,action:'minimum-supply-applied',priorRevision:w.waterRevision,revision:w.waterRevision+1,
         homesSupplied:true,nurserySupplied:true,nestProtected:true}};
+    let acceptedRequest:string|null=null;
     try{
       const committed=db.transaction(()=>{
         if(db.isTransactionActive?.()!==true||matches()!==room||room.minimumSupply||room.world.fluid!==before||durable()||
@@ -550,16 +553,20 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
         const now=ecologyProof(session,room);
         if(!now||now.actorId!==w.actorId||now.eventId!==w.eventId||now.waterRevision!==w.waterRevision||
           now.terrainRevision!==w.terrainRevision||!hasDurableShoreWindow(now))return false;
+        const requestId=input.requestId;
         const write=db.run('INSERT INTO r2_creek_d3_minimum_v1 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
           [...key,w.actorId,w.eventId,scope.contentRevision,MAP,w.waterRevision,w.waterRevision+1,
-            w.terrainRevision,w.terrainRevision+1,input.requestId,JSON.stringify(gates),blob,JSON.stringify(receipt)]);
+            w.terrainRevision,w.terrainRevision+1,requestId,JSON.stringify(gates),blob,JSON.stringify(receipt)]);
         if(write.changes!==1)throw Error('Missing committed D3 public water');
+        acceptedRequest=requestId;
         return true;
       });
       if(!committed||db.isTransactionActive?.()!==false)return reject('d3-minimum-transaction-refused');
       room.world.grid=image.grid;room.world.fluid=image.fluid;room.publicRevision=w.waterRevision+1;
       room.terrainRevision=w.terrainRevision+1;room.minimumSupply=true;
-      return {status:'ecology-spillway-installed-and-flowing' as const,revision:room.publicRevision};
+      const result={status:'ecology-spillway-installed-and-flowing' as const,revision:room.publicRevision};
+      if(id(acceptedRequest))originalEcologyResults.set(result,Object.freeze({token:w.eventId,requestId:acceptedRequest}));
+      return result;
     }catch{return {status:'verify-room-ledger' as const};}
   }
   const works=installCreekRepairWorks<S>({...expected,registeredPostFixtures},{
@@ -598,7 +605,9 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     actions:Object.freeze({fit:works.fit,install:works.install,refundUnused:works.refundUnused,openEcologySpillway,openCourierSluice}),
     canBeginCourierCommission,
     canOperateReceivedCourierSluice,
-    pinOriginalCourierCommissionImage,
+    pinOriginalCourierCommissionImage:(a:string,r:number,t:number,id:string)=>pinOriginalFirstCommissionImage('courier',a,r,t,id),
+    pinOriginalEcologyCommissionImage:(a:string,r:number,t:number,id:string)=>pinOriginalFirstCommissionImage('ecology',a,r,t,id),
+    originalEcologyOpening(result:object){return originalEcologyResults.get(result)??null;},
     /** A missing live projection is not evidence of an unused consignment.
      * Check every durable first-water winner in the caller's transaction. */
     canReclaimBeforeFirstWater(){
