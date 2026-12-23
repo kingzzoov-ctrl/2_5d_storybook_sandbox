@@ -104,6 +104,8 @@
 
 > 已合静态窄切｜[#751](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/751) 已合：普通 #602 原配方（#163×2→#602×1）仅在已确认同席实包与旧热总量不一、扣料能过但产物和退款都确证超容量时，扣前拒绝保两份面粉。其余制作与消费不变，未证实炉运行。仅静审，未运行。 整卡未勾。
 
+> 原物流保货窄项｜[#880](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/880) 已合。实际有图工作时，原机械臂在拒收或断电后重走原相位但不再盖掉已持货；#503/#536 等没有真收货写口的设备或其它物件不再空报接收。旧 #506/#507/#508 原存料确认、传送落地/退带原路；既没有接普通空图，也没有完成自动出餐或跨重启库存。仅静审，未运行，整卡未勾。
+
 > 上轮中断：`sol_economy_1050`｜12 月 21 日 18:30 轮触及原生额度限制，未交付该子项。
 
 > 上轮子项交接｜原普通可售类别不含 #502 消耗；原满包拒/退料不报制作成功。 仅静审，未运行。
@@ -202,7 +204,7 @@
 
 ## R2-ECO-05
 
-> 本路认领（10:19，`sol_economy_1223`）：普通手机本人固定炼金回执。默认文件主世界 [#709](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/709) 仍然正确；真实显式内存主世界仅补同一 #107×2→#153×1 已成交而未入陈列的说明。仅 `server/src/net/actions/use_alchemy_furnace.ts` 和原装配 `server/src/index.ts` 的文字回执边界，独立静审已过并合入 [#861](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/861)，未运行。旧拒因、退款、取回、工位及配方保持；不算完成石刃斧。
+> 本路认领（10:19，`sol_economy_1223`）：普通手机本人固定炼金回执。默认文件主世界 [#709](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/709) 仍然正确；真实显式内存主世界仅补同一 #107×2→#153×1 已成交而未入陈列的说明。仅 `server/src/net/actions/use_alchemy_furnace.ts` 和原装配 `server/src/index.ts` 的文字回执边界，独立静审已过并合入 [#861](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/861)，未运行。旧拒因、退款、取回、工位及配方保持；不算完成石刃斧。 [#876](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/876) 同一普通原生文件房的材料投炉已合预扣保护。原两件泥本可扣，但原本人袋实重算后出砖一件和退泥两件都会超容量时，在占单与扣料前拒；原成功、原可退、未知、退款、陈列、键盘和内存路线不动。仅独立静审，未运行。
 
 > 上轮子项交接｜普通原石斧真首赠／真制斧分别已有，只现有热包入账；石镐另交原木。 仅静审，未运行。
 

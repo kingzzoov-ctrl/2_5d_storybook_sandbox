@@ -75,6 +75,10 @@
 
 **原连接与离席结档：** [#868](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/868) 只记录真实服务端物理连接自身关闭，首次未得句柄或过门废旧句柄时也适用；不从断线推定撤权，旧句柄不影响新席。[#870](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/870) 仅原受信晨曦、溪湾、河原本人在宽限或已明确撤权时，真倒地才按原访同房结档；先核真实有限坐标，事务中和提交后核 HP=0 与三坐标。宽限保同一身体，只有明确撤权且已确证才按原路摘席；不复活、不增加普通入口。仅独审，未运行或接入真实网络。
 
+**原晨曦首访断线：** [#881](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/881) 只保原晨曦首次落身：SQLite 已明确提交、原真实连接在发句柄前关闭，且本人原身、首快照和实包均核实时，留原访待原调度，不发输入句柄。提交未知或只是认证查不清仍封存，不代撤权或给新连接准入。仅静审，未运行。
+
+**正式身份前置：** [#882](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/882) 合仅服务端可调用的可信身份适配器源码；没有调用方、真实身份提供方和配置，也不提供登录、监听或默认入口。原普通 V1 不变，正式角色唯一写者尚未接通。仅静审，未运行。
+
 **普通吐司保料：** [#751](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/751) 已合：普通 #602 原配方（#163×2→#602×1）仅在已确认同席实包与旧热总量不一、扣料能过但产物和退款都确证超容量时，扣前拒绝保两份面粉。其余制作与消费不变，未证实炉运行。仅静审，未运行。
 
 **河原原生帧：** [#752](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/752) 已合：河原显式空名册也必须等本挂接原生首个真节拍，才确认当前附近为空；非空、合法空表、当前访次与四岗原读口不变。仅静审，未运行。
@@ -225,9 +229,17 @@
 
 **溪湾 D1 原准备和实装出工：** [#867](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/867)／[#869](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/869) 原台真持料和真实地图边界，[#872](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/872)／[#873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/873) 原同号装板出工真提交、旧回补走原核法；不重扣、重开水或添加奖励。未运行。
 
+**溪湾 D2 原收件与实开闸出工：** [#877](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/877) 原 U 真收同号件后写本人准备；[#883](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/883) 同一个人同号已准备且原水闸真开后，核原两闸和实际水页才写本人原出工。#840 旧晚签复账、原收退和独立公水同步保留，不重开水、不发奖。仅静审，未运行。
+
 **普通普攻旧目标保护：** [#871](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/871) 原生失活目标按原缺目标处理，不改真实活怪或技能，未运行。
 
 **普通成年后辈果酱与经验同账：** [#874](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/874) 原材料、产物及原经验真同根；未知事务非确证 idle 时隔离同原连接写入，不补发、重放。正式家户仍未接，未运行。
+
+**原生炼金红砖防吞料：** [#876](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/876) 同一原生文件房真实红砖模板，当原扣料可走但成品和退料都会确证超包才在原 preclaim 前拒绝，未运行。
+
+**普通原生普攻：** [#878](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/878) 未命中不触发原实际受击钩；[#879](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/879) 同人真实单次伤害在原内部形成严格可读证，非耐久击杀、奖励或任务。未运行。
+
+**现有原生物流保货：** [#880](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/880) 已挂接 Graph 的机械臂拒收/断电后保原实物，未实际挂普通 Graph 或新增炉生产；未运行。
 
 **河原居民原生窄端口：** [#841](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/841) 已合：既有明确非交易的河原私版名册使用原生世界的真实移动、地形和到岗读口，不带原采猎、配方或食物端口；原本人活体、脑状态、日班和普通默认行为不改，不新增居民或打开晨曦。仅静审，未运行。
 

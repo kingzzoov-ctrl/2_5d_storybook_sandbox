@@ -405,6 +405,8 @@
 > [#867](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/867) 已合：原 D1 #502 台实际返回本人的原持料单后，C1 准备只核当前本访真身体／原台、原同号 held 单和同批原两板、实际一松木及扎料；同一原章账真正提交后复读才确认。[#869](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/869) 将原台上下界纠正为读取实际地图，不更改站位、距离或权限。保留原持料结果，不重扣、不装板、不算出工、奖励或通行。仅静审，未运行。
 >
 > [#872](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/872) 已合：已用同一号原单完成本人准备后，在真实干控制台完成原 D1 装板，才以同一本人原首水、原单已装和同批物料已用证据写一笔原出工章账，真提交后读回。不会代开水或重复物耗，不算章末或奖励。[#873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/873) 先识别旧缺准备或退换原单并交回原核法，只有真正同号才用这条新原材料核对；仅静审，未运行。
+>
+> [#877](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/877) 已合：原 U 站实际承认本人、本访收到同号原件后，原库仍证本人唯一未召回的已收件，才写既有 C1 准备并在提交后复读。[#883](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/883) 已合：只在这个已准备的同号原件与本人的原水闸实际首水都确认后，以原两闸、真实水页、同本人和原账根记录一笔原出工，真提交才读回。退回、他人原件或单看公水都不代证；不重发、不重开水、不替签见证或领奖。真实物理收件／开水保留，#840 旧晚签复账、原重读和收退不改。仅静审，未运行。
 
 > [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。
 
