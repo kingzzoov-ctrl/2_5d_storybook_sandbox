@@ -4509,7 +4509,16 @@ export class RoomRuntime {
 
   /** Server-only check on an admitted original Creek C1 visit. No action or write. */
   pinNativeCreekWitnessActor(db:DbLike,world:WorldSim,actorId:string):(()=>boolean)|null {
-    if(!/^r2:creek:[A-Za-z0-9._-]{1,88}$/.test(this.id)||this.db!==db||this.worldSaveHost!==world)return null;
+    return /^r2:creek:[A-Za-z0-9._-]{1,88}$/.test(this.id)?this.pinOriginalNativeStoryActor(db,world,actorId):null;
+  }
+
+  /** Same read-only generation pin for the original native Dawn postal relay. */
+  pinNativeDawnPostalActor(db:DbLike,world:WorldSim,actorId:string):(()=>boolean)|null {
+    return /^r2:dawn:[A-Za-z0-9._-]{1,88}$/.test(this.id)?this.pinOriginalNativeStoryActor(db,world,actorId):null;
+  }
+
+  private pinOriginalNativeStoryActor(db:DbLike,world:WorldSim,actorId:string):(()=>boolean)|null {
+    if(this.db!==db||this.worldSaveHost!==world)return null;
     const state=this.state,member=this.visitLedgers.get(actorId),generation=this.memberGens.get(actorId);
     const row=this.playerState(actorId),physics=world.physics,body=physics.bodies.get(actorId);
     if(!member||generation===undefined||row?.id!==actorId||body?.id!==actorId)return null;
