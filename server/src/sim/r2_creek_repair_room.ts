@@ -449,6 +449,37 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       return {status:'courier-sluice-installed-and-flowing' as const,revision:r.publicRevision};
     }catch{return {status:'verify-room-ledger' as const};}
   }
+  /** Pure readback of the actual original courier opening. All external owner
+   * callbacks in matches() finish before the returned root check can run. */
+  function pinOriginalCourierCommissionImage(a:string,revision:number,terrainRevision:number,requestId:string) {
+    if(db.isTransactionActive?.()!==false||!id(a)||!id(requestId)||!rev(revision)||revision<1||
+       !rev(terrainRevision)||terrainRevision<1)return null;
+    const r=matches();
+    if(!r)return null;
+    const {grid,fluid}=r.world;
+    const exact=(inside:boolean)=>{
+      try{
+        if(db.isTransactionActive?.()!==inside||!r.minimumSupply||r.publicRevision!==revision||
+           r.terrainRevision!==terrainRevision||r.world.grid!==grid||r.world.fluid!==fluid||
+           fluid.pendingObj.length!==0||!formalPostTrialInput(fluid,true))return false;
+        const row=db.get('SELECT priorPublic,priorTerrain,gates,water FROM main.r2_creek_d2_minimum_v1'+
+          ' WHERE save=? AND epoch=? AND actor=? AND content=? AND map=? AND request=? AND nextPublic=? AND nextTerrain=?',
+          [...key,a,expected.contentRevision,MAP,requestId,revision,terrainRevision]);
+        if(row?.priorPublic!==revision-1||row.priorTerrain!==terrainRevision-1||
+           typeof row.gates!=='string'||row.gates.length>1024||!(row.water instanceof Uint8Array))return false;
+        const gates=JSON.parse(row.gates) as Gates;
+        if(!canonicalGates(gates,'courier')||!gates.every(g=>grid.cellAt(...g.at)===g.after))return false;
+        const g=readCreekBayHydraulicGauges(fluid),w=CREEK_BAY_GRAYBOX.water;
+        if(g.homes<330||g.homes>650||g.nursery<330||g.nursery>650||g.split<340||g.split>650||
+           g.nest!==300||fluid.kindAt(...w.split.at)!==FluidKind.WATER||
+           !w.recipients.slice(0,2).every(s=>fluid.kindAt(...s.at)===FluidKind.WATER))return false;
+        const measured=packFluidAmounts(fluid),saved=row.water;
+        return measured.length===saved.length&&measured.every((n,i)=>n===saved[i])&&
+          db.isTransactionActive?.()===inside;
+      }catch{return false;}
+    };
+    return exact(false)?exact:null;
+  }
   function ecologyProof(s:S,r:CreekLiveWater):CreekEcologyWindow|null{
     const a=seatActor(s);if(!a)return null;
     const w=host.ownEcologyWindow?.(s);
@@ -567,6 +598,7 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
     actions:Object.freeze({fit:works.fit,install:works.install,refundUnused:works.refundUnused,openEcologySpillway,openCourierSluice}),
     canBeginCourierCommission,
     canOperateReceivedCourierSluice,
+    pinOriginalCourierCommissionImage,
     /** A missing live projection is not evidence of an unused consignment.
      * Check every durable first-water winner in the caller's transaction. */
     canReclaimBeforeFirstWater(){
