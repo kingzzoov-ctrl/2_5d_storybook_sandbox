@@ -380,6 +380,18 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
         return current?.region===region&&current.visit===visit;
       } catch {return false;}
     },
+    /** Post-commit read for a disconnected first Dawn materialization only.
+     * This is not transport admission, a new visit, or a replacement body. */
+    matchesCommittedOriginalDawnArrival(actor:string,foot:Position) {
+      try{
+        if(dawnCreekTransactionState(db)!=='idle'||!id(actor)||!joint()||!host.hasOwnCharacter(actor)||
+            !exactOriginalCreekWitnessTable(db,'r2_dawn_creek_active_visit',activeVisitDdl,true,true))return false;
+        const v=readVisit(actor);
+        return v?.region===town&&v.visit===0&&v.mapVersion===pads.town.version&&
+          v.returnPosition.x===foot.x&&v.returnPosition.y===foot.y&&v.returnPosition.z===foot.z&&
+          dawnCreekTransactionState(db)==='idle';
+      }catch{return false;}
+    },
     /** Internal read for an explicitly selected personal Orchard journal. The
      * admitted native crossing and independently bound current original body
      * are required; no receipt is issued and no path is opened here. */
