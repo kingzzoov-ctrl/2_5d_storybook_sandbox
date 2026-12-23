@@ -458,18 +458,52 @@ interface NodeSqliteDb {
  * 加载 `node:sqlite` 会打一条 ExperimentalWarning —— 用
  * `process.getBuiltinModule` 惰性取,避免顶层 import 时任何用法都被警告污染。
  */
+const nativeNpcJamSqliteFences = new WeakMap<SqlConnection, { held: boolean }>();
+
+/** Only the self-open native adapter's exact connection supports this stop. */
+export function canFenceOriginalOrdinaryNpcJamConnection(conn: SqlConnection): boolean {
+  return conn.nativeTransactionStatusSupported === true && nativeNpcJamSqliteFences.has(conn);
+}
+
+/** The original jam writer calls this only after its outer transaction exited
+ * without confirmed native idle. This is not a rollback or a commit receipt. */
+export function fenceOriginalOrdinaryNpcJamConnection(conn: SqlConnection): void {
+  const fence = nativeNpcJamSqliteFences.get(conn);
+  if (fence !== undefined) fence.held = true;
+}
+
 export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
   /* 事务嵌套深度:0 = 没有活动事务。>0 时第 N 层用 `SAVEPOINT ws_sp_N`
      (与 `better-sqlite3` 的 `transaction()` 同名语义),而不是再 `BEGIN`。 */
   let txDepth = 0;
-  return {
-    exec: (sql) => db.exec(sql),
-    all: (sql, params) => db.prepare(sql).all(...(params as unknown[])) as Record<string, unknown>[],
-    get: (sql, params) => db.prepare(sql).get(...(params as unknown[])) as Record<string, unknown> | undefined,
-    run: (sql, params) => db.prepare(sql).run(...(params as unknown[])),
+  const npcJamFence = { held: false };
+  const requireIdleAfterNpcJam = () => {
+    if (!npcJamFence.held) return;
+    // In particular, all/get may execute statements with RETURNING.
+    if (txDepth === 0 && db.isTransaction === false) {
+      npcJamFence.held = false;
+      return;
+    }
+    throw Error('Native SQLite held after unconfirmed ordinary NPC jam');
+  };
+  const connection: SqlConnection = {
+    exec: (sql) => { requireIdleAfterNpcJam(); return db.exec(sql); },
+    all: (sql, params) => {
+      requireIdleAfterNpcJam();
+      return db.prepare(sql).all(...(params as unknown[])) as Record<string, unknown>[];
+    },
+    get: (sql, params) => {
+      requireIdleAfterNpcJam();
+      return db.prepare(sql).get(...(params as unknown[])) as Record<string, unknown> | undefined;
+    },
+    run: (sql, params) => {
+      requireIdleAfterNpcJam();
+      return db.prepare(sql).run(...(params as unknown[]));
+    },
     nativeTransactionStatusSupported: 'isTransaction' in db,
     isTransactionActive: () => txDepth > 0 || (db.isTransaction ?? true),
     transaction: <T,>(fn: () => T): T => {
+      requireIdleAfterNpcJam();
       const sp = txDepth > 0 ? `ws_sp_${txDepth}` : null;
       if (sp === null) db.exec('BEGIN');
       else db.exec(`SAVEPOINT ${sp}`);
@@ -495,6 +529,8 @@ export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
     },
     close: () => db.close(),
   };
+  nativeNpcJamSqliteFences.set(connection, npcJamFence);
+  return connection;
 }
 
 /** Exact private format tag shared by the new optional regional workshops.
