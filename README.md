@@ -15,6 +15,8 @@
 
 **R2 夜窑 K8／潮盐 T1 地形冷读：** [#924](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/924) 只合独立新专库的两幅地形和本档两间既有 CLOSED 房的同一只读快照校验。只换窑端 45 块原岩为干肩，潮盐原 T1 不改。未建库、装房、启用或测试；没有通行、访次、运输、奖励或普通入口。
 
+**R2 九区统一陆路候选：** 同一地图包含九个区域，8 条双向步行连接的源码通过双独立静审；其中 7 条对应原 16 项接缝合同。糖汐支路只通内陆，不是码头或运输。候选待单独窄批准、未合、未启用；手机、短时原席返回与站所只读另待独立确认。路线与范围见[世界执行卡](docs/R2-STEPS-WORLD.md#r2-wld-03)。
+
 [河原原生居民](docs/R2-ORCHARD-NATIVE-RESIDENTS.md)可在受信田版新专库单独装配，可另选[四岗首班](docs/R2-ORCHARD-DAY-SHIFTS.md)查本人所见的在岗者。尚未接普通入口或签收。
 
 [#613](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/613) 指回云顶祭台，[#614](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/614) 不再为普通木地板误落物件层扣料；真正铺地仍未接。[#615](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/615) 是溪湾 D1 原单核账草稿。仅静审。
@@ -72,6 +74,8 @@
 **普通近身救援：** [#742](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/742) 已合：普通野外同一次倒地，只有此前原近身半秒仍有可核的救援者证据、且确认换成另一真实玩家与身体，才从头计时。前两次原泡泡水枪只叠层时保留同一份证据，不积计时间；没有原证的后续不在此改动覆盖内。第三发、旗、同人、未知和无人回营规则照旧。仅静态复核，未运行。
 
 **姜饼糖屋原炉点火：** [#923](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/923) 已合普通旧文件房的本人主动点火源码。原干脚、原独一 #508 可核才复原炉火，不扣料、不出餐，也不开放新选用写者；未运行或测试。
+
+**原生手作专库（待确认的源码）：** 同一名真实玩家的首包、采原木和小麦、磨面烤吐司及在原木工台制绳和木剑，已作整包独立静审。四配方、本人装备槽和关房保存均未合入或启用；旧姜饼炉 #923 不变。冷档重进、镇内高炉白砖和炼金室分别推进，不算这次批准范围。
 
 **瞬时净化饮：** [#744](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/744) 已合：普通本人饮用原 #612 净化饮仍真扣一瓶、即时回血并清整蛊；0 秒记录不再误带持续属性。保真实在效料理、记录计数和其它模式。仅静态复核，未运行。
 
