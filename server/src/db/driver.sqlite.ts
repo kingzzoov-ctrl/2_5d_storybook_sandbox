@@ -1232,7 +1232,7 @@ export type FreshOriginalOrdinaryPlayAllocation=Readonly<{[originalOrdinaryPlayA
 export type OriginalOrdinaryPlayWriterLease=Readonly<{[originalOrdinaryPlayWriterBrand]:true}>;
 type OriginalOrdinaryPlayPhase='idle'|'active';
 export type OriginalOrdinaryPlayWriterView=Readonly<{
-  ownerId:string;mainFile:string;
+  ownerId:string;mainFile:string;identityScope:string;
   current(candidate:SqlConnection,phase:OriginalOrdinaryPlayPhase):boolean;
   schedulerIdle():boolean;
   holdUnknown():void;
@@ -1345,7 +1345,7 @@ export function allocateFreshOriginalOrdinaryPlaySqlite(directory:string,owner:F
         if(!tagged(raw,physical,'ready',false,mainFile)||!gate.protect()||!current(raw,'idle'))
           throw Error('Original ordinary play readiness is not confirmed');
       }catch(e){gate.held=true;throw e;}
-      return Object.freeze({ownerId,mainFile,current,
+      return Object.freeze({ownerId,mainFile,identityScope:'ordinary:'+fileClaim,current,
         schedulerIdle:()=>gate.protected&&gate.nativePhase(false),holdUnknown(){gate.held=true;}});
     }
     if(!installing(true))throw Error('Original ordinary play fresh owner is not pristine');
