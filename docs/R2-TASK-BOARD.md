@@ -257,7 +257,7 @@
 
 [#841](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/841) 已合：既有明确非交易的河原私版名册使用原生世界的真实移动、地形和到岗读口，不带原采猎、配方或食物端口；原本人活体、脑状态、日班和普通默认行为不改，不新增居民或打开晨曦。仅静审，未运行。
 
-[#843](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/843) 已合作者资料：[晨曦首班四位完整居民](R2-NPC-01-DAWN-FIRST-CAST.author.json) 有候选稳定键、真实原办理脚、候班路线与条件对白，不是已批准或已挂载人员/岗位。仅文档，未运行。
+[#843](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/843) 保留[晨曦首班四位作者资料](R2-NPC-01-DAWN-FIRST-CAST.author.json)；[#898](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/898) 按窄批准合新专库四成人首装源码，未建库、未安装、未启用、未测试，不授岗位和对白。
 
 [#844](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/844) 按窄批准已合：原 K 本人同访两份原粉仍留在原托管，后续真帧且实际本人干脚与渡工原在岗均确认才追加本地干封；未知停写。不转移、返还、扣发、装船或运输，未启用或运行。
 
@@ -295,13 +295,13 @@
 - `sol_quest_1223` 执行中（12 月 23 日本路更新，主线 `bce45819`）：[QUE-04](R2-STEPS-STORY.md#r2-que-04) #845 河原本人首磨四段已合；[QUE-07](R2-STEPS-STORY.md#r2-que-07) [#854](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/854) 已按批准合入溪湾新专库双人工单，未安装、未启用或运行；#785、#791、#797、#795、#801 的原窄改及 #826/827 晨曦原回单/归灯书签已合；#840 原 D2 本人晚签复账已合；#847 原 D3 本人真岸工签收复账已合；#852 原 C1 本人真水尺见证已合，[#857](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/857) D0 原邮递真提交已合，[#860](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/860) C1 本人原看水与首次原台接单的真提交已合，[#863](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/863) 原未开工换线真托管和提交已合，[#867](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/867) 原 D1 #502 持料后本人准备真账已合，[#869](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/869) 已纠正原台真实地形边界；[#872](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/872) 同号原装板后本人真实出工账已合，[#873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/873) 明确保留旧缺准备与退换回补的原核法；[#877](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/877) 原 D2 本人在 U 站真收同号原件后原准备已合，[#883](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/883) 本人原水闸真开后同号原出工账已合；[#890](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/890) 原 D3 本人在 H 真观察后原准备已合；[#894](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/894) 本人原首闸真水和材料已用后原出工已合。继续核本人真实读账及正常玩家全章缺口。旧收退件和 #840 晚签复账原样。
 - `sol_combat_1223` 执行中：[CMB-04](R2-STEPS-COMBAT.md#r2-cmb-04)，晨曦原动作越红线与实物 #532 徒手测力、溪湾原 #323 干转盘与钳卫、河原原 #317 双向带与 #316 紫泥刹踏各有原生私宿主源码候审；均未获批准、未合入、未启用。不动普通入口、原主线、居民、奖励或运输，整卡未勾。
 - `sol_economy_1223` 执行中（12 月 23 日 10:49，北京时间，基线 `e79fa390`）：[ECO-05](R2-STEPS-ECONOMY.md#r2-eco-05) 默认文件房 #709 已合；原显式内存主世界红砖本炉的文案剩口已独立静审并合入 [#861](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/861)。[#876](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/876) 已合：普通文件房原材料投炉只在红砖和退泥都会超包时先保材料，不扣料、不占订单。[ECO-06](R2-STEPS-ECONOMY.md#r2-eco-06) 本人背包、柜台以及悬赏面板当前路径已静核，居民头顶悬赏标记现跟本人当前严格列表和实包，[#865](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/865) 已合；继续核 #515 原货架冷恢复，旧档未迁。[ECO-07](R2-STEPS-ECONOMY.md#r2-eco-07) 物品 #614 单人闭档真羊修正原生审计、取消隐含归档桥，已过独立静审，待单独批准；普通 FEED 合同保持。#850 原四料理自用已合，未运行。
-- `sol_life_1223` 执行中：[NPC-01 晨曦首装](R2-STEPS-LIFE.md#r2-npc-01) 新专库候选待产品批准、未合未挂；[NPC-04](R2-STEPS-LIFE.md#r2-npc-04) #855 普通到龄连续性与 [#864](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/864) 两件原闲活的本人偏好已合。[#874](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/874) 真果酱与经验同账已合，未运行；接正式家户真实住房、成人意愿、原粮及同档逻辑钟前置；正式 R2 家户保持阻塞，#340 保持待审。
+- `sol_life_1223` 执行中：[NPC-01 晨曦首装](R2-STEPS-LIFE.md#r2-npc-01) [#898](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/898) 已按窄批准合新专库四名成人首装源码，未安装、未启用；[NPC-04](R2-STEPS-LIFE.md#r2-npc-04) #855 普通到龄连续性、[#864](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/864) 原闲活本人偏好及 [#874](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/874) 真果酱与经验同账均已合，未运行。继续独立家户的住房、两成人各自意愿、原单件食材和同档逻辑钟；正式家户与多世代未接，#340 仍待审。
 
 **上一轮静审作者稿（均未接线）**
 
 - [河原两轮勘验作者合同](R2-QUE-04-ORCHARD-OWN-BRAKE-SURVEY.author.md)：原本人 H/F 与双磨同访原单的显式登记建议。当前固定章为空，未接入；不等同磨粉或过门。
 - [潮盐原 T3 排口故障读回作者稿](R2-WLD-04-SALT-T3-OUTLET-FAULT-READBACK.author.json)：现 T3 仅读隔离预置水；将来故障需原设备同人实证。现只交原干路退路，不改水、站点或通行。
-- [晨曦正式室居民装配作者稿](R2-NPC-01-DAWN-NATIVE-ROSTER-MATERIALIZATION.author.json)：获准完整名册仍空。先封存、在原库同根提交，确认后才挂真实居民；岗位权限另定。未接入。
+- [晨曦正式室居民装配作者稿](R2-NPC-01-DAWN-NATIVE-ROSTER-MATERIALIZATION.author.json)：保留当时的原封存与挂接约束；后续 [#898](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/898) 仅合了新专库四成人首装源码。未挂接；岗位批准仍另定。
 
 | 路 | 下一件待领 | 交件边界与依赖 |
 | --- | --- | --- |
@@ -343,6 +343,8 @@
   - `sol_host_1223`｜执行中｜原热态连接和本人离席结档。[#868](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/868) 只记录真实服务端物理连接自身关闭，首次未得句柄或过门废旧句柄时也适用；不从断线推定撤权，旧句柄不影响新席。[#870](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/870) 仅原受信晨曦、溪湾、河原本人在宽限或已明确撤权时，真倒地才按原访同房结档；先核真实有限坐标，事务中和提交后核 HP=0 与三坐标。宽限保同一身体，只有明确撤权且已确证才按原路摘席；不复活、不增加普通入口。继续对账原结档提交未决；同源手机入口、普通认证、重启接管和同档运输仍未接。
   - [#881](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/881) 只保原晨曦首次落身：SQLite 已明确提交、原真实连接在发句柄前关闭，且本人原身、首快照和实包均核实时，留原访待原调度，不发输入句柄。提交未知或只是认证查不清仍封存，不代撤权或给新连接准入。仅静审，未运行。 原同源正式身份提供方、同档冷接管和交通仍待；整卡未勾。
   - [#882](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/882) 合仅服务端可调用的可信身份适配器源码；没有调用方、真实身份提供方和配置，也不提供登录、监听或默认入口。原普通 V1 不变，正式角色唯一写者尚未接通。仅静审，未运行。 下一步是对接明确选定的真实服务器身份源与单一角色写者，不借旧浏览器登录。
+  - [#892](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/892) 只交原低地已发席的只读前置。缺失真实认证/TLS 或原连接、成员代、访次、写者行任一证明不通过；不发句柄、不续权、不写入。下一步是真实上游认证、正式唯一写者开档与撤销/接管，入口仍关闭，整卡未勾。 [#897](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/897) 进一步限定只有本服务实际自开的 Node SQLite 原连接能作这项身份凭证；结构适配器保留旧用途、不能作该证明。
+  - [#895](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/895) 衔接 INT-02 的专档首写代码已合。只给未来新建、同真实文件和原所有者、确证首个原事务提交后的一次认领；现无调用方、不建库/开房，不写本人的常态数据、不接冷档或角色转移，整卡仍未完成。
   - `sol_integration_dec19`｜执行中｜12:07（UTC+8）｜基线 `5b62a8e4894a`｜进行中：拆解原身体冻结、原写者、目标预备及同交收据；正式连接未授权，不动 host 代码。
 - [ ] **R2-INT-05｜P1｜后续｜总装：正常触控与同档状态。** 用真实服务完成移走、交谈、采集、背包、工位与撤退，断线或模糊回执不报完工。前置 INT-04、QUE-03、WLD-01。 <a name="r2-int-05"></a>[执行卡](R2-STEPS-HOST.md#r2-int-05)
 - [ ] **R2-REL-01｜P1｜阻塞｜总装＋独立验收：发布门。** 整体制作接入后验证双人、旧会话、崩溃重启、错位、弱网、真机触控/性能与数据恢复，按精确版本留证明。发布和开放另获批准，合并不是上线。 <a name="r2-rel-01"></a>[执行卡](R2-STEPS-HOST.md#r2-rel-01)
@@ -451,7 +453,7 @@
 
 ## 6｜居民、家户与子代
 
-- [ ] **R2-NPC-01｜P1｜进行中（晨曦首装候审；田版新档待联验，旧库未接）｜居民＋总装：NPC 名册预留接原生加载器。** `sol_life_1223` 执行中；晨曦仍须批准完整名册，不开默认装配。先查[河原新档的居民与停写](R2-ORCHARD-NATIVE-RESIDENTS.md)。只加载实际预留过的同一名册，保同房/同档/同世代、停旧写者，防验完预留至写入之间被抢；手工旧未封非空房不自动接管。 <a name="r2-npc-01"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-01)
+- [ ] **R2-NPC-01｜P1｜进行中（晨曦新专库四人源码已合，未安装；田版新档待联验，旧库未接）｜居民＋总装：NPC 名册预留接原生加载器。** `sol_life_1223` 执行中；[#898](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/898) 仅按窄批准合四名成人的新专库首装，不开默认装配。先查[河原新档的居民与停写](R2-ORCHARD-NATIVE-RESIDENTS.md)。只加载实际预留过的同一名册，保同房/同档/同世代、停旧写者，防验完预留至写入之间被抢；手工旧未封非空房不自动接管。 <a name="r2-npc-01"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-01)
 - [ ] **R2-NPC-02｜P1｜进行中（四岗首班待联验，代班未接）｜居民：河原居民真的走到岗。** 按[河原四岗首班](R2-ORCHARD-DAY-SHIFTS.md)核实体成人、准班、原路线与脚点；撞实物、湿路、非当前治理不授岗。公告仍只是等待/找人，不签收或推进任何人的章。 <a name="r2-npc-02"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-02)
   - `sol_lineage_dec19`｜执行中｜12:07（UTC+8）｜基线 `5b62a8e4894a`｜进行中：原成年居民采集真实脚位候选及成长、职业、日常下一卡，不推进正式家户。
   - 儿童夜归 [#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340)｜待验证，未合并：出生到名册和决策的跨层变更，需先核旧居民、对话、避险与原出生回执。未改主干，不推进正式家户。
