@@ -91,6 +91,10 @@ function atDryWorkStand(p:Pos,grid:WorldGrid,field:FluidField,bounds:Bounds,targ
 export function isCreekD1ControlStand(p:Pos,grid:WorldGrid,field:FluidField,bounds:Bounds){
   return atDryWorkStand(p,grid,field,bounds,CONTROL,0);
 }
+/** Original 502 bench fit stand, with its unchanged dry foot and sight line. */
+export function isCreekD1BenchStand(p:Pos,grid:WorldGrid,field:FluidField,bounds:Bounds){
+  return atDryWorkStand(p,grid,field,bounds,BENCH,ITEMS.bench);
+}
 function sameMaterials(a:MaterialAmounts,b:MaterialAmounts) {
   return Object.keys(a).length===Object.keys(b).length&&([106,151,160] as const).every(k=>a[k]===b[k]);
 }
@@ -129,7 +133,7 @@ export function installCreekRepairWorks<S>(options:{
   function station(a:string,w:Water,site:'bench'|'control'){
     const body=host.position(a);
     if(!body||body.region!=='creek-bay'||body.mapVersion!==MAP||!same(w.scope))return false;
-    return site==='bench'?atDryWorkStand(body.pos,w.grid,w.field,terrain,BENCH,ITEMS.bench):
+    return site==='bench'?isCreekD1BenchStand(body.pos,w.grid,w.field,terrain):
       isCreekD1ControlStand(body.pos,w.grid,w.field,terrain);
   }
   function solve(w:Water):HydraulicImage|null {

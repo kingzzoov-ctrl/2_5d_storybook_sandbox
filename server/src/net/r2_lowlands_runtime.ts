@@ -39,6 +39,7 @@ import { bindCreekWorkshopSupply } from '../sim/r2_creek_workshop_supply_host.ts
 import { mountFormalCreekPost } from '../sim/r2_creek_formal_post.ts';
 import { bindCreekFilterMaintenance } from '../sim/r2_creek_filter_maintenance.ts';
 import { bindCreekBeaverShore } from '../sim/r2_creek_beaver_shore.ts';
+import { isCreekD1BenchStand } from '../sim/r2_creek_repair_works.ts';
 import { bindFormalCreekRepairRoom,type CreekLiveWater } from '../sim/r2_creek_repair_room.ts';
 import { CREEK_SUPPLY_VERSION, planCreekSupplySites } from '../world/chapters/creek_bay_supply_sites.ts';
 import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, buildCreekBayHydraulicTerrain, creekBayDownstreamInRange, readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
@@ -46,7 +47,7 @@ import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
 import { DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_region_content_registry.ts';
 import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
-import type { FormalCreekHost, CreekD2RecoveryPin, CreekMinimumWitnessPin, CreekEarlyChapterOperation,
+import type { FormalCreekHost, CreekD2RecoveryPin, CreekMinimumWitnessPin, CreekNativeStoryBodyOperation,
   CreekEarlyChapterPin, CreekNativeSwitchAccess } from '../quests/r2_creek_bay_chapter.ts';
 import type { CreekMaintenanceVisitAuthority,CreekNativeMaintenanceKind,CreekNativeMaintenanceFact } from '../quests/r2_creek_native_maintenance_visit.ts';
 import { installNativeCreekPairedOrder,type NativeCreekPairSource } from '../quests/r2_creek_native_paired_order.ts';
@@ -699,7 +700,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
        dawnCreekTransactionState(db)!=='idle')return null;
     return post===null?'no-post':'mounted-post';
   }
-  function pinOwnEarlyChapterAction(s:S,a:string,operation:CreekEarlyChapterOperation):CreekEarlyChapterPin|null {
+  function pinOwnEarlyChapterAction(s:S,a:string,operation:CreekNativeStoryBodyOperation):CreekEarlyChapterPin|null {
     if(dawnCreekTransactionState(db)!=='idle')return null;
     if(operation.kind==='accept'&&operation.route==='courier'&&post?.allowsWork()!==true)return null;
     const active=crew(s);
@@ -733,6 +734,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       return !!actual&&actual.x===position.x&&actual.y===position.y&&actual.z===position.z&&
         grid.fieldsAt(x,y).elev===Elevation.GROUND&&!grid.isSolidAt(x,y)&&fluid.amountAt(x,y)===0&&
         (sample===null?latest===null:latest!==null&&latest[0]===sample[0]&&latest[1]===sample[1])&&
+        (operation.kind!=='d1-original-fit'||isCreekD1BenchStand(actual,grid,fluid,terrain))&&
         generation()&&dawnCreekTransactionState(db)===(inRoot?'active':'idle');
     };
     return current(false)?Object.freeze({visit:active.visit,position,sample,current}):null;
@@ -2060,7 +2062,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       fit(...args:Parameters<typeof repair.actions.fit>){
         const work=repair.actions.fit(...args);
         if(work.status!=='guide-board-held')return work;
-        try {requireOrchardChapterIdle();return Object.freeze({...work,journal:bridge.creek.workFromRoom(args[0],'prepare')});}
+        try {requireOrchardChapterIdle();return Object.freeze({...work,journal:bridge.creek.workFromRoom(args[0],'prepare',work.orderId)});}
         catch {return Object.freeze({...work,journalStatus:'read-owned-preparation-again' as const});}
       },
       install(...args:Parameters<typeof repair.actions.install>){

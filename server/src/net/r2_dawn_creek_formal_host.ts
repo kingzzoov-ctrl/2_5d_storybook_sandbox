@@ -18,7 +18,7 @@ import type { OrchardChapterRoot } from '../quests/r2_orchard_first_chapter.ts';
 import { DAWN_TOWN_NODES } from '../world/chapters/dawn_town_scene.ts';
 import { DAWN_CREEK_THRESHOLDS as pads } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
 import { installFormalCreekChapter, FORMAL_CREEK_REGISTRATION, type FormalCreekHost,
-  type CreekEarlyChapterOperation } from '../quests/r2_creek_bay_chapter.ts';
+  type CreekNativeStoryBodyOperation } from '../quests/r2_creek_bay_chapter.ts';
 import { bindR2RegionContent, R2_REGION_CONTENT_REVISION, R2_REGION_NAMESPACE,
   type R2ContentHostPort, type R2OpenedContentDomain } from '../world/r2_region_content_registry.ts';
 
@@ -310,7 +310,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
       },
     }:{}),
     ...(host.creek.pinOwnEarlyChapterAction?{
-      pinOwnEarlyChapterAction(s:S,a:string,operation:CreekEarlyChapterOperation){
+      pinOwnEarlyChapterAction(s:S,a:string,operation:CreekNativeStoryBodyOperation){
         if(dawnCreekTransactionState(db)!=='idle'||!joint())return null;
         const visit=readVisit(a),west=incoming(a);
         const native=host.creek.pinOwnEarlyChapterAction?.(s,a,operation);
