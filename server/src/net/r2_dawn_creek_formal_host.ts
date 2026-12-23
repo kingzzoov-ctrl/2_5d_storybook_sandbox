@@ -1,7 +1,8 @@
 /** Callable by a verified R2 host only. No login, listener, default realm or preview seats.
  * The durable active visit is canonical. The room materializes/rebuilds a body from
  * that record before accepting input; an old body cannot mutate the destination. */
-import { SqliteDb, mustHoldOriginalFormalLowlandsOutsideService } from '../db/driver.sqlite.ts';
+import { SqliteDb, assertNotK8T1DryAllocationForOldLowlands,
+  mustHoldOriginalFormalLowlandsOutsideService } from '../db/driver.sqlite.ts';
 import { advanceOriginalFormalRoomConstruction,type OriginalFormalVisitConstruction } from './r2_original_formal_install_window.ts';
 import { AccessMode, getRoom, RoomStatus } from '../db/repo.ts';
 import type { RoomRuntime, TrustedVisitLanding } from './room.ts';
@@ -121,6 +122,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
       {stage,dawn:exclusiveConstruction.dawn,creek:exclusiveConstruction.creek});
   if(!originalOwnerFileAllowed('enter-visits'))
     throw Error('Original formal owner format requires its own installed visit service');
+  assertNotK8T1DryAllocationForOldLowlands(db);
   if(domain.worldNamespace!==R2_REGION_NAMESPACE||domain.contentRevision!==R2_REGION_CONTENT_REVISION||
       !id(domain.worldSaveId)||!id(domain.saveEpoch)) throw Error('Expected the approved formal R2 save and revision');
   const approach=FORMAL_CREEK_REGISTRATION.approach;
@@ -188,6 +190,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
   const installNativeVisits=()=>{
     if(!originalOwnerFileAllowed('write-visits'))
       throw Error('Original formal owner format cannot use the old visit schema');
+    assertNotK8T1DryAllocationForOldLowlands(db);
     db.exec(`${activeVisitDdl};\n  ${physicalCrossingDdl};`);
   };
   if(southBoot){

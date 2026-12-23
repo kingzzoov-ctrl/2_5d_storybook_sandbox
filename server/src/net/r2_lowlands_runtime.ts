@@ -26,7 +26,7 @@ import {
 import {
   R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, claimFreshR2CreekPairAllocation, claimFreshR2DawnResidentAllocation,
   claimFreshR2TerrainAllocation, hasOriginalNodeSqliteAdapter, isPrivateFreshDawnResidentSource,
-  mustHoldOriginalFormalLowlandsOutsideService, originalFormalClaimIsCurrent, SqliteDb,
+  assertNotK8T1DryAllocationForOldLowlands, mustHoldOriginalFormalLowlandsOutsideService, originalFormalClaimIsCurrent, SqliteDb,
   type FormalOriginalFileProof,type FreshR2CreekPairAllocation,type FreshR2DawnResidentAllocation,type FreshR2TerrainAllocation,type SqlConnection,
 } from '../db/driver.sqlite.ts';
 import { buildOriginalFormalRoomPair,buildWithOriginalFormalRoomClock,originalFormalReservationIsCurrent,
@@ -316,6 +316,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
      isPrivateFreshDawnResidentSource(options.db)!==(dawnPrivate!==null))
     throw Error('Private Dawn resident allocation cannot select another Lowlands edition');
   options=Object.freeze({...options,domain:Object.freeze({...options.domain})});
+  assertNotK8T1DryAllocationForOldLowlands(options.db);
   let formalHeld=false;
   const originalFilePermitted=()=>{
     if(formal===null)return !mustHoldOriginalFormalLowlandsOutsideService(options.db);
@@ -594,6 +595,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       throw Error('Original formal owner format cannot use this Lowlands reservation');
     // Deliberately no IF NOT EXISTS. A pending, completed or damaged marker
     // must reject re-entry before even one existing room can be touched.
+    assertNotK8T1DryAllocationForOldLowlands(db);
     db.exec(markerDdl);
     if(db.get("SELECT 1 FROM sqlite_schema WHERE name='r2_lowlands_orchard_entry_v1'",[])||
        (orchardRoomId!==undefined&&(db.get("SELECT 1 FROM sqlite_schema WHERE name='r2_dawn_creek_active_visit'",[])||
@@ -641,10 +643,12 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     if((orchardResidents||orchardMills)&&!protectFreshWorlds)throw Error('Orchard services require fresh world assets');
     if(!originalFilePermitted())
       throw Error('Original formal owner format changed before Lowlands reservation commit');
+    assertNotK8T1DryAllocationForOldLowlands(db);
   });
   if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('installing')||!validSave()||
       !originalFilePermitted())
     throw Error('Unconfirmed Lowlands installation');
+  assertNotK8T1DryAllocationForOldLowlands(db);
   if(authorPair!==null){
     if(!authorPair.current('idle')||!knownAuthorPairColdFormat()||dawnCreekTransactionState(db)!=='idle')
       throw Error('Private Creek pair edition outcome is unconfirmed');

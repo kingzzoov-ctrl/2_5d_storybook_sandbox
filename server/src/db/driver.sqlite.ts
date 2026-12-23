@@ -47,6 +47,8 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, fstatSync, lstatSync, mkdtempSync, openSync, readSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { exactOriginalCreekWitnessTable } from './r2_native_creek_witness_schema.ts';
+import { PRIVATE_K8_T1_DRY_PAIR,selectK8T1DryScope,type K8T1DryScope } from './r2_k8_t1_dry_allocation_scope.ts';
 import { claimSwordSourceResume, readSwordSourceStamp, V1_SWORD_SAVE_MARKER,
   type SwordSaveMode, type SwordSourceStamp } from './v1_sword_issues.ts';
 import {
@@ -783,15 +785,18 @@ function selfOpenedNodeSqliteConnection(db:NodeSqliteDb,selected?:typeof origina
 export const R2_PRIVATE_REGIONAL_WORKSHOP_MARKER='r2_private_regional_workshop_native_v1';
 const originalFormalFileMarker='r2_formal_original_file_owner_v1';
 const formalOriginalRaw=new WeakSet<SqlConnection>();
+const K8_T1_DRY_ALLOCATION_MARKER='r2_k8_t1_dry_allocation_v1';
+const k8T1DryRaw=new WeakSet<SqlConnection>();
 const R2_PRIVATE_REGIONAL_MARKERS=Object.freeze([
   R2_PRIVATE_REGIONAL_WORKSHOP_MARKER,
   'r2_night_kiln_joint_host_v1',
   'r2_salt_t3_t4_joint_host_v1',
   'r2_lowlands_sealed_sugar_terrain_v1',
   originalFormalFileMarker,
+  K8_T1_DRY_ALLOCATION_MARKER,
 ]);
 const R2_PRIVATE_REGIONAL_LOOKUP=
-  'SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE IN (?, ?, ?, ?, ?) LIMIT 1';
+  'SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE IN (?, ?, ?, ?, ?, ?) LIMIT 1';
 const R2_PRIVATE_REGIONAL_REFUSAL='普通世界不能装配已标记的 R2 本地区域专档';
 export const R2_PRIVATE_DAWN_RESIDENTS_EDITION='dawn-town-private-first-residents@1';
 const privateFreshDawnResidentSources=new WeakSet<SqlConnection>();
@@ -801,7 +806,7 @@ const privateFreshDawnResidentSources=new WeakSet<SqlConnection>();
 export function assertOrdinaryR2RegionalDb(db:unknown):void{
   if(!(db instanceof SqliteDb))return;
   const raw=SqliteDb.prototype.connection.call(db);
-  if(formalOriginalRaw.has(raw)||privateFreshDawnResidentSources.has(raw)||
+  if(formalOriginalRaw.has(raw)||privateFreshDawnResidentSources.has(raw)||k8T1DryRaw.has(raw)||
       mustHoldOriginalOrdinaryPlayOutsideService(raw)||
       raw.get(R2_PRIVATE_REGIONAL_LOOKUP,R2_PRIVATE_REGIONAL_MARKERS)!==undefined)
     throw Error(R2_PRIVATE_REGIONAL_REFUSAL);
@@ -1490,8 +1495,103 @@ export function allocateFreshR2DawnResidentsSqlite(directory:string,owner:FreshR
   });
 }
 
+const freshK8T1DryBrand=Symbol('fresh-private-k8-t1-dry-file');
+export interface FreshK8T1DryAllocation {readonly [freshK8T1DryBrand]:true}
+const k8T1DryAllocations=new WeakMap<FreshK8T1DryAllocation,Readonly<{
+  store:SqliteDb;db:SqlConnection;scope:K8T1DryScope;current:(active:boolean)=>boolean;
+}>>();
+const k8T1AllocationTable='main.'+K8_T1_DRY_ALLOCATION_MARKER;
+const k8T1AllocationDdl=`CREATE TABLE ${K8_T1_DRY_ALLOCATION_MARKER} (
+  singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+  revision TEXT NOT NULL CHECK(revision='${PRIVATE_K8_T1_DRY_PAIR}'),
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  night_room_id TEXT NOT NULL, salt_room_id TEXT NOT NULL,
+  allocated_at INTEGER NOT NULL CHECK(allocated_at>=0),
+  CHECK(night_room_id<>salt_room_id)
+) STRICT`;
+
+/** Unregistered, create-only identity for this separate K8/T1 native file.
+ * A file marker and the returned brand certify allocation only: this creates
+ * no room, installs no authoring, assigns no seat/visit, and cannot resume. */
+export function allocateFreshK8T1DryPairSqlite(directory:string,owner:FreshR2Owner,selected:K8T1DryScope):
+    Readonly<{db:SqliteDb;allocation:FreshK8T1DryAllocation}>{
+  const scope=selectK8T1DryScope(selected), frozenOwner=Object.freeze({...owner});
+  if(!scope||scope.ownerId!==frozenOwner.id||!Number.isSafeInteger(frozenOwner.nowMs)||frozenOwner.nowMs<0)
+    throw Error('No original owner of this newly selected K8/T1 allocation');
+  return allocateFreshR2Sqlite(directory,frozenOwner,'r2-k8-t1-dry-pair-',(store,db,ownsPhysical)=>{
+    // This raw has not been exposed; freeze only the new edition's adapter.
+    Object.freeze(db);
+    k8T1DryRaw.add(db);
+    const {revision,ownerId,nightRoomId,saltRoomId}=scope,allocatedAt=frozenOwner.nowMs;
+    function physical(active:boolean):boolean {
+      try{
+        if(!Object.isFrozen(db)||!k8T1DryRaw.has(db)||!hasOriginalNodeSqliteAdapter(db)||db.isTransactionActive?.()!==active||
+            SqliteDb.prototype.connection.call(store)!==db||!ownsPhysical())return false;
+        const files=db.all('PRAGMA database_list',[]),main=files[0],temp=files[1];
+        return !!main&&main.name==='main'&&main.seq===0&&typeof main.file==='string'&&main.file!==''&&
+          lstatSync(main.file,{bigint:true}).nlink===1n&&
+          (files.length===1||(files.length===2&&temp?.name==='temp'&&temp.seq===1))&&
+          db.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])===undefined&&
+          db.get('PRAGMA main.journal_mode',[])?.journal_mode==='wal'&&
+          db.get('PRAGMA main.synchronous',[])?.synchronous===1&&
+          db.get('PRAGMA foreign_keys',[])?.foreign_keys===1&&db.get('PRAGMA read_uncommitted',[])?.read_uncommitted===0&&
+          db.get('PRAGMA writable_schema',[])?.writable_schema===0&&
+          db.get('PRAGMA ignore_check_constraints',[])?.ignore_check_constraints===0&&db.isTransactionActive?.()===active;
+      }catch{return false;}
+    }
+    function current(active:boolean):boolean {
+      if(!physical(active)||!exactOriginalCreekWitnessTable(db,K8_T1_DRY_ALLOCATION_MARKER,k8T1AllocationDdl,true,false))
+        return false;
+      const rows=db.all('SELECT singleton,revision,owner_id,night_room_id,salt_room_id,allocated_at FROM '+
+        k8T1AllocationTable+' LIMIT 2',[]),r=rows[0];
+      return rows.length===1&&r?.singleton===1&&r.revision===revision&&r.owner_id===ownerId&&
+        r.night_room_id===nightRoomId&&r.salt_room_id===saltRoomId&&r.allocated_at===allocatedAt&&physical(active);
+    }
+    const pristine=()=>db.get('SELECT 1 FROM main.rooms LIMIT 1',[])===undefined&&
+      db.get('SELECT 1 FROM main.room_players LIMIT 1',[])===undefined&&
+      db.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE=? LIMIT 1',[K8_T1_DRY_ALLOCATION_MARKER])===undefined;
+    if(!physical(false)||!pristine())throw Error('Unknown new K8/T1 allocation before format stamp');
+    db.transaction(()=>{
+      if(!physical(true)||!pristine())throw Error('New K8/T1 allocation is not pristine');
+      db.exec(k8T1AllocationDdl.replace('CREATE TABLE ','CREATE TABLE main.'));
+      if(db.run('INSERT INTO '+k8T1AllocationTable+' VALUES (1,?,?,?,?,?)',
+          [revision,ownerId,nightRoomId,saltRoomId,allocatedAt]).changes!==1||!current(true))
+        throw Error('Could not confirm new K8/T1 allocation stamp');
+    });
+    if(!current(false))throw Error('Unconfirmed K8/T1 private format commit');
+    const allocation:FreshK8T1DryAllocation=Object.freeze({[freshK8T1DryBrand]:true as const});
+    k8T1DryAllocations.set(allocation,Object.freeze({store,db,scope,current}));
+    return Object.freeze({db:store,allocation});
+  });
+}
+
+/** Recheck the exact issuer, store and both selected ids. No caller-supplied
+ * inspector or owner strings can stand in for its process-local allocation. */
+export function pinFreshK8T1DryAllocationRead(allocation:FreshK8T1DryAllocation,store:SqliteDb,
+    observed:K8T1DryScope):((active:boolean)=>boolean)|null {
+  const owned=k8T1DryAllocations.get(allocation),scope=selectK8T1DryScope(observed);
+  if(!owned||!scope||owned.store!==store||!Object.isFrozen(owned.db)||
+      owned.scope.revision!==scope.revision||owned.scope.ownerId!==scope.ownerId||
+      owned.scope.nightRoomId!==scope.nightRoomId||owned.scope.saltRoomId!==scope.saltRoomId)return null;
+  const check=(active:boolean)=>{
+    try{return SqliteDb.prototype.connection.call(store)===owned.db&&owned.current(active);}
+    catch{return false;}
+  };
+  return check(false)?check:null;
+}
+
+
+/** Warm and cold exclusion, used only by older direct native hosts. It
+ * never claims an allocation or provides a writer; an unreadable catalog
+ * is not permission to substitute an older room mode on this raw. */
+export function assertNotK8T1DryAllocationForOldLowlands(raw:SqlConnection):void {
+  if(k8T1DryRaw.has(raw)||raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE=? OR '+
+      'tbl_name COLLATE NOCASE=? LIMIT 1',[K8_T1_DRY_ALLOCATION_MARKER,K8_T1_DRY_ALLOCATION_MARKER])!==undefined)
+    throw Error('The dedicated K8/T1 file cannot use an older Lowlands room host');
+}
+
 function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
-    prefix:'r2-sealed-terrain-'|'r2-creek-author-pair-'|'r2-original-formal-owner-'|'r2-dawn-residents-'|'v1-original-ordinary-play-',
+    prefix:'r2-sealed-terrain-'|'r2-creek-author-pair-'|'r2-original-formal-owner-'|'r2-dawn-residents-'|'v1-original-ordinary-play-'|'r2-k8-t1-dry-pair-',
     issue:(db:SqliteDb,conn:SqlConnection,current:()=>boolean)=>T,
     sealOriginalFormalBeforeBootstrap?:(conn:SqlConnection,current:()=>boolean)=>void):T {
   const ordinary=prefix==='v1-original-ordinary-play-';
@@ -1508,7 +1608,7 @@ function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
   const parent=realpathSync(directory);
   if(pathToFileURL(parent).hostname!=='')throw Error('Fresh R2 terrain requires a local parent directory');
   const dir=mkdtempSync(join(parent,prefix));
-  const file=join(dir,ordinary?'world.sqlite':'lowlands.sqlite');
+  const file=join(dir,ordinary?'world.sqlite':prefix==='r2-k8-t1-dry-pair-'?'kiln-salt.sqlite':'lowlands.sqlite');
   closeSync(openSync(file,'wx',0o600));
   const pinned=lstatSync(file,{bigint:true}), real=realpathSync(file), uri=pathToFileURL(real);
   const sameFile=()=>{
