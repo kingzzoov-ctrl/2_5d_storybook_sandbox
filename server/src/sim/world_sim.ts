@@ -875,6 +875,14 @@ export function bindOrdinaryV1TouchReviveContinuity(host: WorldSim): void {
   if (!ordinaryV1TouchReviveContinuity.has(host)) ordinaryV1TouchReviveContinuity.set(host, new WeakMap());
 }
 
+const ordinaryV1BasicWhiffGuardWorlds = new WeakSet<WorldSim>();
+const ordinaryV1BasicWhiffGuard = Symbol('ordinary-v1-basic-whiff-guard');
+
+/** Only the original ordinary overworld assembly binds this refusal of false impacts. */
+export function bindOrdinaryV1BasicWhiffGuard(world: WorldSim): void {
+  ordinaryV1BasicWhiffGuardWorlds.add(world);
+}
+
 /** 原生整档同次返回的范围证明，不是某个角色的存盘收据。 */
 const nativeLongSnapshotCoverage = new WeakMap<object, {
   readonly report: object;
@@ -3625,6 +3633,8 @@ export class WorldSim {
       ...(opts.fromDeg !== undefined ? { fromDeg: opts.fromDeg } : {}),
       /* ★ [Q]:意图原样转发。技能本身由 attackMob 从**武器**取,不从这里传定义。 */
       ...(opts.useSkill === true ? { useSkill: true } : {}),
+      ...(opts.useSkill !== true && this.collisionOn && this.nativeObjAt !== null &&
+        ordinaryV1BasicWhiffGuardWorlds.has(this) ? { [ordinaryV1BasicWhiffGuard]: true as const } : {}),
     });
     if (hit !== null && !hit.result.outOfReach && !hit.result.dodged && hit.segments > 0) {
       this.combos.set(playerId, combo.state);
@@ -3949,6 +3959,7 @@ export class WorldSim {
       level?: number;
       /** 武器 ID;缺省从 wearing 里自动识别。语义同 `wearing`,见上。 */
       weaponId?: number;
+      [ordinaryV1BasicWhiffGuard]?: true;
       /**
        * 显式技能(测试夹具)。生产形态见下面的 `useSkill` —— 别再让客户端自报
        * 一整份 `SkillDef`(CR-14 U1 同族:自带合法数值就能凭空放技能)。
@@ -4167,6 +4178,9 @@ export class WorldSim {
       const r = rollSegment();
       if (result === null) result = r;
       totalDamage += r.finalDamage;
+      // Preserve the original miss/dodge result without calling the AI's
+      // real-impact hook. Some native reactions do not inspect the amount.
+      if (opts[ordinaryV1BasicWhiffGuard] === true && skill === null && (r.outOfReach || r.dodged)) continue;
       const ai = this.damageMob(mobId, r.finalDamage, kind, fromDeg);
       rawLossSum += ai?.hpLoss ?? 0;
       if (ai !== null) events.push(...ai.events);
