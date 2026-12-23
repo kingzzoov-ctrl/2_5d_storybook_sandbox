@@ -118,6 +118,8 @@ export interface BreedDriverDeps {
   residents(): readonly NpcAgentView[];
   /** 仅本房真出生继任提交成功后通知原成年快脑；回调不得读写库或重入。 */
   onCommittedOrdinarySeatXp?(progress: CommittedOrdinarySeatXp): void;
+  /** Optional live-only projection of this original committed growth batch. */
+  onCommittedOrdinaryGrowth?(ids: readonly string[], growthAtMs: number): void;
   /** 普通文件档的同世界只读脚位。只判尚未分配的新生床格，不改住房分组或在世床位。 */
   newbornBedBlocked?(x: number, y: number): boolean;
   /** Optional original native projection. Existing options.onRoster still receives only the roster. */
@@ -254,7 +256,7 @@ function bumpAffinity(store: LivingWorldStore, from: string, to: string): void {
 }
 
 export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
-  const { store, roomId, rng, options, residents, onCommittedOrdinarySeatXp, newbornBedBlocked } = deps;
+  const { store, roomId, rng, options, residents, onCommittedOrdinarySeatXp, onCommittedOrdinaryGrowth, newbornBedBlocked } = deps;
   const publishDialogue = options.onDialogueRoster;
   const publishNativeMixed = deps.onNativeMixedRoster;
   const initial = readBredRoster(store, roomId);
@@ -328,26 +330,36 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
       lastPlayerInteractionMs: () => null,
     };
 
-    st.grown += advanceStages(store, roomId, nowMs).length;
-    const { succession } = lifeBeat(store, roomId, nowMs, onCommittedOrdinarySeatXp);
-    if (succession !== null) st.successions += 1;
-    const retired = retireDue(store, createBedPort(roomId, [], new Set(), hooks), roomId, nowMs, rng).retired;
-    st.retired += retired.length;
+    const grown = advanceStages(store, roomId, nowMs);
+    st.grown += grown.length;
+    try {
+      const { succession } = lifeBeat(store, roomId, nowMs, onCommittedOrdinarySeatXp);
+      if (succession !== null) st.successions += 1;
+      const retired = retireDue(store, createBedPort(roomId, [], new Set(), hooks), roomId, nowMs, rng).retired;
+      st.retired += retired.length;
 
-    const groups = housingGroups(bedHouses(options), residents());
-    store.atomic(() => {
-      for (const g of groups) {
-        for (const a of g.ids) for (const b of g.ids) if (a !== b) bumpAffinity(store, a, b);
+      const groups = housingGroups(bedHouses(options), residents());
+      store.atomic(() => {
+        for (const g of groups) {
+          for (const a of g.ids) for (const b of g.ids) if (a !== b) bumpAffinity(store, a, b);
+        }
+      });
+      /* 真文件档的新任不能使用交接前读到的健康和避险状态。只跳过这次新生配对，下个慢拍照常取数。 */
+      const newIncumbentSeat = succession !== null && isBoundOrdinaryFileNpcRoom(store, roomId) ? succession.seatId : undefined;
+      const newbornId = tryOneBirth(nowMs, groups, hooks, newIncumbentSeat);
+      const departed = retired.length === 1 ? retired[0] : undefined;
+      const mixed = publishNativeMixed !== undefined && isBoundOrdinaryFileNpcRoom(store, roomId) && succession === null &&
+        departed !== undefined && newbornId !== null && departed.npcId !== newbornId && Number.isSafeInteger(nowMs)
+        ? Object.freeze({ retiredId: departed.npcId, newbornId, wallMs: nowMs }) : undefined;
+      syncRoster(mixed);
+    } finally {
+      // Growth committed on its own original root. Later independent lifecycle,
+      // family, or view work must not keep that same still-live person a child.
+      if (grown.length > 0 && onCommittedOrdinaryGrowth !== undefined) {
+        try { onCommittedOrdinaryGrowth(grown, nowMs); }
+        catch { /* Live-only projection must not change the original cycle result. */ }
       }
-    });
-    /* 真文件档的新任不能使用交接前读到的健康和避险状态。只跳过这次新生配对，下个慢拍照常取数。 */
-    const newIncumbentSeat = succession !== null && isBoundOrdinaryFileNpcRoom(store, roomId) ? succession.seatId : undefined;
-    const newbornId = tryOneBirth(nowMs, groups, hooks, newIncumbentSeat);
-    const departed = retired.length === 1 ? retired[0] : undefined;
-    const mixed = publishNativeMixed !== undefined && isBoundOrdinaryFileNpcRoom(store, roomId) && succession === null &&
-      departed !== undefined && newbornId !== null && departed.npcId !== newbornId && Number.isSafeInteger(nowMs)
-      ? Object.freeze({ retiredId: departed.npcId, newbornId, wallMs: nowMs }) : undefined;
-    syncRoster(mixed);
+    }
   }
 
   return {

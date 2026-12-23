@@ -86,7 +86,10 @@ import { createHarvestScanner, type HarvestRead, type HarvestReservation, type H
 import { createHuntScanner, HUNT_PLAYER_KEEPOUT, isResidentPrey, type HuntMobView, type HuntRead, type HuntReservation } from './hunt_scan.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
-import { confirmsCommittedOrdinaryBornRetirement, confirmsCurrentOrdinaryNewborn, forwardSeatPerson, isBoundOrdinaryFileNpcRoom, readBreedState, readForwardResidentBirth } from './npc_breed.ts';
+import {
+  confirmsCommittedOrdinaryBornRetirement, confirmsCurrentOrdinaryGrownAdult, confirmsCurrentOrdinaryNewborn, forwardSeatPerson,
+  isBoundOrdinaryFileNpcRoom, readBreedState, readForwardResidentBirth,
+} from './npc_breed.ts';
 import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import {
   NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
@@ -785,6 +788,15 @@ export function createNpcLive(
       } : {}),
       ...(ordinaryFile ? {
         onCommittedOrdinarySeatXp: (progress: CommittedOrdinarySeatXp) => sim.projectCommittedOrdinarySeatXp(progress),
+      } : {}),
+      ...(ordinaryFile && nativeDialogue !== undefined && canReadHotCraft !== undefined ? {
+        onCommittedOrdinaryGrowth(ids: readonly string[], growthAtMs: number) {
+          for (const id of ids) {
+            if (kidRoster.has(id) && !roster.has(id)) kidSim.projectCommittedChildAdult(roomId, id, (bornAtMs) =>
+              craftOwner?.() === true && confirmsCurrentOrdinaryGrownAdult(base, roomId, id, bornAtMs, growthAtMs) &&
+              craftOwner?.() === true);
+          }
+        },
       } : {}),
       /* 核同一个真实普通文件库后，沿用孩子入册时床格正中脚位的原生挡格口。 */
       ...(isBoundOrdinaryFileNpcRoom(base, roomId)
