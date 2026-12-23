@@ -45,6 +45,7 @@ import {
   blockedAt, canEnter, groundZOf, isDeepWater, isFluidBase, isSolidObj, slideMove, type CellView,
 } from '../../../shared/world/passable.ts';
 import { unpackTile, OBJ_MASK, OBJ_SHIFT, type WireColor } from '../../../shared/types/tile.ts';
+import { ORIGINAL_TOAST_OVEN } from '../../../shared/net/original_toast_oven.ts';
 import { WorldGrid } from '../world/grid.ts';
 /* ★ WS-FND-164:`encodeRoofRle` / `decodeRoofRle` 是屋顶旁路层的**唯一**编解码器
    (屋顶不在 32 位单元里 ⇒ 它必须与地形分开存,见 `db/schema_world_persistence.sql`)。
@@ -11960,6 +11961,29 @@ export class WorldSim {
       (this.kitchens.get(PIZZA_OVEN_ID)?.fireOut===true)===fireOut;
     if (source?.x!==x || source.y!==y) return Object.freeze({kind:'unconfirmed',x,y,current});
     return Object.freeze({kind:fireOut?'fire-out':'ready',x,y,current});
+  }
+
+  /** Device heat is keyed by old device ID, not by tile. Only the optional
+   * original relight command requires a positive proof of a single actual
+   * #508 in this complete native world; old oven reads stay unchanged. */
+  hasOnlyOriginalV1ToastOven(roomId:string):boolean {
+    const scoped=ORIGINAL_TOAST_OVEN,grid=this.grid,span=this.sizeCells/CHUNK_W;
+    if (roomId!==scoped.roomId||this.roomId!==roomId||this.sizeCells!==512||
+        grid.chunks.size!==span*span) return false;
+    let seen=false;
+    for (let cy=0;cy<span;cy+=1) for (let cx=0;cx<span;cx+=1) {
+      const chunk=grid.getChunk(cx,cy);
+      if (!chunk||chunk.cx!==cx||chunk.cy!==cy||!(chunk.cells instanceof Uint32Array)||
+          chunk.cells.length!==CHUNK_W*CHUNK_W) return false;
+      // Read the original packed OBJ layer, not a stale device list/label.
+      for (let i=0;i<chunk.cells.length;i+=1) {
+        if (((chunk.cells[i]!&OBJ_MASK)>>>OBJ_SHIFT)!==scoped.id) continue;
+        if (seen||cx*CHUNK_W+i%CHUNK_W!==scoped.x||
+            cy*CHUNK_W+Math.floor(i/CHUNK_W)!==scoped.y) return false;
+        seen=true;
+      }
+    }
+    return seen&&this.grid===grid;
   }
 
   /** 按 (x,y,kind) 反查件 ID。物流节点只带坐标,回写 state 时需要 ID。 */

@@ -35,6 +35,8 @@ export interface TouchActionsPorts {
   have: () => HaveDetail;
   /** 发 `CRAFT`:与键盘 N 是同一个 `ActionEntry.craft`。 */
   craft: (input: { itemId: number; have: Record<string, number> }) => unknown;
+  /** Current physical welcome/foot from the host view, not a recipe or item. */
+  originalOven?: Readonly<{read:()=>object|null;relight:(painted:object)=>'sent'|'not-sent'|'waiting'|'unknown'}>;
   /** Same selected item and floor-under-foot request as keyboard 4. */
   sow?: () => Pick<EntryOutcome, 'sent' | 'status'>;
   /**
@@ -123,6 +125,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     layer: HTMLElement; craftBtn: HTMLElement; placeBtn: HTMLElement | null; badge: HTMLElement;
     panel: HTMLElement; summary: HTMLElement; list: HTMLElement; status: HTMLElement;
     sowButton: HTMLButtonElement | null;
+    relight: HTMLButtonElement | null;
     recipeSearch: HTMLInputElement | null;
     close: HTMLElement; notice: HTMLElement;
   } | null = null;
@@ -132,6 +135,18 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
   let desktopSubmitted = false;
   let readTouchCraftWelcome: (() => object | null) | undefined;
   let paintedTouchCraft: TouchCraftPaint | null = null;
+  let paintedOven:object|null=null,ovenPress:object|null=null;
+  const paintOven=()=>{
+    if (els?.relight==null) return;
+    const next=open?ports.originalOven?.read()??null:null;
+    if (next!==paintedOven) ovenPress=null;
+    paintedOven=next;
+    const show=next!==null;
+    if (els.relight.hidden===show) {
+      els.relight.hidden=!show;
+      els.relight.style.display=show?'block':'none';
+    }
+  };
   type SearchPress = Readonly<{
     pointer: number; row: HTMLElement; paint: TouchCraftPaint;
     x: number; y: number; at: number;
@@ -198,11 +213,11 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     const focused = desktop && doc.activeElement?.parentElement === els.list
       ? doc.activeElement.getAttribute('data-craft-id') : null;
     let focusAgain: HTMLElement | undefined;
-    if (els.sowButton === null && els.recipeSearch === null) els.list.textContent = '';
+    if (els.sowButton === null && els.recipeSearch === null && els.relight===null) els.list.textContent = '';
     else {
-      // Keep real input/IME and sow nodes while the existing scroll list changes.
+      // Preserve the real field and independent worksite/sow buttons on redraw.
       for (const child of Array.from(els.list.children))
-        if (child !== els.sowButton && child !== els.recipeSearch) child.remove();
+        if (child !== els.sowButton && child !== els.recipeSearch && child!==els.relight) child.remove();
     }
     for (const r of visibleRows) {
       const row = desktop ? desktopButton(doc) : doc.createElement('div');
@@ -274,6 +289,8 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       if (next) refresh();
     }
     open = next;
+    ovenPress=null;
+    paintOven();
     if (!open) {
       paintedTouchCraft = null;
       searchPress = null;
@@ -436,6 +453,36 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       /* 列表自己滚;用 click 触发(滚动手势不会误合成),pointerdown 已在面板上挡掉冒泡。 */
       const list = mk('flex:1 1 auto;overflow-y:auto;min-height:0;touch-action:pan-y;'
         + 'overscroll-behavior:contain;-webkit-overflow-scrolling:touch;', panel);
+      const oven=ports.originalOven;
+      const relight=oven===undefined?null:desktopButton(doc,'重新点火 · 姜饼糖屋');
+      if (relight!==null) {
+        relight.hidden=true;
+        relight.style.cssText='display:none;width:calc(100% - 16px);min-height:44px;margin:0 8px 4px;'
+          +'border:1px solid #f6d9a8;border-radius:8px;background:#6c3f2c;color:inherit;font:inherit;cursor:pointer;';
+        relight.addEventListener('pointerdown',ev=>{
+          ev.stopPropagation();
+          ovenPress=ev.isTrusted&&ev.isPrimary&&ev.button===0?paintedOven:null;
+        });
+        relight.addEventListener('pointercancel',()=>{ovenPress=null;});
+        relight.addEventListener('keydown',ev=>{
+          if (ev.key!==' '&&ev.key!=='Enter') return;
+          ev.stopPropagation();
+          if (ev.isTrusted&&ev.repeat) ev.preventDefault();
+        });
+        relight.addEventListener('click',ev=>{
+          ev.stopPropagation();
+          const paint=paintedOven,press=ovenPress;ovenPress=null;
+          const native=ev.isTrusted&&(ev.detail>0?paint===press:doc.activeElement===relight);
+          if (!native||!open||els?.relight!==relight||relight.hidden||!relight.isConnected||relight.parentNode!==list||
+              paint===null||oven===undefined||paint!==oven.read()) return;
+          const result=oven.relight(paint);
+          note='';
+          flash(result==='not-sent'?'没有发送。请在炉旁重新查看。':
+            result==='unknown'?'炉火结果未确认。没有耗料。':'等原炉回执，不消耗材料。');
+          paintStatus();
+        });
+        list.appendChild(relight);
+      }
       let sowButton: HTMLButtonElement | null = null;
       if (!desktop && ports.sow !== undefined) {
         const sow = doc.createElement('button');
@@ -531,7 +578,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         + 'font-size:13px;text-align:center;display:none;', layer);
       notice.id = 'touch_notice';
 
-      els = { layer, craftBtn, placeBtn, badge, panel, summary: summaryEl, list, sowButton, recipeSearch: null, status, close, notice };
+      els = { layer, craftBtn, placeBtn, badge, panel, summary: summaryEl, list, sowButton, relight, recipeSearch: null, status, close, notice };
     },
 
     mountDesktopCraft(root: HTMLElement, readOwner: ReadDesktopCraftOwner): void {
@@ -607,6 +654,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         if (hidden) return;
       }
       refresh();
+      paintOven();
       // FULL may make the welcome usable after the bag already triggered a paint.
       if (readDesktopOwner === undefined && readTouchCraftWelcome !== undefined) {
         const welcome = readTouchCraftWelcome();
@@ -624,6 +672,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       readDesktopOwner = undefined;
       desktopOpenedFor = null;
       paintedTouchCraft = null;
+      paintedOven=null;ovenPress=null;
     },
   } satisfies TouchActions;
   return actions;

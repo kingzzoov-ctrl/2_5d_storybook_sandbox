@@ -70,6 +70,7 @@
  * ⚠️ **非 505 配方完全不受影响**:闸只在 `def.station === 505` 时进(零回归)。
  */
 import { ITEM_BY_ID, matchRecipeByTags } from '../../../../shared/constants/items.ts';
+import { originalToastRelightAck, originalToastRelightRef, originalToastRelightTagged } from '../../../../shared/net/original_toast_oven.ts';
 import { ItemSourcePurpose } from '../anticheat.ts';
 import { authoritativeStock, bindItemSource, missingItemReadPort, unbindItemSource } from './item_source.ts';
 import type { ActionOutcome, CraftCapacityReadPort, EffectRecord, WorldSaveHost } from '../room.ts';
@@ -95,6 +96,10 @@ const ADVANCED_FORGE_STATION = 505;
 
 type NativeCraftWorldBasis = (state: ActionContext['state']) => boolean;
 const ordinaryV1ExactCraftWorld = new WeakMap<WorldSaveHost, NativeCraftWorldBasis>();
+
+export interface NativeToastOvenRelightPort {
+  relightExactOriginalV1ToastOven(): ActionOutcome;
+}
 
 export interface NativeToastOvenReadPort {
   readExactNativeToastOven(host:WorldSaveHost):Readonly<{kind:'ready'|'fire-out'|'unconfirmed';x:number;y:number;current:()=>boolean}>|null;
@@ -152,6 +157,18 @@ function forgeGate(ctx: ActionContext, itemId: number, name: string): ActionOutc
 export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   /* 1 权限闸:越权在此返回,且**未产生任何副作用**(背包一个数都没动)。 */
   const gate = ctx.authorize(ctx.actorId, ctx.action);
+  // A reserved operation mixed with recipe/quantity fields must not burn
+  // ingredients or relight the stove. Other ordinary CRAFTs keep their path.
+  if (originalToastRelightTagged(ctx.payload)) {
+    const reply = (out: ActionOutcome): ActionOutcome =>
+      ({ ...out, effect: { ...out.effect, ...originalToastRelightAck(ctx.payload) } });
+    if (!gate.allowed) return reply({ ok:false, kind:'PERMISSION', reason:gate.reason });
+    if (originalToastRelightRef(ctx.payload)===null || Reflect.ownKeys(ctx.payload).some(
+        k=>k!=='t'&&k!=='action'&&k!=='craftOp'&&k!=='ovenRelightRef'))
+      return reply({ ok:false, kind:'INVALID', reason:'重新点火不含投料、配方或自行指定的炉位。' });
+    return reply((ctx as ActionContext & Partial<NativeToastOvenRelightPort>).relightExactOriginalV1ToastOven?.() ??
+      { ok:false, kind:'NOT_IMPLEMENTED', reason:'这里只能用原有合成，没有这座炉的重新点火入口。' });
+  }
   if (!gate.allowed) return { ok: false, kind: 'PERMISSION', reason: gate.reason };
 
   /* 2 参数:缺项/形状不对一律显式拒绝(不猜默认值)。 */
