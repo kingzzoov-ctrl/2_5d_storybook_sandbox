@@ -601,13 +601,16 @@ const R2_PRIVATE_REGIONAL_MARKERS=Object.freeze([
 const R2_PRIVATE_REGIONAL_LOOKUP=
   'SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE IN (?, ?, ?, ?, ?) LIMIT 1';
 const R2_PRIVATE_REGIONAL_REFUSAL='普通世界不能装配已标记的 R2 本地区域专档';
+export const R2_PRIVATE_DAWN_RESIDENTS_EDITION='dawn-town-private-first-residents@1';
+const privateFreshDawnResidentSources=new WeakSet<SqlConnection>();
 
 /** Same cold read for an already injected native SQLite adapter as for a
  * normal opener. An ambiguous/unreadable schema is not ordinary authority. */
 export function assertOrdinaryR2RegionalDb(db:unknown):void{
   if(!(db instanceof SqliteDb))return;
   const raw=SqliteDb.prototype.connection.call(db);
-  if(formalOriginalRaw.has(raw)||raw.get(R2_PRIVATE_REGIONAL_LOOKUP,R2_PRIVATE_REGIONAL_MARKERS)!==undefined)
+  if(formalOriginalRaw.has(raw)||privateFreshDawnResidentSources.has(raw)||
+      raw.get(R2_PRIVATE_REGIONAL_LOOKUP,R2_PRIVATE_REGIONAL_MARKERS)!==undefined)
     throw Error(R2_PRIVATE_REGIONAL_REFUSAL);
 }
 
@@ -880,6 +883,11 @@ type CreekPairAllocationProof=Readonly<{
 const freshCreekPairAllocations=new WeakMap<FreshR2CreekPairAllocation,
   {readonly db:SqlConnection;readonly proof:CreekPairAllocationProof;claimed:boolean}>();
 type FreshR2Owner=Readonly<{id:string;displayName:string;nowMs:number}>;
+const freshR2DawnResidentsBrand=Symbol('fresh-private-r2-dawn-residents');
+export interface FreshR2DawnResidentAllocation {readonly [freshR2DawnResidentsBrand]:true}
+type FreshDawnRoot=Readonly<{current(active:boolean):boolean;pristine(active:boolean):boolean}>;
+const freshDawnAllocations=new WeakMap<FreshR2DawnResidentAllocation,
+  {readonly db:SqlConnection;readonly proof:FreshDawnRoot;claimed:boolean}>();
 type OriginalFormalFileChoice=Readonly<{worldNamespace:string;contentRevision:string;worldSaveId:string;saveEpoch:string}>;
 const formalOriginalBrand=Symbol('fresh original formal R2 Lowlands writer file');
 export type FreshOriginalFormalLowlandsFile=Readonly<{[formalOriginalBrand]:true}>;
@@ -1065,8 +1073,46 @@ export function allocateFreshR2CreekPairSqlite(directory:string,owner:FreshR2Own
   });
 }
 
+/** Separately reviewed first-roster file, no existing filename, terrain token or resume. */
+export function allocateFreshR2DawnResidentsSqlite(directory:string,owner:FreshR2Owner):
+    Readonly<{db:SqliteDb;allocation:FreshR2DawnResidentAllocation}> {
+  return allocateFreshR2Sqlite(directory,owner,'r2-dawn-residents-',(db,conn,physical)=>{
+    const current=(active:boolean):boolean=>{
+      try {
+        if(!physical()||conn.isTransactionActive?.()!==active)return false;
+        const main=conn.all('PRAGMA database_list',[]).find(r=>r.name==='main')?.file;
+        return typeof main==='string'&&main!==''&&lstatSync(main,{bigint:true}).nlink===1n&&
+          conn.get('PRAGMA main.journal_mode',[])?.journal_mode==='wal'&&
+          conn.get('PRAGMA main.synchronous',[])?.synchronous===1&&
+          conn.get('PRAGMA writable_schema',[])?.writable_schema===0&&
+          conn.get('PRAGMA ignore_check_constraints',[])?.ignore_check_constraints===0&&
+          conn.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])===undefined;
+      } catch {return false;}
+    };
+    const snapshot=()=>JSON.stringify([
+      conn.all('SELECT type,name,tbl_name,sql,rootpage FROM main.sqlite_schema ORDER BY type COLLATE BINARY,name COLLATE BINARY',[]),
+      conn.all('SELECT version,name,checksum,applied_at FROM main.schema_migrations ORDER BY version',[]),
+      conn.all('SELECT * FROM main.users ORDER BY id COLLATE BINARY',[]),
+      conn.all('SELECT name,seq FROM main.sqlite_sequence ORDER BY name COLLATE BINARY',[]),
+    ]);
+    if(!current(false))throw Error('Original dedicated Dawn resident allocation is unknown');
+    const baseline=snapshot();
+    if(!current(false))throw Error('Original Dawn allocation changed during preflight');
+    const proof:FreshDawnRoot=Object.freeze({current,pristine(active:boolean){
+      try{return current(active)&&snapshot()===baseline&&current(active);}
+      catch{return false;}
+    }});
+    const allocation:FreshR2DawnResidentAllocation=Object.freeze({[freshR2DawnResidentsBrand]:true as const});
+    // Prevent an accidentally injected ordinary adapter even before the
+    // first real dedicated installation transaction files its cold marker.
+    privateFreshDawnResidentSources.add(conn);
+    freshDawnAllocations.set(allocation,{db:conn,proof,claimed:false});
+    return Object.freeze({db,allocation});
+  });
+}
+
 function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
-    prefix:'r2-sealed-terrain-'|'r2-creek-author-pair-'|'r2-original-formal-owner-',
+    prefix:'r2-sealed-terrain-'|'r2-creek-author-pair-'|'r2-original-formal-owner-'|'r2-dawn-residents-',
     issue:(db:SqliteDb,conn:SqlConnection,current:()=>boolean)=>T,
     sealOriginalFormalBeforeBootstrap?:(conn:SqlConnection,current:()=>boolean)=>void):T {
   if((prefix==='r2-original-formal-owner-')!==(sealOriginalFormalBeforeBootstrap!==undefined))
@@ -1153,4 +1199,17 @@ export function claimFreshR2CreekPairAllocation(value:FreshR2CreekPairAllocation
   if(!r||r.claimed||r.db!==db||!r.proof.pristine(false))return null;
   r.claimed=true;
   return r.proof;
+}
+
+/** Same genuine native one-time source; never convert another edition's token. */
+export function claimFreshR2DawnResidentAllocation(value:FreshR2DawnResidentAllocation,db:SqlConnection):FreshDawnRoot|null {
+  const r=freshDawnAllocations.get(value);
+  if(!r||r.claimed||r.db!==db||!r.proof.pristine(false))return null;
+  r.claimed=true;
+  return r.proof;
+}
+
+/** A native pin is not a roster or action permission. */
+export function isPrivateFreshDawnResidentSource(db:SqlConnection):boolean {
+  return privateFreshDawnResidentSources.has(db);
 }
