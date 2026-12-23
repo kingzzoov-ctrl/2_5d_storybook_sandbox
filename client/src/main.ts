@@ -229,6 +229,7 @@ function main(): void {
     retire(): void;
     inventory(items: unknown): void;
     listed(rows: readonly BountyRowView[], knownList: boolean): void;
+    facts(npcId: string): ReturnType<typeof bountyFactsOf>;
     applied(questId: string, npcId: string): void;
   } | undefined;
   let retireDesktopCraft: ((welcomed: boolean) => void) | undefined;
@@ -1434,11 +1435,13 @@ function main(): void {
   alchemyPanel.subscribeOpened(() => { touchActions.close(); });
   bountyPanel.subscribeOpened(() => { touchActions.close(); });
   touchActions.subscribeOpened(() => { alchemyPanel.close(); bountyPanel.close(); });
-  /* 头顶标识的悬赏事实(卷轴 / 锁 / 问号)由最近一次 LIST 的行折出来;`boot` 逐帧逐居民问一次,所以这里只做 O(行数 ≤ 8) 的读。 */
-  handle.setBountyFactsSource((npcId) => bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0));
+  /* 头顶悬赏在手机走面板同一份本次本人列表和背包。旧桌面和无会话入口仍读原投影。 */
+  handle.setBountyFactsSource((npcId) => touchBountyFrames === undefined
+    ? bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0)
+    : touchBountyFrames.facts(npcId));
   if (coarsePointer && session !== null) {
     type BountyWelcome = Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }>;
-    let listOwner: BountyWelcome | null = null;
+    let ownList: Readonly<{ owner: BountyWelcome; rows: readonly BountyRowView[] }> | null = null;
     let ownBag: Readonly<{ owner: BountyWelcome; counts: ReadonlyMap<number, number> }> | null = null;
     const ownerNow = (): BountyWelcome | null => {
       const current = session, owner = desktopCraftWelcome;
@@ -1462,16 +1465,16 @@ function main(): void {
       return counts;
     };
     bountyPanel.bindOwnMaterials({
-      listCurrent: () => listOwner !== null && listOwner === ownerNow(),
+      listCurrent: () => ownList !== null && ownList.owner === ownerNow(),
       count: (itemId) => {
         const owner = ownerNow(), bag = ownBag;
-        return owner !== null && listOwner === owner && bag !== null && bag.owner === owner
+        return owner !== null && ownList?.owner === owner && bag !== null && bag.owner === owner
           ? (bag.counts.get(itemId) ?? 0) : null;
       },
     });
     touchBountyFrames = {
       retire() {
-        listOwner = null;
+        ownList = null;
         ownBag = null;
         bountyPanel.refreshOwnMaterials();
       },
@@ -1481,19 +1484,28 @@ function main(): void {
         bountyPanel.refreshOwnMaterials();
       },
       listed(rows, knownList) {
-        listOwner = knownList ? ownerNow() : null;
-        bountyPanel.setRows(listOwner === null ? [] : rows);
+        const owner = knownList ? ownerNow() : null;
+        ownList = owner === null ? null : { owner, rows };
+        bountyPanel.setRows(ownList?.rows ?? []);
       },
       applied(questId, npcId) {
-        if (listOwner === null || listOwner !== ownerNow() ||
-            !bountyRows.some((row) => row.questId === questId && row.npcId === npcId)) return;
+        const list = ownList;
+        if (list === null || list.owner !== ownerNow() ||
+            !list.rows.some((row) => row.questId === questId && row.npcId === npcId)) return;
         // The original success already changed this row. The original
         // immediate LIST will repaint it; remaining stock cannot revive it.
-        listOwner = null;
+        ownList = null;
         bountyPanel.refreshOwnMaterials();
+      },
+      facts(npcId) {
+        const owner = ownerNow(), list = ownList, bag = ownBag;
+        if (owner === null || owner.session.ordinaryActionViewReady !== true ||
+            owner.roomId !== handle.store.state.roomId || list?.owner !== owner || bag?.owner !== owner) return undefined;
+        return bountyFactsOf(list.rows, npcId, (id) => bag.counts.get(id) ?? 0);
       },
     };
   }
+
   if (coarsePointer && session !== null) {
     touchActions.setTouchCraftWelcomeSource(() => {
       const current = session, owner = desktopCraftWelcome;
