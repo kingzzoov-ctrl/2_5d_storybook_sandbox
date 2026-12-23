@@ -96,6 +96,10 @@ const ADVANCED_FORGE_STATION = 505;
 type NativeCraftWorldBasis = (state: ActionContext['state']) => boolean;
 const ordinaryV1ExactCraftWorld = new WeakMap<WorldSaveHost, NativeCraftWorldBasis>();
 
+export interface NativeToastOvenReadPort {
+  readExactNativeToastOven(host:WorldSaveHost):Readonly<{kind:'ready'|'fire-out'|'unconfirmed';x:number;y:number;current:()=>boolean}>|null;
+}
+
 /** Keep the original binder; it proves the native overworld owner, not a station. */
 export function bindOrdinaryV1FlourBatch(host: WorldSaveHost, current: NativeCraftWorldBasis): void {
   if (!ordinaryV1ExactCraftWorld.has(host)) ordinaryV1ExactCraftWorld.set(host, current);
@@ -221,11 +225,20 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     def.recipeAnyTag === undefined && spendOps.length === 2 &&
     material?.itemId === 101 && material.delta === -4 &&
     rope?.itemId === 160 && rope.delta === -1;
-  // "fits" proves the current RoomRuntime capacity path, not a saved old bag
-  // or a durable receipt. Only these exact exchanges use one inventory batch.
-  const nativeBatch = space === 'fits' &&
-    ((spendOps.length === 1 && (flour || pineBoards)) || woodenSword) &&
-    ctx.host !== null && ordinaryV1ExactCraftWorld.get(ctx.host)?.(ctx.state) === true;
+  const ovenHost = exactThickToast && nativeExactDoubleOverflow ? ctx.host : null;
+  const oven = ovenHost === null ? null :
+    (ctx as ActionContext & Partial<NativeToastOvenReadPort>).readExactNativeToastOven?.(ovenHost);
+  if (oven?.kind==='fire-out') {
+    return { ok:false, kind:'INVALID', reason:'这座原红砖炉已熄火，这次没有扣面粉。' };
+  }
+  if (oven?.kind==='unconfirmed' || (oven?.kind==='ready' && (space!=='fits' || !oven.current()))) {
+    return { ok:false, kind:'INVALID', reason:'这座炉或你的背包暂未核对，这次没有扣面粉。' };
+  }
+  // Preserve other original native batches and the old generic path away
+  // from the true oven. At the original oven use one real inventory step.
+  const nativeBatch = space === 'fits' && (oven?.kind==='ready' ||
+    (((spendOps.length === 1 && (flour || pineBoards)) || woodenSword) &&
+      ctx.host !== null && ordinaryV1ExactCraftWorld.get(ctx.host)?.(ctx.state) === true));
   const batchSource = nativeBatch ? bindItemSource(ctx, itemId, ItemSourcePurpose.CRAFT) : undefined;
 
   /* 6 原路径照旧先扣。已确认的普通配方把扣料和持证发放交给同一批判据。 */
@@ -280,7 +293,13 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   /* 回执:`consumed` 是**真的被扣掉的那几件**(含留白槽选中的那件),不是配方需求表。
      ★ 第五轮 P1:它是嵌套对象,而 `EffectRecord` 现在**自己就允许嵌套**
      ⇒ 不需要 `as unknown as`(修前那一句就是「契约说标量、实现塞对象」的绕过)。 */
-  const effect: EffectRecord = { itemId, produced: made, consumed: match.consumed };
+  const bakedAtOriginalOven = oven?.kind==='ready' && batchSource!==undefined && oven.current();
+  const effect: EffectRecord = {
+    itemId, produced: made, consumed: match.consumed,
+    ...(bakedAtOriginalOven && oven?.kind==='ready'
+      ? {worksite:{kind:'original-v1-dessert-oven',id:508,x:oven.x,y:oven.y}}
+      : {}),
+  };
   /* ★ G27:成功点 —— 材料已扣、产物已入包(上面两道失败分支都在它之前 return 了)。
      把「该玩家合成出了 `itemId`」推给世界,由主线状态机按内容表判算不算第 2 步(工具类才算)。
      `itemId` 是已过内容表与配方校验的**真产出物**,不是配方表里的材料。

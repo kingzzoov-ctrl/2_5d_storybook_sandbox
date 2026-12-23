@@ -11833,6 +11833,43 @@ export class WorldSim {
     return contestBuiltOf(c, team) ?? 0;
   }
 
+  /** Original V1 姜饼糖屋 oven only: camp (276,394) + (5,-7) in
+   * shared/world/overworld.ts. The old generic recipe is a separate route. */
+  readOriginalV1ToastOven(roomId:string,actorId:string):
+      Readonly<{kind:'ready'|'fire-out'|'unconfirmed';x:number;y:number;current:()=>boolean}> | null {
+    const x=281,y=387;
+    if (roomId!=='play' || this.roomId!==roomId || !this.collisionOn || this.townCenterPos===null ||
+        !this.inWorld(x,y) || this.regionLookup(x,y)!=='dessert' || this.blockAt(x,y)!==PIZZA_OVEN_ID ||
+        !this.nativeAt(x,y) || !this.playerIds.has(actorId)) return null;
+    const body=this.physics.bodies.get(actorId), vitals=this.vitalsOf(actorId);
+    if (body===undefined || vitals===null || vitals.downed || !(vitals.hp>0) || body.vz!==0 ||
+        ![body.x,body.y,body.z,body.radius].every(Number.isFinite) || body.radius<=0) return null;
+    const fx=Math.floor(body.x),fy=Math.floor(body.y);
+    if (Math.abs(fx-x)+Math.abs(fy-y)!==1 || this.regionLookup(fx,fy)!=='dessert') return null;
+    const feet=this.cellView(fx,fy), oven=this.cellView(x,y);
+    if (feet===null || oven===null || isSolidObj(feet.obj) || isFluidBase(feet.base) || isFluidBase(oven.base) ||
+        this.fluid.amountAt(fx,fy)!==0 || this.fluid.amountAt(x,y)!==0) return null;
+    const z=groundZOf(feet);
+    if (z<0 || body.z!==z || groundZOf(oven)!==z ||
+        blockedAt(body.x,body.y,body.radius,body.z,null,(cx,cy)=>this.cellView(cx,cy)) ||
+        losBlocked(body.x,body.y,x+.5,y+.5,(cx,cy)=>{
+          if (cx===x&&cy===y) return false;
+          const cell=this.cellView(cx,cy);
+          return cell===null || isSolidObj(cell.obj);
+        })) return null;
+    // Original extinguish/relight resolves device IDs through this same first
+    // real tile. If another oven owns that old pointer, do not borrow its fire.
+    const source=this.deviceTileOf(PIZZA_OVEN_ID), fireOut=this.kitchens.get(PIZZA_OVEN_ID)?.fireOut===true;
+    const {grid,physics,fluid,frame}=this, px=body.x,py=body.y,pz=body.z;
+    const footWord=grid.cellAt(fx,fy),ovenWord=grid.cellAt(x,y);
+    const current=()=>this.roomId===roomId&&this.frame===frame&&this.grid===grid&&this.physics===physics&&this.fluid===fluid&&
+      physics.bodies.get(actorId)===body&&body.x===px&&body.y===py&&body.z===pz&&body.vz===0&&
+      grid.cellAt(fx,fy)===footWord&&grid.cellAt(x,y)===ovenWord&&fluid.amountAt(fx,fy)===0&&fluid.amountAt(x,y)===0&&
+      (this.kitchens.get(PIZZA_OVEN_ID)?.fireOut===true)===fireOut;
+    if (source?.x!==x || source.y!==y) return Object.freeze({kind:'unconfirmed',x,y,current});
+    return Object.freeze({kind:fireOut?'fire-out':'ready',x,y,current});
+  }
+
   /** 按 (x,y,kind) 反查件 ID。物流节点只带坐标,回写 state 时需要 ID。 */
   private componentIdOf(x: number, y: number, kind: string): string {
     for (const c of this.wiring.components.values()) {
