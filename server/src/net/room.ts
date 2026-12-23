@@ -4526,6 +4526,20 @@ export class RoomRuntime {
       ?this.pinOriginalNativeStoryActor(db,world,actorId):null;
   }
 
+  /** True member-generation pin for the selected K0 landing, not admission. */
+  pinNativeKilnSouthFirstVisitActor(db:DbLike,world:WorldSim,actorId:string):(()=>boolean)|null {
+    return /^r2:kiln-south-active:[A-Za-z0-9._-]{1,88}$/.test(this.id)?this.pinOriginalNativeStoryActor(db,world,actorId):null;
+  }
+
+  /** A pending original world removal is not native absence. This read
+   * cannot run the world-removal queue or clear any member generation. */
+  confirmsPrivateCreekKilnSouthActorAbsent(db:DbLike,world:WorldSim,actorId:string):boolean {
+    return /^r2:(?:dawn|creek|kiln-south-active):[A-Za-z0-9._-]{1,88}$/.test(this.id)&&
+      this.db===db&&this.worldSaveHost===world&&this.id===world.roomId&&this.state.roomId===this.id&&
+      this.ownerId===actorId&&!this.members.has(actorId)&&!this.visitLedgers.has(actorId)&&!this.memberGens.has(actorId)&&
+      !this.pendingWorldRemovals.has(actorId)&&!this.playerState(actorId)&&!world.physics.bodies.has(actorId)&&!world.vitalsOf(actorId);
+  }
+
   private pinOriginalNativeStoryActor(db:DbLike,world:WorldSim,actorId:string):(()=>boolean)|null {
     if(this.db!==db||this.worldSaveHost!==world)return null;
     const state=this.state,member=this.visitLedgers.get(actorId),generation=this.memberGens.get(actorId);
