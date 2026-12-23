@@ -146,7 +146,10 @@ import type { DbLike } from './db/repo.ts';
    (`memory_db` 由测试直接 new,`driver` 亦然)⇒ 生产跑起来永远纯内存
    ⇒ 与「读档恢复」直接冲突(没有库就没有档)。
    ⇒ 见 `AssembleDeps.dbPath` 与 `resolveDb`。 */
-import { assertOrdinaryR2RegionalDb, isV1SwordNativeDb, openNodeSqlite, openPrivateSwordNodeSqlite, SqliteDb } from './db/driver.sqlite.ts';
+import { allocateFreshOriginalOrdinaryPlaySqlite, assertOrdinaryR2RegionalDb,claimMountedOriginalOrdinaryPlayWriter,
+  isV1SwordNativeDb, openNodeSqlite, openPrivateSwordNodeSqlite,originalOrdinaryPlayFormationIsCurrent,SqliteDb,
+  type FreshOriginalOrdinaryPlayAllocation,type OriginalOrdinaryPlayWriterView } from './db/driver.sqlite.ts';
+import { bindOriginalOrdinaryPlayWriterRoom,originalOrdinaryPlayWriterRoom } from './net/original_ordinary_play_writer_mount.ts';
 import { openSwordSourceWriter, type SwordSaveMode, type SwordSourceWriter } from './db/v1_sword_issues.ts';
 import { createLazyLivingWorldStore } from './db/livingworld_lazy_store.ts';
 /* ★ WS-FND-252:炼金服务的生产装配(配方库落 SQLite + LLM 走环境变量)。依赖方向 `index → alchemy`,
@@ -441,6 +444,7 @@ export function createHost(
   deps: AssembleDeps = {},
   db: DbLike | null = null,
   ordinaryAssetTransactionActive?: (candidate: DbLike) => boolean | undefined,
+  originalOrdinaryFormation?:FreshOriginalOrdinaryPlayAllocation,
 ): WorldSaveHost {
   /* ★ 房间号的**唯一**默认值:`createHost` 与 `assemble` 的 `rtOpts` 必须同源,
      否则世界与运行时问的是两个房间(A2)。 */
@@ -448,7 +452,10 @@ export function createHost(
   /* ★ D-06 归档口:显式注入优先(`deps.archiveSink`),否则由**库**派生。
      `deps.db` 也认(调用方显式给了同一个库对象时,不必再传第二遍)。 */
   const archiveDb = db ?? deps.db ?? null;
-  assertOrdinaryR2RegionalDb(archiveDb);
+  if(originalOrdinaryFormation===undefined)assertOrdinaryR2RegionalDb(archiveDb);
+  else if(!(db instanceof SqliteDb)||roomId!=='play'||deps.db!==undefined||
+      !originalOrdinaryPlayFormationIsCurrent(originalOrdinaryFormation,db,deps.ownerId??''))
+    throw Error('Original ordinary play host has no confirmed new same-file formation');
   const archiveSink: WorldArchiveSink | null =
     deps.archiveSink ?? (archiveDb === null ? null : makeArchiveSink(archiveDb));
   /* ⚠️ `WorldSimOptions` 透传的口子见那边的 interface。**没有 `worldSeed`**:
@@ -732,11 +739,38 @@ export function assemblePrivateSwordSource(file: string, mode: SwordSaveMode): A
   }
 }
 
-function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceWriter): Assembled {
+type SelectedOriginalOrdinaryFormation=Readonly<{db:SqliteDb;allocation:FreshOriginalOrdinaryPlayAllocation}>;
+/** Optional real ORIGINAL normal play assembly, not a private game mode.
+ * No default path, existing file, credential, listener, or automatic install
+ * is supplied. Its selected storage cannot attach to the old /ws adapter. */
+export function assembleFreshOriginalOrdinaryPlay(directory:string,selected:Readonly<{
+  actorId:string;displayName:string;
+}>):Assembled&Readonly<{originalOrdinaryWriter:OriginalOrdinaryPlayWriterView}>{
+  const ownerId=selected.actorId,now=Date.now(),displayName=selected.displayName;
+  const source=allocateFreshOriginalOrdinaryPlaySqlite(directory,{id:ownerId,displayName,nowMs:now});
+  try{
+    const assembled=assembleWithPrivateSword({roomId:'play',ownerId,overworld:true,mobs:true},undefined,source);
+    const {runtime,host,npcFlush}=assembled;
+    if(!(host instanceof WorldSim)||runtime.worldSaveHost!==host||runtime.db!==source.db||
+       runtime.id!=='play'||runtime.ownerId!==ownerId||host.roomId!=='play'||
+       !runtime.requireJoinToken||runtime.members.size!==0||runtime.state.players.length!==0||host.playerCount!==0)
+      throw Error('Original ordinary play did not construct its actual first owned room');
+    const lease=claimMountedOriginalOrdinaryPlayWriter(source.allocation,source.db,'play',ownerId);
+    const view=lease&&bindOriginalOrdinaryPlayWriterRoom(runtime,host,source.db,lease,npcFlush);
+    if(!view)throw Error('Original ordinary play native room cannot claim its frozen writer');
+    return Object.freeze({...assembled,originalOrdinaryWriter:view});
+  }catch(error){
+    try{source.db.close();}catch{/* Preserve the original error; the marked file cannot be taken over. */}
+    throw error;
+  }
+}
+
+function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceWriter,
+    originalOrdinary?:SelectedOriginalOrdinaryFormation): Assembled {
   /* ★ 库**只解析一次**,同一个对象交给 host(归档口)与运行时(落盘/读档)。
      分两次解析在 `dbPath` 下会开两条连接、在 `:memory:` 下会是**两个库** ——
      于是"重置归档了一行,房间里读不到"这种静默错就有了入口。 */
-  const db = swordSource?.db ?? resolveDb(deps);
+  const db = originalOrdinary?.db ?? swordSource?.db ?? resolveDb(deps);
   /* ★ owner 裁定 2026-11-20(自动存档):**我们自己开的**文件库必须先有房主。
      `Repo.createRoom` 对不存在的房主**直接抛**(「房主不存在」),而
      `RoomRuntime` 的构造器第一步就是 `createRoom` ⇒ 一个全新的
@@ -750,7 +784,8 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
   const nativeStatus = ownConnection?.nativeTransactionStatusSupported;
   /* 仅明确缺少原生状态的旧运行时沿旧轨。已绑定后，未知或忙不能降级成旧保存。 */
   const host = createHost(deps, db, ownConnection === null || nativeStatus === false ? undefined :
-    (candidate) => candidate === db && nativeStatus === true ? ownConnection.isTransactionActive?.() : undefined);
+    (candidate) => candidate === db && nativeStatus === true ? ownConnection.isTransactionActive?.() : undefined,
+      originalOrdinary?.allocation);
   const roomId = deps.roomId ?? 'room_main';
 
 
@@ -766,6 +801,7 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
     roomId,
     ownerId: deps.ownerId ?? 'u_owner',
     clock: deps.clock ?? { nowMs: () => Date.now() },
+    ...(originalOrdinary===undefined?{}:{requireJoinToken:true}),
     name: deps.name,
     accessMode: deps.accessMode ?? AccessMode.PUBLIC,
     passwordHash: deps.passwordHash ?? null,
@@ -785,6 +821,9 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
     host,
   };
 
+  if(originalOrdinary!==undefined&&(!originalOrdinaryPlayFormationIsCurrent(originalOrdinary.allocation,
+      originalOrdinary.db,rtOpts.ownerId)||!(host instanceof WorldSim)||host.roomId!=='play'))
+    throw Error('Original ordinary play formation changed before constructing its true room');
   const runtime = new RoomRuntime(rtOpts, db);
   if (swordSource !== undefined) {
     if (!(host instanceof WorldSim)) throw Error('V1 sword source requires its native overworld');
@@ -1146,6 +1185,12 @@ async function runShutdown(
   npcFlush: (() => void) | undefined,
 ): Promise<ShutdownReport> {
   const db = runtime.db;
+  if(originalOrdinaryPlayWriterRoom(runtime)){
+    // A generic stopTransport callback is not the selected transport's
+    // private exact-C drain, even if it resolves and no player has attached.
+    return {transportClosed:false,transportError:null,alchemyDrain:null,npcFlushError:null,
+      closeError:'原普通房还须由选择的可信入口确认停收与终存。',dbClosed:false,dbError:null};
+  }
   const finishAlchemy = db instanceof SqliteDb ? beginSqliteAlchemyShutdown(db.connection()) : null;
   let transportClosed = false;
   let transportError: string | null = null;
