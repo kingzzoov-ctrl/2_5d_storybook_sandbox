@@ -233,6 +233,8 @@
 
 **溪湾 D2 原收件与实开闸出工：** [#877](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/877) 原 U 真收同号件后写本人准备；[#883](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/883) 同一个人同号已准备且原水闸真开后，核原两闸和实际水页才写本人原出工。#840 旧晚签复账、原收退和独立公水同步保留，不重开水、不发奖。仅静审，未运行。
 
+**溪湾 D3 岸工准备：** [#890](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/890) 核同一本人、原 H 干岸及刚确认持久化的原岸观察，才记原 C1 准备。未接本人首水出工、见证、奖励或普通入口；仅静审，未运行。
+
 **普通普攻旧目标保护：** [#871](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/871) 原生失活目标按原缺目标处理，不改真实活怪或技能，未运行。
 
 **普通成年后辈果酱与经验同账：** [#874](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/874) 原材料、产物及原经验真同根；未知事务非确证 idle 时隔离同原连接写入，不补发、重放。正式家户仍未接，未运行。
