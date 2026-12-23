@@ -47,7 +47,7 @@ import { DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_region_content_registry.ts';
 import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
 import type { FormalCreekHost, CreekD2RecoveryPin, CreekMinimumWitnessPin, CreekEarlyChapterOperation,
-  CreekEarlyChapterPin } from '../quests/r2_creek_bay_chapter.ts';
+  CreekEarlyChapterPin, CreekNativeSwitchAccess } from '../quests/r2_creek_bay_chapter.ts';
 import type { CreekMaintenanceVisitAuthority,CreekNativeMaintenanceKind,CreekNativeMaintenanceFact } from '../quests/r2_creek_native_maintenance_visit.ts';
 import { installNativeCreekPairedOrder,type NativeCreekPairSource } from '../quests/r2_creek_native_paired_order.ts';
 import { bindOrchardPersonalFirstChapter, ORCHARD_CHAPTER_FEET, ORCHARD_PERSONAL_FIRST_CHAPTER, ownsOrchardChapterRead,
@@ -691,6 +691,14 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         (main?.file===''||main?.file===':memory:');
     }catch{return false;}
   }
+  const routeChangeIsClear=(a:string,to:'repair'|'courier'|'ecology')=>
+    (to!=='courier'||post?.allowsWork()===true)&&(!post||!post.blocksRouteChange(a))&&
+    !workshop.authority.hasHeldHandoff(a);
+  function ownNativeSwitchAccess(s:S,a:string,_from:'repair'|'courier'|'ecology',to:'repair'|'courier'|'ecology'):CreekNativeSwitchAccess|null {
+    if(dawnCreekTransactionState(db)!=='idle'||!routeChangeIsClear(a,to)||crew(s)?.actorId!==a||
+       dawnCreekTransactionState(db)!=='idle')return null;
+    return post===null?'no-post':'mounted-post';
+  }
   function pinOwnEarlyChapterAction(s:S,a:string,operation:CreekEarlyChapterOperation):CreekEarlyChapterPin|null {
     if(dawnCreekTransactionState(db)!=='idle')return null;
     if(operation.kind==='accept'&&operation.route==='courier'&&post?.allowsWork()!==true)return null;
@@ -1239,13 +1247,11 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         repair.ownCommittedWork(a,r,k)??(r==='ecology'?(k==='prepare'?shore.ownPreparation(a):shore.ownMaintenance(a)):filterWork.ownEvidence(a,k)),
       latestMinimumCommission:repair.latestMinimumCommission,
       pinOwnMinimumWitness,
-      ...(!explicitMemoryCreekChapter()?{pinOwnEarlyChapterAction}:{}),
+      ...(!explicitMemoryCreekChapter()?{pinOwnEarlyChapterAction,ownNativeSwitchAccess}:{}),
       pinOwnD2Recovery,
       pinOwnD3Recovery,
       ownD3C1Stamp:(s:S)=>shore.pinOwnD3C1Maintenance(s),
-      routeChangeIsClear:(a,_from,to)=>
-        (to!=='courier'||post?.allowsWork()===true)&&(!post||!post.blocksRouteChange(a))&&
-        !workshop.authority.hasHeldHandoff(a),
+      routeChangeIsClear:(a,_from,to)=>routeChangeIsClear(a,to),
       reclaimReceivedMail(s:S,a,seq){
         const current=crew(s);
         if(!post||current?.actorId!==a||authority.currentSessionOf(a)!==s||

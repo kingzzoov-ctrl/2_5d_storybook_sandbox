@@ -14,6 +14,7 @@ import {
   CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, creekBayDownstreamInRange, readCreekBayHydraulicGauges,
 } from '../world/chapters/creek_bay_hydraulics.ts';
 import { R2_REGION_CONTENT_REVISION } from '../world/r2_production_regions.ts';
+import { hasOriginalCreekSupplyHandoffSchema } from '../db/r2_creek_workshop_supply.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
 import {
   createR2Ch01State, decideR2Ch01, type R2Ch01Command, type R2Ch01Route, type R2Ch01RequestScope,
@@ -60,6 +61,7 @@ export type CreekEarlyChapterPin=Readonly<{
   visit:number; position:Readonly<P>; sample:readonly [number,number]|null;
   current(inside:boolean):boolean;
 }>;
+export type CreekNativeSwitchAccess='mounted-post'|'no-post';
 type Stage='prepare'|'work';
 type WorkMode='original'|'equivalent';
 type ProofBase={scope:R2Ch01RequestScope;actorId:string;eventId:string;applied:true};
@@ -108,6 +110,8 @@ export interface FormalCreekHost<S> {
   /** Check live target availability and the old route's actual custody. A
    * missing adapter is not permission to discard a held consignment. */
   routeChangeIsClear?(actor:string,from:R2Ch01Route,to:R2Ch01Route):boolean;
+  /** The mounted original desk checks its old approval only while the store is idle. */
+  ownNativeSwitchAccess?(session:S,actor:string,from:R2Ch01Route,to:R2Ch01Route):CreekNativeSwitchAccess|null;
   /** Trusted same-connection custody transfer after explicit revocation.
    * Called only inside the chapter transaction, never from event replay. */
   reclaimReceivedMail?(session:S,actor:string,seq:number):boolean;
@@ -468,9 +472,9 @@ export function installFormalCreekChapter<S>(options:{
   }
   // Read the existing first-water outbox header, not an inferred public
   // water state. The evidence port can also return null for unreadable proof.
-  function readOriginalD1Commit(a:string):{committed:false}|{committed:true;orderId:string}|null {
+  function readOriginalD1Commit(a:string,inside=true):{committed:false}|{committed:true;orderId:string}|null {
     try{
-      if(db.isTransactionActive?.()!==true)return null;
+      if(db.isTransactionActive?.()!==inside)return null;
       const row=db.get(`SELECT w.actor,w.token,w.content,w.map,o.state AS order_state FROM r2_creek_d1_minimum_v1 w
         LEFT JOIN r2_creek_d1_orders_v1 o ON o.save=w.save AND o.epoch=w.epoch AND o.actor=w.actor AND o.token=w.token
         WHERE w.save=? AND w.epoch=?`,key);
@@ -847,6 +851,94 @@ export function installFormalCreekChapter<S>(options:{
     }catch{return fail();}
     finally{earlyChapterInFlight=false;}
   }
+  /** Only the existing hold and original D2 open row. Old released/returned rows stay as history. */
+  function nativeSwitchCustodyClear(a:string,access:CreekNativeSwitchAccess,to:R2Ch01Route) {
+    if(!hasOriginalCreekSupplyHandoffSchema(db)||db.get(
+      "SELECT 1 FROM main.r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND state='held' LIMIT 1",[...key,a]))
+      return false;
+    const postObjects=db.all("SELECT name FROM main.sqlite_schema WHERE name COLLATE NOCASE IN ("+
+      "'r2_creek_post_installation','r2_creek_post_consignment','r2_creek_post_reclaim','r2_creek_post_single_open_or_received')",[]);
+    if(postObjects.length===0)return access==='no-post'&&to!=='courier';
+    if(!hasOriginalFormalCreekPostSchema(db))return false;
+    const installs=db.all('SELECT map,station_pack FROM main.r2_creek_post_installation WHERE '+
+      where+' AND content_rev=? LIMIT 2',[...key,R2_REGION_CONTENT_REVISION]);
+    if(access==='no-post'){
+      if(installs.length!==0||to==='courier')return false;
+    }else if(installs.length!==1||installs[0].map!==MAP||installs[0].station_pack!==CREEK_POST_STATIONS_VERSION)return false;
+    return db.get("SELECT 1 FROM main.r2_creek_post_consignment WHERE "+where+
+      " AND content_rev=? AND actor=? AND phase!='returned' LIMIT 1",[...key,R2_REGION_CONTENT_REVISION,a])===undefined;
+  }
+  function nativeSwitchUnstartedRoute(session:S,route:R2Ch01Route,requestId:string) {
+    const locked=()=>deny('return-held-work-or-finish-before-switching');
+    const uncertain=()=>deny('creek-journal-read-unavailable');
+    if(earlyChapterInFlight)return uncertain();
+    earlyChapterInFlight=true;
+    try {
+      if(db.isTransactionActive?.()!==false)return uncertain();
+      const a=actor(session);
+      if(!a||!entered(a))return deny('no-own-route-to-switch');
+      const pin=host.pinOwnEarlyChapterAction?.(session,a,Object.freeze({kind:'accept',route}));
+      const desk=CREEK_BAY_GRAYBOX.water.routes.find(r=>r.id===route);
+      if(!pin||!desk||!near(pin.position,publicNode(desk.start),2.5))return deny('go-to-new-route-work-desk');
+      const ready=(inside:boolean)=>pin.current(inside)&&exactC1RecoverySchema()&&trusted();
+      const own=()=>db.isTransactionActive?.()===false&&entered(a)&&actor(session)===a&&pin.current(false);
+      const head=()=>{
+        const rows=db.all('SELECT event_key,route,reclaimed FROM main.'+heads+' WHERE '+where+' AND actor=? LIMIT 2',[...key,a]);
+        const row=rows[0];
+        return rows.length===1&&routeOf(row?.route)&&typeof row.event_key==='string'&&(row.reclaimed===0||row.reclaimed===1)
+          ?{route:row.route,key:row.event_key,reclaimed:row.reclaimed}:null;
+      };
+      if(!ready(false))return uncertain();
+      const before=head();
+      if(!before)return locked();
+      const authority=()=>host.ownNativeSwitchAccess?.(session,a,before.route,route)??null;
+      const access=authority();
+      if(access===null||!own()||!ready(false)||!nativeSwitchCustodyClear(a,access,route))return locked();
+      const e={kind:'fixed',actor:a,proof:'choose-new-route:'+requestId,action:{kind:'switch-unstarted',route}} as const;
+      const eventKey=quote(e.kind,e.actor,e.proof),bytes=JSON.stringify(e);
+      const stored=()=>{
+        const rows=db.all('SELECT payload FROM main.'+journal+' WHERE '+where+' AND event_key=? LIMIT 2',[...key,eventKey]);
+        if(!rows.length)return null;
+        if(rows.length!==1||typeof rows[0].payload!=='string')throw Error('Unknown original Creek route change');
+        return rows[0].payload;
+      };
+      const sameHead=(s:Replay,selected:Map<string,string>,expect:string)=>{
+        const me=s.fixed.players.get(a),actual=head();
+        return !!me&&!!actual&&s.observations.get(a)===3&&actual.key===expect&&selected.get(a)===expect&&
+          actual.route===me.route&&actual.reclaimed===(s.reclaimedCouriers.has(a)?1:0);
+      };
+      const staged=db.transaction(()=>{
+        if(!ready(true)||!nativeSwitchCustodyClear(a,access,route))return locked();
+        const selected=new Map<string,string>(),s=replay(selected),old=s.fixed.players.get(a);
+        if(!old||old.route!==before.route||!sameHead(s,selected,before.key))return locked();
+        // At the very same desk this is still the original readback, not a new switch request.
+        if(old.route===route)return {status:'own-native-switch-staged' as const,key:before.key,event:false,d1:false};
+        const leavingD1=old.route==='repair'&&!old.preparedWith&&!old.work;
+        if(leavingD1){
+          if(!hasOriginalCreekFirstWaterSchema(db))return deny('recheck-own-d1-room-ledger');
+          const source=readOriginalD1Commit(a);
+          if(source===null)return deny('recheck-own-d1-room-ledger');
+          if(source.committed)return deny('read-own-committed-d1-work-before-switching');
+        }
+        const saved=stored();
+        if(!append(s,e))return deny('own-preparation-or-team-already-started');
+        const actualKey=saved===null?eventKey:before.key;
+        if(saved===null)selected.set(a,eventKey);
+        if(stored()!==bytes||!trusted()||!sameHead(s,selected,actualKey)||
+           !pin.current(true)||!nativeSwitchCustodyClear(a,access,route)||
+           (leavingD1&&(!hasOriginalCreekFirstWaterSchema(db)||readOriginalD1Commit(a)?.committed!==false)))
+          throw Error('Native Creek route change must roll back');
+        return {status:'own-native-switch-staged' as const,key:actualKey,event:true,d1:leavingD1};
+      });
+      if(staged.status!=='own-native-switch-staged')return staged;
+      if(authority()!==access||!own()||!ready(false)||!nativeSwitchCustodyClear(a,access,route)||
+         (staged.event&&stored()!==bytes)||(staged.d1&&(!hasOriginalCreekFirstWaterSchema(db)||readOriginalD1Commit(a,false)?.committed!==false)))
+        return uncertain();
+      const selected=new Map<string,string>(),actual=replay(selected);
+      return sameHead(actual,selected,staged.key)&&pin.current(false)?state(actual,a):uncertain();
+    }catch{return uncertain();}
+    finally{earlyChapterInFlight=false;}
+  }
   function state(s:Replay,a:string) {
     const m=s.fixed.players.get(a),marks=s.observations.get(a)??0;
     return {status:'own-creek-journal' as const, route:m?.route??null, conditions:{
@@ -1022,6 +1114,10 @@ export function installFormalCreekChapter<S>(options:{
         ?state(s,a):deny('observe-both-sides-or-route-locked');});
     },
     switchUnstartedRoute(session:S,route:R2Ch01Route,requestId:string){
+      if(host.ownNativeSwitchAccess&&host.pinOwnEarlyChapterAction){
+        if(!routeOf(route)||!validId(requestId))return deny('no-own-route-to-switch');
+        return nativeSwitchUnstartedRoute(session,route,requestId);
+      }
       const a=actor(session),p=a?roomPos(a):null;
       if(!a||!p||!entered(a)||!routeOf(route)||!validId(requestId))return deny('no-own-route-to-switch');
       const target=CREEK_BAY_GRAYBOX.water.routes.find(x=>x.id===route);
