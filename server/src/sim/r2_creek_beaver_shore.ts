@@ -153,10 +153,13 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
     const tile=world.grid.fieldsAt(x,y);
     return tile.elev===Elevation.GROUND&&tile.floor===2&&tile.obj===0&&world.fluid.amountAt(x,y)===0;
   }
+  function surveyBank(levels:readonly number[]|null,rock:ReturnType<World['grid']['fieldsAt']>) {
+    return rock.obj===351&&rock.base===BaseFluid.ROCK&&rock.elev===Elevation.GROUND&&world.fluid.amountAt(...RACK)===0&&
+      ([H,HOME,TURN,[66,53] as const,TAKE] as const).every(dry)&&levels!==null;
+  }
   function ready(levels=pool()) {
     const rock=world.grid.fieldsAt(...RACK);
-    return !!room()&&rock.obj===351&&rock.base===BaseFluid.ROCK&&rock.elev===Elevation.GROUND&&world.fluid.amountAt(...RACK)===0&&
-      ([H,HOME,TURN,[66,53] as const,TAKE] as const).every(dry)&&levels!==null;
+    return !!room()&&surveyBank(levels,rock);
   }
   function verifiedPublic(r:Scene) {
     const e=r.minimumSupply?host.latestMinimumCommission?.():null;
@@ -284,8 +287,12 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
     return saved&&JSON.stringify(saved)===JSON.stringify(j)&&world.frame===frame
       ?station(saved,where,true):null;
   }
+  const freshSurveyResults=new WeakMap<object,string>();
   return Object.freeze({
     reconcile,
+    /** The weak server-side mark exists only on the original successful
+     * fresh write result. A same-revision read or an old object cannot create it. */
+    freshSurveyWorkId(result:object){return freshSurveyResults.get(result)??null;},
     observe(session:S,request:string){
       const a=actor(session),r=room(),adult=physicalAdult(),levels=pool();
       if(!a||!r||!id(request)||!host.ownEcologyAccepted(a)||!ready(levels)||!adult||!near(adult,HOME,.25)||!levels||
@@ -302,8 +309,44 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
         if(j?.stage==='withdrawn'&&j.token===token)return deny('survey-needs-new-request');
         update({actor:a,token,stage:'surveyed',boardEvent:null,terrainRevision:r.terrainRevision,waterRevision:r.publicRevision,
           surveyFrame:world.frame,pickFrame:null,doneFrame:null,levels,maintenanceAgainst:existing?.eventId??null});
-        return {status:'own-bank-survey' as const};
+        const result={status:'own-bank-survey' as const};
+        freshSurveyResults.set(result,token);
+        return result;
       });
+    },
+    /** An original same-frame fresh survey may mirror only personal C1
+     * preparation. No authority callback enters the returned native check. */
+    pinOriginalC1Survey(session:S,a:string,token:string) {
+      try {
+        if(db.isTransactionActive?.()!==false||!/^d3:[a-f0-9]{64}$/.test(token)||actor(session)!==a||
+           !hasOriginalD3C1Schema(db))return null;
+        const r=room(),p=world.playerPosition(a),adult=physicalAdult();
+        if(!r||!p||!adult||!ownStand(a,H)||!near(adult,HOME,.25))return null;
+        const {grid,fluid,mobHost,physics,frame}=world,pos=Object.freeze({...p});
+        const {publicRevision,terrainRevision,minimumSupply}=r;
+        const query='SELECT actor,token,stage,detail FROM main.r2_creek_d3_shore_v1 WHERE save=? AND epoch=? AND actor=? AND token=?';
+        const saved=db.get(query,[...key,a,token]),j=read(saved);
+        if(!j||j.stage!=='surveyed'||j.parked||j.boardEvent!==null||j.pickFrame!==null||j.doneFrame!==null||
+           j.surveyFrame!==frame||j.waterRevision!==publicRevision||j.terrainRevision!==terrainRevision||
+           (minimumSupply?!id(j.maintenanceAgainst):j.maintenanceAgainst!==null)||typeof saved?.detail!=='string')return null;
+        const detail=saved.detail;
+        const current=(inside:boolean)=>{
+          try{
+            if(db.isTransactionActive?.()!==inside||!hasOriginalD3C1Schema(db)||world.grid!==grid||
+               world.fluid!==fluid||world.mobHost!==mobHost||world.physics!==physics||world.frame!==frame||
+               r.publicRevision!==publicRevision||r.terrainRevision!==terrainRevision||r.minimumSupply!==minimumSupply||
+               physicalAdult()!==adult||!near(adult,HOME,.25)||!ownStand(a,H))return false;
+            const now=world.playerPosition(a),levels=pool(),vital=world.vitalsOf(a);
+            if(now?.x!==pos.x||now.y!==pos.y||now.z!==pos.z||!vital||vital.downed||
+               !Number.isFinite(vital.hp)||vital.hp<=0||!levels||
+               !surveyBank(levels,grid.fieldsAt(...RACK))||!levels.every((n,i)=>n===j.levels[i]))return false;
+            const row=db.get(query,[...key,a,token]);
+            return row?.actor===a&&row.token===token&&row.stage==='surveyed'&&row.detail===detail&&
+              db.isTransactionActive?.()===inside;
+          }catch{return false;}
+        };
+        return current(false)?current:null;
+      }catch{return null;}
     },
     offerRack(session:S){
       if(needsRecovery&&!reconcile())return deny('shore-work-unconfirmed');
