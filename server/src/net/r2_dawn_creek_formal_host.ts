@@ -2,6 +2,7 @@
  * The durable active visit is canonical. The room materializes/rebuilds a body from
  * that record before accepting input; an old body cannot mutate the destination. */
 import { SqliteDb, mustHoldOriginalFormalLowlandsOutsideService } from '../db/driver.sqlite.ts';
+import { advanceOriginalFormalRoomConstruction,type OriginalFormalVisitConstruction } from './r2_original_formal_install_window.ts';
 import { AccessMode, getRoom, RoomStatus } from '../db/repo.ts';
 import type { RoomRuntime, TrustedVisitLanding } from './room.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
@@ -111,9 +112,14 @@ const sameSave=(a:OpenedIdentity,b:OpenedIdentity)=>
   a.worldNamespace===b.worldNamespace&&a.contentRevision===b.contentRevision&&
   a.worldSaveId===b.worldSaveId&&a.saveEpoch===b.saveEpoch;
 
-export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawnCreekDomain, host:TrustedDawnCreekRuntime<S,J>) {
+export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawnCreekDomain, host:TrustedDawnCreekRuntime<S,J>,
+    exclusiveConstruction?:OriginalFormalVisitConstruction) {
   const domain=Object.freeze({...scope});
-  if(mustHoldOriginalFormalLowlandsOutsideService(db))
+  const originalOwnerFileAllowed=(stage:'enter-visits'|'write-visits')=>exclusiveConstruction===undefined?
+    !mustHoldOriginalFormalLowlandsOutsideService(db):
+    advanceOriginalFormalRoomConstruction(db,domain,exclusiveConstruction.ticket,
+      {stage,dawn:exclusiveConstruction.dawn,creek:exclusiveConstruction.creek});
+  if(!originalOwnerFileAllowed('enter-visits'))
     throw Error('Original formal owner format requires its own installed visit service');
   if(domain.worldNamespace!==R2_REGION_NAMESPACE||domain.contentRevision!==R2_REGION_CONTENT_REVISION||
       !id(domain.worldSaveId)||!id(domain.saveEpoch)) throw Error('Expected the approved formal R2 save and revision');
@@ -172,17 +178,17 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     map TEXT NOT NULL, foot_x INTEGER NOT NULL, foot_y INTEGER NOT NULL,
     PRIMARY KEY(world_save,save_epoch,content_rev,actor)
   ) STRICT`;
-  const installNativeVisits=()=>{
-    if(mustHoldOriginalFormalLowlandsOutsideService(db))
-      throw Error('Original formal owner format cannot use the old visit schema');
-    db.exec(`${activeVisitDdl};
-  CREATE TABLE IF NOT EXISTS r2_dawn_creek_physical_crossing (
+  const physicalCrossingDdl=`CREATE TABLE IF NOT EXISTS r2_dawn_creek_physical_crossing (
     id INTEGER PRIMARY KEY, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL,
     actor TEXT NOT NULL, visit INTEGER NOT NULL CHECK(visit > 0), source TEXT NOT NULL,
     destination TEXT NOT NULL, old_map TEXT NOT NULL, new_map TEXT NOT NULL, request_id TEXT NOT NULL,
     UNIQUE(world_save,save_epoch,content_rev,actor,visit),
     UNIQUE(world_save,save_epoch,content_rev,actor,request_id)
-  ) STRICT;`);
+  ) STRICT`;
+  const installNativeVisits=()=>{
+    if(!originalOwnerFileAllowed('write-visits'))
+      throw Error('Original formal owner format cannot use the old visit schema');
+    db.exec(`${activeVisitDdl};\n  ${physicalCrossingDdl};`);
   };
   if(southBoot){
     db.transaction(()=>{
@@ -379,6 +385,10 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     reclaimReceivedMail:(s,a,seq)=>joint()&&host.creek.reclaimReceivedMail?.(s,a,seq)===true,
     partyFor:(a)=>host.creek.partyFor(a),partyCompletion:(e)=>host.creek.partyCompletion(e),
   });
+  if(exclusiveConstruction!==undefined&&
+      !advanceOriginalFormalRoomConstruction(db,domain,exclusiveConstruction.ticket,
+        {stage:'finish-visits',dawn:exclusiveConstruction.dawn,creek:exclusiveConstruction.creek,ddl:activeVisitDdl,crossingDdl:physicalCrossingDdl}))
+    throw Error('Unconfirmed original formal native visit construction');
   return Object.freeze({
     normalEntry:false as const,
     // Server-only: the prior trusted admission owns this new character. A

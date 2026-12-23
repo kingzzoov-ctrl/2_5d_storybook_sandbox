@@ -26,9 +26,13 @@ import {
 import {
   R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, claimFreshR2CreekPairAllocation, claimFreshR2DawnResidentAllocation,
   claimFreshR2TerrainAllocation, hasOriginalNodeSqliteAdapter, isPrivateFreshDawnResidentSource,
-  mustHoldOriginalFormalLowlandsOutsideService, SqliteDb,
-  type FreshR2CreekPairAllocation, type FreshR2DawnResidentAllocation, type FreshR2TerrainAllocation, type SqlConnection,
+  mustHoldOriginalFormalLowlandsOutsideService, originalFormalClaimIsCurrent, SqliteDb,
+  type FormalOriginalFileProof,type FreshR2CreekPairAllocation,type FreshR2DawnResidentAllocation,type FreshR2TerrainAllocation,type SqlConnection,
 } from '../db/driver.sqlite.ts';
+import { buildOriginalFormalRoomPair,buildWithOriginalFormalRoomClock,originalFormalReservationIsCurrent,
+  type OriginalFormalRoomConstruction } from './r2_original_formal_install_window.ts';
+import { originalFormalMiddlewareIsCurrent,originalFormalMiddlewarePolicy,type OriginalFormalSelectedMiddleware } from './r2_lowlands_trusted_upgrade_bridge.ts';
+import { isOriginalDirectTlsHttp1Socket } from './r2_lowlands_direct_tls_observation.ts';
 import { DAWN_NATIVE_RESIDENTS_EDITION, isDawnNativeRoster, mountDawnNativeResidents, type DawnNativeRoster }
   from './r2_dawn_residents.ts';
 import { CHUNK_W, chunkKey, encodeRoofRle } from '../world/chunk.ts';
@@ -289,15 +293,41 @@ export function assembleR2LowlandsDawnResidents<S,J>(options:LowlandsOptions,aut
   return assembleR2LowlandsRuntimeCore(options,authority,null,null,root);
 }
 
+/** Internal explicit composition. The caller first proves the middleware
+ * is bound to this actual file and consumes its original one-use owner claim. */
+export function assembleOriginalFormalExclusiveLowlandsRuntime<S,J>(options:LowlandsOptions,
+    authority:R2LowlandsAuthority<S,J>,formal:FormalOriginalFileProof,ingress:OriginalFormalSelectedMiddleware) {
+  return assembleR2LowlandsRuntimeCore(options,authority,null,null,null,Object.freeze({owner:formal,ingress}));
+}
 function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2LowlandsAuthority<S,J>,
-    authorPair:CreekAuthorPairOpen|null,southOpen:CreekKilnSouthOpen<S>|null,dawnPrivate:DawnResidentRoot|null=null){
-  // The uninstalled formal raw or durable format is never a generic, author or regional room.
-  if(mustHoldOriginalFormalLowlandsOutsideService(options.db))
-    throw Error('Original formal owner file requires a separately installed service');
+    authorPair:CreekAuthorPairOpen|null,southOpen:CreekKilnSouthOpen<S>|null,dawnPrivate:DawnResidentRoot|null=null,
+    formal:Readonly<{owner:FormalOriginalFileProof;ingress:OriginalFormalSelectedMiddleware}>|null=null){
+  // Formal service only starts the original Dawn/Creek pair. Do not pass
+  // this root to private terrain, Orchard, author-pair or recovery loaders.
+  if(formal&&(formal.owner.ownerId!==options.ownerId||!same(formal.owner.choice,options.domain)||authorPair||southOpen||dawnPrivate||
+      options.orchardRoomId!==undefined||options.orchardFields!==undefined||options.orchardMills!==undefined||
+      options.orchardResidents!==undefined||options.orchardShifts!==undefined||options.orchardGrainReservation!==undefined||
+      options.orchardFirstMill!==undefined||options.orchardFirstK!==undefined||options.orchardFirstKDrySeal!==undefined||
+      options.orchardPersonalChapter!==undefined||options.sealedWindpassTerrain!==undefined||
+      options.creekWindpassFirstLoop!==undefined||options.windpassBambooWalk!==undefined||
+      options.recoverCreekRouteIndex!==undefined))
+    throw Error('The exclusive original owner only selects the actual original Dawn and Creek');
   if((dawnPrivate!==null&&(authorPair!==null||southOpen!==null))||
      isPrivateFreshDawnResidentSource(options.db)!==(dawnPrivate!==null))
     throw Error('Private Dawn resident allocation cannot select another Lowlands edition');
   options=Object.freeze({...options,domain:Object.freeze({...options.domain})});
+  let formalHeld=false;
+  const originalFilePermitted=()=>{
+    if(formal===null)return !mustHoldOriginalFormalLowlandsOutsideService(options.db);
+    const phase=dawnCreekTransactionState(options.db);
+    if(!formalHeld&&phase!=='unknown'&&
+        originalFormalMiddlewareIsCurrent(formal.ingress,options.db,options.domain)&&
+        originalFormalClaimIsCurrent(options.db,formal.owner,phase==='active'))return true;
+    formalHeld=true;
+    return false;
+  };
+  if(!originalFilePermitted())
+    throw Error('Original formal owner file requires a separately installed service');
   const {db,roomId,creekRoomId,ownerId,domain}=options;
   const {orchardRoomId,orchardFields,orchardMills,orchardResidents,orchardShifts,orchardGrainReservation,
     orchardFirstMill,orchardFirstK,orchardFirstKDrySeal}=options;
@@ -422,14 +452,14 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   let activeSouth:ReturnType<typeof installPrivateCreekKilnSouthNativeRoom>|null=null;
   let bambooWalk:ReturnType<typeof bindWindpassBambooWalk<S>>|null=null;
   const liveWindKnown=()=>bambooWalk?!bambooWalk.held()&&activeWind?.nativeKnown()===true:activeWind?.nativeReady()===true;
-  function canWrite(){return !millWaterHeld&&!millWorkHeld&&!kCustodyHeld&&!kDrySealHeld&&!wheatPaused&&!benchPaused&&
+  function canWrite(){return !formalHeld&&!millWaterHeld&&!millWorkHeld&&!kCustodyHeld&&!kDrySealHeld&&!wheatPaused&&!benchPaused&&
     !dawnResidents?.held()&&
     (!bound||bound.bridge.unconfirmedCrossing()===null)&&
     (!windLoop?.held()||windLoop.nativeWriteWindow())&&
     (!southLoop?.held()||southLoop.nativeWriteWindow());}
   function validSave() {return canWrite()&&openedSave();}
   function openedSave() {
-    if(retired||millWaterHeld)return false;
+    if(retired||millWaterHeld||(formal!==null&&!originalFilePermitted()))return false;
     if(dawnPrivate){
       const phase=dawnCreekTransactionState(db);
       if(phase==='unknown'||!dawnPrivate.current(phase)||(ownDawnMarker&&!dawnMarkerCurrent()))return false;
@@ -456,7 +486,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
          o.orchard.firstK!==orchardFirstK||o.orchard.firstKDrySeal!==orchardFirstKDrySeal))){
       retired=true;return false;
     }
-    return true;
+    return formal===null||originalFilePermitted();
   }
   if(domain.worldNamespace!==R2_REGION_NAMESPACE||domain.contentRevision!==R2_REGION_CONTENT_REVISION||
      !key(domain.worldSaveId)||!key(domain.saveEpoch)||!/^r2:creek:[a-zA-Z0-9._-]{1,88}$/.test(creekRoomId)||!validSave())
@@ -560,8 +590,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       throw Error('Original Orchard chapter file changed before reservation');
     if(dawnCreekTransactionState(db)!=='active'||db.get('SELECT id FROM users WHERE id=?',[ownerId])?.id!==ownerId)
       throw Error('Missing Lowlands owner');
-    if(mustHoldOriginalFormalLowlandsOutsideService(db))
-      throw Error('Original formal owner format cannot use the old Lowlands reservation');
+    if(!originalFilePermitted())
+      throw Error('Original formal owner format cannot use this Lowlands reservation');
     // Deliberately no IF NOT EXISTS. A pending, completed or damaged marker
     // must reject re-entry before even one existing room can be touched.
     db.exec(markerDdl);
@@ -609,11 +639,11 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       ownDawnMarker=true;
     }
     if((orchardResidents||orchardMills)&&!protectFreshWorlds)throw Error('Orchard services require fresh world assets');
-    if(mustHoldOriginalFormalLowlandsOutsideService(db))
-      throw Error('Original formal owner format changed before old Lowlands reservation commit');
+    if(!originalFilePermitted())
+      throw Error('Original formal owner format changed before Lowlands reservation commit');
   });
   if(dawnCreekTransactionState(db)!=='idle'||!ownsInstallation('installing')||!validSave()||
-      mustHoldOriginalFormalLowlandsOutsideService(db))
+      !originalFilePermitted())
     throw Error('Unconfirmed Lowlands installation');
   if(authorPair!==null){
     if(!authorPair.current('idle')||!knownAuthorPairColdFormat()||dawnCreekTransactionState(db)!=='idle')
@@ -649,8 +679,14 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   const writers=bindLowlandsWriters(db,domain,{[dawn]:roomId,[creek]:creekRoomId,[orchard]:orchardRoomId,
     ...(first?{[windpass]:first.roomId}:{}),...(southOpen?{[kiln]:southOpen.selection.roomId}:{})},version,openedSave,canWrite);
   const roomDb=writers.adapters[creek];
-  const rt=new RoomRuntime({roomId:creekRoomId,ownerId:options.ownerId,clock:options.clock,host:world,
+  const formalReservation=Object.freeze({installation,domain,ownerId,dawnRoomId:roomId,creekRoomId});
+  const constructCreek=(clock:LowlandsOptions['clock'])=>new RoomRuntime({roomId:creekRoomId,ownerId:options.ownerId,clock,host:world,
     spawnOrigin:{x:terrain.entry[0]+.5,y:terrain.entry[1]+.5}},roomDb);
+  const rt=formal===null?constructCreek(options.clock):buildWithOriginalFormalRoomClock(options.clock,()=>
+    SqliteDb.prototype.connection.call(roomDb)===db&&originalFilePermitted()&&
+    originalFormalReservationIsCurrent(db,formal.owner,formal.ingress,formalReservation)&&
+    db.get('SELECT 1 FROM main.rooms LIMIT 1',[])===undefined&&
+    db.get('SELECT 1 FROM main.room_players LIMIT 1',[])===undefined,constructCreek);
   function openOrchard(id:string){
     const scene=orchardMills?buildOrchardMillRaces():orchardFields?buildOrchardHighBank():buildOrchardValleyScene();
     const inside=(x:number,y:number)=>x>=0&&x<scene.width&&y>=0&&y<scene.height;
@@ -1085,7 +1121,16 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     ownRepairAccepted:a=>ownsRoute(a,'repair'),latestMinimumCommission:repair.latestMinimumCommission});
   function admit(j:J){
     const a=validSave()?authority.admissionOf(j):null;
-    return a&&same(a,domain)&&key(a.actorId)&&(southOpen===null||a.actorId===ownerId)&&authority.hasOwnCharacter(a.actorId)?a:null;
+    if(!a||!same(a,domain)||!key(a.actorId)||(southOpen!==null&&a.actorId!==ownerId)||
+        !authority.hasOwnCharacter(a.actorId))return null;
+    if(formal===null)return a;
+    // Even this lower internal installer never trusts a creation claim with
+    // a bare actor: the already validated native upgrade proves the same C.
+    if(!isOriginalDirectTlsHttp1Socket(j))return null;
+    const policy=originalFormalMiddlewarePolicy(formal.ingress),grant=policy?.resolve(j);
+    const presence=grant?policy?.presence(grant):null;
+    return !!grant&&grant.actorId===a.actorId&&same(grant,domain)&&presence?.state==='live'&&
+      presence.connection===j&&isOriginalDirectTlsHttp1Socket(j)&&originalFilePermitted()?a:null;
   }
   function placeOwn(j:J,savedSeat?:TrustedDawnCreekSeat) {
     if(kDrySealHeld||kDrySealInvoking)return deny('orchard-k-dry-seal-readback-required');
@@ -1531,7 +1576,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       return report();
     } finally {placing=false;}
   }
-  bound=assembleFormalDawnAndCreekOpening(options,{
+  const buildDawnAndCreek=(construction?:Readonly<{ticket:OriginalFormalRoomConstruction;creek:RoomRuntime}>)=>assembleFormalDawnAndCreekOpening(options,{
     opened:()=>validSave()?{db,scope:domain,roomId}:null,
     ...(orchardRoomId===undefined&&chosen===null&&authorPair===null&&southOpen===null&&dawnPrivate===null&&
         options.recoverCreekRouteIndex===undefined&&hasOriginalNodeSqliteAdapter(db)&&!explicitMemoryCreekChapter()?{
@@ -1611,7 +1656,9 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       },
       partyFor:a=>authority.partyFor(a),partyCompletion:e=>authority.partyCompletion(e),
     },
-  },writers.adapters[dawn]);
+  },writers.adapters[dawn],construction);
+  bound=formal===null?buildDawnAndCreek():buildOriginalFormalRoomPair(db,formal.owner,formal.ingress,
+    formalReservation,rt,ticket=>buildDawnAndCreek({ticket,creek:rt}));
   if(high){
     for(const region of areas){
       const room=runtime(region),mapVersion=version[region];
@@ -2339,6 +2386,13 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   }
   return Object.freeze({
     normalEntry:false as const,
+    ...(formal===null?{}:{readOriginalFormalInstallation(){
+      try{
+        if(retired||!originalFilePermitted()||!exactCreekWitnessInstallation()||
+            closing[dawn]==='closed'||closing[creek]==='closed'||!originalFilePermitted())return null;
+        return Object.freeze({raw:db,domain,installation,ownerId,dawnRoomId:roomId,creekRoomId});
+      }catch{return null;}
+    }}),
     /** A synchronous private proof for the already-bound original connection
      * adapter, not a raw write permit or a basis to open a room. No authority
      * callback can run after this method begins. */
@@ -2365,6 +2419,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         const current=()=>{
           try{
             return !retired&&!arrivalUnconfirmed&&!placing&&!transferring&&!draining&&canWrite()&&
+              (formal===null||originalFilePermitted())&&
               // This is a precondition, not an assertion that reading a PRAGMA acquired a file lock.
               db.get('PRAGMA main.locking_mode',[])?.locking_mode==='exclusive'&&
               db.get('PRAGMA main.data_version',[])?.data_version===versionAtRead&&file(false)&&

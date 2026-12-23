@@ -891,13 +891,14 @@ const freshDawnAllocations=new WeakMap<FreshR2DawnResidentAllocation,
 type OriginalFormalFileChoice=Readonly<{worldNamespace:string;contentRevision:string;worldSaveId:string;saveEpoch:string}>;
 const formalOriginalBrand=Symbol('fresh original formal R2 Lowlands writer file');
 export type FreshOriginalFormalLowlandsFile=Readonly<{[formalOriginalBrand]:true}>;
-type FormalOriginalFileProof=Readonly<{
+export type FormalOriginalFileProof=Readonly<{
   ownerId:string;
   choice:OriginalFormalFileChoice;
   current(active:boolean):boolean;
 }>;
 const formalOriginalFiles=new WeakMap<FreshOriginalFormalLowlandsFile,
   {readonly raw:SqlConnection;readonly proof:FormalOriginalFileProof;readonly pristine:()=>boolean;claimed:boolean}>();
+const claimedOriginalFormalFiles=new WeakMap<SqlConnection,FormalOriginalFileProof>();
 
 const formalOriginalFileDdl=`CREATE TABLE ${originalFormalFileMarker}(
   slot INTEGER PRIMARY KEY CHECK(slot=1), file_claim TEXT NOT NULL, owner_id TEXT NOT NULL,
@@ -1007,9 +1008,17 @@ export function claimFreshOriginalFormalLowlandsFile(
   const found=formalOriginalFiles.get(allocation);
   if(!found||found.claimed||found.raw!==raw||found.proof.ownerId!==ownerId||
       !sameFormalOriginalChoice(found.proof.choice,expected)||!found.pristine())return null;
+  if(claimedOriginalFormalFiles.has(raw)||!hasOriginalNodeSqliteAdapter(raw))return null;
   found.claimed=true;
+  claimedOriginalFormalFiles.set(raw,found.proof);
   return found.proof;
 }
+
+/** The claimed exact original owner, not a structurally shaped proof or file check. */
+export function originalFormalClaimIsCurrent(raw:SqlConnection,proof:FormalOriginalFileProof,active:boolean):boolean {
+  return claimedOriginalFormalFiles.get(raw)===proof&&hasOriginalNodeSqliteAdapter(raw)&&proof.current(active);
+}
+
 /** Both warm and cold refusal for the old runtimes. A rebuilt/injected
  * SQLite wrapper does not inherit the process brand; the actual main
  * catalog still excludes this one uninstalled format. Unreadable is not old. */

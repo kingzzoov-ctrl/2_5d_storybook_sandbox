@@ -1,6 +1,7 @@
 /** Dawn opening for an approved ordinary R2 room. No v1 bootstrap, listener,
  * login, preview seats, or non-atomic substitute for the formal workshop shift. */
 import type { Clock } from './anticheat.ts';
+import { advanceOriginalFormalRoomConstruction,buildWithOriginalFormalRoomClock,type OriginalFormalRoomConstruction } from './r2_original_formal_install_window.ts';
 import { bindDawnBench, type DawnBenchAuthority } from './r2_dawn_bench.ts';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
 import { SqliteDb, hasOriginalNodeSqliteAdapter, mustHoldOriginalFormalLowlandsOutsideService,
@@ -47,13 +48,16 @@ export interface DawnOpeningRoomOptions {
   readonly orchardRoomId?:string;
 }
 export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, authority:DawnOpeningRuntimeAuthority<S,J>,
-    characterDb?:SqliteDb) {
+    characterDb?:SqliteDb,exclusiveConstruction?:OriginalFormalRoomConstruction) {
   const {db,roomId,ownerId}=options, domain=Object.freeze({...options.domain});
+  const originalOwnerFileAllowed=(stage:'enter-dawn'|'write-dawn')=>exclusiveConstruction===undefined?
+    !mustHoldOriginalFormalLowlandsOutsideService(db):
+    advanceOriginalFormalRoomConstruction(db,domain,exclusiveConstruction,{stage,roomId,ownerId});
   const outerBoundary=()=>{
     try {return db.isTransactionActive?.()===false;}catch{return false;}
   };
   if(!outerBoundary())throw Error('Formal Dawn requires SQLite outer-transaction status');
-  if(mustHoldOriginalFormalLowlandsOutsideService(db))
+  if(!originalOwnerFileAllowed('enter-dawn'))
     throw Error('Original formal owner format requires its own installed Dawn service');
   const opened=()=>{
     const o=authority.opened();
@@ -68,21 +72,31 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     camps:[],altars:[],archiveSink:null,regionAt:(x,y)=>inside(x,y)?REGION:null,biomeAt:(x,y)=>inside(x,y)?'MEADOW':null});
   for(let y=0;y<scene.engineSize;y++) for(let x=0;x<scene.engineSize;x++)
     world.setCell(x,y,inside(x,y)?scene.tiles[y*scene.width+x]!:scene.tiles[0]!);
-  if(mustHoldOriginalFormalLowlandsOutsideService(db))
+  if(exclusiveConstruction===undefined&&!originalOwnerFileAllowed('write-dawn'))
     throw Error('Original formal owner format cannot use the old Dawn room');
+  if(exclusiveConstruction!==undefined&&!characterDb)
+    throw Error('Original formal Dawn construction requires its existing scoped writer adapter');
   const roomDb=characterDb??new SqliteDb(db);
   if(roomDb.connection()!==db)throw Error('Dawn character store connection mismatch');
-  const runtime=new RoomRuntime({roomId,ownerId,clock:options.clock,host:world,
+  const constructDawn=(clock:Clock)=>new RoomRuntime({roomId,ownerId,clock,host:world,
     spawnOrigin:{x:scene.entry[0]+.5,y:scene.entry[1]+.5}},roomDb);
+  const runtime=exclusiveConstruction===undefined?constructDawn(options.clock):
+    buildWithOriginalFormalRoomClock(options.clock,()=>
+      SqliteDb.prototype.connection.call(roomDb)===db&&originalOwnerFileAllowed('write-dawn'),constructDawn);
   const dawnOpeningDdl=`CREATE TABLE IF NOT EXISTS r2_dawn_opening_v1 (
     world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL, actor TEXT NOT NULL,
     phase INTEGER NOT NULL CHECK(phase BETWEEN 0 AND 6), route TEXT CHECK(route IS NULL OR route IN ('workshop','postal')),
     pending TEXT, PRIMARY KEY(world_save,save_epoch,content_rev,actor),
     CHECK(pending IS NULL OR (phase=3 AND route='workshop'))
   ) STRICT;`;
-  if(mustHoldOriginalFormalLowlandsOutsideService(db))
+  if(exclusiveConstruction===undefined?mustHoldOriginalFormalLowlandsOutsideService(db):
+      !advanceOriginalFormalRoomConstruction(db,domain,exclusiveConstruction,{stage:'write-journal',dawn:runtime}))
     throw Error('Original formal owner format cannot use the old Dawn journal');
   db.exec(dawnOpeningDdl);
+  if(exclusiveConstruction!==undefined&&
+      !advanceOriginalFormalRoomConstruction(db,domain,exclusiveConstruction,
+        {stage:'finish-journal',dawn:runtime,ddl:dawnOpeningDdl}))
+    throw Error('Unconfirmed original formal Dawn journal construction');
   const prefix=[domain.worldSaveId,domain.saveEpoch,domain.contentRevision], key=(a:string)=>[...prefix,a];
   const pred='world_save=? AND save_epoch=? AND content_rev=? AND actor=?';
   function state(a:string):OpeningState {
@@ -447,6 +461,7 @@ export function assembleFormalDawnAndCreekOpening<S,J>(
   dawn:Omit<DawnOpeningRuntimeAuthority<S,J>,'allowsLiveBody'>,
   worldHost:Omit<TrustedDawnCreekRuntime<S,J>,'committedDawnWork'>,
   characterDb?:SqliteDb,
+  exclusiveConstruction?:Readonly<{ticket:OriginalFormalRoomConstruction;creek:RoomRuntime}>,
 ) {
   let current:ReturnType<typeof installR2FormalDawnCreek<S,J>>|null=null;
   const opening=assembleDawnOpeningRoom(options,{
@@ -454,7 +469,7 @@ export function assembleFormalDawnAndCreekOpening<S,J>(
     ...(dawn.bench?{bench:dawn.bench}:{}),
     ...(dawn.pinOriginalBucketWriter?{pinOriginalBucketWriter:dawn.pinOriginalBucketWriter}:{}),
     allowsLiveBody:(s:S)=>current?.allowsLiveBody(s)===true,
-  },characterDb);
+  },characterDb,exclusiveConstruction?.ticket);
   try {
     const bridge=installR2FormalDawnCreek(options.db,options.domain,{
       admissionOf:(j:J)=>worldHost.admissionOf(j),openedSave:()=>worldHost.openedSave(),
@@ -469,7 +484,8 @@ export function assembleFormalDawnAndCreekOpening<S,J>(
       ...(worldHost.firstKilnSouthLoop?{firstKilnSouthLoop:worldHost.firstKilnSouthLoop}:{}),
       ...(worldHost.ownsOrchardChapterOrigin?{ownsOrchardChapterOrigin:worldHost.ownsOrchardChapterOrigin}:{}),
       ...(worldHost.characterWrites?{characterWrites:worldHost.characterWrites}:{}),
-    });
+    },exclusiveConstruction===undefined?undefined:
+      {ticket:exclusiveConstruction.ticket,dawn:opening.runtime,creek:exclusiveConstruction.creek});
     current=bridge;
     return Object.freeze({opening,bridge,normalEntry:false as const,close(){opening.close();bridge.retire();}});
   } catch(error) {opening.close();throw error;}
