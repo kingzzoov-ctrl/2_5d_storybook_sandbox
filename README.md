@@ -247,7 +247,7 @@
 
 **溪湾本人章账：** [#901](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/901) 原两房中当前同一个人，只读其原已提交章账；未知不显示空，不开放普通入口、通行或奖励。未运行。
 
-**原晨曦／溪湾首章的本人下一步：** [#906](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/906) 受信服务端已能从真实本人原记录读有限提示；[#910](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/910) 接好选用正式原两房时的手机只读消息格式与卡片源码。[#914](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/914) 已合晨曦首访邮班触屏操作源码：读本人实际地形和位置，触屏走原路，从水桶、公所、邮站与外桥到归灯书签。仅原晨曦首访；不出镇、不添溪湾写动作。真实签发、网络发送、页面挂载及普通入口仍未接；未运行或测试。公水和归灯书签都不替本人过界或见证。
+**原晨曦／溪湾首章的本人下一步：** [#906](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/906) 受信服务端已能从真实本人原记录读有限提示；[#910](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/910) 接好选用正式原两房时的手机只读消息格式与卡片源码。[#914](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/914) 已合晨曦首访邮班触屏操作源码：读本人实际地形和位置，触屏走原路，从水桶、公所、邮站与外桥到归灯书签。仅原晨曦首访；不出镇、不添溪湾写动作。[#918](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/918) 已合显式选装的正式原晨曦服务和手机页面：实际源码核本地账号、原角色及同一条 HTTPS/WSS 连接，可向本人发送邮班地图与进度；新版只在原画面到达后显示操作。尚未配置真实账号、监听或页面产物，未运行或测试，不开放普通入口。公水和归灯书签都不替本人过界或见证。
 
 **普通普攻旧目标保护：** [#871](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/871) 原生失活目标按原缺目标处理，不改真实活怪或技能，未运行。
 
