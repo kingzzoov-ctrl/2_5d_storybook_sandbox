@@ -401,6 +401,10 @@
 > [#860](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/860) 已合：原生存档房的 C1 早段，分别在原干岔、进水口用本人当前身体读现场原水；下游原值可为零。凭同一本人的原两处观察，在原路线台首次受理，只在原账真正提交并从空闲主库复读后确认，旧观察不覆盖。原换线、#852 下游水尺见证、#854 双人工单和普通入口不变。仅静审，未运行。
 >
 > [#863](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/863) 已合：C1 既有未开工换线只在原台、本人的当前访次与原库根事务确认。原未退邮件和工棚持料仍挡换线；离开原未准备 D1 时另核本人原首水／已装单。同线或已提交旧请求只回读，不重做。无新路、退料、撤权、组队、奖励或普通入口。仅静审，未运行。
+>
+> [#867](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/867) 已合：原 D1 #502 台实际返回本人的原持料单后，C1 准备只核当前本访真身体／原台、原同号 held 单和同批原两板、实际一松木及扎料；同一原章账真正提交后复读才确认。[#869](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/869) 将原台上下界纠正为读取实际地图，不更改站位、距离或权限。保留原持料结果，不重扣、不装板、不算出工、奖励或通行。仅静审，未运行。
+>
+> [#872](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/872) 已合：已用同一号原单完成本人准备后，在真实干控制台完成原 D1 装板，才以同一本人原首水、原单已装和同批物料已用证据写一笔原出工章账，真提交后读回。不会代开水或重复物耗，不算章末或奖励。[#873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/873) 先识别旧缺准备或退换原单并交回原核法，只有真正同号才用这条新原材料核对；仅静审，未运行。
 
 > [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。
 
