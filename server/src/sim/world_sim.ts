@@ -605,6 +605,27 @@ type NativeBasicWildlifeCapture = {
   hit: Readonly<{ hpLoss: number }> | null;
 };
 
+/** Only a complete stock AI result may establish the extra personal fact.
+ * Do not repair, replace or reinterpret the original damage result. */
+function nativeBasicWildlifeAiLoss(result: DamageResult): number | null {
+  try {
+    if (Object.getPrototypeOf(result) !== Object.prototype || 'errors' in result) return null;
+    const own = (object: object, key: PropertyKey): unknown => Object.getOwnPropertyDescriptor(object, key)?.value;
+    const loss = own(result, 'hpLoss'), blocked = own(result, 'blocked'), ratio = own(result, 'blockedRatio');
+    const hearts = own(result, 'reflectHearts'), events = own(result, 'events');
+    if (typeof loss !== 'number' || !Number.isFinite(loss) || loss <= 0 || typeof blocked !== 'boolean' ||
+        typeof ratio !== 'number' || !Number.isFinite(ratio) || ratio < 0 || ratio > 1 ||
+        typeof hearts !== 'number' || !Number.isFinite(hearts) || hearts < 0 ||
+        !Array.isArray(events) || Object.getPrototypeOf(events) !== Array.prototype) return null;
+    const eventCount = own(events, 'length');
+    if (typeof eventCount !== 'number' || !Number.isSafeInteger(eventCount) || eventCount < 0) return null;
+    for (let i = 0; i < eventCount; i += 1) if (typeof own(events, i) !== 'string') return null;
+    return loss;
+  } catch {
+    return null;
+  }
+}
+
 /** 一帧慢帧的现实时长(秒)= `SLOW_DT`(0.5 秒)。 */
 export const SIM_SLOW_DT = SLOW_DT;
 /**
@@ -4683,10 +4704,10 @@ export class WorldSim {
     if (after !== null && after.hp <= 0) after.alive = false;
     // Only this exact single onDamage call can establish direct loss.
     if (capture !== undefined && watch !== null && !watch.overlapped && after !== null && after === capture.life &&
-        Array.isArray(r.events) && Number.isFinite(r.hpLoss) && Number.isFinite(after.hp) &&
-        after.hp >= 0 && after.hp < watch.before && after.alive === (after.hp > 0) &&
-        Math.abs(Math.min(watch.before, r.hpLoss) - (watch.before - after.hp)) <= 1e-7) {
-      capture.direct = { before: watch.before, after: after.hp };
+        Number.isFinite(after.hp) && after.hp >= 0 && after.hp < watch.before && after.alive === (after.hp > 0)) {
+      const proofLoss = nativeBasicWildlifeAiLoss(r);
+      if (proofLoss !== null && Math.abs(Math.min(watch.before, proofLoss) - (watch.before - after.hp)) <= 1e-7)
+        capture.direct = { before: watch.before, after: after.hp };
     }
 
     /* ── task-44 接线:击杀结算(经验)──
