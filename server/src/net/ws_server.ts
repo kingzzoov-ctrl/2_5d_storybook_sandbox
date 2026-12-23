@@ -1251,6 +1251,24 @@ export function formatWsLogLine(cat: WsLogCategory, msg: string, c: WsLogCounts)
 export function defaultWsLog(line: string): void {
   try { console.error(line); } catch { /* 控制台不可用时不抛 */ }
 }
+const ACKED_SEQ_OFFSET = 6;
+
+export function withOriginalWsAckedSeq(payload: Uint8Array, ackedSeq: number): Uint8Array {
+  if (payload.byteLength < ACKED_SEQ_OFFSET + 4) return payload;
+  const out = Uint8Array.from(payload);
+  /* ★ 审计 P3-6:换算走冻结层的 `ackSlotValue()`(唯一一处 `ackedSeq+1`),
+     它对本连接账本里的非法值**抛错**,而不是 `>>> 0` 静默回绕成 0。
+     可达性:`c.ackedSeq` 只有两个写点(建连接时 `-1`、`onMove` 里经
+     `isValidAckedSeq` 卡的推进)⇒ 这里抛错意味着账本被别处写坏了,
+     那正是必须**出声**的场合(回绕成 0 会让客户端把已处理的命令重发)。 */
+  const raw = ackSlotValue(ackedSeq);
+  out[ACKED_SEQ_OFFSET] = raw & 0xff;
+  out[ACKED_SEQ_OFFSET + 1] = (raw >>> 8) & 0xff;
+  out[ACKED_SEQ_OFFSET + 2] = (raw >>> 16) & 0xff;
+  out[ACKED_SEQ_OFFSET + 3] = (raw >>> 24) & 0xff;
+  return out;
+}
+
 export async function startWsServer(opts: WsServerOptions): Promise<WsServerHandle> {
   if(isOriginalOrdinaryPlayWriterRoom(opts.room))
     throw Error('The original owned normal play room requires its selected authenticated direct TLS adapter');
@@ -1523,7 +1541,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
      `ver u8 | op u8 | tick u32 | ackedSeq u32 | 载荷`。
      ⚠️ 这里**只做那 4 字节的按连接覆写**(不改载荷、不改长度)——
      "哪条连接的 ack" 是运输层的事,不进冻结层。 */
-  const ACKED_SEQ_OFFSET = 6;
+  // The ACK slot offset is shared by ordinary trusted and legacy transports.
   /**
    * 把包头 byte6..9 覆写成**本条连接**的 ack,返回一份新字节。
    *
@@ -1536,21 +1554,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
    * 不可能是本协议的帧(0 字节特例由 `sendBinary` 先拦掉)。
    * 与其写坏内存,不如原样发出去 —— 由客户端的解码器出声。
    */
-  const withAckedSeq = (payload: Uint8Array, ackedSeq: number): Uint8Array => {
-    if (payload.byteLength < ACKED_SEQ_OFFSET + 4) return payload;
-    const out = Uint8Array.from(payload);
-    /* ★ 审计 P3-6:换算走冻结层的 `ackSlotValue()`(唯一一处 `ackedSeq+1`),
-       它对本连接账本里的非法值**抛错**,而不是 `>>> 0` 静默回绕成 0。
-       可达性:`c.ackedSeq` 只有两个写点(建连接时 `-1`、`onMove` 里经
-       `isValidAckedSeq` 卡的推进)⇒ 这里抛错意味着账本被别处写坏了,
-       那正是必须**出声**的场合(回绕成 0 会让客户端把已处理的命令重发)。 */
-    const raw = ackSlotValue(ackedSeq);
-    out[ACKED_SEQ_OFFSET] = raw & 0xff;
-    out[ACKED_SEQ_OFFSET + 1] = (raw >>> 8) & 0xff;
-    out[ACKED_SEQ_OFFSET + 2] = (raw >>> 16) & 0xff;
-    out[ACKED_SEQ_OFFSET + 3] = (raw >>> 24) & 0xff;
-    return out;
-  };
+  const withAckedSeq = withOriginalWsAckedSeq;
 
   /**
    * 下发:★ **不加 tag**(契约 §12.1)。
