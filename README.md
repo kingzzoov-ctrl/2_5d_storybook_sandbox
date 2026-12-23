@@ -223,6 +223,8 @@
 
 **晨曦原邮递提交：** [#857](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/857) 本人到同访原外桥 #516，原阶段真提交并回读才确认；旧木班待审仍优先。仅静审，未运行。
 
+**晨曦首次看桶后的下一步：** [#902](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/902) 本人首访已看桶未确认，回读提示去原公所；只读原阶段，不改邮路或检验两份原水样。未运行。
+
 **溪湾原看水和接单：** [#860](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/860) 仅原生同人同访原两处看水、原台首次受理，原主库真提交回读后确认；旧换线、双人、下游见证不变。仅静审，未运行。
 
 **手机红砖陈列提示：** [#861](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/861) 仅显式原内存主世界，固定红砖实制成功但未入陈列时说明准确，不改原配方/支付、文件房 #709 或失败。未运行。
@@ -238,6 +240,8 @@
 **溪湾 D2 原收件与实开闸出工：** [#877](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/877) 原 U 真收同号件后写本人准备；[#883](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/883) 同一个人同号已准备且原水闸真开后，核原两闸和实际水页才写本人原出工。#840 旧晚签复账、原收退和独立公水同步保留，不重开水、不发奖。仅静审，未运行。
 
 **溪湾 D3 本人岸工与实开首水：** [#890](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/890) 原 H 首次真观察后记本人准备；[#894](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/894) 同一本人、同号原单、实用原两板一绳及原闸实水都核实后，才记本人原出工。旧回补和独立公水保持，不代本人见证、结章或奖励，普通入口仍关闭。仅静审，未运行。
+
+**溪湾本人章账：** [#901](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/901) 原两房中当前同一个人，只读其原已提交章账；未知不显示空，不开放普通入口、通行或奖励。未运行。
 
 **普通普攻旧目标保护：** [#871](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/871) 原生失活目标按原缺目标处理，不改真实活怪或技能，未运行。
 
