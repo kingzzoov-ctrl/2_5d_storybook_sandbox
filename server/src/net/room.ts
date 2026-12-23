@@ -154,7 +154,8 @@ import { bindNativeLongPlayerSnapshotOmission, WorldSim, type NativeBasicWildlif
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
 import type { StorefrontActionContext } from './actions/buy_item.ts';
 import type { NativeBrickOverflowReadPort } from './actions/use_alchemy_furnace.ts';
-import type { NativeToastOvenReadPort } from './actions/craft.ts';
+import type { NativeToastOvenReadPort, NativeToastOvenRelightPort } from './actions/craft.ts';
+import { ORIGINAL_TOAST_OVEN, originalToastRelightAck, originalToastRelightTagged } from '../../../shared/net/original_toast_oven.ts';
 import type { PickupFullReadPort, PickupGroundPrefixPort } from './actions/material.ts';
 import { tameOwnerOf, type NativeInitialWildFeedPort } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
@@ -2266,6 +2267,9 @@ export interface ActionPayload {
   y?: number;
   /** `PLACE_BLOCK` / `DROP_ITEM` / `PICKUP_ITEM`:物品 id(必须在冻结内容表里)。 */
   itemId?: number;
+  /** An itemless, explicit workbench operation; no coordinate or actor claim. */
+  craftOp?: unknown;
+  ovenRelightRef?: unknown;
   /** `DROP_ITEM`:丢弃件数(默认 1)。 */
   count?: number;
   /**
@@ -5308,7 +5312,9 @@ export class RoomRuntime {
        ★ 这一步在**扣格之前**:垃圾动作(查不到处理器)不该花掉任何人(包括别人)的预算。 */
     if (handler === undefined) return notImplemented(action);
     const overBudget = this.consumeActionBudget(actorId, action);
-    if (overBudget !== null) return { ok: false, kind: 'THROTTLED', reason: overBudget };
+    if (overBudget !== null) return { ok:false, kind:'THROTTLED', reason:overBudget,
+      ...(action===RoomAction.CRAFT&&originalToastRelightTagged(payload)
+        ? {effect:originalToastRelightAck(payload)} : {}) };
     /* ★ WS-FND-309:NPC_TALK 入口闸 —— 入场时差事账没读回来的玩家(`questUnread`),搭话前先重试一次读回。
        为什么要有:WS-FND-304 保住了**库里**的账,但读失败的那一局内进程内差事账是空的,
        此时放行搭话会走 available → accepted → completed,一次性谢礼(130)被重领,与存档无关。
@@ -5360,6 +5366,8 @@ export class RoomRuntime {
     if (outcome.ok && outcome.kind === 'OK' && townReturn?.(outcome.effect) === true) {
       return this.withPartyReceipt({ ...outcome, effect: { ...outcome.effect, ownFinaleTownReturn: true } });
     }
+    // A private fire receipt cannot consume or expose an unrelated party notice.
+    if (action===RoomAction.CRAFT&&originalToastRelightTagged(payload)) return outcome;
     return outcome.ok ? this.withPartyReceipt(outcome) : outcome;
   }
 
@@ -5606,6 +5614,10 @@ export class RoomRuntime {
       ? (host:WorldSaveHost)=>rt.nativeBrickOverflowReadFor(actorId)?.(host)===true : undefined;
     const toastOven = action === RoomAction.CRAFT && payload.itemId === 602 && craftInventory !== undefined &&
       rt.swordSource === null ? (host:WorldSaveHost)=>rt.nativeToastOvenReadFor(actorId)?.(host)??null : undefined;
+    const relightOven = toastOven === undefined && action === RoomAction.CRAFT &&
+      craftInventory !== undefined && originalToastRelightTagged(payload) &&
+      rt.swordSource === null && originalOrdinaryPlayWriterRoom(rt)===null
+      ? () => rt.relightOriginalNativeToastOven(actorId) : undefined;
     const pickupPrefix = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined
       ? rt.pickupGroundPrefixFor(actorId) : undefined;
     const pickupFull = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined &&
@@ -5616,11 +5628,12 @@ export class RoomRuntime {
     const rewardUnread = rewardSeat === undefined ? undefined : rt.npcRewardUnreadSeats.get(rewardSeat);
     const ctx: ActionContext & ItemReadPort & CarryCapacityPort &
       Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort & PickupFullReadPort &
-        NpcRewardHoldPort & NativeBrickOverflowReadPort & NativeToastOvenReadPort & NativeInitialWildFeedPort> = {
+        NpcRewardHoldPort & NativeBrickOverflowReadPort & NativeToastOvenReadPort & NativeToastOvenRelightPort & NativeInitialWildFeedPort> = {
       ...(firstFeed===undefined?{}:{pinCurrentWildFeedTarget:firstFeed}),
       ...(storefront !== undefined && storefront.actorId === actorId ? { admittedStorefront: storefront.current } : {}),
       ...(brickRead === undefined ? {} : { readExactNativeBrickDoubleOverflow: brickRead }),
       ...(toastOven === undefined ? {} : { readExactNativeToastOven: toastOven }),
+      ...(relightOven === undefined ? {} : { relightExactOriginalV1ToastOven: relightOven }),
       ...(pickupPrefix === undefined ? {} : { readPickupGroundPrefix: pickupPrefix }),
       ...(pickupFull === undefined ? {} : { pickupOneKnownFull: pickupFull }),
       ...(rewardSeat === undefined || rewardUnread === undefined ? {} : {
@@ -6515,6 +6528,42 @@ export class RoomRuntime {
         return current()?Object.freeze({...actual,current}):unconfirmed();
       }catch{return unconfirmed();}
     };
+  }
+
+  /** Use the original fire setter, never the meal or cargo routes. The same
+   * private Room read pins the actor and raw file both before and after. */
+  private relightOriginalNativeToastOven(actorId:string):ActionOutcome {
+    const host=this.worldSaveHost, ids=ORIGINAL_TOAST_OVEN,native=nativeV1PickupRooms.get(this);
+    const refuse=(reason:string):ActionOutcome=>({ok:false,kind:'INVALID',reason});
+    const fail=()=>refuse('炉火暂未确认。没有扣料或出餐，可在炉旁重新查看。');
+    if (!(host instanceof WorldSim) || this.id!==ids.roomId || originalOrdinaryPlayWriterRoom(this)!==null ||
+        !native || native.host!==host || native.db!==this.db ||
+        host.relightStationAt!==WorldSim.prototype.relightStationAt ||
+        host.hasOnlyOriginalV1ToastOven!==WorldSim.prototype.hasOnlyOriginalV1ToastOven) return fail();
+    try {
+      const raw=SqliteDb.prototype.connection.call(native.db);
+      if(!hasOriginalNodeSqliteAdapter(raw)||native.db.connection()!==raw)return fail();
+      const read=this.nativeToastOvenReadFor(actorId);
+      const body=host.physics.bodies.get(actorId);
+      if (read===undefined || body?.id!==actorId || host.bodyStateOf(actorId)!=='NORMAL') return fail();
+      const {x,y,z}=body;
+      const samePose=()=>host.physics.bodies.get(actorId)===body &&
+        body.x===x&&body.y===y&&body.z===z&&host.bodyStateOf(actorId)==='NORMAL';
+      const before=read(host);
+      if (before===null) return refuse('请站在姜饼糖屋原炉相邻的干地上，再点火。');
+      if (before.kind==='unconfirmed'||before.x!==ids.x||before.y!==ids.y||!before.current()||!samePose()) return fail();
+      // The old kitchen heat is shared by device ID. This new control must
+      // never change acceptance or fire state at another built #508.
+      if (!WorldSim.prototype.hasOnlyOriginalV1ToastOven.call(host,this.id))
+        return refuse('暂不能确认房里只有姜饼糖屋这一座 508，未点火或扣料。');
+      if (!before.current()||!samePose()) return fail();
+      const needsFire=before.kind==='fire-out';
+      if (needsFire && WorldSim.prototype.relightStationAt.call(host,ids.id)!==true) return fail();
+      const after=read(host);
+      if (after?.kind!=='ready'||after.x!==ids.x||after.y!==ids.y||!after.current()||!samePose()) return fail();
+      return {ok:true,kind:'OK',
+        effect:{id:ids.id,x:ids.x,y:ids.y,fireOut:false,changed:needsFire}};
+    } catch { return fail(); }
   }
 
   /** Same real native Room/body and capacity read as the split furnace debits.
