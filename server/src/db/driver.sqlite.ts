@@ -461,6 +461,57 @@ interface NodeSqliteDb {
  */
 const nativeNpcJamSqliteFences = new WeakMap<SqlConnection, { held: boolean }>();
 
+const originalOrdinaryPlayMarker='v1_original_ordinary_play_writer_v1';
+const originalOrdinaryPlayAdapterMode=Symbol('ordinary play native root');
+type OriginalOrdinaryAdapterControl={
+  held:boolean;protected:boolean;ownPath:(()=>boolean)|null;nativePhase(active:boolean):boolean;protect():boolean;
+};
+const originalOrdinaryAdapterControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
+const ordinaryRootSqliteActions=[
+  'SQLITE_OK','SQLITE_DENY','SQLITE_PRAGMA','SQLITE_ATTACH','SQLITE_DETACH',
+  'SQLITE_TRANSACTION','SQLITE_SAVEPOINT','SQLITE_INSERT','SQLITE_UPDATE','SQLITE_DELETE','SQLITE_DROP_TABLE',
+  'SQLITE_ALTER_TABLE','SQLITE_CREATE_TEMP_INDEX','SQLITE_CREATE_TEMP_TABLE','SQLITE_CREATE_TEMP_TRIGGER',
+  'SQLITE_CREATE_TEMP_VIEW','SQLITE_CREATE_TRIGGER','SQLITE_DROP_TRIGGER',
+] as const;
+type OrdinaryRootSqliteActions=Record<typeof ordinaryRootSqliteActions[number],number>;
+type OrdinaryRootAuthorize=(action:number,a:string|null,b:string|null,database:string|null,origin:string|null)=>number;
+function originalOrdinaryNativeAuthorizer(){
+  const native=process.getBuiltinModule('node:sqlite') as {
+    DatabaseSync?:{prototype:object};constants?:Partial<OrdinaryRootSqliteActions>;
+  }|undefined;
+  const p=native?.DatabaseSync?.prototype;
+  const member=p&&Object.getOwnPropertyDescriptor(p,'setAuthorizer')?.value;
+  if(typeof member!=='function'||!native?.constants)return null;
+  const selected=native.constants;
+  if(!ordinaryRootSqliteActions.every(k=>Number.isInteger(selected[k])))return null;
+  const constants=Object.freeze(Object.fromEntries(ordinaryRootSqliteActions.map(k=>[k,selected[k]]))) as OrdinaryRootSqliteActions;
+  return {prototype:p,install:member as (this:NodeSqliteDb,c:OrdinaryRootAuthorize)=>void,constants};
+}
+/** Existing first-party SQLite stores on the selected normal raw use the
+ * same native root AND held status. No untrusted SQL or write lease is returned. */
+export function originalOrdinaryManagedSqlScope(conn:SqlConnection):Readonly<{
+  root<T>(operation:()=>T):T;savepoint<T>(operation:()=>T):T;
+}>|null{
+  const gate=originalOrdinaryAdapterControls.get(conn);
+  if(!gate)return null;
+  if(!hasOriginalNodeSqliteAdapter(conn))throw Error('Selected ordinary native adapter identity is unavailable');
+  return Object.freeze({
+    root<T>(operation:()=>T):T{
+      if(!gate.nativePhase(false))throw Error('Selected native store needs its idle original ordinary root');
+      return conn.transaction(operation);
+    },
+    savepoint<T>(operation:()=>T):T{
+      if(!gate.nativePhase(false)&&!gate.nativePhase(true))
+        throw Error('Selected native store has no known same ordinary transaction');
+      return conn.transaction(operation);
+    },
+  });
+}
+const originalOrdinarySafetyPragmas=new Set([
+  'locking_mode','journal_mode','synchronous','writable_schema','ignore_check_constraints',
+  'read_uncommitted','foreign_keys','temp_store','trusted_schema','query_only','schema_version',
+]);
+
 const originalSelfOpenedNodeSqliteAdapters=new WeakSet<SqlConnection>();
 const originalSelfOpenedNodeSqliteReads=new WeakMap<SqlConnection,()=>boolean>();
 
@@ -484,6 +535,9 @@ export function fenceOriginalOrdinaryNpcJamConnection(conn: SqlConnection): void
 }
 
 export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
+  return buildNativeNodeSqliteConnection(db);
+}
+function buildNativeNodeSqliteConnection(db:NodeSqliteDb,selected?:typeof originalOrdinaryPlayAdapterMode):SqlConnection{
   /* 事务嵌套深度:0 = 没有活动事务。>0 时第 N 层用 `SAVEPOINT ws_sp_N`
      (与 `better-sqlite3` 的 `transaction()` 同名语义),而不是再 `BEGIN`。 */
   let txDepth = 0;
@@ -497,24 +551,161 @@ export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
     }
     throw Error('Native SQLite held after unconfirmed ordinary NPC jam');
   };
+const nativePhase=()=>db.isTransaction;
+  let controlDepth=0;
+  const control=(statement:string)=>{
+    controlDepth++;
+    try{db.exec(statement);}finally{controlDepth--;}
+  };
+  const ordinary:OriginalOrdinaryAdapterControl|null=selected===originalOrdinaryPlayAdapterMode?{
+    held:false,protected:false,ownPath:null,
+    nativePhase(active){return !this.held&&nativePhase()===active&&(active?txDepth>0:txDepth===0);},
+    protect(){
+      const a=originalOrdinaryNativeAuthorizer();
+      if(!a||Object.getPrototypeOf(db)!==a.prototype||!this.nativePhase(false)||this.protected)return false;
+      const c=a.constants,self=this;
+      a.install.call(db,(action,arg1,arg2)=>{
+        // Actual SQLite parse-tree authorization, not string matching or a
+        // caller read. No reentrant reads/SQLite calls in this callback.
+        if(self.held&&!(controlDepth>0&&(action===c.SQLITE_TRANSACTION||action===c.SQLITE_SAVEPOINT)))
+          return c.SQLITE_DENY;
+        if(action===c.SQLITE_ATTACH||action===c.SQLITE_DETACH||
+            action===c.SQLITE_CREATE_TEMP_INDEX||action===c.SQLITE_CREATE_TEMP_TABLE||
+            action===c.SQLITE_CREATE_TEMP_TRIGGER||action===c.SQLITE_CREATE_TEMP_VIEW)return c.SQLITE_DENY;
+        if((action===c.SQLITE_CREATE_TRIGGER||action===c.SQLITE_DROP_TRIGGER)&&
+            arg2?.toLowerCase()===originalOrdinaryPlayMarker)return c.SQLITE_DENY;
+        if((action===c.SQLITE_TRANSACTION||action===c.SQLITE_SAVEPOINT)&&controlDepth===0)
+          return c.SQLITE_DENY;
+        if(action===c.SQLITE_PRAGMA&&arg2!==null&&arg1!==null&&
+            originalOrdinarySafetyPragmas.has(arg1.toLowerCase()))return c.SQLITE_DENY;
+        if((action===c.SQLITE_INSERT||action===c.SQLITE_UPDATE||action===c.SQLITE_DELETE||
+            action===c.SQLITE_DROP_TABLE)&&arg1?.toLowerCase()===originalOrdinaryPlayMarker)
+          return c.SQLITE_DENY;
+        if(action===c.SQLITE_ALTER_TABLE&&arg2?.toLowerCase()===originalOrdinaryPlayMarker)
+          return c.SQLITE_DENY;
+        return c.SQLITE_OK;
+      });
+      this.protected=true;
+      return true;
+    },
+  }:null;
+  const requireSameOrdinaryPath=(gate:OriginalOrdinaryAdapterControl)=>{
+    if(gate.held||gate.ownPath?.()!==true){
+      gate.held=true;
+      throw Error('Original ordinary player file is held or changed');
+    }
+  };
+  const nativeAgrees=(gate:OriginalOrdinaryAdapterControl)=>{
+    try{return gate.nativePhase(txDepth>0);}catch{return false;}
+  };
+  function requireOrdinaryNativePhase(gate:OriginalOrdinaryAdapterControl){
+    if(!nativeAgrees(gate)){
+      gate.held=true;
+      throw Error('Original ordinary JS and native SQLite phases diverged');
+    }
+    if(txDepth===0)requireSameOrdinaryPath(gate);
+  }
+  const requireUsable=()=>{
+    if(ordinary)requireOrdinaryNativePhase(ordinary);
+    requireIdleAfterNpcJam();
+  };
+  function withOrdinaryNativePhase<T>(call:()=>T):T{
+    requireUsable();
+    try{
+      const out=call();
+      if(ordinary)requireOrdinaryNativePhase(ordinary);
+      return out;
+    }catch(e){
+      // SQLite can automatically roll back the entire outer transaction
+      // on some errors. A lower caller may catch the error and still try
+      // old SQL, so mark before returning control, not at outer COMMIT.
+      if(ordinary&&!nativeAgrees(ordinary))ordinary.held=true;
+      throw e;
+    }
+  }
+  function originalOrdinaryTransaction<T>(fn:()=>T,gate:OriginalOrdinaryAdapterControl):T{
+    if(!gate.nativePhase(false)){
+      gate.held=true;
+      throw Error('Original ordinary root did not start idle');
+    }
+    let entered=false,commitAttempted=false;
+    try{
+      control('BEGIN IMMEDIATE');
+      if(nativePhase()!==true){gate.held=true;throw Error('Original ordinary active root is unconfirmed');}
+      entered=true;
+      txDepth=1;
+      const result=fn();
+      if(gate.held||nativePhase()!==true)throw Error('Original ordinary root changed before commit');
+      requireSameOrdinaryPath(gate);
+      commitAttempted=true;
+      control('COMMIT');
+      if(nativePhase()!==false)throw Error('Original ordinary native COMMIT did not confirm idle');
+      requireSameOrdinaryPath(gate);
+      return result;
+    }catch(e){
+      // The engine's known successful rollback on the same entered root
+      // drains an ordinary pre-COMMIT error only. A thrown COMMIT, changed
+      // transaction or failed rollback never gains permission from idle.
+      let known=false;
+      try{
+        const before=nativePhase();
+        if(before===true){
+          // Native control cleanup does not imply commit or reopen. While
+          // held it is intentionally the only allowed SQLite control call.
+          control('ROLLBACK');
+          known=entered&&!commitAttempted&&nativePhase()===false;
+        }else known=!entered&&!commitAttempted&&before===false;
+      }catch{/* retain the original root error */}
+      if(!known||commitAttempted)gate.held=true;
+      throw e;
+    }finally{txDepth=0;}
+  }
+  function originalOrdinarySavepoint<T>(fn:()=>T,gate:OriginalOrdinaryAdapterControl):T{
+    const sp='ws_sp_'+txDepth;
+    try{
+      requireOrdinaryNativePhase(gate);
+      control('SAVEPOINT '+sp);
+      if(nativePhase()!==true)throw Error('Original ordinary native savepoint begin is unconfirmed');
+    }catch(e){gate.held=true;throw e;}
+    txDepth++;
+    let releasing=false;
+    try{
+      const out=fn();
+      requireOrdinaryNativePhase(gate);
+      releasing=true;
+      control('RELEASE '+sp);
+      requireOrdinaryNativePhase(gate);
+      return out;
+    }catch(e){
+      let known=false;
+      try{
+        if(!releasing&&nativePhase()===true){
+          control('ROLLBACK TO '+sp);
+          if(nativePhase()!==true)throw Error('Original ordinary native savepoint rollback lost its root');
+          control('RELEASE '+sp);
+          known=nativePhase()===true;
+        }
+      }catch{/* keep original savepoint error */}
+      if(!known||releasing)gate.held=true;
+      throw e;
+    }finally{txDepth--;}
+  }
   const connection: SqlConnection = {
-    exec: (sql) => { requireIdleAfterNpcJam(); return db.exec(sql); },
+    exec: (sql) => withOrdinaryNativePhase(()=>db.exec(sql)),
     all: (sql, params) => {
-      requireIdleAfterNpcJam();
-      return db.prepare(sql).all(...(params as unknown[])) as Record<string, unknown>[];
+      return withOrdinaryNativePhase(()=>db.prepare(sql).all(...(params as unknown[])) as Record<string, unknown>[]);
     },
     get: (sql, params) => {
-      requireIdleAfterNpcJam();
-      return db.prepare(sql).get(...(params as unknown[])) as Record<string, unknown> | undefined;
+      return withOrdinaryNativePhase(()=>db.prepare(sql).get(...(params as unknown[])) as Record<string, unknown> | undefined);
     },
     run: (sql, params) => {
-      requireIdleAfterNpcJam();
-      return db.prepare(sql).run(...(params as unknown[]));
+      return withOrdinaryNativePhase(()=>db.prepare(sql).run(...(params as unknown[])));
     },
     nativeTransactionStatusSupported: 'isTransaction' in db,
     isTransactionActive: () => txDepth > 0 || (db.isTransaction ?? true),
     transaction: <T,>(fn: () => T): T => {
-      requireIdleAfterNpcJam();
+      requireUsable();
+      if(ordinary)return txDepth===0?originalOrdinaryTransaction(fn,ordinary):originalOrdinarySavepoint(fn,ordinary);
       const sp = txDepth > 0 ? `ws_sp_${txDepth}` : null;
       if (sp === null) db.exec('BEGIN');
       else db.exec(`SAVEPOINT ${sp}`);
@@ -540,6 +731,7 @@ export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
     },
     close: () => db.close(),
   };
+  if(ordinary)originalOrdinaryAdapterControls.set(connection,ordinary);
   nativeNpcJamSqliteFences.set(connection, npcJamFence);
   return connection;
 }
@@ -547,8 +739,8 @@ export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
 /** Only this module's genuine DatabaseSync openers call this helper. In
  * particular, nodeSqliteConnection() keeps its original structural support
  * and NPC jam capability, but it cannot mint the self-opened identity. */
-function selfOpenedNodeSqliteConnection(db:NodeSqliteDb):SqlConnection {
-  const conn=nodeSqliteConnection(db);
+function selfOpenedNodeSqliteConnection(db:NodeSqliteDb,selected?:typeof originalOrdinaryPlayAdapterMode):SqlConnection {
+  const conn=buildNativeNodeSqliteConnection(db,selected);
   try{
     const node=process.getBuiltinModule('node:sqlite') as {DatabaseSync?:{prototype:object}}|undefined;
     const native=node?.DatabaseSync?.prototype;
@@ -610,6 +802,7 @@ export function assertOrdinaryR2RegionalDb(db:unknown):void{
   if(!(db instanceof SqliteDb))return;
   const raw=SqliteDb.prototype.connection.call(db);
   if(formalOriginalRaw.has(raw)||privateFreshDawnResidentSources.has(raw)||
+      mustHoldOriginalOrdinaryPlayOutsideService(raw)||
       raw.get(R2_PRIVATE_REGIONAL_LOOKUP,R2_PRIVATE_REGIONAL_MARKERS)!==undefined)
     throw Error(R2_PRIVATE_REGIONAL_REFUSAL);
 }
@@ -638,6 +831,9 @@ export function openNodeSqlite(file = ':memory:', purpose: 'general' | 'ordinary
       .get(V1_SWORD_SAVE_MARKER) !== undefined) throw Error('V1 sword source save needs its private opener');
     if (file !== ':memory:' && raw.prepare(R2_PRIVATE_REGIONAL_LOOKUP).get(...R2_PRIVATE_REGIONAL_MARKERS) !== undefined)
       throw Error(R2_PRIVATE_REGIONAL_REFUSAL);
+    if(file!==':memory:'&&raw.prepare('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=? LIMIT 1')
+        .get(originalOrdinaryPlayMarker,originalOrdinaryPlayMarker)!==undefined)
+      throw Error('Original ordinary play writer file needs its selected service');
     return new SqliteDb(selfOpenedNodeSqliteConnection(raw));
   } catch (configurationError) {
     /* 包装内的 PRAGMA 失败时，调用方尚未拿到句柄，只有这里能尝试关闭。 */
@@ -1023,11 +1219,185 @@ export function originalFormalClaimIsCurrent(raw:SqlConnection,proof:FormalOrigi
  * SQLite wrapper does not inherit the process brand; the actual main
  * catalog still excludes this one uninstalled format. Unreadable is not old. */
 export function mustHoldOriginalFormalLowlandsOutsideService(raw:SqlConnection):boolean {
-  if(formalOriginalRaw.has(raw))return true;
+  if(formalOriginalRaw.has(raw)||mustHoldOriginalOrdinaryPlayOutsideService(raw))return true;
   try{
     return raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=? LIMIT 1',
       [originalFormalFileMarker,originalFormalFileMarker])!==undefined;
   }catch{return true;}
+}
+
+const originalOrdinaryPlayAllocationBrand=Symbol('fresh original ordinary play allocation');
+const originalOrdinaryPlayWriterBrand=Symbol('current original ordinary play file writer');
+export type FreshOriginalOrdinaryPlayAllocation=Readonly<{[originalOrdinaryPlayAllocationBrand]:true}>;
+export type OriginalOrdinaryPlayWriterLease=Readonly<{[originalOrdinaryPlayWriterBrand]:true}>;
+type OriginalOrdinaryPlayPhase='idle'|'active';
+export type OriginalOrdinaryPlayWriterView=Readonly<{
+  ownerId:string;mainFile:string;
+  current(candidate:SqlConnection,phase:OriginalOrdinaryPlayPhase):boolean;
+  schedulerIdle():boolean;
+  holdUnknown():void;
+}>;
+type OriginalOrdinaryPlayRoot={
+  readonly db:SqliteDb;readonly raw:SqlConnection;readonly ownerId:string;readonly mainFile:string;
+  readonly installing:(requireEmpty:boolean)=>boolean;
+  readonly sealMounted:()=>OriginalOrdinaryPlayWriterView;
+  claimed:boolean;
+};
+const originalOrdinaryPlayAllocations=new WeakMap<FreshOriginalOrdinaryPlayAllocation,OriginalOrdinaryPlayRoot>();
+const originalOrdinaryPlayWriterByLease=new WeakMap<OriginalOrdinaryPlayWriterLease,Readonly<{
+  root:OriginalOrdinaryPlayRoot;view:OriginalOrdinaryPlayWriterView;
+}>>();
+const originalOrdinaryPlayDdl='CREATE TABLE '+originalOrdinaryPlayMarker+'('+
+  "slot INTEGER PRIMARY KEY CHECK(slot=1),file_claim TEXT NOT NULL,owner_id TEXT NOT NULL,"+
+  "room_id TEXT NOT NULL CHECK(room_id='play'),phase TEXT NOT NULL CHECK(phase IN ('installing','ready'))) STRICT";
+const originalOrdinaryPlayKey=(v:unknown):v is string=>
+  typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,90}$/.exec(v)?.[0]===v;
+function originalOrdinaryPlayTagSeen(raw:SqlConnection):boolean{
+  return raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=? LIMIT 1',
+    [originalOrdinaryPlayMarker,originalOrdinaryPlayMarker])!==undefined;
+}
+
+/** Closed while a selected file has no original normal-service caller. An
+ * ordinary owner configuration is not an account or actor admission proof. */
+export function mustHoldOriginalOrdinaryPlayOutsideService(raw:SqlConnection):boolean{
+  if(originalOrdinaryAdapterControls.has(raw))return true;
+  try{return originalOrdinaryPlayTagSeen(raw);}catch{return true;}
+}
+
+/** Actual native create-only allocator for the future explicit normal
+ * 'play' assembly. Old files and old injected paths acquire no lease. */
+export function allocateFreshOriginalOrdinaryPlaySqlite(directory:string,owner:FreshR2Owner):Readonly<{
+  db:SqliteDb;allocation:FreshOriginalOrdinaryPlayAllocation;
+}>{
+  const bound=Object.freeze({...owner});const ownerId=bound.id;
+  if(!originalOrdinaryPlayKey(ownerId)||!Number.isSafeInteger(bound.nowMs)||bound.nowMs<0||
+      typeof bound.displayName!=='string'||bound.displayName.length<1||bound.displayName.length>120||
+      !originalOrdinaryNativeAuthorizer())throw Error('Selected ordinary writer requires a real owner and native authorizer');
+  const fileClaim=randomUUID(),tag='main.'+originalOrdinaryPlayMarker;
+  const inspectPhysical=(raw:SqlConnection,physical:()=>boolean,active:boolean):string|null=>{
+    const gate=originalOrdinaryAdapterControls.get(raw);
+    try{
+      if(!gate||!gate.nativePhase(active)||!Object.isFrozen(raw)||!hasOriginalNodeSqliteAdapter(raw)||!physical()||
+        raw.get('PRAGMA main.journal_mode',[])?.journal_mode!=='wal'||
+        raw.get('PRAGMA main.synchronous',[])?.synchronous!==2||
+        raw.get('PRAGMA read_uncommitted',[])?.read_uncommitted!==0||
+        raw.get('PRAGMA writable_schema',[])?.writable_schema!==0||
+        raw.get('PRAGMA ignore_check_constraints',[])?.ignore_check_constraints!==0)return null;
+      const list=raw.all('PRAGMA database_list',[]);
+      const main=list.filter(x=>x.seq===0&&x.name==='main'),temp=list.filter(x=>x.seq===1&&x.name==='temp');
+      const file=main[0]?.file;
+      return main.length===1&&temp.length<=1&&list.length===main.length+temp.length&&
+        typeof file==='string'&&file.length>0&&lstatSync(file,{bigint:true}).nlink===1n&&
+        (!temp.length||raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])===undefined)&&
+        gate.nativePhase(active)&&physical()?file:null;
+    }catch{return null;}
+  };
+  const tagged=(raw:SqlConnection,physical:()=>boolean,phase:'installing'|'ready',active:boolean,expected?:string)=>{
+    try{
+      const file=inspectPhysical(raw,physical,active);
+      if(file===null||(expected!==undefined&&file!==expected))return false;
+      const tables=raw.all('SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=?',
+        [originalOrdinaryPlayMarker,originalOrdinaryPlayMarker]);
+      const rows=raw.all('SELECT slot,file_claim,owner_id,room_id,phase FROM '+tag+' LIMIT 2',[]);
+      const table=tables[0],row=rows[0];
+      return tables.length===1&&table?.type==='table'&&table.name===originalOrdinaryPlayMarker&&
+        table.tbl_name===originalOrdinaryPlayMarker&&table.sql===originalOrdinaryPlayDdl&&
+        rows.length===1&&row?.slot===1&&row.file_claim===fileClaim&&row.owner_id===ownerId&&
+        row.room_id==='play'&&row.phase===phase&&inspectPhysical(raw,physical,active)===file;
+    }catch{return false;}
+  };
+  return allocateFreshR2Sqlite(directory,bound,'v1-original-ordinary-play-',(db,raw,physical)=>{
+    const gate=originalOrdinaryAdapterControls.get(raw);
+    const mainFile=inspectPhysical(raw,physical,false);
+    if(!gate||mainFile===null)throw Error('Original ordinary play file lost its new native root');
+    const ownerIsCurrent=()=>raw.get('SELECT id FROM main.users WHERE id=?',[ownerId])?.id===ownerId;
+    const mountedRoom=(empty:boolean,initial=false)=>{
+      const rooms=raw.all('SELECT id,owner_id,status FROM main.rooms LIMIT 2',[]);
+      if(empty)return rooms.length===0&&raw.get('SELECT 1 FROM main.room_players LIMIT 1',[])===undefined;
+      const room=rooms[0];
+      return rooms.length===1&&room?.id==='play'&&room.owner_id===ownerId&&(initial?
+        room.status==='OPEN'&&raw.get('SELECT 1 FROM main.room_players LIMIT 1',[])===undefined:
+        (room.status==='OPEN'||room.status==='SLEEPING'));
+    };
+    const installing=(requireEmpty:boolean)=>{
+      try{return tagged(raw,physical,'installing',false,mainFile)&&ownerIsCurrent()&&mountedRoom(requireEmpty,true)&&
+          tagged(raw,physical,'installing',false,mainFile);}
+      catch{return false;}
+    };
+    const current=(candidate:SqlConnection,phase:OriginalOrdinaryPlayPhase)=>{
+      if(candidate!==raw||(phase!=='idle'&&phase!=='active')||gate.held||!gate.protected)return false;
+      const active=phase==='active';
+      try{
+        if(tagged(raw,physical,'ready',active,mainFile)&&ownerIsCurrent()&&mountedRoom(false)&&
+            tagged(raw,physical,'ready',active,mainFile))return true;
+      }catch{/* unknown root below */}
+      return false;
+    };
+    function sealMounted():OriginalOrdinaryPlayWriterView{
+      if(!installing(false))throw Error('Ordinary play original room formation is not confirmed');
+      try{
+        raw.transaction(()=>{
+          if(!tagged(raw,physical,'installing',true,mainFile)||!ownerIsCurrent()||!mountedRoom(false,true)||
+            raw.run('UPDATE '+tag+" SET phase='ready' WHERE slot=1 AND file_claim=? AND owner_id=? AND room_id='play' AND phase='installing'",
+              [fileClaim,ownerId]).changes!==1||!tagged(raw,physical,'ready',true,mainFile))
+            throw Error('Original ordinary play native formation did not seal');
+        });
+        if(!tagged(raw,physical,'ready',false,mainFile)||!gate.protect()||!current(raw,'idle'))
+          throw Error('Original ordinary play readiness is not confirmed');
+      }catch(e){gate.held=true;throw e;}
+      return Object.freeze({ownerId,mainFile,current,
+        schedulerIdle:()=>gate.protected&&gate.nativePhase(false),holdUnknown(){gate.held=true;}});
+    }
+    if(!installing(true))throw Error('Original ordinary play fresh owner is not pristine');
+    const value=Object.freeze({[originalOrdinaryPlayAllocationBrand]:true as const});
+    originalOrdinaryPlayAllocations.set(value,{db,raw,ownerId,mainFile,installing,sealMounted,claimed:false});
+    return Object.freeze({db,allocation:value});
+  },(raw,physical)=>{
+    Object.freeze(raw);
+    if(!originalOrdinaryAdapterControls.has(raw)||!hasOriginalNodeSqliteAdapter(raw))
+      throw Error('Original ordinary play cannot use other native adapters');
+    raw.exec('PRAGMA main.synchronous = FULL');
+    if(inspectPhysical(raw,physical,false)===null)throw Error('Original ordinary exclusive SQLite phase is unconfirmed');
+    raw.transaction(()=>{
+      if(inspectPhysical(raw,physical,true)===null||raw.get('SELECT 1 FROM main.sqlite_schema LIMIT 1',[])!==undefined)
+        throw Error('Original ordinary writer will not seal a preexisting source');
+      raw.exec(originalOrdinaryPlayDdl.replace('CREATE TABLE ','CREATE TABLE main.'));
+      if(raw.run('INSERT INTO '+tag+" VALUES(1,?,?,'play','installing')",[fileClaim,ownerId]).changes!==1||
+         !tagged(raw,physical,'installing',true))throw Error('Original ordinary initial file stamp was not written');
+    });
+    if(!tagged(raw,physical,'installing',false))throw Error('Original ordinary first native write is unconfirmed');
+  });
+}
+
+/** Native before the one genuine Room constructor. Not an actor/action proof. */
+export function originalOrdinaryPlayFormationIsCurrent(allocation:FreshOriginalOrdinaryPlayAllocation,db:SqliteDb,
+    ownerId:string):boolean{
+  const r=originalOrdinaryPlayAllocations.get(allocation);
+  return !!r&&!r.claimed&&r.db===db&&r.ownerId===ownerId&&SqliteDb.prototype.connection.call(db)===r.raw&&r.installing(true);
+}
+
+/** One mount per exact physical ordinary original Room. Existing bootstrap
+ * alone, unlabeled old dbs and merely structural adapters cannot issue this. */
+export function claimMountedOriginalOrdinaryPlayWriter(allocation:FreshOriginalOrdinaryPlayAllocation,
+    db:SqliteDb,roomId:'play',ownerId:string):OriginalOrdinaryPlayWriterLease|null{
+  const root=originalOrdinaryPlayAllocations.get(allocation);
+  if(!root||root.claimed||root.db!==db||roomId!=='play'||root.ownerId!==ownerId||
+      SqliteDb.prototype.connection.call(db)!==root.raw||!root.installing(false))return null;
+  root.claimed=true;
+  const view=root.sealMounted();
+  const lease=Object.freeze({[originalOrdinaryPlayWriterBrand]:true as const});
+  originalOrdinaryPlayWriterByLease.set(lease,Object.freeze({root,view}));
+  return lease;
+}
+
+/** Storage custody only. A player's current physical session, role, member
+ * generation and action permission are separate required policy evidence. */
+export function pinOriginalOrdinaryWriter(lease:OriginalOrdinaryPlayWriterLease,db:SqliteDb,
+    raw:SqlConnection,roomId:'play'):OriginalOrdinaryPlayWriterView|null{
+  const saved=originalOrdinaryPlayWriterByLease.get(lease);
+  if(!saved||roomId!=='play'||saved.root.db!==db||saved.root.raw!==raw||
+      SqliteDb.prototype.connection.call(db)!==raw||!saved.view.current(raw,'idle'))return null;
+  return saved.view;
 }
 
 /** Explicit, create-only native allocator for a separately approved private
@@ -1121,11 +1491,12 @@ export function allocateFreshR2DawnResidentsSqlite(directory:string,owner:FreshR
 }
 
 function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
-    prefix:'r2-sealed-terrain-'|'r2-creek-author-pair-'|'r2-original-formal-owner-'|'r2-dawn-residents-',
+    prefix:'r2-sealed-terrain-'|'r2-creek-author-pair-'|'r2-original-formal-owner-'|'r2-dawn-residents-'|'v1-original-ordinary-play-',
     issue:(db:SqliteDb,conn:SqlConnection,current:()=>boolean)=>T,
     sealOriginalFormalBeforeBootstrap?:(conn:SqlConnection,current:()=>boolean)=>void):T {
-  if((prefix==='r2-original-formal-owner-')!==(sealOriginalFormalBeforeBootstrap!==undefined))
-    throw Error('Original formal allocation needs its exact native ownership stamp');
+  const ordinary=prefix==='v1-original-ordinary-play-';
+  if((prefix==='r2-original-formal-owner-'||ordinary)!==(sealOriginalFormalBeforeBootstrap!==undefined))
+    throw Error('Original managed allocation needs its exact native ownership stamp');
   if(!directory||!owner.id||!Number.isSafeInteger(owner.nowMs))throw Error('Explicit fresh R2 terrain allocation required');
   const node=process.getBuiltinModule('node:sqlite') as unknown as {
     DatabaseSync:new(path:string,opts?:{open?:boolean})=>NodeSqliteDb;
@@ -1137,7 +1508,7 @@ function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
   const parent=realpathSync(directory);
   if(pathToFileURL(parent).hostname!=='')throw Error('Fresh R2 terrain requires a local parent directory');
   const dir=mkdtempSync(join(parent,prefix));
-  const file=join(dir,'lowlands.sqlite');
+  const file=join(dir,ordinary?'world.sqlite':'lowlands.sqlite');
   closeSync(openSync(file,'wx',0o600));
   const pinned=lstatSync(file,{bigint:true}), real=realpathSync(file), uri=pathToFileURL(real);
   const sameFile=()=>{
@@ -1150,7 +1521,15 @@ function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
   uri.searchParams.set('mode','rw');
   const raw=new node.DatabaseSync(uri.href);
   try{
-    const conn=selfOpenedNodeSqliteConnection(raw);
+    const conn=selfOpenedNodeSqliteConnection(raw,ordinary?originalOrdinaryPlayAdapterMode:undefined);
+    if(ordinary){
+      const gate=originalOrdinaryAdapterControls.get(conn);
+      if(!gate)throw Error('Original ordinary native phase was not attached');
+      gate.ownPath=()=>{
+        try{return sameFile()&&lstatSync(file,{bigint:true}).nlink===1n;}
+        catch{return false;}
+      };
+    }
     const sameMain=()=>{
       try{
         if(!sameFile())return false;
@@ -1184,6 +1563,7 @@ function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
     const db=new SqliteDb(conn);
     sealOriginalFormalBeforeBootstrap?.(conn,current);
     db.bootstrap(owner.nowMs);
+    if(ordinary)db.bootstrapWorldArchives(owner.nowMs);
     createUser(db,owner);
     if(!current()||conn.isTransactionActive?.()!==false)throw Error('Fresh R2 terrain file changed in baseline boot');
     return issue(db,conn,current);
