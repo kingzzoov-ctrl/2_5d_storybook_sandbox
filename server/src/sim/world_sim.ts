@@ -584,6 +584,27 @@ export const FAST_PER_SLOW = secondsToTicks(SLOW_DT);
 /** 一帧快帧的现实时长(秒)= `SIM_DT`(= `1 / TICK_HZ`)。 */
 export const SIM_FAST_DT = SIM_DT;
 
+/** A single synchronous, server-observed ordinary basic hit. This is not a
+ * quest task, durable victory, last hitter, loot or other player's evidence. */
+export type NativeBasicWildlifeHit = Readonly<{
+  roomId: string;
+  frame: number;
+  actorId: string;
+  mobId: string;
+  species: string;
+  hpLost: number;
+  endedLife: boolean;
+}>;
+
+/** Only the original native Room's closure creates this per-call token.
+ * It is not websocket input and is never placed on an attack result. */
+const nativeBasicWildlifeCapture = Symbol('native-basic-wildlife-capture');
+type NativeBasicWildlifeCapture = {
+  life: MobRuntime;
+  direct: Readonly<{ before: number; after: number }> | null;
+  hit: Readonly<{ hpLoss: number }> | null;
+};
+
 /** 一帧慢帧的现实时长(秒)= `SLOW_DT`(0.5 秒)。 */
 export const SIM_SLOW_DT = SLOW_DT;
 /**
@@ -1464,6 +1485,8 @@ export class WorldSim {
   private rng: () => number;
   /** 战斗专用随机流(与 `rng` 分离,见 `WorldSimOptions.combatRng`)。重置时**同时**换。 */
   private combatRng: () => number;
+  private readonly nativeBasicWildlifeStockRandom: boolean;
+  private nativeBasicWildlifeDamageWindow: { overlapped: boolean } | null = null;
   private readonly fluidBudget: number;
   private readonly allowFluidAdvance: () => boolean;
   private readonly wiringOn: boolean;
@@ -2238,6 +2261,7 @@ export class WorldSim {
     /* 战斗随机**独立成一条流** —— 见 `combatRng` 字段注释。
        种子取构造期默认值 `0xc0ffee` 的派生值,同种子仍完全可复现。 */
     this.combatRng = opts.combatRng ?? mulberry32(0xc0ffee);
+    this.nativeBasicWildlifeStockRandom = opts.rng === undefined && opts.combatRng === undefined;
 
     this.grid = new WorldGrid();
     this.fluid = new FluidField(this.sizeCells, this.sizeCells);
@@ -3403,6 +3427,56 @@ export class WorldSim {
     return this.mobHost.interact(mobId, itemId, p);
   }
 
+  /** Observe one original, authorized native basic attack. With no provenance
+   * the original attack still executes; only the separate observation is lost. */
+  captureNativeBasicWildlifeHit(actorId: string, mobId: string) {
+    const { grid, physics, mobHost, nativeObjAt } = this;
+    if (!this.nativeBasicWildlifeStockRandom || !this.collisionOn || nativeObjAt === null ||
+        this.roomId === '' || !Number.isSafeInteger(this.frameCount) || this.frameCount < 0 ||
+        this.attackMobAuthorized !== WorldSim.prototype.attackMobAuthorized ||
+        this.attackMob !== WorldSim.prototype.attackMob || this.damageMob !== WorldSim.prototype.damageMob ||
+        mobHost.damage !== MobHost.prototype.damage || mobHost.runtimeOf !== MobHost.prototype.runtimeOf ||
+        !this.playerIds.has(actorId) || this.isPlayerAfk(actorId))
+      return null;
+    const actor = physics.bodies.get(actorId), target = physics.bodies.get(mobId), life = mobHost.runtimeOf(mobId);
+    if (!actor || actor.id !== actorId || !target || target.id !== mobId || actor === target ||
+        life === null || life.id !== mobId || !life.alive || !Number.isFinite(life.hp) || life.hp <= 0 ||
+        !Number.isFinite(life.maxHp) || life.hp > life.maxHp || mobDefOf(mobId) !== life.def)
+      return null;
+    const before = life.hp, roomId = this.roomId, frame = this.frameCount, definition = life.def;
+    const capture: NativeBasicWildlifeCapture = { life, direct: null, hit: null };
+    const current = () => this.roomId === roomId && this.frameCount === frame &&
+      this.grid === grid && this.physics === physics && this.mobHost === mobHost &&
+      this.nativeObjAt === nativeObjAt && this.collisionOn && this.playerIds.has(actorId) &&
+      !this.isPlayerAfk(actorId) && physics.bodies.get(actorId) === actor &&
+      physics.bodies.get(mobId) === target && mobHost.runtimeOf(mobId) === life && life.def === definition;
+    let used = false, observed = false;
+    return Object.freeze({
+      attack: () => {
+        if (used) {
+          capture.direct = null;
+          capture.hit = null;
+          return this.attackMobAuthorized(actorId, mobId);
+        }
+        used = true;
+        return this.attackMobAuthorized(actorId, mobId, { [nativeBasicWildlifeCapture]: capture });
+      },
+      observe(hit: Readonly<{ hpLoss: number }>) {
+        if (!used || observed) return null;
+        observed = true;
+        const direct = capture.direct, after = life.hp, hpLost = before - after;
+        if (capture.hit !== hit || direct === null || direct.before !== before || direct.after !== after ||
+            !current() || !Number.isFinite(after) || !Number.isFinite(hit.hpLoss) ||
+            after < 0 || hpLost <= 0 || Math.abs(hit.hpLoss - hpLost) > 1e-7 ||
+            life.alive !== (after > 0)) return null;
+        const fact: NativeBasicWildlifeHit = Object.freeze({
+          roomId, frame, actorId, mobId, species: definition.id, hpLost, endedLife: !life.alive,
+        });
+        return Object.freeze({ fact, current });
+      },
+    });
+  }
+
   /**
    * **权威攻击入口**(US2/task-47):玩家攻击某只生物。
    *
@@ -3480,6 +3554,7 @@ export class WorldSim {
        * ⚠️ 没有技能可放时**显式拒**(闸 0e 的 `NO_SKILL`),不静默退回普攻。
        */
       useSkill?: boolean;
+      [nativeBasicWildlifeCapture]?: NativeBasicWildlifeCapture;
     } = {},
   ): {
     outcome: 'OK' | 'OUT_OF_AOI';
@@ -3626,11 +3701,13 @@ export class WorldSim {
        自报 `comboMul` 仍由 `attackMob` 的夹具通道保留(WS-07 的反作弊判据在**报文层**
        拦这个字段),生产入口不再自己传数字。 */
     const combo = nextComboState(this.combos.get(playerId) ?? null, this.frameCount * DT);
+    const capture = opts[nativeBasicWildlifeCapture];
     const hit = this.attackMob(playerId, mobId, {
       level: this.levelOf(playerId),
       wearing: this.wearingOf(playerId),
       comboMul: combo.mul,
       ...(opts.fromDeg !== undefined ? { fromDeg: opts.fromDeg } : {}),
+      ...(opts.useSkill !== true && capture !== undefined && capture.life === rt ? { [nativeBasicWildlifeCapture]: capture } : {}),
       /* ★ [Q]:意图原样转发。技能本身由 attackMob 从**武器**取,不从这里传定义。 */
       ...(opts.useSkill === true ? { useSkill: true } : {}),
       ...(opts.useSkill !== true && this.collisionOn && this.nativeObjAt !== null &&
@@ -3965,6 +4042,7 @@ export class WorldSim {
        * 一整份 `SkillDef`(CR-14 U1 同族:自带合法数值就能凭空放技能)。
        */
       skill?: SkillDef | null;
+      [nativeBasicWildlifeCapture]?: NativeBasicWildlifeCapture;
       /**
        * ★ **生产形态的 [Q] 意图**:`true` ⇒ 技能从**当前武器**取(`skillOf`)。
        *
@@ -4168,6 +4246,8 @@ export class WorldSim {
        的段当场结算:715 三连(三段同在 0)⇒ 3 段;716 箭雨 ⇒ 只有第 1 段;
        718 陨石(前摇 1.0 秒)⇒ **一段都没有**(它在排队等前摇走完)。 */
     const dueCount = timing === null ? 1 : dueSkillTicks(timing, 0).length;
+    const capture = skill === null && opts.useSkill !== true && dueCount === 1
+      ? opts[nativeBasicWildlifeCapture] : undefined;
     let result: PipelineDamageResult | null = null;
     let rawLossSum = 0;
     let totalDamage = 0;
@@ -4181,7 +4261,9 @@ export class WorldSim {
       // Preserve the original miss/dodge result without calling the AI's
       // real-impact hook. Some native reactions do not inspect the amount.
       if (opts[ordinaryV1BasicWhiffGuard] === true && skill === null && (r.outOfReach || r.dodged)) continue;
-      const ai = this.damageMob(mobId, r.finalDamage, kind, fromDeg);
+      const ai = capture !== undefined && !r.outOfReach && !r.dodged && r.finalDamage > 0
+        ? this.damageMob(mobId, r.finalDamage, kind, fromDeg, capture)
+        : this.damageMob(mobId, r.finalDamage, kind, fromDeg);
       rawLossSum += ai?.hpLoss ?? 0;
       if (ai !== null) events.push(...ai.events);
       /* 技能的控制效果(712/714 眩晕、719/723 冻结、204 震晕)按段施加。 */
@@ -4236,7 +4318,9 @@ export class WorldSim {
     /* ★ `plan` 的另一半产出(命中区域)进事件流:它是 `planSkillHits` 除段数之外
        唯一可被消费者读到的信息(客户端飘字 / 战斗日志)。 */
     if (skill !== null && plan !== null) events.push(`skill:${skill.key}:${plan.area}`);
-    return { result, hpLoss, events, segments, totalDamage, tickScheduleSec, pendingTicks: queued };
+    const hit = { result, hpLoss, events, segments, totalDamage, tickScheduleSec, pendingTicks: queued };
+    if (capture !== undefined && capture.direct !== null && queued === 0 && segments === 1) capture.hit = hit;
+    return hit;
   }
 
   /* ═══════ 第七轮 P1/P2:受击方档案(AI 运行时)+ 技能时序 ═══════ */
@@ -4576,15 +4660,34 @@ export class WorldSim {
     amount: number,
     kind: DamageKind,
     fromDeg: number,
+    capture?: NativeBasicWildlifeCapture,
   ): DamageResult | null {
     const rt = this.mobHost.runtimeOf(mobId);
     const wasAlive = rt !== null && rt.alive;
-    const r = this.mobHost.damage(mobId, amount, kind, fromDeg);
+    const outer = this.nativeBasicWildlifeDamageWindow;
+    if (outer !== null) outer.overlapped = true;
+    const watch = outer === null && capture !== undefined && rt !== null && rt === capture.life && wasAlive &&
+      Number.isFinite(rt.hp) && rt.hp > 0 ? { overlapped: false, before: rt.hp } : null;
+    let r: DamageResult | null;
+    if (watch === null) {
+      r = this.mobHost.damage(mobId, amount, kind, fromDeg);
+    } else {
+      this.nativeBasicWildlifeDamageWindow = watch;
+      try { r = this.mobHost.damage(mobId, amount, kind, fromDeg); }
+      finally { this.nativeBasicWildlifeDamageWindow = null; }
+    }
     if (r === null) return null;
     /* AI 的 `onDamage` 可能已把 hp 扣到 0 或负 —— 同步存活标记,
        否则 `tickMobs` 会继续推进一只已经死掉的生物。 */
     const after = this.mobHost.runtimeOf(mobId);
     if (after !== null && after.hp <= 0) after.alive = false;
+    // Only this exact single onDamage call can establish direct loss.
+    if (capture !== undefined && watch !== null && !watch.overlapped && after !== null && after === capture.life &&
+        Array.isArray(r.events) && Number.isFinite(r.hpLoss) && Number.isFinite(after.hp) &&
+        after.hp >= 0 && after.hp < watch.before && after.alive === (after.hp > 0) &&
+        Math.abs(Math.min(watch.before, r.hpLoss) - (watch.before - after.hp)) <= 1e-7) {
+      capture.direct = { before: watch.before, after: after.hp };
+    }
 
     /* ── task-44 接线:击杀结算(经验)──
      *
