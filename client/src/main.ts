@@ -128,6 +128,7 @@ import { localPlayerZOf } from './net/height_placement.ts';
 import { DT } from '../../shared/types/physics.ts';
 import { STATE_FLAG_NAMES } from '../../shared/types/wire.ts';
 import { terrainChunkKey } from '../../shared/net/terrain.ts';
+import { ORIGINAL_TOAST_OVEN, ORIGINAL_TOAST_RELIGHT } from '../../shared/net/original_toast_oven.ts';
 import { CHUNK_SIZE, unpackTile } from '../../shared/types/tile.ts';
 import { WORLD_CENTER } from '../../shared/world/overworld.ts';
 import { groundZOf, isFluidBase, isSolidObj } from '../../shared/world/passable.ts';
@@ -235,6 +236,9 @@ function main(): void {
   let retireDesktopCraft: ((welcomed: boolean) => void) | undefined;
   let desktopCraftWelcome: Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }> | null = null;
   let craftLabelLink: Readonly<{ session: SessionHandle; epoch: number; firstWelcome: object | null }> | null = null;
+  type OriginalOvenRelightFlight={owner:NonNullable<typeof desktopCraftWelcome>;ref:string;timer?:ReturnType<typeof setTimeout>};
+  let pendingOriginalOvenRelight: OriginalOvenRelightFlight | null = null;
+  let originalOvenRelightSeq=0;
   let merchantShelf: MerchantShelfPanel | undefined;
   let merchantOwner: MerchantShelfOwner | null = null;
   let paintMerchantShelf: (() => void) | undefined;
@@ -723,6 +727,19 @@ function main(): void {
           if (inv.names !== undefined) alchemyPanel.learnNames(inv.names);
         },
         onActionResult: (r) => {
+          if (r.action==='CRAFT' && r.effect?.worksiteOp===ORIGINAL_TOAST_RELIGHT) {
+            const pending=pendingOriginalOvenRelight, effect=r.effect;
+            if (pending===null||effect===undefined||pending.owner!==originalOvenWelcome(false)||effect.ovenRelightRef!==pending.ref) return;
+            clearOriginalOvenRelight(pending);
+            const {id,x,y}=ORIGINAL_TOAST_OVEN;
+            const confirmed=r.ok===true&&r.kind==='OK'&&effect.id===id&&effect.x===x&&effect.y===y&&
+              effect.fireOut===false&&typeof effect.changed==='boolean';
+            lastNotice=confirmed ? (effect.changed===true ? '姜饼糖屋的炉火重新点着了。' : '炉火本来就亮着。') :
+              (r.ok===false&&typeof r.reason==='string' ? r.reason : '炉火结果暂未确认，请在炉旁重新查看。');
+            lastAction=lastNotice;
+            noticeSeq+=1;
+            return;
+          }
           // An untagged alchemy reply needs the one actual send on this admitted phone link.
           if (r.action === 'USE_ALCHEMY_FURNACE' && phoneAlchemyReceipt?.(r) === false) return;
           // A correlated shelf reply is never an old hotkey buy, a local grant or quest progress.
@@ -1368,9 +1385,69 @@ function main(): void {
   });
   touchBar.mount(root);
   /* 触屏合成 / 放置:桌面有 N / Q 键,与「采集 / 拾取」圆钮同一条规矩只在触屏挂;判定在 ui/craft_panel.ts、ui/place_tap.ts(有判据),这里只接端口。 */
+  function clearOriginalOvenRelight(flight:OriginalOvenRelightFlight|null):void {
+    if (flight===null||pendingOriginalOvenRelight!==flight) return;
+    pendingOriginalOvenRelight=null;
+    if (flight.timer!==undefined) clearTimeout(flight.timer);
+  }
+  // This is only display ownership and the last authoritative local foot.
+  // The native server rechecks the original body, dry terrain and the fire.
+  function originalOvenWelcome(near:boolean):typeof desktopCraftWelcome {
+    const current=session,w=desktopCraftWelcome,link=craftLabelLink,{id,x,y,roomId}=ORIGINAL_TOAST_OVEN;
+    if (current===null||w===null||current.state!=='live'||!current.ordinaryActionViewReady||
+        !current.connectionTerrain.ready||!seeded||handle.store.authorityStale||
+        link===null||link.firstWelcome!==w||link.session!==current||link.epoch!==current.epoch||
+        w.session!==current||w.epoch!==current.epoch||w.roomId!==roomId||w.roomId!==handle.store.state.roomId||
+        w.actorId!==handle.store.localPlayerId) return null;
+    if (!near) return w;
+    const me=handle.store.state.players.find(p=>p.id===w.actorId);
+    if (me===undefined||!(me.hp>0)||STATE_FLAG_NAMES[me.stateFlag]!=='NORMAL'||
+        ![me.x,me.y,me.z].every(Number.isFinite)) return null;
+    const foot=cellUnder(me),pose=cellUnder(predictor.pos);
+    if (Math.abs(foot.x-x)+Math.abs(foot.y-y)!==1||foot.x!==pose.x||foot.y!==pose.y) return null;
+    const terrain=current.connectionTerrain;
+    const tile=(wx:number,wy:number)=>{
+      const cx=Math.floor(wx/CHUNK_SIZE),cy=Math.floor(wy/CHUNK_SIZE);
+      const word=terrain.get(terrainChunkKey(cx,cy))?.tiles[(wy-cy*CHUNK_SIZE)*CHUNK_SIZE+wx-cx*CHUNK_SIZE];
+      return word===undefined?null:unpackTile(word);
+    };
+    const oven=tile(x,y),feet=tile(foot.x,foot.y);
+    return oven!==null&&feet!==null&&oven.obj===id&&!isFluidBase(oven.base)&&
+      !isFluidBase(feet.base)&&!isSolidObj(feet.obj)&&groundZOf(feet)===me.z&&groundZOf(oven)===me.z?w:null;
+  }
   const touchActions = createTouchActions({
     have: () => haveDetail,
     craft: (input) => actionEntry.craft(input),
+    originalOven: {
+      read: () => originalOvenWelcome(true),
+      relight: (painted) => {
+        const w=originalOvenWelcome(true);
+        if (w===null||w!==painted||originalOvenRelightSeq>=999_999_999) return 'not-sent';
+        if (pendingOriginalOvenRelight?.owner===w) return 'waiting';
+        clearOriginalOvenRelight(pendingOriginalOvenRelight);
+        const flight:OriginalOvenRelightFlight={owner:w,ref:String(++originalOvenRelightSeq)};
+        pendingOriginalOvenRelight=flight;
+        flight.timer=setTimeout(()=>{
+          if (pendingOriginalOvenRelight!==flight) return;
+          clearOriginalOvenRelight(flight);
+          if (originalOvenWelcome(false)!==w) return;
+          lastAction=lastNotice='炉火回执未到，结果未确认。没有耗料，可在炉旁手动查看。';
+          noticeSeq+=1;
+        },4500);
+        try {
+          if (!w.session.sendAction({action:'CRAFT',craftOp:ORIGINAL_TOAST_RELIGHT,ovenRelightRef:flight.ref})) {
+            clearOriginalOvenRelight(flight);
+            return 'not-sent';
+          }
+          lastAction='重新点火请求已发，等炉火回执。';
+          return 'sent';
+        } catch {
+          lastAction='重新点火结果未确认。没有耗料。';
+          // Keep this bounded correlation for a late ack. Never resend by itself.
+          return 'unknown';
+        }
+      },
+    },
     sow: () => {
       if (session?.ordinaryActionViewReady !== true || !seeded || handle.store.authorityStale) {
         return { sent: false, status: '播种：等本次连接的位置和背包同步后再试' };
@@ -2845,6 +2922,7 @@ function main(): void {
     npcPanel.dispose();
     touchBar.dispose();
     retireDesktopCraft = undefined;
+    clearOriginalOvenRelight(pendingOriginalOvenRelight);
     touchActions.dispose();
     window.removeEventListener('keydown', onAlchemyRecoveryKey, true);
     onAlchemyLinkLost = undefined;
