@@ -369,31 +369,99 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       try{return bamboo.read(h);}finally{busy=false;}
     },
   }):null;
+  /** Current original member and writer only. The original Boolean has no
+   * consumer. A private report is produced before a second wholly local tail,
+   * never a transferable grant. No caller supplies an actor or a method. */
+  function onOriginalPublished<T>(h:LowlandsHandle,c:C,unavailable:T,verified:T,
+      read?:((seat:TrustedDawnCreekSeat)=>T)):T {
+    if(draining||busy||!isOriginalDirectTlsHttp1Socket(c))return unavailable;
+    const slot=index.get(h),binding=slot?.binding,seat=slot?.seat,g=slot?.grant;
+    if(!slot||!binding||!seat||!g||binding.connection!==c||binding.handle!==h)return unavailable;
+    const local=()=>!draining&&!closed.has(c)&&isOriginalDirectTlsHttp1Socket(c)&&
+      slot.binding===binding&&slot.seat===seat&&slot.grant===g&&!slot.parked&&slots.get(g.actorId)===slot&&
+      physicalBindings.get(c)===slot&&index.get(h)===slot;
+    if(!local())return unavailable;
+    busy=true;
+    try{
+      const authenticated=pinOriginalLowlandsVerifiedTransport(host,originalRaw,c,g);
+      if(!authenticated||!local())return unavailable;
+      const native=runtime.pinOriginalPublishedCharacterWriter(seat,authenticated.installation);
+      const current=()=>authenticated.current()&&native?.()===true&&local();
+      if(!native||!current())return unavailable;
+      if(!read)return verified;
+      const changes=originalRaw.get('SELECT total_changes() AS observed',[])?.observed;
+      if(typeof changes!=='number'||!Number.isSafeInteger(changes)||changes<0)return unavailable;
+      const answer=read(seat);
+      // A report itself may consult authorized providers. Reaffirm current
+      // physical S/role/custody afterwards, then finish purely native/local.
+      const last=pinOriginalLowlandsVerifiedTransport(host,originalRaw,c,g);
+      return last!==null&&last.installation===authenticated.installation&&last.current()&&current()&&
+        originalRaw.get('SELECT total_changes() AS observed',[])?.observed===changes?answer:unavailable;
+    }catch{return unavailable;}finally{busy=false;}
+  }
+
+  const firstChapterUnavailable=()=>deny('original-first-chapter-unavailable');
+  function originalFirstChapter(h:LowlandsHandle,seat:TrustedDawnCreekSeat) {
+    if(seat.region==='dawn-town'){
+      const own=runtime.dawn.read(h);
+      if(own.status!=='own-dawn-opening')return firstChapterUnavailable();
+      let stage:'inspect-bucket'|'confirm-bucket-at-desk'|'choose-shift'|'take-original-post'|
+        'carry-original-post'|'workshop-shift'|'review-workshop-order'|'read-return-lamp'|
+        'keep-own-bookmark'|'original-bookmark-recorded';
+      if(own.bookmark)stage='original-bookmark-recorded';
+      else if(own.lamp)stage='keep-own-bookmark';
+      else if(own.shift!==null)stage='read-return-lamp';
+      else if(own.workshopReview)stage='review-workshop-order';
+      else if(!own.observed){
+        // Cannot guess phase zero when the original native reader did not
+        // distinguish a true repeat visit from a new character.
+        if(!('bucketStep' in own))return firstChapterUnavailable();
+        if(own.bucketStep==='inspect-original-bucket')stage='inspect-bucket';
+        else if(own.bucketStep==='confirm-at-original-desk')stage='confirm-bucket-at-desk';
+        else return firstChapterUnavailable();
+      }else if(own.route==='postal')stage=own.holdingPostal?'carry-original-post':'take-original-post';
+      else if(own.route==='workshop'&&own.workshopAvailable)stage='workshop-shift';
+      else stage='choose-shift';
+      return Object.freeze({status:'own-original-first-chapter' as const,region:'dawn-town' as const,stage,
+        workshopAvailable:own.workshopAvailable});
+    }
+    if(seat.region!=='creek-bay')return firstChapterUnavailable();
+    const own=runtime.creek.read(h);
+    if(own.status!=='own-creek-journal')return firstChapterUnavailable();
+    const {conditions:c,route}=own;
+    let stage:'observe-both-sites'|'observe-intake'|'observe-downstream'|'accept-route'|
+      'prepare-own-route'|'consult-intake-after-reclaim'|'do-own-route-work'|'witness-at-own-meter'|
+      'original-witness-recorded';
+    if(c.completed&&c.work!==null)stage='original-witness-recorded';
+    else if(c.work!==null)stage='witness-at-own-meter';
+    else if(!c.downstreamSeen&&!c.intakeSeen)stage='observe-both-sites';
+    else if(!c.downstreamSeen)stage='observe-downstream';
+    else if(!c.intakeSeen)stage='observe-intake';
+    else if(route===null)stage='accept-route';
+    else if(route==='courier'&&c.courierReclaimed)stage='consult-intake-after-reclaim';
+    else stage=c.prepared?'do-own-route-work':'prepare-own-route';
+    return Object.freeze({status:'own-original-first-chapter' as const,region:'creek-bay' as const,
+      stage,route,work:c.work,recordedPublicSupply:own.publicSupply.restored});
+  }
+
   return Object.freeze({
     normalEntry:false as const,
     ...(creekWindpassFirstLoop?{creekWindpassFirstLoop}:{}),
     ...(creekKilnSouthFirstLoop?{creekKilnSouthFirstLoop}:{}),
     ...(windpassBambooWalk?{windpassBambooWalk}:{}),
     attach,
-    /** An inert server-only read over this already-issued handle and the
-     * matching real direct-TLS connection. Not a credential, cacheable right,
-     * or substitute for any existing per-action writer/transaction check. */
+    /** An inert server-only read over this already-issued handle and matching
+     * real direct-TLS connection. It is not a cacheable writer permission. */
     confirmOriginalPublishedCharacterWriter(h:LowlandsHandle,c:C):boolean {
-      if(draining||busy||!isOriginalDirectTlsHttp1Socket(c))return false;
-      const slot=index.get(h),binding=slot?.binding,seat=slot?.seat,g=slot?.grant;
-      if(!slot||!binding||!seat||!g||binding.connection!==c||binding.handle!==h)return false;
-      const local=()=>!draining&&!closed.has(c)&&isOriginalDirectTlsHttp1Socket(c)&&
-        slot.binding===binding&&slot.seat===seat&&slot.grant===g&&!slot.parked&&slots.get(g.actorId)===slot&&
-        physicalBindings.get(c)===slot&&index.get(h)===slot;
-      if(!local())return false;
-      busy=true;
-      try{
-        const authenticated=pinOriginalLowlandsVerifiedTransport(host,originalRaw,c,g);
-        if(!authenticated||!local())return false;
-        const native=runtime.pinOriginalPublishedCharacterWriter(seat,authenticated.installation);
-        // No external verifier after the authentic middleware returns.
-        return native!==null&&authenticated.current()&&native()&&local();
-      }catch{return false;}finally{busy=false;}
+      return onOriginalPublished(h,c,false,true);
+    },
+    /** Existing D0/C1 facts only, for the future actual private server reader.
+     * Never serialize this adapter, add it to old /ws, or take IDs from clients. */
+    readOriginalFirstChapter(h:LowlandsHandle,c:C) {
+      const unavailable=firstChapterUnavailable();
+      if(!runtime.originalFirstChapterScope())return unavailable;
+      return onOriginalPublished<ReturnType<typeof originalFirstChapter>>(h,c,unavailable,unavailable,
+        seat=>originalFirstChapter(h,seat));
     },
     /** Stop transport admission first. Revoke grants at the provider and
      * sweep or explicitly leave each visit before starting the final saves.
