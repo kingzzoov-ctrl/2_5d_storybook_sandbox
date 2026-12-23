@@ -1,0 +1,311 @@
+/**
+ * Actual native gameplay for the new Salt Tide T4 annex only. A finite
+ * hand-transferred charge opens the keeper's shell; elapsed time or a
+ * water-looking wire tile alone never does. The old T3 installation is not
+ * a source, cooldown, quest, or writer for this local fight.
+ */
+import { TICK_HZ } from '../../shared/types/physics.ts';
+import { foodCombatInput } from '../../server/src/combat/cooking.ts';
+import { applyDamage, computeDamage, mobCombatProfile } from '../../server/src/combat/damage.ts';
+import { warnHitsPlayer } from '../../server/src/combat/vitals.ts';
+import { combatantStats } from '../../server/src/combat/weapons.ts';
+import { RoomRole, RoomStatus } from '../../server/src/db/repo.ts';
+import { rectWarn } from '../../server/src/mobs/geometry.ts';
+import { MemberPresence, RoomRuntime } from '../../server/src/net/room.ts';
+import { mulberry32, WorldSim } from '../../server/src/sim/world_sim.ts';
+import { losBlocked } from '../../server/src/world/vision.ts';
+import { bindSaltT4NativeCatch, prepareSaltT4NativeAnnex,
+  type SaltT4NativeSubject, type SaltT4Pulse } from './catch.ts';
+import { SALT_T3_T4_MAP, SALT_T3_T4_MODE, SALT_T3_T4_SEED } from './t3-t4-layout.ts';
+import { createNativeLaneCue, type LocalLaneCue } from './lane-cue.ts';
+import { SALT_T4_ANNEX_BIOME, SALT_T4_GUARD, SALT_T4_SPECIES, SALT_T4_WATER,
+  saltAnnexArena, saltAnnexDry } from './layout.ts';
+
+const ticks=(n:number)=>Math.ceil(n*TICK_HZ);
+const retryGap=ticks(1.1), waveLead=ticks(2.15), exposure=ticks(8.5), attackGap=ticks(.65);
+const center=([x,y]:readonly [number,number])=>Object.freeze({x:x+.5,y:y+.5,z:0});
+const guard=center(SALT_T4_GUARD.anchor), token=center(SALT_T4_GUARD.token);
+const station=center(SALT_T4_WATER.foot), id='r2-salt-t4-catch-keeper';
+const lanes=[
+  Object.freeze({name:'浅岸线',x:59.5,y:30.5}),
+  Object.freeze({name:'正闸线',x:59.5,y:32.5}),
+  Object.freeze({name:'外盐线',x:59.5,y:33.5}),
+] as const;
+const requestId=(s:unknown):s is string=>typeof s==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(s);
+const deny=<R extends string>(reason:R)=>Object.freeze({ok:false as const,reason});
+type Cap='read'|'challenge'|'work'|'strike'|'scheduler'|'deliver'|'wildlife';
+export type SaltT4EncounterAuthority<S extends object>=Readonly<{
+  current(s:S):SaltT4NativeSubject|null;
+  may(s:S,cap:Cap):boolean;
+  /** Native owner must retain its own unknown and stop writing, not roll back two hot slots from a copy. */
+  retainUnknown(s:S):void;
+}>;
+type Prepared=ReturnType<typeof prepareSaltT4NativeAnnex>;
+type Position=Readonly<{x:number;y:number;z:number}>;
+type Phase='waiting'|'shielded'|'warning'|'exposed'|'paused'|'downed'|'exhausted'|'defeated'|'held';
+type WaveFact=Readonly<{
+  frame:number; sequence:number; outcome:'off-lane'|'occluded'|'iframe'|'hit'|'undelivered'|'vented'; hpLoss:number;
+}>;
+const bindOnce=new WeakSet<WorldSim>();
+
+/** Week-one private assembler target. Do not construct a second WorldSim or
+ * infer an owner from a packet. The final in-process room/writer launcher
+ * intentionally lives elsewhere. */
+export function bindSaltT4Encounter<S extends object>(
+  source:Prepared,room:RoomRuntime,seat:S,owner:SaltT4EncounterAuthority<S>,
+) {
+  const {world,mode,mapVersion,seed,scene}=source,{grid,fluid,physics,vitals}=world,state=room.state,members=room.members;
+  const edition=mode===SALT_T3_T4_MODE&&mapVersion===SALT_T3_T4_MAP&&seed===SALT_T3_T4_SEED;
+  if (Object.getPrototypeOf(world)!==WorldSim.prototype||Object.getPrototypeOf(room)!==RoomRuntime.prototype||
+      !edition||scene.mapVersion!==mapVersion||source.publicEntry!==false||world.roomId!==room.id||
+      room.worldSaveHost!==world||world.sizeCells!==104||world.worldSeed!==seed||
+      world.biomeName!==SALT_T4_ANNEX_BIOME||!world.terrainCollision||bindOnce.has(world)||
+      !Number.isSafeInteger(world.frame)||world.frame<0) return null;
+  const readOwner=(s:S):SaltT4NativeSubject|null=>{
+    if(s!==seat)return null;
+    try{return owner.current(s);}catch{return null;}
+  };
+  const first=readOwner(seat);
+  if(!first||first.roomId!==room.id||first.frame!==world.frame||
+     !Number.isSafeInteger(first.visit)||first.visit<1)return null;
+  const {actorId,member,body,visit}=first;
+  const row=state.players.length===1&&state.players[0]?.id===actorId?state.players[0]:undefined;
+  const health=vitals.get(actorId);
+  if(!row||health===null)return null;
+  const v=health,clock=createNativeLaneCue(world.frame),random=mulberry32(seed^0x43415443);
+  let phase:Phase='waiting', closed=false, busy=false, seenFrame=world.frame, waveIndex=0, nextWave=0,
+    exposedUntil=0,nextStrike=0,hp:number=SALT_T4_GUARD.hp, lastWave:WaveFact|null=null,
+    exposingPulse:SaltT4Pulse|null=null;
+  const strokes=new Map<string,SaltT4Pulse>();
+  const exactRoom=()=>room.status===RoomStatus.OPEN&&room.state===state&&state.roomId===room.id&&room.members===members&&
+    room.worldSaveHost===world&&world.roomId===room.id&&world.grid===grid&&world.fluid===fluid&&
+    world.physics===physics&&world.vitals===vitals;
+  function position(s:S):Position|null {
+    if(closed||phase==='held'||!exactRoom())return null;
+    const q=readOwner(s);
+    if(!q||q.actorId!==actorId||q.visit!==visit||q.roomId!==room.id||q.frame!==world.frame||
+       q.member!==member||q.body!==body||members.size!==1||members.get(actorId)!==member||member.userId!==actorId||
+       !member.connected||member.role!==RoomRole.OWNER||room.memberPresence(member)!==MemberPresence.ACTIVE||
+       state.players.length!==1||state.players[0]!==row||body.id!==actorId||physics.bodies.get(actorId)!==body||
+       vitals.get(actorId)!==v||world.isPlayerAfk(actorId)||!exactRoom())return null;
+    const p=world.playerPosition(actorId);
+    return p&&p.x===body.x&&p.y===body.y&&p.z===body.z&&[p.x,p.y,p.z].every(Number.isFinite)&&
+      p.x>=0&&p.y>=0&&p.x<104&&p.y<72?p:null;
+  }
+  const allow=(s:S,cap:Cap)=>{
+    if(s!==seat)return false;
+    try{return owner.may(s,cap)===true;}catch{return false;}
+  };
+  const atFrame=(s:S,cap:Cap)=>{
+    if(busy||!allow(s,cap)||world.frame!==seenFrame)return null;
+    return position(s);
+  };
+  const dry=(p:Position)=>saltAnnexDry(grid.fieldsAt(Math.floor(p.x),Math.floor(p.y)))&&
+    fluid.amountAt(Math.floor(p.x),Math.floor(p.y))===0;
+  const arena=(p:Position)=>{
+    if(!saltAnnexArena(p.x,p.y))return false;
+    const x=Math.floor(p.x),y=Math.floor(p.y),[sx,sy]=SALT_T4_WATER.prompt;
+    if(x!==sx||y!==sy)return dry(p);
+    const t=grid.fieldsAt(x,y);
+    return t.obj===SALT_T4_WATER.obj&&saltAnnexDry({...t,obj:0})&&!grid.isSolidAt(x,y)&&fluid.amountAt(x,y)===0;
+  };
+  const clear=(a:Position,b:Position)=>!losBlocked(a.x,a.y,b.x,b.y,
+    (x,y)=>x<0||x>=104||y<0||y>=72||grid.isSolidAt(x,y));
+  const live=()=>Number.isFinite(v.hp)&&v.hp>0&&!v.downed;
+  const exactGround=(p:Position)=>p.z===0&&arena(p)&&world.bodyStateOf(actorId)==='NORMAL'&&live();
+  const stop=(next:Phase)=>{phase=next;clock.cancel();if(next!=='exposed')exposingPulse=null;};
+  const hold=(s:S)=>{
+    stop('held');
+    try{owner.retainUnknown(s);}catch{/* Local hold is sticky even if the assembler also failed. */}
+  };
+  const engaged=()=>phase==='shielded'||phase==='warning'||phase==='exposed';
+
+  if(!position(seat)||!dry(guard)||!dry(token)||!dry(station)||!clear(token,guard))return null;
+  const water=bindSaltT4NativeCatch(source.handle,room,seat,{
+    current:readOwner,
+    mayTransfer:s=>busy&&allow(s,'work'),
+    mayConsume:s=>busy&&allow(s,'work'),
+    retainUnknown:hold,
+  });
+  if(!water)return null;
+  bindOnce.add(world);
+
+  function afterActualFrame(s:S, previousNativeFrame:number):boolean {
+    if(busy||!allow(s,'scheduler')||closed||phase==='held'||world.frame===seenFrame)return false;
+    const frame=world.frame;
+    if(previousNativeFrame!==seenFrame||frame!==seenFrame+1||!Number.isSafeInteger(frame)){
+      hold(s);return false;
+    }
+    busy=true;
+    try{
+      const p=position(s);
+      if(!p){hold(s);return false;}
+      seenFrame=frame;
+      if(engaged()){
+        if(v.downed)stop('downed');
+        else if(!live()||!dry(guard)){hold(s);return false;}
+        else if(!arena(p))stop('paused');
+        else if(!water.inspect(s)){hold(s);return false;}
+      }
+      const beat=clock.afterFrame(frame);
+      if(beat.kind==='gap'){hold(s);return false;}
+      if(beat.kind!=='waiting'){
+        if(phase!=='warning'){hold(s);return false;}
+        const cue=beat.cue;
+        let outcome:WaveFact['outcome'],hpLoss=0;
+        if(beat.kind==='not-delivered')outcome='undelivered';
+        else if(!warnHitsPlayer(cue.geometry,p.x,p.y,p.z))outcome='off-lane';
+        else if(!clear(guard,p))outcome='occluded';
+        else {
+          // Real authoritative health, ordinary native invulnerability and normal next slow-frame downed handling.
+          const old=v.hp;
+          const hit=vitals.applyHit(id,actorId,SALT_T4_GUARD.level,world.mobDamageMulFor(actorId),
+            Math.hypot(guard.x-p.x,guard.y-p.y));
+          hpLoss=old-v.hp;
+          if(hpLoss===0&&!hit.blockedByIframe){hold(s);return false;}
+          outcome=hpLoss>0?'hit':'iframe';
+        }
+        lastWave=Object.freeze({frame,sequence:cue.sequence,outcome,hpLoss});
+        if(v.downed)stop('downed');
+        else{stop('shielded');nextWave=frame+retryGap;}
+      }
+      if(phase==='exposed'&&frame>=exposedUntil){
+        const state=water.inspect(s);
+        if(!state){hold(s);return false;}
+        stop(state.remaining===0?'exhausted':'shielded');
+        nextWave=frame+retryGap;
+      }
+      if(phase==='shielded'&&frame>=nextWave&&clear(guard,p)){
+        const state=water.inspect(s);
+        if(!state){hold(s);return false;}
+        if(state.remaining===0)stop('exhausted');
+        else {
+          const lane=lanes[(state.receiver/SALT_T4_WATER.stroke+waveIndex)%lanes.length]!;
+          const geometry=rectWarn(lane.x,lane.y,3.4,.38,0,waveLead/TICK_HZ);
+          if(!clock.issue(frame,lane.name,{...geometry,zTolerance:.65},waveLead)){hold(s);return false;}
+          waveIndex=(waveIndex+1)%lanes.length;
+          phase='warning';
+        }
+      }
+      if(!position(s)){hold(s);return false;}
+      return true;
+    }catch{hold(s);return false;}
+    finally{busy=false;}
+  }
+
+  function challenge(s:S) {
+    const p=atFrame(s,'challenge');
+    if(!p||!exactGround(p)||Math.hypot(p.x-token.x,p.y-token.y)>.55||
+       !dry(token)||!dry(guard)||!clear(p,guard))return deny('stand-on-keeper-dry-token-foot');
+    if(phase!=='waiting'&&phase!=='paused'&&phase!=='downed')return deny('keeper-cannot-be-challenged-now');
+    const state=water.inspect(s);
+    if(!state||state.remaining<=0)return deny('no-authoritative-sluice-charge');
+    // Never replenish the pressurized catch or the keeper by walking out and back.
+    stop('shielded');
+    nextWave=world.frame+retryGap;
+    return Object.freeze({ok:true as const,id,hp,remaining:state.remaining});
+  }
+
+  function crank(s:S,request:unknown) {
+    const p=atFrame(s,'work');
+    if(!p||!requestId(request))return deny('no-current-keeper-sluice-request');
+    if(strokes.has(request))return deny('original-sluice-pulse-already-spent');
+    const cue=clock.read(world.frame);
+    if(!exactGround(p)||!dry(station)||Math.abs(p.x-station.x)>.25||Math.abs(p.y-station.y)>.25||
+       phase!=='warning'||!cue||!clock.actionable(world.frame,cue))return deny('wait-for-delivered-pressure-warning-at-the-lever');
+    busy=true;
+    let attempted=false;
+    try{
+      const result=water.transfer(s,request);
+      if(result.status!=='own-salt-t4-pulse')return deny(result.reason);
+      attempted=true;
+      const receipt=result.receipt;
+      const now=position(s);
+      if(!now||now.x!==p.x||now.y!==p.y||now.z!==p.z||!exactGround(now)||
+         !clock.actionable(world.frame,cue)||!water.consumeOwnPulse(s,receipt)){
+        hold(s);return deny('new-physical-release-unconfirmed');
+      }
+      strokes.set(request,receipt);
+      stop('exposed');
+      exposingPulse=receipt;
+      exposedUntil=world.frame+exposure;
+      lastWave=Object.freeze({frame:world.frame,sequence:cue.sequence,outcome:'vented',hpLoss:0});
+      return Object.freeze({ok:true as const,id,exposedUntil,pulse:receipt});
+    }catch{if(attempted)hold(s);return deny('physical-release-unavailable');}
+    finally{busy=false;}
+  }
+
+  function attack(s:S,target:unknown){
+    const p=atFrame(s,'strike');
+    if(!p||!exactGround(p)||target!==id||phase!=='exposed'||world.frame>=exposedUntil||
+       !dry(guard)||!clear(p,guard))return deny('keeper-plate-not-released');
+    const contents=water.inspect(s),pulse=exposingPulse;
+    if(!pulse||!contents||contents.source!==pulse.sourceAfter||contents.receiver!==pulse.receiverAfter){
+      hold(s);return deny('physical-release-source-lost');
+    }
+    if(world.frame<nextStrike)return deny('own-keeper-strike-recovering');
+    if(world.profileOf(actorId).wearing.length!==0)return deny('keeper-accepts-only-empty-hands');
+    const profile=mobCombatProfile({id,name:SALT_T4_GUARD.title,level:SALT_T4_GUARD.level,hp},
+      {maxHp:SALT_T4_GUARD.hp,isBoss:true});
+    const result=computeDamage({attacker:combatantStats(world.levelOf(actorId),[],foodCombatInput(world.buffsOf(actorId))),
+      target:profile,weapon:null,skill:null,critRoll:random(),dodgeRoll:random(),
+      distance:vitals.blindOf(actorId)>0?Infinity:Math.hypot(guard.x-p.x,guard.y-p.y)});
+    if(!Number.isFinite(result.finalDamage)||result.finalDamage<0)return deny('own-keeper-damage-unknown');
+    const after=applyDamage(profile,result).target.hp, old=hp;
+    if(!Number.isFinite(after)||after<0||after>old)return deny('own-keeper-damage-unconfirmed');
+    nextStrike=world.frame+attackGap;
+    hp=after;
+    if(hp===0)stop('defeated');
+    return Object.freeze({ok:true as const,id,hpLoss:old-hp,outOfReach:result.outOfReach,defeated:hp===0});
+  }
+
+  function attackWildlife(s:S,target:unknown) {
+    const p=atFrame(s,'wildlife');
+    if(!p||!live()||world.bodyStateOf(actorId)!=='NORMAL'||typeof target!=='string'||target.length>96||
+       world.profileOf(actorId).wearing.length!==0)return deny('no-current-native-annex-wildlife-attack');
+    const mob=world.listWildlife().find(w=>w.id===target&&SALT_T4_SPECIES.some(species=>species===w.mobId));
+    if(!mob)return deny('not-an-actual-annex-wildlife-target');
+    busy=true;
+    try {
+      // Native damage, cooldown and death; the exact joint world never settles rewards.
+      const verdict=room.applyAttack(actorId,0,mob.id,false),after=position(s);
+      if(!after||world.frame!==seenFrame){hold(s);return deny('native-annex-wildlife-unconfirmed');}
+      return Object.freeze({ok:true as const,verdict});
+    }catch{hold(s);return deny('native-annex-wildlife-unconfirmed');}
+    finally{busy=false;}
+  }
+
+  return Object.freeze({
+    mapVersion,
+    read(s:S){
+      const p=atFrame(s,'read');
+      if(!p)return null;
+      return Object.freeze({frame:world.frame,position:Object.freeze({...p}),hp:v.hp,downed:v.downed,
+        keeper:Object.freeze({id,title:SALT_T4_GUARD.title,hp,maxHp:SALT_T4_GUARD.hp,phase,position:guard,lastWave,
+          warning:phase==='warning'&&arena(p)&&live()?clock.read(world.frame):null,
+          exposedUntil:phase==='exposed'?exposedUntil:null}),
+        token,station,water:water.inspect(s),
+        hint:'看清哪条线承压再拨闸；水量只够三拨。甲片抬起才近身，失手可从原高岸干路退回。'});
+    },
+    challenge,crankOwn:crank,attackKeeper:attack,attackWildlife,afterActualFrame,
+    deliveredWarning(s:S,cue:LocalLaneCue):boolean{
+      const p=atFrame(s,'deliver');
+      return p!==null&&arena(p)&&live()&&phase==='warning'&&clock.delivered(world.frame,cue);
+    },
+    close(){closed=true;clock.cancel();water.close();},
+  });
+}
+
+/** Actual private assembly port: all downstream methods share this one native
+ * WorldSim. It does not admit anyone; the owner of a real original room and
+ * visit supplies the scope when (and only when) the new edition is approved. */
+export function prepareSaltT4PrivateEncounter(spec:Parameters<typeof prepareSaltT4NativeAnnex>[0]) {
+  const source=prepareSaltT4NativeAnnex(spec);
+  return Object.freeze({
+    world:source.world,scene:source.scene,entry:source.entry,mode:source.mode,seed:source.seed,
+    mapVersion:source.mapVersion,publicEntry:false as const,
+    bind<S extends object>(room:RoomRuntime, seat:S, owner:SaltT4EncounterAuthority<S>){
+      return bindSaltT4Encounter(source,room,seat,owner);
+    },
+  });
+}
