@@ -205,11 +205,15 @@
 
 **溪湾本人下游水尺原见证：** [#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 已合：现有溪湾本人 C1 下游水尺原见证，仅核实际同人、当前访、原生房/身体/水尺及同原根的真提交；不加任务、物资、奖励、队伍或门，历史原读保持。仅静审，未运行。
 
-**潮盐专库 T3/T4 联合玩法：** [#856](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/856) 按窄批准已合。[独立专库](docs/R2-SALT-TIDE-PRIVATE-T3-T4-NATIVE.md)保留两处真实独立水源。仅限显式选择的新潮盐专库：同一原生房内分别核 T3 独立水口的真故障／放水和 T4 独立水闸守望，旧 480 水盆不动。原野怪实伤、倒下和回收保留，不发经验、掉落、赛局分或主线击杀事件；无通行、运输或普通入口，未建库、启用或运行；原入席首访礼包另作窄修。
+**潮盐专库 T3/T4 联合玩法：** [#856](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/856) 按窄批准已合。[独立专库](docs/R2-SALT-TIDE-PRIVATE-T3-T4-NATIVE.md)保留两处真实独立水源。仅限显式选择的新潮盐专库：同一原生房内分别核 T3 独立水口的真故障／放水和 T4 独立水闸守望，旧 480 水盆不动。原野怪实伤、倒下和回收保留，不发经验、掉落、赛局分或主线击杀事件。[#859](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/859) 仅本专库的本人首访从确证空包入席，不发起始礼包；普通版礼物不变。无通行、运输或普通入口，未建库、启用或运行。
 
 **溪湾独立双人工单：** [#854](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/854) 仅新专库，两人分别同意、完成本人本访实工，第三人先做原供水；不代本人水尺/主线，不发新奖励或新增普通组队。未启用或运行。
 
 **晨曦原邮递提交：** [#857](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/857) 本人到同访原外桥 #516，原阶段真提交并回读才确认；旧木班待审仍优先。仅静审，未运行。
+
+**溪湾原看水和接单：** [#860](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/860) 仅原生同人同访原两处看水、原台首次受理，原主库真提交回读后确认；旧换线、双人、下游见证不变。仅静审，未运行。
+
+**手机红砖陈列提示：** [#861](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/861) 仅显式原内存主世界，固定红砖实制成功但未入陈列时说明准确，不改原配方/支付、文件房 #709 或失败。未运行。
 
 **河原居民原生窄端口：** [#841](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/841) 已合：既有明确非交易的河原私版名册使用原生世界的真实移动、地形和到岗读口，不带原采猎、配方或食物端口；原本人活体、脑状态、日班和普通默认行为不改，不新增居民或打开晨曦。仅静审，未运行。
 
