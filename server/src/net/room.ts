@@ -4517,6 +4517,13 @@ export class RoomRuntime {
     return /^r2:dawn:[A-Za-z0-9._-]{1,88}$/.test(this.id)?this.pinOriginalNativeStoryActor(db,world,actorId):null;
   }
 
+  /** Original formal Lowlands only: a detached-visit checkpoint can pin
+   * the current native member/body even when that character is downed. */
+  pinOriginalDetachedLowlandsActor(db:DbLike,world:WorldSim,actorId:string):(()=>boolean)|null {
+    return /^r2:(?:dawn|creek|orchard):[A-Za-z0-9._-]{1,88}$/.test(this.id)
+      ?this.pinOriginalNativeStoryActor(db,world,actorId):null;
+  }
+
   private pinOriginalNativeStoryActor(db:DbLike,world:WorldSim,actorId:string):(()=>boolean)|null {
     if(this.db!==db||this.worldSaveHost!==world)return null;
     const state=this.state,member=this.visitLedgers.get(actorId),generation=this.memberGens.get(actorId);
