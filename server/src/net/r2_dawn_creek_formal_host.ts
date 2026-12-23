@@ -17,7 +17,8 @@ import { exactOriginalCreekWitnessTable } from '../db/r2_native_creek_witness_sc
 import type { OrchardChapterRoot } from '../quests/r2_orchard_first_chapter.ts';
 import { DAWN_TOWN_NODES } from '../world/chapters/dawn_town_scene.ts';
 import { DAWN_CREEK_THRESHOLDS as pads } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
-import { installFormalCreekChapter, FORMAL_CREEK_REGISTRATION, type FormalCreekHost } from '../quests/r2_creek_bay_chapter.ts';
+import { installFormalCreekChapter, FORMAL_CREEK_REGISTRATION, type FormalCreekHost,
+  type CreekEarlyChapterOperation } from '../quests/r2_creek_bay_chapter.ts';
 import { bindR2RegionContent, R2_REGION_CONTENT_REVISION, R2_REGION_NAMESPACE,
   type R2ContentHostPort, type R2OpenedContentDomain } from '../world/r2_region_content_registry.ts';
 
@@ -306,6 +307,23 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
         const current=(inside:boolean)=>
           exactOriginalCreekWitnessTable(db,'r2_dawn_creek_active_visit',activeVisitDdl,true,true)&&native.current(inside);
         return current(false)?Object.freeze({revision:native.revision,current}):null;
+      },
+    }:{}),
+    ...(host.creek.pinOwnEarlyChapterAction?{
+      pinOwnEarlyChapterAction(s:S,a:string,operation:CreekEarlyChapterOperation){
+        if(dawnCreekTransactionState(db)!=='idle'||!joint())return null;
+        const visit=readVisit(a),west=incoming(a);
+        const native=host.creek.pinOwnEarlyChapterAction?.(s,a,operation);
+        if(visit?.region!==creek||!west||!native||native.visit!==visit.visit)return null;
+        const current=(inside:boolean)=>{
+          if(!native.current(inside)||!exactOriginalCreekWitnessTable(db,'r2_dawn_creek_active_visit',activeVisitDdl,true,true))return false;
+          // Existing personal West origin, including original return checks, never a teammate's pass.
+          const live=readVisit(a),original=incoming(a);
+          return live?.region===creek&&live.visit===visit.visit&&live.mapVersion===visit.mapVersion&&
+            live.returnPosition.x===visit.returnPosition.x&&live.returnPosition.y===visit.returnPosition.y&&
+            original?.westId===west.westId&&native.current(inside);
+        };
+        return current(false)?Object.freeze({...native,current}):null;
       },
     }:{}),
     pinOwnD3Recovery:(s,pin,fact)=>joint()?host.creek.pinOwnD3Recovery?.(s,pin,fact)??null:null,
