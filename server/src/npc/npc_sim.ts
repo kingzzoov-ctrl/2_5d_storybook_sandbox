@@ -491,7 +491,7 @@ export interface NpcSim {
    */
   engage(npcId: string, nowMs: number): boolean;
   /** 仅接收普通子代调度器在原走动名册更新后读到的已提交成年；不写档或重载。 */
-  projectCommittedChildAdult(room: string, birthNpcId: string): void;
+  projectCommittedChildAdult(room: string, birthNpcId: string, confirmed?: (bornAtMs: number) => boolean): void;
   /** 只接本房原成年席位真出生继任的已提交回执；不写档或重载。 */
   projectCommittedOrdinarySeatXp(progress: CommittedOrdinarySeatXp): void;
   /** 把所有已加载 NPC 的进度写回(关服 / 换房前调用)。 */
@@ -2420,11 +2420,19 @@ export function createNpcSim(
       return true;
     },
 
-    projectCommittedChildAdult(room: string, birthNpcId: string): void {
+    projectCommittedChildAdult(room: string, birthNpcId: string, confirmed?: (bornAtMs: number) => boolean): void {
       if (ordinaryBirthStage?.roomId !== room || roomId !== room) return;
-      const a = agents.find(actor => actor.npcId === birthNpcId && actor.confirmedBirthNpcId === birthNpcId &&
+      const live = agents;
+      const a = live.find(actor => actor.npcId === birthNpcId && actor.confirmedBirthNpcId === birthNpcId &&
         actor.stage === 'CHILD' && !actor.gone && actor.hp > 0);
-      if (a !== undefined) a.stage = 'ADULT';
+      if (a === undefined) return;
+      if (confirmed !== undefined) {
+        const mark = craftBirthMarks?.get(a);
+        if (mark === undefined || mark.roomId !== room || mark.birthNpcId !== birthNpcId ||
+            !confirmed(mark.bornAtMs) || agents !== live || craftBirthMarks?.get(a) !== mark ||
+            a.stage !== 'CHILD' || a.gone || !(a.hp > 0)) return;
+      }
+      a.stage = 'ADULT';
     },
 
     projectCommittedOrdinarySeatXp(progress: CommittedOrdinarySeatXp): void {
