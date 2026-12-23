@@ -73,6 +73,8 @@
 
 **原私有连接：** [#750](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/750) 已合：原受信物理连接、原持久访次和活体写者全核通过且原柄仍有效时，非恢复重复接入沿用原柄；不同连接、过门、核账和新授撤权原路。仅静审，未运行。
 
+**原连接与离席结档：** [#868](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/868) 只记录真实服务端物理连接自身关闭，首次未得句柄或过门废旧句柄时也适用；不从断线推定撤权，旧句柄不影响新席。[#870](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/870) 仅原受信晨曦、溪湾、河原本人在宽限或已明确撤权时，真倒地才按原访同房结档；先核真实有限坐标，事务中和提交后核 HP=0 与三坐标。宽限保同一身体，只有明确撤权且已确证才按原路摘席；不复活、不增加普通入口。仅独审，未运行或接入真实网络。
+
 **普通吐司保料：** [#751](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/751) 已合：普通 #602 原配方（#163×2→#602×1）仅在已确认同席实包与旧热总量不一、扣料能过但产物和退款都确证超容量时，扣前拒绝保两份面粉。其余制作与消费不变，未证实炉运行。仅静审，未运行。
 
 **河原原生帧：** [#752](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/752) 已合：河原显式空名册也必须等本挂接原生首个真节拍，才确认当前附近为空；非空、合法空表、当前访次与四岗原读口不变。仅静审，未运行。
@@ -220,6 +222,12 @@
 **普通成年后辈性格：** [#864](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/864) 原近景同本人已成年、原采集制作合法且分差接近时，从已有性格取舍，不新增岗位或库写；未运行。
 
 **手机悬赏头顶标记：** [#865](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/865) 同本人实际原悬赏列表和背包读回，旧提示退去后等待旧刷新；不改变服务端、价格、奖励或权限，未运行。
+
+**溪湾 D1 原准备和实装出工：** [#867](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/867)／[#869](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/869) 原台真持料和真实地图边界，[#872](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/872)／[#873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/873) 原同号装板出工真提交、旧回补走原核法；不重扣、重开水或添加奖励。未运行。
+
+**普通普攻旧目标保护：** [#871](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/871) 原生失活目标按原缺目标处理，不改真实活怪或技能，未运行。
+
+**普通成年后辈果酱与经验同账：** [#874](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/874) 原材料、产物及原经验真同根；未知事务非确证 idle 时隔离同原连接写入，不补发、重放。正式家户仍未接，未运行。
 
 **河原居民原生窄端口：** [#841](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/841) 已合：既有明确非交易的河原私版名册使用原生世界的真实移动、地形和到岗读口，不带原采猎、配方或食物端口；原本人活体、脑状态、日班和普通默认行为不改，不新增居民或打开晨曦。仅静审，未运行。
 
