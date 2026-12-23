@@ -153,6 +153,7 @@ import { bindNativeLongPlayerSnapshotOmission, WorldSim, type NativeBasicWildlif
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
 import type { StorefrontActionContext } from './actions/buy_item.ts';
 import type { NativeBrickOverflowReadPort } from './actions/use_alchemy_furnace.ts';
+import type { NativeToastOvenReadPort } from './actions/craft.ts';
 import type { PickupFullReadPort, PickupGroundPrefixPort } from './actions/material.ts';
 import { tameOwnerOf } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
@@ -5510,6 +5511,8 @@ export class RoomRuntime {
     const storefront = action === RoomAction.BUY_ITEM ? rt.storefrontAdmissions.get(payload) : undefined;
     const brickRead = action === RoomAction.USE_ALCHEMY_FURNACE && rt.swordSource === null
       ? (host:WorldSaveHost)=>rt.nativeBrickOverflowReadFor(actorId)?.(host)===true : undefined;
+    const toastOven = action === RoomAction.CRAFT && payload.itemId === 602 && craftInventory !== undefined &&
+      rt.swordSource === null ? (host:WorldSaveHost)=>rt.nativeToastOvenReadFor(actorId)?.(host)??null : undefined;
     const pickupPrefix = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined
       ? rt.pickupGroundPrefixFor(actorId) : undefined;
     const pickupFull = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined &&
@@ -5518,9 +5521,10 @@ export class RoomRuntime {
     const rewardUnread = rewardSeat === undefined ? undefined : rt.npcRewardUnreadSeats.get(rewardSeat);
     const ctx: ActionContext & ItemReadPort & CarryCapacityPort &
       Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort & PickupFullReadPort &
-        NpcRewardHoldPort & NativeBrickOverflowReadPort> = {
+        NpcRewardHoldPort & NativeBrickOverflowReadPort & NativeToastOvenReadPort> = {
       ...(storefront !== undefined && storefront.actorId === actorId ? { admittedStorefront: storefront.current } : {}),
       ...(brickRead === undefined ? {} : { readExactNativeBrickDoubleOverflow: brickRead }),
+      ...(toastOven === undefined ? {} : { readExactNativeToastOven: toastOven }),
       ...(pickupPrefix === undefined ? {} : { readPickupGroundPrefix: pickupPrefix }),
       ...(pickupFull === undefined ? {} : { pickupOneKnownFull: pickupFull }),
       ...(rewardSeat === undefined || rewardUnread === undefined ? {} : {
@@ -6364,6 +6368,49 @@ export class RoomRuntime {
       }
     }
     return local;
+  }
+
+  /** Pin the actual original foot first. A physically confirmed site cannot
+   * fall into the generic debit path merely because this person's bag is unknown. */
+  private nativeToastOvenReadFor(actorId:string):NativeToastOvenReadPort['readExactNativeToastOven']|undefined {
+    const native=nativeV1PickupRooms.get(this),seat=this.members.get(actorId),generation=this.memberGens.get(actorId);
+    if (native===undefined || this.id!=='play' || this.swordSource!==null || seat?.connected!==true ||
+        generation===undefined) return undefined;
+    const {host,db}=native, raw=db.connection(),state=this.state,tick=state.meta.tick,frame=host.frame,grid=host.grid;
+    const physics=host.physics,body=physics.bodies.get(actorId),player=this.playerState(actorId);
+    if (body?.id!==actorId || player?.id!==actorId) return undefined;
+    return (observed)=>{
+      const here=()=>observed===host && this.worldSaveHost===host && this.db===db && this.swordSource===null &&
+        db.connection()===raw && this.status===RoomStatus.OPEN && host.roomId===this.id && this.state===state &&
+        state.roomId===this.id && tick===state.meta.tick && frame===host.frame && grid===host.grid &&
+        physics===host.physics && physics.bodies.get(actorId)===body && this.playerState(actorId)===player &&
+        this.members.get(actorId)===seat && seat.userId===actorId && seat.connected && this.memberGens.get(actorId)===generation;
+      let site:ReturnType<WorldSim['readOriginalV1ToastOven']>;
+      try{
+        if (!here() || host.readOriginalV1ToastOven!==WorldSim.prototype.readOriginalV1ToastOven) return null;
+        site=WorldSim.prototype.readOriginalV1ToastOven.call(host,this.id,actorId);
+      }catch{return null;}
+      const actual=site;
+      if (actual===null) return null;
+      const unconfirmed=()=>Object.freeze({kind:'unconfirmed' as const,x:actual.x,y:actual.y,current:()=>false});
+      try{
+        if (!here() || !actual.current()) return unconfirmed();
+        const files=raw.all('PRAGMA database_list',[]), main=files[0];
+        // A confirmed native in-memory DB is still the old memory path.
+        if (files.length===1 && main?.name==='main' && (main.file==='' || main.file===':memory:')) return null;
+        if (files.length!==1 || main?.name!=='main' || typeof main.file!=='string') return unconfirmed();
+        const bag=this.ordinaryStarterReads.get(seat);
+        if (bag===undefined || bag.generation!==generation || bag.uncertain || this.visitLedgers.has(actorId)) return unconfirmed();
+        const current=()=>{
+          try{return here()&&actual.current()&&raw.nativeTransactionStatusSupported===true&&raw.isTransactionActive?.()===false&&
+            this.memberPresence(seat)===MemberPresence.ACTIVE&&this.ordinaryStarterReads.get(seat)===bag&&
+            !bag.uncertain&&!this.visitLedgers.has(actorId)&&
+            !host.ordinaryAssetCommitUnknownFor(db,this.id);}
+          catch{return false;}
+        };
+        return current()?Object.freeze({...actual,current}):unconfirmed();
+      }catch{return unconfirmed();}
+    };
   }
 
   /** Same real native Room/body and capacity read as the split furnace debits.
