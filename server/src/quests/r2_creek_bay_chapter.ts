@@ -55,10 +55,11 @@ type P={x:number;y:number;z:number};
 export type CreekD2RecoveryPin=Readonly<{actor:string;visit:number;position:P}>;
 export type CreekMinimumWitnessPin=Readonly<{revision:number;current(inside:boolean):boolean}>;
 type CreekEarlyChapterMark='downstream'|'intake';
+type CreekOriginalD3Survey=Readonly<{kind:'d3-original-survey';token:string}>;
 export type CreekEarlyChapterOperation=Readonly<{kind:'observe';mark:CreekEarlyChapterMark}|{kind:'accept';route:R2Ch01Route}>;
 type CreekOriginalD2Sluice=Readonly<{kind:'d2-original-sluice';revision:number;requestId:string}>;
 export type CreekNativeStoryBodyOperation=CreekEarlyChapterOperation|Readonly<{kind:'d1-original-fit'|'d2-original-receive'}>|
-  Readonly<{kind:'d1-original-install';revision:number;terrainRevision:number}>|
+  Readonly<{kind:'d1-original-install';revision:number;terrainRevision:number}>|CreekOriginalD3Survey|
   (CreekOriginalD2Sluice&Readonly<{terrainRevision:number}>);
 type CreekOriginalD2Receive=Readonly<{kind:'d2-original-receive';seq:number|null}>;
 /** Snapshot from the mounted native writer. The root check has no host callbacks. */
@@ -1197,6 +1198,42 @@ export function installFormalCreekChapter<S>(options:{
     }catch{return fail();}
     finally{earlyChapterInFlight=false;}
   }
+  /** Fresh original bank survey only. An older prepared token still
+   * follows the existing re-survey journal semantics, not a new fact. */
+  function recordOwnNativeD3Survey(session:S,survey:CreekOriginalD3Survey) {
+    const fail=()=>deny('recheck-own-d3-original-survey');
+    if(earlyChapterInFlight||!nativeMinimumId('ecology',survey.token))return fail();
+    earlyChapterInFlight=true;
+    try {
+      if(db.isTransactionActive?.()!==false)return fail();
+      const a=actor(session);
+      if(!a||!entered(a))return deny('no-active-owner');
+      const prepared='prepare:'+survey.token,prior=replay().fixed.players.get(a);
+      if(prior?.route!=='ecology')return deny('accept-first');
+      if(prior.preparedWith&&prior.preparedWith!==prepared)return null;
+      const pin=host.pinOwnEarlyChapterAction?.(session,a,survey);
+      if(!pin||!pin.current(false))return fail();
+      const own=()=>db.isTransactionActive?.()===false&&entered(a)&&actor(session)===a&&pin.current(false);
+      const exact=(inside:boolean)=>pin.current(inside)&&exactC1RecoverySchema()&&trusted();
+      const event={kind:'fixed',actor:a,proof:prepared,action:{kind:'prepare',route:'ecology'}} as const;
+      const completed=(s:Replay)=>s.fixed.players.get(a)?.route==='ecology'&&
+        s.fixed.players.get(a)?.preparedWith===prepared&&s.chapter.players.get(a)?.preparedRoutes.includes('ecology')===true;
+      if(!own()||!exact(false))return fail();
+      const staged=db.transaction(()=>{
+        if(!exact(true))return fail();
+        const s=replay(new Map()),mine=s.fixed.players.get(a);
+        if(mine?.route!=='ecology'||(mine.preparedWith!==null&&mine.preparedWith!==prepared))return fail();
+        if(!append(s,event))return deny('preparation-or-current-work-required');
+        if(!completed(s)||!durableD2Fixed(event)||!exact(true))throw Error('Native original D3 survey journal must roll back');
+        return {status:'native-own-d3-survey-staged' as const};
+      });
+      if(staged.status!=='native-own-d3-survey-staged')return staged;
+      if(!own()||!exact(false)||!durableD2Fixed(event))return fail();
+      const actual=replay(new Map());
+      return completed(actual)&&pin.current(false)?state(actual,a):fail();
+    }catch{return fail();}
+    finally{earlyChapterInFlight=false;}
+  }
   function state(s:Replay,a:string) {
     const m=s.fixed.players.get(a),marks=s.observations.get(a)??0;
     return {status:'own-creek-journal' as const, route:m?.route??null, conditions:{
@@ -1404,11 +1441,15 @@ export function installFormalCreekChapter<S>(options:{
       });
       return checkedD1Switch&&db.isTransactionActive?.()!==false?deny('recheck-own-d1-room-ledger'):result;
     },
-    workFromRoom(session:S,stage:Stage,preparedAt?:string|CreekOriginalD2Receive,
+    workFromRoom(session:S,stage:Stage,preparedAt?:string|CreekOriginalD2Receive|CreekOriginalD3Survey,
         installedAt?:number|CreekOriginalD2Sluice){
       if(stage==='prepare'&&host.pinOwnEarlyChapterAction){
         if(typeof preparedAt==='string')return recordOwnNativeD1Fit(session,preparedAt);
         if(preparedAt?.kind==='d2-original-receive')return recordOwnNativeD2Receipt(session,preparedAt.seq);
+        if(preparedAt?.kind==='d3-original-survey'&&pair===undefined){
+          const ownSurvey=recordOwnNativeD3Survey(session,preparedAt);
+          if(ownSurvey!==null)return ownSurvey;
+        }
       }
       if(stage==='work'&&installedAt!==undefined&&host.pinOwnEarlyChapterAction){
         if(typeof installedAt!=='number')return recordOwnNativeD2Commission(session,installedAt);
