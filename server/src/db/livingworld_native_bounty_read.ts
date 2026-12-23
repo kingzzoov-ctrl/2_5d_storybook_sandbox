@@ -1,7 +1,7 @@
 /** Original ordinary native bounty outcome, no new tables or writer.
  * This narrow reader never repairs a package or grants a reward.
  */
-import type { SqlConnection } from './driver.sqlite.ts';
+import { originalOrdinaryManagedSqlScope,type SqlConnection } from './driver.sqlite.ts';
 import { LIVING_WORLD_DDL } from './livingworld_schema.ts';
 
 type Raw = Readonly<Record<string,unknown>>;
@@ -95,6 +95,18 @@ export function createNativeBountyRead(c:SqlConnection,room:string,mainFile:()=>
     let started=false;
     try{
       if(!phase(false))return false;
+      const original=originalOrdinaryManagedSqlScope(c);
+      if(original){
+        const checked=original.root(()=>{
+          const before=inRoot(key);
+          if(!before||packNativeBountyRows(before)!==pre)return false;
+          repair();
+          const after=inRoot(key);
+          if(!after||packNativeBountyRows(after)!==pre)throw Error('Native bounty old store moved during hot repair');
+          return true;
+        });
+        return checked&&phase(false);
+      }
       c.exec('BEGIN IMMEDIATE');
       started=true;
       const before=inRoot(key);
