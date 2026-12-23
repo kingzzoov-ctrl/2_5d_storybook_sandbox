@@ -1133,28 +1133,60 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       runtime(region).members.get(actor)?.connected===true&&writers.current(actor,region,visit)&&
       authority.currentSessionOf(actor)===null&&authority.detachedVisit?.(actor,region,visit)==='revoked';
   }
-  function saveVisit(actor:string,region:Area,visit:number,authorized:()=>boolean,remove:boolean) {
+  function saveVisit(actor:string,region:Area,visit:number,authorized:()=>boolean,remove:boolean,
+      detachedMode?:'grace'|'revoked') {
     if(placing||transferring||windLoop?.blocked()||!validSave()||
         (region===windpass&&(!openedFirst()||!liveWindKnown()))||dawnCreekTransactionState(db)!=='idle')return false;
     const b=bodies.get(actor);
     if(!b||b.region!==region||b.visit!==visit)return false;
+    const room=runtime(region),w=sim(region),store=writers.adapters[region];
+    const prior=detachedMode!==undefined&&region!==windpass?w.vitalsOf(actor):null;
+    // Only a real zero-HP downed native character is exempt from the moving
+    // handoff's living-player gate, and only to save this same detached visit.
+    const downed=prior?.downed===true;
+    const pinned=downed?room.pinOriginalDetachedLowlandsActor(store,w,actor):null;
+    const body=b.body,pose=downed?Object.freeze({x:body.x,y:body.y,z:body.z}):null;
+    if(downed&&(prior===null||prior.hp!==0||!Number.isFinite(prior.maxHp)||prior.maxHp<=0||
+      pinned===null||pose===null||![pose.x,pose.y,pose.z].every(Number.isFinite)||
+      !Number.isSafeInteger(visit)||visit<0||remove!==(detachedMode==='revoked')))return false;
+    const frame=w.frame,state=room.state,tick=state.meta.tick;
+    const stillDowned=()=>{
+      const v=w.vitalsOf(actor);
+      return pinned?.()===true&&prior!==null&&pose!==null&&v?.downed===true&&v.hp===0&&v.maxHp===prior.maxHp&&
+        body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&
+        runtime(region)===room&&sim(region)===w&&room.db===store&&store.connection()===db&&
+        room.state===state&&state.meta.tick===tick&&w.frame===frame;
+    };
+    const downedSaved=()=>{
+      if(pose===null)return false;
+      const row=db.get('SELECT id,hp,pos_x,pos_y,pos_z FROM main.users WHERE id=?',[actor]);
+      return row?.id===actor&&row.hp===0&&row.pos_x===pose.x&&row.pos_y===pose.y&&row.pos_z===pose.z;
+    };
     const current=()=>bodies.get(actor)===b&&sim(region).physics.bodies.get(actor)===b.body&&
-      runtime(region).members.get(actor)?.connected===true&&writers.current(actor,region,visit)&&authorized();
+      runtime(region).members.get(actor)?.connected===true&&writers.current(actor,region,visit)&&
+      authorized()&&(!downed||stillDowned());
     transferring={actor,region,visit,to:region};
     let ready=false;
     try {
       if(!current()||!runtime(region).saveWorldNow('leave')||dawnCreekTransactionState(db)!=='idle')return false;
       db.transaction(()=>{
         if(!current())throw Error('Changed departure seat');
-        transfer(actor,region,visit,region);
+        if(downed){
+          if(releaseSource||dawnCreekTransactionState(db)!=='active'||!stillDowned())throw Error('Changed downed original visit');
+          releaseSource=room.checkpointVisit(store,actor);
+          writers.move(actor,region,visit,region);
+        }else transfer(actor,region,visit,region);
         writers.verify(actor,region,visit);
-        if(!current()||dawnCreekTransactionState(db)!=='active')throw Error('Lost departure proof');
+        if(!current()||dawnCreekTransactionState(db)!=='active'||
+           (downed&&!downedSaved()))throw Error('Lost departure proof');
         ready=true;
       });
       if(!ready||dawnCreekTransactionState(db)!=='idle')throw Error('Unknown departure commit');
       // Rebinding invalidates the pending cleanup, never the new seat. The
       // checkpoint is still the same writer's committed character state.
       if(!current())return false;
+      if(downed&&!downedSaved())
+        throw Error('Unknown downed original checkpoint');
       return !remove||release(actor,region);
     } catch {
       if(ready||dawnCreekTransactionState(db)!=='idle')retired=arrivalUnconfirmed=true;
@@ -2029,7 +2061,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       }
       return saveVisit(actor,region,visit,()=>
         authority.detachedVisit?.(actor,region,visit)===mode&&authority.currentSessionOf(actor)===null,
-        mode==='revoked');
+        mode==='revoked',mode);
     },
     moveOwn(s:S,move:Parameters<RoomRuntime['applyMove']>[1]){
       if(!orchardChapterIdle()||placing||transferring||kDrySealInvoking||windLoop?.blocked())return null;
