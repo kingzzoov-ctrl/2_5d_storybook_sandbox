@@ -4087,6 +4087,40 @@ export class RoomRuntime {
    * 就是「幽灵席位/被回滚」的现场 —— 那时必须出声拒绝连接,而不是让一个
    * 「连着但不在房里」的客户端继续发报文(见 `room.colyseus.ts` 的 onJoin)。
    */
+  /** Original selected ordinary Play only. The resolved auth principal,
+   * actual physical socket and action scope are separate server evidence. */
+  pinOriginalOrdinaryPlayOwnerMember(actorId:string,expect:MemberSession){
+    const root=originalOrdinaryPlayWriterRoom(this);
+    if(!root||root.writer.ownerId!==actorId||this.ownerId!==actorId||this.status!==RoomStatus.OPEN)return null;
+    const m=this.members.get(actorId),generation=this.memberGens.get(actorId);
+    const player=this.playerState(actorId),body=root.world.physics.bodies.get(actorId);
+    const {db,raw,world,writer,state}=root;
+    if(!m||m!==expect||m.role!==RoomRole.OWNER||generation===undefined||
+        !player||!body||body.id!==actorId||this.visitLedgers.has(actorId))return null;
+    // The original ordinary requireToken join records this exact proof.
+    // True cross-room visit ledgers must remain absent, and the starter
+    // inventory's uncertainty is separate from identity and physical seating.
+    const originalSeat=this.ordinaryStarterReads.get(m);
+    if(!originalSeat||originalSeat.generation!==generation)return null;
+    const local=(connected:boolean)=>{
+      const p=world.physics.bodies.get(actorId);
+      return this.id==='play'&&this.db===db&&this.worldSaveHost===world&&this.state===state&&
+        this.status===RoomStatus.OPEN&&state.roomId==='play'&&world.roomId==='play'&&this.memberGens.get(actorId)===generation&&
+        this.members.get(actorId)===m&&!this.visitLedgers.has(actorId)&&m.userId===actorId&&
+        this.ordinaryStarterReads.get(m)===originalSeat&&originalSeat.generation===generation&&
+        m.role===RoomRole.OWNER&&m.connected===connected&&this.playerState(actorId)===player&&
+        player.id===actorId&&p===body&&body.id===actorId&&[body.x,body.y,body.z].every(Number.isFinite);
+    };
+    const current=(phase:'idle'|'active',connected=true)=>{
+      try{
+        return local(connected)&&writer.current(raw,phase)&&
+          raw.get('SELECT role FROM main.room_players WHERE room_id=? AND user_id=?',['play',actorId])?.role===RoomRole.OWNER&&
+          local(connected)&&writer.current(raw,phase);
+      }catch{return false;}
+    };
+    return current('idle')?Object.freeze({member:m,body,generation,writer,current}):null;
+  }
+
   isSeated(userId: string): boolean {
     return this.members.get(userId)?.connected === true;
   }
@@ -4887,6 +4921,41 @@ export class RoomRuntime {
     }
     this.touch(this.clock.nowMs());
     return true;
+  }
+
+  /** Called by the selected owner transport on this exact confirmed physical
+   * close. Save the ordinary original reconnect row positively before local
+   * transition; the generic disconnect path still has its legacy contract. */
+  recordOriginalOrdinaryOwnedPeerDisconnect(actorId:string,expected:MemberSession,sameClosedPeer:()=>boolean):boolean{
+    const root=originalOrdinaryPlayWriterRoom(this),pin=this.pinOriginalOrdinaryPlayOwnerMember(actorId,expected);
+    if(!root||!pin||!sameClosedPeer()||!pin.current('idle'))return false;
+    const stamp=this.clock.nowMs();
+    if(!Number.isSafeInteger(stamp)||stamp<0||!sameClosedPeer()||!pin.current('idle'))return false;
+    const bytes=this.snapshotFor(actorId);
+    if(bytes.byteLength===0||!sameClosedPeer()||!pin.current('idle'))return false;
+    const {db,raw,writer}=root;
+    function readsExactOriginalRow(){
+      const row=raw.get('SELECT role,snapshot_blob,last_seen_at FROM main.room_players WHERE room_id=? AND user_id=?',['play',actorId]);
+      return row?.role===RoomRole.OWNER&&row.last_seen_at===stamp&&row.snapshot_blob instanceof Uint8Array&&
+        Buffer.from(row.snapshot_blob).equals(Buffer.from(bytes));
+    }
+    try{
+      raw.transaction(()=>{
+        if(!sameClosedPeer()||!pin.current('active')||saveReconnectSnapshot(db,'play',actorId,bytes,stamp)!==1||
+           !readsExactOriginalRow()||!sameClosedPeer()||!pin.current('active'))
+          throw Error('Original ordinary reconnect checkpoint not confirmed');
+      });
+      if(!sameClosedPeer()||!pin.current('idle')||!readsExactOriginalRow()||!pin.current('idle')){
+        writer.holdUnknown();return false;
+      }
+    }catch{writer.holdUnknown();return false;}
+    const assetBag=this.ordinaryStarterReads.get(expected)?.assetBag;
+    if(assetBag!==undefined)delete assetBag.travelAtLeave;
+    expected.connected=false;
+    expected.token=null;
+    expected.disconnectedAtMs=stamp;
+    this.touch(stamp);
+    return pin.current('idle',false);
   }
 
   /** 掉线:保留席位与快照,记 `disconnectedAtMs`。 */
