@@ -253,6 +253,20 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
       if(!seat||seat.region!==region||seat.visit!==visit)return false;
       try {receipt(actor,region,visit);return true;} catch {return false;}
     },
+    /** No external verifier. Re-read only the original first Dawn writer and
+     * its real main visit after the caller's separate transport/owner checks. */
+    pinOriginalCommittedFirstDawnWriter(actor:string) {
+      const region='dawn-town',seat=mounted.get(actor);
+      if(seat?.region!==region||seat.visit!==0)return null;
+      const current=()=>{
+        if(mounted.get(actor)!==seat||db.isTransactionActive?.()!==false)return false;
+        try{
+          return exactOriginalCreekWitnessTable(db,table,writerDdl,true,true)&&
+            readMountedReceipt(actor,region,0,false)===null&&mounted.get(actor)===seat&&db.isTransactionActive?.()===false;
+        }catch{return false;}
+      };
+      return current()?current:null;
+    },
     /** No callbacks: the original mounted writer and main-store visit through C1's own commit. */
     pinCreekWitnessWriter(actor:string,visit:number){
       const region='creek-bay',seat=mounted.get(actor);
