@@ -109,6 +109,8 @@ export interface FormalCreekHost<S> {
   pinOwnD2Recovery?(session:S,pin:CreekD2RecoveryPin,revision:number):((inside:boolean)=>boolean)|null;
   /** Explicit native Lowlands own body and actual downstream frame, never client input. */
   pinOwnMinimumWitness?(session:S,actor:string):CreekMinimumWitnessPin|null;
+  /** Existing stand-alone private report only. No mounted route/work authority. */
+  pinOwnStandaloneJournalRead?(session:S,actor:string):(()=>boolean)|null;
   /** Captures only the existing own Creek lookout/intake/desk, never client coordinates. */
   pinOwnEarlyChapterAction?(session:S,actor:string,operation:CreekNativeStoryBodyOperation):CreekEarlyChapterPin|null;
   /** The actual original #801 native D3 source plus its pure raw readback. */
@@ -1415,6 +1417,23 @@ export function installFormalCreekChapter<S>(options:{
       return !!current&&current.key===expected.key&&current.route===expected.route&&current.work===expected.work;
     },
     readOwn(session:S){const a=actor(session);return a?state(replay(),a):deny('no-active-owner');},
+    readOwnCommittedNative(session:S) {
+      const unavailable=()=>deny('creek-journal-read-unavailable');
+      try {
+        if(db.isTransactionActive?.()!==false)return unavailable();
+        const a=actor(session);
+        if(!a)return deny('no-active-owner');
+        const current=host.pinOwnStandaloneJournalRead?.(session,a);
+        if(!current)return unavailable();
+        // All provider callbacks were above. Failures never masquerade as a
+        // new player's empty journal, and a genuine empty journal still is empty.
+        const exact=()=>db.isTransactionActive?.()===false&&current()&&
+          exactC1RecoverySchema()&&trusted()&&current();
+        if(!exact())return unavailable();
+        const saved=replay(new Map());
+        return exact()?state(saved,a):unavailable();
+      }catch{return unavailable();}
+    },
     reclaimCourier(session:S,seq:number){
       if(!Number.isSafeInteger(seq)||seq<=0)return deny('need-original-consignment');
       try {
