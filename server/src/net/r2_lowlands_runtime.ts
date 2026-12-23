@@ -824,6 +824,11 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     const originalSurvey=operation.kind==='d3-original-survey'?
       shore.pinOriginalC1Survey(s,a,operation.token):null;
     if(operation.kind==='d3-original-survey'&&!originalSurvey)return null;
+    const originalSpill=operation.kind==='d3-original-spill'?shore.pinOriginalC1FirstFlow(s,a,operation.token,
+      operation.revision,operation.terrainRevision):null;
+    const originalSpillImage=operation.kind==='d3-original-spill'?repair.pinOriginalEcologyCommissionImage(a,
+      operation.revision,operation.terrainRevision,operation.requestId):null;
+    if(operation.kind==='d3-original-spill'&&(!originalSpill||!originalSpillImage))return null;
     const current=(inRoot:boolean)=>{
       if(dawnCreekTransactionState(db)!==(inRoot?'active':'idle')||retired||draining||placing||transferring||
          kDrySealInvoking||!canWrite()||windLoop?.blocked()===true||rt.status!==RoomStatus.OPEN||
@@ -842,6 +847,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         (operation.kind!=='d2-original-receive'||atOriginalReceipt())&&
         (operation.kind!=='d2-original-sluice'||(atOriginalReceipt()&&originalSluice?.(inRoot)===true))&&
         (operation.kind!=='d3-original-survey'||originalSurvey?.(inRoot)===true)&&
+        (operation.kind!=='d3-original-spill'||(originalSpill?.(inRoot)===true&&originalSpillImage?.(inRoot)===true))&&
         generation()&&dawnCreekTransactionState(db)===(inRoot?'active':'idle');
     };
     return current(false)?Object.freeze({visit:active.visit,position,sample,current}):null;
@@ -2505,7 +2511,17 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
           if(work.status!=='ecology-spillway-installed-and-flowing')return work;
           try {
             requireOrchardChapterIdle();
-            const journal=bridge.creek.workFromRoom(args[0],'work');
+            const nativeOriginal=authorPair===null&&southOpen===null&&!explicitMemoryCreekChapter();
+            const original=nativeOriginal?repair.originalEcologyOpening(work):null;
+            if(nativeOriginal&&!original){
+              requireOrchardChapterIdle();
+              return Object.freeze({...work,journalStatus:'read-committed-water-again' as const,
+                commission:bridge.creek.syncMinimumFromRoom()});
+            }
+            const journal=original===null?bridge.creek.workFromRoom(args[0],'work'):
+              bridge.creek.workFromRoom(args[0],'work',undefined,Object.freeze({
+                kind:'d3-original-spill',revision:work.revision,requestId:original.requestId,token:original.token,
+              }));
             requireOrchardChapterIdle();
             return Object.freeze({...work,journal,commission:bridge.creek.syncMinimumFromRoom()});
           }
