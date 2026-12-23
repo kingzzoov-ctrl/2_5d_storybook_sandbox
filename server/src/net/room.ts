@@ -6453,8 +6453,12 @@ export class RoomRuntime {
       try {
         if (!current()) return false;
         const files=raw.all('PRAGMA database_list',[]), main=files[0];
-        if (files.length!==1 || main?.name!=='main' || typeof main.file!=='string' ||
+        if (main?.name!=='main' || typeof main.file!=='string' ||
             main.file==='' || main.file===':memory:') return false;
+        // Same original ordinary file rule as the real oven. A reserved empty
+        // temp catalog is not an attached save or a shadow of original stock.
+        if (files.length!==1 && (files.length!==2 || files[1]?.name!=='temp' || files[1].seq!==1 ||
+            raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])!==undefined)) return false;
         const before=this.readCraftBaseline(actorId);
         return before!==null && current() &&
           this.wouldOverflowCraft(actorId,[{itemId:107,delta:-2}],1,before,153)===true && current();
