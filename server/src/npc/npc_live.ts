@@ -69,7 +69,8 @@
  * 进入 / 退出故障态各 `console.warn` 一行,不会逐拍刷屏。启动期(构造里播种)的错误**不吞**,原样抛给装配层去降级。
  */
 
-import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { canFenceOriginalOrdinaryNpcJamConnection, fenceOriginalOrdinaryNpcJamConnection,
+  type SqlConnection } from '../db/driver.sqlite.ts';
 import { carryOriginalLivingBountyRead, isLazyLivingWorldStoreOf } from '../db/livingworld_lazy_store.ts';
 import { LIVING_WORLD_DDL } from '../db/livingworld_schema.ts';
 import { createMemoryLivingWorldStore } from '../db/livingworld_memory_store.ts';
@@ -85,14 +86,16 @@ import type { NpcDef } from './defs.ts';
 import { createHarvestScanner, type HarvestRead, type HarvestReservation, type HarvestSettlement } from './harvest_scan.ts';
 import { createHuntScanner, HUNT_PLAYER_KEEPOUT, isResidentPrey, type HuntMobView, type HuntRead, type HuntReservation } from './hunt_scan.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
-import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
+import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow } from './livingworld_types.ts';
+import { NPC_CLASS_IDS, accrueClassXp, applyNpcXp } from './npc_progression.ts';
 import {
   confirmsCommittedOrdinaryBornRetirement, confirmsCurrentOrdinaryGrownAdult, confirmsCurrentOrdinaryNewborn, forwardSeatPerson,
-  isBoundOrdinaryFileNpcRoom, readBreedState, readCurrentOrdinaryBornWorkPreference, readForwardResidentBirth,
+  confirmsOriginalOrdinaryBornHotWork, isBoundOrdinaryFileNpcRoom, readBreedState, readCurrentOrdinaryBornWorkPreference,
+  readForwardResidentBirth,
 } from './npc_breed.ts';
 import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import {
-  NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
+  NPC_CRAFT_XP, NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
   type ResidentPath, type HotAdultCraftCompletion, type NpcActiveBody, type NpcAgentView, type NpcBrainState, type NpcGuardedThreatRead, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
 } from './npc_sim.ts';
 
@@ -596,6 +599,7 @@ export function createNpcLive(
   const nativeDialogue = ordinaryFile ? breed?.onDialogueRoster : undefined;
   const craftPort = ordinaryFile ? hotCraftStore.get(base) : undefined;
   let craftOwner: (() => boolean) | undefined;
+  let nativeJamWriteHeld = false;
   const craftConn = craftPort !== undefined && craftPort.roomId === roomId ? craftPort.conn : undefined;
   // Only the existing self-open ordinary source plus its installed native
   // WorldSim attachment, never an injected, design, sword or child view.
@@ -630,8 +634,8 @@ export function createNpcLive(
       return null;
     }
   }
-  const readHotCraftCounts = craftConn === undefined ? undefined : (npcId: string) => {
-    if (craftConn === undefined || canReadHotCraft?.() !== true) return null;
+  function rawHotCraftCounts(npcId: string) {
+    if (craftConn === undefined) return null;
     const raw = craftConn.all(`SELECT npc_id,item_id,count,typeof(item_id) AS item_type,typeof(count) AS count_type
       FROM main.npc_inventory WHERE npc_id=? ORDER BY item_id`, [npcId]);
     const counts = new Map<number, number>();
@@ -642,15 +646,98 @@ export function createNpcLive(
           typeof count !== 'number' || !Number.isSafeInteger(count) || count <= 0) return null;
       counts.set(id, count);
     }
+    return counts;
+  }
+  const readHotCraftCounts = craftConn === undefined ? undefined : (npcId: string) => {
+    if (canReadHotCraft?.() !== true) return null;
+    const counts = rawHotCraftCounts(npcId);
     return canReadHotCraft?.() === true ? counts : null;
   };
+
+  /** Commit only the native resident's own original berry jam, not any
+   * player's recipe, another workshop or an ambient savepoint. */
+  function commitHotAdultJam(npcId: string, bornAtMs: number, expected: ReadonlyMap<number, number>,
+      sameBody: () => boolean): Readonly<{ berries: number; jam: number }> | null {
+    if (nativeJamWriteHeld || craftConn === undefined || !canFenceOriginalOrdinaryNpcJamConnection(craftConn) ||
+        canReadHotCraft?.() !== true) return null;
+    const raw = craftConn;
+    const recordIdle = (): boolean => {
+      try {
+        if (isLazyLivingWorldStoreOf(base, raw) && raw.nativeTransactionStatusSupported === true &&
+            raw.isTransactionActive?.() === false) return true;
+      } catch { /* An unknown native transaction must not keep the same writer running. */ }
+      // NPC, bounty and room callers share this raw adapter. Mark that exact
+      // root before the ordinary tick can catch the original exception.
+      fenceOriginalOrdinaryNpcJamConnection(raw);
+      nativeJamWriteHeld = true;
+      return false;
+    };
+    const canWrite = (active: boolean) =>
+      sameBody() && craftOwner?.() === true && kidRoster.has(npcId) && !roster.has(npcId) &&
+      confirmsOriginalOrdinaryBornHotWork(base, raw, roomId, npcId, bornAtMs, active) &&
+      sameBody() && craftOwner?.() === true && kidRoster.has(npcId) && !roster.has(npcId);
+    const after = new Map(expected);
+    const berries = after.get(121) ?? 0, jam = after.get(164);
+    if (!Number.isSafeInteger(berries) || berries < 0 || !Number.isSafeInteger(berries + 3) ||
+        typeof jam !== 'number' || !Number.isSafeInteger(jam) || jam < 1) return null;
+    const before = new Map(after);
+    before.set(121, berries + 3);
+    if (jam === 1) before.delete(164);
+    else before.set(164, jam - 1);
+    function sameBag(want: ReadonlyMap<number, number>) {
+      const actual = rawHotCraftCounts(npcId);
+      if (actual === null || actual.size !== want.size || [...want].some(([id, n]) => actual.get(id) !== n)) return false;
+      const original = base.npcItems(npcId);
+      return original.length === want.size && new Set(original.map(r => r.itemId)).size === want.size &&
+        original.every(row => want.get(row.itemId) === row.count);
+    }
+    const where = "npc_id=? AND room_id=? AND stage='ADULT'";
+    const progress = () => raw.get('SELECT level,xp,classes_json FROM main.npcs WHERE ' + where, [npcId, roomId]);
+    const sameProgress = (row: ReturnType<typeof progress>, level: number, xp: number, classesJson: string) =>
+      row?.level === level && row?.xp === xp && row?.classes_json === classesJson;
+    if (!canWrite(false) || !sameBag(before) || !canWrite(false)) return null;
+    try {
+      const settled = base.atomic(() => {
+        if (!canWrite(true) || !sameBag(before) || !canWrite(true)) throw Error('Unknown original native jam before write');
+        const row = progress();
+        if (row === undefined || typeof row.level !== 'number' || !Number.isSafeInteger(row.level) || row.level < 1 ||
+            typeof row.xp !== 'number' || !Number.isSafeInteger(row.xp) || row.xp < 0 || typeof row.classes_json !== 'string')
+          throw Error('Unknown original native jam XP');
+        const classes = JSON.parse(row.classes_json) as unknown;
+        if (!originalStateRecord(classes) || Object.entries(classes).some(([id, n]) =>
+            !NPC_CLASS_IDS.includes(id as NpcClassId) || typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0))
+          throw Error('Unknown original native jam class XP');
+        const { level, xp } = applyNpcXp(row.level, row.xp, NPC_CRAFT_XP);
+        const classesJson = JSON.stringify(accrueClassXp(classes as Partial<Record<NpcClassId, number>>, 'BLACKSMITH', NPC_CRAFT_XP));
+        if (base.adjustNpcItem(npcId, 121, -3) !== berries || base.adjustNpcItem(npcId, 164, 1) !== jam ||
+            raw.run('UPDATE main.npcs SET level=?,xp=?,classes_json=? WHERE ' + where +
+              ' AND level=? AND xp=? AND classes_json=?',
+              [level, xp, classesJson, npcId, roomId, row.level, row.xp, row.classes_json]).changes !== 1 ||
+            !canWrite(true) || !sameBag(after) || !sameProgress(progress(), level, xp, classesJson) || !canWrite(true))
+          throw Error('Unconfirmed original native jam commit');
+        return { level, xp, classesJson };
+      });
+      // Positive original idle is mandatory before anything in the NPC frame may continue.
+      if (!recordIdle()) throw Error('Original native jam transaction outcome is unknown');
+      if (!canWrite(false) || !sameBag(after) ||
+          !sameProgress(progress(), settled.level, settled.xp, settled.classesJson) || !canWrite(false))
+        throw Error('Unconfirmed native jam commit readback');
+      return Object.freeze({ berries, jam });
+    } catch (error) {
+      // The original atomic already tried rollback. Do not retry or repair it here.
+      // A proved-idle rejection keeps the original ordinary error and retry behavior.
+      recordIdle();
+      throw error;
+    }
+  }
+
   /* 孩子内核:名册视图 `kidStore` 一开始是空的,所以这里不 `load`;孩子入册(`admit`)才载入,没有孩子就一拍都不跑。 */
   const kidSim: NpcSim = createNpcSim(kidStore, portOf(askerIn(() => kidSim.agentViews())), {
     leashAll: true,
     ...(nativeDialogue === undefined ? {} : {
       ordinaryBirthStage: { roomId, birthOf: readForwardResidentBirth,
         ...(canReadHotCraft === undefined || readHotCraftCounts === undefined ? {} : {
-          canReadHotCraft, readHotCraftCounts,
+          canReadHotCraft, readHotCraftCounts, commitHotAdultJam,
           readBornWorkPreference(npcId: string, bornAtMs: number) {
             if (craftOwner?.() !== true || roster.has(npcId) || !kidRoster.has(npcId)) return null;
             const preference = readCurrentOrdinaryBornWorkPreference(base, roomId, npcId, bornAtMs);
@@ -852,7 +939,7 @@ export function createNpcLive(
 
   const live: NpcLive = {
     tick(frame: number): void {
-      if (!tickDueAtRate(frame, NPC_LIVE_TICK_HZ)) return;
+      if (nativeJamWriteHeld || !tickDueAtRate(frame, NPC_LIVE_TICK_HZ)) return;
       clockMs += NPC_TICK_MS;
       if (!persistent) {
         step();
@@ -924,6 +1011,7 @@ export function createNpcLive(
       return hunter === null ? [] : hunter.reservations();
     },
     flush(): void {
+      if (nativeJamWriteHeld) throw Error('Original native jam writer held; cannot flush NPCs');
       sim.flush(clockMs);
       /* 孩子内核也要终存:没有孩子入册时 `agents` 为空,这一步什么都不写。 */
       kidSim.flush(clockMs);
