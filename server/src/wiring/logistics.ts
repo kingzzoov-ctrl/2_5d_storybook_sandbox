@@ -415,6 +415,12 @@ export function stepArm(state: ArmState, world: ArmWorld, x: number, y: number, 
       break;
     }
     case ArmPhase.REACH: {
+      // A rejected delivery, or lost power during carry, leaves this same
+      // stack in this arm. Retry it in order; do not take a second stack.
+      if (state.held !== null) {
+        state.phase = ArmPhase.CARRY;
+        break;
+      }
       let found: Stack | null = null;
       const r = Math.max(1, state.reach | 0);
       for (let dy = -r; dy <= r && !found; dy += 1) {
