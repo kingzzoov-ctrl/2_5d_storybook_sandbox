@@ -56,8 +56,10 @@ export type CreekD2RecoveryPin=Readonly<{actor:string;visit:number;position:P}>;
 export type CreekMinimumWitnessPin=Readonly<{revision:number;current(inside:boolean):boolean}>;
 type CreekEarlyChapterMark='downstream'|'intake';
 export type CreekEarlyChapterOperation=Readonly<{kind:'observe';mark:CreekEarlyChapterMark}|{kind:'accept';route:R2Ch01Route}>;
+type CreekOriginalD2Sluice=Readonly<{kind:'d2-original-sluice';revision:number;requestId:string}>;
 export type CreekNativeStoryBodyOperation=CreekEarlyChapterOperation|Readonly<{kind:'d1-original-fit'|'d2-original-receive'}>|
-  Readonly<{kind:'d1-original-install';revision:number;terrainRevision:number}>;
+  Readonly<{kind:'d1-original-install';revision:number;terrainRevision:number}>|
+  (CreekOriginalD2Sluice&Readonly<{terrainRevision:number}>);
 type CreekOriginalD2Receive=Readonly<{kind:'d2-original-receive';seq:number|null}>;
 /** Snapshot from the mounted native writer. The root check has no host callbacks. */
 export type CreekEarlyChapterPin=Readonly<{
@@ -1095,6 +1097,70 @@ export function installFormalCreekChapter<S>(options:{
     }catch{return fail();}
     finally{earlyChapterInFlight=false;}
   }
+  /** Read only the just-committed same-person original U water, not a public
+   * minimum projection, a different route's water, or a late courier receipt. */
+  function originalNativeCourierCommission(a:string,work:CreekOriginalD2Sluice) {
+    const {revision,requestId}=work;
+    if(!Number.isSafeInteger(revision)||revision<1||!hasOriginalCreekFirstWaterSchema(db)||
+       !hasOriginalFormalCreekPostSchema(db))return null;
+    const rows=db.all('SELECT actor,token,request,nextPublic,nextTerrain,outbox FROM main.r2_creek_d2_minimum_v1'+
+      ' WHERE save=? AND epoch=? LIMIT 2',key),row=rows[0];
+    if(rows.length!==1||row.actor!==a||!nativeMinimumId('courier',row.token)||
+       row.request!==requestId||row.nextPublic!==revision||typeof row.outbox!=='string'||
+       typeof row.nextTerrain!=='number'||!Number.isSafeInteger(row.nextTerrain)||row.nextTerrain<1||
+       !stillReceivedOriginalD2(a,row.token))return null;
+    const source={kind:'public',actor:a,proof:row.token,route:'courier',prior:revision-1} as const;
+    const bytes=nativeWitnessSource(source);
+    const saved=JSON.parse(row.outbox) as {prepare?:CreekActionEvidence}|null, prep=saved?.prepare;
+    if(bytes===null||!prep?.scope||!same(prep.scope)||prep.actorId!==a||prep.eventId!==row.token||
+       prep.applied!==true||prep.route!=='courier'||prep.kind!=='seal-picked-up'||prep.stage!=='prepare'||
+       prep.mode!=='original')return null;
+    return {token:row.token,terrain:row.nextTerrain,bytes:quote(requestId,bytes)};
+  }
+  /** Only the original opening call after the same prepared parcel. A generic
+   * explicit journal retry and the older signed-late branch do not enter here. */
+  function recordOwnNativeD2Commission(session:S,work:CreekOriginalD2Sluice) {
+    const fail=()=>deny('recheck-own-d2-original-water-work');
+    if(earlyChapterInFlight)return fail();
+    earlyChapterInFlight=true;
+    try{
+      if(db.isTransactionActive?.()!==false)return fail();
+      const a=actor(session);
+      if(!a||!entered(a))return deny('no-active-owner');
+      const source=originalNativeCourierCommission(a,work);
+      if(!source||!exactC1RecoverySchema()||!trusted())return fail();
+      const pin=host.pinOwnEarlyChapterAction?.(session,a,Object.freeze({...work,terrainRevision:source.terrain}));
+      if(!pin||!pin.current(false))return fail();
+      const prepared='prepare:'+source.token,worked='work:'+source.token;
+      const prep={kind:'fixed',actor:a,proof:prepared,action:{kind:'prepare',route:'courier'}} as const;
+      const event={kind:'fixed',actor:a,proof:worked,action:{kind:'work',route:'courier',mode:'original'}} as const;
+      const own=()=>db.isTransactionActive?.()===false&&entered(a)&&actor(session)===a&&pin.current(false);
+      const exact=(inside:boolean)=>pin.current(inside)&&exactC1RecoverySchema()&&trusted()&&
+        originalNativeCourierCommission(a,work)?.bytes===source.bytes&&durableD2Fixed(prep);
+      const belongs=(s:Replay)=>s.fixed.players.get(a)?.route==='courier'&&
+        s.fixed.players.get(a)?.preparedWith===prepared&&!s.reclaimedCouriers.has(a)&&
+        s.chapter.players.get(a)?.preparedRoutes.includes('courier')===true;
+      const completed=(s:Replay)=>{
+        const w=s.fixed.players.get(a)?.work;
+        return belongs(s)&&w?.id===worked&&w.mode==='original'&&w.via==='self'&&
+          s.chapter.players.get(a)?.contributedRoutes.includes('courier')===true;
+      };
+      if(!own()||!exact(false))return fail();
+      const staged=db.transaction(()=>{
+        if(!exact(true))return fail();
+        const s=replay(new Map());
+        if(!belongs(s))return fail();
+        if(!append(s,event))return deny('preparation-or-current-work-required');
+        if(!completed(s)||!durableD2Fixed(event)||!exact(true))throw Error('Native original D2 work journal must roll back');
+        return {status:'native-own-d2-work-staged' as const};
+      });
+      if(staged.status!=='native-own-d2-work-staged')return staged;
+      if(!own()||!exact(false)||!durableD2Fixed(event))return fail();
+      const actual=replay(new Map());
+      return completed(actual)&&pin.current(false)?state(actual,a):fail();
+    }catch{return fail();}
+    finally{earlyChapterInFlight=false;}
+  }
   /** The existing U receipt and its original same-person C1 preparation. */
   function recordOwnNativeD2Receipt(session:S,seq:number|null) {
     const fail=()=>deny('recheck-own-d2-received-preparation');
@@ -1338,13 +1404,15 @@ export function installFormalCreekChapter<S>(options:{
       });
       return checkedD1Switch&&db.isTransactionActive?.()!==false?deny('recheck-own-d1-room-ledger'):result;
     },
-    workFromRoom(session:S,stage:Stage,preparedAt?:string|CreekOriginalD2Receive,originalInstallRevision?:number){
+    workFromRoom(session:S,stage:Stage,preparedAt?:string|CreekOriginalD2Receive,
+        installedAt?:number|CreekOriginalD2Sluice){
       if(stage==='prepare'&&host.pinOwnEarlyChapterAction){
         if(typeof preparedAt==='string')return recordOwnNativeD1Fit(session,preparedAt);
         if(preparedAt?.kind==='d2-original-receive')return recordOwnNativeD2Receipt(session,preparedAt.seq);
       }
-      if(stage==='work'&&originalInstallRevision!==undefined&&host.pinOwnEarlyChapterAction){
-        const ownWork=ownNativeD1InstallJournal(session,originalInstallRevision);
+      if(stage==='work'&&installedAt!==undefined&&host.pinOwnEarlyChapterAction){
+        if(typeof installedAt!=='number')return recordOwnNativeD2Commission(session,installedAt);
+        const ownWork=ownNativeD1InstallJournal(session,installedAt);
         if(ownWork!==null)return ownWork;
       }
       const a=actor(session);if(!a||(stage!=='prepare'&&stage!=='work'))return deny('no-active-owner');
