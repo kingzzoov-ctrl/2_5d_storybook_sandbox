@@ -152,6 +152,7 @@ import type { CurrentSwordUnits, SwordLedgerWrite } from '../db/v1_sword_custody
 import { bindNativeLongPlayerSnapshotOmission, WorldSim } from '../sim/world_sim.ts';
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
 import type { StorefrontActionContext } from './actions/buy_item.ts';
+import type { NativeBrickOverflowReadPort } from './actions/use_alchemy_furnace.ts';
 import type { PickupFullReadPort, PickupGroundPrefixPort } from './actions/material.ts';
 import { tameOwnerOf } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
@@ -5507,6 +5508,8 @@ export class RoomRuntime {
     /* ★ WS-FND-248:炼金端口可选;宿主没有 ⇒ 不挂这个键(与修前逐位相同)。 */
     const forgePort = rt.worldSaveHost?.alchemyForgePort?.();
     const storefront = action === RoomAction.BUY_ITEM ? rt.storefrontAdmissions.get(payload) : undefined;
+    const brickRead = action === RoomAction.USE_ALCHEMY_FURNACE && rt.swordSource === null
+      ? (host:WorldSaveHost)=>rt.nativeBrickOverflowReadFor(actorId)?.(host)===true : undefined;
     const pickupPrefix = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined
       ? rt.pickupGroundPrefixFor(actorId) : undefined;
     const pickupFull = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined &&
@@ -5514,8 +5517,10 @@ export class RoomRuntime {
     const rewardSeat = action === RoomAction.NPC_TALK ? rt.members.get(actorId) : undefined;
     const rewardUnread = rewardSeat === undefined ? undefined : rt.npcRewardUnreadSeats.get(rewardSeat);
     const ctx: ActionContext & ItemReadPort & CarryCapacityPort &
-      Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort & PickupFullReadPort & NpcRewardHoldPort> = {
+      Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort & PickupFullReadPort &
+        NpcRewardHoldPort & NativeBrickOverflowReadPort> = {
       ...(storefront !== undefined && storefront.actorId === actorId ? { admittedStorefront: storefront.current } : {}),
+      ...(brickRead === undefined ? {} : { readExactNativeBrickDoubleOverflow: brickRead }),
       ...(pickupPrefix === undefined ? {} : { readPickupGroundPrefix: pickupPrefix }),
       ...(pickupFull === undefined ? {} : { pickupOneKnownFull: pickupFull }),
       ...(rewardSeat === undefined || rewardUnread === undefined ? {} : {
@@ -6307,6 +6312,35 @@ export class RoomRuntime {
     return local;
   }
 
+  /** Same real native Room/body and capacity read as the split furnace debits.
+   * This port grants nothing and treats any missing original proof as unknown. */
+  private nativeBrickOverflowReadFor(actorId:string):NativeBrickOverflowReadPort['readExactNativeBrickDoubleOverflow']|undefined {
+    const source=nativeV1PickupRooms.get(this),seat=this.members.get(actorId),generation=this.memberGens.get(actorId);
+    if (source===undefined || seat?.connected!==true || generation===undefined || this.swordSource!==null) return undefined;
+    const {host,db}=source, state=this.state, tick=state.meta.tick,grid=host.grid, physics=host.physics;
+    const body=physics.bodies.get(actorId), player=this.playerState(actorId), saved=this.ordinaryStarterReads.get(seat);
+    if (body?.id!==actorId || player?.id!==actorId || saved===undefined ||
+        saved.generation!==generation || saved.uncertain || this.visitLedgers.has(actorId)) return undefined;
+    const raw=db.connection();
+    return (observed)=>{
+      const current=()=>observed===host && this.worldSaveHost===host && this.db===db && this.swordSource===null &&
+        db.connection()===raw && raw.nativeTransactionStatusSupported===true && raw.isTransactionActive?.()===false &&
+        this.status===RoomStatus.OPEN && host.roomId===this.id && state.roomId===this.id && this.state===state &&
+        state.meta.tick===tick && host.grid===grid && host.physics===physics && physics.bodies.get(actorId)===body &&
+        this.playerState(actorId)===player && this.members.get(actorId)===seat && seat.userId===actorId && seat.connected &&
+        this.memberGens.get(actorId)===generation && this.ordinaryStarterReads.get(seat)===saved && !saved.uncertain;
+      try {
+        if (!current()) return false;
+        const files=raw.all('PRAGMA database_list',[]), main=files[0];
+        if (files.length!==1 || main?.name!=='main' || typeof main.file!=='string' ||
+            main.file==='' || main.file===':memory:') return false;
+        const before=this.readCraftBaseline(actorId);
+        return before!==null && current() &&
+          this.wouldOverflowCraft(actorId,[{itemId:107,delta:-2}],1,before,153)===true && current();
+      } catch { return false; }
+    };
+  }
+
   /** One authoritative read per synchronous CRAFT. Only no database defaults to zero. */
   private readCraftBaseline(userId: string): number | null {
     try {
@@ -6326,7 +6360,7 @@ export class RoomRuntime {
    */
   private wouldOverflowCraft(
     userId: string, materials: readonly InventoryOp[], outputCount: number, baseline: number,
-    mayHoldNativeDriftFor?: 159 | 602,
+    mayHoldNativeDriftFor?: 153 | 159 | 602,
   ): boolean | null {
     const seat = this.members.get(userId);
     if (!seat?.connected || !Number.isSafeInteger(outputCount) || outputCount <= 0) return null;
@@ -6370,7 +6404,7 @@ export class RoomRuntime {
 
       const debit = this.ac.readInventoryBounds(userId, before, net, capacity);
       const grant = this.ac.readInventoryBounds(userId, after, outputCount, capacity);
-      if (drift) {
+      if (drift || mayHoldNativeDriftFor === 153) {
         // Keep the legacy path unless the native debit can pass but its gain
         // and refund would both overflow after the room's real reprojection.
         const [first, second] = materials;
@@ -6378,8 +6412,9 @@ export class RoomRuntime {
           ? outputCount === 10 && materials.length === 2 &&
             first?.itemId === 116 && first?.delta === -1 &&
             second?.itemId === 155 && second?.delta === -1
-          : mayHoldNativeDriftFor === 602 && outputCount === 1 && materials.length === 1 &&
-            first?.itemId === 163 && first?.delta === -2;
+          : (mayHoldNativeDriftFor === 602 || mayHoldNativeDriftFor === 153) &&
+            outputCount === 1 && materials.length === 1 &&
+            first?.itemId === (mayHoldNativeDriftFor === 602 ? 163 : 107) && first?.delta === -2;
         const seatRead = this.ordinaryStarterReads.get(seat);
         if (!exactExchange ||
             !(db instanceof SqliteDb) || this.db !== db || this.status !== RoomStatus.OPEN ||

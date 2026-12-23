@@ -128,6 +128,11 @@ export type FurnaceClaim =
  * 保证它不随创建过的房间数增长。
  */
 const FURNACE_CLAIMS = new WeakMap<object, Map<string, number>>();
+
+/** Read-only and only bound by the original native file Room for this action. */
+export interface NativeBrickOverflowReadPort {
+  readExactNativeBrickDoubleOverflow(host: WorldSaveHost): boolean;
+}
 const ordinaryV1FixedAlchemyLedgerHolds = new WeakMap<WorldSaveHost, {
   readonly brew: NonNullable<WorldSaveHost['brewAtFurnace']>;
   readonly blocked: (state: ActionContext['state']) => boolean;
@@ -399,6 +404,7 @@ function brewTemplateProduct(
   itemId: number,
   orderId: string | null,
   stock: Record<number, number>,
+  explicitMaterialTemplate = false,
 ): ActionOutcome {
   /* 5' 产物必须在冻结内容表里、且有配方 —— 「编号空投」与「无配方产物」都拒。 */
   const def = ITEM_BY_ID.get(itemId);
@@ -452,6 +458,16 @@ function brewTemplateProduct(
   if (ledgerHold !== undefined && ledgerHold.brew === host.brewAtFurnace &&
       FURNACE_CLAIMS.get(ctx.state)?.has(claimKey) !== true && ledgerHold.blocked(ctx.state)) {
     return { ok: false, kind: 'INVALID', reason: '本房炼金账暂无法核对；这次没有扣材料，也没有发成品。' };
+  }
+  // A proved split debit would succeed, but the same material cannot be
+  // returned and the brick cannot enter after this room's real reprojection.
+  // Do not evict a prior order from the preclaim window on this safe refusal.
+  if (explicitMaterialTemplate && itemId === 153 && def.station === 503 &&
+      def.recipeAnyTag === undefined && (def.output ?? 1) === 1 &&
+      spendOps.length === 1 && spendOps[0]?.itemId === 107 && spendOps[0]?.delta === -2 &&
+      boundOriginalNativeFurnace(host) && FURNACE_CLAIMS.get(ctx.state)?.has(claimKey) !== true &&
+      (ctx as ActionContext & Partial<NativeBrickOverflowReadPort>).readExactNativeBrickDoubleOverflow?.(host) === true) {
+    return { ok: false, kind: 'INVALID', reason: '背包暂时放不下红砖，请先腾出空间；这次未扣红黏土。' };
   }
   const claim = claimFurnaceOrder(ctx.state, claimKey, tick);
   if (!claim.ok) {
@@ -865,7 +881,7 @@ function submitForge(ctx: ActionContext, host: WorldSaveHost, port: AlchemyForge
   /* 模板路线的主线记账(`noteCraftSuccess`)在 `brewTemplateProduct` 的成功出口里,旧 `{ itemId }` 形态共用同一处。
      已知 / 未知路线(下面)产出的是奇物,不推,理由见那处注释。 */
   // Match and spend only the offered materials now verified against the player's bag.
-  if (template !== null) return templateReceipt(brewTemplateProduct(ctx, host, template, orderId, offered), template, ctx, host);
+  if (template !== null) return templateReceipt(brewTemplateProduct(ctx, host, template, orderId, offered, true), template, ctx, host);
 
   const tick = tickOf(ctx);
   const claim = claimFurnaceOrder(ctx.state, furnaceClaimKeyOf(ctx.actorId, ids, tick, orderId), tick);
