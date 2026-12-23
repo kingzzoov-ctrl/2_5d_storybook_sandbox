@@ -419,6 +419,7 @@ export function assembleFormalDawnAndCreekOpening<S,J>(
         worldHost.orchardBanksClear!(a,returningFromOrchard)}:{}),
       ...(worldHost.actionPaused?{actionPaused:worldHost.actionPaused}:{}),
       ...(worldHost.firstWindpassLoop?{firstWindpassLoop:worldHost.firstWindpassLoop}:{}),
+      ...(worldHost.firstKilnSouthLoop?{firstKilnSouthLoop:worldHost.firstKilnSouthLoop}:{}),
       ...(worldHost.ownsOrchardChapterOrigin?{ownsOrchardChapterOrigin:worldHost.ownsOrchardChapterOrigin}:{}),
       ...(worldHost.characterWrites?{characterWrites:worldHost.characterWrites}:{}),
     });
