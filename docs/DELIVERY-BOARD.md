@@ -39,6 +39,8 @@
 - [#870](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/870) 仅原受信晨曦、溪湾、河原本人在宽限或已明确撤权时，真倒地才按原访同房结档；先核真实有限坐标，事务中和提交后核 HP=0 与三坐标。宽限保同一身体，只有明确撤权且已确证才按原路摘席；不复活、不增加普通入口。两项均仅静审，未运行。
 - [#881](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/881) 只保原晨曦首次落身：SQLite 已明确提交、原真实连接在发句柄前关闭，且本人原身、首快照和实包均核实时，留原访待原调度，不发输入句柄。提交未知或只是认证查不清仍封存，不代撤权或给新连接准入。仅静审，未运行。
 - [#882](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/882) 合仅服务端可调用的可信身份适配器源码；没有调用方、真实身份提供方和配置，也不提供登录、监听或默认入口。原普通 V1 不变，正式角色唯一写者尚未接通。仅静审，未运行。
+- [#892](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/892) 原低地已发席的服务端只读核对源码，核同真实握手连接、身份与角色、原访次、房成员世代、身体和保存写者；不增登录、早期入席、任何写入或公开入口。真实认证上游及正式单写者开档、崩溃接管仍未接；仅独立静审，未运行。 [#897](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/897) 进一步限定只有本服务实际自开的 Node SQLite 原连接能作这项身份凭证；结构适配器保留旧用途、不能作该证明。
+- [#895](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/895) 正式原低地新增仅明确创建时可用的专档首写凭据：独占模式先于真正原生写，已知提交与实际同文件所有者才能领一次。旧宿主明确拒用这个未装配格式；目前没有调用方、没有建库开房或冷接管。只静审，未运行。
 - [#751](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/751) 已合：普通 #602 原配方（#163×2→#602×1）仅在已确认同席实包与旧热总量不一、扣料能过但产物和退款都确证超容量时，扣前拒绝保两份面粉。其余制作与消费不变，未证实炉运行。仅静审，未运行。
 - [#752](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/752) 已合：河原显式空名册也必须等本挂接原生首个真节拍，才确认当前附近为空；非空、合法空表、当前访次与四岗原读口不变。仅静审，未运行。
 - [#754](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/754) 已合：若本人真实首镐交付却漏过已接画面，同欢迎原回执与当前真任务账、包及实地图俱确认后才恢复原黄铜采集目标；不代采、不改任务/奖励。仅静审，未运行。
@@ -154,7 +156,7 @@
 
 - [#841](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/841) 已合：既有明确非交易的河原私版名册使用原生世界的真实移动、地形和到岗读口，不带原采猎、配方或食物端口；原本人活体、脑状态、日班和普通默认行为不改，不新增居民或打开晨曦。仅静审，未运行。
 
-- [#843](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/843) 已合作者资料：[晨曦首班四位完整居民](R2-NPC-01-DAWN-FIRST-CAST.author.json) 有候选稳定键、真实原办理脚、候班路线与条件对白，不是已批准或已挂载人员/岗位。仅文档，未运行。
+- [#843](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/843) 保留[晨曦首班四位作者资料](R2-NPC-01-DAWN-FIRST-CAST.author.json)；[#898](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/898) 按窄批准合新专库四成人首装源码，未建库、未安装、未启用、未测试，不授岗位和对白。
 
 - [#844](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/844) 按窄批准已合：原 K 本人同访两份原粉仍留在原托管，后续真帧且实际本人干脚与渡工原在岗均确认才追加本地干封；未知停写。不转移、返还、扣发、装船或运输，未启用或运行。
 

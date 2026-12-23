@@ -81,6 +81,10 @@
 
 **正式身份前置：** [#882](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/882) 合仅服务端可调用的可信身份适配器源码；没有调用方、真实身份提供方和配置，也不提供登录、监听或默认入口。原普通 V1 不变，正式角色唯一写者尚未接通。仅静审，未运行。
 
+**已发席只读核对：** [#892](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/892) 只为原低地已发会话增加服务端源码核对：同物理连接已完成 TLS、同原身份会话和角色、同访次原身体与写者行才通过。不发席、不提供写权。没有真实身份源、路由或正式独占开档，普通 V1 不变；仅独立静审，未运行。 [#897](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/897) 进一步限定只有本服务实际自开的 Node SQLite 原连接能作这项身份凭证；结构适配器保留旧用途、不能作该证明。
+
+**正式专档写者前置：** [#895](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/895) 合仅供未来明确选择的新专档来历核对：原 SQLite 在首次实际写前进入独占模式，正提交后才读回同文件、同所有者的标记。旧通用房、原晨曦和旧访次安装拒用该未装配格式。没有调用方或已建专档；未接正式唯一写者、开房、上线或测试。
+
 **普通吐司保料：** [#751](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/751) 已合：普通 #602 原配方（#163×2→#602×1）仅在已确认同席实包与旧热总量不一、扣料能过但产物和退款都确证超容量时，扣前拒绝保两份面粉。其余制作与消费不变，未证实炉运行。仅静审，未运行。
 
 **河原原生帧：** [#752](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/752) 已合：河原显式空名册也必须等本挂接原生首个真节拍，才确认当前附近为空；非空、合法空表、当前访次与四岗原读口不变。仅静审，未运行。
@@ -247,7 +251,7 @@
 
 **河原居民原生窄端口：** [#841](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/841) 已合：既有明确非交易的河原私版名册使用原生世界的真实移动、地形和到岗读口，不带原采猎、配方或食物端口；原本人活体、脑状态、日班和普通默认行为不改，不新增居民或打开晨曦。仅静审，未运行。
 
-**晨曦四位首班居民设计：** [#843](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/843) 已合作者资料：[晨曦首班四位完整居民](docs/R2-NPC-01-DAWN-FIRST-CAST.author.json) 有候选稳定键、真实原办理脚、候班路线与条件对白，不是已批准或已挂载人员/岗位。仅文档，未运行。
+**晨曦新专库四名首班居民：** [#843](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/843) 保留[作者资料](docs/R2-NPC-01-DAWN-FIRST-CAST.author.json)；[#898](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/898) 按窄批准合首装源码，仅阿岭、阿榫、鸽哨、灯穗四成人和原生首帧证据。未建库、未安装、未启用、未测试，不开放岗位、对白或普通入口。
 
 **河原 K 原地干封：** [#844](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/844) 按窄批准已合：原 K 本人同访两份原粉仍留在原托管，后续真帧且实际本人干脚与渡工原在岗均确认才追加本地干封；未知停写。不转移、返还、扣发、装船或运输，未启用或运行。
 
