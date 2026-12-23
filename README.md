@@ -243,6 +243,8 @@
 
 **溪湾本人章账：** [#901](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/901) 原两房中当前同一个人，只读其原已提交章账；未知不显示空，不开放普通入口、通行或奖励。未运行。
 
+**原晨曦／溪湾首章的本人下一步：** [#906](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/906) 受信服务端已能从真实本人原记录读有限提示，未接手机界面、普通入口、测试或发布。公水和归灯书签都不替本人过界或见证。
+
 **普通普攻旧目标保护：** [#871](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/871) 原生失活目标按原缺目标处理，不改真实活怪或技能，未运行。
 
 **普通成年后辈果酱与经验同账：** [#874](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/874) 原材料、产物及原经验真同根；未知事务非确证 idle 时隔离同原连接写入，不补发、重放。正式家户仍未接，未运行。
