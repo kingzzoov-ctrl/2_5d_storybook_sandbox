@@ -13,6 +13,8 @@
 
 **R2 南崖首趟源码：** [#886](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/886) 只给明确选择的新专库实现溪湾南崖 ↔ 夜窑 K0 原脚一次往返。同一玩家须有原西来访与本人 C1 自做见证；K0 以 CLOSED 存于同档，只落脚、查看、原路返回。旧岩封、普通入口、运输、夜窑玩法、新章和奖励不变。未安装、启用或测试；下一接缝见[世界执行卡](docs/R2-STEPS-WORLD.md#r2-wld-05)。
 
+**R2 夜窑 K8／潮盐 T1 地形冷读：** [#924](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/924) 只合独立新专库的两幅地形和本档两间既有 CLOSED 房的同一只读快照校验。只换窑端 45 块原岩为干肩，潮盐原 T1 不改。未建库、装房、启用或测试；没有通行、访次、运输、奖励或普通入口。
+
 [河原原生居民](docs/R2-ORCHARD-NATIVE-RESIDENTS.md)可在受信田版新专库单独装配，可另选[四岗首班](docs/R2-ORCHARD-DAY-SHIFTS.md)查本人所见的在岗者。尚未接普通入口或签收。
 
 [#613](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/613) 指回云顶祭台，[#614](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/614) 不再为普通木地板误落物件层扣料；真正铺地仍未接。[#615](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/615) 是溪湾 D1 原单核账草稿。仅静审。
@@ -68,6 +70,8 @@
 **受信北门往返：** [#735](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/735) 仅限原受信溪湾去河原的新过门：先确认本人原入境条件，若原受保护河原保存确证未决，保本人在溪湾，不迁移写者、不新建访次。结果不能确定时不报成功；原换绑和旧号核账照旧。 [#740](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/740) 仅限原受信河原 G 返溪湾：原 H 中心路优先。确认另一名当前玩家确占原干 H，且既有南肩全程符合干地、地形和身体间距时，只把南肩用于岸线检查。仍从 G 出发，落在原溪湾 R14，不代替 H 观察。仅该笔原返程已确定落账后可沿原已验证的路径核回，不因原占位人断线被再次卡住。 仅静态复核，未运行。
 
 **普通近身救援：** [#742](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/742) 已合：普通野外同一次倒地，只有此前原近身半秒仍有可核的救援者证据、且确认换成另一真实玩家与身体，才从头计时。前两次原泡泡水枪只叠层时保留同一份证据，不积计时间；没有原证的后续不在此改动覆盖内。第三发、旗、同人、未知和无人回营规则照旧。仅静态复核，未运行。
+
+**姜饼糖屋原炉点火：** [#923](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/923) 已合普通旧文件房的本人主动点火源码。原干脚、原独一 #508 可核才复原炉火，不扣料、不出餐，也不开放新选用写者；未运行或测试。
 
 **瞬时净化饮：** [#744](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/744) 已合：普通本人饮用原 #612 净化饮仍真扣一瓶、即时回血并清整蛊；0 秒记录不再误带持续属性。保真实在效料理、记录计数和其它模式。仅静态复核，未运行。
 
