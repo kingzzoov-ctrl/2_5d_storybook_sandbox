@@ -6412,7 +6412,13 @@ export class RoomRuntime {
         const files=raw.all('PRAGMA database_list',[]), main=files[0];
         // A confirmed native in-memory DB is still the old memory path.
         if (files.length===1 && main?.name==='main' && (main.file==='' || main.file===':memory:')) return null;
-        if (files.length!==1 || main?.name!=='main' || typeof main.file!=='string') return unconfirmed();
+        if (main?.name!=='main' || typeof main.file!=='string' || main.file==='' || main.file===':memory:')
+          return unconfirmed();
+        // The original file's read-only finale proof can open SQLite's built-in
+        // temp catalog without creating a temp object. No attachment or shadow
+        // table is allowed, and an unavailable catalog is still unconfirmed.
+        if (files.length!==1 && (files.length!==2 || files[1]?.name!=='temp' || files[1].seq!==1 ||
+            raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])!==undefined)) return unconfirmed();
         const bag=this.ordinaryStarterReads.get(seat);
         if (bag===undefined || bag.generation!==generation || bag.uncertain || this.visitLedgers.has(actorId)) return unconfirmed();
         const current=()=>{
