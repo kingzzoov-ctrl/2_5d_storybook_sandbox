@@ -1005,6 +1005,34 @@ export function confirmsCurrentOrdinaryNewborn(
   } catch { return false; }
 }
 
+/** Optional confirmation of the original, just-committed adult still in
+ * its own birth row. No ordinary boot, transaction or cold restoration. */
+export function confirmsCurrentOrdinaryGrownAdult(
+  store: LivingWorldStore, roomId: string, birthNpcId: string, bornAtMs: number, growthAtMs: number,
+): boolean {
+  const conn = birthArchiveConnection(store, roomId);
+  if (conn === undefined || !birthNpcIdPattern.test(birthNpcId) || !Number.isSafeInteger(bornAtMs) || bornAtMs < 0 ||
+      !Number.isSafeInteger(growthAtMs) || growthAtMs - bornAtMs < CHILD_GROWTH_MS) return false;
+  try {
+    const schema = originalNativeRetireSchema(store, conn, roomId, false);
+    if (schema === 'unknown') return false;
+    const cold = schema === 'current'
+      ? ' AND NOT EXISTS (SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=n.npc_id)' : '';
+    const raw = conn.get("SELECT n.npc_id,n.room_id,n.stage,n.state_json,n.parents_json FROM main.npcs n" +
+      " WHERE n.npc_id=? AND n.room_id=? AND n.stage='ADULT'" +
+      ' AND NOT EXISTS (SELECT 1 FROM main.npc_genealogy WHERE npc_id=n.npc_id)' + cold, [birthNpcId,roomId]);
+    if (raw === undefined || raw.npc_id !== birthNpcId || raw.room_id !== roomId || raw.stage !== 'ADULT' ||
+        typeof raw.state_json !== 'string' || typeof raw.parents_json !== 'string') return false;
+    const state: unknown = JSON.parse(raw.state_json), parents: unknown = JSON.parse(raw.parents_json);
+    if (!isRecord(state) || !isRecord(state.breed) || !Array.isArray(parents) || parents.length !== 2 ||
+        readBreedState(state).bornAtMs !== bornAtMs) return false;
+    const birth = parseForwardBirth(state.breed.nativeBirthV1, roomId);
+    return birth !== undefined && birth.birthNpcId === birthNpcId && birth.bornAtMs === bornAtMs &&
+      birth.parents.every((parent,i) => parent.seatId === parents[i]) &&
+      originalNativeRetireSchema(store, conn, roomId, false) === schema && conn.isTransactionActive?.() === false;
+  } catch { return false; }
+}
+
 /** The two existing transitions still use the original archive operation in their outer transaction. */
 export function archiveOrdinaryResidentBirth(
   store: LivingWorldStore, source: NpcRow, cold: NpcGenealogyRow, exit: BornArchiveExit,
