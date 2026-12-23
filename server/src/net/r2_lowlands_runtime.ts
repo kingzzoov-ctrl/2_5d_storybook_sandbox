@@ -705,8 +705,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   }
   function pinOwnEarlyChapterAction(s:S,a:string,operation:CreekNativeStoryBodyOperation):CreekEarlyChapterPin|null {
     if(dawnCreekTransactionState(db)!=='idle')return null;
-    if((operation.kind==='d2-original-receive'||(operation.kind==='accept'&&operation.route==='courier'))&&
-       post?.allowsWork()!==true)return null;
+    if((operation.kind==='d2-original-receive'||operation.kind==='d2-original-sluice'||
+        (operation.kind==='accept'&&operation.route==='courier'))&&post?.allowsWork()!==true)return null;
     const active=crew(s);
     if(active?.actorId!==a||!Number.isSafeInteger(active.visit)||active.visit<1)return null;
     const b=bodies.get(a),member=rt.members.get(a),physics=world.physics,grid=world.grid,fluid=world.fluid;
@@ -729,6 +729,9 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     const atOriginalReceipt=()=>x===CREEK_POST_STATIONS.receive.foot[0]&&y===CREEK_POST_STATIONS.receive.foot[1]&&
       hasCreekPostWorkVitals(world,a)&&!!planFormalCreekPostStations(MAP,(tx,ty)=>grid.fieldsAt(tx,ty),
         (tx,ty)=>fluid.amountAt(tx,ty),true);
+    const originalSluice=operation.kind==='d2-original-sluice'?
+      repair.pinOriginalCourierCommissionImage(a,operation.revision,operation.terrainRevision,operation.requestId):null;
+    if(operation.kind==='d2-original-sluice'&&!originalSluice)return null;
     const current=(inRoot:boolean)=>{
       if(dawnCreekTransactionState(db)!==(inRoot?'active':'idle')||retired||draining||placing||transferring||
          kDrySealInvoking||!canWrite()||windLoop?.blocked()===true||rt.status!==RoomStatus.OPEN||
@@ -745,6 +748,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         (operation.kind!=='d1-original-install'||(isCreekD1ControlStand(actual,grid,fluid,terrain)&&
           live.minimumSupply&&live.publicRevision===operation.revision&&terrainRevision===operation.terrainRevision))&&
         (operation.kind!=='d2-original-receive'||atOriginalReceipt())&&
+        (operation.kind!=='d2-original-sluice'||(atOriginalReceipt()&&originalSluice?.(inRoot)===true))&&
         generation()&&dawnCreekTransactionState(db)===(inRoot?'active':'idle');
     };
     return current(false)?Object.freeze({visit:active.visit,position,sample,current}):null;
@@ -2231,7 +2235,9 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
           if(work.status!=='courier-sluice-installed-and-flowing')return work;
           try{
             requireOrchardChapterIdle();
-            const journal=bridge.creek.workFromRoom(s,'work');
+            const journal=bridge.creek.workFromRoom(s,'work',undefined,Object.freeze({
+              kind:'d2-original-sluice',revision:work.revision,requestId:request.requestId,
+            }));
             requireOrchardChapterIdle();
             return Object.freeze({...work,journal,commission:bridge.creek.syncMinimumFromRoom()});
           }
