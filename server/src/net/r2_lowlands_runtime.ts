@@ -16,8 +16,8 @@ import { bindOrchardTerraces, type OrchardObservationHost } from './r2_orchard_t
 import { bindOrchardFirstWheat } from './r2_orchard_first_wheat.ts';
 import { bindLowlandsWriters } from './r2_lowlands_writer.ts';
 import {
-  createRoom, getRoom, listRoomChunkCoords, loadChunkCells, loadChunkRoofs, loadWorldState,
-  MIGRATION_BASELINE_NAME, MIGRATION_BASELINE_VERSION, RoomStatus, setRoomStatus,
+  createRoom, getRoom, listRoomChunkCoords, loadChunkCells, loadChunkRoofs, loadReconnectSnapshot, loadWorldState,
+  MIGRATION_BASELINE_NAME, MIGRATION_BASELINE_VERSION, observePlayerLedger, RoomStatus, setRoomStatus,
 } from '../db/repo.ts';
 import { claimFreshR2CreekPairAllocation, claimFreshR2TerrainAllocation, R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, SqliteDb,
   type FreshR2CreekPairAllocation, type FreshR2TerrainAllocation, type SqlConnection } from '../db/driver.sqlite.ts';
@@ -97,6 +97,8 @@ export interface R2LowlandsAuthority<S,J> extends Party<S> {
   displayBound?(session:S):boolean;
   /** Optional private lifecycle port. Missing presence is never revocation. */
   detachedVisit?(actor:string,region:Area,visit:number):'grace'|'revoked'|'unknown';
+  /** Exact server-owned connection close recorded while this trusted join is pinned. */
+  originalAdmissionTransportClosed?(j:J,actor:string):boolean;
   hasOwnCharacter(actor:string):boolean;
   mayOperatePublicWater(actor:string):boolean;
   /** Optional narrower approved courier duty. Cannot authorize other gates. */
@@ -892,6 +894,48 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     let placed:object|undefined;
     let written=false,confirmed=false,joining=false;
     let sleepingActivityBeforeJoin:number|undefined;
+    const firstConnection=region===dawn&&visit===0&&savedSeat===undefined&&profileRoom===null&&
+      !first&&!fourth&&authorPair===null&&chapterSelection===null&&authority.originalAdmissionTransportClosed!==undefined;
+    const closedFirst:{proof:Readonly<{current:()=>boolean;snapshot:Uint8Array}>|null}={proof:null};
+    function retainClosedFirstArrival() {
+      const proof=closedFirst.proof;
+      if(!firstConnection||proof===null||retired||dawnCreekTransactionState(db)!=='idle'||
+          authority.originalAdmissionTransportClosed?.(j,actor)!==true)return false;
+      // All authority callbacks run before the final native SQL and body reads.
+      // In particular, stand() and the bridge may consult the opened file/owner.
+      if(!stand(region,mapVersion,foot,actor)||!bridge.matchesCommittedOriginalDawnArrival(actor,f)||
+          authority.originalAdmissionTransportClosed?.(j,actor)!==true)return false;
+      const file=pinOriginalCreekWitnessFile(db),store=writers.adapters[region];
+      const originalWriter=writers.pinOriginalCommittedFirstDawnWriter(actor);
+      const actual=w.physics.bodies.get(actor),member=room.members.get(actor);
+      const current=()=>{
+        if(file?.(false)!==true||retired||runtime(region)!==room||sim(region)!==w||room.db!==store||
+            store.connection()!==db||room.id!==roomId||w.roomId!==roomId||room.status!==RoomStatus.OPEN||
+            !exactCreekWitnessInstallation()||originalWriter?.()!==true||!proof.current()||
+            member?.connected!==true||member.userId!==actor||room.members.get(actor)!==member||
+            actual===undefined||actual!==placed||actual.id!==actor||w.physics.bodies.get(actor)!==actual||
+            actual.radius!==RADIUS_PLAYER||actual.x!==f.x||actual.y!==f.y||actual.z!==0||!w.vitalsOf(actor)||
+            bodies.has(actor)||!noOther()||!padFree(region,foot,actual))return false;
+        const cell=w.grid.fieldsAt(...foot);
+        return cell.elev===Elevation.GROUND&&cell.floor===2&&cell.obj===0&&!w.grid.isSolidAt(...foot)&&
+          w.fluid.amountAt(...foot)===0&&file(false);
+      };
+      if(!current())return false;
+      const table=db.get("PRAGMA main.table_list('room_players')",[]);
+      if(table?.schema!=='main'||table.name!=='room_players'||table.type!=='table'||
+          db.get("SELECT 1 FROM main.sqlite_schema WHERE type='trigger' AND tbl_name COLLATE NOCASE='room_players' LIMIT 1",[])!==undefined)
+        return false;
+      const rows=db.all('SELECT room_id,user_id,role,snapshot_blob FROM main.room_players WHERE room_id=? AND user_id=? LIMIT 2',
+        [room.id,actor]),row=rows[0];
+      const matches=(v:unknown)=>v instanceof Uint8Array&&v.length===proof.snapshot.length&&
+        v.every((n,i)=>n===proof.snapshot[i]);
+      if(rows.length!==1||!row||row.room_id!==room.id||row.user_id!==actor||row.role!==member?.role||
+          !matches(row.snapshot_blob)||!matches(loadReconnectSnapshot(store,room.id,actor)))return false;
+      const cold=observePlayerLedger(store,actor),hot=room.exportPlayerLedgers().get(actor);
+      return (cold.kind==='canonical-empty'||cold.kind==='canonical-positive')&&!!cold.ledger&&!!hot&&
+        cold.ledger.total===hot.total&&cold.ledger.counts.size===hot.counts.size&&
+        [...hot.counts].every(([id,n])=>cold.ledger?.counts.get(id)===n)&&current();
+    }
     const originalOrchardRowStillSleeping=(state:'active'|'idle')=>{
       if(region!==orchard||runtime(region)!==room||sim(region)!==w||
          dawnCreekTransactionState(db)!==state||!openedSave()||!ownsInstallation('ready')||
@@ -939,6 +983,13 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
           if(!result.ok||result.resumed||!result.snapshot?.length||!written||!placed||
               !landing.check('placed')||!room.members.get(actor)?.connected)
             throw Error('First visit transaction did not establish a fresh member');
+          if(firstConnection){
+            const current=room.pinOriginalDetachedLowlandsActor(writers.adapters[region],w,actor);
+            const {grid,fluid,physics,frame}=w,state=room.state,tick=state.meta.tick;
+            if(current)closedFirst.proof=Object.freeze({snapshot:result.snapshot.slice(),
+              current:()=>current()&&w.grid===grid&&w.fluid===fluid&&w.physics===physics&&w.frame===frame&&
+                room.state===state&&state.meta.tick===tick});
+          }
           ready=true;
         });
       } catch {
@@ -962,8 +1013,15 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         }
         return deny(arrivalUnconfirmed?'arrival-unconfirmed':region===dawn?'dawn-not-ready':region===creek?'creek-not-ready':'orchard-not-ready');
       } finally {joining=false;}
-      if(!ready||!written||!placed||!landing.check('placed')||w.physics.bodies.get(actor)!==placed||
-          !room.members.get(actor)?.connected)return deny('arrival-unconfirmed');
+      if(!ready||!written||!placed)return deny('arrival-unconfirmed');
+      if(!landing.check('placed')||w.physics.bodies.get(actor)!==placed||!room.members.get(actor)?.connected){
+        // The actual SQL call returned and the original stored body is known,
+        // but the physical connection vanished before we could issue a handle.
+        if(!retainClosedFirstArrival())return deny('arrival-unconfirmed');
+        bodies.set(actor,{visit,region,body:placed});
+        confirmed=true;
+        return Object.freeze({status:'committed-unbound-member' as const,region,visit});
+      }
       bodies.set(actor,{visit,region,body:placed});
       confirmed=true;
       return Object.freeze({status:'live-member' as const,region,visit});
