@@ -1,7 +1,10 @@
 /** Private to the explicit two-room host. A visit alone never authorizes a
  * freshly constructed world to overwrite the previous installation's save. */
 import { createHash, randomUUID } from 'node:crypto';
-import { SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
+import {
+  R2_PRIVATE_DAWN_RESIDENTS_EDITION, R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, isPrivateFreshDawnResidentSource, SqliteDb,
+  type SqlConnection,
+} from '../db/driver.sqlite.ts';
 import { exactOriginalCreekWitnessTable } from '../db/r2_native_creek_witness_schema.ts';
 import {
   observePlayerLedger, PLAYER_EQUIPMENT_TABLE, STARTING_INVENTORY_TABLE,
@@ -34,6 +37,8 @@ class RoomDb extends SqliteDb {
   private readonly check:(actor:string,inventory?:unknown)=>void;
   private bambooFrameHold:(()=>void)|null=null;
   private bambooUnconfirmed=false;
+  private dawnResidentFrame=false;
+  private dawnResidentWriter:Readonly<{held:()=>boolean;hold:()=>void}>|null=null;
   constructor(db:SqlConnection,room:string,check:(actor:string,inventory?:unknown)=>void) {
     super(db);
     this.room=room;
@@ -52,7 +57,39 @@ class RoomDb extends SqliteDb {
     catch(error){this.holdPrivateBambooFrame();throw error;}
     finally{this.bambooFrameHold=null;}
   }
+  bindPrivateDawnResidentWriter(guard:Readonly<{held:()=>boolean;hold:()=>void}>):void {
+    const raw=this.connection(), tag=R2_PRIVATE_REGIONAL_WORKSHOP_MARKER;
+    if(this.dawnResidentWriter!==null||!/^r2:dawn:[A-Za-z0-9._-]{1,88}$/.test(this.room)||
+       !isPrivateFreshDawnResidentSource(raw)||raw.isTransactionActive?.()!==false||
+       raw.get('SELECT map_version FROM main.'+tag+' WHERE singleton=1',[])?.map_version!==R2_PRIVATE_DAWN_RESIDENTS_EDITION||
+       raw.get('SELECT room FROM main.r2_dawn_native_roster_v1 WHERE slot=1',[])?.room!==this.room||guard.held())
+      throw Error('Cannot bind a non-private Dawn resident writer');
+    this.dawnResidentWriter=Object.freeze({held:guard.held,hold:guard.hold});
+  }
+  runPrivateDawnResidentFrame(run:()=>void):boolean {
+    const g=this.dawnResidentWriter,raw=this.connection();
+    if(!g||this.dawnResidentFrame||g.held()||raw.isTransactionActive?.()!==false)return false;
+    this.dawnResidentFrame=true;
+    try{
+      run();
+      if(g.held()||raw!==this.connection()||raw.isTransactionActive?.()!==false){g.hold();return false;}
+      return true;
+    }catch{g.hold();return false;}
+    finally{this.dawnResidentFrame=false;}
+  }
   private watchBambooWrite<T>(op:()=>T):T {
+    const dawn=this.dawnResidentWriter;
+    if(dawn?.held())throw Error('The private Dawn resident writer is held');
+    if(dawn!==null&&this.dawnResidentFrame){
+      try{
+        const raw=this.connection(),before=raw.isTransactionActive?.();
+        if(before!==true&&before!==false)throw Error('Native Dawn writer boundary unknown');
+        const result=op();
+        if(dawn.held()||raw!==this.connection()||raw.isTransactionActive?.()!==before)
+          throw Error('Unconfirmed original operation in private Dawn frame');
+        return result;
+      }catch(error){dawn.hold();throw error;}
+    }
     if(this.bambooUnconfirmed)throw Error('The private moving Windpass writer is held');
     if(this.bambooFrameHold===null)return op();
     try{return op();}catch(error){this.holdPrivateBambooFrame();throw error;}
@@ -72,7 +109,15 @@ class RoomDb extends SqliteDb {
   }
   private write<T>(name:string,key:Row,patch:Row|undefined,apply:()=>T):T {
     return this.watchBambooWrite(()=>{
+      const dawn=this.dawnResidentWriter;
+      if(dawn!==null&&name==='rooms'&&(key.id!==this.room||(patch!==undefined&&'id' in patch))){
+        dawn.hold();throw Error('Wrong original Dawn room write');
+      }
       const result=this.writeOriginal(name,key,patch,apply);
+      if(dawn!==null&&name==='rooms'&&
+          (typeof result==='number'?result!==1:this.connection().get('SELECT changes() AS n',[])?.n!==1)){
+        dawn.hold();throw Error('Private Dawn original room row is unconfirmed');
+      }
       if(this.bambooFrameHold!==null&&name==='rooms'&&(key.id!==this.room||
           (typeof result==='number'?result!==1:this.connection().get('SELECT changes() AS n',[])?.n!==1)))
         throw Error('Private moving Windpass native room row write is unknown');
