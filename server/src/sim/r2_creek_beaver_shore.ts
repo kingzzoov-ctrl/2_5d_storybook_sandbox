@@ -2,7 +2,7 @@
  * work. Opening the hydraulic spillway is a separate public transaction. */
 import {createHash} from 'node:crypto';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
-import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { hasOriginalNodeSqliteAdapter,type SqlConnection } from '../db/driver.sqlite.ts';
 import { hasOriginalCreekSupplyHandoffSchema, openCreekWorkshopSupply } from '../db/r2_creek_workshop_supply.ts';
 import type { CreekActionEvidence, CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
 import { captureCreekMaintenanceVisit,readCreekMaintenanceVisit,type CreekMaintenanceVisitAuthority,type CreekNativeMaintenanceFact }
@@ -447,6 +447,13 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       if(!mayHaveWork)return;
       if(needsRecovery){reconcile();return;}
       try {
+        // If the exact native adult is demonstrably between the original
+        // stations, none of the three existing transitions can happen now.
+        // Missing or uncertain body/adapter retains the earlier read path.
+        if(hasOriginalNodeSqliteAdapter(db)){
+          const adult=physicalAdult();
+          if(adult&&!near(adult,HOME,.07)&&!near(adult,TAKE,.07)&&!near(adult,TURN,.07))return;
+        }
         const j=moving(),frame=world.frame;
         if(!j)return;
         if(returnedHome(j,false)){
