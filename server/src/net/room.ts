@@ -146,7 +146,7 @@ import { lookupActionHandler } from './actions/action_table.ts';
 import { claimOriginalOrchardMillInventory, claimOriginalOrchardKInventory, orchardMillLedgerHash,
   type OriginalOrchardInventoryScope, type OriginalOrchardMillBag, type OriginalOrchardKBag } from './r2_orchard_mill_inventory_scope.ts';
 import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
-import { isV1SwordNativeDb, SqliteDb } from '../db/driver.sqlite.ts';
+import { hasOriginalNodeSqliteAdapter, isV1SwordNativeDb, SqliteDb } from '../db/driver.sqlite.ts';
 import { isSwordSourceWriter, type SwordCheckpoint, type SwordIssueDraft, type SwordSourceWriter } from '../db/v1_sword_issues.ts';
 import type { CurrentSwordUnits, SwordLedgerWrite } from '../db/v1_sword_custody.ts';
 import { bindNativeLongPlayerSnapshotOmission, WorldSim, type NativeBasicWildlifeHit } from '../sim/world_sim.ts';
@@ -155,7 +155,7 @@ import type { StorefrontActionContext } from './actions/buy_item.ts';
 import type { NativeBrickOverflowReadPort } from './actions/use_alchemy_furnace.ts';
 import type { NativeToastOvenReadPort } from './actions/craft.ts';
 import type { PickupFullReadPort, PickupGroundPrefixPort } from './actions/material.ts';
-import { tameOwnerOf } from './actions/breed_tame.ts';
+import { tameOwnerOf, type NativeInitialWildFeedPort } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
 import { hasOrdinaryV1NpcLedgerScope, knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalk, npcTalkLedgerOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, restoreStoryWitness, storyWitnessOf, type NpcStoryMarks } from './actions/npc_talk.ts';
 /* ★ WS-FND-131:世界换代时**顺带**给玩家睡眠登记换代(唯一的换代点在
@@ -5531,11 +5531,14 @@ export class RoomRuntime {
       ? rt.pickupGroundPrefixFor(actorId) : undefined;
     const pickupFull = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined &&
       craftInventory === undefined ? rt.pickupFullReadFor(actorId) : undefined;
+    const firstFeed=action===RoomAction.BREED_TAME&&payload.op==='FEED'?
+      rt.nativeInitialWildFeedReadFor(actorId):undefined;
     const rewardSeat = action === RoomAction.NPC_TALK ? rt.members.get(actorId) : undefined;
     const rewardUnread = rewardSeat === undefined ? undefined : rt.npcRewardUnreadSeats.get(rewardSeat);
     const ctx: ActionContext & ItemReadPort & CarryCapacityPort &
       Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort & PickupFullReadPort &
-        NpcRewardHoldPort & NativeBrickOverflowReadPort & NativeToastOvenReadPort> = {
+        NpcRewardHoldPort & NativeBrickOverflowReadPort & NativeToastOvenReadPort & NativeInitialWildFeedPort> = {
+      ...(firstFeed===undefined?{}:{pinCurrentWildFeedTarget:firstFeed}),
       ...(storefront !== undefined && storefront.actorId === actorId ? { admittedStorefront: storefront.current } : {}),
       ...(brickRead === undefined ? {} : { readExactNativeBrickDoubleOverflow: brickRead }),
       ...(toastOven === undefined ? {} : { readExactNativeToastOven: toastOven }),
@@ -6670,6 +6673,49 @@ export class RoomRuntime {
     return mat.groundItemsNear(x, y, RoomRuntime.GROUND_VIEW_RADIUS)
       .filter((g) => g.itemId > 0 && Number.isFinite(g.x) && Number.isFinite(g.y))
       .slice(0, RoomRuntime.GROUND_FRAME_MAX);
+  }
+
+  private nativeInitialWildFeedReadFor(actorId:string):NativeInitialWildFeedPort['pinCurrentWildFeedTarget']|undefined {
+    const native=nativeV1PickupRooms.get(this);
+    if(!native||this.id!=='play'||this.swordSource!==null||isV1SwordNativeDb(native.db)||
+        this.visitLedgers.has(actorId))return undefined;
+    return (instanceId,speciesId)=>{
+      try{
+        const {host:world,db}=native,raw=SqliteDb.prototype.connection.call(db);
+        const currentMainFile=()=>{
+          if(this.db!==db||SqliteDb.prototype.connection.call(db)!==raw||
+              !hasOriginalNodeSqliteAdapter(raw)||raw.isTransactionActive?.()!==false)return null;
+          const rows=raw.all('PRAGMA database_list',[]).filter(r=>r.name==='main'),main=rows[0];
+          return rows.length===1&&main?.seq===0&&typeof main.file==='string'?main.file:null;
+        };
+        const file=currentMainFile();
+        // Genuine ordinary memory keeps the older contract. An uncertain file
+        // must not turn a requested explicit live target into a legacy slot.
+        if(file===''||file===':memory:')return undefined;
+        if(file===null)return null;
+        const seat=this.members.get(actorId),gen=this.memberGens.get(actorId),row=this.playerState(actorId);
+        const state=this.state,tick=state.meta.tick,frame=world.frame,{grid,physics,mobHost}=world;
+        const actor=physics.bodies.get(actorId),target=physics.bodies.get(instanceId),life=mobHost.runtimeOf(instanceId);
+        if(!seat||gen===undefined||row?.id!==actorId||actor?.id!==actorId||target?.id!==instanceId||
+            life===null||life.id!==instanceId||life.def.id!==speciesId||target===actor)return null;
+        const role=seat.role,status=this.status;
+        const current=()=>{
+          try{
+            return nativeV1PickupRooms.get(this)===native&&this.swordSource===null&&
+              this.status===status&&status!==RoomStatus.CLOSED&&
+              this.db===db&&this.worldSaveHost===world&&this.id===world.roomId&&this.state===state&&state.roomId===this.id&&
+              !this.visitLedgers.has(actorId)&&state.meta.tick===tick&&world.frame===frame&&
+              world.grid===grid&&world.physics===physics&&world.mobHost===mobHost&&
+              seat.connected&&seat.userId===actorId&&seat.role===role&&
+              this.members.get(actorId)===seat&&this.memberGens.get(actorId)===gen&&this.playerState(actorId)===row&&
+              physics.bodies.get(actorId)===actor&&physics.bodies.get(instanceId)===target&&
+              mobHost.runtimeOf(instanceId)===life&&life.def.id===speciesId&&life.alive&&Number.isFinite(life.hp)&&life.hp>0&&
+              currentMainFile()===file&&!world.ordinaryAssetCommitUnknownFor(db,this.id);
+          }catch{return false;}
+        };
+        return current()?current:null;
+      }catch{return null;}
+    };
   }
 
   private pickupFullReadFor(actorId: string): PickupFullReadPort['pickupOneKnownFull'] | undefined {
