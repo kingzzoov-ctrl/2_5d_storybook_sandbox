@@ -39,7 +39,7 @@ import { bindCreekWorkshopSupply } from '../sim/r2_creek_workshop_supply_host.ts
 import { mountFormalCreekPost } from '../sim/r2_creek_formal_post.ts';
 import { bindCreekFilterMaintenance } from '../sim/r2_creek_filter_maintenance.ts';
 import { bindCreekBeaverShore } from '../sim/r2_creek_beaver_shore.ts';
-import { isCreekD1BenchStand } from '../sim/r2_creek_repair_works.ts';
+import { isCreekD1BenchStand,isCreekD1ControlStand } from '../sim/r2_creek_repair_works.ts';
 import { bindFormalCreekRepairRoom,type CreekLiveWater } from '../sim/r2_creek_repair_room.ts';
 import { CREEK_SUPPLY_VERSION, planCreekSupplySites } from '../world/chapters/creek_bay_supply_sites.ts';
 import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, buildCreekBayHydraulicTerrain, creekBayDownstreamInRange, readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
@@ -735,6 +735,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         grid.fieldsAt(x,y).elev===Elevation.GROUND&&!grid.isSolidAt(x,y)&&fluid.amountAt(x,y)===0&&
         (sample===null?latest===null:latest!==null&&latest[0]===sample[0]&&latest[1]===sample[1])&&
         (operation.kind!=='d1-original-fit'||isCreekD1BenchStand(actual,grid,fluid,terrain))&&
+        (operation.kind!=='d1-original-install'||(isCreekD1ControlStand(actual,grid,fluid,terrain)&&
+          live.minimumSupply&&live.publicRevision===operation.revision&&terrainRevision===operation.terrainRevision))&&
         generation()&&dawnCreekTransactionState(db)===(inRoot?'active':'idle');
     };
     return current(false)?Object.freeze({visit:active.visit,position,sample,current}):null;
@@ -2104,7 +2106,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         // the committed water and explicit retry of the journal only (no re-spend).
         try {
           requireOrchardChapterIdle();
-          const journal=bridge.creek.workFromRoom(args[0],'work');
+          const journal=bridge.creek.workFromRoom(args[0],'work',undefined,work.revision);
           requireOrchardChapterIdle();
           return Object.freeze({...work,journal,commission:bridge.creek.syncMinimumFromRoom()});
         }
