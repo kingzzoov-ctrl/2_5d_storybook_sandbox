@@ -141,6 +141,22 @@ export function bindOrdinaryV1FixedAlchemyLedgerHold(
   const brew = host.brewAtFurnace;
   if (typeof brew === 'function') ordinaryV1FixedAlchemyLedgerHolds.set(host, { brew, blocked });
 }
+// Display provenance only. An explicitly in-memory ordinary room has no file ledger hold.
+const explicitMemoryBrickGallerySources = new WeakMap<WorldSaveHost, {
+  readonly brew: NonNullable<WorldSaveHost['brewAtFurnace']>;
+  readonly current: (state: ActionContext['state'], actorId: string) => boolean;
+}>();
+
+export function bindExplicitMemoryV1BrickGallerySource(
+  host: WorldSaveHost,
+  current: (state: ActionContext['state'], actorId: string) => boolean,
+): void {
+  const brew = host.brewAtFurnace;
+  if (typeof brew === 'function' && !explicitMemoryBrickGallerySources.has(host)) {
+    explicitMemoryBrickGallerySources.set(host, { brew, current });
+  }
+}
+
 /** `ctx.state` 不是对象的手搓桩(单测夹具)共用一份 —— 只有那些桩会走到这里。 */
 const STUB_FURNACE_CLAIMS = new Map<string, number>();
 
@@ -776,7 +792,7 @@ function settleForged(ctx: ActionContext, ids: readonly number[], productId: num
 }
 
 /** 模板路线的回执改成 §2 的形状(`phase:'done'`);失败回执原样交出。 */
-function templateReceipt(out: ActionOutcome, itemId: number, host: WorldSaveHost): ActionOutcome {
+function templateReceipt(out: ActionOutcome, itemId: number, ctx: ActionContext, host: WorldSaveHost): ActionOutcome {
   if (!out.ok || out.effect === undefined) return out;
   const cert = out.effect.certificate;
   const cc = typeof cert === 'object' && cert !== null ? (cert as EffectRecord).craftCount : undefined;
@@ -787,11 +803,16 @@ function templateReceipt(out: ActionOutcome, itemId: number, host: WorldSaveHost
   const [materialId, units] = paid[0] ?? [];
   // This native gallery rejected its one ID even though this exact brick paid two pieces.
   const nativeBrew = ordinaryV1FixedAlchemyLedgerHolds.get(host)?.brew;
-  const nativeBrickGallerySkipped = nativeBrew !== undefined && nativeBrew === host.brewAtFurnace &&
-    out.kind === 'OK' && out.reason === undefined && itemId === 153 && out.effect.itemId === itemId &&
-    out.effect.produced === 1 && out.effect.roomKey === ALCHEMY_LAB_ROOM_KEY && out.effect.freeForge === false &&
+  const memorySource = explicitMemoryBrickGallerySources.get(host);
+  const exactBrickGalleryMiss = out.kind === 'OK' && out.reason === undefined && itemId === 153 &&
+    out.effect.itemId === itemId && out.effect.produced === 1 &&
+    out.effect.roomKey === ALCHEMY_LAB_ROOM_KEY && out.effect.freeForge === false &&
     cert === null && paid.length === 1 && materialId === '107' && units === 2 &&
     rawNote === '材料件数 1 不在 [2, 4]';
+  const nativeBrickGallerySkipped = exactBrickGalleryMiss &&
+    ((nativeBrew !== undefined && nativeBrew === host.brewAtFurnace) ||
+      (memorySource !== undefined && memorySource.brew === host.brewAtFurnace &&
+        memorySource.current(ctx.state, ctx.actorId)));
   // Use the successful template's own debit, never the request or a gallery count.
   const countedKindsAsUnits = out.kind === 'OK' && out.reason === undefined && out.effect.itemId === itemId &&
     typeof out.effect.produced === 'number' && Number.isSafeInteger(out.effect.produced) && out.effect.produced > 0 &&
@@ -844,7 +865,7 @@ function submitForge(ctx: ActionContext, host: WorldSaveHost, port: AlchemyForge
   /* 模板路线的主线记账(`noteCraftSuccess`)在 `brewTemplateProduct` 的成功出口里,旧 `{ itemId }` 形态共用同一处。
      已知 / 未知路线(下面)产出的是奇物,不推,理由见那处注释。 */
   // Match and spend only the offered materials now verified against the player's bag.
-  if (template !== null) return templateReceipt(brewTemplateProduct(ctx, host, template, orderId, offered), template, host);
+  if (template !== null) return templateReceipt(brewTemplateProduct(ctx, host, template, orderId, offered), template, ctx, host);
 
   const tick = tickOf(ctx);
   const claim = claimFurnaceOrder(ctx.state, furnaceClaimKeyOf(ctx.actorId, ids, tick, orderId), tick);
