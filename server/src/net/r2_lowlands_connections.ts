@@ -26,6 +26,8 @@ export function assembleR2LowlandsConnections<C extends object>(
   const domain=Object.freeze({...options.domain});
   const slots=new Map<string,Slot<C>>();
   const index=new WeakMap<LowlandsHandle,Slot<C>>();
+  // Reverse ownership is only by the actual in-process connection object.
+  const physicalBindings=new WeakMap<C,Slot<C>>();
   const closed=new WeakSet<C>();
   let busy=false,draining=false;
   let joining:{connection:C;grant:LowlandsGrant}|null=null;
@@ -55,7 +57,11 @@ export function assembleR2LowlandsConnections<C extends object>(
     return slot&&online(slot)?.handle===h?slot:null;
   }
   function detach(slot:Slot<C>) {
-    if(slot.binding)index.delete(slot.binding.handle);
+    const b=slot.binding;
+    if(b){
+      index.delete(b.handle);
+      if(physicalBindings.get(b.connection)===slot)physicalBindings.delete(b.connection);
+    }
     slot.binding=null;
   }
   function bind(slot:Slot<C>,connection:C) {
@@ -64,6 +70,7 @@ export function assembleR2LowlandsConnections<C extends object>(
     slot.binding={connection,handle:h};
     slot.parked=false;
     index.set(h,slot);
+    physicalBindings.set(connection,slot);
     return h;
   }
   function detached(slot:Slot<C>):'grace'|'revoked'|'unknown' {
@@ -170,6 +177,28 @@ export function assembleR2LowlandsConnections<C extends object>(
     }
     slot.parked=true;
     return 'parked' as const;
+  }
+  /** An old handle is not evidence that a new/other socket closed.
+   * The original device event may separately supply its exact object. */
+  function settleClosedBinding(slot:Slot<C>,b:Binding<C>){
+    if(slot.binding!==b||index.get(b.handle)!==slot)return 'stale' as const;
+    closed.add(b.connection);
+    detach(slot);
+    if(busy)return 'pending' as const;
+    busy=true;
+    try {return settle(slot);} catch {return 'pending' as const;}
+    finally {busy=false;}
+  }
+
+  /** Trusted transport lifecycle only. The event carries the actual native
+   * connection even before a handle is published or in the interval after
+   * a committed crossing when its old handle is deliberately invalid. */
+  function observePhysicalConnectionClosed(connection:C){
+    if(!connection||typeof connection!=='object')return 'stale' as const;
+    closed.add(connection);
+    const slot=physicalBindings.get(connection),b=slot?.binding;
+    if(!slot||!b||b.connection!==connection)return 'unbound-connection-closed' as const;
+    return settleClosedBinding(slot,b);
   }
   type Recovery=Readonly<{kind:'bench'|'crossing'|'wheat'|'crop'|'mill'|'windpass-first-loop'|'orchard-k'|'orchard-k-dry-seal';request:string}>;
   function attach(c:C,recovery?:Recovery) {
@@ -288,15 +317,12 @@ export function assembleR2LowlandsConnections<C extends object>(
     },
     /** Pass this exact binding, not a user id, when the transport closes. */
     disconnect(h:LowlandsHandle) {
-      const slot=index.get(h);
-      if(!slot||slot.binding?.handle!==h)return 'stale' as const;
-      closed.add(slot.binding.connection);
-      detach(slot);
-      if(busy)return 'pending' as const;
-      busy=true;
-      try {return settle(slot);} catch {return 'pending' as const;}
-      finally {busy=false;}
+      const slot=index.get(h),b=slot?.binding;
+      return slot&&b?.handle===h?settleClosedBinding(slot,b):'stale' as const;
     },
+    // This is not an RPC. Only the transport which owns that concrete object
+    // can deliver its close event; a request never names a socket or seat.
+    observePhysicalConnectionClosed,
     /** Called by the serialized server scheduler after verifier changes, even
      * for unbound destinations. Return counts only, never grant identifiers. */
     sweep(){
