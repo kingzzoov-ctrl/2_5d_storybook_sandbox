@@ -121,7 +121,8 @@ const NPC_HUNT_MAX_LEVEL_GAP = 2;
 /** 血量低于一半不出去打。 */
 const NPC_HUNT_MIN_HP = 0.5;
 const NPC_GATHER_XP = 12;
-const NPC_CRAFT_XP = 25;
+export const NPC_CRAFT_XP = 25;
+const ORIGINAL_BORN_JAM_STAMP = '["craft_164",[[121,3]],[[164,1]],"BLACKSMITH"]';
 const NPC_CRAFT_REACH = 1.5;
 const NPC_CRAFT_WORK_MS = 2000;
 const NPC_GATHER_PAUSE_MS = 600;
@@ -664,6 +665,8 @@ export function createNpcSim(
       canReadHotCraft?: () => boolean;
       readHotCraftCounts?(npcId: string): ReadonlyMap<number, number> | null;
       readBornWorkPreference?(npcId: string, bornAtMs: number): 'GATHER' | 'CRAFT' | null;
+      commitHotAdultJam?(npcId: string, bornAtMs: number, expected: ReadonlyMap<number, number>,
+        sameBody: () => boolean): Readonly<{ berries: number; jam: number }> | null;
     };
   } = {},
 ): NpcSim {
@@ -730,6 +733,16 @@ export function createNpcSim(
       previous.bornAtMs === current.bornAtMs && previous.spanMs === current.spanMs;
   }
 
+  function projectLocalXp(a: Agent, r: ReturnType<typeof applyNpcXp>, atMs: number): void {
+    if (r.level > a.level) {
+      a.level = r.level;
+      a.levelUpDirty = true;
+      emit('LEVEL_UP', a, atMs);
+      for (const e of r.events) emit(e.type, a, atMs);
+    }
+    a.xp = r.xp;
+  }
+
   /** 经验入账:本地立刻升级(决策要用),同时记入「待写回增量」。 */
   function grantXp(a: Agent, gain: number, classId: NpcClassId, atMs: number, active?: NpcRow): void {
     if (gain <= 0) return;
@@ -740,14 +753,7 @@ export function createNpcSim(
       if (a.pendingXp === 0) a.pendingSeatLife = life ?? null;
       else if (!sameSeatLife(a.pendingSeatLife, life)) a.pendingSeatLife = null;
     }
-    const r = applyNpcXp(a.level, a.xp, gain);
-    if (r.level > a.level) {
-      a.level = r.level;
-      a.levelUpDirty = true;
-      emit('LEVEL_UP', a, atMs);
-      for (const e of r.events) emit(e.type, a, atMs);
-    }
-    a.xp = r.xp;
+    projectLocalXp(a, applyNpcXp(a.level, a.xp, gain), atMs);
     a.pendingXp += gain;
     a.pendingClassXp[classId] = (a.pendingClassXp[classId] ?? 0) + gain;
     a.classes = accrueClassXp(a.classes, classId, gain);
@@ -1941,6 +1947,38 @@ export function createNpcSim(
         return;
       }
       const observation = work === null ? undefined : observeHotCraftStart(a, work, nowMs, recipe);
+      const commitJam = ordinaryBirthStage?.commitHotAdultJam;
+      if (commitJam !== undefined && work?.recipeStamp === ORIGINAL_BORN_JAM_STAMP) {
+        if (observation === undefined) return;
+        const mark = craftBirthMarks?.get(a), originalAgents = agents;
+        const x = a.x, y = a.y, homeX = a.homeX, homeY = a.homeY;
+        const currentLevel = a.level, currentXp = a.xp, currentClasses = a.classes;
+        const sameBody = () =>
+          mark !== undefined && !mark.cancelled && mark.roomId === roomId &&
+          mark.birthNpcId === a.npcId && mark.bornAtMs === observation.completion.bornAtMs &&
+          a.confirmedBirthNpcId === a.npcId && agents === originalAgents && originalAgents.includes(a) &&
+          craftBirthMarks?.get(a) === mark && a.mode === 'NEAR' && a.stage === 'ADULT' && !a.gone && a.hp > 0 &&
+          a.behavior === 'CRAFT' && a.target === null && a.done && a.craftHomeWork === null &&
+          x === a.x && y === a.y && homeX === a.homeX && homeY === a.homeY &&
+          homeX === work.x && homeY === work.y && nowMs >= a.holdUntilMs &&
+          a.waitUntilMs === work.untilMs && nowMs >= work.untilMs &&
+          a.level === currentLevel && a.xp === currentXp && a.classes === currentClasses;
+        if (!sameBody()) return;
+        // Prepare pure local credit before the write, but never queue this
+        // already durable work in pendingXp or pendingClassXp.
+        const xp = applyNpcXp(currentLevel, currentXp, NPC_CRAFT_XP);
+        const classes = accrueClassXp(currentClasses, 'BLACKSMITH', NPC_CRAFT_XP);
+        const committed = commitJam(a.npcId, observation.completion.bornAtMs, observation.expected, sameBody);
+        if (committed === null || !sameBody()) return;
+        observeHotCraftWrite(observation, 121, -3, committed.berries);
+        observeHotCraftWrite(observation, 164, 1, committed.jam);
+        stats.crafts++;
+        bump(stats.craftRuns, recipe.recipeId, 1);
+        projectLocalXp(a, xp, nowMs);
+        a.classes = classes;
+        stageHotCraftResult(a, observation);
+        return;
+      }
       craftNow(a, nowMs, recipe, undefined, observation);
       if (observation !== undefined) stageHotCraftResult(a, observation);
       return;
