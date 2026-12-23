@@ -4,8 +4,8 @@ import type { Clock } from './anticheat.ts';
 import { advanceOriginalFormalRoomConstruction,buildWithOriginalFormalRoomClock,type OriginalFormalRoomConstruction } from './r2_original_formal_install_window.ts';
 import { bindDawnBench, type DawnBenchAuthority } from './r2_dawn_bench.ts';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
-import { SqliteDb, hasOriginalNodeSqliteAdapter, mustHoldOriginalFormalLowlandsOutsideService,
-  type SqlConnection } from '../db/driver.sqlite.ts';
+import { SqliteDb, assertNotK8T1DryAllocationForOldLowlands, hasOriginalNodeSqliteAdapter,
+  mustHoldOriginalFormalLowlandsOutsideService, type SqlConnection } from '../db/driver.sqlite.ts';
 import { exactOriginalCreekWitnessTable as exactOriginalDawnPageTable,
   pinOriginalCreekWitnessFile } from '../db/r2_native_creek_witness_schema.ts';
 import { WorldSim } from '../sim/world_sim.ts';
@@ -62,6 +62,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
   if(!outerBoundary())throw Error('Formal Dawn requires SQLite outer-transaction status');
   if(!originalOwnerFileAllowed('enter-dawn'))
     throw Error('Original formal owner format requires its own installed Dawn service');
+  assertNotK8T1DryAllocationForOldLowlands(db);
   const opened=()=>{
     const o=authority.opened();
     return !!o&&o.db===db&&o.roomId===roomId&&same(o.scope,domain);
@@ -79,6 +80,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     throw Error('Original formal owner format cannot use the old Dawn room');
   if(exclusiveConstruction!==undefined&&!characterDb)
     throw Error('Original formal Dawn construction requires its existing scoped writer adapter');
+  assertNotK8T1DryAllocationForOldLowlands(db);
   const roomDb=characterDb??new SqliteDb(db);
   if(roomDb.connection()!==db)throw Error('Dawn character store connection mismatch');
   const constructDawn=(clock:Clock)=>new RoomRuntime({roomId,ownerId,clock,host:world,
@@ -95,6 +97,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
   if(exclusiveConstruction===undefined?mustHoldOriginalFormalLowlandsOutsideService(db):
       !advanceOriginalFormalRoomConstruction(db,domain,exclusiveConstruction,{stage:'write-journal',dawn:runtime}))
     throw Error('Original formal owner format cannot use the old Dawn journal');
+  assertNotK8T1DryAllocationForOldLowlands(db);
   db.exec(dawnOpeningDdl);
   if(exclusiveConstruction!==undefined&&
       !advanceOriginalFormalRoomConstruction(db,domain,exclusiveConstruction,
