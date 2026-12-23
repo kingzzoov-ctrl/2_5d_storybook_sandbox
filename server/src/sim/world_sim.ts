@@ -10757,6 +10757,10 @@ export class WorldSim {
         /* 目标设备必须在 OBJ 层真实存在;不存在就不算投喂成功。
            返回 false 会让机械臂保持持有,下一循环继续找目标 ——
            这比「假装成功」更能暴露配置错误。 */
+        // Today only existing kitchen storage acknowledges actual custody.
+        // An OBJ alone (including a high furnace or alchemy furnace) is not
+        // a receiver. A belt keeps its original fallback; an arm keeps cargo.
+        if (deviceId !== SOUP_POT_ID && deviceId !== PIZZA_OVEN_ID && deviceId !== KITCHEN_TABLE_ID) return false;
         const r = Math.max(1, 3);
         let foundDevice = false;
         for (let dy = -r; dy <= r; dy += 1) {
@@ -10775,17 +10779,14 @@ export class WorldSim {
          * 货凭空消失(实测 5 件 → 0 件,无任何产出)。
          * 「投喂成功」必须是「有容器收下了」,否则走到设备前等于倒进黑洞。
          */
-        if (deviceId === SOUP_POT_ID || deviceId === PIZZA_OVEN_ID || deviceId === KITCHEN_TABLE_ID) {
-          const k = this.stationState(deviceId);
-          const accepted = feedStation(k, item.id, item.count);
-          if (accepted > 0) {
-            this.tryCookAt(deviceId);
-            return true;
-          }
-          /* 炉火被浇灭:料不能进,返回 false 让机械臂留着手里的货 */
-          return false;
+        const k = this.stationState(deviceId);
+        const accepted = feedStation(k, item.id, item.count);
+        if (accepted > 0) {
+          this.tryCookAt(deviceId);
+          return true;
         }
-        return true;
+        /* 炉火被浇灭:料不能进,返回 false 让机械臂留着手里的货 */
+        return false;
       },
       deviceAt: (x: number, y: number): number => this.grid.objIdAt(x, y),
       /*
