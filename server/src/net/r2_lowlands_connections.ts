@@ -1,7 +1,8 @@
 /** Server-only adapter for an already authenticated, serialized transport.
  * Neither a connection nor a handle may be read from a browser payload. */
 import { dawnBenchRequest } from './r2_dawn_bench.ts';
-import { assembleR2LowlandsRuntime, type R2LowlandsAuthority } from './r2_lowlands_runtime.ts';
+import { assembleR2LowlandsRuntime,assembleR2LowlandsCreekKilnSouth,type R2LowlandsAuthority,
+  type CreekKilnSouthAuthority,type CreekKilnSouthSelection } from './r2_lowlands_runtime.ts';
 import type { FormalDawnCreekDomain, TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 
 export type LowlandsGrant=Readonly<FormalDawnCreekDomain & {actorId:string;grantId:string}>;
@@ -21,9 +22,22 @@ const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
 const key=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,90}$/.test(v);
 const handle=()=>Object.freeze({}) as LowlandsHandle;
 
-export function assembleR2LowlandsConnections<C extends object>(
-    options:Omit<Parameters<typeof assembleR2LowlandsRuntime>[0],'recoverCreekRouteIndex'|'orchardPersonalChapter'>,host:LowlandsConnectionHost<C>){
-  const domain=Object.freeze({...options.domain});
+type ConnectionOptions=Omit<Parameters<typeof assembleR2LowlandsRuntime>[0],'recoverCreekRouteIndex'|'orchardPersonalChapter'>;
+type SouthProvider<C extends object>=LowlandsConnectionHost<C>&Pick<CreekKilnSouthAuthority<C,C>,
+  'openedCreekKilnSouth'|'mayDepartToKilnSouth'>;
+type SouthIngress<C extends object>=Readonly<{choice:CreekKilnSouthSelection;host:SouthProvider<C>}>;
+export function assembleR2LowlandsConnections<C extends object>(options:ConnectionOptions,host:LowlandsConnectionHost<C>){
+  return assembleR2LowlandsConnectionsCore(options,host,null);
+}
+/** An explicit, already verified server-side connection provider for the new
+ * local K0 scope. This function is not a network listener or message route. */
+export function assembleR2LowlandsCreekKilnSouthConnections<C extends object>(
+    options:ConnectionOptions,host:SouthProvider<C>,choice:CreekKilnSouthSelection){
+  return assembleR2LowlandsConnectionsCore(options,host,Object.freeze({host,choice:Object.freeze({...choice})}));
+}
+function assembleR2LowlandsConnectionsCore<C extends object>(
+    options:ConnectionOptions,host:LowlandsConnectionHost<C>,south:SouthIngress<C>|null){
+  const domain=Object.freeze({...options.domain}),selectedOwner=south===null?null:options.ownerId;
   const slots=new Map<string,Slot<C>>();
   const index=new WeakMap<LowlandsHandle,Slot<C>>();
   // Reverse ownership is only by the actual in-process connection object.
@@ -35,7 +49,7 @@ export function assembleR2LowlandsConnections<C extends object>(
     try {
       if(!c||typeof c!=='object'||closed.has(c))return null;
       const a=host.resolve(c);
-      if(!a||!key(a.actorId)||!key(a.grantId)||a.worldNamespace!==domain.worldNamespace||
+      if(!a||!key(a.actorId)||!key(a.grantId)||(selectedOwner!==null&&a.actorId!==selectedOwner)||a.worldNamespace!==domain.worldNamespace||
           a.worldSaveId!==domain.worldSaveId||a.saveEpoch!==domain.saveEpoch||
           a.contentRevision!==domain.contentRevision)return null;
       const grant=Object.freeze({...domain,actorId:a.actorId,grantId:a.grantId});
@@ -82,7 +96,7 @@ export function assembleR2LowlandsConnections<C extends object>(
   }
   // Delegate explicitly so hosts can implement their verifier and policy
   // methods on a prototype. No optional capability is implicitly enabled.
-  const runtime=assembleR2LowlandsRuntime<LowlandsHandle,C>(options,{
+  const ownerAuthority:R2LowlandsAuthority<LowlandsHandle,C>={
     opened:()=>host.opened(),
     ...(host.openedCreekWindpassFirstLoop?{
       openedCreekWindpassFirstLoop:()=>host.openedCreekWindpassFirstLoop?.()??null,
@@ -142,9 +156,22 @@ export function assembleR2LowlandsConnections<C extends object>(
       const b=owner(h)?.binding;
       return !!b&&host.mayCraftDawn?.(b.connection,actor,visit,product)===true;
     },
-  });
+  };
+  const runtime=south===null?assembleR2LowlandsRuntime<LowlandsHandle,C>(options,ownerAuthority):
+    assembleR2LowlandsCreekKilnSouth<LowlandsHandle,C>(options,{
+      ...ownerAuthority,
+      openedCreekKilnSouth:()=>south.host.openedCreekKilnSouth(),
+      mayDepartToKilnSouth(h,seat){
+        const slot=owner(h),binding=slot?.binding;
+        return !!slot&&!!binding&&seat.actorId===selectedOwner&&slot.seat.actorId===seat.actorId&&
+          slot.seat.region===seat.region&&slot.seat.visit===seat.visit&&
+          south.host.mayDepartToKilnSouth(binding.connection,seat)===true&&owner(h)===slot;
+      },
+    },south.choice);
   type FirstLoopPort=NonNullable<typeof runtime.creekWindpassFirstLoop>;
-  function moveBinding(slot:Slot<C>,result:ReturnType<typeof runtime.crossOwn>|ReturnType<FirstLoopPort['crossOwn']>) {
+  type SouthLoopPort=NonNullable<typeof runtime.creekKilnSouthFirstLoop>;
+  function moveBinding(slot:Slot<C>,result:ReturnType<typeof runtime.crossOwn>|ReturnType<FirstLoopPort['crossOwn']>|
+      ReturnType<SouthLoopPort['crossOwn']>) {
     if(result.status==='crossed'&&result.visit!==slot.seat.visit){
       // Keep the new visit even if the transport disappears before handshake.
       // The old handle is never promoted into the next region.
@@ -168,7 +195,8 @@ export function assembleR2LowlandsConnections<C extends object>(
     if(mode==='grace'&&slot.parked)return 'parked' as const;
     if(mode==='revoked'){
       const outcome=runtime.settleRevokedCrossing(actor,region,visit);
-      if(outcome?.status==='crossing-commit-unconfirmed'||outcome?.status==='windpass-crossing-unconfirmed')return 'pending' as const;
+      if(outcome?.status==='crossing-commit-unconfirmed'||outcome?.status==='windpass-crossing-unconfirmed'||
+          outcome?.status==='creek-kiln-south-crossing-unconfirmed')return 'pending' as const;
       // Bind only the durable visit for cleanup. No live handle is issued.
       // A failed final save must retain this exact visit for the next sweep.
       if(outcome?.status==='crossed')moveBinding(slot,outcome);
@@ -203,7 +231,8 @@ export function assembleR2LowlandsConnections<C extends object>(
     if(!slot||!b||b.connection!==connection)return 'unbound-connection-closed' as const;
     return settleClosedBinding(slot,b);
   }
-  type Recovery=Readonly<{kind:'bench'|'crossing'|'wheat'|'crop'|'mill'|'windpass-first-loop'|'orchard-k'|'orchard-k-dry-seal';request:string}>;
+  type Recovery=Readonly<{kind:'bench'|'crossing'|'wheat'|'crop'|'mill'|'windpass-first-loop'|'orchard-k'|
+    'orchard-k-dry-seal'|'creek-kiln-south-first-loop';request:string}>;
   function attach(c:C,recovery?:Recovery) {
     if(draining)return deny('rooms-closing');
     if(busy)return deny('connection-busy');
@@ -225,7 +254,8 @@ export function assembleR2LowlandsConnections<C extends object>(
             (recovery.kind==='mill'&&runtime.firstMill!==undefined)||
             (recovery.kind==='orchard-k'&&runtime.firstK!==undefined)||
             (recovery.kind==='orchard-k-dry-seal'&&runtime.firstKDrySeal!==undefined)?dawnBenchRequest(recovery.request):
-            (recovery.kind==='crossing'||recovery.kind==='windpass-first-loop'&&runtime.creekWindpassFirstLoop!==undefined)&&key(recovery.request)))
+            (recovery.kind==='crossing'||recovery.kind==='windpass-first-loop'&&runtime.creekWindpassFirstLoop!==undefined||
+             recovery.kind==='creek-kiln-south-first-loop'&&south!==null&&runtime.creekKilnSouthFirstLoop!==undefined)&&key(recovery.request)))
           return deny('no-previous-visit');
         // A temporary identity may only reconcile the original durable request.
         // Never expose it to the transport or turn it into the input handle.
@@ -234,6 +264,10 @@ export function assembleR2LowlandsConnections<C extends object>(
           if(recovery.kind==='crossing')moveBinding(slot,runtime.reconcileCrossing(temp,recovery.request));
           else if(recovery.kind==='windpass-first-loop'){
             const report=runtime.creekWindpassFirstLoop?.reconcileOwn(temp,recovery.request);
+            if(report)moveBinding(slot,report);
+          }
+          else if(recovery.kind==='creek-kiln-south-first-loop'){
+            const report=south===null?null:runtime.creekKilnSouthFirstLoop?.reconcileOwn(temp,recovery.request);
             if(report)moveBinding(slot,report);
           }
           else if(recovery.kind==='crop')runtime.firstWheat?.crops.reconcile(temp,recovery.request);
@@ -299,6 +333,26 @@ export function assembleR2LowlandsConnections<C extends object>(
       }finally{busy=false;}
     },
   }):null;
+  const southPort=south===null?null:runtime.creekKilnSouthFirstLoop;
+  const creekKilnSouthFirstLoop=southPort?Object.freeze({
+    status:southPort.status,
+    readK0(h:LowlandsHandle){
+      if(draining||busy||!owner(h))return null;
+      busy=true;
+      try{return southPort.readK0(h);}finally{busy=false;}
+    },
+    crossOwn(h:LowlandsHandle,request:unknown){
+      if(draining||busy)return deny('connection-busy');
+      busy=true;
+      try{
+        const slot=owner(h);
+        if(!slot)return deny('no-current-connection');
+        const result=southPort.crossOwn(h,request);
+        moveBinding(slot,result);
+        return result;
+      }finally{busy=false;}
+    },
+  }):null;
   const bamboo=runtime.windpassBambooWalk;
   const windpassBambooWalk=bamboo?Object.freeze({
     move(h:LowlandsHandle,intent:unknown){
@@ -315,6 +369,7 @@ export function assembleR2LowlandsConnections<C extends object>(
   return Object.freeze({
     normalEntry:false as const,
     ...(creekWindpassFirstLoop?{creekWindpassFirstLoop}:{}),
+    ...(creekKilnSouthFirstLoop?{creekKilnSouthFirstLoop}:{}),
     ...(windpassBambooWalk?{windpassBambooWalk}:{}),
     attach,
     /** Stop transport admission first. Revoke grants at the provider and
