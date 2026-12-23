@@ -329,6 +329,10 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     pinOwnD3Recovery:(s,pin,fact)=>joint()?host.creek.pinOwnD3Recovery?.(s,pin,fact)??null:null,
     ownD3C1Stamp:s=>joint()?host.creek.ownD3C1Stamp?.(s)??null:null,
     routeChangeIsClear:(a,current,target)=>joint()&&host.creek.routeChangeIsClear?.(a,current,target)===true,
+    ...(host.creek.ownNativeSwitchAccess?{
+      ownNativeSwitchAccess:(s,a,from,to)=>dawnCreekTransactionState(db)==='idle'&&joint()
+        ?host.creek.ownNativeSwitchAccess?.(s,a,from,to)??null:null,
+    }:{}),
     reclaimReceivedMail:(s,a,seq)=>joint()&&host.creek.reclaimReceivedMail?.(s,a,seq)===true,
     partyFor:(a)=>host.creek.partyFor(a),partyCompletion:(e)=>host.creek.partyCompletion(e),
   });
