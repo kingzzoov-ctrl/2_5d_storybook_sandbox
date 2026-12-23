@@ -35,7 +35,7 @@
  * 4. **不重复实现**:子系统已有的逻辑一律调用,本层只负责**顺序与节奏**。
  */
 
-import { TICK_HZ, DT, SIM_DT, SLOW_DT, BASE_MOVE_SPEED, secondsToTicks, BodyState } from '../../../shared/types/physics.ts';
+import { TICK_HZ, DT, SIM_DT, SLOW_DT, BASE_MOVE_SPEED, secondsToTicks, BodyState, type DynamicBody } from '../../../shared/types/physics.ts';
 /* ★ WS-FND-185:每格群系。**只读设计意图**(12 个区 → `REGION_BIOME` → 8 个群系键),
    不读世界本身 —— 与 `regionAt` 同一份事实源,刷怪不会自己发明第二张群系地图。 */
 import { biomeAt, regionAt } from '../../../shared/world/design.ts';
@@ -378,6 +378,7 @@ import {
   skillOf,
   weaponById,
   ARMOR_BY_ID,
+  DamageType,
   Element,
   BREACH_PICK,
   /* ★ WS-FND-152:锻造产物按稀有度三档加成(0 / +1 / +2)的唯一换算点。 */
@@ -584,6 +585,11 @@ export const FAST_PER_SLOW = secondsToTicks(SLOW_DT);
 /** 一帧快帧的现实时长(秒)= `SIM_DT`(= `1 / TICK_HZ`)。 */
 export const SIM_FAST_DT = SIM_DT;
 
+const nativeMeadowWildlifeStampBrand = Symbol('native-ordinary-meadow-wildlife-life');
+/** Process-local object identity only; it cannot be reconstructed from an ID or save. */
+export type NativeMeadowWildlifeStamp = Readonly<{ [nativeMeadowWildlifeStampBrand]: true }>;
+type NativeMeadowContactMode = 'melee-weapon' | 'unarmed-formula';
+
 /** A single synchronous, server-observed ordinary basic hit. This is not a
  * quest task, durable victory, last hitter, loot or other player's evidence. */
 export type NativeBasicWildlifeHit = Readonly<{
@@ -594,6 +600,8 @@ export type NativeBasicWildlifeHit = Readonly<{
   species: string;
   hpLost: number;
   endedLife: boolean;
+  /** The actual contact formula, never a statement about the saved equipment slot. */
+  meadowContact?: Readonly<{ life: NativeMeadowWildlifeStamp; mode: NativeMeadowContactMode }>;
 }>;
 
 /** Only the original native Room's closure creates this per-call token.
@@ -603,6 +611,7 @@ type NativeBasicWildlifeCapture = {
   life: MobRuntime;
   direct: Readonly<{ before: number; after: number }> | null;
   hit: Readonly<{ hpLoss: number }> | null;
+  contact: NativeMeadowContactMode | null;
 };
 
 /** Only a complete stock AI result may establish the extra personal fact.
@@ -1508,6 +1517,10 @@ export class WorldSim {
   private combatRng: () => number;
   private readonly nativeBasicWildlifeStockRandom: boolean;
   private nativeBasicWildlifeDamageWindow: { overlapped: boolean } | null = null;
+  private readonly nativeMeadowWildlifeStamps = new WeakMap<MobRuntime, Readonly<{
+    grid: WorldGrid; physics: PhysicsWorld; mobHost: MobHost; camp: MobCamp;
+    body: DynamicBody; seat: CampSeat; stamp: NativeMeadowWildlifeStamp;
+  }>>();
   private readonly fluidBudget: number;
   private readonly allowFluidAdvance: () => boolean;
   private readonly wiringOn: boolean;
@@ -3448,6 +3461,35 @@ export class WorldSim {
     return this.mobHost.interact(mobId, itemId, p);
   }
 
+  /** Exact ordinary native camp membership, not a species or biome guess. */
+  private pinNativeMeadowWildlifeLife(actor: DynamicBody, body: DynamicBody, life: MobRuntime) {
+    const { campList, campSeats, grid, physics, mobHost } = this;
+    if (campList === null || this.mobBiome.get(life.id) !== 'MEADOW') return null;
+    const index = campList.findIndex(camp => camp.region === 'meadow' && camp.biome === 'MEADOW' &&
+      life.anchorX === camp.x && life.anchorY === camp.y);
+    const camp = campList[index], seats = campSeats[index];
+    const occupied = seats?.filter(seat => seat.id === life.id), seat = occupied?.[0];
+    if (camp === undefined || seats === undefined || occupied?.length !== 1 || seat === undefined || seat.mobId !== life.def.id) return null;
+    const inMeadow = (x: number, y: number) => Number.isFinite(x) && Number.isFinite(y) &&
+      this.regionLookup(Math.floor(x), Math.floor(y)) === 'meadow';
+    const current = () => this.grid === grid && this.physics === physics && this.mobHost === mobHost &&
+      this.campList === campList && this.campSeats === campSeats && campList[index] === camp &&
+      campSeats[index] === seats && seats.includes(seat) && seat.id === life.id && seat.mobId === life.def.id &&
+      this.mobBiome.get(life.id) === 'MEADOW' && life.anchorX === camp.x && life.anchorY === camp.y &&
+      physics.bodies.get(actor.id) === actor && physics.bodies.get(life.id) === body &&
+      mobHost.runtimeOf(life.id) === life && inMeadow(actor.x, actor.y) && inMeadow(life.x, life.y);
+    if (!current()) return null;
+    return () => {
+      if (!current()) return null;
+      const prior = this.nativeMeadowWildlifeStamps.get(life);
+      if (prior !== undefined && prior.grid === grid && prior.physics === physics && prior.mobHost === mobHost &&
+          prior.camp === camp && prior.body === body && prior.seat === seat) return prior.stamp;
+      const stamp = Object.freeze({ [nativeMeadowWildlifeStampBrand]: true as const });
+      this.nativeMeadowWildlifeStamps.set(life, Object.freeze({ grid, physics, mobHost, camp, body, seat, stamp }));
+      return stamp;
+    };
+  }
+
   /** Observe one original, authorized native basic attack. With no provenance
    * the original attack still executes; only the separate observation is lost. */
   captureNativeBasicWildlifeHit(actorId: string, mobId: string) {
@@ -3465,7 +3507,10 @@ export class WorldSim {
         !Number.isFinite(life.maxHp) || life.hp > life.maxHp || mobDefOf(mobId) !== life.def)
       return null;
     const before = life.hp, roomId = this.roomId, frame = this.frameCount, definition = life.def;
-    const capture: NativeBasicWildlifeCapture = { life, direct: null, hit: null };
+    const capture: NativeBasicWildlifeCapture = { life, direct: null, hit: null, contact: null };
+    let readMeadowLife: (() => NativeMeadowWildlifeStamp | null) | null = null;
+    try { readMeadowLife = this.pinNativeMeadowWildlifeLife(actor, target, life); }
+    catch { /* The earlier generic native basic fact does not require this context. */ }
     const current = () => this.roomId === roomId && this.frameCount === frame &&
       this.grid === grid && this.physics === physics && this.mobHost === mobHost &&
       this.nativeObjAt === nativeObjAt && this.collisionOn && this.playerIds.has(actorId) &&
@@ -3490,8 +3535,17 @@ export class WorldSim {
             !current() || !Number.isFinite(after) || !Number.isFinite(hit.hpLoss) ||
             after < 0 || hpLost <= 0 || Math.abs(hit.hpLoss - hpLost) > 1e-7 ||
             life.alive !== (after > 0)) return null;
+        const mode = capture.contact;
+        let lifeStamp: NativeMeadowWildlifeStamp | null = null;
+        if (mode !== null) {
+          try { lifeStamp = readMeadowLife?.() ?? null; }
+          catch { /* Do not promote unknown meadow or life provenance. */ }
+        }
         const fact: NativeBasicWildlifeHit = Object.freeze({
           roomId, frame, actorId, mobId, species: definition.id, hpLost, endedLife: !life.alive,
+          ...(lifeStamp === null || mode === null ? {} : {
+            meadowContact: Object.freeze({ life: lifeStamp, mode }),
+          }),
         });
         return Object.freeze({ fact, current });
       },
@@ -4340,7 +4394,19 @@ export class WorldSim {
        唯一可被消费者读到的信息(客户端飘字 / 战斗日志)。 */
     if (skill !== null && plan !== null) events.push(`skill:${skill.key}:${plan.area}`);
     const hit = { result, hpLoss, events, segments, totalDamage, tickScheduleSec, pendingTicks: queued };
-    if (capture !== undefined && capture.direct !== null && queued === 0 && segments === 1) capture.hit = hit;
+    if (capture !== undefined && capture.direct !== null && queued === 0 && segments === 1) {
+      capture.hit = hit;
+      // Use this attack's authoritative effective input, not a toolbar item or
+      // default equipment snapshot. The legacy near unarmed formula proves
+      // only this impact's mode, not that the player's stored slots are empty.
+      if (opts.weaponId === undefined && weapon !== null && weapon.damageType === DamageType.MELEE) {
+        capture.contact = 'melee-weapon';
+      } else if (opts.weaponId === undefined && weapon === null && typeof weaponId === 'undefined' &&
+                 !Object.hasOwn(attacker.flags, 'weaponId') &&
+                 [...wearing].every(item => item === 0 || ARMOR_BY_ID.has(item))) {
+        capture.contact = 'unarmed-formula';
+      }
+    }
     return hit;
   }
 
