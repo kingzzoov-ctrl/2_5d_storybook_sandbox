@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { R2_PRIVATE_REGIONAL_WORKSHOP_MARKER,SqliteDb,claimFreshR2TerrainAllocation,type FreshR2TerrainAllocation,type SqlConnection } from '../server/src/db/driver.sqlite.ts';
 import { type KeyParts,type Row,createRoom,getRoom,loadWorldState,loadReconnectSnapshot,RoomStatus,setRoomStatus,
   loadChunk,loadChunkRoofs,listRoomChunkCoords,
-  PLAYER_EQUIPMENT_TABLE,STARTING_INVENTORY_TABLE,observePlayerLedger,
+  PLAYER_EQUIPMENT_TABLE,STARTING_INVENTORY_TABLE,STARTING_INVENTORY_MIGRATION_VERSION,
+  observePlayerLedger,savePlayerLedgers,
 } from '../server/src/db/repo.ts';
 import { RoomRuntime,type TrustedVisitLanding } from '../server/src/net/room.ts';
 import type { WorldSim } from '../server/src/sim/world_sim.ts';
@@ -24,7 +25,7 @@ import { pinPrivateRegionalNativeSchema } from './r2-private-regional-store-proo
 
 const ownerName='r2_salt_t3_t4_joint_host_v1';
 const ownerSlot='main.'+ownerName;
-const actorTables=new Set(['users','room_players',STARTING_INVENTORY_TABLE,PLAYER_EQUIPMENT_TABLE]);
+const actorTables=new Set(['users','room_players',PLAYER_EQUIPMENT_TABLE]);
 const roomTables=new Set(['room_chunks','room_chunk_roofs','room_world_state','room_systems_state','room_runtime_state','room_events']);
 const key=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v);
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
@@ -220,8 +221,10 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
   const phase=()=>db.get('SELECT phase FROM '+ownerSlot+' WHERE '+selector,marker)?.phase;
   let held=false,withdrawn=false,busy=true,localWorkHold=false;
   let writes:'install'|'seat'|'advance'|'wildlife'|'park'|'finish'|null='install';
+  const noStarterGiftStorage=()=>db.get('SELECT 1 FROM main.sqlite_schema WHERE name=? LIMIT 1',[STARTING_INVENTORY_TABLE])===undefined&&
+    db.get('SELECT 1 FROM main.schema_migrations WHERE version=?',[STARTING_INVENTORY_MIGRATION_VERSION])===undefined;
   const native=(active:boolean)=>!held&&!withdrawn&&approved()&&allocationPin()&&SqliteDb.prototype.connection.call(originalStore)===db&&
-    schema.known(branded,active);
+    schema.known(branded,active)&&noStarterGiftStorage();
   // The joint Combat factory consumes the pure disjoint T3/T4 scene before
   // this single native WorldSim/Cell/Fluid creation. T3 only mounts devices.
   const selected=prepareSaltT4PrivateEncounter({roomId,mode:scope.mode,mapVersion:scope.mapVersion}),world=selected.world;
@@ -274,7 +277,10 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
     throw Error('Native joint workshop write has no original owner lease');
   }
   const holdNativeWrite=()=>{held=true;};
-  const store=new JointSaltTideDb(db,ownerId,roomId,assertNativeWrite,holdNativeWrite,schema.originalLazyDdl);
+  const store=new JointSaltTideDb(db,ownerId,roomId,assertNativeWrite,holdNativeWrite,sql=>{
+    const ddl=schema.originalLazyDdl(sql);
+    return ddl?.version===STARTING_INVENTORY_MIGRATION_VERSION?null:ddl;
+  });
   const foot=selected.entry,t4x=Math.floor(foot.x),t4y=Math.floor(foot.y);
   const room=new RoomRuntime({roomId,ownerId,clock,host:world,worldSeed:SALT_T3_T4_SEED,
     maxPlayers:1,requireJoinToken:false,spawnOrigin:foot},store);
@@ -360,6 +366,17 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
       !world.grid.isSolidAt(t4x,t4y)&&world.fluid.amountAt(t4x,t4y)===0&&canEnter(null,t,0)&&
       !world.physics.isBlockedAt(foot.x,foot.y,RADIUS_PLAYER);
   }
+  function coldEmptyFirstVisit(){
+    const actual=observePlayerLedger(store,ownerId),l=actual.ledger;
+    return actual.kind==='canonical-empty'&&!!l&&l.counts.size===0&&l.total===0&&l.mainline===0&&
+      l.witness.length===0&&Object.keys(l.quests).length===0&&noStarterGiftStorage();
+  }
+  function nativeEmptyFirstVisit(){
+    const l=room.exportPlayerLedgers().get(ownerId),starter=room.lastStartingInventory;
+    return coldEmptyFirstVisit()&&!!l&&l.counts.size===0&&l.total===0&&room.authoritativeItemTotal(ownerId)===0&&
+      (l.mainline??0)===0&&(l.witness?.length??0)===0&&Object.keys(l.quests??{}).length===0&&
+      starter?.userId===ownerId&&starter.verdict==='SKIPPED'&&starter.granted.length===0&&starter.total===0;
+  }
   function originalLiftJoin(session:S){
     if(binding||!isPhase('ready',null)||!exactSaved(true)||!originalHighBankDry()||room.members.size||world.physics.bodies.size||
         observePlayerLedger(store,ownerId).kind!=='uninitialized')
@@ -371,7 +388,7 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
       holdUncertainGrant(){held=true;},
       check(stage){
         if(command?.session!==session||command.cap!=='admit'||!native(true)||!sourceRoom()||!isPhase('joining',1)||
-            room.worldSaveHost!==world||!originalHighBankDry())return false;
+            room.worldSaveHost!==world||!originalHighBankDry()||!coldEmptyFirstVisit())return false;
         if(stage==='empty')return room.members.size===0&&world.physics.bodies.size===0&&
           !store.get('room_players',{room_id:roomId,user_id:ownerId});
         const b=world.physics.bodies.get(ownerId),m=room.members.get(ownerId);
@@ -384,13 +401,21 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
     };
     const bytes=db.transaction(()=>{
       if(!native(true)||!sourceRoom()||!isPhase('ready',null)||!originalHighBankDry()||
+          observePlayerLedger(store,ownerId).kind!=='uninitialized'||
           db.run('UPDATE '+ownerSlot+" SET phase='joining',visit=1 WHERE "+selector+
             " AND phase='ready' AND visit IS NULL",marker).changes!==1)throw Error('Native first joint visit not reserved');
+      // Initialize only this virgin owner row through the original same-root
+      // writer. The unchanged native join recognizes the canonical empty
+      // ledger and skips the starter grant before its DDL or any item write.
+      const empty=savePlayerLedgers(store,new Map([[ownerId,{counts:new Map<number,number>(),total:0}]]),clock.nowMs());
+      if(empty.saved!==1||empty.rows!==1||empty.skipped!==0||empty.dropped!==0||
+          !native(true)||!isPhase('joining',1)||!coldEmptyFirstVisit())
+        throw Error('Original private Salt first-visit empty ledger unconfirmed');
       const reply=room.join({userId:ownerId},landing);
       const saved=loadReconnectSnapshot(store,roomId,ownerId);
       if(!reply.ok||reply.resumed||!reply.snapshot?.length||!saved||!sameBytes(saved,reply.snapshot)||
           !written||!body||!landing.check('placed')||
-          observePlayerLedger(store,ownerId).kind!=='canonical-positive'||
+          !nativeEmptyFirstVisit()||
           db.run('UPDATE '+ownerSlot+" SET phase='occupied' WHERE "+selector+
             " AND phase='joining' AND visit=1",marker).changes!==1||!isPhase('occupied',1)||!native(true))
         throw Error('Original native joint first arrival not committed-ready');
@@ -399,7 +424,8 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
     const stored=loadReconnectSnapshot(store,roomId,ownerId);
     const pin=room.pinPrivateSaltTideVisitBody(store,world,ownerId);
     if(!native(false)||!sourceRoom()||!isPhase('occupied',1)||!pin||pin.body!==body||!stored||
-        !sameBytes(bytes,stored)||!pin.current()||!originalHighBankDry())throw Error('Private joint native arrival unconfirmed');
+        !sameBytes(bytes,stored)||!pin.current()||!originalHighBankDry()||!nativeEmptyFirstVisit())
+      throw Error('Private joint native arrival unconfirmed');
     binding={session,pin};
     outlet=bindSaltT3NativeOutlet(outletHandle,room,session,{
       current:nativeActor,
