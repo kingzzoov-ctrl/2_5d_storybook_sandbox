@@ -461,10 +461,14 @@ interface NodeSqliteDb {
  */
 const nativeNpcJamSqliteFences = new WeakMap<SqlConnection, { held: boolean }>();
 
-/** Identity check for the actual original Node SQLite connection, not a
- * structurally matching injected adapter. This does not alter its phase. */
+const originalSelfOpenedNodeSqliteAdapters=new WeakSet<SqlConnection>();
+const originalSelfOpenedNodeSqliteReads=new WeakMap<SqlConnection,()=>boolean>();
+
+/** Identity of the actual privately self-opened Node SQLite connection.
+ * A public structural adapter or a replaced operation is not the original. */
 export function hasOriginalNodeSqliteAdapter(conn:SqlConnection):boolean {
-  return conn.nativeTransactionStatusSupported===true&&nativeNpcJamSqliteFences.has(conn);
+  return originalSelfOpenedNodeSqliteAdapters.has(conn)&&
+    originalSelfOpenedNodeSqliteReads.get(conn)?.()===true;
 }
 
 /** Only the self-open native adapter's exact connection supports this stop. */
@@ -540,6 +544,48 @@ export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
   return connection;
 }
 
+/** Only this module's genuine DatabaseSync openers call this helper. In
+ * particular, nodeSqliteConnection() keeps its original structural support
+ * and NPC jam capability, but it cannot mint the self-opened identity. */
+function selfOpenedNodeSqliteConnection(db:NodeSqliteDb):SqlConnection {
+  const conn=nodeSqliteConnection(db);
+  try{
+    const node=process.getBuiltinModule('node:sqlite') as {DatabaseSync?:{prototype:object}}|undefined;
+    const native=node?.DatabaseSync?.prototype;
+    if(!native||Object.getPrototypeOf(db)!==native||conn.nativeTransactionStatusSupported!==true)return conn;
+    const open=Object.getOwnPropertyDescriptor(db,'isOpen')?.get;
+    const phase=Object.getOwnPropertyDescriptor(db,'isTransaction')?.get;
+    const location=Object.getOwnPropertyDescriptor(native,'location')?.value;
+    const nativeExec=Object.getOwnPropertyDescriptor(native,'exec')?.value;
+    const nativePrepare=Object.getOwnPropertyDescriptor(native,'prepare')?.value;
+    const nativeClose=Object.getOwnPropertyDescriptor(native,'close')?.value;
+    if(!open||!phase||typeof location!=='function'||typeof nativeExec!=='function'||
+        typeof nativePrepare!=='function'||typeof nativeClose!=='function')return conn;
+    // Native accessors and location unwrap the real receiver. No SQL is
+    // prepared or executed. Memory storage is still a real adapter, not file evidence.
+    if(Reflect.apply(open,db,[])!==true||typeof Reflect.apply(phase,db,[])!=='boolean')return conn;
+    const main=Reflect.apply(location,db,['main']);
+    if(main!==null&&typeof main!=='string')return conn;
+    const original=Object.freeze({...conn});
+    const current=()=>{
+      try{
+        return Object.getPrototypeOf(db)===native&&Object.getOwnPropertyDescriptor(db,'isOpen')?.get===open&&
+          Object.getOwnPropertyDescriptor(db,'isTransaction')?.get===phase&&db.exec===nativeExec&&
+          db.prepare===nativePrepare&&db.close===nativeClose&&conn.exec===original.exec&&
+          conn.get===original.get&&conn.all===original.all&&conn.run===original.run&&
+          conn.close===original.close&&conn.transaction===original.transaction&&
+          conn.isTransactionActive===original.isTransactionActive&&conn.nativeTransactionStatusSupported===true&&
+          Reflect.apply(open,db,[])===true&&typeof Reflect.apply(phase,db,[])==='boolean';
+      }catch{return false;}
+    };
+    if(current()){
+      originalSelfOpenedNodeSqliteAdapters.add(conn);
+      originalSelfOpenedNodeSqliteReads.set(conn,current);
+    }
+  }catch{/* Older or unknown native builds keep the original wrapper, without this proof. */}
+  return conn;
+}
+
 /** Exact private format tag shared by the new optional regional workshops.
  * Reading a tag is never evidence that a private file can be resumed. */
 export const R2_PRIVATE_REGIONAL_WORKSHOP_MARKER='r2_private_regional_workshop_native_v1';
@@ -589,7 +635,7 @@ export function openNodeSqlite(file = ':memory:', purpose: 'general' | 'ordinary
       .get(V1_SWORD_SAVE_MARKER) !== undefined) throw Error('V1 sword source save needs its private opener');
     if (file !== ':memory:' && raw.prepare(R2_PRIVATE_REGIONAL_LOOKUP).get(...R2_PRIVATE_REGIONAL_MARKERS) !== undefined)
       throw Error(R2_PRIVATE_REGIONAL_REFUSAL);
-    return new SqliteDb(nodeSqliteConnection(raw));
+    return new SqliteDb(selfOpenedNodeSqliteConnection(raw));
   } catch (configurationError) {
     /* 包装内的 PRAGMA 失败时，调用方尚未拿到句柄，只有这里能尝试关闭。 */
     try {
@@ -697,7 +743,7 @@ export function openPrivateSwordNodeSqlite(
   if (!currentPath() || !noSidecars()) throw Error('V1 sword source file changed during preflight');
   const raw=new node.DatabaseSync(uri(false));
   try {
-    const c=nodeSqliteConnection(raw);
+    const c=selfOpenedNodeSqliteConnection(raw);
     setExclusive(c); // Before first access to main on this writer.
     checkMain(c);
     checkNotLowlands(c);
@@ -1049,7 +1095,7 @@ function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
   uri.searchParams.set('mode','rw');
   const raw=new node.DatabaseSync(uri.href);
   try{
-    const conn=nodeSqliteConnection(raw);
+    const conn=selfOpenedNodeSqliteConnection(raw);
     const sameMain=()=>{
       try{
         if(!sameFile())return false;
