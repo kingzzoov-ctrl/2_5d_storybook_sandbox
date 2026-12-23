@@ -51,7 +51,7 @@
  * 时间都是行里带的字段:这里不读 `Date.now()`、不用 `Math.random()`。
  */
 
-import type { SqlConnection } from './driver.sqlite.ts';
+import { originalOrdinaryManagedSqlScope,type SqlConnection } from './driver.sqlite.ts';
 import { ensureLivingWorldTables } from './livingworld_schema.ts';
 import { QUEST_COUNTERS_TABLE, QUEST_COUNTERS_TABLE_EXISTS_SQL, parseQuestSeq } from './quest_counters.ts';
 import type {
@@ -479,6 +479,8 @@ export function createSqliteLivingWorldStore(
   };
 
   function inSavepoint<T>(fn: () => T): T {
+    const original=originalOrdinaryManagedSqlScope(rawConn);
+    if(original)return original.savepoint(fn);
     conn.exec('SAVEPOINT lw_sp');
     try {
       const r = fn();
@@ -556,6 +558,13 @@ export function createSqliteLivingWorldStore(
   const store: LivingWorldStore = {
     atomic<T>(fn: () => T): T {
       if (inAtomic) throw new Error('NESTED_ATOMIC');
+      const original=originalOrdinaryManagedSqlScope(rawConn);
+      if(original){
+        return original.root(()=>{
+          inAtomic=true;
+          try{return fn();}finally{inAtomic=false;}
+        });
+      }
       conn.exec('BEGIN IMMEDIATE');
       inAtomic = true;
       try {
