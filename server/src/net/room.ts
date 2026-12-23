@@ -149,7 +149,7 @@ import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
 import { isV1SwordNativeDb, SqliteDb } from '../db/driver.sqlite.ts';
 import { isSwordSourceWriter, type SwordCheckpoint, type SwordIssueDraft, type SwordSourceWriter } from '../db/v1_sword_issues.ts';
 import type { CurrentSwordUnits, SwordLedgerWrite } from '../db/v1_sword_custody.ts';
-import { bindNativeLongPlayerSnapshotOmission, WorldSim } from '../sim/world_sim.ts';
+import { bindNativeLongPlayerSnapshotOmission, WorldSim, type NativeBasicWildlifeHit } from '../sim/world_sim.ts';
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
 import type { StorefrontActionContext } from './actions/buy_item.ts';
 import type { NativeBrickOverflowReadPort } from './actions/use_alchemy_furnace.ts';
@@ -6019,6 +6019,12 @@ export class RoomRuntime {
        ⚠️ 其中「报文没带 `mobId`」这一类另有一套细分:**首次**不占冷却,**同一帧内第二次**
           交给攻速闸(否则畸形报文能当无限额度的探测口)——推导见本方法中段「细分」注释。 */
     const atkTick = this.state.meta.tick;
+    const attackMember = nativeV1PickupRooms.has(this) ? this.members.get(userId) : undefined;
+    const attackAttempt = attackMember === undefined ? null : {};
+    if (attackMember !== undefined && attackAttempt !== null) {
+      this.nativeBasicWildlifeHits.delete(attackMember);
+      this.nativeBasicWildlifeAttackAttempt.set(attackMember, attackAttempt);
+    }
     const v = this.ac.attackPreview(userId, atkTick, claimedBonus);
     if (v.violation) this.pendingViolations.push(v.violation);
     if (!v.allowed) {
@@ -6077,9 +6083,11 @@ export class RoomRuntime {
       return v;
     }
 
-    /* ★ 第三个实参只在**按了 Q** 时给:老世界源不认它时,「普攻」这条路上的
-       结构化调用保持不变(少一个可选实参 ⇒ 不会因为多一层而改变行为)。 */
-    const authorized = useSkill
+    /* 非原生旧宿主的普攻仍省略第三实参；Q 保留既有意图。
+       仅原文件原生 WorldSim 能在同一次授权调用内观察真实伤害。 */
+    const nativeProof = !useSkill && attackMember !== undefined && attackAttempt !== null
+      ? this.prepareOwnNativeBasicWildlifeHit(attackMember, attackAttempt, host, mobId, atkTick) : null;
+    const authorized = nativeProof !== null ? nativeProof.direct.attack() : useSkill
       ? host.attackMobAuthorized(userId, mobId, { useSkill: true })
       : host.attackMobAuthorized(userId, mobId);
     const hit = authorized.hit;
@@ -6116,6 +6124,16 @@ export class RoomRuntime {
       ? null
       : (authorized.rejected ?? (hit === null ? 'NO_TARGET_MOB' : 'OUT_OF_REACH'));
     if (settled) this.ac.commitAttackOf(userId, atkTick);
+    if (nativeProof !== null && settled && hit !== null && !hit.result.dodged && attackMember !== undefined) {
+      try {
+        const observed = nativeProof.direct.observe(hit);
+        if (observed !== null && nativeProof.current() && observed.current()) {
+          this.nativeBasicWildlifeHits.set(attackMember, Object.freeze({
+            fact: observed.fact, current: () => nativeProof.current() && observed.current(),
+          }));
+        }
+      } catch { /* No new personal proof when native observation is uncertain. */ }
+    }
     return v;
   }
 
@@ -6153,6 +6171,42 @@ export class RoomRuntime {
    * 在断言里**可区分**,而不是都表现为「无事发生」。
    */
   lastAttackReport: AttackReport | null = null;
+
+  private readonly nativeBasicWildlifeAttackAttempt=new WeakMap<MemberSession,object>();
+  private readonly nativeBasicWildlifeHits=new WeakMap<MemberSession,Readonly<{
+    fact:NativeBasicWildlifeHit;current:()=>boolean;
+  }>>();
+
+  private prepareOwnNativeBasicWildlifeHit(member:MemberSession, attempt:object, host:WorldSaveHost, mobId:string, tick:number) {
+    try{
+      const native=nativeV1PickupRooms.get(this),actor=member.userId,role=member.role;
+      if(!native||this.swordSource!==null||host!==native.host||this.db!==native.db||
+          isV1SwordNativeDb(native.db)||this.status!==RoomStatus.OPEN||!member.connected||
+          this.memberPresence(member)!==MemberPresence.ACTIVE||this.members.get(actor)!==member||
+          this.state.meta.tick!==tick||this.id!==native.host.roomId)return null;
+      const world=native.host,state=this.state,gen=this.memberGens.get(actor),row=this.playerState(actor),
+        raw=SqliteDb.prototype.connection.call(native.db);
+      if(gen===undefined||row?.id!==actor||raw.nativeTransactionStatusSupported!==true)return null;
+      const current=()=>nativeV1PickupRooms.get(this)===native&&this.swordSource===null&&this.status===RoomStatus.OPEN&&
+        this.db===native.db&&this.worldSaveHost===world&&this.id===world.roomId&&this.state===state&&state.roomId===this.id&&
+        world.captureNativeBasicWildlifeHit===WorldSim.prototype.captureNativeBasicWildlifeHit&&
+        this.nativeBasicWildlifeAttackAttempt.get(member)===attempt&&
+        state.meta.tick===tick&&member.connected&&member.role===role&&this.memberPresence(member)===MemberPresence.ACTIVE&&
+        this.members.get(actor)===member&&member.userId===actor&&this.memberGens.get(actor)===gen&&this.playerState(actor)===row&&
+        SqliteDb.prototype.connection.call(native.db)===raw&&raw.isTransactionActive?.()===false&&
+        !world.ordinaryAssetCommitUnknownFor(native.db,this.id);
+      if(!current())return null;
+      const direct=world.captureNativeBasicWildlifeHit(actor,mobId);
+      return direct!==null&&current()?Object.freeze({direct,current}):null;
+    }catch{return null;}
+  }
+
+  /** Same already-admitted native member only. This fact expires with the
+   * original frame/body and has no task, reward, ownership or action grant. */
+  readOwnNativeBasicWildlifeHit(member:MemberSession):NativeBasicWildlifeHit|null{
+    const entry=this.nativeBasicWildlifeHits.get(member);
+    try{return entry!==undefined&&entry.current()?entry.fact:null;}catch{return null;}
+  }
 
   /**
    * 反作弊物品检查 —— **权威值一律由服务端派生**(CR-14 U1)。
