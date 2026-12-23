@@ -85,4 +85,55 @@ function startSelectedDocument(d:Document){
   w.addEventListener('pagehide',()=>{if(live)stop(live);});
   start();
 }
+function startSelectedLogin(d:Document){
+  const w=d.defaultView,entry=d.getElementById('original-dawn-login-root');
+  if(!w||w.top!==w||!(entry instanceof w.HTMLElement)||d.location.protocol!=='https:')return;
+  const loginPage=entry.dataset.path,path=entry.dataset.login,dawn=entry.dataset.play;
+  const script=new w.URL(import.meta.url),here=d.location;
+  if(loginPage!=='/r2/account'||here.pathname!==loginPage||here.search||here.hash||
+     typeof path!=='string'||!/^\/r2\/account\/[A-Za-z0-9_-]{1,48}$/.test(path)||
+     typeof dawn!=='string'||!/^\/r2\/dawn\/[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.test(dawn)||
+     script.protocol!=='https:'||script.origin!==here.origin||script.pathname!=='/assets/r2-dawn.js'||
+     script.search||script.hash)return;
+  const form=d.getElementById('original-dawn-login-form'),name=d.getElementById('original-dawn-login-name'),
+    password=d.getElementById('original-dawn-login-password'),submit=d.getElementById('original-dawn-login-submit'),
+    note=d.getElementById('original-dawn-login-note');
+  if(!(form instanceof w.HTMLFormElement)||!(name instanceof w.HTMLInputElement)||
+     !(password instanceof w.HTMLInputElement)||!(submit instanceof w.HTMLButtonElement)||
+     !(note instanceof w.HTMLElement)||![name,password,submit].every(input=>input.form===form)||
+     !entry.contains(form)||!entry.contains(note)||password.type!=='password')return;
+  let alive=true,pending:AbortController|null=null;
+  submit.disabled=false;note.textContent='';
+  w.addEventListener('pagehide',()=>{
+    alive=false;password.value='';pending?.abort();pending=null;submit.disabled=true;
+  });
+  w.addEventListener('pageshow',e=>{
+    if(e.isTrusted&&e.persisted===true){
+      alive=true;password.value='';pending=null;submit.disabled=false;note.textContent='';
+    }
+  });
+  form.addEventListener('submit',e=>{
+    e.preventDefault();
+    if(!e.isTrusted||e.currentTarget!==form||pending!==null||!alive)return;
+    const login=name.value,secret=password.value;
+    if(!login||!secret)return;
+    const turn=new AbortController(),endpoint=new w.URL(path,here.origin);
+    pending=turn;submit.disabled=true;note.textContent='正在核对账号。';
+    password.value='';
+    void w.fetch(endpoint.href,{method:'POST',mode:'same-origin',credentials:'same-origin',cache:'no-store',
+      redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify({login,password:secret}),
+      signal:turn.signal}).then(res=>{
+      if(!alive||pending!==turn)return;
+      if(res.status===204&&res.url===endpoint.href){
+        note.textContent='正在进入晨曦镇。';w.location.assign(dawn);return;
+      }
+      note.textContent=res.status===429?'请求太多，过一会儿再试。':'没有登录，请核对账号与密码。';
+      pending=null;submit.disabled=false;
+    },()=>{
+      if(!alive||pending!==turn)return;
+      note.textContent='没有确认登录结果，请稍后再试。';pending=null;submit.disabled=false;
+    });
+  });
+}
+startSelectedLogin(document);
 startSelectedDocument(document);
