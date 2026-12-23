@@ -2,7 +2,12 @@
  * Neither a connection nor a handle may be read from a browser payload. */
 import { randomUUID } from 'node:crypto';
 import { dawnBenchRequest } from './r2_dawn_bench.ts';
-import { ORIGINAL_FIRST_CHAPTER_VIEW,type OriginalFirstChapterFrame } from '../../../shared/types/r2_original_first_chapter_view.ts';
+import { ORIGINAL_FIRST_CHAPTER_SEAT_STATE,ORIGINAL_FIRST_CHAPTER_VIEW,
+  type OriginalDawnView,type OriginalFirstChapterFrame,type OriginalFirstChapterSeatState } from '../../../shared/types/r2_original_first_chapter_view.ts';
+import { BASE_MOVE_SPEED,TICK_MS } from '../../../shared/types/physics.ts';
+import { ORIGINAL_DAWN_ACTION_SITE,ORIGINAL_DAWN_HEIGHT,ORIGINAL_DAWN_SCENE,ORIGINAL_DAWN_WIDTH,
+  originalDawnActions,readOriginalDawnInput,type OriginalDawnAck,type OriginalDawnBoard,type OriginalDawnFoot,
+  type OriginalDawnFrame,type OriginalDawnInteraction,type OriginalDawnOutcome } from '../../../shared/types/r2_original_dawn_play.ts';
 import { pinOriginalLowlandsVerifiedTransport } from './r2_lowlands_verified_provider.ts';
 import { isOriginalDirectTlsHttp1Socket } from './r2_lowlands_direct_tls_observation.ts';
 import { claimFreshOriginalFormalLowlandsFile, type FormalOriginalFileProof,
@@ -472,6 +477,130 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       stage,route,work:c.work,recordedPublicSupply:own.publicSupply.restored});
   }
 
+  /** Optional formal sender's source, not a socket or RPC method exposed
+   * to a browser. Only an existing attached native C/H can order its own
+   * display. A trusted current seat with uncertain chapter data yields null
+   * data; an unverified/stale seat yields no frame at all. */
+  function originalFirstChapterDisplayFrame(h:LowlandsHandle,c:C):OriginalFirstChapterFrame|null{
+    if(formal===null||!runtime.originalFirstChapterScope())return null;
+    const slot=index.get(h),binding=slot?.binding;
+    if(!binding||binding.connection!==c||binding.handle!==h)return null;
+    const report=onOriginalPublished<Readonly<{current:OriginalFirstChapterFrame['current']}>|null>(
+      h,c,null,null,seat=>{
+        const r=originalFirstChapter(h,seat);
+        return Object.freeze({current:r.status==='own-original-first-chapter'?r:null});
+      });
+    if(!report||index.get(h)!==slot||slot?.binding!==binding||
+       physicalBindings.get(c)!==slot||closed.has(c))return null;
+    return nextFirstChapterDisplayFrame(binding,report.current);
+  }
+  function nextFirstChapterDisplayFrame(binding:Binding<C>,
+      current:OriginalFirstChapterFrame['current']):OriginalFirstChapterFrame|null{
+    try{
+      let display=firstChapterDisplays.get(binding);
+      if(!display){
+        display={viewEpoch:randomUUID().replace(/-/g,''),seq:0};
+        firstChapterDisplays.set(binding,display);
+      }
+      if(display.seq>=Number.MAX_SAFE_INTEGER)return null;
+      display.seq++;
+      return Object.freeze({type:ORIGINAL_FIRST_CHAPTER_VIEW,viewEpoch:display.viewEpoch,seq:display.seq,current});
+    }catch{return null;}
+  }
+  const boundView=(frame:OriginalFirstChapterFrame):OriginalFirstChapterSeatState=>
+    Object.freeze({type:ORIGINAL_FIRST_CHAPTER_SEAT_STATE,viewEpoch:frame.viewEpoch,state:'bound'});
+
+  type DawnRead=Readonly<{view:OriginalDawnView;foot:OriginalDawnFoot;board:OriginalDawnBoard|null}>;
+  type DawnInputState={viewEpoch:string;lastSeq:number;lastMoveTick:number;lastUseTick:number};
+  type DawnReply=Readonly<{ack:OriginalDawnAck;prior?:OriginalDawnFoot;stage?:OriginalDawnView['stage']}>;
+  type DawnFrames=readonly [OriginalFirstChapterSeatState,OriginalFirstChapterFrame,OriginalDawnFrame];
+  const dawnInputStates=new WeakMap<Binding<C>,DawnInputState>();
+  function readDawnPhone(h:LowlandsHandle,c:C,withBoard:boolean):DawnRead|null{
+    if(formal===null||!runtime.originalFirstChapterScope()||!runtime.originalDawnPhoneState)return null;
+    return onOriginalPublished<DawnRead|null>(h,c,null,null,seat=>{
+      if(seat.region!=='dawn-town'||seat.visit!==0)return null;
+      const view=originalFirstChapter(h,seat),state=runtime.originalDawnPhoneState?.(h,withBoard);
+      return state&&view.status==='own-original-first-chapter'&&view.region==='dawn-town'?
+        Object.freeze({...state,view}):null;
+    });
+  }
+  function originalDawnPhoneFrames(h:LowlandsHandle,c:C,reply?:DawnReply):DawnFrames|null{
+    const slot=index.get(h),binding=slot?.binding;
+    if(!binding||binding.connection!==c||binding.handle!==h)return null;
+    const state=readDawnPhone(h,c,true);
+    if(!state?.board||index.get(h)!==slot||slot?.binding!==binding||physicalBindings.get(c)!==slot||closed.has(c))return null;
+    const chapter=nextFirstChapterDisplayFrame(binding,state.view);
+    if(!chapter)return null;
+    if(!dawnInputStates.has(binding))
+      dawnInputStates.set(binding,{viewEpoch:chapter.viewEpoch,lastSeq:0,lastMoveTick:state.foot.tick,lastUseTick:state.foot.tick-1});
+    let ack=reply?.ack??null;
+    if(ack?.outcome==='applied'&&reply){
+      if(reply.stage!==undefined&&state.view.stage!==reply.stage)
+        ack=Object.freeze({seq:ack.seq,outcome:'unavailable' as const});
+      else if(reply.prior!==undefined&&state.foot.x===reply.prior.x&&state.foot.y===reply.prior.y)
+        ack=Object.freeze({seq:ack.seq,outcome:'blocked' as const});
+    }
+    const scene:OriginalDawnFrame=Object.freeze({type:ORIGINAL_DAWN_SCENE,viewEpoch:chapter.viewEpoch,seq:chapter.seq,
+      current:Object.freeze({...state.foot,...state.board,stage:state.view.stage}),ack});
+    return Object.freeze([boundView(chapter),chapter,scene] as const);
+  }
+
+  const directions=Object.freeze({up:[0,-1],right:[1,0],down:[0,1],left:[-1,0]} as const);
+  const nextDawnStage:Readonly<Record<OriginalDawnInteraction,OriginalDawnView['stage']>>=Object.freeze({
+    'inspect-bucket':'confirm-bucket-at-desk','confirm-at-desk':'choose-shift','choose-postal':'take-original-post',
+    'take-post':'carry-original-post','return-post':'choose-shift','deliver-post':'read-return-lamp',
+    'read-lamp':'keep-own-bookmark','keep-bookmark':'original-bookmark-recorded',
+  });
+  function runOriginalDawnPhoneInput(h:LowlandsHandle,c:C,text:unknown):DawnFrames|null{
+    const input=readOriginalDawnInput(text);
+    if(!input||formal===null||busy||draining)return null;
+    const slot=index.get(h),binding=slot?.binding;
+    const lane=binding&&dawnInputStates.get(binding);
+    if(!binding||binding.connection!==c||binding.handle!==h||!lane||lane.viewEpoch!==input.viewEpoch||
+       input.seq<=lane.lastSeq)return null;
+    // This is an independent fresh authenticated read, not the old painted
+    // position, region, client clock, claimed target or display credentials.
+    const state=readDawnPhone(h,c,false);
+    if(!state||index.get(h)!==slot||slot?.binding!==binding||physicalBindings.get(c)!==slot||closed.has(c))return null;
+    lane.lastSeq=input.seq;
+    const foot=state.foot;
+    const respond=(outcome:OriginalDawnOutcome,prior?:OriginalDawnFoot,stage?:OriginalDawnView['stage'])=>
+      originalDawnPhoneFrames(h,c,{ack:{seq:input.seq,outcome},prior,stage});
+    if(foot.tick<=lane.lastUseTick)return respond('not-ready');
+    lane.lastUseTick=foot.tick;
+    if(!foot.canAct)return respond('unavailable');
+    if(input.op==='move'){
+      if(foot.tick<=lane.lastMoveTick)return respond('not-ready');
+      lane.lastMoveTick=foot.tick;
+      // The original AC grants one move tick, even across a slow RTT/hold.
+      // Never convert skipped Room ticks into a longer absolute position.
+      const [dx,dy]=directions[input.direction],pace=BASE_MOVE_SPEED*TICK_MS/1000;
+      const x=foot.x+dx*pace,y=foot.y+dy*pace;
+      if(x<0||y<0||x>=ORIGINAL_DAWN_WIDTH||y>=ORIGINAL_DAWN_HEIGHT)return respond('blocked');
+      let outcome:OriginalDawnOutcome='unavailable';
+      busy=true;
+      try{
+        const moved=runtime.moveOwn(h,{tick:foot.tick,x,y,z:0,speedMul:1});
+        if(moved)outcome=moved.allowed?'applied':'blocked';
+      }catch{/* Unknown output stays unavailable. */}finally{busy=false;}
+      return respond(outcome,foot);
+    }
+    const op=input.op;
+    if(!originalDawnActions(state.view.stage).includes(op))return respond('wrong-step');
+    if(!foot.reachable.includes(ORIGINAL_DAWN_ACTION_SITE[op]))return respond('out-of-reach');
+    let outcome:OriginalDawnOutcome='unavailable';
+    busy=true;
+    try{
+      const result=op==='inspect-bucket'?runtime.dawn.inspect(h):
+        op==='confirm-at-desk'?runtime.dawn.confirm(h):
+        op==='choose-postal'?runtime.dawn.choose(h,'postal'):
+        op==='take-post'?runtime.dawn.take(h):op==='return-post'?runtime.dawn.return(h):
+        op==='deliver-post'?runtime.dawn.deliver(h):op==='read-lamp'?runtime.dawn.lamp(h):runtime.dawn.bookmark(h);
+      if(result.status==='own-dawn-opening')outcome='applied';
+    }catch{/* Original transaction outcome must not be guessed. */}finally{busy=false;}
+    return respond(outcome,undefined,nextDawnStage[op]);
+  }
+
   return Object.freeze({
     normalEntry:false as const,
     ...(creekWindpassFirstLoop?{creekWindpassFirstLoop}:{}),
@@ -492,33 +621,20 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       return onOriginalPublished<ReturnType<typeof originalFirstChapter>>(h,c,unavailable,unavailable,
         seat=>originalFirstChapter(h,seat));
     },
-    /** Optional formal sender's source, not a socket or RPC method exposed
-     * to a browser. Only an existing attached native C/H can order its own
-     * display. A trusted current seat with uncertain chapter data yields null
-     * data; an unverified/stale seat yields no frame at all. */
-    originalFirstChapterDisplayFrame(h:LowlandsHandle,c:C):OriginalFirstChapterFrame|null{
-      if(formal===null||!runtime.originalFirstChapterScope())return null;
-      const slot=index.get(h),binding=slot?.binding;
-      if(!binding||binding.connection!==c||binding.handle!==h)return null;
-      const report=onOriginalPublished<Readonly<{current:OriginalFirstChapterFrame['current']}>|null>(
-        h,c,null,null,seat=>{
-          const r=originalFirstChapter(h,seat);
-          return Object.freeze({current:r.status==='own-original-first-chapter'?r:null});
-        });
-      if(!report||index.get(h)!==slot||slot?.binding!==binding||
-         physicalBindings.get(c)!==slot||closed.has(c))return null;
-      try{
-        let display=firstChapterDisplays.get(binding);
-        if(!display){
-          display={viewEpoch:randomUUID().replace(/-/g,''),seq:0};
-          firstChapterDisplays.set(binding,display);
-        }
-        if(display.seq>=Number.MAX_SAFE_INTEGER)return null;
-        display.seq++;
-        return Object.freeze({type:ORIGINAL_FIRST_CHAPTER_VIEW,
-          viewEpoch:display.viewEpoch,seq:display.seq,current:report.current});
-      }catch{return null;}
+    originalFirstChapterDisplayFrame,
+    ...(formal===null?{}:{originalFirstChapterTransportFrames(h:LowlandsHandle,c:C):
+        readonly [OriginalFirstChapterSeatState,OriginalFirstChapterFrame]|null{
+      // The transport already owns the physical accepted peer for c. This
+      // supplies only read-only text frame data for that peer, not a send
+      // callback, a new handle, a registration or a dispatch method.
+      const view=originalFirstChapterDisplayFrame(h,c);
+      return view===null?null:Object.freeze([boundView(view),view] as const);
     },
+    /** Only a verified accepted peer for this exact C/H owns the caller.
+     * These are finite original D0 server frame data, not wire registration. */
+    originalDawnPhoneFrames:(h:LowlandsHandle,c:C)=>originalDawnPhoneFrames(h,c),
+    originalDawnPhoneInput:runOriginalDawnPhoneInput,
+    }),
     /** Stop transport admission first. Revoke grants at the provider and
      * sweep or explicitly leave each visit before starting the final saves.
      * Refuse to discard an unknown or still-held character. */
