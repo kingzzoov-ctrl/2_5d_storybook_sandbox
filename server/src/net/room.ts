@@ -58,6 +58,7 @@ import {
   type Verdict,
   type Violation,
 } from './anticheat.ts';
+import { originalOrdinaryPlayFrameMayAdvance,originalOrdinaryPlayWriterRoom } from './original_ordinary_play_writer_mount.ts';
 import {
   AccessMode,
   PartyMode,
@@ -3160,6 +3161,7 @@ export class RoomRuntime {
     /** 强制校验凭证 —— 网络边界一律传 `true`(见 `ws_server.ts` 的 `onHello`)。 */
     requireToken?: boolean;
   }, landing?: TrustedVisitLanding): JoinResult {
+    if(!originalOrdinaryPlayFrameMayAdvance(this))return {ok:false,code:'JOIN_FAILED',reason:'原普通房存档状态待核'};
     const now = this.clock.nowMs();
     /* ── ① 身份认证(先于一切策略:连房间关没关都不该告诉未认证的人)── */
     const verifyAdmission = input.requireToken === true || this.requireJoinToken || input.token !== undefined;
@@ -4116,6 +4118,12 @@ export class RoomRuntime {
 
   close(): boolean {
     if (this.status === RoomStatus.CLOSED) return false;
+    if(originalOrdinaryPlayWriterRoom(this)){
+      // The optional authenticated transport is not installed by this
+      // source. The legacy Close and direct scheduler cannot attest its drain.
+      this.disposeWorldSaveIssue='in-flight';
+      return false;
+    }
     /* ★ owner 裁定「销毁即存」(2026-11-20):`room.colyseus.ts` 的 `onDispose`
        与命令式 `CLOSE_ROOM` 都落到本方法 —— 这是「房间实例即将消失」的
        **唯一**存档时机。放在改状态**之前**:存档会写 `last_active_at`,
@@ -4136,6 +4144,7 @@ export class RoomRuntime {
    * and the scheduler has stopped stepping the two rooms. Retrying the room
    * status must not rerun a successful final save. */
   closeSavedEmptyVisit(db: DbLike): boolean {
+    if(originalOrdinaryPlayWriterRoom(this))return false;
     if (db !== this.db || this.members.size || this.visitLedgers.size || this.pendingWorldRemovals.size ||
         this.autosaveInFlight || this.lastSaveReason !== 'dispose' || this.lastSaveError !== null ||
         this.lastSaveReport?.tick !== this.state.meta.tick) return false;
@@ -5200,6 +5209,7 @@ export class RoomRuntime {
    * 而不是留一句注释。
    */
   dispatchAction(actorId: string, action: RoomAction, payload: ActionPayload = {}): ActionOutcome {
+    if(!originalOrdinaryPlayFrameMayAdvance(this))return {ok:false,kind:'INTERNAL',reason:'当前存档结果待核，不要重做'};
     /* ★ WS-FND-135(P2):**单帧动作预算** —— 修前 `MAX_ACTIONS_PER_TICK` 在全仓
        只有一处声明(以及注释里的引用),**没有任何执行点**:一帧内多连接连发
        多少条动作就执行多少条,没有兜底。这里把它变成真正的闸:
@@ -5694,6 +5704,7 @@ export class RoomRuntime {
    * 分支判据是「有没有世界」。
    */
   applyMove(userId: string, intent: Omit<MoveIntent, 'playerId'>, rawSeatUse?: symbol): Verdict {
+    if(!originalOrdinaryPlayFrameMayAdvance(this))return {allowed:false,worldRejected:true};
     /* ★ WS-FND-135(P1):快照必须在 `ac.move` **之前**取 —— 它放行时会把两样东西
        一起推进:`s.window`(窗口式移速的时间轴)与水位(`lastX/Y/Z` + `lastMoveTick`)。
        而「世界是否**接受**这组坐标」要等下面那一行 `applyPlayerMove` 的返回值。 */
@@ -6032,6 +6043,7 @@ export class RoomRuntime {
    * @param useSkill `true` = 本次是 `[Q]` 技;只接受字面 `true`(运输层已收窄)。
    */
   applyAttack(userId: string, claimedBonus = 0, mobId?: string, useSkill = false): Verdict {
+    if(!originalOrdinaryPlayFrameMayAdvance(this))return {allowed:false,worldRejected:true};
     /* ★ WS-FND-135(P3):**只判定、不提交**冷却水位 —— 提交推迟到「真的结算了」
        的那一刻(见本方法尾部)。修前第一行就把 `lastAttackTick` 推到当前 tick,
        于是「没有世界 / 报文没带 mobId / 世界回 `NO_SKILL` / 超射程」这四种
@@ -7460,6 +7472,7 @@ export class RoomRuntime {
 
   private attemptWorldSave(reason: AutosaveReason, leaving?: RawTravelLeave): WorldSaveAttempt {
     if (this.status === RoomStatus.CLOSED) return 'not-applicable';
+    if(!originalOrdinaryPlayFrameMayAdvance(this))return 'in-flight';
     const db = this.db;
     const host = this.worldSaveHost;
     const now = this.clock.nowMs();
@@ -7753,7 +7766,7 @@ export class RoomRuntime {
 
   private privateRegionalFrameKnown():boolean {
     const gate=this.privateRegionalFrameFence;
-    if(gate===null)return true;
+    if(gate===null)return originalOrdinaryPlayFrameMayAdvance(this);
     if(gate.held)return false;
     try{
       // Only the opted-in W1 clock may follow its genuine tracked MEMBER.
@@ -7797,7 +7810,7 @@ export class RoomRuntime {
    * @returns `true` = 这一次真的写进了库(至少一行有效);`false` = 跳过或失败。
    */
   savePlayerSnapshotsNow(reason: string = 'manual'): boolean {
-    if (this.status === RoomStatus.CLOSED) return false;
+    if (this.status === RoomStatus.CLOSED||!originalOrdinaryPlayFrameMayAdvance(this)) return false;
     const db = this.db;
     const host = this.worldSaveHost;
     const now = this.clock.nowMs();
@@ -8192,7 +8205,7 @@ export class RoomRuntime {
    * @returns 真写进库的行数。
    */
   refreshReconnectSnapshots(reason: string, only?: string): number {
-    if (this.status === RoomStatus.CLOSED) return 0;
+    if (this.status === RoomStatus.CLOSED||!originalOrdinaryPlayFrameMayAdvance(this)) return 0;
     const db = this.db;
     if (db === null) return 0;
     const now = this.clock.nowMs();
