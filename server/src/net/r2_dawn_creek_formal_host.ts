@@ -333,6 +333,15 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     ownCommittedWork:(a,r,s)=>host.creek.ownCommittedWork(a,r,s),
     latestMinimumCommission:()=>joint()?host.creek.latestMinimumCommission():null,
     pinOwnD2Recovery:(s,pin,revision)=>joint()?host.creek.pinOwnD2Recovery?.(s,pin,revision)??null:null,
+    ...(host.creek.pinOwnStandaloneJournalRead?{
+      pinOwnStandaloneJournalRead(s:S,a:string){
+        if(!joint())return null;
+        const native=host.creek.pinOwnStandaloneJournalRead?.(s,a);
+        if(!native)return null;
+        const current=()=>exactOriginalCreekWitnessTable(db,'r2_dawn_creek_active_visit',activeVisitDdl,true,true)&&native();
+        return current()?current:null;
+      },
+    }:{}),
     ...(host.creek.pinOwnMinimumWitness?{
       pinOwnMinimumWitness(s:S,a:string){
         if(!joint())return null;
