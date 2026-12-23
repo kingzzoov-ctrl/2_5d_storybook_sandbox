@@ -55,6 +55,23 @@ export function hasOriginalCreekSupplyHandoffSchema(db:SqlConnection):boolean {
   } catch {return false;}
 }
 
+/** Read only the original physical materials lot and its two canonical indices. */
+export function hasOriginalCreekSupplyLotSchema(db:SqlConnection):boolean {
+  try {
+    const table='r2_creek_supply_lot',pk='sqlite_autoindex_'+table+'_1',request='sqlite_autoindex_'+table+'_2';
+    const names=[table,pk,request],where='name COLLATE NOCASE IN (?,?,?) OR tbl_name COLLATE NOCASE IN (?,?,?)';
+    if(db.all('SELECT name FROM sqlite_temp_schema WHERE '+where,[...names,...names]).length!==0)return false;
+    const schema=db.all('SELECT name,type,tbl_name,sql FROM main.sqlite_schema WHERE '+where,[...names,...names]);
+    const rows=db.all("PRAGMA main.table_list('r2_creek_supply_lot')",[]), found=rows[0];
+    if(schema.length!==3||rows.length!==1||found?.name!==table||found.schema!=='main'||found.type!=='table'||found.strict!==1||found.wr!==0)return false;
+    const norm=(s:string)=>s.replace(/\s+/g,' ').trim().replace(/^CREATE TABLE IF NOT EXISTS /,'CREATE TABLE ');
+    const baseline=supplyDdl.split(';').map(norm).find(sql=>sql.startsWith('CREATE TABLE '+table+'('));
+    const entry=schema.find(o=>o.name===table&&o.tbl_name===table&&o.type==='table');
+    return typeof entry?.sql==='string'&&baseline!==undefined&&norm(entry.sql)===baseline&&
+      [pk,request].every(n=>schema.some(o=>o.name===n&&o.tbl_name===table&&o.type==='index'&&o.sql===null));
+  }catch{return false;}
+}
+
 /** Keep this port on the server. World proximity and identity are verified by
  * the assembly adapter; the settlement callback uses this same connection. */
 export function openCreekWorkshopSupply(db:SqlConnection,scope:CreekSupplyScope){
