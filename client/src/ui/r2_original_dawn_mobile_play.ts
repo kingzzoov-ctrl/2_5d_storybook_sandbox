@@ -27,7 +27,7 @@ const sides=['up','right','down','left'] as const;
 const arrows=Object.freeze({up:'↑',right:'→',down:'↓',left:'←'});
 const names=Object.freeze({up:'上',right:'右',down:'下',left:'左'});
 
-export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,path:string){
+export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,path:string,onTerminal?:()=>void){
   const d=host.ownerDocument,win=d.defaultView;
   if(!win||mountings.has(host))return null;
   const w=win; // Keep the chosen owner document's native window.
@@ -114,21 +114,24 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     epoch=null;latest=null;sceneSeq=inputSeq=0;
     cancelHold();clearPending();draw();info.textContent=text;
   }
-  function stop(text:string){
+  function stop(text:string,notifyPeer=false){
     if(dead)return;
     dead=true;lifetime.abort();clear(text);card.invalidate();
+    // A selected parent owns the exact native socket. A timed-out command is
+    // never replayed and needs that peer's real close before an explicit retry.
+    if(notifyPeer)try{onTerminal?.();}catch{/* Already locally invalidated. */}
   }
   function send(intent:Readonly<{op:'move';direction:OriginalDawnDirection}|{op:OriginalDawnInteraction}>){
     if(dead||d.hidden||!latest?.canAct||!epoch||waiting||socket.readyState!==w.WebSocket.OPEN||
        socket.bufferedAmount>16384)return;
-    if(inputSeq>=Number.MAX_SAFE_INTEGER){stop('这一连接已失效，请重新进入。');return;}
+    if(inputSeq>=Number.MAX_SAFE_INTEGER){stop('这一连接已失效，请重新进入。',true);return;}
     const seq=++inputSeq,input:OriginalDawnInput={type:ORIGINAL_DAWN_INPUT,viewEpoch:epoch,seq,...intent};
     waiting=Object.freeze({seq,op:intent.op});
     try{socket.send(JSON.stringify(input));}
-    catch{stop('连接没有送出，请重新进入。');return;}
+    catch{stop('连接没有送出，请重新进入。',true);return;}
     // Never retry a possibly committed interaction or keep advancing on a
     // silent connection. A verified new session can read its actual record.
-    confirmTimer=w.setTimeout(()=>stop('未收到本人最新状态，已经停下。请重新进入核对记录。'),5000);
+    confirmTimer=w.setTimeout(()=>stop('未收到本人最新状态，已经停下。请重新进入核对记录。',true),5000);
     renderControls();
   }
   function press(event:PointerEvent,button:HTMLButtonElement,direction:OriginalDawnDirection){
@@ -183,7 +186,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       if(state.state==='cleared'){
         if(state.viewEpoch===epoch)clear('当前席位已清除。');
       }else if(state.viewEpoch!==epoch&&!seen.has(state.viewEpoch)){
-        if(seen.size>=256){stop('这一连接已失效，请重新进入。');return;}
+        if(seen.size>=256){stop('这一连接已失效，请重新进入。',true);return;}
         clear('正在核对原晨曦身体。');
         epoch=state.viewEpoch;seen.add(epoch);
       }
