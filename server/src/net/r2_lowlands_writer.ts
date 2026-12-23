@@ -258,6 +258,31 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
       if(!seat||seat.region!==region||seat.visit!==visit)return false;
       try {receipt(actor,region,visit);return true;} catch {return false;}
     },
+    /** Read the existing actor-wide writer key, never acquire or renew it.
+     * The outer original runtime separately pins file, visit and native body.
+     * The stored profile may be the last handoff, not this tick's live position. */
+    pinOriginalPublishedWriter(actor:string,region:Exclude<Area,'crimson-windpass'|'night-kiln'>,visit:number) {
+      const seat=mounted.get(actor);
+      if(seat?.region!==region||seat.visit!==visit||db.isTransactionActive?.()!==false)return null;
+      const current=()=>{
+        if(mounted.get(actor)!==seat||db.isTransactionActive?.()!==false)return false;
+        try{
+          if(!exactOriginalCreekWitnessTable(db,table,writerDdl,true,true))return false;
+          const rows=db.all(`SELECT w.ledger_hash,w.profile_room,w.profile_hash
+            FROM main.${table} w JOIN main.r2_dawn_creek_active_visit
+              USING(world_save,save_epoch,content_rev,actor,region,map,visit)
+            WHERE ${scope} LIMIT 2`,args(actor,region,visit));
+          const actors=db.all('SELECT id,inventory_json FROM main.users WHERE id=? LIMIT 2',[actor]);
+          const row=rows[0],self=actors[0],profile=row?.profile_room;
+          return rows.length===1&&actors.length===1&&!!row&&!!self&&self.id===actor&&row.ledger_hash===digest(self.inventory_json)&&
+            (profile===null?visit===0&&region==='dawn-town'&&row.profile_hash===null:
+              typeof profile==='string'&&Object.values(rooms).includes(profile)&&
+                typeof row.profile_hash==='string'&&/^[0-9a-f]{64}$/.test(row.profile_hash))&&
+            mounted.get(actor)===seat&&db.isTransactionActive?.()===false;
+        }catch{return false;}
+      };
+      return current()?current:null;
+    },
     /** No external verifier. Re-read only the original first Dawn writer and
      * its real main visit after the caller's separate transport/owner checks. */
     pinOriginalCommittedFirstDawnWriter(actor:string) {
