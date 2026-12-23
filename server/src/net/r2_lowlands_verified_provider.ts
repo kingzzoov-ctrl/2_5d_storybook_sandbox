@@ -62,6 +62,24 @@ const unknown=Object.freeze({state:'unknown' as const});
 const revoked=Object.freeze({state:'revoked' as const});
 const grace=Object.freeze({state:'grace' as const});
 
+type OriginalTransportRead=Readonly<{installation:string;current:()=>boolean}>;
+type RegisteredProviderRead=Readonly<{
+  presence:object;hasOwnCharacter:object;
+  sample(raw:SqlConnection,connection:object,grant:LowlandsGrant):OriginalTransportRead|null;
+}>;
+const originalTransportReads=new WeakMap<object,RegisteredProviderRead>();
+
+/** Private server observation for an already published visit. A policy with
+ * the same shape cannot mint this proof. Never use this as a cached grant. */
+export function pinOriginalLowlandsVerifiedTransport<C extends object>(
+    host:ProviderPolicy<C>,raw:SqlConnection,connection:C,grant:LowlandsGrant):OriginalTransportRead|null {
+  try{
+    const enrolled=originalTransportReads.get(host.resolve);
+    return enrolled&&enrolled.presence===host.presence&&enrolled.hasOwnCharacter===host.hasOwnCharacter
+      ?enrolled.sample(raw,connection,grant):null;
+  }catch{return null;}
+}
+
 export function createOriginalLowlandsVerifiedProvider<C extends object,S extends object>(
   selection:OriginalLowlandsProviderSelection|null, upstream:OriginalLowlandsTrustedIdentity<C,S>|null
 ) {
@@ -231,6 +249,34 @@ export function createOriginalLowlandsVerifiedProvider<C extends object,S extend
         ? Object.freeze({state:'live' as const,connection:c}):unknown;
     },unknown);
   }
+  const inconsistentTransportRoles=new WeakSet<Identity<C,S>>();
+  /** Reaffirm exact original role/custody on an already accepted physical
+   * connection, then return a wholly provider-callback-free native tail. */
+  function sampleOriginalPublishedTransport(expectedRaw:SqlConnection,c:C,g:LowlandsGrant):OriginalTransportRead|null {
+    return onLane<OriginalTransportRead|null>(()=>{
+      if(expectedRaw!==raw||!object(c)||closed.has(c)||raw.isTransactionActive?.()!==false)return null;
+      const e=physical.get(c);
+      if(!e||e.connection!==c||!grantIs(e.grant,g)||e.revoked||e.terminalPending||inconsistentTransportRoles.has(e))return null;
+      const before=turn,where=opened(),s=exactSocket(c);
+      if(!where||s!==e.session||!owns(e))return null;
+      const a=read(e.session); // Last upstream read; keep the rest strictly native/local.
+      if(!a||!sameLogin(e,a))return null;
+      if(a.revision===e.revision&&a.role!==e.role){
+        // The same authentic revision cannot attest two roles. Deny this
+        // proof without inventing revocation or loosening the old policy.
+        inconsistentTransportRoles.add(e);
+        rotate();
+      }
+      if(terminal(a)||a.session!=='authenticated'||a.admission!=='allowed'||a.role!==e.role||
+          a.revision!==e.revision||a.revision!==e.highestSeen){
+        holdAuthenticChange(e,a);
+        return null;
+      }
+      const current=()=>physical.get(c)===e&&e.connection===c&&!closed.has(c)&&!e.revoked&&
+        !e.terminalPending&&!inconsistentTransportRoles.has(e)&&e.highestSeen===e.revision&&nativeTail(where,before,e.grant.actorId,true);
+      return current()?Object.freeze({installation:where.installation,current}):null;
+    },null);
+  }
   const policy:ProviderPolicy<C>=Object.freeze({
     resolve(c:C) {
       const e=object(c)?physical.get(c):undefined;
@@ -250,5 +296,9 @@ export function createOriginalLowlandsVerifiedProvider<C extends object,S extend
       },false);
     },
   });
+  originalTransportReads.set(policy.resolve,Object.freeze({
+    presence:policy.presence,hasOwnCharacter:policy.hasOwnCharacter,
+    sample:(native:SqlConnection,c:object,grant:LowlandsGrant)=>sampleOriginalPublishedTransport(native,c as C,grant),
+  }));
   return Object.freeze({policy,acceptAuthenticatedSocket:claimAt,observeOriginalClose});
 }
