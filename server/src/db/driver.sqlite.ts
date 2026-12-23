@@ -43,6 +43,7 @@
  */
 
 import type { Database } from 'better-sqlite3';
+import { randomUUID } from 'node:crypto';
 import { closeSync, fstatSync, lstatSync, mkdtempSync, openSync, readSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -542,14 +543,17 @@ export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
 /** Exact private format tag shared by the new optional regional workshops.
  * Reading a tag is never evidence that a private file can be resumed. */
 export const R2_PRIVATE_REGIONAL_WORKSHOP_MARKER='r2_private_regional_workshop_native_v1';
+const originalFormalFileMarker='r2_formal_original_file_owner_v1';
+const formalOriginalRaw=new WeakSet<SqlConnection>();
 const R2_PRIVATE_REGIONAL_MARKERS=Object.freeze([
   R2_PRIVATE_REGIONAL_WORKSHOP_MARKER,
   'r2_night_kiln_joint_host_v1',
   'r2_salt_t3_t4_joint_host_v1',
   'r2_lowlands_sealed_sugar_terrain_v1',
+  originalFormalFileMarker,
 ]);
 const R2_PRIVATE_REGIONAL_LOOKUP=
-  'SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE IN (?, ?, ?, ?) LIMIT 1';
+  'SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE IN (?, ?, ?, ?, ?) LIMIT 1';
 const R2_PRIVATE_REGIONAL_REFUSAL='普通世界不能装配已标记的 R2 本地区域专档';
 
 /** Same cold read for an already injected native SQLite adapter as for a
@@ -557,7 +561,7 @@ const R2_PRIVATE_REGIONAL_REFUSAL='普通世界不能装配已标记的 R2 本�
 export function assertOrdinaryR2RegionalDb(db:unknown):void{
   if(!(db instanceof SqliteDb))return;
   const raw=SqliteDb.prototype.connection.call(db);
-  if(raw.get(R2_PRIVATE_REGIONAL_LOOKUP,R2_PRIVATE_REGIONAL_MARKERS)!==undefined)
+  if(formalOriginalRaw.has(raw)||raw.get(R2_PRIVATE_REGIONAL_LOOKUP,R2_PRIVATE_REGIONAL_MARKERS)!==undefined)
     throw Error(R2_PRIVATE_REGIONAL_REFUSAL);
 }
 
@@ -830,6 +834,138 @@ type CreekPairAllocationProof=Readonly<{
 const freshCreekPairAllocations=new WeakMap<FreshR2CreekPairAllocation,
   {readonly db:SqlConnection;readonly proof:CreekPairAllocationProof;claimed:boolean}>();
 type FreshR2Owner=Readonly<{id:string;displayName:string;nowMs:number}>;
+type OriginalFormalFileChoice=Readonly<{worldNamespace:string;contentRevision:string;worldSaveId:string;saveEpoch:string}>;
+const formalOriginalBrand=Symbol('fresh original formal R2 Lowlands writer file');
+export type FreshOriginalFormalLowlandsFile=Readonly<{[formalOriginalBrand]:true}>;
+type FormalOriginalFileProof=Readonly<{
+  ownerId:string;
+  choice:OriginalFormalFileChoice;
+  current(active:boolean):boolean;
+}>;
+const formalOriginalFiles=new WeakMap<FreshOriginalFormalLowlandsFile,
+  {readonly raw:SqlConnection;readonly proof:FormalOriginalFileProof;readonly pristine:()=>boolean;claimed:boolean}>();
+
+const formalOriginalFileDdl=`CREATE TABLE ${originalFormalFileMarker}(
+  slot INTEGER PRIMARY KEY CHECK(slot=1), file_claim TEXT NOT NULL, owner_id TEXT NOT NULL,
+  namespace TEXT NOT NULL, revision TEXT NOT NULL, world_save TEXT NOT NULL, save_epoch TEXT NOT NULL
+) STRICT`;
+const formalOriginalFileKey=(s:unknown):s is string=>
+  typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,90}$/.test(s);
+const sameFormalOriginalChoice=(a:OriginalFormalFileChoice,b:OriginalFormalFileChoice)=>
+  a.worldNamespace===b.worldNamespace&&a.contentRevision===b.contentRevision&&
+  a.worldSaveId===b.worldSaveId&&a.saveEpoch===b.saveEpoch;
+
+/** Explicit new single-process original Lowlands allocation only. No caller,
+ * resume, install, login, route, public fallback or rekey. A positive first
+ * native exclusive write is a precondition for handing the raw to its owner. */
+export function allocateFreshOriginalFormalLowlandsSqlite(
+    directory:string,owner:FreshR2Owner,selected:OriginalFormalFileChoice):
+    Readonly<{db:SqliteDb;allocation:FreshOriginalFormalLowlandsFile}> {
+  const choice=Object.freeze({...selected}),boundOwner=Object.freeze({...owner});
+  const ownerId=boundOwner.id,fileClaim=randomUUID();
+  if(!formalOriginalFileKey(ownerId)||choice.worldNamespace!=='storybook-r2'||
+      choice.contentRevision!=='r2-region-content-set@1'||!formalOriginalFileKey(choice.worldSaveId)||
+      !formalOriginalFileKey(choice.saveEpoch))throw Error('Explicit original formal file and owner required');
+  const tag='main.'+originalFormalFileMarker;
+  function physicalNow(raw:SqlConnection,physical:()=>boolean,active:boolean) {
+    try{
+      if(!Object.isFrozen(raw)||raw.isTransactionActive?.()!==active||!physical()||
+          raw.get('PRAGMA main.journal_mode',[])?.journal_mode!=='wal'||
+          raw.get('PRAGMA read_uncommitted',[])?.read_uncommitted!==0||
+          raw.get('PRAGMA writable_schema',[])?.writable_schema!==0||
+          raw.get('PRAGMA ignore_check_constraints',[])?.ignore_check_constraints!==0)return false;
+      const databases=raw.all('PRAGMA database_list',[]);
+      const main=databases.filter(row=>row.name==='main'&&row.seq===0),temp=databases.filter(row=>row.name==='temp'&&row.seq===1);
+      const file=main[0]?.file;
+      return main.length===1&&temp.length<=1&&databases.length===main.length+temp.length&&
+        typeof file==='string'&&file.length>0&&lstatSync(file,{bigint:true}).nlink===1n&&
+        (!temp.length||raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])===undefined)&&
+        raw.isTransactionActive?.()===active&&physical();
+    }catch{return false;}
+  }
+  function stamped(raw:SqlConnection,physical:()=>boolean,active:boolean) {
+    if(!physicalNow(raw,physical,active))return false;
+    try{
+      const schema=raw.all('SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=?',
+        [originalFormalFileMarker,originalFormalFileMarker]),table=schema[0];
+      const rows=raw.all('SELECT slot,file_claim,owner_id,namespace,revision,world_save,save_epoch FROM '+tag+' LIMIT 2',[]),row=rows[0];
+      return schema.length===1&&table?.type==='table'&&table.name===originalFormalFileMarker&&
+        table.tbl_name===originalFormalFileMarker&&table.sql===formalOriginalFileDdl&&
+        rows.length===1&&row?.slot===1&&row.file_claim===fileClaim&&row.owner_id===ownerId&&
+        row.namespace===choice.worldNamespace&&row.revision===choice.contentRevision&&
+        row.world_save===choice.worldSaveId&&row.save_epoch===choice.saveEpoch&&physicalNow(raw,physical,active);
+    }catch{return false;}
+  }
+  return allocateFreshR2Sqlite(directory,boundOwner,'r2-original-formal-owner-',(db,raw,physical)=>{
+    const proof:FormalOriginalFileProof=Object.freeze({
+      ownerId,choice,
+      current(active:boolean){
+        try{return formalOriginalRaw.has(raw)&&stamped(raw,physical,active)&&
+          raw.get('SELECT id FROM main.users WHERE id=?',[ownerId])?.id===ownerId&&stamped(raw,physical,active);}
+        catch{return false;}
+      },
+    });
+    const emptyRoomSide=()=>!raw.get('SELECT 1 FROM main.rooms LIMIT 1',[])&&
+      !raw.get('SELECT 1 FROM main.room_players LIMIT 1',[])&&!raw.get('SELECT 1 FROM main.room_chunks LIMIT 1',[])&&
+      !raw.get('SELECT 1 FROM main.ai_item_instances LIMIT 1',[])&&
+      !raw.get("SELECT 1 FROM main.sqlite_schema WHERE name='r2_lowlands_installation_v1' LIMIT 1",[]);
+    const createdUsers=raw.all('SELECT * FROM main.users LIMIT 2',[]);
+    if(!proof.current(false)||!emptyRoomSide()||createdUsers.length!==1||createdUsers[0]?.id!==ownerId)
+      throw Error('Original formal source is not a confirmed fresh owner file');
+    const anotherColdRead=()=>JSON.stringify([
+      raw.all('SELECT type,name,tbl_name,rootpage,sql FROM main.sqlite_schema ORDER BY type COLLATE BINARY,name COLLATE BINARY',[]),
+      raw.all('SELECT * FROM main.users LIMIT 2',[]),
+      raw.all('SELECT * FROM main.schema_migrations ORDER BY version',[]),
+    ]);
+    const pristineBytes=anotherColdRead();
+    function pristine(){
+      try{return proof.current(false)&&emptyRoomSide()&&anotherColdRead()===pristineBytes&&proof.current(false);}
+      catch{return false;}
+    }
+    if(!pristine())throw Error('Original formal freshly seeded owner changed');
+    const allocation:FreshOriginalFormalLowlandsFile=Object.freeze({[formalOriginalBrand]:true as const});
+    formalOriginalFiles.set(allocation,{raw,proof,pristine,claimed:false});
+    return Object.freeze({db,allocation});
+  },(raw,physical)=>{
+    // Preserve the actual own Node adapter methods, not a later replacement
+    // behind this exclusive file token. No older allocation freezes its raw.
+    Object.freeze(raw);
+    if(!physicalNow(raw,physical,false))throw Error('Original formal exclusive root is unavailable');
+    formalOriginalRaw.add(raw);
+    // Only this new create mode reaches the first write. Positive outer COMMIT
+    // while exclusive mode is already active, not a read-only PRAGMA assertion.
+    raw.transaction(()=>{
+      if(!physicalNow(raw,physical,true)||raw.get('SELECT 1 FROM main.sqlite_schema LIMIT 1',[])!==undefined)
+        throw Error('Cannot seal an existing or uncertain original formal file');
+      raw.exec(formalOriginalFileDdl.replace('CREATE TABLE ','CREATE TABLE main.'));
+      if(raw.run('INSERT INTO '+tag+' VALUES(1,?,?,?,?,?,?)',
+          [fileClaim,ownerId,choice.worldNamespace,choice.contentRevision,choice.worldSaveId,choice.saveEpoch]).changes!==1||
+          !stamped(raw,physical,true))throw Error('Original formal exclusive owner stamp was not written');
+    });
+    if(!stamped(raw,physical,false))throw Error('Original formal owner stamp commit is unconfirmed');
+  });
+}
+
+/** Claim once, prior to constructing any original room, on this exact opened
+ * native raw. No login, restart, or transfer authority follows from this proof. */
+export function claimFreshOriginalFormalLowlandsFile(
+    allocation:FreshOriginalFormalLowlandsFile,raw:SqlConnection,ownerId:string,expected:OriginalFormalFileChoice):FormalOriginalFileProof|null {
+  const found=formalOriginalFiles.get(allocation);
+  if(!found||found.claimed||found.raw!==raw||found.proof.ownerId!==ownerId||
+      !sameFormalOriginalChoice(found.proof.choice,expected)||!found.pristine())return null;
+  found.claimed=true;
+  return found.proof;
+}
+/** Both warm and cold refusal for the old runtimes. A rebuilt/injected
+ * SQLite wrapper does not inherit the process brand; the actual main
+ * catalog still excludes this one uninstalled format. Unreadable is not old. */
+export function mustHoldOriginalFormalLowlandsOutsideService(raw:SqlConnection):boolean {
+  if(formalOriginalRaw.has(raw))return true;
+  try{
+    return raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=? LIMIT 1',
+      [originalFormalFileMarker,originalFormalFileMarker])!==undefined;
+  }catch{return true;}
+}
 
 /** Explicit, create-only native allocator for a separately approved private
  * terrain installation. No caller-supplied database path, resume or fallback. */
@@ -884,8 +1020,11 @@ export function allocateFreshR2CreekPairSqlite(directory:string,owner:FreshR2Own
 }
 
 function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
-    prefix:'r2-sealed-terrain-'|'r2-creek-author-pair-',
-    issue:(db:SqliteDb,conn:SqlConnection,current:()=>boolean)=>T):T {
+    prefix:'r2-sealed-terrain-'|'r2-creek-author-pair-'|'r2-original-formal-owner-',
+    issue:(db:SqliteDb,conn:SqlConnection,current:()=>boolean)=>T,
+    sealOriginalFormalBeforeBootstrap?:(conn:SqlConnection,current:()=>boolean)=>void):T {
+  if((prefix==='r2-original-formal-owner-')!==(sealOriginalFormalBeforeBootstrap!==undefined))
+    throw Error('Original formal allocation needs its exact native ownership stamp');
   if(!directory||!owner.id||!Number.isSafeInteger(owner.nowMs))throw Error('Explicit fresh R2 terrain allocation required');
   const node=process.getBuiltinModule('node:sqlite') as unknown as {
     DatabaseSync:new(path:string,opts?:{open?:boolean})=>NodeSqliteDb;
@@ -927,14 +1066,22 @@ function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
           conn.get('PRAGMA foreign_keys',[])?.foreign_keys===1;
       }catch{return false;}
     };
+    // Original formal writer needs exclusive mode before the first main
+    // read or journal initialization. Legacy allocation order is unchanged.
+    if(sealOriginalFormalBeforeBootstrap!==undefined&&
+        (conn.nativeTransactionStatusSupported!==true||conn.isTransactionActive?.()!==false||
+         conn.get('PRAGMA main.locking_mode = EXCLUSIVE',[])?.locking_mode!=='exclusive'))
+      throw Error('Original formal file needs an exclusive native connection before main access');
     if(!sameMain()||conn.nativeTransactionStatusSupported!==true||conn.isTransactionActive?.()!==false||
-        conn.get('PRAGMA main.locking_mode = EXCLUSIVE',[])?.locking_mode!=='exclusive')
+        (sealOriginalFormalBeforeBootstrap===undefined&&
+         conn.get('PRAGMA main.locking_mode = EXCLUSIVE',[])?.locking_mode!=='exclusive'))
       throw Error('Fresh R2 terrain file does not have an exclusive native connection');
     conn.exec('PRAGMA foreign_keys = ON');
     if(!current()||
         conn.get('SELECT 1 FROM main.sqlite_schema LIMIT 1',[])!==undefined)
       throw Error('Cannot verify a fresh dedicated R2 native main database');
     const db=new SqliteDb(conn);
+    sealOriginalFormalBeforeBootstrap?.(conn,current);
     db.bootstrap(owner.nowMs);
     createUser(db,owner);
     if(!current()||conn.isTransactionActive?.()!==false)throw Error('Fresh R2 terrain file changed in baseline boot');
