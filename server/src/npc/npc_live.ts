@@ -88,7 +88,7 @@ import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
 import {
   confirmsCommittedOrdinaryBornRetirement, confirmsCurrentOrdinaryGrownAdult, confirmsCurrentOrdinaryNewborn, forwardSeatPerson,
-  isBoundOrdinaryFileNpcRoom, readBreedState, readForwardResidentBirth,
+  isBoundOrdinaryFileNpcRoom, readBreedState, readCurrentOrdinaryBornWorkPreference, readForwardResidentBirth,
 } from './npc_breed.ts';
 import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import {
@@ -649,7 +649,14 @@ export function createNpcLive(
     leashAll: true,
     ...(nativeDialogue === undefined ? {} : {
       ordinaryBirthStage: { roomId, birthOf: readForwardResidentBirth,
-        ...(canReadHotCraft === undefined || readHotCraftCounts === undefined ? {} : { canReadHotCraft, readHotCraftCounts }) },
+        ...(canReadHotCraft === undefined || readHotCraftCounts === undefined ? {} : {
+          canReadHotCraft, readHotCraftCounts,
+          readBornWorkPreference(npcId: string, bornAtMs: number) {
+            if (craftOwner?.() !== true || roster.has(npcId) || !kidRoster.has(npcId)) return null;
+            const preference = readCurrentOrdinaryBornWorkPreference(base, roomId, npcId, bornAtMs);
+            return craftOwner?.() === true && !roster.has(npcId) && kidRoster.has(npcId) ? preference : null;
+          },
+        }) },
     }),
   });
 

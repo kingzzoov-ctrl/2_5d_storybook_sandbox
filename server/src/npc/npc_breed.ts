@@ -1005,32 +1005,59 @@ export function confirmsCurrentOrdinaryNewborn(
   } catch { return false; }
 }
 
+/** Idle-only native read for the same original birth's current adult.
+ * Both original cold stores must be absent. Asking for traits is optional. */
+function readCurrentOrdinaryBornAdult(
+  store: LivingWorldStore, roomId: string, birthNpcId: string, bornAtMs: number, includeTraits: boolean,
+): Record<string, unknown> | null {
+  const conn = birthArchiveConnection(store, roomId);
+  if (conn === undefined || !birthNpcIdPattern.test(birthNpcId) || !Number.isSafeInteger(bornAtMs) || bornAtMs < 0) return null;
+  try {
+    const schema = originalNativeRetireSchema(store, conn, roomId, false);
+    if (schema === 'unknown') return null;
+    const cold = schema === 'current'
+      ? ' AND NOT EXISTS (SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=n.npc_id)' : '';
+    const columns = "n.npc_id,n.room_id,n.stage,n.state_json,n.parents_json";
+    const raw = conn.get("SELECT " + columns + (includeTraits ? ",n.traits_json" : "") + " FROM main.npcs n" +
+      " WHERE n.npc_id=? AND n.room_id=? AND n.stage='ADULT'" +
+      ' AND NOT EXISTS (SELECT 1 FROM main.npc_genealogy WHERE npc_id=n.npc_id)' + cold, [birthNpcId,roomId]);
+    if (raw === undefined || raw.npc_id !== birthNpcId || raw.room_id !== roomId || raw.stage !== 'ADULT' ||
+        typeof raw.state_json !== 'string' || typeof raw.parents_json !== 'string') return null;
+    const state: unknown = JSON.parse(raw.state_json), parents: unknown = JSON.parse(raw.parents_json);
+    if (!isRecord(state) || !isRecord(state.breed) || !Array.isArray(parents) || parents.length !== 2 ||
+        readBreedState(state).bornAtMs !== bornAtMs) return null;
+    const birth = parseForwardBirth(state.breed.nativeBirthV1, roomId);
+    return birth !== undefined && birth.birthNpcId === birthNpcId && birth.bornAtMs === bornAtMs &&
+      birth.parents.every((parent,i) => parent.seatId === parents[i]) &&
+      originalNativeRetireSchema(store, conn, roomId, false) === schema && conn.isTransactionActive?.() === false ? raw : null;
+  } catch { return null; }
+}
+
 /** Optional confirmation of the original, just-committed adult still in
  * its own birth row. No ordinary boot, transaction or cold restoration. */
 export function confirmsCurrentOrdinaryGrownAdult(
   store: LivingWorldStore, roomId: string, birthNpcId: string, bornAtMs: number, growthAtMs: number,
 ): boolean {
-  const conn = birthArchiveConnection(store, roomId);
-  if (conn === undefined || !birthNpcIdPattern.test(birthNpcId) || !Number.isSafeInteger(bornAtMs) || bornAtMs < 0 ||
-      !Number.isSafeInteger(growthAtMs) || growthAtMs - bornAtMs < CHILD_GROWTH_MS) return false;
+  return Number.isSafeInteger(bornAtMs) && bornAtMs >= 0 && Number.isSafeInteger(growthAtMs) &&
+    growthAtMs - bornAtMs >= CHILD_GROWTH_MS &&
+    readCurrentOrdinaryBornAdult(store, roomId, birthNpcId, bornAtMs, false) !== null;
+}
+
+/** Original native durable traits become only a private leisure choice, not
+ * public traits, a new age check, a role or a task. */
+export function readCurrentOrdinaryBornWorkPreference(
+  store: LivingWorldStore, roomId: string, birthNpcId: string, bornAtMs: number,
+): 'GATHER' | 'CRAFT' | null {
+  const raw = readCurrentOrdinaryBornAdult(store, roomId, birthNpcId, bornAtMs, true);
+  if (raw === null || typeof raw.traits_json !== 'string') return null;
   try {
-    const schema = originalNativeRetireSchema(store, conn, roomId, false);
-    if (schema === 'unknown') return false;
-    const cold = schema === 'current'
-      ? ' AND NOT EXISTS (SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=n.npc_id)' : '';
-    const raw = conn.get("SELECT n.npc_id,n.room_id,n.stage,n.state_json,n.parents_json FROM main.npcs n" +
-      " WHERE n.npc_id=? AND n.room_id=? AND n.stage='ADULT'" +
-      ' AND NOT EXISTS (SELECT 1 FROM main.npc_genealogy WHERE npc_id=n.npc_id)' + cold, [birthNpcId,roomId]);
-    if (raw === undefined || raw.npc_id !== birthNpcId || raw.room_id !== roomId || raw.stage !== 'ADULT' ||
-        typeof raw.state_json !== 'string' || typeof raw.parents_json !== 'string') return false;
-    const state: unknown = JSON.parse(raw.state_json), parents: unknown = JSON.parse(raw.parents_json);
-    if (!isRecord(state) || !isRecord(state.breed) || !Array.isArray(parents) || parents.length !== 2 ||
-        readBreedState(state).bornAtMs !== bornAtMs) return false;
-    const birth = parseForwardBirth(state.breed.nativeBirthV1, roomId);
-    return birth !== undefined && birth.birthNpcId === birthNpcId && birth.bornAtMs === bornAtMs &&
-      birth.parents.every((parent,i) => parent.seatId === parents[i]) &&
-      originalNativeRetireSchema(store, conn, roomId, false) === schema && conn.isTransactionActive?.() === false;
-  } catch { return false; }
+    const traits: unknown = JSON.parse(raw.traits_json);
+    if (!Array.isArray(traits) || traits.length < 1 || traits.length > 2 ||
+        traits.some((trait) => typeof trait !== 'string' || trait.trim() === '') ||
+        new Set(traits).size !== traits.length) return null;
+    const curious = traits.includes('好奇'), industrious = traits.includes('勤勉');
+    return curious === industrious ? null : curious ? 'GATHER' : 'CRAFT';
+  } catch { return null; }
 }
 
 /** The two existing transitions still use the original archive operation in their outer transaction. */

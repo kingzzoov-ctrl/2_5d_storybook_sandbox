@@ -663,6 +663,7 @@ export function createNpcSim(
       birthOf(row: NpcRow): Readonly<{ roomId: string; birthNpcId: string }> | undefined;
       canReadHotCraft?: () => boolean;
       readHotCraftCounts?(npcId: string): ReadonlyMap<number, number> | null;
+      readBornWorkPreference?(npcId: string, bornAtMs: number): 'GATHER' | 'CRAFT' | null;
     };
   } = {},
 ): NpcSim {
@@ -1386,6 +1387,43 @@ export function createNpcSim(
       canSocialWhileSheltered(a, p.x, p.y) && Math.hypot(p.x - t.x, p.y - t.y) >= NPC_ARRIVE_EPS;
   }
 
+  /**
+   * A narrow decision for the same living native-born adult, not a new job.
+   * Consume the two choices that the current original thinking step already scored.
+   */
+  function nativeWorkPreference(
+    a: Agent, nowMs: number, ordered: readonly BehaviorScore[], original: NpcBehaviorId,
+  ): NpcBehaviorId {
+    const ready = ordinaryBirthStage?.canReadHotCraft;
+    const readPreference = ordinaryBirthStage?.readBornWorkPreference;
+    if (ready === undefined || readPreference === undefined || ordinaryBirthStage?.roomId !== roomId ||
+        (original !== 'CRAFT' && original !== 'GATHER') || a.mode !== 'NEAR' || a.stage !== 'ADULT' ||
+        a.gone || !(a.hp >= NPC_FLEE_HP_RATIO) || a.shelteredAfterFlee || !a.done || a.target !== null ||
+        a.craftHomeWork !== null || a.talkSocialTarget !== null ||
+        !(nowMs >= Math.max(a.holdUntilMs, a.waitUntilMs, a.behaviorSinceMs + NPC_MIN_DWELL_MS))) return original;
+    const other: NpcBehaviorId = original === 'CRAFT' ? 'GATHER' : 'CRAFT';
+    const runner = ordered.find((entry) => entry.id === other);
+    const first = ordered.find((entry) => entry.id === original);
+    const ranked = (entry: BehaviorScore) => entry.score + (entry.id === a.behavior ? NPC_STICKINESS : 0);
+    if (first === undefined || runner === undefined || !(runner.score > 0) || !(first.score > 0) ||
+        !(Math.abs(ranked(first) - ranked(runner)) <= 0.03) ||
+        ordered.some((entry) => entry.id !== original && entry.id !== other &&
+          entry.score > 0 && ranked(entry) >= ranked(runner))) return original;
+    const mark = craftBirthMarks?.get(a);
+    const live = agents;
+    if (!mark || mark.cancelled || mark.roomId !== roomId || mark.birthNpcId !== a.npcId ||
+        a.confirmedBirthNpcId !== a.npcId || !live.includes(a)) return original;
+    try {
+      if (!ready()) return original;
+      const preference = readPreference(a.npcId, mark.bornAtMs);
+      if ((preference !== 'GATHER' && preference !== 'CRAFT') || !ready() ||
+          live !== agents || craftBirthMarks?.get(a) !== mark || a.gone || a.stage !== 'ADULT') return original;
+      return preference;
+    } catch {
+      return original;
+    }
+  }
+
   /* ── 决策 ── */
   function think(a: Agent, nowMs: number, watch: Pick<NightWatch, 'x' | 'y'> | null): MealTicket | undefined {
     const previousThinkMs = a.lastThinkMs;
@@ -1501,7 +1539,9 @@ export function createNpcSim(
       canSocial: socialTarget !== null,
       combatBias: pc === 'SWORDSMAN' || pc === 'MAGE',
     };
-    const best = chooseBehavior(scoreBehaviors(needs, scoreContext), a.behavior, NPC_STICKINESS) ?? 'PATROL';
+    const scores = scoreBehaviors(needs, scoreContext);
+    const original = chooseBehavior(scores, a.behavior, NPC_STICKINESS) ?? 'PATROL';
+    const best = watch === null && !threatened ? nativeWorkPreference(a, nowMs, scores, original) : original;
     if (nightPost !== null && best === 'PATROL' && hasResumableTalkTarget(a, nowMs, exclude) &&
         chooseBehavior(scoreBehaviors(needs, { ...scoreContext, canSocial: true }), a.behavior, NPC_STICKINESS) === 'SOCIAL') {
       // 不抢旧路的这一步，也不新开一轮驻足。原 actSocial 只走一次；次拍可正常重新决定是否夜巡。
