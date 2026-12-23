@@ -37,6 +37,8 @@
 - [#750](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/750) 已合：原受信物理连接、原持久访次和活体写者全核通过且原柄仍有效时，非恢复重复接入沿用原柄；不同连接、过门、核账和新授撤权原路。仅静审，未运行。
 - [#868](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/868) 只记录真实服务端物理连接自身关闭，首次未得句柄或过门废旧句柄时也适用；不从断线推定撤权，旧句柄不影响新席。
 - [#870](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/870) 仅原受信晨曦、溪湾、河原本人在宽限或已明确撤权时，真倒地才按原访同房结档；先核真实有限坐标，事务中和提交后核 HP=0 与三坐标。宽限保同一身体，只有明确撤权且已确证才按原路摘席；不复活、不增加普通入口。两项均仅静审，未运行。
+- [#881](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/881) 只保原晨曦首次落身：SQLite 已明确提交、原真实连接在发句柄前关闭，且本人原身、首快照和实包均核实时，留原访待原调度，不发输入句柄。提交未知或只是认证查不清仍封存，不代撤权或给新连接准入。仅静审，未运行。
+- [#882](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/882) 合仅服务端可调用的可信身份适配器源码；没有调用方、真实身份提供方和配置，也不提供登录、监听或默认入口。原普通 V1 不变，正式角色唯一写者尚未接通。仅静审，未运行。
 - [#751](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/751) 已合：普通 #602 原配方（#163×2→#602×1）仅在已确认同席实包与旧热总量不一、扣料能过但产物和退款都确证超容量时，扣前拒绝保两份面粉。其余制作与消费不变，未证实炉运行。仅静审，未运行。
 - [#752](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/752) 已合：河原显式空名册也必须等本挂接原生首个真节拍，才确认当前附近为空；非空、合法空表、当前访次与四岗原读口不变。仅静审，未运行。
 - [#754](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/754) 已合：若本人真实首镐交付却漏过已接画面，同欢迎原回执与当前真任务账、包及实地图俱确认后才恢复原黄铜采集目标；不代采、不改任务/奖励。仅静审，未运行。
@@ -143,6 +145,11 @@
 - [#867](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/867)/[#869](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/869) 原 D1 本人持料真准备且真地形；[#872](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/872)/[#873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/873) 同号原装板真出工及旧回补兼容；无新权或奖励，未运行。
 - [#871](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/871) 原生普通普攻失活目标走原缺目标，不改原技能、奖励或活怪，未运行。
 - [#874](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/874) 普通同一成年后辈真果酱和原经验同根、未知空闲状态时原生连接隔离；不重发，不接正式家户，未运行。
+
+- [#876](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/876) 原生文件房红砖成品和退料都确证超包前拒绝扣料，未运行。
+- [#877](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/877)／[#883](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/883) 本人原 U 实收与同号真水出工提交读回，旧回补/水权保持。未运行。
+- [#878](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/878) 普通普攻未命中不触发原 AI；[#879](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/879) 仅严核本人真实单次伤害内部证据，非任务或奖励。未运行。
+- [#880](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/880) 现有原生 Graph 真拒收后保原货；普通 Graph 和新生产未挂，未运行。
 
 - [#841](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/841) 已合：既有明确非交易的河原私版名册使用原生世界的真实移动、地形和到岗读口，不带原采猎、配方或食物端口；原本人活体、脑状态、日班和普通默认行为不改，不新增居民或打开晨曦。仅静审，未运行。
 
