@@ -30,6 +30,7 @@ import {
   readMigrationRows,
 } from './repo.ts';
 import type { DbLike } from './repo.ts';
+import { originalOrdinaryManagedSqlScope,SqliteDb } from './driver.sqlite.ts';
 
 export const QUEST_COUNTERS_MIGRATION_NAME = 'ws_fnd697_quest_counters';
 
@@ -72,6 +73,16 @@ export function migrateQuestCounters(db: DbLike, nowMs: number): QuestCountersMi
   const existing = rows.find((r) => Number(r.version) === QUEST_COUNTERS_MIGRATION_VERSION);
   if (existing && existing.checksum !== checksum) {
     return { applied: false, version: QUEST_COUNTERS_MIGRATION_VERSION, checksum, drift: true };
+  }
+  const original=db instanceof SqliteDb?originalOrdinaryManagedSqlScope(SqliteDb.prototype.connection.call(db)):null;
+  if(original){
+    original.savepoint(()=>{
+      db.exec(QUEST_COUNTERS_DDL);
+      if(existing===undefined)db.insert('schema_migrations',{
+        version:QUEST_COUNTERS_MIGRATION_VERSION,name:QUEST_COUNTERS_MIGRATION_NAME,checksum,applied_at:nowMs,
+      });
+    });
+    return {applied:existing===undefined,version:QUEST_COUNTERS_MIGRATION_VERSION,checksum,drift:false};
   }
   db.exec('SAVEPOINT qc_mig');
   try {
