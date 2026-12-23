@@ -820,6 +820,9 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     const originalSluice=operation.kind==='d2-original-sluice'?
       repair.pinOriginalCourierCommissionImage(a,operation.revision,operation.terrainRevision,operation.requestId):null;
     if(operation.kind==='d2-original-sluice'&&!originalSluice)return null;
+    const originalSurvey=operation.kind==='d3-original-survey'?
+      shore.pinOriginalC1Survey(s,a,operation.token):null;
+    if(operation.kind==='d3-original-survey'&&!originalSurvey)return null;
     const current=(inRoot:boolean)=>{
       if(dawnCreekTransactionState(db)!==(inRoot?'active':'idle')||retired||draining||placing||transferring||
          kDrySealInvoking||!canWrite()||windLoop?.blocked()===true||rt.status!==RoomStatus.OPEN||
@@ -837,6 +840,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
           live.minimumSupply&&live.publicRevision===operation.revision&&terrainRevision===operation.terrainRevision))&&
         (operation.kind!=='d2-original-receive'||atOriginalReceipt())&&
         (operation.kind!=='d2-original-sluice'||(atOriginalReceipt()&&originalSluice?.(inRoot)===true))&&
+        (operation.kind!=='d3-original-survey'||originalSurvey?.(inRoot)===true)&&
         generation()&&dawnCreekTransactionState(db)===(inRoot?'active':'idle');
     };
     return current(false)?Object.freeze({visit:active.visit,position,sample,current}):null;
@@ -2438,7 +2442,13 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         observe(s:S,request:string){
           const work=shore.observe(s,request);
           if(work.status!=='own-bank-survey')return work;
-          try{requireOrchardChapterIdle();return Object.freeze({...work,journal:bridge.creek.workFromRoom(s,'prepare')});}
+          try{
+            requireOrchardChapterIdle();
+            const token=authorPair===null&&southOpen===null&&!explicitMemoryCreekChapter()?shore.freshSurveyWorkId(work):null;
+            const journal=token===null?bridge.creek.workFromRoom(s,'prepare'):
+              bridge.creek.workFromRoom(s,'prepare',Object.freeze({kind:'d3-original-survey',token}));
+            return Object.freeze({...work,journal});
+          }
           catch{return Object.freeze({...work,journalStatus:'read-committed-survey-again' as const});}
         },
         offer:shore.offerRack,refund:shore.releaseUnused,readParked:shore.readParked,
