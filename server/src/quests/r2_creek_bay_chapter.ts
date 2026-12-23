@@ -53,6 +53,13 @@ const c1JournalDdl=`CREATE TABLE IF NOT EXISTS r2_creek_chapter_events_v1 (
 type P={x:number;y:number;z:number};
 export type CreekD2RecoveryPin=Readonly<{actor:string;visit:number;position:P}>;
 export type CreekMinimumWitnessPin=Readonly<{revision:number;current(inside:boolean):boolean}>;
+type CreekEarlyChapterMark='downstream'|'intake';
+export type CreekEarlyChapterOperation=Readonly<{kind:'observe';mark:CreekEarlyChapterMark}|{kind:'accept';route:R2Ch01Route}>;
+/** Snapshot from the mounted native writer. The root check has no host callbacks. */
+export type CreekEarlyChapterPin=Readonly<{
+  visit:number; position:Readonly<P>; sample:readonly [number,number]|null;
+  current(inside:boolean):boolean;
+}>;
 type Stage='prepare'|'work';
 type WorkMode='original'|'equivalent';
 type ProofBase={scope:R2Ch01RequestScope;actorId:string;eventId:string;applied:true};
@@ -93,6 +100,8 @@ export interface FormalCreekHost<S> {
   pinOwnD2Recovery?(session:S,pin:CreekD2RecoveryPin,revision:number):((inside:boolean)=>boolean)|null;
   /** Explicit native Lowlands own body and actual downstream frame, never client input. */
   pinOwnMinimumWitness?(session:S,actor:string):CreekMinimumWitnessPin|null;
+  /** Captures only the existing own Creek lookout/intake/desk, never client coordinates. */
+  pinOwnEarlyChapterAction?(session:S,actor:string,operation:CreekEarlyChapterOperation):CreekEarlyChapterPin|null;
   /** The actual original #801 native D3 source plus its pure raw readback. */
   ownD3C1Stamp?(session:S):CreekD3C1Stamp|null;
   pinOwnD3Recovery?(session:S,pin:CreekD2RecoveryPin,fact:CreekNativeMaintenanceFact):((inside:boolean)=>boolean)|null;
@@ -766,6 +775,78 @@ export function installFormalCreekChapter<S>(options:{
     const final=committed();
     return final&&meter.current(false)?state(final,a):fail();
   }
+  let earlyChapterInFlight=false;
+  /** Existing native observations and first route acceptance, not a new quest or reward. */
+  function nativeEarlyChapter(session:S,operation:CreekEarlyChapterOperation) {
+    const fail=()=>deny('creek-journal-read-unavailable');
+    if(earlyChapterInFlight)return fail();
+    earlyChapterInFlight=true;
+    try{
+      if(db.isTransactionActive?.()!==false)return fail();
+      const a=actor(session), mark=operation.kind==='observe'?operation.mark:null;
+      if(!a||!entered(a))return deny(mark?'walk-through-lin-edge':'no-own-entrance-or-route');
+      const pin=host.pinOwnEarlyChapterAction?.(session,a,operation);
+      if(!pin||!pin.current(false))return deny(mark?'no-safe-observation':'go-to-route-work-desk');
+      const enteredBySameOwner=()=>db.isTransactionActive?.()===false&&entered(a)&&actor(session)===a&&pin.current(false);
+      const {position:p,sample}=pin;
+      let e:Extract<Event,{kind:'observation'|'fixed'}>;
+      if(operation.kind==='observe'){
+        if(!sample||!sample.every(n=>Number.isSafeInteger(n)&&n>=0))return deny('no-safe-observation');
+        if(operation.mark==='downstream'){
+          if(!near(p,publicNode('fork-bay'),2.5))return deny('go-to-dry-fork-lookout');
+        }else if(sample[0]<=0||!near(p,CREEK_BAY_GRAYBOX.water.inlet.at,3))return deny('go-to-different-wet-inlet');
+        e={kind:'observation',actor:a,proof:operation.mark,mark:operation.mark,sample};
+      }else{
+        const desk=CREEK_BAY_GRAYBOX.water.routes.find(r=>r.id===operation.route);
+        if(!desk||!near(p,publicNode(desk.start),2.5))return deny('go-to-route-work-desk');
+        e={kind:'fixed',actor:a,proof:'accept:'+operation.route,action:{kind:'accept',route:operation.route}};
+      }
+      if(!enteredBySameOwner()||!exactC1RecoverySchema()||!trusted())return fail();
+      const eventKey=quote(e.kind,e.actor,e.proof), expected=JSON.stringify(e);
+      const bit=mark==='downstream'?1:2;
+      const stored=()=>{
+        const rows=db.all('SELECT payload FROM main.'+journal+' WHERE '+where+' AND event_key=? LIMIT 2',[...key,eventKey]);
+        if(!rows.length)return null;
+        if(rows.length!==1||typeof rows[0]?.payload!=='string')throw Error('Unknown original Creek early chapter event');
+        return rows[0].payload;
+      };
+      const seen=(s:Replay)=>((s.observations.get(a)??0)&bit)!==0;
+      const existingObservation=(bytes:string)=>{
+        const o=JSON.parse(bytes) as Event;
+        return o.kind==='observation'&&o.actor===a&&o.proof===mark&&o.mark===mark&&Array.isArray(o.sample)&&
+          o.sample.length===2&&o.sample.every(n=>Number.isSafeInteger(n)&&n>=0)&&(mark!=='intake'||o.sample[0]>0);
+      };
+      const headMatches=(s:Replay,selected:Map<string,string>)=>{
+        const me=s.fixed.players.get(a),k=selected.get(a);
+        if(!me||!k||s.observations.get(a)!==3)return false;
+        const headsAtActor=db.all('SELECT event_key,route,reclaimed FROM main.'+heads+' WHERE '+where+' AND actor=? LIMIT 2',[...key,a]);
+        return headsAtActor.length===1&&headsAtActor[0].event_key===k&&headsAtActor[0].route===me.route&&
+          headsAtActor[0].reclaimed===(s.reclaimedCouriers.has(a)?1:0);
+      };
+      const staged=db.transaction(()=>{
+        if(!pin.current(true)||!exactC1RecoverySchema()||!trusted())return fail();
+        const selected=new Map<string,string>(),s=replay(selected),before=stored();
+        if(e.kind==='observation'&&seen(s)){
+          // A return to the original lookout reads the saved sample; never replace it with current water.
+          return before!==null&&existingObservation(before)&&pin.current(true)
+            ?{status:'creek-early-original-staged' as const,bytes:before}:fail();
+        }
+        if(e.kind==='fixed'&&s.observations.get(a)!==3)return deny('observe-both-sides-or-route-locked');
+        if(!pin.current(true))return fail();
+        if(!append(s,e))return deny(e.kind==='observation'?'unverified-observation':'observe-both-sides-or-route-locked');
+        if(e.kind==='fixed'&&before===null)selected.set(a,eventKey);
+        if(stored()!==expected||!trusted()||!(e.kind==='observation'?seen(s):headMatches(s,selected))||!pin.current(true))
+          throw Error('Native Creek early chapter must roll back');
+        return {status:'creek-early-original-staged' as const,bytes:expected};
+      });
+      if(staged.status!=='creek-early-original-staged')return staged;
+      if(!enteredBySameOwner()||!exactC1RecoverySchema()||!trusted()||stored()!==staged.bytes)return fail();
+      const selected=new Map<string,string>(),actual=replay(selected);
+      return (e.kind==='observation'?seen(actual)&&existingObservation(staged.bytes):headMatches(actual,selected))&&
+        pin.current(false)?state(actual,a):fail();
+    }catch{return fail();}
+    finally{earlyChapterInFlight=false;}
+  }
   function state(s:Replay,a:string) {
     const m=s.fixed.players.get(a),marks=s.observations.get(a)??0;
     return {status:'own-creek-journal' as const, route:m?.route??null, conditions:{
@@ -916,6 +997,10 @@ export function installFormalCreekChapter<S>(options:{
     // Called only by normal room handlers or the canonical room outbox.
     // Through the network expose normal actions, never raw proof objects.
     observe(session:S,mark:'downstream'|'intake') {
+      if(host.pinOwnEarlyChapterAction){
+        if(mark!=='downstream'&&mark!=='intake')return deny('go-to-different-wet-inlet');
+        return nativeEarlyChapter(session,Object.freeze({kind:'observe',mark}));
+      }
       const a=actor(session);if(!a||!entered(a))return deny('walk-through-lin-edge');
       const p=roomPos(a),g=gauges();
       if(!p||!g)return deny('no-safe-observation');
@@ -926,6 +1011,10 @@ export function installFormalCreekChapter<S>(options:{
         sample:mark==='downstream'?[g.homes,g.nursery]:[g.inlet,g.split]})?state(s,a):deny('unverified-observation');});
     },
     accept(session:S,route:R2Ch01Route){
+      if(host.pinOwnEarlyChapterAction){
+        if(!routeOf(route))return deny('no-own-entrance-or-route');
+        return nativeEarlyChapter(session,Object.freeze({kind:'accept',route}));
+      }
       const a=actor(session);if(!a||!entered(a)||!routeOf(route))return deny('no-own-entrance-or-route');
       const p=roomPos(a),r=CREEK_BAY_GRAYBOX.water.routes.find(x=>x.id===route);
       if(!p||!r||!near(p,publicNode(r.start),2.5))return deny('go-to-route-work-desk');
