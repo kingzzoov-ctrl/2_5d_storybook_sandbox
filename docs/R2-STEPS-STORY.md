@@ -51,6 +51,8 @@
 > [#826](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/826) 已合：既有受信晨曦本人读页在确认原人、原访、实身体、同一原生写者和原木班唯一真实付费回单后，可附历史原收条；不由当前包倒推、不重制或推进章节。仅静审，未运行。
 >
 > [#827](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/827) 已合：晨曦原归灯及书签仅当前真实本人、同一原访/身体与原地点有效，原事务真实提交后复读该本人阶段才确认。原顺序、奖励、门及其他步骤不变。仅静审，未运行。
+>
+> [#857](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/857) 已合：受信晨曦原邮路只在本人同访到外桥原继电处 #516、原交递章账真提交并复读后确认完成。木班待审、原邮退回、归灯和书签不变；不添邮物、奖励或通行。仅静审，未运行。
 
 > 上轮子项交接｜真 #502 制板即结本人木工差事，不另交板；下一步本人主动点原归灯，书签另记。 仅静审，未运行。
 
@@ -394,7 +396,7 @@
 
 ## R2-QUE-07
 
-> 执行中：`sol_quest_1222`｜[#795](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/795) 每人原准备／出工凭据和 [#801](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/801) D1/D3 本人提交时的真实访次与同水证已合。两人各自同意、各凭本人原工、同一原水事件的独立工单只有源码候选，已静审，未合入或启用。最低供水须由另一名合格玩家先实做；不把公共水、队友完成或较早的河狸搬运当本人出工。
+> 执行中：`sol_quest_1223`｜[#795](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/795) 原出工对账、[#801](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/801) 原 D1/D3 同访实工证据，以及 [#854](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/854) 已合。#854 只限显式选用的新专库：两名不同本人分别同意并完成本访原 D1 滤板、D3 岸工，另一名有权玩家先做的原最低供水另核；两笔原工证和既有 C1 合记同根。取消只解工单，不重扣；每人仍按 [#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 到原下游水尺签自己的见证。无通行、新奖励或普通组队；未装库、启用或运行。
 
 > [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。
 
