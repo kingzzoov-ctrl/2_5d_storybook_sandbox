@@ -5278,7 +5278,7 @@ export class RoomRuntime {
    * 而不是留一句注释。
    */
   dispatchAction(actorId: string, action: RoomAction, payload: ActionPayload = {}): ActionOutcome {
-    if(!originalOrdinaryPlayFrameMayAdvance(this))return {ok:false,kind:'INTERNAL',reason:'当前存档结果待核，不要重做'};
+    if(!originalOrdinaryPlayFrameMayAdvance(this))return {ok:false,kind:'INVALID',reason:'当前存档结果待核，不要重做'};
     /* ★ WS-FND-135(P2):**单帧动作预算** —— 修前 `MAX_ACTIONS_PER_TICK` 在全仓
        只有一处声明(以及注释里的引用),**没有任何执行点**:一帧内多连接连发
        多少条动作就执行多少条,没有兜底。这里把它变成真正的闸:
