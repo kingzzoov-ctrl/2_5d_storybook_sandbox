@@ -11,6 +11,8 @@
 
 ## 当前进度 / 交付清单
 
+**R2 南崖首趟源码：** [#886](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/886) 只给明确选择的新专库实现溪湾南崖 ↔ 夜窑 K0 原脚一次往返。同一玩家须有原西来访与本人 C1 自做见证；K0 以 CLOSED 存于同档，只落脚、查看、原路返回。旧岩封、普通入口、运输、夜窑玩法、新章和奖励不变。未安装、启用或测试；下一接缝见[世界执行卡](docs/R2-STEPS-WORLD.md#r2-wld-05)。
+
 [河原原生居民](docs/R2-ORCHARD-NATIVE-RESIDENTS.md)可在受信田版新专库单独装配，可另选[四岗首班](docs/R2-ORCHARD-DAY-SHIFTS.md)查本人所见的在岗者。尚未接普通入口或签收。
 
 [#613](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/613) 指回云顶祭台，[#614](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/614) 不再为普通木地板误落物件层扣料；真正铺地仍未接。[#615](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/615) 是溪湾 D1 原单核账草稿。仅静审。
