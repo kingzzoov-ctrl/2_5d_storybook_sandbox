@@ -215,6 +215,12 @@
 
 **手机红砖陈列提示：** [#861](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/861) 仅显式原内存主世界，固定红砖实制成功但未入陈列时说明准确，不改原配方/支付、文件房 #709 或失败。未运行。
 
+**溪湾原未开工换线：** [#863](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/863) 只在本人同访原台核现有托管及原首水，原提交后回读；无新路、退料、奖励，未运行。
+
+**普通成年后辈性格：** [#864](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/864) 原近景同本人已成年、原采集制作合法且分差接近时，从已有性格取舍，不新增岗位或库写；未运行。
+
+**手机悬赏头顶标记：** [#865](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/865) 同本人实际原悬赏列表和背包读回，旧提示退去后等待旧刷新；不改变服务端、价格、奖励或权限，未运行。
+
 **河原居民原生窄端口：** [#841](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/841) 已合：既有明确非交易的河原私版名册使用原生世界的真实移动、地形和到岗读口，不带原采猎、配方或食物端口；原本人活体、脑状态、日班和普通默认行为不改，不新增居民或打开晨曦。仅静审，未运行。
 
 **晨曦四位首班居民设计：** [#843](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/843) 已合作者资料：[晨曦首班四位完整居民](docs/R2-NPC-01-DAWN-FIRST-CAST.author.json) 有候选稳定键、真实原办理脚、候班路线与条件对白，不是已批准或已挂载人员/岗位。仅文档，未运行。
