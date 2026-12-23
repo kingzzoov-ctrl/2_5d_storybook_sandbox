@@ -135,7 +135,7 @@ import { bindOrdinaryV1FlourBatch } from './net/actions/craft.ts';
 import { bindOrdinaryV1LiveAdultPlacement, bindOrdinaryV1ObjectOnlyPlacement } from './net/actions/material.ts';
 import { bindOrdinaryV1PolePrankNoop } from './net/actions/use_item.ts';
 import { bindOrdinaryV1LightPlateHold } from './net/actions/place_automation.ts';
-import { bindOrdinaryV1FixedAlchemyLedgerHold } from './net/actions/use_alchemy_furnace.ts';
+import { bindExplicitMemoryV1BrickGallerySource, bindOrdinaryV1FixedAlchemyLedgerHold } from './net/actions/use_alchemy_furnace.ts';
 import { townSafeRadiusProvider } from './net/actions/modify_town.ts';
 import { attachStoryWitness, bindOrdinaryV1HotAdultTalkEnd, bindOrdinaryV1NpcLedgerScope } from './net/actions/npc_talk.ts';
 import { RoomRuntime, bindOrdinaryV1FinaleTownReturn, bindOrdinaryV1PickupFullRead, type RoomRuntimeOptions, type WorldSaveHost } from './net/room.ts';
@@ -792,6 +792,18 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
   }
   if (deps.overworld === true && deps.design !== true && host instanceof WorldSim) {
     bindOrdinaryV1TouchReviveContinuity(host);
+  }
+  // The existing play --memory overworld has a real original room, but no file-settlement guard.
+  if (roomId === 'play' && deps.memory === true && deps.db === undefined && db === null &&
+      deps.overworld === true && deps.design !== true && swordSource === undefined && host instanceof WorldSim &&
+      host.brewAtFurnace === WorldSim.prototype.brewAtFurnace) {
+    bindExplicitMemoryV1BrickGallerySource(host, (state, actorId) => {
+      const member = runtime.members.get(actorId);
+      return runtime.worldSaveHost === host && runtime.db === null && runtime.status === RoomStatus.OPEN &&
+        runtime.id === roomId && host.roomId === roomId && runtime.state === state && state.roomId === roomId &&
+        member?.connected === true && member.userId === actorId &&
+        runtime.playerState(actorId)?.id === actorId && host.physics.bodies.get(actorId)?.id === actorId;
+    });
   }
   if (deps.overworld === true && deps.design !== true && ownConnection !== null &&
       nativeStatus === true && db instanceof SqliteDb && host instanceof WorldSim) {
