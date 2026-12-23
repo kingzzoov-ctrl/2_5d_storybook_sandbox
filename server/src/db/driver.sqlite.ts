@@ -460,6 +460,12 @@ interface NodeSqliteDb {
  */
 const nativeNpcJamSqliteFences = new WeakMap<SqlConnection, { held: boolean }>();
 
+/** Identity check for the actual original Node SQLite connection, not a
+ * structurally matching injected adapter. This does not alter its phase. */
+export function hasOriginalNodeSqliteAdapter(conn:SqlConnection):boolean {
+  return conn.nativeTransactionStatusSupported===true&&nativeNpcJamSqliteFences.has(conn);
+}
+
 /** Only the self-open native adapter's exact connection supports this stop. */
 export function canFenceOriginalOrdinaryNpcJamConnection(conn: SqlConnection): boolean {
   return conn.nativeTransactionStatusSupported === true && nativeNpcJamSqliteFences.has(conn);
