@@ -1049,15 +1049,23 @@ export function installFormalCreekChapter<S>(options:{
     try{
       if(db.isTransactionActive?.()!==false)return fail();
       const a=actor(session);
-      if(!a||!entered(a))return deny('no-active-owner');
+      if(!a)return deny('no-active-owner');
+      const earlier=replay(),mine=earlier.fixed.players.get(a);
+      if(mine?.route!=='repair')return deny('accept-first');
+      // Give original missing-prepare / rebound recovery its old path first.
+      // Its independent source verifier does not use the new normal-fit lineage.
+      if(!mine.preparedWith||earlier.reboundD1Work.has(a)||earlier.reboundD1FilterWork.has(a))return null;
+      const rows=db.all('SELECT token FROM main.r2_creek_d1_minimum_v1 WHERE save=? AND epoch=? AND actor=? AND nextPublic=? LIMIT 2',
+        [...key,a,revision]);
+      const token=rows[0]?.token;
+      if(rows.length!==1||!nativeD1Id(token))return fail();
+      const prepared='prepare:'+token,worked='work:'+token;
+      if(mine.preparedWith!==prepared)return null;
+      if(!entered(a)||!exactC1RecoverySchema()||!trusted())return fail();
       const source=originalNativeInstallation(a,revision);
-      if(!source||!exactC1RecoverySchema()||!trusted())return fail();
-      const prepared='prepare:'+source.token,worked='work:'+source.token;
+      if(!source||source.token!==token)return fail();
       const belongs=(s:Replay)=>s.fixed.players.get(a)?.route==='repair'&&
         s.fixed.players.get(a)?.preparedWith===prepared&&!s.reboundD1Work.has(a)&&!s.reboundD1FilterWork.has(a);
-      const earlier=replay(new Map());
-      if(earlier.fixed.players.get(a)?.route!=='repair')return deny('accept-first');
-      if(!belongs(earlier))return null;
       const pin=host.pinOwnEarlyChapterAction?.(session,a,Object.freeze({kind:'d1-original-install',revision,terrainRevision:source.terrain}));
       if(!pin||!pin.current(false))return fail();
       const own=()=>db.isTransactionActive?.()===false&&entered(a)&&actor(session)===a&&pin.current(false);
