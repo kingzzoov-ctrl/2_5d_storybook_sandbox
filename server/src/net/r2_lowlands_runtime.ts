@@ -2468,6 +2468,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     /** Scope selector for the genuine existing two-room first-chapter
      * read. Never opens or installs its own runtime and never gives a seat. */
     originalFirstChapterScope:()=>originalStandaloneJournalRead&&hasOriginalNodeSqliteAdapter(db),
+    ...(formal===null?{}:{originalDawnPhoneState:opening.originalDawnPhoneState}),
     /** Private chapter receipt. Re-read by the bridge before any departure. */
     creekHandoff:bridge.creek.ownHandoff,
     /** Trusted server scheduler owns first join and same-visit reattachment.
