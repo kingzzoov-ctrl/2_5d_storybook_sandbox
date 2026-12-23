@@ -9,7 +9,10 @@ import { SqliteDb, hasOriginalNodeSqliteAdapter, mustHoldOriginalFormalLowlandsO
 import { exactOriginalCreekWitnessTable as exactOriginalDawnPageTable,
   pinOriginalCreekWitnessFile } from '../db/r2_native_creek_witness_schema.ts';
 import { WorldSim } from '../sim/world_sim.ts';
+import { CHUNK_W } from '../world/chunk.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
+import { ORIGINAL_DAWN_HEIGHT,ORIGINAL_DAWN_SITES,ORIGINAL_DAWN_WIDTH,type OriginalDawnBoard,
+  type OriginalDawnFoot } from '../../../shared/types/r2_original_dawn_play.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
 import { losBlocked } from '../world/vision.ts';
 import { DAWN_TOWN_CHAPTER as REGION, DAWN_TOWN_VERSION as MAP, DAWN_TOWN_SITES as sites,
@@ -131,6 +134,54 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     const tile=world.grid.fieldsAt(x,y);
     return tile.elev===Elevation.GROUND&&tile.base===BaseFluid.GRASS&&tile.floor===2&&tile.obj===0&&
        !losBlocked(body.x,body.y,tx+.5,ty+.5,(xx,yy)=>(xx!==tx||yy!==ty)&&(!inside(xx,yy)||isSolidObj(world.blockAt(xx,yy))));
+  }
+  /** Real native D0 body and same-frame view for the optional original
+   * formal gameplay consumer. Not an admission, position input, or site rule. */
+  function originalDawnPhoneState(s:S,withBoard:boolean):Readonly<{foot:OriginalDawnFoot;board:OriginalDawnBoard|null}>|null{
+    if(exclusiveConstruction===undefined||!characterDb||!outerBoundary()||!hasOriginalNodeSqliteAdapter(db)||
+       scene.width!==ORIGINAL_DAWN_WIDTH||scene.height!==ORIGINAL_DAWN_HEIGHT||
+       world.roomId!==roomId||world.terrainCollision!==true)return null;
+    try{
+      const actor=own(s);
+      if(!actor||actor.visit!==0||!inside(actor.body.x,actor.body.y))return null;
+      const {x,y,z}=actor.body,id=actor.actor,state=runtime.state,tick=state.meta.tick,frame=world.frame;
+      const grid=world.grid,fluid=world.fluid,span=scene.engineSize/CHUNK_W;
+      function fullTerrain(){
+        if(!Number.isInteger(span)||span<1||grid.chunks.size!==span*span)return false;
+        for(let cy=0;cy<span;cy++)for(let cx=0;cx<span;cx++)if(!grid.hasChunk(cx,cy))return false;
+        return true;
+      }
+      const pin=runtime.pinNativeDawnPostalActor(roomDb,world,id);
+      if(!pin||!Number.isSafeInteger(tick)||tick<0||!Number.isSafeInteger(frame)||frame<0)return null;
+      const current=()=>{
+        const spot=world.playerPosition(id);
+        return outerBoundary()&&!closed&&hasOriginalNodeSqliteAdapter(db)&&
+          SqliteDb.prototype.connection.call(roomDb)===db&&world.grid===grid&&world.fluid===fluid&&
+          runtime.state===state&&state.meta.tick===tick&&world.frame===frame&&pin()&&fullTerrain()&&
+          spot!==null&&spot.x===x&&spot.y===y&&spot.z===z;
+      };
+      if(!current())return null;
+      const vitals=world.vitalsOf(id),canAct=!!vitals&&vitals.hp>0&&!vitals.downed;
+      const reachable=Object.freeze(canAct?ORIGINAL_DAWN_SITES.filter(site=>at(actor.body,site)):[]);
+      const foot:OriginalDawnFoot=Object.freeze({tick,x,y,canAct,reachable});
+      let board:OriginalDawnBoard|null=null;
+      if(withBoard){
+        let terrain='';
+        for(let by=0;by<scene.height;by++)for(let bx=0;bx<scene.width;bx++){
+          const f=grid.fieldsAt(bx,by);
+          terrain+=isSolidObj(f.obj)?'r':fluid.amountAt(bx,by)>0?'w':f.obj!==0?'o':'d';
+        }
+        const markers=ORIGINAL_DAWN_SITES.flatMap(site=>{
+          const fixture=sites[site], [gx,gy]=fixture.at;
+          return world.blockAt(gx,gy)===fixture.obj?[Object.freeze({site,x:gx,y:gy})]:[];
+        });
+        board=Object.freeze({terrain,sites:Object.freeze(markers)});
+      }
+      const last=own(s); // Same actual owner/visit after preparing the read.
+      const afterVitals=world.vitalsOf(id);
+      return last?.actor===id&&last.visit===actor.visit&&current()&&
+        (!!afterVitals&&afterVitals.hp>0&&!afterVitals.downed)===canAct?Object.freeze({foot,board}):null;
+    }catch{return null;}
   }
   const bench=characterDb&&authority.bench?bindDawnBench<S>({
     store:roomDb,room:runtime,roomId,domain,authority:authority.bench,seat:own,journal:state,
@@ -426,6 +477,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
         return receipt===null?result:Object.freeze({...result,woodShiftReceipt:receipt});
       }catch{return no('opening-store-unavailable');}
     },
+    originalDawnPhoneState,
     inspectFountain:(s:S)=>plain(s,'inspect-fountain'),
     confirmFountain:(s:S)=>plain(s,'confirm-fountain'),
     chooseShift:(s:S,r:PathChoice)=>plain(s,'choose-shift',r),
