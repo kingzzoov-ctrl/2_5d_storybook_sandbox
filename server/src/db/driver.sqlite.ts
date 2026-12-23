@@ -780,11 +780,70 @@ export interface FreshR2TerrainAllocation {readonly [freshR2TerrainBrand]:true}
 const freshTerrainAllocations=new WeakMap<FreshR2TerrainAllocation,
   {readonly db:SqlConnection;readonly current:()=>boolean;claimed:boolean}>();
 
+const freshR2CreekPairBrand=Symbol('fresh-private-r2-creek-author-pair-allocation');
+export interface FreshR2CreekPairAllocation {readonly [freshR2CreekPairBrand]:true}
+type CreekPairAllocationProof=Readonly<{
+  current(active:boolean):boolean; pristine(active:boolean):boolean;
+}>;
+const freshCreekPairAllocations=new WeakMap<FreshR2CreekPairAllocation,
+  {readonly db:SqlConnection;readonly proof:CreekPairAllocationProof;claimed:boolean}>();
+type FreshR2Owner=Readonly<{id:string;displayName:string;nowMs:number}>;
+
 /** Explicit, create-only native allocator for a separately approved private
  * terrain installation. No caller-supplied database path, resume or fallback. */
-export function allocateFreshR2TerrainSqlite(directory:string,owner:Readonly<{
-  id:string;displayName:string;nowMs:number;
-}>):Readonly<{db:SqliteDb;allocation:FreshR2TerrainAllocation}> {
+export function allocateFreshR2TerrainSqlite(directory:string,owner:FreshR2Owner):
+    Readonly<{db:SqliteDb;allocation:FreshR2TerrainAllocation}> {
+  return allocateFreshR2Sqlite(directory,owner,'r2-sealed-terrain-',(db,conn,current)=>{
+    const allocation:FreshR2TerrainAllocation=Object.freeze({[freshR2TerrainBrand]:true as const});
+    freshTerrainAllocations.set(allocation,{db:conn,current,claimed:false});
+    return Object.freeze({db,allocation});
+  });
+}
+
+/** Separate unused author entry. Terrain/W0 allocations do not qualify for
+ * it, and this token can never select the original terrain/W0 assemblies. */
+export function allocateFreshR2CreekPairSqlite(directory:string,owner:FreshR2Owner):
+    Readonly<{db:SqliteDb;allocation:FreshR2CreekPairAllocation}> {
+  return allocateFreshR2Sqlite(directory,owner,'r2-creek-author-pair-',(db,conn,ownsPhysical)=>{
+    function current(active:boolean):boolean{
+      try{
+        if(conn.isTransactionActive?.()!==active||!ownsPhysical())return false;
+        const file=conn.all('PRAGMA database_list',[]).find(row=>row.name==='main')?.file;
+        return typeof file==='string'&&file!==''&&lstatSync(file,{bigint:true}).nlink===1n&&
+          conn.get('PRAGMA main.journal_mode',[])?.journal_mode==='wal'&&
+          conn.get('PRAGMA main.synchronous',[])?.synchronous===1&&
+          conn.get('PRAGMA writable_schema',[])?.writable_schema===0&&
+          conn.get('PRAGMA ignore_check_constraints',[])?.ignore_check_constraints===0&&
+          conn.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])===undefined;
+      }catch{return false;}
+    }
+    // Captured directly after the actual pristine native bootstrap, before the
+    // allocating caller can receive the handle. Only read it at installation.
+    const snapshot=()=>JSON.stringify([
+      conn.all('SELECT type,name,tbl_name,rootpage,sql FROM main.sqlite_schema ORDER BY type COLLATE BINARY,name COLLATE BINARY',[]),
+      conn.all('SELECT version,name,checksum,applied_at FROM main.schema_migrations ORDER BY version',[]),
+      conn.all('SELECT * FROM main.users ORDER BY id COLLATE BINARY',[]),
+      conn.all('SELECT name,seq FROM main.sqlite_sequence ORDER BY name COLLATE BINARY',[]),
+    ]);
+    if(!current(false))throw Error('Unknown original Creek pair allocation baseline');
+    const baseline=snapshot();
+    if(!current(false))throw Error('Original Creek pair allocation changed');
+    const proof:CreekPairAllocationProof=Object.freeze({
+      current,
+      pristine(active:boolean){
+        try{return current(active)&&snapshot()===baseline&&current(active);}
+        catch{return false;}
+      },
+    });
+    const allocation:FreshR2CreekPairAllocation=Object.freeze({[freshR2CreekPairBrand]:true as const});
+    freshCreekPairAllocations.set(allocation,{db:conn,proof,claimed:false});
+    return Object.freeze({db,allocation});
+  });
+}
+
+function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
+    prefix:'r2-sealed-terrain-'|'r2-creek-author-pair-',
+    issue:(db:SqliteDb,conn:SqlConnection,current:()=>boolean)=>T):T {
   if(!directory||!owner.id||!Number.isSafeInteger(owner.nowMs))throw Error('Explicit fresh R2 terrain allocation required');
   const node=process.getBuiltinModule('node:sqlite') as unknown as {
     DatabaseSync:new(path:string,opts?:{open?:boolean})=>NodeSqliteDb;
@@ -795,7 +854,7 @@ export function allocateFreshR2TerrainSqlite(directory:string,owner:Readonly<{
     throw Error('Fresh R2 terrain needs native SQLite URI and transaction support');
   const parent=realpathSync(directory);
   if(pathToFileURL(parent).hostname!=='')throw Error('Fresh R2 terrain requires a local parent directory');
-  const dir=mkdtempSync(join(parent,'r2-sealed-terrain-'));
+  const dir=mkdtempSync(join(parent,prefix));
   const file=join(dir,'lowlands.sqlite');
   closeSync(openSync(file,'wx',0o600));
   const pinned=lstatSync(file,{bigint:true}), real=realpathSync(file), uri=pathToFileURL(real);
@@ -837,9 +896,7 @@ export function allocateFreshR2TerrainSqlite(directory:string,owner:Readonly<{
     db.bootstrap(owner.nowMs);
     createUser(db,owner);
     if(!current()||conn.isTransactionActive?.()!==false)throw Error('Fresh R2 terrain file changed in baseline boot');
-    const allocation:FreshR2TerrainAllocation=Object.freeze({[freshR2TerrainBrand]:true as const});
-    freshTerrainAllocations.set(allocation,{db:conn,current,claimed:false});
-    return Object.freeze({db,allocation});
+    return issue(db,conn,current);
   }catch(error){
     try{raw.close();}catch{/* Keep the primary failure and quarantine the new file. */}
     throw error;
@@ -852,4 +909,13 @@ export function claimFreshR2TerrainAllocation(value:FreshR2TerrainAllocation,db:
   if(!r||r.claimed||r.db!==db||db.isTransactionActive?.()!==false||!r.current())return null;
   r.claimed=true;
   return r.current;
+}
+
+/** Reuse the original native allocator, not a terrain or W0 approval. */
+export function claimFreshR2CreekPairAllocation(value:FreshR2CreekPairAllocation,
+    db:SqlConnection):CreekPairAllocationProof|null {
+  const r=freshCreekPairAllocations.get(value);
+  if(!r||r.claimed||r.db!==db||!r.proof.pristine(false))return null;
+  r.claimed=true;
+  return r.proof;
 }

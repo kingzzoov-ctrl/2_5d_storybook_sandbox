@@ -37,6 +37,8 @@ export interface CreekBeaverShoreHost<S>{
   /** Already committed public result, from this room's one water authority. */
   latestMinimumCommission?():CreekPublicCommission|null;
   readonly nativeMaintenanceVisit?:CreekMaintenanceVisitAuthority<S>;
+  /** Explicit author pair only; reserve and its exact link roll back together. */
+  readonly nativePairHold?:(session:S,workId:string)=>'solo'|'paired'|'unknown';
 }
 type Job={actor:string;token:string;stage:'surveyed'|'offered'|'carrying'|'relocated'|'withdrawn';
   boardEvent:string|null;terrainRevision:number;waterRevision:number;surveyFrame:number;pickFrame:number|null;
@@ -246,9 +248,10 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
   }
   const ownWork=(j:Job,waterId:string)=>({kind:'d3-shore-sign' as const,scope:realm,actorId:j.actor,workId:j.token,waterId,
     waterRevision:j.waterRevision,terrainRevision:j.terrainRevision});
-  function readSignedMaintenance(session:S) {
+  function readSignedMaintenance(session:S,phase:'idle'|'active'='idle') {
+    const active=phase==='active';
     try {
-      if(db.isTransactionActive?.()!==false)return null;
+      if(db.isTransactionActive?.()!==active)return null;
       const a=actor(session),r=room();
       if(!a||!r)return null;
       const saved=db.get('SELECT *'+stmt+' AND actor=?',[...key,a]);
@@ -260,9 +263,9 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       const used=db.get("SELECT parts FROM r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=? AND purpose='d3-branch-rack' AND state='used'",
         [...key,a,j.token]);
       if(!sameRackParts(j,used?.parts))return null;
-      const work=readCreekMaintenanceVisit(host.nativeMaintenanceVisit,session,ownWork(j,p.eventId),j.nativeWorkVisit);
+      const work=readCreekMaintenanceVisit(host.nativeMaintenanceVisit,session,ownWork(j,p.eventId),j.nativeWorkVisit,phase);
       return work!==null&&j.doneFrame<=work.frame&&actor(session)===a&&room()===r&&
-        db.isTransactionActive?.()===false?{work,detail:saved?.detail,parts:used?.parts}:null;
+        db.isTransactionActive?.()===active?{work,detail:saved?.detail,parts:used?.parts}:null;
     } catch {return null;}
   }
   function returnedHome(j:Job,inside:boolean){
@@ -307,7 +310,8 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       const a=actor(session),r=room();
       if(!a||!r||!host.ownEcologyAccepted(a)||!ready()||!ownStand(a,H)||!physicalAdult()||
           (host.ownsActiveCarry&&host.ownsActiveCarry(a,false)!==true))return deny('return-to-safe-nest-lookout');
-      return db.transaction(()=>{
+      const ownRoot=host.nativePairHold===undefined||db.isTransactionActive?.()===false,refused=Symbol('unknown paired native rack hold');
+      try{return db.transaction(()=>{
         const j=own(a);
         if(!j||j.stage!=='surveyed'||active()||r.publicRevision!==j.waterRevision||r.terrainRevision!==j.terrainRevision)
           return deny('no-current-observation-or-bank-in-use');
@@ -325,10 +329,15 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
         }
         const sources=supply.sources(a);
         if(!sources)return deny('no-current-observation-or-bank-in-use');
+        const link=host.nativePairHold===undefined?'solo':ownRoot?host.nativePairHold(session,j.token):'unknown';
+        if(link==='unknown')throw refused;
         const held=supply.reserve(a,'d3-branch-rack',j.token,sources.stockRevision,sources.boards.eventId);
-        if(held.status!=='held')return deny(held.reason);
+        if(held.status!=='held'){
+          if(link==='paired')throw refused;
+          return deny(held.reason);
+        }
         update({...j,stage:'offered',boardEvent:sources.boards.eventId});return {status:'rack-at-rock-with-held-materials' as const};
-      });
+      });}catch(error){if(error===refused)return deny('own-native-pair-rack-not-held');throw error;}
     },
     readParked(session:S){
       try {
@@ -478,7 +487,13 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
         return Object.freeze({status:'own-shore-maintenance-signed' as const});
       });}catch{return deny('maintenance-ledger-unavailable');}
     },
-    nativeOwnMaintenance(session:S) {return readSignedMaintenance(session)?.work??null;},
+    nativePairPristine(session:S){
+      try {
+        const a=actor(session);
+        return !!a&&db.isTransactionActive?.()===true&&own(a)===null&&!supply.hasHeldHandoff(a);
+      }catch{return false;}
+    },
+    nativeOwnMaintenance(session:S,phase:'idle'|'active'='idle') {return readSignedMaintenance(session,phase)?.work??null;},
     /** The exact #801 receipt and two original rows, no authority call in the C1 root. */
     pinOwnD3C1Maintenance(session:S):CreekD3C1Stamp|null {
       try {

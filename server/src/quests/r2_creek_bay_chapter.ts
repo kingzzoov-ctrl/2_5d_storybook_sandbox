@@ -23,6 +23,10 @@ import {
   type R2FixedCompletionDraft, type R2FixedPartySnapshot,
 } from './r2_fixed_quest.ts';
 import { FluidKind, type FluidField } from '../world/fluid.ts';
+import {
+  nativeCreekPairRootWater,verifiesNativeCreekPairRoot,
+  type NativeCreekPairChapter,type NativeCreekPairScope,
+} from './r2_creek_native_paired_order.ts';
 
 const routeList=['repair','courier','ecology'] as const;
 const orders=r2ChapterOrders('creek-bay');
@@ -101,6 +105,11 @@ export interface FormalCreekHost<S> {
   /** Team authority supplies an immutable completion-time snapshot, not current roster. */
   partyFor(actor:string):R2FixedPartySnapshot|null;
   partyCompletion(eventId:string):R2FixedCompletionDraft|null;
+  /** Separate explicit author assembly only. The ordinary sealed host omits this. */
+  readonly nativePair?:Readonly<{
+    roomId:string;
+    workRoute(session:S,role:'repair'|'ecology',workId:string):'solo'|'deferred-for-pair'|'unknown';
+  }>;
 }
 type D1FilterRecovery=Readonly<{refunded:string;commission:string}>;
 type MinimumSource=Pick<CreekPublicCommission,'actorId'|'eventId'|'route'|'revision'>;
@@ -121,6 +130,11 @@ export function installFormalCreekChapter<S>(options:{
     !validId(options.worldSaveId)||!validId(options.saveEpoch))throw new Error('Formal Creek chapter requires its exact R2 map and save');
   const scope={worldSaveId:options.worldSaveId,saveEpoch:options.saveEpoch,mapVersion:options.mapVersion};
   const key=[scope.worldSaveId,scope.saveEpoch];
+  const pair=host.nativePair;
+  if(pair!==undefined&&!/^r2:creek:[A-Za-z0-9._-]{1,88}$/.test(pair.roomId))
+    throw Error('Native Creek pairs require their exact original room');
+  const pairScope:NativeCreekPairScope|undefined=pair===undefined?undefined:Object.freeze({...scope,
+    worldNamespace:options.worldNamespace,contentRevision:R2_REGION_CONTENT_REVISION,roomId:pair.roomId});
   // Same v1/D2 isolated table/schema untouched; formal outbox/events are separate.
   db.exec(c1JournalDdl);
   const same=(s:R2Ch01RequestScope)=>s.worldSaveId===scope.worldSaveId&&s.saveEpoch===scope.saveEpoch&&s.mapVersion===MAP;
@@ -760,7 +774,101 @@ export function installFormalCreekChapter<S>(options:{
       work:m?.work?.via??null,completed:!!m?.witnessedWith,
     }, partyRev:m?.partyRev??0, publicSupply:{revision:s.chapter.public.publicRev,restored:s.chapter.public.minimumSupply}};
   }
+  const eligibleForPairedOrder=(s:Replay,p:Parameters<NativeCreekPairChapter<S>['canEnroll']>[0])=>{
+    const live=host.bodyOf(p.actorId),me=s.fixed.players.get(p.actorId);
+    return actor(p.session)===p.actorId&&live?.region==='creek-bay'&&live.mapVersion===MAP&&live.visit===p.visit&&
+      !!me&&me.route===p.role&&me.party===null&&me.partyRev===p.expectedPartyRev&&
+      me.preparedWith===null&&me.work===null&&me.witnessedWith===null;
+  };
+  const nativePairedChapter:NativeCreekPairChapter<S>|undefined=pairScope===undefined?undefined:{
+    canEnroll(p) {return db.isTransactionActive?.()===true&&eligibleForPairedOrder(replay(),p);},
+    enroll(token,roster,people) {
+      if(pairScope===undefined||!verifiesNativeCreekPairRoot(token,db,pairScope,'enroll',roster.partyId))return null;
+      const s=replay();
+      const plans=people.map(p=>{
+        if(!eligibleForPairedOrder(s,p))return null;
+        return {actor:p.actorId,proof:'native-pair-opt:'+roster.partyId+':'+p.role+':'+p.expectedPartyRev,
+          action:{kind:'party',partyId:roster.partyId,expectedPartyRev:p.expectedPartyRev} as const};
+      });
+      const first=plans[0],second=plans[1];
+      if(!first||!second||first.actor===second.actor)return null;
+      for(const p of [first,second]){
+        if(!fixed(s,p.actor,p.proof,p.action,roster)||s.fixed.players.get(p.actor)?.party?.optInProofId!==p.proof)
+          throw Error('Native Creek pair consent must roll back');
+      }
+      return [first.proof,second.proof];
+    },
+    release(token,roster,members) {
+      if(pairScope===undefined||!verifiesNativeCreekPairRoot(token,db,pairScope,'release',roster.partyId))return false;
+      const s=replay();
+      for(const m of members){
+        const live=s.fixed.players.get(m[0]);
+        if(!live||m[3]===null||live.party?.id!==roster.partyId||live.party.optInProofId!==m[3]||
+           live.partyRev!==m[2]+1||live.work!==null||live.witnessedWith!==null)return false;
+      }
+      for(const m of members){
+        const expectedPartyRev=m[2]+1;
+        if(!fixed(s,m[0],'native-pair-release:'+roster.partyId+':'+expectedPartyRev,
+            {kind:'party',partyId:null,expectedPartyRev})||s.fixed.players.get(m[0])?.party!==null)
+          throw Error('Native Creek pair release must roll back');
+      }
+      return true;
+    },
+    complete(token,submitter,done) {
+      if(pairScope===undefined)return false;
+      const a=actor(submitter),water=nativeCreekPairRootWater(token,db,pairScope,done.partyId);
+      if(!a||water===null||done.fixedQuestId!==quest.id||done.members.length!==2||
+         !done.members.some(m=>m.actorId===a)||done.members[0]?.actorId===done.members[1]?.actorId)return false;
+      const s=replay(),pub=s.chapter.public;
+      const commission=currentMinimumEvent(pub.publicRev-(pub.minimumSupply?1:0));
+      if(commission===null||commission.proof!==water[0]||commission.prior+1!==water[1])return false;
+      const source={actorId:commission.actor,eventId:commission.proof,route:commission.route,revision:commission.prior+1};
+      if(pub.minimumSupply&&!sameMinimumSource(s,source))return false;
+      for(const member of done.members){
+        const p=member.contribution,me=s.fixed.players.get(member.actorId);
+        if(!p||!me||!member.active||!member.eligible||p.mode!=='equivalent'||me.route!==p.route||
+           me.party?.id!==done.partyId||me.party.optInProofId!==p.optInProofId||me.work!==null||me.witnessedWith!==null||
+           (me.preparedWith!==null&&me.preparedWith!==p.preparationProofId))return false;
+        const prep=readOwnRoomEvidence(member.actorId,p.route,'prepare'),work=readOwnRoomEvidence(member.actorId,p.route,'work');
+        if(!prep||!work||work.mode!==p.mode||p.preparationProofId!=='prepare:'+prep.eventId||
+           p.workProofId!=='work:'+work.eventId)return false;
+      }
+      // The original completed native pair's outbox and this C1 receipt are
+      // in the same exclusive root; false/throw undoes both. No idle reentry.
+      if(!pub.minimumSupply&&!append(s,commission))throw Error('Native Creek pair minimum must roll back');
+      for(const m of done.members){
+        if(s.fixed.players.get(m.actorId)?.preparedWith!==null)continue;
+        const p=m.contribution!;
+        if(!fixed(s,m.actorId,p.preparationProofId,{kind:'prepare',route:p.route}))
+          throw Error('Native Creek pair preparation must roll back');
+      }
+      const work={kind:'team-work',partyId:done.partyId,eventId:done.eventId,membershipRev:done.membershipRev} as const;
+      if(!fixed(s,a,'team:'+done.eventId,work,undefined,done)||
+         done.members.some(m=>{
+           const n=s.fixed.players.get(m.actorId)?.work;
+           return n?.via!=='team'||n.id!==m.contribution?.workProofId;
+         })||!verifiesNativeCreekPairRoot(token,db,pairScope,'complete',done.partyId))
+        throw Error('Native Creek pair C1 receipt must roll back');
+      return true;
+    },
+    confirmed(a,done) {
+      if(db.isTransactionActive?.()!==false||done.fixedQuestId!==quest.id||done.members.length!==2||
+         !done.members.some(m=>m.actorId===a))return false;
+      const action={kind:'team-work',partyId:done.partyId,eventId:done.eventId,membershipRev:done.membershipRev} as const;
+      const proof='team:'+done.eventId;
+      const own=db.get('SELECT payload FROM r2_creek_chapter_events_v1 WHERE world_save=? AND save_epoch=? AND event_key=?',
+        [...key,quote('fixed',a,proof)]);
+      if(own?.payload!==JSON.stringify({kind:'fixed',actor:a,proof,action,completion:done}))return false;
+      const s=replay();
+      return s.fixed.appliedTeamEvents.get(JSON.stringify([done.partyId,done.eventId]))==='credited'&&
+        done.members.every(m=>{
+          const w=s.fixed.players.get(m.actorId)?.work;
+          return m.contribution!==undefined&&w?.id===m.contribution.workProofId&&w.via==='team';
+        })&&db.isTransactionActive?.()===false;
+    },
+  };
   return Object.freeze({
+    ...(nativePairedChapter===undefined?{}:{nativePairedChapter:Object.freeze(nativePairedChapter)}),
     registration:FORMAL_CREEK_REGISTRATION,
     currentRoute:(session:S)=>currentRoute(session),
     ecologyTransferStillOwned:(session:S)=>currentRoute(session,true)==='ecology',
@@ -869,6 +977,12 @@ export function installFormalCreekChapter<S>(options:{
         const s=replay(),m=s.fixed.players.get(a);if(!m)return deny('accept-first');
         const e=readOwnRoomEvidence(a,m.route,stage);
         if(!e)return deny('real-route-action-not-committed');
+        if(pair!==undefined&&e.mode==='equivalent'&&(m.route==='repair'||m.route==='ecology')){
+          const disposition=pair.workRoute(session,m.route,e.eventId);
+          if(disposition==='unknown'||(disposition==='deferred-for-pair'&&
+             (stage==='work'||(m.preparedWith!==null&&m.preparedWith!=='prepare:'+e.eventId))))
+            return deny('own-native-pair-needs-confirmation');
+        }
         if(m.route==='repair'&&e.mode==='equivalent'&&nativeD1FilterId(e.eventId)){
           const installed=e.eventId,prepared='prepare:'+installed,worked='work:'+installed;
           const known=s.reboundD1FilterWork.get(a);
@@ -964,6 +1078,7 @@ export function installFormalCreekChapter<S>(options:{
         :deny('no-committed-water-with-live-recipients');});
     },
     ownPartyChoice(session:S,join:boolean,expectedPartyRev:number){
+      if(pair!==undefined)return deny('use-original-native-pair-consent');
       const a=actor(session);if(!a||typeof join!=='boolean'||!Number.isSafeInteger(expectedPartyRev)||expectedPartyRev<0)return deny('no-active-owner');
       return db.transaction(()=>{
         const s=replay(), roster=join?host.partyFor(a):null, partyId=roster?.partyId??null;
@@ -973,6 +1088,7 @@ export function installFormalCreekChapter<S>(options:{
       });
     },
     ownTeamWorkFromRoom(session:S,eventId:string) {
+      if(pair!==undefined)return deny('use-original-native-pair-completion');
       try {
         if(db.isTransactionActive?.()!==false||!validId(eventId))return deny('no-active-owner');
         const a=actor(session);if(!a)return deny('no-active-owner');

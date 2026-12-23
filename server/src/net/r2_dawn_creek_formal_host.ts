@@ -288,6 +288,7 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
     worldNamespace:domain.worldNamespace,worldSaveId:domain.worldSaveId,saveEpoch:domain.saveEpoch,mapVersion:pads.creek.version,
   },db,{
     ...(host.creek.routeIndex?{routeIndex:host.creek.routeIndex}:{}),
+    ...(host.creek.nativePair===undefined?{}:{nativePair:host.creek.nativePair}),
     actorOf:(s)=>{
       const a=active(s);
       return a?.region===creek&&liveBody(a.actor)?a.actor:null;

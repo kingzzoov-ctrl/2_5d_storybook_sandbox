@@ -28,6 +28,8 @@ export interface CreekFilterMaintenanceHost<S>{
   ownRepairAccepted(actorId:string):boolean;
   latestMinimumCommission():CreekPublicCommission|null;
   readonly nativeMaintenanceVisit?:CreekMaintenanceVisitAuthority<S>;
+  /** Explicit author pair only; reserve and its exact link roll back together. */
+  readonly nativePairHold?:(session:S,workId:string)=>'solo'|'paired'|'unknown';
 }
 const key=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,90}$/.test(v);
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
@@ -139,11 +141,17 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
       const a=actor(s),r=room(),m=r?meter(r):null;
       if(!a||!r||!m||!knownTie(t)||!host.ownRepairAccepted(a)||!there(a,r,CREEK_D1_STATIONS.bench,502))
         return deny('fit-own-two-boards-at-actual-workbench');
+      const ownRoot=host.nativePairHold===undefined||db.isTransactionActive?.()===false;
       try{return db.transaction(()=>{
         const o=own(a),src=supply.sources(a);
         if(!o||o.stage!=='sampled'||!unchanged(o,m)||!src)return deny('need-active-sample-and-own-two-boards');
+        const link=host.nativePairHold===undefined?'solo':ownRoot?host.nativePairHold(s,o.token):'unknown';
+        if(link==='unknown')throw Error('No original pair hold root');
         const h=supply.reserve(a,holdKind(t),o.token,src.stockRevision,src.boards.eventId);
-        if(h.status!=='held')return deny(h.reason);
+        if(h.status!=='held'){
+          if(link==='paired')throw Error('Pair filter hold must roll back');
+          return deny(h.reason);
+        }
         set(a,{...o,stage:'held',tie:t,board:src.boards.eventId});
         return Object.freeze({status:'own-filter-parts-held' as const});
       });}catch{return deny('filter-hold-unavailable');}
@@ -191,15 +199,22 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
     read(s:S){try{const a=actor(s),d=a?own(a):null;return a&&d?
       filter(a,d)??Object.freeze({status:'own-filter-order' as const,stage:d.stage}):deny('no-active-own-filter');}
       catch{return deny('verify-filter-ledger');}},
-    nativeOwnMaintenance(session:S) {
+    nativePairPristine(session:S){
       try {
-        if(db.isTransactionActive?.()!==false)return null;
+        const a=actor(session);
+        return !!a&&db.isTransactionActive?.()===true&&own(a)===null&&!supply.hasHeldHandoff(a);
+      }catch{return false;}
+    },
+    nativeOwnMaintenance(session:S,phase:'idle'|'active'='idle') {
+      const active=phase==='active';
+      try {
+        if(db.isTransactionActive?.()!==active)return null;
         const a=actor(session),r=room();
         if(!a||!r)return null;
         const d=own(a),m=meter(r);
         if(!d||!m||!unchanged(d,m)||!filter(a,d))return null;
-        const work=readCreekMaintenanceVisit(host.nativeMaintenanceVisit,session,ownWork(a,d),d.nativeWorkVisit);
-        return work!==null&&actor(session)===a&&room()===r&&db.isTransactionActive?.()===false?work:null;
+        const work=readCreekMaintenanceVisit(host.nativeMaintenanceVisit,session,ownWork(a,d),d.nativeWorkVisit,phase);
+        return work!==null&&actor(session)===a&&room()===r&&db.isTransactionActive?.()===active?work:null;
       } catch {return null;}
     },
     /** Both facts point to the same actual fitted device, never a gauge sighting. */
