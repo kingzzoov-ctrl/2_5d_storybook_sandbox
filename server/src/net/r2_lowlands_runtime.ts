@@ -706,7 +706,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     const active=crew(s);
     if(active?.actorId!==a||!Number.isSafeInteger(active.visit)||active.visit<1)return null;
     const b=bodies.get(a),member=rt.members.get(a),physics=world.physics,grid=world.grid,fluid=world.fluid;
-    const p=world.playerPosition(a),state=rt.state,tick=state.meta.tick,frame=world.frame,terrain=live.terrainRevision;
+    const p=world.playerPosition(a),state=rt.state,tick=state.meta.tick,frame=world.frame,terrainRevision=live.terrainRevision;
     if(b?.region!==creek||b.visit!==active.visit||physics.bodies.get(a)!==b.body||
        member?.connected!==true||member.userId!==a||!p||p.z!==0||!Number.isFinite(p.x)||!Number.isFinite(p.y)||
        rt.id!==creekRoomId||world.roomId!==creekRoomId||scope.mapVersion!==MAP||
@@ -726,7 +726,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       if(dawnCreekTransactionState(db)!==(inRoot?'active':'idle')||retired||draining||placing||transferring||
          kDrySealInvoking||!canWrite()||windLoop?.blocked()===true||rt.status!==RoomStatus.OPEN||
          rt.state!==state||rt.state.meta.tick!==tick||world.frame!==frame||world.physics!==physics||
-         world.grid!==grid||world.fluid!==fluid||live.terrainRevision!==terrain||bodies.get(a)!==b||
+         world.grid!==grid||world.fluid!==fluid||live.terrainRevision!==terrainRevision||bodies.get(a)!==b||
          physics.bodies.get(a)!==b.body||rt.members.get(a)!==member||!member.connected||
          rt.worldSaveHost!==world||rt.db!==roomDb||roomDb.connection()!==db||
          !generation()||!nativeRoot(inRoot)||!exactCreekWitnessInstallation()||!writer(inRoot))return false;
