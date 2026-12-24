@@ -2158,8 +2158,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
           lastParseError = '文本上行不是合法 JSON';
           log('uplink', `文本上行不是合法 JSON ⇒ 关连接(1003),前 32 字符:`
             + `${JSON.stringify(text.slice(0, 32))}`);
-          write(c, encodeClose(1003, '文本上行不是合法 JSON'));
-          c.closed = true;
+          closeRejected(c, 1003, '文本上行不是合法 JSON');
           return;
         }
         /* ★ 2026-11-14:文本上行**不再一律当 hello** —— 新增移动意图(`t:'move'`)。
@@ -2253,6 +2252,15 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     log('frame', `忽略未识别的 opcode=0x${f.op.toString(16)}`);
   }
 
+  /* 服务端主动拒绝:close 帧写完就自己收 TCP。`closed` 置真后收包回调直接早退,
+     读不到对端回的 close 帧;只等对端的话 socket 'close' 可能永远不来
+     ⇒ 连接滞留 `conns`,已入席的还占着席位。 */
+  function closeRejected(c: WsConn, code: number, reason: string): void {
+    write(c, encodeClose(code, reason));
+    c.closed = true;
+    try { c.socket.destroySoon(); } catch { try { c.socket.destroy(); } catch { /* 已断 */ } }
+  }
+
   function rejectUnconfirmedSeat(c: WsConn): void {
     /* 尚未发 welcome，按异常断线归还原生席位，不把恢复中的身份当主动退房删除。 */
     finishAcceptedSeat(c, false);
@@ -2308,8 +2316,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       helloRejected += 1;
       log('hello', `hello 被拒 code=NO_IDENTITY:${reason}`);
       sendJson(c, { t: 'reject', code: 'NO_IDENTITY', reason });
-      write(c, encodeClose(1008, reason));
-      c.closed = true;
+      closeRejected(c, 1008, reason);
       return;
     }
     const res = opts.room.join({
@@ -2330,8 +2337,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       helloRejected += 1;
       log('hello', `join 被拒 code=${code}:${reason}`);
       sendJson(c, { t: 'reject', code, reason });
-      write(c, encodeClose(1008, reason));
-      c.closed = true;
+      closeRejected(c, 1008, reason);
       return;
     }
     /* ★ 身份**此刻**才落到连接上:join 返回 ok ⇒ 凭证已验过、且 claims.userId === claimed

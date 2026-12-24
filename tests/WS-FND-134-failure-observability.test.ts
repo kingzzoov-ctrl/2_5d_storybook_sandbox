@@ -54,6 +54,7 @@
  * ```
  */
 
+import { createConnection, type Socket } from 'node:net';
 import { ok, eq, report, results } from '../shared/testing/harness.ts';
 
 import {
@@ -220,6 +221,39 @@ function sendHello(c: RawClient): void {
   } catch (e) {
     c.conn.err = `hello 发送失败:${e instanceof Error ? e.message : String(e)}`;
   }
+}
+
+/**
+ * 不合作的裸 TCP 客户端:收到 close 帧**不回**、收到 FIN 也不关本端(`allowHalfOpen`)。
+ * ⇒ 连接若能收掉,只可能是服务端自己收的。用内置 WebSocket 客户端测不出这一点。
+ */
+type MuteClient = {
+  socket: Socket;
+  /** 到目前为止收到的全部字节(latin1),只用来认 welcome。 */
+  received: () => string;
+  serverEnded: () => boolean;
+  send: (payload: Uint8Array) => void;
+};
+
+async function muteConnect(port: number, path: string): Promise<MuteClient> {
+  const socket = createConnection({ port, host: '127.0.0.1', allowHalfOpen: true });
+  let data = '';
+  let ended = false;
+  socket.on('data', (d: Buffer) => { data += d.toString('latin1'); });
+  socket.on('end', () => { ended = true; });
+  socket.on('error', () => { ended = true; });
+  socket.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n`
+    + 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n');
+  await waitUntil(() => data.includes('\r\n\r\n'), WS_OPEN_BUDGET_MS, '裸 TCP 完成 Upgrade');
+  return {
+    socket,
+    received: () => data,
+    serverEnded: () => ended,
+    send: (payload: Uint8Array): void => {
+      /* 客户端帧必须掩码;全零掩码键合法且载荷原样。只用于短帧(< 126 字节)。 */
+      socket.write(Buffer.concat([Buffer.from([0x82, 0x80 | payload.byteLength, 0, 0, 0, 0]), payload]));
+    },
+  };
 }
 
 /**
@@ -447,6 +481,24 @@ async function main(): Promise<void> {
     }
   });
 
+  /* ── FND134-3c 缺身份被拒:对端不回 close 也要收得掉 ── */
+  await atest('FND134-3c ★ 缺身份被拒且对端不回 close ⇒ 服务端自己收掉 TCP', async () => {
+    const { lines, sink } = logSink();
+    const room = makeStubRoom({ ok: true });
+    const srv = await startWsServer({ port: 0, room: room as never, frameMs: 20, onLog: sink });
+    const c = await muteConnect(srv.port, '/ws');
+    try {
+      c.send(uplinkText(JSON.stringify({ t: 'hello', protocolVersion: PROTOCOL_VERSION, contentClaim: null })));
+      await waitUntil(() => srv.helloRejected() === 1, 5000, '缺身份被记账', () => srv.helloRejected());
+      eq(room.joinCalls, 0, '缺身份不该走到 join');
+      await waitUntil(() => c.serverEnded(), 5000, '服务端主动发 FIN', () => c.received().length);
+      await waitUntil(() => lines.some((l) => l.startsWith('[ws:close]')), 5000, '服务端套接字真的关闭', () => lines);
+    } finally {
+      c.socket.destroy();
+      await withTimeout(srv.close(), 3000, '服务端 close').catch(() => undefined);
+    }
+  });
+
   /* ── FND134-4 ★ 文本上行非 JSON:不静默(P1-3) ── */
   await atest('FND134-4 ★ 文本上行非 JSON ⇒ uplinkRejected + [ws:uplink] 行 + lastParseError', async () => {
     const { lines, sink } = logSink();
@@ -468,6 +520,30 @@ async function main(): Promise<void> {
       await withTimeout(c.done, 5000, '随后关连接(1003)');
     } finally {
       await teardown([c], srv);
+    }
+  });
+
+  /* ── FND134-4c 入席后被拒:席位不能跟着连接一起悬着 ── */
+  await atest('FND134-4c ★ 入席后发非法 JSON 且对端不回 close ⇒ 服务端收掉 TCP 并归还席位', async () => {
+    const room = makeStubRoom({ ok: true });
+    let disconnects = 0;
+    let leaves = 0;
+    room.disconnect = (): boolean => { disconnects += 1; return true; };
+    room.leave = (): boolean => { leaves += 1; return true; };
+    const srv = await startWsServer({ port: 0, room: room as never, frameMs: 20, onLog: () => undefined });
+    const c = await muteConnect(srv.port, '/ws?userId=u_mute134');
+    try {
+      c.send(uplinkText(JSON.stringify({ t: 'hello', protocolVersion: PROTOCOL_VERSION, contentClaim: null })));
+      await waitUntil(() => c.received().includes('"t":"welcome"'), WS_HANDSHAKE_BUDGET_MS, 'welcome 到达');
+      eq(disconnects, 0, '前置:入席期间没有回收过');
+      c.send(uplinkText('{bad'));
+      await waitUntil(() => srv.uplinkRejected() === 1, 5000, '非法 JSON 被记账', () => srv.uplinkRejected());
+      await waitUntil(() => c.serverEnded(), 5000, '服务端主动发 FIN', () => c.received().length);
+      await waitUntil(() => disconnects === 1, 5000, '席位按异常断线归还', () => disconnects);
+      eq(leaves, 0, '服务端拒绝不是玩家主动退房');
+    } finally {
+      c.socket.destroy();
+      await withTimeout(srv.close(), 3000, '服务端 close').catch(() => undefined);
     }
   });
 
