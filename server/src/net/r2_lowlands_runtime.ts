@@ -47,7 +47,7 @@ import {
 } from '../world/chapters/crimson_windpass_scene.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
-import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
+import { BodyState,RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { approach,gateAt,dryBankPaths,type LowlandsArea as Area } from './r2_lowlands_gates.ts';
 import { ORCHARD_MILL_RACES, buildOrchardMillRaces, FIRST_WHEAT, buildOrchardHighBank, ORCHARD_FIELDS, ORCHARD_NODES, ORCHARD_SITES, ORCHARD_PLOTS, buildOrchardValleyScene, ORCHARD_MAP, ORCHARD_CHAPTER as orchard } from '../world/chapters/orchard_valley_scene.ts';
 import { createR2ProductionRegions } from '../world/r2_production_regions.ts';
@@ -878,7 +878,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     if(active?.actorId!==a||!Number.isSafeInteger(active.visit)||active.visit<1)return null;
     const b=bodies.get(a), member=rt.members.get(a), physics=world.physics, grid=world.grid, fluid=world.fluid;
     const p=world.playerPosition(a), state=rt.state, tick=state.meta.tick, frame=world.frame;
-    const revision=live.publicRevision, terrain=live.terrainRevision;
+    const revision=live.publicRevision, terrainRevision=live.terrainRevision;
     if(b?.region!==creek||b.visit!==active.visit||physics.bodies.get(a)!==b.body||
        member?.connected!==true||member.userId!==a||rt.id!==creekRoomId||world.roomId!==creekRoomId||
        !p||p.z!==0||!Number.isFinite(p.x)||!Number.isFinite(p.y)||!Number.isSafeInteger(revision)||revision<1)return null;
@@ -890,6 +890,19 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     const writer=writers.pinCreekWitnessWriter(a,active.visit);
     if(!generation||!nativeRoot||!writer)return null;
     const reading=readCreekBayHydraulicGauges(fluid);
+    // The explicitly selected original two-room service only. A historical
+    // replay is not a new witness and never goes through this live meter.
+    // Range stays the old read zone: the gauge is in a retained rock-banked
+    // channel, not a direct line of sight through its old rock.
+    const stance=()=>{
+      if(formal===null)return true;
+      const body=b.body, original=terrain.cells[y*side+x],cell=grid.fieldsAt(x,y);
+      return body.id===a&&body.state===BodyState.NORMAL&&body.carriedBy===null&&body.carrying===null&&
+        body.z===0&&body.vz===0&&body.radius===RADIUS_PLAYER&&world.terrainCollision===true&&
+        hasCreekPostWorkVitals(world,a)&&original?.elev===Elevation.GROUND&&original.base===BaseFluid.GRASS&&
+        original.floor===2&&original.obj===0&&cell.elev===original.elev&&cell.base===original.base&&
+        cell.floor===original.floor&&cell.obj===original.obj&&!physics.isBlockedAt(p.x,p.y,body.radius);
+    };
     // Engine references/readers only; never ask external authority while the chapter owns the root.
     const current=(inRoot:boolean)=>{
       if(dawnCreekTransactionState(db)!==(inRoot?'active':'idle')||retired||draining||placing||transferring||
@@ -897,14 +910,14 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
          rt.state!==state||rt.state.meta.tick!==tick||world.frame!==frame||world.physics!==physics||
          world.grid!==grid||world.fluid!==fluid||bodies.get(a)!==b||physics.bodies.get(a)!==b.body||
          rt.members.get(a)!==member||!member.connected||rt.worldSaveHost!==world||rt.db!==roomDb||
-         roomDb.connection()!==db||!live.minimumSupply||live.publicRevision!==revision||live.terrainRevision!==terrain||
+         roomDb.connection()!==db||!live.minimumSupply||live.publicRevision!==revision||live.terrainRevision!==terrainRevision||
          !generation()||!nativeRoot(inRoot)||!exactCreekWitnessInstallation()||!writer(inRoot))return false;
       const actual=world.playerPosition(a),g=readCreekBayHydraulicGauges(fluid);
       return !!actual&&actual.x===p.x&&actual.y===p.y&&actual.z===p.z&&grid.fieldsAt(x,y).elev===Elevation.GROUND&&
         !grid.isSolidAt(x,y)&&fluid.amountAt(x,y)===0&&creekBayDownstreamInRange(g)&&
         g.homes===reading.homes&&g.nursery===reading.nursery&&g.split===reading.split&&
         fluid.kindAt(...w.split.at)===FluidKind.WATER&&w.recipients.slice(0,2).every(r=>fluid.kindAt(...r.at)===FluidKind.WATER)&&
-        generation()&&dawnCreekTransactionState(db)===(inRoot?'active':'idle');
+        stance()&&generation()&&dawnCreekTransactionState(db)===(inRoot?'active':'idle');
     };
     return current(false)?Object.freeze({revision,current}):null;
   }
