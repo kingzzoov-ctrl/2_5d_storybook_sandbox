@@ -75,15 +75,22 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
   // Reverse ownership is only by the actual in-process connection object.
   const physicalBindings=new WeakMap<C,Slot<C>>();
   const closed=new WeakSet<C>();
+  // A deliberate, confirmed departure holds this exact C until its actual
+  // physical close. This is separate from revocation and ordinary grace.
+  const originalOwnDepartures=new WeakMap<C,Readonly<{actor:string;handle:LowlandsHandle;current():boolean}>>();
+  const originalOwnPending=new Map<string,C>();
+  let originalOwnDepartureHeld=false;
   let busy=false,draining=false;
   let joining:{connection:C;grant:LowlandsGrant}|null=null;
   function read(c:C):LowlandsGrant|null {
     try {
-      if(!c||typeof c!=='object'||closed.has(c)||(formal!==null&&!isOriginalDirectTlsHttp1Socket(c)))return null;
+      if(!c||typeof c!=='object'||closed.has(c)||(formal!==null&&(!isOriginalDirectTlsHttp1Socket(c)||
+          originalOwnDepartureHeld||originalOwnDepartures.has(c))))return null;
       const a=verification.resolve(c);
       if(!a||!key(a.actorId)||!key(a.grantId)||(selectedOwner!==null&&a.actorId!==selectedOwner)||a.worldNamespace!==domain.worldNamespace||
           a.worldSaveId!==domain.worldSaveId||a.saveEpoch!==domain.saveEpoch||
           a.contentRevision!==domain.contentRevision)return null;
+      if(formal!==null&&originalOwnPending.has(a.actorId))return null;
       const grant=Object.freeze({...domain,actorId:a.actorId,grantId:a.grantId});
       const p=verification.presence(grant);
       return p.state==='live'&&p.connection===c&&!closed.has(c)?grant:null;
@@ -260,6 +267,21 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
    * a committed crossing when its old handle is deliberately invalid. */
   function observePhysicalConnectionClosed(connection:C){
     if(!connection||typeof connection!=='object')return 'stale' as const;
+    if(formal!==null){
+      if(originalOwnDepartureHeld){closed.add(connection);return 'pending' as const;}
+      const departure=originalOwnDepartures.get(connection);
+      if(departure){
+        // This internal callback must be from the one true accepted native
+        // TLS socket. "No binding" alone is never this receipt.
+        if((connection as unknown as TLSSocket).destroyed!==true||
+            originalOwnPending.get(departure.actor)!==connection||slots.has(departure.actor)||
+            physicalBindings.has(connection)||index.has(departure.handle)||!departure.current()){
+          originalOwnDepartureHeld=true;return 'pending' as const;
+        }
+        closed.add(connection);originalOwnDepartures.delete(connection);originalOwnPending.delete(departure.actor);
+        return 'released' as const;
+      }
+    }
     closed.add(connection);
     const slot=physicalBindings.get(connection),b=slot?.binding;
     if(!slot||!b||b.connection!==connection)return 'unbound-connection-closed' as const;
@@ -406,7 +428,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
   function onOriginalPublished<T>(h:LowlandsHandle,c:C,unavailable:T,verified:T,
       read?:((seat:TrustedDawnCreekSeat,native:NonNullable<ReturnType<typeof runtime.pinOriginalPublishedCharacterWriter>>)=>T),
       nativeTail?:((value:T)=>boolean)):T {
-    if(draining||busy||!isOriginalDirectTlsHttp1Socket(c))return unavailable;
+    if(draining||busy||originalOwnDepartureHeld||!isOriginalDirectTlsHttp1Socket(c))return unavailable;
     const slot=index.get(h),binding=slot?.binding,seat=slot?.seat,g=slot?.grant;
     if(!slot||!binding||!seat||!g||binding.connection!==c||binding.handle!==h)return unavailable;
     const local=()=>!draining&&!closed.has(c)&&isOriginalDirectTlsHttp1Socket(c)&&
@@ -431,6 +453,42 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
         originalRaw.get('SELECT total_changes() AS observed',[])?.observed===changes&&
         (nativeTail===undefined||nativeTail(answer))?answer:unavailable;
     }catch{return unavailable;}finally{busy=false;}
+  }
+
+  /** Exact private owner transport; no payload-supplied actor, visit,
+   * release/placement permission, or fake physical disconnect. */
+  function releaseOriginalFormalOwn(h:LowlandsHandle,c:C){
+    const unavailable=()=>Object.freeze({status:'unavailable' as const});
+    const unknown=()=>{originalOwnDepartureHeld=true;return Object.freeze({status:'unknown' as const});};
+    if(formal===null||busy||draining||originalOwnDepartureHeld||!isOriginalDirectTlsHttp1Socket(c))return unavailable();
+    const slot=index.get(h),binding=slot?.binding,seat=slot?.seat,g=slot?.grant;
+    if(!slot||!binding||!seat||!g||binding.connection!==c||binding.handle!==h||
+        g.actorId!==formal.owner.ownerId)return unavailable();
+    const local=()=>!draining&&!originalOwnDepartureHeld&&!closed.has(c)&&isOriginalDirectTlsHttp1Socket(c)&&
+      slot.binding===binding&&slot.seat===seat&&slot.grant===g&&!slot.parked&&slots.get(g.actorId)===slot&&
+      physicalBindings.get(c)===slot&&index.get(h)===slot&&!originalOwnPending.has(g.actorId);
+    if(!local())return unavailable();
+    busy=true;
+    let began=false;
+    try{
+      const initial=pinOriginalLowlandsVerifiedTransport(verification,originalRaw,c,g);
+      if(!initial||!initial.current()||!local()||!runtime.pinOriginalPublishedCharacterWriter(seat,initial.installation)?.())
+        return unavailable();
+      began=true;
+      const result=runtime.releaseOriginalFormalOwn?.(h,seat,local);
+      if(result?.status==='unavailable')return unavailable();
+      if(result?.status!=='released')return unknown();
+      const last=pinOriginalLowlandsVerifiedTransport(verification,originalRaw,c,g);
+      if(!last||last.installation!==initial.installation||!last.current()||!local()||!result.current()||!local())
+        return unknown();
+      // Keep exact original leave proof until the true native C closes. The
+      // two old binding indexes now cannot issue again; new C waits here.
+      originalOwnDepartures.set(c,Object.freeze({actor:g.actorId,handle:h,current:result.current}));
+      originalOwnPending.set(g.actorId,c);
+      detach(slot);slots.delete(g.actorId);
+      return Object.freeze({status:'saved' as const});
+    }catch{return began?unknown():unavailable();}
+    finally{busy=false;}
   }
 
   // Display ordering only. A true reattach keeps the same private binding;
@@ -628,7 +686,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     ...(windpassBambooWalk?{windpassBambooWalk}:{}),
     attach,
     ...(formal===null?{}:{readOriginalFormalInstallation:()=>runtime.readOriginalFormalInstallation?.()??null,
-      readOriginalOwnFormalStatus}),
+      readOriginalOwnFormalStatus,releaseOriginalFormalOwn}),
     /** An inert server-only read over this already-issued handle and matching
      * real direct-TLS connection. It is not a cacheable writer permission. */
     confirmOriginalPublishedCharacterWriter(h:LowlandsHandle,c:C):boolean {
@@ -662,9 +720,11 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     ...(formal===null?{}:{
       // Only the selected physical carrier may call the existing close
       // after its actual drain. This does not turn a parked slot into a void.
-      originalFormalClosureVacancy:()=>!busy&&!draining&&slots.size===0&&runtime.provesVacantOriginalFormalPair?.()===true,
+      originalFormalClosureVacancy:()=>!busy&&!draining&&!originalOwnDepartureHeld&&originalOwnPending.size===0&&
+        slots.size===0&&runtime.provesVacantOriginalFormalPair?.()===true,
       closeProvedVacantOriginalFormalPair(){
-        if(busy||draining||slots.size!==0||runtime.provesVacantOriginalFormalPair?.()!==true)return null;
+        if(busy||draining||originalOwnDepartureHeld||originalOwnPending.size!==0||slots.size!==0||
+            runtime.provesVacantOriginalFormalPair?.()!==true)return null;
         draining=busy=true;
         try{return runtime.closeProvedVacantOriginalFormalPair?.()??null;}
         finally{busy=false;}
@@ -673,6 +733,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     }),
     closeVacant(){
       if(busy||slots.size)return null;
+      if(formal!==null&&(originalOwnDepartureHeld||originalOwnPending.size!==0))return null;
       draining=busy=true;
       try {return runtime.closeVacant();} finally {busy=false;}
     },
@@ -687,7 +748,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     /** Called by the serialized server scheduler after verifier changes, even
      * for unbound destinations. Return counts only, never grant identifiers. */
     sweep(){
-      if(busy)return null;
+      if(busy||(formal!==null&&originalOwnDepartureHeld))return null;
       const totals={live:0,parked:0,released:0,unknown:0,pending:0};
       busy=true;
       try {
@@ -742,6 +803,6 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       },
     })}:{}),
     moveOwn:runtime.moveOwn,dawn:runtime.dawn,creek:runtime.creek,
-    advance:()=>!draining&&!busy&&runtime.advance(),
+    advance:()=>!draining&&!busy&&!(formal!==null&&originalOwnDepartureHeld)&&runtime.advance(),
   });
 }
