@@ -273,6 +273,8 @@
 
 [#973](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/973) 已合：原已选普通热出生 CHILD 不再因旧快脑持久化读到 ADULT 而绕真实成长证明；原脑/经验与数据库写式、合法冷加载、其他旧人不变。既有已提交成长回执仅同一原 Agent 留有限弱标复核，原8Hz调度每8真拍至多16次、真实当前在册及同出生两冷/原附件均正才升内存阶段，不重写成长或新增岗位、权限、家户。仅源码静审、未运行。
 
+[#976](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/976) 已合原真实普通自开 Node 文件的现有出生事务相位窄修：原床与亲生资格、两人原料扣、孩子与双亲更新保持原同批；可选旧出生前向证若未知但真实原根仍在，旧 fallback 仍旧；若原根已退则不写后续料／人。原退出不明只护同原 raw，不宣布出生或重复发料、误释放该次床，后续仍按原真实存档重读占床。不增生育、床位或家庭权限；未启、仅静审。
+
 [回页南检修退路作者稿](R2-WLD-06-ARCHIVE-SOUTH-RELAY-LOCAL-RETREAT.author.json) 只记原源脚到南端及厅内两条 13 格回源线；两线都绕不过共同单格窄口，不开新出口或试验。
 
 [溪湾 D3 本人原岸观察作者稿](R2-QUE-07-CREEK-D3-FIRST-OWN-BANK-SURVEY.author.json) 仅描绘在巢池原干脚做真实本人观察和之后另办托管，不因选线／公水／看到河狸算出工。未注册。 [溪湾西口到干岔作者稿](R2-WLD-01-CREEK-WEST-FIRST-DRY-FORK.author.json) 只记本人真实西行原落脚后的本岸步路；到干岔不算水尺观察、章进、通行证或新入口。
@@ -370,7 +372,7 @@
   - 第二水尺暂缓：现有九格为同盘，没独立水源或正式读数消费者；不改房。
 - [ ] **R2-WLD-05｜P2｜后续｜世界：风廊、夜窑、云缆、回页。** 对齐 Wind W8、云缆迎风、K9/T10 实体，未建的云缆→回页与内城按原封；前庭不应变公开交通凭证。 <a name="r2-wld-05"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-05)
   - `sol_world_1223`｜执行中｜K8/T1：[#924](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/924) 仅合新专库两图与同一 CLOSED 快照冷读，原 K7 接 45 格独立干肩，T1 不改原地。未装房、启动或测试；出入、来向、原写者、本人可撤仍是后续独立工作。
-  - `sol_world_1223` 已合 #856 潮盐私有联合玩法；[#859](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/859) 已合专库本人首访空包、不发起始礼包；整卡未勾。 [#969](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/969) 仅既有盐档 T4 原起手、拨闸、耗脉冲、近击干脚守卫；真原身体未落稳则拒该动作，普通、原本地退路、奖励和告警不改，未启。
+  - `sol_world_1223` 已合 #856 潮盐私有联合玩法；[#859](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/859) 已合专库本人首访空包、不发起始礼包；整卡未勾。 [#969](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/969) 仅既有盐档 T4 原起手、拨闸、耗脉冲、近击干脚守卫；真原身体未落稳则拒该动作，普通、原本地退路、奖励和告警不改，未启。 [#975](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/975) 只补原 T3 故障判读与实际修复的稳定完整干脚：本人原真实身体 z/vz 都为 0，原工作脚圆内实际地页和水场一致；原 (40,52) #427 非实心执行器仅允许为原脚圈邻地，不扩大走路范围。旧查已办结果、退路、原水量和 T4 动作不改，未运行。
   - `sol_world_dec19`｜执行中｜12:07（UTC+8）｜基线 `5b62a8e4894a`｜进行中：[#321](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/321) 已合；核甜点奇境原蜂蜜与首 Boss 供给，不改生产地形。
   - 执行中：`sol_world_dec19`｜只读核普通云顶祭坛 #740 现行文案和真实往返资格，不修改物件或地图｜2026-12-19 10:20（UTC+8）｜认领时主干 `da9afcd560f0166b7ca71223420fe527ef937c94`。
 - [ ] **R2-WLD-06｜P2｜后续（云缆正式绑定阻塞）｜世界＋故事：逐区内容闭合。** 九区各有地标、区域机制、安全退场、再访及下一章锚；只改区域名字、展示图或私有样场不签收。 <a name="r2-wld-06"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-06)
@@ -416,7 +418,7 @@
   - [#304](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/304) 萤光溶洞完成出示差事后，提示本人再同蘑宝接《嗡，归位》，再往南到原矿工营地找岩心；任务条件和奖励不变。
   - [普通草甸本人固定狩猎首片设计](R2-STEPS-STORY.md#ordinary-personal-hunt)已交接：原居民接单、同怪真共战、本人完成和同档续接。旧 V1、经验、掉落不改，未接生产。
 - [ ] **R2-QUE-07｜P0｜进行中｜故事：D3 当前路线的有界读口。** 由同档、同人、当前访次真实选线事务读出；换线、离开或撤权立即查到，不在原生快帧重放全档、不得用 TTL 缓存正授权。给 CMB-03 私有接口，默认并不挂。 <a name="r2-que-07"></a>[执行卡](R2-STEPS-STORY.md#r2-que-07)
-  - [#854](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/854) 已按批准合入溪湾新专库双人工单，未安装、未启用或运行。两人分签、分别同访完成本人原 D1/D3；第三名有权人先办原供水。工单不代个人下游水尺见证，不开放普通组队、入口、通行或新奖励。原任务仍不勾。
+  - [#854](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/854) 已按批准合入溪湾新专库双人工单，未安装、未启用或运行。两人分签、分别同访完成本人原 D1/D3；第三名有权人先办原供水。工单不代个人下游水尺见证，不开放普通组队、入口、通行或新奖励。原任务仍不勾。 [#977](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/977) 修原 #854 已批准专库：只按 SQLite 真实事务状态继续旧单人或双人写入，不明停止；完工以原提交人本访从同一账复读为准，旧同伴仍可查各自原记录。未新增权限。
   - [#795](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/795) 每人原准备／出工凭据和 [#801](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/801) D1/D3 本人提交时的真实访次与同水证已合。两人各自同意、各凭本人原工、同一原水事件的独立工单只有源码候选，已静审，未合入或启用。最低供水须由另一名合格玩家先实做；不把公共水、队友完成或较早的河狸搬运当本人出工。
   - `sol_story_dec19`｜#270 `264bdc85` 换线原请求接纳后被快索引错拒，独审未过；转核 QUE‑01 零木故事路径。
 
