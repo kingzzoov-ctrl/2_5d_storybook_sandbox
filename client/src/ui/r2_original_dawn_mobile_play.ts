@@ -2,6 +2,8 @@
  * native WebSocket and the page. This file never opens another connection. */
 import { mountOriginalFirstChapterCardOnSocket } from './r2_original_first_chapter_card.ts';
 import { readOriginalFirstChapterSeatState } from '../../../shared/types/r2_original_first_chapter_view.ts';
+import { ORIGINAL_FORMAL_OWN_EXIT_OFFER,originalFormalOwnExitRequest,readOriginalFormalOwnExitFrame,
+  type OriginalFormalOwnExitStatus } from '../../../shared/types/r2_original_formal_own_exit.ts';
 import {
   ORIGINAL_DAWN_ACTION_SITE,ORIGINAL_DAWN_HEIGHT,ORIGINAL_DAWN_INPUT,ORIGINAL_DAWN_WIDTH,
   originalDawnActions,readOriginalDawnFrame,type OriginalDawnDirection,type OriginalDawnInput,
@@ -27,13 +29,15 @@ const sides=['up','right','down','left'] as const;
 const arrows=Object.freeze({up:'↑',right:'→',down:'↓',left:'←'});
 const names=Object.freeze({up:'上',right:'右',down:'下',left:'左'});
 
-export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,path:string,onTerminal?:()=>void){
+export type OriginalDawnOwnExitObservation='saving'|OriginalFormalOwnExitStatus;
+export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,path:string,onTerminal?:()=>void,
+    onOwnExit?:(status:OriginalDawnOwnExitObservation)=>void){
   const d=host.ownerDocument,win=d.defaultView;
   if(!win||mountings.has(host))return null;
   const w=win; // Keep the chosen owner document's native window.
   const section=d.createElement('section'),title=d.createElement('h1'),map=d.createElement('canvas'),
     journal=d.createElement('div'),info=d.createElement('p'),foot=d.createElement('p'),
-    pad=d.createElement('div'),panel=d.createElement('div');
+    pad=d.createElement('div'),panel=d.createElement('div'),saveExit=d.createElement('button');
   const card=mountOriginalFirstChapterCardOnSocket(journal,socket,path);
   if(!card)return null;
   const ctx=map.getContext('2d');
@@ -52,7 +56,9 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   pad.style.cssText='display:grid;grid-template:repeat(2,3.25rem)/repeat(3,3.25rem);gap:.2rem;justify-content:center;touch-action:none';
   panel.setAttribute('role','group');panel.setAttribute('aria-label','当前本人差事');
   panel.style.cssText='display:flex;gap:.5rem;flex-wrap:wrap;margin-block:.6rem';
-  section.append(title,map,foot,pad,panel,info,journal);
+  saveExit.type='button';saveExit.textContent='保存并退出当前访次';saveExit.hidden=true;
+  saveExit.style.cssText='min-height:44px;padding:.5rem .8rem';
+  section.append(title,map,foot,pad,panel,saveExit,info,journal);
 
   const lifetime=new w.AbortController(),listener={signal:lifetime.signal},
     buttons=new Map<OriginalDawnInteraction,HTMLButtonElement>(),
@@ -61,6 +67,18 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   let epoch:string|null=null,latest:OriginalDawnScene|null=null,held:Held|null=null,dead=false;
   let sceneSeq=0,inputSeq=0,waiting:Readonly<{seq:number;op:'move'|OriginalDawnInteraction}>|null=null;
   let pump:number|undefined,confirmTimer:number|undefined;
+  let exitOffer:string|null=null,exitPending:string|null=null,exitSpent=false,exitTimer:number|undefined;
+
+  const exitUnknown='未确认这次是否已保存。请重新进入核对，不会自动重试。';
+  function reportExit(status:OriginalDawnOwnExitObservation){
+    try{onOwnExit?.(status);}catch{/* This selected view never grants a write. */}
+  }
+  function finishExitWait(){
+    const pending=exitPending!==null;
+    exitPending=null;
+    if(exitTimer!==undefined){w.clearTimeout(exitTimer);exitTimer=undefined;}
+    return pending;
+  }
 
   function cancelHold(){
     const prior=held;
@@ -75,12 +93,15 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   function renderControls(){
     const scene=latest;
     const options=scene?originalDawnActions(scene.stage):[];
+    const leaving=exitPending!==null;
     for(const [op,button] of buttons){
       button.hidden=!options.includes(op);
-      button.disabled=!scene?.canAct||waiting!==null||!scene.reachable.includes(ORIGINAL_DAWN_ACTION_SITE[op]);
+      button.disabled=leaving||!scene?.canAct||waiting!==null||!scene.reachable.includes(ORIGINAL_DAWN_ACTION_SITE[op]);
     }
-    for(const button of walk.values())button.disabled=!scene?.canAct;
-    if(!scene?.canAct)cancelHold();
+    for(const button of walk.values())button.disabled=leaving||!scene?.canAct;
+    saveExit.hidden=!leaving&&(epoch===null||exitOffer!==epoch||exitSpent);
+    saveExit.disabled=leaving||!scene?.canAct||waiting!==null;
+    if(leaving||!scene?.canAct)cancelHold();
   }
   function draw(){
     const scene=latest;
@@ -111,18 +132,20 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     renderControls();
   }
   function clear(text:string){
-    epoch=null;latest=null;sceneSeq=inputSeq=0;
+    epoch=null;latest=null;sceneSeq=inputSeq=0;exitOffer=null;
     cancelHold();clearPending();draw();info.textContent=text;
   }
   function stop(text:string,notifyPeer=false){
     if(dead)return;
-    dead=true;lifetime.abort();clear(text);card.invalidate();
+    dead=true;
+    if(finishExitWait()){reportExit('save-unconfirmed');text=exitUnknown;}
+    lifetime.abort();clear(text);card.invalidate();
     // A selected parent owns the exact native socket. A timed-out command is
     // never replayed and needs that peer's real close before an explicit retry.
     if(notifyPeer)try{onTerminal?.();}catch{/* Already locally invalidated. */}
   }
   function send(intent:Readonly<{op:'move';direction:OriginalDawnDirection}|{op:OriginalDawnInteraction}>){
-    if(dead||d.hidden||!latest?.canAct||!epoch||waiting||socket.readyState!==w.WebSocket.OPEN||
+    if(dead||d.hidden||exitPending!==null||!latest?.canAct||!epoch||waiting||socket.readyState!==w.WebSocket.OPEN||
        socket.bufferedAmount>16384)return;
     if(inputSeq>=Number.MAX_SAFE_INTEGER){stop('这一连接已失效，请重新进入。',true);return;}
     const seq=++inputSeq,input:OriginalDawnInput={type:ORIGINAL_DAWN_INPUT,viewEpoch:epoch,seq,...intent};
@@ -134,10 +157,24 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     confirmTimer=w.setTimeout(()=>stop('未收到本人最新状态，已经停下。请重新进入核对记录。',true),5000);
     renderControls();
   }
+  saveExit.addEventListener('click',event=>{
+    if(!event.isTrusted||event.currentTarget!==saveExit||dead||d.hidden||!latest?.canAct||!epoch||
+        exitOffer!==epoch||exitSpent||exitPending!==null||waiting!==null||socket.readyState!==w.WebSocket.OPEN||
+        socket.bufferedAmount>16384)return;
+    const text=originalFormalOwnExitRequest(epoch);
+    if(!text)return;
+    cancelHold();exitSpent=true;exitPending=epoch;reportExit('saving');
+    info.textContent='正在确认此访次的保存。';renderControls();
+    try{w.WebSocket.prototype.send.call(socket,text);}
+    catch{stop(exitUnknown,true);return;}
+    // A drop or a silence is not a save. End this exact peer; never resend.
+    exitTimer=w.setTimeout(()=>stop(exitUnknown,true),5000);
+  },listener);
+
   function press(event:PointerEvent,button:HTMLButtonElement,direction:OriginalDawnDirection){
     if(!event.isTrusted||!event.isPrimary||event.button!==0||
        (event.pointerType!=='touch'&&event.pointerType!=='pen'&&event.pointerType!=='mouse')||
-       !Number.isSafeInteger(event.pointerId)||event.pointerId<0||!latest?.canAct||held||dead||d.hidden)return;
+       !Number.isSafeInteger(event.pointerId)||event.pointerId<0||!latest?.canAct||held||exitPending!==null||dead||d.hidden)return;
     try{
       button.setPointerCapture(event.pointerId);
       if(!button.hasPointerCapture(event.pointerId))return;
@@ -181,8 +218,25 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   }
   function receive(event:MessageEvent){
     if(dead||!event.isTrusted||event.currentTarget!==socket||socket.readyState!==w.WebSocket.OPEN)return;
+    const ownExit=readOriginalFormalOwnExitFrame(event.data);
+    if(ownExit){
+      if(epoch===null||ownExit.viewEpoch!==epoch)return;
+      if(ownExit.type===ORIGINAL_FORMAL_OWN_EXIT_OFFER){
+        if(latest!==null&&!exitSpent){exitOffer=epoch;renderControls();}
+        return;
+      }
+      if(exitPending!==ownExit.viewEpoch)return;
+      finishExitWait();reportExit(ownExit.status);
+      if(ownExit.status==='visit-saved'){stop('此访次已保存，正在退出当前连接。');return;}
+      if(ownExit.status==='save-unconfirmed'){stop(exitUnknown);return;}
+      info.textContent='此刻不能执行保存退出。';renderControls();return;
+    }
     const state=readOriginalFirstChapterSeatState(event.data);
     if(state){
+      if(exitPending!==null&&((state.state==='cleared'&&state.viewEpoch===epoch)||
+          (state.state==='bound'&&state.viewEpoch!==epoch&&!seen.has(state.viewEpoch)))){
+        stop(exitUnknown,true);return;
+      }
       if(state.state==='cleared'){
         if(state.viewEpoch===epoch)clear('当前席位已清除。');
       }else if(state.viewEpoch!==epoch&&!seen.has(state.viewEpoch)){
@@ -205,7 +259,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     }else if(matched){
       const outcome=frame.ack!.outcome;
       info.textContent=matched.op==='move'&&outcome==='applied'?'':outcomes[outcome];
-    }else if(!waiting)info.textContent='';
+    }else if(!waiting&&exitPending===null)info.textContent='';
     draw();
   }
   function ended(event:Event){

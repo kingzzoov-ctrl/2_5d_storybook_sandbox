@@ -8,6 +8,8 @@ import type { LocalAccountAuthenticator,LocalAccountPrincipal,LocalAuthSession }
 import type { LocalAccountHttpController } from '../auth/original_local_account_http.ts';
 import type { FreshOriginalFormalLowlandsFile } from '../db/driver.sqlite.ts';
 import { ORIGINAL_FIRST_CHAPTER_SEAT_STATE,originalFirstChapterPath } from '../../../shared/types/r2_original_first_chapter_view.ts';
+import { ORIGINAL_FORMAL_OWN_EXIT_OFFER,ORIGINAL_FORMAL_OWN_EXIT_RESULT,
+  readOriginalFormalOwnExitRequest,type OriginalFormalOwnExitStatus } from '../../../shared/types/r2_original_formal_own_exit.ts';
 import type { FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
 import { assembleOriginalFormalLowlandsConnections,type LowlandsConnectionHost,type LowlandsHandle } from './r2_lowlands_connections.ts';
 import { createOriginalLowlandsTrustedUpgradeBridge,type OriginalLowlandsUpgradeAuthority } from './r2_lowlands_trusted_upgrade_bridge.ts';
@@ -25,6 +27,7 @@ type Link={
   readonly session:LocalAuthSession;readonly actor:string;readonly c:TLSSocket;
   peer:OwnedDirectPlayPeer|null;h:LowlandsHandle|null;attachTried:boolean;
   epoch:string|null;invalidated:boolean;sceneSeq:number;
+  ownerExitOffered:string|null;ownerExitSpent:boolean;
 };
 const wallClock=Date.now.bind(Date);
 const securePagePath=(v:string)=>/^\/r2\/dawn\/[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.exec(v)?.[0]===v;
@@ -123,6 +126,14 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
       if(!local(p,peer)||!peer.sendText(JSON.stringify(chapter))||
          !local(p,peer)||!peer.sendText(JSON.stringify(dawn)))return false;
       p.sceneSeq=dawn.seq;
+      // A display hint, never a grant. Default, another player, an
+      // unsettled original actor, and a not-yet-sent scene get no offer.
+      if(ownerSafeExit&&p.actor===ownerId&&!p.ownerExitSpent&&p.ownerExitOffered===null&&
+          dawn.current!==null&&p.h&&local(p,peer)&&
+          selectedGame.confirmOriginalPublishedCharacterWriter(p.h,p.c)&&local(p,peer)&&
+          p.epoch===bound.viewEpoch&&peer.sendText(JSON.stringify({
+            type:ORIGINAL_FORMAL_OWN_EXIT_OFFER,viewEpoch:bound.viewEpoch,
+          })))p.ownerExitOffered=bound.viewEpoch;
       return true;
     }catch{return false;}
   }
@@ -137,6 +148,19 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
     }));
     transport.closePeer(peer);
   }
+  function requestOwnExit(p:Link,peer:OwnedDirectPlayPeer,h:LowlandsHandle,viewEpoch:string|null){
+    const result=selectedGame.releaseOriginalFormalOwn?.(h,p.c);
+    const status:OriginalFormalOwnExitStatus=result?.status==='saved'?'visit-saved':
+      result?.status==='unknown'?'save-unconfirmed':'unavailable';
+    if(local(p,peer)&&p.h===h&&(viewEpoch===null||p.epoch===viewEpoch)){
+      // This reports only the known native save. The carrier must still
+      // observe the actual C destroyed and the native runtime release.
+      peer.sendText(JSON.stringify(viewEpoch===null?
+        {type:ORIGINAL_FORMAL_OWN_EXIT_RESULT,status}:
+        {type:ORIGINAL_FORMAL_OWN_EXIT_RESULT,viewEpoch,status}));
+    }
+    if(status!=='unavailable')invalidate(p,peer);
+  }
   const ok=transport.bindConsumer({
     acceptedBefore101(opening){
       if(stopping||transport.acceptedOpening(opening.request)!==opening||
@@ -147,7 +171,8 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
       // A new generation/S still cannot race the old real connection of the
       // same independently mapped original actor.
       const p:Link={session:opening.session,actor:proof.owner.actorId,c:opening.connection,
-        peer:null,h:null,attachTried:false,epoch:null,invalidated:false,sceneSeq:0};
+        peer:null,h:null,attachTried:false,epoch:null,invalidated:false,sceneSeq:0,
+        ownerExitOffered:null,ownerExitSpent:false};
       byConnection.set(p.c,p);byActor.set(p.actor,p);
       return bridge.acceptVerifiedOpeningBefore101(opening.request)===p.c?'accepted':'unknown';
     },
@@ -174,17 +199,13 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
       // An explicit separately selected own-leave control, not account
       // logout, forced maintenance, new route, or default client behavior.
       if(ownerSafeExit&&text==='{"type":"original-formal-current-own-save-exit@1"}'){
-        const result=selectedGame.releaseOriginalFormalOwn?.(p.h,p.c);
-        if(result?.status==='saved'){
-          if(local(p,peer))peer.sendText('{"type":"original-formal-current-own-exit-result@1","status":"visit-saved"}');
-          invalidate(p,peer);return;
-        }
-        if(result?.status==='unknown'){
-          if(local(p,peer))peer.sendText('{"type":"original-formal-current-own-exit-result@1","status":"save-unconfirmed"}');
-          invalidate(p,peer);return;
-        }
-        if(local(p,peer))peer.sendText('{"type":"original-formal-current-own-exit-result@1","status":"unavailable"}');
-        return;
+        requestOwnExit(p,peer,p.h,null);return;
+      }
+      const ownExitEpoch=ownerSafeExit?readOriginalFormalOwnExitRequest(text):null;
+      if(ownExitEpoch!==null){
+        if(p.actor!==ownerId||p.epoch!==ownExitEpoch||p.ownerExitOffered!==ownExitEpoch||p.ownerExitSpent)return;
+        p.ownerExitSpent=true;
+        requestOwnExit(p,peer,p.h,ownExitEpoch);return;
       }
       const frames=selectedGame.originalDawnPhoneInput?.(p.h,p.c,text);
       if(frames){if(!send(p,peer,frames))invalidate(p,peer);return;}

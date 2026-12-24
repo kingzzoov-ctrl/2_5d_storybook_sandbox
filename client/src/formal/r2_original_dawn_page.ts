@@ -1,7 +1,7 @@
 /** Entry of the separately selected authenticated Dawn document only. Nothing
  * in the ordinary index or session bootstrap imports this module. */
 import { originalFirstChapterPath,readOriginalFirstChapterSeatState } from '../../../shared/types/r2_original_first_chapter_view.ts';
-import { mountOriginalDawnMobilePlay } from '../ui/r2_original_dawn_mobile_play.ts';
+import { mountOriginalDawnMobilePlay,type OriginalDawnOwnExitObservation } from '../ui/r2_original_dawn_mobile_play.ts';
 import { readOriginalDawnFrame } from '../../../shared/types/r2_original_dawn_play.ts';
 
 function startSelectedDocument(d:Document){
@@ -20,7 +20,8 @@ function startSelectedDocument(d:Document){
   retry.type='button';retry.textContent='重新进入原晨曦';retry.hidden=true;
   retry.style.cssText='min-height:44px;padding:.5rem 1rem';
   target.replaceChildren(notice,retry,panel);
-  type State={socket:WebSocket;room:ReturnType<typeof mountOriginalDawnMobilePlay>;timer:number|undefined};
+  type State={socket:WebSocket;room:ReturnType<typeof mountOriginalDawnMobilePlay>;timer:number|undefined;
+    ownExit:OriginalDawnOwnExitObservation|null};
   let live:State|null=null;
   function clearTimer(state:State){
     if(state.timer!==undefined){w.clearTimeout(state.timer);state.timer=undefined;}
@@ -38,12 +39,17 @@ function startSelectedDocument(d:Document){
       notice.textContent='未能建立正式连接。';retry.hidden=false;return;
     }
     let room:ReturnType<typeof mountOriginalDawnMobilePlay>=null;
-    const state:State={socket,room,timer:undefined};live=state;
+    const state:State={socket,room,timer:undefined,ownExit:null};live=state;
     function closed(e:Event){
       if(!e.isTrusted||e.currentTarget!==socket||live!==state)return;
       clearTimer(state);
+      const outcome=state.ownExit;
       state.room?.dispose();live=null;
-      notice.textContent='正式连接已断开。重新进入只查原记录，不自动重做。';retry.hidden=false;
+      notice.textContent=outcome==='visit-saved'?'此访次已保存，当前连接已断开。':
+        outcome==='saving'||outcome==='save-unconfirmed'?
+          '连接已断开，未确认这次是否保存。重新进入先核对，不会自动重试。':
+          '正式连接已断开。重新进入只查原记录，不自动重做。';
+      retry.hidden=false;
     }
     socket.addEventListener('close',closed,{once:true});
     socket.addEventListener('error',e=>{
@@ -53,6 +59,12 @@ function startSelectedDocument(d:Document){
       room=mountOriginalDawnMobilePlay(panel,socket,path,()=>{
         // Real close retires the old display and reveals the manual retry.
         if(live===state&&state.socket===socket)stop(state);
+      },status=>{
+        if(live!==state||state.socket!==socket)return;
+        state.ownExit=status;
+        notice.textContent=status==='saving'?'正在确认此访次的保存。':
+          status==='visit-saved'?'此访次已保存，正在退出当前连接。':
+          status==='save-unconfirmed'?'没有确认这次保存。请重新进入核对，不会自动重试。':'此刻不能执行保存退出。';
       });
       state.room=room;
     }
@@ -73,7 +85,8 @@ function startSelectedDocument(d:Document){
       // A protocol binding alone is not a usable game. Wait for the actual
       // simultaneous original-body scene on that same verified view epoch.
       if(viewEpoch!==null&&frame?.viewEpoch===viewEpoch&&frame.current!==null){
-        clearTimer(state);notice.textContent='';
+        clearTimer(state);
+        if(state.ownExit===null||state.ownExit==='unavailable')notice.textContent='';
       }
     });
     state.timer=w.setTimeout(()=>{
