@@ -1486,18 +1486,26 @@ function childrenOf(store: LivingWorldStore, row: NpcRow): string[] {
  * 遗赠:每个叠都是"先从逝者减、再给继承人加"。件数均分,余数整份给字典序最前的继承人;
  * 没有继承人 ⇒ 整叠转入 `estate:<roomId>`。总量只在持有者之间搬动,不增不减。
  */
-function bequeath(store: LivingWorldStore, row: NpcRow, heirs: readonly string[], bequest: readonly ItemStack[]): void {
+function bequeath(store: LivingWorldStore, row: NpcRow, heirs: readonly string[], bequest: readonly ItemStack[],
+  requireOriginalActive?: () => void): void {
   for (const s of bequest) {
+    requireOriginalActive?.();
     store.adjustNpcItem(row.npcId, s.itemId, -s.count);
+    requireOriginalActive?.();
     if (heirs.length === 0) {
       store.adjustNpcItem(estateHolderId(row.roomId), s.itemId, s.count);
+      requireOriginalActive?.();
       continue;
     }
     const base = Math.floor(s.count / heirs.length);
     const remainder = s.count - base * heirs.length;
     heirs.forEach((heirId, i) => {
       const share = base + (i === 0 ? remainder : 0);
-      if (share > 0) store.adjustNpcItem(heirId, s.itemId, share);
+      if (share > 0) {
+        requireOriginalActive?.();
+        store.adjustNpcItem(heirId, s.itemId, share);
+        requireOriginalActive?.();
+      }
     });
   }
 }
@@ -1616,34 +1624,64 @@ export function retireDue(
     const epitaph = pickOne(EPITAPHS[reason], rng);
     const native = isRecord(candidate.state) && isRecord(candidate.state.breed) &&
       Object.hasOwn(candidate.state.breed, 'nativeBirthV1') ? nativeRoom : undefined;
-    if (native !== undefined && originalNativeRetireSchema(store, native, roomId, false) === 'unknown') continue;
+    // Only this original, previously authenticated Node file with a marked
+    // resident uses the additional true native phase proof.
+    const strictNative = native !== undefined && ordinaryBornArchivePorts.get(store)?.strictNativeNode === true;
+    const phase = (active: boolean) => !strictNative || (native !== undefined &&
+      sameBoundOrdinaryBirthPhase(store, roomId, native, active));
+    const requireOriginalActive = () => {
+      if (!phase(true)) throw Error('Original native retirement lost its active root');
+    };
+    if (strictNative && (native === undefined || !canFenceOriginalOrdinaryNpcJamConnection(native) || !phase(false)))
+      throw Error('Original native retirement root is unavailable');
+    if (native !== undefined && originalNativeRetireSchema(store, native, roomId, false) === 'unknown') {
+      if (!phase(false)) throw Error('Original native retirement root changed');
+      continue;
+    }
     const legacy = native === undefined
       ? { row: candidate, heirs: findHeirs(store, candidate), bequest: store.npcItems(candidate.npcId) } : null;
     let confirmed: RetireInputs | null;
+    if (!phase(false)) throw Error('Original native retirement root changed before opening');
     try {
-      confirmed = store.atomic(() => {
-        const current = native === undefined ? legacy : nativeRetirementInputs(store, native, roomId, candidate, nowMs);
-        if (current === null) return null;
-        const { row, heirs, bequest } = current;
-        bequeath(store, row, heirs, bequest);
-        if (native !== undefined && (native.isTransactionActive?.() !== true ||
-            native.get('SELECT 1 FROM main.npc_inventory WHERE npc_id=? LIMIT 1', [row.npcId]) !== undefined)) {
-          throw Error('Unconfirmed original retired inventory transfer');
+      try {
+        confirmed = store.atomic(() => {
+          requireOriginalActive();
+          const current = native === undefined ? legacy : nativeRetirementInputs(store, native, roomId, candidate, nowMs);
+          // Optional preflight failure cannot let the active root disappear.
+          requireOriginalActive();
+          if (current === null) return null;
+          const { row, heirs, bequest } = current;
+          bequeath(store, row, heirs, bequest, strictNative ? requireOriginalActive : undefined);
+          if (native !== undefined && (native.isTransactionActive?.() !== true ||
+              native.get('SELECT 1 FROM main.npc_inventory WHERE npc_id=? LIMIT 1', [row.npcId]) !== undefined)) {
+            throw Error('Unconfirmed original retired inventory transfer');
+          }
+          const cold = {
+            npcId: row.npcId,
+            roomId: row.roomId,
+            name: row.name,
+            level: row.level,
+            classes: { ...row.classes },
+            parents: [...row.parents],
+            children: childrenOf(store, row),
+            bequest,
+            archivedAt: nowMs,
+            epitaph,
+          };
+          requireOriginalActive();
+          archiveOrdinaryResidentBirth(store, row, cold, 'retired');
+          requireOriginalActive();
+          return current;
+        });
+        if (!phase(false)) throw Error('Unknown original native retirement outcome');
+      } finally {
+        // Do this after the original outer cleanup, before any old ESCROW
+        // retry or bed release. Known idle alone is not a retirement receipt.
+        if (strictNative && native !== undefined && !phase(false)) {
+          fenceOriginalOrdinaryNpcJamConnection(native);
+          throw Error('Unknown original native retirement exit');
         }
-        archiveOrdinaryResidentBirth(store, row, {
-          npcId: row.npcId,
-          roomId: row.roomId,
-          name: row.name,
-          level: row.level,
-          classes: { ...row.classes },
-          parents: [...row.parents],
-          children: childrenOf(store, row),
-          bequest,
-          archivedAt: nowMs,
-          epitaph,
-        }, 'retired');
-        return current;
-      });
+      }
     } catch (e) {
       if (e instanceof Error && e.message === 'ESCROW_OUTSTANDING') {
         result.skipped.push({ npcId: candidate.npcId, reason: 'ESCROW_OUTSTANDING' });
