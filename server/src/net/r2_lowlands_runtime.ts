@@ -2,7 +2,8 @@
  * verifies admissions; this assembly opens no sockets and creates no credential. */
 import { randomUUID } from 'node:crypto';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
-import type { OriginalOwnFormalRegion,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
+import type { OriginalCreekMeterGuideObservation,OriginalOwnFormalRegion,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
+import type { OriginalCreekWorkingMeterGuideState } from '../../../shared/types/r2_original_creek_working_meter_guide.ts';
 import { ORCHARD_DAY_SHIFTS } from './r2_orchard_shifts.ts';
 import { isActualNewOriginalJReserveReply,ORCHARD_FIRST_GRAIN_RESERVATION } from './r2_orchard_j_reservation.ts';
 import { r2RegionalResidentLifeFor } from '../npc/r2_regional_resident_life_content.ts';
@@ -2668,8 +2669,39 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
                 live?.hp===hp&&live.maxHp===maxHp&&live.downed===downed&&current();
             }catch{return false;}
           };
+          function readCreekMeterGuide():OriginalCreekMeterGuideObservation|null {
+            if(originalRegion!==creek||visit!==1||version[creek]!==MAP||!valid())return null;
+            // Just the original R07 bend and the near bank, not a water reading,
+            // waypoint authority, whole-room corridor or minimum-witness check.
+            const r07=CREEK_BAY_GRAYBOX.edges.find(e=>e.id==='R07');
+            const target=CREEK_BAY_GRAYBOX.water.recipients[1];
+            const path=[[58,49],[58,50],[58,51],[59,51],[60,51],[61,51]] as const;
+            if(r07?.kind!=='road'||r07.from!=='post-office'||r07.to!=='nest-lookout'||r07.via.length!==2||
+                r07.via[0]?.[0]!==58||r07.via[0]?.[1]!==49||r07.via[1]?.[0]!==58||r07.via[1]?.[1]!==51||
+                target?.id!=='nursery'||target.at[0]!==61||target.at[1]!==48)return null;
+            const dryFoot=(x:number,y:number)=>{
+              const old=terrain.cells[y*side+x],live=grid.fieldsAt(x,y),i=fluid.index(x,y);
+              return !!old&&old.elev===Elevation.GROUND&&old.base===BaseFluid.GRASS&&old.floor===2&&old.obj===0&&
+                live.elev===old.elev&&live.base===old.base&&live.floor===old.floor&&live.obj===0&&
+                canEnter(null,live,0)&&fluid.elev[i]===live.elev&&fluid.base[i]===live.base&&fluid.solid[i]===0&&
+                fluid.amountAt(x,y)===0&&!grid.isSolidAt(x,y)&&!physics.isBlockedAt(x+.5,y+.5,RADIUS_PLAYER);
+            };
+            function readGuideState():OriginalCreekWorkingMeterGuideState {
+              if(downed)return 'recover-first';
+              if(!world.terrainCollision||!path.every(([x,y])=>dryFoot(x,y)))return 'reference-unconfirmed';
+              if(body!.state!==BodyState.NORMAL||world.bodyStateOf(actor)!==BodyState.NORMAL||
+                  body!.carriedBy!==null||body!.carrying!==null||body!.radius!==RADIUS_PLAYER||
+                  pose.z!==0||body!.vz!==0)return 'steady-first';
+              return Math.floor(pose.x)===61&&Math.floor(pose.y)===51&&
+                !physics.isBlockedAt(pose.x,pose.y,RADIUS_PLAYER)?'at-reference-foot':'reference-route';
+            }
+            const observed=readGuideState();
+            const sameGuide=()=>valid()&&readGuideState()===observed&&valid();
+            return sameGuide()?Object.freeze({state:observed,current:sameGuide}):null;
+          }
           return valid()?Object.freeze({value:Object.freeze({region:originalRegion,mapRevision:version[originalRegion],
-            visit,frame,tick,pose,condition:downed?'downed' as const:'alive' as const}),current:valid}):null;
+            visit,frame,tick,pose,condition:downed?'downed' as const:'alive' as const}),current:valid,
+            ...(originalRegion===creek?{readCreekMeterGuide}:{})}):null;
         }
         return current()?Object.freeze(Object.assign(current,{ownLiveState})):null;
       }catch{return null;}
