@@ -426,6 +426,8 @@
 >
 > [#863](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/863) 已合：C1 既有未开工换线只在原台、本人的当前访次与原库根事务确认。原未退邮件和工棚持料仍挡换线；离开原未准备 D1 时另核本人原首水／已装单。同线或已提交旧请求只回读，不重做。无新路、退料、撤权、组队、奖励或普通入口。仅静审，未运行。
 >
+> 原换线状态复核：普通导板真持料后 [#867](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/867) 已记本人的 D1 准备；原料退完不删除这一笔。D3 的本人 H 岸真勘查 [#890](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/890) 同样已记原准备。两条均保留原「未开工才换」规则；是否将来允许撤销已记准备另待产品决定。未装私滤架 [#952](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/952) 与未收原封 [#955](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/955) 的归还不自行补写或抹除准备，也不替本人换线。
+>
 > [#867](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/867) 已合：原 D1 #502 台实际返回本人的原持料单后，C1 准备只核当前本访真身体／原台、原同号 held 单和同批原两板、实际一松木及扎料；同一原章账真正提交后复读才确认。[#869](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/869) 将原台上下界纠正为读取实际地图，不更改站位、距离或权限。保留原持料结果，不重扣、不装板、不算出工、奖励或通行。仅静审，未运行。
 >
 > [#952](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/952) 已合：原已选正式双房的本人私滤架尚未装时，可回原 #502 实脚退自己原二板和同批扎料。正提交且同一本人实际读回各原料、一次库存修订和原单已退方确证；没有当前开水或线路资格也能退旧未用料。已装、未知、不是自身原批均不补退，不动原真实出工、队伍或公水；未启动或测试。

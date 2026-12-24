@@ -161,6 +161,8 @@
 > [#807](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/807) 已合：用户仅批准原同人同访双秤本地交托；本人原两粉从原包同根进入本人 K 待运托管，原留种与其他资产不动，无返粉、装船、出航或章。K 未确认联锁 W0 原保存/原事务前置。未实际安装或运行。 详见[原 K 托管](R2-ORCHARD-NATIVE-K-CUSTODY.md)。
 
 > [#844](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/844) 按窄批准已合：原 K 本人同访两份原粉仍留在原托管，后续真帧且实际本人干脚与渡工原在岗均确认才追加本地干封；未知停写。不转移、返还、扣发、装船或运输，未启用或运行。
+>
+> [#965](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/965) 仅已选原 K 私档同人同访到原干脚可只查原封。需原交托及确证封签；原交托可查且封签确无才显示未封，未知待核。没有另写库存、复盖、出库或运输。未启用。
 
 > 已合静态窄切｜[#766](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/766) 已合：原本人同访已发布的真种、收、拾链可证当前至少五粒时，原作物读口列逐批未耗原单位；混扣/未知不出证。不分粮、不磨粉、不授章。仅静审，未运行。 整卡未勾。
 

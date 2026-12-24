@@ -259,7 +259,7 @@
 
 [#843](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/843) 保留[晨曦首班四位作者资料](R2-NPC-01-DAWN-FIRST-CAST.author.json)；[#898](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/898) 按窄批准合新专库四成人首装源码，未建库、未安装、未启用、未测试，不授岗位和对白。
 
-[#844](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/844) 按窄批准已合：原 K 本人同访两份原粉仍留在原托管，后续真帧且实际本人干脚与渡工原在岗均确认才追加本地干封；未知停写。不转移、返还、扣发、装船或运输，未启用或运行。
+[#844](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/844) 按窄批准已合：原 K 本人同访两份原粉仍留在原托管，后续真帧且实际本人干脚与渡工原在岗均确认才追加本地干封；未知停写。不转移、返还、扣发、装船或运输，未启用或运行。 [#965](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/965) 同人同访原 K 现场查封源码已合；核本人原托管与原封，不再盖、不改运输或章，未启用。
 
 [#845](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/845) 按窄批准已合：独立新私档只登记本人原首渡 G、H/F 与 M/N 实察、本人 J 原五粒分签、两侧实付磨粉原凭据四段。原普通/旧 W0/W1/K 选项不并装或借权，正式全章为空、无新奖励或通行，未启用或运行。 [#940](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/940) 已合：仅既有 #845 私版，同访本人原 G 已登记但勘验未签，若 H 或 F 原票早于 G，允许到该原牌真读同一水量一次并记新时刻；老票不改，别访、双磨同日限制、本人任务范围及不启用不变。 [#945](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/945) 已合：仅既有 #845 私版。本人已完成第一台原磨，在同访、同一 J 分签的另一台实做第二磨，真原秤提交并发布后才另核个人第四段。已扣而章不明查原单，不重扣；不入 K、不添奖励或入口，未运行。
 
