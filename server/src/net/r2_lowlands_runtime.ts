@@ -2172,6 +2172,13 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         if(!body||!member||!player||!known||known.body!==body||known.region!==orchard||known.visit!==visit||
            body.id!==actor||body.radius!==RADIUS_PLAYER||body.z!==0||!Number.isFinite(body.x)||!Number.isFinite(body.y))return null;
         const {x,y,z,radius}=body,tick=state.meta.tick;
+        // A native jump sets vz before z changes. The same authored ground
+        // foot must have actually settled both when caught and when sealed.
+        const actualBody=body;
+        const settled=()=>actualBody.state===BodyState.NORMAL&&w.bodyStateOf(actor)===BodyState.NORMAL&&
+          actualBody.carriedBy===null&&
+          actualBody.vz===0&&actualBody.z===0&&physics.groundZAt(actualBody.x,actualBody.y)===0;
+        if(!settled())return null;
         const where:readonly (keyof typeof ORCHARD_CHAPTER_FEET)[]=step===1?['gate']:step===3?['granary']:['west','east'];
         const place=where.find(k=>{
           const [fx,fy]=ORCHARD_CHAPTER_FEET[k];
@@ -2191,7 +2198,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
              room.members.get(actor)!==member||member.connected!==true||member.userId!==actor||
              state.players.find(p=>p.id===actor)!==player||bodies.get(actor)!==known||
              known.body!==body||known.region!==orchard||known.visit!==visit||physics.bodies.get(actor)!==body||
-             body.id!==actor||body.x!==x||body.y!==y||body.z!==z||body.radius!==radius)return false;
+             body.id!==actor||body.x!==x||body.y!==y||body.z!==z||body.radius!==radius||!settled())return false;
           const [fx,fy]=foot,v=w.vitalsOf(actor),cell=grid.fieldsAt(fx,fy),fluidIndex=field.index(fx,fy);
           if(!v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!high?.inside(fx,fy)||
              cell.elev!==Elevation.GROUND||cell.base!==BaseFluid.GRASS||cell.floor!==2||cell.obj!==0||
