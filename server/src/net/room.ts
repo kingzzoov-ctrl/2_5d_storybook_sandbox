@@ -1721,7 +1721,7 @@ export interface WorldSaveHost {
    * 那五格是客户端画地面预警的唯一来源(`bossHudFrom`)。
    * 房间只做搬运(`projectBosses`),几何由世界侧算 —— 这里**不许**再算一遍。
    */
-  bossHudSnapshots?(): readonly {
+  bossHudSnapshots?(roomTick?:number): readonly {
     id: string;
     bossId: string;
     phase: number;
@@ -8768,7 +8768,7 @@ export class RoomRuntime {
     if (host === null) return;
     let list: readonly BossState[] | null = null;
     if (typeof host.bossHudSnapshots === 'function') {
-      list = host.bossHudSnapshots() as readonly BossState[];
+      list = host.bossHudSnapshots(this.state.meta.tick) as readonly BossState[];
     } else if (typeof host.bossSnapshots === 'function') {
       list = host.bossSnapshots().map((b) => ({
         id: `boss:${b.bossId}`,
