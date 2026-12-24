@@ -140,6 +140,8 @@ import {
   type BossHudView,
   type TelegraphSpec,
 } from '../ui/boss_hud.ts';
+import { ORDINARY_MEADOW_BOBO_P1 as BOBO_P1,readOrdinaryMeadowBoboP1Ring }
+  from '../../../shared/content/ordinary_meadow_bobo_first_ring.ts';
 /* ★ 2026-11(第六轮审计 P1):`meta.partyMode/partyTimer/scoreA/scoreB` 此前
    **零读点**(`client/src` 命中 0)⇒ 派对/比分永远不上屏。判定(模式词表换算、
    文本拼装)全在 `ui/party_hud.ts`(纯函数、零 DOM ⇒ 可被 node 直接断言),
@@ -2748,6 +2750,12 @@ export function boot(container: HTMLElement): BootHandle {
   const nativeBossWarningUnconfirmed = (): boolean =>
     authority.state.bosses.length !== 0
     && (authority.authorityStale === true || nativeBossWarningLinkReady?.() === false);
+  const meadowWaveOnAuthority = () => readOrdinaryMeadowBoboP1Ring(
+    authority.state.roomId,authority.state.meta.tick,authority.state.bosses);
+  const nearMeadowWave=(wave:NonNullable<ReturnType<typeof meadowWaveOnAuthority>>):boolean=>{
+    const me=authority.state.players.find(p=>p.id===authority.localPlayerId);
+    return me!==undefined&&Number.isFinite(me.x)&&Number.isFinite(me.y)&&Math.hypot(me.x-wave.cx,me.y-wave.cy)<=8;
+  };
 
   /* ── 组装一帧的 UI 绘制状态 ──
    *
@@ -2790,9 +2798,14 @@ export function boot(container: HTMLElement): BootHandle {
       bossGhost,
       /* 提示行:**权威** boss 的预警文案(没有 boss 时说空);不再拿内容层第一条
          阶段的文案冒充"当前预警" —— 那是接线前的假值,和血条一样对不上服务端。 */
-      telegraphNote: nativeBossWarningUnconfirmed() ? '' : (bv !== null && bv.telegraph !== null
-        ? `预警 ${bv.telegraph.shape} r=${bv.telegraph.radius.toFixed(1)} 格`
-        : (bv !== null && bv.phases.length > 0 ? String(bv.phases[bv.phaseIndex]?.telegraph ?? '') : '')),
+      telegraphNote: nativeBossWarningUnconfirmed() ? '' : (() => {
+        const wave=meadowWaveOnAuthority();
+        if(wave!==null&&(nearMeadowWave(wave)||bv?.bossId===BOBO_P1.boss))
+          return '波波落地波：留在中空，或退过外线。';
+        return bv!==null&&bv.telegraph!==null
+          ? `预警 ${bv.telegraph.shape} r=${bv.telegraph.radius.toFixed(1)} 格`
+          : (bv !== null && bv.phases.length > 0 ? String(bv.phases[bv.phaseIndex]?.telegraph ?? '') : '');
+      })(),
       party: partyHudOf(authority.state.meta),
       /* ★ WS-FND-151:模式面板的内容(纯逻辑现算)+ 急行条件清单 */
       partyPanel: partyPanelOf(authority.state.meta, partyCursor),
@@ -2828,7 +2841,13 @@ export function boot(container: HTMLElement): BootHandle {
    */
   const telegraphGeometry = (): { outer: { x: number; y: number }[]; inner: { x: number; y: number }[]; vertices: number } => {
     if (nativeBossWarningUnconfirmed()) return { outer: [], inner: [], vertices: 0 };
-    const bv = bossView();
+    const bv = bossView(), wave=meadowWaveOnAuthority();
+    if(wave!==null&&(nearMeadowWave(wave)||bv?.bossId===BOBO_P1.boss)){
+      const me=authority.state.players.find(p=>p.id===authority.localPlayerId);
+      if(!me)return {outer:[],inner:[],vertices:0};
+      const g=buildTelegraph({shape:'ANNULUS',...wave,danger:.85},cameraAtFocus());
+      return {outer:g.screenOuter,inner:g.screenInner,vertices:g.screenOuter.length+g.screenInner.length};
+    }
     if (bv === null || (bv.telegraph === null && authority.state.bosses.length !== 0)) {
       return { outer: [], inner: [], vertices: 0 };
     }
