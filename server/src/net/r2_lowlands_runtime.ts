@@ -2519,6 +2519,45 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   // Both individually selected author editions share the existing Orchard
   // ingress fence. An ordinary or any other edition retains the original ports.
   const dedicatedAuthorIngress=chapterSelection!==null||authorPair!==null||southOpen!==null;
+  /** An explicit selected #845 local action. Pay no extra flour or seed:
+   * the existing second original mill commits and publishes first. The
+   * separate original personal milestone then verifies both real scales. */
+  function workAndFileOwnOrchardSecondMill(s:S,input:unknown){
+    const next=Object.freeze({status:'read-original-mill-or-personal-journal' as const});
+    const refused=Object.freeze({status:'original-personal-second-mill-not-ready' as const});
+    if(chapterScope===null||!orchardChapter||!production)return refused;
+    let invoked=false;
+    try{
+      if(input===null||typeof input!=='object'||Object.getPrototypeOf(input)!==Object.prototype||
+          Reflect.ownKeys(input).length!==3)return refused;
+      const data=(k:string):unknown=>{
+        const desc=Object.getOwnPropertyDescriptor(input,k);
+        return desc&&Object.hasOwn(desc,'value')?desc.value:undefined;
+      };
+      const wheel=data('wheel'),millRequest=data('millRequest'),chapterRequest=data('chapterRequest');
+      const requestKey=(x:unknown):x is string=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.exec(x)?.[0]===x;
+      if((wheel!=='west'&&wheel!=='east')||!requestKey(millRequest)||!requestKey(chapterRequest)||
+         millRequest===chapterRequest||!orchardChapterIdle())return refused;
+      const pin=orchardChapter.pinOwnSecondMillAction(s,wheel,chapterRequest);
+      if(!pin||pin.j===millRequest||!pin.current())return refused;
+      invoked=true;
+      const result=production.workSecondForPersonalChapter(s,pin,millRequest);
+      if(result.scale.status!=='own-orchard-mill-scale-receipt'){
+        if(!pin.bodyCurrent()||result.scale.reason==='orchard-mill-outcome-unconfirmed')return next;
+        return Object.freeze({status:'original-second-mill-not-completed' as const,reason:result.scale.reason});
+      }
+      const scale=result.scale;
+      if(!result.freshSecond||scale.request!==millRequest||scale.j!==pin.j||scale.side!==wheel||
+         scale.frame!==pin.frame||scale.visit!==pin.visit||!pin.bodyCurrent())return next;
+      const pending=Object.freeze({status:'second-original-mill-paid-personal-read-pending' as const,scale});
+      if(!pin.current())return pending;
+      const chapter=orchardChapter.actions.witnessOwnMills(s,chapterRequest);
+      if(!pin.bodyCurrent())return next;
+      return chapter.status==='own-orchard-first-milestones'&&chapter.visit===pin.visit&&
+        chapter.thisVisit[3]==='orchard-valley:own-first-mill-work'?
+        Object.freeze({status:'second-original-mill-paid-and-own-milestone' as const,scale,chapter}):pending;
+    }catch{return invoked?next:refused;}
+  }
   const orchardChapterIdle=()=>!dedicatedAuthorIngress||dawnCreekTransactionState(db)==='idle';
   function requireOrchardChapterIdle(){
     if(!orchardChapterIdle())throw Error(chapterSelection!==null?
@@ -3075,7 +3114,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     // Actual stage hosts stay server-only. The room owner uses them for private render/input and shutdown.
     internal:Object.freeze({dawn:opening.world,creek:world,orchard:high?.world??null,
       ...(dawnResidents===null?{}:{dawnFirstResidentFrame:dawnResidents.firstNativeFrame}),
-      ...(orchardChapter===null?{}:{orchardPersonalChapter:orchardChapter.actions}),
+      ...(orchardChapter===null?{}:{orchardPersonalChapter:Object.freeze({...orchardChapter.actions,workAndFileOwnOrchardSecondMill})}),
       ...(pairedOrder===null?{}:{creekAuthorPair:Object.freeze({
         offer:pairedOrder.offer,accept:pairedOrder.accept,readOwn:pairedOrder.readOwn,
         cancel:pairedOrder.cancel,complete:pairedOrder.complete,
