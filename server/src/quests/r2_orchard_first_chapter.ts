@@ -260,8 +260,31 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
       return still('idle')?Object.freeze({actorId:a.actorId,visit:a.visit,gateFrame:g.frame,still}):null;
     }catch{return null;}
   }
+  /** Selected #845 only: pin this actor's finished first three milestones
+   * and real current second-wheel work foot. Neither the mark nor the crop
+   * count grants stock, a J row, shaft power or the ability to leave. */
+  function pinOwnSecondMillAction(s:S,wheel:'west'|'east',chapterRequest:string){
+    try{
+      if(busy||!valid(chapterRequest)||!ready('idle'))return null;
+      const a=source.current(s,'idle');
+      if(!a||!valid(a.actorId)||!int(a.visit,2)||!running(s,a,'idle'))return null;
+      const start=events(a),load=start[2],foot=source.captureFoot(s,a,4),frame=source.frame();
+      if(start.length!==3||load?.step!==3||!foot||foot.place!==wheel||!int(frame))return null;
+      const j=(load.proof as JProof)[0],prior=js(start);
+      if(!valid(j)||j===chapterRequest)return null;
+      const bodyCurrent=()=>ready('idle')&&running(s,a,'idle')&&source.frame()===frame&&foot.still(s,a,'idle');
+      const current=()=>!busy&&bodyCurrent()&&js(events(a))===prior&&
+        db.get('SELECT 1 FROM main.'+table+' WHERE '+prefix+' AND request=? LIMIT 1',
+          [...scopeKey,a.actorId,chapterRequest])===undefined&&bodyCurrent();
+      // Phase-aware last native check for the original grind transaction:
+      // no authority call follows this body/room/pose pin.
+      const nativeDuringDebit=()=>source.frame()===frame&&foot.still(s,a,'active')&&
+        db.isTransactionActive?.()===true;
+      return current()?Object.freeze({actorId:a.actorId,visit:a.visit,wheel,frame,j,current,bodyCurrent,nativeDuringDebit}):null;
+    }catch{return null;}
+  }
   return Object.freeze({
-    install,pinLateGateSurvey,
+    install,pinLateGateSurvey,pinOwnSecondMillAction,
     registered:()=>ready('idle')?ORCHARD_PERSONAL_FIRST_MILESTONES:Object.freeze([]),
     actions:Object.freeze({
       readOwn(s:S){
