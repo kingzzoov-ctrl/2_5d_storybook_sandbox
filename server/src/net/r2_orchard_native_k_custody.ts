@@ -1,5 +1,5 @@
 /** Native private K first custody only: no withdrawal, freight or chapter. */
-import type { SqliteDb } from '../db/driver.sqlite.ts';
+import { readOriginalNodeSqliteNativeTransactionActive,type SqliteDb } from '../db/driver.sqlite.ts';
 import { observePlayerLedger } from '../db/repo.ts';
 import { ORCHARD_SITES } from '../world/chapters/orchard_valley_scene.ts';
 import { dawnCreekTransactionState } from './r2_dawn_creek_formal_host.ts';
@@ -23,6 +23,7 @@ type Host<S>=Readonly<{
     ownsRoot(s:S,root:object,request:string,phase:'active'|'recovery'):boolean;
     current(s:S,recovery:boolean):Seat|null;
     ownsDetachedRoot(actor:string,visit:number,root:object,request:string):boolean;
+    ownsHistoryRoot?(s:S,root:object,request:string):boolean;
   }>;
 }>;
 type Row=Readonly<{
@@ -32,6 +33,7 @@ type Row=Readonly<{
 export type OriginalOrchardKLocalDeposit=Row&Readonly<{
   kind:'original-orchard-k-local-deposit@1';installation:string;roomId:string;actorId:string;visit:number;
 }>;
+export type OriginalOrchardKLocalRead=Readonly<{deposit:OriginalOrchardKLocalDeposit;current():boolean}>;
 type Pending<S>={
   s:S;seat:Seat;request:string;root:object;duty:Duty;origin:OriginalOrchardKSource;load:OriginalOrchardKLoad;
   plan?:Extract<ReturnType<RoomRuntime['stageVisitOriginalOrchardK']>,{ok:true}>;
@@ -133,6 +135,22 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
     const r=readRequest(a,request);
     return r&&r.request===request&&p.ownsDetachedRoot(actor,visit,root,request)&&idle()?
       Object.freeze({...r,kind:'original-orchard-k-local-deposit@1' as const,installation,roomId:room.id,actorId:actor,visit}):null;
+  }
+  /** Read only under the dry-seal service's separately minted idle query
+   * root; the existing active/recovery packing contracts are not widened. */
+  function readForOwnPackingHistory(s:S,root:object,request:string):OriginalOrchardKLocalRead|null{
+    const input=host.packing;
+    const local=()=>!busy&&!held&&db.connection()===sql&&idle()&&
+      readOriginalNodeSqliteNativeTransactionActive(sql)===false&&input?.ownsHistoryRoot?.(s,root,request)===true;
+    if(!input?.ownsHistoryRoot||!key(request)||!local())return null;
+    const a=input.current(s,false);
+    if(!a||!int(a.visit,2)||!key(a.actorId)||!local())return null;
+    const who=Object.freeze({actorId:a.actorId,visit:a.visit}),row=readRequest(who,request);
+    if(!row||row.request!==request||!equal(input.current(s,false),who))return null;
+    const current=()=>local()&&sameRow(readRequest(who,request),row)&&sameRow(readJob(who,row.j),row)&&local();
+    const deposit=Object.freeze({...row,kind:'original-orchard-k-local-deposit@1' as const,
+      installation,roomId:room.id,actorId:who.actorId,visit:who.visit});
+    return current()?Object.freeze({deposit,current}):null;
   }
   const digest=(a:Seat)=>orchardMillLedgerHash(sql.get('SELECT inventory_json FROM main.users WHERE id=?',[a.actorId])?.inventory_json);
   function stillOwned(c:Pending<S>,beforeInsert:boolean){
@@ -267,6 +285,6 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
     try{finish(c,()=>host.detached(actor,visit));return held===undefined;}
     catch{return false;}finally{busy=false;}
   }
-  return Object.freeze({install,ownsReadRoot,ownsAttendanceRoot,bagAuthority,readForOwnedPacking,readForDetachedPacking,
+  return Object.freeze({install,ownsReadRoot,ownsAttendanceRoot,bagAuthority,readForOwnedPacking,readForDetachedPacking,readForOwnPackingHistory,
     actions:Object.freeze({handoff,readOwn,reconcile}),settleRevoked});
 }
