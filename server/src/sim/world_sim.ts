@@ -934,10 +934,13 @@ export function bindOrdinaryV1TouchReviveContinuity(host: WorldSim): void {
 
 const ordinaryV1BasicWhiffGuardWorlds = new WeakSet<WorldSim>();
 const ordinaryV1BasicWhiffGuard = Symbol('ordinary-v1-basic-whiff-guard');
+const ordinaryV1TimedSkillLife = Symbol('ordinary-v1-timed-skill-life');
+const ordinaryV1TimedSkillLifeWorlds = new WeakSet<WorldSim>();
 
 /** Only the original ordinary overworld assembly binds this refusal of false impacts. */
-export function bindOrdinaryV1BasicWhiffGuard(world: WorldSim): void {
+export function bindOrdinaryV1BasicWhiffGuard(world: WorldSim, originalLegacyPlay=false): void {
   ordinaryV1BasicWhiffGuardWorlds.add(world);
+  if(originalLegacyPlay)ordinaryV1TimedSkillLifeWorlds.add(world);
 }
 
 const originalValleyCrabWorlds=new WeakSet<WorldSim>();
@@ -1384,6 +1387,7 @@ type PendingSkillTick = {
    * 它们到期时现取(`mobTargetProfileOf` / `combatRng`)。
    */
   attack: Omit<PipelineAttackInput, 'target' | 'critRoll' | 'dodgeRoll'>;
+  ordinaryLife?: Readonly<{runtime:MobRuntime;body:DynamicBody|null;grid:WorldGrid;physics:PhysicsWorld;host:MobHost}>;
 };
 
 /** 自然资源再生队列的一条:`(x,y)` 这一格在帧号 `due` 起长回 `obj`(见 `WorldSim.regrowQueue`)。 */
@@ -3821,6 +3825,9 @@ export class WorldSim {
        拦这个字段),生产入口不再自己传数字。 */
     const combo = nextComboState(this.combos.get(playerId) ?? null, this.frameCount * DT);
     const capture = opts[nativeBasicWildlifeCapture];
+    const pinOriginalTimedLife=opts.useSkill===true&&this.roomId==='play'&&this.sizeCells===512&&
+      this.collisionOn&&this.nativeObjAt!==null&&this.nativeBasicWildlifeStockRandom&&
+      ordinaryV1TimedSkillLifeWorlds.has(this)&&this.attackMob===WorldSim.prototype.attackMob;
     const hit = this.attackMob(playerId, mobId, {
       level: this.levelOf(playerId),
       wearing: this.wearingOf(playerId),
@@ -3829,6 +3836,7 @@ export class WorldSim {
       ...(opts.useSkill !== true && capture !== undefined && capture.life === rt ? { [nativeBasicWildlifeCapture]: capture } : {}),
       /* ★ [Q]:意图原样转发。技能本身由 attackMob 从**武器**取,不从这里传定义。 */
       ...(opts.useSkill === true ? { useSkill: true } : {}),
+      ...(pinOriginalTimedLife ? { [ordinaryV1TimedSkillLife]: true as const } : {}),
       ...(opts.useSkill !== true && this.collisionOn && this.nativeObjAt !== null &&
         ordinaryV1BasicWhiffGuardWorlds.has(this) ? { [ordinaryV1BasicWhiffGuard]: true as const } : {}),
     });
@@ -4156,6 +4164,7 @@ export class WorldSim {
       /** 武器 ID;缺省从 wearing 里自动识别。语义同 `wearing`,见上。 */
       weaponId?: number;
       [ordinaryV1BasicWhiffGuard]?: true;
+      [ordinaryV1TimedSkillLife]?: true;
       /**
        * 显式技能(测试夹具)。生产形态见下面的 `useSkill` —— 别再让客户端自报
        * 一整份 `SkillDef`(CR-14 U1 同族:自带合法数值就能凭空放技能)。
@@ -4367,6 +4376,12 @@ export class WorldSim {
     const dueCount = timing === null ? 1 : dueSkillTicks(timing, 0).length;
     const capture = skill === null && opts.useSkill !== true && dueCount === 1
       ? opts[nativeBasicWildlifeCapture] : undefined;
+    // The existing 716/718 delayed stages can only retain their original
+    // target life; no previously armed tick may follow an ID into a new body.
+    const ordinaryLife:PendingSkillTick['ordinaryLife']=opts[ordinaryV1TimedSkillLife]===true&&
+      opts.skill===undefined&&
+      (weaponId===716&&skill?.key==='q_arrow_rain'||weaponId===718&&skill?.key==='q_meteor')&&tickScheduleSec.length>dueCount?
+      {runtime:rt,body:this.physics.bodies.get(mobId)??null,grid:this.grid,physics:this.physics,host:this.mobHost}:undefined;
     let result: PipelineDamageResult | null = null;
     let rawLossSum = 0;
     let totalDamage = 0;
@@ -4403,6 +4418,7 @@ export class WorldSim {
         mobId,
         kind,
         fromDeg,
+        ...(ordinaryLife===undefined?{}:{ordinaryLife}),
         attack: {
           attacker,
           weapon,
@@ -4563,6 +4579,10 @@ export class WorldSim {
   private landSkillTick(t: PendingSkillTick): number {
     const rt = this.mobHost.runtimeOf(t.mobId);
     if (rt === null || !rt.alive || rt.hp <= 0) return 0;
+    const life=t.ordinaryLife;
+    if(life!==undefined&&(life.runtime!==rt||life.body===null||life.body.id!==t.mobId||rt.id!==t.mobId||
+      life.grid!==this.grid||life.physics!==this.physics||life.host!==this.mobHost||
+      this.physics.bodies.get(t.mobId)!==life.body||!Number.isFinite(rt.hp)))return 0;
     const result = computeDamage({
       ...t.attack,
       target: this.mobTargetProfileOf(rt),
@@ -9707,6 +9727,10 @@ export class WorldSim {
    * (等级/装备)是**破坏玩家数据**的超范围动作,不属于"重建世界"。
    */
   private rebuildWorld(seed: number): void {
+    // These existing ordinary delayed segments own facts from the retiring
+    // world. Leave every other old queue unchanged.
+    if(this.skillTickQueue.some(t=>t.ordinaryLife!==undefined))
+      this.skillTickQueue=this.skillTickQueue.filter(t=>t.ordinaryLife===undefined);
     // Legacy wire/behavior survives rebuild, but old native proofs never cross world generations.
     this.npcLiveWorldPorts = new WeakSet<object>();
     this.npcLiveAttachment = { afterFrame: this.frameCount };

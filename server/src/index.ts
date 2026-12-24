@@ -833,7 +833,13 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
   }
   if (deps.overworld === true && deps.design !== true && host instanceof WorldSim) {
     bindOrdinaryV1TouchReviveContinuity(host);
-    if (swordSource === undefined) bindOrdinaryV1BasicWhiffGuard(host);
+    if (swordSource === undefined) {
+      // Only the actual original default assembler (self-opened Node file
+      // or its explicit no-DB play --memory path), never an injected DbLike.
+      const originalTimedLife=roomId==='play'&&originalOrdinary===undefined&&deps.db===undefined&&
+        ((deps.memory===true&&db===null)||(ownConnection!==null&&hasOriginalNodeSqliteAdapter(ownConnection)));
+      bindOrdinaryV1BasicWhiffGuard(host,originalTimedLife);
+    }
   }
   // The existing play --memory overworld has a real original room, but no file-settlement guard.
   if (roomId === 'play' && deps.memory === true && deps.db === undefined && db === null &&
