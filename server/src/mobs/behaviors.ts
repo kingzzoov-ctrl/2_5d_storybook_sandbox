@@ -9,6 +9,7 @@
 
 import type { MobDef } from '../../../shared/types/entities.ts';
 import { MobBehavior } from '../../../shared/types/entities.ts';
+import { ORIGINAL_VALLEY_CRAB_PINCH } from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 import { MobFsm, MobFsmState, steer45 } from './fsm.ts';
 import { circleWarn, DEG, ringWarn, unit, type WarnGeom } from './geometry.ts';
 
@@ -452,6 +453,14 @@ export class BeaverAi extends BaseMobAi {
 
 /* ═════════════════════ 6. 铁钳河蟹 ═════════════════════ */
 
+// A geometry is an original pinch only when this exact stock AI made it for
+// this life. The generic FSM also makes circles; that is not the same cast.
+const originalCrabPinchSources = new WeakMap<WarnGeom,Readonly<{life:MobRuntime;serial:number}>>();
+export function originalCrabPinchSerial(life:MobRuntime,geom:WarnGeom):number|null {
+  const cast=originalCrabPinchSources.get(geom);
+  return cast?.life===life&&cast.serial===life.mem.pinchCount?cast.serial:null;
+}
+
 export class CrabRiverAi extends BaseMobAi {
   tick(rt: MobRuntime, world: MobWorld, _dt: number): WarnGeom[] {
     const p = this.nearest(rt, world);
@@ -467,7 +476,10 @@ export class CrabRiverAi extends BaseMobAi {
       rt.mem.pinchCd = 3.0;
       rt.mem.pinchCount = (rt.mem.pinchCount ?? 0) + 1;
       rt.mem.grabbing = 1;
-      return [circleWarn(rt.x + to.x * 1.0, rt.y + to.y * 1.0, 1.0, 0.6)];
+      const pinch=circleWarn(rt.x + to.x * 1.0, rt.y + to.y * 1.0,
+        ORIGINAL_VALLEY_CRAB_PINCH.nativeRadius,ORIGINAL_VALLEY_CRAB_PINCH.nativeLeadSec);
+      originalCrabPinchSources.set(pinch,{life:rt,serial:rt.mem.pinchCount});
+      return [pinch];
     }
     rt.mem.pinchCd = Math.max(0, (rt.mem.pinchCd ?? 0) - 0.05);
     return [];
