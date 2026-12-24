@@ -27,7 +27,7 @@
 import { createHash } from 'node:crypto';
 import {
   BREED_TRAIT_POOL, GAME_DAY_MS, forwardSeatPerson, isBoundOrdinaryFileNpcRoom, readBreedState,
-  archiveOrdinaryResidentBirth, confirmsKnownEarlierBornSeatParent, readForwardResidentBirth, recheckColdParentBirthRefsForHandover,
+  archiveOrdinaryResidentBirth, confirmsKnownEarlierBornSeatParent, pinOriginalMarkedSeatHandoverPhase, readForwardResidentBirth, recheckColdParentBirthRefsForHandover,
   withBreedState, withForwardSeatOrigin,
 } from './npc_breed.ts';
 import type { BreedGenes } from './npc_breed.ts';
@@ -247,20 +247,27 @@ export function backfillLives(store: LivingWorldStore, roomId: string, nowMs: nu
  */
 function handOver(
   store: LivingWorldStore, seat: NpcRow, life: LifeState, heir: NpcRow | null, nowMs: number, forward = false,
+  requireNativeActive?: () => void,
 ): SeatHandover {
+  requireNativeActive?.();
   const generation = life.generation + 1;
   const roomId = seat.roomId;
   const heirState = heir === null ? null : readBreedState(heir.state);
   const origin = forward && heir !== null && heir.roomId === roomId && heir.stage === 'ADULT'
     ? readForwardResidentBirth(heir) : undefined;
   const predecessor = origin === undefined ? undefined : forwardSeatPerson(store, seat)?.personId;
+  requireNativeActive?.();
   const apprentice = heir === null ? apprenticeOf(roomId, seat.npcId, generation) : null;
 
   if (heir !== null) {
     const bequest: ItemStack[] = store.npcItems(heir.npcId);
+    requireNativeActive?.();
     for (const s of bequest) {
+      requireNativeActive?.();
       store.adjustNpcItem(heir.npcId, s.itemId, -s.count);
+      requireNativeActive?.();
       store.adjustNpcItem(seat.npcId, s.itemId, s.count);
+      requireNativeActive?.();
     }
     const cold = {
       npcId: heir.npcId,
@@ -274,17 +281,23 @@ function handOver(
       archivedAt: nowMs,
       epitaph: `接过了${seat.name}的位置`,
     };
+    requireNativeActive?.();
     if (origin === undefined) store.archiveNpc(cold);
     else archiveOrdinaryResidentBirth(store, heir, cold, 'seat-transfer');
+    requireNativeActive?.();
   }
 
   const seatedOrigin = origin === undefined ? undefined : recheckColdParentBirthRefsForHandover(store, origin, nowMs);
+  // An unavailable optional earlier-parent reference in a live root is
+  // still optional; a true automatic rollback cannot seat a second person.
+  requireNativeActive?.();
   const genes = heirState === null ? apprentice?.genes : heirState.genes;
   const state = genes === undefined ? seat.state : withBreedState(seat.state, { genes });
   const currentLife: LifeState = { generation, bornAtMs: nowMs, spanMs: lifeSpanMs(roomId, seat.npcId, generation) };
   const next = withLifeState(state, currentLife);
   const level = Math.max(1, heir?.level ?? 1, Math.floor(seat.level * LIFE_HEIR_LEVEL_KEEP));
   const xp = 0;
+  requireNativeActive?.();
   store.upsertNpc({
     ...seat,
     level,
@@ -293,9 +306,11 @@ function handOver(
     parents: heir === null ? [] : heir.parents.filter((p) => p !== seat.npcId),
     state: seatedOrigin === undefined ? next : withForwardSeatOrigin(seat, next, seatedOrigin, predecessor),
   });
+  requireNativeActive?.();
 
   /* 事件 id 含上一任的出生时刻:席位 `state.life` 万一丢过一次、代数从头数起,也不会撞上旧史册行(`CHRONICLE_EXISTS`)。 */
   const eventId = `life_${createHash('sha256').update(`${roomId}|${seat.npcId}|${generation}|${life.bornAtMs}|chronicle`).digest('hex').slice(0, 16)}`;
+  requireNativeActive?.();
   store.appendChronicle({
     eventId,
     roomId,
@@ -306,6 +321,7 @@ function handOver(
     actors: heir === null ? [seat.npcId] : [seat.npcId, heir.npcId],
     createdAt: nowMs,
   });
+  requireNativeActive?.();
   return {
     succession: { seatId: seat.npcId, generation, heirId: heir === null ? null : heir.npcId },
     committedXp: origin === undefined ? null : { roomId, seatId: seat.npcId, previousLife: life, currentLife, level, xp },
@@ -342,7 +358,8 @@ function succeedBoundOrdinarySeat(
           /* 已证冲突却无其他候补能交接时留原席；健康空池/纯托管阻塞仍走旧学徒兜底。 */
           if (heir === null && hasColdConflict) return null;
           if (heir !== null) attempt.heirId = heir.npcId;
-          return handOver(store, seat, life, heir, nowMs, true);
+          const active = heir === null ? undefined : pinOriginalMarkedSeatHandoverPhase(store, seat.roomId, heir, proof);
+          return handOver(store, seat, life, heir, nowMs, true, active);
         });
       } finally {
         proof.verifyExit?.();
