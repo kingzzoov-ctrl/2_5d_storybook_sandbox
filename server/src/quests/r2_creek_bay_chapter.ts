@@ -25,7 +25,7 @@ import {
 } from './r2_fixed_quest.ts';
 import { FluidKind, type FluidField } from '../world/fluid.ts';
 import {
-  nativeCreekPairRootWater,verifiesNativeCreekPairRoot,
+  nativeCreekPairRootSubmitter,nativeCreekPairRootWater,verifiesNativeCreekPairRoot,
   type NativeCreekPairChapter,type NativeCreekPairScope,
 } from './r2_creek_native_paired_order.ts';
 
@@ -1434,8 +1434,9 @@ export function installFormalCreekChapter<S>(options:{
     },
     complete(token,submitter,done) {
       if(pairScope===undefined)return false;
+      const owner=nativeCreekPairRootSubmitter(token,db,pairScope,done.partyId);
       const a=actor(submitter),water=nativeCreekPairRootWater(token,db,pairScope,done.partyId);
-      if(!a||water===null||done.fixedQuestId!==quest.id||done.members.length!==2||
+      if(!a||owner===null||a!==owner.actorId||water===null||done.fixedQuestId!==quest.id||done.members.length!==2||
          !done.members.some(m=>m.actorId===a)||done.members[0]?.actorId===done.members[1]?.actorId)return false;
       const s=replay(),pub=s.chapter.public;
       const commission=currentMinimumEvent(pub.publicRev-(pub.minimumSupply?1:0));
@@ -1451,8 +1452,11 @@ export function installFormalCreekChapter<S>(options:{
         if(!prep||!work||work.mode!==p.mode||p.preparationProofId!=='prepare:'+prep.eventId||
            p.workProofId!=='work:'+work.eventId)return false;
       }
-      // The original completed native pair's outbox and this C1 receipt are
-      // in the same exclusive root; false/throw undoes both. No idle reentry.
+      const sameSubmittingVisit=()=>actor(submitter)===a&&host.bodyOf(a)?.visit===owner.visit&&
+        actor(submitter)===a&&verifiesNativeCreekPairRoot(token,db,pairScope,'complete',done.partyId);
+      // The physical outbox and the C1 event must have exactly the same
+      // native submitter and visit. No changed seat or split credit.
+      if(!sameSubmittingVisit())return false;
       if(!pub.minimumSupply&&!append(s,commission))throw Error('Native Creek pair minimum must roll back');
       for(const m of done.members){
         if(s.fixed.players.get(m.actorId)?.preparedWith!==null)continue;
@@ -1465,7 +1469,7 @@ export function installFormalCreekChapter<S>(options:{
          done.members.some(m=>{
            const n=s.fixed.players.get(m.actorId)?.work;
            return n?.via!=='team'||n.id!==m.contribution?.workProofId;
-         })||!verifiesNativeCreekPairRoot(token,db,pairScope,'complete',done.partyId))
+         })||!sameSubmittingVisit())
         throw Error('Native Creek pair C1 receipt must roll back');
       return true;
     },
