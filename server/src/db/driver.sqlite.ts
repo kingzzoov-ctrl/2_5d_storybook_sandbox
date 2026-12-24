@@ -467,8 +467,9 @@ const originalOrdinaryPlayMarker='v1_original_ordinary_play_writer_v1';
 const originalOrdinaryPlayAdapterMode=Symbol('ordinary play native root');
 const originalFormalNativePhaseMode=Symbol('original formal owner native phase');
 const originalCreekPairNativePhaseMode=Symbol('original Creek pair native phase');
+const originalOrchardChapterNativePhaseMode=Symbol('original Orchard personal chapter native phase');
 type OriginalNativePhaseMode=typeof originalOrdinaryPlayAdapterMode|typeof originalFormalNativePhaseMode|
-  typeof originalCreekPairNativePhaseMode;
+  typeof originalCreekPairNativePhaseMode|typeof originalOrchardChapterNativePhaseMode;
 type OriginalOrdinaryAdapterControl={
   held:boolean;protected:boolean;ownPath:(()=>boolean)|null;nativePhase(active:boolean):boolean;protect():boolean;
 };
@@ -478,6 +479,8 @@ const originalOrdinaryAdapterControls=new WeakMap<SqlConnection,OriginalOrdinary
 const originalFormalNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
 // Dedicated fresh #854 alone; never lend formal, ordinary or terrain claims.
 const originalCreekPairNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
+// Existing scoped #845 native file, never a generic Orchard or travel grant.
+const originalOrchardChapterNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
 const ordinaryRootSqliteActions=[
   'SQLITE_OK','SQLITE_DENY','SQLITE_PRAGMA','SQLITE_ATTACH','SQLITE_DETACH',
   'SQLITE_TRANSACTION','SQLITE_SAVEPOINT','SQLITE_INSERT','SQLITE_UPDATE','SQLITE_DELETE','SQLITE_DROP_TABLE',
@@ -573,7 +576,8 @@ function buildNativeNodeSqliteConnection(db:NodeSqliteDb,selected?:OriginalNativ
   };
   const formalPhaseSelected=selected===originalFormalNativePhaseMode;
   const creekPairPhaseSelected=selected===originalCreekPairNativePhaseMode;
-  const requiresRealSelfOpenedPhase=formalPhaseSelected||creekPairPhaseSelected;
+  const orchardChapterPhaseSelected=selected===originalOrchardChapterNativePhaseMode;
+  const requiresRealSelfOpenedPhase=formalPhaseSelected||creekPairPhaseSelected||orchardChapterPhaseSelected;
   const selectedNativeGetter=requiresRealSelfOpenedPhase?Object.getOwnPropertyDescriptor(db,'isTransaction')?.get:undefined;
   const nativePhase=():boolean|undefined=>{
     if(!requiresRealSelfOpenedPhase)return db.isTransaction;
@@ -771,6 +775,7 @@ function buildNativeNodeSqliteConnection(db:NodeSqliteDb,selected?:OriginalNativ
   if(ordinary){
     if(formalPhaseSelected)originalFormalNativePhaseControls.set(connection,ordinary);
     else if(creekPairPhaseSelected)originalCreekPairNativePhaseControls.set(connection,ordinary);
+    else if(orchardChapterPhaseSelected)originalOrchardChapterNativePhaseControls.set(connection,ordinary);
     else originalOrdinaryAdapterControls.set(connection,ordinary);
   }
   nativeNpcJamSqliteFences.set(connection, npcJamFence);
@@ -1463,6 +1468,24 @@ export function allocateFreshR2TerrainSqlite(directory:string,owner:FreshR2Owner
   });
 }
 
+/** Connection primitive for the existing original personal Orchard allocator
+ * only. It retains the old exclusive terrain file format, without issuing a
+ * terrain/W0 token. The chapter owner still controls installation and visits. */
+export function allocateFreshOriginalOrchardChapterNativeSqlite(directory:string,owner:FreshR2Owner){
+  return allocateFreshR2Sqlite(directory,owner,'r2-sealed-terrain-',(db,raw,physical)=>{
+    const gate=originalOrchardChapterNativePhaseControls.get(raw);
+    const current=(active:boolean)=>{
+      try{
+        return !!gate&&Object.isFrozen(raw)&&SqliteDb.prototype.connection.call(db)===raw&&
+          gate.nativePhase(active)&&readOriginalNodeSqliteNativeTransactionActive(raw)===active&&
+          physical()&&gate.nativePhase(active)&&readOriginalNodeSqliteNativeTransactionActive(raw)===active;
+      }catch{return false;}
+    };
+    if(!current(false))throw Error('Original Orchard chapter requires its self-opened native phase');
+    return Object.freeze({db,current});
+  },undefined,originalOrchardChapterNativePhaseMode);
+}
+
 /** Separate unused author entry. Terrain/W0 allocations do not qualify for
  * it, and this token can never select the original terrain/W0 assemblies. */
 export function allocateFreshR2CreekPairSqlite(directory:string,owner:FreshR2Owner):
@@ -1644,10 +1667,14 @@ export function assertNotK8T1DryAllocationForOldLowlands(raw:SqlConnection):void
 function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
     prefix:'r2-sealed-terrain-'|'r2-creek-author-pair-'|'r2-original-formal-owner-'|'r2-dawn-residents-'|'v1-original-ordinary-play-'|'r2-k8-t1-dry-pair-',
     issue:(db:SqliteDb,conn:SqlConnection,current:()=>boolean)=>T,
-    sealOriginalFormalBeforeBootstrap?:(conn:SqlConnection,current:()=>boolean)=>void):T {
+    sealOriginalFormalBeforeBootstrap?:(conn:SqlConnection,current:()=>boolean)=>void,
+    orchardSelected?:typeof originalOrchardChapterNativePhaseMode):T {
   const ordinary=prefix==='v1-original-ordinary-play-';
   const originalFormal=prefix==='r2-original-formal-owner-';
   const originalCreekPair=prefix==='r2-creek-author-pair-';
+  const originalOrchardChapter=orchardSelected===originalOrchardChapterNativePhaseMode;
+  if(originalOrchardChapter&&prefix!=='r2-sealed-terrain-')
+    throw Error('Original Orchard chapter native phase cannot select another allocation');
   if((originalFormal||ordinary)!==(sealOriginalFormalBeforeBootstrap!==undefined))
     throw Error('Original managed allocation needs its exact native ownership stamp');
   if(!directory||!owner.id||!Number.isSafeInteger(owner.nowMs))throw Error('Explicit fresh R2 terrain allocation required');
@@ -1675,18 +1702,25 @@ function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
   const raw=new node.DatabaseSync(uri.href);
   try{
     const phase:OriginalNativePhaseMode|undefined=originalFormal?originalFormalNativePhaseMode:
-      originalCreekPair?originalCreekPairNativePhaseMode:ordinary?originalOrdinaryPlayAdapterMode:undefined;
+      originalCreekPair?originalCreekPairNativePhaseMode:originalOrchardChapter?originalOrchardChapterNativePhaseMode:
+      ordinary?originalOrdinaryPlayAdapterMode:undefined;
     const conn=selfOpenedNodeSqliteConnection(raw,phase);
-    if(ordinary||originalFormal||originalCreekPair){
-      const gate=(originalFormal?originalFormalNativePhaseControls:
-        originalCreekPair?originalCreekPairNativePhaseControls:originalOrdinaryAdapterControls).get(conn);
+    if(ordinary||originalFormal||originalCreekPair||originalOrchardChapter){
+      const gate=(originalFormal?originalFormalNativePhaseControls:originalCreekPair?originalCreekPairNativePhaseControls:
+        originalOrchardChapter?originalOrchardChapterNativePhaseControls:originalOrdinaryAdapterControls).get(conn);
       if(!gate)throw Error(originalFormal?'Original formal native phase was not attached':
-        originalCreekPair?'Original Creek pair native phase was not attached':'Original ordinary native phase was not attached');
+        originalCreekPair?'Original Creek pair native phase was not attached':
+        originalOrchardChapter?'Original Orchard chapter native phase was not attached':'Original ordinary native phase was not attached');
       gate.ownPath=()=>{
         try{return sameFile()&&lstatSync(file,{bigint:true}).nlink===1n;}
         catch{return false;}
       };
-      if(originalCreekPair)Object.freeze(conn);
+      if(originalCreekPair||originalOrchardChapter)Object.freeze(conn);
+      // This selected chapter may write its baseline only after genuine idle
+      // Node identity and physical custody are positively known.
+      if(originalOrchardChapter&&(gate.ownPath?.()!==true||!gate.nativePhase(false)||
+          readOriginalNodeSqliteNativeTransactionActive(conn)!==false))
+        throw Error('Original Orchard chapter needs a known idle native file before bootstrap');
     }
     const sameMain=()=>{
       try{
