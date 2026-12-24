@@ -142,6 +142,8 @@ import {
 } from '../ui/boss_hud.ts';
 import { ORDINARY_MEADOW_BOBO_P1 as BOBO_P1,readOrdinaryMeadowBoboP1Ring }
   from '../../../shared/content/ordinary_meadow_bobo_first_ring.ts';
+import { ORIGINAL_VALLEY_CRAB_PINCH,type OriginalValleyCrabRings }
+  from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 /* ★ 2026-11(第六轮审计 P1):`meta.partyMode/partyTimer/scoreA/scoreB` 此前
    **零读点**(`client/src` 命中 0)⇒ 派对/比分永远不上屏。判定(模式词表换算、
    文本拼装)全在 `ui/party_hud.ts`(纯函数、零 DOM ⇒ 可被 node 直接断言),
@@ -410,6 +412,7 @@ export interface BootHandle {
    * 从没调用过 ⇒ 昼夜钟退回本地占位钟(旧服务端 / 刚进页面,行为与接线前逐位相同)。
    */
   setServerClockHour: (hour: number, first: boolean) => void;
+  setOriginalValleyCrabRings:(frame:OriginalValleyCrabRings|null)=>void;
   /** 仅联机装配注入：当前 socket 已打开且 welcome 生效；不是地形或姿态收据。 */
   setNativeBossWarningLinkReady: (readReady: () => boolean) => void;
 }
@@ -2839,6 +2842,18 @@ export function boot(container: HTMLElement): BootHandle {
    *   玩家看到的还是同一个环,而且不报错。
    *   权威快照明确没有预警时不画；只有显式 demo 仍使用原来的示意环。
    */
+  let originalValleyCrabRings:OriginalValleyCrabRings|null=null;
+  const originalValleyCrabPolygons=()=>{
+    const snapshot=originalValleyCrabRings,room=authority.state,tick=room.meta.tick;
+    if(snapshot===null||authority.authorityStale||room.roomId!=='play'||tick<snapshot.tick)return [];
+    // This exact sidecar already comes from the current native body. A
+    // creature outside the old FULL can have only a partial wildlife delta
+    // locally; that must not erase its independently confirmed forecast.
+    const cam=cameraAtFocus();
+    return snapshot.rings.filter(w=>tick<w.endTick).map(w=>
+      buildTelegraph({shape:'CIRCLE',...w,chargeSec:ORIGINAL_VALLEY_CRAB_PINCH.nativeLeadSec,danger:.75},cam).screenOuter);
+  };
+
   const telegraphGeometry = (): { outer: { x: number; y: number }[]; inner: { x: number; y: number }[]; vertices: number } => {
     if (nativeBossWarningUnconfirmed()) return { outer: [], inner: [], vertices: 0 };
     const bv = bossView(), wave=meadowWaveOnAuthority();
@@ -3722,6 +3737,7 @@ export function boot(container: HTMLElement): BootHandle {
     const tg = telegraphGeometry();
     st.telegraphRing = tg.outer;
     st.telegraphInner = tg.inner;
+    st.valleyCrabWarnings=originalValleyCrabPolygons();
     /* ★ WS-FND-298:蓝图选区轮廓。拖拽期间面板被切换 / 关闭(迁移序号变了)⇒ 选区作废;
        轮廓用**本帧**的覆盖层相机(`cameraAtFocus()`,与预警圈同一台、288 已对齐真相机)算,
        没有选区时 `dragOutlineScreen` 返回 `[]`,覆盖层不画。 */
@@ -3801,6 +3817,7 @@ export function boot(container: HTMLElement): BootHandle {
     /* ★ WS-FND-254:服务端世界钟点的入口(`main.ts` 的 `onClock` 调它)。时间用 `performance.now()`:
        与 rAF 时间戳(`frameNowMs`)同一时基;rAF 时间戳偶尔比事件回调早几毫秒,`serverClockAt` 对此有保护(不倒退)。 */
     setServerClockHour: (hour, first) => { serverClockPush(serverClock, hour, performance.now(), first); },
+    setOriginalValleyCrabRings:(frame)=>{originalValleyCrabRings=frame;},
     setNativeBossWarningLinkReady: (readReady) => { nativeBossWarningLinkReady = readReady; },
     summary: () => ({
       /* ★ WS-FND-301:`cells` 与 HUD 那行**同一来源**,逐分支镜像 HUD 的写入(不造第二份状态):
