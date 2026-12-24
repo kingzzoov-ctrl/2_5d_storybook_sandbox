@@ -1444,8 +1444,8 @@ test('WT-08-54 生产路径:机械臂真的把地面货物投喂给设备', () =
   }));
   sim.wiring.addWire(8, 8, WireColor.GREEN);
   sim.addWireDrive(8, 8, WireColor.GREEN, true);
-  /* 投喂目标:斗柜 503(在 ARM_TARGETS 内),必须在 OBJ 层真实存在 */
-  sim.setCell(8, 6, { obj: 503 });
+  /* 投喂目标:汤锅 506。目前只有厨房三件(汤锅/披萨炉/厨台)真的收货,必须在 OBJ 层真实存在 */
+  sim.setCell(8, 6, { obj: 506 });
   /* 货物放在机械臂抓取半径内 */
   sim.setGroundItems([{ id: 151, x: 7, y: 8, count: 1 }]);
 
@@ -1458,6 +1458,26 @@ test('WT-08-54 生产路径:机械臂真的把地面货物投喂给设备', () =
     st.delivered > 0,
     `生产路径上机械臂应投喂成功,实际 delivered=${st.delivered}(为 0 说明未接线)`,
   );
+});
+
+test('WT-08-54b 生产路径:收不下货的设备不吞货,换上汤锅后投进去的仍是那一件', () => {
+  const sim = new WorldSim({ sizeCells: 32, mobs: false });
+  sim.wiring.addComponent(createComponent('arm1', 'LOGISTICS_ARM', 8, 8, {
+    state: { powered: 0, delivered: 0, idleCycles: 0 },
+  }));
+  sim.wiring.addWire(8, 8, WireColor.GREEN);
+  sim.addWireDrive(8, 8, WireColor.GREEN, true);
+  /* 斗柜 503 在 ARM_TARGETS 内但没有真实储物,收下就等于把货吞掉 */
+  sim.setCell(8, 6, { obj: 503 });
+  sim.setGroundItems([{ id: 151, x: 7, y: 8, count: 1 }]);
+  for (let i = 0; i < secondsToFastTicks(10); i += 1) sim.tick();
+  const st = sim.wiring.get('arm1')!.state;
+  eq(st.delivered, 0, '斗柜不收货 ⇒ 不许记成已投喂');
+
+  /* 地上只有这一件:换上汤锅后能投成,只可能是它还在臂上 */
+  sim.setCell(8, 6, { obj: 506 });
+  for (let i = 0; i < secondsToFastTicks(10); i += 1) sim.tick();
+  eq(st.delivered, 1, '臂上那一件没有丢,换上汤锅后投了进去');
 });
 
 test('WT-08-55 生产路径:采矿钻头真的按 10 秒周期产出矿石', () => {

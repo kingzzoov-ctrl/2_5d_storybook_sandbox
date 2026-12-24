@@ -651,21 +651,12 @@ test('WS13-5b-2 ★★ welcome 的字段集必须**覆盖**客户端 `WelcomeFra
         ⇒ 捕获从 `t:` **之后**开始 ⇒ `t` 恒被判成"漏发"(误报)。
      ⇒ 这是**解析器 bug,不是服务端缺陷**。改成从 `{` 之后整体捕获。 */
   const serverSrc = readFileSync(WS_SERVER_SRC, 'utf8');
-  /* ★ 2026-11-17:锚点必须钉在 **welcome 自己那个** `sendJson(c, {` 上。
-     原写法对**全文**跑 `/sendJson\(c,\s*\{([\s\S]*?)\n\s*\}\);/` ——
-     非贪婪只保证"最短",**不保证"是 welcome"**:鉴权上线后 `onHello` 里
-     第一个 `sendJson` 变成了 `reject`(缺声明那一支),而它的闭合 `});`
-     落在 `room.join({…})` 那行 ⇒ 捕获块 = reject + join,里面没有 `t: 'welcome'`
-     ⇒ 本断言红。这是**解析器脆弱**,不是服务端漏发(welcome 的字段一个没少,
-     下面仍逐字段比对)。
-     ⇒ 改成:先定位 `t: 'welcome'`,再回到它**前面最近的** `sendJson(c, {` 起捕。 */
-  const welcomeAt = serverSrc.indexOf("t: 'welcome'");
-  ok(welcomeAt >= 0, '应能定位服务端发出 welcome 的那句话');
-  const openAt = welcomeAt < 0 ? -1 : serverSrc.lastIndexOf('sendJson(c, {', welcomeAt);
-  ok(openAt >= 0, '应能定位服务端构造 welcome 的那段源码');
-  const m = openAt < 0
-    ? null
-    : /sendJson\(c,\s*\{([\s\S]*?)\n\s*\}\);/.exec(serverSrc.slice(openAt));
+  /* ★ 锚点必须钉在 **welcome 自己那个**对象上。
+     原写法对全文找第一个 `sendJson(c, {…});`,抓到过 `reject` 那一支;后来改成从 `t: 'welcome'`
+     往前找最近的 `sendJson(c, {`,而 welcome 现在先建成 `welcome = {…}` 再发送,
+     往前找会抓进一大段无关代码,里面任何 `名字:` 行都被当成"已发出"。
+     ⇒ 直接锚这个字面量。 */
+  const m = /\bwelcome = \{\n([\s\S]*?)\n\s*\};/.exec(serverSrc);
   ok(m !== null, '应能定位服务端构造 welcome 的那段源码');
   const body = m![1]!;
   ok(/t:\s*'welcome'/.test(body), '捕获到的应是 welcome 那个对象(w含 t)');
@@ -674,6 +665,8 @@ test('WS13-5b-2 ★★ welcome 的字段集必须**覆盖**客户端 `WelcomeFra
     const f = /^\s*([A-Za-z_$][\w$]*)\s*:/.exec(line);
     if (f !== null) sent.add(f[1]!);
   }
+  /* 可选字段是对象建好之后按条件补上的(`welcome.x = …`),同样算发出。 */
+  for (const f of serverSrc.matchAll(/\bwelcome\.([A-Za-z_$][\w$]*)\s*=(?!=)/g)) sent.add(f[1]!);
   const missing = welcomeF.filter((f) => !sent.has(f));
   eq(missing.length, 0,
     `★ 服务端 welcome **漏发**客户端要读的字段:${missing.join(',') || '(无)'}`

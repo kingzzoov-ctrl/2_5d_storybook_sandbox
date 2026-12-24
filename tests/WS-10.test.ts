@@ -3147,9 +3147,10 @@ test('US2-3:★伪造面板进不了结算(本任务的灵魂断言)', () => {
   /* ## 结构性证据:源码形参表(注释会漂移,形参不会) */
   const src = readFileSync(join(ROOT_DIR, 'server', 'src', 'sim', 'world_sim.ts'), 'utf8')
     .replace(/\r\n/g, '\n');
-  const sig = /attackMobAuthorized\(\s*([^)]*)\)/.exec(src);
+  /* 锚在**定义**上:同名调用处排在定义前面。注释先剥掉,里面会提到被禁的字段名。 */
+  const sig = /\n  attackMobAuthorized\(\n([\s\S]*?)\n  \): /.exec(src);
   ok(sig !== null, '找得到 attackMobAuthorized 的签名');
-  const params = sig![1]!;
+  const params = sig![1]!.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
   for (const bad of ['level', 'wearing', 'weaponId', 'comboMul']) {
     ok(!params.includes(bad),
       `权威入口形参里不得出现 ${bad}(实际: ${params.replace(/\s+/g, ' ').trim()})`);
