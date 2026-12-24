@@ -151,7 +151,7 @@
 
 **后辈原生工序证：** [#783](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/783) 已合：同一真实热成长成年后辈，原 native 本人全包、原两次实扣发及正常快拍终了才记私有工序证（甜莓3→果酱1）；未动原补偿、不接对白或新权限。仅静审，未运行。
 
-**本人终章返镇：** [#785](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/785) 已合：仅普通 V1 原生自开文件房同一本人真向海叔完成原终章，再实回晨曦镇见阿绘，才记个人收尾；无新奖励、旧档补记或支线改变。仅静审，未运行。 **返镇纪要实存：** [#959](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/959) 已合：阿绘的原会面只是见过；只在原本人冷账的返镇纪要真写入并读回后才报已存。未知不重做，后来的本人原对话可查已存纪要；原终章领赏不变，未运行。
+**本人终章返镇：** [#785](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/785) 已合：仅普通 V1 原生自开文件房同一本人真向海叔完成原终章，再实回晨曦镇见阿绘，才记个人收尾；无新奖励、旧档补记或支线改变。仅静审，未运行。 **返镇纪要实存：** [#959](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/959) 已合：阿绘的原会面只是见过；只在原本人冷账的返镇纪要真写入并读回后才报已存。未知不重做，后来的本人原对话可查已存纪要；原终章领赏不变，未运行。 [#962](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/962) 已合：写入和复读原纪要都核对实际 SQLite 事务状态；确认不了仍不报已存，也不重送。
 
 **M/N 当访实磨：** [#786](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/786) 已合：用户仅批准 M/N 当访真磨。原 J 同人五粒分签、老浆同班和本次全载实水轴俱证才在原同根扣该侧2粒麦、发1份粉及秤单，保种不动；未知停写、旧失败号不重磨，原型负载留待调校。默认不启、不开放 K、章或通行。仅静审，未运行。
 
@@ -213,7 +213,7 @@
 
 **居民同次一退一生：** [#834](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/834) 已合：普通原生同次名册中真实退隐与真实新生各自提交且原当前新生、床脚和冷证确定，才一次保留其余原居民活体、工时和待写经验；不合并两次原事务、不重复生育。仅静审，未运行。
 
-**绯樱 W0 竹棚本地往返：** [#835](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/835) 按用户窄批准已合：仅既有新专库同一真实 W0 本人沿原16格干路到竹棚、读取原 #516 牌框及原路返脚；同合法 MEMBER 或 OWNER，未授权者不新增步进，已授权者撤权仅保原已走的安全返路。原 W0/K、W2、任务、借具、奖励、普通入口不改，未启用或运行。
+**绯樱 W0 竹棚本地往返：** [#835](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/835) 按用户窄批准已合：仅既有新专库同一真实 W0 本人沿原16格干路到竹棚、读取原 #516 牌框及原路返脚；同合法 MEMBER 或 OWNER，未授权者不新增步进，已授权者撤权仅保原已走的安全返路。原 W0/K、W2、任务、借具、奖励、普通入口不改，未启用或运行。 [#963](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/963) 已合：旧「到过后返回」照报；只有同一个真实本人会话起步、现场真读原牌、再由原移动回原脚，才另报本访临时读返。失据不报成功，旧安全退不变；不存章、不启用或运行。
 
 **真出生前原床位与人数复核：** [#837](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/837) 已合：已有原普通生育的本房真实原锁内，在材料扣除前复核当前真实人口、原预订床槽和原新号活／冷档双无；真实满或占用保原拒绝，未知不签，不改原生育条件、费用、床槽或 R2。仅静审，未运行。
 
