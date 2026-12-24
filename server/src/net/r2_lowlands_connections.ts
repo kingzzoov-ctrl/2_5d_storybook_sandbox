@@ -18,6 +18,7 @@ import { assembleOriginalFormalExclusiveLowlandsRuntime, assembleR2LowlandsRunti
   type CreekKilnSouthAuthority,type CreekKilnSouthSelection } from './r2_lowlands_runtime.ts';
 import type { FormalDawnCreekDomain, TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 import type { OriginalOwnFormalLiveStatus,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
+import { describeOriginalOwnFormalCampaignWork } from './r2_original_own_campaign_work.ts';
 
 export type LowlandsGrant=Readonly<FormalDawnCreekDomain & {actorId:string;grantId:string}>;
 type Presence<C>=Readonly<{state:'live';connection:C}>|Readonly<{state:'grace'|'revoked'|'unknown'}>;
@@ -686,7 +687,14 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     ...(windpassBambooWalk?{windpassBambooWalk}:{}),
     attach,
     ...(formal===null?{}:{readOriginalFormalInstallation:()=>runtime.readOriginalFormalInstallation?.()??null,
-      readOriginalOwnFormalStatus,releaseOriginalFormalOwn}),
+      readOriginalOwnFormalStatus,
+      /** Same already published H/C and original file/body proof as the
+       * live status; describing a fixed card adds no send or action route. */
+      readOriginalOwnFormalCampaignWork(h:LowlandsHandle,c:C){
+        const own=readOriginalOwnFormalStatus(h,c);
+        return own===null?null:describeOriginalOwnFormalCampaignWork(own);
+      },
+      releaseOriginalFormalOwn}),
     /** An inert server-only read over this already-issued handle and matching
      * real direct-TLS connection. It is not a cacheable writer permission. */
     confirmOriginalPublishedCharacterWriter(h:LowlandsHandle,c:C):boolean {
