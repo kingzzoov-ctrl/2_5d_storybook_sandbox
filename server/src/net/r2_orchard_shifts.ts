@@ -28,8 +28,9 @@ const waiting=(reason:string)=>Object.freeze({status:'waiting' as const,reason})
 
 export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2NativeResidentRoomScope,
     dry:(x:number,y:number)=>boolean){
-  const {db,world:w,installation}=host,grid=w.grid;
-  const index=(x:number,y:number)=>w.fluid.index(x,y);
+  const {db,world:w,installation}=host,{grid,fluid,physics}=w;
+  const sameGround=()=>w.grid===grid&&w.fluid===fluid&&w.physics===physics;
+  const index=(x:number,y:number)=>fluid.index(x,y);
   const pins=desks.map(d=>plans[d].fixtures.map(({at:[x,y],obj})=>{
     const cx=Math.floor(x/CHUNK_W),cy=Math.floor(y/CHUNK_W),chunk=grid.getChunk(cx,cy);
     if(!chunk)throw Error('Missing Orchard station');
@@ -43,44 +44,81 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
     if(id===laojiang)return Math.floor(hour/2)%2===1?'west':'east';
     return id===ferryman?'ferry':null;
   }
-  // Reverse walking distances are built once per fixed destination. Only
-  // dry, unobstructed orthogonal neighbours can be next. Recheck both feet
-  // at every native movement step; a changed road cannot teleport a body.
+  // Pin each goal's original open connected graph at native roster mount.
+  // A later matching floor outside that original graph never becomes a new
+  // staff route. Inside it a current dry detour may replace a blocked route.
   const neighbours=(x:number,y:number):OrchardCell[]=>[[x,y-1],[x-1,y],[x+1,y],[x,y+1]];
-  const paths=new Map<OrchardCell,Map<number,OrchardCell>>();
-  const goals:OrchardCell[]=[...desks.map(d=>plans[d].at),scales];
-  for(const goal of goals){
-    if(!dry(...goal))throw Error('Missing Orchard shift foot');
-    const path=new Map<number,OrchardCell>([[index(...goal),goal]]);
+  function reversePath(goal:OrchardCell,inside?:(x:number,y:number)=>boolean){
+    const path=new Map<number,OrchardCell>();
+    if(!dry(...goal)||inside?.(...goal)===false)return path;
     const queue:OrchardCell[]=[goal];
+    path.set(index(...goal),goal);
     for(let i=0;i<queue.length;i++){
       const point=queue[i]!;
       for(const next of neighbours(...point)){
-        if(!dry(...next)||path.has(index(...next)))continue;
+        if(!dry(...next)||inside?.(...next)===false||path.has(index(...next)))continue;
         path.set(index(...next),point);
         queue.push(next);
       }
     }
-    if(!path.has(index(...ORCHARD_NODES.gate)))throw Error('Unreachable shift');
-    paths.set(goal,path);
+    return path;
   }
+  const originalPaths=new Map<OrchardCell,ReadonlyMap<number,OrchardCell>>();
+  for(const goal of [...desks.map(d=>plans[d].at),scales]){
+    const path=reversePath(goal);
+    if(!path.has(index(...ORCHARD_NODES.gate)))throw Error('Unreachable original Orchard shift');
+    originalPaths.set(goal,path);
+  }
+  // Most ticks follow the original path. Only a real obstruction on its
+  // complete chain pays for a replan, not every resident on every native tick.
+  function stillDryAlong(path:ReadonlyMap<number,OrchardCell>,at:OrchardCell,x:number,y:number){
+    const goal=index(...at);
+    let here=index(x,y);
+    for(let left=path.size;left>0;left--){
+      const step=path.get(here);
+      if(!step||!dry(...step))return false;
+      if(here===goal)return true;
+      here=index(...step);
+    }
+    return false;
+  }
+  const currentPaths=new Map<OrchardCell,Readonly<{frame:number;path:ReadonlyMap<number,OrchardCell>}>>();
+  const arrangements=new Map<string,{duty:Desk|'scales';frame:number}>();
   const arrivals=new Map<string,{desk:Desk;frame:number}>();
   const path:ResidentPath={
     next(body){
       arrivals.delete(body.npcId);
+      arrangements.delete(body.npcId);
       const duty=assignment(body.npcId);
-      if(!duty)return null;
+      if(!sameGround()||!duty||body.stage!=='ADULT'||!Number.isFinite(body.x)||!Number.isFinite(body.y))return null;
       const at=duty==='scales'?scales:plans[duty].at;
-      const x=Math.floor(body.x),y=Math.floor(body.y);
-      const next=paths.get(at)?.get(index(x,y));
-      if(!next||!dry(x,y)||!dry(...next))return null;
+      const x=Math.floor(body.x),y=Math.floor(body.y),frame=w.frame;
+      const original=originalPaths.get(at);
+      if(!Number.isSafeInteger(frame)||frame<0||!fluid.inBounds(x,y)||!original||!original.has(index(x,y)))return null;
+      // Only the original PATROL consumes this stationary target. Native
+      // rest, hunger, fear and conversation keep their normal decisions.
+      const wait={x:body.x,y:body.y};
+      if(!dry(x,y)||!dry(...at)||(duty!=='scales'&&!pins[desks.indexOf(duty)]!.every(pin=>pin())))return wait;
+      let next=original.get(index(x,y));
+      if(!stillDryAlong(original,at,x,y)){
+        let livePath=currentPaths.get(at);
+        if(!livePath||livePath.frame!==frame){
+          // Search all the way to the same goal, or a locally dry step may
+          // bounce between two squares without ever reaching the post.
+          livePath={frame,path:reversePath(at,(u,v)=>original.has(index(u,v)))};
+          currentPaths.set(at,livePath);
+        }
+        next=livePath.path.get(index(x,y));
+      }
+      if(!next||!dry(...next)||!dry(x,y)||w.frame!==frame||!sameGround())return wait;
+      arrangements.set(body.npcId,{duty,frame});
       return {x:next[0]+.5,y:next[1]+.5};
     },
     arrived(body){
-      const desk=assignment(body.npcId);
-      if(!desk||desk==='scales')return;
+      const desk=assignment(body.npcId),planned=arrangements.get(body.npcId);
+      if(!sameGround()||!desk||desk==='scales'||body.stage!=='ADULT'||!planned||planned.duty!==desk||planned.frame!==w.frame)return;
       const [x,y]=plans[desk].at;
-      if(dry(x,y)&&Math.hypot(body.x-x-.5,body.y-y-.5)<=.05)
+      if(dry(x,y)&&pins[desks.indexOf(desk)]!.every(pin=>pin())&&Math.hypot(body.x-x-.5,body.y-y-.5)<=.05)
         arrivals.set(body.npcId,{desk,frame:w.frame});
     },
   };
@@ -108,8 +146,9 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
         ownsKRoot?.(root)===true}),
       onDuty(now,key,id){
         const a=arrivals.get(id);
-        return !!a&&role(a.desk)===key&&assignment(id)===a.desk&&now.frame>=a.frame&&
-          now.frame-a.frame<TICK_HZ/NPC_LIVE_TICK_HZ;
+        return sameGround()&&!!a&&role(a.desk)===key&&assignment(id)===a.desk&&now.frame>=a.frame&&
+          now.frame-a.frame<TICK_HZ/NPC_LIVE_TICK_HZ&&dry(...plans[a.desk].at)&&
+          pins[desks.indexOf(a.desk)]!.every(pin=>pin());
       },
     });
     // One first-shift authorization, no public appointment command. No
