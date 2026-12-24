@@ -1220,6 +1220,33 @@ export function confirmsKnownEarlierBornSeatParent(
   }
 }
 
+/** Existing ordinary marked incoming handover only. This is the same
+ * original active/exit phase, never a transaction, recipient or new seat. */
+export function pinOriginalMarkedSeatHandoverPhase(
+  store: LivingWorldStore, roomId: string, incoming: NpcRow, proof: { verifyExit?: () => void },
+): (() => void) | undefined {
+  const conn = birthArchiveConnection(store, roomId);
+  const tagged = isRecord(incoming.state) && isRecord(incoming.state.breed) &&
+    Object.hasOwn(incoming.state.breed, 'nativeBirthV1');
+  if (!tagged || conn === undefined || ordinaryBornArchivePorts.get(store)?.strictNativeNode !== true) return undefined;
+  if (incoming.roomId !== roomId || incoming.stage !== 'ADULT' || !canFenceOriginalOrdinaryNpcJamConnection(conn))
+    throw Error('Original marked seat handover source unavailable');
+  // The original ranking proof, if already attempted, owns this same bound
+  // connection's exit; otherwise capture it for this old handover itself.
+  proof.verifyExit ??= () => {
+    if (!sameBoundOrdinaryBirthPhase(store, roomId, conn, false)) {
+      fenceOriginalOrdinaryNpcJamConnection(conn);
+      throw Error('Unknown original marked seat handover exit');
+    }
+  };
+  const active = () => {
+    if (!sameBoundOrdinaryBirthPhase(store, roomId, conn, true))
+      throw Error('Original marked seat handover lost its native root');
+  };
+  active();
+  return active;
+}
+
 /** Called after the incoming child's original archive in the same native handover root. */
 export function recheckColdParentBirthRefsForHandover(
   store: LivingWorldStore, birth: ForwardResidentBirth, handedOverAt: number,
