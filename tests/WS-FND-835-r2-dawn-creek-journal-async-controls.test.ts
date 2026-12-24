@@ -11,6 +11,13 @@ import { nodeSqliteConnection, type SqlConnection } from '../server/src/db/drive
 import { createR2CreekBayStore } from '../server/src/db/r2_creek_bay_store.ts';
 import { installDawnCreekJournalBrowserHosts } from '../server/src/sim/r2_dawn_creek_browser_host.ts';
 import type { DawnCreekJournalPassageOptions } from '../server/src/sim/r2_dawn_creek_passage.ts';
+import { after as gateAfter, afterEach as gateAfterEach } from 'node:test';
+
+/* 门禁按恰好一行「N/M 通过」核对断言数,认不出 `node:test` 自带的汇总。 */
+let gateTotal = 0;
+let gatePassed = 0;
+gateAfterEach((t) => { gateTotal += 1; if ('passed' in t && t.passed === true) gatePassed += 1; });
+gateAfter(() => console.log(`[WS-FND-835] ${gatePassed}/${gateTotal} 通过`));
 
 const scope = { contentKey: 'storybook-r2-preview@1', mapVersion: 'creek-bay-graybox@2',
   worldSaveId: 'sealed-journal-host-835', saveEpoch: 'fresh' } as const;
