@@ -1947,6 +1947,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       ...(orchardFirstKDrySeal?{packing:{
         ownsRoot:(s:S,root:object,request:string,phase:'active'|'recovery')=>
           drySeal?.ownsRoot(s,root as OriginalKDryRoot,request,phase)===true,
+        ownsHistoryRoot:(s:S,root:object,request:string)=>drySeal?.ownsHistoryRoot(s,root,request)===true,
         current:packingSeat,
         ownsDetachedRoot:(actor:string,visit:number,root:object,request:string)=>
           drySeal?.ownsDetachedRoot(actor,visit,root,request)===true,
@@ -1964,6 +1965,10 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       current:packingSeat,
       originalLocal:(s,root,request,phase)=>originalK.readForOwnedPacking(s,root,request,phase),
       originalLocalDetached:(actor,visit,root,request)=>originalK.readForDetachedPacking(actor,visit,root,request),
+      ownHistory:{
+        original:(s,root,k)=>originalK.readForOwnPackingHistory(s,root,k),
+        writer:(actor,visit)=>writers.pinOriginalPublishedWriter(actor,orchard,visit),
+      },
       detached:(actor,visit)=>revokedWriter(actor,orchard,visit),
       ferryman:(s,root)=>residents.ferryInOwnedRoot(s,root),
       holdWriters:()=>{kDrySealHeld=true;},
@@ -2734,6 +2739,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       sealAtK:(s:S,k:unknown,request:unknown)=>runKDrySeal(()=>drySeal!.actions.sealAtK(s,k,request),
         ()=>deny('orchard-k-dry-seal-in-progress')),
       reconcile:(s:S,request:unknown)=>runKDrySeal(()=>drySeal!.actions.reconcile(s,request),
+        ()=>deny('orchard-k-dry-seal-in-progress')),
+      readOwn:(s:S,k:unknown)=>runKDrySeal(()=>drySeal!.actions.readOwn(s,k),
         ()=>deny('orchard-k-dry-seal-in-progress')),
     })}:{}),
     nearbyResidents:residents?.nearby??null,

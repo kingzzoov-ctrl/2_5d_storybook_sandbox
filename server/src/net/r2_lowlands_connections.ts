@@ -844,6 +844,12 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
         try{return owner(h)?runtime.firstKDrySeal!.reconcile(h,request):deny('no-current-connection');}
         finally{busy=false;}
       },
+      readOwn(h:LowlandsHandle,k:unknown){
+        if(busy||draining)return deny('connection-busy');
+        busy=true;
+        try{return owner(h)?runtime.firstKDrySeal!.readOwn(h,k):deny('no-current-connection');}
+        finally{busy=false;}
+      },
     })}:{}),
     moveOwn:runtime.moveOwn,dawn:runtime.dawn,creek:runtime.creek,
     advance:()=>!draining&&!busy&&!(formal!==null&&originalOwnDepartureHeld)&&runtime.advance(),
