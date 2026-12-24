@@ -194,6 +194,26 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
     },ownsJRoot,ownsMillRoot,ownsKRoot);
     return shifts.actions;
   }
+  function readOwnedShiftConversation(s:S,desk:'west'|'east'|'ferry',actorId:string,visit:number){
+    return shifts?.ownedShiftForConversation(s,desk,actorId,visit)??null;
+  }
+  /** Pure final geometry after the original player/appointment/read authority
+   * has been resolved. Never use a cached wire/body, install or open a role. */
+  function finalShiftConversation(expected:Readonly<{personId:string;x:number;y:number;frame:number}>,
+      player:Readonly<{x:number;y:number;z:number;radius:number}>){
+    try{
+      if(!idle()||!here()||!attached()||!sealed()||!backed()||live.storeHealth().failing||
+          expected.frame!==world.frame||!inFrame(expected.frame)||player.z!==0||player.radius!==RADIUS_PLAYER||
+          !Number.isFinite(player.x)||!Number.isFinite(player.y)||!dry(Math.floor(player.x),Math.floor(player.y)))return null;
+      const d=defs.find(p=>p.id===expected.personId);
+      const body=d&&bodyOf(d.id,expected.frame);
+      if(!d||!body||body.npcId!==d.id||body.stage!=='ADULT'||body.x!==expected.x||body.y!==expected.y||
+          !dry(Math.floor(body.x),Math.floor(body.y))||Math.hypot(body.x-player.x,body.y-player.y)<=.5||
+          Math.hypot(body.x-player.x,body.y-player.y)>2.35||world.physics.isBlockedAt(player.x,player.y,player.radius)||
+          losBlocked(player.x,player.y,body.x,body.y,(x,y)=>!dry(x,y))||!idle())return null;
+      return Object.freeze({id:d.id,name:d.name,frame:expected.frame});
+    }catch{return null;}
+  }
   function farmInOwnedRoot(s:S,root:object){return shifts?.farmInOwnedRoot(s,root)??null;}
   function millInOwnedRoot(s:S,side:'west'|'east',root:object){return shifts?.millInOwnedRoot(s,side,root)??null;}
   function ferryInOwnedRoot(s:S,root:object){return shifts?.ferryInOwnedRoot(s,root)??null;}
@@ -216,5 +236,5 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
       return true;
     }finally{flushing=false;}
   }
-  return {stop,finish,nearby,startShifts,farmInOwnedRoot,millInOwnedRoot,ferryInOwnedRoot};
+  return {stop,finish,nearby,startShifts,readOwnedShiftConversation,finalShiftConversation,farmInOwnedRoot,millInOwnedRoot,ferryInOwnedRoot};
 }
