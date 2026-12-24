@@ -564,6 +564,9 @@ import { BOSS_LIST } from '../../../shared/constants/bosses.ts';
    阶段产出(每阶段半径/角度/时长都是内容值,`phases.ts:156`)。编排层拿它当
    第三条 strike 通道 ⇒ 此前 Boss 的招式只对着空气(没有任何玩家侧结算)。 */
 import { skillWarnGeoms } from '../bosses/phases.ts';
+import { OrdinaryMeadowBoboP1Timeline } from '../bosses/ordinary_meadow_bobo_first_ring.ts';
+import { ORDINARY_MEADOW_BOBO_P1 as BOBO_P1, ORDINARY_MEADOW_BOBO_P1_SHOWN_OUTER }
+  from '../../../shared/content/ordinary_meadow_bobo_first_ring.ts';
 /* ★ WS-FND-123:Boss 预警几何的**世界词**与**线上词**之间的唯一映射点。
    `WarnShape` 是 `mobs/geometry.ts` 的五值词表(POINTER 是其中一个),`TelegraphShape`
    是 wire 的五值数字表(0..4);两侧都**不在这里重抄数字**。 */
@@ -1765,6 +1768,7 @@ export class WorldSim {
    * 从外面看不出区别。
    */
   lastBossTick: BossTickReport = { ticked: 0, phaseSwitched: [], stunEnded: [] };
+  private readonly ordinaryMeadowBoboWave=new OrdinaryMeadowBoboP1Timeline();
   /**
    * ★ R18:最近一次慢帧**因流体预算被打满而延后**的活跃格数。
    *
@@ -5516,7 +5520,7 @@ export class WorldSim {
    * 3 `telegraphEndTick` 是**绝对世界帧** = `frameCount + ceil(warnSec / DT)`,
    *   与 `applyPacket` 里 tick 的语义一致(帧号,不是秒)。
    */
-  bossHudSnapshots(): {
+  bossHudSnapshots(roomTick=this.frameCount): {
     id: string;
     bossId: string;
     phase: number;
@@ -5550,8 +5554,12 @@ export class WorldSim {
     }
     for (const snap of this.bossSnapshots()) {
       const st = this.bossRaid.stateOf(snap.bossId);
-      let best: WarnGeom | null = null;
-      if (st !== undefined) {
+      const timed=st!==undefined&&st.phaseIndex===0&&this.ordinaryMeadowBoboWave.selected(st);
+      const wave=timed?this.ordinaryMeadowBoboWave.warning(st,this.frameCount,this.nativeMeadowBoboFirstCourt()):null;
+      const due=wave===null?0:roomTick+(wave.dueFrame-this.frameCount);
+      const timedWire=wave!==null&&Number.isSafeInteger(roomTick)&&roomTick>=0&&due<=0xffffffff;
+      let best: WarnGeom | null = timedWire&&wave!==null?wave.geometry:null;
+      if (!timed&&st !== undefined) {
         let target = { x: st.x, y: st.y };
         let bestD = Infinity;
         for (const p of players) {
@@ -5573,8 +5581,8 @@ export class WorldSim {
         telegraphShape: best === null ? TelegraphShape.NONE : wireTelegraphShapeOf(best.kind),
         telegraphX: best === null ? 0 : best.cx,
         telegraphY: best === null ? 0 : best.cy,
-        telegraphR: best === null ? 0 : warnRadiusOf(best),
-        telegraphEndTick: best === null ? 0 : this.frameCount + Math.ceil(best.warnSec / DT),
+        telegraphR: best === null ? 0 : timedWire ? ORDINARY_MEADOW_BOBO_P1_SHOWN_OUTER : warnRadiusOf(best),
+        telegraphEndTick: best === null ? 0 : timedWire ? due : this.frameCount + Math.ceil(best.warnSec / DT),
       });
     }
     return out;
@@ -7129,6 +7137,8 @@ export class WorldSim {
           if (this.regionLookup(altar.x, altar.y) === 'meadow' && this.nativeAt(altar.x, altar.y) &&
               this.bossRaid.stateOf(def.id) === out.state) {
             this.meadowBoboReturnBodies.set(out.state, new WeakSet<object>());
+            if(this.nativeMeadowBoboFirstCourt()&&this.playerIds.has(actorId)&&me.id===actorId)
+              this.ordinaryMeadowBoboWave.enrollPaidSpawn(out.state);
           }
         } catch { /* No verified native return evidence; preserve the original successful reply. */ }
       }
@@ -10726,6 +10736,36 @@ export class WorldSim {
     return el;
   }
 
+  /** Same already-authored original meadow court, never a formal R2
+   * arena, another altar, fixture-only summon, public route or visit grant. */
+  private nativeMeadowBoboFirstCourt():boolean{
+    try{
+      if(this.roomId!==BOBO_P1.world||this.sizeCells!==512||!this.mobsOn||!this.collisionOn||
+          this.nativeObjAt===null||!ordinaryV1BasicWhiffGuardWorlds.has(this)||
+          BOSS_AI_RATE_HZ!==BOBO_P1.bossRateHz||MOB_AI_RATE_HZ!==BOBO_P1.bossRateHz)return false;
+      const {x,y}=BOBO_P1,cell=this.cellView(x,y);
+      return cell!==null&&!isFluidBase(cell.base)&&this.fluid.amountAt(x,y)===0&&
+        groundZOf(cell)===BOBO_P1.deckZ&&this.nativeAt(x,y)&&this.regionLookup(x,y)==='meadow'&&
+        this.altarList.some(a=>a.id===BOBO_P1.altar&&a.x===x&&a.y===y&&a.biome==='MEADOW');
+    }catch{return false;}
+  }
+
+  private tickBossesWithMeadowWave():void{
+    const st=this.bossRaid.stateOf(BOBO_P1.boss),serial=st?.casts;
+    this.lastBossTick=this.bossRaid.tickBosses(BOSS_AI_DT_SEC);
+    if(!st||serial===undefined||!this.ordinaryMeadowBoboWave.selected(st)||this.bossRaid.stateOf(BOBO_P1.boss)!==st)
+      return;
+    this.ordinaryMeadowBoboWave.afterNativeTick(st,serial,this.frameCount,this.nativeMeadowBoboFirstCourt(),()=>{
+      const bodies=new Map<string,DynamicBody>();
+      for(const id of this.playerIds){
+        const body=this.physics.bodies.get(id),v=this.vitals.get(id);
+        if(body?.id===id&&v&&Number.isFinite(v.hp)&&v.hp>0&&!this.isPlayerAfk(id)&&
+            [body.x,body.y,body.z].every(Number.isFinite))bodies.set(id,body);
+      }
+      return bodies;
+    });
+  }
+
   /** Boss 的技能几何(第三条 strike 通道,D3)。没有在场 Boss ⇒ 空数组。 */
   private bossStrikes(players: readonly { id: string; x: number; y: number; z: number }[]): PendingStrike[] {
     const out: PendingStrike[] = [];
@@ -10734,6 +10774,20 @@ export class WorldSim {
     for (const bossId of this.bossRaid.aliveIds()) {
       const st = this.bossRaid.stateOf(bossId);
       if (st === undefined) continue;
+      if(st.phaseIndex===0&&this.ordinaryMeadowBoboWave.selected(st)){
+        const ring=this.ordinaryMeadowBoboWave.consumeDue(st,this.frameCount,this.nativeMeadowBoboFirstCourt());
+        if(ring!==null){
+          const eligiblePlayers=new Set<string>();
+          for(const p of players){
+            const body=this.physics.bodies.get(p.id),atCast=ring.bodies.get(p.id),v=this.vitals.get(p.id);
+            if(body!==undefined&&body===atCast&&this.playerIds.has(p.id)&&!this.isPlayerAfk(p.id)&&
+                v&&Number.isFinite(v.hp)&&v.hp>0&&body.x===p.x&&body.y===p.y&&body.z===p.z&&
+                [p.x,p.y,p.z].every(Number.isFinite))eligiblePlayers.add(p.id);
+          }
+          if(eligiblePlayers.size>0)out.push({attackerId:bossId,attackerLevel:st.def.level,warn:ring.geometry,eligiblePlayers});
+        }
+        continue;
+      }
       /* 目标 = 最近的玩家(Boss 的招式本来就朝人放;`skillWarnGeoms` 要一个朝向点)。 */
       // 果冻王 P3 的朝向不能借用野怪刚体；候选顺序和下游实际受击表仍用原样。
       const jellySuction = bossId === 'boss_jelly_king' && st.phaseIndex === 2;
@@ -14038,7 +14092,7 @@ export class WorldSim {
            上一帧的世界状态,同帧内先让生物与世界结算完再推进 Boss,
            避免「谁先响应」取决于调用顺序。 */
         if (bossDue) {
-          this.lastBossTick = this.bossRaid.tickBosses(BOSS_AI_DT_SEC);
+          this.tickBossesWithMeadowWave();
         }
       } else {
         activeMobs = this.aoi.activeMobs.size;
