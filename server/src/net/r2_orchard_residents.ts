@@ -194,7 +194,7 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
     },ownsJRoot,ownsMillRoot,ownsKRoot);
     return shifts.actions;
   }
-  function readOwnedShiftConversation(s:S,desk:'west'|'east'|'ferry',actorId:string,visit:number){
+  function readOwnedShiftConversation(s:S,desk:'farm'|'west'|'east'|'ferry',actorId:string,visit:number){
     return shifts?.ownedShiftForConversation(s,desk,actorId,visit)??null;
   }
   /** Pure final geometry after the original player/appointment/read authority

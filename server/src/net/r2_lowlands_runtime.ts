@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
 import type { OriginalOwnFormalRegion,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
 import { ORCHARD_DAY_SHIFTS } from './r2_orchard_shifts.ts';
-import { ORCHARD_FIRST_GRAIN_RESERVATION } from './r2_orchard_j_reservation.ts';
+import { isActualNewOriginalJReserveReply,ORCHARD_FIRST_GRAIN_RESERVATION } from './r2_orchard_j_reservation.ts';
+import { r2RegionalResidentLifeFor } from '../npc/r2_regional_resident_life_content.ts';
 import { ORCHARD_FIRST_ROSTER } from './r2_orchard_first_roster.ts';
 import { isOrchardRoster, mountOrchardResidents, type OrchardRoster } from './r2_orchard_residents.ts';
 import { bindOrchardMills } from './r2_orchard_mills.ts';
@@ -2183,8 +2184,13 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   type CropReadWithAfterword=Exclude<CropRead,OwnCropReceipt>|(OwnCropReceipt&{
     readonly residentAfterword?:Readonly<{id:string;name:string;frame:number;line:string}>;
   });
-  type WheatWithAfterword=Omit<WheatActions,'crops'>&{readonly crops:Omit<WheatActions['crops'],'inspect'>&{
+  type JActions=NonNullable<WheatActions['crops']['grainReservation']>;
+  type JReserve=ReturnType<JActions['reserve']>;
+  type JAfterword=JReserve & Readonly<{residentAfterword?:Readonly<{id:string;name:string;frame:number;line:string}>}>;
+  type WheatWithAfterword=Omit<WheatActions,'crops'>&{readonly crops:
+      Omit<WheatActions['crops'],'inspect'|'grainReservation'>&{
     readonly inspect:(s:S,request?:unknown)=>CropReadWithAfterword;
+    readonly grainReservation?:Omit<JActions,'reserve'>&{readonly reserve:(s:S,request:string)=>JAfterword};
   }};
   function withPickupAfterword(actions:WheatActions,host:OrchardObservationHost<S>,
       nearby:NonNullable<typeof residents>['nearby']):WheatWithAfterword{
@@ -2216,8 +2222,43 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       }catch{return receipt;}
     }})});
   }
+  /** Only the existing original J reserve action may get a line. A lookup,
+   * duplicate request, cancel, reconciliation, old cold row or story/stock
+   * operation is not the newly published original receipt. */
+  function withJReserveAfterword(actions:WheatWithAfterword):WheatWithAfterword{
+    const j=actions.crops.grainReservation,rootedResidents=residents;
+    if(!j||!orchardGrainReservation||!shifts||!rootedResidents||chapterScope!==null)return actions;
+    return Object.freeze({...actions,crops:Object.freeze({...actions.crops,
+      grainReservation:Object.freeze({...j,reserve(s:S,request:string):JAfterword{
+        let pin:ReturnType<typeof pinOwnOrchardReceiptListener>=null;
+        try{pin=pinOwnOrchardReceiptListener(s);}catch{/* The old reserve is independent. */}
+        const receipt=j.reserve(s,request);
+        if(!pin||receipt.status!=='own-orchard-j-reservation'||receipt.state!=='reserved'||
+            receipt.request!==request||receipt.visit!==pin.visit||receipt.frame!==pin.frame||
+            !isActualNewOriginalJReserveReply(db,receipt))return receipt;
+        try{
+          const duty=rootedResidents.readOwnedShiftConversation(s,'farm',pin.actorId,pin.visit);
+          if(!duty||duty.status!=='on-duty'||duty.personId!=='r2-orchard-hezi'||duty.revision!==1||
+              duty.visit!==pin.visit||duty.frame!==pin.frame||!pin.current())return receipt;
+          const speaker=rootedResidents.finalShiftConversation(duty,pin.body);
+          if(!speaker||speaker.id!==duty.personId||!pin.current())return receipt;
+          // The #938 authored card contributes words only. It is never a
+          // posting, role, signup or chapter predicate.
+          const regional=r2RegionalResidentLifeFor(orchard,ORCHARD_MAP),site=ORCHARD_SITES.farmLedger;
+          const card=regional?.rows.find(r=>r.role==='orchard-grain-keeper'&&r.person===speaker.id);
+          if(regional?.provenance!=='original-seasonal-roster-only'||!card||card.name!==speaker.name||
+              card.clock!=='original-orchard-shift'||card.task!=='stage-two-loads'||
+              card.listener[0]!==ORCHARD_NODES.farm[0]||card.listener[1]!==ORCHARD_NODES.farm[1]||
+              card.post[0]!==Math.floor(duty.x)||card.post[1]!==Math.floor(duty.y)||
+              card.fixture[0]!==site.at[0]||card.fixture[1]!==site.at[1]||card.fixture[2]!==site.obj||
+              !pin.current())return receipt;
+          return Object.freeze({...receipt,residentAfterword:Object.freeze({...speaker,line:card.afterOwnProof})});
+        }catch{return receipt;}
+      }})
+    })});
+  }
   const firstWheat:WheatWithAfterword|null=wheat&&observations&&residents&&orchardResidents===ORCHARD_FIRST_ROSTER
-    ?withPickupAfterword(wheat.actions,observations,residents.nearby):wheat?.actions??null;
+    ?withJReserveAfterword(withPickupAfterword(wheat.actions,observations,residents.nearby)):wheat?.actions??null;
   /** Read the original own receipt near the actual resident, never wrap
    * grind/handoff, reconcile, another visit, a cold-only row or a writer. */
   function pinOwnOrchardReceiptListener(s:S){
