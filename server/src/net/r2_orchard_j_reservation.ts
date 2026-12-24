@@ -3,6 +3,13 @@ import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { dawnCreekTransactionState } from './r2_dawn_creek_formal_host.ts';
 
 export const ORCHARD_FIRST_GRAIN_RESERVATION='orchard-j-first-grain-reservation@1';
+const actualNewReserveReads=new WeakMap<object,SqlConnection>();
+
+/** Pure attribution for the exact reply just made by the original successful
+ * reserve call. Never use a cold/duplicate/recovered/released receipt as it. */
+export function isActualNewOriginalJReserveReply(db:SqlConnection,reply:unknown):boolean {
+  return typeof reply==='object'&&reply!==null&&actualNewReserveReads.get(reply)===db;
+}
 type Seat=Readonly<{actorId:string;visit:number}>;
 export type JGrain=Readonly<{issue:number;ordinal:1|2;pickupRequest:string;plant:number;visit:number}>;
 export type JStock=Readonly<{firstPickupRequest:string;through:number;digest:string;units:readonly JGrain[]}>;
@@ -220,7 +227,10 @@ export function bindOrchardJReservation<S>(host:Source<S>){
       if(!c)return idle()&&sameSeat(host.current(s,false),a)?out:deny('orchard-j-unavailable');
       held=c;
       host.pause(true);
-      return finish(c,b=>sameSeat(host.current(s,true),b));
+      const settled=finish(c,b=>sameSeat(host.current(s,true),b));
+      if(!releasing&&c.before===null&&settled.status==='own-orchard-j-reservation'&&settled.state==='reserved')
+        actualNewReserveReads.set(settled,db);
+      return settled;
     }catch{
       if(attempt.pending){held=attempt.pending;host.pause(true);return unknown();}
       return deny('orchard-j-unavailable');
