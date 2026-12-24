@@ -192,7 +192,7 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
     }
     return {retire:roles.retireInstance,
       // Display only, after the real read of the same actual listener's receipt.
-      ownedShiftForConversation:(s:S,desk:'west'|'east'|'ferry',actorId:string,visit:number)=>
+      ownedShiftForConversation:(s:S,desk:Desk,actorId:string,visit:number)=>
         inspect(s,desk,undefined,{actorId,visit}),
       farmInOwnedRoot:(s:S,root:object)=>{
       const fact=inspect(s,'farm',root);
