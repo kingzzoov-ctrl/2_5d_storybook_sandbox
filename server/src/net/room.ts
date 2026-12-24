@@ -150,7 +150,7 @@ import { claimOriginalOrchardMillInventory, claimOriginalOrchardKInventory, orch
   type OriginalOrchardInventoryScope, type OriginalOrchardMillBag, type OriginalOrchardKBag } from './r2_orchard_mill_inventory_scope.ts';
 import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
 import { canFenceOriginalOrdinaryNpcJamConnection,fenceOriginalOrdinaryNpcJamConnection,
-  hasOriginalNodeSqliteAdapter,isV1SwordNativeDb,SqliteDb } from '../db/driver.sqlite.ts';
+  hasOriginalNodeSqliteAdapter,isV1SwordNativeDb,readOriginalNodeSqliteNativeTransactionActive,SqliteDb } from '../db/driver.sqlite.ts';
 import { isSwordSourceWriter, type SwordCheckpoint, type SwordIssueDraft, type SwordSourceWriter } from '../db/v1_sword_issues.ts';
 import type { CurrentSwordUnits, SwordLedgerWrite } from '../db/v1_sword_custody.ts';
 import { bindNativeLongPlayerSnapshotOmission, WorldSim, type NativeBasicWildlifeHit } from '../sim/world_sim.ts';
@@ -5463,6 +5463,7 @@ export class RoomRuntime {
         if(quests[ORDINARY_FINALE_REPORT_ID]!==2||fact?.roomId!==this.id)return undefined;
         const sameFrame=()=>current()&&root.host.frame===worldFrame;
         if(fact.stage===2){
+          if(readOriginalNodeSqliteNativeTransactionActive(conn)!==false)return undefined;
           const version=conn.get('PRAGMA main.data_version',[])?.data_version;
           if(typeof version!=='number'||!Number.isSafeInteger(version)||!sameFrame()||
               SqliteDb.prototype.connection.call(root.db)!==conn||!hasOriginalNodeSqliteAdapter(conn))return undefined;
@@ -5470,7 +5471,8 @@ export class RoomRuntime {
           if((again.kind!=='canonical-empty'&&again.kind!=='canonical-positive')||
               again.ledger.quests[ORDINARY_FINALE_REPORT_ID]!==2||saved?.roomId!==this.id||saved.stage!==2||
               conn.get('PRAGMA main.data_version',[])?.data_version!==version||!sameFrame()||
-              !ordinaryFinaleTownNativeUsers(conn,root.file,false))return undefined;
+              !ordinaryFinaleTownNativeUsers(conn,root.file,false)||
+              readOriginalNodeSqliteNativeTransactionActive(conn)!==false)return undefined;
           return Object.freeze({seenNow:false,saved:true});
         }
         if(root.returned.has(actorId))return undefined; // Never re-submit an uncertain meeting.
@@ -5484,12 +5486,17 @@ export class RoomRuntime {
   private persistOriginalFinaleTownMeeting(root:OrdinaryFinaleTownPin,actorId:string,
       own:PlayerLedgerObservation,current:()=>boolean):boolean{
     const conn=root.connection,db=root.db;
+    const originalDb=()=>Object.getPrototypeOf(db)===SqliteDb.prototype&&
+      db.connection===SqliteDb.prototype.connection&&db.update===SqliteDb.prototype.update&&
+      db.transaction===SqliteDb.prototype.transaction&&SqliteDb.prototype.connection.call(db)===conn;
+    const samePhase=(active:boolean)=>conn.isTransactionActive?.()===active&&
+      readOriginalNodeSqliteNativeTransactionActive(conn)===active;
     let mayHaveEntered=false;
     try{
       const at=this.clock.nowMs();
-      if(!Number.isSafeInteger(at)||at<0||!current()||SqliteDb.prototype.connection.call(db)!==conn||
-          !hasOriginalNodeSqliteAdapter(conn)||!canFenceOriginalOrdinaryNpcJamConnection(conn)||
-          !ordinaryFinaleTownNativeUsers(conn,root.file,false))return false;
+      if(!Number.isSafeInteger(at)||at<0||!current()||!originalDb()||!samePhase(false)||
+          !canFenceOriginalOrdinaryNpcJamConnection(conn)||!ordinaryFinaleTownNativeUsers(conn,root.file,false)||
+          !samePhase(false))return false;
       const plan=draftOrdinaryFinaleTownColdReturn(own,this.id);
       if(!plan)return false;
       const row=()=>conn.get('SELECT id,inventory_json,updated_at FROM main.users WHERE id=?',[actorId]);
@@ -5501,13 +5508,13 @@ export class RoomRuntime {
           changes<0||changes>=Number.MAX_SAFE_INTEGER)return false;
       const oldTime=initial.updated_at;
       const same=(inside:boolean,json:string,stamp:number,total:number)=>{
-        if(!current()||SqliteDb.prototype.connection.call(db)!==conn||!hasOriginalNodeSqliteAdapter(conn)||
+        if(!current()||!originalDb()||!samePhase(inside)||
             !ordinaryFinaleTownNativeUsers(conn,root.file,inside))return false;
         const ownRow=row();
         return ownRow?.id===actorId&&ownRow.inventory_json===json&&ownRow.updated_at===stamp&&
           conn.get('PRAGMA main.data_version',[])?.data_version===version&&
           conn.get('SELECT total_changes() AS n',[])?.n===total&&current()&&
-          conn.isTransactionActive?.()===inside;
+          originalDb()&&samePhase(inside);
       };
       if(!same(false,plan.before,oldTime,changes))return false;
       mayHaveEntered=true;
@@ -5525,7 +5532,7 @@ export class RoomRuntime {
     finally{
       if(mayHaveEntered){
         let idle=false;
-        try{idle=SqliteDb.prototype.connection.call(db)===conn&&conn.isTransactionActive?.()===false;}
+        try{idle=SqliteDb.prototype.connection.call(db)===conn&&samePhase(false);}
         catch{/* The native phase is unknown. */}
         if(!idle)fenceOriginalOrdinaryNpcJamConnection(conn);
       }
