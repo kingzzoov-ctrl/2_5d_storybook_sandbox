@@ -863,17 +863,30 @@ const BORN_ARCHIVE_SQL = `CREATE TABLE ${BORN_ARCHIVE} (
   FOREIGN KEY (birth_npc_id) REFERENCES npc_genealogy(npc_id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID`;
 
-const ordinaryBornArchivePorts = new WeakMap<LivingWorldStore, { roomId: string; conn: SqlConnection }>();
+const ordinaryBornArchivePorts = new WeakMap<LivingWorldStore, { roomId: string; conn: SqlConnection; strictNativeNode: boolean }>();
 
 /** Only the ordinary self-opened file assembly supplies the lazy store's native connection. */
 export function bindOrdinaryBornArchive(store: LivingWorldStore, roomId: string, conn: SqlConnection): void {
   if (isBoundOrdinaryFileNpcRoom(store, roomId) && isLazyLivingWorldStoreOf(store, conn) &&
-      conn.nativeTransactionStatusSupported === true && !ordinaryBornArchivePorts.has(store)) ordinaryBornArchivePorts.set(store, { roomId, conn });
+      conn.nativeTransactionStatusSupported === true && !ordinaryBornArchivePorts.has(store)) {
+    ordinaryBornArchivePorts.set(store, { roomId, conn, strictNativeNode: hasOriginalNodeSqliteAdapter(conn) });
+  }
 }
 
 function birthArchiveConnection(store: LivingWorldStore, roomId: string): SqlConnection | undefined {
   const port = ordinaryBornArchivePorts.get(store);
   return port !== undefined && port.roomId === roomId && isBoundOrdinaryFileNpcRoom(store, roomId) ? port.conn : undefined;
+}
+
+/** Native phase proof for the previously bound, actual Node file only.
+ * Once recognized, a missing native identity may not fall back to JS depth. */
+function sameBoundOrdinaryBirthPhase(store: LivingWorldStore, roomId: string, conn: SqlConnection, active: boolean): boolean {
+  const port = ordinaryBornArchivePorts.get(store);
+  if (port === undefined || port.roomId !== roomId || port.conn !== conn || birthArchiveConnection(store, roomId) !== conn) return false;
+  try {
+    return conn.isTransactionActive?.() === active &&
+      (!port.strictNativeNode || readOriginalNodeSqliteNativeTransactionActive(conn) === active);
+  } catch { return false; }
 }
 
 function birthArchiveSchema(conn: SqlConnection): 'missing' | 'current' | 'unknown' {
@@ -1013,6 +1026,7 @@ function readCurrentOrdinaryBornAdult(
   const conn = birthArchiveConnection(store, roomId);
   if (conn === undefined || !birthNpcIdPattern.test(birthNpcId) || !Number.isSafeInteger(bornAtMs) || bornAtMs < 0) return null;
   try {
+    if (ordinaryBornArchivePorts.get(store)?.strictNativeNode === true && !sameBoundOrdinaryBirthPhase(store, roomId, conn, active)) return null;
     const schema = originalNativeRetireSchema(store, conn, roomId, active);
     if (schema === 'unknown') return null;
     const cold = schema === 'current'
@@ -1029,7 +1043,9 @@ function readCurrentOrdinaryBornAdult(
     const birth = parseForwardBirth(state.breed.nativeBirthV1, roomId);
     return birth !== undefined && birth.birthNpcId === birthNpcId && birth.bornAtMs === bornAtMs &&
       birth.parents.every((parent,i) => parent.seatId === parents[i]) &&
-      originalNativeRetireSchema(store, conn, roomId, active) === schema && conn.isTransactionActive?.() === active ? raw : null;
+      originalNativeRetireSchema(store, conn, roomId, active) === schema &&
+      (ordinaryBornArchivePorts.get(store)?.strictNativeNode === true
+        ? sameBoundOrdinaryBirthPhase(store, roomId, conn, active) : conn.isTransactionActive?.() === active) ? raw : null;
   } catch { return null; }
 }
 
@@ -1294,56 +1310,86 @@ export function advanceStages(store: LivingWorldStore, roomId: string, nowMs: nu
   const names = originals.map(([,name]) => name);
   const originalScope = 'name COLLATE NOCASE IN (' + names.map(() => '?').join(',') + ") OR tbl_name COLLATE NOCASE IN ('npcs','npc_genealogy')";
   const awake: string[] = [];
-  store.atomic(() => {
-    let schema: ReturnType<typeof birthArchiveSchema> = 'unknown';
-    try {
-      const files = conn.all('PRAGMA database_list', []);
-      if (isLazyLivingWorldStoreOf(store, conn) && conn.isTransactionActive?.() === true &&
-          files.filter(r => r.name === 'main').length === 1 && files.every(r => r.name === 'main' || r.name === 'temp') &&
-          conn.get('SELECT 1 FROM temp.sqlite_schema WHERE ' + originalScope + ' LIMIT 1', names) === undefined) {
-        const rows = conn.all('SELECT name,type,tbl_name,rootpage,sql FROM main.sqlite_schema WHERE ' + originalScope, names);
-        if (rows.length === originals.length && originals.every(([type,name,table,sql]) => sql !== undefined &&
-            rows.some(r => r.type === type && r.name === name && r.tbl_name === table &&
-              typeof r.rootpage === 'number' && Number.isSafeInteger(r.rootpage) && r.rootpage > 0 &&
-              (typeof r.sql === 'string' ? r.sql.replace(/\r\n/g, '\n') : r.sql) === sql))) schema = birthArchiveSchema(conn);
-      }
-    } catch { /* Optional native maturity proof unavailable; never promote its cached row. */ }
-    const noCold = (id: string) => schema !== 'unknown' &&
-      conn.get('SELECT 1 FROM main.npc_genealogy WHERE npc_id=?', [id]) === undefined &&
-      (schema === 'missing' || conn.get('SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=?', [id]) === undefined);
-    for (const r of due) {
-      if (!hasForwardTag(r)) {
+  // Only the trusted, originally bound Node file with a tagged batch gets
+  // the additional native phase stop. Legacy-only batches stay on their old path.
+  const strictNative = ordinaryBornArchivePorts.get(store)?.strictNativeNode === true;
+  const phase = (active: boolean) => sameBoundOrdinaryBirthPhase(store, roomId, conn, active);
+  const requireOriginalActive = () => {
+    if (strictNative && !phase(true)) throw Error('Original native growth root is unavailable');
+  };
+  if (strictNative && (!canFenceOriginalOrdinaryNpcJamConnection(conn) || !phase(false))) {
+    throw Error('Original native growth root is not idle');
+  }
+  try {
+    store.atomic(() => {
+      requireOriginalActive();
+      let schema: ReturnType<typeof birthArchiveSchema> = 'unknown';
+      try {
+        const files = conn.all('PRAGMA database_list', []);
+        if (isLazyLivingWorldStoreOf(store, conn) && conn.isTransactionActive?.() === true &&
+            files.filter(r => r.name === 'main').length === 1 && files.every(r => r.name === 'main' || r.name === 'temp') &&
+            conn.get('SELECT 1 FROM temp.sqlite_schema WHERE ' + originalScope + ' LIMIT 1', names) === undefined) {
+          const rows = conn.all('SELECT name,type,tbl_name,rootpage,sql FROM main.sqlite_schema WHERE ' + originalScope, names);
+          if (rows.length === originals.length && originals.every(([type,name,table,sql]) => sql !== undefined &&
+              rows.some(r => r.type === type && r.name === name && r.tbl_name === table &&
+                typeof r.rootpage === 'number' && Number.isSafeInteger(r.rootpage) && r.rootpage > 0 &&
+                (typeof r.sql === 'string' ? r.sql.replace(/\r\n/g, '\n') : r.sql) === sql))) schema = birthArchiveSchema(conn);
+        }
+      } catch { /* Optional native maturity proof unavailable; never promote its cached row. */ }
+      // A swallowed optional read failure can also have ended the actual root.
+      // No later legacy or tagged row may become its own autocommit write.
+      requireOriginalActive();
+      const noCold = (id: string) => schema !== 'unknown' &&
+        conn.get('SELECT 1 FROM main.npc_genealogy WHERE npc_id=?', [id]) === undefined &&
+        (schema === 'missing' || conn.get('SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=?', [id]) === undefined);
+      for (const r of due) {
+        requireOriginalActive();
+        if (!hasForwardTag(r)) {
+          const current = store.getNpc(r.npcId);
+          if (current === null || current.roomId !== roomId || current.stage !== 'CHILD' || hasForwardTag(current)) continue;
+          requireOriginalActive();
+          store.upsertNpc({ ...r, stage: 'ADULT' });
+          requireOriginalActive();
+          awake.push(r.npcId);
+          continue;
+        }
+        const origin = schema === 'unknown' ? undefined : readForwardResidentBirth(r);
+        if (origin === undefined || !Number.isSafeInteger(nowMs) || nowMs - origin.bornAtMs < CHILD_GROWTH_MS ||
+            conn.isTransactionActive?.() !== true || !noCold(r.npcId)) continue;
         const current = store.getNpc(r.npcId);
-        if (current === null || current.roomId !== roomId || current.stage !== 'CHILD' || hasForwardTag(current)) continue;
-        store.upsertNpc({ ...r, stage: 'ADULT' });
+        const currentBirth = current === null || !hasForwardTag(current) ? undefined : readForwardResidentBirth(current);
+        const before = conn.get('SELECT * FROM main.npcs WHERE npc_id=?', [r.npcId]);
+        if (current === null || current.npcId !== r.npcId || current.roomId !== roomId || current.stage !== 'CHILD' ||
+            currentBirth === undefined || !sameResidentBirth(origin, currentBirth) || before === undefined ||
+            before.npc_id !== r.npcId || before.room_id !== roomId || before.stage !== 'CHILD' ||
+            typeof before.state_json !== 'string' || typeof before.parents_json !== 'string' ||
+            conn.isTransactionActive?.() !== true) continue;
+        // Keep the original root, and change just the original stage column; no delete/replace or old field rewrite.
+        const coldSide = schema === 'current' ? ' AND NOT EXISTS (SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=?)' : '';
+        requireOriginalActive();
+        const changed = conn.run("UPDATE main.npcs SET stage='ADULT' WHERE npc_id=? AND room_id=? AND stage='CHILD'"+
+          ' AND state_json IS ? AND parents_json IS ? AND NOT EXISTS (SELECT 1 FROM main.npc_genealogy WHERE npc_id=?)' + coldSide,
+          [r.npcId,roomId,before.state_json,before.parents_json,r.npcId,...(schema === 'current' ? [r.npcId] : [])]);
+        const after = conn.get('SELECT * FROM main.npcs WHERE npc_id=?', [r.npcId]);
+        if (changed.changes !== 1 || !after || Object.keys(before).length !== Object.keys(after).length ||
+            !Object.entries(before).every(([k,v]) => Object.hasOwn(after,k) && Object.is(after[k], k === 'stage' ? 'ADULT' : v)) ||
+            !noCold(r.npcId) || conn.isTransactionActive?.() !== true) throw Error('Unconfirmed original native growth');
+        requireOriginalActive();
         awake.push(r.npcId);
-        continue;
       }
-      const origin = schema === 'unknown' ? undefined : readForwardResidentBirth(r);
-      if (origin === undefined || !Number.isSafeInteger(nowMs) || nowMs - origin.bornAtMs < CHILD_GROWTH_MS ||
-          conn.isTransactionActive?.() !== true || !noCold(r.npcId)) continue;
-      const current = store.getNpc(r.npcId);
-      const currentBirth = current === null || !hasForwardTag(current) ? undefined : readForwardResidentBirth(current);
-      const before = conn.get('SELECT * FROM main.npcs WHERE npc_id=?', [r.npcId]);
-      if (current === null || current.npcId !== r.npcId || current.roomId !== roomId || current.stage !== 'CHILD' ||
-          currentBirth === undefined || !sameResidentBirth(origin, currentBirth) || before === undefined ||
-          before.npc_id !== r.npcId || before.room_id !== roomId || before.stage !== 'CHILD' ||
-          typeof before.state_json !== 'string' || typeof before.parents_json !== 'string' ||
-          conn.isTransactionActive?.() !== true) continue;
-      // Keep the original root, and change just the original stage column; no delete/replace or old field rewrite.
-      const coldSide = schema === 'current' ? ' AND NOT EXISTS (SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=?)' : '';
-      const changed = conn.run("UPDATE main.npcs SET stage='ADULT' WHERE npc_id=? AND room_id=? AND stage='CHILD'"+
-        ' AND state_json IS ? AND parents_json IS ? AND NOT EXISTS (SELECT 1 FROM main.npc_genealogy WHERE npc_id=?)' + coldSide,
-        [r.npcId,roomId,before.state_json,before.parents_json,r.npcId,...(schema === 'current' ? [r.npcId] : [])]);
-      const after = conn.get('SELECT * FROM main.npcs WHERE npc_id=?', [r.npcId]);
-      if (changed.changes !== 1 || !after || Object.keys(before).length !== Object.keys(after).length ||
-          !Object.entries(before).every(([k,v]) => Object.hasOwn(after,k) && Object.is(after[k], k === 'stage' ? 'ADULT' : v)) ||
-          !noCold(r.npcId) || conn.isTransactionActive?.() !== true) throw Error('Unconfirmed original native growth');
-      awake.push(r.npcId);
+      requireOriginalActive();
+    });
+    if (strictNative ? !phase(false) : conn.isTransactionActive?.() !== false)
+      throw Error('Unknown original native growth outcome');
+    return awake;
+  } finally {
+    // A real unknown outer exit is held on the exact same adapter, not
+    // rolled back or replayed here; proven idle is not a success receipt.
+    if (strictNative && !phase(false)) {
+      fenceOriginalOrdinaryNpcJamConnection(conn);
+      throw Error('Unknown original native growth exit');
     }
-  });
-  if (conn.isTransactionActive?.() !== false) throw Error('Unknown original native growth outcome');
-  return awake;
+  }
 }
 
 /* ═════════════════════ 退隐 ═════════════════════ */
