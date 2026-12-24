@@ -223,7 +223,7 @@
 
 **溪湾本人岸工复账：** [#847](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/847) 已合：原 D3 本人同访已真实签收岸工、原材料确已用于该工及当前真实原供水都确认而 C1 漏记时，只在原同根恢复本人原准备/工作两事实；不给新签、物资、奖励、开门或借河狸／队友进度。仅静审，未运行。
 
-**夜窑原生写者共用：** [#849](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/849) 已合：单独提取夜窑已使用的私有写者，原停写、原合法迁移、本房日志和原人包策略不变，尚无其他区借此获得写权或启动。仅静审，未运行。
+**夜窑原生写者共用：** [#849](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/849) 已合：单独提取夜窑已使用的私有写者，原停写、原合法迁移、本房日志和原人包策略不变，尚无其他区借此获得写权或启动。仅静审，未运行。 [#982](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/982) 已合原 #831 夜窑选版的事务相位窄修：开始或继续原写前先读实际 SQLite 事务，结果不明即停同一原档，不重做或另发回执。仅原夜窑私档，不改入场、热风、产出或运输；未启用或运行。
 
 **手机四种原料理自用：** [#850](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/850) 已合：手机真实本人当前原包选择 #603–606 四种原有普通料理后，可按原真实触控调用原 USE_ITEM；原扣件、增益及桌面不变，未知不自动重复，不扩多人效果。仅静审，未做真机。
 
@@ -279,7 +279,7 @@
 
 **晨曦新专库四名首班居民：** [#843](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/843) 保留[作者资料](docs/R2-NPC-01-DAWN-FIRST-CAST.author.json)；[#898](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/898) 按窄批准合首装源码，仅阿岭、阿榫、鸽哨、灯穗四成人和原生首帧证据。未建库、未安装、未启用、未测试，不开放岗位、对白或普通入口。
 
-**河原 K 原地干封：** [#844](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/844) 按窄批准已合：原 K 本人同访两份原粉仍留在原托管，后续真帧且实际本人干脚与渡工原在岗均确认才追加本地干封；未知停写。不转移、返还、扣发、装船或运输，未启用或运行。 [#965](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/965) 已合：本人回同访原 K 干脚可查原封，不须再盖；只在同访原交托与封签都核实后确认，未明不作未封。
+**河原 K 原地干封：** [#844](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/844) 按窄批准已合：原 K 本人同访两份原粉仍留在原托管，后续真帧且实际本人干脚与渡工原在岗均确认才追加本地干封；未知停写。不转移、返还、扣发、装船或运输，未启用或运行。 [#965](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/965) 已合：本人回同访原 K 干脚可查原封，不须再盖；只在同访原交托与封签都核实后确认，未明不作未封。 [#980](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/980) 仅原 K 本地盖封须真落稳：起跳瞬间即使 z=0 也不算站稳。原货、查封、撤回和通路不变；未运行。
 
 **河原本人首磨四段：** [#845](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/845) 按窄批准已合：独立新私档只登记本人原首渡 G、H/F 与 M/N 实察、本人 J 原五粒分签、两侧实付磨粉原凭据四段。原普通/旧 W0/W1/K 选项不并装或借权，正式全章为空、无新奖励或通行，未启用或运行。
 
@@ -296,6 +296,10 @@
 [#973](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/973) 已合：原已选普通热出生 CHILD 不再因旧快脑持久化读到 ADULT 而绕真实成长证明；原脑/经验与数据库写式、合法冷加载、其他旧人不变。既有已提交成长回执仅同一原 Agent 留有限弱标复核，原8Hz调度每8真拍至多16次、真实当前在册及同出生两冷/原附件均正才升内存阶段，不重写成长或新增岗位、权限、家户。仅源码静审、未运行。
 
 [#976](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/976) 已合原真实普通自开 Node 文件的现有出生事务相位窄修：原床与亲生资格、两人原料扣、孩子与双亲更新保持原同批；可选旧出生前向证若未知但真实原根仍在，旧 fallback 仍旧；若原根已退则不写后续料／人。原退出不明只护同原 raw，不宣布出生或重复发料、误释放该次床，后续仍按原真实存档重读占床。不增生育、床位或家庭权限；未启、仅静审。
+
+[#978](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/978) 已合普通原自开 Node 文件已标出生者退隐的真实相位窄修：原可选输入核、每笔原遗赠扣发、原家谱写入和原退出必须仍同真实原根；退出不明仅原连接粘住，不换下一候补或发布退隐/释放床。原年龄、真实受领人和份额、正常托管跳过、未标及原家户范围保持，前向本人遗赠名单另留产品审。仅源码静审，未运行。
+
+[#981](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/981) 已合普通原自开 Node 文件已标来任的原接位相位窄修：原物资、真实 cold archive、可选旧亲生引用、既有席位行和纪年仍同原真实根；可选读若已丢原根，不再将旧 ref 缺据降为入座/纪年续写。原退出不明冻结同连接，不公示接位、原经验或旧重试；真正健康缺旧引用、原现任/前任排序、未标/学徒、原遗赠和家户权限保持。仅源码静审，未运行。
 
 **普通居民与战斗：** [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
