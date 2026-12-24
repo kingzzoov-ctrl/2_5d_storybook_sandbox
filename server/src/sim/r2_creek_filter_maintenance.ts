@@ -4,8 +4,10 @@
 import { createHash } from 'node:crypto';
 import { BaseFluid,Elevation } from '../../../shared/types/tile.ts';
 import { isSolidObj } from '../../../shared/world/passable.ts';
-import type { SqlConnection } from '../db/driver.sqlite.ts';
-import { openCreekWorkshopSupply,type CreekSupplyPortion } from '../db/r2_creek_workshop_supply.ts';
+import { BodyState,RADIUS_PLAYER } from '../../../shared/types/physics.ts';
+import { hasOriginalNodeSqliteAdapter,type SqlConnection } from '../db/driver.sqlite.ts';
+import { exactOriginalCreekWitnessTable } from '../db/r2_native_creek_witness_schema.ts';
+import { openCreekWorkshopSupply,hasOriginalCreekSupplyHandoffSchema,hasOriginalCreekSupplyLotSchema,type CreekSupplyPortion } from '../db/r2_creek_workshop_supply.ts';
 import type { CreekActionEvidence,CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
 import { captureCreekMaintenanceVisit,readCreekMaintenanceVisit,type CreekMaintenanceVisitAuthority }
   from '../quests/r2_creek_native_maintenance_visit.ts';
@@ -28,6 +30,8 @@ export interface CreekFilterMaintenanceHost<S>{
   ownRepairAccepted(actorId:string):boolean;
   latestMinimumCommission():CreekPublicCommission|null;
   readonly nativeMaintenanceVisit?:CreekMaintenanceVisitAuthority<S>;
+  /** Only the original formal native owner at this exact physical return bench. */
+  readonly pinOriginalFilterReturn?:(s:S,a:string)=>((active:boolean)=>boolean)|null;
   /** Explicit author pair only; reserve and its exact link roll back together. */
   readonly nativePairHold?:(session:S,workId:string)=>'solo'|'paired'|'unknown';
 }
@@ -40,6 +44,20 @@ const panels=Object.freeze(['intake-left','intake-right'] as const);
 const waterMouths=[[57,40],[48,43],[61,48]] as const;
 const gatePairs={repair:[[51,11],[56,40]],ecology:[[55,8],[58,40]],courier:[[54,11],[57,39]]} as const;
 const fields=['inlet','split','homes','nursery','nest'] as const;
+const originalFilterDdl=`CREATE TABLE IF NOT EXISTS r2_creek_d1_filter_order (
+    save TEXT NOT NULL,epoch TEXT NOT NULL,content TEXT NOT NULL,actor TEXT NOT NULL,
+    token TEXT NOT NULL,stage TEXT NOT NULL CHECK(stage IN ('sampled','held','installed','returned')),detail TEXT NOT NULL,
+    PRIMARY KEY(save,epoch,content,actor),UNIQUE(save,epoch,content,actor,token)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS r2_creek_d1_private_filter (
+    save TEXT NOT NULL,epoch TEXT NOT NULL,content TEXT NOT NULL,actor TEXT NOT NULL,token TEXT NOT NULL,
+    slot TEXT NOT NULL CHECK(slot IN ('intake-left','intake-right')),
+    object_id INTEGER NOT NULL CHECK(object_id=151),source_event TEXT NOT NULL,
+    CHECK(length(source_event)>0), PRIMARY KEY(save,epoch,content,actor,slot),
+    FOREIGN KEY(save,epoch,content,actor,token) REFERENCES r2_creek_d1_filter_order(save,epoch,content,actor,token)
+  ) STRICT;`;
+const originalSupplyRevDdl=`CREATE TABLE IF NOT EXISTS r2_creek_supply_revision(save TEXT,epoch TEXT,actor TEXT,rev INTEGER NOT NULL,
+      PRIMARY KEY(save,epoch,actor)) STRICT;`;
 function validReading(d:Reading|null|undefined){
   return !!d&&fields.every(k=>Number.isSafeInteger(d[k])&&d[k]>0)&&d.nest>=280&&d.nest<=650;
 }
@@ -54,18 +72,7 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
   const supply=openCreekWorkshopSupply(db,expected), prefix=[scope.worldSaveId,scope.saveEpoch,scope.contentRevision];
   const where='save=? AND epoch=? AND content=? AND actor=?';
   const ownKey=(a:string)=>[...prefix,a];
-  db.exec(`CREATE TABLE IF NOT EXISTS r2_creek_d1_filter_order (
-    save TEXT NOT NULL,epoch TEXT NOT NULL,content TEXT NOT NULL,actor TEXT NOT NULL,
-    token TEXT NOT NULL,stage TEXT NOT NULL CHECK(stage IN ('sampled','held','installed','returned')),detail TEXT NOT NULL,
-    PRIMARY KEY(save,epoch,content,actor),UNIQUE(save,epoch,content,actor,token)
-  ) STRICT;
-  CREATE TABLE IF NOT EXISTS r2_creek_d1_private_filter (
-    save TEXT NOT NULL,epoch TEXT NOT NULL,content TEXT NOT NULL,actor TEXT NOT NULL,token TEXT NOT NULL,
-    slot TEXT NOT NULL CHECK(slot IN ('intake-left','intake-right')),
-    object_id INTEGER NOT NULL CHECK(object_id=151),source_event TEXT NOT NULL,
-    CHECK(length(source_event)>0), PRIMARY KEY(save,epoch,content,actor,slot),
-    FOREIGN KEY(save,epoch,content,actor,token) REFERENCES r2_creek_d1_filter_order(save,epoch,content,actor,token)
-  ) STRICT;`);
+  db.exec(originalFilterDdl);
   function actor(s:S){const a=host.seatOf(s);return room()&&a?.region==='creek-bay'&&same(a.scope)&&key(a.actorId)?a.actorId:null;}
   function own(a:string):Order|null {
     const r=db.get('SELECT token,stage,detail FROM r2_creek_d1_filter_order WHERE '+where,ownKey(a));
@@ -123,6 +130,99 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
       dryStation:station,panels,publicRevision:d.visitRev});
   }
 
+  let returning=false;
+  // The existing approved owner can leave an unfitted strainer at its
+  // real bench without any current public-water or route grant. Stock and
+  // the private order change together, followed by native readback only.
+  function confirmedNativeReturn(s:S,a:string,r:CreekLiveWater){
+    const fail=()=>deny('filter-return-unavailable');
+    if(returning||db.isTransactionActive?.()!==false||!hasOriginalNodeSqliteAdapter(db))return fail();
+    returning=true;
+    try{
+      const body=r.world.physics.bodies.get(a),foot=r.world.playerPosition(a);
+      const current=host.pinOriginalFilterReturn?.(s,a);
+      if(!body||!foot||!current)return fail();
+      const isAtBench=()=>{
+        const now=r.world.playerPosition(a),v=r.world.vitalsOf(a);
+        return r.world.physics.bodies.get(a)===body&&!!now&&now.x===foot.x&&now.y===foot.y&&now.z===foot.z&&
+          body.id===a&&body.state===BodyState.NORMAL&&body.carriedBy===null&&body.carrying===null&&
+          body.vz===0&&body.radius===RADIUS_PLAYER&&v?.downed===false&&Number.isFinite(v.hp)&&v.hp>0&&
+          there(a,r,CREEK_D1_STATIONS.bench,502)&&!r.world.physics.isBlockedAt(foot.x,foot.y,body.radius);
+      };
+      const exact=()=>{
+        const schema=db.all("SELECT name,type,sql FROM main.sqlite_schema WHERE tbl_name COLLATE NOCASE='r2_creek_d1_filter_order'",[]);
+        const known=schema.find(o=>o.type==='table'&&o.name==='r2_creek_d1_filter_order');
+        const norm=(sql:string)=>sql.trim().replace(/;$/,'').replace(/^CREATE TABLE IF NOT EXISTS /,'CREATE TABLE ');
+        const pieces=originalFilterDdl.split(';');
+        const table=db.all("PRAGMA main.table_list('r2_creek_d1_filter_order')",[]),entry=table[0];
+        return schema.length===3&&table.length===1&&entry?.schema==='main'&&entry.name==='r2_creek_d1_filter_order'&&
+          entry.type==='table'&&entry.strict===1&&entry.wr===0&&typeof known?.sql==='string'&&
+          norm(known.sql)===norm(pieces[0]!)&&[1,2].every(i=>schema.some(o=>o.type==='index'&&
+            o.name==='sqlite_autoindex_r2_creek_d1_filter_order_'+i&&o.sql===null))&&
+          exactOriginalCreekWitnessTable(db,'r2_creek_d1_private_filter',pieces[1]!,true,true)&&
+          exactOriginalCreekWitnessTable(db,'r2_creek_supply_revision',originalSupplyRevDdl,true,true)&&
+          hasOriginalCreekSupplyHandoffSchema(db)&&hasOriginalCreekSupplyLotSchema(db);
+      };
+      const stable=(active:boolean)=>db.isTransactionActive?.()===active&&current(active)&&isAtBench()&&exact()&&
+        current(active)&&isAtBench()&&db.isTransactionActive?.()===active;
+      if(actor(s)!==a||room()!==r||!stable(false))return fail();
+      const orderRow=()=>db.get('SELECT token,stage,detail FROM main.r2_creek_d1_filter_order WHERE '+where,ownKey(a));
+      const first=orderRow(),before=own(a);
+      if(!before||before.stage!=='held'||!before.tie||!before.board||before.nativeWorkVisit!==undefined||
+          !/^d1-filter:[a-f0-9]{64}$/.test(before.token)||first?.token!==before.token||
+          first.stage!=='held'||typeof first.detail!=='string')return deny('no-held-own-filter');
+      const detail=first.detail,token=before.token,purpose=holdKind(before.tie),source=[scope.worldSaveId,scope.saveEpoch,a];
+      const held=()=>db.get('SELECT purpose,parts,stockRevision,state FROM main.r2_creek_supply_handoff '+
+        'WHERE save=? AND epoch=? AND actor=? AND id=?',[...source,token]);
+      const h=held(),revision=()=>db.get('SELECT rev FROM main.r2_creek_supply_revision WHERE save=? AND epoch=? AND actor=?',source)?.rev;
+      const rev=revision();
+      if(h?.state!=='held'||h.purpose!==purpose||typeof h.parts!=='string'||typeof rev!=='number'||
+          !Number.isSafeInteger(rev)||rev<1||rev>=Number.MAX_SAFE_INTEGER||typeof h.stockRevision!=='number'||
+          !Number.isSafeInteger(h.stockRevision)||h.stockRevision<1||h.stockRevision>rev)return fail();
+      const decoded:unknown=JSON.parse(h.parts);
+      if(!Array.isArray(decoded)||decoded.length<2||decoded.length>3||
+          !decoded.every(p=>p&&key(p.event)&&(p.item===106||p.item===151||p.item===160)&&
+            Number.isSafeInteger(p.count)&&p.count>0)||!partsMatch(decoded,before)||
+          new Set(decoded.map(p=>p.event)).size!==decoded.length)return fail();
+      const readLot=(event:string)=>db.get('SELECT item,remaining FROM main.r2_creek_supply_lot '+
+        'WHERE save=? AND epoch=? AND actor=? AND event=?',[...source,event]);
+      const lots=decoded.map((p:CreekSupplyPortion)=>{
+        const lot=readLot(p.event),q=lot?.remaining;
+        if(lot?.item!==p.item||typeof q!=='number'||!Number.isSafeInteger(q)||q<0||q>Number.MAX_SAFE_INTEGER-p.count)
+          throw Error('Original filter lot not readable');
+        return Object.freeze({...p,remaining:q});
+      });
+      const orderIs=(stage:'held'|'returned',text:string)=>{
+        const row=orderRow();
+        return row?.token===token&&row.stage===stage&&row.detail===text;
+      };
+      const holdIs=(stage:'held'|'released',n:number)=>{
+        const row=held();
+        return row?.state===stage&&row.purpose===purpose&&row.parts===h.parts&&row.stockRevision===h.stockRevision&&revision()===n;
+      };
+      const lotsAre=(released:boolean)=>lots.every(p=>{
+        const lot=readLot(p.event);
+        return lot?.item===p.item&&lot.remaining===p.remaining+(released?p.count:0);
+      });
+      const noPanel=()=>db.get('SELECT 1 FROM main.r2_creek_d1_private_filter WHERE '+where+' LIMIT 1',ownKey(a))===undefined;
+      const returned=JSON.stringify({...before,stage:'returned'});
+      const committed=()=>orderIs('returned',returned)&&holdIs('released',rev+1)&&lotsAre(true)&&noPanel();
+      if(!stable(false))return fail();
+      const result=db.transaction(()=>{
+        // The stock release's original nested commit is not a final reply.
+        if(!stable(true)||!orderIs('held',detail)||!holdIs('held',rev)||!lotsAre(false)||!noPanel())
+          throw Error('Changed original filter return');
+        const returnedLots=supply.release(a,token);
+        if(returnedLots.status!=='released'||db.run("UPDATE main.r2_creek_d1_filter_order SET stage='returned',detail=? WHERE "+
+          where+" AND token=? AND stage='held' AND detail=?",[returned,...ownKey(a),token,detail]).changes!==1||
+          !committed()||!stable(true))throw Error('Unconfirmed original filter return');
+        return true;
+      });
+      return result&&actor(s)===a&&room()===r&&stable(false)&&committed()&&stable(false)?
+        Object.freeze({status:'own-filter-parts-returned' as const}):fail();
+    }catch{return fail();}finally{returning=false;}
+  }
+
   return Object.freeze({
     sample(s:S,request:unknown){
       const a=actor(s),r=room(),m=r?meter(r):null;
@@ -159,6 +259,7 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
     return(s:S){
       const a=actor(s),r=room();
       if(!a||!r||!there(a,r,CREEK_D1_STATIONS.bench,502))return deny('return-to-own-actual-workbench');
+      if(host.pinOriginalFilterReturn)return confirmedNativeReturn(s,a,r);
       try{return db.transaction(()=>{
         const o=own(a);if(!o||o.stage!=='held')return deny('no-held-own-filter');
         const f=supply.release(a,o.token);if(f.status!=='released')return deny(f.reason);
