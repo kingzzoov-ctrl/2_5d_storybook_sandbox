@@ -27,7 +27,7 @@
 import { createHash } from 'node:crypto';
 import {
   BREED_TRAIT_POOL, GAME_DAY_MS, forwardSeatPerson, isBoundOrdinaryFileNpcRoom, readBreedState,
-  archiveOrdinaryResidentBirth, readForwardResidentBirth, recheckColdParentBirthRefsForHandover,
+  archiveOrdinaryResidentBirth, confirmsKnownEarlierBornSeatParent, readForwardResidentBirth, recheckColdParentBirthRefsForHandover,
   withBreedState, withForwardSeatOrigin,
 } from './npc_breed.ts';
 import type { BreedGenes } from './npc_breed.ts';
@@ -171,7 +171,7 @@ const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
  * 普通文件档在同一写锁下先剔除冷活 ID 冲突；它既不是未知关系，也不是空池。
  */
 function heirCandidates(
-  store: LivingWorldStore, seat: NpcRow, forward = false,
+  store: LivingWorldStore, seat: NpcRow, forward = false, proof?: { verifyExit?: () => void },
 ): { rows: NpcRow[]; hasColdConflict: boolean } {
   let hasColdConflict = false;
   const kids = store.listNpcs(seat.roomId, 'ADULT').filter((r) => {
@@ -190,7 +190,10 @@ function heirCandidates(
       if (birth.parents.some((p) => p.personId === current.personId)) return 0;
       const predecessor = current.predecessorPersonId;
       if (predecessor !== undefined && birth.parents.some((p) => p.seatId === seat.npcId && p.personId === predecessor)) return 1;
+      if (r.parents.includes(seat.npcId) && proof !== undefined && confirmsKnownEarlierBornSeatParent(store, seat, r, proof)) return 1;
     }
+    // Without original person evidence for that older occupation, the old
+    // seat-key comparison remains unchanged.
     return r.parents.includes(seat.npcId) ? 0 : 1;
   };
   const born = (r: NpcRow): number => readBreedState(r.state).bornAtMs ?? 0;
@@ -321,24 +324,29 @@ function succeedBoundOrdinarySeat(
   let initialIds: ReadonlySet<string> | undefined;
   for (;;) {
     const attempt: { heirId?: string } = {};
+    const proof: { verifyExit?: () => void } = {};
     try {
-      return store.atomic<BoundSeatSuccession>(() => {
-        const seat = store.getNpc(queued.npcId);
-        if (seat === null || seat.roomId !== queued.roomId || seat.stage !== 'ADULT' ||
-            readBreedState(seat.state).bornAtMs !== undefined) return null;
-        const life = readLifeState(seat.state);
-        if (life === undefined || life.generation !== expected.generation || life.bornAtMs !== expected.bornAtMs ||
-            life.spanMs !== expected.spanMs) return null;
-        /* 当前席本身冲突时也不能更替或借机签上新的本人身份。 */
-        if (store.getGenealogy(seat.npcId) !== null) return CONFIRMED_COLD_SEAT;
-        const { rows, hasColdConflict } = heirCandidates(store, seat, true);
-        const eligible = initialIds ??= new Set(rows.map((r) => r.npcId));
-        const heir = rows.find((r) => eligible.has(r.npcId) && !skipped.has(r.npcId)) ?? null;
-        /* 已证冲突却无其他候补能交接时留原席；健康空池/纯托管阻塞仍走旧学徒兜底。 */
-        if (heir === null && hasColdConflict) return null;
-        if (heir !== null) attempt.heirId = heir.npcId;
-        return handOver(store, seat, life, heir, nowMs, true);
-      });
+      try {
+        return store.atomic<BoundSeatSuccession>(() => {
+          const seat = store.getNpc(queued.npcId);
+          if (seat === null || seat.roomId !== queued.roomId || seat.stage !== 'ADULT' ||
+              readBreedState(seat.state).bornAtMs !== undefined) return null;
+          const life = readLifeState(seat.state);
+          if (life === undefined || life.generation !== expected.generation || life.bornAtMs !== expected.bornAtMs ||
+              life.spanMs !== expected.spanMs) return null;
+          /* 当前席本身冲突时也不能更替或借机签上新的本人身份。 */
+          if (store.getGenealogy(seat.npcId) !== null) return CONFIRMED_COLD_SEAT;
+          const { rows, hasColdConflict } = heirCandidates(store, seat, true, proof);
+          const eligible = initialIds ??= new Set(rows.map((r) => r.npcId));
+          const heir = rows.find((r) => eligible.has(r.npcId) && !skipped.has(r.npcId)) ?? null;
+          /* 已证冲突却无其他候补能交接时留原席；健康空池/纯托管阻塞仍走旧学徒兜底。 */
+          if (heir === null && hasColdConflict) return null;
+          if (heir !== null) attempt.heirId = heir.npcId;
+          return handOver(store, seat, life, heir, nowMs, true);
+        });
+      } finally {
+        proof.verifyExit?.();
+      }
     } catch (e) {
       if (attempt.heirId === undefined || !(e instanceof Error) || e.message !== 'ESCROW_OUTSTANDING') throw e;
       skipped.add(attempt.heirId);
