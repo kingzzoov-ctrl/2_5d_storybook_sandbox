@@ -175,7 +175,7 @@
 
 [#783](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/783) 已合：同一真实热成长成年后辈，原 native 本人全包、原两次实扣发及正常快拍终了才记私有工序证（甜莓3→果酱1）；未动原补偿、不接对白或新权限。仅静审，未运行。
 
-[#785](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/785) 已合：仅普通 V1 原生自开文件房同一本人真向海叔完成原终章，再实回晨曦镇见阿绘，才记个人收尾；无新奖励、旧档补记或支线改变。仅静审，未运行。
+[#785](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/785) 已合：仅普通 V1 原生自开文件房同一本人真向海叔完成原终章，再实回晨曦镇见阿绘，才记个人收尾；无新奖励、旧档补记或支线改变。仅静审，未运行。 [#959](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/959) 已合：原普通 V1 本人和阿绘真实会面后，仅同档同本人原纪要真落库并复读才报保存。未知不当完成、不重复结算；旧奖、支线、入口及原周期保存不变，未运行。
 
 [#786](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/786) 已合：用户仅批准 M/N 当访真磨。原 J 同人五粒分签、老浆同班和本次全载实水轴俱证才在原同根扣该侧2粒麦、发1份粉及秤单，保种不动；未知停写、旧失败号不重磨，原型负载留待调校。默认不启、不开放 K、章或通行。仅静审，未运行。
 
