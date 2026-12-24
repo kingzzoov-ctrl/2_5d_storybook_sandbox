@@ -38,10 +38,13 @@ export function prepareOriginalDawnPrivateHttps(choice:OriginalPrivateHttpsChoic
     '<button id="original-dawn-login-submit" type="submit" disabled>登录</button></form>'+
     '<p id="original-dawn-login-note" role="status">正在载入登录页。</p>'+
     '<noscript>启用 JavaScript 后才能登录。</noscript></main></body></html>';
-  return prepareOwnedOriginalHttps(choice,accounts,Object.freeze({
+  type NativeFinish=ReturnType<typeof chooseOriginalFormalDawnMobileService>['finishVacantOriginalNativeRooms'];
+  const exact:{finish:NativeFinish|null}={finish:null};
+  const prepared=prepareOwnedOriginalHttps(choice,accounts,Object.freeze({
     pagePaths:Object.freeze([nativeLoginDocument,playPath,browserAsset]),upgradePath:selected.socketPath,
   }),(controller)=>{
     const game=chooseOriginalFormalDawnMobileService(selected,originalFile,accounts,controller);
+    exact.finish=game.finishVacantOriginalNativeRooms;
     function handlePage(req:IncomingMessage,res:ServerResponse):boolean{
       if(req.url!==nativeLoginDocument)return game.handlePage(req,res);
       if(res.req!==req||res.headersSent||res.destroyed||res.writableEnded)return true;
@@ -64,5 +67,16 @@ export function prepareOriginalDawnPrivateHttps(choice:OriginalPrivateHttpsChoic
       },
       stop:game.stop,provePhysicalDrain:game.provePhysicalDrain,
     });
+  });
+  return Object.freeze({...prepared,
+    // Separate explicit trusted operator call. No HTTP, client, timer, or
+    // automatic configuration calls native close. A socket drain alone is
+    // never native room close, raw SQLite close or durable cold restart.
+    finishVacantOriginalNativeRooms():ReturnType<NativeFinish>{
+      const state=prepared.drainStatus(),run=exact.finish;
+      if(state==='not-started'||state==='pending')return Object.freeze({status:'pending' as const});
+      if(state!=='physical-only'||!run)return Object.freeze({status:'unknown' as const});
+      return run();
+    },
   });
 }
