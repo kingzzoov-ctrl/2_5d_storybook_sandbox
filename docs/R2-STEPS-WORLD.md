@@ -248,6 +248,8 @@
 > [#851](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/851) 已合：原夜窑实际关房提交确认后，同原未撤读权、同仍持有原生专库连接的本人可核终态帧与地块数；不是重开档、跨进程恢复、续访或写权，不启动房。仅静审，未运行。
 
 > [#856](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/856) 按窄批准已合：[潮盐 T3/T4 联合专库](R2-SALT-TIDE-PRIVATE-T3-T4-NATIVE.md)。仅限显式选择的新潮盐专库：同一原生房内分别核 T3 独立水口的真故障／放水和 T4 独立水闸守望，旧 480 水盆不动。原野怪实伤、倒下和回收保留，不发经验、掉落、赛局分或主线击杀事件。[#859](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/859) 仅本专库的本人首访从确证空包入席，不发起始礼包；普通版礼物不变。无通行、运输或普通入口，未建库、启用或运行。
+>
+> [#969](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/969) 只补原 T4 现场三类动作的身体证：真着地、完整原干足，原 #403 非实心格仅作真实脚圈邻地，不扩大原走路掩码。原干路和实际撤回、T3 水源、告警与写者范围不改，未开房、未运行。
 
 > 已合地图子项｜[#763](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/763) 已合：[夜窑与潮盐新版作者图](R2-WLD-05-KILN-SALT-MAINTENANCE-TERRAIN.md)新增 40/57 格真实干路与空置候货、维护脚，保原物、封口和潮盐静态原水。仅作者选择，不接实机/故障/正式交通，未运行。 整卡未勾。
 

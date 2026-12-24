@@ -44,10 +44,12 @@
 
 **本人和队伍待入账。** C1 用 `partyFor` 读取当前名单以核本人入队同意，用 `partyCompletion(eventId)` 读取已知事件在完成时冻结的名单版本和本人贡献。这两处都不能证明没有待入章工作。正式宿主须查全同一原件的本人工作和队伍贡献，包括此前访次或退队前已做、但尚未入章的工作。单纯签收、固定进度和个人章账均未记准备，不等于已出工。明确撤权且确认本人和队伍都无该件待入账工作，才返回 `revoked-no-pending-work`；仍获准、待入账、无法确定分别返回 `authorized`、`work-pending`、`unknown`。没有当前队伍、查不到事件、出箱覆盖不全、缺接口或读失败均不能当成无待办。当前只定义和转接受信回调，正式权限账和完整出箱尚未接；结果不明仅允许查账。
 
+**原 U 取回的成功回执。** [#972](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/972) 仅补已经选中正式原邮务的同一本人和同访：原 U #516 真干地身体落定，原同号已签收且从未消费；原撤权和出箱前置不变，使用实际原生事务确认原件与原 C1 补偿，提交后重读原头才报可去 P。接着本人仍须在 P 按同号走 [#955](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/955) 原显式归还。读取未知不算撤权或成功；不安装外部权限源、不新增入口或水权。
+
 | 本人状态 | 允许的动作与重入点 | 不允许的动作 |
 | --- | --- | --- |
 | 已签收，尚未工作 | 从 `creek.post.read(session)` 取 `consignmentSeq`，本人到 U (57,21) 才能调 `creek.post.reclaim(session, consignmentSeq)` | 换号、代领、离开实际格，或仅凭普通权限查询失败取件 |
-| 已取回，仍持有 | 读取同序号、`holding=true`、`returnOnly=true`。沿干岸回 P (37,48) 调 `creek.post.return(session)` | 再签、开闸、跨区、换线或取第二件 |
+| 已取回，仍持有 | 读取同序号、`holding=true`、`returnOnly=true`。沿干岸回 P (37,48) 亲自归还；已选正式原邮务用 `creek.post.return(session, consignmentSeq)`，其他既有路径仍按原接口 | 再签、开闸、跨区、换线或取第二件 |
 | 已在 P 交回 | 邮站不再有本人活件，章节 `conditions.courierReclaimed` 仍为真。到新路线真实工位调 `switchUnstartedRoute` | 迟到的领取动作直接重领、用旧签收做工作、绕过团队或托管检查 |
 | 结果未知 | 重读本人邮站和章节，按原件当前所在继续。两处矛盾时停止办理并对账 | 根据断线或没收到响应推断未提交，重发原件或清历史 |
 
