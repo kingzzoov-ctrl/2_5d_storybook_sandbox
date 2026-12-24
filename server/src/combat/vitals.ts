@@ -1180,6 +1180,8 @@ export interface PendingStrike {
   warn: WarnGeom;
   /** 伤害倍率(Boss 或精英可调)。 */
   mul?: number;
+  /** An already armed cast may use only its current original bodies. */
+  eligiblePlayers?: ReadonlySet<string>;
   /**
    * 本次攻击的**元素**(D4)。缺省 `'NONE'` ⇒ 抗性系数 1.0 ⇒ 与修前同值。
    *
@@ -1213,6 +1215,7 @@ export function resolveStrikes(
   for (const s of strikes) {
     checked += 1;
     for (const p of players) {
+      if(s.eligiblePlayers!==undefined&&!s.eligiblePlayers.has(p.id))continue;
       if (!warnHitsPlayer(s.warn, p.x, p.y, p.z)) continue;
       const key = `${s.attackerId}→${p.id}`;
       if (used.has(key)) continue;
