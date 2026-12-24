@@ -67,7 +67,7 @@ import { DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_region_content_registry.ts';
 import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
 import type { FormalCreekHost, CreekD2RecoveryPin, CreekMinimumWitnessPin, CreekNativeStoryBodyOperation,
-  CreekEarlyChapterPin, CreekNativeSwitchAccess } from '../quests/r2_creek_bay_chapter.ts';
+  CreekEarlyChapterPin, CreekNativeSwitchAccess, CreekOriginalCourierReclaimPin } from '../quests/r2_creek_bay_chapter.ts';
 import type { CreekMaintenanceVisitAuthority,CreekNativeMaintenanceKind,CreekNativeMaintenanceFact } from '../quests/r2_creek_native_maintenance_visit.ts';
 import { installNativeCreekPairedOrder,type NativeCreekPairSource } from '../quests/r2_creek_native_paired_order.ts';
 import { bindOrchardPersonalFirstChapter, ORCHARD_CHAPTER_FEET, ORCHARD_PERSONAL_FIRST_CHAPTER, ownsOrchardChapterRead,
@@ -970,7 +970,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
        dawnCreekTransactionState(db)!=='idle')return null;
     return post===null?'no-post':'mounted-post';
   }
-  function pinOwnEarlyChapterAction(s:S,a:string,operation:CreekNativeStoryBodyOperation|Readonly<{kind:'d2-original-return'}>):CreekEarlyChapterPin|null {
+  function pinOwnEarlyChapterAction(s:S,a:string,operation:CreekNativeStoryBodyOperation|
+      Readonly<{kind:'d2-original-return'|'d2-original-reclaim'}>):CreekEarlyChapterPin|null {
     if(dawnCreekTransactionState(db)!=='idle')return null;
     if((operation.kind==='d2-original-receive'||operation.kind==='d2-original-sluice'||
         (operation.kind==='accept'&&operation.route==='courier'))&&post?.allowsWork()!==true)return null;
@@ -996,6 +997,11 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     const atOriginalReceipt=()=>x===CREEK_POST_STATIONS.receive.foot[0]&&y===CREEK_POST_STATIONS.receive.foot[1]&&
       hasCreekPostWorkVitals(world,a)&&!!planFormalCreekPostStations(MAP,(tx,ty)=>grid.fieldsAt(tx,ty),
         (tx,ty)=>fluid.amountAt(tx,ty),true);
+    const atOriginalReclaim=()=>formal!==null&&hasOriginalNodeSqliteAdapter(db)&&atOriginalReceipt()&&
+      b.body.id===a&&b.body.state===BodyState.NORMAL&&world.bodyStateOf(a)===BodyState.NORMAL&&
+      b.body.carriedBy===null&&b.body.carrying===null&&b.body.z===0&&b.body.vz===0&&
+      b.body.radius===RADIUS_PLAYER&&world.terrainCollision===true&&physics.groundZAt(p.x,p.y)===0&&
+      !physics.isBlockedAt(p.x,p.y,b.body.radius)&&!live.minimumSupply&&live.publicRevision===0;
     const atOriginalIntake=()=>x===CREEK_POST_STATIONS.intake.foot[0]&&y===CREEK_POST_STATIONS.intake.foot[1]&&
       !!planFormalCreekPostStations(MAP,(tx,ty)=>grid.fieldsAt(tx,ty),(tx,ty)=>fluid.amountAt(tx,ty),true);
     const originalSluice=operation.kind==='d2-original-sluice'?
@@ -1025,6 +1031,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         (operation.kind!=='d1-original-install'||(isCreekD1ControlStand(actual,grid,fluid,terrain)&&
           live.minimumSupply&&live.publicRevision===operation.revision&&terrainRevision===operation.terrainRevision))&&
         (operation.kind!=='d2-original-return'||(formal!==null&&hasOriginalNodeSqliteAdapter(db)&&atOriginalIntake()))&&
+        (operation.kind!=='d2-original-reclaim'||atOriginalReclaim())&&
         (operation.kind!=='d2-original-receive'||atOriginalReceipt())&&
         (operation.kind!=='d2-original-sluice'||(atOriginalReceipt()&&originalSluice?.(inRoot)===true))&&
         (operation.kind!=='d3-original-survey'||originalSurvey?.(inRoot)===true)&&
@@ -1109,7 +1116,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     ...(formal===null?{}:{pinOriginalIntakeReturn(s:S,a:string){
       const intake=pinOwnEarlyChapterAction(s,a,Object.freeze({kind:'d2-original-return'}));
       return intake?.current??null;
-    }}),
+    },authorizeOriginalSluiceReclaim:mayReclaimOwnOriginalCourier}),
   });
   const workshop=bindCreekWorkshopSupply(db,{
     room:()=>validSave()?{domain:supplyScope,world}:null,save:()=>validSave()?supplyScope:null,
@@ -1638,6 +1645,16 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       return report();
     } finally {placing=false;}
   }
+  function mayReclaimOwnOriginalCourier(s:S,a:string,seq:number):boolean {
+    const current=crew(s);
+    if(!post||current?.actorId!==a||authority.currentSessionOf(a)!==s||
+       authority.courierRecoveryStatus?.(s,Object.freeze({...current}),seq)!=='revoked-no-pending-work')return false;
+    // A read failure or missing permission is not affirmative revocation.
+    const allowed=authority.mayOperateCourierSluice
+      ?authority.mayOperateCourierSluice(a):authority.mayOperatePublicWater(a);
+    return allowed===false&&!workshop.authority.hasHeldHandoff(a)&&repair.canReclaimBeforeFirstWater()&&
+      authority.currentSessionOf(a)===s&&crew(s)?.visit===current.visit;
+  }
   const buildDawnAndCreek=(construction?:Readonly<{ticket:OriginalFormalRoomConstruction;creek:RoomRuntime}>)=>assembleFormalDawnAndCreekOpening(options,{
     opened:()=>validSave()?{db,scope:domain,roomId}:null,
     ...(orchardRoomId===undefined&&chosen===null&&authorPair===null&&southOpen===null&&dawnPrivate===null&&
@@ -1704,18 +1721,15 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       pinOwnD3Recovery,
       ownD3C1Stamp:(s:S)=>shore.pinOwnD3C1Maintenance(s),
       routeChangeIsClear:(a,_from,to)=>routeChangeIsClear(a,to),
-      reclaimReceivedMail(s:S,a,seq){
-        const current=crew(s);
-        if(!post||current?.actorId!==a||authority.currentSessionOf(a)!==s||
-           authority.courierRecoveryStatus?.(s,Object.freeze({...current}),seq)!=='revoked-no-pending-work')return false;
-        // Do not reuse the ordinary fail-closed permission wrapper: an error
-        // reading permission must never authorize the reverse operation.
-        const allowed=authority.mayOperateCourierSluice
-          ?authority.mayOperateCourierSluice(a):authority.mayOperatePublicWater(a);
-        if(allowed!==false||workshop.authority.hasHeldHandoff(a)||!repair.canReclaimBeforeFirstWater()||
-           authority.currentSessionOf(a)!==s||crew(s)?.visit!==current.visit)return false;
-        return post.reclaimAtSluice(s,a,seq);
-      },
+      ...(formal===null?{}:{pinOwnOriginalCourierReclaim(s:S,a:string,seq:number):CreekOriginalCourierReclaimPin|null{
+        const activePost=post;
+        const body=pinOwnEarlyChapterAction(s,a,Object.freeze({kind:'d2-original-reclaim'}));
+        if(!activePost||!body||!body.current(false))return null;
+        return Object.freeze({visit:body.visit,current:body.current,
+          moveReceivedToReturnOnly:(lastPurePreimage:()=>boolean)=>
+            activePost.reclaimOriginalAtSluice(s,a,seq,()=>body.current(true),lastPurePreimage)});
+      }}),
+      reclaimReceivedMail:(s:S,a:string,seq:number)=>mayReclaimOwnOriginalCourier(s,a,seq)&&post?.reclaimAtSluice(s,a,seq)===true,
       partyFor:a=>authority.partyFor(a),partyCompletion:e=>authority.partyCompletion(e),
     },
   },writers.adapters[dawn],construction);
