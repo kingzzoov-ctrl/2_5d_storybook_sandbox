@@ -863,10 +863,14 @@ export function createNpcLive(
         ...breed, onRoster: (children) => { admitKids(children); breed.onRoster(children); },
         ...(nativeDialogue === undefined ? {} : {
           onDialogueRoster(children: readonly BreedChildDialogue[]) {
-            /* 驱动先刷新原走动名册，再送同房已提交阶段；这里只读 ID/阶段，不读台词、姓名或床。 */
-            for (const child of children) {
-              if (child.stage === 'ADULT' && kidRoster.has(child.npcId) && !roster.has(child.npcId)) {
-                kidSim.projectCommittedChildAdult(roomId, child.npcId);
+            // The real ordinary native store can project a live promotion
+            // only through onCommittedOrdinaryGrowth below. A dialogue list
+            // also includes unloaded/legacy rows, not an original live vote.
+            if (canReadHotCraft === undefined) {
+              for (const child of children) {
+                if (child.stage === 'ADULT' && kidRoster.has(child.npcId) && !roster.has(child.npcId)) {
+                  kidSim.projectCommittedChildAdult(roomId, child.npcId);
+                }
               }
             }
             nativeDialogue.call(this, children);
