@@ -40,7 +40,7 @@ import { TICK_HZ, DT, SIM_DT, SLOW_DT, BASE_MOVE_SPEED, secondsToTicks, BodyStat
    不读世界本身 —— 与 `regionAt` 同一份事实源,刷怪不会自己发明第二张群系地图。 */
 import { biomeAt, regionAt } from '../../../shared/world/design.ts';
 import { ITEM_BY_ID as CONTENT_ITEM_BY_ID, ITEM_LIST as CONTENT_ITEM_LIST } from '../../../shared/constants/items.ts';
-import { ItemCategory as ContentCategory } from '../../../shared/types/entities.ts';
+import { ItemCategory as ContentCategory, MobBehavior } from '../../../shared/types/entities.ts';
 import {
   blockedAt, canEnter, groundZOf, isDeepWater, isFluidBase, isSolidObj, slideMove, type CellView,
 } from '../../../shared/world/passable.ts';
@@ -10511,6 +10511,26 @@ export class WorldSim {
     }
     return null;
   }
+  /** The stock squirrel has no damaging species action. Keep its old
+   * movement/FSM timers; only its actual generic melee fallback in the
+   * original ordinary valley camp is not a damaging attack. */
+  private isOriginalValleySquirrelFallback(life:MobRuntime,w:WarnGeom):boolean{
+    if(life.def.id!=='mob_squirrel'||life.def.behavior!==MobBehavior.TAMEABLE||life.def.biome!=='VALLEY'||
+       this.roomId!=='play'||this.sizeCells!==512||!this.collisionOn||this.nativeObjAt===null||
+       !this.nativeBasicWildlifeStockRandom||!life.alive||!Number.isFinite(life.hp)||life.hp<=0||
+       this.mobHost.runtimeOf(life.id)!==life||mobDefOf(life.id)!==life.def||
+       this.playerIds.has(life.id)||this.mobBiome.get(life.id)!=='VALLEY')return false;
+    const body=this.physics.bodies.get(life.id),cast=life.fsm.telegraph,camps=this.campList;
+    if(!body||body.id!==life.id||camps===null||!cast||cast.geom!==w||!cast.fired||!cast.resolved||
+       w.kind!==WarnShape.CIRCLE||w.radius!==1.5||
+       ![life.x,life.y,body.x,body.y].every(Number.isFinite)||
+       this.regionLookup(Math.floor(life.x),Math.floor(life.y))!=='valley')return false;
+    const index=camps.findIndex(c=>c.region==='valley'&&c.biome==='VALLEY'&&
+      c.id.startsWith('camp_valley_')&&c.x===life.anchorX&&c.y===life.anchorY);
+    const occupied=index<0?undefined:this.campSeats[index]?.filter(s=>s.id===life.id);
+    return occupied?.length===1&&occupied[0]?.mobId===life.def.id;
+  }
+
   /**
    * 把本帧活跃生物产出的预警几何与玩家位置对照并结算。
    *
@@ -10538,6 +10558,7 @@ export class WorldSim {
       const rt = this.mobHost.runtimeOf(t.id);
       if (!rt || !rt.alive) continue;
       for (const w of t.warns) {
+        if (this.isOriginalValleySquirrelFallback(rt,w)) continue;
         /* ★ D4:放**生物的元素归属**(内容表 `MOB_ELEMENT_BY_ID` 的唯一出处)。
            没登记的生物是 `NONE` ⇒ 抗性系数 1.0 ⇒ 与修前逐字段相同。 */
         strikes.push({ attackerId: t.id, attackerLevel: rt.def.level, warn: w, element: this.elementOfAttacker(t.id) });
