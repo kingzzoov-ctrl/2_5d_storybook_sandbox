@@ -93,7 +93,7 @@
 
 **正式专档写者前置：** [#895](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/895) 合仅供未来明确选择的新专档来历核对：原 SQLite 在首次实际写前进入独占模式，正提交后才读回同文件、同所有者的标记。旧通用房、原晨曦和旧访次安装拒用该未装配格式。该改动本身不装配房间，也不接冷档或转移。
 
-**原低地双房装配前置：** [#908](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/908) 已合可选服务端源码，把原独占新档认领与可信同源 TLS 升级核对接到原晨曦、溪湾两房。只在同库同原预留内建立两房，不借已合私版；原低地不设默认启动。[#921](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/921) 已合显式选装的私用 HTTPS 监听及原晨曦登录调用源码；真实账号、证书、端口与浏览器产物尚未配置，未建库、开房、公开入口或测试。
+**原低地双房装配前置：** [#908](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/908) 已合可选服务端源码，把原独占新档认领与可信同源 TLS 升级核对接到原晨曦、溪湾两房。只在同库同原预留内建立两房，不借已合私版；原低地不设默认启动。[#921](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/921) 已合显式选装的私用 HTTPS 监听及原晨曦登录调用源码；真实账号、证书、端口与浏览器产物尚未配置，未建库、开房、公开入口或测试。 [#936](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/936) 已合选用正式原两房的空房终存源码：只有原私用监听和同一物理连接承载均已排空、晨曦与溪湾均确认无真人、旧访或待删，再由运营者显式调用原保存。只确认两原房数据库状态已关闭，不关闭 SQLite，不允许冷档恢复；宽限保留、未清席和结果不明均不当作空房。未运行。
 
 **普通主世界共用写者前置：** [#912](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/912) 已合原 `play` 主世界可选的单库独占写者，不另做炉或装备专档。结果不明就停同库写入，旧 `/ws` 和旧关停不能接管这个模式。[#916](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/916) 已合显式选装的本地账号和同源 HTTPS/WSS 源码：真实服务端核账号及原角色归属，确认同一实际连接与原 `play` 本人席位后，才送首画面、实包和地形，并接受原移动；原连接关闭只在本人断线快照确证后释放。 尚未接默认监听、选择页、正式终存、冷档接管或炉与木剑；未开账号、房间或服务，未安装新增依赖、运行或测试。 普通默认入口不变；正式启用前须锁定并验完完整依赖。
 
