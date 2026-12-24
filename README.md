@@ -229,7 +229,7 @@
 
 **夜窑原关房终态回读：** [#851](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/851) 已合：原夜窑实际关房提交确认后，同原未撤读权、同仍持有原生专库连接的本人可核终态帧与地块数；不是重开档、跨进程恢复、续访或写权，不启动房。仅静审，未运行。
 
-**溪湾本人下游水尺原见证：** [#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 已合：现有溪湾本人 C1 下游水尺原见证，仅核实际同人、当前访、原生房/身体/水尺及同原根的真提交；不加任务、物资、奖励、队伍或门，历史原读保持。仅静审，未运行。
+**溪湾本人下游水尺原见证：** [#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 已合：现有溪湾本人 C1 下游水尺原见证，仅核实际同人、当前访、原生房/身体/水尺及同原根的真提交；不加任务、物资、奖励、队伍或门，历史原读保持。仅静审，未运行。 [#951](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/951) 已合：仅显式选用的正式原双房，正写原本人水尺见证前还要本人在实际原干路着地、活着、未被抬或抬人。本人的原实工与真水仍各自核，旧已签只复读，不加公水权限、范围、奖励或入口。未运行或测试。
 
 **潮盐专库 T3/T4 联合玩法：** [#856](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/856) 按窄批准已合。[独立专库](docs/R2-SALT-TIDE-PRIVATE-T3-T4-NATIVE.md)保留两处真实独立水源。仅限显式选择的新潮盐专库：同一原生房内分别核 T3 独立水口的真故障／放水和 T4 独立水闸守望，旧 480 水盆不动。原野怪实伤、倒下和回收保留，不发经验、掉落、赛局分或主线击杀事件。[#859](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/859) 仅本专库的本人首访从确证空包入席，不发起始礼包；普通版礼物不变。无通行、运输或普通入口，未建库、启用或运行。
 
@@ -252,6 +252,8 @@
 **手机悬赏头顶标记：** [#865](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/865) 同本人实际原悬赏列表和背包读回，旧提示退去后等待旧刷新；不改变服务端、价格、奖励或权限，未运行。
 
 **溪湾 D1 原准备和实装出工：** [#867](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/867)／[#869](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/869) 原台真持料和真实地图边界，[#872](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/872)／[#873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/873) 原同号装板出工真提交、旧回补走原核法；不重扣、重开水或添加奖励。未运行。
+
+**溪湾 D1 私滤架原料退回：** [#952](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/952) 已合：正式原双房本人回原 #502 木工台后，只还自己的未装同批两板和原绳或两石；真实旧料行、一次库存修订和原单状态同时提交、读回才确认。可在没有当前开水许可时退旧料，不自动改线；未运行。
 
 **溪湾 D2 原收件与实开闸出工：** [#877](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/877) 原 U 真收同号件后写本人准备；[#883](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/883) 同一个人同号已准备且原水闸真开后，核原两闸和实际水页才写本人原出工。#840 旧晚签复账、原收退和独立公水同步保留，不重开水、不发奖。仅静审，未运行。
 
