@@ -6,6 +6,8 @@
 
 [QUE-00](R2-STEPS-STORY.md#r2-que-00) · [ENV-00](R2-STEPS-STORY.md#r2-env-00) · [QUE-01](R2-STEPS-STORY.md#r2-que-01) · [QUE-02](R2-STEPS-STORY.md#r2-que-02) · [QUE-03](R2-STEPS-STORY.md#r2-que-03) · [QUE-04](R2-STEPS-STORY.md#r2-que-04) · [QUE-05](R2-STEPS-STORY.md#r2-que-05) · [QUE-06](R2-STEPS-STORY.md#r2-que-06) · [QUE-07](R2-STEPS-STORY.md#r2-que-07)
 
+> [九区 29 个正篇工单动作与本人原据](../shared/content/r2_campaign_native_work.ts)：每场分真动作、其本人可回读的持久原票、演员拟台词、本人实后果和未知可退方案。作者词与岗位名不是原任用或已接线；真实动作、原执照、安装与活体验收各自另判。两个暂缓整包不依赖、不开放。
+
 ## R2-QUE-00
 
 > [#705](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/705) 已合：原受信晨曦同本人回原桶，可回看已提交的观察阶段；不重复写账、不生成本访新回执。原公示牌确认仍要本人另做，不改邮站、早期材料或普通入口。仅静审，未运行。
