@@ -42,6 +42,7 @@ import { CHUNK_W, chunkKey, encodeRoofRle } from '../world/chunk.ts';
 import { FluidKind, packFluidAmounts } from '../world/fluid.ts';
 import { exactOriginalCreekWitnessTable, pinOriginalCreekWitnessFile } from '../db/r2_native_creek_witness_schema.ts';
 import { canEnter } from '../../../shared/world/passable.ts';
+import { losBlocked } from '../world/vision.ts';
 import {
   buildCrimsonWindpassCreekApproachScene, WINDPASS_CHAPTER, WINDPASS_CREEK_APPROACH, WINDPASS_CREEK_APPROACH_MAP, WINDPASS_NODES,
   WINDPASS_ROADS,WINDPASS_SITES,
@@ -3545,7 +3546,9 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
   type Body=NonNullable<ReturnType<WorldSim['physics']['bodies']['get']>>;
   type Member=NonNullable<ReturnType<RoomRuntime['members']['get']>>;
   type Window=Readonly<{left:number;right:number;top:number;bottom:number}>;
-  type Trace=Readonly<{body:Body;member:Member;generation:number;visit:number;last:Pose;reachedShelf:boolean}>;
+  type PlaqueTerrain=Readonly<{grid:WorldSim['grid'];fluid:WorldSim['fluid'];physics:WorldSim['physics']}>;
+  type PlaqueRun=Readonly<{session:S;terrain:PlaqueTerrain;departedFrame:number;readFrame:number|null;returnedFrame:number|null}>;
+  type Trace=Readonly<{body:Body;member:Member;generation:number;visit:number;last:Pose;reachedShelf:boolean;plaque:PlaqueRun|null}>;
   type Point=readonly [number,number];
   const center=([x,y]:Point):Pose=>Object.freeze({x:x+.5,y:y+.5,z:0});
   const at=(p:Pose,f:Pose)=>Math.abs(p.x-f.x)<=PAD_HALF&&Math.abs(p.y-f.y)<=PAD_HALF&&p.z===0;
@@ -3634,18 +3637,77 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
   const allowed=(s:S,a:TrustedDawnCreekSeat)=>{
     try{return host.mayWalk(s,a)===true;}catch{return false;}
   };
-  function begin(s:S,askWalk:boolean){
-    const a=externalSeat(s),first=a&&locate(a);
-    if(!first)return null;
-    const walk=askWalk&&allowed(s,first.a),last=externalSeat(s);
-    // Both permission callbacks and both session lookups are complete.
-    // Only local fields/original SQLite are read from this point to write.
-    const final=last&&sameActor(last,first.a)&&locate(last);
-    return final&&first.mark()&&sameBinding(first,final)&&same(first.pos,final.pos)&&first.frame===final.frame?
-      Object.freeze({view:final,walk}):null;
+  function forgetPlaque(p:PlaqueRun|null){
+    if(p!==null&&trace?.plaque===p)trace=Object.freeze({...trace,plaque:null});
   }
-  function proof(a:View,last:Pose,reachedShelf:boolean):Trace{
-    return Object.freeze({body:a.b,member:a.member,generation:a.generation,visit:a.a.visit,last,reachedShelf});
+  function forgetPlaqueForMember(m:Member|undefined){
+    if(trace!==null&&trace.member===m)forgetPlaque(trace.plaque);
+  }
+  function begin(s:S,askWalk:boolean){
+    const old=trace?.plaque,held=old?.session===s?old??null:null;
+    try{
+      const a=externalSeat(s),first=a&&locate(a);
+      if(!first){forgetPlaque(held);return null;}
+      const walk=askWalk&&allowed(s,first.a),last=externalSeat(s);
+      // Both permission callbacks and both session lookups are complete.
+      // Only local fields/original SQLite are read from this point to write.
+      const final=last&&sameActor(last,first.a)&&locate(last);
+      if(!final||!first.mark()||!sameBinding(first,final)||!same(first.pos,final.pos)||first.frame!==final.frame){
+        forgetPlaque(held);
+        return null;
+      }
+      // A genuine same body can be reattached under another verified S
+      // without a generation change. Never carry the optional plaque run
+      // across that boundary; its older safe retreat remains intact.
+      if(matches(final,trace)&&trace.plaque!==null&&(!walk||trace.plaque.session!==s))forgetPlaque(trace.plaque);
+      return Object.freeze({view:final,walk});
+    }catch(error){forgetPlaque(held);throw error;}
+  }
+  function proof(a:View,last:Pose,reachedShelf:boolean,plaque:PlaqueRun|null=null):Trace{
+    return Object.freeze({body:a.b,member:a.member,generation:a.generation,visit:a.a.visit,last,reachedShelf,plaque});
+  }
+  const plaqueTerrain=():PlaqueTerrain=>Object.freeze({grid:world.grid,fluid:world.fluid,physics:world.physics});
+  const samePlaqueTerrain=(t:PlaqueTerrain)=>t.grid===world.grid&&t.fluid===world.fluid&&t.physics===world.physics;
+  function plaqueDryCell(t:PlaqueTerrain,x:number,y:number):boolean{
+    // Active original Windpass uses an 80×64 authored part of its 80² grid.
+    if(x<0||y<0||x>=80||y>=64)return false;
+    const cell=t.grid.fieldsAt(x,y),i=t.fluid.index(x,y);
+    return cell.elev===Elevation.GROUND&&cell.base===BaseFluid.GRASS&&cell.floor===2&&cell.obj===0&&
+      canEnter(null,cell,0)&&!t.grid.isSolidAt(x,y)&&t.fluid.elev[i]===cell.elev&&t.fluid.base[i]===cell.base&&
+      t.fluid.solid[i]===0&&t.fluid.amountAt(x,y)===0;
+  }
+  function plaqueGround(a:View,t:PlaqueTerrain):boolean{
+    try{
+      const b=a.b,{x,y,z}=a.pos;
+      if(!Number.isSafeInteger(a.frame)||a.frame<0||world.frame!==a.frame||!same(a.pos,b)||z!==0||
+          !samePlaqueTerrain(t)||b.vz!==0||b.state!==BodyState.NORMAL||world.bodyStateOf(a.a.actorId)!==BodyState.NORMAL||
+          b.carriedBy!==null||b.carrying!==null||b.radius!==RADIUS_PLAYER||!a.mark()||
+          t.physics.groundZAt(x,y)!==0||!onDry(a.pos,b))return false;
+      const cx=Math.floor(x),cy=Math.floor(y);
+      for(let gy=cy-1;gy<=cy+1;gy++)for(let gx=cx-1;gx<=cx+1;gx++){
+        const nx=Math.min(Math.max(x,gx),gx+1),ny=Math.min(Math.max(y,gy),gy+1);
+        if(Math.hypot(x-nx,y-ny)<RADIUS_PLAYER&&!plaqueDryCell(t,gx,gy))return false;
+      }
+      return samePlaqueTerrain(t)&&world.frame===a.frame&&same(a.pos,b)&&a.mark();
+    }catch{return false;}
+  }
+  function plaqueReadAt(a:View,p:PlaqueRun,x:number,y:number):boolean{
+    // Only the already verified original board's own cell is masked; a
+    // solid endpoint otherwise makes the original LOS helper skip the ray.
+    try{
+      return p.readFrame===null&&p.returnedFrame===null&&a.frame>p.departedFrame&&plaqueGround(a,p.terrain)&&
+        !losBlocked(a.pos.x,a.pos.y,x+.5,y+.5,(cx,cy)=>(cx!==x||cy!==y)&&!plaqueDryCell(p.terrain,cx,cy))&&
+        host.markerIsOriginal()&&world.frame===a.frame&&same(a.pos,a.b)&&a.mark();
+    }catch{return false;}
+  }
+  function plaqueReceiptAt(a:View,p:PlaqueRun|null){
+    if(p===null||p.readFrame===null||p.returnedFrame===null||a.frame<p.returnedFrame||!plaqueGround(a,p.terrain))
+      return null;
+    try{
+      if(!host.markerIsOriginal()||!a.mark()||world.frame!==a.frame||!same(a.pos,a.b))return null;
+      return Object.freeze({departedFrame:p.departedFrame,readFrame:p.readFrame,
+        returnedFrame:p.returnedFrame,durable:false as const});
+    }catch{return null;}
   }
   function swept(start:Pose,finish:Pose,b:Body){
     // A step must fit inside one original run. To make the ninety-degree
@@ -3675,6 +3737,8 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
         if(advance)optedIn=a;
         if(!matches(a,trace))trace=at(a.pos,stand)?proof(a,a.pos,false):null;
         const original=trace;
+        const terrain=advance&&original&&(original.plaque!==null||at(a.pos,stand))?plaqueTerrain():null;
+        const startGround=terrain&&plaqueGround(a,terrain)?terrain:null;
         // Normal anti-cheat and native physical readback are still used.
         // No raw-transport-only effects, jump or unverified speed multiplier.
         const r=room.applyMove(a.a.actorId,{x,y,z:0,tick,speedMul:1});
@@ -3684,7 +3748,22 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
           trace=null;return unconfirmed;
         }
         if(!r.allowed)return Object.freeze({status:'windpass-original-walk-refused' as const,position:b.pos});
-        if(original)trace=proof(b,b.pos,original.reachedShelf||at(b.pos,shelf));
+        if(original){
+          let plaque=original.plaque;
+          if(!startGround||!plaqueGround(b,startGround)||(plaque!==null&&!samePlaqueTerrain(plaque.terrain)))plaque=null;
+          else if(!same(a.pos,b.pos)){
+            if(at(a.pos,stand)&&!at(b.pos,stand)){
+              // A genuine accepted departure starts a new loop; an older
+              // shelf visit or read cannot be carried into this one.
+              plaque=Object.freeze({session:s,terrain:startGround,departedFrame:b.frame,readFrame:null,returnedFrame:null});
+            }else if(plaque!==null&&!at(a.pos,stand)&&at(b.pos,stand)){
+              const readFrame=plaque.readFrame;
+              plaque=readFrame!==null&&b.frame>readFrame?
+                Object.freeze({...plaque,returnedFrame:b.frame}):null;
+            }
+          }
+          trace=proof(b,b.pos,original.reachedShelf||at(b.pos,shelf),plaque);
+        }
         if(at(b.pos,stand))actuallyWalked=null;
         else if(advance&&original&&!same(a.pos,b.pos))actuallyWalked=b;
         return Object.freeze({status:same(a.pos,b.pos)?'windpass-still-standing' as const:'windpass-original-step' as const,
@@ -3702,12 +3781,18 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
         if(matches(a,trace)&&trace.reachedShelf&&at(a.pos,shelf)&&before.walk){
           const [x,y]=WINDPASS_SITES.loanDesk.at,t=world.grid.fieldsAt(x,y);
           if(t.elev===Elevation.GROUND&&t.base===BaseFluid.GRASS&&t.floor===2&&t.obj===516&&
-              world.fluid.amountAt(x,y)===0&&host.markerIsOriginal()&&a.mark()&&world.frame===a.frame)
+              world.fluid.amountAt(x,y)===0&&host.markerIsOriginal()&&a.mark()&&world.frame===a.frame){
+            const currentTrace=trace,p=currentTrace.plaque;
+            if(p!==null&&plaqueReadAt(a,p,x,y))
+              trace=proof(a,a.pos,currentTrace.reachedShelf,Object.freeze({...p,readFrame:a.frame}));
             return Object.freeze({status:'own-bamboo-way-marker' as const,visit:a.a.visit,frame:a.frame,
               position:a.pos,marker:Object.freeze([x,y] as const),returnFoot:stand,loans:false as const,fixedChapter:false as const});
+          }
         }
+        const walkedBackToW0=at(a.pos,stand)&&matches(a,trace)&&trace.reachedShelf;
+        const roundTrip=before.walk&&walkedBackToW0&&matches(a,trace)?plaqueReceiptAt(a,trace.plaque):null;
         return Object.freeze({status:'windpass-original-stand' as const,visit:a.a.visit,frame:a.frame,position:a.pos,
-          walkedBackToW0:at(a.pos,stand)&&matches(a,trace)&&trace.reachedShelf,returnFoot:stand});
+          walkedBackToW0,returnFoot:stand,...(roundTrip===null?{}:{ownPlaqueRoundTrip:roundTrip})});
       }catch{return unavailable;}finally{running=false;}
     },
     held:()=>permanentFrameHold,
@@ -3716,12 +3801,18 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
       if(!room.members.size){trace=null;optedIn=null;actuallyWalked=null;return true;}
       running=true;
       try{
-        if(room.members.size!==1||!nativeBoundary())return false;
+        if(room.members.size!==1||!nativeBoundary()){
+          if(trace)forgetPlaqueForMember(room.members.get(trace.member.userId));
+          return false;
+        }
         const member=room.members.values().next().value;
         const s=member?.connected?host.currentSessionOf(member.userId):null;
-        if(s===null)return false;
+        if(s===null){forgetPlaqueForMember(member);return false;}
         const update=begin(s,true),before=update?.view;
-        if(!update||!before||before.member!==member||!before.mark())return false;
+        if(!update||!before||before.member!==member||!before.mark()){
+          forgetPlaqueForMember(member);
+          return false;
+        }
         // A legal actor merely using original W0 gets no new scheduled
         // write. Losing W1 permission leaves frames only for the same body
         // that actually walked and is still off the original retreat foot.
@@ -3737,6 +3828,8 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
             stopFrame();return false;
           }
           if(!same(after.pos,before.pos))trace=null;
+          else if(matches(after,trace)&&trace.plaque!==null&&!plaqueGround(after,trace.plaque.terrain))
+            trace=proof(after,after.pos,trace.reachedShelf);
           return true;
         });
       }catch{if(frameVisit!==null)stopFrame();else trace=null;return false;}
