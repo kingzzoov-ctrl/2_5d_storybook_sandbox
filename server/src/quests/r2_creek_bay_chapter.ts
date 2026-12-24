@@ -985,7 +985,7 @@ export function installFormalCreekChapter<S>(options:{
        boards.rev<=pine.rev||typeof boards.inputs_json!=='string')return null;
     const logs:unknown=JSON.parse(boards.inputs_json);
     if(!Array.isArray(logs)||logs.length!==1||logs[0]?.event!==harvestEventId||logs[0]?.item!==101||logs[0]?.count!==1)return null;
-    const seen=new Set<string>(),ties:unknown[]=[];
+    const seen=new Set<string>(),stoneRevisions=new Set<number>(),ties:unknown[]=[];
     let plankCount=0,tieCount=0;
     for(const part of parts){
       if(!validId(part?.event)||seen.has(part.event)||!Number.isSafeInteger(part.count)||part.count<1||part.count>2)return null;
@@ -994,6 +994,15 @@ export function installFormalCreekChapter<S>(options:{
       if(part.item!==tieItem||part.event===boardCraftEventId)return null;
       const original=lot(part.event);
       if(!original||original.item!==tieItem||original.kind!==(tieItem===160?'craft-rope':'gather-round-stone'))return null;
+      // Each original stones-pocket draw produces exactly one unit, with a
+      // distinct own stock revision and no inputs. The same native hold has
+      // already spent that entire lot, both before and after installation.
+      // This is a personal pocket receipt, not a removed map rock or cargo.
+      if(tieItem===106){
+        if(part.count!==1||original.source!=='stones'||original.remaining!==0||original.inputs_json!=='[]'||
+           stoneRevisions.has(original.rev))return null;
+        stoneRevisions.add(original.rev);
+      }
       tieCount+=part.count;ties.push(original);
     }
     return plankCount===2&&tieCount===needed?quote(row.data,row.parts,row.stockRevision,pine,boards,ties):null;
