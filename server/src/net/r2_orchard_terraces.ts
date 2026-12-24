@@ -15,6 +15,8 @@ export type OrchardObservationHost<S>={
   current(s:S):TrustedDawnCreekSeat|null;
   clearFoot(actor:string,foot:OrchardCell):boolean;
   ownChapterRead?(s:S,root:OrchardChapterRoot,step:2|3|4,a?:Readonly<{actorId:string;visit:number}>):boolean;
+  pinLateGateSurvey?(s:S,a:TrustedDawnCreekSeat):Readonly<{actorId:string;visit:number;gateFrame:number;
+    still(p:'idle'|'active'):boolean}>|null;
 };
 const table='r2_orchard_terrace_reading_v1';
 const sites={
@@ -110,21 +112,46 @@ export function bindOrchardTerraces<S>(host:OrchardObservationHost<S>){
         next:!dry||dry.amount!==sample('dry')?'dry':!compared?'flood':'mill-inspection-required'});
     }catch{return deny('terrace-unavailable');}finally{busy=false;}
   }
+  /** Strictly the active #845 author's still-unfiled survey after their own
+   * committed G. Each sign's latest same-visit origin must really predate G.
+   * Keep the same native foot and same water in the old reading transaction. */
+  function pinLateGateReread(s:S,a:TrustedDawnCreekSeat,point:Point) {
+    if(!host.pinLateGateSurvey)return null; // Other editions retain the old rule.
+    if(!present(a.actorId,point))return null;
+    const amount=sample(point),previous=amount===null?null:reading(a,point);
+    if(!previous||previous.amount!==amount)return null;
+    const g=host.pinLateGateSurvey(s,a);
+    if(!g||g.actorId!==a.actorId||g.visit!==a.visit||previous.frame>=g.gateFrame)return null;
+    const {grid,fluid,physics,frame}=w,body=physics.bodies.get(a.actorId);
+    if(!body||frame<g.gateFrame)return null;
+    const {x,y,z,radius}=body;
+    const still=(phase:'idle'|'active')=>g.still(phase)&&w.frame===frame&&w.grid===grid&&w.fluid===fluid&&
+      w.physics===physics&&physics.bodies.get(a.actorId)===body&&body.x===x&&body.y===y&&body.z===z&&body.radius===radius&&
+      present(a.actorId,point)&&sample(point)===previous.amount&&dawnCreekTransactionState(db)===phase;
+    return still('idle')?Object.freeze({frame,previous,still}):null;
+  }
   function observe(s:S,request:unknown,point:Point){
     if(busy||!idle()||!valid(request))return deny('bad-terrace-request');
     busy=true;
     try{
       const a=host.current(s);
       if(!a||!idle())return deny('no-current-orchard-visit');
-      const receipt=db.transaction(()=>{
+      const reread=host.pinLateGateSurvey&&reading(a,point,request,true)===null?pinLateGateReread(s,a,point):null;
+      const result=db.transaction(()=>{
         if(!active()||!unchanged(s,a))throw Error('Lost orchard seat');
         const prior=reading(a,point,request,true);
-        if(prior)return prior;
+        // The old request still reads its own old ticket; it cannot retime it.
+        if(prior)return {receipt:prior,refreshed:false};
         if(!present(a.actorId,point))return null;
         const amount=sample(point),frame=w.frame;
         if(amount===null)return null;
-        const latest=reading(a,point);
-        if(latest?.amount===amount)return null;
+        const latest=reading(a,point),refreshed=latest!==null&&latest.amount===amount;
+        if(refreshed){
+          if(!reread||!latest||reread.previous.request!==latest.request||reread.previous.frame!==latest.frame||
+             reread.previous.amount!==latest.amount||reread.frame!==frame||!reread.still('active'))return null;
+          const exact=reading(a,point);
+          if(!exact||exact.request!==latest.request||exact.frame!==latest.frame||exact.amount!==latest.amount)return null;
+        }
         const {foot,sample:cell}=sites[point];
         const write=db.run(`INSERT INTO ${table}
           (installation,room,map,fields,actor,visit,request,point,frame,fx,fy,sx,sy,amount)
@@ -132,15 +159,17 @@ export function bindOrchardTerraces<S>(host:OrchardObservationHost<S>){
           [installation,room,ORCHARD_MAP,ORCHARD_FIELDS,a.actorId,a.visit,request,point,frame,...foot,...cell,amount]);
         const saved=reading(a,point,request);
         if(write.changes!==1||saved?.frame!==frame||saved.amount!==amount||!unchanged(s,a)||!active()||
-           !present(a.actorId,point)||sample(point)!==amount||w.frame!==frame)throw Error('Terrace changed');
-        return saved;
+           !present(a.actorId,point)||sample(point)!==amount||w.frame!==frame||
+           (refreshed&&(reread?.still('active')!==true||reading(a,point)?.request!==request)))throw Error('Terrace changed');
+        return {receipt:saved,refreshed};
       });
-      if(!receipt)return deny('need-new-reading-at-original-sign');
+      if(!result)return deny('need-new-reading-at-original-sign');
+      const {receipt,refreshed}=result;
       if(!idle()||!unchanged(s,a))return deny('terrace-unconfirmed');
       if(receipt.visit!==a.visit)return idle()?deny('terrace-request-from-another-visit'):deny('terrace-unconfirmed');
       const saved=reading(a,point,request);
-      if(!saved||saved.frame!==receipt.frame||saved.amount!==receipt.amount||!idle()||!unchanged(s,a))
-        return deny('terrace-unconfirmed');
+      if(!saved||saved.frame!==receipt.frame||saved.amount!==receipt.amount||!idle()||!unchanged(s,a)||
+         (refreshed&&(reread?.still('idle')!==true||reading(a,point)?.request!==request)))return deny('terrace-unconfirmed');
       return Object.freeze({status:'own-terrace-receipt' as const,...saved});
     }catch{return deny('terrace-unconfirmed');}finally{busy=false;}
   }

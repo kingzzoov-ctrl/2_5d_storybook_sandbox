@@ -1764,7 +1764,13 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   }
   const observations:OrchardObservationHost<S>|null=high&&orchardFields?{
     db,world:high.world,installation,room:high.room.id,
-    ...(chapterScope!==null?{ownChapterRead:orchardChapterRead}:{}),
+    ...(chapterScope!==null?{ownChapterRead:orchardChapterRead,
+      pinLateGateSurvey(s:S,a:TrustedDawnCreekSeat){
+        const native=high.room.pinOriginalDetachedLowlandsActor(writers.adapters[orchard],high.world,a.actorId);
+        if(!native)return null;
+        const pin=orchardChapter?.pinLateGateSurvey(s,a);
+        return pin&&native()?Object.freeze({...pin,still:(p:'idle'|'active')=>pin.still(p)&&native()}):null;
+      }}:{}),
     current(s){
       if(placing||transferring||!ownsInstallation('ready'))return null;
       const a=seat(s);
