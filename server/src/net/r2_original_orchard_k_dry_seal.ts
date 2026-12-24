@@ -124,7 +124,9 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
       if(room.status!==RoomStatus.OPEN||room.members.get(a.actorId)!==m||!m.connected||m.userId!==a.actorId||
          room.playerState(a.actorId)!==projection||projection.id!==a.actorId||world.frame!==frame||
          world.grid!==grid||world.fluid!==fluid||world.physics!==physics||physics.bodies.get(a.actorId)!==body||
-         body.id!==a.actorId||body.x!==x||body.y!==y||body.z!==0||body.radius!==RADIUS_PLAYER||
+         body.id!==a.actorId||body.x!==x||body.y!==y||body.z!==0||body.vz!==0||
+         body.radius!==RADIUS_PLAYER||body.state!==BodyState.NORMAL||world.bodyStateOf(a.actorId)!==BodyState.NORMAL||
+         body.carriedBy!==null||body.carrying!==null||physics.groundZAt(x,y)!==0||
          Math.floor(x)!==fx||Math.floor(y)!==fy||!v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||
          t.elev!==Elevation.GROUND||t.base!==BaseFluid.GRASS||t.floor!==2||t.obj!==0||t.wire!==0||
          fluid.elev[i]!==t.elev||fluid.base[i]!==t.base||fluid.amount[i]!==0||
