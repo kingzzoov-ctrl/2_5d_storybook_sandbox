@@ -612,6 +612,7 @@ function main(): void {
            漏掉这一行:服务端的钟点永远到不了屏幕,天色仍由本地占位钟走,与服务端夜行怪出没的时段对不上
            (屏幕上是白天、怪却按夜里刷)。`first` 不能丢:boot 靠它在断线重连后的第一帧直接对齐,而不是慢慢追。 */
         onClock: (hour, first) => { handle.setServerClockHour(hour, first); },
+        onOriginalValleyCrabRings: (frame) => { handle.setOriginalValleyCrabRings(frame); },
         /* 攻击拒因与本人真扣血都读当前连接的回执，快照只负责场上血条。 */
         onAttackResult: (r) => {
           const line = describeAttackFeedback(r);
@@ -630,6 +631,7 @@ function main(): void {
            ★ WS-FND-167:同一句话也进 HUD(`lastStateDetail`)—— 超时/拒因/版本不符
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
+          handle.setOriginalValleyCrabRings(null);
           if (s === 'live') {
             // A new welcome does not carry the previous connection's resident story marks.
             npcStoryProgress = null;
