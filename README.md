@@ -17,6 +17,8 @@
 
 **R2 九区统一陆路候选：** 同一地图包含九个区域，8 条双向步行连接的源码通过双独立静审；其中 7 条对应原 16 项接缝合同。糖汐支路只通内陆，不是码头或运输。按用户要求暂缓整包合入，保留候选，未合或启用。先完成各区本人主线与原设施玩法；手机、原席返回和站所读取仍独立。路线与范围见[世界执行卡](docs/R2-STEPS-WORLD.md#r2-wld-03)。
 
+**九区本人玩法进度：** 已备同一真本人会话的九区动作和返镇纪要的私用手机源码，通过独立静审。绯樱双旗、云缆岛内原南线实走、回页原前庭真局部回路各有独立候审源码，都未合、启用或测试；不代表已有普通入口或主线实玩。
+
 [河原原生居民](docs/R2-ORCHARD-NATIVE-RESIDENTS.md)可在受信田版新专库单独装配，可另选[四岗首班](docs/R2-ORCHARD-DAY-SHIFTS.md)查本人所见的在岗者。尚未接普通入口或签收。
 
 [#613](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/613) 指回云顶祭台，[#614](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/614) 不再为普通木地板误落物件层扣料；真正铺地仍未接。[#615](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/615) 是溪湾 D1 原单核账草稿。仅静审。
@@ -234,6 +236,8 @@
 **溪湾独立双人工单：** [#854](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/854) 仅新专库，两人分别同意、完成本人本访实工，第三人先做原供水；不代本人水尺/主线，不发新奖励或新增普通组队。未启用或运行。
 
 **晨曦原邮递提交：** [#857](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/857) 本人到同访原外桥 #516，原阶段真提交并回读才确认；旧木班待审仍优先。仅静审，未运行。
+
+**晨曦原封笺退回：** [#948](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/948) 已合：正式原晨曦首访，本人到原派送台 #516，只有仍托管的同档封笺真退回并读回，才恢复待选班。不是外桥交笺或自动选班，未启用或测试。
 
 **晨曦首次看桶后的下一步：** [#902](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/902) 本人首访已看桶未确认，回读提示去原公所；只读原阶段，不改邮路或检验两份原水样。未运行。
 
