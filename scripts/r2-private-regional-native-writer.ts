@@ -1,7 +1,7 @@
 /** The original dedicated regional native write bounds. This module never
  * opens a file, chooses an owner, exposes a room, or schedules a frame.
  * The selected real host supplies its same raw native lifetime witness. */
-import { SqliteDb,type SqlConnection } from '../server/src/db/driver.sqlite.ts';
+import { readOriginalNodeSqliteNativeTransactionActive,SqliteDb,type SqlConnection } from '../server/src/db/driver.sqlite.ts';
 import { type KeyParts,type Row,RoomStatus,PLAYER_EQUIPMENT_TABLE,STARTING_INVENTORY_TABLE,
   observePlayerLedger } from '../server/src/db/repo.ts';
 
@@ -18,30 +18,50 @@ export class PrivateRegionalNativeWriter extends SqliteDb{
   private readonly knownDdl:(sql:string)=>Readonly<{version:number;name:string;checksum:string}>|null;
   private readonly diagnosticRegion:string;
   private pendingDdl:Readonly<{version:number;name:string;checksum:string}>|null=null;
+  private readonly requireOriginalNativePhase:boolean;
   constructor(db:SqlConnection,actorId:string,roomId:string,check:(actor:boolean,active?:boolean)=>void,
-      holdWrite:()=>void,knownDdl:(sql:string)=>Readonly<{version:number;name:string;checksum:string}>|null,diagnosticRegion:string){
+      holdWrite:()=>void,knownDdl:(sql:string)=>Readonly<{version:number;name:string;checksum:string}>|null,diagnosticRegion:string,
+      requireOriginalNativePhase=false){
     super(db);this.actorId=actorId;this.roomId=roomId;this.check=check;
     this.holdWrite=holdWrite;this.knownDdl=knownDdl;this.diagnosticRegion=diagnosticRegion;
+    this.requireOriginalNativePhase=requireOriginalNativePhase;
+  }
+  private phaseOf(root:SqlConnection):boolean|undefined {
+    if(!this.requireOriginalNativePhase)return root.isTransactionActive?.();
+    const actual=readOriginalNodeSqliteNativeTransactionActive(root);
+    if(actual===null||root.isTransactionActive?.()!==actual)throw Error('Original private native root phase is unconfirmed');
+    return actual;
+  }
+  private assertSelectedPhase(root:SqlConnection,active:boolean):void {
+    if(this.requireOriginalNativePhase&&this.phaseOf(root)!==active)throw Error('Original private native root phase changed');
   }
   override transaction<T>(fn:()=>T):T {
     try{
-      const root=this.connection(),was=root.isTransactionActive?.();
+      const root=this.connection(),was=this.phaseOf(root);
+      // Check before the legacy facade can open a new native savepoint.
       if(was!==true&&was!==false)throw Error('Unconfirmed private native transaction entry');
-      const out=super.transaction(fn);
-      if(root.isTransactionActive?.()!==was)throw Error('Unconfirmed private native transaction exit');
+      const out=super.transaction(this.requireOriginalNativePhase?()=>{
+        this.assertSelectedPhase(root,true);
+        const value=fn();
+        this.assertSelectedPhase(root,true);
+        return value;
+      }:fn);
+      if(this.phaseOf(root)!==was)throw Error('Unconfirmed private native transaction exit');
       return out;
     }catch(error){this.holdWrite();throw error;}
   }
   override exec(sql:string):void {
     try{
-      const root=this.connection(),active=root.isTransactionActive?.(),entry=this.knownDdl(sql);
+      const root=this.connection(),active=this.phaseOf(root),entry=this.knownDdl(sql);
       if((active!==true&&active!==false)||!entry||this.pendingDdl!==null)
         throw Error('Unproved original private native DDL');
       this.check(false,active);
       const prior=root.get('SELECT version,name,checksum FROM main.schema_migrations WHERE version=?',[entry.version]);
       if(prior!==undefined&&(prior.version!==entry.version||prior.name!==entry.name||prior.checksum!==entry.checksum))
         throw Error('Unproved original private native migration registration');
+      this.assertSelectedPhase(root,active);
       super.exec(sql);
+      this.assertSelectedPhase(root,active);
       if(prior===undefined)this.pendingDdl=entry;
       else this.check(false,active);
     }catch(error){this.holdWrite();throw error;}
@@ -72,7 +92,9 @@ export class PrivateRegionalNativeWriter extends SqliteDb{
       const before=hasBag?observePlayerLedger(this,this.actorId):undefined;
       if(before?.kind==='missing-user'||before?.kind==='unreadable'||before?.kind==='tolerated-empty'||
           before?.kind==='tolerated-positive')throw Error(`Unproved original private ${this.diagnosticRegion} bag before write`);
+      this.assertSelectedPhase(root,true);
       const result=op();
+      this.assertSelectedPhase(root,true);
       if(pending!==null){
         if(this.pendingDdl!==pending||root.get('SELECT changes() AS n',[])?.n!==1)
           throw Error('Unconfirmed original private native migration row');
