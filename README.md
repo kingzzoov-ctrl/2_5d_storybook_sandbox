@@ -255,7 +255,7 @@
 
 **溪湾本人章账：** [#901](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/901) 原两房中当前同一个人，只读其原已提交章账；未知不显示空，不开放普通入口、通行或奖励。未运行。
 
-**原晨曦／溪湾首章的本人下一步：** [#906](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/906) 受信服务端已能从真实本人原记录读有限提示；[#910](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/910) 接好选用正式原两房时的手机只读消息格式与卡片源码。[#914](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/914) 已合晨曦首访邮班触屏操作源码：读本人实际地形和位置，触屏走原路，从水桶、公所、邮站与外桥到归灯书签。仅原晨曦首访；不出镇、不添溪湾写动作。[#918](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/918) 已合显式选装的正式原晨曦服务和手机页面：实际源码核本地账号、原角色及同一条 HTTPS/WSS 连接，可向本人发送邮班地图与进度；新版只在原画面到达后显示操作。[#921](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/921) 已合显式私用 HTTPS 监听和同源登录页的实际源码，只向当前真实连接交付原服务，不等于已绑定端口。仍未配置真实账号、证书、依赖锁或页面产物，未启动、运行或测试，不开放普通入口。公水和归灯书签都不替本人过界或见证。 [#931](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/931) 已合仅供受信服务端读取的原晨曦／溪湾本人状态：同一当前物理连接、原席世代与原生写者都核实后，返回本人实际位置、房间节拍和原世界帧、存活或倒地，以及能证实的本人旧章进度；章账不明仍为空，不作通行、写档、发奖或队友进度。无新手机消息、公开入口或运行。
+**原晨曦／溪湾首章的本人下一步：** [#906](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/906) 受信服务端已能从真实本人原记录读有限提示；[#910](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/910) 接好选用正式原两房时的手机只读消息格式与卡片源码。[#914](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/914) 已合晨曦首访邮班触屏操作源码：读本人实际地形和位置，触屏走原路，从水桶、公所、邮站与外桥到归灯书签。仅原晨曦首访；不出镇、不添溪湾写动作。[#918](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/918) 已合显式选装的正式原晨曦服务和手机页面：实际源码核本地账号、原角色及同一条 HTTPS/WSS 连接，可向本人发送邮班地图与进度；新版只在原画面到达后显示操作。[#921](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/921) 已合显式私用 HTTPS 监听和同源登录页的实际源码，只向当前真实连接交付原服务，不等于已绑定端口。仍未配置真实账号、证书、依赖锁或页面产物，未启动、运行或测试，不开放普通入口。公水和归灯书签都不替本人过界或见证。 [#931](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/931) 已合仅供受信服务端读取的原晨曦／溪湾本人状态：同一当前物理连接、原席世代与原生写者都核实后，返回本人实际位置、房间节拍和原世界帧、存活或倒地，以及能证实的本人旧章进度；章账不明仍为空，不作通行、写档、发奖或队友进度。无新手机消息、公开入口或运行。 [#946](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/946) 已合上述本人原生状态和 [#944](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/944) 七张作者工作卡的内部只读对照，仅晨曦首访和溪湾第一访。折页不代表过界，公共水况或队伍记录不替本人的章；原账不明显示待核。没有七场体验验收、新手机消息、写章、奖励或入口。
 
 **普通普攻旧目标保护：** [#871](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/871) 原生失活目标按原缺目标处理，不改真实活怪或技能，未运行。
 
@@ -274,6 +274,8 @@
 **河原 K 原地干封：** [#844](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/844) 按窄批准已合：原 K 本人同访两份原粉仍留在原托管，后续真帧且实际本人干脚与渡工原在岗均确认才追加本地干封；未知停写。不转移、返还、扣发、装船或运输，未启用或运行。
 
 **河原本人首磨四段：** [#845](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/845) 按窄批准已合：独立新私档只登记本人原首渡 G、H/F 与 M/N 实察、本人 J 原五粒分签、两侧实付磨粉原凭据四段。原普通/旧 W0/W1/K 选项不并装或借权，正式全章为空、无新奖励或通行，未启用或运行。
+
+**河原本人第二磨：** [#945](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/945) 已合：同访同分签的本人去另一台实磨，原第二份粉正提交并发布后，才另核本人第四段。不确定只查原单，不重扣；依旧仅 #845 已选私版，未启用。
 
 **原生儿童本人到龄：** [#821](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/821) 已合：原普通已证出生后辈在原生当前同房、同出生时钟及两亲本人记录均对上且无同号冷档时，只在原事务更新当前阶段，保留其余最新数据。仅静审，未运行。
 
