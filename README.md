@@ -95,7 +95,7 @@
 
 **正式专档写者前置：** [#895](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/895) 合仅供未来明确选择的新专档来历核对：原 SQLite 在首次实际写前进入独占模式，正提交后才读回同文件、同所有者的标记。旧通用房、原晨曦和旧访次安装拒用该未装配格式。该改动本身不装配房间，也不接冷档或转移。
 
-**原低地双房装配前置：** [#908](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/908) 已合可选服务端源码，把原独占新档认领与可信同源 TLS 升级核对接到原晨曦、溪湾两房。只在同库同原预留内建立两房，不借已合私版；原低地不设默认启动。[#921](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/921) 已合显式选装的私用 HTTPS 监听及原晨曦登录调用源码；真实账号、证书、端口与浏览器产物尚未配置，未建库、开房、公开入口或测试。 [#936](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/936) 已合选用正式原两房的空房终存源码：只有原私用监听和同一物理连接承载均已排空、晨曦与溪湾均确认无真人、旧访或待删，再由运营者显式调用原保存。只确认两原房数据库状态已关闭，不关闭 SQLite，不允许冷档恢复；宽限保留、未清席和结果不明均不当作空房。未运行。 [#939](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/939) 已合原正式私服的本人主动保存离席源码：只在真实同连接、本人原席和原写者均已核实，且明确选用这项控制时才生效。先保存与回读原档，再移除原身体，确认旧物理连接确实关闭才消耗退席凭据。不借断线撤权，不新增入口或冷恢复；默认未选，现有页面未发送该指令，未启用或运行。
+**原低地双房装配前置：** [#908](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/908) 已合可选服务端源码，把原独占新档认领与可信同源 TLS 升级核对接到原晨曦、溪湾两房。只在同库同原预留内建立两房，不借已合私版；原低地不设默认启动。[#921](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/921) 已合显式选装的私用 HTTPS 监听及原晨曦登录调用源码；真实账号、证书、端口与浏览器产物尚未配置，未建库、开房、公开入口或测试。 [#936](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/936) 已合选用正式原两房的空房终存源码：只有原私用监听和同一物理连接承载均已排空、晨曦与溪湾均确认无真人、旧访或待删，再由运营者显式调用原保存。只确认两原房数据库状态已关闭，不关闭 SQLite，不允许冷档恢复；宽限保留、未清席和结果不明均不当作空房。未运行。 [#939](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/939) 已合原正式私服的本人主动保存离席源码：只在真实同连接、本人原席和原写者均已核实，且明确选用这项控制时才生效。先保存与回读原档，再移除原身体，确认旧物理连接确实关闭才消耗退席凭据。不借断线撤权，不新增入口或冷恢复；当时页面未接，默认未选，未启用或运行。 [#957](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/957) 已补同一个选用原晨曦页面的“保存并退出当前访次”。只在本人原场景实际送达并明确点击后，依原 #939 保存一次；只认同一次核实回执。断线或未知不报成功、不自动重发。默认不显示，不涉及公开入口、关闭数据库或冷重进。未启用、未测试。
 
 **普通主世界共用写者前置：** [#912](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/912) 已合原 `play` 主世界可选的单库独占写者，不另做炉或装备专档。结果不明就停同库写入，旧 `/ws` 和旧关停不能接管这个模式。[#916](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/916) 已合显式选装的本地账号和同源 HTTPS/WSS 源码：真实服务端核账号及原角色归属，确认同一实际连接与原 `play` 本人席位后，才送首画面、实包和地形，并接受原移动；原连接关闭只在本人断线快照确证后释放。 尚未接默认监听、选择页、正式终存、冷档接管或炉与木剑；未开账号、房间或服务，未安装新增依赖、运行或测试。 普通默认入口不变；正式启用前须锁定并验完完整依赖。
 
@@ -229,7 +229,7 @@
 
 **夜窑原关房终态回读：** [#851](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/851) 已合：原夜窑实际关房提交确认后，同原未撤读权、同仍持有原生专库连接的本人可核终态帧与地块数；不是重开档、跨进程恢复、续访或写权，不启动房。仅静审，未运行。
 
-**溪湾本人下游水尺原见证：** [#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 已合：现有溪湾本人 C1 下游水尺原见证，仅核实际同人、当前访、原生房/身体/水尺及同原根的真提交；不加任务、物资、奖励、队伍或门，历史原读保持。仅静审，未运行。 [#951](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/951) 已合：仅显式选用的正式原双房，正写原本人水尺见证前还要本人在实际原干路着地、活着、未被抬或抬人。本人的原实工与真水仍各自核，旧已签只复读，不加公水权限、范围、奖励或入口。未运行或测试。
+**溪湾本人下游水尺原见证：** [#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 已合：现有溪湾本人 C1 下游水尺原见证，仅核实际同人、当前访、原生房/身体/水尺及同原根的真提交；不加任务、物资、奖励、队伍或门，历史原读保持。仅静审，未运行。 [#951](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/951) 已合：仅显式选用的正式原双房，正写原本人水尺见证前还要本人在实际原干路着地、活着、未被抬或抬人。本人的原实工与真水仍各自核，旧已签只复读，不加公水权限、范围、奖励或入口。未运行或测试。 [#956](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/956) 已合可选只读引导源码，只有已真实连接到正式溪湾首访且处于本人见证阶段的发送端可取：标出苗圃南岸原干脚，核的是当帧最后一段干路和本人脚位，不算水量或见证。当前没有溪湾手机发送端，现有正式晨曦页面不变；不新增接入、过门、任务动作或水权，未启用或测试。
 
 **潮盐专库 T3/T4 联合玩法：** [#856](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/856) 按窄批准已合。[独立专库](docs/R2-SALT-TIDE-PRIVATE-T3-T4-NATIVE.md)保留两处真实独立水源。仅限显式选择的新潮盐专库：同一原生房内分别核 T3 独立水口的真故障／放水和 T4 独立水闸守望，旧 480 水盆不动。原野怪实伤、倒下和回收保留，不发经验、掉落、赛局分或主线击杀事件。[#859](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/859) 仅本专库的本人首访从确证空包入席，不发起始礼包；普通版礼物不变。无通行、运输或普通入口，未建库、启用或运行。
 
@@ -254,6 +254,8 @@
 **溪湾 D1 原准备和实装出工：** [#867](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/867)／[#869](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/869) 原台真持料和真实地图边界，[#872](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/872)／[#873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/873) 原同号装板出工真提交、旧回补走原核法；不重扣、重开水或添加奖励。未运行。
 
 **溪湾 D1 私滤架原料退回：** [#952](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/952) 已合：正式原双房本人回原 #502 木工台后，只还自己的未装同批两板和原绳或两石；真实旧料行、一次库存修订和原单状态同时提交、读回才确认。可在没有当前开水许可时退旧料，不自动改线；未运行。
+
+**溪湾 D2 原封件退回：** [#955](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/955) 已合：正式溪湾已装原邮务时，本人回原 #516 邮台，只有同编号的未签收原件真退回并复读才确认。失去派工许可仍可退本人原件；迟到的旧号不动新件，不自动换线或开放邮务。未运行。
 
 **溪湾 D2 原收件与实开闸出工：** [#877](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/877) 原 U 真收同号件后写本人准备；[#883](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/883) 同一个人同号已准备且原水闸真开后，核原两闸和实际水页才写本人原出工。#840 旧晚签复账、原收退和独立公水同步保留，不重开水、不发奖。仅静审，未运行。
 
@@ -285,7 +287,7 @@
 
 **原生儿童本人到龄：** [#821](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/821) 已合：原普通已证出生后辈在原生当前同房、同出生时钟及两亲本人记录均对上且无同号冷档时，只在原事务更新当前阶段，保留其余最新数据。仅静审，未运行。
 
-**后辈长成后的活体连续性：** [#855](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/855) 已合：原普通文件房的后辈已在原事务长成，即使同轮后续家户步骤异常，也只把仍在同一世界挂接、原出生完全对上且无冷档的当前原活体同步为成年。保留原身体、脑与在途工作，不补写数据库、不重跑成长或吞掉原错误，不增加岗位、权限或 R2 接入。仅静审，未运行。
+**后辈长成后的活体连续性：** [#855](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/855) 已合：原普通文件房的后辈已在原事务长成，即使同轮后续家户步骤异常，也只把仍在同一世界挂接、原出生完全对上且无冷档的当前原活体同步为成年。保留原身体、脑与在途工作，不补写数据库、不重跑成长或吞掉原错误，不增加岗位、权限或 R2 接入。仅静审，未运行。 [#954](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/954) 已合：只在真正普通原文件房，现有热身体不再凭对话名册直接长成；只接受同一原出生者原事务真长成、原同体且两处原冷档均无的既有复核。合法已成年人冷开、名册与台词、未选版本和正式家户照旧；不写库、不补职业、未运行。
 
 **普通居民与战斗：** [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
