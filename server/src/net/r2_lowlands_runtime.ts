@@ -1943,7 +1943,13 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
            !Number.isFinite(p.x)||!Number.isFinite(p.y)||Math.floor(p.x)!==x||Math.floor(p.y)!==y||
            !v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!observations.clearFoot(actorId,foot)||
            physics.isBlockedAt(p.x,p.y,p.radius))return null;
-        const px=p.x,py=p.y;
+        const body=p,px=p.x,py=p.y;
+        // A just-accepted original jump writes raw vz before z changes.
+        const settled=()=>w.physics===physics&&physics.bodies.get(actorId)===body&&
+          body.state===BodyState.NORMAL&&w.bodyStateOf(actorId)===BodyState.NORMAL&&body.carriedBy===null&&
+          body.x===px&&body.y===py&&Math.floor(px)===x&&Math.floor(py)===y&&body.z===0&&body.vz===0&&
+          physics.groundZAt(px,py)===0&&!physics.isBlockedAt(px,py,body.radius);
+        if(!settled())return null;
         for(const other of physics.bodies.values()){
           if(other===p)continue;
           if(![other.x,other.y,other.z,other.radius].every(Number.isFinite)||other.radius<=0||
@@ -1953,7 +1959,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         const witness=residents.ferryInOwnedRoot(s,root),current=observations.current(s);
         if(!witness||witness.personId!=='r2-orchard-ferryman'||witness.revision!==1||
            witness.frame!==worldFrame||current?.actorId!==actorId||current.visit!==visit||w.frame!==worldFrame||
-           w.physics!==physics||physics.bodies.get(actorId)!==p||p.x!==px||p.y!==py||p.z!==0||p.radius!==RADIUS_PLAYER)
+           w.physics!==physics||physics.bodies.get(actorId)!==p||p.x!==px||p.y!==py||p.z!==0||p.radius!==RADIUS_PLAYER||!settled())
           return null;
         return {frame:worldFrame,personId:'r2-orchard-ferryman',revision:1};
       },
