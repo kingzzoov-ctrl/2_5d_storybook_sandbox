@@ -446,17 +446,22 @@ export function stepArm(state: ArmState, world: ArmWorld, x: number, y: number, 
     }
     case ArmPhase.DEPOSIT: {
       if (state.held) {
-        let deviceId = state.targetDevice;
-        if (deviceId === 0) {
+        let fed = state.targetDevice !== 0 && world.feed(state.targetDevice, x, y, state.held);
+        if (state.targetDevice === 0) {
+          /* 按扫描序逐种问,直到有设备收下:排在前面的可能不收(如斗柜),不能挡住后面的。
+             同一设备号只问一次,`feed` 拿到的只有设备号与臂的坐标,再问也是同一个结果。 */
           const r = Math.max(1, state.reach | 0);
-          for (let dy = -r; dy <= r && deviceId === 0; dy += 1) {
-            for (let dx = -r; dx <= r && deviceId === 0; dx += 1) {
+          const asked = new Set<number>();
+          for (let dy = -r; dy <= r && !fed; dy += 1) {
+            for (let dx = -r; dx <= r && !fed; dx += 1) {
               const d = world.deviceAt(x + dx, y + dy);
-              if (ARM_TARGETS.includes(d)) deviceId = d;
+              if (!ARM_TARGETS.includes(d) || asked.has(d)) continue;
+              asked.add(d);
+              fed = world.feed(d, x, y, state.held);
             }
           }
         }
-        if (deviceId !== 0 && world.feed(deviceId, x, y, state.held)) {
+        if (fed) {
           result.fed = state.held;
           state.delivered += 1;
           state.held = null;

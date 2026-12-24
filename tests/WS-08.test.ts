@@ -1480,6 +1480,21 @@ test('WT-08-54b 生产路径:收不下货的设备不吞货,换上汤锅后投�
   eq(st.delivered, 1, '臂上那一件没有丢,换上汤锅后投了进去');
 });
 
+test('WT-08-54c 生产路径:够得着的第一台不收货时,改投后面收货的那一台', () => {
+  const sim = new WorldSim({ sizeCells: 32, mobs: false });
+  sim.wiring.addComponent(createComponent('arm1', 'LOGISTICS_ARM', 8, 8, {
+    state: { powered: 0, delivered: 0, idleCycles: 0 },
+  }));
+  sim.wiring.addWire(8, 8, WireColor.GREEN);
+  sim.addWireDrive(8, 8, WireColor.GREEN, true);
+  /* 扫描序从北到南:斗柜(不收货)排在汤锅前面 */
+  sim.setCell(8, 6, { obj: 503 });
+  sim.setCell(8, 10, { obj: 506 });
+  sim.setGroundItems([{ id: 151, x: 7, y: 8, count: 1 }]);
+  for (let i = 0; i < secondsToFastTicks(10); i += 1) sim.tick();
+  eq(sim.wiring.get('arm1')!.state.delivered, 1, '拒收的设备不许挡住后面收货的设备');
+});
+
 test('WT-08-55 生产路径:采矿钻头真的按 10 秒周期产出矿石', () => {
   const sim = new WorldSim({ sizeCells: 32, mobs: false });
   sim.wiring.addComponent(createComponent('drill1', 'LOGISTICS_DRILL', 3, 3, {
