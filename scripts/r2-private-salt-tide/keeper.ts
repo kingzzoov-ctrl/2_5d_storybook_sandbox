@@ -14,7 +14,7 @@ import { rectWarn } from '../../server/src/mobs/geometry.ts';
 import { MemberPresence, RoomRuntime } from '../../server/src/net/room.ts';
 import { mulberry32, WorldSim } from '../../server/src/sim/world_sim.ts';
 import { losBlocked } from '../../server/src/world/vision.ts';
-import { bindSaltT4NativeCatch, prepareSaltT4NativeAnnex,
+import { bindSaltT4NativeCatch, prepareSaltT4NativeAnnex, originalSaltT4GroundedBody,
   type SaltT4NativeSubject, type SaltT4Pulse } from './catch.ts';
 import { SALT_T3_T4_MAP, SALT_T3_T4_MODE, SALT_T3_T4_SEED } from './t3-t4-layout.ts';
 import { createNativeLaneCue, type LocalLaneCue } from './lane-cue.ts';
@@ -112,7 +112,8 @@ export function bindSaltT4Encounter<S extends object>(
   const clear=(a:Position,b:Position)=>!losBlocked(a.x,a.y,b.x,b.y,
     (x,y)=>x<0||x>=104||y<0||y>=72||grid.isSolidAt(x,y));
   const live=()=>Number.isFinite(v.hp)&&v.hp>0&&!v.downed;
-  const exactGround=(p:Position)=>p.z===0&&arena(p)&&world.bodyStateOf(actorId)==='NORMAL'&&live();
+  const exactGround=(p:Position)=>p.x===body.x&&p.y===body.y&&p.z===body.z&&arena(p)&&live()&&
+    originalSaltT4GroundedBody(world,body);
   const stop=(next:Phase)=>{phase=next;clock.cancel();if(next!=='exposed')exposingPulse=null;};
   const hold=(s:S)=>{
     stop('held');
@@ -200,6 +201,7 @@ export function bindSaltT4Encounter<S extends object>(
     if(phase!=='waiting'&&phase!=='paused'&&phase!=='downed')return deny('keeper-cannot-be-challenged-now');
     const state=water.inspect(s);
     if(!state||state.remaining<=0)return deny('no-authoritative-sluice-charge');
+    if(!exactGround(p))return deny('stand-on-keeper-dry-token-foot');
     // Never replenish the pressurized catch or the keeper by walking out and back.
     stop('shielded');
     nextWave=world.frame+retryGap;
@@ -243,6 +245,7 @@ export function bindSaltT4Encounter<S extends object>(
     if(!pulse||!contents||contents.source!==pulse.sourceAfter||contents.receiver!==pulse.receiverAfter){
       hold(s);return deny('physical-release-source-lost');
     }
+    if(!exactGround(p))return deny('keeper-plate-not-released');
     if(world.frame<nextStrike)return deny('own-keeper-strike-recovering');
     if(world.profileOf(actorId).wearing.length!==0)return deny('keeper-accepts-only-empty-hands');
     const profile=mobCombatProfile({id,name:SALT_T4_GUARD.title,level:SALT_T4_GUARD.level,hp},
