@@ -570,7 +570,7 @@ import { ORDINARY_MEADOW_BOBO_P1 as BOBO_P1, ORDINARY_MEADOW_BOBO_P1_SHOWN_OUTER
 /* ★ WS-FND-123:Boss 预警几何的**世界词**与**线上词**之间的唯一映射点。
    `WarnShape` 是 `mobs/geometry.ts` 的五值词表(POINTER 是其中一个),`TelegraphShape`
    是 wire 的五值数字表(0..4);两侧都**不在这里重抄数字**。 */
-import { WarnShape, type WarnGeom } from '../mobs/geometry.ts';
+import { angleToDeg, WarnShape, type WarnGeom } from '../mobs/geometry.ts';
 import type { HuntMobView } from '../npc/hunt_scan.ts';
 import type { ItemStack as NpcItemStack } from '../npc/livingworld_types.ts';
 import type { BountyHostPort } from '../npc/bounty_port.ts';
@@ -3466,6 +3466,28 @@ export class WorldSim {
     return this.mobHost.interact(mobId, itemId, p);
   }
 
+  /** Original Ruins camp plate: use the same target-to-attacker bearing as
+   * ClockKnightAi.onInteract, from the live combat position rather than the
+   * player's facing. The same native body must exist; its physical shadow
+   * is not a second armor center. */
+  private ordinaryNativeClockKnightImpactBearing(actorId: string, life: MobRuntime): number | undefined {
+    if (life.def.id !== 'mob_clock_knight' || this.roomId !== 'play' || this.sizeCells !== 512 ||
+        !this.nativeBasicWildlifeStockRandom || !life.alive || !Number.isFinite(life.hp) || life.hp <= 0 ||
+        this.mobHost.runtimeOf(life.id) !== life || mobDefOf(life.id) !== life.def ||
+        this.campList === null || this.mobBiome.get(life.id) !== 'RUINS') return undefined;
+    const campIndex = this.campList.findIndex(camp => camp.region === 'ruins' && camp.biome === 'RUINS' &&
+      life.anchorX === camp.x && life.anchorY === camp.y);
+    if (campIndex < 0 || !this.campSeats[campIndex]?.some(seat => seat.id === life.id && seat.mobId === life.def.id))
+      return undefined;
+    const actor = this.physics.bodies.get(actorId), target = this.physics.bodies.get(life.id);
+    if (!actor || actor.id !== actorId || !target || target.id !== life.id || actor === target ||
+        !Number.isFinite(actor.x) || !Number.isFinite(actor.y) ||
+        !Number.isFinite(life.x) || !Number.isFinite(life.y) || !Number.isFinite(life.facingDeg)) return undefined;
+    // An overlapping center has no rear bearing; use the original front plate.
+    return actor.x === life.x && actor.y === life.y
+      ? life.facingDeg : angleToDeg(life.x, life.y, actor.x, actor.y);
+  }
+
   /** Exact ordinary native camp membership, not a species or biome guess. */
   private pinNativeMeadowWildlifeLife(actor: DynamicBody, body: DynamicBody, life: MobRuntime) {
     const { campList, campSeats, grid, physics, mobHost } = this;
@@ -4341,9 +4363,14 @@ export class WorldSim {
       // Preserve the original miss/dodge result without calling the AI's
       // real-impact hook. Some native reactions do not inspect the amount.
       if (opts[ordinaryV1BasicWhiffGuard] === true && skill === null && (r.outOfReach || r.dodged)) continue;
+      // Only this actual basic impact changes bearing, not its later DoT,
+      // a skill, or an explicit trusted fixture direction.
+      const impactFromDeg = opts[ordinaryV1BasicWhiffGuard] === true && skill === null &&
+        opts.fromDeg === undefined && r.finalDamage > 0
+        ? (this.ordinaryNativeClockKnightImpactBearing(playerId, rt) ?? fromDeg) : fromDeg;
       const ai = capture !== undefined && !r.outOfReach && !r.dodged && r.finalDamage > 0
-        ? this.damageMob(mobId, r.finalDamage, kind, fromDeg, capture)
-        : this.damageMob(mobId, r.finalDamage, kind, fromDeg);
+        ? this.damageMob(mobId, r.finalDamage, kind, impactFromDeg, capture)
+        : this.damageMob(mobId, r.finalDamage, kind, impactFromDeg);
       rawLossSum += ai?.hpLoss ?? 0;
       if (ai !== null) events.push(...ai.events);
       /* 技能的控制效果(712/714 眩晕、719/723 冻结、204 震晕)按段施加。 */
