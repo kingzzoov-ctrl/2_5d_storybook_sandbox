@@ -17,6 +17,7 @@ import type { TLSSocket } from 'node:tls';
 import { assembleOriginalFormalExclusiveLowlandsRuntime, assembleR2LowlandsRuntime,assembleR2LowlandsCreekKilnSouth,type R2LowlandsAuthority,
   type CreekKilnSouthAuthority,type CreekKilnSouthSelection } from './r2_lowlands_runtime.ts';
 import type { FormalDawnCreekDomain, TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
+import type { OriginalOwnFormalLiveStatus,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
 
 export type LowlandsGrant=Readonly<FormalDawnCreekDomain & {actorId:string;grantId:string}>;
 type Presence<C>=Readonly<{state:'live';connection:C}>|Readonly<{state:'grace'|'revoked'|'unknown'}>;
@@ -403,7 +404,8 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
    * consumer. A private report is produced before a second wholly local tail,
    * never a transferable grant. No caller supplies an actor or a method. */
   function onOriginalPublished<T>(h:LowlandsHandle,c:C,unavailable:T,verified:T,
-      read?:((seat:TrustedDawnCreekSeat)=>T)):T {
+      read?:((seat:TrustedDawnCreekSeat,native:NonNullable<ReturnType<typeof runtime.pinOriginalPublishedCharacterWriter>>)=>T),
+      nativeTail?:((value:T)=>boolean)):T {
     if(draining||busy||!isOriginalDirectTlsHttp1Socket(c))return unavailable;
     const slot=index.get(h),binding=slot?.binding,seat=slot?.seat,g=slot?.grant;
     if(!slot||!binding||!seat||!g||binding.connection!==c||binding.handle!==h)return unavailable;
@@ -421,12 +423,13 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       if(!read)return verified;
       const changes=originalRaw.get('SELECT total_changes() AS observed',[])?.observed;
       if(typeof changes!=='number'||!Number.isSafeInteger(changes)||changes<0)return unavailable;
-      const answer=read(seat);
+      const answer=read(seat,native);
       // A report itself may consult authorized providers. Reaffirm current
       // physical S/role/custody afterwards, then finish purely native/local.
       const last=pinOriginalLowlandsVerifiedTransport(verification,originalRaw,c,g);
       return last!==null&&last.installation===authenticated.installation&&last.current()&&current()&&
-        originalRaw.get('SELECT total_changes() AS observed',[])?.observed===changes?answer:unavailable;
+        originalRaw.get('SELECT total_changes() AS observed',[])?.observed===changes&&
+        (nativeTail===undefined||nativeTail(answer))?answer:unavailable;
     }catch{return unavailable;}finally{busy=false;}
   }
 
@@ -475,6 +478,23 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     else stage=c.prepared?'do-own-route-work':'prepare-own-route';
     return Object.freeze({status:'own-original-first-chapter' as const,region:'creek-bay' as const,
       stage,route,work:c.work,recordedPublicSupply:own.publicSupply.restored});
+  }
+
+  /** Internal current-status composition for fixed stories, not a transport
+   * command, authority token, save, route, reward, or stale cached body.
+   * The later return still proves the exact same body/frame after external
+   * session/role and chapter reads. Unknown chapter stays explicitly null. */
+  function readOriginalOwnFormalStatus(h:LowlandsHandle,c:C):OriginalOwnFormalLiveStatus|null{
+    if(formal===null||!runtime.originalFirstChapterScope())return null;
+    type Reading=Readonly<{observation:OriginalOwnFormalStatusObservation;status:OriginalOwnFormalLiveStatus}>|null;
+    return onOriginalPublished<Reading>(h,c,null,null,(seat,native)=>{
+      const observation=native.ownLiveState();
+      if(!observation||observation.value.region!==seat.region||observation.value.visit!==seat.visit)return null;
+      const own=originalFirstChapter(h,seat);
+      if(!observation.current())return null;
+      return Object.freeze({observation,status:Object.freeze({status:'own-original-live-state' as const,
+        where:observation.value,ownChapter:own.status==='own-original-first-chapter'?own:null})});
+    },value=>value!==null&&value.observation.current())?.status??null;
   }
 
   /** Optional formal sender's source, not a socket or RPC method exposed
@@ -607,7 +627,8 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     ...(creekKilnSouthFirstLoop?{creekKilnSouthFirstLoop}:{}),
     ...(windpassBambooWalk?{windpassBambooWalk}:{}),
     attach,
-    ...(formal===null?{}:{readOriginalFormalInstallation:()=>runtime.readOriginalFormalInstallation?.()??null}),
+    ...(formal===null?{}:{readOriginalFormalInstallation:()=>runtime.readOriginalFormalInstallation?.()??null,
+      readOriginalOwnFormalStatus}),
     /** An inert server-only read over this already-issued handle and matching
      * real direct-TLS connection. It is not a cacheable writer permission. */
     confirmOriginalPublishedCharacterWriter(h:LowlandsHandle,c:C):boolean {
