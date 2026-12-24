@@ -2182,6 +2182,77 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   }
   const firstWheat:WheatWithAfterword|null=wheat&&observations&&residents&&orchardResidents===ORCHARD_FIRST_ROSTER
     ?withPickupAfterword(wheat.actions,observations,residents.nearby):wheat?.actions??null;
+  /** Read the original own receipt near the actual resident, never wrap
+   * grind/handoff, reconcile, another visit, a cold-only row or a writer. */
+  function pinOwnOrchardReceiptListener(s:S){
+    if(!observations||!high||!shifts||!residents||chapterScope!==null||
+        dawnCreekTransactionState(db)!=='idle'||draining||placing||transferring)return null;
+    const view=observations.current(s);
+    if(!view)return null;
+    const {actorId,visit}=view,{room,world}=high,physics=world.physics,grid=world.grid,
+      frame=world.frame,original=bodies.get(actorId),body=physics.bodies.get(actorId),store=writers.adapters[orchard];
+    if(!body||!original||original.body!==body||original.visit!==visit||original.region!==orchard||body.id!==actorId)
+      return null;
+    const sameMember=room.pinOriginalDetachedLowlandsActor(store,world,actorId);
+    if(!sameMember)return null;
+    const {x,y,z,radius}=body;
+    const current=()=>{
+      const v=world.vitalsOf(actorId);
+      return !draining&&!placing&&!transferring&&!retired&&dawnCreekTransactionState(db)==='idle'&&
+        world.frame===frame&&world.grid===grid&&world.physics===physics&&bodies.get(actorId)===original&&
+        body.x===x&&body.y===y&&body.z===z&&body.radius===radius&&!world.isPlayerAfk(actorId)&&
+        !!v&&!v.downed&&Number.isFinite(v.hp)&&v.hp>0&&sameMember();
+    };
+    return current()?Object.freeze({actorId,visit,frame,body,current}):null;
+  }
+  type MillRead=ReturnType<NonNullable<typeof production>['readOwn']>;
+  type FerryRead=ReturnType<NonNullable<typeof custody>['actions']['readOwn']>;
+  type Dialogue=Readonly<{residentAfterword?:Readonly<{id:string;name:string;frame:number;line:string}>}>;
+  function withMillAfterword(s:S,request:unknown):(MillRead & Dialogue){
+    const read=production!.readOwn;
+    if(typeof request!=='string')return read(s,request);
+    let pin:ReturnType<typeof pinOwnOrchardReceiptListener>=null;
+    try{pin=pinOwnOrchardReceiptListener(s);}catch{/* Conversation is optional. */}
+    const receipt=read(s,request);
+    if(!pin||!shifts||!residents||receipt.status!=='own-orchard-mill-scale-receipt'||
+       receipt.request!==request||receipt.visit!==pin.visit||receipt.itemId!==163||receipt.produced!==1)return receipt;
+    try{
+      const own=read(s,request);
+      if(own.status!==receipt.status||own.visit!==receipt.visit||own.request!==receipt.request||
+          own.j!==receipt.j||own.side!==receipt.side||own.frame!==receipt.frame||
+          own.scale[0]!==receipt.scale[0]||own.scale[1]!==receipt.scale[1]||own.itemId!==163||own.produced!==1)return receipt;
+      const duty=residents.readOwnedShiftConversation(s,receipt.side,pin.actorId,pin.visit);
+      if(!duty||duty.status!=='on-duty'||duty.personId!=='r2-orchard-laojiang'||duty.revision!==1||duty.visit!==pin.visit||
+         duty.frame!==pin.frame||!pin.current())return receipt;
+      const speaker=residents.finalShiftConversation(duty,pin.body);
+      if(!speaker||!pin.current())return receipt;
+      return Object.freeze({...receipt,residentAfterword:Object.freeze({...speaker,line:receipt.side==='west'?
+        '西磨的原秤记了一份粉。另一座磨若还没做，去东边核你自己的那一袋；留种那粒不进磨。':
+        '东磨的原秤记了一份粉。两张原秤单都在你手里，才去渡市问本地交托；留种那粒不进磨。'})});
+    }catch{return receipt;}
+  }
+  function withKAfterword(s:S,request:unknown):(FerryRead & Dialogue){
+    const read=custody!.actions.readOwn;
+    if(typeof request!=='string')return read(s,request);
+    let pin:ReturnType<typeof pinOwnOrchardReceiptListener>=null;
+    try{pin=pinOwnOrchardReceiptListener(s);}catch{/* Conversation is optional. */}
+    const receipt=read(s,request);
+    if(!pin||!shifts||!residents||receipt.status!=='own-orchard-k-receipt'||receipt.custody!=='held-at-k'||
+        receipt.request!==request||receipt.visit!==pin.visit||receipt.itemId!==163||receipt.count!==2)return receipt;
+    try{
+      const own=read(s,request);
+      if(own.status!==receipt.status||own.request!==receipt.request||own.j!==receipt.j||own.visit!==receipt.visit||
+          own.desk[0]!==receipt.desk[0]||own.desk[1]!==receipt.desk[1]||own.itemId!==163||own.count!==2||
+          own.custody!=='held-at-k')return receipt;
+      const duty=residents.readOwnedShiftConversation(s,'ferry',pin.actorId,pin.visit);
+      if(!duty||duty.status!=='on-duty'||duty.personId!=='r2-orchard-ferryman'||duty.revision!==1||duty.visit!==pin.visit||
+          duty.frame!==pin.frame||!pin.current())return receipt;
+      const speaker=residents.finalShiftConversation(duty,pin.body);
+      if(!speaker||!pin.current())return receipt;
+      return Object.freeze({...receipt,residentAfterword:Object.freeze({...speaker,
+        line:'你这张原收条写的是两份粉在渡市交托。它不是船票，也没说货已经过了河。'})});
+    }catch{return receipt;}
+  }
   // The original three rooms are already ready. A failed fourth installation
   // is quarantined in its own scope, never a reason to revoke their writers.
   let fourthRoom:ReturnType<typeof installSealedWindpassRoom>|null=null;
@@ -2481,9 +2552,11 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     terraces:terraces?orchardChapterActionView(terraces.actions):null,
     mills:mills?orchardChapterActionView(mills.actions):null,
     ...(production?{firstMill:orchardChapterActionView(Object.freeze({
-      grind:production.grind,reconcile:production.reconcile,readOwn:production.readOwn,
+      grind:production.grind,reconcile:production.reconcile,
+      readOwn:shifts&&residents&&chapterScope===null?withMillAfterword:production.readOwn,
     }))}:{}),
-    ...(custody?{firstK:custody.actions}:{}),
+    ...(custody?{firstK:shifts&&residents&&chapterScope===null?
+      Object.freeze({...custody.actions,readOwn:withKAfterword}):custody.actions}:{}),
     ...(drySeal?{firstKDrySeal:Object.freeze({
       sealAtK:(s:S,k:unknown,request:unknown)=>runKDrySeal(()=>drySeal!.actions.sealAtK(s,k,request),
         ()=>deny('orchard-k-dry-seal-in-progress')),
