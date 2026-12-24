@@ -4,6 +4,7 @@
  * does not create a RoomRuntime, player, network action, gate or cold writer.
  */
 import { packTile } from '../../shared/types/tile.ts';
+import { BodyState,RADIUS_PLAYER } from '../../shared/types/physics.ts';
 import { FluidKind } from '../../server/src/world/fluid.ts';
 import { WorldSim } from '../../server/src/sim/world_sim.ts';
 import { RoomRuntime, MemberPresence, type MemberSession } from '../../server/src/net/room.ts';
@@ -63,6 +64,32 @@ export function prepareSaltT4NativeAnnex(o:SaltT4NativePrepare) {
 }
 
 type Body = NonNullable<ReturnType<WorldSim['physics']['bodies']['get']>>;
+
+/** A native hit is resolved after physics and may leave z=0 while vz is
+ * already positive. A dry station action needs the actual settled body
+ * and its whole ground footprint, not just a centered tile or its wire UI.
+ * The one original non-solid T4 lever is still a legitimate adjacent floor. */
+export function originalSaltT4GroundedBody(world:WorldSim,b:Body):boolean{
+  try{
+    const {grid,fluid,physics}=world,{x,y,z}=b,p=world.playerPosition(b.id);
+    if(!p||p.x!==x||p.y!==y||p.z!==z||physics.bodies.get(b.id)!==b||world.sizeCells!==104||
+        !world.terrainCollision||![x,y,z].every(Number.isFinite)||z!==0||b.vz!==0||b.radius!==RADIUS_PLAYER||
+        b.state!==BodyState.NORMAL||world.bodyStateOf(b.id)!==BodyState.NORMAL||b.carriedBy!==null||b.carrying!==null||
+        physics.groundZAt(x,y)!==0||physics.isBlockedAt(x,y,RADIUS_PLAYER))return false;
+    const cx=Math.floor(x),cy=Math.floor(y),[px,py]=SALT_T4_WATER.prompt;
+    for(let gy=cy-1;gy<=cy+1;gy++)for(let gx=cx-1;gx<=cx+1;gx++){
+      const nx=Math.min(Math.max(x,gx),gx+1),ny=Math.min(Math.max(y,gy),gy+1);
+      if(Math.hypot(x-nx,y-ny)>=RADIUS_PLAYER)continue;
+      if(gx<0||gy<0||gx>=104||gy>=72)return false;
+      const t=grid.fieldsAt(gx,gy),i=fluid.index(gx,gy);
+      const originalPrompt=gx===px&&gy===py&&t.obj===SALT_T4_WATER.obj;
+      if(!(originalPrompt?saltAnnexDry({...t,obj:0}):saltAnnexDry(t))||grid.isSolidAt(gx,gy)||
+          fluid.elev[i]!==t.elev||fluid.base[i]!==t.base||fluid.solid[i]!==0||fluid.amountAt(gx,gy)!==0)return false;
+    }
+    return world.grid===grid&&world.fluid===fluid&&world.physics===physics&&physics.bodies.get(b.id)===b&&
+      b.x===x&&b.y===y&&b.z===z&&b.vz===0&&b.state===BodyState.NORMAL;
+  }catch{return false;}
+}
 export type SaltT4NativeSubject = Readonly<{ roomId: string; actorId: string; frame: number; visit: number; body: Body; member: MemberSession }>;
 export type SaltT4CatchAuthority<S extends object> = Readonly<{
   current(seat:S): SaltT4NativeSubject | null;
@@ -127,9 +154,9 @@ export function bindSaltT4NativeCatch<S extends object>(
       pose!==null&&pose.x===body.x&&pose.y===body.y&&pose.z===body.z&&[pose.x,pose.y,pose.z].every(Number.isFinite)
       ? body:null;
   }
-  const atFoot = (b:Body) => b.z===0 && Math.abs(b.x-station.foot[0]-.5)<=.25 &&
+  const atFoot = (b:Body) => Math.abs(b.x-station.foot[0]-.5)<=.25 &&
     Math.abs(b.y-station.foot[1]-.5)<=.25 && saltAnnexDry(grid.fieldsAt(...station.foot)) &&
-    field.amountAt(...station.foot)===0 && world.bodyStateOf(actorId)==='NORMAL';
+    field.amountAt(...station.foot)===0 && originalSaltT4GroundedBody(world,b);
   const allowed = (s:S, which:'transfer'|'consume') => {
     try { return s===seat && (which==='transfer' ? owner.mayTransfer(s) : owner.mayConsume(s))===true; }
     catch {return false;}
@@ -186,8 +213,10 @@ export function bindSaltT4NativeCatch<S extends object>(
     /** One current physical pulse for one downstream ally/boss mechanic,
      * never inferred from water visible in a frame or from replay. */
     consumeOwnPulse(s:S, receipt:SaltT4Pulse): boolean {
-      if (!receipt || busy || !allowed(s,'consume') || current(s)===null || receipts.get(receipt.request)!==receipt || consumed.has(receipt) ||
-          receipt.sequence!==receipts.size || receipt.frame!==world.frame || !fieldSkinFixed()||
+      if (!receipt || busy || !allowed(s,'consume'))return false;
+      const body=current(s);
+      if (body===null||!atFoot(body)||receipts.get(receipt.request)!==receipt||consumed.has(receipt)||
+          receipt.sequence!==receipts.size||receipt.frame!==world.frame||!fieldSkinFixed()||
           !expected()||receipt.sourceAfter!==field.amount[source]||receipt.receiverAfter!==field.amount[destination])
         return false;
       consumed.add(receipt);
