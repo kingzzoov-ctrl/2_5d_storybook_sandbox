@@ -1,5 +1,5 @@
 /** Personal Orchard Valley first local milestones. No public entry or chapter-end grant. */
-import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from '../db/driver.sqlite.ts';
 import { ORCHARD_FIELDS, ORCHARD_MAP, ORCHARD_MILL_RACES, ORCHARD_NODES, type OrchardCell } from '../world/chapters/orchard_valley_scene.ts';
 
 export const ORCHARD_PERSONAL_FIRST_CHAPTER='orchard-valley-personal-first-chapter@1';
@@ -38,11 +38,15 @@ const mark:unique symbol=Symbol('Original Orchard personal chapter write root');
 export type OrchardChapterRoot=Readonly<{[mark]:true}>;
 type WritePin={db:SqlConnection;scope:OrchardChapterScope;session:unknown;seat:Seat;step:Step};
 const active=new WeakMap<OrchardChapterRoot,WritePin>();
+function ownNativePhase(db:SqlConnection,active:boolean):boolean{
+  try{return db.isTransactionActive?.()===active&&readOriginalNodeSqliteNativeTransactionActive(db)===active;}
+  catch{return false;}
+}
 export function ownsOrchardChapterRead(root:OrchardChapterRoot,db:SqlConnection,scope:OrchardChapterScope,
     session:unknown,wanted:Step,seat?:Seat):boolean{
   const pin=active.get(root);
   return pin?.db===db&&pin.scope===scope&&pin.session===session&&pin.step===wanted&&
-    (seat===undefined||(pin.seat.actorId===seat.actorId&&pin.seat.visit===seat.visit))&&db.isTransactionActive?.()===true;
+    (seat===undefined||(pin.seat.actorId===seat.actorId&&pin.seat.visit===seat.visit))&&ownNativePhase(db,true);
 }
 type Source<S>=Readonly<{
   db:SqlConnection;scope:OrchardChapterScope;
@@ -120,8 +124,9 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
   if(scope.worldNamespace!=='storybook-r2'||scope.mapVersion!==ORCHARD_MAP||scope.fields!==ORCHARD_FIELDS||
      scope.mills!==ORCHARD_MILL_RACES||!scopeKey.every(valid))throw Error('Wrong original Orchard chapter scope');
   let schemaPin:number|undefined,busy=false;
-  const phase=(p:Phase)=>db.nativeTransactionStatusSupported===true&&db.isTransactionActive?.()===(p==='active')&&
-    source.opened(p)&&db.isTransactionActive?.()===(p==='active');
+  const ownNative=(active:boolean)=>ownNativePhase(db,active);
+  const phase=(p:Phase)=>db.nativeTransactionStatusSupported===true&&ownNative(p==='active')&&
+    source.opened(p)&&ownNative(p==='active');
   function nativeSchema(){
     if(db.get('SELECT 1 FROM temp.sqlite_schema WHERE '+mounts+' LIMIT 1',[table,table])!==undefined)return undefined;
     const rows=db.all('SELECT type,name,tbl_name,rootpage,sql FROM main.sqlite_schema WHERE '+mounts+' LIMIT 2',[table,table]);
@@ -226,7 +231,7 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
           unpack(packed,k,a.visit,frame);
           // Complete every external/provenance check before comparing the
           // original exact world and seat pin. Only native SQL follows it.
-          if(!ready('active')||!running(s,a,'active')||source.frame()!==frame||!foot.still(s,a,'active'))return null;
+          if(!ready('active')||!running(s,a,'active')||source.frame()!==frame||!foot.still(s,a,'active')||!ownNative(true))return null;
           const inserted=db.run('INSERT INTO main.'+table+' VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
             [...scopeKey,a.actorId,a.visit,k,request,frame,packed]).changes;
           // Reread the genuine origin/work inside the same outer root. No
@@ -234,7 +239,7 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
           if(inserted!==1||js(events(a))!==js(wanted)||
              js(facts(s,a,k,loc,root,before,frame))!==packed||
              !ready('active')||!running(s,a,'active')||source.frame()!==frame||
-             !foot.still(s,a,'active'))throw Error('Original Orchard milestone must roll back');
+             !foot.still(s,a,'active')||!ownNative(true))throw Error('Original Orchard milestone must roll back');
           return wanted;
         }finally{active.delete(root);}
       });
@@ -279,7 +284,7 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
       // Phase-aware last native check for the original grind transaction:
       // no authority call follows this body/room/pose pin.
       const nativeDuringDebit=()=>source.frame()===frame&&foot.still(s,a,'active')&&
-        db.isTransactionActive?.()===true;
+        ownNative(true);
       return current()?Object.freeze({actorId:a.actorId,visit:a.visit,wheel,frame,j,current,bodyCurrent,nativeDuringDebit}):null;
     }catch{return null;}
   }
