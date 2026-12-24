@@ -42,6 +42,8 @@ import {
   type TerrainChunkInput,
 } from '../../../shared/net/terrain.ts';
 import { EntityKind, STATE_FLAG_NAMES, TelegraphShape, type BossState } from '../../../shared/types/wire.ts';
+import { ORIGINAL_VALLEY_CRAB_PINCH,readOriginalValleyCrabRings,type OriginalValleyCrabRings }
+  from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 /* ★ WS-FND-174:世界钟(秒)的慢帧网格(共享冻结层 SLOW_TICK_HZ = 2,即 0.5s = 世界慢帧 dt)。
    worldSecondsOf() 用它把世界的 frameCount / TICK_HZ 读数换算成世界侧逻辑真正比较的那个数。 */
 import { SLOW_TICK_HZ, TICK_HZ } from '../../../shared/types/physics.ts';
@@ -2460,6 +2462,9 @@ const unconfirmedStarterLedger = (kind: LedgerRestoreKind): boolean =>
   kind === 'read-error' || kind === 'unreadable' || kind === 'tolerated-empty';
 
 const nativeV1PickupRooms = new WeakMap<RoomRuntime, { host: WorldSim; db: SqliteDb }>();
+// Pure publication eligibility, never an action or room-custody decision.
+const ordinaryValleyCrabRole=(role:RoomRole):boolean=>
+  role===RoomRole.OWNER||role===RoomRole.ADMIN||role===RoomRole.MEMBER;
 
 type OrdinaryFinaleTownStage = 'origin' | 'return';
 type OrdinaryFinaleTownSpot = Readonly<{ x: number; y: number; inRegion(x: number, y: number): boolean }>;
@@ -7164,6 +7169,27 @@ export class RoomRuntime {
     return host.drainNotices(userId);
   }
 
+  /** Visual-only sidecar for the connected ordinary member. Cold/rejoin
+   * snapshots contain none of this state. */
+  originalValleyCrabRingsOf(actorId:string,seatUse:symbol,clearPrior=false):OriginalValleyCrabRings|null{
+    const source=nativeV1PickupRooms.get(this);
+    if(!source||(!clearPrior&&!source.host.hasOriginalValleyCrabForecast()))return null;
+    const seat=this.members.get(actorId),gen=this.memberGens.get(actorId);
+    if(seat?.connected!==true||seat.userId!==actorId||!ordinaryValleyCrabRole(seat.role)||gen===undefined||
+      this.id!=='play'||this.state.roomId!=='play'||this.status!==RoomStatus.OPEN||
+      this.worldSaveHost!==source.host||this.db!==source.db||this.visitLedgers.has(actorId))return null;
+    const world=source.host,body=world.physics.bodies.get(actorId),row=this.playerState(actorId);
+    if(!body||body.id!==actorId||!row||world.roomId!==this.id||
+      world.readOriginalValleyCrabPinch!==WorldSim.prototype.readOriginalValleyCrabPinch)return null;
+    const frame=world.frame,tick=this.state.meta.tick;
+    const rings=world.readOriginalValleyCrabPinch(actorId,seatUse).map(r=>({...r,endTick:tick+(r.endTick-frame)}));
+    if(this.status!==RoomStatus.OPEN||this.worldSaveHost!==world||this.db!==source.db||
+      this.state.meta.tick!==tick||world.frame!==frame||!seat.connected||!ordinaryValleyCrabRole(seat.role)||this.members.get(actorId)!==seat||
+      this.memberGens.get(actorId)!==gen||this.playerState(actorId)!==row||world.physics.bodies.get(actorId)!==body)
+      return null;
+    return readOriginalValleyCrabRings({tick,rings});
+  }
+
   /**
    * ★ WS-FND-254:世界钟点(0..24,带小数),给运输层下发 `{t:'clock'}` 用。
    *
@@ -8588,7 +8614,8 @@ export class RoomRuntime {
    * 32Hz 推进。返回本帧的编码报文(差量)。
    * `prev` 由调用方持有(通常是「上一帧已发给该客户端的快照」)。
    */
-  step(prevSnapshot: RoomState | null = null): Uint8Array {
+  step(prevSnapshot: RoomState | null = null,
+    valleyCrabReaders?:readonly Readonly<{actorId:string;seatUse:symbol}>[]): Uint8Array {
     if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-131(P2/SLEEPING):回收**不受 status 限制**。
        修前这条早退写在 `reapExpiredDisconnects()` **之前** ⇒ 全员断线 → 房间
@@ -8725,7 +8752,20 @@ export class RoomRuntime {
     const host = this.worldSaveHost;
     if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     if (host !== null && typeof host.advance === 'function') {
-      host.advance(1);
+      const native=valleyCrabReaders?.length&&
+        this.state.meta.tick<=0xffffffff-ORIGINAL_VALLEY_CRAB_PINCH.endAfterFrames?nativeV1PickupRooms.get(this):undefined;
+      const nativeWorld=native?.host;
+      if(native&&nativeWorld&&nativeWorld===host&&this.db===native.db&&this.id==='play'&&
+        nativeWorld.advanceOriginalValleyCrabFrame===WorldSim.prototype.advanceOriginalValleyCrabFrame){
+        const readers=new Map<string,{body:NonNullable<ReturnType<WorldSim['physics']['bodies']['get']>>;seatUse:symbol}>();
+        for(const input of valleyCrabReaders??[]){
+          const member=this.members.get(input.actorId),body=nativeWorld.physics.bodies.get(input.actorId);
+          if(member?.connected&&ordinaryValleyCrabRole(member.role)&&member.userId===input.actorId&&body?.id===input.actorId&&
+            this.memberGens.has(input.actorId)&&this.playerState(input.actorId)!==undefined&&!this.visitLedgers.has(input.actorId))
+            readers.set(input.actorId,{body,seatUse:input.seatUse});
+        }
+        nativeWorld.advanceOriginalValleyCrabFrame(readers);
+      }else host.advance(1);
     }
     if(!this.privateRegionalFrameKnown())return new Uint8Array(0);
     /* ★ WS-FND-174:把**世界钟读数**推给睡眠登记(`actions/sleep.ts`)。

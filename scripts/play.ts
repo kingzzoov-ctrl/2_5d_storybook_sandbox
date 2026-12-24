@@ -63,6 +63,7 @@ import { DEFAULT_DB_PATH, assemble, assemblePrivateSwordSource, errorText, shutd
 import { DESIGN_SIZE } from '../shared/world/design.ts';
 import { WORLD_SIZE } from '../shared/world/overworld.ts';
 import { startWsServer } from '../server/src/net/ws_server.ts';
+import { ORIGINAL_VALLEY_CRAB_PINCH } from '../shared/content/ordinary_valley_crab_pinch.ts';
 import { startGmServer, type AiCallLog } from '../server/src/gm/gm_server.ts';
 import { askNpcAi, loadGmConfig } from '../server/src/npc/ai.ts';
 
@@ -255,6 +256,9 @@ async function main(): Promise<void> {
   const srv = await startWsServer({
     port: WS_PORT,
     ...(swordMode === undefined ? {} : { loopbackOnly: true as const }),
+    ...(swordMode===undefined&&WORLD_KEY==='overworld'&&DB_TARGET!==null&&HOST==='127.0.0.1'&&
+      WEB_PORT===ORIGINAL_VALLEY_CRAB_PINCH.displayPort&&WS_PORT===ORIGINAL_VALLEY_CRAB_PINCH.socketPort
+      ? {originalValleyCrabPageOrigin:new URL(`http://127.0.0.1:${WEB_PORT}/`).origin} : {}),
     room: assembled.runtime as never,
     frameMs: NOMINAL_TICK_MS,
     /* ★★ 2026-11-22(w82):**play 模式不强制加入凭证**。

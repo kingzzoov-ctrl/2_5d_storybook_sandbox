@@ -165,6 +165,8 @@ export interface UiDrawState {
    * 不在这里重算几何 —— 那会让「圆环半径」这类算术脱离测试。
    */
   telegraphRing: { x: number; y: number }[];
+  /** Distinct native wildlife forecasts, never substituted for the Boss ring. */
+  valleyCrabWarnings?:readonly (readonly {x:number;y:number}[])[];
   /**
    * 预警圈的**内圈**(仅 ANNULUS/CROSS 副臂非空)。
    *
@@ -356,6 +358,7 @@ export class UiOverlay {
     const a = panelAnimAlpha(s.openProgress, this.reduceMotion);
 
     /* 预警圈画在最底层:它属于世界,不属于面板 */
+    this.drawValleyCrabWarnings(s);
     this.drawTelegraphRing(s, a);
     /* ★ WS-FND-298:蓝图选区轮廓同属世界,画在预警圈之后、面板之前(面板盖得住它) */
     this.drawBlueprintOutline(s);
@@ -372,6 +375,25 @@ export class UiOverlay {
     this.drawBoss(s, a);
     this.drawNotes(s, a);
     if (s.panel === 'INVENTORY' && s.view.owned?.state === 'shown' && a > 0) this.paintedOwnedBackpack = s.view;
+  }
+
+  private drawValleyCrabWarnings(s:UiDrawState):void {
+    const rings=s.valleyCrabWarnings;
+    if(!rings?.length)return;
+    const ctx=this.ctx;
+    ctx.save();
+    ctx.fillStyle='rgba(246,154,52,.36)';
+    ctx.strokeStyle='rgba(255,181,86,.97)';
+    ctx.lineWidth=2;
+    for(const ring of rings){
+      if(ring.length<3)continue;
+      ctx.beginPath();
+      ring.forEach((p,i)=>i===0?ctx.moveTo(p.x,p.y):ctx.lineTo(p.x,p.y));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   /** 地面预警圈:多边形顶点全部来自 boss_hud.buildTelegraph */

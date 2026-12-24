@@ -61,6 +61,8 @@ import { parseAttackResultFrame, type AttackResultWire } from './attack_feedback
 import { parseNoticeFrame } from './notice_feedback.ts';
 /* ★ WS-FND-254:世界钟点下行帧的解码(纯函数在 `stage/day_night.ts`,有判据;外推 / 追赶也在那里)。 */
 import { parseClockFrame } from '../stage/day_night.ts';
+import { ORIGINAL_VALLEY_CRAB_PINCH,readOriginalValleyCrabRings,type OriginalValleyCrabRings }
+  from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 
 /* ═══ ★ WS-FND-167:连接 / 握手**具名超时** + 重连**指数退避**(纯常量 + 纯函数) ═══
  *
@@ -119,6 +121,7 @@ export interface HelloFrame {
   protocolVersion: number;
   /** ★ 阶段 3 留空:客户端还拿不到 `registry.ts`,算不出自己的指纹。 */
   contentClaim: null;
+  originalValleyCrabView?:typeof ORIGINAL_VALLEY_CRAB_PINCH.legacyView;
   /** 可选入场凭据(形状取自 `room.colyseus.ts:134` 的 `onJoin` 形参)。 */
   passwordHash?: string;
   asGuest?: boolean;
@@ -138,6 +141,7 @@ export interface WelcomeFrame {
    * 阶段 3 **只收不发** ⇒ 存下来、可显示,**不**据此拒绝进场(因为客户端无从自核)。
    */
   contentClaim: string;
+  originalValleyCrabView?:unknown;
   /**
    * ★ WS-FND-317:服务端是否开着地形碰撞(只有主世界装配为 true;design / plain 世界不开)。
    * **可选**:老服务端不发这个键 ⇒ 当 `false`(预测保持纯运动学,与改前逐字一致)。只认字面 `true`。
@@ -231,6 +235,7 @@ interface NoticeFrame {
 interface ClockFrame {
   t: 'clock';
   hour: unknown;
+  valleyCrabRings?:unknown;
 }
 
 /** 下行**文本**报文的几种形态 —— `t` 是判别式(修前只认前两种;现在还有背包、地面物品、Boss 站位、攻击回执、提示与世界钟点)。 */
@@ -373,6 +378,7 @@ export interface SessionEvents {
    * 坏帧不进这里(走 `onDrop`),也**不吃掉** `first`:下一个好帧仍然是第一帧。
    */
   onClock?: (hour: number, first: boolean) => void;
+  onOriginalValleyCrabRings?: (frame:OriginalValleyCrabRings|null)=>void;
   /**
    * ★ WS-FND-134(P1):服务端**拒绝报文**到了(`{t:'reject', code?, reason?}`)。
    *
@@ -866,6 +872,9 @@ interface OrdinaryRoomView {
   readonly playerId: string;
   ownFull: boolean;
   inventory: boolean;
+  readonly valleyCrabWelcome:boolean;
+  valleyCrabFull:boolean;
+  valleyCrabTick:number|null;
 }
 
 /** Check wire proof before publishing pose. A merged player's default (0,0,0) is not evidence. */
@@ -886,6 +895,41 @@ function hasFullRoomAndPlayer(bytes: Uint8Array, room: OrdinaryRoomView): boolea
     }
   }
   return sawRoom && sawPlayer;
+}
+
+/** Extra visual evidence is limited to the actual legacy browser route.
+ * Alternative/injected transports retain the ordinary clock and game. */
+function originalValleyCrabBrowserRoute(url:string){
+  try{
+    if(typeof window==='undefined')return null;
+    const here=window.location,params=new URLSearchParams(here.search);
+    // The official old play script actually opens http://127.0.0.1 with a
+    // same-loopback ws override; an arbitrary override is not that route.
+    if(here.protocol!=='http:'||here.hostname!=='127.0.0.1'||here.pathname!=='/'||
+      here.port!==String(ORIGINAL_VALLEY_CRAB_PINCH.displayPort))return null;
+    const fromPage=params.getAll('server');
+    if(fromPage.length>1)return null;
+    const endpoint=new URL(fromPage[0]??`ws://127.0.0.1:${ORIGINAL_VALLEY_CRAB_PINCH.socketPort}/ws`);
+    const u=new URL(url),actor=u.searchParams.get('userId');
+    let keys=0,badKey=false;
+    u.searchParams.forEach((_v,key)=>{keys++;if(key!=='userId')badKey=true;});
+    if(endpoint.protocol!=='ws:'||endpoint.hostname!==here.hostname||endpoint.pathname!=='/ws'||endpoint.port!==String(ORIGINAL_VALLEY_CRAB_PINCH.socketPort)||
+      endpoint.username!==''||endpoint.password!==''||endpoint.hash!==''||endpoint.search!==''||
+      u.origin!==endpoint.origin||u.pathname!==endpoint.pathname||
+      u.username!==''||u.password!==''||u.hash!==''||!actor||keys!==1||badKey)return null;
+    const socketProto=window.WebSocket.prototype;
+    const getUrl=Object.getOwnPropertyDescriptor(socketProto,'url')?.get;
+    const getReady=Object.getOwnPropertyDescriptor(socketProto,'readyState')?.get;
+    const getData=Object.getOwnPropertyDescriptor(window.MessageEvent.prototype,'data')?.get;
+    if(!getUrl||!getReady||!getData)return null;
+    return Object.freeze({actor,accepted:(sock:WebSocketLike,event:{data:unknown},raw:unknown):boolean=>{
+      try{
+        const e=event as MessageEvent,c=sock as unknown as EventTarget;
+        return e.isTrusted===true&&e.type==='message'&&e.target===c&&e.currentTarget===c&&
+          getData.call(e)===raw&&getUrl.call(sock)===u.href&&getReady.call(sock)===1;
+      }catch{return false;}
+    }});
+  }catch{return null;}
 }
 
 /** 建一个会话:**不同步等握手** —— 连接与握手都在事件回调里推进。 */
@@ -1001,6 +1045,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
 
   const make = opts.makeSocket
     ?? ((u: string) => new WebSocket(u) as unknown as WebSocketLike);
+  const nativeValleyCrabRoute=opts.makeSocket===undefined?originalValleyCrabBrowserRoute(opts.url):null;
 
   /**
    * ★ WS-FND-182:落一帧地形。
@@ -1243,7 +1288,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
    * 坏帧(形状不对 / 越界)⇒ `onDrop` 留痕,**不抛**、不把连接判死、**不吃掉** `first`
    * (下一个好帧仍是这条连接的第一帧)。
    */
-  const applyClockFrame = (raw: unknown): void => {
+  const applyClockFrame = (source:WebSocketLike,raw:ClockFrame,nativeMessage:boolean): void => {
     const hour = parseClockFrame(raw);
     if (hour === null) {
       opts.events.onDrop?.('钟点帧解码失败:形状不对(整帧丢弃)');
@@ -1253,6 +1298,14 @@ export function createSession(opts: SessionOptions): SessionHandle {
     clockFirstPending = false;
     clockFrames += 1;
     opts.events.onClock?.(hour, first);
+    if(!nativeMessage||!Object.hasOwn(raw,'valleyCrabRings')||opts.events.onOriginalValleyCrabRings===undefined)return;
+    const room=ordinaryRoomOf(source);
+    if(!room?.ownFull||!room.valleyCrabWelcome||!room.valleyCrabFull||
+      room.valleyCrabTick!==store.state.meta.tick||room.roomId!=='play'||store.state.roomId!=='play'||store.authorityStale)return;
+    const frame=readOriginalValleyCrabRings(raw.valleyCrabRings);
+    // This optional JSON view follows the exact native binary delta. A late
+    // view or a view from a different connection never paints an old hazard.
+    if(frame?.tick===store.state.meta.tick)opts.events.onOriginalValleyCrabRings(frame);
   };
 
   /** 取消待重连(重连已经建立 / 调用方收尾时都要调,否则定时器会再拨一次)。 */
@@ -1330,6 +1383,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
     clearTimeouts();
     setState('connecting');
     const sock = make(opts.url);
+    let sawValleyCrabWelcome=false;
     socket = sock;
     const applyNpcFrame = npcFrameReceiverFor(sock);
     /* 二进制帧给 ArrayBuffer —— 实测内置客户端在 `arraybuffer` 下
@@ -1409,6 +1463,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
           t: 'hello',
           protocolVersion: PROTOCOL_VERSION,
           contentClaim: null,          /* ★ 阶段 3 留空:见文件头 */
+          ...(nativeValleyCrabRoute===null?{}:{originalValleyCrabView:ORIGINAL_VALLEY_CRAB_PINCH.legacyView}),
         };
         try {
           sock.send(encodeClientFrame(new TextEncoder().encode(JSON.stringify(hello)), true));
@@ -1419,6 +1474,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
 
       sock.addEventListener('message', ((ev: { data: unknown }) => {
       const raw = ev.data;
+      const nativeValleyCrabMessage=nativeValleyCrabRoute?.accepted(sock,ev,raw)===true;
       /* 服务端的下行:**两种 WebSocket 帧类型都会出现**(实测,见下)。
          📌 2026-11-14 修:此前这里只接受 `ArrayBuffer` / 视图,于是
          **服务端的 welcome 文本帧**落进下面的 `else` ⇒ 被当「载荷形态不对」丢弃
@@ -1507,9 +1563,14 @@ export function createSession(opts: SessionOptions): SessionHandle {
             // A welcome starts fresh pose proof, not a new physical ACK sequence.
             store.markPoseStale();
             publishedNpcAction = null;
+            const valleyCrabWelcome=!sawValleyCrabWelcome&&nativeValleyCrabMessage&&w.roomId==='play'&&
+              w.contentClaim==='v1-unverified'&&w.playerId===nativeValleyCrabRoute?.actor&&
+              w.originalValleyCrabView===ORIGINAL_VALLEY_CRAB_PINCH.legacyView;
+            sawValleyCrabWelcome=true;
             ordinaryRoom = typeof w.roomId === 'string' && w.roomId !== ''
               && typeof w.playerId === 'string' && w.playerId !== ''
-              ? { socket: sock, epoch, roomId: w.roomId, playerId: w.playerId, ownFull: false, inventory: false }
+              ? { socket: sock, epoch, roomId: w.roomId, playerId: w.playerId, ownFull: false, inventory: false,
+                  valleyCrabWelcome,valleyCrabFull:false,valleyCrabTick:null }
               : null;
             setState('live');
             invalidateOldBossAt(sock);
@@ -1540,7 +1601,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
           } else if (w.t === 'notice') {
             applyNoticeFrame(w);
           } else if (w.t === 'clock') {
-            applyClockFrame(w);
+            applyClockFrame(sock,w,nativeValleyCrabMessage);
           } else if (w.t === 'npcStory') {
             /* ★ WS-FND-397:新居民头顶标记帧。必须排在链尾 `else` 之前,否则新服务端的帧会落进 `onDrop` 的「未知文本报文」;
                与 `npcQuests` 分支并列、互不牵连(那一支一字不动)。 */
@@ -1616,12 +1677,27 @@ export function createSession(opts: SessionOptions): SessionHandle {
       if (room !== null && (full ? hasFullRoomAndPlayer(cls.payload, room) : room.ownFull)) {
         const r = store.apply(cls.payload);
         if (full && r.changed) room.ownFull = true;
+        if(room.valleyCrabWelcome){
+          if(!nativeValleyCrabMessage){
+            room.valleyCrabFull=false;
+            room.valleyCrabTick=null;
+            opts.events.onOriginalValleyCrabRings?.(null);
+          }else {
+            if(full&&r.changed)room.valleyCrabFull=true;
+            if(r.changed&&room.valleyCrabFull)room.valleyCrabTick=r.tick;
+          }
+        }
         opts.events.onFrame(r, store);
         return;
       }
       // A welcomed socket owns its wire ACK even while the scene is only a preview.
       const r = store.apply(cls.payload, room === null ? 'prewelcome-view' : 'connection-ack');
       if (room !== null && full && r.changed) room.ownFull = false;
+      if(room?.valleyCrabWelcome){
+        room.valleyCrabFull=false;
+        room.valleyCrabTick=null;
+        opts.events.onOriginalValleyCrabRings?.(null);
+      }
       opts.events.onFrame(r, store);
     }) as never);
 
