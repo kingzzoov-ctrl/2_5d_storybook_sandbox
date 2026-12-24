@@ -2284,7 +2284,7 @@ export function saveOriginalFinaleTownImmediate(db:SqliteDb,conn:SqlConnection,f
   if(!unusedOriginalFinaleTownDrafts.delete(draft)||ordinaryFinaleTownLedgerSources.has(ledger)||
       !isOrdinaryFinaleTownRoomId(room)||ordinaryFinaleTownReads.get(ledger)?.roomId!==room||
       ledger.quests[ORDINARY_FINALE_REPORT_ID]!==2||conn.isTransactionActive?.()!==true||
-      !current()||db.connection()!==conn)throw Error('No current original diary root');
+      db.connection()!==conn||!current())throw Error('No current original diary root');
   markOrdinaryFinaleTownLedger(db,conn,file,actor,ledger,room,false,true);
   immediateFinaleTownSaves.set(ledger,{db,conn,actor,room,before,after,current});
   try{return savePlayerLedgers(db,new Map([[actor,ledger]]),at);}
@@ -2601,13 +2601,13 @@ export function savePlayerLedgers(
         catch { /* An unconfirmed optional field cannot block the original ledger save. */ }
       }else ordinaryFinale=ordinaryFinaleTownForSave(db,userId,ledger,stored,merged);
       const ser = ordinaryFinale === undefined ? serializePlayerLedger(merged) : serializePlayerLedger(merged, ordinaryFinale);
-      // SQLite can silently end a root on an error. In this optional immediate
-      // path a failed diary read must never fall through to this original write.
+      // Only this immediate optional diary write ends with the mounted
+      // Room's real native phase check, after all older wrapper checks.
       if(instant!==undefined&&(instant.db!==db||instant.actor!==userId||stored.id!==userId||
           stored.inventory_json!==instant.before||ordinaryFinale?.roomId!==instant.room||
           ordinaryFinale.stage!==2||ser.dropped!==0||ser.json!==instant.after||
-          !instant.current()||instant.db.connection()!==instant.conn||
-          instant.conn.isTransactionActive?.()!==true))throw Error('Original diary update no longer has its own active root');
+          instant.db.connection()!==instant.conn||instant.conn.isTransactionActive?.()!==true||
+          !instant.current()))throw Error('Original diary update no longer has its own active root');
       const changed = db.update('users', { id: userId }, {
         inventory_json: ser.json,
         updated_at: nowMs,
