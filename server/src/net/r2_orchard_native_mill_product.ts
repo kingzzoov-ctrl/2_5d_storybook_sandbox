@@ -224,7 +224,9 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     return unconfirmed();
   }
 
-  function grind(s:S,jRequest:unknown,request:unknown,side:unknown){
+  type OriginalSecond=Readonly<Seat&{firstRequest:string;frame:number;nativeDuringDebit():boolean}>;
+  const freshlyPublishedSecondScales=new WeakSet<object>();
+  function grindCore(s:S,jRequest:unknown,request:unknown,side:unknown,second?:OriginalSecond){
     if(held)return unconfirmed();
     const shaft=drive;
     if(!shaft||busy||!idle()||!valid(jRequest)||!valid(request)||jRequest===request||!sideOf(side))
@@ -236,8 +238,9 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
       if(!a||!int(a.visit,2)||!idle())return deny('no-own-orchard-visit');
       const result=sql.transaction(()=>{
         if(!act()||!equal(host.current(s,false),a))return deny('no-own-orchard-visit');
+        if(second&&!equal(a,second))return deny('not-current-original-second-mill');
         const prior=row(a,request);
-        if(prior)return prior.j===jRequest&&prior.side===side?reply(prior):deny('mill-request-conflict');
+        if(prior)return !second&&prior.j===jRequest&&prior.side===side?reply(prior):deny('mill-request-conflict');
         const identity=attemptKey(a,request);
         if(attempted.has(identity))return deny('original-mill-request-already-attempted');
         if(attempted.size>=attemptLimit)return deny('original-mill-attempt-register-unavailable');
@@ -250,12 +253,15 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
            site.x!==scale[side][0]||site.y!==scale[side][1])return deny('need-own-original-j-grains-and-mill-keeper');
         const opposite=side==='west'?'east':'west';
         const earlier=previous(a,jRequest,opposite),before=earlier?.after??j.bagBefore;
+        if(second&&(!earlier||earlier.request!==second.firstRequest||earlier.wheat!==3||site.frame!==second.frame))
+          return deny('need-confirmed-first-original-mill');
         if(earlier&&(earlier.units!==unitData(j[opposite])||earlier.seed!==seedData(j.seed)||earlier.before!==j.bagBefore||
            earlier.wheat!==3||earlier.frame>=site.frame))return deny('changed-other-original-mill');
         const cold=observePlayerLedger(db,a.actorId);
         const wheat=earlier?3:5;
         if(cold.kind!=='canonical-positive'||digest(a.actorId)!==before||cold.ledger.counts.get(123)!==wheat)
           return deny('original-j-grain-stock-unconfirmed');
+        if(second&&!second.nativeDuringDebit())return deny('changed-current-personal-mill-foot');
         const load:OrchardShaftLoad=Object.freeze({...a,side,reservationRequest:j.request,
           units:Object.freeze([j[side][0],j[side][1]] as const)});
         const job:Job<S>={s,seat:a,j,root,request,side,scale:site,load};
@@ -287,8 +293,8 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
           before_hash,after_hash,wheat,flour,frame,scale_x,scale_y,work) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           [installation,room.id,a.actorId,a.visit,jRequest,request,side,r.units,r.seed,r.before,r.after,r.wheat,r.flour,
             r.frame,r.x,r.y,r.work]).changes!==1||!sameRow(row(a,request),r)||digest(a.actorId)!==r.after||
-           !originalJob(c)||!plan.current()||!shaft.recheckPrepared(root,w)||!act())
-          throw Error('Unconfirmed original scale settlement');
+           !originalJob(c)||!plan.current()||!shaft.recheckPrepared(root,w)||!act()||
+           (second&&!second.nativeDuringDebit()))throw Error('Unconfirmed original scale settlement');
         return reply(r);
       });
       active=undefined;
@@ -299,6 +305,9 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
       // One synchronous publication attempt before entering the durable recovery pause.
       const done=finish(c,b=>equal(host.current(s,false),b));
       if(held)host.hold(true);
+      if(second&&done.status==='own-orchard-mill-scale-receipt'&&c.input?.wheatBefore===3&&c.row?.wheat===1&&
+          c.row.request===request&&c.row.j===jRequest&&c.row.side===side&&c.row.frame===second.frame)
+        freshlyPublishedSecondScales.add(done);
       return done;
     }catch{
       if(attempt?.work){held=attempt;host.hold(true);return unconfirmed();}
@@ -323,6 +332,29 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
       }
       return reply(r);
     }catch{return unconfirmed();}
+  }
+  /** Only the actual selected personal-chapter caller couples a new second
+   * scale to its separate own chapter read/write. Existing native receipts
+   * and reconciliations never mint a second 'fresh' outcome. */
+  function workSecondForPersonalChapter(s:S,expected:Readonly<Seat&{j:string;wheel:Side;frame:number;
+        nativeDuringDebit():boolean}>,request:string){
+    const refuse=(reason:string)=>Object.freeze({scale:deny(reason),freshSecond:false as const});
+    let began=false;
+    try{
+      if(!host.ownsChapterReadRoot||held||busy||!idle()||!valid(request)||!valid(expected.j)||
+         request===expected.j||!sideOf(expected.wheel)||!int(expected.frame))return refuse('need-current-personal-mill');
+      const a=host.current(s,false);
+      if(!a||!equal(a,expected)||!idle()||row(a,request)||previous(a,expected.j,expected.wheel))
+        return refuse('read-original-mill-before-another-request');
+      const first=previous(a,expected.j,expected.wheel==='west'?'east':'west');
+      if(!first||first.wheat!==3||first.frame>=expected.frame||!idle()||!equal(host.current(s,false),a))
+        return refuse('need-confirmed-first-original-mill');
+      began=true;
+      const scale=grindCore(s,expected.j,request,expected.wheel,Object.freeze({
+        actorId:a.actorId,visit:a.visit,firstRequest:first.request,frame:expected.frame,nativeDuringDebit:expected.nativeDuringDebit,
+      }));
+      return Object.freeze({scale,freshSecond:freshlyPublishedSecondScales.has(scale)});
+    }catch{return refuse(began?'orchard-mill-outcome-unconfirmed':'read-original-mill-before-another-request');}
   }
   /** Private K root may prove exact origin and the unique two paid side
    * chain. The K writer separately proves its own bag and original desk. */
@@ -370,5 +402,6 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     catch{return false;}finally{busy=false;}
   }
   return Object.freeze({install,attachDrive,ownsDispatchRoot,ownsAttendanceRoot,raceAuthority,bagAuthority,
-    grind,reconcile,readOwn,readForOwnedK,readForChapter,settleRevoked,pending:()=>held!==undefined});
+    grind:(s:S,jRequest:unknown,request:unknown,side:unknown)=>grindCore(s,jRequest,request,side),
+    reconcile,readOwn,readForOwnedK,readForChapter,workSecondForPersonalChapter,settleRevoked,pending:()=>held!==undefined});
 }
