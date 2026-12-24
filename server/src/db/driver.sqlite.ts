@@ -516,12 +516,21 @@ const originalOrdinarySafetyPragmas=new Set([
 
 const originalSelfOpenedNodeSqliteAdapters=new WeakSet<SqlConnection>();
 const originalSelfOpenedNodeSqliteReads=new WeakMap<SqlConnection,()=>boolean>();
+const originalSelfOpenedNodeSqliteNativePhases=new WeakMap<SqlConnection,()=>boolean|null>();
 
 /** Identity of the actual privately self-opened Node SQLite connection.
  * A public structural adapter or a replaced operation is not the original. */
 export function hasOriginalNodeSqliteAdapter(conn:SqlConnection):boolean {
   return originalSelfOpenedNodeSqliteAdapters.has(conn)&&
     originalSelfOpenedNodeSqliteReads.get(conn)?.()===true;
+}
+
+/** Native SQLite phase of the original privately opened connection only.
+ * Unlike the legacy wrapper this never reads or infers from JS savepoint depth.
+ * No SQL, rollback, commit, scope or grant is provided here. */
+export function readOriginalNodeSqliteNativeTransactionActive(conn:SqlConnection):boolean|null {
+  if(!hasOriginalNodeSqliteAdapter(conn))return null;
+  return originalSelfOpenedNodeSqliteNativePhases.get(conn)?.()??null;
 }
 
 /** Only the self-open native adapter's exact connection supports this stop. */
@@ -775,6 +784,12 @@ function selfOpenedNodeSqliteConnection(db:NodeSqliteDb,selected?:typeof origina
     if(current()){
       originalSelfOpenedNodeSqliteAdapters.add(conn);
       originalSelfOpenedNodeSqliteReads.set(conn,current);
+      originalSelfOpenedNodeSqliteNativePhases.set(conn,()=>{
+        try{
+          const active=Reflect.apply(phase,db,[]);
+          return typeof active==='boolean'?active:null;
+        }catch{return null;}
+      });
     }
   }catch{/* Older or unknown native builds keep the original wrapper, without this proof. */}
   return conn;
