@@ -4599,6 +4599,17 @@ export class RoomRuntime {
       !this.pendingWorldRemovals.has(actorId)&&!this.playerState(actorId)&&!world.physics.bodies.has(actorId)&&!world.vitalsOf(actorId);
   }
 
+  /** Positive local absence after the original, already committed active
+   * owner's release. No deletion, retry, or absence-derived admission. */
+  confirmsOriginalFormalOwnerReleased(db:DbLike,world:WorldSim,actor:string):boolean {
+    return /^r2:(?:dawn|creek):[A-Za-z0-9._-]{1,88}$/.test(this.id)&&this.ownerId===actor&&
+      this.status===RoomStatus.OPEN&&this.db===db&&this.worldSaveHost===world&&this.id===world.roomId&&
+      this.state.roomId===this.id&&!this.members.has(actor)&&!this.visitLedgers.has(actor)&&
+      !this.memberGens.has(actor)&&!this.pendingWorldRemovals.has(actor)&&!this.playerState(actor)&&
+      !this.itemCounts.has(actor)&&!this.inventoryTotals.has(actor)&&
+      !world.physics.bodies.has(actor)&&!world.vitalsOf(actor);
+  }
+
   private pinOriginalNativeStoryActor(db:DbLike,world:WorldSim,actorId:string):(()=>boolean)|null {
     if(this.db!==db||this.worldSaveHost!==world)return null;
     const state=this.state,member=this.visitLedgers.get(actorId),generation=this.memberGens.get(actorId);
