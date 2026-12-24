@@ -1,6 +1,6 @@
 /** Independently selected, new private first-chapter file. No default caller. */
 import {
-  allocateFreshR2TerrainSqlite, claimFreshR2TerrainAllocation, type SqlConnection,
+  allocateFreshOriginalOrchardChapterNativeSqlite,type SqlConnection,
 } from '../db/driver.sqlite.ts';
 import { lstatSync } from 'node:fs';
 
@@ -9,24 +9,21 @@ export interface FreshOrchardChapterAllocation {readonly [brand]:true}
 type Trust=Readonly<{ownerId:string;current(active:boolean):boolean;pristine(active:boolean):boolean}>;
 const records=new WeakMap<FreshOrchardChapterAllocation,{raw:SqlConnection;trust:Trust;claimed:boolean}>();
 
-/** Reuse the original local exclusive allocator internally. Its underlying
- * terrain token is consumed before returning: callers can only select this
- * independent Orchard chapter version, never terrain/W0 with this token. */
+/** Reuse the local exclusive engine in its selected native phase mode.
+ * The public result stays this original private Orchard stamp, never terrain/W0. */
 export function allocateFreshOrchardChapterSqlite(directory:string,owner:Readonly<{id:string;displayName:string;nowMs:number}>){
-  const {db,allocation}=allocateFreshR2TerrainSqlite(directory,owner),raw=db.connection();
+  const {db,current:originalNative}=allocateFreshOriginalOrchardChapterNativeSqlite(directory,owner),raw=db.connection();
   try{
-    const pin=claimFreshR2TerrainAllocation(allocation,raw);
-    if(pin===null)throw Error('Missing original private Orchard chapter allocation');
     function current(active:boolean){
       try{
-        if(raw.isTransactionActive?.()!==active||!pin?.())return false;
+        if(raw.isTransactionActive?.()!==active||!originalNative(active))return false;
         const m=raw.all('PRAGMA database_list',[]).find(r=>r.name==='main');
         return typeof m?.file==='string'&&m.file!==''&&lstatSync(m.file,{bigint:true}).nlink===1n&&
           raw.get('PRAGMA main.journal_mode',[])?.journal_mode==='wal'&&
           raw.get('PRAGMA main.synchronous',[])?.synchronous===1&&
           raw.get('PRAGMA writable_schema',[])?.writable_schema===0&&
           raw.get('PRAGMA ignore_check_constraints',[])?.ignore_check_constraints===0&&
-          raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])===undefined;
+          raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])===undefined&&originalNative(active);
       }catch{return false;}
     }
     const snapshot=()=>JSON.stringify([
