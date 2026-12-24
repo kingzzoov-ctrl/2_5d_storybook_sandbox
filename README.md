@@ -231,9 +231,9 @@
 
 **溪湾本人下游水尺原见证：** [#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 已合：现有溪湾本人 C1 下游水尺原见证，仅核实际同人、当前访、原生房/身体/水尺及同原根的真提交；不加任务、物资、奖励、队伍或门，历史原读保持。仅静审，未运行。 [#951](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/951) 已合：仅显式选用的正式原双房，正写原本人水尺见证前还要本人在实际原干路着地、活着、未被抬或抬人。本人的原实工与真水仍各自核，旧已签只复读，不加公水权限、范围、奖励或入口。未运行或测试。 [#956](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/956) 已合可选只读引导源码，只有已真实连接到正式溪湾首访且处于本人见证阶段的发送端可取：标出苗圃南岸原干脚，核的是当帧最后一段干路和本人脚位，不算水量或见证。当前没有溪湾手机发送端，现有正式晨曦页面不变；不新增接入、过门、任务动作或水权，未启用或测试。
 
-**潮盐专库 T3/T4 联合玩法：** [#856](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/856) 按窄批准已合。[独立专库](docs/R2-SALT-TIDE-PRIVATE-T3-T4-NATIVE.md)保留两处真实独立水源。仅限显式选择的新潮盐专库：同一原生房内分别核 T3 独立水口的真故障／放水和 T4 独立水闸守望，旧 480 水盆不动。原野怪实伤、倒下和回收保留，不发经验、掉落、赛局分或主线击杀事件。[#859](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/859) 仅本专库的本人首访从确证空包入席，不发起始礼包；普通版礼物不变。无通行、运输或普通入口，未建库、启用或运行。 [#969](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/969) 只校本专库 T4 的实际着地：守望起手、拨闸（及同脉冲收取）、近击都需原真实身体稳立于完整干足；被原野怪打得正在升起时不把 z=0 当着地。原警告、野怪与安全退路不变，未运行。
+**潮盐专库 T3/T4 联合玩法：** [#856](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/856) 按窄批准已合。[独立专库](docs/R2-SALT-TIDE-PRIVATE-T3-T4-NATIVE.md)保留两处真实独立水源。仅限显式选择的新潮盐专库：同一原生房内分别核 T3 独立水口的真故障／放水和 T4 独立水闸守望，旧 480 水盆不动。原野怪实伤、倒下和回收保留，不发经验、掉落、赛局分或主线击杀事件。[#859](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/859) 仅本专库的本人首访从确证空包入席，不发起始礼包；普通版礼物不变。无通行、运输或普通入口，未建库、启用或运行。 [#969](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/969) 只校本专库 T4 的实际着地：守望起手、拨闸（及同脉冲收取）、近击都需原真实身体稳立于完整干足；被原野怪打得正在升起时不把 z=0 当着地。原警告、野怪与安全退路不变，未运行。 [#975](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/975) 只补原 T3 故障判读与实际修复的稳定完整干脚：本人原真实身体 z/vz 都为 0，原工作脚圆内实际地页和水场一致；原 (40,52) #427 非实心执行器仅允许为原脚圈邻地，不扩大走路范围。旧查已办结果、退路、原水量和 T4 动作不改，未运行。
 
-**溪湾独立双人工单：** [#854](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/854) 仅新专库，两人分别同意、完成本人本访实工，第三人先做原供水；不代本人水尺/主线，不发新奖励或新增普通组队。未启用或运行。
+**溪湾独立双人工单：** [#854](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/854) 仅新专库，两人分别同意、完成本人本访实工，第三人先做原供水；不代本人水尺/主线，不发新奖励或新增普通组队。未启用或运行。 [#977](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/977) 仅修此专库原工单：SQLite 真实事务状态不明即停止，提交后同一提交人从原账查证；保留原两人各自实工与取消。
 
 **晨曦原邮递提交：** [#857](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/857) 本人到同访原外桥 #516，原阶段真提交并回读才确认；旧木班待审仍优先。仅静审，未运行。
 
@@ -294,6 +294,8 @@
 [#971](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/971) 已合原普通自开 Node 文件的原生出生标记成长混合批事务根纠错：可选读故障若已使真原根退出，不再让下一旧未标行自行提交；原标记/旧行仍按原成长条件、原 SQL 和同批事务执行。真实 native active/idle 才可进下一原写或发布，退出不明只冻结同原连接而不补写、不重发。全未标批、旧内存/外注入及其他版本原样。仅静审、未运行。
 
 [#973](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/973) 已合：原已选普通热出生 CHILD 不再因旧快脑持久化读到 ADULT 而绕真实成长证明；原脑/经验与数据库写式、合法冷加载、其他旧人不变。既有已提交成长回执仅同一原 Agent 留有限弱标复核，原8Hz调度每8真拍至多16次、真实当前在册及同出生两冷/原附件均正才升内存阶段，不重写成长或新增岗位、权限、家户。仅源码静审、未运行。
+
+[#976](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/976) 已合原真实普通自开 Node 文件的现有出生事务相位窄修：原床与亲生资格、两人原料扣、孩子与双亲更新保持原同批；可选旧出生前向证若未知但真实原根仍在，旧 fallback 仍旧；若原根已退则不写后续料／人。原退出不明只护同原 raw，不宣布出生或重复发料、误释放该次床，后续仍按原真实存档重读占床。不增生育、床位或家庭权限；未启、仅静审。
 
 **普通居民与战斗：** [#701](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/701) 已合：普通 V1 正常确认成年子代继任后，整笔明确属同一前任、尚未写盘的个人经验不再写进新任。已存数据、岗位传艺和新任后来赚到的经验照旧；不处理结果不明的交接，不碰 #340。 [#702](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/702) 已合：含波波的原站位已交同一当前连接、服务端随后读到本人的原「没找到」普攻回执时，每次成功交出原站位后最多补查一次；同种波波仍在场则不清。不能把送交连接当客户端收件；伤害、胜利、掉落与原周期照旧。仅静审，未运行。
 
