@@ -385,6 +385,24 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
       ownNativeSwitchAccess:(s,a,from,to)=>dawnCreekTransactionState(db)==='idle'&&joint()
         ?host.creek.ownNativeSwitchAccess?.(s,a,from,to)??null:null,
     }:{}),
+    ...(exclusiveConstruction!==undefined&&host.creek.pinOwnOriginalCourierReclaim?{
+      pinOwnOriginalCourierReclaim(s:S,a:string,seq:number){
+        if(dawnCreekTransactionState(db)!=='idle'||!joint())return null;
+        const visit=readVisit(a),west=incoming(a);
+        const native=host.creek.pinOwnOriginalCourierReclaim?.(s,a,seq);
+        if(visit?.region!==creek||!west||!native||native.visit!==visit.visit)return null;
+        const current=(inside:boolean)=>{
+          if(!native.current(inside)||!exactOriginalCreekWitnessTable(db,'r2_dawn_creek_active_visit',activeVisitDdl,true,true))return false;
+          const now=readVisit(a),original=incoming(a);
+          return now?.region===creek&&now.visit===visit.visit&&now.mapVersion===visit.mapVersion&&
+            now.returnPosition.x===visit.returnPosition.x&&now.returnPosition.y===visit.returnPosition.y&&
+            original?.westId===west.westId&&native.current(inside);
+        };
+        return current(false)?Object.freeze({visit:native.visit,current,
+          moveReceivedToReturnOnly:(lastPurePreimage:()=>boolean)=>
+            native.moveReceivedToReturnOnly(()=>current(true)&&lastPurePreimage()&&current(true))}):null;
+      },
+    }:{}),
     reclaimReceivedMail:(s,a,seq)=>joint()&&host.creek.reclaimReceivedMail?.(s,a,seq)===true,
     partyFor:(a)=>host.creek.partyFor(a),partyCompletion:(e)=>host.creek.partyCompletion(e),
   });

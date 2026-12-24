@@ -1,6 +1,6 @@
 /** Normal D2 personal custody in the already-opened formal room. This never
  * operates water, adds inventory items, accepts a preview receipt or owns C1. */
-import { hasOriginalNodeSqliteAdapter,type SqlConnection } from '../db/driver.sqlite.ts';
+import { hasOriginalNodeSqliteAdapter,readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from '../db/driver.sqlite.ts';
 import type { CreekActionEvidence, CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
 import type { WorldSim } from './world_sim.ts';
 import { FluidKind } from '../world/fluid.ts';
@@ -29,6 +29,9 @@ export interface CreekPostAuthority<S>{
   /** Original formal host only. Returns a captured native root/body/current
    * intake-foot check that is pure inside and outside its real transaction. */
   pinOriginalIntakeReturn?(session:S,actorId:string):((inside:boolean)=>boolean)|null;
+  /** Original formal U compensation only. This is still the old independent,
+   * affirmative revocation plus complete same-original own/team outbox gate. */
+  authorizeOriginalSluiceReclaim?(session:S,actorId:string,seq:number):boolean;
 }
 const id=(a:unknown):a is string=>typeof a==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,90}$/.test(a);
 const same=(a:Scope,b:Scope)=>a.worldNamespace===b.worldNamespace&&a.contentRevision===b.contentRevision&&
@@ -304,6 +307,25 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
         throw Error('D2 reclaim did not preserve the original consignment');
       const held=own(a);
       if(held?.seq!==seq||!held.returnOnly)throw Error('Missing return-only D2 original');
+      return true;
+    },
+    /** Mounted exclusive formal chapter only. The runtime owns revocation
+     * and the original frame; this participant never opens a transaction. */
+    reclaimOriginalAtSluice(s:S,a:string,seq:number,stillOwn:()=>boolean,lastPurePreimage:()=>boolean){
+      const current=()=>readOriginalNodeSqliteNativeTransactionActive(db)===true&&stillOwn()&&
+        readOriginalNodeSqliteNativeTransactionActive(db)===true;
+      if(!id(a)||!Number.isSafeInteger(seq)||seq<1||!current()||!physical(a,'receive')||
+         !hasOriginalFormalCreekPostSchema(db)||actor(s)!==a||host.authorizeOriginalSluiceReclaim?.(s,a,seq)!==true)
+        return false;
+      const row=own(a);
+      if(!row||row.seq!==seq||row.phase!=='received'||!lastPurePreimage()||!current())return false;
+      if(db.run("UPDATE main.r2_creek_post_consignment SET phase='stamped' WHERE "+sqlKey+
+          " AND actor=? AND seq=? AND phase='received'",[...prefix,a,seq]).changes!==1||
+          !current()||db.run('INSERT INTO main.r2_creek_post_reclaim(seq) VALUES(?)',[seq]).changes!==1||
+          !current())throw Error('Original native D2 custody did not return the same parcel');
+      const held=own(a);
+      if(held?.seq!==seq||held.phase!=='stamped'||!held.returnOnly||!current())
+        throw Error('Missing return-only D2 original');
       return true;
     },
     ownValveProof(s:S):CreekPostValveProof|null{
