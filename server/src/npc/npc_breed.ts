@@ -627,20 +627,34 @@ export function tryBreed(store: LivingWorldStore, port: BreedWorldPort, input: B
   if (!port.reserveBed(freeBed)) return reject('NO_BED');
 
   /*
-   * 预订成功之后的一切(查 id、掷骰、写 store)都在 try 里:任何一步抛错都必须放回床位,
-   * 否则每次异常都会永久吃掉一张床。`committed` 只在 `store.atomic` 正常返回后置位 ——
-   * 提交之后不再有可能抛错的步骤,所以"床已释放"与"store 已提交"不会同时出现。
+   * 预订后的步骤都在 try 里；原失败仍释放本拍预订。实际原生批若外根退出不明，
+   * 先冻结同一连接，不把本拍预订当成已回滚。正常提交并确认原根退出后才置 committed。
    */
   let committed = false;
+  let strictBirth: SqlConnection | undefined;
+  let nativeAttempted = false;
+  const birthPhase = (active: boolean): boolean => strictBirth === undefined ||
+    sameBoundOrdinaryBirthPhase(store, roomId, strictBirth, active);
+  const requireOriginalBirthActive = (): void => {
+    if (!birthPhase(true)) throw Error('Original native birth root is unavailable');
+  };
   try {
     const childId = newChildId(store, roomId, aId, bId, nowMs);
     const ordinaryFile = isBoundOrdinaryFileNpcRoom(store, roomId);
     const conn = ordinaryFile ? birthArchiveConnection(store, roomId) : undefined;
+    if (conn !== undefined && ordinaryBornArchivePorts.get(store)?.strictNativeNode === true) {
+      strictBirth = conn;
+      if (!canFenceOriginalOrdinaryNpcJamConnection(conn) || !birthPhase(false))
+        throw Error('Original native birth root is not idle');
+    }
     if (conn !== undefined && originalNativeRetireSchema(store, conn, roomId, false) === 'unknown')
       throw Error('ORDINARY_BIRTH_RESERVATION_UNKNOWN');
     let child = buildChild(a, b, childId, freeBed, nowMs, rng, ordinaryFile);
     const consumed = mergeTakes(takes);
+    if (!birthPhase(false)) throw Error('Original native birth root changed before opening');
+    nativeAttempted = strictBirth !== undefined;
     const refused = store.atomic((): 'POPULATION_FULL' | 'NO_BED' | null => {
+      requireOriginalBirthActive();
       let parents: [NpcRow, NpcRow] = [a, b];
       if (ordinaryFile) {
         const nextA = store.getNpc(aId);
@@ -651,26 +665,47 @@ export function tryBreed(store: LivingWorldStore, port: BreedWorldPort, input: B
         if (store.getNpc(childId) !== null || store.getGenealogy(childId) !== null) throw new Error('ORDINARY_BIRTH_ID_TAKEN');
         if (conn !== undefined) {
           const reservation = nativeBirthReservation(store, conn, roomId, childId, freeBed);
+          requireOriginalBirthActive();
           if (reservation === 'POPULATION_FULL' || reservation === 'NO_BED') return reservation;
           if (reservation === 'id-taken') throw Error('ORDINARY_BIRTH_ID_TAKEN');
           if (reservation !== 'ready') throw Error('ORDINARY_BIRTH_RESERVATION_UNKNOWN');
         }
         const forward = recordForwardBirth(store, nextA, nextB, child, nowMs);
+        // Optional historical evidence may fail while the root is healthy;
+        // a real automatic rollback is never the legacy birth fallback.
+        requireOriginalBirthActive();
         child = forward?.child ?? child;
         parents = forward?.parents ?? [nextA, nextB];
       }
-      for (const t of takes) store.adjustNpcItem(t.holderId, t.itemId, -t.count);
+      for (const t of takes) {
+        requireOriginalBirthActive();
+        store.adjustNpcItem(t.holderId, t.itemId, -t.count);
+        requireOriginalBirthActive();
+      }
+      requireOriginalBirthActive();
       store.upsertNpc(child);
+      requireOriginalBirthActive();
       for (const parent of parents) {
         const children = [...(readBreedState(parent.state).children ?? []), childId];
+        requireOriginalBirthActive();
         store.upsertNpc({ ...parent, state: withBreedState(parent.state, { lastBredAtMs: nowMs, children }) });
+        requireOriginalBirthActive();
       }
       return null;
     });
+    if (!birthPhase(false)) throw Error('Unknown original native birth outcome');
     if (refused !== null) return reject(refused);
     committed = true;
     return { ok: true, child, consumed, bed: freeBed };
   } finally {
+    // A truly unknown native exit may not release this attempt's bed as
+    // though it were known rolled back, nor let another writer use this raw.
+    // The ordinary driver reconstructs subsequent occupied beds from the
+    // actual store once that same original adapter is known idle again.
+    if (nativeAttempted && strictBirth !== undefined && !birthPhase(false)) {
+      fenceOriginalOrdinaryNpcJamConnection(strictBirth);
+      throw Error('Unknown original native birth exit');
+    }
     if (!committed) port.releaseBed(freeBed);
   }
 }
