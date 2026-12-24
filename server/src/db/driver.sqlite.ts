@@ -465,10 +465,15 @@ const nativeNpcJamSqliteFences = new WeakMap<SqlConnection, { held: boolean }>()
 
 const originalOrdinaryPlayMarker='v1_original_ordinary_play_writer_v1';
 const originalOrdinaryPlayAdapterMode=Symbol('ordinary play native root');
+const originalFormalNativePhaseMode=Symbol('original formal owner native phase');
+type OriginalNativePhaseMode=typeof originalOrdinaryPlayAdapterMode|typeof originalFormalNativePhaseMode;
 type OriginalOrdinaryAdapterControl={
   held:boolean;protected:boolean;ownPath:(()=>boolean)|null;nativePhase(active:boolean):boolean;protect():boolean;
 };
 const originalOrdinaryAdapterControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
+// Original formal room selection only. Reuse phase guards, never ordinary
+// action custody, authorizer, allocation claims or an ingress grant.
+const originalFormalNativePhaseControls=new WeakMap<SqlConnection,OriginalOrdinaryAdapterControl>();
 const ordinaryRootSqliteActions=[
   'SQLITE_OK','SQLITE_DENY','SQLITE_PRAGMA','SQLITE_ATTACH','SQLITE_DETACH',
   'SQLITE_TRANSACTION','SQLITE_SAVEPOINT','SQLITE_INSERT','SQLITE_UPDATE','SQLITE_DELETE','SQLITE_DROP_TABLE',
@@ -548,7 +553,7 @@ export function fenceOriginalOrdinaryNpcJamConnection(conn: SqlConnection): void
 export function nodeSqliteConnection(db: NodeSqliteDb): SqlConnection {
   return buildNativeNodeSqliteConnection(db);
 }
-function buildNativeNodeSqliteConnection(db:NodeSqliteDb,selected?:typeof originalOrdinaryPlayAdapterMode):SqlConnection{
+function buildNativeNodeSqliteConnection(db:NodeSqliteDb,selected?:OriginalNativePhaseMode):SqlConnection{
   /* 事务嵌套深度:0 = 没有活动事务。>0 时第 N 层用 `SAVEPOINT ws_sp_N`
      (与 `better-sqlite3` 的 `transaction()` 同名语义),而不是再 `BEGIN`。 */
   let txDepth = 0;
@@ -562,13 +567,20 @@ function buildNativeNodeSqliteConnection(db:NodeSqliteDb,selected?:typeof origin
     }
     throw Error('Native SQLite held after unconfirmed ordinary NPC jam');
   };
-const nativePhase=()=>db.isTransaction;
+  const formalPhaseSelected=selected===originalFormalNativePhaseMode;
+  const formalNativeGetter=formalPhaseSelected?Object.getOwnPropertyDescriptor(db,'isTransaction')?.get:undefined;
+  const nativePhase=():boolean|undefined=>{
+    if(!formalPhaseSelected)return db.isTransaction;
+    if(!formalNativeGetter||Object.getOwnPropertyDescriptor(db,'isTransaction')?.get!==formalNativeGetter)return undefined;
+    const active:unknown=Reflect.apply(formalNativeGetter,db,[]);
+    return typeof active==='boolean'?active:undefined;
+  };
   let controlDepth=0;
   const control=(statement:string)=>{
     controlDepth++;
     try{db.exec(statement);}finally{controlDepth--;}
   };
-  const ordinary:OriginalOrdinaryAdapterControl|null=selected===originalOrdinaryPlayAdapterMode?{
+  const ordinary:OriginalOrdinaryAdapterControl|null=(selected===originalOrdinaryPlayAdapterMode||formalPhaseSelected)?{
     held:false,protected:false,ownPath:null,
     nativePhase(active){return !this.held&&nativePhase()===active&&(active?txDepth>0:txDepth===0);},
     protect(){
@@ -713,7 +725,15 @@ const nativePhase=()=>db.isTransaction;
       return withOrdinaryNativePhase(()=>db.prepare(sql).run(...(params as unknown[])));
     },
     nativeTransactionStatusSupported: 'isTransaction' in db,
-    isTransactionActive: () => txDepth > 0 || (db.isTransaction ?? true),
+    isTransactionActive: () => {
+      if(formalPhaseSelected&&ordinary){
+        // A tracked depth alone can neither confirm a root nor start a
+        // late SAVEPOINT outside a lost original native transaction.
+        requireOrdinaryNativePhase(ordinary);
+        return txDepth>0;
+      }
+      return txDepth > 0 || (db.isTransaction ?? true);
+    },
     transaction: <T,>(fn: () => T): T => {
       requireUsable();
       if(ordinary)return txDepth===0?originalOrdinaryTransaction(fn,ordinary):originalOrdinarySavepoint(fn,ordinary);
@@ -742,7 +762,10 @@ const nativePhase=()=>db.isTransaction;
     },
     close: () => db.close(),
   };
-  if(ordinary)originalOrdinaryAdapterControls.set(connection,ordinary);
+  if(ordinary){
+    if(formalPhaseSelected)originalFormalNativePhaseControls.set(connection,ordinary);
+    else originalOrdinaryAdapterControls.set(connection,ordinary);
+  }
   nativeNpcJamSqliteFences.set(connection, npcJamFence);
   return connection;
 }
@@ -750,7 +773,7 @@ const nativePhase=()=>db.isTransaction;
 /** Only this module's genuine DatabaseSync openers call this helper. In
  * particular, nodeSqliteConnection() keeps its original structural support
  * and NPC jam capability, but it cannot mint the self-opened identity. */
-function selfOpenedNodeSqliteConnection(db:NodeSqliteDb,selected?:typeof originalOrdinaryPlayAdapterMode):SqlConnection {
+function selfOpenedNodeSqliteConnection(db:NodeSqliteDb,selected?:OriginalNativePhaseMode):SqlConnection {
   const conn=buildNativeNodeSqliteConnection(db,selected);
   try{
     const node=process.getBuiltinModule('node:sqlite') as {DatabaseSync?:{prototype:object}}|undefined;
@@ -1140,7 +1163,9 @@ export function allocateFreshOriginalFormalLowlandsSqlite(
   const tag='main.'+originalFormalFileMarker;
   function physicalNow(raw:SqlConnection,physical:()=>boolean,active:boolean) {
     try{
-      if(!Object.isFrozen(raw)||raw.isTransactionActive?.()!==active||!physical()||
+      const phase=originalFormalNativePhaseControls.get(raw);
+      if(!Object.isFrozen(raw)||!phase||raw.isTransactionActive?.()!==active||
+          !phase.nativePhase(active)||readOriginalNodeSqliteNativeTransactionActive(raw)!==active||!physical()||
           raw.get('PRAGMA main.journal_mode',[])?.journal_mode!=='wal'||
           raw.get('PRAGMA read_uncommitted',[])?.read_uncommitted!==0||
           raw.get('PRAGMA writable_schema',[])?.writable_schema!==0||
@@ -1151,7 +1176,7 @@ export function allocateFreshOriginalFormalLowlandsSqlite(
       return main.length===1&&temp.length<=1&&databases.length===main.length+temp.length&&
         typeof file==='string'&&file.length>0&&lstatSync(file,{bigint:true}).nlink===1n&&
         (!temp.length||raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])===undefined)&&
-        raw.isTransactionActive?.()===active&&physical();
+        raw.isTransactionActive?.()===active&&readOriginalNodeSqliteNativeTransactionActive(raw)===active&&physical();
     }catch{return false;}
   }
   function stamped(raw:SqlConnection,physical:()=>boolean,active:boolean) {
@@ -1610,7 +1635,8 @@ function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
     issue:(db:SqliteDb,conn:SqlConnection,current:()=>boolean)=>T,
     sealOriginalFormalBeforeBootstrap?:(conn:SqlConnection,current:()=>boolean)=>void):T {
   const ordinary=prefix==='v1-original-ordinary-play-';
-  if((prefix==='r2-original-formal-owner-'||ordinary)!==(sealOriginalFormalBeforeBootstrap!==undefined))
+  const originalFormal=prefix==='r2-original-formal-owner-';
+  if((originalFormal||ordinary)!==(sealOriginalFormalBeforeBootstrap!==undefined))
     throw Error('Original managed allocation needs its exact native ownership stamp');
   if(!directory||!owner.id||!Number.isSafeInteger(owner.nowMs))throw Error('Explicit fresh R2 terrain allocation required');
   const node=process.getBuiltinModule('node:sqlite') as unknown as {
@@ -1636,10 +1662,11 @@ function allocateFreshR2Sqlite<T>(directory:string,owner:FreshR2Owner,
   uri.searchParams.set('mode','rw');
   const raw=new node.DatabaseSync(uri.href);
   try{
-    const conn=selfOpenedNodeSqliteConnection(raw,ordinary?originalOrdinaryPlayAdapterMode:undefined);
-    if(ordinary){
-      const gate=originalOrdinaryAdapterControls.get(conn);
-      if(!gate)throw Error('Original ordinary native phase was not attached');
+    const phase=originalFormal?originalFormalNativePhaseMode:ordinary?originalOrdinaryPlayAdapterMode:undefined;
+    const conn=selfOpenedNodeSqliteConnection(raw,phase);
+    if(ordinary||originalFormal){
+      const gate=(originalFormal?originalFormalNativePhaseControls:originalOrdinaryAdapterControls).get(conn);
+      if(!gate)throw Error(originalFormal?'Original formal native phase was not attached':'Original ordinary native phase was not attached');
       gate.ownPath=()=>{
         try{return sameFile()&&lstatSync(file,{bigint:true}).nlink===1n;}
         catch{return false;}
