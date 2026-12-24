@@ -968,7 +968,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
        dawnCreekTransactionState(db)!=='idle')return null;
     return post===null?'no-post':'mounted-post';
   }
-  function pinOwnEarlyChapterAction(s:S,a:string,operation:CreekNativeStoryBodyOperation):CreekEarlyChapterPin|null {
+  function pinOwnEarlyChapterAction(s:S,a:string,operation:CreekNativeStoryBodyOperation|Readonly<{kind:'d2-original-return'}>):CreekEarlyChapterPin|null {
     if(dawnCreekTransactionState(db)!=='idle')return null;
     if((operation.kind==='d2-original-receive'||operation.kind==='d2-original-sluice'||
         (operation.kind==='accept'&&operation.route==='courier'))&&post?.allowsWork()!==true)return null;
@@ -994,6 +994,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     const atOriginalReceipt=()=>x===CREEK_POST_STATIONS.receive.foot[0]&&y===CREEK_POST_STATIONS.receive.foot[1]&&
       hasCreekPostWorkVitals(world,a)&&!!planFormalCreekPostStations(MAP,(tx,ty)=>grid.fieldsAt(tx,ty),
         (tx,ty)=>fluid.amountAt(tx,ty),true);
+    const atOriginalIntake=()=>x===CREEK_POST_STATIONS.intake.foot[0]&&y===CREEK_POST_STATIONS.intake.foot[1]&&
+      !!planFormalCreekPostStations(MAP,(tx,ty)=>grid.fieldsAt(tx,ty),(tx,ty)=>fluid.amountAt(tx,ty),true);
     const originalSluice=operation.kind==='d2-original-sluice'?
       repair.pinOriginalCourierCommissionImage(a,operation.revision,operation.terrainRevision,operation.requestId):null;
     if(operation.kind==='d2-original-sluice'&&!originalSluice)return null;
@@ -1020,6 +1022,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         (operation.kind!=='d1-original-fit'||isCreekD1BenchStand(actual,grid,fluid,terrain))&&
         (operation.kind!=='d1-original-install'||(isCreekD1ControlStand(actual,grid,fluid,terrain)&&
           live.minimumSupply&&live.publicRevision===operation.revision&&terrainRevision===operation.terrainRevision))&&
+        (operation.kind!=='d2-original-return'||(formal!==null&&hasOriginalNodeSqliteAdapter(db)&&atOriginalIntake()))&&
         (operation.kind!=='d2-original-receive'||atOriginalReceipt())&&
         (operation.kind!=='d2-original-sluice'||(atOriginalReceipt()&&originalSluice?.(inRoot)===true))&&
         (operation.kind!=='d3-original-survey'||originalSurvey?.(inRoot)===true)&&
@@ -1101,6 +1104,10 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     installationApproved:()=>authority.mayInstallFormalPost?.()===true,
     latestMinimumCommission:()=>publicWater(),
     canBeginCourierCommission:(s,a)=>canBeginCourierCommission(s,a),
+    ...(formal===null?{}:{pinOriginalIntakeReturn(s:S,a:string){
+      const intake=pinOwnEarlyChapterAction(s,a,Object.freeze({kind:'d2-original-return'}));
+      return intake?.current??null;
+    }}),
   });
   const workshop=bindCreekWorkshopSupply(db,{
     room:()=>validSave()?{domain:supplyScope,world}:null,save:()=>validSave()?supplyScope:null,
@@ -3003,7 +3010,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         reclaim:bridge.creek.reclaimCourier,
         pickup:(s:S)=>post?.actions.pickup(s)??deny('formal-post-not-installed'),
         stamp:(s:S)=>post?.actions.stamp(s)??deny('formal-post-not-installed'),
-        return:(s:S)=>post?.actions.return(s)??deny('formal-post-not-installed'),
+        return:(s:S,expectedSeq?:unknown)=>post?.actions.return(s,expectedSeq)??deny('formal-post-not-installed'),
         receive(s:S){
           const received=post?.actions.receive(s)??deny('formal-post-not-installed');
           if(received.status!=='own-registered-post')return received;
