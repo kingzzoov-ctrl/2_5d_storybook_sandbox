@@ -17,7 +17,8 @@ import type { TLSSocket } from 'node:tls';
 import { assembleOriginalFormalExclusiveLowlandsRuntime, assembleR2LowlandsRuntime,assembleR2LowlandsCreekKilnSouth,type R2LowlandsAuthority,
   type CreekKilnSouthAuthority,type CreekKilnSouthSelection } from './r2_lowlands_runtime.ts';
 import type { FormalDawnCreekDomain, TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
-import type { OriginalOwnFormalLiveStatus,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
+import type { OriginalCreekMeterGuideObservation,OriginalOwnFormalLiveStatus,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
+import { ORIGINAL_CREEK_WORKING_METER_GUIDE,type OriginalCreekWorkingMeterGuideFrame } from '../../../shared/types/r2_original_creek_working_meter_guide.ts';
 import { describeOriginalOwnFormalCampaignWork } from './r2_original_own_campaign_work.ts';
 
 export type LowlandsGrant=Readonly<FormalDawnCreekDomain & {actorId:string;grantId:string}>;
@@ -589,6 +590,39 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
   const boundView=(frame:OriginalFirstChapterFrame):OriginalFirstChapterSeatState=>
     Object.freeze({type:ORIGINAL_FIRST_CHAPTER_SEAT_STATE,viewEpoch:frame.viewEpoch,state:'bound'});
 
+  type CreekMeterFrames=readonly [OriginalFirstChapterSeatState,OriginalFirstChapterFrame]|
+    readonly [OriginalFirstChapterSeatState,OriginalFirstChapterFrame,OriginalCreekWorkingMeterGuideFrame];
+  /** Optional output for an already verified and published Original C1 peer.
+   * This is not an input method: it does not attach, cross, move, ask for
+   * public water, take a witness or send bytes. The caller must actually
+   * own this same accepted C/H and send in this order on that peer. */
+  function originalCreekWorkingMeterPhoneFrames(h:LowlandsHandle,c:C):CreekMeterFrames|null{
+    if(formal===null||!runtime.originalFirstChapterScope())return null;
+    const slot=index.get(h),binding=slot?.binding;
+    if(!slot||!binding||binding.connection!==c||binding.handle!==h)return null;
+    type Read=Readonly<{observation:OriginalOwnFormalStatusObservation;
+      view:NonNullable<OriginalFirstChapterFrame['current']>;guide:OriginalCreekMeterGuideObservation|null}>;
+    const known=onOriginalPublished<Read|null>(h,c,null,null,(seat,native)=>{
+      if(seat.region!=='creek-bay'||seat.visit!==1)return null;
+      const observation=native.ownLiveState();
+      if(!observation||observation.value.region!=='creek-bay'||observation.value.visit!==1)return null;
+      const view=originalFirstChapter(h,seat);
+      if(view.status!=='own-original-first-chapter'||view.region!=='creek-bay'||!observation.current())return null;
+      const guide=view.stage==='witness-at-own-meter'?observation.readCreekMeterGuide?.()??null:null;
+      return observation.current()&&(guide===null||guide.current())?Object.freeze({observation,view,guide}):null;
+    },r=>r!==null&&r.observation.current()&&(r.guide===null||r.guide.current()));
+    if(!known||index.get(h)!==slot||slot.binding!==binding||physicalBindings.get(c)!==slot||
+        closed.has(c)||!known.observation.current()||known.guide?.current()===false)return null;
+    const chapter=nextFirstChapterDisplayFrame(binding,known.view);
+    if(!chapter||!known.observation.current()||known.guide?.current()===false)return null;
+    const seat=boundView(chapter);
+    if(known.guide===null)return Object.freeze([seat,chapter] as const);
+    const guide:OriginalCreekWorkingMeterGuideFrame=Object.freeze({
+      type:ORIGINAL_CREEK_WORKING_METER_GUIDE,viewEpoch:chapter.viewEpoch,seq:chapter.seq,state:known.guide.state,
+    });
+    return Object.freeze([seat,chapter,guide] as const);
+  }
+
   type DawnRead=Readonly<{view:OriginalDawnView;foot:OriginalDawnFoot;board:OriginalDawnBoard|null}>;
   type DawnInputState={viewEpoch:string;lastSeq:number;lastMoveTick:number;lastUseTick:number};
   type DawnReply=Readonly<{ack:OriginalDawnAck;prior?:OriginalDawnFoot;stage?:OriginalDawnView['stage']}>;
@@ -717,6 +751,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       const view=originalFirstChapterDisplayFrame(h,c);
       return view===null?null:Object.freeze([boundView(view),view] as const);
     },
+    ...(formal===null?{}:{originalCreekWorkingMeterPhoneFrames}),
     /** Only a verified accepted peer for this exact C/H owns the caller.
      * These are finite original D0 server frame data, not wire registration. */
     originalDawnPhoneFrames:(h:LowlandsHandle,c:C)=>originalDawnPhoneFrames(h,c),
