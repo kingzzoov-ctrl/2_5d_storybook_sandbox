@@ -3,7 +3,7 @@
  * admits anyone, calls the whole-world fluid step, or publishes a room. */
 import { BaseFluid,Elevation,WireColor,packTile } from '../../shared/types/tile.ts';
 import { canEnter } from '../../shared/world/passable.ts';
-import { RADIUS_PLAYER } from '../../shared/types/physics.ts';
+import { BodyState,RADIUS_PLAYER } from '../../shared/types/physics.ts';
 import { SqliteDb } from '../../server/src/db/driver.sqlite.ts';
 import { RoomStatus,RoomRole,getRoom } from '../../server/src/db/repo.ts';
 import { RoomRuntime,MemberPresence } from '../../server/src/net/room.ts';
@@ -141,8 +141,33 @@ export function bindSaltT3NativeOutlet<S extends object>(handle:PreparedSaltT3Ou
         ([b.x,b.y,b.z,b.radius].every(Number.isFinite)&&b.radius>0&&
           (Math.abs(b.z)>Math.max(b.radius,RADIUS_PLAYER)||Math.hypot(b.x-pos.x,b.y-pos.y)>=b.radius+RADIUS_PLAYER)));
   }
+  // Only the actual T3 working foot, not a movement guard or a new route.
+  // A native body may still have upward velocity on the z=0 frame.
+  function groundedServiceFoot(a:OwnerPoint){
+    const b=a.body,p=world.playerPosition(a.actorId);
+    if(!p||p.x!==a.x||p.y!==a.y||p.z!==a.z||physics.bodies.get(a.actorId)!==b||b.id!==a.actorId||
+      b.x!==a.x||b.y!==a.y||b.z!==0||a.z!==0||b.vz!==0||b.radius!==RADIUS_PLAYER||
+      b.state!==BodyState.NORMAL||world.bodyStateOf(a.actorId)!==BodyState.NORMAL||
+      b.carriedBy!==null||b.carrying!==null||!world.terrainCollision||physics.groundZAt(a.x,a.y)!==0||
+      physics.isBlockedAt(a.x,a.y,RADIUS_PLAYER))return false;
+    const cx=Math.floor(a.x),cy=Math.floor(a.y),[ax,ay]=x.actuator;
+    for(let gy=cy-1;gy<=cy+1;gy++)for(let gx=cx-1;gx<=cx+1;gx++){
+      const px=Math.min(Math.max(a.x,gx),gx+1),py=Math.min(Math.max(a.y,gy),gy+1);
+      if(Math.hypot(a.x-px,a.y-py)>=RADIUS_PLAYER)continue;
+      if(gx<0||gy<0||gx>=scene.width||gy>=scene.height)return false;
+      const t=grid.fieldsAt(gx,gy),k=gy*scene.engineSize+gx,original=scene.cells[k]!;
+      // Only the actual adjacent original soft actuator may be overlapped;
+      // blue wiring on its original ground is not a new walking cell.
+      const actuator=gx===ax&&gy===ay&&t.obj===427;
+      if(packTile(t)!==packTile(original)||t.elev!==Elevation.GROUND||t.base!==BaseFluid.GRASS||t.floor!==2||
+        (t.obj!==0&&!actuator)||grid.isSolidAt(gx,gy)||!canEnter(null,t,0)||
+        fluid.elev[k]!==t.elev||fluid.base[k]!==t.base||fluid.solid[k]!==0||fluid.amountAt(gx,gy)!==0)return false;
+    }
+    return world.grid===grid&&world.fluid===fluid&&world.physics===physics&&world.frame===a.frame&&
+      physics.bodies.get(a.actorId)===b&&b.x===a.x&&b.y===a.y&&b.z===0&&b.vz===0&&b.state===BodyState.NORMAL;
+  }
   function service(a:OwnerPoint){
-    return a.z===0&&Math.abs(a.x-stand.x)<=.22&&Math.abs(a.y-stand.y)<=.22&&world.bodyStateOf(a.actorId)==='NORMAL'&&
+    return a.z===0&&Math.abs(a.x-stand.x)<=.22&&Math.abs(a.y-stand.y)<=.22&&groundedServiceFoot(a)&&
       dry(x.stand,a,a)&&scene.serviceRetreat.every(f=>dry(f,a))&&
       !losBlocked(a.x,a.y,x.lever[0]+.5,x.lever[1]+.5,(u,v)=>grid.isSolidAt(u,v));
   }
