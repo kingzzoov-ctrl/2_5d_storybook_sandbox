@@ -1,6 +1,6 @@
 /** Normal D2 personal custody in the already-opened formal room. This never
  * operates water, adds inventory items, accepts a preview receipt or owns C1. */
-import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { hasOriginalNodeSqliteAdapter,type SqlConnection } from '../db/driver.sqlite.ts';
 import type { CreekActionEvidence, CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
 import type { WorldSim } from './world_sim.ts';
 import { FluidKind } from '../world/fluid.ts';
@@ -26,6 +26,9 @@ export interface CreekPostAuthority<S>{
   /** Same active session, room and actual water-work authority as the first
    * opening; absent authority fails closed only for the uncommissioned route. */
   canBeginCourierCommission?(session:S,actorId:string):boolean;
+  /** Original formal host only. Returns a captured native root/body/current
+   * intake-foot check that is pure inside and outside its real transaction. */
+  pinOriginalIntakeReturn?(session:S,actorId:string):((inside:boolean)=>boolean)|null;
 }
 const id=(a:unknown):a is string=>typeof a==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,90}$/.test(a);
 const same=(a:Scope,b:Scope)=>a.worldNamespace===b.worldNamespace&&a.contentRevision===b.contentRevision&&
@@ -155,6 +158,69 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
     return row?.seq===pin.seq&&row.phase==='received'&&row.reclaimed===null&&idle()&&
       world.physics.bodies.get(pin.actor)===pin.body&&physical(pin.actor,'receive');
   }
+  /** The already selected original formal host only. A stale touch may
+   * carry the old sequence even if a later envelope is now in this bag. */
+  function returnOriginal(s:S,seq:unknown){
+    if(typeof seq!=='number'||!Number.isSafeInteger(seq)||seq<1)return no('return-needs-the-original-consignment');
+    const expected=seq;
+    let attempted=false;
+    try{
+      const idle=()=>db.isTransactionActive?.()===false;
+      if(!idle())return no('post-intake-requires-own-transaction');
+      if(!hasOriginalNodeSqliteAdapter(db)||!hasOriginalFormalCreekPostSchema(db))return no('post-store-unavailable');
+      const a=actor(s);
+      if(!a||!physical(a,'intake'))return no('go-to-registered-station');
+      // The old return remains possible if postal-work permission has been
+      // withdrawn. Only the same still-authorized native claimant may return.
+      const body=host.pinOriginalIntakeReturn?.(s,a);
+      if(!body)return no('need-current-owner-at-original-post-intake');
+      const x=db.get('PRAGMA main.data_version',[])?.data_version, changes=db.get('SELECT total_changes() AS n',[])?.n;
+      if(typeof x!=='number'||!Number.isSafeInteger(x)||typeof changes!=='number'||
+          !Number.isSafeInteger(changes)||changes<0||changes>=Number.MAX_SAFE_INTEGER)
+        return no('post-store-unavailable');
+      const exact=(inside:boolean,n:number)=>{
+        if(!body(inside)||!hasOriginalNodeSqliteAdapter(db)||!hasOriginalFormalCreekPostSchema(db)||
+            !planFormalCreekPostStations(scope.mapVersion,cells,water,true)||!physical(a,'intake'))return false;
+        const mark=db.get('SELECT map,station_pack FROM main.r2_creek_post_installation WHERE '+sqlKey,prefix);
+        return mark?.map===scope.mapVersion&&mark.station_pack===CREEK_POST_STATIONS_VERSION&&
+          db.get('PRAGMA main.data_version',[])?.data_version===x&&db.get('SELECT total_changes() AS n',[])?.n===n&&
+          body(inside);
+      };
+      const original=()=>{
+        const rows=db.all(`SELECT c.seq,c.phase,r.seq AS reclaimed FROM main.r2_creek_post_consignment c
+          LEFT JOIN main.r2_creek_post_reclaim r ON r.seq=c.seq
+          WHERE `+sqlKey+' AND c.actor=? AND c.seq=? LIMIT 2',[...prefix,a,expected]);
+        return rows.length===1&&rows[0]?.seq===expected?rows[0]:null;
+      };
+      const open=()=>db.all('SELECT seq FROM main.r2_creek_post_consignment WHERE '+sqlKey+
+        " AND actor=? AND phase!='returned' LIMIT 2",[...prefix,a]);
+      const first=original();
+      if(!first||(first.phase!=='sealed'&&first.phase!=='stamped')||
+          (first.reclaimed!==null&&(first.phase!=='stamped'||first.reclaimed!==expected)))
+        return no('need-same-own-sealed-batch');
+      const before=first.phase, reclaim=first.reclaimed;
+      const matchesFirst=(inside:boolean)=>{
+        const row=original(),live=open();
+        return row?.phase===before&&row.reclaimed===reclaim&&live.length===1&&live[0]?.seq===expected&&exact(inside,changes);
+      };
+      const returned=(inside:boolean)=>{
+        const row=original();
+        return row?.phase==='returned'&&row.reclaimed===reclaim&&open().length===0&&exact(inside,changes+1);
+      };
+      if(actor(s)!==a||!matchesFirst(false))return no('go-to-registered-station');
+      db.transaction(()=>{
+        if(!matchesFirst(true))throw Error('Original postal return changed before its own root');
+        attempted=true;
+        if(db.run("UPDATE main.r2_creek_post_consignment SET phase='returned' WHERE "+sqlKey+
+            ' AND actor=? AND seq=? AND phase=?',[...prefix,a,expected,before]).changes!==1||
+            !returned(true))throw Error('Original postal return did not reach the same row');
+      });
+      if(!attempted||!idle()||actor(s)!==a||!returned(false))return no('post-return-commit-unconfirmed');
+      return Object.freeze({status:'own-registered-post' as const,pack:CREEK_POST_STATIONS_VERSION,
+        consignmentSeq:null,returnOnly:false,holding:false,stamped:false,received:false,returnedSeq:expected});
+    }catch{return no(attempted?'post-return-commit-unconfirmed':'post-store-unavailable');}
+  }
+
   function transact(s:S,loc:CreekPostStation,op:'pickup'|'stamp'|'receive'|'return'){
     const possible:{receive?:ReceivePin}={};
     try{
@@ -219,7 +285,8 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
       pickup:(s:S)=>transact(s,'intake','pickup'),
       stamp:(s:S)=>transact(s,'stamp','stamp'),
       receive:(s:S)=>transact(s,'receive','receive'),
-      return:(s:S)=>transact(s,'intake','return'),
+      return:(s:S,expectedSeq?:unknown)=>host.pinOriginalIntakeReturn?
+        returnOriginal(s,expectedSeq):transact(s,'intake','return'),
     }),
     // Read the prior custody row even when a station is damaged/revoked:
     // an unavailable physical station cannot erase a held consignment.
