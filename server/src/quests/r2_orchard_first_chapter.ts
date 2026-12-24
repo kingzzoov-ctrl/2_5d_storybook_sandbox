@@ -243,8 +243,25 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
     }catch{return deny('personal-orchard-recheck-own-request');}
     finally{busy=false;}
   }
+  // A real G stamp can be filed after the player already read one of the
+  // terraces. The narrow original reader may let this same actor actually
+  // revisit that sign, not relabel the earlier ticket or reserve mill work.
+  function pinLateGateSurvey(s:S,a:Seat){
+    try {
+      if(busy||!valid(a.actorId)||!int(a.visit,2)||!ready('idle')||!running(s,a,'idle'))return null;
+      const known=events(a),g=known[0],frame=source.frame(),bytes=js(known);
+      if(known.length!==1||g?.step!==1||!int(frame)||g.frame>frame)return null;
+      const still=(p:Phase)=>{
+        try{
+          return !busy&&ready(p)&&running(s,a,p)&&source.frame()===frame&&
+            js(events(a))===bytes&&source.frame()===frame&&db.isTransactionActive?.()===(p==='active');
+        }catch{return false;}
+      };
+      return still('idle')?Object.freeze({actorId:a.actorId,visit:a.visit,gateFrame:g.frame,still}):null;
+    }catch{return null;}
+  }
   return Object.freeze({
-    install,
+    install,pinLateGateSurvey,
     registered:()=>ready('idle')?ORCHARD_PERSONAL_FIRST_MILESTONES:Object.freeze([]),
     actions:Object.freeze({
       readOwn(s:S){
