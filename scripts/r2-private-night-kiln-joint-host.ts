@@ -2,7 +2,8 @@
  * exactly one original native world, room, actor writer and frame driver.
  * It registers neither a public room/listing nor a normal player route. */
 import { randomUUID } from 'node:crypto';
-import { R2_PRIVATE_REGIONAL_WORKSHOP_MARKER,SqliteDb,claimFreshR2TerrainAllocation,type FreshR2TerrainAllocation,type SqlConnection } from '../server/src/db/driver.sqlite.ts';
+import { R2_PRIVATE_REGIONAL_WORKSHOP_MARKER,SqliteDb,claimFreshR2TerrainAllocation,
+  readOriginalNodeSqliteNativeTransactionActive,type FreshR2TerrainAllocation,type SqlConnection } from '../server/src/db/driver.sqlite.ts';
 import { createRoom,getRoom,loadWorldState,loadReconnectSnapshot,RoomStatus,setRoomStatus,
   loadChunk,loadChunkRoofs,listRoomChunkCoords,observePlayerLedger,
 } from '../server/src/db/repo.ts';
@@ -68,16 +69,25 @@ export function selectNightKilnJointOwner<S extends object>(choice:JointOptions,
   return Object.freeze({handle,revoke(){state.revoked=true;}});
 }
 
+/** The legacy adapter's JS depth can otherwise stay active after SQLite
+ * has already discarded its root. It is not a second native phase proof. */
+function originalJointNativePhase(db:SqlConnection):boolean|null{
+  try{
+    const actual=readOriginalNodeSqliteNativeTransactionActive(db);
+    return actual!==null&&db.isTransactionActive?.()===actual?actual:null;
+  }catch{return null;}
+}
+
 function coldOriginal(db:SqlConnection,owner:string,active:boolean){
   const empty=['rooms','room_players','room_chunks','user_sessions','ai_alchemy_recipes','ai_item_instances','room_events'];
-  if(db.isTransactionActive?.()!==active||db.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[]))return false;
+  if(originalJointNativePhase(db)!==active||db.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[]))return false;
   if(empty.some(name=>db.get('SELECT 1 FROM main.'+name+' LIMIT 1',[])))return false;
   const people=db.all('SELECT * FROM main.users LIMIT 2',[]);
   const u=people[0];
   return people.length===1&&u?.id===owner&&u.inventory_json==='{}'&&
     u.talent_json==='[]'&&u.level===1&&u.exp===0&&u.hp===100&&u.max_hp===100&&u.pos_x===0&&u.pos_y===0&&
     u.pos_z===0&&u.dir===0&&u.state_flag===0&&u.weapon_id===null&&u.ai_weapon_recipe_hash===null&&
-    u.held_item_id===null&&u.carrying_entity_id===null&&u.home_room_id===null&&db.isTransactionActive?.()===active;
+    u.held_item_id===null&&u.carrying_entity_id===null&&u.home_room_id===null&&originalJointNativePhase(db)===active;
 }
 
 export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOptions,owner:NightKilnJointOwner<S>){
@@ -96,6 +106,7 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
       p.mode===scope.mode&&p.mapVersion===scope.mapVersion&&sameDomain(p.domain,domain);
   }
   if(!approved())throw Error('The new joint workshop is not independently authorized');
+  if(originalJointNativePhase(db)!==false)throw Error('The original joint native file is not confirmed idle');
   const allocationPin=claimFreshR2TerrainAllocation(allocation,db),schema=pinPrivateRegionalNativeSchema(db,ownerName);
   if(!allocationPin||!schema.known(false,false)||!coldOriginal(db,ownerId,false))
     throw Error('The joint workshop requires the exact fresh exclusive native file');
@@ -106,8 +117,30 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
   const phase=()=>db.get('SELECT phase FROM '+ownerSlot+' WHERE '+selector,marker)?.phase;
   let held=false,withdrawn=false,busy=true,localWorkHold=false;
   let writes:'install'|'seat'|'advance'|'wildlife'|'park'|'finish'|null='install';
-  const native=(active:boolean)=>!held&&!withdrawn&&approved()&&allocationPin()&&SqliteDb.prototype.connection.call(originalStore)===db&&
-    schema.known(branded,active);
+  const nativePhase=()=>{
+    if(held)return null;
+    const actual=originalJointNativePhase(db);
+    if(actual===null)held=true;
+    return actual;
+  };
+  const native=(active:boolean)=>!withdrawn&&nativePhase()===active&&approved()&&allocationPin()&&
+    SqliteDb.prototype.connection.call(originalStore)===db&&schema.known(branded,active)&&nativePhase()===active;
+  // The existing explicit marker writes and roots stay on the same raw.
+  // The selected regional writer checks the original nested roots as well.
+  function inJointRoot<T>(write:()=>T):T{
+    if(nativePhase()!==true)throw Error('The original joint active root was lost');
+    const value=write();
+    if(nativePhase()!==true)throw Error('The original joint write lost its native root');
+    return value;
+  }
+  function jointTransaction<T>(write:()=>T):T{
+    try{
+      if(nativePhase()!==false)throw Error('The original joint root did not start idle');
+      const value=db.transaction(()=>inJointRoot(write));
+      if(nativePhase()!==false)throw Error('The original joint root did not confirm native idle');
+      return value;
+    }catch(error){held=true;throw error;}
+  }
   // Exactly one prepared projection. Neither consumer creates another world.
   const selected=prepareJointNightKilnNativeWorkshop({roomId,mode:scope.mode,mapVersion:scope.mapVersion}),world=selected.world;
   const clock=Object.freeze({nowMs:()=>Date.now()});
@@ -118,20 +151,20 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
       r.world_seed===NIGHT_KILN_PRIVATE_JOINT_SEED;
   };
   if(!approved()||!native(false))throw Error('Joint workshop scope changed before any installation write');
-  db.transaction(()=>{
+  jointTransaction(()=>{
     if(!native(true)||!coldOriginal(db,ownerId,true))throw Error('Wrong native database before joint room reservation');
     // Brand the private file atomically with the local owner slot and CLOSED room.
-    db.exec(schema.formatDdl);
-    db.exec(schema.ownerDdl);
+    inJointRoot(()=>db.exec(schema.formatDdl));
+    inJointRoot(()=>db.exec(schema.ownerDdl));
     branded=true;
     if(!native(true))throw Error('The native private format or owner table is not exact');
-    if(db.run('INSERT INTO main.'+R2_PRIVATE_REGIONAL_WORKSHOP_MARKER+' VALUES(1,?)',[scope.mapVersion]).changes!==1)
+    if(inJointRoot(()=>db.run('INSERT INTO main.'+R2_PRIVATE_REGIONAL_WORKSHOP_MARKER+' VALUES(1,?)',[scope.mapVersion])).changes!==1)
       throw Error('Private regional native format not written');
-    if(db.run('INSERT INTO '+ownerSlot+" VALUES(1,'installing',?,?,?,?,?,?,?,?,NULL)",marker).changes!==1)
+    if(inJointRoot(()=>db.run('INSERT INTO '+ownerSlot+" VALUES(1,'installing',?,?,?,?,?,?,?,?,NULL)",marker)).changes!==1)
       throw Error('Joint native installation hold not written');
     const now=clock.nowMs();
-    createRoom(originalStore,{id:roomId,ownerId,worldSeed:NIGHT_KILN_PRIVATE_JOINT_SEED,maxPlayers:1,nowMs:now});
-    if(setRoomStatus(originalStore,roomId,RoomStatus.CLOSED,now)!==1||!sourceRoom()||phase()!=='installing'||!native(true))
+    inJointRoot(()=>createRoom(originalStore,{id:roomId,ownerId,worldSeed:NIGHT_KILN_PRIVATE_JOINT_SEED,maxPlayers:1,nowMs:now}));
+    if(inJointRoot(()=>setRoomStatus(originalStore,roomId,RoomStatus.CLOSED,now))!==1||!sourceRoom()||phase()!=='installing'||!native(true))
       throw Error('Unconfirmed private closed room row');
   });
   if(!native(false)||phase()!=='installing'||!sourceRoom())throw Error('Unconfirmed joint room reservation');
@@ -154,7 +187,7 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     throw Error('Native joint workshop write has no original owner lease');
   }
   const holdNativeWrite=()=>{held=true;};
-  const store=new PrivateRegionalNativeWriter(db,ownerId,roomId,assertNativeWrite,holdNativeWrite,schema.originalLazyDdl,'Night Kiln');
+  const store=new PrivateRegionalNativeWriter(db,ownerId,roomId,assertNativeWrite,holdNativeWrite,schema.originalLazyDdl,'Night Kiln',true);
   const [k2x,k2y]=NIGHT_KILN_PRIVATE_JOINT_ENTRY;
   const foot=Object.freeze({x:k2x+.5,y:k2y+.5,z:0});
   const room=new RoomRuntime({roomId,ownerId,clock,host:world,worldSeed:NIGHT_KILN_PRIVATE_JOINT_SEED,
@@ -164,9 +197,10 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     hold:holdNativeWrite,
   });
   const nativeSaveUnknown=world.bindR2SmallWaterRoot(store,()=>{
-    const activity=db.isTransactionActive?.();
-    if(localWorkHold||(activity!==true&&activity!==false)||!native(activity)||!sourceRoom()||
-        !['installing','ready','joining','occupied','parked'].includes(String(phase())))return undefined;
+    const activity=nativePhase();
+    if(localWorkHold||activity===null||!native(activity)||!sourceRoom()||
+        !['installing','ready','joining','occupied','parked'].includes(String(phase()))||
+        nativePhase()!==activity)return undefined;
     return activity;
   });
   function storedTerrainMatches(first=false){
@@ -195,9 +229,9 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
   if(!firstSave||firstSave.tick!==0||firstSave.memRow!==1||firstSave.systemsRow!==1||
       firstSave.hpSaved||firstSave.hpSkipped||firstSave.ledgerSaved||firstSave.ledgerDropped||firstSave.systemsDropped)
     throw Error('Wrong original native empty joint checkpoint');
-  db.transaction(()=>{
+  jointTransaction(()=>{
     if(!native(true)||!sourceRoom()||!isPhase('installing',null)||
-        db.run('UPDATE '+ownerSlot+" SET phase='ready' WHERE "+selector+" AND phase='installing'",marker).changes!==1||
+        inJointRoot(()=>db.run('UPDATE '+ownerSlot+" SET phase='ready' WHERE "+selector+" AND phase='installing'",marker)).changes!==1||
         !isPhase('ready',null))throw Error('Unconfirmed native joint ready owner scope');
   });
   if(!exactSaved(true)||!isPhase('ready',null))throw Error('The closed-row joint workshop never became ready');
@@ -239,7 +273,7 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
       command=Object.freeze({session:s,cap});
       return fn();
     }catch{
-      try{if(writes!==null||db.isTransactionActive?.()!==false)held=true;}catch{held=true;}
+      if(writes!==null||nativePhase()!==false)held=true;
       return deny(held?'private-joint-held':'private-joint-native-unavailable');
     }finally{writes=null;command=null;busy=false;}
   }
@@ -271,17 +305,17 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
         return true;
       },
     };
-    const bytes=db.transaction(()=>{
+    const bytes=jointTransaction(()=>{
       if(!native(true)||!sourceRoom()||!isPhase('ready',null)||!marketDry()||
-          db.run('UPDATE '+ownerSlot+" SET phase='joining',visit=1 WHERE "+selector+
-            " AND phase='ready' AND visit IS NULL",marker).changes!==1)throw Error('Native first joint visit not reserved');
+          inJointRoot(()=>db.run('UPDATE '+ownerSlot+" SET phase='joining',visit=1 WHERE "+selector+
+            " AND phase='ready' AND visit IS NULL",marker)).changes!==1)throw Error('Native first joint visit not reserved');
       const reply=room.join({userId:ownerId},landing);
       const saved=loadReconnectSnapshot(store,roomId,ownerId);
       if(!reply.ok||reply.resumed||!reply.snapshot?.length||!saved||!sameBytes(saved,reply.snapshot)||
           !written||!body||!landing.check('placed')||
           observePlayerLedger(store,ownerId).kind!=='canonical-positive'||
-          db.run('UPDATE '+ownerSlot+" SET phase='occupied' WHERE "+selector+
-            " AND phase='joining' AND visit=1",marker).changes!==1||!isPhase('occupied',1)||!native(true))
+          inJointRoot(()=>db.run('UPDATE '+ownerSlot+" SET phase='occupied' WHERE "+selector+
+            " AND phase='joining' AND visit=1",marker)).changes!==1||!isPhase('occupied',1)||!native(true))
         throw Error('Original native joint first arrival not committed-ready');
       return Uint8Array.from(reply.snapshot);
     });
@@ -369,11 +403,11 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     });
   }
   function archiveCurrent(s:S){
-    return withdrawn&&!held&&!localWorkHold&&binding===null&&
+    return withdrawn&&!localWorkHold&&binding===null&&nativePhase()===false&&
       ownsPermission(s,'read')&&allocationPin()&&SqliteDb.prototype.connection.call(originalStore)===db&&
       schema.known(true,false)&&sourceRoom()&&isPhase('closed',1)&&nativeSaveUnknown()===false&&
       room.status===RoomStatus.CLOSED&&room.worldSaveHost===world&&room.members.size===0&&
-      !world.physics.bodies.has(ownerId)&&room.playerState(ownerId)===undefined;
+      !world.physics.bodies.has(ownerId)&&room.playerState(ownerId)===undefined&&nativePhase()===false;
   }
   function readOriginalArchive(s:S):ArchivePin|null{
     try{
@@ -429,12 +463,12 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     if(!a||!binding||!bell||!sourceRoom())return deny('no-valid-joint-owner-to-finish');
     writes='park';
     if(!room.saveWorldNow('leave')||!exactSaved()||!nativeActor(s))throw Error('Joint owner final map/profile save unknown');
-    const release=db.transaction(()=>{
+    const release=jointTransaction(()=>{
       if(!native(true)||!sourceRoom()||!binding?.pin.current()||!isPhase('occupied',1))
         throw Error('Changed original joint owner before final checkpoint');
       const confirmRemoval=room.checkpointVisit(store,ownerId);
-      if(!binding?.pin.current()||db.run('UPDATE '+ownerSlot+" SET phase='parked' WHERE "+selector+
-          " AND phase='occupied' AND visit=1",marker).changes!==1||!isPhase('parked',1)||!native(true))
+      if(!binding?.pin.current()||inJointRoot(()=>db.run('UPDATE '+ownerSlot+" SET phase='parked' WHERE "+selector+
+          " AND phase='occupied' AND visit=1",marker)).changes!==1||!isPhase('parked',1)||!native(true))
         throw Error('Joint owner final native checkpoint not proved');
       return confirmRemoval;
     });
@@ -446,9 +480,9 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     writes='finish';
     if(!room.saveWorldNow('dispose')||!exactSaved()||!room.closeSavedEmptyVisit(store)||
         !sourceRoom()||!native(false))throw Error('Private joint final closed checkpoint unknown');
-    db.transaction(()=>{
-      if(!native(true)||!sourceRoom()||db.run('UPDATE '+ownerSlot+" SET phase='closed' WHERE "+selector+
-          " AND phase='parked' AND visit=1",marker).changes!==1||!isPhase('closed',1))throw Error('Joint close not confirmed');
+    jointTransaction(()=>{
+      if(!native(true)||!sourceRoom()||inJointRoot(()=>db.run('UPDATE '+ownerSlot+" SET phase='closed' WHERE "+selector+
+          " AND phase='parked' AND visit=1",marker)).changes!==1||!isPhase('closed',1))throw Error('Joint close not confirmed');
     });
     if(!native(false)||!sourceRoom()||!isPhase('closed',1))throw Error('Joint close outcome unknown');
     withdrawn=true;
