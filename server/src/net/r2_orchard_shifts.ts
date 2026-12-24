@@ -123,14 +123,16 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
     });
     installing=false;
     if(db.isTransactionActive?.()!==false||!current())throw Error('Unconfirmed Orchard shifts');
-    function inspect(s:S,desk:Desk,root?:object){
+    function inspect(s:S,desk:Desk,root?:object,
+        expectedListener?:Readonly<{actorId:string;visit:number}>){
       const permitted=()=>root===undefined?db.isTransactionActive?.()===false:db.isTransactionActive?.()===true&&
         (desk==='farm'?ownsJRoot?.(root)===true:desk==='ferry'?ownsKRoot?.(root)===true:
           (desk==='west'||desk==='east')&&ownsMillRoot?.(root,desk)===true);
       try{
         if(!permitted()||!current())return waiting('unavailable');
         const a=host.current(s),frame=w.frame;
-        if(!a)return waiting('no-current-visit');
+        if(!a||(expectedListener&&(a.actorId!==expectedListener.actorId||a.visit!==expectedListener.visit)))
+          return waiting('no-current-visit');
         const person=plans[desk].person,foot=ORCHARD_NODES[desk],p=w.playerPosition(a.actorId);
         if(!p||p.z!==0||Math.floor(p.x)!==foot[0]||Math.floor(p.y)!==foot[1])return waiting('visit-original-desk');
         // Keep the two original feet distinct even if another visitor
@@ -149,7 +151,11 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
         return Object.freeze({status:'on-duty' as const,desk,role:role(desk),visit:a.visit,...witness});
       }catch{return waiting('unavailable');}
     }
-    return {retire:roles.retireInstance,farmInOwnedRoot:(s:S,root:object)=>{
+    return {retire:roles.retireInstance,
+      // Display only, after the real read of the same actual listener's receipt.
+      ownedShiftForConversation:(s:S,desk:'west'|'east'|'ferry',actorId:string,visit:number)=>
+        inspect(s,desk,undefined,{actorId,visit}),
+      farmInOwnedRoot:(s:S,root:object)=>{
       const fact=inspect(s,'farm',root);
       return fact.status==='on-duty'?fact:null;
     },millInOwnedRoot:(s:S,side:'west'|'east',root:object)=>{
