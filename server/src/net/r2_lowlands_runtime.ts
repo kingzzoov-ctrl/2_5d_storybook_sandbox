@@ -1541,6 +1541,33 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       transferring=null;
     }
   }
+  function provesVacantOriginalFormalPair() {
+    const owner=formal?.owner;
+    if(!owner||formalHeld||retired||draining||placing||transferring||pending||arrivalUnconfirmed||bodies.size!==0||
+        areas.length!==2||closing[dawn]!=='unsaved'||closing[creek]!=='unsaved')return false;
+    try{
+      const file=pinOriginalCreekWitnessFile(db),versionAt=db.get('PRAGMA main.data_version',[])?.data_version;
+      const root=()=>file?.(false)===true&&dawnCreekTransactionState(db)==='idle'&&
+        originalFormalClaimIsCurrent(db,owner,false)&&exactCreekWitnessInstallation()&&!formalHeld&&
+        !retired&&!draining&&!placing&&!transferring&&!pending&&!arrivalUnconfirmed&&bodies.size===0&&
+        db.get('PRAGMA main.data_version',[])?.data_version===versionAt;
+      if(typeof versionAt!=='number'||!Number.isSafeInteger(versionAt)||!root())return false;
+      const rows=db.all('SELECT id,owner_id,status FROM main.rooms LIMIT 3',[]);
+      if(rows.length!==2)return false;
+      for(const region of [dawn,creek] as const){
+        const room=runtime(region),world=sim(region),store=writers.adapters[region],status=room.status;
+        if((status!==RoomStatus.OPEN&&status!==RoomStatus.SLEEPING)||
+            SqliteDb.prototype.connection.call(store)!==db||
+            !rows.some(r=>r.id===room.id&&r.owner_id===ownerId&&r.status===status)||
+            !room.confirmsOriginalFormalVacantRoom(store,world,ownerId,status))return false;
+      }
+      return root()&&([dawn,creek] as const).every(region=>{
+        const r=runtime(region),status=r.status;
+        return (status===RoomStatus.OPEN||status===RoomStatus.SLEEPING)&&
+          r.confirmsOriginalFormalVacantRoom(writers.adapters[region],sim(region),ownerId,status);
+      });
+    }catch{return false;}
+  }
   function closeVacant() {
     const selectedAreas=nativeAreas();
     const report=()=>Object.freeze({dawn:closing[dawn],creek:closing[creek],
@@ -2566,6 +2593,59 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     nearbyResidents:residents?.nearby??null,
     shifts,
     closeVacant,
+    ...(formal===null?{}:{provesVacantOriginalFormalPair,
+      closeProvedVacantOriginalFormalPair:()=>provesVacantOriginalFormalPair()?closeVacant():null,
+      readOriginalFormalClosedRoomSet(){
+      try{
+        // The original controls can still prove the retained raw after the
+        // local rooms retire. This is native room-close evidence only, not
+        // a process-close, cold recovery ticket or actor/terrain receipt.
+        const owner=formal?.owner;
+        if(!owner)return null;
+        const local=()=>retired&&draining&&!placing&&!transferring&&!arrivalUnconfirmed&&
+          bodies.size===0&&areas.length===2&&closing[dawn]==='closed'&&closing[creek]==='closed'&&
+          dawnCreekTransactionState(db)==='idle'&&originalFormalClaimIsCurrent(db,owner,false)&&
+          exactCreekWitnessInstallation();
+        if(!local())return null;
+        const source=pinOriginalCreekWitnessFile(db),version=db.get('PRAGMA main.data_version',[])?.data_version;
+        if(!source||!source(false)||typeof version!=='number'||!Number.isSafeInteger(version))return null;
+        const read=()=>{
+          const rows=db.all('SELECT id,owner_id,status,world_tick,last_active_at FROM main.rooms LIMIT 3',[]);
+          if(rows.length!==2)return null;
+          const result:Array<Readonly<{region:typeof dawn|typeof creek;observedRoomTick:number;databaseRoomTick:number;
+            finalNativeFrame:number;savedTerrainFrame:number;closedAt:number;originalCloseAudit:number}>>=[];
+          for(const region of [dawn,creek] as const){
+            const room=runtime(region),world=sim(region),store=writers.adapters[region],row=rows.find(r=>r.id===room.id);
+            const report=room.lastSaveReport,frame=world.frame,tick=room.state.meta.tick;
+            if(!room.confirmsOriginalFormalVacantRoom(store,world,ownerId,RoomStatus.CLOSED)||
+                SqliteDb.prototype.connection.call(store)!==db||row?.owner_id!==ownerId||row.status!==RoomStatus.CLOSED||
+                typeof row.world_tick!=='number'||!Number.isSafeInteger(row.world_tick)||row.world_tick<0||
+                !Number.isSafeInteger(tick)||tick<row.world_tick||!Number.isSafeInteger(frame)||frame<0||
+                typeof row.last_active_at!=='number'||!Number.isSafeInteger(row.last_active_at)||row.last_active_at<0||
+                !report||report.tick!==tick||report.memRow!==1||report.systemsRow!==1||report.hpSkipped||report.ledgerDropped||report.systemsDropped)
+              return null;
+            const event=db.get("SELECT id,tick,actor_id,payload_json,created_at FROM main.room_events WHERE room_id=? AND kind='ROOM_STATUS' ORDER BY id DESC LIMIT 1",[room.id]);
+            const saved=db.all('SELECT room_id,seed,size_cells,frame,fluid_blob FROM main.room_world_state WHERE room_id=? LIMIT 2',[room.id]),terrain=saved[0];
+            if(typeof event?.id!=='number'||!Number.isSafeInteger(event.id)||event.id<1||event.tick!==row.world_tick||
+                event.actor_id!==null||event.created_at!==row.last_active_at||
+                event.payload_json!=='{"from":"OPEN","to":"CLOSED"}'&&event.payload_json!=='{"from":"SLEEPING","to":"CLOSED"}'||
+                saved.length!==1||!terrain||terrain.room_id!==room.id||terrain.size_cells!==world.sizeCells||terrain.seed!==world.worldSeed||
+                typeof terrain.frame!=='number'||!Number.isSafeInteger(terrain.frame)||terrain.frame<0||terrain.frame>frame||
+                !(terrain.fluid_blob instanceof Uint8Array)||terrain.fluid_blob.length===0)return null;
+            // Original closeSavedEmptyVisit does not publish the current
+            // in-memory tick into rooms.world_tick. Preserve both facts.
+            result.push(Object.freeze({region,observedRoomTick:tick,databaseRoomTick:row.world_tick,
+              finalNativeFrame:frame,savedTerrainFrame:terrain.frame,
+              closedAt:row.last_active_at,originalCloseAudit:event.id}));
+          }
+          return Object.freeze(result);
+        };
+        const first=read(),last=first&&read();
+        return first&&last&&JSON.stringify(first)===JSON.stringify(last)&&local()&&source(false)&&
+          db.get('PRAGMA main.data_version',[])?.data_version===version?
+          Object.freeze({status:'two-original-native-rooms-closed' as const,rooms:first,rawClosedByThisOperation:false as const,coldReentry:false as const}):null;
+      }catch{return null;}
+    }}),
     /** Scope selector for the genuine existing two-room first-chapter
      * read. Never opens or installs its own runtime and never gives a seat. */
     originalFirstChapterScope:()=>originalStandaloneJournalRead&&hasOriginalNodeSqliteAdapter(db),
