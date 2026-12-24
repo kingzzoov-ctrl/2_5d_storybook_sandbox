@@ -23,7 +23,7 @@ import { ITEM_BY_ID, itemValue, type ItemDef } from '../../../shared/constants/i
 import { ItemCategory } from '../../../shared/types/entities.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import { BED_SLOTS, parseBedKey } from './bed_scan.ts';
-import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { canFenceOriginalOrdinaryNpcJamConnection, fenceOriginalOrdinaryNpcJamConnection, hasOriginalNodeSqliteAdapter, readOriginalNodeSqliteNativeTransactionActive, type SqlConnection } from '../db/driver.sqlite.ts';
 import { isLazyLivingWorldStoreOf } from '../db/livingworld_lazy_store.ts';
 import { LIVING_WORLD_DDL, LIVING_WORLD_MIGRATION_NAME } from '../db/livingworld_schema.ts';
 import { checksumOf, LIVING_WORLD_MIGRATION_VERSION } from '../db/repo.ts';
@@ -1110,6 +1110,63 @@ export function archiveOrdinaryResidentBirth(
   const saved = readBornArchive(store, birth.roomId, birth.birthNpcId, cold.archivedAt);
   if (saved.kind !== 'confirmed' || saved.archivedAt !== cold.archivedAt || saved.exit !== exit ||
       !sameResidentBirth(saved.birth, birth)) throw new Error('ORDINARY_BIRTH_ARCHIVE_NOT_CONFIRMED');
+}
+
+/** An older, independently confirmed born person held this same seat
+ * before the current born person. Different observed labels alone are not
+ * proof of different people. This read changes only the existing candidate tier. */
+export function confirmsKnownEarlierBornSeatParent(
+  store: LivingWorldStore, seat: NpcRow, candidate: NpcRow,
+  proof: { verifyExit?: () => void },
+): boolean {
+  const conn = birthArchiveConnection(store, seat.roomId);
+  if (conn === undefined || candidate.roomId !== seat.roomId || !hasOriginalNodeSqliteAdapter(conn)) return false;
+  if (!canFenceOriginalOrdinaryNpcJamConnection(conn)) throw Error('Original native seat proof has no phase fence');
+  // The caller verifies the outer atomic exit, including the old ESCROW
+  // retry path, using only the exact raw that took this optional proof.
+  proof.verifyExit = () => {
+    let idle = false;
+    try {
+      idle = conn.isTransactionActive?.() === false && readOriginalNodeSqliteNativeTransactionActive(conn) === false;
+    } catch { /* Unknown native exit must not admit another write. */ }
+    if (!idle) {
+      fenceOriginalOrdinaryNpcJamConnection(conn);
+      throw Error('Unknown original native seat proof exit');
+    }
+  };
+  try {
+    if (readOriginalNodeSqliteNativeTransactionActive(conn) !== true ||
+        originalNativeRetireSchema(store, conn, seat.roomId, true) !== 'current') return false;
+    const liveSeat = store.getNpc(seat.npcId), liveCandidate = store.getNpc(candidate.npcId);
+    if (liveSeat === null || liveCandidate === null || JSON.stringify(liveSeat) !== JSON.stringify(seat) ||
+        JSON.stringify(liveCandidate) !== JSON.stringify(candidate) || store.getGenealogy(seat.npcId) !== null) return false;
+    const person = readForwardSeatPerson(store, liveSeat), origin = person?.origin;
+    const birth = readForwardResidentBirth(liveCandidate);
+    const tookSeatAt = finiteNum(forwardSeatLife(liveSeat)?.bornAtMs);
+    if (origin === undefined || person === undefined || birth === undefined ||
+        birth.parents.some(parent => parent.personId === person.personId) ||
+        tookSeatAt === undefined || !Number.isSafeInteger(tookSeatAt) || birth.bornAtMs >= tookSeatAt ||
+        readCurrentOrdinaryBornAdult(store, seat.roomId, birth.birthNpcId, birth.bornAtMs, false, true) === null)
+      return false;
+    const current = readBornArchive(store, seat.roomId, origin.birthNpcId, tookSeatAt);
+    if (current.kind !== 'confirmed' || current.exit !== 'seat-transfer' ||
+        current.archivedAt !== tookSeatAt || !sameResidentBirth(origin, current.birth)) return false;
+    for (const ref of birth.coldParentBirthRefsV1 ?? []) {
+      const parent = birth.parents[ref.side];
+      if (parent.seatId !== seat.npcId || parent.personId !== bornPersonId(ref.birthNpcId) ||
+          ref.birthNpcId === origin.birthNpcId || ref.seatTransferAtMs >= tookSeatAt) continue;
+      const previous = readBornArchive(store, seat.roomId, ref.birthNpcId, birth.bornAtMs);
+      if (previous.kind === 'confirmed' && previous.exit === 'seat-transfer' &&
+          previous.archivedAt === ref.seatTransferAtMs && previous.birth.bornAtMs === ref.bornAtMs &&
+          originalNativeRetireSchema(store, conn, seat.roomId, true) === 'current' &&
+          readOriginalNodeSqliteNativeTransactionActive(conn) === true) return true;
+    }
+    return false;
+  } catch { return false; }
+  finally {
+    if (readOriginalNodeSqliteNativeTransactionActive(conn) !== true || conn.isTransactionActive?.() !== true)
+      throw Error('Original native seat proof lost its active root');
+  }
 }
 
 /** Called after the incoming child's original archive in the same native handover root. */
