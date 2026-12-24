@@ -891,8 +891,9 @@ export function createNpcLive(
         onCommittedOrdinaryGrowth(ids: readonly string[], growthAtMs: number) {
           for (const id of ids) {
             if (kidRoster.has(id) && !roster.has(id)) kidSim.projectCommittedChildAdult(roomId, id, (bornAtMs) =>
-              craftOwner?.() === true && confirmsCurrentOrdinaryGrownAdult(base, roomId, id, bornAtMs, growthAtMs) &&
-              craftOwner?.() === true);
+              kidRoster.has(id) && !roster.has(id) && craftOwner?.() === true &&
+              confirmsCurrentOrdinaryGrownAdult(base, roomId, id, bornAtMs, growthAtMs) &&
+              craftOwner?.() === true && kidRoster.has(id) && !roster.has(id));
           }
         },
       } : {}),

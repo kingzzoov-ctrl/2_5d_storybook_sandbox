@@ -695,6 +695,12 @@ export function createNpcSim(
     done: new WeakMap<Agent, HotAdultCraftCompletion>(),
   };
 
+  // Only the already-selected ordinary hot-child path may keep one genuine
+  // committed growth proof per original Agent, never by a recycled ID.
+  type HotGrowthProof = { mark: CraftBirthMark; confirms: (bornAtMs: number) => boolean; retries: number; retryTick: number };
+  const hotGrowth = hotCraft === null ? null : new WeakMap<Agent, HotGrowthProof>();
+  const HOT_GROWTH_RETRIES = 16;
+
   function craftBirthClock(birth: object | undefined): number | null {
     return birth !== undefined && 'bornAtMs' in birth && typeof birth.bornAtMs === 'number' &&
       Number.isFinite(birth.bornAtMs) ? birth.bornAtMs : null;
@@ -709,6 +715,23 @@ export function createNpcSim(
     const birth = origin.birthOf(row), bornAtMs = craftBirthClock(birth);
     return birth?.roomId === roomId && birth.birthNpcId === npcId && bornAtMs !== null &&
       Number.isSafeInteger(bornAtMs) && bornAtMs >= 0 ? { row, bornAtMs } : null;
+  }
+
+  /** Read-only publication of the already returned growth receipt. The
+   * original row matches this birth; the callback checks the live roster too. */
+  function acceptHotGrowth(a: Agent, proof: HotGrowthProof): boolean {
+    const live = agents, mark = proof.mark;
+    const current = () => agents === live && live.includes(a) && hotGrowth?.get(a) === proof &&
+      craftBirthMarks?.get(a) === mark && mark.roomId === roomId && mark.birthNpcId === a.npcId &&
+      a.confirmedBirthNpcId === a.npcId && a.stage === 'CHILD' && !a.gone && a.hp > 0;
+    if (!current()) return false;
+    try {
+      const same = ordinaryBirthRow(a.npcId);
+      if (same === null || same.row.stage !== 'ADULT' || same.bornAtMs !== mark.bornAtMs ||
+          !current() || !proof.confirms(mark.bornAtMs) || !current()) return false;
+    } catch { return false; }
+    a.stage = 'ADULT';
+    return true;
   }
 
   /* ── 世界几何(每次现问端口,不缓存:地图 / 镇子由世界说了算)── */
@@ -975,7 +998,10 @@ export function createNpcSim(
     a.level = level;
     a.xp = xp;
     a.classes = classes;
-    a.stage = latest.stage;
+    // Persist owns brain/experience, not proof of the native hot birth's
+    // promotion. Legacy or newly cold-loaded adults keep their old path.
+    if (!(hotGrowth !== null && a.confirmedBirthNpcId === a.npcId &&
+        a.stage === 'CHILD' && latest.stage === 'ADULT')) a.stage = latest.stage;
     a.projectedSeatLife = ordinarySeatXp?.roomId === roomId && latest.roomId === roomId
       ? ordinarySeatXp.lifeOf(latest) ?? null : null;
     a.pendingXp = 0;
@@ -2462,6 +2488,17 @@ export function createNpcSim(
       }
       const farPeriodMs = 1000 / LIVING_NPC_FAR_RATE_HZ;
       for (const a of agents) {
+        const pending = hotGrowth?.get(a);
+        if (pending !== undefined) {
+          if (a.gone || a.stage !== 'CHILD' || craftBirthMarks?.get(a) !== pending.mark) hotGrowth?.delete(a);
+          else if (stats.ticks >= pending.retryTick) {
+            // Bounded read retries at most once per eight real NPC ticks;
+            // no clock jump, extra simulation tick, or database stage write.
+            pending.retries--;
+            pending.retryTick = stats.ticks + NPC_TICK_HZ;
+            if (acceptHotGrowth(a, pending) || pending.retries === 0) hotGrowth?.delete(a);
+          }
+        }
         if (a.gone) continue;
         if (a.mode === 'NEAR') nearStep(a, nowMs, rng);
         else {
@@ -2504,6 +2541,15 @@ export function createNpcSim(
       const a = live.find(actor => actor.npcId === birthNpcId && actor.confirmedBirthNpcId === birthNpcId &&
         actor.stage === 'CHILD' && !actor.gone && actor.hp > 0);
       if (a === undefined) return;
+      if (hotGrowth !== null) {
+        const mark = craftBirthMarks?.get(a);
+        if (confirmed === undefined || mark === undefined || mark.roomId !== room || mark.birthNpcId !== birthNpcId ||
+            hotGrowth.has(a)) return;
+        const proof: HotGrowthProof = { mark, confirms: confirmed, retries: HOT_GROWTH_RETRIES, retryTick: stats.ticks + NPC_TICK_HZ };
+        hotGrowth.set(a, proof);
+        if (acceptHotGrowth(a, proof)) hotGrowth.delete(a);
+        return;
+      }
       if (confirmed !== undefined) {
         const mark = craftBirthMarks?.get(a);
         if (mark === undefined || mark.roomId !== room || mark.birthNpcId !== birthNpcId ||
