@@ -270,7 +270,7 @@ test('FND58-8 服务端**每连接**记账;冻结层**已解锁**(包头带 `ack
   const wsSrc = readCode('server/src/net/ws_server.ts');
   ok(/lastAckedSeqFor\(userId: string\): number/.test(wsSrc), 'WsServerHandle 必须暴露**每连接**的 ack 读数');
   ok(/c\.ackedSeq = intent\.seq/.test(wsSrc), '只有**应用成功**之后才推进,且推的是本连接的账');
-  ok(/withAckedSeq\(payload, c\.ackedSeq\)/.test(wsSrc), '广播必须**逐连接**重写包头那 4 字节');
+  ok(/withAckedSeq\(payload,\s*c\.ackedSeq\)/.test(wsSrc), '广播必须**逐连接**重写包头那 4 字节');
   ok(!/let lastAckedSeq\b/.test(wsSrc), '★ 闭包级全局 ack 必须消失(它正是"互相冒充"的成因)');
 });
 
