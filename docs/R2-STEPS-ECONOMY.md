@@ -161,6 +161,8 @@
 > [#786](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/786) 已合：用户仅批准 M/N 当访真磨。原 J 同人五粒分签、老浆同班和本次全载实水轴俱证才在原同根扣该侧2粒麦、发1份粉及秤单，保种不动；未知停写、旧失败号不重磨，原型负载留待调校。默认不启、不开放 K、章或通行。仅静审，未运行。 详见[原双磨首次真实生产](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md)。
 >
 > [#807](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/807) 已合：用户仅批准原同人同访双秤本地交托；本人原两粉从原包同根进入本人 K 待运托管，原留种与其他资产不动，无返粉、装船、出航或章。K 未确认联锁 W0 原保存/原事务前置。未实际安装或运行。 详见[原 K 托管](R2-ORCHARD-NATIVE-K-CUSTODY.md)。
+>
+> [#988](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/988) 已合：只让在河原本地 K 实际站稳、没有刚起跳或被搬的本人交托原来两份粉；原渡工与双秤证据仍必需，已交不重扣，可查原凭据。原干封看 #980；两条都不构成货运或返粉，未运行。
 
 > [#844](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/844) 按窄批准已合：原 K 本人同访两份原粉仍留在原托管，后续真帧且实际本人干脚与渡工原在岗均确认才追加本地干封；未知停写。不转移、返还、扣发、装船或运输，未启用或运行。
 >

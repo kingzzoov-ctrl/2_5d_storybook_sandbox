@@ -201,7 +201,7 @@
 
 [#806](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/806) 已合：用户仅批准新专库 W0 真实同人一去一回，溪湾原干脚与绯樱原 W0、原本人西口/C1及同真实写者须俱证；停留只站与返程，不转启旧 #777、不开放 W1、任务、物资、普通入口。未实际安装或运行。
 
-[#807](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/807) 已合：用户仅批准原同人同访双秤本地交托；本人原两粉从原包同根进入本人 K 待运托管，原留种与其他资产不动，无返粉、装船、出航或章。K 未确认联锁 W0 原保存/原事务前置。未实际安装或运行。
+[#807](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/807) 已合：用户仅批准原同人同访双秤本地交托；本人原两粉从原包同根进入本人 K 待运托管，原留种与其他资产不动，无返粉、装船、出航或章。K 未确认联锁 W0 原保存/原事务前置。未实际安装或运行。 [#988](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/988) 只在原 #807 本地交托的原脚位先后二次确认本人真正落地；两份原粉同账托管与已付原票复读均不变。不是原 #980 干封、上船或送货。未运行。
 
 [#809](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/809) 已合：仅原普通真炼金绑定且原慢帧已准，实际投料前再核当前本人真脚、实围合房及原 #536/#537 两实体，离房或拆件不借旧许可。原配方、付退、领取与其他模式不变。仅静审，未运行。
 
@@ -261,7 +261,7 @@
 
 [#844](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/844) 按窄批准已合：原 K 本人同访两份原粉仍留在原托管，后续真帧且实际本人干脚与渡工原在岗均确认才追加本地干封；未知停写。不转移、返还、扣发、装船或运输，未启用或运行。 [#965](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/965) 同人同访原 K 现场查封源码已合；核本人原托管与原封，不再盖、不改运输或章，未启用。 [#980](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/980) 仅既有 K 本地盖封确认本人原身体真正落稳，不把同拍起跳的 z=0 当站稳；原查封、货、撤回和运输边界不改。未运行。
 
-[#845](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/845) 按窄批准已合：独立新私档只登记本人原首渡 G、H/F 与 M/N 实察、本人 J 原五粒分签、两侧实付磨粉原凭据四段。原普通/旧 W0/W1/K 选项不并装或借权，正式全章为空、无新奖励或通行，未启用或运行。 [#940](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/940) 已合：仅既有 #845 私版，同访本人原 G 已登记但勘验未签，若 H 或 F 原票早于 G，允许到该原牌真读同一水量一次并记新时刻；老票不改，别访、双磨同日限制、本人任务范围及不启用不变。 [#945](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/945) 已合：仅既有 #845 私版。本人已完成第一台原磨，在同访、同一 J 分签的另一台实做第二磨，真原秤提交并发布后才另核个人第四段。已扣而章不明查原单，不重扣；不入 K、不添奖励或入口，未运行。
+[#845](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/845) 按窄批准已合：独立新私档只登记本人原首渡 G、H/F 与 M/N 实察、本人 J 原五粒分签、两侧实付磨粉原凭据四段。原普通/旧 W0/W1/K 选项不并装或借权，正式全章为空、无新奖励或通行，未启用或运行。 [#940](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/940) 已合：仅既有 #845 私版，同访本人原 G 已登记但勘验未签，若 H 或 F 原票早于 G，允许到该原牌真读同一水量一次并记新时刻；老票不改，别访、双磨同日限制、本人任务范围及不启用不变。 [#945](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/945) 已合：仅既有 #845 私版。本人已完成第一台原磨，在同访、同一 J 分签的另一台实做第二磨，真原秤提交并发布后才另核个人第四段。已扣而章不明查原单，不重扣；不入 K、不添奖励或入口，未运行。 [#983](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/983) 只改已批准 #845 私档的真实 SQLite 事务核验，实际根丢失或不明即停，不另写一笔。[#984](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/984) 只改此版本人原站脚：G、J、东西磨实际站稳才记，刚跳或被搬均不算。原 #945 第二磨配方、已付未确只查、不重扣及未启用边界保持。
 
 [#821](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/821) 已合：原普通已证出生后辈在原生当前同房、同出生时钟及两亲本人记录均对上且无同号冷档时，只在原事务更新当前阶段，保留其余最新数据。仅静审，未运行。
 
@@ -461,6 +461,7 @@
   - [#905](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/905) 已合普通原生草甸的本人近战内部证据：同一次原普攻已确认实伤、同一真实营地野怪/刚体/生存期，才区分原已解析近战武器或原空手公式。不是装备槽、近旁助战记账、击杀、任务、奖励或持久存档。
   - [#949](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/949) 只修普通原生遗迹发条重骑的普攻甲面判定：取重骑到本人实际位置的来向，不用人物自身的朝向。原前甲数值、技能、掉落规则和入口不变。仅静态复核，未运行；不代表回页发条城或其协作演练已开放。
   - [#961](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/961) 只在普通原金秋河谷真原营地，同一只温顺可驯花栗鼠的原通用近攻圆不再误扣玩家 HP；原生物移动、跳跃、玩家正常攻击、驯养与掉落及其它生物保持。独立静审，未运行；不是河原私版或正式遭遇已开。
+  - [#986](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/986) 已合源码：只修普通金秋河谷真营位铁钳河蟹的原钳击。原默认本地 `play` 仅在附近原活体均可确认接入兼容视图时，将同一次真钳击移至 F+20（五个 8 Hz 拍、0.625 模拟秒），按原伤害规则至多判一次。旧端、访客或视图来源未明仍走原即时判定。新圆只在同一真连接的原二进制写口返回可继续后尝试发送；没有运行或实机确认，不保证看见或处处能躲。无新区、任务、奖励或另开入口。
   - [#311](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/311) 普通本人的同一真实近战结算若确实零扣血，仅提示实际没扣血，不推断原因；明确拒绝、正伤害、技能、Boss 不变。
   - [#305](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/305) 普通浏览器断线后只撤原连接发布的旧掉落展示，不误清新表或把本地清理记作空帧；原拾取及重拨排程不变。
   - [#287](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/287) 已使过期连接不能插入个人提示；当前欢迎后仍能及时接收，未修主动离场经验。
@@ -486,6 +487,7 @@
 - [ ] **R2-NPC-01｜P1｜进行中（晨曦新专库四人源码已合，未安装；田版新档待联验，旧库未接）｜居民＋总装：NPC 名册预留接原生加载器。** `sol_life_1223` 执行中；[#898](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/898) 仅按窄批准合四名成人的新专库首装，不开默认装配。先查[河原新档的居民与停写](R2-ORCHARD-NATIVE-RESIDENTS.md)。只加载实际预留过的同一名册，保同房/同档/同世代、停旧写者，防验完预留至写入之间被抢；手工旧未封非空房不自动接管。 <a name="r2-npc-01"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-01)
 - [ ] **R2-NPC-02｜P1｜进行中（四岗首班待联验，代班未接）｜居民：河原居民真的走到岗。** 普通文件房双职业子项 `sol_life_1223` 执行中：原两位居民、真实材料配方、原日钟、在场普通玩家闲聊的可选源码候审，不改河原四岗。按[河原四岗首班](R2-ORCHARD-DAY-SHIFTS.md)核实体成人、准班、原路线与脚点；撞实物、湿路、非当前治理不授岗。公告仍只是等待/找人，不签收或推进任何人的章。[#935](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/935) 已合原本人正读回执的当值居民话，不替原磨、原 K 或 #845 记章。 [#941](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/941) 修既有原日班湿／堵路：只绕同原干路；无通路原人暂停且不报到岗，原班、原脚和权限不变。 [#943](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/943) 已合禾子只在本人第一次真 J 分签回执后的一句说明；作息和其他作者角色未装、未运行。 <a name="r2-npc-02"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-02)
   - `sol_life_1223`｜九区居民继续执行中：[分区最新停点](R2-STEPS-LIFE.md#r2-npc-02)。已合的运行接线仍仅河原原本人回执旁白与真实干路、晨曦四成人首装；其他轮值依各自独立真专库，未合或安装。糖汐先等其同档玩法宿主；云缆/回页只做地形与日程内核，实际活动房与在岗尚未接。
+  - [#987](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/987) 已合：既有选中原河原首班四岗的成功到岗读取只在同访原本人、同帧该岗原成人、原牌干脚视线、真原 SQLite 闲相均可核时附作者开场句。原 M/N/K/J 的材料、收条、岗位、个人章、别版或入口不变；未运行。
   - `sol_lineage_dec19`｜执行中｜12:07（UTC+8）｜基线 `5b62a8e4894a`｜进行中：原成年居民采集真实脚位候选及成长、职业、日常下一卡，不推进正式家户。
   - 儿童夜归 [#340](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/340)｜待验证，未合并：出生到名册和决策的跨层变更，需先核旧居民、对话、避险与原出生回执。未改主干，不推进正式家户。
   - [#319](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/319) 普通文件房已确证成年且仍为同一活体的子代，沿用原合成工位的真实脚位与持续工时；隔墙不算开工，原材料与结果不变，未推到无证冷档。
