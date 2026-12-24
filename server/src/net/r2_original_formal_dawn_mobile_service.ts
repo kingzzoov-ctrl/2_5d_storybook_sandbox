@@ -256,12 +256,39 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
     res.end(module?script:html);
     return true;
   }
+  type VacantCloseRead=NonNullable<ReturnType<NonNullable<typeof selectedGame.readOriginalFormalClosedRoomSet>>>;
+  type VacantCloseReply=Readonly<{status:'pending'|'unknown'}>|VacantCloseRead|
+    Readonly<{status:'historically-confirmed-original-native-close';observedAtClose:VacantCloseRead}>;
+  let nativeVacantFinal:VacantCloseRead|'unknown'|null=null,nativeVacantBusy=false;
+  function finishVacantOriginalNativeRooms():VacantCloseReply{
+    if(nativeVacantFinal==='unknown')return Object.freeze({status:'unknown' as const});
+    if(nativeVacantFinal!==null)return Object.freeze({
+      status:'historically-confirmed-original-native-close' as const,observedAtClose:nativeVacantFinal,
+    });
+    const pending=()=>Object.freeze({status:'pending' as const});
+    if(nativeVacantBusy||!stopping||byActor.size!==0)return pending();
+    const proof=transport.proveEmptyAfterPhysicalDrain();
+    if(!proof||!transport.ownsCurrentDrain(proof)||!selectedGame.originalFormalClosureVacancy?.())return pending();
+    nativeVacantBusy=true;
+    const unsure=()=>{nativeVacantFinal='unknown';return Object.freeze({status:'unknown' as const});};
+    try{
+      // Explicit actual carrier end, not an account logout or an implicit
+      // eviction. A physically parked or an uncertain visit never reaches it.
+      if(!transport.ownsCurrentDrain(proof)||!selectedGame.originalFormalClosureVacancy?.())return pending();
+      if(selectedGame.closeProvedVacantOriginalFormalPair?.()?.complete!==true)return unsure();
+      const first=selectedGame.readOriginalFormalClosedRoomSet?.(),last=selectedGame.readOriginalFormalClosedRoomSet?.();
+      if(!first||!last||JSON.stringify(first)!==JSON.stringify(last)||!stopping||byActor.size!==0||
+          !transport.ownsCurrentDrain(proof))return unsure();
+      nativeVacantFinal=last;return last;
+    }catch{return unsure();}
+    finally{nativeVacantBusy=false;}
+  }
   function stop(){
     stopping=true;
     transport.stopThisTransport();
   }
   return Object.freeze({handleUpgrade:transport.onUpgrade,handlePage,
     advanceNativeFrame:()=>currentNativeIntake()&&selectedGame.advance(),reviewNativePeersAndSweep,stop,
-    provePhysicalDrain:transport.proveEmptyAfterPhysicalDrain,
+    provePhysicalDrain:transport.proveEmptyAfterPhysicalDrain,finishVacantOriginalNativeRooms,
   });
 }
