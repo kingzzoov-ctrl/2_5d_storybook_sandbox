@@ -324,13 +324,15 @@ import {
 /* ★ G27:主线 HUD 读口的返回类型(只当类型用;与上面同属 `quests/`,`sim → quests` 这条边本来就在)。 */
 import type { MainlineView } from '../quests/mainline.ts';
 import { MOB_CORPSE_FRAMES, MobHost, MOB_AI_RATE_HZ, BOSS_AI_RATE_HZ, MOB_AI_DT_SEC, BOSS_AI_DT_SEC, tickDueAtRate, type MobHostWorld, type MobTickResult } from '../mobs/host.ts';
-import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, warnHitsPlayer, BLIND_VIEW_MUL, type MobHitResult, type PendingStrike, type PlayerVitals } from '../combat/vitals.ts';
+import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, warnHitsPlayer, BLIND_VIEW_MUL, MOB_HIT_RADIUS_SLACK, type MobHitResult, type PendingStrike, type PlayerVitals } from '../combat/vitals.ts';
 /* ★ D2(视线遮挡):纯函数模块(`server/src/world/vision.ts`)。
    生物 → 玩家的打击在**结算前**过一次射线遮挡 —— 修前隔着 1 格墙也能打中
    (`docs/DAMAGE-LOOP.md` D2),因为这条判定在仓库里**根本不存在**。 */
 import { losBlocked } from '../world/vision.ts';
 import type { GroundItem, GroundItemTarget, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
-import { DamageKind } from '../mobs/behaviors.ts';
+import { DamageKind,originalCrabPinchSerial } from '../mobs/behaviors.ts';
+import { ORIGINAL_VALLEY_CRAB_PINCH as VALLEY_PINCH,type OriginalValleyCrabRing }
+  from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 /* 玩家 → 生物 方向的伤害管线(task-33 接线)。
    `damage.ts` 与 `weapons.ts` 此前只在 `tests/**` 里被引用,生产闭包中没有它们;
    接上之后两者同时进入闭包,可达性白名单里的对应两条需一并摘除。 */
@@ -937,6 +939,19 @@ const ordinaryV1BasicWhiffGuard = Symbol('ordinary-v1-basic-whiff-guard');
 export function bindOrdinaryV1BasicWhiffGuard(world: WorldSim): void {
   ordinaryV1BasicWhiffGuardWorlds.add(world);
 }
+
+const originalValleyCrabWorlds=new WeakSet<WorldSim>();
+/** Original ordinary named-file assembly only. This installs no room, action,
+ * alternate biology, progression, or reward. */
+export function bindOriginalOrdinaryValleyCrabPinch(world:WorldSim):void {
+  originalValleyCrabWorlds.add(world);
+}
+type ValleyCrabPinch=Readonly<{
+  life:MobRuntime;body:DynamicBody;grid:WorldGrid;physics:PhysicsWorld;host:MobHost;
+  serial:number;due:number;origin:Readonly<{x:number;y:number}>;geom:Readonly<WarnGeom>;
+  targets:ReadonlyMap<string,Readonly<{body:DynamicBody;vitals:PlayerVitals;seatUse:symbol}>>;
+}>;
+type ValleyCrabReader=Readonly<{body:DynamicBody;seatUse:symbol}>;
 
 /** 原生整档同次返回的范围证明，不是某个角色的存盘收据。 */
 const nativeLongSnapshotCoverage = new WeakMap<object, {
@@ -1758,6 +1773,8 @@ export class WorldSim {
   private readonly afkPlayers = new Set<string>();
   /** 最近一次慢帧的生物推进结果(供诊断与断言)。 */
   lastMobTicks: MobTickResult[] = [];
+  private readonly originalValleyCrabPinches=new Map<string,ValleyCrabPinch>();
+  private originalValleyCrabReaderFrame:Readonly<{frame:number;readers:ReadonlyMap<string,ValleyCrabReader>}>|null=null;
   /** 累计 AI 抛错次数。 */
   mobErrors = 0;
   /**
@@ -9750,6 +9767,7 @@ export class WorldSim {
     this.spawnBudget = 0;
     /* 营地名额上的怪属于旧世界 ⇒ 全部清空重建(留着 id 只会让名额永远「被占着」)。 */
     this.campSeats = campSeatsOf(this.campList);
+    this.originalValleyCrabPinches.clear();
     this.lastMobTicks = [];
     this.mobErrors = 0;
     this.lastBossTick = { ticked: 0, phaseSwitched: [], stunEnded: [] };
@@ -10531,6 +10549,95 @@ export class WorldSim {
     return occupied?.length===1&&occupied[0]?.mobId===life.def.id;
   }
 
+  private originalValleyCrabBody(life:MobRuntime):DynamicBody|null{
+    if(!originalValleyCrabWorlds.has(this)||this.roomId!=='play'||this.sizeCells!==512||
+      !this.collisionOn||this.nativeObjAt===null||!this.nativeBasicWildlifeStockRandom||
+      life.def.id!==VALLEY_PINCH.species||life.def.biome!=='VALLEY'||life.def.behavior!==MobBehavior.HOSTILE||
+      !life.alive||!Number.isFinite(life.hp)||life.hp<=0||life.fsm.homing||
+      this.mobHost.runtimeOf(life.id)!==life||mobDefOf(life.id)!==life.def||
+      this.playerIds.has(life.id)||this.mobBiome.get(life.id)!=='VALLEY'||!this.aoi.activeMobs.has(life.id))
+      return null;
+    const body=this.physics.bodies.get(life.id),camps=this.campList;
+    if(!body||body.id!==life.id||camps===null||![life.x,life.y,body.x,body.y,body.z].every(Number.isFinite)||
+      this.regionLookup(Math.floor(life.x),Math.floor(life.y))!=='valley')return null;
+    const i=camps.findIndex(c=>c.region==='valley'&&c.biome==='VALLEY'&&c.id.startsWith('camp_valley_')&&
+      c.x===life.anchorX&&c.y===life.anchorY);
+    if(i<0)return null;
+    const seats=this.campSeats[i]?.filter(s=>s.id===life.id);
+    return seats?.length===1&&seats[0]?.mobId===life.def.id?body:null;
+  }
+
+  private originalValleyCrabPinchCurrent(cast:ValleyCrabPinch):boolean{
+    return this.grid===cast.grid&&this.physics===cast.physics&&this.mobHost===cast.host&&
+      this.originalValleyCrabBody(cast.life)===cast.body&&cast.life.mem.pinchCount===cast.serial;
+  }
+
+  /** One actual legacy room step, with its own current, successfully
+   * welcomed local readers. No configuration or grant survives the step. */
+  advanceOriginalValleyCrabFrame(readers:ReadonlyMap<string,ValleyCrabReader>):void{
+    if(!originalValleyCrabWorlds.has(this)||this.originalValleyCrabReaderFrame!==null){
+      this.advance(1);
+      return;
+    }
+    this.originalValleyCrabReaderFrame={frame:this.frameCount+1,readers};
+    try{this.advance(1);}
+    finally{this.originalValleyCrabReaderFrame=null;}
+  }
+
+  private rememberOriginalValleyCrabPinch(life:MobRuntime,body:DynamicBody,w:WarnGeom,serial:number):boolean{
+    const actual=this.originalValleyCrabReaderFrame;
+    if(!actual||actual.frame!==this.frameCount)return false;
+    const frames=Math.ceil(w.warnSec/MOB_AI_DT_SEC)*(TICK_HZ/MOB_AI_RATE_HZ);
+    if(!Number.isSafeInteger(serial)||serial<=0||w.kind!==WarnShape.CIRCLE||w.z!==0||
+      w.radius!==VALLEY_PINCH.nativeRadius||w.radius+MOB_HIT_RADIUS_SLACK!==VALLEY_PINCH.wireRadius||
+      w.warnSec!==VALLEY_PINCH.nativeLeadSec||frames!==VALLEY_PINCH.endAfterFrames||
+      ![w.cx,w.cy,w.zTolerance].every(Number.isFinite)||!this.inWorld(w.cx,w.cy)||w.zTolerance<0)return false;
+    if(this.originalValleyCrabPinches.has(life.id))return false;
+    const targets=new Map<string,Readonly<{body:DynamicBody;vitals:PlayerVitals;seatUse:symbol}>>();
+    for(const id of this.playerIds){
+      const player=this.physics.bodies.get(id),hp=this.vitals.get(id);
+      if(!player||player.id!==id||!hp||![player.x,player.y,player.z,hp.hp].every(Number.isFinite))return false;
+      if(hp.downed||hp.hp<=0||Math.hypot(player.x-w.cx,player.y-w.cy)>VALLEY_PINCH.spectatorRadius)continue;
+      const viewer=actual.readers.get(id);
+      // If any nearby actual body does not have this original live view,
+      // this entire old attack keeps its original immediate resolution.
+      if(!viewer||viewer.body!==player)return false;
+      targets.set(id,{body:player,vitals:hp,seatUse:viewer.seatUse});
+    }
+    if(targets.size===0)return false;
+    this.originalValleyCrabPinches.set(life.id,{
+      life,body,grid:this.grid,physics:this.physics,host:this.mobHost,serial,due:this.frameCount+frames,
+      origin:{x:life.x,y:life.y},geom:Object.freeze({...w}),targets,
+    });
+    return true;
+  }
+
+  private originalValleyCrabTarget(cast:ValleyCrabPinch,id:string,seatUse:symbol):DynamicBody|null{
+    const pin=cast.targets.get(id);
+    return pin?.seatUse===seatUse&&this.playerIds.has(id)&&this.physics.bodies.get(id)===pin.body&&
+      this.vitals.get(id)===pin.vitals&&!pin.vitals.downed&&Number.isFinite(pin.vitals.hp)&&pin.vitals.hp>0&&
+      [pin.body.x,pin.body.y,pin.body.z].every(Number.isFinite)?pin.body:null;
+  }
+
+  hasOriginalValleyCrabForecast():boolean{
+    return this.originalValleyCrabPinches.size>0;
+  }
+
+  /** Current in-process forecast only. Room translates the remaining native
+   * frames to its wire clock for the same connected member and itself never
+   * adjudicates the hit. */
+  readOriginalValleyCrabPinch(actorId:string,seatUse:symbol):readonly OriginalValleyCrabRing[] {
+    const rings:OriginalValleyCrabRing[]=[];
+    for(const cast of this.originalValleyCrabPinches.values()){
+      if(cast.due<=this.frameCount||this.originalValleyCrabTarget(cast,actorId,seatUse)===null||
+        !this.originalValleyCrabPinchCurrent(cast))continue;
+      const w=cast.geom;
+      rings.push({id:cast.life.id,cx:w.cx,cy:w.cy,cz:w.z,
+        radius:w.radius+MOB_HIT_RADIUS_SLACK,endTick:cast.due});
+    }
+    return rings.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+  }
+
   /**
    * 把本帧活跃生物产出的预警几何与玩家位置对照并结算。
    *
@@ -10554,15 +10661,45 @@ export class WorldSim {
 
     const strikes: PendingStrike[] = [];
     for (const t of this.lastMobTicks) {
+      const held=this.originalValleyCrabPinches.get(t.id);
+      const pending=held&&t.error===null&&held.due>=this.frameCount&&
+        this.originalValleyCrabPinchCurrent(held)?held:undefined;
+      if(held&&(!pending||held.due===this.frameCount))this.originalValleyCrabPinches.delete(t.id);
+      if(pending?.due===this.frameCount){
+        const eligiblePlayers=new Set<string>();
+        const actual=this.originalValleyCrabReaderFrame;
+        for(const id of pending.targets.keys()){
+          const viewer=actual?.frame===this.frameCount?actual.readers.get(id):undefined;
+          const body=viewer?this.originalValleyCrabTarget(pending,id,viewer.seatUse):null;
+          if(body&&viewer?.body===body&&!losBlocked(pending.origin.x,pending.origin.y,body.x,body.y,
+            (x,y)=>this.grid.isSolidAt(x,y)))eligiblePlayers.add(id);
+        }
+        if(eligiblePlayers.size)strikes.push({
+          attackerId:pending.life.id,attackerLevel:pending.life.def.level,warn:pending.geom,
+          element:this.elementOfAttacker(pending.life.id),eligiblePlayers,
+        });
+      }
       if (t.error !== null || t.warns.length === 0) continue;
       const rt = this.mobHost.runtimeOf(t.id);
       if (!rt || !rt.alive) continue;
       for (const w of t.warns) {
         if (this.isOriginalValleySquirrelFallback(rt,w)) continue;
+        const serial=originalCrabPinchSerial(rt,w);
+        const crab=serial===null?null:this.originalValleyCrabBody(rt);
+        if(serial!==null&&crab!==null&&this.rememberOriginalValleyCrabPinch(rt,crab,w,serial))
+          continue; // The selected geometry is never also an immediate strike.
+        // Do not substitute the generic fallback for this real cast on an
+        // intermediate/impact frame. Its ordinary outside-window behavior stays.
+        if(pending&&rt===pending.life&&rt.fsm.telegraph?.geom===w&&
+          rt.fsm.telegraph.fired&&rt.fsm.telegraph.resolved)continue;
         /* ★ D4:放**生物的元素归属**(内容表 `MOB_ELEMENT_BY_ID` 的唯一出处)。
            没登记的生物是 `NONE` ⇒ 抗性系数 1.0 ⇒ 与修前逐字段相同。 */
         strikes.push({ attackerId: t.id, attackerLevel: rt.def.level, warn: w, element: this.elementOfAttacker(t.id) });
       }
+    }
+    // Sleeping or removed lives cannot leave a delayed impact behind.
+    for(const [id,cast] of this.originalValleyCrabPinches){
+      if(cast.due<=this.frameCount||!this.originalValleyCrabPinchCurrent(cast))this.originalValleyCrabPinches.delete(id);
     }
     /* ── 第二条通道:事件型攻击 ──
        蝎子伏击(`scorpion_ambush`)、穿山甲滚撞(`pangolin_wall_stun`)
