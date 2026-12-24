@@ -95,6 +95,8 @@ import {
   ordinaryFinaleTownNativeUsers,
   isOrdinaryFinaleTownRoomId,
   ordinaryFinaleTownFactOf,
+  draftOrdinaryFinaleTownColdReturn,
+  saveOriginalFinaleTownImmediate,
   ORDINARY_FINALE_REPORT_ID,
   type PlayerLedgerObservation,
   /* ★ WS-FND-165(B1):两段新落库口 ——
@@ -147,7 +149,8 @@ import { lookupActionHandler } from './actions/action_table.ts';
 import { claimOriginalOrchardMillInventory, claimOriginalOrchardKInventory, orchardMillLedgerHash,
   type OriginalOrchardInventoryScope, type OriginalOrchardMillBag, type OriginalOrchardKBag } from './r2_orchard_mill_inventory_scope.ts';
 import type { NpcRewardHoldPort } from './actions/npc_talk.ts';
-import { hasOriginalNodeSqliteAdapter, isV1SwordNativeDb, SqliteDb } from '../db/driver.sqlite.ts';
+import { canFenceOriginalOrdinaryNpcJamConnection,fenceOriginalOrdinaryNpcJamConnection,
+  hasOriginalNodeSqliteAdapter,isV1SwordNativeDb,SqliteDb } from '../db/driver.sqlite.ts';
 import { isSwordSourceWriter, type SwordCheckpoint, type SwordIssueDraft, type SwordSourceWriter } from '../db/v1_sword_issues.ts';
 import type { CurrentSwordUnits, SwordLedgerWrite } from '../db/v1_sword_custody.ts';
 import { bindNativeLongPlayerSnapshotOmission, WorldSim, type NativeBasicWildlifeHit } from '../sim/world_sim.ts';
@@ -5386,8 +5389,16 @@ export class RoomRuntime {
        失败回执的形状一个字节都不动(既有断言不受影响)。 */
     // Private storefront replies leave room-wide notices for the next ordinary action receipt.
     if (action === RoomAction.BUY_ITEM && this.storefrontAdmissions.get(payload)?.actorId === actorId) return outcome;
-    if (outcome.ok && outcome.kind === 'OK' && townReturn?.(outcome.effect) === true) {
-      return this.withPartyReceipt({ ...outcome, effect: { ...outcome.effect, ownFinaleTownReturn: true } });
+    const meeting=outcome.ok&&outcome.kind==='OK'?townReturn?.(outcome.effect):undefined;
+    if(meeting){
+      const effect=outcome.effect,line=effect?.line;
+      // Keep the existing story line and any active turn-in, goods or quest.
+      // The existing NPC HUD also shows this actual diary result on idle talk.
+      const diary=meeting.saved?'你的返镇纪要已经存好。':'见面已记下，纪要还没有确认存好。';
+      return this.withPartyReceipt({...outcome,effect:{...effect,
+        ...(meeting.seenNow?{ownFinaleTownReturn:true}:{}),
+        ownFinaleTownRecord:meeting.saved?'recorded':'seen-only',
+        ...(effect?.questId===undefined&&typeof line==='string'?{line:line+' '+diary}:{})}});
     }
     // A private fire receipt cannot consume or expose an unrelated party notice.
     if (action===RoomAction.CRAFT&&originalToastRelightTagged(payload)) return outcome;
@@ -5402,12 +5413,12 @@ export class RoomRuntime {
   }
 
   private captureOwnFinaleTownTalk(actorId: string, npcId: ActionPayload['npcId']):
-      ((effect: ActionOutcome['effect']) => boolean) | undefined {
+      ((effect: ActionOutcome['effect']) => Readonly<{seenNow:boolean;saved:boolean}>|undefined) | undefined {
     const stage: OrdinaryFinaleTownStage | undefined =
       npcId === 'npc_lighthouse' ? 'origin' : npcId === 'npc_painter' ? 'return' : undefined;
     const root = this.ordinaryFinaleTownRoot();
     if (stage === undefined || root === undefined ||
-        (stage === 'origin' ? root.issued.has(actorId) : root.returned.has(actorId))) return undefined;
+        (stage === 'origin' && root.issued.has(actorId))) return undefined;
     const wasFinaleDone = npcTalkLedgerOf(this.id, actorId, this.state).quests[ORDINARY_FINALE_REPORT_ID] === 'completed';
     if (wasFinaleDone !== (stage === 'return')) return undefined;
     const member = this.members.get(actorId), generation = this.memberGens.get(actorId);
@@ -5415,7 +5426,7 @@ export class RoomRuntime {
     if (member?.connected !== true || projection?.id !== actorId || body === undefined || body.id !== actorId ||
         generation === undefined || this.visitLedgers.has(actorId) || this.questUnread.has(actorId) ||
         !Number.isFinite(body.x) || !Number.isFinite(body.y) || !Number.isFinite(body.z)) return undefined;
-    const { x, y, z } = body, frame = this.state.meta.tick;
+    const { x, y, z } = body, frame = this.state.meta.tick, worldFrame=root.host.frame;
     const spot = root.sites[stage];
     if (!spot.inRegion(Math.floor(x), Math.floor(y))) return undefined;
     const current = (): boolean => {
@@ -5431,30 +5442,94 @@ export class RoomRuntime {
     if (!current()) return undefined;
     return effect => {
       if (effect === undefined || effect.npcId !== npcId || effect.x !== spot.x || effect.y !== spot.y ||
-          npcTalkLedgerOf(this.id, actorId, this.state).quests[ORDINARY_FINALE_REPORT_ID] !== 'completed') return false;
+          npcTalkLedgerOf(this.id, actorId, this.state).quests[ORDINARY_FINALE_REPORT_ID] !== 'completed') return undefined;
       // A report really completes in one talk only after the original reward batch was allowed.
       if (stage === 'origin' && (effect.questId !== ORDINARY_FINALE_REPORT_ID || effect.questKind !== 'report' ||
           effect.questStatus !== 'available' || effect.questNow !== 'completed' || effect.turnedIn !== true ||
-          effect.rewardItemId !== 162 || effect.rewardCount !== 2 || root.issued.has(actorId))) return false;
+          effect.rewardItemId !== 162 || effect.rewardCount !== 2 || root.issued.has(actorId))) return undefined;
       try {
         const conn = root.connection;
-        if (!current() || root.db.connection() !== conn || !ordinaryFinaleTownNativeUsers(conn, root.file, false)) return false;
+        if (!current() || root.db.connection() !== conn || !ordinaryFinaleTownNativeUsers(conn, root.file, false)) return undefined;
         const own = observePlayerLedger(root.db, actorId);
         if ((own.kind !== 'canonical-positive' && own.kind !== 'canonical-empty') || !current() ||
-            root.db.connection() !== conn || !ordinaryFinaleTownNativeUsers(conn, root.file, false)) return false;
+            root.db.connection() !== conn || !ordinaryFinaleTownNativeUsers(conn, root.file, false)) return undefined;
         const quests = own.ledger.quests, fact = ordinaryFinaleTownFactOf(own);
         if (stage === 'origin') {
           // Do not manufacture provenance for previously stored ordinary completions.
-          if (quests[ORDINARY_FINALE_REPORT_ID] !== undefined || fact !== undefined) return false;
+          if (quests[ORDINARY_FINALE_REPORT_ID] !== undefined || fact !== undefined) return undefined;
           root.issued.add(actorId);
-          return false; // The original lighthouse receipt is unchanged.
+          return undefined; // The original lighthouse receipt is unchanged.
         }
-        if (quests[ORDINARY_FINALE_REPORT_ID] !== 2 || fact?.roomId !== this.id || fact.stage !== 1 ||
-            root.returned.has(actorId)) return false;
-        root.returned.add(actorId);
-        return true; // Meeting seen, not a database-commit receipt.
-      } catch { return false; }
+        if(quests[ORDINARY_FINALE_REPORT_ID]!==2||fact?.roomId!==this.id)return undefined;
+        const sameFrame=()=>current()&&root.host.frame===worldFrame;
+        if(fact.stage===2){
+          const version=conn.get('PRAGMA main.data_version',[])?.data_version;
+          if(typeof version!=='number'||!Number.isSafeInteger(version)||!sameFrame()||
+              SqliteDb.prototype.connection.call(root.db)!==conn||!hasOriginalNodeSqliteAdapter(conn))return undefined;
+          const again=observePlayerLedger(root.db,actorId),saved=ordinaryFinaleTownFactOf(again);
+          if((again.kind!=='canonical-empty'&&again.kind!=='canonical-positive')||
+              again.ledger.quests[ORDINARY_FINALE_REPORT_ID]!==2||saved?.roomId!==this.id||saved.stage!==2||
+              conn.get('PRAGMA main.data_version',[])?.data_version!==version||!sameFrame()||
+              !ordinaryFinaleTownNativeUsers(conn,root.file,false))return undefined;
+          return Object.freeze({seenNow:false,saved:true});
+        }
+        if(root.returned.has(actorId))return undefined; // Never re-submit an uncertain meeting.
+        root.returned.add(actorId); // Retain the original periodic save path.
+        const saved=this.persistOriginalFinaleTownMeeting(root,actorId,own,sameFrame);
+        return Object.freeze({seenNow:true,saved});
+      } catch { return undefined; }
     };
+  }
+
+  private persistOriginalFinaleTownMeeting(root:OrdinaryFinaleTownPin,actorId:string,
+      own:PlayerLedgerObservation,current:()=>boolean):boolean{
+    const conn=root.connection,db=root.db;
+    let mayHaveEntered=false;
+    try{
+      const at=this.clock.nowMs();
+      if(!Number.isSafeInteger(at)||at<0||!current()||SqliteDb.prototype.connection.call(db)!==conn||
+          !hasOriginalNodeSqliteAdapter(conn)||!canFenceOriginalOrdinaryNpcJamConnection(conn)||
+          !ordinaryFinaleTownNativeUsers(conn,root.file,false))return false;
+      const plan=draftOrdinaryFinaleTownColdReturn(own,this.id);
+      if(!plan)return false;
+      const row=()=>conn.get('SELECT id,inventory_json,updated_at FROM main.users WHERE id=?',[actorId]);
+      const initial=row(),version=conn.get('PRAGMA main.data_version',[])?.data_version,
+        changes=conn.get('SELECT total_changes() AS n',[])?.n;
+      if(initial?.id!==actorId||initial.inventory_json!==plan.before||typeof initial.updated_at!=='number'||
+          !Number.isSafeInteger(initial.updated_at)||initial.updated_at>at||typeof version!=='number'||
+          !Number.isSafeInteger(version)||typeof changes!=='number'||!Number.isSafeInteger(changes)||
+          changes<0||changes>=Number.MAX_SAFE_INTEGER)return false;
+      const oldTime=initial.updated_at;
+      const same=(inside:boolean,json:string,stamp:number,total:number)=>{
+        if(!current()||SqliteDb.prototype.connection.call(db)!==conn||!hasOriginalNodeSqliteAdapter(conn)||
+            !ordinaryFinaleTownNativeUsers(conn,root.file,inside))return false;
+        const ownRow=row();
+        return ownRow?.id===actorId&&ownRow.inventory_json===json&&ownRow.updated_at===stamp&&
+          conn.get('PRAGMA main.data_version',[])?.data_version===version&&
+          conn.get('SELECT total_changes() AS n',[])?.n===total&&current()&&
+          conn.isTransactionActive?.()===inside;
+      };
+      if(!same(false,plan.before,oldTime,changes))return false;
+      mayHaveEntered=true;
+      db.transaction(()=>{
+        if(!same(true,plan.before,oldTime,changes))throw Error('Original V1 diary row changed');
+        // Only the already cold snapshot of this one player goes through the
+        // original writer. No stale hot bag, neighbours or other warm work.
+        const wrote=saveOriginalFinaleTownImmediate(db,conn,root.file,actorId,this.id,plan,at,
+          ()=>same(true,plan.before,oldTime,changes));
+        if(wrote.saved!==1||wrote.rows!==1||wrote.skipped!==0||wrote.dropped!==0||
+            !same(true,plan.after,at,changes+1))throw Error('Original V1 diary was not the only known write');
+      });
+      return same(false,plan.after,at,changes+1);
+    }catch{return false;}
+    finally{
+      if(mayHaveEntered){
+        let idle=false;
+        try{idle=SqliteDb.prototype.connection.call(db)===conn&&conn.isTransactionActive?.()===false;}
+        catch{/* The native phase is unknown. */}
+        if(!idle)fenceOriginalOrdinaryNpcJamConnection(conn);
+      }
+    }
   }
 
   /**

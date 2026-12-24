@@ -2256,6 +2256,41 @@ export function ordinaryFinaleTownFactOf(own: PlayerLedgerObservation): Ordinary
     ? ordinaryFinaleTownReads.get(own.ledger) : undefined;
 }
 
+const unusedOriginalFinaleTownDrafts=new WeakSet<object>();
+type ImmediateFinaleTownSave=Readonly<{db:SqliteDb;conn:SqlConnection;actor:string;room:string;
+  before:string;after:string;current:()=>boolean}>;
+const immediateFinaleTownSaves=new WeakMap<PlayerLedgerSnapshot,ImmediateFinaleTownSave>();
+
+/** Plan the old V1 diary field's 1→2 change using the actual canonical
+ * cold ledger. This only compares existing writer images; it grants no
+ * seat, observes no meeting and writes nothing. */
+export function draftOrdinaryFinaleTownColdReturn(own:PlayerLedgerObservation,roomId:string) {
+  if(own.kind!=='canonical-empty'&&own.kind!=='canonical-positive')return null;
+  const fact=ordinaryFinaleTownFactOf(own),ledger=own.ledger;
+  if(fact?.roomId!==roomId||fact.stage!==1||ledger.quests[ORDINARY_FINALE_REPORT_ID]!==2)return null;
+  const before=serializePlayerLedger(ledger,fact),after=serializePlayerLedger(ledger,{roomId,stage:2});
+  if(before.dropped!==0||after.dropped!==0||before.json===after.json)return null;
+  const draft=Object.freeze({ledger,before:before.json,after:after.json});
+  unusedOriginalFinaleTownDrafts.add(draft);
+  return draft;
+}
+
+/** Invoke the unchanged original bag writer for this one authentic cold draft
+ * in the already-active room-owned root. This is not an admission or policy. */
+export function saveOriginalFinaleTownImmediate(db:SqliteDb,conn:SqlConnection,file:string,actor:string,
+    room:string,draft:NonNullable<ReturnType<typeof draftOrdinaryFinaleTownColdReturn>>,at:number,
+    current:()=>boolean){
+  const {ledger,before,after}=draft;
+  if(!unusedOriginalFinaleTownDrafts.delete(draft)||ordinaryFinaleTownLedgerSources.has(ledger)||
+      !isOrdinaryFinaleTownRoomId(room)||ordinaryFinaleTownReads.get(ledger)?.roomId!==room||
+      ledger.quests[ORDINARY_FINALE_REPORT_ID]!==2||conn.isTransactionActive?.()!==true||
+      !current()||db.connection()!==conn)throw Error('No current original diary root');
+  markOrdinaryFinaleTownLedger(db,conn,file,actor,ledger,room,false,true);
+  immediateFinaleTownSaves.set(ledger,{db,conn,actor,room,before,after,current});
+  try{return savePlayerLedgers(db,new Map([[actor,ledger]]),at);}
+  finally{immediateFinaleTownSaves.delete(ledger);ordinaryFinaleTownLedgerSources.delete(ledger);}
+}
+
 type OrdinaryFinaleTownLedger = Readonly<{
   db: SqliteDb; connection: SqlConnection; file: string; userId: string; roomId: string; issued: boolean; returned: boolean;
 }>;
@@ -2559,10 +2594,20 @@ export function savePlayerLedgers(
          (读与写在同一个事务里);无标记 ⇒ 原样整行覆盖,落盘字节与改前逐字节相同。 */
       /* ★ L7:见证账同理(各管各的标记 `mergeStoredWitness`),取并集;无标记 ⇒ 原样返回同一对象,字节不变。 */
       const merged = mergeStoredWitnessInto(mergeStoredQuestsInto(patch, stored), stored);
+      const instant=immediateFinaleTownSaves.get(ledger);
       let ordinaryFinale: OrdinaryFinaleTownFact | undefined;
-      try { ordinaryFinale = ordinaryFinaleTownForSave(db, userId, ledger, stored, merged); }
-      catch { /* An unconfirmed optional field cannot block the original ledger save. */ }
+      if(instant===undefined){
+        try { ordinaryFinale = ordinaryFinaleTownForSave(db, userId, ledger, stored, merged); }
+        catch { /* An unconfirmed optional field cannot block the original ledger save. */ }
+      }else ordinaryFinale=ordinaryFinaleTownForSave(db,userId,ledger,stored,merged);
       const ser = ordinaryFinale === undefined ? serializePlayerLedger(merged) : serializePlayerLedger(merged, ordinaryFinale);
+      // SQLite can silently end a root on an error. In this optional immediate
+      // path a failed diary read must never fall through to this original write.
+      if(instant!==undefined&&(instant.db!==db||instant.actor!==userId||stored.id!==userId||
+          stored.inventory_json!==instant.before||ordinaryFinale?.roomId!==instant.room||
+          ordinaryFinale.stage!==2||ser.dropped!==0||ser.json!==instant.after||
+          !instant.current()||instant.db.connection()!==instant.conn||
+          instant.conn.isTransactionActive?.()!==true))throw Error('Original diary update no longer has its own active root');
       const changed = db.update('users', { id: userId }, {
         inventory_json: ser.json,
         updated_at: nowMs,
