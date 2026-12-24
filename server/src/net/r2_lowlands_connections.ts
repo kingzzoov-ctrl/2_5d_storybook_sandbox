@@ -659,6 +659,18 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     /** Stop transport admission first. Revoke grants at the provider and
      * sweep or explicitly leave each visit before starting the final saves.
      * Refuse to discard an unknown or still-held character. */
+    ...(formal===null?{}:{
+      // Only the selected physical carrier may call the existing close
+      // after its actual drain. This does not turn a parked slot into a void.
+      originalFormalClosureVacancy:()=>!busy&&!draining&&slots.size===0&&runtime.provesVacantOriginalFormalPair?.()===true,
+      closeProvedVacantOriginalFormalPair(){
+        if(busy||draining||slots.size!==0||runtime.provesVacantOriginalFormalPair?.()!==true)return null;
+        draining=busy=true;
+        try{return runtime.closeProvedVacantOriginalFormalPair?.()??null;}
+        finally{busy=false;}
+      },
+      readOriginalFormalClosedRoomSet:()=>slots.size===0&&!busy?runtime.readOriginalFormalClosedRoomSet?.()??null:null,
+    }),
     closeVacant(){
       if(busy||slots.size)return null;
       draining=busy=true;
