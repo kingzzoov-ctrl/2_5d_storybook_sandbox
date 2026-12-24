@@ -3,7 +3,7 @@
  * Two original Creek maintenance operations remain separately owned. The
  * private shared event is decided only after both are durably complete.
  */
-import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from '../db/driver.sqlite.ts';
 import type { R2FixedCompletionDraft, R2FixedPartySnapshot } from './r2_fixed_quest.ts';
 import { R2_FIXED_CREEK_BAY_ID } from './r2_fixed_quest.ts';
 import type { CreekNativeMaintenanceFact } from './r2_creek_native_maintenance_visit.ts';
@@ -37,17 +37,23 @@ const ownedRoot:unique symbol=Symbol('Creek pair journal root');
 export type NativeCreekPairRoot=Readonly<{[ownedRoot]:true}>;
 type RootAction='enroll'|'release'|'complete';
 const activeRoots=new WeakMap<NativeCreekPairRoot,Readonly<{
-  db:SqlConnection;scope:NativeCreekPairScope;action:RootAction;partyId:string;water:Water;
+  db:SqlConnection;scope:NativeCreekPairScope;action:RootAction;partyId:string;water:Water;submitter:Identity|null;
 }>>();
+const nativePhase=(db:SqlConnection,active:boolean)=>db.nativeTransactionStatusSupported===true&&
+  db.isTransactionActive?.()===active&&readOriginalNodeSqliteNativeTransactionActive(db)===active;
 export function verifiesNativeCreekPairRoot(token:NativeCreekPairRoot,db:SqlConnection,scope:NativeCreekPairScope,
     action:RootAction,partyId:string):boolean{
   const root=activeRoots.get(token);
   return !!root&&root.db===db&&root.action===action&&root.partyId===partyId&&sameScope(root.scope,scope)&&
-    db.isTransactionActive?.()===true;
+    nativePhase(db,true);
 }
 export function nativeCreekPairRootWater(token:NativeCreekPairRoot,db:SqlConnection,
     scope:NativeCreekPairScope,partyId:string):NativeCreekPairWater|null{
   return verifiesNativeCreekPairRoot(token,db,scope,'complete',partyId)?activeRoots.get(token)!.water:null;
+}
+export function nativeCreekPairRootSubmitter(token:NativeCreekPairRoot,db:SqlConnection,
+    scope:NativeCreekPairScope,partyId:string):Identity|null{
+  return verifiesNativeCreekPairRoot(token,db,scope,'complete',partyId)?activeRoots.get(token)!.submitter:null;
 }
 export type NativeCreekPairParticipants<S>=readonly [Readonly<{session:S;actorId:string;visit:number;role:'repair';expectedPartyRev:number}>,
   Readonly<{session:S;actorId:string;visit:number;role:'ecology';expectedPartyRev:number}>];
@@ -99,8 +105,8 @@ function decodeRun(raw:unknown):Run {
 export function installNativeCreekPairedOrder<S>(db:SqlConnection,source:NativeCreekPairSource<S>,
     chapter:NativeCreekPairChapter<S>){
   const scope=Object.freeze({...source.scope}),key=[scope.worldSaveId,scope.saveEpoch,scope.contentRevision,scope.mapVersion,scope.roomId];
-  const phase=(p:Phase)=>db.nativeTransactionStatusSupported===true&&db.isTransactionActive?.()===(p==='active')&&
-    source.opened(p)===db&&sameScope(source.scope,scope)&&db.isTransactionActive?.()===(p==='active');
+  const phase=(p:Phase)=>nativePhase(db,p==='active')&&source.opened(p)===db&&sameScope(source.scope,scope)&&
+    nativePhase(db,p==='active');
   function nativeSchema() {
     const dbs=db.all('PRAGMA database_list',[]);
     if(!dbs.some(v=>v.name==='main'&&typeof v.file==='string'&&v.file!=='')||
@@ -117,10 +123,12 @@ export function installNativeCreekPairedOrder<S>(db:SqlConnection,source:NativeC
   db.transaction(()=>{
     if(!phase('active'))throw Error('No exclusive Creek pair setup root');
     if(!nativeSchema()){
+      if(!nativePhase(db,true))throw Error('No active native pair schema root');
       db.exec(runDDL.replace('CREATE TABLE ','CREATE TABLE main.'));
+      if(!nativePhase(db,true))throw Error('No active native pair outbox root');
       db.exec(outboxDDL.replace('CREATE TABLE ','CREATE TABLE main.'));
     }
-    if(!nativeSchema())throw Error('Private Creek pair schema unavailable');
+    if(!nativeSchema()||!nativePhase(db,true))throw Error('Private Creek pair schema unavailable');
   });
   if(!phase('idle')||!nativeSchema())throw Error('Unconfirmed Creek pair setup');
   function read():Run|null {
@@ -133,16 +141,21 @@ export function installNativeCreekPairedOrder<S>(db:SqlConnection,source:NativeC
   function store(previous:Run|null,next:Run) {
     if(!phase('active')||!nativeSchema()||!int(next[2],1))throw Error('No original Creek pair writer');
     const raw=quote(next);
+    if(!nativePhase(db,true))throw Error('Private Creek pair root no longer active');
     const result=previous===null?
       db.run('INSERT INTO main.'+runs+'('+scopeKey+',serial,rev,detail) VALUES(?,?,?,?,?,?,?,?)',[...key,next[1],next[2],raw]):
       db.run('UPDATE main.'+runs+' SET serial=?,rev=?,detail=? WHERE '+where+' AND serial=? AND rev=?',
         [next[1],next[2],raw,...key,previous[1],previous[2]]);
-    if(result.changes!==1||quote(read())!==raw)throw Error('Private Creek pair live row did not settle');
+    if(result.changes!==1||!nativePhase(db,true)||quote(read())!==raw||!nativePhase(db,true))
+      throw Error('Private Creek pair live row did not settle');
   }
-  function gate<T>(r:Run,action:RootAction,fn:(token:NativeCreekPairRoot)=>T):T{
-    if(!phase('active'))throw Error('No sealed original Creek pair root');
+  function gate<T>(r:Run,action:RootAction,fn:(token:NativeCreekPairRoot)=>T,submitter:Identity|null=null):T{
+    if(!phase('active')||(action==='complete'?
+          !submitter||![r[5],r[6]].some(m=>m!==null&&m[0]===submitter.actorId&&m[1]===submitter.visit):submitter!==null))
+      throw Error('No sealed original Creek pair root');
     const token=Object.freeze({[ownedRoot]:true as const});
-    activeRoots.set(token,Object.freeze({db,scope,action,partyId:runId(r),water:Object.freeze([...r[4]] as const)}));
+    activeRoots.set(token,Object.freeze({db,scope,action,partyId:runId(r),water:Object.freeze([...r[4]] as const),
+      submitter:submitter&&Object.freeze({...submitter})}));
     try {return fn(token);}
     finally {activeRoots.delete(token);}
   }
@@ -175,7 +188,7 @@ export function installNativeCreekPairedOrder<S>(db:SqlConnection,source:NativeC
        quote(d.water)!==quote(r[4])||quote(d.members)!==quote([r[5],r[6]])||
        !Array.isArray(d.work)||d.work.length!==2||!actionMatches(d.work[0]??null,r,r[5],'repair')||
        !actionMatches(d.work[1]??null,r,r[6],'ecology')||quote(d.completion)!==quote(draft)||quote(d)!==hit.detail||
-       (confirmChapter&&(!phase('idle')||!chapter.confirmed(d.submitter,draft)||!phase('idle'))))
+       (confirmChapter&&(!nativePhase(db,false)||!chapter.confirmed(d.submitter,draft)||!nativePhase(db,false))))
       throw Error('Unconfirmed pair completion record');
     return hit.detail;
   }
@@ -201,7 +214,13 @@ export function installNativeCreekPairedOrder<S>(db:SqlConnection,source:NativeC
   function settledChange<T>(apply:(saved:(r:Run)=>void)=>T){
     let expected:string|undefined;
     const answer=db.transaction(()=>apply(r=>{expected=quote(r);}));
-    return expected!==undefined&&(!live()||quote(read())!==expected)?deny('recheck-pair-order'):answer;
+    return expected!==undefined&&(!live()||quote(read())!==expected||!nativePhase(db,false))?deny('recheck-pair-order'):answer;
+  }
+  function confirmedOwnCompletion(s:S,m:Member,r:Run,expected?:string):boolean {
+    if(!live()||!current(s,m,'idle')||!nativeSchema()||quote(read())!==quote(r))return false;
+    const record=settled(r,true);
+    return record!==null&&(expected===undefined||record===expected)&&
+      quote(read())===quote(r)&&nativePhase(db,false);
   }
   return Object.freeze({
     readOwn(s:S){
@@ -272,17 +291,19 @@ export function installNativeCreekPairedOrder<S>(db:SqlConnection,source:NativeC
       try {
         if(!phase('active')||!nativeSchema()||!id(workId))return 'unknown' as const;
         const r=read(),me=source.own(s,'active');
-        if(!r||r[3]!=='active')return 'solo' as const;
+        if(!r||r[3]!=='active')return nativePhase(db,true)?'solo' as const:'unknown' as const;
         if(!r[6]||!me)return 'unknown' as const;
-        if(me.actorId!==r[5][0]&&me.actorId!==r[6][0])return 'solo' as const;
+        if(me.actorId!==r[5][0]&&me.actorId!==r[6][0])
+          return nativePhase(db,true)?'solo' as const:'unknown' as const;
         const position=role==='repair'?5:6,m=r[position];
         if(m===null||!current(s,m,'active')||!min(r,'active'))return 'unknown' as const;
-        if(m[4]!==null)return m[4]===workId?'paired' as const:'unknown' as const;
+        if(m[4]!==null)return m[4]===workId&&nativePhase(db,true)?'paired' as const:'unknown' as const;
         const o=role==='repair'?r[6]:r[5];
         if(o[4]===workId)return 'unknown' as const;
         const part:Member=[m[0],m[1],m[2],m[3],workId];
         const next:Run=[1,r[1],r[2]+1,'active',r[4],position===5?part:r[5],position===6?part:r[6]];
         store(r,next);
+        if(!nativePhase(db,true))throw Error('Unknown original native paired hold');
         return 'paired' as const;
       }catch{return 'unknown' as const;}
     },
@@ -290,11 +311,14 @@ export function installNativeCreekPairedOrder<S>(db:SqlConnection,source:NativeC
       try {
         if(!phase(phaseName)||!nativeSchema())return 'unknown' as const;
         const r=read();
-        if(!r||r[3]!=='active')return 'solo' as const;
+        const active=phaseName==='active';
+        if(!r||r[3]!=='active')return nativePhase(db,active)?'solo' as const:'unknown' as const;
         const me=source.own(s,phaseName),m=r[role==='repair'?5:6];
         if(!me||!r[6]||!m)return 'unknown' as const;
-        if(me.actorId!==r[5][0]&&me.actorId!==r[6][0])return 'solo' as const;
-        return current(s,m,phaseName)&&m[4]===workId?'deferred-for-pair' as const:'unknown' as const;
+        if(me.actorId!==r[5][0]&&me.actorId!==r[6][0])
+          return nativePhase(db,active)?'solo' as const:'unknown' as const;
+        return current(s,m,phaseName)&&m[4]===workId&&nativePhase(db,active)?
+          'deferred-for-pair' as const:'unknown' as const;
       }catch{return 'unknown' as const;}
     },
     cancel(s:S,invitation:string){
@@ -322,9 +346,12 @@ export function installNativeCreekPairedOrder<S>(db:SqlConnection,source:NativeC
         if(!r||runId(r)!==invitation||!r[6]||r[5][4]===null||r[6][4]===null||r[5][4]===r[6][4])
           return deny('need-two-owned-original-work-ids');
         const m=r[5],n=r[6];
-        const submitting=source.own(s,'idle');
-        if(!submitting||(!current(s,m,'idle')&&!current(s,n,'idle')))return deny('no-current-owner');
-        if(r[3]==='completed')return settled(r,true)!==null&&phase('idle')?
+        const observed=source.own(s,'idle');
+        const ownMember=observed?.actorId===m[0]&&observed.visit===m[1]?m:
+          observed?.actorId===n[0]&&observed.visit===n[1]?n:null;
+        if(ownMember===null||!current(s,ownMember,'idle'))return deny('no-current-owner');
+        const submitting=Object.freeze({actorId:ownMember[0],visit:ownMember[1]});
+        if(r[3]==='completed')return confirmedOwnCompletion(s,ownMember,r)?
           Object.freeze({status:'committed-pair' as const,eventId:eventId(r)}):deny('recheck-pair-order');
         if(r[3]!=='active'||!min(r,'idle'))return deny('need-current-original-water');
         const a=source.currentSession(m[0]),b=source.currentSession(n[0]);
@@ -332,20 +359,25 @@ export function installNativeCreekPairedOrder<S>(db:SqlConnection,source:NativeC
         const workA=source.originalWork(a,'repair','idle'),workB=source.originalWork(b,'ecology','idle');
         if(!actionMatches(workA,r,m,'repair')||!actionMatches(workB,r,n,'ecology'))return deny('need-two-committed-original-work-facts');
         const payload=quote({runId:runId(r),submitter:submitting.actorId,water:r[4],members:[m,n],work:[workA,workB],completion:formDraft(r,n)});
+        const finished:Run=[1,r[1],r[2]+1,'completed',r[4],m,n];
         const result=db.transaction(()=>{
           if(!phase('active')||quote(read())!==quote(r)||!current(a,m,'active')||!current(b,n,'active')||!min(r,'active')||
              quote(source.originalWork(a,'repair','active'))!==quote(workA)||
-             quote(source.originalWork(b,'ecology','active'))!==quote(workB)||settled(r)!==null)
+             quote(source.originalWork(b,'ecology','active'))!==quote(workB)||!current(s,ownMember,'active')||
+             settled(r)!==null||quote(read())!==quote(r)||!nativePhase(db,true))
             return false;
           const event=eventId(r);
           if(db.run('INSERT INTO main.'+outbox+'('+scopeKey+',event,serial,detail) VALUES(?,?,?,?,?,?,?,?)',
                [...key,event,r[1],payload]).changes!==1||
-             settled(r)!==payload||!gate(r,'complete',root=>chapter.complete(root,s,formDraft(r,n)))||
-             !current(a,m,'active')||!current(b,n,'active')||!min(r,'active'))throw Error('Private paired work must roll back');
-          store(r,[1,r[1],r[2]+1,'completed',r[4],m,n]);
+             settled(r)!==payload||!gate(r,'complete',root=>chapter.complete(root,s,formDraft(r,n)),submitting)||
+             !current(a,m,'active')||!current(b,n,'active')||!min(r,'active')||!current(s,ownMember,'active'))
+            throw Error('Private paired work must roll back');
+          store(r,finished);
+          if(!current(s,ownMember,'active')||quote(read())!==quote(finished)||settled(finished)!==payload||
+             !nativePhase(db,true))throw Error('Original pair submitter or completed readback changed');
           return true;
         });
-        if(!result||!live()||read()?.[3]!=='completed'||settled(r,true)!==payload)return deny('recheck-pair-order');
+        if(!result||!confirmedOwnCompletion(s,ownMember,finished,payload))return deny('recheck-pair-order');
         return Object.freeze({status:'committed-pair' as const,eventId:eventId(r)});
       }catch{return deny('recheck-pair-order');}
     },
