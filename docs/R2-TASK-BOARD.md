@@ -387,6 +387,7 @@
   - [#863](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/863) 已合：在原台选换线时，同人同访核未退邮件、工棚未返的占用和离开未准备 D1 时的原首水／已装单，再复读原换线提交。只限既有未开工换线，不代归还或退料；旧回执不重记。仅静审。
   - [#867](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/867) 已合：原 D1 #502 台真持料后，只认本人同号原 held 单、交接和真实两板原批，C1 原准备提交并回读才确认，[#869](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/869) 确保原台站位使用真实地图边界；原持料成功和章账仍可分别核。不是原装板、发奖或开门。仅静审，未运行。
   - [#872](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/872) 已合：只给同号已准备的原 D1 实装真出工回执。实际原首水和本人的同批已用材料本来已提交，不重开水、不发奖。[#873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/873) 保留旧缺准备/退换回补先走原核法；未运行。
+  - [#929](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/929) 已合：原溪湾 D1 选石材时，准备和装板仅核本人从原(30,14)石料点领到的两件各一份的原批，同号原单实扣后两份均为零，来源和不同账本修订能查。不新增采集、地图物、开闸、入口或奖励；原绳和旧回补不变。仅独立静审，未运行。
   - [#877](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/877)、[#883](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/883) 已合：U 站本人同号原件真收后先记 C1 准备；同号准备已在、本人的原水闸真的开水后，原归属、真两闸和实水复核才记本人原出工。真实收件或开水不因后续章账待核而撤，既有 #840 晚签复账及收退不变。不替本人见证或领奖；仅静审，未运行。
   - [#890](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/890) 已合：原 H 干岸的真实首次观察，核同一本人、同访同身体、原 9 格巢池和实际刚提交的原岸单，才写本人原 C1 准备。不是投架、通水、出工、见证或领赏；已有异号准备仍按原流程，#847 回补、#854 双人工单和 #886 已选南崖原样。仅静审，未运行。
   - [#894](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/894) 已合：本人同号岸工已准备、原两板一绳确实用于原岸架、本人真开原闸并核实水与护巢后，才记原 C1 出工。公水另记，水回执不因章账待核而撤；#847 晚签回补、旧异号准备、#854 双工单和 #886 南崖仍各走原流程。未代本人水尺、全章、奖励或普通入口；仅静审，未运行。
