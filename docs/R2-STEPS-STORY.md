@@ -424,6 +424,8 @@
 
 > 执行中：`sol_quest_1223`｜[#795](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/795) 原出工对账、[#801](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/801) 原 D1/D3 同访实工证据，以及 [#854](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/854) 已合。#854 只限显式选用的新专库：两名不同本人分别同意并完成本访原 D1 滤板、D3 岸工，另一名有权玩家先做的原最低供水另核；两笔原工证和既有 C1 合记同根。取消只解工单，不重扣；每人仍按 [#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 到原下游水尺签自己的见证。无通行、新奖励或普通组队；未装库、启用或运行。
 >
+> [#977](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/977) 已合，只修 #854 的新专库原工单。SQLite 事务状态不再只看程序内部计数：状态不明就不再写；同一提交人的原本人章节和双人工单都从同一专库复读确认。旧单人正常办理、取消和两名原成员查询旧工单不变；不把工单当个人水尺，不开公水、通行或奖励。未安装、启用或运行。
+>
 > [#860](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/860) 已合：原生存档房的 C1 早段，分别在原干岔、进水口用本人当前身体读现场原水；下游原值可为零。凭同一本人的原两处观察，在原路线台首次受理，只在原账真正提交并从空闲主库复读后确认，旧观察不覆盖。原换线、#852 下游水尺见证、#854 双人工单和普通入口不变。仅静审，未运行。
 >
 > [#863](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/863) 已合：C1 既有未开工换线只在原台、本人的当前访次与原库根事务确认。原未退邮件和工棚持料仍挡换线；离开原未准备 D1 时另核本人原首水／已装单。同线或已提交旧请求只回读，不重做。无新路、退料、撤权、组队、奖励或普通入口。仅静审，未运行。
