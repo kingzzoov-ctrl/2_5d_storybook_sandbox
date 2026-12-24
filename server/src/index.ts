@@ -97,7 +97,8 @@
  * 本文件遵守上述全部约束,由 `scripts/verify.ts` 的「可擦除语法」一节守着。
  */
 
-import { WorldSim, bindOrdinaryV1BasicWhiffGuard, bindOrdinaryV1ProgressionRead, bindOrdinaryV1TouchReviveContinuity } from './sim/world_sim.ts';
+import { WorldSim, bindOrdinaryV1BasicWhiffGuard, bindOrdinaryV1ProgressionRead, bindOrdinaryV1TouchReviveContinuity,
+  bindOriginalOrdinaryValleyCrabPinch } from './sim/world_sim.ts';
 /* ★ D-06:归档口要接给世界 —— 只 import **类型**与那一个写入函数;
    世界的归档回执形状(`WorldArchiveReceipt`)与 `repo.ts` 的
    `WorldArchiveSummary` 由下面 `makeArchiveSink` 的**字段搬运**对齐
@@ -147,7 +148,8 @@ import type { DbLike } from './db/repo.ts';
    ⇒ 与「读档恢复」直接冲突(没有库就没有档)。
    ⇒ 见 `AssembleDeps.dbPath` 与 `resolveDb`。 */
 import { allocateFreshOriginalOrdinaryPlaySqlite, assertOrdinaryR2RegionalDb,claimMountedOriginalOrdinaryPlayWriter,
-  isV1SwordNativeDb, openNodeSqlite, openPrivateSwordNodeSqlite,originalOrdinaryPlayFormationIsCurrent,SqliteDb,
+  isV1SwordNativeDb, openNodeSqlite, openPrivateSwordNodeSqlite,originalOrdinaryPlayFormationIsCurrent,
+  hasOriginalNodeSqliteAdapter,SqliteDb,
   type FreshOriginalOrdinaryPlayAllocation,type OriginalOrdinaryPlayWriterView } from './db/driver.sqlite.ts';
 import { bindOriginalOrdinaryPlayWriterRoom,originalOrdinaryPlayWriterRoom } from './net/original_ordinary_play_writer_mount.ts';
 import { openSwordSourceWriter, type SwordSaveMode, type SwordSourceWriter } from './db/v1_sword_issues.ts';
@@ -854,6 +856,8 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
         const file = ownConnection.all('PRAGMA database_list', []).find(row => row.name === 'main')?.file;
         if (typeof file === 'string' && file !== '' && file !== ':memory:') {
           bindOrdinaryV1NpcLedgerScope(runtime.state, host, host.bus);
+          if(roomId==='play'&&originalOrdinary===undefined&&hasOriginalNodeSqliteAdapter(ownConnection))
+            bindOriginalOrdinaryValleyCrabPinch(host);
         }
         const hai = STORY_NPC_SPOTS['npc_lighthouse'], painter = STORY_NPC_SPOTS['npc_painter'];
         if (typeof file === 'string' && file !== '' && file !== ':memory:' && hai !== undefined && painter !== undefined) {
