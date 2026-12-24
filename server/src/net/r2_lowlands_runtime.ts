@@ -2,6 +2,7 @@
  * verifies admissions; this assembly opens no sockets and creates no credential. */
 import { randomUUID } from 'node:crypto';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
+import type { OriginalOwnFormalRegion,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
 import { ORCHARD_DAY_SHIFTS } from './r2_orchard_shifts.ts';
 import { ORCHARD_FIRST_GRAIN_RESERVATION } from './r2_orchard_j_reservation.ts';
 import { ORCHARD_FIRST_ROSTER } from './r2_orchard_first_roster.ts';
@@ -2436,7 +2437,30 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
               db.get('PRAGMA main.data_version',[])?.data_version===versionAtRead;
           }catch{return false;}
         };
-        return current()?current:null;
+        function ownLiveState():OriginalOwnFormalStatusObservation|null {
+          if(formal===null||(region!==dawn&&region!==creek)||!body||!current())return null;
+          const originalRegion:OriginalOwnFormalRegion=region;
+          const state=room.state,{grid,fluid}=world,frame=world.frame,tick=state.meta.tick;
+          const pose=Object.freeze({x:body.x,y:body.y,z:body.z}),vitals=world.vitalsOf(actor);
+          if(!Number.isSafeInteger(frame)||frame<0||!Number.isSafeInteger(tick)||tick<0||
+              ![pose.x,pose.y,pose.z].every(Number.isFinite)||!vitals||
+              !Number.isFinite(vitals.hp)||!Number.isFinite(vitals.maxHp)||vitals.maxHp<=0||
+              vitals.hp<0||(vitals.hp===0)!==vitals.downed)return null;
+          const hp=vitals.hp,maxHp=vitals.maxHp,downed=vitals.downed;
+          const valid=()=>{
+            try{
+              const live=world.vitalsOf(actor);
+              // current() is the original same-file/actor/visit/member generation
+              // and writer pin. This tail adds the observed native world frame.
+              return current()&&room.state===state&&world.grid===grid&&world.fluid===fluid&&
+                world.frame===frame&&state.meta.tick===tick&&body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&
+                live?.hp===hp&&live.maxHp===maxHp&&live.downed===downed&&current();
+            }catch{return false;}
+          };
+          return valid()?Object.freeze({value:Object.freeze({region:originalRegion,mapRevision:version[originalRegion],
+            visit,frame,tick,pose,condition:downed?'downed' as const:'alive' as const}),current:valid}):null;
+        }
+        return current()?Object.freeze(Object.assign(current,{ownLiveState})):null;
       }catch{return null;}
     },
     ...(pilot?{creekWindpassFirstLoop:pilot}:{}),
