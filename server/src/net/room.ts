@@ -4178,6 +4178,18 @@ export class RoomRuntime {
     return true;
   }
 
+  /** Pure pre-dispose proof for the separately selected original formal pair.
+   * The admin and old lowlands close paths do not call this. Native fauna is
+   * not a player. An invisible queued removal is not sufficient absence. */
+  confirmsOriginalFormalVacantRoom(db:DbLike,world:WorldSim,owner:string,status:RoomStatus):boolean {
+    return /^r2:(?:dawn|creek):[A-Za-z0-9._-]{1,88}$/.test(this.id)&&this.status===status&&this.ownerId===owner&&
+      this.db===db&&this.worldSaveHost===world&&this.id===world.roomId&&this.state.roomId===this.id&&
+      this.members.size===0&&this.visitLedgers.size===0&&this.memberGens.size===0&&
+      this.pendingWorldRemovals.size===0&&!this.autosaveInFlight&&this.state.players.length===0&&
+      world.playerCount===0&&world.exportPlayerSnapshots().length===0&&!world.physics.bodies.has(owner)&&
+      !world.vitalsOf(owner);
+  }
+
   /** Lowlands only. All players have separately checkpointed and departed,
    * and the scheduler has stopped stepping the two rooms. Retrying the room
    * status must not rerun a successful final save. */
