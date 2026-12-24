@@ -19,6 +19,7 @@ type ReadyGame=ReturnType<typeof assembleOriginalFormalLowlandsConnections>;
 type FirstFrames=NonNullable<ReturnType<NonNullable<ReadyGame['originalDawnPhoneFrames']>>>;
 type SelectedDawn=Readonly<Pick<NativeOptions,'db'|'domain'|'ownerId'|'roomId'|'creekRoomId'>&{
   socketPath:string;pagePath:string;browserModule:Uint8Array;browserModuleSha256:string;
+  selectedOwnerSafeExit?:'original-formal-current-own-save-exit@1';
 }>;
 type Link={
   readonly session:LocalAuthSession;readonly actor:string;readonly c:TLSSocket;
@@ -45,6 +46,7 @@ export function originalFormalDawnCustodyScope(d:FormalDawnCreekDomain):string{
 export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file:FreshOriginalFormalLowlandsFile,
     accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController){
   const {db,ownerId,roomId,creekRoomId,socketPath,pagePath,browserModule,browserModuleSha256}=selected;
+  const ownerSafeExit=selected.selectedOwnerSafeExit==='original-formal-current-own-save-exit@1';
   if(!originalFirstChapterPath(socketPath)||!securePagePath(pagePath)||
      !(browserModule instanceof Uint8Array)||browserModule.byteLength===0||browserModule.byteLength>256*1024||
      !digestShape(browserModuleSha256))throw Error('Explicit native Dawn paths and selected own browser bundle required');
@@ -169,6 +171,21 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
     onNativeText(peer,text){
       const p=byConnection.get(peer.physical);
       if(!p||!p.h||!local(p,peer))return;
+      // An explicit separately selected own-leave control, not account
+      // logout, forced maintenance, new route, or default client behavior.
+      if(ownerSafeExit&&text==='{"type":"original-formal-current-own-save-exit@1"}'){
+        const result=selectedGame.releaseOriginalFormalOwn?.(p.h,p.c);
+        if(result?.status==='saved'){
+          if(local(p,peer))peer.sendText('{"type":"original-formal-current-own-exit-result@1","status":"visit-saved"}');
+          invalidate(p,peer);return;
+        }
+        if(result?.status==='unknown'){
+          if(local(p,peer))peer.sendText('{"type":"original-formal-current-own-exit-result@1","status":"save-unconfirmed"}');
+          invalidate(p,peer);return;
+        }
+        if(local(p,peer))peer.sendText('{"type":"original-formal-current-own-exit-result@1","status":"unavailable"}');
+        return;
+      }
       const frames=selectedGame.originalDawnPhoneInput?.(p.h,p.c,text);
       if(frames){if(!send(p,peer,frames))invalidate(p,peer);return;}
       if(!selectedGame.confirmOriginalPublishedCharacterWriter(p.h,p.c))invalidate(p,peer);

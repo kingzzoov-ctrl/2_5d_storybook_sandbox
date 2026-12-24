@@ -1478,7 +1478,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       authority.currentSessionOf(actor)===null&&authority.detachedVisit?.(actor,region,visit)==='revoked';
   }
   function saveVisit(actor:string,region:Area,visit:number,authorized:()=>boolean,remove:boolean,
-      detachedMode?:'grace'|'revoked') {
+      detachedMode?:'grace'|'revoked',originalDeparture?:Readonly<{capture(active:boolean):boolean}>) {
     if(placing||transferring||windLoop?.blocked()||southLoop?.blocked()||!validSave()||
         (region===windpass&&(!openedFirst()||!liveWindKnown()))||(region===kiln&&!liveSouthKnown())||
         dawnCreekTransactionState(db)!=='idle')return false;
@@ -1523,7 +1523,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         }else transfer(actor,region,visit,region);
         writers.verify(actor,region,visit);
         if(!current()||dawnCreekTransactionState(db)!=='active'||
-           (downed&&!downedSaved()))throw Error('Lost departure proof');
+            (downed&&!downedSaved())||(originalDeparture&&!originalDeparture.capture(true)))
+          throw Error('Lost departure proof');
         ready=true;
       });
       if(!ready||dawnCreekTransactionState(db)!=='idle')throw Error('Unknown departure commit');
@@ -1532,6 +1533,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       if(!current())return false;
       if(downed&&!downedSaved())
         throw Error('Unknown downed original checkpoint');
+      if(originalDeparture&&!originalDeparture.capture(false))
+        throw Error('Unknown original departure checkpoint');
       return !remove||release(actor,region);
     } catch {
       if(ready||dawnCreekTransactionState(db)!=='idle')retired=arrivalUnconfirmed=true;
@@ -2731,6 +2734,65 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         return current?.actorId===a.actorId&&current.region===a.region&&current.visit===a.visit;
       },true);
     },
+    ...(formal===null?{}:{releaseOriginalFormalOwn(s:S,a:TrustedDawnCreekSeat,local:()=>boolean){
+      const unavailable=()=>Object.freeze({status:'unavailable' as const});
+      const unknown=()=>Object.freeze({status:'unknown' as const});
+      const owner=formal?.owner,actor=a.actorId,visit=a.visit,region=a.region;
+      if(!owner||actor!==ownerId||(region!==dawn&&region!==creek)||!Number.isSafeInteger(visit)||visit<0||
+          !same(a,domain)||!local()||!orchardChapterIdle()||draining||retired||pending||arrivalUnconfirmed||
+          kDrySealInvoking||dawnCreekTransactionState(db)!=='idle')return unavailable();
+      let invoked=false;
+      try{
+        const room=runtime(region),w=sim(region),adapter=writers.adapters[region],source=bodies.get(actor);
+        const native=room.pinOriginalDetachedLowlandsActor(adapter,w,actor),file=pinOriginalCreekWitnessFile(db);
+        const versionAt=db.get('PRAGMA main.data_version',[])?.data_version;
+        if(!native||!file||!source||source.region!==region||source.visit!==visit||typeof versionAt!=='number'||
+            !Number.isSafeInteger(versionAt))return unavailable();
+        const body=source.body,{x,y,z}=body,frame=w.frame,tick=room.state.meta.tick;
+        const hp=w.vitalsOf(actor)?.hp,cap=db.get('SELECT max_hp FROM main.users WHERE id=?',[actor])?.max_hp;
+        if(typeof hp!=='number'||!Number.isFinite(hp)||hp<=0||typeof cap!=='number'||
+            !Number.isSafeInteger(cap)||cap<1)return unavailable();
+        const storedHp=Math.max(0,Math.min(cap,Math.trunc(hp)));
+        if(storedHp<=0)return unavailable();
+        const durableBody=()=>{
+          const p=db.get('SELECT id,pos_x,pos_y,pos_z,hp,max_hp FROM main.users WHERE id=?',[actor]);
+          return p?.id===actor&&p.pos_x===x&&p.pos_y===y&&p.pos_z===z&&p.hp===storedHp&&p.max_hp===cap;
+        };
+        const place=()=>{
+          const v=w.vitalsOf(actor);
+          return bodies.get(actor)===source&&native()&&w.physics.bodies.get(actor)===body&&
+            [x,y,z].every(Number.isFinite)&&body.x===x&&body.y===y&&body.z===z&&w.frame===frame&&
+            room.state.meta.tick===tick&&v?.hp===hp&&v?.downed===false;
+        };
+        const sameFile=(active:boolean)=>file(active)&&originalFormalClaimIsCurrent(db,owner,active)&&
+          exactCreekWitnessInstallation()&&db.get('PRAGMA main.data_version',[])?.data_version===versionAt;
+        const current=()=>{
+          const g=seat(s);
+          return !!g&&g.actorId===actor&&g.region===region&&g.visit===visit&&local()&&place();
+        };
+        if(!current()||!place()||!sameFile(false))return unavailable();
+        let image:string|null=null;
+        const capture=(active:boolean)=>{
+          if(!place()||!sameFile(active)||!durableBody())return false;
+          const row=writers.readOriginalFormalDepartureImage(actor,region,visit,true,active);
+          if(row===null||!sameFile(active)||!place())return false;
+          if(active){if(image!==null)return false;image=row;return true;}
+          return row===image;
+        };
+        const gone=()=>!bodies.has(actor)&&room.confirmsOriginalFormalOwnerReleased(adapter,w,actor)&&
+          room.ownerId===actor&&dawnCreekTransactionState(db)==='idle';
+        invoked=true;
+        if(!saveVisit(actor,region,visit,current,true,undefined,{capture}))return unknown();
+        const terminal=()=>{
+          try{
+            return image!==null&&gone()&&sameFile(false)&&durableBody()&&
+              writers.readOriginalFormalDepartureImage(actor,region,visit,false,false)===image&&
+              sameFile(false)&&gone();
+          }catch{return false;}
+        };
+        return terminal()?Object.freeze({status:'released' as const,current:terminal}):unknown();
+      }catch{return invoked?unknown():unavailable();}
+    }}),
     /** Resolve only the already held crossing for the disconnected source.
      * No request is supplied and no new crossing, admission or token is made.
      * Keep the grant detached even when the committed target wins. */

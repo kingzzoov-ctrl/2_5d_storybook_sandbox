@@ -408,6 +408,32 @@ export function bindLowlandsWriters(db:SqlConnection,domain:FormalDawnCreekDomai
       };
       return current(inside)?current:null;
     },
+    /** The actual original locally mounted owner immediately before removal,
+     * and the same persisted writer after removal. No provider, renewal,
+     * resume, or new actor. The caller already pins the native file and C.
+     * This is an equality key for one departure, not an archive manifest. */
+    readOriginalFormalDepartureImage(actor:string,region:'dawn-town'|'creek-bay',visit:number,
+        mountedHere:boolean,active:boolean):string|null {
+      const room=roomFor(region),seat=mounted.get(actor);
+      const phase=()=>db.nativeTransactionStatusSupported===true&&db.isTransactionActive?.()===active&&
+        (mountedHere?!!seat&&seat.region===region&&seat.visit===visit&&mounted.get(actor)===seat:!mounted.has(actor));
+      try{
+        if(!phase()||readMountedReceipt(actor,region,visit,true)!==room)return null;
+        const ledger=observePlayerLedger(adapters[region],actor);
+        if(ledger.kind!=='canonical-empty'&&ledger.kind!=='canonical-positive')return null;
+        const user=db.get('SELECT * FROM main.users WHERE id=?',[actor]);
+        const p=db.get('SELECT * FROM main.room_players WHERE room_id=? AND user_id=?',[room,actor]);
+        const bytes=p?.snapshot_blob;
+        if(user?.id!==actor||typeof user.inventory_json!=='string'||!p||p.room_id!==room||p.user_id!==actor||
+            p.role!=='OWNER'||!(bytes instanceof Uint8Array)||!bytes.length)return null;
+        const gear=db.get('SELECT * FROM main.'+PLAYER_EQUIPMENT_TABLE+' WHERE user_id=?',[actor]);
+        if(gear?.user_id!==actor||typeof gear.equipment_json!=='string')return null;
+        const hash=createHash('sha256'),{snapshot_blob,...seatRow}=p;
+        // No raw cookie, actor contents, native path or profile bytes escape.
+        const key=hash.update(JSON.stringify([user,seatRow,gear])).update(bytes).digest('hex');
+        return phase()&&readMountedReceipt(actor,region,visit,true)===room?key:null;
+      }catch{return null;}
+    },
     /** Commit the source of the final reconnect blob even for a same-room exit.
      * reserve() may stage a target writer, never publish a member here. */
     move(actor:string,region:Area,visit:number,to:Area) {
