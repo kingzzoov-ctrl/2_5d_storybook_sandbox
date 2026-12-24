@@ -1136,6 +1136,10 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   publicWater=repair.latestMinimumCommission;
   canBeginCourierCommission=repair.canBeginCourierCommission;
   const filterWork=bindCreekFilterMaintenance(db,scope,{...waterAuthority,nativeMaintenanceVisit:maintenanceVisit,
+    ...(formal===null?{}:{pinOriginalFilterReturn(s:S,a:string){
+      const bench=pinOwnEarlyChapterAction(s,a,Object.freeze({kind:'d1-original-fit'}));
+      return bench?.current??null;
+    }}),
     ...(authorPair?{nativePairHold:(s:S,workId:string)=>pairedOrder?.stageOriginalHold(s,'repair',workId)??'unknown'}:{}),
     ownRepairAccepted:a=>ownsRoute(a,'repair'),latestMinimumCommission:repair.latestMinimumCommission});
   function admit(j:J){
