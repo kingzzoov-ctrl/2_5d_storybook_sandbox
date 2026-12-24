@@ -279,7 +279,7 @@
 
 **晨曦新专库四名首班居民：** [#843](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/843) 保留[作者资料](docs/R2-NPC-01-DAWN-FIRST-CAST.author.json)；[#898](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/898) 按窄批准合首装源码，仅阿岭、阿榫、鸽哨、灯穗四成人和原生首帧证据。未建库、未安装、未启用、未测试，不开放岗位、对白或普通入口。
 
-**河原 K 原地干封：** [#844](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/844) 按窄批准已合：原 K 本人同访两份原粉仍留在原托管，后续真帧且实际本人干脚与渡工原在岗均确认才追加本地干封；未知停写。不转移、返还、扣发、装船或运输，未启用或运行。
+**河原 K 原地干封：** [#844](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/844) 按窄批准已合：原 K 本人同访两份原粉仍留在原托管，后续真帧且实际本人干脚与渡工原在岗均确认才追加本地干封；未知停写。不转移、返还、扣发、装船或运输，未启用或运行。 [#965](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/965) 已合：本人回同访原 K 干脚可查原封，不须再盖；只在同访原交托与封签都核实后确认，未明不作未封。
 
 **河原本人首磨四段：** [#845](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/845) 按窄批准已合：独立新私档只登记本人原首渡 G、H/F 与 M/N 实察、本人 J 原五粒分签、两侧实付磨粉原凭据四段。原普通/旧 W0/W1/K 选项不并装或借权，正式全章为空、无新奖励或通行，未启用或运行。
 
