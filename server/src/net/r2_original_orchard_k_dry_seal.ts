@@ -1,21 +1,23 @@
 /** Future separately approved K packing. It binds the existing local parcel
  * to an original dry-desk check; it grants no goods, release or voyage. */
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
-import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
-import { SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
+import { BodyState,RADIUS_PLAYER } from '../../../shared/types/physics.ts';
+import { readOriginalNodeSqliteNativeTransactionActive,SqliteDb,type SqlConnection } from '../db/driver.sqlite.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { CHUNK_W } from '../world/chunk.ts';
 import { ORCHARD_NODES, ORCHARD_SITES } from '../world/chapters/orchard_valley_scene.ts';
 import { RoomStatus } from '../db/repo.ts';
 import type { RoomRuntime } from './room.ts';
 import { dawnCreekTransactionState } from './r2_dawn_creek_formal_host.ts';
-import type { OriginalOrchardKLocalDeposit } from './r2_orchard_native_k_custody.ts';
+import type { OriginalOrchardKLocalDeposit,OriginalOrchardKLocalRead } from './r2_orchard_native_k_custody.ts';
 import type { FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
 
 export const ORIGINAL_PRIVATE_ORCHARD_K_DRY_SEAL='orchard-original-k-dry-seal@1';
 type Scope=Readonly<FormalDawnCreekDomain&{roomId:string;installation:string}>;
 type Seat=Readonly<{actorId:string;visit:number}>;
 export type OriginalKDryRoot=Readonly<{kind:'original-k-dry-seal-root';connection:SqlConnection}>;
+export type OriginalKDryHistoryRoot=Readonly<{kind:'original-k-dry-seal-history';connection:SqlConnection}>;
+type Reading<S>=Readonly<{s:S;root:OriginalKDryHistoryRoot;k:string;local():boolean}>;
 type Keeper=Readonly<{personId:string;revision:number;frame:number}>;
 type Held<S>=Readonly<{s:S;actor:Seat;root:OriginalKDryRoot;k:string;request:string;before:string;frame:number;
   nativeFoot():boolean}>;
@@ -29,6 +31,10 @@ export interface OriginalKDrySealOwner<S>{
   originalLocal(s:S,root:OriginalKDryRoot,request:string,phase:'active'|'recovery'):OriginalOrchardKLocalDeposit|null;
   originalLocalDetached(actor:string,visit:number,root:OriginalKDryRoot,request:string):OriginalOrchardKLocalDeposit|null;
   detached(actor:string,visit:number):boolean;
+  readonly ownHistory?:Readonly<{
+    original(s:S,root:OriginalKDryHistoryRoot,k:string):OriginalOrchardKLocalRead|null;
+    writer(actor:string,visit:number):(()=>boolean)|null;
+  }>;
   /** The actual original roster service, callable only in this root. */
   ferryman(s:S,root:OriginalKDryRoot):Keeper|null;
   holdWriters():void;
@@ -75,7 +81,8 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
   const fixture=chunk.watchObject(tx%CHUNK_W,ty%CHUNK_W,obj);
   let ready=false,busy=false,pin:string|undefined,staged:Held<S>|undefined,held:Held<S>|undefined;
   let recovery:Readonly<{s:S;held:Held<S>}>|undefined,detaching:Held<S>|undefined,certified:Held<S>|undefined;
-  const owner=()=>host.opened(ready?'ready':'fresh-install')&&host.room===room&&host.world===world&&host.db===db&&
+  let reading:Reading<S>|null=null;
+  const localOwner=()=>host.room===room&&host.world===world&&host.db===db&&
     sameScope(host.scope,scope)&&room.db===db&&room.worldSaveHost===world&&
     room.id===scope.roomId&&world.roomId===room.id&&db.connection()===sql&&
     // A different freight selection must explicitly replace this no-exit
@@ -84,6 +91,7 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
     !sql.get("SELECT 1 FROM temp.sqlite_schema WHERE name COLLATE NOCASE='r2_orchard_k_paid_freight_exit_v1' LIMIT 1",[])&&
     sql.get('PRAGMA main.locking_mode',[])?.locking_mode==='exclusive'&&
     sql.all('PRAGMA database_list',[]).find(r=>r.name==='main')?.file===file;
+  const owner=()=>host.opened(ready?'ready':'fresh-install')&&localOwner();
   if(!owner())throw Error('Changed original K dry owner');
   mounts.add(sql);
   const where='name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=?',args=[table,table];
@@ -275,6 +283,67 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
       return own()&&coldHeldResult(c)!=='unknown'&&releaseHeld(c);
     }catch{stop();return false;}finally{detaching=undefined;busy=false;}
   }
+  const trueIdle=()=>idle()&&readOriginalNodeSqliteNativeTransactionActive(sql)===false;
+  function ownsHistoryRoot(s:S,root:object,k:string){
+    const c=reading;
+    return c!==null&&c.s===s&&c.root===root&&c.k===k&&c.root.connection===sql&&busy&&c.local();
+  }
+  /** Read only an existing local record on the current authorized owner's
+   * real K foot. The historical signature never replaces current duty for
+   * creating a new seal; this path has no INSERT, fund, bag or keeper port. */
+  function readOwn(s:S,k:unknown){
+    const unavailable=()=>deny('own-original-k-dry-seal-read-unconfirmed');
+    const history=host.ownHistory;
+    if(!history||!ready||busy||held||!key(k))return unavailable();
+    busy=true;
+    try{
+      if(!trueIdle()||host.writersPaused()!==false||!ownedStore())return unavailable();
+      const a=host.current(s,false);
+      if(!a||!key(a.actorId)||!int(a.visit,2))return unavailable();
+      const actor=Object.freeze({actorId:a.actorId,visit:a.visit}),foot=point(actor);
+      const body=world.physics.bodies.get(actor.actorId);
+      const pinBody=room.pinOriginalDetachedLowlandsActor(db,world,actor.actorId);
+      const writer=history.writer(actor.actorId,actor.visit),frame=world.frame,tick=room.state.meta.tick;
+      const version=sql.get('PRAGMA main.data_version',[])?.data_version;
+      const schemaVersion=sql.get('PRAGMA main.schema_version',[])?.schema_version;
+      const changes=sql.get('SELECT total_changes() AS n',[])?.n;
+      if(!foot||!pinBody||!writer||!body||!int(frame)||!int(tick)||!int(version)||
+          !int(schemaVersion)||!int(changes))return unavailable();
+      const root=Object.freeze({kind:'original-k-dry-seal-history' as const,connection:sql});
+      function local(){
+        return ready&&!held&&!staged&&reading?.root===root&&pin!==undefined&&trueIdle()&&
+          localOwner()&&identity()===pin&&writer?.()===true&&pinBody?.()===true&&foot?.()===true&&
+          world.frame===frame&&room.state.meta.tick===tick&&world.physics.bodies.get(actor.actorId)===body&&
+          world.bodyStateOf(actor.actorId)===BodyState.NORMAL&&body!==undefined&&body.state===BodyState.NORMAL&&
+          body.vz===0&&world.physics.groundZAt(body.x,body.y)===0&&body.carriedBy===null&&body.carrying===null&&
+          sql.get('PRAGMA main.data_version',[])?.data_version===version&&
+          sql.get('PRAGMA main.schema_version',[])?.schema_version===schemaVersion&&
+          sql.get('SELECT total_changes() AS n',[])?.n===changes&&trueIdle();
+      }
+      reading=Object.freeze({s,root,k,local});
+      if(!local())return unavailable();
+      const origin=history.original(s,root,k),p=origin?.deposit??null;
+      if(!origin||!original(p,actor,k)||p.frame>frame||!origin.current()||!local())return unavailable();
+      const parcel=pack(p,scope);
+      const projection=()=>{
+        const row=readByK(actor,k),at=row?.frame,request=row?.seal_request;
+        if(row===undefined)return Object.freeze({status:'own-original-k-dry-seal-not-recorded' as const,
+          originalK:k,scope:'local-record-only' as const});
+        if(!int(at)||at<=p.frame||at>frame||!key(request)||request===k)return null;
+        const wanted={actor,k,request,before:parcel,frame:at};
+        return exact(row,wanted)&&exact(byRequest(actor,request),wanted)?
+          Object.freeze({status:'own-original-k-dry-seal-read' as const,originalK:k,request,frame:at,
+            sealedLots:2 as const,scope:'local-record-only' as const}):null;
+      };
+      const first=projection();
+      // After the original external owner/selection checks only exact
+      // same raw, current local body/writer and cold original rows remain.
+      if(!first||!ownedStore()||host.writersPaused()!==false||!same(host.current(s,false),actor)||
+          !origin.current()||!local())return unavailable();
+      const again=projection();
+      return again&&JSON.stringify(first)===JSON.stringify(again)&&local()?again:unavailable();
+    }catch{return unavailable();}finally{reading=null;busy=false;}
+  }
   /** Private exact record read. A future carrier must newly prove that the
    * original local slot is still active in its authorized transfer root. */
   function readMatchingSeal(s:S,p:OriginalOrchardKLocalDeposit){
@@ -287,6 +356,6 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
       Object.freeze({status:'own-original-k-dry-seal' as const,originalK:p.request,request,frame}):null;
   }
   return Object.freeze({installInOwnerRoot,bindAfterOwnerReady,ownsRoot,ownsAttendanceRoot,ownsDetachedRoot,
-    readyToRelease,readMatchingSeal,settleRevoked,
-    actions:Object.freeze({sealAtK,reconcile})});
+    readyToRelease,ownsHistoryRoot,readMatchingSeal,settleRevoked,
+    actions:Object.freeze({sealAtK,reconcile,readOwn})});
 }
