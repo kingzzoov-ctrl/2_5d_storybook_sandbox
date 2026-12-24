@@ -1,6 +1,7 @@
 /** One descriptive read on an already published original player. Never an
  * actor, action permission, room ID, transport handle or saved-world proof. */
 import type { OriginalFirstChapterFrame } from '../../../shared/types/r2_original_first_chapter_view.ts';
+import type { OriginalCreekWorkingMeterGuideState } from '../../../shared/types/r2_original_creek_working_meter_guide.ts';
 
 export type OriginalOwnFormalRegion='dawn-town'|'creek-bay';
 export type OriginalNativeOwnRegionSnapshot=Readonly<{
@@ -13,7 +14,13 @@ export type OriginalOwnFormalLiveStatus=Readonly<{
   ownChapter:OriginalFirstChapterFrame['current'];
 }>;
 /** Retained solely in the synchronous server read turn, never in a status. */
+export type OriginalCreekMeterGuideObservation=Readonly<{
+  state:OriginalCreekWorkingMeterGuideState;
+  current():boolean;
+}>;
 export type OriginalOwnFormalStatusObservation=Readonly<{
   value:OriginalNativeOwnRegionSnapshot;
   current():boolean;
+  /** Only the selected original Creek visit; does not read or change water proof. */
+  readCreekMeterGuide?():OriginalCreekMeterGuideObservation|null;
 }>;
