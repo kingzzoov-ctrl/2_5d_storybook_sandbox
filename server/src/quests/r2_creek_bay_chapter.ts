@@ -15,7 +15,7 @@ import {
 } from '../world/chapters/creek_bay_hydraulics.ts';
 import { R2_REGION_CONTENT_REVISION } from '../world/r2_production_regions.ts';
 import { hasOriginalCreekSupplyHandoffSchema, hasOriginalCreekSupplyLotSchema } from '../db/r2_creek_workshop_supply.ts';
-import type { SqlConnection } from '../db/driver.sqlite.ts';
+import { readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from '../db/driver.sqlite.ts';
 import {
   createR2Ch01State, decideR2Ch01, type R2Ch01Command, type R2Ch01Route, type R2Ch01RequestScope,
 } from './r2_ch01_progress.ts';
@@ -67,6 +67,12 @@ type CreekOriginalD2Receive=Readonly<{kind:'d2-original-receive';seq:number|null
 export type CreekEarlyChapterPin=Readonly<{
   visit:number; position:Readonly<P>; sample:readonly [number,number]|null;
   current(inside:boolean):boolean;
+}>;
+/** Private current native seat; only the original formal runtime supplies it. */
+export type CreekOriginalCourierReclaimPin=Readonly<{
+  visit:number;
+  current(inside:boolean):boolean;
+  moveReceivedToReturnOnly(lastPurePreimage:()=>boolean):boolean;
 }>;
 export type CreekNativeSwitchAccess='mounted-post'|'no-post';
 type Stage='prepare'|'work';
@@ -124,6 +130,7 @@ export interface FormalCreekHost<S> {
   /** Trusted same-connection custody transfer after explicit revocation.
    * Called only inside the chapter transaction, never from event replay. */
   reclaimReceivedMail?(session:S,actor:string,seq:number):boolean;
+  pinOwnOriginalCourierReclaim?(session:S,actor:string,seq:number):CreekOriginalCourierReclaimPin|null;
   /** Team authority supplies an immutable completion-time snapshot, not current roster. */
   partyFor(actor:string):R2FixedPartySnapshot|null;
   partyCompletion(eventId:string):R2FixedCompletionDraft|null;
@@ -575,7 +582,7 @@ export function installFormalCreekChapter<S>(options:{
     const source=s.minimumSource;
     return source!==null&&source.actorId===c.actorId&&source.eventId===c.eventId&&source.route===c.route&&source.revision===c.revision;
   }
-  function stillReceivedOriginalD2(a:string,eventId:string) {
+  function stillReceivedOriginalD2(a:string,eventId:string,phase:'received'|'stamped'='received') {
     if(!nativeMinimumId('courier',eventId))return false;
     const seq=Number(eventId.slice('d2-formal:'.length)), meta=[...key,R2_REGION_CONTENT_REVISION];
     const installed=db.get(`SELECT map,station_pack FROM main.r2_creek_post_installation
@@ -585,7 +592,7 @@ export function installFormalCreekChapter<S>(options:{
       LEFT JOIN main.r2_creek_post_reclaim r ON r.seq=c.seq
       WHERE c.world_save=? AND c.save_epoch=? AND c.content_rev=? AND c.actor=? AND c.phase!='returned' LIMIT 2`,[...meta,a]);
     const row=rows[0];
-    return rows.length===1&&row?.seq===seq&&row.phase==='received'&&row.reclaimed===null;
+    return rows.length===1&&row?.seq===seq&&row.phase===phase&&row.reclaimed===(phase==='received'?null:seq);
   }
   function sameOriginalD2Water(event:Extract<Event,{kind:'public'}>) {
     const rows=db.all('SELECT actor,token,content,map,priorPublic,nextPublic FROM main.'+minimumTable[event.route]+
@@ -1309,6 +1316,74 @@ export function installFormalCreekChapter<S>(options:{
     }catch{return fail();}
     finally{earlyChapterInFlight=false;}
   }
+  /** Existing QUE-02 compensation only. A transaction return is not a postal or
+   * chapter receipt without the exact original U row and native own journal. */
+  function reclaimOwnOriginalCourier(session:S,seq:number) {
+    const fail=()=>deny('recheck-own-post');
+    if(earlyChapterInFlight)return fail();
+    earlyChapterInFlight=true;
+    try{
+      if(readOriginalNodeSqliteNativeTransactionActive(db)!==false||db.isTransactionActive?.()!==false)return fail();
+      const a=actor(session);
+      if(!a||!roomPos(a)||!entered(a))return deny('no-active-courier');
+      const pin=host.pinOwnOriginalCourierReclaim?.(session,a,seq);
+      if(!pin||!pin.current(false))return fail();
+      const proof='d2-formal:'+seq,event={kind:'reclaim-courier',actor:a,proof,seq} as const;
+      const eventKey=quote(event.kind,a,proof),bytes=JSON.stringify(event);
+      const count=()=>db.get('SELECT total_changes() AS n',[])?.n;
+      const dataVersion=db.get('PRAGMA main.data_version',[])?.data_version;
+      const schemaVersion=db.get('PRAGMA main.schema_version',[])?.schema_version;
+      const before=count();
+      const integer=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
+      if(!integer(dataVersion)||!integer(schemaVersion)||!integer(before)||before>Number.MAX_SAFE_INTEGER-8)return fail();
+      const versions=()=>db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&
+        db.get('PRAGMA main.schema_version',[])?.schema_version===schemaVersion;
+      const exact=(inside:boolean,changes:number)=>pin.current(inside)&&
+        exactC1RecoverySchema()&&trusted()&&hasOriginalFormalCreekPostSchema(db)&&hasOriginalCreekFirstWaterSchema(db)&&
+        versions()&&count()===changes&&
+        pin.current(inside)&&readOriginalNodeSqliteNativeTransactionActive(db)===inside;
+      const own=()=>actor(session)===a&&entered(a)&&actor(session)===a&&pin.current(false);
+      const durable=()=>db.get('SELECT payload FROM main.'+journal+' WHERE '+where+' AND event_key=?',
+        [...key,eventKey]);
+      const head=(keyAtRead:string|undefined,reclaimed:number)=>keyAtRead!==undefined&&
+        db.get('SELECT 1 AS yes FROM main.'+heads+' WHERE '+where+' AND actor=? AND event_key=? AND route=? AND reclaimed=?',
+          [...key,a,keyAtRead,'courier',reclaimed])?.yes===1;
+      const completed=(s:Replay)=>{
+        const m=s.fixed.players.get(a),p=s.chapter.players.get(a);
+        return s.reclaimedCouriers.has(a)&&m?.route==='courier'&&m.preparedWith===null&&m.party===null&&
+          m.work===null&&m.witnessedWith===null&&!s.chapter.public.minimumSupply&&
+          !p?.preparedRoutes.length&&!p?.contributedRoutes.length&&!p?.witnessedMinimum&&!p?.firstRewardIntentKey;
+      };
+      if(!own()||!exact(false,before)||!stillReceivedOriginalD2(a,proof)||durable()!==undefined)return fail();
+      const staged=db.transaction(()=>{
+        if(!exact(true,before))return fail();
+        const receipt=readOwnRoomEvidence(a,'courier','prepare');
+        if(receipt?.eventId!==proof||receipt.mode!=='original')return deny('need-original-received-mail');
+        if(!exact(true,before)||!stillReceivedOriginalD2(a,proof)||durable()!==undefined)return fail();
+        const selected=new Map<string,string>(),s=replay(selected);
+        if(!canReclaim(s,a,seq))return deny('courier-work-or-party-locked');
+        if(!head(selected.get(a),0)||!exact(true,before))return fail();
+        // The original explicit revocation and own/team outbox may call the
+        // host. The mailbox applies this pure last check after that policy.
+        if(!pin.moveReceivedToReturnOnly(()=>exact(true,before)&&stillReceivedOriginalD2(a,proof)&&
+          durable()===undefined&&head(selected.get(a),0)))return deny('cannot-reclaim-at-sluice');
+        if(!exact(true,before+2)||!stillReceivedOriginalD2(a,proof,'stamped')||
+           !append(s,event)||!completed(s)||durable()?.payload!==bytes||!head(eventKey,1))
+          throw Error('Original D2 reclaim and personal compensation must roll back together');
+        // Existing heads UPSERT updates the existing row. Journal INSERT
+        // invalidates once; route UPDATE invalidates OLD and NEW; seal once.
+        if(!exact(true,before+8))throw Error('Original D2 reclaim root changed or is unconfirmed');
+        return {status:'original-d2-reclaim-staged' as const};
+      });
+      if(staged.status!=='original-d2-reclaim-staged')return staged;
+      if(!own()||!exact(false,before+8)||!stillReceivedOriginalD2(a,proof,'stamped')||
+         durable()?.payload!==bytes||!head(eventKey,1))return fail();
+      const savedHead=new Map<string,string>(),saved=replay(savedHead);
+      return savedHead.get(a)===eventKey&&completed(saved)&&exact(false,before+8)?
+        {status:'return-original-at-intake' as const,consignmentSeq:seq}:fail();
+    }catch{return fail();}
+    finally{earlyChapterInFlight=false;}
+  }
   function state(s:Replay,a:string) {
     const m=s.fixed.players.get(a),marks=s.observations.get(a)??0;
     return {status:'own-creek-journal' as const, route:m?.route??null, conditions:{
@@ -1445,6 +1520,7 @@ export function installFormalCreekChapter<S>(options:{
     },
     reclaimCourier(session:S,seq:number){
       if(!Number.isSafeInteger(seq)||seq<=0)return deny('need-original-consignment');
+      if(host.pinOwnOriginalCourierReclaim)return reclaimOwnOriginalCourier(session,seq);
       try {
         if(db.isTransactionActive?.()!==false)return deny('reclaim-requires-own-transaction');
         const result=db.transaction(()=>{
