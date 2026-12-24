@@ -117,6 +117,8 @@ import {
  * ⚠️ 只改缺省分支:显式传 `frameMs` 的调用方(play.ts / soak.ts / 各判据)行为不变。
  */
 import { TICK_MS } from '../../../shared/types/physics.ts';
+import { ORIGINAL_VALLEY_CRAB_PINCH,type OriginalValleyCrabRings }
+  from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 import { readStorefrontRequest, type StorefrontRequest } from '../systems/depot.ts';
 
 /* ═══════════════════════════ 1. 帧编解码 ═══════════════════════════ */
@@ -651,6 +653,9 @@ export type WsServerOptions = {
   port?: number;
   /** Explicit private developer edition: restrict listener without changing admission rules. */
   loopbackOnly?: true;
+  /** Optional visual negotiation. Only the original local play launcher
+   * supplies its actual HTTP frontend origin; it has no admission effects. */
+  originalValleyCrabPageOrigin?:string;
   /** 世界源:提供需要的方法(结构化,不 import 具体类)。 */
   room: WsRoomLike;
   /** 每帧间隔 ms(默认 `TICK_MS` = 1000 / `TICK_HZ`,与 room.step 外部驱动对齐)。 */
@@ -786,7 +791,7 @@ export function parseMoveIntent(msg: {
 export type WsRoomLike = {
   requiresPrivateSwordLoopback?(): boolean;
   readonly id: string;
-  step(prevSnapshot: unknown): Uint8Array;
+  step(prevSnapshot: unknown,valleyCrabReaders?:readonly Readonly<{actorId:string;seatUse:symbol}>[]): Uint8Array;
   snapshotFor(userId: string): Uint8Array;
   /** 某玩家的背包明细与容量(可选)—— 见 `RoomRuntime.inventoryOf`;缺它就不下发背包。 */
   inventoryOf?(userId: string): { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null;
@@ -816,6 +821,7 @@ export type WsRoomLike = {
   takeNoticesOf?(userId: string): string[] | null;
   /** ★ WS-FND-254:世界钟点(0..24,带小数;可选)—— 见 `RoomRuntime.worldHour`;缺它(或返回 `null`)就不下发 `{t:'clock'}`,客户端继续用本地占位钟。 */
   worldHour?(): number | null;
+  originalValleyCrabRingsOf?(actorId:string,seatUse:symbol,clearPrior?:boolean):OriginalValleyCrabRings|null;
   /** ★ WS-FND-317:服务端是否开着地形碰撞(可选)—— 见 `RoomRuntime.terrainCollisionOn`;缺它按 `false` 写进 `welcome.collision`,客户端保持纯运动学预测。 */
   terrainCollisionOn?(): boolean;
   /** 入场首帧(整房全量,可选)—— 见 `RoomRuntime.joinSnapshotFor`;缺它退回 `snapshotFor`。 */
@@ -1186,6 +1192,7 @@ export interface HelloFrame {
   t?: string;
   protocolVersion?: number;
   contentClaim?: unknown;
+  originalValleyCrabView?:unknown;
   passwordHash?: string;
   asGuest?: boolean;
 }
@@ -1369,6 +1376,8 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
      共用 RoomRuntime 需要其自身提供原生代与条件清席，旧接口不支持。 */
   const currentSeatByUser = new Map<string, WsConn>();
   const rawSeatUses = new WeakMap<WsConn, symbol>();
+  const actualLocalCrabPages=new WeakSet<WsConn>();
+  const crabReaders=new WeakMap<WsConn,symbol>();
   /** 上一次广播的状态快照 —— 增量编码的基准。 */
   let prevState: unknown = null;
   let framesSent = 0;
@@ -1922,7 +1931,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
    * 缺席(`typeof !== 'function'`)或返回 `null` ⇒ 不推、不计数、不报错(旧房间 / 测试桩没有世界钟,
    * 客户端继续用本地占位钟);抛错 ⇒ 记一行日志、不推、**不冲垮广播循环**(别的连接照常)。
    */
-  const pushClock = (c: WsConn): boolean => {
+  const pushClock = (c: WsConn,valleyCrabRings?:OriginalValleyCrabRings): boolean => {
     const read = opts.room.worldHour;
     if (typeof read !== 'function' || c.userId === null) return false;
     let hour: number | null;
@@ -1933,9 +1942,32 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       return false;
     }
     if (hour === null) return false;
-    sendJson(c, { t: 'clock', hour });
+    if(valleyCrabRings===undefined)sendJson(c, { t: 'clock', hour });
+    else {
+      if(!Number.isFinite(hour)||hour<0||hour>=24||!sendJson(c,{t:'clock',hour,valleyCrabRings}))return false;
+    }
     clockFramesSent += 1;
     return true;
+  };
+
+  // Same socket and same authoritative binary tick; old clients ignore this
+  // optional clock property (no new wire opcode/capability, and normal 5Hz clock is unchanged).
+  const oldCrabRings=new WeakMap<WsConn,Readonly<{seatUse:symbol;sig:string}>>();
+  const pushOriginalValleyCrabRings=(c:WsConn)=>{
+    const read=opts.room.originalValleyCrabRingsOf,actor=activeSeatUserId(c),seatUse=rawSeatUses.get(c);
+    if(typeof read!=='function'||actor===null||seatUse===undefined||crabReaders.get(c)!==seatUse)return;
+    try{
+      const prior=oldCrabRings.get(c),old=prior?.seatUse===seatUse?prior.sig:undefined;
+      const view=read.call(opts.room,actor,seatUse,old!==undefined);
+      if(!view||activeSeatUserId(c)!==actor||rawSeatUses.get(c)!==seatUse)return;
+      if(view.rings.length===0&&old===undefined)return;
+      const sig=JSON.stringify(view.rings);
+      if(sig===old)return;
+      if(pushClock(c,view)){
+        if(view.rings.length>0)oldCrabRings.set(c,{seatUse,sig});
+        else oldCrabRings.delete(c);
+      }
+    }catch{/* Unknown is not a forecast. Do not disturb normal clock/broadcast. */}
   };
 
   /* ── HTTP upgrade 握手 ── */
@@ -1990,6 +2022,18 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       inRoom: false, writeStalls: 0, terrainKnown: {}, terrainPending: [], inventorySig: '', groundSig: '[]', bossSig: '[]', mainlineSig: '', npcQuestsSig: '', npcSeen: null, npcStorySig: '',
     };
     conns.add(conn);
+    const local=opts.originalValleyCrabPageOrigin,addr=server.address(),remote=socket.remoteAddress;
+    if(local===`http://127.0.0.1:${ORIGINAL_VALLEY_CRAB_PINCH.displayPort}`&&
+      req.headers.origin===local&&addr&&typeof addr==='object'&&addr.port===ORIGINAL_VALLEY_CRAB_PINCH.socketPort&&
+      req.headers.host===`127.0.0.1:${addr.port}`&&(remote==='127.0.0.1'||remote==='::ffff:127.0.0.1')){
+      try{
+        const u=new URL(req.url??'','http://127.0.0.1');
+        let keys=0,onlyActor=true;
+        u.searchParams.forEach((_v,k)=>{keys++;if(k!=='userId')onlyActor=false;});
+        if(u.hostname==='127.0.0.1'&&u.pathname==='/ws'&&u.hash===''&&keys===1&&onlyActor)
+          actualLocalCrabPages.add(conn);
+      }catch{/* no optional local presentation for an unconfirmed path */}
+    }
     log('conn', `upgrade ok,conns=${conns.size}${conn.urlUserId ? `,urlUserId=${conn.urlUserId}` : ''}`);
     /* ── ★ WS-FND-161(P1-1):**时间闸** —— 升级了就必须在 helloTimeoutMs 内 hello ──
        ## 修前
@@ -2321,13 +2365,20 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       return;
     }
     c.inRoom = true;
-    rawSeatUses.set(c, Symbol('accepted raw seat use'));
-    writeJsonFrame(c, welcome);
+    const seatUse=Symbol('accepted raw seat use');
+    rawSeatUses.set(c,seatUse);
+    const crabOffer=actualLocalCrabPages.has(c)&&fromHello===null&&claimed===c.urlUserId&&hello.asGuest!==true&&
+      opts.room.id==='play'&&typeof opts.room.originalValleyCrabRingsOf==='function'&&
+      welcome.collision===true&&hello.originalValleyCrabView===ORIGINAL_VALLEY_CRAB_PINCH.legacyView;
+    if(crabOffer)welcome.originalValleyCrabView=ORIGINAL_VALLEY_CRAB_PINCH.legacyView;
+    const welcomed=writeJsonFrame(c, welcome);
     /* 首次快照:用 room 的 encodeFull 出口 ⇒ **裸字节**(契约 §12.1) */
     /* 首次快照:用 room 的 encodeFull 出口 ⇒ **裸字节**(契约 §12.1)。
        包头那 4 字节 ack 也按**本连接**填(此刻通常 = 0 ⇒ 「还没有 ack」)。 */
-    sendBinary(c, withAckedSeq(
+    const fullWritable=sendBinary(c, withAckedSeq(
       (opts.room.joinSnapshotFor?.(claimed) ?? opts.room.snapshotFor(claimed)), c.ackedSeq));
+    if(crabOffer&&welcomed===true&&fullWritable===true&&activeSeatUserId(c)===claimed&&rawSeatUses.get(c)===seatUse)
+      crabReaders.set(c,seatUse);
     /* ★ WS-FND-182:地形**紧跟首帧快照**下发(此刻基线为空 ⇒ 这一轮算出的是**全量**)。
        ⚠️ 不在这里一次发完:一场 192×192 的世界是 148 KB,一次写进 socket 会让
           `socket.write` 连续返回 false ⇒ 刚握手的人被背压判据踢掉。
@@ -2640,7 +2691,16 @@ function onMove(c: WsConn, userId: string | null, msg: {
     syncSubscriptions();
     let payload: Uint8Array;
     try {
-      payload = opts.room.step(prevState);
+      const readers:{actorId:string;seatUse:symbol}[]=[];
+      if(opts.originalValleyCrabPageOrigin!==undefined){
+        for(const c of conns){
+          const seatUse=crabReaders.get(c);
+          if(seatUse===undefined||seatUse!==rawSeatUses.get(c))continue;
+          const actorId=activeSeatUserId(c);
+          if(actorId!==null)readers.push({actorId,seatUse});
+        }
+      }
+      payload=readers.length===0?opts.room.step(prevState):opts.room.step(prevState,readers);
     } catch (e) {
       log('step', `step 抛错:${(e as Error).message}`);
       return;
@@ -2653,7 +2713,10 @@ function onMove(c: WsConn, userId: string | null, msg: {
         /* ★ WS-FND-161(P1-2):返回值(= 可写性)被**消费** —— 记账在 `write` 里
            (`writeBackpressure`)。这里**不**据它做分支:false 不是丢帧,
            而是"已排队 + 可能触发了断开",处置只有一处(`write`)。 */
-        sendBinary(c, withAckedSeq(payload, c.ackedSeq));
+        const writable=sendBinary(c,withAckedSeq(payload,c.ackedSeq));
+        // false can also mean the original frame was queued with backpressure.
+        // Never retry that frame or append the optional view on that uncertain turn.
+        if(writable===true)pushOriginalValleyCrabRings(c);
       }
       framesSent += 1;
       lastFrameBytes = payload.byteLength;
