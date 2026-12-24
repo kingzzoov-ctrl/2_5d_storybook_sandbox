@@ -30,6 +30,7 @@ import {
   R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, claimFreshR2CreekPairAllocation, claimFreshR2DawnResidentAllocation,
   claimFreshR2TerrainAllocation, hasOriginalNodeSqliteAdapter, isPrivateFreshDawnResidentSource,
   assertNotK8T1DryAllocationForOldLowlands, mustHoldOriginalFormalLowlandsOutsideService, originalFormalClaimIsCurrent, SqliteDb,
+  readOriginalNodeSqliteNativeTransactionActive,
   type FormalOriginalFileProof,type FreshR2CreekPairAllocation,type FreshR2DawnResidentAllocation,type FreshR2TerrainAllocation,type SqlConnection,
 } from '../db/driver.sqlite.ts';
 import { buildOriginalFormalRoomPair,buildWithOriginalFormalRoomClock,originalFormalReservationIsCurrent,
@@ -2334,6 +2335,74 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     };
     return current()?Object.freeze({actorId,visit,frame,body,current}):null;
   }
+  type OriginalShiftDesk='farm'|'west'|'east'|'ferry';
+  type OriginalShiftRead=ReturnType<NonNullable<typeof shifts>['farm']>;
+  type ShiftOpening=Readonly<{residentOpening?:Readonly<{id:string;name:string;frame:number;line:string}>}>;
+  /** Existing selected roster's already verified duty read, never a new
+   * appointment, completed work receipt or opening of another map. */
+  function readOriginalOrchardShiftOpening(s:S,desk:OriginalShiftDesk):OriginalShiftRead & ShiftOpening{
+    const read=shifts![desk];
+    let listener:ReturnType<typeof pinOwnOrchardReceiptListener>=null;
+    try{
+      if(orchardResidents===ORCHARD_FIRST_ROSTER&&orchardShifts===ORCHARD_DAY_SHIFTS&&
+          chapterScope===null&&readOriginalNodeSqliteNativeTransactionActive(db)===false)
+        listener=pinOwnOrchardReceiptListener(s);
+    }catch{/* Optional words never change the old reading. */}
+    const result=read(s);
+    if(!listener||!high||!observations||!residents||result.status!=='on-duty'||
+        result.desk!==desk||result.visit!==listener.visit||result.frame!==listener.frame||result.revision!==1)return result;
+    try{
+      const a=listener,world=high.world,{physics,grid,fluid,vitals}=world,body=a.body,
+        hp=vitals.get(a.actorId),foot=ORCHARD_NODES[desk];
+      const descriptor=desk==='farm'?['orchard-grain-keeper','r2-orchard-hezi',ORCHARD_SITES.farmLedger,'stage-two-loads'] as const:
+        desk==='west'?['west-mill-keeper','r2-orchard-laojiang',ORCHARD_SITES.westScale,'stage-two-loads'] as const:
+        desk==='east'?['east-mill-keeper','r2-orchard-laojiang',ORCHARD_SITES.eastScale,'stage-two-loads'] as const:
+          ['ferry-receiver','r2-orchard-ferryman',ORCHARD_SITES.ferryLedger,'first-mill-load'] as const;
+      const [role,person,site,task]=descriptor;
+      if(result.personId!==person||result.role!==`orchard-valley:${role}`)return result;
+      const physical=()=>{
+        const position=world.playerPosition(a.actorId),tile=grid.fieldsAt(...foot);
+        for(const other of physics.bodies.values()){
+          if(other===body)continue;
+          if(![other.x,other.y,other.z,other.radius].every(Number.isFinite)||other.radius<=0||
+              (Math.abs(other.z-body.z)<=Math.max(other.radius,body.radius)&&
+               Math.hypot(other.x-body.x,other.y-body.y)<other.radius+body.radius))return false;
+        }
+        return world.grid===grid&&world.fluid===fluid&&world.physics===physics&&world.vitals===vitals&&
+          physics.bodies.get(a.actorId)===body&&body.id===a.actorId&&vitals.get(a.actorId)===hp&&
+          !!hp&&!hp.downed&&Number.isFinite(hp.hp)&&hp.hp>0&&body.radius===RADIUS_PLAYER&&
+          body.state===BodyState.NORMAL&&world.bodyStateOf(a.actorId)===BodyState.NORMAL&&
+          body.carriedBy===null&&body.carrying===null&&body.z===0&&body.vz===0&&
+          !!position&&position.x===body.x&&position.y===body.y&&position.z===body.z&&
+          Math.floor(body.x)===foot[0]&&Math.floor(body.y)===foot[1]&&
+          physics.groundZAt(body.x,body.y)===0&&!physics.isBlockedAt(body.x,body.y,body.radius)&&
+          tile.elev===Elevation.GROUND&&tile.base===BaseFluid.GRASS&&tile.floor===2&&tile.obj===0&&
+          !grid.isSolidAt(...foot)&&fluid.amountAt(...foot)===0;
+      };
+      if(!a.current()||!physical())return result;
+      const cardSet=r2RegionalResidentLifeFor(orchard,ORCHARD_MAP);
+      const card=cardSet?.rows.find(r=>r.role===role&&r.person===person);
+      if(cardSet?.provenance!=='original-seasonal-roster-only'||!card||
+          card.clock!=='original-orchard-shift'||card.task!==task||
+          card.listener[0]!==foot[0]||card.listener[1]!==foot[1]||
+          card.post[0]!==Math.floor(result.x)||card.post[1]!==Math.floor(result.y)||
+          card.fixture[0]!==site.at[0]||card.fixture[1]!==site.at[1]||card.fixture[2]!==site.obj)return result;
+      // Re-read the original same-person duty under the real current visit,
+      // then finish with the original actual native NPC body/foot and LOS.
+      const confirmed=residents.readOwnedShiftConversation(s,desk,a.actorId,a.visit);
+      if(!confirmed||confirmed.status!=='on-duty'||confirmed.desk!==result.desk||
+          confirmed.role!==result.role||confirmed.personId!==result.personId||confirmed.revision!==result.revision||
+          confirmed.visit!==result.visit||confirmed.frame!==result.frame||confirmed.x!==result.x||confirmed.y!==result.y||
+          !a.current()||!physical())return result;
+      const speaker=residents.finalShiftConversation(confirmed,body);
+      if(!speaker||speaker.id!==person||speaker.name!==card.name||speaker.frame!==a.frame||
+          !a.current()||!physical()||readOriginalNodeSqliteNativeTransactionActive(db)!==false)return result;
+      return Object.freeze({...result,residentOpening:Object.freeze({...speaker,line:card.opening})});
+    }catch{return result;}
+  }
+  const presentedShifts=shifts&&orchardResidents===ORCHARD_FIRST_ROSTER&&chapterScope===null?
+    Object.freeze({farm:(s:S)=>readOriginalOrchardShiftOpening(s,'farm'),west:(s:S)=>readOriginalOrchardShiftOpening(s,'west'),
+      east:(s:S)=>readOriginalOrchardShiftOpening(s,'east'),ferry:(s:S)=>readOriginalOrchardShiftOpening(s,'ferry')}):shifts;
   type MillRead=ReturnType<NonNullable<typeof production>['readOwn']>;
   type FerryRead=ReturnType<NonNullable<typeof custody>['actions']['readOwn']>;
   type Dialogue=Readonly<{residentAfterword?:Readonly<{id:string;name:string;frame:number;line:string}>}>;
@@ -2765,7 +2834,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         ()=>deny('orchard-k-dry-seal-in-progress')),
     })}:{}),
     nearbyResidents:residents?.nearby??null,
-    shifts,
+    shifts:presentedShifts,
     closeVacant,
     ...(formal===null?{}:{provesVacantOriginalFormalPair,
       closeProvedVacantOriginalFormalPair:()=>provesVacantOriginalFormalPair()?closeVacant():null,
