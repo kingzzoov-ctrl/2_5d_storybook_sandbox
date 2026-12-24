@@ -120,7 +120,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
        DO UPDATE SET phase=excluded.phase,route=excluded.route WHERE r2_dawn_opening_v1.pending IS NULL`,[...key(a),phase,route]);
     if(changed.changes!==1)throw Error('Dawn journal is not writable');
   }
-  let closed=false;
+  let closed=false,postalReturnInFlight=false;
   const allowed=()=>!closed&&opened();
   function own(s:S) {
     if(!allowed()||!authority.allowsLiveBody(s))return null;
@@ -432,6 +432,86 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       return ownerAtRelay()&&delivered(actualPage())&&sameRelay(false)?result:no('opening-store-unavailable');
     }catch{return no('opening-store-unavailable');}
   }
+  /** In only the selected authentic original two-room server, dropping the
+   * original sealed letter back at the dispatch desk is a real 3→2 write.
+   * A read at the relay (or elsewhere in town) never releases custody. */
+  function returnOriginalPost(s:S) {
+    if(exclusiveConstruction===undefined)return plain(s,'return-post');
+    if(!outerBoundary())return no('opening-needs-outer-transaction');
+    if(!characterDb||!authority.pinOriginalBucketWriter||!hasOriginalNodeSqliteAdapter(db))
+      return no('opening-store-unavailable');
+    if(postalReturnInFlight)return no('opening-store-unavailable');
+    postalReturnInFlight=true;
+    try{
+      const first=own(s);
+      if(!first||first.visit!==0||first.actor!==ownerId)return no('no-current-dawn-seat');
+      const actor=first.actor,state=runtime.state,tick=state.meta.tick,frame=world.frame;
+      const {grid,fluid}=world, member=runtime.pinNativeDawnPostalActor(roomDb,world,actor);
+      const file=pinOriginalCreekWitnessFile(db),writer=authority.pinOriginalBucketWriter(actor,0);
+      const dataVersion=db.get('PRAGMA main.data_version',[])?.data_version;
+      const readChanges=()=>db.get('SELECT total_changes() AS n',[])?.n;
+      const changes=readChanges();
+      if(!member||!file||!writer||typeof dataVersion!=='number'||!Number.isSafeInteger(dataVersion)||
+          typeof changes!=='number'||!Number.isSafeInteger(changes)||changes>=Number.MAX_SAFE_INTEGER)return no('opening-store-unavailable');
+      const sameNative=(inside:boolean,n:number)=>{
+        const p=world.playerPosition(actor);
+        return !closed&&hasOriginalNodeSqliteAdapter(db)&&SqliteDb.prototype.connection.call(roomDb)===db&&
+          runtime.state===state&&state.meta.tick===tick&&world.frame===frame&&world.grid===grid&&world.fluid===fluid&&
+          p!==null&&p.x===first.body.x&&p.y===first.body.y&&p.z===first.body.z&&
+          member()&&file(inside)&&db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&readChanges()===n&&
+          db.isTransactionActive?.()===inside;
+      };
+      const dispatch=()=>{
+        const v=world.vitalsOf(actor);
+        return !!v&&Number.isFinite(v.hp)&&v.hp>0&&!v.downed&&at(first.body,'dispatch');
+      };
+      const currentIdle=(n:number)=>{
+        if(!outerBoundary())return null;
+        const now=own(s); // Run original authority before the pure native proof.
+        return now?.actor===actor&&now.visit===0&&writer()&&sameNative(false,n)?now:null;
+      };
+      const actualPage=():OpeningState|null=>{
+        if(!exactOriginalDawnPageTable(db,'r2_dawn_opening_v1',dawnOpeningDdl,true,true))
+          throw Error('Unknown original Dawn return journal');
+        const rows=db.all('SELECT phase,route,pending FROM main.r2_dawn_opening_v1 WHERE '+pred+' LIMIT 2',key(actor));
+        const row=rows[0];
+        if(rows.length===0)return null;
+        if(rows.length!==1||!row||typeof row.phase!=='number'||!Number.isSafeInteger(row.phase)||row.phase<0||row.phase>6||
+            !(row.route===null||row.route==='postal'||row.route==='workshop')||!(row.pending===null||valid(row.pending)))
+          throw Error('Ambiguous original Dawn return journal');
+        return {phase:row.phase,route:row.route,pending:row.pending};
+      };
+      const returned=(page:OpeningState|null)=>page?.phase===2&&page.route===null&&page.pending===null;
+      if(!currentIdle(changes))return no('opening-store-unavailable');
+      const held=actualPage();
+      // Preserve the previous review notice, including outside the dispatch desk.
+      if(held?.pending)return pending();
+      if(held?.phase!==3||held.route!=='postal'||held.pending!==null||!dispatch())
+        return no('wrong-stage-or-physical-site');
+      if(!sameNative(false,changes))return no('opening-store-unavailable');
+      // No external callbacks intervene between the idle writer/visit read
+      // and COMMIT. The original file/data-version and actual member pin are
+      // rechecked in the outer snapshot on both sides of this exact CAS.
+      db.transaction(()=>{
+        if(!sameNative(true,changes)||!dispatch())throw Error('Changed original postal return source');
+        const before=actualPage();
+        if(before?.phase!==3||before.route!=='postal'||before.pending!==null)
+          throw Error('Original postal letter is not held by this actor');
+        if(db.run(`UPDATE main.r2_dawn_opening_v1 SET phase=2,route=NULL WHERE ${pred}
+          AND phase=3 AND route='postal' AND pending IS NULL`,key(actor)).changes!==1||
+           !returned(actualPage())||!dispatch()||!sameNative(true,changes+1))
+          throw Error('Unconfirmed original postal return');
+      });
+      const now=currentIdle(changes+1),page=actualPage();
+      if(!now||!page||!returned(page)||!dispatch()||!sameNative(false,changes+1))return no('opening-store-unavailable');
+      const result=view(page,s,now);
+      // view() evaluates an optional workshop approval; that is not a
+      // receipt or grounds to claim the original letter has been released.
+      return currentIdle(changes+1)&&returned(actualPage())&&dispatch()&&sameNative(false,changes+1)
+        ?result:no('opening-store-unavailable');
+    }catch{return no('opening-store-unavailable');}
+    finally{postalReturnInFlight=false;}
+  }
   function craft(s:S,actionId:unknown) {
     if(!outerBoundary())return no('opening-needs-outer-transaction');
     if(!valid(actionId))return no('bad-action-id');
@@ -485,7 +565,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     confirmFountain:(s:S)=>plain(s,'confirm-fountain'),
     chooseShift:(s:S,r:PathChoice)=>plain(s,'choose-shift',r),
     takePost,
-    returnPost:(s:S)=>plain(s,'return-post'),
+    returnPost:returnOriginalPost,
     deliverPost,
     readReturnLamp:(s:S)=>finishReturn(s,'lamp'),
     keepBookmark:(s:S)=>finishReturn(s,'returnBoard'),
