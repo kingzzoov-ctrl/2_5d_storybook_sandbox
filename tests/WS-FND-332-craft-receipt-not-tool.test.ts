@@ -158,7 +158,8 @@ test('FND332-10 main.ts 最小接线:仍只有 1 个 ActionEntry;构造时带语
   eq(count(code, 'new ActionEntry('), 1, '只有一个 ActionEntry(216 钉着)');
   const i = code.indexOf('new ActionEntry(');
   const stmt = code.slice(i, code.indexOf(';', i));
-  ok(stmt.includes('sessionPorts(() => session)'), `构造仍用 sessionPorts(() => session):${stmt}`);
+  /* 端口对象现在先存成 nativeActionPorts 再展开(睡觉动作要在手机端绕一道),来源仍须是 sessionPorts。 */
+  ok(/const nativeActionPorts = sessionPorts\(\(\) => session\);/.test(code) && stmt.includes('...nativeActionPorts,'), `构造仍用 sessionPorts(() => session):${stmt}`);
   ok(/mainlineView\??\.step/.test(stmt), `语境读口读 mainlineView 的 step:${stmt}`);
   ok(stmt.includes('toolFlagOf'), `语境读口给 toolFlagOf:${stmt}`);
   ok(/import \{[^}]*\btoolFlagOf\b[^}]*\} from '\.\/net\/item_tool_flag\.ts'/.test(code), 'main.ts 从 ./net/item_tool_flag.ts 引入 toolFlagOf');
