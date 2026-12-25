@@ -407,6 +407,7 @@
   - [#863](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/863) 已合：在原台选换线时，同人同访核未退邮件、工棚未返的占用和离开未准备 D1 时的原首水／已装单，再复读原换线提交。只限既有未开工换线，不代归还或退料；旧回执不重记。仅静审。
   - [#867](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/867) 已合：原 D1 #502 台真持料后，只认本人同号原 held 单、交接和真实两板原批，C1 原准备提交并回读才确认，[#869](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/869) 确保原台站位使用真实地图边界；原持料成功和章账仍可分别核。不是原装板、发奖或开门。仅静审，未运行。
   - [#952](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/952) 已合：仅正式原双房，本人持实际未装私滤架回真原 #502 木工台。原料每批真退、库存修订只加一次、原单变已退，同一原事务后正读才确认。保没开水权也可退原未用料；不改旧双人、奖励、工序或线路，未运行。
+  - [#1003](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1003) 已合源码：正式原双房里，本人在原 H 干岸可退自己的 D3 未用架两板一绳。原两料批、一次修订与撤架同一真实原生事务，提交后同人回读；原已开始不换线、旧 D1 私滤架、双人和南崖不动，不加权或开水。未运行。
   - [#955](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/955) 已合：正式溪湾原邮务已装时，原 #516 邮台只退本人指定原号的封件、已盖未收件或真追回件；提交正读后报实退，旧号不会动新件，撤去邮工许可仍可还原件。不自动换线，不加入口、公水或奖励；未运行。
   - [#872](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/872) 已合：只给同号已准备的原 D1 实装真出工回执。实际原首水和本人的同批已用材料本来已提交，不重开水、不发奖。[#873](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/873) 保留旧缺准备/退换回补先走原核法；未运行。
   - [#929](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/929) 已合：原溪湾 D1 选石材时，准备和装板仅核本人从原(30,14)石料点领到的两件各一份的原批，同号原单实扣后两份均为零，来源和不同账本修订能查。不新增采集、地图物、开闸、入口或奖励；原绳和旧回补不变。仅独立静审，未运行。
