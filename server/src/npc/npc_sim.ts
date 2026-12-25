@@ -31,6 +31,7 @@ import { LIVING_NPC_FAR_DISTANCE, LIVING_NPC_FAR_RATE_HZ, LIVING_NPC_MAX_ACTIVE 
 import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow, NpcStage } from './livingworld_types.ts';
 import type { CommittedOrdinarySeatXp, LifeState } from './npc_life.ts';
 import type { NativeMixedBreedRoster } from './breed_driver.ts';
+import type { OrdinaryNativeComponentStamp } from './npc_breed.ts';
 import {
   NPC_CLASS_IDS,
   accrueClassXp,
@@ -499,6 +500,10 @@ export interface NpcSim {
   flush(nowMs: number): void;
   agentViews(): NpcAgentView[];
   activeBodyOf(npcId: string): NpcActiveBody | null;
+  /** Internal load-time modular identity; does not authorize a viewer. */
+  pinOriginalOrdinaryComponentBody?(npcId: string): Readonly<{
+    stamp: OrdinaryNativeComponentStamp; stage: 'CHILD' | 'ADULT'; current(): boolean;
+  }> | null;
   /** 仅普通子代内核原以 CHILD 载入、已成年且仍有实际身体的同一出生 ID。 */
   hotAdultBirthBodyOf(room: string, npcId: string): NpcActiveBody | null;
   /** Native child hook seals only results from its fully successful attached tick. */
@@ -650,6 +655,10 @@ export function createNpcSim(
     ordinaryGuardedThreat?: NpcGuardedThreatRead;
     nightWatch?: NightWatch;
     residentPath?: ResidentPath;
+    ordinaryComponents?: {
+      roomId: string;
+      stampOf(row: NpcRow): OrdinaryNativeComponentStamp | null;
+    };
     ordinarySeatXp?: {
       roomId: string;
       lifeOf(row: NpcRow): Readonly<LifeState> | undefined;
@@ -677,6 +686,8 @@ export function createNpcSim(
   const ordinarySeatXp = opts.leashAll === true ? undefined : opts.ordinarySeatXp;
   const ordinaryBirthStage = opts.leashAll === true ? opts.ordinaryBirthStage : undefined;
   const ordinaryMeal = opts.leashAll === true ? undefined : opts.ordinaryOriginalMeal;
+  const ordinaryComponents = opts.ordinaryComponents;
+  const componentStamps = ordinaryComponents === undefined ? null : new WeakMap<Agent, OrdinaryNativeComponentStamp>();
   type MealTicket = Readonly<{ seat: string; beganAt: number; untilMs: number }>;
   const originalMeal = ordinaryMeal === undefined ? null : new WeakMap<Agent, MealTicket>();
   let roomId = '';
@@ -921,6 +932,14 @@ export function createNpcSim(
     };
   }
 
+  function componentStampOf(row: NpcRow): OrdinaryNativeComponentStamp | null {
+    if (!ordinaryComponents || ordinaryComponents.roomId !== roomId || row.roomId !== roomId) return null;
+    try {
+      const stamp = ordinaryComponents.stampOf(row);
+      return stamp?.roomId === roomId && stamp.npcId === row.npcId ? stamp : null;
+    } catch { return null; }
+  }
+
   function agentFromRow(row: NpcRow, nowMs: number, prev: Agent | undefined): Agent {
     const brain = readBrain(row.state);
     const c = port.townCenter();
@@ -958,6 +977,8 @@ export function createNpcSim(
       lastPersistMs: nowMs, persistedX: x, persistedY: y, levelUpDirty: false, holdUntilMs: keep ? prev.holdUntilMs : 0,
       talkSocialTarget: null, gone: false,
     };
+    const componentStamp = componentStamps === null ? null : componentStampOf(row);
+    if (componentStamp !== null) componentStamps?.set(agent, componentStamp);
     const bornAtMs = craftBirthClock(birth);
     if (confirmedBirthNpcId !== null && bornAtMs !== null) {
       craftBirthMarks?.set(agent, { roomId, birthNpcId: confirmedBirthNpcId, bornAtMs, cancelled: false });
@@ -2573,6 +2594,7 @@ export function createNpcSim(
       // A same-seat ID or an old work timer alone cannot prove either person.
       const incoming = progress.currentLife;
       let confirmed = false;
+      let incomingComponent: OrdinaryNativeComponentStamp | null = null;
       if ((priorProjection || priorWork) && incoming !== undefined &&
           incoming.generation === progress.previousLife.generation + 1 &&
           incoming.bornAtMs > progress.previousLife.bornAtMs) {
@@ -2580,6 +2602,7 @@ export function createNpcSim(
           const live = store.getNpc(progress.seatId);
           confirmed = live !== null && live.npcId === a.npcId && live.roomId === roomId && live.stage === 'ADULT' &&
             live.level === progress.level && live.xp === progress.xp && sameSeatLife(incoming, ordinarySeatXp.lifeOf(live));
+          if (confirmed && live !== null && componentStamps !== null) incomingComponent = componentStampOf(live);
         } catch {
           // Do not cancel or re-key an original craft on an unconfirmed handover read.
         }
@@ -2602,6 +2625,13 @@ export function createNpcSim(
       a.projectedSeatLife = progress.currentLife ?? null;
       a.level = progress.level;
       a.xp = progress.xp;
+      // Do not re-key an old body's cosmetic data on an XP-only fallback.
+      // Only the already-confirmed incoming original person can replace it.
+      if (componentStamps !== null) {
+        if (confirmed && incoming !== undefined && incomingComponent && incomingComponent.seatGeneration === incoming.generation &&
+            incomingComponent.seatTransferAtMs === incoming.bornAtMs) componentStamps.set(a, incomingComponent);
+        else componentStamps.delete(a);
+      }
     },
 
     flush(nowMs: number): void {
@@ -2616,6 +2646,19 @@ export function createNpcSim(
     activeBodyOf(npcId: string): NpcActiveBody | null {
       const a = agents.find(agent => agent.npcId === npcId && !agent.gone && agent.hp > 0 && agent.stage !== 'RETIRED');
       return a ? { npcId: a.npcId, stage: a.stage, x: a.x, y: a.y } : null;
+    },
+
+    pinOriginalOrdinaryComponentBody(npcId: string) {
+      if (componentStamps === null || ordinaryComponents?.roomId !== roomId) return null;
+      const live = agents;
+      const a = live.find(actor => actor.npcId === npcId && !actor.gone && actor.hp > 0);
+      if (!a || (a.stage !== 'CHILD' && a.stage !== 'ADULT')) return null;
+      const stamp = componentStamps.get(a);
+      if (!stamp || stamp.npcId !== npcId || stamp.roomId !== roomId) return null;
+      const { stage, x, y } = a;
+      const current = () => agents === live && live.includes(a) && componentStamps.get(a) === stamp &&
+        a.npcId === npcId && a.stage === stage && a.x === x && a.y === y && !a.gone && a.hp > 0;
+      return current() ? Object.freeze({ stamp, stage, current }) : null;
     },
 
     hotAdultBirthBodyOf(room: string, npcId: string): NpcActiveBody | null {

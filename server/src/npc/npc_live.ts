@@ -70,7 +70,7 @@
  */
 
 import { canFenceOriginalOrdinaryNpcJamConnection, fenceOriginalOrdinaryNpcJamConnection,
-  type SqlConnection } from '../db/driver.sqlite.ts';
+  hasOriginalNodeSqliteAdapter, type SqlConnection } from '../db/driver.sqlite.ts';
 import { carryOriginalLivingBountyRead, isLazyLivingWorldStoreOf } from '../db/livingworld_lazy_store.ts';
 import { LIVING_WORLD_DDL } from '../db/livingworld_schema.ts';
 import { createMemoryLivingWorldStore } from '../db/livingworld_memory_store.ts';
@@ -91,8 +91,9 @@ import { NPC_CLASS_IDS, accrueClassXp, applyNpcXp } from './npc_progression.ts';
 import {
   confirmsCommittedOrdinaryBornRetirement, confirmsCurrentOrdinaryGrownAdult, confirmsCurrentOrdinaryNewborn, forwardSeatPerson,
   confirmsOriginalOrdinaryBornHotWork, isBoundOrdinaryFileNpcRoom, readBreedState, readCurrentOrdinaryBornWorkPreference,
-  readForwardResidentBirth,
+  readForwardResidentBirth, captureOriginalOrdinaryComponentStamp, readOriginalOrdinaryComponentBasis,
 } from './npc_breed.ts';
+import type { OrdinaryBornComponentCandidates } from './ordinary_born_component_candidates.ts';
 import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import {
   NPC_CRAFT_XP, NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
@@ -186,6 +187,11 @@ export interface NpcLive {
   breedStats(): BreedDriverStats | null;
 }
 
+/** Server-private reusable component basis. Not a visual binding or wire field. */
+export type OrdinaryNativeComponentBasisView = Readonly<{
+  npcId: string; stage: 'CHILD' | 'ADULT'; components: OrdinaryBornComponentCandidates;
+}>;
+
 type NativeSource = Readonly<{
   roomId: string;
   world: NpcLiveWorld;
@@ -195,6 +201,7 @@ type NativeSource = Readonly<{
   hotAdultBirthBodyOf(npcId: string): NpcActiveBody | null;
   bindCraftAttachment(current: () => boolean): void;
   hotAdultCraftOf(npcId: string): HotAdultCraftCompletion | null;
+  ordinaryComponentOf?(npcId: string, inFrame: () => boolean): OrdinaryNativeComponentBasisView | null;
 }>;
 const nativeSources = new WeakMap<NpcLive, NativeSource>();
 const hotCraftStore = new WeakMap<LivingWorldStore, Readonly<{ roomId: string; conn: SqlConnection }>>();
@@ -253,6 +260,11 @@ export function bindNativeNpcPresence(live: NpcLive, world: WorldSim, store: Liv
   return Object.freeze({
     inFrame,
     bodyOf: (npcId: string, frame: number) => inFrame(frame) ? source.bodyOf(npcId) : null,
+    ...(source.ordinaryComponentOf === undefined ? {} : {
+      ordinaryComponentBasisOf(npcId: string, frame: number): OrdinaryNativeComponentBasisView | null {
+        return inFrame(frame) ? source.ordinaryComponentOf?.(npcId, () => inFrame(frame)) ?? null : null;
+      },
+    }),
     hotAdultBirthMatchesWire(npcId: string, frame: number, x: number, y: number): boolean {
       if (!attachment.ranInFrame(frame, source.lastStepFrame())) return false;
       const body = source.hotAdultBirthBodyOf(npcId);
@@ -565,11 +577,18 @@ export function createNpcLive(
   });
   /* 类型标注不能省:两个实例的「谁在问」反查都引用自己(惰性,只在 tick 里被调用),没有标注 TS 推不出类型。 */
   const ordinaryFile = isBoundOrdinaryFileNpcRoom(base, roomId);
+  const componentPort = ordinaryFile ? hotCraftStore.get(base) : undefined;
+  const componentConn = componentPort !== undefined && componentPort.roomId === roomId && hasOriginalNodeSqliteAdapter(componentPort.conn)
+    ? componentPort.conn : undefined;
+  const ordinaryComponents = componentConn === undefined ? undefined : {
+    roomId, stampOf: captureOriginalOrdinaryComponentStamp,
+  };
   const hasOriginalFileSeat = ordinaryFile && hotCraftStore.get(base)?.roomId === roomId;
   const guards = ordinaryFile && nightClock !== undefined ? defs.filter(d => d.id === 'npc_ruins_guard') : [];
   const guard = guards.length === 1 ? guards[0] : undefined;
   const ordinaryOpts = ordinaryFile ? {
     ordinaryCraftHomeRoom: roomId,
+    ...(ordinaryComponents === undefined ? {} : { ordinaryComponents }),
     ordinarySeatXp: {
       roomId,
       lifeOf: (row: NpcRow) => row.roomId === roomId && row.stage === 'ADULT' && roster.has(row.npcId)
@@ -734,6 +753,7 @@ export function createNpcLive(
   /* 孩子内核:名册视图 `kidStore` 一开始是空的,所以这里不 `load`;孩子入册(`admit`)才载入,没有孩子就一拍都不跑。 */
   const kidSim: NpcSim = createNpcSim(kidStore, portOf(askerIn(() => kidSim.agentViews())), {
     leashAll: true,
+    ...(ordinaryComponents === undefined ? {} : { ordinaryComponents }),
     ...(nativeDialogue === undefined ? {} : {
       ordinaryBirthStage: { roomId, birthOf: readForwardResidentBirth,
         ...(canReadHotCraft === undefined || readHotCraftCounts === undefined ? {} : {
@@ -1045,6 +1065,24 @@ export function createNpcLive(
       if (canReadHotCraft === undefined || health.failing || roster.has(npcId) || !kidRoster.has(npcId)) return null;
       return kidSim.hotAdultCraftCompletionOf?.(roomId, npcId) ?? null;
     },
+    ...(componentConn === undefined ? {} : {
+      ordinaryComponentOf(npcId: string, inFrame: () => boolean): OrdinaryNativeComponentBasisView | null {
+        try {
+          const original = roster.has(npcId), younger = kidRoster.has(npcId);
+          if (original === younger || nativeJamWriteHeld || health.failing || !inFrame() ||
+              craftOwner?.() !== true || hotCraftStore.get(base) !== componentPort) return null;
+          const brain = original ? sim : kidSim;
+          const body = brain.pinOriginalOrdinaryComponentBody?.(npcId);
+          if (!body) return null;
+          const current = () => !nativeJamWriteHeld && !health.failing && inFrame() &&
+            craftOwner?.() === true && hotCraftStore.get(base) === componentPort &&
+            roster.has(npcId) === original && kidRoster.has(npcId) === younger && body.current();
+          if (!current()) return null;
+          const components = readOriginalOrdinaryComponentBasis(base, componentConn, body.stamp, body.stage);
+          return components && current() ? Object.freeze({ npcId, stage: body.stage, components }) : null;
+        } catch { return null; }
+      },
+    }),
   });
   return live;
 }
