@@ -742,6 +742,26 @@ async function main(): Promise<void> {
     }
   });
 
+  await atest('FND134-8c ★★ 一直被拒的客户端:重试次数要累加(打开即归零不能让退避失效)', async () => {
+    const a = assemble({ roomId: 'r134backoff', ownerId: 'o', sizeCells: 32 });
+    const srv = await startWsServer({ port: 0, room: a.runtime as never, frameMs: 20, onLog: () => undefined });
+    const session = createSession({
+      url: `ws://127.0.0.1:${srv.port}/ws?userId=u_nope134backoff`,
+      store: new ClientStateStore(),
+      autoReconnectMs: 5,
+      reconnectMaxMs: 40,
+      events: { onFrame: () => undefined },
+    });
+    try {
+      await waitUntil(() => session.retryCount >= 3, WS_HANDSHAKE_BUDGET_MS,
+        '连续被拒时重试次数累加到 3', () => ({ retryCount: session.retryCount, rejects: session.rejectedFrames }));
+      ok(session.rejectedFrames >= 2, '前提:确实是反复被服务端拒绝,不是连不上');
+    } finally {
+      try { session.close(); } catch { /* 已关 */ }
+      await withTimeout(srv.close(), 3000, '服务端 close').catch(() => undefined);
+    }
+  });
+
   await atest('FND134-9 ★ describeReject:老服务端只给 reason 也不许丢原因', async () => {
     const old = describeReject({ t: 'reject', reason: '房间已满' });
     ok(old.includes('房间已满'), `★ 只有 reason 的老报文必须把**原因**带出来:实得 ${JSON.stringify(old)}`);
