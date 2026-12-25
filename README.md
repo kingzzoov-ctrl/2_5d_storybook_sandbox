@@ -457,7 +457,7 @@ node scripts/typecheck-baseline-audit.ts           # 类型检查**基线锁**(�
 node scripts/typecheck-baseline-audit.ts --update  # 修掉类型错误后刷新基线
 ```
 
-**依赖**:门禁与测试按「不装依赖也能跑」设计(只用 Node 内置模块 + 原生 `.ts` 类型擦除),直接 `node tests/WS-06.test.ts` 即可。要**玩**或**构建客户端**才需要 `npm install`:`three`、`colyseus`、`@colyseus/schema`、`better-sqlite3` 是 `optionalDependencies`,`typescript`、`vite` 是 `devDependencies`;默认存档走 Node 内置 `node:sqlite`,不依赖 `better-sqlite3`。
+**依赖**:门禁与测试按「不装依赖也能跑」设计(只用 Node 内置模块 + 原生 `.ts` 类型擦除),直接 `node tests/WS-06.test.ts` 即可。要**玩**或**构建客户端**才需要 `npm install`:`three`、`colyseus`、`@colyseus/schema`、`better-sqlite3`、`ws` 是 `optionalDependencies`,`typescript`、`vite` 是 `devDependencies`;默认存档走 Node 内置 `node:sqlite`,不依赖 `better-sqlite3`。
 
 运行 `.ts` 需要带 TypeScript 类型擦除的 Node:`package.json` 的 `engines` 要求 ≥ 22.6.0,Node 24 默认就有,部分 22.x 构建没有 —— 跑不起来先换 Node 24。
 
