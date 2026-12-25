@@ -295,7 +295,7 @@
 
 **河原本人首磨四段：** [#845](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/845) 按窄批准已合：独立新私档只登记本人原首渡 G、H/F 与 M/N 实察、本人 J 原五粒分签、两侧实付磨粉原凭据四段。原普通/旧 W0/W1/K 选项不并装或借权，正式全章为空、无新奖励或通行，未启用或运行。
 
-**河原本人第二磨：** [#945](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/945) 已合：同访同分签的本人去另一台实磨，原第二份粉正提交并发布后，才另核本人第四段。不确定只查原单，不重扣；依旧仅 #845 已选私版，未启用。 [#983](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/983) 只修此私版的真实 SQLite 事务，状态不明停写。[#984](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/984) 本人四段都要在原站实际站稳才可登记；真实扣粮、出粉和分别查秤／查章不变。
+**河原本人第二磨：** [#945](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/945) 已合：同访同分签的本人去另一台实磨，原第二份粉正提交并发布后，才另核本人第四段。不确定只查原单，不重扣；依旧仅 #845 已选私版，未启用。 [#983](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/983) 只修此私版的真实 SQLite 事务，状态不明停写。[#984](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/984) 本人四段都要在原站实际站稳才可登记；真实扣粮、出粉和分别查秤／查章不变。 [#1008](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1008) 已合：仅原 #845 已选专档的服务器内部本人只读，在同一真访核原九地页、屋顶、水层、本人身体和两条原高岸陆路（36／48 格边），本人身份或原生来源不明时不返回；既有首磨章读不到则留空。不是本人已经走过、读牌、结章或 K 转运的凭据；未接手机／正式入口、未运行。
 
 **原生儿童本人到龄：** [#821](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/821) 已合：原普通已证出生后辈在原生当前同房、同出生时钟及两亲本人记录均对上且无同号冷档时，只在原事务更新当前阶段，保留其余最新数据。仅静审，未运行。
 
