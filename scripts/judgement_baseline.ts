@@ -475,6 +475,15 @@ export const JUDGEMENT_BASELINE: readonly BaselineEntry[] = [
       + '检测器只在 spawn 之后 20 行内找 status / error / signal / killed,'
       + '这套件用事件回调加 Promise 把退出码送到了更远处,不是静默假绿。',
   },
+  {
+    detector: 'C',
+    file: 'tests/WS-07.test.ts',
+    needle: 'bcreateSession\\b[^}]*\\}\\s*from',
+    verdict: '假阳性',
+    reason:
+      '2026-12-25 核过:这是对单个已知文件 `client/src/main.ts` 的正向断言(要求它具名导入 `createSession` 并实际调用装配),'
+      + '不是依赖图遍历。main 改成裸导入或动态 import 时这条直接变红,不会静默放过 ⇒ 「未覆盖裸导入与动态 import」不适用。',
+  },
 ];
 
 /**
