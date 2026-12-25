@@ -474,6 +474,9 @@ function referencedBy(target: string, froms: string[], self: string): string[] {
   /* ── (2) `/^export /m` 门禁的漏判面 ── */
   const gateMiss: string[] = [];
   for (const f of prodFiles) {
+    /* 声明文件不产出运行时代码,谈不上「接没接线」;它的 export 只能缩进写在 `declare module` 里
+     * (顶层一写 export,就不再是环境声明)。所以跳过它不算静默漏判。 */
+    if (f.endsWith('.d.ts')) continue;
     const r = relOf(f);
     const s = text.get(r) ?? readFileSync(f, 'utf8');
     if (!/\bexport\b/.test(s)) continue;
