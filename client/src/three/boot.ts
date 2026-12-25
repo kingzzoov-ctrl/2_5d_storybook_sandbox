@@ -232,6 +232,7 @@ import {
 /* ★ WS-FND-113:`PredictedPose` 只是**类型** ⇒ `import type`(渲染层不臆测它的形状,
    更不反向驱动预测器:它每帧"拉一次、画出来",仅此而已)。 */
 import type { PredictedPose } from '../net/predictor.ts';
+import { NPC_ART_CENTER_Y, NPC_ART_HEIGHT_RATIO, npcArtScale, npcArtUrl } from '../stage/npc_art.ts';
 /* task-83:玩家可见物。位置来源**唯一** —— 权威状态经 `telegraphCenterOf`,
    本文件只把那个位置翻译成 three 的摆放参数(纯逻辑在 `stage/assembly_math.ts`)。 */
 
@@ -524,6 +525,11 @@ export const NPC_TALK_RADIUS_CELLS = 2.5;
  * ⇒ **临时**用它,如实标注:这是占位,不是"NPC 的美术"。
  *   正确的收尾是让美术给 NPC 单独一段号段(与 `VEGETATION_IDS` 那条注释同一个结论)。
  * 判据 `WS-FND-188` 钉住 `cellIndexFromId(532) >= 0`:图集里没这一格会当场红。
+ *
+ * ## 现状
+ * 居民先按 id 取图集的角色帧,取不到才退回 532(见 `planNpcSprites`)。
+ * 16 位故事居民另有原画整图(`stage/npc_art.ts`,判据 `WS-FND-843`),原画到货后盖过图集格;
+ * 原画在途或加载失败时仍画图集格。其余居民照旧画图集格。
  */
 export const NPC_SPRITE_ITEM_ID = 532;
 
@@ -1000,6 +1006,37 @@ export function boot(container: HTMLElement): BootHandle {
     return made;
   };
 
+  /* ── 居民原画(`stage/npc_art.ts`):按 id 懒加载,一位一张贴图、一份材质 ──
+     高清原画是缩小显示的,不沿用图集那套最近邻 ⇒ 线性采样加 mipmap。
+     值为 `null` = 在途或加载失败:调用方继续画图集占位,且不重复发请求。 */
+  type NpcArt = { material: THREE.SpriteMaterial; width: number; height: number; centerY: number };
+  const npcArt = new Map<string, NpcArt | null>();
+  let npcArtClosed = false;
+  const npcArtOf = (id: string): NpcArt | null => {
+    const hit = npcArt.get(id);
+    if (hit !== undefined) return hit;
+    const url = npcArtUrl(id);
+    if (url === null || typeof Image === 'undefined') return null;
+    npcArt.set(id, null);
+    const img = new Image();
+    img.onload = () => {
+      if (npcArtClosed) return;
+      const size = npcArtScale(img.naturalWidth, img.naturalHeight, CHARACTER_SIZE_WORLD * NPC_ART_HEIGHT_RATIO);
+      if (size === null) return;
+      const tex = new THREE.Texture(img);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.magFilter = THREE.LinearFilter;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.needsUpdate = true;
+      const material = new THREE.SpriteMaterial({ map: tex, transparent: true });
+      material.color.copy(propTint);
+      npcArt.set(id, { material, width: size.x, height: size.y, centerY: NPC_ART_CENTER_Y });
+      refreshNpcSprites();
+    };
+    img.src = url;
+    return null;
+  };
+
   /* ── 立牌表:key → 块数据(立牌的**来源**)与 key → 已建的 Sprite ── */
   const propChunks = new Map<string, ChunkInput>();
   const propsByChunk = new Map<string, THREE.Sprite[]>();
@@ -1344,7 +1381,7 @@ export function boot(container: HTMLElement): BootHandle {
    *
    * 用 DOM 标签而不是精灵子节点:立牌没有旋转,局部 y 轴不是屏幕的「上」,挂子节点会偏;
    * DOM 标签每帧用相机把头顶位置投影到屏幕,字永远是正的、清晰的,也不占 draw call。
-   * 头顶 = 立牌位置沿**相机的上方向**抬 `0.85 × 立牌边长`(图集锚点距底 15%)。
+   * 头顶 = 立牌位置沿**相机的上方向**抬 `比例 × 立牌高`:图集立牌用下面的 `NAMEPLATE_HEAD_RATIO`,原画立牌按整图高度(`headRatioOf`)。
    */
   const nameplateLayer = document.createElement('div');
   nameplateLayer.id = 'nameplates';
@@ -1355,6 +1392,9 @@ export function boot(container: HTMLElement): BootHandle {
   const nameplates = new Map<string, HTMLDivElement>();
   /** 头顶位置 = 立牌边长 × 本系数(沿相机上方向)。0.85 是整帧顶端;人物只占下半部分,取 0.55。 */
   const NAMEPLATE_HEAD_RATIO = 0.55;
+  /* 原画立牌锚在脚底、图又裁到了头顶,名牌与头顶标记要按整图高度摆;图集立牌没有这个值,仍用上面的比例。 */
+  const headRatioOf = (sp: { userData: Record<string, unknown> }): number =>
+    typeof sp.userData.headRatio === 'number' ? sp.userData.headRatio : NAMEPLATE_HEAD_RATIO;
   const npVec = new THREE.Vector3();
   const npUp = new THREE.Vector3();
   const npHead = new THREE.Vector3();
@@ -1384,7 +1424,7 @@ export function boot(container: HTMLElement): BootHandle {
     if (!sp.visible || text === '') return false;
     npUp.setFromMatrixColumn(camera.matrixWorld, 1);
     /* 图集帧上下有留白,人物本体只占下半部分:按整帧顶端(0.85)算会让牌子飘在空地里。 */
-    npHead.copy(sp.position).addScaledVector(npUp, sp.scale.y * NAMEPLATE_HEAD_RATIO);
+    npHead.copy(sp.position).addScaledVector(npUp, sp.scale.y * headRatioOf(sp));
     npVec.copy(npHead).project(camera);
     const x = ((npVec.x + 1) / 2) * window.innerWidth;
     const y = ((1 - npVec.y) / 2) * window.innerHeight;
@@ -1521,9 +1561,14 @@ export function boot(container: HTMLElement): BootHandle {
     const seen = new Set<string>();
     for (const p of plan) {
       seen.add(p.id);
-      if (p.atlasCell < 0) continue;      /* 图集里没有这一格 ⇒ 跳过,不错位取样 */
-      if (!propAtlasReady || propAtlasImg === null) continue;
-      const material = propMaterialOf(propAtlasImg, p.atlasCell);
+      /* 16 位故事居民优先用原画整图;不是这 16 位、或原画还没到货 ⇒ 仍走图集那一格。 */
+      const art = npcArtOf(p.id);
+      let material = art === null ? null : art.material;
+      if (material === null) {
+        if (p.atlasCell < 0) continue;      /* 图集里没有这一格 ⇒ 跳过,不错位取样 */
+        if (!propAtlasReady || propAtlasImg === null) continue;
+        material = propMaterialOf(propAtlasImg, p.atlasCell);
+      }
       if (material === null) continue;
       let sp = npcSprites.get(p.id);
       if (sp === undefined) {
@@ -1541,7 +1586,11 @@ export function boot(container: HTMLElement): BootHandle {
         const z = zAt.get(`${Math.floor(p.x + 0.5)},${Math.floor(p.y + 0.5)}`) ?? 0;
         sp.position.set(p.x + 0.5, p.y + 0.5, z);
       }
-      sp.scale.set(CHARACTER_SIZE_WORLD, CHARACTER_SIZE_WORLD, 1);
+      /* 原画异步到货时立牌可能已按图集占位建好 ⇒ 材质、锚点、尺寸每次刷新都对齐。 */
+      sp.material = material;
+      sp.center.set(SPRITE_CENTER_X, art === null ? SPRITE_CENTER_Y : art.centerY);
+      sp.userData.headRatio = art === null ? undefined : 1 - art.centerY;
+      sp.scale.set(art?.width ?? CHARACTER_SIZE_WORLD, art?.height ?? CHARACTER_SIZE_WORLD, 1);
       sp.visible = true;
     }
     for (const [id, sp] of npcSprites) {
@@ -3342,6 +3391,7 @@ export function boot(container: HTMLElement): BootHandle {
     spriteFx.setTint(l.spriteTint[0], l.spriteTint[1], l.spriteTint[2]);
     propTint.setRGB(l.spriteTint[0], l.spriteTint[1], l.spriteTint[2], THREE.SRGBColorSpace);
     for (const m of propMaterials.values()) m.color.copy(propTint);
+    for (const a of npcArt.values()) a?.material.color.copy(propTint);
     /* ★ WS-FND-471:批层的材质是它自己建的(不在 `propMaterials` 里),夜里得另接一句,否则批里的树夜里仍是白亮度。
        上面那句原样保留(188 / 215 钉着它的文本)。层会记住最近一次乘色,新建的格以它出生。 */
     propLayer?.setTint(propTint);
@@ -3418,7 +3468,7 @@ export function boot(container: HTMLElement): BootHandle {
       /* 黄问号只留给可交的固定差事。否则原本由悬赏「可交」占优的位置用蓝卷轴,接取与交付都从悬赏板走。 */
       const fixedTurnIn = questOffer.canTurnIn || storyOffer.canTurnIn;
       const mark = npcFacts.canTurnIn && !fixedTurnIn ? NpcMark.SCROLL : pickNpcMark(npcFacts);
-      const lift = sp.scale.y * NAMEPLATE_HEAD_RATIO + NPC_MARK_LIFT;
+      const lift = sp.scale.y * headRatioOf(sp) + NPC_MARK_LIFT;
       markLayer?.add(mark, sp.position.x + cam[4] * lift, sp.position.y + cam[5] * lift, gz + cam[6] * lift, i * 1.7);
     }
     /* ★ WS-FND-243:Boss 立牌与居民同一套做法(滑行 → 摆位 → 步态 → 阴影),必须夹在 NPC 登记之后、阴影层收尾之前:
@@ -4277,6 +4327,9 @@ export function boot(container: HTMLElement): BootHandle {
         m.dispose();
       }
       propMaterials.clear();
+      npcArtClosed = true;
+      for (const a of npcArt.values()) { a?.material.map?.dispose(); a?.material.dispose(); }
+      npcArt.clear();
       spriteFx.dispose();
       contactShadows?.dispose();
       markLayer?.dispose();
