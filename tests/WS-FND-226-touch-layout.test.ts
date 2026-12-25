@@ -56,6 +56,11 @@ class FakeEl {
   }
   appendChild(c: FakeEl): FakeEl { c.parent = this; this.children.push(c); return c; }
   append(...cs: FakeEl[]): void { for (const c of cs) this.appendChild(c); }
+  replaceChildren(...cs: FakeEl[]): void {
+    for (const c of this.children) c.parent = null;
+    this.children = [];
+    this.append(...cs);
+  }
   setAttribute(k: string, v: string): void { this.attrs[k] = v; }
   addEventListener(type: string, fn: FakeHandler): void {
     this.handlers.set(type, [...(this.handlers.get(type) ?? []), fn]);
