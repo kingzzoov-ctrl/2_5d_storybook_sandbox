@@ -2,6 +2,9 @@
  * verifies admissions; this assembly opens no sockets and creates no credential. */
 import { randomUUID } from 'node:crypto';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
+import { decodePacket,PacketOp,quantizePos,dequantizePos } from '../../../shared/net/delta.ts';
+import { EntityKind } from '../../../shared/types/wire.ts';
+import { captureOriginalOrchardHighBankAxes } from '../world/r2_original_orchard_high_bank_axes.ts';
 import type { OriginalCreekMeterGuideObservation,OriginalOwnFormalRegion,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
 import type { OriginalCreekWorkingMeterGuideState } from '../../../shared/types/r2_original_creek_working_meter_guide.ts';
 import { ORCHARD_DAY_SHIFTS } from './r2_orchard_shifts.ts';
@@ -2710,6 +2713,102 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         Object.freeze({status:'second-original-mill-paid-and-own-milestone' as const,scale,chapter}):pending;
     }catch{return invoked?next:refused;}
   }
+  /** Only the already selected #845 owner and current native Orchard visit.
+   * The original room, body, writer, frame and 9 live pages are observed; no
+   * C/S carrier, route grant, step, checkpoint or new room is attached here. */
+  function readOwnOrchardHighBankRoutes(s:S){
+    try{
+      if(formal!==null||chapterSelection===null||!chapterPin||chapterPin.ownerId!==ownerId||
+        !chapterScope||!high||!orchardChapter||!protectFreshWorlds||placing||transferring||draining||
+        arrivalUnconfirmed||readOrchardSaveHold?.()!==false||!hasOriginalNodeSqliteAdapter(db)||
+        dawnCreekTransactionState(db)!=='idle'||!validSave()||!ownsInstallation('ready'))return null;
+      const chapter=orchardChapter,a=seat(s);
+      if(!a||a.actorId!==ownerId||a.region!==orchard||!Number.isSafeInteger(a.visit)||a.visit<2)return null;
+      const actor=a.actorId,visit=a.visit,scopeAt=chapterScope,w=high.world,rr=high.room,store=writers.adapters[orchard];
+      const body=w.physics.bodies.get(actor),known=bodies.get(actor),member=rr.members.get(actor),
+        vitality=w.vitalsOf(actor),state=rr.state,frame=w.frame,tick=state.meta.tick;
+      const physics=w.physics,grid=w.grid,fluid=w.fluid,player=rr.playerState(actor);
+      if(!body||body.id!==actor||body.radius!==RADIUS_PLAYER||!known||known.body!==body||
+        known.region!==orchard||known.visit!==visit||!member||!member.connected||member.userId!==actor||
+        !vitality||!Number.isFinite(vitality.hp)||vitality.hp<=0||vitality.downed||!player||
+        rr.members.size!==1||w.playerCount!==1||rr.id!==scopeAt.roomId||w.roomId!==scopeAt.roomId||
+        rr.db!==store||rr.worldSaveHost!==w||SqliteDb.prototype.connection.call(store)!==db)return null;
+      const pose=Object.freeze({x:body.x,y:body.y,z:body.z});
+      if(![pose.x,pose.y,pose.z,body.vz].every(Number.isFinite)||pose.x<0||pose.x>=48||pose.y<0||pose.y>=30||
+        !Number.isSafeInteger(frame)||frame<0||!Number.isSafeInteger(tick)||tick<0)return null;
+      const velocity=body.vz,mode=body.state,carried=body.carriedBy,carrying=body.carrying,worldMode=w.bodyStateOf(actor),
+        hp=vitality.hp,native=rr.pinOriginalDetachedLowlandsActor(store,w,actor),
+        durable=bridge.pinOriginalPublishedVisit(actor,orchard,visit,ORCHARD_MAP),
+        writer=writers.pinOriginalPublishedWriter(actor,orchard,visit);
+      const dataVersion=db.get('PRAGMA main.data_version',[])?.data_version,
+        changes=db.get('SELECT total_changes() AS observed',[])?.observed;
+      if(!native||!durable||!writer||typeof dataVersion!=='number'||!Number.isSafeInteger(dataVersion)||
+        typeof changes!=='number'||!Number.isSafeInteger(changes)||changes<0)return null;
+      const dryPose=()=>{
+        const x=Math.floor(pose.x),y=Math.floor(pose.y),f=grid.fieldsAt(x,y),j=fluid.index(x,y);
+        return mode===BodyState.NORMAL&&worldMode===BodyState.NORMAL&&carried===null&&carrying===null&&
+          pose.z===0&&velocity===0&&f.elev===Elevation.GROUND&&f.base===BaseFluid.GRASS&&
+          f.floor===2&&f.obj===0&&canEnter(null,f,0)&&!grid.isSolidAt(x,y)&&
+          fluid.elev[j]===f.elev&&fluid.base[j]===f.base&&fluid.solid[j]===0&&fluid.amount[j]===0&&
+          physics.groundZAt(pose.x,pose.y)===0&&!physics.isBlockedAt(pose.x,pose.y,RADIUS_PLAYER);
+      };
+      const captured=captureOriginalOrchardHighBankAxes(w),settledDry= dryPose();
+      if(!captured||captured.frame!==frame||orchardResidents!==ORCHARD_FIRST_ROSTER)return null;
+      // Read the existing live roster, not the ordinary static npcFrame()
+      // home fallback. An absent actual resident is never drawn at its home.
+      const readPeople=()=>{
+        const live=w.npcWirePositions(),list:{id:string;name:string;x:number;y:number}[]=[];
+        if(live===null)return null;
+        for(const p of live){
+          const rows=ORCHARD_FIRST_ROSTER.adults.filter(n=>n.id===p.id);
+          if(rows.length!==1||list.some(n=>n.id===p.id)||![p.x,p.y].every(Number.isFinite)||
+            p.x<0||p.x>=48||p.y<0||p.y>=30)return null;
+          list.push(Object.freeze({id:p.id,name:rows[0].name,x:p.x,y:p.y}));
+        }
+        return Object.freeze(list);
+      };
+      const people=readPeople(),bytes=rr.snapshotFor(actor),pkt=decodePacket(bytes);
+      const roomsSeen=pkt.upserts.filter(e=>e.kind===EntityKind.ROOM),playersSeen=pkt.upserts.filter(e=>e.kind===EntityKind.PLAYER);
+      const f=playersSeen[0]?.fields,q=(x:number)=>dequantizePos(quantizePos(x));
+      if(!people||pkt.op!==PacketOp.FULL||pkt.tick!==tick||pkt.removed.length!==0||
+        roomsSeen.length!==1||roomsSeen[0].id!==rr.id||playersSeen.length!==1||playersSeen[0].id!==actor||
+        f?.x!==q(pose.x)||f?.y!==q(pose.y)||f?.z!==q(pose.z))return null;
+      const peopleKey=JSON.stringify(people),journal=chapter.actions.readOwn(s);
+      const chapterRead=journal.status==='own-orchard-first-milestones'&&journal.visit===visit?journal:null;
+      const current=()=>{
+        try{
+          const v=w.vitalsOf(actor);
+          return !retired&&!placing&&!transferring&&!draining&&!arrivalUnconfirmed&&canWrite()&&
+            readOrchardSaveHold?.()===false&&chapterPin!.current(false)&&dawnCreekTransactionState(db)==='idle'&&
+            ownsChapterEdition()&&ownsInstallation('ready')&&db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&
+            db.get('SELECT total_changes() AS observed',[])?.observed===changes&&orchardChapter===chapter&&
+            chapterScope===scopeAt&&runtime(orchard)===rr&&sim(orchard)===w&&rr.status===RoomStatus.OPEN&&
+            rr.db===store&&rr.worldSaveHost===w&&rr.id===scopeAt.roomId&&w.roomId===scopeAt.roomId&&
+            SqliteDb.prototype.connection.call(store)===db&&rr.state===state&&state.meta.tick===tick&&w.frame===frame&&
+            w.physics===physics&&w.grid===grid&&w.fluid===fluid&&rr.members.size===1&&w.playerCount===1&&
+            rr.members.get(actor)===member&&member.connected&&rr.playerState(actor)===player&&bodies.get(actor)===known&&
+            known.body===body&&known.visit===visit&&known.region===orchard&&physics.bodies.get(actor)===body&&
+            body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&body.radius===RADIUS_PLAYER&&body.vz===velocity&&
+            body.state===mode&&w.bodyStateOf(actor)===worldMode&&body.carriedBy===carried&&body.carrying===carrying&&
+            v?.hp===hp&&v?.downed===false&&dryPose()===settledDry&&native()&&durable()&&writer()&&captured.current()&&
+            JSON.stringify(readPeople())===peopleKey&&sameBytes(rr.snapshotFor(actor),bytes)&&
+            chapterPin!.current(false)&&dawnCreekTransactionState(db)==='idle'&&
+            db.get('SELECT total_changes() AS observed',[])?.observed===changes&&
+            db.get('PRAGMA main.data_version',[])?.data_version===dataVersion;
+        }catch{return false;}
+      };
+      if(!current())return null;
+      // Last original external seat/provider verification; the remainder is a
+      // wholly local native read proof, not another owner callback or write.
+      const last=seat(s);
+      if(last?.actorId!==actor||last.visit!==visit||last.region!==orchard||!current())return null;
+      return Object.freeze({view:Object.freeze({status:'own-original-orchard-high-bank-observation' as const,
+        scope:scopeAt,actorId:actor,visit,position:pose,settledOriginalDryFoot:settledDry,frame,tick,
+        width:captured.width,height:captured.height,side:captured.side,pages:captured.pages,
+        axes:captured.reading,full:Object.freeze(Array.from(bytes)),residents:people,ownFirstMilestones:chapterRead,
+        ownTraversalProved:false as const,publicEntry:false as const,readOnly:true as const}),current});
+    }catch{return null;}
+  }
   const orchardChapterIdle=()=>!dedicatedAuthorIngress||dawnCreekTransactionState(db)==='idle';
   function requireOrchardChapterIdle(){
     if(!orchardChapterIdle())throw Error(chapterSelection!==null?
@@ -3299,7 +3398,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     // Actual stage hosts stay server-only. The room owner uses them for private render/input and shutdown.
     internal:Object.freeze({dawn:opening.world,creek:world,orchard:high?.world??null,
       ...(dawnResidents===null?{}:{dawnFirstResidentFrame:dawnResidents.firstNativeFrame}),
-      ...(orchardChapter===null?{}:{orchardPersonalChapter:Object.freeze({...orchardChapter.actions,workAndFileOwnOrchardSecondMill})}),
+      ...(orchardChapter===null?{}:{orchardPersonalChapter:Object.freeze({...orchardChapter.actions,
+        workAndFileOwnOrchardSecondMill,readOwnHighBankRoutes:readOwnOrchardHighBankRoutes})}),
       ...(pairedOrder===null?{}:{creekAuthorPair:Object.freeze({
         offer:pairedOrder.offer,accept:pairedOrder.accept,readOwn:pairedOrder.readOwn,
         cancel:pairedOrder.cancel,complete:pairedOrder.complete,
