@@ -3,7 +3,7 @@
  * its own actual RoomRuntime subject capability. This module never creates,
  * opens, registers, advances, or replaces a room / world / actor.
  */
-import { TICK_HZ } from '../../shared/types/physics.ts';
+import { BodyState, RADIUS_PLAYER, TICK_HZ } from '../../shared/types/physics.ts';
 import { createR2LocalCastClock, type LocalCastWarning } from './cast.ts';
 import { foodCombatInput } from '../../server/src/combat/cooking.ts';
 import { applyDamage, computeDamage, mobCombatProfile } from '../../server/src/combat/damage.ts';
@@ -85,6 +85,28 @@ export function bindR2NightKilnBellRules<S extends object>(input: NightKilnBellB
     isInside(Math.floor(x), Math.floor(y)) && nightKilnDryFloor(grid.fieldsAt(Math.floor(x), Math.floor(y))) &&
     fluid.amountAt(Math.floor(x), Math.floor(y)) === 0;
   const inArena = (p: Position) => p.z === 0 && inNightKilnBellArena(p.x, p.y) && dry(p.x, p.y);
+  // The original MOVE can write a positive jump vz before the next
+  // physical step changes z. A native knockback can do the same. This
+  // proves a bell action foot only; it never changes movement or a hit.
+  const bellFoot = (p: Position) => {
+    if (!inArena(p) || !currentRoom() || physics.bodies.get(actorId) !== body ||
+        body.x !== p.x || body.y !== p.y || body.z !== p.z || body.vz !== 0 ||
+        body.radius !== RADIUS_PLAYER || body.state !== BodyState.NORMAL ||
+        world.bodyStateOf(actorId) !== BodyState.NORMAL || body.carriedBy !== null || body.carrying !== null ||
+        physics.groundZAt(p.x, p.y) !== 0 || physics.isBlockedAt(p.x, p.y, RADIUS_PLAYER)) return false;
+    for (let y = Math.floor(p.y - RADIUS_PLAYER); y <= Math.floor(p.y + RADIUS_PLAYER); y++) {
+      for (let x = Math.floor(p.x - RADIUS_PLAYER); x <= Math.floor(p.x + RADIUS_PLAYER); x++) {
+        const dx = Math.max(x - p.x, 0, p.x - x - 1), dy = Math.max(y - p.y, 0, p.y - y - 1);
+        if (dx * dx + dy * dy >= RADIUS_PLAYER * RADIUS_PLAYER) continue;
+        if (!isInside(x, y)) return false;
+        const tile = grid.fieldsAt(x, y), i = y * world.sizeCells + x;
+        if (!nightKilnDryFloor(tile) || grid.isSolidAt(x, y) || fluid.elev[i] !== tile.elev ||
+            fluid.base[i] !== tile.base || fluid.solid[i] !== 0 || fluid.amountAt(x, y) !== 0 ||
+            physics.groundZAt(x + .5, y + .5) !== 0) return false;
+      }
+    }
+    return true;
+  };
   const clear = (p: Position, q: Position) =>
     !losBlocked(p.x, p.y, q.x, q.y, (x, y) => !isInside(x, y) || grid.isSolidAt(x, y));
 
@@ -187,7 +209,7 @@ export function bindR2NightKilnBellRules<S extends object>(input: NightKilnBellB
       const p = position(s);
       if (p === null || world.frame !== seenFrame || !live() || world.bodyStateOf(actorId) !== 'NORMAL')
         return fail('current-life-required');
-      if (!inArena(p) || !dry(station.x, station.y) || Math.hypot(p.x - station.x, p.y - station.y) > .65 ||
+      if (!bellFoot(p) || !dry(station.x, station.y) || Math.hypot(p.x - station.x, p.y - station.y) > .65 ||
           !dry(bell.x, bell.y) || !clear(p, bell)) return fail('stand-at-west-bell-foot');
       if (active !== null && (inFlight(active) || active.stage === 'won')) return fail('encounter-already-recorded');
       if (!Number.isSafeInteger(serial + 1)) return fail('encounter-limit');
@@ -204,7 +226,7 @@ export function bindR2NightKilnBellRules<S extends object>(input: NightKilnBellB
       if (active === null || active.id !== targetId) return fail('no-local-target');
       const run = active;
       if (world.frame < nextAttack) return fail('attack-recovering');
-      if (!inArena(p) || run.stage !== 'exposed' || world.frame >= run.exposedUntil ||
+      if (!bellFoot(p) || run.stage !== 'exposed' || world.frame >= run.exposedUntil ||
           !dry(bell.x, bell.y) || !clear(p, bell)) return fail('bell-not-exposed');
       // No profile equipment is promoted to this new mechanic; ordinary attacks remain on the original action port.
       if (world.profileOf(actorId).wearing.length !== 0) return fail('bell-requires-empty-equipment');
