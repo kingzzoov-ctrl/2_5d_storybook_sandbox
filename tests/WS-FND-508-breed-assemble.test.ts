@@ -328,8 +328,9 @@ test('FND508-9 源码文本:只有 lazyStore 那一条 createNpcLive 调用带�
   const idx = strip(src('server/src/index.ts'));
   eq(count(idx, 'createNpcLive('), 3, 'createNpcLive 三处调用');
   eq(count(idx, 'OVERWORLD_NPCS, roomId, npcSeed)'), 2, '降级与非 SqliteDb 两条路径仍是 4 参(不建调度者)');
+  /* 第 7 参是普通存档房守夜用的时钟(#288);调度者仍只经带第 6 参的这一条建。 */
   ok(
-    /createNpcLive\(sim\.npcLiveWorld\(\), OVERWORLD_NPCS, roomId, npcSeed, lazyStore, \w+\)/.test(idx),
+    /createNpcLive\(sim\.npcLiveWorld\(\), OVERWORLD_NPCS, roomId, npcSeed, lazyStore, breedOptions, nightClock\)/.test(idx),
     'lazyStore 那一条带第 6 参',
   );
 });
