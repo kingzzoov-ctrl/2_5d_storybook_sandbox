@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { R2_PRIVATE_REGIONAL_WORKSHOP_MARKER,SqliteDb,claimFreshR2TerrainAllocation,
   readOriginalNodeSqliteNativeTransactionActive,type FreshR2TerrainAllocation,type SqlConnection } from '../server/src/db/driver.sqlite.ts';
-import { createRoom,getRoom,loadWorldState,loadReconnectSnapshot,RoomStatus,setRoomStatus,
+import { createRoom,getRoom,loadWorldState,loadReconnectSnapshot,RoomStatus,setRoomStatus,touchRoom,
   loadChunk,loadChunkRoofs,listRoomChunkCoords,observePlayerLedger,
 } from '../server/src/db/repo.ts';
 import { RoomRuntime,type TrustedVisitLanding } from '../server/src/net/room.ts';
@@ -412,22 +412,23 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
   function readOriginalArchive(s:S):ArchivePin|null{
     try{
       if(!archiveCurrent(s)||!storedTerrainMatches())return null;
-      const finalFrame=world.frame,last=loadWorldState(store,roomId);
+      const finalFrame=world.frame,finalTick=room.state.meta.tick,last=loadWorldState(store,roomId);
       const terrainFrame=last?.frame;
       if(!last?.fluid_blob||terrainFrame===undefined||!Number.isSafeInteger(terrainFrame)||
-          terrainFrame<0||terrainFrame>finalFrame||!Number.isSafeInteger(finalFrame))return null;
+          terrainFrame<0||terrainFrame>finalFrame||!Number.isSafeInteger(finalFrame)||
+          !Number.isSafeInteger(finalTick)||finalTick<0)return null;
       const chunks=world.grid.chunks.size;
       // World/roof bytes were checked against the stopped original world
       // above. Revalidate the same committed own reconnect, profile, bag and
       // equipment together with both original persisted room auxiliaries.
-      const savedRoom=db.get('SELECT id,owner_id,status,world_seed,world_tick,saved_at FROM main.rooms WHERE id=?',[roomId]);
+      const savedRoom=db.get('SELECT id,owner_id,status,world_seed,world_tick,last_active_at,saved_at FROM main.rooms WHERE id=?',[roomId]);
       const savedPlayer=db.get('SELECT room_id,user_id,role,joined_at,last_seen_at,snapshot_blob FROM main.room_players WHERE room_id=? AND user_id=?',[roomId,ownerId]);
       const savedOwn=db.get('SELECT id,level,exp,hp,max_hp,pos_x,pos_y,pos_z,dir,state_flag,weapon_id,ai_weapon_recipe_hash,held_item_id,carrying_entity_id,inventory_json,talent_json,updated_at FROM main.users WHERE id=?',[ownerId]);
       const ownEquipment=db.get('SELECT user_id,equipment_json,saved_at FROM main.player_equipment_state WHERE user_id=?',[ownerId]);
       const roomState=db.get('SELECT room_id,systems_json,depot_json,drops_json,wiring_json,mobs_json,saved_at FROM main.room_runtime_state WHERE room_id=?',[roomId]);
       const systems=db.get('SELECT room_id,day_index,settled_json,key_count,saved_at FROM main.room_systems_state WHERE room_id=?',[roomId]);
       if(savedRoom?.id!==roomId||savedRoom.owner_id!==ownerId||savedRoom.status!==RoomStatus.CLOSED||
-          savedRoom.world_seed!==NIGHT_KILN_PRIVATE_JOINT_SEED||
+          savedRoom.world_seed!==NIGHT_KILN_PRIVATE_JOINT_SEED||savedRoom.world_tick!==finalTick||
           savedPlayer?.room_id!==roomId||savedPlayer.user_id!==ownerId||savedPlayer.role!=='OWNER'||
           !(savedPlayer.snapshot_blob instanceof Uint8Array)||!savedPlayer.snapshot_blob.length||
           savedOwn?.id!==ownerId||ownEquipment?.user_id!==ownerId||
@@ -438,7 +439,7 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
         room_id:last.room_id,seed:last.seed,biome:last.biome,size_cells:last.size_cells,
         frame:terrainFrame,updated_at:last.updated_at,fluid_blob:last.fluid_blob,
       }].map(copyArchiveRow);
-      if(records.some(row=>row===null)||!archiveCurrent(s)||world.frame!==finalFrame)return null;
+      if(records.some(row=>row===null)||!archiveCurrent(s)||world.frame!==finalFrame||room.state.meta.tick!==finalTick)return null;
       return Object.freeze({records:Object.freeze(records.filter((row):row is ArchiveRow=>row!==null)),
         frame:finalFrame,terrainFrame,chunks});
     }catch{return null;}
@@ -478,13 +479,35 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     binding=null;
     bell.close();bell=null;heat.withdraw();
     writes='finish';
+    const finalTick=room.state.meta.tick,finalFrame=world.frame;
+    if(!native(false)||!Number.isSafeInteger(finalTick)||finalTick<0||!Number.isSafeInteger(finalFrame)||finalFrame<0)
+      throw Error('Unknown native Night Kiln final clock');
     if(!room.saveWorldNow('dispose')||!exactSaved()||!room.closeSavedEmptyVisit(store)||
         !sourceRoom()||!native(false))throw Error('Private joint final closed checkpoint unknown');
+    // The original room updates world_tick only at a twenty-frame cadence.
+    // Its final dispose/close leaves that column alone. Keep this actual
+    // Room tick in the same native parked-to-closed owner transition.
+    // Terrain frame remains its own genuine saved water/chunk timestamp.
+    const finalNative=()=>room.status===RoomStatus.CLOSED&&room.state.meta.tick===finalTick&&world.frame===finalFrame&&
+      room.lastSaveReport?.tick===finalTick&&room.members.size===0&&world.playerCount===0&&
+      !world.physics.bodies.has(ownerId)&&room.playerState(ownerId)===undefined;
+    const at=clock.nowMs(),prior=getRoom(originalStore,roomId);
+    if(!finalNative()||!prior||!Number.isSafeInteger(at)||at<0||!Number.isSafeInteger(prior.world_tick)||
+        prior.world_tick<0||prior.world_tick>finalTick||!Number.isSafeInteger(prior.last_active_at)||at<prior.last_active_at)
+      throw Error('Unknown native Night Kiln terminal row clock');
+    function savedTerminalClock(){
+      const row=getRoom(originalStore,roomId);
+      return sourceRoom()&&finalNative()&&row?.world_tick===finalTick&&row.last_active_at===at;
+    }
     jointTransaction(()=>{
-      if(!native(true)||!sourceRoom()||inJointRoot(()=>db.run('UPDATE '+ownerSlot+" SET phase='closed' WHERE "+selector+
-          " AND phase='parked' AND visit=1",marker)).changes!==1||!isPhase('closed',1))throw Error('Joint close not confirmed');
+      if(!native(true)||!sourceRoom()||!isPhase('parked',1)||!finalNative()||
+          inJointRoot(()=>touchRoom(store,roomId,finalTick,at))!==1||!savedTerminalClock()||
+          inJointRoot(()=>db.run('UPDATE '+ownerSlot+" SET phase='closed' WHERE "+selector+
+          " AND phase='parked' AND visit=1",marker)).changes!==1||!isPhase('closed',1)||
+          !native(true)||!savedTerminalClock())throw Error('Joint close not confirmed');
     });
-    if(!native(false)||!sourceRoom()||!isPhase('closed',1))throw Error('Joint close outcome unknown');
+    if(!native(false)||!isPhase('closed',1)||!savedTerminalClock()||nativePhase()!==false)
+      throw Error('Joint close outcome unknown');
     withdrawn=true;
     // Optional readback. Failure cannot negate or repeat the original
     // confirmed save/close. No archive pin is issued for an uncertain close.

@@ -3509,6 +3509,28 @@ export class WorldSim {
       ? life.facingDeg : angleToDeg(life.x, life.y, actor.x, actor.y);
   }
 
+  /** Original Sakura/bamboo camp's stock front guard compares a bearing
+   * from the live samurai to the real attacker. This is not the player's
+   * facing toward the target. Do not select a private Windpass encounter. */
+  private ordinaryNativeSamuraiBasicImpactBearing(actorId:string,life:MobRuntime):number|undefined {
+    if(life.def.id!=='mob_samurai_bamboo'||this.roomId!=='play'||this.sizeCells!==512||
+        !ordinaryV1TimedSkillLifeWorlds.has(this)||!this.nativeBasicWildlifeStockRandom||!this.collisionOn||!life.alive||
+        !Number.isFinite(life.hp)||life.hp<=0||this.mobHost.runtimeOf(life.id)!==life||
+        mobDefOf(life.id)!==life.def||this.campList===null||this.mobBiome.get(life.id)!=='SAKURA')
+      return undefined;
+    const camps=this.campList.flatMap((camp,index)=>
+      camp.biome==='SAKURA'&&(camp.region==='sakura'||camp.region==='bamboo')&&
+      camp.x===life.anchorX&&camp.y===life.anchorY?[index]:[]);
+    if(camps.length!==1)return undefined;
+    const seats=this.campSeats[camps[0]!]!,occupied=seats?.filter(s=>s.id===life.id);
+    if(occupied?.length!==1||occupied[0]!.mobId!==life.def.id)return undefined;
+    const actor=this.physics.bodies.get(actorId),target=this.physics.bodies.get(life.id);
+    if(!actor||actor.id!==actorId||!target||target.id!==life.id||actor===target||
+        !this.playerIds.has(actorId)||!Number.isFinite(actor.x)||!Number.isFinite(actor.y)||
+        !Number.isFinite(life.x)||!Number.isFinite(life.y)||!Number.isFinite(life.facingDeg))return undefined;
+    return actor.x===life.x&&actor.y===life.y?life.facingDeg:angleToDeg(life.x,life.y,actor.x,actor.y);
+  }
+
   /** Exact ordinary native camp membership, not a species or biome guess. */
   private pinNativeMeadowWildlifeLife(actor: DynamicBody, body: DynamicBody, life: MobRuntime) {
     const { campList, campSeats, grid, physics, mobHost } = this;
@@ -3775,7 +3797,7 @@ export class WorldSim {
     if (bossId !== null) return this.attackBossAuthorized(playerId, bossId, opts);
 
     const rt = this.mobHost.runtimeOf(mobId);
-    if (rt === null) return { outcome: 'OK', hit: null, rejected: null };
+    if (rt === null || this.privateSaltT4ScorpionBuried(rt)) return { outcome: 'OK', hit: null, rejected: null };
 
     /* 闸 1:AOI —— 判据是「**这个**玩家到它的距离 ≤ AOI 唤醒半径」。
      *
@@ -4399,7 +4421,9 @@ export class WorldSim {
       // a skill, or an explicit trusted fixture direction.
       const impactFromDeg = opts[ordinaryV1BasicWhiffGuard] === true && skill === null &&
         opts.fromDeg === undefined && r.finalDamage > 0
-        ? (this.ordinaryNativeClockKnightImpactBearing(playerId, rt) ?? fromDeg) : fromDeg;
+        ? (this.ordinaryNativeClockKnightImpactBearing(playerId, rt) ??
+          (opts.useSkill!==true&&opts.kind===undefined&&kind===DamageKind.PHYSICAL
+            ?this.ordinaryNativeSamuraiBasicImpactBearing(playerId,rt):undefined) ?? fromDeg) : fromDeg;
       const ai = capture !== undefined && !r.outOfReach && !r.dodged && r.finalDamage > 0
         ? this.damageMob(mobId, r.finalDamage, kind, impactFromDeg, capture)
         : this.damageMob(mobId, r.finalDamage, kind, impactFromDeg);
@@ -12912,8 +12936,26 @@ export class WorldSim {
     return bestCamp;
   }
 
+  /** Only this live, original T4 camp scorpion is untargetable while the
+   * stock AI marks it under the sand. This neither stops the AI nor consumes
+   * its same-frame ambush or any other original damage event. */
+  private privateSaltT4ScorpionBuried(life:MobRuntime):boolean {
+    if(!this.privateSaltT3T4NoKillSettlement||this.worldSeed!==3787||this.sizeCells!==104||
+       this.biomeName!=='OASIS'||!this.collisionOn||life.def.id!=='mob_scorpion'||
+       !life.alive||life.mem.buried!==1||life.mem.visible!==0||life.mem.sandMound!==1||
+       life.anchorX!==51.5||life.anchorY!==32.5||this.mobBiome.get(life.id)!=='OASIS'||
+       this.mobHost.runtimeOf(life.id)!==life||mobDefOf(life.id)!==life.def)return false;
+    return this.campList?.some((camp,index)=>{
+      const slots=this.campSeats[index];
+      return camp.id==='camp_salt_t4_night_sand'&&camp.region==='salt-tide-strait'&&camp.biome==='OASIS'&&
+        camp.tier===2&&camp.x===life.anchorX&&camp.y===life.anchorY&&camp.leash===2.5&&
+        slots?.length===1&&slots[0]?.mobId===life.def.id&&slots[0]?.id===life.id;
+    })===true;
+  }
+
   /**
    * 当前**存活**生物的快照 —— 房间把它投影进 `state.wildlife` 用。
+   * 独立 T4 专档中，原蝎钻沙时保留原活体及伤害，只不投成可选中的野怪。
    *
    * ## 为什么必须有这个口(2026-11-14 实测)
    * 房间手里只有 `WorldSaveHost`(结构化接口,刻意不 import 模拟层类型),
@@ -12931,7 +12973,7 @@ export class WorldSim {
   listWildlife(): WildlifeState[] {
     const out: WildlifeState[] = [];
     for (const rt of this.mobHost.runtimes()) {
-      if (!rt.alive) continue;
+      if (!rt.alive || this.privateSaltT4ScorpionBuried(rt)) continue;
       out.push({
         id: rt.id,
         mobId: rt.def.id,
