@@ -261,6 +261,8 @@
 
 **溪湾 D1 私滤架原料退回：** [#952](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/952) 已合：正式原双房本人回原 #502 木工台后，只还自己的未装同批两板和原绳或两石；真实旧料行、一次库存修订和原单状态同时提交、读回才确认。可在没有当前开水许可时退旧料，不自动改线；未运行。
 
+**溪湾 D3 未用枝架原料退回：** [#1003](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1003) 已合源码。正式原双房里，本人从原干岸退自己的未用枝架，只恢复原料仓的两板一绳；原库存修订、交接单与撤架同一原生事务，提交后同人复读才确认。已经用料不退，不给公水，也不撤销开工或换线。未运行。
+
 **溪湾 D2 原封件退回：** [#955](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/955) 已合：正式溪湾已装原邮务时，本人回原 #516 邮台，只有同编号的未签收原件真退回并复读才确认。失去派工许可仍可退本人原件；迟到的旧号不动新件，不自动换线或开放邮务。未运行。
 
 **溪湾 D2 原收件与实开闸出工：** [#877](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/877) 原 U 真收同号件后写本人准备；[#883](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/883) 同一个人同号已准备且原水闸真开后，核原两闸和实际水页才写本人原出工。#840 旧晚签复账、原收退和独立公水同步保留，不重开水、不发奖。仅静审，未运行。
