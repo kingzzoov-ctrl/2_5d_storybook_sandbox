@@ -58,7 +58,7 @@ import { bindCreekWorkshopSupply } from '../sim/r2_creek_workshop_supply_host.ts
 import { hasCreekPostWorkVitals,mountFormalCreekPost } from '../sim/r2_creek_formal_post.ts';
 import { CREEK_POST_STATIONS,planFormalCreekPostStations } from '../world/chapters/creek_bay_post_stations.ts';
 import { bindCreekFilterMaintenance } from '../sim/r2_creek_filter_maintenance.ts';
-import { bindCreekBeaverShore } from '../sim/r2_creek_beaver_shore.ts';
+import { bindCreekBeaverShore,D3_BEAVER_SHORE } from '../sim/r2_creek_beaver_shore.ts';
 import { isCreekD1BenchStand,isCreekD1ControlStand } from '../sim/r2_creek_repair_works.ts';
 import { bindFormalCreekRepairRoom,type CreekLiveWater } from '../sim/r2_creek_repair_room.ts';
 import { CREEK_SUPPLY_VERSION, planCreekSupplySites } from '../world/chapters/creek_bay_supply_sites.ts';
@@ -973,7 +973,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     return post===null?'no-post':'mounted-post';
   }
   function pinOwnEarlyChapterAction(s:S,a:string,operation:CreekNativeStoryBodyOperation|
-      Readonly<{kind:'d2-original-return'|'d2-original-reclaim'}>):CreekEarlyChapterPin|null {
+      Readonly<{kind:'d2-original-return'|'d2-original-reclaim'|'d3-original-return-rack'}>):CreekEarlyChapterPin|null {
     if(dawnCreekTransactionState(db)!=='idle')return null;
     if((operation.kind==='d2-original-receive'||operation.kind==='d2-original-sluice'||
         (operation.kind==='accept'&&operation.route==='courier'))&&post?.allowsWork()!==true)return null;
@@ -1005,6 +1005,15 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         body.carriedBy===null&&body.carrying===null&&body.z===0&&body.vz===0&&body.radius===RADIUS_PLAYER&&
         world.terrainCollision===true&&hasCreekPostWorkVitals(world,a)&&
         physics.groundZAt(p.x,p.y)===0&&!physics.isBlockedAt(p.x,p.y,body.radius);
+    };
+    const atOwnOriginalRackBank=()=>{
+      const body=b.body,cell=grid.fieldsAt(x,y),[hx,hy]=D3_BEAVER_SHORE.view;
+      return formal!==null&&hasOriginalNodeSqliteAdapter(db)&&
+        Math.hypot(p.x-hx-.5,p.y-hy-.5)<=1.2&&cell.elev===Elevation.GROUND&&cell.floor===2&&cell.obj===0&&
+        fluid.amountAt(x,y)===0&&body.id===a&&body.state===BodyState.NORMAL&&world.bodyStateOf(a)===BodyState.NORMAL&&
+        body.carriedBy===null&&body.carrying===null&&body.z===0&&body.vz===0&&body.radius===RADIUS_PLAYER&&
+        hasCreekPostWorkVitals(world,a)&&world.terrainCollision===true&&physics.groundZAt(p.x,p.y)===0&&
+        !physics.isBlockedAt(p.x,p.y,body.radius);
     };
     const atOriginalReceipt=()=>x===CREEK_POST_STATIONS.receive.foot[0]&&y===CREEK_POST_STATIONS.receive.foot[1]&&
       hasCreekPostWorkVitals(world,a)&&!!planFormalCreekPostStations(MAP,(tx,ty)=>grid.fieldsAt(tx,ty),
@@ -1045,6 +1054,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
           live.minimumSupply&&live.publicRevision===operation.revision&&terrainRevision===operation.terrainRevision))&&
         (operation.kind!=='d2-original-return'||(formal!==null&&hasOriginalNodeSqliteAdapter(db)&&atOriginalIntake()))&&
         (operation.kind!=='d2-original-reclaim'||atOriginalReclaim())&&
+        (operation.kind!=='d3-original-return-rack'||atOwnOriginalRackBank())&&
         (operation.kind!=='d2-original-receive'||atOriginalReceipt())&&
         (operation.kind!=='d2-original-sluice'||(atOriginalReceipt()&&originalSluice?.(inRoot)===true))&&
         (operation.kind!=='d3-original-survey'||originalSurvey?.(inRoot)===true)&&
@@ -1143,6 +1153,9 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     mayOperatePublicWater:(a:string)=>authority.mayOperatePublicWater(a),
   };
   const shore=bindCreekBeaverShore(db,scope,{...waterAuthority,nativeMaintenanceVisit:maintenanceVisit,
+    ...(formal===null?{}:{pinOriginalRackReturn(s:S,a:string){
+      return pinOwnEarlyChapterAction(s,a,Object.freeze({kind:'d3-original-return-rack'}))?.current??null;
+    }}),
     ...(authorPair?{nativePairHold:(s:S,workId:string)=>pairedOrder?.stageOriginalHold(s,'ecology',workId)??'unknown'}:{}),
     ownEcologyAccepted:a=>ownsRoute(a,'ecology'),
     ownsActiveCarry(a,inside){

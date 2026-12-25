@@ -2,8 +2,9 @@
  * work. Opening the hydraulic spillway is a separate public transaction. */
 import {createHash} from 'node:crypto';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
-import { hasOriginalNodeSqliteAdapter,type SqlConnection } from '../db/driver.sqlite.ts';
-import { hasOriginalCreekSupplyHandoffSchema, openCreekWorkshopSupply } from '../db/r2_creek_workshop_supply.ts';
+import { hasOriginalNodeSqliteAdapter,readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from '../db/driver.sqlite.ts';
+import { exactOriginalCreekWitnessTable } from '../db/r2_native_creek_witness_schema.ts';
+import { hasOriginalCreekSupplyHandoffSchema,hasOriginalCreekSupplyLotSchema,openCreekWorkshopSupply } from '../db/r2_creek_workshop_supply.ts';
 import type { CreekActionEvidence, CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
 import { captureCreekMaintenanceVisit,readCreekMaintenanceVisit,type CreekMaintenanceVisitAuthority,type CreekNativeMaintenanceFact }
   from '../quests/r2_creek_native_maintenance_visit.ts';
@@ -37,6 +38,8 @@ export interface CreekBeaverShoreHost<S>{
   /** Already committed public result, from this room's one water authority. */
   latestMinimumCommission?():CreekPublicCommission|null;
   readonly nativeMaintenanceVisit?:CreekMaintenanceVisitAuthority<S>;
+  /** Already chosen original formal visit only; no route or water authority. */
+  readonly pinOriginalRackReturn?:(session:S,actor:string)=>((inside:boolean)=>boolean)|null;
   /** Explicit author pair only; reserve and its exact link roll back together. */
   readonly nativePairHold?:(session:S,workId:string)=>'solo'|'paired'|'unknown';
 }
@@ -46,6 +49,7 @@ type Job={actor:string;token:string;stage:'surveyed'|'offered'|'carrying'|'reloc
   parked?:true;maintenanceAgainst?:string|null;maintenanceSigned?:true;nativeWorkVisit?:unknown;};
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9:._/-]{0,90}$/.test(v);
 const deny=(reason:string)=>({status:'denied' as const,reason});
+const finiteCount=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
 const center=([x,y]:Cell)=>({x:x+.5,y:y+.5});
 const near=(p:{x:number;y:number},[x,y]:Cell,reach:number)=>Math.hypot(p.x-x-.5,p.y-y-.5)<=reach;
 const d3ShoreDdl=`CREATE TABLE IF NOT EXISTS r2_creek_d3_shore_v1(
@@ -287,6 +291,93 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
     return saved&&JSON.stringify(saved)===JSON.stringify(j)&&world.frame===frame
       ?station(saved,where,true):null;
   }
+  let originalReturnInFlight=false;
+  /** The already possible unused-rack return on the original live writer.
+   * No current water permission, route grant, chapter, or changed route. */
+  function returnOriginalRack(s:S){
+    const denyReturn=()=>deny('shore-return-unconfirmed');
+    const phase=(inside:boolean)=>hasOriginalNodeSqliteAdapter(db)&&
+      readOriginalNodeSqliteNativeTransactionActive(db)===inside&&db.isTransactionActive?.()===inside;
+    const changes=()=>db.get('SELECT total_changes() AS n',[])?.n;
+    const data=()=>db.get('PRAGMA main.data_version',[])?.data_version;
+    const schema=()=>db.get('PRAGMA main.schema_version',[])?.schema_version;
+    const revDdl='CREATE TABLE IF NOT EXISTS r2_creek_supply_revision(save TEXT,epoch TEXT,actor TEXT,rev INTEGER NOT NULL,\n'+
+      '      PRIMARY KEY(save,epoch,actor)) STRICT;';
+    const exactSchema=()=>hasOriginalD3C1Schema(db)&&hasOriginalCreekSupplyLotSchema(db)&&
+      exactOriginalCreekWitnessTable(db,'r2_creek_supply_revision',revDdl,true,true)&&
+      db.all("SELECT name FROM sqlite_temp_schema WHERE name COLLATE NOCASE='r2_creek_supply_revision' OR "+
+        "tbl_name COLLATE NOCASE='r2_creek_supply_revision'",[]).length===0;
+    if(originalReturnInFlight)return denyReturn();
+    originalReturnInFlight=true;
+    try{
+      if(!phase(false))return denyReturn();
+      const a=actor(s),r=room();
+      if(!a||!r||!ownStand(a,H))return deny('return-to-own-bank');
+      const current=host.pinOriginalRackReturn?.(s,a);
+      const n=changes(),d=data(),version=schema();
+      if(!current||!finiteCount(n)||n>Number.MAX_SAFE_INTEGER-5||!finiteCount(d)||!finiteCount(version))return denyReturn();
+      const stable=(inside:boolean,w:number)=>phase(inside)&&current(inside)&&ownStand(a,H)&&exactSchema()&&
+        data()===d&&schema()===version&&changes()===w&&current(inside)&&phase(inside);
+      if(!stable(false,n))return denyReturn();
+      const source=[...key,a],where='save=? AND epoch=? AND actor=?';
+      const order=()=>db.get('SELECT actor,token,stage,detail FROM main.r2_creek_d3_shore_v1 WHERE '+where,source);
+      const raw=order(),j=read(raw);
+      const eligible=()=>{
+        const adult=physicalAdult();
+        const staleCarry=j?.stage==='carrying'&&adult&&near(adult,HOME,.25)&&
+          (j.waterRevision!==r!.publicRevision||j.terrainRevision!==r!.terrainRevision);
+        return !!j&&(j.stage==='offered'||j.parked===true||!!staleCarry);
+      };
+      if(!j||!eligible()||typeof raw?.detail!=='string'||!id(j.boardEvent))return deny('rack-not-unused');
+      const before=raw.detail,token=j.token,stage=j.stage;
+      const hold=()=>db.get('SELECT parts,stockRevision,state,purpose FROM main.r2_creek_supply_handoff WHERE '+where+
+        ' AND id=?',[...source,token]);
+      const rev=()=>db.get('SELECT rev FROM main.r2_creek_supply_revision WHERE '+where,source)?.rev;
+      const h=hold(),oldRev=rev();
+      if(h?.state!=='held'||h.purpose!=='d3-branch-rack'||typeof h.parts!=='string'||!finiteCount(h.stockRevision)||
+          !finiteCount(oldRev)||h.stockRevision<1||h.stockRevision>oldRev||oldRev>=Number.MAX_SAFE_INTEGER)
+        return deny('no-returnable-own-material');
+      const parts:unknown=JSON.parse(h.parts);
+      if(!Array.isArray(parts)||parts.length!==2)return deny('no-returnable-own-material');
+      const board=parts.find(p=>p?.item===151),rope=parts.find(p=>p?.item===160);
+      if(board?.count!==2||board.event!==j.boardEvent||rope?.count!==1||!id(rope.event)||rope.event===board.event)
+        return deny('no-returnable-own-material');
+      const lot=(event:string)=>db.get('SELECT event,item,kind,remaining,request,source,rev,inputs_json '+
+        'FROM main.r2_creek_supply_lot WHERE '+where+' AND event=?',[...source,event]);
+      const boards=lot(board.event),cord=lot(rope.event);
+      if(!boards||!cord||boards.kind!=='craft-two-boards'||cord.kind!=='craft-rope'||
+          boards.item!==151||cord.item!==160||boards.remaining!==0||cord.remaining!==0)
+        return deny('no-returnable-own-material');
+      const materialsAre=(released:boolean)=>
+        JSON.stringify(lot(board.event))===JSON.stringify({...boards,remaining:released?2:0})&&
+        JSON.stringify(lot(rope.event))===JSON.stringify({...cord,remaining:released?1:0});
+      const holdIs=(released:boolean)=>{
+        const q=hold();
+        return q?.purpose==='d3-branch-rack'&&q.state===(released?'released':'held')&&
+          q.parts===h.parts&&q.stockRevision===h.stockRevision&&rev()===oldRev+Number(released);
+      };
+      const after=JSON.stringify({...j,parked:undefined,stage:'withdrawn'});
+      const orderIs=(released:boolean)=>{
+        const q=order();
+        return q?.actor===a&&q.token===token&&q.stage===(released?'withdrawn':stage)&&q.detail===(released?after:before);
+      };
+      const committed=()=>orderIs(true)&&holdIs(true)&&materialsAre(true);
+      // External seat/file checks precede the final pure same-body and
+      // original native roots. An old observation is never an authority.
+      if(actor(s)!==a||room()!==r||!host.pinOriginalRackReturn?.(s,a)||!stable(false,n))return denyReturn();
+      db.transaction(()=>{
+        if(!stable(true,n)||!eligible()||!orderIs(false)||!holdIs(false)||!materialsAre(false)||!stable(true,n))
+          throw Error('Changed original unused shore rack');
+        if(supply.release(a,token).status!=='released'||!stable(true,n+4)||!holdIs(true)||
+            !materialsAre(true)||!stable(true,n+4))throw Error('Unconfirmed original shore parts return');
+        if(db.run("UPDATE main.r2_creek_d3_shore_v1 SET stage='withdrawn',detail=? WHERE "+where+
+            ' AND token=? AND stage=? AND detail=?',[after,...source,token,stage,before]).changes!==1||
+            !committed()||!stable(true,n+5))throw Error('Unconfirmed original shore return');
+      });
+      return actor(s)===a&&room()===r&&!!host.pinOriginalRackReturn?.(s,a)&&stable(false,n+5)&&committed()&&stable(false,n+5)?
+        Object.freeze({status:'rack-withdrawn-materials-returned' as const}):denyReturn();
+    }catch{return denyReturn();}finally{originalReturnInFlight=false;}
+  }
   const freshSurveyResults=new WeakMap<object,string>();
   return Object.freeze({
     reconcile,
@@ -391,6 +482,7 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       } catch {return null;}
     },
     releaseUnused(session:S){
+      if(host.pinOriginalRackReturn)return returnOriginalRack(session);
       try {
         const a=actor(session);
         if(!a||!ownStand(a,H))return deny('return-to-own-bank');
