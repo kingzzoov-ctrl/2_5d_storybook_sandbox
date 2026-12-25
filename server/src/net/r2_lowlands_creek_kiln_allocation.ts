@@ -1,6 +1,6 @@
 /** Independently selected new private Creek south / K0 file. No default caller. */
 import {
-  allocateFreshR2TerrainSqlite, claimFreshR2TerrainAllocation, type SqlConnection,
+  allocateFreshOriginalCreekKilnSouthNativeSqlite,readOriginalNodeSqliteNativeTransactionActive, type SqlConnection,
 } from '../db/driver.sqlite.ts';
 import { lstatSync } from 'node:fs';
 
@@ -9,24 +9,24 @@ export interface FreshCreekKilnSouthAllocation {readonly [brand]:true}
 export type CreekKilnSouthAllocationProof=Readonly<{ownerId:string;current(active:boolean):boolean;pristine(active:boolean):boolean}>;
 const records=new WeakMap<FreshCreekKilnSouthAllocation,{raw:SqlConnection;trust:CreekKilnSouthAllocationProof;claimed:boolean}>();
 
-/** Reuse the original local exclusive allocator internally. Its underlying
- * terrain token is consumed before returning: callers can only select this
- * independent Creek–Kiln South version, never terrain/W0 with this token. */
+/** Same original exclusive file and existing South token. The selected
+ * native primitive never issues a generic terrain/W0 allocation token.
+ * Its true C++ phase is fenced inside every original statement/savepoint. */
 export function allocateFreshCreekKilnSouthSqlite(directory:string,owner:Readonly<{id:string;displayName:string;nowMs:number}>){
-  const {db,allocation}=allocateFreshR2TerrainSqlite(directory,owner),raw=db.connection();
+  const {db,current:pin}=allocateFreshOriginalCreekKilnSouthNativeSqlite(directory,owner),raw=db.connection();
   try{
-    const pin=claimFreshR2TerrainAllocation(allocation,raw);
-    if(pin===null)throw Error('Missing original private Creek–Kiln South allocation');
     function current(active:boolean){
       try{
-        if(raw.nativeTransactionStatusSupported!==true||raw.isTransactionActive?.()!==active||!pin?.())return false;
+        if(raw.nativeTransactionStatusSupported!==true||readOriginalNodeSqliteNativeTransactionActive(raw)!==active||
+          raw.isTransactionActive?.()!==active||!pin(active))return false;
         const m=raw.all('PRAGMA database_list',[]).find(r=>r.name==='main');
         return typeof m?.file==='string'&&m.file!==''&&lstatSync(m.file,{bigint:true}).nlink===1n&&
           raw.get('PRAGMA main.journal_mode',[])?.journal_mode==='wal'&&
           raw.get('PRAGMA main.synchronous',[])?.synchronous===1&&
           raw.get('PRAGMA writable_schema',[])?.writable_schema===0&&
           raw.get('PRAGMA ignore_check_constraints',[])?.ignore_check_constraints===0&&
-          raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])===undefined;
+          raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])===undefined&&pin(active)&&
+          readOriginalNodeSqliteNativeTransactionActive(raw)===active&&raw.isTransactionActive?.()===active;
       }catch{return false;}
     }
     const snapshot=()=>JSON.stringify([
