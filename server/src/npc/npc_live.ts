@@ -92,6 +92,7 @@ import {
   confirmsCommittedOrdinaryBornRetirement, confirmsCurrentOrdinaryGrownAdult, confirmsCurrentOrdinaryNewborn, forwardSeatPerson,
   confirmsOriginalOrdinaryBornHotWork, isBoundOrdinaryFileNpcRoom, readBreedState, readCurrentOrdinaryBornWorkPreference,
   readForwardResidentBirth, captureOriginalOrdinaryComponentStamp, readOriginalOrdinaryComponentBasis,
+  readOriginalOrdinaryComponentFamilyBasis, type OrdinaryNativeComponentFamilyBasis,
 } from './npc_breed.ts';
 import type { OrdinaryBornComponentCandidates } from './ordinary_born_component_candidates.ts';
 import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
@@ -192,6 +193,11 @@ export type OrdinaryNativeComponentBasisView = Readonly<{
   npcId: string; stage: 'CHILD' | 'ADULT'; components: OrdinaryBornComponentCandidates;
 }>;
 
+/** Private actual born-person/parent basis only; no public visual or family permission. */
+export type OrdinaryNativeComponentFamilyBasisView = Readonly<{
+  npcId: string; stage: 'CHILD' | 'ADULT'; family: OrdinaryNativeComponentFamilyBasis;
+}>;
+
 type NativeSource = Readonly<{
   roomId: string;
   world: NpcLiveWorld;
@@ -202,6 +208,7 @@ type NativeSource = Readonly<{
   bindCraftAttachment(current: () => boolean): void;
   hotAdultCraftOf(npcId: string): HotAdultCraftCompletion | null;
   ordinaryComponentOf?(npcId: string, inFrame: () => boolean): OrdinaryNativeComponentBasisView | null;
+  ordinaryComponentFamilyOf?(npcId: string, inFrame: () => boolean): OrdinaryNativeComponentFamilyBasisView | null;
 }>;
 const nativeSources = new WeakMap<NpcLive, NativeSource>();
 const hotCraftStore = new WeakMap<LivingWorldStore, Readonly<{ roomId: string; conn: SqlConnection }>>();
@@ -263,6 +270,11 @@ export function bindNativeNpcPresence(live: NpcLive, world: WorldSim, store: Liv
     ...(source.ordinaryComponentOf === undefined ? {} : {
       ordinaryComponentBasisOf(npcId: string, frame: number): OrdinaryNativeComponentBasisView | null {
         return inFrame(frame) ? source.ordinaryComponentOf?.(npcId, () => inFrame(frame)) ?? null : null;
+      },
+    }),
+    ...(source.ordinaryComponentFamilyOf === undefined ? {} : {
+      ordinaryComponentFamilyBasisOf(npcId: string, frame: number): OrdinaryNativeComponentFamilyBasisView | null {
+        return inFrame(frame) ? source.ordinaryComponentFamilyOf?.(npcId, () => inFrame(frame)) ?? null : null;
       },
     }),
     hotAdultBirthMatchesWire(npcId: string, frame: number, x: number, y: number): boolean {
@@ -1080,6 +1092,22 @@ export function createNpcLive(
           if (!current()) return null;
           const components = readOriginalOrdinaryComponentBasis(base, componentConn, body.stamp, body.stage);
           return components && current() ? Object.freeze({ npcId, stage: body.stage, components }) : null;
+        } catch { return null; }
+      },
+      ordinaryComponentFamilyOf(npcId: string, inFrame: () => boolean): OrdinaryNativeComponentFamilyBasisView | null {
+        try {
+          const original = roster.has(npcId), younger = kidRoster.has(npcId);
+          if (original === younger || nativeJamWriteHeld || health.failing || !inFrame() ||
+              craftOwner?.() !== true || hotCraftStore.get(base) !== componentPort) return null;
+          const brain = original ? sim : kidSim;
+          const body = brain.pinOriginalOrdinaryComponentBody?.(npcId);
+          if (!body) return null;
+          const current = () => !nativeJamWriteHeld && !health.failing && inFrame() &&
+            craftOwner?.() === true && hotCraftStore.get(base) === componentPort &&
+            roster.has(npcId) === original && kidRoster.has(npcId) === younger && body.current();
+          if (!current()) return null;
+          const family = readOriginalOrdinaryComponentFamilyBasis(base, componentConn, body.stamp, body.stage);
+          return family && current() ? Object.freeze({ npcId, stage: body.stage, family }) : null;
         } catch { return null; }
       },
     }),
