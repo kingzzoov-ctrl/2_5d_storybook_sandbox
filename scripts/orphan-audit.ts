@@ -324,22 +324,33 @@ function extractRelativeImports(text: string): string[] {
   return out;
 }
 
+/* 每个文件只解析一次:`referencedBy` 对每个目标都要走遍全部文件,
+ * 现场逐字符重扫时本脚本单跑超过 140 秒,超过 `count-audit` 给它的 120 秒。 */
+const importCache = new Map<string, Set<string>>();
+
 /** 解出相对说明符后反解成绝对路径再比 —— 避免 `./x.ts` / `./x` 写法漏判。 */
+function resolvedImports(r: string): Set<string> {
+  let found = importCache.get(r);
+  if (found === undefined) {
+    const dir = dirname(resolve(ROOT, r));
+    found = new Set(extractRelativeImports(text.get(r) ?? '').map((spec) => {
+      let cand = resolve(dir, spec);
+      if (!existsSync(cand)) {
+        for (const ext of ['.ts', '/index.ts']) if (existsSync(cand + ext)) { cand += ext; break; }
+      }
+      return cand;
+    }));
+    importCache.set(r, found);
+  }
+  return found;
+}
+
 function referencedBy(target: string, froms: string[], self: string): string[] {
   const tAbs = resolve(ROOT, target);
   const hits: string[] = [];
   for (const f of froms) {
     const r = relOf(f);
-    if (r === self) continue;
-    const src = text.get(r) ?? '';
-    const dir = dirname(resolve(ROOT, r));
-    for (const spec of extractRelativeImports(src)) {
-      let cand = resolve(dir, spec);
-      if (!existsSync(cand)) {
-        for (const ext of ['.ts', '/index.ts']) if (existsSync(cand + ext)) { cand += ext; break; }
-      }
-      if (cand === tAbs) { hits.push(r); break; }
-    }
+    if (r !== self && resolvedImports(r).has(tAbs)) hits.push(r);
   }
   return hits;
 }
