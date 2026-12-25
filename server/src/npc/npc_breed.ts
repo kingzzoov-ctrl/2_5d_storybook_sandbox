@@ -1120,6 +1120,107 @@ export function readCurrentOrdinaryBornWorkPreference(
   } catch { return null; }
 }
 
+/** Private load-time identity for already stored, unbound modular data.
+ * A body ID is not a person ID after a seat transfer. Never mint a recipe
+ * here, even for an otherwise valid original birth. */
+export type OrdinaryNativeComponentStamp = Readonly<{
+  roomId: string; npcId: string; birthNpcId: string; bornAtMs: number;
+  seatGeneration: number | null; seatTransferAtMs: number | null;
+}>;
+type ComponentRow = Pick<NpcRow, 'npcId' | 'roomId' | 'stage' | 'parents' | 'state'>;
+function storedOrdinaryComponentSource(row: ComponentRow) {
+  if (row.stage !== 'CHILD' && row.stage !== 'ADULT') return null;
+  const state = row.state, breed = state.breed;
+  if (isRecord(breed)) {
+    const birth = parseForwardBirth(breed.nativeBirthV1, row.roomId);
+    if (birth && birth.componentCandidates && birth.birthNpcId === row.npcId &&
+        Number.isSafeInteger(birth.bornAtMs) && birth.bornAtMs >= 0 &&
+        birth.bornAtMs === readBreedState(state).bornAtMs && row.parents.length === 2 &&
+        birth.parents.every((p, i) => p.seatId === row.parents[i])) {
+      return { birth, stamp: Object.freeze({ roomId: row.roomId, npcId: row.npcId,
+        birthNpcId: birth.birthNpcId, bornAtMs: birth.bornAtMs,
+        seatGeneration: null, seatTransferAtMs: null } satisfies OrdinaryNativeComponentStamp) };
+    }
+  }
+  // Only a genuine recorded birth of the current incoming person can
+  // carry its old basis into an adult seat. An observed@ founder, a
+  // predecessor label, or the seat's own ID supplies no modular selection.
+  const life = state.life;
+  if (row.stage !== 'ADULT' || readBreedState(state).bornAtMs !== undefined ||
+      !isRecord(life) || typeof life.generation !== 'number' || !Number.isSafeInteger(life.generation) || life.generation < 1 ||
+      typeof life.bornAtMs !== 'number' || !Number.isSafeInteger(life.bornAtMs) || !(typeof life.spanMs === 'number' &&
+      Number.isFinite(life.spanMs) && life.spanMs > 0)) return null;
+  const rawPerson = life.nativePersonV1;
+  if (!isRecord(rawPerson) || rawPerson.rule !== FORWARD_PERSON_RULE ||
+      rawPerson.roomId !== row.roomId || rawPerson.seatId !== row.npcId) return null;
+  const birth = parseForwardBirth(rawPerson.origin, row.roomId);
+  const seatTransferAtMs = life.bornAtMs;
+  if (!birth || !birth.componentCandidates || birth.birthNpcId === row.npcId ||
+      !Number.isSafeInteger(birth.bornAtMs) || birth.bornAtMs < 0 ||
+      rawPerson.personId !== bornPersonId(birth.birthNpcId) ||
+      (rawPerson.predecessorPersonId !== undefined &&
+        (!isForwardPersonId(rawPerson.predecessorPersonId) || rawPerson.predecessorPersonId === rawPerson.personId)) ||
+      !mayArchiveBirthAt(birth, seatTransferAtMs, 'seat-transfer')) return null;
+  return { birth, stamp: Object.freeze({ roomId: row.roomId, npcId: row.npcId,
+    birthNpcId: birth.birthNpcId, bornAtMs: birth.bornAtMs,
+    seatGeneration: life.generation, seatTransferAtMs } satisfies OrdinaryNativeComponentStamp) };
+}
+
+/** Pure capture from the original row that the native Agent actually loads.
+ * This stamp is private, not the room wire's NPC appearance. */
+export function captureOriginalOrdinaryComponentStamp(row: ComponentRow): OrdinaryNativeComponentStamp | null {
+  try { return storedOrdinaryComponentSource(row)?.stamp ?? null; }
+  catch { return null; }
+}
+
+function sameOrdinaryComponentStamp(a: OrdinaryNativeComponentStamp, b: OrdinaryNativeComponentStamp): boolean {
+  return a.roomId === b.roomId && a.npcId === b.npcId &&
+    a.birthNpcId === b.birthNpcId && a.bornAtMs === b.bornAtMs &&
+    a.seatGeneration === b.seatGeneration && a.seatTransferAtMs === b.seatTransferAtMs;
+}
+
+/** The existing eight slots, never an art catalogue or an appearance grant.
+ * Read-only native file proof; no lazy migration, seed creation or recovery. */
+export function readOriginalOrdinaryComponentBasis(
+  store: LivingWorldStore, conn: SqlConnection, stamp: OrdinaryNativeComponentStamp,
+  stage: 'CHILD' | 'ADULT',
+): OrdinaryBornComponentCandidates | null {
+  const port = ordinaryBornArchivePorts.get(store);
+  const idle = () => port?.strictNativeNode === true &&
+    sameBoundOrdinaryBirthPhase(store, stamp.roomId, conn, false);
+  try {
+    if (!idle()) return null;
+    const schema = originalNativeRetireSchema(store, conn, stamp.roomId, false);
+    if (schema === 'unknown') return null;
+    const version = conn.get('PRAGMA main.data_version', [])?.data_version;
+    if (typeof version !== 'number' || !Number.isSafeInteger(version)) return null;
+    const cold = schema === 'current'
+      ? ' AND NOT EXISTS (SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=n.npc_id)' : '';
+    const select = () => conn.get("SELECT n.npc_id,n.room_id,n.stage,n.state_json,n.parents_json FROM main.npcs n" +
+      " WHERE n.npc_id=? AND n.room_id=? AND n.stage=?" +
+      ' AND NOT EXISTS (SELECT 1 FROM main.npc_genealogy WHERE npc_id=n.npc_id)' + cold,
+      [stamp.npcId, stamp.roomId, stage]);
+    const row = select();
+    if (!row || row.npc_id !== stamp.npcId || row.room_id !== stamp.roomId ||
+        row.stage !== stage || typeof row.state_json !== 'string' || typeof row.parents_json !== 'string') return null;
+    const state: unknown = JSON.parse(row.state_json), parents: unknown = JSON.parse(row.parents_json);
+    if (!isRecord(state) || !Array.isArray(parents) || !parents.every(p => typeof p === 'string')) return null;
+    const origin = storedOrdinaryComponentSource({ npcId: stamp.npcId, roomId: stamp.roomId, stage, parents, state });
+    if (!origin || !origin.birth.componentCandidates || !sameOrdinaryComponentStamp(origin.stamp, stamp)) return null;
+    if (stamp.seatTransferAtMs !== null) {
+      const archived = readBornArchive(store, stamp.roomId, stamp.birthNpcId, stamp.seatTransferAtMs, 'idle');
+      if (archived.kind !== 'confirmed' || archived.exit !== 'seat-transfer' ||
+          archived.archivedAt !== stamp.seatTransferAtMs || !sameResidentBirth(archived.birth, origin.birth)) return null;
+    }
+    const last = select();
+    if (!last || last.npc_id !== row.npc_id || last.room_id !== row.room_id || last.stage !== row.stage ||
+        last.state_json !== row.state_json || last.parents_json !== row.parents_json ||
+        originalNativeRetireSchema(store, conn, stamp.roomId, false) !== schema ||
+        conn.get('PRAGMA main.data_version', [])?.data_version !== version || !idle()) return null;
+    return origin.birth.componentCandidates;
+  } catch { return null; }
+}
+
 /** The two existing transitions still use the original archive operation in their outer transaction. */
 export function archiveOrdinaryResidentBirth(
   store: LivingWorldStore, source: NpcRow, cold: NpcGenealogyRow, exit: BornArchiveExit,
