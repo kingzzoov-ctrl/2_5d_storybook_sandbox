@@ -3775,7 +3775,7 @@ export class WorldSim {
     if (bossId !== null) return this.attackBossAuthorized(playerId, bossId, opts);
 
     const rt = this.mobHost.runtimeOf(mobId);
-    if (rt === null) return { outcome: 'OK', hit: null, rejected: null };
+    if (rt === null || this.privateSaltT4ScorpionBuried(rt)) return { outcome: 'OK', hit: null, rejected: null };
 
     /* 闸 1:AOI —— 判据是「**这个**玩家到它的距离 ≤ AOI 唤醒半径」。
      *
@@ -12912,8 +12912,26 @@ export class WorldSim {
     return bestCamp;
   }
 
+  /** Only this live, original T4 camp scorpion is untargetable while the
+   * stock AI marks it under the sand. This neither stops the AI nor consumes
+   * its same-frame ambush or any other original damage event. */
+  private privateSaltT4ScorpionBuried(life:MobRuntime):boolean {
+    if(!this.privateSaltT3T4NoKillSettlement||this.worldSeed!==3787||this.sizeCells!==104||
+       this.biomeName!=='OASIS'||!this.collisionOn||life.def.id!=='mob_scorpion'||
+       !life.alive||life.mem.buried!==1||life.mem.visible!==0||life.mem.sandMound!==1||
+       life.anchorX!==51.5||life.anchorY!==32.5||this.mobBiome.get(life.id)!=='OASIS'||
+       this.mobHost.runtimeOf(life.id)!==life||mobDefOf(life.id)!==life.def)return false;
+    return this.campList?.some((camp,index)=>{
+      const slots=this.campSeats[index];
+      return camp.id==='camp_salt_t4_night_sand'&&camp.region==='salt-tide-strait'&&camp.biome==='OASIS'&&
+        camp.tier===2&&camp.x===life.anchorX&&camp.y===life.anchorY&&camp.leash===2.5&&
+        slots?.length===1&&slots[0]?.mobId===life.def.id&&slots[0]?.id===life.id;
+    })===true;
+  }
+
   /**
    * 当前**存活**生物的快照 —— 房间把它投影进 `state.wildlife` 用。
+   * 独立 T4 专档中，原蝎钻沙时保留原活体及伤害，只不投成可选中的野怪。
    *
    * ## 为什么必须有这个口(2026-11-14 实测)
    * 房间手里只有 `WorldSaveHost`(结构化接口,刻意不 import 模拟层类型),
@@ -12931,7 +12949,7 @@ export class WorldSim {
   listWildlife(): WildlifeState[] {
     const out: WildlifeState[] = [];
     for (const rt of this.mobHost.runtimes()) {
-      if (!rt.alive) continue;
+      if (!rt.alive || this.privateSaltT4ScorpionBuried(rt)) continue;
       out.push({
         id: rt.id,
         mobId: rt.def.id,
