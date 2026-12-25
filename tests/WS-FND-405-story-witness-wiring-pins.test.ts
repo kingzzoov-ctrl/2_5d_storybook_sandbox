@@ -114,6 +114,9 @@ test('FND405-4 room.ts:非空账判据多一条;读见证只在导出里一次,�
   /* 空账分支后来多了 `!visit` 和「真零账」出口,不再是一句 `continue`;要钉的仍是:见证为空才进这个分支。 */
   ok(/if \(!visit && sum === 0 && total === 0 && Object\.keys\(quests\)\.length === 0 && mainline === 0 && witness\.length === 0\) \{/.test(ROOM),
     '★ 只剩见证的人也要导出(否则只见证过 Boss、背包为空的人落不了账)');
+  /* 分支里「跳过导出」的内层判断也要钉住:少了它,差事账没读回来的人会被当成真零账导出,可能盖掉库里已存的账。 */
+  ok(/witness\.length === 0\) \{\s*if \(source !== ASSET_LEDGER_EXPORT \|\| this\.questUnread\.has\(userId\) \|\|\s*this\.ordinaryExactEmptyBag\(userId\) === undefined\) continue;/.test(ROOM),
+    '★ 空账分支:非资产导出、差事账没读回、背包没证实扣空,任一成立都跳过导出');
   eq(count(ROOM, 'storyWitnessOf('), 1, '读见证账全文件只此一处');
   eq(count(ROOM, 'restoreStoryWitness('), 1, '写见证账只在读回里一处');
   ok(/import \{[^}]*\brestoreStoryWitness\b[^}]*\bstoryWitnessOf\b[^}]*\} from '\.\/actions\/npc_talk\.ts';|import \{[^}]*\bstoryWitnessOf\b[^}]*\brestoreStoryWitness\b[^}]*\} from '\.\/actions\/npc_talk\.ts';/.test(ROOM),

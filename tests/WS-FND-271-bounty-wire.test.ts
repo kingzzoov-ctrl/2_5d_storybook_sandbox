@@ -225,9 +225,11 @@ test('FND271-11 main.ts 接线:面板创建 / 挂载 / 命中 / 卸载 / 回执 
   ok(/alchemyPanel\.dispose\(\);\s*(?:\w+ = undefined;\s*)*bountyPanel\.dispose\(\);/.test(main), '卸载链里有 bountyPanel.dispose()');
   ok(/r\.action === 'BOUNTY_BOARD'/.test(main) && /bountyReceiptOf\(r,/.test(main), 'BOUNTY_BOARD 回执交给 bountyReceiptOf');
   /* 清单现在分两路:没有手机端接管时直接进面板;有接管时经 `listed` 进面板(清单不完整就给空表)。两路都要在。 */
+  /* 只认变量名 `rows` 不够:它的来源或往下传的实参被换掉,面板会一直是空的。 */
+  ok(/if \(got\.rows !== null\) \{\s*const rows = got\.rows;/.test(main), 'LIST 回执的行原样取自 got.rows');
   ok(/if \(touchBountyFrames === undefined\) bountyPanel\.setRows\(rows\);/.test(main), 'LIST 回执的行进面板');
-  ok(/touchBountyFrames\.listed\(rows, /.test(main), 'LIST 回执的行交给手机端接管');
-  ok(/listed\(rows, knownList\) \{[\s\S]{0,300}?bountyPanel\.setRows\(ownList\?\.rows \?\? \[\]\);/.test(main), '手机端接管后仍把行进面板');
+  ok(/touchBountyFrames\.listed\(rows, got\.unavailable \|\| known\);/.test(main), 'LIST 回执的行交给手机端接管,完整性按本次回执判定');
+  ok(/listed\(rows, knownList\) \{[\s\S]{0,200}?ownList = owner === null \? null : \{ owner, rows \};\s*bountyPanel\.setRows\(ownList\?\.rows \?\? \[\]\);/.test(main), '手机端接管后仍把收到的行进面板');
   ok(/got\.refreshList\)\s*actionEntry\.bountyBoard\(\{ op: 'LIST' \}\)/.test(main), '成功的接取 / 交付后立刻再要一次板面');
   ok(/bountyPollDue\(lastBountyPollMs, nowMs\(\), st === 'live'\)/.test(main), '逐帧按 bountyPollDue 轮询,且只在连上时问');
   ok(/handle\.setBountyFactsSource\(/.test(main), '头顶标识的事实源注入 boot');
