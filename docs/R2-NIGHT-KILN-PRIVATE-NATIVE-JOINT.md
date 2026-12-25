@@ -4,6 +4,8 @@
 >
 > [#996](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/996) 已合既有窑铃窄修：仅挑战和喘息近击须本人原活体、不搬不被搬、实际脚圈完整干地且离地高度和竖直速度均为零。跃起首帧还在地面高度也不能代作站稳。原移动跳跃、预警送达条件、伤害、营地、退路与权限不变；只静审，未运行。
 
+> [#998](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/998) 已合原 #831 夜窑专档本人终存的时钟窄修：仅原真实停席后的最终 Room tick，与原 parked→CLOSED 同一真实 SQLite 事务落冷房并读取核对；既有同档封存读取也核真实最后 Room tick。原 World 与已落地形的 frame 仍各自独立，不回填地形、不扩大入口、运输、冷恢复或原热风／窑铃权限，未运行。
+
 不是现有夜窑的开门补丁，也不是公开/默认的正式入口。不作正式区域完工勾选。仅显式新专档 `night-kiln-private-heat-and-west-annex-native@1`。种子 2779，96×64 原编辑矩形，96×96 原生阻挡余区。原 K9、旧 #403 观察、维护底图、五区封存候选和已有进出权限保持不变。
 
 ## 实际消费者与独立安装

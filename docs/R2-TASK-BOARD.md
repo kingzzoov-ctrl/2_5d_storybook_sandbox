@@ -249,7 +249,7 @@
 
 [#847](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/847) 已合：原 D3 本人同访已真实签收岸工、原材料确已用于该工及当前真实原供水都确认而 C1 漏记时，只在原同根恢复本人原准备/工作两事实；不给新签、物资、奖励、开门或借河狸／队友进度。仅静审，未运行。
 
-[#849](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/849) 已合：单独提取夜窑已使用的私有写者，原停写、原合法迁移、本房日志和原人包策略不变，尚无其他区借此获得写权或启动。仅静审，未运行。
+[#849](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/849) 已合：单独提取夜窑已使用的私有写者，原停写、原合法迁移、本房日志和原人包策略不变，尚无其他区借此获得写权或启动。仅静审，未运行。 [#998](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/998) 已合原 #831 夜窑专档本人终存的时钟窄修：仅原真实停席后的最终 Room tick，与原 parked→CLOSED 同一真实 SQLite 事务落冷房并读取核对；既有同档封存读取也核真实最后 Room tick。原 World 与已落地形的 frame 仍各自独立，不回填地形、不扩大入口、运输、冷恢复或原热风／窑铃权限，未运行。
 
 [#850](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/850) 已合：手机真实本人当前原包选择 #603–606 四种原有普通料理后，可按原真实触控调用原 USE_ITEM；原扣件、增益及桌面不变，未知不自动重复，不扩多人效果。仅静审，未做真机。
 
@@ -382,6 +382,7 @@
   - `sol_world_1223`｜执行中｜K8/T1：[#924](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/924) 仅合新专库两图与同一 CLOSED 快照冷读，原 K7 接 45 格独立干肩，T1 不改原地。未装房、启动或测试；出入、来向、原写者、本人可撤仍是后续独立工作。
   - `sol_world_1223` 已合 #856 潮盐私有联合玩法；[#859](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/859) 已合专库本人首访空包、不发起始礼包；整卡未勾。 [#969](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/969) 仅既有盐档 T4 原起手、拨闸、耗脉冲、近击干脚守卫；真原身体未落稳则拒该动作，普通、原本地退路、奖励和告警不改，未启。 [#975](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/975) 只补原 T3 故障判读与实际修复的稳定完整干脚：本人原真实身体 z/vz 都为 0，原工作脚圆内实际地页和水场一致；原 (40,52) #427 非实心执行器仅允许为原脚圈邻地，不扩大走路范围。旧查已办结果、退路、原水量和 T4 动作不改，未运行。
   - [#992](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/992) 已合源码：仅潮盐联合专档 T4 原营地的蝎确在沙下时不列为可见靶，旧靶引用不能命中，原现身后恢复选中。真实活体、原伏击的同帧判伤、通用近攻、穿山甲和守望均不变；没有新预警、奖励或入口。独立静审，未运行。
+  - [#999](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/999) 已合仅原 #856 潮盐联合专档终存窄修：原停席后的末 Room tick 与原 parked→CLOSED 同一真实 SQLite 根落冷房并核对；只终存写者在原最外根及嵌套写首尾核实际 native phase，未知停同档不重存。World／已落地形 frame 独立，原非终存动作、地形水、守望与退路、奖励、运输和入口不变，未运行。
   - `sol_world_dec19`｜执行中｜12:07（UTC+8）｜基线 `5b62a8e4894a`｜进行中：[#321](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/321) 已合；核甜点奇境原蜂蜜与首 Boss 供给，不改生产地形。
   - 执行中：`sol_world_dec19`｜只读核普通云顶祭坛 #740 现行文案和真实往返资格，不修改物件或地图｜2026-12-19 10:20（UTC+8）｜认领时主干 `da9afcd560f0166b7ca71223420fe527ef937c94`。
 - [ ] **R2-WLD-06｜P2｜后续（云缆正式绑定阻塞）｜世界＋故事：逐区内容闭合。** 九区各有地标、区域机制、安全退场、再访及下一章锚；只改区域名字、展示图或私有样场不签收。 <a name="r2-wld-06"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-06)
