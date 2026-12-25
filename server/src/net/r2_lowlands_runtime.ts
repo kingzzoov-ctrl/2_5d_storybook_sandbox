@@ -900,8 +900,9 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     const stance=()=>{
       if(formal===null)return true;
       const body=b.body, original=terrain.cells[y*side+x],cell=grid.fieldsAt(x,y);
-      return body.id===a&&body.state===BodyState.NORMAL&&body.carriedBy===null&&body.carrying===null&&
-        body.z===0&&body.vz===0&&body.radius===RADIUS_PLAYER&&world.terrainCollision===true&&
+      return body.id===a&&body.state===BodyState.NORMAL&&world.bodyStateOf(a)===BodyState.NORMAL&&
+        body.carriedBy===null&&body.carrying===null&&body.z===0&&body.vz===0&&body.radius===RADIUS_PLAYER&&
+        world.terrainCollision===true&&physics.groundZAt(p.x,p.y)===0&&
         hasCreekPostWorkVitals(world,a)&&original?.elev===Elevation.GROUND&&original.base===BaseFluid.GRASS&&
         original.floor===2&&original.obj===0&&cell.elev===original.elev&&cell.base===original.base&&
         cell.floor===original.floor&&cell.obj===original.obj&&!physics.isBlockedAt(p.x,p.y,body.radius);
@@ -995,6 +996,16 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       return operation.mark==='downstream'?[g.homes,g.nursery] as const:[g.inlet,g.split] as const;
     };
     const measure=reading(),sample=measure&&Object.freeze(measure),position=Object.freeze({x:p.x,y:p.y,z:p.z});
+    // Only the live observation action at the original dry water-reading sites of the
+    // explicit formal room pair. Route desks and every work/post receipt stay unchanged.
+    const atSettledObservation=()=>{
+      if(formal===null||operation.kind!=='observe')return true;
+      const body=b.body;
+      return body.id===a&&body.state===BodyState.NORMAL&&world.bodyStateOf(a)===BodyState.NORMAL&&
+        body.carriedBy===null&&body.carrying===null&&body.z===0&&body.vz===0&&body.radius===RADIUS_PLAYER&&
+        world.terrainCollision===true&&hasCreekPostWorkVitals(world,a)&&
+        physics.groundZAt(p.x,p.y)===0&&!physics.isBlockedAt(p.x,p.y,body.radius);
+    };
     const atOriginalReceipt=()=>x===CREEK_POST_STATIONS.receive.foot[0]&&y===CREEK_POST_STATIONS.receive.foot[1]&&
       hasCreekPostWorkVitals(world,a)&&!!planFormalCreekPostStations(MAP,(tx,ty)=>grid.fieldsAt(tx,ty),
         (tx,ty)=>fluid.amountAt(tx,ty),true);
@@ -1027,6 +1038,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       const actual=world.playerPosition(a),latest=reading();
       return !!actual&&actual.x===position.x&&actual.y===position.y&&actual.z===position.z&&
         grid.fieldsAt(x,y).elev===Elevation.GROUND&&!grid.isSolidAt(x,y)&&fluid.amountAt(x,y)===0&&
+        atSettledObservation()&&
         (sample===null?latest===null:latest!==null&&latest[0]===sample[0]&&latest[1]===sample[1])&&
         (operation.kind!=='d1-original-fit'||isCreekD1BenchStand(actual,grid,fluid,terrain))&&
         (operation.kind!=='d1-original-install'||(isCreekD1ControlStand(actual,grid,fluid,terrain)&&
