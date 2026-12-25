@@ -253,7 +253,7 @@
 
 [#851](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/851) 已合：原夜窑实际关房提交确认后，同原未撤读权、同仍持有原生专库连接的本人可核终态帧与地块数；不是重开档、跨进程恢复、续访或写权，不启动房。仅静审，未运行。
 
-[#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 已合：现有溪湾本人 C1 下游水尺原见证，仅核实际同人、当前访、原生房/身体/水尺及同原根的真提交；不加任务、物资、奖励、队伍或门，历史原读保持。仅静审，未运行。 [#951](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/951) 已合：仅显式选用的正式原双房，正写原本人水尺见证前还要本人在实际原干路着地、活着、未被抬或抬人。本人的原实工与真水仍各自核，旧已签只复读，不加公水权限、范围、奖励或入口。未运行或测试。 [#956](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/956) 已合可选只读引导源码，只有已真实连接到正式溪湾首访且处于本人见证阶段的发送端可取：标出苗圃南岸原干脚，核的是当帧最后一段干路和本人脚位，不算水量或见证。当前没有溪湾手机发送端，现有正式晨曦页面不变；不新增接入、过门、任务动作或水权，未启用或测试。
+[#852](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/852) 已合：现有溪湾本人 C1 下游水尺原见证，仅核实际同人、当前访、原生房/身体/水尺及同原根的真提交；不加任务、物资、奖励、队伍或门，历史原读保持。仅静审，未运行。 [#951](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/951) 已合：仅显式选用的正式原双房，正写原本人水尺见证前还要本人在实际原干路着地、活着、未被抬或抬人。本人的原实工与真水仍各自核，旧已签只复读，不加公水权限、范围、奖励或入口。未运行或测试。 [#993](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/993) 已合源码：仅显式选用的原晨曦／溪湾正式双房，溪湾本人两处原看水和下游水尺首签只认当时真站稳、本人状态正常的原身体。原站范围、水样、旧本人已签回读、工序和公水不变；未启用或运行。 [#956](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/956) 已合可选只读引导源码，只有已真实连接到正式溪湾首访且处于本人见证阶段的发送端可取：标出苗圃南岸原干脚，核的是当帧最后一段干路和本人脚位，不算水量或见证。当前没有溪湾手机发送端，现有正式晨曦页面不变；不新增接入、过门、任务动作或水权，未启用或测试。
 
 [#841](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/841) 已合：既有明确非交易的河原私版名册使用原生世界的真实移动、地形和到岗读口，不带原采猎、配方或食物端口；原本人活体、脑状态、日班和普通默认行为不改，不新增居民或打开晨曦。仅静审，未运行。
 
@@ -377,6 +377,7 @@
 - [ ] **R2-WLD-05｜P2｜后续｜世界：风廊、夜窑、云缆、回页。** 对齐 Wind W8、云缆迎风、K9/T10 实体，未建的云缆→回页与内城按原封；前庭不应变公开交通凭证。 <a name="r2-wld-05"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-05)
   - `sol_world_1223`｜执行中｜K8/T1：[#924](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/924) 仅合新专库两图与同一 CLOSED 快照冷读，原 K7 接 45 格独立干肩，T1 不改原地。未装房、启动或测试；出入、来向、原写者、本人可撤仍是后续独立工作。
   - `sol_world_1223` 已合 #856 潮盐私有联合玩法；[#859](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/859) 已合专库本人首访空包、不发起始礼包；整卡未勾。 [#969](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/969) 仅既有盐档 T4 原起手、拨闸、耗脉冲、近击干脚守卫；真原身体未落稳则拒该动作，普通、原本地退路、奖励和告警不改，未启。 [#975](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/975) 只补原 T3 故障判读与实际修复的稳定完整干脚：本人原真实身体 z/vz 都为 0，原工作脚圆内实际地页和水场一致；原 (40,52) #427 非实心执行器仅允许为原脚圈邻地，不扩大走路范围。旧查已办结果、退路、原水量和 T4 动作不改，未运行。
+  - [#992](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/992) 已合源码：仅潮盐联合专档 T4 原营地的蝎确在沙下时不列为可见靶，旧靶引用不能命中，原现身后恢复选中。真实活体、原伏击的同帧判伤、通用近攻、穿山甲和守望均不变；没有新预警、奖励或入口。独立静审，未运行。
   - `sol_world_dec19`｜执行中｜12:07（UTC+8）｜基线 `5b62a8e4894a`｜进行中：[#321](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/321) 已合；核甜点奇境原蜂蜜与首 Boss 供给，不改生产地形。
   - 执行中：`sol_world_dec19`｜只读核普通云顶祭坛 #740 现行文案和真实往返资格，不修改物件或地图｜2026-12-19 10:20（UTC+8）｜认领时主干 `da9afcd560f0166b7ca71223420fe527ef937c94`。
 - [ ] **R2-WLD-06｜P2｜后续（云缆正式绑定阻塞）｜世界＋故事：逐区内容闭合。** 九区各有地标、区域机制、安全退场、再访及下一章锚；只改区域名字、展示图或私有样场不签收。 <a name="r2-wld-06"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-06)
