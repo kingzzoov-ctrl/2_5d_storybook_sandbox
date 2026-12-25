@@ -209,6 +209,8 @@
 
 > [#831](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/831) 按用户窄批准已合：新的显式私有夜窑专库，真实同一原生世界及原本人席，有限热源、原生活塞通风、三种原生怪物营地和窑铃守卫；原生帧及实际写入异常停写保护。原封存 K9、普通入口、交通、正式章和装备权限不变，未实际建库、启房或运行。 [#833](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/833) 已合原日志合法裁剪兼容：只在原同房实际事件键匹配且确变一行才允许原有限裁剪，未实际删记录、运行或验收。
 >
+> [#996](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/996) 已合既有窑铃窄修：仅挑战和喘息近击须本人原活体、不搬不被搬、实际脚圈完整干地且离地高度和竖直速度均为零。跃起首帧还在地面高度也不能代作站稳。原移动跳跃、预警送达条件、伤害、营地、退路与权限不变；只静审，未运行。
+>
 > [#856](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/856) 按窄批准已合：仅新[潮盐 T3/T4 联合专库](R2-SALT-TIDE-PRIVATE-T3-T4-NATIVE.md)。原生穿山甲和蝎的普通伤害、倒下与收尸保留；同一房的水闸守望用原伤害／生命规则，不是新增原生营地怪。仅此版击杀无经验、掉落、赛局分和主线击杀事件，普通战斗不动，未启用或运行。
 >
 > [#969](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/969) 既有 T4 现场守望三类动作只在实际本人原完整干脚、稳立原身体时成立，拨闸脉冲消费亦复核。原生野怪的伤害、击退、倒下、旧攻防／原告警和无奖励隔离照旧，未运行。
