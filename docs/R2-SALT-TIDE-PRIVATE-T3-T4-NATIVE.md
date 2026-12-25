@@ -14,5 +14,6 @@
 - [#969](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/969) 校 T4 原守望起手、本地拨闸／同脉冲收取及近击的真实着地。原身体 `z=0` 且 `vz=0`、原正常状态、无搬携，真实半径内都为原干层及零水，原位置 (58,29) 的 #403 非实心格只保为真实脚圈邻地，不扩大原走路掩码。野怪真实伤害／击退可先发生，不拿瞬间 z=0 当稳定地面。原移动和安全退路、伤害与原告警送达契约、T3 和奖励不动，没有安装或运行。
 - [#975](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/975) 只补原 T3 故障判读与实际修复的稳定完整干脚：本人原真实身体 z/vz 都为 0，原工作脚圆内实际地页和水场一致；原 (40,52) #427 非实心执行器仅允许为原脚圈邻地，不扩大走路范围。旧查已办结果、退路、原水量和 T4 动作不改，未运行。
 - [#992](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/992) 已合源码：仅潮盐联合专档 T4 原营地的蝎确在沙下时不列为可见靶，旧靶引用不能命中，原现身后恢复选中。真实活体、原伏击的同帧判伤、通用近攻、穿山甲和守望均不变；没有新预警、奖励或入口。独立静审，未运行。
+- [#999](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/999) 已合仅原 #856 潮盐联合专档终存窄修：原停席后的末 Room tick 与原 parked→CLOSED 同一真实 SQLite 根落冷房并核对；只终存写者在原最外根及嵌套写首尾核实际 native phase，未知停同档不重存。World／已落地形 frame 独立，原非终存动作、地形水、守望与退路、奖励、运输和入口不变，未运行。
 
 可信服务器端持有专档 allocator 和真实 owner 会话对象（不是用户名或浏览器给的标记）。明确调用内部 `selectSaltT3T4JointOwner` 和 `assembleSaltT3T4PrivateHost` 才能选择两个独立本地玩法，并标出原真实 Room 的角色、出入和保存责任。SQL 房行是 CLOSED；无普通列表/入席/跨区/旅游路线，外部观察、私有渲染集成、恢复、产品权限和启用另决。分段提交未知，不宣称整库可自动回滚。原真本人离场和工坊保存使用原 RoomRuntime/WorldSim 源，液体、屋顶和本人数据各自静核；无游戏运行、测试或部署。
