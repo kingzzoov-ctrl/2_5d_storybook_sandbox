@@ -122,7 +122,7 @@
 
 > #806 新专库 W0 首趟往返窄项已获批合入，#817 旧普通加载的专库格式拒绝已合；W1 同档本地实走且读牌 #835 已按窄批准合入，尚未启用。
 >
-> **南线窄项源码已合。** [#886](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/886) 仅在新选的溪湾南崖专库中，让具有本人原 WEST 来向和本人 C1 自做见证的同一人，同档从溪湾原干脚 `(84,56)` 到夜窑 K0 原脚 `(14,11)`，目的房落库状态为 CLOSED。只落脚、读回和原脚返回一次；原写者、访次及真实快照复核，来源清退不明则停写。原 `(84,57)`、`(84,71)` 与 K0 北岩不改，不开放 K0 行走、灯具热风、任务奖励、运输或普通入口。未建库、未启用、未测试。
+> **南线窄项源码已合。** [#886](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/886) 仅在新选的溪湾南崖专库中，让具有本人原 WEST 来向和本人 C1 自做见证的同一人，同档从溪湾原干脚 `(84,56)` 到夜窑 K0 原脚 `(14,11)`，目的房落库状态为 CLOSED。只落脚、读回和原脚返回一次；原写者、访次及真实快照复核，来源清退不明则停写。[#1001](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1001) 仅原选定新专库的同一真实原生 SQLite 相位：原外层、每句 SQL、嵌套保存点与提交实读一致才续，未知停写，不借通用地形票。原 `(84,57)`、`(84,71)` 与 K0 北岩不改，不开放 K0 行走、灯具热风、任务奖励、运输或普通入口。未建库、未启用、未测试。
 >
 > 执行中：`sol_world_1223`｜[夜窑 K8 ↔ 潮盐 T1](#r2-wld-05) 的新图及冷读源码已按窄批合入 [#924](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/924)；未装房、未启用，过线写者、来向与本人可撤仍待单独核证。
 
@@ -244,6 +244,8 @@
 > [#831](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/831) 按用户窄批准已合：新的显式私有夜窑专库，真实同一原生世界及原本人席，有限热源、原生活塞通风、三种原生怪物营地和窑铃守卫；原生帧及实际写入异常停写保护。原封存 K9、普通入口、交通、正式章和装备权限不变，未实际建库、启房或运行。 [#833](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/833) 已合原日志合法裁剪兼容：只在原同房实际事件键匹配且确变一行才允许原有限裁剪，未实际删记录、运行或验收。
 
 > [#849](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/849) 已合：单独提取夜窑已使用的私有写者，原停写、原合法迁移、本房日志和原人包策略不变，尚无其他区借此获得写权或启动。仅静审，未运行。
+
+> [#998](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/998) 已合原 #831 夜窑专档本人终存的时钟窄修：仅原真实停席后的最终 Room tick，与原 parked→CLOSED 同一真实 SQLite 事务落冷房并读取核对；既有同档封存读取也核真实最后 Room tick。原 World 与已落地形的 frame 仍各自独立，不回填地形、不扩大入口、运输、冷恢复或原热风／窑铃权限，未运行。
 >
 > [#851](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/851) 已合：原夜窑实际关房提交确认后，同原未撤读权、同仍持有原生专库连接的本人可核终态帧与地块数；不是重开档、跨进程恢复、续访或写权，不启动房。仅静审，未运行。
 
@@ -252,6 +254,8 @@
 > [#969](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/969) 只补原 T4 现场三类动作的身体证：真着地、完整原干足，原 #403 非实心格仅作真实脚圈邻地，不扩大原走路掩码。原干路和实际撤回、T3 水源、告警与写者范围不改，未开房、未运行。
 >
 > [#975](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/975) 只补原 T3 故障判读与实际修复的稳定完整干脚：本人原真实身体 z/vz 都为 0，原工作脚圆内实际地页和水场一致；原 (40,52) #427 非实心执行器仅允许为原脚圈邻地，不扩大走路范围。旧查已办结果、退路、原水量和 T4 动作不改，未运行。
+
+> [#999](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/999) 已合仅原 #856 潮盐联合专档终存窄修：原停席后的末 Room tick 与原 parked→CLOSED 同一真实 SQLite 根落冷房并核对；只终存写者在原最外根及嵌套写首尾核实际 native phase，未知停同档不重存。World／已落地形 frame 独立，原非终存动作、地形水、守望与退路、奖励、运输和入口不变，未运行。
 
 > 已合地图子项｜[#763](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/763) 已合：[夜窑与潮盐新版作者图](R2-WLD-05-KILN-SALT-MAINTENANCE-TERRAIN.md)新增 40/57 格真实干路与空置候货、维护脚，保原物、封口和潮盐静态原水。仅作者选择，不接实机/故障/正式交通，未运行。 整卡未勾。
 

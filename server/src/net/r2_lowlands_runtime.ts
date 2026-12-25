@@ -2,6 +2,9 @@
  * verifies admissions; this assembly opens no sockets and creates no credential. */
 import { randomUUID } from 'node:crypto';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
+import { decodePacket,PacketOp,quantizePos,dequantizePos } from '../../../shared/net/delta.ts';
+import { EntityKind } from '../../../shared/types/wire.ts';
+import { captureOriginalOrchardHighBankAxes } from '../world/r2_original_orchard_high_bank_axes.ts';
 import type { OriginalCreekMeterGuideObservation,OriginalOwnFormalRegion,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
 import type { OriginalCreekWorkingMeterGuideState } from '../../../shared/types/r2_original_creek_working_meter_guide.ts';
 import { ORCHARD_DAY_SHIFTS } from './r2_orchard_shifts.ts';
@@ -58,7 +61,7 @@ import { bindCreekWorkshopSupply } from '../sim/r2_creek_workshop_supply_host.ts
 import { hasCreekPostWorkVitals,mountFormalCreekPost } from '../sim/r2_creek_formal_post.ts';
 import { CREEK_POST_STATIONS,planFormalCreekPostStations } from '../world/chapters/creek_bay_post_stations.ts';
 import { bindCreekFilterMaintenance } from '../sim/r2_creek_filter_maintenance.ts';
-import { bindCreekBeaverShore } from '../sim/r2_creek_beaver_shore.ts';
+import { bindCreekBeaverShore,D3_BEAVER_SHORE } from '../sim/r2_creek_beaver_shore.ts';
 import { isCreekD1BenchStand,isCreekD1ControlStand } from '../sim/r2_creek_repair_works.ts';
 import { bindFormalCreekRepairRoom,type CreekLiveWater } from '../sim/r2_creek_repair_room.ts';
 import { CREEK_SUPPLY_VERSION, planCreekSupplySites } from '../world/chapters/creek_bay_supply_sites.ts';
@@ -973,7 +976,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     return post===null?'no-post':'mounted-post';
   }
   function pinOwnEarlyChapterAction(s:S,a:string,operation:CreekNativeStoryBodyOperation|
-      Readonly<{kind:'d2-original-return'|'d2-original-reclaim'}>):CreekEarlyChapterPin|null {
+      Readonly<{kind:'d2-original-return'|'d2-original-reclaim'|'d3-original-return-rack'}>):CreekEarlyChapterPin|null {
     if(dawnCreekTransactionState(db)!=='idle')return null;
     if((operation.kind==='d2-original-receive'||operation.kind==='d2-original-sluice'||
         (operation.kind==='accept'&&operation.route==='courier'))&&post?.allowsWork()!==true)return null;
@@ -1005,6 +1008,15 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         body.carriedBy===null&&body.carrying===null&&body.z===0&&body.vz===0&&body.radius===RADIUS_PLAYER&&
         world.terrainCollision===true&&hasCreekPostWorkVitals(world,a)&&
         physics.groundZAt(p.x,p.y)===0&&!physics.isBlockedAt(p.x,p.y,body.radius);
+    };
+    const atOwnOriginalRackBank=()=>{
+      const body=b.body,cell=grid.fieldsAt(x,y),[hx,hy]=D3_BEAVER_SHORE.view;
+      return formal!==null&&hasOriginalNodeSqliteAdapter(db)&&
+        Math.hypot(p.x-hx-.5,p.y-hy-.5)<=1.2&&cell.elev===Elevation.GROUND&&cell.floor===2&&cell.obj===0&&
+        fluid.amountAt(x,y)===0&&body.id===a&&body.state===BodyState.NORMAL&&world.bodyStateOf(a)===BodyState.NORMAL&&
+        body.carriedBy===null&&body.carrying===null&&body.z===0&&body.vz===0&&body.radius===RADIUS_PLAYER&&
+        hasCreekPostWorkVitals(world,a)&&world.terrainCollision===true&&physics.groundZAt(p.x,p.y)===0&&
+        !physics.isBlockedAt(p.x,p.y,body.radius);
     };
     const atOriginalReceipt=()=>x===CREEK_POST_STATIONS.receive.foot[0]&&y===CREEK_POST_STATIONS.receive.foot[1]&&
       hasCreekPostWorkVitals(world,a)&&!!planFormalCreekPostStations(MAP,(tx,ty)=>grid.fieldsAt(tx,ty),
@@ -1045,6 +1057,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
           live.minimumSupply&&live.publicRevision===operation.revision&&terrainRevision===operation.terrainRevision))&&
         (operation.kind!=='d2-original-return'||(formal!==null&&hasOriginalNodeSqliteAdapter(db)&&atOriginalIntake()))&&
         (operation.kind!=='d2-original-reclaim'||atOriginalReclaim())&&
+        (operation.kind!=='d3-original-return-rack'||atOwnOriginalRackBank())&&
         (operation.kind!=='d2-original-receive'||atOriginalReceipt())&&
         (operation.kind!=='d2-original-sluice'||(atOriginalReceipt()&&originalSluice?.(inRoot)===true))&&
         (operation.kind!=='d3-original-survey'||originalSurvey?.(inRoot)===true)&&
@@ -1143,6 +1156,9 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     mayOperatePublicWater:(a:string)=>authority.mayOperatePublicWater(a),
   };
   const shore=bindCreekBeaverShore(db,scope,{...waterAuthority,nativeMaintenanceVisit:maintenanceVisit,
+    ...(formal===null?{}:{pinOriginalRackReturn(s:S,a:string){
+      return pinOwnEarlyChapterAction(s,a,Object.freeze({kind:'d3-original-return-rack'}))?.current??null;
+    }}),
     ...(authorPair?{nativePairHold:(s:S,workId:string)=>pairedOrder?.stageOriginalHold(s,'ecology',workId)??'unknown'}:{}),
     ownEcologyAccepted:a=>ownsRoute(a,'ecology'),
     ownsActiveCarry(a,inside){
@@ -2697,6 +2713,102 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         Object.freeze({status:'second-original-mill-paid-and-own-milestone' as const,scale,chapter}):pending;
     }catch{return invoked?next:refused;}
   }
+  /** Only the already selected #845 owner and current native Orchard visit.
+   * The original room, body, writer, frame and 9 live pages are observed; no
+   * C/S carrier, route grant, step, checkpoint or new room is attached here. */
+  function readOwnOrchardHighBankRoutes(s:S){
+    try{
+      if(formal!==null||chapterSelection===null||!chapterPin||chapterPin.ownerId!==ownerId||
+        !chapterScope||!high||!orchardChapter||!protectFreshWorlds||placing||transferring||draining||
+        arrivalUnconfirmed||readOrchardSaveHold?.()!==false||!hasOriginalNodeSqliteAdapter(db)||
+        dawnCreekTransactionState(db)!=='idle'||!validSave()||!ownsInstallation('ready'))return null;
+      const chapter=orchardChapter,a=seat(s);
+      if(!a||a.actorId!==ownerId||a.region!==orchard||!Number.isSafeInteger(a.visit)||a.visit<2)return null;
+      const actor=a.actorId,visit=a.visit,scopeAt=chapterScope,w=high.world,rr=high.room,store=writers.adapters[orchard];
+      const body=w.physics.bodies.get(actor),known=bodies.get(actor),member=rr.members.get(actor),
+        vitality=w.vitalsOf(actor),state=rr.state,frame=w.frame,tick=state.meta.tick;
+      const physics=w.physics,grid=w.grid,fluid=w.fluid,player=rr.playerState(actor);
+      if(!body||body.id!==actor||body.radius!==RADIUS_PLAYER||!known||known.body!==body||
+        known.region!==orchard||known.visit!==visit||!member||!member.connected||member.userId!==actor||
+        !vitality||!Number.isFinite(vitality.hp)||vitality.hp<=0||vitality.downed||!player||
+        rr.members.size!==1||w.playerCount!==1||rr.id!==scopeAt.roomId||w.roomId!==scopeAt.roomId||
+        rr.db!==store||rr.worldSaveHost!==w||SqliteDb.prototype.connection.call(store)!==db)return null;
+      const pose=Object.freeze({x:body.x,y:body.y,z:body.z});
+      if(![pose.x,pose.y,pose.z,body.vz].every(Number.isFinite)||pose.x<0||pose.x>=48||pose.y<0||pose.y>=30||
+        !Number.isSafeInteger(frame)||frame<0||!Number.isSafeInteger(tick)||tick<0)return null;
+      const velocity=body.vz,mode=body.state,carried=body.carriedBy,carrying=body.carrying,worldMode=w.bodyStateOf(actor),
+        hp=vitality.hp,native=rr.pinOriginalDetachedLowlandsActor(store,w,actor),
+        durable=bridge.pinOriginalPublishedVisit(actor,orchard,visit,ORCHARD_MAP),
+        writer=writers.pinOriginalPublishedWriter(actor,orchard,visit);
+      const dataVersion=db.get('PRAGMA main.data_version',[])?.data_version,
+        changes=db.get('SELECT total_changes() AS observed',[])?.observed;
+      if(!native||!durable||!writer||typeof dataVersion!=='number'||!Number.isSafeInteger(dataVersion)||
+        typeof changes!=='number'||!Number.isSafeInteger(changes)||changes<0)return null;
+      const dryPose=()=>{
+        const x=Math.floor(pose.x),y=Math.floor(pose.y),f=grid.fieldsAt(x,y),j=fluid.index(x,y);
+        return mode===BodyState.NORMAL&&worldMode===BodyState.NORMAL&&carried===null&&carrying===null&&
+          pose.z===0&&velocity===0&&f.elev===Elevation.GROUND&&f.base===BaseFluid.GRASS&&
+          f.floor===2&&f.obj===0&&canEnter(null,f,0)&&!grid.isSolidAt(x,y)&&
+          fluid.elev[j]===f.elev&&fluid.base[j]===f.base&&fluid.solid[j]===0&&fluid.amount[j]===0&&
+          physics.groundZAt(pose.x,pose.y)===0&&!physics.isBlockedAt(pose.x,pose.y,RADIUS_PLAYER);
+      };
+      const captured=captureOriginalOrchardHighBankAxes(w),settledDry= dryPose();
+      if(!captured||captured.frame!==frame||orchardResidents!==ORCHARD_FIRST_ROSTER)return null;
+      // Read the existing live roster, not the ordinary static npcFrame()
+      // home fallback. An absent actual resident is never drawn at its home.
+      const readPeople=()=>{
+        const live=w.npcWirePositions(),list:{id:string;name:string;x:number;y:number}[]=[];
+        if(live===null)return null;
+        for(const p of live){
+          const rows=ORCHARD_FIRST_ROSTER.adults.filter(n=>n.id===p.id);
+          if(rows.length!==1||list.some(n=>n.id===p.id)||![p.x,p.y].every(Number.isFinite)||
+            p.x<0||p.x>=48||p.y<0||p.y>=30)return null;
+          list.push(Object.freeze({id:p.id,name:rows[0].name,x:p.x,y:p.y}));
+        }
+        return Object.freeze(list);
+      };
+      const people=readPeople(),bytes=rr.snapshotFor(actor),pkt=decodePacket(bytes);
+      const roomsSeen=pkt.upserts.filter(e=>e.kind===EntityKind.ROOM),playersSeen=pkt.upserts.filter(e=>e.kind===EntityKind.PLAYER);
+      const f=playersSeen[0]?.fields,q=(x:number)=>dequantizePos(quantizePos(x));
+      if(!people||pkt.op!==PacketOp.FULL||pkt.tick!==tick||pkt.removed.length!==0||
+        roomsSeen.length!==1||roomsSeen[0].id!==rr.id||playersSeen.length!==1||playersSeen[0].id!==actor||
+        f?.x!==q(pose.x)||f?.y!==q(pose.y)||f?.z!==q(pose.z))return null;
+      const peopleKey=JSON.stringify(people),journal=chapter.actions.readOwn(s);
+      const chapterRead=journal.status==='own-orchard-first-milestones'&&journal.visit===visit?journal:null;
+      const current=()=>{
+        try{
+          const v=w.vitalsOf(actor);
+          return !retired&&!placing&&!transferring&&!draining&&!arrivalUnconfirmed&&canWrite()&&
+            readOrchardSaveHold?.()===false&&chapterPin!.current(false)&&dawnCreekTransactionState(db)==='idle'&&
+            ownsChapterEdition()&&ownsInstallation('ready')&&db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&
+            db.get('SELECT total_changes() AS observed',[])?.observed===changes&&orchardChapter===chapter&&
+            chapterScope===scopeAt&&runtime(orchard)===rr&&sim(orchard)===w&&rr.status===RoomStatus.OPEN&&
+            rr.db===store&&rr.worldSaveHost===w&&rr.id===scopeAt.roomId&&w.roomId===scopeAt.roomId&&
+            SqliteDb.prototype.connection.call(store)===db&&rr.state===state&&state.meta.tick===tick&&w.frame===frame&&
+            w.physics===physics&&w.grid===grid&&w.fluid===fluid&&rr.members.size===1&&w.playerCount===1&&
+            rr.members.get(actor)===member&&member.connected&&rr.playerState(actor)===player&&bodies.get(actor)===known&&
+            known.body===body&&known.visit===visit&&known.region===orchard&&physics.bodies.get(actor)===body&&
+            body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&body.radius===RADIUS_PLAYER&&body.vz===velocity&&
+            body.state===mode&&w.bodyStateOf(actor)===worldMode&&body.carriedBy===carried&&body.carrying===carrying&&
+            v?.hp===hp&&v?.downed===false&&dryPose()===settledDry&&native()&&durable()&&writer()&&captured.current()&&
+            JSON.stringify(readPeople())===peopleKey&&sameBytes(rr.snapshotFor(actor),bytes)&&
+            chapterPin!.current(false)&&dawnCreekTransactionState(db)==='idle'&&
+            db.get('SELECT total_changes() AS observed',[])?.observed===changes&&
+            db.get('PRAGMA main.data_version',[])?.data_version===dataVersion;
+        }catch{return false;}
+      };
+      if(!current())return null;
+      // Last original external seat/provider verification; the remainder is a
+      // wholly local native read proof, not another owner callback or write.
+      const last=seat(s);
+      if(last?.actorId!==actor||last.visit!==visit||last.region!==orchard||!current())return null;
+      return Object.freeze({view:Object.freeze({status:'own-original-orchard-high-bank-observation' as const,
+        scope:scopeAt,actorId:actor,visit,position:pose,settledOriginalDryFoot:settledDry,frame,tick,
+        width:captured.width,height:captured.height,side:captured.side,pages:captured.pages,
+        axes:captured.reading,full:Object.freeze(Array.from(bytes)),residents:people,ownFirstMilestones:chapterRead,
+        ownTraversalProved:false as const,publicEntry:false as const,readOnly:true as const}),current});
+    }catch{return null;}
+  }
   const orchardChapterIdle=()=>!dedicatedAuthorIngress||dawnCreekTransactionState(db)==='idle';
   function requireOrchardChapterIdle(){
     if(!orchardChapterIdle())throw Error(chapterSelection!==null?
@@ -3286,7 +3398,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     // Actual stage hosts stay server-only. The room owner uses them for private render/input and shutdown.
     internal:Object.freeze({dawn:opening.world,creek:world,orchard:high?.world??null,
       ...(dawnResidents===null?{}:{dawnFirstResidentFrame:dawnResidents.firstNativeFrame}),
-      ...(orchardChapter===null?{}:{orchardPersonalChapter:Object.freeze({...orchardChapter.actions,workAndFileOwnOrchardSecondMill})}),
+      ...(orchardChapter===null?{}:{orchardPersonalChapter:Object.freeze({...orchardChapter.actions,
+        workAndFileOwnOrchardSecondMill,readOwnHighBankRoutes:readOwnOrchardHighBankRoutes})}),
       ...(pairedOrder===null?{}:{creekAuthorPair:Object.freeze({
         offer:pairedOrder.offer,accept:pairedOrder.accept,readOwn:pairedOrder.readOwn,
         cancel:pairedOrder.cancel,complete:pairedOrder.complete,

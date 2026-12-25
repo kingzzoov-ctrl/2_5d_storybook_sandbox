@@ -2,8 +2,9 @@
  * exactly one original native world, room, actor writer and frame driver.
  * It registers neither a public room/listing nor a normal player route. */
 import { randomUUID } from 'node:crypto';
-import { R2_PRIVATE_REGIONAL_WORKSHOP_MARKER,SqliteDb,claimFreshR2TerrainAllocation,type FreshR2TerrainAllocation,type SqlConnection } from '../server/src/db/driver.sqlite.ts';
-import { type KeyParts,type Row,createRoom,getRoom,loadWorldState,loadReconnectSnapshot,RoomStatus,setRoomStatus,
+import { R2_PRIVATE_REGIONAL_WORKSHOP_MARKER,SqliteDb,claimFreshR2TerrainAllocation,readOriginalNodeSqliteNativeTransactionActive,
+  type FreshR2TerrainAllocation,type SqlConnection } from '../server/src/db/driver.sqlite.ts';
+import { type KeyParts,type Row,createRoom,getRoom,loadWorldState,loadReconnectSnapshot,RoomStatus,setRoomStatus,touchRoom,
   loadChunk,loadChunkRoofs,listRoomChunkCoords,
   PLAYER_EQUIPMENT_TABLE,STARTING_INVENTORY_TABLE,STARTING_INVENTORY_MIGRATION_VERSION,
   observePlayerLedger,savePlayerLedgers,
@@ -89,18 +90,28 @@ class JointSaltTideDb extends SqliteDb{
   private readonly check:(actor:boolean,active?:boolean)=>void;
   private readonly holdWrite:()=>void;
   private readonly knownDdl:(sql:string)=>Readonly<{version:number;name:string;checksum:string}>|null;
+  private readonly strictFinish:()=>boolean;
   private pendingDdl:Readonly<{version:number;name:string;checksum:string}>|null=null;
   constructor(db:SqlConnection,actorId:string,roomId:string,check:(actor:boolean,active?:boolean)=>void,
-      holdWrite:()=>void,knownDdl:(sql:string)=>Readonly<{version:number;name:string;checksum:string}>|null){
+      holdWrite:()=>void,knownDdl:(sql:string)=>Readonly<{version:number;name:string;checksum:string}>|null,
+      strictFinish:()=>boolean){
     super(db);this.actorId=actorId;this.roomId=roomId;this.check=check;
-    this.holdWrite=holdWrite;this.knownDdl=knownDdl;
+    this.holdWrite=holdWrite;this.knownDdl=knownDdl;this.strictFinish=strictFinish;
   }
   override transaction<T>(fn:()=>T):T {
     try{
-      const root=this.connection(),was=root.isTransactionActive?.();
-      if(was!==true&&was!==false)throw Error('Unconfirmed private native transaction entry');
-      const out=super.transaction(fn);
-      if(root.isTransactionActive?.()!==was)throw Error('Unconfirmed private native transaction exit');
+      const root=this.connection(),was=root.isTransactionActive?.(),strict=this.strictFinish();
+      const exact=(active:boolean)=>root.isTransactionActive?.()===active&&readOriginalNodeSqliteNativeTransactionActive(root)===active;
+      if((was!==true&&was!==false)||(strict&&!exact(was)))throw Error('Unconfirmed private native transaction entry');
+      // A legacy txDepth alone cannot turn a lost native root into a new
+      // SAVEPOINT. This additional strict proof belongs only to finish.
+      const out=strict?super.transaction(()=>{
+        if(!exact(true))throw Error('Unconfirmed native Salt final callback entry');
+        const value=fn();
+        if(!exact(true))throw Error('Unconfirmed native Salt final callback exit');
+        return value;
+      }):super.transaction(fn);
+      if(root.isTransactionActive?.()!==was||(strict&&!exact(was)))throw Error('Unconfirmed private native transaction exit');
       return out;
     }catch(error){this.holdWrite();throw error;}
   }
@@ -267,8 +278,10 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
     const r=db.get('SELECT phase,visit FROM '+ownerSlot+' WHERE '+selector,marker);
     return r?.phase===expected&&r.visit===visit;
   };
+  const finishNativePhase=(active:boolean)=>readOriginalNodeSqliteNativeTransactionActive(db)===active&&db.isTransactionActive?.()===active;
   function assertNativeWrite(actor:boolean,active=true){
-    if(localWorkHold||!writes||!native(active)||!sourceRoom())throw Error('Unowned or held native joint workshop write');
+    if(localWorkHold||!writes||!native(active)||!sourceRoom()||
+        (writes==='finish'&&!finishNativePhase(active)))throw Error('Unowned or held native joint workshop write');
     if(isPhase('installing',null)&&writes==='install'&&!actor)return;
     if(command&&writes==='seat'&&command.cap==='admit'&&isPhase('joining',1))return;
     if(command&&binding&&command.session===binding.session&&binding.pin.current()&&isPhase('occupied',1)&&
@@ -280,7 +293,7 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
   const store=new JointSaltTideDb(db,ownerId,roomId,assertNativeWrite,holdNativeWrite,sql=>{
     const ddl=schema.originalLazyDdl(sql);
     return ddl?.version===STARTING_INVENTORY_MIGRATION_VERSION?null:ddl;
-  });
+  },()=>writes==='finish');
   const foot=selected.entry,t4x=Math.floor(foot.x),t4y=Math.floor(foot.y);
   const room=new RoomRuntime({roomId,ownerId,clock,host:world,worldSeed:SALT_T3_T4_SEED,
     maxPlayers:1,requireJoinToken:false,spawnOrigin:foot},store);
@@ -515,13 +528,35 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
     binding=null;
     keeper.close();keeper=null;outlet.close();outlet=null;
     writes='finish';
+    const finalTick=room.state.meta.tick,finalFrame=world.frame;
+    if(!finishNativePhase(false)||!Number.isSafeInteger(finalTick)||finalTick<0||!Number.isSafeInteger(finalFrame)||finalFrame<0)
+      throw Error('Unknown native Salt final clock');
     if(!room.saveWorldNow('dispose')||!exactSaved()||!room.closeSavedEmptyVisit(store)||
         !sourceRoom()||!native(false))throw Error('Private joint final closed checkpoint unknown');
+    // The old Room's world_tick is throttled to every twenty real frames;
+    // neither its final dispose nor closeSavedEmptyVisit writes that column.
+    // Retain the actual last Room tick in this same final owner transition.
+    // The true World terrain frame may be older and is not rewritten here.
+    const finalNative=()=>room.status===RoomStatus.CLOSED&&room.state.meta.tick===finalTick&&world.frame===finalFrame&&
+      room.lastSaveReport?.tick===finalTick&&room.members.size===0&&world.playerCount===0&&!world.physics.bodies.has(ownerId);
+    const at=clock.nowMs(),prior=getRoom(originalStore,roomId);
+    if(!finalNative()||!prior||!Number.isSafeInteger(at)||at<0||!Number.isSafeInteger(prior.world_tick)||
+        prior.world_tick<0||prior.world_tick>finalTick||!Number.isSafeInteger(prior.last_active_at)||at<prior.last_active_at)
+      throw Error('Unknown native Salt terminal row clock');
+    function savedTerminalClock(){
+      const row=getRoom(originalStore,roomId);
+      return sourceRoom()&&finalNative()&&row?.world_tick===finalTick&&row.last_active_at===at;
+    }
+    if(!finishNativePhase(false))throw Error('Unknown native Salt final root entry');
     db.transaction(()=>{
-      if(!native(true)||!sourceRoom()||db.run('UPDATE '+ownerSlot+" SET phase='closed' WHERE "+selector+
-          " AND phase='parked' AND visit=1",marker).changes!==1||!isPhase('closed',1))throw Error('Joint close not confirmed');
+      if(!native(true)||!sourceRoom()||!isPhase('parked',1)||!finalNative()||!finishNativePhase(true)||
+          touchRoom(store,roomId,finalTick,at)!==1||!savedTerminalClock()||!finishNativePhase(true)||
+          db.run('UPDATE '+ownerSlot+" SET phase='closed' WHERE "+selector+
+          " AND phase='parked' AND visit=1",marker).changes!==1||!isPhase('closed',1)||
+          !native(true)||!savedTerminalClock()||!finishNativePhase(true))throw Error('Joint close not confirmed');
     });
-    if(!native(false)||!sourceRoom()||!isPhase('closed',1))throw Error('Joint close outcome unknown');
+    if(!native(false)||!isPhase('closed',1)||!savedTerminalClock()||!finishNativePhase(false))
+      throw Error('Joint close outcome unknown');
     withdrawn=true;
     return Object.freeze({status:'private-joint-closed' as const});
   }
