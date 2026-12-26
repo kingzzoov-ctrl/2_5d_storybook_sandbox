@@ -25,6 +25,7 @@ import { eq, mulberry32, ok, report, test } from '../shared/testing/harness.ts';
 import { nodeSqliteConnection } from '../server/src/db/driver.sqlite.ts';
 import { createMemoryLivingWorldStore } from '../server/src/db/livingworld_memory_store.ts';
 import { createSqliteLivingWorldStore } from '../server/src/db/livingworld_sqlite_store.ts';
+import { stripCommentsForAudit } from '../server/src/combat/wiring_ledger.ts';
 import { listBredChildren } from '../server/src/npc/breed_driver.ts';
 import type { NpcDef } from '../server/src/npc/defs.ts';
 import type { LivingWorldStore, NpcRow } from '../server/src/npc/livingworld_types.ts';
@@ -268,7 +269,7 @@ test('FND582-5 内存居民路径(无驱动)无任何更替:不带库 / 带库�
   eq(importers.sort(), ['server/src/npc/breed_driver.ts', 'server/src/npc/npc_live.ts', 'server/src/npc/npc_sim.ts'], '引入 npc_life.ts 的文件逐一登记');
   const values = (rel: string): string[] => {
     const out: string[] = [];
-    for (const m of readFileSync(join(ROOT, rel), 'utf8').matchAll(/^(?:import|export)\s+(type\s+)?([^;]*?)\s+from\s+'[^']*npc_life\.ts'/gm)) {
+    for (const m of stripCommentsForAudit(readFileSync(join(ROOT, rel), 'utf8')).matchAll(/^(?:import|export)\s+(type\s+)?([^;]*?)\s+from\s+'[^']*npc_life\.ts'/gm)) {
       if (m[1] !== undefined) continue;
       const clause = m[2]!.trim();
       if (!/^\{[^}]*\}$/.test(clause)) { out.push(clause); continue; }
