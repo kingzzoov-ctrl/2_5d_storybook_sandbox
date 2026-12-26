@@ -13,7 +13,7 @@ import { ORIGINAL_FORMAL_OWN_EXIT_OFFER,ORIGINAL_FORMAL_OWN_EXIT_RESULT,
 import type { FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
 import { assembleOriginalFormalLowlandsConnections,type LowlandsConnectionHost,type LowlandsHandle } from './r2_lowlands_connections.ts';
 import { createOriginalLowlandsTrustedUpgradeBridge,type OriginalLowlandsUpgradeAuthority } from './r2_lowlands_trusted_upgrade_bridge.ts';
-import { isOriginalDirectTlsHttp1Socket } from './r2_lowlands_direct_tls_observation.ts';
+import { isOriginalDirectTlsHttp1Socket } from '../auth/r2_lowlands_direct_tls_observation.ts';
 import { chooseOwnedDirectPlayTransport,type OwnedDirectPlayPeer } from './original_owned_direct_ws.ts';
 
 type NativeOptions=Parameters<typeof assembleOriginalFormalLowlandsConnections>[0];

@@ -40,7 +40,7 @@ import {
 import { buildOriginalFormalRoomPair,buildWithOriginalFormalRoomClock,originalFormalReservationIsCurrent,
   type OriginalFormalRoomConstruction } from './r2_original_formal_install_window.ts';
 import { originalFormalMiddlewareIsCurrent,originalFormalMiddlewarePolicy,type OriginalFormalSelectedMiddleware } from './r2_lowlands_trusted_upgrade_bridge.ts';
-import { isOriginalDirectTlsHttp1Socket } from './r2_lowlands_direct_tls_observation.ts';
+import { isOriginalDirectTlsHttp1Socket } from '../auth/r2_lowlands_direct_tls_observation.ts';
 import { DAWN_NATIVE_RESIDENTS_EDITION, isDawnNativeRoster, mountDawnNativeResidents, type DawnNativeRoster }
   from './r2_dawn_residents.ts';
 import { CHUNK_W, chunkKey, encodeRoofRle } from '../world/chunk.ts';

@@ -9,7 +9,7 @@ import { ORIGINAL_DAWN_ACTION_SITE,ORIGINAL_DAWN_HEIGHT,ORIGINAL_DAWN_SCENE,ORIG
   originalDawnActions,readOriginalDawnInput,type OriginalDawnAck,type OriginalDawnBoard,type OriginalDawnFoot,
   type OriginalDawnFrame,type OriginalDawnInteraction,type OriginalDawnOutcome } from '../../../shared/types/r2_original_dawn_play.ts';
 import { pinOriginalLowlandsVerifiedTransport } from './r2_lowlands_verified_provider.ts';
-import { isOriginalDirectTlsHttp1Socket } from './r2_lowlands_direct_tls_observation.ts';
+import { isOriginalDirectTlsHttp1Socket } from '../auth/r2_lowlands_direct_tls_observation.ts';
 import { claimFreshOriginalFormalLowlandsFile, type FormalOriginalFileProof,
   type FreshOriginalFormalLowlandsFile } from '../db/driver.sqlite.ts';
 import { selectOriginalFormalDirectMiddleware,originalFormalMiddlewarePolicy,type OriginalFormalSelectedMiddleware } from './r2_lowlands_trusted_upgrade_bridge.ts';
