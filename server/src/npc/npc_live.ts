@@ -972,6 +972,44 @@ export function createNpcLive(
     } catch { return false; }
   }
 
+  /** A current birth/Agent read for an existing autonomous social contact.
+   * The Sim checks the same actual current player position and original
+   * blocking span. No dialogue, reward, relation or store write is issued. */
+  function confirmsHotChildSocialBody(npcId: string, bornAtMs: number,
+      x: number, y: number, player: Readonly<{ id: string; x: number; y: number }>,
+      sameBody: () => boolean): boolean {
+    const raw = craftConn;
+    if (!raw || !hasOriginalNodeSqliteAdapter(raw) || !Number.isSafeInteger(bornAtMs) || bornAtMs < 0 ||
+        ![x,y,player.x,player.y].every(Number.isFinite)) return false;
+    const samePlayer = () => {
+      const matches = world.players().filter(p => p.id === player.id);
+      return matches.length === 1 && matches[0]!.x === player.x && matches[0]!.y === player.y;
+    };
+    const current = () => {
+      const body = kidSim.activeBodyOf(npcId);
+      return !nativeJamWriteHeld && !nativeChildMealHeld && sameBody() && craftOwner?.() === true &&
+        hotCraftStore.get(base) === craftPort && isLazyLivingWorldStoreOf(base,raw) &&
+        readOriginalNodeSqliteNativeTransactionActive(raw) === false && raw.isTransactionActive?.() === false &&
+        kidRoster.has(npcId) && !roster.has(npcId) && body?.npcId === npcId && body.stage === 'CHILD' &&
+        body.x === x && body.y === y && !world.blocked(Math.floor(x),Math.floor(y)) && samePlayer();
+    };
+    try {
+      if (!current()) return false;
+      // One selected live-row proof at actual contact, not a new archive /
+      // catalogue scan each 8Hz step. This is only a hot need observation.
+      const saved = base.getNpc(npcId);
+      if (!saved || saved.npcId !== npcId || saved.roomId !== roomId || saved.stage !== 'CHILD') return false;
+      const birth = readForwardResidentBirth(saved);
+      if (!birth || birth.roomId !== roomId || birth.birthNpcId !== npcId || birth.bornAtMs !== bornAtMs) return false;
+      const actual = raw.get("SELECT n.npc_id,n.room_id,n.stage,n.state_json,n.parents_json FROM main.npcs n"+
+        " WHERE n.npc_id=? AND n.room_id=? AND n.stage='CHILD'"+
+        " AND NOT EXISTS (SELECT 1 FROM main.npc_genealogy WHERE npc_id=n.npc_id)",[npcId,roomId]);
+      return actual?.npc_id === npcId && actual.room_id === roomId && actual.stage === 'CHILD' &&
+        actual.state_json === encodeOriginalLivingWorldNpcState(saved.state) &&
+        actual.parents_json === JSON.stringify(saved.parents) && current();
+    } catch { return false; }
+  }
+
   // The two actual occupants of a bunk may have identical coordinates.
   // Only the child's own original birth and live body may hold this ticket.
   // The grown child, old unmarked rows, and FAR still use their old port.
@@ -1019,7 +1057,9 @@ export function createNpcLive(
       ordinaryBirthStage: { roomId, birthOf: readForwardResidentBirth,
         ...(canReadHotCraft === undefined || readHotCraftCounts === undefined ? {} : {
           canReadHotCraft, readHotCraftCounts, commitHotAdultJam,
-          ...(craftConn !== undefined && hasOriginalNodeSqliteAdapter(craftConn) ? { commitHotChildMeal, confirmsHotChildHomeRest } : {}),
+          ...(craftConn !== undefined && hasOriginalNodeSqliteAdapter(craftConn) ? {
+            commitHotChildMeal, confirmsHotChildHomeRest, confirmsHotChildSocialBody,
+          } : {}),
           readBornWorkPreference(npcId: string, bornAtMs: number) {
             if (craftOwner?.() !== true || roster.has(npcId) || !kidRoster.has(npcId)) return null;
             const preference = readCurrentOrdinaryBornWorkPreference(base, roomId, npcId, bornAtMs);
