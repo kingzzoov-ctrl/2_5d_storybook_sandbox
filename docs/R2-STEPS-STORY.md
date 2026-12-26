@@ -182,6 +182,8 @@
 
 ## R2-QUE-04
 
+> **高岸查询**　仅 #845 版，在[原宿主](../server/src/net/r2_lowlands_runtime.ts)调用 `internal.orchardPersonalChapter.readOwnHighBankRoutes(handle)`。#1008 读口的快照比较原先超出作用域，现已移到宿主模块。核对同一原房、本人、原席、访次、帧、地页和快照每个字节，再使用返回的 `view`。交给渲染前复查 `current()`。换身、过帧或快照改变应丢弃旧结果。检查 36 和 48 条格边以及 `ownTraversalProved === false`，不能凭路线可见记成已走过。
+
 > [#845](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/845) 按窄批准已合：独立新私档只登记本人原首渡 G、H/F 与 M/N 实察、本人 J 原五粒分签、两侧实付磨粉原凭据四段。原普通/旧 W0/W1/K 选项不并装或借权，正式全章为空、无新奖励或通行，未启用或运行。
 >
 > [#940](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/940) 已合：只在同一 #845 私版中，若本人先看 H/F、后在原 G 签了到岸而勘验仍未签，可以回该原牌实际复读相同水量。只有本人本访最新一票早于 G 才能这样补读一次（每处）；旧请求或队友记录不能补签。原水、实体脚、两张原票与当日双磨条件不改，不发粮、不推进工序、未启用或运行。
