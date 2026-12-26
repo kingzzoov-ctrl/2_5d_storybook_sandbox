@@ -348,6 +348,8 @@
 
 **普通版已合：** [#634](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/634) 移动预测只读当前连接已收地形，[#635](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/635) 松木板单批扣料入包，[#636](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/636) 交信后按本人原队列显示下一步，[#637](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/637) 已逃走的姜饼不占普攻冷却。仅独立静审，未运行测试。
 
+**普通地图显示连接归属：** [#1036](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1036) 已合源码：只在地形帧解码、共享块表写入与显示回调前，拒绝已失去当前连接身份或不再 OPEN 的原物理连接迟帧；合法当前 OPEN 连线在 welcome 前的显示预热、当前块替换与 [#634](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/634) 本代移动预测保持。仍不以首块或页数证明全图已收齐，不清尚未收到的块，不改地图、地形协议、入口或权限。独立静审，未运行；普通整包与连续九区整包仍暂缓。
+
 **普通复苏：** [#631](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/631) 原复活旗按同本人当下实际生命上限取整恢复半血，料理到期不再计入。只做独立静审，未运行测试。
 
 **居民工序：** [#629](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/629) 已合。普通房同一原生成年后辈归家工序被名册重载拆掉时，旧标签不再替新一轮扣料。[#628](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/628) 草甸原祭品扣料保护仍为草稿。未运行测试。
