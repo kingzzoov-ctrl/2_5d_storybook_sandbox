@@ -17,7 +17,7 @@ const types=new Map([
 ]);
 // A changed package must deliberately re-pin and pass Chromium; do not auto-approve new bytes.
 const pins=new Map(Object.entries({
-  'layered-local-mount.mjs':'0011489f16ddf50411d73a7998ead974dc6b123025c14bfa43e5be5444f245a2',
+  'layered-local-mount.mjs':'6ae6a0c8e86c020570f2cc9121a6401338f1d5bb5f2adaafc2b542262899a21a',
   'assets/neutral-back.json':'a0a650a2ddf5e9a98118637acdf3ac61e4fc4648cad4ae9c300332fc8c2e4101',
   'assets/neutral-back.png':'2b1512cc8e7108e4212e51fb629d90374a1dd2f64ae9ef8a11c14f6c3a633aac',
   'assets/neutral-face.json':'dbdd10d2b2c43b87f0df1712631ca1b325d6bee939bdf493168b4792098a5d0b',
