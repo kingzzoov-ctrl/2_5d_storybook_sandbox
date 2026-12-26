@@ -1,4 +1,5 @@
 /** The two wheels share a daily brake test, not grain or stored power. */
+import { pinOrchardFoot } from './r2_orchard_foot.ts';
 import { brakeLoad, mountOrchardRaces, type OrchardWheel } from '../sim/r2_orchard_mill_race.ts';
 import { MILL_RACES, ORCHARD_MILL_RACES } from '../world/chapters/orchard_valley_scene.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
@@ -36,9 +37,11 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
       const {session,load}=prepared,a=host.current(session),physics=w.physics,frame=w.frame;
       const body=a&&physics.bodies.get(a.actorId);
       if(!a||!body||load.side!==side||a.actorId!==load.actorId||a.visit!==load.visit)return null;
+      const grounded=pinOrchardFoot(w,a.actorId,MILL_RACES[side].foot);
+      if(!grounded)return null;
       const {x,y,z,radius}=body;
       const samePose=()=>w.frame===frame&&w.physics===physics&&physics.bodies.get(a.actorId)===body&&
-        body.x===x&&body.y===y&&body.z===z&&body.radius===radius;
+        body.x===x&&body.y===y&&body.z===z&&body.radius===radius&&grounded();
       const operator=()=>{
         if(same(session,a))return true;
         const old=idle()?workWriter.settledOriginalOperator?.(root,session,load):null;
@@ -80,7 +83,8 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
   }
   function at(actor:string,side:OrchardWheel){
     const physics=w.physics,body=physics.bodies.get(actor),v=w.vitalsOf(actor),foot=MILL_RACES[side].foot;
-    if(!body||body.id!==actor||body.radius!==RADIUS_PLAYER||body.z!==0||
+    const grounded=pinOrchardFoot(w,actor,foot);
+    if(!grounded||!body||body.id!==actor||body.radius!==RADIUS_PLAYER||body.z!==0||
        !Number.isFinite(body.x)||!Number.isFinite(body.y)||
        Math.floor(body.x)!==foot[0]||Math.floor(body.y)!==foot[1]||
        !v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!host.clearFoot(actor,foot)||!race.original(side)||
@@ -94,7 +98,7 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
       if(Math.abs(other.z-body.z)<=Math.max(other.radius,body.radius)&&
          Math.hypot(other.x-body.x,other.y-body.y)<other.radius+body.radius)return false;
     }
-    return w.physics===physics&&physics.bodies.get(actor)===body;
+    return w.physics===physics&&physics.bodies.get(actor)===body&&grounded();
   }
   function receipt(a:TrustedDawnCreekSeat,side:OrchardWheel,today:number,request?:string){
     const row=db.get(`SELECT * FROM ${table} WHERE installation=? AND actor=? AND `+
