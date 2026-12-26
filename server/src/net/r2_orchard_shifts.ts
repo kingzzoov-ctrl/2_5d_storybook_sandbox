@@ -1,5 +1,6 @@
 /** Optional first-day appointments. Only physical attendance is reported.
  * Nothing here selects a player's fixed step, moves grain or opens a mill. */
+import { pinOrchardFoot } from './r2_orchard_foot.ts';
 import { TICK_HZ } from '../../../shared/types/physics.ts';
 import { CHUNK_W } from '../world/chunk.ts';
 import { ORCHARD_CHAPTER, ORCHARD_MAP, ORCHARD_NODES, ORCHARD_SITES,
@@ -173,7 +174,8 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
         if(!a||(expectedListener&&(a.actorId!==expectedListener.actorId||a.visit!==expectedListener.visit)))
           return waiting('no-current-visit');
         const person=plans[desk].person,foot=ORCHARD_NODES[desk],p=w.playerPosition(a.actorId);
-        if(!p||p.z!==0||Math.floor(p.x)!==foot[0]||Math.floor(p.y)!==foot[1])return waiting('visit-original-desk');
+        const grounded=pinOrchardFoot(w,a.actorId,foot);
+        if(!grounded||!p||p.z!==0||Math.floor(p.x)!==foot[0]||Math.floor(p.y)!==foot[1])return waiting('visit-original-desk');
         // Keep the two original feet distinct even if another visitor
         // walks onto the NPC, which lives outside the player body map.
         if(!host.clearFoot(a.actorId,foot)||!host.clearFoot(a.actorId,plans[desk].at))
@@ -185,7 +187,7 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
           return waiting('no-verified-attendance');
         const b=host.current(s);
         if(b?.actorId!==a.actorId||b.visit!==a.visit||!current()||frame!==w.frame||
-           !pins[desks.indexOf(desk)]!.every(pin=>pin())||!permitted())
+           !pins[desks.indexOf(desk)]!.every(pin=>pin())||!permitted()||!grounded())
           return waiting('station-changed');
         return Object.freeze({status:'on-duty' as const,desk,role:role(desk),visit:a.visit,...witness});
       }catch{return waiting('unavailable');}

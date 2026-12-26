@@ -1,5 +1,6 @@
 /** Personal preconditions of read-the-terraces. Neither observation claims
  * a mill reading, alters water, grants grain or completes a chapter. */
+import { pinOrchardFoot } from './r2_orchard_foot.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import type { SqlConnection } from '../db/driver.sqlite.ts';
@@ -66,7 +67,8 @@ export function bindOrchardTerraces<S>(host:OrchardObservationHost<S>){
   }
   function present(actor:string,point:Point){
     const physics=w.physics,body=physics.bodies.get(actor),v=w.vitalsOf(actor),foot=sites[point].foot;
-    if(!body||body.id!==actor||body.radius!==RADIUS_PLAYER||body.z!==0||
+    const grounded=pinOrchardFoot(w,actor,foot);
+    if(!grounded||!body||body.id!==actor||body.radius!==RADIUS_PLAYER||body.z!==0||
        Math.floor(body.x)!==foot[0]||Math.floor(body.y)!==foot[1]||
        !v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!tile(foot,0)||
        physics.isBlockedAt(body.x,body.y,body.radius))return false;
@@ -80,7 +82,7 @@ export function bindOrchardTerraces<S>(host:OrchardObservationHost<S>){
       if(Math.abs(b.z-body.z)<=Math.max(body.radius,b.radius)&&
          Math.hypot(b.x-body.x,b.y-body.y)<body.radius+b.radius)return false;
     }
-    return true;
+    return grounded();
   }
   function reading(a:TrustedDawnCreekSeat,point:Point,request?:string,inspectEarlierVisit=false){
     const row=db.get(`SELECT * FROM ${table} WHERE installation=? AND actor=? AND `+

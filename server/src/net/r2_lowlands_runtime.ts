@@ -1,5 +1,6 @@
 /** Server-only assembly of the working Dawn / Creek route. The caller already
  * verifies admissions; this assembly opens no sockets and creates no credential. */
+import { pinOrchardFoot } from './r2_orchard_foot.ts';
 import { randomUUID } from 'node:crypto';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
 import { decodePacket,PacketOp,quantizePos,dequantizePos } from '../../../shared/net/delta.ts';
@@ -1930,6 +1931,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     ...(orchardGrainReservation&&observations&&residents?{grainReservation:{
       atJ(s:S,a:Readonly<{actorId:string;visit:number}>){
         const w=high.world,physics=w.physics,body=physics.bodies.get(a.actorId),v=w.vitalsOf(a.actorId);
+        const grounded=pinOrchardFoot(w,a.actorId,ORCHARD_NODES.farm);
+        if(!grounded)return false;
         const live=observations.current(s),[x,y]=ORCHARD_NODES.farm;
         if(live?.actorId!==a.actorId||live.visit!==a.visit||readOrchardSaveHold?.()!==false||
            !body||body.id!==a.actorId||body.radius!==RADIUS_PLAYER||body.z!==0||
@@ -1942,7 +1945,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
              (Math.abs(other.z-body.z)<=Math.max(other.radius,body.radius)&&
               Math.hypot(other.x-body.x,other.y-body.y)<other.radius+body.radius))return false;
         }
-        return w.physics===physics&&physics.bodies.get(a.actorId)===body;
+        return w.physics===physics&&physics.bodies.get(a.actorId)===body&&grounded();
       },
       keeper:(s:S,root:object)=>residents.farmInOwnedRoot(s,root),
     }}:{}),
@@ -1956,14 +1959,14 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       const {world:w}=high,p=w.playerPosition(actor),v=w.vitalsOf(actor),body=w.physics.bodies.get(actor);
       const target=plot===3?FIRST_WHEAT:ORCHARD_PLOTS[plot-1];
       if(!target)return false;
-      const [fx,fy]=target.foot;
-      if(!body||!p||p.z!==0||Math.floor(p.x)!==fx||Math.floor(p.y)!==fy||
+      const [fx,fy]=target.foot,grounded=pinOrchardFoot(w,actor,target.foot);
+      if(!grounded||!body||!p||p.z!==0||Math.floor(p.x)!==fx||Math.floor(p.y)!==fy||
          !v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!padFree(orchard,target.foot,body)||
          !padFree(orchard,target.soil,body)||!stand(orchard,ORCHARD_MAP,target.foot,actor))return false;
       // Keep the original high road from gate G through the bend to ledger J.
       for(let x=4;x<=18;x++)if(!stand(orchard,ORCHARD_MAP,[x,16],actor))return false;
       for(let y=10;y<16;y++)if(!stand(orchard,ORCHARD_MAP,[18,y],actor))return false;
-      return w.grid.objIdAt(18,9)===516;
+      return w.grid.objIdAt(18,9)===516&&grounded();
     },
   }):null;
   if(orchardFirstMill&&high&&observations&&residents&&wheat){
