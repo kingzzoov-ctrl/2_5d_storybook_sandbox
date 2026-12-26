@@ -55,6 +55,7 @@
  */
 
 import { createConnection, type Socket } from 'node:net';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { ok, eq, report, results } from '../shared/testing/harness.ts';
 
 import {
@@ -542,6 +543,39 @@ async function main(): Promise<void> {
       await waitUntil(() => disconnects === 1, 5000, '席位按异常断线归还', () => disconnects);
       eq(leaves, 0, '服务端拒绝不是玩家主动退房');
     } finally {
+      c.socket.destroy();
+      await withTimeout(srv.close(), 3000, '服务端 close').catch(() => undefined);
+    }
+  });
+
+  /* ── FND134-4d 被拒时对端已停止读取:发送缓冲排不空,席位也必须归还 ── */
+  await atest('FND134-4d ★★ 对端停止读取且发送缓冲排不空时被拒 ⇒ 到点强制收连接并归还席位', async () => {
+    const room = makeStubRoom({ ok: true });
+    let disconnects = 0;
+    room.disconnect = (): boolean => { disconnects += 1; return true; };
+    /* 帧间隔拉到用例时长之外:广播循环不写 ⇒ 背压连击到不了阈值。
+       否则背压断开会抢先收掉连接,这条路径根本没被走到。 */
+    const srv = await startWsServer({ port: 0, room: room as never, frameMs: 60_000, onLog: () => undefined });
+    /* 抓服务端那一侧的 socket(localPort = 监听端口),好往它的发送缓冲里堆数据。 */
+    const accepted: Socket[] = [];
+    const onAccept = (m: unknown): void => { accepted.push((m as { socket: Socket }).socket); };
+    subscribe('net.server.socket', onAccept);
+    const c = await muteConnect(srv.port, '/ws?userId=u_stall134');
+    try {
+      c.send(uplinkText(JSON.stringify({ t: 'hello', protocolVersion: PROTOCOL_VERSION, contentClaim: null })));
+      await waitUntil(() => c.received().includes('"t":"welcome"'), WS_HANDSHAKE_BUDGET_MS, 'welcome 到达');
+      const peer = accepted.find((s) => s.localPort === srv.port);
+      ok(peer !== undefined, '前置:抓到服务端那一侧的 socket');
+      c.socket.pause();
+      peer!.write(new Uint8Array(32 * 1024 * 1024));
+      ok(peer!.writableLength > 0, '前置:发送缓冲确有积压');
+      eq(disconnects, 0, '前置:此时席位还在');
+      c.send(uplinkText('{bad'));
+      await waitUntil(() => disconnects === 1, 8000, '席位按异常断线归还', () => disconnects);
+      eq(disconnects, 1, '★★ 缓冲排不空也要归还席位');
+      eq(peer!.destroyed, true, '连接已销毁');
+    } finally {
+      unsubscribe('net.server.socket', onAccept);
       c.socket.destroy();
       await withTimeout(srv.close(), 3000, '服务端 close').catch(() => undefined);
     }

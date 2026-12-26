@@ -2255,9 +2255,16 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
   /* 服务端主动拒绝:close 帧写完就自己收 TCP。`closed` 置真后收包回调直接早退,
      读不到对端回的 close 帧;只等对端的话 socket 'close' 可能永远不来
      ⇒ 连接滞留 `conns`,已入席的还占着席位。 */
+  /* `destroySoon` 要等发送缓冲排空才销毁。对端停止读取时缓冲排不空,socket 'close' 不来,
+     而 `closed` 已置真,背压断开也不会再处理它 ⇒ 席位一直占着。到点强制销毁,
+     归还席位仍只走 'close' 那一条路径。 */
+  const REJECT_FLUSH_GRACE_MS = 2000;
   function closeRejected(c: WsConn, code: number, reason: string): void {
     write(c, encodeClose(code, reason));
     c.closed = true;
+    const force = setTimeout(() => c.socket.destroy(), REJECT_FLUSH_GRACE_MS);
+    force.unref();
+    c.socket.once('close', () => clearTimeout(force));
     try { c.socket.destroySoon(); } catch { try { c.socket.destroy(); } catch { /* 已断 */ } }
   }
 
