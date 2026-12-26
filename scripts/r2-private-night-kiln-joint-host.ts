@@ -402,13 +402,13 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
       return x instanceof Uint8Array?y instanceof Uint8Array&&sameBytes(x,y):Object.hasOwn(b,name)&&x===y;
     });
   }
-  function archiveCurrent(s:S){
+  const archiveCurrent=(s:S)=>{ /* 不写成函数声明:声明会提升,上面的收窄带不进来 */
     return withdrawn&&!localWorkHold&&binding===null&&nativePhase()===false&&
       ownsPermission(s,'read')&&allocationPin()&&SqliteDb.prototype.connection.call(originalStore)===db&&
       schema.known(true,false)&&sourceRoom()&&isPhase('closed',1)&&nativeSaveUnknown()===false&&
       room.status===RoomStatus.CLOSED&&room.worldSaveHost===world&&room.members.size===0&&
       !world.physics.bodies.has(ownerId)&&room.playerState(ownerId)===undefined&&nativePhase()===false;
-  }
+  };
   function readOriginalArchive(s:S):ArchivePin|null{
     try{
       if(!archiveCurrent(s)||!storedTerrainMatches())return null;

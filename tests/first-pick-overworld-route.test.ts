@@ -116,7 +116,7 @@ test('普通出生→木匠→草甸松林→交镐→真矿；并行访客不�
       assert.equal(tile.obj, 101);
       beside(a, p);
       const out = gather(a, p);
-      assert.equal(out.ok, true, out.reason);
+      assert.equal(out.ok, true, String(out.reason));
       assert.deepEqual([out.effect!.objId, out.effect!.gained, out.effect!.tool], [101, 1, '斧']);
     }
     assert.equal(stock(a, 101), 6);
@@ -142,7 +142,7 @@ test('普通出生→木匠→草甸松林→交镐→真矿；并行访客不�
     walkTo(b, p => p.x === 222 && p.y === 211);
     beside(a, brass);
     const mined = gather(a, brass);
-    assert.equal(mined.ok, true, mined.reason);
+    assert.equal(mined.ok, true, String(mined.reason));
     assert.deepEqual([mined.effect!.objId, mined.effect!.gained, mined.effect!.tool], [112, 1, '镐']);
     assert.deepEqual([stock(a, 112), stock(a, 203), stock(b, 112), stock(b, 203), marker(b)],
       [1, 1, 0, 0, 'accepted']);
