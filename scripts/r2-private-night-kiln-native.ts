@@ -16,7 +16,7 @@ import { buildNightKilnPrivateHeatScene,expandNativeKilnPoints,KILN_NATIVE_HEAT_
 import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE,type R2ProductionSave } from '../server/src/world/r2_production_regions.ts';
 import { BaseFluid,Elevation,WireColor,packTile } from '../shared/types/tile.ts';
 import { canEnter } from '../shared/world/passable.ts';
-import { RADIUS_PLAYER } from '../shared/types/physics.ts';
+import { BodyState,RADIUS_PLAYER } from '../shared/types/physics.ts';
 import { buildNightKilnPrivateJointScene,NIGHT_KILN_PRIVATE_JOINT_MAP,NIGHT_KILN_PRIVATE_JOINT_MODE,
   NIGHT_KILN_PRIVATE_JOINT_SEED } from './r2-private-night-kiln-joint-layout.ts';
 
@@ -223,10 +223,38 @@ export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRunt
         authority.currentSessionOf(pin.actorId)!==s)return null;
     return nativeActor(pin,requireEquipment);
   }
+  /** Selected joint heat and vent mutations require a settled native foot.
+   * MOVE can set vz before z changes. Keep the previous service range, but
+   * prove the entire touched foot circle, not just its center tile.
+   * Historical/retreat reads and the separate heat-only edition stay old. */
+  function jointSettledWorkFoot(a:Reading){
+    if(scope.mode!==NIGHT_KILN_PRIVATE_JOINT_MODE)return true;
+    const {body,x,y,z}=a,physics=world.physics,actorId=a.seat.actorId;
+    const pose=world.playerPosition(actorId);
+    if(!pose||physics.bodies.get(actorId)!==body||body.id!==actorId||
+        body.x!==x||body.y!==y||body.z!==z||pose.x!==x||pose.y!==y||pose.z!==z||
+        ![x,y,z].every(Number.isFinite)||z!==0||body.vz!==0||body.radius!==RADIUS_PLAYER||
+        body.state!==BodyState.NORMAL||world.bodyStateOf(actorId)!==BodyState.NORMAL||
+        body.carrying!==null||body.carriedBy!==null||
+        physics.groundZAt(x,y)!==0||physics.isBlockedAt(x,y,RADIUS_PLAYER))return false;
+    for(let cy=Math.floor(y-RADIUS_PLAYER);cy<=Math.floor(y+RADIUS_PLAYER);cy++){
+      for(let cx=Math.floor(x-RADIUS_PLAYER);cx<=Math.floor(x+RADIUS_PLAYER);cx++){
+        const dx=Math.max(cx-x,0,x-cx-1),dy=Math.max(cy-y,0,y-cy-1);
+        if(dx*dx+dy*dy>=RADIUS_PLAYER*RADIUS_PLAYER)continue;
+        if(cx<0||cy<0||cx>=scene.width||cy>=scene.height)return false;
+        const t=grid.fieldsAt(cx,cy),i=fluid.index(cx,cy);
+        if(t.elev!==Elevation.GROUND||t.base!==BaseFluid.ROCK||t.floor!==2||t.obj!==0||
+            grid.isSolidAt(cx,cy)||fluid.elev[i]!==t.elev||fluid.base[i]!==t.base||
+            fluid.solid[i]!==0||fluid.amountAt(cx,cy)!==0||!canEnter(null,t,0)||
+            physics.groundZAt(cx+.5,cy+.5)!==0)return false;
+      }
+    }
+    return true;
+  }
   function identical(a:Reading,now:Reading|null,side:'heat'|'vent'){
     return !!now&&now.seat.actorId===a.seat.actorId&&now.seat.visit===a.seat.visit&&now.body===a.body&&
       now.member===a.member&&now.frame===a.frame&&now.x===a.x&&now.y===a.y&&now.z===a.z&&
-      at(now,side==='heat'?k.heatFoot:k.ventFoot);
+      at(now,side==='heat'?k.heatFoot:k.ventFoot)&&jointSettledWorkFoot(now);
   }
   function check(s:S,a:Reading,side:'heat'|'vent'){
     return authority.mayOperate(s,a.seat,side)===true&&identical(a,actor(s),side);
