@@ -117,7 +117,7 @@ export function bindSaltT4NativeCatch<S extends object>(
   const { world, grid, field, scene } = p;
   const { physics, vitals } = world;
   const station = SALT_T4_WATER;
-  const own = (s:S): Subject | null => {
+  const own = (s:S): SaltT4NativeSubject | null => {
     if (s !== seat) return null;
     try {return owner.current(s);} catch {return null;}
   };

@@ -139,7 +139,7 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
         prior=visit.ownVisit(s,a,'idle');
       if(!prior||!Number.isSafeInteger(prior.visit)||prior.visit<1||prior.frame!==frame)return null;
       const publicRevision=r.publicRevision,terrainRevision=r.terrainRevision,minimumSupply=r.minimumSupply;
-      const current=(inside:boolean)=>{
+      const current=(inside:boolean)=>{ // 不写成函数声明:声明会提升,上面的 instanceof WorldSim 带不进来
         try{
           if(!phase(inside)||room()!==r||actor(s)!==a||host.nativeMaintenanceVisit!==visit||
              host.ownRepairAccepted(a)!==true)return false;

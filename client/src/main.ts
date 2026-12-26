@@ -236,7 +236,7 @@ function main(): void {
   let retireDesktopCraft: ((welcomed: boolean) => void) | undefined;
   let desktopCraftWelcome: Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }> | null = null;
   let craftLabelLink: Readonly<{ session: SessionHandle; epoch: number; firstWelcome: object | null }> | null = null;
-  type OriginalOvenRelightFlight={owner:NonNullable<typeof desktopCraftWelcome>;ref:string;timer?:ReturnType<typeof setTimeout>};
+  type OriginalOvenRelightFlight={owner:NonNullable<ReturnType<typeof originalOvenWelcome>>;ref:string;timer?:ReturnType<typeof setTimeout>}; // 不从变量取型:紧跟着 = null,取到的是收窄后的 null,owner 会成 never
   let pendingOriginalOvenRelight: OriginalOvenRelightFlight | null = null;
   let originalOvenRelightSeq=0;
   let merchantShelf: MerchantShelfPanel | undefined;
