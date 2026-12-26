@@ -10,6 +10,8 @@
 
 ## R2-QUE-00
 
+> 按[晨曦首班站稳后办理](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#晨曦首班站稳后办理)逐站核对当前原脚与已记历史，起跳第一帧不能签下一步。
+
 > [#705](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/705) 已合：原受信晨曦同本人回原桶，可回看已提交的观察阶段；不重复写账、不生成本访新回执。原公示牌确认仍要本人另做，不改邮站、早期材料或普通入口。仅静审，未运行。
 
 > 上轮子项交接｜[#705](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/705) 原桶可回读本人此前检查，勿当新回执或代公示。 仅静审，未运行。
