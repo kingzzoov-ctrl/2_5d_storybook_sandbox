@@ -196,6 +196,14 @@ export interface NpcWorldPort {
   harvestOwnReservation?(
     npcId: string, x: number, y: number, resourceId: string, originalSeat?: string,
   ): HarvestSettlement;
+  /** Existing near-child gathering, only when the actual native child core
+   * supplies this port. Never an adult-seat or summary reservation. */
+  bornChildGather?: {
+    nearest(x: number, y: number, maxDist: number, exclude: readonly string[],
+      probe: NpcGatherProbe, bornAtMs: number): NpcGatherTarget | null;
+    harvest(npcId: string, x: number, y: number, resourceId: string,
+      originalSeat: string, bornAtMs: number): HarvestSettlement;
+  };
   /** 同 `nearestResource` 的约定(`exclude`、返回点必须在图内且在 `maxDist` 之内,`level` 必须是有限数)。 */
   nearestMob(
     x: number,
@@ -843,22 +851,41 @@ export function createNpcSim(
     return null;
   }
 
+  /** Only this original Agent's native birth mark can opt into the
+   * near-child reservation. No coordinate alias or an inferred parent. */
+  function selectedBornChildGather(a: Agent): boolean {
+    return port.bornChildGather !== undefined && ordinaryBirthStage?.roomId === roomId &&
+      ordinaryBirthStage.canReadHotCraft !== undefined && a.mode === 'NEAR' && a.stage === 'CHILD' &&
+      a.confirmedBirthNpcId === a.npcId;
+  }
+
+  function bornChildGatherAt(a: Agent): number | undefined {
+    const mark = craftBirthMarks?.get(a);
+    return selectedBornChildGather(a) && !a.gone && a.hp > 0 && mark !== undefined &&
+      mark.roomId === roomId && mark.birthNpcId === a.npcId && Number.isSafeInteger(mark.bornAtMs) &&
+      mark.bornAtMs >= 0 && !mark.cancelled ? mark.bornAtMs : undefined;
+  }
+
   function findResource(
     a: Agent,
     maxDist: number,
     exclude: readonly string[],
     nowMs: number,
     probe?: NpcGatherProbe,
+    childBornAt?: number,
   ): NpcGatherTarget | null {
-    const raw: unknown = probe === undefined
-      ? port.nearestResource(a.x, a.y, maxDist, exclude)
-      : port.nearestResource(a.x, a.y, maxDist, exclude, probe);
+    const raw: unknown = childBornAt !== undefined
+      ? probe === undefined ? null : port.bornChildGather?.nearest(a.x, a.y, maxDist, exclude, probe, childBornAt) ?? null
+      : probe === undefined ? port.nearestResource(a.x, a.y, maxDist, exclude)
+        : port.nearestResource(a.x, a.y, maxDist, exclude, probe);
     if (raw === null) return null;
     if (
       isRecord(raw) && typeof raw.resourceId === 'string' && typeof raw.x === 'number' && typeof raw.y === 'number' &&
       sanePoint(raw.x, raw.y) && Math.hypot(raw.x - a.x, raw.y - a.y) <= maxDist + 1e-6
     ) {
       const target = { resourceId: raw.resourceId, x: raw.x, y: raw.y };
+      if (childBornAt !== undefined &&
+          (raw.reservedFor !== a.npcId || typeof raw.originalSeat !== 'string' || raw.originalSeat.length === 0)) return null;
       if (probe === undefined || raw.reservedFor !== a.npcId) return target;
       const previous = probe.previousResourceId;
       return {
@@ -1546,10 +1573,13 @@ export function createNpcSim(
       const target = a.target;
       const previousResourceId = a.behavior === 'GATHER' && target !== null && target.gatherReservedFor === a.npcId
         ? target.refId ?? undefined : undefined;
-      const probe: NpcGatherProbe | undefined = a.stage === 'ADULT'
+      const childBornAt = bornChildGatherAt(a);
+      const probe: NpcGatherProbe | undefined = a.stage === 'ADULT' || childBornAt !== undefined
         ? { npcId: a.npcId, ...(previousResourceId === undefined ? {} : { previousResourceId }) }
         : undefined;
-      const res = findResource(a, Math.min(leashed ? NPC_CHILD_HOME_RADIUS : NPC_GATHER_RANGE, reach), exclude, nowMs, probe);
+      const res = selectedBornChildGather(a) && childBornAt === undefined ? null :
+        findResource(a, Math.min(leashed ? NPC_CHILD_HOME_RADIUS : NPC_GATHER_RANGE, reach),
+          exclude, nowMs, probe, childBornAt);
       if (res !== null) {
         gatherTarget = {
           x: res.x, y: res.y, refId: res.resourceId,
@@ -1639,7 +1669,7 @@ export function createNpcSim(
     }
 
     if (a.target !== null) {
-      if (best === 'GATHER' && a.stage === 'ADULT' && a.target.refId !== null &&
+      if (best === 'GATHER' && (a.stage === 'ADULT' || bornChildGatherAt(a) !== undefined) && a.target.refId !== null &&
           a.target.gatherReservedFor === a.npcId && replacedResourceId === a.target.refId &&
           gatherTarget !== null && gatherTarget.gatherReservedFor === a.npcId && gatherTarget.refId !== a.target.refId &&
           gatherTarget.gatherOriginalSeat === a.target.gatherOriginalSeat) {
@@ -1691,9 +1721,11 @@ export function createNpcSim(
       return;
     }
     const t = a.target;
+    const childBornAt = bornChildGatherAt(a);
     // 只核本人原生预订这条路线的实际脚格；采集目标本身可以是实心。
-    const checkGatherFoot = ordinaryCraftHomeRoom === roomId && a.mode === 'NEAR' &&
-      a.stage === 'ADULT' && !a.gone && a.hp > 0 && !tethered(a) && t.gatherReservedFor === a.npcId;
+    const checkGatherFoot = (ordinaryCraftHomeRoom === roomId && a.mode === 'NEAR' &&
+      a.stage === 'ADULT' && !a.gone && a.hp > 0 && !tethered(a) ||
+      childBornAt !== undefined && t.gatherOriginalSeat !== undefined) && t.gatherReservedFor === a.npcId;
     const r = approach(a, t, NPC_WALK_STEP, NPC_ARRIVE_EPS, nowMs, checkGatherFoot ? 'GATHER_FOOT' : false);
     if (r !== 'ARRIVED') return;
     a.target = null;
@@ -1703,7 +1735,12 @@ export function createNpcSim(
     if (active === null) return;
     const harvestOwn = port.harvestOwnReservation;
     let got: ItemStack | null;
-    if (checkGatherFoot && harvestOwn !== undefined) {
+    if (selectedBornChildGather(a)) {
+      if (childBornAt === undefined || !checkGatherFoot || t.gatherOriginalSeat === undefined || !port.bornChildGather) return;
+      const settled = port.bornChildGather.harvest(a.npcId, a.x, a.y, t.refId!, t.gatherOriginalSeat, childBornAt);
+      if (settled.kind === 'no-current-reservation') return;
+      got = settled.item;
+    } else if (checkGatherFoot && harvestOwn !== undefined) {
       const settled = harvestOwn(a.npcId, a.x, a.y, t.refId!, t.gatherOriginalSeat);
       // A reservation lapse is not a resource loss. Let the next normal
       // decision reselect without poisoning the old cell or renewing here.
