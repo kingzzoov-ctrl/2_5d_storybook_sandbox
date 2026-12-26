@@ -77,7 +77,7 @@ import { LIVING_WORLD_DDL } from '../db/livingworld_schema.ts';
 import { createMemoryLivingWorldStore } from '../db/livingworld_memory_store.ts';
 import { tickDueAtRate } from '../mobs/host.ts';
 import { dequantizePos, quantizePos } from '../../../shared/net/delta.ts';
-import { parseBedKey } from './bed_scan.ts';
+import { parseBedKey,scanHouseBeds } from './bed_scan.ts';
 import {
   createBreedDriver, listBredChildren,
   type BreedChild, type BreedChildDialogue, type BreedDriverOptions, type BreedDriverStats, type NativeMixedBreedRoster,
@@ -897,6 +897,81 @@ export function createNpcLive(
     }
   }
 
+  /** The old existing near-born child's REST arrival must be at the
+   * current original assigned bed, not just another body on its cell.
+   * This reader runs only at the end of an already chosen home REST leg.
+   * It cannot reserve, repair, reassign, add a bed or change needs. */
+  function confirmsHotChildHomeRest(npcId: string, bornAtMs: number,
+      x: number, y: number, homeX: number, homeY: number, sameBody: () => boolean): boolean {
+    if (!breed || !craftConn || nativeJamWriteHeld || nativeChildMealHeld ||
+        !hasOriginalNodeSqliteAdapter(craftConn) || !sameBody() ||
+        ![x,y,homeX,homeY].every(Number.isFinite) || Math.hypot(x-homeX,y-homeY) > .05 ||
+        Math.floor(x) !== Math.floor(homeX) || Math.floor(y) !== Math.floor(homeY)) return false;
+    const raw = craftConn;
+    const current = () => {
+      const body = kidSim.activeBodyOf(npcId);
+      return !nativeJamWriteHeld && !nativeChildMealHeld && sameBody() &&
+        craftOwner?.() === true && kidRoster.has(npcId) && !roster.has(npcId) &&
+        body?.npcId === npcId && body.stage === 'CHILD' && body.x === x && body.y === y &&
+        !world.blocked(Math.floor(x), Math.floor(y));
+    };
+    const phase = () => current() && canReadHotCraft?.() === true &&
+      readOriginalNodeSqliteNativeTransactionActive(raw) === false;
+    try {
+      if (!phase() || !confirmsOriginalOrdinaryBornChildGather(base,raw,roomId,npcId,bornAtMs)) return false;
+      const version = raw.get('PRAGMA main.data_version',[])?.data_version;
+      const schema = raw.get('PRAGMA main.schema_version',[])?.schema_version;
+      if (typeof version !== 'number' || !Number.isSafeInteger(version) ||
+          typeof schema !== 'number' || !Number.isSafeInteger(schema)) return false;
+      const readRows = () => raw.all("SELECT npc_id,room_id,stage,home_room_id,state_json FROM main.npcs" +
+        " WHERE room_id=? AND stage IN ('CHILD','ADULT') ORDER BY npc_id", [roomId]);
+      const rows = readRows(), own = rows.filter(r => r.npc_id === npcId);
+      const saved = base.getNpc(npcId);
+      if (own.length !== 1 || !saved || saved.npcId !== npcId || saved.roomId !== roomId || saved.stage !== 'CHILD' ||
+          own[0]!.stage !== 'CHILD' || own[0]!.home_room_id !== saved.homeRoomId ||
+          typeof own[0]!.state_json !== 'string' || !originalStateRecord(saved.state) ||
+          encodeOriginalLivingWorldNpcState(saved.state) !== own[0]!.state_json) return false;
+      const bed = readBreedState(saved.state).bed, slot = bed === undefined ? null : parseBedKey(bed.bedKey);
+      if (!bed || !slot || !Number.isSafeInteger(slot.x) || !Number.isSafeInteger(slot.y) ||
+          !Number.isSafeInteger(slot.slot) || bed.homeRoomId !== saved.homeRoomId ||
+          bed.bedKey !== 'bed@' + slot.x + ',' + slot.y + '#' + slot.slot ||
+          homeX !== slot.x + WIRE_OFFSET || homeY !== slot.y + WIRE_OFFSET) return false;
+      const oldBrain = readBrain(saved.state);
+      if (oldBrain === null ? Object.hasOwn(saved.state,'brain') : oldBrain.homeX !== homeX || oldBrain.homeY !== homeY)
+        return false;
+      for (const row of rows) {
+        if (row.room_id !== roomId || typeof row.npc_id !== 'string' ||
+            typeof row.state_json !== 'string') return false;
+        const state: unknown = JSON.parse(row.state_json);
+        if (!originalStateRecord(state)) return false;
+        if (!Object.hasOwn(state,'breed')) continue;
+        if (!originalStateRecord(state.breed)) return false;
+        if (!Object.hasOwn(state.breed,'bed')) {
+          if (Object.hasOwn(state.breed,'bornAtMs') || Object.hasOwn(state.breed,'nativeBirthV1')) return false;
+          continue;
+        }
+        const other = readBreedState(state).bed;
+        if (!other || other.homeRoomId !== row.home_room_id ||
+            (row.npc_id !== npcId && other.bedKey === bed.bedKey)) return false;
+      }
+      const matchesBed = () => {
+        if (!current()) return false;
+        const houses = breed.houses().filter(cells => cells.some(c => c.x === slot.x && c.y === slot.y));
+        if (houses.length !== 1) return false;
+        const spots = scanHouseBeds(houses[0]!, (bx,by) => breed.objAt(bx,by));
+        return spots.filter(s => s.homeRoomId === bed.homeRoomId && s.bedKey === bed.bedKey &&
+          s.x === slot.x && s.y === slot.y).length === 1 && current();
+      };
+      if (!matchesBed() || !confirmsOriginalOrdinaryBornChildGather(base,raw,roomId,npcId,bornAtMs) ||
+          !phase() || !matchesBed()) return false;
+      const after = readRows();
+      return after.length === rows.length && after.every((r,i) => Object.keys(r).length === Object.keys(rows[i]!).length &&
+        Object.keys(r).every(k => Object.hasOwn(rows[i]!,k) && Object.is(r[k],rows[i]![k]))) &&
+        raw.get('PRAGMA main.data_version',[])?.data_version === version &&
+        raw.get('PRAGMA main.schema_version',[])?.schema_version === schema && phase() && current();
+    } catch { return false; }
+  }
+
   // The two actual occupants of a bunk may have identical coordinates.
   // Only the child's own original birth and live body may hold this ticket.
   // The grown child, old unmarked rows, and FAR still use their old port.
@@ -944,7 +1019,7 @@ export function createNpcLive(
       ordinaryBirthStage: { roomId, birthOf: readForwardResidentBirth,
         ...(canReadHotCraft === undefined || readHotCraftCounts === undefined ? {} : {
           canReadHotCraft, readHotCraftCounts, commitHotAdultJam,
-          ...(craftConn !== undefined && hasOriginalNodeSqliteAdapter(craftConn) ? { commitHotChildMeal } : {}),
+          ...(craftConn !== undefined && hasOriginalNodeSqliteAdapter(craftConn) ? { commitHotChildMeal, confirmsHotChildHomeRest } : {}),
           readBornWorkPreference(npcId: string, bornAtMs: number) {
             if (craftOwner?.() !== true || roster.has(npcId) || !kidRoster.has(npcId)) return null;
             const preference = readCurrentOrdinaryBornWorkPreference(base, roomId, npcId, bornAtMs);
