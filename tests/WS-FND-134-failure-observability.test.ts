@@ -611,6 +611,28 @@ async function main(): Promise<void> {
     }
   });
 
+  await atest('FND134-4f ★★ 对端只发 FIN、不发 close 帧 ⇒ 服务端收掉自己这一头,按异常断线归还席位', async () => {
+    const room = makeStubRoom({ ok: true });
+    let disconnects = 0;
+    let leaves = 0;
+    room.disconnect = (): boolean => { disconnects += 1; return true; };
+    room.leave = (): boolean => { leaves += 1; return true; };
+    const srv = await startWsServer({ port: 0, room: room as never, frameMs: 20, onLog: () => undefined });
+    const c = await muteConnect(srv.port, '/ws?userId=u_fin134');
+    try {
+      c.send(uplinkText(JSON.stringify({ t: 'hello', protocolVersion: PROTOCOL_VERSION, contentClaim: null })));
+      await waitUntil(() => c.received().includes('"t":"welcome"'), WS_HANDSHAKE_BUDGET_MS, 'welcome 到达');
+      eq(disconnects + leaves, 0, '前置:此时席位还在');
+      /* 只关写方向:读方向照常打开,服务端那一侧停在半开状态。 */
+      c.socket.end();
+      await waitUntil(() => disconnects === 1, 8000, '席位按异常断线归还', () => disconnects);
+      eq(leaves, 0, '★★ 没发 close 帧,不能算主动退房');
+    } finally {
+      c.socket.destroy();
+      await withTimeout(srv.close(), 3000, '服务端 close').catch(() => undefined);
+    }
+  });
+
   /* ── FND134-4b 负对照:合法上行不涨 uplinkRejected ── */
   await atest('FND134-4b ★ 负对照:合法 hello / 合法二进制包 ⇒ uplinkRejected 不动', async () => {
     const room = makeStubRoom({ ok: true });

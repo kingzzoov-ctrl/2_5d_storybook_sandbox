@@ -2106,6 +2106,14 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
          它恰恰是"连不上"这类工单的第一现场。 */
       log('conn', `socket error:${e instanceof Error ? e.message : String(e)}`);
     });
+    /* 对端只发 FIN、不发 close 帧:升级出来的套接字是半开模式,服务端不收自己这一头就等不到 `close`,席位一直占着。
+       仍按异常掉线归还(`closeFrameSeen` 为假);对端不收数据、FIN 排不出去时由兜底定时器销毁。 */
+    socket.on('end', () => {
+      if (conn.closed) return;
+      conn.closed = true;
+      destroyAfterGrace(conn);
+      try { socket.end(); } catch { /* 已断 */ }
+    });
     socket.on('close', () => {
       conn.closed = true;
       conns.delete(conn);
