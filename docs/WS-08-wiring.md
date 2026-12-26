@@ -148,6 +148,8 @@ export function stepDrill(state: DrillState, powered: boolean): DrillStepResult;
 export function tickLogistics(line: LogisticsLine, world: ArmWorld, powered: {...}): LogisticsTickReport;
 ```
 
+`ArmWorld.feed(deviceId, x, y, item, rerouted?)`:同一次投放里,问到的第一台设备照旧收货;它拒收后改投到后面的设备时带 `rerouted = true`,这时只有汤锅收,而且只收正常汤方或整蛊触发料,别的货留在臂上。原因:汤锅出锅只扣配方里的料,批萨炉和料理台没有出锅逻辑,改投进去就出不来。
+
 ---
 
 ## 3. 数据结构

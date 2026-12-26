@@ -280,12 +280,18 @@ test('FND129-4 ★ 接线判据:汇点四个入参全部由服务端派生(含�
   const args = sink?.[1] ?? '';
   for (const field of [
     'allowedSources: this.grantedSourcesFor(',
-    'beforeTotal: this.authoritativeItemTotal(',
+    'beforeTotal: craft === undefined ? this.authoritativeItemTotal(userId) :',
+    'craft.persisted + (this.inventoryTotals.get(userId) ?? 0),',
     'beforeByItem: new Map(this.itemCounts',
     'capacity: this.carryCapacityOf(',
   ]) {
     ok(args.includes(field), `汇点必须有服务端派生的 \`${field}\``);
   }
+  /* 合成结算走第二支:起点是扣料前读库拿到的件数,经本类私有 WeakMap 按对象身份传入。 */
+  ok(roomSrc.includes('const craft = this.craftInventoryInputs.get(input);'),
+    '合成起点只能从私有登记表取,不能取自调用实参');
+  ok(roomSrc.includes('craftInventory.persisted = rt.readCraftBaseline(actorId)'),
+    '合成起点必须来自服务端读库');
   /* 负对照:客户端取值 / 编造的字段扫不到(证明上面不是恒真)。 */
   ok(!args.includes('beforeTotal: input.beforeTotal'), '负对照:实参里不得出现客户端取值');
   ok(!args.includes('ghostField129'), '负对照:不存在的字段扫不到');

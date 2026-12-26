@@ -28,6 +28,7 @@ import {
   secondsToTicks,
 } from '../server/src/wiring/graph.ts';
 import { WorldSim, FAST_PER_SLOW } from '../server/src/sim/world_sim.ts';
+import { takesReroutedItem } from '../server/src/combat/cooking.ts';
 import {
   CHANNEL_MAX,
   CHANNEL_MIN,
@@ -1444,8 +1445,8 @@ test('WT-08-54 生产路径:机械臂真的把地面货物投喂给设备', () =
   }));
   sim.wiring.addWire(8, 8, WireColor.GREEN);
   sim.addWireDrive(8, 8, WireColor.GREEN, true);
-  /* 投喂目标:斗柜 503(在 ARM_TARGETS 内),必须在 OBJ 层真实存在 */
-  sim.setCell(8, 6, { obj: 503 });
+  /* 投喂目标:汤锅 506。目前只有厨房三件(汤锅/披萨炉/厨台)真的收货,必须在 OBJ 层真实存在 */
+  sim.setCell(8, 6, { obj: 506 });
   /* 货物放在机械臂抓取半径内 */
   sim.setGroundItems([{ id: 151, x: 7, y: 8, count: 1 }]);
 
@@ -1458,6 +1459,67 @@ test('WT-08-54 生产路径:机械臂真的把地面货物投喂给设备', () =
     st.delivered > 0,
     `生产路径上机械臂应投喂成功,实际 delivered=${st.delivered}(为 0 说明未接线)`,
   );
+});
+
+test('WT-08-54b 生产路径:收不下货的设备不吞货,换上汤锅后投进去的仍是那一件', () => {
+  const sim = new WorldSim({ sizeCells: 32, mobs: false });
+  sim.wiring.addComponent(createComponent('arm1', 'LOGISTICS_ARM', 8, 8, {
+    state: { powered: 0, delivered: 0, idleCycles: 0 },
+  }));
+  sim.wiring.addWire(8, 8, WireColor.GREEN);
+  sim.addWireDrive(8, 8, WireColor.GREEN, true);
+  /* 斗柜 503 在 ARM_TARGETS 内但没有真实储物,收下就等于把货吞掉 */
+  sim.setCell(8, 6, { obj: 503 });
+  sim.setGroundItems([{ id: 151, x: 7, y: 8, count: 1 }]);
+  for (let i = 0; i < secondsToFastTicks(10); i += 1) sim.tick();
+  const st = sim.wiring.get('arm1')!.state;
+  eq(st.delivered, 0, '斗柜不收货 ⇒ 不许记成已投喂');
+
+  /* 地上只有这一件:换上汤锅后能投成,只可能是它还在臂上 */
+  sim.setCell(8, 6, { obj: 506 });
+  for (let i = 0; i < secondsToFastTicks(10); i += 1) sim.tick();
+  eq(st.delivered, 1, '臂上那一件没有丢,换上汤锅后投了进去');
+});
+
+test('WT-08-54c 生产路径:够得着的第一台不收货时,改投后面收货的那一台', () => {
+  const sim = new WorldSim({ sizeCells: 32, mobs: false });
+  sim.wiring.addComponent(createComponent('arm1', 'LOGISTICS_ARM', 8, 8, {
+    state: { powered: 0, delivered: 0, idleCycles: 0 },
+  }));
+  sim.wiring.addWire(8, 8, WireColor.GREEN);
+  sim.addWireDrive(8, 8, WireColor.GREEN, true);
+  /* 扫描序从北到南:斗柜(不收货)排在汤锅前面 */
+  sim.setCell(8, 6, { obj: 503 });
+  sim.setCell(8, 10, { obj: 506 });
+  sim.setGroundItems([{ id: 104, x: 7, y: 8, count: 1 }]);
+  for (let i = 0; i < secondsToFastTicks(10); i += 1) sim.tick();
+  eq(sim.wiring.get('arm1')!.state.delivered, 1, '拒收的设备不许挡住后面收货的设备');
+});
+
+test('WT-08-54d 生产路径:改投的汤锅只收做得出菜的料,别的货留在臂上', () => {
+  const sim = new WorldSim({ sizeCells: 32, mobs: false });
+  sim.wiring.addComponent(createComponent('arm1', 'LOGISTICS_ARM', 8, 8, {
+    state: { powered: 0, delivered: 0, idleCycles: 0 },
+  }));
+  sim.wiring.addWire(8, 8, WireColor.GREEN);
+  sim.addWireDrive(8, 8, WireColor.GREEN, true);
+  /* 扫描序从北到南:斗柜(不收货)排在汤锅前面 */
+  sim.setCell(8, 6, { obj: 503 });
+  sim.setCell(8, 10, { obj: 506 });
+  sim.setGroundItems([{ id: 151, x: 7, y: 8, count: 1 }]);
+  for (let i = 0; i < secondsToFastTicks(10); i += 1) sim.tick();
+  const arm = sim.wiring.get('arm1')!.state;
+  eq(arm.delivered, 0, '木板进了汤锅取不出来 ⇒ 不许改投');
+  /* 连线层只回写 delivered / idleCycles,臂上的货要从仿真里的臂状态读。 */
+  const live = (sim as unknown as { logisticsArms: Map<string, { held: { id: number } | null }> }).logisticsArms.get('arm1');
+  eq(live?.held?.id, 151, '没投出去的货还在臂上');
+});
+
+test('WT-08-54e 改投白名单:只限汤锅,正常配料与整蛊触发料放行', () => {
+  eq(takesReroutedItem(506, 104), true, '汤锅收正常配料');
+  eq(takesReroutedItem(506, 119), true, '汤锅收整蛊触发料');
+  eq(takesReroutedItem(506, 151), false, '木板不在任何汤方里');
+  eq(takesReroutedItem(508, 104), false, '别的灶台没有出锅逻辑,改投进去取不出来');
 });
 
 test('WT-08-55 生产路径:采矿钻头真的按 10 秒周期产出矿石', () => {
