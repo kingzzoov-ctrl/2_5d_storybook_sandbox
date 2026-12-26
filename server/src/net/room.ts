@@ -4685,6 +4685,7 @@ export class RoomRuntime {
     if(!scope||db!==this.db||this.status!==RoomStatus.OPEN||!session?.connected||
        this.members.get(userId)!==session||!source||!scope.beforeWrite())
       return fail('original-k-bag-unavailable');
+    const sameLots=this.pinOrchardLots(userId);
     const before=this.exportPlayerLedgers().get(userId);
     const cold=observePlayerLedger(db,userId),{load}=scope;
     const baseline=this.readCraftBaseline(userId),raw=scope.readColdRaw();
@@ -4714,7 +4715,7 @@ export class RoomRuntime {
     if(!verdict.allowed)return fail('original-k-inventory-refused');
     const current=()=>this.status===RoomStatus.OPEN&&this.visitLedgers.get(userId)===session&&
       this.members.get(userId)===session&&session.connected&&this.state.meta.tick===tick&&
-      this.itemCounts.get(userId)===source&&this.inventoryTotals.get(userId)===before.total&&scope.sameLive()&&
+      this.itemCounts.get(userId)===source&&this.inventoryTotals.get(userId)===before.total&&sameLots()&&scope.sameLive()&&
       [...source].every(([id,n])=>n===(before.counts.get(id)??0))&&
       [...before.counts].every(([id,n])=>source.get(id)===n);
     if(!current()||!scope.beforeWrite()||scope.readColdHash()!==load.bagBefore)
@@ -4768,6 +4769,17 @@ export class RoomRuntime {
     };
     const currentMillDigest=()=>originalUserTable()?orchardMillLedgerHash(db.connection().get(
       'SELECT inventory_json FROM main.users WHERE id=?',[userId])?.inventory_json):null;
+    const sameLots=product===123||mill?this.pinOrchardLots(userId):undefined;
+    // A farm draft rewrites the whole ordinary bag. Confirm its complete
+    // preimage, including non-wheat items, even if optional lineage is absent.
+    const matchesFarmBag=()=>{
+      if(product!==123)return true;
+      if(!originalUserTable()||!sameLots?.())return false;
+      const cold=observePlayerLedger(db,userId);
+      return (cold.kind==='canonical-positive'||cold.kind==='canonical-empty')&&cold.ledger.total===before.total&&
+        cold.ledger.counts.size===before.counts.size&&[...before.counts].every(([id,n])=>cold.ledger.counts.get(id)===n);
+    };
+    if(!matchesFarmBag())return fail('wheat-bag-unconfirmed');
     if(mill){
       const original=observePlayerLedger(db,userId);
       if(original.kind!=='canonical-positive'||before.counts.get(123)!==mill.load.wheatBefore||
@@ -4901,12 +4913,12 @@ export class RoomRuntime {
     const current = () => {
       if (this.status !== RoomStatus.OPEN || this.visitLedgers.get(userId) !== session ||
           this.members.get(userId) !== session || !session.connected || this.itemCounts.get(userId) !== source ||
-          this.inventoryTotals.get(userId) !== before.total || (mill&&!mill.sameLive())) return false;
+          this.inventoryTotals.get(userId) !== before.total || (sameLots&&!sameLots()) || (mill&&!mill.sameLive())) return false;
       for (const [id, n] of source) if (n !== (before.counts.get(id) ?? 0)) return false;
       for (const [id, n] of before.counts) if (source.get(id) !== n) return false;
       return true;
     };
-    if (!current()) throw Error('Bench seat changed');
+    if (!matchesFarmBag() || !current()) throw Error('Bench seat changed');
     if(mill&&(currentMillDigest()!==mill.load.bagBefore||!mill.beforeWrite()))
       throw Error('Original mill root or input changed');
     const saved = savePlayerLedgers(db, new Map([[userId, { ...before, counts, total }]]), this.clock.nowMs());
@@ -4936,11 +4948,16 @@ export class RoomRuntime {
         if(mill&&(!millBag||currentMillDigest()!==millBag.after||!mill.beforePublish(millBag)||
            currentMillDigest()!==millBag.after||!current()))return false;
         published = true;
+        // Only this committed original mill scope may carry J's custody
+        // through a paid conversion. Neither a normal CRAFT nor a crop can.
+        const reservation = mill ? this.orchardLots.get(source) : undefined;
         this.applyItemCountDelta(userId, accepted);
         this.applyItemTotalDelta(userId, accepted);
-        return this.inventoryTotals.get(userId) === total &&
+        const applied = this.inventoryTotals.get(userId) === total &&
           [...source].every(([id, n]) => n === (counts.get(id) ?? 0)) &&
           [...counts].every(([id, n]) => source.get(id) === n);
+        if (applied && reservation) this.orchardLots.set(source, reservation);
+        return applied;
       },
     };
   }
@@ -7279,6 +7296,19 @@ export class RoomRuntime {
     return [...m.entries()].filter(([, n]) => n > 0).map(([id]) => id).sort((a, b) => a - b);
   }
 
+  // Read-only identity for a trusted Orchard visitor. A net-zero exchange
+  // of wheat or flour still loses the lot. A newly restored bag, even in the
+  // same visit, cannot take over the old writer's outstanding reservation.
+  private readonly orchardLots = new WeakMap<Map<number, number>, object>();
+  pinOrchardLots(userId: string): () => boolean {
+    const bag = this.itemCounts.get(userId), member = this.visitLedgers.get(userId);
+    if (!bag || !member || this.members.get(userId) !== member || !member.connected) return () => false;
+    const token = this.orchardLots.get(bag) ?? Object.freeze({});
+    this.orchardLots.set(bag, token);
+    return () => this.itemCounts.get(userId) === bag && this.orchardLots.get(bag) === token &&
+      this.members.get(userId) === member && this.visitLedgers.get(userId) === member && member.connected;
+  }
+
   /** 把一次**已放行**的 ops 记到按件账上(唯一写入口)。 */
   private applyItemCountDelta(userId: string, ops: readonly InventoryOp[]): void {
     let m = this.itemCounts.get(userId);
@@ -7299,6 +7329,7 @@ export class RoomRuntime {
          判据在入口,**不要**把这里当「扣超了也无所谓」的依据(那就是修前的静默夹零)。 */
       const stored = next > 0 ? next : 0;
       if (assetBag !== undefined && stored !== before) assetBag.emptied = false;
+      if ((id === 123 || id === 163) && op.delta !== 0) this.orchardLots.delete(m);
       m.set(id, stored);
       const custody=id===711?this.swordSource?.writer.custody:null;
       if (custody) {
