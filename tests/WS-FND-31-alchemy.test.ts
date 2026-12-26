@@ -375,8 +375,14 @@ test('FND31-7 判定是「炼金室」而不是「任意房间」:站在卧室�
   const r = disp(fx, { itemId: BOTTLE, have: { [SAND]: 4 } });
   eq(r.ok, false, '卧室里不能炼金');
   eq(r.kind, 'INVALID', '★ 应是 INVALID');
-  ok(typeof r.reason === 'string' && r.reason.includes('COZY_BEDROOM'),
-    `★ 理由要报出**实际所在房间**,便于归因(实测:${r.reason ?? '-'})`);
+  /* `53f7890`(R2-ECO-07)把提示改成告诉玩家「在同一间房里摆齐哪两件」,不再报内部房间键。
+     卧室与空地的提示相同 ⇒ 「判的是房间种类」由上面的前置和这次拒绝来钉。
+     名字取内容表,与产品代码同源,不手抄。 */
+  for (const id of [CORE_FURNACE, CORE_SHELF]) {
+    const name = ITEM_BY_ID.get(id)?.name;
+    ok(name !== undefined && typeof r.reason === 'string' && r.reason.includes(name),
+      `★ 理由要点名该摆的陈设 ${id}(实测:${r.reason ?? '-'})`);
+  }
   eq(calls.length, 0, '零副作用');
   eq(totalOf(fx), 4, '背包不变');
 });

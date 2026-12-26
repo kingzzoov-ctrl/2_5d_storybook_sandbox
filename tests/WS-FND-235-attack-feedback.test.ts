@@ -22,6 +22,7 @@
 import { readFileSync } from 'node:fs';
 import { eq, ok, report, results, test } from '../shared/testing/harness.ts';
 import {
+  describeAttackFeedback,
   describeAttackMiss,
   parseAttackResultFrame,
   type AttackResultWire,
@@ -282,24 +283,32 @@ test('FND235-5 session.ts / main.ts 真的接上了(注入验证):删掉任一�
   const main = strip(src('../client/src/main.ts'));
   const sessionMust: readonly RegExp[] = [
     /type DownlinkText = [^;]*AttackResultFrame[^;]*;/,
-    /\} else if \(w\.t === 'attackResult'\) \{\s*applyAttackResultFrame\(w\);/,
+    /\} else if \(w\.t === 'attackResult'\) \{\s*applyAttackResultFrame\(sock, w\);/,
     /onAttackResult\?: \(r: AttackResultWire\) => void;/,
     /opts\.events\.onAttackResult\?\.\(/,
     /攻击回执帧解码失败/,
   ];
   const mainMust: readonly RegExp[] = [
-    /import \{[^}]*describeAttackMiss[^}]*\} from '\.\/net\/attack_feedback\.ts'/,
-    /onAttackResult: \(r\) => \{\s*const line = describeAttackMiss\(r\);\s*if \(line !== ''\) lastHit = line;\s*\}/,
+    /import \{[^}]*\bdescribeAttackFeedback\b[^}]*\} from '\.\/net\/attack_feedback\.ts'/,
+    /onAttackResult: \(r\) => \{\s*const line = describeAttackFeedback\(r\);\s*if \(line !== ''\) lastHit = line;\s*\}/,
   ];
   const sDet = (c: string): boolean => sessionMust.every((r) => r.test(c));
   const mDet = (c: string): boolean => mainMust.every((r) => r.test(c));
+  /* main.ts 现在只调 describeAttackFeedback:脱靶那句话靠它先交给 describeAttackMiss,这里按行为钉住。 */
+  eq(describeAttackFeedback(wire('mob_sheep#1', { outOfReach: true })), `够不着「${SHEEP}」,再靠近一点`, '回执文案函数保留脱靶提示');
+  /* 只验脱靶时,倒地 / 眩晕 / 受困 / 视线遮挡等拒绝原因全丢了也不会红,这里逐个钉住。 */
+  for (const rejected of ['DOWNED', 'STUNNED', 'TRAPPED', 'LOS_BLOCKED', 'OUT_OF_AOI', 'NO_SKILL', 'BOSS_NO_SKILL', 'OTHER_REASON']) {
+    const r = wire('mob_sheep#1', { rejected });
+    ok(describeAttackMiss(r) !== '', `前提:拒绝原因 ${rejected} 有文案`);
+    eq(describeAttackFeedback(r), describeAttackMiss(r), `回执文案函数保留拒绝原因 ${rejected}`);
+  }
   ok(sDet(session), 'session.ts 应当:联合里有攻击回执帧、有 attackResult 分支、有事件声明与回调、坏帧留痕');
   ok(mDet(main), 'main.ts 应当:导入文案函数、挂 onAttackResult、有话才写进 lastHit');
-  for (const victim of ['applyAttackResultFrame(w);', 'opts.events.onAttackResult?.(', 'AttackResultFrame', '攻击回执帧解码失败']) {
+  for (const victim of ['applyAttackResultFrame(sock, w);', 'opts.events.onAttackResult?.(', 'AttackResultFrame', '攻击回执帧解码失败']) {
     ok(session.includes(victim), `前提:session.ts 里有 \`${victim}\``);
     ok(!sDet(session.split(victim).join('XX_removed_XX')), `注入(session.ts 删掉 \`${victim}\`)后判据必须转红`);
   }
-  for (const victim of ["if (line !== '') lastHit = line;", 'describeAttackMiss(r)', 'onAttackResult:']) {
+  for (const victim of ["if (line !== '') lastHit = line;", 'describeAttackFeedback(r)', 'onAttackResult:']) {
     ok(main.includes(victim), `前提:main.ts 里有 \`${victim}\``);
     ok(!mDet(main.split(victim).join('XX_removed_XX')), `注入(main.ts 删掉 \`${victim}\`)后判据必须转红`);
   }

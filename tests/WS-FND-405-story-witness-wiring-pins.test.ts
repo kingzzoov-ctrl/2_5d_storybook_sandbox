@@ -53,8 +53,9 @@ const WITNESS = src('server/src/npc/story_witness.ts');
 test('FND405-1 index.ts:订阅恰 1 处、import 恰 1 行;位置不挪动旧行;setStoryWiring 那行字面不变', () => {
   eq(count(INDEX, 'attachStoryWitness(sim.bus, roomId);'), 1, '订阅调用恰 1 处');
   eq(count(INDEX, 'attachStoryWitness'), 2, 'attachStoryWitness 在 index.ts 里只出现 import + 调用两次');
-  ok(INDEX.includes("import { attachStoryWitness } from './net/actions/npc_talk.ts';"), 'import 是独立一行,带 .ts 后缀');
-  ok(/import \{ townSafeRadiusProvider \} from '\.\/net\/actions\/modify_town\.ts';\s*import \{ attachStoryWitness \} from '\.\/net\/actions\/npc_talk\.ts';/.test(INDEX),
+  /* 同一行后来还带上了普通账本作用域等具名导入;这里要求见证订阅排在第一个、整条 import 单行。 */
+  ok(/^import \{ attachStoryWitness(?:, \w+)* \} from '\.\/net\/actions\/npc_talk\.ts';$/m.test(INDEX), 'import 是独立一行,带 .ts 后缀');
+  ok(/import \{ townSafeRadiusProvider \} from '\.\/net\/actions\/modify_town\.ts';\s*import \{ attachStoryWitness(?:, \w+)* \} from '\.\/net\/actions\/npc_talk\.ts';/.test(INDEX),
     'import 紧跟 modify_town 那行之后(远离 a7impl 在 120 行附近的插入点,合并时不相邻)');
   ok(/sim\.attachMainlineView\(attachMainline\(sim\.bus\)\);\s*attachStoryWitness\(sim\.bus, roomId\);/.test(INDEX),
     '订阅紧跟主线订阅之后(同一条总线、同一次装配、同样跨 rebuildWorld 存活)');
@@ -110,15 +111,23 @@ test('FND405-3 ★ 没有开门接线:无门表 / 门谓词的名字,守者与�
 });
 
 test('FND405-4 room.ts:非空账判据多一条;读见证只在导出里一次,写见证只在读回里一次', () => {
-  ok(/if \(sum === 0 && total === 0 && Object\.keys\(quests\)\.length === 0 && mainline === 0 && witness\.length === 0\) continue;/.test(ROOM),
+  /* 空账分支后来多了 `!visit` 和「真零账」出口,不再是一句 `continue`;要钉的仍是:见证为空才进这个分支。 */
+  ok(/if \(!visit && sum === 0 && total === 0 && Object\.keys\(quests\)\.length === 0 && mainline === 0 && witness\.length === 0\) \{/.test(ROOM),
     '★ 只剩见证的人也要导出(否则只见证过 Boss、背包为空的人落不了账)');
-  eq(count(ROOM, 'storyWitnessOf('), 1, '读见证账只在 exportPlayerLedgers 里一处');
+  /* 分支里「跳过导出」的内层判断也要钉住:少了它,差事账没读回来的人会被当成真零账导出,可能盖掉库里已存的账。 */
+  ok(/witness\.length === 0\) \{\s*if \(source !== ASSET_LEDGER_EXPORT \|\| this\.questUnread\.has\(userId\) \|\|\s*this\.ordinaryExactEmptyBag\(userId\) === undefined\) continue;/.test(ROOM),
+    '★ 空账分支:非资产导出、差事账没读回、背包没证实扣空,任一成立都跳过导出');
+  eq(count(ROOM, 'storyWitnessOf('), 1, '读见证账全文件只此一处');
   eq(count(ROOM, 'restoreStoryWitness('), 1, '写见证账只在读回里一处');
   ok(/import \{[^}]*\brestoreStoryWitness\b[^}]*\bstoryWitnessOf\b[^}]*\} from '\.\/actions\/npc_talk\.ts';|import \{[^}]*\bstoryWitnessOf\b[^}]*\brestoreStoryWitness\b[^}]*\} from '\.\/actions\/npc_talk\.ts';/.test(ROOM),
     '从已有的 ./actions/npc_talk.ts import(同目录,无新边)');
   ok(ROOM.includes('lastWitnessRestore'), '有读回读数 lastWitnessRestore');
   ok(!/from '\.\.\/events\//.test(ROOM), 'room.ts 不 import events/(net 的允许依赖里没有 events)');
-  const exp = between(ROOM, 'exportPlayerLedgers(', '\n  }\n');
+  /* `exportPlayerLedgers` 现在只是转调,组装快照的是 `collectPlayerLedgers`:先钉住转调,再到方法体里查。 */
+  ok(/\n  exportPlayerLedgers\(\): Map<string, PlayerLedgerSnapshot> \{\s*return this\.collectPlayerLedgers\(\);\s*\}/.test(ROOM),
+    '导出口仍走同一个组装方法');
+  const exp = between(ROOM, 'private collectPlayerLedgers(', '\n  }\n');
+  ok(exp.includes('storyWitnessOf('), '读见证账就在这个组装方法里');
   ok(exp.includes('mergeStoredWitness'), '带「差事账未读回」标记的人,导出时多带 mergeStoredWitness(读失败取并集)');
 });
 
@@ -136,7 +145,9 @@ test('FND405-6 依赖纪律:新模块与 npc_talk 不引入 events 边;forgetNpc
   ok(!/from '[^']*events\//.test(WITNESS), 'story_witness.ts 不 import events/');
   ok(TALK.includes("from '../../npc/story_witness.ts'"), 'npc_talk 从 npc/story_witness.ts 取种类与解析器(net → npc 边表已允许)');
   const forget = between(TALK, 'export function forgetNpcTalk(', '\n}\n');
-  ok(forget.includes('WITNESS_LEDGER.delete('), '★ forgetNpcTalk 一并清见证账(318 的 processDies 靠它模拟进程被杀)');
+  ok(forget.includes('witnessFor(owner).delete('), '★ forgetNpcTalk 一并清见证账(318 的 processDies 靠它模拟进程被杀)');
+  ok(/function witnessFor\(owner\?: RoomState\): Map<string, Set<string>> \{\s*return ordinaryNpcLedgerFor\(owner\)\?\.witness \?\? WITNESS_LEDGER;\s*\}/.test(TALK),
+    '★ 不带房间状态时清的就是进程内那本 WITNESS_LEDGER');
   const attach = between(TALK, 'export function attachStoryWitness(', '\n}\n');
   ok(attach.length > 60, '前提:能取到 attachStoryWitness 函数体');
   eq(count(attach, '.on('), 1, '订阅函数里恰 1 次 .on(');

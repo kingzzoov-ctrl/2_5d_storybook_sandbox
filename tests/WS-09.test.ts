@@ -2222,7 +2222,7 @@ test('像素画架:矩形填充、洪水填充、变换、序列化往返', () =
   ok(rows[0].includes('.'), '透明用 . 表示');
   const fromRows = PixelEasel.fromRows(rows);
   eq(fromRows.get(1, 2), 7, '应按行恢复指定的像素颜色');
-  eq(fromRows.get(2, 1), TRANSPARENT_INDEX, '转置坐标仍应透明');
+  eq(fromRows.get(2, 1), -1, '转置坐标仍应透明');
   eq(fromRows.toRows(), rows, '有色与透明像素按行往返一致');
 
   /* 调色盘 */

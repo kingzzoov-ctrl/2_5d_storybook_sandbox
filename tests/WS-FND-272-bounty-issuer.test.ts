@@ -478,7 +478,10 @@ test('FND272-13 main.ts 接线:import / 注入 issuerOf(居民表 + 权威位置
   ok(!raw.includes('静态表是**一次性**的'), 'main.ts 里「静态表是一次性的」旧注释已改正(居民会走,更新帧也走 onNpcs)');
   const session = strip(src('client/src/net/session.ts'));
   ok(/if \(isNpcFrame\(cls\.payload\)\) \{\s*applyNpcFrame\(cls\.payload\);/.test(session), 'session:NPC 帧(握手帧与更新帧同一个标签)都进 applyNpcFrame');
-  ok(/const applyNpcFrame = [\s\S]*?opts\.events\.onNpcs\?\.\(d\.npcs\);/.test(session), 'applyNpcFrame 把整表交给 onNpcs');
+  /* 接收函数现在按连接生成(`npcFrameReceiverFor(sock)`):先钉住绑定,再到函数体里查交表。 */
+  ok(/const applyNpcFrame = npcFrameReceiverFor\(sock\);/.test(session), 'applyNpcFrame 由本条连接的接收函数生成');
+  const receiver = /const npcFrameReceiverFor = [\s\S]*?\n {2}\};/.exec(session)?.[0] ?? '';
+  ok(/opts\.events\.onNpcs\?\.\(d\.npcs\);/.test(receiver), 'applyNpcFrame 把整表交给 onNpcs');
 });
 
 report('WS-FND-272');
