@@ -38,8 +38,9 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   const section=d.createElement('section'),title=d.createElement('h1'),map=d.createElement('canvas'),
     journal=d.createElement('div'),info=d.createElement('p'),foot=d.createElement('p'),
     pad=d.createElement('div'),panel=d.createElement('div'),saveExit=d.createElement('button');
-  const card=mountOriginalFirstChapterCardOnSocket(journal,socket,path);
-  if(!card)return null;
+  const mountedCard=mountOriginalFirstChapterCardOnSocket(journal,socket,path);
+  if(!mountedCard)return null;
+  const card=mountedCard;
   const ctx=map.getContext('2d');
   if(!ctx){card.dispose();return null;}
   const paint=ctx,tile=20;
@@ -107,28 +108,40 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     const scene=latest;
     paint.clearRect(0,0,map.width,map.height);
     if(scene===null){foot.textContent='本人位置待核。';renderControls();return;}
-    const options=originalDawnActions(scene.stage),target=options.length?ORIGINAL_DAWN_ACTION_SITE[options[0]!]:null;
+    const options=originalDawnActions(scene.stage);
+    // Locations come only from the current verified scene. The marked
+    // destination does not make an interaction reachable or grant it.
+    const targets=options.map(op=>({op,site:ORIGINAL_DAWN_ACTION_SITE[op]}));
     for(let y=0;y<ORIGINAL_DAWN_HEIGHT;y++)for(let x=0;x<ORIGINAL_DAWN_WIDTH;x++){
       const k=scene.terrain[y*ORIGINAL_DAWN_WIDTH+x] as keyof typeof tones;
       paint.fillStyle=tones[k];paint.fillRect(x*tile,y*tile,tile,tile);
     }
     for(const point of scene.sites){
-      const x=(point.x+.5)*tile,y=(point.y+.5)*tile,focus=point.site===target;
-      paint.beginPath();paint.arc(x,y,focus?10:5,0,2*Math.PI);
-      paint.fillStyle=focus?'#ffdb73':'#f6f0d9';paint.fill();
-      if(focus){
-        paint.font='600 18px sans-serif';paint.textAlign=x>map.width-120?'right':'left';
-        paint.lineWidth=3;paint.strokeStyle='#24392c';
-        const labelX=x>map.width-120?x-13:x+13,labelY=Math.max(19,y-12);
-        paint.strokeText(siteWords[point.site],labelX,labelY);
-        paint.fillStyle='#faf1cb';paint.fillText(siteWords[point.site],labelX,labelY);
+      const x=(point.x+.5)*tile,y=(point.y+.5)*tile;
+      const target=targets.find(t=>t.site===point.site),returning=target?.op==='return-post';
+      paint.beginPath();
+      if(returning){
+        paint.moveTo(x,y-12);paint.lineTo(x+12,y);paint.lineTo(x,y+12);paint.lineTo(x-12,y);paint.closePath();
+      }else paint.arc(x,y,target?10:5,0,2*Math.PI);
+      paint.fillStyle=returning?'#9ce9ef':target?'#ffdb73':'#f6f0d9';paint.fill();
+      if(target){
+        paint.lineWidth=3;paint.strokeStyle='#24392c';paint.stroke();
+        paint.font='600 24px sans-serif';paint.textAlign=x>map.width-150?'right':'left';
+        const labelX=x>map.width-150?x-15:x+15,labelY=Math.max(27,y-14);
+        const label=targets.length===1?siteWords[point.site]:siteWords[point.site]+(returning?'退件':'交件');
+        paint.strokeText(label,labelX,labelY);
+        paint.fillStyle='#faf1cb';paint.fillText(label,labelX,labelY);
       }
     }
     paint.beginPath();paint.arc(scene.x*tile,scene.y*tile,6,0,2*Math.PI);
     paint.fillStyle='#f7f5ee';paint.fill();paint.lineWidth=3;paint.strokeStyle='#203b31';paint.stroke();
-    const shown=target!==null&&scene.sites.some(p=>p.site===target);
-    foot.textContent='本人位置：'+Math.floor(scene.x)+'，'+Math.floor(scene.y)+
-      (target===null?'。':shown?'。目标：'+siteWords[target]+'（图中黄色标记）。':'。当前原设施待核。');
+    const destinations=targets.map(({op,site})=>{
+      const point=scene.sites.find(p=>p.site===site);
+      const mark=op==='return-post'?'◆':'●';
+      if(!point)return verbWords[op]+'地点待核';
+      return mark+' '+siteWords[site]+'（'+point.x+'，'+point.y+'）'+verbWords[op];
+    });
+    foot.textContent='我在（'+Math.floor(scene.x)+'，'+Math.floor(scene.y)+'）。'+destinations.join(' 或 ');
     renderControls();
   }
   function clear(text:string){
@@ -254,7 +267,9 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     latest=frame.current;
     if(latest===null){
       cancelHold();
-      clearPending();
+      // A damaged scene cannot resolve an outstanding operation, even
+      // when its envelope carries the expected sequence number.
+      if(matched||waiting){stop('未确认刚才的操作，请重新进入核对。',true);return;}
       info.textContent='原晨曦状态暂未核实。';
     }else if(matched){
       const outcome=frame.ack!.outcome;

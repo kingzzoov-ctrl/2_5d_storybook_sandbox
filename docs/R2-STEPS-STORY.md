@@ -50,6 +50,8 @@
 
 ## R2-QUE-01
 
+> 按[晨曦手机交件与退件](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#晨曦手机交件与退件)分开验送达和退回，留存领件前、持件时、办理后的本人地图与记录。
+
 > [#826](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/826) 已合：既有受信晨曦本人读页在确认原人、原访、实身体、同一原生写者和原木班唯一真实付费回单后，可附历史原收条；不由当前包倒推、不重制或推进章节。仅静审，未运行。
 >
 > [#827](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/827) 已合：晨曦原归灯及书签仅当前真实本人、同一原访/身体与原地点有效，原事务真实提交后复读该本人阶段才确认。原顺序、奖励、门及其他步骤不变。仅静审，未运行。

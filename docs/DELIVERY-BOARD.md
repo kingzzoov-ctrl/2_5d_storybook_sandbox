@@ -1,5 +1,7 @@
 # 晨曦群岛交付板｜把主线从“有模块”推进到可发布
 
+[晨曦手机交件与退件](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#晨曦手机交件与退件)补上双地点与无效场景停手，未启动页面或运行测试。
+
 保留 [#1027](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1027) 两个原提交，补齐[溪湾三条首供水路线的站位](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾三条首供水路线的站位)及退滤件原世界核验，未运行。
 
 [河原本人撤单与重签](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#河原本人撤单与重签)限 #845 新档。保留原四段，未启用或运行。
