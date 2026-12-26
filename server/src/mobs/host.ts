@@ -48,6 +48,7 @@ import { leashClampT, zoneEntryClampT } from './territory.ts';
 import {
   createMobAi,
   DefaultMobAi,
+  BoarAi,
   isHostile,
   type BaseMobAi,
   type MobRuntime,
@@ -565,7 +566,10 @@ export class MobHost implements MobWorld {
            而且它们的攻击预警与事件照发,等于怪一边回家一边打人。AI 自己的计时器停在原地,到家后接着走;
            没拴绳的怪不会 homing,不受影响。 */
         const speciesTick = !rt.fsm.homing;
-        const warns = speciesTick ? (ai.tick(rt, this, dt) ?? []) : [];
+        // The boar may reject the tentative base movement once its direction is locked.
+        const warns = speciesTick
+          ? ((ai instanceof BoarAi ? ai.tick(rt, this, dt, { x: px0, y: py0 }) : ai.tick(rt, this, dt)) ?? [])
+          : [];
         /* AI 是否写了位置?用「与 FSM 落点是否不同」判定,容差 1e-6 防浮点噪声。 */
         const aiWrote = Math.abs(rt.x - baseX) > 1e-6 || Math.abs(rt.y - baseY) > 1e-6;
         if (!aiWrote && fsmMoved) {

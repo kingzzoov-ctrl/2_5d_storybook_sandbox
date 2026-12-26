@@ -193,12 +193,12 @@ export abstract class BaseMobAi {
     return { ...rt.mem };
   }
 
-  protected nearest(rt: MobRuntime, world: MobWorld): WorldPlayer | null {
+  protected nearest(position: Pick<MobRuntime, 'x' | 'y'>, world: MobWorld): WorldPlayer | null {
     let best: WorldPlayer | null = null;
     let bd = Infinity;
     for (const p of world.players()) {
       if (p.afk) continue;
-      const d = Math.hypot(p.x - rt.x, p.y - rt.y);
+      const d = Math.hypot(p.x - position.x, p.y - position.y);
       if (d < bd) {
         bd = d;
         best = p;
@@ -290,7 +290,9 @@ export const BOAR_SELF_STUN_SEC = 3.0;
 export const BOAR_CHARGE_SPEED = 11.0;
 
 export class BoarAi extends BaseMobAi {
-  tick(rt: MobRuntime, world: MobWorld, dt: number): WarnGeom[] {
+  override tick(
+    rt: MobRuntime, world: MobWorld, dt: number, beforeBase?: Pick<MobRuntime, 'x' | 'y'>,
+  ): WarnGeom[] {
     const cd = rt.mem.chargeCd ?? 0;
     if (cd > 0) {
       rt.mem.chargeCd = cd - dt;
@@ -302,10 +304,19 @@ export class BoarAi extends BaseMobAi {
       rt.mem.charging = 0;
       return [];
     }
-    const p = this.nearest(rt, world);
-    if (!p) return [];
-
     const phase = rt.mem.phase ?? 0; /* 0=idle 1=windup 2=charging */
+    // A committed windup or charge owns movement from the live pre-FSM pose.
+    // Without an eligible target, keep the ordinary base step and pause as before.
+    const lockedOrigin = (phase === 1 || phase === 2) && Number.isFinite(rt.mem.lockDeg)
+      ? beforeBase
+      : undefined;
+    const p = this.nearest(lockedOrigin ?? rt, world);
+    if (!p) return [];
+    if (lockedOrigin !== undefined) {
+      rt.x = lockedOrigin.x;
+      rt.y = lockedOrigin.y;
+    }
+
     if (phase === 0) {
       if (this.distTo(rt, p) <= 12) {
         rt.mem.phase = 1;
