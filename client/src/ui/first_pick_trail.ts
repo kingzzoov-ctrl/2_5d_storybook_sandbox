@@ -39,7 +39,8 @@ const index = (x: number, y: number) => (y - WORLD.top) * W + x - WORLD.left;
 const count = (bag: Bag, id: number) => bag.find(row => row.id === id)?.count ?? 0;
 const step = (text: string, gather: Point | null = null, done = false): TrailStep => ({hud:{text,done},gather});
 const dist = (x: number, y: number, p: Point) => Math.hypot(x - p.x, y - p.y);
-const directionWord: Record<string, string> = { '←': '向左', '→': '向右', '↑': '向上', '↓': '向下' };
+/* 键是地图格方向(←→ 为 x 轴,↑↓ 为 y 轴);值是玩家该往屏幕哪边推(镜头转了 45°)。 */
+const directionWord: Record<string, string> = { '←': '向右上↗', '→': '向左下↙', '↑': '向左上↖', '↓': '向右下↘' };
 
 function trailReader(wordAt: (key: string, slot: number) => number | undefined): CellReader {
   return (x,y) => {
@@ -262,7 +263,7 @@ export function createFirstPickTrail() {
         const cross = dx ? fy + .5 - me.y : fx + .5 - me.x;
         if (Math.abs(cross) > .14) dir = dx ? (cross > 0 ? '↓' : '↑') : (cross > 0 ? '→' : '←');
       }
-      return step(`${label}｜摇杆${directionWord[dir]}${dir}`);
+      return step(`${label}｜摇杆${directionWord[dir]}`);
     },
   };
 }

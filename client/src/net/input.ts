@@ -35,6 +35,7 @@
  */
 
 import type { InputCmd } from './prediction.ts';
+import { screenToMap } from '../stage/assembly_math.ts';
 
 /**
  * 键位表 —— **单一事实来源**。
@@ -101,6 +102,8 @@ export class InputSource {
    * 判据 `tests/WS-FND-122-protocol-exits.test.ts`。本文件只负责锁存,不替服务端裁决。
    */
   private jumpLatched = false;
+  /** 打开后,按键当作屏幕方向,出命令时换成地图方向(主游戏的斜视镜头用)。 */
+  screenRelative = false;
 
   /** 按下。浏览器自动重复仍登记按键，但不重新锁存跳跃。 */
   press(key: string, browserRepeat = false): void {
@@ -160,7 +163,8 @@ export class InputSource {
     const jump = this.jumpLatched;
     this.jumpLatched = false;
     this.seq += 1;
-    return { seq: this.seq, moveX: d.moveX, moveY: d.moveY, jump };
+    const m = this.screenRelative ? screenToMap(d.moveX, d.moveY) : { x: d.moveX, y: d.moveY };
+    return { seq: this.seq, moveX: m.x, moveY: m.y, jump };
   }
 }
 

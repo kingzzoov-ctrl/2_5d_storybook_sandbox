@@ -2459,6 +2459,7 @@ function main(): void {
     lastAction = `${spec.label} → 格(${cell.x},${cell.y}) 朝向 ${facingLabel(facing)}`;
   });
   const input = new InputSource();
+  input.screenRelative = true; // 按键与摇杆给的是屏幕方向,镜头转了 45°
   const detachInput = attachKeyboard(window, input);
   /* ═══ D-08 第一步:虚拟摇杆是**主**输入,WASD 只作桌面/调试兼容 ═══
      判定(死区 0.19 / 超程按半径截断 / 方向 / 摇杆压键盘)全在 `net/joystick.ts`
@@ -2467,6 +2468,7 @@ function main(): void {
      ⚠️ 只跟**触屏/笔**(`pointerType === 'mouse'` 直接 return):
         鼠标左键仍是攻击(`attackNearest`)—— 一条输入不该同时干两件事。 */
   const stick = new AnalogStick({ maxRadius: STICK_RADIUS_PX });
+  stick.screenRelative = true;
   /* ★ D-08 第二步:同一根手指,逻辑进 `stick`,视觉进 `stickUI`。
      两者共用 `stick.origin`(基点只在一个地方记)⇒ 不会出现"帽画在 A 点、判定从 B 点算"。
      挂到 `#app`(而不是 body):那一层是 `position:relative`,与画布同一个坐标系。 */

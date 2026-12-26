@@ -10,6 +10,7 @@ import { RADIUS_PLAYER } from '../shared/types/physics.ts';
 import { CHUNK_SIZE as S, withField } from '../shared/types/tile.ts';
 import { ClientChunkStore } from '../client/src/net/chunk_store.ts';
 import { createFirstPickTrail, trailCells, type TrailInput } from '../client/src/ui/first_pick_trail.ts';
+import { screenToMap } from '../client/src/stage/assembly_math.ts';
 import { panelViewOf, receiptFactsOf } from '../client/src/ui/npc_panel_shell.ts';
 import { after as gateAfter, afterEach as gateAfterEach } from 'node:test';
 
@@ -41,7 +42,8 @@ function removeObject(store: ClientChunkStore, x: number, y:number) {
 }
 const bagOf=(wood:number,pick=false)=>[{id:201,count:1},{id:101,count:wood},...(pick?[{id:203,count:1}]:[])];
 const base=(store:ClientChunkStore):TrailInput=>({live:true,playerId:'one',me:{x:256,y:260},npcs:[npc],ledger:new Map(),bag:bagOf(2),chunks:store,talkTarget:null});
-const arrows:Record<string,[number,number]>={'←':[-1,0],'→':[1,0],'↑':[0,-1],'↓':[0,1]};
+// 指引给的是屏幕方向(摇杆往哪推,y 向下为正);走哪一格由游戏自己的换算决定。
+const arrows:Record<string,[number,number]>={'↗':[1,-1],'↙':[-1,1],'↖':[-1,-1],'↘':[1,1]};
 test('normal touch directions are walkable: town → four real pines → carpenter → pick-only brass',()=>{
   const store=chunks(), at=trailCells(store), route=createFirstPickTrail(), v=base(store);
   const cut=new Set<string>(); let wood=2,talks=0,steps=0,mined=false;
@@ -75,8 +77,8 @@ test('normal touch directions are walkable: town → four real pines → carpent
       }
       continue;
     }
-    const arrow=hud.text.match(/[←→↑↓]/)?.[0];assert.ok(arrow,hud.text);
-    const [dx,dy]=arrows[arrow], next=slideMove(me.x,me.y,me.x+dx*.125,me.y+dy*.125,RADIUS_PLAYER,0,at);
+    const arrow=hud.text.match(/[↗↙↖↘]/)?.[0];assert.ok(arrow,hud.text);
+    const {x:dx,y:dy}=screenToMap(...arrows[arrow]!), next=slideMove(me.x,me.y,me.x+dx*.125,me.y+dy*.125,RADIUS_PLAYER,0,at);
     assert.notDeepEqual([next.x,next.y],[me.x,me.y],`${hud.text} at ${me.x},${me.y}`);
     v.me={x:next.x,y:next.y};steps++;
   }
