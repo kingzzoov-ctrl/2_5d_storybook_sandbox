@@ -56,7 +56,7 @@ function startSelectedDocument(d:Document){
       if(e.isTrusted&&e.currentTarget===socket&&live===state)stop(state);
     });
     try{
-      room=mountOriginalDawnMobilePlay(panel,socket,path,()=>{
+      room=mountOriginalDawnMobilePlay(panel,socket,path!,()=>{ // 入口守卫认过 path;提升的函数声明带不进那次收窄
         // Real close retires the old display and reveals the manual retry.
         if(live===state&&state.socket===socket)stop(state);
       },status=>{

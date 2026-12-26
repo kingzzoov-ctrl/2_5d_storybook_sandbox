@@ -139,7 +139,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     if(dead)return;
     dead=true;
     if(finishExitWait()){reportExit('save-unconfirmed');text=exitUnknown;}
-    lifetime.abort();clear(text);card.invalidate();
+    lifetime.abort();clear(text);card!.invalidate(); // 上面认过非空;提升的函数声明带不进那次收窄
     // A selected parent owns the exact native socket. A timed-out command is
     // never replayed and needs that peer's real close before an explicit retry.
     if(notifyPeer)try{onTerminal?.();}catch{/* Already locally invalidated. */}
