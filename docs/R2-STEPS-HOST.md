@@ -184,6 +184,8 @@
 
 ## R2-INT-03
 
+> 对照[首磨断线后的原单恢复](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#confirmed-stroke-after-disconnection)分别在发轴前和发轴后断线，核对原访重绑与永久撤权两条路径。
+
 > [#817](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/817) 已合：普通原 SQLite 打开及真实注入装配拒绝已标记的夜窑、潮盐、糖汐专库；只新增只读格式拒绝，未建库、启房或改变旧权限。仅静审，未运行。
 
 > 已合静态窄切｜[#748](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/748) 已合：实际双磨版确认原 SQLite 连接空闲后才推进三房，水场已恢复不代表 SQL 空闲。原水场停写、核原号、去返程、关房与无磨版照旧。仅静态复核，未运行。 整卡未勾。

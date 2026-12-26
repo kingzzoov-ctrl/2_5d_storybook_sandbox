@@ -38,7 +38,7 @@ import type { BedPortHooks } from './bed_port.ts';
 import type { NpcDef } from './defs.ts';
 import { LIVING_HEIR_POOL_TARGET } from './livingworld_limits.ts';
 import type { LivingWorldStore } from './livingworld_types.ts';
-import { advanceStages, isBoundOrdinaryFileNpcRoom, readBreedState, retireDue, tryBreed } from './npc_breed.ts';
+import { advanceStages, isBoundOrdinaryFileNpcRoom, readBreedState, retireDue, tryBreed, type OriginalBornExitProjection } from './npc_breed.ts';
 import { heirPoolSize, lifeBeat, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import type { NpcAgentView } from './npc_sim.ts';
 
@@ -118,6 +118,9 @@ export interface BreedDriverDeps {
   residents(): readonly NpcAgentView[];
   /** 仅本房真出生继任提交成功后通知原成年快脑；回调不得读写库或重入。 */
   onCommittedOrdinarySeatXp?(progress: CommittedOrdinarySeatXp): void;
+  /** Only the actual original native child core can read its earned, still
+   * pending checkpoint in an already selected exit root; no eager flush. */
+  originalExitProjection?: OriginalBornExitProjection;
   /** Optional live-only projection of this original committed growth batch. */
   onCommittedOrdinaryGrowth?(ids: readonly string[], growthAtMs: number): void;
   /** 普通文件档的同世界只读脚位。只判尚未分配的新生床格，不改住房分组或在世床位。 */
@@ -256,7 +259,7 @@ function bumpAffinity(store: LivingWorldStore, from: string, to: string): void {
 }
 
 export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
-  const { store, roomId, rng, options, residents, onCommittedOrdinarySeatXp, onCommittedOrdinaryGrowth, newbornBedBlocked } = deps;
+  const { store, roomId, rng, options, residents, onCommittedOrdinarySeatXp, onCommittedOrdinaryGrowth, newbornBedBlocked, originalExitProjection } = deps;
   const publishDialogue = options.onDialogueRoster;
   const publishNativeMixed = deps.onNativeMixedRoster;
   const initial = readBredRoster(store, roomId);
@@ -333,9 +336,9 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
     const grown = advanceStages(store, roomId, nowMs);
     st.grown += grown.length;
     try {
-      const { succession } = lifeBeat(store, roomId, nowMs, onCommittedOrdinarySeatXp);
+      const { succession } = lifeBeat(store, roomId, nowMs, onCommittedOrdinarySeatXp, originalExitProjection);
       if (succession !== null) st.successions += 1;
-      const retired = retireDue(store, createBedPort(roomId, [], new Set(), hooks), roomId, nowMs, rng).retired;
+      const retired = retireDue(store, createBedPort(roomId, [], new Set(), hooks), roomId, nowMs, rng, originalExitProjection).retired;
       st.retired += retired.length;
 
       const groups = housingGroups(bedHouses(options), residents());

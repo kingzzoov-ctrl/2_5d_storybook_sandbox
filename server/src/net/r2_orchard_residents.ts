@@ -1,7 +1,7 @@
 /** Trusted boot of a fresh, exclusive Lowlands installation. A roster may
  * explicitly contain no residents. Never fill an empty seal from defaults. */
 import { isSolidObj } from '../../../shared/world/passable.ts';
-import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
+import { BodyState,RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import type { SqliteDb } from '../db/driver.sqlite.ts';
 import { migrateLivingWorld } from '../db/livingworld_schema.ts';
@@ -202,15 +202,33 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
   function finalShiftConversation(expected:Readonly<{personId:string;x:number;y:number;frame:number}>,
       player:Readonly<{x:number;y:number;z:number;radius:number}>){
     try{
+      const {physics,vitals}=world;
+      const id='id' in player&&typeof player.id==='string'?player.id:null;
+      const actual=id===null?undefined:physics.bodies.get(id);
+      if(id===null||!actual||actual!==player)return null;
+      const {x,y,z,radius}=actual,hp=vitals.get(id);
+      // The original receipt remains a receipt even when the current
+      // reader has just jumped, been carried, or lost this actual body.
+      // z=0 alone is not a settled native foot (jump first changes vz).
+      const settled=()=>{
+        const position=world.playerPosition(id);
+        return world.physics===physics&&world.vitals===vitals&&physics.bodies.get(id)===actual&&
+          vitals.get(id)===hp&&!!hp&&!hp.downed&&Number.isFinite(hp.hp)&&hp.hp>0&&
+          actual.id===id&&actual.x===x&&actual.y===y&&actual.z===z&&actual.radius===radius&&
+          z===0&&actual.vz===0&&radius===RADIUS_PLAYER&&actual.state===BodyState.NORMAL&&
+          world.bodyStateOf(id)===BodyState.NORMAL&&actual.carriedBy===null&&actual.carrying===null&&
+          Number.isFinite(x)&&Number.isFinite(y)&&!!position&&position.x===x&&position.y===y&&position.z===z&&
+          physics.groundZAt(x,y)===0&&dry(Math.floor(x),Math.floor(y));
+      };
       if(!idle()||!here()||!attached()||!sealed()||!backed()||live.storeHealth().failing||
-          expected.frame!==world.frame||!inFrame(expected.frame)||player.z!==0||player.radius!==RADIUS_PLAYER||
-          !Number.isFinite(player.x)||!Number.isFinite(player.y)||!dry(Math.floor(player.x),Math.floor(player.y)))return null;
+          expected.frame!==world.frame||!inFrame(expected.frame)||!settled())return null;
       const d=defs.find(p=>p.id===expected.personId);
       const body=d&&bodyOf(d.id,expected.frame);
       if(!d||!body||body.npcId!==d.id||body.stage!=='ADULT'||body.x!==expected.x||body.y!==expected.y||
           !dry(Math.floor(body.x),Math.floor(body.y))||Math.hypot(body.x-player.x,body.y-player.y)<=.5||
           Math.hypot(body.x-player.x,body.y-player.y)>2.35||world.physics.isBlockedAt(player.x,player.y,player.radius)||
-          losBlocked(player.x,player.y,body.x,body.y,(x,y)=>!dry(x,y))||!idle())return null;
+          losBlocked(player.x,player.y,body.x,body.y,(x,y)=>!dry(x,y))||!settled()||
+          expected.frame!==world.frame||!here()||!attached()||!idle())return null;
       return Object.freeze({id:d.id,name:d.name,frame:expected.frame});
     }catch{return null;}
   }

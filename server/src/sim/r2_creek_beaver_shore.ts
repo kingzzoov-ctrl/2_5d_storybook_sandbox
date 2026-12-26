@@ -2,15 +2,18 @@
  * work. Opening the hydraulic spillway is a separate public transaction. */
 import {createHash} from 'node:crypto';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
-import { hasOriginalNodeSqliteAdapter,type SqlConnection } from '../db/driver.sqlite.ts';
-import { hasOriginalCreekSupplyHandoffSchema, openCreekWorkshopSupply } from '../db/r2_creek_workshop_supply.ts';
+import { hasOriginalNodeSqliteAdapter,readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from '../db/driver.sqlite.ts';
+import { exactOriginalCreekWitnessTable } from '../db/r2_native_creek_witness_schema.ts';
+import { hasOriginalCreekSupplyHandoffSchema,hasOriginalCreekSupplyLotSchema,openCreekWorkshopSupply } from '../db/r2_creek_workshop_supply.ts';
 import type { CreekActionEvidence, CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
 import { captureCreekMaintenanceVisit,readCreekMaintenanceVisit,type CreekMaintenanceVisitAuthority,type CreekNativeMaintenanceFact }
   from '../quests/r2_creek_native_maintenance_visit.ts';
 import { CREEK_PROTECTED_ADULT } from '../mobs/host.ts';
 import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP,readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
 import { FluidKind } from '../world/fluid.ts';
-import type { WorldSim } from './world_sim.ts';
+import { WorldSim } from './world_sim.ts';
+import { BodyState,RADIUS_PLAYER } from '../../../shared/types/physics.ts';
+import { canEnter } from '../../../shared/world/passable.ts';
 
 const H=[65,51] as const, HOME=[65,52] as const, TURN=[65,53] as const;
 const TAKE=[67,53] as const, RACK=[67,55] as const, VALVE=[71,56] as const, OPERATE=[73,29] as const;
@@ -37,6 +40,8 @@ export interface CreekBeaverShoreHost<S>{
   /** Already committed public result, from this room's one water authority. */
   latestMinimumCommission?():CreekPublicCommission|null;
   readonly nativeMaintenanceVisit?:CreekMaintenanceVisitAuthority<S>;
+  /** Already chosen original formal visit only; no route or water authority. */
+  readonly pinOriginalRackReturn?:(session:S,actor:string)=>((inside:boolean)=>boolean)|null;
   /** Explicit author pair only; reserve and its exact link roll back together. */
   readonly nativePairHold?:(session:S,workId:string)=>'solo'|'paired'|'unknown';
 }
@@ -46,6 +51,7 @@ type Job={actor:string;token:string;stage:'surveyed'|'offered'|'carrying'|'reloc
   parked?:true;maintenanceAgainst?:string|null;maintenanceSigned?:true;nativeWorkVisit?:unknown;};
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9:._/-]{0,90}$/.test(v);
 const deny=(reason:string)=>({status:'denied' as const,reason});
+const finiteCount=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
 const center=([x,y]:Cell)=>({x:x+.5,y:y+.5});
 const near=(p:{x:number;y:number},[x,y]:Cell,reach:number)=>Math.hypot(p.x-x-.5,p.y-y-.5)<=reach;
 const d3ShoreDdl=`CREATE TABLE IF NOT EXISTS r2_creek_d3_shore_v1(
@@ -175,6 +181,67 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
     const p=world.playerPosition(a);
     return !!p&&p.z===0&&near(p,where,1.2)&&dry([Math.floor(p.x),Math.floor(p.y)]);
   };
+  /** Existing formal-only rack-return participant selects the stricter
+   * new local work posture. It is never called as authority for work.
+   * Existing memory/pair paths without this original participant are unchanged.
+   * Only a genuine current native visit/route/body can sustain a new write. */
+  const formalSettledWork=host.pinOriginalRackReturn!==undefined;
+  const lostWorkFoot=Symbol('lost original settled shore work foot');
+  function lostOriginalWorkFoot(){
+    try{return hasOriginalNodeSqliteAdapter(db)&&readOriginalNodeSqliteNativeTransactionActive(db)===false&&
+      db.isTransactionActive?.()===false?deny('need-original-settled-shore-foot'):deny('shore-work-unconfirmed');}
+    catch{return deny('shore-work-unconfirmed');}
+  }
+  function pinFormalWorkFoot(s:S,a:string,r:Scene,where:Cell):((inside:boolean)=>boolean)|null {
+    if(!formalSettledWork)return ()=>true;
+    try{
+      const phase=(inside:boolean)=>hasOriginalNodeSqliteAdapter(db)&&
+        readOriginalNodeSqliteNativeTransactionActive(db)===inside&&db.isTransactionActive?.()===inside;
+      if(!phase(false)||!(world instanceof WorldSim)||Object.getPrototypeOf(world)!==WorldSim.prototype||
+         !world.terrainCollision||world.worldSeed!==0x7258||world.sizeCells!==96||
+         !/^r2:creek:[a-zA-Z0-9._-]{1,88}$/.test(world.roomId))return null;
+      const native=world,visit=host.nativeMaintenanceVisit;
+      const {grid,fluid,physics,frame}=native,body=physics.bodies.get(a),at=native.playerPosition(a);
+      if(!visit||visit.roomId!==native.roomId||!body||!at||!Number.isSafeInteger(frame)||frame<0)return null;
+      const pos=Object.freeze({x:at.x,y:at.y,z:at.z}), radius=RADIUS_PLAYER,
+        prior=visit.ownVisit(s,a,'idle');
+      if(!prior||!Number.isSafeInteger(prior.visit)||prior.visit<1||prior.frame!==frame)return null;
+      const publicRevision=r.publicRevision,terrainRevision=r.terrainRevision,minimumSupply=r.minimumSupply;
+      function current(inside:boolean){
+        try{
+          if(!phase(inside)||room()!==r||actor(s)!==a||
+             host.nativeMaintenanceVisit!==visit||host.ownsActiveCarry?.(a,inside)!==true)return false;
+          const now=visit!.ownVisit(s,a,inside?'active':'idle');
+          if(!now||now.visit!==prior!.visit||now.frame!==frame||actor(s)!==a)return false;
+          const p=native.playerPosition(a),v=native.vitalsOf(a);
+          if(r.world!==world||r.publicRevision!==publicRevision||r.terrainRevision!==terrainRevision||
+             r.minimumSupply!==minimumSupply||native.grid!==grid||native.fluid!==fluid||
+             native.physics!==physics||native.frame!==frame||!native.terrainCollision||
+             fluid.width!==96||fluid.height!==96||!p||![pos.x,pos.y,pos.z].every(Number.isFinite)||
+             p.x!==pos.x||p.y!==pos.y||p.z!==pos.z||pos.z!==0||physics.bodies.get(a)!==body||
+             body!.id!==a||body!.x!==pos.x||body!.y!==pos.y||body!.z!==pos.z||body!.vz!==0||
+             body!.radius!==radius||body!.state!==BodyState.NORMAL||native.bodyStateOf(a)!==BodyState.NORMAL||
+             body!.carriedBy!==null||body!.carrying!==null||native.isPlayerAfk(a)||!v||v.downed!==false||
+             !Number.isFinite(v.hp)||v.hp<=0||!ownStand(a,where)||physics.groundZAt(pos.x,pos.y)!==0||
+             physics.isBlockedAt(pos.x,pos.y,radius))return false;
+          // Preserve the old 1.2-cell service radius, but every cell actually
+          // touched by the original native foot disk must be real dry road.
+          for(let y=Math.floor(pos.y-radius);y<=Math.floor(pos.y+radius);y++)
+            for(let x=Math.floor(pos.x-radius);x<=Math.floor(pos.x+radius);x++){
+              const dx=Math.max(x-pos.x,0,pos.x-x-1),dy=Math.max(y-pos.y,0,pos.y-y-1);
+              if(dx*dx+dy*dy>=radius*radius)continue;
+              if(x<0||x>=96||y<0||y>=72)return false;
+              const t=grid.fieldsAt(x,y),i=fluid.index(x,y);
+              if(t.elev!==Elevation.GROUND||t.base!==BaseFluid.GRASS||t.floor!==2||t.obj!==0||t.wire!==0||
+                 grid.isSolidAt(x,y)||fluid.elev[i]!==t.elev||fluid.base[i]!==t.base||fluid.solid[i]!==0||
+                 fluid.amountAt(x,y)!==0||!canEnter(null,t,0)||physics.groundZAt(x+.5,y+.5)!==0)return false;
+            }
+          return phase(inside);
+        }catch{return false;}
+      }
+      return current(false)?current:null;
+    }catch{return null;}
+  }
   function physicalAdult():Body|null{
     const r=world.mobHost.runtimeOf(CREEK_PROTECTED_ADULT), p=world.physics.bodies.get(CREEK_PROTECTED_ADULT);
     return r&&r===adultRuntime&&r.alive&&r.def.id==='mob_beaver'&&p&&p===adultBody&&p.z===0&&Math.hypot(r.x-p.x,r.y-p.y)<.01?p:null;
@@ -287,6 +354,93 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
     return saved&&JSON.stringify(saved)===JSON.stringify(j)&&world.frame===frame
       ?station(saved,where,true):null;
   }
+  let originalReturnInFlight=false;
+  /** The already possible unused-rack return on the original live writer.
+   * No current water permission, route grant, chapter, or changed route. */
+  function returnOriginalRack(s:S){
+    const denyReturn=()=>deny('shore-return-unconfirmed');
+    const phase=(inside:boolean)=>hasOriginalNodeSqliteAdapter(db)&&
+      readOriginalNodeSqliteNativeTransactionActive(db)===inside&&db.isTransactionActive?.()===inside;
+    const changes=()=>db.get('SELECT total_changes() AS n',[])?.n;
+    const data=()=>db.get('PRAGMA main.data_version',[])?.data_version;
+    const schema=()=>db.get('PRAGMA main.schema_version',[])?.schema_version;
+    const revDdl='CREATE TABLE IF NOT EXISTS r2_creek_supply_revision(save TEXT,epoch TEXT,actor TEXT,rev INTEGER NOT NULL,\n'+
+      '      PRIMARY KEY(save,epoch,actor)) STRICT;';
+    const exactSchema=()=>hasOriginalD3C1Schema(db)&&hasOriginalCreekSupplyLotSchema(db)&&
+      exactOriginalCreekWitnessTable(db,'r2_creek_supply_revision',revDdl,true,true)&&
+      db.all("SELECT name FROM sqlite_temp_schema WHERE name COLLATE NOCASE='r2_creek_supply_revision' OR "+
+        "tbl_name COLLATE NOCASE='r2_creek_supply_revision'",[]).length===0;
+    if(originalReturnInFlight)return denyReturn();
+    originalReturnInFlight=true;
+    try{
+      if(!phase(false))return denyReturn();
+      const a=actor(s),r=room();
+      if(!a||!r||!ownStand(a,H))return deny('return-to-own-bank');
+      const current=host.pinOriginalRackReturn?.(s,a);
+      const n=changes(),d=data(),version=schema();
+      if(!current||!finiteCount(n)||n>Number.MAX_SAFE_INTEGER-5||!finiteCount(d)||!finiteCount(version))return denyReturn();
+      const stable=(inside:boolean,w:number)=>phase(inside)&&current(inside)&&ownStand(a,H)&&exactSchema()&&
+        data()===d&&schema()===version&&changes()===w&&current(inside)&&phase(inside);
+      if(!stable(false,n))return denyReturn();
+      const source=[...key,a],where='save=? AND epoch=? AND actor=?';
+      const order=()=>db.get('SELECT actor,token,stage,detail FROM main.r2_creek_d3_shore_v1 WHERE '+where,source);
+      const raw=order(),j=read(raw);
+      const eligible=()=>{
+        const adult=physicalAdult();
+        const staleCarry=j?.stage==='carrying'&&adult&&near(adult,HOME,.25)&&
+          (j.waterRevision!==r!.publicRevision||j.terrainRevision!==r!.terrainRevision);
+        return !!j&&(j.stage==='offered'||j.parked===true||!!staleCarry);
+      };
+      if(!j||!eligible()||typeof raw?.detail!=='string'||!id(j.boardEvent))return deny('rack-not-unused');
+      const before=raw.detail,token=j.token,stage=j.stage;
+      const hold=()=>db.get('SELECT parts,stockRevision,state,purpose FROM main.r2_creek_supply_handoff WHERE '+where+
+        ' AND id=?',[...source,token]);
+      const rev=()=>db.get('SELECT rev FROM main.r2_creek_supply_revision WHERE '+where,source)?.rev;
+      const h=hold(),oldRev=rev();
+      if(h?.state!=='held'||h.purpose!=='d3-branch-rack'||typeof h.parts!=='string'||!finiteCount(h.stockRevision)||
+          !finiteCount(oldRev)||h.stockRevision<1||h.stockRevision>oldRev||oldRev>=Number.MAX_SAFE_INTEGER)
+        return deny('no-returnable-own-material');
+      const parts:unknown=JSON.parse(h.parts);
+      if(!Array.isArray(parts)||parts.length!==2)return deny('no-returnable-own-material');
+      const board=parts.find(p=>p?.item===151),rope=parts.find(p=>p?.item===160);
+      if(board?.count!==2||board.event!==j.boardEvent||rope?.count!==1||!id(rope.event)||rope.event===board.event)
+        return deny('no-returnable-own-material');
+      const lot=(event:string)=>db.get('SELECT event,item,kind,remaining,request,source,rev,inputs_json '+
+        'FROM main.r2_creek_supply_lot WHERE '+where+' AND event=?',[...source,event]);
+      const boards=lot(board.event),cord=lot(rope.event);
+      if(!boards||!cord||boards.kind!=='craft-two-boards'||cord.kind!=='craft-rope'||
+          boards.item!==151||cord.item!==160||boards.remaining!==0||cord.remaining!==0)
+        return deny('no-returnable-own-material');
+      const materialsAre=(released:boolean)=>
+        JSON.stringify(lot(board.event))===JSON.stringify({...boards,remaining:released?2:0})&&
+        JSON.stringify(lot(rope.event))===JSON.stringify({...cord,remaining:released?1:0});
+      const holdIs=(released:boolean)=>{
+        const q=hold();
+        return q?.purpose==='d3-branch-rack'&&q.state===(released?'released':'held')&&
+          q.parts===h.parts&&q.stockRevision===h.stockRevision&&rev()===oldRev+Number(released);
+      };
+      const after=JSON.stringify({...j,parked:undefined,stage:'withdrawn'});
+      const orderIs=(released:boolean)=>{
+        const q=order();
+        return q?.actor===a&&q.token===token&&q.stage===(released?'withdrawn':stage)&&q.detail===(released?after:before);
+      };
+      const committed=()=>orderIs(true)&&holdIs(true)&&materialsAre(true);
+      // External seat/file checks precede the final pure same-body and
+      // original native roots. An old observation is never an authority.
+      if(actor(s)!==a||room()!==r||!host.pinOriginalRackReturn?.(s,a)||!stable(false,n))return denyReturn();
+      db.transaction(()=>{
+        if(!stable(true,n)||!eligible()||!orderIs(false)||!holdIs(false)||!materialsAre(false)||!stable(true,n))
+          throw Error('Changed original unused shore rack');
+        if(supply.release(a,token).status!=='released'||!stable(true,n+4)||!holdIs(true)||
+            !materialsAre(true)||!stable(true,n+4))throw Error('Unconfirmed original shore parts return');
+        if(db.run("UPDATE main.r2_creek_d3_shore_v1 SET stage='withdrawn',detail=? WHERE "+where+
+            ' AND token=? AND stage=? AND detail=?',[after,...source,token,stage,before]).changes!==1||
+            !committed()||!stable(true,n+5))throw Error('Unconfirmed original shore return');
+      });
+      return actor(s)===a&&room()===r&&!!host.pinOriginalRackReturn?.(s,a)&&stable(false,n+5)&&committed()&&stable(false,n+5)?
+        Object.freeze({status:'rack-withdrawn-materials-returned' as const}):denyReturn();
+    }catch{return denyReturn();}finally{originalReturnInFlight=false;}
+  }
   const freshSurveyResults=new WeakMap<object,string>();
   return Object.freeze({
     reconcile,
@@ -297,7 +451,8 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       const a=actor(session),r=room(),adult=physicalAdult(),levels=pool();
       if(!a||!r||!id(request)||!host.ownEcologyAccepted(a)||!ready(levels)||!adult||!near(adult,HOME,.25)||!levels||
         !ownStand(a,H))return deny('observe-living-adult-from-own-safe-bank');
-      return db.transaction(()=>{
+      const foot=pinFormalWorkFoot(session,a,r,H);
+      try{return db.transaction(()=>{
         const j=own(a),existing=verifiedPublic(r);
         if(r.minimumSupply&&!existing)return deny('need-real-existing-public-flow');
         if(j&&j.stage!=='withdrawn'){
@@ -307,12 +462,14 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
         }
         const token='d3:'+createHash('sha256').update(JSON.stringify([...key,a,request,r.publicRevision,r.terrainRevision])).digest('hex');
         if(j?.stage==='withdrawn'&&j.token===token)return deny('survey-needs-new-request');
+        if(foot?.(true)!==true)return deny('need-original-settled-shore-foot');
         update({actor:a,token,stage:'surveyed',boardEvent:null,terrainRevision:r.terrainRevision,waterRevision:r.publicRevision,
           surveyFrame:world.frame,pickFrame:null,doneFrame:null,levels,maintenanceAgainst:existing?.eventId??null});
+        if(foot?.(true)!==true)throw lostWorkFoot;
         const result={status:'own-bank-survey' as const};
         freshSurveyResults.set(result,token);
         return result;
-      });
+      });}catch(error){if(error===lostWorkFoot)return lostOriginalWorkFoot();throw error;}
     },
     /** An original same-frame fresh survey may mirror only personal C1
      * preparation. No authority callback enters the returned native check. */
@@ -353,6 +510,8 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       const a=actor(session),r=room();
       if(!a||!r||!host.ownEcologyAccepted(a)||!ready()||!ownStand(a,H)||!physicalAdult()||
           (host.ownsActiveCarry&&host.ownsActiveCarry(a,false)!==true))return deny('return-to-safe-nest-lookout');
+      const foot=pinFormalWorkFoot(session,a,r,H);
+      if(foot?.(false)!==true)return deny('need-original-settled-shore-foot');
       const ownRoot=host.nativePairHold===undefined||db.isTransactionActive?.()===false,refused=Symbol('unknown paired native rack hold');
       try{return db.transaction(()=>{
         const j=own(a);
@@ -367,20 +526,27 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
              !ownStand(a,H))return deny('recheck-original-rack');
           const resumed={...j};
           delete resumed.parked;
+          if(foot?.(true)!==true)return deny('need-original-settled-shore-foot');
           update({...resumed,stage:'offered',surveyFrame:world.frame});
+          if(foot?.(true)!==true)throw lostWorkFoot;
           return {status:'rack-at-rock-with-held-materials' as const};
         }
         const sources=supply.sources(a);
         if(!sources)return deny('no-current-observation-or-bank-in-use');
+        if(foot?.(true)!==true)return deny('need-original-settled-shore-foot');
         const link=host.nativePairHold===undefined?'solo':ownRoot?host.nativePairHold(session,j.token):'unknown';
         if(link==='unknown')throw refused;
+        if(foot?.(true)!==true)throw lostWorkFoot;
         const held=supply.reserve(a,'d3-branch-rack',j.token,sources.stockRevision,sources.boards.eventId);
         if(held.status!=='held'){
           if(link==='paired')throw refused;
           return deny(held.reason);
         }
-        update({...j,stage:'offered',boardEvent:sources.boards.eventId});return {status:'rack-at-rock-with-held-materials' as const};
-      });}catch(error){if(error===refused)return deny('own-native-pair-rack-not-held');throw error;}
+        if(foot?.(true)!==true)throw lostWorkFoot;
+        update({...j,stage:'offered',boardEvent:sources.boards.eventId});
+        if(foot?.(true)!==true)throw lostWorkFoot;
+        return {status:'rack-at-rock-with-held-materials' as const};
+      });}catch(error){if(error===lostWorkFoot)return lostOriginalWorkFoot();if(error===refused)return deny('own-native-pair-rack-not-held');throw error;}
     },
     readParked(session:S){
       try {
@@ -391,6 +557,7 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
       } catch {return null;}
     },
     releaseUnused(session:S){
+      if(host.pinOriginalRackReturn)return returnOriginalRack(session);
       try {
         const a=actor(session);
         if(!a||!ownStand(a,H))return deny('return-to-own-bank');
@@ -516,6 +683,7 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
     signMaintenance(session:S) {
       const a=actor(session),r=room();
       if(!a||!r||!host.ownEcologyAccepted(a)||!ready()||!ownStand(a,OPERATE))return deny('inspect-own-maintained-shore-at-control');
+      const foot=pinFormalWorkFoot(session,a,r,OPERATE);
       try{return db.transaction(()=>{
         const j=own(a),p=verifiedPublic(r);
         if(!p||!j||!j.maintenanceAgainst||j.maintenanceAgainst!==p.eventId||
@@ -525,6 +693,7 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
           [...key,a,j.token]);
         if(!used)return deny('need-own-used-rack');
         if(j.maintenanceSigned!==true){
+          if(foot?.(true)!==true)return deny('need-original-settled-shore-foot');
           let visit:ReturnType<typeof captureCreekMaintenanceVisit>=null;
           try {
             if(actor(session)===a&&room()===r&&ownStand(a,OPERATE)&&sameRackParts(j,used.parts)&&
@@ -532,10 +701,12 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
               visit=captureCreekMaintenanceVisit(host.nativeMaintenanceVisit,session,ownWork(j,p.eventId));
           } catch { /* Only the optional proof is unknown. */ }
           const {nativeWorkVisit:_unstamped,...job}=j;
+          if(foot?.(true)!==true)return deny('need-original-settled-shore-foot');
           update({...job,maintenanceSigned:true,...(visit===null?{}:{nativeWorkVisit:visit})});
+          if(foot?.(true)!==true)throw lostWorkFoot;
         }
         return Object.freeze({status:'own-shore-maintenance-signed' as const});
-      });}catch{return deny('maintenance-ledger-unavailable');}
+      });}catch(error){return error===lostWorkFoot?lostOriginalWorkFoot():deny('maintenance-ledger-unavailable');}
     },
     nativePairPristine(session:S){
       try {

@@ -70,13 +70,14 @@
  */
 
 import { canFenceOriginalOrdinaryNpcJamConnection, fenceOriginalOrdinaryNpcJamConnection,
-  type SqlConnection } from '../db/driver.sqlite.ts';
+  hasOriginalNodeSqliteAdapter, readOriginalNodeSqliteNativeTransactionActive, type SqlConnection } from '../db/driver.sqlite.ts';
+import { encodeOriginalLivingWorldNpcState } from '../db/livingworld_sqlite_store.ts';
 import { carryOriginalLivingBountyRead, isLazyLivingWorldStoreOf } from '../db/livingworld_lazy_store.ts';
 import { LIVING_WORLD_DDL } from '../db/livingworld_schema.ts';
 import { createMemoryLivingWorldStore } from '../db/livingworld_memory_store.ts';
 import { tickDueAtRate } from '../mobs/host.ts';
 import { dequantizePos, quantizePos } from '../../../shared/net/delta.ts';
-import { parseBedKey } from './bed_scan.ts';
+import { parseBedKey,scanHouseBeds } from './bed_scan.ts';
 import {
   createBreedDriver, listBredChildren,
   type BreedChild, type BreedChildDialogue, type BreedDriverOptions, type BreedDriverStats, type NativeMixedBreedRoster,
@@ -90,9 +91,12 @@ import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow } from './livingwo
 import { NPC_CLASS_IDS, accrueClassXp, applyNpcXp } from './npc_progression.ts';
 import {
   confirmsCommittedOrdinaryBornRetirement, confirmsCurrentOrdinaryGrownAdult, confirmsCurrentOrdinaryNewborn, forwardSeatPerson,
-  confirmsOriginalOrdinaryBornHotWork, isBoundOrdinaryFileNpcRoom, readBreedState, readCurrentOrdinaryBornWorkPreference,
-  readForwardResidentBirth,
+  confirmsOriginalOrdinaryBornHotWork, confirmsOriginalOrdinaryBornChildGather, confirmsOriginalOrdinaryBornChildMeal,
+  isBoundOrdinaryFileNpcRoom, readBreedState, readCurrentOrdinaryBornWorkPreference,
+  readForwardResidentBirth, captureOriginalOrdinaryComponentStamp, readOriginalOrdinaryComponentBasis,
+  readOriginalOrdinaryComponentFamilyBasis, type OrdinaryNativeComponentFamilyBasis, type OriginalBornExitProjection,
 } from './npc_breed.ts';
+import type { OrdinaryBornComponentCandidates } from './ordinary_born_component_candidates.ts';
 import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
 import {
   NPC_CRAFT_XP, NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
@@ -186,6 +190,16 @@ export interface NpcLive {
   breedStats(): BreedDriverStats | null;
 }
 
+/** Server-private reusable component basis. Not a visual binding or wire field. */
+export type OrdinaryNativeComponentBasisView = Readonly<{
+  npcId: string; stage: 'CHILD' | 'ADULT'; components: OrdinaryBornComponentCandidates;
+}>;
+
+/** Private actual born-person/parent basis only; no public visual or family permission. */
+export type OrdinaryNativeComponentFamilyBasisView = Readonly<{
+  npcId: string; stage: 'CHILD' | 'ADULT'; family: OrdinaryNativeComponentFamilyBasis;
+}>;
+
 type NativeSource = Readonly<{
   roomId: string;
   world: NpcLiveWorld;
@@ -195,6 +209,8 @@ type NativeSource = Readonly<{
   hotAdultBirthBodyOf(npcId: string): NpcActiveBody | null;
   bindCraftAttachment(current: () => boolean): void;
   hotAdultCraftOf(npcId: string): HotAdultCraftCompletion | null;
+  ordinaryComponentOf?(npcId: string, inFrame: () => boolean): OrdinaryNativeComponentBasisView | null;
+  ordinaryComponentFamilyOf?(npcId: string, inFrame: () => boolean): OrdinaryNativeComponentFamilyBasisView | null;
 }>;
 const nativeSources = new WeakMap<NpcLive, NativeSource>();
 const hotCraftStore = new WeakMap<LivingWorldStore, Readonly<{ roomId: string; conn: SqlConnection }>>();
@@ -253,6 +269,16 @@ export function bindNativeNpcPresence(live: NpcLive, world: WorldSim, store: Liv
   return Object.freeze({
     inFrame,
     bodyOf: (npcId: string, frame: number) => inFrame(frame) ? source.bodyOf(npcId) : null,
+    ...(source.ordinaryComponentOf === undefined ? {} : {
+      ordinaryComponentBasisOf(npcId: string, frame: number): OrdinaryNativeComponentBasisView | null {
+        return inFrame(frame) ? source.ordinaryComponentOf?.(npcId, () => inFrame(frame)) ?? null : null;
+      },
+    }),
+    ...(source.ordinaryComponentFamilyOf === undefined ? {} : {
+      ordinaryComponentFamilyBasisOf(npcId: string, frame: number): OrdinaryNativeComponentFamilyBasisView | null {
+        return inFrame(frame) ? source.ordinaryComponentFamilyOf?.(npcId, () => inFrame(frame)) ?? null : null;
+      },
+    }),
     hotAdultBirthMatchesWire(npcId: string, frame: number, x: number, y: number): boolean {
       if (!attachment.ranInFrame(frame, source.lastStepFrame())) return false;
       const body = source.hotAdultBirthBodyOf(npcId);
@@ -565,11 +591,18 @@ export function createNpcLive(
   });
   /* 类型标注不能省:两个实例的「谁在问」反查都引用自己(惰性,只在 tick 里被调用),没有标注 TS 推不出类型。 */
   const ordinaryFile = isBoundOrdinaryFileNpcRoom(base, roomId);
+  const componentPort = ordinaryFile ? hotCraftStore.get(base) : undefined;
+  const componentConn = componentPort !== undefined && componentPort.roomId === roomId && hasOriginalNodeSqliteAdapter(componentPort.conn)
+    ? componentPort.conn : undefined;
+  const ordinaryComponents = componentConn === undefined ? undefined : {
+    roomId, stampOf: captureOriginalOrdinaryComponentStamp,
+  };
   const hasOriginalFileSeat = ordinaryFile && hotCraftStore.get(base)?.roomId === roomId;
   const guards = ordinaryFile && nightClock !== undefined ? defs.filter(d => d.id === 'npc_ruins_guard') : [];
   const guard = guards.length === 1 ? guards[0] : undefined;
   const ordinaryOpts = ordinaryFile ? {
     ordinaryCraftHomeRoom: roomId,
+    ...(ordinaryComponents === undefined ? {} : { ordinaryComponents }),
     ordinarySeatXp: {
       roomId,
       lifeOf: (row: NpcRow) => row.roomId === roomId && row.stage === 'ADULT' && roster.has(row.npcId)
@@ -600,6 +633,7 @@ export function createNpcLive(
   const craftPort = ordinaryFile ? hotCraftStore.get(base) : undefined;
   let craftOwner: (() => boolean) | undefined;
   let nativeJamWriteHeld = false;
+  let nativeChildMealHeld = false;
   const craftConn = craftPort !== undefined && craftPort.roomId === roomId ? craftPort.conn : undefined;
   // Only the existing self-open ordinary source plus its installed native
   // WorldSim attachment, never an injected, design, sword or child view.
@@ -731,13 +765,301 @@ export function createNpcLive(
     }
   }
 
+  /** The original near child chooses its own original food and actual
+   * post-bite brain in the inner Agent. Only this same genuine attached
+   * native file may settle both existing columns in its original outer root.
+   * Unknown completion never authorizes a replacement bite or stale brain. */
+  function commitHotChildMeal(npcId: string, bornAtMs: number,
+      meal: Readonly<{ itemId: number; count: number; value: number }>,
+      brain: Readonly<NpcBrainState>, sameBody: () => boolean): boolean | 'unconfirmed' {
+    if (nativeChildMealHeld || nativeJamWriteHeld || craftConn === undefined ||
+        !canFenceOriginalOrdinaryNpcJamConnection(craftConn)) return false;
+    const raw = craftConn;
+    const nativeIdle = () => {
+      try {
+        return isLazyLivingWorldStoreOf(base, raw) && hasOriginalNodeSqliteAdapter(raw) &&
+          raw.isTransactionActive?.() === false && readOriginalNodeSqliteNativeTransactionActive(raw) === false;
+      } catch { return false; }
+    };
+    function retainUnknown(error: unknown): never {
+      nativeChildMealHeld = true;
+      // A true original idle preimage is handled below. Only unknown
+      // actual native phase needs the existing same-raw #874 writer fence.
+      if (!nativeIdle()) fenceOriginalOrdinaryNpcJamConnection(raw);
+      throw error instanceof Error ? error : Error('Original native child meal unconfirmed');
+    }
+    if (!nativeIdle()) return retainUnknown(Error('Original native child meal root is not idle'));
+    const initialBody = kidSim.activeBodyOf(npcId);
+    const bodyCurrent = () => {
+      const current = kidSim.activeBodyOf(npcId);
+      return !nativeChildMealHeld && !nativeJamWriteHeld && sameBody() &&
+        craftOwner?.() === true && kidRoster.has(npcId) && !roster.has(npcId) &&
+        !!initialBody && !!current && current.npcId === npcId && initialBody.stage === 'CHILD' &&
+        current.stage === 'CHILD' && current.x === initialBody.x && current.y === initialBody.y &&
+        Math.round(current.x * 100) / 100 === brain.x && Math.round(current.y * 100) / 100 === brain.y;
+    };
+    const canWrite = (active: boolean) => bodyCurrent() &&
+      (active || canReadHotCraft?.() === true) &&
+      confirmsOriginalOrdinaryBornChildMeal(base, raw, roomId, npcId, bornAtMs, active) && bodyCurrent();
+    const readRow = () => raw.get("SELECT * FROM main.npcs WHERE npc_id=? AND room_id=? AND stage='CHILD'", [npcId, roomId]);
+    type RawRow = NonNullable<ReturnType<typeof readRow>>;
+    const sameRow = (a: ReturnType<typeof readRow>, b: RawRow) => a !== undefined &&
+      Object.keys(a).length === Object.keys(b).length && Object.keys(b).every(k => Object.hasOwn(a, k) && Object.is(a[k], b[k]));
+    const readBag = () => {
+      const rows = raw.all(`SELECT npc_id,item_id,count,meta_json,typeof(item_id) AS item_type,typeof(count) AS count_type
+        FROM main.npc_inventory WHERE npc_id=? ORDER BY item_id`, [npcId]);
+      const unique = new Set<number>();
+      for (const r of rows) {
+        if (r.npc_id !== npcId || r.item_type !== 'integer' || r.count_type !== 'integer' ||
+            typeof r.item_id !== 'number' || !Number.isSafeInteger(r.item_id) || r.item_id <= 0 ||
+            typeof r.count !== 'number' || !Number.isSafeInteger(r.count) || r.count <= 0 ||
+            typeof r.meta_json !== 'string' || unique.has(r.item_id)) return null;
+        unique.add(r.item_id);
+      }
+      const original = base.npcItems(npcId);
+      return original.length === rows.length && original.every((r,i) =>
+        r.itemId === rows[i]?.item_id && r.count === rows[i]?.count) ? rows : null;
+    };
+    let matches = (_active: boolean, _after: boolean): boolean => false;
+    let oldStateJson = '', afterStateJson = '';
+    try {
+      if (!canWrite(false) || !initialBody || brain.behavior !== 'EAT' ||
+          !Number.isSafeInteger(meal.itemId) || meal.itemId <= 0 || !Number.isSafeInteger(meal.count) || meal.count <= 0 ||
+          !Number.isFinite(meal.value) || meal.value <= 0 ||
+          JSON.stringify(readBrain({brain})) !== JSON.stringify(brain)) return false;
+      const dataVersion = raw.get('PRAGMA main.data_version', [])?.data_version;
+      const schemaVersion = raw.get('PRAGMA main.schema_version', [])?.schema_version;
+      if (typeof dataVersion !== 'number' || !Number.isSafeInteger(dataVersion) ||
+          typeof schemaVersion !== 'number' || !Number.isSafeInteger(schemaVersion)) return false;
+      const before = readRow(), beforeBag = readBag();
+      if (!before || before.npc_id !== npcId || before.room_id !== roomId || before.stage !== 'CHILD' ||
+          typeof before.state_json !== 'string' || !beforeBag) return false;
+      const state: unknown = JSON.parse(before.state_json);
+      if (!originalStateRecord(state) || encodeOriginalLivingWorldNpcState(state) !== before.state_json) return false;
+      const bed = readBreedState(state).bed, slot = bed === undefined ? null : parseBedKey(bed.bedKey);
+      if (bed === undefined || slot === null || before.home_room_id !== bed.homeRoomId ||
+          bed.bedKey !== 'bed@' + slot.x + ',' + slot.y + '#' + slot.slot ||
+          slot.x + WIRE_OFFSET !== brain.homeX || slot.y + WIRE_OFFSET !== brain.homeY) return false;
+      const saved = readBrain(state);
+      if (saved === null ? Object.hasOwn(state, 'brain') : saved.homeX !== brain.homeX || saved.homeY !== brain.homeY) return false;
+      // Do not infer a new food choice or use the parents' bag. Check the
+      // same existing highest-food-value original order against the quote.
+      let food: { itemId: number; count: number; value: number } | null = null;
+      for (const row of beforeBag) {
+        const id = Number(row.item_id), value = world.foodValue?.(id) ?? 0;
+        if (Number.isFinite(value) && value > (food?.value ?? 0)) food = { itemId: id, count: Number(row.count), value };
+      }
+      if (!food || food.itemId !== meal.itemId || food.count !== meal.count || food.value !== meal.value) return false;
+      oldStateJson = before.state_json;
+      const prevBrain = originalStateRecord(state.brain) ? state.brain : {};
+      afterStateJson = encodeOriginalLivingWorldNpcState({ ...state, brain: { ...prevBrain, ...brain } });
+      const afterRow = { ...before, state_json: afterStateJson };
+      const afterBag = beforeBag.flatMap(r => r.item_id !== meal.itemId ? [r] :
+        meal.count === 1 ? [] : [{ ...r, count: meal.count - 1 }]);
+      matches = (active, after) => {
+        if (!canWrite(active) || raw.get('PRAGMA main.data_version', [])?.data_version !== dataVersion ||
+            raw.get('PRAGMA main.schema_version', [])?.schema_version !== schemaVersion) return false;
+        const actualBag = readBag(), expectedBag = after ? afterBag : beforeBag;
+        return sameRow(readRow(), after ? afterRow : before) && actualBag !== null &&
+          actualBag.length === expectedBag.length && actualBag.every((row,i) => sameRow(row, expectedBag[i]!)) &&
+          canWrite(active) && raw.get('PRAGMA main.data_version', [])?.data_version === dataVersion &&
+          raw.get('PRAGMA main.schema_version', [])?.schema_version === schemaVersion && canWrite(active);
+      };
+      if (!matches(false, false)) return false;
+    } catch (error) {
+      if (!nativeIdle()) return retainUnknown(error);
+      return false; // No original material operation was entered.
+    } finally {
+      if (!nativeChildMealHeld && !nativeIdle()) retainUnknown(Error('Original native child meal preflight phase lost'));
+    }
+    try {
+      base.atomic(() => {
+        if (!matches(true, false)) throw Error('Original native child meal preimage changed');
+        if (base.adjustNpcItem(npcId, meal.itemId, -1) !== meal.count - 1 || !canWrite(true))
+          throw Error('Original native child meal debit unconfirmed');
+        // The original state codec and field only, not a REPLACE that could
+        // discharge another part of the NPC row or its pending experience.
+        if (raw.run("UPDATE main.npcs SET state_json=? WHERE npc_id=? AND room_id=? AND stage='CHILD' AND state_json=?",
+            [afterStateJson,npcId,roomId,oldStateJson]).changes !== 1 || !matches(true, true))
+          throw Error('Original native child meal brain unconfirmed');
+      });
+      if (!matches(false, true)) throw Error('Original native child meal postimage unconfirmed');
+      return true;
+    } catch (error) {
+      // The original atomic already attempted its own rollback. A truly
+      // proved exact unchanged idle preimage is harmless; never re-debit
+      // a possibly committed meal with an older warm brain.
+      try { if (nativeIdle() && matches(false, false)) return false; } catch { /* Unknown. */ }
+      // A proved idle root with neither exact preimage nor a positive
+      // committed postimage can freeze just this original Agent. No
+      // later warm persist may overwrite its possibly durable brain.
+      return nativeIdle() ? 'unconfirmed' : retainUnknown(error);
+    }
+  }
+
+  /** The old existing near-born child's REST arrival must be at the
+   * current original assigned bed, not just another body on its cell.
+   * This reader runs only at the end of an already chosen home REST leg.
+   * It cannot reserve, repair, reassign, add a bed or change needs. */
+  function confirmsHotChildHomeRest(npcId: string, bornAtMs: number,
+      x: number, y: number, homeX: number, homeY: number, sameBody: () => boolean): boolean {
+    if (!breed || !craftConn || nativeJamWriteHeld || nativeChildMealHeld ||
+        !hasOriginalNodeSqliteAdapter(craftConn) || !sameBody() ||
+        ![x,y,homeX,homeY].every(Number.isFinite) || Math.hypot(x-homeX,y-homeY) > .05 ||
+        Math.floor(x) !== Math.floor(homeX) || Math.floor(y) !== Math.floor(homeY)) return false;
+    const raw = craftConn;
+    const current = () => {
+      const body = kidSim.activeBodyOf(npcId);
+      return !nativeJamWriteHeld && !nativeChildMealHeld && sameBody() &&
+        craftOwner?.() === true && kidRoster.has(npcId) && !roster.has(npcId) &&
+        body?.npcId === npcId && body.stage === 'CHILD' && body.x === x && body.y === y &&
+        !world.blocked(Math.floor(x), Math.floor(y));
+    };
+    const phase = () => current() && canReadHotCraft?.() === true &&
+      readOriginalNodeSqliteNativeTransactionActive(raw) === false;
+    try {
+      if (!phase() || !confirmsOriginalOrdinaryBornChildGather(base,raw,roomId,npcId,bornAtMs)) return false;
+      const version = raw.get('PRAGMA main.data_version',[])?.data_version;
+      const schema = raw.get('PRAGMA main.schema_version',[])?.schema_version;
+      if (typeof version !== 'number' || !Number.isSafeInteger(version) ||
+          typeof schema !== 'number' || !Number.isSafeInteger(schema)) return false;
+      const readRows = () => raw.all("SELECT npc_id,room_id,stage,home_room_id,state_json FROM main.npcs" +
+        " WHERE room_id=? AND stage IN ('CHILD','ADULT') ORDER BY npc_id", [roomId]);
+      const rows = readRows(), own = rows.filter(r => r.npc_id === npcId);
+      const saved = base.getNpc(npcId);
+      if (own.length !== 1 || !saved || saved.npcId !== npcId || saved.roomId !== roomId || saved.stage !== 'CHILD' ||
+          own[0]!.stage !== 'CHILD' || own[0]!.home_room_id !== saved.homeRoomId ||
+          typeof own[0]!.state_json !== 'string' || !originalStateRecord(saved.state) ||
+          encodeOriginalLivingWorldNpcState(saved.state) !== own[0]!.state_json) return false;
+      const bed = readBreedState(saved.state).bed, slot = bed === undefined ? null : parseBedKey(bed.bedKey);
+      if (!bed || !slot || !Number.isSafeInteger(slot.x) || !Number.isSafeInteger(slot.y) ||
+          !Number.isSafeInteger(slot.slot) || bed.homeRoomId !== saved.homeRoomId ||
+          bed.bedKey !== 'bed@' + slot.x + ',' + slot.y + '#' + slot.slot ||
+          homeX !== slot.x + WIRE_OFFSET || homeY !== slot.y + WIRE_OFFSET) return false;
+      const oldBrain = readBrain(saved.state);
+      if (oldBrain === null ? Object.hasOwn(saved.state,'brain') : oldBrain.homeX !== homeX || oldBrain.homeY !== homeY)
+        return false;
+      for (const row of rows) {
+        if (row.room_id !== roomId || typeof row.npc_id !== 'string' ||
+            typeof row.state_json !== 'string') return false;
+        const state: unknown = JSON.parse(row.state_json);
+        if (!originalStateRecord(state)) return false;
+        if (!Object.hasOwn(state,'breed')) continue;
+        if (!originalStateRecord(state.breed)) return false;
+        if (!Object.hasOwn(state.breed,'bed')) {
+          if (Object.hasOwn(state.breed,'bornAtMs') || Object.hasOwn(state.breed,'nativeBirthV1')) return false;
+          continue;
+        }
+        const other = readBreedState(state).bed;
+        if (!other || other.homeRoomId !== row.home_room_id ||
+            (row.npc_id !== npcId && other.bedKey === bed.bedKey)) return false;
+      }
+      const matchesBed = () => {
+        if (!current()) return false;
+        const houses = breed.houses().filter(cells => cells.some(c => c.x === slot.x && c.y === slot.y));
+        if (houses.length !== 1) return false;
+        const spots = scanHouseBeds(houses[0]!, (bx,by) => breed.objAt(bx,by));
+        return spots.filter(s => s.homeRoomId === bed.homeRoomId && s.bedKey === bed.bedKey &&
+          s.x === slot.x && s.y === slot.y).length === 1 && current();
+      };
+      if (!matchesBed() || !confirmsOriginalOrdinaryBornChildGather(base,raw,roomId,npcId,bornAtMs) ||
+          !phase() || !matchesBed()) return false;
+      const after = readRows();
+      return after.length === rows.length && after.every((r,i) => Object.keys(r).length === Object.keys(rows[i]!).length &&
+        Object.keys(r).every(k => Object.hasOwn(rows[i]!,k) && Object.is(r[k],rows[i]![k]))) &&
+        raw.get('PRAGMA main.data_version',[])?.data_version === version &&
+        raw.get('PRAGMA main.schema_version',[])?.schema_version === schema && phase() && current();
+    } catch { return false; }
+  }
+
+  /** A current birth/Agent read for an existing autonomous social contact.
+   * The Sim checks the same actual current player position and original
+   * blocking span. No dialogue, reward, relation or store write is issued. */
+  function confirmsHotChildSocialBody(npcId: string, bornAtMs: number,
+      x: number, y: number, player: Readonly<{ id: string; x: number; y: number }>,
+      sameBody: () => boolean): boolean {
+    const raw = craftConn;
+    if (!raw || !hasOriginalNodeSqliteAdapter(raw) || !Number.isSafeInteger(bornAtMs) || bornAtMs < 0 ||
+        ![x,y,player.x,player.y].every(Number.isFinite)) return false;
+    const samePlayer = () => {
+      const matches = world.players().filter(p => p.id === player.id);
+      return matches.length === 1 && matches[0]!.x === player.x && matches[0]!.y === player.y;
+    };
+    const current = () => {
+      const body = kidSim.activeBodyOf(npcId);
+      return !nativeJamWriteHeld && !nativeChildMealHeld && sameBody() && craftOwner?.() === true &&
+        hotCraftStore.get(base) === craftPort && isLazyLivingWorldStoreOf(base,raw) &&
+        readOriginalNodeSqliteNativeTransactionActive(raw) === false && raw.isTransactionActive?.() === false &&
+        kidRoster.has(npcId) && !roster.has(npcId) && body?.npcId === npcId && body.stage === 'CHILD' &&
+        body.x === x && body.y === y && !world.blocked(Math.floor(x),Math.floor(y)) && samePlayer();
+    };
+    try {
+      if (!current()) return false;
+      // One selected live-row proof at actual contact, not a new archive /
+      // catalogue scan each 8Hz step. This is only a hot need observation.
+      const saved = base.getNpc(npcId);
+      if (!saved || saved.npcId !== npcId || saved.roomId !== roomId || saved.stage !== 'CHILD') return false;
+      const birth = readForwardResidentBirth(saved);
+      if (!birth || birth.roomId !== roomId || birth.birthNpcId !== npcId || birth.bornAtMs !== bornAtMs) return false;
+      const actual = raw.get("SELECT n.npc_id,n.room_id,n.stage,n.state_json,n.parents_json FROM main.npcs n"+
+        " WHERE n.npc_id=? AND n.room_id=? AND n.stage='CHILD'"+
+        " AND NOT EXISTS (SELECT 1 FROM main.npc_genealogy WHERE npc_id=n.npc_id)",[npcId,roomId]);
+      return actual?.npc_id === npcId && actual.room_id === roomId && actual.stage === 'CHILD' &&
+        actual.state_json === encodeOriginalLivingWorldNpcState(saved.state) &&
+        actual.parents_json === JSON.stringify(saved.parents) && current();
+    } catch { return false; }
+  }
+
+  // The two actual occupants of a bunk may have identical coordinates.
+  // Only the child's own original birth and live body may hold this ticket.
+  // The grown child, old unmarked rows, and FAR still use their old port.
+  function currentBornChildGatherSeat(npcId: string, x: number, y: number, bornAtMs: number): string | null {
+    const current = () => {
+      const body = kidSim.activeBodyOf(npcId);
+      return !nativeJamWriteHeld && craftOwner?.() === true && kidRoster.has(npcId) && !roster.has(npcId) &&
+        body !== null && body.npcId === npcId && body.stage === 'CHILD' && body.x === x && body.y === y;
+    };
+    return craftConn !== undefined && current() && canReadHotCraft?.() === true &&
+      confirmsOriginalOrdinaryBornChildGather(base, craftConn, roomId, npcId, bornAtMs) &&
+      canReadHotCraft?.() === true && current()
+      ? JSON.stringify(['born-child', roomId, npcId, bornAtMs]) : null;
+  }
+
+  const bornChildGather: NonNullable<NpcWorldPort['bornChildGather']> = {
+    nearest(x, y, maxDist, exclude, probe, bornAtMs) {
+      const owner = probe.npcId;
+      const seat = currentBornChildGatherSeat(owner, x, y, bornAtMs);
+      if (seat === null || scanner === null) return null;
+      const found = scanner.nearest(owner, x, y, maxDist, exclude, clockMs, probe.previousResourceId, seat);
+      if (found === null) return null;
+      return { resourceId: found.resourceId, x: found.x, y: found.y, reservedFor: owner, originalSeat: seat,
+        ...(found.lostHeld !== undefined && found.lostHeld.resourceId === probe.previousResourceId
+          ? { replacedResourceId: found.lostHeld.resourceId } : {}) };
+    },
+    harvest(npcId, x, y, resourceId, originalSeat, bornAtMs) {
+      const seat = currentBornChildGatherSeat(npcId, x, y, bornAtMs);
+      if (seat === null || scanner === null || seat !== originalSeat ||
+          world.blocked(Math.floor(x), Math.floor(y))) return { kind: 'no-current-reservation' };
+      return scanner.harvestCurrent(npcId, resourceId, clockMs, seat);
+    },
+  };
+
   /* 孩子内核:名册视图 `kidStore` 一开始是空的,所以这里不 `load`;孩子入册(`admit`)才载入,没有孩子就一拍都不跑。 */
-  const kidSim: NpcSim = createNpcSim(kidStore, portOf(askerIn(() => kidSim.agentViews())), {
+  const kidSim: NpcSim = createNpcSim(kidStore, {
+    ...portOf(askerIn(() => kidSim.agentViews())),
+    ...(nativeDialogue !== undefined && craftConn !== undefined && hasOriginalNodeSqliteAdapter(craftConn) ? {
+      bornChildGather,
+    } : {}),
+  }, {
     leashAll: true,
+    ...(ordinaryComponents === undefined ? {} : { ordinaryComponents }),
     ...(nativeDialogue === undefined ? {} : {
       ordinaryBirthStage: { roomId, birthOf: readForwardResidentBirth,
         ...(canReadHotCraft === undefined || readHotCraftCounts === undefined ? {} : {
           canReadHotCraft, readHotCraftCounts, commitHotAdultJam,
+          ...(craftConn !== undefined && hasOriginalNodeSqliteAdapter(craftConn) ? {
+            commitHotChildMeal, confirmsHotChildHomeRest, confirmsHotChildSocialBody,
+          } : {}),
           readBornWorkPreference(npcId: string, bornAtMs: number) {
             if (craftOwner?.() !== true || roster.has(npcId) || !kidRoster.has(npcId)) return null;
             const preference = readCurrentOrdinaryBornWorkPreference(base, roomId, npcId, bornAtMs);
@@ -840,7 +1162,11 @@ export function createNpcLive(
           } catch { /* Keep the original roster reload as the fallback. */ }
         }
       }
-      if (!exchanged && !appended && !removed) seedKidBrains(base, next);
+      if (!exchanged && !appended && !removed) {
+        if (kidSim.hasUnconfirmedOriginalChildMeal?.(roomId) === true)
+          throw Error('Original child meal outcome is unconfirmed; cannot seed its brain');
+        seedKidBrains(base, next);
+      }
       kidRoster.clear();
       for (const c of next) kidRoster.add(c.npcId);
       if (!exchanged && !appended && !removed) kidSim.load(roomId, clockMs);
@@ -849,6 +1175,47 @@ export function createNpcLive(
     }
     kids = children;
     refresh();
+  };
+
+  // Private actual selected source; called by the existing slow writer only
+  // after it chose the original incoming/retiring ADULT row in its own root.
+  const originalExitProjection: OriginalBornExitProjection = (row) => {
+    const raw = craftConn;
+    if (raw === undefined || !ordinaryFile || nativeDialogue === undefined ||
+        !hasOriginalNodeSqliteAdapter(raw) || row.roomId !== roomId) return undefined;
+    const pin = kidSim.pinOriginalBornExitProgress?.(row);
+    if (pin === undefined) return undefined;
+    if (pin === null) return null;
+    const current = () => !nativeJamWriteHeld && !nativeChildMealHeld &&
+      craftOwner?.() === true && kidRoster.has(row.npcId) && !roster.has(row.npcId) &&
+      isLazyLivingWorldStoreOf(base, raw) && canFenceOriginalOrdinaryNpcJamConnection(raw) &&
+      raw.isTransactionActive?.() === true && readOriginalNodeSqliteNativeTransactionActive(raw) === true &&
+      pin.current();
+    try {
+      if (!current() || row.stage !== 'ADULT') return null;
+      const birth = readForwardResidentBirth(row);
+      if (!birth || birth.roomId !== roomId || birth.birthNpcId !== row.npcId ||
+          !confirmsOriginalOrdinaryBornHotWork(base, raw, roomId, row.npcId, birth.bornAtMs, true)) return null;
+      const dataVersion = raw.get('PRAGMA main.data_version', [])?.data_version;
+      const schemaVersion = raw.get('PRAGMA main.schema_version', [])?.schema_version;
+      if (typeof dataVersion !== 'number' || !Number.isSafeInteger(dataVersion) ||
+          typeof schemaVersion !== 'number' || !Number.isSafeInteger(schemaVersion)) return null;
+      const select = () => raw.get("SELECT * FROM main.npcs WHERE npc_id=? AND room_id=? AND stage='ADULT'",
+        [row.npcId,roomId]);
+      const saved = select();
+      if (!saved || saved.npc_id !== row.npcId || saved.room_id !== roomId || saved.stage !== 'ADULT' ||
+          saved.level !== row.level || saved.xp !== row.xp || saved.classes_json !== JSON.stringify(row.classes) ||
+          saved.state_json !== encodeOriginalLivingWorldNpcState(row.state) ||
+          saved.parents_json !== JSON.stringify(row.parents) ||
+          JSON.stringify(base.getNpc(row.npcId)) !== JSON.stringify(row) || !current() ||
+          !confirmsOriginalOrdinaryBornHotWork(base, raw, roomId, row.npcId, birth.bornAtMs, true)) return null;
+      const again = select();
+      return again && Object.keys(again).length === Object.keys(saved).length &&
+        Object.entries(saved).every(([k,v]) => Object.hasOwn(again,k) && Object.is(again[k],v)) &&
+        raw.get('PRAGMA main.data_version', [])?.data_version === dataVersion &&
+        raw.get('PRAGMA main.schema_version', [])?.schema_version === schemaVersion && current()
+        ? pin.progress : null;
+    } catch { return null; }
   };
 
   /* 繁衍调度者:只有持久库与 `breed` 两者齐备才建。它拿**未过滤的 `base` 库**(要看见孩子);`residents()` 仍只读原居民那个内核的视图
@@ -888,6 +1255,7 @@ export function createNpcLive(
         onCommittedOrdinarySeatXp: (progress: CommittedOrdinarySeatXp) => sim.projectCommittedOrdinarySeatXp(progress),
       } : {}),
       ...(ordinaryFile && nativeDialogue !== undefined && canReadHotCraft !== undefined ? {
+        originalExitProjection,
         onCommittedOrdinaryGrowth(ids: readonly string[], growthAtMs: number) {
           for (const id of ids) {
             if (kidRoster.has(id) && !roster.has(id)) kidSim.projectCommittedChildAdult(roomId, id, (bornAtMs) =>
@@ -944,7 +1312,7 @@ export function createNpcLive(
 
   const live: NpcLive = {
     tick(frame: number): void {
-      if (nativeJamWriteHeld || !tickDueAtRate(frame, NPC_LIVE_TICK_HZ)) return;
+      if (nativeJamWriteHeld || nativeChildMealHeld || !tickDueAtRate(frame, NPC_LIVE_TICK_HZ)) return;
       clockMs += NPC_TICK_MS;
       if (!persistent) {
         step();
@@ -987,6 +1355,7 @@ export function createNpcLive(
       return nearestIn(wireCache, x, y, radius);
     },
     engage(npcId: string): boolean {
+      if (nativeChildMealHeld) return false;
       // 普通文件房最后一拍已失败时，不把展示缓存或半拍位置当成原成年居民当前可驻足的身体。
       if (ordinaryFile && health.failing && sim.activeBodyOf(npcId)?.stage === 'ADULT') return false;
       /* 用本层自己数的钟:与 `tick` 喂给内核的是同一条时间线(不读墙上时钟,保持确定性)。
@@ -1017,6 +1386,8 @@ export function createNpcLive(
     },
     flush(): void {
       if (nativeJamWriteHeld) throw Error('Original native jam writer held; cannot flush NPCs');
+      if (nativeChildMealHeld || kidSim.hasUnconfirmedOriginalChildMeal?.(roomId) === true)
+        throw Error('Original native child meal held; cannot flush an uncertain brain');
       sim.flush(clockMs);
       /* 孩子内核也要终存:没有孩子入册时 `agents` 为空,这一步什么都不写。 */
       kidSim.flush(clockMs);
@@ -1045,6 +1416,40 @@ export function createNpcLive(
       if (canReadHotCraft === undefined || health.failing || roster.has(npcId) || !kidRoster.has(npcId)) return null;
       return kidSim.hotAdultCraftCompletionOf?.(roomId, npcId) ?? null;
     },
+    ...(componentConn === undefined ? {} : {
+      ordinaryComponentOf(npcId: string, inFrame: () => boolean): OrdinaryNativeComponentBasisView | null {
+        try {
+          const original = roster.has(npcId), younger = kidRoster.has(npcId);
+          if (original === younger || nativeJamWriteHeld || health.failing || !inFrame() ||
+              craftOwner?.() !== true || hotCraftStore.get(base) !== componentPort) return null;
+          const brain = original ? sim : kidSim;
+          const body = brain.pinOriginalOrdinaryComponentBody?.(npcId);
+          if (!body) return null;
+          const current = () => !nativeJamWriteHeld && !health.failing && inFrame() &&
+            craftOwner?.() === true && hotCraftStore.get(base) === componentPort &&
+            roster.has(npcId) === original && kidRoster.has(npcId) === younger && body.current();
+          if (!current()) return null;
+          const components = readOriginalOrdinaryComponentBasis(base, componentConn, body.stamp, body.stage);
+          return components && current() ? Object.freeze({ npcId, stage: body.stage, components }) : null;
+        } catch { return null; }
+      },
+      ordinaryComponentFamilyOf(npcId: string, inFrame: () => boolean): OrdinaryNativeComponentFamilyBasisView | null {
+        try {
+          const original = roster.has(npcId), younger = kidRoster.has(npcId);
+          if (original === younger || nativeJamWriteHeld || health.failing || !inFrame() ||
+              craftOwner?.() !== true || hotCraftStore.get(base) !== componentPort) return null;
+          const brain = original ? sim : kidSim;
+          const body = brain.pinOriginalOrdinaryComponentBody?.(npcId);
+          if (!body) return null;
+          const current = () => !nativeJamWriteHeld && !health.failing && inFrame() &&
+            craftOwner?.() === true && hotCraftStore.get(base) === componentPort &&
+            roster.has(npcId) === original && kidRoster.has(npcId) === younger && body.current();
+          if (!current()) return null;
+          const family = readOriginalOrdinaryComponentFamilyBasis(base, componentConn, body.stamp, body.stage);
+          return family && current() ? Object.freeze({ npcId, stage: body.stage, family }) : null;
+        } catch { return null; }
+      },
+    }),
   });
   return live;
 }

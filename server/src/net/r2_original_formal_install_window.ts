@@ -36,7 +36,7 @@ type Advance=Readonly<
 >;
 const builds=new WeakMap<OriginalFormalRoomConstruction,Build>();
 const consumed=new WeakSet<FormalOriginalFileProof>();
-const same=(a:FormalDawnCreekDomain,b:FormalDawnCreekDomain)=>a.worldNamespace===b.worldNamespace&&
+const same=(a:FormalOriginalFileProof['choice'],b:FormalDawnCreekDomain)=>a.worldNamespace===b.worldNamespace&&
   a.contentRevision===b.contentRevision&&a.worldSaveId===b.worldSaveId&&a.saveEpoch===b.saveEpoch;
 
 export function originalFormalReservationIsCurrent(raw:SqlConnection,proof:FormalOriginalFileProof,
