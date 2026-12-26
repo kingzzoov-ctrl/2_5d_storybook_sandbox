@@ -13,7 +13,7 @@ function startSelectedDocument(d:Document){
      current.pathname!==page||current.search||!originalFirstChapterPath(path)||
      script.protocol!=='https:'||script.origin!==current.origin||script.pathname!=='/assets/r2-dawn.js'||
      script.search||script.hash)return;
-  const endpoint=new win.URL(path,current.origin);
+  const socketPath=path,endpoint=new win.URL(socketPath,current.origin);
   endpoint.protocol='wss:';
   const target=entry,w=win,notice=d.createElement('p'),retry=d.createElement('button'),panel=d.createElement('div');
   notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');
@@ -56,7 +56,7 @@ function startSelectedDocument(d:Document){
       if(e.isTrusted&&e.currentTarget===socket&&live===state)stop(state);
     });
     try{
-      room=mountOriginalDawnMobilePlay(panel,socket,path,()=>{
+      room=mountOriginalDawnMobilePlay(panel,socket,socketPath,()=>{
         // Real close retires the old display and reveals the manual retry.
         if(live===state&&state.socket===socket)stop(state);
       },status=>{

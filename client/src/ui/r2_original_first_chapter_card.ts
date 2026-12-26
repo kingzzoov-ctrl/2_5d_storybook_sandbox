@@ -13,7 +13,7 @@ const dawnText:Readonly<Record<OriginalDawnView['stage'],string>>=Object.freeze(
   'confirm-bucket-at-desk':'你已经看过原水桶。去原公所确认。',
   'choose-shift':'到原公所选班。',
   'take-original-post':'去原邮站领取你的封笺。',
-  'carry-original-post':'把这封笺交到原外桥的继电处。',
+  'carry-original-post':'带封笺去外桥交件。想改选班次，可以回邮站退件。',
   'workshop-shift':'到原暖松坊完成获准的木班。',
   'review-workshop-order':'你的原木班单还待核对。不要重复扣料。',
   'read-return-lamp':'到原回程灯看看归路。',
