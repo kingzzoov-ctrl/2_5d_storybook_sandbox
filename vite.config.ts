@@ -18,7 +18,7 @@
  */
 
 import { defineConfig, type Plugin } from 'vite';
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /**
@@ -77,6 +77,36 @@ function copyAtlasPlugin(): Plugin {
 }
 
 /**
+ * 把故事居民的原画立牌(`assets/npc/*.png`)拷进构建产物的 `npc/`。
+ * 运行时按相对网址 `npc/<id>.png` 取图(见 `client/src/stage/npc_art.ts`)。
+ * 目录缺失或没有图时让构建失败,口径与图集一致(`ALLOW_MISSING_ATLAS=1` 放行)。
+ */
+function copyNpcArtPlugin(): Plugin {
+  const SRC = join('assets', 'npc');
+  let done = false;
+  return {
+    name: 'copy-npc-art',
+    closeBundle() {
+      if (done) return;
+      done = true;
+      const files = existsSync(SRC) ? readdirSync(SRC).filter((f) => f.endsWith('.png')) : [];
+      if (files.length === 0) {
+        const detail = `居民原画不存在:${SRC}`;
+        if (process.env['ALLOW_MISSING_ATLAS'] === '1') {
+          console.warn(`  ⚠ ${detail}(已设 ALLOW_MISSING_ATLAS=1 放行)`);
+          return;
+        }
+        throw new Error(detail);
+      }
+      const outDir = join('dist', 'client', 'npc');
+      mkdirSync(outDir, { recursive: true });
+      for (const f of files) copyFileSync(join(SRC, f), join(outDir, f));
+      console.log(`  ✓ 居民原画已拷入构建产物:${files.length} 张`);
+    },
+  };
+}
+
+/**
  * ★ WS-FND-170:**浏览器基线的构建侧口径** —— README「浏览器兼容性基线」一节与
  * `client/src/ui/a11y.ts` 的 `BROWSER_BASELINE_TEXT` 说的是**同一件事**。
  *
@@ -93,7 +123,7 @@ export default defineConfig({
   root: 'client',
   /* 相对路径,便于之后挂到任意子路径下(不写死 /) */
   base: './',
-  plugins: [copyAtlasPlugin()],
+  plugins: [copyAtlasPlugin(), copyNpcArtPlugin()],
   build: {
     outDir: '../dist/client',
     emptyOutDir: true,
