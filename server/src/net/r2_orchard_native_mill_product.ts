@@ -158,7 +158,7 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     return ownsDispatchRoot(root,s,side)&&active===c&&equal(host.current(s,false),seat)&&booking!==null&&signedJ(booking)===signedJ(j)&&
       sameScale(host.currentScale(s,root,side),expected)&&equal(host.current(s,false),seat)&&act();
   }
-  const raceAuthority:OrchardOwnedMillWork<S>=Object.freeze({
+  const raceAuthority=Object.freeze<OrchardOwnedMillWork<S>>({
     version:'orchard-loaded-shaft@1',
     activeLoad(root,side){
       const c=active;
@@ -174,7 +174,7 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
       return c?.job.root===root&&c.job.load===load&&c.work===work&&idle()?c.outcome:'unknown';
     },
   });
-  const bagAuthority:OriginalOrchardInventoryOwner=Object.freeze({
+  const bagAuthority=Object.freeze<OriginalOrchardInventoryOwner>({
     activeLoad(root){
       const c=active;
       return c?.job.root===root&&c.input&&originalJob(c)?c.input:null;

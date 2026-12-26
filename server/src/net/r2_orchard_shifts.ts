@@ -147,7 +147,7 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
       onDuty(now,key,id){
         const a=arrivals.get(id);
         return sameGround()&&!!a&&role(a.desk)===key&&assignment(id)===a.desk&&now.frame>=a.frame&&
-          now.frame-a.frame<TICK_HZ/NPC_LIVE_TICK_HZ&&dry(...plans[a.desk].at)&&
+          now.frame-a.frame<TICK_HZ/NPC_LIVE_TICK_HZ&&dry(plans[a.desk].at[0],plans[a.desk].at[1])&&
           pins[desks.indexOf(a.desk)]!.every(pin=>pin());
       },
     });
