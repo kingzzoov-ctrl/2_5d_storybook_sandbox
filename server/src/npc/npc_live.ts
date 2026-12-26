@@ -90,7 +90,8 @@ import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow } from './livingwo
 import { NPC_CLASS_IDS, accrueClassXp, applyNpcXp } from './npc_progression.ts';
 import {
   confirmsCommittedOrdinaryBornRetirement, confirmsCurrentOrdinaryGrownAdult, confirmsCurrentOrdinaryNewborn, forwardSeatPerson,
-  confirmsOriginalOrdinaryBornHotWork, isBoundOrdinaryFileNpcRoom, readBreedState, readCurrentOrdinaryBornWorkPreference,
+  confirmsOriginalOrdinaryBornHotWork, confirmsOriginalOrdinaryBornChildGather,
+  isBoundOrdinaryFileNpcRoom, readBreedState, readCurrentOrdinaryBornWorkPreference,
   readForwardResidentBirth, captureOriginalOrdinaryComponentStamp, readOriginalOrdinaryComponentBasis,
   readOriginalOrdinaryComponentFamilyBasis, type OrdinaryNativeComponentFamilyBasis,
 } from './npc_breed.ts';
@@ -762,8 +763,47 @@ export function createNpcLive(
     }
   }
 
+  // The two actual occupants of a bunk may have identical coordinates.
+  // Only the child's own original birth and live body may hold this ticket.
+  // The grown child, old unmarked rows, and FAR still use their old port.
+  function currentBornChildGatherSeat(npcId: string, x: number, y: number, bornAtMs: number): string | null {
+    const current = () => {
+      const body = kidSim.activeBodyOf(npcId);
+      return !nativeJamWriteHeld && craftOwner?.() === true && kidRoster.has(npcId) && !roster.has(npcId) &&
+        body !== null && body.npcId === npcId && body.stage === 'CHILD' && body.x === x && body.y === y;
+    };
+    return craftConn !== undefined && current() && canReadHotCraft?.() === true &&
+      confirmsOriginalOrdinaryBornChildGather(base, craftConn, roomId, npcId, bornAtMs) &&
+      canReadHotCraft?.() === true && current()
+      ? JSON.stringify(['born-child', roomId, npcId, bornAtMs]) : null;
+  }
+
+  const bornChildGather: NonNullable<NpcWorldPort['bornChildGather']> = {
+    nearest(x, y, maxDist, exclude, probe, bornAtMs) {
+      const owner = probe.npcId;
+      const seat = currentBornChildGatherSeat(owner, x, y, bornAtMs);
+      if (seat === null || scanner === null) return null;
+      const found = scanner.nearest(owner, x, y, maxDist, exclude, clockMs, probe.previousResourceId, seat);
+      if (found === null) return null;
+      return { resourceId: found.resourceId, x: found.x, y: found.y, reservedFor: owner, originalSeat: seat,
+        ...(found.lostHeld !== undefined && found.lostHeld.resourceId === probe.previousResourceId
+          ? { replacedResourceId: found.lostHeld.resourceId } : {}) };
+    },
+    harvest(npcId, x, y, resourceId, originalSeat, bornAtMs) {
+      const seat = currentBornChildGatherSeat(npcId, x, y, bornAtMs);
+      if (seat === null || scanner === null || seat !== originalSeat ||
+          world.blocked(Math.floor(x), Math.floor(y))) return { kind: 'no-current-reservation' };
+      return scanner.harvestCurrent(npcId, resourceId, clockMs, seat);
+    },
+  };
+
   /* 孩子内核:名册视图 `kidStore` 一开始是空的,所以这里不 `load`;孩子入册(`admit`)才载入,没有孩子就一拍都不跑。 */
-  const kidSim: NpcSim = createNpcSim(kidStore, portOf(askerIn(() => kidSim.agentViews())), {
+  const kidSim: NpcSim = createNpcSim(kidStore, {
+    ...portOf(askerIn(() => kidSim.agentViews())),
+    ...(nativeDialogue !== undefined && craftConn !== undefined && hasOriginalNodeSqliteAdapter(craftConn) ? {
+      bornChildGather,
+    } : {}),
+  }, {
     leashAll: true,
     ...(ordinaryComponents === undefined ? {} : { ordinaryComponents }),
     ...(nativeDialogue === undefined ? {} : {

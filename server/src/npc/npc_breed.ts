@@ -1053,6 +1053,45 @@ export function confirmsCurrentOrdinaryNewborn(
   } catch { return false; }
 }
 
+/** Confirm the same already-born child for the original near-world gathering
+ * reservation only. It may already have a saved brain. Never turn a parent,
+ * seat successor, archived ID, or an unreadable native file into a worker. */
+export function confirmsOriginalOrdinaryBornChildGather(
+  store: LivingWorldStore, conn: SqlConnection, roomId: string, npcId: string, bornAtMs: number,
+): boolean {
+  const idle = () => ordinaryBornArchivePorts.get(store)?.strictNativeNode === true &&
+    sameBoundOrdinaryBirthPhase(store, roomId, conn, false);
+  try {
+    if (!birthNpcIdPattern.test(npcId) || !Number.isSafeInteger(bornAtMs) || bornAtMs < 0 || !idle()) return false;
+    const schema = originalNativeRetireSchema(store, conn, roomId, false);
+    if (schema === 'unknown') return false;
+    const dataVersion = conn.get('PRAGMA main.data_version', [])?.data_version;
+    const schemaVersion = conn.get('PRAGMA main.schema_version', [])?.schema_version;
+    if (typeof dataVersion !== 'number' || !Number.isSafeInteger(dataVersion) ||
+        typeof schemaVersion !== 'number' || !Number.isSafeInteger(schemaVersion)) return false;
+    const cold = schema === 'current'
+      ? ' AND NOT EXISTS (SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=n.npc_id)' : '';
+    const select = () => conn.get("SELECT n.npc_id,n.room_id,n.stage,n.state_json,n.parents_json FROM main.npcs n" +
+      " WHERE n.npc_id=? AND n.room_id=? AND n.stage='CHILD'" +
+      ' AND NOT EXISTS (SELECT 1 FROM main.npc_genealogy WHERE npc_id=n.npc_id)' + cold, [npcId, roomId]);
+    const row = select();
+    if (row === undefined || row.npc_id !== npcId || row.room_id !== roomId || row.stage !== 'CHILD' ||
+        typeof row.state_json !== 'string' || typeof row.parents_json !== 'string') return false;
+    const state: unknown = JSON.parse(row.state_json), parents: unknown = JSON.parse(row.parents_json);
+    if (!isRecord(state) || !isRecord(state.breed) || !Array.isArray(parents) || parents.length !== 2 ||
+        readBreedState(state).bornAtMs !== bornAtMs) return false;
+    const birth = parseForwardBirth(state.breed.nativeBirthV1, roomId);
+    if (!birth || birth.birthNpcId !== npcId || birth.bornAtMs !== bornAtMs ||
+        !birth.parents.every((p, i) => p.seatId === parents[i])) return false;
+    const again = select();
+    return again !== undefined && again.npc_id === row.npc_id && again.room_id === row.room_id &&
+      again.stage === row.stage && again.state_json === row.state_json && again.parents_json === row.parents_json &&
+      originalNativeRetireSchema(store, conn, roomId, false) === schema &&
+      conn.get('PRAGMA main.data_version', [])?.data_version === dataVersion &&
+      conn.get('PRAGMA main.schema_version', [])?.schema_version === schemaVersion && idle();
+  } catch { return false; }
+}
+
 /** Read the same original birth's current adult in the claimed native phase.
  * Both original cold stores must be absent. Asking for traits is optional. */
 function readCurrentOrdinaryBornAdult(
