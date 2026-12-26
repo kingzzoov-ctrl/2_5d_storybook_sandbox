@@ -2586,6 +2586,13 @@ export function createNpcSim(
       if (a === undefined) return;
       const clean = a.pendingXp === 0 && a.pendingSeatLife === null;
       const priorProjection = clean && sameSeatLife(a.projectedSeatLife, progress.previousLife);
+      // The original pending-XP handover can already prove the outgoing
+      // person's lifetime twice, without a current craft timer. For this
+      // selected stored component path only, that permits the same exact
+      // incoming cold-row confirmation below; it does not change XP or work.
+      const priorPendingComponent = componentStamps !== null && a.pendingXp > 0 &&
+        sameSeatLife(a.pendingSeatLife, progress.previousLife) &&
+        sameSeatLife(a.projectedSeatLife, progress.previousLife);
       const work = a.craftHomeWork;
       const priorWork = work !== null && work.recipeStamp === undefined &&
         a.mode === 'NEAR' && a.behavior === 'CRAFT' && !a.done && a.target === null &&
@@ -2595,7 +2602,7 @@ export function createNpcSim(
       const incoming = progress.currentLife;
       let confirmed = false;
       let incomingComponent: OrdinaryNativeComponentStamp | null = null;
-      if ((priorProjection || priorWork) && incoming !== undefined &&
+      if ((priorProjection || priorWork || priorPendingComponent) && incoming !== undefined &&
           incoming.generation === progress.previousLife.generation + 1 &&
           incoming.bornAtMs > progress.previousLife.bornAtMs) {
         try {
