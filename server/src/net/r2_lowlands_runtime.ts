@@ -27,7 +27,7 @@ import { bindCreekKilnSouthFirstLoop } from './r2_creek_kiln_south_first_loop.ts
 import { installPrivateCreekKilnSouthNativeRoom } from './r2_lowlands_creek_kiln_room.ts';
 import {
   createRoom, getRoom, listRoomChunkCoords, loadChunkCells, loadChunkRoofs, loadReconnectSnapshot, loadWorldState,
-  MIGRATION_BASELINE_NAME, MIGRATION_BASELINE_VERSION, observePlayerLedger, RoomStatus, setRoomStatus,
+  MIGRATION_BASELINE_NAME, MIGRATION_BASELINE_VERSION, observePlayerLedger, RoomRole, RoomStatus, setRoomStatus,
 } from '../db/repo.ts';
 import {
   R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, claimFreshR2CreekPairAllocation, claimFreshR2DawnResidentAllocation,
@@ -1147,10 +1147,64 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       return intake?.current??null;
     },authorizeOriginalSluiceReclaim:mayReclaimOwnOriginalCourier}),
   });
+  /** Only the already selected formal original two-room owner uses this
+   * live material-work proof. The old participant pockets and original
+   * #502 range are retained; do not interpret an obj=0 pocket as cutting
+   * a physical tree, or add materials to the ordinary player inventory. */
+  function pinOriginalFormalWorkshopTurn(s:S,a:string,needAxe:boolean){
+    if(!formal)return null;
+    const phase=dawnCreekTransactionState(db);
+    if(phase==='unknown'||!originalFilePermitted()){formalHeld=true;return null;}
+    if(phase!=='idle'||formal.owner.ownerId!==a)return null;
+    const seat=crew(s),b=bodies.get(a),member=rt.members.get(a),
+      state=rt.state,worldAt=world,physics=world.physics,grid=world.grid,fluid=world.fluid,p0=world.playerPosition(a),
+      tick=state.meta.tick,frame=world.frame,terrainRevision=live.terrainRevision;
+    if(seat?.actorId!==a||!Number.isSafeInteger(seat.visit)||seat.visit<1||b?.region!==creek||b.visit!==seat.visit||
+      member?.connected!==true||member.userId!==a||member.role!==RoomRole.OWNER||physics.bodies.get(a)!==b.body||
+      !p0||![p0.x,p0.y,p0.z].every(Number.isFinite)||p0.z!==0||!inside(Math.floor(p0.x),Math.floor(p0.y))||
+      world.roomId!==creekRoomId||rt.id!==creekRoomId||rt.status!==RoomStatus.OPEN||rt.worldSaveHost!==world||
+      rt.db!==roomDb||SqliteDb.prototype.connection.call(roomDb)!==db)return null;
+    const p=Object.freeze({x:p0.x,y:p0.y,z:p0.z}),body=b.body,x=Math.floor(p.x),y=Math.floor(p.y),
+      generation=rt.pinNativeCreekWitnessActor(roomDb,world,a),file=pinOriginalCreekWitnessFile(db),
+      writer=writers.pinCreekWitnessWriter(a,seat.visit),selected=formal;
+    const ownedAxe=()=>rt.authoritativeItemCount(a,201)>0;
+    const usedOwnAxe=needAxe&&ownedAxe(),usedLoan=needAxe&&!usedOwnAxe&&authority.hasActiveAxeLoan(a);
+    if(!generation||!file||!writer||needAxe&&!usedOwnAxe&&!usedLoan)return null;
+    // No account or authority callback inside the actual material transaction.
+    // Only the original genuine room/body/visit/writer and true native root
+    // stay pinned, including the tool already checked at idle on a pine draw.
+    const local=(active:boolean)=>{
+      if(formalHeld||retired||draining||placing||transferring||arrivalUnconfirmed||kDrySealInvoking||!canWrite()||
+        windLoop?.blocked()===true||southLoop?.blocked()===true||dawnCreekTransactionState(db)!==(active?'active':'idle')||
+        readOriginalNodeSqliteNativeTransactionActive(db)!==active||
+        !originalFormalMiddlewareIsCurrent(selected.ingress,db,domain)||!originalFormalClaimIsCurrent(db,selected.owner,active)||
+        rt.status!==RoomStatus.OPEN||rt.state!==state||rt.state.meta.tick!==tick||world!==worldAt||world.frame!==frame||
+        live.terrainRevision!==terrainRevision||world.grid!==grid||world.fluid!==fluid||world.physics!==physics||
+        bodies.get(a)!==b||physics.bodies.get(a)!==body||rt.members.get(a)!==member||!member.connected||
+        rt.worldSaveHost!==world||rt.db!==roomDb||SqliteDb.prototype.connection.call(roomDb)!==db||
+        !generation()||!file(active)||!exactCreekWitnessInstallation()||!writer(active))return false;
+      const q=world.playerPosition(a),tile=grid.fieldsAt(x,y);
+      return !!q&&q.x===p.x&&q.y===p.y&&q.z===p.z&&body.x===p.x&&body.y===p.y&&body.z===0&&body.vz===0&&
+        body.id===a&&body.state===BodyState.NORMAL&&world.bodyStateOf(a)===BodyState.NORMAL&&body.carriedBy===null&&body.carrying===null&&
+        body.radius===RADIUS_PLAYER&&world.terrainCollision===true&&physics.groundZAt(p.x,p.y)===0&&
+        !physics.isBlockedAt(p.x,p.y,body.radius)&&hasCreekPostWorkVitals(world,a)&&!world.isPlayerAfk(a)&&
+        tile.elev===Elevation.GROUND&&tile.base===BaseFluid.GRASS&&tile.floor===2&&tile.obj===0&&tile.wire===0&&
+        fluid.amountAt(x,y)===0&&(!usedOwnAxe||ownedAxe())&&generation()&&
+        readOriginalNodeSqliteNativeTransactionActive(db)===active&&dawnCreekTransactionState(db)===(active?'active':'idle');
+    };
+    const current=(active:boolean)=>{
+      if(!local(active))return false;
+      if(active)return true;
+      const now=crew(s);
+      return now?.actorId===a&&now.visit===seat.visit&&(!usedLoan||authority.hasActiveAxeLoan(a))&&local(false);
+    };
+    return current(false)?Object.freeze({actorId:a,current,holdUnconfirmed(){formalHeld=true;}}):null;
+  }
   const mountedWorkshop=bindCreekWorkshopSupply(db,{
     room:()=>validSave()?{domain:supplyScope,world}:null,save:()=>validSave()?supplyScope:null,
     actorOf(s:S){const a=crew(s);return a?{actorId:a.actorId,
       canCutPine:(rt.inventoryOf(a.actorId)?.items[201]??0)>0||authority.hasActiveAxeLoan(a.actorId)}:null;},
+    ...(formal===null?{}:{originalFormal:Object.freeze({file:formal.owner,pin:pinOriginalFormalWorkshopTurn})}),
   });
   if(mountedWorkshop.status!=='workshop-bound')throw Error('Cannot bind the placed Creek workshop');
   const workshop=mountedWorkshop;

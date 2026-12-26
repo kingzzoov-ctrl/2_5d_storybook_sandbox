@@ -1,5 +1,7 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+河原受信田版按[原身体和原粮袋](R2-ORCHARD-CROP-CYCLE.md#原身体和原粮袋)核实写前普通包与来源。私有磨粉完成实际发布才延续 J 预约。
+
 [河原四岗首班](R2-ORCHARD-DAY-SHIFTS.md)只向受信连接提供 shifts.farm / west / east / ferry。查询要求当前访次与空闲连接，不能缓存作经济凭据。
 
 [试转异常与停写](R2-ORCHARD-MILL-RACES.md#试转异常与停写)复用原房保存状态。水位未经确认时，居民、过门和空房终存都要停。

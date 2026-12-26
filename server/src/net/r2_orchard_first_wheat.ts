@@ -66,12 +66,12 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
       throw Error('Invalid wheat receipt');
     return {actorId:row.actor,visit:row.visit,request:row.request,before:row.before_hash,after:row.after_hash};
   }
-  let issued:Issued|undefined;
+  let issued:Issued|undefined,initialLots:(()=>boolean)|undefined;
   const crops=bindOrchardCrops<S>({...ctx,digest,source(){
     if(!issued||held||busy||plant)return null;
     const row=read();
     if(!row||!matches(row,issued))return null;
-    return {...row,sameSingletonBody:issued.sameSingletonBody};
+    return {...row,sameSingletonBody:issued.sameSingletonBody,initialLots};
   }});
   function install(){
     crops.install();
@@ -129,6 +129,7 @@ export function bindOrchardFirstWheat<S>(ctx:Context<S>) {
     if(!plant||chunk()!==plant||plant.version!==c.removed.version||!clear(0)||
         !staged.plan.publish())return unknown();
     plant=undefined;
+    initialLots=room.pinOrchardLots(staged.actorId);
     issued={actorId:staged.actorId,visit:staged.visit,request:staged.request,before:staged.before,after:staged.after,
       sameSingletonBody:staged.sameSingletonBody};
     held=null;

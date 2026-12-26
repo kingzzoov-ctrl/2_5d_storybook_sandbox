@@ -3,9 +3,10 @@
  * durable cells do not occupy the public WorldGrid, alter flow, or grant loot. */
 import { createHash } from 'node:crypto';
 import { BaseFluid,Elevation } from '../../../shared/types/tile.ts';
-import { isSolidObj } from '../../../shared/world/passable.ts';
+import { canEnter,isSolidObj } from '../../../shared/world/passable.ts';
 import { BodyState,RADIUS_PLAYER } from '../../../shared/types/physics.ts';
-import { hasOriginalNodeSqliteAdapter,type SqlConnection } from '../db/driver.sqlite.ts';
+import { hasOriginalNodeSqliteAdapter,readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from '../db/driver.sqlite.ts';
+import { WorldSim } from './world_sim.ts';
 import { exactOriginalCreekWitnessTable } from '../db/r2_native_creek_witness_schema.ts';
 import { openCreekWorkshopSupply,hasOriginalCreekSupplyHandoffSchema,hasOriginalCreekSupplyLotSchema,type CreekSupplyPortion } from '../db/r2_creek_workshop_supply.ts';
 import type { CreekActionEvidence,CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
@@ -110,6 +111,67 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
     return ownCell.obj===0&&ownCell.floor===2&&ownCell.elev===Elevation.GROUND&&t.obj===expectedObj&&
       t.floor===2&&t.elev===Elevation.GROUND&&w.fluid.amountAt(Math.floor(p.x),Math.floor(p.y))===0&&w.fluid.amountAt(...at)===0&&
       !losBlocked(p.x,p.y,at[0]+.5,at[1]+.5,(x,y)=>(x!==at[0]||y!==at[1])&&isSolidObj(w.grid.objIdAt(x,y)));
+  }
+  /** Existing formal-only filter-return participant selects the stricter
+   * new private strainer work posture. Never call that return permission
+   * for an inspection, material hold or installation. Other editions retain
+   * the old behavior, and a missing native proof cannot pick that fallback. */
+  const formalSettledWork=host.pinOriginalFilterReturn!==undefined;
+  const lostWorkFoot=Symbol('lost original settled strainer work foot');
+  function lostOriginalWorkFoot(){
+    try{return hasOriginalNodeSqliteAdapter(db)&&readOriginalNodeSqliteNativeTransactionActive(db)===false&&
+      db.isTransactionActive?.()===false?deny('need-original-settled-filter-foot'):deny('verify-filter-ledger');}
+    catch{return deny('verify-filter-ledger');}
+  }
+  function pinFormalWorkFoot(s:S,a:string,r:CreekLiveWater,target:Cell,obj:number):((inside:boolean)=>boolean)|null{
+    if(!formalSettledWork)return ()=>true;
+    try{
+      const phase=(inside:boolean)=>hasOriginalNodeSqliteAdapter(db)&&
+        readOriginalNodeSqliteNativeTransactionActive(db)===inside&&db.isTransactionActive?.()===inside;
+      const w=r.world;
+      if(!phase(false)||!(w instanceof WorldSim)||Object.getPrototypeOf(w)!==WorldSim.prototype||
+         !w.terrainCollision||w.worldSeed!==0x7258||w.sizeCells!==96||
+         !/^r2:creek:[a-zA-Z0-9._-]{1,88}$/.test(w.roomId))return null;
+      const visit=host.nativeMaintenanceVisit,{grid,fluid,physics,frame}=w,
+        body=physics.bodies.get(a),at=w.playerPosition(a);
+      if(!visit||visit.roomId!==w.roomId||!body||!at||!Number.isSafeInteger(frame)||frame<0)return null;
+      const pos=Object.freeze({x:at.x,y:at.y,z:at.z}),radius=RADIUS_PLAYER,
+        prior=visit.ownVisit(s,a,'idle');
+      if(!prior||!Number.isSafeInteger(prior.visit)||prior.visit<1||prior.frame!==frame)return null;
+      const publicRevision=r.publicRevision,terrainRevision=r.terrainRevision,minimumSupply=r.minimumSupply;
+      function current(inside:boolean){
+        try{
+          if(!phase(inside)||room()!==r||actor(s)!==a||host.nativeMaintenanceVisit!==visit||
+             host.ownRepairAccepted(a)!==true)return false;
+          const now=visit!.ownVisit(s,a,inside?'active':'idle');
+          if(!now||now.visit!==prior!.visit||now.frame!==frame||actor(s)!==a)return false;
+          const p=w.playerPosition(a),v=w.vitalsOf(a);
+          if(r.world!==w||r.publicRevision!==publicRevision||r.terrainRevision!==terrainRevision||
+             r.minimumSupply!==minimumSupply||w.grid!==grid||w.fluid!==fluid||w.physics!==physics||
+             w.frame!==frame||!w.terrainCollision||fluid.width!==96||fluid.height!==96||
+             !p||![pos.x,pos.y,pos.z].every(Number.isFinite)||p.x!==pos.x||p.y!==pos.y||p.z!==pos.z||pos.z!==0||
+             physics.bodies.get(a)!==body||body!.id!==a||body!.x!==pos.x||body!.y!==pos.y||body!.z!==pos.z||
+             body!.vz!==0||body!.radius!==radius||body!.state!==BodyState.NORMAL||w.bodyStateOf(a)!==BodyState.NORMAL||
+             body!.carriedBy!==null||body!.carrying!==null||w.isPlayerAfk(a)||!v||v.downed!==false||
+             !Number.isFinite(v.hp)||v.hp<=0||!there(a,r,target,obj)||physics.groundZAt(pos.x,pos.y)!==0||
+             physics.isBlockedAt(pos.x,pos.y,radius))return false;
+          // The original 2.5-cell reach and actual LOS are unchanged. All
+          // cells touched by the native body disk must actually be dry road.
+          for(let y=Math.floor(pos.y-radius);y<=Math.floor(pos.y+radius);y++)
+            for(let x=Math.floor(pos.x-radius);x<=Math.floor(pos.x+radius);x++){
+              const dx=Math.max(x-pos.x,0,pos.x-x-1),dy=Math.max(y-pos.y,0,pos.y-y-1);
+              if(dx*dx+dy*dy>=radius*radius)continue;
+              if(x<0||x>=96||y<0||y>=72)return false;
+              const t=grid.fieldsAt(x,y),i=fluid.index(x,y);
+              if(t.elev!==Elevation.GROUND||t.base!==BaseFluid.GRASS||t.floor!==2||t.obj!==0||t.wire!==0||
+                 grid.isSolidAt(x,y)||fluid.elev[i]!==t.elev||fluid.base[i]!==t.base||fluid.solid[i]!==0||
+                 fluid.amountAt(x,y)!==0||!canEnter(null,t,0)||physics.groundZAt(x+.5,y+.5)!==0)return false;
+            }
+          return phase(inside);
+        }catch{return false;}
+      }
+      return current(false)?current:null;
+    }catch{return null;}
   }
   function partsMatch(rows:readonly CreekSupplyPortion[],o:Order) {
     if(!o.tie||!o.board)return false;
@@ -227,34 +289,44 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
     sample(s:S,request:unknown){
       const a=actor(s),r=room(),m=r?meter(r):null;
       if(!a||!r||!m||!key(request)||!host.ownRepairAccepted(a)||!there(a,r,station,0))return deny('sample-already-functioning-water-at-control');
+      const foot=pinFormalWorkFoot(s,a,r,station,0);
+      if(foot?.(false)!==true)return deny('need-original-settled-filter-foot');
       try{return db.transaction(()=>{
         const d=own(a);
         if(d?.stage==='held'||d?.stage==='installed')return deny('finish-or-return-own-filter-first');
         const token='d1-filter:'+createHash('sha256').update(JSON.stringify([...ownKey(a),request,m.id,m.terrain])).digest('hex');
         if(d?.stage==='returned'&&d.token===token)return deny('need-new-inspection-request');
+        if(foot?.(true)!==true)return deny('need-original-settled-filter-foot');
         set(a,{token,visitRev:m.rev,terrainRev:m.terrain,publicEvent:m.id,stage:'sampled',map:expected.mapVersion,
           reading:m.reading,tie:null,board:null});
+        if(foot?.(true)!==true)throw lostWorkFoot;
         return Object.freeze({status:'own-flow-sampled' as const,reading:m.reading});
-      });}catch{return deny('filter-journal-unavailable');}
+      });}catch(error){return error===lostWorkFoot?lostOriginalWorkFoot():deny('filter-journal-unavailable');}
     },
     fit(s:S,t:unknown){
       const a=actor(s),r=room(),m=r?meter(r):null;
       if(!a||!r||!m||!knownTie(t)||!host.ownRepairAccepted(a)||!there(a,r,CREEK_D1_STATIONS.bench,502))
         return deny('fit-own-two-boards-at-actual-workbench');
+      const foot=pinFormalWorkFoot(s,a,r,CREEK_D1_STATIONS.bench,502);
+      if(foot?.(false)!==true)return deny('need-original-settled-filter-foot');
       const ownRoot=host.nativePairHold===undefined||db.isTransactionActive?.()===false;
       try{return db.transaction(()=>{
         const o=own(a),src=supply.sources(a);
         if(!o||o.stage!=='sampled'||!unchanged(o,m)||!src)return deny('need-active-sample-and-own-two-boards');
+        if(foot?.(true)!==true)return deny('need-original-settled-filter-foot');
         const link=host.nativePairHold===undefined?'solo':ownRoot?host.nativePairHold(s,o.token):'unknown';
         if(link==='unknown')throw Error('No original pair hold root');
+        if(foot?.(true)!==true)throw lostWorkFoot;
         const h=supply.reserve(a,holdKind(t),o.token,src.stockRevision,src.boards.eventId);
         if(h.status!=='held'){
           if(link==='paired')throw Error('Pair filter hold must roll back');
           return deny(h.reason);
         }
+        if(foot?.(true)!==true)throw lostWorkFoot;
         set(a,{...o,stage:'held',tie:t,board:src.boards.eventId});
+        if(foot?.(true)!==true)throw lostWorkFoot;
         return Object.freeze({status:'own-filter-parts-held' as const});
-      });}catch{return deny('filter-hold-unavailable');}
+      });}catch(error){return error===lostWorkFoot?lostOriginalWorkFoot():deny('filter-hold-unavailable');}
     },
     return(s:S){
       const a=actor(s),r=room();
@@ -275,10 +347,15 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
         const m=meter(r);
         if(!m||!d.tie||!d.board||d.stage!=='held'||!unchanged(d,m)||db.isTransactionActive?.()!==false)
           return deny('flow-or-work-changed-return-own-parts');
+        const foot=pinFormalWorkFoot(s,a,r,station,0);
+        if(foot?.(false)!==true)return deny('need-original-settled-filter-foot');
         const wrote=supply.consumeForWork(a,d.token,holdKind(d.tie),h=>{
           const now=room(),sample=now===r?meter(r):null;
           if(!sample||!unchanged(d,sample)||!partsMatch(h.parts,d)||!there(a,r,station,0))return false;
           const held=own(a);if(held?.stage!=='held')return false;
+          // consumeForWork already staged its original lot state before
+          // this callback. A false/throw here rolls that same root back.
+          if(foot?.(true)!==true)throw lostWorkFoot;
           for(const panel of panels)if(db.run('INSERT INTO r2_creek_d1_private_filter VALUES(?,?,?,?,?,?,151,?)',
             [...ownKey(a),d.token,panel,d.board]).changes!==1)throw Error('Incomplete physical filter');
           let visit:ReturnType<typeof captureCreekMaintenanceVisit>=null;
@@ -290,12 +367,14 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
               visit=captureCreekMaintenanceVisit(host.nativeMaintenanceVisit,s,ownWork(a,d));
           } catch { /* Only the optional proof is unknown. */ }
           const {nativeWorkVisit:_unstamped,...order}=d;
+          if(foot?.(true)!==true)throw lostWorkFoot;
           set(a,{...order,stage:'installed',...(visit===null?{}:{nativeWorkVisit:visit})});
+          if(foot?.(true)!==true)throw lostWorkFoot;
           return true;
         });
         if(wrote.status!=='consumed-by-authorized-work')return deny('filter-not-installed');
         return filter(a,{...d,stage:'installed'})??deny('verify-filter-ledger');
-      }catch{return deny('verify-filter-ledger');}
+      }catch(error){return error===lostWorkFoot?lostOriginalWorkFoot():deny('verify-filter-ledger');}
     },
     read(s:S){try{const a=actor(s),d=a?own(a):null;return a&&d?
       filter(a,d)??Object.freeze({status:'own-filter-order' as const,stage:d.stage}):deny('no-active-own-filter');}

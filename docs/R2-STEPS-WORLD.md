@@ -460,6 +460,8 @@
 
 > **不清旧图**｜目前没有本连接地图范围收齐的凭证；未下发不是空，首块不证明完整，不清旧图。
 
+> **原地形显示迟帧窄修（已合）**｜[#1036](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1036) 已合源码：只在地形帧解码、共享块表写入与显示回调前，拒绝已失去当前连接身份或不再 OPEN 的原物理连接迟帧；合法当前 OPEN 连线在 welcome 前的显示预热、当前块替换与 [#634](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/634) 本代移动预测保持。仍不以首块或页数证明全图已收齐，不清尚未收到的块，不改地图、地形协议、入口或权限。独立静审，未运行；普通整包与连续九区整包仍暂缓。
+
 **普通房真实地形切换** · [认领与原范围](R2-TASK-BOARD.md#r2-wld-07) · [总索引](R2-EXECUTION.md)
 
 - **先读**　[浏览器地图](../client/src/three/boot.ts)、[当前连接](../client/src/net/session.ts)、[房间地形](../server/src/net/room.ts)。

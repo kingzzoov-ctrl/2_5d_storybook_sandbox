@@ -28,9 +28,9 @@ import { createHash } from 'node:crypto';
 import {
   BREED_TRAIT_POOL, GAME_DAY_MS, forwardSeatPerson, isBoundOrdinaryFileNpcRoom, readBreedState,
   archiveOrdinaryResidentBirth, confirmsKnownEarlierBornSeatParent, pinOriginalMarkedSeatHandoverPhase, readForwardResidentBirth, recheckColdParentBirthRefsForHandover,
-  withBreedState, withForwardSeatOrigin,
+  withBreedState, withForwardSeatOrigin, originalBornExitProgress,
 } from './npc_breed.ts';
-import type { BreedGenes } from './npc_breed.ts';
+import type { BreedGenes, OriginalBornExitProjection } from './npc_breed.ts';
 import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
 
 /** 席位寿命基准:960 游戏日(现实约 320 小时);用户 12-07 第六批裁决(没选推荐的 480)。 */
@@ -247,7 +247,7 @@ export function backfillLives(store: LivingWorldStore, roomId: string, nowMs: nu
  */
 function handOver(
   store: LivingWorldStore, seat: NpcRow, life: LifeState, heir: NpcRow | null, nowMs: number, forward = false,
-  requireNativeActive?: () => void,
+  requireNativeActive?: () => void, originalExitProjection?: OriginalBornExitProjection,
 ): SeatHandover {
   requireNativeActive?.();
   const generation = life.generation + 1;
@@ -258,6 +258,11 @@ function handOver(
   const predecessor = origin === undefined ? undefined : forwardSeatPerson(store, seat)?.personId;
   requireNativeActive?.();
   const apprentice = heir === null ? apprenticeOf(roomId, seat.npcId, generation) : null;
+  // The already-selected original incoming person's pending progress belongs
+  // to that person's cold history, not the outgoing seat or a replacement.
+  const progress = heir === null ? null : forward && requireNativeActive !== undefined
+    ? originalBornExitProgress(store, heir, originalExitProjection) : heir;
+  requireNativeActive?.();
 
   if (heir !== null) {
     const bequest: ItemStack[] = store.npcItems(heir.npcId);
@@ -273,8 +278,8 @@ function handOver(
       npcId: heir.npcId,
       roomId,
       name: heir.name,
-      level: heir.level,
-      classes: { ...heir.classes },
+      level: progress!.level,
+      classes: { ...progress!.classes },
       parents: [...heir.parents],
       children: [...(heirState?.children ?? [])],
       bequest,
@@ -295,7 +300,7 @@ function handOver(
   const state = genes === undefined ? seat.state : withBreedState(seat.state, { genes });
   const currentLife: LifeState = { generation, bornAtMs: nowMs, spanMs: lifeSpanMs(roomId, seat.npcId, generation) };
   const next = withLifeState(state, currentLife);
-  const level = Math.max(1, heir?.level ?? 1, Math.floor(seat.level * LIFE_HEIR_LEVEL_KEEP));
+  const level = Math.max(1, progress?.level ?? 1, Math.floor(seat.level * LIFE_HEIR_LEVEL_KEEP));
   const xp = 0;
   requireNativeActive?.();
   store.upsertNpc({
@@ -335,6 +340,7 @@ type BoundSeatSuccession = SeatHandover | null | typeof CONFIRMED_COLD_SEAT;
 /** 原普通文件档仍逐候选开原事务；在锁内重读当任、候选及其亲缘证。 */
 function succeedBoundOrdinarySeat(
   store: LivingWorldStore, queued: NpcRow, expected: LifeState, nowMs: number,
+  originalExitProjection?: OriginalBornExitProjection,
 ): BoundSeatSuccession {
   const skipped = new Set<string>();
   let initialIds: ReadonlySet<string> | undefined;
@@ -359,7 +365,7 @@ function succeedBoundOrdinarySeat(
           if (heir === null && hasColdConflict) return null;
           if (heir !== null) attempt.heirId = heir.npcId;
           const active = heir === null ? undefined : pinOriginalMarkedSeatHandoverPhase(store, seat.roomId, heir, proof);
-          return handOver(store, seat, life, heir, nowMs, true, active);
+          return handOver(store, seat, life, heir, nowMs, true, active, originalExitProjection);
         });
       } finally {
         proof.verifyExit?.();
@@ -381,6 +387,7 @@ function succeedBoundOrdinarySeat(
 export function succeedOneSeat(
   store: LivingWorldStore, roomId: string, nowMs: number,
   onCommittedOrdinarySeatXp?: (progress: CommittedOrdinarySeatXp) => void,
+  originalExitProjection?: OriginalBornExitProjection,
 ): SuccessionRecord | null {
   const due: Array<{ row: NpcRow; life: LifeState }> = [];
   for (const row of seatRows(store, roomId)) {
@@ -391,7 +398,7 @@ export function succeedOneSeat(
   due.sort((a, b) => ((a.life.bornAtMs + a.life.spanMs) - (b.life.bornAtMs + b.life.spanMs)) || byString(a.row.npcId, b.row.npcId));
   if (isBoundOrdinaryFileNpcRoom(store, roomId)) {
     for (const { row, life } of due) {
-      const result = succeedBoundOrdinarySeat(store, row, life, nowMs);
+      const result = succeedBoundOrdinarySeat(store, row, life, nowMs, originalExitProjection);
       if (result === CONFIRMED_COLD_SEAT) continue;
       if (result === null) return null;
       // 只在原外层 atomic 正常返回后同步交件；归档 SAVEPOINT 本身不证明交接已提交。
@@ -416,7 +423,8 @@ export function succeedOneSeat(
 export function lifeBeat(
   store: LivingWorldStore, roomId: string, nowMs: number,
   onCommittedOrdinarySeatXp?: (progress: CommittedOrdinarySeatXp) => void,
+  originalExitProjection?: OriginalBornExitProjection,
 ): LifeBeatResult {
   const backfilled = backfillLives(store, roomId, nowMs);
-  return { backfilled, succession: succeedOneSeat(store, roomId, nowMs, onCommittedOrdinarySeatXp) };
+  return { backfilled, succession: succeedOneSeat(store, roomId, nowMs, onCommittedOrdinarySeatXp, originalExitProjection) };
 }
