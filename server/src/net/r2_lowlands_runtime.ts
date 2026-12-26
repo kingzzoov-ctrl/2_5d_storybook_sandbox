@@ -1,5 +1,6 @@
 /** Server-only assembly of the working Dawn / Creek route. The caller already
  * verifies admissions; this assembly opens no sockets and creates no credential. */
+import { pinOrchardFoot } from './r2_orchard_foot.ts';
 import { randomUUID } from 'node:crypto';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
 import { decodePacket,PacketOp,quantizePos,dequantizePos } from '../../../shared/net/delta.ts';
@@ -27,7 +28,7 @@ import { bindCreekKilnSouthFirstLoop } from './r2_creek_kiln_south_first_loop.ts
 import { installPrivateCreekKilnSouthNativeRoom } from './r2_lowlands_creek_kiln_room.ts';
 import {
   createRoom, getRoom, listRoomChunkCoords, loadChunkCells, loadChunkRoofs, loadReconnectSnapshot, loadWorldState,
-  MIGRATION_BASELINE_NAME, MIGRATION_BASELINE_VERSION, observePlayerLedger, RoomStatus, setRoomStatus,
+  MIGRATION_BASELINE_NAME, MIGRATION_BASELINE_VERSION, observePlayerLedger, RoomRole, RoomStatus, setRoomStatus,
 } from '../db/repo.ts';
 import {
   R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, claimFreshR2CreekPairAllocation, claimFreshR2DawnResidentAllocation,
@@ -53,7 +54,7 @@ import {
 } from '../world/chapters/crimson_windpass_scene.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
-import { BodyState,RADIUS_PLAYER } from '../../../shared/types/physics.ts';
+import { BodyState,RADIUS_PLAYER,type DynamicBody } from '../../../shared/types/physics.ts';
 import { approach,gateAt,dryBankPaths,type LowlandsArea as Area } from './r2_lowlands_gates.ts';
 import { ORCHARD_MILL_RACES, buildOrchardMillRaces, FIRST_WHEAT, buildOrchardHighBank, ORCHARD_FIELDS, ORCHARD_NODES, ORCHARD_SITES, ORCHARD_PLOTS, buildOrchardValleyScene, ORCHARD_MAP, ORCHARD_CHAPTER as orchard } from '../world/chapters/orchard_valley_scene.ts';
 import { createR2ProductionRegions } from '../world/r2_production_regions.ts';
@@ -86,7 +87,10 @@ const version={ [dawn]:DAWN_TOWN_VERSION,[creek]:MAP,[orchard]:ORCHARD_MAP,[wind
   [kiln]:KILN_SOUTH_LANDING_MAP } as const;
 const key=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,90}$/.test(v);
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
-function same(a:FormalDawnCreekDomain,b:FormalDawnCreekDomain){
+function sameBytes(a:Uint8Array,b:Uint8Array){
+  return a.length===b.length&&a.every((x,i)=>x===b[i]);
+}
+function same(a:FormalDawnCreekDomain|FormalOriginalFileProof['choice'],b:FormalDawnCreekDomain){
   return a.worldNamespace===b.worldNamespace&&a.contentRevision===b.contentRevision&&a.worldSaveId===b.worldSaveId&&a.saveEpoch===b.saveEpoch;
 }
 export type OrchardPersonalChapterSelection=Readonly<{
@@ -732,7 +736,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   }
   const live:CreekLiveWater & {readonly world:WorldSim}={scope,world,terrainRevision:0,publicRevision:0,minimumSupply:false};
   attachedWater=live;
-  const bodies=new Map<string,{visit:number;region:Area;body:object}>();
+  const bodies=new Map<string,{visit:number;region:Area;body:DynamicBody}>();
   let placing=false,draining=false;
   type ClosePhase='unsaved'|'saved'|'closed';
   const closing:Record<Area,ClosePhase>={[dawn]:'unsaved',[creek]:'unsaved',[orchard]:'unsaved',[windpass]:'unsaved',[kiln]:'unsaved'};
@@ -1144,12 +1148,67 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       return intake?.current??null;
     },authorizeOriginalSluiceReclaim:mayReclaimOwnOriginalCourier}),
   });
-  const workshop=bindCreekWorkshopSupply(db,{
+  /** Only the already selected formal original two-room owner uses this
+   * live material-work proof. The old participant pockets and original
+   * #502 range are retained; do not interpret an obj=0 pocket as cutting
+   * a physical tree, or add materials to the ordinary player inventory. */
+  function pinOriginalFormalWorkshopTurn(s:S,a:string,needAxe:boolean){
+    if(!formal)return null;
+    const phase=dawnCreekTransactionState(db);
+    if(phase==='unknown'||!originalFilePermitted()){formalHeld=true;return null;}
+    if(phase!=='idle'||formal.owner.ownerId!==a)return null;
+    const seat=crew(s),b=bodies.get(a),member=rt.members.get(a),
+      state=rt.state,worldAt=world,physics=world.physics,grid=world.grid,fluid=world.fluid,p0=world.playerPosition(a),
+      tick=state.meta.tick,frame=world.frame,terrainRevision=live.terrainRevision;
+    if(seat?.actorId!==a||!Number.isSafeInteger(seat.visit)||seat.visit<1||b?.region!==creek||b.visit!==seat.visit||
+      member?.connected!==true||member.userId!==a||member.role!==RoomRole.OWNER||physics.bodies.get(a)!==b.body||
+      !p0||![p0.x,p0.y,p0.z].every(Number.isFinite)||p0.z!==0||!inside(Math.floor(p0.x),Math.floor(p0.y))||
+      world.roomId!==creekRoomId||rt.id!==creekRoomId||rt.status!==RoomStatus.OPEN||rt.worldSaveHost!==world||
+      rt.db!==roomDb||SqliteDb.prototype.connection.call(roomDb)!==db)return null;
+    const p=Object.freeze({x:p0.x,y:p0.y,z:p0.z}),body=b.body,x=Math.floor(p.x),y=Math.floor(p.y),
+      generation=rt.pinNativeCreekWitnessActor(roomDb,world,a),file=pinOriginalCreekWitnessFile(db),
+      writer=writers.pinCreekWitnessWriter(a,seat.visit),selected=formal;
+    const ownedAxe=()=>rt.authoritativeItemCount(a,201)>0;
+    const usedOwnAxe=needAxe&&ownedAxe(),usedLoan=needAxe&&!usedOwnAxe&&authority.hasActiveAxeLoan(a);
+    if(!generation||!file||!writer||needAxe&&!usedOwnAxe&&!usedLoan)return null;
+    // No account or authority callback inside the actual material transaction.
+    // Only the original genuine room/body/visit/writer and true native root
+    // stay pinned, including the tool already checked at idle on a pine draw.
+    const local=(active:boolean)=>{
+      if(formalHeld||retired||draining||placing||transferring||arrivalUnconfirmed||kDrySealInvoking||!canWrite()||
+        windLoop?.blocked()===true||southLoop?.blocked()===true||dawnCreekTransactionState(db)!==(active?'active':'idle')||
+        readOriginalNodeSqliteNativeTransactionActive(db)!==active||
+        !originalFormalMiddlewareIsCurrent(selected.ingress,db,domain)||!originalFormalClaimIsCurrent(db,selected.owner,active)||
+        rt.status!==RoomStatus.OPEN||rt.state!==state||rt.state.meta.tick!==tick||world!==worldAt||world.frame!==frame||
+        live.terrainRevision!==terrainRevision||world.grid!==grid||world.fluid!==fluid||world.physics!==physics||
+        bodies.get(a)!==b||physics.bodies.get(a)!==body||rt.members.get(a)!==member||!member.connected||
+        rt.worldSaveHost!==world||rt.db!==roomDb||SqliteDb.prototype.connection.call(roomDb)!==db||
+        !generation()||!file(active)||!exactCreekWitnessInstallation()||!writer(active))return false;
+      const q=world.playerPosition(a),tile=grid.fieldsAt(x,y);
+      return !!q&&q.x===p.x&&q.y===p.y&&q.z===p.z&&body.x===p.x&&body.y===p.y&&body.z===0&&body.vz===0&&
+        body.id===a&&body.state===BodyState.NORMAL&&world.bodyStateOf(a)===BodyState.NORMAL&&body.carriedBy===null&&body.carrying===null&&
+        body.radius===RADIUS_PLAYER&&world.terrainCollision===true&&physics.groundZAt(p.x,p.y)===0&&
+        !physics.isBlockedAt(p.x,p.y,body.radius)&&hasCreekPostWorkVitals(world,a)&&!world.isPlayerAfk(a)&&
+        tile.elev===Elevation.GROUND&&tile.base===BaseFluid.GRASS&&tile.floor===2&&tile.obj===0&&tile.wire===0&&
+        fluid.amountAt(x,y)===0&&(!usedOwnAxe||ownedAxe())&&generation()&&
+        readOriginalNodeSqliteNativeTransactionActive(db)===active&&dawnCreekTransactionState(db)===(active?'active':'idle');
+    };
+    const current=(active:boolean)=>{
+      if(!local(active))return false;
+      if(active)return true;
+      const now=crew(s);
+      return now?.actorId===a&&now.visit===seat.visit&&(!usedLoan||authority.hasActiveAxeLoan(a))&&local(false);
+    };
+    return current(false)?Object.freeze({actorId:a,current,holdUnconfirmed(){formalHeld=true;}}):null;
+  }
+  const mountedWorkshop=bindCreekWorkshopSupply(db,{
     room:()=>validSave()?{domain:supplyScope,world}:null,save:()=>validSave()?supplyScope:null,
     actorOf(s:S){const a=crew(s);return a?{actorId:a.actorId,
       canCutPine:(rt.inventoryOf(a.actorId)?.items[201]??0)>0||authority.hasActiveAxeLoan(a.actorId)}:null;},
+    ...(formal===null?{}:{originalFormal:Object.freeze({file:formal.owner,pin:pinOriginalFormalWorkshopTurn})}),
   });
-  if(workshop.status!=='workshop-bound')throw Error('Cannot bind the placed Creek workshop');
+  if(mountedWorkshop.status!=='workshop-bound')throw Error('Cannot bind the placed Creek workshop');
+  const workshop=mountedWorkshop;
   const waterAuthority={
     openedSave:()=>validSave()?{connection:db,scope}:null,room:()=>validSave()?live:null,
     seatOf(s:S){const a=crew(s);return a?{actorId:a.actorId,scope,region:creek as typeof creek}:null;},
@@ -1206,8 +1265,9 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     if(arrivalUnconfirmed)return deny('arrival-unconfirmed');
     if(bridge.unconfirmedCrossing()!==null)return deny('crossing-commit-unconfirmed');
     if(dawnCreekTransactionState(db)!=='idle')return deny('arrival-needs-own-transaction');
-    const actor=admit(j)?.actorId;
-    if(!actor)return deny('no-verified-join');
+    const verifiedActor=admit(j)?.actorId;
+    if(!verifiedActor)return deny('no-verified-join');
+    const actor=verifiedActor;
     const r=bridge.provisionOrRestoreOwn(j,actor,savedSeat);if(r.status==='denied')return r;
     if(savedSeat!==undefined&&dawnCreekTransactionState(db)!=='idle')return deny('arrival-needs-own-transaction');
     const {region,visit,returnPosition:f,mapVersion}=r.active;
@@ -1231,7 +1291,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     let profileRoom:string|null;
     try {profileRoom=writers.mount(actor,region,visit);}
     catch {return deny('character-writer-unavailable');}
-    let placed:object|undefined;
+    let placed:DynamicBody|undefined;
     let written=false,confirmed=false,joining=false;
     let sleepingActivityBeforeJoin:number|undefined;
     const firstConnection=region===dawn&&visit===0&&savedSeat===undefined&&profileRoom===null&&
@@ -1382,8 +1442,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   // only published actor until both the visit AND the new native join commit.
   type Passage={
     actor:string;region:Area;visit:number;to:Area;request:string;
-    sourceBody:object;release?:()=>boolean;restore?:()=>boolean;
-    wasSleeping?:boolean;discard?:()=>boolean;targetBody?:object;targetReady?:(committedRead?:boolean)=>boolean;
+    sourceBody:DynamicBody;release?:()=>boolean;restore?:()=>boolean;
+    wasSleeping?:boolean;discard?:()=>boolean;targetBody?:DynamicBody;targetReady?:(committedRead?:boolean)=>boolean;
   };
   let pending:Passage|null=null;
   function atSource(p:Passage) {
@@ -1411,7 +1471,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     p.restore=writer.restore;
     const w=sim(to), room=runtime(to), store=writers.adapters[to];
     const x=foot[0]+.5,y=foot[1]+.5;
-    let placed:object|undefined, written=false, checkedSouth=false;
+    let placed:DynamicBody|undefined, written=false, checkedSouth=false;
     function physical(committedRead=false){
       const b=w.physics.bodies.get(actor);
       if(!b||b.id!==actor||b.radius!==RADIUS_PLAYER||b.x!==x||b.y!==y||b.z!==0||
@@ -1871,6 +1931,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     ...(orchardGrainReservation&&observations&&residents?{grainReservation:{
       atJ(s:S,a:Readonly<{actorId:string;visit:number}>){
         const w=high.world,physics=w.physics,body=physics.bodies.get(a.actorId),v=w.vitalsOf(a.actorId);
+        const grounded=pinOrchardFoot(w,a.actorId,ORCHARD_NODES.farm);
+        if(!grounded)return false;
         const live=observations.current(s),[x,y]=ORCHARD_NODES.farm;
         if(live?.actorId!==a.actorId||live.visit!==a.visit||readOrchardSaveHold?.()!==false||
            !body||body.id!==a.actorId||body.radius!==RADIUS_PLAYER||body.z!==0||
@@ -1883,7 +1945,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
              (Math.abs(other.z-body.z)<=Math.max(other.radius,body.radius)&&
               Math.hypot(other.x-body.x,other.y-body.y)<other.radius+body.radius))return false;
         }
-        return w.physics===physics&&physics.bodies.get(a.actorId)===body;
+        return w.physics===physics&&physics.bodies.get(a.actorId)===body&&grounded();
       },
       keeper:(s:S,root:object)=>residents.farmInOwnedRoot(s,root),
     }}:{}),
@@ -1897,14 +1959,14 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       const {world:w}=high,p=w.playerPosition(actor),v=w.vitalsOf(actor),body=w.physics.bodies.get(actor);
       const target=plot===3?FIRST_WHEAT:ORCHARD_PLOTS[plot-1];
       if(!target)return false;
-      const [fx,fy]=target.foot;
-      if(!body||!p||p.z!==0||Math.floor(p.x)!==fx||Math.floor(p.y)!==fy||
+      const [fx,fy]=target.foot,grounded=pinOrchardFoot(w,actor,target.foot);
+      if(!grounded||!body||!p||p.z!==0||Math.floor(p.x)!==fx||Math.floor(p.y)!==fy||
          !v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!padFree(orchard,target.foot,body)||
          !padFree(orchard,target.soil,body)||!stand(orchard,ORCHARD_MAP,target.foot,actor))return false;
       // Keep the original high road from gate G through the bend to ledger J.
       for(let x=4;x<=18;x++)if(!stand(orchard,ORCHARD_MAP,[x,16],actor))return false;
       for(let y=10;y<16;y++)if(!stand(orchard,ORCHARD_MAP,[18,y],actor))return false;
-      return w.grid.objIdAt(18,9)===516;
+      return w.grid.objIdAt(18,9)===516&&grounded();
     },
   }):null;
   if(orchardFirstMill&&high&&observations&&residents&&wheat){
@@ -2225,7 +2287,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
           place==='east'?[ORCHARD_SITES.eastMill,ORCHARD_SITES.eastScale]:place==='granary'?[ORCHARD_SITES.farmLedger]:[];
         // Pure sealing check: do not use stand()/seat()/opened(), which call
         // external authorization after a pose or an original fixture read.
-        function still(session:S,owner:Readonly<{actorId:string;visit:number}>,wanted:'idle'|'active'){
+        const still=(session:S,owner:Readonly<{actorId:string;visit:number}>,wanted:'idle'|'active')=>{
           if(session!==s||owner.actorId!==actor||owner.visit!==visit||dawnCreekTransactionState(db)!==wanted||
              w.frame!==frame||w.physics!==physics||w.grid!==grid||w.fluid!==field||
              room.status!==RoomStatus.OPEN||room.state!==state||state.meta.tick!==tick||
@@ -3690,7 +3752,6 @@ function installWindpassFirstNativeRoom(db:SqlConnection,store:SqliteDb,domain:F
   }
   type WaterWitness=Readonly<{frame:number;updatedAt:number;bytes:Uint8Array}>;
   let committedWater:WaterWitness|null=null;
-  const sameBytes=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
   function nativeKnown(phase:'idle'|'active'='idle'){
     // No external authority callback. The original small-water root and the
     // original committed byte copy, not a plausible pack or old frame number.

@@ -1,5 +1,13 @@
 # 晨曦群岛交付板｜把主线从“有模块”推进到可发布
 
+[首磨断线后的原单恢复](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#confirmed-stroke-after-disconnection)已补同访和撤权路径，未做运行验收。
+
+河原原交易复核[原脚与起跳当帧](R2-ORCHARD-DAY-SHIFTS.md#原脚与起跳当帧)。未改装配选项，待运行验收。
+
+[本人高岸路线复核](R2-STEPS-STORY.md#r2-que-04)已修正快照比较的可见范围。#845 私版仍需联验，普通入口未变。
+
+**ECO-02**　[原身体和原粮袋](R2-ORCHARD-CROP-CYCLE.md#原身体和原粮袋)接入受信河原的播收与首磨。待联验读库中断、同访重绑和换身拒付。
+
 [河原四岗首班](R2-ORCHARD-DAY-SHIFTS.md)已接双端显式装配、原生步行及四岗到岗查询。代班、面粉扣发和渡口交付仍待接。
 
 **受信低地关停**　[试转异常与停写](R2-ORCHARD-MILL-RACES.md#试转异常与停写)已接入代码。保留 #586 的启用限制，待实际验收。

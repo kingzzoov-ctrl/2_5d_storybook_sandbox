@@ -199,6 +199,12 @@ function npcParams(r: NpcRow): unknown[] {
   ];
 }
 
+/** Pure byte encoding of the original state column for a state-only CAS.
+ * Exactly the codec used by the existing npcParams; no write here. */
+export function encodeOriginalLivingWorldNpcState(state: NpcRow['state']): string {
+  return toJson(state, 'state');
+}
+
 function npcFrom(r: Row): NpcRow {
   return {
     npcId: r['npc_id'] as string,

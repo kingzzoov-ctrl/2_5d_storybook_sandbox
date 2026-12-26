@@ -1,4 +1,5 @@
 /** The two wheels share a daily brake test, not grain or stored power. */
+import { pinOrchardFoot } from './r2_orchard_foot.ts';
 import { brakeLoad, mountOrchardRaces, type OrchardWheel } from '../sim/r2_orchard_mill_race.ts';
 import { MILL_RACES, ORCHARD_MILL_RACES } from '../world/chapters/orchard_valley_scene.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
@@ -19,7 +20,8 @@ type ReadTerraces<S>=ReturnType<typeof bindOrchardTerraces<S>>['actions']['read'
 export interface OrchardOwnedMillWork<S> {
   readonly version:OrchardShaftAuthority['version'];
   activeLoad(root:object,side:OrchardWheel):Readonly<{session:S;load:OrchardShaftLoad}>|null;
-  /** Optional recovery-only check for the exact committed root and same bound session. */
+  /** Only during confirmed publication. The original session identifies
+   * the load, while the owner rechecks the current same-visit authority. */
   settledOriginalOperator?(root:object,session:S,load:OrchardShaftLoad):Readonly<{actorId:string;visit:number}>|null;
   ownedOutcome(root:object,load:OrchardShaftLoad,work:OrchardShaftWork):ReturnType<OrchardShaftAuthority['readOwnedOutcome']>;
 }
@@ -36,9 +38,11 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
       const {session,load}=prepared,a=host.current(session),physics=w.physics,frame=w.frame;
       const body=a&&physics.bodies.get(a.actorId);
       if(!a||!body||load.side!==side||a.actorId!==load.actorId||a.visit!==load.visit)return null;
+      const grounded=pinOrchardFoot(w,a.actorId,MILL_RACES[side].foot);
+      if(!grounded)return null;
       const {x,y,z,radius}=body;
       const samePose=()=>w.frame===frame&&w.physics===physics&&physics.bodies.get(a.actorId)===body&&
-        body.x===x&&body.y===y&&body.z===z&&body.radius===radius;
+        body.x===x&&body.y===y&&body.z===z&&body.radius===radius&&grounded();
       const operator=()=>{
         if(same(session,a))return true;
         const old=idle()?workWriter.settledOriginalOperator?.(root,session,load):null;
@@ -80,7 +84,8 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
   }
   function at(actor:string,side:OrchardWheel){
     const physics=w.physics,body=physics.bodies.get(actor),v=w.vitalsOf(actor),foot=MILL_RACES[side].foot;
-    if(!body||body.id!==actor||body.radius!==RADIUS_PLAYER||body.z!==0||
+    const grounded=pinOrchardFoot(w,actor,foot);
+    if(!grounded||!body||body.id!==actor||body.radius!==RADIUS_PLAYER||body.z!==0||
        !Number.isFinite(body.x)||!Number.isFinite(body.y)||
        Math.floor(body.x)!==foot[0]||Math.floor(body.y)!==foot[1]||
        !v||v.downed||!Number.isFinite(v.hp)||v.hp<=0||!host.clearFoot(actor,foot)||!race.original(side)||
@@ -94,7 +99,7 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
       if(Math.abs(other.z-body.z)<=Math.max(other.radius,body.radius)&&
          Math.hypot(other.x-body.x,other.y-body.y)<other.radius+body.radius)return false;
     }
-    return w.physics===physics&&physics.bodies.get(actor)===body;
+    return w.physics===physics&&physics.bodies.get(actor)===body&&grounded();
   }
   function receipt(a:TrustedDawnCreekSeat,side:OrchardWheel,today:number,request?:string){
     const row=db.get(`SELECT * FROM ${table} WHERE installation=? AND actor=? AND `+
@@ -105,7 +110,7 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
        row.visit>a.visit||(request===undefined?row.visit!==a.visit:row.request!==request)||row.side!==side||
        !key(row.request)||!key(row.dry)||!key(row.flood)||row.dry===row.flood||!count(row.frame)||row.frame>w.frame||
        !count(row.day)||row.day>today||row.flow!==Math.floor(CAP/2)||row.head!==1||
-       row.brake!==brakeLoad(side)||!count(row.teeth)||row.teeth*brakeLoad(side)!==row.flow)
+       !count(row.brake)||row.brake!==brakeLoad(side)||!count(row.teeth)||row.teeth*brakeLoad(side)!==row.flow)
       throw Error('Stale mill trial');
     return Object.freeze({side,visit:row.visit,day:row.day,frame:row.frame,request:row.request,
       dry:row.dry,flood:row.flood,flow:row.flow,head:row.head,brake:row.brake,teeth:row.teeth});

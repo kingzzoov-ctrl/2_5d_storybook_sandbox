@@ -1529,6 +1529,10 @@ export class WorldSim {
    * 免得重进的同名玩家读到上一轮的话。没人读(没有连接)的话会一直留到那时 —— Boss 击败是低频事件,不另设上限。
    */
   private readonly notices = new Map<string, string[]>();
+  /** Original native Tanuki reveals once per runtime; keep this feedback
+   * receipt on the same actual source and affected player lives only. */
+  private readonly ordinaryNativeTanukiBlindNotices=new WeakMap<MobRuntime,WeakSet<PlayerVitals>>();
+  private readonly ordinaryNativeWildlifeGrowthNotices=new WeakMap<MobRuntime,WeakSet<PlayerVitals>>();
 
   readonly sizeCells: number;
   /**
@@ -2055,7 +2059,8 @@ export class WorldSim {
    * `server` / `client` / `shared` 里 `world_sim.ts` 之外零读取,只有 WS-FND-237 的判据在断言;
    * 也不是「本帧」语义:唯一清空点是世界重置,所以会一直累积。
    * Boss 击败那一路已改走 `pushNotice` → `drainNotices`(WS-FND-238 / 239 的下行),不读这张表;
-   * 击杀结算与赛局结算产生的升级仍然没人读。要么加「读走即清」的口子并下行播动画,
+   * 普通原生野怪结算的真升级另排历史通知，不消费此表；赛局与未选来源仍未接通知。
+   * 要么加「读走即清」的口子并下行播动画,
    * 要么把另两处也改成 `pushNotice` 后删掉这张表 —— 见 `docs/GAME-VISION.md` 的 G16。
    */
   readonly pendingLevelUps = new Map<string, { from: number; to: number }[]>();
@@ -3531,6 +3536,26 @@ export class WorldSim {
     return actor.x===life.x&&actor.y===life.y?life.facingDeg:angleToDeg(life.x,life.y,actor.x,actor.y);
   }
 
+  /** Original ordinary mine beetle: positive direct basic hits use the real incoming side. */
+  private ordinaryNativeBeetleBasicImpactBearing(actorId:string,life:MobRuntime):number|undefined {
+    if(life.def.id!=='mob_beetle_crystal'||this.roomId!=='play'||this.sizeCells!==512||
+        !ordinaryV1TimedSkillLifeWorlds.has(this)||!this.nativeBasicWildlifeStockRandom||!this.collisionOn||
+        this.nativeObjAt===null||!life.alive||!Number.isFinite(life.hp)||life.hp<=0||
+        this.mobHost.runtimeOf(life.id)!==life||mobDefOf(life.id)!==life.def||
+        this.campList===null||this.mobBiome.get(life.id)!=='CAVERN') return undefined;
+    const camps=this.campList.flatMap((camp,index)=>
+      camp.biome==='CAVERN'&&camp.region==='mine'&&camp.tier===2&&
+      camp.x===life.anchorX&&camp.y===life.anchorY?[index]:[]);
+    if(camps.length!==1)return undefined;
+    const seats=this.campSeats[camps[0]!]!,occupied=seats?.filter(s=>s.id===life.id);
+    if(occupied?.length!==1||occupied[0]!.mobId!==life.def.id)return undefined;
+    const actor=this.physics.bodies.get(actorId),target=this.physics.bodies.get(life.id);
+    if(!actor||actor.id!==actorId||!target||target.id!==life.id||actor===target||
+        !this.playerIds.has(actorId)||!Number.isFinite(actor.x)||!Number.isFinite(actor.y)||
+        !Number.isFinite(life.x)||!Number.isFinite(life.y)||!Number.isFinite(life.facingDeg))return undefined;
+    return actor.x===life.x&&actor.y===life.y?life.facingDeg:angleToDeg(life.x,life.y,actor.x,actor.y);
+  }
+
   /** Exact ordinary native camp membership, not a species or biome guess. */
   private pinNativeMeadowWildlifeLife(actor: DynamicBody, body: DynamicBody, life: MobRuntime) {
     const { campList, campSeats, grid, physics, mobHost } = this;
@@ -4423,7 +4448,8 @@ export class WorldSim {
         opts.fromDeg === undefined && r.finalDamage > 0
         ? (this.ordinaryNativeClockKnightImpactBearing(playerId, rt) ??
           (opts.useSkill!==true&&opts.kind===undefined&&kind===DamageKind.PHYSICAL
-            ?this.ordinaryNativeSamuraiBasicImpactBearing(playerId,rt):undefined) ?? fromDeg) : fromDeg;
+            ?(this.ordinaryNativeSamuraiBasicImpactBearing(playerId,rt)??
+              this.ordinaryNativeBeetleBasicImpactBearing(playerId,rt)):undefined) ?? fromDeg) : fromDeg;
       const ai = capture !== undefined && !r.outOfReach && !r.dodged && r.finalDamage > 0
         ? this.damageMob(mobId, r.finalDamage, kind, impactFromDeg, capture)
         : this.damageMob(mobId, r.finalDamage, kind, impactFromDeg);
@@ -4894,7 +4920,11 @@ export class WorldSim {
       /* The separately chosen private Salt encounter has real damage and
          corpse cleanup, but no XP, quest, party, or item settlement. Every
          other world still executes the original settlement unchanged. */
-      if (!this.privateSaltT3T4NoKillSettlement) this.settleKill(mobId, after.x, after.y);
+      if (!this.privateSaltT3T4NoKillSettlement) {
+        if(ordinaryV1TimedSkillLifeWorlds.has(this)&&this.roomId==='play'&&after===rt)
+          this.settleKill(mobId,after.x,after.y,after);
+        else this.settleKill(mobId, after.x, after.y);
+      }
       /* ★ WS-FND-135(P1):**标记待收** —— 修前击杀只把 `alive` 置 false,
          而 `mobHost.removeMob` / `aoi.unregisterMob` / `physics.remove` /
          `spawner.remove` 全仓**零调用** ⇒ 尸体永久留在三张表里:
@@ -4915,9 +4945,12 @@ export class WorldSim {
    * 从 `damageMob` 调用(见那里的注释说明为什么是那个位置)。
    * 返回 `ShareResult`,`null` 表示该怪不在 `MOB_BY_ID` 里(查不到等级/经验)。
    */
-  private settleKill(mobId: string, x: number, y: number): ShareResult | null {
+  private settleKill(mobId: string, x: number, y: number, nativeLife?:MobRuntime): ShareResult | null {
     const def = mobDefOf(mobId);
     if (def === undefined) return null;
+    // Optional historical feedback only. Capture the real native settlement
+    // source before the unchanged original share and archive bookkeeping.
+    const growth = nativeLife===undefined?null:this.pinOriginalNativeWildlifeGrowthNotice(mobId,nativeLife);
 
     /* 参与者 = 所有玩家,距离取与击杀点的平面距离。
      *
@@ -4935,6 +4968,7 @@ export class WorldSim {
         this.progresses.set(id, createProgress(id));
       }
       const p = this.progresses.get(id);
+      if (dist <= SHARE_RADIUS && p) growth?.remember(id,p);
       participants.push({
         playerId: id,
         distance: dist,
@@ -4971,6 +5005,7 @@ export class WorldSim {
         const list = this.pendingLevelUps.get(id) ?? [];
         for (const lu of ev.levelUps) list.push({ from: lu.from, to: lu.to });
         this.pendingLevelUps.set(id, list);
+        growth?.publish(id,ev,result);
       }
     }
 
@@ -5485,6 +5520,65 @@ export class WorldSim {
     const book = this.bossLedger.get(bossId);
     if (book === undefined) return [];
     return [...book].map(([playerId, damage]) => ({ playerId, damage }));
+  }
+
+  /** Original native wild-mob shared growth, not proof of personal combat,
+   * victory, a party admission, present level, persistence or delivery. */
+  private pinOriginalNativeWildlifeGrowthNotice(mobId:string,expected:MobRuntime) {
+    try {
+      const {grid,physics,mobHost,vitals,nativeObjAt,campList,campSeats}=this,frame=this.frameCount;
+      if(!ordinaryV1TimedSkillLifeWorlds.has(this)||this.roomId!=='play'||this.sizeCells!==512||
+          !this.nativeBasicWildlifeStockRandom||!this.collisionOn||nativeObjAt===null||campList===null||
+          !Number.isSafeInteger(frame)||frame<0||this.privateSaltT3T4NoKillSettlement||
+          mobHost.runtimeOf!==MobHost.prototype.runtimeOf)return null;
+      const life=mobHost.runtimeOf(mobId),sourceBody=physics.bodies.get(mobId),def=mobDefOf(mobId);
+      if(!life||life!==expected||!sourceBody||life.id!==mobId||sourceBody.id!==mobId||!def||life.def!==def||
+          life.alive||!Number.isFinite(life.hp)||life.hp>0)return null;
+      const biome=this.mobBiome.get(mobId),
+        index=campList.findIndex(c=>c.biome===biome&&c.x===life.anchorX&&c.y===life.anchorY),
+        camp=campList[index],seats=campSeats[index],occupied=seats?.filter(s=>s.id===mobId),seat=occupied?.[0];
+      if(!camp||!seats||occupied?.length!==1||!seat||seat.mobId!==def.id)return null;
+      const sourceCurrent=()=>this.roomId==='play'&&this.grid===grid&&this.physics===physics&&
+        this.mobHost===mobHost&&this.vitals===vitals&&this.nativeObjAt===nativeObjAt&&this.collisionOn&&
+        this.frameCount===frame&&this.campList===campList&&this.campSeats===campSeats&&
+        campList[index]===camp&&campSeats[index]===seats&&seats.includes(seat)&&
+        seats.filter(s=>s.id===mobId).length===1&&seat.id===mobId&&seat.mobId===def.id&&
+        life.anchorX===camp.x&&life.anchorY===camp.y&&this.mobBiome.get(mobId)===biome&&
+        physics.bodies.get(mobId)===sourceBody&&mobHost.runtimeOf(mobId)===life&&
+        life.def===def&&!life.alive&&Number.isFinite(life.hp)&&life.hp<=0;
+      if(!sourceCurrent())return null;
+      const actors=new Map<string,Readonly<{body:DynamicBody;player:PlayerVitals;before:PlayerProgress;level:number}>>();
+      return {
+        remember:(id:string,before:PlayerProgress)=>{
+          try{
+            const body=physics.bodies.get(id),player=vitals.get(id);
+            if(!sourceCurrent()||!body||!player||body===sourceBody||body.id!==id||player.id!==id||
+                !this.playerIds.has(id)||this.progresses.get(id)!==before||before.playerId!==id||
+                !Number.isSafeInteger(before.level)||before.level<1||
+                ![body.x,body.y,body.z,player.hp].every(Number.isFinite))return;
+            actors.set(id,{body,player,before,level:before.level});
+          }catch{/* Unknown feedback never changes the original share. */}
+        },
+        publish:(id:string,event:ReturnType<typeof gainExp>,result:ShareResult)=>{
+          try{
+            const known=actors.get(id);actors.delete(id);
+            if(!known||result.deduped||result.mobInstanceId!==mobId||!sourceCurrent()||
+                !this.playerIds.has(id)||physics.bodies.get(id)!==known.body||vitals.get(id)!==known.player||
+                known.before.level!==known.level||this.progresses.get(id)!==event.progress||
+                event.progress.playerId!==id||!Number.isFinite(event.gained)||event.gained<=0||
+                !Number.isSafeInteger(event.progress.level)||event.progress.level<=known.level)return;
+            const shares=result.entries.filter(e=>e.playerId===id);
+            if(shares.length!==1||!shares[0]?.inRadius||!Number.isFinite(shares[0].share)||shares[0].share<=0||
+                event.levelUps.length!==event.progress.level-known.level||
+                !event.levelUps.every((step,i)=>step.from===known.level+i&&step.to===step.from+1))return;
+            const notified=this.ordinaryNativeWildlifeGrowthNotices.get(life)??new WeakSet<PlayerVitals>();
+            if(notified.has(known.player))return;
+            notified.add(known.player);this.ordinaryNativeWildlifeGrowthNotices.set(life,notified);
+            this.pushNotice(id,`本次野外共享经验使你从 Lv.${known.level} 升至 Lv.${event.progress.level}。`);
+          }catch{/* The optional historical notice cannot suppress original growth. */}
+        },
+      };
+    }catch{return null;}
   }
 
   /** ★ WS-FND-238:给某位玩家排一句话(写口只有世界侧自己用,没有对外写口)。 */
@@ -10686,6 +10780,81 @@ export class WorldSim {
     return rings.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
   }
 
+  /** Optional historical feedback only. Capture the exact old native
+   * ambush and actual affected body before the unchanged applyBlind call. */
+  private prepareOrdinaryNativeTanukiBlindNotice(
+    blind:ReturnType<typeof collectEventBlinds>[number],
+    p:Readonly<{id:string;x:number;y:number;z:number}>,
+  ):((after:number)=>void)|null {
+    try{
+      if(this.roomId!=='play'||this.sizeCells!==512||!ordinaryV1TimedSkillLifeWorlds.has(this)||
+          !this.nativeBasicWildlifeStockRandom||!this.collisionOn||!this.mobsOn||this.nativeObjAt===null||
+          !Number.isSafeInteger(this.frameCount)||this.frameCount<0||!tickDueAtRate(this.frameCount,MOB_AI_RATE_HZ))return null;
+      const {grid,physics,mobHost,vitals,campList,campSeats}=this,frame=this.frameCount;
+      const life=mobHost.runtimeOf(blind.attackerId),def=mobDefOf('mob_tanuki');
+      if(!campList||!life||!def||life.def!==def||mobDefOf(life.id)!==def||!life.alive||
+          !Number.isFinite(life.hp)||life.hp<=0||life.id!==blind.attackerId||
+          this.mobBiome.get(life.id)!=='SAKURA'||life.mem.disguise!==0||
+          life.mem.revealedAt!==1||life.mem.mistThrown!==1||life.mem.blindSec!==blind.sec||
+          !Number.isFinite(blind.sec)||blind.sec<=0||blind.warn.kind!==WarnShape.CIRCLE||
+          blind.warn.cx!==life.x||blind.warn.cy!==life.y)return null;
+      const places=campList.flatMap((c,index)=>c.biome==='SAKURA'&&
+        (c.region==='sakura'||c.region==='bamboo')&&c.tier!==0&&
+        c.x===life.anchorX&&c.y===life.anchorY?[index]:[]);
+      if(places.length!==1)return null;
+      const index=places[0]!,camp=campList[index]!,seats=campSeats[index],
+        occupied=seats?.filter(s=>s.id===life.id),seat=occupied?.[0];
+      if(!seats||occupied?.length!==1||!seat||seat.mobId!==def.id)return null;
+      const region=this.regionLookup(Math.floor(life.x),Math.floor(life.y));
+      if(region!=='sakura'&&region!=='bamboo')return null;
+      const sourceBody=physics.bodies.get(life.id),body=physics.bodies.get(p.id),player=vitals.get(p.id);
+      if(!sourceBody||!body||!player||sourceBody===body||sourceBody.id!==life.id||body.id!==p.id||
+          player.id!==p.id||!this.playerIds.has(p.id)||this.isPlayerAfk(p.id)||player.downed||
+          !Number.isFinite(player.hp)||player.hp<=0||
+          ![sourceBody.x,sourceBody.y,sourceBody.z,body.x,body.y,body.z].every(Number.isFinite)||
+          Math.abs(sourceBody.x-life.x)>1e-6||Math.abs(sourceBody.y-life.y)>1e-6||
+          body.x!==p.x||body.y!==p.y||body.z!==p.z)return null;
+      const emits=mobHost.frameEmits,ticks=this.lastMobTicks,
+        events=emits.filter(e=>e.source===life.id&&e.kind==='tanuki_ambush'),
+        matches=ticks.filter(t=>t.id===life.id),event=events[0],beat=matches[0];
+      if(events.length!==1||!event||matches.length!==1||!beat||beat.error!==null)return null;
+      const sx=sourceBody.x,sy=sourceBody.y,sz=sourceBody.z,before=player.blindSec;
+      if(!Number.isFinite(before)||before<0||before>=blind.sec||vitals.blindOf(p.id)!==before||
+          this.ordinaryNativeTanukiBlindNotices.get(life)?.has(player))return null;
+      const same=()=>this.grid===grid&&this.physics===physics&&this.mobHost===mobHost&&this.vitals===vitals&&
+        this.frameCount===frame&&this.campList===campList&&this.campSeats===campSeats&&
+        campList[index]===camp&&camp.biome==='SAKURA'&&(camp.region==='sakura'||camp.region==='bamboo')&&camp.tier!==0&&
+        campSeats[index]===seats&&seats.filter(s=>s.id===life.id).length===1&&
+        seats.includes(seat)&&seat.id===life.id&&seat.mobId===def.id&&this.mobBiome.get(life.id)==='SAKURA'&&
+        life.anchorX===camp.x&&life.anchorY===camp.y&&mobHost.runtimeOf(life.id)===life&&life.def===def&&
+        life.alive&&Number.isFinite(life.hp)&&life.hp>0&&life.mem.disguise===0&&life.mem.revealedAt===1&&
+        life.mem.mistThrown===1&&life.mem.blindSec===blind.sec&&
+        life.x===blind.warn.cx&&life.y===blind.warn.cy&&physics.bodies.get(life.id)===sourceBody&&
+        sourceBody.x===sx&&sourceBody.y===sy&&sourceBody.z===sz&&physics.bodies.get(p.id)===body&&
+        body.x===p.x&&body.y===p.y&&body.z===p.z&&this.playerIds.has(p.id)&&!this.isPlayerAfk(p.id)&&
+        vitals.get(p.id)===player&&!player.downed&&Number.isFinite(player.hp)&&player.hp>0&&
+        mobHost.frameEmits===emits&&emits.filter(e=>e.source===life.id&&e.kind==='tanuki_ambush').length===1&&
+        emits.includes(event)&&this.lastMobTicks===ticks&&ticks.filter(t=>t.id===life.id).length===1&&
+        ticks.includes(beat)&&beat.error===null;
+      if(!same())return null;
+      let used=false;
+      return (after)=>{
+        if(used)return;
+        used=true;
+        try{
+          if(!same()||!Number.isFinite(after)||after!==Math.max(before,blind.sec)||after<=before||
+              player.blindSec!==after||vitals.blindOf(p.id)!==after)return;
+          const notified=this.ordinaryNativeTanukiBlindNotices.get(life)??new WeakSet<PlayerVitals>();
+          if(notified.has(player))return;
+          notified.add(player);this.ordinaryNativeTanukiBlindNotices.set(life,notified);
+          // This was an actual earlier status event, not remaining-time or
+          // a claim that the current connection displayed the notice.
+          this.pushNotice(p.id,'幻叶小狸猫的迷雾使你致盲。致盲期间，打怪超过贴身距离会落空。');
+        }catch{ /* Lost optional evidence never changes the old blind event. */ }
+      };
+    }catch{return null;}
+  }
+
   /**
    * 把本帧活跃生物产出的预警几何与玩家位置对照并结算。
    *
@@ -10783,9 +10952,11 @@ export class WorldSim {
     for (const b of blindEvents) {
       for (const p of players) {
         if (!warnHitsPlayer(b.warn, p.x, p.y, p.z)) continue;
-        this.vitals.applyBlind(p.id, b.sec);
+        const notice=this.prepareOrdinaryNativeTanukiBlindNotice(b,p);
+        const appliedBlind=this.vitals.applyBlind(p.id, b.sec);
         this.lastBlindsApplied += 1;
         this.bus.emit('player_blinded', { playerId: p.id, by: b.attackerId, sec: b.sec }, b.attackerId);
+        notice?.(appliedBlind);
       }
     }
 

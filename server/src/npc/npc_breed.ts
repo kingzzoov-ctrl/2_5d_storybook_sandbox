@@ -1053,6 +1053,59 @@ export function confirmsCurrentOrdinaryNewborn(
   } catch { return false; }
 }
 
+/** Confirm the same already-born child for the original near-world gathering
+ * reservation only. It may already have a saved brain. Never turn a parent,
+ * seat successor, archived ID, or an unreadable native file into a worker. */
+export function confirmsOriginalOrdinaryBornChildGather(
+  store: LivingWorldStore, conn: SqlConnection, roomId: string, npcId: string, bornAtMs: number,
+): boolean {
+  return confirmsOriginalOrdinaryBornChildPhase(store, conn, roomId, npcId, bornAtMs, false);
+}
+
+/** The same original child proof in the native meal's actual root phase.
+ * This is only a reader; neither it nor the gather proof begins a root. */
+export function confirmsOriginalOrdinaryBornChildMeal(
+  store: LivingWorldStore, conn: SqlConnection, roomId: string, npcId: string, bornAtMs: number, active: boolean,
+): boolean {
+  return confirmsOriginalOrdinaryBornChildPhase(store, conn, roomId, npcId, bornAtMs, active);
+}
+
+function confirmsOriginalOrdinaryBornChildPhase(
+  store: LivingWorldStore, conn: SqlConnection, roomId: string, npcId: string, bornAtMs: number, active: boolean,
+): boolean {
+  const phase = () => ordinaryBornArchivePorts.get(store)?.strictNativeNode === true &&
+    sameBoundOrdinaryBirthPhase(store, roomId, conn, active);
+  try {
+    if (!birthNpcIdPattern.test(npcId) || !Number.isSafeInteger(bornAtMs) || bornAtMs < 0 || !phase()) return false;
+    const schema = originalNativeRetireSchema(store, conn, roomId, active);
+    if (schema === 'unknown') return false;
+    const dataVersion = conn.get('PRAGMA main.data_version', [])?.data_version;
+    const schemaVersion = conn.get('PRAGMA main.schema_version', [])?.schema_version;
+    if (typeof dataVersion !== 'number' || !Number.isSafeInteger(dataVersion) ||
+        typeof schemaVersion !== 'number' || !Number.isSafeInteger(schemaVersion)) return false;
+    const cold = schema === 'current'
+      ? ' AND NOT EXISTS (SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=n.npc_id)' : '';
+    const select = () => conn.get("SELECT n.npc_id,n.room_id,n.stage,n.state_json,n.parents_json FROM main.npcs n" +
+      " WHERE n.npc_id=? AND n.room_id=? AND n.stage='CHILD'" +
+      ' AND NOT EXISTS (SELECT 1 FROM main.npc_genealogy WHERE npc_id=n.npc_id)' + cold, [npcId, roomId]);
+    const row = select();
+    if (row === undefined || row.npc_id !== npcId || row.room_id !== roomId || row.stage !== 'CHILD' ||
+        typeof row.state_json !== 'string' || typeof row.parents_json !== 'string') return false;
+    const state: unknown = JSON.parse(row.state_json), parents: unknown = JSON.parse(row.parents_json);
+    if (!isRecord(state) || !isRecord(state.breed) || !Array.isArray(parents) || parents.length !== 2 ||
+        readBreedState(state).bornAtMs !== bornAtMs) return false;
+    const birth = parseForwardBirth(state.breed.nativeBirthV1, roomId);
+    if (!birth || birth.birthNpcId !== npcId || birth.bornAtMs !== bornAtMs ||
+        !birth.parents.every((p, i) => p.seatId === parents[i])) return false;
+    const again = select();
+    return again !== undefined && again.npc_id === row.npc_id && again.room_id === row.room_id &&
+      again.stage === row.stage && again.state_json === row.state_json && again.parents_json === row.parents_json &&
+      originalNativeRetireSchema(store, conn, roomId, active) === schema &&
+      conn.get('PRAGMA main.data_version', [])?.data_version === dataVersion &&
+      conn.get('PRAGMA main.schema_version', [])?.schema_version === schemaVersion && phase();
+  } catch { return false; }
+}
+
 /** Read the same original birth's current adult in the claimed native phase.
  * Both original cold stores must be absent. Asking for traits is optional. */
 function readCurrentOrdinaryBornAdult(
@@ -1316,6 +1369,29 @@ export function readOriginalOrdinaryComponentFamilyBasis(
         conn.get('PRAGMA main.schema_version', [])?.schema_version !== schemaVersion || !idle()) return null;
     return Object.freeze({ stamp: own.stamp, stage, components, parents });
   } catch { return null; }
+}
+
+/** Already earned progress which the original attached child has not yet
+ * checkpointed. Undefined means no selected warm pending progress, null is
+ * an unresolved original person; neither is a new grant or a live-row write. */
+export type OriginalBornExitProgress = Readonly<Pick<NpcRow, 'level' | 'xp' | 'classes'>>;
+export type OriginalBornExitProjection = (row: NpcRow) => OriginalBornExitProgress | null | undefined;
+
+/** Consume the internal original child's checkpoint projection only inside a
+ * real selected ordinary marked ADULT exit. The original archive (and its
+ * outer transaction) owns any change to history; never clear the warm delta. */
+export function originalBornExitProgress(
+  store: LivingWorldStore, row: NpcRow, projection?: OriginalBornExitProjection,
+): OriginalBornExitProgress {
+  if (projection === undefined || row.stage !== 'ADULT') return row;
+  const conn = birthArchiveConnection(store, row.roomId), birth = readForwardResidentBirth(row);
+  if (conn === undefined || birth === undefined || ordinaryBornArchivePorts.get(store)?.strictNativeNode !== true)
+    return row;
+  const progress = projection(row);
+  if (progress === undefined) return row;
+  if (progress === null || !confirmsOriginalOrdinaryBornHotWork(store, conn, row.roomId,
+      row.npcId, birth.bornAtMs, true)) throw Error('Original born exit progress unresolved');
+  return progress;
 }
 
 /** The two existing transitions still use the original archive operation in their outer transaction. */
@@ -1839,6 +1915,7 @@ function nativeRetirementInputs(
  */
 export function retireDue(
   store: LivingWorldStore, port: BreedWorldPort, roomId: string, nowMs: number, rng: () => number,
+  originalExitProjection?: OriginalBornExitProjection,
 ): RetireResult {
   const result: RetireResult = { retired: [], skipped: [] };
   const nativeRoom = birthArchiveConnection(store, roomId);
@@ -1876,6 +1953,8 @@ export function retireDue(
           requireOriginalActive();
           if (current === null) return null;
           const { row, heirs, bequest } = current;
+          const progress = strictNative ? originalBornExitProgress(store, row, originalExitProjection) : row;
+          requireOriginalActive();
           bequeath(store, row, heirs, bequest, strictNative ? requireOriginalActive : undefined);
           if (native !== undefined && (native.isTransactionActive?.() !== true ||
               native.get('SELECT 1 FROM main.npc_inventory WHERE npc_id=? LIMIT 1', [row.npcId]) !== undefined)) {
@@ -1885,8 +1964,8 @@ export function retireDue(
             npcId: row.npcId,
             roomId: row.roomId,
             name: row.name,
-            level: row.level,
-            classes: { ...row.classes },
+            level: progress.level,
+            classes: { ...progress.classes },
             parents: [...row.parents],
             children: childrenOf(store, row),
             bequest,

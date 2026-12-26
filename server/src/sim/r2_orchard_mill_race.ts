@@ -79,7 +79,11 @@ export function mountOrchardRaces(w: WorldSim, hold: (value: boolean) => void, l
     return Object.freeze({ flow, drop, frame: w.frame });
   }
   const current=(side:OrchardWheel)=>original[side]();
-  if(loadedAuthority===undefined)return Object.freeze({original:current,stroke});
+  if(loadedAuthority===undefined){
+    const brakeOnly:Readonly<{original:typeof current;stroke:typeof stroke;loaded?:never}>=
+      Object.freeze({original:current,stroke});
+    return brakeOnly;
+  }
   // Both paths share this exact world's solver, wet restore and frame budget.
   const loaded=bindOrchardLoadedShaft(loadedAuthority,{current,frame:()=>w.frame,pulse:stroke});
   return Object.freeze({original:current,stroke:(side:OrchardWheel)=>loaded.blocked()?null:stroke(side),loaded});

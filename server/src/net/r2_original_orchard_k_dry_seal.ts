@@ -193,7 +193,7 @@ export function bindOriginalKDrySeal<S>(host:OriginalKDrySealOwner<S>,version:ty
   function readyToRelease(root:OriginalKDryRoot){
     return busy&&certified!==undefined&&held===certified&&certified.root===root&&root.connection===sql;
   }
-  function releaseHeld(c:Held<S>){
+  function releaseHeld(c:Held<S>):boolean{
     certified=c;
     let cleared=false;
     try{
