@@ -5,11 +5,12 @@ import { advanceOriginalFormalRoomConstruction,buildWithOriginalFormalRoomClock,
 import { bindDawnBench, type DawnBenchAuthority } from './r2_dawn_bench.ts';
 import { RoomRuntime, type TrustedVisitLanding } from './room.ts';
 import { SqliteDb, assertNotK8T1DryAllocationForOldLowlands, hasOriginalNodeSqliteAdapter,
-  mustHoldOriginalFormalLowlandsOutsideService, type SqlConnection } from '../db/driver.sqlite.ts';
+  mustHoldOriginalFormalLowlandsOutsideService, readOriginalNodeSqliteNativeTransactionActive, type SqlConnection } from '../db/driver.sqlite.ts';
 import { exactOriginalCreekWitnessTable as exactOriginalDawnPageTable,
   pinOriginalCreekWitnessFile } from '../db/r2_native_creek_witness_schema.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { CHUNK_W } from '../world/chunk.ts';
+import { BodyState, RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import { ORIGINAL_DAWN_HEIGHT,ORIGINAL_DAWN_SITES,ORIGINAL_DAWN_WIDTH,type OriginalDawnBoard,
   type OriginalDawnFoot } from '../../../shared/types/r2_original_dawn_play.ts';
@@ -138,6 +139,26 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     return tile.elev===Elevation.GROUND&&tile.base===BaseFluid.GRASS&&tile.floor===2&&tile.obj===0&&
        !losBlocked(body.x,body.y,tx+.5,ty+.5,(xx,yy)=>(xx!==tx||yy!==ty)&&(!inside(xx,yy)||isSolidObj(world.blockAt(xx,yy))));
   }
+  /** Selected formal D0 only. An accepted jump changes vz before z, and
+   * a carried or downed body can still occupy a dry station. Keep reads,
+   * movement and old room editions separate from a new site interaction. */
+  function pinDawnFoot(a:NonNullable<ReturnType<typeof own>>){
+    if(exclusiveConstruction===undefined)return (_inside:boolean)=>true;
+    const {actor,body:{x,y}}=a,{physics,frame,grid,fluid}=world,body=physics.bodies.get(actor);
+    const state=runtime.state,tick=state.meta.tick,member=runtime.pinNativeDawnPostalActor(roomDb,world,actor);
+    const life=world.vitals.get(actor);
+    return (active:boolean)=>{
+      const v=world.vitalsOf(actor);
+      return !closed&&db.isTransactionActive?.()===active&&readOriginalNodeSqliteNativeTransactionActive(db)===active&&
+        SqliteDb.prototype.connection.call(roomDb)===db&&member?.()===true&&runtime.state===state&&state.meta.tick===tick&&
+        world.physics===physics&&world.frame===frame&&world.grid===grid&&world.fluid===fluid&&world.terrainCollision&&
+        life?.id===actor&&world.vitals.get(actor)===life&&!!v&&Number.isFinite(v.hp)&&v.hp>0&&!v.downed&&
+        !world.isPlayerAfk(actor)&&body?.id===actor&&physics.bodies.get(actor)===body&&body.x===x&&body.y===y&&
+        body.z===0&&body.vz===0&&body.radius===RADIUS_PLAYER&&body.state===BodyState.NORMAL&&
+        world.bodyStateOf(actor)===BodyState.NORMAL&&body.carriedBy===null&&body.carrying===null&&
+        physics.groundZAt(x,y)===0&&!physics.isBlockedAt(x,y,body.radius);
+    };
+  }
   /** Real native D0 body and same-frame view for the optional original
    * formal gameplay consumer. Not an admission, position input, or site rule. */
   function originalDawnPhoneState(s:S,withBoard:boolean):Readonly<{foot:OriginalDawnFoot;board:OriginalDawnBoard|null}>|null{
@@ -165,7 +186,8 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       };
       if(!current())return null;
       const vitals=world.vitalsOf(id),canAct=!!vitals&&vitals.hp>0&&!vitals.downed;
-      const reachable=Object.freeze(canAct?ORIGINAL_DAWN_SITES.filter(site=>at(actor.body,site)):[]);
+      const footCurrent=pinDawnFoot(actor),settled=footCurrent(false);
+      const reachable=Object.freeze(canAct&&settled?ORIGINAL_DAWN_SITES.filter(site=>at(actor.body,site)):[]);
       const foot:OriginalDawnFoot=Object.freeze({tick,x,y,canAct,reachable});
       let board:OriginalDawnBoard|null=null;
       if(withBoard){
@@ -182,7 +204,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       }
       const last=own(s); // Same actual owner/visit after preparing the read.
       const afterVitals=world.vitalsOf(id);
-      return last?.actor===id&&last.visit===actor.visit&&current()&&
+      return last?.actor===id&&last.visit===actor.visit&&current()&&footCurrent(false)===settled&&
         (!!afterVitals&&afterVitals.hp>0&&!afterVitals.downed)===canAct?Object.freeze({foot,board}):null;
     }catch{return null;}
   }
@@ -243,8 +265,20 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     try {
       const reply=db.transaction(()=>{
         const a=own(s);if(!a)return no('no-current-dawn-seat');
+        const foot=pinDawnFoot(a);
         const m=state(a.actor), advance=(phase:number,path:PathChoice|null=m.route)=>{
-          savePlain(a.actor,phase,path);return view({phase,route:path,pending:null},s,a);
+          const site=command==='inspect-fountain'?'bucket':'briefing';
+          if(exclusiveConstruction!==undefined&&(!foot(true)||!at(a.body,site)))return no('wrong-stage-or-physical-site');
+          savePlain(a.actor,phase,path);
+          const result=view({phase,route:path,pending:null},s,a);
+          if(exclusiveConstruction!==undefined){
+            // Workshop eligibility is external. Recheck the exact owner,
+            // position and written row after it, still in the same root.
+            const current=own(s),saved=state(a.actor);
+            if(current?.actor!==a.actor||current.visit!==a.visit||saved.phase!==phase||saved.route!==path||
+               saved.pending!==null||!at(a.body,site)||!foot(true))throw Error('Changed original Dawn station');
+          }
+          return result;
         };
         if(m.pending)return pending();
         if(command==='inspect-fountain'&&at(a.body,'bucket')){
@@ -293,6 +327,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       if(!a)return no('no-current-dawn-seat');
       const member=runtime.members.get(a.actor), physics=world.physics, body=physics.bodies.get(a.actor);
       if(!member?.connected||member.userId!==a.actor||body?.id!==a.actor)return no('no-current-dawn-seat');
+      const foot=pinDawnFoot(a);
       const sceneState=runtime.state, tick=sceneState.meta.tick, frame=world.frame, roomStatus=runtime.status;
       const hasBoundary=(active:boolean)=>db.isTransactionActive?.()===active;
       const pinnedBody=(active:boolean)=>{
@@ -303,7 +338,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
           p!==null&&p.x===a.body.x&&p.y===a.body.y&&p.z===a.body.z?p:null;
       };
       const nativeSite=(active:boolean)=>{
-        const p=pinnedBody(active);return p!==null&&at(p,site);
+        const p=pinnedBody(active);return p!==null&&at(p,site)&&foot(active);
       };
       const currentSeat=(active:boolean)=>{
         if(!hasBoundary(active))return null;
@@ -343,6 +378,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       if(!a)return no('no-current-dawn-seat');
       const member=runtime.members.get(a.actor), body=world.physics.bodies.get(a.actor);
       if(!member?.connected||!body||body.id!==a.actor)return no('no-current-dawn-seat');
+      const foot=pinDawnFoot(a);
       const seatAt=(inside:boolean)=>{
         if(db.isTransactionActive?.()!==inside)return null;
         const now=own(s);
@@ -351,7 +387,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       };
       const dispatchAt=(inside:boolean)=>{
         const now=seatAt(inside);
-        return now&&at(now.body,'dispatch')?now:null;
+        return now&&at(now.body,'dispatch')&&foot(inside)?now:null;
       };
       const postalHeld=(m:OpeningState)=>m.phase===3&&m.route==='postal'&&m.pending===null;
       if(!outerBoundary())return no('opening-needs-outer-transaction');
@@ -394,7 +430,8 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
           runtime.state===stateNow&&runtime.state.meta.tick===tick&&world.frame===frame&&world.grid===grid&&world.fluid===fluid&&
           p!==null&&p.x===a.body.x&&p.y===a.body.y&&p.z===a.body.z;
       };
-      const sameRelay=(inside:boolean)=>sameNative(inside)&&at(a.body,'relay');
+      const foot=pinDawnFoot(a);
+      const sameRelay=(inside:boolean)=>sameNative(inside)&&at(a.body,'relay')&&foot(inside);
       const actualPage=()=>{
         if(!exactOriginalDawnPageTable(db,'r2_dawn_opening_v1',dawnOpeningDdl,true,true))
           throw Error('Unknown original Dawn postal journal');
@@ -461,9 +498,10 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
           member()&&file(inside)&&db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&readChanges()===n&&
           db.isTransactionActive?.()===inside;
       };
-      const dispatch=()=>{
+      const foot=pinDawnFoot(first);
+      const dispatch=(inside=false)=>{
         const v=world.vitalsOf(actor);
-        return !!v&&Number.isFinite(v.hp)&&v.hp>0&&!v.downed&&at(first.body,'dispatch');
+        return !!v&&Number.isFinite(v.hp)&&v.hp>0&&!v.downed&&at(first.body,'dispatch')&&foot(inside);
       };
       const currentIdle=(n:number)=>{
         if(!outerBoundary())return null;
@@ -493,13 +531,13 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       // and COMMIT. The original file/data-version and actual member pin are
       // rechecked in the outer snapshot on both sides of this exact CAS.
       db.transaction(()=>{
-        if(!sameNative(true,changes)||!dispatch())throw Error('Changed original postal return source');
+        if(!sameNative(true,changes)||!dispatch(true))throw Error('Changed original postal return source');
         const before=actualPage();
         if(before?.phase!==3||before.route!=='postal'||before.pending!==null)
           throw Error('Original postal letter is not held by this actor');
         if(db.run(`UPDATE main.r2_dawn_opening_v1 SET phase=2,route=NULL WHERE ${pred}
           AND phase=3 AND route='postal' AND pending IS NULL`,key(actor)).changes!==1||
-           !returned(actualPage())||!dispatch()||!sameNative(true,changes+1))
+           !returned(actualPage())||!dispatch(true)||!sameNative(true,changes+1))
           throw Error('Unconfirmed original postal return');
       });
       const now=currentIdle(changes+1),page=actualPage();
