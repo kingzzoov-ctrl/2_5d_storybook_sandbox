@@ -43,6 +43,8 @@ V7 · [本人高岸路线复核](R2-STEPS-STORY.md#r2-que-04)修复原快照读�
 V7 · [河原新档的居民与停写](R2-ORCHARD-NATIVE-RESIDENTS.md)新增同访可见成人的服务端读口，可另选[河原四岗首班](R2-ORCHARD-DAY-SHIFTS.md)查在岗，尚未投影到手机。试转异常时不发本人单，试转版暂不启用。
 ## 1 体验验收(「玩家看到什么」的硬标准)
 
+V7 · [河原本人撤单与重签](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#河原本人撤单与重签)允许首磨前保留原五粒重新登记。
+
 V7 · [首磨断线后的原单恢复](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#confirmed-stroke-after-disconnection)覆盖同访重绑和永久撤权清理。
 
 V7 · [溪湾首次见证](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md)要求三处水尺均到工作水位，退回底水时保留出工记录。仅限 R2 服务端，普通入口无变化。
@@ -99,6 +101,8 @@ G30 / G35 · 河原新专库可封存完整名册、核首次实写与终存。�
 | 地形**渲染与设计图** | ✅ 2026-11-26 | `shared/world/design.ts` 192×192 十一区;`terrain_vcolor` 按材质着色;`WS-FND-180/181` |
 
 ### 2.2 差距(按「挡不挡 V1..V7」排序)
+
+G30 · 河原个人章在登记前阻止不可逆扣粮，允许撤销未付款的原签后重签。只限同访原批，未联验。
 
 G35 · 河原原单已提交、磨轴待发时已解除对退役连接的授权依赖。三房停写和恢复仍待集中联验。
 
@@ -215,6 +219,8 @@ M7 · 先核撤权后原单、过门两岸终存与重复清理，再核重启�
 
 M5 · 两端读数按人、访次、实水验收。接下来核两轮不同负载、保留种子与本人交托。
 ## 3 路线图(里程碑 + 可机检验收 + 并行车道)
+
+M5 / M7 · 核对[河原本人撤单与重签](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#河原本人撤单与重签)的 J 分签、第三段修订和两张同签原秤，不合并已付款的不同订单。
 
 M5 / M7 · 按[首磨断线后的原单恢复](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#confirmed-stroke-after-disconnection)区分已提交、发轴后中断和真实回滚，分别复核库存和水功。
 

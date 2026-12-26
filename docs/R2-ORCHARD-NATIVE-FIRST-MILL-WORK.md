@@ -13,6 +13,18 @@
 
 ## Boundaries
 
+### 河原本人撤单与重签
+
+仅适用 [#845 的独立新私档](R2-STEPS-STORY.md#r2-que-04)。[个人章登记表](../server/src/quests/r2_orchard_first_chapter.ts)在装配时新建 `r2_orchard_own_first_chapter_v2`。每个访次仍是四段，第三段允许追加修订。旧档不迁移，普通首磨和 K 不读取这张表。以下是待联验的操作顺序。
+
+1. 在 G 签到，到 H/F 看水、同日查两台制动并登记勘验。按[田间循环](R2-ORCHARD-CROP-CYCLE.md)取得可查来历的五粒麦。若在 G 签到前已分签，先到 J 撤销未磨的旧单，再签新单。
+2. 在 J 等禾子到岗。经 `firstWheat.crops.grainReservation.reserve(s,"jA")` 分签，用 `internal.orchardPersonalChapter.registerOwnLoads(s,"fileA")` 登记第三段。另在缺少第三段时尝试实磨，核对没有启动水轮、扣料或出粉。
+3. 要撤销未动工的一单，在原 J 使用 `cancel(s,"jA","cancelA")`，再 `reserve(s,"jB")`。此时 A 已撤，B 未登记，`thisVisit` 仍列出第三段，但两单均不能磨。用新请求 `registerOwnLoads(s,"fileB")` 明确改签。必须是本人同访，A 的撤销帧不早于登记、不晚于 B 签发，A 的两秤均无实付。首拾请求、原袋摘要、五个单位及次序逐项相同。旧请求只读本人当前进度，不能把 B 改回 A。
+4. 在西磨以 `firstMill.grind(s,"jB","mill1","west")` 交第一份。去另一台在后续帧以 `workAndFileOwnOrchardSecondMill(s,{wheel:"east",millRequest:"mill2",chapterRequest:"file4"})` 交第二份。两侧可以对调。核实 5 → 3 → 1 粒麦和两份粉，只出现四段本人记录。
+5. 另做反例。换访、同数换粮、已实磨一侧、同号跨段都不能改签。实磨一侧后撤单只释放未用材料，无法继续本访的另一侧，不能退款或拼接两张签单。已出粉但章结果不明时，分别查秤和章，核对原双秤后可用 `witnessOwnMills` 补登记，不再扣粮。断线时按下节处理。
+
+检查[原宿主装配](../server/src/net/r2_lowlands_runtime.ts)的 `currentJ` 时区分新扣料与历史凭据。每次新支付都要在真实事务中核对当前第三段和整张有效分签。恢复旧单沿用原回执，不以未登记的新签替代。
+
 ### Confirmed stroke after disconnection
 
 If SQLite has committed but the original shaft has not yet been published, the retired connection still identifies the staged load. Only the verified current holder of that same visit or the permanent-revocation cleanup path can finish it. The [product owner](../server/src/net/r2_orchard_native_mill_product.ts) checks the pinned receipt, cold bag and unchanged original live plan before authorizing that one synchronous shaft publication. The [shaft](../server/src/net/r2_orchard_mills.ts) still checks the actual original operator. A changed body or bag keeps the three-room writer paused.
