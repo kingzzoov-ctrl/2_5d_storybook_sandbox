@@ -1,7 +1,9 @@
 /**
  * 16 位故事居民的原画立牌(`docs/CR-DRAFT-NPC-LOOK.md` S1:D2=A 保持原画,走整图路径)。
  *
- * 图是 `assets/npc/<居民 id>.png`:四视图的正面抠底、裁掉留白、缩到 256 像素高,姿势保持原画。
+ * 图是 `assets/npc/<居民 id>.png`:四视图的正面抠底、裁掉留白、缩到 256 像素高,造型保持原画。
+ * 四视图的 T 字只是设计时方便看造型,进游戏要自然站姿:8 张已把两臂从肩部放下(cocoa、lighthouse、gingerling、
+ * mushroom_girl、painter、postman、tick、watchman),其余 8 张仍是 T 字,待补。
  * 只在客户端按 id 对上,线上格式与 `shared/**` 都不动;名单外的居民照旧走图集格。
  * 图裁到了包围盒,所以脚底就是图的下边缘。
  */
