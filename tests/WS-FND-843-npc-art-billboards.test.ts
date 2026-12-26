@@ -1,5 +1,7 @@
 /**
- * WS-FND-843:16 位故事居民的原画立牌(`docs/CR-DRAFT-NPC-LOOK.md` S1,D2=A 保持原画)。
+ * WS-FND-843:故事居民的原画立牌(`docs/CR-DRAFT-NPC-LOOK.md` S1,D2=A 保持原画)。
+ * 只收自然站姿的原画:T 字设定图是设计时看造型用的(用户 2026-12-26),不进游戏;
+ * 还没有自然站姿图的居民先走图集。
  *
  * 前半段是行为判据(名单、取图路径、缩放、脚底对齐、图片本身);
  * 后半段钉接线:`boot.ts` 的立牌路径要浏览器才能跑,这里只能按源码文本钉,
@@ -11,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { ATLAS_ANCHOR_Y } from '../client/src/stage/assembly_math.ts';
 import {
-  NPC_ART_CENTER_Y, NPC_ART_HEIGHT_RATIO, npcArtScale, npcArtUrl,
+  NPC_ART_CENTER_Y, NPC_ART_HEIGHT_RATIO, NPC_ART_IDS, npcArtScale, npcArtUrl,
 } from '../client/src/stage/npc_art.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,21 +28,29 @@ const artIds = readdirSync(join(ROOT, 'assets/npc'))
   .map((f) => f.slice(0, -4))
   .sort();
 
-test('FND843-1 原画与 16 位故事居民一一对应,取图路径按居民编号', () => {
+test('FND843-1 名单与素材一一对应且都是故事居民,其余居民不走整图', () => {
   const story = [...code('server/src/npc/story_npcs.ts').matchAll(/\bid: *'(npc_[a-z0-9_]+)'/g)]
     .map((m) => m[1]!)
     .sort();
   eq(story.length, 16, '前提:故事居民 16 位');
-  eq(artIds, story, 'assets/npc 里的文件名与故事居民编号一致');
-  for (const id of artIds) eq(npcArtUrl(id), `npc/${id}.png`, `${id} 走整图`);
-  for (const id of ['npc_mayor', 'npc_carpenter', '']) eq(npcArtUrl(id), null, `「${id}」没有原画,仍走图集`);
+  eq([...NPC_ART_IDS].sort(), artIds, '名单与 assets/npc 里的文件一一对应');
+  eq(artIds.length, 8, '现有自然站姿原画 8 张(每补一张加一)');
+  for (const id of artIds) {
+    ok(story.includes(id), `${id} 是故事居民`);
+    eq(npcArtUrl(id), `npc/${id}.png`, `${id} 走整图`);
+  }
+  for (const id of [...story.filter((s) => !artIds.includes(s)), 'npc_mayor', 'npc_carpenter', '']) {
+    eq(npcArtUrl(id), null, `「${id}」没有原画,仍走图集`);
+  }
 });
 
-test('FND843-2 图片是缩好的带透明通道小图(高 256,RGBA)', () => {
+test('FND843-2 图片是缩好的带透明通道小图(高 256,RGBA),且不是 T 字图', () => {
   for (const id of artIds) {
     const png = readFileSync(join(ROOT, 'assets/npc', `${id}.png`));
     eq(png.readUInt32BE(20), 256, `${id} 高 256(原尺寸大图不许进包)`);
     eq(png[25], 6, `${id} 是 RGBA(不带米白底色块)`);
+    /* 裁到包围盒后,T 字图两臂平举、宽约为高的 0.75;自然站姿在 0.5 以下。 */
+    ok(png.readUInt32BE(16) <= 256 * 0.6, `${id} 是自然站姿(实际宽 ${png.readUInt32BE(16)})`);
   }
 });
 

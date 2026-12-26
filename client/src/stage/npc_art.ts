@@ -1,9 +1,10 @@
 /**
- * 16 位故事居民的原画立牌(`docs/CR-DRAFT-NPC-LOOK.md` S1:D2=A 保持原画,走整图路径)。
+ * 故事居民的原画立牌(`docs/CR-DRAFT-NPC-LOOK.md` S1:D2=A 保持原画,走整图路径)。
  *
  * 图是 `assets/npc/<居民 id>.png`:四视图的正面抠底、裁掉留白、缩到 256 像素高,造型保持原画。
- * 四视图的 T 字只是设计时方便看造型,进游戏要自然站姿:8 张已把两臂从肩部放下(cocoa、lighthouse、gingerling、
- * mushroom_girl、painter、postman、tick、watchman),其余 8 张仍是 T 字,待补。
+ * 四视图的 T 字只是设计时方便看造型,进游戏要自然站姿,所以名单只收两臂已从肩部放下的 8 位。
+ * 另 8 位故事居民(flutist、fox_cub、hourglass、lamplighter、meadow_keeper、shepherd、sluice、
+ * starpolisher)还没有自然站姿的图,补出来再进名单。
  * 只在客户端按 id 对上,线上格式与 `shared/**` 都不动;名单外的居民照旧走图集格。
  * 图裁到了包围盒,所以脚底就是图的下边缘。
  */
@@ -11,19 +12,11 @@ import { ATLAS_ANCHOR_Y } from './assembly_math.ts';
 
 export const NPC_ART_IDS: readonly string[] = [
   'npc_cocoa',
-  'npc_flutist',
-  'npc_fox_cub',
   'npc_gingerling',
-  'npc_hourglass',
-  'npc_lamplighter',
   'npc_lighthouse',
-  'npc_meadow_keeper',
   'npc_mushroom_girl',
   'npc_painter',
   'npc_postman',
-  'npc_shepherd',
-  'npc_sluice',
-  'npc_starpolisher',
   'npc_tick',
   'npc_watchman',
 ];

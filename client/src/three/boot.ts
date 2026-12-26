@@ -528,7 +528,7 @@ export const NPC_TALK_RADIUS_CELLS = 2.5;
  *
  * ## 现状
  * 居民先按 id 取图集的角色帧,取不到才退回 532(见 `planNpcSprites`)。
- * 16 位故事居民另有原画整图(`stage/npc_art.ts`,判据 `WS-FND-843`),原画到货后盖过图集格;
+ * 有自然站姿原画的故事居民另有整图(`stage/npc_art.ts`,判据 `WS-FND-843`),原画到货后盖过图集格;
  * 原画在途或加载失败时仍画图集格。其余居民照旧画图集格。
  */
 export const NPC_SPRITE_ITEM_ID = 532;
@@ -1561,7 +1561,7 @@ export function boot(container: HTMLElement): BootHandle {
     const seen = new Set<string>();
     for (const p of plan) {
       seen.add(p.id);
-      /* 16 位故事居民优先用原画整图;不是这 16 位、或原画还没到货 ⇒ 仍走图集那一格。 */
+      /* 名单里有原画的居民优先用原画整图;不在名单、或原画还没到货 ⇒ 仍走图集那一格。 */
       const art = npcArtOf(p.id);
       let material = art === null ? null : art.material;
       if (material === null) {
