@@ -70,6 +70,7 @@
 | [#586](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/586) | [c290198](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/c290198d5342d9996491abd4b2e34992e5893896) → [5430cff](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/5430cffa3219e96176bb5f21035b6b89259764ac) | visit_review、water_review 核 4d2153a，session_review 核初版和增量。仅制动试转，异常保存待处理 |
 | [#736](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/736) | [95765dc](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/95765dcaebfee470986c840e645460d07342d6b0) → [52cafec](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/52cafec7e7a775eb0a0e5f82bc77032154c7f869) | cold_review、visit_review 核 8582fed，cold_review 再审最终增量。田版新专库名册与清场终存，旧库待接 |
 | [#739](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/739) | [82d3d90](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/82d3d902dc4ea6079a9b37fdc2679d711177bf9c) → [633010b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/633010b4b3897064c2b99f6a38c5a12e1ce7b68f) | water_review、cold_review 静审 7818aa3。原流体异常恢复与停写，试转版联验前不启用 |
+| [#746](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/746) | [9c3a68b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/9c3a68b5e8fec520bec25110b538a38195d13192) → [07c906b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/07c906b08cc28bc47098402357a5a6702e4ce9bb) | visit_review、cold_review、bench_review 核 208fe0a，前两人复核 54f421a。首班四岗与原生步行，未做运行验收 |
 
 ## 当前六路认领
 
@@ -438,7 +439,7 @@
 ## 4｜经济、工坊、炼金
 
 - [ ] **R2-ECO-01｜P1｜进行中（本人实包路径待验）｜经济＋世界：首粒麦真来源。** 同档固定自然株一次消耗且恰一粒进本人包或实际唯一落地批；缺回执未知留空，不灌仓、不移用 v1 账号。前置 WLD-02、INT-02。 <a name="r2-eco-01"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-01)
-- [ ] **R2-ECO-02｜P1｜进行中（首株本人可播收，待联验）｜经济：持续净粮。** 实扣一粒、同株成熟、唯一地面批真发两粒、实际拾取剩种。收成结果不明冻结同株可复读，确定没写时可恢复，不先删株再赌落地。前置 ECO-01/03。 <a name="r2-eco-02"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-02)
+- [ ] **R2-ECO-02｜P1｜进行中（原批与换身拒付待联验）｜经济：持续净粮。** 按[原身体和原粮袋](R2-ORCHARD-CROP-CYCLE.md#原身体和原粮袋)核实扣一粒、同株成熟、唯一地面批真发两粒、实际拾取剩种。收成结果不明冻结同株可复读，确定没写时可恢复，不先删株再赌落地。前置 ECO-01/03。 <a name="r2-eco-02"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-02)
 - [ ] **R2-ECO-03｜P0｜阻塞（满袋误记同源方案已交）｜经济＋总装：原生普通包提交。** 制作扣发、农仓扣粮、真结果及原动作回执一事务，提交再更新同一活包；旧房不能把已经扣过的账盖回来。不要新增第二个普通库存。前置 INT-02。 <a name="r2-eco-03"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-03)
   - `sol_economy_1223` 执行中：[#880](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/880) 已合原真有图的运输保货。拒收或断电时原机械臂继续持货，不再被下一次抓取覆盖；原生宿主只让实际料理容器确认接收，传送仍走原落地或退带。普通空图未接、#508 自动出餐和跨重启保货未完成。已独立静审，未运行。
   - `sol_economy_1223` 执行中：[#885](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/885) 已合普通本人站原 #508 姜饼糖屋干脚的手工炉；确认原炉亮和同一活包后，用 #163 面粉 ×2 原扣发制成 #602 厚吐司。真炉熄火或核对不清时不扣，别处旧合成不变。[#887](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/887) 让同一本档正常出现的内建空临时库不再挡炉，不放宽对附加库和临时对象的拒绝。[#923](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/923) 已合原普通旧文件房本人主动点火源码：实际干脚、原独一 #508 及同原生连接可确认时才复原原火；没有扣料、出餐或打开新选用写者。未运行；同动作耐久与自动出餐仍待。
