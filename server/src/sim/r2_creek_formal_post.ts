@@ -4,6 +4,9 @@ import { hasOriginalNodeSqliteAdapter,readOriginalNodeSqliteNativeTransactionAct
 import type { CreekActionEvidence, CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
 import type { WorldSim } from './world_sim.ts';
 import { FluidKind } from '../world/fluid.ts';
+import { BaseFluid,Elevation } from '../../../shared/types/tile.ts';
+import { BodyState,RADIUS_PLAYER } from '../../../shared/types/physics.ts';
+import { canEnter } from '../../../shared/world/passable.ts';
 import { CREEK_BAY_GRAYBOX } from '../world/chapters/creek_bay_graybox.ts';
 import { CREEK_BAY_HYDRAULIC_MAP_VERSION as MAP, readCreekBayHydraulicGauges } from '../world/chapters/creek_bay_hydraulics.ts';
 import { CREEK_POST_STATIONS, CREEK_POST_STATIONS_VERSION,
@@ -130,6 +133,42 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
     const p=world.playerPosition(a),f=CREEK_POST_STATIONS[k].foot;
     return !!p&&p.z===0&&Math.floor(p.x)===f[0]&&Math.floor(p.y)===f[1];
   }
+  /** Only the existing original formal two-room caller supplies both of
+   * these already distinct D2 return/reclaim participants. An old local
+   * or memory caller must retain its old physical work behavior. Losing
+   * native proof never falls back to that old implementation. */
+  const selectedFormalWork=host.pinOriginalIntakeReturn!==undefined&&host.authorizeOriginalSluiceReclaim!==undefined;
+  function pinSettledFormalPostWork(a:string,k:CreekPostStation){
+    if(!selectedFormalWork||!hasOriginalNodeSqliteAdapter(db)||!world.terrainCollision||
+       !/^r2:creek:[a-zA-Z0-9._-]{1,88}$/.test(world.roomId)||world.worldSeed!==0x7258||world.sizeCells!==96)return null;
+    const {grid,fluid,physics}=world,body=physics.bodies.get(a),at=world.playerPosition(a),frame=world.frame;
+    if(!body||!at||!Number.isSafeInteger(frame)||frame<0)return null;
+    const p=Object.freeze({x:at.x,y:at.y,z:at.z}),r=RADIUS_PLAYER;
+    function current(){
+      const v=world.playerPosition(a);
+      if(!hasOriginalNodeSqliteAdapter(db)||world.grid!==grid||world.fluid!==fluid||world.physics!==physics||
+         world.frame!==frame||fluid.width!==96||fluid.height!==96||!world.terrainCollision||
+         !v||![p.x,p.y,p.z].every(Number.isFinite)||v.x!==p.x||v.y!==p.y||v.z!==p.z||
+         physics.bodies.get(a)!==body||body!.id!==a||body!.x!==p.x||body!.y!==p.y||body!.z!==p.z||
+         p.z!==0||body!.vz!==0||body!.radius!==r||body!.state!==BodyState.NORMAL||world.bodyStateOf(a)!==BodyState.NORMAL||
+         body!.carriedBy!==null||body!.carrying!==null||world.isPlayerAfk(a)||!hasCreekPostWorkVitals(world,a)||
+         !physical(a,k)||physics.groundZAt(p.x,p.y)!==0||physics.isBlockedAt(p.x,p.y,r))return false;
+      // Keep the original entire station cell service range, but prove all
+      // cells actually touched by the original native .35 foot circle.
+      // No bridge, wet shoulder or fixture may stand in for a dry work foot.
+      for(let y=Math.floor(p.y-r);y<=Math.floor(p.y+r);y++)for(let x=Math.floor(p.x-r);x<=Math.floor(p.x+r);x++){
+        const dx=Math.max(x-p.x,0,p.x-x-1),dy=Math.max(y-p.y,0,p.y-y-1);
+        if(dx*dx+dy*dy>=r*r)continue;
+        if(x<0||x>=96||y<0||y>=72)return false;
+        const t=grid.fieldsAt(x,y),i=fluid.index(x,y);
+        if(t.elev!==Elevation.GROUND||t.base!==BaseFluid.GRASS||t.floor!==2||t.obj!==0||t.wire!==0||
+           grid.isSolidAt(x,y)||fluid.elev[i]!==t.elev||fluid.base[i]!==t.base||fluid.solid[i]!==0||
+           fluid.amountAt(x,y)!==0||!canEnter(null,t,0)||physics.groundZAt(x+.5,y+.5)!==0)return false;
+      }
+      return true;
+    }
+    return current()?current:null;
+  }
   function own(a:string) {
     const r=db.get(`SELECT c.seq,c.phase,r.seq AS reclaimed FROM r2_creek_post_consignment c
       LEFT JOIN r2_creek_post_reclaim r ON r.seq=c.seq
@@ -145,12 +184,12 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
       consignmentSeq:r?.seq??null,returnOnly:r?.returnOnly??false,
       holding:r?.phase==='sealed'||r?.phase==='stamped',stamped:r?.phase==='stamped'||r?.phase==='received',received:r?.phase==='received'});
   }
-  type ReceivePin=Readonly<{actor:string;seq:number;body:object}>;
+  type ReceivePin=Readonly<{actor:string;seq:number;body:object;workFoot?:()=>boolean}>;
   const receiveUnconfirmed=()=>no('post-receive-commit-unconfirmed');
   function committedReceive(s:S,pin:ReceivePin):boolean {
     const idle=()=>db.isTransactionActive?.()===false;
     const sameSeat=()=>actor(s)===pin.actor&&world.physics.bodies.get(pin.actor)===pin.body&&
-      physical(pin.actor,'receive');
+      physical(pin.actor,'receive')&&(pin.workFoot===undefined||pin.workFoot());
     if(!idle()||!sameSeat()||!host.installationApproved()||!host.ownCourierAccepted(pin.actor)||
        !sameSeat()||!idle())return false;
     // Only the original just-written parcel may confirm this response. No
@@ -159,7 +198,8 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
       LEFT JOIN r2_creek_post_reclaim r ON r.seq=c.seq
       WHERE `+sqlKey+' AND c.actor=? AND c.seq=?',[...prefix,pin.actor,pin.seq]);
     return row?.seq===pin.seq&&row.phase==='received'&&row.reclaimed===null&&idle()&&
-      world.physics.bodies.get(pin.actor)===pin.body&&physical(pin.actor,'receive');
+      world.physics.bodies.get(pin.actor)===pin.body&&physical(pin.actor,'receive')&&
+      (pin.workFoot===undefined||pin.workFoot());
   }
   /** The already selected original formal host only. A stale touch may
    * carry the old sequence even if a later envelope is now in this bag. */
@@ -232,10 +272,15 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
         if((op==='receive'||op==='return')&&db.isTransactionActive?.()!==true)return no('post-intake-requires-own-transaction');
         const a=actor(s);
         if(!a||!physical(a,loc))return no('go-to-registered-station');
+        const newFormalWork=selectedFormalWork&&op!=='return';
+        const foot=newFormalWork?pinSettledFormalPostWork(a,loc):null;
+        if(newFormalWork&&!foot)return no('need-original-settled-post-foot');
+        const workCurrent=()=>!newFormalWork||(foot!==null&&foot()&&actor(s)===a&&foot());
         if(op!=='return'&&(!host.installationApproved()||!host.ownCourierAccepted(a)))return no('own-courier-required');
         const row=own(a);
         if(op==='pickup'){
           if(row)return no('already-has-own-post');
+          if(!workCurrent())return no('need-original-settled-post-foot');
           if(db.run('INSERT INTO r2_creek_post_consignment(world_save,save_epoch,content_rev,actor,phase) VALUES(?,?,?,?,?)',
             [...prefix,a,'sealed']).changes!==1)throw Error('Missing own sealed batch');
         }else{
@@ -254,13 +299,16 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
             if(world.physics.bodies.get(a)!==body||!hasCreekPostWorkVitals(world,a))
               return no('post-intake-needs-active-body');
             if(db.isTransactionActive?.()!==true)return no('post-intake-requires-own-transaction');
-            possible.receive={actor:a,seq:row.seq,body};
+            if(!workCurrent())return no('need-original-settled-post-foot');
+            possible.receive={actor:a,seq:row.seq,body,...(foot?{workFoot:foot}:{})};
           }
           const next:Phase=op==='return'?'returned':op==='stamp'?'stamped':'received';
+          if(!workCurrent())return no('need-original-settled-post-foot');
           if(db.run('UPDATE r2_creek_post_consignment SET phase=? WHERE '+sqlKey+' AND actor=? AND seq=? AND phase=?',
             [next,...prefix,a,row.seq,row.phase]).changes!==1)throw Error('D2 custody changed');
         }
         const current=state(a),pin=possible.receive;
+        if(!workCurrent())throw Error('Original formal post work lost its same settled body inside the root');
         if(pin&&(current.consignmentSeq!==pin.seq||!current.received||current.returnOnly||
                  db.isTransactionActive?.()!==true))throw Error('D2 received row did not match the original');
         return current;
