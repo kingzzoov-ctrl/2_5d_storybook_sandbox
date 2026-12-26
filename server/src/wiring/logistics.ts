@@ -361,7 +361,7 @@ export interface ArmWorld {
   /** 取该格地面掉落物;取走时返回 Stack 并清空格子 */
   take(x: number, y: number): Stack | null;
   /** 往目标设备投喂;成功返回 true */
-  feed(deviceId: number, x: number, y: number, item: Stack): boolean;
+  feed(deviceId: number, x: number, y: number, item: Stack, rerouted?: boolean): boolean;
   /** 该格是否有指定设备 */
   deviceAt(x: number, y: number): number;
   /**
@@ -449,7 +449,7 @@ export function stepArm(state: ArmState, world: ArmWorld, x: number, y: number, 
         let fed = state.targetDevice !== 0 && world.feed(state.targetDevice, x, y, state.held);
         if (state.targetDevice === 0) {
           /* 按扫描序逐种问,直到有设备收下:排在前面的可能不收(如斗柜),不能挡住后面的。
-             同一设备号只问一次,`feed` 拿到的只有设备号与臂的坐标,再问也是同一个结果。 */
+             同一设备号只问一次,`feed` 只按设备号与臂的坐标找机器,再问也是同一个结果。 */
           const r = Math.max(1, state.reach | 0);
           const asked = new Set<number>();
           for (let dy = -r; dy <= r && !fed; dy += 1) {
@@ -457,7 +457,7 @@ export function stepArm(state: ArmState, world: ArmWorld, x: number, y: number, 
               const d = world.deviceAt(x + dx, y + dy);
               if (!ARM_TARGETS.includes(d) || asked.has(d)) continue;
               asked.add(d);
-              fed = world.feed(d, x, y, state.held);
+              fed = world.feed(d, x, y, state.held, asked.size > 1); /* 第二台起算改投 */
             }
           }
         }

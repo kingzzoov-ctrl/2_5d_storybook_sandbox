@@ -123,7 +123,7 @@ import {
 } from '../rooms/effects.ts';
 import {
   createKitchenState,
-  feedStation,
+  feedStation, takesReroutedItem,
   tryCook,
   potCount,
   FOOD_BY_ID,
@@ -11109,7 +11109,7 @@ export class WorldSim {
         }
         return null;
       },
-      feed: (deviceId: number, x: number, y: number, item: Stack): boolean => {
+      feed: (deviceId: number, x: number, y: number, item: Stack, rerouted?: boolean): boolean => {
         /* 目标设备必须在 OBJ 层真实存在;不存在就不算投喂成功。
            返回 false 会让机械臂保持持有,下一循环继续找目标 ——
            这比「假装成功」更能暴露配置错误。 */
@@ -11136,7 +11136,7 @@ export class WorldSim {
          * 「投喂成功」必须是「有容器收下了」,否则走到设备前等于倒进黑洞。
          */
         const k = this.stationState(deviceId);
-        const accepted = feedStation(k, item.id, item.count);
+        const accepted = rerouted && !takesReroutedItem(deviceId, item.id) ? 0 : feedStation(k, item.id, item.count);
         if (accepted > 0) {
           this.tryCookAt(deviceId);
           return true;
