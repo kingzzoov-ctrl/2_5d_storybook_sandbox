@@ -34,7 +34,7 @@ test('FND843-1 名单与素材一一对应且都是故事居民,其余居民不�
     .sort();
   eq(story.length, 16, '前提:故事居民 16 位');
   eq([...NPC_ART_IDS].sort(), artIds, '名单与 assets/npc 里的文件一一对应');
-  eq(artIds.length, 8, '现有自然站姿原画 8 张(每补一张加一)');
+  eq(artIds.length, 12, '现有自然站姿原画 12 张(每补一张加一)');
   for (const id of artIds) {
     ok(story.includes(id), `${id} 是故事居民`);
     eq(npcArtUrl(id), `npc/${id}.png`, `${id} 走整图`);
@@ -49,7 +49,7 @@ test('FND843-2 图片是缩好的带透明通道小图(高 256,RGBA),且不是 T
     const png = readFileSync(join(ROOT, 'assets/npc', `${id}.png`));
     eq(png.readUInt32BE(20), 256, `${id} 高 256(原尺寸大图不许进包)`);
     eq(png[25], 6, `${id} 是 RGBA(不带米白底色块)`);
-    /* 裁到包围盒后,T 字图两臂平举、宽约为高的 0.75;自然站姿在 0.5 以下。 */
+    /* 裁到包围盒后,T 字图两臂平举、宽约为高的 0.75;现有自然站姿图都在 0.55 以下。 */
     ok(png.readUInt32BE(16) <= 256 * 0.6, `${id} 是自然站姿(实际宽 ${png.readUInt32BE(16)})`);
   }
 });
