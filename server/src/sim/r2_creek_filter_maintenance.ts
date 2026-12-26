@@ -139,7 +139,7 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
         prior=visit.ownVisit(s,a,'idle');
       if(!prior||!Number.isSafeInteger(prior.visit)||prior.visit<1||prior.frame!==frame)return null;
       const publicRevision=r.publicRevision,terrainRevision=r.terrainRevision,minimumSupply=r.minimumSupply;
-      function current(inside:boolean){
+      const current=(inside:boolean)=>{ // 不写成函数声明:声明会提升,上面的 instanceof WorldSim 带不进来
         try{
           if(!phase(inside)||room()!==r||actor(s)!==a||host.nativeMaintenanceVisit!==visit||
              host.ownRepairAccepted(a)!==true)return false;
@@ -169,7 +169,7 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
             }
           return phase(inside);
         }catch{return false;}
-      }
+      };
       return current(false)?current:null;
     }catch{return null;}
   }
@@ -201,15 +201,16 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
     if(returning||db.isTransactionActive?.()!==false||!hasOriginalNodeSqliteAdapter(db))return fail();
     returning=true;
     try{
-      const body=r.world.physics.bodies.get(a),foot=r.world.playerPosition(a);
+      const world=r.world;if(!(world instanceof WorldSim))return fail(); // 这条路要读 physics,先认出真实世界
+      const body=world.physics.bodies.get(a),foot=world.playerPosition(a);
       const current=host.pinOriginalFilterReturn?.(s,a);
       if(!body||!foot||!current)return fail();
       const isAtBench=()=>{
-        const now=r.world.playerPosition(a),v=r.world.vitalsOf(a);
-        return r.world.physics.bodies.get(a)===body&&!!now&&now.x===foot.x&&now.y===foot.y&&now.z===foot.z&&
+        const now=world.playerPosition(a),v=world.vitalsOf(a);
+        return r.world===world&&world.physics.bodies.get(a)===body&&!!now&&now.x===foot.x&&now.y===foot.y&&now.z===foot.z&&
           body.id===a&&body.state===BodyState.NORMAL&&body.carriedBy===null&&body.carrying===null&&
           body.vz===0&&body.radius===RADIUS_PLAYER&&v?.downed===false&&Number.isFinite(v.hp)&&v.hp>0&&
-          there(a,r,CREEK_D1_STATIONS.bench,502)&&!r.world.physics.isBlockedAt(foot.x,foot.y,body.radius);
+          there(a,r,CREEK_D1_STATIONS.bench,502)&&!world.physics.isBlockedAt(foot.x,foot.y,body.radius);
       };
       const exact=()=>{
         const schema=db.all("SELECT name,type,sql FROM main.sqlite_schema WHERE tbl_name COLLATE NOCASE='r2_creek_d1_filter_order'",[]);

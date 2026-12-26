@@ -2505,7 +2505,7 @@ export function createNpcSim(
       const stillRetired = ({ actor: a, mark }: (typeof departed)[number]): boolean =>
         !a.gone && a.hp > 0 && a.stage === 'ADULT' && craftBirthMarks?.get(a) === mark &&
         confirmsArchive(a.npcId, mark.bornAtMs);
-      if (expected.size !== 0 || missing.size !== 0 || departed.length !== retiredIds.length ||
+      if (expected.size > 0 || missing.size > 0 || departed.length !== retiredIds.length || // 用 > 0:TS 不跟踪 delete,以为 size 还停在前面比过的 1 | 2
           !retained.every(liveOnSameHome) || !departed.every(stillRetired) || !readNative() || agents !== original) return false;
       let arrival: { agent: Agent; source: NpcRow } | null = null;
       if (newborn !== undefined) {
