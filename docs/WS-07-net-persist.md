@@ -1,5 +1,7 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+[本人高岸路线复核](R2-STEPS-STORY.md#r2-que-04)与风口存档共用逐字节比较。低地过门保留原刚体类型，工坊只在挂接成功后向业务提供权限，双磨制动与实载轴分别核验。
+
 河原受信田版按[原身体和原粮袋](R2-ORCHARD-CROP-CYCLE.md#原身体和原粮袋)核实写前普通包与来源。私有磨粉完成实际发布才延续 J 预约。
 
 [河原四岗首班](R2-ORCHARD-DAY-SHIFTS.md)只向受信连接提供 shifts.farm / west / east / ferry。查询要求当前访次与空闲连接，不能缓存作经济凭据。

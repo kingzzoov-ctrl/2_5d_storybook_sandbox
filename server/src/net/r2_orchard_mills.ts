@@ -105,7 +105,7 @@ export function bindOrchardMills<S>(host:OrchardObservationHost<S>,terraces:Read
        row.visit>a.visit||(request===undefined?row.visit!==a.visit:row.request!==request)||row.side!==side||
        !key(row.request)||!key(row.dry)||!key(row.flood)||row.dry===row.flood||!count(row.frame)||row.frame>w.frame||
        !count(row.day)||row.day>today||row.flow!==Math.floor(CAP/2)||row.head!==1||
-       row.brake!==brakeLoad(side)||!count(row.teeth)||row.teeth*brakeLoad(side)!==row.flow)
+       !count(row.brake)||row.brake!==brakeLoad(side)||!count(row.teeth)||row.teeth*brakeLoad(side)!==row.flow)
       throw Error('Stale mill trial');
     return Object.freeze({side,visit:row.visit,day:row.day,frame:row.frame,request:row.request,
       dry:row.dry,flood:row.flood,flow:row.flow,head:row.head,brake:row.brake,teeth:row.teeth});

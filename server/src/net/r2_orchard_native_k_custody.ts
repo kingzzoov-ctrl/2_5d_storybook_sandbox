@@ -159,7 +159,7 @@ export function bindOriginalOrchardK<S>(host:Host<S>){
       sameOrigin(host.paidMills(c.s,c.root,c.origin.j),c.origin)&&
       (!beforeInsert||readJob(c.seat,c.origin.j)===null)&&equal(host.current(c.s,false),c.seat)&&act();
   }
-  const bagAuthority:OriginalOrchardKInventoryOwner=Object.freeze({
+  const bagAuthority=Object.freeze<OriginalOrchardKInventoryOwner>({
     activeLoad(root){
       const c=staged;
       return c?.root===root&&stillOwned(c,true)?c.load:null;
