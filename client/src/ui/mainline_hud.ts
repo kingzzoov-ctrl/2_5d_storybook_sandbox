@@ -82,7 +82,7 @@ export const MAINLINE_HUD_ROWS: readonly MainlineHudRow[] = [
   {
     stepId: 'craft',
     order: 2,
-    hint: '合成：背包同步后，点「制作配方」，做一件材料齐备的工具。暖松石刃斧需要暖松原木×2、云母圆石×2。',
+    hint: '合成:背包同步后，点「制作配方」，做一件材料齐备的工具。暖松石刃斧需要暖松原木×2、云母圆石×2。',
   },
   {
     stepId: 'place',
