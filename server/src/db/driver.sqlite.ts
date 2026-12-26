@@ -1277,6 +1277,25 @@ export function originalFormalClaimIsCurrent(raw:SqlConnection,proof:FormalOrigi
   return claimedOriginalFormalFiles.get(raw)===proof&&hasOriginalNodeSqliteAdapter(raw)&&proof.current(active);
 }
 
+/** Existing original formal raw/scope phase read only. Null means this is
+ * not a raw ever branded by this original formal allocator. A genuine raw
+ * with a missing/mismatched claim gets a permanently refusing predicate,
+ * rather than silently selecting an old path. No proof, owner or action
+ * authority is returned or minted for the caller. */
+export function pinClaimedOriginalFormalLowlandsScope(raw:SqlConnection,scope:OriginalFormalFileChoice):((active:boolean)=>boolean)|null {
+  const proof=claimedOriginalFormalFiles.get(raw);
+  if(!proof&&!formalOriginalRaw.has(raw))return null;
+  const expected=Object.freeze({worldNamespace:scope.worldNamespace,contentRevision:scope.contentRevision,
+    worldSaveId:scope.worldSaveId,saveEpoch:scope.saveEpoch});
+  if(!proof||!sameFormalOriginalChoice(proof.choice,expected))return ()=>false;
+  return active=>{
+    try{return typeof active==='boolean'&&formalOriginalRaw.has(raw)&&sameFormalOriginalChoice(proof.choice,expected)&&
+      originalFormalClaimIsCurrent(raw,proof,active)&&raw.isTransactionActive?.()===active&&
+      readOriginalNodeSqliteNativeTransactionActive(raw)===active;}
+    catch{return false;}
+  };
+}
+
 /** Both warm and cold refusal for the old runtimes. A rebuilt/injected
  * SQLite wrapper does not inherit the process brand; the actual main
  * catalog still excludes this one uninstalled format. Unreadable is not old. */
