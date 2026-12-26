@@ -500,6 +500,31 @@ export function installFormalCreekChapter<S>(options:{
       return row.actor===a?{committed:true,orderId:row.token}:{committed:false};
     }catch{return null;}
   }
+  /** Exact native first-water rows for the ordinary, already-prepared D1 work import.
+   * A held / released order or live water alone is not the owner's completed work. */
+  function installedD1Snapshot(a:string,orderId:string) {
+    if(!nativeD1Id(orderId))return null;
+    const row=db.get(`SELECT w.outbox,o.data,h.purpose,h.parts,h.stockRevision AS stock_rev
+      FROM r2_creek_d1_minimum_v1 w JOIN r2_creek_d1_orders_v1 o
+        ON o.save=w.save AND o.epoch=w.epoch AND o.actor=w.actor AND o.token=w.token
+      JOIN r2_creek_supply_handoff h ON h.save=o.save AND h.epoch=o.epoch AND h.actor=o.actor AND h.id=o.token
+      WHERE w.save=? AND w.epoch=? AND w.actor=? AND w.token=? AND w.content=? AND w.map=?
+        AND o.state='installed' AND h.state='used'`,[...key,a,orderId,R2_REGION_CONTENT_REVISION,MAP]);
+    if(typeof row?.outbox!=='string'||typeof row.data!=='string'||typeof row.parts!=='string')return null;
+    const o=JSON.parse(row.data) as {scope?:R2Ch01RequestScope;actorId?:unknown;id?:unknown;phase?:unknown;
+      tie?:unknown;boardCraftEventId?:unknown;stockRevision?:unknown}|null;
+    if(!o?.scope||!same(o.scope)||o.actorId!==a||o.id!==orderId||o.phase!=='held'||
+       (o.tie!=='rope'&&o.tie!=='stone')||row.purpose!=='d1-'+o.tie||!validId(o.boardCraftEventId)||
+       typeof o.stockRevision!=='number'||!Number.isSafeInteger(o.stockRevision)||o.stockRevision<0||
+       o.stockRevision>=Number.MAX_SAFE_INTEGER||row.stock_rev!==o.stockRevision+1)return null;
+    const parts:unknown=JSON.parse(row.parts);
+    return Array.isArray(parts)&&parts.some(p=>p?.event===o.boardCraftEventId&&p.item===151&&p.count===2)
+      ?quote(row.outbox,row.data,row.purpose,row.parts,row.stock_rev):null;
+  }
+  function exactOwnFixed(a:string,proof:string,action:R2FixedAction){
+    return db.get('SELECT payload FROM r2_creek_chapter_events_v1 WHERE world_save=? AND save_epoch=? AND event_key=?',
+      [...key,quote('fixed',a,proof)])?.payload===JSON.stringify({kind:'fixed',actor:a,proof,action});
+  }
   function handoff(session:S,inside:boolean){
     try {
       if(db.isTransactionActive?.()!==inside)return null;
@@ -1643,7 +1668,14 @@ export function installFormalCreekChapter<S>(options:{
       }
       const rootAtEntry=db.isTransactionActive?.()===false;
       const startedOutermost=stage==='work'&&rootAtEntry;
-      let reconciledD1=false,checkedReboundD1=false,checkedFilter=false;
+      let reconciledD1=false,checkedReboundD1=false,checkedFilter=false,checkedPreparedD1=false;
+      const preparedD1Commit:{confirm?:()=>boolean}={};
+      const d1Seat=(visit:number,inside:boolean)=>{
+        if(db.isTransactionActive?.()!==inside||actor(session)!==a)return false;
+        const live=host.bodyOf(a);
+        return live?.region==='creek-bay'&&live.mapVersion===MAP&&live.visit===visit&&
+          actor(session)===a&&db.isTransactionActive?.()===inside;
+      };
       const record=()=>db.transaction(()=>{
         const s=replay(),m=s.fixed.players.get(a);if(!m)return deny('accept-first');
         const e=readOwnRoomEvidence(a,m.route,stage);
@@ -1705,6 +1737,29 @@ export function installFormalCreekChapter<S>(options:{
                actor(session)!==a||db.isTransactionActive?.()!==true)throw Error('Rebound D1 journal work must roll back');
             return state(s,a);
           }
+          if(m.preparedWith===prepared&&m.work===null){
+            // The native install has its own completed root. Do not make this
+            // follow-up look durable from some other caller's savepoint.
+            checkedPreparedD1=true;
+            if(!startedOutermost)return deny('d1-recovery-requires-own-transaction');
+            const visit=host.bodyOf(a)?.visit;
+            if(typeof visit!=='number'||!Number.isSafeInteger(visit)||visit<1||!d1Seat(visit,true))
+              return deny('recheck-own-d1-room-ledger');
+            const prep=readOwnRoomEvidence(a,'repair','prepare'), source=installedD1Snapshot(a,installed);
+            const prepareAction={kind:'prepare',route:'repair'} as const;
+            const workAction={kind:'work',route:'repair',mode:'original'} as const;
+            if(!source||prep?.mode!=='original'||prep.eventId!==installed||
+               !exactOwnFixed(a,prepared,prepareAction)||!d1Seat(visit,true))
+              return deny('need-same-own-original-d1-order');
+            if(!fixed(s,a,worked,workAction))return deny('preparation-or-current-work-required');
+            const now=s.fixed.players.get(a);
+            if(now?.preparedWith!==prepared||now.work?.id!==worked||now.work.mode!=='original'||now.work.via!=='self'||
+               !s.chapter.players.get(a)?.contributedRoutes.includes('repair')||
+               !exactOwnFixed(a,worked,workAction)||!d1Seat(visit,true))throw Error('D1 own work import must roll back');
+            preparedD1Commit.confirm=()=>d1Seat(visit,false)&&installedD1Snapshot(a,installed)===source&&
+              exactOwnFixed(a,prepared,prepareAction)&&exactOwnFixed(a,worked,workAction)&&d1Seat(visit,false);
+            return state(s,a);
+          }
         }
         if(stage==='work'&&m.route==='repair'&&e.mode==='original'&&!m.preparedWith){
           // A real installation can outlive a missed C1 prepare write. Import
@@ -1731,6 +1786,8 @@ export function installFormalCreekChapter<S>(options:{
       });
       try{
         const result=record();
+        if(checkedPreparedD1&&result.status==='own-creek-journal')
+          return preparedD1Commit.confirm?.()===true?result:deny('recheck-own-d1-room-ledger');
         if(checkedFilter)
           return db.isTransactionActive?.()===false&&actor(session)===a&&db.isTransactionActive?.()===false
             ?result:deny('recheck-own-d1-filter-ledger');
@@ -1740,7 +1797,7 @@ export function installFormalCreekChapter<S>(options:{
         return reconciledD1&&db.isTransactionActive?.()!==false?deny('recheck-own-d1-room-ledger'):result;
       }catch(e){
         if(checkedFilter)return deny('recheck-own-d1-filter-ledger');
-        if(checkedReboundD1)return deny('recheck-own-d1-room-ledger');
+        if(checkedReboundD1||checkedPreparedD1)return deny('recheck-own-d1-room-ledger');
         throw e;
       }
     },
