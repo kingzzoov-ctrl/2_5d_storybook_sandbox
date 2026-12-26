@@ -2118,6 +2118,8 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
 
   function handleFrame(c: WsConn, f: ParsedFrame): void {
     if (f.op === OP_CLOSE) {
+      /* 对端发了 close 帧却不回 FIN 时等不到 `close` 事件 ⇒ 挂兜底。只挂一次:重复的 close 帧不许叠定时器和监听器。 */
+      if (!c.closeFrameSeen) destroyAfterGrace(c);
       c.closeFrameSeen = true;
       write(c, encodeClose(1000, 'bye'));
       c.closed = true;
@@ -2258,13 +2260,18 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
   /* `destroySoon` 要等发送缓冲排空才销毁。对端停止读取时缓冲排不空,socket 'close' 不来,
      而 `closed` 已置真,背压断开也不会再处理它 ⇒ 席位一直占着。到点强制销毁,
      归还席位仍只走 'close' 那一条路径。 */
-  const REJECT_FLUSH_GRACE_MS = 2000;
+  const CLOSE_GRACE_MS = 2000;
+  /* 半关闭的套接字不一定等得到 `close`(对端不读,或收到 FIN 后不回 FIN),席位就一直不归还。
+     到点强制销毁,席位仍由 `close` 事件那条路径归还。拒绝关闭与收到 close 帧两处共用。 */
+  function destroyAfterGrace(c: WsConn): void {
+    const force = setTimeout(() => c.socket.destroy(), CLOSE_GRACE_MS);
+    force.unref();
+    c.socket.once('close', () => clearTimeout(force));
+  }
   function closeRejected(c: WsConn, code: number, reason: string): void {
     write(c, encodeClose(code, reason));
     c.closed = true;
-    const force = setTimeout(() => c.socket.destroy(), REJECT_FLUSH_GRACE_MS);
-    force.unref();
-    c.socket.once('close', () => clearTimeout(force));
+    destroyAfterGrace(c);
     try { c.socket.destroySoon(); } catch { try { c.socket.destroy(); } catch { /* 已断 */ } }
   }
 

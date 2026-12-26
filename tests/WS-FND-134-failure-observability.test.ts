@@ -581,6 +581,36 @@ async function main(): Promise<void> {
     }
   });
 
+  /* ── FND134-4e 对端发了 close 帧却不回 FIN:等不到 `close` 事件,席位也必须归还 ── */
+  await atest('FND134-4e ★★ 发了 close 帧却不回 FIN ⇒ 到点强制收连接并按主动退房归还席位', async () => {
+    const room = makeStubRoom({ ok: true });
+    let leaves = 0;
+    room.leave = (): boolean => { leaves += 1; return true; };
+    const srv = await startWsServer({ port: 0, room: room as never, frameMs: 20, onLog: () => undefined });
+    const accepted: Socket[] = [];
+    const onAccept = (m: unknown): void => { accepted.push((m as { socket: Socket }).socket); };
+    subscribe('net.server.socket', onAccept);
+    const c = await muteConnect(srv.port, '/ws?userId=u_half134');
+    try {
+      c.send(uplinkText(JSON.stringify({ t: 'hello', protocolVersion: PROTOCOL_VERSION, contentClaim: null })));
+      await waitUntil(() => c.received().includes('"t":"welcome"'), WS_HANDSHAKE_BUDGET_MS, 'welcome 到达');
+      const peer = accepted.find((s) => s.localPort === srv.port);
+      ok(peer !== undefined, '前置:抓到服务端那一侧的 socket');
+      /* 收到服务端的 FIN 后不自动回 FIN。 */
+      c.socket.allowHalfOpen = true;
+      eq(leaves, 0, '前置:此时席位还在');
+      /* 带掩码(全零掩码键)的空 close 帧;直接写套接字,因为 `c.send` 会再包一层二进制帧。 */
+      c.socket.write(new Uint8Array([0x88, 0x80, 0, 0, 0, 0]));
+      await waitUntil(() => leaves === 1, 8000, '席位按主动退房归还', () => leaves);
+      eq(leaves, 1, '★★ 对端不回 FIN 也要归还席位');
+      eq(peer!.destroyed, true, '连接已销毁');
+    } finally {
+      unsubscribe('net.server.socket', onAccept);
+      c.socket.destroy();
+      await withTimeout(srv.close(), 3000, '服务端 close').catch(() => undefined);
+    }
+  });
+
   /* ── FND134-4b 负对照:合法上行不涨 uplinkRejected ── */
   await atest('FND134-4b ★ 负对照:合法 hello / 合法二进制包 ⇒ uplinkRejected 不动', async () => {
     const room = makeStubRoom({ ok: true });
