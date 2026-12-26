@@ -57,7 +57,9 @@ export interface CreekRepairWorksHost<Session> {
   // atomic with the real inventory, referenced lots and durable outbox.
   // Rejected has written nothing. Unexpected failures remain "verify", not a refund.
   reserveToOrder(input:Omit<BoardOrder,'phase'> & {requestId:string}):{status:'held';order:BoardOrder}|CASReject;
-  releaseOrder(input:{order:BoardOrder;requestId:string}):{status:'returned';orderId:string;physicalReturn:MaterialAmounts}|CASReject;
+  /** Read the original two released rows on the room's idle real connection. */
+  readReturnedOrder(actor:string,orderId:string,atOwnBench:()=>boolean):BoardOrder|null;
+  releaseOrder(input:{order:BoardOrder;requestId:string;atOwnBench:()=>boolean}):{status:'returned';orderId:string;physicalReturn:MaterialAmounts}|CASReject;
   commitWater(input:{
     session:Session;actorId:string;order:BoardOrder; requestId:string; expectedPublicRevision:number; expectedTerrainRevision:number;
     image:HydraulicImage;receipt:WorkReceipt;
@@ -194,18 +196,33 @@ export function installCreekRepairWorks<S>(options:{
       }catch{return unknown();}
     },
     refundUnused(session:S,input:RefundRequest) {
-      const a=actor(session);if(!a)return deny('no-active-owner');
-      const request=readRefundRequest(input);
-      if(!request)return deny('need-original-guide-board-order');
-      const w=host.currentWater(),o=held(a);
-      if(!w||!o||!station(a,w,'bench'))return deny('return-unused-materials-at-workbench');
-      if(o.id!==request.orderId)return deny('need-original-guide-board-order');
-      try{
-        if(actor(session)!==a)return deny('no-active-owner');
-        const r=host.releaseOrder({order:o,requestId:request.requestId});
-        if(r.status==='rejected')return deny(r.reason);
-        return r.orderId===o.id&&sameMaterials(r.physicalReturn,o.materials)&&!held(a)
-          ?{status:'materials-returned' as const,returned:r.physicalReturn}:unknown();
+      try {
+        const a=actor(session);if(!a)return deny('no-active-owner');
+        const request=readRefundRequest(input);
+        if(!request)return deny('need-original-guide-board-order');
+        const atOwnBench=()=>{
+          const w=host.currentWater();
+          return !!w&&actor(session)===a&&station(a,w,'bench')&&actor(session)===a;
+        };
+        if(!atOwnBench())return deny('return-unused-materials-at-workbench');
+        const replay=()=>{
+          const o=host.readReturnedOrder(a,request.orderId,atOwnBench);
+          if(!o)return null;
+          if(o.id!==request.orderId||!owns(a,o)||o.phase!=='released'||(o.tie!=='rope'&&o.tie!=='stone')||
+             !sameMaterials(o.materials,materialOf(o.tie)))return unknown();
+          return {status:'materials-return-already-committed' as const,orderId:o.id,returned:o.materials};
+        };
+        const prior=replay();
+        if(prior)return prior;
+        const o=held(a);
+        if(!o)return deny('return-unused-materials-at-workbench');
+        if(o.id!==request.orderId)return deny('need-original-guide-board-order');
+        try{
+          const r=host.releaseOrder({order:o,requestId:request.requestId,atOwnBench});
+          if(r.status==='rejected')return replay()??deny(r.reason);
+          return r.orderId===o.id&&sameMaterials(r.physicalReturn,o.materials)
+            ?{status:'materials-returned' as const,returned:r.physicalReturn}:unknown();
+        }catch{return replay()??unknown();}
       }catch{return unknown();}
     },
     install(session:S,input:{requestId:string;expectedPublicRevision:number;direction:'south-then-east'}){
