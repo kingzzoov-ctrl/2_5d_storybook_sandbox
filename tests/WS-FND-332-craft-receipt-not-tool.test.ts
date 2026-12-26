@@ -195,4 +195,11 @@ test('FND332-12 import 纪律:item_tool_flag.ts 只引 shared 的内容表与类
   eq(imports('client/src/net/mainline_feedback.ts'), [], 'mainline_feedback.ts 零 import');
 });
 
+test('FND332-13 黄铜金属锭(#155,新手指引带着玩家做的那件):第 2 步只说主线还要另造工具,不说「这件不是工具」', () => {
+  const ingot = '主线第 2 步还要另造一件工具(斧 / 镐之类)';
+  eq(asTool(155), false, '前提:#155 在内容表里、且不是工具');
+  eq(describeEntryReceipt(craft(155, 1), at(2)), `合成 ✓ (itemId=155 produced=1) ${ingot}`, '首锭:只说主线还差什么');
+  eq(describeEntryReceipt(craft(155, 1), at(3)), '合成 ✓ (itemId=155 produced=1)', '主线不在第 2 步:不加');
+});
+
 report('WS-FND-332');
