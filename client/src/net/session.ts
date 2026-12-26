@@ -943,7 +943,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
   let ordinaryRoom: OrdinaryRoomView | null = null;
   let terrainOwner: WebSocketLike | null = null;
   // 仅保留这代每个 key 最后一个实际落地的快照引用。解码每次新造 tiles，
-  // 共享存储整块替换；旧 socket 即便写回共享库，也不能覆盖本连接的寻路和碰撞读数。
+  // 共享存储整块替换；当前连接的 welcome 前显示预热仍不能覆盖本代的寻路和碰撞读数。
   const connectionChunks = new Map<string, StoredChunk>();
   let connectionTerrainRevision = 0;
   const beginConnectionTerrain = (owner: WebSocketLike | null): void => {
@@ -1062,6 +1062,10 @@ export function createSession(opts: SessionOptions): SessionHandle {
    * ⇒ 走专用计数 `lastTerrainError` + 同一条 `onDrop` 出口。
    */
   const applyTerrainFrame = (source: WebSocketLike, payload: Uint8Array): void => {
+    // Keep the actual current OPEN socket's pre-welcome display prewarm.
+    // An old or closed socket cannot overwrite even a single shared display
+    // chunk before the current-connection movement proof is considered.
+    if (!isCurrentOpenSocket(source)) return;
     let changed: string[];
     try {
       changed = chunkStore.applyWire(payload).changed;

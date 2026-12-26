@@ -1,5 +1,13 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+[首磨断线后的原单恢复](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#confirmed-stroke-after-disconnection)只在同步发轴期间借用本次已核实的原访权限，旧连接只标识原装料。
+
+河原本帧互动复核[原脚与起跳当帧](R2-ORCHARD-DAY-SHIFTS.md#原脚与起跳当帧)，保留同格、视线、原设备与原席检查。
+
+[本人高岸路线复核](R2-STEPS-STORY.md#r2-que-04)与风口存档共用逐字节比较。低地过门保留原刚体类型，工坊只在挂接成功后向业务提供权限，双磨制动与实载轴分别核验。
+
+河原受信田版按[原身体和原粮袋](R2-ORCHARD-CROP-CYCLE.md#原身体和原粮袋)核实写前普通包与来源。私有磨粉完成实际发布才延续 J 预约。
+
 [河原四岗首班](R2-ORCHARD-DAY-SHIFTS.md)只向受信连接提供 shifts.farm / west / east / ferry。查询要求当前访次与空闲连接，不能缓存作经济凭据。
 
 [试转异常与停写](R2-ORCHARD-MILL-RACES.md#试转异常与停写)复用原房保存状态。水位未经确认时，居民、过门和空房终存都要停。

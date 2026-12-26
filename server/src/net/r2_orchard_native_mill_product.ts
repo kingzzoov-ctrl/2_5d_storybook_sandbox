@@ -98,6 +98,10 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
   const keys=[table,table];
   const relevant='name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=?';
   let pin:string|undefined,drive:Shaft|undefined,active:Held<S>|undefined,held:Held<S>|undefined,busy=false;
+  // Only live on the synchronous publication stack. The captured session
+  // identifies the staged operator. The current verified connection (or
+  // permanent-revocation cleanup) must authorize this exact held visit.
+  let publishing:Readonly<{attempt:Held<S>;valid:(seat:Seat)=>boolean}>|undefined;
   let opening:Readonly<{root:object;s:S;seat:Seat;side:Side}>|undefined;
   // The private installation cannot reopen on another writer. Keep the
   // first native attempt of each request terminal in this installation,
@@ -158,23 +162,24 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     return ownsDispatchRoot(root,s,side)&&active===c&&equal(host.current(s,false),seat)&&booking!==null&&signedJ(booking)===signedJ(j)&&
       sameScale(host.currentScale(s,root,side),expected)&&equal(host.current(s,false),seat)&&act();
   }
-  const raceAuthority:OrchardOwnedMillWork<S>=Object.freeze({
+  const raceAuthority=Object.freeze<OrchardOwnedMillWork<S>>({
     version:'orchard-loaded-shaft@1',
     activeLoad(root,side){
       const c=active;
       return c?.job.root===root&&c.job.side===side&&originalJob(c)?{session:c.job.s,load:c.job.load}:null;
     },
     settledOriginalOperator(root,s,load){
-      const c=held;
-      if(!c||c.outcome!=='committed'||c.job.root!==root||c.job.s!==s||c.job.load!==load||!idle())return null;
-      return host.current(s,true);
+      const c=held,p=publishing;
+      if(!c||p?.attempt!==c||c.outcome!=='committed'||c.job.root!==root||c.job.s!==s||c.job.load!==load||
+         !idle()||!p.valid(c.job.seat)||!c.plan?.current()||!idle())return null;
+      return c.job.seat;
     },
     ownedOutcome(root,load,work){
       const c=held;
       return c?.job.root===root&&c.job.load===load&&c.work===work&&idle()?c.outcome:'unknown';
     },
   });
-  const bagAuthority:OriginalOrchardInventoryOwner=Object.freeze({
+  const bagAuthority=Object.freeze<OriginalOrchardInventoryOwner>({
     activeLoad(root){
       const c=active;
       return c?.job.root===root&&c.input&&originalJob(c)?c.input:null;
@@ -198,12 +203,15 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     if(c.row&&sameRow(observed,c.row)&&digest(seat.actorId)===c.row.after){
       c.outcome='committed';
       if(!c.shaftPublished){
-        const moved=drive?.finish(root);
-        if(moved?.status!=='shaft-work-published')return unconfirmed();
-        c.shaftPublished=true;
+        if(publishing||!valid(seat)||!c.plan?.current()||!idle())return unconfirmed();
+        publishing={attempt:c,valid};
+        try{
+          if(drive?.finish(root)?.status!=='shaft-work-published')return unconfirmed();
+          c.shaftPublished=true;
+        }finally{publishing=undefined;}
       }
       if(!c.bagPublished){
-        if(!c.plan?.publish())return unconfirmed();
+        if(!idle()||!valid(seat)||!c.plan?.publish())return unconfirmed();
         c.bagPublished=true;
       }
       if(!idle()||!valid(seat))return unconfirmed();

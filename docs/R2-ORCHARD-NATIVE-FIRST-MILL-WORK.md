@@ -13,4 +13,10 @@
 
 ## Boundaries
 
+### Confirmed stroke after disconnection
+
+If SQLite has committed but the original shaft has not yet been published, the retired connection still identifies the staged load. Only the verified current holder of that same visit or the permanent-revocation cleanup path can finish it. The [product owner](../server/src/net/r2_orchard_native_mill_product.ts) checks the pinned receipt, cold bag and unchanged original live plan before authorizing that one synchronous shaft publication. The [shaft](../server/src/net/r2_orchard_mills.ts) still checks the actual original operator. A changed body or bag keeps the three-room writer paused.
+
+For deferred acceptance, interrupt after commit before publication, then separately after shaft publication before bag publication. Exercise both same-visit rebind and permanent revocation. Require one loaded turn, one debit and one flour credit across repeated reconciliation. Reject another visit or request. Check a true rollback separately for untouched stock and no published work.
+
 The new trusted installation flag and its owning authority both must select `orchard-native-first-mill@1` together with the existing original private field, mills, shifts and approved J flag. No default caller, public protocol, network route, additional inventory action, fixed chapter, K loading, travel or other access changes. No release, tests, build, gameplay, art or deployment. Actual writer ordering, rollback/readback and all 14 exact source postimages received independent static review; no live acceptance claimed.

@@ -1,4 +1,6 @@
 /** Private scope for one planned, actual Orchard flour transfer. No default binding. */
+import { pinOrchardFoot } from './r2_orchard_foot.ts';
+import { ORCHARD_NODES } from '../world/chapters/orchard_valley_scene.ts';
 import { createHash } from 'node:crypto';
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
 import type { SqliteDb } from '../db/driver.sqlite.ts';
@@ -108,7 +110,9 @@ export function claimOriginalOrchardKInventory(room:RoomRuntime,db:SqliteDb,acto
        load.frame!==frame||!key(load.request)||!hash(load.bagBefore)||
        load.wheatBefore!==1||!int(load.flourBefore,2))return null;
     const {x,y,z,radius}=body;
-    const sameLive=()=>b.mill.current()&&room.db===db&&db.connection()===sql&&world.frame===frame&&
+    const grounded=pinOrchardFoot(world,actor,ORCHARD_NODES.ferry);
+    if(!grounded)return null;
+    const sameLive=()=>grounded()&&b.mill.current()&&room.db===db&&db.connection()===sql&&world.frame===frame&&
       world.physics===physics&&physics.bodies.get(actor)===body&&
       body.x===x&&body.y===y&&body.z===z&&body.radius===radius;
     const beforeWrite=()=>tx()===true&&sameLive()&&b.owned.activeLoad(root)===load&&sameLive()&&tx()===true;
@@ -146,7 +150,9 @@ export function claimOriginalOrchardMillInventory(room:RoomRuntime,db:SqliteDb,a
     const ids=[left,right,load.keptSeed];
     if(ids.some(unit=>!unit||!grains(unit,load.visit))||new Set(ids.map(unitKey)).size!==3)return null;
     const {x,y,z,radius}=body;
-    const sameLive=()=>b.current()&&world.frame===frame&&world.physics===physics&&physics.bodies.get(actor)===body&&
+    const grounded=pinOrchardFoot(world,actor,ORCHARD_NODES[load.side]);
+    if(!grounded)return null;
+    const sameLive=()=>grounded()&&b.current()&&world.frame===frame&&world.physics===physics&&physics.bodies.get(actor)===body&&
       body.x===x&&body.y===y&&body.z===z&&body.radius===radius;
     const beforeWrite=()=>tx()===true&&sameLive()&&owner.activeLoad(root)===load&&
       owner.recheckPrepared(root,load.work)&&sameLive()&&tx()===true;

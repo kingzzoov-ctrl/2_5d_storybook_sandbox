@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ITEM_BY_ID,matchRecipeByTags } from '../../../shared/constants/items.ts';
-import type { SqlConnection } from './driver.sqlite.ts';
+import { originalFormalClaimIsCurrent,readOriginalNodeSqliteNativeTransactionActive,
+  type FormalOriginalFileProof,type SqlConnection } from './driver.sqlite.ts';
 import { CREEK_BAY_HYDRAULIC_MAP_VERSION } from '../world/chapters/creek_bay_hydraulics.ts';
 import { CREEK_SUPPLY_BENCH,CREEK_SUPPLY_SITES,CREEK_SUPPLY_KINDS } from '../world/chapters/creek_bay_supply_sites.ts';
 
@@ -18,6 +19,17 @@ type Lot={event:string;remaining:number;item:number;source:string|null;rev:numbe
 export type CreekSupplyPortion=Readonly<{event:string;count:number;item:number}>;
 type Hold=Readonly<{id:string;purpose:CreekWorkKind;state:'held'|'released'|'used';parts:readonly CreekSupplyPortion[];stockRevision:number}>;
 type Parts=Readonly<Partial<Record<(typeof PARTS)[number],number>>>;
+/** Only the already selected formal runtime supplies this current owner/body turn.
+ * Its phase check is not a new writer grant. The genuine claimed file is
+ * independently checked here, and no turn can change an ordinary bag. */
+export type OriginalFormalCreekWorkshopTurn=Readonly<{actorId:string;
+  current(active:boolean):boolean;holdUnconfirmed():void}>;
+type OriginalFormalWorkshopRoot=Readonly<{file:FormalOriginalFileProof;owns(turn:OriginalFormalCreekWorkshopTurn):boolean}>;
+type NativeWork=Readonly<{kind:'gather';site:CreekWorkSite}>|Readonly<{kind:'craft';out:CreekSupplyProduct}>;
+type NativeLot=Readonly<{save:string;epoch:string;actor:string;event:string;request:string;kind:string;
+  item:number;remaining:number;source:string;rev:number;inputs_json:string}>;
+const nonnegative=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0;
+const gatherKind=(item:number)=>item===101?'gather-warm-pine':item===106?'gather-round-stone':'gather-fibre';
 
 const supplyDdl=`
     CREATE TABLE IF NOT EXISTS r2_creek_supply_revision(save TEXT,epoch TEXT,actor TEXT,rev INTEGER NOT NULL,
@@ -74,9 +86,12 @@ export function hasOriginalCreekSupplyLotSchema(db:SqlConnection):boolean {
 
 /** Keep this port on the server. World proximity and identity are verified by
  * the assembly adapter; the settlement callback uses this same connection. */
-export function openCreekWorkshopSupply(db:SqlConnection,scope:CreekSupplyScope){
+export function openCreekWorkshopSupply(db:SqlConnection,scope:CreekSupplyScope,formal?:OriginalFormalWorkshopRoot){
   const {worldSaveId,saveEpoch,mapVersion}=scope,key=[worldSaveId,saveEpoch] as const;
   if(mapVersion!==CREEK_BAY_HYDRAULIC_MAP_VERSION||!id(worldSaveId)||!id(saveEpoch))throw new Error('Unknown Creek supply scope');
+  if(formal&&(formal.file.choice.worldSaveId!==worldSaveId||formal.file.choice.saveEpoch!==saveEpoch||
+      !originalFormalClaimIsCurrent(db,formal.file,false)||readOriginalNodeSqliteNativeTransactionActive(db)!==false||
+      db.isTransactionActive?.()!==false))throw Error('Unknown original formal Creek workshop native root');
   for(const out of [151,160] as const){
     const [item,n,yieldCount]=RECIPE[out],d=ITEM_BY_ID.get(out),m=matchRecipeByTags(out,{[item]:n});
     if(!m.ok||Object.keys(m.consumed).length!==1||m.consumed[item]!==n||d?.station!==502||(d.output??1)!==yieldCount||
@@ -88,13 +103,18 @@ export function openCreekWorkshopSupply(db:SqlConnection,scope:CreekSupplyScope)
   const one=(actor:string,extra:string,values:readonly (string|number)[])=>db.get(q+extra,[...key,actor,...values]) as unknown as Lot|undefined;
   const draws=(actor:string,site:string)=>Number(db.get('SELECT COUNT(*) AS n'+lotTable+" AND kind LIKE 'gather-%' AND source=?",[...key,actor,site])?.n);
   const rev=(actor:string)=>Number(db.get('SELECT rev FROM r2_creek_supply_revision WHERE save=? AND epoch=? AND actor=?',[...key,actor])?.rev??0);
-  function bump(actor:string){
-    db.run(`INSERT INTO r2_creek_supply_revision(save,epoch,actor,rev) VALUES(?,?,?,1)
-      ON CONFLICT(save,epoch,actor) DO UPDATE SET rev=rev+1`,[...key,actor]);return rev(actor);
+  function bump(actor:string,active?:()=>void){
+    active?.();
+    const n=db.run(`INSERT INTO r2_creek_supply_revision(save,epoch,actor,rev) VALUES(?,?,?,1)
+      ON CONFLICT(save,epoch,actor) DO UPDATE SET rev=rev+1`,[...key,actor]).changes;
+    if(active&&n!==1)throw Error('Original Creek workshop revision changed');
+    active?.();return rev(actor);
   }
-  function take(actor:string,p:CreekSupplyPortion){
+  function take(actor:string,p:CreekSupplyPortion,active?:()=>void){
+    active?.();
     if(db.run('UPDATE r2_creek_supply_lot SET remaining=remaining-? WHERE save=? AND epoch=? AND actor=? AND event=? AND remaining>=?',
       [p.count,...key,actor,p.event,p.count]).changes!==1)throw new Error('Creek source changed');
+    active?.();
   }
   function parts(actor:string,item:number,n:number){
     const out:CreekSupplyPortion[]=[];
@@ -103,11 +123,149 @@ export function openCreekWorkshopSupply(db:SqlConnection,scope:CreekSupplyScope)
     }
     return null;
   }
-  function add(actor:string,request:string,kind:string,item:number,n:number,source:string|null,used:readonly CreekSupplyPortion[]){
-    const event=randomUUID(),stockRevision=bump(actor);
-    db.run('INSERT INTO r2_creek_supply_lot VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-      [...key,actor,event,request,kind,item,n,source,stockRevision,JSON.stringify(used)]);
-    return {eventId:event,stockRevision,itemId:item,count:n};
+  function add(actor:string,request:string,kind:string,item:number,n:number,source:string|null,used:readonly CreekSupplyPortion[],active?:()=>void){
+    const event=randomUUID(),stockRevision=bump(actor,active);
+    active?.();
+    const added=db.run('INSERT INTO r2_creek_supply_lot VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      [...key,actor,event,request,kind,item,n,source,stockRevision,JSON.stringify(used)]).changes;
+    if(active&&added!==1)throw Error('Original Creek workshop output lot changed');
+    active?.();return {eventId:event,stockRevision,itemId:item,count:n};
+  }
+  /** The original registered recipes and original private pocket grant, not
+   * ordinary GATHER or an object removal. Reuse these exact bodies for the
+   * selected formal writer and the unchanged legacy transactions. */
+  function gatherCore(actor:string,site:CreekWorkSite,request:string,active?:()=>void){
+    const prev=one(actor,' AND request=?',[request]),def=CREEK_SUPPLY_SITES[site],kind=gatherKind(def.itemId);
+    if(prev)return prev.kind===kind&&prev.source===site?{status:'already-gathered' as const,eventId:prev.event}:deny('request-conflict');
+    if(draws(actor,site)>=def.count)return deny('own-pocket-empty');
+    return {status:'gathered-work-material' as const,...add(actor,request,kind,def.itemId,1,site,[],active)};
+  }
+  function craftCore(actor:string,out:CreekSupplyProduct,request:string,active?:()=>void){
+    const kind=out===151?'craft-two-boards':'craft-rope',prev=one(actor,' AND request=?',[request]);
+    if(prev)return prev.kind===kind?{status:'already-crafted' as const,eventId:prev.event}:deny('request-conflict');
+    const [item,n,yieldCount]=RECIPE[out],used=parts(actor,item,n);
+    if(!used)return deny('missing-local-material');
+    for(const p of used)take(actor,p,active);
+    return {status:'crafted-work-material' as const,...add(actor,request,kind,out,yieldCount,used[0]!.event,used,active)};
+  }
+  /** Only the genuine formal path checks this additional existing native
+   * revision table. No schema or item is created by a material action. */
+  function revisionSchema(){
+    const table='r2_creek_supply_revision',pk='sqlite_autoindex_'+table+'_1',names=[table,pk],
+      query='name COLLATE NOCASE IN (?,?) OR tbl_name COLLATE NOCASE IN (?,?)';
+    if(db.all('SELECT name FROM sqlite_temp_schema WHERE '+query,[...names,...names]).length!==0)return false;
+    const rows=db.all('SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE '+query,[...names,...names]);
+    const listed=db.all("PRAGMA main.table_list('r2_creek_supply_revision')",[]),t=listed[0];
+    const norm=(s:string)=>s.replace(/\s+/g,' ').trim().replace(/^CREATE TABLE IF NOT EXISTS /,'CREATE TABLE ');
+    const expected=supplyDdl.split(';').map(norm).find(s=>s.startsWith('CREATE TABLE '+table+'('));
+    const actual=rows.find(r=>r.type==='table'&&r.name===table&&r.tbl_name===table);
+    return rows.length===2&&listed.length===1&&t?.schema==='main'&&t.name===table&&t.type==='table'&&
+      t.strict===1&&t.wr===0&&t.ncol===4&&expected!==undefined&&typeof actual?.sql==='string'&&norm(actual.sql)===expected&&
+      rows.some(r=>r.type==='index'&&r.name===pk&&r.tbl_name===table&&r.sql===null);
+  }
+  function nativeImage(actor:string){
+    if(!revisionSchema()||!hasOriginalCreekSupplyLotSchema(db)||!hasOriginalCreekSupplyHandoffSchema(db))return null;
+    const revisions=db.all('SELECT save,epoch,actor,rev FROM main.r2_creek_supply_revision WHERE save=? AND epoch=? AND actor=? LIMIT 2',[...key,actor]);
+    const r=revisions[0],revision=r?.rev??0;
+    if(revisions.length>1||!nonnegative(revision)||(r&&(r.save!==worldSaveId||r.epoch!==saveEpoch||r.actor!==actor||revision<1)))return null;
+    // Real original finite per-person pockets: 8 gathered units, at most
+    // 2 plank batches and 2 rope batches. Hold/release changes remaining,
+    // not a lot's identity or its original production revision.
+    const rows=db.all('SELECT save,epoch,actor,event,request,kind,item,remaining,source,rev,inputs_json FROM main.r2_creek_supply_lot'+
+      ' WHERE save=? AND epoch=? AND actor=? ORDER BY rev,event LIMIT 13',[...key,actor]);
+    if(rows.length>12||rows.length&&!r)return null;
+    const lots:NativeLot[]=[],events=new Set<string>(),requests=new Set<string>(),revisionsSeen=new Set<number>(),drawn=new Map<string,number>();
+    for(const x of rows){
+      if(x.save!==worldSaveId||x.epoch!==saveEpoch||x.actor!==actor||!id(x.event)||!id(x.request)||events.has(x.event)||
+        requests.has(x.request)||!nonnegative(x.rev)||x.rev<1||x.rev>revision||revisionsSeen.has(x.rev)||
+        !nonnegative(x.item)||!nonnegative(x.remaining)||typeof x.kind!=='string'||
+        typeof x.source!=='string'||typeof x.inputs_json!=='string')return null;
+      const def=Object.hasOwn(CREEK_SUPPLY_SITES,x.source)?CREEK_SUPPLY_SITES[x.source as CreekWorkSite]:null;
+      if(def&&x.kind===gatherKind(def.itemId)&&x.item===def.itemId){
+        const n=(drawn.get(x.source)??0)+1;
+        if(n>def.count||x.remaining>1||x.inputs_json!=='[]')return null;drawn.set(x.source,n);
+      }else if(!((x.kind==='craft-two-boards'&&x.item===151&&x.remaining<=2)||(x.kind==='craft-rope'&&x.item===160&&x.remaining<=1)))return null;
+      events.add(x.event);requests.add(x.request);revisionsSeen.add(x.rev);
+      lots.push(Object.freeze({save:worldSaveId,epoch:saveEpoch,actor,event:x.event,request:x.request,kind:x.kind,
+        item:x.item,remaining:x.remaining,source:x.source,rev:x.rev,inputs_json:x.inputs_json}));
+    }
+    const byEvent=new Map(lots.map(x=>[x.event,x])),spent=new Map<string,number>();
+    for(const lot of lots){
+      if(lot.kind!=='craft-two-boards'&&lot.kind!=='craft-rope')continue;
+      const [input,need]=RECIPE[lot.item as CreekSupplyProduct];
+      let used:unknown;try{used=JSON.parse(lot.inputs_json);}catch{return null;}
+      if(!Array.isArray(used)||used.length<1||used.length>need||JSON.stringify(used)!==lot.inputs_json)return null;
+      const seen=new Set<string>();let n=0;
+      for(const u of used){
+        if(!u||Object.getPrototypeOf(u)!==Object.prototype||Reflect.ownKeys(u).length!==3||
+          !Object.hasOwn(u,'event')||!Object.hasOwn(u,'item')||!Object.hasOwn(u,'count')||
+          !id(u.event)||seen.has(u.event)||u.item!==input||u.count!==1)return null;
+        const prior=byEvent.get(u.event);
+        if(!prior||prior.item!==input||prior.kind!==gatherKind(input)||prior.rev>=lot.rev)return null;
+        seen.add(u.event);n+=u.count;spent.set(u.event,(spent.get(u.event)??0)+u.count);
+      }
+      if(n!==need||used[0]?.event!==lot.source)return null;
+    }
+    // Raw pine/fibre are never held or returned by a work order. Every one
+    // is either still in this private material stock or belongs to one
+    // original output batch. Stones/planks/rope may be in the old handoff.
+    if(lots.some(x=>(x.item===101||x.item===118)&&x.remaining+(spent.get(x.event)??0)!==1))return null;
+    return Object.freeze({revision,lots:Object.freeze(lots)});
+  }
+  function nativeWork(actor:string,request:string,work:NativeWork,turn:OriginalFormalCreekWorkshopTurn|undefined){
+    const selected=formal;
+    if(!turn||turn.actorId!==actor||!selected||selected.file.ownerId!==actor||!selected.owns(turn))return deny('need-current-formal-workshop-turn');
+    const unknown=()=>{turn.holdUnconfirmed();return Object.freeze({status:'own-work-outcome-unconfirmed' as const,retry:false as const});};
+    const current=(active:boolean)=>selected.owns(turn)&&originalFormalClaimIsCurrent(db,selected.file,active)&&
+      readOriginalNodeSqliteNativeTransactionActive(db)===active&&db.isTransactionActive?.()===active&&turn.current(active)&&
+      selected.owns(turn)&&readOriginalNodeSqliteNativeTransactionActive(db)===active&&db.isTransactionActive?.()===active;
+    const stamp=()=>[db.get('PRAGMA main.schema_version',[])?.schema_version,db.get('PRAGMA main.data_version',[])?.data_version,
+      db.get('SELECT total_changes() AS n',[])?.n] as const;
+    try{
+      if(!current(false))return unknown();
+      const before=nativeImage(actor),start=stamp();
+      if(!before||!start.every(nonnegative)||!current(false))return unknown();
+      const stable=(delta:number)=>{
+        const now=stamp();return now[0]===start[0]&&now[1]===start[1]&&now[2]===(start[2] as number)+delta;
+      };
+      const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+      const prove=(active:boolean,image:unknown,delta:number)=>current(active)&&stable(delta)&&same(nativeImage(actor),image)&&current(active)&&stable(delta);
+      const known=<T>(answer:T):T|ReturnType<typeof unknown>=>prove(false,before,0)?answer:unknown();
+      const prev=before.lots.find(x=>x.request===request);
+      const de=work.kind==='gather'?CREEK_SUPPLY_SITES[work.site]:null;
+      const out=work.kind==='craft'?work.out:de!.itemId,kind=work.kind==='gather'?gatherKind(out):out===151?'craft-two-boards':'craft-rope';
+      if(prev)return known(prev.kind!==kind||(work.kind==='gather'&&prev.source!==work.site)?deny('request-conflict'):
+        work.kind==='gather'?{status:'already-gathered' as const,eventId:prev.event}:{status:'already-crafted' as const,eventId:prev.event});
+      let used:readonly CreekSupplyPortion[]=[],quantity=1,source:string;
+      if(work.kind==='gather'){
+        if(before.lots.filter(x=>x.kind===kind&&x.source===work.site).length>=de!.count)return known(deny('own-pocket-empty'));
+        source=work.site;
+      }else{
+        const [item,n,yieldCount]=RECIPE[work.out],want=parts(actor,item,n);
+        if(!want)return known(deny('missing-local-material'));
+        used=want;quantity=yieldCount;source=want[0]!.event;
+        if(used.length!==n||used.some(p=>p.item!==item||p.count!==1||!before.lots.some(x=>x.event===p.event&&x.item===item&&x.remaining===1))||
+          new Set(used.map(x=>x.event)).size!==used.length)return unknown();
+      }
+      if(before.revision>=Number.MAX_SAFE_INTEGER||Number(start[2])>Number.MAX_SAFE_INTEGER-4||!prove(false,before,0))return unknown();
+      let expected:unknown=null;
+      const delta=2+used.length,guard=()=>{if(!current(true))throw Error('Lost original Creek workshop active root');};
+      const result=db.transaction(()=>{
+        if(!prove(true,before,0))throw Error('Original Creek workshop native preimage changed');
+        const actual=work.kind==='gather'?gatherCore(actor,work.site,request,guard):craftCore(actor,work.out,request,guard);
+        if((actual.status!=='gathered-work-material'&&actual.status!=='crafted-work-material')||
+          actual.itemId!==out||actual.count!==quantity||actual.stockRevision!==before.revision+1||
+          !id(actual.eventId)||before.lots.some(x=>x.event===actual.eventId))throw Error('Original Creek workshop exact output not established');
+        const lot:NativeLot={save:worldSaveId,epoch:saveEpoch,actor,event:actual.eventId,request,kind,item:out,
+          remaining:quantity,source,rev:actual.stockRevision,inputs_json:JSON.stringify(used)};
+        const lots=before.lots.map(x=>used.some(p=>p.event===x.event)?
+          {...x,remaining:x.remaining-used.filter(p=>p.event===x.event).reduce((n,p)=>n+p.count,0)}:x);
+        expected={revision:actual.stockRevision,lots:[...lots,lot]};
+        if(!prove(true,expected,delta))throw Error('Original Creek workshop input/output and revision not commit ready');
+        return actual;
+      });
+      return expected&&prove(false,expected,delta)?result:unknown();
+    }catch{return unknown();}
   }
   const owned=(actorId:string)=>({actorId,scope:{worldSaveId,saveEpoch,mapVersion}});
   const stored=(actor:string,where:string,args:readonly string[]=[]):Hold|null=>{
@@ -138,26 +296,13 @@ export function openCreekWorkshopSupply(db:SqlConnection,scope:CreekSupplyScope)
         stockRevision:rev(actor),
       };
     },
-    gather(actor:string,site:CreekWorkSite,request:string){
+    gather(actor:string,site:CreekWorkSite,request:string,turn?:OriginalFormalCreekWorkshopTurn){
       if(!id(actor)||!id(request)||!Object.hasOwn(CREEK_SUPPLY_SITES,site))return deny('invalid-harvest');
-      return db.transaction(()=>{
-        const prev=one(actor,' AND request=?',[request]),def=CREEK_SUPPLY_SITES[site];
-        const kind=def.itemId===101?'gather-warm-pine':def.itemId===106?'gather-round-stone':'gather-fibre';
-        if(prev)return prev.kind===kind&&prev.source===site?{status:'already-gathered' as const,eventId:prev.event}:deny('request-conflict');
-        if(draws(actor,site)>=def.count)return deny('own-pocket-empty');
-        return {status:'gathered-work-material' as const,...add(actor,request,kind,def.itemId,1,site,[])};
-      });
+      return formal?nativeWork(actor,request,{kind:'gather',site},turn):db.transaction(()=>gatherCore(actor,site,request));
     },
-    craft(actor:string,out:CreekSupplyProduct,request:string){
+    craft(actor:string,out:CreekSupplyProduct,request:string,turn?:OriginalFormalCreekWorkshopTurn){
       if(!id(actor)||!id(request)||(out!==151&&out!==160))return deny('invalid-craft');
-      return db.transaction(()=>{
-        const kind=out===151?'craft-two-boards':'craft-rope',prev=one(actor,' AND request=?',[request]);
-        if(prev)return prev.kind===kind?{status:'already-crafted' as const,eventId:prev.event}:deny('request-conflict');
-        const [item,n,yieldCount]=RECIPE[out],used=parts(actor,item,n);
-        if(!used)return deny('missing-local-material');
-        for(const p of used)take(actor,p);
-        return {status:'crafted-work-material' as const,...add(actor,request,kind,out,yieldCount,used[0]!.event,used)};
-      });
+      return formal?nativeWork(actor,request,{kind:'craft',out},turn):db.transaction(()=>craftCore(actor,out,request));
     },
     reserve(actor:string,purpose:CreekWorkKind,request:string,expectedRev:number,boardEvent:string){
       if(!id(actor)||!id(request)||!id(boardEvent)||!Object.hasOwn(CREEK_SUPPLY_KINDS,purpose))return deny('invalid-handoff');
