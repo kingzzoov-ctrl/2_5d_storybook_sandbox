@@ -193,9 +193,11 @@ function scenario(stage: NpcStage, opts?: { leashAll?: unknown }) {
   return run({ homes: [HOME], stage: () => stage, world: { res: RES, mobs: MOBS, players: PLAYERS }, ticks: 4800, opts });
 }
 
-/** 改前代码(基线树 /tmp/cr5impl_base@3ff132c)实测的哈希:不传第三参时的 ADULT / CHILD 位置 + 行为链与 stateHash。 */
+/** 改前代码(基线树 /tmp/cr5impl_base@3ff132c)实测的哈希:不传第三参时的 ADULT / CHILD 位置 + 行为链与 stateHash。
+ *  adultPos 在 2c1517fa(含主干 7682af72)上重钉:e00995b 有意修了「到家开工后重新计时」,ADULT 走位随之改变;
+ *  撤掉那处修复 ⇒ 旧值 5cae3fd2… 复原。其余三项未变。 */
 const PIN = {
-  adultPos: '5cae3fd201e79832222da752baa5464f65513f192fce9981ee2e985df4fbdecb',
+  adultPos: '94783c49ad9f8f8aa8aa899d3b23cc267fa827ec39f6afccd9e5698ce7a9f06c',
   adultState: '59d3d929',
   childPos: '89fd13fa99cef6cf8e60d4292e34767dc0e3b73705a51c6e0f6ff45559791522',
   childState: 'a88a5d56',
