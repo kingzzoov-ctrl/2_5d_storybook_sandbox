@@ -1532,6 +1532,7 @@ export class WorldSim {
   /** Original native Tanuki reveals once per runtime; keep this feedback
    * receipt on the same actual source and affected player lives only. */
   private readonly ordinaryNativeTanukiBlindNotices=new WeakMap<MobRuntime,WeakSet<PlayerVitals>>();
+  private readonly ordinaryNativeWildlifeGrowthNotices=new WeakMap<MobRuntime,WeakSet<PlayerVitals>>();
 
   readonly sizeCells: number;
   /**
@@ -2058,7 +2059,8 @@ export class WorldSim {
    * `server` / `client` / `shared` 里 `world_sim.ts` 之外零读取,只有 WS-FND-237 的判据在断言;
    * 也不是「本帧」语义:唯一清空点是世界重置,所以会一直累积。
    * Boss 击败那一路已改走 `pushNotice` → `drainNotices`(WS-FND-238 / 239 的下行),不读这张表;
-   * 击杀结算与赛局结算产生的升级仍然没人读。要么加「读走即清」的口子并下行播动画,
+   * 普通原生野怪结算的真升级另排历史通知，不消费此表；赛局与未选来源仍未接通知。
+   * 要么加「读走即清」的口子并下行播动画,
    * 要么把另两处也改成 `pushNotice` 后删掉这张表 —— 见 `docs/GAME-VISION.md` 的 G16。
    */
   readonly pendingLevelUps = new Map<string, { from: number; to: number }[]>();
@@ -4918,7 +4920,11 @@ export class WorldSim {
       /* The separately chosen private Salt encounter has real damage and
          corpse cleanup, but no XP, quest, party, or item settlement. Every
          other world still executes the original settlement unchanged. */
-      if (!this.privateSaltT3T4NoKillSettlement) this.settleKill(mobId, after.x, after.y);
+      if (!this.privateSaltT3T4NoKillSettlement) {
+        if(ordinaryV1TimedSkillLifeWorlds.has(this)&&this.roomId==='play'&&after===rt)
+          this.settleKill(mobId,after.x,after.y,after);
+        else this.settleKill(mobId, after.x, after.y);
+      }
       /* ★ WS-FND-135(P1):**标记待收** —— 修前击杀只把 `alive` 置 false,
          而 `mobHost.removeMob` / `aoi.unregisterMob` / `physics.remove` /
          `spawner.remove` 全仓**零调用** ⇒ 尸体永久留在三张表里:
@@ -4939,9 +4945,12 @@ export class WorldSim {
    * 从 `damageMob` 调用(见那里的注释说明为什么是那个位置)。
    * 返回 `ShareResult`,`null` 表示该怪不在 `MOB_BY_ID` 里(查不到等级/经验)。
    */
-  private settleKill(mobId: string, x: number, y: number): ShareResult | null {
+  private settleKill(mobId: string, x: number, y: number, nativeLife?:MobRuntime): ShareResult | null {
     const def = mobDefOf(mobId);
     if (def === undefined) return null;
+    // Optional historical feedback only. Capture the real native settlement
+    // source before the unchanged original share and archive bookkeeping.
+    const growth = nativeLife===undefined?null:this.pinOriginalNativeWildlifeGrowthNotice(mobId,nativeLife);
 
     /* 参与者 = 所有玩家,距离取与击杀点的平面距离。
      *
@@ -4959,6 +4968,7 @@ export class WorldSim {
         this.progresses.set(id, createProgress(id));
       }
       const p = this.progresses.get(id);
+      if (dist <= SHARE_RADIUS && p) growth?.remember(id,p);
       participants.push({
         playerId: id,
         distance: dist,
@@ -4995,6 +5005,7 @@ export class WorldSim {
         const list = this.pendingLevelUps.get(id) ?? [];
         for (const lu of ev.levelUps) list.push({ from: lu.from, to: lu.to });
         this.pendingLevelUps.set(id, list);
+        growth?.publish(id,ev,result);
       }
     }
 
@@ -5509,6 +5520,65 @@ export class WorldSim {
     const book = this.bossLedger.get(bossId);
     if (book === undefined) return [];
     return [...book].map(([playerId, damage]) => ({ playerId, damage }));
+  }
+
+  /** Original native wild-mob shared growth, not proof of personal combat,
+   * victory, a party admission, present level, persistence or delivery. */
+  private pinOriginalNativeWildlifeGrowthNotice(mobId:string,expected:MobRuntime) {
+    try {
+      const {grid,physics,mobHost,vitals,nativeObjAt,campList,campSeats}=this,frame=this.frameCount;
+      if(!ordinaryV1TimedSkillLifeWorlds.has(this)||this.roomId!=='play'||this.sizeCells!==512||
+          !this.nativeBasicWildlifeStockRandom||!this.collisionOn||nativeObjAt===null||campList===null||
+          !Number.isSafeInteger(frame)||frame<0||this.privateSaltT3T4NoKillSettlement||
+          mobHost.runtimeOf!==MobHost.prototype.runtimeOf)return null;
+      const life=mobHost.runtimeOf(mobId),sourceBody=physics.bodies.get(mobId),def=mobDefOf(mobId);
+      if(!life||life!==expected||!sourceBody||life.id!==mobId||sourceBody.id!==mobId||!def||life.def!==def||
+          life.alive||!Number.isFinite(life.hp)||life.hp>0)return null;
+      const biome=this.mobBiome.get(mobId),
+        index=campList.findIndex(c=>c.biome===biome&&c.x===life.anchorX&&c.y===life.anchorY),
+        camp=campList[index],seats=campSeats[index],occupied=seats?.filter(s=>s.id===mobId),seat=occupied?.[0];
+      if(!camp||!seats||occupied?.length!==1||!seat||seat.mobId!==def.id)return null;
+      const sourceCurrent=()=>this.roomId==='play'&&this.grid===grid&&this.physics===physics&&
+        this.mobHost===mobHost&&this.vitals===vitals&&this.nativeObjAt===nativeObjAt&&this.collisionOn&&
+        this.frameCount===frame&&this.campList===campList&&this.campSeats===campSeats&&
+        campList[index]===camp&&campSeats[index]===seats&&seats.includes(seat)&&
+        seats.filter(s=>s.id===mobId).length===1&&seat.id===mobId&&seat.mobId===def.id&&
+        life.anchorX===camp.x&&life.anchorY===camp.y&&this.mobBiome.get(mobId)===biome&&
+        physics.bodies.get(mobId)===sourceBody&&mobHost.runtimeOf(mobId)===life&&
+        life.def===def&&!life.alive&&Number.isFinite(life.hp)&&life.hp<=0;
+      if(!sourceCurrent())return null;
+      const actors=new Map<string,Readonly<{body:DynamicBody;player:PlayerVitals;before:PlayerProgress;level:number}>>();
+      return {
+        remember:(id:string,before:PlayerProgress)=>{
+          try{
+            const body=physics.bodies.get(id),player=vitals.get(id);
+            if(!sourceCurrent()||!body||!player||body===sourceBody||body.id!==id||player.id!==id||
+                !this.playerIds.has(id)||this.progresses.get(id)!==before||before.playerId!==id||
+                !Number.isSafeInteger(before.level)||before.level<1||
+                ![body.x,body.y,body.z,player.hp].every(Number.isFinite))return;
+            actors.set(id,{body,player,before,level:before.level});
+          }catch{/* Unknown feedback never changes the original share. */}
+        },
+        publish:(id:string,event:ReturnType<typeof gainExp>,result:ShareResult)=>{
+          try{
+            const known=actors.get(id);actors.delete(id);
+            if(!known||result.deduped||result.mobInstanceId!==mobId||!sourceCurrent()||
+                !this.playerIds.has(id)||physics.bodies.get(id)!==known.body||vitals.get(id)!==known.player||
+                known.before.level!==known.level||this.progresses.get(id)!==event.progress||
+                event.progress.playerId!==id||!Number.isFinite(event.gained)||event.gained<=0||
+                !Number.isSafeInteger(event.progress.level)||event.progress.level<=known.level)return;
+            const shares=result.entries.filter(e=>e.playerId===id);
+            if(shares.length!==1||!shares[0]?.inRadius||!Number.isFinite(shares[0].share)||shares[0].share<=0||
+                event.levelUps.length!==event.progress.level-known.level||
+                !event.levelUps.every((step,i)=>step.from===known.level+i&&step.to===step.from+1))return;
+            const notified=this.ordinaryNativeWildlifeGrowthNotices.get(life)??new WeakSet<PlayerVitals>();
+            if(notified.has(known.player))return;
+            notified.add(known.player);this.ordinaryNativeWildlifeGrowthNotices.set(life,notified);
+            this.pushNotice(id,`本次野外共享经验使你从 Lv.${known.level} 升至 Lv.${event.progress.level}。`);
+          }catch{/* The optional historical notice cannot suppress original growth. */}
+        },
+      };
+    }catch{return null;}
   }
 
   /** ★ WS-FND-238:给某位玩家排一句话(写口只有世界侧自己用,没有对外写口)。 */
