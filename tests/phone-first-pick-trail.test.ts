@@ -11,6 +11,13 @@ import { CHUNK_SIZE as S, withField } from '../shared/types/tile.ts';
 import { ClientChunkStore } from '../client/src/net/chunk_store.ts';
 import { createFirstPickTrail, trailCells, type TrailInput } from '../client/src/ui/first_pick_trail.ts';
 import { panelViewOf, receiptFactsOf } from '../client/src/ui/npc_panel_shell.ts';
+import { after as gateAfter, afterEach as gateAfterEach } from 'node:test';
+
+/* 门禁按恰好一行「N/M 通过」核对断言数,认不出 `node:test` 自带的汇总。 */
+let gateTotal = 0;
+let gatePassed = 0;
+gateAfterEach((t) => { gateTotal += 1; if ('passed' in t && t.passed === true) gatePassed += 1; });
+gateAfter(() => console.log(`[phone-first-pick-trail] ${gatePassed}/${gateTotal} 通过`));
 
 const npc = {id:'npc_carpenter',name:'木匠·阿榫',x:243,y:252,
   quest:{id:'quest_first_pick',title:'第一把镐',needItemId:101,needCount:6}};

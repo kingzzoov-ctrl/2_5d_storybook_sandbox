@@ -1,6 +1,13 @@
 /** Closed exact-art transport fixture, no Chromium launch in automated unit tests. */
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import { after as gateAfter, afterEach as gateAfterEach } from 'node:test';
+
+/* 门禁按恰好一行「N/M 通过」核对断言数,认不出 `node:test` 自带的汇总。 */
+let gateTotal = 0;
+let gatePassed = 0;
+gateAfterEach((t) => { gateTotal += 1; if ('passed' in t && t.passed === true) gatePassed += 1; });
+gateAfter(() => console.log(`[WS-FND-799] ${gatePassed}/${gateTotal} 通过`));
 type Header={name:string;value:string};
 type FixtureResponse={name:string;responseCode:number;responseHeaders:Header[];body?:string};
 // Load actual CLI-native ESM without making an ambient declaration for .mjs files.

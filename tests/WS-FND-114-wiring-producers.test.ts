@@ -421,11 +421,17 @@ test('FND114-12 ★ 40 件在生产侧**没有**生产者:台账 40 行全 NONE,
 
   /* 口径一致的另一半:`PLACE_AUTOMATION` 只写它自己的登记表,世界侧不读它。 */
   eq(productionCallSites(/place_automation\.ts'/),
-    ['server/src/net/actions/action_table.ts', 'server/src/net/actions/reset_world.ts',
-      'server/src/net/room.colyseus.ts'],
-    '★ 放置登记表的读者 3 处:动作分派 + 世界重置后清桶 + 房间销毁清桶'
+    ['server/src/index.ts', 'server/src/net/actions/action_table.ts',
+      'server/src/net/actions/reset_world.ts', 'server/src/net/room.colyseus.ts'],
+    '★ 放置登记表模块的导入方 4 处:装配标记绑定 + 动作分派 + 世界重置后清桶 + 房间销毁清桶'
     + '(`room.colyseus.ts#onDispose` 的 `forgetPlacements`,**仅清理、非求值** ——'
     + ' 它不建 `ComponentNode`、不进求值);`sim/**` / `wiring/**` 里没有读者');
+  /* `index.ts`(#759)只往模块里注入「当前是不是原生装配」的回调,用来在扣件前拒放轻触板;
+   * 它不读放置记录。钉住整行导入:多拿任何一个导出都要回来改这条。 */
+  eq(readFileSync(join(ROOT, 'server', 'src', 'index.ts'), 'utf8').split(/\r?\n/)
+    .filter((line) => line.includes("place_automation.ts'")),
+  ["import { bindOrdinaryV1LightPlateHold } from './net/actions/place_automation.ts';"],
+  '★ `index.ts` 从登记表模块只拿装配标记的绑定函数');
   /* 登记表自己的模块里有这两个**定义**(所以扫描到它是正常的);要看的是**别的**模块有没有读。 */
   eq(productionCallSites(/placementAt\(|placementsOfRoom\(/)
     .filter((f) => f !== 'server/src/net/actions/place_automation.ts'), [],

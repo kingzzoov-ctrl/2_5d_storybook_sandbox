@@ -658,15 +658,22 @@ test('WS13-5b-2 ★★ welcome 的字段集必须**覆盖**客户端 `WelcomeFra
      ⇒ 直接锚这个字面量。 */
   const m = /\bwelcome = \{\n([\s\S]*?)\n\s*\};/.exec(serverSrc);
   ok(m !== null, '应能定位服务端构造 welcome 的那段源码');
-  const body = m![1]!;
+  const body = stripComments(m![1]!);
   ok(/t:\s*'welcome'/.test(body), '捕获到的应是 welcome 那个对象(w含 t)');
   const sent = new Set<string>();
   for (const line of body.split('\n')) {
     const f = /^\s*([A-Za-z_$][\w$]*)\s*:/.exec(line);
     if (f !== null) sent.add(f[1]!);
   }
-  /* 可选字段是对象建好之后按条件补上的(`welcome.x = …`),同样算发出。 */
-  for (const f of serverSrc.matchAll(/\bwelcome\.([A-Za-z_$][\w$]*)\s*=(?!=)/g)) sent.add(f[1]!);
+  /* 可选字段是对象建好之后按条件补上的(`welcome.x = …`),同样算发出。
+     只认客户端声明成 `x?:` 的字段:必带字段挪进条件赋值就可能漏发。
+     匹配前先剥注释:注释掉的赋值什么也没发。 */
+  const welcomeDecl = /export interface WelcomeFrame\s*\{([\s\S]*?)\n\}/.exec(clientSrc);
+  const optional = new Set([...stripComments(welcomeDecl?.[1] ?? '').matchAll(/^\s*([A-Za-z_$][\w$]*)\s*\?\s*:/gm)]
+    .map((f) => f[1]!));
+  for (const f of stripComments(serverSrc).matchAll(/\bwelcome\.([A-Za-z_$][\w$]*)\s*=(?!=)/g)) {
+    if (optional.has(f[1]!)) sent.add(f[1]!);
+  }
   const missing = welcomeF.filter((f) => !sent.has(f));
   eq(missing.length, 0,
     `★ 服务端 welcome **漏发**客户端要读的字段:${missing.join(',') || '(无)'}`

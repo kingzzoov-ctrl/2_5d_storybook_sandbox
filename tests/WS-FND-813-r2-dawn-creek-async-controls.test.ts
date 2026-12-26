@@ -6,6 +6,13 @@ import {nodeSqliteConnection} from '../server/src/db/driver.sqlite.ts';
 import {createR2CreekBayStore} from '../server/src/db/r2_creek_bay_store.ts';
 import {installDawnCreekBrowserHosts} from '../server/src/sim/r2_dawn_creek_browser_host.ts';
 import {createDawnCreekPreviewEndpoint} from '../server/src/net/r2_dawn_creek_preview_endpoint.ts';
+import { after as gateAfter, afterEach as gateAfterEach } from 'node:test';
+
+/* 门禁按恰好一行「N/M 通过」核对断言数,认不出 `node:test` 自带的汇总。 */
+let gateTotal = 0;
+let gatePassed = 0;
+gateAfterEach((t) => { gateTotal += 1; if ('passed' in t && t.passed === true) gatePassed += 1; });
+gateAfter(() => console.log(`[WS-FND-813] ${gatePassed}/${gateTotal} 通过`));
 
 test('FND813 delayed real fixture motion, release, crossing and late close never predict',async()=>{
   const scope={contentKey:'storybook-r2-preview@1',worldSaveId:'async-813',saveEpoch:'one'} as const;

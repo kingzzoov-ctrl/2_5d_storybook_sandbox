@@ -2931,9 +2931,9 @@ function main(): void {
     onAlchemyWelcomed = undefined;
     phoneAlchemySendGate = undefined;
     phoneAlchemyReceipt = undefined;
-    alchemyPanel.dispose();
     onMobileBackpack = undefined;
     touchBountyFrames = undefined;
+    alchemyPanel.dispose();
     bountyPanel.dispose();
     mainlineLine.dispose();
     detachGestures();
