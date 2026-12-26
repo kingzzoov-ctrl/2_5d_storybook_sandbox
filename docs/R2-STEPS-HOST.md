@@ -184,6 +184,8 @@
 
 ## R2-INT-03
 
+> 按[溪湾三条首供水路线的站位](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾三条首供水路线的站位)分别核事务内外状态。正式双房需要原连接和原档匹配，普通档仍按自身文件与授权检查。
+
 > 对照[首磨断线后的原单恢复](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#confirmed-stroke-after-disconnection)分别在发轴前和发轴后断线，核对原访重绑与永久撤权两条路径。
 
 > [#817](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/817) 已合：普通原 SQLite 打开及真实注入装配拒绝已标记的夜窑、潮盐、糖汐专库；只新增只读格式拒绝，未建库、启房或改变旧权限。仅静审，未运行。

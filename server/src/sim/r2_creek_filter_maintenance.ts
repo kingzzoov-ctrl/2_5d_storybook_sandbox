@@ -139,20 +139,20 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
         prior=visit.ownVisit(s,a,'idle');
       if(!prior||!Number.isSafeInteger(prior.visit)||prior.visit<1||prior.frame!==frame)return null;
       const publicRevision=r.publicRevision,terrainRevision=r.terrainRevision,minimumSupply=r.minimumSupply;
-      function current(inside:boolean){
+      const current=(inside:boolean)=>{
         try{
           if(!phase(inside)||room()!==r||actor(s)!==a||host.nativeMaintenanceVisit!==visit||
              host.ownRepairAccepted(a)!==true)return false;
-          const now=visit!.ownVisit(s,a,inside?'active':'idle');
-          if(!now||now.visit!==prior!.visit||now.frame!==frame||actor(s)!==a)return false;
+          const now=visit.ownVisit(s,a,inside?'active':'idle');
+          if(!now||now.visit!==prior.visit||now.frame!==frame||actor(s)!==a)return false;
           const p=w.playerPosition(a),v=w.vitalsOf(a);
           if(r.world!==w||r.publicRevision!==publicRevision||r.terrainRevision!==terrainRevision||
              r.minimumSupply!==minimumSupply||w.grid!==grid||w.fluid!==fluid||w.physics!==physics||
              w.frame!==frame||!w.terrainCollision||fluid.width!==96||fluid.height!==96||
              !p||![pos.x,pos.y,pos.z].every(Number.isFinite)||p.x!==pos.x||p.y!==pos.y||p.z!==pos.z||pos.z!==0||
-             physics.bodies.get(a)!==body||body!.id!==a||body!.x!==pos.x||body!.y!==pos.y||body!.z!==pos.z||
-             body!.vz!==0||body!.radius!==radius||body!.state!==BodyState.NORMAL||w.bodyStateOf(a)!==BodyState.NORMAL||
-             body!.carriedBy!==null||body!.carrying!==null||w.isPlayerAfk(a)||!v||v.downed!==false||
+             physics.bodies.get(a)!==body||body.id!==a||body.x!==pos.x||body.y!==pos.y||body.z!==pos.z||
+             body.vz!==0||body.radius!==radius||body.state!==BodyState.NORMAL||w.bodyStateOf(a)!==BodyState.NORMAL||
+             body.carriedBy!==null||body.carrying!==null||w.isPlayerAfk(a)||!v||v.downed!==false||
              !Number.isFinite(v.hp)||v.hp<=0||!there(a,r,target,obj)||physics.groundZAt(pos.x,pos.y)!==0||
              physics.isBlockedAt(pos.x,pos.y,radius))return false;
           // The original 2.5-cell reach and actual LOS are unchanged. All
@@ -169,7 +169,7 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
             }
           return phase(inside);
         }catch{return false;}
-      }
+      };
       return current(false)?current:null;
     }catch{return null;}
   }
@@ -201,15 +201,17 @@ export function bindCreekFilterMaintenance<S>(db:SqlConnection,scope:Scope,host:
     if(returning||db.isTransactionActive?.()!==false||!hasOriginalNodeSqliteAdapter(db))return fail();
     returning=true;
     try{
-      const body=r.world.physics.bodies.get(a),foot=r.world.playerPosition(a);
+      const w=r.world;
+      if(!(w instanceof WorldSim)||Object.getPrototypeOf(w)!==WorldSim.prototype)return fail();
+      const physics=w.physics,body=physics.bodies.get(a),foot=w.playerPosition(a);
       const current=host.pinOriginalFilterReturn?.(s,a);
       if(!body||!foot||!current)return fail();
       const isAtBench=()=>{
-        const now=r.world.playerPosition(a),v=r.world.vitalsOf(a);
-        return r.world.physics.bodies.get(a)===body&&!!now&&now.x===foot.x&&now.y===foot.y&&now.z===foot.z&&
+        const now=w.playerPosition(a),v=w.vitalsOf(a);
+        return r.world===w&&w.physics===physics&&physics.bodies.get(a)===body&&!!now&&now.x===foot.x&&now.y===foot.y&&now.z===foot.z&&
           body.id===a&&body.state===BodyState.NORMAL&&body.carriedBy===null&&body.carrying===null&&
           body.vz===0&&body.radius===RADIUS_PLAYER&&v?.downed===false&&Number.isFinite(v.hp)&&v.hp>0&&
-          there(a,r,CREEK_D1_STATIONS.bench,502)&&!r.world.physics.isBlockedAt(foot.x,foot.y,body.radius);
+          there(a,r,CREEK_D1_STATIONS.bench,502)&&!physics.isBlockedAt(foot.x,foot.y,body.radius);
       };
       const exact=()=>{
         const schema=db.all("SELECT name,type,sql FROM main.sqlite_schema WHERE tbl_name COLLATE NOCASE='r2_creek_d1_filter_order'",[]);

@@ -1,5 +1,7 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+[溪湾三条首供水路线的站位](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾三条首供水路线的站位)要求同一文件和原生事务。普通文件的封存回调继续持有创建时已确认的文件及写权限。
+
 [河原本人撤单与重签](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#河原本人撤单与重签)限全新个人章档。第三段按修订追加，旧请求保留且不可改投其它段。
 
 [首磨断线后的原单恢复](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#confirmed-stroke-after-disconnection)只在同步发轴期间借用本次已核实的原访权限，旧连接只标识原装料。
