@@ -1529,6 +1529,9 @@ export class WorldSim {
    * 免得重进的同名玩家读到上一轮的话。没人读(没有连接)的话会一直留到那时 —— Boss 击败是低频事件,不另设上限。
    */
   private readonly notices = new Map<string, string[]>();
+  /** Original native Tanuki reveals once per runtime; keep this feedback
+   * receipt on the same actual source and affected player lives only. */
+  private readonly ordinaryNativeTanukiBlindNotices=new WeakMap<MobRuntime,WeakSet<PlayerVitals>>();
 
   readonly sizeCells: number;
   /**
@@ -10707,6 +10710,81 @@ export class WorldSim {
     return rings.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
   }
 
+  /** Optional historical feedback only. Capture the exact old native
+   * ambush and actual affected body before the unchanged applyBlind call. */
+  private prepareOrdinaryNativeTanukiBlindNotice(
+    blind:ReturnType<typeof collectEventBlinds>[number],
+    p:Readonly<{id:string;x:number;y:number;z:number}>,
+  ):((after:number)=>void)|null {
+    try{
+      if(this.roomId!=='play'||this.sizeCells!==512||!ordinaryV1TimedSkillLifeWorlds.has(this)||
+          !this.nativeBasicWildlifeStockRandom||!this.collisionOn||!this.mobsOn||this.nativeObjAt===null||
+          !Number.isSafeInteger(this.frameCount)||this.frameCount<0||!tickDueAtRate(this.frameCount,MOB_AI_RATE_HZ))return null;
+      const {grid,physics,mobHost,vitals,campList,campSeats}=this,frame=this.frameCount;
+      const life=mobHost.runtimeOf(blind.attackerId),def=mobDefOf('mob_tanuki');
+      if(!campList||!life||!def||life.def!==def||mobDefOf(life.id)!==def||!life.alive||
+          !Number.isFinite(life.hp)||life.hp<=0||life.id!==blind.attackerId||
+          this.mobBiome.get(life.id)!=='SAKURA'||life.mem.disguise!==0||
+          life.mem.revealedAt!==1||life.mem.mistThrown!==1||life.mem.blindSec!==blind.sec||
+          !Number.isFinite(blind.sec)||blind.sec<=0||blind.warn.kind!==WarnShape.CIRCLE||
+          blind.warn.cx!==life.x||blind.warn.cy!==life.y)return null;
+      const places=campList.flatMap((c,index)=>c.biome==='SAKURA'&&
+        (c.region==='sakura'||c.region==='bamboo')&&c.tier!==0&&
+        c.x===life.anchorX&&c.y===life.anchorY?[index]:[]);
+      if(places.length!==1)return null;
+      const index=places[0]!,camp=campList[index]!,seats=campSeats[index],
+        occupied=seats?.filter(s=>s.id===life.id),seat=occupied?.[0];
+      if(!seats||occupied?.length!==1||!seat||seat.mobId!==def.id)return null;
+      const region=this.regionLookup(Math.floor(life.x),Math.floor(life.y));
+      if(region!=='sakura'&&region!=='bamboo')return null;
+      const sourceBody=physics.bodies.get(life.id),body=physics.bodies.get(p.id),player=vitals.get(p.id);
+      if(!sourceBody||!body||!player||sourceBody===body||sourceBody.id!==life.id||body.id!==p.id||
+          player.id!==p.id||!this.playerIds.has(p.id)||this.isPlayerAfk(p.id)||player.downed||
+          !Number.isFinite(player.hp)||player.hp<=0||
+          ![sourceBody.x,sourceBody.y,sourceBody.z,body.x,body.y,body.z].every(Number.isFinite)||
+          Math.abs(sourceBody.x-life.x)>1e-6||Math.abs(sourceBody.y-life.y)>1e-6||
+          body.x!==p.x||body.y!==p.y||body.z!==p.z)return null;
+      const emits=mobHost.frameEmits,ticks=this.lastMobTicks,
+        events=emits.filter(e=>e.source===life.id&&e.kind==='tanuki_ambush'),
+        matches=ticks.filter(t=>t.id===life.id),event=events[0],beat=matches[0];
+      if(events.length!==1||!event||matches.length!==1||!beat||beat.error!==null)return null;
+      const sx=sourceBody.x,sy=sourceBody.y,sz=sourceBody.z,before=player.blindSec;
+      if(!Number.isFinite(before)||before<0||before>=blind.sec||vitals.blindOf(p.id)!==before||
+          this.ordinaryNativeTanukiBlindNotices.get(life)?.has(player))return null;
+      const same=()=>this.grid===grid&&this.physics===physics&&this.mobHost===mobHost&&this.vitals===vitals&&
+        this.frameCount===frame&&this.campList===campList&&this.campSeats===campSeats&&
+        campList[index]===camp&&camp.biome==='SAKURA'&&(camp.region==='sakura'||camp.region==='bamboo')&&camp.tier!==0&&
+        campSeats[index]===seats&&seats.filter(s=>s.id===life.id).length===1&&
+        seats.includes(seat)&&seat.id===life.id&&seat.mobId===def.id&&this.mobBiome.get(life.id)==='SAKURA'&&
+        life.anchorX===camp.x&&life.anchorY===camp.y&&mobHost.runtimeOf(life.id)===life&&life.def===def&&
+        life.alive&&Number.isFinite(life.hp)&&life.hp>0&&life.mem.disguise===0&&life.mem.revealedAt===1&&
+        life.mem.mistThrown===1&&life.mem.blindSec===blind.sec&&
+        life.x===blind.warn.cx&&life.y===blind.warn.cy&&physics.bodies.get(life.id)===sourceBody&&
+        sourceBody.x===sx&&sourceBody.y===sy&&sourceBody.z===sz&&physics.bodies.get(p.id)===body&&
+        body.x===p.x&&body.y===p.y&&body.z===p.z&&this.playerIds.has(p.id)&&!this.isPlayerAfk(p.id)&&
+        vitals.get(p.id)===player&&!player.downed&&Number.isFinite(player.hp)&&player.hp>0&&
+        mobHost.frameEmits===emits&&emits.filter(e=>e.source===life.id&&e.kind==='tanuki_ambush').length===1&&
+        emits.includes(event)&&this.lastMobTicks===ticks&&ticks.filter(t=>t.id===life.id).length===1&&
+        ticks.includes(beat)&&beat.error===null;
+      if(!same())return null;
+      let used=false;
+      return (after)=>{
+        if(used)return;
+        used=true;
+        try{
+          if(!same()||!Number.isFinite(after)||after!==Math.max(before,blind.sec)||after<=before||
+              player.blindSec!==after||vitals.blindOf(p.id)!==after)return;
+          const notified=this.ordinaryNativeTanukiBlindNotices.get(life)??new WeakSet<PlayerVitals>();
+          if(notified.has(player))return;
+          notified.add(player);this.ordinaryNativeTanukiBlindNotices.set(life,notified);
+          // This was an actual earlier status event, not remaining-time or
+          // a claim that the current connection displayed the notice.
+          this.pushNotice(p.id,'幻叶小狸猫的迷雾使你致盲。致盲期间，打怪超过贴身距离会落空。');
+        }catch{ /* Lost optional evidence never changes the old blind event. */ }
+      };
+    }catch{return null;}
+  }
+
   /**
    * 把本帧活跃生物产出的预警几何与玩家位置对照并结算。
    *
@@ -10804,9 +10882,11 @@ export class WorldSim {
     for (const b of blindEvents) {
       for (const p of players) {
         if (!warnHitsPlayer(b.warn, p.x, p.y, p.z)) continue;
-        this.vitals.applyBlind(p.id, b.sec);
+        const notice=this.prepareOrdinaryNativeTanukiBlindNotice(b,p);
+        const appliedBlind=this.vitals.applyBlind(p.id, b.sec);
         this.lastBlindsApplied += 1;
         this.bus.emit('player_blinded', { playerId: p.id, by: b.attackerId, sec: b.sec }, b.attackerId);
+        notice?.(appliedBlind);
       }
     }
 
