@@ -1059,11 +1059,25 @@ export function confirmsCurrentOrdinaryNewborn(
 export function confirmsOriginalOrdinaryBornChildGather(
   store: LivingWorldStore, conn: SqlConnection, roomId: string, npcId: string, bornAtMs: number,
 ): boolean {
-  const idle = () => ordinaryBornArchivePorts.get(store)?.strictNativeNode === true &&
-    sameBoundOrdinaryBirthPhase(store, roomId, conn, false);
+  return confirmsOriginalOrdinaryBornChildPhase(store, conn, roomId, npcId, bornAtMs, false);
+}
+
+/** The same original child proof in the native meal's actual root phase.
+ * This is only a reader; neither it nor the gather proof begins a root. */
+export function confirmsOriginalOrdinaryBornChildMeal(
+  store: LivingWorldStore, conn: SqlConnection, roomId: string, npcId: string, bornAtMs: number, active: boolean,
+): boolean {
+  return confirmsOriginalOrdinaryBornChildPhase(store, conn, roomId, npcId, bornAtMs, active);
+}
+
+function confirmsOriginalOrdinaryBornChildPhase(
+  store: LivingWorldStore, conn: SqlConnection, roomId: string, npcId: string, bornAtMs: number, active: boolean,
+): boolean {
+  const phase = () => ordinaryBornArchivePorts.get(store)?.strictNativeNode === true &&
+    sameBoundOrdinaryBirthPhase(store, roomId, conn, active);
   try {
-    if (!birthNpcIdPattern.test(npcId) || !Number.isSafeInteger(bornAtMs) || bornAtMs < 0 || !idle()) return false;
-    const schema = originalNativeRetireSchema(store, conn, roomId, false);
+    if (!birthNpcIdPattern.test(npcId) || !Number.isSafeInteger(bornAtMs) || bornAtMs < 0 || !phase()) return false;
+    const schema = originalNativeRetireSchema(store, conn, roomId, active);
     if (schema === 'unknown') return false;
     const dataVersion = conn.get('PRAGMA main.data_version', [])?.data_version;
     const schemaVersion = conn.get('PRAGMA main.schema_version', [])?.schema_version;
@@ -1086,9 +1100,9 @@ export function confirmsOriginalOrdinaryBornChildGather(
     const again = select();
     return again !== undefined && again.npc_id === row.npc_id && again.room_id === row.room_id &&
       again.stage === row.stage && again.state_json === row.state_json && again.parents_json === row.parents_json &&
-      originalNativeRetireSchema(store, conn, roomId, false) === schema &&
+      originalNativeRetireSchema(store, conn, roomId, active) === schema &&
       conn.get('PRAGMA main.data_version', [])?.data_version === dataVersion &&
-      conn.get('PRAGMA main.schema_version', [])?.schema_version === schemaVersion && idle();
+      conn.get('PRAGMA main.schema_version', [])?.schema_version === schemaVersion && phase();
   } catch { return false; }
 }
 
