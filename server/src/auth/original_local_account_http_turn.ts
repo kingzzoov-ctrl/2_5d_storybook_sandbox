@@ -3,7 +3,7 @@
  * any durable mutation, never exposed as a browser token. */
 import { IncomingMessage,ServerResponse } from 'node:http';
 import { TLSSocket } from 'node:tls';
-import { isOriginalDirectTlsHttp1Socket } from '../net/r2_lowlands_direct_tls_observation.ts';
+import { isOriginalDirectTlsHttp1Socket } from './r2_lowlands_direct_tls_observation.ts';
 const requestTurnBrand=Symbol('original live local account request');
 export type OriginalLocalAccountRequestTurn=Readonly<{[requestTurnBrand]:true}>;
 type Purpose='login'|'register';
