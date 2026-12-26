@@ -1414,7 +1414,7 @@ export function allocateFreshOriginalOrdinaryPlaySqlite(directory:string,owner:F
       }catch{/* unknown root below */}
       return false;
     };
-    function sealMounted():OriginalOrdinaryPlayWriterView{
+    const sealMounted=():OriginalOrdinaryPlayWriterView=>{
       if(!installing(false))throw Error('Ordinary play original room formation is not confirmed');
       try{
         raw.transaction(()=>{
@@ -1428,7 +1428,7 @@ export function allocateFreshOriginalOrdinaryPlaySqlite(directory:string,owner:F
       }catch(e){gate.held=true;throw e;}
       return Object.freeze({ownerId,mainFile,identityScope:'ordinary:'+fileClaim,current,
         schedulerIdle:()=>gate.protected&&gate.nativePhase(false),holdUnknown(){gate.held=true;}});
-    }
+    };
     if(!installing(true))throw Error('Original ordinary play fresh owner is not pristine');
     const value=Object.freeze({[originalOrdinaryPlayAllocationBrand]:true as const});
     originalOrdinaryPlayAllocations.set(value,{db,raw,ownerId,mainFile,installing,sealMounted,claimed:false});

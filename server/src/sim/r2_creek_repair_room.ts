@@ -307,7 +307,7 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
       if(!body||!life||life.id!==a||!at||!Number.isSafeInteger(frame)||frame<0)return null;
       const point=Object.freeze({x:at.x,y:at.y,z:at.z}),radius=RADIUS_PLAYER;
       const publicRevision=r.publicRevision,terrainRevision=r.terrainRevision,minimumSupply=r.minimumSupply;
-      function current(active:boolean){
+      const current=(active:boolean)=>{
         try{
           if(!phase(active)||matches()!==r||seatActor(s)!==a)return false;
           const p=w.playerPosition(a),v=w.vitalsOf(a);
@@ -316,9 +316,9 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
              w.vitals!==vitals||vitals.get(a)!==life||w.frame!==frame||!w.terrainCollision||
              fluid.width!==96||fluid.height!==96||!p||![point.x,point.y,point.z].every(Number.isFinite)||
              p.x!==point.x||p.y!==point.y||p.z!==point.z||point.z!==0||physics.bodies.get(a)!==body||
-             body!.id!==a||body!.x!==point.x||body!.y!==point.y||body!.z!==point.z||body!.vz!==0||
-             body!.radius!==radius||body!.state!==BodyState.NORMAL||w.bodyStateOf(a)!==BodyState.NORMAL||
-             body!.carriedBy!==null||body!.carrying!==null||w.isPlayerAfk(a)||!v||v.downed!==false||
+             body.id!==a||body.x!==point.x||body.y!==point.y||body.z!==point.z||body.vz!==0||
+             body.radius!==radius||body.state!==BodyState.NORMAL||w.bodyStateOf(a)!==BodyState.NORMAL||
+             body.carriedBy!==null||body.carrying!==null||w.isPlayerAfk(a)||!v||v.downed!==false||
              !Number.isFinite(v.hp)||v.hp<=0||physics.groundZAt(point.x,point.y)!==0||
              physics.isBlockedAt(point.x,point.y,radius))return false;
           // Keep each original operating station range and D1 LOS. No
@@ -339,7 +339,7 @@ export function bindFormalCreekRepairRoom<S>(db:SqlConnection,scope:Save,host:Cr
             }
           return phase(active);
         }catch{return false;}
-      }
+      };
       return current(false)?current:null;
     }catch{return null;}
   }
