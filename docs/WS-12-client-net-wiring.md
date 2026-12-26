@@ -1,5 +1,7 @@
 # WS-12 客户端联机层接线(最小可行)
 
+[晨曦手机交件与退件](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#晨曦手机交件与退件)使用原服务下发的本帧设施和可达范围。遇未决动作与无效场景同时出现，终止原显示并由页面关闭对应连接。
+
 > task-67 阶段 3。目标:**让预警圈圆心 == 权威玩家位置**。
 > 交付物:`client/src/net/{telegraph_center,state_store,session}.ts` + 本套件。
 

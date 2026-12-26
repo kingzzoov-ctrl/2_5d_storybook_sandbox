@@ -184,6 +184,8 @@
 
 ## R2-INT-03
 
+> [晨曦手机交件与退件](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#晨曦手机交件与退件)覆盖有回执序号但本人场景不完整的中断。等待原连接关闭后手动重进，查账期间不重发。
+
 > 按[溪湾三条首供水路线的站位](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾三条首供水路线的站位)分别核事务内外状态。正式双房需要原连接和原档匹配，普通档仍按自身文件与授权检查。
 
 > 对照[首磨断线后的原单恢复](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#confirmed-stroke-after-disconnection)分别在发轴前和发轴后断线，核对原访重绑与永久撤权两条路径。
