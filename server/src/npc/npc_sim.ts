@@ -31,7 +31,7 @@ import { LIVING_NPC_FAR_DISTANCE, LIVING_NPC_FAR_RATE_HZ, LIVING_NPC_MAX_ACTIVE 
 import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow, NpcStage } from './livingworld_types.ts';
 import type { CommittedOrdinarySeatXp, LifeState } from './npc_life.ts';
 import type { NativeMixedBreedRoster } from './breed_driver.ts';
-import type { OrdinaryNativeComponentStamp } from './npc_breed.ts';
+import type { OrdinaryNativeComponentStamp, OriginalBornExitProgress } from './npc_breed.ts';
 import {
   NPC_CLASS_IDS,
   accrueClassXp,
@@ -480,6 +480,11 @@ export interface NpcSim {
     roomId: string, nowMs: number, kept: readonly string[], newbornId: string,
     originalBrainOf: (row: NpcRow) => NpcBrainState | null,
   ): boolean;
+  /** Internal checkpoint draft of already-earned progress for the exact
+   * hot born person, not an exit decision or a public XP grant. */
+  pinOriginalBornExitProgress?(row: NpcRow): Readonly<{
+    progress: OriginalBornExitProgress; current(): boolean;
+  }> | null | undefined;
   /** Remove just the proven retired adult; never enter a new body or flush a survivor. */
   removeOrdinaryRetired?(
     roomId: string, retiredId: string, kept: readonly string[], confirmsArchive: (bornAtMs: number) => boolean,
@@ -2653,6 +2658,60 @@ export function createNpcSim(
         // No original writes occurred in this branch; the old reload remains the fallback.
         return false;
       }
+    },
+
+    pinOriginalBornExitProgress(row) {
+      // Scope: only an actual Agent originally loaded as a marked CHILD.
+      // A cold-loaded adult without that original mark keeps its old path.
+      if (ordinaryBirthStage?.roomId !== roomId || ordinaryBirthStage.canReadHotCraft === undefined ||
+          row.roomId !== roomId || row.stage !== 'ADULT') return undefined;
+      const live = agents, matches = live.filter(a => a.npcId === row.npcId);
+      if (matches.length === 0) return undefined;
+      if (matches.length !== 1) return null;
+      const a = matches[0]!;
+      if (a.confirmedBirthNpcId !== a.npcId) return undefined;
+      const gain = a.pendingXp, pending = a.pendingClassXp, deltas = Object.entries(pending);
+      if (gain === 0 && deltas.every(([, n]) => n === 0)) return undefined;
+      const mark = craftBirthMarks?.get(a);
+      const birth = ordinaryBirthStage.birthOf(row);
+      if (!mark || mark.cancelled || mark.roomId !== roomId || mark.birthNpcId !== a.npcId ||
+          birth?.roomId !== roomId || birth.birthNpcId !== a.npcId || craftBirthClock(birth) !== mark.bornAtMs ||
+          !Number.isSafeInteger(mark.bornAtMs) || mark.bornAtMs < 0 ||
+          !Number.isSafeInteger(gain) || gain <= 0 ||
+          !deltas.every(([id,n]) => NPC_CLASS_IDS.includes(id as NpcClassId) &&
+            typeof n === 'number' && Number.isSafeInteger(n) && n >= 0) ||
+          deltas.reduce((sum,[,n]) => sum + (n ?? 0), 0) !== gain) return null;
+      const { stage, x, y, level, xp, classes: warmClasses } = a;
+      const warmEntries = Object.entries(warmClasses);
+      // The slow cycle can have just durably grown this exact person. It
+      // still has the original warm CHILD body until the final growth callback.
+      const current = () => agents === live && live.includes(a) && craftBirthMarks?.get(a) === mark &&
+        a.npcId === row.npcId && a.confirmedBirthNpcId === a.npcId &&
+        (stage === 'CHILD' || stage === 'ADULT') && a.stage === stage && a.x === x && a.y === y &&
+        !a.gone && a.hp > 0 && !unconfirmedChildMeals?.has(a) &&
+        a.level === level && a.xp === xp && a.classes === warmClasses &&
+        Object.entries(warmClasses).length === warmEntries.length &&
+        warmEntries.every(([id,n]) => Object.hasOwn(warmClasses,id) && warmClasses[id as NpcClassId] === n) &&
+        a.pendingXp === gain && a.pendingClassXp === pending &&
+        Object.entries(pending).length === deltas.length &&
+        deltas.every(([id,n]) => Object.hasOwn(pending,id) && pending[id as NpcClassId] === n);
+      if (!current()) return null;
+      // Exactly the existing persist arithmetic, against the latest cold
+      // row. No grant, event, warm clear, write or new inheritance rule.
+      const projected = applyNpcXp(row.level, row.xp, gain);
+      let classes = row.classes;
+      for (const id of NPC_CLASS_IDS) {
+        const n = pending[id];
+        if (n !== undefined && n > 0) classes = accrueClassXp(classes, id, n);
+      }
+      // A previously uncertain periodic write or another unaccounted cold
+      // change must not make this pending delta count a second time.
+      if (projected.level !== level || projected.xp !== xp ||
+          Object.entries(classes).length !== warmEntries.length ||
+          !warmEntries.every(([id,n]) => Object.hasOwn(classes,id) && classes[id as NpcClassId] === n)) return null;
+      const progress = Object.freeze({ level: projected.level, xp: projected.xp,
+        classes: Object.freeze({ ...classes }) });
+      return current() ? Object.freeze({ progress, current }) : null;
     },
 
     removeOrdinaryRetired(room, retiredId, kept, confirmsArchive): boolean {
