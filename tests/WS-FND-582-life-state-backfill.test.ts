@@ -236,7 +236,7 @@ function mkWorld(): NpcLiveWorld {
   };
 }
 
-test('FND582-5 内存居民路径(无驱动)无任何更替:不带库 / 带库不带 breed 跑很久,行里没有 life、全员仍在;全仓只有 breed_driver.ts 引入 npc_life.ts', () => {
+test('FND582-5 内存居民路径(无驱动)无任何更替:不带库 / 带库不带 breed 跑很久,行里没有 life、全员仍在;更替入口只在 breed_driver.ts 手里', () => {
   const rigs: ReadonlyArray<readonly [string, LivingWorldStore | undefined]> = [
     ['内存库(不传库)', undefined],
     ['持久库、不传 breed', createMemoryLivingWorldStore()],
@@ -263,7 +263,21 @@ test('FND582-5 内存居民路径(无驱动)无任何更替:不带库 / 带库�
     }
   };
   walk(join(ROOT, 'server/src'));
-  eq(importers.sort(), ['server/src/npc/breed_driver.ts'], '全仓只有调度者引入 npc_life.ts:没有调度者就没有更替');
+  /* 「只有调度者引入」已过时:npc_live 读行里的 life,npc_sim 只引类型。要守的仍是「没有调度者就没有更替」,
+     所以引入方逐一登记,除调度者外逐名放行:只许纯读取函数或类型,新引入方、新名字一律红。 */
+  eq(importers.sort(), ['server/src/npc/breed_driver.ts', 'server/src/npc/npc_live.ts', 'server/src/npc/npc_sim.ts'], '引入 npc_life.ts 的文件逐一登记');
+  const values = (rel: string): string[] => {
+    const out: string[] = [];
+    for (const m of readFileSync(join(ROOT, rel), 'utf8').matchAll(/^(?:import|export)\s+(type\s+)?([^;]*?)\s+from\s+'[^']*npc_life\.ts'/gm)) {
+      if (m[1] !== undefined) continue;
+      const clause = m[2]!.trim();
+      if (!/^\{[^}]*\}$/.test(clause)) { out.push(clause); continue; }
+      out.push(...clause.slice(1, -1).split(',').map((x) => x.trim()).filter((x) => x !== '' && !x.startsWith('type ')));
+    }
+    return out.sort();
+  };
+  eq(values('server/src/npc/npc_live.ts'), ['readLifeState'], 'npc_live 只拿纯读取函数,拿不到更替入口');
+  eq(values('server/src/npc/npc_sim.ts'), [], 'npc_sim 只引类型');
   const liveSrc = readFileSync(join(ROOT, 'server/src/npc/npc_live.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   ok(/persistent\s*&&\s*breed\s*!==\s*undefined/.test(liveSrc), '调度者仍只在「持久库 + breed」两者齐备时才建');
 });
