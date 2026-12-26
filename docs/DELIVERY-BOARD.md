@@ -1,5 +1,7 @@
 # 晨曦群岛交付板｜把主线从“有模块”推进到可发布
 
+[河原本人撤单与重签](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#河原本人撤单与重签)限 #845 新档。保留原四段，未启用或运行。
+
 [首磨断线后的原单恢复](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#confirmed-stroke-after-disconnection)已补同访和撤权路径，未做运行验收。
 
 河原原交易复核[原脚与起跳当帧](R2-ORCHARD-DAY-SHIFTS.md#原脚与起跳当帧)。未改装配选项，待运行验收。

@@ -301,7 +301,7 @@
 
 **河原 K 原地干封：** [#844](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/844) 按窄批准已合：原 K 本人同访两份原粉仍留在原托管，后续真帧且实际本人干脚与渡工原在岗均确认才追加本地干封；未知停写。不转移、返还、扣发、装船或运输，未启用或运行。 [#965](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/965) 已合：本人回同访原 K 干脚可查原封，不须再盖；只在同访原交托与封签都核实后确认，未明不作未封。 [#980](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/980) 仅原 K 本地盖封须真落稳：起跳瞬间即使 z=0 也不算站稳。原货、查封、撤回和通路不变；未运行。
 
-**河原本人首磨四段：** [#845](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/845) 按窄批准已合：独立新私档只登记本人原首渡 G、H/F 与 M/N 实察、本人 J 原五粒分签、两侧实付磨粉原凭据四段。原普通/旧 W0/W1/K 选项不并装或借权，正式全章为空、无新奖励或通行，未启用或运行。
+**河原本人首磨四段：** 参见[河原本人撤单与重签](docs/R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#河原本人撤单与重签)及两次扣粮的操作顺序。 [#845](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/845) 按窄批准已合：独立新私档只登记本人原首渡 G、H/F 与 M/N 实察、本人 J 原五粒分签、两侧实付磨粉原凭据四段。原普通/旧 W0/W1/K 选项不并装或借权，正式全章为空、无新奖励或通行，未启用或运行。
 
 **河原本人第二磨：** [#945](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/945) 已合：同访同分签的本人去另一台实磨，原第二份粉正提交并发布后，才另核本人第四段。不确定只查原单，不重扣；依旧仅 #845 已选私版，未启用。 [#983](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/983) 只修此私版的真实 SQLite 事务，状态不明停写。[#984](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/984) 本人四段都要在原站实际站稳才可登记；真实扣粮、出粉和分别查秤／查章不变。 [#1008](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1008) 已合：仅原 #845 已选专档的服务器内部本人只读，在同一真访核原九地页、屋顶、水层、本人身体和两条原高岸陆路（36／48 格边），本人身份或原生来源不明时不返回；既有首磨章读不到则留空。不是本人已经走过、读牌、结章或 K 转运的凭据；未接手机／正式入口、未运行。
 

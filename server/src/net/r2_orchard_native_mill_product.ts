@@ -32,6 +32,7 @@ type Host<S>=Readonly<{
   /** Separate native K reader root only, not the ordinary receipt export. */
   ownsKReadRoot?(s:S,root:object):boolean;
   ownsChapterReadRoot?(s:S,root:OrchardChapterRoot,a?:Seat):boolean;
+  ownsChapterLoadRoot?(s:S,root:OrchardChapterRoot,a:Seat):boolean;
   chapterJ?(s:S,root:OrchardChapterRoot,request:string):OriginalMillingReservation&Readonly<{frame:number;releaseFrame:number|null;stock:OrchardChapterMills['jStock']}>|null;
   /** Actual same-frame, same-root native incumbent and original #509/#516 at this side. */
   currentScale(s:S,root:object,side:Side):Scale|null;
@@ -388,6 +389,11 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
        pair[1].frame<=pair[0].frame||pair[1].after===j.bagBefore)return null;
     return {west,east,seed,first:pair[0],last:pair[1]};
   }
+  function unpaidForChapter(s:S,root:OrchardChapterRoot,a:Seat,request:string){
+    const current=()=>!held&&!busy&&act()&&host.ownsChapterLoadRoot?.(s,root,a)===true&&
+      equal(host.current(s,false),a)&&act();
+    return valid(request)&&current()&&!previous(a,request,'west')&&!previous(a,request,'east')&&current();
+  }
   /** Same original committed scales only. Do not consult K or claim that the
    * flour or seed is still in the player's bag. No asset writer is exposed. */
   function readForChapter(s:S,root:OrchardChapterRoot,request:string):OrchardChapterMills|null{
@@ -411,5 +417,5 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
   }
   return Object.freeze({install,attachDrive,ownsDispatchRoot,ownsAttendanceRoot,raceAuthority,bagAuthority,
     grind:(s:S,jRequest:unknown,request:unknown,side:unknown)=>grindCore(s,jRequest,request,side),
-    reconcile,readOwn,readForOwnedK,readForChapter,workSecondForPersonalChapter,settleRevoked,pending:()=>held!==undefined});
+    reconcile,readOwn,readForOwnedK,readForChapter,unpaidForChapter,workSecondForPersonalChapter,settleRevoked,pending:()=>held!==undefined});
 }
