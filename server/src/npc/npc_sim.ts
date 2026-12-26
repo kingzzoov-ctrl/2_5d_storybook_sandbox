@@ -692,6 +692,9 @@ export function createNpcSim(
       commitHotChildMeal?(npcId: string, bornAtMs: number,
         meal: Readonly<{ itemId: number; count: number; value: number }>,
         brain: Readonly<NpcBrainState>, sameBody: () => boolean): boolean | 'unconfirmed';
+      /** Existing home REST leg only, not a new sleep or housing decision. */
+      confirmsHotChildHomeRest?(npcId: string, bornAtMs: number,
+        x: number, y: number, homeX: number, homeY: number, sameBody: () => boolean): boolean;
     };
   } = {},
 ): NpcSim {
@@ -1855,8 +1858,41 @@ export function createNpcSim(
       /* 常住成人已走回本人家点时，跨格隔墙靠近不算抵达；仍沿原步进与放弃冷却。 */
       const checkArrivalEntry = a.stage === 'ADULT' && a.hp > 0 && !a.gone && !tethered(a) &&
         target.refId === null && target.x === a.homeX && target.y === a.homeY;
-      const r = approach(a, target, NPC_WALK_STEP, 1.2, nowMs, checkArrivalEntry);
-      if (r === 'ARRIVED') a.target = null;
+      const childBed = ordinaryBirthStage?.confirmsHotChildHomeRest;
+      const originalChildHome = childBed !== undefined && ordinaryBirthStage?.roomId === roomId &&
+        a.mode === 'NEAR' && a.stage === 'CHILD' && a.confirmedBirthNpcId === a.npcId &&
+        !a.gone && a.hp > 0 && target.refId === null && target.x === a.homeX && target.y === a.homeY;
+      // The existing selected child is already going home to REST. A
+      // nearby blocked wall, adjacent cell, or the other bunk's identical
+      // coordinate does not prove arrival at this original bed slot.
+      const r = approach(a, target, NPC_WALK_STEP, originalChildHome ? .05 : 1.2, nowMs,
+        originalChildHome ? 'CRAFT_HOME' : checkArrivalEntry);
+      if (r === 'ARRIVED') {
+        if (!originalChildHome) a.target = null;
+        else {
+          const mark = craftBirthMarks?.get(a), live = agents;
+          const { x, y, homeX, homeY } = a;
+          const sameBody = () => agents === live && live.includes(a) &&
+            craftBirthMarks?.get(a) === mark && a.mode === 'NEAR' && a.stage === 'CHILD' &&
+            a.confirmedBirthNpcId === a.npcId && !a.gone && a.hp > 0 &&
+            a.behavior === 'REST' && !a.done && a.target === target &&
+            a.x === x && a.y === y && a.homeX === homeX && a.homeY === homeY &&
+            nowMs >= a.holdUntilMs && nowMs >= a.waitUntilMs;
+          let confirmed = false;
+          try {
+            confirmed = !!mark && mark.roomId === roomId && mark.birthNpcId === a.npcId &&
+              Number.isSafeInteger(mark.bornAtMs) && mark.bornAtMs >= 0 && !mark.cancelled &&
+              sameBody() && childBed(a.npcId, mark.bornAtMs, x, y, homeX, homeY, sameBody) && sameBody();
+          } catch { /* Unknown is not the original home arrival. */ }
+          a.target = null;
+          if (!confirmed) {
+            // The old failed-home route and cooling remain the fallback.
+            // No new sleep/need rule, bed, owner or replacement destination.
+            a.done = true;
+            a.homeCoolUntilMs = nowMs + NPC_HOME_COOL_MS;
+          }
+        }
+      }
       else if (r === 'GAVE_UP') a.homeCoolUntilMs = nowMs + NPC_HOME_COOL_MS;
       return;
     }
