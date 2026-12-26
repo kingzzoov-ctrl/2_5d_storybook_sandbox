@@ -350,15 +350,15 @@
 | 5 | 重连宽限上限(退避封顶) | 墙钟 | `client/src/net/session.ts:87` | `RECONNECT_MAX_MS = 30000` |
 | 6 | 世界侧墙钟来源(装配) | 墙钟 | `server/src/index.ts:805` | `nowMs: () => Date.now()` |
 | 7 | 炼金缓存时效 | 墙钟 | `server/src/alchemy/cache.ts:402` | `at = Date.now()` |
-| 8 | 跳跃冷却(帧数门) | 游戏秒 | `server/src/sim/world_sim.ts:13844` | `this.frameCount < ready` |
-| 9 | 跳跃冷却帧数 | 游戏秒 | `server/src/sim/world_sim.ts:1668` | `JUMP_COOLDOWN_FRAMES = secondsToTicks(WorldSim.JUMP_COOLDOWN_SEC)` |
-| 10 | DoT 每段结算 | 游戏秒 | `server/src/sim/world_sim.ts:5378` | `tickDot(task, DT)` |
-| 11 | 料理 buff 到期 | 游戏秒 | `server/src/sim/world_sim.ts:7132` | `tickFoodBuff(b, dt)` |
-| 12 | 昼夜 / 世界日长度 | 游戏秒 | `server/src/sim/world_sim.ts:6002` | `FRAMES_PER_DAY = WorldSim.WORLD_DAY_SEC / DT` |
-| 13 | 昼夜判定 | 游戏秒 | `server/src/sim/world_sim.ts:6192` | `this.frameCount % WorldSim.FRAMES_PER_DAY` |
-| 14 | 赛局时长(逻辑秒) | 游戏秒 | `server/src/sim/world_sim.ts:11619` | `this.partyClock.advance(SIM_SLOW_DT)` |
-| 15 | 打盹 / 露水累计 | 游戏秒 | `server/src/sim/world_sim.ts:11685` | `tickAfk(p, nowSec, SIM_SLOW_DT)` |
-| 16 | 世界内时间戳(接力) | 游戏秒 | `server/src/sim/world_sim.ts:3055` | `(this.frameCount / TICK_HZ) * 1000` |
+| 8 | 跳跃冷却(帧数门) | 游戏秒 | `server/src/sim/world_sim.ts:14015` | `this.frameCount < ready` |
+| 9 | 跳跃冷却帧数 | 游戏秒 | `server/src/sim/world_sim.ts:1672` | `JUMP_COOLDOWN_FRAMES = secondsToTicks(WorldSim.JUMP_COOLDOWN_SEC)` |
+| 10 | DoT 每段结算 | 游戏秒 | `server/src/sim/world_sim.ts:5413` | `tickDot(task, DT)` |
+| 11 | 料理 buff 到期 | 游戏秒 | `server/src/sim/world_sim.ts:7226` | `tickFoodBuff(b, dt)` |
+| 12 | 昼夜 / 世界日长度 | 游戏秒 | `server/src/sim/world_sim.ts:6096` | `FRAMES_PER_DAY = WorldSim.WORLD_DAY_SEC / DT` |
+| 13 | 昼夜判定 | 游戏秒 | `server/src/sim/world_sim.ts:6286` | `this.frameCount % WorldSim.FRAMES_PER_DAY` |
+| 14 | 赛局时长(逻辑秒) | 游戏秒 | `server/src/sim/world_sim.ts:11790` | `this.partyClock.advance(SIM_SLOW_DT)` |
+| 15 | 打盹 / 露水累计 | 游戏秒 | `server/src/sim/world_sim.ts:11856` | `tickAfk(p, nowSec, SIM_SLOW_DT)` |
+| 16 | 世界内时间戳(接力) | 游戏秒 | `server/src/sim/world_sim.ts:3060` | `(this.frameCount / TICK_HZ) * 1000` |
 | 17 | 打盹秒累计(纯函数) | 游戏秒 | `server/src/social/afk.ts:148` | `p.dozedSec += dt` |
 
 - **帧数 → 秒值 → 新帧数**(换 tick 率时**只有帧数动,秒值不动**):源头一律是**秒**,帧数由 `secondsToTicks(n)`(=`round(n × TICK_HZ)`)派生;下表是 20 → 32Hz 的实测换算(旧 20Hz 那一列只作对照,生产里已不留):
