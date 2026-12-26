@@ -1981,10 +1981,15 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
           high.room.members.get(a.actorId)?.connected===true?a:null;
       },
       detached:(actor,visit)=>millWorkHeld&&revokedWriter(actor,orchard,visit),
-      currentJ:(s,root,request,side)=>wheat.readJForNativeMill(s,root,request,side),
+      currentJ(s,root,request,side){
+        const j=wheat.readJForNativeMill(s,root,request,side);
+        if(!j||chapterScope===null)return j;
+        return orchardChapter?.allowsOriginalPayment(s,j)===true?j:null;
+      },
       ...(orchardFirstK?{ownsKReadRoot:(s:S,root:object)=>custody?.ownsReadRoot(s,root)===true}:{}),
       ...(chapterScope!==null?{
         ownsChapterReadRoot:(s:S,root:OrchardChapterRoot,a?:Readonly<{actorId:string;visit:number}>)=>orchardChapterRead(s,root,4,a),
+        ownsChapterLoadRoot:(s:S,root:OrchardChapterRoot,a:Readonly<{actorId:string;visit:number}>)=>orchardChapterRead(s,root,3,a),
         chapterJ:(s:S,root:OrchardChapterRoot,request:string)=>wheat.readJForChapter(s,root,4,request),
       }:{}),
       currentScale(s,root,side){
@@ -2317,7 +2322,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       },
       origin:(s,root,step)=>bridge.ownOrchardChapterOrigin(s,root,step),
       survey:(s,root,side)=>mills.readForChapter(s,root,side),
-      ownJ:(s,root)=>wheat.readJForChapter(s,root,3),
+      ownJ:(s,root,request)=>wheat.readJForChapter(s,root,3,request),
+      unpaid:(s,root,a,request)=>production?.unpaidForChapter(s,root,a,request)===true,
       ownMills:(s,root,j)=>production?.readForChapter(s,root,j)??null,
     });
     if(!chapterOpened('idle'))throw Error('Original Orchard chapter attachment is not idle');

@@ -19,7 +19,7 @@ export type OrchardChapterSurvey=Readonly<Seat&{
   westFrame:number;eastFrame:number;day:number;westBraking:number;eastBraking:number;
 }>;
 export type OrchardChapterJ=Readonly<Seat&{
-  request:string;firstPickupRequest:string;frame:number;bagBefore:string;
+  request:string;firstPickupRequest:string;frame:number;bagBefore:string;releaseFrame:number|null;
   stock:readonly [string,string,string,string,string];
 }>;
 export type OrchardChapterMills=Readonly<Seat&{
@@ -56,7 +56,8 @@ type Source<S>=Readonly<{
   frame():number;
   origin(s:S,root:OrchardChapterRoot,step:Step):OrchardChapterArrival|null;
   survey(s:S,root:OrchardChapterRoot,side:'west'|'east'):OrchardChapterSurvey|null;
-  ownJ(s:S,root:OrchardChapterRoot):OrchardChapterJ|null;
+  ownJ(s:S,root:OrchardChapterRoot,request?:string):OrchardChapterJ|null;
+  unpaid(s:S,root:OrchardChapterRoot,a:Seat,request:string):boolean;
   ownMills(s:S,root:OrchardChapterRoot,j:string):OrchardChapterMills|null;
 }>;
 type OriginProof=readonly [number,string];
@@ -64,13 +65,16 @@ type SurveyProof=readonly ['west'|'east',string,string,number,number,string,stri
 type JProof=readonly [string,string,number,string,...OrchardChapterJ['stock']];
 type MillsProof=readonly ['west'|'east',string,string,string,number,number,number,number];
 type Proof=OriginProof|SurveyProof|JProof|MillsProof;
-type Event=Readonly<{step:Step;request:string;frame:number;proof:Proof}>;
-const table='r2_orchard_own_first_chapter_v1';
+type Event=Readonly<{step:Step;revision:number;request:string;frame:number;proof:Proof}>;
+// Fresh dedicated chapter files only. Refiling an unpaid, released J
+// appends a revision of step 3. Old request numbers remain receipts.
+const table='r2_orchard_own_first_chapter_v2';
 const ddl='CREATE TABLE '+table+' ('+
   'installation TEXT NOT NULL, save TEXT NOT NULL, epoch TEXT NOT NULL, content TEXT NOT NULL, room TEXT NOT NULL,'+
   'map TEXT NOT NULL, fields TEXT NOT NULL, mills TEXT NOT NULL, actor TEXT NOT NULL, visit INTEGER NOT NULL CHECK(visit>=2),'+
-  'step INTEGER NOT NULL CHECK(step BETWEEN 1 AND 4), request TEXT NOT NULL, frame INTEGER NOT NULL CHECK(frame>=0), proof TEXT NOT NULL,'+
-  'PRIMARY KEY(installation,save,epoch,content,room,map,fields,mills,actor,visit,step)) STRICT, WITHOUT ROWID';
+  'step INTEGER NOT NULL CHECK(step BETWEEN 1 AND 4), revision INTEGER NOT NULL CHECK(revision=0 OR (step=3 AND revision>0)),'+
+  'request TEXT NOT NULL, frame INTEGER NOT NULL CHECK(frame>=0), proof TEXT NOT NULL,'+
+  'PRIMARY KEY(installation,save,epoch,content,room,map,fields,mills,actor,visit,step,revision)) STRICT, WITHOUT ROWID';
 const prefix='installation=? AND save=? AND epoch=? AND content=? AND room=? AND map=? AND fields=? AND mills=? AND actor=?';
 const mounts='name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=?';
 const js=(x:unknown)=>JSON.stringify(x);
@@ -141,20 +145,24 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
     if(!ready('active'))throw Error('Original Orchard chapter installation unavailable');
   }
   function events(a:Seat):readonly Event[]{
-    const rows=db.all('SELECT step,request,frame,proof FROM main.'+table+' WHERE '+prefix+' AND visit=? ORDER BY step LIMIT 5',
-      [...scopeKey,a.actorId,a.visit]);
+    // Keep a four-step view even after repeated explicit cancellations.
+    const who=[...scopeKey,a.actorId,a.visit];
+    const rows=db.all('SELECT step,revision,request,frame,proof FROM main.'+table+' WHERE '+prefix+
+      ' AND visit=? AND (step<>3 OR revision=(SELECT MAX(revision) FROM main.'+table+' WHERE '+prefix+
+      ' AND visit=? AND step=3)) ORDER BY step LIMIT 5',[...who,...who]);
     if(rows.length>4)throw Error('Ambiguous Orchard chapter state');
     const out:Event[]=[];
     let frame=-1;const requests=new Set<string>();
     for(const row of rows){
-      if(!step(row.step)||row.step!==out.length+1||!valid(row.request)||requests.has(row.request)||
+      if(!step(row.step)||row.step!==out.length+1||!int(row.revision)||(row.step!==3&&row.revision!==0)||
+         !valid(row.request)||requests.has(row.request)||
          !int(row.frame)||row.frame<frame||row.frame>source.frame())throw Error('Unconfirmed Orchard chapter order');
       const proof=unpack(row.proof,row.step,a.visit,row.frame);
       if(row.step===4&&((proof as MillsProof)[1]!==((out[2]?.proof as JProof|undefined)?.[0])||
          Math.min((proof as MillsProof)[4],(proof as MillsProof)[5])<Number((out[2]?.proof as JProof|undefined)?.[2])))
         throw Error('Orchard production did not come from its own J reservation');
       requests.add(row.request);frame=row.frame;
-      out.push({step:row.step,request:row.request,frame:row.frame,proof});
+      out.push({step:row.step,revision:row.revision,request:row.request,frame:row.frame,proof});
     }
     return out;
   }
@@ -180,6 +188,15 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
     const o=source.origin(s,root,k);
     return o&&same(o,a)&&int(o.westId,1)&&valid(o.request)?[o.westId,o.request]:null;
   }
+  const jProof=(j:OrchardChapterJ):JProof=>[j.request,j.firstPickupRequest,j.frame,j.bagBefore,...j.stock];
+  function sameUnpaidLoad(s:S,a:Seat,root:OrchardChapterRoot,prior:Event,next:OrchardChapterJ){
+    const proof=prior.proof as JProof;
+    if(prior.step!==3||proof[0]===next.request||proof[1]!==next.firstPickupRequest||
+       proof[3]!==next.bagBefore||js(proof.slice(4))!==js(next.stock))return false;
+    const old=source.ownJ(s,root,proof[0]);
+    return old!==null&&same(old,a)&&js(jProof(old))===js(proof)&&int(old.releaseFrame,prior.frame)&&
+      old.releaseFrame<=next.frame&&source.unpaid(s,root,a,old.request);
+  }
   function facts(s:S,a:Seat,k:Step,loc:Place,root:OrchardChapterRoot,previous:readonly Event[],frame:number):Proof|null{
     const o=currentOrigin(s,a,root,k);
     if(o===null||(k!==1&&js(o)!==js(previous[0]?.proof)))return null;
@@ -192,8 +209,9 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
     }
     if(k===3){
       const j=source.ownJ(s,root);
-      if(!j||!same(j,a)||j.frame<previous[0].frame)return null;
-      return [j.request,j.firstPickupRequest,j.frame,j.bagBefore,...j.stock];
+      if(!j||!same(j,a)||j.releaseFrame!==null||j.frame<previous[0].frame||
+         (previous[2]&&!sameUnpaidLoad(s,a,root,previous[2],j)))return null;
+      return jProof(j);
     }
     if(!side(loc))return null;
     const j=previous[2]?.proof as JProof|undefined;
@@ -210,10 +228,15 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
       if(!ready('idle'))return deny('personal-orchard-unavailable');
       const a=source.current(s,'idle');
       if(!a||!valid(a.actorId)||!int(a.visit,2)||!running(s,a,'idle'))return deny('no-current-own-orchard-visit');
-      const before=events(a), previous=before.find(e=>e.request===request);
-      if(previous)return previous.step===k&&ready('idle')&&running(s,a,'idle')?
-        view(s,a,before):deny('personal-orchard-request-conflict');
-      if(before.length!==k-1)return deny('finish-own-prior-orchard-step');
+      const before=events(a);
+      const previous=db.all('SELECT step,visit FROM main.'+table+' WHERE '+prefix+' AND request=? LIMIT 2',
+        [...scopeKey,a.actorId,request]);
+      if(previous.length)return previous.length===1&&previous[0]?.step===k&&previous[0].visit===a.visit&&
+        ready('idle')&&running(s,a,'idle')?view(s,a,before):deny('personal-orchard-request-conflict');
+      const refiling=k===3&&before.length===3;
+      if(!refiling&&before.length!==k-1)return deny('finish-own-prior-orchard-step');
+      const revision=refiling?before[2].revision+1:0;
+      if(!int(revision))return deny('personal-orchard-unavailable');
       const foot=source.captureFoot(s,a,k),frame=source.frame();
       if(foot===null||!int(frame)||!ready('idle')||!running(s,a,'idle')||!foot.still(s,a,'idle'))
         return deny('need-current-original-orchard-foot');
@@ -227,13 +250,13 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
         try {
           const proof=facts(s,a,k,loc,root,before,frame);
           if(proof===null)return null;
-          const packed=js(proof),wanted=[...before,{step:k,request,frame,proof}];
+          const packed=js(proof),wanted=[...before.slice(0,k-1),{step:k,revision,request,frame,proof}];
           unpack(packed,k,a.visit,frame);
           // Complete every external/provenance check before comparing the
           // original exact world and seat pin. Only native SQL follows it.
           if(!ready('active')||!running(s,a,'active')||source.frame()!==frame||!foot.still(s,a,'active')||!ownNative(true))return null;
-          const inserted=db.run('INSERT INTO main.'+table+' VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            [...scopeKey,a.actorId,a.visit,k,request,frame,packed]).changes;
+          const inserted=db.run('INSERT INTO main.'+table+' VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            [...scopeKey,a.actorId,a.visit,k,revision,request,frame,packed]).changes;
           // Reread the genuine origin/work inside the same outer root. No
           // authority, source or actor callback follows the final pure seal.
           if(inserted!==1||js(events(a))!==js(wanted)||
@@ -265,6 +288,16 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
       return still('idle')?Object.freeze({actorId:a.actorId,visit:a.visit,gateFrame:g.frame,still}):null;
     }catch{return null;}
   }
+  /** Only new paid work, inside the original mill transaction. Receipt
+   * reads and publication recovery must not depend on a live J or chapter. */
+  function allowsOriginalPayment(s:S,j:OrchardChapterJ){
+    try{
+      if(busy||j.releaseFrame!==null||!ready('active')||!running(s,j,'active'))return false;
+      const history=events(j),load=history[2];
+      return history.length===3&&load?.step===3&&js(load.proof)===js(jProof(j))&&
+        ready('active')&&running(s,j,'active');
+    }catch{return false;}
+  }
   /** Selected #845 only: pin this actor's finished first three milestones
    * and real current second-wheel work foot. Neither the mark nor the crop
    * count grants stock, a J row, shaft power or the ability to leave. */
@@ -289,7 +322,7 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
     }catch{return null;}
   }
   return Object.freeze({
-    install,pinLateGateSurvey,pinOwnSecondMillAction,
+    install,pinLateGateSurvey,pinOwnSecondMillAction,allowsOriginalPayment,
     registered:()=>ready('idle')?ORCHARD_PERSONAL_FIRST_MILESTONES:Object.freeze([]),
     actions:Object.freeze({
       readOwn(s:S){

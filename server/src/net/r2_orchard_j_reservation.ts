@@ -141,9 +141,7 @@ export function bindOrchardJReservation<S>(host:Source<S>){
     if(!active()||busy||held||!key(request))return null;
     const r=read(a);
     if(!r||r.request!==request||r.release!==null)return null;
-    return Object.freeze({actorId:a.actorId,visit:a.visit,request:r.request,bagBefore:r.digest,
-      west:Object.freeze([r.units[0]!,r.units[1]!] as const),east:Object.freeze([r.units[2]!,r.units[3]!] as const),
-      seed:r.units[4]!});
+    return originalProjection(a,r);
   }
   /** Internally gated by the Orchard chapter reader, never a stock grant.
    * The first acknowledgement needs an active J row. A later proof may
@@ -152,6 +150,9 @@ export function bindOrchardJReservation<S>(host:Source<S>){
     if(!active()||busy||held||(request!==undefined&&!key(request)))return null;
     const r=read(a,request);
     if(!r||(request===undefined?r.release!==null:r.request!==request))return null;
+    return originalProjection(a,r);
+  }
+  function originalProjection(a:Seat,r:Header){
     const descriptor=(g:JGrain)=>JSON.stringify([g.issue,g.ordinal,g.pickupRequest,g.plant,g.visit]);
     return Object.freeze({actorId:a.actorId,visit:a.visit,request:r.request,firstPickupRequest:r.firstPickupRequest,
       bagBefore:r.digest,frame:r.frame,releaseFrame:r.releaseFrame,
