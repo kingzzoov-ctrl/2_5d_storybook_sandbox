@@ -91,9 +91,15 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     waiting=null;
     if(confirmTimer!==undefined){w.clearTimeout(confirmTimer);confirmTimer=undefined;}
   }
+  // The optional return target is absent when the original service does
+  // not offer it. Never infer that option from carrying a letter alone.
+  function shownActions(scene:OriginalDawnScene){
+    return originalDawnActions(scene.stage).filter(op=>op!=='return-post'||
+      scene.sites.some(point=>point.site===ORIGINAL_DAWN_ACTION_SITE[op]));
+  }
   function renderControls(){
     const scene=latest;
-    const options=scene?originalDawnActions(scene.stage):[];
+    const options=scene?shownActions(scene):[];
     const leaving=exitPending!==null;
     for(const [op,button] of buttons){
       button.hidden=!options.includes(op);
@@ -108,7 +114,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     const scene=latest;
     paint.clearRect(0,0,map.width,map.height);
     if(scene===null){foot.textContent='本人位置待核。';renderControls();return;}
-    const options=originalDawnActions(scene.stage);
+    const options=shownActions(scene);
     // Locations come only from the current verified scene. The marked
     // destination does not make an interaction reachable or grant it.
     const targets=options.map(op=>({op,site:ORIGINAL_DAWN_ACTION_SITE[op]}));
@@ -222,7 +228,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     const b=d.createElement('button');
     b.type='button';b.textContent=verbWords[op];b.style.cssText='min-height:44px;padding:.5rem .8rem';
     b.addEventListener('click',event=>{
-      if(!event.isTrusted||!latest?.canAct||!originalDawnActions(latest.stage).includes(op)||
+      if(!event.isTrusted||!latest?.canAct||!shownActions(latest).includes(op)||
          !latest.reachable.includes(ORIGINAL_DAWN_ACTION_SITE[op]))return;
       cancelHold();
       send({op});
