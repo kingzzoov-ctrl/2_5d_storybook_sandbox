@@ -1371,6 +1371,29 @@ export function readOriginalOrdinaryComponentFamilyBasis(
   } catch { return null; }
 }
 
+/** Already earned progress which the original attached child has not yet
+ * checkpointed. Undefined means no selected warm pending progress, null is
+ * an unresolved original person; neither is a new grant or a live-row write. */
+export type OriginalBornExitProgress = Readonly<Pick<NpcRow, 'level' | 'xp' | 'classes'>>;
+export type OriginalBornExitProjection = (row: NpcRow) => OriginalBornExitProgress | null | undefined;
+
+/** Consume the internal original child's checkpoint projection only inside a
+ * real selected ordinary marked ADULT exit. The original archive (and its
+ * outer transaction) owns any change to history; never clear the warm delta. */
+export function originalBornExitProgress(
+  store: LivingWorldStore, row: NpcRow, projection?: OriginalBornExitProjection,
+): OriginalBornExitProgress {
+  if (projection === undefined || row.stage !== 'ADULT') return row;
+  const conn = birthArchiveConnection(store, row.roomId), birth = readForwardResidentBirth(row);
+  if (conn === undefined || birth === undefined || ordinaryBornArchivePorts.get(store)?.strictNativeNode !== true)
+    return row;
+  const progress = projection(row);
+  if (progress === undefined) return row;
+  if (progress === null || !confirmsOriginalOrdinaryBornHotWork(store, conn, row.roomId,
+      row.npcId, birth.bornAtMs, true)) throw Error('Original born exit progress unresolved');
+  return progress;
+}
+
 /** The two existing transitions still use the original archive operation in their outer transaction. */
 export function archiveOrdinaryResidentBirth(
   store: LivingWorldStore, source: NpcRow, cold: NpcGenealogyRow, exit: BornArchiveExit,
@@ -1892,6 +1915,7 @@ function nativeRetirementInputs(
  */
 export function retireDue(
   store: LivingWorldStore, port: BreedWorldPort, roomId: string, nowMs: number, rng: () => number,
+  originalExitProjection?: OriginalBornExitProjection,
 ): RetireResult {
   const result: RetireResult = { retired: [], skipped: [] };
   const nativeRoom = birthArchiveConnection(store, roomId);
@@ -1929,6 +1953,8 @@ export function retireDue(
           requireOriginalActive();
           if (current === null) return null;
           const { row, heirs, bequest } = current;
+          const progress = strictNative ? originalBornExitProgress(store, row, originalExitProjection) : row;
+          requireOriginalActive();
           bequeath(store, row, heirs, bequest, strictNative ? requireOriginalActive : undefined);
           if (native !== undefined && (native.isTransactionActive?.() !== true ||
               native.get('SELECT 1 FROM main.npc_inventory WHERE npc_id=? LIMIT 1', [row.npcId]) !== undefined)) {
@@ -1938,8 +1964,8 @@ export function retireDue(
             npcId: row.npcId,
             roomId: row.roomId,
             name: row.name,
-            level: row.level,
-            classes: { ...row.classes },
+            level: progress.level,
+            classes: { ...progress.classes },
             parents: [...row.parents],
             children: childrenOf(store, row),
             bequest,

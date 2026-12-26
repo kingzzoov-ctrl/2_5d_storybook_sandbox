@@ -94,7 +94,7 @@ import {
   confirmsOriginalOrdinaryBornHotWork, confirmsOriginalOrdinaryBornChildGather, confirmsOriginalOrdinaryBornChildMeal,
   isBoundOrdinaryFileNpcRoom, readBreedState, readCurrentOrdinaryBornWorkPreference,
   readForwardResidentBirth, captureOriginalOrdinaryComponentStamp, readOriginalOrdinaryComponentBasis,
-  readOriginalOrdinaryComponentFamilyBasis, type OrdinaryNativeComponentFamilyBasis,
+  readOriginalOrdinaryComponentFamilyBasis, type OrdinaryNativeComponentFamilyBasis, type OriginalBornExitProjection,
 } from './npc_breed.ts';
 import type { OrdinaryBornComponentCandidates } from './ordinary_born_component_candidates.ts';
 import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
@@ -1177,6 +1177,47 @@ export function createNpcLive(
     refresh();
   };
 
+  // Private actual selected source; called by the existing slow writer only
+  // after it chose the original incoming/retiring ADULT row in its own root.
+  const originalExitProjection: OriginalBornExitProjection = (row) => {
+    const raw = craftConn;
+    if (raw === undefined || !ordinaryFile || nativeDialogue === undefined ||
+        !hasOriginalNodeSqliteAdapter(raw) || row.roomId !== roomId) return undefined;
+    const pin = kidSim.pinOriginalBornExitProgress?.(row);
+    if (pin === undefined) return undefined;
+    if (pin === null) return null;
+    const current = () => !nativeJamWriteHeld && !nativeChildMealHeld &&
+      craftOwner?.() === true && kidRoster.has(row.npcId) && !roster.has(row.npcId) &&
+      isLazyLivingWorldStoreOf(base, raw) && canFenceOriginalOrdinaryNpcJamConnection(raw) &&
+      raw.isTransactionActive?.() === true && readOriginalNodeSqliteNativeTransactionActive(raw) === true &&
+      pin.current();
+    try {
+      if (!current() || row.stage !== 'ADULT') return null;
+      const birth = readForwardResidentBirth(row);
+      if (!birth || birth.roomId !== roomId || birth.birthNpcId !== row.npcId ||
+          !confirmsOriginalOrdinaryBornHotWork(base, raw, roomId, row.npcId, birth.bornAtMs, true)) return null;
+      const dataVersion = raw.get('PRAGMA main.data_version', [])?.data_version;
+      const schemaVersion = raw.get('PRAGMA main.schema_version', [])?.schema_version;
+      if (typeof dataVersion !== 'number' || !Number.isSafeInteger(dataVersion) ||
+          typeof schemaVersion !== 'number' || !Number.isSafeInteger(schemaVersion)) return null;
+      const select = () => raw.get("SELECT * FROM main.npcs WHERE npc_id=? AND room_id=? AND stage='ADULT'",
+        [row.npcId,roomId]);
+      const saved = select();
+      if (!saved || saved.npc_id !== row.npcId || saved.room_id !== roomId || saved.stage !== 'ADULT' ||
+          saved.level !== row.level || saved.xp !== row.xp || saved.classes_json !== JSON.stringify(row.classes) ||
+          saved.state_json !== encodeOriginalLivingWorldNpcState(row.state) ||
+          saved.parents_json !== JSON.stringify(row.parents) ||
+          JSON.stringify(base.getNpc(row.npcId)) !== JSON.stringify(row) || !current() ||
+          !confirmsOriginalOrdinaryBornHotWork(base, raw, roomId, row.npcId, birth.bornAtMs, true)) return null;
+      const again = select();
+      return again && Object.keys(again).length === Object.keys(saved).length &&
+        Object.entries(saved).every(([k,v]) => Object.hasOwn(again,k) && Object.is(again[k],v)) &&
+        raw.get('PRAGMA main.data_version', [])?.data_version === dataVersion &&
+        raw.get('PRAGMA main.schema_version', [])?.schema_version === schemaVersion && current()
+        ? pin.progress : null;
+    } catch { return null; }
+  };
+
   /* 繁衍调度者:只有持久库与 `breed` 两者齐备才建。它拿**未过滤的 `base` 库**(要看见孩子);`residents()` 仍只读原居民那个内核的视图
      (同住 / 亲密度 / 双亲候选 / 健康读口的口径与孩子走动之前相同),孩子由 `kidSim` 带着走。名册回调先进本层(孩子入册),再转给装配层;
      随机流自带一条(种子异或常量),不动内核的 `rng`,缺省时内核逐位不变。 */
@@ -1214,6 +1255,7 @@ export function createNpcLive(
         onCommittedOrdinarySeatXp: (progress: CommittedOrdinarySeatXp) => sim.projectCommittedOrdinarySeatXp(progress),
       } : {}),
       ...(ordinaryFile && nativeDialogue !== undefined && canReadHotCraft !== undefined ? {
+        originalExitProjection,
         onCommittedOrdinaryGrowth(ids: readonly string[], growthAtMs: number) {
           for (const id of ids) {
             if (kidRoster.has(id) && !roster.has(id)) kidSim.projectCommittedChildAdult(roomId, id, (bornAtMs) =>
