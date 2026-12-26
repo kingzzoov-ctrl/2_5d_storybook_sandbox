@@ -1,5 +1,7 @@
 # 晨曦镇与溪湾：第一章服务端交接
 
+河原按[首磨断线后的原单恢复](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#confirmed-stroke-after-disconnection)处理已落库但尚未发轴的工作。同访重绑与永久撤权清理分别验权，换身或换包继续停写。
+
 [河原新档的居民与停写](R2-ORCHARD-NATIVE-RESIDENTS.md)仅依赖田版，按原装配及原房保存状态校验写权限。
 
 **可选第三房**　下文按双房基线说明。仅在新专用档同时指定和确认第三间房时，按[溪湾北门与河原高岸门](R2-ORCHARD-GATE.md)扩展到河原。原双房不启用北门。

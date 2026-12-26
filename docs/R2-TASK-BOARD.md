@@ -73,6 +73,7 @@
 | [#746](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/746) | [9c3a68b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/9c3a68b5e8fec520bec25110b538a38195d13192) → [07c906b](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/07c906b08cc28bc47098402357a5a6702e4ce9bb) | visit_review、cold_review、bench_review 核 208fe0a，前两人复核 54f421a。首班四岗与原生步行，未做运行验收 |
 | [#1011](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1011) | [1829fcd](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/1829fcd4caad5a4ea6fb21ef6fe2fd10eff1827d) → [6aa0c61](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/6aa0c6161222dac93a68b2832a44eacf09cca1ff) | cold_review、bench_review 核 f833bee。写前核包、换身拒付与原号恢复，未做运行验收 |
 | [#1040](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1040) | [2c8c9fc](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/2c8c9fccfa4ef071e9990260e790df5814018365) → [73c1de5](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/73c1de579126a8b85a5719cdca673ceebd245154) | cold_review、visit_review 核 9b900c53。高岸快照与低地类型修正，未做运行验收 |
+| [#1041](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1041) | [3577300](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/3577300ad9258f72aef7ba09bd9bf419842f6920) → [e54a147](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/commit/e54a147163039f29f342807257368cfa0d2e0057) | cold_review、visit_review 核 1a366a29。河原起跳当帧拦截，未做运行验收 |
 
 ## 当前六路认领
 

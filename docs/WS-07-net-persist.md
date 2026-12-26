@@ -1,5 +1,7 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+[首磨断线后的原单恢复](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#confirmed-stroke-after-disconnection)只在同步发轴期间借用本次已核实的原访权限，旧连接只标识原装料。
+
 河原本帧互动复核[原脚与起跳当帧](R2-ORCHARD-DAY-SHIFTS.md#原脚与起跳当帧)，保留同格、视线、原设备与原席检查。
 
 [本人高岸路线复核](R2-STEPS-STORY.md#r2-que-04)与风口存档共用逐字节比较。低地过门保留原刚体类型，工坊只在挂接成功后向业务提供权限，双磨制动与实载轴分别核验。

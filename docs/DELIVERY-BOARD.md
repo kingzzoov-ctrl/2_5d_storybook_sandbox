@@ -1,5 +1,7 @@
 # 晨曦群岛交付板｜把主线从“有模块”推进到可发布
 
+[首磨断线后的原单恢复](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#confirmed-stroke-after-disconnection)已补同访和撤权路径，未做运行验收。
+
 河原原交易复核[原脚与起跳当帧](R2-ORCHARD-DAY-SHIFTS.md#原脚与起跳当帧)。未改装配选项，待运行验收。
 
 [本人高岸路线复核](R2-STEPS-STORY.md#r2-que-04)已修正快照比较的可见范围。#845 私版仍需联验，普通入口未变。

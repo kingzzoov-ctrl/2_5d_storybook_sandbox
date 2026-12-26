@@ -164,6 +164,8 @@
 
 ## R2-ECO-04
 
+> [首磨断线后的原单恢复](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#confirmed-stroke-after-disconnection)须保留同一轮水功与原袋，只发布欠下的轴或袋，不重新磨粉。
+
 > 按[原脚与起跳当帧](R2-ORCHARD-DAY-SHIFTS.md#原脚与起跳当帧)在签撤、试转、实际磨粮和交托时复核，分开记录拒付与旧单回查。
 
 > **续磨**　从 J 到 M、N 分别复核[原身体和原粮袋](R2-ORCHARD-CROP-CYCLE.md#原身体和原粮袋)，确认原单读回、换身拒付和首磨原生发布。
