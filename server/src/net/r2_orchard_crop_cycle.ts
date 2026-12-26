@@ -14,7 +14,7 @@ export type OrchardJHost<S>=Readonly<{
   atJ(s:S,a:Seat):boolean;
   keeper(s:S,root:object):Readonly<{frame:number;revision:number;personId:string}>|null;
 }>;
-type Origin=Readonly<{actorId:string;after:string;request:string;visit?:number;sameSingletonBody?:(()=>boolean)|undefined}>;
+type Origin=Readonly<{actorId:string;after:string;request:string;visit?:number;initialLots?:(()=>boolean)|undefined;sameSingletonBody?:(()=>boolean)|undefined}>;
 type Plant=NonNullable<ReturnType<WorldSim['plantHandWheat']>>;
 type Lot=NonNullable<ReturnType<Plant['harvest']>>;
 type Plan=Extract<ReturnType<RoomRuntime['stageVisitFarm']>,{ok:true}>;
@@ -29,7 +29,7 @@ type Grain=SeedUnit & Readonly<{pickupRequest:string;plant:number;visit:number}>
 type StockStep=Readonly<{row:Row;unit:SeedUnit|null;issued:boolean}>;
 type ExactStock=Readonly<{first:FirstPair;original:()=>boolean;steps:readonly StockStep[];free:readonly Grain[]}>;
 type Attempt={row:Row;previous:Live|undefined;plan?:Plan;written:boolean;published?:Live;
-  firstPair?:FirstPair;stock?:ExactStock};
+  firstPair?:FirstPair;stock?:ExactStock;natural?:string|null;unit?:SeedUnit|null};
 interface Host<S>{
   store:SqliteDb;room:RoomRuntime;world:WorldSim;installation:string;
   seat(s:S,recovery:boolean):Seat|null;
@@ -62,6 +62,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
   // A SQL pickup can precede its native ground removal and hot bag publish.
   // Hold same-live-world continuity only after the original finish succeeds.
   let publishedFirstPair:FirstPair|undefined,publishedStock:ExactStock|undefined;
+  let currentLots:(()=>boolean)|undefined;
   let nativeWitnessInstalled=false;
   const reservation=host.grainReservation;
   const j=reservation===undefined?null:bindOrchardJReservation<S>({
@@ -112,24 +113,22 @@ export function bindOrchardCrops<S>(host:Host<S>){
       a.request===b.request&&a.action===b.action&&a.plot===b.plot&&a.plant===b.plant&&
       a.balance===b.balance&&a.before===b.before&&a.after===b.after;
   }
-  // Evidence only. Existing installs and unconfirmed optional reads still
-  // use the same original sow and never refer to the optional column in SQL.
+  // Missing optional evidence keeps legacy planting available. A failed SQL
+  // read instead aborts before staging: avoid committing an untraceable spend.
   function naturalRequest(r:Row,origin:Origin):string|null {
     const sameBody=origin.sameSingletonBody;
     if(!nativeWitnessInstalled||r.seq!==1||r.action!=='sow'||r.visit!==origin.visit||r.before!==origin.after||
        origin.actorId!==r.actorId||!valid(origin.request)||origin.request===r.request)return null;
-    try {
-      if(!active()||sameBody===undefined||!sameBody()||
-         !db.all(`PRAGMA table_info(${table})`,[]).some(col=>col.name==='native_first_wheat_request'&&
-           col.type==='TEXT'&&col.notnull===0&&col.pk===0))return null;
-      const observed=observePlayerLedger(store,r.actorId);
-      if(observed.kind!=='canonical-positive'||observed.ledger.counts.get(123)!==1)return null;
-      const hot=room.exportPlayerLedgers().get(r.actorId),cold=observed.ledger;
-      return hot&&hot.total===cold.total&&hot.counts.size===cold.counts.size&&
-        [...cold.counts].every(([id,n])=>hot.counts.get(id)===n)&&
-        host.digest(r.actorId)===r.before&&active()&&sameBody()
-        ? origin.request:null;
-    }catch{return null;}
+    if(!active()||!origin.initialLots?.()||sameBody===undefined||!sameBody()||
+       !db.all(`PRAGMA table_info(${table})`,[]).some(col=>col.name==='native_first_wheat_request'&&
+         col.type==='TEXT'&&col.notnull===0&&col.pk===0))return null;
+    const observed=observePlayerLedger(store,r.actorId);
+    if(observed.kind!=='canonical-positive'||observed.ledger.counts.get(123)!==1)return null;
+    const hot=room.exportPlayerLedgers().get(r.actorId),cold=observed.ledger;
+    return hot&&hot.total===cold.total&&hot.counts.size===cold.counts.size&&
+      [...cold.counts].every(([id,n])=>hot.counts.get(id)===n)&&
+      host.digest(r.actorId)===r.before&&active()&&sameBody()
+      ? origin.request:null;
   }
   function addReceipt(r:Row,natural:string|null,unit:SeedUnit|null,issuedPair:boolean){
     const fields='seq,installation,source,actor,visit,request,action,plot,plant,balance,before_hash,after_hash';
@@ -147,9 +146,11 @@ export function bindOrchardCrops<S>(host:Host<S>){
   function confirmReceipt(c:Attempt){
     const raw=db.get(`SELECT * FROM ${table} WHERE request=?`,[c.row.request]);
     if(!raw||!same(decode(raw),c.row))return false;
+    if(c.natural!=null&&raw.native_first_wheat_request!==c.natural)return false;
+    if(c.unit&&(raw.seed_issue!==c.unit.issue||raw.seed_ordinal!==c.unit.ordinal))return false;
     const mark=c.stock?.steps.at(-1);
     if(mark&&(raw.issued_pair!==(mark.issued?2:0)||raw.seed_issue!==(mark.unit?.issue??null)||
-       raw.seed_ordinal!==(mark.unit?.ordinal??null)))c.stock=undefined;
+       raw.seed_ordinal!==(mark.unit?.ordinal??null)))return false;
     return true;
   }
   function canMarkPair(){
@@ -171,17 +172,16 @@ export function bindOrchardCrops<S>(host:Host<S>){
     if(r.action!=='pickup'||r.seq!==3||r.plant!==1||!seed||!cut||cut!==last||
        seed.seq!==1||seed.action!=='sow'||cut.seq!==2||cut.action!=='harvest'||
        seed.plant!==1||cut.plant!==1||seed.plot!==r.plot||cut.plot!==r.plot||
-       !sameOrigin(seed,r)||!sameOrigin(cut,r)||seed.visit>cut.visit||cut.visit>r.visit)return undefined;
-    try {
-      if(!canMarkPair()||!live?.lot?.present()||!backed(live))return undefined;
-      const signed=db.get(`SELECT * FROM ${table} WHERE seq=?`,[seed.seq]);
-      if(!signed||signed.native_first_wheat_request!==origin.request||
-         origin.actorId!==r.actorId||origin.visit!==seed.visit||origin.after!==r.source)return undefined;
-      const member=room.members.get(r.actorId),body=w.physics.bodies.get(r.actorId);
-      if(member===undefined||!member.connected||body===undefined||!settledWheat(r,0))return undefined;
-      return {pickup:r,seed,harvest:cut,nativeRequest:origin.request,originalBody:()=>room.members.get(r.actorId)===member&&
-        member.connected&&w.physics.bodies.get(r.actorId)===body};
-    }catch{return undefined;}
+       !sameOrigin(seed,r)||!sameOrigin(cut,r)||seed.visit!==cut.visit||cut.visit!==r.visit||
+       !currentLots?.()||!origin.sameSingletonBody?.())return undefined;
+    if(!canMarkPair()||!live?.lot?.present()||!backed(live))return undefined;
+    const signed=db.get(`SELECT * FROM ${table} WHERE seq=?`,[seed.seq]);
+    if(!signed||signed.native_first_wheat_request!==origin.request||
+       origin.actorId!==r.actorId||origin.visit!==seed.visit||origin.after!==r.source)return undefined;
+    const member=room.members.get(r.actorId),body=w.physics.bodies.get(r.actorId);
+    if(member===undefined||!member.connected||body===undefined||!settledWheat(r,0))return undefined;
+    return {pickup:r,seed,harvest:cut,nativeRequest:origin.request,originalBody:()=>currentLots?.()===true&&room.members.get(r.actorId)===member&&
+      member.connected&&w.physics.bodies.get(r.actorId)===body};
   }
   function firstPairSpent(r:PairBasis,origin:Origin,readExhausted=false):number|null {
     const pair=publishedFirstPair,head=last;
@@ -189,30 +189,28 @@ export function bindOrchardCrops<S>(host:Host<S>){
        origin.request!==pair.nativeRequest||origin.visit!==pair.seed.visit||origin.actorId!==r.actorId||
        origin.after!==r.source||head.seq<pair.pickup.seq||head.seq-pair.pickup.seq>4||
        r.before!==head.after)return null;
-    try {
-      if(!canMarkPair()||!pair.originalBody()||!same(read(pair.pickup.request),pair.pickup)||
-         !same(read(pair.seed.request),pair.seed)||!same(read(pair.harvest.request),pair.harvest)||
-         db.get(`SELECT * FROM ${table} WHERE seq=?`,[pair.seed.seq])?.native_first_wheat_request!==pair.nativeRequest)
-        return null;
-      // The original pickup is the issue. Advancing past an unmarked spend
-      // or another pickup never turns a count that matches into an unused unit.
-      const tail=db.all(`SELECT * FROM ${table} WHERE seq>? AND seq<=? ORDER BY seq LIMIT 5`,[pair.pickup.seq,head.seq]);
-      if(tail.length!==head.seq-pair.pickup.seq)return null;
-      let spent=0,linked=pair.pickup.after;
-      for(const [i,row] of tail.entries()){
-        const after=row.after_hash;
-        if(row.seq!==pair.pickup.seq+i+1||row.installation!==installation||row.actor!==r.actorId||
-           row.source!==r.source||row.visit!==r.visit||row.before_hash!==linked||
-           typeof after!=='string'||!/^[a-f0-9]{64}$/.test(after))return null;
-        if(row.action==='harvest'&&after===linked&&row.seed_issue===null&&row.seed_ordinal===null)continue;
-        if(row.action!=='sow'||after===linked||row.seed_issue!==3||row.seed_ordinal!==spent+1||spent>=2)return null;
-        spent++;
-        linked=after;
-      }
-      if(linked!==head.after||linked!==r.before||(!readExhausted&&spent>=2)||
-         !settledWheat(r,2-spent)||!pair.originalBody())return null;
-      return spent;
-    }catch{return null;}
+    if(!canMarkPair()||!pair.originalBody()||!same(read(pair.pickup.request),pair.pickup)||
+       !same(read(pair.seed.request),pair.seed)||!same(read(pair.harvest.request),pair.harvest)||
+       db.get(`SELECT * FROM ${table} WHERE seq=?`,[pair.seed.seq])?.native_first_wheat_request!==pair.nativeRequest)
+      return null;
+    // The original pickup is the issue. Advancing past an unmarked spend
+    // or another pickup never turns a count that matches into an unused unit.
+    const tail=db.all(`SELECT * FROM ${table} WHERE seq>? AND seq<=? ORDER BY seq LIMIT 5`,[pair.pickup.seq,head.seq]);
+    if(tail.length!==head.seq-pair.pickup.seq)return null;
+    let spent=0,linked=pair.pickup.after;
+    for(const [i,row] of tail.entries()){
+      const after=row.after_hash;
+      if(row.seq!==pair.pickup.seq+i+1||row.installation!==installation||row.actor!==r.actorId||
+         row.source!==r.source||row.visit!==r.visit||row.before_hash!==linked||
+         typeof after!=='string'||!/^[a-f0-9]{64}$/.test(after))return null;
+      if(row.action==='harvest'&&after===linked&&row.seed_issue===null&&row.seed_ordinal===null)continue;
+      if(row.action!=='sow'||after===linked||row.seed_issue!==3||row.seed_ordinal!==spent+1||spent>=2)return null;
+      spent++;
+      linked=after;
+    }
+    if(linked!==head.after||linked!==r.before||(!readExhausted&&spent>=2)||
+       !settledWheat(r,2-spent)||!pair.originalBody())return null;
+    return spent;
   }
   function firstPairUnit(r:Row,origin:Origin):SeedUnit|null {
     if(r.action!=='sow')return null;
@@ -263,47 +261,45 @@ export function bindOrchardCrops<S>(host:Host<S>){
   function stockForNext(r:Row,origin:Origin,live:Live|undefined,first:FirstPair|undefined,oldUnit:SeedUnit|null,
       locked:readonly JGrain[]|null):
       ExactStock|undefined {
-    try {
-      if(first) {
-        // The first pickup already verified the native lot and the original empty wheat bag.
-        // This larger proof does not adopt children from a previous visit or a different body.
-        if(first.pickup!==r||first.seed.visit!==r.visit||first.harvest.visit!==r.visit||
-           r.balance!==2||!active()||!db.all(`PRAGMA table_info(${table})`,[]).some(col=>
-             col.name==='issued_pair'&&col.type==='INTEGER'&&col.notnull===1&&col.pk===0))return undefined;
-        const grid=w.grid,field=w.fluid,original=()=>w.grid===grid&&w.fluid===field&&
-          origin.sameSingletonBody?.()===true&&first.originalBody();
-        if(!original())return undefined;
-        return {first,original,steps:[{row:r,unit:null,issued:true}],free:twoGrains(r)};
+    if(first) {
+      // The first pickup already verified the native lot and the original empty wheat bag.
+      // This larger proof does not adopt children from a previous visit or a different body.
+      if(first.pickup!==r||first.seed.visit!==r.visit||first.harvest.visit!==r.visit||
+         r.balance!==2||!active()||!db.all(`PRAGMA table_info(${table})`,[]).some(col=>
+           col.name==='issued_pair'&&col.type==='INTEGER'&&col.notnull===1&&col.pk===0))return undefined;
+      const grid=w.grid,field=w.fluid,original=()=>w.grid===grid&&w.fluid===field&&
+        origin.sameSingletonBody?.()===true&&first.originalBody();
+      if(!original())return undefined;
+      return {first,original,steps:[{row:r,unit:null,issued:true}],free:twoGrains(r)};
+    }
+    const stock=publishedStock,head=last;
+    if(!stock||!head||stock.steps.length>=MAX_FIRST_STOCK_STEPS||r.visit!==head.visit||
+       !sameOrigin(r,head)||r.seq!==head.seq+1||r.before!==head.after||
+       !sameStockHead(stock,head,origin)||!settledWheat(r,stock.free.length))return undefined;
+    let unit:SeedUnit|null=null,issued=false,free=stock.free;
+    if(r.action==='sow') {
+      const sameUnit=(a:JGrain,b:JGrain)=>a.issue===b.issue&&a.ordinal===b.ordinal&&a.visit===b.visit&&
+        a.plant===b.plant&&a.pickupRequest===b.pickupRequest;
+      if(locked&&!locked.every(a=>free.some(b=>sameUnit(a,b))))return undefined;
+      const available=locked?free.filter(a=>!locked.some(b=>sameUnit(a,b))):free;
+      const firstFree=available[0];
+      // The native crop debit remains one #123. Never label it as a reserved unit
+      // or guess across different unreserved lots.
+      if(!firstFree||!available.every(g=>g.issue===firstFree.issue)||
+         (firstFree.issue===3?oldUnit===null||oldUnit.issue!==3||oldUnit.ordinal!==firstFree.ordinal:oldUnit!==null))
+        return undefined;
+      unit={issue:firstFree.issue,ordinal:firstFree.ordinal};
+      free=free.filter(g=>g!==firstFree);
+    } else {
+      if(!live||!stock.steps.some(step=>step.row===live.seed&&step.unit!==null))return undefined;
+      if(r.action==='pickup') {
+        if(!live.lot?.present()||!stock.steps.some(step=>step.row===live.harvest))return undefined;
+        free=[...free,...twoGrains(r)];
+        issued=true;
       }
-      const stock=publishedStock,head=last;
-      if(!stock||!head||stock.steps.length>=MAX_FIRST_STOCK_STEPS||r.visit!==head.visit||
-         !sameOrigin(r,head)||r.seq!==head.seq+1||r.before!==head.after||
-         !sameStockHead(stock,head,origin)||!settledWheat(r,stock.free.length))return undefined;
-      let unit:SeedUnit|null=null,issued=false,free=stock.free;
-      if(r.action==='sow') {
-        const sameUnit=(a:JGrain,b:JGrain)=>a.issue===b.issue&&a.ordinal===b.ordinal&&a.visit===b.visit&&
-          a.plant===b.plant&&a.pickupRequest===b.pickupRequest;
-        if(locked&&!locked.every(a=>free.some(b=>sameUnit(a,b))))return undefined;
-        const available=locked?free.filter(a=>!locked.some(b=>sameUnit(a,b))):free;
-        const firstFree=available[0];
-        // The native crop debit remains one #123. Never label it as a reserved unit
-        // or guess across different unreserved lots.
-        if(!firstFree||!available.every(g=>g.issue===firstFree.issue)||
-           (firstFree.issue===3?oldUnit===null||oldUnit.issue!==3||oldUnit.ordinal!==firstFree.ordinal:oldUnit!==null))
-          return undefined;
-        unit={issue:firstFree.issue,ordinal:firstFree.ordinal};
-        free=free.filter(g=>g!==firstFree);
-      } else {
-        if(!live||!stock.steps.some(step=>step.row===live.seed&&step.unit!==null))return undefined;
-        if(r.action==='pickup') {
-          if(!live.lot?.present()||!stock.steps.some(step=>step.row===live.harvest))return undefined;
-          free=[...free,...twoGrains(r)];
-          issued=true;
-        }
-      }
-      if(free.length!==r.balance||!stock.original()||!active())return undefined;
-      return {...stock,steps:[...stock.steps,{row:r,unit,issued}],free};
-    }catch{return undefined;}
+    }
+    if(free.length!==r.balance||!stock.original()||!active())return undefined;
+    return {...stock,steps:[...stock.steps,{row:r,unit,issued}],free};
   }
   function readOwnGrownStock(s:S,a:Seat){
     const stock=publishedStock,head=last,frame=w.frame;
@@ -359,7 +355,10 @@ export function bindOrchardCrops<S>(host:Host<S>){
       host.pause(false);
       return deny('crop-rolled-back');
     }
-    if(!c.written||!same(saved,r)||!same(head,r)||now!==r.after)return unknown();
+    if(!c.written||!same(saved,r)||!same(head,r)||now!==r.after||!confirmReceipt(c))return unknown();
+    const origin=host.source();
+    const continuous=origin?.sameSingletonBody?.()===true&&origin.visit===r.visit&&
+      (r.seq===1?c.natural===origin.request&&origin.initialLots?.()===true:currentLots?.()===true);
     // A transient database read failure during bag publication must not repeat
     // a successful native sow, harvest or removal.
     if(!c.published){
@@ -380,6 +379,10 @@ export function bindOrchardCrops<S>(host:Host<S>){
     if(r.action==='sow'?!c.published?.crop.current():r.action==='harvest'?
        !c.published?.lot?.present():c.published?.lot?.present()!==false)return unknown();
     if(r.action!=='harvest'&&!c.plan?.publish())return unknown();
+    // Advance only through our own successful publication. Never reacquire
+    // continuity after an independent write or materialization replacement.
+    if(!continuous)currentLots=undefined;
+    else if(r.action!=='harvest')currentLots=room.pinOrchardLots(r.actorId);
     if(r.action==='pickup'){
       plots.delete(r.plot);
       // Any later different pickup mingles stock for this deliberately narrow proof.
@@ -427,6 +430,8 @@ export function bindOrchardCrops<S>(host:Host<S>){
         const unit=firstPairUnit(row,source);
         c.stock=stockForNext(row,source,c.previous,c.firstPair,unit,locked);
         const mark=c.stock?.steps.at(-1);
+        c.natural=natural;
+        c.unit=mark?.unit??unit;
         if(locked&&!mark?.unit)return deny('orchard-first-grains-reserved-or-free-grain-unconfirmed');
         attempt.pending=c;
         if(action!=='harvest'){
@@ -438,7 +443,7 @@ export function bindOrchardCrops<S>(host:Host<S>){
             throw Error('Unexpected crop transfer');
           row.after=host.digest(actorId);
         }
-        if(!allowed()||!same(last,read())||addReceipt(row,natural,mark?.unit??unit,mark?.issued===true).changes!==1||
+        if(!allowed()||!same(last,read())||addReceipt(row,natural,c.unit,mark?.issued===true).changes!==1||
            !confirmReceipt(c)||(locked!==null&&c.stock===undefined)||
            !same(read(),row)||!allowed()||host.digest(actorId)!==row.after||
            (c.plan&&!c.plan.current())||!active())throw Error('Unconfirmed crop settlement');
@@ -499,8 +504,10 @@ export function bindOrchardCrops<S>(host:Host<S>){
     if(!j||busy||held||j.held()||!active()||host.ownsNativeMillRoot?.(s,root,side)!==true)return null;
     const a=host.seat(s,false);
     if(!a||!current(s,a))return null;
+    const original=host.source()?.sameSingletonBody;
+    if(!original?.()||!currentLots?.())return null;
     const out=j.readInOwnedMillRoot(a,request);
-    return active()&&current(s,a)&&host.ownsNativeMillRoot?.(s,root,side)===true?out:null;
+    return active()&&current(s,a)&&host.ownsNativeMillRoot?.(s,root,side)===true&&original()&&currentLots()?out:null;
   }
   function readJForChapter(s:S,root:OrchardChapterRoot,step:3|4,request?:string){
     if(!j||busy||held||j.held()||!active()||host.ownsStoryJRoot?.(s,root,step)!==true)return null;

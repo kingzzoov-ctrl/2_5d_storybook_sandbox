@@ -19,7 +19,7 @@
 
 **九区本人玩法进度：** 已备同一真本人会话的九区动作和返镇纪要的私用手机源码，通过独立静审。绯樱双旗、云缆岛内原南线实走、回页原前庭真局部回路各有独立候审源码，都未合、启用或测试；不代表已有普通入口或主线实玩。
 
-[河原原生居民](docs/R2-ORCHARD-NATIVE-RESIDENTS.md)可在受信田版新专库单独装配，可另选[四岗首班](docs/R2-ORCHARD-DAY-SHIFTS.md)查本人所见的在岗者。尚未接普通入口或签收。
+[河原原生居民](docs/R2-ORCHARD-NATIVE-RESIDENTS.md)和[四岗首班](docs/R2-ORCHARD-DAY-SHIFTS.md)限受信田版新专库。按[本人五粒路线](docs/R2-ORCHARD-CROP-CYCLE.md#本人五粒从哪些原批来)接农仓、[两磨](docs/R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md)和[渡口托管](docs/R2-ORCHARD-NATIVE-K-CUSTODY.md)。个人四段版与渡口托管分开装配，普通入口未开。
 
 [#613](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/613) 指回云顶祭台，[#614](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/614) 不再为普通木地板误落物件层扣料；真正铺地仍未接。[#615](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/615) 是溪湾 D1 原单核账草稿。仅静审。
 
