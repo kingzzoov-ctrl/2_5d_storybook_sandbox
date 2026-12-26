@@ -695,6 +695,10 @@ export function createNpcSim(
       /** Existing home REST leg only, not a new sleep or housing decision. */
       confirmsHotChildHomeRest?(npcId: string, bornAtMs: number,
         x: number, y: number, homeX: number, homeY: number, sameBody: () => boolean): boolean;
+      /** Existing autonomous social arrival only, not a conversation or a new action. */
+      confirmsHotChildSocialBody?(npcId: string, bornAtMs: number,
+        x: number, y: number, player: Readonly<{ id: string; x: number; y: number }>,
+        sameBody: () => boolean): boolean;
     };
   } = {},
 ): NpcSim {
@@ -2231,12 +2235,16 @@ export function createNpcSim(
       return;
     }
     const checkArrivalEntry = a.stage === 'ADULT' && a.hp > 0 && !a.gone && !tethered(a) ? 'SOCIAL_CONTACT' : false;
+    const childBody = ordinaryBirthStage?.confirmsHotChildSocialBody;
+    const originalChildSocial = childBody !== undefined && ordinaryBirthStage?.roomId === roomId &&
+      a.mode === 'NEAR' && a.stage === 'CHILD' && a.confirmedBirthNpcId === a.npcId && !a.gone && a.hp > 0;
     // 恢复时仍是同一条路、同一位玩家的本次读数；旧位置的最短距离不适用于新脚位。
     const resumeFrom = checkArrivalEntry && talkTarget === target && Math.hypot(p.x - target.x, p.y - target.y) >= NPC_ARRIVE_EPS
       ? Math.hypot(p.x - a.x, p.y - a.y) : null;
     target.x = p.x;
     target.y = p.y;
-    const r = moveToward(a, p.x, p.y, NPC_WALK_STEP, NPC_SOCIAL_CONTACT_REACH, checkArrivalEntry);
+    const r = moveToward(a, p.x, p.y, NPC_WALK_STEP, NPC_SOCIAL_CONTACT_REACH,
+      originalChildSocial ? 'SOCIAL_CONTACT' : checkArrivalEntry);
     if (r === 'MOVED') {
       const d = Math.hypot(p.x - a.x, p.y - a.y);
       const closerAfterTalk = resumeFrom !== null && resumeFrom <= NPC_SOCIAL_RANGE && d < resumeFrom - 0.25;
@@ -2264,6 +2272,34 @@ export function createNpcSim(
       // 只阻止把过时站位算成已接触；旧路、驻足和重选仍沿原节拍。
       if (ordinaryCraftHomeRoom === roomId && checkArrivalEntry === 'SOCIAL_CONTACT' &&
           !confirmsAdultSocialContact(a, p)) return;
+      if (originalChildSocial) {
+        const mark = craftBirthMarks?.get(a), live = agents;
+        const { x, y, homeX, homeY } = a;
+        const sameBody = () => agents === live && live.includes(a) && craftBirthMarks?.get(a) === mark &&
+          a.mode === 'NEAR' && a.stage === 'CHILD' && a.confirmedBirthNpcId === a.npcId && !a.gone && a.hp > 0 &&
+          a.behavior === 'SOCIAL' && !a.done && a.target === target && target.refId === playerId &&
+          a.x === x && a.y === y && a.homeX === homeX && a.homeY === homeY &&
+          nowMs >= a.holdUntilMs && nowMs >= a.waitUntilMs;
+        try {
+          if (!mark || mark.cancelled || mark.roomId !== roomId || mark.birthNpcId !== a.npcId ||
+              !Number.isSafeInteger(mark.bornAtMs) || mark.bornAtMs < 0 || !sameBody() ||
+              !sanePoint(x,y) || !sanePoint(homeX,homeY) || !sanePoint(p.x,p.y) ||
+              Math.hypot(x-homeX,y-homeY) > NPC_CHILD_HOME_RADIUS) return;
+          // One original native list per successful brain tick, never a
+          // stale LOD position or another player at this target's old point.
+          if (contactPlayers === null || contactPlayers.tick !== stats.ticks) {
+            contactPlayers = { tick: stats.ticks, snapshot: port.players() };
+          }
+          const current = contactPlayers.snapshot.filter(q => q.id === playerId);
+          if (current.length !== 1 || !sanePoint(current[0]!.x,current[0]!.y)) return;
+          const player = Object.freeze({ id: playerId, x: current[0]!.x, y: current[0]!.y });
+          const atContact = () => sameBody() &&
+            Math.hypot(player.x-x,player.y-y) <= NPC_SOCIAL_CONTACT_REACH &&
+            Math.hypot(player.x-homeX,player.y-homeY) <= NPC_CHILD_HOME_RADIUS &&
+            canSocialWhileSheltered(a,player.x,player.y) && !socialSpanBlocked(a,player.x,player.y);
+          if (!atContact() || !childBody(a.npcId,mark.bornAtMs,x,y,player,sameBody) || !atContact()) return;
+        } catch { return; } // Unknown contact cannot relieve the child's social need.
+      }
       a.social = clamp01(a.social - NPC_TICK_MS / 1000 / 10);
       if (a.social < 0.2) {
         a.target = null;
