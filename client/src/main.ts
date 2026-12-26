@@ -747,7 +747,6 @@ function main(): void {
           // A correlated shelf reply is never an old hotkey buy, a local grant or quest progress.
           if (merchantShelf?.onActionResult(r) === true ||
               (r.action === 'BUY_ITEM' && (r.effect?.kind === 'merchant-catalog' || r.effect?.kind === 'merchant-purchase'))) return;
-          firstPick.gathered(r.action, r.ok, r.effect, r.action === 'GATHER' && r.kind === 'OK' ? npcPromptWelcome() : null);
           lastAction = describeActionResult(r);
           actionEntry.onActionResult(r);
           /* 炼金回执(含被拒)都递给触屏炼金面板:被拒也要让它的轮询停下。`alchemyPanel` 在下面才创建,回执是异步到的,那时早已初始化。 */

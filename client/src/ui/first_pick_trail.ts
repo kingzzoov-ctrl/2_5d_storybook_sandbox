@@ -24,6 +24,8 @@ export type TrailStep = { hud: MainlineHudPlan; gather: Point | null };
 const CARPENTER = 'npc_carpenter';
 const WOOD = 101;
 const PICK = 203;
+/* 黄铜金属锭(黄铜矿石×2 + 暖松原木×1)。指引带到背包里出现第一块为止。 */
+const INGOT = 155;
 const AXES = [201, 202];
 const BRASS = 112; // The carpenter directs players to this real pick-only meadow vein.
 /** Walkable NW meadow along the starter route, NOT the ornamental trees in town.
@@ -177,13 +179,13 @@ function sameTrailGround(chunks: TrailChunks, reads: TrailSearch['reads']): bool
 
 export function createFirstPickTrail() {
   let openBag: Bag | null=null, openLedger: NpcQuestProgress | null=null, openNpcs: readonly NpcWireDef[] | null=null;
-  // The post-reward ore pointer is a brief epilogue for a player who actually
+  // The post-reward pointer runs until the first brass ingot, for a player who actually
   // saw this delivery this session; returning players keep the general mainline.
-  let sawAccepted=false, sawReward=false, triedPick=false;
+  let sawAccepted=false, forged=false;
   let deliveredOn: object | null = null;
   let cached: { key: string; chunks: TrailChunks; revision: number; search: TrailSearch } | null = null;
   const reset = (bag: Bag, ledger: NpcQuestProgress|null, npcs: readonly NpcWireDef[]): void => {
-    openBag=bag; openLedger=ledger; openNpcs=npcs; sawAccepted=false; sawReward=false; triedPick=false; cached=null;
+    openBag=bag; openLedger=ledger; openNpcs=npcs; sawAccepted=false; forged=false; cached=null;
     deliveredOn=null;
   };
   return {
@@ -198,11 +200,6 @@ export function createFirstPickTrail() {
           effect.turnedIn===true && effect.rewardItemId===PICK && effect.rewardCount===1 &&
           effect.accepted===undefined && effect.note===undefined && effect.ai===undefined) deliveredOn=welcome;
     },
-    gathered(action: string, ok: boolean, effect: Record<string, unknown>|undefined, welcome: object | null = null): void {
-      if ((sawReward || (welcome!==null && welcome===deliveredOn)) &&
-          action==='GATHER' && ok && effect?.objId===BRASS
-          && typeof effect.gained==='number' && effect.gained>0) triedPick=true;
-    },
     read(v:TrailInput): TrailStep|null {
       const {me}=v;
       if (!v.live) {cached=null; return null;}
@@ -215,41 +212,47 @@ export function createFirstPickTrail() {
       const done=status===NPC_QUEST_COMPLETED;
       if (status===NPC_QUEST_ACCEPTED) sawAccepted=true;
       const ownDelivery=deliveredOn!==null && deliveredOn===v.ownNpcWelcome;
-      if (done && ((!sawAccepted && !ownDelivery) || triedPick || count(v.bag,PICK)<1)) return null;
-      if (done) sawReward=true;
+      /* 锁住:锭用掉以后,不能又从采矿那步重新带一遍。 */
+      if (done && count(v.bag,INGOT)>0) forged=true;
+      if (done && ((!sawAccepted && !ownDelivery) || forged || count(v.bag,PICK)<1)) return null;
+      const ore=done ? count(v.bag,BRASS) : 0;
+      if (ore>=2 && wood>=1) return step('黄铜料齐了｜点右侧「合成」钮，做黄铜金属锭');
       const seekNpc=!done && (status!==NPC_QUEST_ACCEPTED || wood>=6);
+      const seekWood=!seekNpc && (!done || ore>=2);
+      const seekOre=done && ore<2;
       if (seekNpc && v.talkTarget===CARPENTER) return step(status===NPC_QUEST_ACCEPTED
         ? '暖松已够｜点说话提示，用 6 根暖松换石镐' : '第一把石镐｜点说话提示，接木匠的差事');
-      if (!seekNpc && !done && !hasAxe) return step('砍暖松需要斧｜找回石斧，或在「合成」制作');
-      const label=seekNpc ? status===NPC_QUEST_ACCEPTED?'暖松已够，回西街找阿榫':'去西街找木匠阿榫' : done?'石镐到手，去西北高坡':`暖松 ${wood}/6，去西北松林`;
+      if (seekWood && !hasAxe) return step('砍暖松需要斧｜找回石斧，或在「合成」制作');
+      const label=seekNpc ? status===NPC_QUEST_ACCEPTED?'暖松已够，回西街找阿榫':'去西街找木匠阿榫' : !done ? `暖松 ${wood}/6，去西北松林` : ore>=2 ? '黄铜矿够了，再砍 1 根暖松' : ore>0 ? `黄铜矿 ${ore}/2，去西北高坡` : '石镐到手，去西北高坡';
       const talk=seekNpc ? talkGoal(npc,v.npcs) : null;
       // No usable talk route: leave the ordinary objective visible.
       if (talk?.stands.size===0) return null;
       // Only changed goals, not a nearby resident's every small movement,
       // invalidate the search. Insertion order is the fixed y/x sweep.
       const key=[v.playerId,Math.floor(me.x),Math.floor(me.y),
-        seekNpc?'npc':done?'ore':'wood',talk?[...talk.stands].join(','):''].join('/');
+        seekNpc?'npc':seekOre?'ore':'wood',talk?[...talk.stands].join(','):''].join('/');
       const {chunks}=v, revision=chunks.terrainRevision;
       if (!cached || cached.key!==key || cached.chunks!==chunks ||
         (cached.revision!==revision && !sameTrailGround(chunks,cached.search.reads))) {
-        cached={key,chunks,revision,search:traceFirstLeg(me,chunks,talk,done)};
+        cached={key,chunks,revision,search:traceFirstLeg(me,chunks,talk,seekOre)};
       } else {
         cached.revision=revision;
       }
       const path=cached.search.path;
       if (!path) {
         if (seekNpc) return null;
-        if (done) return step(`${label}｜附近没有已探明可达的矿`);
+        if (seekOre) return step(`${label}｜附近没有已探明可达的矿`);
         const why = cached.search.missingGround
           ? '附近地形尚未收齐，暂不能指路'
           : '已知地形里没找到可达的暖松';
-        return step(`暖松 ${wood}/6｜${why}`);
+        return step(`${done?label:`暖松 ${wood}/6`}｜${why}`);
       }
       const at=trailCells(chunks);
       if (!seekNpc) {
         const p=path.target, obj=at(p.x,p.y)?.obj;
-        if (obj!==undefined && (done?obj===BRASS:obj===WOOD) && dist(p.x+.5,p.y+.5,me)<=2)
-          return step(done?'试用石镐｜点右侧「采集」敲黄铜矿':`暖松 ${wood}/6｜点右侧「采集」挥斧`,p,done);
+        if (obj!==undefined && (seekOre?obj===BRASS:obj===WOOD) && dist(p.x+.5,p.y+.5,me)<=2)
+          return step(seekOre?`${ore>0?`黄铜矿 ${ore}/2`:'试用石镐'}｜点右侧「采集」敲黄铜矿`
+            :done?'黄铜矿够了｜点右侧「采集」砍 1 根暖松':`暖松 ${wood}/6｜点右侧「采集」挥斧`,p,seekOre);
       }
       if (path.run===0) return step(`${label}｜${seekNpc?'往脚下这格中央挪一点，等阿榫的说话提示':'稍靠近，找阿榫的说话提示'}`);
       // At a corner a whole human-sized body may still straddle the old cell.

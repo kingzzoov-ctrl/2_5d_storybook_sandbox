@@ -40,49 +40,54 @@ function removeObject(store: ClientChunkStore, x: number, y:number) {
   tiles[index]=withField(tiles[index], 'obj', 0);
   store.applyFrame({wireVersion:1,bytesConsumed:0,chunks:[{cx,cy,version:old.version+1,tiles}]});
 }
-const bagOf=(wood:number,pick=false)=>[{id:201,count:1},{id:101,count:wood},...(pick?[{id:203,count:1}]:[])];
+const bagOf=(wood:number,pick=false,ore=0,ingot=0)=>[{id:201,count:1},{id:101,count:wood},...(pick?[{id:203,count:1}]:[]),
+  ...(ore?[{id:112,count:ore}]:[]),...(ingot?[{id:155,count:ingot}]:[])];
 const base=(store:ClientChunkStore):TrailInput=>({live:true,playerId:'one',me:{x:256,y:260},npcs:[npc],ledger:new Map(),bag:bagOf(2),chunks:store,talkTarget:null});
 // 指引给的是屏幕方向(摇杆往哪推,y 向下为正);走哪一格由游戏自己的换算决定。
 const arrows:Record<string,[number,number]>={'↗':[1,-1],'↙':[-1,1],'↖':[-1,-1],'↘':[1,1]};
-test('normal touch directions are walkable: town → four real pines → carpenter → pick-only brass',()=>{
+test('normal touch directions are walkable: town → four real pines → carpenter → first brass ingot',()=>{
   const store=chunks(), at=trailCells(store), route=createFirstPickTrail(), v=base(store);
-  const cut=new Set<string>(); let wood=2,talks=0,steps=0,mined=false;
+  const cut=new Set<string>(); let wood=2,ore=0,talks=0,steps=0,crafted=false;
   for(let tick=0;tick<4500;tick++){
     const me=v.me!;
     v.talkTarget=Math.hypot(me.x-npc.x,me.y-npc.y)<=2.5?npc.id:null;
     const hint=route.read(v);
-    if(!hint){assert.ok(mined);break;}
+    // 首锭进背包之前,指引一步都不能丢。
+    assert.ok(hint,`pointer gone early: talks=${talks} wood=${wood} ore=${ore}`);
     const {hud,gather}=hint;
     if(hud.text.includes('点说话提示')){
       assert.equal(v.talkTarget,npc.id);
       if(talks++===0) v.ledger=new Map([[npc.id,1]]);
-      else {assert.equal(wood,6);assert.equal(cut.size,4);v.ledger=new Map([[npc.id,2]]);v.bag=bagOf(0,true);}
+      else {assert.equal(wood,6);assert.equal(cut.size,4);v.ledger=new Map([[npc.id,2]]);v.bag=bagOf(0,true);wood=0;}
       continue;
     }
     if(gather){
       assert.ok(Math.hypot(gather.x+.5-me.x,gather.y+.5-me.y)<=2);
-      const obj=at(gather.x,gather.y)!.obj;
+      const obj=at(gather.x,gather.y)!.obj, key=`${gather.x},${gather.y}`;
       if(talks===1){
-        assert.equal(obj,101);const key=`${gather.x},${gather.y}`;assert.ok(!cut.has(key));cut.add(key);
-        removeObject(store,gather.x,gather.y);v.bag=bagOf(++wood);
-        route.gathered('GATHER',true,{objId:101,gained:1});
+        assert.equal(obj,101);assert.ok(!cut.has(key));cut.add(key);
+        v.bag=bagOf(++wood);
       }else{
-        assert.equal(talks,2);assert.equal(obj,112);assert.deepEqual(gather,{x:222,y:206});
-        for(const [a,ok,e] of [
-          ['GATHER',true,{objId:109,gained:1}], ['GATHER',false,{objId:112,gained:1}],
-          ['BREAK_BLOCK',true,{objId:112,gained:1}], ['GATHER',true,{objId:112,gained:0}]
-        ] as const){route.gathered(a,ok,e);assert.deepEqual(route.read(v)?.gather,gather);}
-        route.gathered('GATHER',true,{objId:112,gained:1});mined=true;
-        assert.equal(route.read(v),null);break;
+        assert.equal(talks,2);
+        // 服务端采一次就把矿脉拆掉,首锭要两处矿加一根暖松。
+        if(obj===112){assert.ok(ore<2,'两块矿已够');if(ore===0)assert.deepEqual(gather,{x:222,y:206});ore++;}
+        else{assert.equal(obj,101);assert.ok(wood<1,'一根暖松已够');wood++;}
+        v.bag=bagOf(wood,true,ore);
       }
+      removeObject(store,gather.x,gather.y);
       continue;
     }
-    const arrow=hud.text.match(/[↗↙↖↘]/)?.[0];assert.ok(arrow,hud.text);
+    const arrow=hud.text.match(/[↗↙↖↘]/)?.[0];
+    if(!arrow&&hud.text.includes('合成')){
+      assert.equal(ore,2,hud.text);assert.equal(wood,1,hud.text);
+      v.bag=bagOf(0,true,0,1);assert.equal(route.read(v),null,'首锭到手才收起');crafted=true;break;
+    }
+    assert.ok(arrow,hud.text);
     const {x:dx,y:dy}=screenToMap(...arrows[arrow]!), next=slideMove(me.x,me.y,me.x+dx*.125,me.y+dy*.125,RADIUS_PLAYER,0,at);
     assert.notDeepEqual([next.x,next.y],[me.x,me.y],`${hud.text} at ${me.x},${me.y}`);
     v.me={x:next.x,y:next.y};steps++;
   }
-  assert.ok(mined,`route stalled at ${JSON.stringify(v.me)}, talks=${talks} wood=${wood}`);assert.ok(steps>400);
+  assert.ok(crafted,`route stalled at ${JSON.stringify(v.me)}, talks=${talks} wood=${wood} ore=${ore}`);assert.ok(steps>400);
 });
 test('fresh personal frames, known targets and real tools are required',()=>{
   const store=chunks(), route=createFirstPickTrail(), v=base(store);
