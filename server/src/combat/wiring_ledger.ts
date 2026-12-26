@@ -63,6 +63,12 @@ export interface CombatWiringRow {
    * ② 台账里必须真的存在一行该符号且状态 ≠ WIRED(否则「死路」是空话)。
    */
   chain?: string;
+  /**
+   * 「同名异物」:`evidence` 只认字段名,别的类型上的同名字段也会命中。
+   * 按「文件 → 写法」逐条登记核过与本符号无关的写法,对账前只在那个文件里剔掉它。
+   * 写法在文件里找不到了 ⇒ 报「登记过时」,不许攒死条目。
+   */
+  homonyms?: Readonly<Record<string, readonly string[]>>;
   /** 现状 + 理由(必填;≥ 24 字符 —— 空话过不了判据)。 */
   reason: string;
 }
@@ -300,6 +306,12 @@ export const COMBAT_WIRING_LEDGER: readonly CombatWiringRow[] = Object.freeze([
     module: 'server/src/combat/damage.ts',
     status: WIRING_STATUS.RESERVED,
     evidence: '\\.steps\\b',
+    homonyms: {
+      'server/src/net/r2_orchard_crop_cycle.ts': ['stock.steps', 'stock?.steps'], // 果园首批库存的步骤
+      'server/src/sim/r2_dawn_creek_passage.ts': ['e.steps'], // 道路边的步数
+      'server/src/world/chapters/creek_bay_graybox.ts': ['edge.steps'], // 道路边的步数
+      'server/src/npc/r2_dawn_council_schedule.ts': ['...steps['], // 展开运算符,不是字段读取
+    },
     reason:
       '第六轮 P3:八步明细(steps)只有测试读,server/** 无消费者(不进快照/不落库)。'
       + '它是审计与判据的证据链,刻意保留为预留;同样不是玩法执行点。',
@@ -340,6 +352,17 @@ export function stripCommentsForAudit(src: string): string {
   return out;
 }
 
+function homonymPattern(form: string): RegExp {
+  const escaped = form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  /* 前后卡标识符边界:`e.steps` 不许顺带吃掉 `damage.steps`。 */
+  return new RegExp(`(?<![\\w$])${escaped}${/[\w$]$/.test(form) ? '(?![\\w$])' : ''}`, 'g');
+}
+
+/** 把 `row.homonyms` 里登记给 `path` 的同名异物写法从代码里剔掉。 */
+export function dropHomonyms(row: CombatWiringRow, path: string, code: string): string {
+  return (row.homonyms?.[path] ?? []).reduce((out, form) => out.replace(homonymPattern(form), ' '), code);
+}
+
 /**
  * 台账对账:返回**问题清单**(空数组 = 全绿)。
  *
@@ -352,6 +375,7 @@ export function stripCommentsForAudit(src: string): string {
  * 4  WIRED    ⇒ wiredAt 必填、文件在 sources、且 ≠ module、且该文件**匹配**证据
  * 5  UNWIRED / RESERVED ⇒ 除 module 外**任何**文件都**不得匹配**证据
  * 6  reason 必须 ≥ 24 字符(空话挡在门外)
+ * 规则 5 不算 `homonyms` 登记的同名异物;登记的写法在那个文件里找不到 ⇒ 红
  * ``` 
  *
  * @param rows 台账行(测试会**注入**篡改过的行来证明本函数有牙)
@@ -390,6 +414,14 @@ export function auditCombatWiring(
     if (row.reason.trim().length < 24) {
       problems.push(`${row.symbol}: reason 太短(${row.reason.trim().length} 字符)—— 台账不许写空话`);
     }
+    for (const [path, forms] of Object.entries(row.homonyms ?? {})) {
+      const code = codeOf(path);
+      for (const form of forms) {
+        if (code === null || !homonymPattern(form).test(code)) {
+          problems.push(`${row.symbol}: homonyms 登记过时 —— ${path} 里找不到 ${form}`);
+        }
+      }
+    }
     if (row.status === WIRING_STATUS.WIRED) {
       if (row.wiredAt === undefined || row.wiredAt.length === 0) {
         problems.push(`${row.symbol}: WIRED 必须写 wiredAt`);
@@ -414,7 +446,7 @@ export function auditCombatWiring(
     if (row.chain !== undefined) continue;
     for (const [path, raw] of sources) {
       if (path === row.module || ignore.has(path)) continue;
-      const code = stripCommentsForAudit(raw);
+      const code = dropHomonyms(row, path, stripCommentsForAudit(raw));
       if (evidence.test(code)) {
         problems.push(`${row.symbol}: 标记为 ${row.status},但 ${path} 里有消费点 —— 台账过时`);
       }
