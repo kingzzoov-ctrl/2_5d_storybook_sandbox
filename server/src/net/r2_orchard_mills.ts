@@ -20,7 +20,8 @@ type ReadTerraces<S>=ReturnType<typeof bindOrchardTerraces<S>>['actions']['read'
 export interface OrchardOwnedMillWork<S> {
   readonly version:OrchardShaftAuthority['version'];
   activeLoad(root:object,side:OrchardWheel):Readonly<{session:S;load:OrchardShaftLoad}>|null;
-  /** Optional recovery-only check for the exact committed root and same bound session. */
+  /** Only during confirmed publication. The original session identifies
+   * the load, while the owner rechecks the current same-visit authority. */
   settledOriginalOperator?(root:object,session:S,load:OrchardShaftLoad):Readonly<{actorId:string;visit:number}>|null;
   ownedOutcome(root:object,load:OrchardShaftLoad,work:OrchardShaftWork):ReturnType<OrchardShaftAuthority['readOwnedOutcome']>;
 }
