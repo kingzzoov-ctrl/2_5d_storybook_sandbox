@@ -472,6 +472,9 @@ export type HotAdultCraftCompletion = Readonly<{
 export interface NpcSim {
   /** (重新)加载一个房间:只加载 CHILD + ADULT,超过硬帽只取 npcId 字典序前 N 个。会先写回已加载者。 */
   load(roomId: string, nowMs: number): NpcLoadReport;
+  /** A selected native child's unresolved meal blocks its generic reload or
+   * terminal flush, not another healthy resident's original tick. */
+  hasUnconfirmedOriginalChildMeal?(room: string): boolean;
   /** Only the native child roster can append once without reloading the already-proven bodies. */
   appendOrdinaryNewborn?(
     roomId: string, nowMs: number, kept: readonly string[], newbornId: string,
@@ -684,6 +687,11 @@ export function createNpcSim(
       readBornWorkPreference?(npcId: string, bornAtMs: number): 'GATHER' | 'CRAFT' | null;
       commitHotAdultJam?(npcId: string, bornAtMs: number, expected: ReadonlyMap<number, number>,
         sameBody: () => boolean): Readonly<{ berries: number; jam: number }> | null;
+      /** Only the native child core's current near meal. A true result is
+       * the already committed original one-item debit and actual brain. */
+      commitHotChildMeal?(npcId: string, bornAtMs: number,
+        meal: Readonly<{ itemId: number; count: number; value: number }>,
+        brain: Readonly<NpcBrainState>, sameBody: () => boolean): boolean | 'unconfirmed';
     };
   } = {},
 ): NpcSim {
@@ -698,6 +706,9 @@ export function createNpcSim(
   const componentStamps = ordinaryComponents === undefined ? null : new WeakMap<Agent, OrdinaryNativeComponentStamp>();
   type MealTicket = Readonly<{ seat: string; beganAt: number; untilMs: number }>;
   const originalMeal = ordinaryMeal === undefined ? null : new WeakMap<Agent, MealTicket>();
+  // Known idle but unresolved durable meal belongs to this actual Agent,
+  // not another person, a future load, or the old ordinary resident core.
+  const unconfirmedChildMeals = ordinaryBirthStage?.commitHotChildMeal === undefined ? null : new WeakSet<Agent>();
   let roomId = '';
   let agents: Agent[] = [];
   let lodAtTick = -1;
@@ -1023,6 +1034,7 @@ export function createNpcSim(
       a.gone = true;
       return;
     }
+    if (unconfirmedChildMeals?.has(a)) throw Error('Original child meal brain outcome is unconfirmed');
     let level = latest.level;
     let xp = latest.xp;
     if (a.pendingXp > 0) {
@@ -1874,12 +1886,54 @@ export function createNpcSim(
     return [...before].every(([id, n]) => id === itemId || after.get(id) === n) && mealSeat(a) === seat;
   }
 
+  /** No old adult/far/unmarked meal is routed through this native commit. */
+  function selectedHotChildMeal(a: Agent): boolean {
+    return ordinaryBirthStage?.roomId === roomId && ordinaryBirthStage.commitHotChildMeal !== undefined &&
+      a.mode === 'NEAR' && a.stage === 'CHILD' && a.confirmedBirthNpcId === a.npcId;
+  }
+
+  function eatOneHotChild(a: Agent, nowMs: number): number {
+    const mark = craftBirthMarks?.get(a), commit = ordinaryBirthStage?.commitHotChildMeal;
+    if (!commit || !mark || mark.cancelled || mark.roomId !== roomId || mark.birthNpcId !== a.npcId ||
+        !Number.isSafeInteger(mark.bornAtMs) || mark.bornAtMs < 0) return 0;
+    const live = agents, { x, y, homeX, homeY, hp, hunger, energy, social,
+      target, behaviorSinceMs, waitUntilMs, holdUntilMs, done } = a;
+    const sameBody = () => selectedHotChildMeal(a) && agents === live && live.includes(a) &&
+      craftBirthMarks?.get(a) === mark && !a.gone && a.hp > 0 && a.behavior === 'EAT' &&
+      a.x === x && a.y === y && a.homeX === homeX && a.homeY === homeY &&
+      a.hp === hp && a.hunger === hunger && a.energy === energy && a.social === social &&
+      a.target === target && a.behaviorSinceMs === behaviorSinceMs && a.waitUntilMs === waitUntilMs &&
+      a.holdUntilMs === holdUntilMs && nowMs >= holdUntilMs && nowMs >= waitUntilMs && a.done === done && !done;
+    if (!sameBody()) return 0;
+    const meal = pickMeal(store.npcItems(a.npcId));
+    if (meal === null || !sameBody()) return 0;
+    // The old periodic encoder rounds the real brain; keep exactly that
+    // snapshot but with the original post-meal HP/hunger. No new field.
+    const brain = Object.freeze({ ...brainOf(a), hp: r2(clamp01(hp + meal.value * 0.1)),
+      hunger: r2(clamp01(hunger - meal.value)) });
+    if (!sameBody()) return 0;
+    const settled = commit(a.npcId, mark.bornAtMs, meal, brain, sameBody);
+    if (settled === 'unconfirmed') {
+      unconfirmedChildMeals?.add(a);
+      return 0;
+    }
+    if (settled !== true) return 0;
+    // Durable positive first; the already existing hot/stat credit once.
+    return creditMeal(a, meal);
+  }
+
   function actEat(a: Agent, nowMs: number): void {
     const prev = originalMeal?.get(a);
     originalMeal?.delete(a);
     if (!alive(a)) return;
     if (a.hunger < NPC_FULL_HUNGER) {
       a.done = true;
+      return;
+    }
+    if (selectedHotChildMeal(a)) {
+      const eaten = eatOneHotChild(a, nowMs);
+      if (eaten === 0) a.done = true;
+      else a.waitUntilMs = nowMs + NPC_EAT_GAP_MS;
       return;
     }
     const seat = originalMeal === null ? null : mealSeat(a);
@@ -2416,7 +2470,13 @@ export function createNpcSim(
   }
 
   return {
+    hasUnconfirmedOriginalChildMeal(room: string): boolean {
+      return room === roomId && agents.some(a => unconfirmedChildMeals?.has(a) === true);
+    },
+
     load(room: string, nowMs: number): NpcLoadReport {
+      if (agents.some(a => unconfirmedChildMeals?.has(a) === true))
+        throw Error('Original child meal outcome is unconfirmed; cannot reload its brain');
       // 写回会同步阶段；先认原来的身体、实际归家路或尚未重选的取消负牌。
       const interruptedHotCraftRoutes = craftBirthMarks !== null && room === roomId &&
         ordinaryBirthStage?.roomId === room ? new Map<Agent, CraftBirthMark>() : null;
@@ -2546,6 +2606,7 @@ export function createNpcSim(
       }
       const farPeriodMs = 1000 / LIVING_NPC_FAR_RATE_HZ;
       for (const a of agents) {
+        if (unconfirmedChildMeals?.has(a)) continue;
         const pending = hotGrowth?.get(a);
         if (pending !== undefined) {
           if (a.gone || a.stage !== 'CHILD' || craftBirthMarks?.get(a) !== pending.mark) hotGrowth?.delete(a);
@@ -2563,7 +2624,7 @@ export function createNpcSim(
           if (continueRetreat(a, nowMs)) a.summaryRetreated = true;
           if (nowMs - a.lastSummaryMs >= farPeriodMs) summaryStep(a, nowMs);
         }
-        if (!a.gone) maybePersist(a, nowMs);
+        if (!a.gone && !unconfirmedChildMeals?.has(a)) maybePersist(a, nowMs);
       }
       if (agents.some((a) => a.gone)) agents = agents.filter((a) => !a.gone);
     },
@@ -2571,7 +2632,7 @@ export function createNpcSim(
     engage(npcId: string, nowMs: number): boolean {
       if (!Number.isFinite(nowMs)) return false;
       const a = agents.find((x) => x.npcId === npcId && !x.gone);
-      if (a === undefined) return false;
+      if (a === undefined || unconfirmedChildMeals?.has(a)) return false;
       const socialTarget = a.target;
       // 该房键只从已核普通文件档的原居民内核来；不借其他实例或新目标的状态。
       a.talkSocialTarget = ordinaryCraftHomeRoom === roomId && a.stage === 'ADULT' && a.hp > 0 &&
@@ -2679,6 +2740,8 @@ export function createNpcSim(
     },
 
     flush(nowMs: number): void {
+      if (agents.some(a => unconfirmedChildMeals?.has(a) === true))
+        throw Error('Original child meal outcome is unconfirmed; cannot flush its brain');
       for (const a of agents) persist(a, nowMs);
       agents = agents.filter((a) => !a.gone);
     },
@@ -2688,27 +2751,30 @@ export function createNpcSim(
     },
 
     activeBodyOf(npcId: string): NpcActiveBody | null {
-      const a = agents.find(agent => agent.npcId === npcId && !agent.gone && agent.hp > 0 && agent.stage !== 'RETIRED');
+      const a = agents.find(agent => agent.npcId === npcId && !agent.gone && agent.hp > 0 && agent.stage !== 'RETIRED' &&
+        !unconfirmedChildMeals?.has(agent));
       return a ? { npcId: a.npcId, stage: a.stage, x: a.x, y: a.y } : null;
     },
 
     pinOriginalOrdinaryComponentBody(npcId: string) {
       if (componentStamps === null || ordinaryComponents?.roomId !== roomId) return null;
       const live = agents;
-      const a = live.find(actor => actor.npcId === npcId && !actor.gone && actor.hp > 0);
+      const a = live.find(actor => actor.npcId === npcId && !actor.gone && actor.hp > 0 &&
+        !unconfirmedChildMeals?.has(actor));
       if (!a || (a.stage !== 'CHILD' && a.stage !== 'ADULT')) return null;
       const stamp = componentStamps.get(a);
       if (!stamp || stamp.npcId !== npcId || stamp.roomId !== roomId) return null;
       const { stage, x, y } = a;
       const current = () => agents === live && live.includes(a) && componentStamps.get(a) === stamp &&
-        a.npcId === npcId && a.stage === stage && a.x === x && a.y === y && !a.gone && a.hp > 0;
+        a.npcId === npcId && a.stage === stage && a.x === x && a.y === y && !a.gone && a.hp > 0 &&
+        !unconfirmedChildMeals?.has(a);
       return current() ? Object.freeze({ stamp, stage, current }) : null;
     },
 
     hotAdultBirthBodyOf(room: string, npcId: string): NpcActiveBody | null {
       if (ordinaryBirthStage?.roomId !== room || roomId !== room) return null;
       const a = agents.find(actor => actor.npcId === npcId && actor.confirmedBirthNpcId === npcId &&
-        actor.stage === 'ADULT' && !actor.gone && actor.hp > 0);
+        actor.stage === 'ADULT' && !actor.gone && actor.hp > 0 && !unconfirmedChildMeals?.has(actor));
       return a === undefined ? null : { npcId: a.npcId, stage: a.stage, x: a.x, y: a.y };
     },
 
