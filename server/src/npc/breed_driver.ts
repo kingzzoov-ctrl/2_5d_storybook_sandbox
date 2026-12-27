@@ -121,6 +121,7 @@ export interface BreedDriverDeps {
   /** Only the exact original named marked predecessor of the old apprentice path. */
   originalApprenticeProjection?:OriginalMarkedApprenticeProjection;
   holdsOriginalMarkedApprenticeProgress?(npcId:string):boolean;
+  holdsOriginalMarkedJam?(npcId:string):boolean;
   /** 仅本房真出生继任提交成功后通知原成年快脑；回调不得读写库或重入。 */
   onCommittedOrdinarySeatXp?(progress: CommittedOrdinarySeatXp): void;
   /** Only the actual original native child core can read its earned, still
@@ -327,8 +328,11 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
     const original=roomId==='play'&&isBoundOrdinaryFileNpcRoom(store,roomId);
     const mealHeld=original?deps.holdsOriginalAdultFinalBite:undefined,
       progressHeld=original?deps.holdsOriginalMarkedApprenticeProgress:undefined;
-    const held=mealHeld===undefined?progressHeld:progressHeld===undefined?mealHeld:
+    const jamHeld=original?deps.holdsOriginalMarkedJam:undefined;
+    const olderHeld=mealHeld===undefined?progressHeld:progressHeld===undefined?mealHeld:
       (id:string)=>mealHeld(id)===true||progressHeld(id)===true;
+    const held=olderHeld===undefined?jamHeld:jamHeld===undefined?olderHeld:
+      (id:string)=>olderHeld(id)===true||jamHeld(id)===true;
     // Keep every healthy original resident, order and slow writer; only
     // this unresolved original body is not a warm health/pairing witness.
     const availableResidents = () => {
