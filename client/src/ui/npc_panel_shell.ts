@@ -324,6 +324,9 @@ export interface NpcPanelPorts {
   keyTarget?: NpcPanelKeyTarget;
   /** 玩家到这位居民的距离(格,实时读);`null` = 读不到(没有权威位置 / 居民表里没有他)⇒ 不据此收面板。 */
   distanceTo?: (npcId: string) => number | null;
+  /** 玩家自己的权威位置。给了它,只有玩家从展开面板的地方挪开过才按距离收起:
+   * 居民会自己走动,站着看面板的人不该因为对方走开就丢了面板(WS-FND-903)。 */
+  playerAt?: () => { x: number; y: number } | null;
 }
 
 /**
@@ -332,6 +335,8 @@ export interface NpcPanelPorts {
  * 面板还盖着带方向的指路行。
  */
 export const NPC_PANEL_LEAVE_CELLS = 4;
+/** 玩家离展开处超过这么多格才算「自己走开」:说话半径 2.5,居民不动时,走到收起距离之外至少要走这么远。 */
+export const NPC_PANEL_OWN_STEP_CELLS = 1.5;
 
 export interface NpcPanel {
   mount(root: HTMLElement): void;
@@ -401,6 +406,8 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
   interface Els { layer: HTMLElement; card: HTMLElement; title: HTMLElement; rows: HTMLElement; foot: HTMLElement; hint: HTMLElement }
   let els: Els | null = null;
   let open = false;
+  /* 本次展开时玩家站在哪;读不到 ⇒ `null`,照旧只看距离。 */
+  let openedAt: { x: number; y: number } | null = null;
   let last: (ReceiptFacts & { readonly plainTalk?: string; readonly halfBeatOpeningLine?: string; readonly townReportLine?: string; readonly lighthouseRelayLine?: string; readonly deliveringHalfBeat?: true }) | null = null;
   let drawnSig = '';
   const rewards = new Map<string, NpcPanelReward>();
@@ -514,6 +521,9 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
       drawnSig = '';
       /* 先摆内容再宣布展开:`onShow` 里装配根收起别的面板,不该看到一块半成品。 */
       render();
+      const here = ports.playerAt?.() ?? null;
+      /* 存一份拷贝:读口若交出原地改写的对象,拿它自己比自己永远是「没挪」。 */
+      openedAt = here === null ? null : { x: here.x, y: here.y };
       setOpen(true);
       return true;
     },
@@ -521,7 +531,10 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
       if (!open) return;
       if (ports.othersOpen()) { setOpen(false); return; }
       const away = last === null ? null : ports.distanceTo?.(last.npcId) ?? null;
-      if (away !== null && away > NPC_PANEL_LEAVE_CELLS) { setOpen(false); return; }
+      const me = openedAt === null ? null : ports.playerAt?.() ?? null;
+      const stayed = openedAt !== null && me !== null &&
+        Math.hypot(me.x - openedAt.x, me.y - openedAt.y) <= NPC_PANEL_OWN_STEP_CELLS;
+      if (!stayed && away !== null && away > NPC_PANEL_LEAVE_CELLS) { setOpen(false); return; }
       render();
     },
     dispose() {

@@ -1921,6 +1921,8 @@ function main(): void {
       const me = authoritativeCenter(), who = npcList.find((w) => w.id === id);
       return me === null || who === undefined ? null : Math.hypot(who.x - me.x, who.y - me.y);
     },
+    /* 居民自己走开不收面板,见端口注释。 */
+    playerAt: authoritativeCenter,
   });
   npcPanel.mount(root);
   onNpcDialogueLinkLost = () => npcPanel.close();
