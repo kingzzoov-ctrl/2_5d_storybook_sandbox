@@ -82,6 +82,8 @@
 
 > **普通作物子项：经济代理交件，已静审**｜没有温室作物时省略未消费的全图洒水搜索；有温室作物仍在生长前取得同样的覆盖。无测速或净粮签收，不改产量、掉落与存档。
 
+> **普通原生自动作物地基保护源码已合**｜`sol_economy_1227`，Host／World 独立静审，[#1076](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1076)，主干 `e427e9e26e9983c01ef9d8989cc2c0193207e813`。仅真实默认旧文件 `play` 新播种且原 #301 耕地与实际原作物写入均确认的同株自动作物；当前实际地表不是 #301 或读不明时，保这株现有进度和水分，不成长、不收割、不落货、不删或退种。恢复同格真耕地才续原速，不积累停长时段；原未熟作物换对象仍保同株标记，收割/重置后不借旧标。原 Orchard 手收、旧未标作物、其它独立版本、产量、分拣及入口不变，不接普通播种冷恢复，也不充河原净粮。未实际启动或测试，整卡未勾。
+
 **让一粒麦形成可重复的净粮循环** · [认领与原范围](R2-TASK-BOARD.md#r2-eco-02) · [总索引](R2-EXECUTION.md)
 
 **先读**　[plant_crop.ts](../server/src/net/actions/plant_crop.ts) · [greenhouse.ts](../server/src/systems/greenhouse.ts) · [world_sim.ts](../server/src/sim/world_sim.ts) · [gather.ts](../server/src/net/actions/gather.ts)
