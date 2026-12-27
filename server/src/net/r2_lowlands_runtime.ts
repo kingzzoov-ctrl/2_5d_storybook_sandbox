@@ -7,6 +7,8 @@ import { decodePacket,PacketOp,quantizePos,dequantizePos } from '../../../shared
 import { EntityKind } from '../../../shared/types/wire.ts';
 import { captureOriginalOrchardHighBankAxes } from '../world/r2_original_orchard_high_bank_axes.ts';
 import type { OriginalCreekMeterGuideObservation,OriginalOwnFormalRegion,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
+import { DAWN_CREEK_THRESHOLDS as originalWest } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
+import type { OriginalWestRoundTripScene,OriginalWestRoundTripSceneObservation } from '../../../shared/types/r2_original_west_round_trip.ts';
 import type { OriginalCreekWorkingMeterGuideState } from '../../../shared/types/r2_original_creek_working_meter_guide.ts';
 import { ORCHARD_DAY_SHIFTS } from './r2_orchard_shifts.ts';
 import { isActualNewOriginalJReserveReply,ORCHARD_FIRST_GRAIN_RESERVATION } from './r2_orchard_j_reservation.ts';
@@ -46,7 +48,7 @@ import { DAWN_NATIVE_RESIDENTS_EDITION, isDawnNativeRoster, mountDawnNativeResid
 import { CHUNK_W, chunkKey, encodeRoofRle } from '../world/chunk.ts';
 import { FluidKind, packFluidAmounts } from '../world/fluid.ts';
 import { exactOriginalCreekWitnessTable, pinOriginalCreekWitnessFile } from '../db/r2_native_creek_witness_schema.ts';
-import { canEnter } from '../../../shared/world/passable.ts';
+import { canEnter,isSolidObj } from '../../../shared/world/passable.ts';
 import { losBlocked } from '../world/vision.ts';
 import {
   buildCrimsonWindpassCreekApproachScene, WINDPASS_CHAPTER, WINDPASS_CREEK_APPROACH, WINDPASS_CREEK_APPROACH_MAP, WINDPASS_NODES,
@@ -350,12 +352,12 @@ export function assembleR2LowlandsDawnResidents<S,J>(options:LowlandsOptions,aut
 /** Internal explicit composition. The caller first proves the middleware
  * is bound to this actual file and consumes its original one-use owner claim. */
 export function assembleOriginalFormalExclusiveLowlandsRuntime<S,J>(options:LowlandsOptions,
-    authority:R2LowlandsAuthority<S,J>,formal:FormalOriginalFileProof,ingress:OriginalFormalSelectedMiddleware) {
-  return assembleR2LowlandsRuntimeCore(options,authority,null,null,null,Object.freeze({owner:formal,ingress}));
+    authority:R2LowlandsAuthority<S,J>,formal:FormalOriginalFileProof,ingress:OriginalFormalSelectedMiddleware,westFirst=false) {
+  return assembleR2LowlandsRuntimeCore(options,authority,null,null,null,Object.freeze({owner:formal,ingress,westFirst:westFirst===true}));
 }
 function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2LowlandsAuthority<S,J>,
     authorPair:CreekAuthorPairOpen|null,southOpen:CreekKilnSouthOpen<S>|null,dawnPrivate:DawnResidentRoot|null=null,
-    formal:Readonly<{owner:FormalOriginalFileProof;ingress:OriginalFormalSelectedMiddleware}>|null=null,
+    formal:Readonly<{owner:FormalOriginalFileProof;ingress:OriginalFormalSelectedMiddleware;westFirst:boolean}>|null=null,
     localK:OpenOrchardPersonalLocalK<S,J>|null=null){
   if(isFreshOrchardPersonalLocalKSource(options.db)!==(localK!==null)||
       (localK!==null&&(formal!==null||authorPair!==null||southOpen!==null||dawnPrivate!==null||localK.authority!==authority)))
@@ -816,6 +818,49 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         (r===kiln&&(x!==CREEK_KILN_SOUTH_LANDINGS[kiln].at[0]||y!==CREEK_KILN_SOUTH_LANDINGS[kiln].at[1]||!liveSouthKnown())))return false;
     const w=sim(r),c=w.grid.fieldsAt(x,y);
     return c.elev===Elevation.GROUND&&c.floor===2&&c.obj===0&&!w.grid.isSolidAt(x,y)&&w.fluid.amountAt(x,y)===0;
+  }
+  /** The selected first WEST carrier only. The ordinary gate/recovery tests
+   * retain their original meaning, including an already committed arrival. */
+  function westPhysicalSize(r:typeof dawn|typeof creek){
+    return r===dawn?{width:32 as const,height:24 as const}:{width:96 as const,height:72 as const};
+  }
+  function westRealDryCell(r:typeof dawn|typeof creek,x:number,y:number){
+    const w=sim(r),{width,height}=westPhysicalSize(r),{grid,fluid}=w;
+    if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=width||y>=height||
+        fluid.width!==w.sizeCells||fluid.height!==w.sizeCells||!grid.getChunk(Math.floor(x/CHUNK_W),Math.floor(y/CHUNK_W)))return false;
+    const c=grid.fieldsAt(x,y),i=fluid.index(x,y);
+    return c.elev===Elevation.GROUND&&c.base===BaseFluid.GRASS&&c.obj===0&&canEnter(null,c,0)&&
+      // Dawn's existing constructor projects elevation/solid, not fluid
+      // base. Its real packed terrain supplies the ground's base. Creek's
+      // hydraulic constructor explicitly projects base as well.
+      !grid.isSolidAt(x,y)&&fluid.elev[i]===c.elev&&(r===dawn||fluid.base[i]===c.base)&&
+      fluid.solid[i]===0&&fluid.amountAt(x,y)===0;
+  }
+  function settledWestFoot(r:typeof dawn|typeof creek,actor:string,b:DynamicBody){
+    const w=sim(r),physics=w.physics,live=w.vitalsOf(actor);
+    if(!live||live.downed||!Number.isFinite(live.hp)||live.hp<=0||!w.terrainCollision||w.isPlayerAfk(actor)||physics.bodies.get(actor)!==b||b.id!==actor||b.radius!==RADIUS_PLAYER||
+        !Number.isFinite(b.x)||!Number.isFinite(b.y)||b.z!==0||b.vz!==0||
+        b.state!==BodyState.NORMAL||w.bodyStateOf(actor)!==BodyState.NORMAL||b.carriedBy!==null||b.carrying!==null||
+        physics.groundZAt(b.x,b.y)!==0||physics.isBlockedAt(b.x,b.y,b.radius))return false;
+    // Check the actual player's entire footprint, not just the centre tile.
+    const range=b.radius;
+    for(let y=Math.floor(b.y-range);y<=Math.floor(b.y+range);y++)for(let x=Math.floor(b.x-range);x<=Math.floor(b.x+range);x++){
+      const dx=b.x-Math.max(x,Math.min(x+1,b.x)),dy=b.y-Math.max(y,Math.min(y+1,b.y));
+      if(dx*dx+dy*dy<range*range&&!westRealDryCell(r,x,y))return false;
+    }
+    return true;
+  }
+  function firstWestScope(actor:string){
+    return formal?.westFirst===true&&actor===ownerId&&actor===formal.owner.ownerId&&originalStandaloneJournalRead&&
+      hasOriginalNodeSqliteAdapter(db)&&originalFilePermitted()&&areas.length===2;
+  }
+  function firstWestHistory(actor:string,region:Area,visit:number){
+    if((region!==dawn&&region!==creek)||!firstWestScope(actor)||!bound)return null;
+    const history=bound.bridge.pinOriginalWestFirstHistory(actor,region,visit);
+    if(!history)return null;
+    const current=()=>firstWestScope(actor)&&history()&&firstWestScope(actor);
+    return current()?Object.freeze(Object.assign(current,{beforeTransfer:(request:string)=>
+      firstWestScope(actor)&&history.beforeTransfer(request)&&firstWestScope(actor)})):null;
   }
   function absent(r:Area,actor:string) {
     const room=runtime(r),w=sim(r);
@@ -1515,7 +1560,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   // only published actor until both the visit AND the new native join commit.
   type Passage={
     actor:string;region:Area;visit:number;to:Area;request:string;
-    sourceBody:DynamicBody;release?:()=>boolean;restore?:()=>boolean;
+    sourceBody:DynamicBody;westSourceCurrent?:()=>boolean;westHistoryBeforeTransfer?:()=>boolean;release?:()=>boolean;restore?:()=>boolean;
     wasSleeping?:boolean;discard?:()=>boolean;targetBody?:DynamicBody;targetReady?:(committedRead?:boolean)=>boolean;
   };
   let pending:Passage|null=null;
@@ -1530,10 +1575,24 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       Math.floor(pos.x)===pad.crossing[0]&&Math.floor(pos.y)===pad.crossing[1]&&
       stand(region,pad.version,pad.crossing,actor);
   }
+  function atFreshSource(p:Passage){
+    return atSource(p)&&(p.westSourceCurrent===undefined||p.westSourceCurrent());
+  }
+  function pinFreshWestFoot(p:Passage){
+    const {actor,region,sourceBody:b}=p;
+    if(region!==dawn&&region!==creek)return null;
+    const w=sim(region),room=runtime(region),{grid,fluid,physics}=w,state=room.state,
+      member=room.members.get(actor),frame=w.frame,tick=state.meta.tick,x=b.x,y=b.y;
+    if(!member?.connected||member.userId!==actor)return null;
+    const current=()=>sim(region)===w&&runtime(region)===room&&room.state===state&&state.meta.tick===tick&&
+      room.members.get(actor)===member&&member.connected&&w.grid===grid&&w.fluid===fluid&&w.physics===physics&&
+      w.frame===frame&&b.x===x&&b.y===y&&settledWestFoot(region,actor,b);
+    return current()?current:null;
+  }
   function reserveTarget(actor:string,to:Area,visit:number) {
     const p=transferring?.passage;
     if(!p||p.actor!==actor||p.to!==to||p.visit+1!==visit||!releaseSource||
-       !transferring?.stillCurrent?.()||!atSource(p))throw Error('Changed crossing source');
+       !transferring?.stillCurrent?.()||!atFreshSource(p))throw Error('Changed crossing source');
     const pair=approach(p.region,to);
     if(!pair||!areas.includes(to))throw Error('Missing target approach');
     const pad=pair.target;
@@ -1550,6 +1609,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       if(!b||b.id!==actor||b.radius!==RADIUS_PLAYER||b.x!==x||b.y!==y||b.z!==0||
           !w.vitalsOf(actor)||(placed&&b!==placed)||!padFree(to,foot,b)||
           !stand(to,pad.version,foot,actor))return false;
+      if(p.westSourceCurrent!==undefined&&!committedRead&&
+          ((to!==dawn&&to!==creek)||!settledWestFoot(to,actor,b)))return false;
       if(north){
         // Only the same passage's pre-commit physical proof can be retained.
         // Once its exact receipt commits, a third party's grant may change.
@@ -1570,7 +1631,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       holdUncertainGrant(){retired=arrivalUnconfirmed=true;},
       check(phase){
         if(dawnCreekTransactionState(db)!=='active'||!transferring?.stillCurrent?.()||
-            !atSource(p)||!writers.current(actor,to,visit)||!stand(to,pad.version,foot,actor)||
+            !atFreshSource(p)||!writers.current(actor,to,visit)||!stand(to,pad.version,foot,actor)||
             (north&&!banksClear(actor,returningFromOrchard)))return false;
         if(phase==='empty')return arrivalClear(to,foot,actor);
         if(!physical())return false;
@@ -1599,6 +1660,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       throw Error('Unconfirmed destination foot');
     p.targetBody=placed;
     writers.verify(actor,to,visit);
+    if(p.westSourceCurrent!==undefined&&(!atFreshSource(p)||!p.targetReady()))
+      throw Error('Changed first WEST physical handoff');
   }
   function settlePassage(p:Passage,stillRevoked?:()=>boolean) {
     const {actor,region,visit,to,request}=p;
@@ -1644,10 +1707,13 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         !Number.isFinite(vitals.hp)||vitals.hp<=0||
         !writers.current(actor,region,visit)||dawnCreekTransactionState(db)!=='active')
       throw Error('Missing character at handoff');
+    const westPassage=transferring.passage;
+    if(westPassage?.westSourceCurrent!==undefined&&(!atFreshSource(westPassage)||!westPassage.westHistoryBeforeTransfer?.()))throw Error('Unsettled first WEST source');
     releaseSource=runtime(region).checkpointVisit(writers.adapters[region],actor);
     if(region!==to) {
       const p=transferring.passage;
-      if(!p||!transferring.stillCurrent?.()||!atSource(p))throw Error('Lost source before transfer');
+      if(!p||!transferring.stillCurrent?.()||!atFreshSource(p)||
+          (p.westSourceCurrent!==undefined&&!p.westHistoryBeforeTransfer?.()))throw Error('Lost source before transfer');
       p.release=releaseSource;
     }
     writers.move(actor,region,visit,to);
@@ -1827,6 +1893,26 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         const writer=writers.pinOriginalPublishedWriter(a,dawn,visit);
         return own&&writer?()=>own()&&writer():null;
       },
+      ...(formal?.westFirst===true?{pinOriginalWestReadWriter(actor:string,visit:0|2){
+        if(!bound||!firstWestScope(actor)||(visit!==0&&visit!==2)||dawnCreekTransactionState(db)!=='idle')return null;
+        const history=firstWestHistory(actor,dawn,visit),own=bound.bridge.pinOriginalPublishedVisit(actor,dawn,visit,version[dawn]),
+          writer=writers.pinOriginalPublishedWriter(actor,dawn,visit),room=runtime(dawn),w=sim(dawn),store=writers.adapters[dawn],
+          native=room.pinOriginalDetachedLowlandsActor(store,w,actor),local=bodies.get(actor),
+          file=pinOriginalCreekWitnessFile(db),dataVersion=db.get('PRAGMA main.data_version',[])?.data_version;
+        if(!history||!own||!writer||!native||!file||typeof dataVersion!=='number'||!Number.isSafeInteger(dataVersion)||
+            !local||local.region!==dawn||local.visit!==visit)return null;
+        const current=()=>{
+          try{
+            return dawnCreekTransactionState(db)==='idle'&&firstWestScope(actor)&&!retired&&!arrivalUnconfirmed&&!placing&&!transferring&&!draining&&
+              db.get('PRAGMA main.locking_mode',[])?.locking_mode==='exclusive'&&
+              db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&file(false)&&exactCreekWitnessInstallation()&&
+              runtime(dawn)===room&&sim(dawn)===w&&SqliteDb.prototype.connection.call(store)===db&&
+              bodies.get(actor)===local&&w.physics.bodies.get(actor)===local.body&&history()&&own()&&writer()&&native()&&
+              file(false)&&db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&dawnCreekTransactionState(db)==='idle';
+          }catch{return false;}
+        };
+        return current()?current:null;
+      }}:{}),
     }:{}),
     bench:{
       approved:(s,actor,visit,product)=>!benchPaused&&authority.mayCraftDawn?.(s,actor,visit,product)===true,
@@ -3044,6 +3130,67 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     });
     return Object.freeze(Object.fromEntries(entries)) as T;
   }
+  function crossOwnCore(s:S,request:unknown,firstWest:boolean){
+      if(placing||transferring||kDrySealInvoking||windLoop?.blocked()||southLoop?.blocked())return deny('transfer-in-progress');
+      const hold=bridge.unconfirmedCrossing();
+      if(hold!==null)return hold;
+      if(dawnCreekTransactionState(db)!=='idle')return deny('crossing-needs-own-transaction');
+      const a=seat(s);
+      if(!a||a.region===kiln||!key(request)||authority.currentSessionOf(a.actorId)!==s)return deny('no-current-crossing-request');
+      const westHistory=firstWest?firstWestHistory(a.actorId,a.region,a.visit):null;
+      if(firstWest&&westHistory===null)return deny('no-original-first-west-visit');
+      const replay=bridge.replayOwn(s,request);
+      if(replay)return replay;
+      const p=sim(a.region).playerPosition(a.actorId),pair=p?gateAt(a.region,p):null;
+      if(!pair||!areas.includes(pair.target.area))return deny('need-actual-threshold');
+      const {source,target}=pair;
+      if(firstWest&&!((a.region===dawn&&a.visit===0&&target.area===creek)||
+          (a.region===creek&&a.visit===1&&target.area===dawn)))return deny('no-next-first-west-passage');
+      if((source.area===orchard||target.area===orchard)&&
+          !banksClear(a.actorId,source.area===orchard&&target.area===creek))
+        return deny('north-banks-unavailable');
+      if(!stand(source.area,source.version,source.crossing,a.actorId)||!stand(target.area,target.version,target.crossing,a.actorId))
+        return deny('need-actual-threshold');
+      if(firstWest&&((target.area!==dawn&&target.area!==creek)||!westRealDryCell(target.area,...target.crossing)))
+        return deny('need-dry-first-west-target');
+      if(a.region===creek&&post?.holdsMail(a.actorId))return deny('return-or-receive-your-sealed-mail');
+      // Both Room instances use the bridge's actual SQL connection. Do not run
+      // the source save inside an unrelated transaction and treat its return as a commit.
+      if(dawnCreekTransactionState(db)!=='idle')return deny('crossing-needs-own-transaction');
+      const original=bodies.get(a.actorId);
+      if(!original)return deny('missing-source-body');
+      const passage:Passage={actor:a.actorId,region:a.region,visit:a.visit,to:target.area,request,sourceBody:original.body};
+      if(!atSource(passage))return deny('need-living-source-member');
+      if(firstWest){
+        const current=pinFreshWestFoot(passage);
+        if(current===null||westHistory===null||!westHistory())return deny('need-settled-first-west-foot');
+        passage.westSourceCurrent=current;
+        passage.westHistoryBeforeTransfer=()=>westHistory.beforeTransfer(request);
+      }
+      transferring={actor:passage.actor,region:passage.region,visit:passage.visit,to:passage.to,passage,
+        stillCurrent:()=>authority.currentSessionOf(passage.actor)===s&&
+          authority.hasOwnCharacter(passage.actor)&&validSave()};
+      try {
+        if(!runtime(a.region).saveWorldNow('manual'))return deny('save-before-crossing-required');
+        if(firstWest&&(!atFreshSource(passage)||!westHistory?.()))return deny('changed-first-west-source');
+        if(!arrivalClear(target.area,target.crossing,a.actorId))return deny('arrival-occupied');
+        const current=seat(s);
+        if(!current||current.actorId!==a.actorId||current.region!==a.region||current.visit!==a.visit||
+            (current.region===creek&&post?.holdsMail(current.actorId)))
+          return deny('changed-crossing-seat');
+        if(firstWest&&(!atFreshSource(passage)||!westHistory?.()))return deny('changed-first-west-source');
+        const result=bridge.crossOwn(s,request,orchardEntryHold(passage));
+        if(result.status==='crossing-commit-unconfirmed'){
+          pending=passage;
+          return result;
+        }
+        if(!passage.release&&result.status!=='crossed')return result;
+        return settlePassage(passage);
+      } finally {
+        releaseSource=undefined;
+        transferring=null;
+      }
+    }
   return Object.freeze({
     normalEntry:false as const,
     ...(formal===null?{}:{claimOriginalFormalFirstDawnAwaitingClose(result:object,j:J,actor:string){
@@ -3117,6 +3264,53 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
                 live?.hp===hp&&live.maxHp===maxHp&&live.downed===downed&&current();
             }catch{return false;}
           };
+          /** Only the same original first carrier. Every cell is current
+           * native data, not the authored preview or a promise of movement. */
+          function readOriginalWestRoundTripScene():OriginalWestRoundTripSceneObservation|null {
+            if(!firstWestScope(actor)||(originalRegion===dawn?visit!==0&&visit!==2:visit!==1)||!valid())return null;
+            const history=firstWestHistory(actor,originalRegion,visit),{width,height}=westPhysicalSize(originalRegion),
+              threshold=originalRegion===dawn?originalWest.town:originalWest.creek;
+            if(!history||version[originalRegion]!==threshold.version||world.sizeCells!==width||
+                fluid.width!==width||fluid.height!==width||!world.terrainCollision||
+                pose.x<0||pose.y<0||pose.x>=width||pose.y>=height)return null;
+            const crossing=Object.freeze({x:threshold.crossing[0],y:threshold.crossing[1]});
+            const back=originalRegion===dawn?originalWest.town.backToTown:originalWest.creek.backToCreek;
+            const retreat=Object.freeze({x:back[0],y:back[1]});
+            function board(){
+              let terrain='';
+              for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+                if(!grid.getChunk(Math.floor(x/CHUNK_W),Math.floor(y/CHUNK_W))){terrain+='u';continue;}
+                const c=grid.fieldsAt(x,y),i=fluid.index(x,y),amount=fluid.amountAt(x,y);
+                if(fluid.elev[i]!==c.elev||(originalRegion===creek&&fluid.base[i]!==c.base)||!Number.isFinite(amount)||amount<0){
+                  terrain+='u';continue;
+                }
+                // Dawn did not project fluid base; classify from its
+                // actual packed base plus actual dynamic water amount.
+                const liquidBase=originalRegion===creek?fluid.kindAt(x,y)!==FluidKind.NONE:
+                  c.base>=BaseFluid.SHALLOW_WATER&&c.base<=BaseFluid.CHOCO;
+                terrain+=isSolidObj(c.obj)?'r':amount>0||liquidBase?'w':
+                  c.obj!==0?'o':westRealDryCell(originalRegion,x,y)?'d':'u';
+              }
+              return terrain;
+            }
+            function canMoveNow(){
+              return !downed&&body!.id===actor&&body!.radius===RADIUS_PLAYER&&body!.state===BodyState.NORMAL&&
+                world.bodyStateOf(actor)===BodyState.NORMAL&&!world.isPlayerAfk(actor)&&
+                body!.carriedBy===null&&body!.carrying===null&&Number.isFinite(body!.vz);
+            }
+            function atWestNow(){
+              return visit!==2&&canMoveNow()&&Math.floor(pose.x)===crossing.x&&Math.floor(pose.y)===crossing.y&&
+                grid.fieldsAt(crossing.x,crossing.y).floor===2&&westRealDryCell(originalRegion,crossing.x,crossing.y)&&
+                settledWestFoot(originalRegion,actor,body!);
+            }
+            const terrain=board(),canMove=canMoveNow(),atWest=atWestNow();
+            const value:OriginalWestRoundTripScene=Object.freeze({region:originalRegion,
+              mapRevision:threshold.version,visit:visit as 0|1|2,frame,tick,...pose,
+              condition:downed?'downed':'alive',canMove,atWest,width,height,terrain,crossing,retreat});
+            const current=()=>valid()&&history()&&firstWestScope(actor)&&canMoveNow()===canMove&&atWestNow()===atWest&&
+              board()===terrain&&valid()&&history();
+            return current()?Object.freeze({value,current}):null;
+          }
           function readCreekMeterGuide():OriginalCreekMeterGuideObservation|null {
             if(originalRegion!==creek||visit!==1||version[creek]!==MAP||!valid())return null;
             // Just the original R07 bend and the near bank, not a water reading,
@@ -3149,7 +3343,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
           }
           return valid()?Object.freeze({value:Object.freeze({region:originalRegion,mapRevision:version[originalRegion],
             visit,frame,tick,pose,condition:downed?'downed' as const:'alive' as const}),current:valid,
-            ...(originalRegion===creek?{readCreekMeterGuide}:{})}):null;
+            ...(originalRegion===creek?{readCreekMeterGuide}:{}),
+            ...(firstWestScope(actor)?{readOriginalWestRoundTripScene}:{})}):null;
         }
         return current()?Object.freeze(Object.assign(current,{ownLiveState})):null;
       }catch{return null;}
@@ -3245,6 +3440,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
      * read. Never opens or installs its own runtime and never gives a seat. */
     originalFirstChapterScope:()=>originalStandaloneJournalRead&&hasOriginalNodeSqliteAdapter(db),
     ...(formal===null?{}:{originalDawnPhoneState:opening.originalDawnPhoneState}),
+    ...(formal?.westFirst===true?{originalWestRoundTripBookmark:opening.readOriginalWestRoundTripBookmark}:{}),
     /** Private chapter receipt. Re-read by the bridge before any departure. */
     creekHandoff:bridge.creek.ownHandoff,
     /** Trusted server scheduler owns first join and same-visit reattachment.
@@ -3256,53 +3452,11 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       catch{return deny(arrivalUnconfirmed?'arrival-unconfirmed':'arrival-unavailable');}
       finally{placing=false;}
     },
-    crossOwn(s:S,request:unknown){
-      if(placing||transferring||kDrySealInvoking||windLoop?.blocked()||southLoop?.blocked())return deny('transfer-in-progress');
-      const hold=bridge.unconfirmedCrossing();
-      if(hold!==null)return hold;
-      if(dawnCreekTransactionState(db)!=='idle')return deny('crossing-needs-own-transaction');
-      const a=seat(s);
-      if(!a||a.region===kiln||!key(request)||authority.currentSessionOf(a.actorId)!==s)return deny('no-current-crossing-request');
-      const replay=bridge.replayOwn(s,request);
-      if(replay)return replay;
-      const p=sim(a.region).playerPosition(a.actorId),pair=p?gateAt(a.region,p):null;
-      if(!pair||!areas.includes(pair.target.area))return deny('need-actual-threshold');
-      const {source,target}=pair;
-      if((source.area===orchard||target.area===orchard)&&
-          !banksClear(a.actorId,source.area===orchard&&target.area===creek))
-        return deny('north-banks-unavailable');
-      if(!stand(source.area,source.version,source.crossing,a.actorId)||!stand(target.area,target.version,target.crossing,a.actorId))
-        return deny('need-actual-threshold');
-      if(a.region===creek&&post?.holdsMail(a.actorId))return deny('return-or-receive-your-sealed-mail');
-      // Both Room instances use the bridge's actual SQL connection. Do not run
-      // the source save inside an unrelated transaction and treat its return as a commit.
-      if(dawnCreekTransactionState(db)!=='idle')return deny('crossing-needs-own-transaction');
-      const original=bodies.get(a.actorId);
-      if(!original)return deny('missing-source-body');
-      const passage:Passage={actor:a.actorId,region:a.region,visit:a.visit,to:target.area,request,sourceBody:original.body};
-      if(!atSource(passage))return deny('need-living-source-member');
-      transferring={actor:passage.actor,region:passage.region,visit:passage.visit,to:passage.to,passage,
-        stillCurrent:()=>authority.currentSessionOf(passage.actor)===s&&
-          authority.hasOwnCharacter(passage.actor)&&validSave()};
-      try {
-        if(!runtime(a.region).saveWorldNow('manual'))return deny('save-before-crossing-required');
-        if(!arrivalClear(target.area,target.crossing,a.actorId))return deny('arrival-occupied');
-        const current=seat(s);
-        if(!current||current.actorId!==a.actorId||current.region!==a.region||current.visit!==a.visit||
-            (current.region===creek&&post?.holdsMail(current.actorId)))
-          return deny('changed-crossing-seat');
-        const result=bridge.crossOwn(s,request,orchardEntryHold(passage));
-        if(result.status==='crossing-commit-unconfirmed'){
-          pending=passage;
-          return result;
-        }
-        if(!passage.release&&result.status!=='crossed')return result;
-        return settlePassage(passage);
-      } finally {
-        releaseSource=undefined;
-        transferring=null;
-      }
-    },
+    crossOwn:(s:S,request:unknown)=>formal?.westFirst===true?deny('selected-original-west-carrier-only'):crossOwnCore(s,request,false),
+    ...(formal?.westFirst===true?{
+      crossOriginalFormalWestFirstOwn:(s:S,request:unknown)=>crossOwnCore(s,request,true),
+      pinOriginalWestFirstRetainedVisit:(actor:string,region:typeof dawn|typeof creek,visit:number)=>firstWestHistory(actor,region,visit),
+    }:{}),
     /** Same request, held installation only. Do not retry the crossing. */
     reconcileCrossing(s:S,request:unknown){
       const p=pending;
