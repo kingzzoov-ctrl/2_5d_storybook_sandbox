@@ -165,6 +165,7 @@ import type { StorefrontActionContext } from './actions/buy_item.ts';
 import type { NativeBrickOverflowReadPort } from './actions/use_alchemy_furnace.ts';
 import { bindOriginalBountyNetActionRead,type OriginalNativeBountyOwnCold,type OriginalNativeBountyNetCapacityRead }
   from '../quests/native_bounty_recovery.ts';
+import { bindOriginalTownStorageResetContext } from './original_town_storage_generation.ts';
 import type { NativeToastOvenReadPort, NativeToastOvenRelightPort } from './actions/craft.ts';
 import { ORIGINAL_TOAST_OVEN, originalToastRelightAck, originalToastRelightTagged } from '../../../shared/net/original_toast_oven.ts';
 import type { PickupFullReadPort, PickupGroundPrefixPort } from './actions/material.ts';
@@ -5959,6 +5960,7 @@ export class RoomRuntime {
       const net = rt.originalNativeBountyNetCapacityFor(actorId);
       if (net !== undefined) bindOriginalBountyNetActionRead(ctx,net);
     }
+    if(action===RoomAction.RESET_WORLD)bindOriginalTownStorageResetContext(rt,ctx);
     return ctx;
   }
 
