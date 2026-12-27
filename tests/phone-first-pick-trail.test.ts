@@ -183,3 +183,36 @@ test('after the personal first ingot, two real pines lead to a craft that counts
   assert.equal(route.read({...v,craftTool:false}),null,'换步就交还给主线');
   assert.equal(route.read({...v,bag:bagOf(0,true)}),null,'锭用完不重采黄铜矿');
 });
+
+test('the tool pointer waits for the same welcome as the touch craft button and a fresh craft step',()=>{
+  const src=readFileSync(new URL('../client/src/main.ts',import.meta.url),'utf8');
+  const begin=src.indexOf('const currentTouchCraftWelcome = '), end=src.indexOf('const jellyAltar = ',begin);
+  assert.ok(begin>0 && end>begin);
+  assert.ok(src.includes('touchActions.setTouchCraftWelcomeSource(currentTouchCraftWelcome)'));
+  const make=new Function('session','desktopCraftWelcome','craftLabelLink','handle','stepsAtWelcome','mainlineView',
+    'firstPick','authoritativeCenter','playerId','npcList','npcQuestProgress','bag','npcPromptWelcome',
+    stripTypeScriptTypes(src.slice(begin,end))+';return firstPickNow;');
+  const session={epoch:3,ordinaryActionViewReady:true,state:'live',connectionTerrain:{ready:true},mainlineFrames:5};
+  const owner={session,epoch:3,actorId:'a'}, link={firstWelcome:owner};
+  const view={step:2,stepId:'craft',done:false};
+  const now=make(session,owner,link,{store:{localPlayerId:'a'}},4,view,{read:(v:TrailInput)=>v.craftTool},
+    ()=>null,'a',[],new Map(),[],()=>owner);
+  assert.equal(now(),true);
+  session.mainlineFrames=4;assert.equal(now(),false);
+  session.mainlineFrames=5;view.step=3;assert.equal(now(),false);
+  view.step=2;session.ordinaryActionViewReady=false;assert.equal(now(),false);
+  session.ordinaryActionViewReady=true;link.firstWelcome={...owner};assert.equal(now(),false);
+});
+
+test('a same-frame carpenter exchange needs its own valid receipt when acceptance was not painted',()=>{
+  const route=createFirstPickTrail(), v=base(chunks()), welcome={};
+  v.ownNpcWelcome=welcome;v.craftTool=true;v.ledger=new Map([[npc.id,2]]);v.bag=bagOf(2,true,0,1);
+  const receipt={npcId:npc.id,questId:npc.quest.id,questStatus:'accepted',questNow:'completed',
+    needItemId:101,needCount:6,have:6,turnedIn:true,rewardItemId:203,rewardCount:1};
+  route.observeTurnIn(welcome,{...receipt,rewardItemId:201});
+  assert.equal(route.read(v),null);
+  route.observeTurnIn({},receipt);assert.equal(route.read(v),null);
+  route.observeTurnIn(welcome,receipt);assert.match(route.read(v)!.hud.text,/改地水渠木铲/);
+  route.reset(v.bag,v.ledger,v.npcs);
+  assert.equal(route.read({...v,bag:bagOf(2,true,0,1),npcs:[npc],ledger:new Map([[npc.id,2]])}),null);
+});
