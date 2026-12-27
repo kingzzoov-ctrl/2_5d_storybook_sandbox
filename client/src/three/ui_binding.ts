@@ -40,6 +40,7 @@ import {
   paletteRect,
   partyRowRect,
   rectVisible,
+  shiftBelowCards,
   slotRect,
 } from '../ui/panel_layout.ts';
 /* ★ WS-FND-166:命中测试的**判定**搬到了 `ui/panel_hit.ts`(纯逻辑、node 里可断言)。
@@ -133,6 +134,8 @@ export interface UiDrawState {
    */
   boss: BossHudView | null;
   bossGhost: number;
+  /** 首领栏要让开的界面节点(屏幕像素)。没有首领时给空表。 */
+  bossCards?: readonly { left: number; right: number; top: number; bottom: number }[];
   /**
    * 派对 / 比分(`ui/party_hud.partyHudOf` 的产物)。
    *
@@ -811,6 +814,9 @@ export class UiOverlay {
     /* 背景框 */
     const pad = 6;
     const box: PanelRect = { x: band.x - pad, y: band.y - pad - 20, w: band.w + pad * 2, h: band.h + pad * 2 + 20 };
+    /* G93:首领栏贴顶(上边距由 WS-09 钉住),手机竖屏上和顶部按钮同一行;整段挪到压不着界面的高度。 */
+    const shift = shiftBelowCards(box, s.bossCards ?? []);
+    if (shift > 0) ctx.translate(0, shift);
     fillPanel(ctx, box, a * 0.92);
 
     ctx.font = FONT;

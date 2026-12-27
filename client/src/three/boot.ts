@@ -2891,6 +2891,7 @@ export function boot(container: HTMLElement): BootHandle {
       pitchMask,
       boss: bv,
       bossGhost,
+      bossCards: bv === null ? [] : hudCardRects(document.getElementById('mainline_line')?.getBoundingClientRect()),
       /* 提示行:**权威** boss 的预警文案(没有 boss 时说空);不再拿内容层第一条
          阶段的文案冒充"当前预警" —— 那是接线前的假值,和血条一样对不上服务端。 */
       telegraphNote: nativeBossWarningUnconfirmed() ? '' : (() => {
