@@ -127,6 +127,10 @@ export interface R2LowlandsAuthority<S,J> extends Party<S> {
   detachedVisit?(actor:string,region:Area,visit:number):'grace'|'revoked'|'unknown';
   /** Exact server-owned connection close recorded while this trusted join is pinned. */
   originalAdmissionTransportClosed?(j:J,actor:string):boolean;
+  /** Selected formal first Dawn only: the exact accepted C has entered
+   * native destruction, but its real close callback has not occurred.
+   * This can retain a known committed arrival, never release that C. */
+  originalAdmissionAwaitingPhysicalClose?(j:J,actor:string):boolean;
   hasOwnCharacter(actor:string):boolean;
   mayOperatePublicWater(actor:string):boolean;
   /** Optional narrower approved courier duty. Cannot authorize other gates. */
@@ -789,6 +793,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   const live:CreekLiveWater & {readonly world:WorldSim}={scope,world,terrainRevision:0,publicRevision:0,minimumSupply:false};
   attachedWater=live;
   const bodies=new Map<string,{visit:number;region:Area;body:DynamicBody}>();
+  const originalFirstDawnAwaitingClose=new WeakMap<object,Readonly<{admission:J;actor:string}>>();
   let placing=false,draining=false;
   type ClosePhase='unsaved'|'saved'|'closed';
   const closing:Record<Area,ClosePhase>={[dawn]:'unsaved',[creek]:'unsaved',[orchard]:'unsaved',[windpass]:'unsaved',[kiln]:'unsaved'};
@@ -1350,14 +1355,25 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       !first&&!fourth&&authorPair===null&&chapterEdition===null&&southOpen===null&&dawnPrivate===null&&
       authority.originalAdmissionTransportClosed!==undefined;
     const closedFirst:{proof:Readonly<{current:()=>boolean;snapshot:Uint8Array}>|null}={proof:null};
+    const awaitingFirstPhysicalClose=()=>formal!==null&&actor===ownerId&&
+      authority.originalAdmissionAwaitingPhysicalClose?.(j,actor)===true;
+    let waitingPhysicalCallback=false;
+    function firstTransportEnded(){
+      if(authority.originalAdmissionTransportClosed?.(j,actor)===true){
+        waitingPhysicalCallback=false;
+        return true;
+      }
+      waitingPhysicalCallback=awaitingFirstPhysicalClose();
+      return waitingPhysicalCallback;
+    }
     function retainClosedFirstArrival() {
       const proof=closedFirst.proof;
       if(!firstConnection||proof===null||retired||dawnCreekTransactionState(db)!=='idle'||
-          authority.originalAdmissionTransportClosed?.(j,actor)!==true)return false;
+          !firstTransportEnded())return false;
       // All authority callbacks run before the final native SQL and body reads.
       // In particular, stand() and the bridge may consult the opened file/owner.
       if(!stand(region,mapVersion,foot,actor)||!bridge.matchesCommittedOriginalDawnArrival(actor,f)||
-          authority.originalAdmissionTransportClosed?.(j,actor)!==true)return false;
+          !firstTransportEnded())return false;
       const file=pinOriginalCreekWitnessFile(db),store=writers.adapters[region];
       const originalWriter=writers.pinOriginalCommittedFirstDawnWriter(actor);
       const actual=w.physics.bodies.get(actor),member=room.members.get(actor);
@@ -1469,11 +1485,16 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       if(!ready||!written||!placed)return deny('arrival-unconfirmed');
       if(!landing.check('placed')||w.physics.bodies.get(actor)!==placed||!room.members.get(actor)?.connected){
         // The actual SQL call returned and the original stored body is known,
-        // but the physical connection vanished before we could issue a handle.
+        // but the original accepted C cannot carry a handle. Destruction may
+        // precede its genuine physical close callback. Retain only this known
+        // original first formation; never describe that C as already observed.
         if(!retainClosedFirstArrival())return deny('arrival-unconfirmed');
         bodies.set(actor,{visit,region,body:placed});
         confirmed=true;
-        return Object.freeze({status:'committed-unbound-member' as const,region,visit});
+        const result=Object.freeze({status:'committed-unbound-member' as const,region,visit});
+        if(waitingPhysicalCallback)
+          originalFirstDawnAwaitingClose.set(result,Object.freeze({admission:j,actor}));
+        return result;
       }
       bodies.set(actor,{visit,region,body:placed});
       confirmed=true;
@@ -3025,7 +3046,12 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   }
   return Object.freeze({
     normalEntry:false as const,
-    ...(formal===null?{}:{readOriginalFormalInstallation(){
+    ...(formal===null?{}:{claimOriginalFormalFirstDawnAwaitingClose(result:object,j:J,actor:string){
+      const receipt=originalFirstDawnAwaitingClose.get(result);
+      if(!receipt||receipt.admission!==j||receipt.actor!==actor||actor!==formal?.owner.ownerId)return false;
+      originalFirstDawnAwaitingClose.delete(result);
+      return true;
+    },readOriginalFormalInstallation(){
       try{
         if(retired||!originalFilePermitted()||!exactCreekWitnessInstallation()||
             closing[dawn]==='closed'||closing[creek]==='closed'||!originalFilePermitted())return null;
