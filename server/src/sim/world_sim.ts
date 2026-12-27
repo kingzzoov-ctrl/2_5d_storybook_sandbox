@@ -1544,6 +1544,10 @@ export class WorldSim {
   private combatRng: () => number;
   private readonly nativeBasicWildlifeStockRandom: boolean;
   private nativeBasicWildlifeDamageWindow: { overlapped: boolean } | null = null;
+  private originalNativeSlimeBerryFrame:Readonly<{
+    frame:number;grid:WorldGrid;physics:PhysicsWorld;host:MobHost;
+  }>|null=null;
+  private readonly originalNativeSlimeBerryUnknown=new WeakSet<MobRuntime>();
   private readonly nativeMeadowWildlifeStamps = new WeakMap<MobRuntime, Readonly<{
     grid: WorldGrid; physics: PhysicsWorld; mobHost: MobHost; camp: MobCamp;
     body: DynamicBody; seat: CampSeat; stamp: NativeMeadowWildlifeStamp;
@@ -2437,6 +2441,7 @@ export class WorldSim {
       groundItems: () => this.mobGround,
       consumeGroundItem: (itemId, count) => this.consumeGroundItem(itemId, count),
       consumeGroundStack: (itemId, target) => this.consumeGroundStack(itemId, target),
+      prepareOriginalNativeSlimeBerryTurn:life=>this.prepareOriginalNativeSlimeBerryTurn(life),
       setFloor: (x, y, floor) => {
         /* 写 FLOOR 层。用 `setCell` 而非直接改 tile —— 后者会绕过水位投影。 */
         this.setCell(Math.floor(x), Math.floor(y), { floor });
@@ -3451,6 +3456,104 @@ export class WorldSim {
       left -= this.debitGroundStackAt(i, left);
     }
     return want - left;
+  }
+
+  private isOriginalNativeSlimeBerryWorld():boolean {
+    return ordinaryV1TimedSkillLifeWorlds.has(this)&&this.roomId==='play'&&this.sizeCells===512&&
+      this.nativeBasicWildlifeStockRandom&&this.collisionOn&&this.mobsOn&&this.nativeObjAt!==null&&
+      this.campList!==null&&!this.privateSaltT3T4NoKillSettlement;
+  }
+
+  /** The old stock SlimeAi still chooses the same berry and writes the same
+   * movement before the existing clamps. Only its old <=.6 candidate may
+   * consume after the real retained body is at that same original stack. */
+  private prepareOriginalNativeSlimeBerryTurn(life:MobRuntime):
+    ReturnType<NonNullable<MobHostWorld['prepareOriginalNativeSlimeBerryTurn']>> {
+    if(!this.isOriginalNativeSlimeBerryWorld()||life.def.id!=='mob_slime_green'||
+        this.mobBiome.get(life.id)!=='MEADOW')return null;
+    const refuse={offer:(_target:GroundItemTarget)=>{},settle:()=>{}};
+    try{
+      const window=this.originalNativeSlimeBerryFrame,frame=this.frameCount,
+        {grid,physics,mobHost,aoi,campList,campSeats,nativeObjAt,mobGround}=this;
+      const def=mobDefOf('mob_slime_green'),body=physics.bodies.get(life.id),fsm=life.fsm;
+      if(!window||window.frame!==frame||window.grid!==grid||window.physics!==physics||window.host!==mobHost||
+          !Number.isSafeInteger(frame)||!tickDueAtRate(frame,MOB_AI_RATE_HZ)||!campList||
+          campSeats.length!==campList.length||!def||life.def!==def||mobDefOf(life.id)!==def||
+          !body||body.id!==life.id||fsm.id!==life.id||fsm.homeX!==life.anchorX||fsm.homeY!==life.anchorY||
+          this.playerIds.has(life.id)||!aoi.activeMobs.has(life.id)||
+          mobHost.runtimeOf!==MobHost.prototype.runtimeOf||mobHost.runtimeOf(life.id)!==life||
+          this.originalNativeSlimeBerryUnknown.has(life))return refuse;
+      // An original restored orphan has neither a leash nor a camp seat.
+      // Leave that existing non-camp branch alone; a partial camp match is not this case.
+      if(fsm.leash===Infinity&&!campSeats.some(seats=>seats.some(seat=>seat.id===life.id)))return null;
+      const camps=campList.flatMap((camp,i)=>camp.biome==='MEADOW'&&camp.region==='meadow'&&
+        camp.id.startsWith('camp_meadow_')&&(camp.tier===1||camp.tier===2)&&
+        camp.x===life.anchorX&&camp.y===life.anchorY?[i]:[]);
+      if(camps.length!==1)return refuse;
+      const index=camps[0]!,camp=campList[index]!,seats=campSeats[index],
+        occupied=seats?.filter(s=>s.id===life.id),seat=occupied?.[0];
+      if(!seats||occupied?.length!==1||!seat||seat.mobId!==def.id||fsm.leash!==camp.leash)return refuse;
+      const current=()=>this.originalNativeSlimeBerryFrame===window&&this.frameCount===frame&&
+        this.grid===grid&&this.physics===physics&&this.mobHost===mobHost&&this.nativeObjAt===nativeObjAt&&
+        this.aoi===aoi&&aoi.activeMobs.has(life.id)&&!this.playerIds.has(life.id)&&
+        life.fsm===fsm&&fsm.id===life.id&&fsm.homeX===camp.x&&fsm.homeY===camp.y&&fsm.leash===camp.leash&&
+        this.mobGround===mobGround&&this.campList===campList&&this.campSeats===campSeats&&
+        campList[index]===camp&&campSeats[index]===seats&&seats.includes(seat)&&
+        seats.filter(s=>s.id===life.id).length===1&&seat.id===life.id&&seat.mobId===def.id&&
+        life.anchorX===camp.x&&life.anchorY===camp.y&&this.mobBiome.get(life.id)==='MEADOW'&&
+        mobHost.runtimeOf===MobHost.prototype.runtimeOf&&mobHost.runtimeOf(life.id)===life&&
+        physics.bodies.get(life.id)===body&&life.def===def&&life.alive&&
+        Number.isFinite(life.hp)&&life.hp>0&&[life.x,life.y,body.x,body.y,body.z].every(Number.isFinite);
+      if(!current())return refuse;
+      let offered=false,done=false;
+      let candidate:Readonly<{target:GroundItemTarget;count:number;scale:number|undefined}>|null=null;
+      const sameStack=(target:GroundItemTarget,count:number)=>mobGround.filter(g=>g===target.stack).length===1&&
+        groundItemId(target.stack)===121&&target.stack.x===target.x&&target.stack.y===target.y&&
+        target.stack.count===count;
+      return {
+        offer:(target:GroundItemTarget)=>{
+          if(offered||done)return;
+          offered=true;
+          try{
+            const count=target.stack.count,scale=life.mem.scale??1;
+            if(!current()||![target.x,target.y].every(Number.isFinite)||!Number.isSafeInteger(count)||count<1||
+                !Number.isSafeInteger(scale)||scale<1||scale>3||!sameStack(target,count))return;
+            candidate=Object.freeze({target:Object.freeze({stack:target.stack,x:target.x,y:target.y}),
+              count,scale:life.mem.scale});
+          }catch{/* No candidate and no debit. */}
+        },
+        settle:()=>{
+          if(done)return;
+          done=true;
+          if(!candidate)return;
+          const {target,count,scale}=candidate;
+          let entered=false;
+          try{
+            if(!current()||life.mem.scale!==scale||!sameStack(target,count)||
+                Math.hypot(life.x-target.x,life.y-target.y)>0.6||
+                this.followMobBody!==WorldSim.prototype.followMobBody||
+                this.consumeGroundStack!==WorldSim.prototype.consumeGroundStack||
+                this.debitGroundStackAt!==WorldSim.prototype.debitGroundStackAt)return;
+            // The host has now clamped the original step. Use the same native
+            // body follow before the next AI observes ground stock; the normal
+            // World loop still follows all retained bodies as before.
+            this.followMobBody(life);
+            if(!current()||Math.abs(body.x-life.x)>1e-6||Math.abs(body.y-life.y)>1e-6||
+                Math.hypot(body.x-target.x,body.y-target.y)>0.6||
+                life.mem.scale!==scale||!sameStack(target,count))return;
+            entered=true;
+            const taken=this.consumeGroundStack(121,target);
+            if(taken===0&&current()&&sameStack(target,count)&&life.mem.scale===scale)return;
+            const debited=count===1?target.stack.count===0&&!mobGround.includes(target.stack):sameStack(target,count-1);
+            if(taken!==1||!debited||!current()||life.mem.scale!==scale||
+                Math.hypot(body.x-target.x,body.y-target.y)>0.6){
+              this.originalNativeSlimeBerryUnknown.add(life);return;
+            }
+            life.mem.scale=Math.min(3,(scale??1)+1);
+          }catch{if(entered)this.originalNativeSlimeBerryUnknown.add(life);}
+        },
+      };
+    }catch{return refuse;}
   }
 
   /** 只从仍在本地面账里的原堆扣一件。原堆变化或不见时，不搜索替代品。 */
@@ -14481,7 +14584,12 @@ export class WorldSim {
         /* 只推进一次,并把结果留作诊断 —— 早先写成「调两次,一次推进一次
            只为读结果」会**每慢帧推进两次 AI**,行为速度凭空翻倍。
            这类错误不报错、测试也可能照过(只是快了 2 倍),很难发现。 */
-        this.lastMobTicks = this.mobHost.tickMobs([...this.aoi.activeMobs], MOB_AI_DT_SEC);
+        if(this.isOriginalNativeSlimeBerryWorld()){
+          this.originalNativeSlimeBerryFrame=Object.freeze({frame:this.frameCount,grid:this.grid,
+            physics:this.physics,host:this.mobHost});
+          try{this.lastMobTicks=this.mobHost.tickMobs([...this.aoi.activeMobs],MOB_AI_DT_SEC);}
+          finally{this.originalNativeSlimeBerryFrame=null;}
+        }else this.lastMobTicks = this.mobHost.tickMobs([...this.aoi.activeMobs], MOB_AI_DT_SEC);
         activeMobs = this.aoi.activeMobs.size;
         this.mobErrors += this.lastMobTicks.filter((t) => t.error !== null).length;
         /* ★ WS-FND-306(G12):把 AOI 里登记的怪坐标**跟着怪的活坐标**(`rt.x / rt.y`)走。

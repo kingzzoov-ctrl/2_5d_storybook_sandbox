@@ -242,7 +242,8 @@ export class SheepAi extends BaseMobAi {
 /* ═════════════════════ 2. 甜莓果冻怪 ═════════════════════ */
 
 export class SlimeAi extends BaseMobAi {
-  tick(rt: MobRuntime, world: MobWorld, dt: number): WarnGeom[] {
+  tick(rt: MobRuntime, world: MobWorld, dt: number,
+    nativeBerryContact?: (target: GroundItemTarget) => void): WarnGeom[] {
     const berries = world.groundItems().filter((g) => g.id === ITEM.BERRY);
     if (berries.length > 0) {
       /* 有甜莓时**优先吃果**,忽略玩家。 */
@@ -262,8 +263,12 @@ export class SlimeAi extends BaseMobAi {
       rt.y += u.y * 3.0 * dt;
       rt.mem.moveX = u.x;
       rt.mem.moveY = u.y;
-      if (bd <= 0.6 && world.consumeGroundItem(ITEM.BERRY, 1, { stack: best, x, y }) === 1) {
-        rt.mem.scale = Math.min(3, (rt.mem.scale ?? 1) + 1);
+      if (bd <= 0.6) {
+        const target = { stack: best, x, y };
+        if (nativeBerryContact !== undefined) nativeBerryContact(target);
+        else if (world.consumeGroundItem(ITEM.BERRY, 1, target) === 1) {
+          rt.mem.scale = Math.min(3, (rt.mem.scale ?? 1) + 1);
+        }
       }
       return [];
     }
