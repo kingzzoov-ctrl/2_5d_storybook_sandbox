@@ -502,13 +502,19 @@ function brewTemplateProduct(
        ★ 退回的返回值不再丢弃(与 `craft.ts` 同口径):退回失败必须写进回执。 */
     unbindItemSource(ctx, src);
     releaseFurnaceOrder(ctx.state, claim.key);
-    const refund = ctx.applyInventory(ctx.actorId, {
-      ops: spendOps.map((op) => ({
-        itemId: op.itemId,
-        delta: -op.delta,
-        source: bindItemSource(ctx, op.itemId, ItemSourcePurpose.CRAFT_REFUND),
-      })),
-    });
+    const refundOps = spendOps.map((op) => ({
+      itemId: op.itemId,
+      delta: -op.delta,
+      source: bindItemSource(ctx, op.itemId, ItemSourcePurpose.CRAFT_REFUND),
+    }));
+    const refundSources = refundOps.map((op) => op.source);
+    const refund = ctx.applyInventory(ctx.actorId, { ops: refundOps });
+    if (refund.allowed === false) {
+      // Revoke only this known refused original refund batch (P3).
+      for (const source of refundSources) {
+        try { unbindItemSource(ctx, source); } catch { /* Preserve the refund refusal. */ }
+      }
+    }
     return {
       ok: false, kind: 'INVALID',
       reason: `产物收不下(${gain.rejectCode ?? '被拒'})⇒ `
@@ -570,13 +576,19 @@ function brewTemplateProduct(
         unbindItemSource(ctx, src);
         const takeBack = ctx.applyInventory(ctx.actorId, { ops: [{ itemId, delta: -made }] });
         releaseFurnaceOrder(ctx.state, claim.key);
-        const refund = ctx.applyInventory(ctx.actorId, {
-          ops: spendOps.map((op) => ({
-            itemId: op.itemId,
-            delta: -op.delta,
-            source: bindItemSource(ctx, op.itemId, ItemSourcePurpose.CRAFT_REFUND),
-          })),
-        });
+        const refundOps = spendOps.map((op) => ({
+          itemId: op.itemId,
+          delta: -op.delta,
+          source: bindItemSource(ctx, op.itemId, ItemSourcePurpose.CRAFT_REFUND),
+        }));
+        const refundSources = refundOps.map((op) => op.source);
+        const refund = ctx.applyInventory(ctx.actorId, { ops: refundOps });
+        if (refund.allowed === false) {
+          // Revoke only this known refused original refund batch (P3).
+          for (const source of refundSources) {
+            try { unbindItemSource(ctx, source); } catch { /* Preserve the refund refusal. */ }
+          }
+        }
         return {
           ok: false, kind: 'INVALID',
           reason: `世界侧拒绝这一炉(${brewReason})⇒ `

@@ -242,7 +242,8 @@ export class SheepAi extends BaseMobAi {
 /* ═════════════════════ 2. 甜莓果冻怪 ═════════════════════ */
 
 export class SlimeAi extends BaseMobAi {
-  tick(rt: MobRuntime, world: MobWorld, dt: number): WarnGeom[] {
+  tick(rt: MobRuntime, world: MobWorld, dt: number,
+    nativeBerryContact?: (target: GroundItemTarget) => void): WarnGeom[] {
     const berries = world.groundItems().filter((g) => g.id === ITEM.BERRY);
     if (berries.length > 0) {
       /* 有甜莓时**优先吃果**,忽略玩家。 */
@@ -262,8 +263,12 @@ export class SlimeAi extends BaseMobAi {
       rt.y += u.y * 3.0 * dt;
       rt.mem.moveX = u.x;
       rt.mem.moveY = u.y;
-      if (bd <= 0.6 && world.consumeGroundItem(ITEM.BERRY, 1, { stack: best, x, y }) === 1) {
-        rt.mem.scale = Math.min(3, (rt.mem.scale ?? 1) + 1);
+      if (bd <= 0.6) {
+        const target = { stack: best, x, y };
+        if (nativeBerryContact !== undefined) nativeBerryContact(target);
+        else if (world.consumeGroundItem(ITEM.BERRY, 1, target) === 1) {
+          rt.mem.scale = Math.min(3, (rt.mem.scale ?? 1) + 1);
+        }
       }
       return [];
     }
@@ -290,7 +295,8 @@ export const BOAR_SELF_STUN_SEC = 3.0;
 export const BOAR_CHARGE_SPEED = 11.0;
 
 export class BoarAi extends BaseMobAi {
-  tick(rt: MobRuntime, world: MobWorld, dt: number): WarnGeom[] {
+  tick(rt: MobRuntime, world: MobWorld, dt: number,
+    nativeIntermediateWall?: (x0:number,y0:number,x1:number,y1:number)=>Readonly<{x:number;y:number}>|null): WarnGeom[] {
     const cd = rt.mem.chargeCd ?? 0;
     if (cd > 0) {
       rt.mem.chargeCd = cd - dt;
@@ -334,14 +340,16 @@ export class BoarAi extends BaseMobAi {
     const ny = rt.y + dir.y * step;
     rt.mem.travel = (rt.mem.travel ?? 0) + step;
 
-    if (world.probe(nx, ny)) {
+    const endpointWall=world.probe(nx, ny);
+    const intermediateWall=endpointWall?null:nativeIntermediateWall?.(rt.x,rt.y,nx,ny)??null;
+    if (endpointWall || intermediateWall !== null) {
       /* 撞墙 → 自晕 3 秒,冲锋终止。 */
       rt.mem.selfStun = BOAR_SELF_STUN_SEC;
       rt.mem.stunCount = (rt.mem.stunCount ?? 0) + 1;
       rt.mem.phase = 0;
       rt.mem.charging = 0;
       rt.mem.chargeCd = 4.0;
-      world.emit('boar_wall_stun', { x: nx, y: ny });
+      world.emit('boar_wall_stun', { x: intermediateWall?.x??nx, y: intermediateWall?.y??ny });
       return [];
     }
     rt.x = nx;

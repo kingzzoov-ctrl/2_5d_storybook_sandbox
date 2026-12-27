@@ -431,6 +431,12 @@ export interface NpcActionView {
   readonly npcs: readonly NpcWireDef[];
 }
 
+/** 当前欢迎已收到的真实 Boss 站位整表；仅供选中目标的 HUD，不是攻击收据。 */
+export interface BossHudActionView {
+  readonly welcome: object;
+  readonly bosses: readonly BossPlaceWire[];
+}
+
 /** 会话句柄。 `close()` 幂等。 */
 export interface SessionHandle {
   readonly store: ClientStateStore;
@@ -454,6 +460,8 @@ export interface SessionHandle {
   readonly ordinaryActionViewReady: boolean;
   /** 当前欢迎的本人 FULL 和 NPC 整表都已确认；不替代旧绘制回调。 */
   readonly npcActionView: NpcActionView | null;
+  /** 与当前本人 FULL 同代的 Boss 站位读数；旧画面、协议和动作不受影响。 */
+  readonly bossHudActionView?: BossHudActionView | null;
   /** 服务端指纹(握手收到后可用;核心是**只读记账**,见文件头)。 */
   readonly serverContentClaim: string | null;
   /**
@@ -1022,6 +1030,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
   let lastBossError: string | null = null;
   /** 只记曾通知上层且尚未清掉的非空整表归属;不保留站位或旧 socket。 */
   let publishedBossAt: Pick<OrdinaryRoomView, 'epoch' | 'roomId' | 'playerId'> | null = null;
+  let publishedBossHud: { room: OrdinaryRoomView; view: BossHudActionView } | null = null;
   /* ★ WS-FND-284:居民差事进度通道的两个读数(见 `SessionHandle.npcQuestsFrames` / `lastNpcQuestsError`)。 */
   let npcQuestsFrames = 0;
   let lastNpcQuestsError: string | null = null;
@@ -1037,7 +1046,10 @@ export function createSession(opts: SessionOptions): SessionHandle {
   let clockFirstPending = true;
 
   const setState = (s: SessionState, detail?: string): void => {
-    if (s !== 'live') ordinaryRoom = null;
+    if (s !== 'live') {
+      ordinaryRoom = null;
+      publishedBossHud = null;
+    }
     if (s !== 'live' && terrainOwner !== null) beginConnectionTerrain(null);
     state = s;
     opts.events.onState?.(s, detail);
@@ -1197,6 +1209,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
     if (room === null) return;
     const items = parseBossFrame(raw);
     if (items === null) {
+      publishedBossHud = null;
       lastBossError = 'Boss 站位帧形状不对(整帧丢弃,旧表保持原样)';
       opts.events.onDrop?.(`Boss 位置帧解码失败:${lastBossError}`);
       return;
@@ -1205,6 +1218,9 @@ export function createSession(opts: SessionOptions): SessionHandle {
     bossFrames += 1;
     if (opts.events.onBossAt !== undefined) {
       publishedBossAt = items.length === 0 ? null : { epoch: room.epoch, roomId: room.roomId, playerId: room.playerId };
+      const prior = publishedBossHud;
+      const welcome = prior?.room === room ? prior.view.welcome : Object.freeze({});
+      publishedBossHud = { room, view: Object.freeze({ welcome, bosses: items }) };
       opts.events.onBossAt(items);
     }
   };
@@ -1570,6 +1586,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
             // A welcome starts fresh pose proof, not a new physical ACK sequence.
             store.markPoseStale();
             publishedNpcAction = null;
+            publishedBossHud = null;
             const valleyCrabWelcome=!sawValleyCrabWelcome&&nativeValleyCrabMessage&&w.roomId==='play'&&
               w.contentClaim==='v1-unverified'&&w.playerId===nativeValleyCrabRoute?.actor&&
               w.originalValleyCrabView===ORIGINAL_VALLEY_CRAB_PINCH.legacyView;
@@ -1793,6 +1810,13 @@ export function createSession(opts: SessionOptions): SessionHandle {
       const room = socket === null ? null : ordinaryRoomOf(socket);
       const published = publishedNpcAction;
       return room !== null && room.ownFull && !store.authorityStale && published !== null && published.room === room
+        ? published.view : null;
+    },
+    get bossHudActionView() {
+      const room = socket === null ? null : ordinaryRoomOf(socket);
+      const published = publishedBossHud;
+      return room !== null && room.ownFull && !store.authorityStale && connectionTerrain.ready
+        && store.state.roomId === room.roomId && published !== null && published.room === room
         ? published.view : null;
     },
     get serverContentClaim() { return serverClaim; },

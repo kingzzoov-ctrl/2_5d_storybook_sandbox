@@ -39,7 +39,7 @@ import type { NpcDef } from './defs.ts';
 import { LIVING_HEIR_POOL_TARGET } from './livingworld_limits.ts';
 import type { LivingWorldStore } from './livingworld_types.ts';
 import { advanceStages, isBoundOrdinaryFileNpcRoom, readBreedState, retireDue, tryBreed, type OriginalBornExitProjection } from './npc_breed.ts';
-import { heirPoolSize, lifeBeat, type CommittedOrdinarySeatXp } from './npc_life.ts';
+import { heirPoolSize, lifeBeat, type CommittedOrdinarySeatXp, type OriginalMarkedApprenticeProjection } from './npc_life.ts';
 import type { NpcAgentView } from './npc_sim.ts';
 
 /** 调度间隔(墙钟毫秒)。定时钟的测试永不到点。 */
@@ -116,6 +116,12 @@ export interface BreedDriverDeps {
   options: BreedDriverOptions;
   /** 内核里的成年居民视图(健康 / 战斗 / 家点从这里读)。 */
   residents(): readonly NpcAgentView[];
+  /** Private original native adult #802 ambiguity only, never an age rule. */
+  holdsOriginalAdultFinalBite?(npcId: string): boolean;
+  /** Only the exact original named marked predecessor of the old apprentice path. */
+  originalApprenticeProjection?:OriginalMarkedApprenticeProjection;
+  holdsOriginalMarkedApprenticeProgress?(npcId:string):boolean;
+  holdsOriginalMarkedJam?(npcId:string):boolean;
   /** 仅本房真出生继任提交成功后通知原成年快脑；回调不得读写库或重入。 */
   onCommittedOrdinarySeatXp?(progress: CommittedOrdinarySeatXp): void;
   /** Only the actual original native child core can read its earned, still
@@ -319,7 +325,21 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
 
   function runCycle(nowMs: number): void {
     st.cycles += 1;
-    const byId = new Map(residents().map((v) => [v.npcId, v]));
+    const original=roomId==='play'&&isBoundOrdinaryFileNpcRoom(store,roomId);
+    const mealHeld=original?deps.holdsOriginalAdultFinalBite:undefined,
+      progressHeld=original?deps.holdsOriginalMarkedApprenticeProgress:undefined;
+    const jamHeld=original?deps.holdsOriginalMarkedJam:undefined;
+    const olderHeld=mealHeld===undefined?progressHeld:progressHeld===undefined?mealHeld:
+      (id:string)=>mealHeld(id)===true||progressHeld(id)===true;
+    const held=olderHeld===undefined?jamHeld:jamHeld===undefined?olderHeld:
+      (id:string)=>olderHeld(id)===true||jamHeld(id)===true;
+    // Keep every healthy original resident, order and slow writer; only
+    // this unresolved original body is not a warm health/pairing witness.
+    const availableResidents = () => {
+      const views = residents();
+      return held === undefined ? views : views.filter(v => held(v.npcId) !== true);
+    };
+    const byId = new Map(availableResidents().map((v) => [v.npcId, v]));
     const hooks: BedPortHooks = {
       isHealthy: (id) => {
         const v = byId.get(id);
@@ -336,12 +356,13 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
     const grown = advanceStages(store, roomId, nowMs);
     st.grown += grown.length;
     try {
-      const { succession } = lifeBeat(store, roomId, nowMs, onCommittedOrdinarySeatXp, originalExitProjection);
+      const { succession } = lifeBeat(store,roomId,nowMs,onCommittedOrdinarySeatXp,originalExitProjection,held,
+        original?deps.originalApprenticeProjection:undefined);
       if (succession !== null) st.successions += 1;
       const retired = retireDue(store, createBedPort(roomId, [], new Set(), hooks), roomId, nowMs, rng, originalExitProjection).retired;
       st.retired += retired.length;
 
-      const groups = housingGroups(bedHouses(options), residents());
+      const groups = housingGroups(bedHouses(options), availableResidents());
       store.atomic(() => {
         for (const g of groups) {
           for (const a of g.ids) for (const b of g.ids) if (a !== b) bumpAffinity(store, a, b);

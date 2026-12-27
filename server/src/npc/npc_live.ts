@@ -70,7 +70,7 @@
  */
 
 import { canFenceOriginalOrdinaryNpcJamConnection, fenceOriginalOrdinaryNpcJamConnection,
-  hasOriginalNodeSqliteAdapter, readOriginalNodeSqliteNativeTransactionActive, type SqlConnection } from '../db/driver.sqlite.ts';
+  hasOriginalNodeSqliteAdapter, originalOrdinaryManagedSqlScope, readOriginalNodeSqliteNativeTransactionActive, type SqlConnection } from '../db/driver.sqlite.ts';
 import { encodeOriginalLivingWorldNpcState } from '../db/livingworld_sqlite_store.ts';
 import { carryOriginalLivingBountyRead, isLazyLivingWorldStoreOf } from '../db/livingworld_lazy_store.ts';
 import { LIVING_WORLD_DDL } from '../db/livingworld_schema.ts';
@@ -85,19 +85,22 @@ import {
 import type { WorldSim } from '../sim/world_sim.ts';
 import type { NpcDef } from './defs.ts';
 import { createHarvestScanner, type HarvestRead, type HarvestReservation, type HarvestSettlement } from './harvest_scan.ts';
-import { createHuntScanner, HUNT_PLAYER_KEEPOUT, isResidentPrey, type HuntMobView, type HuntRead, type HuntReservation } from './hunt_scan.ts';
+import { createHuntScanner, HUNT_PLAYER_KEEPOUT, isResidentPrey, type HuntMobView, type HuntRead, type HuntReservation,
+  type OriginalIncumbentHuntContact, type OriginalIncumbentHuntHold, type OriginalIncumbentHuntSelection } from './hunt_scan.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow } from './livingworld_types.ts';
 import { NPC_CLASS_IDS, accrueClassXp, applyNpcXp } from './npc_progression.ts';
 import {
   confirmsCommittedOrdinaryBornRetirement, confirmsCurrentOrdinaryGrownAdult, confirmsCurrentOrdinaryNewborn, forwardSeatPerson,
   confirmsOriginalOrdinaryBornHotWork, confirmsOriginalOrdinaryBornChildGather, confirmsOriginalOrdinaryBornChildMeal,
+  confirmsOriginalOrdinaryAdultFinalBite,
   isBoundOrdinaryFileNpcRoom, readBreedState, readCurrentOrdinaryBornWorkPreference,
   readForwardResidentBirth, captureOriginalOrdinaryComponentStamp, readOriginalOrdinaryComponentBasis,
   readOriginalOrdinaryComponentFamilyBasis, type OrdinaryNativeComponentFamilyBasis, type OriginalBornExitProjection,
 } from './npc_breed.ts';
 import type { OrdinaryBornComponentCandidates } from './ordinary_born_component_candidates.ts';
-import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
+import { RESIDENT_RECIPES } from './resident_economy.ts';
+import { readLifeState, type CommittedOrdinarySeatXp, type OriginalMarkedApprenticeProjection } from './npc_life.ts';
 import {
   NPC_CRAFT_XP, NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
   type ResidentPath, type HotAdultCraftCompletion, type NpcActiveBody, type NpcAgentView, type NpcBrainState, type NpcGuardedThreatRead, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
@@ -495,9 +498,17 @@ export function createNpcLive(
    * 一个内核实例的世界口。两个实例(原居民 / 孩子)共用同一份读口、同一对扫描器 ⇒ 采集 / 狩猎的预订表也共用,
    * 大人与孩子不会挑中同一格、同一只;只有「谁在问」的反查各读各自实例的视图(孩子与大人的 id 互不相交)。
    */
+  /** Only the real original file, not the structural / older pursuit port. */
+  function originalIncumbentHuntCurrent(): boolean {
+    try {
+      return originalIncumbentHuntSource && craftConn !== undefined && craftOwner?.() === true &&
+        hasOriginalNodeSqliteAdapter(craftConn) && originalOrdinaryManagedSqlScope(craftConn) === null &&
+        craftConn.isTransactionActive?.() === false && readOriginalNodeSqliteNativeTransactionActive(craftConn) === false;
+    } catch { return false; }
+  }
   /** One original read with an already resolved owner. Keeps the original threat sample. */
   function nearestHuntFor(owner: string, x: number, y: number, maxDist: number, exclude?: readonly string[],
-    observeOwnHold?: true) {
+    observeOwnHold?: true, selection?: OriginalIncumbentHuntSelection) {
     if (hunter === null) return null;
     const sample = threatSample;
     const query = sample?.query;
@@ -506,8 +517,12 @@ export function createNpcLive(
     if (witness !== undefined) witness.inQuery = true;
     try {
       const found = observeOwnHold === true
-        ? hunter.nearest(owner, x, y, maxDist, exclude, clockMs, true)
-        : hunter.nearest(owner, x, y, maxDist, exclude, clockMs);
+        ? selection === undefined
+          ? hunter.nearest(owner, x, y, maxDist, exclude, clockMs, true)
+          : hunter.nearest(owner, x, y, maxDist, exclude, clockMs, true, selection)
+        : selection === undefined
+          ? hunter.nearest(owner, x, y, maxDist, exclude, clockMs)
+          : hunter.nearest(owner, x, y, maxDist, exclude, clockMs, undefined, selection);
       if (witness !== undefined) witness.missed = found === null;
       return found;
     } finally {
@@ -579,9 +594,45 @@ export function createNpcLive(
           catch { /* Optional provenance never changes the existing scan. */ }
         }
         const track = incumbent !== null && incumbent !== VERIFIED_LEGACY_GATHER_SEAT ? incumbent : null;
-        const found = nearestHuntFor(npcId, x, y, maxDist, exclude, track === null ? undefined : true);
+        const nativeNamed = originalIncumbentHuntSource && exclude !== undefined;
+        // A genuinely native named query must not turn an uncertain person or
+        // lost native phase into a legacy hold (including after a handover).
+        if (nativeNamed && (incumbent === null || !originalIncumbentHuntCurrent())) return null;
+        const selection: OriginalIncumbentHuntSelection | undefined = !nativeNamed ? undefined :
+          track === null ? { kind: 'legacy' } : { kind: 'incumbent', incumbent: track };
+        const found = nearestHuntFor(npcId, x, y, maxDist, exclude, track === null ? undefined : true, selection);
+        if (nativeNamed) {
+          const again = gatherBodyOf?.(npcId) ?? null;
+          if (!originalIncumbentHuntCurrent() || again === null || again.npcId !== npcId ||
+              again.stage !== 'ADULT' || again.x !== x || again.y !== y || gatherSeatOf?.(npcId) !== incumbent ||
+              !originalIncumbentHuntCurrent()) return null;
+          if (track === null) return found; // A confirmed legacy person, not an unknown fallback.
+          const hold = found?.originalHold;
+          if (found === null || hold === undefined || hold.incumbent !== track) return null;
+          return { ...found, nativePursuit: { ...hold, incumbent: track, ownerBound: true } };
+        }
+        // The old optional movement witness is not a native owner-bound ticket.
         return found !== null && track !== null && found.originalHold !== undefined && craftOwner?.() === true
-          ? { ...found, nativePursuit: { incumbent: track, ...found.originalHold } } : found;
+          ? { ...found, nativePursuit: { incumbent: track, untilMs: found.originalHold.untilMs,
+              retained: found.originalHold.retained, lease: found.originalHold.lease } } : found;
+      },
+      currentOriginalHuntTarget(npcId: string, x: number, y: number, maxDist: number, mobKey: string,
+        ticket: OriginalIncumbentHuntHold): OriginalIncumbentHuntContact {
+        const refuse = { kind: 'no-current-reservation' } as const;
+        if (hunter === null) return refuse;
+        const now = clockMs;
+        const current = () => {
+          const body = gatherBodyOf?.(npcId) ?? null;
+          return clockMs === now && originalIncumbentHuntCurrent() && body !== null &&
+            body.npcId === npcId && body.stage === 'ADULT' && body.x === x && body.y === y &&
+            ticket.incumbent !== VERIFIED_LEGACY_GATHER_SEAT && gatherSeatOf?.(npcId) === ticket.incumbent &&
+            originalIncumbentHuntCurrent();
+        };
+        try {
+          if (!current()) return refuse;
+          const observed = hunter.currentOwnedTarget(npcId,mobKey,x,y,maxDist,now,ticket);
+          return current() ? observed : refuse;
+        } catch { return refuse; }
       },
     }),
     hunt: (mobKey, npcLevel, hpRatio) =>
@@ -594,6 +645,10 @@ export function createNpcLive(
   const componentPort = ordinaryFile ? hotCraftStore.get(base) : undefined;
   const componentConn = componentPort !== undefined && componentPort.roomId === roomId && hasOriginalNodeSqliteAdapter(componentPort.conn)
     ? componentPort.conn : undefined;
+  // Only the existing original default play file. Once attached, this
+  // #802 final bite does not fall back to an old debit if native proof fails.
+  const originalAdultFinalBiteSource = roomId === 'play' && componentConn !== undefined &&
+    originalOrdinaryManagedSqlScope(componentConn) === null;
   const ordinaryComponents = componentConn === undefined ? undefined : {
     roomId, stampOf: captureOriginalOrdinaryComponentStamp,
   };
@@ -608,6 +663,16 @@ export function createNpcLive(
       lifeOf: (row: NpcRow) => row.roomId === roomId && row.stage === 'ADULT' && roster.has(row.npcId)
         ? readLifeState(row.state) : undefined,
     },
+    ...(originalAdultFinalBiteSource?{
+      ordinaryMarkedJam:{
+        roomId,
+        seatOf(npcId:string){
+          const seat=readOrdinaryGatherSeat(npcId);
+          return seat===VERIFIED_LEGACY_GATHER_SEAT?undefined:seat;
+        },
+        commit:commitOriginalMarkedJam,
+      },
+    }:{}),
     ...(hasOriginalFileSeat ? {
       ordinaryOriginalMeal: {
         roomId,
@@ -616,6 +681,7 @@ export function createNpcLive(
           return seat === VERIFIED_LEGACY_GATHER_SEAT ? null : seat;
         },
         countsOf: (npcId: string) => readHotCraftCounts?.(npcId) ?? null,
+        ...(originalAdultFinalBiteSource ? { commitFinalBite: commitAdultFinalBite } : {}),
       },
     } : {}),
     ...(hunter === null ? {} : { ordinaryGuardedThreat: readGuardedThreat }),
@@ -624,7 +690,9 @@ export function createNpcLive(
     } : {}),
   } : undefined;
   const sim: NpcSim = createNpcSim(store, portOf(
-    askerIn(() => sim.agentViews()),
+    // A held older brain stays visually present, not the coordinate
+    // authority for another live resident's original unbound question.
+    askerIn(() => sim.agentViews(true)),
     ordinaryFile ? (id) => sim.activeBodyOf(id) : undefined,
     hasOriginalFileSeat ? readOrdinaryGatherSeat : undefined,
   ), ordinaryOpts ?? (persistent && residentPath ? { residentPath } : undefined));
@@ -634,7 +702,13 @@ export function createNpcLive(
   let craftOwner: (() => boolean) | undefined;
   let nativeJamWriteHeld = false;
   let nativeChildMealHeld = false;
+  let nativeAdultFinalBiteHeld = false;
+  let nativeMarkedJamRootHeld=false;
   const craftConn = craftPort !== undefined && craftPort.roomId === roomId ? craftPort.conn : undefined;
+  // The real original connection's selection is sticky. A later lost native
+  // phase/identity cannot silently move its named decisions to the legacy port.
+  const originalIncumbentHuntSource = roomId === 'play' && craftConn !== undefined &&
+    hasOriginalNodeSqliteAdapter(craftConn) && originalOrdinaryManagedSqlScope(craftConn) === null;
   // Only the existing self-open ordinary source plus its installed native
   // WorldSim attachment, never an injected, design, sword or child view.
   if(craftConn!==undefined)carryOriginalLivingBountyRead(base,store,craftConn,roomId,()=>craftOwner?.()===true);
@@ -762,6 +836,261 @@ export function createNpcLive(
       // A proved-idle rejection keeps the original ordinary error and retry behavior.
       recordIdle();
       throw error;
+    }
+  }
+
+  /** One original named current incumbent jam. This is not the hot-born
+   * #874 observer, any new recipe, or a generic private workshop. */
+  function commitOriginalMarkedJam(row:NpcRow,seat:string,finishedAtMs:number,recipe:NpcRecipe,
+      sameBody:()=>boolean):boolean|'unconfirmed' {
+    if(!originalAdultFinalBiteSource||nativeMarkedJamRootHeld||nativeJamWriteHeld||nativeChildMealHeld||
+        nativeAdultFinalBiteHeld||craftConn===undefined||craftConn!==componentConn||
+        !canFenceOriginalOrdinaryNpcJamConnection(craftConn))return false;
+    const raw=craftConn,npcId=row.npcId;
+    const nativeIdle=()=>{
+      try{return hasOriginalNodeSqliteAdapter(raw)&&raw.isTransactionActive?.()===false&&
+        readOriginalNodeSqliteNativeTransactionActive(raw)===false;}catch{return false;}
+    };
+    const rawUnknown=(e:unknown):never=>{
+      nativeMarkedJamRootHeld=true;fenceOriginalOrdinaryNpcJamConnection(raw);
+      throw e instanceof Error?e:Error('Original native marked jam phase unknown');
+    };
+    if(!nativeIdle())return rawUnknown(Error('Original native marked jam root not idle'));
+    const initial=sim.activeBodyOf(npcId);
+    const currentBody=()=>{
+      const now=sim.activeBodyOf(npcId);
+      return !nativeMarkedJamRootHeld&&!nativeJamWriteHeld&&!nativeChildMealHeld&&!nativeAdultFinalBiteHeld&&
+        sameBody()&&craftOwner?.()===true&&hotCraftStore.get(base)===componentPort&&craftPort===componentPort&&
+        clockMs===finishedAtMs&&roster.has(npcId)&&!kidRoster.has(npcId)&&!!initial&&!!now&&
+        now.npcId===npcId&&initial.stage==='ADULT'&&now.stage==='ADULT'&&initial.x===now.x&&initial.y===now.y;
+    };
+    // Reuse the exact same genuine named person/MAIN table reader; its old
+    // #802 name does not grant food, work or material authority.
+    const canWrite=(active:boolean)=>currentBody()&&isLazyLivingWorldStoreOf(base,raw)&&
+      originalOrdinaryManagedSqlScope(raw)===null&&
+      (active||canReadHotCraft?.()===true&&readOrdinaryGatherSeat(npcId)===seat)&&
+      confirmsOriginalOrdinaryAdultFinalBite(base,raw,roomId,npcId,seat,active)&&currentBody();
+    const readRow=()=>raw.get("SELECT * FROM main.npcs WHERE npc_id=? AND room_id=? AND stage='ADULT'",[npcId,roomId]);
+    type Raw=NonNullable<ReturnType<typeof readRow>>;
+    const equal=(a:Raw|undefined,b:Raw)=>a!==undefined&&Object.keys(a).length===Object.keys(b).length&&
+      Object.keys(b).every(k=>Object.hasOwn(a,k)&&Object.is(a[k],b[k]));
+    const readBag=()=>{
+      const entries=raw.all("SELECT npc_id,item_id,count,meta_json,typeof(item_id) AS item_type,typeof(count) AS count_type FROM main.npc_inventory WHERE npc_id=? ORDER BY item_id",[npcId]);
+      const seen=new Set<number>();
+      for(const r of entries){
+        if(r.npc_id!==npcId||r.item_type!=='integer'||r.count_type!=='integer'||typeof r.item_id!=='number'||
+            !Number.isSafeInteger(r.item_id)||r.item_id<=0||seen.has(r.item_id)||typeof r.count!=='number'||
+            !Number.isSafeInteger(r.count)||r.count<=0||typeof r.meta_json!=='string')return null;
+        seen.add(r.item_id);
+      }
+      const original=base.npcItems(npcId);
+      return original.length===entries.length&&original.every((r,i)=>r.itemId===entries[i]?.item_id&&r.count===entries[i]?.count)?entries:null;
+    };
+    // Re-read the old resident catalog and its existing lexical first
+    // affordable recipe against this very own bag before debit.
+    const originalRecipe=(bag:readonly Raw[])=>{
+      const catalog=world.recipes?.();
+      if(catalog!==RESIDENT_RECIPES||recipe.recipeId!=='craft_164'||recipe.inputs.length!==1||
+          recipe.inputs[0]?.itemId!==121||recipe.inputs[0]?.count!==3||recipe.outputs.length!==1||
+          recipe.outputs[0]?.itemId!==164||recipe.outputs[0]?.count!==1||
+          (recipe.classId??'BLACKSMITH')!=='BLACKSMITH')return false;
+      const stock=new Map(bag.map(r=>[Number(r.item_id),Number(r.count)]));
+      let best:NpcRecipe|undefined;
+      for(const candidate of catalog){
+        if(typeof candidate.recipeId!=='string'||!candidate.recipeId||!candidate.inputs.length||!candidate.outputs.length||
+            [...candidate.inputs,...candidate.outputs].some(r=>!Number.isSafeInteger(r.itemId)||r.itemId<=0||
+              !Number.isSafeInteger(r.count)||r.count<=0))return false;
+        const needs=new Map<number,number>();
+        for(const r of candidate.inputs)needs.set(r.itemId,(needs.get(r.itemId)??0)+r.count);
+        if([...needs].some(([id,n])=>!Number.isSafeInteger(n)||(stock.get(id)??0)<n))continue;
+        if(best===undefined||candidate.recipeId<best.recipeId)best=candidate;
+      }
+      return best===recipe;
+    };
+    let matches=(_active:boolean,_after:boolean):boolean=>false;
+    let nextLevel=0,nextXp=0,classesJson='',oldLevel=0,oldXp=0,oldClassesJson='',berries=0,jam=0;
+    try{
+      if(!initial||!Number.isSafeInteger(finishedAtMs)||finishedAtMs<0||row.roomId!==roomId||row.stage!=='ADULT'||
+          !canWrite(false)||seat===VERIFIED_LEGACY_GATHER_SEAT)return false;
+      const dataVersion=raw.get('PRAGMA main.data_version',[])?.data_version,
+        schemaVersion=raw.get('PRAGMA main.schema_version',[])?.schema_version,
+        initialChanges=raw.get('SELECT total_changes() AS n',[])?.n;
+      if(typeof dataVersion!=='number'||!Number.isSafeInteger(dataVersion)||typeof schemaVersion!=='number'||
+          !Number.isSafeInteger(schemaVersion)||typeof initialChanges!=='number'||!Number.isSafeInteger(initialChanges)||
+          initialChanges<0||!Number.isSafeInteger(initialChanges+3))return false;
+      const before=readRow(),beforeBag=readBag(),actual=base.getNpc(npcId);
+      if(!before||!beforeBag||!actual||encodeOriginalLivingWorldNpcState({row:actual})!==encodeOriginalLivingWorldNpcState({row})||
+          before.state_json!==encodeOriginalLivingWorldNpcState(row.state)||before.level!==row.level||before.xp!==row.xp||
+          typeof before.classes_json!=='string'||!originalRecipe(beforeBag))return false;
+      const oldClasses:unknown=JSON.parse(before.classes_json);
+      if(!originalStateRecord(oldClasses)||Object.entries(oldClasses).some(([id,n])=>
+          !NPC_CLASS_IDS.includes(id as NpcClassId)||typeof n!=='number'||!Number.isSafeInteger(n)||n<0)||
+          Object.keys(row.classes).length!==Object.keys(oldClasses).length||
+          Object.entries(row.classes).some(([id,n])=>!Object.hasOwn(oldClasses,id)||oldClasses[id]!==n))return false;
+      oldLevel=row.level;oldXp=row.xp;oldClassesJson=before.classes_json;
+      const xp=applyNpcXp(oldLevel,oldXp,NPC_CRAFT_XP);
+      nextLevel=xp.level;nextXp=xp.xp;
+      classesJson=JSON.stringify(accrueClassXp(row.classes,'BLACKSMITH',NPC_CRAFT_XP));
+      const input=beforeBag.find(r=>r.item_id===121),output=beforeBag.find(r=>r.item_id===164);
+      if(!input||typeof input.count!=='number'||input.count<3)return false;
+      berries=input.count-3;jam=Number(output?.count??0)+1;
+      if(!Number.isSafeInteger(jam)||jam<1)return false;
+      const afterBag=beforeBag.flatMap(r=>r.item_id===121?(berries===0?[]:[{...r,count:berries}]):
+        r.item_id===164?[{...r,count:jam}]:[r]);
+      if(output===undefined)afterBag.push({npc_id:npcId,item_id:164,count:jam,meta_json:'{}',item_type:'integer',count_type:'integer'});
+      afterBag.sort((a,b)=>Number(a.item_id)-Number(b.item_id));
+      const afterRow={...before,level:nextLevel,xp:nextXp,classes_json:classesJson};
+      matches=(active,after)=>{
+        if(!canWrite(active)||raw.get('PRAGMA main.data_version',[])?.data_version!==dataVersion||
+            raw.get('PRAGMA main.schema_version',[])?.schema_version!==schemaVersion)return false;
+        const items=readBag(),want=after?afterBag:beforeBag;
+        return equal(readRow(),after?afterRow:before)&&items!==null&&items.length===want.length&&
+          items.every((r,i)=>equal(r,want[i]!))&&(after?raw.get('SELECT total_changes() AS n',[])?.n===initialChanges+3:
+            originalRecipe(items)&&(!active||raw.get('SELECT total_changes() AS n',[])?.n===initialChanges))&&
+          canWrite(active)&&raw.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&
+          raw.get('PRAGMA main.schema_version',[])?.schema_version===schemaVersion&&
+          (!after||raw.get('SELECT total_changes() AS n',[])?.n===initialChanges+3);
+      };
+      if(!matches(false,false)||raw.get('SELECT total_changes() AS n',[])?.n!==initialChanges)return false;
+    }catch(e){if(!nativeIdle())return rawUnknown(e);return false;}
+    finally{if(!nativeMarkedJamRootHeld&&!nativeIdle())rawUnknown(Error('Original marked jam preflight phase lost'));}
+    try{
+      base.atomic(()=>{
+        if(!matches(true,false))throw Error('Original native marked jam preimage changed');
+        if(base.adjustNpcItem(npcId,121,-3)!==berries||!canWrite(true)||
+            base.adjustNpcItem(npcId,164,1)!==jam||!canWrite(true))throw Error('Original marked jam materials unconfirmed');
+        if(raw.run("UPDATE main.npcs SET level=?,xp=?,classes_json=? WHERE npc_id=? AND room_id=? AND stage='ADULT' AND level=? AND xp=? AND classes_json=?",
+            [nextLevel,nextXp,classesJson,npcId,roomId,oldLevel,oldXp,oldClassesJson]).changes!==1||
+            !matches(true,true))throw Error('Original marked jam progress unconfirmed');
+      });
+      if(!matches(false,true))throw Error('Original marked jam committed image unconfirmed');
+      return true;
+    }catch(e){
+      try{if(nativeIdle()&&matches(false,false))return false;}catch{/* Unknown own image. */}
+      return nativeIdle()?'unconfirmed':rawUnknown(e);
+    }
+  }
+
+  /** Only the already selected, one-time #802 supplemental original bite.
+   * The actual resident's original highest-value food order and original state codec commit
+   * the old one-item decrement and existing warm brain in one native root. */
+  function commitAdultFinalBite(npcId: string, seat: string, dueAtMs: number, expected: ReadonlyMap<number, number>,
+      meal: Readonly<{ itemId: number; count: number; value: number }>,
+      brain: Readonly<NpcBrainState>, sameBody: () => boolean): boolean | 'unconfirmed' {
+    if (!originalAdultFinalBiteSource || nativeAdultFinalBiteHeld || nativeChildMealHeld || nativeJamWriteHeld ||
+        craftConn === undefined || craftConn !== componentConn || !canFenceOriginalOrdinaryNpcJamConnection(craftConn)) return false;
+    const raw = craftConn;
+    const nativeIdle = () => {
+      try {
+        // Phase alone here; lost source authority with a proved idle raw
+        // cannot become a whole-connection fence.
+        return hasOriginalNodeSqliteAdapter(raw) && raw.isTransactionActive?.() === false &&
+          readOriginalNodeSqliteNativeTransactionActive(raw) === false;
+      } catch { return false; }
+    };
+    function retainUnknown(error: unknown): never {
+      nativeAdultFinalBiteHeld = true;
+      if (!nativeIdle()) fenceOriginalOrdinaryNpcJamConnection(raw);
+      throw error instanceof Error ? error : Error('Original native adult final bite unconfirmed');
+    }
+    if (!nativeIdle()) return retainUnknown(Error('Original native adult final bite root is not idle'));
+    const initialBody = sim.activeBodyOf(npcId);
+    const bodyCurrent = () => {
+      const current = sim.activeBodyOf(npcId);
+      return !nativeAdultFinalBiteHeld && !nativeChildMealHeld && !nativeJamWriteHeld && sameBody() &&
+        craftOwner?.() === true && hotCraftStore.get(base) === componentPort && craftPort === componentPort &&
+        clockMs === dueAtMs && roster.has(npcId) && !kidRoster.has(npcId) &&
+        !!initialBody && !!current && current.npcId === npcId && initialBody.stage === 'ADULT' &&
+        current.stage === 'ADULT' && current.x === initialBody.x && current.y === initialBody.y &&
+        Math.round(current.x * 100) / 100 === brain.x && Math.round(current.y * 100) / 100 === brain.y;
+    };
+    const canWrite = (active: boolean) => bodyCurrent() && isLazyLivingWorldStoreOf(base,raw) &&
+      originalOrdinaryManagedSqlScope(raw) === null &&
+      (active || canReadHotCraft?.() === true && readOrdinaryGatherSeat(npcId) === seat) &&
+      confirmsOriginalOrdinaryAdultFinalBite(base,raw,roomId,npcId,seat,active) && bodyCurrent();
+    const readRow = () => raw.get("SELECT * FROM main.npcs WHERE npc_id=? AND room_id=? AND stage='ADULT'",[npcId,roomId]);
+    type RawRow = NonNullable<ReturnType<typeof readRow>>;
+    const sameRow = (a: ReturnType<typeof readRow>, b: RawRow) => a !== undefined &&
+      Object.keys(a).length === Object.keys(b).length && Object.keys(b).every(k => Object.hasOwn(a,k) && Object.is(a[k],b[k]));
+    const readBag = () => {
+      const rows = raw.all(`SELECT npc_id,item_id,count,meta_json,typeof(item_id) AS item_type,typeof(count) AS count_type
+        FROM main.npc_inventory WHERE npc_id=? ORDER BY item_id`,[npcId]);
+      const unique = new Set<number>();
+      for (const r of rows) {
+        if (r.npc_id !== npcId || r.item_type !== 'integer' || r.count_type !== 'integer' ||
+            typeof r.item_id !== 'number' || !Number.isSafeInteger(r.item_id) || r.item_id <= 0 ||
+            typeof r.count !== 'number' || !Number.isSafeInteger(r.count) || r.count <= 0 ||
+            typeof r.meta_json !== 'string' || unique.has(r.item_id)) return null;
+        unique.add(r.item_id);
+      }
+      const original = base.npcItems(npcId);
+      return original.length === rows.length && original.every((r,i) =>
+        r.itemId === rows[i]?.item_id && r.count === rows[i]?.count) ? rows : null;
+    };
+    let matches = (_active: boolean,_after: boolean): boolean => false;
+    let oldStateJson = '', afterStateJson = '';
+    try {
+      if (!canWrite(false) || !initialBody || brain.behavior !== 'PATROL' ||
+          !Number.isSafeInteger(dueAtMs) || dueAtMs < 0 || seat === VERIFIED_LEGACY_GATHER_SEAT ||
+          !Number.isSafeInteger(meal.itemId) || meal.itemId <= 0 || !Number.isSafeInteger(meal.count) || meal.count <= 0 ||
+          !Number.isFinite(meal.value) || meal.value <= 0 ||
+          JSON.stringify(readBrain({brain})) !== JSON.stringify(brain)) return false;
+      const dataVersion = raw.get('PRAGMA main.data_version',[])?.data_version;
+      const schemaVersion = raw.get('PRAGMA main.schema_version',[])?.schema_version;
+      if (typeof dataVersion !== 'number' || !Number.isSafeInteger(dataVersion) ||
+          typeof schemaVersion !== 'number' || !Number.isSafeInteger(schemaVersion)) return false;
+      const before = readRow(), beforeBag = readBag();
+      if (!before || before.npc_id !== npcId || before.room_id !== roomId || before.stage !== 'ADULT' ||
+          typeof before.state_json !== 'string' || !beforeBag || expected.size !== beforeBag.length ||
+          !beforeBag.every(r => expected.get(Number(r.item_id)) === r.count)) return false;
+      const state: unknown = JSON.parse(before.state_json);
+      if (!originalStateRecord(state) || encodeOriginalLivingWorldNpcState(state) !== before.state_json) return false;
+      const saved = readBrain(state);
+      if (saved === null ? Object.hasOwn(state,'brain') : saved.homeX !== brain.homeX || saved.homeY !== brain.homeY) return false;
+      let food: { itemId: number; count: number; value: number } | null = null;
+      for (const row of beforeBag) {
+        const id = Number(row.item_id), value = world.foodValue?.(id) ?? 0;
+        if (Number.isFinite(value) && value > (food?.value ?? 0)) food = { itemId: id, count: Number(row.count), value };
+      }
+      if (!food || food.itemId !== meal.itemId || food.count !== meal.count || food.value !== meal.value) return false;
+      oldStateJson = before.state_json;
+      const prevBrain = originalStateRecord(state.brain) ? state.brain : {};
+      afterStateJson = encodeOriginalLivingWorldNpcState({ ...state, brain: { ...prevBrain, ...brain } });
+      const afterRow = { ...before, state_json: afterStateJson };
+      const afterBag = beforeBag.flatMap(r => r.item_id !== meal.itemId ? [r] :
+        meal.count === 1 ? [] : [{ ...r, count: meal.count - 1 }]);
+      matches = (active,after) => {
+        if (!canWrite(active) || raw.get('PRAGMA main.data_version',[])?.data_version !== dataVersion ||
+            raw.get('PRAGMA main.schema_version',[])?.schema_version !== schemaVersion) return false;
+        const actualBag = readBag(), expectedBag = after ? afterBag : beforeBag;
+        return sameRow(readRow(),after ? afterRow : before) && actualBag !== null &&
+          actualBag.length === expectedBag.length && actualBag.every((row,i) => sameRow(row,expectedBag[i]!)) &&
+          canWrite(active) && raw.get('PRAGMA main.data_version',[])?.data_version === dataVersion &&
+          raw.get('PRAGMA main.schema_version',[])?.schema_version === schemaVersion && canWrite(active);
+      };
+      if (!matches(false,false)) return false;
+    } catch (error) {
+      if (!nativeIdle()) return retainUnknown(error);
+      return false; // No original bite entered.
+    } finally {
+      if (!nativeAdultFinalBiteHeld && !nativeIdle()) retainUnknown(Error('Original native adult final bite preflight phase lost'));
+    }
+    try {
+      base.atomic(() => {
+        if (!matches(true,false)) throw Error('Original native adult final bite preimage changed');
+        if (base.adjustNpcItem(npcId,meal.itemId,-1) !== meal.count - 1 || !canWrite(true))
+          throw Error('Original native adult final bite debit unconfirmed');
+        if (raw.run("UPDATE main.npcs SET state_json=? WHERE npc_id=? AND room_id=? AND stage='ADULT' AND state_json=?",
+            [afterStateJson,npcId,roomId,oldStateJson]).changes !== 1 || !matches(true,true))
+          throw Error('Original native adult final bite brain unconfirmed');
+      });
+      if (!matches(false,true)) throw Error('Original native adult final bite postimage unconfirmed');
+      return true;
+    } catch (error) {
+      try { if (nativeIdle() && matches(false,false)) return false; } catch { /* Unknown. */ }
+      // A proved idle root with neither exact preimage nor a positive
+      // committed postimage holds this body; never persist its stale brain.
+      return nativeIdle() ? 'unconfirmed' : retainUnknown(error);
     }
   }
 
@@ -1218,6 +1547,22 @@ export function createNpcLive(
     } catch { return null; }
   };
 
+  /** Warm pin for the same original current marked named predecessor only.
+   * The native original life root independently pins the row/phase. */
+  const originalApprenticeProjection:OriginalMarkedApprenticeProjection=(row,life)=>{
+    try{
+      if(!roster.has(row.npcId))return undefined;
+      const raw=craftConn;
+      if(!originalIncumbentHuntSource||raw===undefined||kidRoster.has(row.npcId)||
+          row.roomId!==roomId||row.stage!=='ADULT'||craftOwner?.()!==true||
+          hotCraftStore.get(base)!==craftPort||!isLazyLivingWorldStoreOf(base,raw)||
+          originalOrdinaryManagedSqlScope(raw)!==null||raw.isTransactionActive?.()!==true||
+          readOriginalNodeSqliteNativeTransactionActive(raw)!==true)return null;
+      const pin=sim.pinOriginalMarkedApprenticeProgress;
+      return pin===undefined?null:pin.call(sim,row,life);
+    }catch{return null;}
+  };
+
   /* 繁衍调度者:只有持久库与 `breed` 两者齐备才建。它拿**未过滤的 `base` 库**(要看见孩子);`residents()` 仍只读原居民那个内核的视图
      (同住 / 亲密度 / 双亲候选 / 健康读口的口径与孩子走动之前相同),孩子由 `kidSim` 带着走。名册回调先进本层(孩子入册),再转给装配层;
      随机流自带一条(种子异或常量),不动内核的 `rng`,缺省时内核逐位不变。 */
@@ -1244,7 +1589,13 @@ export function createNpcLive(
           },
         }),
       },
-      residents: () => sim.agentViews(),
+      residents: () => sim.agentViews(true),
+      ...(originalAdultFinalBiteSource ? {
+        // Only the affected original named seat: a cold possibly committed
+        // meal cannot use its stale warm health or transfer that old brain.
+        holdsOriginalAdultFinalBite: (npcId: string) => roster.has(npcId) &&
+          sim.hasUnconfirmedOriginalAdultFinalBite?.(roomId,npcId) === true,
+      } : {}),
       ...(nativeDialogue !== undefined && canReadHotCraft !== undefined ? {
         onNativeMixedRoster(children: BreedChild[], proof: NativeMixedBreedRoster) {
           admitKids(children, proof);
@@ -1254,6 +1605,14 @@ export function createNpcLive(
       ...(ordinaryFile ? {
         onCommittedOrdinarySeatXp: (progress: CommittedOrdinarySeatXp) => sim.projectCommittedOrdinarySeatXp(progress),
       } : {}),
+      ...(originalIncumbentHuntSource?{
+        originalApprenticeProjection,
+        holdsOriginalMarkedApprenticeProgress:(npcId:string)=>roster.has(npcId)&&
+          sim.hasUnconfirmedOriginalMarkedApprentice?.(roomId,npcId)===true,
+      }:{}),
+      ...(originalAdultFinalBiteSource?{
+        holdsOriginalMarkedJam:(npcId:string)=>roster.has(npcId)&&sim.hasUnconfirmedOriginalMarkedJam?.(roomId,npcId)===true,
+      }:{}),
       ...(ordinaryFile && nativeDialogue !== undefined && canReadHotCraft !== undefined ? {
         originalExitProjection,
         onCommittedOrdinaryGrowth(ids: readonly string[], growthAtMs: number) {
@@ -1275,9 +1634,17 @@ export function createNpcLive(
   let cache: NpcLivePosition[] = [];
   let wireCache: NpcLivePosition[] = [];
   const refresh = (): void => {
-    const views = new Map(sim.agentViews().map((v) => [v.npcId, v]));
+    const views = new Map(sim.agentViews(true).map((v) => [v.npcId, v]));
     cache = defs.map((d) => {
       const v = views.get(d.id);
+      // Passive display only: retain this held body's last successfully
+      // projected position, never read or use its uncertain warm needs.
+      if (v === undefined && (sim.hasUnconfirmedOriginalAdultFinalBite?.(roomId,d.id) === true||
+          sim.hasUnconfirmedOriginalMarkedApprentice?.(roomId,d.id) === true||
+          sim.hasUnconfirmedOriginalMarkedJam?.(roomId,d.id)===true)) {
+        const previous = cache.find(p => p.id === d.id);
+        if (previous !== undefined) return { ...previous };
+      }
       /* 没载入内核的居民(超人口硬帽)留在出生点:内核口径 = home + 0.5。 */
       return v === undefined ? { id: d.id, x: d.home.x + WIRE_OFFSET, y: d.home.y + WIRE_OFFSET } : { id: d.id, x: v.x, y: v.y };
     });
@@ -1312,7 +1679,7 @@ export function createNpcLive(
 
   const live: NpcLive = {
     tick(frame: number): void {
-      if (nativeJamWriteHeld || nativeChildMealHeld || !tickDueAtRate(frame, NPC_LIVE_TICK_HZ)) return;
+      if (nativeJamWriteHeld || nativeChildMealHeld || nativeAdultFinalBiteHeld || nativeMarkedJamRootHeld || !tickDueAtRate(frame, NPC_LIVE_TICK_HZ)) return;
       clockMs += NPC_TICK_MS;
       if (!persistent) {
         step();
@@ -1355,7 +1722,7 @@ export function createNpcLive(
       return nearestIn(wireCache, x, y, radius);
     },
     engage(npcId: string): boolean {
-      if (nativeChildMealHeld) return false;
+      if (nativeChildMealHeld || nativeAdultFinalBiteHeld || nativeMarkedJamRootHeld) return false;
       // 普通文件房最后一拍已失败时，不把展示缓存或半拍位置当成原成年居民当前可驻足的身体。
       if (ordinaryFile && health.failing && sim.activeBodyOf(npcId)?.stage === 'ADULT') return false;
       /* 用本层自己数的钟:与 `tick` 喂给内核的是同一条时间线(不读墙上时钟,保持确定性)。
@@ -1386,6 +1753,12 @@ export function createNpcLive(
     },
     flush(): void {
       if (nativeJamWriteHeld) throw Error('Original native jam writer held; cannot flush NPCs');
+      if(nativeMarkedJamRootHeld||sim.hasUnconfirmedOriginalMarkedJam?.(roomId)===true)
+        throw Error('Original native marked jam held; cannot flush uncertain materials/progress');
+      if(sim.hasUnconfirmedOriginalMarkedApprentice?.(roomId)===true)
+        throw Error('Original marked apprentice held; cannot flush uncertain progress');
+      if (nativeAdultFinalBiteHeld || sim.hasUnconfirmedOriginalAdultFinalBite?.(roomId) === true)
+        throw Error('Original native adult final bite held; cannot flush an uncertain brain');
       if (nativeChildMealHeld || kidSim.hasUnconfirmedOriginalChildMeal?.(roomId) === true)
         throw Error('Original native child meal held; cannot flush an uncertain brain');
       sim.flush(clockMs);

@@ -1,5 +1,5 @@
 /** Native private first-job writer candidate. No boot path is registered here. */
-import type { SqliteDb } from '../db/driver.sqlite.ts';
+import { readOriginalNodeSqliteNativeTransactionActive,type SqliteDb } from '../db/driver.sqlite.ts';
 import { observePlayerLedger } from '../db/repo.ts';
 import { ORCHARD_SITES } from '../world/chapters/orchard_valley_scene.ts';
 import type { OrchardShaftLoad, OrchardShaftWork } from '../sim/r2_orchard_loaded_shaft.ts';
@@ -8,7 +8,7 @@ import type { OrchardOwnedMillWork } from './r2_orchard_mills.ts';
 import { orchardMillLedgerHash, type OriginalOrchardInventoryOwner,
   type OriginalOrchardMillBag, type OriginalOrchardMillLoad } from './r2_orchard_mill_inventory_scope.ts';
 import type { RoomRuntime } from './room.ts';
-import type { OrchardChapterMills, OrchardChapterRoot } from '../quests/r2_orchard_first_chapter.ts';
+import type { OrchardChapterJ, OrchardChapterMills, OrchardChapterRoot } from '../quests/r2_orchard_first_chapter.ts';
 
 type Side='west'|'east';
 type Grain=OrchardShaftLoad['units'][number];
@@ -16,6 +16,7 @@ type Seat=Readonly<{actorId:string;visit:number}>;
 export type OriginalMillingReservation=Seat & Readonly<{
   request:string;bagBefore:string;west:readonly [Grain,Grain];east:readonly [Grain,Grain];seed:Grain;
 }>;
+type LocalKChapterJ=OriginalMillingReservation&OrchardChapterJ;
 type Scale=Readonly<{frame:number;roleRevision:1;keeper:'r2-orchard-laojiang';x:number;y:number}>;
 type Outcome='committed'|'rolled-back'|'unknown';
 type Shaft=Readonly<{
@@ -31,6 +32,12 @@ type Host<S>=Readonly<{
   currentJ(s:S,root:object,request:string,side:Side):OriginalMillingReservation|null;
   /** Separate native K reader root only, not the ordinary receipt export. */
   ownsKReadRoot?(s:S,root:object):boolean;
+  /** The explicitly combined fresh edition reads an active J under the K
+   * root and matches its original four-step file. It never authorizes work. */
+  localKChapter?:Readonly<{
+    currentJ(s:S,root:object,request:string):LocalKChapterJ|null;
+    ownsCompleted(s:S,root:object,j:LocalKChapterJ,mills:OrchardChapterMills):boolean;
+  }>;
   ownsChapterReadRoot?(s:S,root:OrchardChapterRoot,a?:Seat):boolean;
   ownsChapterLoadRoot?(s:S,root:OrchardChapterRoot,a:Seat):boolean;
   chapterJ?(s:S,root:OrchardChapterRoot,request:string):OriginalMillingReservation&Readonly<{frame:number;releaseFrame:number|null;stock:OrchardChapterMills['jStock']}>|null;
@@ -371,10 +378,28 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     if(held||busy||!act()||!valid(jRequest)||host.ownsKReadRoot?.(s,root)!==true)return null;
     const a=host.current(s,false);
     if(!a)return null;
-    const j=host.currentJ(s,root,jRequest,'west');
+    const local=host.localKChapter;
+    const trueActive=()=>db.connection()===sql&&readOriginalNodeSqliteNativeTransactionActive(sql)===true;
+    if(local&&!trueActive())return null;
+    const chapterJ=local?.currentJ(s,root,jRequest);
+    const j=local?chapterJ:host.currentJ(s,root,jRequest,'west');
     if(!j||!equal(j,a)||j.request!==jRequest)return null;
     const paid=ownPaidPair(a,j);
-    if(!paid||!equal(host.current(s,false),a)||host.ownsKReadRoot?.(s,root)!==true||!act())return null;
+    if(!paid)return null;
+    if(local){
+      if(!chapterJ||chapterJ.releaseFrame!==null||!int(chapterJ.frame)||paid.first.frame<chapterJ.frame)return null;
+      const westWork=(JSON.parse(paid.west.work) as unknown[])[4],eastWork=(JSON.parse(paid.east.work) as unknown[])[4];
+      if(!int(westWork,1)||!int(eastWork,1))return null;
+      const evidence:OrchardChapterMills=Object.freeze({...a,j:jRequest,
+        west:paid.west.request,east:paid.east.request,westFrame:paid.west.frame,eastFrame:paid.east.frame,
+        westWork,eastWork,jFrame:chapterJ.frame,jBefore:chapterJ.bagBefore,jStock:chapterJ.stock});
+      if(!local.ownsCompleted(s,root,chapterJ,evidence))return null;
+      const current=local.currentJ(s,root,jRequest);
+      if(!current||current.releaseFrame!==null||current.frame!==chapterJ.frame||
+         current.firstPickupRequest!==chapterJ.firstPickupRequest||signedJ(current)!==signedJ(chapterJ)||
+         JSON.stringify(current.stock)!==JSON.stringify(chapterJ.stock))return null;
+    }
+    if(!equal(host.current(s,false),a)||host.ownsKReadRoot?.(s,root)!==true||!act()||(local&&!trueActive()))return null;
     const {west,east,seed,last}=paid;
     return Object.freeze({...a,j:jRequest,west:west.request,east:east.request,seed,
       westUnits:west.units,eastUnits:east.units,before:last.after,flour:last.flour,lastFrame:last.frame});

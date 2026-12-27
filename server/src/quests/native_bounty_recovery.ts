@@ -1,12 +1,14 @@
 /** Preserve the already live ordinary NPC gather-deliver transaction.
- * This proof is deliberately separate from fixed personal quest progress,
- * and from the player's independent ordinary asset save.
+ * Fixed personal quest progress and other modes stay separate. The exact
+ * original ordinary one-delivery/one-escrow path can join its own cold bag
+ * to this existing native settlement only after a real asset checkpoint.
  */
 import { randomUUID } from 'node:crypto';
-import { originalNativeLivingBountyRead } from '../db/livingworld_lazy_store.ts';
+import { hasOriginalNodeSqliteAdapter, type SqlConnection } from '../db/driver.sqlite.ts';
+import { matchesOriginalLivingBountyRead, originalNativeLivingBountyRead,originalNativeLivingBountyOwnCold } from '../db/livingworld_lazy_store.ts';
 import { packNativeBountyRows, type NativeBountyKey, type NativeBountyRead, type NativeBountyRows }
   from '../db/livingworld_native_bounty_read.ts';
-import type { ItemStack, LivingWorldStore, QuestEscrowRow, QuestRow } from '../npc/livingworld_types.ts';
+import type { ItemStack, LivingWorldStore, PlayerInventoryPort, QuestEscrowRow, QuestRow } from '../npc/livingworld_types.ts';
 
 const safe=(v:unknown,min=0):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min;
 const packed=(r:Readonly<Record<string,unknown>>)=>JSON.stringify(Object.entries(r).sort(([a],[b])=>a<b?-1:a>b?1:0));
@@ -34,6 +36,7 @@ export type NativeBountyAttempt = Readonly<{
   exactWarmAfter(count:(id:number)=>number):boolean;
   status():'committed'|'rolled-back'|'unknown';
   repairDefiniteOld(repair:()=>void):boolean;
+  holdOwnCold():void;
   release():void;
 }>;
 function matchingPost(pre:NativeBountyRows,after:NativeBountyRows,units:ItemStack,q:QuestRow,progress:string){
@@ -50,16 +53,102 @@ function matchingPost(pre:NativeBountyRows,after:NativeBountyRows,units:ItemStac
     packed(stock)===packed(after.stock)&&packed(relation)===packed(after.relation);
 }
 
+/** A read from the actual original room context; never part of a payload
+ * or the structural inventory-port interface. */
+/** Original native receipt over exactly one checkpointed player's row.
+ * The Room performs the existing asset checkpoint before the NPC root. */
+export type OriginalNativeBountyOwnCold = Readonly<{
+  matches(image:'before'|'after',active:boolean):boolean;
+  warm(image:'before'|'after'):boolean;
+  stage():void;
+  hold():void;
+  rawIdleOrFence():boolean;
+}>;
+export type OriginalNativeBountyNetCapacityRead = Readonly<{
+  raw:SqlConnection;room:string;actor:string;
+  fits(delivery:ItemStack,reward:ItemStack):boolean;
+  checkpoint?(delivery:ItemStack,reward:ItemStack,nowMs:number):OriginalNativeBountyOwnCold|undefined;
+}>;
+const netRoomReadOf = new WeakMap<object,OriginalNativeBountyNetCapacityRead>();
+const netPortReadOf = new WeakMap<PlayerInventoryPort,Readonly<{
+  room:OriginalNativeBountyNetCapacityRead;
+  count:PlayerInventoryPort['count'];canReceive:PlayerInventoryPort['canReceive'];
+  take:PlayerInventoryPort['take'];give:PlayerInventoryPort['give'];
+}>>();
+const coldPortReadOf = new WeakMap<PlayerInventoryPort,NonNullable<ReturnType<typeof netPortReadOf.get>>>();
+const originalNetOutcomeOf = new WeakMap<object,Readonly<{
+  store:LivingWorldStore;room:string;read:NativeBountyRead;
+}>>();
+
+export function bindOriginalBountyNetActionRead(context:object,read:OriginalNativeBountyNetCapacityRead):void {
+  if(read.room==='play'&&hasOriginalNodeSqliteAdapter(read.raw))
+    netRoomReadOf.set(context,read);
+}
+export function carryOriginalBountyNetActionRead(context:object,port:PlayerInventoryPort,actor:string):void {
+  const original=netRoomReadOf.get(context);
+  if(original===undefined||original.actor!==actor)return;
+  netRoomReadOf.delete(context);
+  const pin={room:original,count:port.count,canReceive:port.canReceive,take:port.take,give:port.give};
+  netPortReadOf.set(port,pin);
+  coldPortReadOf.set(port,pin);
+}
+
+export function requiresOriginalNativeBountyOwnCold(native:NativeBountyOutcome|undefined):boolean{
+  const original=native===undefined?undefined:originalNetOutcomeOf.get(native);
+  return original!==undefined&&originalNativeLivingBountyOwnCold(original.store,original.room,original.read);
+}
+
+/** Same original accepted, one-real-delivery/one-item escrow category as
+ * the native net fix. No other old quest, reward or grant joins this root. */
+export function originalNativeBountyOwnColdOrder(q:QuestRow,escrow:QuestEscrowRow,delivery:readonly ItemStack[],nowMs:number):boolean{
+  const [objective]=q.objectives,[units]=delivery,[reward]=escrow.items,[posted]=q.rewards.items;
+  return q.roomId==='play'&&q.sourceType==='NPC_DYNAMIC'&&q.category==='GATHER_DELIVER'&&
+    !!q.acceptedBy&&q.objectives.length===1&&objective?.type==='DELIVER_ITEM'&&delivery.length===1&&
+    escrow.items.length===1&&q.rewards.items.length===1&&stack(units)&&stack(reward)&&stack(posted)&&
+    units.itemId===objective.itemId&&units.count===objective.count&&posted.itemId===reward.itemId&&posted.count===reward.count&&
+    escrow.questId===q.questId&&escrow.escrowId==='esc_'+q.questId&&escrow.npcId===q.issuerNpcId&&
+    safe(q.expiresAt)&&safe(escrow.lockedAt)&&escrow.lockedAt<=nowMs&&nowMs<q.expiresAt&&
+    escrow.gold===0&&q.rewards.gold===0&&q.rewards.xp===0&&q.rewards.grants?.length===0;
+}
+
+export function checkpointOriginalNativeBountyOwnCold(native:NativeBountyOutcome,port:PlayerInventoryPort,
+    room:string,actor:string,delivery:ItemStack,reward:ItemStack,nowMs:number):OriginalNativeBountyOwnCold|undefined{
+  try{
+    const original=originalNetOutcomeOf.get(native),pin=coldPortReadOf.get(port);
+    if(!original||!pin||!requiresOriginalNativeBountyOwnCold(native)||original.room!==room||
+       pin.room.room!==room||pin.room.actor!==actor||port.count!==pin.count||
+       port.canReceive!==pin.canReceive||port.take!==pin.take||port.give!==pin.give||
+       !matchesOriginalLivingBountyRead(original.store,room,original.read,pin.room.raw))return undefined;
+    coldPortReadOf.delete(port);
+    return pin.room.checkpoint?.(delivery,reward,nowMs);
+  }catch{return undefined;}
+}
+
+/** Only the new formerly-refused path needs both exact object identities and
+ * one shared original raw. A structural port/outcome never opens it. */
+export function fitsOriginalNativeBountyDeliveryNet(native:NativeBountyOutcome|undefined,port:PlayerInventoryPort,
+    room:string,actor:string,delivery:ItemStack,reward:ItemStack):boolean {
+  try {
+    const original=native===undefined?undefined:originalNetOutcomeOf.get(native);
+    const pin=netPortReadOf.get(port);
+    if(!original||!pin||original.room!==room||pin.room.room!==room||pin.room.actor!==actor||
+       port.count!==pin.count||port.canReceive!==pin.canReceive||port.take!==pin.take||port.give!==pin.give||
+       !matchesOriginalLivingBountyRead(original.store,room,original.read,pin.room.raw))return false;
+    netPortReadOf.delete(port);
+    return pin.room.fits(delivery,reward);
+  }catch{return false;}
+}
+
 export function bindNativeBountyOutcome(store:LivingWorldStore,room:string) {
   const read=originalNativeLivingBountyRead(store);
   if(!read)return undefined;
   const pending=activeFor(read);
-  return Object.freeze({
+  const bound=Object.freeze({
     /** Later client requests are not proof of the earlier warm inventory
      * on either outcome. Only the same synchronous turn can release it. */
     held(quest:string):boolean { return pending.has(key(room,quest)); },
     prepare(q:QuestRow,escrow:QuestEscrowRow,given:readonly ItemStack[],
-      hotBefore:ReadonlyMap<number,number>):NativeBountyAttempt|undefined {
+      hotBefore:ReadonlyMap<number,number>,ownCold?:OriginalNativeBountyOwnCold):NativeBountyAttempt|undefined {
       const [objective]=q.objectives,[units]=given,[reward]=escrow.items;
       // Only the already-mounted NPC pump's one delivery / one original
       // escrow reward path; no other quest/price or AI-driven outcome.
@@ -83,6 +172,8 @@ export function bindNativeBountyOutcome(store:LivingWorldStore,room:string) {
       expected.set(units.itemId,(expected.get(units.itemId)??0)-units.count);
       expected.set(reward.itemId,(expected.get(reward.itemId)??0)+reward.count);
       if([...expected.values()].some(n=>!safe(n)))throw Error('NATIVE_BOUNTY_HOT_PREIMAGE_UNCONFIRMED');
+      if(ownCold&&(!ownCold.matches('before',true)||!ownCold.warm('before')))
+        throw Error('NATIVE_BOUNTY_OWN_COLD_PREIMAGE_UNCONFIRMED');
       const pre=packNativeBountyRows(before);
       // Same quest and actor alone are not proof that THIS native root paid:
       // a different process could settle that same old row after a rollback.
@@ -98,7 +189,9 @@ export function bindNativeBountyOutcome(store:LivingWorldStore,room:string) {
         const stored=read.read(criteria,false);
         if(!stored)return 'unknown';
         const cold=packNativeBountyRows(stored);
-        return post!==undefined&&cold===post?'committed':cold===pre?'rolled-back':'unknown';
+        if(post!==undefined&&cold===post&&(!ownCold||ownCold.matches('after',false)))return 'committed';
+        if(cold===pre&&(!ownCold||ownCold.matches('before',false)))return 'rolled-back';
+        return 'unknown';
       }});
       pending.set(id,permit);
       return Object.freeze({
@@ -108,6 +201,9 @@ export function bindNativeBountyOutcome(store:LivingWorldStore,room:string) {
           return {...progress};
         },
         stage(){
+          if(ownCold&&(!working||!stamped||post!==undefined||pending.get(id)!==permit))
+            throw Error('NATIVE_BOUNTY_OWN_COLD_STAGE_UNCONFIRMED');
+          ownCold?.stage();
           const done=read.read(criteria,true);
           if(!working||!stamped||post!==undefined||pending.get(id)!==permit||!done||
              !matchingPost(before,done,units,q,progressText))
@@ -115,7 +211,7 @@ export function bindNativeBountyOutcome(store:LivingWorldStore,room:string) {
           post=packNativeBountyRows(done);
         },
         exactWarmAfter(count:(id:number)=>number){
-          try{return [...expected].every(([item,n])=>count(item)===n);}
+          try{return [...expected].every(([item,n])=>count(item)===n)&&(!ownCold||ownCold.warm('after'));}
           catch{return false;}
         },
         status(){
@@ -125,7 +221,15 @@ export function bindNativeBountyOutcome(store:LivingWorldStore,room:string) {
         repairDefiniteOld(repair:()=>void){
           if(working||triedRepair||pending.get(id)!==permit||permit.status()!=='rolled-back')return false;
           triedRepair=true;
-          return read.repairFence(criteria,pre,repair);
+          return read.repairFence(criteria,pre,()=>{
+            if(ownCold&&!ownCold.matches('before',true))throw Error('NATIVE_BOUNTY_OWN_COLD_ROLLBACK_UNCONFIRMED');
+            repair();
+            if(ownCold&&(!ownCold.matches('before',true)||!ownCold.warm('before')))
+              throw Error('NATIVE_BOUNTY_OWN_COLD_ROLLBACK_UNCONFIRMED');
+          });
+        },
+        holdOwnCold(){
+          ownCold?.hold();
         },
         release(){
           working=false;
@@ -134,5 +238,7 @@ export function bindNativeBountyOutcome(store:LivingWorldStore,room:string) {
       });
     },
   });
+  originalNetOutcomeOf.set(bound,{store,room,read});
+  return bound;
 }
 export type NativeBountyOutcome = NonNullable<ReturnType<typeof bindNativeBountyOutcome>>;

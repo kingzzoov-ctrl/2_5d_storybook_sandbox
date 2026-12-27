@@ -38,6 +38,7 @@
 
 import { cropProductIdOf } from '../../systems/greenhouse.ts';
 import { roomSystemsPortOf, sowableReasonOf } from '../../systems/intake.ts';
+import { readOriginalNativeAutoCropSoilError } from '../../sim/world_sim.ts';
 import { ItemSourcePurpose } from '../anticheat.ts';
 import { bindItemSource, missingItemReadPort, ownedItemCount, unbindItemSource } from './item_source.ts';
 import type { ActionOutcome } from '../room.ts';
@@ -96,6 +97,12 @@ export function plantSeedAt(
       return { ok: false, kind: 'INVALID', reason: '这格还有小麦，先采收再播种。种子未扣。' };
     }
   }
+
+  // Only an affirmative existing refusal from the actual selected native
+  // World avoids the old spend/refund round trip. Other hosts and unknown
+  // reads retain the original write-side soil decision.
+  const soilError=readOriginalNativeAutoCropSoilError(ctx.host,x,y);
+  if(soilError!==undefined)return {ok:false,kind:'INVALID',reason:soilError};
 
   /* ── 7 扣件(唯一的失败写入口)。被拒 ⇒ 世界一格未动。 ── */
   const spend = ctx.applyInventory(ctx.actorId, { ops: [{ itemId, delta: -1 }] });

@@ -213,6 +213,8 @@ export function bountyReceiptOf(
   }
   if (r.kind === 'NOT_IMPLEMENTED') return view({ rows: [], text: UNAVAILABLE_TEXT, unavailable: true });
   if (r.kind === 'PERMISSION') return view({ text: '这个身份不能使用悬赏板' });
+  if (r.kind === 'INVALID' && r.reason === '本人悬赏付款结果待核，不要重做')
+    return view({ text: '本人悬赏付款结果待核，不要重做。' });
   const code = CODE.exec(typeof r.reason === 'string' ? r.reason : '')?.[1];
   const text = code === undefined ? undefined : BOUNTY_REASON_TEXT[code];
   return text === undefined ? view({ text: GENERIC_FAIL }) : view({ text, refreshList: true });

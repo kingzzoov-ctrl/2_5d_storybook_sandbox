@@ -1,7 +1,11 @@
 /** The selected formal Dawn screen. Its caller owns the real authenticated
  * native WebSocket and the page. This file never opens another connection. */
 import { mountOriginalFirstChapterCardOnSocket } from './r2_original_first_chapter_card.ts';
-import { readOriginalFirstChapterSeatState } from '../../../shared/types/r2_original_first_chapter_view.ts';
+import { readOriginalFirstChapterSeatState,type OriginalCreekView } from '../../../shared/types/r2_original_first_chapter_view.ts';
+import {
+  ORIGINAL_WEST_INPUT,ORIGINAL_WEST_SCENE,ORIGINAL_WEST_RESULT,readOriginalWestRoundTripFrame,readOriginalWestRoundTripResult,
+  type OriginalWestRoundTripScene,type OriginalWestRoundTripLocation,type OriginalWestRoundTripFrame,type OriginalWestRoundTripInput,
+} from '../../../shared/types/r2_original_west_round_trip.ts';
 import { ORIGINAL_FORMAL_OWN_EXIT_OFFER,originalFormalOwnExitRequest,readOriginalFormalOwnExitFrame,
   type OriginalFormalOwnExitStatus } from '../../../shared/types/r2_original_formal_own_exit.ts';
 import {
@@ -28,16 +32,86 @@ const mountings=new WeakSet<HTMLElement>();
 const sides=['up','right','down','left'] as const;
 const arrows=Object.freeze({up:'↑',right:'→',down:'↓',left:'←'});
 const names=Object.freeze({up:'上',right:'右',down:'下',left:'左'});
+type BoardCell=readonly [number,number];
 
+// The current selected scene describes map cells, not body clearance or a
+// granted action. Seek only a cardinal line of displayed empty dry cells
+// to a present marker's neighboring cell, never through the marker itself.
+function dryBoardReference(scene:OriginalDawnScene,site:OriginalDawnSite):readonly BoardCell[]|null{
+  const target=scene.sites.find(p=>p.site===site);
+  if(!target||!scene.canAct||scene.reachable.includes(site))return null;
+  const width=ORIGINAL_DAWN_WIDTH,height=ORIGINAL_DAWN_HEIGHT;
+  const inside=(x:number,y:number)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x<width&&y<height;
+  const dry=(x:number,y:number)=>inside(x,y)&&scene.terrain[y*width+x]==='d';
+  const x=Math.floor(scene.x),y=Math.floor(scene.y);
+  if(!dry(x,y)||!inside(target.x,target.y))return null;
+  const marker=scene.terrain[target.y*width+target.x];
+  if(marker!=='r'&&marker!=='o')return null;
+  const start=y*width+x,queue=[start],prior=new Map<number,number|null>([[start,null]]);
+  const steps=[[0,-1],[1,0],[0,1],[-1,0]] as const;
+  for(let head=0;head<queue.length;head++){
+    const at=queue[head]!,cx=at%width,cy=Math.floor(at/width);
+    if(Math.abs(cx-target.x)+Math.abs(cy-target.y)===1){
+      const cells:BoardCell[]=[];
+      for(let i:number|null=at;i!==null;i=prior.get(i)??null)
+        cells.push(Object.freeze([i%width,Math.floor(i/width)] as const));
+      return Object.freeze(cells.reverse());
+    }
+    for(const [dx,dy]of steps){
+      const nx=cx+dx,ny=cy+dy,n=ny*width+nx;
+      if(!dry(nx,ny)||prior.has(n))continue;
+      prior.set(n,at);queue.push(n);
+    }
+  }
+  return null;
+}
+
+const westTones=Object.freeze({...tones,u:'#777e78'});
+const westCreekRecord:Readonly<Record<OriginalCreekView['stage'],string>>=Object.freeze({
+  'observe-both-sites':'本人原章尚待两处现场查看','observe-intake':'原进水口尚待本人查看',
+  'observe-downstream':'原下游尚待本人查看','accept-route':'本人原路线尚待选定',
+  'prepare-own-route':'本人原路线尚待准备','consult-intake-after-reclaim':'本人原退件后尚待核对',
+  'do-own-route-work':'本人原作业尚待完成','witness-at-own-meter':'本人的原水尺见证尚待完成',
+  'original-witness-recorded':'本人原水尺见证已记下',
+});
+function westRecord(frame:OriginalWestRoundTripFrame|null){
+  const own=frame?.ownChapter;
+  if(!own)return '本人原章记录暂待核对。';
+  if(own.region==='dawn-town')return own.stage==='original-bookmark-recorded'?'本人原本地书签已记下。':'本人旧书签暂待核对。';
+  return westCreekRecord[own.stage]+'。'+(own.recordedPublicSupply?'公水另有记录，不抵本人作业或见证。':'')+
+    '本次只开放本人原门往返，不在这里办理工序。';
+}
+function westDryReference(scene:OriginalWestRoundTripScene,goal:Readonly<{x:number;y:number}>):readonly BoardCell[]|null{
+  const {width,height}=scene,x=Math.floor(scene.x),y=Math.floor(scene.y);
+  const dry=(xx:number,yy:number)=>xx>=0&&yy>=0&&xx<width&&yy<height&&scene.terrain[yy*width+xx]==='d';
+  if(!dry(x,y)||!dry(goal.x,goal.y))return null;
+  const start=y*width+x,target=goal.y*width+goal.x,queue=[start],prior=new Map<number,number|null>([[start,null]]);
+  for(let i=0;i<queue.length;i++){
+    const at=queue[i]!,cx=at%width,cy=Math.floor(at/width);
+    if(at===target){
+      const path:BoardCell[]=[];
+      for(let n:number|null=at;n!==null;n=prior.get(n)??null)path.push(Object.freeze([n%width,Math.floor(n/width)] as const));
+      return Object.freeze(path.reverse());
+    }
+    for(const [dx,dy] of [[0,-1],[1,0],[0,1],[-1,0]] as const){
+      const nx=cx+dx,ny=cy+dy,n=ny*width+nx;
+      if(!dry(nx,ny)||prior.has(n))continue;
+      prior.set(n,at);queue.push(n);
+    }
+  }
+  return null;
+}
 export type OriginalDawnOwnExitObservation='saving'|OriginalFormalOwnExitStatus;
+export type OriginalWestMobileObservation='current'|'pending'|'held'|'not-crossed'|'crossed';
 export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,path:string,onTerminal?:()=>void,
-    onOwnExit?:(status:OriginalDawnOwnExitObservation)=>void){
+    onOwnExit?:(status:OriginalDawnOwnExitObservation)=>void,onWest?:(status:OriginalWestMobileObservation)=>void){
   const d=host.ownerDocument,win=d.defaultView;
   if(!win||mountings.has(host))return null;
   const w=win; // Keep the chosen owner document's native window.
   const section=d.createElement('section'),title=d.createElement('h1'),map=d.createElement('canvas'),
     journal=d.createElement('div'),info=d.createElement('p'),foot=d.createElement('p'),
-    pad=d.createElement('div'),panel=d.createElement('div'),saveExit=d.createElement('button');
+    pad=d.createElement('div'),panel=d.createElement('div'),saveExit=d.createElement('button'),
+    westCross=d.createElement('button'),westReview=d.createElement('button'),westJournal=d.createElement('p');
   const mountedCard=mountOriginalFirstChapterCardOnSocket(journal,socket,path);
   if(!mountedCard)return null;
   const card=mountedCard;
@@ -59,16 +133,68 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   panel.style.cssText='display:flex;gap:.5rem;flex-wrap:wrap;margin-block:.6rem';
   saveExit.type='button';saveExit.textContent='保存并退出当前访次';saveExit.hidden=true;
   saveExit.style.cssText='min-height:44px;padding:.5rem .8rem';
-  section.append(title,map,foot,pad,panel,saveExit,info,journal);
+  for(const b of [westCross,westReview]){
+    b.type='button';b.hidden=true;b.style.cssText='min-height:44px;padding:.5rem .8rem';
+  }
+  westReview.textContent='核对上次过门结果（不重走）';
+  westJournal.hidden=true;westJournal.setAttribute('role','status');
+  panel.append(westCross,westReview);
+  section.append(title,map,foot,pad,panel,saveExit,info,journal,westJournal);
 
   const lifetime=new w.AbortController(),listener={signal:lifetime.signal},
     buttons=new Map<OriginalDawnInteraction,HTMLButtonElement>(),
     walk=new Map<OriginalDawnDirection,HTMLButtonElement>(),seen=new Set<string>();
   type Held={button:HTMLButtonElement;id:number;direction:OriginalDawnDirection};
   let epoch:string|null=null,latest:OriginalDawnScene|null=null,held:Held|null=null,dead=false;
+  let referenceScene:OriginalDawnScene|null=null,referenceTimer:number|undefined;
   let sceneSeq=0,inputSeq=0,waiting:Readonly<{seq:number;op:'move'|OriginalDawnInteraction}>|null=null;
   let pump:number|undefined,confirmTimer:number|undefined;
   let exitOffer:string|null=null,exitPending:string|null=null,exitSpent=false,exitTimer:number|undefined;
+  type WestPending=Readonly<{ref:string;seq:number;op:'move'|'cross'|'reconcile';from:OriginalWestRoundTripLocation}>;
+  let westMode=false,westRetired=false,westAwaitFresh=false,westFrame:OriginalWestRoundTripFrame|null=null;
+  let westPlace:OriginalWestRoundTripLocation|null=null,westSeq=0,westInputSeq=0;
+  let westWaiting:WestPending|null=null,westLateCross:WestPending|null=null,westTimedOut=false,westHeld:Readonly<{priorRef:string;from:OriginalWestRoundTripLocation}>|null=null;
+  let westReference:OriginalWestRoundTripFrame|null=null,westTimer:number|undefined,westReferenceTimer:number|undefined;
+  function reportWest(status:OriginalWestMobileObservation){
+    try{onWest?.(status);}catch{/* It is a display observation, not authority. */}
+  }
+  function sameWest(a:OriginalWestRoundTripLocation,b:{region:string;visit:number}){
+    return a.region===b.region&&a.visit===b.visit;
+  }
+  function westLocation(scene:OriginalWestRoundTripScene):OriginalWestRoundTripLocation|null{
+    if(scene.region==='dawn-town'&&(scene.visit===0||scene.visit===2))return Object.freeze({region:scene.region,visit:scene.visit});
+    return scene.region==='creek-bay'&&scene.visit===1?Object.freeze({region:scene.region,visit:scene.visit}):null;
+  }
+  function clearWestTimer(){
+    if(westTimer!==undefined){w.clearTimeout(westTimer);westTimer=undefined;}
+  }
+  function clearWestReference(){
+    westReference=null;
+    if(westReferenceTimer!==undefined){w.clearTimeout(westReferenceTimer);westReferenceTimer=undefined;}
+  }
+  function refreshWestReference(f:OriginalWestRoundTripFrame|null){
+    clearWestReference();
+    if(!f?.current.canMove||westWaiting||westHeld||westAwaitFresh||exitPending!==null||d.hidden||!d.hasFocus()||
+        socket.readyState!==w.WebSocket.OPEN)return;
+    westReference=f;
+    westReferenceTimer=w.setTimeout(()=>{
+      if(westReference===f){westReference=null;westReferenceTimer=undefined;draw();}
+    },5000);
+  }
+  function clearWest(){
+    clearWestTimer();clearWestReference();westMode=false;westAwaitFresh=false;westFrame=null;westPlace=null;
+    westSeq=westInputSeq=0;westWaiting=null;westLateCross=null;westTimedOut=false;westHeld=null;
+  }
+  function canCurrentMove(){
+    if(!westMode)return !!latest?.canAct;
+    return !westRetired&&!westAwaitFresh&&!westHeld&&!westWaiting&&westFrame?.current.canMove===true&&
+      (westPlace?.visit!==0||latest?.canAct===true);
+  }
+  function canCurrentExit(){return westMode?canCurrentMove():!!latest?.canAct;}
+  function westRef(){
+    try{return Array.from(w.crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');}
+    catch{return null;}
+  }
 
   const exitUnknown='未确认这次是否已保存。请重新进入核对，不会自动重试。';
   function reportExit(status:OriginalDawnOwnExitObservation){
@@ -91,6 +217,27 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     waiting=null;
     if(confirmTimer!==undefined){w.clearTimeout(confirmTimer);confirmTimer=undefined;}
   }
+  function clearReference(){
+    referenceScene=null;
+    if(referenceTimer!==undefined){w.clearTimeout(referenceTimer);referenceTimer=undefined;}
+  }
+  function hideReference(){
+    const shown=referenceScene!==null||westReference!==null;
+    clearReference();clearWestReference();
+    if(shown)draw();
+  }
+  function refreshReference(scene:OriginalDawnScene|null){
+    clearReference();
+    if(!scene?.canAct||!epoch||waiting!==null||exitPending!==null||d.hidden||!d.hasFocus()||
+        socket.readyState!==w.WebSocket.OPEN||shownActions(scene).length===0)return;
+    // A display-only time limit, not a server clock, movement or retry.
+    // A newly verified same-epoch scene can provide another reference.
+    referenceScene=scene;
+    referenceTimer=w.setTimeout(()=>{
+      if(referenceScene!==scene)return;
+      referenceTimer=undefined;referenceScene=null;draw();
+    },5000);
+  }
   // The optional return target is absent when the original service does
   // not offer it. Never infer that option from carrying a letter alone.
   function shownActions(scene:OriginalDawnScene){
@@ -99,18 +246,76 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   }
   function renderControls(){
     const scene=latest;
-    const options=scene?shownActions(scene):[];
+    const options=!westMode&&scene?shownActions(scene):[];
     const leaving=exitPending!==null;
     for(const [op,button] of buttons){
       button.hidden=!options.includes(op);
       button.disabled=leaving||!scene?.canAct||waiting!==null||!scene.reachable.includes(ORIGINAL_DAWN_ACTION_SITE[op]);
     }
-    for(const button of walk.values())button.disabled=leaving||!scene?.canAct;
+    const active=canCurrentMove(),movementVisible=westMode?westFrame?.current.canMove===true&&!westRetired&&!westHeld:!!scene?.canAct;
+    for(const button of walk.values())button.disabled=leaving||!movementVisible;
+    westCross.hidden=!westMode||westPlace===null||westPlace.visit===2||westHeld!==null||westRetired;
+    westCross.textContent=westPlace?.visit===1?'请求沿原门返镇':'请求从原门去溪湾';
+    westCross.disabled=leaving||waiting!==null||!active||westFrame?.current.atWest!==true;
+    const timedReadback=westTimedOut&&westWaiting?.op==='cross';
+    westReview.hidden=!westMode||(westHeld===null&&!timedReadback)||westRetired;
+    westReview.disabled=leaving||westInputSeq>=Number.MAX_SAFE_INTEGER||(westWaiting!==null&&!timedReadback);
     saveExit.hidden=!leaving&&(epoch===null||exitOffer!==epoch||exitSpent);
-    saveExit.disabled=leaving||!scene?.canAct||waiting!==null;
-    if(leaving||!scene?.canAct)cancelHold();
+    saveExit.disabled=leaving||!canCurrentExit()||waiting!==null;
+    if(leaving||!movementVisible)cancelHold();
+  }
+  function drawWest(){
+    const f=westFrame,s=f?.current;
+    journal.hidden=true;westJournal.hidden=false;westJournal.textContent=westRecord(f);
+    if(!s){
+      paint.clearRect(0,0,map.width,map.height);title.textContent='当前正式访次待核';
+      foot.textContent=westHeld?'仅可核对这一次原门结果，不要重做。':'当前本人位置尚待实际原帧核实。';
+      renderControls();return;
+    }
+    if(map.width!==s.width*tile||map.height!==s.height*tile){map.width=s.width*tile;map.height=s.height*tile;}
+    paint.clearRect(0,0,map.width,map.height);
+    title.textContent=s.region==='creek-bay'?'双叉溪湾 · 本人首访':'晨曦镇 · '+(s.visit===2?'本人原门返访':'原门首趟');
+    map.setAttribute('aria-label',title.textContent+'当前原地图和你的位置');
+    for(let y=0;y<s.height;y++)for(let x=0;x<s.width;x++){
+      paint.fillStyle=westTones[s.terrain[y*s.width+x] as keyof typeof westTones];paint.fillRect(x*tile,y*tile,tile,tile);
+    }
+    const goal=s.visit===2?s.retreat:s.crossing;
+    const reference=westReference===f&&!dead&&!d.hidden&&d.hasFocus()&&canCurrentMove()&&
+      socket.readyState===w.WebSocket.OPEN?westDryReference(s,goal):null;
+    if(reference&&reference.length>1){
+      paint.save();paint.strokeStyle='#ffdb73';paint.lineWidth=4;paint.setLineDash([6,5]);paint.beginPath();
+      reference.forEach(([x,y],i)=>{if(i===0)paint.moveTo((x+.5)*tile,(y+.5)*tile);else paint.lineTo((x+.5)*tile,(y+.5)*tile);});
+      paint.stroke();paint.restore();
+    }
+    for(const [point,label] of [[s.crossing,s.visit===2?'旧WEST门（不再出门）':s.visit===1?'原返镇门':'原溪湾门'],
+         [s.retreat,s.region==='creek-bay'?'原回撤标':'原镇内回撤标']] as const){
+      const x=(point.x+.5)*tile,y=(point.y+.5)*tile;
+      paint.beginPath();paint.arc(x,y,s.visit!==2&&point===s.crossing?12:8,0,2*Math.PI);
+      paint.fillStyle=point===s.crossing?'#ffdb73':'#9ce9ef';paint.fill();paint.strokeStyle='#21392e';paint.lineWidth=3;paint.stroke();
+      paint.textAlign=x>map.width-220?'right':'left';paint.font=(s.width===96?'600 32px':'600 22px')+' sans-serif';
+      const px=x>map.width-220?x-14:x+14,py=Math.max(32,y-15);
+      paint.strokeText(label,px,py);paint.fillStyle='#faf1cb';paint.fillText(label,px,py);
+    }
+    paint.beginPath();paint.arc(s.x*tile,s.y*tile,s.width===96?13:7,0,2*Math.PI);
+    paint.fillStyle='#f7f5ee';paint.fill();paint.strokeStyle='#203b31';paint.lineWidth=4;paint.stroke();
+    foot.textContent=(westAwaitFresh?'上次核实位置（':'我在（')+Math.floor(s.x)+'，'+Math.floor(s.y)+'）。'+
+      (westAwaitFresh?'等待下一次实际原帧。':s.condition==='downed'?'本人当前倒地。':
+        s.visit!==2&&s.atWest?'最近原帧已核原门脚位；能否通过仍由原服务核对。':
+        s.visit===2?'已显示本人的真实返镇访次，不再出门。':'可尝试沿原图走向原门。')+
+      ' 最近核实原帧 '+s.frame+'。'+
+      (reference&&reference.length>1?(()=>{const a=reference[0]!,b=reference[1]!,
+        dir:OriginalDawnDirection=b[0]>a[0]?'right':b[0]<a[0]?'left':b[1]>a[1]?'down':'up';
+        return ' 图面下一格向'+names[dir]+'（参考 '+(reference.length-1)+' 格）。';})():'')+
+      ' 灰格待核；虚线仅为最近原图空干格参考，不保证身体或实际通行。';
+    renderControls();
   }
   function draw(){
+    if(westMode){drawWest();return;}
+    if(map.width!==ORIGINAL_DAWN_WIDTH*tile||map.height!==ORIGINAL_DAWN_HEIGHT*tile){
+      map.width=ORIGINAL_DAWN_WIDTH*tile;map.height=ORIGINAL_DAWN_HEIGHT*tile;
+    }
+    journal.hidden=false;westJournal.hidden=true;title.textContent='晨曦镇 · 第一个邮班';
+    map.setAttribute('aria-label','晨曦镇原地图和你的位置');
     const scene=latest;
     paint.clearRect(0,0,map.width,map.height);
     if(scene===null){foot.textContent='本人位置待核。';renderControls();return;}
@@ -118,9 +323,28 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     // Locations come only from the current verified scene. The marked
     // destination does not make an interaction reachable or grant it.
     const targets=options.map(op=>({op,site:ORIGINAL_DAWN_ACTION_SITE[op]}));
+    const references=referenceScene===scene&&!dead&&!d.hidden&&d.hasFocus()&&scene.canAct&&epoch!==null&&
+      waiting===null&&exitPending===null&&socket.readyState===w.WebSocket.OPEN
+      ?new Map(targets.map(({op,site})=>[op,dryBoardReference(scene,site)] as const)):null;
     for(let y=0;y<ORIGINAL_DAWN_HEIGHT;y++)for(let x=0;x<ORIGINAL_DAWN_WIDTH;x++){
       const k=scene.terrain[y*ORIGINAL_DAWN_WIDTH+x] as keyof typeof tones;
       paint.fillStyle=tones[k];paint.fillRect(x*tile,y*tile,tile,tile);
+    }
+    if(references){
+      // Add a schematic reference below the existing site marks and player.
+      // The original canvas terrain and every action control stay unchanged.
+      paint.save();paint.lineWidth=3;paint.setLineDash([5,4]);
+      for(const [op,line]of references){
+        if(!line||line.length<2)continue;
+        paint.strokeStyle=op==='return-post'?'#9ce9ef':'#ffdb73';
+        paint.beginPath();
+        line.forEach(([x,y],i)=>{
+          if(i===0)paint.moveTo((x+.5)*tile,(y+.5)*tile);
+          else paint.lineTo((x+.5)*tile,(y+.5)*tile);
+        });
+        paint.stroke();
+      }
+      paint.restore();
     }
     for(const point of scene.sites){
       const x=(point.x+.5)*tile,y=(point.y+.5)*tile;
@@ -145,14 +369,24 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       const point=scene.sites.find(p=>p.site===site);
       const mark=op==='return-post'?'◆':'●';
       if(!point)return verbWords[op]+'地点待核';
-      return mark+' '+siteWords[site]+'（'+point.x+'，'+point.y+'）'+verbWords[op];
+      const label=mark+' '+siteWords[site]+'（'+point.x+'，'+point.y+'）'+verbWords[op];
+      if(!references)return label;
+      if(scene.reachable.includes(site))return label+' · 本次原帧标为可操作';
+      const line=references.get(op);
+      if(!line)return label+' · 图上邻格路线待核';
+      if(line.length===1)return label+' · 已在图上邻格，实际操作仍待核';
+      const a=line[0]!,b=line[1]!,direction:OriginalDawnDirection=
+        b[0]>a[0]?'right':b[0]<a[0]?'left':b[1]>a[1]?'down':'up';
+      return label+' · 图上下一格向'+names[direction]+'（参考 '+(line.length-1)+' 格）';
     });
-    foot.textContent='我在（'+Math.floor(scene.x)+'，'+Math.floor(scene.y)+'）。'+destinations.join(' 或 ');
+    foot.textContent='我在（'+Math.floor(scene.x)+'，'+Math.floor(scene.y)+'）。'+destinations.join(' 或 ')+
+      (references&&targets.length?'。虚线仅为这次图面空干格的参考，不保证实际通行；移动和操作以原服务为准。':'');
     renderControls();
   }
   function clear(text:string){
+    if(westMode)westRetired=true;
     epoch=null;latest=null;sceneSeq=inputSeq=0;exitOffer=null;
-    cancelHold();clearPending();draw();info.textContent=text;
+    clearReference();clearWest();cancelHold();clearPending();draw();info.textContent=text;
   }
   function stop(text:string,notifyPeer=false){
     if(dead)return;
@@ -163,27 +397,77 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     // never replayed and needs that peer's real close before an explicit retry.
     if(notifyPeer)try{onTerminal?.();}catch{/* Already locally invalidated. */}
   }
+  function sendWest(intent:Readonly<{op:'move';direction:OriginalDawnDirection}|{op:'cross'}|{op:'reconcile'}>){
+    const reconcile=intent.op==='reconcile';
+    const late=reconcile&&westTimedOut&&westWaiting?.op==='cross'?westWaiting:null;
+    if(dead||!westMode||westRetired||d.hidden||!d.hasFocus()||exitPending!==null||!epoch||
+        waiting!==null||(westWaiting!==null&&!late)||socket.readyState!==w.WebSocket.OPEN||socket.bufferedAmount>16384)return;
+    const from=reconcile?(westHeld?.from??late?.from):westPlace,priorRef=westHeld?.priorRef??late?.ref;
+    if(!from)return;
+    if(reconcile?!priorRef:(!canCurrentMove()||westHeld!==null||
+       (intent.op==='cross'?(from.visit===2||westFrame?.current.atWest!==true):from.visit===0)))return;
+    if(westInputSeq>=Number.MAX_SAFE_INTEGER){
+      if(reconcile){westTimedOut=false;info.textContent='当前连接的核对序号已尽，保留这次待核，不重走。';draw();}
+      else stop('这一连接已失效，请重新进入。',true);
+      return;
+    }
+    const ref=westRef();if(!ref)return;
+    const seq=++westInputSeq,base={type:ORIGINAL_WEST_INPUT,viewEpoch:epoch,seq,ref} as const;
+    const input:OriginalWestRoundTripInput=intent.op==='reconcile'?{...base,op:'reconcile',priorRef:priorRef!}:{...base,...intent};
+    if(late)westLateCross=late;
+    westTimedOut=false;westWaiting=Object.freeze({ref,seq,op:intent.op,from});clearWestReference();westAwaitFresh=true;
+    if(intent.op!=='move'){
+      cancelHold();westFrame=null;reportWest('pending');info.textContent='正在核对本次原门；不会自动重做。';
+    }
+    try{w.WebSocket.prototype.send.call(socket,JSON.stringify(input));}
+    catch{
+      if(intent.op==='move'||socket.readyState!==w.WebSocket.OPEN){stop('未确认送达，请重新进入核对。不自动重做。',true);return;}
+      clearWestTimer();
+      if(intent.op==='cross')westTimedOut=true;
+      info.textContent='未确认原门消息送达，保留旧连接，不重走。';draw();return;
+    }
+    clearWestTimer();
+    westTimer=w.setTimeout(()=>{
+      westTimer=undefined;
+      if(westWaiting?.ref!==ref)return;
+      if(intent.op==='move')stop('未确认移动，请重新进入核对。',true);
+      else {
+        if(intent.op==='cross')westTimedOut=true;
+        info.textContent=intent.op==='cross'?'未收到原门结果；可仅核对同一原请求，不重走。':'未收到本次核对结果，仍等待旧连接回执。';
+        draw();
+      }
+    },5000);
+    draw();
+  }
   function send(intent:Readonly<{op:'move';direction:OriginalDawnDirection}|{op:OriginalDawnInteraction}>){
+    if(westMode){
+      if(intent.op!=='move'||!canCurrentMove())return;
+      if(westPlace?.visit!==0){sendWest(intent);return;}
+    }
     if(dead||d.hidden||exitPending!==null||!latest?.canAct||!epoch||waiting||socket.readyState!==w.WebSocket.OPEN||
        socket.bufferedAmount>16384)return;
     if(inputSeq>=Number.MAX_SAFE_INTEGER){stop('这一连接已失效，请重新进入。',true);return;}
     const seq=++inputSeq,input:OriginalDawnInput={type:ORIGINAL_DAWN_INPUT,viewEpoch:epoch,seq,...intent};
     waiting=Object.freeze({seq,op:intent.op});
+    clearReference();
+    if(westMode){westAwaitFresh=true;clearWestReference();}
     try{socket.send(JSON.stringify(input));}
     catch{stop('连接没有送出，请重新进入。',true);return;}
     // Never retry a possibly committed interaction or keep advancing on a
     // silent connection. A verified new session can read its actual record.
     confirmTimer=w.setTimeout(()=>stop('未收到本人最新状态，已经停下。请重新进入核对记录。',true),5000);
-    renderControls();
+    draw();
   }
+  westCross.addEventListener('click',event=>{if(event.isTrusted&&event.currentTarget===westCross)sendWest({op:'cross'});},listener);
+  westReview.addEventListener('click',event=>{if(event.isTrusted&&event.currentTarget===westReview)sendWest({op:'reconcile'});},listener);
   saveExit.addEventListener('click',event=>{
-    if(!event.isTrusted||event.currentTarget!==saveExit||dead||d.hidden||!latest?.canAct||!epoch||
+    if(!event.isTrusted||event.currentTarget!==saveExit||dead||d.hidden||!canCurrentExit()||!epoch||
         exitOffer!==epoch||exitSpent||exitPending!==null||waiting!==null||socket.readyState!==w.WebSocket.OPEN||
         socket.bufferedAmount>16384)return;
     const text=originalFormalOwnExitRequest(epoch);
     if(!text)return;
     cancelHold();exitSpent=true;exitPending=epoch;reportExit('saving');
-    info.textContent='正在确认此访次的保存。';renderControls();
+    clearReference();clearWestReference();info.textContent='正在确认此访次的保存。';draw();
     try{w.WebSocket.prototype.send.call(socket,text);}
     catch{stop(exitUnknown,true);return;}
     // A drop or a silence is not a save. End this exact peer; never resend.
@@ -193,7 +477,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   function press(event:PointerEvent,button:HTMLButtonElement,direction:OriginalDawnDirection){
     if(!event.isTrusted||!event.isPrimary||event.button!==0||
        (event.pointerType!=='touch'&&event.pointerType!=='pen'&&event.pointerType!=='mouse')||
-       !Number.isSafeInteger(event.pointerId)||event.pointerId<0||!latest?.canAct||held||exitPending!==null||dead||d.hidden)return;
+       !Number.isSafeInteger(event.pointerId)||event.pointerId<0||!canCurrentMove()||held||exitPending!==null||dead||d.hidden)return;
     try{
       button.setPointerCapture(event.pointerId);
       if(!button.hasPointerCapture(event.pointerId))return;
@@ -228,7 +512,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     const b=d.createElement('button');
     b.type='button';b.textContent=verbWords[op];b.style.cssText='min-height:44px;padding:.5rem .8rem';
     b.addEventListener('click',event=>{
-      if(!event.isTrusted||!latest?.canAct||!shownActions(latest).includes(op)||
+      if(!event.isTrusted||westMode||!latest?.canAct||!shownActions(latest).includes(op)||
          !latest.reachable.includes(ORIGINAL_DAWN_ACTION_SITE[op]))return;
       cancelHold();
       send({op});
@@ -241,7 +525,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     if(ownExit){
       if(epoch===null||ownExit.viewEpoch!==epoch)return;
       if(ownExit.type===ORIGINAL_FORMAL_OWN_EXIT_OFFER){
-        if(latest!==null&&!exitSpent){exitOffer=epoch;renderControls();}
+        if((westMode?westFrame!==null:latest!==null)&&!exitSpent){exitOffer=epoch;renderControls();}
         return;
       }
       if(exitPending!==ownExit.viewEpoch)return;
@@ -259,13 +543,105 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       if(state.state==='cleared'){
         if(state.viewEpoch===epoch)clear('当前席位已清除。');
       }else if(state.viewEpoch!==epoch&&!seen.has(state.viewEpoch)){
+        if(westMode||westRetired){stop('这个旧原门连接不能承载新的访次，请重新进入核对。',true);return;}
         if(seen.size>=256){stop('这一连接已失效，请重新进入。',true);return;}
         clear('正在核对原晨曦身体。');
         epoch=state.viewEpoch;seen.add(epoch);
       }
       return;
     }
+    const westResult=readOriginalWestRoundTripResult(event.data);
+    if(westResult){
+      const matches=(p:WestPending|null)=>p!==null&&p.op!=='move'&&westResult.seq===p.seq&&westResult.ref===p.ref&&sameWest(p.from,westResult.from);
+      if(westRetired||!epoch||westResult.viewEpoch!==epoch)return;
+      const late=matches(westLateCross)?westLateCross:null,pending=matches(westWaiting)?westWaiting:late;
+      if(!pending)return;
+      if(late&&pending===late&&westWaiting?.op==='reconcile'&&westResult.status==='held'){
+        // The original late acknowledgment can establish the original hold
+        // while its explicitly requested readback is already waiting.
+        westHeld=westHeld??Object.freeze({priorRef:late.ref,from:late.from});westLateCross=null;westTimedOut=false;
+        reportWest('held');info.textContent='原请求待核；正在核对这一次原请求，不重走。';draw();return;
+      }
+      const heldRef=westHeld?.priorRef??(pending.op==='reconcile'?westLateCross?.ref:pending.ref);
+      if(westResult.status==='held'&&!heldRef)return;
+      clearWestTimer();westWaiting=null;westLateCross=null;westTimedOut=false;
+      westFrame=null;westAwaitFresh=true;clearWestReference();cancelHold();
+      if(westResult.status==='held'){
+        westHeld=westHeld??Object.freeze({priorRef:heldRef!,from:pending.from});
+        reportWest('held');info.textContent='本次原门待核。只可核对原请求，不重走。';
+      }else if(westResult.status==='crossed'){
+        westHeld=null;westRetired=true;reportWest('crossed');
+        info.textContent='原门提交已确认。等这条实际连接关闭后，重新进入核对真实访次。';
+        // This receipt does not grant a destination body or new connection.
+        westTimer=w.setTimeout(()=>stop('旧连接需关闭，请重新进入核对真实访次。',true),5000);
+      }else{
+        westHeld=null;reportWest('not-crossed');info.textContent='本次没有过门。等原访次新的实际画面再操作。';
+        westTimer=w.setTimeout(()=>stop('未收到原访次的新画面，请重新进入核对。',true),5000);
+      }
+      draw();return;
+    }
+    const candidate=readOriginalWestRoundTripFrame(event.data);
+    if(candidate){
+      if(westRetired||!epoch||candidate.viewEpoch!==epoch||candidate.seq<=westSeq||westHeld!==null)return;
+      const late=westLateCross&&candidate.ack?.ref===westLateCross.ref&&candidate.ack.seq===westLateCross.seq?westLateCross:null;
+      const pending=late??westWaiting;
+      if(pending?.op==='reconcile')return;
+      if(pending?.op==='cross'&&(!candidate.ack||candidate.ack.ref!==pending.ref||candidate.ack.seq!==pending.seq||
+          (candidate.ack.outcome!=='denied'&&candidate.ack.outcome!=='not-ready'&&candidate.ack.outcome!=='unavailable')))return;
+      const place=westLocation(candidate.current);
+      if(!place||westPlace&&!sameWest(westPlace,place)){
+        if(pending?.op==='cross'){info.textContent='原门回复位置不符，仍待核，不要重走。';draw();}
+        else stop('当前原门画面与本次连接不符，请重新进入核对。',true);
+        return;
+      }
+      if(place.visit===0&&(!latest||latest.stage!=='original-bookmark-recorded'||
+          latest.tick!==candidate.current.tick||latest.x!==candidate.current.x||latest.y!==candidate.current.y)){
+        if(pending?.op==='cross'){info.textContent='原晨曦脚位与原门回执不同步，仍待核。';draw();}
+        else stop('原晨曦脚位与原门图面不同步，请重新进入核对。',true);
+        return;
+      }
+      if(pending?(candidate.ack?.ref!==pending.ref||candidate.ack.seq!==pending.seq):candidate.ack!==null){
+        if(!pending)stop('原门画面回执不属于当前请求，请重新进入核对。',true);
+        return;
+      }
+      if(!westMode){cancelHold();clearReference();westMode=true;}
+      westPlace=place;westSeq=candidate.seq;westFrame=candidate;westAwaitFresh=false;
+      clearWestTimer();westWaiting=null;westLateCross=null;westTimedOut=false;
+      if(pending&&candidate.ack){
+        const o=candidate.ack.outcome;
+        info.textContent=pending.op==='cross'?(o==='not-ready'?'原门此刻未通过，已核原访次。':
+          o==='denied'?'原门拒绝本次通过，仍在原访次。':'本次未通过，当前原访次已核。'):
+          o==='applied'?'':o==='denied'?'原服务拒绝了这一步。':outcomes[o];
+        if(o==='unavailable'||o==='not-ready'||o==='denied'){cancelHold();refreshWestReference(null);}
+        else refreshWestReference(candidate);
+      }else refreshWestReference(candidate);
+      reportWest('current');draw();return;
+    }
+    // A damaged current WEST envelope on the actual bound epoch cannot
+    // sustain an older map or permit another input. Keep a possibly held C.
+    if(westMode&&epoch&&typeof event.data==='string'&&event.data.length<=10000){
+      try{
+        const v=JSON.parse(event.data);
+        if(v&&v.viewEpoch===epoch&&(v.type===ORIGINAL_WEST_SCENE||v.type===ORIGINAL_WEST_RESULT)){
+          westFrame=null;westAwaitFresh=true;clearWestReference();cancelHold();
+          if(!westHeld&&!westWaiting){stop('原门画面暂未核实，请重新进入核对。',true);return;}
+          info.textContent='原门状态暂未核实，不要重复操作。';draw();return;
+        }
+      }catch{/* Not an identified current envelope. */}
+    }
     const frame=readOriginalDawnFrame(event.data);
+    if(westMode&&westPlace?.visit===0&&!westRetired&&!westHeld&&waiting===null&&
+        (westWaiting?.op==='cross'||westLateCross!==null)){
+      // A fresh CROSS denial may bring an exact old pure Dawn scene first.
+      // Refresh only that same old snapshot; no input is released until the
+      // matching negative WEST ACK carries the same body/tick.
+      if(epoch&&frame?.viewEpoch===epoch&&frame.seq>sceneSeq&&frame.ack===null&&
+          frame.current?.stage==='original-bookmark-recorded'){
+        sceneSeq=frame.seq;latest=frame.current;
+      }
+      return;
+    }
+    if(westMode&&(westPlace?.visit!==0||westRetired||westHeld!==null||westWaiting!==null))return;
     if(!epoch||!frame||frame.viewEpoch!==epoch||frame.seq<=sceneSeq)return;
     sceneSeq=frame.seq;
     const matched=waiting!==null&&frame.ack?.seq===waiting.seq?waiting:null;
@@ -281,17 +657,34 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       const outcome=frame.ack!.outcome;
       info.textContent=matched.op==='move'&&outcome==='applied'?'':outcomes[outcome];
     }else if(!waiting&&exitPending===null)info.textContent='';
+    // Do not retain or attach a route after an explicitly unconfirmed
+    // current command, even if that reply includes a scene snapshot.
+    const uncertain=matched!==null&&(frame.ack?.outcome==='unavailable'||frame.ack?.outcome==='not-ready');
+    if(westMode){
+      westAwaitFresh=true;clearWestReference();
+      if(waiting===null&&!westWaiting&&!westHeld&&!westRetired){
+        clearWestTimer();
+        westTimer=w.setTimeout(()=>stop('没有收到原门对应的新实际画面，请重新进入核对。',true),5000);
+      }
+    }
+    else refreshReference(uncertain?null:latest);
     draw();
   }
   function ended(event:Event){
-    if(event.isTrusted&&event.currentTarget===socket)stop('连接已断开，原任务保留。');
+    if(!event.isTrusted||event.currentTarget!==socket)return;
+    if(event.type==='error'&&socket.readyState===w.WebSocket.OPEN&&westMode&&!westRetired&&
+        (westHeld!==null||westLateCross!==null||(westWaiting!==null&&westWaiting.op!=='move'))){
+      if(westWaiting?.op==='cross')westTimedOut=true;
+      clearWestReference();info.textContent='旧连接暂有异常，仍保留这次原门待核，不重走。';draw();return;
+    }
+    stop('连接已断开，原任务保留。');
   }
   socket.addEventListener('message',receive,listener);
   socket.addEventListener('close',ended,listener);
   socket.addEventListener('error',ended,listener);
-  w.addEventListener('blur',cancelHold,listener);
+  w.addEventListener('blur',()=>{cancelHold();hideReference();},listener);
   w.addEventListener('pagehide',()=>stop('本页已离开。'),listener);
-  d.addEventListener('visibilitychange',()=>{if(d.hidden)cancelHold();},listener);
+  d.addEventListener('visibilitychange',()=>{if(d.hidden){cancelHold();hideReference();}},listener);
   draw();host.append(section);mountings.add(host);
   return Object.freeze({
     invalidate(){stop('当前角色或席位已换。');},

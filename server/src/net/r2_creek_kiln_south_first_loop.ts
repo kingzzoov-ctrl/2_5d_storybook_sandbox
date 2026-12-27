@@ -7,7 +7,7 @@ import type { WorldSim } from '../sim/world_sim.ts';
 import { R2_REGION_NAMESPACE,R2_REGION_CONTENT_REVISION } from '../world/r2_region_content_registry.ts';
 import { NIGHT_KILN_CHAPTER } from '../world/chapters/night_kiln_scene.ts';
 import { DAWN_CREEK_THRESHOLDS as pads } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
-import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
+import { BodyState, RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { Elevation } from '../../../shared/types/tile.ts';
 import { canEnter } from '../../../shared/world/passable.ts';
 import type { FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
@@ -211,6 +211,29 @@ export function bindCreekKilnSouthFirstLoop<S>(db:SqlConnection,scope:FormalDawn
   function nativeBody(a:string,side:Side,body:NativeBody,member?:object,centered=false){
     return (!member||ports[side].room.members.get(a)===member)&&terrain!.ownOriginalFoot(side,a,body,centered);
   }
+  /** Only a fresh selected #886 crossing needs this new settled-foot
+   * observation. The old nativeBody remains the terminal recovery predicate. */
+  function settledSourceFoot(a:string,side:Side,body:NativeBody){
+    const {world}=ports[side],{grid,fluid,physics}=world;
+    const frame=pinNativeFrame(side),{x,y}=body;
+    const still=()=>Number.isSafeInteger(world.frame)&&world.frame>=0&&frame()&&
+      body.x===x&&body.y===y&&body.z===0&&body.vz===0&&body.state===BodyState.NORMAL&&
+      body.carriedBy===null&&body.carrying===null&&nativeBody(a,side,body)&&
+      physics.groundZAt(x,y)===0;
+    if(!still())return false;
+    const cx=Math.floor(x),cy=Math.floor(y);
+    // The old pad tolerance may extend the actual .35-radius foot into a
+    // neighboring tile. Every positive intersection needs native dry support.
+    for(let gy=cy-1;gy<=cy+1;gy++)for(let gx=cx-1;gx<=cx+1;gx++){
+      const nx=Math.min(Math.max(x,gx),gx+1),ny=Math.min(Math.max(y,gy),gy+1);
+      if(Math.hypot(x-nx,y-ny)>=RADIUS_PLAYER)continue;
+      if(gx<0||gy<0||gx>=world.sizeCells||gy>=world.sizeCells)return false;
+      const t=dry(side,[gx,gy]),i=fluid.index(gx,gy);
+      if(!t||grid.isSolidAt(gx,gy)||fluid.elev[i]!==t.elev||fluid.base[i]!==t.base||
+          fluid.solid[i]!==0||fluid.amountAt(gx,gy)!==0)return false;
+    }
+    return still();
+  }
   function active(a:string,side:Side,visit:number,initialWest=false){
     const r=row(a),slot=FEET[side],f=initialWest?pads.creek.crossing:slot.foot;
     return r?.visit===visit&&r.region===side&&r.map===slot.map&&r.foot_x===f[0]&&r.foot_y===f[1];
@@ -393,7 +416,7 @@ export function bindCreekKilnSouthFirstLoop<S>(db:SqlConnection,scope:FormalDawn
             (!prior||prior.return_request!==null))||!old||old.region!==from||old.visit!==a.visit||!b||old.body!==b||
             !w||!id(w.owner)||!id(w.profile_room)||!active(a.actorId,from,a.visit,from===creek)||!actual(from)||!actual(to)||!geometry()||
             !nativeBody(a.actorId,from,b)||!terrain!.clearDryRetreat(from,b)||
-            !absent(a.actorId,to)||blocked(to,FEET[to].foot))
+            !absent(a.actorId,to)||blocked(to,FEET[to].foot)||!settledSourceFoot(a.actorId,from,b))
           return reason('need-original-first-loop-proof');
         const sourceWriterPin=host.writers.pinPrivateCreekKilnSouthWriter(a.actorId,from,a.visit,w.profile_room,false,false);
         if(!sourceWriterPin)return reason('need-original-source-writer');
@@ -403,6 +426,7 @@ export function bindCreekKilnSouthFirstLoop<S>(db:SqlConnection,scope:FormalDawn
           startingSleep:null,releaseAttempted:false};
         const src=ports[from],dst=ports[to],f=FEET[to].foot,pos=center(f);
         if(!writerAt(p,from,p.visit))return reason('need-original-source-writer');
+        if(!p.sourceFrame()||!p.sourcePin()||!settledSourceFoot(p.actor,from,p.body))return reason('need-original-first-loop-proof');
         heldSourceSave=true;
         // Only this synchronous original-source save has a write window.
         writingNative=true;
@@ -422,7 +446,8 @@ export function bindCreekKilnSouthFirstLoop<S>(db:SqlConnection,scope:FormalDawn
                 !host.otherNativeRoomsEmptyFor(p.actor)||blocked(to,f)||!active(p.actor,from,p.visit,from===creek)||
                 db.get('SELECT 1 FROM main.r2_dawn_creek_physical_crossing WHERE '+where+' AND request_id=?',[...key(p.actor),request])||
                 (from===creek?(!proof||!host.mayDepart(s)||!host.departureClear(s)||!host.verifiesDepartureInOriginalRoot(s,proof)):
-                  origin(p.actor,p.visit)?.return_request!==null))throw Error('Original first-loop source changed');
+                  origin(p.actor,p.visit)?.return_request!==null)||!p.sourceFrame()||!p.sourcePin()||
+                !settledSourceFoot(p.actor,from,p.body))throw Error('Original first-loop source changed');
             p.release=src.room.checkpointVisit(src.store,p.actor);
             host.writers.move(p.actor,from,p.visit,to);
             const target=FEET[to], source=FEET[from],v=p.visit+1;
@@ -451,7 +476,7 @@ export function bindCreekKilnSouthFirstLoop<S>(db:SqlConnection,scope:FormalDawn
               holdUncertainGrant(){/* pending stays private until exact readback */},
               check(stage){
                 if(dawnCreekTransactionState(db)!=='active'||!open()||!currentSession(s,p)||!writerAt(p,to,v,true)||
-                    !p.sourceFrame()||!p.targetFrame()||!p.sourcePin()||!nativeBody(p.actor,from,p.body)||!dry(to,f))return false;
+                    !p.sourceFrame()||!p.targetFrame()||!p.sourcePin()||!dry(to,f)||!settledSourceFoot(p.actor,from,p.body))return false;
                 if(stage==='empty')return absent(p.actor,to)&&!blocked(to,f);
                 const q=dst.world.physics.bodies.get(p.actor),member=dst.room.members.get(p.actor);
                 if(!q||!member?.connected||q.x!==pos.x||q.y!==pos.y||q.z!==0||q.radius!==RADIUS_PLAYER||
@@ -472,7 +497,8 @@ export function bindCreekKilnSouthFirstLoop<S>(db:SqlConnection,scope:FormalDawn
               throw Error('First-loop target snapshot did not read back');
             host.writers.verify(p.actor,to,v);
             if(!geometry()||!p.sourceFrame()||!p.sourcePin()||!nativeBody(p.actor,from,p.body)||
-                !targetExact(p,true)||readOutcome(p,true)!=='arrival')
+                !targetExact(p,true)||readOutcome(p,true)!=='arrival'||!p.sourceFrame()||!p.sourcePin()||
+                !settledSourceFoot(p.actor,from,p.body))
               throw Error('Original first-loop roots changed after writer verification');
           });
         }catch{/* Even an idle connection after a write is not the outcome. */}

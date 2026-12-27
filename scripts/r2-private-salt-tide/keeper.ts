@@ -4,7 +4,10 @@
  * water-looking wire tile alone never does. The old T3 installation is not
  * a source, cooldown, quest, or writer for this local fight.
  */
-import { TICK_HZ } from '../../shared/types/physics.ts';
+import { TICK_HZ,RADIUS_PLAYER } from '../../shared/types/physics.ts';
+import { BaseFluid,Elevation } from '../../shared/types/tile.ts';
+import { canEnter } from '../../shared/world/passable.ts';
+import { SALT_TIDE_NODES } from '../../server/src/world/chapters/salt_tide_strait_scene.ts';
 import { foodCombatInput } from '../../server/src/combat/cooking.ts';
 import { applyDamage, computeDamage, mobCombatProfile } from '../../server/src/combat/damage.ts';
 import { warnHitsPlayer } from '../../server/src/combat/vitals.ts';
@@ -18,7 +21,7 @@ import { bindSaltT4NativeCatch, prepareSaltT4NativeAnnex, originalSaltT4Grounded
   type SaltT4NativeSubject, type SaltT4Pulse } from './catch.ts';
 import { SALT_T3_T4_MAP, SALT_T3_T4_MODE, SALT_T3_T4_SEED } from './t3-t4-layout.ts';
 import { createNativeLaneCue, type LocalLaneCue } from './lane-cue.ts';
-import { SALT_T4_ANNEX_BIOME, SALT_T4_GUARD, SALT_T4_SPECIES, SALT_T4_WATER,
+import { SALT_T4_ANNEX_BIOME, SALT_T4_GUARD, SALT_T4_SPECIES, SALT_T4_WATER, SALT_T4_REFUGE,
   saltAnnexArena, saltAnnexDry } from './layout.ts';
 
 const ticks=(n:number)=>Math.ceil(n*TICK_HZ);
@@ -278,17 +281,103 @@ export function bindSaltT4Encounter<S extends object>(
     finally{busy=false;}
   }
 
+  // Only the already-selected owner's existing T4 read. A route is a
+  // current-frame centerline through the old movement mask, not an order,
+  // new foot, guarantee against an attack, or future-frame permission.
+  function readCurrentRetreat(s:S,p:Position,expectedFrame:number){
+    try{
+      const frame=world.frame,radius=body.radius,width=scene.engineSize;
+      if(frame!==expectedFrame||frame!==seenFrame||!live()||radius!==RADIUS_PLAYER||radius>=.5||
+          body.x!==p.x||body.y!==p.y||body.z!==p.z||
+          !originalSaltT4GroundedBody(world,body)||!exactRoom()||
+          !Object.isFrozen(scene.walking)||scene.walking.length!==width*width)return null;
+      const sx=Math.floor(p.x),sy=Math.floor(p.y),start=sy*width+sx;
+      const bodyStamps=[...physics.bodies].filter(([key])=>key!==actorId).map(([key,b])=>
+        ({key,b,x:b.x,y:b.y,z:b.z,r:b.radius}));
+      if(bodyStamps.some(q=>q.key!==q.b.id||![q.x,q.y,q.z,q.r].every(Number.isFinite)||q.r<=0))return null;
+      const clearBodies=(ax:number,ay:number,bx:number,by:number)=>{
+        const dx=bx-ax,dy=by-ay,n=dx*dx+dy*dy;
+        // Treat even the other airborne physical bodies conservatively as
+        // planar blockers. No assumption about their next movement or blows.
+        return bodyStamps.every(q=>{
+          const t=n===0?0:Math.max(0,Math.min(1,((q.x-ax)*dx+(q.y-ay)*dy)/n));
+          return Math.hypot(q.x-ax-t*dx,q.y-ay-t*dy)>radius+q.r;
+        });
+      };
+      const scanCell=(x:number,y:number):boolean|null=>{
+        if(x<0||y<0||x>=scene.width||y>=scene.height||!scene.walking[y*width+x])return false;
+        const t=grid.fieldsAt(x,y),i=fluid.index(x,y),wet=fluid.amountAt(x,y),solid=grid.isSolidAt(x,y);
+        if(i!==y*width+x||!Number.isSafeInteger(wet)||wet<0||fluid.elev[i]!==t.elev||fluid.base[i]!==t.base||
+            (fluid.solid[i]!==0)!==solid)return null;
+        return t.elev===Elevation.GROUND&&t.base===BaseFluid.GRASS&&t.floor===2&&t.obj===0&&
+          wet===0&&!solid&&canEnter(null,t,0)&&physics.groundZAt(x+.5,y+.5)===0&&
+          !physics.isBlockedAt(x+.5,y+.5,radius);
+      };
+      const inspected=new Map<number,boolean|null>();
+      let unclear=false;
+      const dryCell=(x:number,y:number)=>{
+        if(x<0||y<0||x>=scene.width||y>=scene.height||!scene.walking[y*width+x])return false;
+        const i=y*width+x;
+        if(!inspected.has(i))inspected.set(i,scanCell(x,y));
+        if(inspected.get(i)===null)unclear=true;
+        return inspected.get(i)===true;
+      };
+      if(!dryCell(sx,sy))return null;
+      // The actual starting circle is dry. Moving toward its own cell
+      // center cannot increase its overlap with any adjoining cell.
+      // Every following cardinal center-to-center segment with r<.5 is
+      // supported entirely by its two checked same-level dry endpoint cells.
+      const queue:number[]=[],prior=new Map<number,number|null>();
+      if(clearBodies(p.x,p.y,sx+.5,sy+.5)){queue.push(start);prior.set(start,null);}
+      const index=([x,y]:readonly [number,number])=>y*width+x;
+      const bank=index(SALT_TIDE_NODES.highBank),refuge=index(SALT_T4_REFUGE);
+      const steps=[[-1,0],[0,-1],[1,0],[0,1]] as const;
+      for(let head=0;head<queue.length&&(!prior.has(bank)||!prior.has(refuge));head++){
+        const u=queue[head]!,x=u%width,y=Math.floor(u/width);
+        for(const [dx,dy] of steps){
+          const nx=x+dx,ny=y+dy,v=ny*width+nx;
+          if(prior.has(v)||!dryCell(nx,ny)||!clearBodies(x+.5,y+.5,nx+.5,ny+.5)||
+              physics.groundZAt(x+.5+dx*.5,y+.5+dy*.5)!==0||
+              physics.isBlockedAt(x+.5+dx*.5,y+.5+dy*.5,radius))continue;
+          prior.set(v,u);queue.push(v);
+        }
+      }
+      const route=(to:number)=>{
+        if(!prior.has(to))return Object.freeze({status:unclear?'unknown' as const:'no-current-clear-center-route' as const,cells:null});
+        const cells:(readonly [number,number])[]=[];
+        for(let i:number|null=to;i!==null;i=prior.get(i)??null)
+          cells.push(Object.freeze([i%width,Math.floor(i/width)] as const));
+        return Object.freeze({status:'dry-center-route' as const,cells:Object.freeze(cells.reverse())});
+      };
+      const highBank=route(bank),westRefuge=route(refuge),now=position(s);
+      if(!now||world.frame!==frame||now.x!==p.x||now.y!==p.y||now.z!==p.z||!live()||
+          !exactRoom()||!originalSaltT4GroundedBody(world,body)||
+          physics.bodies.size!==bodyStamps.length+1||bodyStamps.some(q=>physics.bodies.get(q.key)!==q.b||
+            q.b.x!==q.x||q.b.y!==q.y||q.b.z!==q.z||q.b.radius!==q.r)||
+          [...inspected].some(([i,was])=>scanCell(i%width,Math.floor(i/width))!==was))return null;
+      return Object.freeze({frame,origin:Object.freeze({...p}),highBank,westRefuge,
+        scope:'current-dry-centerline-and-planar-bodies-only' as const});
+    }catch{return null;}
+  }
+
   return Object.freeze({
     mapVersion,
     read(s:S){
       const p=atFrame(s,'read');
       if(!p)return null;
-      return Object.freeze({frame:world.frame,position:Object.freeze({...p}),hp:v.hp,downed:v.downed,
+      // Preserve the original status snapshot evaluation before its water
+      // callback. A later owner recheck must not attach a different frame.
+      const status={frame:world.frame,position:Object.freeze({...p}),hp:v.hp,downed:v.downed,
         keeper:Object.freeze({id,title:SALT_T4_GUARD.title,hp,maxHp:SALT_T4_GUARD.hp,phase,position:guard,lastWave,
           warning:phase==='warning'&&arena(p)&&live()?clock.read(world.frame):null,
           exposedUntil:phase==='exposed'?exposedUntil:null}),
-        token,station,water:water.inspect(s),
-        hint:'看清哪条线承压再拨闸；水量只够三拨。甲片抬起才近身，失手可从原高岸干路退回。'});
+        token,station};
+      const waterState=water.inspect(s),retreat=readCurrentRetreat(s,p,status.frame);
+      return Object.freeze({...status,water:waterState,retreat,
+        hint:'看清哪条线承压再拨闸；水量只够三拨。甲片抬起才近身。'+
+          (retreat?.highBank.status==='dry-center-route'?'本帧已核到原高岸的干脚中心线；敌招另计。':
+            retreat?.westRefuge.status==='dry-center-route'?'本帧未核通原高岸脚，但已核到原西侧避难脚的中心线；敌招另计。':
+              '本帧未核到原高岸或西侧避难脚的通畅中心线；勿按旧牌假定退路畅通。')});
     },
     challenge,crankOwn:crank,attackKeeper:attack,attackWildlife,afterActualFrame,
     deliveredWarning(s:S,cue:LocalLaneCue):boolean{

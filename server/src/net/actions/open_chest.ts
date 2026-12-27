@@ -62,6 +62,7 @@
  */
 import { ITEMS_PER_CARRY_SLOT } from '../../combat/progression.ts';
 import { ITEM_LIST } from '../../../../shared/constants/items.ts';
+import { ORIGINAL_TOWN_OWN_STORAGE as ORIGINAL_TOWN_STORAGE } from '../../../../shared/types/r2_original_town_own_storage.ts';
 import { ItemSourcePurpose } from '../anticheat.ts';
 import { bindItemSource, missingItemReadPort, ownedItemCount, unbindItemSource } from './item_source.ts';
 import type { ActionOutcome } from '../room.ts';
@@ -189,6 +190,20 @@ export function forgetChests(roomId: string): void {
 /** 取一格箱子;`null` = 这一格**不是**箱子。 */
 function findChest(roomId: string, x: number, y: number): ChestCell | null {
   return chestsByRoom.get(roomId)?.get(cellKey(x, y)) ?? null;
+}
+
+/** A legacy warm drawer at any raw alias of the selected original town cell
+ * is ambiguous across room/file generations. Existence only: never copy or
+ * clear old contents, never expose even one owner's identity or items. */
+export function originalTownStorageHasWarmAlias():boolean{
+  const room=chestsByRoom.get('play');if(room===undefined)return false;
+  for(const [key,cell] of room){
+    const parts=key.split(',');if(parts.length!==2)continue;
+    const x=Number(parts[0]),y=Number(parts[1]);
+    if(Number.isFinite(x)&&Number.isFinite(y)&&Math.floor(x)===ORIGINAL_TOWN_STORAGE.x&&
+       Math.floor(y)===ORIGINAL_TOWN_STORAGE.y&&cell.own.size>0)return true;
+  }
+  return false;
 }
 
 /** 容器内容的**副本**(供测试与诊断直读;不是写入入口)。 */

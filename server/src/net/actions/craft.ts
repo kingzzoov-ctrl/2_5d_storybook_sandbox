@@ -293,13 +293,20 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     unbindItemSource(ctx, src);
     /* 8 事务性:产物收不下(容量 ⇒ `ITEM_OVERFLOW`)⇒ **退回材料**,不吞材料。
        退回是正 delta ⇒ **每一件**都要自己的绑定令牌(令牌绑 itemId,不能串用)。 */
-    const refund = ctx.applyInventory(ctx.actorId, {
-      ops: spendOps.map((op) => ({
-        itemId: op.itemId,
-        delta: -op.delta,
-        source: bindItemSource(ctx, op.itemId, ItemSourcePurpose.CRAFT_REFUND),
-      })),
-    });
+    const refundOps = spendOps.map((op) => ({
+      itemId: op.itemId,
+      delta: -op.delta,
+      source: bindItemSource(ctx, op.itemId, ItemSourcePurpose.CRAFT_REFUND),
+    }));
+    const refundSources = refundOps.map((op) => op.source);
+    const refund = ctx.applyInventory(ctx.actorId, { ops: refundOps });
+    if (refund.allowed === false) {
+      // A known rejected refund used none of these original sources (P3).
+      // Revoke exactly this batch; do not retry or alter its failure receipt.
+      for (const source of refundSources) {
+        try { unbindItemSource(ctx, source); } catch { /* Preserve the refund refusal. */ }
+      }
+    }
     return {
       ok: false, kind: 'INVALID',
       reason: `产物收不下(${gain.rejectCode ?? '被拒'})⇒ `

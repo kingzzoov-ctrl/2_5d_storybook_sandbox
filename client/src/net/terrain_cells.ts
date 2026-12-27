@@ -17,8 +17,9 @@
 
 import { terrainChunkKey } from '../../../shared/net/terrain.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
+import { POS_SCALE } from '../../../shared/types/wire.ts';
 import { BaseFluid, CHUNK_SIZE, Elevation, unpackTile } from '../../../shared/types/tile.ts';
-import { slideMove, type CellReader, type CellView } from '../../../shared/world/passable.ts';
+import { blockedAt, slideMove, type CellReader, type CellView } from '../../../shared/world/passable.ts';
 import type { ClientChunkStore } from './chunk_store.ts';
 import type { TerrainSlide } from './prediction.ts';
 
@@ -56,7 +57,7 @@ export function cellReaderOf(store: Pick<ClientChunkStore, 'get'>): CellReader {
 }
 
 /** 与服务端 `applyPlayerMove` 同一份 `slideMove`(玩家半径取 `RADIUS_PLAYER`,与服务端刚体默认半径同值)。 */
-export function terrainSlideOf(cellAt: CellReader): TerrainSlide {
+function serverSlideOf(cellAt: CellReader): TerrainSlide {
   const display = displaySourceByReader.get(cellAt);
   const current = display === undefined ? undefined : currentMovementSource.get(display);
   const movementCellAt = current === undefined ? cellAt : cellReaderOf(current);
@@ -64,5 +65,37 @@ export function terrainSlideOf(cellAt: CellReader): TerrainSlide {
     const read = current?.ready === true ? movementCellAt : cellAt;
     const s = slideMove(x0, y0, x1, y1, RADIUS_PLAYER, z, read);
     return { x: s.x, y: s.y };
+  };
+}
+
+/**
+ * 起点只因下行坐标取整(1/POS_SCALE 格)压进墙里时,退到不压墙的邻点;压得更深的原样返回。
+ *
+ * `slideMove` 对「起点已经压着障碍」整段放行(脱困用)。服务端贴墙点是 211.649999999,下行取整成
+ * 211.650390625,深了约 0.0004 格 ⇒ 预测走进墙里,再被服务端逐帧拉回。
+ */
+function clearStart(x: number, y: number, z: number, cellAt: CellReader): { x: number; y: number } {
+  const stuck = (px: number, py: number): boolean =>
+    blockedAt(px, py, RADIUS_PLAYER, z, cellAt(Math.floor(px), Math.floor(py)), cellAt);
+  if (!stuck(x, y)) return { x, y };
+  const e = 1 / POS_SCALE;
+  /* 先试单轴(贴一面墙),再试斜向(墙角两轴一起压进)。 */
+  for (const [dx, dy] of [[0, -e], [0, e], [-e, 0], [e, 0], [-e, -e], [e, -e], [-e, e], [e, e]] as const) {
+    if (!stuck(x + dx, y + dy)) return { x: x + dx, y: y + dy };
+  }
+  return { x, y };
+}
+
+/**
+ * 预测器用的入口:起点因取整压着墙时从退开的点出发,再走与服务端同一份滑墙。
+ * 目标按轴取:要动的那一轴仍走到原目标(往外走不少走),不动的那一轴用退开后的值
+ * (否则横着走时目标还压在墙里)。站着不动什么都不改。
+ */
+export function terrainSlideOf(cellAt: CellReader): ReturnType<typeof serverSlideOf> {
+  const slide = serverSlideOf(cellAt);
+  return (x, y, nx, ny, z) => {
+    if (nx === x && ny === y) return slide(x, y, nx, ny, z);
+    const from = clearStart(x, y, z, cellAt);
+    return slide(from.x, from.y, nx === x ? from.x : nx, ny === y ? from.y : ny, z);
   };
 }

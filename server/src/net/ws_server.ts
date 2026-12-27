@@ -120,6 +120,7 @@ import { TICK_MS } from '../../../shared/types/physics.ts';
 import { ORIGINAL_VALLEY_CRAB_PINCH,type OriginalValleyCrabRings }
   from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 import { readStorefrontRequest, type StorefrontRequest } from '../systems/depot.ts';
+import { decodeTerrainFrames, encodeTerrainFrames, terrainChunkKey } from '../../../shared/net/terrain.ts';
 
 /* ═══════════════════════════ 1. 帧编解码 ═══════════════════════════ */
 
@@ -273,6 +274,45 @@ export const TERRAIN_FRAMES_PER_WINDOW = 2;
  * 而处置是断开。4 帧 ≈ 33 KB 是"立刻有地形可画"与"不打满队列"的折中。
  */
 export const TERRAIN_JOIN_BURST_FRAMES = 4;
+
+/** 因为“刚改过”而插到前面的帧;其余排队帧是进场整图的欠账。 */
+const promotedTerrainFrames = new WeakSet<Uint8Array>();
+
+/**
+ * 刚改过的区块排到进场整图欠账的前面(WS-FND-847)。
+ *
+ * 客户端套用区块时不比版本号 ⇒ 排队帧里的旧版本必须剔掉,否则后到的旧块会盖掉新方块。
+ * 每个发送窗口至少留一帧给整图欠账:插队帧连续占满窗口时,进场地图也能发完。
+ */
+export function promoteTerrainFrames(
+  fresh: readonly Uint8Array[], pending: readonly Uint8Array[], perWindow: number,
+): Uint8Array[] {
+  const freshChunks = decodeTerrainFrames(fresh);
+  const changed = new Set(freshChunks.map((t) => terrainChunkKey(t.cx, t.cy)));
+  /* 插队区按区块排队:同一块又改了 ⇒ 换成新内容、**位置不动**(Map 覆盖同键保留原次序)。
+     若挪到队尾,每轮都在改、又超出窗口容量的那些块会一直轮不到(基线已推进,不会重算)。 */
+  const urgent = new Map<string, (typeof freshChunks)[number]>();
+  const owed: Uint8Array[] = [];
+  for (const frame of pending) {
+    const chunks = decodeTerrainFrames([frame]);
+    if (promotedTerrainFrames.has(frame)) {
+      for (const t of chunks) urgent.set(terrainChunkKey(t.cx, t.cy), t);
+      continue;
+    }
+    const keep = chunks.filter((t) => !changed.has(terrainChunkKey(t.cx, t.cy)));
+    if (keep.length === chunks.length) owed.push(frame);
+    else if (keep.length > 0) owed.push(...encodeTerrainFrames(keep));
+  }
+  for (const t of freshChunks) urgent.set(terrainChunkKey(t.cx, t.cy), t);
+  const queue = encodeTerrainFrames([...urgent.values()]);
+  for (const f of queue) promotedTerrainFrames.add(f);
+  if (owed.length > 0) {
+    const at = perWindow > 1 ? Math.min(queue.length, perWindow - 1) : queue.length;
+    queue.splice(at, 0, owed[0]!);
+    queue.push(...owed.slice(1));
+  }
+  return queue;
+}
 
 /**
  * 帧超界**专用**错误类 —— 运输层据此回 **1009**(message too big),
@@ -1589,9 +1629,9 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
    *
    * ## 一次调用做两件事(顺序不可换)
    * ```text
-   * 1 队列为空 ⇒ 问房间要一步 delta(known = 本连接的基线)
-   *    - 没有变化 ⇒ frames 为空 ⇒ 直接返回(这一轮一个字节都不发)
-   *    - 有变化   ⇒ 帧入队,**基线此刻推进**(帧已确定,不会"重编一份更新的")
+   * 1 问房间要一步 delta(known = 本连接的基线);队列没发完也问(WS-FND-847)
+   *    - 没有变化 ⇒ 不入新帧,排着的照发(队列也空 ⇒ 这一轮一个字节都不发)
+   *    - 有变化   ⇒ 帧入队(队列非空则排到整图欠账前面),**基线此刻推进**(帧已确定,不会"重编一份更新的")
    * 2 从队列头最多取 maxFrames 帧发出去
    * ```
    * ## 为什么基线必须在**入队**时推进(而不是发完之后)
@@ -1611,21 +1651,30 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
        本来就是可选的(理由见它的 docblock)。 */
     if (typeof delta !== 'function') return 0;
 
-    if (c.terrainPending.length === 0) {
-      let out: { frames: Uint8Array[]; versions: Record<string, number> };
+    /* ★ WS-FND-847:队列没发完时**也要问**这一步的变更。
+       进场时整张图要排好几秒,期间刚放下的方块若等队列清空才算,玩家约 6 秒看不到它,
+       而服务端已经按它挡人 ⇒ 往上走被逐帧拉回(2026-12-27 触屏实测)。 */
+    let out: { frames: Uint8Array[]; versions: Record<string, number> } | null = null;
+    try {
+      out = delta.call(opts.room, c.terrainKnown, c.userId ?? undefined);
+    } catch (e) {
+      /* 与 `step` 抛错同一取舍:地形这一条**断了**不该拖垮快照通道 ⇒
+         计数 + 日志 + 本轮不算新变更(不关连接);已经排队的帧照发。 */
+      terrainErrors += 1;
+      log('terrain', `terrainDeltaFor 抛错(本轮不下发地形):${(e as Error).message}`);
+    }
+    if (out !== null && out.frames.length > 0) {
       try {
-        out = delta.call(opts.room, c.terrainKnown, c.userId ?? undefined);
+        c.terrainPending = c.terrainPending.length === 0
+          ? out.frames.slice()
+          : promoteTerrainFrames(out.frames, c.terrainPending, maxFrames);
+        /* ★ 基线推进(理由见上面那段"为什么在入队时")。 */
+        c.terrainKnown = out.versions;
       } catch (e) {
-        /* 与 `step` 抛错同一取舍:地形这一条**断了**不该拖垮快照通道 ⇒
-           计数 + 日志 + 本轮不发(不关连接)。 */
+        /* 基线不推进 ⇒ 队列发完后这批变更会重新算出来,不会丢。 */
         terrainErrors += 1;
-        log('terrain', `terrainDeltaFor 抛错(本轮不下发地形):${(e as Error).message}`);
-        return 0;
+        log('terrain', `地形队列插队失败(保持原队列):${(e as Error).message}`);
       }
-      if (out.frames.length === 0) return 0;
-      c.terrainPending = out.frames.slice();
-      /* ★ 基线推进(理由见上面那段"为什么在入队时")。 */
-      c.terrainKnown = out.versions;
     }
 
     let sent = 0;
