@@ -1533,7 +1533,7 @@ export function boot(container: HTMLElement): BootHandle {
       if (!key.startsWith('player:')) continue;
       const id = key.slice('player:'.length);
       const who = authority.state.players.find((q) => q.id === id);
-      const nm = who === undefined || who.name === '' || who.name === who.id ? '旅人' : who.name;
+      const nm = who === undefined ? '旅人' : who.name === '' || who.name === who.id ? `旅人·${who.id.slice(-4)}` : who.name;
       placeNameplate(key, nm, 'player', sp);
     }
     /* ★ WS-FND-331:怪头顶名字 + 血条。排在「你 / NPC / 其他玩家」之后入队 ⇒ 同一个队列、同一套防重叠 / 夹屏 / 快捷栏下沿,

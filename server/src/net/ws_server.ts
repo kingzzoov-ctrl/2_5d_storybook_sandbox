@@ -2765,7 +2765,7 @@ function onMove(c: WsConn, userId: string | null, msg: {
    *   卡住,单连接积压由 `BACKPRESSURE_DISCONNECT_STRIKES` 卡住 ⇒
    *   "广播集大小"与"每条连接的排队量"都不再是无界的。
    * ``` */
-  const timer = setInterval(() => {
+  const broadcastFrame = (send: boolean): void => {
     /* ★ WS-FND-161(P1-3):**每一帧**先核对席位 —— 被踢者从下一帧起就不再收帧。
        ⚠️ 放在 `step()` 之前:否则被踢者还会多收本帧(而"下一帧"是判据的口径)。 */
     syncSubscriptions();
@@ -2780,11 +2780,14 @@ function onMove(c: WsConn, userId: string | null, msg: {
           if(actorId!==null)readers.push({actorId,seatUse});
         }
       }
-      payload=readers.length===0?opts.room.step(prevState):opts.room.step(prevState,readers);
+      const base=send?prevState:null;
+      payload=readers.length===0?opts.room.step(base):opts.room.step(base,readers);
     } catch (e) {
       log('step', `step 抛错:${(e as Error).message}`);
       return;
     }
+    /* 补帧到此为止:世界已推进,`prevState` 不动 ⇒ 下一次下发的差量从上次发出的状态算起。 */
+    if (!send) return;
     if (payload.byteLength > 0) {
       /* ★★ D-14:包头那 4 字节 ack 是**每连接**的量,而 `step()` 只算一次、
          一份字节要发给所有人 ⇒ 逐连接重写它(拷贝,不动 `payload` 本体)。 */
@@ -2868,6 +2871,26 @@ function onMove(c: WsConn, userId: string | null, msg: {
     try { prevState = opts.room.cloneState(); } catch { prevState = null; }
     /* ★ 0 字节 ⇒ 上面整段跳过(契约 §12.3):
        不重试、不补发 —— 那会改变协议语义。 */
+  };
+  /* ★ WS-FND-880:定时器迟到欠下的帧要补上。反作弊按房间帧数发移动额度(每帧一包),客户端按墙钟发包,
+     而 `setInterval` 迟到后不补拍 ⇒ 房间帧少于客户端包数 ⇒ 诚实玩家被判超限。
+     (四客户端 240 秒实测:各发约 7670 包,循环只跑 7398 次,每人 214~289 次 `AC_REJECTED`。)
+     补的帧**只推进世界、不下发**,本次回调末尾那一帧的差量一次带齐:连发会让卡顿的连接
+     一口气吃满 `BACKPRESSURE_DISCONNECT_STRIKES` 被踢。
+     两道上限:欠账最多记 `MAX_FRAME_CATCHUP` 帧(长停顿不追几百帧);一次回调里补帧约花满一个帧长
+     就停(单帧本身就慢时不能越补越久、把上行一直堵着)。提前触发最多抵一帧。 */
+  const MAX_FRAME_CATCHUP = 8;
+  let owedMs = 0;
+  let lastFrameAtMs = performance.now();
+  const timer = setInterval(() => {
+    const nowMs = performance.now();
+    owedMs = Math.max(-frameMs, Math.min(owedMs + nowMs - lastFrameAtMs - frameMs, MAX_FRAME_CATCHUP * frameMs));
+    lastFrameAtMs = nowMs;
+    while (owedMs >= frameMs && performance.now() - nowMs < frameMs) {
+      owedMs -= frameMs;
+      broadcastFrame(false);
+    }
+    broadcastFrame(true);
   }, frameMs);
   if (typeof timer.unref === 'function') timer.unref();
 
