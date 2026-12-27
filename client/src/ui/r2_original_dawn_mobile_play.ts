@@ -28,6 +28,39 @@ const mountings=new WeakSet<HTMLElement>();
 const sides=['up','right','down','left'] as const;
 const arrows=Object.freeze({up:'↑',right:'→',down:'↓',left:'←'});
 const names=Object.freeze({up:'上',right:'右',down:'下',left:'左'});
+type BoardCell=readonly [number,number];
+
+// The current selected scene describes map cells, not body clearance or a
+// granted action. Seek only a cardinal line of displayed empty dry cells
+// to a present marker's neighboring cell, never through the marker itself.
+function dryBoardReference(scene:OriginalDawnScene,site:OriginalDawnSite):readonly BoardCell[]|null{
+  const target=scene.sites.find(p=>p.site===site);
+  if(!target||!scene.canAct||scene.reachable.includes(site))return null;
+  const width=ORIGINAL_DAWN_WIDTH,height=ORIGINAL_DAWN_HEIGHT;
+  const inside=(x:number,y:number)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x<width&&y<height;
+  const dry=(x:number,y:number)=>inside(x,y)&&scene.terrain[y*width+x]==='d';
+  const x=Math.floor(scene.x),y=Math.floor(scene.y);
+  if(!dry(x,y)||!inside(target.x,target.y))return null;
+  const marker=scene.terrain[target.y*width+target.x];
+  if(marker!=='r'&&marker!=='o')return null;
+  const start=y*width+x,queue=[start],prior=new Map<number,number|null>([[start,null]]);
+  const steps=[[0,-1],[1,0],[0,1],[-1,0]] as const;
+  for(let head=0;head<queue.length;head++){
+    const at=queue[head]!,cx=at%width,cy=Math.floor(at/width);
+    if(Math.abs(cx-target.x)+Math.abs(cy-target.y)===1){
+      const cells:BoardCell[]=[];
+      for(let i:number|null=at;i!==null;i=prior.get(i)??null)
+        cells.push(Object.freeze([i%width,Math.floor(i/width)] as const));
+      return Object.freeze(cells.reverse());
+    }
+    for(const [dx,dy]of steps){
+      const nx=cx+dx,ny=cy+dy,n=ny*width+nx;
+      if(!dry(nx,ny)||prior.has(n))continue;
+      prior.set(n,at);queue.push(n);
+    }
+  }
+  return null;
+}
 
 export type OriginalDawnOwnExitObservation='saving'|OriginalFormalOwnExitStatus;
 export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,path:string,onTerminal?:()=>void,
@@ -66,6 +99,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     walk=new Map<OriginalDawnDirection,HTMLButtonElement>(),seen=new Set<string>();
   type Held={button:HTMLButtonElement;id:number;direction:OriginalDawnDirection};
   let epoch:string|null=null,latest:OriginalDawnScene|null=null,held:Held|null=null,dead=false;
+  let referenceScene:OriginalDawnScene|null=null,referenceTimer:number|undefined;
   let sceneSeq=0,inputSeq=0,waiting:Readonly<{seq:number;op:'move'|OriginalDawnInteraction}>|null=null;
   let pump:number|undefined,confirmTimer:number|undefined;
   let exitOffer:string|null=null,exitPending:string|null=null,exitSpent=false,exitTimer:number|undefined;
@@ -90,6 +124,27 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   function clearPending(){
     waiting=null;
     if(confirmTimer!==undefined){w.clearTimeout(confirmTimer);confirmTimer=undefined;}
+  }
+  function clearReference(){
+    referenceScene=null;
+    if(referenceTimer!==undefined){w.clearTimeout(referenceTimer);referenceTimer=undefined;}
+  }
+  function hideReference(){
+    const shown=referenceScene!==null;
+    clearReference();
+    if(shown)draw();
+  }
+  function refreshReference(scene:OriginalDawnScene|null){
+    clearReference();
+    if(!scene?.canAct||!epoch||waiting!==null||exitPending!==null||d.hidden||!d.hasFocus()||
+        socket.readyState!==w.WebSocket.OPEN||shownActions(scene).length===0)return;
+    // A display-only time limit, not a server clock, movement or retry.
+    // A newly verified same-epoch scene can provide another reference.
+    referenceScene=scene;
+    referenceTimer=w.setTimeout(()=>{
+      if(referenceScene!==scene)return;
+      referenceTimer=undefined;referenceScene=null;draw();
+    },5000);
   }
   // The optional return target is absent when the original service does
   // not offer it. Never infer that option from carrying a letter alone.
@@ -118,9 +173,28 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     // Locations come only from the current verified scene. The marked
     // destination does not make an interaction reachable or grant it.
     const targets=options.map(op=>({op,site:ORIGINAL_DAWN_ACTION_SITE[op]}));
+    const references=referenceScene===scene&&!dead&&!d.hidden&&d.hasFocus()&&scene.canAct&&epoch!==null&&
+      waiting===null&&exitPending===null&&socket.readyState===w.WebSocket.OPEN
+      ?new Map(targets.map(({op,site})=>[op,dryBoardReference(scene,site)] as const)):null;
     for(let y=0;y<ORIGINAL_DAWN_HEIGHT;y++)for(let x=0;x<ORIGINAL_DAWN_WIDTH;x++){
       const k=scene.terrain[y*ORIGINAL_DAWN_WIDTH+x] as keyof typeof tones;
       paint.fillStyle=tones[k];paint.fillRect(x*tile,y*tile,tile,tile);
+    }
+    if(references){
+      // Add a schematic reference below the existing site marks and player.
+      // The original canvas terrain and every action control stay unchanged.
+      paint.save();paint.lineWidth=3;paint.setLineDash([5,4]);
+      for(const [op,line]of references){
+        if(!line||line.length<2)continue;
+        paint.strokeStyle=op==='return-post'?'#9ce9ef':'#ffdb73';
+        paint.beginPath();
+        line.forEach(([x,y],i)=>{
+          if(i===0)paint.moveTo((x+.5)*tile,(y+.5)*tile);
+          else paint.lineTo((x+.5)*tile,(y+.5)*tile);
+        });
+        paint.stroke();
+      }
+      paint.restore();
     }
     for(const point of scene.sites){
       const x=(point.x+.5)*tile,y=(point.y+.5)*tile;
@@ -145,14 +219,23 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       const point=scene.sites.find(p=>p.site===site);
       const mark=op==='return-post'?'◆':'●';
       if(!point)return verbWords[op]+'地点待核';
-      return mark+' '+siteWords[site]+'（'+point.x+'，'+point.y+'）'+verbWords[op];
+      const label=mark+' '+siteWords[site]+'（'+point.x+'，'+point.y+'）'+verbWords[op];
+      if(!references)return label;
+      if(scene.reachable.includes(site))return label+' · 本次原帧标为可操作';
+      const line=references.get(op);
+      if(!line)return label+' · 图上邻格路线待核';
+      if(line.length===1)return label+' · 已在图上邻格，实际操作仍待核';
+      const a=line[0]!,b=line[1]!,direction:OriginalDawnDirection=
+        b[0]>a[0]?'right':b[0]<a[0]?'left':b[1]>a[1]?'down':'up';
+      return label+' · 图上下一格向'+names[direction]+'（参考 '+(line.length-1)+' 格）';
     });
-    foot.textContent='我在（'+Math.floor(scene.x)+'，'+Math.floor(scene.y)+'）。'+destinations.join(' 或 ');
+    foot.textContent='我在（'+Math.floor(scene.x)+'，'+Math.floor(scene.y)+'）。'+destinations.join(' 或 ')+
+      (references&&targets.length?'。虚线仅为这次图面空干格的参考，不保证实际通行；移动和操作以原服务为准。':'');
     renderControls();
   }
   function clear(text:string){
     epoch=null;latest=null;sceneSeq=inputSeq=0;exitOffer=null;
-    cancelHold();clearPending();draw();info.textContent=text;
+    clearReference();cancelHold();clearPending();draw();info.textContent=text;
   }
   function stop(text:string,notifyPeer=false){
     if(dead)return;
@@ -169,12 +252,13 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     if(inputSeq>=Number.MAX_SAFE_INTEGER){stop('这一连接已失效，请重新进入。',true);return;}
     const seq=++inputSeq,input:OriginalDawnInput={type:ORIGINAL_DAWN_INPUT,viewEpoch:epoch,seq,...intent};
     waiting=Object.freeze({seq,op:intent.op});
+    clearReference();
     try{socket.send(JSON.stringify(input));}
     catch{stop('连接没有送出，请重新进入。',true);return;}
     // Never retry a possibly committed interaction or keep advancing on a
     // silent connection. A verified new session can read its actual record.
     confirmTimer=w.setTimeout(()=>stop('未收到本人最新状态，已经停下。请重新进入核对记录。',true),5000);
-    renderControls();
+    draw();
   }
   saveExit.addEventListener('click',event=>{
     if(!event.isTrusted||event.currentTarget!==saveExit||dead||d.hidden||!latest?.canAct||!epoch||
@@ -183,7 +267,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     const text=originalFormalOwnExitRequest(epoch);
     if(!text)return;
     cancelHold();exitSpent=true;exitPending=epoch;reportExit('saving');
-    info.textContent='正在确认此访次的保存。';renderControls();
+    clearReference();info.textContent='正在确认此访次的保存。';draw();
     try{w.WebSocket.prototype.send.call(socket,text);}
     catch{stop(exitUnknown,true);return;}
     // A drop or a silence is not a save. End this exact peer; never resend.
@@ -281,7 +365,10 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       const outcome=frame.ack!.outcome;
       info.textContent=matched.op==='move'&&outcome==='applied'?'':outcomes[outcome];
     }else if(!waiting&&exitPending===null)info.textContent='';
-    draw();
+    // Do not retain or attach a route after an explicitly unconfirmed
+    // current command, even if that reply includes a scene snapshot.
+    const uncertain=matched!==null&&(frame.ack?.outcome==='unavailable'||frame.ack?.outcome==='not-ready');
+    refreshReference(uncertain?null:latest);draw();
   }
   function ended(event:Event){
     if(event.isTrusted&&event.currentTarget===socket)stop('连接已断开，原任务保留。');
@@ -289,9 +376,9 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   socket.addEventListener('message',receive,listener);
   socket.addEventListener('close',ended,listener);
   socket.addEventListener('error',ended,listener);
-  w.addEventListener('blur',cancelHold,listener);
+  w.addEventListener('blur',()=>{cancelHold();hideReference();},listener);
   w.addEventListener('pagehide',()=>stop('本页已离开。'),listener);
-  d.addEventListener('visibilitychange',()=>{if(d.hidden)cancelHold();},listener);
+  d.addEventListener('visibilitychange',()=>{if(d.hidden){cancelHold();hideReference();}},listener);
   draw();host.append(section);mountings.add(host);
   return Object.freeze({
     invalidate(){stop('当前角色或席位已换。');},
