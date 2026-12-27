@@ -503,6 +503,11 @@ function main(): void {
       if (current !== null && (craftLabelLink === null || craftLabelLink.session !== current ||
           craftLabelLink.epoch !== current.epoch)) {
         craftLabelLink = { session: current, epoch: current.epoch, firstWelcome: desktopCraftWelcome };
+        if (desktopCraftWelcome !== null) {
+          // Only this new physical first welcome can revisit old board absence.
+          bountyAvailable = true;
+          lastBountyPollMs = null;
+        }
       }
     },
     onState(state, detail) {
