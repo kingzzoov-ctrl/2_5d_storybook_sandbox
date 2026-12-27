@@ -1062,6 +1062,48 @@ export function confirmsOriginalOrdinaryBornChildGather(
   return confirmsOriginalOrdinaryBornChildPhase(store, conn, roomId, npcId, bornAtMs, false);
 }
 
+/** The existing #802 named incumbent, not a child or a merely matching seat.
+ * Checks exactly the old current-person token in its real native root phase. */
+export function confirmsOriginalOrdinaryAdultFinalBite(
+  store: LivingWorldStore, conn: SqlConnection, roomId: string, npcId: string, seat: string, active: boolean,
+): boolean {
+  const phase = () => ordinaryBornArchivePorts.get(store)?.strictNativeNode === true &&
+    sameBoundOrdinaryBirthPhase(store, roomId, conn, active);
+  try {
+    if (roomId !== 'play' || !phase()) return false;
+    const schema = originalNativeRetireSchema(store, conn, roomId, active);
+    if (schema === 'unknown') return false;
+    const dataVersion = conn.get('PRAGMA main.data_version', [])?.data_version;
+    const schemaVersion = conn.get('PRAGMA main.schema_version', [])?.schema_version;
+    if (typeof dataVersion !== 'number' || !Number.isSafeInteger(dataVersion) ||
+        typeof schemaVersion !== 'number' || !Number.isSafeInteger(schemaVersion)) return false;
+    const cold = schema === 'current'
+      ? ' AND NOT EXISTS (SELECT 1 FROM main.' + BORN_ARCHIVE + ' WHERE birth_npc_id=n.npc_id)' : '';
+    const select = () => conn.get("SELECT n.npc_id,n.room_id,n.stage,n.state_json,n.parents_json FROM main.npcs n" +
+      " WHERE n.npc_id=? AND n.room_id=? AND n.stage='ADULT'" +
+      ' AND NOT EXISTS (SELECT 1 FROM main.npc_genealogy WHERE npc_id=n.npc_id)' + cold, [npcId,roomId]);
+    const row = select(), actual = store.getNpc(npcId);
+    if (!row || row.npc_id !== npcId || row.room_id !== roomId || row.stage !== 'ADULT' ||
+        typeof row.state_json !== 'string' || typeof row.parents_json !== 'string' ||
+        !actual || actual.npcId !== npcId || actual.roomId !== roomId || actual.stage !== 'ADULT' ||
+        !isRecord(actual.state) || JSON.stringify(actual.state) !== JSON.stringify(JSON.parse(row.state_json)) ||
+        JSON.stringify(actual.parents) !== JSON.stringify(JSON.parse(row.parents_json))) return false;
+    const breed = actual.state.breed, life = forwardSeatLife(actual);
+    if (Object.hasOwn(actual.state,'breed') && (!isRecord(breed) || Object.hasOwn(breed,'bornAtMs') ||
+        Object.hasOwn(breed,'nativeBirthV1')) || !life ||
+        !Number.isSafeInteger(life.bornAtMs) || !Number.isSafeInteger(life.spanMs)) return false;
+    const person = forwardSeatPerson(store,actual);
+    if (!person || person.roomId !== roomId || person.seatId !== npcId ||
+        JSON.stringify([person.personId,life.generation,life.bornAtMs,life.spanMs]) !== seat) return false;
+    const again = select();
+    return again !== undefined && again.npc_id === row.npc_id && again.room_id === row.room_id &&
+      again.stage === row.stage && again.state_json === row.state_json && again.parents_json === row.parents_json &&
+      originalNativeRetireSchema(store,conn,roomId,active) === schema &&
+      conn.get('PRAGMA main.data_version',[])?.data_version === dataVersion &&
+      conn.get('PRAGMA main.schema_version',[])?.schema_version === schemaVersion && phase();
+  } catch { return false; }
+}
+
 /** The same original child proof in the native meal's actual root phase.
  * This is only a reader; neither it nor the gather proof begins a root. */
 export function confirmsOriginalOrdinaryBornChildMeal(
