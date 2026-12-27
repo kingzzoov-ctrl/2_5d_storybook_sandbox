@@ -67,6 +67,13 @@ export function screenToMap(x: number, y: number): { x: number; y: number } {
   return { x: round(y * c - x * s), y: round(x * c + y * s) };
 }
 
+/** Map displacement → stick direction. The two unit axes in screenToMap
+ * form a symmetric orthogonal matrix, so the inverse uses the same transform.
+ * This is the input direction, not the pitch-compressed screen displacement. */
+export function mapToStick(dx: number, dy: number): { x: number; y: number } {
+  return screenToMap(dx, dy);
+}
+
 /** 相机前向(由相机指向焦点),即偏移方向取反后归一化 */
 export function cameraForwardVector(): Vec3 {
   const d = cameraOffsetDirection();

@@ -10,6 +10,8 @@ import * as THREE from 'three';
 
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { buildOrthographicCamera } from '../client/src/three/stage_assembly.ts';
+import { mapToStick } from '../client/src/stage/assembly_math.ts';
+import { planHuntBearing } from '../client/src/ui/mainline_hud.ts';
 import { InputSource } from '../client/src/net/input.ts';
 import { AnalogStick } from '../client/src/net/joystick.ts';
 import { stripCommentsForAudit } from '../server/src/combat/wiring_ledger.ts';
@@ -89,6 +91,38 @@ test('FND844-4 主程序把键盘和摇杆两个换算都打开了', () => {
   const main = stripCommentsForAudit(readFileSync(new URL('../client/src/main.ts', import.meta.url), 'utf8'));
   ok(/\binput\.screenRelative\s*=\s*true\b/.test(main), '键盘换算要打开');
   ok(/\bstick\.screenRelative\s*=\s*true\b/.test(main), '摇杆换算要打开');
+});
+
+const hunt = { step: 5, stepId: 'hunt', done: false, progress: 4 / 6 };
+const player = { x: 18, y: 20, hp: 10 };
+const slime = { id: 'mob_slime_green#1', mobId: 'mob_slime_green', x: 21, y: 24, hp: 90, tameOwnerId: '' };
+
+test('FND844-5 狩猎八向按实机键位推回地图，方向与目标位移一致', () => {
+  for (const [keys, arrow] of [['d','→'],['ds','↘'],['s','↓'],['sa','↙'],['a','←'],['aw','↖'],['w','↑'],['wd','↗']] as const) {
+    const input = new InputSource();
+    input.screenRelative = true;
+    for (const key of keys) input.press(key);
+    const { moveX, moveY } = input.nextCmd();
+    const mob = { ...slime, x: player.x + moveX * 10, y: player.y + moveY * 10 };
+    const line = planHuntBearing(hunt, player, [mob], null, true, mapToStick);
+    ok(line?.text.includes(arrow) === true && line.text.includes('点选') && !line.done, '摇杆方向 ' + arrow);
+  }
+});
+
+test('FND844-6 只引导当前活野怪，选中优先，离场与换步撤掉方向', () => {
+  const boar = { ...slime, id: 'mob_boar#2', mobId: 'mob_boar', x: 28 };
+  const enemies = [boar, slime];
+  const line = planHuntBearing(hunt, player, enemies, null, false, mapToStick);
+  ok(line?.text.includes('甜莓果冻怪') === true && line.text.includes('约5格') && line.text.includes('空格'), '最近一只');
+  ok(planHuntBearing(hunt, player, enemies, boar.id, true, mapToStick)?.text.includes('野猪') === true, '保留玩家选中');
+  eq(planHuntBearing(hunt, player, enemies, 'boss:other', true, mapToStick), null, '不覆盖其他选择');
+  eq(planHuntBearing(hunt, player, [], null, true, mapToStick), null, '目标离场');
+  eq(planHuntBearing(hunt, player, [{...slime,hp:0},{...boar,tameOwnerId:'u'}, {...slime,x:NaN},
+    {...slime,mobId:'mob_sheep'}], null, true, mapToStick), null, '死亡、宠物、坐标失效或非指引物种');
+  eq(planHuntBearing({...hunt,step:6,stepId:'boss'}, player, enemies, null, true, mapToStick), null, '已进入下一步');
+  eq(planHuntBearing(hunt, {...player,hp:0}, enemies, null, true, mapToStick), null, '本人倒地');
+  ok(planHuntBearing(hunt, player, [{...slime,...player}], null, true, mapToStick)?.text.includes('身旁') === true,
+    '重合时不猜方向');
 });
 
 report('WS-FND-844-screen-relative-move');
