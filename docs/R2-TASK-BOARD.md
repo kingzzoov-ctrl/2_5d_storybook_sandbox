@@ -227,7 +227,7 @@
 
 [#817](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/817) 已合：普通原 SQLite 打开及真实注入装配拒绝已标记的夜窑、潮盐、糖汐专库；只新增只读格式拒绝，未建库、启房或改变旧权限。仅静审，未运行。
 
-[#813](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/813) 已合：仅原普通真近景成年居民，同原附挂与真实本体 ID/位置取一次原狩猎感知与预约，不按同坐标首人借预约；原距离、威胁、玩家避让、经验/掉落及其他模式不变。仅静审，未运行。
+[#813](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/813) 已合：仅原普通真近景成年居民，同原附挂与真实本体 ID/位置取一次原狩猎感知与预约，不按同坐标首人借预约；原距离、威胁、玩家避让、经验/掉落及其他模式不变。仅静审，未运行。 [#1060](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1060) 已合：仅原普通自开 Node 文件房的当前近景有证在位成人，原具本人标记的狩猎预约不得由后任续打；已知失证不降旧猜票，真到场只核本人、同一原预约与期限及原距离／玩家避让，同已提交交接只撤旧待目标。不改未标、远景／孩子、原威胁与战斗伤害／经验／掉落、其他权限或地图；不声明跨进程。仅静审，未运行。
 
 [#819](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/819) 已合：仅原普通近景成年居民已保留同一只可核猎物的原预约时，随原扫描更新这只猎物的脚位；不重选、不增扫描，不改避让、经验、掉落或其他模式。仅静审，未运行。
 
@@ -473,7 +473,7 @@
   - [#289](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/289) 已合，修复 [#284](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/284) 的浏览器空房键；桌面再次欢迎撤旧按钮，到本人完整快照及本线背包才显示并刷新可做数量。触屏及其他入口未改，未跑浏览器。
 - [ ] **R2-ECO-06｜P2｜后续｜经济：渡运与糖汐烘焙。** 同批干湿、过期与拒收处理，安全返原岸、记录真实入库。只凭公仓/批次可做动态工单，不混固定章。 <a name="r2-eco-06"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-06)
   - `sol_host_1223` 执行中：K 原挂泊真实资产和同库根技术候选；运输未批。
-  - `sol_economy_1223` 执行中（只读，与挂泊分开）：核手机本人背包和柜台快照、悬赏面板刷新；头顶标记同源修复 #865 已合，继续核 #515 原货架真实持久，不改买价、库存、任务或运输权限。
+  - `sol_economy_1223` 上轮执行（只读，与挂泊分开）：核手机本人背包和柜台快照、悬赏面板刷新；头顶标记同源修复 #865 已合。`sol_economy_1227` 本轮物件 #515 原冷库存窄恢复及异常档保护已合 [#1061](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1061)，仅按 [ECO-06](R2-STEPS-ECONOMY.md#r2-eco-06) 的四类原档规则，普通两次存档间单笔与旧归档仍待核；不改买价、任务或运输权限，未运行。
   - [#298](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/298) 普通桌面键 3 只在产物真进本人背包时显示实际物名、件数；不替代投料、领取、持久或触屏修复。
   - [#308](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/308) 已合手机炼金原入口修复：只在真实本次入场、本人完整帧和本线背包就绪后允许旧操作。投炉、手取、自动取回与手机键 3 共用一次实发；真回执按已发动作认，未确认不重发或推断退款。真实重连后核本人背包再手动取回，普通桌面和其它入口不改，未做真机。
 - [ ] **R2-ECO-07｜P2｜后续｜经济：炼金和有界动态委托。** 原工位、真实扣发与掉落先接齐；AI 不直接定额度或改进度。工单基于实际库存、当班和真实履约，始终与固定任务分账。[#130](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/130) 只补原炼金室的双家具同房提示，正式制作与动态委托仍未完成。 <a name="r2-eco-07"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-07)
