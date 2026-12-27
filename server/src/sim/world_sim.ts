@@ -330,7 +330,7 @@ import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, 
    (`docs/DAMAGE-LOOP.md` D2),因为这条判定在仓库里**根本不存在**。 */
 import { losBlocked } from '../world/vision.ts';
 import type { GroundItem, GroundItemTarget, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
-import { DamageKind,BOAR_WINDUP_SEC,GINGER_ESCAPE_SEC,originalCrabPinchSerial } from '../mobs/behaviors.ts';
+import { DamageKind,BOAR_WINDUP_SEC,BOAR_CHARGE_TILES,GINGER_ESCAPE_SEC,originalCrabPinchSerial } from '../mobs/behaviors.ts';
 import { ORIGINAL_VALLEY_CRAB_PINCH as VALLEY_PINCH,type OriginalValleyCrabRing }
   from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 /* 玩家 → 生物 方向的伤害管线(task-33 接线)。
@@ -2453,6 +2453,7 @@ export class WorldSim {
       consumeGroundStack: (itemId, target) => this.consumeGroundStack(itemId, target),
       prepareOriginalNativeSlimeBerryTurn:life=>this.prepareOriginalNativeSlimeBerryTurn(life),
       keepOriginalNativeBoarWindupOrigin:life=>this.keepOriginalNativeBoarWindupOrigin(life),
+      keepOriginalNativeBoarChargeOrigin:life=>this.keepOriginalNativeBoarChargeOrigin(life),
       setFloor: (x, y, floor) => {
         /* 写 FLOOR 层。用 `setCell` 而非直接改 tile —— 后者会绕过水位投影。 */
         this.setCell(Math.floor(x), Math.floor(y), { floor });
@@ -3478,6 +3479,16 @@ export class WorldSim {
   /** The original ordinary native Boar's own already running stationary
    * windup, before the host advances this same life's old base FSM. */
   private keepOriginalNativeBoarWindupOrigin(life:MobRuntime):boolean {
+    return this.keepOriginalNativeBoarAuthoredOrigin(life,1);
+  }
+
+  /** The independently selected original in-flight straight charge. It
+   * retains the original starting point for the existing locked step. */
+  private keepOriginalNativeBoarChargeOrigin(life:MobRuntime):boolean {
+    return this.keepOriginalNativeBoarAuthoredOrigin(life,2);
+  }
+
+  private keepOriginalNativeBoarAuthoredOrigin(life:MobRuntime,phase:1|2):boolean {
     try {
       const {grid,mobHost,physics,campList,campSeats}=this,window=this.originalNativeSlimeBerryFrame;
       const cd=life.mem.chargeCd??0,stun=life.mem.selfStun??0;
@@ -3487,9 +3498,10 @@ export class WorldSim {
           this.privateSaltT3T4NoKillSettlement||!campList||campSeats.length!==campList.length||
           !Number.isSafeInteger(this.frameCount)||this.frameCount<0||!tickDueAtRate(this.frameCount,MOB_AI_RATE_HZ)||
           life.def.id!=='mob_boar'||life.def.biome!=='MEADOW'||life.def.behavior!==MobBehavior.HOSTILE||
-          !life.alive||!Number.isFinite(life.hp)||life.hp<=0||life.mem.phase!==1||
-          !Number.isFinite(life.mem.windup)||life.mem.windup<=0||life.mem.windup>BOAR_WINDUP_SEC||
-          !Number.isFinite(life.mem.lockDeg)||
+          !life.alive||!Number.isFinite(life.hp)||life.hp<=0||life.mem.phase!==phase||
+          (phase===1&&(!Number.isFinite(life.mem.windup)||life.mem.windup<=0||life.mem.windup>BOAR_WINDUP_SEC))||
+          (phase===2&&(life.mem.charging!==1||!Number.isFinite(life.mem.travel)||
+            life.mem.travel<0||life.mem.travel>=BOAR_CHARGE_TILES))||!Number.isFinite(life.mem.lockDeg)||
           !Number.isFinite(cd)||cd>0||!Number.isFinite(stun)||stun>0||life.fsm.homing||life.fsm.id!==life.id||
           this.mobBiome.get(life.id)!=='MEADOW'||!this.aoi.activeMobs.has(life.id)||this.playerIds.has(life.id)||
           mobHost.runtimeOf!==MobHost.prototype.runtimeOf||mobHost.runtimeOf(life.id)!==life||
