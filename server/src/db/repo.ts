@@ -2767,6 +2767,30 @@ export function observePlayerLedger(db: DbLike, userId: string): PlayerLedgerObs
     : (empty ? 'tolerated-empty' : 'tolerated-positive');
   return { kind, ledger };
 }
+/** Pure original one-delivery/one-reward projection. The real caller still
+ * owns the native file, checkpoint, actor, AC legs and transaction. No SQL
+ * or source grant is performed here; preserve the checkpoint's metadata. */
+export function originalNativeBountyBagDelta(raw:string,held:ReadonlyMap<number,number>,total:number,
+    delivery:Readonly<{itemId:number;count:number}>,reward:Readonly<{itemId:number;count:number}>){
+  const safe=(n:number)=>Number.isSafeInteger(n)&&n>=0;
+  const pre=parsePlayerLedger(raw);
+  if(!pre||!isCanonicalStoredPlayerLedger(raw,pre)||!safe(total)||pre.total!==total||
+     pre.counts.size!==held.size||[...held].some(([id,n])=>!safe(id)||id===0||!safe(n)||n===0||pre.counts.get(id)!==n)||
+     ![delivery.itemId,delivery.count,reward.itemId,reward.count].every(n=>safe(n)&&n>0))return undefined;
+  const counts=new Map(pre.counts),left=(counts.get(delivery.itemId)??0)-delivery.count;
+  if(!safe(left))return undefined;
+  if(left===0)counts.delete(delivery.itemId);else counts.set(delivery.itemId,left);
+  const received=(counts.get(reward.itemId)??0)+reward.count,afterTotal=total-delivery.count+reward.count;
+  if(!safe(received)||!safe(afterTotal))return undefined;
+  counts.set(reward.itemId,received);
+  if(counts.size>PLAYER_LEDGER_ITEM_MAX||[...counts.values()].reduce((n,v)=>n+v,0)!==afterTotal)return undefined;
+  const ser=serializePlayerLedger({...pre,counts,total:afterTotal},ordinaryFinaleTownReads.get(pre));
+  const after=parsePlayerLedger(ser.json);
+  if(ser.dropped!==0||!after||!isCanonicalStoredPlayerLedger(ser.json,after)||after.total!==afterTotal||
+     after.counts.size!==counts.size||[...counts].some(([id,n])=>after.counts.get(id)!==n))return undefined;
+  return {json:ser.json,counts,total:afterTotal};
+}
+
 /* ═══════════ 17. 房间系统台账(WS-FND-165:结算幂等跨进程)═══════════
  *
  * ## 修前形态(B1 审计实测)
