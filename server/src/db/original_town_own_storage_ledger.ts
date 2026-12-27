@@ -6,6 +6,8 @@ import { ORIGINAL_TOWN_OWN_STORAGE,originalTownStorageRef,originalTownStorageRev
   type OriginalTownOwnStorageRequest,type OriginalTownOwnStorageRow } from '../../../shared/types/r2_original_town_own_storage.ts';
 
 export const ORIGINAL_TOWN_STORAGE_LEDGER_KEY='$town513';
+// Reserved only for the selected native play room's durable lifecycle guard.
+export const ORIGINAL_TOWN_STORAGE_GENERATION_EVENT_KIND='ORIGINAL_TOWN_513_GENERATION_V1';
 type Mutation=Extract<OriginalTownOwnStorageRequest,{op:'STORE'|'TAKE'}>;
 export type OriginalTownStorageBasis=Readonly<{storageId:string;source:string}>;
 export type OriginalTownStorageReceipt=readonly [ref:string,op:'STORE'|'TAKE',itemId:number,delta:number,beforeRev:number];
@@ -22,6 +24,20 @@ const whole=(n:unknown,min:number,max=Number.MAX_SAFE_INTEGER):n is number=>
   typeof n==='number'&&Number.isSafeInteger(n)&&n>=min&&n<=max;
 const id=(n:unknown):n is number=>whole(n,1)&&ITEM_BY_ID.has(n);
 const sourceId=(s:unknown):s is string=>typeof s==='string'&&s.length===64&&/^[0-9a-f]{64}$/.test(s);
+
+/** Pure lifecycle record. The nonce and file seal identify a generation,
+ * never mint a native owner, room, terrain, reset or storage right. */
+export type OriginalTownStorageGeneration=readonly [version:1,nonce:string,fileSeal:string,state:'active'|'retiring'];
+export function readOriginalTownStorageGeneration(raw:unknown):OriginalTownStorageGeneration|null{
+  if(typeof raw!=='string')return null;
+  try{
+    const g:unknown=JSON.parse(raw);
+    if(!Array.isArray(g)||g.length!==4||g[0]!==1||!sourceId(g[1])||!sourceId(g[2])||
+       (g[3]!=='active'&&g[3]!=='retiring')||JSON.stringify(g)!==raw)return null;
+    return Object.freeze([1,g[1],g[2],g[3]] as const);
+  }catch{return null;}
+}
+
 
 function readWire(raw:unknown):OriginalTownStorageWire|null{
   if(!Array.isArray(raw)||raw.length!==6)return null;
