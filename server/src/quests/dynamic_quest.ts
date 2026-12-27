@@ -45,7 +45,7 @@ import {
   estimateDifficulty, minPlayerLevelForDifficulty, normalizeStacks, tierOfValue, validateReward,
   type RewardReject, type ValuationReject,
 } from './valuation.ts';
-import { nativeBountySettlementPending, type NativeBountyAttempt, type NativeBountyOutcome }
+import { fitsOriginalNativeBountyDeliveryNet, nativeBountySettlementPending, type NativeBountyAttempt, type NativeBountyOutcome }
   from './native_bounty_recovery.ts';
 
 /* ═════════════════════ 1. 数据口径 ═════════════════════ */
@@ -431,8 +431,8 @@ function repairPlayerBag(
  * 非持久／旧宿主沿旧修复。原生普通文件中的单条采交单只在核到了本次提交或原样回滚后定案；
  * 结果不明先保原单，不凭异常反向改玩家物品，也不自动重发或退款。
  *
- * `INVENTORY_FULL` 是保守的:预检在收走交付物之前做,所以「背包刚好被交付物占满、收走后其实放得下」
- * 也会被拒 —— 宁可让玩家腾一格再来,也不在端口不可回滚的前提下赌「收走之后放得下」。
+ * 普通预检仍在收走交付物之前。仅原生普通文件本人的原单条采交单，在原扣、发两段容量
+ * 都确证且仍能取得原托管冷证时，才可越过「扣前放不下」的保守拒绝。
  */
 export function turnIn(
   store: LivingWorldStore,
@@ -465,8 +465,22 @@ export function turnIn(
       for (const s of delivery) {
         if (port.count(req.playerId, s.itemId) < s.count) return { ok: false, reason: 'MISSING_DELIVERY', itemId: s.itemId };
       }
+      let originalNetPreflight = false;
       if (escrow.items.length > 0 && !port.canReceive(req.playerId, escrow.items)) {
-        return { ok: false, reason: 'INVENTORY_FULL' };
+        // The old refusal stays for all other ports and orders.
+        const [objective] = q.objectives, [units] = delivery, [reward] = escrow.items;
+        const postedReward = q.rewards?.items?.[0];
+        if (q.sourceType !== 'NPC_DYNAMIC' || q.category !== 'GATHER_DELIVER' ||
+            !Number.isSafeInteger(q.expiresAt) || !Number.isSafeInteger(escrow.lockedAt) ||
+            escrow.lockedAt > req.nowMs || escrow.escrowId !== escrowIdOf(q.questId) ||
+            q.objectives.length !== 1 || objective?.type !== 'DELIVER_ITEM' ||
+            delivery.length !== 1 || escrow.items.length !== 1 || !units || !reward || !postedReward ||
+            escrow.gold !== 0 || q.rewards.gold !== 0 || q.rewards.xp !== 0 || q.rewards.grants?.length !== 0 ||
+            q.rewards.items.length !== 1 || postedReward.itemId !== reward.itemId || postedReward.count !== reward.count ||
+            units.itemId !== objective.itemId || units.count !== objective.count ||
+            !fitsOriginalNativeBountyDeliveryNet(native,port,q.roomId,req.playerId,units,reward))
+          return { ok: false, reason: 'INVENTORY_FULL' };
+        originalNetPreflight = true;
       }
 
       const before = new Map<number, number>();
@@ -474,6 +488,10 @@ export function turnIn(
         if (!before.has(s.itemId)) before.set(s.itemId, port.count(req.playerId, s.itemId));
       }
       guard.native=native?.prepare(q,escrow,delivery,before);
+      // The extra read is not a settlement grant. No fallback or debit
+      // for a formerly refused bag without the original native attempt.
+      if (originalNetPreflight && guard.native === undefined)
+        return { ok: false, reason: 'INVENTORY_FULL' };
       guard.before = before;
 
       for (const s of delivery) {
