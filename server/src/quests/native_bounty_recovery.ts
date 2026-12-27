@@ -3,10 +3,11 @@
  * and from the player's independent ordinary asset save.
  */
 import { randomUUID } from 'node:crypto';
-import { originalNativeLivingBountyRead } from '../db/livingworld_lazy_store.ts';
+import { hasOriginalNodeSqliteAdapter, type SqlConnection } from '../db/driver.sqlite.ts';
+import { matchesOriginalLivingBountyRead, originalNativeLivingBountyRead } from '../db/livingworld_lazy_store.ts';
 import { packNativeBountyRows, type NativeBountyKey, type NativeBountyRead, type NativeBountyRows }
   from '../db/livingworld_native_bounty_read.ts';
-import type { ItemStack, LivingWorldStore, QuestEscrowRow, QuestRow } from '../npc/livingworld_types.ts';
+import type { ItemStack, LivingWorldStore, PlayerInventoryPort, QuestEscrowRow, QuestRow } from '../npc/livingworld_types.ts';
 
 const safe=(v:unknown,min=0):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min;
 const packed=(r:Readonly<Record<string,unknown>>)=>JSON.stringify(Object.entries(r).sort(([a],[b])=>a<b?-1:a>b?1:0));
@@ -50,11 +51,53 @@ function matchingPost(pre:NativeBountyRows,after:NativeBountyRows,units:ItemStac
     packed(stock)===packed(after.stock)&&packed(relation)===packed(after.relation);
 }
 
+/** A read from the actual original room context; never part of a payload
+ * or the structural inventory-port interface. */
+export type OriginalNativeBountyNetCapacityRead = Readonly<{
+  raw:SqlConnection;room:string;actor:string;
+  fits(delivery:ItemStack,reward:ItemStack):boolean;
+}>;
+const netRoomReadOf = new WeakMap<object,OriginalNativeBountyNetCapacityRead>();
+const netPortReadOf = new WeakMap<PlayerInventoryPort,Readonly<{
+  room:OriginalNativeBountyNetCapacityRead;
+  count:PlayerInventoryPort['count'];canReceive:PlayerInventoryPort['canReceive'];
+  take:PlayerInventoryPort['take'];give:PlayerInventoryPort['give'];
+}>>();
+const originalNetOutcomeOf = new WeakMap<object,Readonly<{
+  store:LivingWorldStore;room:string;read:NativeBountyRead;
+}>>();
+
+export function bindOriginalBountyNetActionRead(context:object,read:OriginalNativeBountyNetCapacityRead):void {
+  if(read.room==='play'&&hasOriginalNodeSqliteAdapter(read.raw))
+    netRoomReadOf.set(context,read);
+}
+export function carryOriginalBountyNetActionRead(context:object,port:PlayerInventoryPort,actor:string):void {
+  const original=netRoomReadOf.get(context);
+  if(original===undefined||original.actor!==actor)return;
+  netRoomReadOf.delete(context);
+  netPortReadOf.set(port,{room:original,count:port.count,canReceive:port.canReceive,take:port.take,give:port.give});
+}
+
+/** Only the new formerly-refused path needs both exact object identities and
+ * one shared original raw. A structural port/outcome never opens it. */
+export function fitsOriginalNativeBountyDeliveryNet(native:NativeBountyOutcome|undefined,port:PlayerInventoryPort,
+    room:string,actor:string,delivery:ItemStack,reward:ItemStack):boolean {
+  try {
+    const original=native===undefined?undefined:originalNetOutcomeOf.get(native);
+    const pin=netPortReadOf.get(port);
+    if(!original||!pin||original.room!==room||pin.room.room!==room||pin.room.actor!==actor||
+       port.count!==pin.count||port.canReceive!==pin.canReceive||port.take!==pin.take||port.give!==pin.give||
+       !matchesOriginalLivingBountyRead(original.store,room,original.read,pin.room.raw))return false;
+    netPortReadOf.delete(port);
+    return pin.room.fits(delivery,reward);
+  }catch{return false;}
+}
+
 export function bindNativeBountyOutcome(store:LivingWorldStore,room:string) {
   const read=originalNativeLivingBountyRead(store);
   if(!read)return undefined;
   const pending=activeFor(read);
-  return Object.freeze({
+  const bound=Object.freeze({
     /** Later client requests are not proof of the earlier warm inventory
      * on either outcome. Only the same synchronous turn can release it. */
     held(quest:string):boolean { return pending.has(key(room,quest)); },
@@ -134,5 +177,7 @@ export function bindNativeBountyOutcome(store:LivingWorldStore,room:string) {
       });
     },
   });
+  originalNetOutcomeOf.set(bound,{store,room,read});
+  return bound;
 }
 export type NativeBountyOutcome = NonNullable<ReturnType<typeof bindNativeBountyOutcome>>;
