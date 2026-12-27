@@ -340,7 +340,7 @@
 
 **当前交付边界：** [#573](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/573)、[#574](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/574)、[#577](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/577) 是已合的受信新档原麦、播收和现场读数，并非普通玩家通关；[#586](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/586) 是已合但暂不启用的单次试转，并未磨粉。[#591](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/591)、[#596](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/596) 为草稿，不签收生产或任务链。**先做安全存档/关停，再完整交付同档前三地一条真实链，同时推进互不重叠的战斗、居民和九区内容。** 美术、测试与发布是后续阶段：美术资产暂停（不出新图、不制新件），暂不跑测试，不开放或部署。
 
-**河原当前实作边界：** [#775](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/775) J 原批五粒分签、[#786](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/786) M/N 本访两侧分别扣两麦出一粉、[#807](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/807) 本人双秤原粉 K 本地交托各自按窄批准合入，均未实际启用或运行；K 不等于装船、运输、返粉或结章。 原双磨试转及历史草稿仍不能代替真磨、原托管或本人固定章。
+**河原当前实作边界：** [#775](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/775) J 原批五粒分签、[#786](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/786) M/N 本访两侧分别扣两麦出一粉、[#807](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/807) 本人双秤原粉 K 本地交托各自按窄批准合入，均未实际启用或运行；K 不等于装船、运输、返粉或结章。 原双磨试转及历史草稿仍不能代替真磨、原托管或本人固定章。 [#1051](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1051) 已合仅新明选本人独占同档四段与原 K 托管、后续干封源码；旧选型不并迁，未实际启用或运行。
 
 ## 已勾｜范围内完成
 
@@ -460,7 +460,7 @@
   - 继续同区经济：绯樱原7实包、本人两木→两次香木板→原长餐桌的五单真实地页／包／收条，以及糖汐新同一区图的四原麦、两磨、原炉七单都按各自唯一真专档写者候审；不给货运、自动摆放、工资、章或原旧版扩权。潮盐 #108→#154 原地理候选，不把已批准 T3/T4 或旧水当生产。均未批准、合入、装房或运行。
   - 独立糖汐新保护箱候选另保真实炉后原一件 #602，北原 #513、真实屋顶与同本人干脚，以唯一冷账保管原件：本人原包 8→7、箱 0→1，明确取回原包 7→8、箱 1→0；冷账和原包同一原生根，未知不重付。原旧七单保持，保管中不封存，取回不依赖新条件模型。原七付、唯一箱、双水个人路线和同宿主原有末存已出整合候选、定向独立静审；新的游戏秤及箱盖／条件指数为显选新附件，分别只用当前真原件／真帧，不挡取回，不冒公斤、温湿或运输。未批准、合入、安装、运行。
 - [ ] **R2-ECO-04｜P1｜进行中（J／M/N／K 及干封窄项已合，未启用）｜经济：固定双磨、留种和真交托。** 原批四麦两磨，另留一粒；本人 K 只托管两张秤单对应的原粉。原设备负载和整链仍待验，不给渡票；运输、退货、正式章和普通入口不在批准范围。 <a name="r2-eco-04"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-04)
-  - `sol_economy_1227`（原经济凭据）、`sol_host_1227`（仅新私档装配）、`sol_world_1227`（原脚位与边界静审），总装：Dot｜执行中｜12 月 27 日 11:00（北京时间）｜基线 `6eab9891e752878ea12385f28416240e0760ea03`。仅限显式选择的全新原生同档、同本人同访：原 J 仍有效且原 M/N 双磨双秤已真付，才在原 K 本地交托两份原粉、保留一粒留种，之后本人原干脚与渡工原在岗时写原干封；不迁移旧档，不给运输、通行、正式章或新奖励。未勾、未合入、未启用，未运行。
+  - `sol_economy_1227`（原经济凭据）、`sol_host_1227`（仅新私档装配）、`sol_world_1227`（原脚位与边界静审），总装：Dot｜窄项源码已合 [#1051](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1051)｜主干 `f8bf1edf184ea45ebcbc00e92b26a0e874ad800e`。另有 Quest 独立静审。仅新鲜独占本人同档：当前原 J 仍有效、两原磨真付且同访第四段与两原秤逐项吻合，才在原 K 本地交托两份原粉、原包仍留一粒麦；再由本人在后续真帧、原 K 干脚与渡工原在岗条件下手动干封。原三档不迁移、不扩权，不发运输、退粉、通行、正式章或新奖励。未知先核，未交或未封不阻原安全结档；整卡未勾、未安装、未启用、未运行。
 - [ ] **R2-ECO-05｜P1｜待审｜经济：普通石刃斧。** 真 #502 两木两石出原 #201，由本人实际包对账，首磨前后同样可用，不推进固定章。无材料保留真实借具/首次领取；前置 ECO-03。 <a name="r2-eco-05"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-05)
   - `sol_economy_1223` 执行中：普通手机红砖显示，原文件版 [#709](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/709) 已合；显式内存版只在原两件黏土实扣、红砖一件入包且原陈列拒登记时补同一句说明，已独立静审并合入 [#861](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/861)，未运行。不动原配方、失败、取回或正式石刃斧整卡。 [#876](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/876) 已合原文件房 #107×2→#153×1 的双溢出保护：原扣料本可通过，但实际重算后出砖和退回黏土都已确知超容量时，先拒而不占订单、不扣料；未知、原可退、旧键盘和内存路线不变。 [#889](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/889) 补原普通文件连接上的内建空临时库兼容，保原双溢出判断，不放行附库、非空临时对象或其他模式。
   - `sol_economy_dec19`｜执行中｜12月19日 13:16（UTC+8）｜基线 #358 `41aa1e35`｜已具素材及工位但缺正常玩家操作的制作链｜未勾。
