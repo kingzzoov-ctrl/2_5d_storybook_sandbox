@@ -183,6 +183,8 @@
 
 > **普通遭遇子项已合**｜[#637](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/637) 当前真实原生实例确认已逃离时，不结算姜饼小人普通命中，不推进已有冷却水位。原视线、本人资格、其他生物、钩回与回收规则保持。只做独立静审，未运行。
 
+> 普通 V1 局部已合：[#1069](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1069) 仅原甜点奇境同一真营位正在逃跑的姜饼小人：当前原计时未结束、未逃离、实际同身体的唯一原通用圆形攻击落点确真时，不将该误近战送入原伤害结算。不改原动作、冷却、逃跑/掉糖、钩回、经验或其他生物与场景。独立静审，未运行。
+
 > 13:30 交接：普通已逃目标不结算普攻已合 #637。 未运行测试。
 
 > **原退料与原生同号候选已过静审**｜[#596](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/596) 为原退料根；[#607](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/607) 叠其上、与原章和写入回退一起保留。既有真返回不受影响，不单合、未运行。
@@ -244,6 +246,8 @@
 > 普通 V1 局部已合：[#671](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/671) 只抑制甜莓果冻选中原莓那帧新发起的误近战；原已起手、动作和冷却不变。 不是夜窑战斗入口；未运行。
 
 > 普通 V1 局部已合：[#1050](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1050) 保留营地甜莓果冻怪原择果和 0.6 格判定；扫墙、拴绳与安全区限制后，同一刚体跟到同一原莓堆且仍在此距离内，才扣一件 #121 并按原上限变大。不改扑击规则、掉落、经验或 R2 入口；独立静审，未运行。
+
+> [#1067](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1067) 已修复 #1050 源码引入时漏掉的原宿主物种 AI 门控变量；仅恢复原非回家途中推进物种 AI 的旧声明，原接触、通用动作、冷却及其余源不改。静态三方复核，未运行。
 
 > 普通 V1 局部已合：[#1064](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1064) 仅原绿洲三级危险营位（tier 2）同一只实际存活黄金毒尾蝎，原 AI 同时标记潜沙、不可见与沙丘时不再进玩家可选野怪，原直击亦按无目标；出沙后回旧路径。原伏击、通用攻势、水枪原交互、私档 T4、掉落与经验不改；不证明水枪选点、沙丘美术、其他区域或 R2 入口。独立静审，未运行。
 
