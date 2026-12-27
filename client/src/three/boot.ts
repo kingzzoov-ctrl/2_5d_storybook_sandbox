@@ -61,6 +61,7 @@ import { glideNpcInto, type NpcShown } from '../stage/npc_glide.ts';
 import { NpcMark, pickNpcMark, type NpcQuestFacts } from '../stage/npc_marks.ts';
 import {
   clearMainlineY, MOB_PLATE_BAR_FILL_CSS, MOB_PLATE_BAR_TRACK_CSS, MOB_PLATE_MAX, MOB_PLATE_STYLE, NAMEPLATE_LAYER_CSS, planMobPlates,
+  stackPlateY, type PlateBox,
 } from '../stage/nameplates.ts';
 /* ★ WS-FND-269:悬赏的头顶标识折叠(纯函数在 `stage/`):静态差事与悬赏事实的四个字段每位居民都写一遍。 */
 import { foldNpcFacts, type BountyNpcFacts } from '../stage/bounty_marks.ts';
@@ -1416,7 +1417,7 @@ export function boot(container: HTMLElement): BootHandle {
   /** 本帧牌子允许出现的最低屏幕 y(快捷栏上沿);没有快捷栏 ⇒ 屏幕底。 */
   let nameplateBottomLimit = Number.POSITIVE_INFINITY;
   /** 本帧要摆的牌子;摆完统一做一次「防重叠 + 夹进屏幕」。 */
-  const nameplateQueue: { el: HTMLDivElement; x: number; y: number; me: boolean }[] = [];
+  const nameplateQueue: { el: HTMLDivElement; x: number; y: number; me: boolean; mob: boolean }[] = [];
   /**
    * 摆一块牌:返回「这一块是否真的进了本帧队列」(不在屏幕内 / 落在快捷栏后面 / 立牌不可见 ⇒ `false`)。
    * ★ WS-FND-331:怪牌的封顶按这个返回值数,被挡掉的候选不占名额,由下一只更近的补上。
@@ -1477,7 +1478,7 @@ export function boot(container: HTMLElement): BootHandle {
     }
     el.style.display = 'block';
     nameplateSeen.add(key);
-    nameplateQueue.push({ el, x, y, me: kind === 'me' });
+    nameplateQueue.push({ el, x, y, me: kind === 'me', mob: isMob });
     return true;
   };
   /** 怪立牌的格坐标(复用同一个草稿对象,`planMobPlates` 读完 x / y 就丢引用):没有立牌 / 不可见 ⇒ `null`(不画,不猜位置)。 */
@@ -1488,6 +1489,21 @@ export function boot(container: HTMLElement): BootHandle {
     mobPlatePos.x = sp.position.x;
     mobPlatePos.y = sp.position.y;
     return mobPlatePos;
+  };
+  /** 主角立牌此刻在屏幕上占的框(头顶到脚底);立牌不可见 ⇒ `null`。 */
+  const npRight = new THREE.Vector3();
+  const meBodyBox = (): PlateBox | null => {
+    if (!playerMarker.visible) return null;
+    npUp.setFromMatrixColumn(camera.matrixWorld, 1);
+    npRight.setFromMatrixColumn(camera.matrixWorld, 0);
+    const corner = (side: number, up: number): { x: number; y: number } => {
+      npVec.copy(playerMarker.position).addScaledVector(npRight, side).addScaledVector(npUp, up).project(camera);
+      return { x: ((npVec.x + 1) / 2) * window.innerWidth, y: ((1 - npVec.y) / 2) * window.innerHeight };
+    };
+    const half = playerMarker.scale.x / 2;
+    const head = corner(-half, playerMarker.scale.y * headRatioOf(playerMarker));
+    const foot = corner(half, -playerMarker.scale.y * playerMarker.center.y);
+    return { l: head.x, r: foot.x, t: head.y, b: foot.y };
   };
   const updateNameplates = (): void => {
     camera.updateMatrixWorld();
@@ -1527,19 +1543,17 @@ export function boot(container: HTMLElement): BootHandle {
       }
     }
     /* 防重叠 + 夹进屏幕:「你」先摆、位置不动;其余的牌子压到已摆的牌子上就往上错开一格,
-       横向夹进屏幕内(靠边的 NPC 不会被切掉半个字)。 */
+       横向夹进屏幕内(靠边的 NPC 不会被切掉半个字)。
+       怪牌另外还要让开主角的身体(WS-FND-891):怪牌排在队尾,摆第一块之前把主角身体算作已占,别的牌子不受影响。 */
     nameplateQueue.sort((a, b) => Number(b.me) - Number(a.me));
-    const placed: { l: number; r: number; t: number; b: number }[] = [];
+    const placed: PlateBox[] = [];
+    let meBody = meBodyBox();
     for (const q of nameplateQueue) {
+      if (q.mob && meBody !== null) { placed.push(meBody); meBody = null; }
       const w = q.el.offsetWidth || 60;
       const h = q.el.offsetHeight || 18;
       const cx = Math.min(Math.max(q.x, w / 2 + 4), window.innerWidth - w / 2 - 4);
-      let y = q.y;
-      for (let tries = 0; tries < 8; tries += 1) {
-        const hit = placed.some((r) => cx - w / 2 < r.r && cx + w / 2 > r.l && y - h < r.b && y > r.t);
-        if (!hit) break;
-        y -= h + 2;
-      }
+      let y = stackPlateY(cx, q.y, w, h, placed);
       const clearY = clearMainlineY(cx, y, w, h, mainlineRect, placed, nameplateBottomLimit);
       if (clearY === null) {
         // 两侧都放不下时移出视口而不删除节点，读屏仍能读名字，下帧还能量原尺寸。
