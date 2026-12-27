@@ -31,7 +31,7 @@
  * 全部同步;不读 `Date.now()`:迁移登记的时间由调用方的 `nowMs` 给。
  */
 
-import type { SqlConnection, SqliteDb } from './driver.sqlite.ts';
+import { hasOriginalNodeSqliteAdapter,originalOrdinaryManagedSqlScope,type SqlConnection,type SqliteDb } from './driver.sqlite.ts';
 import { LIVING_WORLD_TABLE_NAMES, migrateLivingWorld } from './livingworld_schema.ts';
 import { createSqliteLivingWorldStore } from './livingworld_sqlite_store.ts';
 import type { SqliteLivingWorldStoreOptions } from './livingworld_sqlite_store.ts';
@@ -41,7 +41,7 @@ import { createNativeBountyRead, type NativeBountyRead } from './livingworld_nat
 
 const lazyConnectionOf = new WeakMap<LivingWorldStore, SqlConnection>();
 type NativeBountyBinding={conn:SqlConnection;room:string;originalAttachment:()=>boolean;
-  file?:string|null;read?:NativeBountyRead};
+  legacyOwnCold:boolean;file?:string|null;read?:NativeBountyRead};
 const nativeBountyBindingOf = new WeakMap<LivingWorldStore,NativeBountyBinding>();
 
 /** This narrow forwarding is only for the live adult roster projection.
@@ -53,7 +53,8 @@ export function carryOriginalLivingBountyRead(base:LivingWorldStore,roster:Livin
   const delegates=['atomic','getQuest','getNpc','upsertQuest','getEscrowByQuest','adjustNpcItem',
     'deleteEscrow','getRelation','upsertRelation'] as const;
   if(delegates.every(k=>base[k]===roster[k]))
-    nativeBountyBindingOf.set(roster,{conn,room,originalAttachment});
+    nativeBountyBindingOf.set(roster,{conn,room,originalAttachment,
+      legacyOwnCold:room==='play'&&hasOriginalNodeSqliteAdapter(conn)&&originalOrdinaryManagedSqlScope(conn)===null});
 }
 function originalBountyMainFile(b:NativeBountyBinding):string|null|undefined {
   if(b.file!==undefined)return b.file;
@@ -72,6 +73,13 @@ export function originalNativeLivingBountyRead(store:LivingWorldStore):NativeBou
   const b=nativeBountyBindingOf.get(store);
   if(!b||b.conn.nativeTransactionStatusSupported!==true||originalBountyMainFile(b)===null)return undefined;
   return b.read??=(createNativeBountyRead(b.conn,b.room,()=>originalBountyMainFile(b),b.originalAttachment));
+}
+
+/** Sticky exact original native ordinary file selection, not a file/role grant.
+ * Managed/other editions keep the original settlement contract. */
+export function originalNativeLivingBountyOwnCold(store:LivingWorldStore,room:string,read:NativeBountyRead):boolean{
+  const b=nativeBountyBindingOf.get(store);
+  return b?.room===room&&b.read===read&&b.legacyOwnCold===true;
 }
 
 /** Internal identity only for the original bounty net-capacity preflight.
