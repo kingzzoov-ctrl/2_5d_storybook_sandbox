@@ -98,7 +98,7 @@
  */
 
 import { WorldSim, bindOrdinaryV1BasicWhiffGuard, bindOrdinaryV1ProgressionRead, bindOrdinaryV1TouchReviveContinuity,
-  bindOriginalOrdinaryValleyCrabPinch } from './sim/world_sim.ts';
+  bindOriginalOrdinaryValleyCrabPinch,bindOriginalOrdinaryNativeAutoSoil } from './sim/world_sim.ts';
 /* ★ D-06:归档口要接给世界 —— 只 import **类型**与那一个写入函数;
    世界的归档回执形状(`WorldArchiveReceipt`)与 `repo.ts` 的
    `WorldArchiveSummary` 由下面 `makeArchiveSink` 的**字段搬运**对齐
@@ -889,6 +889,11 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
       try {
         const file = ownConnection.all('PRAGMA database_list', []).find(row => row.name === 'main')?.file;
         if (typeof file === 'string' && file !== '' && file !== ':memory:') {
+          // Only the existing self-opened ordinary file's own new plants;
+          // no selection for managed, sword, memory or injected worlds.
+          if(roomId==='play'&&originalOrdinary===undefined&&deps.db===undefined&&deps.memory!==true&&
+             deps.dbPath!==':memory:'&&hasOriginalNodeSqliteAdapter(ownConnection))
+            bindOriginalOrdinaryNativeAutoSoil(host);
           bindOrdinaryV1NpcLedgerScope(runtime.state, host, host.bus);
           if(roomId==='play'&&originalOrdinary===undefined&&hasOriginalNodeSqliteAdapter(ownConnection))
             bindOriginalOrdinaryValleyCrabPinch(host);

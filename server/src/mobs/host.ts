@@ -102,6 +102,8 @@ export interface MobHostWorld {
   }>|null;
   /** Only the original ordinary native Boar's already active stationary windup. */
   keepOriginalNativeBoarWindupOrigin?(life:MobRuntime):boolean;
+  /** Only the original ordinary native Boar's already active locked-angle charge. */
+  keepOriginalNativeBoarChargeOrigin?(life:MobRuntime):boolean;
   /** 写地砖层(FLOOR)。 */
   setFloor(x: number, y: number, floor: number): void;
   /** 写物件层(OBJ,12 位)。 */
@@ -563,14 +565,15 @@ export class MobHost implements MobWorld {
            
            判据是「AI 有没有写位置」而不是「AI 属于哪一类」——
            这样新增 AI 时无需注册,也不会因为改了某个 AI 的移动而悄悄失效。 */
-        const keepBoarWindupOrigin = ai instanceof BoarAi && ai.tick === BoarAi.prototype.tick &&
-          this.world.keepOriginalNativeBoarWindupOrigin?.(rt) === true;
+        const keepBoarAuthoredOrigin = ai instanceof BoarAi && ai.tick === BoarAi.prototype.tick &&
+          (this.world.keepOriginalNativeBoarWindupOrigin?.(rt) === true ||
+           this.world.keepOriginalNativeBoarChargeOrigin?.(rt) === true);
         const fsmTarget = this.pickFsmTarget(rt);
         let fsmMoved = this.advanceFsmBase(rt, fsmTarget, dt);
-        // The old species explicitly winds up in place. Keep the FSM's
-        // timers/telegraph and return-home transition, but do not retain
-        // its base displacement in this selected old windup turn.
-        if (keepBoarWindupOrigin && !rt.fsm.homing && fsmMoved) {
+        // The old species winds up in place and then charges along its
+        // locked bearing. Keep the FSM's timers/telegraph and return-home
+        // transition, but not extra base displacement in either selected turn.
+        if (keepBoarAuthoredOrigin && !rt.fsm.homing && fsmMoved) {
           rt.x=px0;rt.y=py0;rt.fsm.x=px0;rt.fsm.y=py0;
           fsmMoved=false;
         }

@@ -330,7 +330,7 @@ import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, 
    (`docs/DAMAGE-LOOP.md` D2),因为这条判定在仓库里**根本不存在**。 */
 import { losBlocked } from '../world/vision.ts';
 import type { GroundItem, GroundItemTarget, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
-import { DamageKind,BOAR_WINDUP_SEC,GINGER_ESCAPE_SEC,originalCrabPinchSerial } from '../mobs/behaviors.ts';
+import { DamageKind,BOAR_WINDUP_SEC,BOAR_CHARGE_TILES,GINGER_ESCAPE_SEC,originalCrabPinchSerial } from '../mobs/behaviors.ts';
 import { ORIGINAL_VALLEY_CRAB_PINCH as VALLEY_PINCH,type OriginalValleyCrabRing }
   from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 /* 玩家 → 生物 方向的伤害管线(task-33 接线)。
@@ -943,6 +943,13 @@ export function bindOrdinaryV1BasicWhiffGuard(world: WorldSim, originalLegacyPla
   if(originalLegacyPlay)ordinaryV1TimedSkillLifeWorlds.add(world);
 }
 
+const originalOrdinaryNativeAutoSoilWorlds=new WeakSet<WorldSim>();
+/** Original ordinary file assembly only. Existing planting remains the
+ * sole producer; this binds no soil, actor, item or world entry. */
+export function bindOriginalOrdinaryNativeAutoSoil(world:WorldSim):void{
+  if(Object.getPrototypeOf(world)===WorldSim.prototype&&world.roomId==='play'&&world.sizeCells===512&&world.playerCount===0)
+    originalOrdinaryNativeAutoSoilWorlds.add(world);
+}
 const originalValleyCrabWorlds=new WeakSet<WorldSim>();
 /** Original ordinary named-file assembly only. This installs no room, action,
  * alternate biology, progression, or reward. */
@@ -2446,6 +2453,7 @@ export class WorldSim {
       consumeGroundStack: (itemId, target) => this.consumeGroundStack(itemId, target),
       prepareOriginalNativeSlimeBerryTurn:life=>this.prepareOriginalNativeSlimeBerryTurn(life),
       keepOriginalNativeBoarWindupOrigin:life=>this.keepOriginalNativeBoarWindupOrigin(life),
+      keepOriginalNativeBoarChargeOrigin:life=>this.keepOriginalNativeBoarChargeOrigin(life),
       setFloor: (x, y, floor) => {
         /* 写 FLOOR 层。用 `setCell` 而非直接改 tile —— 后者会绕过水位投影。 */
         this.setCell(Math.floor(x), Math.floor(y), { floor });
@@ -3471,6 +3479,16 @@ export class WorldSim {
   /** The original ordinary native Boar's own already running stationary
    * windup, before the host advances this same life's old base FSM. */
   private keepOriginalNativeBoarWindupOrigin(life:MobRuntime):boolean {
+    return this.keepOriginalNativeBoarAuthoredOrigin(life,1);
+  }
+
+  /** The independently selected original in-flight straight charge. It
+   * retains the original starting point for the existing locked step. */
+  private keepOriginalNativeBoarChargeOrigin(life:MobRuntime):boolean {
+    return this.keepOriginalNativeBoarAuthoredOrigin(life,2);
+  }
+
+  private keepOriginalNativeBoarAuthoredOrigin(life:MobRuntime,phase:1|2):boolean {
     try {
       const {grid,mobHost,physics,campList,campSeats}=this,window=this.originalNativeSlimeBerryFrame;
       const cd=life.mem.chargeCd??0,stun=life.mem.selfStun??0;
@@ -3480,9 +3498,10 @@ export class WorldSim {
           this.privateSaltT3T4NoKillSettlement||!campList||campSeats.length!==campList.length||
           !Number.isSafeInteger(this.frameCount)||this.frameCount<0||!tickDueAtRate(this.frameCount,MOB_AI_RATE_HZ)||
           life.def.id!=='mob_boar'||life.def.biome!=='MEADOW'||life.def.behavior!==MobBehavior.HOSTILE||
-          !life.alive||!Number.isFinite(life.hp)||life.hp<=0||life.mem.phase!==1||
-          !Number.isFinite(life.mem.windup)||life.mem.windup<=0||life.mem.windup>BOAR_WINDUP_SEC||
-          !Number.isFinite(life.mem.lockDeg)||
+          !life.alive||!Number.isFinite(life.hp)||life.hp<=0||life.mem.phase!==phase||
+          (phase===1&&(!Number.isFinite(life.mem.windup)||life.mem.windup<=0||life.mem.windup>BOAR_WINDUP_SEC))||
+          (phase===2&&(life.mem.charging!==1||!Number.isFinite(life.mem.travel)||
+            life.mem.travel<0||life.mem.travel>=BOAR_CHARGE_TILES))||!Number.isFinite(life.mem.lockDeg)||
           !Number.isFinite(cd)||cd>0||!Number.isFinite(stun)||stun>0||life.fsm.homing||life.fsm.id!==life.id||
           this.mobBiome.get(life.id)!=='MEADOW'||!this.aoi.activeMobs.has(life.id)||this.playerIds.has(life.id)||
           mobHost.runtimeOf!==MobHost.prototype.runtimeOf||mobHost.runtimeOf(life.id)!==life||
@@ -13540,9 +13559,18 @@ export class WorldSim {
         reason: `这一格不是耕地(需要 ${WorldSim.CROP_SOIL_ID} 肥沃农田耕地,实得 ${floor})`,
       };
     }
-    return plantCropIn(this.roomSystemsState, gx, gy, cropId, matureDays);
+    const planted=plantCropIn(this.roomSystemsState, gx, gy, cropId, matureDays);
+    if(planted.ok&&originalOrdinaryNativeAutoSoilWorlds.has(this)){
+      // The original synchronous plant call has just written this actual
+      // instance on the verified #301 floor, not an old coordinate claim.
+      const plant=this.roomSystemsState.crops.get(`${gx},${gy}`);
+      if(plant&&plant.x===gx&&plant.y===gy&&plant.cropId===cropId&&plant.progress===0)
+        this.originalNativeAutoSoilCrops.add(plant);
+    }
+    return planted;
   }
 
+  private readonly originalNativeAutoSoilCrops=new WeakSet<CropCellState>();
   private readonly handHarvest = new WeakSet<CropCellState>();
 
   /** Server-only capability for an already paid Orchard planting. Keep the
@@ -13672,6 +13700,17 @@ export class WorldSim {
       }
       const input: GrowInput = {
         handHarvest: this.handHarvest,
+        ...(originalOrdinaryNativeAutoSoilWorlds.has(this)?{
+          originalAutoSoil:{
+            plants:this.originalNativeAutoSoilCrops,
+            present:(cell:CropCellState):boolean=>{
+              try{
+                return Number.isInteger(cell.x)&&Number.isInteger(cell.y)&&this.inWorld(cell.x,cell.y)&&
+                  this.grid.floorIdAt(cell.x,cell.y)===WorldSim.CROP_SOIL_ID;
+              }catch{return false;}
+            },
+          },
+        }:{}),
         dayFraction: frac,
         night: this.isNightNow(),
         weather: this.weatherNow,

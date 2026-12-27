@@ -270,6 +270,9 @@ export interface GrowInput {
   /** Server-bound plants keep their actual object until a manual harvest.
    * Ordinary plots are never enrolled and retain the existing auto-harvest. */
   handHarvest?: WeakSet<CropCellState>;
+  /** Only positively marked new native ordinary auto crops. No coordinate
+   * lookup or generic crop recovery mints eligibility for this guard. */
+  originalAutoSoil?:Readonly<{plants:WeakSet<CropCellState>;present(cell:CropCellState):boolean}>;
   /**
    * 这一帧推进了**多少天**(0..1 之间为一次慢帧;`1` = 整整一天)。
    *
@@ -342,6 +345,10 @@ export function growCrops(st: RoomSystemsState, input: GrowInput): GrowResult {
 
   for (const [key, cell] of [...st.crops]) {
     const manual = input.handHarvest?.has(cell) === true;
+    const soil=!manual&&input.originalAutoSoil?.plants.has(cell)===true?input.originalAutoSoil:undefined;
+    // A paid ordinary auto crop stays at its actual progress without the
+    // required current floor. No added time, refund, death or harvest.
+    if(soil&&soil.present(cell)!==true)continue;
     if (manual && cell.progress === 1) continue;
     const inGreenhouse = input.isGreenhouse(cell.x, cell.y);
     const sprinkler = input.hasSprinkler(cell.x, cell.y);
@@ -401,7 +408,11 @@ export function growCrops(st: RoomSystemsState, input: GrowInput): GrowResult {
       out.matured.push(row);
       continue;
     }
-    st.crops.set(key, { ...cell, moisture, progress });
+    const next={ ...cell, moisture, progress };
+    st.crops.set(key,next);
+    // The original non-mature branch replaces the same logical plant.
+    // Retain its true instance mark only across that exact replacement.
+    soil?.plants.add(next);
   }
   if (out.grown > 0) st.growthTicks += 1;
   return out;
