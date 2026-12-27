@@ -55,6 +55,8 @@ export interface GameHudView {
   /** 触屏「点地放置」模式开着(WS-FND-484):手持行补一句「点地放置中」,让人看得出下一次轻点空地会放东西而不是攻击。
    *  可选字段,缺省 = 没开,旧调用点不用改。 */
   placeMode?: boolean;
+  /** The current own center's map chunk is not evidenced yet; no passability verdict. */
+  footTerrainUnconfirmed?: boolean;
   /** 是否在线;离线时血条位置显示连接状态 */
   online: boolean;
   /** 离线/连接中时的那句话 */
@@ -292,7 +294,7 @@ type PhoneTeaElements = {
 
 export function createGameHud(): GameHud {
   let els: {
-    meName: HTMLElement; meFill: HTMLElement; meText: HTMLElement;
+    meName: HTMLElement; meFill: HTMLElement; meText: HTMLElement; meMap: HTMLElement;
     target: HTMLElement; targetName: HTMLElement; targetFill: HTMLElement;
     prompt: HTMLElement; toast: HTMLElement;
     hotbar: HTMLElement; bagText: HTMLElement; heldText: HTMLElement; pageButton: HTMLButtonElement | null;
@@ -521,7 +523,14 @@ export function createGameHud(): GameHud {
       const teaMount = readPhoneTea !== undefined && canPlacePhoneTea !== undefined && drink !== undefined ? drink : null;
       const meContent = teaMount === null ? me : mk('', me);
       const meName = mk('font-size:14px;font-weight:700;', meContent);
-      const meFill = mk('height:100%;background:#ff7a7a;border-radius:6px;width:0;', mk(S_BAR, meContent));
+      const meBar = mk(S_BAR + 'position:relative;', meContent);
+      const meFill = mk('height:100%;background:#ff7a7a;border-radius:6px;width:0;', meBar);
+      // Reuse the existing bar's footprint without changing the HP readout,
+      // touch drink sizing or any hit target. This only overlays small text.
+      const meMap = mk('position:absolute;inset:0;text-align:center;font:700 10px/12px system-ui,sans-serif;'
+        + 'color:#fff8ec;text-shadow:0 1px 2px #3e2723,0 0 2px #3e2723;pointer-events:none;'
+        + 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;', meBar);
+      meMap.setAttribute('role','status');
       const meText = mk('font-size:12px;margin-top:3px;opacity:.9;' + (teaMount === null ? '' : 'width:max-content;white-space:nowrap;'), meContent);
       const tea = teaMount === null ? null : mountPhoneTea(me, meContent, meText, teaMount);
 
@@ -683,7 +692,7 @@ export function createGameHud(): GameHud {
         actionBtns.push(b);
       }
 
-      els = { meName, meFill, meText, target, targetName, targetFill, prompt, toast, hotbar, bagText, heldText, pageButton, actionBtns, tea };
+      els = { meName, meFill, meText, meMap, target, targetName, targetFill, prompt, toast, hotbar, bagText, heldText, pageButton, actionBtns, tea };
     },
 
     hitAt(x, y): boolean {
@@ -708,6 +717,13 @@ export function createGameHud(): GameHud {
         els.meName.textContent = `Lv.${view.me.level} ${view.me.name}`;
         els.meFill.style.width = `${(hpRatio(view.me.hp, view.me.maxHp) * 100).toFixed(1)}%`;
         els.meText.textContent = `${Math.max(0, Math.round(view.me.hp))} / ${Math.round(view.me.maxHp)}`;
+      }
+
+      const mapText = view.online && view.me !== null && view.footTerrainUnconfirmed === true ? '脚下地图待核' : '';
+      if (els.meMap.textContent !== mapText) {
+        els.meMap.textContent = mapText;
+        if (mapText !== '') els.meMap.setAttribute('aria-label','脚下地图尚未证实，画面可能保留旧图；这不是通行判定。');
+        else els.meMap.removeAttribute('aria-label');
       }
 
       if (els.tea !== null) {
