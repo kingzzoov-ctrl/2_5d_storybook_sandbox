@@ -3928,7 +3928,8 @@ export class WorldSim {
     if (bossId !== null) return this.attackBossAuthorized(playerId, bossId, opts);
 
     const rt = this.mobHost.runtimeOf(mobId);
-    if (rt === null || this.privateSaltT4ScorpionBuried(rt)) return { outcome: 'OK', hit: null, rejected: null };
+    if (rt === null || this.privateSaltT4ScorpionBuried(rt) || this.ordinaryNativeOasisScorpionBuried(rt))
+      return { outcome: 'OK', hit: null, rejected: null };
 
     /* 闸 1:AOI —— 判据是「**这个**玩家到它的距离 ≤ AOI 唤醒半径」。
      *
@@ -13237,6 +13238,33 @@ export class WorldSim {
     })===true;
   }
 
+  /** The stock ordinary Oasis camp scorpion is not a player-selectable
+   * target while its own native live AI flags say it is under the sand.
+   * Do not stop its AI, attacks, physics, or the original private T4 path. */
+  private ordinaryNativeOasisScorpionBuried(life:MobRuntime):boolean {
+    const {mobHost,physics,campList,campSeats}=this;
+    if(!ordinaryV1TimedSkillLifeWorlds.has(this)||this.roomId!=='play'||this.sizeCells!==512||
+        !this.nativeBasicWildlifeStockRandom||!this.collisionOn||!this.mobsOn||this.nativeObjAt===null||
+        this.privateSaltT3T4NoKillSettlement||!campList||campSeats.length!==campList.length||
+        !Number.isSafeInteger(this.frameCount)||this.frameCount<0||life.def.id!=='mob_scorpion'||
+        !life.alive||!Number.isFinite(life.hp)||life.hp<=0||
+        life.mem.buried!==1||life.mem.visible!==0||life.mem.sandMound!==1||
+        this.mobBiome.get(life.id)!=='OASIS'||this.playerIds.has(life.id)||
+        mobHost.runtimeOf!==MobHost.prototype.runtimeOf||mobHost.runtimeOf(life.id)!==life||
+        mobDefOf(life.id)!==life.def||life.fsm.id!==life.id)return false;
+    const body=physics.bodies.get(life.id);
+    if(!body||body.id!==life.id||![life.x,life.y,life.z,body.x,body.y,body.z].every(Number.isFinite))
+      return false;
+    const places=campList.flatMap((camp,i)=>camp.id.startsWith('camp_oasis_')&&camp.region==='oasis'&&
+      camp.biome==='OASIS'&&camp.tier===2&&camp.x===life.anchorX&&camp.y===life.anchorY?[i]:[]);
+    if(places.length!==1)return false;
+    const index=places[0]!,camp=campList[index]!,seats=campSeats[index],
+      own=seats?.filter(seat=>seat.id===life.id),seat=own?.[0];
+    return own?.length===1&&seat?.mobId===life.def.id&&
+      campSeats.every((group,i)=>i===index||!group.some(other=>other.id===life.id))&&
+      life.fsm.homeX===camp.x&&life.fsm.homeY===camp.y&&life.fsm.leash===camp.leash;
+  }
+
   /**
    * 当前**存活**生物的快照 —— 房间把它投影进 `state.wildlife` 用。
    * 独立 T4 专档中，原蝎钻沙时保留原活体及伤害，只不投成可选中的野怪。
@@ -13257,7 +13285,7 @@ export class WorldSim {
   listWildlife(): WildlifeState[] {
     const out: WildlifeState[] = [];
     for (const rt of this.mobHost.runtimes()) {
-      if (!rt.alive || this.privateSaltT4ScorpionBuried(rt)) continue;
+      if (!rt.alive || this.privateSaltT4ScorpionBuried(rt) || this.ordinaryNativeOasisScorpionBuried(rt)) continue;
       out.push({
         id: rt.id,
         mobId: rt.def.id,
