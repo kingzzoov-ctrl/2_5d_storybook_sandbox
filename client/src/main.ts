@@ -104,8 +104,11 @@ import { createPhoneRest, type PhoneRestFoot } from './ui/phone_rest.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
 import { isOwnAlchemyLabRefusal, isOwnAlchemySuccess, type AlchemySentAction } from './ui/alchemy_panel.ts';
 import { createBountyPanel } from './ui/bounty_panel.ts';
-import { parseOwnInventory } from './ui/inventory.ts';
+import { parseOwnInventory, type OwnInventorySnapshot } from './ui/inventory.ts';
 import { createMerchantShelf, type MerchantShelfOwner, type MerchantShelfPanel, type MerchantShelfView } from './ui/merchant_shelf.ts';
+import { createOriginalTownOwnStorage, type OriginalTownStoragePanel, type OriginalTownStorageView } from './ui/original_town_own_storage.ts';
+import { ORIGINAL_TOWN_OWN_STORAGE as TOWN_STORAGE, originalTownOwnStorageIntent,
+  isOriginalTownOwnStorageResult,readOriginalTownStorageInventoryProof,type OriginalTownStorageInventoryProof } from '../../shared/types/r2_original_town_own_storage.ts';
 /* ★ WS-FND-311(G27):主线指引那一行 —— 文案纯函数在 `ui/mainline_hud.ts`,DOM 在 `ui/mainline_line.ts`,数据来自服务端 `{t:'mainline'}` 帧。 */
 import { planMainlineHud } from './ui/mainline_hud.ts';
 import { mapToStick } from './stage/assembly_math.ts';
@@ -251,6 +254,9 @@ function main(): void {
   let merchantShelf: MerchantShelfPanel | undefined;
   let merchantOwner: MerchantShelfOwner | null = null;
   let paintMerchantShelf: (() => void) | undefined;
+  let originalTownStorage: OriginalTownStoragePanel | undefined;
+  let originalTownStorageWelcome: Readonly<{session:SessionHandle;epoch:number;roomId:string;actorId:string}>|null=null;
+  let originalTownStorageBag: Readonly<{owner:object;snapshot:OwnInventorySnapshot;proof:OriginalTownStorageInventoryProof|null;stillCurrent:()=>boolean}>|null=null;
   /* 自己的 playerId —— 只在 `welcome` 里拿得到。预测器要用它去 store 里
      取**权威**位置(`telegraphCenterOf` 的第二个参数)。 */
   let playerId: string | null = null;
@@ -512,6 +518,7 @@ function main(): void {
       desktopCraftWelcome = current !== null && typeof w.roomId === 'string' && w.roomId !== '' &&
         typeof w.playerId === 'string' && w.playerId !== ''
         ? { session: current, epoch: current.epoch, roomId: w.roomId, actorId: w.playerId } : null;
+      originalTownStorageWelcome=null; // A repeated welcome is not new physical own storage proof.
       // CRAFT receipts have no welcome tag. A second welcome on this physical socket cannot relabel them.
       if (current !== null && (craftLabelLink === null || craftLabelLink.session !== current ||
           craftLabelLink.epoch !== current.epoch)) {
@@ -520,15 +527,18 @@ function main(): void {
           // Only this new physical first welcome can revisit old board absence.
           bountyAvailable = true;
           lastBountyPollMs = null;
+          if(w.originalTownOwnStorage===TOWN_STORAGE.version&&desktopCraftWelcome.roomId==='play')
+            originalTownStorageWelcome=desktopCraftWelcome;
         }
       }
     },
     onState(state, detail) {
-      if (state !== 'live') desktopCraftWelcome = null;
+      if (state !== 'live') { desktopCraftWelcome = null; originalTownStorageWelcome=null; }
       // A new welcome (even on the same wire) or a departure retires prior views.
       onMobileBackpack?.(null);
       touchBountyFrames?.retire();
       events.onState?.(state, detail);
+      originalTownStorage?.update();
     },
     onInventory(inv) {
       const owner = desktopCraftWelcome;
@@ -763,6 +773,8 @@ function main(): void {
           if (inv.names !== undefined) alchemyPanel.learnNames(inv.names);
         },
         onActionResult: (r) => {
+          // Correlated selected own storage replies are never old anonymous chest actions.
+          if(originalTownStorage?.onActionResult(r)===true||isOriginalTownOwnStorageResult(r))return;
           // A failed turn-in or the original own-payment hold is not a
           // confirmed old bounty row. Hide the desktop head facts until a
           // new real LIST; the ordinary inventory stream remains unchanged.
@@ -908,7 +920,13 @@ function main(): void {
         craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
         owner.actorId === handle.store.localPlayerId;
       const snapshot = inv !== null && stillCurrent() ? parseOwnInventory(inv.items, inv.capacity, inv.names) : null;
+      originalTownStorageBag=owner!==null&&owner===originalTownStorageWelcome&&snapshot!==null&&stillCurrent()
+        ?Object.freeze({owner,snapshot,proof:readOriginalTownStorageInventoryProof(inv?.originalTownOwnStorage),stillCurrent}):null;
       handle.setMobileBackpack(snapshot !== null && stillCurrent() ? Object.freeze({ snapshot, stillCurrent }) : null);
+      // Consume this exact selected tagged full INV before a later ordinary
+      // inventory frame can replace the current snapshot; no poll or action.
+      const selectedBag=originalTownStorageBag;
+      if(selectedBag?.proof&&selectedBag.stillCurrent())originalTownStorage?.update();
     };
     onMobileBackpack(null);
   }
@@ -1383,7 +1401,7 @@ function main(): void {
       canPlacePhoneTea: (rect) => {
         if (touchBar.active !== UiPanel.NONE || handle.textInputActive() ||
             touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() ||
-            npcPanel.isOpen() || merchantShelf?.isOpen() === true) return false;
+            npcPanel.isOpen() || merchantShelf?.isOpen() === true || originalTownStorage?.isOpen()===true) return false;
         // The real canvas panels may open between the toolbar's slower polls.
         return ![rect.left, rect.right].some((x) => [rect.top, rect.bottom].some((y) => handle.uiHitAt(x, y)));
       },
@@ -1476,10 +1494,10 @@ function main(): void {
   const touchBar = createTouchBar((id: TouchButtonId): void => {
     lastTouchButton = id;
     if (id === 'attack') { attackNearest('button'); return; }
-    if (id === 'close') { merchantShelf?.close(); handle.closePanel(); return; }
+    if (id === 'close') { merchantShelf?.close(); originalTownStorage?.close(); handle.closePanel(); return; }
     const panel = panelOfButtonId(id);
     if (panel !== null) {
-      merchantShelf?.close();
+      merchantShelf?.close(); originalTownStorage?.close();
       handle.togglePanel(panel);
     }
   });
@@ -1780,6 +1798,7 @@ function main(): void {
   const onAlchemyRecoveryKey = (ev: KeyboardEvent): void => {
     // No legacy send may precede or overlap an untagged recovery collect on this new socket.
     if (touchActions.ownsRecipeSearchKey(ev.target)) return;
+    if (originalTownStorage?.ownsKey(ev.target)) return;
     if (ev.key !== '3' || !alchemyPanel.blocksLegacyBrew()) return;
     ev.preventDefault();
     ev.stopImmediatePropagation();
@@ -1904,8 +1923,8 @@ function main(): void {
       return { canAccept: fixed.canAccept || story.canAccept, canTurnIn: fixed.canTurnIn || story.canTurnIn };
     },
     touch: coarsePointer,
-    othersOpen: () => touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() || merchantShelf?.isOpen() === true,
-    onShow: () => { touchActions.close(); alchemyPanel.close(); bountyPanel.close(); merchantShelf?.close(); },
+    othersOpen: () => touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() || merchantShelf?.isOpen() === true || originalTownStorage?.isOpen()===true,
+    onShow: () => { touchActions.close(); alchemyPanel.close(); bountyPanel.close(); merchantShelf?.close(); originalTownStorage?.close(); },
     keyTarget: window,
   });
   npcPanel.mount(root);
@@ -1986,11 +2005,12 @@ function main(): void {
     merchantShelf = panel;
     panel.mount(root);
     const otherCardsOpen = () =>
-      npcPanel.isOpen() || touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() || handle.textInputActive();
+      npcPanel.isOpen() || touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() || handle.textInputActive() || originalTownStorage?.isOpen()===true;
     // Keep the three original panels' own interlock intact; coordinate this fourth card here.
     const onShelfOpened = panel.subscribeOpened.bind(panel);
     onShelfOpened(() => {
       removeMerchantEntry();
+      originalTownStorage?.close();
       handle.closePanel();
       npcPanel.close();
       touchActions.close();
@@ -1999,7 +2019,7 @@ function main(): void {
     });
     for (const card of [touchActions, alchemyPanel, bountyPanel]) {
       const onOtherCardOpened = card.subscribeOpened.bind(card);
-      onOtherCardOpened(() => panel.close());
+      onOtherCardOpened(() => { panel.close(); originalTownStorage?.close(); });
     }
 
     // Read only the room HUD's painted rectangles; no old control is repositioned.
@@ -2067,6 +2087,48 @@ function main(): void {
       };
     };
 
+    // Only the actual selected native WELCOME may paint the fixed original
+    // town #513 entry; no inference from play, old chest names or a tile alone.
+    const originalTownStorageView=():OriginalTownStorageView|null=>{
+      try{
+      const current=session,owner=originalTownStorageWelcome;
+      if(current===null||owner===null||owner!==desktopCraftWelcome||craftLabelLink?.firstWelcome!==owner||
+          owner.session!==current||owner.epoch!==current.epoch||owner.roomId!=='play'||
+          owner.actorId!==playerId||owner.actorId!==handle.store.localPlayerId||
+          current.state!=='live'||!current.connectionTerrain.ready)return null;
+      const observed=originalTownStorageBag;
+      const bag=observed?.owner===owner&&observed.stillCurrent()?observed.snapshot:null;
+      const bagProof=bag!==null&&observed?.proof?.owner===owner.actorId?observed.proof:null;
+      const noSite={owner,atSite:false,bag,bagProof};
+      if(bag===null||!current.ordinaryActionViewReady||handle.store.authorityStale!==false||
+          handle.store.state.roomId!==owner.roomId)return noSite;
+      const own=handle.store.state.players.filter(p=>p.id===owner.actorId),me=own[0];
+      if(own.length!==1||!me||![me.x,me.y,me.z].every(Number.isFinite)||
+          Math.hypot(me.x-TOWN_STORAGE.x,me.y-TOWN_STORAGE.y)>TOWN_STORAGE.reach)return noSite;
+      // The old chest reach is planar. Don't impose a new health, foot,
+      // elevation, LOS or movement-state permission in a display helper.
+      const terrain=current.connectionTerrain,x=TOWN_STORAGE.x,y=TOWN_STORAGE.y;
+      if(gatherViewBlockAt(x,y)!==null)return noSite;
+      const cx=Math.floor(x/CHUNK_SIZE),cy=Math.floor(y/CHUNK_SIZE);
+      const word=terrain.get(terrainChunkKey(cx,cy))?.tiles[(y-cy*CHUNK_SIZE)*CHUNK_SIZE+x-cx*CHUNK_SIZE];
+      return word!==undefined&&unpackTile(word).obj===TOWN_STORAGE.siteId?{owner,atSite:true,bag,bagProof}:noSite;
+      }catch{return null;}
+    };
+    const storage=createOriginalTownOwnStorage({
+      current:originalTownStorageView,
+      send(owner,input){
+        const now=originalTownStorageView(),current=session,intent=originalTownOwnStorageIntent(input);
+        return now?.owner===owner&&now.atSite&&now.bag!==null&&current!==null&&owner.session===current&&
+          current.state==='live'&&intent!==null&&current.sendAction(intent);
+      },
+      otherOpen:()=>touchBar.active!==UiPanel.NONE||handle.textInputActive()||npcPanel.isOpen()||
+        touchActions.isOpen()||alchemyPanel.isOpen()||bountyPanel.isOpen()||panel.isOpen(),
+      onOpen(){removeMerchantEntry();panel.close();handle.closePanel();npcPanel.close();touchActions.close();alchemyPanel.close();bountyPanel.close();},
+      notice(text){lastNotice=text;noticeSeq+=1;},
+    });
+    originalTownStorage=storage;
+    storage.mount(root,placeShelfEntry); // Same nonoverlapping native counter-button slot, not a new HUD layout.
+
     paintMerchantShelf = () => {
       panel.update(); // local scope only; never poll the store or retry a purchase on a frame
       const fresh = panel.isOpen() || otherCardsOpen() ? null : merchantView();
@@ -2113,7 +2175,7 @@ function main(): void {
       const owner = restOwner();
       if (owner === null || touchBar.active !== UiPanel.NONE || handle.textInputActive() ||
           touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() ||
-          npcPanel.isOpen() || merchantShelf?.isOpen() === true) return null;
+          npcPanel.isOpen() || merchantShelf?.isOpen() === true || originalTownStorage?.isOpen()===true) return null;
       const me = handle.store.state.players.find((p) => p.id === owner.actorId);
       if (me === undefined || !Number.isFinite(me.hp) || me.hp <= 0 ||
           STATE_FLAG_NAMES[me.stateFlag] !== 'NORMAL' ||
@@ -2181,7 +2243,7 @@ function main(): void {
     if (counterButton !== undefined && x >= counterButton.left && x < counterButton.right &&
         y >= counterButton.top && y < counterButton.bottom) return true;
     return touchBar.hitAt(x, y) !== null || handle.uiHitAt(x, y) || gameHud.hitAt(x, y) || touchActions.hitAt(x, y) || alchemyPanel.hitAt(x, y) || bountyPanel.hitAt(x, y) || npcPanel.hitAt(x, y)
-      || merchantShelf?.hitAt(x, y) === true;
+      || merchantShelf?.hitAt(x, y) === true || originalTownStorage?.hitAt(x,y)===true;
   }
 
   /* ═══ ★ WS-FND-485(G10 / V5 剩项):触屏轻点的分派、点放模式与「攻」指定目标的接线 ═══
@@ -2552,6 +2614,7 @@ function main(): void {
          放在 HUD 块末尾:216 钉着 `gameHud.update(…)` 后紧跟 `touchActions.update()`、311 / 315 / 501 钉着主线那几句的相邻关系,插在它们中间都会红。 */
       npcPanel.update();
       paintMerchantShelf?.();
+      originalTownStorage?.update();
     }
     /* ★ WS-FND-167:a11y —— 同一份文本按面板归档(读屏器 / Tab 到 `#a11y_panels` 时念)。
        `panel` 那块给的是"当前面板 + 站在哪",`hint` 那块直接取 `#hint` 的文本(一处文案)。 */
@@ -2584,6 +2647,7 @@ function main(): void {
     if (handle.textInputActive()) return;
     if (touchActions.ownsDesktopKey(ev.target)) return;
     if (touchActions.ownsRecipeSearchKey(ev.target)) return;
+    if (originalTownStorage?.ownsKey(ev.target)) return;
     /* ═══ ★ WS-FND-188:`T` 的**一键两义**(与空格=攻击+跳跃同一形态,但这里分成两支) ═══
      *
      * ## 为什么与 `USE_ITEM` 共用 `T`
@@ -2639,6 +2703,7 @@ function main(): void {
      * 两条监听各自都"工作正常",所以没有任何断言会红。
      * 判定在 `net/key_guard.ts`(纯函数、可在 node 里断言),来源是 `handle.textInputActive()`
      * —— `boot` 的 keydown 监听比本监听先注册,同一次按键里它已经更新过 `searchMode`。 */
+    if (originalTownStorage?.ownsKey(ev.target)) return;
     keyGuard.setTextInput(handle.textInputActive());
     if (!keyGuard.handles(ev.key)) {
       /* 只报"被文本输入挡掉"的那一类(非动作键本来就该静默返回,两种原因必须分开) */
@@ -3173,6 +3238,8 @@ function main(): void {
     bountyPanel.dispose();
     mainlineLine.dispose();
     detachGestures();
+    originalTownStorage?.dispose();originalTownStorage=undefined;
+    originalTownStorageWelcome=null;originalTownStorageBag=null;
     paintMerchantShelf = undefined;
     removeMerchantEntry();
     merchantShelf?.dispose();
