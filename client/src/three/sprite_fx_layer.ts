@@ -175,7 +175,7 @@ export function createSpriteFx(): SpriteFx {
 /**
  * 原画立牌的贴图层(取图名单与尺寸见 `stage/actor_art.ts`)。
  *
- * 每帧在特效层收尾之后调一次 `step`:给还没换皮的立牌换上原画,并在 Boss 挡住玩家时让它半透明。
+ * 每帧在特效层收尾之后调一次 `step`:给还没换皮的立牌换上原画,并在 Boss 或换过原画的野怪挡住玩家时让它半透明。
  * 特效层下一帧发现材质换了会按新材质重新克隆,所以同一张立牌只换一次皮;
  * 不透明度只改那份逐立牌克隆,不碰共享材质。图没到或加载失败时立牌保持图集格。
  */
@@ -243,13 +243,16 @@ export function createActorArtLayer(size: { character: number; mob: number; boss
 
   return {
     step: (player, playerId, entities, bosses, camera, tint): void => {
-      /* 先调透明度(此刻 Boss 材质是特效层的逐立牌克隆),再换皮。 */
-      if (bosses.size > 0) {
-        camera.updateMatrixWorld();
-        const me = player.visible ? cardOf(player, camera) : null;
-        for (const sp of bosses.values()) {
-          sp.material.opacity = me !== null && covers(cardOf(sp, camera), me) ? COVER_OPACITY : 1;
-        }
+      /* 先调透明度(此刻 Boss 与野怪的材质是特效层的逐立牌克隆),再换皮。
+         野怪只动换过原画的(色块自带 0.9,不归这一层管);别的玩家不淡。 */
+      camera.updateMatrixWorld();
+      const me = player.visible ? cardOf(player, camera) : null;
+      const fade = (sp: THREE.Sprite): void => {
+        sp.material.opacity = me !== null && covers(cardOf(sp, camera), me) ? COVER_OPACITY : 1;
+      };
+      for (const sp of bosses.values()) fade(sp);
+      for (const sp of entities.values()) {
+        if (sp.userData.dressed === true && sp.userData.kind !== 'player') fade(sp);
       }
       if (playerId !== '' && player.userData.dressed !== true) {
         dress(player, playerArt(playerId), size.character, tint);
