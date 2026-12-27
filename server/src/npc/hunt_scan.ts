@@ -95,7 +95,7 @@ export interface HuntTarget {
   y: number;
   level: number;
   /** Private scanner observation only on the exact native pursuit request. */
-  originalHold?: Readonly<{ untilMs: number; retained: boolean; lease: object }>;
+  originalHold?: Readonly<{ untilMs: number; retained: boolean; lease: object; incumbent?: string }>;
 }
 
 export interface HuntReservation {
@@ -111,11 +111,23 @@ export interface HuntResult {
   hpLossRatio: number;
 }
 
+/** Internal selected native evidence, not an owner supplied by a player. */
+export type OriginalIncumbentHuntHold = Readonly<{ incumbent: string; untilMs: number; lease: object }>;
+export type OriginalIncumbentHuntSelection =
+  | Readonly<{ kind: 'incumbent'; incumbent: string }>
+  | Readonly<{ kind: 'legacy' }>;
+export type OriginalIncumbentHuntContact =
+  | { kind: 'no-current-reservation' }
+  | { kind: 'checked'; target: HuntTarget | null };
+
 export interface HuntScanner {
   nearest(
     owner: string, x: number, y: number, maxDist: number, exclude: readonly string[] | undefined, nowMs: number,
-    observeOwnHold?: true,
+    observeOwnHold?: true, selection?: OriginalIncumbentHuntSelection,
   ): HuntTarget | null;
+  /** Existing marked hold only: no expiry cleanup, new target, or renewal. */
+  currentOwnedTarget(owner: string, mobKey: string, x: number, y: number, maxDist: number, nowMs: number,
+    original: OriginalIncumbentHuntHold): OriginalIncumbentHuntContact;
   hunt(mobKey: string, npcLevel: number, hpRatio: number): HuntResult;
   reservations(): HuntReservation[];
 }
@@ -144,14 +156,15 @@ export function isResidentPrey(behavior: MobBehavior, exp: number): boolean {
 const noFight = (): HuntResult => ({ won: false, drops: [], xp: 0, hpLossRatio: 0 });
 
 export function createHuntScanner(read: HuntRead): HuntScanner {
-  const held = new Map<string, { mobKey: string; untilMs: number }>();
+  type Held = { mobKey: string; untilMs: number; incumbent?: string };
+  const held = new Map<string, Held>();
 
   const nearAnyPlayer = (v: HuntMobView, players: readonly { x: number; y: number }[]): boolean =>
     players.some((p) => Math.hypot(p.x - v.x, p.y - v.y) < HUNT_PLAYER_KEEPOUT);
 
   const targetOf = (v: HuntMobView): HuntTarget => ({ mobKey: v.mobId, x: v.x, y: v.y, level: v.level });
   const leaseMarks = new WeakMap<object, object>();
-  function targetWithHold(v: HuntMobView, hold: { untilMs: number }, retained: boolean, observe?: true): HuntTarget {
+  function targetWithHold(v: HuntMobView, hold: Held, retained: boolean, observe?: true): HuntTarget {
     const base = targetOf(v);
     if (observe !== true) return base;
     let lease = leaseMarks.get(hold);
@@ -160,11 +173,12 @@ export function createHuntScanner(read: HuntRead): HuntScanner {
       leaseMarks.set(hold, lease);
     }
     // A same-time release and new lease cannot copy this original reservation identity.
-    return { ...base, originalHold: Object.freeze({ untilMs: hold.untilMs, retained, lease }) };
+    return { ...base, originalHold: Object.freeze({ untilMs: hold.untilMs, retained, lease,
+      ...(hold.incumbent === undefined ? {} : { incumbent: hold.incumbent }) }) };
   }
 
   return {
-    nearest(owner, x, y, maxDist, exclude, nowMs, observeOwnHold) {
+    nearest(owner, x, y, maxDist, exclude, nowMs, observeOwnHold, selection) {
       for (const [who, h] of held) if (h.untilMs <= nowMs) held.delete(who);
       const skip = new Set(exclude ?? []);
       const players = read.players();
@@ -174,7 +188,17 @@ export function createHuntScanner(read: HuntRead): HuntScanner {
         && Math.hypot(v.x - x, v.y - y) <= maxDist
         && !nearAnyPlayer(v, players);
 
-      const mine = held.get(owner);
+      const incumbent = observeOwnHold === true && selection?.kind === 'incumbent' ? selection.incumbent : undefined;
+      let mine = held.get(owner);
+      if (mine !== undefined &&
+          (incumbent !== undefined && mine.incumbent !== incumbent ||
+           selection?.kind === 'legacy' && mine.incumbent !== undefined)) {
+        // Only this visible seat's previous hold. A live heir must choose
+        // through the normal scan, not inherit its predecessor's lease.
+        // A confirmed legacy seat retains old unmarked holds, not this ticket.
+        held.delete(owner);
+        mine = undefined;
+      }
       if (mine !== undefined) {
         const v = read.mobOf(mine.mobKey);
         if (v !== null && ok(v)) return targetWithHold(v, mine, true, observeOwnHold);
@@ -195,9 +219,24 @@ export function createHuntScanner(read: HuntRead): HuntScanner {
         }
       }
       if (best === null) return null;
-      const next = { mobKey: best.mobId, untilMs: nowMs + HUNT_RESERVE_MS };
+      const next: Held = { mobKey: best.mobId, untilMs: nowMs + HUNT_RESERVE_MS,
+        ...(incumbent === undefined ? {} : { incumbent }) };
       held.set(owner, next);
       return targetWithHold(best, next, false, observeOwnHold);
+    },
+
+    currentOwnedTarget(owner, mobKey, x, y, maxDist, nowMs, original) {
+      const mine = held.get(owner);
+      const current = () => mine !== undefined && held.get(owner) === mine && mine.mobKey === mobKey &&
+        mine.incumbent === original.incumbent && mine.untilMs === original.untilMs &&
+        Number.isSafeInteger(nowMs) && nowMs < mine.untilMs && leaseMarks.get(mine) === original.lease;
+      if (!current()) return { kind: 'no-current-reservation' };
+      const v = read.mobOf(mobKey);
+      const players = read.players();
+      const valid = v !== null && v.mobId === mobKey && isResidentPrey(v.behavior, v.exp) &&
+        Math.hypot(v.x-x,v.y-y) <= maxDist && !nearAnyPlayer(v,players);
+      if (!current()) return { kind: 'no-current-reservation' };
+      return { kind: 'checked', target: valid && v !== null ? targetOf(v) : null };
     },
 
     hunt(mobKey, npcLevel, hpRatio) {
