@@ -2193,6 +2193,20 @@ export interface PlayerLedgerSnapshot {
 
 const roomAssetMetadataSources = new WeakMap<PlayerLedgerSnapshot, { db: DbLike; userId: string }>();
 
+type DepartedOrdinaryRoomAssetLedger = Readonly<{
+  db: SqliteDb;
+  connection: SqlConnection;
+  userId: string;
+  before: string;
+  current: () => boolean;
+}>;
+const departedOrdinaryRoomAssetSources = new WeakMap<PlayerLedgerSnapshot, DepartedOrdinaryRoomAssetLedger>();
+
+/** Only Room's existing asset export tags this exact departed snapshot. It does not serialize or authorize a write. */
+export function markDepartedOrdinaryRoomAssetLedger(ledger: PlayerLedgerSnapshot, source: DepartedOrdinaryRoomAssetLedger): void {
+  departedOrdinaryRoomAssetSources.set(ledger, Object.freeze({ ...source }));
+}
+
 export const ORDINARY_FINALE_REPORT_ID = 'quest_finale_finale4';
 const ORDINARY_FINALE_TOWN_KEY = '$v1FinaleTown';
 type OrdinaryFinaleTownFact = Readonly<{ roomId: string; stage: 1 | 2 }>;
@@ -2537,6 +2551,29 @@ function ordinaryFinaleTownForSave(db: DbLike, userId: string, source: PlayerLed
   return { roomId: claim.roomId, stage: 1 };
 }
 
+/** Verify the ordinary existing serializer kept both personal images and any old private diary. */
+function coversDepartedOrdinaryImage(next: PlayerLedgerRead, prior: PlayerLedgerSnapshot): boolean {
+  return next.mainline >= (prior.mainline ?? 0) &&
+    Object.entries(prior.quests ?? {}).every(([id, code]) => (next.quests[id] ?? 0) >= code) &&
+    (prior.witness ?? []).every(id => next.witness.includes(id));
+}
+
+function keepsDepartedOrdinaryWrite(ledger: PlayerLedgerSnapshot, merged: PlayerLedgerSnapshot,
+    before: string, after: string): boolean {
+  const cold = parsePlayerLedger(before), next = parsePlayerLedger(after);
+  if (next === undefined || !isCanonicalStoredPlayerLedger(after, next) || !coversDepartedOrdinaryImage(next, ledger) ||
+      next.total !== merged.total || next.counts.size !== merged.counts.size ||
+      [...merged.counts].some(([id, n]) => next.counts.get(id) !== n)) return false;
+  if (cold === undefined) return before === '{}' && next.total === 0 && next.counts.size === 0;
+  // A delayed departed save never debits or restores an item. Even a known
+  // hot zero is not evidence against a newer positive value read before BEGIN.
+  if (!isCanonicalStoredPlayerLedger(before, cold) || !coversDepartedOrdinaryImage(next, cold) ||
+      next.total !== cold.total || next.counts.size !== cold.counts.size ||
+      [...cold.counts].some(([id, n]) => next.counts.get(id) !== n)) return false;
+  const previous = ordinaryFinaleTownReads.get(cold), written = ordinaryFinaleTownReads.get(next);
+  return previous === undefined || (written !== undefined && written.roomId === previous.roomId && written.stage >= previous.stage);
+}
+
 /**
  * 批量落库玩家背包账(唯一写口;一次调用 = **一个事务**)。
  *
@@ -2569,8 +2606,13 @@ export function savePlayerLedgers(
         skipped += 1;
         continue;
       }
+      const departed = departedOrdinaryRoomAssetSources.get(ledger);
+      if (departed !== undefined && (departed.db !== db || departed.userId !== userId || !departed.current())) {
+        skipped += 1;
+        continue;
+      }
       const stored = getUser(db, userId);
-      if (!stored) {
+      if (!stored || (departed !== undefined && (stored.id !== userId || stored.inventory_json !== departed.before))) {
         skipped += 1;
         continue;
       }
@@ -2608,6 +2650,20 @@ export function savePlayerLedgers(
           ordinaryFinale.stage!==2||ser.dropped!==0||ser.json!==instant.after||
           instant.db.connection()!==instant.conn||instant.conn.isTransactionActive?.()!==true||
           !instant.current()))throw Error('Original diary update no longer has its own active root');
+      if (departed !== undefined) {
+        if (instant !== undefined || ser.dropped !== 0 ||
+            !keepsDepartedOrdinaryWrite(ledger, merged, departed.before, ser.json) ||
+            !departed.current()) {
+          skipped += 1;
+          continue;
+        }
+        // The earlier idle read is not a write receipt: compare the exact owned row again in this existing active root.
+        const exact = departed.connection.get('SELECT id,inventory_json FROM main.users WHERE id=?', [userId]);
+        if (exact?.id !== userId || exact.inventory_json !== departed.before || !departed.current()) {
+          skipped += 1;
+          continue;
+        }
+      }
       const changed = db.update('users', { id: userId }, {
         inventory_json: ser.json,
         updated_at: nowMs,
@@ -2622,7 +2678,7 @@ export function savePlayerLedgers(
       rows += changed;
       saved += 1;
       // A metadata-only carrier is not an observed write of the live player's bag.
-      if (assetSource===undefined && stored.id===userId) observeWrite?.(userId,ledger,ser.dropped);
+      if (assetSource===undefined && departed===undefined && stored.id===userId) observeWrite?.(userId,ledger,ser.dropped);
     }
     return { saved, skipped, rows, dropped };
   });
