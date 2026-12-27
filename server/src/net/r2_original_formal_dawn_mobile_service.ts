@@ -8,6 +8,9 @@ import type { LocalAccountAuthenticator,LocalAccountPrincipal,LocalAuthSession }
 import type { LocalAccountHttpController } from '../auth/original_local_account_http.ts';
 import type { FreshOriginalFormalLowlandsFile } from '../db/driver.sqlite.ts';
 import { ORIGINAL_FIRST_CHAPTER_SEAT_STATE,originalFirstChapterPath } from '../../../shared/types/r2_original_first_chapter_view.ts';
+import { readOriginalDawnInput } from '../../../shared/types/r2_original_dawn_play.ts';
+import { ORIGINAL_WEST_ROUND_TRIP,readOriginalWestRoundTripInput,readOriginalWestRoundTripFrame,readOriginalWestRoundTripResult,
+  type OriginalWestRoundTripLocation,type OriginalWestRoundTripFrame,type OriginalWestRoundTripInput } from '../../../shared/types/r2_original_west_round_trip.ts';
 import { ORIGINAL_FORMAL_OWN_EXIT_OFFER,ORIGINAL_FORMAL_OWN_EXIT_RESULT,
   readOriginalFormalOwnExitRequest,type OriginalFormalOwnExitStatus } from '../../../shared/types/r2_original_formal_own_exit.ts';
 import type { FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
@@ -22,12 +25,14 @@ type FirstFrames=NonNullable<ReturnType<NonNullable<ReadyGame['originalDawnPhone
 type SelectedDawn=Readonly<Pick<NativeOptions,'db'|'domain'|'ownerId'|'roomId'|'creekRoomId'>&{
   socketPath:string;pagePath:string;browserModule:Uint8Array;browserModuleSha256:string;
   selectedOwnerSafeExit?:'original-formal-current-own-save-exit@1';
+  selectedFirstOwnWestRoundtrip?:typeof ORIGINAL_WEST_ROUND_TRIP;
 }>;
 type Link={
   readonly session:LocalAuthSession;readonly actor:string;readonly c:TLSSocket;
   peer:OwnedDirectPlayPeer|null;h:LowlandsHandle|null;attachTried:boolean;
   epoch:string|null;invalidated:boolean;sceneSeq:number;
   ownerExitOffered:string|null;ownerExitSpent:boolean;
+  location:OriginalWestRoundTripLocation|null;westSeq:number;heldWestRef:string|null;
 };
 const wallClock=Date.now.bind(Date);
 const securePagePath=(v:string)=>/^\/r2\/dawn\/[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.exec(v)?.[0]===v;
@@ -50,6 +55,7 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
     accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController){
   const {db,ownerId,roomId,creekRoomId,socketPath,pagePath,browserModule,browserModuleSha256}=selected;
   const ownerSafeExit=selected.selectedOwnerSafeExit==='original-formal-current-own-save-exit@1';
+  const firstOwnWest=selected.selectedFirstOwnWestRoundtrip===ORIGINAL_WEST_ROUND_TRIP;
   if(!originalFirstChapterPath(socketPath)||!securePagePath(pagePath)||
      !(browserModule instanceof Uint8Array)||browserModule.byteLength===0||browserModule.byteLength>256*1024||
      !digestShape(browserModuleSha256))throw Error('Explicit native Dawn paths and selected own browser bundle required');
@@ -105,10 +111,12 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
     partyFor:()=>null,partyCompletion:()=>null,
   });
   game=assembleOriginalFormalLowlandsConnections({db,domain,ownerId,roomId,creekRoomId,
-    clock:Object.freeze({nowMs:()=>wallClock()})},host,file,bridge);
+    clock:Object.freeze({nowMs:()=>wallClock()})},host,file,bridge,firstOwnWest?ORIGINAL_WEST_ROUND_TRIP:undefined);
   const selectedGame=game;
   if(!selectedGame.readOriginalFormalInstallation?.()||!selectedGame.originalDawnPhoneFrames||
      !selectedGame.originalDawnPhoneInput)throw Error('No actual approved original Dawn first-visit sender');
+  if(firstOwnWest&&(!selectedGame.originalWestRoundTripPhoneFrames||!selectedGame.originalWestRoundTripPhoneInput||
+      !selectedGame.confirmOriginalWestRoundTripHeld))throw Error('No actual selected original first WEST carrier');
   function local(p:Link,peer:OwnedDirectPlayPeer){
     return !stopping&&!p.invalidated&&p.peer===peer&&peer.physical===p.c&&peer.session===p.session&&
       byConnection.get(p.c)===p&&byActor.get(p.actor)===p&&transport.ownsCurrentPeer(peer);
@@ -136,6 +144,142 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
           })))p.ownerExitOffered=bound.viewEpoch;
       return true;
     }catch{return false;}
+  }
+  const sameWestLocation=(a:OriginalWestRoundTripLocation|null,b:{region:string;visit:number})=>
+    a!==null&&a.region===b.region&&a.visit===b.visit;
+  const selectedWestOwner=(p:Link)=>firstOwnWest&&p.actor===ownerId&&p.location!==null;
+  const westExit=(p:Link)=>selectedWestOwner(p)&&p.location?.visit!==0;
+  function sendWest(p:Link,peer:OwnedDirectPlayPeer,frame:OriginalWestRoundTripFrame):boolean{
+    if(!selectedWestOwner(p)||p.heldWestRef!==null||!p.h||!local(p,peer))return false;
+    try{
+      const raw=JSON.stringify(frame),parsed=readOriginalWestRoundTripFrame(raw);
+      if(!parsed||!sameWestLocation(p.location,parsed.current)||parsed.seq<=p.westSeq||
+         (p.epoch!==null&&p.epoch!==parsed.viewEpoch)||
+         !selectedGame.confirmOriginalPublishedCharacterWriter(p.h,p.c)||!local(p,peer))return false;
+      if(p.epoch===null){
+        // C1 and the returned Dawn visit have no old D0 scene. Start only
+        // the new actual physical binding's view before its own scene.
+        if(!peer.sendText(JSON.stringify({type:ORIGINAL_FIRST_CHAPTER_SEAT_STATE,viewEpoch:parsed.viewEpoch,state:'bound'})))
+          return false;
+        p.epoch=parsed.viewEpoch;
+      }
+      if(!local(p,peer)||!peer.sendText(raw))return false;
+      p.westSeq=parsed.seq;
+      if(westExit(p)&&!p.ownerExitSpent&&p.ownerExitOffered===null&&p.h&&
+          local(p,peer)&&selectedGame.confirmOriginalPublishedCharacterWriter(p.h,p.c)&&local(p,peer)&&
+          p.epoch===parsed.viewEpoch&&peer.sendText(JSON.stringify({
+            type:ORIGINAL_FORMAL_OWN_EXIT_OFFER,viewEpoch:parsed.viewEpoch,
+          })))p.ownerExitOffered=parsed.viewEpoch;
+      return true;
+    }catch{return false;}
+  }
+  function currentWest(p:Link,peer:OwnedDirectPlayPeer,required:boolean){
+    if(!selectedWestOwner(p))return !required;
+    const frame=p.h?selectedGame.originalWestRoundTripPhoneFrames?.(p.h,p.c):null;
+    // Before the genuine old D0 bookmark this is only an optional display.
+    // Once sent, an unavailable current frame may not leave stale controls.
+    return frame?sendWest(p,peer,frame):!required&&p.westSeq===0;
+  }
+  function receiveWest(p:Link,peer:OwnedDirectPlayPeer,input:OriginalWestRoundTripInput){
+    const h=p.h,place=p.location,held=p.heldWestRef;
+    if(!selectedWestOwner(p)||!h||!place||p.epoch!==input.viewEpoch||p.westSeq===0||!local(p,peer))return;
+    if(held!==null){
+      if(input.op!=='reconcile'||input.priorRef!==held||
+          !selectedGame.confirmOriginalWestRoundTripHeld?.(h,p.c,held))return;
+    }else if(input.op==='reconcile'||(input.op==='move'&&place.visit===0)||(input.op==='cross'&&place.visit===2))return;
+    let output:ReturnType<NonNullable<ReadyGame['originalWestRoundTripPhoneInput']>>;
+    try{output=selectedGame.originalWestRoundTripPhoneInput!(h,p.c,JSON.stringify(input));}
+    catch{
+      // No new result is invented. The exact old transport must close or
+      // remain in a genuine native hold; a failed call never reissues a move.
+      if(held===null){
+        if(input.op==='cross'&&local(p,peer))p.heldWestRef=input.ref;
+        else invalidate(p,peer);
+      }
+      return;
+    }
+    if(!output){
+      if(held===null&&!selectedGame.confirmOriginalPublishedCharacterWriter(h,p.c)){
+        // A missing crossing result while the same authenticated old C is
+        // still present must not force its physical loss. No new result or
+        // read-back authority is invented.
+        if(input.op==='cross'&&local(p,peer))p.heldWestRef=input.ref;
+        else invalidate(p,peer);
+      }
+      return;
+    }
+    if(output.kind==='frames'){
+      const frame=output.frames[0];
+      if(held!==null)return;
+      if(input.op==='cross'){
+        const ack=frame?.ack;
+        // Only an exact negative fresh-cross reply may be a scene rather than
+        // an original terminal. A malformed reply retains the old link.
+        if(!ack||ack.ref!==input.ref||ack.seq!==input.seq||frame.viewEpoch!==input.viewEpoch||
+            !sameWestLocation(place,frame.current)||
+            (ack.outcome!=='denied'&&ack.outcome!=='not-ready'&&ack.outcome!=='unavailable')){
+          if(local(p,peer))p.heldWestRef=input.ref;
+          else invalidate(p,peer);
+          return;
+        }
+        if(place.visit===0){
+          // The selected Dawn v0 display still uses the old actual frame.
+          // Put the corresponding pure current snapshot ahead of its negative
+          // West reply; do not replay a phase or infer a new location.
+          const old=selectedGame.originalDawnPhoneFrames?.(h,p.c),dawn=old?.[2];
+          if(!old||!dawn?.current||dawn.ack!==null||
+              dawn.current.stage!=='original-bookmark-recorded'||dawn.current.tick!==frame.current.tick||
+              dawn.current.x!==frame.current.x||dawn.current.y!==frame.current.y||!send(p,peer,old)){
+            invalidate(p,peer);return;
+          }
+        }
+      }
+      if(frame.ack?.ref!==input.ref||frame.ack.seq!==input.seq||!sendWest(p,peer,frame))invalidate(p,peer);
+      return;
+    }
+    const raw=JSON.stringify(output.result),r=readOriginalWestRoundTripResult(raw);
+    if(!r||r.status!==output.kind||r.viewEpoch!==input.viewEpoch||r.seq!==input.seq||
+        r.ref!==input.ref||!sameWestLocation(place,r.from)){
+      // A malformed internal terminal result cannot supply a new visit.
+      // A crossing may have started; retain the real old C for only exact
+      // native read-back rather than forcing its closure on an unknown result.
+      if(held===null){
+        if(input.op==='cross'&&local(p,peer))p.heldWestRef=input.ref;
+        else invalidate(p,peer);
+      }
+      return;
+    }
+    if(output.kind==='held'){
+      // Keep the original crossing ref even if a later read-back is held.
+      p.heldWestRef=held??input.ref;
+      // A validated held reply itself grants nothing. The actual old C can
+      // learn the uncertainty even when the native raw pin cannot currently
+      // prove a read-back. Only the later explicit reconcile uses that pin.
+      if(local(p,peer)&&p.h===h&&p.epoch===r.viewEpoch){
+        try{peer.sendText(raw);}catch{/* A transport loss leaves the native hold. */}
+      }else invalidate(p,peer);
+      return;
+    }
+    if(output.kind==='crossed'){
+      // The real old H was deliberately detached by the native crossing.
+      // Do not check it as a current writer or promote it to the destination.
+      if(local(p,peer)&&p.h===h&&p.epoch===r.viewEpoch){
+        try{peer.sendText(raw);}catch{/* The next true C must read actual current visit. */}
+      }
+      invalidate(p,peer); // Clears the old view and closes this exact physical C.
+      return;
+    }
+    // Only a known old rollback can leave this physical binding current.
+    p.heldWestRef=null;
+    if(!local(p,peer)||!selectedGame.confirmOriginalPublishedCharacterWriter(h,p.c)||!local(p,peer)){
+      invalidate(p,peer);return;
+    }
+    if(!peer.sendText(raw)){invalidate(p,peer);return;}
+    if(place.visit===0){
+      const old=selectedGame.originalDawnPhoneFrames?.(h,p.c);
+      if(!old||!send(p,peer,old)){invalidate(p,peer);return;}
+    }
+    if(!currentWest(p,peer,true))invalidate(p,peer);
   }
   function invalidate(p:Link,peer:OwnedDirectPlayPeer){
     if(p.invalidated||p.peer!==peer||byConnection.get(p.c)!==p||byActor.get(p.actor)!==p)return;
@@ -167,12 +311,13 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
          byConnection.has(opening.connection))return 'rejected-before-attach';
       const proof=identity(opening.session);
       if(!proof||proof.session!=='authenticated'||proof.admission!=='allowed'||
-         !selectedGame.readOriginalFormalInstallation?.()||byActor.has(proof.owner.actorId))return 'rejected-before-attach';
+         !selectedGame.readOriginalFormalInstallation?.()||byActor.has(proof.owner.actorId)||
+          (firstOwnWest&&proof.owner.actorId!==ownerId))return 'rejected-before-attach';
       // A new generation/S still cannot race the old real connection of the
       // same independently mapped original actor.
       const p:Link={session:opening.session,actor:proof.owner.actorId,c:opening.connection,
         peer:null,h:null,attachTried:false,epoch:null,invalidated:false,sceneSeq:0,
-        ownerExitOffered:null,ownerExitSpent:false};
+        ownerExitOffered:null,ownerExitSpent:false,location:null,westSeq:0,heldWestRef:null};
       byConnection.set(p.c,p);byActor.set(p.actor,p);
       return bridge.acceptVerifiedOpeningBefore101(opening.request)===p.c?'accepted':'unknown';
     },
@@ -188,27 +333,46 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
           p.attachTried=false;
         return false;
       }
-      if(attached.region!=='dawn-town'||attached.visit!==0||!local(p,peer))return false;
+      if(!local(p,peer))return false;
+      if(attached.region==='dawn-town'&&attached.visit===0){
+        p.location=Object.freeze({region:attached.region,visit:attached.visit});p.h=attached.handle;
+        const frame=selectedGame.originalDawnPhoneFrames?.(p.h,p.c);
+        return !!frame&&send(p,peer,frame)&&currentWest(p,peer,false);
+      }
+      if(!firstOwnWest||p.actor!==ownerId)return false;
+      if(attached.region==='creek-bay'&&attached.visit===1)
+        p.location=Object.freeze({region:attached.region,visit:attached.visit});
+      else if(attached.region==='dawn-town'&&attached.visit===2)
+        p.location=Object.freeze({region:attached.region,visit:attached.visit});
+      else return false;
       p.h=attached.handle;
-      const frame=selectedGame.originalDawnPhoneFrames?.(p.h,p.c);
-      return !!frame&&send(p,peer,frame);
+      return currentWest(p,peer,true);
     },
     onNativeText(peer,text){
       const p=byConnection.get(peer.physical);
       if(!p||!p.h||!local(p,peer))return;
+      if(selectedWestOwner(p)){
+        const input=readOriginalWestRoundTripInput(text);
+        if(input){receiveWest(p,peer,input);return;}
+        if(p.heldWestRef!==null)return; // Only exact same-ref native read-back while held.
+      }
       // An explicit separately selected own-leave control, not account
       // logout, forced maintenance, new route, or default client behavior.
       if(ownerSafeExit&&text==='{"type":"original-formal-current-own-save-exit@1"}'){
         requestOwnExit(p,peer,p.h,null);return;
       }
-      const ownExitEpoch=ownerSafeExit?readOriginalFormalOwnExitRequest(text):null;
+      const ownExitEpoch=ownerSafeExit||westExit(p)?readOriginalFormalOwnExitRequest(text):null;
       if(ownExitEpoch!==null){
         if(p.actor!==ownerId||p.epoch!==ownExitEpoch||p.ownerExitOffered!==ownExitEpoch||p.ownerExitSpent)return;
         p.ownerExitSpent=true;
         requestOwnExit(p,peer,p.h,ownExitEpoch);return;
       }
+      if(p.location?.visit!==0)return;
+      // Once the selected native bookmark/West scene is visible, D0 retains
+      // its old directional MOVE but can no longer replay a page interaction.
+      if(selectedWestOwner(p)&&p.westSeq>0&&readOriginalDawnInput(text)?.op!=='move')return;
       const frames=selectedGame.originalDawnPhoneInput?.(p.h,p.c,text);
-      if(frames){if(!send(p,peer,frames))invalidate(p,peer);return;}
+      if(frames){if(!send(p,peer,frames)||!currentWest(p,peer,false))invalidate(p,peer);return;}
       if(!selectedGame.confirmOriginalPublishedCharacterWriter(p.h,p.c))invalidate(p,peer);
       // A stale/bad command is not a reason to advance, retry or change role.
     },
@@ -233,6 +397,13 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
     for(const p of byActor.values()){
       const peer=p.peer;
       if(!peer)return false; // A true pre-101 window is not a published native seat.
+      if(p.heldWestRef!==null){
+        // Pending original transfer is not absence or permission to force a
+        // close. Freeze native advance/sweep; the same actual authenticated C
+        // can only request the selected exact read-back. A real lost link closes.
+        if(!p.h||!local(p,peer))invalidate(p,peer);
+        return false;
+      }
       if(!p.h||!local(p,peer)||!selectedGame.confirmOriginalPublishedCharacterWriter(p.h,p.c)){
         invalidate(p,peer);
         return false; // Exact physical close and settlement still have to run.
@@ -269,6 +440,7 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
           // Do not mistake account registration or a custody label alone for
           // the real character row in this selected native file.
           allowed=claim?.session==='authenticated'&&claim.admission==='allowed'&&claim.owner.raw===db&&
+            (!firstOwnWest||claim.owner.actorId===ownerId)&&
             req.socket===c&&!c.destroyed&&db.isTransactionActive?.()===false&&
             db.get('SELECT id FROM main.users WHERE id=?',[claim.owner.actorId])?.id===claim.owner.actorId&&
             !!selectedGame.readOriginalFormalInstallation?.();
