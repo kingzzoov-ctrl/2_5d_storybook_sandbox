@@ -3130,6 +3130,21 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     });
     return Object.freeze(Object.fromEntries(entries)) as T;
   }
+  /** Only the newly selected first WEST Creek facade is own-journal
+   * read-only. The old typed functions have heterogeneous result types:
+   * deny unsupported calls before execution, rather than return a value
+   * which an old direct caller could mistake for successful work. */
+  function selectedWestCreekActionView<T extends object>(view:T):T{
+    const previous=orchardChapterActionView(view);
+    if(formal?.westFirst!==true)return previous;
+    const blocked=()=>{throw Error('Selected original first WEST Creek is read-only');};
+    const closedView=(node:object,root:boolean):object=>Object.freeze(Object.fromEntries(Object.entries(node).map(([name,value])=>{
+      if(root&&name==='read'&&typeof value==='function')return [name,value];
+      return [name,typeof value==='function'?blocked:
+        typeof value==='object'&&value!==null?closedView(value,false):undefined];
+    })));
+    return closedView(previous,true) as T;
+  }
   function crossOwnCore(s:S,request:unknown,firstWest:boolean){
       if(placing||transferring||kDrySealInvoking||windLoop?.blocked()||southLoop?.blocked())return deny('transfer-in-progress');
       const hold=bridge.unconfirmedCrossing();
@@ -3141,6 +3156,11 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       if(firstWest&&westHistory===null)return deny('no-original-first-west-visit');
       const replay=bridge.replayOwn(s,request);
       if(replay)return replay;
+      // The selected fresh outbound must already own the strict original
+      // historical bookmark. Keep old replay and inbound/return unchanged.
+      if(firstWest&&a.region===dawn&&a.visit===0&&
+          opening.readOriginalWestRoundTripBookmark(s)?.stage!=='original-bookmark-recorded')
+        return deny('need-original-own-west-bookmark');
       const p=sim(a.region).playerPosition(a.actorId),pair=p?gateAt(a.region,p):null;
       if(!pair||!areas.includes(pair.target.area))return deny('need-actual-threshold');
       const {source,target}=pair;
@@ -3294,9 +3314,11 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
               return terrain;
             }
             function canMoveNow(){
-              return !downed&&body!.id===actor&&body!.radius===RADIUS_PLAYER&&body!.state===BodyState.NORMAL&&
-                world.bodyStateOf(actor)===BodyState.NORMAL&&!world.isPlayerAfk(actor)&&
-                body!.carriedBy===null&&body!.carrying===null&&Number.isFinite(body!.vz);
+              // Intent eligibility, not a promise of a successful move.
+              // The existing native MOVE owns stun, trap, knockback, AC and collision.
+              // A temporary state must not strand the sole first-carrier UI.
+              return !downed&&hp>0&&body!.id===actor&&body!.radius===RADIUS_PLAYER&&
+                [body!.x,body!.y,body!.z,body!.vz].every(Number.isFinite);
             }
             function atWestNow(){
               return visit!==2&&canMoveNow()&&Math.floor(pose.x)===crossing.x&&Math.floor(pose.y)===crossing.y&&
@@ -3473,7 +3495,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       finally {transferring=null;}
     },
     leaveOwn(s:S){
-      if(!orchardChapterIdle()||kDrySealInvoking)return false;
+      if(formal?.westFirst===true||!orchardChapterIdle()||kDrySealInvoking)return false;
       const a=seat(s);
       return !!a&&saveVisit(a.actorId,a.region,a.visit,()=>{
         const current=seat(s);
@@ -3587,7 +3609,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       choose:opening.chooseShift,take:opening.takePost,return:opening.returnPost,deliver:opening.deliverPost,
       lamp:opening.readReturnLamp,bookmark:opening.keepBookmark,craft:opening.craftOnBench,
       craftAxe:opening.craftAxe,readBench:opening.readBench,reconcileBench:opening.reconcileBench})),
-    creek:orchardChapterActionView(Object.freeze({
+    creek:selectedWestCreekActionView(Object.freeze({
       read(s:S){
         if(originalStandaloneJournalRead)return hasOriginalNodeSqliteAdapter(db)?
           bridge.creek.readOwnCommittedNative(s):deny('creek-journal-read-unavailable');
