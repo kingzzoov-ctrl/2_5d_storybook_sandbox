@@ -98,6 +98,8 @@ import { resolveUserId, withUserId } from './net/identity.ts';
 import { TAP_MAX_MS, TAP_MAX_TRAVEL_PX, tapAttackVerdict } from './net/touch_intent.ts';
 import { createTouchBar, panelOfButtonId, touchButtons, type TouchButtonId } from './ui/touch_bar.ts';
 import { createTouchActions } from './ui/touch_actions.ts';
+import { originalBoboPrepMaterialStamp, originalBoboPrepRequest, sameOriginalBoboPrepView,
+  type OriginalBoboPrepView } from './ui/original_bobo_prep.ts';
 import { createPhoneRest, type PhoneRestFoot } from './ui/phone_rest.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
 import { isOwnAlchemyLabRefusal, isOwnAlchemySuccess, type AlchemySentAction } from './ui/alchemy_panel.ts';
@@ -133,6 +135,9 @@ import { ORIGINAL_TOAST_OVEN, ORIGINAL_TOAST_RELIGHT } from '../../shared/net/or
 import { CHUNK_SIZE, unpackTile } from '../../shared/types/tile.ts';
 import { WORLD_CENTER } from '../../shared/world/overworld.ts';
 import { groundZOf, isFluidBase, isSolidObj } from '../../shared/world/passable.ts';
+import { Landmark } from '../../shared/world/landmarks.ts';
+import { floorSlotOfId } from '../../shared/world/design.ts';
+import { ORDINARY_MEADOW_BOBO_P1 as BOBO_FIRST_COURT } from '../../shared/content/ordinary_meadow_bobo_first_ring.ts';
 
 declare global {
   interface Window {
@@ -226,6 +231,9 @@ function main(): void {
   let phoneAlchemyReceipt: ((receipt: EntryReceipt) => boolean) | undefined;
   let onNpcDialogueLinkLost: (() => void) | undefined;
   let onMobileBackpack: ((inv: InventoryFrame | null) => void) | undefined;
+  let observeBoboPrepInventory: ((inv: InventoryFrame) => void) | undefined;
+  let boboPrepBag: Readonly<{ welcome: object; have: HaveDetail }> | null = null;
+  let boboPrepWaiting: Readonly<{ welcome: object; materials: string }> | null = null;
   let phoneRest: ReturnType<typeof createPhoneRest> | undefined;
   let touchBountyFrames: {
     retire(): void;
@@ -291,6 +299,11 @@ function main(): void {
   let groundList: readonly GroundItemWire[] = [];
   /** ★ WS-FND-231:服务端下发的 Boss 站位(整表;`session.onBossAt` → 这里 → `handle.setBossPlaces`)。 */
   let bossList: readonly BossPlaceWire[] = [];
+  // 只记本次明确触点选中的可见 Boss 行；不写旧攻击选择或任何服务端状态。
+  let bossHudPick: Readonly<{
+    session: SessionHandle; epoch: number; welcome: object; actorId: string; roomId: string;
+    id: string; x: number; y: number; maxHp: number;
+  }> | null = null;
   let lastNpcTalk = '';
   /* ★ WS-FND-269:悬赏板的客户端状态。`bountyRows` 是最近一次 LIST 回执折出来的行(头顶标识与面板共用);
      `bountyAvailable` 为假 = 服务端说这个世界没有板(设计图 / 空世界),轮询停掉;`lastBountyPollMs` 给 `bountyPollDue` 做节拍。 */
@@ -522,7 +535,12 @@ function main(): void {
       try { events.onInventory?.(inv); }
       finally {
         try { touchBountyFrames?.inventory(inv.items); }
-        finally { if (desktopCraftWelcome === owner) onMobileBackpack?.(inv); }
+        finally {
+          if (desktopCraftWelcome === owner) {
+            onMobileBackpack?.(inv);
+            if (desktopCraftWelcome === owner) observeBoboPrepInventory?.(inv);
+          }
+        }
       }
     },
   });
@@ -552,7 +570,10 @@ function main(): void {
       events: withDesktopCraftWelcome({
         /* 帧到达:渲染循环自己在读 `handle.store`,这里**不需要**触发重画。
            只把"坏包/空帧"留痕,便于自检脚本读。 */
-        onFrame: () => { /* 渲染循环每帧自读 store */ },
+        onFrame: () => {
+          if (bossHudPick !== null) readPreferredBossHud();
+          /* 渲染循环仍每帧自读 store */
+        },
         /* ═══ ★ WS-FND-184:地形块到了 ⇒ **交给 boot 建面**(改前这里没有消费者) ═══
          *
          * ## 改前是什么样
@@ -607,7 +628,10 @@ function main(): void {
         onGround: (items) => { groundList = items; handle.setGroundItems(items); },
         /* ★ WS-FND-231(G10):Boss 站位表到了(整表,含空表)⇒ 记下来给「攻」选目标用,并交给 boot 画立牌。
            漏掉后者:Boss 召出来了、屏幕上却只有一条血条;漏掉前者:看得见 Boss、点「攻」却只会去打小怪。 */
-        onBossAt: (items) => { bossList = items; handle.setBossPlaces(items); },
+        onBossAt: (items) => {
+          bossList = items; handle.setBossPlaces(items);
+          if (bossHudPick !== null) readPreferredBossHud();
+        },
         /* ★ WS-FND-284(G19-⑨):居民固定差事的逐玩家进度到了(整表替换)⇒ 记下,boot 逐帧经 `setNpcQuestOfferSource` 读它折叠头顶的叹号 / 问号。
            漏掉这一行:进度永远到不了头顶,叹号照旧恒亮(完成后、材料不够时都亮)。 */
         onNpcQuests: (progress) => { npcQuestProgress = progress; },
@@ -640,6 +664,7 @@ function main(): void {
            ★ WS-FND-167:同一句话也进 HUD(`lastStateDetail`)—— 超时/拒因/版本不符
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
+          bossHudPick = null;
           handle.setOriginalValleyCrabRings(null);
           if (s === 'live') {
             // A new welcome does not carry the previous connection's resident story marks.
@@ -887,6 +912,7 @@ function main(): void {
     };
     onMobileBackpack(null);
   }
+  if (coarsePointer && session !== null) observeBoboPrepInventory = recordOriginalBoboPrepInventory;
   const gameHud = createGameHud();
   /**
    * ★ WS-FND-257:**权威位置**的唯一取数点 —— 提示卡文案、点击动作、键盘 T 的整蛊目标读的都是它,
@@ -1023,6 +1049,41 @@ function main(): void {
     return owner !== null && current?.ordinaryActionViewReady === true &&
       craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
       owner.actorId === handle.store.localPlayerId ? owner : null;
+  };
+  /** Read the original altar before obtaining an offering. Never an action or a combat state receipt. */
+  const originalBoboAltarRead = (): string => {
+    if (!coarsePointer || session === null || session.serverContentClaim !== 'v1-unverified'
+        || jellyAltar === undefined || jellyAltar.bossId !== BOBO_FIRST_COURT.boss
+        || jellyAltar.offeringId !== BOBO_FIRST_COURT.item || jellyAltar.x !== BOBO_FIRST_COURT.x
+        || jellyAltar.y !== BOBO_FIRST_COURT.y) return '';
+    const view = readOriginalBoboPrep(), welcome = originalOvenWelcome(false), { x, y, deckZ, boss } = BOBO_FIRST_COURT;
+    if (welcome === null || view.welcome !== welcome || view.have === null || view.waiting
+        || (view.have[String(BOBO_FIRST_COURT.item)] ?? 0) !== 0) return '';
+    // Do not substitute a prep clue for an existing fight, including retained old stand views.
+    if (handle.store.state.bosses.some((row) => row.id === `boss:${boss}` || row.bossId === boss)
+        || bossList.some((row) => row.bossId === boss)) return '';
+    const actors = handle.store.state.players.filter((row) => row.id === welcome.actorId);
+    if (actors.length !== 1) return '';
+    const me = actors[0]!;
+    if (!(me.hp > 0) || STATE_FLAG_NAMES[me.stateFlag] !== 'NORMAL'
+        || ![me.x, me.y, me.z].every(Number.isFinite) || me.z !== deckZ
+        || Math.hypot(me.x-x, me.y-y) > ALTAR_USE_RANGE) return '';
+    const foot = cellUnder(me), pose = cellUnder(predictor.pos);
+    if (foot.x !== pose.x || foot.y !== pose.y) return '';
+    const tile = (wx: number, wy: number) => {
+      const cx = Math.floor(wx / CHUNK_SIZE), cy = Math.floor(wy / CHUNK_SIZE), key = terrainChunkKey(cx, cy);
+      const block = welcome.session.connectionTerrain.get(key);
+      // Only a block from this welcome already handed to the original map renderer, not an old drawn tile.
+      if (block === undefined || block !== chunkStore.get(key) || chunkStore.dirty().includes(key)) return null;
+      const word = block.tiles[(wy-cy*CHUNK_SIZE)*CHUNK_SIZE+wx-cx*CHUNK_SIZE];
+      return word === undefined ? null : unpackTile(word);
+    };
+    const altar = tile(x,y), feet = tile(foot.x,foot.y);
+    if (altar === null || feet === null || altar.floor !== floorSlotOfId(302) || altar.obj !== Landmark.ALTAR
+        || isFluidBase(altar.base) || groundZOf(altar) !== deckZ
+        || isFluidBase(feet.base) || isSolidObj(feet.obj) || groundZOf(feet) !== me.z) return '';
+    // Fixed authored first-wave instruction, not a statement that a spell is now casting or passage is safe.
+    return '草甸坛｜布丁#734\n首相环：留中空／退外线';
   };
   let jellyOfferPaint: { prompt: GameHudOfferPrompt; bag: GameHudView['bag'] } | null = null;
   const jellyOfferToPaint = (me: { id: string; x: number; y: number } | undefined): GameHudOfferPrompt | undefined => {
@@ -1454,9 +1515,75 @@ function main(): void {
     return oven!==null&&feet!==null&&oven.obj===id&&!isFluidBase(oven.base)&&
       !isFluidBase(feet.base)&&!isSolidObj(feet.obj)&&groundZOf(feet)===me.z&&groundZOf(oven)===me.z?w:null;
   }
+  // The actual first-welcome raw inventory callback supplies this card;
+  // the general haveDetail receipt ledger must not manufacture present stock.
+  function recordOriginalBoboPrepInventory(inv: InventoryFrame): void {
+    const current = session, welcome = desktopCraftWelcome;
+    const ready = current !== null && current.store === handle.store && current.state === 'live'
+      && current.connectionTerrain.ready && welcome !== null && craftLabelLink?.firstWelcome === welcome
+      && welcome.session === current && welcome.epoch === current.epoch && welcome.roomId === 'play'
+      && welcome.actorId === playerId && welcome.actorId === handle.store.localPlayerId;
+    const inventory = ready ? parseOwnInventory(inv.items, inv.capacity, inv.names) : null;
+    if (welcome === null || inventory === null) { boboPrepBag = null; return; }
+    const have: HaveDetail = Object.freeze(Object.fromEntries(inventory.items.map((row) => [String(row.id), row.count])));
+    boboPrepBag = Object.freeze({ welcome, have });
+    const waiting = boboPrepWaiting;
+    if (waiting !== null && (waiting.welcome !== welcome || waiting.materials !== originalBoboPrepMaterialStamp(have))) {
+      boboPrepWaiting = null; // Fresh raw quantities; not a receipt for this particular attempt.
+    }
+  }
+  function readOriginalBoboPrep(): OriginalBoboPrepView {
+    const welcome = originalOvenWelcome(false), bag = boboPrepBag;
+    if (welcome === null || bag === null || bag.welcome !== welcome
+        || welcome.actorId !== playerId || welcome.session.store !== handle.store) {
+      return { welcome: null, bagFrame: null, have: null, siteKey: null, waiting: false };
+    }
+    const actors = handle.store.state.players.filter((row) => row.id === welcome.actorId);
+    if (actors.length !== 1) return { welcome: null, bagFrame: null, have: null, siteKey: null, waiting: false };
+    const me = actors[0]!;
+    let siteKey: string | null = null;
+    // Same existing original-oven UI foot proof, without its relight command or a new server station gate.
+    if (originalOvenWelcome(true) === welcome) {
+      const foot = cellUnder(me), terrain = welcome.session.connectionTerrain;
+      const wordAt = (x: number, y: number) => {
+        const cx = Math.floor(x / CHUNK_SIZE), cy = Math.floor(y / CHUNK_SIZE);
+        return terrain.get(terrainChunkKey(cx, cy))?.tiles[(y-cy*CHUNK_SIZE)*CHUNK_SIZE+x-cx*CHUNK_SIZE];
+      };
+      const ovenWord = wordAt(ORIGINAL_TOAST_OVEN.x, ORIGINAL_TOAST_OVEN.y), footWord = wordAt(foot.x, foot.y);
+      if (ovenWord !== undefined && footWord !== undefined) {
+        // Pin the displayed foot and both raw tile words, not a supposed server permission.
+        siteKey = `${foot.x}:${foot.y}:${me.z}:${ovenWord}:${footWord}`;
+      }
+    }
+    return { welcome, bagFrame: bag, have: bag.have, siteKey,
+      waiting: boboPrepWaiting?.welcome === welcome };
+  }
+  function tryOriginalBoboPrep(painted: OriginalBoboPrepView): string {
+    const now = readOriginalBoboPrep();
+    if (!sameOriginalBoboPrepView(painted, now) || now.welcome === null || now.have === null) {
+      return '没有发送：本人背包或炉旁脚位已变化，请重新查看。';
+    }
+    const input = originalBoboPrepRequest(now);
+    if (input === null) return '没有发送：当前备料或原炉脚位未确认。';
+    const pending = Object.freeze({ welcome: now.welcome, materials: originalBoboPrepMaterialStamp(now.have) });
+    boboPrepWaiting = pending;
+    try {
+      const out = actionEntry.craft(input);
+      if (!out.sent) {
+        if (boboPrepWaiting === pending) boboPrepWaiting = null;
+        return out.status;
+      }
+      return '已发送一次原合成尝试；只读本人的实际背包，不自动重发。';
+    } catch {
+      return '尝试结果未确认；不重发或补料，只等本人真实背包读回。';
+    }
+  }
   const touchActions = createTouchActions({
     have: () => haveDetail,
     craft: (input) => actionEntry.craft(input),
+    ...(coarsePointer && session !== null ? {
+      originalBoboPrep: { read: readOriginalBoboPrep, attempt: tryOriginalBoboPrep },
+    } : {}),
     originalOven: {
       read: () => originalOvenWelcome(true),
       relight: (painted) => {
@@ -2099,6 +2226,7 @@ function main(): void {
     });
     if (decision.kind === 'select') {
       setSelectedMob(decision.id);
+      rememberBossHudSelection(decision.id);
       lastHit = `已选中「${targetLabelOf(decision.id)}」,点「攻」打它`;
       return true;
     }
@@ -2124,6 +2252,53 @@ function main(): void {
       return true;
     }
     return false;
+  }
+  /** 只核当前欢迎、本人 FULL、可见站位/血量行和旧选择裁决。不是复活/重召身份。 */
+  function currentBossHudSource(id: string) {
+    const current = session, store = handle.store;
+    if (current === null || current.store !== store || current.state !== 'live'
+        || !current.ordinaryActionViewReady || !current.connectionTerrain.ready
+        || store.authorityStale || store.state.roomId !== 'play' || !seeded
+        || !id.startsWith(BOSS_TARGET_PREFIX)) return null;
+    const view = current.bossHudActionView;
+    const actorId = store.localPlayerId, roomId = store.state.roomId;
+    if (view == null || view.bosses !== bossList || actorId === '') return null;
+    const actors = store.state.players.filter((row) => row.id === actorId);
+    if (actors.length !== 1 || !Number.isFinite(actors[0]!.hp) || actors[0]!.hp <= 0) return null;
+    const bossId = id.slice(BOSS_TARGET_PREFIX.length);
+    const places = view.bosses.filter((row) => row.bossId === bossId);
+    const rows = store.state.bosses.filter((row) => row.id === id || row.bossId === bossId);
+    if (places.length !== 1 || rows.length !== 1) return null;
+    const place = places[0]!, row = rows[0]!;
+    if (row.id !== id || row.bossId !== bossId || !Number.isFinite(place.x) || !Number.isFinite(place.y)
+        || !Number.isFinite(row.hp) || !Number.isFinite(row.maxHp)
+        || row.hp <= 0 || row.maxHp <= 0 || row.hp > row.maxHp) return null;
+    const old = resolveSelection(id, store.state.wildlife, bossList, predictor.pos);
+    return old.kind === 'keep' && old.target.boss && old.target.id === id
+      ? { current, view, place, row, actorId, roomId } : null;
+  }
+  function rememberBossHudSelection(id: string): void {
+    bossHudPick = null;
+    const source = selectedMob() === id ? currentBossHudSource(id) : null;
+    if (source === null) return;
+    const { current, view, place, row, actorId, roomId } = source;
+    bossHudPick = Object.freeze({
+      session: current, epoch: current.epoch, welcome: view.welcome, actorId, roomId,
+      id, x: place.x, y: place.y, maxHp: row.maxHp,
+    });
+  }
+  function readPreferredBossHud() {
+    const pick = bossHudPick;
+    if (pick === null) return null;
+    const source = selectedMob() === pick.id ? currentBossHudSource(pick.id) : null;
+    if (source === null || source.current !== pick.session || source.current.epoch !== pick.epoch
+        || source.view.welcome !== pick.welcome || source.actorId !== pick.actorId || source.roomId !== pick.roomId
+        || source.place.x !== pick.x || source.place.y !== pick.y || source.row.maxHp !== pick.maxHp) {
+      bossHudPick = null;
+      return null;
+    }
+    // 原选择对象仅给残影分代，血量每次仍读真行；不是隐藏的同号重召身份。
+    return { row: source.row, selection: pick };
   }
   /**
    * HUD 目标卡的取数:玩家点选的目标仍然有效 ⇒ 卡上画它(名字前挂「◎ 」,见 `ui/game_hud.ts#targetNameOf`);
@@ -2343,6 +2518,7 @@ function main(): void {
         }),
         offerPrompt: jellyOfferToPaint(meState),
         restPrompt: phoneRest?.read() ?? null,
+        originalBoboAltarRead: originalBoboAltarRead(),
         toast: toastText,
         bag, bagCapacity, heldItemId: lastItemId,
         /* ★ WS-FND-485:点放模式开着 ⇒ 手持行补「点地放置中」(`ui/game_hud.ts#heldLineOf`),让人看得出下一次轻点空地会放东西而不是攻击。 */
@@ -2675,6 +2851,7 @@ function main(): void {
      `setPoseSource`)。权威还没到(`seeded === false`)⇒ 返回 `null`,
      渲染退回权威兜底 —— 即**没有预测时与接线前逐字段相同**。 */
   handle.setPoseSource(() => (seeded ? predictor.poseView() : null));
+  handle.setPreferredBossHudSource?.(readPreferredBossHud);
   const inputStep = (): void => {
     /* 摇杆推了就用摇杆,否则回落到 WASD —— 优先级只写在这一处(`mergeCmd`)。 */
     const rawCmd = mergeCmd(input.nextCmd(), stick.vector());
@@ -2981,6 +3158,9 @@ function main(): void {
     touchBar.dispose();
     retireDesktopCraft = undefined;
     clearOriginalOvenRelight(pendingOriginalOvenRelight);
+    observeBoboPrepInventory = undefined;
+    boboPrepBag = null;
+    boboPrepWaiting = null;
     touchActions.dispose();
     window.removeEventListener('keydown', onAlchemyRecoveryKey, true);
     onAlchemyLinkLost = undefined;

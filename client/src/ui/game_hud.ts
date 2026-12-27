@@ -44,6 +44,8 @@ export interface GameHudView {
   talkPrompt?: GameHudTalkPrompt;
   /** Only the actually rendered native bedside rest affordance. */
   restPrompt?: PhoneRestPrompt | null;
+  /** Passive original altar preparation clue; never an actionable prompt. */
+  originalBoboAltarRead?: string;
   /** 最近一条反馈(动作回执 / 台词);空串 = 不显示 */
   toast: string;
   /** 背包明细(按物品 id 升序);来自服务端的 `inventory` 帧 */
@@ -296,7 +298,7 @@ export function createGameHud(): GameHud {
   let els: {
     meName: HTMLElement; meFill: HTMLElement; meText: HTMLElement; meMap: HTMLElement;
     target: HTMLElement; targetName: HTMLElement; targetFill: HTMLElement;
-    prompt: HTMLElement; toast: HTMLElement;
+    prompt: HTMLElement; altarRead: HTMLElement; toast: HTMLElement;
     hotbar: HTMLElement; bagText: HTMLElement; heldText: HTMLElement; pageButton: HTMLButtonElement | null;
     actionBtns: HTMLElement[];
     tea: PhoneTeaElements | null;
@@ -553,6 +555,16 @@ export function createGameHud(): GameHud {
         + 'font-size:14px;font-weight:700;text-align:center;background:rgba(255,248,236,.94);'
         + 'color:#3e2723;border-color:#3e2723;display:none;', layer);
 
+      // Share the old prompt's reserved position only while that prompt is empty.
+      // This is a separate read-only element, never registered as a prompt action.
+      const altarRead = mk(`${S_CARD}${S_TEXT_CAP}bottom:124px;left:calc(8px + env(safe-area-inset-left,0px));`
+        + 'max-width:calc(100vw - 148px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));'
+        + 'font-size:13px;text-align:center;white-space:pre-line;pointer-events:auto;cursor:default;display:none;', layer);
+      altarRead.id = 'gh_bobo_altar_read';
+      altarRead.setAttribute('role', 'status');
+      altarRead.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+      altarRead.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+      // Do not suppress pointerup/move: an existing joystick that started outside must finish normally.
       toast.id = 'gh_toast';
       prompt.id = 'gh_prompt';
       prompt.style.pointerEvents = 'auto';
@@ -692,7 +704,7 @@ export function createGameHud(): GameHud {
         actionBtns.push(b);
       }
 
-      els = { meName, meFill, meText, meMap, target, targetName, targetFill, prompt, toast, hotbar, bagText, heldText, pageButton, actionBtns, tea };
+      els = { meName, meFill, meText, meMap, target, targetName, targetFill, prompt, altarRead, toast, hotbar, bagText, heldText, pageButton, actionBtns, tea };
     },
 
     hitAt(x, y): boolean {
@@ -701,7 +713,8 @@ export function createGameHud(): GameHud {
         const r = el.getBoundingClientRect();
         return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
       };
-      return (els.prompt.style.display !== 'none' && inside(els.prompt)) || inside(els.hotbar)
+      return (els.prompt.style.display !== 'none' && inside(els.prompt))
+        || (els.altarRead.style.display !== 'none' && inside(els.altarRead)) || inside(els.hotbar)
         || (els.pageButton !== null && els.pageButton.style.display !== 'none' && inside(els.pageButton))
         || (els.tea !== null && els.tea.button.style.visibility === 'visible' && inside(els.tea.button))
         || els.actionBtns.some(inside);
@@ -918,6 +931,10 @@ export function createGameHud(): GameHud {
         }
       }
       els.prompt.textContent = promptText;
+      const altarText = !keysDisposed && view.online && promptText === '' && rest === null
+        && view.offerPrompt === undefined && view.talkPrompt === undefined ? view.originalBoboAltarRead ?? '' : '';
+      if (els.altarRead.textContent !== altarText) els.altarRead.textContent = altarText;
+      els.altarRead.style.display = altarText === '' ? 'none' : 'block';
       paintedOffer = promptText === '' ? null : view.offerPrompt ?? null;
       const talk = view.talkPrompt;
       paintedTalk = paintedOffer === null && promptText !== '' && talk !== undefined && talk.text === promptText

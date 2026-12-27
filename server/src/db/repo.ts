@@ -26,7 +26,8 @@ import { BodyState } from '../../../shared/types/physics.ts';
    `import type` 与值导入分开写:类型面不进运行时,裁剪函数才进。 */
 import { fitWorldArchive, type ArchiveTrimReport } from '../world/archive.ts';
 import type { SqlConnection, SqliteDb } from './driver.sqlite.ts';
-import { ORIGINAL_TOWN_STORAGE_LEDGER_KEY, originalTownStorageField, originalTownStoragePreserved,
+import { ORIGINAL_TOWN_STORAGE_LEDGER_KEY, ORIGINAL_TOWN_STORAGE_GENERATION_EVENT_KIND,
+  originalTownStorageField, originalTownStoragePreserved,
   originalTownStorageFieldMatches, originalTownStorageForBasis, draftOriginalTownStorageTransfer,
   type OriginalTownStorageField, type OriginalTownStorageBasis } from './original_town_own_storage_ledger.ts';
 import type { OriginalTownOwnStorageRequest } from '../../../shared/types/r2_original_town_own_storage.ts';
@@ -1120,7 +1121,20 @@ export function trimEvents(db: DbLike): number {
   if (total <= ROOM_EVENT_RETAIN_MAX) return 0;
   /* `COUNT(*)` 由引擎计数,不物化行;真正贵的是下面那次「取最旧的 k 行」。 */
   const victims = Math.max(0, total - ROOM_EVENT_RETAIN_LOW_WATER);
-  const oldest = db.select('room_events', undefined, victims, { column: 'id', dir: 'asc' });
+  // This one reserved native play lifecycle marker must not age out as an
+  // ordinary audit. Keep at most two original IDs: duplicate/malformed
+  // evidence remains unavailable, never trim it into a seemingly valid singleton.
+  // No marker means the exact original victim window; the old cap stays put.
+  const generationRows=db.select('room_events',{room_id:'play',kind:ORIGINAL_TOWN_STORAGE_GENERATION_EVENT_KIND},2,
+    {column:'id',dir:'asc'});
+  const protectedIds=new Set<number>();
+  for(const row of generationRows){
+    const id=Number(row.id);
+    if(!Number.isSafeInteger(id)||protectedIds.has(id))throw Error('Original town storage generation event id is unconfirmed');
+    protectedIds.add(id);
+  }
+  const oldest = db.select('room_events', undefined, victims+protectedIds.size, { column: 'id', dir: 'asc' })
+    .filter(row=>!protectedIds.has(Number(row.id))).slice(0,victims);
   return db.transaction(() => {
     let removed = 0;
     for (const r of oldest) removed += db.delete('room_events', { id: Number(r.id) });

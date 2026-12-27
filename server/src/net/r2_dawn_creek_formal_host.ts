@@ -524,6 +524,55 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
         return current()?current:null;
       }catch{return null;}
     },
+    /** First original WEST history, not a grant, movement or new receipt. The
+     * first carrier must not describe a later or alternate path as its return. */
+    pinOriginalWestFirstHistory(actor:string,region:typeof town|typeof creek,visit:number) {
+      if(hasOrchard||windBoot||southBoot||!id(actor)||
+          (region===town?visit!==0&&visit!==2:region!==creek||visit!==1))return null;
+      const tableKnown=()=>{
+        const name='r2_dawn_creek_physical_crossing',k1='sqlite_autoindex_'+name+'_1',k2='sqlite_autoindex_'+name+'_2';
+        const rows=db.all('SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=? OR name COLLATE NOCASE=? OR name COLLATE NOCASE=?',
+          [name,name,k1,k2]),table=rows.find(r=>r.type==='table'&&r.name===name&&r.tbl_name===name);
+        const norm=(s:string)=>s.replace(/\r\n/g,'\n').trim().replace(/;$/,'').replace(/^CREATE TABLE IF NOT EXISTS /,'CREATE TABLE ');
+        const declared=db.all(`PRAGMA main.table_list('${name}')`,[]),one=declared[0];
+        if(rows.length!==3||declared.length!==1||one?.name!==name||one.schema!=='main'||one.type!=='table'||one.strict!==1||one.wr!==0||
+            typeof table?.sql!=='string'||norm(table.sql)!==norm(physicalCrossingDdl))return false;
+        const idx=db.all(`PRAGMA main.index_list('${name}')`,[]);
+        if(idx.length!==2)return false;
+        const prefix=['world_save','save_epoch','content_rev','actor'];
+        return ([[k1,'visit'],[k2,'request_id']] as const).every(([key,last])=>{
+          if(!rows.some(r=>r.name===key&&r.tbl_name===name&&r.type==='index'&&r.sql===null)||
+              !idx.some(r=>r.name===key&&r.unique===1&&r.origin==='u'&&r.partial===0))return false;
+          const cols=db.all(`PRAGMA main.index_info('${key}')`,[]),expected=[...prefix,last];
+          return cols.length===expected.length&&cols.every((c,i)=>c.seqno===i&&c.name===expected[i]);
+        });
+      };
+      const snapshot=(request?:string)=>{
+        try{
+          const inside=request!==undefined,phase=inside?'active':'idle',inFlight=attempt;
+          if(pendingCrossing!==null||dawnCreekTransactionState(db)!==phase||
+              (inside?(!id(request)||!inFlight||inFlight.actor!==actor||inFlight.region!==region||inFlight.visit!==visit||
+                inFlight.destination!==(region===town?creek:town)||inFlight.request!==request):inFlight!==null)||
+              !exactOriginalCreekWitnessTable(db,'r2_dawn_creek_active_visit',activeVisitDdl,true,true)||!tableKnown())return null;
+          const current=readVisit(actor);
+          if(current?.region!==region||current.visit!==visit||current.mapVersion!==placement[region].version)return null;
+          const rows=db.all('SELECT id,visit,source,destination,old_map,new_map,request_id FROM main.r2_dawn_creek_physical_crossing WHERE '+
+            where+' ORDER BY visit LIMIT 3',self(actor));
+          if(rows.length!==visit||rows.some((row,i)=>{
+            const from=i===0?town:creek,to=i===0?creek:town;
+            return typeof row.id!=='number'||!Number.isSafeInteger(row.id)||row.id<=0||
+              row.visit!==i+1||row.source!==from||row.destination!==to||row.old_map!==placement[from].version||
+              row.new_map!==placement[to].version||!id(row.request_id);
+          })||new Set(rows.map(r=>r.id)).size!==visit||new Set(rows.map(r=>r.request_id)).size!==visit||
+              dawnCreekTransactionState(db)!==phase)return null;
+          return JSON.stringify(rows.map(r=>[r.id,r.visit,r.source,r.destination,r.old_map,r.new_map,r.request_id]));
+        }catch{return null;}
+      };
+      const before=snapshot();
+      if(before===null)return null;
+      const current=()=>snapshot()===before;
+      return current()?Object.freeze(Object.assign(current,{beforeTransfer:(request:string)=>snapshot(request)===before})):null;
+    },
     /** A retried request may acknowledge only the current physical arrival.
      * Never reposition a member who already walked away from that foot. */
     replayOwn(session:S,request:string) {

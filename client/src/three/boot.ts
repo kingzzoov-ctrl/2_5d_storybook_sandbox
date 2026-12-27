@@ -195,6 +195,7 @@ import { createAudio, type AudioHandle } from './audio_out.ts';
 /* task-67 阶段 3:玩家位置改由**权威状态**提供(不再从 `pan` 抄,见 S1 注释)。
    这两个模块都**纯**(零三方、零 DOM)⇒ 可被 WS-12 直接 import 断言。 */
 import { ClientStateStore } from '../net/state_store.ts';
+import type { BossState } from '../../../shared/types/wire.ts';
 import { telegraphCenterOf } from '../net/telegraph_center.ts';
 /* ★ 第十轮(WS-FND-138):提示条要把**两张键位表**都报出来(`#hint` 的 `keysHint`)。
    两张表住在 `net/action_binding.ts`(纯模块、零 DOM),这里只读它,不手抄一份键位
@@ -416,6 +417,8 @@ export interface BootHandle {
   setOriginalValleyCrabRings:(frame:OriginalValleyCrabRings|null)=>void;
   /** 仅联机装配注入：当前 socket 已打开且 welcome 生效；不是地形或姿态收据。 */
   setNativeBossWarningLinkReady: (readReady: () => boolean) => void;
+  /** 当前选中 Boss 的展示偏好；不修改攻击或原地面预警。 */
+  setPreferredBossHudSource?: (read: () => Readonly<{ row: BossState; selection: object }> | null) => void;
 }
 
 
@@ -2411,6 +2414,7 @@ export function boot(container: HTMLElement): BootHandle {
   const demoBoss = BOSS_LIST[0] ?? null;
   /** 残影条的**比例**(由权威 ratio 指数回落而来,见主循环的 `decayGhost`) */
   let bossGhost = 1;
+  let previousPreferredBossHudSelection: object | null = null;
   /** demo 用的「Boss 是否在场」开关(仅当快照里没有 boss 时生效) */
   let bossActive = false;
 
@@ -2457,8 +2461,8 @@ export function boot(container: HTMLElement): BootHandle {
       : partyModeSink(opt.mode, opt.key);
     clickSound();
   };
-  /** 本帧该显示的 boss:HUD 的**唯一**数据源(权威优先,demo 兜底)。 */
-  const bossView = (): BossHudView | null => {
+  /** 原主 Boss 读口：无明确当前选中偏好时的血条、以及原全场预警。 */
+  const originalBossView = (): BossHudView | null => {
     const authoritative = bossHudFrom(authority.state);
     if (authoritative !== null) return authoritative;
     if (!bossActive || demoBoss === null) return null;
@@ -2477,6 +2481,15 @@ export function boot(container: HTMLElement): BootHandle {
       telegraph: null,
     };
   };
+  let preferredBossHudSource: (() => Readonly<{ row: BossState; selection: object }> | null) | null = null;
+  const preferredBossHudView = (): { view: BossHudView; selection: object } | null => {
+    const source = preferredBossHudSource?.();
+    if (source == null || !authority.state.bosses.includes(source.row)
+        || !Number.isFinite(source.row.hp) || source.row.hp <= 0) return null;
+    const view = bossHudFrom({ bosses: [source.row] });
+    return view === null ? null : { view, selection: source.selection };
+  };
+  const bossView = (): BossHudView | null => preferredBossHudView()?.view ?? originalBossView();
 
   /* ── 屋顶掩码 / 屋顶淡出:已整条摘除(WS-FND-308,G24)──
    *
@@ -2851,12 +2864,14 @@ export function boot(container: HTMLElement): BootHandle {
       /* 提示行:**权威** boss 的预警文案(没有 boss 时说空);不再拿内容层第一条
          阶段的文案冒充"当前预警" —— 那是接线前的假值,和血条一样对不上服务端。 */
       telegraphNote: nativeBossWarningUnconfirmed() ? '' : (() => {
-        const wave=meadowWaveOnAuthority();
-        if(wave!==null&&(nearMeadowWave(wave)||bv?.bossId===BOBO_P1.boss))
+        const warning=originalBossView(), wave=meadowWaveOnAuthority();
+        if(wave!==null&&(nearMeadowWave(wave)||warning?.bossId===BOBO_P1.boss))
           return '波波落地波：留在中空，或退过外线。';
-        return bv!==null&&bv.telegraph!==null
-          ? `预警 ${bv.telegraph.shape} r=${bv.telegraph.radius.toFixed(1)} 格`
-          : (bv !== null && bv.phases.length > 0 ? String(bv.phases[bv.phaseIndex]?.telegraph ?? '') : '');
+        const note = warning!==null&&warning.telegraph!==null
+          ? `预警 ${warning.telegraph.shape} r=${warning.telegraph.radius.toFixed(1)} 格`
+          : (warning !== null && warning.phases.length > 0 ? String(warning.phases[warning.phaseIndex]?.telegraph ?? '') : '');
+        return warning !== null && bv !== null && warning.id !== bv.id && note !== ''
+          ? `${warning.name}：${note}` : note;
       })(),
       party: partyHudOf(authority.state.meta),
       /* ★ WS-FND-151:模式面板的内容(纯逻辑现算)+ 急行条件清单 */
@@ -2905,7 +2920,7 @@ export function boot(container: HTMLElement): BootHandle {
 
   const telegraphGeometry = (): { outer: { x: number; y: number }[]; inner: { x: number; y: number }[]; vertices: number } => {
     if (nativeBossWarningUnconfirmed()) return { outer: [], inner: [], vertices: 0 };
-    const bv = bossView(), wave=meadowWaveOnAuthority();
+    const bv = originalBossView(), wave=meadowWaveOnAuthority();
     if(wave!==null&&(nearMeadowWave(wave)||bv?.bossId===BOBO_P1.boss)){
       const me=authority.state.players.find(p=>p.id===authority.localPlayerId);
       if(!me)return {outer:[],inner:[],vertices:0};
@@ -3755,8 +3770,15 @@ export function boot(container: HTMLElement): BootHandle {
      * 血量每帧从 `bossView()` 读,这里只让**残影**(刚掉的那截血)平滑收拢。
      */
     {
-      const bv = bossView();
-      bossGhost = decayGhost(bossGhost, bv === null ? 0 : bv.ratio, dt / 1000);
+      const preferred = preferredBossHudView();
+      const bv = preferred?.view ?? originalBossView();
+      const selection = preferred?.selection ?? null;
+      if (selection !== previousPreferredBossHudSelection) {
+        bossGhost = bv === null ? 0 : bv.ratio;
+        previousPreferredBossHudSelection = selection;
+      } else {
+        bossGhost = decayGhost(bossGhost, bv === null ? 0 : bv.ratio, dt / 1000);
+      }
     }
 
     /* ── 屋顶透明(WS-FND-420,G24):每帧一次,位置在收尾与渲染之前 ──
@@ -3869,6 +3891,7 @@ export function boot(container: HTMLElement): BootHandle {
     setServerClockHour: (hour, first) => { serverClockPush(serverClock, hour, performance.now(), first); },
     setOriginalValleyCrabRings:(frame)=>{originalValleyCrabRings=frame;},
     setNativeBossWarningLinkReady: (readReady) => { nativeBossWarningLinkReady = readReady; },
+    setPreferredBossHudSource: (read) => { preferredBossHudSource = read; },
     summary: () => ({
       /* ★ WS-FND-301:`cells` 与 HUD 那行**同一来源**,逐分支镜像 HUD 的写入(不造第二份状态):
          服务器块已落地 ⇒ `terrainCellsNow()`(`hud.setWorld(terrainCellsNow(), …)` 读的那个数),
@@ -4166,6 +4189,7 @@ export function boot(container: HTMLElement): BootHandle {
           const bv = bossView();
           if (bv === null) return null;
           const L = layoutHpBar(bv.baseHp, bv.hp, window.innerWidth, bv.phases);
+          const warning = originalBossView();
           const tg = telegraphGeometry();
           return {
             id: bv.id,
@@ -4180,8 +4204,9 @@ export function boot(container: HTMLElement): BootHandle {
             phaseName: bv.phaseName,
             phaseIndex: bv.phaseIndex,
             /* 预警几何来自线上 `telegraphShape/X/Y/R` 的映射结果(`null` = 无预警) */
-            telegraphShape: bv.telegraph === null ? null : bv.telegraph.shape,
-            telegraphRadius: bv.telegraph === null ? 0 : bv.telegraph.radius,
+            telegraphShape: warning?.telegraph?.shape ?? null,
+            telegraphRadius: warning?.telegraph?.radius ?? 0,
+            ...(warning?.id !== bv.id ? { warningBossId: warning?.id ?? null } : {}),
             /* 环:外圈 + 内圈顶点数都要 > 0,否则退化成实心盘 */
             telegraphOuter: tg.outer.length,
             telegraphInner: tg.inner.length,

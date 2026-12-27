@@ -1,8 +1,9 @@
 /** Entry of the separately selected authenticated Dawn document only. Nothing
  * in the ordinary index or session bootstrap imports this module. */
 import { originalFirstChapterPath,readOriginalFirstChapterSeatState } from '../../../shared/types/r2_original_first_chapter_view.ts';
-import { mountOriginalDawnMobilePlay,type OriginalDawnOwnExitObservation } from '../ui/r2_original_dawn_mobile_play.ts';
+import { mountOriginalDawnMobilePlay,type OriginalDawnOwnExitObservation,type OriginalWestMobileObservation } from '../ui/r2_original_dawn_mobile_play.ts';
 import { readOriginalDawnFrame } from '../../../shared/types/r2_original_dawn_play.ts';
+import { readOriginalWestRoundTripFrame } from '../../../shared/types/r2_original_west_round_trip.ts';
 
 function startSelectedDocument(d:Document){
   const win=d.defaultView,entry=d.getElementById('original-dawn-root');
@@ -21,8 +22,8 @@ function startSelectedDocument(d:Document){
   retry.style.cssText='min-height:44px;padding:.5rem 1rem';
   target.replaceChildren(notice,retry,panel);
   type State={socket:WebSocket;room:ReturnType<typeof mountOriginalDawnMobilePlay>;timer:number|undefined;
-    ownExit:OriginalDawnOwnExitObservation|null};
-  let live:State|null=null;
+    ownExit:OriginalDawnOwnExitObservation|null;west:OriginalWestMobileObservation|null};
+  let live:State|null=null,westSeen=false;
   function clearTimer(state:State){
     if(state.timer!==undefined){w.clearTimeout(state.timer);state.timer=undefined;}
   }
@@ -33,13 +34,13 @@ function startSelectedDocument(d:Document){
   }
   function start(){
     if(live!==null)return;
-    notice.textContent='正在通过当前正式账号核对原晨曦。';retry.hidden=true;
+    notice.textContent=westSeen?'正在通过当前正式账号核对本人实际访次。':'正在通过当前正式账号核对原晨曦。';retry.hidden=true;
     let socket:WebSocket;
     try{socket=new w.WebSocket(endpoint.href);}catch{
       notice.textContent='未能建立正式连接。';retry.hidden=false;return;
     }
     let room:ReturnType<typeof mountOriginalDawnMobilePlay>=null;
-    const state:State={socket,room,timer:undefined,ownExit:null};live=state;
+    const state:State={socket,room,timer:undefined,ownExit:null,west:null};live=state;
     function closed(e:Event){
       if(!e.isTrusted||e.currentTarget!==socket||live!==state)return;
       clearTimer(state);
@@ -48,12 +49,18 @@ function startSelectedDocument(d:Document){
       notice.textContent=outcome==='visit-saved'?'此访次已保存，当前连接已断开。':
         outcome==='saving'||outcome==='save-unconfirmed'?
           '连接已断开，未确认这次是否保存。重新进入先核对，不会自动重试。':
+          state.west==='crossed'?'原门提交已确认，旧连接已实际关闭。重新进入核对本人真实访次。':
+          state.west==='pending'||state.west==='held'?'旧连接已断开，原门结果待核。重新进入只核对，不重做。':
           '正式连接已断开。重新进入只查原记录，不自动重做。';
       retry.hidden=false;
     }
     socket.addEventListener('close',closed,{once:true});
     socket.addEventListener('error',e=>{
-      if(e.isTrusted&&e.currentTarget===socket&&live===state)stop(state);
+      if(!e.isTrusted||e.currentTarget!==socket||live!==state)return;
+      if((state.west==='pending'||state.west==='held')&&socket.readyState===w.WebSocket.OPEN){
+        notice.textContent='旧连接暂有异常，这次原门仍待核，不重走。';return;
+      }
+      stop(state);
     });
     try{
       room=mountOriginalDawnMobilePlay(panel,socket,socketPath,()=>{
@@ -65,6 +72,18 @@ function startSelectedDocument(d:Document){
         notice.textContent=status==='saving'?'正在确认此访次的保存。':
           status==='visit-saved'?'此访次已保存，正在退出当前连接。':
           status==='save-unconfirmed'?'没有确认这次保存。请重新进入核对，不会自动重试。':'此刻不能执行保存退出。';
+      },status=>{
+        if(live!==state||state.socket!==socket)return;
+        state.west=status;
+        // A real selected scene, not a crossing terminal or a page label,
+        // confirms that this document is carrying the selected first visit.
+        if(status==='current'){
+          westSeen=true;retry.textContent='重新进入当前正式访次';
+          if(state.ownExit===null||state.ownExit==='unavailable')notice.textContent='';
+        }else if(status==='crossed')notice.textContent='原门提交已确认，等旧连接实际关闭后，重新进入核对真实访次。';
+        else if(status==='held')notice.textContent='原门结果待核；当前旧连接只可核对这一次原请求。';
+        else if(status==='pending')notice.textContent='正在核对原门，不自动重做。';
+        else notice.textContent='等原访次的下一次实际画面。';
       });
       state.room=room;
     }
@@ -88,10 +107,17 @@ function startSelectedDocument(d:Document){
         clearTimer(state);
         if(state.ownExit===null||state.ownExit==='unavailable')notice.textContent='';
       }
+      const west=readOriginalWestRoundTripFrame(e.data);
+      // C1 and returned Dawn have their own real selected scene type. The
+      // component must already have accepted it on this exact bound epoch.
+      if(viewEpoch!==null&&west?.viewEpoch===viewEpoch&&west.current.visit!==0&&state.west==='current'){
+        clearTimer(state);
+        if(state.ownExit===null||state.ownExit==='unavailable')notice.textContent='';
+      }
     });
     state.timer=w.setTimeout(()=>{
       if(live!==state)return;
-      notice.textContent='没有收到原晨曦席位确认。';stop(state);
+      notice.textContent=westSeen?'没有收到当前本人访次的实际画面。':'没有收到原晨曦席位确认。';stop(state);
     },8000);
   }
   retry.addEventListener('click',e=>{if(e.isTrusted)start();});

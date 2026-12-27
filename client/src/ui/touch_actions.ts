@@ -18,12 +18,16 @@ import { ACTION_KEYS, facingLabel } from '../net/action_target.ts';
 import type { HaveDetail } from '../net/have_ledger.ts';
 import { TAP_MAX_MS, TAP_MAX_TRAVEL_PX } from '../net/touch_intent.ts';
 import { craftRows, craftSummary, craftTap, searchCraftRows, type CraftRow } from './craft_panel.ts';
+import { originalBoboPrepLines, originalBoboPrepRequest, sameOriginalBoboPrepView,
+  type OriginalBoboPrepView } from './original_bobo_prep.ts';
 import { placeTap, type PlaceTapOutcome, type PlaceView } from './place_tap.ts';
 
 type PlaceRequest = Extract<PlaceTapOutcome, { send: true }>['request'];
 type DesktopCraftOwner = Readonly<{ session: object; epoch: number; roomId: string; actorId: string }>;
 type ReadDesktopCraftOwner = () => DesktopCraftOwner | null;
 type TouchCraftPaint = Readonly<{ welcome: object; have: HaveDetail }>;
+type BoboPrepElements = { section: HTMLElement; toggle: HTMLButtonElement; details: HTMLElement;
+  lines: HTMLElement; make: HTMLButtonElement };
 
 const sameDesktopOwner = (a: DesktopCraftOwner | null, b: DesktopCraftOwner | null): boolean =>
   a !== null && b !== null && a.session === b.session && a.epoch === b.epoch &&
@@ -35,6 +39,8 @@ export interface TouchActionsPorts {
   have: () => HaveDetail;
   /** 发 `CRAFT`:与键盘 N 是同一个 `ActionEntry.craft`。 */
   craft: (input: { itemId: number; have: Record<string, number> }) => unknown;
+  /** Original mobile preparation card: current own bag and original oven hint only. */
+  originalBoboPrep?: Readonly<{ read: () => OriginalBoboPrepView; attempt: (painted: OriginalBoboPrepView) => string }>;
   /** Current physical welcome/foot from the host view, not a recipe or item. */
   originalOven?: Readonly<{read:()=>object|null;relight:(painted:object)=>'sent'|'not-sent'|'waiting'|'unknown'}>;
   /** Same selected item and floor-under-foot request as keyboard 4. */
@@ -126,6 +132,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     panel: HTMLElement; summary: HTMLElement; list: HTMLElement; status: HTMLElement;
     sowButton: HTMLButtonElement | null;
     relight: HTMLButtonElement | null;
+    boboPrep: BoboPrepElements | null;
     recipeSearch: HTMLInputElement | null;
     close: HTMLElement; notice: HTMLElement;
   } | null = null;
@@ -136,6 +143,34 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
   let readTouchCraftWelcome: (() => object | null) | undefined;
   let paintedTouchCraft: TouchCraftPaint | null = null;
   let paintedOven:object|null=null,ovenPress:object|null=null;
+  let prepExpanded = false, paintedPrep: OriginalBoboPrepView | null = null;
+  type PrepPress = Readonly<{ pointer: number; paint: OriginalBoboPrepView; x: number; y: number; at: number }>;
+  let prepPress: PrepPress | null = null;
+  let prepPointerClick = false;
+  const paintBoboPrep = (): void => {
+    const card = els?.boboPrep, port = ports.originalBoboPrep;
+    if (card == null || port === undefined) return;
+    const show = open && prepExpanded;
+    const next = show ? port.read() : null;
+    if (sameOriginalBoboPrepView(paintedPrep, next)) return;
+    paintedPrep = next;
+    prepPress = null;
+    card.toggle.setAttribute('aria-expanded', String(show));
+    card.details.hidden = !show;
+    card.details.style.display = show ? 'block' : 'none';
+    if (paintedPrep === null) {
+      card.make.hidden = true;
+      card.make.disabled = true;
+      card.make.style.display = 'none';
+      return;
+    }
+    const text = originalBoboPrepLines(paintedPrep).join('\n');
+    if (card.lines.textContent !== text) card.lines.textContent = text;
+    const canAttempt = originalBoboPrepRequest(paintedPrep) !== null;
+    card.make.hidden = !canAttempt;
+    card.make.disabled = !canAttempt;
+    card.make.style.display = canAttempt ? 'block' : 'none';
+  };
   const paintOven=()=>{
     if (els?.relight==null) return;
     const next=open?ports.originalOven?.read()??null:null;
@@ -213,11 +248,12 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     const focused = desktop && doc.activeElement?.parentElement === els.list
       ? doc.activeElement.getAttribute('data-craft-id') : null;
     let focusAgain: HTMLElement | undefined;
-    if (els.sowButton === null && els.recipeSearch === null && els.relight===null) els.list.textContent = '';
+    if (els.sowButton === null && els.recipeSearch === null && els.relight===null && els.boboPrep===null) els.list.textContent = '';
     else {
-      // Preserve the real field and independent worksite/sow buttons on redraw.
+      // Preserve the real field, original preparation card and independent worksite/sow buttons on redraw.
       for (const child of Array.from(els.list.children))
-        if (child !== els.sowButton && child !== els.recipeSearch && child!==els.relight) child.remove();
+        if (child !== els.sowButton && child !== els.recipeSearch && child!==els.relight
+            && child!==els.boboPrep?.section) child.remove();
     }
     for (const r of visibleRows) {
       const row = desktop ? desktopButton(doc) : doc.createElement('div');
@@ -290,7 +326,9 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     }
     open = next;
     ovenPress=null;
+    if (!open) { prepExpanded = false; prepPress = null; prepPointerClick = false; }
     paintOven();
+    paintBoboPrep();
     if (!open) {
       paintedTouchCraft = null;
       searchPress = null;
@@ -314,6 +352,17 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
     paintStatus();
   };
 
+  const attemptBoboPrep = (paint: OriginalBoboPrepView): void => {
+    const card = els?.boboPrep, port = ports.originalBoboPrep;
+    if (!open || !prepExpanded || card == null || port === undefined || card.make.hidden || card.make.disabled
+        || !card.make.isConnected || paintedPrep !== paint || originalBoboPrepRequest(paint) === null) return;
+    const text = port.attempt(paint); // Main rechecks the exact current welcome/bag/foot before old CRAFT.
+    note = '';
+    flash(text);
+    ports.say(text);
+    paintBoboPrep();
+    paintStatus();
+  };
   const onSow = (): void => {
     const sow = ports.sow;
     if (!open || els === null || sow === undefined) return;
@@ -483,6 +532,79 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         });
         list.appendChild(relight);
       }
+      let boboPrep: BoboPrepElements | null = null;
+      if (!desktop && ports.originalBoboPrep !== undefined) {
+        const section = mk('margin:4px 8px;border:1px solid #f6d9a8;border-radius:8px;', list);
+        const toggle = desktopButton(doc, '首战备料 · 波波布丁');
+        toggle.style.cssText = 'width:100%;min-height:44px;border:0;border-radius:8px;'
+          + 'font:inherit;font-weight:800;color:inherit;background:#6c3f2c;cursor:pointer;';
+        toggle.setAttribute('aria-expanded', 'false');
+        section.appendChild(toggle);
+        const details = mk('display:none;padding:6px 8px;', section);
+        details.hidden = true;
+        const lines = mk('font-size:12px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere;', details);
+        const make = desktopButton(doc, '尝试制作一份 #734');
+        make.style.cssText = 'display:none;width:100%;min-height:44px;margin-top:6px;border:1px solid #f6d9a8;'
+          + 'border-radius:8px;font:inherit;font-weight:800;color:#3e2723;background:#ffe9b8;cursor:pointer;';
+        make.hidden = true; make.disabled = true;
+        details.appendChild(make);
+        boboPrep = { section, toggle, details, lines, make };
+        toggle.addEventListener('click', ev => {
+          ev.stopPropagation();
+          if (!open || els?.boboPrep?.toggle !== toggle || !toggle.isConnected) return;
+          prepExpanded = !prepExpanded;
+          prepPress = null;
+          paintBoboPrep(); // Opening this page never crafts.
+        });
+        const actualButton = () => open && prepExpanded && els?.boboPrep?.make === make
+          && section.parentNode === list && details.parentNode === section
+          && make.isConnected && make.parentNode === details && !make.hidden && !make.disabled;
+        const travel = (down: PrepPress, ev: PointerEvent) => Math.hypot(ev.clientX - down.x, ev.clientY - down.y);
+        make.addEventListener('pointerdown', ev => {
+          ev.stopPropagation();
+          prepPress = null;
+          prepPointerClick = true;
+          const paint = paintedPrep;
+          if (ev.isTrusted && ev.isPrimary && ev.button === 0 && actualButton() && paint !== null)
+            prepPress = { pointer: ev.pointerId, paint, x: ev.clientX, y: ev.clientY, at: ev.timeStamp };
+        });
+        make.addEventListener('pointermove', ev => {
+          ev.stopPropagation();
+          const down = prepPress;
+          if (down !== null && down.pointer === ev.pointerId && travel(down, ev) > TAP_MAX_TRAVEL_PX) prepPress = null;
+        });
+        make.addEventListener('pointercancel', ev => {
+          ev.stopPropagation();
+          if (prepPress?.pointer === ev.pointerId) prepPress = null;
+        });
+        make.addEventListener('pointerup', ev => {
+          ev.stopPropagation();
+          const down = prepPress;
+          if (down === null || down.pointer !== ev.pointerId) return;
+          prepPress = null;
+          const elapsed = ev.timeStamp - down.at, d = travel(down, ev), rect = make.getBoundingClientRect();
+          if (!ev.isTrusted || !ev.isPrimary || ev.button !== 0 || !actualButton() || paintedPrep !== down.paint
+              || !Number.isFinite(elapsed) || elapsed < 0 || elapsed > TAP_MAX_MS || !Number.isFinite(d) || d > TAP_MAX_TRAVEL_PX
+              || ev.clientX < rect.left || ev.clientX > rect.right || ev.clientY < rect.top || ev.clientY > rect.bottom) return;
+          ev.preventDefault();
+          attemptBoboPrep(down.paint); // A physical tap has exactly one sending edge.
+        });
+        for (const control of [toggle, make]) control.addEventListener('keydown', ev => {
+          if (ev.key !== ' ' && ev.key !== 'Enter') return;
+          ev.stopPropagation();
+          prepPointerClick = false;
+          if (ev.isTrusted && ev.repeat) ev.preventDefault();
+        });
+        make.addEventListener('click', ev => {
+          ev.stopPropagation();
+          const priorPointer = prepPointerClick;
+          prepPointerClick = false;
+          // Pointer activation already used pointerup. A genuine focused non-pointer activation can still work.
+          if (priorPointer || ev.detail !== 0 || !ev.isTrusted || doc.activeElement !== make
+              || !actualButton() || paintedPrep === null) return;
+          attemptBoboPrep(paintedPrep);
+        });
+      }
       let sowButton: HTMLButtonElement | null = null;
       if (!desktop && ports.sow !== undefined) {
         const sow = doc.createElement('button');
@@ -578,7 +700,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
         + 'font-size:13px;text-align:center;display:none;', layer);
       notice.id = 'touch_notice';
 
-      els = { layer, craftBtn, placeBtn, badge, panel, summary: summaryEl, list, sowButton, relight, recipeSearch: null, status, close, notice };
+      els = { layer, craftBtn, placeBtn, badge, panel, summary: summaryEl, list, sowButton, relight, boboPrep, recipeSearch: null, status, close, notice };
     },
 
     mountDesktopCraft(root: HTMLElement, readOwner: ReadDesktopCraftOwner): void {
@@ -624,7 +746,8 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       }
     },
     ownsRecipeSearchKey(target) {
-      return open && els?.recipeSearch != null && target === els.recipeSearch;
+      return open && ((els?.recipeSearch != null && target === els.recipeSearch)
+        || (els?.boboPrep != null && (target === els.boboPrep.toggle || target === els.boboPrep.make)));
     },
     isOpen() { return open; },
     close() { if (open) setOpen(false); },
@@ -655,6 +778,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       }
       refresh();
       paintOven();
+      paintBoboPrep();
       // FULL may make the welcome usable after the bag already triggered a paint.
       if (readDesktopOwner === undefined && readTouchCraftWelcome !== undefined) {
         const welcome = readTouchCraftWelcome();
@@ -673,6 +797,7 @@ export function createTouchActions(ports: TouchActionsPorts): TouchActions {
       desktopOpenedFor = null;
       paintedTouchCraft = null;
       paintedOven=null;ovenPress=null;
+      prepExpanded=false;paintedPrep=null;prepPress=null;prepPointerClick=false;
     },
   } satisfies TouchActions;
   return actions;
