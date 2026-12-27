@@ -94,6 +94,11 @@ export interface MobHostWorld {
   consumeGroundItem(itemId: number, count: number): number;
   /** 从同一原堆实扣一件；不支持时不使用仅按编号的旧接口。 */
   consumeGroundStack?(itemId: number, target: GroundItemTarget): number;
+  /** Optional original native berry contact, scoped to this one stock AI turn.
+   * A selected but uncertain turn is held, not the legacy immediate debit. */
+  prepareOriginalNativeSlimeBerryTurn?(life: MobRuntime): Readonly<{
+    offer:(target:GroundItemTarget)=>void;settle:()=>void;
+  }>|null;
   /** 写地砖层(FLOOR)。 */
   setFloor(x: number, y: number, floor: number): void;
   /** 写物件层(OBJ,12 位)。 */
@@ -564,8 +569,10 @@ export class MobHost implements MobWorld {
            否则史莱姆朝全图最近的甜莓、穿山甲朝最近的玩家,每帧都想把怪从回家的路上拽出去,
            而且它们的攻击预警与事件照发,等于怪一边回家一边打人。AI 自己的计时器停在原地,到家后接着走;
            没拴绳的怪不会 homing,不受影响。 */
-        const speciesTick = !rt.fsm.homing;
-        const warns = speciesTick ? (ai.tick(rt, this, dt) ?? []) : [];
+        const berryTurn = speciesTick && ai instanceof SlimeAi && ai.tick === SlimeAi.prototype.tick
+          ? this.world.prepareOriginalNativeSlimeBerryTurn?.(rt) ?? null : null;
+        const warns = speciesTick ? ((berryTurn !== null && ai instanceof SlimeAi
+          ? ai.tick(rt, this, dt, berryTurn.offer) : ai.tick(rt, this, dt)) ?? []) : [];
         /* AI 是否写了位置?用「与 FSM 落点是否不同」判定,容差 1e-6 防浮点噪声。 */
         const aiWrote = Math.abs(rt.x - baseX) > 1e-6 || Math.abs(rt.y - baseY) > 1e-6;
         if (!aiWrote && fsmMoved) {
@@ -624,6 +631,9 @@ export class MobHost implements MobWorld {
         rt.warns = list;
         this.totals.warns += list.length;
         this.totals.warnsDropped += dropped;
+        // At the successful end of this stock AI turn, after both positional
+        // clamps and warn handling, before the next AI reads the ground stock.
+        berryTurn?.settle();
         out.push({ id, warns: list, error: null });
       } catch (err) {
         /* 隔离:单只生物的 AI 抛错不影响其它生物推进。
