@@ -17,6 +17,8 @@ export type TrailInput = {
   ledger: NpcQuestProgress | null; bag: Bag; chunks: TrailChunks;
   /** Current native welcome with its own fresh bag and NPC frame; never from the render cache alone. */
   ownNpcWelcome?: object | null;
+  /** Only true for this welcome's still-pending mainline craft step. */
+  craftTool?: boolean;
   /** The NPC that the existing talk prompt would really select. */
   talkTarget: string | null;
 };
@@ -182,11 +184,11 @@ export function createFirstPickTrail() {
   // The post-reward pointer runs until the first brass ingot, for a player who actually
   // saw this delivery this session; returning players keep the general mainline.
   let sawAccepted=false, forged=false;
-  let deliveredOn: object | null = null;
+  let deliveredOn: object | null = null, acceptedOn: object | null = null;
   let cached: { key: string; chunks: TrailChunks; revision: number; search: TrailSearch } | null = null;
   const reset = (bag: Bag, ledger: NpcQuestProgress|null, npcs: readonly NpcWireDef[]): void => {
     openBag=bag; openLedger=ledger; openNpcs=npcs; sawAccepted=false; forged=false; cached=null;
-    deliveredOn=null;
+    deliveredOn=null; acceptedOn=null;
   };
   return {
     reset,
@@ -210,20 +212,29 @@ export function createFirstPickTrail() {
       if (!npc) return null;
       const status=v.ledger.get(CARPENTER), wood=count(v.bag,WOOD), hasAxe=AXES.some(id=>count(v.bag,id)>0);
       const done=status===NPC_QUEST_COMPLETED;
-      if (status===NPC_QUEST_ACCEPTED) sawAccepted=true;
+      if (status===NPC_QUEST_ACCEPTED) {
+        sawAccepted=true;
+        if (v.ownNpcWelcome) acceptedOn=v.ownNpcWelcome;
+      }
       const ownDelivery=deliveredOn!==null && deliveredOn===v.ownNpcWelcome;
       /* 锁住:锭用掉以后,不能又从采矿那步重新带一遍。 */
-      if (done && count(v.bag,INGOT)>0) forged=true;
-      if (done && ((!sawAccepted && !ownDelivery) || forged || count(v.bag,PICK)<1)) return null;
-      const ore=done ? count(v.bag,BRASS) : 0;
+      const hasIngot=done && count(v.bag,INGOT)>0;
+      if (hasIngot) forged=true;
+      // 第 2 步只认工具。首锭指引已经结束，仅在本次交付、仍有锭时
+      // 用原来的采集路线补齐 #205 改地水渠木铲的两根暖松。
+      const shovel=hasIngot && v.craftTool===true && v.ownNpcWelcome!=null &&
+        (acceptedOn===v.ownNpcWelcome || ownDelivery);
+      if (done && !shovel && ((!sawAccepted && !ownDelivery) || forged || count(v.bag,PICK)<1)) return null;
+      if (shovel && wood>=2) return step('主线 2/6｜点「合成」，用黄铜锭和 2 根暖松做改地水渠木铲');
+      const ore=done && !shovel ? count(v.bag,BRASS) : 0;
       if (ore>=2 && wood>=1) return step('黄铜料齐了｜点右侧「合成」钮，做黄铜金属锭');
       const seekNpc=!done && (status!==NPC_QUEST_ACCEPTED || wood>=6);
-      const seekWood=!seekNpc && (!done || ore>=2);
-      const seekOre=done && ore<2;
+      const seekWood=shovel || (!seekNpc && (!done || ore>=2));
+      const seekOre=done && !shovel && ore<2;
       if (seekNpc && v.talkTarget===CARPENTER) return step(status===NPC_QUEST_ACCEPTED
         ? '暖松已够｜点说话提示，用 6 根暖松换石镐' : '第一把石镐｜点说话提示，接木匠的差事');
       if (seekWood && !hasAxe) return step('砍暖松需要斧｜找回石斧，或在「合成」制作');
-      const label=seekNpc ? status===NPC_QUEST_ACCEPTED?'暖松已够，回西街找阿榫':'去西街找木匠阿榫' : !done ? `暖松 ${wood}/6，去西北松林` : ore>=2 ? '黄铜矿够了，再砍 1 根暖松' : ore>0 ? `黄铜矿 ${ore}/2，去西北高坡` : '石镐到手，去西北高坡';
+      const label=shovel ? `主线 2/6 做木铲，暖松 ${wood}/2` : seekNpc ? status===NPC_QUEST_ACCEPTED?'暖松已够，回西街找阿榫':'去西街找木匠阿榫' : !done ? `暖松 ${wood}/6，去西北松林` : ore>=2 ? '黄铜矿够了，再砍 1 根暖松' : ore>0 ? `黄铜矿 ${ore}/2，去西北高坡` : '石镐到手，去西北高坡';
       const talk=seekNpc ? talkGoal(npc,v.npcs) : null;
       // No usable talk route: leave the ordinary objective visible.
       if (talk?.stands.size===0) return null;
@@ -251,7 +262,7 @@ export function createFirstPickTrail() {
       if (!seekNpc) {
         const p=path.target, obj=at(p.x,p.y)?.obj;
         if (obj!==undefined && (seekOre?obj===BRASS:obj===WOOD) && dist(p.x+.5,p.y+.5,me)<=2)
-          return step(seekOre?`${ore>0?`黄铜矿 ${ore}/2`:'试用石镐'}｜点右侧「采集」敲黄铜矿`
+          return step(shovel ? `${label}｜点右侧「采集」挥斧` : seekOre?`${ore>0?`黄铜矿 ${ore}/2`:'试用石镐'}｜点右侧「采集」敲黄铜矿`
             :done?'黄铜矿够了｜点右侧「采集」砍 1 根暖松':`暖松 ${wood}/6｜点右侧「采集」挥斧`,p,seekOre);
       }
       if (path.run===0) return step(`${label}｜${seekNpc?'往脚下这格中央挪一点，等阿榫的说话提示':'稍靠近，找阿榫的说话提示'}`);

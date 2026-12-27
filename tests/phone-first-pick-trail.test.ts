@@ -11,6 +11,8 @@ import { CHUNK_SIZE as S, withField } from '../shared/types/tile.ts';
 import { ClientChunkStore } from '../client/src/net/chunk_store.ts';
 import { createFirstPickTrail, trailCells, type TrailInput } from '../client/src/ui/first_pick_trail.ts';
 import { screenToMap } from '../client/src/stage/assembly_math.ts';
+import { craftRows, craftTap } from '../client/src/ui/craft_panel.ts';
+import { mainlineAccepts, onCraft } from '../server/src/quests/mainline.ts';
 import { panelViewOf, receiptFactsOf } from '../client/src/ui/npc_panel_shell.ts';
 import { after as gateAfter, afterEach as gateAfterEach } from 'node:test';
 
@@ -130,4 +132,87 @@ test('production coarse HUD uses GATHER, not keyboard dismantle; F pickup remain
     {dispatchEvent:(e:{key:string})=>keys.push(e.key)},class {key:string;constructor(_name:string,v:{key:string}){this.key=v.key;}});
   fire('e');target=null;fire('e');session.state='closed';fire('e');fire('f');
   assert.deepEqual(gather,[{x:243,y:211},{x:242,y:210}]);assert.deepEqual(keys,['f']);
+});
+
+test('after the personal first ingot, two real pines lead to a craft that counts as a tool',()=>{
+  const store=chunks(), at=trailCells(store), route=createFirstPickTrail(), v=base(store);
+  const welcome={};
+  v.ownNpcWelcome=welcome;
+  v.ledger=new Map([[npc.id,1]]);
+  v.me={x:243.5,y:212.5};
+  route.read(v);
+  v.ledger=new Map([[npc.id,2]]);
+  v.bag=bagOf(0,true,0,1);
+  assert.equal(route.read(v),null,'首锭本身的路线结束');
+  v.craftTool=true;
+  assert.equal(route.read({...v,ownNpcWelcome:{}}),null,'另一访次不接这条路线');
+  assert.equal(route.read({...v,ownNpcWelcome:null}),null,'没收到本次个人数据');
+  assert.equal(route.read({...v,live:false}),null);
+  assert.equal(route.read({...v,bag:[{id:155,count:1}]})?.gather,null,'没斧不让砍');
+  assert.equal(route.read({...v,chunks:new ClientChunkStore()})?.gather,null,'不猜树');
+  const cut=new Set<string>();
+  for(let frame=0;frame<1200 && cut.size<2;frame++){
+    const me: NonNullable<TrailInput['me']>=v.me!, hint=route.read(v);
+    assert.ok(hint);
+    assert.match(hint.hud.text,/主线 2\/6.*木铲/);
+    if(hint.gather){
+      const {x,y}=hint.gather;
+      assert.equal(at(x,y)?.obj,101);
+      assert.ok(Math.hypot(x+.5-me.x,y+.5-me.y)<=2);
+      assert.ok(!cut.has(`${x},${y}`));
+      cut.add(`${x},${y}`);removeObject(store,x,y);
+      v.bag=bagOf(cut.size,true,0,1);
+      continue;
+    }
+    const arrow=hint.hud.text.match(/[↗↙↖↘]/)?.[0];
+    assert.ok(arrow,hint.hud.text);
+    const {x,y}=screenToMap(...arrows[arrow]!);
+    const next=slideMove(me.x,me.y,me.x+x*.125,me.y+y*.125,RADIUS_PLAYER,0,at);
+    v.me={x:next.x,y:next.y};
+  }
+  assert.equal(cut.size,2);
+  const have={'101':2,'155':1}, row=craftRows(have).find(r=>r.itemId===205);
+  assert.ok(row?.craftable);
+  assert.equal(route.read(v)?.gather,null);
+  assert.ok(route.read(v)?.hud.text.includes(row.name));
+  assert.equal(craftTap(205,{'101':1,'155':1}).send,false);
+  const tap=craftTap(205,have);
+  assert.ok(tap.send);
+  assert.equal(mainlineAccepts('craft',onCraft(155)),false);
+  assert.equal(mainlineAccepts('craft',onCraft(tap.input.itemId)),true);
+  assert.equal(route.read({...v,craftTool:false}),null,'换步就交还给主线');
+  assert.equal(route.read({...v,bag:bagOf(0,true)}),null,'锭用完不重采黄铜矿');
+});
+
+test('the tool pointer waits for the same welcome as the touch craft button and a fresh craft step',()=>{
+  const src=readFileSync(new URL('../client/src/main.ts',import.meta.url),'utf8');
+  const begin=src.indexOf('const currentTouchCraftWelcome = '), end=src.indexOf('const jellyAltar = ',begin);
+  assert.ok(begin>0 && end>begin);
+  assert.ok(src.includes('touchActions.setTouchCraftWelcomeSource(currentTouchCraftWelcome)'));
+  const make=new Function('session','desktopCraftWelcome','craftLabelLink','handle','stepsAtWelcome','mainlineView',
+    'firstPick','authoritativeCenter','playerId','npcList','npcQuestProgress','bag','npcPromptWelcome',
+    stripTypeScriptTypes(src.slice(begin,end))+';return firstPickNow;');
+  const session={epoch:3,ordinaryActionViewReady:true,state:'live',connectionTerrain:{ready:true},mainlineFrames:5};
+  const owner={session,epoch:3,actorId:'a'}, link={firstWelcome:owner};
+  const view={step:2,stepId:'craft',done:false};
+  const now=make(session,owner,link,{store:{localPlayerId:'a'}},4,view,{read:(v:TrailInput)=>v.craftTool},
+    ()=>null,'a',[],new Map(),[],()=>owner);
+  assert.equal(now(),true);
+  session.mainlineFrames=4;assert.equal(now(),false);
+  session.mainlineFrames=5;view.step=3;assert.equal(now(),false);
+  view.step=2;session.ordinaryActionViewReady=false;assert.equal(now(),false);
+  session.ordinaryActionViewReady=true;link.firstWelcome={...owner};assert.equal(now(),false);
+});
+
+test('a same-frame carpenter exchange needs its own valid receipt when acceptance was not painted',()=>{
+  const route=createFirstPickTrail(), v=base(chunks()), welcome={};
+  v.ownNpcWelcome=welcome;v.craftTool=true;v.ledger=new Map([[npc.id,2]]);v.bag=bagOf(2,true,0,1);
+  const receipt={npcId:npc.id,questId:npc.quest.id,questStatus:'accepted',questNow:'completed',
+    needItemId:101,needCount:6,have:6,turnedIn:true,rewardItemId:203,rewardCount:1};
+  route.observeTurnIn(welcome,{...receipt,rewardItemId:201});
+  assert.equal(route.read(v),null);
+  route.observeTurnIn({},receipt);assert.equal(route.read(v),null);
+  route.observeTurnIn(welcome,receipt);assert.match(route.read(v)!.hud.text,/改地水渠木铲/);
+  route.reset(v.bag,v.ledger,v.npcs);
+  assert.equal(route.read({...v,bag:bagOf(2,true,0,1),npcs:[npc],ledger:new Map([[npc.id,2]])}),null);
 });
