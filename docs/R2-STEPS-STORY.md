@@ -323,6 +323,8 @@
 >
 > [#797](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/797) 已合：仅真实普通自开文件房的本人原冷整包确证不可读时，固定差事和原包导出保原字，不将坏包当真空发奖；纯闲聊、原未持冻结的合法旧包、真空及其他模式照旧。只有真实规范包且原冷热协调才解除。仅静审，未运行。
 >
+> [#1054](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1054) 已合：原普通房真实离席后，仅用既有周期资产保存补本人已有差事、主线及见证元数据；同原库活动事务内若本人完整冷行不符则跳过、留待核，实物明细和总量、原空包清理与重进读档、旧奖励不改；既存第4步及返镇纪要也不回退。仅静审，未运行。
+>
 > [#801](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/801) 已合：溪湾首次真实滤板安装及河岸签收，真本人同本访原工、原水版、地形与帧在原实际成功事务内记可选私证。旧工不补，签收不等于早先河狸搬运同访，未知不改变原单人。无实际组队入口。仅静审，未运行。
 
 > 已合静态窄切｜[#769](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/769) 已合：同一个已归原 NPC 对话的真实 T 按键，在离开 NPC 后的重复输入不再改用原道具；新按、触屏与原服务端不变。仅静审，未运行。 整卡未勾。
@@ -413,7 +415,7 @@
 | --- | --- |
 | 晨曦 · `first-shift` | [本人的邮站原链](../server/src/net/r2_dawn_opening_room.ts#L103-L131)：选 postal 并非已领，`holdingPostal` 只证托管，`shift:postal` 才证桥头收件；[现成只读口](../server/src/net/r2_dawn_opening_room.ts#L157-L170)不另给原收件事件号。缺个人接受／收件引用和真实玩家读者；书签不证明跨区，工坊不可用不改名成多一条完成路。 |
 | 溪湾 · `return-water-witness` | [既有 `ownHandoff`](../server/src/quests/r2_creek_bay_chapter.ts#L370-L392)核真实同房同访次的本人、外层事务空闲、本人的合格出工，以及[同一次 `witness:minimum` 事件在固定任务账和本人章账的两份投影](../server/src/quests/r2_creek_bay_chapter.ts#L190-L213)。公水和队友不能代签。正式只读另获批准后才接本人界面，仅显示这一步；不调用 `witness`、不借隔离 D2，也不给通行或奖。 |
-| 河原 · `first-mill-load` | [现有地方粮单](../server/src/sim/r2_orchard_local_grain.ts#L153-L189)由需求动态发单，且 `run(read)` 会处理到期，不当固定目标的只读消费。缺 J 原粮批、本人真入磨／出秤和 K 原托管收件串成同批；先交这三个实际来源。 |
+| 河原 · `first-mill-load` | [现有地方粮单](../server/src/sim/r2_orchard_local_grain.ts#L153-L189)仍是动态单，不当固定目标的只读消费；[#1051](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1051) 已合新专库源码：同一本人当访有效 J、M/N 两次实付与原 K 本地交托、之后原现场干封可在同一新鲜独占文件核对。未启用或运行；正式固定目标的写者、合规装卸与同批糖汐实收尚未接，无运输许可、全章或新奖。 |
 | 风廊 · `split-shift` | [W8 原练习记录](../server/src/sim/r2_wind_cloud_dispatch.ts#L110-L118)只保上下两种示教旗形，不保当班时读数。先由两个真实岗位分别产有效时窗，再对读不同相位；过外梯或带样信不能代两窗。 |
 | 夜窑 · `shift-manual` | [K6 原手册与验收联](../server/src/sim/r2_night_kiln_shift_story.ts#L301-L327)在本人已安全返回后各读、再本人存。读原件本身记内存；只读许可下不能从未读状态补作业。须把两份独立原件的来源与版次接进正式本人回查，不从隔离存条推事故原因。 |
 | 潮盐 · `answer-the-beacon` | [原双塔拨盘](../server/src/sim/r2_salt_tide_beacon_story.ts#L224-L276)中对岸帮手实答与发送人亲自核回是两份事实；[共享试单阶段](../server/src/sim/r2_salt_tide_beacon_story.ts#L135-L148)不能代 `ownWork`。首块先锁同本人同试号的陆塔回读，不把当代试信当旧事故档。 |
