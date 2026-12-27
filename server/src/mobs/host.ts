@@ -59,6 +59,7 @@ import {
   type DamageResult,
   SlimeAi,
   BoarAi,
+  BOAR_CHARGE_SPEED,
 } from './behaviors.ts';
 import { MobFsmState, MobBehavior, type MobDef } from '../../../shared/types/entities.ts';
 import { BASE_MOVE_SPEED, secondsToTicks, TICK_HZ } from '../../../shared/types/physics.ts';
@@ -565,9 +566,11 @@ export class MobHost implements MobWorld {
            
            判据是「AI 有没有写位置」而不是「AI 属于哪一类」——
            这样新增 AI 时无需注册,也不会因为改了某个 AI 的移动而悄悄失效。 */
-        const keepBoarAuthoredOrigin = ai instanceof BoarAi && ai.tick === BoarAi.prototype.tick &&
-          (this.world.keepOriginalNativeBoarWindupOrigin?.(rt) === true ||
-           this.world.keepOriginalNativeBoarChargeOrigin?.(rt) === true);
+        const stockBoar = ai instanceof BoarAi && ai.tick === BoarAi.prototype.tick;
+        const keepBoarWindupOrigin = stockBoar && this.world.keepOriginalNativeBoarWindupOrigin?.(rt) === true;
+        const keepBoarChargeOrigin = stockBoar && !keepBoarWindupOrigin &&
+          this.world.keepOriginalNativeBoarChargeOrigin?.(rt) === true;
+        const keepBoarAuthoredOrigin = keepBoarWindupOrigin || keepBoarChargeOrigin;
         const fsmTarget = this.pickFsmTarget(rt);
         let fsmMoved = this.advanceFsmBase(rt, fsmTarget, dt);
         // The old species winds up in place and then charges along its
@@ -587,8 +590,11 @@ export class MobHost implements MobWorld {
         const speciesTick = !rt.fsm.homing;
         const berryTurn = speciesTick && ai instanceof SlimeAi && ai.tick === SlimeAi.prototype.tick
           ? this.world.prepareOriginalNativeSlimeBerryTurn?.(rt) ?? null : null;
+        const boarIntermediateWall = speciesTick && keepBoarChargeOrigin && dt===MOB_AI_DT_SEC
+          ? this.originalNativeBoarIntermediateWallProbe(rt,px0,py0,dt) : undefined;
         const warns = speciesTick ? ((berryTurn !== null && ai instanceof SlimeAi
-          ? ai.tick(rt, this, dt, berryTurn.offer) : ai.tick(rt, this, dt)) ?? []) : [];
+          ? ai.tick(rt, this, dt, berryTurn.offer) : boarIntermediateWall !== undefined && ai instanceof BoarAi
+          ? ai.tick(rt, this, dt, boarIntermediateWall) : ai.tick(rt, this, dt)) ?? []) : [];
         /* AI 是否写了位置?用「与 FSM 落点是否不同」判定,容差 1e-6 防浮点噪声。 */
         const aiWrote = Math.abs(rt.x - baseX) > 1e-6 || Math.abs(rt.y - baseY) > 1e-6;
         if (!aiWrote && fsmMoved) {
@@ -887,6 +893,38 @@ export class MobHost implements MobWorld {
   /** 该格能否站立。语义:非实心即可站立 —— 与 `BoarAi` 的撞墙判定一致。 */
   probe(x: number, y: number): boolean {
     return this.world.probe(x, y);
+  }
+
+  /** Only the already-selected actual native Boar locked turn. Read the
+   * first blocked sample of its existing sweep; an enterable-only blocker
+   * (or a wall behind it) is not the original solid-OBJ wall collision. */
+  private originalNativeBoarIntermediateWallProbe(rt:MobRuntime,px0:number,py0:number,dt:number){
+    const lock=rt.mem.lockDeg,travel=rt.mem.travel,step=BOAR_CHARGE_SPEED*dt;
+    // The selected ordinary native source is the original 512 world with
+    // solid-OBJ-only probe. Both ends in bounds put its segment in bounds.
+    const inOriginalWorld=(x:number,y:number)=>Number.isFinite(x)&&Number.isFinite(y)&&
+      x>=0&&y>=0&&x<512&&y<512;
+    return (x0:number,y0:number,x1:number,y1:number):Readonly<{x:number;y:number}>|null=>{
+      try {
+        if(this.sweepClampT!==MobHost.prototype.sweepClampT||this.probe!==MobHost.prototype.probe||
+            this.runtimeOf!==MobHost.prototype.runtimeOf||this.runtimeOf(rt.id)!==rt||!rt.alive||
+            rt.mem.phase!==2||rt.mem.charging!==1||rt.fsm.homing||rt.mem.lockDeg!==lock||
+            rt.mem.travel!==travel+step||x0!==px0||y0!==py0||rt.x!==x0||rt.y!==y0||
+            !inOriginalWorld(x0,y0)||!inOriginalWorld(x1,y1)||this.probe(x1,y1))return null;
+        const dist=Math.hypot(x1-x0,y1-y0);
+        if(!Number.isFinite(dist)||Math.abs(dist-step)>1e-6||dist<=PROBE_SWEEP_STEP)return null;
+        const steps=Math.ceil(dist/PROBE_SWEEP_STEP);
+        const free=this.sweepClampT(x0,y0,x1,y1);
+        if(!Number.isSafeInteger(steps)||steps<2||!Number.isFinite(free)||free<0||free>=1)return null;
+        // sweepClampT returns 0 or the exact last free i/steps. Its first
+        // blocked sample must be interior, not the old endpoint probe.
+        const i=Math.round(free*steps);
+        if(i<0||i+1>=steps||free!==i/steps)return null;
+        const t=(i+1)/steps;
+        const x=x0+(x1-x0)*t,y=y0+(y1-y0)*t;
+        return this.probe(x,y)?Object.freeze({x,y}):null;
+      }catch{return null;}
+    };
   }
 
   /**
