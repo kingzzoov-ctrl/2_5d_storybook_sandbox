@@ -76,6 +76,7 @@ import type { ActionOutcome, ActionPayload } from '../room.ts';
 import { notImplemented } from './not-implemented.ts';
 /* ★ 三本模块级侧账 + 炼金订单预占的回收口(见 `forgetRoomSideLedgers`)。 */
 import { forgetChests } from './open_chest.ts';
+import { prepareOriginalTownStorageReset } from '../original_town_storage_generation.ts';
 import { forgetPlacements } from './place_automation.ts';
 import { forgetRoom } from './breed_tame.ts';
 import { forgetFurnaceClaims } from './use_alchemy_furnace.ts';
@@ -269,9 +270,14 @@ export const resetWorld: ActionHandler = (ctx) => {
   if (typeof reset !== 'function') {
     return capabilityMissing(ctx);
   }
+  // Only a genuinely selected native #513 room has a context here. The
+  // old permission, explicit confirm, seed and host checks already passed.
+  const storageGeneration=prepareOriginalTownStorageReset(ctx,reset);
+  if(storageGeneration===null)return {ok:false,kind:'INVALID',reason:'原镇本人仓储世代尚未确认退役，本次不重置'};
   /* 5 交给宿主,只如实转述它**实际生效**的语义(`this` 用 call 绑回宿主)。 */
   const r = reset.call(host, { seed }) as WorldResetHostResult;
   if (!r.applied) {
+    if(r.applied===false)storageGeneration?.noApply();
     return {
       ok: false,
       kind: 'NOT_IMPLEMENTED',
