@@ -19,7 +19,10 @@ import { checksumOf,readSchemaSql,readWorldPersistenceSql,unpackChunkBlob,
 import { ORIGINAL_TOWN_STORAGE_LEDGER_KEY,ORIGINAL_TOWN_STORAGE_GENERATION_EVENT_KIND as KIND,
   readOriginalTownStorageGeneration,type OriginalTownStorageGeneration,type OriginalTownStorageBasis }
   from '../db/original_town_own_storage_ledger.ts';
-import { RoomRuntime } from './room.ts';
+/* 这里只能做类型导入。`reset_world` 导入本模块,本模块再值导入 `room.ts` 就成环
+ * (`room → action_table → reset_world`),先导入 `reset_world` 时启动即报 `resetWorld` 未初始化
+ * (WS-FND-57 / 72)。挂载时要比对的原型由 `room.ts` 在类定义之后登记进来。 */
+import type { RoomRuntime } from './room.ts';
 import type { ActionContext } from './actions/types.ts';
 import { originalTownStorageHasWarmAlias } from './actions/open_chest.ts';
 import type { OriginalNativeDepotTerrain } from './original_native_depot_cold.ts';
@@ -37,6 +40,9 @@ const selected=new WeakMap<RoomRuntime,Root|null>();
 const resetContexts=new WeakMap<ActionContext,RoomRuntime>();
 const same=(a:Marker,b:Marker)=>a.id===b.id&&a.tick===b.tick&&a.stamp===b.stamp&&a.raw===b.raw;
 const passive=Object.freeze({noApply(){/* no current active marker to restore */}});
+let roomPrototype:object|undefined;
+/** `room.ts` 在 `RoomRuntime` 定义之后调用;挂载只认这个原型的真实例,没登记就一律拒绝。 */
+export function registerOriginalTownStorageRoomPrototype(prototype:object):void{roomPrototype=prototype;}
 
 export function originalTownStorageSelected(room:RoomRuntime):boolean{return selected.has(room);}
 export function pinOriginalTownStorage(room:RoomRuntime,actor:string):OriginalTownStorageNativePin|null{
@@ -80,7 +86,7 @@ function migration(raw:SqlConnection,version:number,name:string,ddl:string){
  * Unselected rooms never reach this binding. */
 export function mountOriginalTownStorageGeneration(room:RoomRuntime,world:WorldSim,db:SqliteDb,
     terrain:OriginalNativeDepotTerrain|undefined):void{
-  if(Object.getPrototypeOf(room)!==RoomRuntime.prototype||room.id!==ROOM||selected.has(room))return;
+  if(Object.getPrototypeOf(room)!==roomPrototype||room.id!==ROOM||selected.has(room))return;
   // The exact index caller selected this genuine play Room. Retain its
   // fixed-site refusal even if a later optional native/terrain proof fails.
   selected.set(room,null);
@@ -122,7 +128,7 @@ function makeRoot(room:RoomRuntime,world:WorldSim,db:SqliteDb,terrain:OriginalNa
   if(!initial.isFile()||initial.nlink!==1n||!safe(dv))return null;
   const seal=hash(JSON.stringify([SPEC.version,file,String(initial.dev),String(initial.ino)]));
   const baseDdl=readSchemaSql(),worldDdl=readWorldPersistenceSql();
-  const roomCurrent=()=>Object.getPrototypeOf(room)===RoomRuntime.prototype&&Object.getPrototypeOf(world)===WorldSim.prototype&&
+  const roomCurrent=()=>Object.getPrototypeOf(room)===roomPrototype&&Object.getPrototypeOf(world)===WorldSim.prototype&&
     room.db===db&&room.worldSaveHost===world&&room.id===ROOM&&world.roomId===ROOM&&
     room.state.roomId===ROOM&&room.status!==RoomStatus.CLOSED&&world.sizeCells===512;
   const fileCurrent=(active:boolean)=>{

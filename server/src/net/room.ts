@@ -167,7 +167,8 @@ import type { StorefrontActionContext } from './actions/buy_item.ts';
 import type { NativeBrickOverflowReadPort } from './actions/use_alchemy_furnace.ts';
 import { bindOriginalBountyNetActionRead,type OriginalNativeBountyOwnCold,type OriginalNativeBountyNetCapacityRead }
   from '../quests/native_bounty_recovery.ts';
-import { bindOriginalTownStorageResetContext,originalTownStorageSelected,pinOriginalTownStorage } from './original_town_storage_generation.ts';
+import { bindOriginalTownStorageResetContext,originalTownStorageSelected,pinOriginalTownStorage,
+  registerOriginalTownStorageRoomPrototype } from './original_town_storage_generation.ts';
 import { ORIGINAL_TOWN_OWN_STORAGE as TOWN_OWN_STORAGE,readOriginalTownOwnStorageRequest,originalTownStorageRevision,
   type OriginalTownOwnStorageRequest } from '../../../shared/types/r2_original_town_own_storage.ts';
 import { emptyOriginalTownStorage,draftOriginalTownStorageTransfer,originalTownStorageRevisionOf,originalTownStorageRowsOf,
@@ -11009,6 +11010,8 @@ export class RoomRuntime {
     return { x: o.x + 0.5 + (n % 8) * 1.5, y: o.y + 0.5 + Math.floor(n / 8) * 1.5 };
   }
 }
+
+registerOriginalTownStorageRoomPrototype(RoomRuntime.prototype);
 
 /* ═══════════════════════════ 5. 房间管理器 ═══════════════════════════ */
 
