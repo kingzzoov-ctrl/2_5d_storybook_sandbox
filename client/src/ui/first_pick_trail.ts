@@ -109,12 +109,17 @@ function talkGoal(npc: NpcWireDef, npcs: readonly NpcWireDef[]): TalkGoal {
 }
 
 type Path = { dir: string; run: number; target: Point };
+/* 两侧都过不去的一格缝,身体(半径 .35)偏离中线超过 .15 就进不去;收手晚 125 毫秒就多走半格多,
+ * 人会在缝口左右来回推。有别的路时宁可多走这么多格,只有这一条路时照走。 */
+const SQUEEZE_COST = 12;
 /** Search near-to-far on known cardinal floor cells. No jumps or diagonal
- * corner cuts. We route to the adjacent stand, not to the centre of a solid tree. */
+ * corner cuts. We route to the adjacent stand, not to the centre of a solid tree.
+ * A step costs 1, plus SQUEEZE_COST into a cell blocked on both sides. */
 function firstLeg(from: Point, cellAt: CellReader, talk: TalkGoal | null, ore: boolean): Path | null {
   const x0 = Math.floor(from.x), y0 = Math.floor(from.y);
   if (!inside(from) || !cellAt(x0,y0)) return null;
-  const seen = new Int32Array(W*H).fill(-1), queue = new Int32Array(W*H);
+  const seen = new Int32Array(W*H).fill(-1), cost = new Int32Array(W*H);
+  const queue: number[][] = [];
   const cells: (CellView | null | undefined)[] = new Array(W*H);
   const cell = (x:number,y:number): CellView|null => {
     if (x<WORLD.left || y<WORLD.top || x>WORLD.right || y>WORLD.bottom) return null;
@@ -122,10 +127,11 @@ function firstLeg(from: Point, cellAt: CellReader, talk: TalkGoal | null, ore: b
     return cells[i] === undefined ? (cells[i]=cellAt(x,y)) : cells[i]!;
   };
   const start = index(x0,y0);
-  let tail=1;
-  queue[0]=start; seen[start]=start;
-  for (let head=0;head<tail;head++) {
-    const i=queue[head]!, x=WORLD.left+i%W, y=WORLD.top+Math.floor(i/W);
+  queue[0]=[start]; seen[start]=start;
+  /* 按代价分桶、桶内先进先出:没有窄缝时访问顺序与按步数的广搜一致。 */
+  for (let total=0;total<queue.length;total++) for (const i of queue[total] ?? []) {
+    if (cost[i]!==total) continue;
+    const x=WORLD.left+i%W, y=WORLD.top+Math.floor(i/W);
     const here=cell(x,y);
     if (!here) continue;
     let target: Point | null=null;
@@ -152,7 +158,12 @@ function firstLeg(from: Point, cellAt: CellReader, talk: TalkGoal | null, ore: b
       const nx=x+dx,ny=y+dy,n=cell(nx,ny);
       if (!n) continue;
       const j=index(nx,ny);
-      if (seen[j]===-1 && canEnter(here,n,0) && canEnter(n,here,0)) {seen[j]=i;queue[tail++]=j;}
+      /* 一步至少花 1:已经不比这更贵的格子,不用再查通行和两侧。 */
+      if (j===start || (seen[j]!==-1 && cost[j]!<=total+1)) continue;
+      if (!canEnter(here,n,0) || !canEnter(n,here,0)) continue;
+      const squeezed=[1,-1].every(sign => { const side=cell(nx+sign*dy,ny+sign*dx); return !side || !canEnter(n,side,0); });
+      const next=total+1+(squeezed?SQUEEZE_COST:0);
+      if (seen[j]===-1 || next<cost[j]!) {seen[j]=i;cost[j]=next;(queue[next]??=[]).push(j);}
     }
   }
   return null;
