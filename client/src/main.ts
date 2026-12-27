@@ -296,6 +296,11 @@ function main(): void {
   let groundList: readonly GroundItemWire[] = [];
   /** ★ WS-FND-231:服务端下发的 Boss 站位(整表;`session.onBossAt` → 这里 → `handle.setBossPlaces`)。 */
   let bossList: readonly BossPlaceWire[] = [];
+  // 只记本次明确触点选中的可见 Boss 行；不写旧攻击选择或任何服务端状态。
+  let bossHudPick: Readonly<{
+    session: SessionHandle; epoch: number; welcome: object; actorId: string; roomId: string;
+    id: string; x: number; y: number; maxHp: number;
+  }> | null = null;
   let lastNpcTalk = '';
   /* ★ WS-FND-269:悬赏板的客户端状态。`bountyRows` 是最近一次 LIST 回执折出来的行(头顶标识与面板共用);
      `bountyAvailable` 为假 = 服务端说这个世界没有板(设计图 / 空世界),轮询停掉;`lastBountyPollMs` 给 `bountyPollDue` 做节拍。 */
@@ -562,7 +567,10 @@ function main(): void {
       events: withDesktopCraftWelcome({
         /* 帧到达:渲染循环自己在读 `handle.store`,这里**不需要**触发重画。
            只把"坏包/空帧"留痕,便于自检脚本读。 */
-        onFrame: () => { /* 渲染循环每帧自读 store */ },
+        onFrame: () => {
+          if (bossHudPick !== null) readPreferredBossHud();
+          /* 渲染循环仍每帧自读 store */
+        },
         /* ═══ ★ WS-FND-184:地形块到了 ⇒ **交给 boot 建面**(改前这里没有消费者) ═══
          *
          * ## 改前是什么样
@@ -617,7 +625,10 @@ function main(): void {
         onGround: (items) => { groundList = items; handle.setGroundItems(items); },
         /* ★ WS-FND-231(G10):Boss 站位表到了(整表,含空表)⇒ 记下来给「攻」选目标用,并交给 boot 画立牌。
            漏掉后者:Boss 召出来了、屏幕上却只有一条血条;漏掉前者:看得见 Boss、点「攻」却只会去打小怪。 */
-        onBossAt: (items) => { bossList = items; handle.setBossPlaces(items); },
+        onBossAt: (items) => {
+          bossList = items; handle.setBossPlaces(items);
+          if (bossHudPick !== null) readPreferredBossHud();
+        },
         /* ★ WS-FND-284(G19-⑨):居民固定差事的逐玩家进度到了(整表替换)⇒ 记下,boot 逐帧经 `setNpcQuestOfferSource` 读它折叠头顶的叹号 / 问号。
            漏掉这一行:进度永远到不了头顶,叹号照旧恒亮(完成后、材料不够时都亮)。 */
         onNpcQuests: (progress) => { npcQuestProgress = progress; },
@@ -650,6 +661,7 @@ function main(): void {
            ★ WS-FND-167:同一句话也进 HUD(`lastStateDetail`)—— 超时/拒因/版本不符
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
+          bossHudPick = null;
           handle.setOriginalValleyCrabRings(null);
           if (s === 'live') {
             // A new welcome does not carry the previous connection's resident story marks.
@@ -2176,6 +2188,7 @@ function main(): void {
     });
     if (decision.kind === 'select') {
       setSelectedMob(decision.id);
+      rememberBossHudSelection(decision.id);
       lastHit = `已选中「${targetLabelOf(decision.id)}」,点「攻」打它`;
       return true;
     }
@@ -2201,6 +2214,53 @@ function main(): void {
       return true;
     }
     return false;
+  }
+  /** 只核当前欢迎、本人 FULL、可见站位/血量行和旧选择裁决。不是复活/重召身份。 */
+  function currentBossHudSource(id: string) {
+    const current = session, store = handle.store;
+    if (current === null || current.store !== store || current.state !== 'live'
+        || !current.ordinaryActionViewReady || !current.connectionTerrain.ready
+        || store.authorityStale || store.state.roomId !== 'play' || !seeded
+        || !id.startsWith(BOSS_TARGET_PREFIX)) return null;
+    const view = current.bossHudActionView;
+    const actorId = store.localPlayerId, roomId = store.state.roomId;
+    if (view == null || view.bosses !== bossList || actorId === '') return null;
+    const actors = store.state.players.filter((row) => row.id === actorId);
+    if (actors.length !== 1 || !Number.isFinite(actors[0]!.hp) || actors[0]!.hp <= 0) return null;
+    const bossId = id.slice(BOSS_TARGET_PREFIX.length);
+    const places = view.bosses.filter((row) => row.bossId === bossId);
+    const rows = store.state.bosses.filter((row) => row.id === id || row.bossId === bossId);
+    if (places.length !== 1 || rows.length !== 1) return null;
+    const place = places[0]!, row = rows[0]!;
+    if (row.id !== id || row.bossId !== bossId || !Number.isFinite(place.x) || !Number.isFinite(place.y)
+        || !Number.isFinite(row.hp) || !Number.isFinite(row.maxHp)
+        || row.hp <= 0 || row.maxHp <= 0 || row.hp > row.maxHp) return null;
+    const old = resolveSelection(id, store.state.wildlife, bossList, predictor.pos);
+    return old.kind === 'keep' && old.target.boss && old.target.id === id
+      ? { current, view, place, row, actorId, roomId } : null;
+  }
+  function rememberBossHudSelection(id: string): void {
+    bossHudPick = null;
+    const source = selectedMob() === id ? currentBossHudSource(id) : null;
+    if (source === null) return;
+    const { current, view, place, row, actorId, roomId } = source;
+    bossHudPick = Object.freeze({
+      session: current, epoch: current.epoch, welcome: view.welcome, actorId, roomId,
+      id, x: place.x, y: place.y, maxHp: row.maxHp,
+    });
+  }
+  function readPreferredBossHud() {
+    const pick = bossHudPick;
+    if (pick === null) return null;
+    const source = selectedMob() === pick.id ? currentBossHudSource(pick.id) : null;
+    if (source === null || source.current !== pick.session || source.current.epoch !== pick.epoch
+        || source.view.welcome !== pick.welcome || source.actorId !== pick.actorId || source.roomId !== pick.roomId
+        || source.place.x !== pick.x || source.place.y !== pick.y || source.row.maxHp !== pick.maxHp) {
+      bossHudPick = null;
+      return null;
+    }
+    // 原选择对象仅给残影分代，血量每次仍读真行；不是隐藏的同号重召身份。
+    return { row: source.row, selection: pick };
   }
   /**
    * HUD 目标卡的取数:玩家点选的目标仍然有效 ⇒ 卡上画它(名字前挂「◎ 」,见 `ui/game_hud.ts#targetNameOf`);
@@ -2752,6 +2812,7 @@ function main(): void {
      `setPoseSource`)。权威还没到(`seeded === false`)⇒ 返回 `null`,
      渲染退回权威兜底 —— 即**没有预测时与接线前逐字段相同**。 */
   handle.setPoseSource(() => (seeded ? predictor.poseView() : null));
+  handle.setPreferredBossHudSource?.(readPreferredBossHud);
   const inputStep = (): void => {
     /* 摇杆推了就用摇杆,否则回落到 WASD —— 优先级只写在这一处(`mergeCmd`)。 */
     const rawCmd = mergeCmd(input.nextCmd(), stick.vector());
