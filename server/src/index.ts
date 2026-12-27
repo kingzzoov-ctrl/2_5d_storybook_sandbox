@@ -133,6 +133,7 @@ import { createBountyService } from './quests/bounty_pump.ts';
 import { questIdPrefix } from './quests/dynamic_quest.ts';
 import { bindOrdinaryV1LegacyBuyHold } from './net/actions/buy_item.ts';
 import { prepareOriginalNativeDepotCold,pinOriginalNativeDepotTerrainRoot,type OriginalNativeDepotTerrain } from './net/original_native_depot_cold.ts';
+import { mountOriginalTownStorageGeneration } from './net/original_town_storage_generation.ts';
 import { bindOrdinaryV1FlourBatch } from './net/actions/craft.ts';
 import { bindOrdinaryV1LiveAdultPlacement, bindOrdinaryV1ObjectOnlyPlacement } from './net/actions/material.ts';
 import { bindOrdinaryV1PolePrankNoop } from './net/actions/use_item.ts';
@@ -855,6 +856,14 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
       throw e;
     }
   }
+  // Explicitly selected normal default file play. Designate the genuine
+  // Room even if its optional native source is unavailable; an absent or
+  // failed proof must not route the fixed town drawer to the old warm Map.
+  const townStoragePath=typeof deps.dbPath==='string'&&deps.dbPath!==''?deps.dbPath:process.env.PI_DB_PATH;
+  if(roomId==='play'&&deps.overworld===true&&deps.design!==true&&deps.db===undefined&&deps.memory!==true&&
+     typeof townStoragePath==='string'&&townStoragePath!==''&&townStoragePath!==':memory:'&&
+     originalOrdinary===undefined&&swordSource===undefined)
+    mountOriginalTownStorageGeneration(runtime,host,db,host instanceof WorldSim?originalDepotTerrainOf.get(host):undefined);
   if (swordSource !== undefined) {
     if (!(host instanceof WorldSim)) throw Error('V1 sword source requires its native overworld');
     runtime.bindNativeSwordSource(swordSource, host);
