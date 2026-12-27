@@ -38,6 +38,7 @@
 import {
   MobFsm,
   PROBE_LEN,
+  DISENGAGE_DISTANCE,
   TELEGRAPH_SEC_MIN,
   type FsmConfig,
 } from './fsm.ts';
@@ -58,6 +59,7 @@ import {
   type DamageKind,
   type DamageResult,
   SlimeAi,
+  TanukiAi,
   BoarAi,
   BOAR_CHARGE_SPEED,
 } from './behaviors.ts';
@@ -105,6 +107,8 @@ export interface MobHostWorld {
   keepOriginalNativeBoarWindupOrigin?(life:MobRuntime):boolean;
   /** Only the original ordinary native Boar's already active locked-angle charge. */
   keepOriginalNativeBoarChargeOrigin?(life:MobRuntime):boolean;
+  /** Actual selected native post-reveal Tanuki's old ALERT steering only. */
+  keepOriginalNativeTanukiFleeTurn?(life:MobRuntime,target:Readonly<{x:number;y:number}>):boolean;
   /** 写地砖层(FLOOR)。 */
   setFloor(x: number, y: number, floor: number): void;
   /** 写物件层(OBJ,12 位)。 */
@@ -572,7 +576,25 @@ export class MobHost implements MobWorld {
           this.world.keepOriginalNativeBoarChargeOrigin?.(rt) === true;
         const keepBoarAuthoredOrigin = keepBoarWindupOrigin || keepBoarChargeOrigin;
         const fsmTarget = this.pickFsmTarget(rt);
-        let fsmMoved = this.advanceFsmBase(rt, fsmTarget, dt);
+        let tanukiFleeTurn=false;
+        if(ai instanceof TanukiAi&&ai.tick===TanukiAi.prototype.tick&&
+            rt.fsm instanceof MobFsm&&rt.fsm.tick===MobFsm.prototype.tick&&
+            dt===MOB_AI_DT_SEC&&fsmTarget!==null&&
+            rt.fsm.state===MobFsmState.ALERT_FLEE_OR_CHASE&&!rt.fsm.homing&&!rt.fsm.flee){
+          const dist=Math.hypot(fsmTarget.x-rt.x,fsmTarget.y-rt.y);
+          tanukiFleeTurn=Number.isFinite(dist)&&Number.isFinite(rt.fsm.attackRadius)&&
+            dist>rt.fsm.attackRadius&&dist<=DISENGAGE_DISTANCE&&
+            this.world.keepOriginalNativeTanukiFleeTurn?.(rt,fsmTarget)===true;
+        }
+        let fsmMoved=false;
+        if(tanukiFleeTurn){
+          // This original ALERT turn already moves and cannot start its
+          // existing melee. Use the FSM's own flee direction only for it.
+          const fsm=rt.fsm,priorFlee=fsm.flee;
+          fsm.flee=true;
+          try{fsmMoved=this.advanceFsmBase(rt,fsmTarget,dt);}
+          finally{fsm.flee=priorFlee;}
+        }else fsmMoved=this.advanceFsmBase(rt,fsmTarget,dt);
         // The old species winds up in place and then charges along its
         // locked bearing. Keep the FSM's timers/telegraph and return-home
         // transition, but not extra base displacement in either selected turn.
