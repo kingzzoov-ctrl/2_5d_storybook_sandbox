@@ -266,6 +266,8 @@ export function planHuntBearing(
   const move = mapToStick(best.x - me.x, best.y - me.y);
   const arrow = bearings[(Math.round(Math.atan2(move.y, move.x) * 4 / Math.PI) + 8) % 8];
   const where = distance < 1 ? '就在身旁' : arrow + ' 约' + Math.round(distance) + '格';
-  const action = touch ? '点选后按「攻」' : '靠近后按空格';
+  const action = selected !== null
+    ? (touch ? '已选中，按「攻」' : '已选中，按空格')
+    : (touch ? '点选后按「攻」' : '空格打最近目标');
   return { text: MAINLINE_HUD_TODO_MARK + ' 主线 5/6 击杀 1 只 · ' + name + ' ' + where + ' · ' + action, done: false };
 }

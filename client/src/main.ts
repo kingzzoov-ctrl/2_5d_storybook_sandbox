@@ -1747,7 +1747,10 @@ function main(): void {
   npcPanel.mount(root);
   onNpcDialogueLinkLost = () => npcPanel.close();
   mainlineLine.setLocalObjective(() => {
-    if (mainlineView?.step !== 5) return coarsePointer ? firstPickNow()?.hud ?? null : null;
+    // Keep observing the first ingot even during a hunt. Until it arrives,
+    // an accepted errand owns both the displayed goal and the gather button.
+    const pick = coarsePointer ? firstPickNow() : null;
+    if (mainlineView?.step !== 5 || (pick && npcQuestProgress?.has('npc_carpenter'))) return pick?.hud ?? null;
     const current = session, store = handle.store;
     if (current?.state !== 'live' || !current.ordinaryActionViewReady || !current.connectionTerrain.ready ||
         store.authorityStale || !playerId || store.localPlayerId !== playerId) return null;

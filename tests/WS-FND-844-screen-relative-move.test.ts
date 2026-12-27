@@ -113,7 +113,7 @@ test('FND844-6 只引导当前活野怪，选中优先，离场与换步撤掉�
   const boar = { ...slime, id: 'mob_boar#2', mobId: 'mob_boar', x: 28 };
   const enemies = [boar, slime];
   const line = planHuntBearing(hunt, player, enemies, null, false, mapToStick);
-  ok(line?.text.includes('甜莓果冻怪') === true && line.text.includes('约5格') && line.text.includes('空格'), '最近一只');
+  ok(line?.text.includes('甜莓果冻怪') === true && line.text.includes('约5格') && line.text.includes('空格打最近目标'), '最近一只');
   ok(planHuntBearing(hunt, player, enemies, boar.id, true, mapToStick)?.text.includes('野猪') === true, '保留玩家选中');
   eq(planHuntBearing(hunt, player, enemies, 'boss:other', true, mapToStick), null, '不覆盖其他选择');
   eq(planHuntBearing(hunt, player, [], null, true, mapToStick), null, '目标离场');
@@ -123,6 +123,33 @@ test('FND844-6 只引导当前活野怪，选中优先，离场与换步撤掉�
   eq(planHuntBearing(hunt, {...player,hp:0}, enemies, null, true, mapToStick), null, '本人倒地');
   ok(planHuntBearing(hunt, player, [{...slime,...player}], null, true, mapToStick)?.text.includes('身旁') === true,
     '重合时不猜方向');
+});
+
+test('FND844-7 实际指引回调在第 5 步仍观察首锭，保留已接差事与采集提示', () => {
+  const main = readFileSync(new URL('../client/src/main.ts', import.meta.url), 'utf8');
+  const start = main.indexOf('mainlineLine.setLocalObjective(');
+  const source = main.slice(start, main.indexOf('\n  });', start) + 6);
+  let read = 0;
+  let delivered = false;
+  const ledger = new Map<string, number>();
+  const pick = { hud: { text: '采集', done: false }, gather: { x: 1, y: 2 } };
+  const store = { localPlayerId: 'p', state: { players: [{ ...player, id: 'p', stateFlag: 0 }], wildlife: [slime] } };
+  const session = { state: 'live', ordinaryActionViewReady: true, connectionTerrain: { ready: true } };
+  const load = new Function('mainlineLine','mainlineView','coarsePointer','firstPickNow','npcQuestProgress',
+    'session','handle','playerId','STATE_FLAG_NAMES','selectedMob','planHuntBearing','mapToStick', 'return ' + source);
+  const objective = load({ setLocalObjective: (fn: () => unknown) => fn }, hunt, true,
+    () => { read++; return delivered ? null : pick; }, ledger, session, {store}, 'p', ['NORMAL'],
+    () => null, planHuntBearing, mapToStick);
+  ok(objective().text.includes('果冻怪'), '尚未接的邀请不挡怪物');
+  ledger.set('npc_carpenter', 1);
+  eq(objective(), pick.hud, '已接差事的采集格可见');
+  ledger.set('npc_carpenter', 2);
+  eq(objective(), pick.hud, '交换过，尚未见证第一锭');
+  delivered = true;
+  ok(objective().text.includes('果冻怪'), '入包后恢复狩猎');
+  eq(read, 4, '每帧观察交付');
+  session.ordinaryActionViewReady = false;
+  eq(objective(), null, '旧入席不能指路');
 });
 
 report('WS-FND-844-screen-relative-move');
