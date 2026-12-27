@@ -159,6 +159,8 @@ import { bindNativeLongPlayerSnapshotOmission, WorldSim, type NativeBasicWildlif
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
 import type { StorefrontActionContext } from './actions/buy_item.ts';
 import type { NativeBrickOverflowReadPort } from './actions/use_alchemy_furnace.ts';
+import { bindOriginalBountyNetActionRead, type OriginalNativeBountyNetCapacityRead }
+  from '../quests/native_bounty_recovery.ts';
 import type { NativeToastOvenReadPort, NativeToastOvenRelightPort } from './actions/craft.ts';
 import { ORIGINAL_TOAST_OVEN, originalToastRelightAck, originalToastRelightTagged } from '../../../shared/net/original_toast_oven.ts';
 import type { PickupFullReadPort, PickupGroundPrefixPort } from './actions/material.ts';
@@ -5821,6 +5823,10 @@ export class RoomRuntime {
       }),
       ...(forgePort === undefined ? {} : { alchemyForge: forgePort }),
     };
+    if (action === RoomAction.BOUNTY_BOARD && payload.op === 'TURN_IN') {
+      const net = rt.originalNativeBountyNetCapacityFor(actorId);
+      if (net !== undefined) bindOriginalBountyNetActionRead(ctx,net);
+    }
     return ctx;
   }
 
@@ -6606,6 +6612,122 @@ export class RoomRuntime {
       }
     }
     return local;
+  }
+
+  /** Private, original native BOUNTY_BOARD turn-in preflight only. The
+   * ordinary player's real room counts AND persisted item baseline must fit
+   * both old AC legs. It cannot grant a reward or a new settlement root. */
+  private originalNativeBountyNetCapacityFor(actorId: string):
+      OriginalNativeBountyNetCapacityRead | undefined {
+    try {
+      const native = nativeV1PickupRooms.get(this), seat = this.members.get(actorId);
+      const generation = this.memberGens.get(actorId);
+      if (!native || !seat?.connected || generation === undefined || this.id !== 'play' ||
+          this.status !== RoomStatus.OPEN || this.swordSource !== null || originalOrdinaryPlayWriterRoom(this) !== null ||
+          this.visitLedgers.has(actorId)) return undefined;
+      const {host,db} = native, raw = db.connection(), state = this.state, tick = state.meta.tick;
+      const grid = host.grid, physics = host.physics, frame = host.frame;
+      const body = physics.bodies.get(actorId), player = this.playerState(actorId);
+      const saved = this.ordinaryStarterReads.get(seat);
+      if (this.db !== db || this.worldSaveHost !== host || !hasOrdinaryV1NpcLedgerScope(state,host) ||
+          !body || body.id !== actorId || player?.id !== actorId || !saved || saved.uncertain ||
+          saved.generation !== generation || host.inventoryDetailOf !== WorldSim.prototype.inventoryDetailOf ||
+          host.carrySlotsOf !== WorldSim.prototype.carrySlotsOf) return undefined;
+      const {x,y,z} = body;
+      if (![x,y,z].every(Number.isFinite) || !Number.isSafeInteger(tick) ||
+          !Number.isSafeInteger(frame) || tick < 0 || frame < 0) return undefined;
+      const current = (active: boolean) => nativeV1PickupRooms.get(this) === native &&
+        this.db === db && db.connection() === raw && this.worldSaveHost === host &&
+        this.id === 'play' && host.roomId === this.id && this.status === RoomStatus.OPEN &&
+        this.swordSource === null && originalOrdinaryPlayWriterRoom(this) === null &&
+        this.state === state && state.roomId === this.id && state.meta.tick === tick && host.frame === frame &&
+        hasOrdinaryV1NpcLedgerScope(state,host) && host.inventoryDetailOf === WorldSim.prototype.inventoryDetailOf &&
+        host.carrySlotsOf === WorldSim.prototype.carrySlotsOf &&
+        host.grid === grid && host.physics === physics && physics.bodies.get(actorId) === body &&
+        body.id === actorId && body.x === x && body.y === y && body.z === z &&
+        this.playerState(actorId) === player && this.members.get(actorId) === seat &&
+        seat.userId === actorId && seat.connected && this.memberGens.get(actorId) === generation &&
+        this.memberPresence(seat) === MemberPresence.ACTIVE &&
+        this.ordinaryStarterReads.get(seat) === saved && !saved.uncertain && !this.visitLedgers.has(actorId) &&
+        Object.getPrototypeOf(db) === SqliteDb.prototype && db.connection === SqliteDb.prototype.connection &&
+        db.select === SqliteDb.prototype.select && SqliteDb.prototype.connection.call(db) === raw &&
+        this.applyInventory === RoomRuntime.prototype.applyInventory &&
+        this.authoritativeItemTotal === RoomRuntime.prototype.authoritativeItemTotal &&
+        hasOriginalNodeSqliteAdapter(raw) &&
+        raw.isTransactionActive?.() === active &&
+        readOriginalNodeSqliteNativeTransactionActive(raw) === active &&
+        !host.ordinaryAssetCommitUnknownFor(db,this.id);
+      if (!current(false)) return undefined;
+      const fits:OriginalNativeBountyNetCapacityRead['fits'] = (delivery,reward) => {
+        // The existing dynamic quest writer has already selected the accepted
+        // own order and entered the original native store atomic. No new root.
+        try {
+          if (!current(true) || ![delivery.itemId,delivery.count,reward.itemId,reward.count]
+              .every(n => Number.isSafeInteger(n) && n > 0)) return false;
+          const bag = this.itemCounts.get(actorId), total = this.inventoryTotals.get(actorId);
+          const cap = this.carryCapacityOf(actorId);
+          if (!bag || total === undefined || !Number.isSafeInteger(total) || total < 0 ||
+              !Number.isSafeInteger(cap) || cap <= 0 ||
+              !Number.isSafeInteger(total+reward.count) || total+reward.count <= cap) return false;
+          const entries = [...bag.entries()];
+          if (!entries.every(([id,n]) => Number.isSafeInteger(id) && id > 0 && Number.isSafeInteger(n) && n >= 0) ||
+              entries.reduce((sum,[,n]) => sum+n,0) !== total || (bag.get(delivery.itemId) ?? 0) < delivery.count)
+            return false;
+          // The actual AC includes the original persisted AI-item baseline.
+          // Prove it against the same native main file, not a TEMP shadow or
+          // an unknown/fallback result from the generic read.
+          const readMain = () => {
+            const files = raw.all('PRAGMA database_list',[]), main = files.filter(r => r.name === 'main');
+            const file = main[0]?.file;
+            const tables = raw.all("PRAGMA main.table_list('ai_item_instances')", []);
+            const [table] = tables;
+            if (tables.length !== 1 || table === undefined || table.schema !== 'main' ||
+                table.name !== 'ai_item_instances' || table.type !== 'table') return null;
+            return main.length === 1 && typeof file === 'string' && file !== '' && file !== ':memory:' &&
+              files.every(r => r.name === 'main' || r.name === 'temp') &&
+              raw.get("SELECT 1 FROM temp.sqlite_schema WHERE name COLLATE NOCASE='ai_item_instances' OR "+
+                "tbl_name COLLATE NOCASE='ai_item_instances' LIMIT 1",[]) === undefined ? file : null;
+          };
+          const file = readMain();
+          if (file === null) return false;
+          const schema = raw.get('PRAGMA main.schema_version',[])?.schema_version;
+          const data = raw.get('PRAGMA main.data_version',[])?.data_version;
+          if (typeof schema !== 'number' || !Number.isSafeInteger(schema) ||
+              typeof data !== 'number' || !Number.isSafeInteger(data)) return false;
+          const readItems = () => raw.all('SELECT instance_id,owner_id,quantity,typeof(quantity) AS kind'+
+            ' FROM main.ai_item_instances WHERE owner_id=? ORDER BY instance_id',[actorId]);
+          const items = readItems(), itemIds = new Set<string>();
+          let sum = 0;
+          for (const item of items) {
+            if (typeof item.instance_id !== 'string' || item.instance_id.length === 0 || itemIds.has(item.instance_id) ||
+                item.owner_id !== actorId || item.kind !== 'integer' || typeof item.quantity !== 'number' ||
+                !Number.isSafeInteger(item.quantity) || item.quantity < 0) return false;
+            itemIds.add(item.instance_id);
+            sum += item.quantity;
+          }
+          // Never read through the original unqualified ORM until the real
+          // MAIN table and absence of a TEMP shadow have been checked.
+          if (!Number.isSafeInteger(sum) || readMain() !== file) return false;
+          const baseline = peekItemTotalOf(db,actorId);
+          if (baseline === null || sum !== baseline || !Number.isSafeInteger(baseline+total) || baseline+total > cap)
+            return false;
+          // Reuse the existing pure debit-then-grant bounds in the same Room.
+          // The real BOUNTY_BOARD still debits/gives via original applyInventory.
+          if (this.wouldOverflowCraft(actorId,[{itemId:delivery.itemId,delta:-delivery.count}],reward.count,baseline) !== false)
+            return false;
+          const again = readItems();
+          return current(true) && this.itemCounts.get(actorId) === bag && bag.size === entries.length &&
+            entries.every(([id,n]) => bag.get(id) === n) && this.inventoryTotals.get(actorId) === total &&
+            this.carryCapacityOf(actorId) === cap && readMain() === file && peekItemTotalOf(db,actorId) === baseline &&
+            again.length === items.length && again.every((item,i) =>
+              item.instance_id === items[i]!.instance_id && item.owner_id === actorId &&
+              item.quantity === items[i]!.quantity && item.kind === items[i]!.kind) &&
+            readMain() === file && raw.get('PRAGMA main.schema_version',[])?.schema_version === schema &&
+            raw.get('PRAGMA main.data_version',[])?.data_version === data && current(true);
+        } catch { return false; }
+      };
+      return {raw,room:this.id,actor:actorId,fits};
+    } catch { return undefined; }
   }
 
   /** Pin the actual original foot first. A physically confirmed site cannot
