@@ -483,6 +483,7 @@ export interface NpcSim {
   hasUnconfirmedOriginalAdultFinalBite?(room: string, npcId?: string): boolean;
   hasUnconfirmedOriginalMarkedApprentice?(room:string,npcId?:string):boolean;
   hasUnconfirmedOriginalMarkedJam?(room:string,npcId?:string):boolean;
+  hasUnconfirmedOriginalMarkedEat?(room:string,npcId?:string):boolean;
   /** Current known warm predecessor only; undefined means no loaded body. */
   pinOriginalMarkedApprenticeProgress?(row:NpcRow,life:Readonly<LifeState>):OriginalMarkedApprenticeWarmPin|null|undefined;
   /** Only the native child roster can append once without reloading the already-proven bodies. */
@@ -704,6 +705,12 @@ export function createNpcSim(
       commitFinalBite?(npcId: string, seat: string, dueAtMs: number, expected: ReadonlyMap<number, number>,
         meal: Readonly<{ itemId: number; count: number; value: number }>, brain: Readonly<NpcBrainState>,
         sameBody: () => boolean): boolean | 'unconfirmed';
+      /** The original named EAT, not the separate PATROL supplemental ticket.
+       * undefined is confirmed legacy, null is unknown native identity. */
+      eatSeatOf?(npcId:string):string|null|undefined;
+      commitEat?(npcId:string,seat:string,atMs:number,expected:ReadonlyMap<number,number>,
+        meal:Readonly<{itemId:number;count:number;value:number}>,brain:Readonly<NpcBrainState>,
+        sameBody:()=>boolean):Readonly<{exactIdleAfter():boolean}>|false|'unconfirmed';
     };
     ordinaryBirthStage?: {
       roomId: string;
@@ -740,13 +747,17 @@ export function createNpcSim(
   const componentStamps = ordinaryComponents === undefined ? null : new WeakMap<Agent, OrdinaryNativeComponentStamp>();
   type MealTicket = Readonly<{ seat: string; beganAt: number; untilMs: number }>;
   const originalMeal = ordinaryMeal === undefined ? null : new WeakMap<Agent, MealTicket>();
+  // Private current owner of an actual named EAT series; never a #802
+  // supplement receipt and never used to start a new old meal timer.
+  const markedEatSeries=new WeakMap<Agent,MealTicket>();
   // Known idle but unresolved durable meal belongs to this actual Agent,
   // not another person, a future load, or the old ordinary resident core.
   const unconfirmedChildMeals = ordinaryBirthStage?.commitHotChildMeal === undefined ? null : new WeakSet<Agent>();
   const unconfirmedAdultFinalBites = ordinaryMeal?.commitFinalBite === undefined ? null : new WeakSet<Agent>();
   const unconfirmedMarkedApprentices = new WeakSet<Agent>();
   const unconfirmedMarkedJam=new WeakSet<Agent>();
-  const originalAdultHeld=(a:Agent)=>unconfirmedAdultFinalBites?.has(a)===true||unconfirmedMarkedApprentices.has(a)||unconfirmedMarkedJam.has(a);
+  const unconfirmedMarkedEat=new WeakSet<Agent>();
+  const originalAdultHeld=(a:Agent)=>unconfirmedAdultFinalBites?.has(a)===true||unconfirmedMarkedApprentices.has(a)||unconfirmedMarkedJam.has(a)||unconfirmedMarkedEat.has(a);
   let roomId = '';
   let agents: Agent[] = [];
   let lodAtTick = -1;
@@ -1077,6 +1088,7 @@ export function createNpcSim(
     if (unconfirmedAdultFinalBites?.has(a)) throw Error('Original adult final bite brain outcome is unconfirmed');
     if (unconfirmedMarkedApprentices.has(a)) throw Error('Original marked apprentice progress is unconfirmed');
     if(unconfirmedMarkedJam.has(a))throw Error('Original marked jam outcome is unconfirmed');
+    if(unconfirmedMarkedEat.has(a))throw Error('Original marked EAT outcome is unconfirmed');
     const latest = store.getNpc(a.npcId);
     if (latest === null || latest.stage === 'RETIRED') {
       a.gone = true;
@@ -2019,10 +2031,86 @@ export function createNpcSim(
     return creditMeal(a, meal);
   }
 
+  /** Existing original near named EAT only. The old optional #802 ticket
+   * remains separately conditional on exactly its old opening/due rule. */
+  function eatOriginalMarkedAdult(a:Agent,active:NpcRow,nowMs:number,prev:MealTicket|undefined):boolean {
+    const port=ordinaryMeal;
+    if(port?.roomId!==roomId||!port.eatSeatOf||!port.commitEat||a.mode!=='NEAR'||a.stage!=='ADULT'||
+        a.gone||!(a.hp>0)||tethered(a))return false;
+    let seat:string|null|undefined;
+    try{seat=port.eatSeatOf(a.npcId);}catch{seat=null;}
+    if(seat===undefined){markedEatSeries.delete(a);return false;} // Actual confirmed old unmarked incumbent.
+    if(seat===null){markedEatSeries.delete(a);a.done=true;return true;}
+    const live=agents,{x,y,homeX,homeY,hp,hunger,energy,social,target,behaviorSinceMs,
+      waitUntilMs,holdUntilMs,done}=a;
+    const series=markedEatSeries.get(a),matching=(ticket:MealTicket|undefined)=>ticket!==undefined&&ticket.seat===seat&&
+      ticket.beganAt===behaviorSinceMs&&ticket.untilMs===waitUntilMs;
+    let life:Readonly<LifeState>|undefined;
+    try{life=ordinarySeatXp?.roomId===roomId?ordinarySeatXp.lifeOf(active):undefined;}catch{/* Unknown owner. */}
+    if(!life||!sameSeatLife(a.projectedSeatLife,life)||
+        (waitUntilMs!==0&&!matching(series)&&!matching(prev))){
+      // This invalid old timer has not entered any bite writer. The old
+      // same-behavior thought can retain waitUntilMs: retire just this stale
+      // timer so a later original decision can start, never debit now.
+      markedEatSeries.delete(a);
+      if(waitUntilMs!==0&&nowMs>=waitUntilMs&&nowMs>=holdUntilMs)a.waitUntilMs=0;
+      a.done=true;return true;
+    }
+    const sameBody=()=>ordinaryMeal===port&&port.roomId===roomId&&agents===live&&live.includes(a)&&
+      !originalAdultHeld(a)&&!a.gone&&a.hp>0&&a.mode==='NEAR'&&a.stage==='ADULT'&&!tethered(a)&&
+      a.behavior==='EAT'&&!a.done&&a.done===done&&a.target===target&&a.behaviorSinceMs===behaviorSinceMs&&
+      a.waitUntilMs===waitUntilMs&&a.holdUntilMs===holdUntilMs&&nowMs>=waitUntilMs&&nowMs>=holdUntilMs&&
+      a.x===x&&a.y===y&&a.homeX===homeX&&a.homeY===homeY&&a.hp===hp&&a.hunger===hunger&&
+      a.energy===energy&&a.social===social&&originalMeal?.get(a)===undefined&&markedEatSeries.get(a)===series&&
+      sameSeatLife(a.projectedSeatLife,life);
+    const before=mealCounts(a);
+    if(before===null){a.done=true;return true;}
+    let chosen:MealChoice|null=null,brain:NpcBrainState|undefined;
+    try{
+      if(!sameBody()||hunger<NPC_FULL_HUNGER||mealSeat(a)!==seat){a.done=true;return true;}
+      const items=store.npcItems(a.npcId),seen=new Set<number>();
+      for(const {itemId,count}of items){
+        if(seen.has(itemId)||!Number.isSafeInteger(count)||count<=0||before.get(itemId)!==count){a.done=true;return true;}
+        seen.add(itemId);
+      }
+      if(seen.size!==before.size){a.done=true;return true;}
+      chosen=pickMeal(items);
+      if(chosen===null){a.done=true;return true;}
+      brain={...brainOf(a),hunger:r2(clamp01(hunger-chosen.value)),hp:r2(clamp01(hp+chosen.value*0.1))};
+      if(!sameBody()||mealSeat(a)!==seat){a.done=true;return true;}
+    }catch{a.done=true;return true;}
+    if(chosen===null||brain===undefined){a.done=true;return true;}
+    const eligibleTicket=waitUntilMs===0||
+      (prev!==undefined&&prev.seat===seat&&prev.beganAt===behaviorSinceMs&&prev.untilMs===waitUntilMs&&nowMs===prev.untilMs);
+    let result:Readonly<{exactIdleAfter():boolean}>|false|'unconfirmed';
+    try{result=port.commitEat(a.npcId,seat,nowMs,before,chosen,brain,sameBody);}
+    catch(e){unconfirmedMarkedEat.add(a);throw e;}
+    if(result==='unconfirmed'){unconfirmedMarkedEat.add(a);return true;}
+    if(result===false){a.done=true;return true;}
+    // Do not turn a valid late or otherwise unrelated EAT into a new
+    // supplemental PATROL ticket. Preserve the old optional read exactly.
+    let verified=false;
+    if(eligibleTicket&&sameBody()){
+      try{verified=exactMealDebit(a,seat,before,chosen.itemId,chosen.count,chosen.count-1);}catch{/* Unknown evidence. */}
+    }
+    // The optional read cannot certify that warm credit is still current.
+    // Always recheck the exact actual native positive image, even without
+    // a ticket or if the optional read failed; no more raw reads follow it.
+    let current=false;
+    try{current=result.exactIdleAfter();}catch(e){unconfirmedMarkedEat.add(a);throw e;}
+    if(!current||!sameBody()){unconfirmedMarkedEat.add(a);return true;}
+    creditMeal(a,chosen);
+    a.waitUntilMs=nowMs+NPC_EAT_GAP_MS;
+    markedEatSeries.set(a,{seat,beganAt:behaviorSinceMs,untilMs:a.waitUntilMs});
+    if(verified)originalMeal?.set(a,{seat,beganAt:behaviorSinceMs,untilMs:a.waitUntilMs});
+    return true;
+  }
+
   function actEat(a: Agent, nowMs: number): void {
     const prev = originalMeal?.get(a);
     originalMeal?.delete(a);
-    if (!alive(a)) return;
+    const active=alive(a);
+    if (!active) return;
     if (a.hunger < NPC_FULL_HUNGER) {
       a.done = true;
       return;
@@ -2033,6 +2121,7 @@ export function createNpcSim(
       else a.waitUntilMs = nowMs + NPC_EAT_GAP_MS;
       return;
     }
+    if(eatOriginalMarkedAdult(a,active,nowMs,prev))return;
     const seat = originalMeal === null ? null : mealSeat(a);
     const before = seat !== null && (a.waitUntilMs === 0 ||
       (prev?.seat === seat && prev.beganAt === a.behaviorSinceMs && prev.untilMs === a.waitUntilMs && nowMs === prev.untilMs))
@@ -2712,6 +2801,10 @@ export function createNpcSim(
       return room===roomId&&agents.some(a=>(npcId===undefined||a.npcId===npcId)&&unconfirmedMarkedJam.has(a));
     },
 
+    hasUnconfirmedOriginalMarkedEat(room:string,npcId?:string):boolean{
+      return room===roomId&&agents.some(a=>(npcId===undefined||a.npcId===npcId)&&unconfirmedMarkedEat.has(a));
+    },
+
     pinOriginalMarkedApprenticeProgress(row:NpcRow,previous:Readonly<LifeState>){
       if(ordinarySeatXp?.roomId!==roomId||row.roomId!==roomId||row.stage!=='ADULT'||componentStamps===null)return null;
       const live=agents,a=live.find(actor=>actor.npcId===row.npcId);
@@ -2752,6 +2845,7 @@ export function createNpcSim(
     load(room: string, nowMs: number): NpcLoadReport {
       if (agents.some(a=>unconfirmedMarkedApprentices.has(a)))throw Error('Original marked apprentice progress is unconfirmed; cannot reload');
       if(agents.some(a=>unconfirmedMarkedJam.has(a)))throw Error('Original marked jam outcome is unconfirmed; cannot reload');
+      if(agents.some(a=>unconfirmedMarkedEat.has(a)))throw Error('Original marked EAT outcome is unconfirmed; cannot reload');
       if (agents.some(a => unconfirmedAdultFinalBites?.has(a) === true))
         throw Error('Original adult final bite outcome is unconfirmed; cannot reload its brain');
       if (agents.some(a => unconfirmedChildMeals?.has(a) === true))
@@ -3082,6 +3176,7 @@ export function createNpcSim(
     flush(nowMs: number): void {
       if (agents.some(a=>unconfirmedMarkedApprentices.has(a)))throw Error('Original marked apprentice progress is unconfirmed; cannot flush');
       if(agents.some(a=>unconfirmedMarkedJam.has(a)))throw Error('Original marked jam outcome is unconfirmed; cannot flush');
+      if(agents.some(a=>unconfirmedMarkedEat.has(a)))throw Error('Original marked EAT outcome is unconfirmed; cannot flush');
       if (agents.some(a => unconfirmedAdultFinalBites?.has(a) === true))
         throw Error('Original adult final bite outcome is unconfirmed; cannot flush its brain');
       if (agents.some(a => unconfirmedChildMeals?.has(a) === true))
