@@ -26,6 +26,10 @@ import { BodyState } from '../../../shared/types/physics.ts';
    `import type` 与值导入分开写:类型面不进运行时,裁剪函数才进。 */
 import { fitWorldArchive, type ArchiveTrimReport } from '../world/archive.ts';
 import type { SqlConnection, SqliteDb } from './driver.sqlite.ts';
+import { ORIGINAL_TOWN_STORAGE_LEDGER_KEY, originalTownStorageField, originalTownStoragePreserved,
+  originalTownStorageFieldMatches, originalTownStorageForBasis, draftOriginalTownStorageTransfer,
+  type OriginalTownStorageField, type OriginalTownStorageBasis } from './original_town_own_storage_ledger.ts';
+import type { OriginalTownOwnStorageRequest } from '../../../shared/types/r2_original_town_own_storage.ts';
 
 /* ═══════════════════════════ 1. 依赖注入契约 ═══════════════════════════ */
 
@@ -2216,6 +2220,8 @@ export function isOrdinaryFinaleTownRoomId(roomId: string): boolean {
   return roomId.length > 0 && roomId.length <= 32 && !/[^A-Za-z0-9_-]/.test(roomId);
 }
 const ordinaryFinaleTownReads = new WeakMap<PlayerLedgerRead, OrdinaryFinaleTownFact>();
+// Private parsed metadata only. It never appears in a hot ordinary bag snapshot.
+const originalTownStorageReads = new WeakMap<PlayerLedgerSnapshot, OriginalTownStorageField>();
 
 type OrdinaryFinaleUsersBaseline = Readonly<{ users: string; roomsAudit: string }>;
 let ordinaryFinaleUsersBaseline: OrdinaryFinaleUsersBaseline | undefined;
@@ -2364,6 +2370,7 @@ export interface PlayerLedgerRead {
 function serializePlayerLedger(
   ledger: PlayerLedgerSnapshot,
   ordinaryFinale?: OrdinaryFinaleTownFact,
+  storage?: OriginalTownStorageField,
 ): { json: string; kept: number; dropped: number; total: number } {
   const entries: [number, number][] = [];
   let dropped = 0;
@@ -2400,6 +2407,9 @@ function serializePlayerLedger(
   const witness = sanitizeWitnessIds(ledger.witness, PLAYER_LEDGER_WITNESS_MAX);
   if (witness.length > 0) obj[PLAYER_LEDGER_WITNESS_KEY] = witness;
   if (ordinaryFinale !== undefined) obj[ORDINARY_FINALE_TOWN_KEY] = [1, ordinaryFinale.roomId, ordinaryFinale.stage] as const;
+  const child = storage ?? originalTownStorageReads.get(ledger);
+  if (child !== undefined && originalTownStoragePreserved(child))
+    (obj as Record<string,unknown>)[ORIGINAL_TOWN_STORAGE_LEDGER_KEY] = child.value;
   return { json: JSON.stringify(obj), kept, dropped, total };
 }
 
@@ -2431,7 +2441,8 @@ function parsePlayerLedger(raw: unknown): PlayerLedgerRead | undefined {
   const counts = new Map<number, number>();
   let sum = 0;
   for (const [key, value] of Object.entries(obj)) {
-    if (key === PLAYER_LEDGER_VERSION_KEY || key === PLAYER_LEDGER_TOTAL_KEY) continue;
+    if (key === PLAYER_LEDGER_VERSION_KEY || key === PLAYER_LEDGER_TOTAL_KEY ||
+        key === ORIGINAL_TOWN_STORAGE_LEDGER_KEY) continue;
     const id = Number(key);
     const qty = typeof value === 'number' ? value : Number(value);
     if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(qty) || qty <= 0) continue;
@@ -2462,6 +2473,8 @@ function parsePlayerLedger(raw: unknown): PlayerLedgerRead | undefined {
   };
   const ordinaryFinale = parseOrdinaryFinaleTownFact(obj[ORDINARY_FINALE_TOWN_KEY]);
   if (ordinaryFinale !== undefined) ordinaryFinaleTownReads.set(ledger, ordinaryFinale);
+  if (Object.prototype.hasOwnProperty.call(obj, ORIGINAL_TOWN_STORAGE_LEDGER_KEY))
+    originalTownStorageReads.set(ledger, originalTownStorageField(raw));
   return ledger;
 }
 
@@ -2564,6 +2577,7 @@ function keepsDepartedOrdinaryWrite(ledger: PlayerLedgerSnapshot, merged: Player
   if (next === undefined || !isCanonicalStoredPlayerLedger(after, next) || !coversDepartedOrdinaryImage(next, ledger) ||
       next.total !== merged.total || next.counts.size !== merged.counts.size ||
       [...merged.counts].some(([id, n]) => next.counts.get(id) !== n)) return false;
+  if (!originalTownStorageFieldMatches(originalTownStorageField(before), originalTownStorageField(after))) return false;
   if (cold === undefined) return before === '{}' && next.total === 0 && next.counts.size === 0;
   // A delayed departed save never debits or restores an item. Even a known
   // hot zero is not evidence against a newer positive value read before BEGIN.
@@ -2616,6 +2630,18 @@ export function savePlayerLedgers(
         skipped += 1;
         continue;
       }
+      // Use only the row just read in this original save root, never a hot
+      // snapshot's possibly stale child. A blocked child/whole old row is
+      // not re-encoded; other ordinary actors and empty old rows are unchanged.
+      const storage = originalTownStorageField(stored.inventory_json);
+      if (storage.kind === 'blocked') { skipped += 1; continue; }
+      if (originalTownStoragePreserved(storage)) {
+        // A malformed older base may itself be unreadable or throw during
+        // old tolerant conversion. Keep this one raw row, not the whole batch.
+        let basisReadable=false;
+        try { basisReadable=parsePlayerLedger(stored.inventory_json)!==undefined; } catch { /* preserve the raw row */ }
+        if (!basisReadable) { skipped += 1; continue; }
+      }
       let patch = ledger;
       const assetSource = roomAssetMetadataSources.get(ledger);
       if (assetSource !== undefined && assetSource.db === db && assetSource.userId === userId
@@ -2625,7 +2651,7 @@ export function savePlayerLedgers(
         if (saved !== undefined && saved.counts.size > 0 && saved.total > 0) {
           if (isCanonicalStoredPlayerLedger(raw, saved)) {
             patch = { ...ledger, counts: saved.counts, total: saved.total };
-          } else if (hasExactLegacyPositiveItems(raw, saved)) {
+          } else if (originalTownStoragePreserved(storage) || hasExactLegacyPositiveItems(raw, saved)) {
             // 只有任务元数据，不用合成空账覆盖已核的旧物品；本次元数据也不写。
             skipped += 1;
             continue;
@@ -2642,7 +2668,7 @@ export function savePlayerLedgers(
         try { ordinaryFinale = ordinaryFinaleTownForSave(db, userId, ledger, stored, merged); }
         catch { /* An unconfirmed optional field cannot block the original ledger save. */ }
       }else ordinaryFinale=ordinaryFinaleTownForSave(db,userId,ledger,stored,merged);
-      const ser = ordinaryFinale === undefined ? serializePlayerLedger(merged) : serializePlayerLedger(merged, ordinaryFinale);
+      const ser = serializePlayerLedger(merged, ordinaryFinale, storage);
       // Only this immediate optional diary write ends with the mounted
       // Room's real native phase check, after all older wrapper checks.
       if(instant!==undefined&&(instant.db!==db||instant.actor!==userId||stored.id!==userId||
@@ -2784,11 +2810,49 @@ export function originalNativeBountyBagDelta(raw:string,held:ReadonlyMap<number,
   if(!safe(received)||!safe(afterTotal))return undefined;
   counts.set(reward.itemId,received);
   if(counts.size>PLAYER_LEDGER_ITEM_MAX||[...counts.values()].reduce((n,v)=>n+v,0)!==afterTotal)return undefined;
-  const ser=serializePlayerLedger({...pre,counts,total:afterTotal},ordinaryFinaleTownReads.get(pre));
+  const storage=originalTownStorageField(raw);
+  const ser=serializePlayerLedger({...pre,counts,total:afterTotal},ordinaryFinaleTownReads.get(pre),storage);
   const after=parsePlayerLedger(ser.json);
   if(ser.dropped!==0||!after||!isCanonicalStoredPlayerLedger(ser.json,after)||after.total!==afterTotal||
-     after.counts.size!==counts.size||[...counts].some(([id,n])=>after.counts.get(id)!==n))return undefined;
+     after.counts.size!==counts.size||[...counts].some(([id,n])=>after.counts.get(id)!==n)||
+     !originalTownStorageFieldMatches(storage,originalTownStorageField(ser.json)))return undefined;
   return {json:ser.json,counts,total:afterTotal};
+}
+
+/** Pure reader/projection of the already selected cold actor row. No native
+ * owner, basis, admission, bag AC or SQL proof is minted here. Opaque children
+ * stay ordinary metadata; they are never usable as drawer state. */
+export function readOriginalTownOwnStorageCold(raw:string,basis:OriginalTownStorageBasis){
+  let pre:PlayerLedgerRead|undefined;
+  try { pre=parsePlayerLedger(raw); } catch { return undefined; }
+  if(!pre||!isCanonicalStoredPlayerLedger(raw,pre))return undefined;
+  const drawer=originalTownStorageForBasis(originalTownStorageField(raw),basis);
+  return drawer===null?undefined:{drawer,counts:new Map(pre.counts),total:pre.total};
+}
+
+/** Exact old item delta opposite the selected drawer delta. The real native
+ * caller must still perform original AC, exact warm/cold readback and root CAS. */
+export function draftOriginalNativeTownOwnStorageBagDelta(raw:string,held:ReadonlyMap<number,number>,total:number,
+    basis:OriginalTownStorageBasis,request:Extract<OriginalTownOwnStorageRequest,{op:'STORE'|'TAKE'}>){
+  const safe=(n:number)=>Number.isSafeInteger(n)&&n>=0;
+  let pre:PlayerLedgerRead|undefined;
+  try { pre=parsePlayerLedger(raw); } catch { return undefined; }
+  if(!pre||!isCanonicalStoredPlayerLedger(raw,pre)||!safe(total)||pre.total!==total||
+     pre.counts.size!==held.size||[...held].some(([id,n])=>!safe(id)||id===0||!safe(n)||n===0||pre.counts.get(id)!==n))return undefined;
+  const before=originalTownStorageForBasis(originalTownStorageField(raw),basis);
+  if(before===null)return undefined;
+  const drawer=draftOriginalTownStorageTransfer(before,request);
+  if(drawer===null)return undefined;
+  const counts=new Map(pre.counts),next=(counts.get(request.itemId)??0)-request.count,afterTotal=total-request.count;
+  if(!safe(next)||!safe(afterTotal))return undefined;
+  if(next===0)counts.delete(request.itemId);else counts.set(request.itemId,next);
+  if(counts.size>PLAYER_LEDGER_ITEM_MAX||[...counts.values()].reduce((n,v)=>n+v,0)!==afterTotal)return undefined;
+  const ser=serializePlayerLedger({...pre,counts,total:afterTotal},ordinaryFinaleTownReads.get(pre),{kind:'known',value:drawer});
+  const after=parsePlayerLedger(ser.json),storage=originalTownStorageField(ser.json);
+  if(ser.dropped!==0||!after||!isCanonicalStoredPlayerLedger(ser.json,after)||after.total!==afterTotal||
+     after.counts.size!==counts.size||[...counts].some(([id,n])=>after.counts.get(id)!==n)||
+     storage.kind!=='known'||JSON.stringify(storage.value)!==JSON.stringify(drawer))return undefined;
+  return {json:ser.json,counts,total:afterTotal,before,drawer};
 }
 
 /* ═══════════ 17. 房间系统台账(WS-FND-165:结算幂等跨进程)═══════════
