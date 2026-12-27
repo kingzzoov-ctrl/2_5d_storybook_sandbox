@@ -70,7 +70,7 @@
  */
 
 import { canFenceOriginalOrdinaryNpcJamConnection, fenceOriginalOrdinaryNpcJamConnection,
-  hasOriginalNodeSqliteAdapter, readOriginalNodeSqliteNativeTransactionActive, type SqlConnection } from '../db/driver.sqlite.ts';
+  hasOriginalNodeSqliteAdapter, originalOrdinaryManagedSqlScope, readOriginalNodeSqliteNativeTransactionActive, type SqlConnection } from '../db/driver.sqlite.ts';
 import { encodeOriginalLivingWorldNpcState } from '../db/livingworld_sqlite_store.ts';
 import { carryOriginalLivingBountyRead, isLazyLivingWorldStoreOf } from '../db/livingworld_lazy_store.ts';
 import { LIVING_WORLD_DDL } from '../db/livingworld_schema.ts';
@@ -85,7 +85,8 @@ import {
 import type { WorldSim } from '../sim/world_sim.ts';
 import type { NpcDef } from './defs.ts';
 import { createHarvestScanner, type HarvestRead, type HarvestReservation, type HarvestSettlement } from './harvest_scan.ts';
-import { createHuntScanner, HUNT_PLAYER_KEEPOUT, isResidentPrey, type HuntMobView, type HuntRead, type HuntReservation } from './hunt_scan.ts';
+import { createHuntScanner, HUNT_PLAYER_KEEPOUT, isResidentPrey, type HuntMobView, type HuntRead, type HuntReservation,
+  type OriginalIncumbentHuntContact, type OriginalIncumbentHuntHold, type OriginalIncumbentHuntSelection } from './hunt_scan.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow } from './livingworld_types.ts';
 import { NPC_CLASS_IDS, accrueClassXp, applyNpcXp } from './npc_progression.ts';
@@ -495,9 +496,17 @@ export function createNpcLive(
    * 一个内核实例的世界口。两个实例(原居民 / 孩子)共用同一份读口、同一对扫描器 ⇒ 采集 / 狩猎的预订表也共用,
    * 大人与孩子不会挑中同一格、同一只;只有「谁在问」的反查各读各自实例的视图(孩子与大人的 id 互不相交)。
    */
+  /** Only the real original file, not the structural / older pursuit port. */
+  function originalIncumbentHuntCurrent(): boolean {
+    try {
+      return originalIncumbentHuntSource && craftConn !== undefined && craftOwner?.() === true &&
+        hasOriginalNodeSqliteAdapter(craftConn) && originalOrdinaryManagedSqlScope(craftConn) === null &&
+        craftConn.isTransactionActive?.() === false && readOriginalNodeSqliteNativeTransactionActive(craftConn) === false;
+    } catch { return false; }
+  }
   /** One original read with an already resolved owner. Keeps the original threat sample. */
   function nearestHuntFor(owner: string, x: number, y: number, maxDist: number, exclude?: readonly string[],
-    observeOwnHold?: true) {
+    observeOwnHold?: true, selection?: OriginalIncumbentHuntSelection) {
     if (hunter === null) return null;
     const sample = threatSample;
     const query = sample?.query;
@@ -506,8 +515,12 @@ export function createNpcLive(
     if (witness !== undefined) witness.inQuery = true;
     try {
       const found = observeOwnHold === true
-        ? hunter.nearest(owner, x, y, maxDist, exclude, clockMs, true)
-        : hunter.nearest(owner, x, y, maxDist, exclude, clockMs);
+        ? selection === undefined
+          ? hunter.nearest(owner, x, y, maxDist, exclude, clockMs, true)
+          : hunter.nearest(owner, x, y, maxDist, exclude, clockMs, true, selection)
+        : selection === undefined
+          ? hunter.nearest(owner, x, y, maxDist, exclude, clockMs)
+          : hunter.nearest(owner, x, y, maxDist, exclude, clockMs, undefined, selection);
       if (witness !== undefined) witness.missed = found === null;
       return found;
     } finally {
@@ -579,9 +592,45 @@ export function createNpcLive(
           catch { /* Optional provenance never changes the existing scan. */ }
         }
         const track = incumbent !== null && incumbent !== VERIFIED_LEGACY_GATHER_SEAT ? incumbent : null;
-        const found = nearestHuntFor(npcId, x, y, maxDist, exclude, track === null ? undefined : true);
+        const nativeNamed = originalIncumbentHuntSource && exclude !== undefined;
+        // A genuinely native named query must not turn an uncertain person or
+        // lost native phase into a legacy hold (including after a handover).
+        if (nativeNamed && (incumbent === null || !originalIncumbentHuntCurrent())) return null;
+        const selection: OriginalIncumbentHuntSelection | undefined = !nativeNamed ? undefined :
+          track === null ? { kind: 'legacy' } : { kind: 'incumbent', incumbent: track };
+        const found = nearestHuntFor(npcId, x, y, maxDist, exclude, track === null ? undefined : true, selection);
+        if (nativeNamed) {
+          const again = gatherBodyOf?.(npcId) ?? null;
+          if (!originalIncumbentHuntCurrent() || again === null || again.npcId !== npcId ||
+              again.stage !== 'ADULT' || again.x !== x || again.y !== y || gatherSeatOf?.(npcId) !== incumbent ||
+              !originalIncumbentHuntCurrent()) return null;
+          if (track === null) return found; // A confirmed legacy person, not an unknown fallback.
+          const hold = found?.originalHold;
+          if (found === null || hold === undefined || hold.incumbent !== track) return null;
+          return { ...found, nativePursuit: { ...hold, incumbent: track, ownerBound: true } };
+        }
+        // The old optional movement witness is not a native owner-bound ticket.
         return found !== null && track !== null && found.originalHold !== undefined && craftOwner?.() === true
-          ? { ...found, nativePursuit: { incumbent: track, ...found.originalHold } } : found;
+          ? { ...found, nativePursuit: { incumbent: track, untilMs: found.originalHold.untilMs,
+              retained: found.originalHold.retained, lease: found.originalHold.lease } } : found;
+      },
+      currentOriginalHuntTarget(npcId: string, x: number, y: number, maxDist: number, mobKey: string,
+        ticket: OriginalIncumbentHuntHold): OriginalIncumbentHuntContact {
+        const refuse = { kind: 'no-current-reservation' } as const;
+        if (hunter === null) return refuse;
+        const now = clockMs;
+        const current = () => {
+          const body = gatherBodyOf?.(npcId) ?? null;
+          return clockMs === now && originalIncumbentHuntCurrent() && body !== null &&
+            body.npcId === npcId && body.stage === 'ADULT' && body.x === x && body.y === y &&
+            ticket.incumbent !== VERIFIED_LEGACY_GATHER_SEAT && gatherSeatOf?.(npcId) === ticket.incumbent &&
+            originalIncumbentHuntCurrent();
+        };
+        try {
+          if (!current()) return refuse;
+          const observed = hunter.currentOwnedTarget(npcId,mobKey,x,y,maxDist,now,ticket);
+          return current() ? observed : refuse;
+        } catch { return refuse; }
       },
     }),
     hunt: (mobKey, npcLevel, hpRatio) =>
@@ -635,6 +684,10 @@ export function createNpcLive(
   let nativeJamWriteHeld = false;
   let nativeChildMealHeld = false;
   const craftConn = craftPort !== undefined && craftPort.roomId === roomId ? craftPort.conn : undefined;
+  // The real original connection's selection is sticky. A later lost native
+  // phase/identity cannot silently move its named decisions to the legacy port.
+  const originalIncumbentHuntSource = roomId === 'play' && craftConn !== undefined &&
+    hasOriginalNodeSqliteAdapter(craftConn) && originalOrdinaryManagedSqlScope(craftConn) === null;
   // Only the existing self-open ordinary source plus its installed native
   // WorldSim attachment, never an injected, design, sword or child view.
   if(craftConn!==undefined)carryOriginalLivingBountyRead(base,store,craftConn,roomId,()=>craftOwner?.()===true);
