@@ -132,6 +132,7 @@ import { attachMainline } from './quests/mainline_wiring.ts';
 import { createBountyService } from './quests/bounty_pump.ts';
 import { questIdPrefix } from './quests/dynamic_quest.ts';
 import { bindOrdinaryV1LegacyBuyHold } from './net/actions/buy_item.ts';
+import { prepareOriginalNativeDepotCold,pinOriginalNativeDepotTerrainRoot,type OriginalNativeDepotTerrain } from './net/original_native_depot_cold.ts';
 import { bindOrdinaryV1FlourBatch } from './net/actions/craft.ts';
 import { bindOrdinaryV1LiveAdultPlacement, bindOrdinaryV1ObjectOnlyPlacement } from './net/actions/material.ts';
 import { bindOrdinaryV1PolePrankNoop } from './net/actions/use_item.ts';
@@ -329,6 +330,8 @@ export interface Assembled {
  * 所以居民终存口按「世界对象 → 口」登记在模块内,`assemble()` 查表后放进 `Assembled`。
  */
 const npcFlushOf = new WeakMap<object, () => void>();
+// Same actual native terrain read, never exposed as a new assembly option.
+const originalDepotTerrainOf = new WeakMap<WorldSim,OriginalNativeDepotTerrain>();
 
 /**
  * 构造世界存档源。
@@ -568,7 +571,14 @@ export function createHost(
     setActiveNpcs([...OVERWORLD_NPCS, ...STORY_NPCS]);
     setStoryWiring({ table: STORY_QUESTS, spots: STORY_NPC_SPOTS });
   } else if (deps.design === true) applyWorldDesign(sim, { size: sim.sizeCells });
-  sim.restoreWorldFromDb(archiveDb, roomId);
+  // Pin the same physical native read before restoring actual terrain.
+  // Own NPC schema creation later does not excuse a changed data_version.
+  const depotTerrainRoot=roomId==='play'&&ow!==null&&archiveDb instanceof SqliteDb&&
+    ordinaryAssetTransactionActive!==undefined?pinOriginalNativeDepotTerrainRoot(archiveDb):null;
+  const restoredTerrain=sim.restoreWorldFromDb(archiveDb, roomId);
+  if(depotTerrainRoot!==null&&archiveDb instanceof SqliteDb&&depotTerrainRoot.stillTerrainRead())
+    originalDepotTerrainOf.set(sim,Object.freeze({db:archiveDb,world:sim,grid:sim.grid,fluid:sim.fluid,
+      restored:restoredTerrain,root:depotTerrainRoot}));
   if (ow !== null) bindOrdinaryV1ObjectOnlyPlacement(sim);
   if (ow !== null) bindOrdinaryV1PolePrankNoop(sim);
   wireHost(sim, roomId);
@@ -826,7 +836,25 @@ function assembleWithPrivateSword(deps: AssembleDeps, swordSource?: SwordSourceW
   if(originalOrdinary!==undefined&&(!originalOrdinaryPlayFormationIsCurrent(originalOrdinary.allocation,
       originalOrdinary.db,rtOpts.ownerId)||!(host instanceof WorldSim)||host.roomId!=='play'))
     throw Error('Original ordinary play formation changed before constructing its true room');
+  // Only the existing self-opened default file play assembler. No new
+  // product/entry and no generic V6 restore. Old intentional absence can
+  // remain unavailable without seeding; nonempty mixed/unknown stock is held.
+  let depotCold:ReturnType<typeof prepareOriginalNativeDepotCold>|undefined;
+  if(roomId==='play'&&deps.overworld===true&&deps.design!==true&&deps.db===undefined&&
+     deps.memory!==true&&deps.dbPath!==':memory:'&&originalOrdinary===undefined&&swordSource===undefined&&
+     db instanceof SqliteDb&&host instanceof WorldSim&&ownConnection!==null&&nativeStatus===true){
+    try{depotCold=prepareOriginalNativeDepotCold(db,host,originalDepotTerrainOf.get(host));}
+    catch(e){try{db.close();}catch{/* preserve original refusal */}throw e;}
+  }
   const runtime = new RoomRuntime(rtOpts, db);
+  if(depotCold!==undefined){
+    try{depotCold.finish(runtime);}
+    catch(e){
+      // Never runtime.close() here: that would save the not-confirmed stock.
+      if(db instanceof SqliteDb)try{db.close();}catch{/* preserve original refusal */}
+      throw e;
+    }
+  }
   if (swordSource !== undefined) {
     if (!(host instanceof WorldSim)) throw Error('V1 sword source requires its native overworld');
     runtime.bindNativeSwordSource(swordSource, host);
