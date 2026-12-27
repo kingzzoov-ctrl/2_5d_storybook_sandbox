@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { ITEM_BY_ID } from '../../../shared/constants/items.ts';
 import { DAWN_TOWN_SITES, DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
-import type { SqliteDb } from '../db/driver.sqlite.ts';
+import { SqliteDb, hasOriginalNodeSqliteAdapter, readOriginalNodeSqliteNativeTransactionActive } from '../db/driver.sqlite.ts';
 import type { RoomRuntime } from './room.ts';
 import { dawnCreekTransactionState, type FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
 
@@ -49,7 +49,7 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
   const idle=()=>dawnCreekTransactionState(db)==='idle';
   const active=()=>dawnCreekTransactionState(db)==='active';
   if(!idle()||bench.obj!==502||room.id!==roomId)throw Error('Invalid Dawn bench binding');
-  db.exec(`CREATE TABLE IF NOT EXISTS ${table} (
+  const ownTableDdl=`CREATE TABLE IF NOT EXISTS ${table} (
     world_save TEXT NOT NULL, save_epoch TEXT NOT NULL, content_rev TEXT NOT NULL, actor TEXT NOT NULL,
     request_id TEXT NOT NULL, visit INTEGER NOT NULL CHECK(visit>=0), room_id TEXT NOT NULL,
     map TEXT NOT NULL, station INTEGER NOT NULL CHECK(station=502), x INTEGER NOT NULL, y INTEGER NOT NULL,
@@ -58,9 +58,10 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
     PRIMARY KEY(world_save,save_epoch,content_rev,actor,request_id),
     CHECK((product=151 AND wood=1 AND stone=0 AND made=2) OR
           (product=201 AND wood=2 AND stone=2 AND made=1))
-  ) STRICT;
-  CREATE UNIQUE INDEX IF NOT EXISTS r2_dawn_one_wood_shift_v1 ON ${table}
-    (world_save,save_epoch,content_rev,actor) WHERE product=151;`);
+  ) STRICT;`;
+  const ownWoodIndexDdl=`CREATE UNIQUE INDEX IF NOT EXISTS r2_dawn_one_wood_shift_v1 ON ${table}
+    (world_save,save_epoch,content_rev,actor) WHERE product=151;`;
+  db.exec(`${ownTableDdl}\n  ${ownWoodIndexDdl}`);
   let held:Candidate|null=null, busy=false;
   function digest(actor:string) {
     const raw=store.get('users',{id:actor})?.inventory_json;
@@ -171,6 +172,56 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
         receipt.before!==receipt.after&&sameBody()&&idle()?receipt.result:null;
     }catch{return null;}finally{busy=false;}
   }
+  /** Historic paid #151 proof for the selected original owner service.
+   * Its exact receipt is unchanged by a later valid visit or ordinary bag use.
+   * The trusted chapter caller supplies the current native phase, not a client. */
+  function confirmsOriginalPaidWoodShift(actor:string,phase:number,inside:boolean):boolean {
+    if(held||busy||actor!==room.ownerId||!Number.isSafeInteger(phase)||phase<4||phase>6)return false;
+    try{
+      const current=()=>room.id===roomId&&room.db===store&&SqliteDb.prototype.connection.call(store)===db&&
+        hasOriginalNodeSqliteAdapter(db)&&db.nativeTransactionStatusSupported===true&&
+        db.isTransactionActive?.()===inside&&readOriginalNodeSqliteNativeTransactionActive(db)===inside;
+      if(!current())return false;
+      const nativeNames=[table,'r2_dawn_one_wood_shift_v1','sqlite_autoindex_'+table+'_1'];
+      const schema=(v:string)=>v.replace(/\r\n/g,'\n').trim().replace(/;$/,'')
+        .replace(/^CREATE TABLE IF NOT EXISTS /,'CREATE TABLE ')
+        .replace(/^CREATE UNIQUE INDEX IF NOT EXISTS /,'CREATE UNIQUE INDEX ');
+      const originalSchema=()=>{
+        const source=db.all('SELECT type,name,tbl_name,rootpage,sql FROM main.sqlite_schema WHERE '+
+          'name COLLATE NOCASE IN (?,?,?) OR tbl_name COLLATE NOCASE=?',[...nativeNames,table]);
+        const info=db.all(`PRAGMA main.table_list('${table}')`,[]);
+        const temp=db.all('SELECT name FROM temp.sqlite_schema WHERE name COLLATE NOCASE IN (?,?,?,?) OR '+
+          'tbl_name COLLATE NOCASE IN (?,?)',[...nativeNames,openingTable,table,openingTable]);
+        const sourceObject=(type:string,name:string,ddl:string|null)=>source.some(r=>
+          r.type===type&&r.name===name&&r.tbl_name===table&&Number.isSafeInteger(r.rootpage)&&
+          typeof r.rootpage==='number'&&r.rootpage>0&&
+          (ddl===null?r.sql===null:typeof r.sql==='string'&&schema(r.sql)===schema(ddl)));
+        return source.length===3&&info.length===1&&info[0]?.schema==='main'&&info[0].name===table&&
+          info[0].type==='table'&&info[0].strict===1&&info[0].wr===0&&temp.length===0&&
+          sourceObject('table',table,ownTableDdl)&&sourceObject('index',nativeNames[1]!,ownWoodIndexDdl)&&
+          sourceObject('index',nativeNames[2]!,null);
+      };
+      const dataVersion=db.get('PRAGMA main.data_version',[])?.data_version;
+      const schemaVersion=db.get('PRAGMA main.schema_version',[])?.schema_version;
+      const changes=db.get('SELECT total_changes() AS n',[])?.n;
+      const unchanged=()=>current()&&db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&
+        db.get('PRAGMA main.schema_version',[])?.schema_version===schemaVersion&&db.get('SELECT total_changes() AS n',[])?.n===changes;
+      if(!Number.isSafeInteger(dataVersion)||!Number.isSafeInteger(schemaVersion)||!Number.isSafeInteger(changes)||
+          !originalSchema()||!unchanged())return false;
+      const read=()=>db.all(`SELECT b.*,m.phase AS own_phase,m.route AS own_route,m.pending AS own_pending
+        FROM main.${table} b JOIN main.${openingTable} m USING(world_save,save_epoch,content_rev,actor)
+        WHERE b.world_save=? AND b.save_epoch=? AND b.content_rev=? AND b.actor=? AND b.product=151 LIMIT 2`,owner(actor));
+      const rows=read(),row=rows[0];
+      if(rows.length!==1||!row||row.visit!==0||!dawnBenchRequest(row.request_id)||row.own_phase!==phase||
+          row.own_route!=='workshop'||row.own_pending!==null)return false;
+      const receipt=checkedOriginal(actor,row.request_id,row,{phase,route:'workshop',pending:null});
+      if(receipt?.result.product!==151||receipt.result.visit!==0||receipt.before===receipt.after)return false;
+      const again=read();
+      return again.length===1&&Object.keys(again[0]!).length===Object.keys(row).length&&
+        Object.entries(row).every(([k,v])=>Object.hasOwn(again[0]!,k)&&Object.is(again[0]![k],v))&&
+        originalSchema()&&unchanged();
+    }catch{return false;}
+  }
   function run(s:S,request:unknown,product:Product) {
     if(held)return uncertain();
     if(busy||!idle())return deny('bench-needs-outer-transaction');
@@ -239,5 +290,5 @@ export function bindDawnBench<S>(ctx:DawnBenchContext<S>) {
       return deny('bench-store-unavailable');
     } finally {busy=false;}
   }
-  return Object.freeze({run,read,readWoodShift,recover,settleRevoked});
+  return Object.freeze({run,read,readWoodShift,confirmsOriginalPaidWoodShift,recover,settleRevoked});
 }

@@ -707,6 +707,36 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       try {
         if(!allowed()||!valid(a))return null;
         const i=fixed.indexOf(f), level=milestone[i];
+        // Only the exclusive original owner service requires the already
+        // paid #151 receipt when its own workshop milestone is consumed.
+        // C1 and a lawful re-entry may read this after the old Dawn body left.
+        if(exclusiveConstruction!==undefined&&level!==undefined&&level>=4){
+          if(a!==ownerId||!characterDb||!authority.pinOriginalBucketWriter||!hasOriginalNodeSqliteAdapter(db))
+            return null;
+          const inside=readOriginalNodeSqliteNativeTransactionActive(db);
+          const dataVersion=db.get('PRAGMA main.data_version',[])?.data_version;
+          const schemaVersion=db.get('PRAGMA main.schema_version',[])?.schema_version;
+          const changes=db.get('SELECT total_changes() AS n',[])?.n;
+          const current=()=>typeof inside==='boolean'&&!closed&&hasOriginalNodeSqliteAdapter(db)&&
+            SqliteDb.prototype.connection.call(roomDb)===db&&db.isTransactionActive?.()===inside&&
+            readOriginalNodeSqliteNativeTransactionActive(db)===inside&&db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&
+            db.get('PRAGMA main.schema_version',[])?.schema_version===schemaVersion&&db.get('SELECT total_changes() AS n',[])?.n===changes;
+          if(!Number.isSafeInteger(dataVersion)||!Number.isSafeInteger(schemaVersion)||!Number.isSafeInteger(changes)||!current()||
+              !exactOriginalDawnPageTable(db,'r2_dawn_opening_v1',dawnOpeningDdl,true,true))return null;
+          const read=()=>db.all('SELECT phase,route,pending FROM main.r2_dawn_opening_v1 WHERE '+pred+' LIMIT 2',key(a));
+          const rows=read(),page=rows[0];
+          if(rows.length!==1||!page||typeof page.phase!=='number'||!Number.isSafeInteger(page.phase)||page.phase<level||page.phase>6||
+              page.pending!==null||(page.route!=='postal'&&page.route!=='workshop'))return null;
+          // A postal milestone still uses its original committed journal;
+          // do not demand a wood receipt or manufacture a real sealed parcel.
+          if(page.route==='workshop'&&(typeof inside!=='boolean'||bench?.confirmsOriginalPaidWoodShift(a,page.phase,inside)!==true))
+            return null;
+          if(!allowed()||!current()||!exactOriginalDawnPageTable(db,'r2_dawn_opening_v1',dawnOpeningDdl,true,true))return null;
+          const again=read();
+          if(again.length!==1||again[0]?.phase!==page.phase||again[0]?.route!==page.route||again[0]?.pending!==null||!current())
+            return null;
+          return Object.freeze({...domain,actorId:a,mapVersion:MAP,fact:f,eventId:'d0-committed-'+level,committed:true});
+        }
         return level!==undefined&&state(a).phase>=level
           ?Object.freeze({...domain,actorId:a,mapVersion:MAP,fact:f,eventId:'d0-committed-'+level,committed:true}):null;
       } catch {return null;}
