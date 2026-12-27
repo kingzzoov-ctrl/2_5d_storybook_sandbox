@@ -508,7 +508,7 @@ export function auditContent(): ContentAudit {
      内容一扩容这句话就失真,而失真的一句话比没有更糟(读者会信它)。 */
   const usedCategories = new Set(ITEM_LIST.map((i) => i.category));
   for (const c of KNOWN_CATEGORIES) {
-    if (!usedCategories.has(c)) {
+    if (!usedCategories.has(c as ItemCategory)) {
       notes.push(
         `类别 ${c} 在冻结层存在,但当前 ${ITEM_LIST.length} 件静态内容中没有任何物品使用它` +
           `(若该类为运行时生成内容预留,属预期)`,

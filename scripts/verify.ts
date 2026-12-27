@@ -2199,7 +2199,7 @@ function diffSetData(): { prodAll: string[]; reach: Set<string> } {
              (5 个 .ts)整棵被静默漏掉 ⇒ 本函数曾算出 **93**。
              ⇒ 即:上面那句「同口径」在修复前**不成立** —— 注释声称 98,代码给 93。
              改用 `shouldSkipDirAtDepth()`:构建产物类只在**根层**跳过(陷阱 110 第 4 次复发)。 */
-        if (/^(server|client|shared)\//.test(rel)) __diffProdAll.push(rel);
+        if (/^(server|client|shared)\//.test(rel)) __diffProdAll!.push(rel);
       }
     };
     walk(ROOT, 0);
@@ -3811,7 +3811,7 @@ function checkClientTrust(): void {
   void passthrough;
 
   const key = (a: string, b: string) => `${a}::${b}`;
-  const exemptSet = new Set(TRUST_EXEMPT.map(([f, mth, fld]) => key(f, mth, fld)));
+  const exemptSet = new Set(TRUST_EXEMPT.map(([f, mth]) => key(f, mth)));
   const foundSet = new Set(found.map((f) => key(SINK_FILE.replace('room.ts', 'room.ts'), f.method) + '::' + f.field));
   /* TRUST_EXEMPT 里的文件名是 room.colyseus.ts(历史位置),统一到汇点文件比较 */
   const normalizedExempt = new Set(TRUST_EXEMPT.map(([, mth, fld]) => key(mth, fld)));
@@ -6798,7 +6798,7 @@ async function checkIntegration(): Promise<void> {
   if (bush.bus.pending !== 1) fail(`emit 未入队:pending = ${bush.bus.pending}`);
   else {
     bush.tick();
-    if (bush.bus.pending !== 0) fail(`事件未被当帧投递:pending 仍为 ${bush.bus.pending}(会无限堆积)`);
+    if ((bush.bus.pending as number) !== 0) fail(`事件未被当帧投递:pending 仍为 ${bush.bus.pending}(会无限堆积)`);
     else pass('事件当帧投递:不留到下一帧');
   }
 
@@ -7233,7 +7233,7 @@ async function checkIntegration(): Promise<void> {
     p: unknown,
   ) => {
     evoSeen.add(k);
-    return evoOrig(k, p);
+    return evoOrig(k, p as Parameters<typeof evoOrig>[1]);
   };
   /* 窗口 = 6 世界秒(此前写死 120 帧 = 旧口径的 6 秒);两段窗口**同一个**,
      配对对照才可比(下面 A/B 两条路径跑同样的驱动量)。 */
@@ -7459,12 +7459,12 @@ async function checkIntegration(): Promise<void> {
       raw
         .prepare('INSERT INTO schema_migrations (version,name,checksum,applied_at) VALUES (1,?,?,0)')
         .run('verify', 'x');
-      const toVal = (v: unknown): unknown => {
+      const toVal = (v: unknown): import('node:sqlite').SQLInputValue => {
         if (v instanceof Uint8Array) return v;
         if (typeof v === 'boolean') return v ? 1 : 0;
         if (v === undefined) return null;
         if (v !== null && typeof v === 'object') return JSON.stringify(v);
-        return v;
+        return v as import('node:sqlite').SQLInputValue;
       };
       const db: Record<string, unknown> = {};
       db.exec = (s: string): void => raw.exec(s);
@@ -7482,13 +7482,13 @@ async function checkIntegration(): Promise<void> {
           .prepare(
             `UPDATE ${t} SET ${pc.map((x) => `${x}=?`).join(',')} WHERE ${kc.map((x) => `${x}=?`).join(' AND ')}`,
           )
-          .run(...pc.map((x) => toVal(p[x])), ...kc.map((x) => toVal(k[x]))).changes;
+          .run(...pc.map((x) => toVal(p[x])), ...kc.map((x) => toVal(k[x]))).changes as number;
       };
       db.delete = (t: string, k: Record<string, unknown>): number => {
         const kc = Object.keys(k);
         return raw
           .prepare(`DELETE FROM ${t} WHERE ${kc.map((x) => `${x}=?`).join(' AND ')}`)
-          .run(...kc.map((x) => toVal(k[x]))).changes;
+          .run(...kc.map((x) => toVal(k[x]))).changes as number;
       };
       db.get = (t: string, k: Record<string, unknown>): unknown =>
         (db.select as (a: string, b: Record<string, unknown>, c?: number) => unknown[])(t, k, 1)[0];

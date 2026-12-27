@@ -18,7 +18,7 @@
  *           └── stage/*.ts(纯逻辑,零三方依赖)
  * ```
  */
-
+// @ts-expect-error three 没有类型声明文件(与 npc_mark_layer.ts 同一处理,不是笔误)
 import * as THREE from 'three';
 import { clampPanToWorld, createCamera, screenDeltaToPanDelta, stepZoom, ZOOM_LEVELS, type IsoCamera, Z_Y_PER_LEVEL } from '../stage/iso_camera.ts';
 import {
@@ -1905,7 +1905,7 @@ export function boot(container: HTMLElement): BootHandle {
      * 结果立牌可能出现在地图最边上(实测 `gy=61.5`,视野边缘),
      * 而这在代码里看不出任何错误 —— 只是拍出来不好看。
      */
-    let best: { step: number; x0: number; gy: number; z: number; cost: number } | null = null;
+    let best = null as { step: number; x0: number; gy: number; z: number; cost: number } | null;
     for (const step of [4, 3, 2]) {
       for (let gy = 0; gy < WORLD_CELLS; gy += 1) {
         for (let x0 = 0; x0 + (ATLAS_SAMPLE_IDS.length - 1) * step < WORLD_CELLS; x0 += 1) {

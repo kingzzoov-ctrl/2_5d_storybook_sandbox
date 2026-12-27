@@ -317,8 +317,8 @@ test('判据二 · 圆心真的来自 store(端到端:字节 → 圆心)', () =>
   store.apply(encodeFull(authState('p1', 21.5, 33.25), 10).bytes);
   const c = telegraphCenterOf(store.state, store.localPlayerId);
   ok(c !== null, '收到帧后有了圆心');
-  near(c?.cx, 21.5, 1e-4, '圆心 x 来自**服务端字节流**');
-  near(c?.cy, 33.25, 1e-4, '圆心 y 来自**服务端字节流**');
+  near(c?.cx as number, 21.5, 1e-4, '圆心 x 来自**服务端字节流**');
+  near(c?.cy as number, 33.25, 1e-4, '圆心 y 来自**服务端字节流**');
 });
 
 /* ═══════════ 4. ★ 判据三:坏包不崩;0 字节 ≠ 坏包 ═══════════ */
@@ -503,7 +503,7 @@ test('分派 · 真事件流:裸包与裸 JSON 都能被正确处理', () => {
   const st = createRoomState('r');
   st.players.push(createPlayerState('p1', { name: 'n', x: 1, y: 2 }));
   const bare = encodeFull(st, 7).bytes;
-  const cp = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  const cp = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 
   /* 空 store 从 0 开始 ⇒ 证明裸包真的被合入了 */
   const { sock, fire } = fakeSocket();

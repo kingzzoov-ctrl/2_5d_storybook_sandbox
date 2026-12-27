@@ -599,7 +599,7 @@ test('[L376] 613 奶油蛋糕:8 人分食、经验 +30%、持续 20 分钟', () 
 test('[L378] 615 彩虹糖:森灵效率翻倍、持续 30 分钟', () => {
   /* 手册 L378:「该森灵在接下来 30 分钟内收菜与协助捡战利品效率翻倍」 */
   const f = FOODS.find((x) => x.id === 615)!;
-  near(f.flags.spriteEfficiencyMul!, 2.0, 1e-12, '森灵效率倍率');
+  near(f.flags.spriteEfficiencyMul as number, 2.0, 1e-12, '森灵效率倍率');
   eq(f.durationSec, 1800, '持续时间 = 30×60');
 });
 
@@ -765,7 +765,7 @@ test('[L156] 218 和平盾不挡 Boss/环境伤害', () => {
   /* 手册未明说;但「和平盾」语义是「免疫队友整蛊」,
      若连 Boss 也挡就成了无敌挂,会破坏 §4.3 的 Boss 战平衡。 */
   for (const src of ['BOSS_SKILL', 'BOSS_MELEE', 'WILD_ATTACK', 'LAVA_BURN', 'FALL_DAMAGE']) {
-    eq(isImmuneToHostile(true, src), false, `不免疫 ${src}`);
+    eq(isImmuneToHostile(true, src as Parameters<typeof isImmuneToHostile>[1]), false, `不免疫 ${src}`);
   }
 });
 

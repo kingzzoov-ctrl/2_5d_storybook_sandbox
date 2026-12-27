@@ -498,7 +498,7 @@ test('S1 判据区分力自检(构造式):「槽位 = 件数」在 330 时必是
 test('S2 判据区分力自检(构造式):左移掩码当容量会让越界检查恒真', () => {
   /* 复现本套件初版的真实错误形态:直接拿左移过的掩码当容量。 */
   const wrongCapacity = OBJ_MASK; // 0x0fff0000 = 268369920
-  ok(wrongCapacity !== 4095, '漏掉 >>> OBJ_SHIFT 必须得到与 4095 不同的值(否则 A1 抓不住)');
+  ok((wrongCapacity as number) !== 4095, '漏掉 >>> OBJ_SHIFT 必须得到与 4095 不同的值(否则 A1 抓不住)');
   eq(wrongCapacity, 268369920, '错误值应为 268369920 —— 比正确值大 6 万倍,会让容量断言失去区分力');
   const maxRealId = Math.max(...ITEM_LIST.map((i) => i.id));
   ok(maxRealId < wrongCapacity, '错值下所有真实 ID 都不越界 ⇒ 越界检查恒真(这就是危害)');

@@ -44,13 +44,13 @@ import { ItemCategory as ContentCategory, MobBehavior } from '../../../shared/ty
 import {
   blockedAt, canEnter, groundZOf, isDeepWater, isFluidBase, isSolidObj, slideMove, type CellView,
 } from '../../../shared/world/passable.ts';
-import { unpackTile, OBJ_MASK, OBJ_SHIFT, type WireColor } from '../../../shared/types/tile.ts';
+import { unpackTile, OBJ_MASK, OBJ_SHIFT, type WireColor, type TileFields } from '../../../shared/types/tile.ts';
 import { ORIGINAL_TOAST_OVEN } from '../../../shared/net/original_toast_oven.ts';
 import { WorldGrid } from '../world/grid.ts';
 /* ★ WS-FND-164:`encodeRoofRle` / `decodeRoofRle` 是屋顶旁路层的**唯一**编解码器
    (屋顶不在 32 位单元里 ⇒ 它必须与地形分开存,见 `db/schema_world_persistence.sql`)。
    存档写一侧用它编码、读档一侧用它解码,不在本文件另写一份 RLE。 */
-import { Chunk, CHUNK_W, chunkKey, encodeRoofRle, decodeRoofRle, type TileFields } from '../world/chunk.ts';
+import { Chunk, CHUNK_W, chunkKey, encodeRoofRle, decodeRoofRle } from '../world/chunk.ts';
 /* ★ WS-FND-77 / D-19:四个房间系统 + 料理 3 字段的**世界侧单一装配点**。
    `systems/**` 里那四个模块在此之前**零生产调用点**(只有 tests/WS-FND-75 在用),
    于是「牧场日结 / 温室生长 / 炼金首创陈列 / 百货购买」在运行期一件都不发生。
@@ -2871,7 +2871,7 @@ export class WorldSim {
     const roomNeutral = known !== undefined && fields.obj !== undefined && fields.floor === undefined
       && isRoomNeutralObj(fields.obj) && isRoomNeutralObj((c.get(lx, ly) & OBJ_MASK) >>> OBJ_SHIFT);
     c.set(lx, ly, fields);
-    c.markDirtyIndex(ly * 16 + lx);
+    c['markDirtyIndex'](ly * 16 + lx);
 
     /* 投影到流体场:海拔决定水能往哪走,实心物件挡住水。
        两条都必须投影 —— 早先只投影了 `elev`,`obj` 完全没同步(US5 真缺陷):
@@ -5609,7 +5609,7 @@ export class WorldSim {
         this.damageMob(mobId, step.damage, DamageKind.FIRE, task.fromDeg);
       }
       if (step.expired) this.dots.delete(mobId);
-      else this.dots.set(mobId, step.task);
+      else this.dots.set(mobId, step.task as typeof task);
     }
   }
 
@@ -11731,7 +11731,7 @@ export class WorldSim {
            * 实测:我的验收探针判「断电时货丢了」正是被这个假象骗了
            * (实际货在带上没动,只是看不见)。缺可观测性会让排查方向彻底错。
            */
-          c.state.item = st.item === null ? null : { id: st.item.id, count: st.item.count };
+          (c.state as Record<string, unknown>).item = st.item === null ? null : { id: st.item.id, count: st.item.count };
         }
       }
     }

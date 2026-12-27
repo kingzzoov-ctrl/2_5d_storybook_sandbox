@@ -664,7 +664,7 @@ test('W4-30 巧克力盾卫:遇火融化 70% 护甲并改写 9 格地形', () =>
 test('W4-31 竖琴风精鸟:合奏送星辰碎片', () => {
   const world = makeWorld({ players: [makePlayer({ x: 3, y: 0, playingInstrument: true })] });
   const rt = makeRuntime('mob_harpy_harp');
-  const ai = createMobAi(rt.def) as { tick: Function; ensemble: Function };
+  const ai = createMobAi(rt.def) as unknown as { tick: Function; ensemble: Function };
   ai.tick(rt, world, DT);
   eq(rt.mem.gifted, undefined, '未合奏前无馈赠');
   /* 门禁:非乐器不累加 */
@@ -781,7 +781,7 @@ test('W4-35 雷云闪电球:链接金属、引雷头盔反哺攻速可叠加', (
     players: [makePlayer({ wearing: [ITEM.LIGHTNING_HELM] })],
   });
   const rt = makeRuntime('mob_thunder_sprite');
-  const ai = createMobAi(rt.def) as { tick: Function; helmAtkSpeedBuff: Function };
+  const ai = createMobAi(rt.def) as unknown as { tick: Function; helmAtkSpeedBuff: Function };
   ai.tick(rt, world, DT);
   eq(rt.mem.discharges, 1, '放电一次');
   eq(rt.mem.metalLinks, 3, '链接 3 个金属物体');
@@ -831,7 +831,7 @@ test('W4-36 发条伪装宝箱:以宝箱伪装直到被打开', () => {
 test('W4-37 毒尾蝎:潜伏沙下 + 引水逼现形 + 毒液球几何', () => {
   const world = makeWorld();
   const rt = makeRuntime('mob_scorpion');
-  const ai = createMobAi(rt.def) as { tick: Function; onInteract: Function; poisonGeom: Function };
+  const ai = createMobAi(rt.def) as unknown as { tick: Function; onInteract: Function; poisonGeom: Function };
   ai.tick(rt, world, DT);
   eq(rt.mem.buried, 1, '潜伏沙下');
   eq(rt.mem.visible, 0, '不可见');
@@ -841,7 +841,7 @@ test('W4-37 毒尾蝎:潜伏沙下 + 引水逼现形 + 毒液球几何', () => {
   eq(rt.mem.ambush, 1, '钻出突袭一次');
   /* 引水 → 强制现形 */
   const rt2 = makeRuntime('mob_scorpion');
-  const ai2 = createMobAi(rt2.def) as { tick: Function; onInteract: Function; poisonGeom: Function };
+  const ai2 = createMobAi(rt2.def) as unknown as { tick: Function; onInteract: Function; poisonGeom: Function };
   ai2.tick(rt2, world, DT);
   eq(ai2.onInteract(rt2, world, ITEM.WATER_GUN, makePlayer()), true, '引水生效');
   eq(rt2.mem.visible, 1, '强制现形');
@@ -855,7 +855,7 @@ test('W4-37 毒尾蝎:潜伏沙下 + 引水逼现形 + 毒液球几何', () => {
 test('W4-38 布丁法师:焦糖球困人 + 为果冻怪加血', () => {
   const world = makeWorld({ players: [makePlayer({ x: 5, y: 0 })] });
   const rt = makeRuntime('mob_pudding_mage');
-  const ai = createMobAi(rt.def) as { tick: Function; healNearby: Function };
+  const ai = createMobAi(rt.def) as unknown as { tick: Function; healNearby: Function };
   const warns = ai.tick(rt, world, DT);
   eq(warns.length, 1, '发射 1 个焦糖球预警');
   eq(rt.mem.caramelShots, 1, '焦糖球计数');
@@ -1320,7 +1320,7 @@ test('task-38 taming 是**真欠账**,但缺的是两个不存在的宿主(不�
 
   /* ③ 反向证据:注册表登记了可驯服名单,却**零引用** ——
    *    这是「登记了但从未被用」的典型信号(比「没登记」更可疑)。 */
-  includes(behavSrc, 'TAMEABLE_AI_IDS', 'behaviors.ts 登记了可驯服 AI 名单');
+  includes(behavSrc as unknown as string[], 'TAMEABLE_AI_IDS', 'behaviors.ts 登记了可驯服 AI 名单');
   const tameRefs = [
     readFileSync(join(ROOT_DIR, 'server', 'src', 'mobs', 'behaviors.ts'), 'utf8'),
     readFileSync(join(ROOT_DIR, 'server', 'src', 'mobs', 'host.ts'), 'utf8'),
@@ -1427,7 +1427,7 @@ test('task-38 驯服该按 **itemId** 扣物品,不该照搬 consumeItem(instanc
    * 且口径与驯服需求**不同** —— 它按 `instance_id` 扣 `ai_item_instances`,
    * 而驯服喂食是「用掉一个物品 ID」,走的是 `world_sim.consumeGroundItem(itemId, count)`。 */
   const repo = readFileSync(join(ROOT_DIR, 'server', 'src', 'db', 'repo.ts'), 'utf8');
-  includes(repo, 'consumeItem(db: DbLike, instanceId: string, n: number',
+  includes(repo as unknown as string[], 'consumeItem(db: DbLike, instanceId: string, n: number',
     'consumeItem 按 **instanceId** 扣减(不是 itemId)');
   ok(/consumeGroundItem\s*\(/.test(wildSimSrc),
     'world_sim 有 consumeGroundItem(itemId, count) —— 这才是驯服该用的口径');

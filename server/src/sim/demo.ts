@@ -243,7 +243,7 @@ if (p1Before === null || p1After === null) {
 }
 /* 派生视图必须跟着走 —— `syncPlayers()` 只在 tick() 里跑。
    这一条同时证明「AI 能看见玩家移动」(mobPlayers 是 AI 的唯一输入源)。 */
-const mp1 = moveWorld.mobPlayers.find((m) => m.id === 'p1');
+const mp1 = moveWorld['mobPlayers'].find((m) => m.id === 'p1');
 if (mp1 === undefined || Math.abs(mp1.x - (p1After?.x ?? -999)) > 1e-6) {
   problems.push(
     `mobPlayers 里 p1.x=${String(mp1?.x)} 与权威 ${String(p1After?.x)} 不一致`
