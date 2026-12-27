@@ -1038,11 +1038,14 @@ function main(): void {
     const terrain = session?.connectionTerrain;
     if (terrain === undefined) return null;
     const me = authoritativeCenter();
+    const freshStep = currentTouchCraftWelcome() !== null && session?.state === 'live' &&
+      session.mainlineFrames > stepsAtWelcome && mainlineView?.done === false ? mainlineView : null;
     return firstPick.read({ live: terrain.ready, playerId, me,
       npcs: npcList, ledger: npcQuestProgress, bag, chunks: terrain,
       ownNpcWelcome: session?.ordinaryActionViewReady === true ? npcPromptWelcome() : null,
-      craftTool: currentTouchCraftWelcome() !== null && session?.state === 'live' && session.mainlineFrames > stepsAtWelcome &&
-        mainlineView?.step === 2 && mainlineView.stepId === 'craft' && mainlineView.done === false,
+      craftTool: freshStep?.step === 2 && freshStep.stepId === 'craft',
+      buildWall: freshStep?.step === 3 && freshStep.stepId === 'place' && me !== null
+        ? { held: lastItemId, front: cellInFront(me, facing) } : null,
       talkTarget: me === null ? null : nearbyNpc(npcList, me.x, me.y)?.id ?? null });
   };
   const jellyAltar = ALTAR_PLACES.find((p) => p.offeringId === 734 && p.bossId === 'boss_jelly_king');
