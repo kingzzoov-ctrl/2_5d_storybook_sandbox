@@ -8,7 +8,7 @@ import { AccessMode, getRoom, RoomStatus } from '../db/repo.ts';
 import type { RoomRuntime, TrustedVisitLanding } from './room.ts';
 import type { WorldSim } from '../sim/world_sim.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
-import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
+import { BodyState, RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { canEnter } from '../../../shared/world/passable.ts';
 import { CREEK_EARLY_BRANCH_GEOGRAPHY } from '../world/chapters/r2_creek_early_branch_geography.ts';
 import { WINDPASS_NODES, WINDPASS_ROADS } from '../world/chapters/crimson_windpass_scene.ts';
@@ -813,6 +813,30 @@ export function bindCreekWindpassFirstLoop<S>(db:SqlConnection,scope:FormalDawnC
       body.radius===RADIUS_PLAYER&&body.z===0&&Math.abs(body.x-(f[0]+.5))<=tol&&Math.abs(body.y-(f[1]+.5))<=tol&&
       !!v&&!v.downed&&Number.isFinite(v.hp)&&v.hp>0&&!blocked(side,f,body,body);
   }
+  /** Fresh requests in the selected #806 round trip must leave from the
+   * actual settled original foot. A native jump updates vz before z moves.
+   * Keep nativeBody unchanged for already committed/reconciling passages. */
+  function settledSourceFoot(a:string,side:Side,body:NativeBody){
+    const {world}=ports[side],{grid,fluid,physics}=world,frame=world.frame;
+    const {x,y}=body;
+    const still=()=>Number.isSafeInteger(frame)&&frame>=0&&world.frame===frame&&world.grid===grid&&
+      world.fluid===fluid&&world.physics===physics&&body.x===x&&body.y===y&&body.z===0&&body.vz===0&&
+      body.state===BodyState.NORMAL&&world.bodyStateOf(a)===BodyState.NORMAL&&
+      body.carriedBy===null&&body.carrying===null&&nativeBody(a,side,body)&&physics.groundZAt(x,y)===0;
+    if(!still())return false;
+    const cx=Math.floor(x),cy=Math.floor(y);
+    // At a pad's old permitted edge the real player's circle may touch a
+    // neighboring tile. It must have the same genuine dry native support.
+    for(let gy=cy-1;gy<=cy+1;gy++)for(let gx=cx-1;gx<=cx+1;gx++){
+      const nx=Math.min(Math.max(x,gx),gx+1),ny=Math.min(Math.max(y,gy),gy+1);
+      if(Math.hypot(x-nx,y-ny)>=RADIUS_PLAYER)continue;
+      if(gx<0||gy<0||gx>=world.sizeCells||gy>=world.sizeCells)return false;
+      const t=dry(side,[gx,gy]),i=fluid.index(gx,gy);
+      if(!t||grid.isSolidAt(gx,gy)||fluid.elev[i]!==t.elev||fluid.base[i]!==t.base||
+          fluid.solid[i]!==0||fluid.amountAt(gx,gy)!==0)return false;
+    }
+    return still();
+  }
   function active(a:string,side:Side,visit:number,initialWest=false){
     const r=row(a),slot=CREEK_WINDPASS_FIRST_FEET[side],f=initialWest?pads.creek.crossing:slot.foot;
     return r?.visit===visit&&r.region===side&&r.map===slot.map&&r.foot_x===f[0]&&r.foot_y===f[1];
@@ -962,7 +986,7 @@ export function bindCreekWindpassFirstLoop<S>(db:SqlConnection,scope:FormalDawnC
         if(typeof west!=='number'||(from===creek?(oldLoop||!proof||!host.mayDepart(s)||!host.departureClear(s)):
             (!prior||prior.return_request!==null))||!old||old.region!==from||old.visit!==a.visit||!b||old.body!==b||
             !w||!id(w.owner)||!active(a.actorId,from,a.visit,from===creek)||!actual(from)||!actual(to)||!geometry()||
-            !nativeBody(a.actorId,from,b)||!absent(a.actorId,to)||blocked(to,CREEK_WINDPASS_FIRST_FEET[to].foot))
+            !settledSourceFoot(a.actorId,from,b)||!absent(a.actorId,to)||blocked(to,CREEK_WINDPASS_FIRST_FEET[to].foot))
           return reason('need-original-first-loop-proof');
         const p:Passage={actor:a.actorId,from,to,visit:a.visit,request,body:b,writerOwner:w.owner,old,west,proof,
           lease:null,release:null,cleanup:null,target:null,targetMember:null,snapshot:null,
@@ -980,7 +1004,8 @@ export function bindCreekWindpassFirstLoop<S>(db:SqlConnection,scope:FormalDawnC
                 !host.otherNativeRoomsEmptyFor(p.actor)||blocked(to,f)||!active(p.actor,from,p.visit,from===creek)||
                 db.get('SELECT 1 FROM main.r2_dawn_creek_physical_crossing WHERE '+where+' AND request_id=?',[...key(p.actor),request])||
                 (from===creek?(!proof||!host.mayDepart(s)||!host.departureClear(s)||!host.verifiesDepartureInOriginalRoot(s,proof)):
-                  origin(p.actor,p.visit)?.return_request!==null))throw Error('Original first-loop source changed');
+                  origin(p.actor,p.visit)?.return_request!==null)||!settledSourceFoot(p.actor,from,p.body))
+              throw Error('Original first-loop source changed');
             p.release=src.room.checkpointVisit(src.store,p.actor);
             host.writers.move(p.actor,from,p.visit,to);
             const target=CREEK_WINDPASS_FIRST_FEET[to], source=CREEK_WINDPASS_FIRST_FEET[from],v=p.visit+1;
@@ -1009,7 +1034,7 @@ export function bindCreekWindpassFirstLoop<S>(db:SqlConnection,scope:FormalDawnC
               holdUncertainGrant(){/* pending stays private until exact readback */},
               check(stage){
                 if(dawnCreekTransactionState(db)!=='active'||!open()||!currentSession(s,p)||
-                    !nativeBody(p.actor,from,p.body)||!writerAt(p,to,v,true)||!dry(to,f))return false;
+                    !writerAt(p,to,v,true)||!dry(to,f)||!settledSourceFoot(p.actor,from,p.body))return false;
                 if(stage==='empty')return absent(p.actor,to)&&!blocked(to,f);
                 const q=dst.world.physics.bodies.get(p.actor),member=dst.room.members.get(p.actor);
                 if(!q||!member?.connected||q.x!==pos.x||q.y!==pos.y||q.z!==0||q.radius!==RADIUS_PLAYER||
@@ -1026,6 +1051,7 @@ export function bindCreekWindpassFirstLoop<S>(db:SqlConnection,scope:FormalDawnC
             if(!persisted||arrived.resumed||!p.snapshot?.length||!targetExact(p)||readOutcome(p)!=='arrival')
               throw Error('First-loop target snapshot did not read back');
             host.writers.verify(p.actor,to,v);
+            if(!settledSourceFoot(p.actor,from,p.body))throw Error('Original first-loop source foot changed before commit');
           });
         }catch{/* Even an idle connection after a write is not the outcome. */}
         finally{writingNative=false;}
