@@ -72,6 +72,7 @@ import {
   getUser,
   listRooms,
   saveReconnectSnapshot,
+  savePlayerState,
   loadReconnectSnapshot,
   setPartyMode,
   setRoomStatus,
@@ -122,7 +123,7 @@ import {
   type PlayerState,
   type RoomState,
 } from './schema.ts';
-import { MAX_LEVEL } from '../../../shared/types/entities.ts';
+import { expToNext, MAX_LEVEL } from '../../../shared/types/entities.ts';
 import { PARTY_MODES } from '../../../shared/constants/bosses.ts';
 /* ★ WS-FND-152:背包容量槽数的**唯一出处**(与冻结层 `statsAtLevel` 同源)。
    修前本文件内联 `8 + (lv-1)` —— 那是同一条规则的第二份实现,改冻结层/改档案都不会
@@ -4464,6 +4465,108 @@ export class RoomRuntime {
     return this.leaveMember(userId, rawSeatUse);
   }
 
+  /** Historical result of the extra original successful-leave growth check;
+   * never a grant, a new write track, or a different decision to leave. */
+  lastOriginalNativeLeaveGrowth: Readonly<{
+    userId: string; generation: number; result: 'held' | 'covered' | 'saved';
+  }> | null = null;
+
+  private prepareOriginalNativeLeaveGrowth(userId: string, seat: MemberSession): (() => void) | undefined {
+    try {
+      // Reuse the already merged old native departure source pin. It
+      // identifies the room/file/host only; it does not authorize a write.
+      const native = this.ordinaryPersonalDepartureSource();
+      if (native === undefined || this.status !== RoomStatus.OPEN || this.visitLedgers.has(userId)) return;
+      const { db, host } = native, { grid, physics } = host, state = this.state;
+      const generation = this.memberGens.get(userId), starter = this.ordinaryStarterReads.get(seat),
+        body = physics.bodies.get(userId), projection = this.playerState(userId);
+      if (generation === undefined || !Number.isSafeInteger(generation) || starter === undefined ||
+          starter.generation !== generation || starter.uncertain || body === undefined || body.id !== userId ||
+          ![body.x, body.y, body.z].every(Number.isFinite) || projection?.id !== userId ||
+          !seat.connected || seat.userId !== userId || this.members.get(userId) !== seat ||
+          host.exportPlayerSnapshots !== WorldSim.prototype.exportPlayerSnapshots) return;
+      const raw = SqliteDb.prototype.connection.call(db);
+      if (!hasOriginalNodeSqliteAdapter(raw) || readOriginalNodeSqliteNativeTransactionActive(raw) !== false) return;
+      const file = raw.all('PRAGMA database_list', []).find(r => r.name === 'main')?.file;
+      if (typeof file !== 'string' || file === '' || file === ':memory:') return;
+      const roomFrame = state.meta.tick, worldFrame = host.frame, previousSaveCount = this.saveCount;
+      // The old long writer receives lastActivityMs, not the wall-clock
+      // lastSaveAt recorded in its completion report.
+      const writeAt = this.lastActivityMs;
+      if (!Number.isSafeInteger(writeAt) || writeAt < 0) return;
+      const valid = (level: number, exp: number) => Number.isSafeInteger(level) && level >= 1 && level <= MAX_LEVEL &&
+        Number.isFinite(exp) && exp >= 0 && (level === MAX_LEVEL ? exp === 0 : exp < expToNext(level));
+      const readGrowth = () => {
+        const rows = host.exportPlayerSnapshots().filter(r => r.userId === userId), row = rows[0];
+        if (rows.length !== 1 || row === undefined || row.talent === undefined || !valid(row.level, row.exp) ||
+            ![body.x, body.y, body.z].every(Number.isFinite) || row.x !== body.x || row.y !== body.y || row.z !== body.z ||
+            !Number.isSafeInteger(Math.trunc(row.exp))) return null;
+        return { level: row.level, exp: Math.trunc(row.exp), rawExp: row.exp };
+      };
+      const hot = readGrowth();
+      if (hot === null) return;
+      const current = (active: boolean): boolean => {
+        if (this.ordinaryPersonalDepartureSource() !== native || this.status !== RoomStatus.OPEN ||
+            this.state !== state || host.grid !== grid || host.physics !== physics ||
+            state.meta.tick !== roomFrame || host.frame !== worldFrame ||
+            this.lastActivityMs !== writeAt || this.autosaveInFlight ||
+            this.visitLedgers.has(userId) || this.members.get(userId) !== seat || seat.userId !== userId || !seat.connected ||
+            this.memberGens.get(userId) !== generation || this.ordinaryStarterReads.get(seat) !== starter || starter.uncertain ||
+            this.playerState(userId) !== projection || physics.bodies.get(userId) !== body ||
+            host.ordinaryAssetCommitUnknownFor !== WorldSim.prototype.ordinaryAssetCommitUnknownFor ||
+            host.ordinaryAssetCommitUnknownFor(db, this.id) ||
+            host.exportPlayerSnapshots !== WorldSim.prototype.exportPlayerSnapshots ||
+            SqliteDb.prototype.connection.call(db) !== raw) return false;
+        const now = readGrowth();
+        return now !== null && now.level === hot.level && now.rawExp === hot.rawExp &&
+          readOriginalNodeSqliteNativeTransactionActive(raw) === active &&
+          ordinaryFinaleTownNativeUsers(raw, file, active) && readOriginalNodeSqliteNativeTransactionActive(raw) === active;
+      };
+      if (!current(false)) return;
+      const report = (result: 'held' | 'covered' | 'saved') => {
+        this.lastOriginalNativeLeaveGrowth = Object.freeze({ userId, generation, result });
+      };
+      report('held');
+      return () => {
+        try {
+          const completedAt = this.lastSaveAt;
+          const ownLongSave = () => this.saveCount === previousSaveCount + 1 && this.lastSaveReason === 'leave' &&
+            this.lastSaveError === null && this.lastSaveReport?.tick === roomFrame &&
+            this.lastSaveAt === completedAt && this.lastActivityMs === writeAt;
+          if (typeof completedAt !== 'number' || !Number.isSafeInteger(completedAt) || completedAt < 0 ||
+              !ownLongSave() || !current(false)) return;
+          const read = () => raw.get('SELECT * FROM main.users WHERE id=?', [userId]);
+          const before = read();
+          if (before?.id !== userId || before.updated_at !== writeAt || typeof before.level !== 'number' ||
+              typeof before.exp !== 'number' || !Number.isSafeInteger(before.exp) || !valid(before.level, before.exp) ||
+              !current(false) || !ownLongSave()) return;
+          // Never replace a newer cold level or XP; at equal levels the
+          // integer XP order is the old snapshot writer's exact convention.
+          if (before.level > hot.level || (before.level === hot.level && before.exp >= hot.exp)) {
+            report('covered');
+            return;
+          }
+          const equal = (row: Record<string, unknown> | undefined, expected: Record<string, unknown>) =>
+            row !== undefined && Object.keys(row).length === Object.keys(expected).length &&
+            Object.entries(expected).every(([key, v]) =>
+              Object.prototype.hasOwnProperty.call(row, key) && Object.is(row[key], v));
+          const expected = { ...before, level: hot.level, exp: hot.exp };
+          const saved = db.transaction(() => {
+            if (!current(true) || !ownLongSave() || !equal(read(), before) || !current(true)) return false;
+            // Same actual departure timestamp already written by the long
+            // save. The original patch writer updates only level/exp; even
+            // its ordinary updated_at value remains exactly the preimage.
+            if (savePlayerState(db, userId, { level: hot.level, exp: hot.exp }, writeAt) !== 1 ||
+                !current(true) || !ownLongSave() || !equal(read(), expected) || !current(true))
+              throw Error('Original leave growth update not confirmed');
+            return true;
+          });
+          if (saved && current(false) && ownLongSave() && equal(read(), expected) && current(false)) report('saved');
+        } catch { /* Unknown stays held; normal leave and its original cleanup still proceed. */ }
+      };
+    } catch { return undefined; }
+  }
+
   private leaveMember(userId: string, rawSeatUse?: symbol): boolean {
     const s = this.members.get(userId);
     if (!s) return false;
@@ -4473,7 +4576,12 @@ export class RoomRuntime {
          (库里留着的是上一版的旧值,而没有任何东西会报错)。
          `purgeSeat` 之后的下一次存档(周期 / 销毁)因此**不含这个幽灵实体**。 */
       if (rawSeatUse === undefined) this.saveWorldNow('leave');
-      else this.attemptWorldSave('leave', { seat: s, rawSeatUse });
+      else {
+        // The existing raw close adapter passes this private accepted-seat
+        // token only for its owner's deliberate exit, never for kick/expiry.
+        const leaveGrowth = typeof rawSeatUse === 'symbol' ? this.prepareOriginalNativeLeaveGrowth(userId, s) : undefined;
+        if (this.attemptWorldSave('leave', { seat: s, rawSeatUse }) === 'saved') leaveGrowth?.();
+      }
       /* ★ WS-FND-319(G35):离场前把这一个人的重连快照也刷成「此刻」(摘席位之后 `snapshotFor` 就编不出他了)。
          修前正常离场再回来,位置只回到上一次入场点。失败不抛,只留 `lastReconnectRefresh`。 */
       this.refreshReconnectSnapshots('leave', userId);
