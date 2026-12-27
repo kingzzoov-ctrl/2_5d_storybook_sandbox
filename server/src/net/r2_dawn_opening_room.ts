@@ -317,10 +317,10 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       return atSameBucket()&&inspection(state(actor))&&outerBoundary()?result:no('opening-store-unavailable');
     }catch{return no('opening-store-unavailable');}
   }
-  /** Selected original D0's existing bucket, briefing and unstarted shift.
-   * These old phases/choice are not a second sample, paid work or new writer. */
-  function originalEarlyOpening(s:S,command:'inspect-fountain'|'confirm-fountain'|'choose-shift',route?:PathChoice) {
-    if(exclusiveConstruction===undefined)return plain(s,command,route);
+  /** Selected original D0's existing bucket, briefing, shift and postal pickup.
+   * These old phases are not a second sample, physical parcel or new writer. */
+  function originalEarlyOpening(s:S,command:'inspect-fountain'|'confirm-fountain'|'choose-shift'|'take-post',route?:PathChoice) {
+    if(exclusiveConstruction===undefined)return command==='take-post'?takePost(s):plain(s,command,route);
     if(!outerBoundary())return no('opening-needs-outer-transaction');
     if(!characterDb||!authority.pinOriginalBucketWriter||!hasOriginalNodeSqliteAdapter(db))
       return no('opening-store-unavailable');
@@ -329,7 +329,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     try{
       const first=own(s);
       if(!first||first.visit!==0||first.actor!==ownerId)return no('no-current-dawn-seat');
-      const actor=first.actor,site=command==='inspect-fountain'?'bucket':'briefing';
+      const actor=first.actor,site=command==='inspect-fountain'?'bucket':command==='take-post'?'dispatch':'briefing';
       const phase=command==='inspect-fountain'?1:2,prior=phase-1;
       const nativeState=runtime.state,tick=nativeState.meta.tick,frame=world.frame;
       const {grid,fluid}=world,member=runtime.pinNativeDawnPostalActor(roomDb,world,actor);
@@ -410,6 +410,29 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
           return no('opening-store-unavailable');
         const result=view(page,s,current);
         return currentIdle(changes+1)&&isChoice(actualPage(),chosen)&&settled(false)&&sameNative(false,changes+1)
+          ?result:no('opening-store-unavailable');
+      }
+      // Only the original postal journal, not a new physical parcel.
+      // Phase two with postal chosen is the one legal pickup preimage.
+      if(command==='take-post'){
+        const postal=(page:OpeningState|null,step:number)=>
+          page?.phase===step&&page.route==='postal'&&page.pending===null;
+        if(!postal(before,2)||!settled(false))return no('wrong-stage-or-physical-site');
+        if(!currentIdle(changes)||!postal(actualPage(),2)||!settled(false)||!sameNative(false,changes))
+          return no('opening-store-unavailable');
+        db.transaction(()=>{
+          if(!sameNative(true,changes)||!settled(true)||!postal(actualPage(),2))
+            throw Error('Changed original Dawn pickup page');
+          if(db.run('UPDATE main.r2_dawn_opening_v1 SET phase=3 WHERE '+pred+
+              " AND phase=2 AND route='postal' AND pending IS NULL",key(actor)).changes!==1||
+              !postal(actualPage(),3)||!settled(true)||!sameNative(true,changes+1))
+            throw Error('Unconfirmed original Dawn pickup');
+        });
+        const current=currentIdle(changes+1),page=actualPage();
+        if(!current||!page||!postal(page,3)||!settled(false)||!sameNative(false,changes+1))
+          return no('opening-store-unavailable');
+        const result=view(page,s,current);
+        return currentIdle(changes+1)&&postal(actualPage(),3)&&settled(false)&&sameNative(false,changes+1)
           ?result:no('opening-store-unavailable');
       }
       const absent=before===null;
@@ -724,7 +747,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     inspectFountain:(s:S)=>originalEarlyOpening(s,'inspect-fountain'),
     confirmFountain:(s:S)=>originalEarlyOpening(s,'confirm-fountain'),
     chooseShift:(s:S,r:PathChoice)=>originalEarlyOpening(s,'choose-shift',r),
-    takePost,
+    takePost:(s:S)=>originalEarlyOpening(s,'take-post'),
     returnPost:returnOriginalPost,
     deliverPost,
     readReturnLamp:(s:S)=>finishReturn(s,'lamp'),
