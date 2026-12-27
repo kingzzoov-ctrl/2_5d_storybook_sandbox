@@ -133,7 +133,7 @@ import { STATE_FLAG_NAMES } from '../../shared/types/wire.ts';
 import { terrainChunkKey } from '../../shared/net/terrain.ts';
 import { ORIGINAL_TOAST_OVEN, ORIGINAL_TOAST_RELIGHT } from '../../shared/net/original_toast_oven.ts';
 import { CHUNK_SIZE, unpackTile } from '../../shared/types/tile.ts';
-import { WORLD_CENTER } from '../../shared/world/overworld.ts';
+import { TOWN_RADIUS, WORLD_CENTER } from '../../shared/world/overworld.ts';
 import { groundZOf, isFluidBase, isSolidObj } from '../../shared/world/passable.ts';
 import { Landmark } from '../../shared/world/landmarks.ts';
 import { floorSlotOfId } from '../../shared/world/design.ts';
@@ -1046,6 +1046,8 @@ function main(): void {
       craftTool: freshStep?.step === 2 && freshStep.stepId === 'craft',
       buildWall: freshStep?.step === 3 && freshStep.stepId === 'place' && me !== null
         ? { held: lastItemId, front: cellInFront(me, facing) } : null,
+      town: freshStep?.step === 4 && freshStep.stepId === 'travel'
+        ? { center: WORLD_CENTER, radius: TOWN_RADIUS } : null,
       talkTarget: me === null ? null : nearbyNpc(npcList, me.x, me.y)?.id ?? null });
   };
   const jellyAltar = ALTAR_PLACES.find((p) => p.offeringId === 734 && p.bossId === 'boss_jelly_king');

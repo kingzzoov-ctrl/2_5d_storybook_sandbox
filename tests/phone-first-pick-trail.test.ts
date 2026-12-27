@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import { overworld } from '../shared/world/overworld.ts';
+import { overworld, REGION_DEFS, SPAWN_POINT, TOWN_RADIUS, WORLD_CENTER } from '../shared/world/overworld.ts';
 import { slideMove } from '../shared/world/passable.ts';
 import { RADIUS_PLAYER } from '../shared/types/physics.ts';
 import { CHUNK_SIZE as S, withField } from '../shared/types/tile.ts';
@@ -14,7 +14,7 @@ import { screenToMap } from '../client/src/stage/assembly_math.ts';
 import { craftRows, craftTap } from '../client/src/ui/craft_panel.ts';
 import { placeTap } from '../client/src/ui/place_tap.ts';
 import { cellInFront } from '../client/src/net/action_target.ts';
-import { mainlineAccepts, onCraft, onPlace } from '../server/src/quests/mainline.ts';
+import { mainlineAccepts, onCraft, onEnterRegion, onPlace } from '../server/src/quests/mainline.ts';
 import { panelViewOf, receiptFactsOf } from '../client/src/ui/npc_panel_shell.ts';
 import { after as gateAfter, afterEach as gateAfterEach } from 'node:test';
 
@@ -295,4 +295,45 @@ test('neither touch nor keyboard can place using the retained render pose and it
   session.ordinaryActionViewReady=true;
   const fresh=placeTap(view());assert.ok(fresh.send);
   press();assert.deepEqual(sent,[fresh.request]);
+});
+
+test('step four from a meadow or town follows loaded ground into a different counted region',()=>{
+  const map=overworld(), store=chunks(), at=trailCells(store);
+  const region=(p:{x:number;y:number})=>REGION_DEFS[map.region[Math.floor(p.y)*map.size+Math.floor(p.x)]!]!.id;
+  const town={center:WORLD_CENTER,radius:TOWN_RADIUS};
+  for(const start of [SPAWN_POINT,{x:243.5,y:212.5}]){
+    const v=base(store), route=createFirstPickTrail();
+    v.me=start;v.ownNpcWelcome={};v.ledger=new Map([[npc.id,1]]);
+    route.read(v);
+    v.ledger=new Map([[npc.id,2]]);v.bag=bagOf(2,true,0,1);v.craftTool=true;
+    assert.match(route.read(v)!.hud.text,/木铲/);
+    v.bag=bagOf(0,true);v.craftTool=false;v.town=town;
+    assert.equal(route.read({...v,ownNpcWelcome:{}}),null);
+    assert.equal(route.read({...v,live:false}),null);
+    assert.doesNotMatch(route.read({...v,chunks:new ClientChunkStore()})!.hud.text,/[↗↙↖↘]/);
+    const seen=[region(start)];
+    for(let tick=0;tick<1000;tick++){
+      const me:NonNullable<TrailInput['me']>=v.me!,hint=route.read(v);
+      assert.ok(hint);assert.equal(hint.gather,null);
+      assert.match(hint.hud.text,/主线 4\/6/);
+      assert.match(hint.hud.text,region(me)==='town'?/走出镇界/:/先回镇边/);
+      const arrow=hint.hud.text.match(/[↗↙↖↘]/)?.[0];
+      assert.ok(arrow,hint.hud.text);
+      const {x,y}=screenToMap(...arrows[arrow]!);
+      const next=slideMove(me.x,me.y,me.x+x*.125,me.y+y*.125,RADIUS_PLAYER,0,at);
+      assert.notDeepEqual([next.x,next.y],[me.x,me.y],hint.hud.text);
+      v.me={x:next.x,y:next.y};
+      const after=region(v.me);
+      if(after===region(me))continue;
+      seen.push(after);
+      if(mainlineAccepts('travel',onEnterRegion(after)))break;
+      assert.equal(after,'town','进镇本身不算出发');
+    }
+    assert.deepEqual(seen.slice(0,-1),region(start)==='town'?['town']:[region(start),'town']);
+    assert.notEqual(seen.at(-1),'town');
+    const crossing=route.read(v)!;
+    assert.match(crossing.hud.text,/已到镇外/);
+    assert.equal(crossing.hud.done,false,'不会自行完成主线');
+    assert.equal(route.read({...v,town:null}),null,'第 5 步交给狩猎提示');
+  }
 });
