@@ -4024,6 +4024,11 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
       from[1]<=miter[1]||miter[0]>=land[0]||(from[1]-miter[1])+(land[0]-miter[0])!==16||
       WINDPASS_SITES.loanDesk.anchor!=='shelf'||WINDPASS_SITES.loanDesk.obj!==516)
     throw Error('Original W0 to bamboo shelf changed');
+  // Newly authored local sign wording for this existing private read only.
+  // Directions name the unchanged original route, not present clearance.
+  const wayNotice=Object.freeze({kind:'bamboo-local-return-sign' as const,title:'竹棚回脚牌',
+    text:'沿来路先向西到原折点，再向南回 W0 原站脚。这块牌只指本地返路，不办借具、班签或跨岸；是否走得通，还要当下核干脚。',
+    bend:Object.freeze([miter[0],miter[1]] as const),backTo:Object.freeze([from[0],from[1]] as const)});
   const windows:readonly Window[]=WINDPASS_ROADS.creek.slice(1).map((cell,i)=>{
     const start=center(WINDPASS_ROADS.creek[i]!),finish=center(cell);
     return Object.freeze({left:Math.min(start.x,finish.x)-PAD_HALF,right:Math.max(start.x,finish.x)+PAD_HALF,
@@ -4153,14 +4158,18 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
       return samePlaqueTerrain(t)&&world.frame===a.frame&&same(a.pos,b)&&a.mark();
     }catch{return false;}
   }
-  function plaqueReadAt(a:View,p:PlaqueRun,x:number,y:number):boolean{
+  function plaqueSightAt(a:View,p:PlaqueRun,x:number,y:number):boolean{
     // Only the already verified original board's own cell is masked; a
     // solid endpoint otherwise makes the original LOS helper skip the ray.
     try{
-      return p.readFrame===null&&p.returnedFrame===null&&a.frame>p.departedFrame&&plaqueGround(a,p.terrain)&&
+      return p.returnedFrame===null&&a.frame>p.departedFrame&&plaqueGround(a,p.terrain)&&
         !losBlocked(a.pos.x,a.pos.y,x+.5,y+.5,(cx,cy)=>(cx!==x||cy!==y)&&!plaqueDryCell(p.terrain,cx,cy))&&
         host.markerIsOriginal()&&world.frame===a.frame&&same(a.pos,a.b)&&a.mark();
     }catch{return false;}
+  }
+  function plaqueReadAt(a:View,p:PlaqueRun,x:number,y:number):boolean{
+    // The first-read proof has exactly the old additional phase guard.
+    return p.readFrame===null&&plaqueSightAt(a,p,x,y);
   }
   function plaqueReceiptAt(a:View,p:PlaqueRun|null){
     if(p===null||p.readFrame===null||p.returnedFrame===null||a.frame<p.returnedFrame||!plaqueGround(a,p.terrain))
@@ -4245,10 +4254,17 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
           if(t.elev===Elevation.GROUND&&t.base===BaseFluid.GRASS&&t.floor===2&&t.obj===516&&
               world.fluid.amountAt(x,y)===0&&host.markerIsOriginal()&&a.mark()&&world.frame===a.frame){
             const currentTrace=trace,p=currentTrace.plaque;
-            if(p!==null&&plaqueReadAt(a,p,x,y))
+            let readableNotice=false;
+            if(p!==null&&plaqueReadAt(a,p,x,y)){
               trace=proof(a,a.pos,currentTrace.reachedShelf,Object.freeze({...p,readFrame:a.frame}));
+              readableNotice=true;
+            }else if(p!==null&&p.readFrame!==null&&a.frame>=p.readFrame){
+              // Read the sign again now, never replace the first-read frame.
+              readableNotice=plaqueSightAt(a,p,x,y);
+            }
             return Object.freeze({status:'own-bamboo-way-marker' as const,visit:a.a.visit,frame:a.frame,
-              position:a.pos,marker:Object.freeze([x,y] as const),returnFoot:stand,loans:false as const,fixedChapter:false as const});
+              position:a.pos,marker:Object.freeze([x,y] as const),returnFoot:stand,loans:false as const,fixedChapter:false as const,
+              ...(readableNotice?{wayNotice}: {})});
           }
         }
         const walkedBackToW0=at(a.pos,stand)&&matches(a,trace)&&trace.reachedShelf;
