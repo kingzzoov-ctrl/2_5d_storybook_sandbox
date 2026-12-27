@@ -44,6 +44,7 @@
 import { NPC_TALK_RADIUS } from '../../npc/defs.ts';
 import type { BountyBoardRow } from '../../npc/bounty_port.ts';
 import type { ItemStack, PlayerInventoryPort } from '../../npc/livingworld_types.ts';
+import { carryOriginalBountyNetActionRead } from '../../quests/native_bounty_recovery.ts';
 import { ItemSourcePurpose } from '../anticheat.ts';
 import type { ActionOutcome, CarryCapacityPort, ItemReadPort, WorldSaveHost } from '../room.ts';
 import {
@@ -114,7 +115,7 @@ export function flattenBoardRows(
  */
 export function inventoryPortOf(ctx: BountyCtx): PlayerInventoryPort {
   const self = ctx.actorId;
-  return {
+  const port: PlayerInventoryPort = {
     count(playerId: string, itemId: number): number {
       if (playerId !== self) return 0;
       return ownedItemCount(ctx, itemId) ?? 0;
@@ -145,6 +146,8 @@ export function inventoryPortOf(ctx: BountyCtx): PlayerInventoryPort {
       }
     },
   };
+  carryOriginalBountyNetActionRead(ctx,port,self);
+  return port;
 }
 
 /**
