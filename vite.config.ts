@@ -82,26 +82,31 @@ function copyAtlasPlugin(): Plugin {
  * 目录缺失或没有图时让构建失败,口径与图集一致(`ALLOW_MISSING_ATLAS=1` 放行)。
  */
 function copyNpcArtPlugin(): Plugin {
-  const SRC = join('assets', 'npc');
+  return copyArtDirPlugin('npc', '居民原画');
+}
+
+/** `assets/<dir>/*.png` 拷进构建产物的 `<dir>/`:居民原画与角色原画同一套口径。 */
+function copyArtDirPlugin(dir: string, label: string): Plugin {
+  const SRC = join('assets', dir);
   let done = false;
   return {
-    name: 'copy-npc-art',
+    name: `copy-${dir}-art`,
     closeBundle() {
       if (done) return;
       done = true;
       const files = existsSync(SRC) ? readdirSync(SRC).filter((f) => f.endsWith('.png')) : [];
       if (files.length === 0) {
-        const detail = `居民原画不存在:${SRC}`;
+        const detail = `${label}不存在:${SRC}`;
         if (process.env['ALLOW_MISSING_ATLAS'] === '1') {
           console.warn(`  ⚠ ${detail}(已设 ALLOW_MISSING_ATLAS=1 放行)`);
           return;
         }
         throw new Error(detail);
       }
-      const outDir = join('dist', 'client', 'npc');
+      const outDir = join('dist', 'client', dir);
       mkdirSync(outDir, { recursive: true });
       for (const f of files) copyFileSync(join(SRC, f), join(outDir, f));
-      console.log(`  ✓ 居民原画已拷入构建产物:${files.length} 张`);
+      console.log(`  ✓ ${label}已拷入构建产物:${files.length} 张`);
     },
   };
 }
@@ -123,7 +128,7 @@ export default defineConfig({
   root: 'client',
   /* 相对路径,便于之后挂到任意子路径下(不写死 /) */
   base: './',
-  plugins: [copyAtlasPlugin(), copyNpcArtPlugin()],
+  plugins: [copyAtlasPlugin(), copyNpcArtPlugin(), copyArtDirPlugin('actor', '角色原画')],
   build: {
     outDir: '../dist/client',
     emptyOutDir: true,
