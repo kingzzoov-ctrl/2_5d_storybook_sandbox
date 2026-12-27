@@ -20,6 +20,11 @@ import type { FormalDawnCreekDomain, TrustedDawnCreekSeat } from './r2_dawn_cree
 import type { OriginalCreekMeterGuideObservation,OriginalOwnFormalLiveStatus,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
 import { ORIGINAL_CREEK_WORKING_METER_GUIDE,type OriginalCreekWorkingMeterGuideFrame } from '../../../shared/types/r2_original_creek_working_meter_guide.ts';
 import { describeOriginalOwnFormalCampaignWork } from './r2_original_own_campaign_work.ts';
+import { ORIGINAL_WEST_ROUND_TRIP,ORIGINAL_WEST_SCENE,ORIGINAL_WEST_RESULT,
+  readOriginalWestRoundTripInput,readOriginalWestRoundTripScene,
+  type OriginalWestRoundTripAck,type OriginalWestRoundTripFrame,type OriginalWestRoundTripSceneObservation,
+  type OriginalWestRoundTripLocation,type OriginalWestRoundTripInput,type OriginalWestRoundTripOutput,
+  type OriginalWestRoundTripResult } from '../../../shared/types/r2_original_west_round_trip.ts';
 
 export type LowlandsGrant=Readonly<FormalDawnCreekDomain & {actorId:string;grantId:string}>;
 type Presence<C>=Readonly<{state:'live';connection:C}>|Readonly<{state:'grace'|'revoked'|'unknown'}>;
@@ -55,16 +60,20 @@ export function assembleR2LowlandsCreekKilnSouthConnections<C extends object>(
 /** Explicit server-only native assembly. No default owner file, middleware,
  * listener, restart or transport is chosen here. Old adapters never use it. */
 export function assembleOriginalFormalLowlandsConnections(options:ConnectionOptions,
-    host:LowlandsConnectionHost<TLSSocket>,file:FreshOriginalFormalLowlandsFile,exactMiddleware:object){
+    host:LowlandsConnectionHost<TLSSocket>,file:FreshOriginalFormalLowlandsFile,exactMiddleware:object,
+    selectedFirstOwnWestRoundtrip?:typeof ORIGINAL_WEST_ROUND_TRIP){
+  if(selectedFirstOwnWestRoundtrip!==undefined&&selectedFirstOwnWestRoundtrip!==ORIGINAL_WEST_ROUND_TRIP)
+    throw Error('Unknown original first WEST selection');
   const ingress=selectOriginalFormalDirectMiddleware(exactMiddleware,options.db,options.domain,host);
   if(!ingress)throw Error('No configured original formal direct middleware on the selected file');
   const owner=claimFreshOriginalFormalLowlandsFile(file,options.db,options.ownerId,options.domain);
   if(!owner)throw Error('No fresh original formal owner claim on this connection');
-  return assembleR2LowlandsConnectionsCore(options,host,null,Object.freeze({owner,ingress}));
+  return assembleR2LowlandsConnectionsCore(options,host,null,Object.freeze({owner,ingress,
+    westFirst:selectedFirstOwnWestRoundtrip===ORIGINAL_WEST_ROUND_TRIP}));
 }
 function assembleR2LowlandsConnectionsCore<C extends object>(
     options:ConnectionOptions,host:LowlandsConnectionHost<C>,south:SouthIngress<C>|null,
-    formal:Readonly<{owner:FormalOriginalFileProof;ingress:OriginalFormalSelectedMiddleware}>|null=null){
+    formal:Readonly<{owner:FormalOriginalFileProof;ingress:OriginalFormalSelectedMiddleware;westFirst:boolean}>|null=null){
   const domain=Object.freeze({...options.domain}),selectedOwner=south===null?null:options.ownerId;
   const originalRaw=options.db;
   const directPolicy=formal===null?null:originalFormalMiddlewarePolicy(formal.ingress);
@@ -87,14 +96,28 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
   // exists. Its unbound slot is not a physical close receipt by itself.
   type FirstDawnClose=Readonly<{connection:C;slot:Slot<C>;grant:LowlandsGrant;seat:TrustedDawnCreekSeat;current():boolean}>;
   let firstDawnAwaitingClose:FirstDawnClose|null=null,firstDawnCloseHeld=false;
+  // Only the explicitly selected first original WEST carrier. A known
+  // target is not an input handle; a held transfer is never a new attempt.
+  const westSelected=formal?.westFirst===true;
+  type WestFlight={slot:Slot<C>;binding:Binding<C>;grant:LowlandsGrant;from:TrustedDawnCreekSeat;
+    ref:string;request:string;phase:'invoking'|'held'|'closing';target?:TrustedDawnCreekSeat};
+  let westFlight:WestFlight|null=null,westCloseHeld=false;
+  let westRetained:Readonly<{grantId:string;seat:TrustedDawnCreekSeat}>|null=null;
+  const westAttemptRefs=new Set<string>();
+  function westLocation(seat:TrustedDawnCreekSeat):OriginalWestRoundTripLocation|null{
+    return seat.region==='dawn-town'&&(seat.visit===0||seat.visit===2)?Object.freeze({region:seat.region,visit:seat.visit}):
+      seat.region==='creek-bay'&&seat.visit===1?Object.freeze({region:seat.region,visit:seat.visit}):null;
+  }
   let busy=false,draining=false;
   let joining:{connection:C;grant:LowlandsGrant}|null=null;
   function read(c:C):LowlandsGrant|null {
     try {
       if(!c||typeof c!=='object'||closed.has(c)||(formal!==null&&(!isOriginalDirectTlsHttp1Socket(c)||
-          originalOwnDepartureHeld||originalOwnDepartures.has(c)||firstDawnCloseHeld||firstDawnAwaitingClose!==null)))return null;
+          originalOwnDepartureHeld||originalOwnDepartures.has(c)||firstDawnCloseHeld||firstDawnAwaitingClose!==null||
+          westCloseHeld||westFlight!==null&&(westFlight.phase==='closing'||westFlight.binding.connection!==c))))return null;
       const a=verification.resolve(c);
-      if(!a||!key(a.actorId)||!key(a.grantId)||(selectedOwner!==null&&a.actorId!==selectedOwner)||a.worldNamespace!==domain.worldNamespace||
+      if(!a||!key(a.actorId)||!key(a.grantId)||(selectedOwner!==null&&a.actorId!==selectedOwner)||
+          westSelected&&a.actorId!==formal?.owner.ownerId||a.worldNamespace!==domain.worldNamespace||
           a.worldSaveId!==domain.worldSaveId||a.saveEpoch!==domain.saveEpoch||
           a.contentRevision!==domain.contentRevision)return null;
       if(formal!==null&&originalOwnPending.has(a.actorId))return null;
@@ -210,7 +233,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     },
   };
   const runtime=formal?assembleOriginalFormalExclusiveLowlandsRuntime<LowlandsHandle,C>(
-      options,ownerAuthority,formal.owner,formal.ingress):
+      options,ownerAuthority,formal.owner,formal.ingress,formal.westFirst):
     south===null?assembleR2LowlandsRuntime<LowlandsHandle,C>(options,ownerAuthority):
     assembleR2LowlandsCreekKilnSouth<LowlandsHandle,C>(options,{
       ...ownerAuthority,
@@ -295,12 +318,62 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     finally {busy=false;}
   }
 
+  function westRetainedHistory(seat:TrustedDawnCreekSeat):(()=>boolean)|null{
+    if(!westSelected||seat.actorId!==formal?.owner.ownerId||!westLocation(seat)||
+        (seat.region!=='dawn-town'&&seat.region!=='creek-bay'))return null;
+    return runtime.pinOriginalWestFirstRetainedVisit?.(seat.actorId,seat.region,seat.visit)??null;
+  }
+  /** Capture the actual new native writer, not the old live H or a durable
+   * visit row alone. Refetch for the real close; a frame may have advanced. */
+  function westTargetCurrent(seat:TrustedDawnCreekSeat):boolean{
+    try{
+      const opened=runtime.readOriginalFormalInstallation?.(),history=westRetainedHistory(seat);
+      if(!opened||opened.raw!==originalRaw||opened.ownerId!==seat.actorId||!history?.())return false;
+      const native=runtime.pinOriginalPublishedCharacterWriter(seat,opened.installation),live=native?.ownLiveState();
+      return !!live&&live.value.region===seat.region&&live.value.visit===seat.visit&&
+        native?.()===true&&live.current()&&history();
+    }catch{return false;}
+  }
+  function settleWestPhysicalClose(connection:C,p:WestFlight){
+    const hold=()=>{westCloseHeld=true;return 'pending' as const;};
+    // A real lost unresolved C must never be substituted by a new H or a
+    // fake grace. Only the known committed target can use this close path.
+    if(westFlight!==p||p.binding.connection!==connection||p.phase!=='closing'||!p.target||
+        busy||closed.has(connection)||(connection as unknown as TLSSocket).destroyed!==true){
+      if((connection as unknown as TLSSocket).destroyed===true){
+        closed.add(connection);
+        if(p.slot.binding===p.binding)detach(p.slot);
+      }
+      return hold();
+    }
+    closed.add(connection);busy=true;
+    try{
+      const t=p.target,own=()=>westFlight===p&&p.slot.grant===p.grant&&p.slot.seat===t&&
+        slots.get(p.grant.actorId)===p.slot&&p.slot.binding===null&&!p.slot.parked&&
+        !physicalBindings.has(connection)&&!index.has(p.binding.handle)&&
+        westRetained?.grantId===p.grant.grantId&&westRetained.seat===t;
+      if(!own()||!westTargetCurrent(t)||!own())return hold();
+      // Provider observation happened first on the actual closed C. The old
+      // settle path alone obtains grace or permanent revoke and saves target.
+      const settled=settle(p.slot);
+      if((settled!=='parked'&&settled!=='released')||westFlight!==p||p.slot.binding!==null||
+          physicalBindings.has(connection)||index.has(p.binding.handle)||
+          (settled==='parked'?slots.get(p.grant.actorId)!==p.slot||!p.slot.parked:slots.has(p.grant.actorId)))return hold();
+      westFlight=null;
+      return settled;
+    }catch{return hold();}finally{busy=false;}
+  }
   /** Trusted transport lifecycle only. The event carries the actual native
    * connection even before a handle is published or in the interval after
    * a committed crossing when its old handle is deliberately invalid. */
   function observePhysicalConnectionClosed(connection:C){
     if(!connection||typeof connection!=='object')return 'stale' as const;
     if(formal!==null){
+      if(westSelected){
+        if(westCloseHeld){closed.add(connection);return 'pending' as const;}
+        const p=westFlight;
+        if(p!==null&&p.binding.connection===connection)return settleWestPhysicalClose(connection,p);
+      }
       if(originalOwnDepartureHeld||firstDawnCloseHeld){closed.add(connection);return 'pending' as const;}
       const departure=originalOwnDepartures.get(connection);
       if(departure){
@@ -351,6 +424,17 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       if(!grant)return deny('no-verified-connection');
       const actor=grant.actorId;
       let slot=slots.get(actor);
+      // This first carrier never accepts an arbitrary old recovery, actor,
+      // later visit or new login as a substitute for its original grant.
+      if(westSelected){
+        const expected=westRetained?.seat;
+        if(recovery!==undefined||westCloseHeld||westFlight!==null||actor!==formal?.owner.ownerId||
+            westRetained!==null&&westRetained.grantId!==grant.grantId||
+            slot!==undefined&&(slot.grant.grantId!==grant.grantId||!westLocation(slot.seat)||
+              (expected?slot.seat.region!==expected.region||slot.seat.visit!==expected.visit:slot.seat.visit!==0))||
+            (expected??slot?.seat)!==undefined&&!westRetainedHistory((expected??slot?.seat)!)?.())
+          return deny('no-verified-connection');
+      }
       // Replacing a grant requires explicit final revocation and saving its
       // visit first. Loss of verification, a timeout or a new login cannot do it.
       if(slot&&slot.grant.grantId!==grant.grantId){
@@ -398,7 +482,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       joining={connection:c,grant};
       // A retained slot already proved its visit. A confirmed recovery above
       // may update it; neither the socket payload nor a new row may replace it.
-      const joined=runtime.materializeOwn(c,slot?.seat);
+      const joined=runtime.materializeOwn(c,slot?.seat??(westSelected?westRetained?.seat:undefined));
       if(joined.status==='committed-unbound-member'){
         // Keep only the current captured original grant and no input handle.
         // The same provider still decides grace or permanent revocation.
@@ -418,6 +502,15 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
         slot={grant,seat,binding:null,parked:false};
         slots.set(actor,slot);
       }
+      if(westSelected){
+        // Actual native joined result and existing first WEST history are
+        // independently proved prior to publishing any new physical H.
+        const retained=westRetained?.seat;
+        if(!westLocation(slot.seat)||(retained?retained.region!==joined.region||retained.visit!==joined.visit:
+            joined.region!=='dawn-town'||joined.visit!==0)||!westRetainedHistory(slot.seat)?.()){
+          westCloseHeld=true;detach(slot);return deny('changed-visit-or-connection');
+        }
+      }
       if(slot.seat.region!==joined.region||slot.seat.visit!==joined.visit||!matches(c,grant)){
         detach(slot);
         return deny('changed-visit-or-connection');
@@ -427,6 +520,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       const previous=slot.binding;
       const h=!recovery&&previous&&previous.connection===c&&index.get(previous.handle)===slot
         ?previous.handle:bind(slot,c);
+      if(westSelected)westRetained=Object.freeze({grantId:grant.grantId,seat:slot.seat});
       return Object.freeze({status:'bound' as const,handle:h,region:joined.region,visit:joined.visit});
     } catch {return deny('connection-unavailable');}
     finally {joining=null;busy=false;}
@@ -488,7 +582,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       read?:((seat:TrustedDawnCreekSeat,native:NonNullable<ReturnType<typeof runtime.pinOriginalPublishedCharacterWriter>>)=>T),
       nativeTail?:((value:T)=>boolean)):T {
     if(draining||busy||originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null||
-        !isOriginalDirectTlsHttp1Socket(c))return unavailable;
+        westCloseHeld||westFlight!==null||!isOriginalDirectTlsHttp1Socket(c))return unavailable;
     const slot=index.get(h),binding=slot?.binding,seat=slot?.seat,g=slot?.grant;
     if(!slot||!binding||!seat||!g||binding.connection!==c||binding.handle!==h)return unavailable;
     const local=()=>!draining&&!closed.has(c)&&isOriginalDirectTlsHttp1Socket(c)&&
@@ -521,7 +615,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     const unavailable=()=>Object.freeze({status:'unavailable' as const});
     const unknown=()=>{originalOwnDepartureHeld=true;return Object.freeze({status:'unknown' as const});};
     if(formal===null||busy||draining||originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null||
-        !isOriginalDirectTlsHttp1Socket(c))return unavailable();
+        westCloseHeld||westFlight!==null||!isOriginalDirectTlsHttp1Socket(c))return unavailable();
     const slot=index.get(h),binding=slot?.binding,seat=slot?.seat,g=slot?.grant;
     if(!slot||!binding||!seat||!g||binding.connection!==c||binding.handle!==h||
         g.actorId!==formal.owner.ownerId)return unavailable();
@@ -782,6 +876,169 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     return respond(outcome,undefined,nextDawnStage[op]);
   }
 
+  type WestRead=Readonly<{observation:OriginalWestRoundTripSceneObservation;
+    chapter:OriginalFirstChapterFrame['current']}>;
+  type WestInputLane={viewEpoch:string;displaySeq:number;lastSeq:number;lastUseTick:number;lastMoveTick:number};
+  const westInputStates=new WeakMap<Binding<C>,WestInputLane>();
+  function readWestOwn(h:LowlandsHandle,c:C):WestRead|null{
+    if(!westSelected||westCloseHeld||westFlight!==null||!runtime.originalFirstChapterScope())return null;
+    return onOriginalPublished<WestRead|null>(h,c,null,null,(seat,native)=>{
+      if(seat.actorId!==formal?.owner.ownerId||!westLocation(seat))return null;
+      const state=native.ownLiveState(),observation=state?.readOriginalWestRoundTripScene?.();
+      if(!state||!observation||observation.value.region!==seat.region||observation.value.visit!==seat.visit||
+          !readOriginalWestRoundTripScene(observation.value))return null;
+      const chapter=seat.region==='dawn-town'?runtime.originalWestRoundTripBookmark?.(h)??null:
+        originalFirstChapter(h,seat);
+      const current=chapter!==null&&chapter.status==='own-original-first-chapter'?chapter:null;
+      if(seat.visit===0&&!(current?.region==='dawn-town'&&current.stage==='original-bookmark-recorded'))return null;
+      if(!state.current()||!observation.current())return null;
+      return Object.freeze({observation,chapter:current});
+    },v=>v!==null&&v.observation.current());
+  }
+  function originalWestRoundTripPhoneFrames(h:LowlandsHandle,c:C,reply?:OriginalWestRoundTripAck,
+      prior?:OriginalWestRoundTripSceneObservation['value']):OriginalWestRoundTripFrame|null{
+    const slot=index.get(h),binding=slot?.binding;
+    if(!slot||!binding||binding.handle!==h||binding.connection!==c)return null;
+    const read=readWestOwn(h,c),scene=read?.observation.value;
+    if(!read||!scene||index.get(h)!==slot||slot.binding!==binding||physicalBindings.get(c)!==slot||
+        closed.has(c)||!read.observation.current())return null;
+    let lane=westInputStates.get(binding);
+    if(!lane){
+      const old=scene.visit===0?dawnInputStates.get(binding):null;
+      if(scene.visit===0&&!old)return null; // selected Dawn's old physical epoch was emitted first
+      const viewEpoch=old?.viewEpoch??randomUUID().replace(/-/g,'');
+      lane={viewEpoch,displaySeq:0,lastSeq:0,lastUseTick:scene.tick-1,lastMoveTick:scene.tick};
+      westInputStates.set(binding,lane);
+    }
+    if(lane.displaySeq>=Number.MAX_SAFE_INTEGER)return null;
+    const ack=reply?.outcome==='applied'&&prior&&scene.x===prior.x&&scene.y===prior.y?
+      Object.freeze({...reply,outcome:'blocked' as const}):reply??null;
+    if(!read.observation.current())return null;
+    return Object.freeze({type:ORIGINAL_WEST_SCENE,viewEpoch:lane.viewEpoch,seq:++lane.displaySeq,
+      current:scene,ownChapter:read.chapter,ack});
+  }
+  function westLocal(p:WestFlight,h:LowlandsHandle,c:C):boolean{
+    return westSelected&&!draining&&!westCloseHeld&&!closed.has(c)&&isOriginalDirectTlsHttp1Socket(c)&&
+      westFlight===p&&p.binding.handle===h&&p.binding.connection===c&&p.slot.binding===p.binding&&
+      p.slot.grant===p.grant&&p.slot.seat===p.from&&!p.slot.parked&&slots.get(p.grant.actorId)===p.slot&&
+      physicalBindings.get(c)===p.slot&&index.get(h)===p.slot&&p.grant.actorId===formal?.owner.ownerId;
+  }
+  function confirmOriginalWestRoundTripHeld(h:LowlandsHandle,c:C,priorRef:string):boolean{
+    const p=westFlight;
+    if(!p||p.phase!=='held'||p.ref!==priorRef||busy||!westLocal(p,h,c))return false;
+    try{
+      const real=pinOriginalLowlandsVerifiedTransport(verification,originalRaw,c,p.grant);
+      return real?.current()===true&&westLocal(p,h,c);
+    }catch{return false;}
+  }
+  function westTerminal(input:OriginalWestRoundTripInput,p:WestFlight,status:'crossed'|'held'|'not-crossed',
+      target?:OriginalWestRoundTripLocation):OriginalWestRoundTripOutput|null{
+    const from=westLocation(p.from);
+    if(!from||from.visit===2)return null;
+    const base={type:ORIGINAL_WEST_RESULT,viewEpoch:input.viewEpoch,seq:input.seq,ref:input.ref,from} as const;
+    const result:OriginalWestRoundTripResult=status==='crossed'&&target?Object.freeze({...base,status,to:target}):
+      Object.freeze({...base,status:status==='crossed'?'held':status});
+    return Object.freeze({kind:result.status,result});
+  }
+  type WestCrossingResult=ReturnType<NonNullable<typeof runtime.crossOriginalFormalWestFirstOwn>>|ReturnType<typeof runtime.reconcileCrossing>;
+  function finishWestAttempt(input:OriginalWestRoundTripInput,p:WestFlight,result:WestCrossingResult|null,
+      recovering:boolean):OriginalWestRoundTripOutput|null{
+    const h=p.binding.handle,c=p.binding.connection;
+    const held=()=>{p.phase='held';return westTerminal(input,p,'held');};
+    if(westFlight!==p||westCloseHeld||closed.has(c))return held();
+    if(result?.status==='crossed'){
+      const from=westLocation(p.from),region=p.from.region==='dawn-town'?'creek-bay':'dawn-town';
+      const sameOld=()=>westFlight===p&&!westCloseHeld&&!closed.has(c)&&p.slot.grant===p.grant&&
+        p.slot.seat===p.from&&p.slot.binding===p.binding&&slots.get(p.grant.actorId)===p.slot&&
+        physicalBindings.get(c)===p.slot&&index.get(h)===p.slot;
+      if(!from||from.visit===2||result.region!==region||result.visit!==from.visit+1||!sameOld()){
+        westCloseHeld=true;return held();
+      }
+      // This call already returned a native committed result. The actual
+      // target writer and first history have to agree before old H ends.
+      const target=Object.freeze({...domain,actorId:p.grant.actorId,region,visit:result.visit});
+      const targetLocation=westLocation(target);
+      if(!targetLocation||!westTargetCurrent(target)||!sameOld()){
+        westCloseHeld=true;return held();
+      }
+      // Never promote the old H. Keep only its verified physical-close
+      // correlation and actual target visit, until the provider settles C.
+      detach(p.slot);p.slot.seat=target;p.slot.parked=false;
+      westRetained=Object.freeze({grantId:p.grant.grantId,seat:target});
+      p.target=target;p.phase='closing';
+      return westTerminal(input,p,'crossed',targetLocation);
+    }
+    if(result?.status==='denied'&&result.reason==='crossing-rolled-back'){
+      if(!westLocal(p,h,c)||!westTargetCurrent(p.from)||!westLocal(p,h,c))return held();
+      westFlight=null;return westTerminal(input,p,'not-crossed');
+    }
+    // A reconciliation denial never proves rollback. A fresh denial only
+    // retires this attempt when the original source writer/history still prove.
+    if(!recovering&&result?.status==='denied'&&westLocal(p,h,c)&&westTargetCurrent(p.from)&&westLocal(p,h,c)){
+      westFlight=null;
+      const frame=originalWestRoundTripPhoneFrames(h,c,{ref:input.ref,seq:input.seq,outcome:'denied'});
+      return frame?Object.freeze({kind:'frames',frames:Object.freeze([frame] as const)}):null;
+    }
+    return held();
+  }
+  function originalWestRoundTripPhoneInput(h:LowlandsHandle,c:C,text:unknown):OriginalWestRoundTripOutput|null{
+    const input=readOriginalWestRoundTripInput(text);
+    if(!input||!westSelected||busy||draining||westCloseHeld)return null;
+    const slot=index.get(h),binding=slot?.binding,lane=binding&&westInputStates.get(binding);
+    if(!slot||!binding||binding.handle!==h||binding.connection!==c||!lane||
+        lane.viewEpoch!==input.viewEpoch||input.seq<=lane.lastSeq)return null;
+    if(westFlight!==null){
+      const p=westFlight;
+      if(input.op!=='reconcile'||!confirmOriginalWestRoundTripHeld(h,c,input.priorRef))return null;
+      lane.lastSeq=input.seq;busy=true;
+      let result:WestCrossingResult|null=null;
+      try{result=runtime.reconcileCrossing(h,p.request);}catch{/* no second crossing */}finally{busy=false;}
+      return finishWestAttempt(input,p,result,true);
+    }
+    if(input.op==='reconcile')return null;
+    const read=readWestOwn(h,c),scene=read?.observation.value;
+    if(!read||!scene||index.get(h)!==slot||slot.binding!==binding||physicalBindings.get(c)!==slot||
+        closed.has(c)||!read.observation.current())return null;
+    lane.lastSeq=input.seq;
+    const respond=(outcome:OriginalWestRoundTripAck['outcome'],prior?:OriginalWestRoundTripSceneObservation['value'])=>{
+      const frame=originalWestRoundTripPhoneFrames(h,c,{ref:input.ref,seq:input.seq,outcome},prior);
+      return frame?Object.freeze({kind:'frames' as const,frames:Object.freeze([frame] as const)}):null;
+    };
+    const old=scene.visit===0?dawnInputStates.get(binding):null;
+    if(scene.visit===0&&(!old||old.viewEpoch!==lane.viewEpoch))return null;
+    if(scene.tick<=lane.lastUseTick||(old&&scene.tick<=old.lastUseTick))return respond('not-ready');
+    if(!scene.canMove)return respond('unavailable');
+    if(input.op==='move'){
+      // Dawn v0 keeps its actual original controls and one-tick action lane.
+      if(scene.visit===0)return respond('denied');
+      if(scene.tick<=lane.lastMoveTick)return respond('not-ready');
+      lane.lastMoveTick=lane.lastUseTick=scene.tick;
+      const [dx,dy]=directions[input.direction],pace=BASE_MOVE_SPEED*TICK_MS/1000;
+      const x=scene.x+dx*pace,y=scene.y+dy*pace;
+      if(x<0||y<0||x>=scene.width||y>=scene.height)return respond('blocked');
+      let outcome:OriginalWestRoundTripAck['outcome']='unavailable';
+      busy=true;
+      try{
+        const moved=runtime.moveOwn(h,{tick:scene.tick,x,y,z:scene.z,speedMul:1});
+        if(moved)outcome=moved.allowed?'applied':'blocked';
+      }catch{/* no absolute movement or retries */}finally{busy=false;}
+      return respond(outcome,scene);
+    }
+    const cross=runtime.crossOriginalFormalWestFirstOwn;
+    if(!cross||scene.visit===2||!scene.atWest||westAttemptRefs.has(input.ref)||westAttemptRefs.size>=1024)
+      return respond('denied');
+    lane.lastUseTick=scene.tick;
+    if(old)old.lastUseTick=scene.tick;
+    const p:WestFlight={slot,binding,grant:slot.grant,from:slot.seat,ref:input.ref,
+      request:'original-west-first:'+scene.visit+':'+input.ref,phase:'invoking'};
+    // The selected form supplies only a distinct request ref. It cannot name
+    // a destination, actor, position, item, chapter event or another method.
+    westFlight=p;westAttemptRefs.add(input.ref);busy=true;
+    let result:WestCrossingResult|null=null;
+    try{result=cross(h,p.request);}catch{/* outcome not inferred */}finally{busy=false;}
+    return finishWestAttempt(input,p,result,false);
+  }
+
   return Object.freeze({
     normalEntry:false as const,
     ...(creekWindpassFirstLoop?{creekWindpassFirstLoop}:{}),
@@ -824,6 +1081,8 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
      * These are finite original D0 server frame data, not wire registration. */
     originalDawnPhoneFrames:(h:LowlandsHandle,c:C)=>originalDawnPhoneFrames(h,c),
     originalDawnPhoneInput:runOriginalDawnPhoneInput,
+    ...(westSelected?{originalWestRoundTripPhoneFrames:(h:LowlandsHandle,c:C)=>originalWestRoundTripPhoneFrames(h,c),
+      originalWestRoundTripPhoneInput,confirmOriginalWestRoundTripHeld}:{}),
     }),
     /** Stop transport admission first. Revoke grants at the provider and
      * sweep or explicitly leave each visit before starting the final saves.
@@ -832,26 +1091,31 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       // Only the selected physical carrier may call the existing close
       // after its actual drain. This does not turn a parked slot into a void.
       originalFormalClosureVacancy:()=>!busy&&!draining&&!originalOwnDepartureHeld&&!firstDawnCloseHeld&&
-        firstDawnAwaitingClose===null&&originalOwnPending.size===0&&slots.size===0&&runtime.provesVacantOriginalFormalPair?.()===true,
+        firstDawnAwaitingClose===null&&!westCloseHeld&&westFlight===null&&originalOwnPending.size===0&&
+        slots.size===0&&runtime.provesVacantOriginalFormalPair?.()===true,
       closeProvedVacantOriginalFormalPair(){
         if(busy||draining||originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null||
-            originalOwnPending.size!==0||slots.size!==0||
+            westCloseHeld||westFlight!==null||originalOwnPending.size!==0||slots.size!==0||
             runtime.provesVacantOriginalFormalPair?.()!==true)return null;
         draining=busy=true;
         try{return runtime.closeProvedVacantOriginalFormalPair?.()??null;}
         finally{busy=false;}
       },
-      readOriginalFormalClosedRoomSet:()=>slots.size===0&&!busy&&!firstDawnCloseHeld&&firstDawnAwaitingClose===null?
+      readOriginalFormalClosedRoomSet:()=>slots.size===0&&!busy&&!firstDawnCloseHeld&&firstDawnAwaitingClose===null&&
+        !westCloseHeld&&westFlight===null?
         runtime.readOriginalFormalClosedRoomSet?.()??null:null,
     }),
     closeVacant(){
       if(busy||slots.size)return null;
-      if(formal!==null&&(originalOwnDepartureHeld||originalOwnPending.size!==0||firstDawnCloseHeld||firstDawnAwaitingClose!==null))return null;
+      if(formal!==null&&(originalOwnDepartureHeld||originalOwnPending.size!==0||firstDawnCloseHeld||
+          firstDawnAwaitingClose!==null||westCloseHeld||westFlight!==null))return null;
       draining=busy=true;
       try {return runtime.closeVacant();} finally {busy=false;}
     },
     /** Pass this exact binding, not a user id, when the transport closes. */
     disconnect(h:LowlandsHandle) {
+      // The selected WEST carrier's only close evidence is its real C.
+      if(westSelected)return 'stale' as const;
       const slot=index.get(h),b=slot?.binding;
       return slot&&b?.handle===h?settleClosedBinding(slot,b):'stale' as const;
     },
@@ -861,7 +1125,8 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     /** Called by the serialized server scheduler after verifier changes, even
      * for unbound destinations. Return counts only, never grant identifiers. */
     sweep(){
-      if(busy||(formal!==null&&(originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null)))return null;
+      if(busy||(formal!==null&&(originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null||
+          westCloseHeld||westFlight!==null)))return null;
       const totals={live:0,parked:0,released:0,unknown:0,pending:0};
       busy=true;
       try {
@@ -873,6 +1138,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       } finally {busy=false;}
     },
     crossOwn(h:LowlandsHandle,request:unknown){
+      if(westSelected)return deny('selected-original-west-carrier-only');
       if(busy)return deny('connection-busy');
       busy=true;
       try {
@@ -884,7 +1150,8 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       } finally {busy=false;}
     },
     leaveOwn(h:LowlandsHandle){
-      if(busy)return false;
+      // The selected carrier must use its existing witnessed physical leave.
+      if(westSelected||busy)return false;
       busy=true;
       try {
         const slot=owner(h);
@@ -922,6 +1189,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       },
     })}:{}),
     moveOwn:runtime.moveOwn,dawn:runtime.dawn,creek:runtime.creek,
-    advance:()=>!draining&&!busy&&!(formal!==null&&(originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null))&&runtime.advance(),
+    advance:()=>!draining&&!busy&&!(formal!==null&&(originalOwnDepartureHeld||firstDawnCloseHeld||
+      firstDawnAwaitingClose!==null||westCloseHeld||westFlight!==null))&&runtime.advance(),
   });
 }
