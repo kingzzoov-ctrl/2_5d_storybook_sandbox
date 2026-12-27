@@ -71,7 +71,7 @@ import { planGroundSprites, type GroundItemWire } from '../stage/ground_items.ts
 /* ★ WS-FND-231(G10 第三刀):Boss 的立牌计划(纯函数在 `stage/`)。 */
 import { planBossSprites, type BossPlaceWire } from '../stage/boss_places.ts';
 import { createContactShadows } from './contact_shadows.ts';
-import { createSpriteFx } from './sprite_fx_layer.ts';
+import { createActorArtLayer, createSpriteFx } from './sprite_fx_layer.ts';
 import { createNpcMarkLayer } from './npc_mark_layer.ts';
 /* ★ WS-FND-188:NPC 表的**线上形状** —— 类型来自共享协议层(客户端不内置 NPC 名单)。 */
 import { type NpcWireDef } from '../../../shared/net/delta.ts';
@@ -737,6 +737,7 @@ export function boot(container: HTMLElement): BootHandle {
      创建失败(返回 null)按「没有这一层」继续,不拖垮整帧。 */
   const contactShadows = createContactShadows(scene);
   const spriteFx = createSpriteFx();
+  const actorArt = createActorArtLayer({ character: CHARACTER_SIZE_WORLD, mob: MOB_SIZE_WORLD, boss: BOSS_SPRITE_WORLD });
   const markLayer = createNpcMarkLayer(scene);
   /* 本帧的时间(rAF 时间戳 / 秒)。`reconcileEntitySprites()` 的调用形状被判据钉住(不能带参),
      所以帧时间从这里取;每帧第一件事就是在 tick 顶部更新它们。 */
@@ -3503,6 +3504,8 @@ export function boot(container: HTMLElement): BootHandle {
     contactShadows?.end();
     spriteFx.endFrame();
     markLayer?.end(cam, frameNowMs);
+    /* 原画立牌排在本帧特效之后:下一帧特效层按新材质重新克隆;Boss 挡住玩家时的透明度也在这里压。 */
+    actorArt.step(playerMarker, authority.localPlayerId, entitySprites, bossSprites, camera, propTint);
   };
 
   (window as unknown as { __dayNightDebug?: unknown }).__dayNightDebug = {
@@ -4356,6 +4359,7 @@ export function boot(container: HTMLElement): BootHandle {
       for (const a of npcArt.values()) { a?.material.map?.dispose(); a?.material.dispose(); }
       npcArt.clear();
       spriteFx.dispose();
+      actorArt.dispose();
       contactShadows?.dispose();
       markLayer?.dispose();
       mat.dispose();
