@@ -2281,6 +2281,9 @@ export class WorldSim {
    * 重置时一处清空就够(两张表各清一处、漏一处就是静默拒单)。
    */
   private depotStock: Record<number, number> = {};
+  // Positively known missing old native V6 depot section, not known zero.
+  // Preserve the old omitted section until an actual explicit new generation.
+  private originalNativeDepotAbsent = false;
   /** 最近一次牧场日结的**落货**账(哪些产出真的落到地上 / 哪些没物品 id)。 */
   private lastRanchDrop: { dropped: { itemId: number; count: number; x: number; y: number }[]; skipped: string[] } =
     { dropped: [], skipped: [] };
@@ -9312,7 +9315,7 @@ export class WorldSim {
         lastRanch: this.roomSystemsState.lastRanch === null ? null : { ...this.roomSystemsState.lastRanch },
         lastBrew: this.roomSystemsState.lastBrew === null ? null : { ...this.roomSystemsState.lastBrew },
       },
-      depot: { stock: { ...this.depotStock } },
+      ...(this.originalNativeDepotAbsent?{}:{depot: { stock: { ...this.depotStock } }}),
       drops: {
         items: this.mobGround.map((g) => ({ itemId: groundItemId(g), count: g.count, x: g.x, y: g.y })),
       },
@@ -9734,7 +9737,14 @@ export class WorldSim {
     /* 2 归档(D-06)。失败只影响回执,不影响重建 —— 见本方法 docblock。 */
     const archived = this.archiveBeforeReset(seed, snapshot, nowMs);
     /* 3 重建。 */
+    const beforeGrid=this.grid,beforeFluid=this.fluid,wasMissing=this.originalNativeDepotAbsent;
     this.rebuildWorld(seed);
+    // Only an explicit original reset can end the legacy absence.
+    // The unchanged rebuild already seeded its new generation.
+    // A cold/archived generic rebuild does not clear this private flag.
+    if(wasMissing&&this.originalNativeDepotAbsent&&this.grid!==beforeGrid&&this.fluid!==beforeFluid&&this.worldSeed===seed&&
+       this.frameCount===0&&this.roomDayIndex===0&&settlementEntries(this.roomSystemsState.settled).length===0)
+      this.originalNativeDepotAbsent=false;
 
     const out: WorldResetResult = { applied: true, seed, archive: archived.archive };
     if (archived.error !== null) out.archiveError = archived.error;
@@ -13863,7 +13873,17 @@ export class WorldSim {
 
   /** 百货机库存快照(拷贝)。★ 不是 `social/afk.ts#Stall.listings`(上架行)。 */
   stallStockOf(): Record<number, number> {
-    return { ...this.depotStock };
+    return this.originalNativeDepotAbsent?{}:{ ...this.depotStock };
+  }
+
+  /** Exact internal legacy default file cold reader only; no player action,
+   * grant or persisted new marker. An omitted depot remains omitted. */
+  markOriginalNativeDepotAbsent(db:DbLike):boolean{
+    if(this.roomId!=='play'||this.sizeCells!==512||this.nativeObjAt===null||!this.collisionOn||this.playerCount!==0||this.originalNativeDepotAbsent||
+       this.ordinaryAssetCommitUnknown||this.ordinaryAssetTransactionActive?.(db)!==false)return false;
+    this.originalNativeDepotAbsent=true;
+    this.depotStock={};
+    return true;
   }
 
   /** Ordinary town only: original furnishing, dry same-level cardinal step and the live body. */
@@ -13896,7 +13916,7 @@ export class WorldSim {
     if (!this.atMerchantCounter(roomId, actorId, request.x, request.y)) return null;
     return {
       stock: this.stallStockOf(),
-      settlementBlocked: this.ordinaryAssetCommitUnknown || this.roomSystemsReplayBlocked().blocked,
+      settlementBlocked: this.originalNativeDepotAbsent || this.ordinaryAssetCommitUnknown || this.roomSystemsReplayBlocked().blocked,
       alreadySettled: request.op === 'BUY' && storefrontOrderSeen(this.roomSystemsState.settled, actorId, request.orderId),
     };
   }
@@ -13904,6 +13924,7 @@ export class WorldSim {
   buyAtMerchantCounter(roomId: string, actorId: string, request: StorefrontBuy): StorefrontCommit {
     // An unknown asset commit is not an ordinary refusal that may trigger another inventory write.
     if (this.ordinaryAssetCommitUnknown) throw new Error('本房原生资产提交结果未确认，暂停货架结算');
+    if(this.originalNativeDepotAbsent)return this.depotRefusal(request.itemId,'旧档没有可核的原货架库存');
     if (!this.atMerchantCounter(roomId, actorId, request.x, request.y)) {
       return this.depotRefusal(request.itemId, '请站在原镇摊位旁同层干地');
     }
@@ -13948,6 +13969,7 @@ export class WorldSim {
    *   而「成交之后」才有意义的幂等/实测库存那几条判据需要一条走得通的价。
    */
   purchaseQuote(itemId: number, qty: number, table: PriceTable = CONTENT_PRICE_TABLE): BuyResult {
+    if(this.originalNativeDepotAbsent)return {ok:false,cost:0,reason:'旧档没有可核的原货架库存',stock:{}};
     return buy({ itemId, qty, stock: this.depotStock, table });
   }
 
@@ -14004,6 +14026,7 @@ export class WorldSim {
     /** 是否因**同一个幂等键已成交过**而被拒(重放)。 */
     replayed: boolean;
   } {
+    if(this.originalNativeDepotAbsent)return this.depotRefusal(itemId,'旧档没有可核的原货架库存');
     const tick = this.frameCount;
     const given = typeof opts.orderId === 'string' ? opts.orderId.trim() : '';
     const orderId = given !== '' ? given : `${opts.actorId ?? ''}#${itemId}#${tick}`;
@@ -14028,10 +14051,11 @@ export class WorldSim {
   }
 
   private depotRefusal(itemId: number, reason: string, replayed = false): StorefrontCommit {
+    const stock:Record<number,number>=this.originalNativeDepotAbsent?{}:{...this.depotStock};
     return {
       ok: false, cost: 0, replayed, reason,
-      stock: { ...this.depotStock },
-      stockOfItem: this.depotStock[itemId] ?? 0,
+      stock,
+      stockOfItem: stock[itemId] ?? 0,
     };
   }
 
