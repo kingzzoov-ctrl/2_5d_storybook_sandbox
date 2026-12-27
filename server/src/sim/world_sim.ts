@@ -2758,6 +2758,7 @@ export class WorldSim {
 
   /**
    * ★ WS-FND-189:「该玩家**换了区**」—— 只在 `regionAt` 的 id 真的变了时发一条。
+   * 唯一例外(WS-FND-871,见函数体):正卡在主线第 4 步、人已经在镇外时,走动也发。
    *
    * 取整口径与刷怪侧同一份事实源的写法:`regionAt(Math.floor(x), Math.floor(y))`
    * —— `biomeOfCell` 就在用它(它那里的理由是:刷怪点落在格心,`floor` 得到的
@@ -2770,8 +2771,11 @@ export class WorldSim {
       MainlineEnterRegionPayload | undefined {
     const before = this.regionLookup(Math.floor(fromX), Math.floor(fromY));
     const after = this.regionLookup(Math.floor(toX), Math.floor(toY));
-    if (after === null || after === before) return;
+    if (after === null) return;
     const payload = enterRegionPayload(playerId, after);
+    /* 例外(WS-FND-871):第 3 步做完时人已经在镇外的,没有「换区」那一刻可等 ⇒ 正卡在第 4 步时,
+       在出生地以外走动也发。镇子本来就不在主线穿越区里;营地是设计图世界的出生区,单独挡掉。 */
+    if (after === before && (after === 'camp' || this.mainlineView?.ownTravelCompletionForLeave?.(payload) !== 4)) return;
     this.emitMainline(MAINLINE_BUS_KIND.enterRegion, playerId, payload);
     return payload;
   }
