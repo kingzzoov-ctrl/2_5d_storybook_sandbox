@@ -322,7 +322,16 @@ export interface NpcPanelPorts {
   onShow: () => void;
   /** 有就挂 `Escape` 关面板;`dispose` 时摘掉。 */
   keyTarget?: NpcPanelKeyTarget;
+  /** 玩家到这位居民的距离(格,实时读);`null` = 读不到(没有权威位置 / 居民表里没有他)⇒ 不据此收面板。 */
+  distanceTo?: (npcId: string) => number | null;
 }
+
+/**
+ * 走开多远收面板(格)。比说话半径 2.5(`npc/defs.ts#NPC_TALK_RADIUS`)宽出一截:居民自己会走动,
+ * 下发的位置也比回执晚一点,贴着 2.5 收会让刚弹出的面板一闪就没。走开后面板上的「点提示卡」已无卡可点,
+ * 面板还盖着带方向的指路行。
+ */
+export const NPC_PANEL_LEAVE_CELLS = 4;
 
 export interface NpcPanel {
   mount(root: HTMLElement): void;
@@ -332,7 +341,7 @@ export interface NpcPanel {
   close(): void;
   /** 喂一条 `NPC_TALK` 成功回执的 `effect`;画出面板返回 `true`,不是搭话回执返回 `false`(面板原样不动)。 */
   onTalk(effect: unknown): boolean;
-  /** 逐帧:别的面板展开 ⇒ 收起;展开着 ⇒ 按最新背包读数重画(文字没变就不碰 DOM)。 */
+  /** 逐帧:别的面板展开、或玩家走开 ⇒ 收起;展开着 ⇒ 按最新背包读数重画(文字没变就不碰 DOM)。 */
   update(): void;
   dispose(): void;
 }
@@ -511,6 +520,8 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
     update() {
       if (!open) return;
       if (ports.othersOpen()) { setOpen(false); return; }
+      const away = last === null ? null : ports.distanceTo?.(last.npcId) ?? null;
+      if (away !== null && away > NPC_PANEL_LEAVE_CELLS) { setOpen(false); return; }
       render();
     },
     dispose() {

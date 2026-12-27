@@ -1907,6 +1907,10 @@ function main(): void {
     othersOpen: () => touchActions.isOpen() || alchemyPanel.isOpen() || bountyPanel.isOpen() || merchantShelf?.isOpen() === true,
     onShow: () => { touchActions.close(); alchemyPanel.close(); bountyPanel.close(); merchantShelf?.close(); },
     keyTarget: window,
+    distanceTo: (id) => {
+      const me = authoritativeCenter(), who = npcList.find((w) => w.id === id);
+      return me === null || who === undefined ? null : Math.hypot(who.x - me.x, who.y - me.y);
+    },
   });
   npcPanel.mount(root);
   onNpcDialogueLinkLost = () => npcPanel.close();
