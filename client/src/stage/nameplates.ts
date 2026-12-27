@@ -68,6 +68,24 @@ export function clearMainlineY(
   return null; // 极矮视口里两侧都没有一整行。只避让这一帧，下帧重新测。
 }
 
+/** 让名牌避开一组界面卡片(G93,WS-FND-892)。压上任何一块就按上面那套办法换位;
+ * 换位时把全部卡片和已摆的牌一起当障碍,免得躲开一块又落到另一块上。两侧都放不下 ⇒ `null`。 */
+export function clearHudY(
+  cx: number, y: number, w: number, h: number,
+  cards: readonly { left: number; right: number; top: number; bottom: number }[],
+  placed: readonly PlateBox[],
+  bottomLimit: number,
+): number | null {
+  const blockers = [...placed, ...cards.map((c) => ({ l: c.left, r: c.right, t: c.top, b: c.bottom }))];
+  let next = y;
+  for (const card of cards) {
+    const moved = clearMainlineY(cx, next, w, h, card, blockers, bottomLimit);
+    if (moved === null) return null;
+    next = moved;
+  }
+  return next;
+}
+
 /** 名牌层里一块已经占住的屏幕框(像素):别的牌子,或给怪牌让开的主角身体。 */
 export interface PlateBox { l: number; r: number; t: number; b: number }
 

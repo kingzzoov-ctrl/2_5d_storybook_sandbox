@@ -61,7 +61,7 @@ import { glideNpcInto, type NpcShown } from '../stage/npc_glide.ts';
 import { NpcMark, pickNpcMark, type NpcQuestFacts } from '../stage/npc_marks.ts';
 import {
   clearMainlineY, MOB_PLATE_BAR_FILL_CSS, MOB_PLATE_BAR_TRACK_CSS, MOB_PLATE_MAX, MOB_PLATE_STYLE, NAMEPLATE_LAYER_CSS, planMobPlates,
-  stackPlateY, type PlateBox,
+  stackPlateY, type PlateBox, clearHudY,
 } from '../stage/nameplates.ts';
 /* ★ WS-FND-269:悬赏的头顶标识折叠(纯函数在 `stage/`):静态差事与悬赏事实的四个字段每位居民都写一遍。 */
 import { foldNpcFacts, type BountyNpcFacts } from '../stage/bounty_marks.ts';
@@ -1505,6 +1505,17 @@ export function boot(container: HTMLElement): BootHandle {
     const foot = corner(half, -playerMarker.scale.y * playerMarker.center.y);
     return { l: head.x, r: foot.x, t: head.y, b: foot.y };
   };
+  /* ★ WS-FND-892(G93):名牌层在 HUD 之下,手机竖屏上会被这些界面块盖住。隐藏的、占了半屏以上的层不算。 */
+  const hudCardRects = (mainline: DOMRect | undefined): DOMRect[] => {
+    const cards: DOMRect[] = mainline === undefined ? [] : [mainline];
+    for (const el of Array.from(document.querySelectorAll(
+      '#gamehud > *, #touch_bar > *, #touch_actions > [data-touch-action], #touch_notice, #alchemy_entry, #bounty_entry'))) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.height < window.innerHeight / 2
+        && getComputedStyle(el).visibility !== 'hidden') cards.push(r);
+    }
+    return cards;
+  };
   const updateNameplates = (): void => {
     camera.updateMatrixWorld();
     nameplateSeen.clear();
@@ -1546,6 +1557,7 @@ export function boot(container: HTMLElement): BootHandle {
        横向夹进屏幕内(靠边的 NPC 不会被切掉半个字)。
        怪牌另外还要让开主角的身体(WS-FND-891):怪牌排在队尾,摆第一块之前把主角身体算作已占,别的牌子不受影响。 */
     nameplateQueue.sort((a, b) => Number(b.me) - Number(a.me));
+    const hudCards = hudCardRects(mainlineRect);
     const placed: PlateBox[] = [];
     let meBody = meBodyBox();
     for (const q of nameplateQueue) {
@@ -1561,6 +1573,9 @@ export function boot(container: HTMLElement): BootHandle {
         continue;
       }
       y = clearY;
+      const hudY = clearHudY(cx, y, w, h, hudCards, placed, nameplateBottomLimit);
+      if (hudY === null) { q.el.style.transform = 'translate(-110%,-110%)'; continue; }
+      y = hudY;
       q.el.style.zIndex = q.me ? '2' : '1';
       q.el.style.transform = `translate(${Math.round(cx)}px,${Math.round(y)}px) translate(-50%,-100%)`;
       placed.push({ l: cx - w / 2, r: cx + w / 2, t: y - h, b: y });
