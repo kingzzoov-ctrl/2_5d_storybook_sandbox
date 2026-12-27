@@ -1,5 +1,13 @@
 # WS-10 战斗伤害管线、等级词条成长与幽灵泡泡救援 — 细化设计文档
 
+## 狩猎方向与攻击目标
+
+普通主线第 5 步（G82）。[客户端回调](../client/src/main.ts)在本次握手后收到个人主线、本人全量与背包、地形就绪时才读方向。[提示选择](../client/src/ui/mainline_hud.ts)只看服务器当前下发的活野猪与甜莓果冻怪，排除宠物。保留的选中目标优先，否则取距离最近的一只，同距按实例 ID 排序。选了其他对象或没有合适目标时沿用原文字。
+
+- 用[摇杆换算](../client/src/stage/assembly_math.ts)按本人实际位置算方向和直线格数。箭头不表示路能走通，未唤醒的营地不显示。靠近后手机点选再按「攻」，键盘空格在没选中时打最近目标，可能打到另一只。提示不改变攻击对象、击杀判定和掉落。
+- 已接木匠差事的手机玩家继续看原指引，采集按钮和屏上目标保持一致。首锭入包后恢复狩猎。未接的差事邀请让位。
+- 集中验收时先看 [WS-FND-844 第 5 至 7 条](../tests/WS-FND-844-screen-relative-move.test.ts)，再同跑 311、315、501 和 [手机首镐](../tests/phone-first-pick-trail.test.ts)。实机记录无怪、斜向、身旁、已选较远目标、其他目标抢近、目标离开、进第 6 步和快速重连，核对方向消失时机及真实攻击回执。回调判据用了差事替身，不能代替完整联机流程。
+
 > 适用范围:`server/src/combat/{weapons,damage,progression,revive,cooking}.ts` + `tests/WS-10.test.ts`
 > 事实源:`shared/contracts/FREEZE.md`、`shared/types/entities.ts`、`shared/types/physics.ts`、
 > `shared/constants/items.ts` §3.9(601-630)与 §3.10(701-745)、`shared/constants/bosses.ts`
