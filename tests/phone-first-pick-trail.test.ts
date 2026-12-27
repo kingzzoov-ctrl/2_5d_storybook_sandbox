@@ -152,7 +152,7 @@ test('after the personal first ingot, two real pines lead to a craft that counts
   assert.equal(route.read({...v,chunks:new ClientChunkStore()})?.gather,null,'不猜树');
   const cut=new Set<string>();
   for(let frame=0;frame<1200 && cut.size<2;frame++){
-    const me=v.me!, hint=route.read(v);
+    const me: NonNullable<TrailInput['me']>=v.me!, hint=route.read(v);
     assert.ok(hint);
     assert.match(hint.hud.text,/主线 2\/6.*木铲/);
     if(hint.gather){
