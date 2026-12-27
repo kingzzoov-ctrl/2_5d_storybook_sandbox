@@ -39,6 +39,10 @@ R2 的[溪湾水情读口](R2-CREEK-WATERWORKS.md)绑定受信宿主当前原生
 
 ## 1. 职责边界
 
+### 货架冷读与西门落脚
+
+[原生货架冷读](../server/src/net/original_native_depot_cold.ts)只在原地形证明通过后建立二次读取函数，继续核对相同世界、房间和数据库。核查旧档时分开记空库、原有存量、地形不全和中途换库，不能把损坏档判为空库。[选定的 WEST 往返](../server/src/net/r2_lowlands_runtime.ts)沿用本次通行和固定的横纵坐标，目的地要求在原干地上站稳。集中联验时核对起跳、换身、目标积水、事务撤销和同一人正常返回。两处均保留原有运行开关、表结构及回滚语义。
+
 ### 普通小档冷读后的首次地形保存
 
 [总装](R2-STEPS-HOST.md#r2-int-02) · [WorldSim](../server/src/sim/world_sim.ts) · [世界状态行](../server/src/db/repo.ts) · [水位编码](../server/src/world/fluid.ts)

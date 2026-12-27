@@ -509,6 +509,9 @@ function main(): void {
       events.onWelcome?.(w);
       const current = session;
       stepsAtWelcome = current?.mainlineFrames ?? 0;
+      // A same-socket welcome can retain the old quest map until its own
+      // ledger frame. Do not treat that retained entry as a new acceptance.
+      firstPick.reset(bag, npcQuestProgress, npcList);
       desktopCraftWelcome = current !== null && typeof w.roomId === 'string' && w.roomId !== '' &&
         typeof w.playerId === 'string' && w.playerId !== ''
         ? { session: current, epoch: current.epoch, roomId: w.roomId, actorId: w.playerId } : null;
@@ -1023,14 +1026,26 @@ function main(): void {
     const center = authoritativeCenter();
     return center === null ? null : nearestPrankTarget(lastItemId, handle.store.localPlayerId, center.x, center.y, handle.store.state.players);
   };
+  const currentTouchCraftWelcome = () => {
+    const current = session, owner = desktopCraftWelcome;
+    // Only the first real welcome on this wire can own an untagged bag.
+    return owner !== null && current?.ordinaryActionViewReady === true &&
+      craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
+      owner.actorId === handle.store.localPlayerId ? owner : null;
+  };
   // One normal touch objective and one real GATHER action, never a simulated E/BREAK_BLOCK.
   const firstPickNow = () => {
     const terrain = session?.connectionTerrain;
     if (terrain === undefined) return null;
     const me = authoritativeCenter();
+    const freshStep = currentTouchCraftWelcome() !== null && session?.state === 'live' &&
+      session.mainlineFrames > stepsAtWelcome && mainlineView?.done === false ? mainlineView : null;
     return firstPick.read({ live: terrain.ready, playerId, me,
       npcs: npcList, ledger: npcQuestProgress, bag, chunks: terrain,
       ownNpcWelcome: session?.ordinaryActionViewReady === true ? npcPromptWelcome() : null,
+      craftTool: freshStep?.step === 2 && freshStep.stepId === 'craft',
+      buildWall: freshStep?.step === 3 && freshStep.stepId === 'place' && me !== null
+        ? { held: lastItemId, front: cellInFront(me, facing) } : null,
       talkTarget: me === null ? null : nearbyNpc(npcList, me.x, me.y)?.id ?? null });
   };
   const jellyAltar = ALTAR_PLACES.find((p) => p.offeringId === 734 && p.bossId === 'boss_jelly_king');
@@ -1629,6 +1644,7 @@ function main(): void {
     status: () => actionEntry.status,
     placeView: () => ({
       connected: session !== null && session.state === 'live',
+      placementReady: session?.ordinaryActionViewReady === true,
       me: handle.store.state.players.find((p) => p.id === handle.store.localPlayerId) ?? null,
       facing, heldItemId: lastItemId,
     }),
@@ -1751,13 +1767,7 @@ function main(): void {
   }
 
   if (coarsePointer && session !== null) {
-    touchActions.setTouchCraftWelcomeSource(() => {
-      const current = session, owner = desktopCraftWelcome;
-      // Only the first real welcome on this wire can own an untagged bag.
-      return owner !== null && current?.ordinaryActionViewReady === true &&
-        craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
-        owner.actorId === handle.store.localPlayerId ? owner : null;
-    });
+    touchActions.setTouchCraftWelcomeSource(currentTouchCraftWelcome);
   }
   // Fine-pointer crafting is its own entry; leave the three touch panel mounts unchanged.
   if (!coarsePointer && session !== null) {
@@ -2659,6 +2669,12 @@ function main(): void {
        而不是"手上那件":快照的 `heldItemId` 目前恒 0(没有装备槽),
        而拆一块 / 捡一件都会把 id 回给我们 ⇒ 那是唯一"玩家确实持有过"的真值来源。
        一件都没有时**如实说**,不发一个注定被拒的报文。 */
+    // Welcome can precede this connection's own FULL and inventory.
+    // A retained rendering is never sufficient for a keyboard placement.
+    if (spec.action === 'PLACE_BLOCK' && !session.ordinaryActionViewReady) {
+      lastAction = '放置 ✗ 人物和背包尚未同步，请稍后再试';
+      return;
+    }
     const needItem = spec.action === 'PLACE_BLOCK' || spec.action === 'DROP_ITEM'
       || spec.action === 'PICKUP_ITEM';
     /* 拾取不带 itemId、也不要求「最近物品」:服务端捡离玩家最近的那一件

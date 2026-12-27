@@ -139,7 +139,7 @@ export function prepareOriginalNativeDepotCold(db:SqliteDb,w:WorldSim,terrain:Or
     if(JSON.stringify({$v:1,keys})!==s.settled_json)return reject();
     return {dayIndex:s.day_index,keys};
   }
-  function read(){
+  const read=()=>{
     if(!current())return reject();
     const s=systems?one('SELECT * FROM main.room_systems_state WHERE room_id=? LIMIT 2',[room]):undefined,
       r=runtime?one('SELECT depot_json,saved_at FROM main.room_runtime_state WHERE room_id=? LIMIT 2',[room]):undefined,
@@ -183,7 +183,7 @@ export function prepareOriginalNativeDepotCold(db:SqliteDb,w:WorldSim,terrain:Or
     // Exact existing serializer; omitted sold-out IDs remain omitted.
     if(JSON.stringify({$v:1,data:{stock}})!==r.depot_json)return reject();
     return {kind:'stored' as const,stock:Object.freeze(stock) as Stock,snapshot,v4:true,image};
-  }
+  };
   const expected=read(),defaultStock=JSON.stringify(w.stallStockOf());
   if(!current())return reject();
   return Object.freeze({

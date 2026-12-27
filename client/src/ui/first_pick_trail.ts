@@ -4,7 +4,7 @@
 import type { NpcWireDef } from '../../../shared/net/delta.ts';
 import { BASE_MASK, CHUNK_SIZE, ELEV_MASK, FLOOR_MASK, OBJ_MASK, unpackTile } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
-import { blockedAt, canEnter, type CellReader, type CellView } from '../../../shared/world/passable.ts';
+import { blockedAt, canEnter, isFluidBase, type CellReader, type CellView } from '../../../shared/world/passable.ts';
 import type { ClientChunkStore, StoredChunk } from '../net/chunk_store.ts';
 import { NPC_QUEST_ACCEPTED, NPC_QUEST_COMPLETED, type NpcQuestProgress } from '../stage/npc_quest_progress.ts';
 import type { MainlineHudPlan } from './mainline_hud.ts';
@@ -17,6 +17,10 @@ export type TrailInput = {
   ledger: NpcQuestProgress | null; bag: Bag; chunks: TrailChunks;
   /** Current native welcome with its own fresh bag and NPC frame; never from the render cache alone. */
   ownNpcWelcome?: object | null;
+  /** Only true for this welcome's still-pending mainline craft step. */
+  craftTool?: boolean;
+  /** Existing place button's current item and cell, for the actual third step only. */
+  buildWall?: { held: number; front: Point } | null;
   /** The NPC that the existing talk prompt would really select. */
   talkTarget: string | null;
 };
@@ -26,6 +30,7 @@ const WOOD = 101;
 const PICK = 203;
 /* 黄铜金属锭(黄铜矿石×2 + 暖松原木×1)。指引带到背包里出现第一块为止。 */
 const INGOT = 155;
+const WALL = 351; // 暖松原木圆墙，配方只要一根暖松。
 const AXES = [201, 202];
 const BRASS = 112; // The carpenter directs players to this real pick-only meadow vein.
 /** Walkable NW meadow along the starter route, NOT the ornamental trees in town.
@@ -43,6 +48,23 @@ const step = (text: string, gather: Point | null = null, done = false): TrailSte
 const dist = (x: number, y: number, p: Point) => Math.hypot(x - p.x, y - p.y);
 /* 键是地图格方向(←→ 为 x 轴,↑↓ 为 y 轴);值是玩家该往屏幕哪边推(镜头转了 45°)。 */
 const directionWord: Record<string, string> = { '←': '向右上↗', '→': '向左下↙', '↑': '向左上↖', '↓': '向右下↘' };
+
+/** Show the real facing cell without choosing the item or dispatching a placement.
+ * Other bodies, permissions and any changed tiles are still checked by the server. */
+function wallHint(v: TrailInput, me: Point, build: NonNullable<TrailInput['buildWall']>): TrailStep {
+  const lead='主线 3/6｜';
+  if (build.held!==WALL) return step(lead+'在底栏选暖松原木圆墙，没看到可翻页');
+  const {x,y}=build.front, dx=x-Math.floor(me.x), dy=y-Math.floor(me.y);
+  if (!Number.isInteger(x) || !Number.isInteger(y) || Math.abs(dx)+Math.abs(dy)!==1)
+    return step(lead+'轻推摇杆，面朝一格空地');
+  const tile=trailCells(v.chunks)(x,y);
+  if (!tile) return step(lead+'面前地形还没收到，稍等');
+  const dir=directionWord[dx<0?'←':dx>0?'→':dy<0?'↑':'↓']!.slice(1);
+  if (tile.obj!==0 || isFluidBase(tile.base)) return step(lead+dir+' 不是空地，转向空地');
+  const nx=Math.min(Math.max(me.x,x),x+1), ny=Math.min(Math.max(me.y,y),y+1);
+  if (Math.hypot(me.x-nx,me.y-ny)<RADIUS_PLAYER) return step(lead+dir+' 离身体太近，挪到脚下格中央');
+  return step(lead+'目标在'+dir+'，避开人和生物再点「放置」');
+}
 
 function trailReader(wordAt: (key: string, slot: number) => number | undefined): CellReader {
   return (x,y) => {
@@ -182,11 +204,11 @@ export function createFirstPickTrail() {
   // The post-reward pointer runs until the first brass ingot, for a player who actually
   // saw this delivery this session; returning players keep the general mainline.
   let sawAccepted=false, forged=false;
-  let deliveredOn: object | null = null;
+  let deliveredOn: object | null = null, acceptedOn: object | null = null;
   let cached: { key: string; chunks: TrailChunks; revision: number; search: TrailSearch } | null = null;
   const reset = (bag: Bag, ledger: NpcQuestProgress|null, npcs: readonly NpcWireDef[]): void => {
     openBag=bag; openLedger=ledger; openNpcs=npcs; sawAccepted=false; forged=false; cached=null;
-    deliveredOn=null;
+    deliveredOn=null; acceptedOn=null;
   };
   return {
     reset,
@@ -210,20 +232,35 @@ export function createFirstPickTrail() {
       if (!npc) return null;
       const status=v.ledger.get(CARPENTER), wood=count(v.bag,WOOD), hasAxe=AXES.some(id=>count(v.bag,id)>0);
       const done=status===NPC_QUEST_COMPLETED;
-      if (status===NPC_QUEST_ACCEPTED) sawAccepted=true;
+      if (status===NPC_QUEST_ACCEPTED) {
+        sawAccepted=true;
+        if (v.ownNpcWelcome) acceptedOn=v.ownNpcWelcome;
+      }
       const ownDelivery=deliveredOn!==null && deliveredOn===v.ownNpcWelcome;
       /* 锁住:锭用掉以后,不能又从采矿那步重新带一遍。 */
-      if (done && count(v.bag,INGOT)>0) forged=true;
-      if (done && ((!sawAccepted && !ownDelivery) || forged || count(v.bag,PICK)<1)) return null;
-      const ore=done ? count(v.bag,BRASS) : 0;
+      const hasIngot=done && count(v.bag,INGOT)>0;
+      if (hasIngot) forged=true;
+      // 第 2 步只认工具。首锭指引已经结束，仅在本次交付、仍有锭时
+      // 用原来的采集路线补齐 #205 改地水渠木铲的两根暖松。
+      const ownVisit=done && v.ownNpcWelcome!=null && (acceptedOn===v.ownNpcWelcome || ownDelivery);
+      const shovel=hasIngot && v.craftTool===true && ownVisit;
+      // 第 3 步仍由服务器推进。不要因为工具入包就切换，也不要自动放下手里的工具。
+      const build=ownVisit && forged && !shovel ? v.buildWall : null;
+      if (done && !shovel && !build && ((!sawAccepted && !ownDelivery) || forged || count(v.bag,PICK)<1)) return null;
+      if (shovel && wood>=2) return step('主线 2/6｜点「合成」，用黄铜锭和 2 根暖松做改地水渠木铲');
+      if (build && count(v.bag,WALL)>0) return wallHint(v,me,build);
+      if (build && wood>=1) return step('主线 3/6｜点「合成」，用 1 根暖松做暖松原木圆墙');
+      const needPine=shovel || !!build;
+      const ore=done && !needPine ? count(v.bag,BRASS) : 0;
       if (ore>=2 && wood>=1) return step('黄铜料齐了｜点右侧「合成」钮，做黄铜金属锭');
       const seekNpc=!done && (status!==NPC_QUEST_ACCEPTED || wood>=6);
-      const seekWood=!seekNpc && (!done || ore>=2);
-      const seekOre=done && ore<2;
+      const seekWood=needPine || (!seekNpc && (!done || ore>=2));
+      const seekOre=done && !needPine && ore<2;
       if (seekNpc && v.talkTarget===CARPENTER) return step(status===NPC_QUEST_ACCEPTED
         ? '暖松已够｜点说话提示，用 6 根暖松换石镐' : '第一把石镐｜点说话提示，接木匠的差事');
       if (seekWood && !hasAxe) return step('砍暖松需要斧｜找回石斧，或在「合成」制作');
-      const label=seekNpc ? status===NPC_QUEST_ACCEPTED?'暖松已够，回西街找阿榫':'去西街找木匠阿榫' : !done ? `暖松 ${wood}/6，去西北松林` : ore>=2 ? '黄铜矿够了，再砍 1 根暖松' : ore>0 ? `黄铜矿 ${ore}/2，去西北高坡` : '石镐到手，去西北高坡';
+      const label=build ? '主线 3/6 做圆墙，再砍 1 根暖松' :
+        shovel ? `主线 2/6 做木铲，暖松 ${wood}/2` : seekNpc ? status===NPC_QUEST_ACCEPTED?'暖松已够，回西街找阿榫':'去西街找木匠阿榫' : !done ? `暖松 ${wood}/6，去西北松林` : ore>=2 ? '黄铜矿够了，再砍 1 根暖松' : ore>0 ? `黄铜矿 ${ore}/2，去西北高坡` : '石镐到手，去西北高坡';
       const talk=seekNpc ? talkGoal(npc,v.npcs) : null;
       // No usable talk route: leave the ordinary objective visible.
       if (talk?.stands.size===0) return null;
@@ -251,7 +288,7 @@ export function createFirstPickTrail() {
       if (!seekNpc) {
         const p=path.target, obj=at(p.x,p.y)?.obj;
         if (obj!==undefined && (seekOre?obj===BRASS:obj===WOOD) && dist(p.x+.5,p.y+.5,me)<=2)
-          return step(seekOre?`${ore>0?`黄铜矿 ${ore}/2`:'试用石镐'}｜点右侧「采集」敲黄铜矿`
+          return step(needPine ? `${label}｜点右侧「采集」挥斧` : seekOre?`${ore>0?`黄铜矿 ${ore}/2`:'试用石镐'}｜点右侧「采集」敲黄铜矿`
             :done?'黄铜矿够了｜点右侧「采集」砍 1 根暖松':`暖松 ${wood}/6｜点右侧「采集」挥斧`,p,seekOre);
       }
       if (path.run===0) return step(`${label}｜${seekNpc?'往脚下这格中央挪一点，等阿榫的说话提示':'稍靠近，找阿榫的说话提示'}`);
