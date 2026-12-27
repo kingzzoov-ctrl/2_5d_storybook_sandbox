@@ -271,3 +271,7 @@ export function planHuntBearing(
     : (touch ? '靠近点选后按「攻」' : '空格打最近目标');
   return { text: MAINLINE_HUD_TODO_MARK + ' 主线 5/6 击杀 1 只 · ' + name + ' ' + where + ' · ' + action, done: false };
 }
+
+/* `main.ts` 从本模块只导入 `planMainlineHud` 这一个名字(`WS-FND-311` 钉着那行原文,`315` / `501` 限定主线相关导入为三行),
+ * 所以猎物指路挂在它上面取用,不另开导入行。 */
+planMainlineHud.huntBearing = planHuntBearing;

@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { buildOrthographicCamera } from '../client/src/three/stage_assembly.ts';
 import { mapToStick } from '../client/src/stage/assembly_math.ts';
-import { planHuntBearing } from '../client/src/ui/mainline_hud.ts';
+import { planHuntBearing, planMainlineHud } from '../client/src/ui/mainline_hud.ts';
 import { InputSource } from '../client/src/net/input.ts';
 import { AnalogStick } from '../client/src/net/joystick.ts';
 import { stripCommentsForAudit } from '../server/src/combat/wiring_ledger.ts';
@@ -136,10 +136,10 @@ test('FND844-7 实际指引回调在第 5 步仍观察首锭，保留已接差�
   const store = { localPlayerId: 'p', state: { players: [{ ...player, id: 'p', stateFlag: 0 }], wildlife: [slime] } };
   const session = { state: 'live', mainlineFrames: 4, ordinaryActionViewReady: true, connectionTerrain: { ready: true } };
   const load = new Function('mainlineLine','mainlineView','coarsePointer','firstPickNow','npcQuestProgress',
-    'session','handle','playerId','STATE_FLAG_NAMES','selectedMob','planHuntBearing','mapToStick','stepsAtWelcome', 'return ' + source);
+    'session','handle','playerId','STATE_FLAG_NAMES','selectedMob','planMainlineHud','mapToStick','stepsAtWelcome', 'return ' + source);
   const objective = load({ setLocalObjective: (fn: () => unknown) => fn }, hunt, true,
     () => { read++; return delivered ? null : pick; }, ledger, session, {store}, 'p', ['NORMAL'],
-    () => null, planHuntBearing, mapToStick, 3);
+    () => null, planMainlineHud, mapToStick, 3);
   ok(objective().text.includes('果冻怪'), '尚未接的邀请不挡怪物');
   ledger.set('npc_carpenter', 1);
   eq(objective(), pick.hud, '已接差事的采集格可见');

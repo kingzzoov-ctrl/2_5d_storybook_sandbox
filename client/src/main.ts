@@ -106,7 +106,6 @@ import { parseOwnInventory } from './ui/inventory.ts';
 import { createMerchantShelf, type MerchantShelfOwner, type MerchantShelfPanel, type MerchantShelfView } from './ui/merchant_shelf.ts';
 /* ★ WS-FND-311(G27):主线指引那一行 —— 文案纯函数在 `ui/mainline_hud.ts`,DOM 在 `ui/mainline_line.ts`,数据来自服务端 `{t:'mainline'}` 帧。 */
 import { planMainlineHud } from './ui/mainline_hud.ts';
-import { planHuntBearing } from './ui/mainline_hud.ts';
 import { mapToStick } from './stage/assembly_math.ts';
 import { createMainlineLine } from './ui/mainline_line.ts';
 import { createNpcPanel } from './ui/npc_panel_shell.ts';
@@ -1763,7 +1762,7 @@ function main(): void {
     // clear a selection, submit an attack or use prediction for distance.
     const sel = selectedMob();
     const kept = sel !== null && resolveSelection(sel, store.state.wildlife, bossList, predictor.pos).kind === 'keep';
-    return planHuntBearing(mainlineView, me, store.state.wildlife, kept ? sel : null, coarsePointer, mapToStick);
+    return planMainlineHud.huntBearing(mainlineView, me, store.state.wildlife, kept ? sel : null, coarsePointer, mapToStick);
   });
 
   // The first ordinary shelf is at V1 Town's three native market stalls. Their
