@@ -235,3 +235,39 @@ export function planMainlineHud(
     done: false,
   };
 }
+
+type HuntPoint = Readonly<{ x: number; y: number; hp: number }>;
+type HuntMob = HuntPoint & Readonly<{ id: string; mobId: string; tameOwnerId: string }>;
+const bearings = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'] as const;
+const livePoint = (p: HuntPoint) =>
+  Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.hp) && p.hp > 0;
+
+/** G82. Keep the static fifth-step hint when no live hunt is visible.
+ * No spawn prediction, pathfinding, target selection or simulated attack. */
+export function planHuntBearing(
+  view: MainlineHudView | null, me: HuntPoint | undefined, wildlife: readonly HuntMob[],
+  selected: string | null, touch: boolean, mapToStick: (dx: number, dy: number) => { x: number; y: number },
+): MainlineHudPlan | null {
+  if (view?.step !== 5 || view.stepId !== 'hunt' || view.done !== false || !me || !livePoint(me)) return null;
+  let best: HuntMob | undefined, distance = Infinity;
+  for (const mob of wildlife) {
+    if ((mob.mobId !== 'mob_slime_green' && mob.mobId !== 'mob_boar') ||
+        !mob.id || mob.tameOwnerId !== '' || !livePoint(mob) ||
+        (selected !== null && mob.id !== selected)) continue;
+    const d = Math.hypot(mob.x - me.x, mob.y - me.y);
+    if (!Number.isFinite(d)) continue;
+    if (!best || d < distance || (d === distance && mob.id < best.id)) {
+      best = mob;
+      distance = d;
+    }
+  }
+  if (!best) return null;
+  const name = best.mobId === 'mob_boar' ? '野猪' : '甜莓果冻怪';
+  const move = mapToStick(best.x - me.x, best.y - me.y);
+  const arrow = bearings[(Math.round(Math.atan2(move.y, move.x) * 4 / Math.PI) + 8) % 8];
+  const where = distance < 1 ? '就在身旁' : arrow + ' 约' + Math.round(distance) + '格';
+  const action = selected !== null
+    ? (touch ? '已选中，按「攻」' : '已选中，按空格')
+    : (touch ? '靠近点选后按「攻」' : '空格打最近目标');
+  return { text: MAINLINE_HUD_TODO_MARK + ' 主线 5/6 击杀 1 只 · ' + name + ' ' + where + ' · ' + action, done: false };
+}

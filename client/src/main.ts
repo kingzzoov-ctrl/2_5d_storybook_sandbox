@@ -106,6 +106,8 @@ import { parseOwnInventory } from './ui/inventory.ts';
 import { createMerchantShelf, type MerchantShelfOwner, type MerchantShelfPanel, type MerchantShelfView } from './ui/merchant_shelf.ts';
 /* ★ WS-FND-311(G27):主线指引那一行 —— 文案纯函数在 `ui/mainline_hud.ts`,DOM 在 `ui/mainline_line.ts`,数据来自服务端 `{t:'mainline'}` 帧。 */
 import { planMainlineHud } from './ui/mainline_hud.ts';
+import { planHuntBearing } from './ui/mainline_hud.ts';
+import { mapToStick } from './stage/assembly_math.ts';
 import { createMainlineLine } from './ui/mainline_line.ts';
 import { createNpcPanel } from './ui/npc_panel_shell.ts';
 import type { MainlineWire } from './net/mainline_feedback.ts';
@@ -486,12 +488,15 @@ function main(): void {
    */
   const chunkStore = new ClientChunkStore();
   const firstPick = createFirstPickTrail();
+  // Even two welcomes between paints must wait for the next personal step.
+  let stepsAtWelcome = 0;
   // Keep the real accepted welcome separate from room/player fields in render snapshots.
   const withDesktopCraftWelcome = (events: SessionEvents): SessionEvents => ({
     ...events,
     onWelcome(w) {
       events.onWelcome?.(w);
       const current = session;
+      stepsAtWelcome = current?.mainlineFrames ?? 0;
       desktopCraftWelcome = current !== null && typeof w.roomId === 'string' && w.roomId !== '' &&
         typeof w.playerId === 'string' && w.playerId !== ''
         ? { session: current, epoch: current.epoch, roomId: w.roomId, actorId: w.playerId } : null;
@@ -1744,7 +1749,22 @@ function main(): void {
   });
   npcPanel.mount(root);
   onNpcDialogueLinkLost = () => npcPanel.close();
-  if (coarsePointer) mainlineLine.setLocalObjective(() => firstPickNow()?.hud ?? null);
+  mainlineLine.setLocalObjective(() => {
+    // Keep observing the first ingot even during a hunt. Until it arrives,
+    // an accepted errand owns both the displayed goal and the gather button.
+    const pick = coarsePointer ? firstPickNow() : null;
+    if (mainlineView?.step !== 5 || (pick && npcQuestProgress?.has('npc_carpenter'))) return pick?.hud ?? null;
+    const current = session, store = handle.store;
+    if (current?.state !== 'live' || !current.ordinaryActionViewReady || !current.connectionTerrain.ready ||
+        !(current.mainlineFrames > stepsAtWelcome) || store.authorityStale || !playerId || store.localPlayerId !== playerId) return null;
+    const me = store.state.players.find(p => p.id === playerId);
+    if (!me || STATE_FLAG_NAMES[me.stateFlag] !== 'NORMAL') return null;
+    // Match the selection that the attack handler would keep. Do not
+    // clear a selection, submit an attack or use prediction for distance.
+    const sel = selectedMob();
+    const kept = sel !== null && resolveSelection(sel, store.state.wildlife, bossList, predictor.pos).kind === 'keep';
+    return planHuntBearing(mainlineView, me, store.state.wildlife, kept ? sel : null, coarsePointer, mapToStick);
+  });
 
   // The first ordinary shelf is at V1 Town's three native market stalls. Their
   // coordinates only narrow the hint; both cells must actually be loaded now.
