@@ -840,6 +840,41 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       try {
         if(!allowed()||!valid(a))return null;
         const i=fixed.indexOf(f), level=milestone[i];
+        // The original bucket report is an already-earned historical
+        // phase. A later lawful visit need not have its old Dawn body.
+        if(exclusiveConstruction!==undefined&&level===2){
+          if(a!==ownerId||!characterDb||!authority.pinOriginalBucketWriter||!hasOriginalNodeSqliteAdapter(db))
+            return null;
+          const inside=readOriginalNodeSqliteNativeTransactionActive(db);
+          const readMainFile=()=>{
+            const names=db.all('PRAGMA database_list',[]),main=names.filter(r=>r.name==='main'),file=main[0]?.file;
+            return main.length===1&&names.every(r=>r.name==='main'||r.name==='temp')&&
+              typeof file==='string'&&file.length>0&&file!==':memory:'?file:null;
+          };
+          const file=readMainFile(),dataVersion=db.get('PRAGMA main.data_version',[])?.data_version,
+            schemaVersion=db.get('PRAGMA main.schema_version',[])?.schema_version,
+            changes=db.get('SELECT total_changes() AS n',[])?.n;
+          const current=()=>typeof inside==='boolean'&&!closed&&hasOriginalNodeSqliteAdapter(db)&&
+            SqliteDb.prototype.connection.call(roomDb)===db&&db.isTransactionActive?.()===inside&&
+            readOriginalNodeSqliteNativeTransactionActive(db)===inside&&file!==null&&readMainFile()===file&&
+            db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&
+            db.get('PRAGMA main.schema_version',[])?.schema_version===schemaVersion&&db.get('SELECT total_changes() AS n',[])?.n===changes&&
+            db.isTransactionActive?.()===inside&&readOriginalNodeSqliteNativeTransactionActive(db)===inside;
+          if(!Number.isSafeInteger(dataVersion)||!Number.isSafeInteger(schemaVersion)||!Number.isSafeInteger(changes)||!current()||
+              !exactOriginalDawnPageTable(db,'r2_dawn_opening_v1',dawnOpeningDdl,true,true))return null;
+          const read=()=>db.all('SELECT phase,route,pending FROM main.r2_dawn_opening_v1 WHERE '+pred+' LIMIT 2',key(a));
+          const rows=read(),page=rows[0];
+          // An unchosen/returned shift, or a later work review, cannot
+          // erase the previously committed original bucket report.
+          if(rows.length!==1||!page||typeof page.phase!=='number'||!Number.isSafeInteger(page.phase)||page.phase<2||page.phase>6||
+              !(page.route==='postal'||page.route==='workshop'||(page.phase===2&&page.route===null))||
+              !(page.pending===null||(page.phase===3&&page.route==='workshop'&&valid(page.pending))))return null;
+          if(!allowed()||!current()||!exactOriginalDawnPageTable(db,'r2_dawn_opening_v1',dawnOpeningDdl,true,true))return null;
+          const again=read();
+          if(again.length!==1||again[0]?.phase!==page.phase||again[0]?.route!==page.route||
+              again[0]?.pending!==page.pending||!current())return null;
+          return Object.freeze({...domain,actorId:a,mapVersion:MAP,fact:f,eventId:'d0-committed-'+level,committed:true});
+        }
         // Only the exclusive original owner service requires the already
         // paid #151 receipt when its own workshop milestone is consumed.
         // C1 and a lawful re-entry may read this after the old Dawn body left.
