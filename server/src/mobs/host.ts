@@ -58,6 +58,7 @@ import {
   type DamageKind,
   type DamageResult,
   SlimeAi,
+  BoarAi,
 } from './behaviors.ts';
 import { MobFsmState, MobBehavior, type MobDef } from '../../../shared/types/entities.ts';
 import { BASE_MOVE_SPEED, secondsToTicks, TICK_HZ } from '../../../shared/types/physics.ts';
@@ -99,6 +100,8 @@ export interface MobHostWorld {
   prepareOriginalNativeSlimeBerryTurn?(life: MobRuntime): Readonly<{
     offer:(target:GroundItemTarget)=>void;settle:()=>void;
   }>|null;
+  /** Only the original ordinary native Boar's already active stationary windup. */
+  keepOriginalNativeBoarWindupOrigin?(life:MobRuntime):boolean;
   /** 写地砖层(FLOOR)。 */
   setFloor(x: number, y: number, floor: number): void;
   /** 写物件层(OBJ,12 位)。 */
@@ -560,8 +563,17 @@ export class MobHost implements MobWorld {
            
            判据是「AI 有没有写位置」而不是「AI 属于哪一类」——
            这样新增 AI 时无需注册,也不会因为改了某个 AI 的移动而悄悄失效。 */
+        const keepBoarWindupOrigin = ai instanceof BoarAi && ai.tick === BoarAi.prototype.tick &&
+          this.world.keepOriginalNativeBoarWindupOrigin?.(rt) === true;
         const fsmTarget = this.pickFsmTarget(rt);
-        const fsmMoved = this.advanceFsmBase(rt, fsmTarget, dt);
+        let fsmMoved = this.advanceFsmBase(rt, fsmTarget, dt);
+        // The old species explicitly winds up in place. Keep the FSM's
+        // timers/telegraph and return-home transition, but do not retain
+        // its base displacement in this selected old windup turn.
+        if (keepBoarWindupOrigin && !rt.fsm.homing && fsmMoved) {
+          rt.x=px0;rt.y=py0;rt.fsm.x=px0;rt.fsm.y=py0;
+          fsmMoved=false;
+        }
         const baseX = rt.x;
         const baseY = rt.y;
 
@@ -569,6 +581,7 @@ export class MobHost implements MobWorld {
            否则史莱姆朝全图最近的甜莓、穿山甲朝最近的玩家,每帧都想把怪从回家的路上拽出去,
            而且它们的攻击预警与事件照发,等于怪一边回家一边打人。AI 自己的计时器停在原地,到家后接着走;
            没拴绳的怪不会 homing,不受影响。 */
+        const speciesTick = !rt.fsm.homing;
         const berryTurn = speciesTick && ai instanceof SlimeAi && ai.tick === SlimeAi.prototype.tick
           ? this.world.prepareOriginalNativeSlimeBerryTurn?.(rt) ?? null : null;
         const warns = speciesTick ? ((berryTurn !== null && ai instanceof SlimeAi

@@ -93,6 +93,7 @@ import { NPC_CLASS_IDS, accrueClassXp, applyNpcXp } from './npc_progression.ts';
 import {
   confirmsCommittedOrdinaryBornRetirement, confirmsCurrentOrdinaryGrownAdult, confirmsCurrentOrdinaryNewborn, forwardSeatPerson,
   confirmsOriginalOrdinaryBornHotWork, confirmsOriginalOrdinaryBornChildGather, confirmsOriginalOrdinaryBornChildMeal,
+  confirmsOriginalOrdinaryAdultFinalBite,
   isBoundOrdinaryFileNpcRoom, readBreedState, readCurrentOrdinaryBornWorkPreference,
   readForwardResidentBirth, captureOriginalOrdinaryComponentStamp, readOriginalOrdinaryComponentBasis,
   readOriginalOrdinaryComponentFamilyBasis, type OrdinaryNativeComponentFamilyBasis, type OriginalBornExitProjection,
@@ -643,6 +644,10 @@ export function createNpcLive(
   const componentPort = ordinaryFile ? hotCraftStore.get(base) : undefined;
   const componentConn = componentPort !== undefined && componentPort.roomId === roomId && hasOriginalNodeSqliteAdapter(componentPort.conn)
     ? componentPort.conn : undefined;
+  // Only the existing original default play file. Once attached, this
+  // #802 final bite does not fall back to an old debit if native proof fails.
+  const originalAdultFinalBiteSource = roomId === 'play' && componentConn !== undefined &&
+    originalOrdinaryManagedSqlScope(componentConn) === null;
   const ordinaryComponents = componentConn === undefined ? undefined : {
     roomId, stampOf: captureOriginalOrdinaryComponentStamp,
   };
@@ -665,6 +670,7 @@ export function createNpcLive(
           return seat === VERIFIED_LEGACY_GATHER_SEAT ? null : seat;
         },
         countsOf: (npcId: string) => readHotCraftCounts?.(npcId) ?? null,
+        ...(originalAdultFinalBiteSource ? { commitFinalBite: commitAdultFinalBite } : {}),
       },
     } : {}),
     ...(hunter === null ? {} : { ordinaryGuardedThreat: readGuardedThreat }),
@@ -673,7 +679,9 @@ export function createNpcLive(
     } : {}),
   } : undefined;
   const sim: NpcSim = createNpcSim(store, portOf(
-    askerIn(() => sim.agentViews()),
+    // A held older brain stays visually present, not the coordinate
+    // authority for another live resident's original unbound question.
+    askerIn(() => sim.agentViews(true)),
     ordinaryFile ? (id) => sim.activeBodyOf(id) : undefined,
     hasOriginalFileSeat ? readOrdinaryGatherSeat : undefined,
   ), ordinaryOpts ?? (persistent && residentPath ? { residentPath } : undefined));
@@ -683,6 +691,7 @@ export function createNpcLive(
   let craftOwner: (() => boolean) | undefined;
   let nativeJamWriteHeld = false;
   let nativeChildMealHeld = false;
+  let nativeAdultFinalBiteHeld = false;
   const craftConn = craftPort !== undefined && craftPort.roomId === roomId ? craftPort.conn : undefined;
   // The real original connection's selection is sticky. A later lost native
   // phase/identity cannot silently move its named decisions to the legacy port.
@@ -815,6 +824,129 @@ export function createNpcLive(
       // A proved-idle rejection keeps the original ordinary error and retry behavior.
       recordIdle();
       throw error;
+    }
+  }
+
+  /** Only the already selected, one-time #802 supplemental original bite.
+   * The actual resident's original highest-value food order and original state codec commit
+   * the old one-item decrement and existing warm brain in one native root. */
+  function commitAdultFinalBite(npcId: string, seat: string, dueAtMs: number, expected: ReadonlyMap<number, number>,
+      meal: Readonly<{ itemId: number; count: number; value: number }>,
+      brain: Readonly<NpcBrainState>, sameBody: () => boolean): boolean | 'unconfirmed' {
+    if (!originalAdultFinalBiteSource || nativeAdultFinalBiteHeld || nativeChildMealHeld || nativeJamWriteHeld ||
+        craftConn === undefined || craftConn !== componentConn || !canFenceOriginalOrdinaryNpcJamConnection(craftConn)) return false;
+    const raw = craftConn;
+    const nativeIdle = () => {
+      try {
+        // Phase alone here; lost source authority with a proved idle raw
+        // cannot become a whole-connection fence.
+        return hasOriginalNodeSqliteAdapter(raw) && raw.isTransactionActive?.() === false &&
+          readOriginalNodeSqliteNativeTransactionActive(raw) === false;
+      } catch { return false; }
+    };
+    function retainUnknown(error: unknown): never {
+      nativeAdultFinalBiteHeld = true;
+      if (!nativeIdle()) fenceOriginalOrdinaryNpcJamConnection(raw);
+      throw error instanceof Error ? error : Error('Original native adult final bite unconfirmed');
+    }
+    if (!nativeIdle()) return retainUnknown(Error('Original native adult final bite root is not idle'));
+    const initialBody = sim.activeBodyOf(npcId);
+    const bodyCurrent = () => {
+      const current = sim.activeBodyOf(npcId);
+      return !nativeAdultFinalBiteHeld && !nativeChildMealHeld && !nativeJamWriteHeld && sameBody() &&
+        craftOwner?.() === true && hotCraftStore.get(base) === componentPort && craftPort === componentPort &&
+        clockMs === dueAtMs && roster.has(npcId) && !kidRoster.has(npcId) &&
+        !!initialBody && !!current && current.npcId === npcId && initialBody.stage === 'ADULT' &&
+        current.stage === 'ADULT' && current.x === initialBody.x && current.y === initialBody.y &&
+        Math.round(current.x * 100) / 100 === brain.x && Math.round(current.y * 100) / 100 === brain.y;
+    };
+    const canWrite = (active: boolean) => bodyCurrent() && isLazyLivingWorldStoreOf(base,raw) &&
+      originalOrdinaryManagedSqlScope(raw) === null &&
+      (active || canReadHotCraft?.() === true && readOrdinaryGatherSeat(npcId) === seat) &&
+      confirmsOriginalOrdinaryAdultFinalBite(base,raw,roomId,npcId,seat,active) && bodyCurrent();
+    const readRow = () => raw.get("SELECT * FROM main.npcs WHERE npc_id=? AND room_id=? AND stage='ADULT'",[npcId,roomId]);
+    type RawRow = NonNullable<ReturnType<typeof readRow>>;
+    const sameRow = (a: ReturnType<typeof readRow>, b: RawRow) => a !== undefined &&
+      Object.keys(a).length === Object.keys(b).length && Object.keys(b).every(k => Object.hasOwn(a,k) && Object.is(a[k],b[k]));
+    const readBag = () => {
+      const rows = raw.all(`SELECT npc_id,item_id,count,meta_json,typeof(item_id) AS item_type,typeof(count) AS count_type
+        FROM main.npc_inventory WHERE npc_id=? ORDER BY item_id`,[npcId]);
+      const unique = new Set<number>();
+      for (const r of rows) {
+        if (r.npc_id !== npcId || r.item_type !== 'integer' || r.count_type !== 'integer' ||
+            typeof r.item_id !== 'number' || !Number.isSafeInteger(r.item_id) || r.item_id <= 0 ||
+            typeof r.count !== 'number' || !Number.isSafeInteger(r.count) || r.count <= 0 ||
+            typeof r.meta_json !== 'string' || unique.has(r.item_id)) return null;
+        unique.add(r.item_id);
+      }
+      const original = base.npcItems(npcId);
+      return original.length === rows.length && original.every((r,i) =>
+        r.itemId === rows[i]?.item_id && r.count === rows[i]?.count) ? rows : null;
+    };
+    let matches = (_active: boolean,_after: boolean): boolean => false;
+    let oldStateJson = '', afterStateJson = '';
+    try {
+      if (!canWrite(false) || !initialBody || brain.behavior !== 'PATROL' ||
+          !Number.isSafeInteger(dueAtMs) || dueAtMs < 0 || seat === VERIFIED_LEGACY_GATHER_SEAT ||
+          !Number.isSafeInteger(meal.itemId) || meal.itemId <= 0 || !Number.isSafeInteger(meal.count) || meal.count <= 0 ||
+          !Number.isFinite(meal.value) || meal.value <= 0 ||
+          JSON.stringify(readBrain({brain})) !== JSON.stringify(brain)) return false;
+      const dataVersion = raw.get('PRAGMA main.data_version',[])?.data_version;
+      const schemaVersion = raw.get('PRAGMA main.schema_version',[])?.schema_version;
+      if (typeof dataVersion !== 'number' || !Number.isSafeInteger(dataVersion) ||
+          typeof schemaVersion !== 'number' || !Number.isSafeInteger(schemaVersion)) return false;
+      const before = readRow(), beforeBag = readBag();
+      if (!before || before.npc_id !== npcId || before.room_id !== roomId || before.stage !== 'ADULT' ||
+          typeof before.state_json !== 'string' || !beforeBag || expected.size !== beforeBag.length ||
+          !beforeBag.every(r => expected.get(Number(r.item_id)) === r.count)) return false;
+      const state: unknown = JSON.parse(before.state_json);
+      if (!originalStateRecord(state) || encodeOriginalLivingWorldNpcState(state) !== before.state_json) return false;
+      const saved = readBrain(state);
+      if (saved === null ? Object.hasOwn(state,'brain') : saved.homeX !== brain.homeX || saved.homeY !== brain.homeY) return false;
+      let food: { itemId: number; count: number; value: number } | null = null;
+      for (const row of beforeBag) {
+        const id = Number(row.item_id), value = world.foodValue?.(id) ?? 0;
+        if (Number.isFinite(value) && value > (food?.value ?? 0)) food = { itemId: id, count: Number(row.count), value };
+      }
+      if (!food || food.itemId !== meal.itemId || food.count !== meal.count || food.value !== meal.value) return false;
+      oldStateJson = before.state_json;
+      const prevBrain = originalStateRecord(state.brain) ? state.brain : {};
+      afterStateJson = encodeOriginalLivingWorldNpcState({ ...state, brain: { ...prevBrain, ...brain } });
+      const afterRow = { ...before, state_json: afterStateJson };
+      const afterBag = beforeBag.flatMap(r => r.item_id !== meal.itemId ? [r] :
+        meal.count === 1 ? [] : [{ ...r, count: meal.count - 1 }]);
+      matches = (active,after) => {
+        if (!canWrite(active) || raw.get('PRAGMA main.data_version',[])?.data_version !== dataVersion ||
+            raw.get('PRAGMA main.schema_version',[])?.schema_version !== schemaVersion) return false;
+        const actualBag = readBag(), expectedBag = after ? afterBag : beforeBag;
+        return sameRow(readRow(),after ? afterRow : before) && actualBag !== null &&
+          actualBag.length === expectedBag.length && actualBag.every((row,i) => sameRow(row,expectedBag[i]!)) &&
+          canWrite(active) && raw.get('PRAGMA main.data_version',[])?.data_version === dataVersion &&
+          raw.get('PRAGMA main.schema_version',[])?.schema_version === schemaVersion && canWrite(active);
+      };
+      if (!matches(false,false)) return false;
+    } catch (error) {
+      if (!nativeIdle()) return retainUnknown(error);
+      return false; // No original bite entered.
+    } finally {
+      if (!nativeAdultFinalBiteHeld && !nativeIdle()) retainUnknown(Error('Original native adult final bite preflight phase lost'));
+    }
+    try {
+      base.atomic(() => {
+        if (!matches(true,false)) throw Error('Original native adult final bite preimage changed');
+        if (base.adjustNpcItem(npcId,meal.itemId,-1) !== meal.count - 1 || !canWrite(true))
+          throw Error('Original native adult final bite debit unconfirmed');
+        if (raw.run("UPDATE main.npcs SET state_json=? WHERE npc_id=? AND room_id=? AND stage='ADULT' AND state_json=?",
+            [afterStateJson,npcId,roomId,oldStateJson]).changes !== 1 || !matches(true,true))
+          throw Error('Original native adult final bite brain unconfirmed');
+      });
+      if (!matches(false,true)) throw Error('Original native adult final bite postimage unconfirmed');
+      return true;
+    } catch (error) {
+      try { if (nativeIdle() && matches(false,false)) return false; } catch { /* Unknown. */ }
+      // A proved idle root with neither exact preimage nor a positive
+      // committed postimage holds this body; never persist its stale brain.
+      return nativeIdle() ? 'unconfirmed' : retainUnknown(error);
     }
   }
 
@@ -1297,7 +1429,13 @@ export function createNpcLive(
           },
         }),
       },
-      residents: () => sim.agentViews(),
+      residents: () => sim.agentViews(true),
+      ...(originalAdultFinalBiteSource ? {
+        // Only the affected original named seat: a cold possibly committed
+        // meal cannot use its stale warm health or transfer that old brain.
+        holdsOriginalAdultFinalBite: (npcId: string) => roster.has(npcId) &&
+          sim.hasUnconfirmedOriginalAdultFinalBite?.(roomId,npcId) === true,
+      } : {}),
       ...(nativeDialogue !== undefined && canReadHotCraft !== undefined ? {
         onNativeMixedRoster(children: BreedChild[], proof: NativeMixedBreedRoster) {
           admitKids(children, proof);
@@ -1328,9 +1466,15 @@ export function createNpcLive(
   let cache: NpcLivePosition[] = [];
   let wireCache: NpcLivePosition[] = [];
   const refresh = (): void => {
-    const views = new Map(sim.agentViews().map((v) => [v.npcId, v]));
+    const views = new Map(sim.agentViews(true).map((v) => [v.npcId, v]));
     cache = defs.map((d) => {
       const v = views.get(d.id);
+      // Passive display only: retain this held body's last successfully
+      // projected position, never read or use its uncertain warm needs.
+      if (v === undefined && sim.hasUnconfirmedOriginalAdultFinalBite?.(roomId,d.id) === true) {
+        const previous = cache.find(p => p.id === d.id);
+        if (previous !== undefined) return { ...previous };
+      }
       /* 没载入内核的居民(超人口硬帽)留在出生点:内核口径 = home + 0.5。 */
       return v === undefined ? { id: d.id, x: d.home.x + WIRE_OFFSET, y: d.home.y + WIRE_OFFSET } : { id: d.id, x: v.x, y: v.y };
     });
@@ -1365,7 +1509,7 @@ export function createNpcLive(
 
   const live: NpcLive = {
     tick(frame: number): void {
-      if (nativeJamWriteHeld || nativeChildMealHeld || !tickDueAtRate(frame, NPC_LIVE_TICK_HZ)) return;
+      if (nativeJamWriteHeld || nativeChildMealHeld || nativeAdultFinalBiteHeld || !tickDueAtRate(frame, NPC_LIVE_TICK_HZ)) return;
       clockMs += NPC_TICK_MS;
       if (!persistent) {
         step();
@@ -1408,7 +1552,7 @@ export function createNpcLive(
       return nearestIn(wireCache, x, y, radius);
     },
     engage(npcId: string): boolean {
-      if (nativeChildMealHeld) return false;
+      if (nativeChildMealHeld || nativeAdultFinalBiteHeld) return false;
       // 普通文件房最后一拍已失败时，不把展示缓存或半拍位置当成原成年居民当前可驻足的身体。
       if (ordinaryFile && health.failing && sim.activeBodyOf(npcId)?.stage === 'ADULT') return false;
       /* 用本层自己数的钟:与 `tick` 喂给内核的是同一条时间线(不读墙上时钟,保持确定性)。
@@ -1439,6 +1583,8 @@ export function createNpcLive(
     },
     flush(): void {
       if (nativeJamWriteHeld) throw Error('Original native jam writer held; cannot flush NPCs');
+      if (nativeAdultFinalBiteHeld || sim.hasUnconfirmedOriginalAdultFinalBite?.(roomId) === true)
+        throw Error('Original native adult final bite held; cannot flush an uncertain brain');
       if (nativeChildMealHeld || kidSim.hasUnconfirmedOriginalChildMeal?.(roomId) === true)
         throw Error('Original native child meal held; cannot flush an uncertain brain');
       sim.flush(clockMs);

@@ -34,7 +34,7 @@ type Point=Readonly<{x:number;y:number;z:number}>;
 type OpeningState={phase:number;route:PathChoice|null;pending:string|null};
 export interface DawnOpeningRuntimeAuthority<S,J> {
   readonly bench?:DawnBenchAuthority<S>;
-  /** Existing original live actor-wide writer, for a committed bucket report only. */
+  /** Existing original live actor-wide writer proof for the selected opening page. */
   pinOriginalBucketWriter?(actor:string,visit:number):(()=>boolean)|null;
   /** The host selects an already-open dedicated R2 SQLite shard, never a v1 DB. */
   opened():Readonly<{db:SqlConnection;scope:FormalDawnCreekDomain;roomId:string}>|null;
@@ -121,7 +121,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
        DO UPDATE SET phase=excluded.phase,route=excluded.route WHERE r2_dawn_opening_v1.pending IS NULL`,[...key(a),phase,route]);
     if(changed.changes!==1)throw Error('Dawn journal is not writable');
   }
-  let closed=false,postalReturnInFlight=false,fountainProgressInFlight=false;
+  let closed=false,postalReturnInFlight=false,earlyOpeningInFlight=false;
   const allowed=()=>!closed&&opened();
   function own(s:S) {
     if(!allowed()||!authority.allowsLiveBody(s))return null;
@@ -317,15 +317,15 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       return atSameBucket()&&inspection(state(actor))&&outerBoundary()?result:no('opening-store-unavailable');
     }catch{return no('opening-store-unavailable');}
   }
-  /** Only the selected original D0's existing bucket observation/briefing.
-   * This is a durable phase, not a second water sample or a new world writer. */
-  function originalFountain(s:S,command:'inspect-fountain'|'confirm-fountain') {
-    if(exclusiveConstruction===undefined)return plain(s,command);
+  /** Selected original D0's existing bucket, briefing and unstarted shift.
+   * These old phases/choice are not a second sample, paid work or new writer. */
+  function originalEarlyOpening(s:S,command:'inspect-fountain'|'confirm-fountain'|'choose-shift',route?:PathChoice) {
+    if(exclusiveConstruction===undefined)return plain(s,command,route);
     if(!outerBoundary())return no('opening-needs-outer-transaction');
     if(!characterDb||!authority.pinOriginalBucketWriter||!hasOriginalNodeSqliteAdapter(db))
       return no('opening-store-unavailable');
-    if(fountainProgressInFlight)return no('opening-store-unavailable');
-    fountainProgressInFlight=true;
+    if(earlyOpeningInFlight)return no('opening-store-unavailable');
+    earlyOpeningInFlight=true;
     try{
       const first=own(s);
       if(!first||first.visit!==0||first.actor!==ownerId)return no('no-current-dawn-seat');
@@ -379,6 +379,39 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
         return currentIdle(changes)&&isPhase(actualPage(),1)&&at(first.body,'bucket')&&sameNative(false,changes)
           ?result:no('opening-store-unavailable');
       }
+      // Phase two still means the original unstarted shift. Selection
+      // neither collects a letter nor pays for a craft. Evaluate the
+      // original workshop approval before entering the native root.
+      if(command==='choose-shift'){
+        if(!before||before.phase!==2||before.pending!==null||!settled(false)||
+            (route!=='postal'&&route!=='workshop'))return no('wrong-stage-or-physical-site');
+        const chosen=route,priorRoute=before.route;
+        if(chosen==='workshop'&&!permitted(s,first,151))return unavailable();
+        const isChoice=(page:OpeningState|null,which:PathChoice|null)=>
+          page?.phase===2&&page.route===which&&page.pending===null;
+        const now=currentIdle(changes);
+        if(!now||!isChoice(actualPage(),priorRoute)||!settled(false)||!sameNative(false,changes))
+          return no('opening-store-unavailable');
+        if(priorRoute===chosen){
+          const result=view(before,s,now);
+          return currentIdle(changes)&&isChoice(actualPage(),chosen)&&settled(false)&&sameNative(false,changes)
+            ?result:no('opening-store-unavailable');
+        }
+        db.transaction(()=>{
+          if(!sameNative(true,changes)||!settled(true)||!isChoice(actualPage(),priorRoute))
+            throw Error('Changed original Dawn shift page');
+          if(db.run('UPDATE main.r2_dawn_opening_v1 SET route=? WHERE '+pred+
+              ' AND phase=2 AND route IS ? AND pending IS NULL',[chosen,...key(actor),priorRoute]).changes!==1||
+              !isChoice(actualPage(),chosen)||!settled(true)||!sameNative(true,changes+1))
+            throw Error('Unconfirmed original Dawn shift choice');
+        });
+        const current=currentIdle(changes+1),page=actualPage();
+        if(!current||!page||!isChoice(page,chosen)||!settled(false)||!sameNative(false,changes+1))
+          return no('opening-store-unavailable');
+        const result=view(page,s,current);
+        return currentIdle(changes+1)&&isChoice(actualPage(),chosen)&&settled(false)&&sameNative(false,changes+1)
+          ?result:no('opening-store-unavailable');
+      }
       const absent=before===null;
       if((absent?prior!==0:!isPhase(before,prior))||!settled(false))
         return no('wrong-stage-or-physical-site');
@@ -404,7 +437,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       return currentIdle(changes+1)&&isPhase(actualPage(),phase)&&settled(false)&&sameNative(false,changes+1)
         ?result:no('opening-store-unavailable');
     }catch{return no('opening-store-unavailable');}
-    finally{fountainProgressInFlight=false;}
+    finally{earlyOpeningInFlight=false;}
   }
   /** The last two original D0 steps cannot acknowledge a stale visit or a
    * phase only staged in an outer transaction. No extra task or passage. */
@@ -688,9 +721,9 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       }catch{return no('opening-store-unavailable');}
     },
     originalDawnPhoneState,
-    inspectFountain:(s:S)=>originalFountain(s,'inspect-fountain'),
-    confirmFountain:(s:S)=>originalFountain(s,'confirm-fountain'),
-    chooseShift:(s:S,r:PathChoice)=>plain(s,'choose-shift',r),
+    inspectFountain:(s:S)=>originalEarlyOpening(s,'inspect-fountain'),
+    confirmFountain:(s:S)=>originalEarlyOpening(s,'confirm-fountain'),
+    chooseShift:(s:S,r:PathChoice)=>originalEarlyOpening(s,'choose-shift',r),
     takePost,
     returnPost:returnOriginalPost,
     deliverPost,
@@ -707,6 +740,36 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       try {
         if(!allowed()||!valid(a))return null;
         const i=fixed.indexOf(f), level=milestone[i];
+        // Only the exclusive original owner service requires the already
+        // paid #151 receipt when its own workshop milestone is consumed.
+        // C1 and a lawful re-entry may read this after the old Dawn body left.
+        if(exclusiveConstruction!==undefined&&level!==undefined&&level>=4){
+          if(a!==ownerId||!characterDb||!authority.pinOriginalBucketWriter||!hasOriginalNodeSqliteAdapter(db))
+            return null;
+          const inside=readOriginalNodeSqliteNativeTransactionActive(db);
+          const dataVersion=db.get('PRAGMA main.data_version',[])?.data_version;
+          const schemaVersion=db.get('PRAGMA main.schema_version',[])?.schema_version;
+          const changes=db.get('SELECT total_changes() AS n',[])?.n;
+          const current=()=>typeof inside==='boolean'&&!closed&&hasOriginalNodeSqliteAdapter(db)&&
+            SqliteDb.prototype.connection.call(roomDb)===db&&db.isTransactionActive?.()===inside&&
+            readOriginalNodeSqliteNativeTransactionActive(db)===inside&&db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&
+            db.get('PRAGMA main.schema_version',[])?.schema_version===schemaVersion&&db.get('SELECT total_changes() AS n',[])?.n===changes;
+          if(!Number.isSafeInteger(dataVersion)||!Number.isSafeInteger(schemaVersion)||!Number.isSafeInteger(changes)||!current()||
+              !exactOriginalDawnPageTable(db,'r2_dawn_opening_v1',dawnOpeningDdl,true,true))return null;
+          const read=()=>db.all('SELECT phase,route,pending FROM main.r2_dawn_opening_v1 WHERE '+pred+' LIMIT 2',key(a));
+          const rows=read(),page=rows[0];
+          if(rows.length!==1||!page||typeof page.phase!=='number'||!Number.isSafeInteger(page.phase)||page.phase<level||page.phase>6||
+              page.pending!==null||(page.route!=='postal'&&page.route!=='workshop'))return null;
+          // A postal milestone still uses its original committed journal;
+          // do not demand a wood receipt or manufacture a real sealed parcel.
+          if(page.route==='workshop'&&(typeof inside!=='boolean'||bench?.confirmsOriginalPaidWoodShift(a,page.phase,inside)!==true))
+            return null;
+          if(!allowed()||!current()||!exactOriginalDawnPageTable(db,'r2_dawn_opening_v1',dawnOpeningDdl,true,true))return null;
+          const again=read();
+          if(again.length!==1||again[0]?.phase!==page.phase||again[0]?.route!==page.route||again[0]?.pending!==null||!current())
+            return null;
+          return Object.freeze({...domain,actorId:a,mapVersion:MAP,fact:f,eventId:'d0-committed-'+level,committed:true});
+        }
         return level!==undefined&&state(a).phase>=level
           ?Object.freeze({...domain,actorId:a,mapVersion:MAP,fact:f,eventId:'d0-committed-'+level,committed:true}):null;
       } catch {return null;}
