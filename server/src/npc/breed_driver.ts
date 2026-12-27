@@ -39,7 +39,7 @@ import type { NpcDef } from './defs.ts';
 import { LIVING_HEIR_POOL_TARGET } from './livingworld_limits.ts';
 import type { LivingWorldStore } from './livingworld_types.ts';
 import { advanceStages, isBoundOrdinaryFileNpcRoom, readBreedState, retireDue, tryBreed, type OriginalBornExitProjection } from './npc_breed.ts';
-import { heirPoolSize, lifeBeat, type CommittedOrdinarySeatXp } from './npc_life.ts';
+import { heirPoolSize, lifeBeat, type CommittedOrdinarySeatXp, type OriginalMarkedApprenticeProjection } from './npc_life.ts';
 import type { NpcAgentView } from './npc_sim.ts';
 
 /** 调度间隔(墙钟毫秒)。定时钟的测试永不到点。 */
@@ -118,6 +118,9 @@ export interface BreedDriverDeps {
   residents(): readonly NpcAgentView[];
   /** Private original native adult #802 ambiguity only, never an age rule. */
   holdsOriginalAdultFinalBite?(npcId: string): boolean;
+  /** Only the exact original named marked predecessor of the old apprentice path. */
+  originalApprenticeProjection?:OriginalMarkedApprenticeProjection;
+  holdsOriginalMarkedApprenticeProgress?(npcId:string):boolean;
   /** 仅本房真出生继任提交成功后通知原成年快脑；回调不得读写库或重入。 */
   onCommittedOrdinarySeatXp?(progress: CommittedOrdinarySeatXp): void;
   /** Only the actual original native child core can read its earned, still
@@ -321,8 +324,11 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
 
   function runCycle(nowMs: number): void {
     st.cycles += 1;
-    const held = roomId === 'play' && isBoundOrdinaryFileNpcRoom(store,roomId)
-      ? deps.holdsOriginalAdultFinalBite : undefined;
+    const original=roomId==='play'&&isBoundOrdinaryFileNpcRoom(store,roomId);
+    const mealHeld=original?deps.holdsOriginalAdultFinalBite:undefined,
+      progressHeld=original?deps.holdsOriginalMarkedApprenticeProgress:undefined;
+    const held=mealHeld===undefined?progressHeld:progressHeld===undefined?mealHeld:
+      (id:string)=>mealHeld(id)===true||progressHeld(id)===true;
     // Keep every healthy original resident, order and slow writer; only
     // this unresolved original body is not a warm health/pairing witness.
     const availableResidents = () => {
@@ -346,7 +352,8 @@ export function createBreedDriver(deps: BreedDriverDeps): BreedDriver {
     const grown = advanceStages(store, roomId, nowMs);
     st.grown += grown.length;
     try {
-      const { succession } = lifeBeat(store, roomId, nowMs, onCommittedOrdinarySeatXp, originalExitProjection, held);
+      const { succession } = lifeBeat(store,roomId,nowMs,onCommittedOrdinarySeatXp,originalExitProjection,held,
+        original?deps.originalApprenticeProjection:undefined);
       if (succession !== null) st.successions += 1;
       const retired = retireDue(store, createBedPort(roomId, [], new Set(), hooks), roomId, nowMs, rng, originalExitProjection).retired;
       st.retired += retired.length;
