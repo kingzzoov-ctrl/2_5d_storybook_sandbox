@@ -102,7 +102,7 @@ export const MAINLINE_HUD_ROWS: readonly MainlineHudRow[] = [
   {
     stepId: 'boss',
     order: 6,
-    hint: '变强:Boss 房里按住空格输出,把 1 只 Boss 的血量打掉一半(≤ 50%)',
+    hint: '变强:合成甜莓布丁,快捷栏选中它,到镇右边草甸祭坛按 T 召唤,按住空格打到半血(≤ 50%)',
   },
 ];
 
@@ -157,7 +157,7 @@ export const MAINLINE_HUD_TOUCH_ROWS: readonly MainlineHudRow[] = [
   {
     stepId: 'boss',
     order: 6,
-    hint: '变强:在 Boss 房点右上角「攻」钮,把 1 只 Boss 打到半血以下(≤ 50%)',
+    hint: '变强:合成甜莓布丁,带到镇右边草甸祭坛点提示卡召唤,点「攻」打到半血(≤ 50%)',
   },
 ];
 
