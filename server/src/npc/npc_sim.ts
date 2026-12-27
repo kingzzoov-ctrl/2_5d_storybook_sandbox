@@ -27,6 +27,7 @@
 
 import type { NpcDef } from './defs.ts';
 import type { HarvestSettlement } from './harvest_scan.ts';
+import type { OriginalIncumbentHuntContact, OriginalIncumbentHuntHold } from './hunt_scan.ts';
 import { LIVING_NPC_FAR_DISTANCE, LIVING_NPC_FAR_RATE_HZ, LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow, NpcStage } from './livingworld_types.ts';
 import type { CommittedOrdinarySeatXp, LifeState } from './npc_life.ts';
@@ -150,7 +151,7 @@ interface NpcGatherProbe {
   previousResourceId?: string;
 }
 
-type NativePursuit = Readonly<{ incumbent: string; untilMs: number; retained: boolean; lease: object }>;
+type NativePursuit = Readonly<OriginalIncumbentHuntHold & { retained: boolean; ownerBound?: true }>;
 
 interface NpcGatherTarget {
   resourceId: string;
@@ -214,6 +215,9 @@ export interface NpcWorldPort {
   /** Current ordinary original near body only. No coordinate alias, alternate scan or new action. */
   nearestMobForActiveBody?(npcId: string, x: number, y: number, maxDist: number,
     exclude?: readonly string[]): ReturnType<NpcWorldPort['nearestMob']>;
+  /** Read only the marked original pursuit at contact; never select or renew. */
+  currentOriginalHuntTarget?(npcId: string, x: number, y: number, maxDist: number, mobKey: string,
+    ticket: OriginalIncumbentHuntHold): OriginalIncumbentHuntContact;
   /**
    * 狩猎:结算一场战斗。`drops` 是 NPC 库存里「战利品」的**唯一**来源,守恒由**世界**保证
    * (掉落表与魔物的生死在世界手里);失败 ⇒ `won=false`、`drops` 为空。
@@ -928,7 +932,8 @@ export function createNpcSim(
     if (a.behavior !== 'HUNT' || a.done || !t || t.refId === null || next.refId !== t.refId) return;
     const previous = pursuitMarks.get(t), observed = pursuitMarks.get(next);
     if (previous === undefined || observed?.retained !== true || previous.incumbent !== observed.incumbent ||
-        previous.untilMs !== observed.untilMs || previous.lease !== observed.lease) return;
+        previous.untilMs !== observed.untilMs || previous.lease !== observed.lease ||
+        (previous.ownerBound === true && observed.ownerBound !== true)) return;
     // Only the original point moves. No new target/timer or fresh stall/avoidance budget.
     t.x = next.x;
     t.y = next.y;
@@ -945,6 +950,11 @@ export function createNpcSim(
     const raw: unknown = native
       ? port.nearestMobForActiveBody!(a.npcId, a.x, a.y, maxDist, exclude)
       : port.nearestMob(a.x, a.y, maxDist, exclude);
+    return readMobTarget(a,maxDist,raw,nowMs,native);
+  }
+
+  function readMobTarget(a: Agent, maxDist: number, raw: unknown, nowMs: number, native: boolean):
+    ReturnType<typeof findMob> {
     if (raw === null) return null;
     if (
       isRecord(raw) && typeof raw.mobKey === 'string' && typeof raw.x === 'number' && typeof raw.y === 'number' &&
@@ -955,7 +965,8 @@ export function createNpcSim(
       const proven = isRecord(mark) && typeof mark.incumbent === 'string' && mark.incumbent.length > 0 &&
         typeof mark.untilMs === 'number' && Number.isSafeInteger(mark.untilMs) && mark.untilMs > nowMs &&
         typeof mark.retained === 'boolean' && mark.lease !== null && typeof mark.lease === 'object' && Object.isFrozen(mark.lease)
-        ? { incumbent: mark.incumbent, untilMs: mark.untilMs, retained: mark.retained, lease: mark.lease } : undefined;
+        ? { incumbent: mark.incumbent, untilMs: mark.untilMs, retained: mark.retained, lease: mark.lease,
+          ...(mark.ownerBound === true ? { ownerBound: true as const } : {}) } : undefined;
       return { mobKey: raw.mobKey, x: raw.x, y: raw.y, level: raw.level,
         ...(proven === undefined ? {} : { nativePursuit: proven }) };
     }
@@ -1789,8 +1800,9 @@ export function createNpcSim(
       a.done = true;
       return;
     }
-    const key = a.target.refId;
-    const r = approach(a, a.target, NPC_WALK_STEP, NPC_HUNT_REACH, nowMs);
+    const target = a.target, key = target.refId!;
+    const pursuit = pursuitMarks.get(target);
+    const r = approach(a, target, NPC_WALK_STEP, NPC_HUNT_REACH, nowMs);
     if (r !== 'ARRIVED') return;
     a.target = null;
     a.done = true;
@@ -1798,7 +1810,22 @@ export function createNpcSim(
     const active = alive(a);
     if (active === null) return;
     // 交手前复核:怪可能已走进安全区、已被别人打死、已不是当初那只
-    const m = findMob(a, NPC_HUNT_REACH + 1.5, undefined, nowMs);
+    let m: ReturnType<typeof findMob>;
+    if (pursuit?.ownerBound === true) {
+      // A stale incumbent or lease is not a lost prey. In particular, don't
+      // re-enter nearest() (which may grant a fresh hold) at this old contact.
+      const read = port.currentOriginalHuntTarget, live = agents;
+      const {x,y} = a;
+      const current = () => ordinaryCraftHomeRoom === roomId && agents === live && live.includes(a) &&
+        a.mode === 'NEAR' && a.stage === 'ADULT' && !a.gone && a.hp > 0 && !tethered(a) &&
+        a.behavior === 'HUNT' && a.done && a.target === null && a.x === x && a.y === y &&
+        pursuitMarks.get(target) === pursuit;
+      if (!read || !current()) return;
+      let contact: unknown;
+      try { contact = read(a.npcId,x,y,NPC_HUNT_REACH+1.5,key,pursuit); } catch { return; }
+      if (!current() || !isRecord(contact) || contact.kind !== 'checked') return;
+      m = readMobTarget(a,NPC_HUNT_REACH+1.5,contact.target,nowMs,false);
+    } else m = findMob(a, NPC_HUNT_REACH + 1.5, undefined, nowMs);
     if (m === null || m.mobKey !== key || inTown(m.x, m.y) || m.level - a.level > NPC_HUNT_MAX_LEVEL_GAP) {
       addAvoid(a, key, nowMs);
       return;
@@ -2848,6 +2875,13 @@ export function createNpcSim(
         // Recipe inputs and outputs were not touched; only retire this predecessor's work timer.
         a.craftHomeWork = null;
         a.waitUntilMs = 0;
+        a.done = true;
+      }
+      // This native handover committed synchronously before the next AI
+      // turn. Its successor cannot resume a known outgoing hunt ticket.
+      if (confirmed && a.behavior === 'HUNT' && !a.done && a.target !== null &&
+          pursuitMarks.get(a.target)?.ownerBound === true) {
+        a.target = null;
         a.done = true;
       }
       if (clean) {
