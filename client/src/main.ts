@@ -972,6 +972,8 @@ function main(): void {
     return firstPick.read({ live: terrain.ready, playerId, me,
       npcs: npcList, ledger: npcQuestProgress, bag, chunks: terrain,
       ownNpcWelcome: session?.ordinaryActionViewReady === true ? npcPromptWelcome() : null,
+      craftTool: session?.state === 'live' && session.mainlineFrames > stepsAtWelcome &&
+        mainlineView?.step === 2 && mainlineView.stepId === 'craft' && mainlineView.done === false,
       talkTarget: me === null ? null : nearbyNpc(npcList, me.x, me.y)?.id ?? null });
   };
   const jellyAltar = ALTAR_PLACES.find((p) => p.offeringId === 734 && p.bossId === 'boss_jelly_king');
