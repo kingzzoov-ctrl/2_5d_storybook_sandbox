@@ -950,6 +950,17 @@ export function bindOriginalOrdinaryNativeAutoSoil(world:WorldSim):void{
   if(Object.getPrototypeOf(world)===WorldSim.prototype&&world.roomId==='play'&&world.sizeCells===512&&world.playerCount===0)
     originalOrdinaryNativeAutoSoilWorlds.add(world);
 }
+const originalNativeAutoSoilErrorRead=Symbol('original-native-auto-soil-error-read');
+/** Read-only; no structural host can supply the positive original native
+ * refusal. Only the actual #1076 selected WorldSim's real floor reader. */
+export function readOriginalNativeAutoCropSoilError(host:unknown,x:number,y:number):string|undefined{
+  try{
+    if(!(host instanceof WorldSim)||Object.getPrototypeOf(host)!==WorldSim.prototype||
+       !originalOrdinaryNativeAutoSoilWorlds.has(host)||
+       host[originalNativeAutoSoilErrorRead]!==WorldSim.prototype[originalNativeAutoSoilErrorRead])return undefined;
+    return WorldSim.prototype[originalNativeAutoSoilErrorRead].call(host,x,y);
+  }catch{return undefined;}
+}
 const originalValleyCrabWorlds=new WeakSet<WorldSim>();
 /** Original ordinary named-file assembly only. This installs no room, action,
  * alternate biology, progression, or reward. */
@@ -13540,6 +13551,29 @@ export class WorldSim {
    */
   sortFilters(): { lane: number; itemIds: number[] }[] {
     return this.roomSystemsState.sortFilters.map((f) => ({ lane: f.lane, itemIds: [...f.itemIds] }));
+  }
+
+  /** Affirmatively known non-soil refusal in the selected original file.
+   * Unknown coordinates or source leave the old write-side check. */
+  [originalNativeAutoSoilErrorRead](x:number,y:number):string|undefined{
+    if(!originalOrdinaryNativeAutoSoilWorlds.has(this)||this.roomId!=='play'||this.sizeCells!==512||
+       !Number.isInteger(x)||!Number.isInteger(y)||!this.inWorld(x,y))return undefined;
+    const grid=this.grid;
+    if(Object.getPrototypeOf(grid)!==WorldGrid.prototype||grid.floorIdAt!==WorldGrid.prototype.floorIdAt||
+       grid.floorSlotAt!==WorldGrid.prototype.floorSlotAt||grid.cellAt!==WorldGrid.prototype.cellAt||
+       grid.getChunk!==WorldGrid.prototype.getChunk)return undefined;
+    const cx=Math.floor(x/CHUNK_W),cy=Math.floor(y/CHUNK_W),chunk=grid.getChunk(cx,cy);
+    // The original reader returns EMPTY_TILE for a missing chunk; that
+    // default is not a positively known physical non-soil cell here.
+    if(!chunk||Object.getPrototypeOf(chunk)!==Chunk.prototype||chunk.cx!==cx||chunk.cy!==cy||
+       !(chunk.cells instanceof Uint32Array)||chunk.cells.length!==CHUNK_W*CHUNK_W)return undefined;
+    const at=(y-cy*CHUNK_W)*CHUNK_W+x-cx*CHUNK_W,packed=chunk.cells[at];
+    if(!Number.isSafeInteger(packed)||grid.cellAt(x,y)!==packed)return undefined;
+    const floor=WorldGrid.prototype.floorIdAt.call(grid,x,y);
+    if(this.grid===grid&&grid.getChunk(cx,cy)===chunk&&chunk.cells[at]===packed&&grid.cellAt(x,y)===packed&&
+       Number.isInteger(floor)&&floor>=0&&floor!==WorldSim.CROP_SOIL_ID)
+      return `这一格不是耕地(需要 ${WorldSim.CROP_SOIL_ID} 肥沃农田耕地,实得 ${floor})`;
+    return undefined;
   }
 
   /**
