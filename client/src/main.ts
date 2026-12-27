@@ -509,6 +509,9 @@ function main(): void {
       events.onWelcome?.(w);
       const current = session;
       stepsAtWelcome = current?.mainlineFrames ?? 0;
+      // A same-socket welcome can retain the old quest map until its own
+      // ledger frame. Do not treat that retained entry as a new acceptance.
+      firstPick.reset(bag, npcQuestProgress, npcList);
       desktopCraftWelcome = current !== null && typeof w.roomId === 'string' && w.roomId !== '' &&
         typeof w.playerId === 'string' && w.playerId !== ''
         ? { session: current, epoch: current.epoch, roomId: w.roomId, actorId: w.playerId } : null;
@@ -1023,6 +1026,13 @@ function main(): void {
     const center = authoritativeCenter();
     return center === null ? null : nearestPrankTarget(lastItemId, handle.store.localPlayerId, center.x, center.y, handle.store.state.players);
   };
+  const currentTouchCraftWelcome = () => {
+    const current = session, owner = desktopCraftWelcome;
+    // Only the first real welcome on this wire can own an untagged bag.
+    return owner !== null && current?.ordinaryActionViewReady === true &&
+      craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
+      owner.actorId === handle.store.localPlayerId ? owner : null;
+  };
   // One normal touch objective and one real GATHER action, never a simulated E/BREAK_BLOCK.
   const firstPickNow = () => {
     const terrain = session?.connectionTerrain;
@@ -1031,6 +1041,8 @@ function main(): void {
     return firstPick.read({ live: terrain.ready, playerId, me,
       npcs: npcList, ledger: npcQuestProgress, bag, chunks: terrain,
       ownNpcWelcome: session?.ordinaryActionViewReady === true ? npcPromptWelcome() : null,
+      craftTool: currentTouchCraftWelcome() !== null && session?.state === 'live' && session.mainlineFrames > stepsAtWelcome &&
+        mainlineView?.step === 2 && mainlineView.stepId === 'craft' && mainlineView.done === false,
       talkTarget: me === null ? null : nearbyNpc(npcList, me.x, me.y)?.id ?? null });
   };
   const jellyAltar = ALTAR_PLACES.find((p) => p.offeringId === 734 && p.bossId === 'boss_jelly_king');
@@ -1751,13 +1763,7 @@ function main(): void {
   }
 
   if (coarsePointer && session !== null) {
-    touchActions.setTouchCraftWelcomeSource(() => {
-      const current = session, owner = desktopCraftWelcome;
-      // Only the first real welcome on this wire can own an untagged bag.
-      return owner !== null && current?.ordinaryActionViewReady === true &&
-        craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
-        owner.actorId === handle.store.localPlayerId ? owner : null;
-    });
+    touchActions.setTouchCraftWelcomeSource(currentTouchCraftWelcome);
   }
   // Fine-pointer crafting is its own entry; leave the three touch panel mounts unchanged.
   if (!coarsePointer && session !== null) {
