@@ -3318,6 +3318,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
               // The existing native MOVE owns stun, trap, knockback, AC and collision.
               // A temporary state must not strand the sole first-carrier UI.
               return !downed&&hp>0&&body!.id===actor&&body!.radius===RADIUS_PLAYER&&
+                body!.carriedBy===null&&body!.carrying===null&&
                 [body!.x,body!.y,body!.z,body!.vz].every(Number.isFinite);
             }
             function atWestNow(){
