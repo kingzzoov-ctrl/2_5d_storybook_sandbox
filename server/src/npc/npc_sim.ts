@@ -30,7 +30,7 @@ import type { HarvestSettlement } from './harvest_scan.ts';
 import type { OriginalIncumbentHuntContact, OriginalIncumbentHuntHold } from './hunt_scan.ts';
 import { LIVING_NPC_FAR_DISTANCE, LIVING_NPC_FAR_RATE_HZ, LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import type { ItemStack, LivingWorldStore, NpcClassId, NpcRow, NpcStage } from './livingworld_types.ts';
-import type { CommittedOrdinarySeatXp, LifeState } from './npc_life.ts';
+import type { CommittedOrdinarySeatXp, LifeState, OriginalMarkedApprenticeWarmPin } from './npc_life.ts';
 import type { NativeMixedBreedRoster } from './breed_driver.ts';
 import type { OrdinaryNativeComponentStamp, OriginalBornExitProgress } from './npc_breed.ts';
 import {
@@ -481,6 +481,9 @@ export interface NpcSim {
   hasUnconfirmedOriginalChildMeal?(room: string): boolean;
   /** Only the native original adult final bite, never another old meal. */
   hasUnconfirmedOriginalAdultFinalBite?(room: string, npcId?: string): boolean;
+  hasUnconfirmedOriginalMarkedApprentice?(room:string,npcId?:string):boolean;
+  /** Current known warm predecessor only; undefined means no loaded body. */
+  pinOriginalMarkedApprenticeProgress?(row:NpcRow,life:Readonly<LifeState>):OriginalMarkedApprenticeWarmPin|null|undefined;
   /** Only the native child roster can append once without reloading the already-proven bodies. */
   appendOrdinaryNewborn?(
     roomId: string, nowMs: number, kept: readonly string[], newbornId: string,
@@ -516,11 +519,11 @@ export interface NpcSim {
   engage(npcId: string, nowMs: number): boolean;
   /** 仅接收普通子代调度器在原走动名册更新后读到的已提交成年；不写档或重载。 */
   projectCommittedChildAdult(room: string, birthNpcId: string, confirmed?: (bornAtMs: number) => boolean): void;
-  /** 只接本房原成年席位真出生继任的已提交回执；不写档或重载。 */
+  /** 原出生继任或另经实际原学徒根正读的本房成年席位已提交回执；不写档或重载。 */
   projectCommittedOrdinarySeatXp(progress: CommittedOrdinarySeatXp): void;
   /** 把所有已加载 NPC 的进度写回(关服 / 换房前调用)。 */
   flush(nowMs: number): void;
-  agentViews(omitUnconfirmedOriginalAdultFinalBite?: true): NpcAgentView[];
+  agentViews(omitHeldOriginalAdult?: true): NpcAgentView[];
   activeBodyOf(npcId: string): NpcActiveBody | null;
   /** Internal load-time modular identity; does not authorize a viewer. */
   pinOriginalOrdinaryComponentBody?(npcId: string): Readonly<{
@@ -731,6 +734,8 @@ export function createNpcSim(
   // not another person, a future load, or the old ordinary resident core.
   const unconfirmedChildMeals = ordinaryBirthStage?.commitHotChildMeal === undefined ? null : new WeakSet<Agent>();
   const unconfirmedAdultFinalBites = ordinaryMeal?.commitFinalBite === undefined ? null : new WeakSet<Agent>();
+  const unconfirmedMarkedApprentices = new WeakSet<Agent>();
+  const originalAdultHeld=(a:Agent)=>unconfirmedAdultFinalBites?.has(a)===true||unconfirmedMarkedApprentices.has(a);
   let roomId = '';
   let agents: Agent[] = [];
   let lodAtTick = -1;
@@ -1059,6 +1064,7 @@ export function createNpcSim(
    */
   function persist(a: Agent, nowMs: number): void {
     if (unconfirmedAdultFinalBites?.has(a)) throw Error('Original adult final bite brain outcome is unconfirmed');
+    if (unconfirmedMarkedApprentices.has(a)) throw Error('Original marked apprentice progress is unconfirmed');
     const latest = store.getNpc(a.npcId);
     if (latest === null || latest.stage === 'RETIRED') {
       a.gone = true;
@@ -2504,7 +2510,7 @@ export function createNpcSim(
       else stats.badPortOutputs++;
     }
     for (const a of agents) {
-      if (unconfirmedAdultFinalBites?.has(a)) continue;
+      if (originalAdultHeld(a)) continue;
       let d = Infinity;
       for (const p of playerSnap) d = Math.min(d, Math.hypot(p.x - a.x, p.y - a.y));
       const mode = d > LIVING_NPC_FAR_DISTANCE ? 'FAR' : 'NEAR';
@@ -2617,7 +2623,49 @@ export function createNpcSim(
         unconfirmedAdultFinalBites?.has(a) === true);
     },
 
+    hasUnconfirmedOriginalMarkedApprentice(room:string,npcId?:string):boolean{
+      return room===roomId&&agents.some(a=>(npcId===undefined||a.npcId===npcId)&&unconfirmedMarkedApprentices.has(a));
+    },
+
+    pinOriginalMarkedApprenticeProgress(row:NpcRow,previous:Readonly<LifeState>){
+      if(ordinarySeatXp?.roomId!==roomId||row.roomId!==roomId||row.stage!=='ADULT'||componentStamps===null)return null;
+      const live=agents,a=live.find(actor=>actor.npcId===row.npcId);
+      if(a===undefined)return undefined;
+      if(a.gone||a.stage!=='ADULT'||originalAdultHeld(a)||!sameSeatLife(a.projectedSeatLife,previous)||
+          !sameSeatLife(previous,ordinarySeatXp.lifeOf(row)))return null;
+      const gain=a.pendingXp,seatLife=a.pendingSeatLife,projected=a.projectedSeatLife,
+        classes=a.classes,pendingClasses=a.pendingClassXp,level=a.level,xp=a.xp,
+        {x,y,behavior,done,target,craftHomeWork:work,waitUntilMs,holdUntilMs}=a;
+      if(!Number.isSafeInteger(gain)||gain<0||(gain===0?seatLife!==null:!sameSeatLife(seatLife,previous)))return null;
+      const oldProjected=applyNpcXp(row.level,row.xp,gain);
+      if(oldProjected.level!==level||oldProjected.xp!==xp)return null;
+      const own=()=>agents===live&&live.includes(a)&&a.npcId===row.npcId&&a.stage==='ADULT'&&!a.gone;
+      const current=()=>own()&&!originalAdultHeld(a)&&a.pendingXp===gain&&a.pendingSeatLife===seatLife&&
+        a.projectedSeatLife===projected&&a.classes===classes&&a.pendingClassXp===pendingClasses&&a.level===level&&a.xp===xp&&
+        a.x===x&&a.y===y&&a.behavior===behavior&&a.done===done&&a.target===target&&
+        a.craftHomeWork===work&&a.waitUntilMs===waitUntilMs&&a.holdUntilMs===holdUntilMs;
+      const oldWork=work!==null&&work.recipeStamp===undefined&&a.mode==='NEAR'&&behavior==='CRAFT'&&!done&&target===null&&
+        work.untilMs===waitUntilMs&&sameSeatLife(work.openedUnderSeatLife??null,previous);
+      const oldHunt=behavior==='HUNT'&&!done&&target!==null&&pursuitMarks.get(target)?.ownerBound===true;
+      if(!current())return null;
+      return Object.freeze({
+        current,
+        applied(progress:CommittedOrdinarySeatXp){
+          // The existing private committed callback owns the actual numeric
+          // projection and its old marked work/lease cleanup. Never mint
+          // new XP, inherit the old component stamp or clear class gains.
+          return own()&&!originalAdultHeld(a)&&progress.roomId===roomId&&progress.seatId===row.npcId&&
+            sameSeatLife(previous,progress.previousLife)&&sameSeatLife(a.projectedSeatLife,progress.currentLife)&&
+            a.level===progress.level&&a.xp===progress.xp&&a.pendingXp===0&&a.pendingSeatLife===null&&
+            a.classes===classes&&a.pendingClassXp===pendingClasses&&componentStamps.get(a)===undefined&&
+            (!oldWork||a.craftHomeWork===null&&a.waitUntilMs===0&&a.done)&&(!oldHunt||a.target===null&&a.done);
+        },
+        hold(){if(own())unconfirmedMarkedApprentices.add(a);},
+      });
+    },
+
     load(room: string, nowMs: number): NpcLoadReport {
+      if (agents.some(a=>unconfirmedMarkedApprentices.has(a)))throw Error('Original marked apprentice progress is unconfirmed; cannot reload');
       if (agents.some(a => unconfirmedAdultFinalBites?.has(a) === true))
         throw Error('Original adult final bite outcome is unconfirmed; cannot reload its brain');
       if (agents.some(a => unconfirmedChildMeals?.has(a) === true))
@@ -2805,7 +2853,7 @@ export function createNpcSim(
       }
       const farPeriodMs = 1000 / LIVING_NPC_FAR_RATE_HZ;
       for (const a of agents) {
-        if (unconfirmedChildMeals?.has(a) || unconfirmedAdultFinalBites?.has(a)) continue;
+        if (unconfirmedChildMeals?.has(a) || originalAdultHeld(a)) continue;
         const pending = hotGrowth?.get(a);
         if (pending !== undefined) {
           if (a.gone || a.stage !== 'CHILD' || craftBirthMarks?.get(a) !== pending.mark) hotGrowth?.delete(a);
@@ -2823,7 +2871,7 @@ export function createNpcSim(
           if (continueRetreat(a, nowMs)) a.summaryRetreated = true;
           if (nowMs - a.lastSummaryMs >= farPeriodMs) summaryStep(a, nowMs);
         }
-        if (!a.gone && !unconfirmedChildMeals?.has(a) && !unconfirmedAdultFinalBites?.has(a)) maybePersist(a, nowMs);
+        if (!a.gone && !unconfirmedChildMeals?.has(a) && !originalAdultHeld(a)) maybePersist(a, nowMs);
       }
       if (agents.some((a) => a.gone)) agents = agents.filter((a) => !a.gone);
     },
@@ -2831,7 +2879,7 @@ export function createNpcSim(
     engage(npcId: string, nowMs: number): boolean {
       if (!Number.isFinite(nowMs)) return false;
       const a = agents.find((x) => x.npcId === npcId && !x.gone);
-      if (a === undefined || unconfirmedChildMeals?.has(a) || unconfirmedAdultFinalBites?.has(a)) return false;
+      if (a === undefined || unconfirmedChildMeals?.has(a) || originalAdultHeld(a)) return false;
       const socialTarget = a.target;
       // 该房键只从已核普通文件档的原居民内核来；不借其他实例或新目标的状态。
       a.talkSocialTarget = ordinaryCraftHomeRoom === roomId && a.stage === 'ADULT' && a.hp > 0 &&
@@ -2880,7 +2928,7 @@ export function createNpcSim(
     projectCommittedOrdinarySeatXp(progress: CommittedOrdinarySeatXp): void {
       if (ordinarySeatXp?.roomId !== progress.roomId || roomId !== progress.roomId) return;
       const a = agents.find(actor => actor.npcId === progress.seatId && actor.stage === 'ADULT' && !actor.gone);
-      if (a === undefined || unconfirmedAdultFinalBites?.has(a)) return;
+      if (a === undefined || originalAdultHeld(a)) return;
       const clean = a.pendingXp === 0 && a.pendingSeatLife === null;
       const priorProjection = clean && sameSeatLife(a.projectedSeatLife, progress.previousLife);
       // The original pending-XP handover can already prove the outgoing
@@ -2946,6 +2994,7 @@ export function createNpcSim(
     },
 
     flush(nowMs: number): void {
+      if (agents.some(a=>unconfirmedMarkedApprentices.has(a)))throw Error('Original marked apprentice progress is unconfirmed; cannot flush');
       if (agents.some(a => unconfirmedAdultFinalBites?.has(a) === true))
         throw Error('Original adult final bite outcome is unconfirmed; cannot flush its brain');
       if (agents.some(a => unconfirmedChildMeals?.has(a) === true))
@@ -2954,17 +3003,17 @@ export function createNpcSim(
       agents = agents.filter((a) => !a.gone);
     },
 
-    agentViews(omitUnconfirmedOriginalAdultFinalBite?: true): NpcAgentView[] {
+    agentViews(omitHeldOriginalAdult?: true): NpcAgentView[] {
       // Only original decision callers opt in. Do not read a held body's
       // uncertain inventory just to remove it after constructing its view.
-      const visible = omitUnconfirmedOriginalAdultFinalBite === true
-        ? agents.filter(a => !unconfirmedAdultFinalBites?.has(a)) : agents;
+      const visible = omitHeldOriginalAdult === true
+        ? agents.filter(a => !originalAdultHeld(a)) : agents;
       return visible.map(view);
     },
 
     activeBodyOf(npcId: string): NpcActiveBody | null {
       const a = agents.find(agent => agent.npcId === npcId && !agent.gone && agent.hp > 0 && agent.stage !== 'RETIRED' &&
-        !unconfirmedChildMeals?.has(agent) && !unconfirmedAdultFinalBites?.has(agent));
+        !unconfirmedChildMeals?.has(agent) && !originalAdultHeld(agent));
       return a ? { npcId: a.npcId, stage: a.stage, x: a.x, y: a.y } : null;
     },
 
@@ -2972,14 +3021,14 @@ export function createNpcSim(
       if (componentStamps === null || ordinaryComponents?.roomId !== roomId) return null;
       const live = agents;
       const a = live.find(actor => actor.npcId === npcId && !actor.gone && actor.hp > 0 &&
-        !unconfirmedChildMeals?.has(actor) && !unconfirmedAdultFinalBites?.has(actor));
+        !unconfirmedChildMeals?.has(actor) && !originalAdultHeld(actor));
       if (!a || (a.stage !== 'CHILD' && a.stage !== 'ADULT')) return null;
       const stamp = componentStamps.get(a);
       if (!stamp || stamp.npcId !== npcId || stamp.roomId !== roomId) return null;
       const { stage, x, y } = a;
       const current = () => agents === live && live.includes(a) && componentStamps.get(a) === stamp &&
         a.npcId === npcId && a.stage === stage && a.x === x && a.y === y && !a.gone && a.hp > 0 &&
-        !unconfirmedChildMeals?.has(a) && !unconfirmedAdultFinalBites?.has(a);
+        !unconfirmedChildMeals?.has(a) && !originalAdultHeld(a);
       return current() ? Object.freeze({ stamp, stage, current }) : null;
     },
 

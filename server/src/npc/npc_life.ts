@@ -27,11 +27,12 @@
 import { createHash } from 'node:crypto';
 import {
   BREED_TRAIT_POOL, GAME_DAY_MS, forwardSeatPerson, isBoundOrdinaryFileNpcRoom, readBreedState,
-  archiveOrdinaryResidentBirth, confirmsKnownEarlierBornSeatParent, pinOriginalMarkedSeatHandoverPhase, readForwardResidentBirth, recheckColdParentBirthRefsForHandover,
+  archiveOrdinaryResidentBirth, confirmsKnownEarlierBornSeatParent, pinOriginalMarkedSeatHandoverPhase,
+  pinOriginalMarkedApprenticeSeat, readForwardResidentBirth, recheckColdParentBirthRefsForHandover,
   withBreedState, withForwardSeatOrigin, originalBornExitProgress,
 } from './npc_breed.ts';
-import type { BreedGenes, OriginalBornExitProjection } from './npc_breed.ts';
-import type { ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
+import type { BreedGenes, OriginalBornExitProjection, OriginalMarkedApprenticeSeatProof } from './npc_breed.ts';
+import type { ChronicleRow, ItemStack, LivingWorldStore, NpcRow } from './livingworld_types.ts';
 
 /** 席位寿命基准:960 游戏日(现实约 320 小时);用户 12-07 第六批裁决(没选推荐的 480)。 */
 export const LIFE_SPAN_BASE_MS = 960 * GAME_DAY_MS;
@@ -73,7 +74,7 @@ export interface SuccessionRecord {
   heirId: string | null;
 }
 
-/** 原普通文件档同一事务确认的真出生继任；不作为名字、岗位或亲缘权限。 */
+/** 原普通文件档同一事务确认的真出生继任，或真旧有标人至原学徒交接；不作为名字、岗位或亲缘权限。 */
 export interface CommittedOrdinarySeatXp {
   roomId: string;
   seatId: string;
@@ -84,9 +85,21 @@ export interface CommittedOrdinarySeatXp {
   xp: 0;
 }
 
+/** Only the current original warm predecessor can pin its existing pending XP.
+ * A missing warm body is not an unknown loaded person. */
+export type OriginalMarkedApprenticeWarmPin = Readonly<{
+  current():boolean;
+  applied(progress:CommittedOrdinarySeatXp):boolean;
+  hold():void;
+}>;
+export type OriginalMarkedApprenticeProjection=(row:NpcRow,life:Readonly<LifeState>)=>
+  OriginalMarkedApprenticeWarmPin|null|undefined;
+
 interface SeatHandover {
   succession: SuccessionRecord;
   committedXp: CommittedOrdinarySeatXp | null;
+  apprenticeWarm?:OriginalMarkedApprenticeWarmPin;
+  apprenticeNative?:OriginalMarkedApprenticeSeatProof;
 }
 
 export interface LifeBeatResult {
@@ -222,9 +235,9 @@ function apprenticeOf(roomId: string, seatId: string, generation: number): { tra
  * 展开旧 `state` 只覆盖 `life`,不冲掉 `brain`(快脑)与 `breed`(繁衍)。
  */
 export function backfillLives(store: LivingWorldStore, roomId: string, nowMs: number,
-  holdsOriginalAdultFinalBite?: (npcId: string) => boolean): string[] {
+  holdsOriginalAdultWrite?: (npcId: string) => boolean): string[] {
   const held = roomId === 'play' && isBoundOrdinaryFileNpcRoom(store,roomId)
-    ? holdsOriginalAdultFinalBite : undefined;
+    ? holdsOriginalAdultWrite : undefined;
   const missing = seatRows(store, roomId).filter((r) => held?.(r.npcId) !== true && readLifeState(r.state) === undefined);
   if (missing.length === 0) return [];
   store.atomic(() => {
@@ -251,6 +264,7 @@ export function backfillLives(store: LivingWorldStore, roomId: string, nowMs: nu
 function handOver(
   store: LivingWorldStore, seat: NpcRow, life: LifeState, heir: NpcRow | null, nowMs: number, forward = false,
   requireNativeActive?: () => void, originalExitProjection?: OriginalBornExitProjection,
+  apprenticeProof?:OriginalMarkedApprenticeSeatProof,
 ): SeatHandover {
   requireNativeActive?.();
   const generation = life.generation + 1;
@@ -306,53 +320,69 @@ function handOver(
   const level = Math.max(1, progress?.level ?? 1, Math.floor(seat.level * LIFE_HEIR_LEVEL_KEEP));
   const xp = 0;
   requireNativeActive?.();
-  store.upsertNpc({
+  const nextSeat:NpcRow={
     ...seat,
     level,
     xp,
     traits: heir === null ? [...(apprentice?.traits ?? [])] : [...heir.traits],
     parents: heir === null ? [] : heir.parents.filter((p) => p !== seat.npcId),
     state: seatedOrigin === undefined ? next : withForwardSeatOrigin(seat, next, seatedOrigin, predecessor),
-  });
+  };
+  store.upsertNpc(nextSeat);
   requireNativeActive?.();
 
-  /* 事件 id 含上一任的出生时刻:席位 `state.life` 万一丢过一次、代数从头数起,也不会撞上旧史册行(`CHRONICLE_EXISTS`)。 */
-  const eventId = `life_${createHash('sha256').update(`${roomId}|${seat.npcId}|${generation}|${life.bornAtMs}|chronicle`).digest('hex').slice(0, 16)}`;
+  /* 原事件 id 含上一任出生时刻；唯一旧写口不变。 */
+  const event=seatHandoverChronicle(seat,life,heir,nowMs);
   requireNativeActive?.();
-  store.appendChronicle({
-    eventId,
-    roomId,
-    era: LIFE_CHRONICLE_ERA,
-    summary: heir === null
-      ? `${seat.name}的在位者到寿,一位学徒接过了位置(第${generation}任)`
-      : `${seat.name}的在位者到寿,${heir.name}接过了位置(第${generation}任)`,
-    actors: heir === null ? [seat.npcId] : [seat.npcId, heir.npcId],
-    createdAt: nowMs,
-  });
+  store.appendChronicle(event);
   requireNativeActive?.();
+  apprenticeProof?.captureAfter(nextSeat);
   return {
     succession: { seatId: seat.npcId, generation, heirId: heir === null ? null : heir.npcId },
-    committedXp: origin === undefined ? null : { roomId, seatId: seat.npcId, previousLife: life, currentLife, level, xp },
+    committedXp: origin === undefined && apprenticeProof === undefined ? null :
+      { roomId, seatId: seat.npcId, previousLife: life, currentLife, level, xp },
+  };
+}
+
+/** Pure original chronicle preimage for the existing old handover writer.
+ * The event ID still includes the outgoing lifetime's original birth. */
+function seatHandoverChronicle(seat:NpcRow,life:LifeState,heir:NpcRow|null,nowMs:number):ChronicleRow{
+  const generation=life.generation+1,roomId=seat.roomId;
+  const eventId=`life_${createHash('sha256').update(`${roomId}|${seat.npcId}|${generation}|${life.bornAtMs}|chronicle`).digest('hex').slice(0,16)}`;
+  return {
+    eventId,
+    roomId,
+    era:LIFE_CHRONICLE_ERA,
+    summary:heir===null
+      ? `${seat.name}的在位者到寿,一位学徒接过了位置(第${generation}任)`
+      : `${seat.name}的在位者到寿,${heir.name}接过了位置(第${generation}任)`,
+    actors:heir===null?[seat.npcId]:[seat.npcId,heir.npcId],
+    createdAt:nowMs,
   };
 }
 
 /* 私有结果只表示已在本次写锁里确认当前席本身既活又冷。 */
 const CONFIRMED_COLD_SEAT = Symbol('confirmed-cold-seat');
-type BoundSeatSuccession = SeatHandover | null | typeof CONFIRMED_COLD_SEAT;
+const UNCONFIRMED_MARKED_APPRENTICE_SEAT = Symbol('unconfirmed-marked-apprentice-seat');
+type BoundSeatSuccession = SeatHandover | null | typeof CONFIRMED_COLD_SEAT | typeof UNCONFIRMED_MARKED_APPRENTICE_SEAT;
 
 /** 原普通文件档仍逐候选开原事务；在锁内重读当任、候选及其亲缘证。 */
 function succeedBoundOrdinarySeat(
   store: LivingWorldStore, queued: NpcRow, expected: LifeState, nowMs: number,
   originalExitProjection?: OriginalBornExitProjection,
+  originalApprenticeProjection?: OriginalMarkedApprenticeProjection,
 ): BoundSeatSuccession {
   const skipped = new Set<string>();
   let initialIds: ReadonlySet<string> | undefined;
   for (;;) {
     const attempt: { heirId?: string } = {};
     const proof: { verifyExit?: () => void } = {};
+    type ApprenticeAttempt={native:OriginalMarkedApprenticeSeatProof;warm:OriginalMarkedApprenticeWarmPin};
+    const markedAttempt:{apprentice?:ApprenticeAttempt}={};
+    let result:BoundSeatSuccession;
     try {
       try {
-        return store.atomic<BoundSeatSuccession>(() => {
+        result=store.atomic<BoundSeatSuccession>(() => {
           const seat = store.getNpc(queued.npcId);
           if (seat === null || seat.roomId !== queued.roomId || seat.stage !== 'ADULT' ||
               readBreedState(seat.state).bornAtMs !== undefined) return null;
@@ -367,13 +397,39 @@ function succeedBoundOrdinarySeat(
           /* 已证冲突却无其他候补能交接时留原席；健康空池/纯托管阻塞仍走旧学徒兜底。 */
           if (heir === null && hasColdConflict) return null;
           if (heir !== null) attempt.heirId = heir.npcId;
+          if(heir===null&&originalApprenticeProjection!==undefined&&
+             isRecord(seat.state.life)&&Object.hasOwn(seat.state.life,'nativePersonV1')){
+            const warm=originalApprenticeProjection(seat,life);
+            if(warm!==undefined){
+              const native=pinOriginalMarkedApprenticeSeat(store,seat,seatHandoverChronicle(seat,life,null,nowMs),proof);
+              if(warm===null||native===null||!warm.current())return UNCONFIRMED_MARKED_APPRENTICE_SEAT;
+              // The old actual apprentice handover is about to run. A
+              // failed exit now cannot be mistaken for a new warm person.
+              markedAttempt.apprentice={native,warm};
+              return handOver(store,seat,life,null,nowMs,true,native.requireActive,originalExitProjection,native);
+            }
+          }
           const active = heir === null ? undefined : pinOriginalMarkedSeatHandoverPhase(store, seat.roomId, heir, proof);
           return handOver(store, seat, life, heir, nowMs, true, active, originalExitProjection);
         });
       } finally {
         proof.verifyExit?.();
       }
+      const apprentice=markedAttempt.apprentice;
+      if(apprentice!==undefined){
+        if(result===null||result===CONFIRMED_COLD_SEAT||result===UNCONFIRMED_MARKED_APPRENTICE_SEAT||
+           result.committedXp===null||!apprentice.native.exactIdle('after')||!apprentice.warm.current())
+          throw Error('Original marked apprentice committed image unconfirmed');
+        return {...result,apprenticeWarm:apprentice.warm,apprenticeNative:apprentice.native};
+      }
+      return result;
     } catch (e) {
+      // No earlier actual attempt means the original named predecessor
+      // and its legal pending progress are untouched. After an attempt,
+      // an exact rolled-back old image is harmless, any other unknown holds
+      // just this warm body (and only unknown raw phase uses the old fence).
+      const apprentice=markedAttempt.apprentice;
+      if(apprentice!==undefined&&!apprentice.native.exactIdle('before'))apprentice.warm.hold();
       if (attempt.heirId === undefined || !(e instanceof Error) || e.message !== 'ESCROW_OUTSTANDING') throw e;
       skipped.add(attempt.heirId);
     }
@@ -391,10 +447,11 @@ export function succeedOneSeat(
   store: LivingWorldStore, roomId: string, nowMs: number,
   onCommittedOrdinarySeatXp?: (progress: CommittedOrdinarySeatXp) => void,
   originalExitProjection?: OriginalBornExitProjection,
-  holdsOriginalAdultFinalBite?: (npcId: string) => boolean,
+  holdsOriginalAdultWrite?: (npcId: string) => boolean,
+  originalApprenticeProjection?:OriginalMarkedApprenticeProjection,
 ): SuccessionRecord | null {
   const held = roomId === 'play' && isBoundOrdinaryFileNpcRoom(store,roomId)
-    ? holdsOriginalAdultFinalBite : undefined;
+    ? holdsOriginalAdultWrite : undefined;
   const due: Array<{ row: NpcRow; life: LifeState }> = [];
   for (const row of seatRows(store, roomId)) {
     // Same original named seat only. Another due seat retains its old
@@ -407,11 +464,30 @@ export function succeedOneSeat(
   due.sort((a, b) => ((a.life.bornAtMs + a.life.spanMs) - (b.life.bornAtMs + b.life.spanMs)) || byString(a.row.npcId, b.row.npcId));
   if (isBoundOrdinaryFileNpcRoom(store, roomId)) {
     for (const { row, life } of due) {
-      const result = succeedBoundOrdinarySeat(store, row, life, nowMs, originalExitProjection);
-      if (result === CONFIRMED_COLD_SEAT) continue;
+      const result = succeedBoundOrdinarySeat(store,row,life,nowMs,originalExitProjection,originalApprenticeProjection);
+      if (result === CONFIRMED_COLD_SEAT || result === UNCONFIRMED_MARKED_APPRENTICE_SEAT) continue;
       if (result === null) return null;
       // 只在原外层 atomic 正常返回后同步交件；归档 SAVEPOINT 本身不证明交接已提交。
-      if (result.committedXp !== null) onCommittedOrdinarySeatXp?.(result.committedXp);
+      if (result.committedXp !== null) {
+        if(result.apprenticeWarm!==undefined){
+          try{
+            const native=result.apprenticeNative;
+            if(native===undefined||!native.exactIdle('after')||!result.apprenticeWarm.current())
+              throw Error('Original marked apprentice current image unavailable');
+            let applied=false,stillCommitted=false;
+            try{
+              onCommittedOrdinarySeatXp?.(result.committedXp);
+              applied=result.apprenticeWarm.applied(result.committedXp);
+            }finally{
+              // The original callback may fail or see an unreadable row.
+              // Always recheck actual raw and exact own cold after-image.
+              stillCommitted=native.exactIdle('after');
+            }
+            if(!applied||!stillCommitted)
+              throw Error('Original marked apprentice warm projection unconfirmed');
+          }catch(e){result.apprenticeWarm.hold();throw e;}
+        }else onCommittedOrdinarySeatXp?.(result.committedXp);
+      }
       return result.succession;
     }
     return null;
@@ -433,9 +509,10 @@ export function lifeBeat(
   store: LivingWorldStore, roomId: string, nowMs: number,
   onCommittedOrdinarySeatXp?: (progress: CommittedOrdinarySeatXp) => void,
   originalExitProjection?: OriginalBornExitProjection,
-  holdsOriginalAdultFinalBite?: (npcId: string) => boolean,
+  holdsOriginalAdultWrite?: (npcId: string) => boolean,
+  originalApprenticeProjection?:OriginalMarkedApprenticeProjection,
 ): LifeBeatResult {
-  const backfilled = backfillLives(store, roomId, nowMs, holdsOriginalAdultFinalBite);
+  const backfilled = backfillLives(store, roomId, nowMs, holdsOriginalAdultWrite);
   return { backfilled, succession: succeedOneSeat(store, roomId, nowMs, onCommittedOrdinarySeatXp,
-    originalExitProjection, holdsOriginalAdultFinalBite) };
+    originalExitProjection, holdsOriginalAdultWrite, originalApprenticeProjection) };
 }

@@ -99,7 +99,7 @@ import {
   readOriginalOrdinaryComponentFamilyBasis, type OrdinaryNativeComponentFamilyBasis, type OriginalBornExitProjection,
 } from './npc_breed.ts';
 import type { OrdinaryBornComponentCandidates } from './ordinary_born_component_candidates.ts';
-import { readLifeState, type CommittedOrdinarySeatXp } from './npc_life.ts';
+import { readLifeState, type CommittedOrdinarySeatXp, type OriginalMarkedApprenticeProjection } from './npc_life.ts';
 import {
   NPC_CRAFT_XP, NPC_TICK_HZ, NPC_TICK_MS, createNpcSim, readBrain, seedNpcsFromDefs,
   type ResidentPath, type HotAdultCraftCompletion, type NpcActiveBody, type NpcAgentView, type NpcBrainState, type NpcGuardedThreatRead, type NpcRecipe, type NpcSim, type NpcSimStats, type NpcWorldPort,
@@ -1403,6 +1403,22 @@ export function createNpcLive(
     } catch { return null; }
   };
 
+  /** Warm pin for the same original current marked named predecessor only.
+   * The native original life root independently pins the row/phase. */
+  const originalApprenticeProjection:OriginalMarkedApprenticeProjection=(row,life)=>{
+    try{
+      if(!roster.has(row.npcId))return undefined;
+      const raw=craftConn;
+      if(!originalIncumbentHuntSource||raw===undefined||kidRoster.has(row.npcId)||
+          row.roomId!==roomId||row.stage!=='ADULT'||craftOwner?.()!==true||
+          hotCraftStore.get(base)!==craftPort||!isLazyLivingWorldStoreOf(base,raw)||
+          originalOrdinaryManagedSqlScope(raw)!==null||raw.isTransactionActive?.()!==true||
+          readOriginalNodeSqliteNativeTransactionActive(raw)!==true)return null;
+      const pin=sim.pinOriginalMarkedApprenticeProgress;
+      return pin===undefined?null:pin.call(sim,row,life);
+    }catch{return null;}
+  };
+
   /* 繁衍调度者:只有持久库与 `breed` 两者齐备才建。它拿**未过滤的 `base` 库**(要看见孩子);`residents()` 仍只读原居民那个内核的视图
      (同住 / 亲密度 / 双亲候选 / 健康读口的口径与孩子走动之前相同),孩子由 `kidSim` 带着走。名册回调先进本层(孩子入册),再转给装配层;
      随机流自带一条(种子异或常量),不动内核的 `rng`,缺省时内核逐位不变。 */
@@ -1445,6 +1461,11 @@ export function createNpcLive(
       ...(ordinaryFile ? {
         onCommittedOrdinarySeatXp: (progress: CommittedOrdinarySeatXp) => sim.projectCommittedOrdinarySeatXp(progress),
       } : {}),
+      ...(originalIncumbentHuntSource?{
+        originalApprenticeProjection,
+        holdsOriginalMarkedApprenticeProgress:(npcId:string)=>roster.has(npcId)&&
+          sim.hasUnconfirmedOriginalMarkedApprentice?.(roomId,npcId)===true,
+      }:{}),
       ...(ordinaryFile && nativeDialogue !== undefined && canReadHotCraft !== undefined ? {
         originalExitProjection,
         onCommittedOrdinaryGrowth(ids: readonly string[], growthAtMs: number) {
@@ -1471,7 +1492,8 @@ export function createNpcLive(
       const v = views.get(d.id);
       // Passive display only: retain this held body's last successfully
       // projected position, never read or use its uncertain warm needs.
-      if (v === undefined && sim.hasUnconfirmedOriginalAdultFinalBite?.(roomId,d.id) === true) {
+      if (v === undefined && (sim.hasUnconfirmedOriginalAdultFinalBite?.(roomId,d.id) === true||
+          sim.hasUnconfirmedOriginalMarkedApprentice?.(roomId,d.id) === true)) {
         const previous = cache.find(p => p.id === d.id);
         if (previous !== undefined) return { ...previous };
       }
@@ -1583,6 +1605,8 @@ export function createNpcLive(
     },
     flush(): void {
       if (nativeJamWriteHeld) throw Error('Original native jam writer held; cannot flush NPCs');
+      if(sim.hasUnconfirmedOriginalMarkedApprentice?.(roomId)===true)
+        throw Error('Original marked apprentice held; cannot flush uncertain progress');
       if (nativeAdultFinalBiteHeld || sim.hasUnconfirmedOriginalAdultFinalBite?.(roomId) === true)
         throw Error('Original native adult final bite held; cannot flush an uncertain brain');
       if (nativeChildMealHeld || kidSim.hasUnconfirmedOriginalChildMeal?.(roomId) === true)
