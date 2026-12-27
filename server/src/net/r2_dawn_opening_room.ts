@@ -317,10 +317,11 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       return atSameBucket()&&inspection(state(actor))&&outerBoundary()?result:no('opening-store-unavailable');
     }catch{return no('opening-store-unavailable');}
   }
-  /** Selected original D0's existing bucket, briefing, shift and postal steps.
-   * These old phases are not a second sample, physical parcel or new writer. */
-  function originalEarlyOpening(s:S,command:'inspect-fountain'|'confirm-fountain'|'choose-shift'|'take-post'|'deliver-post',route?:PathChoice) {
-    if(exclusiveConstruction===undefined)return command==='take-post'?takePost(s):command==='deliver-post'?deliverPost(s):plain(s,command,route);
+  /** Selected original D0's existing opening page through the local lamp.
+   * These old phases are not a water pair, physical parcel or new writer. */
+  function originalEarlyOpening(s:S,command:'inspect-fountain'|'confirm-fountain'|'choose-shift'|'take-post'|'deliver-post'|'read-lamp',route?:PathChoice) {
+    if(exclusiveConstruction===undefined)return command==='take-post'?takePost(s):command==='deliver-post'?deliverPost(s):
+      command==='read-lamp'?finishReturn(s,'lamp'):plain(s,command,route);
     if(!outerBoundary())return no('opening-needs-outer-transaction');
     if(!characterDb||!authority.pinOriginalBucketWriter||!hasOriginalNodeSqliteAdapter(db))
       return no('opening-store-unavailable');
@@ -329,7 +330,8 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     try{
       const first=own(s);
       if(!first||first.visit!==0||first.actor!==ownerId)return no('no-current-dawn-seat');
-      const actor=first.actor,site=command==='inspect-fountain'?'bucket':command==='take-post'?'dispatch':command==='deliver-post'?'relay':'briefing';
+      const actor=first.actor,site=command==='inspect-fountain'?'bucket':command==='take-post'?'dispatch':
+        command==='deliver-post'?'relay':command==='read-lamp'?'lamp':'briefing';
       const phase=command==='inspect-fountain'?1:2,prior=phase-1;
       const nativeState=runtime.state,tick=nativeState.meta.tick,frame=world.frame;
       const {grid,fluid}=world,member=runtime.pinNativeDawnPostalActor(roomDb,world,actor);
@@ -456,6 +458,32 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
           return no('opening-store-unavailable');
         const result=view(page,s,current);
         return currentIdle(changes+1)&&postal(actualPage(),4)&&settled(false)&&sameNative(false,changes+1)
+          ?result:no('opening-store-unavailable');
+      }
+      // The genuine local lamp records the original completed shift's
+      // return leg only. Preserve the original postal or workshop route.
+      if(command==='read-lamp'){
+        if(!before||before.phase!==4||before.pending!==null||
+            (before.route!=='postal'&&before.route!=='workshop')||!settled(false))
+          return no('wrong-stage-or-physical-site');
+        const originalRoute=before.route;
+        const lamp=(page:OpeningState|null,step:number)=>
+          page?.phase===step&&page.route===originalRoute&&page.pending===null;
+        if(!currentIdle(changes)||!lamp(actualPage(),4)||!settled(false)||!sameNative(false,changes))
+          return no('opening-store-unavailable');
+        db.transaction(()=>{
+          if(!sameNative(true,changes)||!settled(true)||!lamp(actualPage(),4))
+            throw Error('Changed original Dawn lamp page');
+          if(db.run('UPDATE main.r2_dawn_opening_v1 SET phase=5 WHERE '+pred+
+              ' AND phase=4 AND route IS ? AND pending IS NULL',[...key(actor),originalRoute]).changes!==1||
+              !lamp(actualPage(),5)||!settled(true)||!sameNative(true,changes+1))
+            throw Error('Unconfirmed original Dawn lamp');
+        });
+        const current=currentIdle(changes+1),page=actualPage();
+        if(!current||!page||!lamp(page,5)||!settled(false)||!sameNative(false,changes+1))
+          return no('opening-store-unavailable');
+        const result=view(page,s,current);
+        return currentIdle(changes+1)&&lamp(actualPage(),5)&&settled(false)&&sameNative(false,changes+1)
           ?result:no('opening-store-unavailable');
       }
       const absent=before===null;
@@ -773,7 +801,7 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
     takePost:(s:S)=>originalEarlyOpening(s,'take-post'),
     returnPost:returnOriginalPost,
     deliverPost:(s:S)=>originalEarlyOpening(s,'deliver-post'),
-    readReturnLamp:(s:S)=>finishReturn(s,'lamp'),
+    readReturnLamp:(s:S)=>originalEarlyOpening(s,'read-lamp'),
     keepBookmark:(s:S)=>finishReturn(s,'returnBoard'),
     craftOnBench:craft,
     craftAxe:(s:S,request:unknown)=>bench?.run(s,request,201)??no('ordinary-axe-unavailable'),
