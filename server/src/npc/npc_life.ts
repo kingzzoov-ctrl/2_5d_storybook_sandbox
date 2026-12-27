@@ -221,8 +221,11 @@ function apprenticeOf(roomId: string, seatId: string, generation: number): { tra
  * 缺 `state.life`(或脏值)的席位补初值并写回,一个事务;返回补了谁(升序)。补后固定,重启不改任何人的年龄与寿数。
  * 展开旧 `state` 只覆盖 `life`,不冲掉 `brain`(快脑)与 `breed`(繁衍)。
  */
-export function backfillLives(store: LivingWorldStore, roomId: string, nowMs: number): string[] {
-  const missing = seatRows(store, roomId).filter((r) => readLifeState(r.state) === undefined);
+export function backfillLives(store: LivingWorldStore, roomId: string, nowMs: number,
+  holdsOriginalAdultFinalBite?: (npcId: string) => boolean): string[] {
+  const held = roomId === 'play' && isBoundOrdinaryFileNpcRoom(store,roomId)
+    ? holdsOriginalAdultFinalBite : undefined;
+  const missing = seatRows(store, roomId).filter((r) => held?.(r.npcId) !== true && readLifeState(r.state) === undefined);
   if (missing.length === 0) return [];
   store.atomic(() => {
     for (const r of missing) store.upsertNpc({ ...r, state: withLifeState(r.state, initialLife(roomId, r.npcId, nowMs)) });
@@ -388,9 +391,15 @@ export function succeedOneSeat(
   store: LivingWorldStore, roomId: string, nowMs: number,
   onCommittedOrdinarySeatXp?: (progress: CommittedOrdinarySeatXp) => void,
   originalExitProjection?: OriginalBornExitProjection,
+  holdsOriginalAdultFinalBite?: (npcId: string) => boolean,
 ): SuccessionRecord | null {
+  const held = roomId === 'play' && isBoundOrdinaryFileNpcRoom(store,roomId)
+    ? holdsOriginalAdultFinalBite : undefined;
   const due: Array<{ row: NpcRow; life: LifeState }> = [];
   for (const row of seatRows(store, roomId)) {
+    // Same original named seat only. Another due seat retains its old
+    // ordering, heir, costs, original root and update.
+    if (held?.(row.npcId) === true) continue;
     const life = readLifeState(row.state);
     if (life !== undefined && isLifeDue(life, nowMs)) due.push({ row, life });
   }
@@ -424,7 +433,9 @@ export function lifeBeat(
   store: LivingWorldStore, roomId: string, nowMs: number,
   onCommittedOrdinarySeatXp?: (progress: CommittedOrdinarySeatXp) => void,
   originalExitProjection?: OriginalBornExitProjection,
+  holdsOriginalAdultFinalBite?: (npcId: string) => boolean,
 ): LifeBeatResult {
-  const backfilled = backfillLives(store, roomId, nowMs);
-  return { backfilled, succession: succeedOneSeat(store, roomId, nowMs, onCommittedOrdinarySeatXp, originalExitProjection) };
+  const backfilled = backfillLives(store, roomId, nowMs, holdsOriginalAdultFinalBite);
+  return { backfilled, succession: succeedOneSeat(store, roomId, nowMs, onCommittedOrdinarySeatXp,
+    originalExitProjection, holdsOriginalAdultFinalBite) };
 }
