@@ -893,6 +893,27 @@ function main(): void {
     const c = telegraphCenterOf(handle.store.state, handle.store.localPlayerId);
     return c === null ? null : { x: c.cx, y: c.cy };
   };
+  // A current own pose may be displayed over the deliberately retained old
+  // world. This is a local map-evidence warning, never a collision or action
+  // decision. A missing chunk can also be genuine sparse world data.
+  const footTerrainUnconfirmedNow = (): boolean => {
+    const current = session, owner = desktopCraftWelcome;
+    if (current === null || owner === null || current.state !== 'live' ||
+        current.connectionTerrain.ready !== true || owner.session !== current ||
+        owner.epoch !== current.epoch || craftLabelLink?.firstWelcome !== owner ||
+        owner.roomId !== 'play' || owner.roomId !== handle.store.state.roomId ||
+        owner.actorId !== playerId || owner.actorId !== handle.store.localPlayerId ||
+        handle.store.authorityStale !== false) return false;
+    const me = authoritativeCenter();
+    if (me === null || !Number.isFinite(me.x) || !Number.isFinite(me.y)) return false;
+    const cx = Math.floor(me.x / CHUNK_SIZE), cy = Math.floor(me.y / CHUNK_SIZE);
+    if (!Number.isSafeInteger(cx) || !Number.isSafeInteger(cy) ||
+        cx < -32768 || cx > 32767 || cy < -32768 || cy > 32767) return false;
+    const key = terrainChunkKey(cx, cy), block = current.connectionTerrain.get(key);
+    // Only a real chunk from this welcome, already handed to the existing
+    // renderer, can retire the local warning. No range or empty proof here.
+    return block === undefined || block !== chunkStore.get(key) || chunkStore.dirty().includes(key);
+  };
   const gatherViewBlockAt = (x: unknown, y: unknown): GatherViewBlock | null => {
     const terrain = session?.connectionTerrain;
     if (terrain?.ready !== true) return 'connection';
@@ -2321,6 +2342,7 @@ function main(): void {
         bag, bagCapacity, heldItemId: lastItemId,
         /* ★ WS-FND-485:点放模式开着 ⇒ 手持行补「点地放置中」(`ui/game_hud.ts#heldLineOf`),让人看得出下一次轻点空地会放东西而不是攻击。 */
         placeMode: placeModeOn(tapPlaceMode, lastItemId),
+        footTerrainUnconfirmed: footTerrainUnconfirmedNow(),
         online: st === 'live',
         offlineText: session === null ? '单机模式' : '连接中…',
       }, nowMs());
