@@ -330,7 +330,7 @@ import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, 
    (`docs/DAMAGE-LOOP.md` D2),因为这条判定在仓库里**根本不存在**。 */
 import { losBlocked } from '../world/vision.ts';
 import type { GroundItem, GroundItemTarget, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
-import { DamageKind,originalCrabPinchSerial } from '../mobs/behaviors.ts';
+import { DamageKind,GINGER_ESCAPE_SEC,originalCrabPinchSerial } from '../mobs/behaviors.ts';
 import { ORIGINAL_VALLEY_CRAB_PINCH as VALLEY_PINCH,type OriginalValleyCrabRing }
   from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 /* 玩家 → 生物 方向的伤害管线(task-33 接线)。
@@ -10805,6 +10805,40 @@ export class WorldSim {
     return occupied?.length===1&&occupied[0]?.mobId===life.def.id;
   }
 
+  /** The original GingerImp is fleeing during its authored escape. Keep the
+   * real FSM cast/cooldown and all species actions; its same resolved generic
+   * fallback while actually fleeing is not a damaging species attack. */
+  private isOriginalDessertGingerEscapeFallback(life:MobRuntime,w:WarnGeom):boolean{
+    const {mobHost,physics,campList,campSeats}=this;
+    if(!ordinaryV1TimedSkillLifeWorlds.has(this)||this.roomId!=='play'||this.sizeCells!==512||
+       !this.nativeBasicWildlifeStockRandom||!this.collisionOn||!this.mobsOn||this.nativeObjAt===null||
+       !Number.isSafeInteger(this.frameCount)||this.frameCount<0||!tickDueAtRate(this.frameCount,MOB_AI_RATE_HZ)||
+       this.privateSaltT3T4NoKillSettlement||!campList||campSeats.length!==campList.length||
+       life.def.id!=='mob_ginger_imp'||life.def.biome!=='DESSERT'||life.def.behavior!==MobBehavior.TREASURE_TRICKSTER||
+       !life.alive||!Number.isFinite(life.hp)||life.hp<=0||
+       (life.mem.escaped!==undefined&&life.mem.escaped!==0)||!Number.isFinite(life.mem.escapeTimer)||
+       life.mem.escapeTimer<=0||life.mem.escapeTimer>GINGER_ESCAPE_SEC||
+       life.fsm.flee!==true||life.fsm.homing||life.fsm.id!==life.id||
+       this.mobBiome.get(life.id)!=='DESSERT'||!this.aoi.activeMobs.has(life.id)||this.playerIds.has(life.id)||
+       mobHost.runtimeOf!==MobHost.prototype.runtimeOf||mobHost.runtimeOf(life.id)!==life||
+       mobDefOf(life.id)!==life.def)return false;
+    const body=physics.bodies.get(life.id),cast=life.fsm.telegraph;
+    if(!body||body.id!==life.id||!cast||cast.geom!==w||!cast.fired||!cast.resolved||
+       life.warns.length!==1||life.warns[0]!==w||w.kind!==WarnShape.CIRCLE||w.radius!==1.5||
+       ![life.x,life.y,life.z,body.x,body.y,body.z].every(Number.isFinite)||
+       Math.abs(body.x-life.x)>1e-6||Math.abs(body.y-life.y)>1e-6||
+       this.regionLookup(Math.floor(life.x),Math.floor(life.y))!=='dessert'||
+       !this.mobPlayers.some(p=>!p.afk&&this.playerIds.has(p.id)&&Number.isFinite(p.x)&&Number.isFinite(p.y)))
+      return false;
+    const places=campList.flatMap((camp,i)=>camp.id.startsWith('camp_dessert_')&&camp.region==='dessert'&&
+      camp.biome==='DESSERT'&&camp.x===life.anchorX&&camp.y===life.anchorY?[i]:[]);
+    if(places.length!==1)return false;
+    const index=places[0]!,camp=campList[index]!,own=campSeats[index]?.filter(seat=>seat.id===life.id),seat=own?.[0];
+    return own?.length===1&&seat?.mobId===life.def.id&&
+      campSeats.every((group,i)=>i===index||!group.some(other=>other.id===life.id))&&
+      life.fsm.homeX===camp.x&&life.fsm.homeY===camp.y&&life.fsm.leash===camp.leash;
+  }
+
   private originalValleyCrabBody(life:MobRuntime):DynamicBody|null{
     if(!originalValleyCrabWorlds.has(this)||this.roomId!=='play'||this.sizeCells!==512||
       !this.collisionOn||this.nativeObjAt===null||!this.nativeBasicWildlifeStockRandom||
@@ -11014,7 +11048,7 @@ export class WorldSim {
       const rt = this.mobHost.runtimeOf(t.id);
       if (!rt || !rt.alive) continue;
       for (const w of t.warns) {
-        if (this.isOriginalValleySquirrelFallback(rt,w)) continue;
+        if (this.isOriginalValleySquirrelFallback(rt,w)||this.isOriginalDessertGingerEscapeFallback(rt,w)) continue;
         const serial=originalCrabPinchSerial(rt,w);
         const crab=serial===null?null:this.originalValleyCrabBody(rt);
         if(serial!==null&&crab!==null&&this.rememberOriginalValleyCrabPinch(rt,crab,w,serial))
