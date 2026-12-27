@@ -135,6 +135,9 @@ import { ORIGINAL_TOAST_OVEN, ORIGINAL_TOAST_RELIGHT } from '../../shared/net/or
 import { CHUNK_SIZE, unpackTile } from '../../shared/types/tile.ts';
 import { WORLD_CENTER } from '../../shared/world/overworld.ts';
 import { groundZOf, isFluidBase, isSolidObj } from '../../shared/world/passable.ts';
+import { Landmark } from '../../shared/world/landmarks.ts';
+import { floorSlotOfId } from '../../shared/world/design.ts';
+import { ORDINARY_MEADOW_BOBO_P1 as BOBO_FIRST_COURT } from '../../shared/content/ordinary_meadow_bobo_first_ring.ts';
 
 declare global {
   interface Window {
@@ -1046,6 +1049,41 @@ function main(): void {
     return owner !== null && current?.ordinaryActionViewReady === true &&
       craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
       owner.actorId === handle.store.localPlayerId ? owner : null;
+  };
+  /** Read the original altar before obtaining an offering. Never an action or a combat state receipt. */
+  const originalBoboAltarRead = (): string => {
+    if (!coarsePointer || session === null || session.serverContentClaim !== 'v1-unverified'
+        || jellyAltar === undefined || jellyAltar.bossId !== BOBO_FIRST_COURT.boss
+        || jellyAltar.offeringId !== BOBO_FIRST_COURT.item || jellyAltar.x !== BOBO_FIRST_COURT.x
+        || jellyAltar.y !== BOBO_FIRST_COURT.y) return '';
+    const view = readOriginalBoboPrep(), welcome = originalOvenWelcome(false), { x, y, deckZ, boss } = BOBO_FIRST_COURT;
+    if (welcome === null || view.welcome !== welcome || view.have === null || view.waiting
+        || (view.have[String(BOBO_FIRST_COURT.item)] ?? 0) !== 0) return '';
+    // Do not substitute a prep clue for an existing fight, including retained old stand views.
+    if (handle.store.state.bosses.some((row) => row.id === `boss:${boss}` || row.bossId === boss)
+        || bossList.some((row) => row.bossId === boss)) return '';
+    const actors = handle.store.state.players.filter((row) => row.id === welcome.actorId);
+    if (actors.length !== 1) return '';
+    const me = actors[0]!;
+    if (!(me.hp > 0) || STATE_FLAG_NAMES[me.stateFlag] !== 'NORMAL'
+        || ![me.x, me.y, me.z].every(Number.isFinite) || me.z !== deckZ
+        || Math.hypot(me.x-x, me.y-y) > ALTAR_USE_RANGE) return '';
+    const foot = cellUnder(me), pose = cellUnder(predictor.pos);
+    if (foot.x !== pose.x || foot.y !== pose.y) return '';
+    const tile = (wx: number, wy: number) => {
+      const cx = Math.floor(wx / CHUNK_SIZE), cy = Math.floor(wy / CHUNK_SIZE), key = terrainChunkKey(cx, cy);
+      const block = welcome.session.connectionTerrain.get(key);
+      // Only a block from this welcome already handed to the original map renderer, not an old drawn tile.
+      if (block === undefined || block !== chunkStore.get(key) || chunkStore.dirty().includes(key)) return null;
+      const word = block.tiles[(wy-cy*CHUNK_SIZE)*CHUNK_SIZE+wx-cx*CHUNK_SIZE];
+      return word === undefined ? null : unpackTile(word);
+    };
+    const altar = tile(x,y), feet = tile(foot.x,foot.y);
+    if (altar === null || feet === null || altar.floor !== floorSlotOfId(302) || altar.obj !== Landmark.ALTAR
+        || isFluidBase(altar.base) || groundZOf(altar) !== deckZ
+        || isFluidBase(feet.base) || isSolidObj(feet.obj) || groundZOf(feet) !== me.z) return '';
+    // Fixed authored first-wave instruction, not a statement that a spell is now casting or passage is safe.
+    return '草甸坛｜布丁#734\n首相环：留中空／退外线';
   };
   let jellyOfferPaint: { prompt: GameHudOfferPrompt; bag: GameHudView['bag'] } | null = null;
   const jellyOfferToPaint = (me: { id: string; x: number; y: number } | undefined): GameHudOfferPrompt | undefined => {
@@ -2480,6 +2518,7 @@ function main(): void {
         }),
         offerPrompt: jellyOfferToPaint(meState),
         restPrompt: phoneRest?.read() ?? null,
+        originalBoboAltarRead: originalBoboAltarRead(),
         toast: toastText,
         bag, bagCapacity, heldItemId: lastItemId,
         /* ★ WS-FND-485:点放模式开着 ⇒ 手持行补「点地放置中」(`ui/game_hud.ts#heldLineOf`),让人看得出下一次轻点空地会放东西而不是攻击。 */
