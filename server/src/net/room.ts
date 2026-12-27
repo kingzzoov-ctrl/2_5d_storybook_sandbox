@@ -90,6 +90,7 @@ import {
      (`world_sim.saveToDb` 的第 4 参),本文件只负责「导出」与「读回落账」。 */
   loadPlayerLedger,
   observePlayerLedger,
+  originalNativeBountyBagDelta,
   PLAYER_LEDGER_ITEM_MAX,
   loadPlayerEquipmentState,
   savePlayerLedgers,
@@ -148,6 +149,7 @@ import {
    (`START_PARTY` 写的那份,单例模块)。只读两个导出,不碰它的写口。 */
 import { PartyPhase, endParty, partyStateOf } from './actions/start_party.ts';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { lstatSync } from 'node:fs';
 
 import { lookupActionHandler } from './actions/action_table.ts';
 import { claimOriginalOrchardMillInventory, claimOriginalOrchardKInventory, orchardMillLedgerHash,
@@ -161,7 +163,7 @@ import { bindNativeLongPlayerSnapshotOmission, WorldSim, type NativeBasicWildlif
 import type { NativeStorefront, StorefrontRequest } from '../systems/depot.ts';
 import type { StorefrontActionContext } from './actions/buy_item.ts';
 import type { NativeBrickOverflowReadPort } from './actions/use_alchemy_furnace.ts';
-import { bindOriginalBountyNetActionRead, type OriginalNativeBountyNetCapacityRead }
+import { bindOriginalBountyNetActionRead,type OriginalNativeBountyOwnCold,type OriginalNativeBountyNetCapacityRead }
   from '../quests/native_bounty_recovery.ts';
 import type { NativeToastOvenReadPort, NativeToastOvenRelightPort } from './actions/craft.ts';
 import { ORIGINAL_TOAST_OVEN, originalToastRelightAck, originalToastRelightTagged } from '../../../shared/net/original_toast_oven.ts';
@@ -3195,6 +3197,7 @@ export class RoomRuntime {
       if (!verdict.ok) return { ok: false, code: verdict.code, reason: verdict.reason };
     }
     if (this.status === RoomStatus.CLOSED) return { ok: false, code: 'ROOM_CLOSED', reason: '房间已关闭' };
+    if(this.nativeBountyOwnColdHeld(input.userId))return {ok:false,code:'JOIN_FAILED',reason:'本人悬赏付款结果待核'};
 
     // The trusted adapter can create a fresh member only. In particular it cannot
     // displace a live/offline seat or move it through the reconnect branch.
@@ -5461,6 +5464,7 @@ export class RoomRuntime {
    */
   dispatchAction(actorId: string, action: RoomAction, payload: ActionPayload = {}): ActionOutcome {
     if(!originalOrdinaryPlayFrameMayAdvance(this))return {ok:false,kind:'INVALID',reason:'当前存档结果待核，不要重做'};
+    if(this.nativeBountyOwnColdHeld(actorId))return {ok:false,kind:'INVALID',reason:'本人悬赏付款结果待核，不要重做'};
     /* ★ WS-FND-135(P2):**单帧动作预算** —— 修前 `MAX_ACTIONS_PER_TICK` 在全仓
        只有一处声明(以及注释里的引用),**没有任何执行点**:一帧内多连接连发
        多少条动作就执行多少条,没有兜底。这里把它变成真正的闸:
@@ -6387,6 +6391,7 @@ export class RoomRuntime {
    */
   applyAttack(userId: string, claimedBonus = 0, mobId?: string, useSkill = false): Verdict {
     if(!originalOrdinaryPlayFrameMayAdvance(this))return {allowed:false,worldRejected:true};
+    if(this.nativeBountyOwnColdHeld(userId))return {allowed:false,worldRejected:true};
     /* ★ WS-FND-135(P3):**只判定、不提交**冷却水位 —— 提交推迟到「真的结算了」
        的那一刻(见本方法尾部)。修前第一行就把 `lastAttackTick` 推到当前 tick,
        于是「没有世界 / 报文没带 mobId / 世界回 `NO_SKILL` / 超射程」这四种
@@ -6614,6 +6619,7 @@ export class RoomRuntime {
     userId: string,
     input: { ops: readonly InventoryOp[] },
   ): ReturnType<AntiCheatRoom['inventory']> {
+    if(this.nativeBountyOwnColdHeld(userId))return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     const craft = this.craftInventoryInputs.get(input);
     if (craft !== undefined && craft.actorId !== userId) throw new Error('CRAFT inventory basis belongs to another actor');
     const seat = this.members.get(userId);
@@ -6742,6 +6748,16 @@ export class RoomRuntime {
     return local;
   }
 
+  /** Process-local hold of the actual native file/room's affected actor.
+   * Leave and safe movement remain possible; no later action/asset export
+   * may silently turn that payment's uncertain warm state into new assets. */
+  private readonly nativeBountyOwnColdHolds=new Map<string,{host:WorldSim;db:SqliteDb}>();
+  private nativeBountyOwnColdHeld(actor:string):boolean{
+    const original=this.nativeBountyOwnColdHolds.get(actor);
+    return original!==undefined&&nativeV1PickupRooms.get(this)===original&&
+      this.db===original.db&&this.worldSaveHost===original.host;
+  }
+
   /** Private, original native BOUNTY_BOARD turn-in preflight only. The
    * ordinary player's real room counts AND persisted item baseline must fit
    * both old AC legs. It cannot grant a reward or a new settlement root. */
@@ -6854,7 +6870,129 @@ export class RoomRuntime {
             raw.get('PRAGMA main.data_version',[])?.data_version === data && current(true);
         } catch { return false; }
       };
-      return {raw,room:this.id,actor:actorId,fits};
+      // A genuine accepted own original order invokes this only before
+      // the NPC atomic. Do not nest an asset save or normalize a bad old
+      // bag on the strength of a warm count.
+      const checkpoint:NonNullable<OriginalNativeBountyNetCapacityRead['checkpoint']>=(delivery,reward,nowMs)=>{
+        try{
+          const safe=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
+          if(!current(false)||!saved.knownDepartureBagBasis||this.questUnread.has(actorId)||
+             this.ordinaryUnreadableQuestFiles.get(actorId)===db||!safe(nowMs)||host.sizeCells!==512||
+             this.saveLedgerTrackNow!==RoomRuntime.prototype.saveLedgerTrackNow||
+             host.saveLedgerTrackToDb!==WorldSim.prototype.saveLedgerTrackToDb||
+             host.exportPlayerSnapshots!==WorldSim.prototype.exportPlayerSnapshots)return undefined;
+          const bag=this.itemCounts.get(actorId),fluid=host.fluid;
+          if(!bag)return undefined;
+          const readWarm=()=>{
+            const total=this.inventoryTotals.get(actorId),counts=new Map<number,number>();
+            if(this.itemCounts.get(actorId)!==bag||!safe(total)||bag.size===0)return undefined;
+            for(const[id,n] of bag){
+              if(!safe(id)||id===0||!safe(n))return undefined;
+              if(n>0)counts.set(id,n);
+            }
+            return counts.size<=PLAYER_LEDGER_ITEM_MAX&&
+              [...counts.values()].reduce((sum,n)=>sum+n,0)===total?{counts,total}:undefined;
+          };
+          const preWarm=readWarm();
+          if(!preWarm||preWarm.total===0||(preWarm.counts.get(delivery.itemId)??0)<delivery.count)return undefined;
+          const sameWarm=(expected:{counts:ReadonlyMap<number,number>;total:number})=>{
+            const actual=readWarm();
+            return actual!==undefined&&actual.total===expected.total&&actual.counts.size===expected.counts.size&&
+              [...expected.counts].every(([id,n])=>actual.counts.get(id)===n);
+          };
+          const main=raw.all('PRAGMA database_list',[]).filter(r=>r.name==='main'&&r.seq===0),file=main[0]?.file;
+          if(main.length!==1||typeof file!=='string'||!file||file===':memory:')return undefined;
+          const stat=lstatSync(file,{bigint:true}),data=raw.get('PRAGMA main.data_version',[])?.data_version;
+          if(!stat.isFile()||stat.nlink!==1n||!safe(data))return undefined;
+          const physical=(active:boolean)=>{
+            if(!current(active)||host.fluid!==fluid||!ordinaryFinaleTownNativeUsers(raw,file,active)||
+               raw.get('PRAGMA main.data_version',[])?.data_version!==data)return false;
+            const at=lstatSync(file,{bigint:true});
+            return at.isFile()&&at.nlink===1n&&at.dev===stat.dev&&at.ino===stat.ino&&host.fluid===fluid&&current(active);
+          };
+          const ownRow=()=>{
+            const rows=raw.all('SELECT id,inventory_json,updated_at FROM main.users WHERE id=?',[actorId]),r=rows[0];
+            return rows.length===1&&r?.id===actorId&&typeof r.inventory_json==='string'&&safe(r.updated_at)
+              ?{json:r.inventory_json,stamp:r.updated_at}:undefined;
+          };
+          if(!physical(false))return undefined;
+          const initial=ownRow(),prior=observePlayerLedger(db,actorId),again=ownRow();
+          if(!initial||!again||initial.json!==again.json||initial.stamp!==again.stamp||
+             (prior.kind!=='canonical-positive'&&prior.kind!=='canonical-empty'&&prior.kind!=='uninitialized')||
+             !physical(false)||!sameWarm(preWarm))return undefined;
+          const rawIdleOrFence=()=>{
+            let idle=false;
+            try{idle=readOriginalNodeSqliteNativeTransactionActive(raw)===false&&raw.isTransactionActive?.()===false;}
+            catch{/* No idle proof. */}
+            if(!idle){
+              try{if(canFenceOriginalOrdinaryNpcJamConnection(raw))fenceOriginalOrdinaryNpcJamConnection(raw);}
+              catch{/* Still not a confirmed idle connection. */}
+            }
+            return idle;
+          };
+          const beforeCount=this.ledgerTrackCount,oldReport=this.lastLedgerTrackReport,reason='native-bounty-own-cold';
+          let checkpointSaved=false;
+          try{checkpointSaved=this.saveLedgerTrackNow(reason);}
+          finally{if(!rawIdleOrFence())checkpointSaved=false;}
+          if(!checkpointSaved||!physical(false)||!sameWarm(preWarm))return undefined;
+          const report=this.lastLedgerTrackReport,stamp=this.lastLedgerTrackAt;
+          if(!report||report===oldReport||this.ledgerTrackCount!==beforeCount+1||report.reason!==reason||
+             report.tick!==tick||!safe(stamp)||report.ledgerSaved<1||
+             report.systemsRow!==1||report.runtimeRow!==1||report.chunksSaved!==report.dirtyChunks||
+             report.totalChunks!==grid.chunks.size||![0,1].includes(report.worldStateRow)||
+             [...grid.chunks.values()].some(c=>c.isSaveDirty()))return undefined;
+          // Other old actor rows may legitimately be skipped by the old
+          // writer. This actual own positive bag is included and proven
+          // below; never use the room's generic report as its own receipt.
+          const schema=raw.get('PRAGMA main.schema_version',[])?.schema_version,before=ownRow();
+          const sys=raw.get('SELECT saved_at FROM main.room_systems_state WHERE room_id=?',[this.id]);
+          const run=raw.get('SELECT saved_at FROM main.room_runtime_state WHERE room_id=?',[this.id]);
+          const world=raw.get('SELECT seed,size_cells,frame,updated_at,fluid_blob FROM main.room_world_state WHERE room_id=?',[this.id]);
+          const existingWater=world?.fluid_blob instanceof Uint8Array||
+            (world?.fluid_blob===null&&report.worldStateRow===0&&fluid.width===512&&fluid.height===512&&
+             fluid.amount.length===512*512&&fluid.amount.every(n=>n===0));
+          if(!safe(schema)||!before||before.stamp!==stamp||sys?.saved_at!==stamp||run?.saved_at!==stamp||
+             !world||world.seed!==host.worldSeed||world.size_cells!==512||!safe(world.frame)||world.frame>frame||
+             !safe(world.updated_at)||!existingWater||
+             (report.worldStateRow===1&&(world.frame!==frame||world.updated_at!==stamp))||
+             !physical(false)||!sameWarm(preWarm))return undefined;
+          const draft=originalNativeBountyBagDelta(before.json,preWarm.counts,preWarm.total,delivery,reward);
+          if(!draft)return undefined;
+          const afterStamp=Math.max(stamp,nowMs);
+          let staged=false;
+          const known=(active:boolean)=>physical(active)&&
+            raw.get('PRAGMA main.schema_version',[])?.schema_version===schema&&physical(active);
+          const matches:OriginalNativeBountyOwnCold['matches']=(image,active)=>{
+            try{
+              if(!known(active))return false;
+              const actual=ownRow(),expected=image==='before'?before:{json:draft.json,stamp:afterStamp};
+              return actual!==undefined&&actual.json===expected.json&&actual.stamp===expected.stamp&&known(active);
+            }catch{return false;}
+          };
+          const warm:OriginalNativeBountyOwnCold['warm']=image=>{
+            try{
+              const phase=readOriginalNodeSqliteNativeTransactionActive(raw);
+              return typeof phase==='boolean'&&known(phase)&&sameWarm(image==='before'?preWarm:draft)&&known(phase);
+            }catch{return false;}
+          };
+          if(!matches('before',false)||!warm('before'))return undefined;
+          return Object.freeze({matches,warm,rawIdleOrFence,hold:()=>{
+            // Only the original attempted payment can call this after its
+            // combined outcome/rollback is genuinely unconfirmed.
+            this.nativeBountyOwnColdHolds.set(actorId,native);
+            rawIdleOrFence();
+          },stage(){
+            if(staged||!matches('before',true)||!warm('after'))throw Error('NATIVE_BOUNTY_OWN_COLD_STAGE_UNCONFIRMED');
+            // The actual original NPC atomic already holds the native write
+            // root; no Db.transaction, second checkpoint or new row here.
+            staged=true;
+            const changed=raw.run('UPDATE main.users SET inventory_json=?,updated_at=? WHERE id=? AND inventory_json=? AND updated_at=?',
+              [draft.json,afterStamp,actorId,before.json,before.stamp]).changes;
+            if(changed!==1||!matches('after',true)||!warm('after'))throw Error('NATIVE_BOUNTY_OWN_COLD_POSTIMAGE_UNCONFIRMED');
+          }});
+        }catch{return undefined;}
+      };
+      return {raw,room:this.id,actor:actorId,fits,checkpoint};
     } catch { return undefined; }
   }
 
@@ -7759,6 +7897,7 @@ export class RoomRuntime {
     const finaleTown = asset ? this.ordinaryFinaleTownRoot() : undefined;
     if (asset) for (const userId of this.departedOrdinaryPersonalLedgers.keys()) ids.add(userId);
     for (const userId of ids) {
+      if(this.nativeBountyOwnColdHeld(userId))continue;
       const departed = asset && !this.members.has(userId) ? this.departedOrdinaryPersonalLedgers.get(userId) : undefined;
       let retry: ReturnType<RoomRuntime['inspectDepartedOrdinaryPersonalLedger']> = undefined;
       if (departed !== undefined) {
