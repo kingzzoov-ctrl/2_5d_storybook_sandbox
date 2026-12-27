@@ -1,17 +1,22 @@
-/** Independently selected, new private first-chapter file. No default caller. */
+/** Independent private Orchard allocations. Neither stamp is an entry or a resume. */
 import {
   allocateFreshOriginalOrchardChapterNativeSqlite,type SqlConnection,
 } from '../db/driver.sqlite.ts';
 import { lstatSync } from 'node:fs';
 
 const brand=Symbol('new native Orchard chapter-only allocation');
+const localKBrand=Symbol('new native Orchard personal local K allocation');
 export interface FreshOrchardChapterAllocation {readonly [brand]:true}
+export interface FreshOrchardPersonalLocalKAllocation {readonly [localKBrand]:true}
 type Trust=Readonly<{ownerId:string;current(active:boolean):boolean;pristine(active:boolean):boolean}>;
-const records=new WeakMap<FreshOrchardChapterAllocation,{raw:SqlConnection;trust:Trust;claimed:boolean}>();
+type Issued={raw:SqlConnection;trust:Trust;claimed:boolean};
+type FreshOwner=Readonly<{id:string;displayName:string;nowMs:number}>;
+const records=new WeakMap<FreshOrchardChapterAllocation,Issued>();
+const localKRecords=new WeakMap<FreshOrchardPersonalLocalKAllocation,Issued>();
+const localKSources=new WeakSet<SqlConnection>();
 
-/** Reuse the local exclusive engine in its selected native phase mode.
- * The public result stays this original private Orchard stamp, never terrain/W0. */
-export function allocateFreshOrchardChapterSqlite(directory:string,owner:Readonly<{id:string;displayName:string;nowMs:number}>){
+/** Reuse the physical native engine, not either product selection. */
+function freshOriginalOrchardFile(directory:string,owner:FreshOwner){
   const {db,current:originalNative}=allocateFreshOriginalOrchardChapterNativeSqlite(directory,owner),raw=db.connection();
   try{
     function current(active:boolean){
@@ -42,14 +47,36 @@ export function allocateFreshOrchardChapterSqlite(directory:string,owner:Readonl
         catch{return false;}
       },
     });
-    const stamp:FreshOrchardChapterAllocation=Object.freeze({[brand]:true as const});
-    records.set(stamp,{raw,trust,claimed:false});
-    return Object.freeze({db,allocation:stamp});
+    return {db,raw,trust};
   }catch(e){try{db.close();}catch{/* Preserve original refusal. */}throw e;}
 }
-export function claimFreshOrchardChapterAllocation(stamp:FreshOrchardChapterAllocation,raw:SqlConnection):Trust|null{
-  const row=records.get(stamp);
+/** Original #845 chapter-only stamp. Never accepted by the Local K host. */
+export function allocateFreshOrchardChapterSqlite(directory:string,owner:FreshOwner){
+  const {db,raw,trust}=freshOriginalOrchardFile(directory,owner);
+  const stamp:FreshOrchardChapterAllocation=Object.freeze({[brand]:true as const});
+  records.set(stamp,{raw,trust,claimed:false});
+  return Object.freeze({db,allocation:stamp});
+}
+
+export function allocateFreshOrchardPersonalLocalKSqlite(directory:string,owner:FreshOwner){
+  const {db,raw,trust}=freshOriginalOrchardFile(directory,owner);
+  const stamp:FreshOrchardPersonalLocalKAllocation=Object.freeze({[localKBrand]:true as const});
+  localKRecords.set(stamp,{raw,trust,claimed:false});
+  localKSources.add(raw);
+  return Object.freeze({db,allocation:stamp});
+}
+
+function claim(row:Issued|undefined,raw:SqlConnection):Trust|null{
   if(!row||row.raw!==raw||row.claimed||!row.trust.pristine(false))return null;
   row.claimed=true;
   return row.trust;
+}
+export function claimFreshOrchardChapterAllocation(stamp:FreshOrchardChapterAllocation,raw:SqlConnection):Trust|null{
+  return claim(records.get(stamp),raw);
+}
+export function claimFreshOrchardPersonalLocalKAllocation(stamp:FreshOrchardPersonalLocalKAllocation,raw:SqlConnection):Trust|null{
+  return claim(localKRecords.get(stamp),raw);
+}
+export function isFreshOrchardPersonalLocalKSource(raw:SqlConnection):boolean{
+  return localKSources.has(raw);
 }
