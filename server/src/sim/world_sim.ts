@@ -4539,7 +4539,12 @@ export class WorldSim {
     /** 段数 = `planSkillHits` 的结算帧数(例:715 三连散射 = 3,716 箭雨 = 6)。 */
     const segments = Math.max(1, tickScheduleSec.length);
     const kind = opts.kind ?? this.damageKindOf(weapon);
-    const fromDeg = opts.fromDeg ?? this.facingOf(playerId);
+    /* 怪物侧按「从怪指向来袭者」的方位分正背面(`mobs/behaviors.ts`)。房间层出手不传方向,缺省值要按双方位置算:
+     * 玩家自己的朝向是另一个意思,服务端也没有给玩家刚体写它的地方(读出来是 0),拿它顶替会让正面减伤与站位脱钩。
+     * 两者重叠时没有方位可言,按正面算(与发条骑士的站位算法一致)。 */
+    const striker = this.physics.bodies.get(playerId);
+    const fromDeg = opts.fromDeg ?? (striker === undefined ? this.facingOf(playerId)
+      : striker.x === rt.x && striker.y === rt.y ? rt.facingDeg : angleToDeg(rt.x, rt.y, striker.x, striker.y));
 
     /* ★ 第七轮 P2:**倍率为 0 的辅助技不落伤害**。
        `computeDamage` 第 6 步的 `Math.max(MIN_DAMAGE, …)` 会把 0 抬成 1 点,
