@@ -31,6 +31,8 @@
 
 本人在原 K 干脚 (34,10)，实际原渡工到岗且现在包仍吻合第二磨真后包时，服务器内部 `internal.orchardPersonalLocalK.handoff(s,jRequest,kRequest)` 才移交本批两份 #163 至原本地托管，保原一粒 #123 和其余物资；不据此宣称后续新种源。原 K 托管确认后另在真实后续帧、同访在原脚与渡工处调用 `sealAtK(s,kRequest,sealRequest)`，只追加原干封行，不动包或货。原收条、干封的 `readOwnCustody`／`readOwnDrySeal` 和不明结果的 `reconcileCustody`／`reconcileDrySeal` 沿用原核账，不重付、不盖第二次、不推出运输或第五段。未交或未封可按原已知安全结档离场；真实不明保原停写。独立 World、Economy、Quest 静审通过，未安装、未启用或运行，待整链联验。
 
+[#1063](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1063) 已合，仅该明选同档 `retire` 增补原生暂态保护：原有交托等未决、物化／转房／结档中、结果未知、任一原房仍有实际成员或世界登记玩家、本人原投影／刚体／生命状态尚未确认无存时，保留原运行时，不把空的已发布身体索引当成安全退役。原已知空房及原 `closeVacant` 保存关停步骤不改，其他版本不改。World、Quest 独立静审通过；未运行或联验。
+
 ### Confirmed stroke after disconnection
 
 If SQLite has committed but the original shaft has not yet been published, the retired connection still identifies the staged load. Only the verified current holder of that same visit or the permanent-revocation cleanup path can finish it. The [product owner](../server/src/net/r2_orchard_native_mill_product.ts) checks the pinned receipt, cold bag and unchanged original live plan before authorizing that one synchronous shaft publication. The [shaft](../server/src/net/r2_orchard_mills.ts) still checks the actual original operator. A changed body or bag keeps the three-room writer paused.
