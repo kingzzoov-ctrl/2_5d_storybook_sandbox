@@ -842,7 +842,14 @@ export class UiOverlay {
     ctx.fillStyle = '#fff';
     ctx.fillText(hpBarText(Math.round(s.boss.hp), s.boss.baseHp), L.x + 6, L.y + 3);
     ctx.fillStyle = C.dim;
-    if (s.boss.phaseName !== '') ctx.fillText(s.boss.phaseName, L.x + L.width - 180, L.y + 3);
+    if (s.boss.phaseName !== '') {
+      if (labels) ctx.fillText(s.boss.phaseName, L.x + L.width - 180, L.y + 3);
+      else {
+        /* 窄屏血条放不下「血量 + 阶段名」两段字:固定偏移会叠在血量数字上,阶段名挪到名字那一行靠右。 */
+        ctx.textAlign = 'right';
+        ctx.fillText(s.boss.phaseName, box.x + box.w - pad, box.y + 4);
+      }
+    }
     ctx.restore();
   }
 
