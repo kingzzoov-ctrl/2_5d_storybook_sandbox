@@ -12,7 +12,9 @@ import { ClientChunkStore } from '../client/src/net/chunk_store.ts';
 import { createFirstPickTrail, trailCells, type TrailInput } from '../client/src/ui/first_pick_trail.ts';
 import { screenToMap } from '../client/src/stage/assembly_math.ts';
 import { craftRows, craftTap } from '../client/src/ui/craft_panel.ts';
-import { mainlineAccepts, onCraft } from '../server/src/quests/mainline.ts';
+import { placeTap } from '../client/src/ui/place_tap.ts';
+import { cellInFront } from '../client/src/net/action_target.ts';
+import { mainlineAccepts, onCraft, onPlace } from '../server/src/quests/mainline.ts';
 import { panelViewOf, receiptFactsOf } from '../client/src/ui/npc_panel_shell.ts';
 import { after as gateAfter, afterEach as gateAfterEach } from 'node:test';
 
@@ -215,4 +217,82 @@ test('a same-frame carpenter exchange needs its own valid receipt when acceptanc
   route.observeTurnIn(welcome,receipt);assert.match(route.read(v)!.hud.text,/改地水渠木铲/);
   route.reset(v.bag,v.ledger,v.npcs);
   assert.equal(route.read({...v,bag:bagOf(2,true,0,1),npcs:[npc],ledger:new Map([[npc.id,2]])}),null);
+});
+
+test('step three uses one more pine and the actual place button cell, without dropping the shovel',()=>{
+  const store=chunks(), route=createFirstPickTrail(), v=base(store);
+  const welcome={};
+  v.ownNpcWelcome=welcome;v.ledger=new Map([[npc.id,1]]);v.me={x:243.5,y:212.5};
+  route.read(v);
+  v.ledger=new Map([[npc.id,2]]);v.bag=bagOf(2,true,0,1);v.craftTool=true;
+  assert.match(route.read(v)!.hud.text,/木铲/);
+  v.craftTool=false;
+  const tools=[...bagOf(0,true),{id:205,count:1}];
+  v.bag=tools;
+  assert.equal(route.read(v),null,'还没有第 3 步');
+  const front={x:243,y:211};
+  v.buildWall={held:205,front};
+  assert.deepEqual(route.read(v)?.gather,front);
+  removeObject(store,front.x,front.y);
+  v.bag=[...bagOf(1,true),{id:205,count:1}];
+  assert.match(route.read(v)!.hud.text,/合成.*暖松原木圆墙/);
+  const tap=craftTap(351,{'101':1});
+  assert.ok(tap.send);
+  v.bag=[...tools,{id:351,count:1}];
+  const pick=route.read(v)!;
+  assert.equal(pick.gather,null);assert.match(pick.hud.text,/底栏选/);
+  assert.doesNotMatch(pick.hud.text,/「放置」/);
+  assert.equal(route.read({...v,ownNpcWelcome:{}}),null);
+  assert.equal(route.read({...v,buildWall:null}),null,'切换到出发步骤');
+  const session={epoch:1,mainlineFrames:2,state:'live',connectionTerrain:store,ordinaryActionViewReady:true};
+  const owner={session,epoch:1,actorId:'a'};
+  const src=readFileSync(new URL('../client/src/main.ts',import.meta.url),'utf8');
+  const begin=src.indexOf('const currentTouchCraftWelcome = '),end=src.indexOf('const jellyAltar = ',begin);
+  const read=new Function('session','desktopCraftWelcome','craftLabelLink','handle','stepsAtWelcome','mainlineView',
+    'firstPick','authoritativeCenter','playerId','npcList','npcQuestProgress','bag','npcPromptWelcome',
+    'lastItemId','cellInFront','facing','nearbyNpc',
+    stripTypeScriptTypes(src.slice(begin,end))+';return firstPickNow();');
+  const me=v.me,facing={dx:0,dy:-1};
+  const send=placeTap({me,facing,heldItemId:351,connected:true});
+  assert.ok(send.send);assert.deepEqual(send.cell,front);
+  assert.equal(mainlineAccepts('place',onPlace(send.request.itemId)),true);
+  const build=read(session,owner,{firstWelcome:owner},{store:{localPlayerId:'a'}},1,
+    {step:3,stepId:'place',done:false},{read:(v:TrailInput)=>v.buildWall},()=>me,'a',[],v.ledger,v.bag,
+    ()=>welcome,351,cellInFront,facing,()=>null);
+  assert.deepEqual(build,{held:351,front:send.cell});
+  v.buildWall=build;
+  assert.match(route.read(v)!.hud.text,/左上↖.*「放置」/);
+  assert.match(route.read({...v,me:{x:243.5,y:212.1}})!.hud.text,/太近/);
+  assert.match(route.read({...v,chunks:new ClientChunkStore()})!.hud.text,/还没收到/);
+  assert.match(route.read({...v,chunks:chunks()})!.hud.text,/不是空地/);
+  for(const [dx,dy,arrow] of [[-1,0,'↗'],[1,0,'↙'],[0,-1,'↖'],[0,1,'↘']] as const){
+    const out=placeTap({me,facing:{dx,dy},heldItemId:351,connected:true,placementReady:true});
+    assert.ok(out.send);
+    const hint=route.read({...v,buildWall:{held:351,front:out.cell}});
+    assert.ok(hint?.hud.text.includes(arrow),hint?.hud.text);
+  }
+});
+
+test('neither touch nor keyboard can place using the retained render pose and item before sync',()=>{
+  const src=readFileSync(new URL('../client/src/main.ts',import.meta.url),'utf8');
+  const start=src.indexOf('placeView: () => ({'),end=src.indexOf('sendAction: (req)',start);
+  assert.ok(start>0 && end>start);
+  const sent:unknown[]=[];
+  const session={state:'live',ordinaryActionViewReady:false,sendAction:(req:unknown)=>sent.push(req)};
+  const me={id:'a',x:13.5,y:15.5}, facing={dx:1,dy:0};
+  const view=new Function('session','handle','lastItemId','facing','return ({'+src.slice(start,end)+'}).placeView;')(
+    session,{store:{state:{players:[me]},localPlayerId:'a'}},351,facing);
+  const first=src.indexOf("if (spec.action === 'PLACE_BLOCK' && !session.ordinaryActionViewReady)");
+  const last=src.indexOf('const input = new InputSource()',first);
+  assert.ok(first>0 && last>first);
+  const q=new Function('session','spec','lastItemId','cell','ev','facingLabel','facing',
+    'let lastAction;'+src.slice(first,src.lastIndexOf('\n  });',last)));
+  const press=()=>q(session,{action:'PLACE_BLOCK',label:'放置'},351,cellInFront(me,facing),
+    {key:'q',preventDefault(){}},()=>'',facing);
+  const wait=placeTap(view());
+  assert.ok(!wait.send && wait.reason.includes('同步'));
+  press();assert.equal(sent.length,0);
+  session.ordinaryActionViewReady=true;
+  const fresh=placeTap(view());assert.ok(fresh.send);
+  press();assert.deepEqual(sent,[fresh.request]);
 });

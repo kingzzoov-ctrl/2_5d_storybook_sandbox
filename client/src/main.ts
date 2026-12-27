@@ -1038,11 +1038,14 @@ function main(): void {
     const terrain = session?.connectionTerrain;
     if (terrain === undefined) return null;
     const me = authoritativeCenter();
+    const freshStep = currentTouchCraftWelcome() !== null && session?.state === 'live' &&
+      session.mainlineFrames > stepsAtWelcome && mainlineView?.done === false ? mainlineView : null;
     return firstPick.read({ live: terrain.ready, playerId, me,
       npcs: npcList, ledger: npcQuestProgress, bag, chunks: terrain,
       ownNpcWelcome: session?.ordinaryActionViewReady === true ? npcPromptWelcome() : null,
-      craftTool: currentTouchCraftWelcome() !== null && session?.state === 'live' && session.mainlineFrames > stepsAtWelcome &&
-        mainlineView?.step === 2 && mainlineView.stepId === 'craft' && mainlineView.done === false,
+      craftTool: freshStep?.step === 2 && freshStep.stepId === 'craft',
+      buildWall: freshStep?.step === 3 && freshStep.stepId === 'place' && me !== null
+        ? { held: lastItemId, front: cellInFront(me, facing) } : null,
       talkTarget: me === null ? null : nearbyNpc(npcList, me.x, me.y)?.id ?? null });
   };
   const jellyAltar = ALTAR_PLACES.find((p) => p.offeringId === 734 && p.bossId === 'boss_jelly_king');
@@ -1641,6 +1644,7 @@ function main(): void {
     status: () => actionEntry.status,
     placeView: () => ({
       connected: session !== null && session.state === 'live',
+      placementReady: session?.ordinaryActionViewReady === true,
       me: handle.store.state.players.find((p) => p.id === handle.store.localPlayerId) ?? null,
       facing, heldItemId: lastItemId,
     }),
@@ -2665,6 +2669,12 @@ function main(): void {
        而不是"手上那件":快照的 `heldItemId` 目前恒 0(没有装备槽),
        而拆一块 / 捡一件都会把 id 回给我们 ⇒ 那是唯一"玩家确实持有过"的真值来源。
        一件都没有时**如实说**,不发一个注定被拒的报文。 */
+    // Welcome can precede this connection's own FULL and inventory.
+    // A retained rendering is never sufficient for a keyboard placement.
+    if (spec.action === 'PLACE_BLOCK' && !session.ordinaryActionViewReady) {
+      lastAction = '放置 ✗ 人物和背包尚未同步，请稍后再试';
+      return;
+    }
     const needItem = spec.action === 'PLACE_BLOCK' || spec.action === 'DROP_ITEM'
       || spec.action === 'PICKUP_ITEM';
     /* 拾取不带 itemId、也不要求「最近物品」:服务端捡离玩家最近的那一件

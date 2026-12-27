@@ -16,6 +16,8 @@ import { ACTION_KEYS, cellInFront, type Cell, type Facing } from '../net/action_
 export interface PlaceView {
   /** 会话是否已连上服务端。 */
   connected: boolean;
+  /** False while the new connection has only old render data (front placement). */
+  placementReady?: boolean;
   /** 本机玩家的权威位置;快照里还没有自己时为 `null`。 */
   me: { x: number; y: number } | null;
   /** 当前朝向(与键盘 Q 共用同一份 `facing`)。 */
@@ -52,6 +54,8 @@ function gateOf(
 
 export function placeTap(view: PlaceView): PlaceTapOutcome {
   const spec = ACTION_KEYS.q;
+  if (view.connected && view.placementReady === false)
+    return { send: false, reason: '放置 ✗ 人物和背包尚未同步，请稍后再点' };
   const gate = gateOf(spec.label, view.connected, view.me, view.heldItemId);
   if (typeof gate === 'string') return { send: false, reason: gate };
   const cell = cellInFront(gate, view.facing);
