@@ -279,8 +279,13 @@ export function bindSaltT3NativeOutlet<S extends object>(handle:PreparedSaltT3Ou
         const a=access(s,'read');if(!a)return deny('no-original-private-salt-t3-read-owner');
         if(work.phase==='unknown')return work.faultRequest===request||work.repairRequest===request?pending:deny('no-own-private-salt-t3-result');
         if(work.phase==='unasked'||!sameOwner(a.point,work.fault))return deny('no-own-private-salt-t3-result');
-        if(request===work.fault.request)return faultView(work.fault);
-        return work.phase==='restored'&&request===work.repair.request?repairedView(work):deny('no-own-private-salt-t3-result');
+        // These are the actual earlier same-visit receipts, not current
+        // water observations. Keep the old act/replay outputs untouched.
+        if(request===work.fault.request)return Object.freeze({...faultView(work.fault),
+          recordScope:'same-visit-local-history' as const,laterRepairRecorded:work.phase==='restored'});
+        return work.phase==='restored'&&request===work.repair.request?
+          Object.freeze({...repairedView(work),recordScope:'same-visit-local-history' as const}):
+          deny('no-own-private-salt-t3-result');
       }catch{return deny('private-salt-t3-read-unavailable');}
       finally{busy=false;}
     },
