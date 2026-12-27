@@ -15,11 +15,11 @@ import { canFenceOriginalOrdinaryNpcJamConnection,fenceOriginalOrdinaryNpcJamCon
   from '../db/driver.sqlite.ts';
 import { checksumOf,readSchemaSql,readWorldPersistenceSql,unpackChunkBlob,
   MIGRATION_BASELINE_NAME,MIGRATION_BASELINE_VERSION,WORLD_PERSISTENCE_MIGRATION_NAME,
-  WORLD_PERSISTENCE_MIGRATION_VERSION,ordinaryFinaleTownNativeUsers,RoomStatus } from '../db/repo.ts';
+  WORLD_PERSISTENCE_MIGRATION_VERSION,ordinaryFinaleTownNativeUsers,RoomStatus,type DbLike } from '../db/repo.ts';
 import { ORIGINAL_TOWN_STORAGE_LEDGER_KEY,ORIGINAL_TOWN_STORAGE_GENERATION_EVENT_KIND as KIND,
   readOriginalTownStorageGeneration,type OriginalTownStorageGeneration,type OriginalTownStorageBasis }
   from '../db/original_town_own_storage_ledger.ts';
-import { RoomRuntime } from './room.ts';
+import { RoomRuntime,type WorldSaveHost } from './room.ts';
 import type { ActionContext } from './actions/types.ts';
 import { originalTownStorageHasWarmAlias } from './actions/open_chest.ts';
 import type { OriginalNativeDepotTerrain } from './original_native_depot_cold.ts';
@@ -31,7 +31,8 @@ type Marker=Readonly<{id:number;tick:number;stamp:number;raw:string;wire:Origina
 type Seen=Readonly<{kind:'absent'}>|Readonly<{kind:'unknown'}>|Readonly<{kind:'known';marker:Marker}>;
 type Reset=Readonly<{noApply():void}>;
 export type OriginalTownStorageNativePin=Readonly<{host:WorldSim;db:SqliteDb;raw:SqlConnection;file:string;
-  basis:OriginalTownStorageBasis;current(active:boolean):boolean;rawIdleOrFence():boolean}>;
+  basis:OriginalTownStorageBasis;current(active:boolean):boolean;
+  currentStoredSite(active:boolean):boolean;currentUnstoredSite():boolean;rawIdleOrFence():boolean}>;
 type Root=Readonly<{pin(actor:string):OriginalTownStorageNativePin|null;retire(ctx:ActionContext,reset:unknown):Reset|null}>;
 const selected=new WeakMap<RoomRuntime,Root|null>();
 const resetContexts=new WeakMap<ActionContext,RoomRuntime>();
@@ -78,7 +79,7 @@ function migration(raw:SqlConnection,version:number,name:string,ddl:string){
 /** Actual index caller only, before the first peer. Keep the selected fixed
  * coordinate unavailable even when an old source cannot be confirmed.
  * Unselected rooms never reach this binding. */
-export function mountOriginalTownStorageGeneration(room:RoomRuntime,world:WorldSim,db:SqliteDb,
+export function mountOriginalTownStorageGeneration(room:RoomRuntime,world:WorldSaveHost,db:DbLike|null,
     terrain:OriginalNativeDepotTerrain|undefined):void{
   if(Object.getPrototypeOf(room)!==RoomRuntime.prototype||room.id!==ROOM||selected.has(room))return;
   // The exact index caller selected this genuine play Room. Retain its
@@ -86,7 +87,7 @@ export function mountOriginalTownStorageGeneration(room:RoomRuntime,world:WorldS
   selected.set(room,null);
   let native:Root|null=null;
   try{
-    if(Object.getPrototypeOf(world)!==WorldSim.prototype||Object.getPrototypeOf(db)!==SqliteDb.prototype||
+    if(!(world instanceof WorldSim)||!(db instanceof SqliteDb)||Object.getPrototypeOf(world)!==WorldSim.prototype||Object.getPrototypeOf(db)!==SqliteDb.prototype||
        world.roomId!==ROOM||world.sizeCells!==512||room.db!==db||room.worldSaveHost!==world||
        room.status!==RoomStatus.OPEN||room.state.roomId!==ROOM||room.state.players.length!==0||
        room.members.size!==0||world.playerCount!==0)return;
@@ -267,23 +268,54 @@ function makeRoot(room:RoomRuntime,world:WorldSim,db:SqliteDb,terrain:OriginalNa
     }catch{/* no retry; exact actual idle readback is required below */}
     return rawIdleOrFence()&&known(false,expected)&&physical()?Object.freeze(expected):null;
   }
+  const generationSource=(m:Marker)=>hash(JSON.stringify([SPEC.version,ROOM,SPEC.siteId,SPEC.x,SPEC.y,m.wire[1],seal]));
   return Object.freeze({
     pin(actor:string){
       if(!originalSite||!currentSite()||typeof actor!=='string'||!actor||!fileCurrent(false))return null;
       const m=read(false);if(m.kind!=='known'||m.marker.wire[3]!=='active')return null;
-      const source=hash(JSON.stringify([SPEC.version,ROOM,SPEC.siteId,SPEC.x,SPEC.y,m.marker.wire[1],seal]));
+      const source=generationSource(m.marker);
       const storageId=hash(JSON.stringify([source,actor])).slice(0,32);
       const current=(active:boolean)=>originalSite&&currentSite()&&known(active,m.marker)&&fileCurrent(active);
-      return current(false)?Object.freeze({host:world,db,raw,file,basis:Object.freeze({source,storageId}),current,rawIdleOrFence}):null;
+      // Re-read the exact selected native chunk under the same source and
+      // phase. The old checkpoint's aggregate dirty count is not this cell.
+      const currentStoredSite=(active:boolean)=>{
+        try{
+          if(!current(active))return false;
+          const packed=grid.getChunk(cx,cy)?.cells[offset];
+          const r=one(raw,'SELECT room_id,chunk_x,chunk_y,tiles_blob FROM main.room_chunks WHERE room_id=? AND chunk_x=? AND chunk_y=? LIMIT 2',[ROOM,cx,cy]);
+          return packed!==undefined&&r?.room_id===ROOM&&r.chunk_x===cx&&r.chunk_y===cy&&
+            r.tiles_blob instanceof Uint8Array&&r.tiles_blob.byteLength===CHUNK_W*CHUNK_W*4&&
+            unpackChunkBlob(r.tiles_blob)[offset]===packed&&grid.getChunk(cx,cy)?.cells[offset]===packed&&current(active);
+        }catch{return false;}
+      };
+      // Read-only, genuinely never-saved original source. An absent row in
+      // a previously saved map cannot substitute for a true stored cell.
+      const currentUnstoredSite=()=>{
+        try{
+          if(terrainKind!=='fresh'||!current(false)||!noPriorChild(false)||
+             raw.get('SELECT 1 FROM main.room_chunks WHERE room_id=? LIMIT 1',[ROOM])!==undefined)return false;
+          const installed=originalMainTable(raw,'room_world_state',worldDdl);
+          if(installed!==migration(raw,WORLD_PERSISTENCE_MIGRATION_VERSION,WORLD_PERSISTENCE_MIGRATION_NAME,worldDdl)||
+             installed&&one(raw,'SELECT room_id FROM main.room_world_state WHERE room_id=? LIMIT 2',[ROOM])!==undefined)return false;
+          return grid.getChunk(cx,cy)?.cells[offset]===authored.tiles[SPEC.y*authored.size+SPEC.x]&&current(false);
+        }catch{return false;}
+      };
+      return current(false)?Object.freeze({host:world,db,raw,file,basis:Object.freeze({source,storageId}),current,currentStoredSite,currentUnstoredSite,rawIdleOrFence}):null;
     },
     retire(ctx:ActionContext,reset:unknown):Reset|null{
       if(ctx.host!==world||ctx.state!==room.state||ctx.action!=='RESET_WORLD'||reset!==WorldSim.prototype.resetWorld||
          world.resetWorld!==reset||!roomCurrent()||!fileCurrent(false))return null;
       const m=read(false);if(m.kind==='unknown')return null;
       if(m.kind==='absent'||m.marker.wire[3]==='retiring')return passive;
-      const before=m.marker,oldGrid=world.grid,oldFluid=world.fluid,oldPhysics=world.physics,
+      const before=m.marker,source=generationSource(before),oldGrid=world.grid,oldFluid=world.fluid,oldPhysics=world.physics,
         oldFrame=world.frame,oldSeed=world.worldSeed,tick=room.state.meta.tick;
-      const physical=()=>roomCurrent()&&ctx.host===world&&ctx.state===room.state&&world.resetWorld===reset&&room.state.meta.tick===tick&&
+      // Only an actual current outstanding own storage attempt can make
+      // this selected generation's retirement unprovable. No other actor
+      // operation is held and no pending evidence is retired or repaired.
+      const noPending=()=>room.hasOriginalTownStoragePending===RoomRuntime.prototype.hasOriginalTownStoragePending&&
+        !room.hasOriginalTownStoragePending(source);
+      if(!noPending())return null;
+      const physical=()=>noPending()&&roomCurrent()&&ctx.host===world&&ctx.state===room.state&&world.resetWorld===reset&&room.state.meta.tick===tick&&
         world.grid===oldGrid&&world.fluid===oldFluid&&world.physics===oldPhysics&&world.frame===oldFrame&&world.worldSeed===oldSeed;
       const retired=transition(before,'retiring',physical);
       if(retired===null)return null;
