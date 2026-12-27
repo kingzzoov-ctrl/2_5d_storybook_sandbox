@@ -479,6 +479,8 @@ export interface NpcSim {
   /** A selected native child's unresolved meal blocks its generic reload or
    * terminal flush, not another healthy resident's original tick. */
   hasUnconfirmedOriginalChildMeal?(room: string): boolean;
+  /** Only the native original adult final bite, never another old meal. */
+  hasUnconfirmedOriginalAdultFinalBite?(room: string, npcId?: string): boolean;
   /** Only the native child roster can append once without reloading the already-proven bodies. */
   appendOrdinaryNewborn?(
     roomId: string, nowMs: number, kept: readonly string[], newbornId: string,
@@ -518,7 +520,7 @@ export interface NpcSim {
   projectCommittedOrdinarySeatXp(progress: CommittedOrdinarySeatXp): void;
   /** 把所有已加载 NPC 的进度写回(关服 / 换房前调用)。 */
   flush(nowMs: number): void;
-  agentViews(): NpcAgentView[];
+  agentViews(omitUnconfirmedOriginalAdultFinalBite?: true): NpcAgentView[];
   activeBodyOf(npcId: string): NpcActiveBody | null;
   /** Internal load-time modular identity; does not authorize a viewer. */
   pinOriginalOrdinaryComponentBody?(npcId: string): Readonly<{
@@ -687,6 +689,9 @@ export function createNpcSim(
       roomId: string;
       seatOf(npcId: string): string | null;
       countsOf(npcId: string): ReadonlyMap<number, number> | null;
+      commitFinalBite?(npcId: string, seat: string, dueAtMs: number, expected: ReadonlyMap<number, number>,
+        meal: Readonly<{ itemId: number; count: number; value: number }>, brain: Readonly<NpcBrainState>,
+        sameBody: () => boolean): boolean | 'unconfirmed';
     };
     ordinaryBirthStage?: {
       roomId: string;
@@ -725,6 +730,7 @@ export function createNpcSim(
   // Known idle but unresolved durable meal belongs to this actual Agent,
   // not another person, a future load, or the old ordinary resident core.
   const unconfirmedChildMeals = ordinaryBirthStage?.commitHotChildMeal === undefined ? null : new WeakSet<Agent>();
+  const unconfirmedAdultFinalBites = ordinaryMeal?.commitFinalBite === undefined ? null : new WeakSet<Agent>();
   let roomId = '';
   let agents: Agent[] = [];
   let lodAtTick = -1;
@@ -1052,6 +1058,7 @@ export function createNpcSim(
    * 别人往 brain 里加的键也保留)。行不在了或已 RETIRED ⇒ 本 NPC 退出模拟,不写。
    */
   function persist(a: Agent, nowMs: number): void {
+    if (unconfirmedAdultFinalBites?.has(a)) throw Error('Original adult final bite brain outcome is unconfirmed');
     const latest = store.getNpc(a.npcId);
     if (latest === null || latest.stage === 'RETIRED') {
       a.gone = true;
@@ -2044,6 +2051,33 @@ export function createNpcSim(
       meal = pickMeal(positive);
     } catch {return 'not-attempted';}
     if (meal === null || mealSeat(a) !== due.seat) return 'not-attempted';
+    const commit = ordinaryMeal?.commitFinalBite;
+    if (commit !== undefined) {
+      // The old switch consumed this exact prior meal ticket; no later
+      // tick, newly selected dish or incumbent may restart this supplement.
+      const live = agents, { x, y, homeX, homeY, hp, hunger, energy, social,
+        target, behaviorSinceMs, waitUntilMs, holdUntilMs, done } = a;
+      const sameBody = () => ordinaryMeal?.roomId === roomId && agents === live && live.includes(a) &&
+        !unconfirmedAdultFinalBites?.has(a) && !a.gone && a.hp > 0 && a.mode === 'NEAR' && a.stage === 'ADULT' &&
+        !tethered(a) && a.behavior === 'PATROL' && !done && a.done === done && a.target === target && target === null &&
+        a.behaviorSinceMs === behaviorSinceMs && behaviorSinceMs === nowMs && a.waitUntilMs === waitUntilMs &&
+        a.holdUntilMs === holdUntilMs && nowMs >= holdUntilMs && nowMs >= waitUntilMs && due.untilMs === nowMs &&
+        originalMeal?.get(a) === undefined && a.x === x && a.y === y && a.homeX === homeX && a.homeY === homeY &&
+        a.hp === hp && a.hunger === hunger && a.energy === energy && a.social === social &&
+        hunger >= NPC_FULL_HUNGER && hunger < 0.5;
+      if (!sameBody()) return 'not-attempted';
+      const brain = Object.freeze({ ...brainOf(a), hp: r2(clamp01(hp + meal.value * 0.1)),
+        hunger: r2(clamp01(hunger - meal.value)) });
+      if (!sameBody()) return 'not-attempted';
+      const settled = commit(a.npcId,due.seat,nowMs,before,meal,brain,sameBody);
+      if (settled === 'unconfirmed') {
+        unconfirmedAdultFinalBites?.add(a);
+        return 'unconfirmed';
+      }
+      if (settled !== true) return 'not-attempted';
+      creditMeal(a,meal);
+      return 'confirmed';
+    }
     // The old ticket was already consumed by the normal switch. The actual
     // writer can throw as before, but an optional readback cannot fail a room.
     const remaining = store.adjustNpcItem(a.npcId, meal.itemId, -1);
@@ -2470,6 +2504,7 @@ export function createNpcSim(
       else stats.badPortOutputs++;
     }
     for (const a of agents) {
+      if (unconfirmedAdultFinalBites?.has(a)) continue;
       let d = Infinity;
       for (const p of playerSnap) d = Math.min(d, Math.hypot(p.x - a.x, p.y - a.y));
       const mode = d > LIVING_NPC_FAR_DISTANCE ? 'FAR' : 'NEAR';
@@ -2577,8 +2612,14 @@ export function createNpcSim(
     hasUnconfirmedOriginalChildMeal(room: string): boolean {
       return room === roomId && agents.some(a => unconfirmedChildMeals?.has(a) === true);
     },
+    hasUnconfirmedOriginalAdultFinalBite(room: string, npcId?: string): boolean {
+      return room === roomId && agents.some(a => (npcId === undefined || a.npcId === npcId) &&
+        unconfirmedAdultFinalBites?.has(a) === true);
+    },
 
     load(room: string, nowMs: number): NpcLoadReport {
+      if (agents.some(a => unconfirmedAdultFinalBites?.has(a) === true))
+        throw Error('Original adult final bite outcome is unconfirmed; cannot reload its brain');
       if (agents.some(a => unconfirmedChildMeals?.has(a) === true))
         throw Error('Original child meal outcome is unconfirmed; cannot reload its brain');
       // 写回会同步阶段；先认原来的身体、实际归家路或尚未重选的取消负牌。
@@ -2764,7 +2805,7 @@ export function createNpcSim(
       }
       const farPeriodMs = 1000 / LIVING_NPC_FAR_RATE_HZ;
       for (const a of agents) {
-        if (unconfirmedChildMeals?.has(a)) continue;
+        if (unconfirmedChildMeals?.has(a) || unconfirmedAdultFinalBites?.has(a)) continue;
         const pending = hotGrowth?.get(a);
         if (pending !== undefined) {
           if (a.gone || a.stage !== 'CHILD' || craftBirthMarks?.get(a) !== pending.mark) hotGrowth?.delete(a);
@@ -2782,7 +2823,7 @@ export function createNpcSim(
           if (continueRetreat(a, nowMs)) a.summaryRetreated = true;
           if (nowMs - a.lastSummaryMs >= farPeriodMs) summaryStep(a, nowMs);
         }
-        if (!a.gone && !unconfirmedChildMeals?.has(a)) maybePersist(a, nowMs);
+        if (!a.gone && !unconfirmedChildMeals?.has(a) && !unconfirmedAdultFinalBites?.has(a)) maybePersist(a, nowMs);
       }
       if (agents.some((a) => a.gone)) agents = agents.filter((a) => !a.gone);
     },
@@ -2790,7 +2831,7 @@ export function createNpcSim(
     engage(npcId: string, nowMs: number): boolean {
       if (!Number.isFinite(nowMs)) return false;
       const a = agents.find((x) => x.npcId === npcId && !x.gone);
-      if (a === undefined || unconfirmedChildMeals?.has(a)) return false;
+      if (a === undefined || unconfirmedChildMeals?.has(a) || unconfirmedAdultFinalBites?.has(a)) return false;
       const socialTarget = a.target;
       // 该房键只从已核普通文件档的原居民内核来；不借其他实例或新目标的状态。
       a.talkSocialTarget = ordinaryCraftHomeRoom === roomId && a.stage === 'ADULT' && a.hp > 0 &&
@@ -2839,7 +2880,7 @@ export function createNpcSim(
     projectCommittedOrdinarySeatXp(progress: CommittedOrdinarySeatXp): void {
       if (ordinarySeatXp?.roomId !== progress.roomId || roomId !== progress.roomId) return;
       const a = agents.find(actor => actor.npcId === progress.seatId && actor.stage === 'ADULT' && !actor.gone);
-      if (a === undefined) return;
+      if (a === undefined || unconfirmedAdultFinalBites?.has(a)) return;
       const clean = a.pendingXp === 0 && a.pendingSeatLife === null;
       const priorProjection = clean && sameSeatLife(a.projectedSeatLife, progress.previousLife);
       // The original pending-XP handover can already prove the outgoing
@@ -2905,19 +2946,25 @@ export function createNpcSim(
     },
 
     flush(nowMs: number): void {
+      if (agents.some(a => unconfirmedAdultFinalBites?.has(a) === true))
+        throw Error('Original adult final bite outcome is unconfirmed; cannot flush its brain');
       if (agents.some(a => unconfirmedChildMeals?.has(a) === true))
         throw Error('Original child meal outcome is unconfirmed; cannot flush its brain');
       for (const a of agents) persist(a, nowMs);
       agents = agents.filter((a) => !a.gone);
     },
 
-    agentViews(): NpcAgentView[] {
-      return agents.map(view);
+    agentViews(omitUnconfirmedOriginalAdultFinalBite?: true): NpcAgentView[] {
+      // Only original decision callers opt in. Do not read a held body's
+      // uncertain inventory just to remove it after constructing its view.
+      const visible = omitUnconfirmedOriginalAdultFinalBite === true
+        ? agents.filter(a => !unconfirmedAdultFinalBites?.has(a)) : agents;
+      return visible.map(view);
     },
 
     activeBodyOf(npcId: string): NpcActiveBody | null {
       const a = agents.find(agent => agent.npcId === npcId && !agent.gone && agent.hp > 0 && agent.stage !== 'RETIRED' &&
-        !unconfirmedChildMeals?.has(agent));
+        !unconfirmedChildMeals?.has(agent) && !unconfirmedAdultFinalBites?.has(agent));
       return a ? { npcId: a.npcId, stage: a.stage, x: a.x, y: a.y } : null;
     },
 
@@ -2925,14 +2972,14 @@ export function createNpcSim(
       if (componentStamps === null || ordinaryComponents?.roomId !== roomId) return null;
       const live = agents;
       const a = live.find(actor => actor.npcId === npcId && !actor.gone && actor.hp > 0 &&
-        !unconfirmedChildMeals?.has(actor));
+        !unconfirmedChildMeals?.has(actor) && !unconfirmedAdultFinalBites?.has(actor));
       if (!a || (a.stage !== 'CHILD' && a.stage !== 'ADULT')) return null;
       const stamp = componentStamps.get(a);
       if (!stamp || stamp.npcId !== npcId || stamp.roomId !== roomId) return null;
       const { stage, x, y } = a;
       const current = () => agents === live && live.includes(a) && componentStamps.get(a) === stamp &&
         a.npcId === npcId && a.stage === stage && a.x === x && a.y === y && !a.gone && a.hp > 0 &&
-        !unconfirmedChildMeals?.has(a);
+        !unconfirmedChildMeals?.has(a) && !unconfirmedAdultFinalBites?.has(a);
       return current() ? Object.freeze({ stamp, stage, current }) : null;
     },
 
