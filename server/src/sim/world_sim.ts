@@ -943,6 +943,13 @@ export function bindOrdinaryV1BasicWhiffGuard(world: WorldSim, originalLegacyPla
   if(originalLegacyPlay)ordinaryV1TimedSkillLifeWorlds.add(world);
 }
 
+const originalOrdinaryNativeAutoSoilWorlds=new WeakSet<WorldSim>();
+/** Original ordinary file assembly only. Existing planting remains the
+ * sole producer; this binds no soil, actor, item or world entry. */
+export function bindOriginalOrdinaryNativeAutoSoil(world:WorldSim):void{
+  if(Object.getPrototypeOf(world)===WorldSim.prototype&&world.roomId==='play'&&world.sizeCells===512&&world.playerCount===0)
+    originalOrdinaryNativeAutoSoilWorlds.add(world);
+}
 const originalValleyCrabWorlds=new WeakSet<WorldSim>();
 /** Original ordinary named-file assembly only. This installs no room, action,
  * alternate biology, progression, or reward. */
@@ -13540,9 +13547,18 @@ export class WorldSim {
         reason: `这一格不是耕地(需要 ${WorldSim.CROP_SOIL_ID} 肥沃农田耕地,实得 ${floor})`,
       };
     }
-    return plantCropIn(this.roomSystemsState, gx, gy, cropId, matureDays);
+    const planted=plantCropIn(this.roomSystemsState, gx, gy, cropId, matureDays);
+    if(planted.ok&&originalOrdinaryNativeAutoSoilWorlds.has(this)){
+      // The original synchronous plant call has just written this actual
+      // instance on the verified #301 floor, not an old coordinate claim.
+      const plant=this.roomSystemsState.crops.get(`${gx},${gy}`);
+      if(plant&&plant.x===gx&&plant.y===gy&&plant.cropId===cropId&&plant.progress===0)
+        this.originalNativeAutoSoilCrops.add(plant);
+    }
+    return planted;
   }
 
+  private readonly originalNativeAutoSoilCrops=new WeakSet<CropCellState>();
   private readonly handHarvest = new WeakSet<CropCellState>();
 
   /** Server-only capability for an already paid Orchard planting. Keep the
@@ -13672,6 +13688,17 @@ export class WorldSim {
       }
       const input: GrowInput = {
         handHarvest: this.handHarvest,
+        ...(originalOrdinaryNativeAutoSoilWorlds.has(this)?{
+          originalAutoSoil:{
+            plants:this.originalNativeAutoSoilCrops,
+            present:(cell:CropCellState):boolean=>{
+              try{
+                return Number.isInteger(cell.x)&&Number.isInteger(cell.y)&&this.inWorld(cell.x,cell.y)&&
+                  this.grid.floorIdAt(cell.x,cell.y)===WorldSim.CROP_SOIL_ID;
+              }catch{return false;}
+            },
+          },
+        }:{}),
         dayFraction: frac,
         night: this.isNightNow(),
         weather: this.weatherNow,
