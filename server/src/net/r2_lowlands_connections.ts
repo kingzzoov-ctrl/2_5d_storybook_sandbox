@@ -652,6 +652,13 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
   const firstChapterUnavailable=()=>deny('original-first-chapter-unavailable');
   function originalFirstChapter(h:LowlandsHandle,seat:TrustedDawnCreekSeat) {
     if(seat.region==='dawn-town'){
+      // The selected first WEST return has its own actual current native
+      // bookmark reader. It is not an active visit-0 opening or new work.
+      if(westSelected&&seat.visit===2){
+        const own=runtime.originalWestRoundTripBookmark?.(h);
+        return own?.status==='own-original-first-chapter'&&own.region==='dawn-town'&&
+          own.stage==='original-bookmark-recorded'?own:firstChapterUnavailable();
+      }
       const own=runtime.dawn.read(h);
       if(own.status!=='own-dawn-opening')return firstChapterUnavailable();
       let stage:'inspect-bucket'|'confirm-bucket-at-desk'|'choose-shift'|'take-original-post'|
