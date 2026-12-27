@@ -234,7 +234,7 @@ test('step three uses one more pine and the actual place button cell, without dr
   v.buildWall={held:205,front};
   assert.deepEqual(route.read(v)?.gather,front);
   removeObject(store,front.x,front.y);
-  v.bag=bagOf(1,true);
+  v.bag=[...bagOf(1,true),{id:205,count:1}];
   assert.match(route.read(v)!.hud.text,/合成.*暖松原木圆墙/);
   const tap=craftTap(351,{'101':1});
   assert.ok(tap.send);
@@ -265,4 +265,34 @@ test('step three uses one more pine and the actual place button cell, without dr
   assert.match(route.read({...v,me:{x:243.5,y:212.1}})!.hud.text,/太近/);
   assert.match(route.read({...v,chunks:new ClientChunkStore()})!.hud.text,/还没收到/);
   assert.match(route.read({...v,chunks:chunks()})!.hud.text,/不是空地/);
+  for(const [dx,dy,arrow] of [[-1,0,'↗'],[1,0,'↙'],[0,-1,'↖'],[0,1,'↘']] as const){
+    const out=placeTap({me,facing:{dx,dy},heldItemId:351,connected:true,placementReady:true});
+    assert.ok(out.send);
+    const hint=route.read({...v,buildWall:{held:351,front:out.cell}});
+    assert.ok(hint?.hud.text.includes(arrow),hint?.hud.text);
+  }
+});
+
+test('neither touch nor keyboard can place using the retained render pose and item before sync',()=>{
+  const src=readFileSync(new URL('../client/src/main.ts',import.meta.url),'utf8');
+  const start=src.indexOf('placeView: () => ({'),end=src.indexOf('sendAction: (req)',start);
+  assert.ok(start>0 && end>start);
+  const sent:unknown[]=[];
+  const session={state:'live',ordinaryActionViewReady:false,sendAction:(req:unknown)=>sent.push(req)};
+  const me={id:'a',x:13.5,y:15.5}, facing={dx:1,dy:0};
+  const view=new Function('session','handle','lastItemId','facing','return ({'+src.slice(start,end)+'}).placeView;')(
+    session,{store:{state:{players:[me]},localPlayerId:'a'}},351,facing);
+  const first=src.indexOf("if (spec.action === 'PLACE_BLOCK' && !session.ordinaryActionViewReady)");
+  const last=src.indexOf('const input = new InputSource()',first);
+  assert.ok(first>0 && last>first);
+  const q=new Function('session','spec','lastItemId','cell','ev','facingLabel','facing',
+    'let lastAction;'+src.slice(first,src.lastIndexOf('\n  });',last)));
+  const press=()=>q(session,{action:'PLACE_BLOCK',label:'放置'},351,cellInFront(me,facing),
+    {key:'q',preventDefault(){}},()=>'',facing);
+  const wait=placeTap(view());
+  assert.ok(!wait.send && wait.reason.includes('同步'));
+  press();assert.equal(sent.length,0);
+  session.ordinaryActionViewReady=true;
+  const fresh=placeTap(view());assert.ok(fresh.send);
+  press();assert.deepEqual(sent,[fresh.request]);
 });
