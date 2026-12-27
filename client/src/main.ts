@@ -98,6 +98,8 @@ import { resolveUserId, withUserId } from './net/identity.ts';
 import { TAP_MAX_MS, TAP_MAX_TRAVEL_PX, tapAttackVerdict } from './net/touch_intent.ts';
 import { createTouchBar, panelOfButtonId, touchButtons, type TouchButtonId } from './ui/touch_bar.ts';
 import { createTouchActions } from './ui/touch_actions.ts';
+import { originalBoboPrepMaterialStamp, originalBoboPrepRequest, sameOriginalBoboPrepView,
+  type OriginalBoboPrepView } from './ui/original_bobo_prep.ts';
 import { createPhoneRest, type PhoneRestFoot } from './ui/phone_rest.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
 import { isOwnAlchemyLabRefusal, isOwnAlchemySuccess, type AlchemySentAction } from './ui/alchemy_panel.ts';
@@ -226,6 +228,9 @@ function main(): void {
   let phoneAlchemyReceipt: ((receipt: EntryReceipt) => boolean) | undefined;
   let onNpcDialogueLinkLost: (() => void) | undefined;
   let onMobileBackpack: ((inv: InventoryFrame | null) => void) | undefined;
+  let observeBoboPrepInventory: ((inv: InventoryFrame) => void) | undefined;
+  let boboPrepBag: Readonly<{ welcome: object; have: HaveDetail }> | null = null;
+  let boboPrepWaiting: Readonly<{ welcome: object; materials: string }> | null = null;
   let phoneRest: ReturnType<typeof createPhoneRest> | undefined;
   let touchBountyFrames: {
     retire(): void;
@@ -522,7 +527,12 @@ function main(): void {
       try { events.onInventory?.(inv); }
       finally {
         try { touchBountyFrames?.inventory(inv.items); }
-        finally { if (desktopCraftWelcome === owner) onMobileBackpack?.(inv); }
+        finally {
+          if (desktopCraftWelcome === owner) {
+            onMobileBackpack?.(inv);
+            if (desktopCraftWelcome === owner) observeBoboPrepInventory?.(inv);
+          }
+        }
       }
     },
   });
@@ -887,6 +897,7 @@ function main(): void {
     };
     onMobileBackpack(null);
   }
+  if (coarsePointer && session !== null) observeBoboPrepInventory = recordOriginalBoboPrepInventory;
   const gameHud = createGameHud();
   /**
    * ★ WS-FND-257:**权威位置**的唯一取数点 —— 提示卡文案、点击动作、键盘 T 的整蛊目标读的都是它,
@@ -1454,9 +1465,75 @@ function main(): void {
     return oven!==null&&feet!==null&&oven.obj===id&&!isFluidBase(oven.base)&&
       !isFluidBase(feet.base)&&!isSolidObj(feet.obj)&&groundZOf(feet)===me.z&&groundZOf(oven)===me.z?w:null;
   }
+  // The actual first-welcome raw inventory callback supplies this card;
+  // the general haveDetail receipt ledger must not manufacture present stock.
+  function recordOriginalBoboPrepInventory(inv: InventoryFrame): void {
+    const current = session, welcome = desktopCraftWelcome;
+    const ready = current !== null && current.store === handle.store && current.state === 'live'
+      && current.connectionTerrain.ready && welcome !== null && craftLabelLink?.firstWelcome === welcome
+      && welcome.session === current && welcome.epoch === current.epoch && welcome.roomId === 'play'
+      && welcome.actorId === playerId && welcome.actorId === handle.store.localPlayerId;
+    const inventory = ready ? parseOwnInventory(inv.items, inv.capacity, inv.names) : null;
+    if (welcome === null || inventory === null) { boboPrepBag = null; return; }
+    const have: HaveDetail = Object.freeze(Object.fromEntries(inventory.items.map((row) => [String(row.id), row.count])));
+    boboPrepBag = Object.freeze({ welcome, have });
+    const waiting = boboPrepWaiting;
+    if (waiting !== null && (waiting.welcome !== welcome || waiting.materials !== originalBoboPrepMaterialStamp(have))) {
+      boboPrepWaiting = null; // Fresh raw quantities; not a receipt for this particular attempt.
+    }
+  }
+  function readOriginalBoboPrep(): OriginalBoboPrepView {
+    const welcome = originalOvenWelcome(false), bag = boboPrepBag;
+    if (welcome === null || bag === null || bag.welcome !== welcome
+        || welcome.actorId !== playerId || welcome.session.store !== handle.store) {
+      return { welcome: null, bagFrame: null, have: null, siteKey: null, waiting: false };
+    }
+    const actors = handle.store.state.players.filter((row) => row.id === welcome.actorId);
+    if (actors.length !== 1) return { welcome: null, bagFrame: null, have: null, siteKey: null, waiting: false };
+    const me = actors[0]!;
+    let siteKey: string | null = null;
+    // Same existing original-oven UI foot proof, without its relight command or a new server station gate.
+    if (originalOvenWelcome(true) === welcome) {
+      const foot = cellUnder(me), terrain = welcome.session.connectionTerrain;
+      const wordAt = (x: number, y: number) => {
+        const cx = Math.floor(x / CHUNK_SIZE), cy = Math.floor(y / CHUNK_SIZE);
+        return terrain.get(terrainChunkKey(cx, cy))?.tiles[(y-cy*CHUNK_SIZE)*CHUNK_SIZE+x-cx*CHUNK_SIZE];
+      };
+      const ovenWord = wordAt(ORIGINAL_TOAST_OVEN.x, ORIGINAL_TOAST_OVEN.y), footWord = wordAt(foot.x, foot.y);
+      if (ovenWord !== undefined && footWord !== undefined) {
+        // Pin the displayed foot and both raw tile words, not a supposed server permission.
+        siteKey = `${foot.x}:${foot.y}:${me.z}:${ovenWord}:${footWord}`;
+      }
+    }
+    return { welcome, bagFrame: bag, have: bag.have, siteKey,
+      waiting: boboPrepWaiting?.welcome === welcome };
+  }
+  function tryOriginalBoboPrep(painted: OriginalBoboPrepView): string {
+    const now = readOriginalBoboPrep();
+    if (!sameOriginalBoboPrepView(painted, now) || now.welcome === null || now.have === null) {
+      return '没有发送：本人背包或炉旁脚位已变化，请重新查看。';
+    }
+    const input = originalBoboPrepRequest(now);
+    if (input === null) return '没有发送：当前备料或原炉脚位未确认。';
+    const pending = Object.freeze({ welcome: now.welcome, materials: originalBoboPrepMaterialStamp(now.have) });
+    boboPrepWaiting = pending;
+    try {
+      const out = actionEntry.craft(input);
+      if (!out.sent) {
+        if (boboPrepWaiting === pending) boboPrepWaiting = null;
+        return out.status;
+      }
+      return '已发送一次原合成尝试；只读本人的实际背包，不自动重发。';
+    } catch {
+      return '尝试结果未确认；不重发或补料，只等本人真实背包读回。';
+    }
+  }
   const touchActions = createTouchActions({
     have: () => haveDetail,
     craft: (input) => actionEntry.craft(input),
+    ...(coarsePointer && session !== null ? {
+      originalBoboPrep: { read: readOriginalBoboPrep, attempt: tryOriginalBoboPrep },
+    } : {}),
     originalOven: {
       read: () => originalOvenWelcome(true),
       relight: (painted) => {
@@ -2981,6 +3058,9 @@ function main(): void {
     touchBar.dispose();
     retireDesktopCraft = undefined;
     clearOriginalOvenRelight(pendingOriginalOvenRelight);
+    observeBoboPrepInventory = undefined;
+    boboPrepBag = null;
+    boboPrepWaiting = null;
     touchActions.dispose();
     window.removeEventListener('keydown', onAlchemyRecoveryKey, true);
     onAlchemyLinkLost = undefined;
