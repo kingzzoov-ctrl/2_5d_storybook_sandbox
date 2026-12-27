@@ -93,6 +93,7 @@ import {
   loadPlayerEquipmentState,
   savePlayerLedgers,
   markRoomAssetMetadataLedger,
+  markDepartedOrdinaryRoomAssetLedger,
   markOrdinaryFinaleTownLedger,
   ordinaryFinaleTownNativeUsers,
   isOrdinaryFinaleTownRoomId,
@@ -2457,9 +2458,18 @@ type OrdinaryNativeAssetBag = {
 type RawTravelLeave = Readonly<{ seat: MemberSession; rawSeatUse: symbol }>;
 type OrdinaryStarterRead = {
   readonly generation: number;
+  readonly knownDepartureBagBasis: boolean;
   uncertain: boolean;
   assetBag?: OrdinaryNativeAssetBag;
 };
+type DepartedOrdinaryPersonalLedger = Readonly<{
+  seat: MemberSession;
+  starter: OrdinaryStarterRead;
+  counts: Map<number, number> | undefined;
+  total: number | undefined;
+  knownZero: boolean;
+  purging: boolean;
+}>;
 const unconfirmedStarterLedger = (kind: LedgerRestoreKind): boolean =>
   kind === 'read-error' || kind === 'unreadable' || kind === 'tolerated-empty';
 
@@ -3228,6 +3238,7 @@ export class RoomRuntime {
            ★ 旧注释(仍然成立):世界侧必须**一并**移除 —— 漏了它会让
            「宽限期超期重进」的玩家在模拟层里**留下旧刚体**,而随后 `addPlayer`
            又会 spawn 一次(位置 = 出生点)。 */
+        this.rememberDepartedOrdinaryPersonalLedger(input.userId, stale, false);
         this.members.delete(input.userId);
         this.state.players = this.state.players.filter((p) => p.id !== input.userId);
         this.ac.leave(input.userId);
@@ -3537,7 +3548,12 @@ export class RoomRuntime {
       }
       if (ordinaryStarter) {
         if (!starter.isCurrent()) throw new Error('起始背包发放席位已变更');
-        const source = { generation: memberGen, uncertain: unconfirmedStarterLedger(ledgerRead.kind) };
+        const source: OrdinaryStarterRead = {
+          generation: memberGen,
+          uncertain: unconfirmedStarterLedger(ledgerRead.kind),
+          knownDepartureBagBasis: ledgerRead.kind === 'uninitialized' || ledgerRead.kind === 'missing-user' ||
+            ledgerRead.kind === 'canonical-empty' || (ledgerRead.kind === 'canonical-positive' && ledgerRead.applied),
+        };
         this.ordinaryStarterReads.set(session, source);
         const initial = this.grantStartingInventoryForAttempt(starter, { source, first: ledgerRead.kind });
         if (this.swordSource && starter.isCurrent() && !source.uncertain &&
@@ -3658,6 +3674,8 @@ export class RoomRuntime {
           && ledgerRead.applied && ledgerRead.kind === 'canonical-positive';
         latestAudit.ledgerRead = historyAudit.ledgerRead = verified ? 'verified-loaded' : ledgerRead.kind;
       }
+      // A successful fresh seat must never inherit an older departure's write proof.
+      if (sameSeat) this.departedOrdinaryPersonalLedgers.delete(starterUserId);
       return {
         ok: true, role, token, snapshot, resumed: false,
         ...(sameSeat ? { freshJoinAudit: { ...latestAudit } } : {}),
@@ -4273,6 +4291,8 @@ export class RoomRuntime {
        ★ P1(2026-11-21):世代在**清席位之前**取 —— 条目要记住「这是哪一代的待删」,
        同一个 id 以新一代回来之后,那一条就不许再执行(见 `retryPendingWorldRemovals`)。 */
     const epoch = this.memberGens.get(userId) ?? -1;
+    const member = this.members.get(userId);
+    if (member !== undefined) this.rememberDepartedOrdinaryPersonalLedger(userId, member, true);
     this.clearSeatTraces(userId);
     this.removeFromWorld(userId, epoch);
   }
@@ -7503,17 +7523,153 @@ export class RoomRuntime {
       [...counts].every(([id, n]) => Number.isSafeInteger(id) && id > 0 && n === 0) ? assetBag : undefined;
   }
 
+  /** Retry index for real departures only. No own bag or personal fact is copied here. */
+  private readonly departedOrdinaryPersonalLedgers = new Map<string, DepartedOrdinaryPersonalLedger>();
+
+  private ordinaryPersonalDepartureSource() {
+    const native = nativeV1PickupRooms.get(this);
+    if (native === undefined || this.id !== 'play' || this.status === RoomStatus.CLOSED ||
+        this.state.roomId !== this.id || native.db !== this.db || native.host !== this.worldSaveHost ||
+        native.host.roomId !== this.id || this.swordSource !== null || originalOrdinaryPlayWriterRoom(this) !== null ||
+        !hasOrdinaryV1NpcLedgerScope(this.state, native.host) ||
+        native.host.saveToDb !== WorldSim.prototype.saveToDb ||
+        native.host.saveLedgerTrackToDb !== WorldSim.prototype.saveLedgerTrackToDb) return undefined;
+    const db = native.db;
+    try {
+      if (!hasOriginalNodeSqliteAdapter(SqliteDb.prototype.connection.call(db))) return undefined;
+    } catch { return undefined; }
+    return Object.getPrototypeOf(db) === SqliteDb.prototype &&
+      db.connection === SqliteDb.prototype.connection && db.get === SqliteDb.prototype.get &&
+      db.select === SqliteDb.prototype.select && db.update === SqliteDb.prototype.update &&
+      db.transaction === SqliteDb.prototype.transaction ? native : undefined;
+  }
+
+  private ordinaryPersonalDepartureFacts(userId: string) {
+    const counts = this.itemCounts.get(userId), total = this.inventoryTotals.get(userId);
+    if ((total ?? 0) !== 0 || (counts !== undefined && (total !== 0 ||
+        [...counts].some(([id, n]) => !Number.isSafeInteger(id) || id <= 0 || n !== 0)))) return undefined;
+    const quests = npcTalkQuestCodesOf(this.id, userId, this.state);
+    const mainline = this.mainlineCompletedFor(userId);
+    const witness = storyWitnessOf(this.id, userId, this.state);
+    if (Object.keys(quests).length === 0 && mainline === 0 && witness.length === 0) return undefined;
+    const finale = ordinaryFinaleTownRooms.get(this);
+    const diary = finale?.returned.has(userId) ? 2 : finale?.issued.has(userId) ? 1 : 0;
+    return { counts, total, quests, mainline, witness, diary, finale };
+  }
+
+  private inspectDepartedOrdinaryPersonalLedger(userId: string, departed: DepartedOrdinaryPersonalLedger,
+      member: MemberSession | undefined) {
+    const native = this.ordinaryPersonalDepartureSource();
+    if (native === undefined || this.ordinaryUnreadableQuestFiles.get(userId) === native.db) return undefined;
+    const own = this.ordinaryPersonalDepartureFacts(userId);
+    if (own === undefined || (departed.counts !== undefined && (!departed.knownZero || departed.starter.uncertain)))
+      return undefined;
+    const exactWarmShape = own.counts === departed.counts && own.total === departed.total;
+    // purgeSeat already removes the genuine zero pair. Keep its old behavior;
+    // a failed-read zero must never qualify just because its Map was pruned.
+    const afterOriginalPrune = member === undefined && departed.purging &&
+      departed.total === 0 && own.counts === undefined && own.total === undefined;
+    if (!exactWarmShape && !afterOriginalPrune) return undefined;
+    const generation = this.memberGens.get(userId), grid = native.host.grid, state = this.state;
+    if ((generation !== undefined && generation !== departed.starter.generation) ||
+        (member !== undefined && (member !== departed.seat || generation !== departed.starter.generation))) return undefined;
+    try {
+      const raw = SqliteDb.prototype.connection.call(native.db);
+      if (readOriginalNodeSqliteNativeTransactionActive(raw) !== false) return undefined;
+      const file = raw.all('PRAGMA database_list', []).find(row => row.name === 'main')?.file;
+      if (typeof file !== 'string' || file === '' || file === ':memory:') return undefined;
+      const current = (active: boolean): boolean => {
+        const again = this.ordinaryPersonalDepartureFacts(userId);
+        return this.ordinaryPersonalDepartureSource() === native && this.state === state && native.host.grid === grid &&
+          SqliteDb.prototype.connection.call(native.db) === raw && !native.host.ordinaryAssetCommitUnknownFor(native.db, this.id) &&
+          this.members.get(userId) === member && this.memberGens.get(userId) === generation && !this.visitLedgers.has(userId) &&
+          departed.seat.userId === userId && this.ordinaryStarterReads.get(departed.seat) === departed.starter &&
+          (active ? member === undefined && this.autosaveInFlight && this.departedOrdinaryPersonalLedgers.get(userId) === departed : true) &&
+          this.ordinaryUnreadableQuestFiles.get(userId) !== native.db &&
+          again !== undefined && again.counts === own.counts && again.total === own.total &&
+          again.mainline === own.mainline && again.diary === own.diary && again.finale === own.finale &&
+          JSON.stringify(again.quests) === JSON.stringify(own.quests) &&
+          JSON.stringify(again.witness) === JSON.stringify(own.witness) &&
+          (departed.counts === undefined || !departed.starter.uncertain) &&
+          (own.diary === 0 || this.ordinaryFinaleTownRoot() === own.finale) &&
+          readOriginalNodeSqliteNativeTransactionActive(raw) === active &&
+          ordinaryFinaleTownNativeUsers(raw, file, active) &&
+          readOriginalNodeSqliteNativeTransactionActive(raw) === active;
+      };
+      if (!current(false)) return undefined;
+      const version = raw.get('PRAGMA main.data_version', [])?.data_version;
+      if (typeof version !== 'number' || !Number.isSafeInteger(version)) return undefined;
+      const read = () => raw.get('SELECT id,inventory_json FROM main.users WHERE id=?', [userId]);
+      const before = read();
+      if (before?.id !== userId || typeof before.inventory_json !== 'string') return undefined;
+      const cold = observePlayerLedger(native.db, userId), after = read();
+      if (after?.id !== userId || after.inventory_json !== before.inventory_json ||
+          raw.get('PRAGMA main.data_version', [])?.data_version !== version || !current(false)) return undefined;
+      const preimage = before.inventory_json;
+      const retry = { kind: 'retry' as const, db: native.db, connection: raw, before: preimage,
+        current: () => {
+          try { return current(true); } catch { return false; }
+        } };
+      if (cold.kind === 'uninitialized' && preimage === '{}' && own.diary === 0 &&
+          !this.questUnread.has(userId)) return retry;
+      if (cold.kind !== 'canonical-empty' && cold.kind !== 'canonical-positive') return undefined;
+      const c = cold.ledger, diary = ordinaryFinaleTownFactOf(cold);
+      if (own.diary > 0 && diary !== undefined && diary.roomId !== this.id) return undefined;
+      // A real cold m4 covers hot m3. Do not reactivate the old direct-expiry
+      // export of a present zero Map while the current cold bag is positive.
+      if (c.mainline >= own.mainline && Object.entries(own.quests).every(([id, code]) => (c.quests[id] ?? 0) >= code) &&
+          own.witness.every(id => c.witness.includes(id)) &&
+          (own.diary === 0 || (diary !== undefined && diary.roomId === this.id && diary.stage >= own.diary))) {
+        return own.counts === undefined || cold.kind === 'canonical-empty' ? { kind: 'covered' as const } : undefined;
+      }
+      const known = knownQuestIds(), witnesses = knownWitnessIds();
+      return Object.keys(c.quests).every(id => known.has(id)) && c.witness.every(id => witnesses.has(id)) ? retry : undefined;
+    } catch { return undefined; }
+  }
+
+  private rememberDepartedOrdinaryPersonalLedger(userId: string, seat: MemberSession, purging: boolean): void {
+    const native = this.ordinaryPersonalDepartureSource();
+    if (native === undefined || this.members.get(userId) !== seat || seat.userId !== userId ||
+        this.visitLedgers.has(userId) || this.playerState(userId)?.id !== userId ||
+        native.host.physics.bodies.get(userId)?.id !== userId) return;
+    const starter = this.ordinaryStarterReads.get(seat), generation = this.memberGens.get(userId);
+    if (starter === undefined || starter.generation !== generation) return;
+    const own = this.ordinaryPersonalDepartureFacts(userId);
+    if (own === undefined) return;
+    const knownZero = own.counts !== undefined && starter.knownDepartureBagBasis && !starter.uncertain;
+    const departed = { seat, starter, counts: own.counts, total: own.total, knownZero, purging };
+    if (this.inspectDepartedOrdinaryPersonalLedger(userId, departed, seat)?.kind === 'covered') {
+      this.departedOrdinaryPersonalLedgers.delete(userId);
+    } else this.departedOrdinaryPersonalLedgers.set(userId, departed);
+  }
+
   private collectPlayerLedgers(source?: typeof ASSET_LEDGER_EXPORT, leaving?: RawTravelLeave):
       Map<string, PlayerLedgerSnapshot> {
     const out = new Map<string, PlayerLedgerSnapshot>();
     const ids = new Set<string>([...this.itemCounts.keys(), ...this.inventoryTotals.keys(), ...this.members.keys()]);
-    const finaleTown = source === ASSET_LEDGER_EXPORT ? this.ordinaryFinaleTownRoot() : undefined;
+    const asset = source === ASSET_LEDGER_EXPORT;
+    const finaleTown = asset ? this.ordinaryFinaleTownRoot() : undefined;
+    if (asset) for (const userId of this.departedOrdinaryPersonalLedgers.keys()) ids.add(userId);
     for (const userId of ids) {
+      const departed = asset && !this.members.has(userId) ? this.departedOrdinaryPersonalLedgers.get(userId) : undefined;
+      let retry: ReturnType<RoomRuntime['inspectDepartedOrdinaryPersonalLedger']> = undefined;
+      if (departed !== undefined) {
+        const counts = this.itemCounts.get(userId);
+        if ((this.inventoryTotals.get(userId) ?? 0) > 0 || (counts !== undefined && [...counts.values()].some(n => n > 0))) {
+          // Real nonempty bags already use the unchanged original export.
+          this.departedOrdinaryPersonalLedgers.delete(userId);
+        } else {
+          retry = this.inspectDepartedOrdinaryPersonalLedger(userId, departed, undefined);
+          if (retry?.kind === 'covered') this.departedOrdinaryPersonalLedgers.delete(userId);
+          if (retry?.kind !== 'retry') continue; // Still unknown, or already on disk.
+        }
+      }
       // Even a real newer hot item/quest cannot replace a native row we
       // proved was unreadable. Preserve the entire original cold value.
       if (this.ordinaryUnreadableQuestFiles.get(userId) === this.db) continue;
       const localCounts = this.itemCounts.get(userId);
-      let counts = localCounts ?? new Map<number, number>();
+      // The departed carrier passes no local inventory to the old writer.
+      let counts = retry?.kind === 'retry' ? new Map<number, number>() : localCounts ?? new Map<number, number>();
       let sum = 0;
       for (const n of counts.values()) if (n > 0) sum += n;
       const total = this.inventoryTotals.get(userId) ?? sum;
@@ -7560,16 +7716,20 @@ export class RoomRuntime {
          没有标记的玩家快照里**没有**这个键,落盘字节与改前逐字节相同。
          ★ L7:见证账与 `$q` / `$m` 是同一次入场读(`restorePlayerQuests`)、同一个标记 ⇒ 带标记的玩家同时多带 `mergeStoredWitness`(内容表里认得的 Boss id 集),
          让库层把库里现有的 `$qp` 取并集并入;读失败那一局内存见证账可能是空的,不并入就会整行覆盖抹掉库里的见证。 */
-      const ledger: PlayerLedgerSnapshot = this.questUnread.has(userId)
+      const ledger: PlayerLedgerSnapshot = this.questUnread.has(userId) || retry?.kind === 'retry'
         ? { counts, total, quests, ...mainlinePart, ...witnessPart, mergeStoredQuests: knownQuestIds(), mergeStoredWitness: knownWitnessIds() }
         : { counts, total, quests, ...mainlinePart, ...witnessPart };
-      // 没有本地明细时，上面的空 Map 只为携带任务元数据；真正扣到零的 Map 不作此标记。
-      if (source === ASSET_LEDGER_EXPORT && this.db !== null && localCounts === undefined && total === 0) {
+      // 晚来的离席账永远只带元数据；不以旧热零覆盖当前冷实物。
+      if (asset && this.db !== null && total === 0 && (localCounts === undefined || retry?.kind === 'retry')) {
         markRoomAssetMetadataLedger(this.db, userId, ledger);
       }
       if (finaleTown !== undefined && !visit) {
         markOrdinaryFinaleTownLedger(finaleTown.db, finaleTown.connection, finaleTown.file, userId, ledger, this.id,
           finaleTown.issued.has(userId), finaleTown.returned.has(userId));
+      }
+      if (retry?.kind === 'retry') {
+        markDepartedOrdinaryRoomAssetLedger(ledger, { db: retry.db, connection: retry.connection,
+          userId, before: retry.before, current: retry.current });
       }
       out.set(userId, ledger);
     }
