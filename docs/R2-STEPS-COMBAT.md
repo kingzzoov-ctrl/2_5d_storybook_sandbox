@@ -241,6 +241,8 @@
 
 > 普通 V1 局部已合：[#671](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/671) 只抑制甜莓果冻选中原莓那帧新发起的误近战；原已起手、动作和冷却不变。 不是夜窑战斗入口；未运行。
 
+> 普通 V1 局部已合：[#1050](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1050) 保留营地甜莓果冻怪原择果和 0.6 格判定；扫墙、拴绳与安全区限制后，同一刚体跟到同一原莓堆且仍在此距离内，才扣一件 #121 并按原上限变大。不改扑击规则、掉落、经验或 R2 入口；独立静审，未运行。
+
 > 局部已合、未运行：[#675](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/675) 本人确实回营时，只在其命中过的同一只原果冻国王当时仍在场才补报。[#677](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/677) 将本地人物渲染效果与远端身份键分开，不新增美术部件。
 
 > 交接：战斗代理｜普通原回营提示已合；装备仍缺真实实例和槽，未动平衡。｜仅静态，不勾全项。

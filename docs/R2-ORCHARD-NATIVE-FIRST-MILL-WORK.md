@@ -15,7 +15,7 @@
 
 ### 河原本人撤单与重签
 
-仅适用 [#845 的独立新私档](R2-STEPS-STORY.md#r2-que-04)。[个人章登记表](../server/src/quests/r2_orchard_first_chapter.ts)在装配时新建 `r2_orchard_own_first_chapter_v2`。每个访次仍是四段，第三段允许追加修订。旧档不迁移，普通首磨和 K 不读取这张表。以下是待联验的操作顺序。
+以下为 [#845 的独立新私档](R2-STEPS-STORY.md#r2-que-04)。[个人章登记表](../server/src/quests/r2_orchard_first_chapter.ts)在装配时新建 `r2_orchard_own_first_chapter_v2`。每个访次仍是四段，第三段允许追加修订。本段仍是原四段规则，下节明选新私档亦沿用。旧档不迁移，普通首磨与旧独立 K 不读取这张表。以下是待联验的操作顺序。
 
 1. 在 G 签到，到 H/F 看水、同日查两台制动并登记勘验。按[田间循环](R2-ORCHARD-CROP-CYCLE.md)取得可查来历的五粒麦。若在 G 签到前已分签，先到 J 撤销未磨的旧单，再签新单。
 2. 在 J 等禾子到岗。经 `firstWheat.crops.grainReservation.reserve(s,"jA")` 分签，用 `internal.orchardPersonalChapter.registerOwnLoads(s,"fileA")` 登记第三段。另在缺少第三段时尝试实磨，核对没有启动水轮、扣料或出粉。
@@ -25,10 +25,16 @@
 
 检查[原宿主装配](../server/src/net/r2_lowlands_runtime.ts)的 `currentJ` 时区分新扣料与历史凭据。每次新支付都要在真实事务中核对当前第三段和整张有效分签。恢复旧单沿用原回执，不以未登记的新签替代。
 
+### 河原本人同档 K 本地交托与干封
+
+[#1051](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1051) 已合，仅新增明选 `orchard-valley-personal-local-k@1` 私档源码。在全新独占原生文件中沿用原三房、原四段和本人原动作；旧 #845、旧 #807/#844 与普通首磨仍分开，不接旧档、普通入口或网络调用。本人同访最新第三段必须对应仍有效的 J，且个人第四段与两张真实实付 M/N 秤单逐项吻合。原 K 是复核这两张原票，不是新称重设施。
+
+本人在原 K 干脚 (34,10)，实际原渡工到岗且现在包仍吻合第二磨真后包时，服务器内部 `internal.orchardPersonalLocalK.handoff(s,jRequest,kRequest)` 才移交本批两份 #163 至原本地托管，保原一粒 #123 和其余物资；不据此宣称后续新种源。原 K 托管确认后另在真实后续帧、同访在原脚与渡工处调用 `sealAtK(s,kRequest,sealRequest)`，只追加原干封行，不动包或货。原收条、干封的 `readOwnCustody`／`readOwnDrySeal` 和不明结果的 `reconcileCustody`／`reconcileDrySeal` 沿用原核账，不重付、不盖第二次、不推出运输或第五段。未交或未封可按原已知安全结档离场；真实不明保原停写。独立 World、Economy、Quest 静审通过，未安装、未启用或运行，待整链联验。
+
 ### Confirmed stroke after disconnection
 
 If SQLite has committed but the original shaft has not yet been published, the retired connection still identifies the staged load. Only the verified current holder of that same visit or the permanent-revocation cleanup path can finish it. The [product owner](../server/src/net/r2_orchard_native_mill_product.ts) checks the pinned receipt, cold bag and unchanged original live plan before authorizing that one synchronous shaft publication. The [shaft](../server/src/net/r2_orchard_mills.ts) still checks the actual original operator. A changed body or bag keeps the three-room writer paused.
 
 For deferred acceptance, interrupt after commit before publication, then separately after shaft publication before bag publication. Exercise both same-visit rebind and permanent revocation. Require one loaded turn, one debit and one flour credit across repeated reconciliation. Reject another visit or request. Check a true rollback separately for untouched stock and no published work.
 
-The new trusted installation flag and its owning authority both must select `orchard-native-first-mill@1` together with the existing original private field, mills, shifts and approved J flag. No default caller, public protocol, network route, additional inventory action, fixed chapter, K loading, travel or other access changes. No release, tests, build, gameplay, art or deployment. Actual writer ordering, rollback/readback and all 14 exact source postimages received independent static review; no live acceptance claimed.
+The original #786 trusted installation flag and its owning authority both must select `orchard-native-first-mill@1` together with the existing original private field, mills, shifts and approved J flag. That original flag alone adds no default caller, public protocol, network route, additional inventory action, fixed chapter, K loading, travel or other access changes. No release, tests, build, gameplay, art or deployment. Actual writer ordering, rollback/readback and all 14 exact source postimages received independent static review; no live acceptance claimed.
