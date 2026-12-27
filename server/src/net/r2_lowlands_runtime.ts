@@ -3636,6 +3636,16 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     }),
     retire(){if(!orchardChapterIdle()||windLoop?.blocked()||southLoop?.blocked()||
         (southOpen!==null&&bodies.size>0)||(localK!==null&&(kDrySealInvoking||bodies.size>0||!canWrite())))return;
+      // The separately selected local K file can have a native member before
+      // the warm bodies map is published. Retain every uncertain original
+      // arrival / transfer / close; this is not a new recovery or release.
+      if(localK!==null){
+        try{
+          if(retired||arrivalUnconfirmed||placing||transferring||draining||pending!==null||
+              dawnCreekTransactionState(db)!=='idle'||nativeAreas().some(r=>runtime(r).members.size!==0||
+                sim(r).playerCount!==0||!absent(r,ownerId)))return;
+        }catch{return;}
+      }
       retired=true;residents?.stop();regions.retire();bound!.close();bodies.clear();},
   });
 }
