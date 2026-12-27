@@ -569,6 +569,7 @@ export class MobHost implements MobWorld {
            否则史莱姆朝全图最近的甜莓、穿山甲朝最近的玩家,每帧都想把怪从回家的路上拽出去,
            而且它们的攻击预警与事件照发,等于怪一边回家一边打人。AI 自己的计时器停在原地,到家后接着走;
            没拴绳的怪不会 homing,不受影响。 */
+        const speciesTick = !rt.fsm.homing;
         const berryTurn = speciesTick && ai instanceof SlimeAi && ai.tick === SlimeAi.prototype.tick
           ? this.world.prepareOriginalNativeSlimeBerryTurn?.(rt) ?? null : null;
         const warns = speciesTick ? ((berryTurn !== null && ai instanceof SlimeAi
