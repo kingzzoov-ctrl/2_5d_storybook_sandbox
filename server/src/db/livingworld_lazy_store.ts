@@ -74,6 +74,15 @@ export function originalNativeLivingBountyRead(store:LivingWorldStore):NativeBou
   return b.read??=(createNativeBountyRead(b.conn,b.room,()=>originalBountyMainFile(b),b.originalAttachment));
 }
 
+/** Internal identity only for the original bounty net-capacity preflight.
+ * The prior settlement reader, assembly, and native recovery are unchanged. */
+export function matchesOriginalLivingBountyRead(store:LivingWorldStore,room:string,read:NativeBountyRead,
+    conn:SqlConnection):boolean {
+  const binding=nativeBountyBindingOf.get(store);
+  return binding!==undefined&&binding.room===room&&binding.conn===conn&&binding.read===read&&
+    binding.originalAttachment();
+}
+
 /** Check an original assembler-created store against its own native connection. */
 export function isLazyLivingWorldStoreOf(store: LivingWorldStore, conn: SqlConnection): boolean {
   return lazyConnectionOf.get(store) === conn;
