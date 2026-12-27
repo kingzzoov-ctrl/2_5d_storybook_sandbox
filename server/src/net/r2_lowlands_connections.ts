@@ -26,7 +26,8 @@ type Presence<C>=Readonly<{state:'live';connection:C}>|Readonly<{state:'grace'|'
 /** A grant is stable across reconnects, unique per authorization, and revoked
  * permanently on expiration. Connection identity must be unique per socket. */
 export interface LowlandsConnectionHost<C extends object> extends Omit<R2LowlandsAuthority<C,C>,
-    'admissionOf'|'seatOf'|'currentSessionOf'|'detachedVisit'|'displayBound'|'originalAdmissionTransportClosed'> {
+    'admissionOf'|'seatOf'|'currentSessionOf'|'detachedVisit'|'displayBound'|'originalAdmissionTransportClosed'|
+    'originalAdmissionAwaitingPhysicalClose'> {
   resolve(connection:C):LowlandsGrant|null;
   presence(grant:LowlandsGrant):Presence<C>;
 }
@@ -82,12 +83,16 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
   const originalOwnDepartures=new WeakMap<C,Readonly<{actor:string;handle:LowlandsHandle;current():boolean}>>();
   const originalOwnPending=new Map<string,C>();
   let originalOwnDepartureHeld=false;
+  // A genuine committed original first Dawn arrival may lose C before H
+  // exists. Its unbound slot is not a physical close receipt by itself.
+  type FirstDawnClose=Readonly<{connection:C;slot:Slot<C>;grant:LowlandsGrant;seat:TrustedDawnCreekSeat;current():boolean}>;
+  let firstDawnAwaitingClose:FirstDawnClose|null=null,firstDawnCloseHeld=false;
   let busy=false,draining=false;
   let joining:{connection:C;grant:LowlandsGrant}|null=null;
   function read(c:C):LowlandsGrant|null {
     try {
       if(!c||typeof c!=='object'||closed.has(c)||(formal!==null&&(!isOriginalDirectTlsHttp1Socket(c)||
-          originalOwnDepartureHeld||originalOwnDepartures.has(c))))return null;
+          originalOwnDepartureHeld||originalOwnDepartures.has(c)||firstDawnCloseHeld||firstDawnAwaitingClose!==null)))return null;
       const a=verification.resolve(c);
       if(!a||!key(a.actorId)||!key(a.grantId)||(selectedOwner!==null&&a.actorId!==selectedOwner)||a.worldNamespace!==domain.worldNamespace||
           a.worldSaveId!==domain.worldSaveId||a.saveEpoch!==domain.saveEpoch||
@@ -174,6 +179,12 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     originalAdmissionTransportClosed(c,actor) {
       return joining?.connection===c&&joining.grant.actorId===actor&&closed.has(c);
     },
+    ...(formal===null?{}:{originalAdmissionAwaitingPhysicalClose(c:C,actor:string){
+      // joining is created only from read()'s same genuinely verified C.
+      // Node may enter native destruction before its actual close event.
+      return actor===formal.owner.ownerId&&joining?.connection===c&&joining.grant.actorId===actor&&
+        !closed.has(c)&&!slots.has(actor)&&!physicalBindings.has(c)&&(c as unknown as TLSSocket).destroyed===true;
+    }}),
     seatOf:h=>owner(h)?.seat??null,
     currentSessionOf:actor=>online(slots.get(actor))?.handle??null,
     detachedVisit(actor,region,visit) {
@@ -223,6 +234,26 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       slot.seat=Object.freeze({...domain,actorId:slot.grant.actorId,region:result.region,visit:result.visit});
     }
   }
+  function rememberFirstDawnAwaitingClose(slot:Slot<C>,c:C,grant:LowlandsGrant){
+    try{
+      if(formal===null||firstDawnAwaitingClose!==null||firstDawnCloseHeld||
+          grant.actorId!==formal.owner.ownerId||slot.grant!==grant||slot.seat.actorId!==grant.actorId||
+          slot.seat.region!=='dawn-town'||slot.seat.visit!==0||slot.binding!==null||
+          slot.parked||slots.get(grant.actorId)!==slot||physicalBindings.has(c)||closed.has(c)||
+          (c as unknown as TLSSocket).destroyed!==true)return false;
+      const opened=runtime.readOriginalFormalInstallation?.();
+      if(!opened||opened.raw!==originalRaw||opened.ownerId!==grant.actorId)return false;
+      const seat=slot.seat,native=runtime.pinOriginalPublishedCharacterWriter(seat,opened.installation);
+      const live=native?.ownLiveState();
+      if(!native||!live||live.value.region!=='dawn-town'||live.value.visit!==0)return false;
+      const current=()=>slot.grant===grant&&slot.seat===seat&&slots.get(grant.actorId)===slot&&
+        slot.binding===null&&!slot.parked&&!physicalBindings.has(c)&&
+        (c as unknown as TLSSocket).destroyed===true&&native()&&live.current();
+      if(!current())return false;
+      firstDawnAwaitingClose=Object.freeze({connection:c,slot,grant,seat,current});
+      return true;
+    }catch{return false;}
+  }
   function settle(slot:Slot<C>) {
     const {actorId:actor,region,visit}=slot.seat;
     if(slot.binding){
@@ -270,7 +301,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
   function observePhysicalConnectionClosed(connection:C){
     if(!connection||typeof connection!=='object')return 'stale' as const;
     if(formal!==null){
-      if(originalOwnDepartureHeld){closed.add(connection);return 'pending' as const;}
+      if(originalOwnDepartureHeld||firstDawnCloseHeld){closed.add(connection);return 'pending' as const;}
       const departure=originalOwnDepartures.get(connection);
       if(departure){
         // This internal callback must be from the one true accepted native
@@ -282,6 +313,26 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
         }
         closed.add(connection);originalOwnDepartures.delete(connection);originalOwnPending.delete(departure.actor);
         return 'released' as const;
+      }
+      const first=firstDawnAwaitingClose;
+      if(first?.connection===connection){
+        const hold=()=>{firstDawnCloseHeld=true;return 'pending' as const;};
+        // This is the real accepted C's actual close notification. The
+        // original provider must independently report grace or true revoke;
+        // a destroyed flag, absence or an unbound slot alone cannot settle.
+        if(busy||closed.has(connection)||(connection as unknown as TLSSocket).destroyed!==true)return hold();
+        closed.add(connection);
+        busy=true;
+        try{
+          if(firstDawnAwaitingClose!==first||!first.current())return hold();
+          const result=settle(first.slot);
+          if(result!=='parked'&&result!=='released')return hold();
+          if(firstDawnAwaitingClose!==first||first.slot.binding!==null||physicalBindings.has(connection)||
+             (result==='parked'?slots.get(first.grant.actorId)!==first.slot||!first.slot.parked:
+              slots.has(first.grant.actorId)))return hold();
+          firstDawnAwaitingClose=null;
+          return result;
+        }catch{return hold();}finally{busy=false;}
       }
     }
     closed.add(connection);
@@ -352,7 +403,13 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
         // Keep only the current captured original grant and no input handle.
         // The same provider still decides grace or permanent revocation.
         const seat=Object.freeze({...domain,actorId:actor,region:joined.region,visit:joined.visit});
-        slots.set(actor,{grant,seat,binding:null,parked:false});
+        const retained:Slot<C>={grant,seat,binding:null,parked:false};
+        slots.set(actor,retained);
+        // The runtime mints this claim solely after its complete #881
+        // native cold+hot first-arrival proof under formal owner scope.
+        // All other committed-unbound / already observed cases stay old.
+        if(runtime.claimOriginalFormalFirstDawnAwaitingClose?.(joined,c,actor)===true&&
+            (slot!==undefined||!rememberFirstDawnAwaitingClose(retained,c,grant)))firstDawnCloseHeld=true;
         return deny('changed-visit-or-connection');
       }
       if(joined.status!=='live-member')return joined;
@@ -430,7 +487,8 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
   function onOriginalPublished<T>(h:LowlandsHandle,c:C,unavailable:T,verified:T,
       read?:((seat:TrustedDawnCreekSeat,native:NonNullable<ReturnType<typeof runtime.pinOriginalPublishedCharacterWriter>>)=>T),
       nativeTail?:((value:T)=>boolean)):T {
-    if(draining||busy||originalOwnDepartureHeld||!isOriginalDirectTlsHttp1Socket(c))return unavailable;
+    if(draining||busy||originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null||
+        !isOriginalDirectTlsHttp1Socket(c))return unavailable;
     const slot=index.get(h),binding=slot?.binding,seat=slot?.seat,g=slot?.grant;
     if(!slot||!binding||!seat||!g||binding.connection!==c||binding.handle!==h)return unavailable;
     const local=()=>!draining&&!closed.has(c)&&isOriginalDirectTlsHttp1Socket(c)&&
@@ -462,7 +520,8 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
   function releaseOriginalFormalOwn(h:LowlandsHandle,c:C){
     const unavailable=()=>Object.freeze({status:'unavailable' as const});
     const unknown=()=>{originalOwnDepartureHeld=true;return Object.freeze({status:'unknown' as const});};
-    if(formal===null||busy||draining||originalOwnDepartureHeld||!isOriginalDirectTlsHttp1Socket(c))return unavailable();
+    if(formal===null||busy||draining||originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null||
+        !isOriginalDirectTlsHttp1Socket(c))return unavailable();
     const slot=index.get(h),binding=slot?.binding,seat=slot?.seat,g=slot?.grant;
     if(!slot||!binding||!seat||!g||binding.connection!==c||binding.handle!==h||
         g.actorId!==formal.owner.ownerId)return unavailable();
@@ -772,20 +831,22 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     ...(formal===null?{}:{
       // Only the selected physical carrier may call the existing close
       // after its actual drain. This does not turn a parked slot into a void.
-      originalFormalClosureVacancy:()=>!busy&&!draining&&!originalOwnDepartureHeld&&originalOwnPending.size===0&&
-        slots.size===0&&runtime.provesVacantOriginalFormalPair?.()===true,
+      originalFormalClosureVacancy:()=>!busy&&!draining&&!originalOwnDepartureHeld&&!firstDawnCloseHeld&&
+        firstDawnAwaitingClose===null&&originalOwnPending.size===0&&slots.size===0&&runtime.provesVacantOriginalFormalPair?.()===true,
       closeProvedVacantOriginalFormalPair(){
-        if(busy||draining||originalOwnDepartureHeld||originalOwnPending.size!==0||slots.size!==0||
+        if(busy||draining||originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null||
+            originalOwnPending.size!==0||slots.size!==0||
             runtime.provesVacantOriginalFormalPair?.()!==true)return null;
         draining=busy=true;
         try{return runtime.closeProvedVacantOriginalFormalPair?.()??null;}
         finally{busy=false;}
       },
-      readOriginalFormalClosedRoomSet:()=>slots.size===0&&!busy?runtime.readOriginalFormalClosedRoomSet?.()??null:null,
+      readOriginalFormalClosedRoomSet:()=>slots.size===0&&!busy&&!firstDawnCloseHeld&&firstDawnAwaitingClose===null?
+        runtime.readOriginalFormalClosedRoomSet?.()??null:null,
     }),
     closeVacant(){
       if(busy||slots.size)return null;
-      if(formal!==null&&(originalOwnDepartureHeld||originalOwnPending.size!==0))return null;
+      if(formal!==null&&(originalOwnDepartureHeld||originalOwnPending.size!==0||firstDawnCloseHeld||firstDawnAwaitingClose!==null))return null;
       draining=busy=true;
       try {return runtime.closeVacant();} finally {busy=false;}
     },
@@ -800,7 +861,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     /** Called by the serialized server scheduler after verifier changes, even
      * for unbound destinations. Return counts only, never grant identifiers. */
     sweep(){
-      if(busy||(formal!==null&&originalOwnDepartureHeld))return null;
+      if(busy||(formal!==null&&(originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null)))return null;
       const totals={live:0,parked:0,released:0,unknown:0,pending:0};
       busy=true;
       try {
@@ -861,6 +922,6 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       },
     })}:{}),
     moveOwn:runtime.moveOwn,dawn:runtime.dawn,creek:runtime.creek,
-    advance:()=>!draining&&!busy&&!(formal!==null&&originalOwnDepartureHeld)&&runtime.advance(),
+    advance:()=>!draining&&!busy&&!(formal!==null&&(originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null))&&runtime.advance(),
   });
 }
