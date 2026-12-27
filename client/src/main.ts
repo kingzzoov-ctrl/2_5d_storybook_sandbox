@@ -733,6 +733,14 @@ function main(): void {
           if (inv.names !== undefined) alchemyPanel.learnNames(inv.names);
         },
         onActionResult: (r) => {
+          // A failed turn-in or the original own-payment hold is not a
+          // confirmed old bounty row. Hide the desktop head facts until a
+          // new real LIST; the ordinary inventory stream remains unchanged.
+          if (!coarsePointer && r.ok === false && r.kind === 'INVALID' &&
+              ((r.action === 'BOUNTY_BOARD' && r.reason === 'BOUNTY_TURN_IN_FAILED') ||
+               r.reason === '本人悬赏付款结果待核，不要重做')) {
+            touchBountyFrames?.listed([], false);
+          }
           if (r.action==='CRAFT' && r.effect?.worksiteOp===ORIGINAL_TOAST_RELIGHT) {
             const pending=pendingOriginalOvenRelight, effect=r.effect;
             if (pending===null||effect===undefined||pending.owner!==originalOvenWelcome(false)||effect.ovenRelightRef!==pending.ref) return;
@@ -765,8 +773,8 @@ function main(): void {
             if (got.rows !== null) {
               const rows = got.rows;
               bountyRows = rows;
-              if (touchBountyFrames === undefined) bountyPanel.setRows(rows);
-              else {
+              if (touchBountyFrames === undefined || !coarsePointer) bountyPanel.setRows(rows);
+              if (touchBountyFrames !== undefined) {
                 // Reject an incomplete list instead of letting the old general
                 // parser turn malformed mine/lock bits into false on a hot button.
                 const known = r.ok === true && r.kind === 'OK' && e?.op === 'LIST' && e.n === rows.length &&
@@ -1517,11 +1525,12 @@ function main(): void {
   alchemyPanel.subscribeOpened(() => { touchActions.close(); });
   bountyPanel.subscribeOpened(() => { touchActions.close(); });
   touchActions.subscribeOpened(() => { alchemyPanel.close(); bountyPanel.close(); });
-  /* 头顶悬赏在手机走面板同一份本次本人列表和背包。旧桌面和无会话入口仍读原投影。 */
+  /* 已连接的手机和桌面头顶悬赏都只看本次本人列表和背包。
+     无会话入口仍读原投影；桌面的面板及动作入口不改。 */
   handle.setBountyFactsSource((npcId) => touchBountyFrames === undefined
     ? bountyFactsOf(bountyRows, npcId, (id) => haveDetail[String(id)] ?? 0)
     : touchBountyFrames.facts(npcId));
-  if (coarsePointer && session !== null) {
+  if (session !== null) {
     type BountyWelcome = Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }>;
     let ownList: Readonly<{ owner: BountyWelcome; rows: readonly BountyRowView[] }> | null = null;
     let ownBag: Readonly<{ owner: BountyWelcome; counts: ReadonlyMap<number, number> }> | null = null;
@@ -1546,7 +1555,7 @@ function main(): void {
       }
       return counts;
     };
-    bountyPanel.bindOwnMaterials({
+    if (coarsePointer) bountyPanel.bindOwnMaterials({
       listCurrent: () => ownList !== null && ownList.owner === ownerNow(),
       count: (itemId) => {
         const owner = ownerNow(), bag = ownBag;
@@ -1558,17 +1567,17 @@ function main(): void {
       retire() {
         ownList = null;
         ownBag = null;
-        bountyPanel.refreshOwnMaterials();
+        if (coarsePointer) bountyPanel.refreshOwnMaterials();
       },
       inventory(items) {
         const owner = ownerNow(), counts = owner === null ? null : inventoryOn(items);
         ownBag = owner !== null && counts !== null ? { owner, counts } : null;
-        bountyPanel.refreshOwnMaterials();
+        if (coarsePointer) bountyPanel.refreshOwnMaterials();
       },
       listed(rows, knownList) {
         const owner = knownList ? ownerNow() : null;
         ownList = owner === null ? null : { owner, rows };
-        bountyPanel.setRows(ownList?.rows ?? []);
+        if (coarsePointer) bountyPanel.setRows(ownList?.rows ?? []);
       },
       applied(questId, npcId) {
         const list = ownList;
@@ -1577,7 +1586,7 @@ function main(): void {
         // The original success already changed this row. The original
         // immediate LIST will repaint it; remaining stock cannot revive it.
         ownList = null;
-        bountyPanel.refreshOwnMaterials();
+        if (coarsePointer) bountyPanel.refreshOwnMaterials();
       },
       facts(npcId) {
         const owner = ownerNow(), list = ownList, bag = ownBag;
