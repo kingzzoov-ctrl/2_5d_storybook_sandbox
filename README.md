@@ -287,7 +287,7 @@
 
 **普通普攻旧目标保护：** [#871](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/871) 原生失活目标按原缺目标处理，不改真实活怪或技能，未运行。
 
-**普通成年后辈果酱与经验同账：** [#874](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/874) 原材料、产物及原经验真同根；未知事务非确证 idle 时隔离同原连接写入，不补发、重放。正式家户仍未接，未运行。
+**普通成年后辈果酱与经验同账：** [#874](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/874) 原材料、产物及原经验真同根；未知事务非确证 idle 时隔离同原连接写入，不补发、重放。正式家户仍未接，未运行。 [#1088](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1088) 已合：另仅原普通自开 Node 房真实已标在位成人、本人原家工票到点按旧规则选中的果酱（甜莓 #121 ×3→果酱 #164 ×1），同根实扣发及原 25 人物／铁匠经验，核本人原冷热进度后只计本次已赚经验一次，先前待写经验仍原账不重复。真闲相而尝试后失证仅止该本人旧进度覆写／活体与该席位接位，其他居民原周期继续；原生相位不明沿旧同连接保护。原成年后辈 #874、远景／未标者、其他配方、职业及权限不变，不新增制作或奖励；仅静审，未运行。
 
 **原生炼金红砖防吞料：** [#876](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/876) 同一原生文件房真实红砖模板，当原扣料可走但成品和退料都会确证超包才在原 preclaim 前拒绝，未运行。
 
