@@ -36,6 +36,8 @@ export interface DawnOpeningRuntimeAuthority<S,J> {
   readonly bench?:DawnBenchAuthority<S>;
   /** Existing original live actor-wide writer proof for the selected opening page. */
   pinOriginalBucketWriter?(actor:string,visit:number):(()=>boolean)|null;
+  /** The selected first WEST read only, not the old visit0 bucket writer. */
+  pinOriginalWestReadWriter?(actor:string,visit:0|2):(()=>boolean)|null;
   /** The host selects an already-open dedicated R2 SQLite shard, never a v1 DB. */
   opened():Readonly<{db:SqlConnection;scope:FormalDawnCreekDomain;roomId:string}>|null;
   /** Reuse established server admission for a real character, not a client actor string. */
@@ -782,61 +784,9 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
       return state(a.actor).pending?pending():unavailable();
     }catch{return no('opening-store-unavailable');}
   }
-  return Object.freeze({
-    // Server-owned composition ports. Do not expose WorldSim, RoomRuntime,
-    // admission, account tables or old room tokens to a browser.
-    world,runtime,normalEntry:false as const,
-    admit(join:J,landing?:TrustedVisitLanding) {
-      if(!outerBoundary())return no('opening-needs-outer-transaction');
-      if(!allowed())return no('closed-world');
-      const a=authority.admissionOf(join);
-      if(!a||!valid(a.actorId)||!same(a,domain)||a.region!==REGION||a.mapVersion!==MAP)
-        return no('no-approved-dawn-admission');
-      // Already verified at the normal host. The legacy room token is not used or returned.
-      const j=runtime.join({userId:a.actorId},landing);
-      return j.ok?{status:'dawn-member' as const}:no(j.reason??'room-join-denied');
-    },
-    readOwn(s:S) {
-      if(!outerBoundary())return no('opening-needs-outer-transaction');
-      try {
-        const a=own(s);if(!a)return no('no-current-dawn-seat');
-        const page=state(a.actor);
-        if(authority.pinOriginalBucketWriter&&a.visit===0&&page.phase<2){
-          const result=view(page,s,a);
-          const bucketStep=originalBucketCheckpoint(s,a,page);
-          return bucketStep===null?no('opening-store-unavailable'):Object.freeze({...result,bucketStep});
-        }
-        if(bench===null||page.phase<4||page.route!=='workshop'||page.pending!==null)return view(page,s,a);
-        const member=runtime.members.get(a.actor), body=world.physics.bodies.get(a.actor);
-        const sceneState=runtime.state, tick=sceneState.meta.tick;
-        const sameBody=()=>{
-          const now=world.playerPosition(a.actor);
-          return !closed&&outerBoundary()&&runtime.state===sceneState&&runtime.state.meta.tick===tick&&
-            member?.connected===true&&runtime.members.get(a.actor)===member&&body?.id===a.actor&&
-            world.physics.bodies.get(a.actor)===body&&now!==null&&now.x===a.body.x&&now.y===a.body.y&&now.z===a.body.z;
-        };
-        const result=view(page,s,a);
-        const receipt=sameBody()?bench.readWoodShift(s,a,page.phase,sameBody):null;
-        return receipt===null?result:Object.freeze({...result,woodShiftReceipt:receipt});
-      }catch{return no('opening-store-unavailable');}
-    },
-    originalDawnPhoneState,
-    inspectFountain:(s:S)=>originalEarlyOpening(s,'inspect-fountain'),
-    confirmFountain:(s:S)=>originalEarlyOpening(s,'confirm-fountain'),
-    chooseShift:(s:S,r:PathChoice)=>originalEarlyOpening(s,'choose-shift',r),
-    takePost:(s:S)=>originalEarlyOpening(s,'take-post'),
-    returnPost:returnOriginalPost,
-    deliverPost:(s:S)=>originalEarlyOpening(s,'deliver-post'),
-    readReturnLamp:(s:S)=>originalEarlyOpening(s,'read-lamp'),
-    keepBookmark:(s:S)=>originalEarlyOpening(s,'keep-bookmark'),
-    craftOnBench:craft,
-    craftAxe:(s:S,request:unknown)=>bench?.run(s,request,201)??no('ordinary-axe-unavailable'),
-    readBench:(s:S,request:unknown)=>bench?.read(s,request)??no('bench-read-unavailable'),
-    settleRevokedBench:(actor:string,visit:number)=>bench?.settleRevoked(actor,visit)===true,
-    reconcileBench:(s:S,request:unknown)=>bench?.recover(s,request)??no('bench-read-unavailable'),
-    // Read-only inside the trusted bridge's own crossing transaction; not a
-    // player command or an independent publish/commit boundary.
-    committedDawnWork(a:string,f:OwnDawnFact):FormalDawnWorkReceipt|null {
+  // Unchanged historical receipt reader, used by the existing bridge and
+  // the selected original first WEST display only. Not an independent write.
+  function committedDawnWork(a:string,f:OwnDawnFact):FormalDawnWorkReceipt|null {
       try {
         if(!allowed()||!valid(a))return null;
         const i=fixed.indexOf(f), level=milestone[i];
@@ -908,7 +858,108 @@ export function assembleDawnOpeningRoom<S,J>(options:DawnOpeningRoomOptions, aut
         return level!==undefined&&state(a).phase>=level
           ?Object.freeze({...domain,actorId:a,mapVersion:MAP,fact:f,eventId:'d0-committed-'+level,committed:true}):null;
       } catch {return null;}
+  }
+  /** Read only the existing original personal bookmark in the selected
+   * first WEST carrier. A current visit2 is not the old D0 body and cannot
+   * trigger a phase action or spend a second workshop receipt. */
+  function readOriginalWestRoundTripBookmark(s:S){
+    if(exclusiveConstruction===undefined||!characterDb||!authority.pinOriginalWestReadWriter||
+       !outerBoundary()||!hasOriginalNodeSqliteAdapter(db))return null;
+    try{
+      const a=own(s);
+      if(!a||a.actor!==ownerId||(a.visit!==0&&a.visit!==2))return null;
+      const id=a.actor,visit=a.visit,state=runtime.state,tick=state.meta.tick,frame=world.frame,
+        physics=world.physics,body=physics.bodies.get(id),grid=world.grid,fluid=world.fluid;
+      if(body?.id!==id||!Number.isSafeInteger(tick)||!Number.isSafeInteger(frame)||
+         SqliteDb.prototype.connection.call(roomDb)!==db)return null;
+      const generation=runtime.pinNativeDawnPostalActor(roomDb,world,id),
+        file=pinOriginalCreekWitnessFile(db),writer=authority.pinOriginalWestReadWriter(id,visit);
+      const version=db.get('PRAGMA main.data_version',[])?.data_version,
+        schema=db.get('PRAGMA main.schema_version',[])?.schema_version,
+        changes=db.get('SELECT total_changes() AS n',[])?.n;
+      if(!generation||!file||!writer||!Number.isSafeInteger(version)||!Number.isSafeInteger(schema)||
+         !Number.isSafeInteger(changes))return null;
+      const current=()=>{
+        const pos=world.playerPosition(id);
+        return !closed&&outerBoundary()&&hasOriginalNodeSqliteAdapter(db)&&
+          readOriginalNodeSqliteNativeTransactionActive(db)===false&&SqliteDb.prototype.connection.call(roomDb)===db&&
+          runtime.state===state&&state.meta.tick===tick&&world.frame===frame&&world.physics===physics&&
+          world.grid===grid&&world.fluid===fluid&&physics.bodies.get(id)===body&&
+          pos?.x===a.body.x&&pos.y===a.body.y&&pos.z===a.body.z&&generation()&&file(false)&&writer()&&
+          db.get('PRAGMA main.data_version',[])?.data_version===version&&
+          db.get('PRAGMA main.schema_version',[])?.schema_version===schema&&db.get('SELECT total_changes() AS n',[])?.n===changes&&
+          outerBoundary()&&readOriginalNodeSqliteNativeTransactionActive(db)===false;
+      };
+      if(!current())return null;
+      // The same three independent receipts already required by the original
+      // WEST bridge. A mere flag/page or another player's proof is not enough.
+      const facts=fixed.map(f=>committedDawnWork(id,f));
+      if(!facts.every((r,k)=>r&&same(r,domain)&&r.actorId===id&&r.mapVersion===MAP&&
+          r.fact===fixed[k]&&r.committed===true&&valid(r.eventId))||
+          new Set(facts.map(r=>r!.eventId)).size!==fixed.length||!current())return null;
+      const last=own(s); // Last external owner/session check before pure tail.
+      return last?.actor===id&&last.visit===visit&&current()?Object.freeze({
+        status:'own-original-first-chapter' as const,region:'dawn-town' as const,
+        stage:'original-bookmark-recorded' as const,workshopAvailable:false,
+      }):null;
+    }catch{return null;}
+  }
+  return Object.freeze({
+    // Server-owned composition ports. Do not expose WorldSim, RoomRuntime,
+    // admission, account tables or old room tokens to a browser.
+    world,runtime,normalEntry:false as const,
+    admit(join:J,landing?:TrustedVisitLanding) {
+      if(!outerBoundary())return no('opening-needs-outer-transaction');
+      if(!allowed())return no('closed-world');
+      const a=authority.admissionOf(join);
+      if(!a||!valid(a.actorId)||!same(a,domain)||a.region!==REGION||a.mapVersion!==MAP)
+        return no('no-approved-dawn-admission');
+      // Already verified at the normal host. The legacy room token is not used or returned.
+      const j=runtime.join({userId:a.actorId},landing);
+      return j.ok?{status:'dawn-member' as const}:no(j.reason??'room-join-denied');
     },
+    readOwn(s:S) {
+      if(!outerBoundary())return no('opening-needs-outer-transaction');
+      try {
+        const a=own(s);if(!a)return no('no-current-dawn-seat');
+        const page=state(a.actor);
+        if(authority.pinOriginalBucketWriter&&a.visit===0&&page.phase<2){
+          const result=view(page,s,a);
+          const bucketStep=originalBucketCheckpoint(s,a,page);
+          return bucketStep===null?no('opening-store-unavailable'):Object.freeze({...result,bucketStep});
+        }
+        if(bench===null||page.phase<4||page.route!=='workshop'||page.pending!==null)return view(page,s,a);
+        const member=runtime.members.get(a.actor), body=world.physics.bodies.get(a.actor);
+        const sceneState=runtime.state, tick=sceneState.meta.tick;
+        const sameBody=()=>{
+          const now=world.playerPosition(a.actor);
+          return !closed&&outerBoundary()&&runtime.state===sceneState&&runtime.state.meta.tick===tick&&
+            member?.connected===true&&runtime.members.get(a.actor)===member&&body?.id===a.actor&&
+            world.physics.bodies.get(a.actor)===body&&now!==null&&now.x===a.body.x&&now.y===a.body.y&&now.z===a.body.z;
+        };
+        const result=view(page,s,a);
+        const receipt=sameBody()?bench.readWoodShift(s,a,page.phase,sameBody):null;
+        return receipt===null?result:Object.freeze({...result,woodShiftReceipt:receipt});
+      }catch{return no('opening-store-unavailable');}
+    },
+    originalDawnPhoneState,
+    inspectFountain:(s:S)=>originalEarlyOpening(s,'inspect-fountain'),
+    confirmFountain:(s:S)=>originalEarlyOpening(s,'confirm-fountain'),
+    chooseShift:(s:S,r:PathChoice)=>originalEarlyOpening(s,'choose-shift',r),
+    takePost:(s:S)=>originalEarlyOpening(s,'take-post'),
+    returnPost:returnOriginalPost,
+    deliverPost:(s:S)=>originalEarlyOpening(s,'deliver-post'),
+    readReturnLamp:(s:S)=>originalEarlyOpening(s,'read-lamp'),
+    keepBookmark:(s:S)=>originalEarlyOpening(s,'keep-bookmark'),
+    craftOnBench:craft,
+    craftAxe:(s:S,request:unknown)=>bench?.run(s,request,201)??no('ordinary-axe-unavailable'),
+    readBench:(s:S,request:unknown)=>bench?.read(s,request)??no('bench-read-unavailable'),
+    settleRevokedBench:(actor:string,visit:number)=>bench?.settleRevoked(actor,visit)===true,
+    reconcileBench:(s:S,request:unknown)=>bench?.recover(s,request)??no('bench-read-unavailable'),
+    // Read-only inside the trusted bridge's own crossing transaction; not a
+    // player command or an independent publish/commit boundary.
+    committedDawnWork,
+    readOriginalWestRoundTripBookmark,
     close(){closed=true;},
   });
 }
@@ -928,6 +979,7 @@ export function assembleFormalDawnAndCreekOpening<S,J>(
     opened:()=>dawn.opened(),admissionOf:(j:J)=>dawn.admissionOf(j),seatOf:(s:S)=>worldHost.seatOf(s),
     ...(dawn.bench?{bench:dawn.bench}:{}),
     ...(dawn.pinOriginalBucketWriter?{pinOriginalBucketWriter:dawn.pinOriginalBucketWriter}:{}),
+    ...(dawn.pinOriginalWestReadWriter?{pinOriginalWestReadWriter:dawn.pinOriginalWestReadWriter}:{}),
     allowsLiveBody:(s:S)=>current?.allowsLiveBody(s)===true,
   },characterDb,exclusiveConstruction?.ticket);
   try {
