@@ -2485,6 +2485,12 @@ type OriginalTownStorageInventoryTail=Readonly<{
 }>;
 const nativeTownStorageInventoryOutcomes=new WeakMap<object,Readonly<{room:RoomRuntime;actor:string;
   tail:OriginalTownStorageInventoryTail;current:()=>boolean}>>();
+/** Read-only current proof of the exact privately issued positive result. */
+export function provesOriginalTownStorageInventory(room:unknown,actor:string,outcome:unknown):boolean{
+  if(outcome===null||typeof outcome!=='object')return false;
+  const found=nativeTownStorageInventoryOutcomes.get(outcome);if(found===undefined)return false;
+  try{return found.room===room&&found.actor===actor&&found.current();}catch{return false;}
+}
 /** Only consumes the exact prior positively issued Room action once. */
 export function takeOriginalTownStorageInventory(room:unknown,actor:string,outcome:unknown):OriginalTownStorageInventoryTail|null{
   if(outcome===null||typeof outcome!=='object')return null;
@@ -3220,9 +3226,14 @@ export class RoomRuntime {
     const now = this.clock.nowMs();
     /* ── ① 身份认证(先于一切策略:连房间关没关都不该告诉未认证的人)── */
     const verifyAdmission = input.requireToken === true || this.requireJoinToken || input.token !== undefined;
+    let verifiedStorageAdmission=false;
     if (verifyAdmission) {
       const verdict = this.verifyJoinToken(input.userId, input.token);
       if (!verdict.ok) return { ok: false, code: verdict.code, reason: verdict.reason };
+      // Old local play may admit a merely claimed ID. This selected durable
+      // private drawer requires the existing real verified room credential.
+      verifiedStorageAdmission=originalTownStorageSelected(this)&&this.verifyJoinToken===RoomRuntime.prototype.verifyJoinToken&&
+        typeof input.userId==='string'&&input.userId.length>0&&verdict.claims.userId===input.userId&&verdict.claims.roomId===this.id;
     }
     if (this.status === RoomStatus.CLOSED) return { ok: false, code: 'ROOM_CLOSED', reason: '房间已关闭' };
     if(this.nativeBountyOwnColdHeld(input.userId))return {ok:false,code:'JOIN_FAILED',reason:'本人悬赏付款结果待核'};
@@ -3243,6 +3254,21 @@ export class RoomRuntime {
       if (!input.passwordHash || input.passwordHash !== this.passwordHash) {
         return { ok: false, code: 'PASSWORD_MISMATCH', reason: '房间密码错误' };
       }
+    }
+
+    // The selected drawer's unresolved actor never gains a fresh native
+    // seat or starter from an unknown result. Exact settled retained proof
+    // is read-only; an actual original grace seat can resume readback-only.
+    const storageHold=this.nativeTownStorageHeld(input.userId)?this.nativeTownStorageHolds.get(input.userId):undefined;
+    let storageGraceResume=false;
+    if(storageHold!==undefined){
+      if(!verifiedStorageAdmission||typeof input.requireToken!=='boolean'||landing!==undefined)return {ok:false,code:'JOIN_FAILED',reason:'本人仓储结果待核'};
+      try{
+        if(storageHold.proveDetached()&&this.nativeTownStorageHolds.get(input.userId)===storageHold)
+          this.nativeTownStorageHolds.delete(input.userId);
+        else if(storageHold.sameGraceSeat(now))storageGraceResume=true;
+        else return {ok:false,code:'JOIN_FAILED',reason:'本人仓储结果待核'};
+      }catch{return {ok:false,code:'JOIN_FAILED',reason:'本人仓储结果待核'};}
     }
 
     // Both ordinary transports supply this boolean, even in local play.
@@ -3305,6 +3331,9 @@ export class RoomRuntime {
           && player !== undefined && player.id === userId && this.state.players.includes(player);
         const rejectResume = (reason: string): JoinResult => ({ ok: false, code: 'JOIN_FAILED', reason });
         if (!stillOriginal()) return rejectResume('无法确认原来的离线席位与本人快照');
+        const storageResumeCurrent=()=>!storageGraceResume||(storageHold!==undefined&&
+          this.nativeTownStorageHolds.get(userId)===storageHold&&storageHold.sameGraceSeat(now)&&stillOriginal());
+        if(!storageResumeCurrent())return rejectResume('本人仓储原离线席位待核');
         try {
           const token = this.issueJoinToken(userId);
           /* 不让缺本人投影的 snapshotFor 退回整房，也不在快照未确认时发布上线。 */
@@ -3317,7 +3346,11 @@ export class RoomRuntime {
           }
           if (!stillOriginal()) return rejectResume('原离线席位已变更');
           /* 仍执行原来的幂等发放检查；普通背包另走独立载荷，不改变这份人物快照。 */
-          if (ordinaryStarter) {
+          if(storageGraceResume){
+            if(!storageResumeCurrent())return rejectResume('本人仓储原离线席位待核');
+            // Only this original held grace seat resumes. No starter or
+            // inventory operation may run until explicit own readback.
+          }else if (ordinaryStarter) {
             const source = this.ordinaryStarterReads.get(existing);
             this.grantStartingInventoryForAttempt({
               userId,
@@ -3334,6 +3367,12 @@ export class RoomRuntime {
           existing.afkSinceMs = null;
           existing.lastSeenMs = now;
           existing.connected = true;
+          if(originalTownStorageSelected(this)){
+            this.nativeTownStorageVerifiedSeats.delete(existing);
+            if(verifiedStorageAdmission&&ordinaryStarter&&generation!==undefined&&this.memberGens.get(userId)===generation&&
+               this.members.get(userId)===existing&&existing.userId===userId&&existing.token===token)
+              this.nativeTownStorageVerifiedSeats.set(existing,{actor:userId,generation,token});
+          }
           return { ok: true, role: existing.role, token, snapshot, resumed: true };
         } catch {
           return rejectResume('未能完成本人重连快照或背包检查');
@@ -3709,6 +3748,9 @@ export class RoomRuntime {
       }
       // A successful fresh seat must never inherit an older departure's write proof.
       if (sameSeat) this.departedOrdinaryPersonalLedgers.delete(starterUserId);
+      if(sameSeat&&verifiedStorageAdmission&&ordinaryStarter&&landing===undefined&&audit.world==='ok'&&
+         session.userId===starterUserId&&session.token===token&&this.memberGens.get(starterUserId)===memberGen)
+        this.nativeTownStorageVerifiedSeats.set(session,{actor:starterUserId,generation:memberGen,token});
       return {
         ok: true, role, token, snapshot, resumed: false,
         ...(sameSeat ? { freshJoinAudit: { ...latestAudit } } : {}),
@@ -5494,6 +5536,9 @@ export class RoomRuntime {
   dispatchAction(actorId: string, action: RoomAction, payload: ActionPayload = {}): ActionOutcome {
     if(!originalOrdinaryPlayFrameMayAdvance(this))return {ok:false,kind:'INVALID',reason:'当前存档结果待核，不要重做'};
     if(this.nativeBountyOwnColdHeld(actorId))return {ok:false,kind:'INVALID',reason:'本人悬赏付款结果待核，不要重做'};
+    const townStorageRoute=action===RoomAction.USE_OWN_CHEST&&this.originalTownStorageRoute(payload);
+    if(this.nativeTownStorageHeld(actorId)&&!townStorageRoute)
+      return {ok:false,kind:'INVALID',reason:'本人仓储结果待核，不要重做'};
     /* ★ WS-FND-135(P2):**单帧动作预算** —— 修前 `MAX_ACTIONS_PER_TICK` 在全仓
        只有一处声明(以及注释里的引用),**没有任何执行点**:一帧内多连接连发
        多少条动作就执行多少条,没有兜底。这里把它变成真正的闸:
@@ -5544,6 +5589,10 @@ export class RoomRuntime {
         if (this.questUnread.has(actorId)) return { ok: false, kind: 'INVALID', reason: '账本暂时读不出来,稍后再试' };
       }
     }
+    // Existing action lookup and per-user/room budget have already passed.
+    // No selected fixed alias or new envelope may use the old container Map;
+    // private exact receipt must not be cloned by a generic party notice.
+    if(townStorageRoute)return this.originalTownStorageAction(actorId,payload);
     const townReturn = action === RoomAction.NPC_TALK && handler === npcTalk
       ? this.captureOwnFinaleTownTalk(actorId, payload.npcId) : undefined;
     const outcome = action === RoomAction.CRAFT ? (() => {
@@ -6422,6 +6471,7 @@ export class RoomRuntime {
   applyAttack(userId: string, claimedBonus = 0, mobId?: string, useSkill = false): Verdict {
     if(!originalOrdinaryPlayFrameMayAdvance(this))return {allowed:false,worldRejected:true};
     if(this.nativeBountyOwnColdHeld(userId))return {allowed:false,worldRejected:true};
+    if(this.nativeTownStorageHeld(userId))return {allowed:false,worldRejected:true};
     /* ★ WS-FND-135(P3):**只判定、不提交**冷却水位 —— 提交推迟到「真的结算了」
        的那一刻(见本方法尾部)。修前第一行就把 `lastAttackTick` 推到当前 tick,
        于是「没有世界 / 报文没带 mobId / 世界回 `NO_SKILL` / 超射程」这四种
@@ -6650,6 +6700,7 @@ export class RoomRuntime {
     input: { ops: readonly InventoryOp[] },
   ): ReturnType<AntiCheatRoom['inventory']> {
     if(this.nativeBountyOwnColdHeld(userId))return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
+    if(this.nativeTownStorageHeld(userId))return {allowed:false,afterTotal:this.authoritativeItemTotal(userId)};
     const craft = this.craftInventoryInputs.get(input);
     if (craft !== undefined && craft.actorId !== userId) throw new Error('CRAFT inventory basis belongs to another actor');
     const seat = this.members.get(userId);
@@ -6784,6 +6835,14 @@ export class RoomRuntime {
    * commit, never through a fabricated local container or a second AC. */
   private readonly nativeTownStorageHolds=new Map<string,OriginalTownStorageHold>();
   private readonly nativeTownStorageRetainedLocalSources=new WeakSet<OrdinaryStarterRead>();
+  private readonly nativeTownStorageVerifiedSeats=new WeakMap<MemberSession,Readonly<{actor:string;generation:number;token:string}>>();
+  /** Read-only exact old verified admission, not a new token or role. */
+  originalTownStorageVerifiedActor(actor:string):boolean{
+    if(!originalTownStorageSelected(this)||typeof actor!=='string'||actor.length===0)return false;
+    const seat=this.members.get(actor),verified=seat===undefined?undefined:this.nativeTownStorageVerifiedSeats.get(seat);
+    return seat?.connected===true&&seat.userId===actor&&seat.token!==null&&verified!==undefined&&verified.actor===actor&&
+      verified.generation===this.memberGens.get(actor)&&verified.token===seat.token;
+  }
   private nativeTownStorageHeld(actor:string):boolean{
     return originalTownStorageSelected(this)&&this.nativeTownStorageHolds.has(actor);
   }
@@ -6811,6 +6870,8 @@ export class RoomRuntime {
     };
     const refuse=(reason='本人原仓储或当前原账未确认，本次未存取')=>reply('refused',{},reason);
     if(!gate.allowed)return refuse(gate.reason); // exact selected no-write reply; old permission is unchanged
+    if(this.originalTownStorageVerifiedActor!==RoomRuntime.prototype.originalTownStorageVerifiedActor||
+       !this.originalTownStorageVerifiedActor(actor))return refuse('本人原镇仓储需要已验原房间凭证');
     const unknown=(hold?:OriginalTownStorageHold)=>reply('unknown',
       hold===undefined||((req.op==='LIST'||req.op==='READBACK')&&req.ref===hold.request.ref)?{}:
         {priorRef:hold.request.ref,revision:hold.request.revision},'本人仓储结果待核，不要重做');
@@ -6843,6 +6904,7 @@ export class RoomRuntime {
         this.swordSource===null&&originalOrdinaryPlayWriterRoom(this)===null&&!this.visitLedgers.has(actor)&&
         !this.nativeBountyOwnColdHeld(actor)&&!this.questUnread.has(actor)&&this.ordinaryUnreadableQuestFiles.get(actor)!==db&&
         this.members.get(actor)===seat&&seat.userId===actor&&seat.connected&&this.memberGens.get(actor)===generation&&
+        this.originalTownStorageVerifiedActor===RoomRuntime.prototype.originalTownStorageVerifiedActor&&this.originalTownStorageVerifiedActor(actor)&&
         this.ordinaryStarterReads.get(seat)===starter&&!starter.uncertain&&starter.knownDepartureBagBasis===originalKnownBasis&&
         (originalKnownBasis||this.nativeTownStorageRetainedLocalSources.has(starter))&&
         this.playerState(actor)===player&&state.players.filter(p=>p.id===actor).length===1&&ctx.authorize(actor,RoomAction.USE_OWN_CHEST).allowed&&
@@ -6896,14 +6958,18 @@ export class RoomRuntime {
     const isEmpty=(rawJson:string)=>rawJson==='{}'||readOriginalTownOwnStorageCold(rawJson,basis)?.total===0;
     const positive=(state:'listed'|'committed'|'readback',drawer:OriginalTownStorageWire,
         image:OriginalTownStorageWarm,extra:EffectRecord={}):ActionOutcome=>{
-      const out=reply(state,{revision:originalTownStorageRevisionOf(drawer),rows:originalTownStorageRowsOf(drawer),...extra});
+      const rows=Object.freeze(originalTownStorageRowsOf(drawer).map(row=>Object.freeze(row)));
+      const out=reply(state,{revision:originalTownStorageRevisionOf(drawer),rows,...extra});
+      if(out.effect===undefined)return unknown(held);
+      Object.freeze(out.effect);Object.freeze(out);
+      const physicalRead=()=>pin.currentStoredSite(false)||state==='listed'&&drawer[3]===0&&pin.currentUnstoredSite();
       try{
-        if(this.inventoryOf!==RoomRuntime.prototype.inventoryOf||!current(false))return out;
+        if(this.inventoryOf!==RoomRuntime.prototype.inventoryOf||!current(false)||!physicalRead())return unknown(held);
         const cold=own(false),currentDrawer=cold===undefined?null:drawerOf(cold.json);
-        if(!cold||currentDrawer===null||JSON.stringify(currentDrawer)!==JSON.stringify(drawer))return out;
+        if(!cold||currentDrawer===null||JSON.stringify(currentDrawer)!==JSON.stringify(drawer))return unknown(held);
         const inv=this.inventoryOf(actor),sameBag=()=>{
           const actual=warm(image.total===0),actualCold=own(false);
-          return current(false)&&actual!==undefined&&actual.bag===image.bag&&actual.counter===image.counter&&
+          return current(false)&&physicalRead()&&actual!==undefined&&actual.bag===image.bag&&actual.counter===image.counter&&
             matches(actual,image)&&sameRaw(actual.rawCounts,image.rawCounts)&&actualCold!==undefined&&actualCold.json===cold.json&&
             actualCold.stamp===cold.stamp&&inv!==null&&this.carryCapacityOf(actor)===inv.capacity;
         };
@@ -6917,23 +6983,28 @@ export class RoomRuntime {
             ...(inv.names===undefined?{}:{names:Object.freeze({...inv.names})})});
           nativeTownStorageInventoryOutcomes.set(out,Object.freeze({room:this,actor,
             tail:Object.freeze({inventory,proof}),current:sameBag}));
+          return out;
         }
       }catch{/* a missing current full bag tail cannot reissue an action */}
-      return out;
+      // A positive private result is never visible without its genuine
+      // current private full-bag proof, even before transport consumption.
+      return unknown(held);
     };
     if(!current(false))return held===undefined?refuse():unknown();
     if(held!==undefined){
       if(held.source!==basis.source||held.storageId!==basis.storageId)return unknown();
       if(req.op!=='READBACK'||req.priorRef!==held.request.ref||req.revision!==held.request.revision)return unknown(held);
       const recovered=held.recover();
-      if(recovered===null||!current(false))return unknown(held);
+      if(recovered===null||!current(false)||!pin.currentStoredSite(false))return unknown(held);
       const image=warm(recovered.empty);
       if(!image)return unknown(held);
-      this.nativeTownStorageHolds.delete(actor);
-      return recovered.state==='committed'
+      const result=recovered.state==='committed'
         ?positive('readback',recovered.drawer,image,{priorRef:req.priorRef,resolution:'committed',
           itemId:held.request.itemId,delta:held.request.count})
         :positive('readback',recovered.drawer,image,{priorRef:req.priorRef,resolution:'not-written'});
+      if(!result.ok||this.nativeTownStorageHolds.get(actor)!==held)return unknown(held);
+      this.nativeTownStorageHolds.delete(actor);
+      return result;
     }
     const initial=own(false);if(!initial)return refuse();
     const initialDrawer=drawerOf(initial.json),initialWarm=warm(isEmpty(initial.json));
@@ -6945,8 +7016,10 @@ export class RoomRuntime {
       const retained=readOriginalTownOwnStorageCold(initial.json,basis);
       if(!retained||retained.total<=0||initialWarm.bag===undefined||initialWarm.counter===undefined||!matches(initialWarm,retained))return refuse();
     }
-    if(req.op==='LIST')return positive('listed',initialDrawer,initialWarm);
+    if(req.op==='LIST')return pin.currentStoredSite(false)||initialDrawer[3]===0&&pin.currentUnstoredSite()
+      ?positive('listed',initialDrawer,initialWarm):refuse('当前原镇仓储实格未确认，本次仅查看未成');
     if(req.op==='READBACK'){
+      if(!pin.currentStoredSite(false))return unknown();
       const asked=originalTownStorageRevision(req.revision),cold=readOriginalTownOwnStorageCold(initial.json,basis);
       if(!asked||asked.storageId!==basis.storageId||!cold||!matches(initialWarm,cold))return unknown();
       const last=initialDrawer[5];
@@ -6988,7 +7061,8 @@ export class RoomRuntime {
       host.fluid.width===512&&host.fluid.height===512&&host.fluid.amount.length===512*512&&host.fluid.amount.every(n=>n===0);
     if(sys?.saved_at!==stamp||run?.saved_at!==stamp||!world||world.seed!==host.worldSeed||world.size_cells!==512||
        !safe(world.frame)||world.frame>frame||!safe(world.updated_at)||!water||
-       (report.worldStateRow===1&&(world.frame!==frame||world.updated_at!==stamp))||!current(false))return refuse('原生前置资产根未确认，本次未存取');
+       (report.worldStateRow===1&&(world.frame!==frame||world.updated_at!==stamp))||!current(false)||!pin.currentStoredSite(false))
+      return refuse('原生前置资产根或本人仓储实格未确认，本次未存取');
     const draft=draftOriginalNativeTownOwnStorageBagDelta(before.json,pre.counts,pre.total,basis,req);
     if(!draft||JSON.stringify(draft.before)!==JSON.stringify(initialDrawer)||JSON.stringify(draft.drawer)!==JSON.stringify(tentative))
       return refuse('本人原包或当前仓储已变化，本次未存取');
@@ -7025,11 +7099,11 @@ export class RoomRuntime {
       return peekItemTotalOf(db,actor)===sum?{sum,rows}:undefined;
     };
     let schema:unknown;try{schema=raw.get('PRAGMA main.schema_version',[])?.schema_version;}catch{return refuse();}
-    if(!safe(schema)||!coldSame(false,before.json,before.stamp)||!sameBefore()||!current(false))return refuse();
+    if(!safe(schema)||!coldSame(false,before.json,before.stamp)||!sameBefore()||!current(false)||!pin.currentStoredSite(false))return refuse();
     const attempt:{state:'not-attempted'|'unknown'|'refused'|'allowed'}={state:'not-attempted'};
     const assetBag=starter.assetBag;
     const publish=()=>{
-      if(published||attempt.state!=='allowed'||!stable()||!pin.current(false)||starter.assetBag!==assetBag||
+      if(published||attempt.state!=='allowed'||!stable()||!pin.current(false)||!pin.currentStoredSite(false)||starter.assetBag!==assetBag||
          !coldSame(false,draft.json)||!sameBefore())return false;
       published=true;
       try{
@@ -7051,17 +7125,17 @@ export class RoomRuntime {
         publicationComplete=projection!==null&&projection!==projectionBefore&&projection.userId===actor&&
           projection.source==='room'&&projection.total===draft.total&&starter.assetBag===assetBag&&
           (assetBag===undefined||assetBag.emptied===expectedEmptied)&&stable()&&pin.current(false)&&
-          coldSame(false,draft.json)&&sameAfter()&&this.lastInventoryProjection===projection;
+          coldSame(false,draft.json)&&sameAfter()&&pin.currentStoredSite(false)&&this.lastInventoryProjection===projection;
         return publicationComplete;
       }catch{return false;}
     };
     try{
       raw.transaction(()=>{
-        if(!current(true)||!coldSame(true,before.json,before.stamp)||!sameBefore()||
+        if(!current(true)||!pin.currentStoredSite(true)||!coldSame(true,before.json,before.stamp)||!sameBefore()||
            raw.get('PRAGMA main.schema_version',[])?.schema_version!==schema)throw Error('Original town transfer source changed');
         const ai=readAI(),capacity=this.carryCapacityOf(actor);
         if(!ai||!safe(capacity)||capacity===0||!safe(ai.sum+pre.total)||!safe(ai.sum+draft.total)||
-           this.authoritativeItemTotal(actor)!==ai.sum+pre.total||!current(true)||!sameBefore())throw Error('Original town inventory source changed');
+           this.authoritativeItemTotal(actor)!==ai.sum+pre.total||!current(true)||!pin.currentStoredSite(true)||!sameBefore())throw Error('Original town inventory source changed');
         const source=req.op==='TAKE'?bindItemSource(ctx,req.itemId,ItemSourcePurpose.CHEST_TAKE):undefined;
         const actualOps:readonly InventoryOp[]=source===undefined?ops:[{...ops[0]!,source}];
         attempt.state='unknown';
@@ -7076,11 +7150,11 @@ export class RoomRuntime {
         attempt.state='allowed';
         const again=readAI();
         if(verdict.afterTotal!==ai.sum+draft.total||!again||again.sum!==ai.sum||!sameAI(ai.rows,again.rows)||
-           this.carryCapacityOf(actor)!==capacity||!current(true)||!sameBefore()||!coldSame(true,before.json,before.stamp)||
+           this.carryCapacityOf(actor)!==capacity||!current(true)||!pin.currentStoredSite(true)||!sameBefore()||!coldSame(true,before.json,before.stamp)||
            raw.get('PRAGMA main.schema_version',[])?.schema_version!==schema)throw Error('Original town exact AC image changed');
         const changed=raw.run('UPDATE main.users SET inventory_json=?,updated_at=? WHERE id=? AND inventory_json=? AND updated_at=?',
           [draft.json,afterStamp,actor,before.json,before.stamp]).changes;
-        if(changed!==1||!coldSame(true,draft.json,afterStamp)||!sameBefore()||!current(true))throw Error('Original town cold receipt not exact');
+        if(changed!==1||!coldSame(true,draft.json,afterStamp)||!sameBefore()||!current(true)||!pin.currentStoredSite(true))throw Error('Original town cold receipt not exact');
       });
     }catch{/* classify only from actual source below; no retry or refund */}
     const idle=pin.rawIdleOrFence();
@@ -7088,9 +7162,12 @@ export class RoomRuntime {
       if(attempt.state==='refused')try{this.projectInventoryTotalFor(actor,()=>current(false)&&sameBefore());}catch{/* no new asset or retry */}
       return refuse('本次原存取未写入，已保本人原包与仓储');
     }
-    if(idle&&attempt.state==='allowed'&&current(false)&&coldSame(false,draft.json,afterStamp)&&sameBefore()&&publish()){
+    if(idle&&attempt.state==='allowed'&&current(false)&&pin.currentStoredSite(false)&&coldSame(false,draft.json,afterStamp)&&sameBefore()&&publish()){
       const image=warm(draft.total===0);
-      if(image&&sameAfter()&&current(false))return positive('committed',draft.drawer,image,{itemId:req.itemId,delta:req.count});
+      if(image&&sameAfter()&&current(false)&&pin.currentStoredSite(false)){
+        const result=positive('committed',draft.drawer,image,{itemId:req.itemId,delta:req.count});
+        if(result.ok)return result;
+      }
     }
     if(attempt.state==='not-attempted'||attempt.state==='refused')return unknown();
     // Only an actual AC attempt with genuinely uncertain final bag/row can
@@ -7101,9 +7178,9 @@ export class RoomRuntime {
     // grace seat may return while held for explicit readback.
     const detachedCold=(json:string)=>{
       try{
-        if(this.db!==db||this.worldSaveHost!==host||this.state!==state||!pin.current(false)||this.nativeBountyOwnColdHeld(actor))return false;
+        if(this.db!==db||this.worldSaveHost!==host||this.state!==state||!pin.current(false)||!pin.currentStoredSite(false)||this.nativeBountyOwnColdHeld(actor))return false;
         const rows=raw.all('SELECT id,inventory_json FROM main.users WHERE id=?',[actor]);
-        return rows.length===1&&rows[0]?.id===actor&&rows[0].inventory_json===json&&pin.current(false);
+        return rows.length===1&&rows[0]?.id===actor&&rows[0].inventory_json===json&&pin.current(false)&&pin.currentStoredSite(false);
       }catch{return false;}
     };
     const detachedWarm=(after:boolean)=>{
@@ -7133,7 +7210,7 @@ export class RoomRuntime {
           physics.bodies.get(actor)===body&&body.id===actor&&!this.visitLedgers.has(actor)&&!this.nativeBountyOwnColdHeld(actor);
       },
       recover:()=>{
-        if(!stable()||!pin.current(false))return null;
+        if(!stable()||!pin.current(false)||!pin.currentStoredSite(false))return null;
         if(coldSame(false,before.json)&&sameBefore())return {state:'not-written' as const,drawer:draft.before,empty:pre.total===0};
         if(attempt.state==='allowed'&&coldSame(false,draft.json)&&(publicationComplete&&sameAfter()||sameBefore()&&publish()))
           return {state:'committed' as const,drawer:draft.drawer,empty:draft.total===0};
@@ -8292,7 +8369,7 @@ export class RoomRuntime {
     const finaleTown = asset ? this.ordinaryFinaleTownRoot() : undefined;
     if (asset) for (const userId of this.departedOrdinaryPersonalLedgers.keys()) ids.add(userId);
     for (const userId of ids) {
-      if(this.nativeBountyOwnColdHeld(userId))continue;
+      if(this.nativeBountyOwnColdHeld(userId)||this.nativeTownStorageHeld(userId))continue;
       const departed = asset && !this.members.has(userId) ? this.departedOrdinaryPersonalLedgers.get(userId) : undefined;
       let retry: ReturnType<RoomRuntime['inspectDepartedOrdinaryPersonalLedger']> = undefined;
       if (departed !== undefined) {
