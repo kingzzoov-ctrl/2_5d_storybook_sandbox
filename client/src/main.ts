@@ -986,7 +986,7 @@ function main(): void {
   // 波波献祭独用原入席证明；不要借渲染房间名或改共用的货架读口。
   const jellyOfferWelcome = (): GameHudOfferPrompt['owner'] | null => {
     const current = session, owner = desktopCraftWelcome;
-    return coarsePointer && owner !== null && current?.ordinaryActionViewReady === true &&
+    return owner !== null && current?.ordinaryActionViewReady === true &&
       craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
       owner.actorId === handle.store.localPlayerId ? owner : null;
   };
