@@ -1604,7 +1604,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     const w=sim(to), room=runtime(to), store=writers.adapters[to];
     const x=foot[0]+.5,y=foot[1]+.5;
     let placed:DynamicBody|undefined, written=false, checkedSouth=false;
-    function physical(committedRead=false){
+    const physical=(committedRead=false)=>{
       const b=w.physics.bodies.get(actor);
       if(!b||b.id!==actor||b.radius!==RADIUS_PLAYER||b.x!==x||b.y!==y||b.z!==0||
           !w.vitalsOf(actor)||(placed&&b!==placed)||!padFree(to,foot,b)||
@@ -1625,7 +1625,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       }
       placed=b;
       return true;
-    }
+    };
     const landing:TrustedVisitLanding={
       actorId:actor,x,y,profileRoom:writer.profileRoom,
       holdUncertainGrant(){retired=arrivalUnconfirmed=true;},
@@ -3171,7 +3171,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         return deny('north-banks-unavailable');
       if(!stand(source.area,source.version,source.crossing,a.actorId)||!stand(target.area,target.version,target.crossing,a.actorId))
         return deny('need-actual-threshold');
-      if(firstWest&&((target.area!==dawn&&target.area!==creek)||!westRealDryCell(target.area,...target.crossing)))
+      if(firstWest&&((target.area!==dawn&&target.area!==creek)||!westRealDryCell(target.area,target.crossing[0],target.crossing[1])))
         return deny('need-dry-first-west-target');
       if(a.region===creek&&post?.holdsMail(a.actorId))return deny('return-or-receive-your-sealed-mail');
       // Both Room instances use the bridge's actual SQL connection. Do not run
