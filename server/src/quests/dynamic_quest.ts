@@ -45,7 +45,9 @@ import {
   estimateDifficulty, minPlayerLevelForDifficulty, normalizeStacks, tierOfValue, validateReward,
   type RewardReject, type ValuationReject,
 } from './valuation.ts';
-import { fitsOriginalNativeBountyDeliveryNet, nativeBountySettlementPending, type NativeBountyAttempt, type NativeBountyOutcome }
+import { fitsOriginalNativeBountyDeliveryNet, nativeBountySettlementPending, requiresOriginalNativeBountyOwnCold,
+  originalNativeBountyOwnColdOrder,checkpointOriginalNativeBountyOwnCold,
+  type OriginalNativeBountyOwnCold,type NativeBountyAttempt,type NativeBountyOutcome }
   from './native_bounty_recovery.ts';
 
 /* ═════════════════════ 1. 数据口径 ═════════════════════ */
@@ -442,6 +444,23 @@ export function turnIn(
 ): TurnInResult {
   assertNow(req.nowMs);
   if(native?.held(req.questId))throw Error('NATIVE_BOUNTY_OUTCOME_UNCONFIRMED');
+  // Existing original NPC atomic must own its root. A prior asset checkpoint
+  // is only for a genuine accepted own single order, never a nested save
+  // after a debit. Recheck the same order in the actual atomic below.
+  const ownColdRequired=requiresOriginalNativeBountyOwnCold(native);
+  let ownCold:OriginalNativeBountyOwnCold|undefined,ownColdOrder:string|undefined;
+  if(ownColdRequired&&native){
+    const q=loadDynamic(store,req.questId);
+    if(q&&isActive(q)&&q.acceptedBy===req.playerId&&!isDue(q,req.nowMs)&&firstIncompleteObjective(q)===-1){
+      const escrow=store.getEscrowByQuest(q.questId),delivery=deliveryStacks(q);
+      if(escrow&&originalNativeBountyOwnColdOrder(q,escrow,delivery,req.nowMs)&&
+         delivery.every(s=>port.count(req.playerId,s.itemId)>=s.count)){
+        ownCold=checkpointOriginalNativeBountyOwnCold(native,port,q.roomId,req.playerId,delivery[0]!,escrow.items[0]!,req.nowMs);
+        if(!ownCold)throw Error('NATIVE_BOUNTY_OWN_COLD_CHECKPOINT_UNCONFIRMED');
+        ownColdOrder=JSON.stringify([q,escrow]);
+      }
+    }
+  }
   const guard:{
     before:Map<number,number>|null; native?:NativeBountyAttempt;
     completed?:Extract<TurnInResult,{ok:true}>;
@@ -487,7 +506,11 @@ export function turnIn(
       for (const s of [...delivery, ...escrow.items]) {
         if (!before.has(s.itemId)) before.set(s.itemId, port.count(req.playerId, s.itemId));
       }
-      guard.native=native?.prepare(q,escrow,delivery,before);
+      const ownSelected=ownColdRequired&&originalNativeBountyOwnColdOrder(q,escrow,delivery,req.nowMs);
+      if((ownColdOrder!==undefined&&ownColdOrder!==JSON.stringify([q,escrow]))||(ownSelected&&!ownCold))
+        throw Error('NATIVE_BOUNTY_OWN_COLD_PREIMAGE_UNCONFIRMED');
+      guard.native=native?.prepare(q,escrow,delivery,before,ownSelected?ownCold:undefined);
+      if(ownSelected&&guard.native===undefined)throw Error('NATIVE_BOUNTY_OWN_COLD_PREIMAGE_UNCONFIRMED');
       // The extra read is not a settlement grant. No fallback or debit
       // for a formerly refused bag without the original native attempt.
       if (originalNetPreflight && guard.native === undefined)
@@ -539,14 +562,22 @@ export function turnIn(
         repairPlayerBag(port,req.playerId,before,error);
         if([...before].some(([id,n])=>port.count(req.playerId,id)!==n))
           throw Error('Original bounty hot rollback did not match its before image');
-      }))throw Error('NATIVE_BOUNTY_ROLLBACK_WARM_UNCONFIRMED',{cause:error});
+      })){
+        guard.native.holdOwnCold();
+        throw Error('NATIVE_BOUNTY_ROLLBACK_WARM_UNCONFIRMED',{cause:error});
+      }
       guard.native.release();
       throw error;
     }
     // No cold/heat agreement: no compensation, normal retry or expiry of
     // this order. Never infer success from a missing row or inactive root.
+    guard.native.holdOwnCold();
     throw Error('NATIVE_BOUNTY_OUTCOME_UNCONFIRMED',{cause:error});
   }
+  // The selected legacy atomic may fail before prepare yielded a
+  // payment attempt (including BEGIN/ROLLBACK). Fence only actual raw
+  // phase uncertainty here: no actor debit/hold or new compensation.
+  if(ownCold&&!ownCold.rawIdleOrFence())throw Error('NATIVE_BOUNTY_RAW_PHASE_UNCONFIRMED',{cause:error});
   if(result!==undefined)return result;
   if(guard.before!==null)repairPlayerBag(port,req.playerId,guard.before,error);
   throw error;
