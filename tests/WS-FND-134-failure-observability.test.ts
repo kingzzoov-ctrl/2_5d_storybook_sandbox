@@ -54,6 +54,8 @@
  * ```
  */
 
+import { createConnection, type Socket } from 'node:net';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { ok, eq, report, results } from '../shared/testing/harness.ts';
 
 import {
@@ -220,6 +222,39 @@ function sendHello(c: RawClient): void {
   } catch (e) {
     c.conn.err = `hello 发送失败:${e instanceof Error ? e.message : String(e)}`;
   }
+}
+
+/**
+ * 不合作的裸 TCP 客户端:收到 close 帧**不回**、收到 FIN 也不关本端(`allowHalfOpen`)。
+ * ⇒ 连接若能收掉,只可能是服务端自己收的。用内置 WebSocket 客户端测不出这一点。
+ */
+type MuteClient = {
+  socket: Socket;
+  /** 到目前为止收到的全部字节(latin1),只用来认 welcome。 */
+  received: () => string;
+  serverEnded: () => boolean;
+  send: (payload: Uint8Array) => void;
+};
+
+async function muteConnect(port: number, path: string): Promise<MuteClient> {
+  const socket = createConnection({ port, host: '127.0.0.1', allowHalfOpen: true });
+  let data = '';
+  let ended = false;
+  socket.on('data', (d: Buffer) => { data += d.toString('latin1'); });
+  socket.on('end', () => { ended = true; });
+  socket.on('error', () => { ended = true; });
+  socket.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n`
+    + 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n');
+  await waitUntil(() => data.includes('\r\n\r\n'), WS_OPEN_BUDGET_MS, '裸 TCP 完成 Upgrade');
+  return {
+    socket,
+    received: () => data,
+    serverEnded: () => ended,
+    send: (payload: Uint8Array): void => {
+      /* 客户端帧必须掩码;全零掩码键合法且载荷原样。只用于短帧(< 126 字节)。 */
+      socket.write(Buffer.concat([Buffer.from([0x82, 0x80 | payload.byteLength, 0, 0, 0, 0]), payload]));
+    },
+  };
 }
 
 /**
@@ -447,6 +482,24 @@ async function main(): Promise<void> {
     }
   });
 
+  /* ── FND134-3c 缺身份被拒:对端不回 close 也要收得掉 ── */
+  await atest('FND134-3c ★ 缺身份被拒且对端不回 close ⇒ 服务端自己收掉 TCP', async () => {
+    const { lines, sink } = logSink();
+    const room = makeStubRoom({ ok: true });
+    const srv = await startWsServer({ port: 0, room: room as never, frameMs: 20, onLog: sink });
+    const c = await muteConnect(srv.port, '/ws');
+    try {
+      c.send(uplinkText(JSON.stringify({ t: 'hello', protocolVersion: PROTOCOL_VERSION, contentClaim: null })));
+      await waitUntil(() => srv.helloRejected() === 1, 5000, '缺身份被记账', () => srv.helloRejected());
+      eq(room.joinCalls, 0, '缺身份不该走到 join');
+      await waitUntil(() => c.serverEnded(), 5000, '服务端主动发 FIN', () => c.received().length);
+      await waitUntil(() => lines.some((l) => l.startsWith('[ws:close]')), 5000, '服务端套接字真的关闭', () => lines);
+    } finally {
+      c.socket.destroy();
+      await withTimeout(srv.close(), 3000, '服务端 close').catch(() => undefined);
+    }
+  });
+
   /* ── FND134-4 ★ 文本上行非 JSON:不静默(P1-3) ── */
   await atest('FND134-4 ★ 文本上行非 JSON ⇒ uplinkRejected + [ws:uplink] 行 + lastParseError', async () => {
     const { lines, sink } = logSink();
@@ -468,6 +521,115 @@ async function main(): Promise<void> {
       await withTimeout(c.done, 5000, '随后关连接(1003)');
     } finally {
       await teardown([c], srv);
+    }
+  });
+
+  /* ── FND134-4c 入席后被拒:席位不能跟着连接一起悬着 ── */
+  await atest('FND134-4c ★ 入席后发非法 JSON 且对端不回 close ⇒ 服务端收掉 TCP 并归还席位', async () => {
+    const room = makeStubRoom({ ok: true });
+    let disconnects = 0;
+    let leaves = 0;
+    room.disconnect = (): boolean => { disconnects += 1; return true; };
+    room.leave = (): boolean => { leaves += 1; return true; };
+    const srv = await startWsServer({ port: 0, room: room as never, frameMs: 20, onLog: () => undefined });
+    const c = await muteConnect(srv.port, '/ws?userId=u_mute134');
+    try {
+      c.send(uplinkText(JSON.stringify({ t: 'hello', protocolVersion: PROTOCOL_VERSION, contentClaim: null })));
+      await waitUntil(() => c.received().includes('"t":"welcome"'), WS_HANDSHAKE_BUDGET_MS, 'welcome 到达');
+      eq(disconnects, 0, '前置:入席期间没有回收过');
+      c.send(uplinkText('{bad'));
+      await waitUntil(() => srv.uplinkRejected() === 1, 5000, '非法 JSON 被记账', () => srv.uplinkRejected());
+      await waitUntil(() => c.serverEnded(), 5000, '服务端主动发 FIN', () => c.received().length);
+      await waitUntil(() => disconnects === 1, 5000, '席位按异常断线归还', () => disconnects);
+      eq(leaves, 0, '服务端拒绝不是玩家主动退房');
+    } finally {
+      c.socket.destroy();
+      await withTimeout(srv.close(), 3000, '服务端 close').catch(() => undefined);
+    }
+  });
+
+  /* ── FND134-4d 被拒时对端已停止读取:发送缓冲排不空,席位也必须归还 ── */
+  await atest('FND134-4d ★★ 对端停止读取且发送缓冲排不空时被拒 ⇒ 到点强制收连接并归还席位', async () => {
+    const room = makeStubRoom({ ok: true });
+    let disconnects = 0;
+    room.disconnect = (): boolean => { disconnects += 1; return true; };
+    /* 帧间隔拉到用例时长之外:广播循环不写 ⇒ 背压连击到不了阈值。
+       否则背压断开会抢先收掉连接,这条路径根本没被走到。 */
+    const srv = await startWsServer({ port: 0, room: room as never, frameMs: 60_000, onLog: () => undefined });
+    /* 抓服务端那一侧的 socket(localPort = 监听端口),好往它的发送缓冲里堆数据。 */
+    const accepted: Socket[] = [];
+    const onAccept = (m: unknown): void => { accepted.push((m as { socket: Socket }).socket); };
+    subscribe('net.server.socket', onAccept);
+    const c = await muteConnect(srv.port, '/ws?userId=u_stall134');
+    try {
+      c.send(uplinkText(JSON.stringify({ t: 'hello', protocolVersion: PROTOCOL_VERSION, contentClaim: null })));
+      await waitUntil(() => c.received().includes('"t":"welcome"'), WS_HANDSHAKE_BUDGET_MS, 'welcome 到达');
+      const peer = accepted.find((s) => s.localPort === srv.port);
+      ok(peer !== undefined, '前置:抓到服务端那一侧的 socket');
+      c.socket.pause();
+      peer!.write(new Uint8Array(32 * 1024 * 1024));
+      ok(peer!.writableLength > 0, '前置:发送缓冲确有积压');
+      eq(disconnects, 0, '前置:此时席位还在');
+      c.send(uplinkText('{bad'));
+      await waitUntil(() => disconnects === 1, 8000, '席位按异常断线归还', () => disconnects);
+      eq(disconnects, 1, '★★ 缓冲排不空也要归还席位');
+      eq(peer!.destroyed, true, '连接已销毁');
+    } finally {
+      unsubscribe('net.server.socket', onAccept);
+      c.socket.destroy();
+      await withTimeout(srv.close(), 3000, '服务端 close').catch(() => undefined);
+    }
+  });
+
+  /* ── FND134-4e 对端发了 close 帧却不回 FIN:等不到 `close` 事件,席位也必须归还 ── */
+  await atest('FND134-4e ★★ 发了 close 帧却不回 FIN ⇒ 到点强制收连接并按主动退房归还席位', async () => {
+    const room = makeStubRoom({ ok: true });
+    let leaves = 0;
+    room.leave = (): boolean => { leaves += 1; return true; };
+    const srv = await startWsServer({ port: 0, room: room as never, frameMs: 20, onLog: () => undefined });
+    const accepted: Socket[] = [];
+    const onAccept = (m: unknown): void => { accepted.push((m as { socket: Socket }).socket); };
+    subscribe('net.server.socket', onAccept);
+    const c = await muteConnect(srv.port, '/ws?userId=u_half134');
+    try {
+      c.send(uplinkText(JSON.stringify({ t: 'hello', protocolVersion: PROTOCOL_VERSION, contentClaim: null })));
+      await waitUntil(() => c.received().includes('"t":"welcome"'), WS_HANDSHAKE_BUDGET_MS, 'welcome 到达');
+      const peer = accepted.find((s) => s.localPort === srv.port);
+      ok(peer !== undefined, '前置:抓到服务端那一侧的 socket');
+      /* 收到服务端的 FIN 后不自动回 FIN。 */
+      c.socket.allowHalfOpen = true;
+      eq(leaves, 0, '前置:此时席位还在');
+      /* 带掩码(全零掩码键)的空 close 帧;直接写套接字,因为 `c.send` 会再包一层二进制帧。 */
+      c.socket.write(new Uint8Array([0x88, 0x80, 0, 0, 0, 0]));
+      await waitUntil(() => leaves === 1, 8000, '席位按主动退房归还', () => leaves);
+      eq(leaves, 1, '★★ 对端不回 FIN 也要归还席位');
+      eq(peer!.destroyed, true, '连接已销毁');
+    } finally {
+      unsubscribe('net.server.socket', onAccept);
+      c.socket.destroy();
+      await withTimeout(srv.close(), 3000, '服务端 close').catch(() => undefined);
+    }
+  });
+
+  await atest('FND134-4f ★★ 对端只发 FIN、不发 close 帧 ⇒ 服务端收掉自己这一头,按异常断线归还席位', async () => {
+    const room = makeStubRoom({ ok: true });
+    let disconnects = 0;
+    let leaves = 0;
+    room.disconnect = (): boolean => { disconnects += 1; return true; };
+    room.leave = (): boolean => { leaves += 1; return true; };
+    const srv = await startWsServer({ port: 0, room: room as never, frameMs: 20, onLog: () => undefined });
+    const c = await muteConnect(srv.port, '/ws?userId=u_fin134');
+    try {
+      c.send(uplinkText(JSON.stringify({ t: 'hello', protocolVersion: PROTOCOL_VERSION, contentClaim: null })));
+      await waitUntil(() => c.received().includes('"t":"welcome"'), WS_HANDSHAKE_BUDGET_MS, 'welcome 到达');
+      eq(disconnects + leaves, 0, '前置:此时席位还在');
+      /* 只关写方向:读方向照常打开,服务端那一侧停在半开状态。 */
+      c.socket.end();
+      await waitUntil(() => disconnects === 1, 8000, '席位按异常断线归还', () => disconnects);
+      eq(leaves, 0, '★★ 没发 close 帧,不能算主动退房');
+    } finally {
+      c.socket.destroy();
+      await withTimeout(srv.close(), 3000, '服务端 close').catch(() => undefined);
     }
   });
 
@@ -660,6 +822,26 @@ async function main(): Promise<void> {
       eq(session.lastReject, null, '★★ 负对照:合法入场 ⇒ lastReject 仍是 null');
       eq(session.rejectedFrames, 0, '★★ 负对照:rejectedFrames 仍是 0(证明它不是\"总是涨\")');
       eq(rejects.length, 0, '负对照:onReject 一次都不该被调');
+    } finally {
+      try { session.close(); } catch { /* 已关 */ }
+      await withTimeout(srv.close(), 3000, '服务端 close').catch(() => undefined);
+    }
+  });
+
+  await atest('FND134-8c ★★ 一直被拒的客户端:重试次数要累加(打开即归零不能让退避失效)', async () => {
+    const a = assemble({ roomId: 'r134backoff', ownerId: 'o', sizeCells: 32 });
+    const srv = await startWsServer({ port: 0, room: a.runtime as never, frameMs: 20, onLog: () => undefined });
+    const session = createSession({
+      url: `ws://127.0.0.1:${srv.port}/ws?userId=u_nope134backoff`,
+      store: new ClientStateStore(),
+      autoReconnectMs: 5,
+      reconnectMaxMs: 40,
+      events: { onFrame: () => undefined },
+    });
+    try {
+      await waitUntil(() => session.retryCount >= 3, WS_HANDSHAKE_BUDGET_MS,
+        '连续被拒时重试次数累加到 3', () => ({ retryCount: session.retryCount, rejects: session.rejectedFrames }));
+      ok(session.rejectedFrames >= 2, '前提:确实是反复被服务端拒绝,不是连不上');
     } finally {
       try { session.close(); } catch { /* 已关 */ }
       await withTimeout(srv.close(), 3000, '服务端 close').catch(() => undefined);

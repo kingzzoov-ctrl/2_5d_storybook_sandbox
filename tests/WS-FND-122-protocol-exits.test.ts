@@ -501,7 +501,7 @@ interface Witness {
 const WITNESSES: readonly Witness[] = [
   {
     file: 'server/src/net/ws_server.ts',
-    snippet: 'apply.call(opts.room, c.userId, bonus, mobId, useSkill)',
+    snippet: 'apply.call(opts.room, userId, bonus, mobId, useSkill)',
     why: '[Q] 意图从报文进到房间',
   },
   {

@@ -18,7 +18,7 @@
  *   6 背包装不下谢礼不封账(预检口径同 `WS-FND-291`):report / show / relay / deliver 各一;deliver 的扣料计入净变化
  *   7 `knownQuestIds` 含新 id 且受 active 约束;存档码导出 / 读回 / 并入 / 房间快照都不丢
  *   8 `nearbyNpc` 静态兜底:只认 active 内居民、近者胜、站位表空则不兜底
- *   9 默认空接线:5 位旧居民全流程摘要逐位 = 改前(字面量取自基线树 `746796e` 实跑)
+ *   9 默认空接线:5 位旧居民全流程摘要逐位 = 钉值(原取自基线树 `746796e`;台词改写后三项重钉,见 BASE_DIGEST 上方)
  *  10 表与站位已灌、新居民未激活:同一份摘要仍 = 改前
  *  11 旧居民旧差事交完之后才出新差事;收话人那一次搭话只办 relay
  *
@@ -229,13 +229,15 @@ function flow(tag: string): Record<string, string> {
   }
   return out;
 }
-/* 字面量取自基线树 `/tmp/base_746`(746796e)实跑;改动前后这一份都必须原样相等。 */
+/* 字面量取自基线树 `/tmp/base_746`(746796e)实跑;改动前后这一份都必须原样相等。
+   alchemist / carpenter / baker 三项在 2c1517fa(含主干 7682af72)上重钉:12-17 起台词有意改写过,摘要随台词文字变;
+   把 `overworld_npcs.ts` 的台词临时改回旧文字 ⇒ 旧钉值复原、本套件 13/13。断言仍是逐位相等。 */
 const BASE_DIGEST: Record<string, string> = {
   npc_mayor: '3aa5c0311a5279cc',
-  npc_alchemist: '2dd281280cb5ea40',
+  npc_alchemist: '82abb7b1e3b6f8b2',
   npc_miner: '20aabf3977d040a2',
-  npc_carpenter: 'be78e01b4787e229',
-  npc_baker: 'dad4235dd9ce9043',
+  npc_carpenter: 'b4f69ada4bb59c65',
+  npc_baker: 'b2111369f8fdb11e',
 };
 
 test('FND360-0 前置:夹具差事表过自检、新居民 16 位且不撞旧名册、容量 160、新居民站位在站位表里', () => {
@@ -529,7 +531,7 @@ test('FND360-8 nearbyNpc 静态兜底:只认 active 内居民、近者胜、站�
   });
 });
 
-test('FND360-9 默认空接线:5 位旧居民全流程摘要逐位 = 改前(字面量取自基线树 746796e 实跑)', () => {
+test('FND360-9 默认空接线:5 位旧居民全流程摘要逐位 = 钉值(原取自基线树 746796e;台词改写后三项重钉)', () => {
   const now = flow('d9');
   ok(JSON.stringify(now) === JSON.stringify(BASE_DIGEST), `摘要与基线不同:${JSON.stringify(now)}`);
 });

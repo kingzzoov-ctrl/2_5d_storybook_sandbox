@@ -67,11 +67,12 @@ const REFUSE = '账本暂时读不出来,稍后再试';
 /**
  * 无标记玩家的三次搭话回执(接取 / 交差 / 再搭),**取自 da6dfeb 未改动的树**(闸还不存在时跑 `questretry_probe.mts` 抓的字节)。
  * 「与改前逐字相同」的金标准;若以后有人有意改了居民台词,在这里同步更新是正当的,闸本身不会让它们变。
+ * 接取回执里的墨瞳台词已按 #420(311ec53,露水改指向它真正的配方)更新,其余字节仍是当时抓的。
  */
 const GOLDEN = [
-  '{"ok":true,"kind":"OK","effect":{"npcId":"npc_alchemist","npc":"炼金师·墨瞳","line":"万物奇想炼金炉饿了。带两簇萤光魔晶给我,我分你两滴梦境露水 —— 往炉子里滴一滴,出好东西的机会就大一分。","x":270,"y":275,"distance":1.118,"questId":"quest_feed_furnace","questTitle":"喂饱炉子","questStatus":"available","needItemId":116,"needCount":2,"have":0,"questNow":"accepted","accepted":true}}',
-  '{"ok":true,"kind":"OK","effect":{"npcId":"npc_alchemist","npc":"炼金师·墨瞳","line":"露水拿好。随便挑两三样东西丢进炉子,看看它给你变出什么。","x":270,"y":275,"distance":1.118,"questId":"quest_feed_furnace","questTitle":"喂饱炉子","questStatus":"accepted","needItemId":116,"needCount":2,"have":2,"questNow":"completed","turnedIn":true,"rewardItemId":130,"rewardCount":2}}',
-  '{"ok":true,"kind":"OK","effect":{"npcId":"npc_alchemist","npc":"炼金师·墨瞳","line":"露水拿好。随便挑两三样东西丢进炉子,看看它给你变出什么。","x":270,"y":275,"distance":1.118,"questId":"quest_feed_furnace","questTitle":"喂饱炉子","questStatus":"completed","needItemId":116,"needCount":2,"have":0,"questNow":"completed"}}',
+  '{"ok":true,"kind":"OK","effect":{"npcId":"npc_alchemist","npc":"炼金师·墨瞳","line":"带两簇萤光魔晶给我，我分你两滴梦境露水。露水不能直接投进炼金炉。","x":270,"y":275,"distance":1.118,"questId":"quest_feed_furnace","questTitle":"喂饱炉子","questStatus":"available","needItemId":116,"needCount":2,"have":0,"questNow":"accepted","accepted":true}}',
+  '{"ok":true,"kind":"OK","effect":{"npcId":"npc_alchemist","npc":"炼金师·墨瞳","line":"想做万物奇想炼金炉？先用两块秘银矿石和一簇萤光魔晶做一块秘银魔导锭。造炉要四块锭，再加四簇魔晶和两滴露水。","x":270,"y":275,"distance":1.118,"questId":"quest_feed_furnace","questTitle":"喂饱炉子","questStatus":"accepted","needItemId":116,"needCount":2,"have":2,"questNow":"completed","turnedIn":true,"rewardItemId":130,"rewardCount":2}}',
+  '{"ok":true,"kind":"OK","effect":{"npcId":"npc_alchemist","npc":"炼金师·墨瞳","line":"想做万物奇想炼金炉？先用两块秘银矿石和一簇萤光魔晶做一块秘银魔导锭。造炉要四块锭，再加四簇魔晶和两滴露水。","x":270,"y":275,"distance":1.118,"questId":"quest_feed_furnace","questTitle":"喂饱炉子","questStatus":"completed","needItemId":116,"needCount":2,"have":0,"questNow":"completed"}}',
 ] as const;
 
 const TMP_ROOT = ((): string => {

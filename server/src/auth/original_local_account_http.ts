@@ -3,7 +3,7 @@
 import { IncomingMessage,ServerResponse } from 'node:http';
 import { TLSSocket } from 'node:tls';
 import { isIP } from 'node:net';
-import { isOriginalDirectTlsHttp1Socket } from '../net/r2_lowlands_direct_tls_observation.ts';
+import { isOriginalDirectTlsHttp1Socket } from './r2_lowlands_direct_tls_observation.ts';
 import { isOriginalLocalAccountAuthenticator,type LocalAccountAuthenticator,type LocalAuthSession } from './original_local_accounts.ts';
 import { pinOriginalLocalAccountRequestTurn } from './original_local_account_http_turn.ts';
 const authenticControllers=new WeakMap<object,LocalAccountAuthenticator>();

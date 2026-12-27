@@ -279,9 +279,13 @@ test('FND16-11 文本上行按 `t` 分流:move 走移动,其余仍按 hello(代�
      或写成「只认 move」⇒ 客户端不带 `t` 的 hello 被拒 ⇒ 握手回归性断裂。 */
   const ws = readCode('server/src/net/ws_server.ts');
   ok(/parsed\.t === 'move'/.test(ws), '应显式判 t === "move"');
-  ok(/onMove\(c, parsed/.test(ws), 'move 分支应交给 onMove');
+  ok(/onMove\(c, userId, parsed/.test(ws), 'move 分支应交给 onMove');
   ok(/onHello\(c, parsed\)/.test(ws), '其余仍应走 onHello(不能只认 move)');
-  ok(/apply\.call\(opts\.room, c\.userId, intent\)/.test(ws), '应把意图交给房间的 applyMove');
+  ok(/apply\.call\(opts\.room, userId, intent\)/.test(ws), '应把意图交给房间的 applyMove');
+  /* 限定在分发函数内:同一语句在别处也有,全文匹配守不住这条上行。 */
+  const dispatch = /function handleFrame\([\s\S]*?\n  \}/.exec(ws);
+  ok(dispatch !== null && /const userId = activeSeatUserId\(c\);/.test(dispatch[0]),
+    '身份必须来自当前确认的席位,不能取连接上的旧值');
   ok(/c\.helloDone/.test(ws), '未 hello 就发 move 必须被拦(没有 userId 无法应用)');
 });
 

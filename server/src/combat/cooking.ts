@@ -564,6 +564,16 @@ export function feedStation(state: KitchenState, itemId: number, count: number):
 }
 
 /**
+ * 机械臂改投专用:前面的设备拒收后,后面的灶台只收做得出菜的料。
+ * 只有汤锅有出锅逻辑,且出锅只扣配方里的料 ⇒ 别的东西改投进去就取不出来,应当留在臂上。
+ * 首选设备与玩家手动投料不走这里。
+ */
+export function takesReroutedItem(deviceId: number, itemId: number): boolean {
+  return deviceId === SOUP_POT_ID && (itemId in SOUP_NORMAL_RECIPE
+    || PRANK_PRIORITY.some((id) => itemId in (FOOD_BY_ID.get(id)?.prankTrigger ?? {})));
+}
+
+/**
  * 试出锅:锅内料够了就出一份料理。
  *
  * ## 判定顺序与「谁被扣掉」

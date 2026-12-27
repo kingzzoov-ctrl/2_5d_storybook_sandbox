@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { IncomingMessage } from 'node:http';
 import { TLSSocket } from 'node:tls';
 import type { Duplex } from 'node:stream';
-import { isOriginalDirectTlsHttp1Socket } from './r2_lowlands_direct_tls_observation.ts';
+import { isOriginalDirectTlsHttp1Socket } from '../auth/r2_lowlands_direct_tls_observation.ts';
 import type { LocalAccountAuthenticator,LocalAuthSession } from '../auth/original_local_accounts.ts';
 import { isLocalAccountControllerOf,type LocalAccountHttpController } from '../auth/original_local_account_http.ts';
 

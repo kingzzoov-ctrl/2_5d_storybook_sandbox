@@ -1661,7 +1661,7 @@ const CLIENT_HTML_ENTRY = './src/main.ts';
  *
  * ## 本表的两个条数是**可被代码算出来的数** —— 故必须写成「自称」
  *
- * 可达性白名单 10 条(= 本 `Map` 的 `size`)与 `ORPHAN_KNOWN`(10)(生产零引用清单,
+ * 可达性白名单 44 条(= 本 `Map` 的 `size`)与 `ORPHAN_KNOWN`(44)(生产零引用清单,
  * 定义在 `scripts/orphan-audit.ts`)写在这里,由 `scripts/count-audit.ts` 与
  * **运行时** `Map.size` 双向比对:改了名单却忘了同步这两处 ⇒ 当场红在
  * 「文档自称与代码正解不一致」上,而不是让两条注释各自腐烂。
@@ -1972,6 +1972,41 @@ const UNREACHABLE_EXEMPT = new Map<string, string>([
   ['shared/constants/cooking.ts', '契约先行(D-19 第 2 条):FOOD_PARAM_SLOTS 中性值表(刻意不含平衡数字,只留待平衡注记)。属 **gate-only 型**:生产侧真 importer = **0**(它只被 shared/types/cooking.ts 反向类型引用 —— 那是**别人 import 它**,方向相反),门禁/判据真消费、生产暂不消费,**不是欠账**。(2026-11-18 订正:旧理由把本条归入「非欠账」的依据是 basename 撞名;判据改成解析后的绝对路径后该依据不再成立,`isDiffSet()` 对本条返回 false ⇒ 按新口径重写为 gate-only 型,分类结果不变。)判据真消费(WS-FND-66)。'],
   ['shared/types/events.ts', '契约先行(D-19 第 2 条 / RULINGS-DRAFT EVENT-BUS U6):29 种事件名的命名空间 SSoT。属 gate-only 家族:判据反向扫生产文本防过期(WS-FND-66 第 7 组);生产侧事件名仍是扁平字符串 ⇒ 等编排层接线。'],
   ['server/src/invariants.ts', '门禁侧快照不变量检查器(WS-FND-128):8 条纯函数不变量 + 手工快照的反例/注入自检。属 **gate-only 家族** —— 生产侧真 importer = 0(它只被 `scripts/invariants.ts` 与 tests/WS-FND-128 消费),而门禁 `runSelfcheck()` **真消费**它(进程内调用,算进 pass/fail 与退出码)⇒ **不是欠账**。接线条件是「两侧都不该接」:它守的是手工快照的形状,生产侧若 import 它反而是把门禁专属的校验逻辑拖进运行时闭包。'],
+  // 2026-12-25 如实登记:以下 34 条没有生产 importer,是欠账,不是放行结论;接还是删未裁决。另有 2 个 `alchemy/` 文件故意不登记(`WS-FND-08` 不许它们进不可达白名单),继续按未登记报红。
+  ['client/src/three/r2_creek_journal_traveller_controls.ts', '溪湾手记面板与署名台的本机挂载。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-840;12-16 aac8f96 引入。尚未接默认入口,接还是删未裁决。'],
+  ['client/src/three/r2_dawn_creek_layered_scene.ts', '晨溪分层场景拼装。生产侧没有 importer,测试或脚本引用 3 处,含 WS-FND-787;12-16 b10a452 引入。尚未接默认入口,接还是删未裁决。'],
+  ['client/src/three/r2_dawn_creek_local_actor.ts', '本机受控角色映射到晨溪独立立牌。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-757;12-16 6a5e6fa 引入。尚未接默认入口,接还是删未裁决。'],
+  ['client/src/three/r2_dawn_starter_author_surface.ts', '晨曦开局的作者演练入口,须显式开启。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-841;12-16 1a3615f 引入。尚未接默认入口,接还是删未裁决。'],
+  ['client/src/three/r2_face_components_png_runtime_decode.ts', '只解码已审的脸部部件 PNG。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-770;12-16 d302983 引入。尚未接默认入口,接还是删未裁决。'],
+  ['client/src/ui/r2_creek_history_card.ts', '溪湾个人历史只读卡片。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-777;12-16 4f7bfbe 引入。尚未接默认入口,接还是删未裁决。'],
+  ['client/src/ui/r2_creek_waterworks_card.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):上闸水情私有卡片;12-18 4798897 引入。尚未接默认入口,接还是删未裁决。'],
+  ['client/src/ui/r2_rehearsal_warning_card.ts', '演练预警只读卡片。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-784;12-16 8750cec 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/net/merchant_quote.ts', '货栈货架与价格的只读预览。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-785;12-16 903a094 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/net/original_ordinary_play_actor.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):显式选定的普通主人席位;12-23 a9c872a 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/net/r2_dawn_creek_preview_routes.ts', '本机夹具的请求适配器。生产侧没有 importer,测试或脚本引用 4 处,含 WS-FND-810;12-16 1ff4dea 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/net/r2_kiln_salt_dry_cliff_terrain.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):窑盐干崖私有地形与同档冷读;12-23 5def393 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/net/r2_original_formal_dawn_https.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):运营者自持的可选直连 HTTPS 组装;12-23 4692de8 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/npc/r2_creek_bay_contact_frame.ts', '由当班见证推出工坊接头信息。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-736;12-16 ec6910a 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/npc/r2_family_birth_preview.ts', '家户新生儿外观的确定性演练。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-783;12-16 cfacc66 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_clockwork_archive_preview.ts', '发条档案馆门厅的隔离演练。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-756;12-16 bb5c175 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_creek_bay_story_resume.ts', '溪湾个人故事记录续读。生产侧没有 importer,测试或脚本引用 2 处,含 WS-FND-766;12-16 113b15d 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_creek_orchard_campaign.ts', '溪湾北门步行进果园的私有战役线。生产侧没有 importer,测试或脚本引用 2 处,含 WS-FND-833;12-16 a441133 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_dawn_council_preview.ts', '晨曦议事日程演练。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-782;12-16 5645ca8 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_dawn_creek_browser_host.ts', '晨溪本机挂载的浏览器侧适配。生产侧没有 importer,测试或脚本引用 11 处,含 WS-FND-771;12-16 f12fe16 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_dawn_creek_scene_art_data.ts', '晨溪场景美术数据。生产侧没有 importer,测试或脚本引用 7 处,含 WS-FND-772;12-16 cc3e151 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_dawn_starter_journey_port.ts', '晨曦开局个人旅程的进程内端口。生产侧没有 importer,测试或脚本引用 4 处,含 WS-FND-822;12-16 e5ce09a 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_first_tool_workbench.ts', '工作台原子制作首件工具。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-775;12-16 f1e51c5 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_night_kiln_preview.ts', '夜窑当班手册隔离验证。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-747;12-16 fede662 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_orchard_bank_encounter.ts', '果园河岸避蟹遭遇演练。生产侧没有 importer,测试或脚本引用 2 处,含 WS-FND-778;12-16 9fe07ad 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_orchard_local_grain.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):果园本地四麦公用备货单;12-17 25e5c90 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_recipe_discovery_ledger.ts', '离线配方发现结算账。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-788;12-16 2d51481 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_salt_archive_case_passage.ts', '盐湾见证到档案案卷的通行段。生产侧没有 importer,测试或脚本引用 2 处,含 WS-FND-824;12-16 e5d87ab 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_salt_tide_strait_preview.ts', '潮盐海隘灯标隔离演练。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-748;12-16 ff25ede 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_wind_cloud_passage.ts', '风廊到云缆群岛的步行段。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-792;12-16 57c6b5d 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_wind_fox_trial_passage.ts', '进狐院训练再返回风廊邮务的通行段。生产侧没有 importer,测试或脚本引用 1 处,含 WS-FND-839;12-16 dc52275 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/sim/r2_windpass_fox_court.ts', '风廊狐院一阶段对抗。生产侧没有 importer,测试或脚本引用 3 处,含 WS-FND-780;12-16 bacc926 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/world/chapters/r2_archive_foyer_geography.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):档案馆门厅进出与干路回撤的地形记录;12-17 9806187 引入。尚未接默认入口,接还是删未裁决。'],
+  ['server/src/world/chapters/r2_orchard_salt_shores.ts', '死文件(按本审计口径,生产、测试、脚本都没有引用):果园与盐滩两处干岸撤退路线记录;12-17 bb49d57 引入。尚未接默认入口,接还是删未裁决。'],
 ]);
 
 /**
@@ -4975,6 +5010,41 @@ export const CROSS_ANNOTATION: ReadonlyMap<string, string> = new Map<string, str
    + '相容原因:它是 **gate-only** 的手工快照不变量检查器(只被 tests/WS-FND-128 与脚本消费,'
    + '生产侧 0 消费)⇒ 既不在生产闭包里、也没有生产 importer —— '
    + '同一处豁免的两个投影,不是两条欠账。'],
+  // 2026-12-25 如实登记:以下 34 条没有生产 importer,是欠账,不是放行结论;接还是删未裁决。另有 2 个 `alchemy/` 文件故意不登记(`WS-FND-08` 不许它们进不可达白名单),继续按未登记报红。
+  ['client/src/three/r2_creek_journal_traveller_controls.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['client/src/three/r2_dawn_creek_layered_scene.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['client/src/three/r2_dawn_creek_local_actor.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['client/src/three/r2_dawn_starter_author_surface.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['client/src/three/r2_face_components_png_runtime_decode.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['client/src/ui/r2_creek_history_card.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['client/src/ui/r2_creek_waterworks_card.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['client/src/ui/r2_rehearsal_warning_card.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/net/merchant_quote.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/net/original_ordinary_play_actor.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/net/r2_dawn_creek_preview_routes.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/net/r2_kiln_salt_dry_cliff_terrain.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/net/r2_original_formal_dawn_https.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/npc/r2_creek_bay_contact_frame.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/npc/r2_family_birth_preview.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_clockwork_archive_preview.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_creek_bay_story_resume.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_creek_orchard_campaign.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_dawn_council_preview.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_dawn_creek_browser_host.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_dawn_creek_scene_art_data.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_dawn_starter_journey_port.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_first_tool_workbench.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_night_kiln_preview.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_orchard_bank_encounter.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_orchard_local_grain.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_recipe_discovery_ledger.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_salt_archive_case_passage.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_salt_tide_strait_preview.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_wind_cloud_passage.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_wind_fox_trial_passage.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/sim/r2_windpass_fox_court.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/world/chapters/r2_archive_foyer_geography.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
+  ['server/src/world/chapters/r2_orchard_salt_shores.ts', '可达性侧:生产根走不到;orphan 侧:生产零引用。相容原因:没有生产 importer 的文件两张表必然同时收,是一处欠账的两个投影,不是两条欠账。'],
 ]);
 
 /** `findWhitelistCrossViolations` 的入参(全部可注入 ⇒ 判据可被单独验证)。 */

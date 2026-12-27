@@ -82,7 +82,7 @@ export const MAINLINE_HUD_ROWS: readonly MainlineHudRow[] = [
   {
     stepId: 'craft',
     order: 2,
-    hint: '合成：背包同步后，点「制作配方」，做一件材料齐备的工具。暖松石刃斧需要暖松原木×2、云母圆石×2。',
+    hint: '合成:背包同步后，点「制作配方」，做一件材料齐备的工具。暖松石刃斧需要暖松原木×2、云母圆石×2。',
   },
   {
     stepId: 'place',
@@ -97,7 +97,7 @@ export const MAINLINE_HUD_ROWS: readonly MainlineHudRow[] = [
   {
     stepId: 'hunt',
     order: 5,
-    hint: '狩猎:靠近野猪 / 野狼按空格攻击,击杀 1 只野生动物(能驯养的可以放它一马)',
+    hint: '狩猎:出镇靠近果冻怪或野猪(都算)按空格攻击,击杀 1 只野生动物(能驯养的可以放它一马)',
   },
   {
     stepId: 'boss',
@@ -152,7 +152,7 @@ export const MAINLINE_HUD_TOUCH_ROWS: readonly MainlineHudRow[] = [
   {
     stepId: 'hunt',
     order: 5,
-    hint: '狩猎:走近野猪 / 野狼,点右上角「攻」钮,击杀 1 只野生动物',
+    hint: '狩猎:出镇走近果冻怪或野猪(都算),点右上角「攻」钮,击杀 1 只野生动物',
   },
   {
     stepId: 'boss',

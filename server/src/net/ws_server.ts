@@ -2106,6 +2106,14 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
          它恰恰是"连不上"这类工单的第一现场。 */
       log('conn', `socket error:${e instanceof Error ? e.message : String(e)}`);
     });
+    /* 对端只发 FIN、不发 close 帧:升级出来的套接字是半开模式,服务端不收自己这一头就等不到 `close`,席位一直占着。
+       仍按异常掉线归还(`closeFrameSeen` 为假);对端不收数据、FIN 排不出去时由兜底定时器销毁。 */
+    socket.on('end', () => {
+      if (conn.closed) return;
+      conn.closed = true;
+      destroyAfterGrace(conn);
+      try { socket.end(); } catch { /* 已断 */ }
+    });
     socket.on('close', () => {
       conn.closed = true;
       conns.delete(conn);
@@ -2118,6 +2126,8 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
 
   function handleFrame(c: WsConn, f: ParsedFrame): void {
     if (f.op === OP_CLOSE) {
+      /* 对端发了 close 帧却不回 FIN 时等不到 `close` 事件 ⇒ 挂兜底。只挂一次:重复的 close 帧不许叠定时器和监听器。 */
+      if (!c.closeFrameSeen) destroyAfterGrace(c);
       c.closeFrameSeen = true;
       write(c, encodeClose(1000, 'bye'));
       c.closed = true;
@@ -2158,8 +2168,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
           lastParseError = '文本上行不是合法 JSON';
           log('uplink', `文本上行不是合法 JSON ⇒ 关连接(1003),前 32 字符:`
             + `${JSON.stringify(text.slice(0, 32))}`);
-          write(c, encodeClose(1003, '文本上行不是合法 JSON'));
-          c.closed = true;
+          closeRejected(c, 1003, '文本上行不是合法 JSON');
           return;
         }
         /* ★ 2026-11-14:文本上行**不再一律当 hello** —— 新增移动意图(`t:'move'`)。
@@ -2253,6 +2262,27 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     log('frame', `忽略未识别的 opcode=0x${f.op.toString(16)}`);
   }
 
+  /* 服务端主动拒绝:close 帧写完就自己收 TCP。`closed` 置真后收包回调直接早退,
+     读不到对端回的 close 帧;只等对端的话 socket 'close' 可能永远不来
+     ⇒ 连接滞留 `conns`,已入席的还占着席位。 */
+  /* `destroySoon` 要等发送缓冲排空才销毁。对端停止读取时缓冲排不空,socket 'close' 不来,
+     而 `closed` 已置真,背压断开也不会再处理它 ⇒ 席位一直占着。到点强制销毁,
+     归还席位仍只走 'close' 那一条路径。 */
+  const CLOSE_GRACE_MS = 2000;
+  /* 半关闭的套接字不一定等得到 `close`(对端不读,或收到 FIN 后不回 FIN),席位就一直不归还。
+     到点强制销毁,席位仍由 `close` 事件那条路径归还。拒绝关闭与收到 close 帧两处共用。 */
+  function destroyAfterGrace(c: WsConn): void {
+    const force = setTimeout(() => c.socket.destroy(), CLOSE_GRACE_MS);
+    force.unref();
+    c.socket.once('close', () => clearTimeout(force));
+  }
+  function closeRejected(c: WsConn, code: number, reason: string): void {
+    write(c, encodeClose(code, reason));
+    c.closed = true;
+    destroyAfterGrace(c);
+    try { c.socket.destroySoon(); } catch { try { c.socket.destroy(); } catch { /* 已断 */ } }
+  }
+
   function rejectUnconfirmedSeat(c: WsConn): void {
     /* 尚未发 welcome，按异常断线归还原生席位，不把恢复中的身份当主动退房删除。 */
     finishAcceptedSeat(c, false);
@@ -2308,8 +2338,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       helloRejected += 1;
       log('hello', `hello 被拒 code=NO_IDENTITY:${reason}`);
       sendJson(c, { t: 'reject', code: 'NO_IDENTITY', reason });
-      write(c, encodeClose(1008, reason));
-      c.closed = true;
+      closeRejected(c, 1008, reason);
       return;
     }
     const res = opts.room.join({
@@ -2330,8 +2359,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       helloRejected += 1;
       log('hello', `join 被拒 code=${code}:${reason}`);
       sendJson(c, { t: 'reject', code, reason });
-      write(c, encodeClose(1008, reason));
-      c.closed = true;
+      closeRejected(c, 1008, reason);
       return;
     }
     /* ★ 身份**此刻**才落到连接上:join 返回 ok ⇒ 凭证已验过、且 claims.userId === claimed

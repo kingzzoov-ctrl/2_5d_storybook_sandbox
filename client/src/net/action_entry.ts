@@ -838,6 +838,12 @@ export interface ReceiptContext {
  * 举例的「斧 / 镐」在内容表里确有以这两个字结尾的工具(332-7 钉着),不写内容表里没有的物品名。
  */
 const NOT_TOOL_HINT = '这件不是工具,主线第 2 步要造一件工具(斧 / 镐之类)';
+/**
+ * 黄铜金属锭(#155)是新手指引一路带着玩家做出来的(`ui/first_pick_trail.ts`,木匠台词也让做它)。
+ * 照着做完还说「这件不是工具」读着像做错了 ⇒ 这一件只说主线还差什么。
+ */
+const GUIDED_INGOT_ID = 155;
+const GUIDED_INGOT_HINT = '主线第 2 步还要另造一件工具(斧 / 镐之类)';
 
 /**
  * 合成成功的回执后面要不要接那一句:主线**正停在第 2 步**、动作是合成、产物确知不是工具,三者同时成立才接(带前导空格);
@@ -847,7 +853,8 @@ function notToolHint(r: EntryReceipt, ctx: ReceiptContext | undefined): string {
   if (ctx === undefined || r.action !== 'CRAFT' || ctx.mainlineStep !== 2 || typeof ctx.isTool !== 'function') return '';
   const id = r.effect?.itemId;
   if (typeof id !== 'number' || !Number.isInteger(id)) return '';
-  return ctx.isTool(id) === false ? ` ${NOT_TOOL_HINT}` : '';
+  if (ctx.isTool(id) !== false) return '';
+  return ` ${id === GUIDED_INGOT_ID ? GUIDED_INGOT_HINT : NOT_TOOL_HINT}`;
 }
 
 /** Render only the ordinary paid CRAFT shape; other result fields keep their old display rules. */

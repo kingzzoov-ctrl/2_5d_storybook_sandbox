@@ -429,15 +429,29 @@ test('FND106-8 ★ P1-2 结构守卫:回收动作只有两处写法,两条收敛
     '★ 世界侧移除只有**两处**代码:purgeSeat + join 的宽限超期分支(第三处 = 有人又手写了一份)');
   eq([...src.matchAll(/this\.ac\.leave\(/g)].length, 2,
     '反作弊回收同样两处(同上:多一处就是"手写第四条路径"的开端)');
-  eq([...src.matchAll(/this\.purgeSeat\(/g)].length, 2,
-    '★ `purgeSeat()` 被**两条**路径调用:leave / 宽限超期回收');
+  eq([...src.matchAll(/this\.purgeSeat\(/g)].length, 3,
+    '★ `purgeSeat()` 被**三条**路径调用:leave / 宽限超期回收 / 撤销访次占位');
+  /* 第三条是跨房过界时撤掉从未真正入席的占位:复用 purgeSeat,没有另写一份回收。 */
+  ok(/mode === 'cancel-reservation'\) \{\s*this\.purgeSeat\(userId\);/.test(src),
+    '撤销访次占位也必须走 `purgeSeat()`');
 
   const reap = /reapExpiredDisconnects\(\)[\s\S]*?\n  \}/.exec(src);
   ok(reap !== null && /this\.purgeSeat\(/.test(reap[0]),
     '★ 宽限超期回收必须走 `purgeSeat()` —— 修前这条是**手写的三步**(漏了世界侧)');
-  const leaveBlock = /leave\(userId: string\)[\s\S]*?\n  \}/.exec(src);
-  ok(leaveBlock !== null && /this\.purgeSeat\(/.test(leaveBlock[0]),
-    '主动退房那条也走 `purgeSeat()`');
+  /* 主动退房分两跳:`leave` / `leaveRawSocket` → `leaveMember`(先落盘)→ `removeMember`(摘席位)。
+     逐跳钉住,任一跳绕开统一回收都要红。 */
+  const leaveBlock = /\n  leave\(userId: string\)[\s\S]*?\n  \}/.exec(src);
+  ok(leaveBlock !== null && /return this\.leaveMember\(userId\);/.test(leaveBlock[0]),
+    '主动退房进 `leaveMember`');
+  const rawLeave = /\n  leaveRawSocket\([\s\S]*?\n  \}/.exec(src);
+  ok(rawLeave !== null && /return this\.leaveMember\(userId, rawSeatUse\);/.test(rawLeave[0]),
+    '真实连接的主动退房也进 `leaveMember`');
+  const memberLeave = /private leaveMember\([\s\S]*?\n  \}/.exec(src);
+  ok(memberLeave !== null && /return this\.removeMember\(userId, s\);/.test(memberLeave[0]),
+    '`leaveMember` 经 `removeMember` 摘席位');
+  const removal = /private removeMember\([\s\S]*?\n  \}/.exec(src);
+  ok(removal !== null && /this\.purgeSeat\(userId\);/.test(removal[0]),
+    '★ 主动退房那条也走 `purgeSeat()`');
 
   /* 与 WS-07 M8 **同一个判据**(独立的第二份):超期分支的窗口里必须真的出现
      `removePlayer` —— 这样"折进 purgeSeat"这件事在本套件里也会当场红,

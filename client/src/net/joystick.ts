@@ -32,6 +32,7 @@
  */
 
 import type { InputCmd } from './prediction.ts';
+import { screenToMap } from '../stage/assembly_math.ts';
 
 /**
  * 死区 —— **手柄半径的比例**(不是像素,也不是格)。
@@ -176,10 +177,14 @@ export class AnalogStick {
     return { x: this.curX, y: this.curY };
   }
 
+  /** 打开后,手指的屏幕方向在读数时换成地图方向;基点与摇杆帽的绘制仍用屏幕坐标。 */
+  screenRelative = false;
+
   /** 当前读数;没按下时**恒为零向量**(不是"最后那一下")。 */
   vector(): StickVector {
     if (!this.down) return zero();
-    return stickVector({ dx: this.curX - this.originX, dy: this.curY - this.originY }, this.opts);
+    const v = stickVector({ dx: this.curX - this.originX, dy: this.curY - this.originY }, this.opts);
+    return this.screenRelative ? { ...v, ...screenToMap(v.x, v.y) } : v;
   }
 }
 

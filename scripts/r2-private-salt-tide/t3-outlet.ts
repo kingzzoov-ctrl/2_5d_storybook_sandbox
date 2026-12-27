@@ -91,7 +91,7 @@ export function bindSaltT3NativeOutlet<S extends object>(handle:PreparedSaltT3Ou
   const db=store.connection(),{world,scene,grid,fluid,wire,lever,gate,originalPlug}=p;
   const {physics,vitals}=world, state=room.state, stand=center(x.stand), i=([a,b]:SaltTideCell)=>b*scene.engineSize+a;
   let work:Work={phase:'unasked'},busy=false,closed=false;
-  function knownRoot(){
+  const knownRoot=()=>{ /* 不写成函数声明:声明会提升,上面的收窄带不进来 */
     if(closed||room.status!==RoomStatus.OPEN||room.db!==store||store.connection()!==db||room.worldSaveHost!==world||
         room.state!==state||state.roomId!==room.id||world.roomId!==room.id||world.grid!==grid||world.fluid!==fluid||
         world.wiring!==wire||world.physics!==physics||world.vitals!==vitals||world.worldSeed!==SALT_T3_T4_SEED||
@@ -101,8 +101,8 @@ export function bindSaltT3NativeOutlet<S extends object>(handle:PreparedSaltT3Ou
     const row=getRoom(store,room.id);
     return row?.id===room.id&&row.owner_id===room.ownerId&&row.status===RoomStatus.CLOSED&&
       row.world_seed===world.worldSeed&&row.max_players===1&&db.isTransactionActive?.()===false;
-  }
-  function point(a:SaltT4NativeSubject):OwnerPoint|null{
+  };
+  const point=(a:SaltT4NativeSubject):OwnerPoint|null=>{ /* 不写成函数声明:声明会提升,上面的收窄带不进来 */
     if(!knownRoot()||a.roomId!==room.id||a.actorId!==room.ownerId||!Number.isSafeInteger(a.visit)||a.visit<1||
         !Number.isSafeInteger(a.frame)||a.frame!==world.frame)return null;
     const member=room.members.get(a.actorId),body=physics.bodies.get(a.actorId),player=room.playerState(a.actorId),
@@ -114,7 +114,7 @@ export function bindSaltT3NativeOutlet<S extends object>(handle:PreparedSaltT3Ou
         saved?.room_id!==room.id||saved.user_id!==a.actorId||
         !(saved.snapshot_blob instanceof Uint8Array)||saved.snapshot_blob.length===0)return null;
     return Object.freeze({actorId:a.actorId,visit:a.visit,body,member,frame:world.frame,x:body.x,y:body.y,z:body.z});
-  }
+  };
   function access(s:S,cap:SaltT3OutletCapability){
     if(s!==seat)return null;
     // The integration's tenant/body / permission callbacks run before all
@@ -133,7 +133,7 @@ export function bindSaltT3NativeOutlet<S extends object>(handle:PreparedSaltT3Ou
     const b=point(subject);
     return !!b&&a.body===b.body&&a.member===b.member&&a.visit===b.visit&&a.frame===b.frame&&a.x===b.x&&a.y===b.y&&a.z===b.z;
   }
-  function dry(q:SaltTideCell,a:OwnerPoint,pos=center(q)){
+  function dry(q:SaltTideCell,a:OwnerPoint,pos:Readonly<{x:number;y:number}>=center(q)){ /* 默认值会把 z 推成字面量 0;这里只读 x、y */
     const t=grid.fieldsAt(...q);
     return t.elev===Elevation.GROUND&&t.base===BaseFluid.GRASS&&t.obj===0&&t.floor===2&&fluid.amountAt(...q)===0&&
       canEnter(null,t,0)&&!physics.isBlockedAt(pos.x,pos.y,RADIUS_PLAYER)&&

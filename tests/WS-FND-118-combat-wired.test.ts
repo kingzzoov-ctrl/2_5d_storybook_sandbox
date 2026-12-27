@@ -35,6 +35,7 @@ import {
   WIRING_STATUS,
   auditCombatWiring,
   stripCommentsForAudit,
+  dropHomonyms,
 } from '../server/src/combat/wiring_ledger.ts';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -315,15 +316,23 @@ test('FND118-10 ★★ 台账自洽:WIRED 有真实消费点,UNWIRED/RESERVED �
 });
 
 test('FND118-11 ★ RESERVED 的双极性校准:同一扫描器能看见真读者,也确实看不见 float/steps', () => {
+  const stepsRow = COMBAT_WIRING_LEDGER.find((r) => r.symbol === 'steps')!;
   const readers = [...SOURCES.entries()]
     .filter(([p]) => p !== 'server/src/combat/damage.ts' && p !== LEDGER_SELF)
-    .map(([, raw]) => stripCommentsForAudit(raw))
+    .map(([p, raw]) => dropHomonyms(stepsRow, p, stripCommentsForAudit(raw)))
     .join('\n');
   /* 校准(正极性):`finalDamage` 真的被编排层读走 —— 证明扫描器不是「什么都看不见」。 */
   ok(/\.finalDamage\b/.test(readers), '校准:finalDamage 在生产里有读者(扫描器有牙)');
   /* 目标(负极性):飘字与八步明细真的没人读 ⇒ 它们只能是 RESERVED,不是「已生效」。 */
   eq(/\.float\b/.test(readers), false, '★ DamageResult.float 在 server/** 无读者');
   eq(/\.steps\b/.test(readers), false, '★ DamageResult.steps 在 server/** 无读者');
+  /* 同名异物的放行只认登记的写法:同一文件里换个接收者读 `.steps` 仍要报,写法没了也要报。 */
+  const passage = 'server/src/sim/r2_dawn_creek_passage.ts';
+  const audit = (code: string): string[] => auditCombatWiring([stepsRow],
+    new Map([...SOURCES, [passage, code]]), new Set([LEDGER_SELF]));
+  ok(audit(`${SOURCES.get(passage)}\nconst leak = damage.steps;\n`)
+    .some((p) => p.includes(`${passage} 里有消费点`)), '★ 放行文件里的真读者仍被抓到');
+  ok(audit('export {};\n').some((p) => p.includes('登记过时')), '★ 死登记被抓到');
 });
 
 test('FND118-12 ★★ 注入验证:四种篡改形态都必须被台账审计抓住', () => {

@@ -9,6 +9,13 @@ import type {R2AtlasDecoded} from '../client/src/three/r2_actor_atlas.ts';
 import {buildR2CreekCourierWayfindingStage} from '../client/src/three/r2_creek_courier_wayfinding_stage.ts';
 import {mountDawnCreekTerrainStage} from '../client/src/three/r2_dawn_creek_terrain_stage.ts';
 import {buildDawnCreekSceneArtData} from '../server/src/sim/r2_dawn_creek_scene_art_data.ts';
+import { after as gateAfter, afterEach as gateAfterEach } from 'node:test';
+
+/* 门禁按恰好一行「N/M 通过」核对断言数,认不出 `node:test` 自带的汇总。 */
+let gateTotal = 0;
+let gatePassed = 0;
+gateAfterEach((t) => { gateTotal += 1; if ('passed' in t && t.passed === true) gatePassed += 1; });
+gateAfter(() => console.log(`[WS-FND-828] ${gatePassed}/${gateTotal} 通过`));
 
 type XY={x:number;y:number};
 type Position=XY&{z:number;set(x:number,y:number,z:number):unknown};

@@ -323,9 +323,9 @@ test('T11 ★ room 侧确实先登记再读档(补 I3 缺口)', () => {
    *      代价是它测的是**源码形态**而非运行结果 —— 明知而取,故写明。 */
   const src = readFileSync(new URL('../server/src/net/room.ts', import.meta.url), 'utf8');
   const addIdx = src.indexOf('host.addPlayer(input.userId, body?.x ?? 0, body?.y ?? 0)');
-  const restoreIdx = src.indexOf('restoreFromSnapshot(host, input.userId)');
+  const restoreIdx = src.indexOf('restoreFromSnapshot(host, input.userId, landing)');
   ok(addIdx > 0, 'room.ts 里有 `host.addPlayer(input.userId, body?.x ...)` 的调用');
-  ok(restoreIdx > 0, 'room.ts 里有 `restoreFromSnapshot(host, input.userId)` 的调用');
+  ok(restoreIdx > 0, 'room.ts 里有 `restoreFromSnapshot(host, input.userId, landing)` 的调用');
   ok(addIdx < restoreIdx,
     `★ 登记(${addIdx})必须先于读档(${restoreIdx})—— 顺序反了会让 ac 与刚体不同源`);
 });

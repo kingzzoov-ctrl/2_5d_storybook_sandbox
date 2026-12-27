@@ -158,7 +158,8 @@ test('FND332-10 main.ts 最小接线:仍只有 1 个 ActionEntry;构造时带语
   eq(count(code, 'new ActionEntry('), 1, '只有一个 ActionEntry(216 钉着)');
   const i = code.indexOf('new ActionEntry(');
   const stmt = code.slice(i, code.indexOf(';', i));
-  ok(stmt.includes('sessionPorts(() => session)'), `构造仍用 sessionPorts(() => session):${stmt}`);
+  /* 端口对象现在先存成 nativeActionPorts 再展开(睡觉动作要在手机端绕一道),来源仍须是 sessionPorts。 */
+  ok(/const nativeActionPorts = sessionPorts\(\(\) => session\);/.test(code) && stmt.includes('...nativeActionPorts,'), `构造仍用 sessionPorts(() => session):${stmt}`);
   ok(/mainlineView\??\.step/.test(stmt), `语境读口读 mainlineView 的 step:${stmt}`);
   ok(stmt.includes('toolFlagOf'), `语境读口给 toolFlagOf:${stmt}`);
   ok(/import \{[^}]*\btoolFlagOf\b[^}]*\} from '\.\/net\/item_tool_flag\.ts'/.test(code), 'main.ts 从 ./net/item_tool_flag.ts 引入 toolFlagOf');
@@ -192,6 +193,13 @@ test('FND332-12 import 纪律:item_tool_flag.ts 只引 shared 的内容表与类
     "import { ItemCategory } from '../../../shared/types/entities.ts';",
   ], 'item_tool_flag.ts 只有这两条 import,都指向 shared');
   eq(imports('client/src/net/mainline_feedback.ts'), [], 'mainline_feedback.ts 零 import');
+});
+
+test('FND332-13 黄铜金属锭(#155,新手指引带着玩家做的那件):第 2 步只说主线还要另造工具,不说「这件不是工具」', () => {
+  const ingot = '主线第 2 步还要另造一件工具(斧 / 镐之类)';
+  eq(asTool(155), false, '前提:#155 在内容表里、且不是工具');
+  eq(describeEntryReceipt(craft(155, 1), at(2)), `合成 ✓ (itemId=155 produced=1) ${ingot}`, '首锭:只说主线还差什么');
+  eq(describeEntryReceipt(craft(155, 1), at(3)), '合成 ✓ (itemId=155 produced=1)', '主线不在第 2 步:不加');
 });
 
 report('WS-FND-332');

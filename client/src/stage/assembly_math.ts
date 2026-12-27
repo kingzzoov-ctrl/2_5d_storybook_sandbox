@@ -53,6 +53,20 @@ export function cameraOffsetDirection(): Vec3 {
   };
 }
 
+/**
+ * 屏幕方向(右 = +x,下 = +y)→ 地图方向。镜头方位角 45°:玩家推“右”要看着角色往右走,
+ * 发给服务端的却必须是地图坐标,屏幕右 = (-sin, cos)、屏幕下 = (cos, sin)。
+ * 结果限长 1(键盘两键同按是 √2,下游本来就归一化,这里让单个分量不越过 1),
+ * 并舍到 1e-9:否则浮点尾数会决定对角线时角色朝哪条轴。
+ */
+export function screenToMap(x: number, y: number): { x: number; y: number } {
+  const s = Math.sin(CAM_AZIMUTH_RAD);
+  const c = Math.cos(CAM_AZIMUTH_RAD);
+  const k = 1 / Math.max(1, Math.hypot(x, y));
+  const round = (v: number): number => Math.round(v * k * 1e9) / 1e9 || 0;
+  return { x: round(y * c - x * s), y: round(x * c + y * s) };
+}
+
 /** 相机前向(由相机指向焦点),即偏移方向取反后归一化 */
 export function cameraForwardVector(): Vec3 {
   const d = cameraOffsetDirection();

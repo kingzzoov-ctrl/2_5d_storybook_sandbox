@@ -165,7 +165,7 @@ function cycles(edges: Record<string, readonly string[]>): string[][] {
 
 /** server/src:节点 = 子目录名,或根目录文件名(去 .ts);值 = 它直接 import 的别的节点。 */
 const SERVER_EDGES: Record<string, readonly string[]> = {
-  bosses: ['mobs'],
+  bosses: ['combat', 'mobs'],
   build: ['world'],
   combat: ['mobs'],
   coop: ['combat'],
@@ -173,11 +173,11 @@ const SERVER_EDGES: Record<string, readonly string[]> = {
   gm: ['npc'],
   index: ['alchemy', 'db', 'mobs', 'net', 'npc', 'party', 'quests', 'sim'],
   mobs: ['events'],
-  net: ['bosses', 'combat', 'db', 'index', 'mobs', 'npc', 'party', 'prank', 'systems', 'wiring', 'world'],
-  npc: ['build', 'combat', 'db', 'mobs'],
+  net: ['auth', 'bosses', 'combat', 'db', 'index', 'mobs', 'npc', 'party', 'prank', 'quests', 'systems', 'wiring', 'world'],
+  npc: ['build', 'combat', 'db', 'mobs', 'world'],
   party: ['coop', 'prank'],
   physics: ['world'],
-  quests: ['events', 'npc'],
+  quests: ['db', 'events', 'npc', 'world'],
   rooms: ['combat', 'systems'],
   sim: ['alchemy', 'bosses', 'build', 'combat', 'coop', 'db', 'events', 'mobs', 'net', 'npc', 'party', 'physics', 'quests', 'rooms', 'social', 'systems', 'wiring', 'world'],
   social: ['coop', 'party'],
@@ -185,6 +185,7 @@ const SERVER_EDGES: Record<string, readonly string[]> = {
 };
 /** client/src:同上(`main` / `audio` / `wiring_ledger` 是根目录文件)。 */
 const CLIENT_EDGES: Record<string, readonly string[]> = {
+  formal: ['ui'],
   main: ['net', 'stage', 'three', 'ui'],
   net: ['stage'],
   three: ['audio', 'net', 'stage', 'ui', 'wiring_ledger'],

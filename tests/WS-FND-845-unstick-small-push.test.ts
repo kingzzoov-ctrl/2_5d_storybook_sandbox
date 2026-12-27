@@ -1,0 +1,48 @@
+/**
+ * WS-FND-845:刚放下的方块只压进身体一点时,人只退回压进去的那一点。
+ *
+ * 放置只拒「中心点落在目标格」,身体半径压进邻格是放行的。改前推出只按中心所在格找落点,
+ * 从北侧压进 0.05 格会被横着挪出 0.75 格(手机触屏放置时在浏览器里见过挪位)。
+ */
+import { ok, report, test } from '../shared/testing/harness.ts';
+import { DEFAULT_PLAYER_RADIUS } from '../server/src/physics/world.ts';
+import { WorldSim } from '../server/src/sim/world_sim.ts';
+
+const CELL = 12;
+const R = DEFAULT_PLAYER_RADIUS;
+const PRESS = 0.05;
+
+/** 人站在 (x,y),往 (CELL,CELL) 放一块挡人的方块,走一拍物理,返回人的新位置。 */
+function afterPlace(x: number, y: number): { x: number; y: number } {
+  const sim = new WorldSim({ sizeCells: 24, mobs: false, wiring: false });
+  sim.addPlayer('p1', x, y);
+  ok(sim.placeBlock(CELL, CELL, 106).ok, `(${x},${y}) 放置应成功`);
+  ok(sim.physics.isSolidCell(CELL, CELL), '前提:放下的方块挡人');
+  sim.physics.step();
+  const body = sim.physics.bodies.get('p1')!;
+  return { x: body.x, y: body.y };
+}
+
+function expectAt(from: readonly [number, number], to: readonly [number, number], label: string): void {
+  const got = afterPlace(from[0], from[1]);
+  ok(Math.abs(got.x - to[0]) < 1e-3 && Math.abs(got.y - to[1]) < 1e-3,
+    `${label}:应到 (${to[0]},${to[1]}),实到 (${got.x.toFixed(4)},${got.y.toFixed(4)})`);
+}
+
+/* 每一侧取三个横向位置:靠格子两头时,按中心格找落点和按被压的方块找落点差得最远。 */
+for (const along of [CELL + 0.2, CELL + 0.6, CELL + 0.95]) {
+  test(`FND845 北、南两侧压进一点只退回一点(x=${along.toFixed(2)})`, () => {
+    expectAt([along, CELL - R + PRESS], [along, CELL - R], '北侧');
+    expectAt([along, CELL + 1 + R - PRESS], [along, CELL + 1 + R], '南侧');
+  });
+  test(`FND845 西、东两侧压进一点只退回一点(y=${along.toFixed(2)})`, () => {
+    expectAt([CELL - R + PRESS, along], [CELL - R, along], '西侧');
+    expectAt([CELL + 1 + R - PRESS, along], [CELL + 1 + R, along], '东侧');
+  });
+}
+
+test('FND845 没压到身体的放置不挪人', () => {
+  expectAt([CELL + 0.6, CELL - R - PRESS], [CELL + 0.6, CELL - R - PRESS], '没压到');
+});
+
+report('WS-FND-845-unstick-small-push');

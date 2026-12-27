@@ -93,6 +93,7 @@ const PARAMS = [
   'uiFsm', 'UiPanel', 'clickSound', 'refreshInventory', 'isDrag', 'normalizeScreenRect', 'cameraAtFocus',
   'screenRectToWorldRect', 'clampCellRange', 'collectBlueprint', 'tileAt', 'blueprintSummary',
   'dragOutlineScreen', 'ui', 'uiState', 'telegraphGeometry',
+  'originalValleyCrabPolygons',
 ] as const;
 
 function makeRig(): Rig {
@@ -132,6 +133,7 @@ function makeRig(): Rig {
     ui: { draw: (st: { blueprintOutline: Pt[] }): void => { rec.outlines.push(st.blueprintOutline.length); } },
     uiState: (): object => ({}),
     telegraphGeometry: (): object => ({ outer: [], inner: [] }),
+    originalValleyCrabPolygons: (): Pt[][] => [],
   };
   const raw = factory(...PARAMS.map((n) => env[n]));
   const ev = (x: number, y: number): object => ({ clientX: x, clientY: y });

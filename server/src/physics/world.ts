@@ -1284,11 +1284,20 @@ export class PhysicsWorld {
    * 实测表现:贴着 1 格厚实心墙被击退 1~2 格 ⇒ 落进墙格后出不来;地图边缘同理。
    * 物理层必须有一处「从墙里出来」的通道。
    *
-   * ## 为什么是「最小平移」的四选一
+   * ## 为什么是「最小平移」
    *
-   * 候选是圆心所在格的**四条边外侧**(距离各为 `radius`),取位移最小且
-   * `isBlockedAt` 判为合法的那一个;四个都不合法 ⇒ **不动**(留给下一次 step
-   * 继续试),绝不挑一个更坏的落点。
+   * 取位移最小且 `isBlockedAt` 判为合法的候选;全都不合法 ⇒ **不动**(留给下一次 step
+   * 继续试),绝不挑一个更坏的落点。候选有两组:
+   *
+   * 1. 圆心所在格的**四条边外侧** —— 圆心已经落进实心格时靠这一组出来;
+   * 2. 每个压到的实心格里、**圆心那一侧**的边外侧(两轴可以同时退)—— 圆心还在空格、
+   *    只是圆边压进邻格时(典型:在身边放了一块方块)靠这一组。只有第 1 组的话,
+   *    压进 0.05 格就会被甩出 0.40~0.75 格。这一组每轴最多挪 `radius`,不会越过一整格墙。
+   *
+   * 第 2 组的落点要比 `radius` 多留一点余量:`212 - (212 - 0.35)` 在浮点里小于 `0.35`,
+   * 刚好贴边的候选会被自己判成仍在墙里。第 1 组**没有**加这个余量,所以圆心在实心格里的人
+   * 有时会因为同一个舍入误差推不出来。这是原有行为,`WS-FND-229` 的参考模型按它写成;
+   * 要改得连那份模型一起改,本次不动。
    *
    * @returns 是否真的推出来了。
    */
@@ -1297,16 +1306,35 @@ export class PhysicsWorld {
     const r = b.radius;
     const cx = Math.floor(b.x);
     const cy = Math.floor(b.y);
-    const candidates: readonly { x: number; y: number }[] = [
+    const candidates: { x: number; y: number }[] = [
       { x: cx - r, y: b.y },
       { x: cx + 1 + r, y: b.y },
       { x: b.x, y: cy - r },
       { x: b.x, y: cy + 1 + r },
     ];
+    /* 第 2 组只给圆心还在空格的情况;圆心已在实心格里的照旧(见上面的说明)。 */
+    if (!this.isSolidCell(cx, cy)) {
+      const out = r + 1e-9;
+      const xs = [b.x];
+      const ys = [b.y];
+      for (let gy = cy - 1; gy <= cy + 1; gy += 1) {
+        for (let gx = cx - 1; gx <= cx + 1; gx += 1) {
+          if (!this.isSolidCell(gx, gy)) continue;
+          const nx = Math.min(Math.max(b.x, gx), gx + 1);
+          const ny = Math.min(Math.max(b.y, gy), gy + 1);
+          if (Math.hypot(b.x - nx, b.y - ny) >= r) continue;
+          if (b.x < gx) xs.push(gx - out);
+          else if (b.x >= gx + 1) xs.push(gx + 1 + out);
+          if (b.y < gy) ys.push(gy - out);
+          else if (b.y >= gy + 1) ys.push(gy + 1 + out);
+        }
+      }
+      for (const x of xs) for (const y of ys) candidates.push({ x, y });
+    }
     let best: { x: number; y: number } | null = null;
     let bestDist = Infinity;
     for (const c of candidates) {
-      if (this.isBlockedAt(c.x, c.y, r)) continue;
+      if (this.isBlockedAt(c.x, c.y, b.radius)) continue;
       const d = Math.hypot(c.x - b.x, c.y - b.y);
       if (d < bestDist) {
         best = c;

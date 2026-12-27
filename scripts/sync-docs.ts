@@ -805,7 +805,8 @@ const ANCHORS: Anchor[] = [
       if (r === null || n.nonDebt === null || n.diffSet === null) return null;
       const debt = r.whitelist - n.nonDebt;
       if (debt < 0) return null;
-      return `**${r.whitelist} 条中 ${debt} 条是欠账**(有实现、有测试、没有生产入口),`
+      /* 不写「有实现、有测试」:欠账里有模块没有任何测试或脚本引用,那句话对它们不成立。 */
+      return `**${r.whitelist} 条中 ${debt} 条是欠账**(都没有生产入口),`
         + `另 **${n.nonDebt} 条非欠账**(其中差集 **${n.diffSet}** 条 / `
         + `gate-only **${n.nonDebt - n.diffSet}** 条)。`;
     },

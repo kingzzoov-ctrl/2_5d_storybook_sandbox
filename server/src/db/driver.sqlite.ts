@@ -1414,7 +1414,7 @@ export function allocateFreshOriginalOrdinaryPlaySqlite(directory:string,owner:F
       }catch{/* unknown root below */}
       return false;
     };
-    const sealMounted=():OriginalOrdinaryPlayWriterView=>{
+    const sealMounted=():OriginalOrdinaryPlayWriterView=>{ // 不写成函数声明:声明会提升,上面对 gate / mainFile 的判空带不进来
       if(!installing(false))throw Error('Ordinary play original room formation is not confirmed');
       try{
         raw.transaction(()=>{

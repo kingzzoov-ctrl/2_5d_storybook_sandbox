@@ -9,7 +9,7 @@ import type { Duplex } from 'node:stream';
 import { TICK_MS } from '../../../shared/types/physics.ts';
 import { configureLocalAccountHttp, type LocalAccountHttpController } from '../auth/original_local_account_http.ts';
 import type { LocalAccountAuthenticator } from '../auth/original_local_accounts.ts';
-import { isOriginalDirectTlsHttp1Socket } from './r2_lowlands_direct_tls_observation.ts';
+import { isOriginalDirectTlsHttp1Socket } from '../auth/r2_lowlands_direct_tls_observation.ts';
 
 export type OriginalHttpsRoutes=Readonly<{pagePaths:readonly string[];upgradePath:string}>;
 export type OriginalHttpsApp=Readonly<{

@@ -78,10 +78,10 @@ test('FND398-1 ws_server:新推送函数独立于旧函数;指纹覆盖整个 s;
 });
 
 test('FND398-2 room / npc_talk:房间读口 = 成员门 + 读失败守卫 + 同一个纯读口;纯读口的表空守卫;读口体里不读背包、不写账本', () => {
-  ok(/npcStoryOf\(userId: string\): NpcStoryMarks \| null \{\s*if \(!this\.members\.has\(userId\)\) return null;\s*if \(this\.questUnread\.has\(userId\)\) return null;\s*return npcStoryMarksOf\(this\.id, userId, activeNpcs\(\)\);\s*\}/.test(ROOM),
+  ok(/npcStoryOf\(userId: string\): NpcStoryMarks \| null \{\s*if \(!this\.members\.has\(userId\)\) return null;\s*if \(this\.questUnread\.has\(userId\)\) return null;\s*return npcStoryMarksOf\(this\.id, userId, activeNpcs\(\), this\.state\);\s*\}/.test(ROOM),
     '★ 房间读口:成员门 → questUnread 守卫(读失败局返回 null)→ 同一个纯读口,名册取 activeNpcs()');
-  ok(/npcQuestsOf\(userId: string\): Record<string, QuestStatus> \| null \{\s*if \(!this\.members\.has\(userId\)\) return null;\s*return npcQuestStatesOf\(this\.id, userId, activeNpcs\(\)\);/.test(ROOM),
-    '旧读口体逐字未动(284:585-586;读失败局仍报 available,309 / 430 钉着)');
+  ok(/npcQuestsOf\(userId: string\): Record<string, QuestStatus> \| null \{\s*if \(!this\.members\.has\(userId\)\) return null;\s*return npcQuestStatesOf\(this\.id, userId, activeNpcs\(\), this\.state\);/.test(ROOM),
+    '旧读口体只多传房间状态(与 284 同一钉法;读失败局仍报 available,309 / 430 钉着)');
   ok(/import \{[^}]*\bnpcStoryMarksOf\b[^}]*\} from '\.\/actions\/npc_talk\.ts';/.test(src('server/src/net/room.ts')), 'room 从已有的 ./actions/npc_talk.ts import 新读口(同目录,无新边)');
 
   eq(count(TALK, 'export function npcStoryMarksOf('), 1, '纯读口只导出一处');

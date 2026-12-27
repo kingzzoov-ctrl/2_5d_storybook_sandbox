@@ -4,7 +4,7 @@
 import { Buffer } from 'node:buffer';
 import { IncomingMessage } from 'node:http';
 import { TLSSocket } from 'node:tls';
-import { isOriginalDirectTlsHttp1Socket } from './r2_lowlands_direct_tls_observation.ts';
+import { isOriginalDirectTlsHttp1Socket } from '../auth/r2_lowlands_direct_tls_observation.ts';
 import { hasOriginalNodeSqliteAdapter,type SqlConnection } from '../db/driver.sqlite.ts';
 import type { LowlandsConnectionHost } from './r2_lowlands_connections.ts';
 import type { FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';

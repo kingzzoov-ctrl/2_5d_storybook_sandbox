@@ -154,7 +154,7 @@ export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRunt
       !grid.isSolidAt(...k.molten)&&!grid.isSolidAt(...k.contact)&&k.housing.every(f=>grid.isSolidAt(...f));
   }
   /** Native final fence: no authority/actor callback is invoked here. */
-  function nativeOpen(requireEquipment=true){
+  const nativeOpen=(requireEquipment=true)=>{ /* 不写成函数声明:声明会提升,上面的收窄带不进来 */
     if(closed||db.nativeTransactionStatusSupported!==true||
         db.isTransactionActive?.()!==false||db.get('PRAGMA main.locking_mode',[])?.locking_mode!=='exclusive'||
         db.get('PRAGMA foreign_keys',[])?.foreign_keys!==1||db.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])||
@@ -165,7 +165,7 @@ export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRunt
     const row=getRoom(store,room.id);
     return row?.id===room.id&&row.owner_id===room.ownerId&&row.world_seed===p.seed&&row.status===RoomStatus.CLOSED&&
       db.isTransactionActive?.()===false;
-  }
+  };
   function opened(requireEquipment=true){
     const now=authority.opened();
     return !!now&&sameStamp(now,scope)&&nativeOpen(requireEquipment);
@@ -204,7 +204,7 @@ export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRunt
     const point=center(p);
     return a.z===0&&Math.abs(a.x-point.x)<=.22&&Math.abs(a.y-point.y)<=.22&&onDry(p,a.body,a);
   }
-  function nativeActor(seat:Seat,requireEquipment=true):Reading|null{
+  const nativeActor=(seat:Seat,requireEquipment=true):Reading|null=>{ /* 不写成函数声明:声明会提升,上面的收窄带不进来 */
     if(!nativeOpen(requireEquipment))return null;
     const {actorId}=seat,body=world.physics.bodies.get(actorId),member=room.members.get(actorId),vital=world.vitalsOf(actorId);
     const stored=store.get('room_players',{room_id:room.id,user_id:actorId});
@@ -214,7 +214,7 @@ export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRunt
         stored.snapshot_blob.length===0||![body.x,body.y,body.z,world.frame].every(Number.isFinite)||
         db.isTransactionActive?.()!==false)return null;
     return {seat,body,member,frame:world.frame,x:body.x,y:body.y,z:body.z};
-  }
+  };
   function actor(s:S,requireEquipment=true):Reading|null{
     const seat=authority.seatOf(s);
     if(!seat||!sameStamp(seat,scope)||!id(seat.actorId)||!Number.isSafeInteger(seat.visit)||seat.visit<=0)return null;

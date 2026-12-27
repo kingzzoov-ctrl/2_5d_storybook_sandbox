@@ -13,6 +13,13 @@ import { mountDawnStarterEconomySceneView } from '../client/src/three/r2_dawn_st
 import { nodeSqliteConnection } from '../server/src/db/driver.sqlite.ts';
 import { dawnStarterEconomyVisualOf, installDawnStarterEconomy } from '../server/src/sim/r2_dawn_starter_foraging.ts';
 import { DAWN_STARTER_ECONOMY_MAP } from '../server/src/world/chapters/dawn_starter_foraging_scene.ts';
+import { after as gateAfter, afterEach as gateAfterEach } from 'node:test';
+
+/* 门禁按恰好一行「N/M 通过」核对断言数,认不出 `node:test` 自带的汇总。 */
+let gateTotal = 0;
+let gatePassed = 0;
+gateAfterEach((t) => { gateTotal += 1; if ('passed' in t && t.passed === true) gatePassed += 1; });
+gateAfter(() => console.log(`[WS-FND-819] ${gatePassed}/${gateTotal} 通过`));
 
 type XY = Readonly<{x:number;y:number}>;
 type Vector = XY & { readonly z:number; set(x:number,y:number,z:number):unknown };

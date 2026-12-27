@@ -394,13 +394,16 @@ const SHADOW_CALLS: readonly (readonly [string, string])[] = [
   ['居民', 'contactShadows?.add(sp.position.x, sp.position.y, gz, contactShadowRadius(baseW));'],
   ['Boss', 'contactShadows?.add(sp.position.x, sp.position.y, gz, bossShadowRadius(baseW));'],
 ];
-/** 居民与 Boss 循环里「地面高度」的来源:同一句 `zAt.get(滑过的那一格)`,恰好两处。 */
-const SLIDE_GZ = 'const gz = zAt.get(`${Math.floor(shown.x)},${Math.floor(shown.y)}`) ?? 0;';
+/** 居民与 Boss 循环里「地面高度」的来源,各一处。两者都画在 `x + 0.5`:居民按立牌脚下那一格取高;
+ *  Boss 仍按 `floor(x)`,它只站在开战祭坛上、坐标是整数,两种写法取到同一格。
+ *  Boss 哪天能站到小数坐标或会移动,产品代码与这一条要一起改。 */
+const NPC_SLIDE_GZ = 'const gz = zAt.get(`${Math.floor(shown.x + 0.5)},${Math.floor(shown.y + 0.5)}`) ?? 0;';
+const BOSS_SLIDE_GZ = 'const gz = zAt.get(`${Math.floor(shown.x)},${Math.floor(shown.y)}`) ?? 0;';
 
 function shadowsOnGround(code: string): boolean {
   return countOf(code, 'contactShadows?.add(') === SHADOW_CALLS.length
     && SHADOW_CALLS.every(([, call]) => countOf(code, call) === 1)
-    && countOf(code, SLIDE_GZ) === 2;
+    && countOf(code, NPC_SLIDE_GZ) === 1 && countOf(code, BOSS_SLIDE_GZ) === 1;
 }
 
 test('FND256-9 补:boot.ts 四处阴影登记都吃「地面高度」,不吃立牌当前 z、也不是写死的 0(改坏 B16 存活后补)', () => {
@@ -408,7 +411,8 @@ test('FND256-9 补:boot.ts 四处阴影登记都吃「地面高度」,不吃立�
   for (const [who, call] of SHADOW_CALLS) {
     eq(countOf(bootFlat, call), 1, `${who}:阴影登记的第三个参数是地面高度(恰好一处)`);
   }
-  eq(countOf(bootFlat, SLIDE_GZ), 2, '居民与 Boss 循环的地面高度都取自 zAt.get(滑过的那一格)(恰好两处)');
+  eq(countOf(bootFlat, NPC_SLIDE_GZ), 1, '居民循环的地面高度取自立牌脚下那一格');
+  eq(countOf(bootFlat, BOSS_SLIDE_GZ), 1, 'Boss 循环的地面高度取自 zAt.get(滑过的那一格)');
   ok(shadowsOnGround(bootFlat), '前提:未注入时判定为真');
   /* 注入:每一路阴影的高度改成写死 0 / 立牌当前 z / 丢掉地面查表,判定都必须转红(有牙)。 */
   const npc = SHADOW_CALLS[2]![1];
@@ -417,7 +421,8 @@ test('FND256-9 补:boot.ts 四处阴影登记都吃「地面高度」,不吃立�
   ok(!shadowsOnGround(bootFlat.replace(npc, npc.replace(', gz,', ', sp.position.z,'))), '注入(居民阴影吃立牌 z)后必须转红');
   ok(!shadowsOnGround(bootFlat.replace(boss, boss.replace(', gz,', ', 0,'))), '注入(Boss 阴影恒 0)后必须转红');
   ok(!shadowsOnGround(bootFlat.replace(boss, boss.replace(', gz,', ', sp.position.z,'))), '注入(Boss 阴影吃立牌 z,弹跳带着影子升空)后必须转红');
-  ok(!shadowsOnGround(bootFlat.replace(SLIDE_GZ, 'const gz = 0;')), '注入(滑行循环丢掉地面查表)后必须转红');
+  ok(!shadowsOnGround(bootFlat.replace(NPC_SLIDE_GZ, 'const gz = 0;')), '注入(居民循环丢掉地面查表)后必须转红');
+  ok(!shadowsOnGround(bootFlat.replace(BOSS_SLIDE_GZ, 'const gz = 0;')), '注入(Boss 循环丢掉地面查表)后必须转红');
 });
 
 report('WS-FND-256');

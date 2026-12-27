@@ -1349,6 +1349,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
    * 修前用的是**写死的基数**(生产给 1500)⇒ 死服务每 1.5s 空转、无上限、界面
    * 也看不出"下一次什么时候拨"。`retryCount` 只在**成功 `open`** 时归零:
    * 连续失败一路退避到上限,而真的连上过一次之后立刻回到基数(服务恢复时不再干等)。
+   * 例外:打开之后、进房之前就收到连接级 `reject` 的,把打开时清掉的次数还回去,否则一直被拒的客户端永远停在第 1 次。
    */
   const scheduleRetry = (): void => {
     if (closedByCaller) return;
@@ -1418,6 +1419,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
       unrefTimer(connectTimer);
     }
 
+      let retriesBeforeOpen = 0;
       sock.addEventListener('open', (() => {
         if (!isCurrentOpenSocket(sock)) return;
         /* ★ WS-FND-113:连接**真的**建立起来了 —— 先报 `epoch`,再发握手。
@@ -1438,6 +1440,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
         /* ★ WS-FND-167:连上了 ⇒ "等 open"的超时**作废**,退避计数归零(下次断从基数重来),
            然后开始"等 welcome"的计时 —— 这是**另一种**失败(修法不同),不共用定时器。 */
         clearTimeouts();
+        retriesBeforeOpen = retryCount;
         retryCount = 0;
         retryDelayMs = null;
         nextRetryAtMs = null;
@@ -1628,6 +1631,7 @@ export function createSession(opts: SessionOptions): SessionHandle {
                ⇒ 判据:`kind === 'MOVE'` 只**留痕**(`lastReject` / `rejectedFrames` /
                `onReject`),**不改状态**;`kind` 缺省仍按连接级处理
                (握手 / 入场被拒,服务端随后会 close —— WS-FND-134 的契约不变)。 */
+            if (w.kind !== 'MOVE' && state === 'connecting') retryCount = retriesBeforeOpen;
             if (w.kind !== 'MOVE') setState('failed', describeReject(w));
           } else {
             /* ★ WS-FND-134(P1):未知文本报文**也要留痕** —— 修前它落在那个

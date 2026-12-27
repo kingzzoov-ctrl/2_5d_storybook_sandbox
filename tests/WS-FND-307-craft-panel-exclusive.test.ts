@@ -193,7 +193,7 @@ function pickCraftable(): { have: Record<string, number>; itemId: number } {
 const CRAFT = pickCraftable();
 
 const PARAMS = [
-  'createTouchActions', 'createAlchemyPanel', 'createBountyPanel', 'bag', 'ITEM_BY_ID', 'actionEntry', 'identityStore',
+  'createTouchActions', 'createAlchemyPanel', 'createBountyPanel', 'originalOvenWelcome', 'bag', 'ITEM_BY_ID', 'actionEntry', 'identityStore',
   'url', 'identity', 'coarsePointer', 'root', 'haveDetail', 'issuerHintOf', 'npcList', 'authoritativeCenter',
   'session', 'handle', 'facing', 'lastItemId',
 ] as const;
@@ -250,6 +250,8 @@ function withRig(coarse: boolean, fn: (r: Rig) => void, edit: (segmentText: stri
       createTouchActions,
       createAlchemyPanel,
       createBountyPanel,
+      /* 原灶复燃不归本套件管:按「不在灶旁」处理。 */
+      originalOvenWelcome: () => null,
       bag: [{ id: 1, count: 3 }, { id: 2, count: 2 }],
       ITEM_BY_ID: names,
       actionEntry: {

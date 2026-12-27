@@ -236,7 +236,7 @@ function main(): void {
   let retireDesktopCraft: ((welcomed: boolean) => void) | undefined;
   let desktopCraftWelcome: Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }> | null = null;
   let craftLabelLink: Readonly<{ session: SessionHandle; epoch: number; firstWelcome: object | null }> | null = null;
-  type OriginalOvenRelightFlight={owner:NonNullable<typeof desktopCraftWelcome>;ref:string;timer?:ReturnType<typeof setTimeout>};
+  type OriginalOvenRelightFlight={owner:NonNullable<ReturnType<typeof originalOvenWelcome>>;ref:string;timer?:ReturnType<typeof setTimeout>}; // 不从变量取型:紧跟着 = null,取到的是收窄后的 null,owner 会成 never
   let pendingOriginalOvenRelight: OriginalOvenRelightFlight | null = null;
   let originalOvenRelightSeq=0;
   let merchantShelf: MerchantShelfPanel | undefined;
@@ -747,7 +747,6 @@ function main(): void {
           // A correlated shelf reply is never an old hotkey buy, a local grant or quest progress.
           if (merchantShelf?.onActionResult(r) === true ||
               (r.action === 'BUY_ITEM' && (r.effect?.kind === 'merchant-catalog' || r.effect?.kind === 'merchant-purchase'))) return;
-          firstPick.gathered(r.action, r.ok, r.effect, r.action === 'GATHER' && r.kind === 'OK' ? npcPromptWelcome() : null);
           lastAction = describeActionResult(r);
           actionEntry.onActionResult(r);
           /* 炼金回执(含被拒)都递给触屏炼金面板:被拒也要让它的轮询停下。`alchemyPanel` 在下面才创建,回执是异步到的,那时早已初始化。 */
@@ -2459,6 +2458,7 @@ function main(): void {
     lastAction = `${spec.label} → 格(${cell.x},${cell.y}) 朝向 ${facingLabel(facing)}`;
   });
   const input = new InputSource();
+  input.screenRelative = true; // 按键与摇杆给的是屏幕方向,镜头转了 45°
   const detachInput = attachKeyboard(window, input);
   /* ═══ D-08 第一步:虚拟摇杆是**主**输入,WASD 只作桌面/调试兼容 ═══
      判定(死区 0.19 / 超程按半径截断 / 方向 / 摇杆压键盘)全在 `net/joystick.ts`
@@ -2467,6 +2467,7 @@ function main(): void {
      ⚠️ 只跟**触屏/笔**(`pointerType === 'mouse'` 直接 return):
         鼠标左键仍是攻击(`attackNearest`)—— 一条输入不该同时干两件事。 */
   const stick = new AnalogStick({ maxRadius: STICK_RADIUS_PX });
+  stick.screenRelative = true;
   /* ★ D-08 第二步:同一根手指,逻辑进 `stick`,视觉进 `stickUI`。
      两者共用 `stick.origin`(基点只在一个地方记)⇒ 不会出现"帽画在 A 点、判定从 B 点算"。
      挂到 `#app`(而不是 body):那一层是 `position:relative`,与画布同一个坐标系。 */
@@ -2931,9 +2932,9 @@ function main(): void {
     onAlchemyWelcomed = undefined;
     phoneAlchemySendGate = undefined;
     phoneAlchemyReceipt = undefined;
-    alchemyPanel.dispose();
     onMobileBackpack = undefined;
     touchBountyFrames = undefined;
+    alchemyPanel.dispose();
     bountyPanel.dispose();
     mainlineLine.dispose();
     detachGestures();

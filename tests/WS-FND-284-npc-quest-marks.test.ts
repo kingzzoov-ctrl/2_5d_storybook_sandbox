@@ -582,7 +582,8 @@ test('FND284-17 session.ts / ws_server.ts 接线:分发与回调;推送恰好三
   ok(/npcQuestsOf\?\(userId: string\)/.test(server), 'WsRoomLike 里读口是可选的(测试桩 / 旧房间实现不必有)');
   ok(/if \(sig === c\.npcQuestsSig\) return false;/.test(server), '指纹比对在(内容不变不重发)');
   const room = strip(src('server/src/net/room.ts'));
-  ok(/npcQuestsOf\(userId: string\): Record<string, QuestStatus> \| null \{\s*if \(!this\.members\.has\(userId\)\) return null;\s*return npcQuestStatesOf\(this\.id, userId, activeNpcs\(\)\);/.test(room),
+  /* 第四个实参是房间状态:普通存档房按它取各自的差事账(#791)。 */
+  ok(/npcQuestsOf\(userId: string\): Record<string, QuestStatus> \| null \{\s*if \(!this\.members\.has\(userId\)\) return null;\s*return npcQuestStatesOf\(this\.id, userId, activeNpcs\(\), this\.state\);/.test(room),
     'room 读口:成员门 + 用调用者自己的 userId + 名册取 activeNpcs()');
 });
 

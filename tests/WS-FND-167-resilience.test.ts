@@ -447,7 +447,8 @@ function sessionWiringProblems(code: string): string[] {
   const p: string[] = [];
   const i = code.indexOf('session = createSession({');
   if (i < 0) { p.push('main.ts 里没有 createSession({'); return p; }
-  const end = code.indexOf('events: {', i);
+  /* 终点只认 `events:`:它的值可以是字面量,也可以外包一层函数调用。 */
+  const end = code.indexOf('events:', i);
   const block = end > i ? code.slice(i, end) : '';
   for (const [key, why] of [
     ['connectTimeoutMs: CONNECT_TIMEOUT_MS', '连接超时没接线(黑洞端口会永远"连接中")'],

@@ -131,7 +131,7 @@ export function bindSaltT4Encounter<S extends object>(
   if(!water)return null;
   bindOnce.add(world);
 
-  function afterActualFrame(s:S, previousNativeFrame:number):boolean {
+  const afterActualFrame=(s:S, previousNativeFrame:number):boolean =>{ /* 不写成函数声明:声明会提升,上面的收窄带不进来 */
     if(busy||!allow(s,'scheduler')||closed||phase==='held'||world.frame===seenFrame)return false;
     const frame=world.frame;
     if(previousNativeFrame!==seenFrame||frame!==seenFrame+1||!Number.isSafeInteger(frame)){
@@ -192,9 +192,9 @@ export function bindSaltT4Encounter<S extends object>(
       return true;
     }catch{hold(s);return false;}
     finally{busy=false;}
-  }
+  };
 
-  function challenge(s:S) {
+  const challenge=(s:S) =>{ /* 不写成函数声明:声明会提升,上面的收窄带不进来 */
     const p=atFrame(s,'challenge');
     if(!p||!exactGround(p)||Math.hypot(p.x-token.x,p.y-token.y)>.55||
        !dry(token)||!dry(guard)||!clear(p,guard))return deny('stand-on-keeper-dry-token-foot');
@@ -206,9 +206,9 @@ export function bindSaltT4Encounter<S extends object>(
     stop('shielded');
     nextWave=world.frame+retryGap;
     return Object.freeze({ok:true as const,id,hp,remaining:state.remaining});
-  }
+  };
 
-  function crank(s:S,request:unknown) {
+  const crank=(s:S,request:unknown) =>{ /* 不写成函数声明:声明会提升,上面的收窄带不进来 */
     const p=atFrame(s,'work');
     if(!p||!requestId(request))return deny('no-current-keeper-sluice-request');
     if(strokes.has(request))return deny('original-sluice-pulse-already-spent');
@@ -235,9 +235,9 @@ export function bindSaltT4Encounter<S extends object>(
       return Object.freeze({ok:true as const,id,exposedUntil,pulse:receipt});
     }catch{if(attempted)hold(s);return deny('physical-release-unavailable');}
     finally{busy=false;}
-  }
+  };
 
-  function attack(s:S,target:unknown){
+  const attack=(s:S,target:unknown)=>{ /* 不写成函数声明:声明会提升,上面的收窄带不进来 */
     const p=atFrame(s,'strike');
     if(!p||!exactGround(p)||target!==id||phase!=='exposed'||world.frame>=exposedUntil||
        !dry(guard)||!clear(p,guard))return deny('keeper-plate-not-released');
@@ -260,7 +260,7 @@ export function bindSaltT4Encounter<S extends object>(
     hp=after;
     if(hp===0)stop('defeated');
     return Object.freeze({ok:true as const,id,hpLoss:old-hp,outOfReach:result.outOfReach,defeated:hp===0});
-  }
+  };
 
   function attackWildlife(s:S,target:unknown) {
     const p=atFrame(s,'wildlife');

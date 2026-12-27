@@ -1,7 +1,6 @@
 // Registration of real room and service instances, never an admission or a route grant.
 import { SqliteDb, type SqlConnection } from '../db/driver.sqlite.ts';
-import { getRoom, listRoomChunkCoords, loadChunkCells, loadChunkRoofs, loadWorldState, RoomStatus } from '../db/repo.ts';
-import type { RoomRuntime } from '../net/room.ts';
+import { getRoom, listRoomChunkCoords, loadChunkCells, loadChunkRoofs, loadWorldState, RoomStatus, type DbLike } from '../db/repo.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { BaseFluid, Elevation, packTile, type TileFields } from '../../../shared/types/tile.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
@@ -244,8 +243,16 @@ export function prepareR2SealedLateTerrain(request:R2SealedLateTerrainRequest){
   return Object.freeze({handle,world});
 }
 
+/** 本注册表只读房间的这几项。按结构声明,world 层不反向引用 net;真实的 RoomRuntime 天然满足。 */
+type SealedRoom=Readonly<{
+  id:string;ownerId:string;status:RoomStatus;db:DbLike|null;worldSaveHost:unknown;members:Readonly<{size:number}>;
+  lastSaveError:string|null;lastSaveReason:string|null;
+  lastSaveReport:Readonly<{tick:number;memRow:number;systemsRow:number;hpSaved:number;hpSkipped:number;
+    ledgerSaved:number;ledgerDropped:number;systemsDropped:number}>|null;
+}>;
+
 type PrivateRoomPin=Readonly<{
-  db:SqlConnection;domain:R2ProductionSave;installation:string;room:RoomRuntime;
+  db:SqlConnection;domain:R2ProductionSave;installation:string;room:SealedRoom;
   region:string;mapVersion:string;phase:'sealed-native-ready';
 }>;
 
@@ -258,17 +265,17 @@ export function createR2SealedLateTerrainRegistry(db:SqlConnection,domain:R2Prod
   if(db.nativeTransactionStatusSupported!==true||scope.worldNamespace!==R2_REGION_NAMESPACE||
       scope.contentRevision!==R2_REGION_CONTENT_REVISION||!id(scope.worldSaveId)||!id(scope.saveEpoch)||!id(installation))
     throw Error('Missing original sealed native scope');
-  const entries=new Map<LateRegion,{pin:TerrainPin;port:()=>PrivateRoomPin|null;room:RoomRuntime;retired:boolean}>();
+  const entries=new Map<LateRegion,{pin:TerrainPin;port:()=>PrivateRoomPin|null;room:SealedRoom;retired:boolean}>();
   const roomIds=new Set<string>();
   let withdrawn=false;
-  function samePrivateRoom(pin:TerrainPin,room:RoomRuntime,port:()=>PrivateRoomPin|null){
+  function samePrivateRoom(pin:TerrainPin,room:SealedRoom,port:()=>PrivateRoomPin|null){
     if(withdrawn)return false;
     const o=opened(), p=port();
     return o?.db===db&&same(o.domain,scope)&&o.installation===installation&&p?.db===db&&
       p.phase==='sealed-native-ready'&&same(p.domain,scope)&&p.installation===installation&&
       p.room===room&&p.region===pin.region&&p.mapVersion===pin.recipe.mapVersion;
   }
-  function exactSaved(pin:TerrainPin,room:RoomRuntime,port:()=>PrivateRoomPin|null){
+  function exactSaved(pin:TerrainPin,room:SealedRoom,port:()=>PrivateRoomPin|null){
     const store=room.db, w=pin.world;
     function nativePinned(){
       const report=room.lastSaveReport;
@@ -304,7 +311,7 @@ export function createR2SealedLateTerrainRegistry(db:SqlConnection,domain:R2Prod
       bytes(packFluidAmounts(w.fluid),pin.water);
   }
   return Object.freeze({
-    register(handle:R2SealedLateTerrainHandle,room:RoomRuntime,port:()=>PrivateRoomPin|null){
+    register(handle:R2SealedLateTerrainHandle,room:SealedRoom,port:()=>PrivateRoomPin|null){
       try{
         const pin=preparedTerrain.get(handle);
         if(!pin||entries.has(pin.region)||roomIds.has(pin.roomId)||!exactSaved(pin,room,port))return false;

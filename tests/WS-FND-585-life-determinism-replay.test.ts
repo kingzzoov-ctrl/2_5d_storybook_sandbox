@@ -297,8 +297,12 @@ test('FND585-3 源码口径:npc_life.ts 没有 Date.now / new Date / Math.random
   eq(imports, ['./livingworld_types.ts', './npc_breed.ts', './npc_breed.ts', 'node:crypto'].sort(), '只 import node:crypto、npc_breed.ts、livingworld_types.ts');
   ok(!imports.some((p) => /npc_sim\.ts$/.test(p)), '不 import npc_sim.ts(docs/MODULES.md 的 db ↔ npc 边不变)');
   ok(imports.every((p) => p.startsWith('node:') || /^\.\/[a-z_]+\.ts$/.test(p)), '相对导入都在 npc/ 内且带 .ts 后缀');
-  eq(L.succeedOneSeat.length, 3, 'succeedOneSeat 的形参只有 (store, roomId, nowMs)');
-  eq(L.lifeBeat.length, 3, 'lifeBeat 的形参只有 (store, roomId, nowMs)');
+  /* 第 4、5 个形参都不参与挑人:第 4 个是事务提交之后的经验入账通知,第 5 个只给已经选定的人投影离场进度。
+     按名字和类型钉死完整签名,换成或再添种子、rng 会红。 */
+  eq(L.succeedOneSeat.length, 5, 'succeedOneSeat 的形参个数');
+  ok(/export function succeedOneSeat\(\s*store: LivingWorldStore, roomId: string, nowMs: number,\s*onCommittedOrdinarySeatXp\?: \(progress: CommittedOrdinarySeatXp\) => void,\s*originalExitProjection\?: OriginalBornExitProjection,\s*\): SuccessionRecord \| null \{/.test(src), 'succeedOneSeat 的形参是 (store, roomId, nowMs, 提交后回调, 离场进度投影),没有种子或 rng');
+  eq(L.lifeBeat.length, 5, 'lifeBeat 的形参个数');
+  ok(/export function lifeBeat\(\s*store: LivingWorldStore, roomId: string, nowMs: number,\s*onCommittedOrdinarySeatXp\?: \(progress: CommittedOrdinarySeatXp\) => void,\s*originalExitProjection\?: OriginalBornExitProjection,\s*\): LifeBeatResult \{/.test(src), 'lifeBeat 的形参是 (store, roomId, nowMs, 提交后回调, 离场进度投影),没有种子或 rng');
   eq(L.backfillLives.length, 3, 'backfillLives 的形参只有 (store, roomId, nowMs)');
 });
 
