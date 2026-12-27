@@ -295,7 +295,8 @@ export const BOAR_SELF_STUN_SEC = 3.0;
 export const BOAR_CHARGE_SPEED = 11.0;
 
 export class BoarAi extends BaseMobAi {
-  tick(rt: MobRuntime, world: MobWorld, dt: number): WarnGeom[] {
+  tick(rt: MobRuntime, world: MobWorld, dt: number,
+    nativeIntermediateWall?: (x0:number,y0:number,x1:number,y1:number)=>Readonly<{x:number;y:number}>|null): WarnGeom[] {
     const cd = rt.mem.chargeCd ?? 0;
     if (cd > 0) {
       rt.mem.chargeCd = cd - dt;
@@ -339,14 +340,16 @@ export class BoarAi extends BaseMobAi {
     const ny = rt.y + dir.y * step;
     rt.mem.travel = (rt.mem.travel ?? 0) + step;
 
-    if (world.probe(nx, ny)) {
+    const endpointWall=world.probe(nx, ny);
+    const intermediateWall=endpointWall?null:nativeIntermediateWall?.(rt.x,rt.y,nx,ny)??null;
+    if (endpointWall || intermediateWall !== null) {
       /* 撞墙 → 自晕 3 秒,冲锋终止。 */
       rt.mem.selfStun = BOAR_SELF_STUN_SEC;
       rt.mem.stunCount = (rt.mem.stunCount ?? 0) + 1;
       rt.mem.phase = 0;
       rt.mem.charging = 0;
       rt.mem.chargeCd = 4.0;
-      world.emit('boar_wall_stun', { x: nx, y: ny });
+      world.emit('boar_wall_stun', { x: intermediateWall?.x??nx, y: intermediateWall?.y??ny });
       return [];
     }
     rt.x = nx;
