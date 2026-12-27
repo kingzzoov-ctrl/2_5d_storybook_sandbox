@@ -633,8 +633,17 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     return onOriginalPublished<DawnRead|null>(h,c,null,null,seat=>{
       if(seat.region!=='dawn-town'||seat.visit!==0)return null;
       const view=originalFirstChapter(h,seat),state=runtime.originalDawnPhoneState?.(h,withBoard);
-      return state&&view.status==='own-original-first-chapter'&&view.region==='dawn-town'?
-        Object.freeze({...state,view}):null;
+      if(!state||view.status!=='own-original-first-chapter'||view.region!=='dawn-town')return null;
+      // The original dispatch desk accepts returns only from the first
+      // visit's file owner. Keep ordinary pickup and relay delivery intact.
+      // Filter the interaction target in both display and fresh input reads.
+      if(view.stage==='carry-original-post'&&seat.actorId!==formal.owner.ownerId){
+        const reachable=Object.freeze(state.foot.reachable.filter(site=>site!=='dispatch'));
+        const board=state.board===null?null:Object.freeze({...state.board,
+          sites:Object.freeze(state.board.sites.filter(point=>point.site!=='dispatch'))});
+        return Object.freeze({view,foot:Object.freeze({...state.foot,reachable}),board});
+      }
+      return Object.freeze({...state,view});
     });
   }
   function originalDawnPhoneFrames(h:LowlandsHandle,c:C,reply?:DawnReply):DawnFrames|null{

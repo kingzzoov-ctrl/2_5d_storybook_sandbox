@@ -1,5 +1,7 @@
 # 晨曦群岛交付板｜把主线从“有模块”推进到可发布
 
+[晨曦手机交件与退件](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#晨曦手机交件与退件)的退件按钮仅给获得原退件目标的首访房主，未运行。
+
 [晨曦首班站稳后办理](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#晨曦首班站稳后办理)覆盖六处原设施，未运行。
 
 [晨曦手机交件与退件](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#晨曦手机交件与退件)补上双地点与无效场景停手，未启动页面或运行测试。

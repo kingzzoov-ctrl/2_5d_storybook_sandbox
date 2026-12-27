@@ -10,6 +10,8 @@
 
 ## R2-QUE-00
 
+> [晨曦手机交件与退件](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#晨曦手机交件与退件)须分开记录房主和其他已获准的本人。退件只适用房主首访，普通领件与外桥交件条件不变。
+
 > 按[晨曦首班站稳后办理](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#晨曦首班站稳后办理)逐站核对当前原脚与已记历史，起跳第一帧不能签下一步。
 
 > [#705](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/705) 已合：原受信晨曦同本人回原桶，可回看已提交的观察阶段；不重复写账、不生成本访新回执。原公示牌确认仍要本人另做，不改邮站、早期材料或普通入口。仅静审，未运行。
