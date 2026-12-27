@@ -95,7 +95,7 @@ export function gatherableOf(objId: number): { ok: true; name: string } | { ok: 
   if (def.category !== GATHERABLE_CATEGORY) {
     return {
       ok: false,
-      reason: `「${def.name}」不是可采集物(内容表类别 ${def.category},采集只认 §3.1 自然资源)`,
+      reason: `「${def.name}」不是可采集物,只能采自然资源`,
     };
   }
   return { ok: true, name: def.name };
@@ -154,7 +154,7 @@ export const gather: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   if (objId === 0) {
     return {
       ok: false, kind: 'INVALID',
-      reason: `格 (${x},${y}) 上没有物件(空格或在世界外 ⇒ 没有可采集物)`,
+      reason: '这里没有物件可采',
     };
   }
   const kind = gatherableOf(objId);
@@ -168,7 +168,7 @@ export const gather: ActionHandler = (ctx: ActionContext): ActionOutcome => {
   if (dist > GATHER_RADIUS) {
     return {
       ok: false, kind: 'INVALID',
-      reason: `离「${kind.name}」${dist.toFixed(2)} 格 > 采集半径 ${GATHER_RADIUS} 格 ⇒ 走近一点`,
+      reason: `离「${kind.name}」${dist.toFixed(2)} 格 > 采集半径 ${GATHER_RADIUS} 格,走近一点`,
     };
   }
 
