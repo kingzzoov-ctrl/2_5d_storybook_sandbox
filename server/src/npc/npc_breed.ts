@@ -23,11 +23,13 @@ import { ITEM_BY_ID, itemValue, type ItemDef } from '../../../shared/constants/i
 import { ItemCategory } from '../../../shared/types/entities.ts';
 import { LIVING_NPC_MAX_ACTIVE } from './livingworld_limits.ts';
 import { BED_SLOTS, parseBedKey } from './bed_scan.ts';
-import { canFenceOriginalOrdinaryNpcJamConnection, fenceOriginalOrdinaryNpcJamConnection, hasOriginalNodeSqliteAdapter, readOriginalNodeSqliteNativeTransactionActive, type SqlConnection } from '../db/driver.sqlite.ts';
+import { canFenceOriginalOrdinaryNpcJamConnection, fenceOriginalOrdinaryNpcJamConnection, hasOriginalNodeSqliteAdapter,
+  originalOrdinaryManagedSqlScope, readOriginalNodeSqliteNativeTransactionActive, type SqlConnection } from '../db/driver.sqlite.ts';
+import { encodeOriginalLivingWorldNpcState } from '../db/livingworld_sqlite_store.ts';
 import { isLazyLivingWorldStoreOf } from '../db/livingworld_lazy_store.ts';
 import { LIVING_WORLD_DDL, LIVING_WORLD_MIGRATION_NAME } from '../db/livingworld_schema.ts';
 import { checksumOf, LIVING_WORLD_MIGRATION_VERSION } from '../db/repo.ts';
-import type { ItemStack, LivingWorldStore, NpcClassId, NpcGenealogyRow, NpcRow } from './livingworld_types.ts';
+import type { ChronicleRow, ItemStack, LivingWorldStore, NpcClassId, NpcGenealogyRow, NpcRow } from './livingworld_types.ts';
 import {
   makeOrdinaryBornComponentCandidates, readOrdinaryBornComponentCandidates, type OrdinaryBornComponentCandidates,
 } from './ordinary_born_component_candidates.ts';
@@ -1533,6 +1535,144 @@ export function confirmsKnownEarlierBornSeatParent(
   finally {
     if (readOriginalNodeSqliteNativeTransactionActive(conn) !== true || conn.isTransactionActive?.() !== true)
       throw Error('Original native seat proof lost its active root');
+  }
+}
+
+/** Existing named marked adult -> original no-origin apprentice only.
+ * Private proof of the same old already-open native root and exact own row;
+ * neither this reader nor its warm projection creates a transaction/person. */
+export type OriginalMarkedApprenticeSeatProof = Readonly<{
+  requireActive():void;
+  captureAfter(expected:NpcRow):void;
+  exactIdle(image:'before'|'after'):boolean;
+  rawIdleOrFence():boolean;
+}>;
+
+export function pinOriginalMarkedApprenticeSeat(store:LivingWorldStore,seat:NpcRow,event:ChronicleRow,
+    proof:{verifyExit?:()=>void}):OriginalMarkedApprenticeSeatProof|null {
+  const roomId=seat.roomId,conn=birthArchiveConnection(store,roomId);
+  if(roomId!=='play'||conn===undefined||ordinaryBornArchivePorts.get(store)?.strictNativeNode!==true||
+      !canFenceOriginalOrdinaryNpcJamConnection(conn))return null;
+  const rawIdleOrFence=()=>{
+    let idle=false;
+    try{idle=hasOriginalNodeSqliteAdapter(conn)&&conn.isTransactionActive?.()===false&&
+      readOriginalNodeSqliteNativeTransactionActive(conn)===false;}catch{/* Unknown raw phase. */}
+    if(!idle)fenceOriginalOrdinaryNpcJamConnection(conn);
+    return idle;
+  };
+  proof.verifyExit??=()=>{
+    if(!rawIdleOrFence())throw Error('Original marked apprentice handover exit unconfirmed');
+  };
+  const phase=(active:boolean)=>hasOriginalNodeSqliteAdapter(conn)&&sameBoundOrdinaryBirthPhase(store,roomId,conn,active);
+  if(!phase(true))throw Error('Original marked apprentice did not enter its native root');
+  try{
+    if(originalOrdinaryManagedSqlScope(conn)!==null||seat.stage!=='ADULT')return null;
+    const life=forwardSeatLife(seat),breed=seat.state.breed,person=forwardSeatPerson(store,seat);
+    if(!life||!person||person.seatId!==seat.npcId||person.roomId!==roomId||
+        !Number.isSafeInteger(life.bornAtMs)||!Number.isSafeInteger(life.spanMs)||
+        Object.hasOwn(seat.state,'breed')&&(!isRecord(breed)||Object.hasOwn(breed,'bornAtMs')||
+          Object.hasOwn(breed,'nativeBirthV1')))return null;
+    // The actual old apprentice writes the NPC and one old chronicle event.
+    // The latter is an unqualified INSERT. Prove just its own original
+    // MAIN table/indexes and no TEMP shadow/trigger here.
+    if(event.roomId!==roomId||event.era!=='LIFE'||event.actors.length!==1||event.actors[0]!==seat.npcId||
+        !Number.isSafeInteger(event.createdAt)||event.createdAt<0||event.eventId.length===0)return null;
+    const ddls=LIVING_WORLD_DDL.replace(/\r\n/g,'\n').split(';').map(x=>
+      x.trim().replace(/^CREATE (TABLE|INDEX) IF NOT EXISTS /,'CREATE $1 '));
+    const tableSql=ddls.find(x=>x.startsWith('CREATE TABLE world_chronicle (')),
+      indexSql=ddls.find(x=>x.startsWith('CREATE INDEX idx_world_chronicle_room_created ON world_chronicle ('));
+    const specs=[
+      {name:'world_chronicle',type:'table',sql:tableSql},
+      {name:'idx_world_chronicle_room_created',type:'index',sql:indexSql},
+      {name:'sqlite_autoindex_world_chronicle_1',type:'index',sql:null},
+    ] as const;
+    const names=specs.map(x=>x.name);
+    const scope="name COLLATE NOCASE IN (?,?,?) OR tbl_name COLLATE NOCASE='world_chronicle'";
+    const chronicleSchema=()=>{
+      if(!tableSql||!indexSql||conn.get('SELECT 1 FROM temp.sqlite_schema WHERE '+scope+' LIMIT 1',names)!==undefined)
+        return false;
+      const rows=conn.all('SELECT name,type,tbl_name,rootpage,sql FROM main.sqlite_schema WHERE '+scope,names);
+      return rows.length===specs.length&&specs.every(o=>rows.some(r=>r.name===o.name&&r.type===o.type&&
+        r.tbl_name==='world_chronicle'&&typeof r.rootpage==='number'&&Number.isSafeInteger(r.rootpage)&&r.rootpage>0&&
+        (typeof r.sql==='string'?r.sql.replace(/\r\n/g,'\n'):r.sql)===o.sql));
+    };
+    const totalChanges=()=>conn.get('SELECT total_changes() AS n',[])?.n;
+    const beforeChanges=totalChanges();
+    if(typeof beforeChanges!=='number'||!Number.isSafeInteger(beforeChanges)||beforeChanges<0||
+        !Number.isSafeInteger(beforeChanges+2)||!chronicleSchema())return null;
+    const schema=originalNativeRetireSchema(store,conn,roomId,true);
+    const dataVersion=conn.get('PRAGMA main.data_version',[])?.data_version,
+      schemaVersion=conn.get('PRAGMA main.schema_version',[])?.schema_version;
+    if(schema==='unknown'||typeof dataVersion!=='number'||!Number.isSafeInteger(dataVersion)||
+        typeof schemaVersion!=='number'||!Number.isSafeInteger(schemaVersion))return null;
+    const source=(active:boolean)=>phase(active)&&originalOrdinaryManagedSqlScope(conn)===null&&
+      originalNativeRetireSchema(store,conn,roomId,active)===schema&&chronicleSchema()&&
+      conn.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&
+      conn.get('PRAGMA main.schema_version',[])?.schema_version===schemaVersion&&phase(active);
+    const cold=schema==='current'?' AND NOT EXISTS (SELECT 1 FROM main.'+BORN_ARCHIVE+' WHERE birth_npc_id=n.npc_id)':'';
+    const read=()=>conn.get("SELECT n.* FROM main.npcs n WHERE n.npc_id=? AND n.room_id=? AND n.stage='ADULT'"+
+      ' AND NOT EXISTS (SELECT 1 FROM main.npc_genealogy WHERE npc_id=n.npc_id)'+cold,[seat.npcId,roomId]);
+    type Row=NonNullable<ReturnType<typeof read>>;
+    const equal=(a:Row|undefined,b:Row)=>a!==undefined&&Object.keys(a).length===Object.keys(b).length&&
+      Object.keys(b).every(k=>Object.hasOwn(a,k)&&Object.is(a[k],b[k]));
+    const readBag=()=>{
+      const rows=conn.all("SELECT npc_id,item_id,count,meta_json,typeof(item_id) AS item_type,typeof(count) AS count_type FROM main.npc_inventory WHERE npc_id=? ORDER BY item_id",[seat.npcId]);
+      const ids=new Set<number>();
+      for(const r of rows){
+        if(r.npc_id!==seat.npcId||r.item_type!=='integer'||r.count_type!=='integer'||
+           typeof r.item_id!=='number'||!Number.isSafeInteger(r.item_id)||r.item_id<=0||ids.has(r.item_id)||
+           typeof r.count!=='number'||!Number.isSafeInteger(r.count)||r.count<=0||typeof r.meta_json!=='string')return null;
+        ids.add(r.item_id);
+      }
+      const old=store.npcItems(seat.npcId);
+      return old.length===rows.length&&old.every((r,i)=>r.itemId===rows[i]?.item_id&&r.count===rows[i]?.count)?rows:null;
+    };
+    const readEvent=()=>conn.get('SELECT * FROM main.world_chronicle WHERE event_id=?',[event.eventId]);
+    const expectedEvent={event_id:event.eventId,room_id:event.roomId,era:event.era,
+      summary:event.summary,actors_json:JSON.stringify(event.actors),created_at:event.createdAt};
+    const before=read(),bag=readBag(),live=store.getNpc(seat.npcId);
+    const encode=(r:NpcRow)=>encodeOriginalLivingWorldNpcState({row:r});
+    if(!before||!bag||!live||encode(live)!==encode(seat)||readEvent()!==undefined||totalChanges()!==beforeChanges||
+        before.state_json!==encodeOriginalLivingWorldNpcState(seat.state)||!source(true))return null;
+    let after:Row|undefined;
+    const matches=(active:boolean,expected:Row,image:'before'|'after')=>{
+      if(!source(active))return false;
+      const items=readBag(),record=readEvent();
+      // total_changes counts statements which later roll back. Require +2
+      // only for the exact positive image, not a proven old rollback.
+      const chronicle=image==='after'?equal(record,expectedEvent)&&totalChanges()===beforeChanges+2:
+        record===undefined;
+      return chronicle&&equal(read(),expected)&&items!==null&&items.length===bag.length&&
+        items.every((r,i)=>equal(r,bag[i]!))&&source(active)&&
+        (image==='before'||totalChanges()===beforeChanges+2);
+    };
+    if(!matches(true,before,'before')||totalChanges()!==beforeChanges)return null;
+    return Object.freeze({
+      requireActive(){
+        if(!source(true))throw Error('Original marked apprentice lost its native root');
+      },
+      captureAfter(expected:NpcRow){
+        const nextLife=forwardSeatLife(expected),actual=store.getNpc(seat.npcId),row=read();
+        if(after!==undefined||!source(true)||!nextLife||Object.hasOwn(nextLife,'nativePersonV1')||
+            Number(nextLife.generation)!==Number(life.generation)+1||
+            Number(nextLife.bornAtMs)<=Number(life.bornAtMs)||expected.xp!==0||expected.parents.length!==0||
+            expected.npcId!==seat.npcId||expected.roomId!==roomId||expected.stage!=='ADULT'||
+            !row||!actual||encode(actual)!==encode(expected)||row.state_json!==encodeOriginalLivingWorldNpcState(expected.state)||
+            row.classes_json!==before.classes_json||row.home_room_id!==before.home_room_id||row.name!==before.name||
+            !matches(true,row,'after'))throw Error('Original marked apprentice postimage unconfirmed');
+        after=row;
+      },
+      exactIdle(image:'before'|'after'){
+        try{
+          const expected=image==='before'?before:after;
+          return expected!==undefined&&rawIdleOrFence()&&matches(false,expected,image);
+        }catch{return false;}
+      },
+      rawIdleOrFence,
+    });
+  }catch{
+    if(!phase(true))throw Error('Original marked apprentice native phase lost before handover');
+    return null;
   }
 }
 
