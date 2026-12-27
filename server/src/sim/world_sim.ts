@@ -2525,6 +2525,10 @@ export class WorldSim {
 
   /** 与 placeBlock 共用边界、格上物件与原生刚体判定。只读，不写格、不发事件。 */
   blockPlacementError(x: number, y: number, objId: number): string | null {
+    return this.placementErrorAt(x, y, objId, true);
+  }
+
+  private placementErrorAt(x: number, y: number, objId: number, playerAction: boolean): string | null {
     if (!this.inWorld(x, y)) return `坐标 ${x},${y} 在世界外`;
     if (!Number.isInteger(objId) || objId <= 0) return `物件 id 非法:${objId}`;
     const gx = Math.floor(x);
@@ -2532,9 +2536,19 @@ export class WorldSim {
     const cur = this.grid.objIdAt(gx, gy);
     if (cur !== 0) return `该格已有物件(${cur})`;
     /* 玩家与生物都在原生刚体表，不从房间成员或网络投影猜占位。 */
-    for (const b of this.physics.bodies.values() as IterableIterator<{ x: number; y: number }>) {
+    const checkEdges = playerAction && isSolidObj(objId);
+    for (const b of this.physics.bodies.values()) {
       if (Math.floor(b.x) === gx && Math.floor(b.y) === gy) {
         return '该格上有实体站着,不能放置';
+      }
+      // G83: 与 PhysicsWorld.isBlockedAt 同一圆对格矩形判定。只碰到边
+      // 可以放，压进角落也得拒；每个刚体用自己的半径。
+      if (checkEdges) {
+        const nx = Math.min(Math.max(b.x, gx), gx + 1);
+        const ny = Math.min(Math.max(b.y, gy), gy + 1);
+        if (Math.hypot(b.x - nx, b.y - ny) < b.radius) {
+          return '方块会压到身边的玩家或生物，请留出空位再放置';
+        }
       }
     }
     return null;
@@ -2568,7 +2582,9 @@ export class WorldSim {
     objId: number,
     actorId?: string,
   ): { ok: true } | { ok: false; reason: string } {
-    const reason = this.blockPlacementError(x, y, objId);
+    // 正式动作在扣料前和写格前都查身体边缘。无归属的旧三参写入
+    // 保留原来的中心格契约，环境变化已有的重叠仍交给物理脱困。
+    const reason = this.placementErrorAt(x, y, objId, actorId !== undefined);
     if (reason !== null) return { ok: false, reason };
     this.setCell(Math.floor(x), Math.floor(y), { obj: objId });
     /* ★ WS-FND-189:只在真的放下后记录归属。 */

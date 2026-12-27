@@ -426,4 +426,43 @@ test('FND310-14 ★★ 装配出来的房间:订阅 = 主线六条 + party_broad
   eq(rt.mainlineOf(ME)?.step, 2, '重置后采集仍被记账:第 1 步 → 第 2 步');
 });
 
+test('FND310-15 玩家放置不能把另一名玩家挤走，失败不扣料、不写格也不推进主线', () => {
+  const {rt,sim} = makeRoom();
+  give(rt, LOG, 1);
+  sim.addPlayer(OTHER, 12.5, 11.7);
+  const target = {x:12, y:12, itemId:LOG};
+  const denied = rt.dispatchAction(ME, RoomAction.PLACE_BLOCK, target);
+  ok(!denied.ok && denied.kind === 'INVALID' && denied.reason?.includes('压到') === true, '拒绝边缘相交');
+  eq(rt.authoritativeItemCount(ME, LOG), 1, '拒绝后背包不变');
+  sim.advance(1);
+  eq(sim.bus.countOf(MAINLINE_BUS_KIND.place), 0, '没有放置事件');
+  sim.addPlayer(OTHER, 12.5, 11.5);
+  ok(rt.dispatchAction(ME, RoomAction.PLACE_BLOCK, target).ok, '让出足够空间后原格仍可放');
+  eq(rt.authoritativeItemCount(ME, LOG), 0, '成功只扣一件');
+  sim.advance(1);
+  eq(sim.bus.countOf(MAINLINE_BUS_KIND.place), 1, '只记成功一次');
+});
+
+test('FND310-16 原生预检与署名写格都查实心物件的真实半径，角外、相切与软物件照常', () => {
+  const sim = new WorldSim({sizeCells:24,mobs:false,wiring:false});
+  sim.addPlayer(ME, 11.8, 11.8);
+  const body = sim.physics.bodies.get(ME)!;
+  const check = (obj: number, allowed: boolean, what: string) => {
+    eq(sim.blockPlacementError(12,12,obj) === null, allowed, what + ' 扣料前');
+    eq(sim.placeBlock(12,12,obj,ME).ok, allowed, what + ' 写格前');
+    eq(sim.blockAt(12,12), allowed ? obj : 0, what + ' 写入结果');
+    if (allowed) sim.setCell(12,12,{obj:0});
+  };
+  check(LOG,false,'本人圆面压到斜角');
+  body.x=11.74;body.y=11.74;
+  check(LOG,true,'包围盒相交但圆面未进格');
+  body.x=11.5;body.y=12.5;body.radius=.5;
+  check(LOG,true,'精确相切');
+  body.x=11.55;
+  check(LOG,false,'实际半径比默认玩家大');
+  check(517,true,'非阻挡物仅相邻');
+  body.x=12.5;
+  check(517,false,'非阻挡物仍守原中心占位');
+});
+
 report('WS-FND-310');
