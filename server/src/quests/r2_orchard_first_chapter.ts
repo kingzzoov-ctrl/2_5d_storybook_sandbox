@@ -59,6 +59,8 @@ type Source<S>=Readonly<{
   ownJ(s:S,root:OrchardChapterRoot,request?:string):OrchardChapterJ|null;
   unpaid(s:S,root:OrchardChapterRoot,a:Seat,request:string):boolean;
   ownMills(s:S,root:OrchardChapterRoot,j:string):OrchardChapterMills|null;
+  /** Only the explicitly selected local K edition's own live read root. */
+  ownsLocalKReadRoot?(s:S,root:object,a:Seat):boolean;
 }>;
 type OriginProof=readonly [number,string];
 type SurveyProof=readonly ['west'|'east',string,string,number,number,string,string,number,number,number,number,number];
@@ -288,6 +290,22 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
       return still('idle')?Object.freeze({actorId:a.actorId,visit:a.visit,gateFrame:g.frame,still}):null;
     }catch{return null;}
   }
+  /** The combined fresh edition compares the active original J and both
+   * paid scale records with this same visit's latest filed steps 3 and 4.
+   * Read only in K's own active root; a historical completion is not cargo. */
+  function ownsLocalKCompletion(s:S,root:object,j:OrchardChapterJ,m:OrchardChapterMills){
+    try{
+      const current=()=>!busy&&ready('active')&&running(s,j,'active')&&
+        source.ownsLocalKReadRoot?.(s,root,j)===true&&ownNative(true);
+      if(j.releaseFrame!==null||!valid(j.actorId)||!int(j.visit,2)||!same(m,j)||
+         m.j!==j.request||m.jFrame!==j.frame||m.jBefore!==j.bagBefore||js(m.jStock)!==js(j.stock)||!current())return false;
+      const history=events(j),load=history[2],filed=history[3];
+      if(history.length!==4||load?.step!==3||filed?.step!==4||js(load.proof)!==js(jProof(j)))return false;
+      const paid=[m.j,m.west,m.east,m.westFrame,m.eastFrame,m.westWork,m.eastWork];
+      return js((filed.proof as MillsProof).slice(1))===js(paid)&&current()&&
+        js(events(j))===js(history)&&ownNative(true);
+    }catch{return false;}
+  }
   /** Only new paid work, inside the original mill transaction. Receipt
    * reads and publication recovery must not depend on a live J or chapter. */
   function allowsOriginalPayment(s:S,j:OrchardChapterJ){
@@ -322,7 +340,7 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
     }catch{return null;}
   }
   return Object.freeze({
-    install,pinLateGateSurvey,pinOwnSecondMillAction,allowsOriginalPayment,
+    install,pinLateGateSurvey,pinOwnSecondMillAction,allowsOriginalPayment,ownsLocalKCompletion,
     registered:()=>ready('idle')?ORCHARD_PERSONAL_FIRST_MILESTONES:Object.freeze([]),
     actions:Object.freeze({
       readOwn(s:S){
