@@ -488,12 +488,15 @@ function main(): void {
    */
   const chunkStore = new ClientChunkStore();
   const firstPick = createFirstPickTrail();
+  // Even two welcomes between paints must wait for the next personal step.
+  let stepsAtWelcome = 0;
   // Keep the real accepted welcome separate from room/player fields in render snapshots.
   const withDesktopCraftWelcome = (events: SessionEvents): SessionEvents => ({
     ...events,
     onWelcome(w) {
       events.onWelcome?.(w);
       const current = session;
+      stepsAtWelcome = current?.mainlineFrames ?? 0;
       desktopCraftWelcome = current !== null && typeof w.roomId === 'string' && w.roomId !== '' &&
         typeof w.playerId === 'string' && w.playerId !== ''
         ? { session: current, epoch: current.epoch, roomId: w.roomId, actorId: w.playerId } : null;
@@ -1753,7 +1756,7 @@ function main(): void {
     if (mainlineView?.step !== 5 || (pick && npcQuestProgress?.has('npc_carpenter'))) return pick?.hud ?? null;
     const current = session, store = handle.store;
     if (current?.state !== 'live' || !current.ordinaryActionViewReady || !current.connectionTerrain.ready ||
-        store.authorityStale || !playerId || store.localPlayerId !== playerId) return null;
+        !(current.mainlineFrames > stepsAtWelcome) || store.authorityStale || !playerId || store.localPlayerId !== playerId) return null;
     const me = store.state.players.find(p => p.id === playerId);
     if (!me || STATE_FLAG_NAMES[me.stateFlag] !== 'NORMAL') return null;
     // Match the selection that the attack handler would keep. Do not

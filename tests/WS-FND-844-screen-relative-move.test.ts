@@ -134,12 +134,12 @@ test('FND844-7 实际指引回调在第 5 步仍观察首锭，保留已接差�
   const ledger = new Map<string, number>();
   const pick = { hud: { text: '采集', done: false }, gather: { x: 1, y: 2 } };
   const store = { localPlayerId: 'p', state: { players: [{ ...player, id: 'p', stateFlag: 0 }], wildlife: [slime] } };
-  const session = { state: 'live', ordinaryActionViewReady: true, connectionTerrain: { ready: true } };
+  const session = { state: 'live', mainlineFrames: 4, ordinaryActionViewReady: true, connectionTerrain: { ready: true } };
   const load = new Function('mainlineLine','mainlineView','coarsePointer','firstPickNow','npcQuestProgress',
-    'session','handle','playerId','STATE_FLAG_NAMES','selectedMob','planHuntBearing','mapToStick', 'return ' + source);
+    'session','handle','playerId','STATE_FLAG_NAMES','selectedMob','planHuntBearing','mapToStick','stepsAtWelcome', 'return ' + source);
   const objective = load({ setLocalObjective: (fn: () => unknown) => fn }, hunt, true,
     () => { read++; return delivered ? null : pick; }, ledger, session, {store}, 'p', ['NORMAL'],
-    () => null, planHuntBearing, mapToStick);
+    () => null, planHuntBearing, mapToStick, 3);
   ok(objective().text.includes('果冻怪'), '尚未接的邀请不挡怪物');
   ledger.set('npc_carpenter', 1);
   eq(objective(), pick.hud, '已接差事的采集格可见');
@@ -148,6 +148,9 @@ test('FND844-7 实际指引回调在第 5 步仍观察首锭，保留已接差�
   delivered = true;
   ok(objective().text.includes('果冻怪'), '入包后恢复狩猎');
   eq(read, 4, '每帧观察交付');
+  session.mainlineFrames = 3;
+  eq(objective(), null, '本代主线尚未下发，不沿用上代方向');
+  session.mainlineFrames = 4;
   session.ordinaryActionViewReady = false;
   eq(objective(), null, '旧入席不能指路');
 });
