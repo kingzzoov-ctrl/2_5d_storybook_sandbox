@@ -2458,6 +2458,11 @@ export interface NativeToastWaterGunLossReadPort {
   readExactNativeExtinguishedToastWaterGunLoss():boolean;
 }
 
+/** Original #733 only: exact old out-of-range, known refund overflow. */
+export interface NativeFeatherRangeLossReadPort {
+  readExactNativeFeatherRangeLoss(targetId:string):string|null;
+}
+
 type CraftInventoryScope = {
   /** undefined: not yet read; null: unavailable or the action has ended. */
   persisted: number | null | undefined;
@@ -6015,6 +6020,9 @@ export class RoomRuntime {
     const waterGunLoss = action===RoomAction.USE_ITEM&&payload.itemId===227&&payload.targetDeviceId===ORIGINAL_TOAST_OVEN.id&&
       rt.swordSource===null&&originalOrdinaryPlayWriterRoom(rt)===null
       ? ()=>rt.readExactNativeExtinguishedToastWaterGunLoss(actorId) : undefined;
+    const featherRangeLoss=action===RoomAction.USE_ITEM&&payload.itemId===733&&typeof payload.targetId==='string'&&
+      payload.targetDeviceId===undefined&&rt.swordSource===null&&originalOrdinaryPlayWriterRoom(rt)===null
+      ? (targetId:string)=>payload.targetId===targetId?rt.readExactNativeFeatherRangeLoss(actorId,targetId):null:undefined;
     const pickupPrefix = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined
       ? rt.pickupGroundPrefixFor(actorId) : undefined;
     const pickupFull = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined &&
@@ -6027,7 +6035,7 @@ export class RoomRuntime {
       ? (read:NativeNpcMain3RewardRead)=>rt.readExactNativeNpcMain3RewardOverflow(actorId,payload.npcId,read):undefined;
     const ctx: ActionContext & ItemReadPort & CarryCapacityPort &
       Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort & PickupFullReadPort &
-        NpcRewardHoldPort & NativeBrickOverflowReadPort & NativeStoneAxeAlchemyOverflowReadPort & NativeToastOvenReadPort & NativeToastOvenRelightPort & NativeInitialWildFeedPort & NativeToastWaterGunLossReadPort & NativeNpcMain3RewardOverflowPort> = {
+        NpcRewardHoldPort & NativeBrickOverflowReadPort & NativeStoneAxeAlchemyOverflowReadPort & NativeToastOvenReadPort & NativeToastOvenRelightPort & NativeInitialWildFeedPort & NativeToastWaterGunLossReadPort & NativeFeatherRangeLossReadPort & NativeNpcMain3RewardOverflowPort> = {
       ...(firstFeed===undefined?{}:{pinCurrentWildFeedTarget:firstFeed}),
       ...(storefront !== undefined && storefront.actorId === actorId ? { admittedStorefront: storefront.current } : {}),
       ...(brickRead === undefined ? {} : { readExactNativeBrickDoubleOverflow: brickRead }),
@@ -6035,6 +6043,7 @@ export class RoomRuntime {
       ...(toastOven === undefined ? {} : { readExactNativeToastOven: toastOven }),
       ...(relightOven === undefined ? {} : { relightExactOriginalV1ToastOven: relightOven }),
       ...(waterGunLoss===undefined?{}:{readExactNativeExtinguishedToastWaterGunLoss:waterGunLoss}),
+      ...(featherRangeLoss===undefined?{}:{readExactNativeFeatherRangeLoss:featherRangeLoss}),
       ...(pickupPrefix === undefined ? {} : { readPickupGroundPrefix: pickupPrefix }),
       ...(pickupFull === undefined ? {} : { pickupOneKnownFull: pickupFull }),
       ...(chapterRewardRead===undefined?{}:{readExactNativeNpcMain3RewardOverflow:chapterRewardRead}),
@@ -7695,6 +7704,78 @@ export class RoomRuntime {
         finalProjection.source==='room'&&projectInventoryTotal(finalProjection.detail)===local&&
         [...bag].every(([id,n])=>cold.ledger.counts.get(id)===n)&&bag.size===cold.ledger.counts.size&&stamp()===before&&current();
     }catch{return false;}
+  }
+
+  /** Known old native #733 refund refusal; never attempt a rescue or alter
+   * its range. Same physical other recipient and canonical own bag only. */
+  private readExactNativeFeatherRangeLoss(actorId:string,targetId:string):string|null {
+    try {
+      const source=nativeV1PickupRooms.get(this),seat=this.members.get(actorId),other=this.members.get(targetId),
+        generation=this.memberGens.get(actorId),otherGeneration=this.memberGens.get(targetId);
+      if(!source||this.id!=='play'||actorId===targetId||this.swordSource!==null||originalOrdinaryPlayWriterRoom(this)!==null||
+         !seat?.connected||seat.userId!==actorId||!other?.connected||other.userId!==targetId||
+         generation===undefined||otherGeneration===undefined)return null;
+      const {host,db}=source,state=this.state,tick=state.meta.tick,frame=host.frame,grid=host.grid,physics=host.physics;
+      if(this.db!==db||Object.getPrototypeOf(db)!==SqliteDb.prototype||db.connection!==SqliteDb.prototype.connection||
+         db.get!==SqliteDb.prototype.get||db.select!==SqliteDb.prototype.select||
+         this.worldSaveHost!==host||Object.getPrototypeOf(host)!==WorldSim.prototype||host.useItem!==WorldSim.prototype.useItem||
+         host.itemUseKind!==WorldSim.prototype.itemUseKind||host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||
+         host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||
+         host.readOriginalNativeFeatherRangeRefusal!==WorldSim.prototype.readOriginalNativeFeatherRangeRefusal)return null;
+      const raw=SqliteDb.prototype.connection.call(db),body=physics.bodies.get(actorId),target=physics.bodies.get(targetId),
+        player=this.playerState(actorId),recipient=this.playerState(targetId),starter=this.ordinaryStarterReads.get(seat),
+        bag=this.itemCounts.get(actorId),local=this.inventoryTotals.get(actorId);
+      if(!body||!target||body===target||body.id!==actorId||target.id!==targetId||player?.id!==actorId||
+         recipient?.id!==targetId||!starter||starter.generation!==generation||starter.uncertain||!bag||
+         local===undefined||!Number.isSafeInteger(local)||local<1||(bag.get(733)??0)<1||
+         ![body.x,body.y,body.z,target.x,target.y,target.z].every(Number.isFinite))return null;
+      const pose={x:body.x,y:body.y,z:body.z},targetPose={x:target.x,y:target.y,z:target.z};
+      const idle=()=>hasOriginalNodeSqliteAdapter(raw)&&raw.nativeTransactionStatusSupported===true&&
+        raw.isTransactionActive?.()===false&&readOriginalNodeSqliteNativeTransactionActive(raw)===false;
+      const current=()=>idle()&&nativeV1PickupRooms.get(this)===source&&this.db===db&&
+        SqliteDb.prototype.connection.call(db)===raw&&this.worldSaveHost===host&&this.swordSource===null&&
+        originalOrdinaryPlayWriterRoom(this)===null&&this.status===RoomStatus.OPEN&&this.id===state.roomId&&host.roomId===this.id&&
+        this.state===state&&state.meta.tick===tick&&host.frame===frame&&host.grid===grid&&host.physics===physics&&
+        physics.bodies.get(actorId)===body&&physics.bodies.get(targetId)===target&&this.playerState(actorId)===player&&
+        this.playerState(targetId)===recipient&&body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&
+        target.x===targetPose.x&&target.y===targetPose.y&&target.z===targetPose.z&&
+        this.members.get(actorId)===seat&&seat.userId===actorId&&seat.connected&&this.memberGens.get(actorId)===generation&&
+        this.members.get(targetId)===other&&other.userId===targetId&&other.connected&&this.memberGens.get(targetId)===otherGeneration&&
+        this.memberPresence(seat)===MemberPresence.ACTIVE&&this.memberPresence(other)===MemberPresence.ACTIVE&&
+        this.ordinaryStarterReads.get(seat)===starter&&!starter.uncertain&&!this.visitLedgers.has(actorId)&&!this.visitLedgers.has(targetId)&&
+        !this.nativeBountyOwnColdHeld(actorId)&&!this.nativeTownStorageHeld(actorId)&&!host.ordinaryAssetCommitUnknownFor(db,this.id)&&
+        this.itemCounts.get(actorId)===bag&&this.inventoryTotals.get(actorId)===local;
+      if(!current())return null;
+      const files=raw.all('PRAGMA database_list',[]),main=files[0];
+      if(main?.name!=='main'||main.seq!==0||typeof main.file!=='string'||main.file===''||main.file===':memory:'||
+         (files.length!==1&&(files.length!==2||files[1]?.name!=='temp'||files[1].seq!==1||
+           raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])!==undefined))||
+         raw.get("SELECT type FROM main.sqlite_schema WHERE name='users'",[])?.type!=='table'||
+         raw.get("SELECT type FROM main.sqlite_schema WHERE name='ai_item_instances'",[])?.type!=='table')return null;
+      const stamp=()=>{
+        if(!idle())return null;
+        const values=[raw.get('PRAGMA main.data_version',[])?.data_version,
+          raw.get('PRAGMA main.schema_version',[])?.schema_version,raw.get('SELECT total_changes() AS n',[])?.n,host.frame,state.meta.tick];
+        return values.every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)&&idle()?JSON.stringify(values):null;
+      };
+      const before=stamp(),capacity=this.carryCapacityOf(actorId),projection=this.inventoryDetailSource(actorId);
+      if(before===null||!Number.isSafeInteger(capacity)||capacity<1||projection.source!=='room'||
+         this.readCraftBaseline(actorId)!==0||projectInventoryTotal(projection.detail)!==local)return null;
+      const cold=observePlayerLedger(db,actorId);
+      const sameBag=()=>cold.kind==='canonical-positive'&&!cold.ledger.drift&&cold.ledger.total===local&&
+        cold.ledger.counts.size===bag.size&&[...bag].every(([id,n])=>Number.isSafeInteger(id)&&id>0&&
+          Number.isSafeInteger(n)&&n>0&&cold.ledger.counts.get(id)===n);
+      if(!sameBag()||!current())return null;
+      const debit=this.ac.readInventoryBounds(actorId,local,-1,capacity),
+        refund=this.ac.readInventoryBounds(actorId,local-1,1,capacity);
+      if(debit?.code!==null||refund?.code!==InventoryReject.OVERFLOW||!current())return null;
+      const refused=host.readOriginalNativeFeatherRangeRefusal(actorId,targetId);
+      if(refused===null||!current())return null;
+      const finalProjection=this.inventoryDetailSource(actorId);
+      return current()&&sameBag()&&this.carryCapacityOf(actorId)===capacity&&this.readCraftBaseline(actorId)===0&&
+        finalProjection.source==='room'&&projectInventoryTotal(finalProjection.detail)===local&&stamp()===before&&
+        current()&&host.readOriginalNativeFeatherRangeRefusal(actorId,targetId)===refused&&current()?refused:null;
+    }catch{return null;}
   }
 
   /** Pin the actual original foot first. A physically confirmed site cannot

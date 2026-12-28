@@ -52,7 +52,7 @@
  */
 import { ItemSourcePurpose } from '../anticheat.ts';
 import { bindItemSource, unbindItemSource } from './item_source.ts';
-import type { ActionOutcome, ActionPayload, ItemReadPort, WorldSaveHost, NativeToastWaterGunLossReadPort } from '../room.ts';
+import type { ActionOutcome, ActionPayload, ItemReadPort, WorldSaveHost, NativeToastWaterGunLossReadPort, NativeFeatherRangeLossReadPort } from '../room.ts';
 import type { ActionHandler } from './types.ts';
 /* ★ WS-FND-122:整蛊玩具表与 218 和平盾的**唯一事实源**。
  *
@@ -335,6 +335,13 @@ export const useItem: ActionHandler = (ctx): ActionOutcome => {
      (ctx as typeof ctx & Partial<NativeToastWaterGunLossReadPort>).readExactNativeExtinguishedToastWaterGunLoss?.()===true){
     return {ok:false,kind:'INVALID',reason:
       `${ctx.action} 未生效:器件 508 的炉火已经灭了(道具未扣除)`};
+  }
+
+  // An exact old #733 out-of-range refusal must not lose the feather
+  // when the original native refund bounds already prove it cannot return.
+  if(itemId===733&&targetId!==undefined&&targetDeviceId===undefined&&semanticKind==='FEATHER'){
+    const refused=(ctx as typeof ctx & Partial<NativeFeatherRangeLossReadPort>).readExactNativeFeatherRangeLoss?.(targetId);
+    if(refused!=null)return {ok:false,kind:'INVALID',reason:`${ctx.action} 未生效:${refused}(道具未扣除)`};
   }
 
   /* 5 **先扣后生效**。扣不动 ⇒ 世界侧**根本没跑**。 */

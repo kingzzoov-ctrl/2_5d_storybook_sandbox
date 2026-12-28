@@ -7648,6 +7648,39 @@ export class WorldSim {
     };
   }
 
+  /** Read only the old #733 pure out-of-range refusal for the same current
+   * original, distinct bodies. Missing source is not a refusal witness. */
+  readOriginalNativeFeatherRangeRefusal(actorId:string,targetId:string):string|null {
+    try{
+      if(!ordinaryV1TimedSkillLifeWorlds.has(this)||Object.getPrototypeOf(this)!==WorldSim.prototype||
+         this.roomId!=='play'||this.sizeCells!==512||!this.collisionOn||this.nativeObjAt===null||
+         actorId===targetId||this.itemUseKind!==WorldSim.prototype.itemUseKind||this.useItem!==WorldSim.prototype.useItem||
+         this.bodyStateOf!==WorldSim.prototype.bodyStateOf)return null;
+      const {physics,vitals,frameCount:frame}=this,a=physics.bodies.get(actorId),b=physics.bodies.get(targetId),
+        caster=vitals.get(actorId),target=vitals.get(targetId),ghost=this.downedStates.get(targetId),
+        progress=this.progresses.get(targetId);
+      if(!Number.isSafeInteger(frame)||frame<0||!a||!b||a===b||a.id!==actorId||b.id!==targetId||
+         !caster||!target||caster.id!==actorId||target.id!==targetId||!ghost||ghost.playerId!==targetId||
+         ghost.state!==BodyState.GHOST_BUBBLE||!progress||progress.playerId!==targetId||
+         vitals.get!==VitalsSystem.prototype.get||![a.x,a.y,a.z,b.x,b.y,b.z].every(Number.isFinite))return null;
+      const from={x:a.x,y:a.y,z:a.z},to={x:b.x,y:b.y,z:b.z},distance=Math.hypot(b.x-a.x,b.y-a.y);
+      if(!Number.isFinite(distance))return null;
+      const current=()=>this.physics===physics&&this.vitals===vitals&&this.frameCount===frame&&
+        this.playerIds.has(actorId)&&this.playerIds.has(targetId)&&physics.bodies.get(actorId)===a&&
+        physics.bodies.get(targetId)===b&&vitals.get(actorId)===caster&&vitals.get(targetId)===target&&
+        a.x===from.x&&a.y===from.y&&a.z===from.z&&b.x===to.x&&b.y===to.y&&b.z===to.z&&
+        Number.isFinite(caster.hp)&&caster.hp>0&&!caster.downed&&a.state==='NORMAL'&&
+        this.bodyStateOf(actorId)==='NORMAL'&&a.carriedBy===null&&a.carrying===null&&
+        target.hp===0&&target.downed&&this.bodyStateOf(targetId)==='GHOST_BUBBLE'&&
+        this.downedStates.get(targetId)===ghost&&ghost.state===BodyState.GHOST_BUBBLE&&this.progresses.get(targetId)===progress;
+      if(!current())return null;
+      // The original pure function owns distance and refusal precedence.
+      // A confirmed current GHOST_BUBBLE can be refused here only for range.
+      const out=featherRevive({downed:ghost,casterId:actorId,distance,progress});
+      return !out.revived&&out.result===null&&out.downed===ghost&&current()?out.reason:null;
+    }catch{return null;}
+  }
+
   /** The old #733 already succeeded. Only a known current ordinary recipient's
    * original #602 ceiling may supply its full-health amount, never eligibility. */
   private originalNativeFeatherFullHealth(actorId:string,targetId:string,
