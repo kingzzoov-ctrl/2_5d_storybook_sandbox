@@ -31,7 +31,7 @@ import { nearestAltarOffering, offeringHintLine, type AltarPlace } from './altar
 /** 一个可被整蛊的目标。 */
 export interface PrankTarget {
   id: string;
-  /** 显示名;没起过名(空串或等于 id)⇒ 「旅人」,与血条同口径。 */
+  /** 显示名;没起过名(空串或等于 id)⇒ 「旅人·id 后四位」,与头顶名牌同口径(人一多才分得清要整蛊谁)。 */
   name: string;
   toyId: number;
   /** 与自己的欧氏距离(格)。 */
@@ -67,7 +67,7 @@ export function nearestPrankTarget(
     const d = Math.hypot(p.x - x, p.y - y);
     if (d > radius) continue;
     if (best === null || d < best.dist) {
-      best = { id: p.id, name: p.name === '' || p.name === p.id ? '旅人' : p.name, toyId, dist: d };
+      best = { id: p.id, name: p.name === '' || p.name === p.id ? `旅人·${p.id.slice(-4)}` : p.name, toyId, dist: d };
     }
   }
   return best;
