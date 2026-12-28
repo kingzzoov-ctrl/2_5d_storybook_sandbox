@@ -4,7 +4,7 @@
 import { BaseFluid,Elevation,WireColor,packTile } from '../../shared/types/tile.ts';
 import { canEnter } from '../../shared/world/passable.ts';
 import { BodyState,RADIUS_PLAYER } from '../../shared/types/physics.ts';
-import { SqliteDb } from '../../server/src/db/driver.sqlite.ts';
+import { SqliteDb,readOriginalNodeSqliteNativeTransactionActive } from '../../server/src/db/driver.sqlite.ts';
 import { RoomStatus,RoomRole,getRoom } from '../../server/src/db/repo.ts';
 import { RoomRuntime,MemberPresence } from '../../server/src/net/room.ts';
 import { WorldSim } from '../../server/src/sim/world_sim.ts';
@@ -288,6 +288,52 @@ export function bindSaltT3NativeOutlet<S extends object>(handle:PreparedSaltT3Ou
           deny('no-own-private-salt-t3-result');
       }catch{return deny('private-salt-t3-read-unavailable');}
       finally{busy=false;}
+    },
+    /** Both already-known original receipts, in one current native read.
+     * Do not call diagnose/repair to recover prior results. */
+    readOwnPairHistory(s:S,faultRequest:unknown,repairRequest:unknown){
+      const unavailable=()=>deny('own-private-salt-t3-pair-history-unavailable');
+      if(busy||!command(faultRequest)||!command(repairRequest)||faultRequest===repairRequest)return unavailable();
+      busy=true;
+      try{
+        const saved=work,first=access(s,'read');
+        if(!first||saved.phase!=='restored'||saved.fault.request!==faultRequest||saved.repair.request!==repairRequest||
+           !sameOwner(first.point,saved.fault))return unavailable();
+        const a=first.point,f=saved.fault,r=saved.repair;
+        if(![f.frame,r.frame].every(n=>Number.isSafeInteger(n)&&n>=0)||f.frame>=r.frame||r.frame>a.frame||
+           f.sample.status!=='blocked'||f.sample.moved!==0||f.sample.sourceBefore!==f.sample.sourceAfter||
+           f.sample.receiverBefore!==f.sample.receiverAfter||
+           r.sample.status!=='moved'||r.sample.moved<=0||r.sample.sourceBefore!==f.sample.sourceAfter||
+           r.sample.receiverBefore!==f.sample.receiverAfter||
+           r.sample.sourceBefore-r.sample.sourceAfter!==r.sample.moved||
+           r.sample.receiverAfter-r.sample.receiverBefore!==r.sample.moved)return unavailable();
+        const stamp=()=>{
+          if(readOriginalNodeSqliteNativeTransactionActive(db)!==false||db.isTransactionActive?.()!==false)return null;
+          const data=db.get('PRAGMA main.data_version',[])?.data_version,
+            schema=db.get('PRAGMA main.schema_version',[])?.schema_version,
+            changes=db.get('SELECT total_changes() AS n',[])?.n;
+          const values=[data,schema,changes,world.frame,state.meta.tick];
+          return values.every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)&&
+            readOriginalNodeSqliteNativeTransactionActive(db)===false&&db.isTransactionActive?.()===false?
+            JSON.stringify(values):null;
+        };
+        const before=stamp();
+        if(before===null||work!==saved||!unchanged(a,first.subject))return unavailable();
+        // Both shapes are the original disclosed historical read-only
+        // projections, independent of the current aperture or water level.
+        const fault=Object.freeze({...faultView(f),recordScope:'same-visit-local-history' as const,laterRepairRecorded:true as const});
+        const repair=Object.freeze({...repairedView(saved),recordScope:'same-visit-local-history' as const});
+        // Last original owner/read access; only same raw native observations
+        // afterwards. This is a snapshot, not a role or an action root.
+        const last=access(s,'read');
+        if(!last||!sameOwner(last.point,f)||work!==saved||!unchanged(a,last.subject)||
+           stamp()!==before||!knownRoot()||work!==saved||stamp()!==before)return unavailable();
+        return Object.freeze({status:'own-original-salt-t3-pair-history' as const,visit:a.visit,frame:a.frame,
+          fault,repair,recordScope:'same-visit-local-history' as const,quantitiesAreHistoricalGameUnits:true as const,
+          currentServiceFootProved:false as const,currentWaterProved:false as const,currentStockProved:false as const,
+          newGoodsProved:false as const,t4ProgressProved:false as const,watchRightsProved:false as const,
+          actionAuthorityProved:false as const,publicEntry:false as const,transportProved:false as const,durable:false as const});
+      }catch{return unavailable();}finally{busy=false;}
     },
     unconfirmed(){return work.phase==='unknown';},
     close(){closed=true;},
