@@ -180,7 +180,7 @@ import { ORIGINAL_TOAST_OVEN, originalToastRelightAck, originalToastRelightTagge
 import type { PickupFullReadPort, PickupGroundPrefixPort } from './actions/material.ts';
 import { tameOwnerOf, type NativeInitialWildFeedPort } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
-import { hasOrdinaryV1NpcLedgerScope, knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalk, npcTalkLedgerOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, restoreStoryWitness, storyWitnessOf, type NpcStoryMarks } from './actions/npc_talk.ts';
+import { hasOrdinaryV1NpcLedgerScope, knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalk, npcTalkLedgerOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, restoreStoryWitness, storyWitnessOf, type NpcStoryMarks, type NativeNpcMain3RewardRead, type NativeNpcMain3RewardOverflowPort } from './actions/npc_talk.ts';
 /* ★ WS-FND-131:世界换代时**顺带**给玩家睡眠登记换代(唯一的换代点在
    `dispatchAction` 的 RESET_WORLD 成功那一刻,见那里的注释)。
    ⚠️ 不引入运行时环:`actions/sleep.ts` 只 `import type` 本文件的类型(擦除)。 */
@@ -5975,9 +5975,11 @@ export class RoomRuntime {
       rt.nativeInitialWildFeedReadFor(actorId):undefined;
     const rewardSeat = action === RoomAction.NPC_TALK ? rt.members.get(actorId) : undefined;
     const rewardUnread = rewardSeat === undefined ? undefined : rt.npcRewardUnreadSeats.get(rewardSeat);
+    const chapterRewardRead = action===RoomAction.NPC_TALK&&rt.swordSource===null&&originalOrdinaryPlayWriterRoom(rt)===null
+      ? (read:NativeNpcMain3RewardRead)=>rt.readExactNativeNpcMain3RewardOverflow(actorId,payload.npcId,read):undefined;
     const ctx: ActionContext & ItemReadPort & CarryCapacityPort &
       Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort & PickupFullReadPort &
-        NpcRewardHoldPort & NativeBrickOverflowReadPort & NativeToastOvenReadPort & NativeToastOvenRelightPort & NativeInitialWildFeedPort & NativeToastWaterGunLossReadPort> = {
+        NpcRewardHoldPort & NativeBrickOverflowReadPort & NativeToastOvenReadPort & NativeToastOvenRelightPort & NativeInitialWildFeedPort & NativeToastWaterGunLossReadPort & NativeNpcMain3RewardOverflowPort> = {
       ...(firstFeed===undefined?{}:{pinCurrentWildFeedTarget:firstFeed}),
       ...(storefront !== undefined && storefront.actorId === actorId ? { admittedStorefront: storefront.current } : {}),
       ...(brickRead === undefined ? {} : { readExactNativeBrickDoubleOverflow: brickRead }),
@@ -5986,6 +5988,7 @@ export class RoomRuntime {
       ...(waterGunLoss===undefined?{}:{readExactNativeExtinguishedToastWaterGunLoss:waterGunLoss}),
       ...(pickupPrefix === undefined ? {} : { readPickupGroundPrefix: pickupPrefix }),
       ...(pickupFull === undefined ? {} : { pickupOneKnownFull: pickupFull }),
+      ...(chapterRewardRead===undefined?{}:{readExactNativeNpcMain3RewardOverflow:chapterRewardRead}),
       ...(rewardSeat === undefined || rewardUnread === undefined ? {} : {
         npcRewardHold: (): ReturnType<NpcRewardHoldPort['npcRewardHold']> =>
           rt.status !== RoomStatus.CLOSED && rt.members.get(actorId) === rewardSeat && rewardSeat.connected
@@ -7245,6 +7248,95 @@ export class RoomRuntime {
     const original=this.nativeBountyOwnColdHolds.get(actor);
     return original!==undefined&&nativeV1PickupRooms.get(this)===original&&
       this.db===original.db&&this.worldSaveHost===original.host;
+  }
+
+  /** Same original #291 full-bag refusal, only the eight old no-consume
+   * main3 rewards. Account for the actual positive native instance baseline
+   * the old stock-only preflight cannot see. No new authority or writer. */
+  private readExactNativeNpcMain3RewardOverflow(actorId:string,requested:unknown,read:NativeNpcMain3RewardRead):boolean {
+    try {
+      const source=nativeV1PickupRooms.get(this),seat=this.members.get(actorId),gen=this.memberGens.get(actorId);
+      if(!source||this.id!=='play'||this.swordSource!==null||originalOrdinaryPlayWriterRoom(this)!==null||
+         !seat?.connected||seat.userId!==actorId||gen===undefined||requested!==read.npcId)return false;
+      const {db,host}=source,state=this.state,tick=state.meta.tick,frame=host.frame,physics=host.physics,grid=host.grid;
+      const def=storyTable().find(q=>q.id===read.questId);
+      if(!def||def.to!==read.npcId||(def.kind!=='report'&&def.kind!=='relay')||
+         def.reward.itemId!==read.rewardItemId||def.reward.count!==read.rewardCount||
+         !Number.isSafeInteger(read.rewardCount)||read.rewardCount<=0||
+         this.db!==db||Object.getPrototypeOf(db)!==SqliteDb.prototype||db.connection!==SqliteDb.prototype.connection||
+         db.select!==SqliteDb.prototype.select||db.get!==SqliteDb.prototype.get||this.worldSaveHost!==host||
+         Object.getPrototypeOf(host)!==WorldSim.prototype||host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||
+         host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||host.playerPosition!==WorldSim.prototype.playerPosition||
+         !hasOrdinaryV1NpcLedgerScope(state,host))return false;
+      const raw=SqliteDb.prototype.connection.call(db),body=physics.bodies.get(actorId),player=this.playerState(actorId),
+        starter=this.ordinaryStarterReads.get(seat),bag=this.itemCounts.get(actorId),local=this.inventoryTotals.get(actorId);
+      if(!body||body.id!==actorId||player?.id!==actorId||!starter||starter.generation!==gen||starter.uncertain||
+         !bag||local===undefined||!Number.isSafeInteger(local)||local<1||
+         ![read.position.x,read.position.y,read.position.z].every(n=>typeof n==='number'&&Number.isFinite(n))||
+         body.x!==read.position.x||body.y!==read.position.y||body.z!==read.position.z||
+         npcTalkLedgerOf(this.id,actorId,state)!==read.ledger)return false;
+      const pose={x:body.x,y:body.y,z:body.z};
+      const idle=()=>hasOriginalNodeSqliteAdapter(raw)&&raw.nativeTransactionStatusSupported===true&&
+        raw.isTransactionActive?.()===false&&readOriginalNodeSqliteNativeTransactionActive(raw)===false;
+      const current=()=>idle()&&nativeV1PickupRooms.get(this)===source&&this.db===db&&SqliteDb.prototype.connection.call(db)===raw&&
+        this.worldSaveHost===host&&this.swordSource===null&&originalOrdinaryPlayWriterRoom(this)===null&&
+        this.status===RoomStatus.OPEN&&this.id===state.roomId&&host.roomId===this.id&&this.state===state&&
+        state.meta.tick===tick&&host.frame===frame&&host.physics===physics&&host.grid===grid&&
+        physics.bodies.get(actorId)===body&&this.playerState(actorId)===player&&
+        body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&this.members.get(actorId)===seat&&seat.userId===actorId&&
+        seat.connected&&this.memberGens.get(actorId)===gen&&this.ordinaryStarterReads.get(seat)===starter&&!starter.uncertain&&
+        !this.visitLedgers.has(actorId)&&!this.questUnread.has(actorId)&&this.ordinaryUnreadableQuestFiles.get(actorId)!==db&&
+        !this.npcRewardUnreadSeats.has(seat)&&!this.nativeBountyOwnColdHeld(actorId)&&!this.nativeTownStorageHeld(actorId)&&
+        !host.ordinaryAssetCommitUnknownFor(db,this.id)&&hasOrdinaryV1NpcLedgerScope(state,host)&&
+        storyTable().find(q=>q.id===read.questId)===def&&npcTalkLedgerOf(this.id,actorId,state)===read.ledger&&this.itemCounts.get(actorId)===bag&&this.inventoryTotals.get(actorId)===local;
+      if(!current())return false;
+      const files=raw.all('PRAGMA database_list',[]),main=files[0];
+      if(main?.name!=='main'||main.seq!==0||typeof main.file!=='string'||main.file===''||main.file===':memory:'||
+         !ordinaryFinaleTownNativeUsers(raw,main.file,false)||
+         raw.get("SELECT type FROM main.sqlite_schema WHERE name='ai_item_instances'",[])?.type!=='table')return false;
+      const stamp=()=>{
+        if(!idle())return null;
+        const values=[raw.get('PRAGMA main.data_version',[])?.data_version,
+          raw.get('PRAGMA main.schema_version',[])?.schema_version,raw.get('SELECT total_changes() AS n',[])?.n,host.frame,state.meta.tick];
+        return values.every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)&&idle()?JSON.stringify(values):null;
+      };
+      const before=stamp(),capacity=this.carryCapacityOf(actorId),projection=this.inventoryDetailSource(actorId);
+      if(before===null||!Number.isSafeInteger(capacity)||capacity<1||projection.source!=='room'||
+         projectInventoryTotal(projection.detail)!==local)return false;
+      const cold=observePlayerLedger(db,actorId);
+      if(cold.kind!=='canonical-positive'||cold.ledger.drift||cold.ledger.total!==local||
+         cold.ledger.counts.size!==bag.size||Object.keys(read.stock).length!==bag.size||
+         [...bag].some(([id,n])=>!Number.isSafeInteger(id)||id<=0||!Number.isSafeInteger(n)||n<=0||
+           cold.ledger.counts.get(id)!==n||read.stock[id]!==n))return false;
+      const sameQuestCodes=()=>{
+        const q=npcTalkQuestCodesOf(this.id,actorId,state);
+        return Object.keys(q).length===Object.keys(cold.ledger.quests).length&&
+          Object.entries(q).every(([id,n])=>Object.hasOwn(cold.ledger.quests,id)&&cold.ledger.quests[id]===n);
+      };
+      if(!sameQuestCodes())return false;
+      // Accept only an actual existing positive native row sum, not an
+      // invented item instance, malformed quantity or tolerant bag drift.
+      const rows=raw.all('SELECT instance_id,owner_id,quantity FROM main.ai_item_instances WHERE owner_id=? LIMIT ?',
+        [actorId,PLAYER_LEDGER_ITEM_MAX+1]),seen=new Set<string>();
+      if(rows.length===0||rows.length>PLAYER_LEDGER_ITEM_MAX)return false;
+      let persisted=0;
+      for(const row of rows){
+        const id=row.instance_id,n=row.quantity;
+        if(typeof id!=='string'||id.length===0||seen.has(id)||row.owner_id!==actorId||
+           typeof n!=='number'||!Number.isSafeInteger(n)||n<0||n>Number.MAX_SAFE_INTEGER-persisted)return false;
+        seen.add(id);persisted+=n;
+      }
+      if(persisted<=0||peekItemTotalOf(db,actorId)!==persisted||!Number.isSafeInteger(local+persisted)||
+         !Number.isSafeInteger(local+persisted+read.rewardCount))return false;
+      const stockOnly=this.ac.readInventoryBounds(actorId,local,read.rewardCount,capacity);
+      const actual=this.ac.readInventoryBounds(actorId,local+persisted,read.rewardCount,capacity);
+      const finalProjection=this.inventoryDetailSource(actorId);
+      return stockOnly?.code===null&&actual?.code===InventoryReject.OVERFLOW&&current()&&
+        finalProjection.source==='room'&&projectInventoryTotal(finalProjection.detail)===local&&
+        this.carryCapacityOf(actorId)===capacity&&bag.size===cold.ledger.counts.size&&Object.keys(read.stock).length===bag.size&&
+        [...bag].every(([id,n])=>cold.ledger.counts.get(id)===n&&read.stock[id]===n)&&sameQuestCodes()&&
+        peekItemTotalOf(db,actorId)===persisted&&stamp()===before&&current();
+    }catch{return false;}
   }
 
   /** Private, original native BOUNTY_BOARD turn-in preflight only. The
