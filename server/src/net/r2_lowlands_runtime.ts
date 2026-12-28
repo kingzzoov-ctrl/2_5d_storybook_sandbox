@@ -74,7 +74,7 @@ import { DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_region_content_registry.ts';
 import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
 import type { FormalCreekHost, CreekD2RecoveryPin, CreekMinimumWitnessPin, CreekNativeStoryBodyOperation,
-  CreekEarlyChapterPin, CreekNativeSwitchAccess, CreekOriginalCourierReclaimPin } from '../quests/r2_creek_bay_chapter.ts';
+  CreekEarlyChapterPin, CreekD1JournalRetryPin, CreekNativeSwitchAccess, CreekOriginalCourierReclaimPin } from '../quests/r2_creek_bay_chapter.ts';
 import type { CreekMaintenanceVisitAuthority,CreekNativeMaintenanceKind,CreekNativeMaintenanceFact } from '../quests/r2_creek_native_maintenance_visit.ts';
 import { installNativeCreekPairedOrder,type NativeCreekPairSource } from '../quests/r2_creek_native_paired_order.ts';
 import { bindOrchardPersonalFirstChapter, ORCHARD_CHAPTER_FEET, ORCHARD_PERSONAL_FIRST_CHAPTER, ownsOrchardChapterRead,
@@ -1078,6 +1078,33 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   }
   const originalStandaloneJournalRead=orchardRoomId===undefined&&chosen===null&&authorPair===null&&southOpen===null&&dawnPrivate===null&&
     options.recoverCreekRouteIndex===undefined&&!(hasOriginalNodeSqliteAdapter(db)&&explicitMemoryCreekChapter());
+  const originalD1JournalRetry=originalStandaloneJournalRead&&areas.length===2&&formal?.westFirst!==true&&hasOriginalNodeSqliteAdapter(db);
+  /** This is a historical journal operation of the already installed original
+   * work, not a second gate installation, water read or live station action. */
+  function pinOwnD1JournalRetry(s:S,a:string):CreekD1JournalRetryPin|null {
+    if(!originalD1JournalRetry||dawnCreekTransactionState(db)!=='idle')return null;
+    const active=crew(s);
+    if(active?.actorId!==a||!Number.isSafeInteger(active.visit)||active.visit<1)return null;
+    const visit=active.visit,local=bodies.get(a),physics=world.physics,member=rt.members.get(a),
+      state=rt.state,tick=state.meta.tick,frame=world.frame,grid=world.grid,fluid=world.fluid;
+    if(local?.region!==creek||local.visit!==visit||physics.bodies.get(a)!==local.body||
+       member?.connected!==true||member.userId!==a||rt.id!==creekRoomId||world.roomId!==creekRoomId||
+       rt.worldSaveHost!==world||rt.db!==roomDb||SqliteDb.prototype.connection.call(roomDb)!==db)return null;
+    const generation=rt.pinNativeCreekWitnessActor(roomDb,world,a),file=pinOriginalCreekWitnessFile(db),
+      writer=writers.pinCreekWitnessWriter(a,visit),dataVersion=db.get('PRAGMA main.data_version',[])?.data_version;
+    if(!generation||!file||!writer||typeof dataVersion!=='number'||!Number.isSafeInteger(dataVersion))return null;
+    const current=(inside:boolean)=>
+      originalD1JournalRetry&&!retired&&!arrivalUnconfirmed&&!placing&&!transferring&&!draining&&!kDrySealInvoking&&canWrite()&&
+      rt.status===RoomStatus.OPEN&&rt.state===state&&rt.state.meta.tick===tick&&world.frame===frame&&world.grid===grid&&world.fluid===fluid&&
+      world.physics===physics&&bodies.get(a)===local&&local.region===creek&&local.visit===visit&&physics.bodies.get(a)===local.body&&
+      rt.members.get(a)===member&&member.connected&&rt.worldSaveHost===world&&rt.db===roomDb&&
+      SqliteDb.prototype.connection.call(roomDb)===db&&file(inside)&&exactCreekWitnessInstallation()&&
+      generation()&&writer(inside)&&db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&
+      readOriginalNodeSqliteNativeTransactionActive(db)===inside&&dawnCreekTransactionState(db)===(inside?'active':'idle');
+    if(!current(false))return null;
+    const still=crew(s);
+    return still?.actorId===a&&still.visit===visit&&current(false)?Object.freeze({visit,current}):null;
+  }
   const routeChangeIsClear=(a:string,to:'repair'|'courier'|'ecology')=>
     (to!=='courier'||post?.allowsWork()===true)&&(!post||!post.blocksRouteChange(a))&&
     !workshop.authority.hasHeldHandoff(a);
@@ -1974,6 +2001,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       latestMinimumCommission:repair.latestMinimumCommission,
       pinOwnMinimumWitness,
       ...(originalStandaloneJournalRead?{pinOwnStandaloneJournalRead}:{}),
+      ...(originalD1JournalRetry?{pinOwnD1JournalRetry}:{}),
       ...(!explicitMemoryCreekChapter()?{pinOwnEarlyChapterAction,ownNativeSwitchAccess}:{}),
       pinOwnD2Recovery,
       pinOwnD3Recovery,

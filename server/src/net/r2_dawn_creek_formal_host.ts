@@ -351,6 +351,21 @@ export function installR2FormalDawnCreek<S,J>(db:SqlConnection, scope:FormalDawn
         return current()?current:null;
       },
     }:{}),
+    ...(host.creek.pinOwnD1JournalRetry?{
+      pinOwnD1JournalRetry(s:S,a:string){
+        if(dawnCreekTransactionState(db)!=='idle'||!joint())return null;
+        const visit=readVisit(a),west=incoming(a),native=host.creek.pinOwnD1JournalRetry?.(s,a);
+        if(visit?.region!==creek||!west||!native||native.visit!==visit.visit)return null;
+        const current=(inside:boolean)=>{
+          if(!native.current(inside)||!exactOriginalCreekWitnessTable(db,'r2_dawn_creek_active_visit',activeVisitDdl,true,true))return false;
+          const now=readVisit(a),original=incoming(a);
+          return now?.region===creek&&now.visit===visit.visit&&now.mapVersion===visit.mapVersion&&
+            now.returnPosition.x===visit.returnPosition.x&&now.returnPosition.y===visit.returnPosition.y&&
+            original?.westId===west.westId&&native.current(inside);
+        };
+        return current(false)?Object.freeze({visit:native.visit,current}):null;
+      },
+    }:{}),
     ...(host.creek.pinOwnMinimumWitness?{
       pinOwnMinimumWitness(s:S,a:string){
         if(!joint())return null;
