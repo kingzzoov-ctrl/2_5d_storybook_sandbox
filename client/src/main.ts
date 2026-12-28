@@ -40,6 +40,7 @@ import { ALTAR_PLACES, ALTAR_USE_RANGE, type AltarPlace } from './stage/altar_of
 import { describeAttackFeedback, describeAttackSent } from './net/attack_feedback.ts';
 import { createFirstPickTrail } from './ui/first_pick_trail.ts';
 import { createGameHud, isPhoneSelfMealId, samePhoneTeaPaint, type GameHudOfferPrompt, type GameHudTalkPrompt, type GameHudView, type PhoneSelfMealId, type PhoneTeaPaint } from './ui/game_hud.ts';
+import type { GameHudPrankPrompt } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
 import { ITEM_BY_ID } from '../../shared/constants/items.ts';
 /* NPC 表的**线上形状** —— 与 `boot.setNpcs` 的入参是同一个类型(共享协议层)。 */
@@ -380,6 +381,8 @@ function main(): void {
   let bag: { id: number; count: number }[] = [];
   let bagCapacity = 0;
   let bagFromServer = false;
+  // For an old prank card only: the actual raw current own inventory, not a receipt's estimated count.
+  let prankPromptBag: Readonly<{ welcome: object; bag: typeof bag }> | null = null;
   /**
    * ★ 第七轮审计 P2:动作键守卫(搜索框里打字时让路)。
    * 每次按键前用 `handle.textInputActive()` 同步一次 —— 那一头是 `boot.ts` 的 `searchMode`。
@@ -795,6 +798,9 @@ function main(): void {
             .sort((a, b) => a.id - b.id);
           bagCapacity = inv.capacity;
           bagFromServer = true;
+          const prankWelcome = desktopCraftWelcome;
+          prankPromptBag = prankWelcome !== null && parseOwnInventory(inv.items, inv.capacity, inv.names) !== null
+            ? Object.freeze({ welcome: prankWelcome, bag }) : null;
           haveDetail = Object.fromEntries(bag.map((b) => [String(b.id), b.count]));
           if (!bag.some((b) => b.id === lastItemId)) lastItemId = bag[0]?.id ?? 0;
           /* 服务端补发的奇物名字表(只含背包里的奇物);`alchemyPanel` 在下面才创建,背包帧是异步到的,那时早已初始化。 */
@@ -1182,11 +1188,42 @@ function main(): void {
     const proof = session?.npcActionView;
     return proof != null && proof.npcs === npcList ? proof.welcome : null;
   };
-  const touchPromptToPaint = (): Pick<GameHudView, 'prompt' | 'talkPrompt'> => {
+  // The original prank card names a particular player and toy. Current accepted
+  // WELCOME, own FULL and native inventory are display evidence, not game permission.
+  const currentPrankBag = (target: Extract<PromptAction, {kind:'prank'}>['target']): object | null => {
+    const current = session, welcome = desktopCraftWelcome, proof = prankPromptBag;
+    if (current === null || welcome === null || proof === null || proof.welcome !== welcome || proof.bag !== bag ||
+        current.store !== handle.store || current.state !== 'live' || !current.ordinaryActionViewReady ||
+        !current.connectionTerrain.ready || handle.store.authorityStale || welcome.session !== current ||
+        welcome.epoch !== current.epoch || welcome.roomId !== handle.store.state.roomId ||
+        welcome.actorId !== playerId || welcome.actorId !== handle.store.localPlayerId ||
+        target.id === '' || target.id === welcome.actorId || target.toyId !== lastItemId ||
+        !bag.some((b) => b.id === target.toyId && Number.isSafeInteger(b.count) && b.count > 0) ||
+        handle.store.state.players.filter((p) => p.id === target.id).length !== 1) return null;
+    return proof;
+  };
+  const touchPromptToPaint = (): Pick<GameHudView, 'prompt' | 'talkPrompt' | 'prankPrompt'> => {
     const { text, action } = promptNow();
+    if (session !== null && action.kind === 'prank') {
+      const target = action.target;
+      // Keep the marker even while current proof is missing, so this painted
+      // card can't later fall through to another action.
+      return { prompt: text, prankPrompt: { text, targetId: target.id, toyId: target.toyId, bag: currentPrankBag(target) } };
+    }
     return action.kind === 'talk'
       ? { prompt: text, talkPrompt: { text, npcId: action.npcId, welcome: npcPromptWelcome() } }
       : { prompt: text };
+  };
+  const guardPaintedPrank = (painted: GameHudPrankPrompt | null, next: PromptDecision): boolean => {
+    if (painted === null && next.action.kind !== 'prank') return false;
+    if (next.action.kind === 'prank' && painted !== null && painted.bag !== null &&
+        painted.bag === currentPrankBag(next.action.target) && painted.text === next.text &&
+        painted.targetId === next.action.target.id && painted.toyId === next.action.target.toyId) {
+      performPrompt(next.action);
+    }
+    // An old prank becoming some other action, or another card becoming a prank,
+    // isn't this player's click on the named toy and person. Wait for the normal paint.
+    return true;
   };
   const guardTouchedNpc = (painted: GameHudTalkPrompt | null, next: PromptDecision): boolean => {
     if (painted === null && next.action.kind !== 'talk') return false;
@@ -1405,8 +1442,9 @@ function main(): void {
     readPhoneRest: () => phoneRest?.read() ?? null,
     onPhoneRest: (paint) => phoneRest?.activate(paint),
     onPrompt: () => { performPrompt(promptNow().action); },
-    onGuardedPrompt: (offer, talk) => {
+    onGuardedPrompt: (offer, talk, prank) => {
       const next = promptNow();
+      if (session !== null && guardPaintedPrank(prank ?? null, next)) return true;
       return guardJellyOfferTap(offer, next) || ((coarsePointer || session !== null) && guardTouchedNpc(talk ?? null, next));
     },
     onSelectItem: (id) => { tapPlaceMode = nextPlaceMode(tapPlaceMode, lastItemId, id); lastItemId = id; },
