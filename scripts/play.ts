@@ -54,7 +54,7 @@
  * 关掉进程时库里留的是**最后一次自动存档**(本脚本在 `SIGINT` 时会额外存一次)。
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -418,6 +418,20 @@ async function main(): Promise<void> {
      (colyseus 的 `onDispose` 也是这条),存档 + 状态置 CLOSED 一起完成,不会留下「进程要没了而库里房间还标着 OPEN」。
      修前这里是「终存 → `void srv.close()` → 50ms 后 exit」:位置落库靠一个没人等的赛跑,库也没关。
      `shuttingDown` 只管收尾日志不打两遍;终存 / 关库的幂等由 `shutdownServer` 自己保证。 */
+  /* ★ WS-FND-911:网页服是经 shell 和 npm 拉起来的,`web.kill()` 只到最外层,里层的 vite 会一直占着端口。
+     这里按父子关系把子孙全找出来一起结束。起服时不给它单开进程组:那样关终端的 SIGHUP 到不了它,照样残留。
+     列不出进程表(如 Windows 没有 ps)时,只结束最外层。 */
+  const stopWeb = (): void => {
+    /* 最外层已经退出就不动:它的进程号可能已经分给了别的进程。 */
+    if (web?.pid === undefined || web.exitCode !== null || web.signalCode !== null) return;
+    const listed = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 5000 });
+    const rows = String(listed.stdout ?? '').split('\n').map((line) => line.trim().split(/\s+/).map(Number));
+    const tree = [web.pid];
+    for (let i = 0; i < tree.length; i += 1) {
+      for (const [pid, ppid] of rows) if (pid !== undefined && ppid === tree[i]) tree.push(pid);
+    }
+    for (const pid of tree) { try { process.kill(pid, 'SIGTERM'); } catch { /* 已退出 */ } }
+  };
   let shuttingDown = false;
   const shutdown = (): void => {
     if (shuttingDown) return;
@@ -425,7 +439,7 @@ async function main(): Promise<void> {
     log('正在关闭...');
     clearInterval(saveWatch);
     clearTimeout(tickWatch);
-    try { web?.kill(); } catch { /* 已退出 */ }
+    try { stopWeb(); } catch { /* 已退出 */ }
     void shutdownServer(assembled.runtime, () => srv.close(), undefined, assembled.npcFlush).then((r) => {
       if (!r.transportClosed) log(`⚠️ 传输层没有按时收完(终存照做):${r.transportError ?? '未知'}`);
       const alchemy = r.alchemyDrain;
