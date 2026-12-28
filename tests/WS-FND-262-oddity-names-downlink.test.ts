@@ -40,6 +40,7 @@ import { FEW_SHOTS } from '../server/src/alchemy/prompt.ts';
 import { ITEM_LIST } from '../shared/constants/items.ts';
 import { createSession, type InventoryFrame } from '../client/src/net/session.ts';
 import { createAlchemyPanel } from '../client/src/ui/alchemy_panel.ts';
+import { parseOwnInventory } from '../client/src/ui/inventory.ts';
 
 /* ═════════════ 夹具 ═════════════ */
 
@@ -374,10 +375,10 @@ interface OnInvOut { bag: { id: number; count: number }[]; bagCapacity: number; 
 /** 把 main.ts 里 onInventory 的真实函数体原样执行:它用到的外层变量在这里声明,面板换成调用方给的对象。 */
 function runOnInventory(body: string, inv: unknown, panel: unknown): OnInvOut {
   const f = new Function(
-    'inv', 'alchemyPanel',
-    `let bag = [], bagCapacity = 0, bagFromServer = false, haveDetail = {}, lastItemId = 0;\n${body}\nreturn { bag, bagCapacity, bagFromServer };`,
+    'inv', 'alchemyPanel', 'parseOwnInventory',
+    `let bag = [], bagCapacity = 0, bagFromServer = false, haveDetail = {}, lastItemId = 0, desktopCraftWelcome = null, rawOwnActionBag = null;\n${body}\nreturn { bag, bagCapacity, bagFromServer };`,
   );
-  return (f as (i: unknown, p: unknown) => OnInvOut)(inv, panel);
+  return (f as (i: unknown, p: unknown, q: unknown) => OnInvOut)(inv, panel, parseOwnInventory);
 }
 const invFrame = (names?: Record<string, string>) => ({
   t: 'inventory', items: { [WOOD]: 3, [ODD[0]!]: 1 }, capacity: 160, ...(names === undefined ? {} : { names }),
@@ -452,7 +453,7 @@ test('FND262-14 源码:room.ts 没有对 alchemy/** 的 import(net → alchemy �
   const raw = src('../server/src/net/room.ts');
   const bad = importSpecifiers(raw).filter((s) => /(^|\/)alchemy\//.test(s));
   eq(bad, [], '★ room.ts 的 import 里不许出现 alchemy/**');
-  const body = blockAfter(strip(raw), 'inventoryOf(userId: string)', '| null {');
+  const body = blockAfter(strip(raw), 'inventoryOf(userId: string', '| null {');
   eq(/alchemyForgePort\?\.\(\)/.test(body), true, 'inventoryOf 经 worldSaveHost?.alchemyForgePort?.() 取端口');
   eq(/itemNameOf\?\.\(/.test(body), true, 'inventoryOf 经可选的 itemNameOf 取名');
   const lit = body.match(/\b(10_?000_?000)\b/);
