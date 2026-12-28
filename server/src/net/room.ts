@@ -2386,7 +2386,7 @@ export interface ActionPayload {
    * ⚠️ 与 `npcId` 不同,它不是「对账用」的:它就是要操作的那张单。发布者由板端口 `issuerOf(questId)` 给出,
    *   距离按权威坐标判(见 `actions/bounty_board.ts`);报文里即便带了 `npcId` 也不参与。
    */
-  questId?: unknown;
+  questId?: unknown; /** `USE_ALCHEMY_FURNACE`:投料清单 / 取回标记(客户端每次只发其中一个)。 */ itemIds?: unknown; collect?: unknown;
 }
 
 /**
@@ -5700,7 +5700,7 @@ export class RoomRuntime {
       const {host,db}=native,state=this.state,tick=state.meta.tick,frame=host.frame,grid=host.grid,physics=host.physics,
         projection=this.playerState(actorId),body=physics.bodies.get(actorId),role=seat.role;
       if(!body||body.id!==actorId||projection?.id!==actorId||![body.x,body.y,body.z].every(Number.isFinite)||
-         Object.getPrototypeOf(db)!==SqliteDb.prototype||db.connection!==SqliteDb.prototype.connection||
+         Object.getPrototypeOf(db)!==SqliteDb.prototype||(db as SqliteDb).connection!==SqliteDb.prototype.connection|| // 前面的类型守卫把 db 收窄成了 never,这里只补类型
          Object.getPrototypeOf(host)!==WorldSim.prototype||host.materials!==WorldSim.prototype.materials||
          host.placeBlock!==WorldSim.prototype.placeBlock||host.setCell!==WorldSim.prototype.setCell||
          host.captureOriginalNearNpcPlayerPlacement!==WorldSim.prototype.captureOriginalNearNpcPlayerPlacement)return undefined;

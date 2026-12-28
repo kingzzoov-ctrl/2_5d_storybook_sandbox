@@ -61,7 +61,7 @@ export function makeDemoChunk(cx: number, cy: number): ChunkInput {
         base: isRiver ? 2 : 1,
         floor: isRiver ? 0 : 1 + ((gx + gy) % 3),
         wire: 0,
-        obj: 0,
+        obj: 0, meta: 0,
       });
     }
   }

@@ -649,8 +649,8 @@ export const JSON_PREFIX = 0x7B;
  * ```
  * ① 首个字节是 `{`            ⇒ 文本(**裸** JSON)
  * ② 首字节 0x01 **且** 次字节 `{` ⇒ 文本(带了 tag 的 JSON)
- *    ★ 必须看**第 2 字节**才能与「裸协议包」区分:裸包首字节也是 0x01,
- *      但它的第 2 字节是 `op`(0/1),**不是** `{`。
+ *    ★ 必须看**第 2 字节**才能与「裸协议包」区分:裸包首字节是 `PROTOCOL_VERSION`(现为 3,
+ *      但不能假定它永远不等于 0x01),而它的第 2 字节是 `op`(0/1),**不是** `{`。
  * ③ 其余 ⇒ 二进制。默认**原样**(服务端裸发的真实行为);
  *    仅当 `PROTOCOL_VERSION !== 0x02` 时才容忍一个前置 0x02 tag。
  * ```
@@ -670,7 +670,7 @@ export function classifyDownlink(bytes: Uint8Array):
     return { kind: 'text', payload: bytes.subarray(1) };
   }
   /* ③ 二进制 —— 服务端裸发;仅在无歧义时容忍前置 tag */
-  const unambiguousTag = PROTOCOL_VERSION !== FRAME_BINARY;
+  const unambiguousTag = (PROTOCOL_VERSION as number) !== FRAME_BINARY;
   const tagged = unambiguousTag && bytes.byteLength > 1 && bytes[0] === FRAME_BINARY;
   return { kind: 'binary', payload: tagged ? bytes.subarray(1) : bytes };
 }

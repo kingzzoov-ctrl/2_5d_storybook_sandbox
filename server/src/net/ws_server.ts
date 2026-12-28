@@ -2406,8 +2406,8 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
      *   会带着 `c.userId='u_owner'` 去跑 `room.disconnect('u_owner')`,
      *   那等于给未认证的人一个"踢掉房主"的按钮(同一类缺陷换个门进来)。
      */
-    const fromHello = typeof hello.userId === 'string' && hello.userId.length > 0
-      ? hello.userId : null;
+    const rawHelloUser = (hello as HelloFrame & { userId?: unknown }).userId; // 接口故意不声明,只在读取处放宽
+    const fromHello = typeof rawHelloUser === 'string' && rawHelloUser.length > 0 ? rawHelloUser : null;
     const claimed = fromHello ?? c.urlUserId;
     /* ⚠️ `HelloFrame` **不声明** `token`(理由见 `readTokenFromUrl`:WS-13 §5b-1
        逐字段双向比对)。这里按结构化窄化读:客户端将来真带了就生效,**不宣称**它有。 */
