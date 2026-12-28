@@ -52,7 +52,7 @@
  */
 import { ItemSourcePurpose } from '../anticheat.ts';
 import { bindItemSource, unbindItemSource } from './item_source.ts';
-import type { ActionOutcome, ActionPayload, ItemReadPort, WorldSaveHost, NativeToastWaterGunLossReadPort, NativeFeatherRangeLossReadPort, NativeBoboDuplicateOfferingLossReadPort } from '../room.ts';
+import type { ActionOutcome, ActionPayload, ItemReadPort, WorldSaveHost, NativeToastWaterGunLossReadPort, NativeFeatherRangeLossReadPort, NativeBoboDuplicateOfferingLossReadPort, NativeBoboAltarRangeLossReadPort } from '../room.ts';
 import type { ActionHandler } from './types.ts';
 /* ★ WS-FND-122:整蛊玩具表与 218 和平盾的**唯一事实源**。
  *
@@ -344,9 +344,11 @@ export const useItem: ActionHandler = (ctx): ActionOutcome => {
     if(refused!=null)return {ok:false,kind:'INVALID',reason:`${ctx.action} 未生效:${refused}(道具未扣除)`};
   }
 
-  // The old retained original meadow Bobo refuses a second offering.
-  // Only a proven native refund overflow can bypass the useless debit.
+  // The old no-matching-altar range refusal is earlier than a duplicate
+  // in useOffering. Both retain the same original native refund proof.
   if(itemId===734&&targetId===undefined&&targetDeviceId===undefined&&semanticKind==='OFFERING'){
+    const range=(ctx as typeof ctx & Partial<NativeBoboAltarRangeLossReadPort>).readExactNativeBoboAltarRangeLoss?.();
+    if(range!=null)return {ok:false,kind:'INVALID',reason:`${ctx.action} 未生效:${range}(道具未扣除)`};
     const refused=(ctx as typeof ctx & Partial<NativeBoboDuplicateOfferingLossReadPort>).readExactNativeBoboDuplicateOfferingLoss?.();
     if(refused!=null)return {ok:false,kind:'INVALID',reason:`${ctx.action} 未生效:${refused}(道具未扣除)`};
   }

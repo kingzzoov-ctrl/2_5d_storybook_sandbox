@@ -7521,7 +7521,39 @@ export class WorldSim {
    */
   forgeUnlockedOf(actorId: string): boolean {
     const st = this.roomEffects.get(actorId);
-    return st === undefined ? false : st.inForge === true;
+    if (st === undefined || st.inForge !== true) return false;
+    // The original self-open ordinary grid already publishes a stricter
+    // slow-frame forge result when sleep wins over the room effect. Only
+    // recognize that exact existing refusal; other hosts and unknowns keep
+    // their original inForge projection. No second room or sleep observer.
+    try {
+      const grid = this.grid, frame = this.frame, physics = this.physics;
+      if (originalOrdinarySpawnLightGrids.get(this) === grid &&
+          ordinaryV1TimedSkillLifeWorlds.has(this) && ordinaryV1ProgressionRead.has(this) &&
+          Object.getPrototypeOf(this) === WorldSim.prototype &&
+          this.forgeUnlockedOf === WorldSim.prototype.forgeUnlockedOf &&
+          Object.getPrototypeOf(grid) === WorldGrid.prototype &&
+          this.roomId === 'play' && this.sizeCells === 512 && this.collisionOn && this.nativeObjAt !== null &&
+          this.sleepSource !== null && !this.forgeUnlockedIds.has(actorId) && this.playerIds.has(actorId)) {
+        const body = physics.bodies.get(actorId), life = this.vitals.get(actorId),
+          doze = this.afkRuns.get(actorId);
+        if (body?.id === actorId && body.radius === RADIUS_PLAYER && body.state === BodyState.NORMAL &&
+            body.carriedBy === null && body.carrying === null && body.vz === 0 &&
+            [body.x, body.y, body.z].every(Number.isFinite) && life?.id === actorId &&
+            Number.isFinite(life.hp) && life.hp > 0 && life.downed === false &&
+            doze?.playerId === actorId && doze.backgroundedAtSec !== null && Number.isFinite(doze.backgroundedAtSec)) {
+          const observed = this.lastRoomEffects;
+          const ours = observed.filter(row => row.playerId === actorId);
+          if (ours.length === 1 && ours[0]?.roomKey === 'FORGE_MASTER' &&
+              ours[0].sleeping === 1 && ours[0].forgeUnlocked === false &&
+              this.lastRoomEffects === observed && this.roomEffects.get(actorId) === st &&
+              this.afkRuns.get(actorId) === doze && this.vitals.get(actorId) === life &&
+              this.physics === physics && physics.bodies.get(actorId) === body &&
+              this.grid === grid && this.frame === frame && !this.forgeUnlockedIds.has(actorId)) return false;
+        }
+      }
+    } catch { /* Preserve the old projection on an unconfirmed observation. */ }
+    return true;
   }
 
   /** 只读:该玩家现在的活人泡泡状态(没记录 ⇒ 初始态,**不建记录**)。 */
@@ -7707,6 +7739,48 @@ export class WorldSim {
         raid.stateOf(def.id)===state&&state.def===def&&state.bossId===def.id&&timeline.selected(state)&&
         state.x===altar.x&&state.y===altar.y&&state.hp===hp&&state.maxHp===maxHp;
       return current()?Object.freeze({reason:'召唤被拒:它已经在场了',current}):null;
+    }catch{return null;}
+  }
+
+  /** Read the old #734 no-matching-altar range refusal, not a summon.
+   * The original current meadow court and complete native altar read are
+   * required; a missing or uncertain court is not a refusal witness. */
+  readOriginalNativeBoboAltarRangeRefusal(actorId:string):Readonly<{
+    reason:string;current:()=>boolean
+  }>|null {
+    try{
+      const {grid,physics,vitals,altarList,frameCount:frame}=this;
+      const methods=()=>this.useOffering===WorldSim.prototype.useOffering&&
+        this.useItem===WorldSim.prototype.useItem&&this.itemUseKind===WorldSim.prototype.itemUseKind&&
+        this.bodyStateOf===WorldSim.prototype.bodyStateOf&&this.nativeMeadowBoboFirstCourt===WorldSim.prototype.nativeMeadowBoboFirstCourt&&
+        this.nativeAt===WorldSim.prototype.nativeAt&&this.cellView===WorldSim.prototype.cellView&&
+        this.inWorld===WorldSim.prototype.inWorld&&vitals.get===VitalsSystem.prototype.get&&
+        Array.isArray(altarList)&&altarList.find===Array.prototype.find&&altarList.filter===Array.prototype.filter;
+      if(Object.getPrototypeOf(this)!==WorldSim.prototype||!methods()||
+          !Number.isSafeInteger(frame)||frame<0||!this.nativeMeadowBoboFirstCourt())return null;
+      const def=BOSS_LIST.find(b=>b.summonItem===734),body=physics.bodies.get(actorId),player=vitals.get(actorId);
+      if(!def||def.id!==BOBO_P1.boss||!body||body.id!==actorId||!player||player.id!==actorId||
+          ![body.x,body.y,body.z].every(Number.isFinite)||!this.inWorld(body.x,body.y))return null;
+      const meadow=()=>altarList.filter(a=>a.biome===def.biome);
+      const onlyMeadow=meadow(),altar=onlyMeadow[0];
+      if(onlyMeadow.length!==1||!altar||altar.id!==BOBO_P1.altar||altar.x!==BOBO_P1.x||altar.y!==BOBO_P1.y)return null;
+      // Exactly the old first matching altar predicate. Another same-biome
+      // match, missing source or the valid inclusive range is never a refusal.
+      const oldAltar=()=>altarList.find(a=>a.biome===def.biome&&
+        Math.hypot(body.x-a.x,body.y-a.y)<=WorldSim.ALTAR_USE_RADIUS);
+      if(oldAltar()!==undefined)return null;
+      const pose={x:body.x,y:body.y,z:body.z};
+      const current=()=>methods()&&this.grid===grid&&this.physics===physics&&this.vitals===vitals&&
+        this.altarList===altarList&&this.frameCount===frame&&this.nativeMeadowBoboFirstCourt()&&
+        this.playerIds.has(actorId)&&physics.bodies.get(actorId)===body&&vitals.get(actorId)===player&&
+        Number.isFinite(player.hp)&&player.hp>0&&!player.downed&&this.bodyStateOf(actorId)==='NORMAL'&&
+        body.state==='NORMAL'&&body.carriedBy===null&&body.carrying===null&&
+        body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&this.inWorld(body.x,body.y)&&
+        meadow().length===1&&meadow()[0]===altar&&altar.id===BOBO_P1.altar&&
+        altar.x===BOBO_P1.x&&altar.y===BOBO_P1.y&&oldAltar()===undefined;
+      return current()?Object.freeze({
+        reason:`要站在召唤「${def.name}」的祭坛旁(${WorldSim.ALTAR_USE_RADIUS} 格内)`,current
+      }):null;
     }catch{return null;}
   }
 

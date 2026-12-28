@@ -16,6 +16,12 @@
 
 **13:02 续进（实际主干 #1150 `7c7d01d7`）：** [#1147](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1147) 原明确命名的整蛊提示卡只在同一次真实当前原生本人 WELCOME／完整本人帧、真实原包、未过期权威及同一实际已画文字/人物/玩具全部相符时走原一次动作。旧卡转成另一动作或反之仅吞旧本地点击，不替发；原 T、服务器距离/盾/队伍/权限及旧献祭、对话、休息等均不改。仅源码复核。 [#1148](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1148) 原普通 #734 后端，仅真实当前原生已实付且仍在场的同一草甸波波、原本人实际授权献祭站及旧确切 BOSS_ALIVE 拒绝；若原规范本人包的旧扣料可过且退款必超容量，先回原拒绝不扣第二件祭品。不试召唤、不变原场状态、费用、奖励、权限、其它祭品或积极落点；旧退场再开仍待裁。仅源码复核。 [#1149](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1149) 原普通六步第4步 G90 只在当前已核真原 file 同一原图、同一本人真实正常落地未被载、原实际移动后同一外区且确知零平面位移时不记旧走动事实。真实部分位移或跨区、旧本人 #765 离场接续、其他模式与未知不改；无新存档写权或主线任务。仅源码复核。 [#1150](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1150) 原物理键1的原有效喂食，保留旧按键/检索/重复判定，需真实当前本人连接、完整本人位置、实际原包和原预测/权威脚位用同一旧最近实例算法得同一实际 ID/物种，才发送原一次；不发过期点击。原明确指定/其它入口、错误食物旧反馈、驯养/繁衍/牧场、服务端距离/物资/权不改。仅源码复核。 仅原旧事实修复，不授普通 R2 写权或新生产入口。
 
+**13:10 续进（实际主干 #1152 `27645f3e`）：** [#1152](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1152) 原可信物理键 E 的旧普通拆除只在当前本次真实 WELCOME、本人匹配完整帧、同房同人同地形且权威脚位未过期并为有限量时，沿原本地方向和原前格请求。旧手机拆除、其他键/程序触发/重复与断线、服务端原距离、目标页、背包和权限不改。仅源码复核。 不授新普通入口或生产玩法。
+
+**13:30 续进（实际主干 #1155 `983e8e3d`）：** [#1154](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1154) 原默认自开的普通真文件且同当前原格、本人正常活体、原打盹记录与原慢帧 `FORGE_MASTER/sleeping1/forgeUnlocked=false` 和原唯一锻造资格集合均有确证时，原 505 制作按本来已拒的资格扣料前走旧拒绝。未知、其它房或图代、非505、旧慢帧时序、睡眠规则、炼金和权限均不改。仅源码复核。 [#1155](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1155) 原普通 #734 仅在真实当前同原生本人活体与原草甸祭坛来源、原同群祭坛原范围判定确知没有匹配，且原本人规范包已证原扣可过而原退款必超容量时，先保留祭品回原拒绝。原范围、费用、原 #1148 在场重复拒绝、已成召唤、其它祭品、未知及权益不改。非新退战或重新召唤。仅源码复核。 两处为原真实旧资格与无效材料保护，不新设工坊或首领能力。
+
+**13:38 续进（实际主干 #1157 `584e1219`）：** [#1157](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1157) 原普通 WebSocket 文本上行解码为 JSON `null` 时，在原分派读属性之前走已有的本连接 1003 清理与拒绝记录，不再让该无消息值越过原解析异常边界。旧合法消息、其它形状、旧无 t 欢迎、二进制、角色权限及原异常断线／主动离场均不改。仅源码复核。
+
 ### 大项实现依赖与待选择设计（不新增批准）
 
 已并行拆出 [正式家户与可复用外观方案](R2-HOUSEHOLD-LIFE-AND-REUSABLE-LOOK-PROPOSAL.md)、[动物伙伴、牧场与真实后代](R2-ANIMAL-COMPANION-AND-BIRTH-DELIVERY-PLAN.md)、[原普通本人 #711/#243 装备、首战与冷存交付方案](R2-ORIGINAL-NATIVE-EQUIPMENT-PLAN.md) 与 [八处原普通 V1 本人章末差事的原生持久结算提案](R2-QUE-06-ORDINARY-EIGHT-MAIN3-SETTLEMENT-PROPOSAL.md)，分别从现有实际源码核对出生、真实动物动作、主手／实战和本人任务冷热结算的断点。它们是可认领的提案与待选实现步骤，不代表任何新版本、权限、写者、资产、入口或作品已启用。当前河原独立私档手机及冷续作仍待用户决定；不另起产品选择、不恢复普通玩法或连续地图暂停整包。
@@ -27,6 +33,14 @@
 [九区 16 条原作者接缝及实际接线边界](R2-WLD-06-MAP-MAINLINE-DELIVERY-DEPENDENCIES.md)已重核当前源，一类原三房受信源码、三个独立窄选来源、局部练习及其它封闭边界分别记录；这些不是四条实际通路，也不是连续交通。[普通原生资源与成长同根持久计划](R2-ORDINARY-NATIVE-ASSET-PROGRESSION-CHECKPOINT-PLAN.md)记下现有长存所有人背包而离场者成长独存导致同档回落容量的可达源码条件。长期修复拟同根的真实背包和成长证据，但扩大现有写者需要作者选择，不以局部超容保护冒充解决，也无实际异常运行观察。
 
 本轮设计继续细化：[回页独立中央柜空间与回撤作者候选](R2-ARCHIVE-CENTRAL-CABINET-SPACE-PROPOSAL.md)只供后续真实原件、现代保管人及合法读取选择，不提供历史签名或同日关系；[真实居民日常与人口闭环](R2-RESIDENT-DAILY-LIFE-AND-POPULATION-PROPOSAL.md)区分原名册、头像、真实在岗和家户；[普通原生自动化交付方案](R2-ORDINARY-NATIVE-AUTOMATION-DELIVERY-PLAN.md)、[自动化物理站位依赖](R2-ORDINARY-AUTOMATION-PHYSICAL-SITE-DEPENDENCIES.md)、[原真农耕土壤交付方案](R2-ORDINARY-NATIVE-FARM-SOIL-DELIVERY-PLAN.md)把实际原材料、原对象、作用点、出货与收货、冷账分别列出；现有原入口未具备正式生产。所有拟址、产品选择、新写者、产率和权限不由方案自动开放。
+
+进一步的施工依据：[居民作者身份待证填写表](R2-RESIDENT-AUTHOR-IDENTITY-INTAKE.md)、[原六档天赋及成长现有接线／待裁清单](R2-ORIGINAL-NATIVE-TALENT-GROWTH-PLAN.md)、[所选独立普通房的真实安装、停写、终存和重开条件](R2-SELECTED-ORDINARY-HOST-AND-COLD-LIFECYCLE-PLAN.md)。原身份证据不从名册或原16肖像倒推；原真实材料、本人任务、内部自治和持久终存分开。旧房存在部分原周期保存，但没有已批准的完整终存及重开闭环，故不声称正式入场。
+
+九区地方前置新增纸面核对：[糖汐两处真实环境观察与安全退岸](R2-SUGAR-TWO-WATER-SOURCE-AND-RETREAT-DEPENDENCIES.md)（原单次训练读不是双独立实测）、[云缆真实双站与同号回信的物理依赖](R2-CLOUD-DUAL-STATION-AND-RELAY-PHYSICAL-DEPENDENCIES.md)（原演练不是本人真实实运回签）。[原普通炼金实际付料、生成、取货与同源终存](R2-ORIGINAL-NATIVE-ALCHEMY-PAID-LIFECYCLE-PLAN.md)保留原炉/物料来源和现有已选拒绝，明确真实模型、冷账及承接仍待选择，不从旧缓存、配方或训练推导真实付料或成品。当前不安装新站，不新增读/写/运输/奖励权，不生成模型或美术。
+
+[晨曦首户具体日路](R2-DAWN-FIRST-HOUSEHOLD-PREREQUISITES.md)补四位旧作者候选班次和住宅／食源之间的静态路径长度，实际 #898 只已有原四人脑状态窄终存，不代表家庭、长期到岗、物料和普通房完整冷续作。另订正旧 #1057 已合原普通本人真实自愿离场后的等级/经验冷写窄子项记录；这不是一般终存、所选房重开或天赋权限，未知照旧待核。
+
+河原原植株时序见 [原首磨的实播实收与理想时长](R2-ORCHARD-CROP-CYCLE.md)：依现有同一已选私档和原先唯一首粮，需四株真采、至少三代串行生长，理想时长下界约 7 小时 22 分钟的原生世界推进，非玩家实测或完整章 ETA。保同访来源和每日制动，手机/冷续作、普遍玩家首源或短首程节奏仍需独立决定，不能靠重置时间或补发粮缩短。首王[原地形实路的当前加载证据](R2-FIRST-BOSS-BOBO.md)及[原百货机与未来真实商品供给、付款和冷收条](R2-ORIGINAL-NATIVE-MARKET-AND-PAID-SUPPLY-PLAN.md)也分别列出原实际合同/待选边界，不报普通入口已开、实际走过或未来买卖权。
 
 ## 交件方式
 
