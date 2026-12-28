@@ -311,6 +311,7 @@ export const COMBAT_WIRING_LEDGER: readonly CombatWiringRow[] = Object.freeze([
       'server/src/sim/r2_dawn_creek_passage.ts': ['e.steps'], // 道路边的步数
       'server/src/world/chapters/creek_bay_graybox.ts': ['edge.steps'], // 道路边的步数
       'server/src/npc/r2_dawn_council_schedule.ts': ['...steps['], // 展开运算符,不是字段读取
+      'server/src/net/r2_lowlands_runtime.ts': ['filed.steps'], // 果园章节归档记录的步数
     },
     reason:
       '第六轮 P3:八步明细(steps)只有测试读,server/** 无消费者(不进快照/不落库)。'
