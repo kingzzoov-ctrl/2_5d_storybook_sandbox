@@ -1347,6 +1347,33 @@ export function createNpcLive(
     } catch { return false; }
   }
 
+  /** Read only the same existing original hot-grown adult and the same
+   * currently present player. The Sim is responsible for the old range. */
+  function confirmsHotAdultSocialBody(npcId: string, bornAtMs: number,
+      x: number, y: number, player: Readonly<{ id: string; x: number; y: number }>,
+      sameBody: () => boolean): boolean {
+    const raw = craftConn;
+    if (!ordinaryFile || !originalIncumbentHuntSource || nativeDialogue === undefined || !raw ||
+        !Number.isSafeInteger(bornAtMs) || bornAtMs < 0 || ![x,y,player.x,player.y].every(Number.isFinite)) return false;
+    const samePlayer = () => {
+      const matches = world.players().filter(p => p.id === player.id);
+      return matches.length === 1 && matches[0]!.x === player.x && matches[0]!.y === player.y;
+    };
+    const current = () => {
+      const body = kidSim.hotAdultBirthBodyOf(roomId,npcId), active = kidSim.activeBodyOf(npcId);
+      return !nativeJamWriteHeld && !nativeChildMealHeld && !nativeAdultFinalBiteHeld && !nativeMarkedJamRootHeld &&
+        !health.failing && sameBody() && craftOwner?.() === true && hotCraftStore.get(base) === craftPort &&
+        body?.npcId === npcId && active?.npcId === npcId && body.stage === 'ADULT' && active.stage === 'ADULT' &&
+        body.x === x && body.y === y && active.x === x && active.y === y &&
+        kidRoster.has(npcId) && !roster.has(npcId) && !world.blocked(Math.floor(x),Math.floor(y)) && samePlayer();
+    };
+    try {
+      return current() && canReadHotCraft?.() === true &&
+        confirmsOriginalOrdinaryBornHotWork(base,raw,roomId,npcId,bornAtMs,false) &&
+        canReadHotCraft?.() === true && current();
+    } catch { return false; }
+  }
+
   // The two actual occupants of a bunk may have identical coordinates.
   // Only the child's own original birth and live body may hold this ticket.
   // The grown child, old unmarked rows, and FAR still use their old port;
@@ -1500,6 +1527,7 @@ export function createNpcLive(
           canReadHotCraft, readHotCraftCounts, commitHotAdultJam,
           ...(craftConn !== undefined && hasOriginalNodeSqliteAdapter(craftConn) ? {
             commitHotChildMeal, confirmsHotChildHomeRest, confirmsHotChildSocialBody,
+            ...(originalIncumbentHuntSource ? { confirmsHotAdultSocialBody } : {}),
           } : {}),
           readBornWorkPreference(npcId: string, bornAtMs: number) {
             if (craftOwner?.() !== true || roster.has(npcId) || !kidRoster.has(npcId)) return null;

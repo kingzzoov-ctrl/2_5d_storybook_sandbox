@@ -777,6 +777,39 @@ export function bindCreekBeaverShore<S>(db:SqlConnection,input:Save,host:CreekBe
         return current(false)?current:null;
       }catch{return null;}
     },
+    /** Only the old original first-flow journal retry: the actual original
+     * relocated job and used rack, not today's standing place, public water,
+     * animal or current frame. Late signed maintenance has its own receipt. */
+    pinOriginalC1HistoricalFirstFlow(session:S,a:string,token:string,revision:number,terrainRevision:number) {
+      try{
+        if(db.isTransactionActive?.()!==false||readOriginalNodeSqliteNativeTransactionActive(db)!==false||
+           !/^d3:[a-f0-9]{64}$/.test(token)||!id(a)||actor(session)!==a||!room()||
+           !Number.isSafeInteger(revision)||revision<1||!Number.isSafeInteger(terrainRevision)||terrainRevision<1||
+           !hasOriginalD3C1Schema(db))return null;
+        const job='SELECT actor,token,stage,detail FROM main.r2_creek_d3_shore_v1 WHERE save=? AND epoch=? AND actor=? AND token=? LIMIT 2';
+        const custody='SELECT purpose,state,parts FROM main.r2_creek_supply_handoff WHERE save=? AND epoch=? AND actor=? AND id=? LIMIT 2';
+        const args=[...key,a,token],jobs=db.all(job,args),items=db.all(custody,args);
+        const saved=jobs[0],item=items[0],j=read(saved);
+        if(jobs.length!==1||items.length!==1||!j||j.actor!==a||j.token!==token||j.stage!=='relocated'||
+           j.maintenanceAgainst!=null||j.maintenanceSigned===true||
+           j.waterRevision!==revision-1||j.terrainRevision!==terrainRevision-1||j.pickFrame===null||j.doneFrame===null||
+           !Number.isSafeInteger(j.pickFrame)||!Number.isSafeInteger(j.doneFrame)||j.pickFrame<0||j.doneFrame<=j.pickFrame||
+           typeof saved?.detail!=='string'||item?.purpose!=='d3-branch-rack'||item.state!=='used'||
+           typeof item.parts!=='string'||!sameRackParts(j,item.parts))return null;
+        const detail=saved.detail,parts=item.parts;
+        const current=(inside:boolean)=>{
+          try{
+            if(db.isTransactionActive?.()!==inside||readOriginalNodeSqliteNativeTransactionActive(db)!==inside||
+               !hasOriginalD3C1Schema(db))return false;
+            const latest=db.all(job,args),handoffs=db.all(custody,args),now=latest[0],held=handoffs[0];
+            return latest.length===1&&handoffs.length===1&&now?.actor===a&&now.token===token&&now.stage==='relocated'&&
+              now.detail===detail&&held?.purpose==='d3-branch-rack'&&held.state==='used'&&held.parts===parts&&
+              db.isTransactionActive?.()===inside&&readOriginalNodeSqliteNativeTransactionActive(db)===inside;
+          }catch{return false;}
+        };
+        return actor(session)===a&&current(false)?current:null;
+      }catch{return null;}
+    },
     /** Paid shore work stays in history. Opening water additionally needs
      * the current living owner, still on this route and at the real control. */
     ownSafeWindow(session:S):CreekEcologyWindow|null{

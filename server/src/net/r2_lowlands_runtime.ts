@@ -2004,6 +2004,14 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       ...(originalStandaloneJournalRead?{pinOwnStandaloneJournalRead}:{}),
       ...(originalFirstWaterJournalRetry?{pinOwnD1JournalRetry:pinOwnFirstWaterJournalRetry}:{}),
       ...(originalFirstWaterJournalRetry&&post!==null?{pinOwnD2JournalRetry:pinOwnFirstWaterJournalRetry}:{}),
+      ...(originalFirstWaterJournalRetry?{pinOwnD3JournalRetry(s:S,a:string,token:string,revision:number,terrainRevision:number){
+        const identity=pinOwnFirstWaterJournalRetry(s,a);
+        if(!identity)return null;
+        const history=shore.pinOriginalC1HistoricalFirstFlow(s,a,token,revision,terrainRevision);
+        if(!history)return null;
+        const current=(inside:boolean)=>identity.current(inside)&&history(inside)&&identity.current(inside);
+        return current(false)?Object.freeze({visit:identity.visit,current}):null;
+      }}:{}),
       ...(!explicitMemoryCreekChapter()?{pinOwnEarlyChapterAction,ownNativeSwitchAccess}:{}),
       pinOwnD2Recovery,
       pinOwnD3Recovery,
