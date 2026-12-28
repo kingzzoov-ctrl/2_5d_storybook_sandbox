@@ -50,7 +50,7 @@ import { WorldGrid } from '../world/grid.ts';
 /* ★ WS-FND-164:`encodeRoofRle` / `decodeRoofRle` 是屋顶旁路层的**唯一**编解码器
    (屋顶不在 32 位单元里 ⇒ 它必须与地形分开存,见 `db/schema_world_persistence.sql`)。
    存档写一侧用它编码、读档一侧用它解码,不在本文件另写一份 RLE。 */
-import { Chunk, CHUNK_W, chunkKey, encodeRoofRle, decodeRoofRle } from '../world/chunk.ts';
+import { Chunk, CHUNK_W, chunkKey, encodeRoofRle, decodeRoofRle, floorSlotOfId, floorIdOfSlot } from '../world/chunk.ts';
 /* ★ WS-FND-77 / D-19:四个房间系统 + 料理 3 字段的**世界侧单一装配点**。
    `systems/**` 里那四个模块在此之前**零生产调用点**(只有 tests/WS-FND-75 在用),
    于是「牧场日结 / 温室生长 / 炼金首创陈列 / 百货购买」在运行期一件都不发生。
@@ -330,7 +330,7 @@ import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, 
    (`docs/DAMAGE-LOOP.md` D2),因为这条判定在仓库里**根本不存在**。 */
 import { losBlocked } from '../world/vision.ts';
 import type { GroundItem, GroundItemTarget, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
-import { DamageKind,BOAR_WINDUP_SEC,BOAR_CHARGE_TILES,GINGER_ESCAPE_SEC,originalCrabPinchSerial } from '../mobs/behaviors.ts';
+import { DamageKind,BOAR_WINDUP_SEC,BOAR_CHARGE_TILES,GINGER_ESCAPE_SEC,LAVA_BURN_RADIUS,originalCrabPinchSerial } from '../mobs/behaviors.ts';
 import { ORIGINAL_VALLEY_CRAB_PINCH as VALLEY_PINCH,type OriginalValleyCrabRing }
   from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 /* 玩家 → 生物 方向的伤害管线(task-33 接线)。
@@ -1583,6 +1583,9 @@ export class WorldSim {
   private readonly originalNativeBoarStunFallbacks=new WeakMap<WarnGeom,Readonly<{
     life:MobRuntime;current:()=>boolean;
   }>>();
+  private readonly originalNativeMimicDisguiseFallbacks=new WeakMap<WarnGeom,Readonly<{
+    life:MobRuntime;current:()=>boolean;
+  }>>();
   private readonly originalNativeSlimeBerryUnknown=new WeakSet<MobRuntime>();
   private readonly nativeMeadowWildlifeStamps = new WeakMap<MobRuntime, Readonly<{
     grid: WorldGrid; physics: PhysicsWorld; mobHost: MobHost; camp: MobCamp;
@@ -2488,6 +2491,8 @@ export class WorldSim {
       keepOriginalNativeBoarChargeOrigin:life=>this.keepOriginalNativeBoarChargeOrigin(life),
       noteOriginalNativePangolinStunFallback:(life,w)=>this.noteOriginalNativePangolinStunFallback(life,w),
       noteOriginalNativeBoarStunFallback:(life,w)=>this.noteOriginalNativeBoarStunFallback(life,w),
+      noteOriginalNativeMimicDisguiseFallback:(life,w)=>this.noteOriginalNativeMimicDisguiseFallback(life,w),
+      writeOriginalNativeLavaCharFloor:(life,x,y)=>this.writeOriginalNativeLavaCharFloor(life,x,y),
       setFloor: (x, y, floor) => {
         /* 写 FLOOR 层。用 `setCell` 而非直接改 tile —— 后者会绕过水位投影。 */
         this.setCell(Math.floor(x), Math.floor(y), { floor });
@@ -3572,6 +3577,64 @@ export class WorldSim {
     return ordinaryV1TimedSkillLifeWorlds.has(this)&&this.roomId==='play'&&this.sizeCells===512&&
       this.nativeBasicWildlifeStockRandom&&this.collisionOn&&this.mobsOn&&this.nativeObjAt!==null&&
       this.campList!==null&&!this.privateSaltT3T4NoKillSettlement;
+  }
+
+  /** The actual stock Ruins Lava floor call expressed content #320, not a
+   * packed six-bit slot. Keep the original 3x3 rounded coordinates and timing.
+   * Prove current pages without inferring a new dry/solid/placement rule. */
+  private writeOriginalNativeLavaCharFloor(life:MobRuntime,x:number,y:number):boolean{
+    const {grid,physics,mobHost,campList,campSeats,aoi,frameCount:frame}=this;
+    const window=this.originalNativeSlimeBerryFrame;
+    const slot=floorSlotOfId(320);
+    try{
+      if(!window||window.frame!==frame||window.grid!==grid||window.physics!==physics||window.host!==mobHost||
+          originalOrdinarySpawnLightGrids.get(this)!==grid||!this.isOriginalNativeSlimeBerryWorld()||
+          Object.getPrototypeOf(this)!==WorldSim.prototype||this.setCell!==WorldSim.prototype.setCell||
+          Object.getPrototypeOf(grid)!==WorldGrid.prototype||grid.getChunk!==WorldGrid.prototype.getChunk||
+          grid.cellAt!==WorldGrid.prototype.cellAt||grid.floorSlotAt!==WorldGrid.prototype.floorSlotAt||
+          Object.getPrototypeOf(mobHost)!==MobHost.prototype||mobHost.runtimeOf!==MobHost.prototype.runtimeOf||
+          mobHost.tickMobs!==MobHost.prototype.tickMobs||
+          !Number.isSafeInteger(frame)||frame<0||!tickDueAtRate(frame,MOB_AI_RATE_HZ)||
+          !campList||campSeats.length!==campList.length||
+          CONTENT_ITEM_BY_ID.get(320)?.category!==ContentCategory.FLOOR||slot!==20||floorIdOfSlot(slot)!==320||
+          life.def.id!=='mob_lava_elem'||life.def.biome!=='RUINS'||life.def.behavior!==MobBehavior.HOSTILE||
+          !life.alive||!Number.isFinite(life.hp)||life.hp<=0||life.mem.solidified||life.mem.burnT!==0||
+          life.fsm.id!==life.id||life.fsm.homing||mobDefOf(life.id)!==life.def||
+          mobHost.runtimeOf(life.id)!==life||this.playerIds.has(life.id)||
+          this.mobBiome.get(life.id)!=='RUINS'||!aoi.activeMobs.has(life.id))return false;
+      const body=physics.bodies.get(life.id);
+      // The original call runs after the base FSM, before the body follows its
+      // runtime. Read both actual positions; do not replace the authored round.
+      if(!body||body.id!==life.id||![life.x,life.y,life.z,body.x,body.y,body.z].every(Number.isFinite)||
+          this.regionLookup(Math.floor(life.x),Math.floor(life.y))!=='ruins'||
+          !Number.isSafeInteger(x)||!Number.isSafeInteger(y)||
+          Math.abs(x-Math.round(life.x))>LAVA_BURN_RADIUS||Math.abs(y-Math.round(life.y))>LAVA_BURN_RADIUS||
+          !this.mobPlayers.some(p=>!p.afk&&this.playerIds.has(p.id)&&Number.isFinite(p.x)&&Number.isFinite(p.y)))return false;
+      const indexes=campList.flatMap((camp,i)=>camp.id.startsWith('camp_ruins_')&&camp.region==='ruins'&&camp.biome==='RUINS'&&
+        (camp.tier===1||camp.tier===2)&&camp.x===life.anchorX&&camp.y===life.anchorY?[i]:[]);
+      if(indexes.length!==1)return false;
+      const index=indexes[0]!,camp=campList[index]!,seats=campSeats[index],
+        own=seats?.filter(seat=>seat.id===life.id),seat=own?.[0];
+      if(own?.length!==1||seat?.mobId!==life.def.id||!campSeats.every((group,i)=>i===index||!group.some(other=>other.id===life.id))||
+          life.fsm.homeX!==camp.x||life.fsm.homeY!==camp.y||life.fsm.leash!==camp.leash)return false;
+      const currentCell=(cx:number,cy:number):boolean=>{
+        if(!Number.isSafeInteger(cx)||!Number.isSafeInteger(cy)||!this.inWorld(cx,cy))return false;
+        const gx=Math.floor(cx/CHUNK_W),gy=Math.floor(cy/CHUNK_W),chunk=grid.getChunk(gx,gy);
+        if(!chunk||Object.getPrototypeOf(chunk)!==Chunk.prototype||chunk.cx!==gx||chunk.cy!==gy||
+            !(chunk.cells instanceof Uint32Array)||chunk.cells.length!==CHUNK_W*CHUNK_W)return false;
+        const at=(cy-gy*CHUNK_W)*CHUNK_W+cx-gx*CHUNK_W,packed=chunk.cells[at];
+        return Number.isSafeInteger(packed)&&grid.cellAt(cx,cy)===packed&&grid.getChunk(gx,gy)===chunk&&chunk.cells[at]===packed;
+      };
+      if(!currentCell(Math.floor(life.x),Math.floor(life.y))||!currentCell(Math.floor(body.x),Math.floor(body.y))||
+          !currentCell(x,y)||this.originalNativeSlimeBerryFrame!==window||this.frameCount!==frame||
+          this.grid!==grid||originalOrdinarySpawnLightGrids.get(this)!==grid||this.physics!==physics||this.mobHost!==mobHost||
+          this.campList!==campList||this.campSeats!==campSeats||campList[index]!==camp||campSeats[index]!==seats||
+          seat?.id!==life.id||mobHost.runtimeOf(life.id)!==life||physics.bodies.get(life.id)!==body)return false;
+    }catch{return false;}
+    // The old call is the same single FLOOR write; do not turn a thrown
+    // native write into an additional legacy write.
+    this.setCell(x,y,{floor:slot});
+    return true;
   }
 
   /** The original ordinary native Boar's own already running stationary
@@ -11339,6 +11402,62 @@ export class WorldSim {
     try{return proof.current();}catch{return false;}
   }
 
+  /** The stock Mimic's old disguise branch ran and kept the unopened chest
+   * state. Its actual exposure/ambush turn is expressly not this observation.
+   * Bind and consume only the same resolved generic fallback geometry. */
+  private noteOriginalNativeMimicDisguiseFallback(life:MobRuntime,w:WarnGeom):void{
+    try{
+      const {grid,mobHost,physics,campList,campSeats,aoi,frameCount:frame}=this,window=this.originalNativeSlimeBerryFrame;
+      if(!window||window.frame!==frame||window.grid!==grid||window.physics!==physics||window.host!==mobHost||
+          Object.getPrototypeOf(this)!==WorldSim.prototype||Object.getPrototypeOf(mobHost)!==MobHost.prototype||
+          mobHost.tickMobs!==MobHost.prototype.tickMobs||mobHost.runtimeOf!==MobHost.prototype.runtimeOf||
+          !this.isOriginalNativeSlimeBerryWorld()||!campList||campSeats.length!==campList.length||
+          !Number.isSafeInteger(frame)||frame<0||!tickDueAtRate(frame,MOB_AI_RATE_HZ)||
+          life.def.id!=='mob_mimic_cog'||life.def.biome!=='RUINS'||life.def.behavior!==MobBehavior.TREASURE_TRICKSTER||
+          mobDefOf(life.id)!==life.def||life.fsm.id!==life.id||life.fsm.homing||
+          life.warns.length!==1||life.warns[0]!==w||w.kind!==WarnShape.CIRCLE||w.radius!==1.5)return;
+      const body=physics.bodies.get(life.id),fsm=life.fsm,cast=fsm.telegraph;
+      if(!body||body.id!==life.id||!cast||cast.geom!==w||!cast.fired||!cast.resolved||
+          life.mem.disguise!==1||life.mem.looksLikeChest!==1||life.mem.exposed!==undefined||
+          life.mem.chasing!==undefined||life.mem.gearTeeth!==undefined||
+          ![life.x,life.y,life.z,body.x,body.y,body.z].every(Number.isFinite))return;
+      const places=campList.flatMap((camp,i)=>camp.id.startsWith('camp_ruins_')&&camp.region==='ruins'&&
+        camp.biome==='RUINS'&&(camp.tier===0||camp.tier===1||camp.tier===2)&&camp.x===life.anchorX&&camp.y===life.anchorY?[i]:[]);
+      if(places.length!==1)return;
+      const index=places[0]!,camp=campList[index]!,seats=campSeats[index],
+        own=seats?.filter(seat=>seat.id===life.id),seat=own?.[0];
+      if(!seats||own?.length!==1||!seat||seat.mobId!==life.def.id)return;
+      const current=()=>this.frameCount===frame&&this.grid===grid&&this.physics===physics&&this.mobHost===mobHost&&
+        this.aoi===aoi&&this.isOriginalNativeSlimeBerryWorld()&&this.campList===campList&&this.campSeats===campSeats&&
+        campList[index]===camp&&campSeats[index]===seats&&seats.includes(seat)&&seat.id===life.id&&seat.mobId===life.def.id&&
+        seats.filter(other=>other.id===life.id).length===1&&
+        campSeats.every((group,i)=>i===index||!group.some(other=>other.id===life.id))&&
+        life.anchorX===camp.x&&life.anchorY===camp.y&&life.fsm===fsm&&fsm.homeX===camp.x&&fsm.homeY===camp.y&&
+        fsm.leash===camp.leash&&!fsm.homing&&fsm.telegraph===cast&&cast.geom===w&&cast.fired&&cast.resolved&&
+        life.warns.length===1&&life.warns[0]===w&&life.mem.disguise===1&&life.mem.looksLikeChest===1&&
+        life.mem.exposed===undefined&&life.mem.chasing===undefined&&life.mem.gearTeeth===undefined&&
+        life.alive&&Number.isFinite(life.hp)&&life.hp>0&&this.mobBiome.get(life.id)==='RUINS'&&
+        aoi.activeMobs.has(life.id)&&!this.playerIds.has(life.id)&&
+        mobHost.runtimeOf===MobHost.prototype.runtimeOf&&mobHost.runtimeOf(life.id)===life&&
+        physics.bodies.get(life.id)===body&&mobDefOf(life.id)===life.def&&
+        [life.x,life.y,life.z,body.x,body.y,body.z].every(Number.isFinite)&&
+        this.regionLookup(Math.floor(life.x),Math.floor(life.y))==='ruins'&&
+        this.mobPlayers.some(p=>!p.afk&&this.playerIds.has(p.id)&&Number.isFinite(p.x)&&Number.isFinite(p.y));
+      if(current()&&this.originalNativeSlimeBerryFrame===window)
+        this.originalNativeMimicDisguiseFallbacks.set(w,{life,current:()=>current()&&
+          Math.abs(body.x-life.x)<=1e-6&&Math.abs(body.y-life.y)<=1e-6});
+    }catch{/* Unknown source leaves the original strike path alone. */}
+  }
+
+  /** Consume only the same current original stock unopened Mimic fallback.
+   * The old actual reveal, subsequent bite, movement and events stay unchanged. */
+  private consumeOriginalNativeMimicDisguiseFallback(life:MobRuntime,w:WarnGeom):boolean{
+    const proof=this.originalNativeMimicDisguiseFallbacks.get(w);
+    if(!proof||proof.life!==life)return false;
+    this.originalNativeMimicDisguiseFallbacks.delete(w);
+    try{return proof.current();}catch{return false;}
+  }
+
   /** The original GingerImp is fleeing during its authored escape. Keep the
    * real FSM cast/cooldown and all species actions; its same resolved generic
    * fallback while actually fleeing is not a damaging species attack. */
@@ -11584,7 +11703,8 @@ export class WorldSim {
       for (const w of t.warns) {
         if (this.isOriginalValleySquirrelFallback(rt,w)||this.isOriginalDessertGingerEscapeFallback(rt,w)||
             this.consumeOriginalNativePangolinStunFallback(rt,w)||
-            this.consumeOriginalNativeBoarStunFallback(rt,w)) continue;
+            this.consumeOriginalNativeBoarStunFallback(rt,w)||
+            this.consumeOriginalNativeMimicDisguiseFallback(rt,w)) continue;
         const serial=originalCrabPinchSerial(rt,w);
         const crab=serial===null?null:this.originalValleyCrabBody(rt);
         if(serial!==null&&crab!==null&&this.rememberOriginalValleyCrabPinch(rt,crab,w,serial))

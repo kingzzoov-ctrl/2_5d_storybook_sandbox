@@ -2500,6 +2500,8 @@ type OriginalTownStorageWarm=Readonly<{bag:Map<number,number>|undefined;counter:
 type OriginalTownStorageHold=Readonly<{source:string;storageId:string;
   request:Extract<OriginalTownOwnStorageRequest,{op:'STORE'|'TAKE'}>;
   proveDetached():boolean;sameGraceSeat(now:number):boolean;
+  retainExactEmptyPairAtPrune():boolean;
+  retainedEmptyPairForFreshJoin():'none'|'ready'|'held';
   recover():Readonly<{state:'committed'|'not-written';drawer:OriginalTownStorageWire;empty:boolean}>|null}>;
 type OriginalTownStorageInventoryTail=Readonly<{
   inventory:Readonly<{items:Record<number,number>;capacity:number;names?:Record<number,string>}>;
@@ -3286,9 +3288,24 @@ export class RoomRuntime {
     if(storageHold!==undefined){
       if(!verifiedStorageAdmission||typeof input.requireToken!=='boolean'||landing!==undefined)return {ok:false,code:'JOIN_FAILED',reason:'本人仓储结果待核'};
       try{
-        if(storageHold.proveDetached()&&this.nativeTownStorageHolds.get(input.userId)===storageHold)
+        if(storageHold.proveDetached()&&this.nativeTownStorageHolds.get(input.userId)===storageHold){
+          const empty=storageHold.retainedEmptyPairForFreshJoin();
+          if(empty==='held')return {ok:false,code:'JOIN_FAILED',reason:'本人仓储结果待核'};
           this.nativeTownStorageHolds.delete(input.userId);
-        else if(storageHold.sameGraceSeat(now))storageGraceResume=true;
+          if(empty==='ready'){
+            // Only the detached zero pair this exact old hold protected.
+            // Use the unchanged empty-ledger cleanup before ordinary cold load.
+            // Never discard the old hold on incomplete cleanup.
+            try{
+              this.prunePlayerLedger(input.userId);
+              if(this.itemCounts.has(input.userId)||this.inventoryTotals.has(input.userId))
+                throw Error('Original retained empty drawer pair not pruned');
+            }catch{
+              if(!this.nativeTownStorageHolds.has(input.userId))this.nativeTownStorageHolds.set(input.userId,storageHold);
+              return {ok:false,code:'JOIN_FAILED',reason:'本人仓储结果待核'};
+            }
+          }
+        }else if(storageHold.sameGraceSeat(now))storageGraceResume=true;
         else return {ok:false,code:'JOIN_FAILED',reason:'本人仓储结果待核'};
       }catch{return {ok:false,code:'JOIN_FAILED',reason:'本人仓储结果待核'};}
     }
@@ -4448,6 +4465,11 @@ export class RoomRuntime {
     }
     if ((this.inventoryTotals.get(userId) ?? 0) > 0) return;
     if (counts === undefined && !this.inventoryTotals.has(userId)) return;
+    // Only an existing selected #513 hold can recognize the exact old
+    // zero pair its detached read-back will still need. Other empty ledgers
+    // keep their original cleanup; no new cold or ownership proof here.
+    if(this.nativeTownStorageHeld(userId)&&
+       this.nativeTownStorageHolds.get(userId)?.retainExactEmptyPairAtPrune()===true)return;
     this.itemCounts.delete(userId);
     this.inventoryTotals.delete(userId);
     this.ledgerPrunes += 1;
@@ -7298,9 +7320,45 @@ export class RoomRuntime {
         this.ordinaryStarterReads.get(member)===starter&&this.playerState(actor)===player&&host.physics===physics&&
         physics.bodies.get(actor)===body&&body.id===actor;
     };
+    // Keep the original map/counter identity across its actual old seat
+    // cleanup only when it is the exact empty before or fully published
+    // after image. Retention alone says nothing about the native outcome.
+    let retainedEmptyPair=false;
+    const exactEmptyPair=()=>this.nativeTownStorageHolds.get(actor)===pending&&this.nativeTownStorageHeld(actor)&&
+      this.db===db&&this.worldSaveHost===host&&this.state===state&&!this.members.has(actor)&&
+      this.itemCounts.get(actor)!==undefined&&this.inventoryTotals.get(actor)===0&&
+      (pre.total===0&&detachedWarm(false)||
+       attempt.state==='allowed'&&draft.total===0&&publicationComplete&&detachedWarm(true));
+    const oldStarterClaim=()=>{
+      if(!exactEmptyPair()||!this.startingInventoryGranted.has(actor)||!this.dbGrantClaimed.has(actor)||
+         !pin.current(false)||!pin.currentStoredSite(false))return false;
+      const tables=raw.all("PRAGMA main.table_list('user_starting_inventory')",[]);
+      if(tables.length!==1||tables[0]?.schema!=='main'||tables[0].name!=='user_starting_inventory'||tables[0].type!=='table')return false;
+      const rows=raw.all('SELECT user_id,version,granted_at,typeof(version) AS version_type,typeof(granted_at) AS stamp_type '+
+        'FROM main.user_starting_inventory WHERE user_id=? LIMIT 2',[actor]),r=rows[0];
+      if(rows.length!==1||r?.user_id!==actor||r.version!==STARTING_INVENTORY_VERSION||r.version_type!=='integer'||
+         r.stamp_type!=='integer'||!safe(r.granted_at))return false;
+      const grant=readStartingInventoryGrant(db,actor);
+      return grant?.user_id===actor&&grant.version===r.version&&grant.granted_at===r.granted_at&&
+        this.startingInventoryGranted.has(actor)&&this.dbGrantClaimed.has(actor)&&
+        pin.current(false)&&pin.currentStoredSite(false)&&exactEmptyPair();
+    };
     const pending:OriginalTownStorageHold=Object.freeze({source:basis.source,storageId:basis.storageId,request:req,
       proveDetached:()=>detachedOwner()&&((detachedCold(before.json)&&detachedWarm(false))||
         (detachedCold(draft.json)&&detachedWarm(true)))&&detachedOwner(),
+      retainExactEmptyPairAtPrune:()=>{
+        if(!exactEmptyPair())return false;
+        retainedEmptyPair=true;return true;
+      },
+      retainedEmptyPairForFreshJoin:()=>{
+        if(!retainedEmptyPair)return 'none' as const;
+        // Do not give an ordinary fresh starter to a person whose original
+        // empty bag is now recoverable. Only the actual old grant and both
+        // existing successful-claim memos may take the unchanged join path.
+        // All old unknown, incomplete, or different-person cases stay held.
+        try{return exactEmptyPair()&&detachedOwner()&&oldStarterClaim()&&pending.proveDetached()&&exactEmptyPair()
+          ?'ready' as const:'held' as const;}catch{return 'held' as const;}
+      },
       sameGraceSeat:(now:number)=>{
         const offline=seat.disconnectedAtMs;
         return pin.current(false)&&this.db===db&&this.worldSaveHost===host&&this.state===state&&
@@ -8307,6 +8365,89 @@ export class RoomRuntime {
   /** userId → 上次「全部认得」的奇物名字表。键 = 排序后的奇物 id 串:背包里换了任何一件奇物,整条失效。 */
   private readonly oddityNamesCache = new Map<string, { key: string; names: Record<number, string>; atMs: number }>();
 
+  /** Only the legacy, untagged numeric display caller may keep its true
+   * ordinary bag if an optional oddity name lookup alone throws. This pin
+   * neither supplies identity for an oddity nor settles any asset action. */
+  private pinOriginalOrdinaryNumericBagDisplay(userId:string,items:Readonly<Record<number,number>>):(()=>Readonly<{capacity:number;stamp:string}>|null)|null {
+    try {
+      const source=nativeV1PickupRooms.get(this),seat=this.members.get(userId),generation=this.memberGens.get(userId);
+      if(!source||this.id!=='play'||this.swordSource!==null||originalOrdinaryPlayWriterRoom(this)!==null||
+         this.requireJoinToken||!seat?.connected||seat.userId!==userId||generation===undefined||
+         this.nativeTownStorageVerifiedSeats.has(seat)||this.nativeTownStorageHolds.has(userId))return null;
+      const {host,db}=source,state=this.state,tick=state.meta.tick,frame=host.frame,grid=host.grid,physics=host.physics;
+      if(this.db!==db||Object.getPrototypeOf(db)!==SqliteDb.prototype||db.connection!==SqliteDb.prototype.connection||
+         db.get!==SqliteDb.prototype.get||db.select!==SqliteDb.prototype.select||this.worldSaveHost!==host||
+         Object.getPrototypeOf(host)!==WorldSim.prototype||host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||
+         host.alchemyForgePort!==WorldSim.prototype.alchemyForgePort||host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||
+         host.ordinaryAssetCommitUnknownFor!==WorldSim.prototype.ordinaryAssetCommitUnknownFor||
+         host.roomSystemsReplayBlocked!==WorldSim.prototype.roomSystemsReplayBlocked||
+         this.authoritativeItemIds!==RoomRuntime.prototype.authoritativeItemIds||
+         this.authoritativeItemCount!==RoomRuntime.prototype.authoritativeItemCount||
+         this.carryCapacityOf!==RoomRuntime.prototype.carryCapacityOf||!hasOrdinaryV1NpcLedgerScope(state,host))return null;
+      const raw=SqliteDb.prototype.connection.call(db),body=physics.bodies.get(userId),player=this.playerState(userId),
+        starter=this.ordinaryStarterReads.get(seat),bag=this.itemCounts.get(userId),local=this.inventoryTotals.get(userId);
+      if(!body||body.id!==userId||player?.id!==userId||!starter||starter.generation!==generation||starter.uncertain||
+         !bag||local===undefined||!Number.isSafeInteger(local)||local<1)return null;
+      const positive=Object.entries(items),idle=()=>hasOriginalNodeSqliteAdapter(raw)&&raw.nativeTransactionStatusSupported===true&&
+        raw.isTransactionActive?.()===false&&readOriginalNodeSqliteNativeTransactionActive(raw)===false;
+      const current=()=>idle()&&nativeV1PickupRooms.get(this)===source&&this.db===db&&
+        SqliteDb.prototype.connection.call(db)===raw&&this.worldSaveHost===host&&this.swordSource===null&&
+        originalOrdinaryPlayWriterRoom(this)===null&&!this.requireJoinToken&&
+        !this.nativeTownStorageVerifiedSeats.has(seat)&&!this.nativeTownStorageHolds.has(userId)&&!this.nativeBountyOwnColdHeld(userId)&&
+        this.status===RoomStatus.OPEN&&this.state===state&&state.roomId===this.id&&host.roomId===this.id&&
+        state.meta.tick===tick&&host.frame===frame&&host.grid===grid&&host.physics===physics&&
+        physics.bodies.get(userId)===body&&this.playerState(userId)===player&&this.members.get(userId)===seat&&
+        seat.userId===userId&&seat.connected&&this.memberPresence(seat)===MemberPresence.ACTIVE&&
+        this.memberGens.get(userId)===generation&&this.ordinaryStarterReads.get(seat)===starter&&!starter.uncertain&&
+        !this.visitLedgers.has(userId)&&!this.questUnread.has(userId)&&this.ordinaryUnreadableQuestFiles.get(userId)!==db&&
+        !this.npcRewardUnreadSeats.has(seat)&&!host.ordinaryAssetCommitUnknownFor(db,this.id)&&
+        !host.roomSystemsReplayBlocked().blocked&&this.itemCounts.get(userId)===bag&&this.inventoryTotals.get(userId)===local;
+      // The old live map retains legitimate zero entries after spending;
+      // the positive numeric projection, not those zeros, is the old wire.
+      const sameWarm=()=>{
+        let sum=0,count=0;
+        for(const [id,n] of bag){
+          if(!Number.isSafeInteger(id)||id<=0||!Number.isSafeInteger(n)||n<0||n>Number.MAX_SAFE_INTEGER-sum)return false;
+          if(n>0){
+            if(items[id]!==n||!Object.hasOwn(items,String(id)))return false;
+            sum+=n;count+=1;
+          }
+        }
+        return sum===local&&count===positive.length&&positive.some(([id])=>Number(id)>=10_000_000)&&
+          positive.every(([id,n])=>Number.isSafeInteger(Number(id))&&String(Number(id))===id&&Number(id)>0&&
+            Number.isSafeInteger(n)&&n>0&&bag.get(Number(id))===n);
+      };
+      const stamp=()=>{
+        if(!idle())return null;
+        const v=[raw.get('PRAGMA main.data_version',[])?.data_version,raw.get('PRAGMA main.schema_version',[])?.schema_version,
+          raw.get('SELECT total_changes() AS n',[])?.n,host.frame,state.meta.tick];
+        return v.every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)&&idle()?JSON.stringify(v):null;
+      };
+      return ()=>{
+        try {
+          if(!current()||!sameWarm())return null;
+          const main=raw.all('PRAGMA database_list',[])[0],first=stamp();
+          if(first===null||main?.name!=='main'||main.seq!==0||typeof main.file!=='string'||
+             !ordinaryFinaleTownNativeUsers(raw,main.file,false))return null;
+          const cold=observePlayerLedger(db,userId),projection=this.inventoryDetailSource(userId),
+            capacity=this.carryCapacityOf(userId);
+          if(cold.kind!=='canonical-positive'||cold.ledger.drift||cold.ledger.total!==local||
+             cold.ledger.counts.size!==positive.length||positive.some(([id,n])=>cold.ledger.counts.get(Number(id))!==n)||
+             projection.source!=='room'||projectInventoryTotal(projection.detail)!==local||
+             this.readCraftBaseline(userId)!==0||!Number.isSafeInteger(capacity)||capacity<1)return null;
+          return current()&&sameWarm()&&this.carryCapacityOf(userId)===capacity&&stamp()===first&&current()?Object.freeze({capacity,stamp:first}):null;
+        }catch{return null;}
+      };
+    }catch{return null;}
+  }
+
+  /** Existing old pushInventory alone supplies this diagnostic callback.
+   * Direct inventoryOf (including the selected #513 companion) stays strict. */
+  ordinaryInventoryDisplayOf(userId:string,onOptionalNamesReadError:(error:unknown)=>boolean) {
+    return this.inventoryOf===RoomRuntime.prototype.inventoryOf
+      ? this.inventoryOf(userId,onOptionalNamesReadError) : this.inventoryOf(userId);
+  }
+
   /**
    * 某个玩家的背包明细(物品 id → 件数)与容量,给运输层下发用。
    * 不在成员表里 ⇒ `null`(不给外人看别人的包)。
@@ -8314,7 +8455,7 @@ export class RoomRuntime {
    * 背包里的奇物(id ≥ 10_000_000 = `forge_jobs.ts` 的 `FORGED_ITEM_ID_BASE`)只有 id、没有内容表名字 ⇒ 另带 `names`(id → 名字)补发;
    * 没有奇物 / 没接炼金 / 全查不到名 ⇒ 不带 `names` 键(不是空表)。缓存与新鲜度取舍见 `ODDITY_NAMES_TTL_MS`。
    */
-  inventoryOf(userId: string): { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null {
+  inventoryOf(userId: string,onOptionalNamesReadError?:(error:unknown)=>boolean): { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null {
     if (!this.members.has(userId)) return null;
     const items: Record<number, number> = {};
     for (const id of this.authoritativeItemIds(userId)) items[id] = this.authoritativeItemCount(userId, id);
@@ -8335,18 +8476,32 @@ export class RoomRuntime {
            这里和 `net/actions/use_alchemy_furnace.ts` 的取名那段都是靠**转型**读它们 ⇒ 编译器不检查这两个名字。
            宿主侧改名或删掉它们时 tsc 不会报,这里只会取不到读口、奇物名字不再补发;
            改名要同时改两处(grep `itemNameOf` / `itemNamesOf`),并跑 WS-FND-253 / 275 等行为套件。 */
-        const namer = this.worldSaveHost?.alchemyForgePort?.() as {
-          itemNameOf?: (itemId: number) => string | undefined;
-          itemNamesOf?: (itemIds: readonly number[]) => Map<number, string>;
-        } | undefined;
-        /* ★ WS-FND-275:端口有批量口 itemNamesOf ⇒ 整批奇物只问一次(配方库只扫一次);
-           端口只带单件口 itemNameOf(手搓桩)⇒ 逐件问,与批量口之前逐项相等。认不出的 id 两条路都取到 undefined。 */
-        const batch = namer?.itemNamesOf?.(oddIds);
+        const pin=onOptionalNamesReadError===undefined?null:this.pinOriginalOrdinaryNumericBagDisplay(userId,items);
         let complete = true;
-        for (const id of oddIds) {
-          const name = batch !== undefined ? batch.get(id) : namer?.itemNameOf?.(id);
-          if (name === undefined) complete = false;
-          else names[id] = name;
+        try {
+          const namer = this.worldSaveHost?.alchemyForgePort?.() as {
+            itemNameOf?: (itemId: number) => string | undefined;
+            itemNamesOf?: (itemIds: readonly number[]) => Map<number, string>;
+          } | undefined;
+          /* ★ WS-FND-275:端口有批量口 itemNamesOf ⇒ 整批奇物只问一次(配方库只扫一次);
+             端口只带单件口 itemNameOf(手搓桩)⇒ 逐件问,与批量口之前逐项相等。认不出的 id 两条路都取到 undefined。 */
+          const batch = namer?.itemNamesOf?.(oddIds);
+          for (const id of oddIds) {
+            const name = batch !== undefined ? batch.get(id) : namer?.itemNameOf?.(id);
+            if (name === undefined) complete = false;
+            else names[id] = name;
+          }
+        }catch(error){
+          // Only this optional name lookup may use the original nameless
+          // inventory shape. Unknown or changed numeric bags still throw.
+          const before=pin?.();
+          if(before===undefined||before===null)throw error;
+          let noted=false;
+          try{noted=onOptionalNamesReadError?.(error)===true;}catch{ /* Preserve the real lookup error. */ }
+          const after=noted?pin?.():null;
+          if(after===undefined||after===null||after.capacity!==before.capacity||after.stamp!==before.stamp)throw error;
+          this.oddityNamesCache.delete(userId);
+          return {items,capacity:after.capacity};
         }
         /* 只缓存「全部认得」的结果:有一件没认出 ⇒ 不缓存,下一次读照旧去问(入库后下一帧就认得)。 */
         if (complete) this.oddityNamesCache.set(userId, { key, names: { ...names }, atMs: nowMs });

@@ -59,10 +59,12 @@ import {
   type DamageResult,
   SlimeAi,
   BoarAi,
+  MimicCogAi,
   BOAR_CHARGE_SPEED,
   BOAR_SELF_STUN_SEC,
   PangolinAi,
   PANGOLIN_STUN_SEC,
+  LavaElemAi,
 } from './behaviors.ts';
 import { MobFsmState, MobBehavior, type MobDef } from '../../../shared/types/entities.ts';
 import { BASE_MOVE_SPEED, secondsToTicks, TICK_HZ } from '../../../shared/types/physics.ts';
@@ -114,6 +116,11 @@ export interface MobHostWorld {
   /** Observation only of the stock Boar's actual positive self-stun branch,
    * after its old higher-priority charge cooldown has already elapsed. */
   noteOriginalNativeBoarStunFallback?(life:MobRuntime,warn:WarnGeom):void;
+  /** Observation of an exact stock Mimic turn that kept its unopened disguise. */
+  noteOriginalNativeMimicDisguiseFallback?(life:MobRuntime,warn:WarnGeom):void;
+  /** Only the stock original native Lava turn may translate its explicit
+   * #320 item into the existing floor palette. Unknown keeps the old port. */
+  writeOriginalNativeLavaCharFloor?(life:MobRuntime,x:number,y:number):boolean;
   /** 写地砖层(FLOOR)。 */
   setFloor(x: number, y: number, floor: number): void;
   /** 写物件层(OBJ,12 位)。 */
@@ -330,6 +337,7 @@ export class MobHost implements MobWorld {
   private pendingFsmWarn: WarnGeom | null = null;
   /** Generic swings started while this SlimeAi chose food; keep their internal FSM timing. */
   private readonly silentSlimeMelee = new WeakSet<WarnGeom>();
+  private originalNativeLavaCharTurn:MobRuntime|null=null;
 
   constructor(world: MobHostWorld, options: MobHostOptions = {}) {
     this.world = world;
@@ -611,9 +619,21 @@ export class MobHost implements MobWorld {
           Number.isFinite(boarChargeCdBefore??0)&&(boarChargeCdBefore??0)<=0&&
           rt.mem.phase===0&&rt.mem.charging===0&&Number.isFinite(rt.mem.selfStun)&&
           rt.mem.selfStun>0&&rt.mem.selfStun<=BOAR_SELF_STUN_SEC?rt.mem.selfStun:null;
-        const warns = speciesTick ? ((berryTurn !== null && ai instanceof SlimeAi
-          ? ai.tick(rt, this, dt, berryTurn.offer) : boarIntermediateWall !== undefined && ai instanceof BoarAi
-          ? ai.tick(rt, this, dt, boarIntermediateWall) : ai.tick(rt, this, dt)) ?? []) : [];
+        const mimicDisguisedBefore=speciesTick&&dt===MOB_AI_DT_SEC&&ai instanceof MimicCogAi&&
+          ai.tick===MimicCogAi.prototype.tick&&rt.mem.disguise===1&&rt.mem.looksLikeChest===1&&
+          rt.mem.exposed===undefined&&rt.mem.chasing===undefined&&rt.mem.gearTeeth===undefined;
+        // An optional floor translation is in scope only during this exact
+        // stock species tick. Neither damage/interact nor other floor writers
+        // can borrow its source. The old tick itself decides when and where.
+        const previousLavaCharTurn=this.originalNativeLavaCharTurn;
+        this.originalNativeLavaCharTurn=speciesTick&&dt===MOB_AI_DT_SEC&&ai instanceof LavaElemAi&&
+          ai.tick===LavaElemAi.prototype.tick?rt:null;
+        let warns:WarnGeom[];
+        try{
+          warns = speciesTick ? ((berryTurn !== null && ai instanceof SlimeAi
+            ? ai.tick(rt, this, dt, berryTurn.offer) : boarIntermediateWall !== undefined && ai instanceof BoarAi
+            ? ai.tick(rt, this, dt, boarIntermediateWall) : ai.tick(rt, this, dt)) ?? []) : [];
+        }finally{this.originalNativeLavaCharTurn=previousLavaCharTurn;}
         /* AI 是否写了位置?用「与 FSM 落点是否不同」判定,容差 1e-6 防浮点噪声。 */
         const aiWrote = Math.abs(rt.x - baseX) > 1e-6 || Math.abs(rt.y - baseY) > 1e-6;
         if (!aiWrote && fsmMoved) {
@@ -684,6 +704,15 @@ export class MobHost implements MobWorld {
             warns.length===0&&fsmWarn!==null&&list.length===1&&list[0]===fsmWarn&&
             rt.fsm.telegraph?.geom===fsmWarn&&rt.fsm.telegraph.fired&&rt.fsm.telegraph.resolved){
           try{this.world.noteOriginalNativeBoarStunFallback?.(rt,fsmWarn);}
+          catch{/* Optional observation cannot change the original AI turn. */}
+        }
+        // A turn that really revealed the Mimic (even with no species warning)
+        // is not a disguised turn. Keep that transition and its old attacks.
+        if(mimicDisguisedBefore&&rt.mem.disguise===1&&rt.mem.looksLikeChest===1&&
+            rt.mem.exposed===undefined&&rt.mem.chasing===undefined&&rt.mem.gearTeeth===undefined&&
+            warns.length===0&&fsmWarn!==null&&list.length===1&&list[0]===fsmWarn&&
+            rt.fsm.telegraph?.geom===fsmWarn&&rt.fsm.telegraph.fired&&rt.fsm.telegraph.resolved){
+          try{this.world.noteOriginalNativeMimicDisguiseFallback?.(rt,fsmWarn);}
           catch{/* Optional observation cannot change the original AI turn. */}
         }
         this.totals.warns += list.length;
@@ -1034,6 +1063,9 @@ export class MobHost implements MobWorld {
   }
 
   setFloor(x: number, y: number, floor: number): void {
+    const life=this.originalNativeLavaCharTurn;
+    if(floor===320&&life!==null&&this.currentSource===life.id&&this.mobs.get(life.id)?.rt===life&&
+      this.world.writeOriginalNativeLavaCharFloor?.(life,x,y)===true)return;
     this.world.setFloor(x, y, floor);
   }
 
