@@ -410,6 +410,25 @@ function main(): void {
         ? touchBountyFrames.sendOwnTurnIn(intent.questId,()=>nativeActionPorts.sendAction(intent))
         : nativeActionPorts.sendAction(intent),
     gatherViewBlock: ({ x, y }) => gatherViewBlockAt(x, y),
+    seedSowViewBlock: ({ x, y, itemId }) => {
+      // Only the original seed form selected by key 4: the content-table
+      // markers are the same ones used by the existing phone sow button.
+      if (typeof itemId !== 'number' || !/播种|耕种/.test(ITEM_BY_ID.get(itemId)?.note ?? '')) return null;
+      const current = session;
+      if (current?.state !== 'live') return null; // Keep the old not-connected outcome.
+      if (!current.ordinaryActionViewReady || !seeded || handle.store.authorityStale) {
+        return '播种：等本次连接的位置和背包同步后再试';
+      }
+      const foot = authoritativeCenter();
+      const target = cellUnder(predictor.pos);
+      const own = foot === null ? null : cellUnder(foot);
+      // Use the same current foot agreement as the old phone action. The
+      // server still owns soil, inventory, permission and placement rules.
+      if (own === null || own.x !== target.x || own.y !== target.y || x !== target.x || y !== target.y) {
+        return '播种：先在要种的耕地上站稳';
+      }
+      return null;
+    },
     alchemySendGate: (request) => phoneAlchemySendGate?.(request) ?? null,
   }, () => ({ mainlineStep: mainlineView?.step, isTool: toolFlagOf, craftProductName }));
   const actionBinding = createActionBinding({
