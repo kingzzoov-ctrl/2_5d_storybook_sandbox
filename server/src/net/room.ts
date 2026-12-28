@@ -2468,6 +2468,11 @@ export interface NativeBoboDuplicateOfferingLossReadPort {
   readExactNativeBoboDuplicateOfferingLoss():string|null;
 }
 
+/** Original #734 only: exact old no-matching-altar range, known refund overflow. */
+export interface NativeBoboAltarRangeLossReadPort {
+  readExactNativeBoboAltarRangeLoss():string|null;
+}
+
 type CraftInventoryScope = {
   /** undefined: not yet read; null: unavailable or the action has ended. */
   persisted: number | null | undefined;
@@ -6031,6 +6036,8 @@ export class RoomRuntime {
     const boboDuplicateOfferingLoss=action===RoomAction.USE_ITEM&&payload.itemId===734&&payload.targetId===undefined&&
       payload.targetDeviceId===undefined&&rt.swordSource===null&&originalOrdinaryPlayWriterRoom(rt)===null
       ? ()=>rt.readExactNativeBoboDuplicateOfferingLoss(actorId):undefined;
+    const boboAltarRangeLoss=boboDuplicateOfferingLoss===undefined?undefined:
+      ()=>rt.readExactNativeBoboAltarRangeLoss(actorId);
     const pickupPrefix = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined
       ? rt.pickupGroundPrefixFor(actorId) : undefined;
     const pickupFull = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined &&
@@ -6043,7 +6050,7 @@ export class RoomRuntime {
       ? (read:NativeNpcMain3RewardRead)=>rt.readExactNativeNpcMain3RewardOverflow(actorId,payload.npcId,read):undefined;
     const ctx: ActionContext & ItemReadPort & CarryCapacityPort &
       Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort & PickupFullReadPort &
-        NpcRewardHoldPort & NativeBrickOverflowReadPort & NativeStoneAxeAlchemyOverflowReadPort & NativeToastOvenReadPort & NativeToastOvenRelightPort & NativeInitialWildFeedPort & NativeToastWaterGunLossReadPort & NativeFeatherRangeLossReadPort & NativeBoboDuplicateOfferingLossReadPort & NativeNpcMain3RewardOverflowPort> = {
+        NpcRewardHoldPort & NativeBrickOverflowReadPort & NativeStoneAxeAlchemyOverflowReadPort & NativeToastOvenReadPort & NativeToastOvenRelightPort & NativeInitialWildFeedPort & NativeToastWaterGunLossReadPort & NativeFeatherRangeLossReadPort & NativeBoboDuplicateOfferingLossReadPort & NativeBoboAltarRangeLossReadPort & NativeNpcMain3RewardOverflowPort> = {
       ...(firstFeed===undefined?{}:{pinCurrentWildFeedTarget:firstFeed}),
       ...(storefront !== undefined && storefront.actorId === actorId ? { admittedStorefront: storefront.current } : {}),
       ...(brickRead === undefined ? {} : { readExactNativeBrickDoubleOverflow: brickRead }),
@@ -6053,6 +6060,7 @@ export class RoomRuntime {
       ...(waterGunLoss===undefined?{}:{readExactNativeExtinguishedToastWaterGunLoss:waterGunLoss}),
       ...(featherRangeLoss===undefined?{}:{readExactNativeFeatherRangeLoss:featherRangeLoss}),
       ...(boboDuplicateOfferingLoss===undefined?{}:{readExactNativeBoboDuplicateOfferingLoss:boboDuplicateOfferingLoss}),
+      ...(boboAltarRangeLoss===undefined?{}:{readExactNativeBoboAltarRangeLoss:boboAltarRangeLoss}),
       ...(pickupPrefix === undefined ? {} : { readPickupGroundPrefix: pickupPrefix }),
       ...(pickupFull === undefined ? {} : { pickupOneKnownFull: pickupFull }),
       ...(chapterRewardRead===undefined?{}:{readExactNativeNpcMain3RewardOverflow:chapterRewardRead}),
@@ -7715,10 +7723,18 @@ export class RoomRuntime {
     }catch{return false;}
   }
 
-  /** Known original #734 duplicate refusal. No offering or summon is
-   * attempted here; only the canonical current native bag and exact old
-   * retained world refusal can prove this zero-consumption loss. */
   private readExactNativeBoboDuplicateOfferingLoss(actorId:string):string|null {
+    return this.readExactNativeBoboOfferingLoss(actorId,'duplicate');
+  }
+
+  private readExactNativeBoboAltarRangeLoss(actorId:string):string|null {
+    return this.readExactNativeBoboOfferingLoss(actorId,'altar-range');
+  }
+
+  /** Known original #734 duplicate or no-matching-altar range refusal.
+   * Both require the same canonical native bag and old refund overflow;
+   * the separate current World proofs never attempt an offering or summon. */
+  private readExactNativeBoboOfferingLoss(actorId:string,kind:'duplicate'|'altar-range'):string|null {
     try{
       const source=nativeV1PickupRooms.get(this),seat=this.members.get(actorId),generation=this.memberGens.get(actorId);
       if(!source||this.id!=='play'||this.swordSource!==null||originalOrdinaryPlayWriterRoom(this)!==null||
@@ -7729,7 +7745,8 @@ export class RoomRuntime {
          this.worldSaveHost!==host||Object.getPrototypeOf(host)!==WorldSim.prototype||host.useItem!==WorldSim.prototype.useItem||
          host.itemUseKind!==WorldSim.prototype.itemUseKind||host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||
          host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||
-         host.readOriginalNativeBoboDuplicateOfferingRefusal!==WorldSim.prototype.readOriginalNativeBoboDuplicateOfferingRefusal)return null;
+         (kind==='duplicate'&&host.readOriginalNativeBoboDuplicateOfferingRefusal!==WorldSim.prototype.readOriginalNativeBoboDuplicateOfferingRefusal)||
+         (kind==='altar-range'&&host.readOriginalNativeBoboAltarRangeRefusal!==WorldSim.prototype.readOriginalNativeBoboAltarRangeRefusal))return null;
       const raw=SqliteDb.prototype.connection.call(db),body=physics.bodies.get(actorId),player=this.playerState(actorId),
         starter=this.ordinaryStarterReads.get(seat),bag=this.itemCounts.get(actorId),local=this.inventoryTotals.get(actorId);
       if(!body||body.id!==actorId||player?.id!==actorId||!starter||starter.generation!==generation||starter.uncertain||
@@ -7748,6 +7765,8 @@ export class RoomRuntime {
         !this.visitLedgers.has(actorId)&&!this.nativeBountyOwnColdHeld(actorId)&&!this.nativeTownStorageHeld(actorId)&&
         !host.ordinaryAssetCommitUnknownFor(db,this.id)&&this.itemCounts.get(actorId)===bag&&this.inventoryTotals.get(actorId)===local;
       if(!current())return null;
+      const range=kind==='altar-range'?host.readOriginalNativeBoboAltarRangeRefusal(actorId):null;
+      if(kind==='altar-range'&&(range===null||!range.current()||!current()))return null;
       const files=raw.all('PRAGMA database_list',[]),main=files[0];
       if(main?.name!=='main'||main.seq!==0||typeof main.file!=='string'||main.file===''||main.file===':memory:'||
          (files.length!==1&&(files.length!==2||files[1]?.name!=='temp'||files[1].seq!==1||
@@ -7771,7 +7790,7 @@ export class RoomRuntime {
       const debit=this.ac.readInventoryBounds(actorId,local,-1,capacity),
         refund=this.ac.readInventoryBounds(actorId,local-1,1,capacity);
       if(debit?.code!==null||refund?.code!==InventoryReject.OVERFLOW||!current())return null;
-      const refused=host.readOriginalNativeBoboDuplicateOfferingRefusal(actorId);
+      const refused=kind==='duplicate'?host.readOriginalNativeBoboDuplicateOfferingRefusal(actorId):range;
       if(refused===null||!refused.current()||!current())return null;
       const finalProjection=this.inventoryDetailSource(actorId);
       return current()&&sameBag()&&this.carryCapacityOf(actorId)===capacity&&this.readCraftBaseline(actorId)===0&&
