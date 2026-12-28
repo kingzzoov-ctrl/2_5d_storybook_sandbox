@@ -205,6 +205,9 @@ export interface NpcWorldPort {
     harvest(npcId: string, x: number, y: number, resourceId: string,
       originalSeat: string, bornAtMs: number): HarvestSettlement;
   };
+  /** Reject only a known other original child's live ticket in the old
+   * coordinate-based hot-grown adult near path. Never selects or renews. */
+  rejectsWrongBornAdultGather?(npcId: string, x: number, y: number, bornAtMs: number, resourceId?: string): boolean;
   /** 同 `nearestResource` 的约定(`exclude`、返回点必须在图内且在 `maxDist` 之内,`level` 必须是有限数)。 */
   nearestMob(
     x: number,
@@ -933,6 +936,17 @@ export function createNpcSim(
       mark.bornAtMs >= 0 && !mark.cancelled ? mark.bornAtMs : undefined;
   }
 
+  /** The original live CHILD-to-ADULT mark only. The private cold exit
+   * identity, unrelated named seat and unmarked ADULT never select this guard. */
+  function bornAdultGatherAt(a: Agent): number | undefined {
+    const mark = craftBirthMarks?.get(a);
+    return port.rejectsWrongBornAdultGather !== undefined && ordinaryBirthStage?.roomId === roomId &&
+      ordinaryBirthStage.canReadHotCraft !== undefined && a.mode === 'NEAR' && a.stage === 'ADULT' &&
+      !a.gone && a.hp > 0 && a.confirmedBirthNpcId === a.npcId && mark !== undefined &&
+      mark.roomId === roomId && mark.birthNpcId === a.npcId && Number.isSafeInteger(mark.bornAtMs) &&
+      mark.bornAtMs >= 0 && !mark.cancelled ? mark.bornAtMs : undefined;
+  }
+
   function findResource(
     a: Agent,
     maxDist: number,
@@ -941,6 +955,11 @@ export function createNpcSim(
     probe?: NpcGatherProbe,
     childBornAt?: number,
   ): NpcGatherTarget | null {
+    const adultBornAt = probe?.npcId === a.npcId ? bornAdultGatherAt(a) : undefined;
+    // The old fallback would ask under the other body at this exact point.
+    // Do not let this query take, replace or release that body's live ticket.
+    if (adultBornAt !== undefined &&
+        port.rejectsWrongBornAdultGather?.(a.npcId, a.x, a.y, adultBornAt) === true) return null;
     const raw: unknown = childBornAt !== undefined
       ? probe === undefined ? null : port.bornChildGather?.nearest(a.x, a.y, maxDist, exclude, probe, childBornAt) ?? null
       : probe === undefined ? port.nearestResource(a.x, a.y, maxDist, exclude)
@@ -1837,6 +1856,12 @@ export function createNpcSim(
       got = settled.item;
     } else {
       if (t.gatherOriginalSeat !== undefined) return;
+      const adultBornAt = t.gatherReservedFor !== a.npcId ? bornAdultGatherAt(a) : undefined;
+      // An ownerless target from the old alias is not the other person's
+      // actual current reservation. No world break, material, XP or avoid
+      // entry for this known mismatch; the old next-decision pause remains.
+      if (adultBornAt !== undefined &&
+          port.rejectsWrongBornAdultGather?.(a.npcId, a.x, a.y, adultBornAt, t.refId!) === true) return;
       got = port.harvest(t.refId!);
     }
     if (got === null) {
