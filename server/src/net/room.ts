@@ -6470,9 +6470,14 @@ export class RoomRuntime {
    * @param useSkill `true` = 本次是 `[Q]` 技;只接受字面 `true`(运输层已收窄)。
    */
   applyAttack(userId: string, claimedBonus = 0, mobId?: string, useSkill = false): Verdict {
-    if(!originalOrdinaryPlayFrameMayAdvance(this))return {allowed:false,worldRejected:true};
-    if(this.nativeBountyOwnColdHeld(userId))return {allowed:false,worldRejected:true};
-    if(this.nativeTownStorageHeld(userId))return {allowed:false,worldRejected:true};
+    if(!originalOrdinaryPlayFrameMayAdvance(this)||this.nativeBountyOwnColdHeld(userId)||
+        this.nativeTownStorageHeld(userId)){
+      // Existing room refusal before AC/world: do not return an older room-wide attack report.
+      this.lastAttackReport=null;
+      this.lastAttackSettled=false;
+      this.lastAttackRejection='WORLD_REJECTED';
+      return {allowed:false,worldRejected:true};
+    }
     /* ★ WS-FND-135(P3):**只判定、不提交**冷却水位 —— 提交推迟到「真的结算了」
        的那一刻(见本方法尾部)。修前第一行就把 `lastAttackTick` 推到当前 tick,
        于是「没有世界 / 报文没带 mobId / 世界回 `NO_SKILL` / 超射程」这四种
@@ -6622,7 +6627,8 @@ export class RoomRuntime {
 
   /**
    * 上一次攻击**没有结算**的原因(`null` = 结算了,或还没有过攻击报文)。
-   * 取值:`'RATE' | 'NO_WORLD' | 'NO_TARGET' | 'OUT_OF_REACH' | <世界侧 rejected>`。
+   * 取值:`'RATE' | 'NO_WORLD' | 'NO_TARGET' | 'OUT_OF_REACH' | 'WORLD_REJECTED' | <世界侧 rejected>`。
+   * WORLD_REJECTED:房间已有写入保护拒绝,尚未进入 AC 或世界结算。
    */
   lastAttackRejection: string | null = null;
 
