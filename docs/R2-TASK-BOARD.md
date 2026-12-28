@@ -516,7 +516,7 @@
 ## 5｜战斗、成长与操作
 
 - [ ] **R2-CMB-01｜P1｜待审｜战斗：溪湾野猪与河原河蟹。** 本人原生受伤、胜场/XP、实际地面拾取各一次；两条真实退路不等 DB、不必打赢。私院回执不算普通已入箱；须 INT-02。 <a name="r2-cmb-01"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-01)
-  - 12 月 28 日｜[#1135](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1135) 原 #733 羽毛救援在旧本次救援确实成功、本人活体目标原灵体及当前真有效 #602 +30 补给、原真实投影上限完全吻合时，按实际已生效原生命上限满血复苏。一次原物品、范围、3秒无敌、旧拒绝与其它复活来源不变；未改变增益、奖励、权限或测试。
+  - 12 月 28 日｜[#1135](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1135) 原 #733 羽毛救援在旧本次救援确实成功、原活体施救者与另一名原幽灵泡泡受救者及当前真有效 #602 +30 补给、原真实投影上限完全吻合时，按实际已生效原生命上限满血复苏。一次原物品、范围、3秒无敌、旧拒绝与其它复活来源不变；未改变增益、奖励、权限或测试。
   - `sol_combat_1223` 执行中：[#871](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/871) 普通原生失活目标普攻守卫已合；[#878](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/878) 普通原生普攻明确落空或闪避不触发实际受击钩，原反馈与冷却不变；[#879](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/879) 真本人同帧正掉血已接只读证明，真实形状未知就不认；不是击杀、任务、奖励或持久记账。
   - [#905](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/905) 已合普通原生草甸的本人近战内部证据：同一次原普攻已确认实伤、同一真实营地野怪/刚体/生存期，才区分原已解析近战武器或原空手公式。不是装备槽、近旁助战记账、击杀、任务、奖励或持久存档。
   - [#949](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/949) 只修普通原生遗迹发条重骑的普攻甲面判定：取重骑到本人实际位置的来向，不用人物自身的朝向。原前甲数值、技能、掉落规则和入口不变。仅静态复核，未运行；不代表回页发条城或其协作演练已开放。
