@@ -9,7 +9,7 @@
  * 守的是「玩家屏幕上多了什么」:
  *   1 表:客户端的「玩具 → 作用半径」表与服务端 `prank/toys.ts` 逐项对账(表一旦漂开,提示说能整蛊、服务端说够不着)
  *   2 选目标:手里不是玩具 ⇒ 不提示;半径内(含边界)最近的别的玩家;自己不算;半径 0 的穿戴件不提示;坐标不是有限数的忽略
- *   3 文案:点明用哪件玩具、整蛊谁;名字为空或等于 id ⇒ 「旅人」(与血条同口径)
+ *   3 文案:点明用哪件玩具、整蛊谁;名字为空或等于 id ⇒ 「旅人·id 后四位」(与头顶名牌同口径)
  *   4 `main.ts` 真的接上了(注入验证):提示卡读它、点提示卡先让位给「说话 / 拾取 / 献祭」、其余才整蛊,发出去的带 `targetId`
  *
  * ⚠️ 期望值不从被测实现取:半径来自服务端玩具表(与客户端表对账),玩具名来自内容表,其余是本文件里的字面量。
@@ -62,12 +62,13 @@ test('FND242-2 选目标:手里不是玩具不提示;半径内(含边界)最近�
   eq(nearestPrankTarget(222, 'me', Number.NaN, 0, [other('p2', '小明', 1)]), null, '自己的位置不是有限数 ⇒ 不猜');
 });
 
-test('FND242-3 文案:点明用哪件玩具、整蛊谁;名字为空或等于 id ⇒ 「旅人」', () => {
+test('FND242-3 文案:点明用哪件玩具、整蛊谁;名字为空或等于 id ⇒ 「旅人·id 后四位」', () => {
   eq(ITEM_BY_ID.get(222)?.name, '充气玩具大锤', '前提:玩具名来自内容表');
   eq(prankHintLine(null), '', '没有目标 ⇒ 空串(提示卡不显示)');
   eq(prankHintLine({ id: 'p2', name: '小明', toyId: 222, dist: 1 }), '点这里用「充气玩具大锤」整蛊「小明」', '一句话');
-  eq(nearestPrankTarget(222, 'me', 0, 0, [other('p3', '', 1)])?.name, '旅人', '没起过名 ⇒ 旅人');
-  eq(nearestPrankTarget(222, 'me', 0, 0, [other('p3', 'p3', 1)])?.name, '旅人', '名字就是 id(服务端拿 userId 当名字)⇒ 旅人');
+  eq(nearestPrankTarget(222, 'me', 0, 0, [other('p3', '', 1)])?.name, '旅人·p3', '没起过名 ⇒ 旅人');
+  eq(nearestPrankTarget(222, 'me', 0, 0, [other('p3', 'p3', 1)])?.name, '旅人·p3', '名字就是 id(服务端拿 userId 当名字)⇒ 旅人');
+  eq(nearestPrankTarget(222, 'me', 0, 0, [other('user-7f3a9c', '', 1)])?.name, '旅人·3a9c', '长 id 只取后四位');
   eq(prankHintLine({ id: 'p9', name: '小明', toyId: 999999, dist: 1 }), '点这里用「物品 999999」整蛊「小明」', '内容表里没有 ⇒ 如实写号');
 });
 
@@ -118,7 +119,7 @@ test('FND242-4 main.ts 真的接上了(注入验证):提示卡读 .text、点提
   const toy: PromptInput = { ...PROMPT_BASE, heldItemId: 222, players: [evB] };
   const kind = (i: PromptInput): string => decidePrompt(i).action.kind;
   eq(kind(toy), 'prank', '只有整蛊对象在 ⇒ 整蛊');
-  eq(decidePrompt(toy).action, { kind: 'prank', target: { id: 'evB', name: '旅人', toyId: 222, dist: 0.5 } }, '整蛊动作带的就是那位玩家(targetId 的来源)');
+  eq(decidePrompt(toy).action, { kind: 'prank', target: { id: 'evB', name: '旅人·evB', toyId: 222, dist: 0.5 } }, '整蛊动作带的就是那位玩家(targetId 的来源)');
   const withOffer: PromptInput = { ...toy, bag: [{ id: 734, count: 1 }] };
   eq(kind(withOffer), 'offer', '再背着祭品站在它的祭坛上 ⇒ 先献祭(点提示卡不先让位给献祭就红)');
   const withGround: PromptInput = { ...withOffer, groundList: [{ itemId: 119, count: 1, x: 212, y: 312 }] };
