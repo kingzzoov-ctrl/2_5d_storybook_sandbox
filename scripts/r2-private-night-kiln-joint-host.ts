@@ -532,6 +532,9 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     ventOwn:(session:S,request:unknown)=>run(session,'vent',()=>guardedWork(session,'vent',request)),
     readOwnWork:(session:S,request:unknown)=>run(session,'read',()=>heat.readOwn(session,request),true),
     readOwnRetreat:(session:S)=>run(session,'read',()=>heat.retreat(session),true),
+    readOwnThermalEvidence:(session:S,knownRequest:unknown)=>
+      run(session,'read',()=>heat.readOwnThermalEvidence(session,knownRequest)),
+
     challengeBellOwn:(session:S)=>run(session,'bell',()=>bell?.challenge(session)??deny('no-native-joint-bell')),
     attackBellOwn:(session:S,target:unknown)=>run(session,'bell',()=>typeof target==='string'?
       bell?.attackBell(session,target)??deny('no-native-joint-bell'):deny('missing-real-private-joint-target')),
