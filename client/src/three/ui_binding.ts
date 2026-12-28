@@ -558,12 +558,14 @@ export class UiOverlay {
         }
         // Very small landscape tiles still get the exact count in the tap detail.
         if (r.w >= 14 && r.h >= 16) {
-          ctx.fillStyle = C.cellBg;
           ctx.textAlign = 'right';
           ctx.textBaseline = 'bottom';
           const qty = String(sl.ownedCount);
-          const w = Math.min(r.w - 4, ctx.measureText(qty).width + 2);
-          ctx.fillRect(right - w, r.y + r.h - 13, w, 11);
+          /* 数量只描边、不垫实心底块:320 宽的格子只有 18px,11px 高的底块会把小图标挡掉一角(G104)。 */
+          ctx.strokeStyle = C.cellBg;
+          ctx.lineWidth = 3;
+          ctx.lineJoin = 'round';
+          ctx.strokeText(qty, right, r.y + r.h - 2, r.w - 4);
           ctx.fillStyle = C.title;
           ctx.fillText(qty, right, r.y + r.h - 2, r.w - 4);
         }
