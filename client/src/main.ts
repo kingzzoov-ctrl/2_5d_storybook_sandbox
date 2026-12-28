@@ -404,7 +404,11 @@ function main(): void {
   const actionEntry = new ActionEntry({
     ...nativeActionPorts,
     sendAction: (intent) => intent.action === 'SLEEP' && phoneRest !== undefined
-      ? phoneRest.passSleepSend(() => nativeActionPorts.sendAction(intent)) : nativeActionPorts.sendAction(intent),
+      ? phoneRest.passSleepSend(() => nativeActionPorts.sendAction(intent))
+      : intent.action==='BOUNTY_BOARD'&&intent.op==='TURN_IN'&&typeof intent.questId==='string'&&
+        coarsePointer&&touchBountyFrames!==undefined
+        ? touchBountyFrames.sendOwnTurnIn(intent.questId,()=>nativeActionPorts.sendAction(intent))
+        : nativeActionPorts.sendAction(intent),
     gatherViewBlock: ({ x, y }) => gatherViewBlockAt(x, y),
     alchemySendGate: (request) => phoneAlchemySendGate?.(request) ?? null,
   }, () => ({ mainlineStep: mainlineView?.step, isTool: toolFlagOf, craftProductName }));
@@ -1700,10 +1704,7 @@ function main(): void {
   const bountyPanel = createBountyPanel({
     list: () => { bountyAvailable = true; return actionEntry.bountyBoard({ op: 'LIST' }).sent; },
     accept: (questId) => actionEntry.bountyBoard({ op: 'ACCEPT', questId }).sent,
-    turnIn: (questId) => {
-      const send=()=>actionEntry.bountyBoard({ op: 'TURN_IN', questId }).sent;
-      return coarsePointer&&touchBountyFrames!==undefined?touchBountyFrames.sendOwnTurnIn(questId,send):send();
-    },
+    turnIn: (questId) => actionEntry.bountyBoard({ op: 'TURN_IN', questId }).sent,
     nameOf: (id) => alchemyPanel.nameOf(id),
     have: (id) => haveDetail[String(id)] ?? 0,
     /* ★ WS-FND-272:发布者的名字与方位。居民表读 `npcList`(与按 T 说话同一份,居民走位的更新帧也会换掉它),
