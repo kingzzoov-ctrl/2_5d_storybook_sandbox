@@ -37,6 +37,8 @@
 
 ### 2.3 客户端立牌
 
+> **2026-12-28 #1158 源码更新（只读）**：下列旧稿 12-13／12-14 记的「没有整图接线」、§3.4 旧判断及 S1 尚未接，保留原写稿时的历史。现 [原 S1/D2=A 整图接线](../client/src/stage/npc_art.ts) 已按16旧故事定义记录实际技术候选，12 张实际 `assets/npc/<id>.png` 存在并在 [原立牌源](../client/src/three/boot.ts#L1014-L1043) 有异步整图入口，另4张当前路径无文件、仍原图集回退；[实际原仓版本及逐位核对](R2-RESIDENT-AUTHOR-IDENTITY-INTAKE.md) 已补。原构建复制只核实存文件，目录空在未显式 `ALLOW_MISSING_ATLAS=1` 时失败，不等于16张齐或已构建。没有实际渲染、当前美术质量验收、原始作者作品和本人完整确证；不推性别、阶段、D3 资格或新线上格式。保留既定 D1–D6 与冻结层，用户暂停美术，未改原资产/接线或做测试。
+
 - [2026-12-19 读码] `planNpcSprites` 按同一 NPC ID 从 801–806 六格选通用整帧，#532 只作找不到图集格时的后备；不是本人持久外观。
 - [读码] NPC 立牌在 `boot.ts:1495~1530` 建立,材质来自 `propMaterialOf(propAtlasImg, p.atlasCell)`,边长 `sp.scale.set(CHARACTER_SIZE_WORLD, CHARACTER_SIZE_WORLD, 1)`(`:1525`)。**这是 NPC 的换算,不是道具立牌的 `heightPx = 28` 那条。**
 - [读码] 图集 20 列 × 18 行,每格 64 像素(`ATLAS_CELL = 64`);`ATLAS_PX_PER_CELL = 41`;`SPRITE_CELL_WORLD = 64/41 ≈ 1.561`;`CHARACTER_SIZE_WORLD = SPRITE_CELL_WORLD × 2.4 ≈ 3.746` 世界单位。
