@@ -381,8 +381,8 @@ function main(): void {
   let bag: { id: number; count: number }[] = [];
   let bagCapacity = 0;
   let bagFromServer = false;
-  // For an old prank card only: the actual raw current own inventory, not a receipt's estimated count.
-  let prankPromptBag: Readonly<{ welcome: object; bag: typeof bag }> | null = null;
+  // Actual raw current own inventory for the named prank card and the original physical feed key, not an estimated receipt count.
+  let rawOwnActionBag: Readonly<{ welcome: object; bag: typeof bag }> | null = null;
   /**
    * ★ 第七轮审计 P2:动作键守卫(搜索框里打字时让路)。
    * 每次按键前用 `handle.textInputActive()` 同步一次 —— 那一头是 `boot.ts` 的 `searchMode`。
@@ -484,6 +484,29 @@ function main(): void {
         const me = predictor.pos;
         const w = nearestWildlife(me);
         return { op: 'FEED', petId: w?.id, mobId: w?.mobId, itemId: lastItemId };
+      },
+      physicalFeedViewBlock: (input) => {
+        const current = session, welcome = desktopCraftWelcome, proof = rawOwnActionBag;
+        if (current?.state !== 'live') return null; // Keep the ordinary not-connected outcome.
+        if (welcome === null || proof === null || proof.welcome !== welcome || proof.bag !== bag ||
+            current.store !== handle.store || !current.ordinaryActionViewReady || !current.connectionTerrain.ready ||
+            handle.store.authorityStale || !seeded || welcome.session !== current || welcome.epoch !== current.epoch ||
+            welcome.roomId !== handle.store.state.roomId || welcome.actorId !== playerId ||
+            welcome.actorId !== handle.store.localPlayerId) return '投喂：等本次连接的位置和背包同步后再试';
+        if (input.itemId !== lastItemId || !bag.some((b) => b.id === input.itemId && Number.isSafeInteger(b.count) && b.count > 0)) {
+          return '投喂：先选当前背包里的物品';
+        }
+        const own = authoritativeCenter(), pose = predictor.pos;
+        if (own === null || ![own.x, own.y, pose.x, pose.y].every(Number.isFinite)) return '投喂：等本人位置同步后再试';
+        const near = nearestWildlife(own), predicted = nearestWildlife(pose);
+        // PLAY's key 1 names the nearest actual instance, not a different
+        // animal chosen from retained authority or a diverging predicted foot.
+        if (near === null || predicted === null || ![near.d, predicted.d].every(Number.isFinite) ||
+            input.petId !== near.id || input.petId !== predicted.id || input.mobId !== near.mobId || input.mobId !== predicted.mobId ||
+            handle.store.state.wildlife.filter((w) => w.id === near.id).length !== 1) {
+          return '投喂：等当前最近的生物明确后再试';
+        }
+        return null; // No new distance, food, taming or server permission rule.
       },
       buyItem: () => ({ itemId: lastItemId, qty: 1 }),
       useAlchemyFurnace: () => ({ itemId: lastItemId }),
@@ -798,9 +821,9 @@ function main(): void {
             .sort((a, b) => a.id - b.id);
           bagCapacity = inv.capacity;
           bagFromServer = true;
-          const prankWelcome = desktopCraftWelcome;
-          prankPromptBag = prankWelcome !== null && parseOwnInventory(inv.items, inv.capacity, inv.names) !== null
-            ? Object.freeze({ welcome: prankWelcome, bag }) : null;
+          const rawWelcome = desktopCraftWelcome;
+          rawOwnActionBag = rawWelcome !== null && parseOwnInventory(inv.items, inv.capacity, inv.names) !== null
+            ? Object.freeze({ welcome: rawWelcome, bag }) : null;
           haveDetail = Object.fromEntries(bag.map((b) => [String(b.id), b.count]));
           if (!bag.some((b) => b.id === lastItemId)) lastItemId = bag[0]?.id ?? 0;
           /* 服务端补发的奇物名字表(只含背包里的奇物);`alchemyPanel` 在下面才创建,背包帧是异步到的,那时早已初始化。 */
@@ -1191,7 +1214,7 @@ function main(): void {
   // The original prank card names a particular player and toy. Current accepted
   // WELCOME, own FULL and native inventory are display evidence, not game permission.
   const currentPrankBag = (target: Extract<PromptAction, {kind:'prank'}>['target']): object | null => {
-    const current = session, welcome = desktopCraftWelcome, proof = prankPromptBag;
+    const current = session, welcome = desktopCraftWelcome, proof = rawOwnActionBag;
     if (current === null || welcome === null || proof === null || proof.welcome !== welcome || proof.bag !== bag ||
         current.store !== handle.store || current.state !== 'live' || !current.ordinaryActionViewReady ||
         !current.connectionTerrain.ready || handle.store.authorityStale || welcome.session !== current ||

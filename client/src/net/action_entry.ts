@@ -1177,8 +1177,16 @@ export class ActionEntry {
      键位/按钮 → 本方法 → `submit`(三支分流)→ 恰好一条报文。 */
 
   /** 驯养:投喂 / 驯服 / 繁殖 / 送进牧场(由 `op` 选分支)。 */
-  breedTame(input: BreedTameInput = {}): EntryOutcome {
-    return this.submit(breedTameRequest(input));
+  breedTame(input: BreedTameInput = {}, physicalFeedViewBlock?: (input: BreedTameInput) => string | null): EntryOutcome {
+    const built = breedTameRequest(input);
+    if (built.ok && input.op === 'FEED') {
+      const status = physicalFeedViewBlock?.(input);
+      if (status != null) {
+        this.statusText = status;
+        return { sent: false, code: 'WAITING_FOR_VIEW', status, request: null };
+      }
+    }
+    return this.submit(built);
   }
 
   /** 购买(无人货摊 515 的一件货)。 */
