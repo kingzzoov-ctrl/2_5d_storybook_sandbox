@@ -60,6 +60,8 @@ import {
   SlimeAi,
   BoarAi,
   BOAR_CHARGE_SPEED,
+  PangolinAi,
+  PANGOLIN_STUN_SEC,
 } from './behaviors.ts';
 import { MobFsmState, MobBehavior, type MobDef } from '../../../shared/types/entities.ts';
 import { BASE_MOVE_SPEED, secondsToTicks, TICK_HZ } from '../../../shared/types/physics.ts';
@@ -105,6 +107,9 @@ export interface MobHostWorld {
   keepOriginalNativeBoarWindupOrigin?(life:MobRuntime):boolean;
   /** Only the original ordinary native Boar's already active locked-angle charge. */
   keepOriginalNativeBoarChargeOrigin?(life:MobRuntime):boolean;
+  /** Observation of one already resolved generic swing during an exact old
+   * stock Pangolin stun turn. The world decides whether it is the selected original life. */
+  noteOriginalNativePangolinStunFallback?(life:MobRuntime,warn:WarnGeom):void;
   /** 写地砖层(FLOOR)。 */
   setFloor(x: number, y: number, floor: number): void;
   /** 写物件层(OBJ,12 位)。 */
@@ -592,6 +597,9 @@ export class MobHost implements MobWorld {
           ? this.world.prepareOriginalNativeSlimeBerryTurn?.(rt) ?? null : null;
         const boarIntermediateWall = speciesTick && keepBoarChargeOrigin && dt===MOB_AI_DT_SEC
           ? this.originalNativeBoarIntermediateWallProbe(rt,px0,py0,dt) : undefined;
+        const pangolinStunBefore=speciesTick&&dt===MOB_AI_DT_SEC&&ai instanceof PangolinAi&&
+          ai.tick===PangolinAi.prototype.tick&&Number.isFinite(rt.mem.stunSec)&&
+          rt.mem.stunSec>0&&rt.mem.stunSec<=PANGOLIN_STUN_SEC?rt.mem.stunSec:null;
         const warns = speciesTick ? ((berryTurn !== null && ai instanceof SlimeAi
           ? ai.tick(rt, this, dt, berryTurn.offer) : boarIntermediateWall !== undefined && ai instanceof BoarAi
           ? ai.tick(rt, this, dt, boarIntermediateWall) : ai.tick(rt, this, dt)) ?? []) : [];
@@ -651,6 +659,15 @@ export class MobHost implements MobWorld {
           list = list.slice(0, this.maxWarns);
         }
         rt.warns = list;
+        // The actual old species stun branch consumed this beat and produced
+        // no attack. Preserve all FSM timing, geometry, movement and events;
+        // the original world may prove that this one fallback is not a strike.
+        if(pangolinStunBefore!==null&&rt.mem.stunSec===pangolinStunBefore-dt&&rt.mem.rolling===0&&
+            warns.length===0&&fsmWarn!==null&&list.length===1&&list[0]===fsmWarn&&
+            rt.fsm.telegraph?.geom===fsmWarn&&rt.fsm.telegraph.fired&&rt.fsm.telegraph.resolved){
+          try{this.world.noteOriginalNativePangolinStunFallback?.(rt,fsmWarn);}
+          catch{/* Optional observation cannot change the original AI turn. */}
+        }
         this.totals.warns += list.length;
         this.totals.warnsDropped += dropped;
         // At the successful end of this stock AI turn, after both positional
