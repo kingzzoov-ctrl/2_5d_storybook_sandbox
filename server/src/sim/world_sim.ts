@@ -35,7 +35,7 @@
  * 4. **不重复实现**:子系统已有的逻辑一律调用,本层只负责**顺序与节奏**。
  */
 
-import { TICK_HZ, DT, SIM_DT, SLOW_DT, BASE_MOVE_SPEED, secondsToTicks, BodyState, type DynamicBody } from '../../../shared/types/physics.ts';
+import { TICK_HZ, DT, SIM_DT, SLOW_DT, BASE_MOVE_SPEED, RADIUS_PLAYER, secondsToTicks, BodyState, type DynamicBody } from '../../../shared/types/physics.ts';
 /* ★ WS-FND-185:每格群系。**只读设计意图**(12 个区 → `REGION_BIOME` → 8 个群系键),
    不读世界本身 —— 与 `regionAt` 同一份事实源,刷怪不会自己发明第二张群系地图。 */
 import { biomeAt, regionAt } from '../../../shared/world/design.ts';
