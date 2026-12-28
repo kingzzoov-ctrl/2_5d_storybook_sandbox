@@ -5415,6 +5415,53 @@ export class WorldSim {
     return this.downedStates.get(playerId);
   }
 
+  /** Only a completed old ordinary near-person rescue may correct its
+   * half-health amount from the recipient's already-projected original #602
+   * ceiling. Unknown source retains the old result; no rescue gate is added. */
+  private originalNativeTouchMealHalfHealth(targetId:string,target:PlayerVitals,
+      targetBody:DynamicBody|undefined,ghost:DownedState,downingHitCount:number,
+      rescuerId:string|null,rescuerBody:DynamicBody|undefined,result:ReviveResult):ReviveResult|null{
+    try{
+      if(!ordinaryV1TimedSkillLifeWorlds.has(this)||Object.getPrototypeOf(this)!==WorldSim.prototype||
+          this.roomId!=='play'||this.sizeCells!==512||!this.collisionOn||this.nativeObjAt===null||
+          this.tickDowned!==WorldSim.prototype.tickDowned||this.deriveMaxHp!==WorldSim.prototype.deriveMaxHp||
+          rescuerId===null||rescuerId===targetId||!targetBody||!rescuerBody||targetBody===rescuerBody||
+          targetBody.id!==targetId||rescuerBody.id!==rescuerId||result.playerId!==targetId||
+          result.method!=='TOUCH'||result.state!==BodyState.NORMAL||result.invulnSec!==MANUAL_REVIVE_INVULN||
+          ghost.playerId!==targetId||ghost.state!==BodyState.GHOST_BUBBLE||
+          !Number.isSafeInteger(downingHitCount)||downingHitCount<1||
+          ![targetBody.x,targetBody.y,targetBody.z,rescuerBody.x,rescuerBody.y,rescuerBody.z].every(Number.isFinite))return null;
+      const {physics,vitals,frameCount:frame}=this,progress=this.progresses.get(targetId),
+        rescuer=vitals.get(rescuerId),food=this.foodBuffs.get(targetId),
+        meal=FOOD_BY_ID.get(602),flat=meal?.statMods.hpFlat;
+      if(!Number.isSafeInteger(frame)||frame<0||!progress||progress.playerId!==targetId||
+          progress.maxHp!==result.maxHpAfter||!Number.isSafeInteger(result.maxHpAfter)||result.maxHpAfter<1||
+          result.hpAfter!==Math.round(result.maxHpAfter*REVIVE_HP_RATIO)||
+          target.id!==targetId||!rescuer||rescuer.id!==rescuerId||!food||
+          !meal||typeof flat!=='number'||!Number.isSafeInteger(flat)||flat<=0||
+          vitals.get!==VitalsSystem.prototype.get||vitals.revive!==VitalsSystem.prototype.revive)return null;
+      const originalMeal=(f:FoodBuff)=>f.sourceItemId===meal.id&&f.key===`food_${meal.id}`&&
+        f.branch===meal.branch&&f.durationSec===meal.durationSec&&f.stacks===1&&
+        Number.isFinite(f.remainingSec)&&f.remainingSec>0&&f.remainingSec<=meal.durationSec&&f.statMods.hpFlat===flat;
+      const current=()=>this.physics===physics&&this.vitals===vitals&&this.frameCount===frame&&
+        this.playerIds.has(targetId)&&this.playerIds.has(rescuerId)&&
+        physics.bodies.get(targetId)===targetBody&&physics.bodies.get(rescuerId)===rescuerBody&&
+        vitals.get(targetId)===target&&vitals.get(rescuerId)===rescuer&&
+        target.hp===0&&target.downed&&target.hitCount===downingHitCount&&
+        Number.isFinite(rescuer.hp)&&rescuer.hp>0&&!rescuer.downed&&
+        this.downedStates.get(targetId)===ghost&&this.progresses.get(targetId)===progress&&
+        this.foodBuffs.get(targetId)===food&&food.some(originalMeal)&&food.every(f=>f.statMods.hpFlat===0||originalMeal(f));
+      if(!current())return null;
+      const ceiling=this.deriveMaxHp(targetId,progress.level);
+      if(ceiling===null||ceiling.actual===null||!Number.isSafeInteger(ceiling.actual)||
+          ceiling.actual!==ceiling.base||ceiling.base!==result.maxHpAfter+flat||
+          this.baseMaxHp.get(targetId)!==ceiling.base||target.maxHp!==ceiling.actual||!current())return null;
+      // The same old default 50%, rounding and protected duration; only the
+      // proven current maximum differs from the naked progression maximum.
+      return {...result,hpAfter:Math.round(ceiling.actual*REVIVE_HP_RATIO),maxHpAfter:ceiling.actual};
+    }catch{return null;}
+  }
+
   /**
    * 幽灵泡泡逐帧推进 + 队友触摸救援(task-44 接线)。
    *
@@ -5550,7 +5597,9 @@ export class WorldSim {
             continue;
           }
         }
-        this.lastRevive = out.result;
+        const result=flag===null?this.originalNativeTouchMealHalfHealth(
+          id,v,body,st,downingHitCount,bestId,bestBody,out.result)??out.result:out.result;
+        this.lastRevive = result;
         /* 复活落账:把 HP 写回 `vitals`(半血)并清掉倒地标记。
            这是「谁负责把状态机结果写回瞬时判定」的必要一步 ——
            不写回的话 `vitals.downed` 仍是 true,下一帧又会重建泡泡,
@@ -5562,7 +5611,7 @@ export class WorldSim {
            真正被受击判定读的是 `vitals.iframeSec`(见 vitals.ts:397)。
            实测(修前):复活后第 1 拳 `applied=14`(期望 0)⇒ **复活后零宽限无敌**。
            ⇒ 必须把结果里的秒数**转写进活的那一套**。 */
-        this.vitals.revive(id, out.result.hpAfter, out.result.invulnSec);
+        this.vitals.revive(id, result.hpAfter, result.invulnSec);
         this.downedStates.delete(id);
         continue;
       }
