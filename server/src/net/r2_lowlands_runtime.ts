@@ -3653,7 +3653,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     },
     ...(pilot?{creekWindpassFirstLoop:pilot}:{}),
     ...(kilnSouth?{creekKilnSouthFirstLoop:kilnSouth}:{}),
-    ...(bambooWalk&&windLoop?{windpassBambooWalk:Object.freeze({move:bambooWalk.move,read:bambooWalk.read})}:{}),
+    ...(bambooWalk&&windLoop?{windpassBambooWalk:Object.freeze({move:bambooWalk.move,read:bambooWalk.read,
+      inspectOwn:bambooWalk.inspectOwn})}:{}),
     ...(fourth?{sealedWindpass:Object.freeze({
       status:()=>placing||transferring||draining?pendingFourth():fourthRoom?.status()??pendingFourth(),
       close(){
@@ -4730,6 +4731,80 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
         const roundTrip=before.walk&&walkedBackToW0&&matches(a,trace)?plaqueReceiptAt(a,trace.plaque):null;
         return Object.freeze({status:'windpass-original-stand' as const,visit:a.a.visit,frame:a.frame,position:a.pos,
           walkedBackToW0,returnFoot:stand,...(roundTrip===null?{}:{ownPlaqueRoundTrip:roundTrip})});
+      }catch{return unavailable;}finally{running=false;}
+    },
+    /** Descriptive own-foot view only. Unlike read(s), this never opts into a
+     * frame, reads the sign for the first time, edits a trace or changes a
+     * prior manual read/return record. Existing fail-closed authorization and
+     * original committed-water verification (including its memo) still apply. */
+    inspectOwn(s:S){
+      if(running)return unavailable;
+      running=true;
+      try{
+        const raw=SqliteDb.prototype.connection.call(store);
+        const stamp=()=>{
+          if(SqliteDb.prototype.connection.call(store)!==raw||readOriginalNodeSqliteNativeTransactionActive(raw)!==false||
+              dawnCreekTransactionState(raw)!=='idle')return null;
+          const data=raw.get('PRAGMA main.data_version',[])?.data_version,
+            schema=raw.get('PRAGMA main.schema_version',[])?.schema_version,
+            changes=raw.get('SELECT total_changes() AS observed',[])?.observed;
+          const observedFrame=world.frame,observedTick=room.state.meta.tick;
+          if(![data,schema,changes,observedFrame,observedTick].every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0))return null;
+          return readOriginalNodeSqliteNativeTransactionActive(raw)===false&&dawnCreekTransactionState(raw)==='idle'?
+            `${data}/${schema}/${changes}/${observedFrame}/${observedTick}`:null;
+        };
+        const before=stamp(),state=room.state,tick=state.meta.tick,frame=world.frame,terrain=plaqueTerrain(),
+          oldTrace=trace,oldOptIn=optedIn,oldWalk=actuallyWalked;
+        if(before===null||!Number.isSafeInteger(frame)||frame<0||!Number.isSafeInteger(tick)||tick<0)return unavailable;
+        const a=externalSeat(s),first=a&&locate(a);
+        // A positive display uses only the existing, current W1 permission.
+        // Withdrawal still keeps the earlier manual safe-retreat path; it
+        // need not return a new positive view.
+        if(!first||!allowed(s,first.a))return unavailable;
+        const latest=externalSeat(s),last=latest&&sameActor(latest,first.a)&&locate(latest);
+        if(!last||!first.mark()||!sameBinding(first,last)||!same(first.pos,last.pos)||
+            first.frame!==frame||last.frame!==frame)return unavailable;
+        // The last explicit permission/session read was above. Run the
+        // existing native verifier closures, then repeat local frame, trace,
+        // terrain and physical facts after them, never a new authorization.
+        const current=()=>{
+          if(!nativeBoundary()||!first.mark()||!last.mark()||stamp()!==before)return false;
+          const row=room.playerState(last.a.actorId);
+          return !permanentFrameHold&&running&&trace===oldTrace&&optedIn===oldOptIn&&actuallyWalked===oldWalk&&
+            room.state===state&&state.meta.tick===tick&&world.frame===frame&&samePlaqueTerrain(terrain)&&
+            room.members.size===1&&room.members.get(last.a.actorId)===last.member&&last.member.connected&&
+            world.physics.bodies.get(last.a.actorId)===last.b&&!!row&&same(row,last.pos)&&same(last.pos,last.b)&&
+            onDry(last.pos,last.b);
+        };
+        if(!current())return unavailable;
+        const settled=plaqueGround(last,terrain);
+        const foot=settled?(at(last.pos,stand)?'w0-reference-foot' as const:
+          at(last.pos,shelf)?'w1-reference-foot' as const:'original-corridor-reference' as const):
+          'unconfirmed-foot' as const;
+        // Only already recorded manual same-session hot history can be shown,
+        // and even that needs the old current original marker/ground proof.
+        // Absence is unconfirmed history, not an unfinished objective.
+        // This also cannot prove continuous permission between manual calls.
+        let priorManual:Readonly<{kind:'marker-history';departedFrame:number;readFrame:number;durable:false}>|
+          Readonly<{kind:'return-history';departedFrame:number;readFrame:number;returnedFrame:number;durable:false}>|null=null;
+        if(settled&&matches(last,oldTrace)&&oldTrace.reachedShelf){
+          const p=oldTrace.plaque;
+          if(p!==null&&p.session===s&&p.readFrame!==null&&Number.isSafeInteger(p.departedFrame)&&p.departedFrame>=0&&
+              Number.isSafeInteger(p.readFrame)&&p.readFrame>p.departedFrame&&frame>=p.readFrame){
+            const [x,y]=WINDPASS_SITES.loanDesk.at,t=world.grid.fieldsAt(x,y);
+            if(foot==='w1-reference-foot'&&t.elev===Elevation.GROUND&&t.base===BaseFluid.GRASS&&t.floor===2&&t.obj===516&&
+                world.fluid.amountAt(x,y)===0&&plaqueSightAt(last,p,x,y))
+              priorManual=Object.freeze({kind:'marker-history',departedFrame:p.departedFrame,readFrame:p.readFrame,durable:false});
+            else if(foot==='w0-reference-foot'&&p.returnedFrame!==null&&Number.isSafeInteger(p.returnedFrame)&&p.returnedFrame>p.readFrame){
+              const previous=plaqueReceiptAt(last,p);
+              if(previous!==null)priorManual=Object.freeze({kind:'return-history',...previous});
+            }
+          }
+        }
+        return current()?Object.freeze({status:'own-bamboo-local-inspection' as const,visit:last.a.visit,frame,
+          position:last.pos,foot,priorManual,manualHistoryScope:'cache-current-hot-only' as const,
+          readOnly:true as const,actionAuthorityProved:false as const,
+          routeClearanceProved:false as const,publicEntry:false as const}):unavailable;
       }catch{return unavailable;}finally{running=false;}
     },
     held:()=>permanentFrameHold,
