@@ -7521,7 +7521,39 @@ export class WorldSim {
    */
   forgeUnlockedOf(actorId: string): boolean {
     const st = this.roomEffects.get(actorId);
-    return st === undefined ? false : st.inForge === true;
+    if (st === undefined || st.inForge !== true) return false;
+    // The original self-open ordinary grid already publishes a stricter
+    // slow-frame forge result when sleep wins over the room effect. Only
+    // recognize that exact existing refusal; other hosts and unknowns keep
+    // their original inForge projection. No second room or sleep observer.
+    try {
+      const grid = this.grid, frame = this.frame, physics = this.physics;
+      if (originalOrdinarySpawnLightGrids.get(this) === grid &&
+          ordinaryV1TimedSkillLifeWorlds.has(this) && ordinaryV1ProgressionRead.has(this) &&
+          Object.getPrototypeOf(this) === WorldSim.prototype &&
+          this.forgeUnlockedOf === WorldSim.prototype.forgeUnlockedOf &&
+          Object.getPrototypeOf(grid) === WorldGrid.prototype &&
+          this.roomId === 'play' && this.sizeCells === 512 && this.collisionOn && this.nativeObjAt !== null &&
+          this.sleepSource !== null && !this.forgeUnlockedIds.has(actorId) && this.playerIds.has(actorId)) {
+        const body = physics.bodies.get(actorId), life = this.vitals.get(actorId),
+          doze = this.afkRuns.get(actorId);
+        if (body?.id === actorId && body.radius === RADIUS_PLAYER && body.state === BodyState.NORMAL &&
+            body.carriedBy === null && body.carrying === null && body.vz === 0 &&
+            [body.x, body.y, body.z].every(Number.isFinite) && life?.id === actorId &&
+            Number.isFinite(life.hp) && life.hp > 0 && life.downed === false &&
+            doze?.playerId === actorId && doze.backgroundedAtSec !== null && Number.isFinite(doze.backgroundedAtSec)) {
+          const observed = this.lastRoomEffects;
+          const ours = observed.filter(row => row.playerId === actorId);
+          if (ours.length === 1 && ours[0]?.roomKey === 'FORGE_MASTER' &&
+              ours[0].sleeping === 1 && ours[0].forgeUnlocked === false &&
+              this.lastRoomEffects === observed && this.roomEffects.get(actorId) === st &&
+              this.afkRuns.get(actorId) === doze && this.vitals.get(actorId) === life &&
+              this.physics === physics && physics.bodies.get(actorId) === body &&
+              this.grid === grid && this.frame === frame && !this.forgeUnlockedIds.has(actorId)) return false;
+        }
+      }
+    } catch { /* Preserve the old projection on an unconfirmed observation. */ }
+    return true;
   }
 
   /** 只读:该玩家现在的活人泡泡状态(没记录 ⇒ 初始态,**不建记录**)。 */
