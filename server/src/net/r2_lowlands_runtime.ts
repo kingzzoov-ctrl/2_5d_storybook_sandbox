@@ -3235,9 +3235,9 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         }catch{return false;}
       }
       if(!current())return null;
-      const localEvidenceConfirmed=chapter?.thisVisit.length===4&&filed?.j==='matched-current-filed'&&
-        filed?.pair==='matched-current-filed'&&jRead==='verified-reserved'&&west.read==='read-available'&&east.read==='read-available'&&
-        kOwn!==null&&kOwn.j===refs.j&&sealRead==='read-available';
+      const localEvidenceMatched=chapter?.thisVisit.length===4&&filed?.j==='matched-current-filed'&&
+        filed?.pair==='matched-current-filed'&&(jRead==='verified-reserved'||jRead==='verified-released')&&
+        west.read==='read-available'&&east.read==='read-available'&&kOwn!==null&&kOwn.j===refs.j&&sealRead==='read-available';
       // Ordered original site references for the private controller's page.
       // Neither this list, a dry map nor a historical row permits an action.
       const stepFiled=(i:1|2|3|4)=>chapter===null?'unknown' as const:
@@ -3253,10 +3253,17 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       ]);
       return Object.freeze({view:Object.freeze({status:'own-original-orchard-local-stage-reading' as const,
         scene,milestones:chapter,currentTerraces,currentTrials,localStops,
+        // The existing map's resident wire positions may be cached/drawn.
+        // Only original work roots can establish a current role or attendance.
+        residentDisplayScope:'passive-reference-current-unverified' as const,residentAttendanceProved:false as const,
         originalRefs:Object.freeze({filedJ:filed?.j??'unknown',filedMillPair:filed?.pair??'unknown',
           j:jRead,westMill:west.read,eastMill:east.read,localK:kRead,drySeal:sealRead}),
-        nextThisVisit:chapter?.nextThisVisit??null,localEvidence:localEvidenceConfirmed?
-          'confirmed-local-only' as const:'unconfirmed-local-evidence' as const,
+        nextThisVisit:chapter?.nextThisVisit??null,localEvidence:!localEvidenceMatched?'unconfirmed-local-evidence' as const:
+          jRead==='verified-reserved'?'matched-disclosed-local-only' as const:'matched-historical-disclosed-local-only' as const,
+        // The public shape of the existing private K receipt omits its
+        // stored paid-pair/units/hash fields. Never attest that hidden join.
+        localEvidenceScope:'disclosed-same-visit-original-records-only' as const,
+        hiddenKPairCorrespondenceProved:false as const,currentStockProved:false as const,actionAuthorityProved:false as const,
         publicEntry:false as const,formalChapterComplete:false as const,transportProved:false as const,readOnly:true as const}),current});
     }catch{return null;}
   }
