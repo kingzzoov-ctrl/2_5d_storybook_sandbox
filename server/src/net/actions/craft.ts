@@ -218,9 +218,13 @@ export const craft: ActionHandler = (ctx: ActionContext): ActionOutcome => {
     spendOps[1]?.itemId === 155 && spendOps[1]?.delta === -1;
   const exactThickToast = itemId === 602 && def.station === 508 && def.recipeAnyTag === undefined && made === 1 &&
     spendOps.length === 1 && spendOps[0]?.itemId === 163 && spendOps[0]?.delta === -2;
+  const exactStoneAxe = itemId === 201 && def.station === 502 && def.recipeAnyTag === undefined && made === 1 &&
+    spendOps.length === 2 && spendOps[0]?.itemId === 101 && spendOps[0]?.delta === -2 &&
+    spendOps[1]?.itemId === 106 && spendOps[1]?.delta === -2;
   // Reuse the installed ordinary overworld basis. The request selects the
-  // recipe, never the native proof or the capacity policy.
-  const nativeExactDoubleOverflow = (exactWireSpool || exactThickToast) && ctx.host !== null &&
+  // recipe, never the native proof or the capacity policy. Only the existing
+  // definite double-overflow refusal applies to the exact stone axe as well.
+  const nativeExactDoubleOverflow = (exactWireSpool || exactThickToast || exactStoneAxe) && ctx.host !== null &&
     ordinaryV1ExactCraftWorld.get(ctx.host)?.(ctx.state) === true;
   const space = nativeExactDoubleOverflow
     ? capacity.inspectCraftCapacity?.(spendOps, made, true)

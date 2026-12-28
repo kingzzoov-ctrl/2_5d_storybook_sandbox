@@ -62,8 +62,11 @@ function serverSlideOf(cellAt: CellReader): TerrainSlide {
   const current = display === undefined ? undefined : currentMovementSource.get(display);
   const movementCellAt = current === undefined ? cellAt : cellReaderOf(current);
   return (x0, y0, x1, y1, z) => {
+    // One connection-scoped source for both the quantized start correction
+    // and the actual slide; retained display terrain must not steer either.
     const read = current?.ready === true ? movementCellAt : cellAt;
-    const s = slideMove(x0, y0, x1, y1, RADIUS_PLAYER, z, read);
+    const from = x0 === x1 && y0 === y1 ? { x: x0, y: y0 } : clearStart(x0, y0, z, read);
+    const s = slideMove(from.x, from.y, x1 === x0 ? from.x : x1, y1 === y0 ? from.y : y1, RADIUS_PLAYER, z, read);
     return { x: s.x, y: s.y };
   };
 }
@@ -92,10 +95,5 @@ function clearStart(x: number, y: number, z: number, cellAt: CellReader): { x: n
  * (否则横着走时目标还压在墙里)。站着不动什么都不改。
  */
 export function terrainSlideOf(cellAt: CellReader): ReturnType<typeof serverSlideOf> {
-  const slide = serverSlideOf(cellAt);
-  return (x, y, nx, ny, z) => {
-    if (nx === x && ny === y) return slide(x, y, nx, ny, z);
-    const from = clearStart(x, y, z, cellAt);
-    return slide(from.x, from.y, nx === x ? from.x : nx, ny === y ? from.y : ny, z);
-  };
+  return serverSlideOf(cellAt);
 }

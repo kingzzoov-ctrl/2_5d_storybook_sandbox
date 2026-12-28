@@ -26,6 +26,10 @@ function axis(road:readonly OrchardCell[],edges:number):readonly OrchardCell[]|n
   return result.length===edges+1?Object.freeze(result):null;
 }
 const outbound=axis(ORCHARD_ROADS.highOutbound,36),homeward=axis(ORCHARD_ROADS.highReturn,48);
+// Those same original station routes already exist in the selected map and
+// its captured native pages. They are references, never additional passage.
+const westMill=axis(ORCHARD_ROADS.west,8),eastMill=axis(ORCHARD_ROADS.east,12),
+  wetLookout=axis(ORCHARD_ROADS.dryLookout,12);
 const wet=Object.freeze(Array.from({length:27},(_,i)=>frozenCell(22+i%9,17+Math.floor(i/9))));
 export type OriginalOrchardNativePage=Readonly<{cx:number;cy:number;version:number;tiles:readonly number[];
   roofs:readonly number[];amounts:readonly number[];fluidBases:readonly number[];fluidElevations:readonly number[];
@@ -74,6 +78,11 @@ export function captureOriginalOrchardHighBankAxes(world:WorldSim){
     }
     const snapshot=()=>Object.freeze({
       outward:describe(outbound!,36),homeward:describe(homeward!,48),
+      workBranches:Object.freeze({
+        westMill:westMill===null?null:describe(westMill,8),
+        eastMill:eastMill===null?null:describe(eastMill,12),
+        wetLookout:wetLookout===null?null:describe(wetLookout,12),
+      }),
       markers:Object.freeze(Object.values(ORCHARD_SITES).map(site=>{
         const [x,y]=site.at,p=grid.cellAt(x,y),original=source.tiles[y*48+x],j=field.index(x,y);
         return Object.freeze({x,y,object:site.obj,present:!!original&&p===packTile(original)&&

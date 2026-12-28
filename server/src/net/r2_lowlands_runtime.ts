@@ -8,7 +8,7 @@ import { EntityKind } from '../../../shared/types/wire.ts';
 import { captureOriginalOrchardHighBankAxes } from '../world/r2_original_orchard_high_bank_axes.ts';
 import type { OriginalCreekMeterGuideObservation,OriginalOwnFormalRegion,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
 import { DAWN_CREEK_THRESHOLDS as originalWest } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
-import type { OriginalWestRoundTripScene,OriginalWestRoundTripSceneObservation } from '../../../shared/types/r2_original_west_round_trip.ts';
+import type { OriginalWestRoundTripScene,OriginalWestRoundTripSceneObservation,OriginalWestObservationMark,OriginalWestObservationStatus } from '../../../shared/types/r2_original_west_round_trip.ts';
 import type { OriginalCreekWorkingMeterGuideState } from '../../../shared/types/r2_original_creek_working_meter_guide.ts';
 import { ORCHARD_DAY_SHIFTS } from './r2_orchard_shifts.ts';
 import { isActualNewOriginalJReserveReply,ORCHARD_FIRST_GRAIN_RESERVATION } from './r2_orchard_j_reservation.ts';
@@ -352,12 +352,14 @@ export function assembleR2LowlandsDawnResidents<S,J>(options:LowlandsOptions,aut
 /** Internal explicit composition. The caller first proves the middleware
  * is bound to this actual file and consumes its original one-use owner claim. */
 export function assembleOriginalFormalExclusiveLowlandsRuntime<S,J>(options:LowlandsOptions,
-    authority:R2LowlandsAuthority<S,J>,formal:FormalOriginalFileProof,ingress:OriginalFormalSelectedMiddleware,westFirst=false) {
-  return assembleR2LowlandsRuntimeCore(options,authority,null,null,null,Object.freeze({owner:formal,ingress,westFirst:westFirst===true}));
+    authority:R2LowlandsAuthority<S,J>,formal:FormalOriginalFileProof,ingress:OriginalFormalSelectedMiddleware,westFirst=false,westObserve=false) {
+  if(westObserve===true&&westFirst!==true)throw Error('Original Creek observations require the selected first WEST carrier');
+  return assembleR2LowlandsRuntimeCore(options,authority,null,null,null,Object.freeze({owner:formal,ingress,
+    westFirst:westFirst===true,westObserve:westObserve===true}));
 }
 function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2LowlandsAuthority<S,J>,
     authorPair:CreekAuthorPairOpen|null,southOpen:CreekKilnSouthOpen<S>|null,dawnPrivate:DawnResidentRoot|null=null,
-    formal:Readonly<{owner:FormalOriginalFileProof;ingress:OriginalFormalSelectedMiddleware;westFirst:boolean}>|null=null,
+    formal:Readonly<{owner:FormalOriginalFileProof;ingress:OriginalFormalSelectedMiddleware;westFirst:boolean;westObserve:boolean}>|null=null,
     localK:OpenOrchardPersonalLocalK<S,J>|null=null){
   if(isFreshOrchardPersonalLocalKSource(options.db)!==(localK!==null)||
       (localK!==null&&(formal!==null||authorPair!==null||southOpen!==null||dawnPrivate!==null||localK.authority!==authority)))
@@ -802,6 +804,9 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   const nativeAreas=():readonly Area[]=>activeSouth?[...areas,kiln]:activeWind?[...areas,windpass]:areas;
   let transferring:{actor:string;region:Area;visit:number;to:Area;passage?:Passage;stillCurrent?:()=>boolean}|null=null;
   let releaseSource:(()=>boolean)|undefined;
+  // One selected observation may lend its already proven original native
+  // foot/sample to the same old journal writer, not to another mark or action.
+  let firstWestObservationAttempt:Readonly<{session:S;actor:string;mark:OriginalWestObservationMark;pin:CreekEarlyChapterPin;current:()=>boolean}>|null=null;
   function runtime(r:Area):RoomRuntime {
     return r===dawn?bound!.opening.runtime:r===creek?rt:r===orchard?high!.room:r===kiln?activeSouth!.port.room:activeWind!.port.room;
   }
@@ -1084,6 +1089,11 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   function pinOwnEarlyChapterAction(s:S,a:string,operation:CreekNativeStoryBodyOperation|
       Readonly<{kind:'d2-original-return'|'d2-original-reclaim'|'d3-original-return-rack'}>):CreekEarlyChapterPin|null {
     if(dawnCreekTransactionState(db)!=='idle')return null;
+    const selectedObservation=firstWestObservationAttempt;
+    if(selectedObservation!==null){
+      return formal?.westObserve===true&&formal.westFirst&&selectedObservation.session===s&&selectedObservation.actor===a&&
+        operation.kind==='observe'&&operation.mark===selectedObservation.mark&&selectedObservation.current()&&selectedObservation.pin.current(false)?selectedObservation.pin:null;
+    }
     if((operation.kind==='d2-original-receive'||operation.kind==='d2-original-sluice'||
         (operation.kind==='accept'&&operation.route==='courier'))&&post?.allowsWork()!==true)return null;
     const active=crew(s);
@@ -3145,6 +3155,130 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     })));
     return closedView(previous,true) as T;
   }
+  /** The separately owner-selected first Creek visit may perform only its
+   * two old native observations. The existing root Creek facade stays
+   * read-only; neither a mark nor its receipt is a new writer capability. */
+  type FirstWestObservationReply=Readonly<{status:OriginalWestObservationStatus;
+    readback?:()=>Readonly<{status:OriginalWestObservationStatus}>}>;
+  let firstWestObservationInvoking=false,firstWestObservationHeld:object|null=null,firstWestObservationLatest:object|null=null;
+  const firstWestObservationBlocked=()=>formal?.westObserve===true&&
+    (firstWestObservationInvoking||firstWestObservationHeld!==null);
+  const firstWestObservationStatus=(status:OriginalWestObservationStatus)=>Object.freeze({status});
+  function observeOriginalFormalCreekFirstOwn(s:S,mark:OriginalWestObservationMark):FirstWestObservationReply {
+    const result=firstWestObservationStatus;
+    if(formal?.westFirst!==true||formal.westObserve!==true||(mark!=='downstream'&&mark!=='intake'))return result('denied');
+    if(firstWestObservationHeld!==null||firstWestObservationInvoking)return result('held');
+    firstWestObservationInvoking=true;
+    let attempted:Readonly<{hold:object;reply:FirstWestObservationReply}>|null=null;
+    try{
+      const a=crew(s);
+      if(!a||a.visit!==1||!firstWestScope(a.actorId)||dawnCreekTransactionState(db)!=='idle')return result('denied');
+      const actor=a.actorId,b=bodies.get(actor),member=rt.members.get(actor),state=rt.state,
+        physics=world.physics,grid=world.grid,fluid=world.fluid;
+      if(!b||b.region!==creek||b.visit!==1||!member?.connected||member.userId!==actor||
+          physics.bodies.get(actor)!==b.body)return result('denied');
+      const history=firstWestHistory(actor,creek,1),generation=rt.pinNativeCreekWitnessActor(roomDb,world,actor),
+        writer=writers.pinCreekWitnessWriter(actor,1),file=pinOriginalCreekWitnessFile(db);
+      if(!history||!generation||!writer||!file)return result('denied');
+      const current=()=>{
+        try{
+          const seatNow=crew(s);
+          return formal?.westObserve===true&&seatNow?.actorId===actor&&seatNow.visit===1&&firstWestScope(actor)&&
+            dawnCreekTransactionState(db)==='idle'&&!retired&&!arrivalUnconfirmed&&!placing&&!transferring&&!draining&&
+            canWrite()&&rt.status===RoomStatus.OPEN&&rt.state===state&&rt.members.get(actor)===member&&member.connected&&
+            world.physics===physics&&world.grid===grid&&world.fluid===fluid&&bodies.get(actor)===b&&
+            physics.bodies.get(actor)===b.body&&generation()&&history()&&writer(false)&&file(false)&&
+            exactCreekWitnessInstallation()&&dawnCreekTransactionState(db)==='idle';
+        }catch{return false;}
+      };
+      // A current owner callback must not silently alter a row after the
+      // pure native reader. Guard the whole caller tail, not just that reader.
+      const stamp=()=>{
+        try{
+          if(dawnCreekTransactionState(db)!=='idle'||db.isTransactionActive?.()!==false||
+              readOriginalNodeSqliteNativeTransactionActive(db)!==false)return null;
+          const data=db.get('PRAGMA main.data_version',[])?.data_version,
+            schema=db.get('PRAGMA main.schema_version',[])?.schema_version,
+            changes=db.get('SELECT total_changes() AS total_changes',[])?.total_changes;
+          if(![data,schema,changes].every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)||
+              dawnCreekTransactionState(db)!=='idle'||readOriginalNodeSqliteNativeTransactionActive(db)!==false)return null;
+          return JSON.stringify([data,schema,changes]);
+        }catch{return null;}
+      };
+      const readReceipt=(lastPure?:()=>boolean)=>{
+        if(!current())return null;
+        const before=stamp();
+        if(before===null)return null;
+        const receipt=bridge.creek.readOwnCommittedEarlyObservation(s,mark);
+        return receipt!==null&&current()&&(!lastPure||lastPure())&&stamp()===before?
+          Object.freeze({receipt,stamp:before}):null;
+      };
+      const priorRead=readReceipt(),prior=priorRead?.receipt;
+      if(!prior)return result('denied');
+      const sameSample=(x:readonly[number,number],y:readonly[number,number])=>x[0]===y[0]&&x[1]===y[1];
+      if(prior.status==='recorded'){
+        // No new native observation is invoked for an already saved mark.
+        const identity=Object.freeze({});firstWestObservationLatest=identity;
+        const readback=()=>{
+          if(firstWestObservationLatest!==identity)return result('held');
+          const record=readReceipt()?.receipt;
+          if(record?.status!=='recorded'||!sameSample(record.sample,prior.sample)){
+            firstWestObservationHeld=identity;return result('held');
+          }
+          if(firstWestObservationHeld===identity)firstWestObservationHeld=null;
+          return result('already-recorded');
+        };
+        return Object.freeze({status:'already-recorded' as const,readback});
+      }
+      const operation=Object.freeze({kind:'observe' as const,mark}),pin=pinOwnEarlyChapterAction(s,actor,operation),
+        sample=pin?.sample;
+      const site=mark==='downstream'?CREEK_BAY_GRAYBOX.nodes.find(n=>n.id==='fork-bay'&&n.domain==='public')?.at:
+        CREEK_BAY_GRAYBOX.water.inlet.at;
+      const radius=mark==='downstream'?2.5:3;
+      if(!pin||pin.visit!==1||!sample||!site||!sample.every(n=>Number.isSafeInteger(n)&&n>=0)||
+          (mark==='intake'&&sample[0]<=0)||Math.hypot(pin.position.x-site[0]-.5,pin.position.y-site[1]-.5)>radius||
+          !pin.current(false)||!current())return result('denied');
+      // Ensure this same old source is still absent at the actual preflight.
+      // The bridge then receives the original same native pin in the old
+      // observation transaction, even if a synchronous host callback intervenes.
+      const preflight=readReceipt(()=>pin.current(false));
+      if(preflight?.receipt.status!=='absent')return result('denied');
+      const expected=Object.freeze([sample[0],sample[1]] as const),attempt=Object.freeze({session:s,actor,mark,pin,
+        current:()=>current()&&stamp()===preflight.stamp});
+      let known:'recorded'|'not-recorded'|null=null;
+      const hold=Object.freeze({}),readback=()=>{
+        if(firstWestObservationLatest!==hold)return result('held');
+        const record=readReceipt()?.receipt;
+        const status:OriginalWestObservationStatus=record?.status==='absent'?'not-recorded':
+          record?.status==='recorded'&&sameSample(record.sample,expected)?'recorded':'held';
+        // Once this exact attempted request has a definite native result,
+        // a later conflicting row never reinterprets it as the opposite.
+        if(status==='held'||known!==null&&known!==status){firstWestObservationHeld=hold;return result('held');}
+        known=status;
+        if(firstWestObservationHeld===hold)firstWestObservationHeld=null;
+        return result(status);
+      };
+      const heldReply=Object.freeze({status:'held' as const,readback});
+      attempted=Object.freeze({hold,reply:heldReply});firstWestObservationLatest=hold;
+      firstWestObservationAttempt=attempt;
+      let accepted=false;
+      try{
+        const observed=bridge.creek.observe(s,mark);
+        accepted=observed.status==='own-creek-journal'&&
+          (mark==='downstream'?observed.conditions.downstreamSeen:observed.conditions.intakeSeen);
+      }catch{/* A thrown old write is not a refusal, leave the exact receipt to readback. */}
+      finally{firstWestObservationAttempt=null;}
+      const read=readback();
+      if(read.status==='not-recorded'||(read.status==='recorded'&&accepted))
+        return Object.freeze({status:read.status,readback});
+      firstWestObservationHeld=hold;
+      return heldReply;
+    }catch{
+      if(attempted===null)return result('denied');
+      firstWestObservationHeld=attempted.hold;return attempted.reply;
+    }
+    finally{firstWestObservationAttempt=null;firstWestObservationInvoking=false;}
+  }
   function crossOwnCore(s:S,request:unknown,firstWest:boolean){
       if(placing||transferring||kDrySealInvoking||windLoop?.blocked()||southLoop?.blocked())return deny('transfer-in-progress');
       const hold=bridge.unconfirmedCrossing();
@@ -3477,9 +3611,11 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     },
     crossOwn:(s:S,request:unknown)=>formal?.westFirst===true?deny('selected-original-west-carrier-only'):crossOwnCore(s,request,false),
     ...(formal?.westFirst===true?{
-      crossOriginalFormalWestFirstOwn:(s:S,request:unknown)=>crossOwnCore(s,request,true),
+      crossOriginalFormalWestFirstOwn:(s:S,request:unknown)=>firstWestObservationBlocked()?
+        deny('selected-original-creek-observation-pending'):crossOwnCore(s,request,true),
       pinOriginalWestFirstRetainedVisit:(actor:string,region:typeof dawn|typeof creek,visit:number)=>firstWestHistory(actor,region,visit),
     }:{}),
+    ...(formal?.westFirst===true&&formal.westObserve===true?{observeOriginalFormalCreekFirstOwn}:{}),
     /** Same request, held installation only. Do not retry the crossing. */
     reconcileCrossing(s:S,request:unknown){
       const p=pending;
@@ -3507,7 +3643,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       const unavailable=()=>Object.freeze({status:'unavailable' as const});
       const unknown=()=>Object.freeze({status:'unknown' as const});
       const owner=formal?.owner,actor=a.actorId,visit=a.visit,region=a.region;
-      if(!owner||actor!==ownerId||(region!==dawn&&region!==creek)||!Number.isSafeInteger(visit)||visit<0||
+      if(firstWestObservationBlocked()||!owner||actor!==ownerId||(region!==dawn&&region!==creek)||!Number.isSafeInteger(visit)||visit<0||
           !same(a,domain)||!local()||!orchardChapterIdle()||draining||retired||pending||arrivalUnconfirmed||
           kDrySealInvoking||dawnCreekTransactionState(db)!=='idle')return unavailable();
       let invoked=false;
@@ -3584,6 +3720,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     /** Server-only cleanup of a known visit, including committed but not yet
      * rebound arrivals. A dropped transport has no gameplay authority here. */
     settleDetached(actor:string,region:Area,visit:number,mode:'grace'|'revoked'){
+      if(firstWestObservationBlocked()&&actor===ownerId&&region===creek&&visit===1)return false;
       if(!orchardChapterIdle()||kDrySealInvoking||(mode!=='grace'&&mode!=='revoked'))return false;
       if(millWorkHeld&&(mode!=='revoked'||region!==orchard||!revokedWriter(actor,region,visit)||
          !production?.settleRevoked(actor,visit)))return false;
@@ -3601,7 +3738,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         mode==='revoked',mode);
     },
     moveOwn(s:S,move:Parameters<RoomRuntime['applyMove']>[1]){
-      if(!orchardChapterIdle()||placing||transferring||kDrySealInvoking||windLoop?.blocked()||southLoop?.blocked())return null;
+      if(firstWestObservationBlocked()||!orchardChapterIdle()||placing||transferring||kDrySealInvoking||windLoop?.blocked()||southLoop?.blocked())return null;
       // W0 and K0 hold real return feet. Neither stands in for a new local walk.
       const a=seat(s);return a&&a.region!==windpass&&a.region!==kiln&&orchardChapterIdle()?runtime(a.region).applyMove(a.actorId,move):null;
     },
@@ -3762,7 +3899,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     })),
     advance() {
       // Room steps also save current bodies and bags in the background.
-      if(authorPair!==null&&!orchardChapterIdle())return false;
+      if(firstWestObservationBlocked()||(authorPair!==null&&!orchardChapterIdle()))return false;
       if(draining||placing||transferring||kDrySealInvoking||windLoop?.blocked()||southLoop?.blocked()||
           bridge.unconfirmedCrossing()!==null||!validSave())return false;
       // Keep the original Creek retreat in the saved frame while the only
