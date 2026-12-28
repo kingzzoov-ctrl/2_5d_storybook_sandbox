@@ -716,7 +716,7 @@ test('FND275-16 源码:inventoryOf 经批量口 itemNamesOf 取名、单件口 i
   const code = strip(raw);
   const bad = importSpecifiers(raw).filter((s) => /(^|\/)alchemy\//.test(s));
   eq(bad, [], '★ room.ts 的 import 里不许出现 alchemy/**(net → alchemy 边不新增)');
-  const body = blockAfter(code, 'inventoryOf(userId: string)', '| null {');
+  const body = blockAfter(code, 'inventoryOf(userId: string', '| null {');
   eq(/namer\?\.itemNamesOf\?\.\(oddIds\)/.test(body), true, '★ inventoryOf 把整批奇物 id 一次交给端口的 itemNamesOf');
   eq(/namer\?\.itemNameOf\?\.\(id\)/.test(body), true, '单件口 itemNameOf 仍在(手搓端口的回退)');
   eq(/const key = oddIds\.join\(','\)/.test(body), true, '★ 缓存键 = 排序后的奇物 id 串,没变');

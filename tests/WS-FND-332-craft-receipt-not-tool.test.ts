@@ -157,7 +157,10 @@ test('FND332-10 main.ts 最小接线:仍只有 1 个 ActionEntry;构造时带语
   const code = strip(src('client/src/main.ts'));
   eq(count(code, 'new ActionEntry('), 1, '只有一个 ActionEntry(216 钉着)');
   const i = code.indexOf('new ActionEntry(');
-  const stmt = code.slice(i, code.indexOf(';', i));
+  /* 按括号配对取整条构造语句:端口对象里有带分号的函数体,按第一个分号截会把末尾的语境读口截掉。 */
+  let end = i + 'new ActionEntry('.length;
+  for (let depth = 1; depth > 0 && end < code.length; end += 1) depth += code[end] === '(' ? 1 : code[end] === ')' ? -1 : 0;
+  const stmt = code.slice(i, end);
   /* 端口对象现在先存成 nativeActionPorts 再展开(睡觉动作要在手机端绕一道),来源仍须是 sessionPorts。 */
   ok(/const nativeActionPorts = sessionPorts\(\(\) => session\);/.test(code) && stmt.includes('...nativeActionPorts,'), `构造仍用 sessionPorts(() => session):${stmt}`);
   ok(/mainlineView\??\.step/.test(stmt), `语境读口读 mainlineView 的 step:${stmt}`);
