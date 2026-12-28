@@ -1349,7 +1349,8 @@ export function createNpcLive(
 
   // The two actual occupants of a bunk may have identical coordinates.
   // Only the child's own original birth and live body may hold this ticket.
-  // The grown child, old unmarked rows, and FAR still use their old port.
+  // The grown child, old unmarked rows, and FAR still use their old port;
+  // a positively known hot-grown near alias may not consume this live ticket.
   function currentBornChildGatherSeat(npcId: string, x: number, y: number, bornAtMs: number): string | null {
     const current = () => {
       const body = kidSim.activeBodyOf(npcId);
@@ -1380,6 +1381,52 @@ export function createNpcLive(
       return scanner.harvestCurrent(npcId, resourceId, clockMs, seat);
     },
   };
+
+  /** The old grown child's gather port still selects and harvests as before.
+   * This reads only a different, actually current original child's ticket.
+   * A known mismatch rejects the old alias; uncertainty is the old path. */
+  function rejectsWrongBornAdultGather(npcId: string, x: number, y: number, bornAtMs: number, resourceId?: string): boolean {
+    if (!ordinaryFile || !originalIncumbentHuntSource || nativeDialogue === undefined ||
+        craftConn === undefined || scanner === null || scanner.hasCurrentOriginalReservation === undefined) return false;
+    try {
+      const nowMs = clockMs;
+      const otherAtPoint = resourceId === undefined ? askerIn(() => kidSim.agentViews())(x, y) : null;
+      if (resourceId === undefined && (otherAtPoint === null || otherAtPoint === npcId)) return false;
+      const currentAdult = () => {
+        const body = kidSim.hotAdultBirthBodyOf(roomId, npcId), active = kidSim.activeBodyOf(npcId);
+        return Number.isFinite(nowMs) && clockMs === nowMs && !nativeJamWriteHeld && !health.failing &&
+          craftOwner?.() === true && kidRoster.has(npcId) && !roster.has(npcId) &&
+          body !== null && active !== null && body.npcId === npcId && active.npcId === npcId &&
+          body.stage === 'ADULT' && active.stage === 'ADULT' &&
+          body.x === x && body.y === y && active.x === x && active.y === y;
+      };
+      const tickets = scanner.reservations().filter(ticket => ticket.owner !== npcId && ticket.untilMs > nowMs &&
+        (resourceId === undefined ? ticket.owner === otherAtPoint : ticket.resourceId === resourceId));
+      if (tickets.length === 0 || !currentAdult() || canReadHotCraft?.() !== true ||
+          !confirmsOriginalOrdinaryBornHotWork(base, craftConn, roomId, npcId, bornAtMs, false) ||
+          !currentAdult() || canReadHotCraft?.() !== true) return false;
+      for (const ticket of tickets) {
+        const child = kidSim.activeBodyOf(ticket.owner);
+        if (!child || child.npcId !== ticket.owner || child.stage !== 'CHILD' ||
+            (resourceId === undefined && (child.x !== x || child.y !== y))) continue;
+        const row = base.getNpc(ticket.owner);
+        if (!row || row.npcId !== ticket.owner || row.roomId !== roomId || row.stage !== 'CHILD') continue;
+        const birth = readForwardResidentBirth(row);
+        if (!birth || birth.roomId !== roomId || birth.birthNpcId !== ticket.owner) continue;
+        const seat = currentBornChildGatherSeat(ticket.owner, child.x, child.y, birth.bornAtMs);
+        if (seat === null || !scanner.hasCurrentOriginalReservation(ticket.owner, ticket.resourceId, nowMs, seat) ||
+            !currentAdult() || canReadHotCraft?.() !== true) continue;
+        // At query time the very same old coordinate alias must still be
+        // this child. At contact the same existing typed ticket must still
+        // protect the actual requested cell, not a historical reservation.
+        if ((resourceId !== undefined || askerIn(() => kidSim.agentViews())(x, y) === ticket.owner) &&
+            currentBornChildGatherSeat(ticket.owner, child.x, child.y, birth.bornAtMs) === seat &&
+            scanner.hasCurrentOriginalReservation(ticket.owner, ticket.resourceId, nowMs, seat) &&
+            currentAdult()) return true;
+      }
+    } catch { /* Unknown source or ticket keeps the original grown-child port. */ }
+    return false;
+  }
 
   // Only the same existing self-open ordinary Node file. Load proof can
   // precede the attachment during boot; the old exit proof below still
@@ -1437,6 +1484,9 @@ export function createNpcLive(
     ...portOf(askerIn(() => kidSim.agentViews())),
     ...(nativeDialogue !== undefined && craftConn !== undefined && hasOriginalNodeSqliteAdapter(craftConn) ? {
       bornChildGather,
+    } : {}),
+    ...(ordinaryFile && originalIncumbentHuntSource && nativeDialogue !== undefined ? {
+      rejectsWrongBornAdultGather,
     } : {}),
   }, {
     leashAll: true,
