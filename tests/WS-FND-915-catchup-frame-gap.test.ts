@@ -71,6 +71,21 @@ const UNDER_CAP_STALL = Array.from({ length: 3 * SPEED_WINDOW_TICKS }, (_, f) =>
 
 test('FND915-7 ★ 停顿 240 毫秒再连补 7 帧:正常走路无违规', () => clean('stall240', UNDER_CAP_STALL));
 
+/**
+ * 服务器整体偏慢:长间隔后跟一帧补跑,平均每帧 1.5 个帧长。客户端按墙钟走,每个服务端帧就走 1.5 步。
+ * 只拿帧长当分母下限时,补跑帧会把分母压回帧长,正常走路读成 1.5 倍速;取窗口平均才不会。
+ */
+const SLOW_WITH_CATCHUP = [3 * FRAME_MS - 1, 1];
+
+test('FND915-9 ★ 服务器偏慢还夹着补跑帧:按墙钟正常走路无违规', () => {
+  const v = violationsOf('slow', SLOW_WITH_CATCHUP, 1.5);
+  ok(v.length === 0, `应无违规,实际 ${v.length} 条,首条:${v[0]?.detail}`);
+});
+
+test('FND915-10 同一节拍下按墙钟两倍速照样被拦', () => {
+  ok(violationsOf('slowcheat', SLOW_WITH_CATCHUP, 3).length > 0, '两倍速必须留下违规记录');
+});
+
 const wired = assemble({ roomId: 'r_fnd915_wire', ownerId: 'u_o', sizeCells: 24, mobs: false }).runtime;
 const srv = await startWsServer({ port: 0, loopbackOnly: true, room: wired as never, frameMs: 20 });
 const wiredMs = wired.broadcastFrameMs;
