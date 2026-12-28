@@ -220,6 +220,8 @@ export interface EntryInputs {
    */
   /** `BREED_TAME` 的参数(`op` + `petId`,以及各分支需要的字段)。 */
   breedTame?(): BreedTameInput;
+  /** Only the trusted original physical key 1 provider may pass its local current view. */
+  physicalFeedViewBlock?(input: BreedTameInput): string | null;
   /** `BUY_ITEM` 的参数(`itemId` + `qty`)。 */
   buyItem?(): BuyItemInput;
   /** `USE_ALCHEMY_FURNACE` 的参数(`itemId`)。 */
@@ -382,7 +384,11 @@ export function createActionBinding(opts: {
           if (ev.repeat === true) return;
         }
       }
-      const outcome = handleKey(ev.key);
+      const physicalFeed = ev.isTrusted === true && ev.key.toLowerCase() === '1' &&
+        HOTBAR_KEYS['1']?.slot === 'breedTame' && inputs.physicalFeedViewBlock !== undefined;
+      const outcome = physicalFeed
+        ? entry.breedTame(inputs.breedTame?.() ?? {}, inputs.physicalFeedViewBlock)
+        : handleKey(ev.key);
       /* 只在**真的发了**的时候吞掉默认行为:
          未连接 / 参数不全时不该顺手把浏览器快捷键也吃掉(那会让人以为"键坏了")。 */
       if (outcome !== null && outcome.sent) ev.preventDefault();
