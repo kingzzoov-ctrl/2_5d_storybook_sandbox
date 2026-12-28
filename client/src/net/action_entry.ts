@@ -98,6 +98,8 @@ export interface ActionPorts {
   canSend(): boolean;
   /** 仅采集在造包前读这一拍，不保存玩家输入。缺省保持普通动作入口。 */
   gatherViewBlock?(input: GatherInput): GatherViewBlock | null;
+  /** Original seed-only local foot view; component payloads retain the ordinary path. */
+  seedSowViewBlock?(input: PlaceAutomationInput): string | null;
   /** Optional local alchemy gate. Only a real send calls the approval's onSent. */
   alchemySendGate?(request: Readonly<ActionRequest>): AlchemySendGate | null;
 }
@@ -1210,7 +1212,15 @@ export class ActionEntry {
 
   /** 落一件自动化件(`kind`)/ 播一颗种子(`itemId`)到某一格。 */
   placeAutomation(input: PlaceAutomationInput = {}): EntryOutcome {
-    return this.submit(placeAutomationRequest(input));
+    const built = placeAutomationRequest(input);
+    if (built.ok && input.kind === undefined && typeof input.itemId === 'number') {
+      const status = this.ports.seedSowViewBlock?.(input);
+      if (status != null) {
+        this.statusText = status;
+        return { sent: false, code: 'WAITING_FOR_VIEW', status, request: null };
+      }
+    }
+    return this.submit(built);
   }
 
   /**
