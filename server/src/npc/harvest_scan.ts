@@ -124,6 +124,9 @@ export interface HarvestScanner {
   harvest(resourceId: string, protectKnownPlaced?: true): ItemStack | null;
   /** The original ordinary seat must currently hold exactly this actual cell. */
   harvestCurrent(owner: string, resourceId: string, nowMs: number, originalSeat: string, protectKnownPlaced?: true): HarvestSettlement;
+  /** Read only: exact live ticket and still qualifying original cell. Never
+   * expires, creates, transfers or releases anybody's reservation. */
+  hasCurrentOriginalReservation?(owner: string, resourceId: string, nowMs: number, originalSeat: string): boolean;
   /** 以 (x, y) 为心、`maxDist` 以内的合格格数(不看预订):量保护半径用。 */
   poolSize(x: number, y: number, maxDist: number): number;
   /** 当前预订表(按 (y, x) 排序的副本)。 */
@@ -243,6 +246,13 @@ export function createHarvestScanner(read: HarvestRead, opts: { keepoutRadius?: 
       if (mine === undefined || mine.originalSeat !== originalSeat || idOf(mine.cx, mine.cy) !== resourceId ||
           !Number.isFinite(nowMs) || mine.untilMs <= nowMs) return { kind: 'no-current-reservation' };
       return { kind: 'attempted', item: takeResource(resourceId,protectKnownPlaced) };
+    },
+
+    hasCurrentOriginalReservation(owner, resourceId, nowMs, originalSeat) {
+      const mine = held.get(owner);
+      return mine !== undefined && mine.originalSeat === originalSeat && idOf(mine.cx, mine.cy) === resourceId &&
+        Number.isFinite(nowMs) && mine.untilMs > nowMs &&
+        candidateObj(mine.cx, mine.cy, read.townCenter()) !== 0;
     },
 
     poolSize(x, y, maxDist) {
