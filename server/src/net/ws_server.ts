@@ -2226,6 +2226,16 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
           closeRejected(c, 1003, '文本上行不是合法 JSON');
           return;
         }
+        // A decoded JSON null is not a message and cannot reach the old
+        // property-based dispatch. Reject only this non-message on its own
+        // physical connection using the established malformed-text cleanup.
+        if (parsed === null) {
+          uplinkRejected += 1;
+          lastParseError = '文本上行缺少消息对象';
+          log('uplink', '文本上行缺少消息对象 ⇒ 关连接(1003)');
+          closeRejected(c, 1003, '文本上行缺少消息对象');
+          return;
+        }
         /* ★ 2026-11-14:文本上行**不再一律当 hello** —— 新增移动意图(`t:'move'`)。
            ⚠️ 判据只看 `t`,其余(含 `t` 缺席)**仍按 hello** ——
               客户端的 hello 帧历史上不带 `t` 也能工作,不能因为加了一条新分支
