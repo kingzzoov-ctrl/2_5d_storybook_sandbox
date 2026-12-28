@@ -470,6 +470,8 @@
 > 上轮子项交接｜[#706](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/706) 低沟尺只记原一段训练和原本岸往返；不领件、不接实际章节。 仅静审，未运行。
 
 > **普通重连子项已合**｜[#634](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/634) 只把当前实时连接已解码落地的块用到普通移动预测，未到块仍是原占位，不读旧显示地形来判。点选、离线和权威位移保持。仅静审，未运行。
+>
+> [#1118](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1118) 同一当前真连接预测选择的读源也用于原量化起点修正，避免旧显示块影响碰撞前的原坐标修正；未到块原占位、显示、点选、原规则与权威不变。仅源码复核。
 
 > 13:30 交接：普通连接本代移动预测已合 #634。 未运行测试。
 
