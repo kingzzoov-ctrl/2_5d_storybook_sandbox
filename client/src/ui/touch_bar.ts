@@ -23,7 +23,7 @@
  * ```
  */
 
-import type { PanelRect } from './panel_layout.ts';
+import { layoutInventoryPanel, layoutRecipePanel, type PanelRect } from './panel_layout.ts';
 import { fitPanelRect } from './panel_layout.ts';
 import { inRect } from './panel_hit.ts';
 import { PANEL_KEYS, PANEL_LABEL } from './panel_keys.ts';
@@ -164,6 +164,77 @@ export function layoutTouchBar(
   };
 }
 
+/**
+ * 横着拿时给打开的面板让位(G105 第 4 步)。
+ *
+ * 一横排按钮固定在右上角,背包、配方面板打开后标题和分类标签会被它盖住(2026-12-28 568×320 实拍)。
+ * 只在横屏且确实相交时改排:挪到面板左右两侧较宽的一边,一排放不下就折成几列。
+ * 两侧都放不下时(配方界面的详情框和背包格子几乎占满整个宽度)只留「关」,放在 `avoid` 的右上角,
+ * 其余按钮收起:那一角是格子标题行的空处,分类标签从它下面开始。
+ * 竖屏、不相交时原样返回。画法与点按判定必须取同一份结果,否则按钮挪了、命中还留在原处。
+ */
+export function layoutTouchBarClearOf(
+  viewportW: number,
+  viewportH: number,
+  avoid: readonly PanelRect[],
+  buttons: readonly TouchButton[] = touchButtons(),
+): TouchBarLayout {
+  const base = layoutTouchBar(viewportW, viewportH, buttons);
+  if (viewportW <= viewportH) return base;
+  const b = base.bar;
+  /* 逐块判相交:平板上详情框和格子一上一下离得远,按外接矩形判会误以为压住了。 */
+  const hit = avoid.filter((r) => b.x < r.x + r.w && b.x + b.w > r.x
+    && b.y < r.y + r.h && b.y + b.h > r.y);
+  if (hit.length === 0) return base;
+  const leftSpace = Math.min(...avoid.map((r) => r.x)) - TOUCH_BAR_MARGIN_PX - TOUCH_BUTTON_GAP_PX;
+  const rightSpace = viewportW - Math.max(...avoid.map((r) => r.x + r.w))
+    - TOUCH_BAR_MARGIN_PX - TOUCH_BUTTON_GAP_PX;
+  const step = TOUCH_BUTTON_SIZE_PX + TOUCH_BUTTON_GAP_PX;
+  const cols = Math.min(
+    buttons.length,
+    Math.floor((Math.max(leftSpace, rightSpace) + TOUCH_BUTTON_GAP_PX) / step),
+  );
+  const w = cols * step - TOUCH_BUTTON_GAP_PX;
+  const h = Math.ceil(buttons.length / cols) * step - TOUCH_BUTTON_GAP_PX;
+  if (cols < 1 || h + TOUCH_BAR_MARGIN_PX > viewportH) {
+    const close = buttons.find((button) => button.id === 'close');
+    if (close === undefined) return base;
+    const corner = hit.reduce((best, r) => (r.x + r.w > best.x + best.w ? r : best));
+    const rect = {
+      x: corner.x + corner.w - TOUCH_BUTTON_SIZE_PX,
+      y: corner.y,
+      w: TOUCH_BUTTON_SIZE_PX,
+      h: TOUCH_BUTTON_SIZE_PX,
+    };
+    return {
+      bar: rect,
+      buttons: [{ id: close.id, rect }],
+      buttonW: TOUCH_BUTTON_SIZE_PX,
+      buttonH: TOUCH_BUTTON_SIZE_PX,
+      comfortable: true,
+      clipped: false,
+    };
+  }
+  const x = rightSpace >= leftSpace ? viewportW - TOUCH_BAR_MARGIN_PX - w : TOUCH_BAR_MARGIN_PX;
+  const y = TOUCH_BAR_MARGIN_PX;
+  return {
+    bar: { x, y, w, h },
+    buttons: buttons.map((button, i) => ({
+      id: button.id,
+      rect: {
+        x: x + (i % cols) * step,
+        y: y + Math.floor(i / cols) * step,
+        w: TOUCH_BUTTON_SIZE_PX,
+        h: TOUCH_BUTTON_SIZE_PX,
+      },
+    })),
+    buttonW: TOUCH_BUTTON_SIZE_PX,
+    buttonH: TOUCH_BUTTON_SIZE_PX,
+    comfortable: true,
+    clipped: false,
+  };
+}
+
 /** 命中了哪个按钮(`null` = 没命中) */
 export function hitTouchBar(L: TouchBarLayout, px: number, py: number): TouchButtonId | null {
   for (const b of L.buttons) {
@@ -221,7 +292,16 @@ export class TouchBar {
   /** 当前视口下的布局(未挂载时 `null`) */
   layoutNow(): TouchBarLayout | null {
     if (this.layer === null) return null;
-    return layoutTouchBar(this.view?.innerWidth ?? 0, this.view?.innerHeight ?? 0, this.buttons);
+    return this.layoutFor(this.view?.innerWidth ?? 0, this.view?.innerHeight ?? 0);
+  }
+
+  /** 画法与点按判定共用的布局:背包、配方面板开着时给它让位(`layoutTouchBarClearOf`)。 */
+  private layoutFor(vw: number, vh: number): TouchBarLayout {
+    /* 让位只看面板的左右和顶边,配方面板给 1 行就够。 */
+    const avoid = this.activePanel === UiPanel.INVENTORY ? [layoutInventoryPanel(vw, vh).panel]
+      : this.activePanel === UiPanel.RECIPE_TREE
+        ? [layoutRecipePanel(vw, vh, 1).panel, layoutInventoryPanel(vw, vh).panel] : [];
+    return layoutTouchBarClearOf(vw, vh, avoid, this.buttons);
   }
 
   mount(el: HTMLElement): void {
@@ -281,8 +361,9 @@ export class TouchBar {
     return L === null ? null : hitTouchBar(L, px, py);
   }
 
-  /** 高亮"当前打开的面板"(玩家一眼能看出按哪个会关掉) —— ⚠️ 只改颜色,见下面的注释 */
+  /** 高亮"当前打开的面板"(玩家一眼能看出按哪个会关掉) —— ⚠️ 样式只改颜色(见下面的注释),面板换了再按布局重摆一次 */
   setActivePanel(panel: UiPanel): void {
+    const changed = panel !== this.activePanel;
     this.activePanel = panel;
     for (const { id, el } of this.els) {
       const on = id === `panel:${panel}`;
@@ -293,6 +374,7 @@ export class TouchBar {
       el.style.background = on ? 'rgba(168, 240, 200, 0.24)' : 'rgba(18, 24, 38, 0.82)';
       el.style.borderColor = on ? 'rgba(168, 240, 200, 0.75)' : 'rgba(120, 150, 210, 0.34)';
     }
+    if (changed) this.relayout();
   }
 
   get active(): UiPanel {
@@ -310,10 +392,11 @@ export class TouchBar {
        (实测:7 个按钮 rect 全 `[0,0,15,15]`,手机上等于一个都按不到)。
        ⇒ 0 / 非有限一律跳过,等有效视口再摆(`mount()` 里补了一帧 rAF 与 orientationchange)。 */
     if (!Number.isFinite(vw) || !Number.isFinite(vh) || vw <= 0 || vh <= 0) return;
-    const L = layoutTouchBar(vw, vh, this.buttons);
-    for (let i = 0; i < this.els.length; i += 1) {
-      const r = L.buttons[i]?.rect;
-      const el = this.els[i]!.el;
+    const L = this.layoutFor(vw, vh);
+    for (const { id, el } of this.els) {
+      const r = L.buttons.find((button) => button.id === id)?.rect;
+      /* 让位布局可能只剩「关」:没排到的钮藏起来。用 visibility,不动 cssText 里的 display。 */
+      el.style.visibility = r === undefined ? 'hidden' : 'visible';
       if (r === undefined) continue;
       el.style.width = `${r.w}px`;
       el.style.height = `${r.h}px`;

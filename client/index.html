@@ -192,6 +192,19 @@
   body.bag-open #bounty_entry,
   body.bag-open [data-action-key="e"],
   body.bag-open [data-action-key="f"] { display: none !important; }
+  /* ★ WS-FND-913:配方面板开着时背包同屏可点,右侧动作钮、快捷栏、「炼」「悬」照样让开。 */
+  body.recipe-open #touch_actions,
+  body.recipe-open #gh_hotbar,
+  body.recipe-open #gh_dismantle,
+  body.recipe-open #alchemy_entry,
+  body.recipe-open #bounty_entry,
+  body.recipe-open [data-action-key="e"],
+  body.recipe-open [data-action-key="f"] { display: none !important; }
+  /* 手机横着拿时三张状态卡也压在面板上,一并收起,关掉面板即恢复;竖着拿时碰不到,不收。 */
+  @media (pointer: coarse) and (max-height: 500px) {
+    body.bag-open #gh_me, body.bag-open #gh_target, body.bag-open #mainline_line,
+    body.recipe-open #gh_me, body.recipe-open #gh_target, body.recipe-open #mainline_line { display: none !important; }
+  }
 </style>
 </head>
 <body>

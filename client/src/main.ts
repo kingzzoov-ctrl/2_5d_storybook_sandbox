@@ -3276,6 +3276,8 @@ function main(): void {
         /* ★ WS-FND-906:手机上背包摊开时,右侧动作钮和快捷栏压着格子 ⇒ 让开(样式在 `index.html`)。
            开关背包的钮在 `#touch_bar` 里,不受影响。 */
         document.body.classList.toggle('bag-open', coarsePointer && panel === UiPanel.INVENTORY);
+        /* ★ WS-FND-913:配方面板开着时背包同屏可点,手机上同样让开。 */
+        document.body.classList.toggle('recipe-open', coarsePointer && panel === UiPanel.RECIPE_TREE);
       } catch (e) {
         /* ⚠️ 读数失败**不许**把 HUD 打崩:如实写一句并留着上一帧的值。 */
         atlasNote = `图集 状态读不到(handle.summary 抛错:${(e as Error).message})`;
