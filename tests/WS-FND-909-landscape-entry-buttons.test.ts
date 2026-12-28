@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 
 const read = (p: string): string => readFileSync(new URL(p, import.meta.url), 'utf8');
-const HTML = read('../client/index.html').replace(/\/\*[\s\S]*?\*\//g, ' ');
+const HTML = read('../client/index.html');
 const SIZE = 56;
 
 /** 浮钮的内联定位:源码里 `const S_ENTRY` 起头那段的 right / bottom。 */
@@ -28,7 +28,10 @@ const ENTRIES = {
 };
 type Id = keyof typeof ENTRIES;
 
-const MEDIA = [...HTML.matchAll(/@media([^{]+)\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)]
+/* 先剥网页注释和样式注释再取段:注释掉的规则不算生效。 */
+const stripComments = (s: string): string => s.replace(/<!--[\s\S]*?-->/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ');
+const LIVE = stripComments(HTML);
+const MEDIA = [...LIVE.matchAll(/@media([^{]+)\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)]
   .map((m) => ({ query: m[1]!.trim(), inner: m[2]! }));
 
 /** 本判据量的就是触屏;别的条件直接报错,不猜。 */
