@@ -8,6 +8,11 @@ export const ORIGINAL_WEST_ROUND_TRIP='original-formal-own-west-first-roundtrip@
 export const ORIGINAL_WEST_SCENE='original-formal-own-west-scene@1' as const;
 export const ORIGINAL_WEST_INPUT='original-formal-own-west-input@1' as const;
 export const ORIGINAL_WEST_RESULT='original-formal-own-west-result@1' as const;
+/** A separate, explicitly selected two-observation edition. This is a data label, never authority. */
+export const ORIGINAL_CREEK_FIRST_OBSERVATIONS='original-formal-own-creek-first-observations@1' as const;
+export const ORIGINAL_WEST_OBSERVATION_RESULT='original-formal-own-west-observation-result@1' as const;
+export type OriginalWestObservationMark='downstream'|'intake';
+export type OriginalWestObservationStatus='recorded'|'already-recorded'|'not-recorded'|'denied'|'held';
 export type OriginalWestRoundTripLocation=Readonly<{region:'dawn-town';visit:0|2}|{region:'creek-bay';visit:1}>;
 type Point=Readonly<{x:number;y:number}>;
 export type OriginalWestRoundTripScene=Readonly<{
@@ -23,20 +28,26 @@ type BaseInput=Readonly<{type:typeof ORIGINAL_WEST_INPUT;viewEpoch:string;seq:nu
 export type OriginalWestRoundTripInput=BaseInput&(
   Readonly<{op:'move';direction:'up'|'right'|'down'|'left'}>|
   Readonly<{op:'cross'}>|
-  Readonly<{op:'reconcile';priorRef:string}>);
+  Readonly<{op:'reconcile';priorRef:string}>|
+  Readonly<{op:'observe';mark:OriginalWestObservationMark}>|
+  Readonly<{op:'observe-readback';mark:OriginalWestObservationMark;priorRef:string}>);
 export type OriginalWestRoundTripAck=Readonly<{
   ref:string;seq:number;outcome:'applied'|'blocked'|'not-ready'|'unavailable'|'denied';
 }>;
 export type OriginalWestRoundTripFrame=Readonly<{
   type:typeof ORIGINAL_WEST_SCENE;viewEpoch:string;seq:number;
   current:OriginalWestRoundTripScene;ownChapter:OriginalFirstChapterView|null;ack:OriginalWestRoundTripAck|null;
+  observationEdition?:typeof ORIGINAL_CREEK_FIRST_OBSERVATIONS;
 }>;
 type Terminal=Readonly<{type:typeof ORIGINAL_WEST_RESULT;viewEpoch:string;seq:number;ref:string;from:OriginalWestRoundTripLocation}>;
 export type OriginalWestRoundTripResult=Terminal&(
   Readonly<{status:'crossed';to:OriginalWestRoundTripLocation}>|
   Readonly<{status:'held'|'not-crossed'}>);
+export type OriginalWestObservationResult=Readonly<{type:typeof ORIGINAL_WEST_OBSERVATION_RESULT;
+  viewEpoch:string;seq:number;ref:string;mark:OriginalWestObservationMark;status:OriginalWestObservationStatus}>;
 export type OriginalWestRoundTripOutput=Readonly<{kind:'frames';frames:readonly [OriginalWestRoundTripFrame]}>|
-  Readonly<{kind:'crossed'|'held'|'not-crossed';result:OriginalWestRoundTripResult}>;
+  Readonly<{kind:'crossed'|'held'|'not-crossed';result:OriginalWestRoundTripResult}>|
+  Readonly<{kind:'observation';result:OriginalWestObservationResult}>;
 
 const exact=(v:unknown,names:readonly string[]):v is Record<string,unknown>=>{
   if(v===null||typeof v!=='object'||Array.isArray(v))return false;
@@ -85,6 +96,9 @@ export function readOriginalWestRoundTripInput(raw:unknown):OriginalWestRoundTri
       (v.direction==='up'||v.direction==='right'||v.direction==='down'||v.direction==='left')){}
   else if(exact(v,base)&&v.op==='cross'){}
   else if(exact(v,[...base,'priorRef'])&&v.op==='reconcile'&&originalWestRoundTripRef(v.priorRef)){}
+  else if(exact(v,[...base,'mark'])&&v.op==='observe'&&observationMark(v.mark)){}
+  else if(exact(v,[...base,'mark','priorRef'])&&v.op==='observe-readback'&&observationMark(v.mark)&&
+      originalWestRoundTripRef(v.priorRef)){}
   else return null;
   if(v.type!==ORIGINAL_WEST_INPUT||!originalFirstChapterViewEpoch(v.viewEpoch)||!seq(v.seq)||
       !originalWestRoundTripRef(v.ref))return null;
@@ -94,8 +108,14 @@ export function readOriginalWestRoundTripInput(raw:unknown):OriginalWestRoundTri
   if(v.op==='cross')return Object.freeze({...b,op:'cross'});
   if(v.op==='reconcile'&&originalWestRoundTripRef(v.priorRef)&&v.priorRef!==v.ref)
     return Object.freeze({...b,op:'reconcile',priorRef:v.priorRef});
+  if(v.op==='observe'&&observationMark(v.mark))return Object.freeze({...b,op:'observe',mark:v.mark});
+  if(v.op==='observe-readback'&&observationMark(v.mark)&&originalWestRoundTripRef(v.priorRef)&&v.priorRef!==v.ref)
+    return Object.freeze({...b,op:'observe-readback',mark:v.mark,priorRef:v.priorRef});
   return null;
 }
+const observationMark=(v:unknown):v is OriginalWestObservationMark=>v==='downstream'||v==='intake';
+const observationStatus=(v:unknown):v is OriginalWestObservationStatus=>v==='recorded'||v==='already-recorded'||
+  v==='not-recorded'||v==='denied'||v==='held';
 function readAck(v:unknown):OriginalWestRoundTripAck|null{
   if(!exact(v,['ref','seq','outcome'])||!originalWestRoundTripRef(v.ref)||!seq(v.seq)||
       (v.outcome!=='applied'&&v.outcome!=='blocked'&&v.outcome!=='not-ready'&&v.outcome!=='unavailable'&&v.outcome!=='denied'))return null;
@@ -103,7 +123,8 @@ function readAck(v:unknown):OriginalWestRoundTripAck|null{
 }
 export function readOriginalWestRoundTripFrame(raw:unknown):OriginalWestRoundTripFrame|null{
   const v=parse(raw,10000);
-  if(!exact(v,['type','viewEpoch','seq','current','ownChapter','ack'])||v.type!==ORIGINAL_WEST_SCENE||
+  const keys=['type','viewEpoch','seq','current','ownChapter','ack'];
+  if((!exact(v,keys)&&!exact(v,[...keys,'observationEdition']))||v.type!==ORIGINAL_WEST_SCENE||
       !originalFirstChapterViewEpoch(v.viewEpoch)||!seq(v.seq))return null;
   const current=readOriginalWestRoundTripScene(v.current),ack=v.ack===null?null:readAck(v.ack);
   if(!current||(v.ack!==null&&!ack))return null;
@@ -112,7 +133,20 @@ export function readOriginalWestRoundTripFrame(raw:unknown):OriginalWestRoundTri
   }))?.current??null;
   if((v.ownChapter!==null&&!chapter)||(chapter!==null&&chapter.region!==current.region)||
       current.visit===0&&!(chapter?.region==='dawn-town'&&chapter.stage==='original-bookmark-recorded'))return null;
-  return Object.freeze({type:ORIGINAL_WEST_SCENE,viewEpoch:v.viewEpoch,seq:v.seq,current,ownChapter:chapter,ack});
+  const observes=Object.hasOwn(v,'observationEdition');
+  if(observes&&(v.observationEdition!==ORIGINAL_CREEK_FIRST_OBSERVATIONS||current.region!=='creek-bay'||
+      current.visit!==1||chapter?.region!=='creek-bay'))return null;
+  return Object.freeze({type:ORIGINAL_WEST_SCENE,viewEpoch:v.viewEpoch,seq:v.seq,current,ownChapter:chapter,ack,
+    ...(observes?{observationEdition:ORIGINAL_CREEK_FIRST_OBSERVATIONS}:{})});
+}
+/** Exact private observation result; never the crossing terminal/close signal. */
+export function readOriginalWestObservationResult(raw:unknown):OriginalWestObservationResult|null{
+  const v=parse(raw,700);
+  if(!exact(v,['type','viewEpoch','seq','ref','mark','status'])||v.type!==ORIGINAL_WEST_OBSERVATION_RESULT||
+      !originalFirstChapterViewEpoch(v.viewEpoch)||!seq(v.seq)||!originalWestRoundTripRef(v.ref)||
+      !observationMark(v.mark)||!observationStatus(v.status))return null;
+  return Object.freeze({type:ORIGINAL_WEST_OBSERVATION_RESULT,viewEpoch:v.viewEpoch,seq:v.seq,ref:v.ref,
+    mark:v.mark,status:v.status});
 }
 export function readOriginalWestRoundTripResult(raw:unknown):OriginalWestRoundTripResult|null{
   const v=parse(raw,700),keys=['type','viewEpoch','seq','ref','from','status'];

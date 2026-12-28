@@ -3,8 +3,10 @@
 import { mountOriginalFirstChapterCardOnSocket } from './r2_original_first_chapter_card.ts';
 import { readOriginalFirstChapterSeatState,type OriginalCreekView } from '../../../shared/types/r2_original_first_chapter_view.ts';
 import {
-  ORIGINAL_WEST_INPUT,ORIGINAL_WEST_SCENE,ORIGINAL_WEST_RESULT,readOriginalWestRoundTripFrame,readOriginalWestRoundTripResult,
+  ORIGINAL_WEST_INPUT,ORIGINAL_WEST_SCENE,ORIGINAL_WEST_RESULT,ORIGINAL_CREEK_FIRST_OBSERVATIONS,ORIGINAL_WEST_OBSERVATION_RESULT,
+  readOriginalWestRoundTripFrame,readOriginalWestRoundTripResult,readOriginalWestObservationResult,
   type OriginalWestRoundTripScene,type OriginalWestRoundTripLocation,type OriginalWestRoundTripFrame,type OriginalWestRoundTripInput,
+  type OriginalWestObservationMark,type OriginalWestObservationStatus,
 } from '../../../shared/types/r2_original_west_round_trip.ts';
 import { ORIGINAL_FORMAL_OWN_EXIT_OFFER,originalFormalOwnExitRequest,readOriginalFormalOwnExitFrame,
   type OriginalFormalOwnExitStatus } from '../../../shared/types/r2_original_formal_own_exit.ts';
@@ -79,7 +81,27 @@ function westRecord(frame:OriginalWestRoundTripFrame|null){
   if(!own)return '本人原章记录暂待核对。';
   if(own.region==='dawn-town')return own.stage==='original-bookmark-recorded'?'本人原本地书签已记下。':'本人旧书签暂待核对。';
   return westCreekRecord[own.stage]+'。'+(own.recordedPublicSupply?'公水另有记录，不抵本人作业或见证。':'')+
-    '本次只开放本人原门往返，不在这里办理工序。';
+    (frame?.observationEdition===ORIGINAL_CREEK_FIRST_OBSERVATIONS?
+      '本次另选只开放本人两处原观察，路线受理及工序未开放。':
+      '本次只开放本人原门往返，不在这里办理工序。');
+}
+// Existing author's F and inlet coordinates, and the original author's
+// dry viewing foot beside the inlet. These are display-only references;
+// the browser never supplies a point, sample, actor or proof to the native action.
+const creekObservationSites=Object.freeze({
+  downstream:Object.freeze({x:24,y:32,centerX:24,centerY:32,reach:2.5,label:'原下游干岔'}),
+  intake:Object.freeze({x:55,y:12,centerX:54,centerY:10,reach:3,label:'原进水口旁干脚'}),
+});
+function creekObservationTargets(frame:OriginalWestRoundTripFrame|null):readonly OriginalWestObservationMark[]{
+  const c=frame?.ownChapter;
+  if(frame?.observationEdition!==ORIGINAL_CREEK_FIRST_OBSERVATIONS||frame.current.region!=='creek-bay'||
+      frame.current.visit!==1||c?.region!=='creek-bay')return [];
+  return c.stage==='observe-both-sites'?['downstream','intake']:c.stage==='observe-downstream'?['downstream']:
+    c.stage==='observe-intake'?['intake']:[];
+}
+function creekObservationNear(frame:OriginalWestRoundTripFrame,mark:OriginalWestObservationMark){
+  const s=frame.current,t=creekObservationSites[mark];
+  return s.z===0&&Math.hypot(s.x-t.centerX-.5,s.y-t.centerY-.5)<=t.reach;
 }
 function westDryReference(scene:OriginalWestRoundTripScene,goal:Readonly<{x:number;y:number}>):readonly BoardCell[]|null{
   const {width,height}=scene,x=Math.floor(scene.x),y=Math.floor(scene.y);
@@ -102,7 +124,8 @@ function westDryReference(scene:OriginalWestRoundTripScene,goal:Readonly<{x:numb
   return null;
 }
 export type OriginalDawnOwnExitObservation='saving'|OriginalFormalOwnExitStatus;
-export type OriginalWestMobileObservation='current'|'pending'|'held'|'not-crossed'|'crossed';
+export type OriginalWestMobileObservation='current'|'pending'|'held'|'not-crossed'|'crossed'|
+  'observation-pending'|'observation-held'|'observation-known';
 export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,path:string,onTerminal?:()=>void,
     onOwnExit?:(status:OriginalDawnOwnExitObservation)=>void,onWest?:(status:OriginalWestMobileObservation)=>void){
   const d=host.ownerDocument,win=d.defaultView;
@@ -111,7 +134,8 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   const section=d.createElement('section'),title=d.createElement('h1'),map=d.createElement('canvas'),
     journal=d.createElement('div'),info=d.createElement('p'),foot=d.createElement('p'),
     pad=d.createElement('div'),panel=d.createElement('div'),saveExit=d.createElement('button'),
-    westCross=d.createElement('button'),westReview=d.createElement('button'),westJournal=d.createElement('p');
+    westCross=d.createElement('button'),westReview=d.createElement('button'),westJournal=d.createElement('p'),
+    observeDown=d.createElement('button'),observeInlet=d.createElement('button'),observeReview=d.createElement('button');
   const mountedCard=mountOriginalFirstChapterCardOnSocket(journal,socket,path);
   if(!mountedCard)return null;
   const card=mountedCard;
@@ -133,12 +157,14 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   panel.style.cssText='display:flex;gap:.5rem;flex-wrap:wrap;margin-block:.6rem';
   saveExit.type='button';saveExit.textContent='保存并退出当前访次';saveExit.hidden=true;
   saveExit.style.cssText='min-height:44px;padding:.5rem .8rem';
-  for(const b of [westCross,westReview]){
+  for(const b of [westCross,westReview,observeDown,observeInlet,observeReview]){
     b.type='button';b.hidden=true;b.style.cssText='min-height:44px;padding:.5rem .8rem';
   }
   westReview.textContent='核对上次过门结果（不重走）';
+  observeDown.textContent='查看下游';observeInlet.textContent='查看进水口';
+  observeReview.textContent='核对上次本人观察（不重做）';
   westJournal.hidden=true;westJournal.setAttribute('role','status');
-  panel.append(westCross,westReview);
+  panel.append(westCross,westReview,observeDown,observeInlet,observeReview);
   section.append(title,map,foot,pad,panel,saveExit,info,journal,westJournal);
 
   const lifetime=new w.AbortController(),listener={signal:lifetime.signal},
@@ -155,6 +181,13 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   let westPlace:OriginalWestRoundTripLocation|null=null,westSeq=0,westInputSeq=0;
   let westWaiting:WestPending|null=null,westLateCross:WestPending|null=null,westTimedOut=false,westHeld:Readonly<{priorRef:string;from:OriginalWestRoundTripLocation}>|null=null;
   let westReference:OriginalWestRoundTripFrame|null=null,westTimer:number|undefined,westReferenceTimer:number|undefined;
+  type ObservationPending=Readonly<{ref:string;seq:number;mark:OriginalWestObservationMark;op:'observe'|'observe-readback'}>;
+  let observationPrior:ObservationPending|null=null,observationWaiting:ObservationPending|null=null,
+    observationTimedOut=false,observationKnown:Exclude<OriginalWestObservationStatus,'held'>|null=null,
+    observationDefinite:Exclude<OriginalWestObservationStatus,'held'>|null=null;
+  function clearObservation(){
+    observationPrior=null;observationWaiting=null;observationTimedOut=false;observationKnown=null;observationDefinite=null;
+  }
   function reportWest(status:OriginalWestMobileObservation){
     try{onWest?.(status);}catch{/* It is a display observation, not authority. */}
   }
@@ -174,7 +207,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   }
   function refreshWestReference(f:OriginalWestRoundTripFrame|null){
     clearWestReference();
-    if(!f?.current.canMove||westWaiting||westHeld||westAwaitFresh||exitPending!==null||d.hidden||!d.hasFocus()||
+    if(!f?.current.canMove||westWaiting||westHeld||observationPrior||westAwaitFresh||exitPending!==null||d.hidden||!d.hasFocus()||
         socket.readyState!==w.WebSocket.OPEN)return;
     westReference=f;
     westReferenceTimer=w.setTimeout(()=>{
@@ -183,11 +216,11 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   }
   function clearWest(){
     clearWestTimer();clearWestReference();westMode=false;westAwaitFresh=false;westFrame=null;westPlace=null;
-    westSeq=westInputSeq=0;westWaiting=null;westLateCross=null;westTimedOut=false;westHeld=null;
+    westSeq=westInputSeq=0;westWaiting=null;westLateCross=null;westTimedOut=false;westHeld=null;clearObservation();
   }
   function canCurrentMove(){
     if(!westMode)return !!latest?.canAct;
-    return !westRetired&&!westAwaitFresh&&!westHeld&&!westWaiting&&westFrame?.current.canMove===true&&
+    return !westRetired&&!westAwaitFresh&&!westHeld&&!westWaiting&&!observationPrior&&westFrame?.current.canMove===true&&
       (westPlace?.visit!==0||latest?.canAct===true);
   }
   function canCurrentExit(){return westMode?canCurrentMove():!!latest?.canAct;}
@@ -252,14 +285,23 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       button.hidden=!options.includes(op);
       button.disabled=leaving||!scene?.canAct||waiting!==null||!scene.reachable.includes(ORIGINAL_DAWN_ACTION_SITE[op]);
     }
-    const active=canCurrentMove(),movementVisible=westMode?westFrame?.current.canMove===true&&!westRetired&&!westHeld:!!scene?.canAct;
+    const active=canCurrentMove(),movementVisible=westMode?westFrame?.current.canMove===true&&!westRetired&&!westHeld&&!observationPrior:!!scene?.canAct;
     for(const button of walk.values())button.disabled=leaving||!movementVisible;
-    westCross.hidden=!westMode||westPlace===null||westPlace.visit===2||westHeld!==null||westRetired;
+    westCross.hidden=!westMode||westPlace===null||westPlace.visit===2||westHeld!==null||observationPrior!==null||westRetired;
     westCross.textContent=westPlace?.visit===1?'请求沿原门返镇':'请求从原门去溪湾';
     westCross.disabled=leaving||waiting!==null||!active||westFrame?.current.atWest!==true;
     const timedReadback=westTimedOut&&westWaiting?.op==='cross';
-    westReview.hidden=!westMode||(westHeld===null&&!timedReadback)||westRetired;
+    westReview.hidden=!westMode||(westHeld===null&&!timedReadback)||observationPrior!==null||westRetired;
     westReview.disabled=leaving||westInputSeq>=Number.MAX_SAFE_INTEGER||(westWaiting!==null&&!timedReadback);
+    const marks=creekObservationTargets(westFrame);
+    for(const [mark,b] of [['downstream',observeDown],['intake',observeInlet]] as const){
+      b.hidden=!westMode||westRetired||observationPrior!==null||!marks.includes(mark);
+      b.disabled=leaving||waiting!==null||!active||westFrame===null||!creekObservationNear(westFrame,mark);
+    }
+    const mayReadObservation=observationPrior!==null&&(observationTimedOut||observationWaiting===null&&observationKnown===null);
+    observeReview.hidden=!westMode||westRetired||!mayReadObservation;
+    observeReview.disabled=leaving||westInputSeq>=Number.MAX_SAFE_INTEGER||
+      (observationWaiting!==null&&!observationTimedOut);
     saveExit.hidden=!leaving&&(epoch===null||exitOffer!==epoch||exitSpent);
     saveExit.disabled=leaving||!canCurrentExit()||waiting!==null;
     if(leaving||!movementVisible)cancelHold();
@@ -269,7 +311,8 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     journal.hidden=true;westJournal.hidden=false;westJournal.textContent=westRecord(f);
     if(!s){
       paint.clearRect(0,0,map.width,map.height);title.textContent='当前正式访次待核';
-      foot.textContent=westHeld?'仅可核对这一次原门结果，不要重做。':'当前本人位置尚待实际原帧核实。';
+      foot.textContent=observationPrior?'本人观察原请求或当前画面待核，不重做；只可核对原号。':
+        westHeld?'仅可核对这一次原门结果，不要重做。':'当前本人位置尚待实际原帧核实。';
       renderControls();return;
     }
     if(map.width!==s.width*tile||map.height!==s.height*tile){map.width=s.width*tile;map.height=s.height*tile;}
@@ -279,7 +322,8 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     for(let y=0;y<s.height;y++)for(let x=0;x<s.width;x++){
       paint.fillStyle=westTones[s.terrain[y*s.width+x] as keyof typeof westTones];paint.fillRect(x*tile,y*tile,tile,tile);
     }
-    const goal=s.visit===2?s.retreat:s.crossing;
+    const observationTargets=creekObservationTargets(f);
+    const goal=observationTargets.length?creekObservationSites[observationTargets[0]!]:(s.visit===2?s.retreat:s.crossing);
     const reference=westReference===f&&!dead&&!d.hidden&&d.hasFocus()&&canCurrentMove()&&
       socket.readyState===w.WebSocket.OPEN?westDryReference(s,goal):null;
     if(reference&&reference.length>1){
@@ -296,17 +340,31 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       const px=x>map.width-220?x-14:x+14,py=Math.max(32,y-15);
       paint.strokeText(label,px,py);paint.fillStyle='#faf1cb';paint.fillText(label,px,py);
     }
+    // Mark the original possible looking sites, not a guaranteed route or
+    // the moving body's ready state. The dry-only line may omit old bridges.
+    if(westReference===f&&!dead&&!d.hidden&&d.hasFocus()&&canCurrentMove())
+      for(const mark of observationTargets){
+        const t=creekObservationSites[mark],x=(t.x+.5)*tile,y=(t.y+.5)*tile;
+        const dry=s.terrain[t.y*s.width+t.x]==='d';
+        paint.save();paint.beginPath();paint.arc(x,y,11,0,2*Math.PI);
+        paint.fillStyle=dry?'#f4ac62':'#777e78';paint.fill();paint.strokeStyle='#312116';paint.lineWidth=3;paint.stroke();
+        paint.font='600 30px sans-serif';paint.textAlign='left';paint.strokeText(t.label+(dry?'（原脚参考）':'（地面待核）'),x+15,y-15);
+        paint.fillStyle='#fff1dc';paint.fillText(t.label+(dry?'（原脚参考）':'（地面待核）'),x+15,y-15);paint.restore();
+      }
     paint.beginPath();paint.arc(s.x*tile,s.y*tile,s.width===96?13:7,0,2*Math.PI);
     paint.fillStyle='#f7f5ee';paint.fill();paint.strokeStyle='#203b31';paint.lineWidth=4;paint.stroke();
     foot.textContent=(westAwaitFresh?'上次核实位置（':'我在（')+Math.floor(s.x)+'，'+Math.floor(s.y)+'）。'+
       (westAwaitFresh?'等待下一次实际原帧。':s.condition==='downed'?'本人当前倒地。':
         s.visit!==2&&s.atWest?'最近原帧已核原门脚位；能否通过仍由原服务核对。':
-        s.visit===2?'已显示本人的真实返镇访次，不再出门。':'可尝试沿原图走向原门。')+
+        s.visit===2?'已显示本人的真实返镇访次，不再出门。':observationTargets.length?
+          '原观察参考：'+observationTargets.map(mark=>creekObservationSites[mark].label).join('、')+'；到原位置后明确点击，实际脚位由原服务核对。':
+          '可尝试沿原图走向原门。')+
       ' 最近核实原帧 '+s.frame+'。'+
       (reference&&reference.length>1?(()=>{const a=reference[0]!,b=reference[1]!,
         dir:OriginalDawnDirection=b[0]>a[0]?'right':b[0]<a[0]?'left':b[1]>a[1]?'down':'up';
         return ' 图面下一格向'+names[dir]+'（参考 '+(reference.length-1)+' 格）。';})():'')+
-      ' 灰格待核；虚线仅为最近原图空干格参考，不保证身体或实际通行。';
+      ' 灰格待核；虚线仅为最近原图空干格参考，不保证身体或实际通行。'+
+      (observationTargets.length?' 原覆桥下有水，可能不画干格参考；仍按原实际移动裁定。':'');
     renderControls();
   }
   function draw(){
@@ -400,7 +458,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   function sendWest(intent:Readonly<{op:'move';direction:OriginalDawnDirection}|{op:'cross'}|{op:'reconcile'}>){
     const reconcile=intent.op==='reconcile';
     const late=reconcile&&westTimedOut&&westWaiting?.op==='cross'?westWaiting:null;
-    if(dead||!westMode||westRetired||d.hidden||!d.hasFocus()||exitPending!==null||!epoch||
+    if(dead||!westMode||westRetired||observationPrior!==null||d.hidden||!d.hasFocus()||exitPending!==null||!epoch||
         waiting!==null||(westWaiting!==null&&!late)||socket.readyState!==w.WebSocket.OPEN||socket.bufferedAmount>16384)return;
     const from=reconcile?(westHeld?.from??late?.from):westPlace,priorRef=westHeld?.priorRef??late?.ref;
     if(!from)return;
@@ -439,6 +497,45 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     },5000);
     draw();
   }
+  function sendCreekObservation(mark:OriginalWestObservationMark|null){
+    const readback=mark===null,prior=observationPrior;
+    if(dead||!westMode||westRetired||westPlace?.region!=='creek-bay'||westPlace.visit!==1||!epoch||
+        d.hidden||!d.hasFocus()||exitPending!==null||waiting!==null||westWaiting!==null||westHeld!==null||
+        socket.readyState!==w.WebSocket.OPEN||socket.bufferedAmount>16384)return;
+    if(readback){
+      if(!prior||(!observationTimedOut&&(observationWaiting!==null||observationKnown!==null)))return;
+    }else {
+      if(mark===null||prior||!westFrame||!canCurrentMove()||!creekObservationTargets(westFrame).includes(mark)||
+          !creekObservationNear(westFrame,mark))return;
+    }
+    if(westInputSeq>=Number.MAX_SAFE_INTEGER){
+      if(prior){info.textContent='当前连接的核对序号已尽，保留原观察待核，不重做。';draw();}
+      else stop('这一连接已失效，请重新进入。',true);
+      return;
+    }
+    const ref=westRef();if(!ref)return;
+    const seq=++westInputSeq,base={type:ORIGINAL_WEST_INPUT,viewEpoch:epoch,seq,ref} as const;
+    const selectedMark=readback?prior!.mark:mark!;
+    const input:OriginalWestRoundTripInput=readback?{...base,op:'observe-readback',mark:selectedMark,priorRef:prior!.ref}:
+      {...base,op:'observe',mark:selectedMark};
+    const pending:ObservationPending=Object.freeze({ref,seq,op:readback?'observe-readback':'observe',mark:selectedMark});
+    if(!readback){observationPrior=pending;observationKnown=null;observationDefinite=null;}
+    observationWaiting=pending;observationTimedOut=false;westAwaitFresh=true;westFrame=null;
+    clearWestReference();cancelHold();clearWestTimer();reportWest('observation-pending');
+    info.textContent=readback?'只核对上次本人原观察，不重做。':'正在核对本次本人原观察；不会自动重做。';
+    try{w.WebSocket.prototype.send.call(socket,JSON.stringify(input));}
+    catch{
+      if(socket.readyState!==w.WebSocket.OPEN){stop('旧连接已断开，原观察结果待核，不重做。');return;}
+      observationTimedOut=true;reportWest('observation-held');
+      info.textContent='未确认原观察消息送达，保留旧连接，只核对原号。';draw();return;
+    }
+    westTimer=w.setTimeout(()=>{
+      westTimer=undefined;if(observationWaiting?.ref!==ref)return;
+      observationTimedOut=true;reportWest('observation-held');
+      info.textContent='未收到原观察结果；可仅核对同一原请求，不重做。';draw();
+    },5000);
+    draw();
+  }
   function send(intent:Readonly<{op:'move';direction:OriginalDawnDirection}|{op:OriginalDawnInteraction}>){
     if(westMode){
       if(intent.op!=='move'||!canCurrentMove())return;
@@ -460,6 +557,9 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   }
   westCross.addEventListener('click',event=>{if(event.isTrusted&&event.currentTarget===westCross)sendWest({op:'cross'});},listener);
   westReview.addEventListener('click',event=>{if(event.isTrusted&&event.currentTarget===westReview)sendWest({op:'reconcile'});},listener);
+  observeDown.addEventListener('click',event=>{if(event.isTrusted&&event.currentTarget===observeDown)sendCreekObservation('downstream');},listener);
+  observeInlet.addEventListener('click',event=>{if(event.isTrusted&&event.currentTarget===observeInlet)sendCreekObservation('intake');},listener);
+  observeReview.addEventListener('click',event=>{if(event.isTrusted&&event.currentTarget===observeReview)sendCreekObservation(null);},listener);
   saveExit.addEventListener('click',event=>{
     if(!event.isTrusted||event.currentTarget!==saveExit||dead||d.hidden||!canCurrentExit()||!epoch||
         exitOffer!==epoch||exitSpent||exitPending!==null||waiting!==null||socket.readyState!==w.WebSocket.OPEN||
@@ -536,6 +636,15 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     }
     const state=readOriginalFirstChapterSeatState(event.data);
     if(state){
+      if(observationPrior!==null&&epoch!==null&&((state.state==='cleared'&&state.viewEpoch===epoch)||
+          (state.state==='bound'&&state.viewEpoch!==epoch&&!seen.has(state.viewEpoch)))){
+        // A contradictory seat envelope on the still-live old physical C
+        // cannot decide an unknown observation or create a replacement H.
+        // Retain only the same original ref and wait for real close or readback.
+        observationKnown=null;observationTimedOut=true;westFrame=null;westAwaitFresh=true;
+        clearWestReference();cancelHold();reportWest('observation-held');
+        info.textContent='本人原观察和当前席位待核，保留旧连接，只核对原号。';draw();return;
+      }
       if(exitPending!==null&&((state.state==='cleared'&&state.viewEpoch===epoch)||
           (state.state==='bound'&&state.viewEpoch!==epoch&&!seen.has(state.viewEpoch)))){
         stop(exitUnknown,true);return;
@@ -549,6 +658,50 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
         epoch=state.viewEpoch;seen.add(epoch);
       }
       return;
+    }
+    const observed=readOriginalWestObservationResult(event.data);
+    if(observed){
+      const prior=observationPrior,pending=observationWaiting;
+      if(westRetired||!epoch||observed.viewEpoch!==epoch||!prior||observed.mark!==prior.mark||
+          westPlace?.region!=='creek-bay'||westPlace.visit!==1)return;
+      const matches=(p:ObservationPending|null)=>p!==null&&observed.ref===p.ref&&observed.seq===p.seq&&observed.mark===p.mark;
+      if(!matches(pending)){
+        // A late original result may establish the same prior while a pure
+        // readback is pending. Do not release input ahead of that readback.
+        if(matches(prior)&&pending?.op==='observe-readback'){
+          if(observed.status!=='held'){
+            if(observationDefinite!==null&&observationDefinite!==observed.status){
+              observationKnown=null;observationTimedOut=true;reportWest('observation-held');
+              info.textContent='原观察回执不一致，只核对同一原号，不重做。';draw();return;
+            }
+            observationDefinite=observed.status;observationKnown=observed.status;
+          }
+          reportWest('observation-pending');info.textContent=observed.status==='held'?
+            '原请求仍待核，继续等这次原号核对。':'原观察已收到回执，仍等这次原号核对。';draw();
+        }
+        return;
+      }
+      clearWestTimer();observationWaiting=null;observationTimedOut=false;westFrame=null;westAwaitFresh=true;
+      clearWestReference();cancelHold();
+      if(observed.status==='held'){
+        observationKnown=null;observationTimedOut=true;reportWest('observation-held');
+        info.textContent='本次本人原观察待核。只核对原请求，不重做。';
+      }else {
+        if(observationDefinite!==null&&observationDefinite!==observed.status){
+          observationKnown=null;observationTimedOut=true;reportWest('observation-held');
+          info.textContent='原观察回执不一致，只核对同一原号，不重做。';draw();return;
+        }
+        observationDefinite=observed.status;observationKnown=observed.status;reportWest('observation-known');
+        info.textContent=observed.status==='recorded'?'本人这处原观察已记下。':
+          observed.status==='already-recorded'?'本人这处此前已经记下，本次未重新观察。':
+          observed.status==='not-recorded'?'原账确认本次没有写入。':'本次未满足原观察条件，没有写入。';
+        info.textContent+=' 等本访次下一帧实际画面。';
+        westTimer=w.setTimeout(()=>{
+          westTimer=undefined;if(observationPrior!==prior||observationKnown===null)return;
+          observationTimedOut=true;info.textContent='原观察当前画面未确认；可核对原请求，不重做。';draw();
+        },5000);
+      }
+      draw();return;
     }
     const westResult=readOriginalWestRoundTripResult(event.data);
     if(westResult){
@@ -583,6 +736,25 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     const candidate=readOriginalWestRoundTripFrame(event.data);
     if(candidate){
       if(westRetired||!epoch||candidate.viewEpoch!==epoch||candidate.seq<=westSeq||westHeld!==null)return;
+      let completesObservation=false;
+      if(observationPrior!==null){
+        // A map frame alone cannot acknowledge that native observation.
+        // Wait for its exact terminal first, then the next current C1 frame.
+        if(observationWaiting!==null||observationKnown===null||candidate.ack!==null||
+            candidate.current.region!=='creek-bay'||candidate.current.visit!==1)return;
+        const chapter=candidate.ownChapter;
+        if(candidate.observationEdition!==ORIGINAL_CREEK_FIRST_OBSERVATIONS||chapter?.region!=='creek-bay'){
+          observationTimedOut=true;reportWest('observation-held');
+          info.textContent='本人当前原章仍待核，只核对原观察请求。';draw();return;
+        }
+        const missing=chapter.stage==='observe-both-sites'||(observationPrior.mark==='downstream'?
+          chapter.stage==='observe-downstream':chapter.stage==='observe-intake');
+        if(((observationKnown==='recorded'||observationKnown==='already-recorded')&&missing)||
+            (observationKnown==='not-recorded'&&!missing)){
+          observationTimedOut=true;reportWest('observation-held');info.textContent='原观察回执与本人当前章未对齐；只核对原号。';draw();return;
+        }
+        completesObservation=true;
+      }
       const late=westLateCross&&candidate.ack?.ref===westLateCross.ref&&candidate.ack.seq===westLateCross.seq?westLateCross:null;
       const pending=late??westWaiting;
       if(pending?.op==='reconcile')return;
@@ -607,6 +779,12 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       if(!westMode){cancelHold();clearReference();westMode=true;}
       westPlace=place;westSeq=candidate.seq;westFrame=candidate;westAwaitFresh=false;
       clearWestTimer();westWaiting=null;westLateCross=null;westTimedOut=false;
+      if(completesObservation){
+        const confirmed=observationKnown;clearObservation();
+        info.textContent=confirmed==='recorded'?'本人这处原观察已记下。':confirmed==='already-recorded'?
+          '本人这处此前已经记下，本次未重新观察。':confirmed==='not-recorded'?
+            '原账确认本次没有写入。':'本次未满足原观察条件，没有写入。';
+      }
       if(pending&&candidate.ack){
         const o=candidate.ack.outcome;
         info.textContent=pending.op==='cross'?(o==='not-ready'?'原门此刻未通过，已核原访次。':
@@ -622,8 +800,11 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     if(westMode&&epoch&&typeof event.data==='string'&&event.data.length<=10000){
       try{
         const v=JSON.parse(event.data);
-        if(v&&v.viewEpoch===epoch&&(v.type===ORIGINAL_WEST_SCENE||v.type===ORIGINAL_WEST_RESULT)){
+        if(v&&v.viewEpoch===epoch&&(v.type===ORIGINAL_WEST_SCENE||v.type===ORIGINAL_WEST_RESULT||
+            observationPrior!==null&&v.type===ORIGINAL_WEST_OBSERVATION_RESULT)){
           westFrame=null;westAwaitFresh=true;clearWestReference();cancelHold();
+          if(observationPrior){observationTimedOut=true;reportWest('observation-held');
+            info.textContent='本人原观察或当前画面暂待核，只核对原号，不重做。';draw();return;}
           if(!westHeld&&!westWaiting){stop('原门画面暂未核实，请重新进入核对。',true);return;}
           info.textContent='原门状态暂未核实，不要重复操作。';draw();return;
         }
@@ -672,12 +853,16 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   }
   function ended(event:Event){
     if(!event.isTrusted||event.currentTarget!==socket)return;
+    if(event.type==='error'&&socket.readyState===w.WebSocket.OPEN&&westMode&&!westRetired&&observationPrior!==null){
+      observationTimedOut=true;clearWestReference();reportWest('observation-held');
+      info.textContent='旧连接暂有异常，原观察仍待核，只核对原号。';draw();return;
+    }
     if(event.type==='error'&&socket.readyState===w.WebSocket.OPEN&&westMode&&!westRetired&&
         (westHeld!==null||westLateCross!==null||(westWaiting!==null&&westWaiting.op!=='move'))){
       if(westWaiting?.op==='cross')westTimedOut=true;
       clearWestReference();info.textContent='旧连接暂有异常，仍保留这次原门待核，不重走。';draw();return;
     }
-    stop('连接已断开，原任务保留。');
+    stop(observationPrior!==null?'连接已实际断开，原观察记录待核，不重做。':'连接已断开，原任务保留。');
   }
   socket.addEventListener('message',receive,listener);
   socket.addEventListener('close',ended,listener);
