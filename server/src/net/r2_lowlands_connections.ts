@@ -604,6 +604,25 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       busy=true;
       try{return bamboo.read(h);}finally{busy=false;}
     },
+    // Same existing selected in-process C/H only. No wire registration.
+    inspectOwn(h:LowlandsHandle){
+      const unavailable=deny('no-current-private-bamboo-connection');
+      if(draining||busy)return unavailable;
+      busy=true;
+      try{
+        const slot=owner(h),binding=slot?.binding,seat=slot?.seat,grant=slot?.grant;
+        if(!slot||!binding||binding.handle!==h||!seat||!grant)return unavailable;
+        const local=()=>!draining&&!closed.has(binding.connection)&&!slot.parked&&
+          slot.binding===binding&&slot.seat===seat&&slot.grant===grant&&slots.get(grant.actorId)===slot&&
+          physicalBindings.get(binding.connection)===slot&&index.get(h)===slot;
+        if(!local())return unavailable;
+        // The runtime repeats actual current S and the old permission, then
+        // finishes at its own purely native tail. No new provider callback
+        // after that tail can substitute a different C, member or visit.
+        const value=bamboo.inspectOwn(h);
+        return local()?value:unavailable;
+      }catch{return unavailable;}finally{busy=false;}
+    },
   }):null;
   /** Current original member and writer only. The original Boolean has no
    * consumer. A private report is produced before a second wholly local tail,
