@@ -6824,7 +6824,8 @@ export class WorldSim {
       // actual partial displacement and true crossings retain the old event.
       let originalNoWalk = false;
       if (s.x === fromX && s.y === fromY && ordinaryV1TimedSkillLifeWorlds.has(this) &&
-          ordinaryV1ProgressionRead.has(this) && Object.getPrototypeOf(this) === WorldSim.prototype &&
+          ordinaryV1ProgressionRead.has(this) && originalOrdinarySpawnLightGrids.get(this) === this.grid &&
+          Object.getPrototypeOf(this) === WorldSim.prototype &&
           this.applyPlayerMove === WorldSim.prototype.applyPlayerMove && this.roomId === 'play' &&
           this.sizeCells === 512 && this.nativeObjAt !== null && b.id === playerId &&
           this.playerIds.has(playerId) && this.physics.bodies.get(playerId) === b &&
