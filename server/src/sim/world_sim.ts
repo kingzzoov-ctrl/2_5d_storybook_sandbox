@@ -7648,6 +7648,51 @@ export class WorldSim {
     };
   }
 
+  /** Read the exact old BOSS_ALIVE refusal without calling summon or
+   * consuming an offering. Only the original retained paid meadow Bobo. */
+  readOriginalNativeBoboDuplicateOfferingRefusal(actorId:string):Readonly<{
+    reason:string;current:()=>boolean
+  }>|null {
+    try{
+      const {grid,physics,vitals,bossRaid:raid,altarList,frameCount:frame}=this,
+        timeline=this.ordinaryMeadowBoboWave;
+      if(Object.getPrototypeOf(this)!==WorldSim.prototype||Object.getPrototypeOf(raid)!==BossRaidRuntime.prototype||
+         raid.stateOf!==BossRaidRuntime.prototype.stateOf||raid.summon!==BossRaidRuntime.prototype.summon||
+         this.summonBoss!==WorldSim.prototype.summonBoss||this.useOffering!==WorldSim.prototype.useOffering||
+         this.useItem!==WorldSim.prototype.useItem||this.itemUseKind!==WorldSim.prototype.itemUseKind||
+         this.bodyStateOf!==WorldSim.prototype.bodyStateOf||this.nativeMeadowBoboFirstCourt!==WorldSim.prototype.nativeMeadowBoboFirstCourt||
+         this.nativeAt!==WorldSim.prototype.nativeAt||this.cellView!==WorldSim.prototype.cellView||vitals.get!==VitalsSystem.prototype.get||
+         Object.getPrototypeOf(timeline)!==OrdinaryMeadowBoboP1Timeline.prototype||
+         timeline.selected!==OrdinaryMeadowBoboP1Timeline.prototype.selected||
+         !Number.isSafeInteger(frame)||frame<0||!this.nativeMeadowBoboFirstCourt())return null;
+      const def=BOSS_LIST.find(b=>b.summonItem===734),body=physics.bodies.get(actorId),player=vitals.get(actorId);
+      if(!def||def.id!==BOBO_P1.boss||!body||body.id!==actorId||!player||player.id!==actorId||
+         ![body.x,body.y,body.z].every(Number.isFinite)||body.z!==BOBO_P1.deckZ)return null;
+      // Preserve the old first matching altar and distance before the
+      // runtime's first, non-mutating duplicate-state refusal.
+      const oldAltar=()=>altarList.find(a=>a.biome===def.biome&&
+        Math.hypot(body.x-a.x,body.y-a.y)<=WorldSim.ALTAR_USE_RADIUS);
+      const altar=oldAltar(),state=raid.stateOf(def.id);
+      if(!altar||altar.id!==BOBO_P1.altar||altar.x!==BOBO_P1.x||altar.y!==BOBO_P1.y||
+         !state||state.def!==def||state.bossId!==def.id||!timeline.selected(state)||
+         state.x!==altar.x||state.y!==altar.y||!Number.isFinite(state.hp)||state.hp<=0||
+         !Number.isFinite(state.maxHp)||state.maxHp<state.hp)return null;
+      const pose={x:body.x,y:body.y,z:body.z},hp=state.hp,maxHp=state.maxHp;
+      const current=()=>this.grid===grid&&this.physics===physics&&this.vitals===vitals&&this.bossRaid===raid&&
+        this.altarList===altarList&&this.ordinaryMeadowBoboWave===timeline&&this.frameCount===frame&&
+        raid.stateOf===BossRaidRuntime.prototype.stateOf&&raid.summon===BossRaidRuntime.prototype.summon&&
+        this.summonBoss===WorldSim.prototype.summonBoss&&this.useOffering===WorldSim.prototype.useOffering&&
+        this.nativeMeadowBoboFirstCourt()&&this.playerIds.has(actorId)&&physics.bodies.get(actorId)===body&&
+        vitals.get(actorId)===player&&Number.isFinite(player.hp)&&player.hp>0&&!player.downed&&
+        this.bodyStateOf(actorId)==='NORMAL'&&body.state==='NORMAL'&&body.carriedBy===null&&body.carrying===null&&
+        body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&oldAltar()===altar&&
+        altar.id===BOBO_P1.altar&&altar.x===BOBO_P1.x&&altar.y===BOBO_P1.y&&
+        raid.stateOf(def.id)===state&&state.def===def&&state.bossId===def.id&&timeline.selected(state)&&
+        state.x===altar.x&&state.y===altar.y&&state.hp===hp&&state.maxHp===maxHp;
+      return current()?Object.freeze({reason:'召唤被拒:它已经在场了',current}):null;
+    }catch{return null;}
+  }
+
   /** Read only the old #733 pure out-of-range refusal for the same current
    * original, distinct bodies. Missing source is not a refusal witness. */
   readOriginalNativeFeatherRangeRefusal(actorId:string,targetId:string):string|null {
