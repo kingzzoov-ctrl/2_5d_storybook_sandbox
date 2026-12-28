@@ -74,7 +74,7 @@ import { DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_region_content_registry.ts';
 import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
 import type { FormalCreekHost, CreekD2RecoveryPin, CreekMinimumWitnessPin, CreekNativeStoryBodyOperation,
-  CreekEarlyChapterPin, CreekD1JournalRetryPin, CreekNativeSwitchAccess, CreekOriginalCourierReclaimPin } from '../quests/r2_creek_bay_chapter.ts';
+  CreekEarlyChapterPin, CreekFirstWaterJournalRetryPin, CreekNativeSwitchAccess, CreekOriginalCourierReclaimPin } from '../quests/r2_creek_bay_chapter.ts';
 import type { CreekMaintenanceVisitAuthority,CreekNativeMaintenanceKind,CreekNativeMaintenanceFact } from '../quests/r2_creek_native_maintenance_visit.ts';
 import { installNativeCreekPairedOrder,type NativeCreekPairSource } from '../quests/r2_creek_native_paired_order.ts';
 import { bindOrchardPersonalFirstChapter, ORCHARD_CHAPTER_FEET, ORCHARD_PERSONAL_FIRST_CHAPTER, ownsOrchardChapterRead,
@@ -1078,11 +1078,12 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   }
   const originalStandaloneJournalRead=orchardRoomId===undefined&&chosen===null&&authorPair===null&&southOpen===null&&dawnPrivate===null&&
     options.recoverCreekRouteIndex===undefined&&!(hasOriginalNodeSqliteAdapter(db)&&explicitMemoryCreekChapter());
-  const originalD1JournalRetry=originalStandaloneJournalRead&&areas.length===2&&formal?.westFirst!==true&&hasOriginalNodeSqliteAdapter(db);
-  /** This is a historical journal operation of the already installed original
-   * work, not a second gate installation, water read or live station action. */
-  function pinOwnD1JournalRetry(s:S,a:string):CreekD1JournalRetryPin|null {
-    if(!originalD1JournalRetry||dawnCreekTransactionState(db)!=='idle')return null;
+  const originalFirstWaterJournalRetry=originalStandaloneJournalRead&&areas.length===2&&formal?.westFirst!==true&&hasOriginalNodeSqliteAdapter(db);
+  /** Shared current native identity only; each existing route checks its own
+   * distinct historical original receipt. Never a gate/sluice operation, live
+   * station check or evidence that the old work happened on this visit. */
+  function pinOwnFirstWaterJournalRetry(s:S,a:string):CreekFirstWaterJournalRetryPin|null {
+    if(!originalFirstWaterJournalRetry||dawnCreekTransactionState(db)!=='idle')return null;
     const active=crew(s);
     if(active?.actorId!==a||!Number.isSafeInteger(active.visit)||active.visit<1)return null;
     const visit=active.visit,local=bodies.get(a),physics=world.physics,member=rt.members.get(a),
@@ -1094,7 +1095,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       writer=writers.pinCreekWitnessWriter(a,visit),dataVersion=db.get('PRAGMA main.data_version',[])?.data_version;
     if(!generation||!file||!writer||typeof dataVersion!=='number'||!Number.isSafeInteger(dataVersion))return null;
     const current=(inside:boolean)=>
-      originalD1JournalRetry&&!retired&&!arrivalUnconfirmed&&!placing&&!transferring&&!draining&&!kDrySealInvoking&&canWrite()&&
+      originalFirstWaterJournalRetry&&!retired&&!arrivalUnconfirmed&&!placing&&!transferring&&!draining&&!kDrySealInvoking&&canWrite()&&
       rt.status===RoomStatus.OPEN&&rt.state===state&&rt.state.meta.tick===tick&&world.frame===frame&&world.grid===grid&&world.fluid===fluid&&
       world.physics===physics&&bodies.get(a)===local&&local.region===creek&&local.visit===visit&&physics.bodies.get(a)===local.body&&
       rt.members.get(a)===member&&member.connected&&rt.worldSaveHost===world&&rt.db===roomDb&&
@@ -2001,7 +2002,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       latestMinimumCommission:repair.latestMinimumCommission,
       pinOwnMinimumWitness,
       ...(originalStandaloneJournalRead?{pinOwnStandaloneJournalRead}:{}),
-      ...(originalD1JournalRetry?{pinOwnD1JournalRetry}:{}),
+      ...(originalFirstWaterJournalRetry?{pinOwnD1JournalRetry:pinOwnFirstWaterJournalRetry}:{}),
+      ...(originalFirstWaterJournalRetry&&post!==null?{pinOwnD2JournalRetry:pinOwnFirstWaterJournalRetry}:{}),
       ...(!explicitMemoryCreekChapter()?{pinOwnEarlyChapterAction,ownNativeSwitchAccess}:{}),
       pinOwnD2Recovery,
       pinOwnD3Recovery,
