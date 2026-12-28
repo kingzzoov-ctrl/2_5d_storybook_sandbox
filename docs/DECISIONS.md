@@ -343,7 +343,7 @@
 
 | # | 量 | 口径 | 现状(文件:行) | 那一行里的 needle |
 | :- | :--- | :--- | :--- | :--- |
-| 1 | 自动存档周期(30 秒,墙钟轨) | 墙钟 | `server/src/net/room.ts:230` | `AUTOSAVE_INTERVAL_MS = 30_000` |
+| 1 | 自动存档周期(30 秒,墙钟轨) | 墙钟 | `server/src/net/room.ts:231` | `AUTOSAVE_INTERVAL_MS = 30_000` |
 | 2 | 心跳 / 离线超时 | 墙钟 | `server/src/net/room.ts:203` | `HEARTBEAT_TIMEOUT_MS = 5_000` |
 | 3 | 连接超时 | 墙钟 | `client/src/net/session.ts:83` | `CONNECT_TIMEOUT_MS = 8000` |
 | 4 | 握手超时 | 墙钟 | `client/src/net/session.ts:85` | `HANDSHAKE_TIMEOUT_MS = 8000` |
