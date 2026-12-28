@@ -274,6 +274,23 @@ export function planHuntBearing(
   return { text: MAINLINE_HUD_TODO_MARK + ' 主线 5/6 击杀 1 只 · ' + name + ' ' + where + ' · ' + action, done: false };
 }
 
+/** G96: a confirmed current ordinary phone bag already holds the original
+ * pudding. Only the text changes, never an offering/attack action or step.
+ * Without that complete bag or with zero pudding, keep the authored old hint.
+ */
+export function planOriginalBoboPuddingReady(
+  view: MainlineHudView | null, ownPuddingCount: unknown,
+): MainlineHudPlan | null {
+  if (view?.step !== 6 || view.stepId !== 'boss' || view.done !== false ||
+      typeof ownPuddingCount !== 'number' || !Number.isSafeInteger(ownPuddingCount) ||
+      ownPuddingCount < 1) return null;
+  return {
+    text: MAINLINE_HUD_TODO_MARK + ' 主线 6/6 变强:布丁已备，镇右祭坛点提示卡召唤；若已召唤，点「攻」打到半血',
+    done: false,
+  };
+}
+
 /* `main.ts` 从本模块只导入 `planMainlineHud` 这一个名字(`WS-FND-311` 钉着那行原文,`315` / `501` 限定主线相关导入为三行),
- * 所以猎物指路挂在它上面取用,不另开导入行。 */
+ * 所以猎物和备好祭品的只读指引都挂在它上面取用,不另开导入行。 */
 planMainlineHud.huntBearing = planHuntBearing;
+planMainlineHud.puddingReady = planOriginalBoboPuddingReady;
