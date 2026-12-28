@@ -60,6 +60,7 @@ import {
   SlimeAi,
   BoarAi,
   BOAR_CHARGE_SPEED,
+  BOAR_SELF_STUN_SEC,
   PangolinAi,
   PANGOLIN_STUN_SEC,
 } from './behaviors.ts';
@@ -110,6 +111,9 @@ export interface MobHostWorld {
   /** Observation of one already resolved generic swing during an exact old
    * stock Pangolin stun turn. The world decides whether it is the selected original life. */
   noteOriginalNativePangolinStunFallback?(life:MobRuntime,warn:WarnGeom):void;
+  /** Observation only of the stock Boar's actual positive self-stun branch,
+   * after its old higher-priority charge cooldown has already elapsed. */
+  noteOriginalNativeBoarStunFallback?(life:MobRuntime,warn:WarnGeom):void;
   /** 写地砖层(FLOOR)。 */
   setFloor(x: number, y: number, floor: number): void;
   /** 写物件层(OBJ,12 位)。 */
@@ -600,6 +604,13 @@ export class MobHost implements MobWorld {
         const pangolinStunBefore=speciesTick&&dt===MOB_AI_DT_SEC&&ai instanceof PangolinAi&&
           ai.tick===PangolinAi.prototype.tick&&Number.isFinite(rt.mem.stunSec)&&
           rt.mem.stunSec>0&&rt.mem.stunSec<=PANGOLIN_STUN_SEC?rt.mem.stunSec:null;
+        // A positive selfStun alone is not proof of the executed branch:
+        // stock BoarAi first returns through any positive charge cooldown.
+        const boarChargeCdBefore=stockBoar?rt.mem.chargeCd:undefined;
+        const boarStunBefore=speciesTick&&dt===MOB_AI_DT_SEC&&stockBoar&&
+          Number.isFinite(boarChargeCdBefore??0)&&(boarChargeCdBefore??0)<=0&&
+          rt.mem.phase===0&&rt.mem.charging===0&&Number.isFinite(rt.mem.selfStun)&&
+          rt.mem.selfStun>0&&rt.mem.selfStun<=BOAR_SELF_STUN_SEC?rt.mem.selfStun:null;
         const warns = speciesTick ? ((berryTurn !== null && ai instanceof SlimeAi
           ? ai.tick(rt, this, dt, berryTurn.offer) : boarIntermediateWall !== undefined && ai instanceof BoarAi
           ? ai.tick(rt, this, dt, boarIntermediateWall) : ai.tick(rt, this, dt)) ?? []) : [];
@@ -666,6 +677,13 @@ export class MobHost implements MobWorld {
             warns.length===0&&fsmWarn!==null&&list.length===1&&list[0]===fsmWarn&&
             rt.fsm.telegraph?.geom===fsmWarn&&rt.fsm.telegraph.fired&&rt.fsm.telegraph.resolved){
           try{this.world.noteOriginalNativePangolinStunFallback?.(rt,fsmWarn);}
+          catch{/* Optional observation cannot change the original AI turn. */}
+        }
+        if(boarStunBefore!==null&&rt.mem.selfStun===boarStunBefore-dt&&
+            rt.mem.chargeCd===boarChargeCdBefore&&rt.mem.phase===0&&rt.mem.charging===0&&
+            warns.length===0&&fsmWarn!==null&&list.length===1&&list[0]===fsmWarn&&
+            rt.fsm.telegraph?.geom===fsmWarn&&rt.fsm.telegraph.fired&&rt.fsm.telegraph.resolved){
+          try{this.world.noteOriginalNativeBoarStunFallback?.(rt,fsmWarn);}
           catch{/* Optional observation cannot change the original AI turn. */}
         }
         this.totals.warns += list.length;
