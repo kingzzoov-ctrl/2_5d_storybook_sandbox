@@ -451,6 +451,7 @@
   - [#281](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/281) 已合同人原 A 退料、原 B 实装补记章账，保留旧事件，不跳过本人水尺。
 - [ ] **R2-QUE-04｜P1｜进行中（#845 本人四段已合，未启用）｜故事＋经济：河原本人固定首磨。** [#775](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/775) J 原批五粒分签、[#786](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/786) M/N 本访两侧分别扣两麦出一粉、[#807](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/807) 本人双秤原粉 K 本地交托各自按窄批准合入，均未实际启用或运行；K 不等于装船、运输、返粉或结章。 正式全章仍关闭；不以旧批、随机单、他人货、公水或 K 托管替代本人记录。前置 WLD-01、ECO-03/04、NPC-02。 <a name="r2-que-04"></a>[执行卡](R2-STEPS-STORY.md#r2-que-04)
   - `sol_quest_1228` 执行中（12-28，基线 #1119 `0d1ab827`）：本人四里程碑原读口 #1120 已源码合；与 World/Host/Economy 合查 G→H/F、M/N 实察→J→实付 M/N→K 同人本地干封的现有链，不增加运输、整章或原未获准接线。参见[当前交付路线](R2-CURRENT-DELIVERY-PLAN.md)。
+  - [#1123](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1123) 同一旧受信几何读内补 H→M、J→N、H→F 的三条原站内参考；[#1124](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1124) 已合现有 #1051 私有，本人同一原生访次内部七组站点组合读。只核调用者已有原号、当访章和所披露的 J、两实磨、K 与干封回执；已明确释放的 J 可保原同访历史，不恢复占用。居民是被动位置显示，非当前真实出勤；不证明隐藏 K 付款对照、当前库存、行动许可、通行或运输。现有操作/未知回读保持，未接手机、冷续作、启用或测试。
   - [#277](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/277) 已合：桂姨真收第一件差事后，先回鸽哨领第二封，原领取和谢礼不变。
 - [ ] **R2-QUE-05｜P2｜待审｜故事：风廊/夜窑各一步。** W2 真走进汤屋只记退避子步；K2 本人按时还原灯只记借还，不勾全章。未有真实正式房则关闭。 <a name="r2-que-05"></a>[执行卡](R2-STEPS-STORY.md#r2-que-05)
 - [ ] **R2-QUE-06｜P2｜进行中（个人进度）｜故事：剩余九章串到返镇。** 潮盐真信标、糖汐本人批次、云缆双站、回页三链因果与访次回镇分别有真实现场；不拿库存件数顶替证明。分章签收，不等一整包。 <a name="r2-que-06"></a>[执行卡](R2-STEPS-STORY.md#r2-que-06)
