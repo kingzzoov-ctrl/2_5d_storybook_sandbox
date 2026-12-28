@@ -2500,6 +2500,8 @@ type OriginalTownStorageWarm=Readonly<{bag:Map<number,number>|undefined;counter:
 type OriginalTownStorageHold=Readonly<{source:string;storageId:string;
   request:Extract<OriginalTownOwnStorageRequest,{op:'STORE'|'TAKE'}>;
   proveDetached():boolean;sameGraceSeat(now:number):boolean;
+  retainExactEmptyPairAtPrune():boolean;
+  retainedEmptyPairForFreshJoin():'none'|'ready'|'held';
   recover():Readonly<{state:'committed'|'not-written';drawer:OriginalTownStorageWire;empty:boolean}>|null}>;
 type OriginalTownStorageInventoryTail=Readonly<{
   inventory:Readonly<{items:Record<number,number>;capacity:number;names?:Record<number,string>}>;
@@ -3286,9 +3288,24 @@ export class RoomRuntime {
     if(storageHold!==undefined){
       if(!verifiedStorageAdmission||typeof input.requireToken!=='boolean'||landing!==undefined)return {ok:false,code:'JOIN_FAILED',reason:'本人仓储结果待核'};
       try{
-        if(storageHold.proveDetached()&&this.nativeTownStorageHolds.get(input.userId)===storageHold)
+        if(storageHold.proveDetached()&&this.nativeTownStorageHolds.get(input.userId)===storageHold){
+          const empty=storageHold.retainedEmptyPairForFreshJoin();
+          if(empty==='held')return {ok:false,code:'JOIN_FAILED',reason:'本人仓储结果待核'};
           this.nativeTownStorageHolds.delete(input.userId);
-        else if(storageHold.sameGraceSeat(now))storageGraceResume=true;
+          if(empty==='ready'){
+            // Only the detached zero pair this exact old hold protected.
+            // Use the unchanged empty-ledger cleanup before ordinary cold load.
+            // Never discard the old hold on incomplete cleanup.
+            try{
+              this.prunePlayerLedger(input.userId);
+              if(this.itemCounts.has(input.userId)||this.inventoryTotals.has(input.userId))
+                throw Error('Original retained empty drawer pair not pruned');
+            }catch{
+              if(!this.nativeTownStorageHolds.has(input.userId))this.nativeTownStorageHolds.set(input.userId,storageHold);
+              return {ok:false,code:'JOIN_FAILED',reason:'本人仓储结果待核'};
+            }
+          }
+        }else if(storageHold.sameGraceSeat(now))storageGraceResume=true;
         else return {ok:false,code:'JOIN_FAILED',reason:'本人仓储结果待核'};
       }catch{return {ok:false,code:'JOIN_FAILED',reason:'本人仓储结果待核'};}
     }
@@ -4448,6 +4465,11 @@ export class RoomRuntime {
     }
     if ((this.inventoryTotals.get(userId) ?? 0) > 0) return;
     if (counts === undefined && !this.inventoryTotals.has(userId)) return;
+    // Only an existing selected #513 hold can recognize the exact old
+    // zero pair its detached read-back will still need. Other empty ledgers
+    // keep their original cleanup; no new cold or ownership proof here.
+    if(this.nativeTownStorageHeld(userId)&&
+       this.nativeTownStorageHolds.get(userId)?.retainExactEmptyPairAtPrune()===true)return;
     this.itemCounts.delete(userId);
     this.inventoryTotals.delete(userId);
     this.ledgerPrunes += 1;
@@ -7298,9 +7320,45 @@ export class RoomRuntime {
         this.ordinaryStarterReads.get(member)===starter&&this.playerState(actor)===player&&host.physics===physics&&
         physics.bodies.get(actor)===body&&body.id===actor;
     };
+    // Keep the original map/counter identity across its actual old seat
+    // cleanup only when it is the exact empty before or fully published
+    // after image. Retention alone says nothing about the native outcome.
+    let retainedEmptyPair=false;
+    const exactEmptyPair=()=>this.nativeTownStorageHolds.get(actor)===pending&&this.nativeTownStorageHeld(actor)&&
+      this.db===db&&this.worldSaveHost===host&&this.state===state&&!this.members.has(actor)&&
+      this.itemCounts.get(actor)!==undefined&&this.inventoryTotals.get(actor)===0&&
+      (pre.total===0&&detachedWarm(false)||
+       attempt.state==='allowed'&&draft.total===0&&publicationComplete&&detachedWarm(true));
+    const oldStarterClaim=()=>{
+      if(!exactEmptyPair()||!this.startingInventoryGranted.has(actor)||!this.dbGrantClaimed.has(actor)||
+         !pin.current(false)||!pin.currentStoredSite(false))return false;
+      const tables=raw.all("PRAGMA main.table_list('user_starting_inventory')",[]);
+      if(tables.length!==1||tables[0]?.schema!=='main'||tables[0].name!=='user_starting_inventory'||tables[0].type!=='table')return false;
+      const rows=raw.all('SELECT user_id,version,granted_at,typeof(version) AS version_type,typeof(granted_at) AS stamp_type '+
+        'FROM main.user_starting_inventory WHERE user_id=? LIMIT 2',[actor]),r=rows[0];
+      if(rows.length!==1||r?.user_id!==actor||r.version!==STARTING_INVENTORY_VERSION||r.version_type!=='integer'||
+         r.stamp_type!=='integer'||!safe(r.granted_at))return false;
+      const grant=readStartingInventoryGrant(db,actor);
+      return grant?.user_id===actor&&grant.version===r.version&&grant.granted_at===r.granted_at&&
+        this.startingInventoryGranted.has(actor)&&this.dbGrantClaimed.has(actor)&&
+        pin.current(false)&&pin.currentStoredSite(false)&&exactEmptyPair();
+    };
     const pending:OriginalTownStorageHold=Object.freeze({source:basis.source,storageId:basis.storageId,request:req,
       proveDetached:()=>detachedOwner()&&((detachedCold(before.json)&&detachedWarm(false))||
         (detachedCold(draft.json)&&detachedWarm(true)))&&detachedOwner(),
+      retainExactEmptyPairAtPrune:()=>{
+        if(!exactEmptyPair())return false;
+        retainedEmptyPair=true;return true;
+      },
+      retainedEmptyPairForFreshJoin:()=>{
+        if(!retainedEmptyPair)return 'none' as const;
+        // Do not give an ordinary fresh starter to a person whose original
+        // empty bag is now recoverable. Only the actual old grant and both
+        // existing successful-claim memos may take the unchanged join path.
+        // All old unknown, incomplete, or different-person cases stay held.
+        try{return exactEmptyPair()&&detachedOwner()&&oldStarterClaim()&&pending.proveDetached()&&exactEmptyPair()
+          ?'ready' as const:'held' as const;}catch{return 'held' as const;}
+      },
       sameGraceSeat:(now:number)=>{
         const offline=seat.disconnectedAtMs;
         return pin.current(false)&&this.db===db&&this.worldSaveHost===host&&this.state===state&&
