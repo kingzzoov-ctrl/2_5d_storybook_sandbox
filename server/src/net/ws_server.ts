@@ -841,6 +841,10 @@ export type WsRoomLike = {
   snapshotFor(userId: string): Uint8Array;
   /** 某玩家的背包明细与容量(可选)—— 见 `RoomRuntime.inventoryOf`;缺它就不下发背包。 */
   inventoryOf?(userId: string): { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null;
+  /** Untagged own numeric display only; ordinary Room internally proves
+   * the original file and canonical bag before any optional-name fallback. */
+  ordinaryInventoryDisplayOf?(userId:string,onOptionalNamesReadError:(error:unknown)=>boolean):
+    { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null;
   /** ★ WS-FND-227:玩家视野内的地面掉落物(可选)—— 见 `RoomRuntime.groundItemsOf`;缺它就不下发地面物品。 */
   groundItemsOf?(userId: string): { itemId: number; count: number; x: number; y: number }[] | null;
   /** ★ WS-FND-284(G19-⑨):某玩家对每位带固定差事的居民的差事状态(可选)—— 见 `RoomRuntime.npcQuestsOf`;缺它就不下发 `{t:'npcQuests'}`(客户端保持「有差事就亮叹号」)。 */
@@ -1422,6 +1426,9 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
      共用 RoomRuntime 需要其自身提供原生代与条件清席，旧接口不支持。 */
   const currentSeatByUser = new Map<string, WsConn>();
   const rawSeatUses = new WeakMap<WsConn, symbol>();
+  // A real accepted legacy unsigned join only. This is a diagnostic
+  // display selector, never an admission, #513 credential or write grant.
+  const ordinaryUnsignedBagDisplays=new WeakMap<WsConn,symbol>();
   const actualLocalCrabPages=new WeakSet<WsConn>();
   const crabReaders=new WeakMap<WsConn,symbol>();
   /** 上一次广播的状态快照 —— 增量编码的基准。 */
@@ -1557,6 +1564,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     const rawSeatUse = consented && c.inRoom ? rawSeatUses.get(c) : undefined;
     currentSeatByUser.delete(userId);
     rawSeatUses.delete(c);
+    ordinaryUnsignedBagDisplays.delete(c);
     c.inRoom = false;
     try {
       if (consented) {
@@ -1704,17 +1712,27 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
    * 广播循环还按地形那条节拍兜底比对一次。比对用整份 JSON 当指纹(含 `names`:
    * 配方后入库、名字从无到有也会补发一帧):一个人最多几十种物品。
    */
-  const pushInventory = (c: WsConn): boolean => {
+  const pushInventory = (c: WsConn,strict=false): boolean => {
     const read = opts.room.inventoryOf;
     if (typeof read !== 'function' || c.userId === null) return false;
     let inv: { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null;
+    const display=opts.room.ordinaryInventoryDisplayOf,userId=c.userId,seatUse=rawSeatUses.get(c);
+    const sameSeat=()=>seatUse!==undefined&&ordinaryUnsignedBagDisplays.get(c)===seatUse&&
+      activeSeatUserId(c)===userId&&rawSeatUses.get(c)===seatUse&&
+      !c.closed&&!c.socket.destroyed;
+    let numericOnly=false;
     try {
-      inv = read.call(opts.room, c.userId);
+      inv = !strict&&typeof display==='function'&&sameSeat()?display.call(opts.room,userId,(error)=>{
+        if(!sameSeat())return false;
+        log('action', `inventoryOf 奇物名称读取抛错(数字背包须另行核对):${error instanceof Error?error.message:String(error)}`);
+        numericOnly=true;
+        return sameSeat();
+      }):read.call(opts.room,userId);
     } catch (e) {
       log('action', `inventoryOf 抛错(本次不下发背包):${(e as Error).message}`);
       return false;
     }
-    if (inv === null) return false;
+    if (inv === null || numericOnly&&!sameSeat()) return false;
     const sig = JSON.stringify(inv);
     if (sig === c.inventorySig) return false;
     c.inventorySig = sig;
@@ -2460,6 +2478,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     c.inRoom = true;
     const seatUse=Symbol('accepted raw seat use');
     rawSeatUses.set(c,seatUse);
+    if(!requireToken&&token===null&&opts.room.id==='play')ordinaryUnsignedBagDisplays.set(c,seatUse);
     const crabOffer=actualLocalCrabPages.has(c)&&fromHello===null&&claimed===c.urlUserId&&hello.asGuest!==true&&
       opts.room.id==='play'&&typeof opts.room.originalValleyCrabRingsOf==='function'&&
       welcome.collision===true&&hello.originalValleyCrabView===ORIGINAL_VALLEY_CRAB_PINCH.legacyView;
@@ -2718,7 +2737,7 @@ function onAction(c: WsConn, userId: string | null, msg: { action?: unknown }): 
     if(sendJson(c,{t:'inventory',items:inv.items,capacity:inv.capacity,
       ...(inv.names===undefined?{}:{names:inv.names}),originalTownOwnStorage:ownStorageTail.proof})&&storageSeatCurrent())
       c.inventorySig=JSON.stringify(inv);
-  }else pushInventory(c);
+  }else pushInventory(c,selectedStorageRequest||action==='USE_OWN_CHEST'||action==='OPEN_CHEST');
   if(selectedStorageRequest&&!storageSeatCurrent())return;
   pushNpcQuests(c);
   pushMainline(c);
