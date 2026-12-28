@@ -10,6 +10,11 @@ import { NPC_QUEST_ACCEPTED, NPC_QUEST_COMPLETED, type NpcQuestProgress } from '
 import type { MainlineHudPlan } from './mainline_hud.ts';
 
 type Point = { x: number; y: number };
+type Town = { center: number; radius: number };
+// The production region raster uses cell centres; a body's raw distance
+// to the town centre can cross the circle without changing its region.
+const townCell = (town:Town,x:number,y:number) =>
+  Math.hypot(x+.5-town.center,y+.5-town.center)<=town.radius;
 type Bag = readonly { id: number; count: number }[];
 type TrailChunks = Pick<ClientChunkStore, 'get' | 'terrainRevision'>;
 export type TrailInput = {
@@ -21,6 +26,8 @@ export type TrailInput = {
   craftTool?: boolean;
   /** Existing place button's current item and cell, for the actual third step only. */
   buildWall?: { held: number; front: Point } | null;
+  /** Town circle from the ordinary map, on the server's travel step only. */
+  town?: Town | null;
   /** The NPC that the existing talk prompt would really select. */
   talkTarget: string | null;
 };
@@ -115,7 +122,7 @@ const SQUEEZE_COST = 12;
 /** Search near-to-far on known cardinal floor cells. No jumps or diagonal
  * corner cuts. We route to the adjacent stand, not to the centre of a solid tree.
  * A step costs 1, plus SQUEEZE_COST into a cell blocked on both sides. */
-function firstLeg(from: Point, cellAt: CellReader, talk: TalkGoal | null, ore: boolean): Path | null {
+function firstLeg(from: Point, cellAt: CellReader, talk: TalkGoal | null, ore: boolean, crossing: Town | null): Path | null {
   const x0 = Math.floor(from.x), y0 = Math.floor(from.y);
   if (!inside(from) || !cellAt(x0,y0)) return null;
   const seen = new Int32Array(W*H).fill(-1), cost = new Int32Array(W*H);
@@ -135,7 +142,9 @@ function firstLeg(from: Point, cellAt: CellReader, talk: TalkGoal | null, ore: b
     const here=cell(x,y);
     if (!here) continue;
     let target: Point | null=null;
-    if (talk) {
+    if (crossing) {
+      if (!townCell(crossing,x,y)) target={x,y};
+    } else if (talk) {
       if (talk.stands.has(i)) target=talk.npc;
     } else {
       for (const [dx,dy] of MOVES) {
@@ -176,7 +185,7 @@ const trailBits = (word: number | undefined) => word === undefined ? -1 : word &
 type ChunkReads = { chunk: StoredChunk | undefined; samples: number[] };
 type TrailSearch = { path: Path | null; reads: Map<string, ChunkReads>; missingGround: boolean };
 
-function traceFirstLeg(from: Point, chunks: TrailChunks, talk: TalkGoal | null, ore: boolean): TrailSearch {
+function traceFirstLeg(from: Point, chunks: TrailChunks, talk: TalkGoal | null, ore: boolean, crossing: Town | null): TrailSearch {
   const reads = new Map<string, ChunkReads>();
   let missingGround = false;
   const cellAt = trailReader((key, slot) => {
@@ -192,7 +201,7 @@ function traceFirstLeg(from: Point, chunks: TrailChunks, talk: TalkGoal | null, 
     group.samples.push(slot,trailBits(word));
     return word;
   });
-  const path = firstLeg(from,cellAt,talk,ore);
+  const path = firstLeg(from,cellAt,talk,ore,crossing);
   return {path,reads,missingGround};
 }
 
@@ -257,37 +266,46 @@ export function createFirstPickTrail() {
       const shovel=hasIngot && v.craftTool===true && ownVisit;
       // 第 3 步仍由服务器推进。不要因为工具入包就切换，也不要自动放下手里的工具。
       const build=ownVisit && forged && !shovel ? v.buildWall : null;
-      if (done && !shovel && !build && ((!sawAccepted && !ownDelivery) || forged || count(v.bag,PICK)<1)) return null;
+      // WS-FND-871: when construction finished outside, actual movement
+      // there counts. Never route back into town or declare local success.
+      const crossing=ownVisit && forged && !shovel && !build ? v.town ?? null : null;
+      if (crossing && !townCell(crossing,Math.floor(me.x),Math.floor(me.y)))
+        return step('主线 4/6｜已到镇外，推摇杆在镇外走几步');
+      const firstIngot=done && (sawAccepted || ownDelivery) && !forged && count(v.bag,PICK)>0;
+      if (done && !firstIngot && !crossing && !shovel && !build) return null;
       if (shovel && wood>=2) return step('主线 2/6｜点「合成」，用黄铜锭和 2 根暖松做改地水渠木铲');
       if (build && count(v.bag,WALL)>0) return wallHint(v,me,build);
       if (build && wood>=1) return step('主线 3/6｜点「合成」，用 1 根暖松做暖松原木圆墙');
       const needPine=shovel || !!build;
-      const ore=done && !needPine ? count(v.bag,BRASS) : 0;
+      const ore=firstIngot ? count(v.bag,BRASS) : 0;
       if (ore>=2 && wood>=1) return step('黄铜料齐了｜点右侧「合成」钮，做黄铜金属锭');
       const seekNpc=!done && (status!==NPC_QUEST_ACCEPTED || wood>=6);
       const seekWood=needPine || (!seekNpc && (!done || ore>=2));
-      const seekOre=done && !needPine && ore<2;
+      const seekOre=firstIngot && ore<2;
       if (seekNpc && v.talkTarget===CARPENTER) return step(status===NPC_QUEST_ACCEPTED
         ? '暖松已够｜点说话提示，用 6 根暖松换石镐' : '第一把石镐｜点说话提示，接木匠的差事');
       if (seekWood && !hasAxe) return step('砍暖松需要斧｜找回石斧，或在「合成」制作');
-      const label=build ? '主线 3/6 做圆墙，再砍 1 根暖松' :
+      const label=crossing ? '主线 4/6 走出镇界' :
+        build ? '主线 3/6 做圆墙，再砍 1 根暖松' :
         shovel ? `主线 2/6 做木铲，暖松 ${wood}/2` : seekNpc ? status===NPC_QUEST_ACCEPTED?'暖松已够，回西街找阿榫':'去西街找木匠阿榫' : !done ? `暖松 ${wood}/6，去西北松林` : ore>=2 ? '黄铜矿够了，再砍 1 根暖松' : ore>0 ? `黄铜矿 ${ore}/2，去西北高坡` : '石镐到手，去西北高坡';
       const talk=seekNpc ? talkGoal(npc,v.npcs) : null;
       // No usable talk route: leave the ordinary objective visible.
       if (talk?.stands.size===0) return null;
       // Only changed goals, not a nearby resident's every small movement,
       // invalidate the search. Insertion order is the fixed y/x sweep.
-      const key=[v.playerId,Math.floor(me.x),Math.floor(me.y),
-        seekNpc?'npc':seekOre?'ore':'wood',talk?[...talk.stands].join(','):''].join('/');
+      const goal=crossing ? ['town',crossing.center,crossing.radius].join(':') :
+        seekNpc?'npc':seekOre?'ore':'wood';
+      const key=[v.playerId,Math.floor(me.x),Math.floor(me.y),goal,talk?[...talk.stands].join(','):''].join('/');
       const {chunks}=v, revision=chunks.terrainRevision;
       if (!cached || cached.key!==key || cached.chunks!==chunks ||
         (cached.revision!==revision && !sameTrailGround(chunks,cached.search.reads))) {
-        cached={key,chunks,revision,search:traceFirstLeg(me,chunks,talk,seekOre)};
+        cached={key,chunks,revision,search:traceFirstLeg(me,chunks,talk,seekOre,crossing)};
       } else {
         cached.revision=revision;
       }
       const path=cached.search.path;
       if (!path) {
+        if (crossing) return step('主线 4/6｜已知地形里还没找到可走的镇界');
         if (seekNpc) return null;
         if (seekOre) return step(`${label}｜附近没有已探明可达的矿`);
         const why = cached.search.missingGround
@@ -296,7 +314,7 @@ export function createFirstPickTrail() {
         return step(`${done?label:`暖松 ${wood}/6`}｜${why}`);
       }
       const at=trailCells(chunks);
-      if (!seekNpc) {
+      if (!seekNpc && !crossing) {
         const p=path.target, obj=at(p.x,p.y)?.obj;
         if (obj!==undefined && (seekOre?obj===BRASS:obj===WOOD) && dist(p.x+.5,p.y+.5,me)<=2)
           return step(needPine ? `${label}｜点右侧「采集」挥斧` : seekOre?`${ore>0?`黄铜矿 ${ore}/2`:'试用石镐'}｜点右侧「采集」敲黄铜矿`
