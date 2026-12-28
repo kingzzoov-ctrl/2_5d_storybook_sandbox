@@ -407,9 +407,9 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
       p.peer=peer;p.attachTried=true;
       const attached=selectedGame.attach(peer.physical);
       if(attached.status!=='bound'){
-        // These three original returns are strictly before native materialization.
+        // These four original returns are strictly before native materialization.
         // Anything else can mean an admitted-but-unbound committed native seat.
-        if(attached.status==='denied'&&['rooms-closing','connection-busy','no-verified-connection'].includes(attached.reason))
+        if(attached.status==='denied'&&['rooms-closing','connection-busy','no-verified-connection','changed-connection'].includes(attached.reason))
           p.attachTried=false;
         return false;
       }
