@@ -210,6 +210,8 @@
 
 ## R2-QUE-04
 
+> [#1120](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1120) 已合原已选河原本人四里程碑读口：现访与早访历史各自实际同本人原读，并在原当前可信回调后核同一实际 native idle/frame/data/schema/changes，未知仍按旧不可用／同原号核对。不改实付、托管、干封、正式章或入口。仅源码复核。
+
 > 按[河原本人撤单与重签](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#河原本人撤单与重签)在 J 登记第三段后再实磨。原签未付且已撤销，须本人带原五粒回 J 明确登记新签。
 
 > **高岸查询**　仅 #845 版，在[原宿主](../server/src/net/r2_lowlands_runtime.ts)调用 `internal.orchardPersonalChapter.readOwnHighBankRoutes(handle)`。#1008 读口的快照比较原先超出作用域，现已移到宿主模块。核对同一原房、本人、原席、访次、帧、地页和快照每个字节，再使用返回的 `view`。交给渲染前复查 `current()`。换身、过帧或快照改变应丢弃旧结果。检查 36 和 48 条格边以及 `ownTraversalProved === false`，不能凭路线可见记成已走过。

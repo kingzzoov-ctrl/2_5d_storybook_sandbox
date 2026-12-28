@@ -250,6 +250,8 @@
 
 ## R2-ECO-05
 
+> [#1121](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1121) 已合原普通 #201 两木两石原制作的已知双超扣前拒绝：现确证原扣料容量判断可过，但真实原发与原退两者都确知超原容量时，先沿原拒绝；未知、正常、其他配方与权限保持。没有新批量写、补料、装备或库存迁移。仅源码复核。
+
 > 本路认领（10:19，`sol_economy_1223`）：普通手机本人固定炼金回执。默认文件主世界 [#709](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/709) 仍然正确；真实显式内存主世界仅补同一 #107×2→#153×1 已成交而未入陈列的说明。仅 `server/src/net/actions/use_alchemy_furnace.ts` 和原装配 `server/src/index.ts` 的文字回执边界，独立静审已过并合入 [#861](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/861)，未运行。旧拒因、退款、取回、工位及配方保持；不算完成石刃斧。 [#876](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/876) 同一普通原生文件房的材料投炉已合预扣保护。原两件泥本可扣，但原本人袋实重算后出砖一件和退泥两件都会超容量时，在占单与扣料前拒；原成功、原可退、未知、退款、陈列、键盘和内存路线不动。仅独立静审，未运行。 [#889](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/889) 补原普通文件连接的兼容：唯一原主库已确认时，正常出现的内建空临时库不再关闭保护；附加库、非空临时对象、查验失败和内存原样。仍只按原 #107×2→#153×1、本人实包已确认和两个结果都超包的细范围。
 > [#1093](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1093) 已合原固定炼金模板同项补净：只在原产物发放拒绝或原世界判重后的既有退款批明确被拒时撤该批未用材料凭证；原收回、释单、退料顺序/次数/件数和回执原样。自由炼金/真实模型、陈列、原权限与未知异常不动。独立源码复核，未运行。
 
