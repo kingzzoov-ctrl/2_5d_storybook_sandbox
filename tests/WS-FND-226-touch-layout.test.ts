@@ -176,8 +176,8 @@ function mediaBlocks(source: string): MediaBlock[] {
   return out;
 }
 
-/** 这个视口下条件成不成立:只认 `(max-width: Npx)` / `(min-width: Npx)` / `(pointer: coarse)`(本判据量的就是触屏);别的条件 ⇒ 尺子直接报错,不猜。 */
-function mediaApplies(query: string, vw: number): boolean {
+/** 这个视口下条件成不成立:只认 `(max-width: Npx)` / `(min-width: Npx)` / `(pointer: coarse)`,以及传了屏高时的 `(max-height: Npx)` / `(min-height: Npx)`(本判据量的就是触屏);别的条件 ⇒ 尺子直接报错,不猜。 */
+function mediaApplies(query: string, vw: number, vh?: number): boolean {
   return query.split(/\s+and\s+/).every((cond) => {
     const m = /^\(\s*([a-z-]+)\s*:\s*([^)]+?)\s*\)$/.exec(cond.trim());
     if (m === null) throw new Error(`尺子不认这个媒体条件:${cond}`);
@@ -185,6 +185,9 @@ function mediaApplies(query: string, vw: number): boolean {
     const val = m[2]!;
     if (name === 'max-width') return vw <= parseFloat(val);
     if (name === 'min-width') return vw >= parseFloat(val);
+    /* 横屏版面按屏高分档。没传屏高就落到下面的报错,不许猜。 */
+    if (name === 'max-height' && vh !== undefined) return vh <= parseFloat(val);
+    if (name === 'min-height' && vh !== undefined) return vh >= parseFloat(val);
     if (name === 'pointer' && val === 'coarse') return true;
     throw new Error(`尺子不认这个媒体条件:${cond}`);
   });
@@ -193,10 +196,10 @@ function mediaApplies(query: string, vw: number): boolean {
 const MEDIA = mediaBlocks(HTML);
 
 /** 某个元素在这个视口下的某条声明:先按源码顺序看 index.html 里所有成立的媒体段的 `!important` 覆盖(后写的赢),没有再看内联样式。 */
-function effective(id: string, css: string, prop: string, vw: number): string | null {
+function effective(id: string, css: string, prop: string, vw: number, vh: number): string | null {
   let val: string | null = null;
   for (const b of MEDIA) {
-    if (!mediaApplies(b.query, vw)) continue;
+    if (!mediaApplies(b.query, vw, vh)) continue;
     for (const r of b.rules) {
       if (!r.ids.includes(id)) continue;
       const d = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;!]+?)\\s*!important`).exec(r.body);
@@ -224,7 +227,7 @@ const HOTBAR_EXTRA_H = 53;
 
 /** 贴边定位 + 给定宽高 ⇒ 矩形;右锚 / 左 50% 居中 / 左锚,上锚 / 下锚都认。 */
 function anchored(id: string, css: string, vw: number, vh: number, w: number, h: number): Rect {
-  const get = (p: string): string | null => effective(id, css, p, vw);
+  const get = (p: string): string | null => effective(id, css, p, vw, vh);
   const left = get('left');
   const right = get('right');
   const top = get('top');
@@ -272,13 +275,13 @@ function layoutAt(root: FakeEl, vw: number, vh: number): Record<string, Rect> {
   button('放置钮', findEl(root, (x) => x.dataset.touchAction === 'place', '放置钮'));
   /* 入口钮的横屏位置由 index.html 的媒体覆盖决定(竖屏 bottom 308 会顶进横屏右上触摸条),所以按 id 走 effective,不能只读内联样式。 */
   const entry = byId('alchemy_entry');
-  const entryW = px(effective('alchemy_entry', css(entry), 'width', vw) ?? '0', vw, vh);
-  const entryH = px(effective('alchemy_entry', css(entry), 'height', vw) ?? '0', vw, vh);
+  const entryW = px(effective('alchemy_entry', css(entry), 'width', vw, vh) ?? '0', vw, vh);
+  const entryH = px(effective('alchemy_entry', css(entry), 'height', vw, vh) ?? '0', vw, vh);
   L['炼金入口钮'] = anchored('alchemy_entry', css(entry), vw, vh, entryW, entryH);
   /* ★ 悬赏入口钮(WS-FND-268):竖屏叠在炼金钮正上方、横屏放它左边,位置同样由 index.html 的媒体覆盖决定,所以也按 id 走 effective。 */
   const bounty = byId('bounty_entry');
-  const bountyW = px(effective('bounty_entry', css(bounty), 'width', vw) ?? '0', vw, vh);
-  const bountyH = px(effective('bounty_entry', css(bounty), 'height', vw) ?? '0', vw, vh);
+  const bountyW = px(effective('bounty_entry', css(bounty), 'width', vw, vh) ?? '0', vw, vh);
+  const bountyH = px(effective('bounty_entry', css(bounty), 'height', vw, vh) ?? '0', vw, vh);
   L['悬赏入口钮'] = anchored('bounty_entry', css(bounty), vw, vh, bountyW, bountyH);
 
   const cell = hotbarCellPx(vw);
@@ -287,10 +290,10 @@ function layoutAt(root: FakeEl, vw: number, vh: number): Record<string, Rect> {
   L['快捷栏'] = { l: (vw - hw) / 2, t: vh - 8 - hh, r: (vw + hw) / 2, b: vh - 8 };
 
   const me = byId('gh_me');
-  const meW = px(effective('gh_me', css(me), 'width', vw) ?? '0', vw, vh);
+  const meW = px(effective('gh_me', css(me), 'width', vw, vh) ?? '0', vw, vh);
   L['血条卡'] = anchored('gh_me', css(me), vw, vh, meW, ME_CARD_H);
   const tg = byId('gh_target');
-  const tgW = px(effective('gh_target', css(tg), 'width', vw) ?? '0', vw, vh);
+  const tgW = px(effective('gh_target', css(tg), 'width', vw, vh) ?? '0', vw, vh);
   L['目标卡'] = anchored('gh_target', css(tg), vw, vh, tgW, TARGET_CARD_H);
 
   const tb = layoutTouchBar(vw, vh).bar;
@@ -298,8 +301,8 @@ function layoutAt(root: FakeEl, vw: number, vh: number): Record<string, Rect> {
 
   const textCard = (name: string, id: string): void => {
     const e = byId(id);
-    const w = px(effective(id, css(e), 'max-width', vw) ?? effective(id, css(e), 'width', vw) ?? '0', vw, vh);
-    const mh = effective(id, css(e), 'max-height', vw);
+    const w = px(effective(id, css(e), 'max-width', vw, vh) ?? effective(id, css(e), 'width', vw, vh) ?? '0', vw, vh);
+    const mh = effective(id, css(e), 'max-height', vw, vh);
     const h = mh === null ? CARD_WORST_H : px(mh, vw, vh);
     L[name] = anchored(id, css(e), vw, vh, w, h);
   };
@@ -309,8 +312,8 @@ function layoutAt(root: FakeEl, vw: number, vh: number): Record<string, Rect> {
 
   /* 合成面板(打开时):宽取 width,高取 max-height(列表很长时就是这么高) */
   const pn = byId('touch_craft_panel');
-  const pw = px(effective('touch_craft_panel', css(pn), 'width', vw) ?? '0', vw, vh);
-  const ph = px(effective('touch_craft_panel', css(pn), 'max-height', vw) ?? '0', vw, vh);
+  const pw = px(effective('touch_craft_panel', css(pn), 'width', vw, vh) ?? '0', vw, vh);
+  const ph = px(effective('touch_craft_panel', css(pn), 'max-height', vw, vh) ?? '0', vw, vh);
   L['合成面板'] = anchored('touch_craft_panel', css(pn), vw, vh, pw, ph);
   return L;
 }
@@ -333,8 +336,8 @@ test('FND226-1 尺子自检:长度表达式算得对;相交判定贴边不算、
   eq(syn[0]!.rules.map((r) => r.ids), [['a', 'b'], []], '选择器按逗号拆开;只认 # 开头的(.c 不算)');
   eq([mediaApplies('(max-width: 640px)', 640), mediaApplies('(max-width: 640px)', 641)], [true, false], 'max-width 含边界');
   eq([mediaApplies('(pointer: coarse) and (min-width: 641px)', 641), mediaApplies('(pointer: coarse) and (min-width: 641px)', 640)], [true, false], 'min-width 含边界,and 要全成立');
-  eq(effective('gh_me', 'top:10px;', 'top', 390), '62px', '窄屏血条卡被挪到 62px(触摸条下面)');
-  eq(effective('gh_me', 'top:10px;', 'top', 844), '10px', '宽屏不覆盖');
+  eq(effective('gh_me', 'top:10px;', 'top', 390, 844), '62px', '窄屏血条卡被挪到 62px(触摸条下面)');
+  eq(effective('gh_me', 'top:10px;', 'top', 844, 390), '10px', '宽屏不覆盖');
 });
 
 test('FND226-2 四个视口(竖屏三种 + 横屏)下,所有元素最坏尺寸两两不相交', () => {
