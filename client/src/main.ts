@@ -2922,8 +2922,26 @@ function main(): void {
     // Ctrl+F/Cmd+F 留给浏览器查找；触屏拾取发的是无修饰 F。
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === GROUND_PICKUP_KEY) return;
     if (session === null) { lastAction = `${spec.label} ✗ 未联机`; return; }
+    const physicalDismantle = ev.isTrusted === true && ev.key.toLowerCase() === 'e' &&
+      spec.action === 'BREAK_BLOCK' && session.state === 'live';
+    if (physicalDismantle) {
+      // PLAY's physical E means the current actor's front cell. WELCOME can
+      // leave the old drawn actor in the store until a current own FULL arrives.
+      const current = session, owner = desktopCraftWelcome;
+      if (owner === null || owner.session !== current || owner.epoch !== current.epoch ||
+          owner.roomId !== handle.store.state.roomId || owner.actorId !== playerId ||
+          owner.actorId !== handle.store.localPlayerId || current.store !== handle.store ||
+          !current.connectionTerrain.ready || handle.store.authorityStale) {
+        lastAction = `${spec.label} ✗ 本次连接的人物位置尚未同步，请稍后再按`;
+        return;
+      }
+    }
     const me = handle.store.state.players.find((p) => p.id === handle.store.localPlayerId);
     if (me === undefined) { lastAction = `${spec.label} ✗ 快照里还没有自己`; return; }
+    if (physicalDismantle && ![me.x, me.y].every(Number.isFinite)) {
+      lastAction = `${spec.label} ✗ 本人的权威位置不明确，请稍后再按`;
+      return;
+    }
     const cell = spec.target === 'front' ? cellInFront(me, facing) : cellUnder(me);
     /* 三个动作要一个物品 id。用"**最近真的碰过的那件**"(回执 effect 里带回来的),
        而不是"手上那件":快照的 `heldItemId` 目前恒 0(没有装备槽),
