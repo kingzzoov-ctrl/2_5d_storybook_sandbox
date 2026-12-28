@@ -1,6 +1,6 @@
 # R2 当前交付路线 · 2026-12-28（UTC+8）
 
-以实际主干 [#1121](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1121) `1f0df6f2` 为本轮清点基线；本轮已合 [#1115](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1115) 本人溪湾两岸观察、[#1116](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1116) 固定 #513 本人仓储及世代重置保护、[#1118](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1118) 现有规则修复、[#1120](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1120) 河原原里程碑读口，以及 #1121 原 #201 石斧确定双超预拒、30 级实际入账经验回执。源代码已合、原选项存在、实际房间安装/启用、真机验收是四个不同阶段。当前任务板仍 9/61，正常玩家 R2 入口 0/9；这份路线不新增任何授权、不勾卡、不恢复两个已暂停整包，不运行测试、构建或启用，不制作美术资产。
+以实际主干 [#1121](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1121) `1f0df6f2` 为本轮清点基线；本轮已合 [#1115](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1115) 本人溪湾两处原观察、[#1116](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1116) 固定 #513 本人仓储及世代重置保护、[#1118](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1118) 现有规则修复、[#1120](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1120) 河原原里程碑读口，以及 #1121 原 #201 石斧确定双超预拒、30 级实际入账经验回执。源代码已合、原选项存在、实际房间安装/启用、真机验收是四个不同阶段。当前任务板仍 9/61，正常玩家 R2 入口 0/9；这份路线不新增任何授权、不勾卡、不恢复两个已暂停整包，不运行测试、构建或启用，不制作美术资产。
 
 ## 交件方式
 
