@@ -6028,7 +6028,7 @@ export class RoomRuntime {
           const product = holdNativeExactCraftOnDoubleOverflow === true && action === RoomAction.CRAFT
             ? payload.itemId : undefined;
           const overflow = rt.wouldOverflowCraft(actorId, ops, outputCount, persisted,
-            product === 159 || product === 602 ? product : undefined);
+            product === 159 || product === 602 || product === 201 ? product : undefined);
           return overflow === null ? 'not-applicable' : overflow ? 'overflow' : 'fits';
         },
       }),
@@ -7606,7 +7606,7 @@ export class RoomRuntime {
    */
   private wouldOverflowCraft(
     userId: string, materials: readonly InventoryOp[], outputCount: number, baseline: number,
-    mayHoldNativeDriftFor?: 153 | 159 | 602,
+    mayHoldNativeDriftFor?: 153 | 159 | 602 | 201,
   ): boolean | null {
     const seat = this.members.get(userId);
     if (!seat?.connected || !Number.isSafeInteger(outputCount) || outputCount <= 0) return null;
@@ -7658,6 +7658,10 @@ export class RoomRuntime {
           ? outputCount === 10 && materials.length === 2 &&
             first?.itemId === 116 && first?.delta === -1 &&
             second?.itemId === 155 && second?.delta === -1
+          : mayHoldNativeDriftFor === 201
+            ? outputCount === 1 && materials.length === 2 &&
+              first?.itemId === 101 && first?.delta === -2 &&
+              second?.itemId === 106 && second?.delta === -2
           : (mayHoldNativeDriftFor === 602 || mayHoldNativeDriftFor === 153) &&
             outputCount === 1 && materials.length === 1 &&
             first?.itemId === (mayHoldNativeDriftFor === 602 ? 163 : 107) && first?.delta === -2;
@@ -7675,6 +7679,27 @@ export class RoomRuntime {
             !Number.isSafeInteger(before) || !Number.isSafeInteger(after) ||
             !Number.isSafeInteger(after + outputCount) || !Number.isSafeInteger(after - net) ||
             debit?.code !== null || grant?.code !== InventoryReject.OVERFLOW) return null;
+        if (mayHoldNativeDriftFor === 201) {
+          // This additional refusal is only for the actual original default
+          // file play with known native bounds. It creates no hold, permission,
+          // alternative action, inventory normalization or new refund path.
+          if (this.id !== 'play' || this.state.roomId !== this.id || this.swordSource !== null ||
+              originalOrdinaryPlayWriterRoom(this) !== null || db.connection !== SqliteDb.prototype.connection) return null;
+          const raw = SqliteDb.prototype.connection.call(db);
+          const idle = () => hasOriginalNodeSqliteAdapter(raw) && raw.nativeTransactionStatusSupported === true &&
+            raw.isTransactionActive?.() === false && readOriginalNodeSqliteNativeTransactionActive(raw) === false;
+          if (!idle()) return null;
+          const files = raw.all('PRAGMA database_list', []), main = files[0];
+          if (main?.name !== 'main' || main.seq !== 0 || typeof main.file !== 'string' ||
+              main.file === '' || main.file === ':memory:') return null;
+          if (files.length !== 1 && (files.length !== 2 || files[1]?.name !== 'temp' || files[1].seq !== 1 ||
+              raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1', []) !== undefined)) return null;
+          if (!idle() || this.db !== db || SqliteDb.prototype.connection.call(db) !== raw ||
+              this.worldSaveHost !== host || this.status !== RoomStatus.OPEN || this.state.meta.tick !== tick ||
+              this.members.get(userId) !== seat || !seat.connected || this.memberGens.get(userId) !== generation ||
+              this.ordinaryStarterReads.get(seat) !== seatRead || this.itemCounts.get(userId) !== owned ||
+              (this.inventoryTotals.get(userId) ?? 0) !== local || this.carryCapacityOf(userId) !== capacity) return null;
+        }
         const refund = this.ac.readInventoryBounds(userId, after, -net, capacity);
         return refund?.code === InventoryReject.OVERFLOW ? true : null;
       }

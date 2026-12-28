@@ -566,14 +566,17 @@ export function gainExp(progress: PlayerProgress, amount: number): ExpGainResult
   }
   let level = progress.level;
   let exp = progress.exp + add;
-  let totalExp = progress.totalExp + add;
+  // Use the same crossed thresholds, less experience already in this level.
+  // Do not infer the credited amount by subtracting a large rounded remainder.
+  let consumedFromAward = -progress.exp;
   const levelUps: LevelUpEvent[] = [];
   while (level < MAX_LEVEL) {
     const need = expToNext(level);
     if (exp < need) break;
     exp -= need;
+    consumedFromAward += need;
     level += 1;
-    const next = recompute({ ...progress, level, exp, totalExp });
+    const next = recompute({ ...progress, level, exp });
     levelUps.push({
       from: level - 1,
       to: level,
@@ -581,12 +584,14 @@ export function gainExp(progress: PlayerProgress, amount: number): ExpGainResult
       maxHp: next.maxHp,
     });
   }
-  if (level >= MAX_LEVEL) exp = 0;
-  const out = recompute({ ...progress, level, exp, totalExp });
+  const atCap = level >= MAX_LEVEL;
+  const gained = atCap ? Math.min(add, Math.max(0, consumedFromAward)) : add;
+  if (atCap) exp = 0;
+  const out = recompute({ ...progress, level, exp, totalExp: progress.totalExp + gained });
   return {
     progress: out,
-    gained: add,
-    overflow: 0,
+    gained,
+    overflow: add - gained,
     levelUps,
     animation: { play: levelUps.length > 0, seconds: levelUps.length > 0 ? 1.2 : 0 },
   };
