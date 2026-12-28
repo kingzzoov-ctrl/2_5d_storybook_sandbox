@@ -350,6 +350,7 @@
 
 - [x] **R2-REL-00** 12 月 17 日北京时间 #40–#116 共 77 张逐项静态筛查；高风险已列整改。不是全部运行验收。 <a name="r2-rel-00"></a>[复核卡](R2-STEPS-HOST.md#r2-rel-00)
 - [x] **R2-UX-00** v1 手机独立拆除恢复（[#117](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/117)）；采集、拾取与键盘原样，尚无真机验收。 <a name="r2-ux-00"></a>[复核卡](R2-STEPS-COMBAT.md#r2-ux-00)
+  - 12 月 28 日｜[#1152](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1152) 原可信物理键 E 的旧普通拆除只在当前本次真实 WELCOME、本人匹配完整帧、同房同人同地形且权威脚位未过期并为有限量时，沿原本地方向和原前格请求。旧手机拆除、其他键/程序触发/重复与断线、服务端原距离、目标页、背包和权限不改。仅源码复核。
   - 12 月 28 日｜[#1139](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1139) 原 #117 手机拆除同一当前实际连接、当前 WELCOME 与本人匹配完整快照、同房／同人／地形及无位置过期才取原权威前方脚格，沿原一次请求。无新背包／目标地块条件，不改服务端距离、权限、桌面或其它触控。仅源码复核。
 - [x] **R2-ECO-00** 河原农仓本人补粮的原包对账（[#118](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/118)）；普通包未挂。 <a name="r2-eco-00"></a>[复核卡](R2-STEPS-ECONOMY.md#r2-eco-00)
 - [x] **R2-WLD-00** 回页、河原、潮盐的原岸宽路回撤（[#119](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/119)）；未开放交通。 <a name="r2-wld-00"></a>[复核卡](R2-STEPS-WORLD.md#r2-wld-00)
