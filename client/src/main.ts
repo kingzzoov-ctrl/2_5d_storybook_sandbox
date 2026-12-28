@@ -1437,11 +1437,24 @@ function main(): void {
       onDismantle: () => {
         if (handle.textInputActive()) return;
         const spec = ACTION_KEYS.e!;
+        const current = session, owner = desktopCraftWelcome;
+        if (current?.state !== 'live') { lastAction = `${spec.label} ✗ 未联机`; return; }
+        // A welcome may leave the preceding connection's actor and terrain
+        // on screen. Only the current acknowledged own FULL may choose the
+        // front cell for this destructive action; no bag or new reach policy.
+        if (owner === null || owner.session !== current || owner.epoch !== current.epoch ||
+            owner.roomId !== handle.store.state.roomId || owner.actorId !== playerId ||
+            owner.actorId !== handle.store.localPlayerId || current.store !== handle.store ||
+            !current.connectionTerrain.ready || handle.store.authorityStale) {
+          lastAction = `${spec.label} ✗ 本次连接的人物位置尚未同步，请稍后再点`;
+          return;
+        }
         const me = authoritativeCenter();
-        if (session?.state !== 'live') { lastAction = `${spec.label} ✗ 未联机`; return; }
-        if (!me) { lastAction = `${spec.label} ✗ 快照里还没有自己`; return; }
+        if (!me || !Number.isFinite(me.x) || !Number.isFinite(me.y)) {
+          lastAction = `${spec.label} ✗ 快照里还没有自己`; return;
+        }
         const cell = cellInFront(me, facing);
-        const sent = session.sendAction({ action: spec.action, x: cell.x, y: cell.y });
+        const sent = current.sendAction({ action: spec.action, x: cell.x, y: cell.y });
         lastAction = sent
           ? `${spec.label} → 格(${cell.x},${cell.y}) 朝向 ${facingLabel(facing)}`
           : `${spec.label} ✗ 未发送`;
