@@ -177,7 +177,7 @@ import { bindItemSource,unbindItemSource } from './actions/item_source.ts';
 import type { NativeToastOvenReadPort, NativeToastOvenRelightPort } from './actions/craft.ts';
 import { EXTINGUISH_RADIUS } from '../combat/cooking.ts';
 import { ORIGINAL_TOAST_OVEN, originalToastRelightAck, originalToastRelightTagged } from '../../../shared/net/original_toast_oven.ts';
-import type { PickupFullReadPort, PickupGroundPrefixPort } from './actions/material.ts';
+import { placeBlock, type PickupFullReadPort, type PickupGroundPrefixPort } from './actions/material.ts';
 import { tameOwnerOf, type NativeInitialWildFeedPort } from './actions/breed_tame.ts';
 import { notImplemented } from './actions/not-implemented.ts';
 import { hasOrdinaryV1NpcLedgerScope, knownQuestIds, mergeNpcTalkQuests, npcQuestStatesOf, npcStoryMarksOf, npcTalk, npcTalkLedgerOf, npcTalkQuestCodesOf, restoreNpcTalkQuests, restoreStoryWitness, storyWitnessOf, type NpcStoryMarks, type NativeNpcMain3RewardRead, type NativeNpcMain3RewardOverflowPort } from './actions/npc_talk.ts';
@@ -5602,6 +5602,8 @@ export class RoomRuntime {
     if(townStorageRoute)return this.originalTownStorageAction(actorId,payload);
     const townReturn = action === RoomAction.NPC_TALK && handler === npcTalk
       ? this.captureOwnFinaleTownTalk(actorId, payload.npcId) : undefined;
+    const playerPlaced = action === RoomAction.PLACE_BLOCK && handler === placeBlock
+      ? this.captureOriginalNearNpcPlayerPlacement(actorId, payload) : undefined;
     const outcome = action === RoomAction.CRAFT ? (() => {
       const inventory: CraftInventoryScope = { persisted: undefined };
       try {
@@ -5610,6 +5612,7 @@ export class RoomRuntime {
         inventory.persisted = null;
       }
     })() : handler(this.actionContextFor(actorId, action, payload));
+    playerPlaced?.(outcome);
     /* ★ WS-FND-123(P1-2):记账建好之后,把**赛局**也开起来。
        `START_PARTY` 的处理器只写 `PartyRecord`,世界的 contest 必须由这条钩子开
        —— 否则账本在、比分永远是 0(`addScore` 有账可记但没有对局事件)。 */
@@ -5644,6 +5647,48 @@ export class RoomRuntime {
     // A private fire receipt cannot consume or expose an unrelated party notice.
     if (action===RoomAction.CRAFT&&originalToastRelightTagged(payload)) return outcome;
     return outcome.ok ? this.withPartyReceipt(outcome) : outcome;
+  }
+
+  /** Observe only this already authorized, successful original physical
+   * placement. The transient world watch has no actor/owner or action grant. */
+  private captureOriginalNearNpcPlayerPlacement(actorId:string,payload:ActionPayload):
+      ((outcome:ActionOutcome)=>void)|undefined{
+    try{
+      const native=nativeV1PickupRooms.get(this),seat=this.members.get(actorId),generation=this.memberGens.get(actorId);
+      const {x,y,itemId}=payload;
+      if(!native||this.id!=='play'||this.swordSource!==null||originalOrdinaryPlayWriterRoom(this)!==null||
+         isV1SwordNativeDb(native.db)||seat?.connected!==true||seat.userId!==actorId||generation===undefined||
+         typeof x!=='number'||!Number.isFinite(x)||typeof y!=='number'||!Number.isFinite(y)||
+         typeof itemId!=='number'||!Number.isSafeInteger(itemId)||!this.authorize(actorId,RoomAction.PLACE_BLOCK).allowed)return undefined;
+      const {host,db}=native,state=this.state,tick=state.meta.tick,frame=host.frame,grid=host.grid,physics=host.physics,
+        projection=this.playerState(actorId),body=physics.bodies.get(actorId),role=seat.role;
+      if(!body||body.id!==actorId||projection?.id!==actorId||![body.x,body.y,body.z].every(Number.isFinite)||
+         Object.getPrototypeOf(db)!==SqliteDb.prototype||db.connection!==SqliteDb.prototype.connection||
+         Object.getPrototypeOf(host)!==WorldSim.prototype||host.materials!==WorldSim.prototype.materials||
+         host.placeBlock!==WorldSim.prototype.placeBlock||host.setCell!==WorldSim.prototype.setCell||
+         host.captureOriginalNearNpcPlayerPlacement!==WorldSim.prototype.captureOriginalNearNpcPlayerPlacement)return undefined;
+      const raw=SqliteDb.prototype.connection.call(db),pose={x:body.x,y:body.y,z:body.z};
+      const current=()=>nativeV1PickupRooms.get(this)===native&&this.db===db&&this.worldSaveHost===host&&
+        this.id===state.roomId&&host.roomId===this.id&&this.state===state&&this.status===RoomStatus.OPEN&&
+        this.swordSource===null&&originalOrdinaryPlayWriterRoom(this)===null&&hasOrdinaryV1NpcLedgerScope(state,host)&&
+        hasOriginalNodeSqliteAdapter(raw)&&raw.nativeTransactionStatusSupported===true&&raw.isTransactionActive?.()===false&&
+        readOriginalNodeSqliteNativeTransactionActive(raw)===false&&SqliteDb.prototype.connection.call(db)===raw&&
+        !host.ordinaryAssetCommitUnknownFor(db,this.id)&&state.meta.tick===tick&&host.frame===frame&&host.grid===grid&&host.physics===physics&&
+        host.materials===WorldSim.prototype.materials&&host.materials()===host&&host.placeBlock===WorldSim.prototype.placeBlock&&
+        host.setCell===WorldSim.prototype.setCell&&this.members.get(actorId)===seat&&seat.userId===actorId&&seat.connected&&
+        seat.role===role&&this.memberPresence(seat)===MemberPresence.ACTIVE&&this.memberGens.get(actorId)===generation&&
+        this.playerState(actorId)===projection&&physics.bodies.get(actorId)===body&&body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&
+        !this.visitLedgers.has(actorId);
+      if(!current())return undefined;
+      const capture=host.captureOriginalNearNpcPlayerPlacement(actorId,x,y,itemId);
+      if(capture===undefined||!current())return undefined;
+      return outcome=>{
+        try{
+          const e=outcome.effect;
+          if(outcome.ok&&outcome.kind==='OK'&&e?.x===x&&e.y===y&&e.itemId===itemId&&current())capture();
+        }catch{ /* Observation cannot change an original placement outcome. */ }
+      };
+    }catch{return undefined;}
   }
 
   private ordinaryFinaleTownRoot(): OrdinaryFinaleTownPin | undefined {
