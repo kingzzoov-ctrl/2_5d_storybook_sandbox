@@ -739,6 +739,11 @@ export function createNpcSim(
       confirmsHotChildSocialBody?(npcId: string, bornAtMs: number,
         x: number, y: number, player: Readonly<{ id: string; x: number; y: number }>,
         sameBody: () => boolean): boolean;
+      /** Read only at the old tethered grown adult's apparent contact.
+       * Can disprove stale relief, never creates a contact or interaction. */
+      confirmsHotAdultSocialBody?(npcId: string, bornAtMs: number,
+        x: number, y: number, player: Readonly<{ id: string; x: number; y: number }>,
+        sameBody: () => boolean): boolean;
     };
   } = {},
 ): NpcSim {
@@ -2415,6 +2420,37 @@ export function createNpcSim(
       ((current.x === before.x && current.y === before.y) || !socialSpanBlocked(a, current.x, current.y));
   }
 
+  /** Positive stale contact only. No missing-player, path or range policy
+   * is changed for the old tethered grown adult; no cache is overwritten. */
+  function rejectsStaleHotAdultSocialContact(a: Agent, target: Target,
+      before: { id: string; x: number; y: number }, nowMs: number): boolean {
+    const read = ordinaryBirthStage?.confirmsHotAdultSocialBody;
+    if (read === undefined || ordinaryBirthStage?.roomId !== roomId || a.stage !== 'ADULT' ||
+        a.mode !== 'NEAR' || !tethered(a) || a.confirmedBirthNpcId !== a.npcId ||
+        a.gone || !(a.hp > 0) || lodAtTick === stats.ticks || target.refId !== before.id) return false;
+    try {
+      const { x, y } = a;
+      if (!sanePoint(x, y) || !sanePoint(before.x, before.y) ||
+          playerSnap.filter(p => p.id === before.id).length !== 1 ||
+          Math.hypot(before.x - x, before.y - y) > NPC_SOCIAL_CONTACT_REACH) return false;
+      const prior = contactPlayers;
+      const snapshot = prior !== null && prior.tick === stats.ticks ? prior.snapshot : port.players();
+      const matches = snapshot.filter(p => p.id === before.id), current = matches[0];
+      if (matches.length !== 1 || !current || !sanePoint(current.x, current.y) ||
+          (current.x === before.x && current.y === before.y) ||
+          !(Math.hypot(current.x - x, current.y - y) > NPC_SOCIAL_CONTACT_REACH)) return false;
+      const mark = nativeCraftBirth(a), live = agents;
+      if (mark === null) return false;
+      const player = Object.freeze({ id: before.id, x: current.x, y: current.y });
+      const sameBody = () => agents === live && live.includes(a) && craftBirthMarks?.get(a) === mark &&
+        !mark.cancelled && a.mode === 'NEAR' && a.stage === 'ADULT' && tethered(a) &&
+        a.confirmedBirthNpcId === a.npcId && !a.gone && a.hp > 0 && a.behavior === 'SOCIAL' &&
+        !a.done && a.target === target && target.refId === before.id && target.x === before.x && target.y === before.y &&
+        a.x === x && a.y === y && nowMs >= a.holdUntilMs && nowMs >= a.waitUntilMs;
+      return sameBody() && read(a.npcId, mark.bornAtMs, x, y, player, sameBody) && sameBody();
+    } catch { return false; } // Unknown evidence keeps the original grown-adult path.
+  }
+
   /**
    * 追玩家搭话。放弃口径与 `approach` 对齐(堵死 / 沿墙打转),放弃时把玩家 id 记进回避环:
    * 玩家在屋内 / 隔墙时贴墙侧移每拍都成功(`stuckTicks` 恒 0),`social` 又只在抵达时下降,
@@ -2507,6 +2543,10 @@ export function createNpcSim(
           if (!atContact() || !childBody(a.npcId,mark.bornAtMs,x,y,player,sameBody) || !atContact()) return;
         } catch { return; } // Unknown contact cannot relieve the child's social need.
       }
+      // The same hot-grown adult may still have arrived at the old LOD
+      // point. A positively current player outside the old contact reach
+      // disproves only this tick's relief, not the original route.
+      if (rejectsStaleHotAdultSocialContact(a, target, p, nowMs)) return;
       a.social = clamp01(a.social - NPC_TICK_MS / 1000 / 10);
       if (a.social < 0.2) {
         a.target = null;
