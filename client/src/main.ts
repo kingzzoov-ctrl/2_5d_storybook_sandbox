@@ -1949,6 +1949,20 @@ function main(): void {
     // Keep observing the first ingot even during a hunt. Until it arrives,
     // an accepted errand owns both the displayed goal and the gather button.
     const pick = coarsePointer ? firstPickNow() : null;
+    // G96: keep the accepted first-pick trail ahead of the optional final hint.
+    // Only the original phone path's own current, complete raw bag may say
+    // pudding is ready. An old render bag, recipe result or starter is not proof.
+    if (coarsePointer && pick === null && mainlineView?.step === 6 &&
+        mainlineView.stepId === 'boss' && mainlineView.done === false &&
+        session?.state === 'live' && session.serverContentClaim === 'v1-unverified' &&
+        session.mainlineFrames > stepsAtWelcome && jellyAltar !== undefined &&
+        jellyAltar.bossId === BOBO_FIRST_COURT.boss && jellyAltar.offeringId === BOBO_FIRST_COURT.item &&
+        jellyAltar.x === BOBO_FIRST_COURT.x && jellyAltar.y === BOBO_FIRST_COURT.y) {
+      const prep = readOriginalBoboPrep();
+      const ready = prep.welcome === null || prep.bagFrame === null || prep.have === null ? null :
+        planMainlineHud.puddingReady(mainlineView, prep.have[String(BOBO_FIRST_COURT.item)]);
+      if (ready !== null) return ready;
+    }
     if (mainlineView?.step !== 5 || (pick && npcQuestProgress?.has('npc_carpenter'))) return pick?.hud ?? null;
     const current = session, store = handle.store;
     if (current?.state !== 'live' || !current.ordinaryActionViewReady || !current.connectionTerrain.ready ||
