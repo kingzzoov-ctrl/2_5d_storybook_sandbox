@@ -1580,6 +1580,9 @@ export class WorldSim {
   private readonly originalNativePangolinStunFallbacks=new WeakMap<WarnGeom,Readonly<{
     life:MobRuntime;current:()=>boolean;
   }>>();
+  private readonly originalNativeBoarStunFallbacks=new WeakMap<WarnGeom,Readonly<{
+    life:MobRuntime;current:()=>boolean;
+  }>>();
   private readonly originalNativeSlimeBerryUnknown=new WeakSet<MobRuntime>();
   private readonly nativeMeadowWildlifeStamps = new WeakMap<MobRuntime, Readonly<{
     grid: WorldGrid; physics: PhysicsWorld; mobHost: MobHost; camp: MobCamp;
@@ -2484,6 +2487,7 @@ export class WorldSim {
       keepOriginalNativeBoarWindupOrigin:life=>this.keepOriginalNativeBoarWindupOrigin(life),
       keepOriginalNativeBoarChargeOrigin:life=>this.keepOriginalNativeBoarChargeOrigin(life),
       noteOriginalNativePangolinStunFallback:(life,w)=>this.noteOriginalNativePangolinStunFallback(life,w),
+      noteOriginalNativeBoarStunFallback:(life,w)=>this.noteOriginalNativeBoarStunFallback(life,w),
       setFloor: (x, y, floor) => {
         /* 写 FLOOR 层。用 `setCell` 而非直接改 tile —— 后者会绕过水位投影。 */
         this.setCell(Math.floor(x), Math.floor(y), { floor });
@@ -11279,6 +11283,62 @@ export class WorldSim {
     try{return proof.current();}catch{return false;}
   }
 
+  /** The host observed the stock BoarAi's actual positive self-stun branch
+   * (not its earlier charge cooldown), with no species attack on that beat.
+   * Bind and consume only its exact resolved generic fallback geometry. */
+  private noteOriginalNativeBoarStunFallback(life:MobRuntime,w:WarnGeom):void{
+    try{
+      const {grid,mobHost,physics,campList,campSeats,aoi,frameCount:frame}=this,window=this.originalNativeSlimeBerryFrame;
+      if(!window||window.frame!==frame||window.grid!==grid||window.physics!==physics||window.host!==mobHost||
+          Object.getPrototypeOf(this)!==WorldSim.prototype||Object.getPrototypeOf(mobHost)!==MobHost.prototype||
+          mobHost.tickMobs!==MobHost.prototype.tickMobs||mobHost.runtimeOf!==MobHost.prototype.runtimeOf||
+          !this.isOriginalNativeSlimeBerryWorld()||!campList||campSeats.length!==campList.length||
+          !Number.isSafeInteger(frame)||frame<0||!tickDueAtRate(frame,MOB_AI_RATE_HZ)||
+          life.def.id!=='mob_boar'||life.def.biome!=='MEADOW'||life.def.behavior!==MobBehavior.HOSTILE||
+          mobDefOf(life.id)!==life.def||life.fsm.id!==life.id||life.fsm.homing||
+          life.warns.length!==1||life.warns[0]!==w||w.kind!==WarnShape.CIRCLE||w.radius!==1.5)return;
+      const body=physics.bodies.get(life.id),fsm=life.fsm,cast=fsm.telegraph,stunAfter=life.mem.selfStun,chargeCd=life.mem.chargeCd;
+      if(!body||body.id!==life.id||!cast||cast.geom!==w||!cast.fired||!cast.resolved||
+          !Number.isFinite(stunAfter)||!Number.isFinite(chargeCd??0)||(chargeCd??0)>0||
+          life.mem.phase!==0||life.mem.charging!==0||
+          ![life.x,life.y,life.z,body.x,body.y,body.z].every(Number.isFinite))return;
+      const places=campList.flatMap((camp,i)=>camp.id.startsWith('camp_meadow_')&&camp.region==='meadow'&&
+        camp.biome==='MEADOW'&&camp.tier===2&&camp.x===life.anchorX&&camp.y===life.anchorY?[i]:[]);
+      if(places.length!==1)return;
+      const index=places[0]!,camp=campList[index]!,seats=campSeats[index],
+        own=seats?.filter(seat=>seat.id===life.id),seat=own?.[0];
+      if(!seats||own?.length!==1||!seat||seat.mobId!==life.def.id)return;
+      const current=()=>this.frameCount===frame&&this.grid===grid&&this.physics===physics&&this.mobHost===mobHost&&
+        this.aoi===aoi&&this.isOriginalNativeSlimeBerryWorld()&&this.campList===campList&&this.campSeats===campSeats&&
+        campList[index]===camp&&campSeats[index]===seats&&seats.includes(seat)&&seat.id===life.id&&seat.mobId===life.def.id&&
+        seats.filter(other=>other.id===life.id).length===1&&
+        campSeats.every((group,i)=>i===index||!group.some(other=>other.id===life.id))&&
+        life.anchorX===camp.x&&life.anchorY===camp.y&&life.fsm===fsm&&fsm.homeX===camp.x&&fsm.homeY===camp.y&&
+        fsm.leash===camp.leash&&!fsm.homing&&fsm.telegraph===cast&&cast.geom===w&&cast.fired&&cast.resolved&&
+        life.warns.length===1&&life.warns[0]===w&&life.mem.selfStun===stunAfter&&
+        life.mem.chargeCd===chargeCd&&life.mem.phase===0&&life.mem.charging===0&&
+        life.alive&&Number.isFinite(life.hp)&&life.hp>0&&this.mobBiome.get(life.id)==='MEADOW'&&
+        aoi.activeMobs.has(life.id)&&!this.playerIds.has(life.id)&&
+        mobHost.runtimeOf===MobHost.prototype.runtimeOf&&mobHost.runtimeOf(life.id)===life&&
+        physics.bodies.get(life.id)===body&&mobDefOf(life.id)===life.def&&
+        [life.x,life.y,life.z,body.x,body.y,body.z].every(Number.isFinite)&&
+        this.regionLookup(Math.floor(life.x),Math.floor(life.y))==='meadow'&&
+        this.mobPlayers.some(p=>!p.afk&&this.playerIds.has(p.id)&&Number.isFinite(p.x)&&Number.isFinite(p.y));
+      if(current()&&this.originalNativeSlimeBerryFrame===window)
+        this.originalNativeBoarStunFallbacks.set(w,{life,current:()=>current()&&
+          Math.abs(body.x-life.x)<=1e-6&&Math.abs(body.y-life.y)<=1e-6});
+    }catch{/* Unknown source leaves the original strike path alone. */}
+  }
+
+  /** Consume only the same current native stock Boar self-stun beat.
+   * The charge, wall/slip events, cooldown, FSM and movement stay unchanged. */
+  private consumeOriginalNativeBoarStunFallback(life:MobRuntime,w:WarnGeom):boolean{
+    const proof=this.originalNativeBoarStunFallbacks.get(w);
+    if(!proof||proof.life!==life)return false;
+    this.originalNativeBoarStunFallbacks.delete(w);
+    try{return proof.current();}catch{return false;}
+  }
+
   /** The original GingerImp is fleeing during its authored escape. Keep the
    * real FSM cast/cooldown and all species actions; its same resolved generic
    * fallback while actually fleeing is not a damaging species attack. */
@@ -11523,7 +11583,8 @@ export class WorldSim {
       if (!rt || !rt.alive) continue;
       for (const w of t.warns) {
         if (this.isOriginalValleySquirrelFallback(rt,w)||this.isOriginalDessertGingerEscapeFallback(rt,w)||
-            this.consumeOriginalNativePangolinStunFallback(rt,w)) continue;
+            this.consumeOriginalNativePangolinStunFallback(rt,w)||
+            this.consumeOriginalNativeBoarStunFallback(rt,w)) continue;
         const serial=originalCrabPinchSerial(rt,w);
         const crab=serial===null?null:this.originalValleyCrabBody(rt);
         if(serial!==null&&crab!==null&&this.rememberOriginalValleyCrabPinch(rt,crab,w,serial))
