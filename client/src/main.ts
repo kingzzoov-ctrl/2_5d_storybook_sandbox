@@ -2155,7 +2155,7 @@ function main(): void {
     // Static camp positions only describe the ordinary island. Require the
     // current personal play session and its own original carpenter frame.
     const owner = currentTouchCraftWelcome();
-    if (owner?.roomId !== 'play' || store.state.roomId !== owner.roomId || npcPromptWelcome() === null ||
+    if (owner?.roomId !== 'play' || current.store !== store || store.state.roomId !== owner.roomId || npcPromptWelcome() === null ||
         !npcList.some(n => n.id === 'npc_carpenter' && n.quest?.id === 'quest_first_pick')) return null;
     return planMainlineHud.huntCamp(mainlineView, me, mapToStick);
   });

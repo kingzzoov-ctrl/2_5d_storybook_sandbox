@@ -159,7 +159,7 @@ test('FND844-7 实际指引回调在第 5 步仍观察首锭，保留已接差�
 
 test('FND844-8 普通地图的营地指引对应实际名单，外围能唤醒且不把玩家引到刷怪点上',()=>{
   const real=planCamps(overworld()).filter(c=>c.region==='meadow'&&c.roster.some(s=>s.mobId==='mob_slime_green'&&s.count>0));
-  eq(FIRST_HUNT_CAMPS,real.map(({x,y})=>({x,y})),'逐一对照当前地图，不能把纯绵羊营地画进去');
+  eq<readonly {x:number;y:number}[]>(FIRST_HUNT_CAMPS,real.map(({x,y})=>({x,y})),'逐一对照当前地图，不能把纯绵羊营地画进去');
   ok(real.length>0 && 24<CAMP_WAKE_DIST && 16>=CAMP_SPAWN_MIN_PLAYER_DIST+CAMP_RADIUS,'找到有余量的外围');
   const line=(x:number,y:number)=>planMainlineHud.huntCamp(hunt,{x,y,hp:10},mapToStick)!;
   const outer=line(234.5,186.5);
@@ -175,17 +175,22 @@ test('FND844-9 原接线仅在普通岛本次已同步且无活目标时显示�
   const start=main.indexOf('mainlineLine.setLocalObjective(');
   const source=main.slice(start,main.indexOf('\n  });',start)+6);
   const me={...SPAWN_POINT,id:'p',stateFlag:0,hp:10};
-  const state={roomId:'play',players:[me],wildlife:[] as (typeof slime)[]};
-  const session={state:'live',serverContentClaim:'v1-unverified',mainlineFrames:4,
+  const state={roomId:'',players:[me],wildlife:[] as (typeof slime)[]};
+  const store={localPlayerId:'p',state};
+  const session={store,state:'live',serverContentClaim:'v1-unverified',mainlineFrames:4,
     ordinaryActionViewReady:true,connectionTerrain:{ready:true}};
   let selected:string|null=null, welcome:object|null={};
   const load=new Function('mainlineLine','mainlineView','coarsePointer','firstPickNow','npcQuestProgress',
     'session','handle','playerId','STATE_FLAG_NAMES','selectedMob','planMainlineHud','mapToStick','stepsAtWelcome',
     'currentTouchCraftWelcome','npcPromptWelcome','npcList','resolveSelection','bossList','predictor','return '+source);
   const read=load({setLocalObjective:(f:()=>unknown)=>f},hunt,true,()=>null,new Map(),session,
-    {store:{localPlayerId:'p',state}},'p',['NORMAL'],()=>selected,planMainlineHud,mapToStick,3,
+    {store},'p',['NORMAL'],()=>selected,planMainlineHud,mapToStick,3,
     ()=>({roomId:'play'}),()=>welcome,[{id:'npc_carpenter',quest:{id:'quest_first_pick'}}],
     ()=>({kind:'keep'}),[],{pos:me});
+  eq(read(),null,'空底图尚未合入本人 FULL');
+  state.roomId='play';
+  session.store={...store};eq(read(),null,'另一只 store 不能指路');
+  session.store=store;
   const scout=read();
   ok(scout.text.includes('暂未见猎物') && scout.text.includes('营地') && !scout.text.includes('「攻」'),'没有假怪');
   state.wildlife.push({...slime,x:257,y:260});
