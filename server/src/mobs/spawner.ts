@@ -202,12 +202,28 @@ export interface SpawnContext {
   mobId: string;
 }
 
+const originalCenteredSpawnLightReads = new WeakMap<SpawnWorld,(x:number,y:number)=>boolean>();
+
+/** Only the selected original camp adapter pins this current physical cell
+ * reader. No change to legacy/structural ports or species and radii. */
+export function bindOriginalCenteredSpawnLightRead(world:SpawnWorld,confirmCell:(x:number,y:number)=>boolean):void {
+  originalCenteredSpawnLightReads.set(world,confirmCell);
+}
+
 /** 光照抑制判定:`true` 表示该点被光源覆盖,禁止刷新。 */
 export function lightSuppressed(world: SpawnWorld, x: number, y: number): { suppressed: boolean; reason: SpawnReject } {
+  const cx=x-0.5,cy=y-0.5;
+  let originalCenter=false;
+  try {
+    originalCenter=Number.isSafeInteger(cx)&&Number.isSafeInteger(cy)&&
+      originalCenteredSpawnLightReads.get(world)?.(cx,cy)===true;
+  } catch { /* Unknown geometry retains the original read. */ }
+  const bx=originalCenter?cx:Math.round(x);
+  const by=originalCenter?cy:Math.round(y);
   /* ── 309 夜路砖:本格直接抑制(半径 1 格) ── */
   for (let dx = -NIGHT_BRICK_RADIUS; dx <= NIGHT_BRICK_RADIUS; dx += 1) {
     for (let dy = -NIGHT_BRICK_RADIUS; dy <= NIGHT_BRICK_RADIUS; dy += 1) {
-      if (world.floorAt(Math.round(x) + dx, Math.round(y) + dy) === NIGHT_BRICK_ID) {
+      if (world.floorAt(bx + dx, by + dy) === NIGHT_BRICK_ID) {
         return { suppressed: true, reason: SpawnReject.NIGHT_BRICK };
       }
     }
@@ -215,8 +231,6 @@ export function lightSuppressed(world: SpawnWorld, x: number, y: number): { supp
   /* ── 522 路灯:半径 5 格圆形抑制 ── */
   const r2 = STREET_LAMP_RADIUS * STREET_LAMP_RADIUS;
   const c = Math.ceil(STREET_LAMP_RADIUS);
-  const bx = Math.round(x);
-  const by = Math.round(y);
   for (let dx = -c; dx <= c; dx += 1) {
     for (let dy = -c; dy <= c; dy += 1) {
       if (dx * dx + dy * dy > r2) continue;
