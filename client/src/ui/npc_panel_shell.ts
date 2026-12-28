@@ -86,6 +86,7 @@ export interface ReceiptFacts {
     readonly reward: NpcPanelReward | null;
     readonly turnInNote?: string;
     readonly townReportRefused?: true;
+    readonly regionalReportRefused?: true;
     readonly showOnly?: true;
     /** 仅本次回执确证原无需求物差事已交并发了这一项奖励。 */
     readonly noItemTurnIn?: true;
@@ -148,6 +149,19 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
     e.questKind === 'report' && showTurnInNote && current === 'available' &&
     note === '背包装不下谢礼,先腾点地方再来交' && e.needItemId === undefined &&
     e.needCount === undefined && e.have === undefined && e.ai === undefined;
+  // 七处原章末 report 也是一次直接汇报，不是未接差事。仅认本次原拒付回执；溶洞是 relay，不在其中。
+  const regionalReportRefused = e.questKind === 'report' && showTurnInNote && current === 'available' &&
+    e.note === '背包装不下谢礼,先腾点地方再来交' && e.needItemId === undefined &&
+    e.needCount === undefined && e.have === undefined && e.ai === undefined &&
+    [
+      ['quest_meadow_main3', 'npc_meadow_keeper'],
+      ['quest_valley_main3', 'npc_sluice'],
+      ['quest_sakura_main3', 'npc_fox_cub'],
+      ['quest_oasis_main3', 'npc_hourglass'],
+      ['quest_dessert_main3', 'npc_gingerling'],
+      ['quest_skysea_main3', 'npc_starpolisher'],
+      ['quest_ruins_main3', 'npc_tick'],
+    ].some(([id, npc]) => questId === id && npcId === npc);
   // 只认原出示差事的有效已接回执；不从类型猜交差或发奖。
   const showOnly = e.questKind === 'show' && current === 'accepted'
     && (previous === 'available' ? e.accepted === true : previous === 'accepted' && e.accepted === undefined)
@@ -167,6 +181,7 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
       reward,
       ...(showTurnInNote ? { turnInNote: note } : {}),
       ...(townReportRefused ? { townReportRefused: true as const } : {}),
+      ...(regionalReportRefused ? { regionalReportRefused: true as const } : {}),
       ...(showOnly ? { showOnly: true as const } : {}),
       ...(noItemTurnIn ? { noItemTurnIn: true as const } : {}),
       ...(nextReport === null ? {} : { nextReport }),
@@ -221,7 +236,8 @@ export function panelViewOf(facts: ReceiptFacts, ctx: PanelViewContext): NpcPane
     view = planNpcPanel({ npc, quest: null, status: 'available', have: 0, itemName });
   } else if (q.needItemId === null) {
     const title = q.title.trim() === '' ? '未命名差事' : q.title.trim();
-    const rows = [q.townReportRefused === true ? '这次汇报没交成，谢礼未发。' : STORY_STATUS_TEXT[q.status]];
+    const rows = [q.townReportRefused === true || q.regionalReportRefused === true
+      ? '这次汇报没交成，谢礼未发。' : STORY_STATUS_TEXT[q.status]];
     if (q.status === 'completed' && q.noItemTurnIn === true && q.reward !== null) {
       rows.push(noItemRewardRow(q.reward, ctx.itemName));
       if (q.nextReport !== undefined) rows.push(`下一步：《${q.nextReport.title}》`);
