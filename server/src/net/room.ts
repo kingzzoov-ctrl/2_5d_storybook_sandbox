@@ -8365,6 +8365,89 @@ export class RoomRuntime {
   /** userId → 上次「全部认得」的奇物名字表。键 = 排序后的奇物 id 串:背包里换了任何一件奇物,整条失效。 */
   private readonly oddityNamesCache = new Map<string, { key: string; names: Record<number, string>; atMs: number }>();
 
+  /** Only the legacy, untagged numeric display caller may keep its true
+   * ordinary bag if an optional oddity name lookup alone throws. This pin
+   * neither supplies identity for an oddity nor settles any asset action. */
+  private pinOriginalOrdinaryNumericBagDisplay(userId:string,items:Readonly<Record<number,number>>):(()=>Readonly<{capacity:number;stamp:string}>|null)|null {
+    try {
+      const source=nativeV1PickupRooms.get(this),seat=this.members.get(userId),generation=this.memberGens.get(userId);
+      if(!source||this.id!=='play'||this.swordSource!==null||originalOrdinaryPlayWriterRoom(this)!==null||
+         this.requireJoinToken||!seat?.connected||seat.userId!==userId||generation===undefined||
+         this.nativeTownStorageVerifiedSeats.has(seat)||this.nativeTownStorageHolds.has(userId))return null;
+      const {host,db}=source,state=this.state,tick=state.meta.tick,frame=host.frame,grid=host.grid,physics=host.physics;
+      if(this.db!==db||Object.getPrototypeOf(db)!==SqliteDb.prototype||db.connection!==SqliteDb.prototype.connection||
+         db.get!==SqliteDb.prototype.get||db.select!==SqliteDb.prototype.select||this.worldSaveHost!==host||
+         Object.getPrototypeOf(host)!==WorldSim.prototype||host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||
+         host.alchemyForgePort!==WorldSim.prototype.alchemyForgePort||host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||
+         host.ordinaryAssetCommitUnknownFor!==WorldSim.prototype.ordinaryAssetCommitUnknownFor||
+         host.roomSystemsReplayBlocked!==WorldSim.prototype.roomSystemsReplayBlocked||
+         this.authoritativeItemIds!==RoomRuntime.prototype.authoritativeItemIds||
+         this.authoritativeItemCount!==RoomRuntime.prototype.authoritativeItemCount||
+         this.carryCapacityOf!==RoomRuntime.prototype.carryCapacityOf||!hasOrdinaryV1NpcLedgerScope(state,host))return null;
+      const raw=SqliteDb.prototype.connection.call(db),body=physics.bodies.get(userId),player=this.playerState(userId),
+        starter=this.ordinaryStarterReads.get(seat),bag=this.itemCounts.get(userId),local=this.inventoryTotals.get(userId);
+      if(!body||body.id!==userId||player?.id!==userId||!starter||starter.generation!==generation||starter.uncertain||
+         !bag||local===undefined||!Number.isSafeInteger(local)||local<1)return null;
+      const positive=Object.entries(items),idle=()=>hasOriginalNodeSqliteAdapter(raw)&&raw.nativeTransactionStatusSupported===true&&
+        raw.isTransactionActive?.()===false&&readOriginalNodeSqliteNativeTransactionActive(raw)===false;
+      const current=()=>idle()&&nativeV1PickupRooms.get(this)===source&&this.db===db&&
+        SqliteDb.prototype.connection.call(db)===raw&&this.worldSaveHost===host&&this.swordSource===null&&
+        originalOrdinaryPlayWriterRoom(this)===null&&!this.requireJoinToken&&
+        !this.nativeTownStorageVerifiedSeats.has(seat)&&!this.nativeTownStorageHolds.has(userId)&&!this.nativeBountyOwnColdHeld(userId)&&
+        this.status===RoomStatus.OPEN&&this.state===state&&state.roomId===this.id&&host.roomId===this.id&&
+        state.meta.tick===tick&&host.frame===frame&&host.grid===grid&&host.physics===physics&&
+        physics.bodies.get(userId)===body&&this.playerState(userId)===player&&this.members.get(userId)===seat&&
+        seat.userId===userId&&seat.connected&&this.memberPresence(seat)===MemberPresence.ACTIVE&&
+        this.memberGens.get(userId)===generation&&this.ordinaryStarterReads.get(seat)===starter&&!starter.uncertain&&
+        !this.visitLedgers.has(userId)&&!this.questUnread.has(userId)&&this.ordinaryUnreadableQuestFiles.get(userId)!==db&&
+        !this.npcRewardUnreadSeats.has(seat)&&!host.ordinaryAssetCommitUnknownFor(db,this.id)&&
+        !host.roomSystemsReplayBlocked().blocked&&this.itemCounts.get(userId)===bag&&this.inventoryTotals.get(userId)===local;
+      // The old live map retains legitimate zero entries after spending;
+      // the positive numeric projection, not those zeros, is the old wire.
+      const sameWarm=()=>{
+        let sum=0,count=0;
+        for(const [id,n] of bag){
+          if(!Number.isSafeInteger(id)||id<=0||!Number.isSafeInteger(n)||n<0||n>Number.MAX_SAFE_INTEGER-sum)return false;
+          if(n>0){
+            if(items[id]!==n||!Object.hasOwn(items,String(id)))return false;
+            sum+=n;count+=1;
+          }
+        }
+        return sum===local&&count===positive.length&&positive.some(([id])=>Number(id)>=10_000_000)&&
+          positive.every(([id,n])=>Number.isSafeInteger(Number(id))&&String(Number(id))===id&&Number(id)>0&&
+            Number.isSafeInteger(n)&&n>0&&bag.get(Number(id))===n);
+      };
+      const stamp=()=>{
+        if(!idle())return null;
+        const v=[raw.get('PRAGMA main.data_version',[])?.data_version,raw.get('PRAGMA main.schema_version',[])?.schema_version,
+          raw.get('SELECT total_changes() AS n',[])?.n,host.frame,state.meta.tick];
+        return v.every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)&&idle()?JSON.stringify(v):null;
+      };
+      return ()=>{
+        try {
+          if(!current()||!sameWarm())return null;
+          const main=raw.all('PRAGMA database_list',[])[0],first=stamp();
+          if(first===null||main?.name!=='main'||main.seq!==0||typeof main.file!=='string'||
+             !ordinaryFinaleTownNativeUsers(raw,main.file,false))return null;
+          const cold=observePlayerLedger(db,userId),projection=this.inventoryDetailSource(userId),
+            capacity=this.carryCapacityOf(userId);
+          if(cold.kind!=='canonical-positive'||cold.ledger.drift||cold.ledger.total!==local||
+             cold.ledger.counts.size!==positive.length||positive.some(([id,n])=>cold.ledger.counts.get(Number(id))!==n)||
+             projection.source!=='room'||projectInventoryTotal(projection.detail)!==local||
+             this.readCraftBaseline(userId)!==0||!Number.isSafeInteger(capacity)||capacity<1)return null;
+          return current()&&sameWarm()&&this.carryCapacityOf(userId)===capacity&&stamp()===first&&current()?Object.freeze({capacity,stamp:first}):null;
+        }catch{return null;}
+      };
+    }catch{return null;}
+  }
+
+  /** Existing old pushInventory alone supplies this diagnostic callback.
+   * Direct inventoryOf (including the selected #513 companion) stays strict. */
+  ordinaryInventoryDisplayOf(userId:string,onOptionalNamesReadError:(error:unknown)=>boolean) {
+    return this.inventoryOf===RoomRuntime.prototype.inventoryOf
+      ? this.inventoryOf(userId,onOptionalNamesReadError) : this.inventoryOf(userId);
+  }
+
   /**
    * 某个玩家的背包明细(物品 id → 件数)与容量,给运输层下发用。
    * 不在成员表里 ⇒ `null`(不给外人看别人的包)。
@@ -8372,7 +8455,7 @@ export class RoomRuntime {
    * 背包里的奇物(id ≥ 10_000_000 = `forge_jobs.ts` 的 `FORGED_ITEM_ID_BASE`)只有 id、没有内容表名字 ⇒ 另带 `names`(id → 名字)补发;
    * 没有奇物 / 没接炼金 / 全查不到名 ⇒ 不带 `names` 键(不是空表)。缓存与新鲜度取舍见 `ODDITY_NAMES_TTL_MS`。
    */
-  inventoryOf(userId: string): { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null {
+  inventoryOf(userId: string,onOptionalNamesReadError?:(error:unknown)=>boolean): { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null {
     if (!this.members.has(userId)) return null;
     const items: Record<number, number> = {};
     for (const id of this.authoritativeItemIds(userId)) items[id] = this.authoritativeItemCount(userId, id);
@@ -8393,18 +8476,32 @@ export class RoomRuntime {
            这里和 `net/actions/use_alchemy_furnace.ts` 的取名那段都是靠**转型**读它们 ⇒ 编译器不检查这两个名字。
            宿主侧改名或删掉它们时 tsc 不会报,这里只会取不到读口、奇物名字不再补发;
            改名要同时改两处(grep `itemNameOf` / `itemNamesOf`),并跑 WS-FND-253 / 275 等行为套件。 */
-        const namer = this.worldSaveHost?.alchemyForgePort?.() as {
-          itemNameOf?: (itemId: number) => string | undefined;
-          itemNamesOf?: (itemIds: readonly number[]) => Map<number, string>;
-        } | undefined;
-        /* ★ WS-FND-275:端口有批量口 itemNamesOf ⇒ 整批奇物只问一次(配方库只扫一次);
-           端口只带单件口 itemNameOf(手搓桩)⇒ 逐件问,与批量口之前逐项相等。认不出的 id 两条路都取到 undefined。 */
-        const batch = namer?.itemNamesOf?.(oddIds);
+        const pin=onOptionalNamesReadError===undefined?null:this.pinOriginalOrdinaryNumericBagDisplay(userId,items);
         let complete = true;
-        for (const id of oddIds) {
-          const name = batch !== undefined ? batch.get(id) : namer?.itemNameOf?.(id);
-          if (name === undefined) complete = false;
-          else names[id] = name;
+        try {
+          const namer = this.worldSaveHost?.alchemyForgePort?.() as {
+            itemNameOf?: (itemId: number) => string | undefined;
+            itemNamesOf?: (itemIds: readonly number[]) => Map<number, string>;
+          } | undefined;
+          /* ★ WS-FND-275:端口有批量口 itemNamesOf ⇒ 整批奇物只问一次(配方库只扫一次);
+             端口只带单件口 itemNameOf(手搓桩)⇒ 逐件问,与批量口之前逐项相等。认不出的 id 两条路都取到 undefined。 */
+          const batch = namer?.itemNamesOf?.(oddIds);
+          for (const id of oddIds) {
+            const name = batch !== undefined ? batch.get(id) : namer?.itemNameOf?.(id);
+            if (name === undefined) complete = false;
+            else names[id] = name;
+          }
+        }catch(error){
+          // Only this optional name lookup may use the original nameless
+          // inventory shape. Unknown or changed numeric bags still throw.
+          const before=pin?.();
+          if(before===undefined||before===null)throw error;
+          let noted=false;
+          try{noted=onOptionalNamesReadError?.(error)===true;}catch{ /* Preserve the real lookup error. */ }
+          const after=noted?pin?.():null;
+          if(after===undefined||after===null||after.capacity!==before.capacity||after.stamp!==before.stamp)throw error;
+          this.oddityNamesCache.delete(userId);
+          return {items,capacity:after.capacity};
         }
         /* 只缓存「全部认得」的结果:有一件没认出 ⇒ 不缓存,下一次读照旧去问(入库后下一帧就认得)。 */
         if (complete) this.oddityNamesCache.set(userId, { key, names: { ...names }, atMs: nowMs });
