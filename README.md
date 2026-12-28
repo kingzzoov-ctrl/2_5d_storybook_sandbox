@@ -11,6 +11,8 @@
 
 ## 当前进度 / 交付清单
 
+**12 月 28 日源码续进：** [#1115](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1115) 溪湾本人两处原观察、[#1116](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1116) 原镇固定 #513 本人仓储与代标／重置保护均独立源码复核后合入；#513 仍需原有签名凭证，普通 R2 入口和两个暂停整包不变。未运行测试或启用。详见[主线](docs/R2-STEPS-STORY.md)与[经济](docs/R2-STEPS-ECONOMY.md)执行卡。
+
 **R2 南崖首趟源码：** [#886](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/886) 只给明确选择的新专库实现溪湾南崖 ↔ 夜窑 K0 原脚一次往返。同一玩家须有原西来访与本人 C1 自做见证；K0 以 CLOSED 存于同档，只落脚、查看、原路返回。旧岩封、普通入口、运输、夜窑玩法、新章和奖励不变。[#1001](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1001) 只改本专库同一原写者的真实原生事务相位，旧外层失据不再凭 JS 深度晚开保存点；不变原来访和去返范围。未安装、启用或测试；下一接缝见[世界执行卡](docs/R2-STEPS-WORLD.md#r2-wld-05)。
 
 **R2 夜窑 K8／潮盐 T1 地形冷读：** [#924](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/924) 只合独立新专库的两幅地形和本档两间既有 CLOSED 房的同一只读快照校验。只换窑端 45 块原岩为干肩，潮盐原 T1 不改。未建库、装房、启用或测试；没有通行、访次、运输、奖励或普通入口。
