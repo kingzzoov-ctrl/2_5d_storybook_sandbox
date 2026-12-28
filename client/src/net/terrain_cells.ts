@@ -72,7 +72,23 @@ function serverSlideOf(cellAt: CellReader): TerrainSlide {
 }
 
 /**
- * 起点只因下行坐标取整(1/POS_SCALE 格)压进墙里时,退到不压墙的邻点;压得更深的原样返回。
+ * 一个轴上,身体越过格线不超过半个下行单位 ⇒ 还原到服务端那样的贴边点;否则原样返回。
+ *
+ * 起点没压着任何东西时也要还原:服务端贴墙走到墙角时身体还在本行,取整后却多伸进邻行约
+ * 0.0004 格,往前走会被邻行那一格挡住,服务端却走得过去。空地上最多挪半个下行单位。
+ */
+function offLine(v: number): number {
+  const half = 0.5 / POS_SCALE;
+  const far = Math.floor(v + RADIUS_PLAYER);
+  if (v + RADIUS_PLAYER - far <= half) return far - RADIUS_PLAYER - 1e-9;
+  const near = Math.ceil(v - RADIUS_PLAYER);
+  if (near - (v - RADIUS_PLAYER) <= half) return near + RADIUS_PLAYER + 1e-9;
+  return v;
+}
+
+/**
+ * 起点只因下行坐标取整(1/POS_SCALE 格)压进墙里、或多伸过格线时,先按 `offLine` 还原到贴边点;
+ * 还压着(斜着贴墙角)就退到不压墙的邻点;压得更深的原样返回。
  *
  * `slideMove` 对「起点已经压着障碍」整段放行(脱困用)。服务端贴墙点是 211.649999999,下行取整成
  * 211.650390625,深了约 0.0004 格 ⇒ 预测走进墙里,再被服务端逐帧拉回。
@@ -80,7 +96,8 @@ function serverSlideOf(cellAt: CellReader): TerrainSlide {
 function clearStart(x: number, y: number, z: number, cellAt: CellReader): { x: number; y: number } {
   const stuck = (px: number, py: number): boolean =>
     blockedAt(px, py, RADIUS_PLAYER, z, cellAt(Math.floor(px), Math.floor(py)), cellAt);
-  if (!stuck(x, y)) return { x, y };
+  const flush = { x: offLine(x), y: offLine(y) };
+  if (!stuck(flush.x, flush.y)) return flush;
   const e = 1 / POS_SCALE;
   /* 先试单轴(贴一面墙),再试斜向(墙角两轴一起压进)。 */
   for (const [dx, dy] of [[0, -e], [0, e], [-e, 0], [e, 0], [-e, -e], [e, -e], [-e, e], [e, e]] as const) {
@@ -90,7 +107,7 @@ function clearStart(x: number, y: number, z: number, cellAt: CellReader): { x: n
 }
 
 /**
- * 预测器用的入口:起点因取整压着墙时从退开的点出发,再走与服务端同一份滑墙。
+ * 预测器用的入口:起点因取整压着墙或多伸过格线时,从还原/退开的点出发,再走与服务端同一份滑墙。
  * 目标按轴取:要动的那一轴仍走到原目标(往外走不少走),不动的那一轴用退开后的值
  * (否则横着走时目标还压在墙里)。站着不动什么都不改。
  */
