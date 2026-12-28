@@ -1898,14 +1898,13 @@ if (USE_BASELINE && (bad || blockNew.length > 0 || watermarkBreach)) {
       if (d?.heuristic !== undefined) console.log(`      ⚠️ [${d.id}?] ${d.heuristic}`);
     }
   }
-  process.exit(1);
-}
-if (STRICT && (bad || allHits.length > 0)) {
+  process.exitCode = 1;
+} else if (STRICT && (bad || allHits.length > 0)) {
   console.log(`\n[--strict] ${bad ? '检测器自检失败或只读被破坏' : `有 ${allHits.length} 处命中(含已登记)`} ⇒ exit 1`);
-  process.exit(1);
-}
-if (bad) process.exit(1);
-if (USE_BASELINE) {
+  process.exitCode = 1;
+} else if (bad) {
+  process.exitCode = 1;
+} else if (USE_BASELINE) {
   const advTotal = [...adviseTotals.values()].reduce((a, b) => a + b, 0);
   console.log(`\n✓ 审计完成(--baseline):拦门禁类新增 0 处;候选型 ${advTotal} 条在水位内(仅告警)`);
 } else {
