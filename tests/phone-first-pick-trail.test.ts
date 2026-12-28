@@ -269,7 +269,7 @@ test('step three uses one more pine and the actual place button cell, without dr
     const out=placeTap({me,facing:{dx,dy},heldItemId:351,connected:true,placementReady:true});
     assert.ok(out.send);
     const hint=route.read({...v,buildWall:{held:351,front:out.cell}});
-    assert.ok(hint?.hud.text.includes(arrow),hint?.hud.text);
+    assert.ok(hint?.hud.text.includes(arrow),hint?.hud.text??'no hint');
   }
 });
 
