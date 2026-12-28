@@ -128,7 +128,7 @@ export default defineConfig({
   root: 'client',
   /* 相对路径,便于之后挂到任意子路径下(不写死 /) */
   base: './',
-  plugins: [copyAtlasPlugin(), copyNpcArtPlugin(), copyArtDirPlugin('actor', '角色原画')],
+  plugins: [copyAtlasPlugin(), copyNpcArtPlugin(), copyArtDirPlugin('actor', '角色原画'), copyArtDirPlugin('tree', '立树图')],
   build: {
     outDir: '../dist/client',
     emptyOutDir: true,
