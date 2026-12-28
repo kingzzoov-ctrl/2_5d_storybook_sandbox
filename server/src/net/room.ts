@@ -55,6 +55,7 @@ import {
   AntiCheatRoom,
   InventoryReject,
   ItemSourcePurpose,
+  SPEED_WINDOW_TICKS,
   type Clock,
   type InventoryOp,
   type MoveIntent,
@@ -327,8 +328,10 @@ export const EVENT_TRIM_INTERVAL_MS = 30_000;
  * ⚠️ **刻意不写成 `8 × 1000 / TICK_HZ`**:按帧推导会让 20Hz 从 250ms 挪到 400ms
  * (判据值变化 = 无谓回归),而且「抖一点还是停久了」本来就是**绝对时间**的量纲 ——
  * 帧率变了,抖动与休眠的真实尺度没变 ⇒ 阈值不该随帧率漂移。
- * 超上限或**不正**(时钟回拨)的差值一律**丢弃**(`tick(t)` 不传 ⇒ 分母保持上一次
+ * 超上限或**为负**(时钟回拨)的差值一律**丢弃**(`tick(t)` 不传 ⇒ 分母保持上一次
  * 的实测值),并计一次 `RoomRuntime.acFrameGapDiscarded`(丢弃必须可观测,不许静默)。
+ * **0 毫秒不丢弃**:那是补跑帧可能量到的读数,计入窗口平均(WS-FND-915);窗口平均仍为 0
+ * (时钟没走)时,照丢弃处理并计数。
  *
  * ## 为什么导出
  * 它是判据的**锚**:测试要按它构造「正常抖动 / 休眠唤醒」两组差值。
@@ -2728,10 +2731,20 @@ export class RoomRuntime {
    * 唤醒后首个差值就是整段休眠时长(由 `AC_FRAME_GAP_MAX_MS` 拦下)。
    */
   private lastAcFrameMs: number | null = null;
+  /** 最近一个速度窗口内收下的帧间隔(毫秒,最多 `SPEED_WINDOW_TICKS` 个);分母喂它们的平均值(WS-FND-915)。 */
+  private readonly acFrameGaps: number[] = [];
+  /**
+   * 广播循环配置的帧长(毫秒),帧间隔平均值的下限(WS-FND-915)。由 `startWsServer` 交进来;
+   * 0 = 没有广播循环(直接驱动房间的判据与夹具),不设下限。
+   */
+  broadcastFrameMs = 0;
+  setBroadcastFrameMs(frameMs: number): void {
+    if (Number.isFinite(frameMs) && frameMs > 0) this.broadcastFrameMs = frameMs;
+  }
   /**
    * ★ WS-FND-172(接线):被**丢弃**的帧间隔差值次数(首帧不计)。
    *
-   * 丢弃 = 「区间不合法(超 `AC_FRAME_GAP_MAX_MS` / ≤ 0)⇒ 不喂给窗口分母」。
+   * 丢弃 = 「区间不合法(超 `AC_FRAME_GAP_MAX_MS` / 为负)或窗口平均为 0 ⇒ 不喂给窗口分母」。
    * 它必须可读:否则「休眠唤醒后分母被稀释」这件事会表现成「什么都没发生」——
    * 而稀释正是接线要防的那件事(见 `AC_FRAME_GAP_MAX_MS` 的注释)。
    */
@@ -10442,7 +10455,10 @@ export class RoomRuntime {
        放在这里而不是 `worldSaveHost.advance()` 里,是因为它读的两份事实
        (房间赛局记录 / 世界队伍)在**任何**宿主下都存在,而 `advance` 是可选成员。 */
     this.syncPartyHud();
-    /* ★ WS-FND-172(接线):把这**一帧的实测墙钟差**喂给反作弊速度窗口的**分母**。
+    /* ★ WS-FND-172(接线):把**实测墙钟差**喂给反作弊速度窗口的**分母**。
+       喂的是最近一个速度窗口内各帧差值的**平均**(WS-FND-915),不是最后一帧的:广播定时器迟到后会补帧
+       (`ws_server.ts`),补跑帧紧跟上一帧,差值只有 0 到几毫秒,而分母是「帧数 × 这一个值」,
+       单帧照传会把正常走路读成上百格/秒。
 
        ## 为什么必须接线
        `anticheat.ts` 把窗口分母参数化(`setFrameIntervalMs` / `tick(t, frameMs)`)
@@ -10470,8 +10486,16 @@ export class RoomRuntime {
       this.ac.tick(this.state.meta.tick);
     } else {
       const acFrameMs = acNowMs - this.lastAcFrameMs;
-      if (acFrameMs > 0 && acFrameMs <= AC_FRAME_GAP_MAX_MS) {
-        this.ac.tick(this.state.meta.tick, acFrameMs);
+      let meanMs = 0;
+      if (acFrameMs >= 0 && acFrameMs <= AC_FRAME_GAP_MAX_MS) {
+        this.acFrameGaps.push(acFrameMs);
+        if (this.acFrameGaps.length > SPEED_WINDOW_TICKS) this.acFrameGaps.shift();
+        meanMs = this.acFrameGaps.reduce((sum, ms) => sum + ms, 0) / this.acFrameGaps.length;
+      }
+      if (meanMs > 0) {
+        /* 下限取广播循环配置的帧长:补帧只是偿还已经过去的墙钟,平均差值低于帧长,
+           是因为欠下的那一长段已滑出窗口或被丢掉,只剩补跑帧的短差值(WS-FND-915)。 */
+        this.ac.tick(this.state.meta.tick, Math.max(meanMs, this.broadcastFrameMs));
       } else {
         this.acFrameGapDiscarded += 1;
         this.ac.tick(this.state.meta.tick);
