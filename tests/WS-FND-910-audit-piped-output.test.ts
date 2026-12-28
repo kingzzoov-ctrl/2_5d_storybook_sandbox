@@ -1,5 +1,5 @@
 /**
- * WS-FND-909:判据形态审计判红时,输出经管道也要完整到达读端。
+ * WS-FND-910:判据形态审计判红时,输出经管道也要完整到达读端。
  *
  * 门禁靠汇总行判结果。脚本打完约 95 KB 报告后直接 `process.exit(1)`,管道里没写完的部分就丢了;
  * 读端慢一点,汇总行就读不到,门禁报「未产出可解析汇总」。
@@ -28,24 +28,24 @@ const result = await new Promise<{ status: number | null; signal: string | null;
 });
 const out = Buffer.concat(chunks).toString('utf8');
 
-test('FND909-1 前提:审计起得来、不是被杀掉的,有命中时 --strict 判红', () => {
+test('FND910-1 前提:审计起得来、不是被杀掉的,有命中时 --strict 判红', () => {
   eq(result.error, null, '启动错误');
   eq(result.signal, null, '被信号杀掉');
   eq(result.status, 1, '退出码');
 });
 
-test('FND909-2 ★ 读端迟读,汇总行和结论行照样到', () => {
+test('FND910-2 ★ 读端迟读,汇总行和结论行照样到', () => {
   const got = `只收到 ${Buffer.byteLength(out)} 字节`;
   ok(/合计命中:\d+\s*处/.test(out), `汇总行丢了,${got}`);
   ok(out.includes('[--strict]'), `结论行丢了,${got}`);
 });
 
 /* 上面只走得到 --strict 那条出口;门禁走的 --baseline 出口判红与否看水位,这里按源码钉住。 */
-test('FND909-3 打完报告之后的出口都只设退出码,不强行退出', () => {
+test('FND910-3 打完报告之后的出口都只设退出码,不强行退出', () => {
   const src = readFileSync(new URL('../scripts/judgement_audit.ts', import.meta.url), 'utf8');
   const from = src.indexOf('三种出口');
   ok(from >= 0, '找得到出口那一段');
   ok(!src.slice(from).includes('process.exit('), '出口段里还有强行退出');
 });
 
-report('WS-FND-909');
+report('WS-FND-910');
