@@ -1602,6 +1602,9 @@ export class WorldSim {
   /** 活 NPC(WS-FND-222):装配层挂上才有;没挂 = 居民是 `npc/defs.ts` 的静态表。 */
   private npcLive: NpcLiveHook | null = null;
   private npcLiveWorldPorts = new WeakSet<object>();
+  /** Current physical instances placed by an already accepted original
+   * player action. No actor, owner, persistence or guessed cold history. */
+  private originalNearNpcPlayerPlacedObjects?: WeakMap<Chunk,Map<number,()=>boolean>>;
   private npcLiveAttachment: Readonly<{ afterFrame: number }> = { afterFrame: -1 };
   private npcLiveFrame = -1;
   /** 悬赏板(WS-FND-267):装配层挂上才有;没挂 = 这个世界没有悬赏板(设计图 / 空世界),动作层回 NOT_IMPLEMENTED。 */
@@ -2708,6 +2711,50 @@ export class WorldSim {
    */
   materials(): MaterialApi {
     return this;
+  }
+
+  /** Pre-empty original NATURAL site, then only the Room's exact positive
+   * synchronous PLACE_BLOCK receipt may capture the new incarnation. */
+  captureOriginalNearNpcPlayerPlacement(actorId:string,x:number,y:number,itemId:number):(()=>void)|undefined{
+    if(this.roomId!=='play'||!this.playerIds.has(actorId)||!this.inWorld(x,y)||
+       !Number.isFinite(x)||!Number.isFinite(y)||!Number.isSafeInteger(itemId)||
+       CONTENT_ITEM_BY_ID.get(itemId)?.category!==ContentCategory.NATURAL)return undefined;
+    const grid=this.grid,physics=this.physics,body=physics.bodies.get(actorId),frame=this.frameCount,native=this.nativeObjAt;
+    const gx=Math.floor(x),gy=Math.floor(y),cx=Math.floor(gx/CHUNK_W),cy=Math.floor(gy/CHUNK_W);
+    const chunk=grid.getChunk(cx,cy),lx=gx-cx*CHUNK_W,ly=gy-cy*CHUNK_W;
+    if(!body||body.id!==actorId||!native||native.call(this,gx,gy)!==itemId||
+       Object.getPrototypeOf(grid)!==WorldGrid.prototype||grid.getChunk!==WorldGrid.prototype.getChunk||
+       grid.objIdAt!==WorldGrid.prototype.objIdAt||!chunk||Object.getPrototypeOf(chunk)!==Chunk.prototype||
+       chunk.cx!==cx||chunk.cy!==cy||chunk.watchObject!==Chunk.prototype.watchObject||grid.objIdAt(gx,gy)!==0)return undefined;
+    const pose={x:body.x,y:body.y,z:body.z},at=ly*CHUNK_W+lx;
+    let used=false;
+    return ()=>{
+      if(used)return;
+      used=true;
+      if(this.grid!==grid||this.physics!==physics||this.frameCount!==frame||this.nativeObjAt!==native||
+         !this.playerIds.has(actorId)||physics.bodies.get(actorId)!==body||body.x!==pose.x||body.y!==pose.y||body.z!==pose.z||
+         grid.getChunk(cx,cy)!==chunk||native.call(this,gx,gy)!==itemId||grid.objIdAt(gx,gy)!==itemId)return;
+      const watch=chunk.watchObject(lx,ly,itemId);
+      if(!watch())return;
+      const byChunk=this.originalNearNpcPlayerPlacedObjects??=new WeakMap<Chunk,Map<number,()=>boolean>>();
+      let marks=byChunk.get(chunk);
+      if(marks===undefined)byChunk.set(chunk,marks=new Map<number,()=>boolean>());
+      marks.set(at,watch);
+    };
+  }
+
+  private isKnownOriginalPlayerPlacedForNearNpc(x:number,y:number):boolean{
+    const byChunk=this.originalNearNpcPlayerPlacedObjects;
+    if(byChunk===undefined)return false;
+    const gx=Math.floor(x),gy=Math.floor(y),cx=Math.floor(gx/CHUNK_W),cy=Math.floor(gy/CHUNK_W);
+    const chunk=this.grid.getChunk(cx,cy);
+    if(chunk===undefined)return false;
+    const marks=byChunk.get(chunk),at=(gy-cy*CHUNK_W)*CHUNK_W+gx-cx*CHUNK_W;
+    const watch=marks?.get(at);
+    if(watch===undefined)return false;
+    if(watch())return true;
+    marks?.delete(at);
+    return false; // Same-id OBJ rewrite also ends the old physical proof.
   }
 
   nativeAt(x: number, y: number): boolean {
@@ -6860,8 +6907,8 @@ export class WorldSim {
     townRadius(): number;
     players(): readonly { id: string; x: number; y: number }[];
     blocked(x: number, y: number): boolean;
-    resourceAt?(x: number, y: number): number;
-    harvestCell?(x: number, y: number): { ok: true; objId: number } | { ok: false; reason?: string };
+    resourceAt?(x: number, y: number, protectKnownPlaced?: true): number;
+    harvestCell?(x: number, y: number, protectKnownPlaced?: true): { ok: true; objId: number } | { ok: false; reason?: string };
     recipes?(): readonly NpcRecipe[];
     foodValue?(itemId: number): number;
     mobsWithin?(x: number, y: number, maxDist: number): readonly HuntMobView[];
@@ -6904,13 +6951,16 @@ export class WorldSim {
       /* 只认「原生的自然资源」:`nativeAt` 要求这一格的物件 === 世界生成器摆的那一件,所以玩家 / 居民放的墙、
          换过 id 的格、没有原生地图的世界(`nativeObjAt === null`)都回 0;世界外由 `nativeAt` 自己挡。
          类别再收一道(与 `breakBlock` 的「原生非自然资源拆不掉」同一条规则):镇上的墙、家具、地标回 0。 */
-      resourceAt: (x, y) => {
+      resourceAt: (x, y, protectKnownPlaced) => {
         if (!this.nativeAt(x, y)) return 0;
         const obj = this.grid.objIdAt(Math.floor(x), Math.floor(y));
+        if(protectKnownPlaced===true&&this.isKnownOriginalPlayerPlacedForNearNpc(x,y))return 0;
         return CONTENT_ITEM_BY_ID.get(obj)?.category === ContentCategory.NATURAL ? obj : 0;
       },
       /* 不带 actorId:见本方法 docblock。只把 `ok` 与实际拆下的 obj id 交出去,不泄露采集乘子等玩家语义。 */
-      harvestCell: (x, y) => {
+      harvestCell: (x, y, protectKnownPlaced) => {
+        if(protectKnownPlaced===true&&this.isKnownOriginalPlayerPlacedForNearNpc(x,y))
+          return {ok:false,reason:'非原生自然资源'};
         const r = this.breakBlock(x, y);
         return r.ok ? { ok: true, objId: r.objId } : { ok: false, reason: r.reason };
       },
@@ -10100,6 +10150,7 @@ export class WorldSim {
       this.skillTickQueue=this.skillTickQueue.filter(t=>t.ordinaryLife===undefined);
     // Legacy wire/behavior survives rebuild, but old native proofs never cross world generations.
     this.npcLiveWorldPorts = new WeakSet<object>();
+    this.originalNearNpcPlayerPlacedObjects=undefined;
     this.npcLiveAttachment = { afterFrame: this.frameCount };
     this.npcLiveFrame = -1;
     /* 1 随机流:两条**一起**换 —— `rng` / `combatRng` 分离的不变量不能因为重置
