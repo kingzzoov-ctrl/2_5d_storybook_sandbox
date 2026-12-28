@@ -136,6 +136,9 @@ export interface NativeBrickOverflowReadPort {
 export interface NativeStoneAxeAlchemyOverflowReadPort {
   readExactNativeStoneAxeAlchemyDoubleOverflow(host: WorldSaveHost): boolean;
 }
+export interface NativeLegacyBottleAlchemyOverflowReadPort {
+  readExactNativeLegacyBottleAlchemyDoubleOverflow(host: WorldSaveHost): boolean;
+}
 const ordinaryV1FixedAlchemyLedgerHolds = new WeakMap<WorldSaveHost, {
   readonly brew: NonNullable<WorldSaveHost['brewAtFurnace']>;
   readonly blocked: (state: ActionContext['state']) => boolean;
@@ -484,6 +487,19 @@ function brewTemplateProduct(
       (ctx as ActionContext & Partial<NativeStoneAxeAlchemyOverflowReadPort>).readExactNativeStoneAxeAlchemyDoubleOverflow?.(host) === true &&
       originalNativeLabStillHere(host,ctx.actorId) === true) {
     return { ok: false, kind: 'INVALID', reason: '背包暂时放不下暖松石刃斧，请先腾出空间；这次未扣暖松原木和云母圆石。' };
+  }
+  // The original legacy { itemId: 165 } already makes three bottles from
+  // one #108. If its real debit can pass but both the grant and its refund
+  // would overflow, keep the old refusal without losing that one material.
+  // An existing online preclaim or the old native ledger hold remains first.
+  if (!explicitMaterialTemplate && itemId === 165 && def.station === 503 &&
+      def.recipeAnyTag === undefined && def.output === 3 &&
+      spendOps.length === 1 && spendOps[0]?.itemId === 108 && spendOps[0]?.delta === -1 &&
+      FURNACE_CLAIMS.get(ctx.state)?.has(claimKey) !== true && boundOriginalNativeFurnace(host) &&
+      originalNativeLabStillHere(host,ctx.actorId) === true &&
+      (ctx as ActionContext & Partial<NativeLegacyBottleAlchemyOverflowReadPort>).readExactNativeLegacyBottleAlchemyDoubleOverflow?.(host) === true &&
+      originalNativeLabStillHere(host,ctx.actorId) === true) {
+    return { ok: false, kind: 'INVALID', reason: '背包暂时放不下陶瓷空药水瓶，请先腾出空间；这次未扣琉璃石英砂。' };
   }
   const claim = claimFurnaceOrder(ctx.state, claimKey, tick);
   if (!claim.ok) {
