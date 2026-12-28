@@ -2830,15 +2830,15 @@ export class WorldSim {
    * `after === null`(海上 / 未分区)⇒ **不发**:主线第 4 步认的是 `REGIONS[].id`,
    * 一个 `null` 只会让状态机多判一次「不认识」。
    */
-  private emitRegionChange(playerId: string, fromX: number, fromY: number, toX: number, toY: number):
-      MainlineEnterRegionPayload | undefined {
+  private emitRegionChange(playerId: string, fromX: number, fromY: number, toX: number, toY: number,
+    originalNoWalk = false): MainlineEnterRegionPayload | undefined {
     const before = this.regionLookup(Math.floor(fromX), Math.floor(fromY));
     const after = this.regionLookup(Math.floor(toX), Math.floor(toY));
     if (after === null) return;
     const payload = enterRegionPayload(playerId, after);
     /* 例外(WS-FND-871):第 3 步做完时人已经在镇外的,没有「换区」那一刻可等 ⇒ 正卡在第 4 步时,
        在出生地以外走动也发。镇子本来就不在主线穿越区里;营地是设计图世界的出生区,单独挡掉。 */
-    if (after === before && (after === 'camp' || this.mainlineView?.ownTravelCompletionForLeave?.(payload) !== 4)) return;
+    if (after === before && (originalNoWalk || after === 'camp' || this.mainlineView?.ownTravelCompletionForLeave?.(payload) !== 4)) return;
     this.emitMainline(MAINLINE_BUS_KIND.enterRegion, playerId, payload);
     return payload;
   }
@@ -6819,7 +6819,23 @@ export class WorldSim {
       const s = slideMove(fromX, fromY, x, y, b.radius, b.z, (cx, cy) => this.cellView(cx, cy));
       b.x = s.x;
       b.y = s.y;
-      entered = this.emitRegionChange(playerId, fromX, fromY, s.x, s.y);
+      // G90's old same-region Step4 exception requires actual walking. An
+      // exact stationary or wholly blocked ordinary native foot isn't a walk;
+      // actual partial displacement and true crossings retain the old event.
+      let originalNoWalk = false;
+      if (s.x === fromX && s.y === fromY && ordinaryV1TimedSkillLifeWorlds.has(this) &&
+          ordinaryV1ProgressionRead.has(this) && Object.getPrototypeOf(this) === WorldSim.prototype &&
+          this.applyPlayerMove === WorldSim.prototype.applyPlayerMove && this.roomId === 'play' &&
+          this.sizeCells === 512 && this.nativeObjAt !== null && b.id === playerId &&
+          this.playerIds.has(playerId) && this.physics.bodies.get(playerId) === b &&
+          b.radius === RADIUS_PLAYER && b.state === BodyState.NORMAL && b.carriedBy === null &&
+          b.carrying === null && b.vz === 0 && (z === undefined || z === b.z) &&
+          this.physics.groundZAt(fromX, fromY) === b.z) {
+        const life = this.vitals.get(playerId);
+        originalNoWalk = life !== null && life !== undefined && life.id === playerId &&
+          Number.isFinite(life.hp) && life.hp > 0 && life.downed === false;
+      }
+      entered = this.emitRegionChange(playerId, fromX, fromY, s.x, s.y, originalNoWalk);
       if (Math.abs(s.x - x) > 1e-6 || Math.abs(s.y - y) > 1e-6) {
         this.lastMoveRejection = 'BLOCKED';
         return false;
