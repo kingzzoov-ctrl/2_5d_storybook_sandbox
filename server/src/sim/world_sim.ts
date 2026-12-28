@@ -7533,6 +7533,48 @@ export class WorldSim {
     };
   }
 
+  /** The old #733 already succeeded. Only a known current ordinary recipient's
+   * original #602 ceiling may supply its full-health amount, never eligibility. */
+  private originalNativeFeatherFullHealth(actorId:string,targetId:string,
+      casterBody:DynamicBody|undefined,targetBody:DynamicBody|undefined,
+      ghost:DownedState,result:ReviveResult):number|null{
+    try{
+      if(!ordinaryV1TimedSkillLifeWorlds.has(this)||Object.getPrototypeOf(this)!==WorldSim.prototype||
+          this.roomId!=='play'||this.sizeCells!==512||!this.collisionOn||this.nativeObjAt===null||
+          this.itemUseKind!==WorldSim.prototype.itemUseKind||this.useItem!==WorldSim.prototype.useItem||
+          actorId===targetId||!casterBody||!targetBody||casterBody===targetBody||
+          casterBody.id!==actorId||targetBody.id!==targetId||result.playerId!==targetId||
+          ghost.playerId!==targetId||ghost.state!==BodyState.GHOST_BUBBLE||
+          ![casterBody.x,casterBody.y,casterBody.z,targetBody.x,targetBody.y,targetBody.z].every(Number.isFinite))return null;
+      const {physics,vitals,frameCount:frame}=this,progress=this.progresses.get(targetId),
+        target=vitals.get(targetId),caster=vitals.get(actorId),food=this.foodBuffs.get(targetId),
+        meal=FOOD_BY_ID.get(602),flat=meal?.statMods.hpFlat;
+      if(!Number.isSafeInteger(frame)||frame<0||!progress||progress.playerId!==targetId||
+          progress.maxHp!==result.maxHpAfter||result.hpAfter!==result.maxHpAfter||
+          !Number.isSafeInteger(result.maxHpAfter)||result.maxHpAfter<1||
+          !target||target.id!==targetId||!caster||caster.id!==actorId||!food||
+          !meal||typeof flat!=='number'||!Number.isSafeInteger(flat)||flat<=0||
+          vitals.get!==VitalsSystem.prototype.get||vitals.revive!==VitalsSystem.prototype.revive)return null;
+      const originalMeal=(f:FoodBuff)=>f.sourceItemId===meal.id&&f.key===`food_${meal.id}`&&
+        f.branch===meal.branch&&f.durationSec===meal.durationSec&&f.stacks===1&&
+        Number.isFinite(f.remainingSec)&&f.remainingSec>0&&f.remainingSec<=meal.durationSec&&f.statMods.hpFlat===flat;
+      const current=()=>this.physics===physics&&this.vitals===vitals&&this.frameCount===frame&&
+        this.playerIds.has(actorId)&&this.playerIds.has(targetId)&&
+        physics.bodies.get(actorId)===casterBody&&physics.bodies.get(targetId)===targetBody&&
+        vitals.get(actorId)===caster&&vitals.get(targetId)===target&&
+        Number.isFinite(caster.hp)&&caster.hp>0&&!caster.downed&&target.hp===0&&target.downed&&
+        this.downedStates.get(targetId)===ghost&&this.progresses.get(targetId)===progress&&
+        this.foodBuffs.get(targetId)===food&&food.some(originalMeal)&&food.every(f=>f.statMods.hpFlat===0||originalMeal(f));
+      if(!current())return null;
+      const ceiling=this.deriveMaxHp(targetId,progress.level);
+      // Only a stable already-projected original +HP food ceiling; no extra
+      // max-HP write or stale room multiplier is needed for this correction.
+      return ceiling!==null&&ceiling.actual!==null&&Number.isSafeInteger(ceiling.actual)&&
+        ceiling.actual===ceiling.base&&ceiling.base===result.maxHpAfter+flat&&
+        this.baseMaxHp.get(targetId)===ceiling.base&&target.maxHp===ceiling.actual&&current()?ceiling.actual:null;
+    }catch{return null;}
+  }
+
   /**
    * `USE_ITEM` 的世界侧落点:按 `itemId` + **目标类型**分派四种语义。
    *
@@ -7590,15 +7632,18 @@ export class WorldSim {
       if (!out.revived || out.result === null) {
         return { applied: false, consume: false, reason: out.reason };
       }
-      this.lastRevive = out.result;
+      const full=itemId===WorldSim.FEATHER_PEN_ITEM_ID?
+        this.originalNativeFeatherFullHealth(actorId,targetId,a,b,d,out.result):null;
+      const result=full===null?out.result:{...out.result,hpAfter:full,maxHpAfter:full};
+      this.lastRevive = result;
       /* 写回**活的那一套**:受击判定读的是 `vitals.iframeSec`,不是 `DownedState.invulnSec`
          (与 `tickDowned` 里 task-64 那条注释同源)。 */
-      this.vitals.revive(targetId, out.result.hpAfter, out.result.invulnSec);
+      this.vitals.revive(targetId, result.hpAfter, result.invulnSec);
       this.downedStates.delete(targetId);
       return {
         applied: true, consume: true, reason: 'ok',
         effect: {
-          itemId, targetId, hpAfter: out.result.hpAfter, invulnSec: out.result.invulnSec,
+          itemId, targetId, hpAfter: result.hpAfter, invulnSec: result.invulnSec,
         },
       };
     }
