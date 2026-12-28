@@ -43,6 +43,7 @@ import {
   admitPropItem, planObjSprites, planPropLayout, planVegetationSprites, propItemsSig, PROP_INSTANCE_BUDGET,
   type ObjSpriteInput,
 } from '../stage/obj_sprites.ts';
+import { atlasWithWildPine, loadWildPineImage, wildPineSkin } from '../stage/wild_pine_art.ts';
 /* ★ WS-FND-471:立牌批绘制(`InstancedMesh`)装配器。启用与回落见立牌段之后的「批层接线块」。 */
 import { createPropBatchLayer, type PropBatchLayer, type PropBatchLayerStats } from './prop_batch.ts';
 import { isBuildingObj, planBuildingBoxes } from '../stage/building_boxes.ts';
@@ -267,7 +268,7 @@ let atlasImagePromise: Promise<HTMLImageElement | null> | null = null;
  * 加载图集图片。失败返回 `null`(**不抛**):没有图集时场景仍要能跑,
  * 只是没有立牌 —— 把「资源缺失」升级成「白屏」会让排查更困难。
  */
-function loadAtlasImage(): Promise<HTMLImageElement | null> {
+function loadRawAtlasImage(): Promise<HTMLImageElement | null> {
   if (atlasImagePromise !== null) return atlasImagePromise;
   atlasImagePromise = new Promise<HTMLImageElement | null>((resolve) => {
     const img = new Image();
@@ -276,6 +277,24 @@ function loadAtlasImage(): Promise<HTMLImageElement | null> {
     img.src = ATLAS_URL;
   });
   return atlasImagePromise;
+}
+
+/** G97:立树图已贴进图集副本 ⇒ `planChunkProps` 才给野生暖松换格。 */
+let wildPineReady = false;
+let skinnedAtlasPromise: Promise<HTMLImageElement | null> | null = null;
+
+/**
+ * 图集和立树图一起到手再交出去,免得先画一遍原木再换。
+ * 树图加载失败只是少了树,照旧交出原图集。
+ */
+function loadAtlasImage(): Promise<HTMLImageElement | null> {
+  skinnedAtlasPromise ??= Promise.all([loadRawAtlasImage(), loadWildPineImage()]).then(([atlas, pine]) => {
+    if (atlas === null || pine === null) return atlas;
+    const withPine = atlasWithWildPine(atlas, pine);
+    wildPineReady = withPine !== null;
+    return withPine ?? atlas;
+  });
+  return skinnedAtlasPromise;
 }
 
 export interface BootHandle {
@@ -685,7 +704,9 @@ export function planChunkProps(
   vegetationIds: readonly number[],
   seed: number,
 ): ObjSpriteInput[] {
-  return [...planObjSprites(chunk), ...planVegetationSprites(chunk, vegetationIds, seed)];
+  /* G97:换图收在这里,逐块建立牌和重排两条路径拿到的是同一份。立树图没就绪时原样返回。 */
+  return [...planObjSprites(chunk), ...planVegetationSprites(chunk, vegetationIds, seed)]
+    .map((it) => wildPineSkin(it, wildPineReady));
 }
 /**
  * 在 `container` 里启动舞台。
