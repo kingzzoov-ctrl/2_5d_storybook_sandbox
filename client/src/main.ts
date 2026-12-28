@@ -244,6 +244,8 @@ function main(): void {
     listed(rows: readonly BountyRowView[], knownList: boolean): void;
     facts(npcId: string): ReturnType<typeof bountyFactsOf>;
     applied(questId: string, npcId: string): void;
+    sendOwnTurnIn(questId:string,send:()=>boolean):boolean;
+    rejectedOwnTurnIn(held:boolean):void;
   } | undefined;
   let retireDesktopCraft: ((welcomed: boolean) => void) | undefined;
   let desktopCraftWelcome: Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }> | null = null;
@@ -785,6 +787,14 @@ function main(): void {
               ((r.action === 'BOUNTY_BOARD' && r.reason === 'BOUNTY_TURN_IN_FAILED') ||
                r.reason === '本人悬赏付款结果待核，不要重做')) {
             touchBountyFrames?.listed([], false);
+          }
+          // The same actual old no-redo refusal must retire a phone's
+          // actionable own row, not just desktop facts. Do not infer a
+          // settlement or correlate an arbitrary denied action.
+          if(coarsePointer&&r.ok===false&&r.kind==='INVALID'){
+            if(r.reason==='本人悬赏付款结果待核，不要重做')touchBountyFrames?.rejectedOwnTurnIn(true);
+            else if(r.action==='BOUNTY_BOARD'&&r.reason==='BOUNTY_TURN_IN_FAILED')
+              touchBountyFrames?.rejectedOwnTurnIn(false);
           }
           if (r.action==='CRAFT' && r.effect?.worksiteOp===ORIGINAL_TOAST_RELIGHT) {
             const pending=pendingOriginalOvenRelight, effect=r.effect;
@@ -1690,7 +1700,10 @@ function main(): void {
   const bountyPanel = createBountyPanel({
     list: () => { bountyAvailable = true; return actionEntry.bountyBoard({ op: 'LIST' }).sent; },
     accept: (questId) => actionEntry.bountyBoard({ op: 'ACCEPT', questId }).sent,
-    turnIn: (questId) => actionEntry.bountyBoard({ op: 'TURN_IN', questId }).sent,
+    turnIn: (questId) => {
+      const send=()=>actionEntry.bountyBoard({ op: 'TURN_IN', questId }).sent;
+      return coarsePointer&&touchBountyFrames!==undefined?touchBountyFrames.sendOwnTurnIn(questId,send):send();
+    },
     nameOf: (id) => alchemyPanel.nameOf(id),
     have: (id) => haveDetail[String(id)] ?? 0,
     /* ★ WS-FND-272:发布者的名字与方位。居民表读 `npcList`(与按 T 说话同一份,居民走位的更新帧也会换掉它),
@@ -1719,8 +1732,11 @@ function main(): void {
     : touchBountyFrames.facts(npcId));
   if (session !== null) {
     type BountyWelcome = Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }>;
-    let ownList: Readonly<{ owner: BountyWelcome; rows: readonly BountyRowView[] }> | null = null;
+    type OwnBountyList=Readonly<{owner:BountyWelcome;rows:readonly BountyRowView[]}>;
+    let ownList:OwnBountyList|null=null;
     let ownBag: Readonly<{ owner: BountyWelcome; counts: ReadonlyMap<number, number> }> | null = null;
+    type OwnTurnInSource=Readonly<{owner:BountyWelcome;questId:string;npcId:string;itemId:number;need:number;tick:number}>;
+    let ownTurnIn:OwnTurnInSource|null=null;
     const ownerNow = (): BountyWelcome | null => {
       const current = session, owner = desktopCraftWelcome;
       // LIST and inventory have no welcome tag. Never relabel an older
@@ -1729,6 +1745,32 @@ function main(): void {
         craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
         owner.actorId === handle.store.localPlayerId ? owner : null;
     };
+    // No new request ref is on this old wire. Retain only a positively
+    // sent, manual own delivery on the current first physical welcome;
+    // unknown results invalidate its old view, never prove a settlement.
+    // The server's exact actor-wide payment hold is also authoritative
+    // when the current owned LIST is temporarily missing its bag/pose.
+    // This local retirement is not an authorization or payment read.
+    const heldOwnList=()=>{
+      const current=session,owner=desktopCraftWelcome,list=ownList,state=handle.store.state,tick=state.meta.tick;
+      return owner!==null&&current?.state==='live'&&craftLabelLink?.firstWelcome===owner&&owner.session===current&&
+        owner.epoch===current.epoch&&owner.actorId===handle.store.localPlayerId&&owner.roomId===state.roomId&&
+        list?.owner===owner&&Number.isSafeInteger(tick)&&tick>=0?{owner,list,tick}:null;
+    };
+    const ownCurrent=()=>{
+      const owner=ownerNow(),list=ownList,bag=ownBag,state=handle.store.state,tick=state.meta.tick;
+      return owner!==null&&owner.session.ordinaryActionViewReady===true&&owner.roomId===state.roomId&&
+        list?.owner===owner&&bag?.owner===owner&&Number.isSafeInteger(tick)&&tick>=0
+        ? {owner,list,bag,tick}:null;
+    };
+    const ownRow=(list:OwnBountyList,questId:string)=>{
+      const candidates=list.rows.filter(row=>row.questId===questId);
+      const row=candidates.length===1?candidates[0]:undefined;
+      return row?.mine===true&&row.npcId!==''&&Number.isSafeInteger(row.itemId)&&row.itemId>0&&
+        Number.isSafeInteger(row.need)&&row.need>0?row:null;
+    };
+    const sameDelivery=(row:BountyRowView|null,s:OwnTurnInSource)=>row!==null&&
+      row.questId===s.questId&&row.npcId===s.npcId&&row.itemId===s.itemId&&row.need===s.need;
     const inventoryOn = (items: unknown): ReadonlyMap<number, number> | null => {
       if (items === null || typeof items !== 'object' || Array.isArray(items)) return null;
       const counts = new Map<number, number>();
@@ -1754,6 +1796,7 @@ function main(): void {
       retire() {
         ownList = null;
         ownBag = null;
+        ownTurnIn=null;
         if (coarsePointer) bountyPanel.refreshOwnMaterials();
       },
       inventory(items) {
@@ -1764,9 +1807,47 @@ function main(): void {
       listed(rows, knownList) {
         const owner = knownList ? ownerNow() : null;
         ownList = owner === null ? null : { owner, rows };
+        if(ownTurnIn!==null&&(ownList===null||ownList.owner!==ownTurnIn.owner||
+            !sameDelivery(ownRow(ownList,ownTurnIn.questId),ownTurnIn)))ownTurnIn=null;
         if (coarsePointer) bountyPanel.setRows(ownList?.rows ?? []);
       },
+      sendOwnTurnIn(questId,send) {
+        const view=ownCurrent(),row=view===null?null:ownRow(view.list,questId);
+        const source=view!==null&&row!==null&&Number.isFinite(row.leftMs)&&row.leftMs>0&&
+          (view.bag.counts.get(row.itemId)??0)>=row.need
+          ? Object.freeze({owner:view.owner,questId:row.questId,npcId:row.npcId,itemId:row.itemId,need:row.need,tick:view.tick}):null;
+        const sent=send();
+        if(sent){
+          const after=ownCurrent();
+          // Sending two different untagged deliveries cannot establish
+          // which is the later failed turn-in. Never invent a wire ref.
+          ownTurnIn=source!==null&&after!==null&&after.owner===source.owner&&after.tick===source.tick&&
+            sameDelivery(ownRow(after.list,source.questId),source)&&
+            (ownTurnIn===null||ownTurnIn.owner===source.owner&&sameDelivery(row,ownTurnIn))?source:null;
+        }
+        return sent;
+      },
+      rejectedOwnTurnIn(held) {
+        const view=held?heldOwnList():ownCurrent(),sent=ownTurnIn;
+        if(view===null)return;
+        // The explicit native hold is already a current actor-wide refusal
+        // of all actions; it has no particular quest ref, nor does retiring
+        // this exact owned LIST require the bag/pose to be freshly ready.
+        // For TURN_IN_FAILED, corroborate the still-listed exact own
+        // delivery actually sent on this owner.
+        const matched=held?true:
+          sent!==null&&sent.owner===view.owner&&view.tick>=sent.tick&&
+            sameDelivery(ownRow(view.list,sent.questId),sent);
+        if(!matched)return;
+        ownTurnIn=null;
+        ownList=null;
+        // The real bag and old LIST decoding/polling/refresh rules stay.
+        // No new request, hold or retry is introduced here.
+        bountyPanel.refreshOwnMaterials();
+      },
       applied(questId, npcId) {
+        if(ownTurnIn!==null&&ownTurnIn.owner===ownerNow()&&ownTurnIn.questId===questId&&ownTurnIn.npcId===npcId)
+          ownTurnIn=null;
         const list = ownList;
         if (list === null || list.owner !== ownerNow() ||
             !list.rows.some((row) => row.questId === questId && row.npcId === npcId)) return;
