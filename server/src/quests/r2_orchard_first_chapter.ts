@@ -178,9 +178,24 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
     if(known.length!==prev.step)throw Error('Incomplete earlier Orchard receipt');
     return Object.freeze({visit:prev.visit,completed:Object.freeze(known.map(e=>ORCHARD_PERSONAL_FIRST_MILESTONES[e.step-1]))});
   }
+  // The current visit and the earlier best are two reads of one original
+  // journal. Neither an intervening native change nor a later trusted
+  // ownership callback may turn the earlier answer into a current receipt.
+  function viewReadStamp():string|null{
+    if(!ownNative(false))return null;
+    const frame=source.frame(),data=db.get('PRAGMA main.data_version',[])?.data_version,
+      schema=db.get('PRAGMA main.schema_version',[])?.schema_version,
+      changes=db.get('SELECT total_changes() AS n',[])?.n;
+    return int(frame)&&int(data)&&int(schema)&&int(changes)&&ownNative(false)?
+      js([frame,data,schema,changes]):null;
+  }
   function view(s:S,a:Seat,history:readonly Event[]){
+    // All three callers already have their respective original read or
+    // post-commit proof. Re-read it under this single native display stamp.
+    const before=viewReadStamp();
+    if(before===null||js(events(a))!==js(history))return deny('personal-orchard-unavailable');
     const former=previousBest(a),completed=Object.freeze(history.map(e=>ORCHARD_PERSONAL_FIRST_MILESTONES[e.step-1]));
-    return ready('idle')&&running(s,a,'idle')?
+    return ready('idle')&&running(s,a,'idle')&&nativeSchema()===schemaPin&&viewReadStamp()===before?
       Object.freeze({status:'own-orchard-first-milestones' as const,visit:a.visit,
         completed:former!==null&&former.completed.length>completed.length?former.completed:completed,
         thisVisit:completed,earlierOwnBest:former,nextThisVisit:ORCHARD_PERSONAL_FIRST_MILESTONES[history.length]??null,
