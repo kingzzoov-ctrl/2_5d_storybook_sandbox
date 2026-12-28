@@ -142,6 +142,8 @@ export interface WelcomeFrame {
    */
   contentClaim: string;
   originalValleyCrabView?:unknown;
+  /** Exact optional selected native original town #513 own storage hint. */
+  originalTownOwnStorage?:unknown;
   /**
    * ★ WS-FND-317:服务端是否开着地形碰撞(只有主世界装配为 true;design / plain 世界不开)。
    * **可选**:老服务端不发这个键 ⇒ 当 `false`(预测保持纯运动学,与改前逐字一致)。只认字面 `true`。
@@ -246,6 +248,8 @@ export interface InventoryFrame {
   t: 'inventory';
   items: Record<string, number>;
   capacity: number;
+  /** Optional exact selected #513 positive result's actual full bag companion. */
+  originalTownOwnStorage?:unknown;
   /** 奇物 id(十进制串)→ 名字:服务端只给背包里的奇物补发;没有奇物 / 服务端没接炼金 ⇒ 不带这个键。 */
   names?: Record<string, string>;
 }

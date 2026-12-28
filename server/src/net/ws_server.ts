@@ -120,6 +120,9 @@ import { TICK_MS } from '../../../shared/types/physics.ts';
 import { ORIGINAL_VALLEY_CRAB_PINCH,type OriginalValleyCrabRings }
   from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 import { readStorefrontRequest, type StorefrontRequest } from '../systems/depot.ts';
+import { ORIGINAL_TOWN_OWN_STORAGE,readOriginalTownOwnStorageRequest,readOriginalTownOwnStorageReply } from '../../../shared/types/r2_original_town_own_storage.ts';
+import { originalTownStorageWelcomeOf,originalTownStorageVerifiedActorOf,provesOriginalTownStorageInventory,
+  takeOriginalTownStorageInventory } from './original_town_storage_transport.ts';
 import { decodeTerrainFrames, encodeTerrainFrames, terrainChunkKey } from '../../../shared/net/terrain.ts';
 
 /* ═══════════════════════════ 1. 帧编解码 ═══════════════════════════ */
@@ -2451,6 +2454,9 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
       opts.room.id==='play'&&typeof opts.room.originalValleyCrabRingsOf==='function'&&
       welcome.collision===true&&hello.originalValleyCrabView===ORIGINAL_VALLEY_CRAB_PINCH.legacyView;
     if(crabOffer)welcome.originalValleyCrabView=ORIGINAL_VALLEY_CRAB_PINCH.legacyView;
+    if(!c.closed&&!c.socket.destroyed&&activeSeatUserId(c)===claimed&&rawSeatUses.get(c)===seatUse&&originalTownStorageWelcomeOf(opts.room,claimed)&&
+       !c.closed&&!c.socket.destroyed&&activeSeatUserId(c)===claimed&&rawSeatUses.get(c)===seatUse)
+      welcome.originalTownOwnStorage=ORIGINAL_TOWN_OWN_STORAGE.version;
     const welcomed=writeJsonFrame(c, welcome);
     /* 首次快照:用 room 的 encodeFull 出口 ⇒ **裸字节**(契约 §12.1) */
     /* 首次快照:用 room 的 encodeFull 出口 ⇒ **裸字节**(契约 §12.1)。
@@ -2643,6 +2649,11 @@ function onAction(c: WsConn, userId: string | null, msg: { action?: unknown }): 
     sendJson(c, { t: 'actionResult', ok: false, kind: 'INVALID', reason: '缺 action' });
     return;
   }
+  const selectedStorageRequest=action==='USE_OWN_CHEST'&&Object.hasOwn(msg,'ownStorage');
+  const acceptedStorageSeat=selectedStorageRequest?rawSeatUses.get(c):undefined;
+  const storageSeatCurrent=()=>selectedStorageRequest&&acceptedStorageSeat!==undefined&&!c.closed&&!c.socket.destroyed&&
+    activeSeatUserId(c)===userId&&rawSeatUses.get(c)===acceptedStorageSeat;
+  if(selectedStorageRequest&&!storageSeatCurrent())return;
   let out: unknown;
   try {
     out = dispatch.call(opts.room, userId, action, msg);
@@ -2651,20 +2662,60 @@ function onAction(c: WsConn, userId: string | null, msg: { action?: unknown }): 
     /* ★ WS-FND-134(P2):**内部错**必须与"参数/状态不对"分开档 ——
        修前这里回 `kind:'INVALID'`,与真·参数错同码 ⇒ 客户端(与排障的人)
        把"服务端执行抛错"读成"我发错了",而两者的修法完全不同。 */
+    if(selectedStorageRequest&&!storageSeatCurrent())return;
     sendJson(c, { t: 'actionResult', action, ok: false, kind: 'INTERNAL', reason: '服务端执行抛错' });
     return;
   }
   /* 回执里带 `action`:一个连接可能连着发多个动作,回执必须能对上号
      (否则客户端"我发的是哪个"只能靠猜)。 */
-  sendJson(c, { t: 'actionResult', action, ...(out as Record<string, unknown>) });
+  // The selected reply can carry private drawer rows. Only the exact
+  // actual currently proven Room outcome may send its positive rows.
+  // A missing/changed proof is a correlated unknown, never a no-write
+  // refusal for a potentially committed prior request.
+  let wireOutcome=out;
+  let selectedPositive=false;
+  if(selectedStorageRequest){
+    if(!storageSeatCurrent())return;
+    const requested=readOriginalTownOwnStorageRequest(msg);
+    const unknownStorage=()=>({ok:false,kind:'INVALID',reason:'本人仓储结果待核，不要重做',
+      ...(requested===null?{}:{effect:{kind:ORIGINAL_TOWN_OWN_STORAGE.kind,owner:userId,room:'play',
+        siteId:ORIGINAL_TOWN_OWN_STORAGE.siteId,x:ORIGINAL_TOWN_OWN_STORAGE.x,y:ORIGINAL_TOWN_OWN_STORAGE.y,
+        op:requested.op,ref:requested.ref,state:'unknown'}})});
+    const rawResult=out!==null&&typeof out==='object'?out as Record<string,unknown>:null;
+    if(rawResult===null||rawResult.ok!==true&&rawResult.ok!==false)wireOutcome=unknownStorage();
+    else if(rawResult.ok===true||rawResult.effect!==undefined){
+      const exactReply=readOriginalTownOwnStorageReply({action,...rawResult});
+      const matches=exactReply!==null&&requested!==null&&exactReply.owner===userId&&exactReply.ref===requested.ref&&exactReply.op===requested.op;
+      const privateData=exactReply!==null&&('rows' in exactReply||'priorRef' in exactReply||'revision' in exactReply);
+      if(!matches||privateData&&!originalTownStorageVerifiedActorOf(opts.room,userId)||
+         rawResult.ok===true&&!provesOriginalTownStorageInventory(opts.room,userId,out))wireOutcome=unknownStorage();
+      else selectedPositive=rawResult.ok===true;
+    }
+    if(!storageSeatCurrent())return;
+  }
+  const resultSent=sendJson(c, { t: 'actionResult', action, ...(wireOutcome as Record<string, unknown>) });
+  // The selected one-shot may only follow a genuine writable result send.
+  // False can mean accepted backpressure, not absent delivery; leave the
+  // actual cold receipt for explicit readback, never re-send or force close.
+  if(selectedStorageRequest&&(!resultSent||!storageSeatCurrent()))return;
   if (activeSeatUserId(c) !== userId) return;
-  pushInventory(c);
+  const ownStorageTail=selectedPositive&&storageSeatCurrent()?takeOriginalTownStorageInventory(opts.room,userId,out):null;
+  if(selectedStorageRequest&&!storageSeatCurrent())return;
+  if(ownStorageTail!==null&&storageSeatCurrent()){
+    const inv=ownStorageTail.inventory;
+    // Genuine full original bag even if its ordinary signature is the same.
+    // Only a true writable selected tag send updates the old dedup signature.
+    if(sendJson(c,{t:'inventory',items:inv.items,capacity:inv.capacity,
+      ...(inv.names===undefined?{}:{names:inv.names}),originalTownOwnStorage:ownStorageTail.proof})&&storageSeatCurrent())
+      c.inventorySig=JSON.stringify(inv);
+  }else pushInventory(c);
+  if(selectedStorageRequest&&!storageSeatCurrent())return;
   pushNpcQuests(c);
   pushMainline(c);
   pushNpcStory(c);
   pushGround(c);
   pushBoss(c);
-  if (activeSeatUserId(c) !== userId) return;
+  if (activeSeatUserId(c) !== userId||selectedStorageRequest) return;
   try {
     opts.onActionDone?.({
       userId, action, payload: msg as Record<string, unknown>,
