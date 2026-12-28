@@ -473,6 +473,12 @@ export type HotAdultCraftCompletion = Readonly<{
   finishedAtMs: number;
 }>;
 
+/** Current cold-loaded original birth identity, private to the native
+ * exit checkpoint. Never a warm growth, component, work or role mark. */
+export type OrdinaryColdBornExitIdentity = Readonly<{
+  roomId: string; birthNpcId: string; bornAtMs: number; personKey: string;
+}>;
+
 export interface NpcSim {
   /** (重新)加载一个房间:只加载 CHILD + ADULT,超过硬帽只取 npcId 字典序前 N 个。会先写回已加载者。 */
   load(roomId: string, nowMs: number): NpcLoadReport;
@@ -491,9 +497,9 @@ export interface NpcSim {
     originalBrainOf: (row: NpcRow) => NpcBrainState | null,
   ): boolean;
   /** Internal checkpoint draft of already-earned progress for the exact
-   * hot born person, not an exit decision or a public XP grant. */
+   * original born person, not an exit decision or a public XP grant. */
   pinOriginalBornExitProgress?(row: NpcRow): Readonly<{
-    progress: OriginalBornExitProgress; current(): boolean;
+    progress: OriginalBornExitProgress; current(): boolean; coldLoaded?: true;
   }> | null | undefined;
   /** Remove just the proven retired adult; never enter a new body or flush a survivor. */
   removeOrdinaryRetired?(
@@ -708,6 +714,11 @@ export function createNpcSim(
     ordinaryBirthStage?: {
       roomId: string;
       birthOf(row: NpcRow): Readonly<{ roomId: string; birthNpcId: string }> | undefined;
+      /** Native load proof only; the old root must recheck the same person at exit. */
+      coldExit?: Readonly<{
+        capture(row: NpcRow): OrdinaryColdBornExitIdentity | null;
+        identityOf(row: NpcRow): OrdinaryColdBornExitIdentity | null;
+      }>;
       canReadHotCraft?: () => boolean;
       readHotCraftCounts?(npcId: string): ReadonlyMap<number, number> | null;
       readBornWorkPreference?(npcId: string, bornAtMs: number): 'GATHER' | 'CRAFT' | null;
@@ -757,6 +768,13 @@ export function createNpcSim(
   // 仅本子代内核持有：原出生证用来取消旧归家工路，不赋给重载后的身体。
   type CraftBirthMark = Readonly<{ roomId: string; birthNpcId: string; bornAtMs: number; cancelled: boolean }>;
   const craftBirthMarks = ordinaryBirthStage === undefined ? null : new WeakMap<Agent, CraftBirthMark>();
+  // A newly loaded adult can carry an independent original birth reference
+  // for exit progress only. Do not re-key the existing hot-child mark.
+  const coldExitBirthMarks = ordinaryBirthStage?.coldExit === undefined ? null :
+    new WeakMap<Agent, OrdinaryColdBornExitIdentity>();
+  const sameColdExitBirth = (a: OrdinaryColdBornExitIdentity, b: OrdinaryColdBornExitIdentity | null): boolean =>
+    b !== null && a.roomId === b.roomId && a.birthNpcId === b.birthNpcId &&
+    a.bornAtMs === b.bornAtMs && a.personKey === b.personKey;
   const hotCraft = ordinaryBirthStage === undefined || ordinaryBirthStage.canReadHotCraft === undefined ||
     ordinaryBirthStage.readHotCraftCounts === undefined ? null : {
     staged: new WeakMap<Agent, HotAdultCraftCompletion>(),
@@ -1065,6 +1083,17 @@ export function createNpcSim(
     const bornAtMs = craftBirthClock(birth);
     if (confirmedBirthNpcId !== null && bornAtMs !== null) {
       craftBirthMarks?.set(agent, { roomId, birthNpcId: confirmedBirthNpcId, bornAtMs, cancelled: false });
+    }
+    if (coldExitBirthMarks !== null && prev === undefined && row.stage === 'ADULT' &&
+        row.roomId === roomId && confirmedBirthNpcId === null) {
+      // Only a fresh Agent loaded from the positive original native ADULT
+      // row. A surviving body reloaded under the old route is not re-keyed.
+      try {
+        const mark = ordinaryBirthStage?.coldExit?.capture(row);
+        if (mark && mark.roomId === roomId && mark.birthNpcId === row.npcId &&
+            Number.isSafeInteger(mark.bornAtMs) && mark.bornAtMs >= 0)
+          coldExitBirthMarks.set(agent, mark);
+      } catch { /* No positive load proof, preserve the old cold path. */ }
     }
     return agent;
   }
@@ -2863,32 +2892,44 @@ export function createNpcSim(
     },
 
     pinOriginalBornExitProgress(row) {
-      // Scope: only an actual Agent originally loaded as a marked CHILD.
-      // A cold-loaded adult without that original mark keeps its old path.
+      // Keep the old hot-child path; optionally recognize only a separate
+      // proved ADULT load, never an unmarked cold row or a recycled seat.
       if (ordinaryBirthStage?.roomId !== roomId || ordinaryBirthStage.canReadHotCraft === undefined ||
           row.roomId !== roomId || row.stage !== 'ADULT') return undefined;
       const live = agents, matches = live.filter(a => a.npcId === row.npcId);
       if (matches.length === 0) return undefined;
       if (matches.length !== 1) return null;
       const a = matches[0]!;
-      if (a.confirmedBirthNpcId !== a.npcId) return undefined;
+      const hot = a.confirmedBirthNpcId === a.npcId;
+      const cold = a.confirmedBirthNpcId === null ? coldExitBirthMarks?.get(a) : undefined;
+      if (!hot && cold === undefined) return undefined;
       const gain = a.pendingXp, pending = a.pendingClassXp, deltas = Object.entries(pending);
       if (gain === 0 && deltas.every(([, n]) => n === 0)) return undefined;
       const mark = craftBirthMarks?.get(a);
       const birth = ordinaryBirthStage.birthOf(row);
-      if (!mark || mark.cancelled || mark.roomId !== roomId || mark.birthNpcId !== a.npcId ||
-          birth?.roomId !== roomId || birth.birthNpcId !== a.npcId || craftBirthClock(birth) !== mark.bornAtMs ||
-          !Number.isSafeInteger(mark.bornAtMs) || mark.bornAtMs < 0 ||
-          !Number.isSafeInteger(gain) || gain <= 0 ||
+      const sameBirth = cold === undefined
+        ? !!mark && !mark.cancelled && mark.roomId === roomId && mark.birthNpcId === a.npcId &&
+          birth?.roomId === roomId && birth.birthNpcId === a.npcId && craftBirthClock(birth) === mark.bornAtMs &&
+          Number.isSafeInteger(mark.bornAtMs) && mark.bornAtMs >= 0
+        : a.stage === 'ADULT' && a.confirmedBirthNpcId === null && a.pendingSeatLife === null &&
+          a.projectedSeatLife === null && !originalAdultHeld(a) && cold.roomId === roomId &&
+          cold.birthNpcId === a.npcId && birth?.roomId === roomId && birth.birthNpcId === a.npcId &&
+          craftBirthClock(birth) === cold.bornAtMs &&
+          sameColdExitBirth(cold, ordinaryBirthStage.coldExit?.identityOf(row) ?? null);
+      if (!sameBirth || !Number.isSafeInteger(gain) || gain <= 0 ||
           !deltas.every(([id,n]) => NPC_CLASS_IDS.includes(id as NpcClassId) &&
             typeof n === 'number' && Number.isSafeInteger(n) && n >= 0) ||
           deltas.reduce((sum,[,n]) => sum + (n ?? 0), 0) !== gain) return null;
       const { stage, x, y, level, xp, classes: warmClasses } = a;
       const warmEntries = Object.entries(warmClasses);
-      // The slow cycle can have just durably grown this exact person. It
-      // still has the original warm CHILD body until the final growth callback.
-      const current = () => agents === live && live.includes(a) && craftBirthMarks?.get(a) === mark &&
-        a.npcId === row.npcId && a.confirmedBirthNpcId === a.npcId &&
+      // The existing hot path can have just durably grown the exact CHILD.
+      // The distinct cold pin applies only to this actual loaded ADULT.
+      const currentBirth = () => cold === undefined
+        ? craftBirthMarks?.get(a) === mark && a.confirmedBirthNpcId === a.npcId
+        : coldExitBirthMarks?.get(a) === cold && a.confirmedBirthNpcId === null &&
+          stage === 'ADULT' && a.pendingSeatLife === null && a.projectedSeatLife === null && !originalAdultHeld(a);
+      const current = () => agents === live && live.includes(a) && currentBirth() &&
+        a.npcId === row.npcId &&
         (stage === 'CHILD' || stage === 'ADULT') && a.stage === stage && a.x === x && a.y === y &&
         !a.gone && a.hp > 0 && !unconfirmedChildMeals?.has(a) &&
         a.level === level && a.xp === xp && a.classes === warmClasses &&
@@ -2913,7 +2954,8 @@ export function createNpcSim(
           !warmEntries.every(([id,n]) => Object.hasOwn(classes,id) && classes[id as NpcClassId] === n)) return null;
       const progress = Object.freeze({ level: projected.level, xp: projected.xp,
         classes: Object.freeze({ ...classes }) });
-      return current() ? Object.freeze({ progress, current }) : null;
+      return current() ? Object.freeze({ progress, current,
+        ...(cold === undefined ? {} : { coldLoaded: true as const }) }) : null;
     },
 
     removeOrdinaryRetired(room, retiredId, kept, confirmsArchive): boolean {
