@@ -7742,6 +7742,48 @@ export class WorldSim {
     }catch{return null;}
   }
 
+  /** Read the old #734 no-matching-altar range refusal, not a summon.
+   * The original current meadow court and complete native altar read are
+   * required; a missing or uncertain court is not a refusal witness. */
+  readOriginalNativeBoboAltarRangeRefusal(actorId:string):Readonly<{
+    reason:string;current:()=>boolean
+  }>|null {
+    try{
+      const {grid,physics,vitals,altarList,frameCount:frame}=this;
+      const methods=()=>this.useOffering===WorldSim.prototype.useOffering&&
+        this.useItem===WorldSim.prototype.useItem&&this.itemUseKind===WorldSim.prototype.itemUseKind&&
+        this.bodyStateOf===WorldSim.prototype.bodyStateOf&&this.nativeMeadowBoboFirstCourt===WorldSim.prototype.nativeMeadowBoboFirstCourt&&
+        this.nativeAt===WorldSim.prototype.nativeAt&&this.cellView===WorldSim.prototype.cellView&&
+        this.inWorld===WorldSim.prototype.inWorld&&vitals.get===VitalsSystem.prototype.get&&
+        Array.isArray(altarList)&&altarList.find===Array.prototype.find&&altarList.filter===Array.prototype.filter;
+      if(Object.getPrototypeOf(this)!==WorldSim.prototype||!methods()||
+          !Number.isSafeInteger(frame)||frame<0||!this.nativeMeadowBoboFirstCourt())return null;
+      const def=BOSS_LIST.find(b=>b.summonItem===734),body=physics.bodies.get(actorId),player=vitals.get(actorId);
+      if(!def||def.id!==BOBO_P1.boss||!body||body.id!==actorId||!player||player.id!==actorId||
+          ![body.x,body.y,body.z].every(Number.isFinite)||!this.inWorld(body.x,body.y))return null;
+      const meadow=()=>altarList.filter(a=>a.biome===def.biome);
+      const onlyMeadow=meadow(),altar=onlyMeadow[0];
+      if(onlyMeadow.length!==1||!altar||altar.id!==BOBO_P1.altar||altar.x!==BOBO_P1.x||altar.y!==BOBO_P1.y)return null;
+      // Exactly the old first matching altar predicate. Another same-biome
+      // match, missing source or the valid inclusive range is never a refusal.
+      const oldAltar=()=>altarList.find(a=>a.biome===def.biome&&
+        Math.hypot(body.x-a.x,body.y-a.y)<=WorldSim.ALTAR_USE_RADIUS);
+      if(oldAltar()!==undefined)return null;
+      const pose={x:body.x,y:body.y,z:body.z};
+      const current=()=>methods()&&this.grid===grid&&this.physics===physics&&this.vitals===vitals&&
+        this.altarList===altarList&&this.frameCount===frame&&this.nativeMeadowBoboFirstCourt()&&
+        this.playerIds.has(actorId)&&physics.bodies.get(actorId)===body&&vitals.get(actorId)===player&&
+        Number.isFinite(player.hp)&&player.hp>0&&!player.downed&&this.bodyStateOf(actorId)==='NORMAL'&&
+        body.state==='NORMAL'&&body.carriedBy===null&&body.carrying===null&&
+        body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&this.inWorld(body.x,body.y)&&
+        meadow().length===1&&meadow()[0]===altar&&altar.id===BOBO_P1.altar&&
+        altar.x===BOBO_P1.x&&altar.y===BOBO_P1.y&&oldAltar()===undefined;
+      return current()?Object.freeze({
+        reason:`要站在召唤「${def.name}」的祭坛旁(${WorldSim.ALTAR_USE_RADIUS} 格内)`,current
+      }):null;
+    }catch{return null;}
+  }
+
   /** Read only the old #733 pure out-of-range refusal for the same current
    * original, distinct bodies. Missing source is not a refusal witness. */
   readOriginalNativeFeatherRangeRefusal(actorId:string,targetId:string):string|null {
