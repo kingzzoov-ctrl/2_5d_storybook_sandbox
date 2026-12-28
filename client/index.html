@@ -146,6 +146,15 @@
   }
   body:not(.debug) #hud,
   body:not(.debug) #bootstatus { display: none !important; }
+/* ★ WS-FND-906:背包摊开时让开格子。`display:none` 连点按判定一起撤掉,不会吞格子上的点按。 */
+/* 采集、拾取两个钮没有 id,按 data-action-key 选。 */
+  body.bag-open #touch_actions,
+  body.bag-open #gh_hotbar,
+  body.bag-open #gh_dismantle,
+  body.bag-open #alchemy_entry,
+  body.bag-open #bounty_entry,
+  body.bag-open [data-action-key="e"],
+  body.bag-open [data-action-key="f"] { display: none !important; }
 </style>
 </head>
 <body>

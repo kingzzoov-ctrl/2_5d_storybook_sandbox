@@ -159,6 +159,13 @@ export class UiStateMachine {
     if (this.log.length > this.maxLog) this.log.shift();
     if (to === UiState.OPENING) this.openProgress = 0;
     if (to === UiState.OPEN) this.openProgress = 1;
+    /* ★ WS-FND-906:走到 CLOSED 的每一条路都清掉面板。画面只按 `panel` 决定画不画,
+       只迁状态不清它(再点一次「背包」、点「关闭」、按 Esc)⇒ 状态已关、面板还画着。 */
+    if (to === UiState.CLOSED) {
+      this.panel = UiPanel.NONE;
+      this.payload = null;
+      this.openProgress = 0;
+    }
     return true;
   }
 

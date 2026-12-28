@@ -3001,6 +3001,9 @@ function main(): void {
         /* ★ WS-FND-166:触摸条**高亮当前面板**(玩家一眼看出按哪个会关掉)。
            值就是 `UiPanel` 的字符串词表 —— 这里不另做映射,避免第二份对照表。 */
         touchBar.setActivePanel(typeof panel === 'string' ? (panel as UiPanel) : UiPanel.NONE);
+        /* ★ WS-FND-906:手机上背包摊开时,右侧动作钮和快捷栏压着格子 ⇒ 让开(样式在 `index.html`)。
+           开关背包的钮在 `#touch_bar` 里,不受影响。 */
+        document.body.classList.toggle('bag-open', coarsePointer && panel === UiPanel.INVENTORY);
       } catch (e) {
         /* ⚠️ 读数失败**不许**把 HUD 打崩:如实写一句并留着上一帧的值。 */
         atlasNote = `图集 状态读不到(handle.summary 抛错:${(e as Error).message})`;
