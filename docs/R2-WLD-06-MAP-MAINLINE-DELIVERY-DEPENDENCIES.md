@@ -81,7 +81,7 @@
 原 [回页前庭](../server/src/world/chapters/clockwork_archive_scene.ts) `clockwork-archive-foyer-study@1` P0 (5,14)／P1 (5,26) → 排班台 (24,14)、阅览脚 (40,14)、检修脚 (40,26)，经 (24,26) 南歇脚台退原来向；不同场次 K9 与 T10 只有 [货口版](../server/src/world/chapters/kiln_archive_case_scene.ts) 和 [信标岸版](../server/src/world/chapters/salt_archive_landing_scene.ts) 地理，未接同档正式入城。原云缆向城接岸未建，内城转盘 (48,20) 封闭。
 
 1. `open-a-case`：任选实际已开放的前庭合法来向；玩家看见原台的矛盾、自己开案，再能原路离城补证。没三条因果不妨碍合法前庭退回，更不替本人家庭/私事开卷。
-2. `compare-independent-records`：本人夜窑两个原源、回页北簿原页、本人潮盐两个独立源及当代工单仍分栏；[主线制作本](R2-CAMPAIGN-PRODUCTION-SCRIPT.md) 已拟中央《节庆总报轮值补令》的新作者原文与保管/版次，但还没有对应真实承载、取读写者和签收，旧公开样页不是原令。不用两条记录自编罪因。
+2. `compare-independent-records`：本人夜窑两个原源、回页北簿原页、本人潮盐两个独立源及当代工单仍分栏；[主线制作本](R2-CAMPAIGN-PRODUCTION-SCRIPT.md) 已拟中央《节庆总报轮值补令》的新作者原文与保管/版次，但还没有对应真实承载、取读写者和签收，旧公开样页不是原令。不用两条记录自编罪因。 [中央原柜候选侧室与同厅回撤](R2-ARCHIVE-CENTRAL-CABINET-SPACE-PROPOSAL.md)仅为独立纸面拟址，实际图版、原件、核原角色、同日关系及本人真读口均未选。
 3. `coordinate-three-lines`：只在自己粮线实收、分相线真回信、源证线真实独立成立后，按原安全廊接当前实工单，实际核各站能接拒，才有资格经另授准提交公共设施变化。不借隔离继电试验、阵营通关或旁观者的三份证；旧前庭不是内城权限。
 4. `leave-the-clock-to-the-islands`：地方控制与中继实际变化、本人原归镇来向及真人回到晨曦桥栏三件事分账。先标待归镇；没有真实归途不能发结案首记或纪念。庆典、家户、子代、任选 Boss/随机任务、旧 V1 终章均可独立进行，不是第四章硬锁。
 
