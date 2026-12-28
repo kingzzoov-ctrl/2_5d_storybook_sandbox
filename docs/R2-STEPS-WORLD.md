@@ -85,6 +85,8 @@
 > **退路留草稿**｜[#625](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/625) 核本人原田脚经原三格干带连通 G、H、J，仍走原首次取麦和播收检查。未知、淹水或实际断开的路不放；不改地图、水闸或磨试。未合未运行。
 
 > 执行中：世界代理｜河原原磨台到高岸的真站位和退路消费者｜12 月 21 日 13:00 北京时间｜基线 `80b5204ca03eddb515e154085aba8f34c79b8fcf`
+>
+> [#1123](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1123) 已合原同人当前真读图中的西磨、东磨、低田观察三条原分支（H→M、J→N、H→F），同原 9 页，不增通行、本人实际走过证明或新地图。[#1124](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1124) 只供原 #1051 内部同访阶段页，仍仅参考原物理地图及被动居民显示，不核真实当前岗位。未运行或测试。
 
 > [高岸五田与唯一原株](R2-ORCHARD-FIRST-WHEAT.md)已接受信新档。原图与 #563 单格研究图分开。核地形后再核一次性领取和本人实包。
 

@@ -211,6 +211,8 @@
 ## R2-QUE-04
 
 > [#1120](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1120) 已合原已选河原本人四里程碑读口：现访与早访历史各自实际同本人原读，并在原当前可信回调后核同一实际 native idle/frame/data/schema/changes，未知仍按旧不可用／同原号核对。不改实付、托管、干封、正式章或入口。仅源码复核。
+>
+> [#1123](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1123) 同一旧受信几何读内补 H→M、J→N、H→F 的三条原站内参考；[#1124](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1124) 已合现有 #1051 私有，本人同一原生访次内部七组站点组合读。只核调用者已有原号、当访章和所披露的 J、两实磨、K 与干封回执；已明确释放的 J 可保原同访历史，不恢复占用。居民是被动位置显示，非当前真实出勤；不证明隐藏 K 付款对照、当前库存、行动许可、通行或运输。现有操作/未知回读保持，未接手机、冷续作、启用或测试。
 
 > 按[河原本人撤单与重签](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#河原本人撤单与重签)在 J 登记第三段后再实磨。原签未付且已撤销，须本人带原五粒回 J 明确登记新签。
 
