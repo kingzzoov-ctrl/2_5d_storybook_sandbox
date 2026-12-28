@@ -18,10 +18,10 @@ process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
 const room = assemble({
   roomId: 'play', ownerId: 'u_host', overworld: true, mobs: false, dbPath: join(dir, 'room.db'),
 });
-room.host.addPlayer('p908', SPAWN_POINT.x, SPAWN_POINT.y);
+room.host.addPlayer!('p908', SPAWN_POINT.x, SPAWN_POINT.y);
 
 test('FND908-1 ★ 原地移动照常收下,不抛错', () => {
-  eq(room.host.applyPlayerMove('p908', SPAWN_POINT.x, SPAWN_POINT.y), true, '原地移动');
+  eq(room.host.applyPlayerMove!('p908', SPAWN_POINT.x, SPAWN_POINT.y), true, '原地移动');
 });
 
 report('WS-FND-908');
