@@ -3231,7 +3231,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
           if(hasSealHistory&&authority.maySealOriginalOrchardK?.(s,Object.freeze({...seatNow}))!==true)return false;
           const last=seat(s);
           return last?.actorId===actorId&&last.region===orchard&&last.visit===visit&&
-            source.current()&&stamp()===before;
+            source?.current()===true&&stamp()===before;
         }catch{return false;}
       }
       if(!current())return null;
