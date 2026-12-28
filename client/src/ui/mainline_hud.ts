@@ -244,11 +244,18 @@ const bearings = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'] as con
 const livePoint = (p: HuntPoint) =>
   Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.hp) && p.hp > 0;
 
-/** G82. Keep the static fifth-step hint when no live hunt is visible.
+type StickProjection = (dx: number, dy: number) => { x: number; y: number };
+function directionOf(dx:number,dy:number,mapToStick:StickProjection) {
+  const move=mapToStick(dx,dy);
+  return bearings[(Math.round(Math.atan2(move.y,move.x)*4/Math.PI)+8)%8]!;
+}
+
+/** G82. Keep the static fifth-step hint when no live hunt is visible
+ * unless the caller can also identify the original ordinary map.
  * No spawn prediction, pathfinding, target selection or simulated attack. */
 export function planHuntBearing(
   view: MainlineHudView | null, me: HuntPoint | undefined, wildlife: readonly HuntMob[],
-  selected: string | null, touch: boolean, mapToStick: (dx: number, dy: number) => { x: number; y: number },
+  selected: string | null, touch: boolean, mapToStick: StickProjection,
 ): MainlineHudPlan | null {
   if (view?.step !== 5 || view.stepId !== 'hunt' || view.done !== false || !me || !livePoint(me)) return null;
   let best: HuntMob | undefined, distance = Infinity;
@@ -265,13 +272,36 @@ export function planHuntBearing(
   }
   if (!best) return null;
   const name = best.mobId === 'mob_boar' ? '野猪' : '甜莓果冻怪';
-  const move = mapToStick(best.x - me.x, best.y - me.y);
-  const arrow = bearings[(Math.round(Math.atan2(move.y, move.x) * 4 / Math.PI) + 8) % 8];
+  const arrow = directionOf(best.x - me.x, best.y - me.y, mapToStick);
   const where = distance < 1 ? '就在身旁' : arrow + ' 约' + Math.round(distance) + '格';
   const action = selected !== null
     ? (touch ? '已选中，按「攻」' : '已选中，按空格')
     : (touch ? '靠近点选后按「攻」' : '空格打最近目标');
   return { text: MAINLINE_HUD_TODO_MARK + ' 主线 5/6 击杀 1 只 · ' + name + ' ' + where + ' · ' + action, done: false };
+}
+
+// Static landmarks, never live targets. Derived from planCamps(overworld())
+// in the ordinary map. FND844-8 compares every point with the server roster.
+export const FIRST_HUNT_CAMPS = Object.freeze(([
+  [204.5,186.5], [318.5,196.5], [321.5,249.5], [309.5,288.5],
+  [330.5,321.5], [240.5,324.5], [285.5,327.5],
+] as const).map(([x,y]) => Object.freeze({x,y})));
+
+function planHuntCamp(view: MainlineHudView | null, me: HuntPoint, mapToStick: StickProjection): MainlineHudPlan | null {
+  if (view?.step !== 5 || view.stepId !== 'hunt' || view.done !== false || !livePoint(me)) return null;
+  let nearest: {x:number;y:number} | null = null, range=Infinity;
+  for (const point of FIRST_HUNT_CAMPS) {
+    const d=Math.hypot(point.x-me.x,point.y-me.y);
+    if (d<range) {nearest=point;range=d;}
+  }
+  if (!nearest) return null;
+  // A player standing on the camp prevents spawning nearby. Stop directing
+  // them inward at the perimeter, well inside the server's wake distance.
+  const lead=MAINLINE_HUD_TODO_MARK+' 主线 5/6 暂未见猎物 · ';
+  const where=range<16 ? '离果冻怪营地稍远些，在外围找找' :
+    range<=24 ? '在果冻怪营地外围找找' :
+    '果冻怪营地 '+directionOf(nearest.x-me.x,nearest.y-me.y,mapToStick)+' 直线约'+Math.round(range)+'格';
+  return {text:lead+where,done:false};
 }
 
 /** G96: a confirmed current ordinary phone bag already holds the original
@@ -293,4 +323,5 @@ export function planOriginalBoboPuddingReady(
 /* `main.ts` 从本模块只导入 `planMainlineHud` 这一个名字(`WS-FND-311` 钉着那行原文,`315` / `501` 限定主线相关导入为三行),
  * 所以猎物和备好祭品的只读指引都挂在它上面取用,不另开导入行。 */
 planMainlineHud.huntBearing = planHuntBearing;
+planMainlineHud.huntCamp = planHuntCamp;
 planMainlineHud.puddingReady = planOriginalBoboPuddingReady;

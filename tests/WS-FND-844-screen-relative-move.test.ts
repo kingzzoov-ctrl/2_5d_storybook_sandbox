@@ -11,7 +11,9 @@ import * as THREE from 'three';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { buildOrthographicCamera } from '../client/src/three/stage_assembly.ts';
 import { mapToStick } from '../client/src/stage/assembly_math.ts';
-import { planHuntBearing, planMainlineHud } from '../client/src/ui/mainline_hud.ts';
+import { overworld, SPAWN_POINT } from '../shared/world/overworld.ts';
+import { planCamps, CAMP_WAKE_DIST, CAMP_RADIUS, CAMP_SPAWN_MIN_PLAYER_DIST } from '../server/src/mobs/camps.ts';
+import { FIRST_HUNT_CAMPS, planHuntBearing, planMainlineHud } from '../client/src/ui/mainline_hud.ts';
 import { InputSource } from '../client/src/net/input.ts';
 import { AnalogStick } from '../client/src/net/joystick.ts';
 import { stripCommentsForAudit } from '../server/src/combat/wiring_ledger.ts';
@@ -153,6 +155,46 @@ test('FND844-7 实际指引回调在第 5 步仍观察首锭，保留已接差�
   session.mainlineFrames = 4;
   session.ordinaryActionViewReady = false;
   eq(objective(), null, '旧入席不能指路');
+});
+
+test('FND844-8 普通地图的营地指引对应实际名单，外围能唤醒且不把玩家引到刷怪点上',()=>{
+  const real=planCamps(overworld()).filter(c=>c.region==='meadow'&&c.roster.some(s=>s.mobId==='mob_slime_green'&&s.count>0));
+  eq(FIRST_HUNT_CAMPS,real.map(({x,y})=>({x,y})),'逐一对照当前地图，不能把纯绵羊营地画进去');
+  ok(real.length>0 && 24<CAMP_WAKE_DIST && 16>=CAMP_SPAWN_MIN_PLAYER_DIST+CAMP_RADIUS,'找到有余量的外围');
+  const line=(x:number,y:number)=>planMainlineHud.huntCamp(hunt,{x,y,hp:10},mapToStick)!;
+  const outer=line(234.5,186.5);
+  ok(outer.text.includes('↗') && outer.text.includes('直线约30格') && !outer.done,'北边营地在地图正西');
+  ok(line(224.5,186.5).text.includes('外围'),'外围不再往里指');
+  ok(line(204.5,186.5).text.includes('稍远些'),'中心会妨碍补怪');
+  eq(planMainlineHud.huntCamp(hunt,{...player,hp:0},mapToStick),null,'倒地收起');
+  eq(planMainlineHud.huntCamp({...hunt,step:6},player,mapToStick),null,'换步收起');
+});
+
+test('FND844-9 原接线仅在普通岛本次已同步且无活目标时显示营地，保留选中优先',()=>{
+  const main=readFileSync(new URL('../client/src/main.ts',import.meta.url),'utf8');
+  const start=main.indexOf('mainlineLine.setLocalObjective(');
+  const source=main.slice(start,main.indexOf('\n  });',start)+6);
+  const me={...SPAWN_POINT,id:'p',stateFlag:0,hp:10};
+  const state={roomId:'play',players:[me],wildlife:[] as (typeof slime)[]};
+  const session={state:'live',serverContentClaim:'v1-unverified',mainlineFrames:4,
+    ordinaryActionViewReady:true,connectionTerrain:{ready:true}};
+  let selected:string|null=null, welcome:object|null={};
+  const load=new Function('mainlineLine','mainlineView','coarsePointer','firstPickNow','npcQuestProgress',
+    'session','handle','playerId','STATE_FLAG_NAMES','selectedMob','planMainlineHud','mapToStick','stepsAtWelcome',
+    'currentTouchCraftWelcome','npcPromptWelcome','npcList','resolveSelection','bossList','predictor','return '+source);
+  const read=load({setLocalObjective:(f:()=>unknown)=>f},hunt,true,()=>null,new Map(),session,
+    {store:{localPlayerId:'p',state}},'p',['NORMAL'],()=>selected,planMainlineHud,mapToStick,3,
+    ()=>({roomId:'play'}),()=>welcome,[{id:'npc_carpenter',quest:{id:'quest_first_pick'}}],
+    ()=>({kind:'keep'}),[],{pos:me});
+  const scout=read();
+  ok(scout.text.includes('暂未见猎物') && scout.text.includes('营地') && !scout.text.includes('「攻」'),'没有假怪');
+  state.wildlife.push({...slime,x:257,y:260});
+  ok(read().text.includes('「攻」') && !read().text.includes('营地'),'真实猎物优先');
+  state.wildlife.length=0;
+  selected='boss:kept';eq(read(),null,'保留的其他目标优先');
+  selected=null;welcome=null;eq(read(),null,'旧居民帧不算');
+  welcome={};state.roomId='other';eq(read(),null,'别的房间不套用营地');
+  state.roomId='play';session.mainlineFrames=3;eq(read(),null,'等待本人本次主线');
 });
 
 report('WS-FND-844-screen-relative-move');
