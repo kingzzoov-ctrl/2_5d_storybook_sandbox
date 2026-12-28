@@ -844,7 +844,7 @@ function templateReceipt(out: ActionOutcome, itemId: number, ctx: ActionContext,
   // Use the successful template's own debit, never the request or a gallery count.
   const countedKindsAsUnits = out.kind === 'OK' && out.reason === undefined && out.effect.itemId === itemId &&
     typeof out.effect.produced === 'number' && Number.isSafeInteger(out.effect.produced) && out.effect.produced > 0 &&
-    cert === null && rawNote === '材料件数 1 不在 [2,4]' && paid.length === 1 &&
+    cert === null && (rawNote === '材料件数 1 不在 [2,4]' || rawNote === '材料件数 1 不在 [2, 4]') && paid.length === 1 &&
     typeof materialId === 'string' && /^[1-9]\d*$/.test(materialId) && ITEM_BY_ID.has(Number(materialId)) &&
     typeof units === 'number' && Number.isSafeInteger(units) && units >= FORGE_MIN_ITEMS && units <= FORGE_MAX_ITEMS;
   const effect: EffectRecord = {
