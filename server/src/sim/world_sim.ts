@@ -99,7 +99,7 @@ import { packWorldFluid512, readWorldFluid512 } from './world_fluid_512.ts';
 import { PhysicsWorld, safeMass, type StepReport } from '../physics/world.ts';
 import { CarrySystem, CarryReject, JUMP_VZ, type CarryActor, type ChainNode, type ThrowResult } from '../physics/carry.ts';
 import { AoiManager, AOI_WAKE_DISTANCE, type AoiPlayer } from '../mobs/aoi.ts';
-import { MobSpawner, inSafeZone, townSafeRadiusFor, spawnableMobs, spawnsPerCheck, mobInstanceId, mobDefOf, mobSpeciesId, MOB_INSTANCE_SEP, type SpawnContext, type SpawnWorld } from '../mobs/spawner.ts';
+import { MobSpawner, inSafeZone, townSafeRadiusFor, spawnableMobs, spawnsPerCheck, mobInstanceId, mobDefOf, mobSpeciesId, MOB_INSTANCE_SEP, bindOriginalCenteredSpawnLightRead, type SpawnContext, type SpawnWorld } from '../mobs/spawner.ts';
 import { CAMP_RESPAWN_SEC, CAMP_SPAWN_MIN_PLAYER_DIST, CAMP_SPAWN_TRIES, CAMP_WAKE_DIST, campSeatsOf, type CampSeat, type MobCamp } from '../mobs/camps.ts';
 import { rollMobDrops, type MobDropResult } from '../mobs/drops.ts';
 import type { WildlifeState } from '../../../shared/types/wire.ts';
@@ -941,6 +941,18 @@ const ordinaryV1TimedSkillLifeWorlds = new WeakSet<WorldSim>();
 export function bindOrdinaryV1BasicWhiffGuard(world: WorldSim, originalLegacyPlay=false): void {
   ordinaryV1BasicWhiffGuardWorlds.add(world);
   if(originalLegacyPlay)ordinaryV1TimedSkillLifeWorlds.add(world);
+}
+
+const originalOrdinarySpawnLightGrids=new WeakMap<WorldSim,WorldGrid>();
+/** The existing self-open original file's current physical grid only.
+ * No selection is inherited by a reset or an archive replacement. */
+export function bindOriginalOrdinarySpawnLightGrid(world:WorldSim):void {
+  try{
+    if(Object.getPrototypeOf(world)===WorldSim.prototype&&world.roomId==='play'&&world.sizeCells===512&&
+       world.playerCount===0&&Object.getPrototypeOf(world.grid)===WorldGrid.prototype&&
+       !originalOrdinarySpawnLightGrids.has(world))
+      originalOrdinarySpawnLightGrids.set(world,world.grid);
+  }catch{/* An optional light reader cannot disturb ordinary assembly. */}
 }
 
 const originalOrdinaryNativeAutoSoilWorlds=new WeakSet<WorldSim>();
@@ -13188,8 +13200,8 @@ export class WorldSim {
   }
 
   /** 给 `SpawnWorld` 用的适配器,把 WorldGrid 的格查询转成刷怪层要的语义。 */
-  private spawnWorld(): SpawnWorld {
-    return {
+  private spawnWorld(originalCampGridCenter=false): SpawnWorld {
+    const port:SpawnWorld = {
       objAt: (x: number, y: number) => this.grid.objIdAt(x, y),
       floorAt: (x: number, y: number) => this.grid.floorIdAt(x, y),
       blocked: (x: number, y: number) => {
@@ -13209,6 +13221,27 @@ export class WorldSim {
          没给房间号(空串)⇒ `spawner` 退回默认常量,与历史逐字一致。 */
       roomId: () => this.roomId,
     };
+    const grid=this.grid;
+    if(originalCampGridCenter&&originalOrdinarySpawnLightGrids.get(this)===grid&&
+       this.roomId==='play'&&this.sizeCells===512&&this.collisionOn&&this.nativeObjAt!==null&&this.campList!==null){
+      // Actual camp centers are (cx+0.5,cy+0.5); the old light query
+      // rounded them into the next cell. Confirm the same present page
+      // before choosing its integer grid coordinate, never a missing tile.
+      bindOriginalCenteredSpawnLightRead(port,(x,y)=>{
+        if(this.grid!==grid||originalOrdinarySpawnLightGrids.get(this)!==grid||
+           !Number.isSafeInteger(x)||!Number.isSafeInteger(y)||!this.inWorld(x,y)||
+           Object.getPrototypeOf(grid)!==WorldGrid.prototype||grid.getChunk!==WorldGrid.prototype.getChunk||
+           grid.cellAt!==WorldGrid.prototype.cellAt||grid.floorIdAt!==WorldGrid.prototype.floorIdAt||
+           grid.floorSlotAt!==WorldGrid.prototype.floorSlotAt||grid.objIdAt!==WorldGrid.prototype.objIdAt)return false;
+        const cx=Math.floor(x/CHUNK_W),cy=Math.floor(y/CHUNK_W),chunk=grid.getChunk(cx,cy);
+        if(!chunk||Object.getPrototypeOf(chunk)!==Chunk.prototype||chunk.cx!==cx||chunk.cy!==cy||
+           !(chunk.cells instanceof Uint32Array)||chunk.cells.length!==CHUNK_W*CHUNK_W)return false;
+        const at=(y-cy*CHUNK_W)*CHUNK_W+x-cx*CHUNK_W,packed=chunk.cells[at];
+        return Number.isSafeInteger(packed)&&grid.cellAt(x,y)===packed&&
+          this.grid===grid&&grid.getChunk(cx,cy)===chunk&&chunk.cells[at]===packed;
+      });
+    }
+    return port;
   }
 
   /**
@@ -13439,7 +13472,7 @@ export class WorldSim {
     const camps = this.campList;
     if (camps === null) return 0;
     const pts = this.playerPoints();
-    const world = this.spawnWorld();
+    const world = this.spawnWorld(true);
     const retryDelay = secondsToTicks(CAMP_RESPAWN_SEC);
     let spawned = 0;
     camps.forEach((camp, ci) => {
