@@ -175,6 +175,7 @@ import { emptyOriginalTownStorage,draftOriginalTownStorageTransfer,originalTownS
   type OriginalTownStorageWire } from '../db/original_town_own_storage_ledger.ts';
 import { bindItemSource,unbindItemSource } from './actions/item_source.ts';
 import type { NativeToastOvenReadPort, NativeToastOvenRelightPort } from './actions/craft.ts';
+import { EXTINGUISH_RADIUS } from '../combat/cooking.ts';
 import { ORIGINAL_TOAST_OVEN, originalToastRelightAck, originalToastRelightTagged } from '../../../shared/net/original_toast_oven.ts';
 import type { PickupFullReadPort, PickupGroundPrefixPort } from './actions/material.ts';
 import { tameOwnerOf, type NativeInitialWildFeedPort } from './actions/breed_tame.ts';
@@ -2450,6 +2451,11 @@ type CraftCapacity = 'fits' | 'overflow' | 'not-applicable' | 'baseline-unknown'
 export interface CraftCapacityReadPort {
   inspectCraftCapacity(materials: readonly InventoryOp[], outputCount: number,
     holdNativeExactCraftOnDoubleOverflow?: true): CraftCapacity;
+}
+
+/** Server-only original #227/#508 known failed-use refund refusal. */
+export interface NativeToastWaterGunLossReadPort {
+  readExactNativeExtinguishedToastWaterGunLoss():boolean;
 }
 
 type CraftInventoryScope = {
@@ -5958,6 +5964,9 @@ export class RoomRuntime {
       craftInventory !== undefined && originalToastRelightTagged(payload) &&
       rt.swordSource === null && originalOrdinaryPlayWriterRoom(rt)===null
       ? () => rt.relightOriginalNativeToastOven(actorId) : undefined;
+    const waterGunLoss = action===RoomAction.USE_ITEM&&payload.itemId===227&&payload.targetDeviceId===ORIGINAL_TOAST_OVEN.id&&
+      rt.swordSource===null&&originalOrdinaryPlayWriterRoom(rt)===null
+      ? ()=>rt.readExactNativeExtinguishedToastWaterGunLoss(actorId) : undefined;
     const pickupPrefix = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined
       ? rt.pickupGroundPrefixFor(actorId) : undefined;
     const pickupFull = action === RoomAction.PICKUP_ITEM && payload.itemId === undefined &&
@@ -5968,12 +5977,13 @@ export class RoomRuntime {
     const rewardUnread = rewardSeat === undefined ? undefined : rt.npcRewardUnreadSeats.get(rewardSeat);
     const ctx: ActionContext & ItemReadPort & CarryCapacityPort &
       Partial<CraftCapacityReadPort & StorefrontActionContext & PickupGroundPrefixPort & PickupFullReadPort &
-        NpcRewardHoldPort & NativeBrickOverflowReadPort & NativeToastOvenReadPort & NativeToastOvenRelightPort & NativeInitialWildFeedPort> = {
+        NpcRewardHoldPort & NativeBrickOverflowReadPort & NativeToastOvenReadPort & NativeToastOvenRelightPort & NativeInitialWildFeedPort & NativeToastWaterGunLossReadPort> = {
       ...(firstFeed===undefined?{}:{pinCurrentWildFeedTarget:firstFeed}),
       ...(storefront !== undefined && storefront.actorId === actorId ? { admittedStorefront: storefront.current } : {}),
       ...(brickRead === undefined ? {} : { readExactNativeBrickDoubleOverflow: brickRead }),
       ...(toastOven === undefined ? {} : { readExactNativeToastOven: toastOven }),
       ...(relightOven === undefined ? {} : { relightExactOriginalV1ToastOven: relightOven }),
+      ...(waterGunLoss===undefined?{}:{readExactNativeExtinguishedToastWaterGunLoss:waterGunLoss}),
       ...(pickupPrefix === undefined ? {} : { readPickupGroundPrefix: pickupPrefix }),
       ...(pickupFull === undefined ? {} : { pickupOneKnownFull: pickupFull }),
       ...(rewardSeat === undefined || rewardUnread === undefined ? {} : {
@@ -7473,6 +7483,77 @@ export class RoomRuntime {
       };
       return {raw,room:this.id,actor:actorId,fits,checkpoint};
     } catch { return undefined; }
+  }
+
+  /** Narrow original #227 -> already extinguished original #508 refusal.
+   * Only prevent the known old debit followed by an overflowing refund.
+   * No new approval, repair of the old bag, hold, or world write. */
+  private readExactNativeExtinguishedToastWaterGunLoss(actorId:string):boolean {
+    try {
+      const source=nativeV1PickupRooms.get(this),seat=this.members.get(actorId),generation=this.memberGens.get(actorId);
+      if(!source||this.id!==ORIGINAL_TOAST_OVEN.roomId||this.swordSource!==null||
+         originalOrdinaryPlayWriterRoom(this)!==null||!seat?.connected||seat.userId!==actorId||generation===undefined)
+        return false;
+      const {host,db}=source,state=this.state,tick=state.meta.tick,frame=host.frame,grid=host.grid,physics=host.physics;
+      if(this.db!==db||db.connection!==SqliteDb.prototype.connection||this.worldSaveHost!==host||
+         Object.getPrototypeOf(host)!==WorldSim.prototype||host.useItem!==WorldSim.prototype.useItem||
+         host.itemUseKind!==WorldSim.prototype.itemUseKind||host.inventoryDetailOf!==WorldSim.prototype.inventoryDetailOf||
+         host.carrySlotsOf!==WorldSim.prototype.carrySlotsOf||
+         host.hasOnlyOriginalV1ToastOven!==WorldSim.prototype.hasOnlyOriginalV1ToastOven)return false;
+      const raw=SqliteDb.prototype.connection.call(db),body=physics.bodies.get(actorId),player=this.playerState(actorId),
+        seatRead=this.ordinaryStarterReads.get(seat),bag=this.itemCounts.get(actorId),local=this.inventoryTotals.get(actorId);
+      if(!body||body.id!==actorId||player?.id!==actorId||seatRead===undefined||seatRead.generation!==generation||
+         seatRead.uncertain||!bag||local===undefined||!Number.isSafeInteger(local)||local<1||
+         (bag.get(227)??0)<1||this.visitLedgers.has(actorId))return false;
+      const pose={x:body.x,y:body.y,z:body.z};
+      const idle=()=>hasOriginalNodeSqliteAdapter(raw)&&raw.nativeTransactionStatusSupported===true&&
+        raw.isTransactionActive?.()===false&&readOriginalNodeSqliteNativeTransactionActive(raw)===false;
+      const current=()=>idle()&&nativeV1PickupRooms.get(this)===source&&this.db===db&&
+        SqliteDb.prototype.connection.call(db)===raw&&this.worldSaveHost===host&&this.swordSource===null&&
+        originalOrdinaryPlayWriterRoom(this)===null&&this.status===RoomStatus.OPEN&&this.id===state.roomId&&
+        host.roomId===this.id&&this.state===state&&state.meta.tick===tick&&host.frame===frame&&host.grid===grid&&
+        host.physics===physics&&physics.bodies.get(actorId)===body&&this.playerState(actorId)===player&&
+        body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&body.vz===0&&host.bodyStateOf(actorId)==='NORMAL'&&
+        body.state==='NORMAL'&&body.carriedBy===null&&body.carrying===null&&
+        this.members.get(actorId)===seat&&seat.userId===actorId&&seat.connected&&this.memberGens.get(actorId)===generation&&
+        this.ordinaryStarterReads.get(seat)===seatRead&&!seatRead.uncertain&&!this.visitLedgers.has(actorId)&&
+        !this.nativeBountyOwnColdHeld(actorId)&&!this.nativeTownStorageHeld(actorId)&&
+        this.itemCounts.get(actorId)===bag&&this.inventoryTotals.get(actorId)===local;
+      if(!current())return false;
+      const files=raw.all('PRAGMA database_list',[]),main=files[0];
+      if(main?.name!=='main'||main.seq!==0||typeof main.file!=='string'||main.file===''||main.file===':memory:'||
+         (files.length!==1&&(files.length!==2||files[1]?.name!=='temp'||files[1].seq!==1||
+           raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])!==undefined)))return false;
+      const stamp=()=>{
+        if(!idle())return null;
+        const values=[raw.get('PRAGMA main.data_version',[])?.data_version,
+          raw.get('PRAGMA main.schema_version',[])?.schema_version,raw.get('SELECT total_changes() AS n',[])?.n,host.frame,state.meta.tick];
+        return values.every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)&&idle()?JSON.stringify(values):null;
+      };
+      const before=stamp(),capacity=this.carryCapacityOf(actorId),projection=this.inventoryDetailSource(actorId);
+      // Confirm only the exact existing AC inputs. In this old non-CRAFT
+      // action authoritativeItemTotal is the native persisted instance sum
+      // plus this room total; a canonical unchanged cold/warm bag proves
+      // the real reprojection after the one debit.
+      if(before===null||!Number.isSafeInteger(capacity)||capacity<1||projection.source!=='room'||
+         this.readCraftBaseline(actorId)!==0)return false;
+      const cold=observePlayerLedger(db,actorId);
+      if(cold.kind!=='canonical-positive'||cold.ledger.drift||cold.ledger.total!==local||
+         cold.ledger.counts.size!==bag.size||
+         [...bag].some(([id,n])=>!Number.isSafeInteger(id)||id<=0||!Number.isSafeInteger(n)||n<=0||cold.ledger.counts.get(id)!==n)||
+         projectInventoryTotal(projection.detail)!==local)return false;
+      const debit=this.ac.readInventoryBounds(actorId,local,-1,capacity),
+        refund=this.ac.readInventoryBounds(actorId,local-1,1,capacity);
+      if(debit?.code!==null||refund?.code!==InventoryReject.OVERFLOW||!current())return false;
+      const oven=this.nativeToastOvenReadFor(actorId)?.(host);
+      if(oven?.kind!=='fire-out'||oven.x!==ORIGINAL_TOAST_OVEN.x||oven.y!==ORIGINAL_TOAST_OVEN.y||!oven.current()||
+         Math.hypot(oven.x+.5-body.x,oven.y+.5-body.y)>EXTINGUISH_RADIUS||
+         !WorldSim.prototype.hasOnlyOriginalV1ToastOven.call(host,this.id))return false;
+      const finalProjection=this.inventoryDetailSource(actorId);
+      return current()&&oven.current()&&this.carryCapacityOf(actorId)===capacity&&
+        finalProjection.source==='room'&&projectInventoryTotal(finalProjection.detail)===local&&
+        [...bag].every(([id,n])=>cold.ledger.counts.get(id)===n)&&bag.size===cold.ledger.counts.size&&stamp()===before&&current();
+    }catch{return false;}
   }
 
   /** Pin the actual original foot first. A physically confirmed site cannot
