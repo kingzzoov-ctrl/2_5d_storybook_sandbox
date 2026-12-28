@@ -1522,6 +1522,46 @@ export function installFormalCreekChapter<S>(options:{
         return exact()?state(saved,a):unavailable();
       }catch{return unavailable();}
     },
+    /** Pure exact original own observation receipt for the separately
+     * selected first WEST C1 carrier. No new observation, proof or grant. */
+    readOwnCommittedEarlyObservation(session:S,mark:'downstream'|'intake'){
+      try {
+        if((mark!=='downstream'&&mark!=='intake')||db.isTransactionActive?.()!==false||
+            readOriginalNodeSqliteNativeTransactionActive(db)!==false)return null;
+        const a=actor(session);
+        if(!a||!entered(a))return null;
+        const current=host.pinOwnStandaloneJournalRead?.(session,a);
+        if(!current||!current())return null;
+        const dataVersion=db.get('PRAGMA main.data_version',[])?.data_version,
+          schemaVersion=db.get('PRAGMA main.schema_version',[])?.schema_version,
+          changes=db.get('SELECT total_changes() AS n',[])?.n;
+        const integer=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
+        if(!integer(dataVersion)||!integer(schemaVersion)||!integer(changes))return null;
+        const exact=()=>db.isTransactionActive?.()===false&&readOriginalNodeSqliteNativeTransactionActive(db)===false&&current()&&
+          exactC1RecoverySchema()&&trusted()&&current()&&
+          db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&
+          db.get('PRAGMA main.schema_version',[])?.schema_version===schemaVersion&&
+          db.get('SELECT total_changes() AS n',[])?.n===changes&&
+          db.isTransactionActive?.()===false&&readOriginalNodeSqliteNativeTransactionActive(db)===false;
+        if(!exact())return null;
+        const saved=replay(new Map()),bit=mark==='downstream'?1:2,
+          seen=((saved.observations.get(a)??0)&bit)!==0;
+        const rows=db.all('SELECT payload FROM main.'+journal+' WHERE '+where+' AND event_key=? LIMIT 2',
+          [...key,quote('observation',a,mark)]);
+        const still=()=>actor(session)===a&&entered(a)&&exact();
+        if(rows.length===0)return !seen&&still()?Object.freeze({status:'absent' as const}):null;
+        if(rows.length!==1||!seen||typeof rows[0]?.payload!=='string')return null;
+        const raw=rows[0].payload,o=JSON.parse(raw) as Event;
+        if(o.kind!=='observation'||o.actor!==a||o.proof!==mark||o.mark!==mark||
+            !Array.isArray(o.sample)||o.sample.length!==2)return null;
+        const n0=o.sample[0],n1=o.sample[1];
+        if(typeof n0!=='number'||typeof n1!=='number'||!Number.isSafeInteger(n0)||!Number.isSafeInteger(n1)||
+            n0<0||n1<0||(mark==='intake'&&n0<=0))return null;
+        const sample=Object.freeze([n0,n1] as const);
+        if(raw!==JSON.stringify({kind:'observation',actor:a,proof:mark,mark,sample})||!still())return null;
+        return Object.freeze({status:'recorded' as const,sample});
+      }catch{return null;}
+    },
     reclaimCourier(session:S,seq:number){
       if(!Number.isSafeInteger(seq)||seq<=0)return deny('need-original-consignment');
       if(host.pinOwnOriginalCourierReclaim)return reclaimOwnOriginalCourier(session,seq);

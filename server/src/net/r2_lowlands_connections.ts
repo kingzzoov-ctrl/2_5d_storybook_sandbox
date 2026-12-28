@@ -20,11 +20,12 @@ import type { FormalDawnCreekDomain, TrustedDawnCreekSeat } from './r2_dawn_cree
 import type { OriginalCreekMeterGuideObservation,OriginalOwnFormalLiveStatus,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
 import { ORIGINAL_CREEK_WORKING_METER_GUIDE,type OriginalCreekWorkingMeterGuideFrame } from '../../../shared/types/r2_original_creek_working_meter_guide.ts';
 import { describeOriginalOwnFormalCampaignWork } from './r2_original_own_campaign_work.ts';
-import { ORIGINAL_WEST_ROUND_TRIP,ORIGINAL_WEST_SCENE,ORIGINAL_WEST_RESULT,
-  readOriginalWestRoundTripInput,readOriginalWestRoundTripScene,
+import { ORIGINAL_WEST_ROUND_TRIP,ORIGINAL_WEST_SCENE,ORIGINAL_WEST_RESULT,ORIGINAL_CREEK_FIRST_OBSERVATIONS,
+  ORIGINAL_WEST_OBSERVATION_RESULT,readOriginalWestRoundTripInput,readOriginalWestRoundTripScene,
   type OriginalWestRoundTripAck,type OriginalWestRoundTripFrame,type OriginalWestRoundTripSceneObservation,
   type OriginalWestRoundTripLocation,type OriginalWestRoundTripInput,type OriginalWestRoundTripOutput,
-  type OriginalWestRoundTripResult } from '../../../shared/types/r2_original_west_round_trip.ts';
+  type OriginalWestRoundTripResult,type OriginalWestObservationMark,type OriginalWestObservationStatus,
+  type OriginalWestObservationResult } from '../../../shared/types/r2_original_west_round_trip.ts';
 
 export type LowlandsGrant=Readonly<FormalDawnCreekDomain & {actorId:string;grantId:string}>;
 type Presence<C>=Readonly<{state:'live';connection:C}>|Readonly<{state:'grace'|'revoked'|'unknown'}>;
@@ -61,19 +62,25 @@ export function assembleR2LowlandsCreekKilnSouthConnections<C extends object>(
  * listener, restart or transport is chosen here. Old adapters never use it. */
 export function assembleOriginalFormalLowlandsConnections(options:ConnectionOptions,
     host:LowlandsConnectionHost<TLSSocket>,file:FreshOriginalFormalLowlandsFile,exactMiddleware:object,
-    selectedFirstOwnWestRoundtrip?:typeof ORIGINAL_WEST_ROUND_TRIP){
+    selectedFirstOwnWestRoundtrip?:typeof ORIGINAL_WEST_ROUND_TRIP,
+    selectedFirstOwnCreekObservations?:typeof ORIGINAL_CREEK_FIRST_OBSERVATIONS){
   if(selectedFirstOwnWestRoundtrip!==undefined&&selectedFirstOwnWestRoundtrip!==ORIGINAL_WEST_ROUND_TRIP)
     throw Error('Unknown original first WEST selection');
+  if(selectedFirstOwnCreekObservations!==undefined&&(selectedFirstOwnWestRoundtrip!==ORIGINAL_WEST_ROUND_TRIP||
+      selectedFirstOwnCreekObservations!==ORIGINAL_CREEK_FIRST_OBSERVATIONS))
+    throw Error('Unknown original first Creek observation selection');
   const ingress=selectOriginalFormalDirectMiddleware(exactMiddleware,options.db,options.domain,host);
   if(!ingress)throw Error('No configured original formal direct middleware on the selected file');
   const owner=claimFreshOriginalFormalLowlandsFile(file,options.db,options.ownerId,options.domain);
   if(!owner)throw Error('No fresh original formal owner claim on this connection');
   return assembleR2LowlandsConnectionsCore(options,host,null,Object.freeze({owner,ingress,
-    westFirst:selectedFirstOwnWestRoundtrip===ORIGINAL_WEST_ROUND_TRIP}));
+    westFirst:selectedFirstOwnWestRoundtrip===ORIGINAL_WEST_ROUND_TRIP,
+    westObserve:selectedFirstOwnCreekObservations===ORIGINAL_CREEK_FIRST_OBSERVATIONS}));
 }
 function assembleR2LowlandsConnectionsCore<C extends object>(
     options:ConnectionOptions,host:LowlandsConnectionHost<C>,south:SouthIngress<C>|null,
-    formal:Readonly<{owner:FormalOriginalFileProof;ingress:OriginalFormalSelectedMiddleware;westFirst:boolean}>|null=null){
+    formal:Readonly<{owner:FormalOriginalFileProof;ingress:OriginalFormalSelectedMiddleware;
+      westFirst:boolean;westObserve:boolean}>|null=null){
   const domain=Object.freeze({...options.domain}),selectedOwner=south===null?null:options.ownerId;
   const originalRaw=options.db;
   const directPolicy=formal===null?null:originalFormalMiddlewarePolicy(formal.ingress);
@@ -99,6 +106,19 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
   // Only the explicitly selected first original WEST carrier. A known
   // target is not an input handle; a held transfer is never a new attempt.
   const westSelected=formal?.westFirst===true;
+  const westObserveSelected=westSelected&&formal?.westObserve===true;
+  type ObservationNativeResult=Readonly<{status:OriginalWestObservationStatus;
+    readback?:()=>Readonly<{status:OriginalWestObservationStatus}>}>;
+  type ObservationFlight={slot:Slot<C>;binding:Binding<C>;grant:LowlandsGrant;seat:TrustedDawnCreekSeat;
+    viewEpoch:string;ref:string;mark:OriginalWestObservationMark;phase:'invoking'|'held';
+    readback?:ObservationNativeResult['readback'];knownDenial?:true;knownStatus?:KnownObservationStatus};
+  type KnownObservationStatus=Exclude<OriginalWestObservationStatus,'held'>;
+  // The last known receipt belongs to only this exact old physical binding.
+  // It is a read-only recovery hint, never another observation or writer.
+  let lastObservation:Readonly<{flight:ObservationFlight;status:KnownObservationStatus}>|null=null;
+  // Not a crossing, new grant, or general recovery API. Only an actual prior
+  // selected observation whose result is unknown may hold this old C/H.
+  let observationFlight:ObservationFlight|null=null;
   type WestFlight={slot:Slot<C>;binding:Binding<C>;grant:LowlandsGrant;from:TrustedDawnCreekSeat;
     ref:string;request:string;phase:'invoking'|'held'|'closing';target?:TrustedDawnCreekSeat};
   let westFlight:WestFlight|null=null,westCloseHeld=false;
@@ -114,7 +134,8 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     try {
       if(!c||typeof c!=='object'||closed.has(c)||(formal!==null&&(!isOriginalDirectTlsHttp1Socket(c)||
           originalOwnDepartureHeld||originalOwnDepartures.has(c)||firstDawnCloseHeld||firstDawnAwaitingClose!==null||
-          westCloseHeld||westFlight!==null&&(westFlight.phase==='closing'||westFlight.binding.connection!==c))))return null;
+          westCloseHeld||westFlight!==null&&(westFlight.phase==='closing'||westFlight.binding.connection!==c)||
+          observationFlight!==null&&(observationFlight.phase!=='invoking'||!busy||observationFlight.binding.connection!==c))))return null;
       const a=verification.resolve(c);
       if(!a||!key(a.actorId)||!key(a.grantId)||(selectedOwner!==null&&a.actorId!==selectedOwner)||
           westSelected&&a.actorId!==formal?.owner.ownerId||a.worldNamespace!==domain.worldNamespace||
@@ -233,7 +254,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     },
   };
   const runtime=formal?assembleOriginalFormalExclusiveLowlandsRuntime<LowlandsHandle,C>(
-      options,ownerAuthority,formal.owner,formal.ingress,formal.westFirst):
+      options,ownerAuthority,formal.owner,formal.ingress,formal.westFirst,formal.westObserve):
     south===null?assembleR2LowlandsRuntime<LowlandsHandle,C>(options,ownerAuthority):
     assembleR2LowlandsCreekKilnSouth<LowlandsHandle,C>(options,{
       ...ownerAuthority,
@@ -370,6 +391,15 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     if(!connection||typeof connection!=='object')return 'stale' as const;
     if(formal!==null){
       if(westSelected){
+        const observed=observationFlight;
+        if(observed?.binding.connection===connection){
+          // Preserve the exact unknown operation. The real old physical loss
+          // is not a rollback, readback, new H, or authority to begin again.
+          if((connection as unknown as TLSSocket).destroyed===true){closed.add(connection);observed.phase='held';}
+          return 'pending' as const;
+        }
+        if(lastObservation?.flight.binding.connection===connection&&
+            (connection as unknown as TLSSocket).destroyed===true)lastObservation=null;
         if(westCloseHeld){closed.add(connection);return 'pending' as const;}
         const p=westFlight;
         if(p!==null&&p.binding.connection===connection)return settleWestPhysicalClose(connection,p);
@@ -428,7 +458,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       // later visit or new login as a substitute for its original grant.
       if(westSelected){
         const expected=westRetained?.seat;
-        if(recovery!==undefined||westCloseHeld||westFlight!==null||actor!==formal?.owner.ownerId||
+        if(recovery!==undefined||westCloseHeld||westFlight!==null||observationFlight!==null||actor!==formal?.owner.ownerId||
             westRetained!==null&&westRetained.grantId!==grant.grantId||
             slot!==undefined&&(slot.grant.grantId!==grant.grantId||!westLocation(slot.seat)||
               (expected?slot.seat.region!==expected.region||slot.seat.visit!==expected.visit:slot.seat.visit!==0))||
@@ -582,7 +612,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       read?:((seat:TrustedDawnCreekSeat,native:NonNullable<ReturnType<typeof runtime.pinOriginalPublishedCharacterWriter>>)=>T),
       nativeTail?:((value:T)=>boolean)):T {
     if(draining||busy||originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null||
-        westCloseHeld||westFlight!==null||!isOriginalDirectTlsHttp1Socket(c))return unavailable;
+        westCloseHeld||westFlight!==null||observationFlight!==null||!isOriginalDirectTlsHttp1Socket(c))return unavailable;
     const slot=index.get(h),binding=slot?.binding,seat=slot?.seat,g=slot?.grant;
     if(!slot||!binding||!seat||!g||binding.connection!==c||binding.handle!==h)return unavailable;
     const local=()=>!draining&&!closed.has(c)&&isOriginalDirectTlsHttp1Socket(c)&&
@@ -615,7 +645,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     const unavailable=()=>Object.freeze({status:'unavailable' as const});
     const unknown=()=>{originalOwnDepartureHeld=true;return Object.freeze({status:'unknown' as const});};
     if(formal===null||busy||draining||originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null||
-        westCloseHeld||westFlight!==null||!isOriginalDirectTlsHttp1Socket(c))return unavailable();
+        westCloseHeld||westFlight!==null||observationFlight!==null||!isOriginalDirectTlsHttp1Socket(c))return unavailable();
     const slot=index.get(h),binding=slot?.binding,seat=slot?.seat,g=slot?.grant;
     if(!slot||!binding||!seat||!g||binding.connection!==c||binding.handle!==h||
         g.actorId!==formal.owner.ownerId)return unavailable();
@@ -888,7 +918,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
   type WestInputLane={viewEpoch:string;displaySeq:number;lastSeq:number;lastUseTick:number;lastMoveTick:number};
   const westInputStates=new WeakMap<Binding<C>,WestInputLane>();
   function readWestOwn(h:LowlandsHandle,c:C):WestRead|null{
-    if(!westSelected||westCloseHeld||westFlight!==null||!runtime.originalFirstChapterScope())return null;
+    if(!westSelected||westCloseHeld||westFlight!==null||observationFlight!==null||!runtime.originalFirstChapterScope())return null;
     return onOriginalPublished<WestRead|null>(h,c,null,null,(seat,native)=>{
       if(seat.actorId!==formal?.owner.ownerId||!westLocation(seat))return null;
       const state=native.ownLiveState(),observation=state?.readOriginalWestRoundTripScene?.();
@@ -922,7 +952,9 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       Object.freeze({...reply,outcome:'blocked' as const}):reply??null;
     if(!read.observation.current())return null;
     return Object.freeze({type:ORIGINAL_WEST_SCENE,viewEpoch:lane.viewEpoch,seq:++lane.displaySeq,
-      current:scene,ownChapter:read.chapter,ack});
+      current:scene,ownChapter:read.chapter,ack,
+      ...(westObserveSelected&&scene.region==='creek-bay'&&scene.visit===1&&read.chapter?.region==='creek-bay'&&
+        runtime.observeOriginalFormalCreekFirstOwn?{observationEdition:ORIGINAL_CREEK_FIRST_OBSERVATIONS}:{})});
   }
   function westLocal(p:WestFlight,h:LowlandsHandle,c:C):boolean{
     return westSelected&&!draining&&!westCloseHeld&&!closed.has(c)&&isOriginalDirectTlsHttp1Socket(c)&&
@@ -988,12 +1020,83 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     }
     return held();
   }
+  type ObservationInput=Extract<OriginalWestRoundTripInput,{op:'observe'|'observe-readback'}>;
+  function observationTerminal(input:ObservationInput,status:OriginalWestObservationStatus):OriginalWestRoundTripOutput{
+    const result:OriginalWestObservationResult=Object.freeze({type:ORIGINAL_WEST_OBSERVATION_RESULT,
+      viewEpoch:input.viewEpoch,seq:input.seq,ref:input.ref,mark:input.mark,status});
+    return Object.freeze({kind:'observation',result});
+  }
+  function observationSeatLocal(p:ObservationFlight,h:LowlandsHandle,c:C):boolean{
+    return westObserveSelected&&!draining&&!westCloseHeld&&westFlight===null&&!closed.has(c)&&
+      isOriginalDirectTlsHttp1Socket(c)&&p.binding.handle===h&&p.binding.connection===c&&
+      p.slot.binding===p.binding&&p.slot.grant===p.grant&&p.slot.seat===p.seat&&!p.slot.parked&&
+      slots.get(p.grant.actorId)===p.slot&&physicalBindings.get(c)===p.slot&&index.get(h)===p.slot&&
+      p.grant.actorId===formal?.owner.ownerId&&p.seat.actorId===p.grant.actorId&&p.seat.region==='creek-bay'&&p.seat.visit===1;
+  }
+  function observationLocal(p:ObservationFlight,h:LowlandsHandle,c:C):boolean{
+    return observationFlight===p&&observationSeatLocal(p,h,c);
+  }
+  function confirmOriginalWestObservationHeld(h:LowlandsHandle,c:C,priorRef:string,mark:OriginalWestObservationMark):boolean{
+    const p=observationFlight;
+    if(!p||p.phase!=='held'||p.ref!==priorRef||p.mark!==mark||busy||!observationLocal(p,h,c))return false;
+    try{
+      const real=pinOriginalLowlandsVerifiedTransport(verification,originalRaw,c,p.grant);
+      return real?.current()===true&&observationLocal(p,h,c);
+    }catch{return false;}
+  }
+  function confirmOriginalWestObservationReadback(h:LowlandsHandle,c:C,priorRef:string,mark:OriginalWestObservationMark):boolean{
+    if(observationFlight!==null)return confirmOriginalWestObservationHeld(h,c,priorRef,mark);
+    const last=lastObservation,p=last?.flight;
+    if(!p||p.ref!==priorRef||p.mark!==mark||busy||!observationSeatLocal(p,h,c))return false;
+    try{
+      const real=pinOriginalLowlandsVerifiedTransport(verification,originalRaw,c,p.grant);
+      return real?.current()===true&&lastObservation===last&&observationFlight===null&&observationSeatLocal(p,h,c);
+    }catch{return false;}
+  }
+  function finishObservation(input:ObservationInput,p:ObservationFlight,result:ObservationNativeResult|null):OriginalWestRoundTripOutput{
+    const h=p.binding.handle,c=p.binding.connection;
+    const held=()=>{p.phase='held';return observationTerminal(input,'held');};
+    if(typeof result?.readback==='function')p.readback=result.readback;
+    const status=result?.status;
+    if(input.op==='observe'&&status==='denied')p.knownDenial=true;
+    if(p.phase!=='invoking'||!observationLocal(p,h,c)||(status!=='recorded'&&status!=='already-recorded'&&
+        status!=='not-recorded'&&status!=='denied')||input.op==='observe-readback'&&status==='denied'&&!p.knownDenial||
+        p.knownStatus!==undefined&&status!==p.knownStatus)return held();
+    // The first exact native terminal classification cannot be rewritten by
+    // a later missing/changed immutable observation. It becomes held instead.
+    p.knownStatus=status;
+    try{
+      const real=pinOriginalLowlandsVerifiedTransport(verification,originalRaw,c,p.grant);
+      if(!real?.current()||!observationLocal(p,h,c)||!westTargetCurrent(p.seat)||!real.current()||
+          !observationLocal(p,h,c)||p.phase!=='invoking')return held();
+      // A known terminal may have been committed but its actual wire reply
+      // lost. Retain just this exact last same-C receipt for manual readonly
+      // priorRef recovery. No receipt survives a new observation or new H.
+      lastObservation=Object.freeze({flight:p,status});observationFlight=null;
+      return observationTerminal(input,status);
+    }catch{return held();}
+  }
   function originalWestRoundTripPhoneInput(h:LowlandsHandle,c:C,text:unknown):OriginalWestRoundTripOutput|null{
     const input=readOriginalWestRoundTripInput(text);
-    if(!input||!westSelected||busy||draining||westCloseHeld)return null;
+    if(!input||!westSelected||busy||draining||westCloseHeld||
+        (input.op==='observe'||input.op==='observe-readback')&&!westObserveSelected)return null;
     const slot=index.get(h),binding=slot?.binding,lane=binding&&westInputStates.get(binding);
     if(!slot||!binding||binding.handle!==h||binding.connection!==c||!lane||
         lane.viewEpoch!==input.viewEpoch||input.seq<=lane.lastSeq)return null;
+    if(observationFlight!==null||input.op==='observe-readback'){
+      const p=observationFlight??lastObservation?.flight;
+      if(input.op!=='observe-readback'||!p||p.viewEpoch!==input.viewEpoch||
+          !confirmOriginalWestObservationReadback(h,c,input.priorRef,input.mark))return null;
+      lane.lastSeq=input.seq;lastObservation=null;observationFlight=p;p.phase='invoking';busy=true;
+      try{
+        let result:ObservationNativeResult|null=null;
+        // Only the actual prior private readback closure, or a previously
+        // known no-write denial rechecked against the same current writer.
+        try{result=p.knownDenial?{status:'denied'}:p.readback?.()??null;}
+        catch{/* exact old read only, never observe again */}
+        return finishObservation(input,p,result);
+      }finally{busy=false;}
+    }
     if(westFlight!==null){
       const p=westFlight;
       if(input.op!=='reconcile'||!confirmOriginalWestRoundTripHeld(h,c,input.priorRef))return null;
@@ -1013,6 +1116,23 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     };
     const old=scene.visit===0?dawnInputStates.get(binding):null;
     if(scene.visit===0&&(!old||old.viewEpoch!==lane.viewEpoch))return null;
+    if(input.op==='observe'){
+      const observe=runtime.observeOriginalFormalCreekFirstOwn;
+      if(!observe||scene.region!=='creek-bay'||scene.visit!==1||read.chapter?.region!=='creek-bay'||
+          westAttemptRefs.has(input.ref)||westAttemptRefs.size>=1024)return observationTerminal(input,'denied');
+      const p:ObservationFlight={slot,binding,grant:slot.grant,seat:slot.seat,viewEpoch:input.viewEpoch,
+        ref:input.ref,mark:input.mark,phase:'invoking'};
+      // A distinct deliberate observation supersedes the prior bounded
+      // receipt. Even a known preflight denial cannot reuse its old ref.
+      lastObservation=null;observationFlight=p;westAttemptRefs.add(input.ref);busy=true;
+      try{
+        if(scene.tick<=lane.lastUseTick||!scene.canMove)return finishObservation(input,p,{status:'denied'});
+        lane.lastUseTick=scene.tick;
+        let result:ObservationNativeResult|null=null;
+        try{result=observe(h,input.mark);}catch{/* native outcome may not be guessed */}
+        return finishObservation(input,p,result);
+      }finally{busy=false;}
+    }
     if(scene.tick<=lane.lastUseTick||(old&&scene.tick<=old.lastUseTick))return respond('not-ready');
     if(!scene.canMove)return respond('unavailable');
     if(input.op==='move'){
@@ -1089,7 +1209,8 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     originalDawnPhoneFrames:(h:LowlandsHandle,c:C)=>originalDawnPhoneFrames(h,c),
     originalDawnPhoneInput:runOriginalDawnPhoneInput,
     ...(westSelected?{originalWestRoundTripPhoneFrames:(h:LowlandsHandle,c:C)=>originalWestRoundTripPhoneFrames(h,c),
-      originalWestRoundTripPhoneInput,confirmOriginalWestRoundTripHeld}:{}),
+      originalWestRoundTripPhoneInput,confirmOriginalWestRoundTripHeld,
+      ...(westObserveSelected?{confirmOriginalWestObservationHeld,confirmOriginalWestObservationReadback}:{})}:{}),
     }),
     /** Stop transport admission first. Revoke grants at the provider and
      * sweep or explicitly leave each visit before starting the final saves.
@@ -1098,24 +1219,24 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       // Only the selected physical carrier may call the existing close
       // after its actual drain. This does not turn a parked slot into a void.
       originalFormalClosureVacancy:()=>!busy&&!draining&&!originalOwnDepartureHeld&&!firstDawnCloseHeld&&
-        firstDawnAwaitingClose===null&&!westCloseHeld&&westFlight===null&&originalOwnPending.size===0&&
+        firstDawnAwaitingClose===null&&!westCloseHeld&&westFlight===null&&observationFlight===null&&originalOwnPending.size===0&&
         slots.size===0&&runtime.provesVacantOriginalFormalPair?.()===true,
       closeProvedVacantOriginalFormalPair(){
         if(busy||draining||originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null||
-            westCloseHeld||westFlight!==null||originalOwnPending.size!==0||slots.size!==0||
+            westCloseHeld||westFlight!==null||observationFlight!==null||originalOwnPending.size!==0||slots.size!==0||
             runtime.provesVacantOriginalFormalPair?.()!==true)return null;
         draining=busy=true;
         try{return runtime.closeProvedVacantOriginalFormalPair?.()??null;}
         finally{busy=false;}
       },
       readOriginalFormalClosedRoomSet:()=>slots.size===0&&!busy&&!firstDawnCloseHeld&&firstDawnAwaitingClose===null&&
-        !westCloseHeld&&westFlight===null?
+        !westCloseHeld&&westFlight===null&&observationFlight===null?
         runtime.readOriginalFormalClosedRoomSet?.()??null:null,
     }),
     closeVacant(){
       if(busy||slots.size)return null;
       if(formal!==null&&(originalOwnDepartureHeld||originalOwnPending.size!==0||firstDawnCloseHeld||
-          firstDawnAwaitingClose!==null||westCloseHeld||westFlight!==null))return null;
+          firstDawnAwaitingClose!==null||westCloseHeld||westFlight!==null||observationFlight!==null))return null;
       draining=busy=true;
       try {return runtime.closeVacant();} finally {busy=false;}
     },
@@ -1133,7 +1254,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
      * for unbound destinations. Return counts only, never grant identifiers. */
     sweep(){
       if(busy||(formal!==null&&(originalOwnDepartureHeld||firstDawnCloseHeld||firstDawnAwaitingClose!==null||
-          westCloseHeld||westFlight!==null)))return null;
+          westCloseHeld||westFlight!==null||observationFlight!==null)))return null;
       const totals={live:0,parked:0,released:0,unknown:0,pending:0};
       busy=true;
       try {
@@ -1197,6 +1318,6 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     })}:{}),
     moveOwn:runtime.moveOwn,dawn:runtime.dawn,creek:runtime.creek,
     advance:()=>!draining&&!busy&&!(formal!==null&&(originalOwnDepartureHeld||firstDawnCloseHeld||
-      firstDawnAwaitingClose!==null||westCloseHeld||westFlight!==null))&&runtime.advance(),
+      firstDawnAwaitingClose!==null||westCloseHeld||westFlight!==null||observationFlight!==null))&&runtime.advance(),
   });
 }
