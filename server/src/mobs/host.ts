@@ -59,6 +59,7 @@ import {
   type DamageResult,
   SlimeAi,
   BoarAi,
+  MimicCogAi,
   BOAR_CHARGE_SPEED,
   BOAR_SELF_STUN_SEC,
   PangolinAi,
@@ -115,6 +116,8 @@ export interface MobHostWorld {
   /** Observation only of the stock Boar's actual positive self-stun branch,
    * after its old higher-priority charge cooldown has already elapsed. */
   noteOriginalNativeBoarStunFallback?(life:MobRuntime,warn:WarnGeom):void;
+  /** Observation of an exact stock Mimic turn that kept its unopened disguise. */
+  noteOriginalNativeMimicDisguiseFallback?(life:MobRuntime,warn:WarnGeom):void;
   /** Only the stock original native Lava turn may translate its explicit
    * #320 item into the existing floor palette. Unknown keeps the old port. */
   writeOriginalNativeLavaCharFloor?(life:MobRuntime,x:number,y:number):boolean;
@@ -616,6 +619,9 @@ export class MobHost implements MobWorld {
           Number.isFinite(boarChargeCdBefore??0)&&(boarChargeCdBefore??0)<=0&&
           rt.mem.phase===0&&rt.mem.charging===0&&Number.isFinite(rt.mem.selfStun)&&
           rt.mem.selfStun>0&&rt.mem.selfStun<=BOAR_SELF_STUN_SEC?rt.mem.selfStun:null;
+        const mimicDisguisedBefore=speciesTick&&dt===MOB_AI_DT_SEC&&ai instanceof MimicCogAi&&
+          ai.tick===MimicCogAi.prototype.tick&&rt.mem.disguise===1&&rt.mem.looksLikeChest===1&&
+          rt.mem.exposed===undefined&&rt.mem.chasing===undefined&&rt.mem.gearTeeth===undefined;
         // An optional floor translation is in scope only during this exact
         // stock species tick. Neither damage/interact nor other floor writers
         // can borrow its source. The old tick itself decides when and where.
@@ -698,6 +704,15 @@ export class MobHost implements MobWorld {
             warns.length===0&&fsmWarn!==null&&list.length===1&&list[0]===fsmWarn&&
             rt.fsm.telegraph?.geom===fsmWarn&&rt.fsm.telegraph.fired&&rt.fsm.telegraph.resolved){
           try{this.world.noteOriginalNativeBoarStunFallback?.(rt,fsmWarn);}
+          catch{/* Optional observation cannot change the original AI turn. */}
+        }
+        // A turn that really revealed the Mimic (even with no species warning)
+        // is not a disguised turn. Keep that transition and its old attacks.
+        if(mimicDisguisedBefore&&rt.mem.disguise===1&&rt.mem.looksLikeChest===1&&
+            rt.mem.exposed===undefined&&rt.mem.chasing===undefined&&rt.mem.gearTeeth===undefined&&
+            warns.length===0&&fsmWarn!==null&&list.length===1&&list[0]===fsmWarn&&
+            rt.fsm.telegraph?.geom===fsmWarn&&rt.fsm.telegraph.fired&&rt.fsm.telegraph.resolved){
+          try{this.world.noteOriginalNativeMimicDisguiseFallback?.(rt,fsmWarn);}
           catch{/* Optional observation cannot change the original AI turn. */}
         }
         this.totals.warns += list.length;
