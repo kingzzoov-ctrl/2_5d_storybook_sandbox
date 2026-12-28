@@ -56,6 +56,40 @@
 
 [旧客户端](../client/src/three/boot.ts#L1014-L1043) 按这 12 个 ID 异步加载相对路径 `npc/<id>.png`，整图线性采样加 mipmap；[立牌刷新](../client/src/three/boot.ts#L1593-L1627) 仅原图确实有货时替旧图集材质，其余仍走原图集；[构建配置](../vite.config.ts) 仅将实存 PNG 复制，目录空才按原检查失败，并不证明 16 张齐、已构建/安装或渲染合格。G79 也记录未就绪四张：笛手、狐面小童、沙漏贩、掌灯人，旧 T 字版本曾被从候选资产路径移走。本轮只核源码、原仓 PNG 文件存在与原 Git 版本，不看或重做图片、不运行构建/美术，不承诺这 12 张通过当前用户视觉要求。16 是原 S1 固定故事居民整图候选，不是 D3 正式主线成人资格；D3 与四人晨曦实际首户仍独立核。若已有图出自原版之外的真实原件，仍需原作者确证，不凭此表新增、换名或配对。
 
+### 旧 V1 主线实际发布／收话线索（#1158 源码，非 D3 资格）
+
+[旧主线排序](../server/src/npc/story_quests.ts#L119-L124) 以旧任务尾段 `main1..3/finale1..4` 识别；[旧65差事表](../server/src/npc/story_quest_data.ts) 有31条旧主线（9章各3及终章4），16个不同发布者恰好为[旧16故事定义](../server/src/npc/story_npcs.ts)，6个另有实际主线收话/收件的原活席位，合计22个不同旧 ID。本表记录实际源中的任务角色线索，和前面的 D2 原图技术映射独立；不填 D3 正式主线本人资格、不改变原个人任务或添角色。
+
+| 旧原故事发布者 | 旧主线发布任务（ID 去掉共同 `quest_` 前缀） |
+|---|---|
+| `npc_postman` · 邮差·鸽哨 | finale_finale1 |
+| `npc_painter` · 画师·阿绘 | town_main1、town_main3 |
+| `npc_watchman` · 更夫·梆子 | town_main2、finale_finale2 |
+| `npc_shepherd` · 牧羊娃·团团 | meadow_main1、meadow_main2 |
+| `npc_meadow_keeper` · 祭坛看守·阿呆 | meadow_main3 |
+| `npc_sluice` · 守闸人·闸伯 | valley_main1、valley_main2、valley_main3 |
+| `npc_flutist` · 笛手·竹哨 | sakura_main1、sakura_main2 |
+| `npc_fox_cub` · 狐面小童·阿绯 | sakura_main3 |
+| `npc_lamplighter` · 掌灯人·萤叔 | cavern_main1 |
+| `npc_mushroom_girl` · 采菇人·蘑宝 | cavern_main2、cavern_main3 |
+| `npc_hourglass` · 沙漏贩·沙沙 | oasis_main1、oasis_main2、oasis_main3 |
+| `npc_cocoa` · 巧克力工匠·可可 | dessert_main1 |
+| `npc_gingerling` · 姜饼学徒·脆脆 | dessert_main2、dessert_main3 |
+| `npc_starpolisher` · 擦星工·闪闪 | skysea_main1、skysea_main2、skysea_main3 |
+| `npc_tick` · 钟表匠·嘀嗒 | ruins_main1、ruins_main2、ruins_main3、finale_finale3 |
+| `npc_lighthouse` · 守塔人·海叔 | finale_finale4 |
+
+| 原19活席位中的旧主线收话端（不重复计发布者） | 原收话任务 |
+|---|---|
+| `npc_mayor` · 镇长·阿岭 | town_main2、finale_finale1 |
+| `npc_fisher` · 渔夫·老浆 | valley_main2 |
+| `npc_captain` · 飞艇船长·云帆 | skysea_main2 |
+| `npc_caravan` · 商队头领·驼铃 | oasis_main2 |
+| `npc_ruins_guard` · 遗迹守卫·灰 | ruins_main2 |
+| `npc_geologist` · 地质学家·岩心 | cavern_main3 |
+
+剩余13原活席位不出现在这31条的 `giver/to`：`npc_carpenter`、`npc_smith`、`npc_cook`、`npc_merchant`、`npc_alchemist`、`npc_farmer`、`npc_hermit`、`npc_innkeeper`、`npc_miko`、`npc_tamer`、`npc_scholar`、`npc_baker`、`npc_miner`。这不认其为路人或不准生育；旧18条单件差事、R2 原章和角色、正式产品定义可以另有范围。[原生普通装配](../server/src/index.ts) 当前只把原19活定义送入原快脑，16故事发布者另供静态接触，所以不能直接把故事发布 ID 当可生育原生活体或删减旧真实 V1 配对池。所有作者本人键、实际性别、实际阶段、D3正式主线本人资格仍保持待证；实际同人、角色生效和正式主线资格独立核，不因任务发布、旧接话、作品固定图或角色任用自动成立。后代成年不继承别人的旧任务承诺，不合并或扣除任何玩家个人进度。本段不重新询问 D1–D6 或新增任何写者。
+
 ## 三、R2 21 个作者人物候选（22 岗）与旧名线索
 
 从 [地域角色作者卡](../server/src/npc/r2_regional_resident_life_content.ts) 当前精确字符串和 [原角色注册](../server/src/npc/r2_resident_role_registry.ts) 取证。现默认真实注册仅低地角色计划；具体选定房间/身体/当值和实例独立核。本栏的 R2 author 字符串不是实际已批准永久人物键；名字相同只表示文本匹配。确认结果允许“同一人／不是同一人／未证”，真实同人才能绑定原作者人/原画；旧世界另保版本历史。老浆东西磨是两角色，不重复计算同一身份，不把同时在岗推成两具身体。
