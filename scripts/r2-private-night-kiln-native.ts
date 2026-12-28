@@ -6,7 +6,7 @@
  */
 import { makeComponent } from '../server/src/wiring/components.ts';
 import { getRoom,loadWorldState,RoomStatus } from '../server/src/db/repo.ts';
-import { SqliteDb,type SqlConnection } from '../server/src/db/driver.sqlite.ts';
+import { SqliteDb,readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from '../server/src/db/driver.sqlite.ts';
 import type { RoomRuntime } from '../server/src/net/room.ts';
 import { WorldSim } from '../server/src/sim/world_sim.ts';
 import { FluidKind } from '../server/src/world/fluid.ts';
@@ -395,6 +395,59 @@ export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRunt
         return Object.freeze({status:'local-kiln-checked-retreat' as const,frame:a.frame,
           locallyClear:Object.freeze(clear),reachesMarket:clear.length===path.length,publicEntry:false as const});
       }catch{return miss('kiln-native-read-unavailable');}
+    },
+    /** The selected joint host's explicit private descriptive read. Replay
+     * neither machine command to recover its original recorded projection. */
+    readOwnThermalEvidence(s:S,request:unknown){
+      const unavailable=()=>miss('own-joint-thermal-evidence-unavailable');
+      if(scope.mode!==NIGHT_KILN_PRIVATE_JOINT_MODE||!id(request)||busy)return unavailable();
+      try{
+        const saved=trial;
+        if(saved.state==='empty'||saved.state==='uncertain')return unavailable();
+        const a=actor(s),h=saved.heat;
+        if(!a||!sameOwner(a,h)||h.request!==request||h.body!==a.body||h.member!==a.member||
+           h.frame>a.frame||(saved.state==='finished'&&(saved.vent.frame<=h.frame||saved.vent.frame>a.frame)))
+          return unavailable();
+        const stamp=()=>{
+          if(readOriginalNodeSqliteNativeTransactionActive(db)!==false||db.isTransactionActive?.()!==false)return null;
+          const data=db.get('PRAGMA main.data_version',[])?.data_version,
+            schema=db.get('PRAGMA main.schema_version',[])?.schema_version,
+            changes=db.get('SELECT total_changes() AS n',[])?.n;
+          const values=[data,schema,changes,world.frame,room.state.meta.tick];
+          return values.every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)&&
+            readOriginalNodeSqliteNativeTransactionActive(db)===false&&db.isTransactionActive?.()===false?
+            JSON.stringify(values):null;
+        };
+        const before=stamp();
+        if(before===null)return unavailable();
+        // Original current station foot, independently of the historical
+        // machine record; the old retreat prefix is not a promise to move.
+        const retreatReading=()=>{
+          if(!jointSettledWorkFoot(a))return null;
+          const atHeat=at(a,k.heatFoot),atVent=at(a,k.ventFoot);
+          if(atHeat===atVent)return null;
+          const path=atHeat?heatPath:ventPath,clear:KilnCell[]=[];
+          for(const f of path){if(!onDry(f,a.body))break;clear.push(f);}
+          return Object.freeze({station:atHeat?'K3' as const:'K4' as const,frame:a.frame,
+            locallyClear:Object.freeze(clear),reachesMarket:clear.length===path.length});
+        };
+        const retreat=retreatReading(),heat=heatRead(h),
+          vent=saved.state==='finished'?ventRead(h,saved.vent):null;
+        const same=(now:Reading|null)=>!!now&&sameOwner(now,h)&&now.body===a.body&&now.member===a.member&&
+          now.frame===a.frame&&now.x===a.x&&now.y===a.y&&now.z===a.z;
+        // Last external owner/seat check, then only original local native
+        // state and raw connection reads. This snapshot is not an action root.
+        const last=actor(s);
+        if(!same(last)||busy||trial!==saved||!same(nativeActor(a.seat))||
+           JSON.stringify(retreatReading())!==JSON.stringify(retreat)||stamp()!==before||
+           !nativeOpen()||trial!==saved||stamp()!==before)return unavailable();
+        return Object.freeze({status:'own-joint-thermal-evidence' as const,visit:a.seat.visit,frame:a.frame,
+          heat,vent,recordScope:'original-same-visit-work-history-only' as const,
+          currentRetreat:retreat,currentRetreatRead:retreat===null?'unknown' as const:'read-available' as const,
+          retreatScope:'original-local-prefix-read-only' as const,
+          currentHeatProved:false as const,currentStockProved:false as const,newGoodsProved:false as const,
+          actionAuthorityProved:false as const,durable:false as const,publicEntry:false as const,transportProved:false as const});
+      }catch{return unavailable();}
     },
     ownWorkUnconfirmed(){return trial.state==='uncertain';},
     withdraw(){closed=true;},

@@ -29,6 +29,14 @@ export interface GameHudTalkPrompt {
   readonly welcome: object | null;
 }
 
+/** The named original prank actually painted; null bag means its action is not yet current. */
+export interface GameHudPrankPrompt {
+  readonly text: string;
+  readonly targetId: string;
+  readonly toyId: number;
+  readonly bag: object | null;
+}
+
 /** HUD 一帧的输入。字段缺失一律用 `null`,不编数字。 */
 export interface GameHudView {
   /** 本地玩家;`null` = 权威第一帧还没到 */
@@ -42,6 +50,7 @@ export interface GameHudView {
   /** 有验证要求的献祭:一并绘制文字和动作证据,不能将证据贴到另一条普通提示上。 */
   offerPrompt?: GameHudOfferPrompt;
   talkPrompt?: GameHudTalkPrompt;
+  prankPrompt?: GameHudPrankPrompt;
   /** Only the actually rendered native bedside rest affordance. */
   restPrompt?: PhoneRestPrompt | null;
   /** Passive original altar preparation clue; never an actionable prompt. */
@@ -139,7 +148,7 @@ export interface GameHudEvents {
   /** 情境提示卡被点(手机上它就是互动键) */
   onPrompt?: () => void;
   /** true 表示已处理或阻止本次点击;不再走旧分派。只传实际写进卡片的意图。 */
-  onGuardedPrompt?: (offer: GameHudOfferPrompt | null, talk?: GameHudTalkPrompt | null) => boolean;
+  onGuardedPrompt?: (offer: GameHudOfferPrompt | null, talk?: GameHudTalkPrompt | null, prank?: GameHudPrankPrompt | null) => boolean;
   readPhoneRest?: () => PhoneRestPrompt | null;
   onPhoneRest?: (painted: PhoneRestPrompt) => void;
   /** 快捷栏某一格被点(传物品 id) */
@@ -338,6 +347,7 @@ export function createGameHud(): GameHud {
   let toastUntil = 0;
   let paintedOffer: GameHudOfferPrompt | null = null;
   let paintedTalk: GameHudTalkPrompt | null = null;
+  let paintedPrank: GameHudPrankPrompt | null = null;
   let paintedRest: PhoneRestExposure | null = null;
 
   type PageKey = 'Space:0' | 'Enter:0' | 'NumpadEnter:3';
@@ -621,11 +631,17 @@ export function createGameHud(): GameHud {
         const visible = prompt.isConnected && prompt.style.display !== 'none';
         const shown = visible && paintedOffer?.text === prompt.textContent ? paintedOffer : null;
         const talk = visible && paintedTalk?.text === prompt.textContent ? paintedTalk : null;
+        const prank = visible && paintedPrank?.text === prompt.textContent ? paintedPrank : null;
+        if (paintedPrank !== null && prank === null) return;
         if (paintedTalk !== null && talk === null) return;
         // A second touch still has button 0; only auxiliary mouse/pen buttons are not talk gestures.
         if (talk !== null && (ev.pointerType === 'mouse' || ev.pointerType === 'pen') && ev.button > 0) {
           ev.stopPropagation();
           return;
+        }
+        if (prank !== null) {
+          events?.onGuardedPrompt?.(shown, talk, prank);
+          return; // No unguarded fallback from the old named prank card.
         }
         if (events?.onGuardedPrompt?.(shown, talk) !== true) events?.onPrompt?.();
       });
@@ -939,6 +955,9 @@ export function createGameHud(): GameHud {
       const talk = view.talkPrompt;
       paintedTalk = paintedOffer === null && promptText !== '' && talk !== undefined && talk.text === promptText
         ? talk : null;
+      const prank = view.prankPrompt;
+      paintedPrank = rest === null && paintedOffer === null && paintedTalk === null && promptText !== '' &&
+        prank !== undefined && prank.text === promptText ? prank : null;
 
       if (view.toast !== lastToast) {
         lastToast = view.toast;

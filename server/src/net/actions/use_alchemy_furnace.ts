@@ -133,6 +133,9 @@ const FURNACE_CLAIMS = new WeakMap<object, Map<string, number>>();
 export interface NativeBrickOverflowReadPort {
   readExactNativeBrickDoubleOverflow(host: WorldSaveHost): boolean;
 }
+export interface NativeStoneAxeAlchemyOverflowReadPort {
+  readExactNativeStoneAxeAlchemyDoubleOverflow(host: WorldSaveHost): boolean;
+}
 const ordinaryV1FixedAlchemyLedgerHolds = new WeakMap<WorldSaveHost, {
   readonly brew: NonNullable<WorldSaveHost['brewAtFurnace']>;
   readonly blocked: (state: ActionContext['state']) => boolean;
@@ -468,6 +471,19 @@ function brewTemplateProduct(
       boundOriginalNativeFurnace(host) && FURNACE_CLAIMS.get(ctx.state)?.has(claimKey) !== true &&
       (ctx as ActionContext & Partial<NativeBrickOverflowReadPort>).readExactNativeBrickDoubleOverflow?.(host) === true) {
     return { ok: false, kind: 'INVALID', reason: '背包暂时放不下红砖，请先腾出空间；这次未扣红黏土。' };
+  }
+  // The original explicit two-pine/two-stone template has the same split
+  // transaction. Refuse only when its exact native debit would pass but
+  // both its one-tool grant and its four-material refund would overflow.
+  if (explicitMaterialTemplate && itemId === 201 && def.station === 502 &&
+      def.recipeAnyTag === undefined && (def.output ?? 1) === 1 &&
+      spendOps.length === 2 && spendOps[0]?.itemId === 101 && spendOps[0]?.delta === -2 &&
+      spendOps[1]?.itemId === 106 && spendOps[1]?.delta === -2 &&
+      FURNACE_CLAIMS.get(ctx.state)?.has(claimKey) !== true && boundOriginalNativeFurnace(host) &&
+      originalNativeLabStillHere(host,ctx.actorId) === true &&
+      (ctx as ActionContext & Partial<NativeStoneAxeAlchemyOverflowReadPort>).readExactNativeStoneAxeAlchemyDoubleOverflow?.(host) === true &&
+      originalNativeLabStillHere(host,ctx.actorId) === true) {
+    return { ok: false, kind: 'INVALID', reason: '背包暂时放不下暖松石刃斧，请先腾出空间；这次未扣暖松原木和云母圆石。' };
   }
   const claim = claimFurnaceOrder(ctx.state, claimKey, tick);
   if (!claim.ok) {

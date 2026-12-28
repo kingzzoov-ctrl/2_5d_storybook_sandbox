@@ -83,6 +83,17 @@ export interface NpcRewardHoldPort {
   npcRewardHold(): 'cold-bag-read-error' | 'scope-changed';
 }
 
+/** Original ordinary main3 reward capacity read only. The handler supplies
+ * its actual selected old story/ledger and stock, never a client quest id. */
+export type NativeNpcMain3RewardRead=Readonly<{
+  questId:string;npcId:string;rewardItemId:number;rewardCount:number;
+  ledger:NpcPlayerState;stock:Readonly<Record<number,number>>;
+  position:Readonly<{x:number;y:number;z?:number}>;
+}>;
+export interface NativeNpcMain3RewardOverflowPort {
+  readExactNativeNpcMain3RewardOverflow(read:NativeNpcMain3RewardRead):boolean;
+}
+
 /**
  * 账本键 —— 房间 + 玩家。
  *
@@ -457,6 +468,25 @@ export function storyStep(view: QuestView, near: NpcDef, state: NpcPlayerState):
   return view.need !== null && have >= view.need.count ? completed() : { outcome: 'NOT_ENOUGH_ITEMS', ...same };
 }
 
+/** Applicability only, never a reward or alternate quest selection table. */
+const originalV1Main3NoConsume=Object.freeze([
+  ['quest_meadow_main3','report','npc_meadow_keeper','npc_meadow_keeper',162,1],
+  ['quest_valley_main3','report','npc_sluice','npc_sluice',162,1],
+  ['quest_sakura_main3','report','npc_fox_cub','npc_fox_cub',164,2],
+  ['quest_cavern_main3','relay','npc_mushroom_girl','npc_geologist',157,1],
+  ['quest_oasis_main3','report','npc_hourglass','npc_hourglass',164,2],
+  ['quest_dessert_main3','report','npc_gingerling','npc_gingerling',162,2],
+  ['quest_skysea_main3','report','npc_starpolisher','npc_starpolisher',162,2],
+  ['quest_ruins_main3','report','npc_tick','npc_tick',157,1],
+] as const);
+function exactOriginalMain3NoConsume(story:QuestView,step:QuestStep,npcId:string):boolean {
+  const reward=step.awarded;
+  if(step.outcome!=='COMPLETED'||step.consume!==null||story.need!==null||story.consume!==null||reward===null)return false;
+  return originalV1Main3NoConsume.some(([id,kind,giver,to,itemId,count])=>
+    story.id===id&&story.kind===kind&&story.giver===giver&&story.to===to&&npcId===to&&
+    story.reward.itemId===itemId&&story.reward.count===count&&reward.itemId===itemId&&reward.count===count);
+}
+
 /** 交差批里「扣料」那一条(`consume` 为空 ⇒ 没有);每次现造,预检与真批不共用同一个对象。 */
 function consumeOpsOf(step: QuestStep): InventoryOp[] {
   return step.consume === null ? [] : [{ itemId: step.consume.itemId, delta: -step.consume.count }];
@@ -643,7 +673,12 @@ export const npcTalk: ActionHandler = (ctx: ActionContext): ActionOutcome => {
         beforeTotal: Object.values(stock).reduce((sum, n) => sum + n, 0),
         capacity,
       }).rejectCode === InventoryReject.OVERFLOW;
-      if (wontFit) {
+      const exactNativeOverflow = !wontFit && story!==null && exactOriginalMain3NoConsume(story,step,near.id) &&
+        (ctx as ActionContext & Partial<NativeNpcMain3RewardOverflowPort>).readExactNativeNpcMain3RewardOverflow?.({
+          questId:story.id,npcId:near.id,rewardItemId:step.awarded.itemId,rewardCount:step.awarded.count,
+          ledger,stock,position:at,
+        })===true;
+      if (wontFit || exactNativeOverflow) {
         /* 放不下 ⇒ 不铸凭证、不进闸、不封账、不记违规,背包 / 账本原样;腾出地方再来交。 */
         extra.note = BAG_FULL_NOTE;
       } else {

@@ -250,6 +250,23 @@ const INVENTORY_TABS: readonly { category: string | null; label: string; color: 
   ...BUCKETS.map((b) => ({ category: b.category as string | null, label: b.label, color: b.color })),
 ];
 
+/** 邻格两个标签之间至少空这么宽,否则两字简称会连成一串。 */
+const TAB_LABEL_GAP_PX = 6;
+
+/** 窄屏标签用的两字简称(键是桶的全名)。 */
+const SHORT_TAB_LABELS: Readonly<Record<string, string>> = {
+  自然矿物: '矿物', 半成品: '材料', 工具专精: '工具', 整蛊玩具: '玩具', 地表铺装: '地面', 建筑构件: '建筑',
+  电路物流: '电路', 家具设备: '家具', 料理时装: '料理', 时装头饰: '时装', 战斗祭品: '祭品', 炼金造物: '炼金',
+};
+
+/** WS-FND-906:一个分类标签在宽 `tabW` 的格子里画成哪几行:放得下画全名,否则用两字简称,仍放不下就一字一行竖排。 */
+export function inventoryTabLabelLines(label: string, tabW: number): readonly string[] {
+  const fits = (text: string): boolean => text.length * CANVAS_FONT_PX + TAB_LABEL_GAP_PX <= tabW;
+  if (fits(label)) return [label];
+  const short = SHORT_TAB_LABELS[label] ?? label;
+  return fits(short) ? [short] : [...short];
+}
+
 /** 标签的**类别序列**(喂给 `ui/panel_hit.ts` 的命中判定;导出给 `boot.uiHitAt`) */
 export function inventoryTabCategories(): TabCategories {
   return INVENTORY_TABS.map((t) => t.category);
@@ -494,7 +511,11 @@ export class UiOverlay {
       const on = s.activeCategory === t.category;
       ctx.globalAlpha = on ? a : a * 0.55;
       ctx.fillStyle = on ? C.tabOn : C.dim;
-      ctx.fillText(t.label, x + tabW / 2, L.tabStrip.y + L.tabStrip.h / 2);
+      /* ★ WS-FND-906:手机上一格只有二十几像素,四个字会叠到邻格。装不下就换两字简称,
+         简称横着还放不下就上下叠。只改画法:命中仍按整格平分。 */
+      const cx = x + tabW / 2, cy = L.tabStrip.y + L.tabStrip.h / 2;
+      const lines = inventoryTabLabelLines(t.label, tabW);
+      lines.forEach((line, k) => ctx.fillText(line, cx, cy + (k - (lines.length - 1) / 2) * CANVAS_FONT_PX));
     }
     ctx.textAlign = 'left';
     ctx.globalAlpha = a;

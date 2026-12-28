@@ -99,7 +99,7 @@ import { packWorldFluid512, readWorldFluid512 } from './world_fluid_512.ts';
 import { PhysicsWorld, safeMass, type StepReport } from '../physics/world.ts';
 import { CarrySystem, CarryReject, JUMP_VZ, type CarryActor, type ChainNode, type ThrowResult } from '../physics/carry.ts';
 import { AoiManager, AOI_WAKE_DISTANCE, type AoiPlayer } from '../mobs/aoi.ts';
-import { MobSpawner, inSafeZone, townSafeRadiusFor, spawnableMobs, spawnsPerCheck, mobInstanceId, mobDefOf, mobSpeciesId, MOB_INSTANCE_SEP, type SpawnContext, type SpawnWorld } from '../mobs/spawner.ts';
+import { MobSpawner, inSafeZone, townSafeRadiusFor, spawnableMobs, spawnsPerCheck, mobInstanceId, mobDefOf, mobSpeciesId, MOB_INSTANCE_SEP, bindOriginalCenteredSpawnLightRead, type SpawnContext, type SpawnWorld } from '../mobs/spawner.ts';
 import { CAMP_RESPAWN_SEC, CAMP_SPAWN_MIN_PLAYER_DIST, CAMP_SPAWN_TRIES, CAMP_WAKE_DIST, campSeatsOf, type CampSeat, type MobCamp } from '../mobs/camps.ts';
 import { rollMobDrops, type MobDropResult } from '../mobs/drops.ts';
 import type { WildlifeState } from '../../../shared/types/wire.ts';
@@ -943,6 +943,18 @@ export function bindOrdinaryV1BasicWhiffGuard(world: WorldSim, originalLegacyPla
   if(originalLegacyPlay)ordinaryV1TimedSkillLifeWorlds.add(world);
 }
 
+const originalOrdinarySpawnLightGrids=new WeakMap<WorldSim,WorldGrid>();
+/** The existing self-open original file's current physical grid only.
+ * No selection is inherited by a reset or an archive replacement. */
+export function bindOriginalOrdinarySpawnLightGrid(world:WorldSim):void {
+  try{
+    if(Object.getPrototypeOf(world)===WorldSim.prototype&&world.roomId==='play'&&world.sizeCells===512&&
+       world.playerCount===0&&Object.getPrototypeOf(world.grid)===WorldGrid.prototype&&
+       !originalOrdinarySpawnLightGrids.has(world))
+      originalOrdinarySpawnLightGrids.set(world,world.grid);
+  }catch{/* An optional light reader cannot disturb ordinary assembly. */}
+}
+
 const originalOrdinaryNativeAutoSoilWorlds=new WeakSet<WorldSim>();
 /** Original ordinary file assembly only. Existing planting remains the
  * sole producer; this binds no soil, actor, item or world entry. */
@@ -1565,6 +1577,9 @@ export class WorldSim {
   private originalNativeSlimeBerryFrame:Readonly<{
     frame:number;grid:WorldGrid;physics:PhysicsWorld;host:MobHost;
   }>|null=null;
+  private readonly originalNativePangolinStunFallbacks=new WeakMap<WarnGeom,Readonly<{
+    life:MobRuntime;current:()=>boolean;
+  }>>();
   private readonly originalNativeSlimeBerryUnknown=new WeakSet<MobRuntime>();
   private readonly nativeMeadowWildlifeStamps = new WeakMap<MobRuntime, Readonly<{
     grid: WorldGrid; physics: PhysicsWorld; mobHost: MobHost; camp: MobCamp;
@@ -1602,6 +1617,9 @@ export class WorldSim {
   /** 活 NPC(WS-FND-222):装配层挂上才有;没挂 = 居民是 `npc/defs.ts` 的静态表。 */
   private npcLive: NpcLiveHook | null = null;
   private npcLiveWorldPorts = new WeakSet<object>();
+  /** Current physical instances placed by an already accepted original
+   * player action. No actor, owner, persistence or guessed cold history. */
+  private originalNearNpcPlayerPlacedObjects?: WeakMap<Chunk,Map<number,()=>boolean>>;
   private npcLiveAttachment: Readonly<{ afterFrame: number }> = { afterFrame: -1 };
   private npcLiveFrame = -1;
   /** 悬赏板(WS-FND-267):装配层挂上才有;没挂 = 这个世界没有悬赏板(设计图 / 空世界),动作层回 NOT_IMPLEMENTED。 */
@@ -2465,6 +2483,7 @@ export class WorldSim {
       prepareOriginalNativeSlimeBerryTurn:life=>this.prepareOriginalNativeSlimeBerryTurn(life),
       keepOriginalNativeBoarWindupOrigin:life=>this.keepOriginalNativeBoarWindupOrigin(life),
       keepOriginalNativeBoarChargeOrigin:life=>this.keepOriginalNativeBoarChargeOrigin(life),
+      noteOriginalNativePangolinStunFallback:(life,w)=>this.noteOriginalNativePangolinStunFallback(life,w),
       setFloor: (x, y, floor) => {
         /* 写 FLOOR 层。用 `setCell` 而非直接改 tile —— 后者会绕过水位投影。 */
         this.setCell(Math.floor(x), Math.floor(y), { floor });
@@ -2710,6 +2729,50 @@ export class WorldSim {
     return this;
   }
 
+  /** Pre-empty original NATURAL site, then only the Room's exact positive
+   * synchronous PLACE_BLOCK receipt may capture the new incarnation. */
+  captureOriginalNearNpcPlayerPlacement(actorId:string,x:number,y:number,itemId:number):(()=>void)|undefined{
+    if(this.roomId!=='play'||!this.playerIds.has(actorId)||!this.inWorld(x,y)||
+       !Number.isFinite(x)||!Number.isFinite(y)||!Number.isSafeInteger(itemId)||
+       CONTENT_ITEM_BY_ID.get(itemId)?.category!==ContentCategory.NATURAL)return undefined;
+    const grid=this.grid,physics=this.physics,body=physics.bodies.get(actorId),frame=this.frameCount,native=this.nativeObjAt;
+    const gx=Math.floor(x),gy=Math.floor(y),cx=Math.floor(gx/CHUNK_W),cy=Math.floor(gy/CHUNK_W);
+    const chunk=grid.getChunk(cx,cy),lx=gx-cx*CHUNK_W,ly=gy-cy*CHUNK_W;
+    if(!body||body.id!==actorId||!native||native.call(this,gx,gy)!==itemId||
+       Object.getPrototypeOf(grid)!==WorldGrid.prototype||grid.getChunk!==WorldGrid.prototype.getChunk||
+       grid.objIdAt!==WorldGrid.prototype.objIdAt||!chunk||Object.getPrototypeOf(chunk)!==Chunk.prototype||
+       chunk.cx!==cx||chunk.cy!==cy||chunk.watchObject!==Chunk.prototype.watchObject||grid.objIdAt(gx,gy)!==0)return undefined;
+    const pose={x:body.x,y:body.y,z:body.z},at=ly*CHUNK_W+lx;
+    let used=false;
+    return ()=>{
+      if(used)return;
+      used=true;
+      if(this.grid!==grid||this.physics!==physics||this.frameCount!==frame||this.nativeObjAt!==native||
+         !this.playerIds.has(actorId)||physics.bodies.get(actorId)!==body||body.x!==pose.x||body.y!==pose.y||body.z!==pose.z||
+         grid.getChunk(cx,cy)!==chunk||native.call(this,gx,gy)!==itemId||grid.objIdAt(gx,gy)!==itemId)return;
+      const watch=chunk.watchObject(lx,ly,itemId);
+      if(!watch())return;
+      const byChunk=this.originalNearNpcPlayerPlacedObjects??=new WeakMap<Chunk,Map<number,()=>boolean>>();
+      let marks=byChunk.get(chunk);
+      if(marks===undefined)byChunk.set(chunk,marks=new Map<number,()=>boolean>());
+      marks.set(at,watch);
+    };
+  }
+
+  private isKnownOriginalPlayerPlacedForNearNpc(x:number,y:number):boolean{
+    const byChunk=this.originalNearNpcPlayerPlacedObjects;
+    if(byChunk===undefined)return false;
+    const gx=Math.floor(x),gy=Math.floor(y),cx=Math.floor(gx/CHUNK_W),cy=Math.floor(gy/CHUNK_W);
+    const chunk=this.grid.getChunk(cx,cy);
+    if(chunk===undefined)return false;
+    const marks=byChunk.get(chunk),at=(gy-cy*CHUNK_W)*CHUNK_W+gx-cx*CHUNK_W;
+    const watch=marks?.get(at);
+    if(watch===undefined)return false;
+    if(watch())return true;
+    marks?.delete(at);
+    return false; // Same-id OBJ rewrite also ends the old physical proof.
+  }
+
   nativeAt(x: number, y: number): boolean {
     if (this.nativeObjAt === null || !this.inWorld(x, y)) return false;
     const gx = Math.floor(x);
@@ -2767,15 +2830,15 @@ export class WorldSim {
    * `after === null`(海上 / 未分区)⇒ **不发**:主线第 4 步认的是 `REGIONS[].id`,
    * 一个 `null` 只会让状态机多判一次「不认识」。
    */
-  private emitRegionChange(playerId: string, fromX: number, fromY: number, toX: number, toY: number):
-      MainlineEnterRegionPayload | undefined {
+  private emitRegionChange(playerId: string, fromX: number, fromY: number, toX: number, toY: number,
+    originalNoWalk = false): MainlineEnterRegionPayload | undefined {
     const before = this.regionLookup(Math.floor(fromX), Math.floor(fromY));
     const after = this.regionLookup(Math.floor(toX), Math.floor(toY));
     if (after === null) return;
     const payload = enterRegionPayload(playerId, after);
     /* 例外(WS-FND-871):第 3 步做完时人已经在镇外的,没有「换区」那一刻可等 ⇒ 正卡在第 4 步时,
        在出生地以外走动也发。镇子本来就不在主线穿越区里;营地是设计图世界的出生区,单独挡掉。 */
-    if (after === before && (after === 'camp' || this.mainlineView?.ownTravelCompletionForLeave?.(payload) !== 4)) return;
+    if (after === before && (originalNoWalk || after === 'camp' || this.mainlineView?.ownTravelCompletionForLeave?.(payload) !== 4)) return;
     this.emitMainline(MAINLINE_BUS_KIND.enterRegion, playerId, payload);
     return payload;
   }
@@ -5368,6 +5431,53 @@ export class WorldSim {
     return this.downedStates.get(playerId);
   }
 
+  /** Only a completed old ordinary near-person rescue may correct its
+   * half-health amount from the recipient's already-projected original #602
+   * ceiling. Unknown source retains the old result; no rescue gate is added. */
+  private originalNativeTouchMealHalfHealth(targetId:string,target:PlayerVitals,
+      targetBody:DynamicBody|undefined,ghost:DownedState,downingHitCount:number,
+      rescuerId:string|null,rescuerBody:DynamicBody|undefined,result:ReviveResult):ReviveResult|null{
+    try{
+      if(!ordinaryV1TimedSkillLifeWorlds.has(this)||Object.getPrototypeOf(this)!==WorldSim.prototype||
+          this.roomId!=='play'||this.sizeCells!==512||!this.collisionOn||this.nativeObjAt===null||
+          this.tickDowned!==WorldSim.prototype.tickDowned||this.deriveMaxHp!==WorldSim.prototype.deriveMaxHp||
+          rescuerId===null||rescuerId===targetId||!targetBody||!rescuerBody||targetBody===rescuerBody||
+          targetBody.id!==targetId||rescuerBody.id!==rescuerId||result.playerId!==targetId||
+          result.method!=='TOUCH'||result.state!==BodyState.NORMAL||result.invulnSec!==MANUAL_REVIVE_INVULN||
+          ghost.playerId!==targetId||ghost.state!==BodyState.GHOST_BUBBLE||
+          !Number.isSafeInteger(downingHitCount)||downingHitCount<1||
+          ![targetBody.x,targetBody.y,targetBody.z,rescuerBody.x,rescuerBody.y,rescuerBody.z].every(Number.isFinite))return null;
+      const {physics,vitals,frameCount:frame}=this,progress=this.progresses.get(targetId),
+        rescuer=vitals.get(rescuerId),food=this.foodBuffs.get(targetId),
+        meal=FOOD_BY_ID.get(602),flat=meal?.statMods.hpFlat;
+      if(!Number.isSafeInteger(frame)||frame<0||!progress||progress.playerId!==targetId||
+          progress.maxHp!==result.maxHpAfter||!Number.isSafeInteger(result.maxHpAfter)||result.maxHpAfter<1||
+          result.hpAfter!==Math.round(result.maxHpAfter*REVIVE_HP_RATIO)||
+          target.id!==targetId||!rescuer||rescuer.id!==rescuerId||!food||
+          !meal||typeof flat!=='number'||!Number.isSafeInteger(flat)||flat<=0||
+          vitals.get!==VitalsSystem.prototype.get||vitals.revive!==VitalsSystem.prototype.revive)return null;
+      const originalMeal=(f:FoodBuff)=>f.sourceItemId===meal.id&&f.key===`food_${meal.id}`&&
+        f.branch===meal.branch&&f.durationSec===meal.durationSec&&f.stacks===1&&
+        Number.isFinite(f.remainingSec)&&f.remainingSec>0&&f.remainingSec<=meal.durationSec&&f.statMods.hpFlat===flat;
+      const current=()=>this.physics===physics&&this.vitals===vitals&&this.frameCount===frame&&
+        this.playerIds.has(targetId)&&this.playerIds.has(rescuerId)&&
+        physics.bodies.get(targetId)===targetBody&&physics.bodies.get(rescuerId)===rescuerBody&&
+        vitals.get(targetId)===target&&vitals.get(rescuerId)===rescuer&&
+        target.hp===0&&target.downed&&target.hitCount===downingHitCount&&
+        Number.isFinite(rescuer.hp)&&rescuer.hp>0&&!rescuer.downed&&
+        this.downedStates.get(targetId)===ghost&&this.progresses.get(targetId)===progress&&
+        this.foodBuffs.get(targetId)===food&&food.some(originalMeal)&&food.every(f=>f.statMods.hpFlat===0||originalMeal(f));
+      if(!current())return null;
+      const ceiling=this.deriveMaxHp(targetId,progress.level);
+      if(ceiling===null||ceiling.actual===null||!Number.isSafeInteger(ceiling.actual)||
+          ceiling.actual!==ceiling.base||ceiling.base!==result.maxHpAfter+flat||
+          this.baseMaxHp.get(targetId)!==ceiling.base||target.maxHp!==ceiling.actual||!current())return null;
+      // The same old default 50%, rounding and protected duration; only the
+      // proven current maximum differs from the naked progression maximum.
+      return {...result,hpAfter:Math.round(ceiling.actual*REVIVE_HP_RATIO),maxHpAfter:ceiling.actual};
+    }catch{return null;}
+  }
+
   /**
    * 幽灵泡泡逐帧推进 + 队友触摸救援(task-44 接线)。
    *
@@ -5503,7 +5613,9 @@ export class WorldSim {
             continue;
           }
         }
-        this.lastRevive = out.result;
+        const result=flag===null?this.originalNativeTouchMealHalfHealth(
+          id,v,body,st,downingHitCount,bestId,bestBody,out.result)??out.result:out.result;
+        this.lastRevive = result;
         /* 复活落账:把 HP 写回 `vitals`(半血)并清掉倒地标记。
            这是「谁负责把状态机结果写回瞬时判定」的必要一步 ——
            不写回的话 `vitals.downed` 仍是 true,下一帧又会重建泡泡,
@@ -5515,7 +5627,7 @@ export class WorldSim {
            真正被受击判定读的是 `vitals.iframeSec`(见 vitals.ts:397)。
            实测(修前):复活后第 1 拳 `applied=14`(期望 0)⇒ **复活后零宽限无敌**。
            ⇒ 必须把结果里的秒数**转写进活的那一套**。 */
-        this.vitals.revive(id, out.result.hpAfter, out.result.invulnSec);
+        this.vitals.revive(id, result.hpAfter, result.invulnSec);
         this.downedStates.delete(id);
         continue;
       }
@@ -6707,7 +6819,24 @@ export class WorldSim {
       const s = slideMove(fromX, fromY, x, y, b.radius, b.z, (cx, cy) => this.cellView(cx, cy));
       b.x = s.x;
       b.y = s.y;
-      entered = this.emitRegionChange(playerId, fromX, fromY, s.x, s.y);
+      // G90's old same-region Step4 exception requires actual walking. An
+      // exact stationary or wholly blocked ordinary native foot isn't a walk;
+      // actual partial displacement and true crossings retain the old event.
+      let originalNoWalk = false;
+      if (s.x === fromX && s.y === fromY && ordinaryV1TimedSkillLifeWorlds.has(this) &&
+          ordinaryV1ProgressionRead.has(this) && originalOrdinarySpawnLightGrids.get(this) === this.grid &&
+          Object.getPrototypeOf(this) === WorldSim.prototype &&
+          this.applyPlayerMove === WorldSim.prototype.applyPlayerMove && this.roomId === 'play' &&
+          this.sizeCells === 512 && this.nativeObjAt !== null && b.id === playerId &&
+          this.playerIds.has(playerId) && this.physics.bodies.get(playerId) === b &&
+          b.radius === RADIUS_PLAYER && b.state === BodyState.NORMAL && b.carriedBy === null &&
+          b.carrying === null && b.vz === 0 && (z === undefined || z === b.z) &&
+          this.physics.groundZAt(fromX, fromY) === b.z) {
+        const life = this.vitals.get(playerId);
+        originalNoWalk = life !== null && life !== undefined && life.id === playerId &&
+          Number.isFinite(life.hp) && life.hp > 0 && life.downed === false;
+      }
+      entered = this.emitRegionChange(playerId, fromX, fromY, s.x, s.y, originalNoWalk);
       if (Math.abs(s.x - x) > 1e-6 || Math.abs(s.y - y) > 1e-6) {
         this.lastMoveRejection = 'BLOCKED';
         return false;
@@ -6860,8 +6989,8 @@ export class WorldSim {
     townRadius(): number;
     players(): readonly { id: string; x: number; y: number }[];
     blocked(x: number, y: number): boolean;
-    resourceAt?(x: number, y: number): number;
-    harvestCell?(x: number, y: number): { ok: true; objId: number } | { ok: false; reason?: string };
+    resourceAt?(x: number, y: number, protectKnownPlaced?: true): number;
+    harvestCell?(x: number, y: number, protectKnownPlaced?: true): { ok: true; objId: number } | { ok: false; reason?: string };
     recipes?(): readonly NpcRecipe[];
     foodValue?(itemId: number): number;
     mobsWithin?(x: number, y: number, maxDist: number): readonly HuntMobView[];
@@ -6904,13 +7033,16 @@ export class WorldSim {
       /* 只认「原生的自然资源」:`nativeAt` 要求这一格的物件 === 世界生成器摆的那一件,所以玩家 / 居民放的墙、
          换过 id 的格、没有原生地图的世界(`nativeObjAt === null`)都回 0;世界外由 `nativeAt` 自己挡。
          类别再收一道(与 `breakBlock` 的「原生非自然资源拆不掉」同一条规则):镇上的墙、家具、地标回 0。 */
-      resourceAt: (x, y) => {
+      resourceAt: (x, y, protectKnownPlaced) => {
         if (!this.nativeAt(x, y)) return 0;
         const obj = this.grid.objIdAt(Math.floor(x), Math.floor(y));
+        if(protectKnownPlaced===true&&this.isKnownOriginalPlayerPlacedForNearNpc(x,y))return 0;
         return CONTENT_ITEM_BY_ID.get(obj)?.category === ContentCategory.NATURAL ? obj : 0;
       },
       /* 不带 actorId:见本方法 docblock。只把 `ok` 与实际拆下的 obj id 交出去,不泄露采集乘子等玩家语义。 */
-      harvestCell: (x, y) => {
+      harvestCell: (x, y, protectKnownPlaced) => {
+        if(protectKnownPlaced===true&&this.isKnownOriginalPlayerPlacedForNearNpc(x,y))
+          return {ok:false,reason:'非原生自然资源'};
         const r = this.breakBlock(x, y);
         return r.ok ? { ok: true, objId: r.objId } : { ok: false, reason: r.reason };
       },
@@ -7533,6 +7665,126 @@ export class WorldSim {
     };
   }
 
+  /** Read the exact old BOSS_ALIVE refusal without calling summon or
+   * consuming an offering. Only the original retained paid meadow Bobo. */
+  readOriginalNativeBoboDuplicateOfferingRefusal(actorId:string):Readonly<{
+    reason:string;current:()=>boolean
+  }>|null {
+    try{
+      const {grid,physics,vitals,bossRaid:raid,altarList,frameCount:frame}=this,
+        timeline=this.ordinaryMeadowBoboWave;
+      if(Object.getPrototypeOf(this)!==WorldSim.prototype||Object.getPrototypeOf(raid)!==BossRaidRuntime.prototype||
+         raid.stateOf!==BossRaidRuntime.prototype.stateOf||raid.summon!==BossRaidRuntime.prototype.summon||
+         this.summonBoss!==WorldSim.prototype.summonBoss||this.useOffering!==WorldSim.prototype.useOffering||
+         this.useItem!==WorldSim.prototype.useItem||this.itemUseKind!==WorldSim.prototype.itemUseKind||
+         this.bodyStateOf!==WorldSim.prototype.bodyStateOf||this.nativeMeadowBoboFirstCourt!==WorldSim.prototype.nativeMeadowBoboFirstCourt||
+         this.nativeAt!==WorldSim.prototype.nativeAt||this.cellView!==WorldSim.prototype.cellView||vitals.get!==VitalsSystem.prototype.get||
+         Object.getPrototypeOf(timeline)!==OrdinaryMeadowBoboP1Timeline.prototype||
+         timeline.selected!==OrdinaryMeadowBoboP1Timeline.prototype.selected||
+         !Number.isSafeInteger(frame)||frame<0||!this.nativeMeadowBoboFirstCourt())return null;
+      const def=BOSS_LIST.find(b=>b.summonItem===734),body=physics.bodies.get(actorId),player=vitals.get(actorId);
+      if(!def||def.id!==BOBO_P1.boss||!body||body.id!==actorId||!player||player.id!==actorId||
+         ![body.x,body.y,body.z].every(Number.isFinite)||body.z!==BOBO_P1.deckZ)return null;
+      // Preserve the old first matching altar and distance before the
+      // runtime's first, non-mutating duplicate-state refusal.
+      const oldAltar=()=>altarList.find(a=>a.biome===def.biome&&
+        Math.hypot(body.x-a.x,body.y-a.y)<=WorldSim.ALTAR_USE_RADIUS);
+      const altar=oldAltar(),state=raid.stateOf(def.id);
+      if(!altar||altar.id!==BOBO_P1.altar||altar.x!==BOBO_P1.x||altar.y!==BOBO_P1.y||
+         !state||state.def!==def||state.bossId!==def.id||!timeline.selected(state)||
+         state.x!==altar.x||state.y!==altar.y||!Number.isFinite(state.hp)||state.hp<=0||
+         !Number.isFinite(state.maxHp)||state.maxHp<state.hp)return null;
+      const pose={x:body.x,y:body.y,z:body.z},hp=state.hp,maxHp=state.maxHp;
+      const current=()=>this.grid===grid&&this.physics===physics&&this.vitals===vitals&&this.bossRaid===raid&&
+        this.altarList===altarList&&this.ordinaryMeadowBoboWave===timeline&&this.frameCount===frame&&
+        raid.stateOf===BossRaidRuntime.prototype.stateOf&&raid.summon===BossRaidRuntime.prototype.summon&&
+        this.summonBoss===WorldSim.prototype.summonBoss&&this.useOffering===WorldSim.prototype.useOffering&&
+        this.nativeMeadowBoboFirstCourt()&&this.playerIds.has(actorId)&&physics.bodies.get(actorId)===body&&
+        vitals.get(actorId)===player&&Number.isFinite(player.hp)&&player.hp>0&&!player.downed&&
+        this.bodyStateOf(actorId)==='NORMAL'&&body.state==='NORMAL'&&body.carriedBy===null&&body.carrying===null&&
+        body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&oldAltar()===altar&&
+        altar.id===BOBO_P1.altar&&altar.x===BOBO_P1.x&&altar.y===BOBO_P1.y&&
+        raid.stateOf(def.id)===state&&state.def===def&&state.bossId===def.id&&timeline.selected(state)&&
+        state.x===altar.x&&state.y===altar.y&&state.hp===hp&&state.maxHp===maxHp;
+      return current()?Object.freeze({reason:'召唤被拒:它已经在场了',current}):null;
+    }catch{return null;}
+  }
+
+  /** Read only the old #733 pure out-of-range refusal for the same current
+   * original, distinct bodies. Missing source is not a refusal witness. */
+  readOriginalNativeFeatherRangeRefusal(actorId:string,targetId:string):string|null {
+    try{
+      if(!ordinaryV1TimedSkillLifeWorlds.has(this)||Object.getPrototypeOf(this)!==WorldSim.prototype||
+         this.roomId!=='play'||this.sizeCells!==512||!this.collisionOn||this.nativeObjAt===null||
+         actorId===targetId||this.itemUseKind!==WorldSim.prototype.itemUseKind||this.useItem!==WorldSim.prototype.useItem||
+         this.bodyStateOf!==WorldSim.prototype.bodyStateOf)return null;
+      const {physics,vitals,frameCount:frame}=this,a=physics.bodies.get(actorId),b=physics.bodies.get(targetId),
+        caster=vitals.get(actorId),target=vitals.get(targetId),ghost=this.downedStates.get(targetId),
+        progress=this.progresses.get(targetId);
+      if(!Number.isSafeInteger(frame)||frame<0||!a||!b||a===b||a.id!==actorId||b.id!==targetId||
+         !caster||!target||caster.id!==actorId||target.id!==targetId||!ghost||ghost.playerId!==targetId||
+         ghost.state!==BodyState.GHOST_BUBBLE||!progress||progress.playerId!==targetId||
+         vitals.get!==VitalsSystem.prototype.get||![a.x,a.y,a.z,b.x,b.y,b.z].every(Number.isFinite))return null;
+      const from={x:a.x,y:a.y,z:a.z},to={x:b.x,y:b.y,z:b.z},distance=Math.hypot(b.x-a.x,b.y-a.y);
+      if(!Number.isFinite(distance))return null;
+      const current=()=>this.physics===physics&&this.vitals===vitals&&this.frameCount===frame&&
+        this.playerIds.has(actorId)&&this.playerIds.has(targetId)&&physics.bodies.get(actorId)===a&&
+        physics.bodies.get(targetId)===b&&vitals.get(actorId)===caster&&vitals.get(targetId)===target&&
+        a.x===from.x&&a.y===from.y&&a.z===from.z&&b.x===to.x&&b.y===to.y&&b.z===to.z&&
+        Number.isFinite(caster.hp)&&caster.hp>0&&!caster.downed&&a.state==='NORMAL'&&
+        this.bodyStateOf(actorId)==='NORMAL'&&a.carriedBy===null&&a.carrying===null&&
+        target.hp===0&&target.downed&&this.bodyStateOf(targetId)==='GHOST_BUBBLE'&&
+        this.downedStates.get(targetId)===ghost&&ghost.state===BodyState.GHOST_BUBBLE&&this.progresses.get(targetId)===progress;
+      if(!current())return null;
+      // The original pure function owns distance and refusal precedence.
+      // A confirmed current GHOST_BUBBLE can be refused here only for range.
+      const out=featherRevive({downed:ghost,casterId:actorId,distance,progress});
+      return !out.revived&&out.result===null&&out.downed===ghost&&current()?out.reason:null;
+    }catch{return null;}
+  }
+
+  /** The old #733 already succeeded. Only a known current ordinary recipient's
+   * original #602 ceiling may supply its full-health amount, never eligibility. */
+  private originalNativeFeatherFullHealth(actorId:string,targetId:string,
+      casterBody:DynamicBody|undefined,targetBody:DynamicBody|undefined,
+      ghost:DownedState,result:ReviveResult):number|null{
+    try{
+      if(!ordinaryV1TimedSkillLifeWorlds.has(this)||Object.getPrototypeOf(this)!==WorldSim.prototype||
+          this.roomId!=='play'||this.sizeCells!==512||!this.collisionOn||this.nativeObjAt===null||
+          this.itemUseKind!==WorldSim.prototype.itemUseKind||this.useItem!==WorldSim.prototype.useItem||
+          actorId===targetId||!casterBody||!targetBody||casterBody===targetBody||
+          casterBody.id!==actorId||targetBody.id!==targetId||result.playerId!==targetId||
+          ghost.playerId!==targetId||ghost.state!==BodyState.GHOST_BUBBLE||
+          ![casterBody.x,casterBody.y,casterBody.z,targetBody.x,targetBody.y,targetBody.z].every(Number.isFinite))return null;
+      const {physics,vitals,frameCount:frame}=this,progress=this.progresses.get(targetId),
+        target=vitals.get(targetId),caster=vitals.get(actorId),food=this.foodBuffs.get(targetId),
+        meal=FOOD_BY_ID.get(602),flat=meal?.statMods.hpFlat;
+      if(!Number.isSafeInteger(frame)||frame<0||!progress||progress.playerId!==targetId||
+          progress.maxHp!==result.maxHpAfter||result.hpAfter!==result.maxHpAfter||
+          !Number.isSafeInteger(result.maxHpAfter)||result.maxHpAfter<1||
+          !target||target.id!==targetId||!caster||caster.id!==actorId||!food||
+          !meal||typeof flat!=='number'||!Number.isSafeInteger(flat)||flat<=0||
+          vitals.get!==VitalsSystem.prototype.get||vitals.revive!==VitalsSystem.prototype.revive)return null;
+      const originalMeal=(f:FoodBuff)=>f.sourceItemId===meal.id&&f.key===`food_${meal.id}`&&
+        f.branch===meal.branch&&f.durationSec===meal.durationSec&&f.stacks===1&&
+        Number.isFinite(f.remainingSec)&&f.remainingSec>0&&f.remainingSec<=meal.durationSec&&f.statMods.hpFlat===flat;
+      const current=()=>this.physics===physics&&this.vitals===vitals&&this.frameCount===frame&&
+        this.playerIds.has(actorId)&&this.playerIds.has(targetId)&&
+        physics.bodies.get(actorId)===casterBody&&physics.bodies.get(targetId)===targetBody&&
+        vitals.get(actorId)===caster&&vitals.get(targetId)===target&&
+        Number.isFinite(caster.hp)&&caster.hp>0&&!caster.downed&&target.hp===0&&target.downed&&
+        this.downedStates.get(targetId)===ghost&&this.progresses.get(targetId)===progress&&
+        this.foodBuffs.get(targetId)===food&&food.some(originalMeal)&&food.every(f=>f.statMods.hpFlat===0||originalMeal(f));
+      if(!current())return null;
+      const ceiling=this.deriveMaxHp(targetId,progress.level);
+      // Only a stable already-projected original +HP food ceiling; no extra
+      // max-HP write or stale room multiplier is needed for this correction.
+      return ceiling!==null&&ceiling.actual!==null&&Number.isSafeInteger(ceiling.actual)&&
+        ceiling.actual===ceiling.base&&ceiling.base===result.maxHpAfter+flat&&
+        this.baseMaxHp.get(targetId)===ceiling.base&&target.maxHp===ceiling.actual&&current()?ceiling.actual:null;
+    }catch{return null;}
+  }
+
   /**
    * `USE_ITEM` 的世界侧落点:按 `itemId` + **目标类型**分派四种语义。
    *
@@ -7590,15 +7842,18 @@ export class WorldSim {
       if (!out.revived || out.result === null) {
         return { applied: false, consume: false, reason: out.reason };
       }
-      this.lastRevive = out.result;
+      const full=itemId===WorldSim.FEATHER_PEN_ITEM_ID?
+        this.originalNativeFeatherFullHealth(actorId,targetId,a,b,d,out.result):null;
+      const result=full===null?out.result:{...out.result,hpAfter:full,maxHpAfter:full};
+      this.lastRevive = result;
       /* 写回**活的那一套**:受击判定读的是 `vitals.iframeSec`,不是 `DownedState.invulnSec`
          (与 `tickDowned` 里 task-64 那条注释同源)。 */
-      this.vitals.revive(targetId, out.result.hpAfter, out.result.invulnSec);
+      this.vitals.revive(targetId, result.hpAfter, result.invulnSec);
       this.downedStates.delete(targetId);
       return {
         applied: true, consume: true, reason: 'ok',
         effect: {
-          itemId, targetId, hpAfter: out.result.hpAfter, invulnSec: out.result.invulnSec,
+          itemId, targetId, hpAfter: result.hpAfter, invulnSec: result.invulnSec,
         },
       };
     }
@@ -10055,6 +10310,7 @@ export class WorldSim {
       this.skillTickQueue=this.skillTickQueue.filter(t=>t.ordinaryLife===undefined);
     // Legacy wire/behavior survives rebuild, but old native proofs never cross world generations.
     this.npcLiveWorldPorts = new WeakSet<object>();
+    this.originalNearNpcPlayerPlacedObjects=undefined;
     this.npcLiveAttachment = { afterFrame: this.frameCount };
     this.npcLiveFrame = -1;
     /* 1 随机流:两条**一起**换 —— `rng` / `combatRng` 分离的不变量不能因为重置
@@ -10895,6 +11151,60 @@ export class WorldSim {
     return occupied?.length===1&&occupied[0]?.mobId===life.def.id;
   }
 
+  /** The host only offers the same successful stock PangolinAi beat in
+   * which its old positive stun branch ran and no species attack was made.
+   * Bind that exact generic geometry to this original native arena/life. */
+  private noteOriginalNativePangolinStunFallback(life:MobRuntime,w:WarnGeom):void{
+    try{
+      const {grid,mobHost,physics,campList,campSeats,aoi,frameCount:frame}=this,window=this.originalNativeSlimeBerryFrame;
+      if(!window||window.frame!==frame||window.grid!==grid||window.physics!==physics||window.host!==mobHost||
+          Object.getPrototypeOf(this)!==WorldSim.prototype||Object.getPrototypeOf(mobHost)!==MobHost.prototype||
+          mobHost.tickMobs!==MobHost.prototype.tickMobs||mobHost.runtimeOf!==MobHost.prototype.runtimeOf||
+          !this.isOriginalNativeSlimeBerryWorld()||!campList||campSeats.length!==campList.length||
+          !Number.isSafeInteger(frame)||frame<0||!tickDueAtRate(frame,MOB_AI_RATE_HZ)||
+          life.def.id!=='mob_pangolin'||life.def.biome!=='OASIS'||life.def.behavior!==MobBehavior.MISCHIEVOUS||
+          mobDefOf(life.id)!==life.def||life.fsm.id!==life.id||life.fsm.homing||
+          life.warns.length!==1||life.warns[0]!==w||w.kind!==WarnShape.CIRCLE||w.radius!==1.5)return;
+      const body=physics.bodies.get(life.id),fsm=life.fsm,cast=fsm.telegraph,stunAfter=life.mem.stunSec;
+      if(!body||body.id!==life.id||!cast||cast.geom!==w||!cast.fired||!cast.resolved||
+          !Number.isFinite(stunAfter)||life.mem.rolling!==0||
+          ![life.x,life.y,life.z,body.x,body.y,body.z].every(Number.isFinite))return;
+      const places=campList.flatMap((camp,i)=>camp.id.startsWith('camp_oasis_')&&camp.region==='oasis'&&
+        camp.biome==='OASIS'&&(camp.tier===1||camp.tier===2)&&camp.x===life.anchorX&&camp.y===life.anchorY?[i]:[]);
+      if(places.length!==1)return;
+      const index=places[0]!,camp=campList[index]!,seats=campSeats[index],
+        own=seats?.filter(seat=>seat.id===life.id),seat=own?.[0];
+      if(!seats||own?.length!==1||!seat||seat.mobId!==life.def.id)return;
+      const current=()=>this.frameCount===frame&&this.grid===grid&&this.physics===physics&&this.mobHost===mobHost&&
+        this.aoi===aoi&&this.isOriginalNativeSlimeBerryWorld()&&this.campList===campList&&this.campSeats===campSeats&&
+        campList[index]===camp&&campSeats[index]===seats&&seats.includes(seat)&&seat.id===life.id&&seat.mobId===life.def.id&&
+        seats.filter(other=>other.id===life.id).length===1&&
+        campSeats.every((group,i)=>i===index||!group.some(other=>other.id===life.id))&&
+        life.anchorX===camp.x&&life.anchorY===camp.y&&life.fsm===fsm&&fsm.homeX===camp.x&&fsm.homeY===camp.y&&
+        fsm.leash===camp.leash&&!fsm.homing&&fsm.telegraph===cast&&cast.geom===w&&cast.fired&&cast.resolved&&
+        life.warns.length===1&&life.warns[0]===w&&life.mem.stunSec===stunAfter&&life.mem.rolling===0&&
+        life.alive&&Number.isFinite(life.hp)&&life.hp>0&&this.mobBiome.get(life.id)==='OASIS'&&
+        aoi.activeMobs.has(life.id)&&!this.playerIds.has(life.id)&&
+        mobHost.runtimeOf===MobHost.prototype.runtimeOf&&mobHost.runtimeOf(life.id)===life&&
+        physics.bodies.get(life.id)===body&&mobDefOf(life.id)===life.def&&
+        [life.x,life.y,life.z,body.x,body.y,body.z].every(Number.isFinite)&&
+        this.regionLookup(Math.floor(life.x),Math.floor(life.y))==='oasis'&&
+        this.mobPlayers.some(p=>!p.afk&&this.playerIds.has(p.id)&&Number.isFinite(p.x)&&Number.isFinite(p.y));
+      if(current()&&this.originalNativeSlimeBerryFrame===window)
+        this.originalNativePangolinStunFallbacks.set(w,{life,current:()=>current()&&
+          Math.abs(body.x-life.x)<=1e-6&&Math.abs(body.y-life.y)<=1e-6});
+    }catch{/* Unknown source leaves the original strike path alone. */}
+  }
+
+  /** Consume only the same current native stock stun beat; the original
+   * species wall-impact event is collected through the unchanged path. */
+  private consumeOriginalNativePangolinStunFallback(life:MobRuntime,w:WarnGeom):boolean{
+    const proof=this.originalNativePangolinStunFallbacks.get(w);
+    if(!proof||proof.life!==life)return false;
+    this.originalNativePangolinStunFallbacks.delete(w);
+    try{return proof.current();}catch{return false;}
+  }
+
   /** The original GingerImp is fleeing during its authored escape. Keep the
    * real FSM cast/cooldown and all species actions; its same resolved generic
    * fallback while actually fleeing is not a damaging species attack. */
@@ -11138,7 +11448,8 @@ export class WorldSim {
       const rt = this.mobHost.runtimeOf(t.id);
       if (!rt || !rt.alive) continue;
       for (const w of t.warns) {
-        if (this.isOriginalValleySquirrelFallback(rt,w)||this.isOriginalDessertGingerEscapeFallback(rt,w)) continue;
+        if (this.isOriginalValleySquirrelFallback(rt,w)||this.isOriginalDessertGingerEscapeFallback(rt,w)||
+            this.consumeOriginalNativePangolinStunFallback(rt,w)) continue;
         const serial=originalCrabPinchSerial(rt,w);
         const crab=serial===null?null:this.originalValleyCrabBody(rt);
         if(serial!==null&&crab!==null&&this.rememberOriginalValleyCrabPinch(rt,crab,w,serial))
@@ -12984,8 +13295,8 @@ export class WorldSim {
   }
 
   /** 给 `SpawnWorld` 用的适配器,把 WorldGrid 的格查询转成刷怪层要的语义。 */
-  private spawnWorld(): SpawnWorld {
-    return {
+  private spawnWorld(originalCampGridCenter=false): SpawnWorld {
+    const port:SpawnWorld = {
       objAt: (x: number, y: number) => this.grid.objIdAt(x, y),
       floorAt: (x: number, y: number) => this.grid.floorIdAt(x, y),
       blocked: (x: number, y: number) => {
@@ -13005,6 +13316,27 @@ export class WorldSim {
          没给房间号(空串)⇒ `spawner` 退回默认常量,与历史逐字一致。 */
       roomId: () => this.roomId,
     };
+    const grid=this.grid;
+    if(originalCampGridCenter&&originalOrdinarySpawnLightGrids.get(this)===grid&&
+       this.roomId==='play'&&this.sizeCells===512&&this.collisionOn&&this.nativeObjAt!==null&&this.campList!==null){
+      // Actual camp centers are (cx+0.5,cy+0.5); the old light query
+      // rounded them into the next cell. Confirm the same present page
+      // before choosing its integer grid coordinate, never a missing tile.
+      bindOriginalCenteredSpawnLightRead(port,(x,y)=>{
+        if(this.grid!==grid||originalOrdinarySpawnLightGrids.get(this)!==grid||
+           !Number.isSafeInteger(x)||!Number.isSafeInteger(y)||!this.inWorld(x,y)||
+           Object.getPrototypeOf(grid)!==WorldGrid.prototype||grid.getChunk!==WorldGrid.prototype.getChunk||
+           grid.cellAt!==WorldGrid.prototype.cellAt||grid.floorIdAt!==WorldGrid.prototype.floorIdAt||
+           grid.floorSlotAt!==WorldGrid.prototype.floorSlotAt||grid.objIdAt!==WorldGrid.prototype.objIdAt)return false;
+        const cx=Math.floor(x/CHUNK_W),cy=Math.floor(y/CHUNK_W),chunk=grid.getChunk(cx,cy);
+        if(!chunk||Object.getPrototypeOf(chunk)!==Chunk.prototype||chunk.cx!==cx||chunk.cy!==cy||
+           !(chunk.cells instanceof Uint32Array)||chunk.cells.length!==CHUNK_W*CHUNK_W)return false;
+        const at=(y-cy*CHUNK_W)*CHUNK_W+x-cx*CHUNK_W,packed=chunk.cells[at];
+        return Number.isSafeInteger(packed)&&grid.cellAt(x,y)===packed&&
+          this.grid===grid&&grid.getChunk(cx,cy)===chunk&&chunk.cells[at]===packed;
+      });
+    }
+    return port;
   }
 
   /**
@@ -13235,7 +13567,7 @@ export class WorldSim {
     const camps = this.campList;
     if (camps === null) return 0;
     const pts = this.playerPoints();
-    const world = this.spawnWorld();
+    const world = this.spawnWorld(true);
     const retryDelay = secondsToTicks(CAMP_RESPAWN_SEC);
     let spawned = 0;
     camps.forEach((camp, ci) => {

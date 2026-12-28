@@ -40,6 +40,7 @@ import { ALTAR_PLACES, ALTAR_USE_RANGE, type AltarPlace } from './stage/altar_of
 import { describeAttackFeedback, describeAttackSent } from './net/attack_feedback.ts';
 import { createFirstPickTrail } from './ui/first_pick_trail.ts';
 import { createGameHud, isPhoneSelfMealId, samePhoneTeaPaint, type GameHudOfferPrompt, type GameHudTalkPrompt, type GameHudView, type PhoneSelfMealId, type PhoneTeaPaint } from './ui/game_hud.ts';
+import type { GameHudPrankPrompt } from './ui/game_hud.ts';
 import { MOB_BY_ID } from '../../shared/constants/mobs.ts';
 import { ITEM_BY_ID } from '../../shared/constants/items.ts';
 /* NPC 表的**线上形状** —— 与 `boot.setNpcs` 的入参是同一个类型(共享协议层)。 */
@@ -244,6 +245,8 @@ function main(): void {
     listed(rows: readonly BountyRowView[], knownList: boolean): void;
     facts(npcId: string): ReturnType<typeof bountyFactsOf>;
     applied(questId: string, npcId: string): void;
+    sendOwnTurnIn(questId:string,send:()=>boolean):boolean;
+    rejectedOwnTurnIn(held:boolean):void;
   } | undefined;
   let retireDesktopCraft: ((welcomed: boolean) => void) | undefined;
   let desktopCraftWelcome: Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }> | null = null;
@@ -378,6 +381,8 @@ function main(): void {
   let bag: { id: number; count: number }[] = [];
   let bagCapacity = 0;
   let bagFromServer = false;
+  // Actual raw current own inventory for the named prank card and the original physical feed key, not an estimated receipt count.
+  let rawOwnActionBag: Readonly<{ welcome: object; bag: typeof bag }> | null = null;
   /**
    * ★ 第七轮审计 P2:动作键守卫(搜索框里打字时让路)。
    * 每次按键前用 `handle.textInputActive()` 同步一次 —— 那一头是 `boot.ts` 的 `searchMode`。
@@ -402,8 +407,31 @@ function main(): void {
   const actionEntry = new ActionEntry({
     ...nativeActionPorts,
     sendAction: (intent) => intent.action === 'SLEEP' && phoneRest !== undefined
-      ? phoneRest.passSleepSend(() => nativeActionPorts.sendAction(intent)) : nativeActionPorts.sendAction(intent),
+      ? phoneRest.passSleepSend(() => nativeActionPorts.sendAction(intent))
+      : intent.action==='BOUNTY_BOARD'&&intent.op==='TURN_IN'&&typeof intent.questId==='string'&&
+        coarsePointer&&touchBountyFrames!==undefined
+        ? touchBountyFrames.sendOwnTurnIn(intent.questId,()=>nativeActionPorts.sendAction(intent))
+        : nativeActionPorts.sendAction(intent),
     gatherViewBlock: ({ x, y }) => gatherViewBlockAt(x, y),
+    seedSowViewBlock: ({ x, y, itemId }) => {
+      // Only the original seed form selected by key 4: the content-table
+      // markers are the same ones used by the existing phone sow button.
+      if (typeof itemId !== 'number' || !/播种|耕种/.test(ITEM_BY_ID.get(itemId)?.note ?? '')) return null;
+      const current = session;
+      if (current?.state !== 'live') return null; // Keep the old not-connected outcome.
+      if (!current.ordinaryActionViewReady || !seeded || handle.store.authorityStale) {
+        return '播种：等本次连接的位置和背包同步后再试';
+      }
+      const foot = authoritativeCenter();
+      const target = cellUnder(predictor.pos);
+      const own = foot === null ? null : cellUnder(foot);
+      // Use the same current foot agreement as the old phone action. The
+      // server still owns soil, inventory, permission and placement rules.
+      if (own === null || own.x !== target.x || own.y !== target.y || x !== target.x || y !== target.y) {
+        return '播种：先在要种的耕地上站稳';
+      }
+      return null;
+    },
     alchemySendGate: (request) => phoneAlchemySendGate?.(request) ?? null,
   }, () => ({ mainlineStep: mainlineView?.step, isTool: toolFlagOf, craftProductName }));
   const actionBinding = createActionBinding({
@@ -456,6 +484,29 @@ function main(): void {
         const me = predictor.pos;
         const w = nearestWildlife(me);
         return { op: 'FEED', petId: w?.id, mobId: w?.mobId, itemId: lastItemId };
+      },
+      physicalFeedViewBlock: (input) => {
+        const current = session, welcome = desktopCraftWelcome, proof = rawOwnActionBag;
+        if (current?.state !== 'live') return null; // Keep the ordinary not-connected outcome.
+        if (welcome === null || proof === null || proof.welcome !== welcome || proof.bag !== bag ||
+            current.store !== handle.store || !current.ordinaryActionViewReady || !current.connectionTerrain.ready ||
+            handle.store.authorityStale || !seeded || welcome.session !== current || welcome.epoch !== current.epoch ||
+            welcome.roomId !== handle.store.state.roomId || welcome.actorId !== playerId ||
+            welcome.actorId !== handle.store.localPlayerId) return '投喂：等本次连接的位置和背包同步后再试';
+        if (input.itemId !== lastItemId || !bag.some((b) => b.id === input.itemId && Number.isSafeInteger(b.count) && b.count > 0)) {
+          return '投喂：先选当前背包里的物品';
+        }
+        const own = authoritativeCenter(), pose = predictor.pos;
+        if (own === null || ![own.x, own.y, pose.x, pose.y].every(Number.isFinite)) return '投喂：等本人位置同步后再试';
+        const near = nearestWildlife(own), predicted = nearestWildlife(pose);
+        // PLAY's key 1 names the nearest actual instance, not a different
+        // animal chosen from retained authority or a diverging predicted foot.
+        if (near === null || predicted === null || ![near.d, predicted.d].every(Number.isFinite) ||
+            input.petId !== near.id || input.petId !== predicted.id || input.mobId !== near.mobId || input.mobId !== predicted.mobId ||
+            handle.store.state.wildlife.filter((w) => w.id === near.id).length !== 1) {
+          return '投喂：等当前最近的生物明确后再试';
+        }
+        return null; // No new distance, food, taming or server permission rule.
       },
       buyItem: () => ({ itemId: lastItemId, qty: 1 }),
       useAlchemyFurnace: () => ({ itemId: lastItemId }),
@@ -770,6 +821,9 @@ function main(): void {
             .sort((a, b) => a.id - b.id);
           bagCapacity = inv.capacity;
           bagFromServer = true;
+          const rawWelcome = desktopCraftWelcome;
+          rawOwnActionBag = rawWelcome !== null && parseOwnInventory(inv.items, inv.capacity, inv.names) !== null
+            ? Object.freeze({ welcome: rawWelcome, bag }) : null;
           haveDetail = Object.fromEntries(bag.map((b) => [String(b.id), b.count]));
           if (!bag.some((b) => b.id === lastItemId)) lastItemId = bag[0]?.id ?? 0;
           /* 服务端补发的奇物名字表(只含背包里的奇物);`alchemyPanel` 在下面才创建,背包帧是异步到的,那时早已初始化。 */
@@ -785,6 +839,14 @@ function main(): void {
               ((r.action === 'BOUNTY_BOARD' && r.reason === 'BOUNTY_TURN_IN_FAILED') ||
                r.reason === '本人悬赏付款结果待核，不要重做')) {
             touchBountyFrames?.listed([], false);
+          }
+          // The same actual old no-redo refusal must retire a phone's
+          // actionable own row, not just desktop facts. Do not infer a
+          // settlement or correlate an arbitrary denied action.
+          if(coarsePointer&&r.ok===false&&r.kind==='INVALID'){
+            if(r.reason==='本人悬赏付款结果待核，不要重做')touchBountyFrames?.rejectedOwnTurnIn(true);
+            else if(r.action==='BOUNTY_BOARD'&&r.reason==='BOUNTY_TURN_IN_FAILED')
+              touchBountyFrames?.rejectedOwnTurnIn(false);
           }
           if (r.action==='CRAFT' && r.effect?.worksiteOp===ORIGINAL_TOAST_RELIGHT) {
             const pending=pendingOriginalOvenRelight, effect=r.effect;
@@ -1149,11 +1211,42 @@ function main(): void {
     const proof = session?.npcActionView;
     return proof != null && proof.npcs === npcList ? proof.welcome : null;
   };
-  const touchPromptToPaint = (): Pick<GameHudView, 'prompt' | 'talkPrompt'> => {
+  // The original prank card names a particular player and toy. Current accepted
+  // WELCOME, own FULL and native inventory are display evidence, not game permission.
+  const currentPrankBag = (target: Extract<PromptAction, {kind:'prank'}>['target']): object | null => {
+    const current = session, welcome = desktopCraftWelcome, proof = rawOwnActionBag;
+    if (current === null || welcome === null || proof === null || proof.welcome !== welcome || proof.bag !== bag ||
+        current.store !== handle.store || current.state !== 'live' || !current.ordinaryActionViewReady ||
+        !current.connectionTerrain.ready || handle.store.authorityStale || welcome.session !== current ||
+        welcome.epoch !== current.epoch || welcome.roomId !== handle.store.state.roomId ||
+        welcome.actorId !== playerId || welcome.actorId !== handle.store.localPlayerId ||
+        target.id === '' || target.id === welcome.actorId || target.toyId !== lastItemId ||
+        !bag.some((b) => b.id === target.toyId && Number.isSafeInteger(b.count) && b.count > 0) ||
+        handle.store.state.players.filter((p) => p.id === target.id).length !== 1) return null;
+    return proof;
+  };
+  const touchPromptToPaint = (): Pick<GameHudView, 'prompt' | 'talkPrompt' | 'prankPrompt'> => {
     const { text, action } = promptNow();
+    if (session !== null && action.kind === 'prank') {
+      const target = action.target;
+      // Keep the marker even while current proof is missing, so this painted
+      // card can't later fall through to another action.
+      return { prompt: text, prankPrompt: { text, targetId: target.id, toyId: target.toyId, bag: currentPrankBag(target) } };
+    }
     return action.kind === 'talk'
       ? { prompt: text, talkPrompt: { text, npcId: action.npcId, welcome: npcPromptWelcome() } }
       : { prompt: text };
+  };
+  const guardPaintedPrank = (painted: GameHudPrankPrompt | null, next: PromptDecision): boolean => {
+    if (painted === null && next.action.kind !== 'prank') return false;
+    if (next.action.kind === 'prank' && painted !== null && painted.bag !== null &&
+        painted.bag === currentPrankBag(next.action.target) && painted.text === next.text &&
+        painted.targetId === next.action.target.id && painted.toyId === next.action.target.toyId) {
+      performPrompt(next.action);
+    }
+    // An old prank becoming some other action, or another card becoming a prank,
+    // isn't this player's click on the named toy and person. Wait for the normal paint.
+    return true;
   };
   const guardTouchedNpc = (painted: GameHudTalkPrompt | null, next: PromptDecision): boolean => {
     if (painted === null && next.action.kind !== 'talk') return false;
@@ -1372,8 +1465,9 @@ function main(): void {
     readPhoneRest: () => phoneRest?.read() ?? null,
     onPhoneRest: (paint) => phoneRest?.activate(paint),
     onPrompt: () => { performPrompt(promptNow().action); },
-    onGuardedPrompt: (offer, talk) => {
+    onGuardedPrompt: (offer, talk, prank) => {
       const next = promptNow();
+      if (session !== null && guardPaintedPrank(prank ?? null, next)) return true;
       return guardJellyOfferTap(offer, next) || ((coarsePointer || session !== null) && guardTouchedNpc(talk ?? null, next));
     },
     onSelectItem: (id) => { tapPlaceMode = nextPlaceMode(tapPlaceMode, lastItemId, id); lastItemId = id; },
@@ -1423,11 +1517,24 @@ function main(): void {
       onDismantle: () => {
         if (handle.textInputActive()) return;
         const spec = ACTION_KEYS.e!;
+        const current = session, owner = desktopCraftWelcome;
+        if (current?.state !== 'live') { lastAction = `${spec.label} ✗ 未联机`; return; }
+        // A welcome may leave the preceding connection's actor and terrain
+        // on screen. Only the current acknowledged own FULL may choose the
+        // front cell for this destructive action; no bag or new reach policy.
+        if (owner === null || owner.session !== current || owner.epoch !== current.epoch ||
+            owner.roomId !== handle.store.state.roomId || owner.actorId !== playerId ||
+            owner.actorId !== handle.store.localPlayerId || current.store !== handle.store ||
+            !current.connectionTerrain.ready || handle.store.authorityStale) {
+          lastAction = `${spec.label} ✗ 本次连接的人物位置尚未同步，请稍后再点`;
+          return;
+        }
         const me = authoritativeCenter();
-        if (session?.state !== 'live') { lastAction = `${spec.label} ✗ 未联机`; return; }
-        if (!me) { lastAction = `${spec.label} ✗ 快照里还没有自己`; return; }
+        if (!me || !Number.isFinite(me.x) || !Number.isFinite(me.y)) {
+          lastAction = `${spec.label} ✗ 快照里还没有自己`; return;
+        }
         const cell = cellInFront(me, facing);
-        const sent = session.sendAction({ action: spec.action, x: cell.x, y: cell.y });
+        const sent = current.sendAction({ action: spec.action, x: cell.x, y: cell.y });
         lastAction = sent
           ? `${spec.label} → 格(${cell.x},${cell.y}) 朝向 ${facingLabel(facing)}`
           : `${spec.label} ✗ 未发送`;
@@ -1719,8 +1826,11 @@ function main(): void {
     : touchBountyFrames.facts(npcId));
   if (session !== null) {
     type BountyWelcome = Readonly<{ session: SessionHandle; epoch: number; roomId: string; actorId: string }>;
-    let ownList: Readonly<{ owner: BountyWelcome; rows: readonly BountyRowView[] }> | null = null;
+    type OwnBountyList=Readonly<{owner:BountyWelcome;rows:readonly BountyRowView[]}>;
+    let ownList:OwnBountyList|null=null;
     let ownBag: Readonly<{ owner: BountyWelcome; counts: ReadonlyMap<number, number> }> | null = null;
+    type OwnTurnInSource=Readonly<{owner:BountyWelcome;questId:string;npcId:string;itemId:number;need:number;tick:number}>;
+    let ownTurnIn:OwnTurnInSource|null=null;
     const ownerNow = (): BountyWelcome | null => {
       const current = session, owner = desktopCraftWelcome;
       // LIST and inventory have no welcome tag. Never relabel an older
@@ -1729,6 +1839,32 @@ function main(): void {
         craftLabelLink?.firstWelcome === owner && owner.session === current && owner.epoch === current.epoch &&
         owner.actorId === handle.store.localPlayerId ? owner : null;
     };
+    // No new request ref is on this old wire. Retain only a positively
+    // sent, manual own delivery on the current first physical welcome;
+    // unknown results invalidate its old view, never prove a settlement.
+    // The server's exact actor-wide payment hold is also authoritative
+    // when the current owned LIST is temporarily missing its bag/pose.
+    // This local retirement is not an authorization or payment read.
+    const heldOwnList=()=>{
+      const current=session,owner=desktopCraftWelcome,list=ownList,state=handle.store.state,tick=state.meta.tick;
+      return owner!==null&&current?.state==='live'&&craftLabelLink?.firstWelcome===owner&&owner.session===current&&
+        owner.epoch===current.epoch&&owner.actorId===handle.store.localPlayerId&&owner.roomId===state.roomId&&
+        list?.owner===owner&&Number.isSafeInteger(tick)&&tick>=0?{owner,list,tick}:null;
+    };
+    const ownCurrent=()=>{
+      const owner=ownerNow(),list=ownList,bag=ownBag,state=handle.store.state,tick=state.meta.tick;
+      return owner!==null&&owner.session.ordinaryActionViewReady===true&&owner.roomId===state.roomId&&
+        list?.owner===owner&&bag?.owner===owner&&Number.isSafeInteger(tick)&&tick>=0
+        ? {owner,list,bag,tick}:null;
+    };
+    const ownRow=(list:OwnBountyList,questId:string)=>{
+      const candidates=list.rows.filter(row=>row.questId===questId);
+      const row=candidates.length===1?candidates[0]:undefined;
+      return row?.mine===true&&row.npcId!==''&&Number.isSafeInteger(row.itemId)&&row.itemId>0&&
+        Number.isSafeInteger(row.need)&&row.need>0?row:null;
+    };
+    const sameDelivery=(row:BountyRowView|null,s:OwnTurnInSource)=>row!==null&&
+      row.questId===s.questId&&row.npcId===s.npcId&&row.itemId===s.itemId&&row.need===s.need;
     const inventoryOn = (items: unknown): ReadonlyMap<number, number> | null => {
       if (items === null || typeof items !== 'object' || Array.isArray(items)) return null;
       const counts = new Map<number, number>();
@@ -1754,6 +1890,7 @@ function main(): void {
       retire() {
         ownList = null;
         ownBag = null;
+        ownTurnIn=null;
         if (coarsePointer) bountyPanel.refreshOwnMaterials();
       },
       inventory(items) {
@@ -1764,9 +1901,47 @@ function main(): void {
       listed(rows, knownList) {
         const owner = knownList ? ownerNow() : null;
         ownList = owner === null ? null : { owner, rows };
+        if(ownTurnIn!==null&&(ownList===null||ownList.owner!==ownTurnIn.owner||
+            !sameDelivery(ownRow(ownList,ownTurnIn.questId),ownTurnIn)))ownTurnIn=null;
         if (coarsePointer) bountyPanel.setRows(ownList?.rows ?? []);
       },
+      sendOwnTurnIn(questId,send) {
+        const view=ownCurrent(),row=view===null?null:ownRow(view.list,questId);
+        const source=view!==null&&row!==null&&Number.isFinite(row.leftMs)&&row.leftMs>0&&
+          (view.bag.counts.get(row.itemId)??0)>=row.need
+          ? Object.freeze({owner:view.owner,questId:row.questId,npcId:row.npcId,itemId:row.itemId,need:row.need,tick:view.tick}):null;
+        const sent=send();
+        if(sent){
+          const after=ownCurrent();
+          // Sending two different untagged deliveries cannot establish
+          // which is the later failed turn-in. Never invent a wire ref.
+          ownTurnIn=source!==null&&after!==null&&after.owner===source.owner&&after.tick===source.tick&&
+            sameDelivery(ownRow(after.list,source.questId),source)&&
+            (ownTurnIn===null||ownTurnIn.owner===source.owner&&sameDelivery(row,ownTurnIn))?source:null;
+        }
+        return sent;
+      },
+      rejectedOwnTurnIn(held) {
+        const view=held?heldOwnList():ownCurrent(),sent=ownTurnIn;
+        if(view===null)return;
+        // The explicit native hold is already a current actor-wide refusal
+        // of all actions; it has no particular quest ref, nor does retiring
+        // this exact owned LIST require the bag/pose to be freshly ready.
+        // For TURN_IN_FAILED, corroborate the still-listed exact own
+        // delivery actually sent on this owner.
+        const matched=held?true:
+          sent!==null&&sent.owner===view.owner&&view.tick>=sent.tick&&
+            sameDelivery(ownRow(view.list,sent.questId),sent);
+        if(!matched)return;
+        ownTurnIn=null;
+        ownList=null;
+        // The real bag and old LIST decoding/polling/refresh rules stay.
+        // No new request, hold or retry is introduced here.
+        bountyPanel.refreshOwnMaterials();
+      },
       applied(questId, npcId) {
+        if(ownTurnIn!==null&&ownTurnIn.owner===ownerNow()&&ownTurnIn.questId===questId&&ownTurnIn.npcId===npcId)
+          ownTurnIn=null;
         const list = ownList;
         if (list === null || list.owner !== ownerNow() ||
             !list.rows.some((row) => row.questId === questId && row.npcId === npcId)) return;
@@ -3080,6 +3255,9 @@ function main(): void {
         /* ★ WS-FND-166:触摸条**高亮当前面板**(玩家一眼看出按哪个会关掉)。
            值就是 `UiPanel` 的字符串词表 —— 这里不另做映射,避免第二份对照表。 */
         touchBar.setActivePanel(typeof panel === 'string' ? (panel as UiPanel) : UiPanel.NONE);
+        /* ★ WS-FND-906:手机上背包摊开时,右侧动作钮和快捷栏压着格子 ⇒ 让开(样式在 `index.html`)。
+           开关背包的钮在 `#touch_bar` 里,不受影响。 */
+        document.body.classList.toggle('bag-open', coarsePointer && panel === UiPanel.INVENTORY);
       } catch (e) {
         /* ⚠️ 读数失败**不许**把 HUD 打崩:如实写一句并留着上一帧的值。 */
         atlasNote = `图集 状态读不到(handle.summary 抛错:${(e as Error).message})`;

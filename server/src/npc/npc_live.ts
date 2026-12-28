@@ -534,6 +534,7 @@ export function createNpcLive(
     askerOf: (x: number, y: number) => string | null,
     gatherBodyOf?: (npcId: string) => NpcActiveBody | null,
     gatherSeatOf?: (npcId: string) => string | null,
+    protectOriginalNearPlaced = false,
   ): NpcWorldPort => ({
     mapSize: () => world.mapSize(),
     townCenter: () => world.townCenter(),
@@ -553,7 +554,9 @@ export function createNpcLive(
       const owner = ownBody?.npcId ?? askerOf(x, y);
       if (owner === null) return null;
       const previous = probe?.npcId === owner ? probe.previousResourceId : undefined;
-      const found = scanner.nearest(owner, x, y, maxDist, exclude ?? [], clockMs, previous, originalSeat);
+      const found = protectOriginalNearPlaced && ownBody!==null && originalSeat!==undefined
+        ? scanner.nearest(owner,x,y,maxDist,exclude??[],clockMs,previous,originalSeat,true)
+        : scanner.nearest(owner, x, y, maxDist, exclude ?? [], clockMs, previous, originalSeat);
       if (found === null || probe?.npcId !== owner) return found;
       const { resourceId, x: targetX, y: targetY, lostHeld } = found;
       /* 只认可扫描器同次实判的本人旧格，不从另一格、过期或缩半径推断。 */
@@ -573,6 +576,9 @@ export function createNpcLive(
         const current = gatherSeatOf(npcId);
         if (current === null || current !== originalSeat) return { kind: 'no-current-reservation' };
         // No native person record is a checked original legacy case, not an unreadable guarded ticket.
+        if(protectOriginalNearPlaced)return current===VERIFIED_LEGACY_GATHER_SEAT
+          ? {kind:'attempted',item:scanner.harvest(resourceId,true)}
+          : scanner.harvestCurrent(npcId,resourceId,clockMs,current,true);
         return current === VERIFIED_LEGACY_GATHER_SEAT ? { kind: 'attempted', item: scanner.harvest(resourceId) } :
           scanner.harvestCurrent(npcId, resourceId, clockMs, current);
       },
@@ -695,6 +701,8 @@ export function createNpcLive(
     askerIn(() => sim.agentViews(true)),
     ordinaryFile ? (id) => sim.activeBodyOf(id) : undefined,
     hasOriginalFileSeat ? readOrdinaryGatherSeat : undefined,
+    // Only the true original self-open ordinary file adult core qualifies.
+    roomId==='play'&&hasOriginalFileSeat&&componentConn!==undefined&&originalOrdinaryManagedSqlScope(componentConn)===null,
   ), ordinaryOpts ?? (persistent && residentPath ? { residentPath } : undefined));
   sim.load(roomId, 0);
   const nativeDialogue = ordinaryFile ? breed?.onDialogueRoster : undefined;
