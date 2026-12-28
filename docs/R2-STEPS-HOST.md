@@ -325,6 +325,8 @@
 
 > 上轮静态交接｜前三地现有私有同访恢复、已提交原结果读回｜12 月 21 日 14:00 北京时间｜基线 `4523e4200e1b4634864c60648d75849c0bc10e29`
 
+> **普通 #733 明确救援目标仍待选（未开控件）**｜[#1135](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1135) 与 [#1145](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1145) 仅原生满血上限及已知超距退款损失保护入库。[PLAY](../PLAY.md) 的 T 仍缺该物明确目标；[原 UI](../client/src/stage/prank_target.ts) 只为整蛊选目标，#733 通用服务器 USE_ITEM/targetId 存在不等于可点。下一步候选仅同一真实当前本人连接、本人完整帧与真包，用户明确选择当前另一幽灵再确认一次原动作，不自动挑人/重发，匿名旧结果不冒新单或退款。原[内容表](../shared/constants/items.ts)称队友，[WS-10](WS-10-combat-progress.md)另记12秒冷却，当前原生羽毛笔未核同队或该冷却，[玩家 wire](../shared/types/wire.ts)无逐人队伍/幽灵世代证明；是否沿既有同房目标域，或另证同队及冷却，均待裁，现不加新动作、权限、控件、队伍或冷却。未运行。
+
 **用同一手机角色走完常规操作** · [认领与原范围](R2-TASK-BOARD.md#r2-int-05) · [总索引](R2-EXECUTION.md)
 
 **先读**　[DESIGN-R2-CH01-MOBILE-WIREFRAMES.md](DESIGN-R2-CH01-MOBILE-WIREFRAMES.md) · [main.ts](../client/src/main.ts) · [game_hud.ts](../client/src/ui/game_hud.ts) · [r2_dawn_creek_async_controls.ts](../client/src/net/r2_dawn_creek_async_controls.ts) · [r2_lowlands_runtime.ts](../server/src/net/r2_lowlands_runtime.ts)
