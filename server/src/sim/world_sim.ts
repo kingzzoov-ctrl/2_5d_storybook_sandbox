@@ -947,10 +947,12 @@ const originalOrdinarySpawnLightGrids=new WeakMap<WorldSim,WorldGrid>();
 /** The existing self-open original file's current physical grid only.
  * No selection is inherited by a reset or an archive replacement. */
 export function bindOriginalOrdinarySpawnLightGrid(world:WorldSim):void {
-  if(Object.getPrototypeOf(world)===WorldSim.prototype&&world.roomId==='play'&&world.sizeCells===512&&
-     world.playerCount===0&&Object.getPrototypeOf(world.grid)===WorldGrid.prototype&&
-     !originalOrdinarySpawnLightGrids.has(world))
-    originalOrdinarySpawnLightGrids.set(world,world.grid);
+  try{
+    if(Object.getPrototypeOf(world)===WorldSim.prototype&&world.roomId==='play'&&world.sizeCells===512&&
+       world.playerCount===0&&Object.getPrototypeOf(world.grid)===WorldGrid.prototype&&
+       !originalOrdinarySpawnLightGrids.has(world))
+      originalOrdinarySpawnLightGrids.set(world,world.grid);
+  }catch{/* An optional light reader cannot disturb ordinary assembly. */}
 }
 
 const originalOrdinaryNativeAutoSoilWorlds=new WeakSet<WorldSim>();
