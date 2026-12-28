@@ -262,6 +262,8 @@
 > 局部已合：[#663](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/663) 普通原线芯配方只在确认发成品和退材料都放不下时于扣料前拒绝。 [#666](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/666) 原获准柜台仅在本人这单实际买走最后一件时说明，不称当前仍售罄。 未测试。
 
 > **普通固定炼金子项已合**｜[#622](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/622) 普通原生自开房在同一个结算账明确损坏时，固定配方在预占、扣料与发成品之前停下。原在线旧单、正常配方、陈列和自由炼金不变，手机重试流程未改。仅独立静审，未运行测试。
+>
+> [#1118](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1118) 只校原真实固定模板已付回执的两种原材料件数空格格式；同种实付 2–4 件才校原误导提示，旧实扣发、配方、陈列、权限与砖专属提示均不变。仅源码复核。
 
 > **V1 木地板错层保护已合**｜[#614](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/614) 普通原方法只铺物件层时，真扣料前拒绝 #303。已有原地板和可合法拆的旧物件不动；真正铺地及拆回原件仍待接。 仅静态复核，未运行。
 
