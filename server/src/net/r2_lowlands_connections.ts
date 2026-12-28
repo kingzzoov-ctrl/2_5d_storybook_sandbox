@@ -1137,7 +1137,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     if(scene.visit===0&&(!old||old.viewEpoch!==lane.viewEpoch))return null;
     if(input.op==='observe'){
       const observe=runtime.observeOriginalFormalCreekFirstOwn;
-      if(!observe||scene.region!=='creek-bay'||scene.visit!==1||read.chapter?.region!=='creek-bay'||
+      if(!observe||scene.region!=='creek-bay'||scene.visit!==1||(read.chapter!==null&&read.chapter.region!=='creek-bay')||
           westAttemptRefs.has(input.ref)||westAttemptRefs.size>=1024)return observationTerminal(input,'denied');
       const p:ObservationFlight={slot,binding,grant:slot.grant,seat:slot.seat,viewEpoch:input.viewEpoch,
         ref:input.ref,mark:input.mark,phase:'invoking'};
@@ -1145,7 +1145,9 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       // receipt. Even a known preflight denial cannot reuse its old ref.
       lastObservation=null;observationFlight=p;westAttemptRefs.add(input.ref);busy=true;
       try{
-        if(scene.tick<=lane.lastUseTick||!scene.canMove)return finishObservation(input,p,{status:'denied'});
+        // A missing current chapter is also a known no-write preflight, with
+        // the same bounded exact priorRef available after a lost response.
+        if(read.chapter===null||scene.tick<=lane.lastUseTick||!scene.canMove)return finishObservation(input,p,{status:'denied'});
         lane.lastUseTick=scene.tick;
         let result:ObservationNativeResult|null=null;
         try{result=observe(h,input.mark);}catch{/* native outcome may not be guessed */}
