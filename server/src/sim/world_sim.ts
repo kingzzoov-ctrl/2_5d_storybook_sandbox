@@ -2830,15 +2830,15 @@ export class WorldSim {
    * `after === null`(海上 / 未分区)⇒ **不发**:主线第 4 步认的是 `REGIONS[].id`,
    * 一个 `null` 只会让状态机多判一次「不认识」。
    */
-  private emitRegionChange(playerId: string, fromX: number, fromY: number, toX: number, toY: number):
-      MainlineEnterRegionPayload | undefined {
+  private emitRegionChange(playerId: string, fromX: number, fromY: number, toX: number, toY: number,
+    originalNoWalk = false): MainlineEnterRegionPayload | undefined {
     const before = this.regionLookup(Math.floor(fromX), Math.floor(fromY));
     const after = this.regionLookup(Math.floor(toX), Math.floor(toY));
     if (after === null) return;
     const payload = enterRegionPayload(playerId, after);
     /* 例外(WS-FND-871):第 3 步做完时人已经在镇外的,没有「换区」那一刻可等 ⇒ 正卡在第 4 步时,
        在出生地以外走动也发。镇子本来就不在主线穿越区里;营地是设计图世界的出生区,单独挡掉。 */
-    if (after === before && (after === 'camp' || this.mainlineView?.ownTravelCompletionForLeave?.(payload) !== 4)) return;
+    if (after === before && (originalNoWalk || after === 'camp' || this.mainlineView?.ownTravelCompletionForLeave?.(payload) !== 4)) return;
     this.emitMainline(MAINLINE_BUS_KIND.enterRegion, playerId, payload);
     return payload;
   }
@@ -6819,7 +6819,24 @@ export class WorldSim {
       const s = slideMove(fromX, fromY, x, y, b.radius, b.z, (cx, cy) => this.cellView(cx, cy));
       b.x = s.x;
       b.y = s.y;
-      entered = this.emitRegionChange(playerId, fromX, fromY, s.x, s.y);
+      // G90's old same-region Step4 exception requires actual walking. An
+      // exact stationary or wholly blocked ordinary native foot isn't a walk;
+      // actual partial displacement and true crossings retain the old event.
+      let originalNoWalk = false;
+      if (s.x === fromX && s.y === fromY && ordinaryV1TimedSkillLifeWorlds.has(this) &&
+          ordinaryV1ProgressionRead.has(this) && originalOrdinarySpawnLightGrids.get(this) === this.grid &&
+          Object.getPrototypeOf(this) === WorldSim.prototype &&
+          this.applyPlayerMove === WorldSim.prototype.applyPlayerMove && this.roomId === 'play' &&
+          this.sizeCells === 512 && this.nativeObjAt !== null && b.id === playerId &&
+          this.playerIds.has(playerId) && this.physics.bodies.get(playerId) === b &&
+          b.radius === RADIUS_PLAYER && b.state === BodyState.NORMAL && b.carriedBy === null &&
+          b.carrying === null && b.vz === 0 && (z === undefined || z === b.z) &&
+          this.physics.groundZAt(fromX, fromY) === b.z) {
+        const life = this.vitals.get(playerId);
+        originalNoWalk = life !== null && life !== undefined && life.id === playerId &&
+          Number.isFinite(life.hp) && life.hp > 0 && life.downed === false;
+      }
+      entered = this.emitRegionChange(playerId, fromX, fromY, s.x, s.y, originalNoWalk);
       if (Math.abs(s.x - x) > 1e-6 || Math.abs(s.y - y) > 1e-6) {
         this.lastMoveRejection = 'BLOCKED';
         return false;
@@ -7646,6 +7663,51 @@ export class WorldSim {
         line: `献上祭品,「${def.name}」现身了`,
       },
     };
+  }
+
+  /** Read the exact old BOSS_ALIVE refusal without calling summon or
+   * consuming an offering. Only the original retained paid meadow Bobo. */
+  readOriginalNativeBoboDuplicateOfferingRefusal(actorId:string):Readonly<{
+    reason:string;current:()=>boolean
+  }>|null {
+    try{
+      const {grid,physics,vitals,bossRaid:raid,altarList,frameCount:frame}=this,
+        timeline=this.ordinaryMeadowBoboWave;
+      if(Object.getPrototypeOf(this)!==WorldSim.prototype||Object.getPrototypeOf(raid)!==BossRaidRuntime.prototype||
+         raid.stateOf!==BossRaidRuntime.prototype.stateOf||raid.summon!==BossRaidRuntime.prototype.summon||
+         this.summonBoss!==WorldSim.prototype.summonBoss||this.useOffering!==WorldSim.prototype.useOffering||
+         this.useItem!==WorldSim.prototype.useItem||this.itemUseKind!==WorldSim.prototype.itemUseKind||
+         this.bodyStateOf!==WorldSim.prototype.bodyStateOf||this.nativeMeadowBoboFirstCourt!==WorldSim.prototype.nativeMeadowBoboFirstCourt||
+         this.nativeAt!==WorldSim.prototype.nativeAt||this.cellView!==WorldSim.prototype.cellView||vitals.get!==VitalsSystem.prototype.get||
+         Object.getPrototypeOf(timeline)!==OrdinaryMeadowBoboP1Timeline.prototype||
+         timeline.selected!==OrdinaryMeadowBoboP1Timeline.prototype.selected||
+         !Number.isSafeInteger(frame)||frame<0||!this.nativeMeadowBoboFirstCourt())return null;
+      const def=BOSS_LIST.find(b=>b.summonItem===734),body=physics.bodies.get(actorId),player=vitals.get(actorId);
+      if(!def||def.id!==BOBO_P1.boss||!body||body.id!==actorId||!player||player.id!==actorId||
+         ![body.x,body.y,body.z].every(Number.isFinite)||body.z!==BOBO_P1.deckZ)return null;
+      // Preserve the old first matching altar and distance before the
+      // runtime's first, non-mutating duplicate-state refusal.
+      const oldAltar=()=>altarList.find(a=>a.biome===def.biome&&
+        Math.hypot(body.x-a.x,body.y-a.y)<=WorldSim.ALTAR_USE_RADIUS);
+      const altar=oldAltar(),state=raid.stateOf(def.id);
+      if(!altar||altar.id!==BOBO_P1.altar||altar.x!==BOBO_P1.x||altar.y!==BOBO_P1.y||
+         !state||state.def!==def||state.bossId!==def.id||!timeline.selected(state)||
+         state.x!==altar.x||state.y!==altar.y||!Number.isFinite(state.hp)||state.hp<=0||
+         !Number.isFinite(state.maxHp)||state.maxHp<state.hp)return null;
+      const pose={x:body.x,y:body.y,z:body.z},hp=state.hp,maxHp=state.maxHp;
+      const current=()=>this.grid===grid&&this.physics===physics&&this.vitals===vitals&&this.bossRaid===raid&&
+        this.altarList===altarList&&this.ordinaryMeadowBoboWave===timeline&&this.frameCount===frame&&
+        raid.stateOf===BossRaidRuntime.prototype.stateOf&&raid.summon===BossRaidRuntime.prototype.summon&&
+        this.summonBoss===WorldSim.prototype.summonBoss&&this.useOffering===WorldSim.prototype.useOffering&&
+        this.nativeMeadowBoboFirstCourt()&&this.playerIds.has(actorId)&&physics.bodies.get(actorId)===body&&
+        vitals.get(actorId)===player&&Number.isFinite(player.hp)&&player.hp>0&&!player.downed&&
+        this.bodyStateOf(actorId)==='NORMAL'&&body.state==='NORMAL'&&body.carriedBy===null&&body.carrying===null&&
+        body.x===pose.x&&body.y===pose.y&&body.z===pose.z&&oldAltar()===altar&&
+        altar.id===BOBO_P1.altar&&altar.x===BOBO_P1.x&&altar.y===BOBO_P1.y&&
+        raid.stateOf(def.id)===state&&state.def===def&&state.bossId===def.id&&timeline.selected(state)&&
+        state.x===altar.x&&state.y===altar.y&&state.hp===hp&&state.maxHp===maxHp;
+      return current()?Object.freeze({reason:'召唤被拒:它已经在场了',current}):null;
+    }catch{return null;}
   }
 
   /** Read only the old #733 pure out-of-range refusal for the same current
