@@ -74,6 +74,7 @@ export type CreekEarlyChapterPin=Readonly<{
 export type CreekFirstWaterJournalRetryPin=Readonly<{visit:number;current(inside:boolean):boolean}>;
 export type CreekD1JournalRetryPin=CreekFirstWaterJournalRetryPin;
 export type CreekD2JournalRetryPin=CreekFirstWaterJournalRetryPin;
+export type CreekD3JournalRetryPin=CreekFirstWaterJournalRetryPin;
 /** Private current native seat; only the original formal runtime supplies it. */
 export type CreekOriginalCourierReclaimPin=Readonly<{
   visit:number;
@@ -127,6 +128,8 @@ export interface FormalCreekHost<S> {
   pinOwnD1JournalRetry?(session:S,actor:string):CreekD1JournalRetryPin|null;
   /** Separate original D2 historical work retry, only with the mounted original post. */
   pinOwnD2JournalRetry?(session:S,actor:string):CreekD2JournalRetryPin|null;
+  /** Original D3 first-flow history: the exact original used rack, separately from signed late work. */
+  pinOwnD3JournalRetry?(session:S,actor:string,token:string,revision:number,terrainRevision:number):CreekD3JournalRetryPin|null;
   /** Captures only the existing own Creek lookout/intake/desk, never client coordinates. */
   pinOwnEarlyChapterAction?(session:S,actor:string,operation:CreekNativeStoryBodyOperation):CreekEarlyChapterPin|null;
   /** The actual original #801 native D3 source plus its pure raw readback. */
@@ -1335,6 +1338,21 @@ export function installFormalCreekChapter<S>(options:{
     }catch{return fail();}
     finally{earlyChapterInFlight=false;}
   }
+  /** Original committed D3 outbox only, shared by its unchanged normal
+   * first-flow receipt and the separately verified historical journal retry. */
+  function originalNativeEcologyCommission(a:string,work:CreekOriginalD3Spill,source:Extract<Event,{kind:'public'}>) {
+    if(!hasOriginalCreekFirstWaterSchema(db))return null;
+    const rows=db.all('SELECT actor,token,nextPublic,nextTerrain,request,outbox FROM main.r2_creek_d3_minimum_v1'+
+      ' WHERE save=? AND epoch=? LIMIT 2',key),row=rows[0];
+    if(rows.length!==1||row.actor!==a||row.token!==work.token||row.nextPublic!==work.revision||row.request!==work.requestId||
+       typeof row.nextTerrain!=='number'||!Number.isSafeInteger(row.nextTerrain)||row.nextTerrain<1||
+       typeof row.outbox!=='string')return null;
+    const bytes=nativeWitnessSource(source),saved=JSON.parse(row.outbox) as {prepare?:CreekActionEvidence}|null,prep=saved?.prepare;
+    if(bytes===null||!prep?.scope||!same(prep.scope)||prep.actorId!==a||prep.eventId!==work.token||
+       prep.applied!==true||prep.route!=='ecology'||prep.kind!=='branch-survey'||
+       prep.stage!=='prepare'||prep.mode!=='original')return null;
+    return {terrain:row.nextTerrain,bytes:quote(work.requestId,bytes)};
+  }
   /** Existing real D3 first water only; the distinct signed late recovery is
    * intentionally not a substitute for this original same-token work. */
   function recordOwnNativeD3Spill(session:S,work:CreekOriginalD3Spill) {
@@ -1353,19 +1371,7 @@ export function installFormalCreekChapter<S>(options:{
       // journal path. Do not replace an earlier legal C1 prepare token.
       if(prior.preparedWith!==prepared)return null;
       const source={kind:'public',actor:a,route:'ecology',proof:work.token,prior:work.revision-1} as const;
-      function original() {
-        if(!hasOriginalCreekFirstWaterSchema(db))return null;
-        const rows=db.all('SELECT actor,token,nextPublic,nextTerrain,request,outbox FROM main.r2_creek_d3_minimum_v1'+
-          ' WHERE save=? AND epoch=? LIMIT 2',key),row=rows[0];
-        if(rows.length!==1||row.actor!==a||row.token!==work.token||row.nextPublic!==work.revision||row.request!==work.requestId||
-           typeof row.nextTerrain!=='number'||!Number.isSafeInteger(row.nextTerrain)||row.nextTerrain<1||
-           typeof row.outbox!=='string')return null;
-        const bytes=nativeWitnessSource(source),saved=JSON.parse(row.outbox) as {prepare?:CreekActionEvidence}|null,prep=saved?.prepare;
-        if(bytes===null||!prep?.scope||!same(prep.scope)||prep.actorId!==a||prep.eventId!==work.token||
-           prep.applied!==true||prep.route!=='ecology'||prep.kind!=='branch-survey'||
-           prep.stage!=='prepare'||prep.mode!=='original')return null;
-        return {terrain:row.nextTerrain,bytes:quote(work.requestId,bytes)};
-      }
+      const original=()=>originalNativeEcologyCommission(a,work,source);
       const bound=original();
       if(!bound||!exactC1RecoverySchema()||!trusted())return fail();
       const pin=host.pinOwnEarlyChapterAction?.(session,a,Object.freeze({...work,terrainRevision:bound.terrain}));
@@ -1395,6 +1401,76 @@ export function installFormalCreekChapter<S>(options:{
       if(!own()||!exact(false)||!durableD2Fixed(event))return fail();
       const actual=replay(new Map());
       return completed(actual)&&pin.current(false)?state(actual,a):fail();
+    }catch{return fail();}
+    finally{earlyChapterInFlight=false;}
+  }
+  /** Existing original D3 first-flow journal retry only. Late maintenance,
+   * current animal movement and later public water cannot stand in for it. */
+  function ownNativePreparedD3JournalRetry(session:S,a:string) {
+    const fail=()=>deny('recheck-own-d3-original-water-work');
+    if(db.isTransactionActive?.()!==false||readOriginalNodeSqliteNativeTransactionActive(db)!==false)return null;
+    let installed:string;
+    try{
+      const initial=replay(),mine=initial.fixed.players.get(a),prepared=mine?.preparedWith;
+      if(mine?.route!=='ecology'||mine.work!==null||!prepared?.startsWith('prepare:'))return null;
+      installed=prepared.slice(8);
+      if(!nativeMinimumId('ecology',installed)||!hasOriginalCreekFirstWaterSchema(db))return null;
+      const rows=db.all('SELECT actor,token FROM main.r2_creek_d3_minimum_v1 WHERE save=? AND epoch=? LIMIT 2',key);
+      if(rows.length!==1||rows[0]?.actor!==a||rows[0]?.token!==installed)return null;
+    }catch{return null;}
+    if(earlyChapterInFlight)return fail();
+    earlyChapterInFlight=true;
+    try{
+      const e=readOwnRoomEvidence(a,'ecology','work');
+      if(e?.mode!=='original'||e.eventId!==installed)return null;
+      if(!hasOriginalCreekFirstWaterSchema(db)||!exactC1RecoverySchema()||!trusted())return fail();
+      const rows=db.all('SELECT actor,token,request,nextPublic,nextTerrain FROM main.r2_creek_d3_minimum_v1 WHERE save=? AND epoch=? LIMIT 2',key);
+      const row=rows[0],revision=row?.nextPublic,terrainRevision=row?.nextTerrain,requestId=row?.request;
+      if(rows.length!==1||row?.actor!==a||row.token!==installed||
+         typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<1||
+         typeof terrainRevision!=='number'||!Number.isSafeInteger(terrainRevision)||terrainRevision<1||
+         typeof requestId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9:._/-]{0,90}$/.test(requestId))return fail();
+      // The actual old first-flow row supplies these immutable identities.
+      // The separate pin proves the historical used rack, not today's bank.
+      const origin={kind:'d3-original-spill',token:installed,revision,requestId} as const;
+      const source={kind:'public',actor:a,route:'ecology',proof:installed,prior:revision-1} as const;
+      const installedWater=originalNativeEcologyCommission(a,origin,source);
+      if(!installedWater||installedWater.terrain!==terrainRevision)return fail();
+      const pin=host.pinOwnD3JournalRetry?.(session,a,installed,revision,terrainRevision);
+      if(!pin||!Number.isSafeInteger(pin.visit)||pin.visit<1||!pin.current(false))return fail();
+      const prep=readOwnRoomEvidence(a,'ecology','prepare');
+      if(prep?.mode!=='original'||prep.eventId!==installed||!pin.current(false))return fail();
+      const own=()=>pin.current(false)&&readOriginalNodeSqliteNativeTransactionActive(db)===false&&
+        actor(session)===a&&entered(a)&&actor(session)===a&&pin.current(false);
+      const prepared='prepare:'+installed,worked='work:'+installed;
+      const prepare={kind:'fixed',actor:a,proof:prepared,action:{kind:'prepare',route:'ecology'}} as const;
+      const work={kind:'fixed',actor:a,proof:worked,action:{kind:'work',route:'ecology',mode:'original'}} as const;
+      const belongs=(s:Replay)=>s.fixed.players.get(a)?.route==='ecology'&&s.fixed.players.get(a)?.preparedWith===prepared&&
+        s.chapter.players.get(a)?.preparedRoutes.includes('ecology')===true;
+      const completed=(s:Replay)=>{
+        const saved=s.fixed.players.get(a)?.work;
+        return belongs(s)&&saved?.id===worked&&saved.mode==='original'&&saved.via==='self'&&
+          s.chapter.players.get(a)?.contributedRoutes.includes('ecology')===true;
+      };
+      const exact=(inside:boolean)=>pin.current(inside)&&readOriginalNodeSqliteNativeTransactionActive(db)===inside&&
+        exactC1RecoverySchema()&&trusted()&&originalNativeEcologyCommission(a,origin,source)?.bytes===installedWater.bytes&&
+        durableD2Fixed(prepare)&&pin.current(inside);
+      if(!own()||!exact(false))return fail();
+      const staged=db.transaction(()=>{
+        if(!exact(true))return fail();
+        const s=replay(new Map()),mine=s.fixed.players.get(a),personal=s.chapter.players.get(a);
+        if(!belongs(s)||mine?.work!==null||mine.witnessedWith!==null||personal?.contributedRoutes.length!==0||
+           personal.witnessedMinimum||personal.firstRewardIntentKey||
+           db.get('SELECT payload FROM main.'+journal+' WHERE world_save=? AND save_epoch=? AND event_key=?',
+             [...key,quote('fixed',a,worked)])!==undefined||!exact(true))return fail();
+        if(!append(s,work))return deny('preparation-or-current-work-required');
+        if(!completed(s)||!durableD2Fixed(work)||!exact(true))throw Error('Original D3 journal retry must roll back');
+        return {status:'native-own-d3-work-retry-staged' as const};
+      });
+      if(staged.status!=='native-own-d3-work-retry-staged')return staged;
+      if(!own()||!exact(false)||!durableD2Fixed(work))return fail();
+      const actual=replay(new Map());
+      return completed(actual)&&exact(false)&&durableD2Fixed(work)&&pin.current(false)?state(actual,a):fail();
     }catch{return fail();}
     finally{earlyChapterInFlight=false;}
   }
@@ -1849,6 +1925,12 @@ export function installFormalCreekChapter<S>(options:{
         const own=ownNativePreparedD2JournalRetry(session,a);
         if(own!==null)return own;
       }
+      const preparedD3Retry=stage==='work'&&preparedAt===undefined&&installedAt===undefined&&
+        pair===undefined&&host.pinOwnD3JournalRetry!==undefined;
+      if(preparedD3Retry&&rootAtEntry){
+        const own=ownNativePreparedD3JournalRetry(session,a);
+        if(own!==null)return own;
+      }
       let reconciledD1=false,checkedReboundD1=false,checkedFilter=false;
       const record=()=>db.transaction(()=>{
         const s=replay(),m=s.fixed.players.get(a);if(!m)return deny('accept-first');
@@ -1941,6 +2023,11 @@ export function installFormalCreekChapter<S>(options:{
         if(preparedD2Retry&&m.route==='courier'&&e.mode==='original'&&m.work===null&&
            nativeMinimumId('courier',e.eventId)&&m.preparedWith==='prepare:'+e.eventId)
           return deny('recheck-own-d2-original-water-work');
+        // Distinct original D3 history only; do not rebind the earlier legal
+        // survey or consume the separate signed-late recovery here.
+        if(preparedD3Retry&&m.route==='ecology'&&e.mode==='original'&&m.work===null&&
+           nativeMinimumId('ecology',e.eventId)&&m.preparedWith==='prepare:'+e.eventId)
+          return deny('recheck-own-d3-original-water-work');
         if(e.mode==='equivalent'&&!recordPost(s))return deny('no-real-maintenance-baseline');
         const action:R2FixedAction=stage==='prepare'?{kind:'prepare',route:m.route}:{kind:'work',route:m.route,mode:e.mode};
         return fixed(s,a,stage+':'+e.eventId,action)?state(s,a):deny('preparation-or-current-work-required');
