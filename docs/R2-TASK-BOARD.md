@@ -350,6 +350,7 @@
 
 - [x] **R2-REL-00** 12 月 17 日北京时间 #40–#116 共 77 张逐项静态筛查；高风险已列整改。不是全部运行验收。 <a name="r2-rel-00"></a>[复核卡](R2-STEPS-HOST.md#r2-rel-00)
 - [x] **R2-UX-00** v1 手机独立拆除恢复（[#117](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/117)）；采集、拾取与键盘原样，尚无真机验收。 <a name="r2-ux-00"></a>[复核卡](R2-STEPS-COMBAT.md#r2-ux-00)
+  - 12 月 28 日｜[#1139](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1139) 原 #117 手机拆除同一当前实际连接、当前 WELCOME 与本人匹配完整快照、同房／同人／地形及无位置过期才取原权威前方脚格，沿原一次请求。无新背包／目标地块条件，不改服务端距离、权限、桌面或其它触控。仅源码复核。
 - [x] **R2-ECO-00** 河原农仓本人补粮的原包对账（[#118](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/118)）；普通包未挂。 <a name="r2-eco-00"></a>[复核卡](R2-STEPS-ECONOMY.md#r2-eco-00)
 - [x] **R2-WLD-00** 回页、河原、潮盐的原岸宽路回撤（[#119](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/119)）；未开放交通。 <a name="r2-wld-00"></a>[复核卡](R2-STEPS-WORLD.md#r2-wld-00)
 - [x] **R2-NPC-00** 实到岗判据、原生初始 NPC ID 事务预留（[#120](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/120)、[#123](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/123)）；未挂居民加载器。 <a name="r2-npc-00"></a>[复核卡](R2-STEPS-LIFE.md#r2-npc-00)
@@ -504,6 +505,7 @@
   - [#298](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/298) 普通桌面键 3 只在产物真进本人背包时显示实际物名、件数；不替代投料、领取、持久或触屏修复。
   - [#308](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/308) 已合手机炼金原入口修复：只在真实本次入场、本人完整帧和本线背包就绪后允许旧操作。投炉、手取、自动取回与手机键 3 共用一次实发；真回执按已发动作认，未确认不重发或推断退款。真实重连后核本人背包再手动取回，普通桌面和其它入口不改，未做真机。
 - [ ] **R2-ECO-07｜P2｜后续｜经济：炼金和有界动态委托。** 原工位、真实扣发与掉落先接齐；AI 不直接定额度或改进度。工单基于实际库存、当班和真实履约，始终与固定任务分账。[#130](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/130) 只补原炼金室的双家具同房提示，正式制作与动态委托仍未完成。 <a name="r2-eco-07"></a>[执行卡](R2-STEPS-ECONOMY.md#r2-eco-07)
+  - 12 月 28 日｜[#1140](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1140) 原普通真同一 #536/#537 实验室内固定 #201 两木两石原炼金（非 CRAFT），确证旧原扣料可过而原发石斧与原退款均必超原容量时，在领单／扣料前走原拒绝。旧重复单、异常账本、未知、其他配方、权限、旧冷账均保留；原手机仍沿旧不确定拒绝保持待核，不能凭该提示直接重投。没有新配方、写者、工位权或真实模型。仅源码复核。
   - 12 月 28 日｜[#1134](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1134) 原手机悬赏仅在同一当前真实物理首 WELCOME／本人原 LIST 收到既有明确待核不重做拒绝时撤原可点列表（临时背包缺失也不复活旧列表）；原具体 TURN_IN_FAILED 需同一实际发出的原行与当前完整本人视图。沿原发送、刷新和后端保护，不新请求、不代核付款、不解锁；旧桌面／普通拒绝不变。仅源码复核。
   - 12 月 28 日｜[动物伙伴、牧场与真实后代](R2-ANIMAL-COMPANION-AND-BIRTH-DELIVERY-PLAN.md)区分现有动物操作、圈养、原内存繁育日志及实际后代/冷档缺口；未来动物版本仍待选，不混居民家户、不添权益。
   - `sol_life_1227`｜[#1053](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1053) 已合：普通原生 `play` 本人已接且未过期的原单条采交，只在真实同一已领托管、本人原包与原 SQLite 证明完整，且先扣原交物再发原奖的两步容量都合规时修正扣前满袋误拒。原交付、报酬、结算与权限不变；不代表跨重开玩家背包与居民托管同根或新的 R2 委托。独立源码复核，未运行。
@@ -516,6 +518,7 @@
 ## 5｜战斗、成长与操作
 
 - [ ] **R2-CMB-01｜P1｜待审｜战斗：溪湾野猪与河原河蟹。** 本人原生受伤、胜场/XP、实际地面拾取各一次；两条真实退路不等 DB、不必打赢。私院回执不算普通已入箱；须 INT-02。 <a name="r2-cmb-01"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-01)
+  - 12 月 28 日｜[#1138](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1138) 原普通近身 TOUCH 旧救援确实成功且同原真活体施救者、同一当前原受救者、仍有效 #602 +30 和已投影生命上限完全吻合时，按原公式取真实最大血量的一半。原 1 秒、距离、资格、无敌、旗／羽毛／单人复苏及权利均不改。仅源码复核。
   - 12 月 28 日｜[#1135](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1135) 原 #733 羽毛救援在旧本次救援确实成功、原活体施救者与另一名原幽灵泡泡受救者及当前真有效 #602 +30 补给、原真实投影上限完全吻合时，按实际已生效原生命上限满血复苏。一次原物品、范围、3秒无敌、旧拒绝与其它复活来源不变；未改变增益、奖励、权限或测试。
   - `sol_combat_1223` 执行中：[#871](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/871) 普通原生失活目标普攻守卫已合；[#878](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/878) 普通原生普攻明确落空或闪避不触发实际受击钩，原反馈与冷却不变；[#879](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/879) 真本人同帧正掉血已接只读证明，真实形状未知就不认；不是击杀、任务、奖励或持久记账。
   - [#905](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/905) 已合普通原生草甸的本人近战内部证据：同一次原普攻已确认实伤、同一真实营地野怪/刚体/生存期，才区分原已解析近战武器或原空手公式。不是装备槽、近旁助战记账、击杀、任务、奖励或持久存档。
@@ -556,6 +559,7 @@
 
 - [ ] **R2-NPC-01｜P1｜进行中（晨曦新专库四人源码已合，未安装；田版新档待联验，旧库未接）｜居民＋总装：NPC 名册预留接原生加载器。** `sol_life_1223` 上轮执行；[#898](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/898) 仅按窄批准合四名成人的新专库首装，不开默认装配。先查[河原新档的居民与停写](R2-ORCHARD-NATIVE-RESIDENTS.md)。只加载实际预留过的同一名册，保同房/同档/同世代、停旧写者，防验完预留至写入之间被抢；手工旧未封非空房不自动接管。 <a name="r2-npc-01"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-01)
 - [ ] **R2-NPC-02｜P1｜进行中（四岗首班待联验，代班未接）｜居民：河原居民真的走到岗。** 普通文件房双职业子项 `sol_life_1223` 上轮执行：原两位居民、真实材料配方、原日钟、在场普通玩家闲聊的可选源码候审，不改河原四岗。按[河原四岗首班](R2-ORCHARD-DAY-SHIFTS.md)核实体成人、准班、原路线与脚点；撞实物、湿路、非当前治理不授岗。公告仍只是等待/找人，不签收或推进任何人的章。[#935](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/935) 已合原本人正读回执的当值居民话，不替原磨、原 K 或 #845 记章。 [#941](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/941) 修既有原日班湿／堵路：只绕同原干路；无通路原人暂停且不报到岗，原班、原脚和权限不变。 [#943](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/943) 已合禾子只在本人第一次真 J 分签回执后的一句说明；作息和其他作者角色未装、未运行。 <a name="r2-npc-02"></a>[执行卡](R2-STEPS-LIFE.md#r2-npc-02)
+  - 12 月 28 日｜[#1137](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1137) 原普通真近景成年居民的采集，仅在当前实际原玩家 PLACE_BLOCK 成功、原空格同自然物 ID 新放置的物件仍有原瞬时格标识正证时，近景选物与采前复核排除该物。换物、换代或旧档未知不推断归属；远景、孩子、原玩家采集、物料／旧权和冷存均不改。不是全居民物件保护，仅源码复核。
   - `sol_life_1223`｜九区居民上轮执行：[分区最新停点](R2-STEPS-LIFE.md#r2-npc-02)。已合源码包含河原原本人回执旁白、同原干路和四岗开场读取，以及晨曦四成人首装；这些接线未运行。其他轮值依各自独立真专库，未合或安装。糖汐、潮盐、云缆、回页、绯樱各自独立的同区真实宿主与两原岗日程／活体／本人读取及真实终存组合源码已候审；潮盐同图现代两灯与本人纪要不改变原两岗；云缆独立雷云版同真帧两原身体的 2.5D 数据接线亦候审，未见实际画面。以上各处均未批准选择、未合、未安装或启用，不借旧 W0、T3/T4、交通或任务权。
   - 原有普通动态悬赏不改；另拟真实同区居民有界动态委托。独立晨曦候选已具四原石／四原草的有限地形、原成人实际工作脚与真 8 Hz 原生工作控制器、原采集／AC／同原生扣发／唯一原料批、原托管及同人原冷暖整包守恒源码，分域静审；同一独立宿主的真实同人接单、原托管、逾期前本人撤领、全库存及原终存，与同一个本人真实手机／可选现图、同人原角色与有限物资读源码已整合、分域独立静审，未选。现无已安装可用公共产出，无单、无奖；不借固定个人章、私宅莓、原首包或旧工票，未合、未测试或运行。
   - [#987](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/987) 已合：既有选中原河原首班四岗的成功到岗读取只在同访原本人、同帧该岗原成人、原牌干脚视线、真原 SQLite 闲相均可核时附作者开场句。原 M/N/K/J 的材料、收条、岗位、个人章、别版或入口不变；未运行。 [#1030](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1030) 已合：既有 M/N 实磨、K 本地交托和本人新 J 分签的真原回执仍照旧；仅在附原当岗一句前后复核同一实际玩家原身体、正常干地实脚、未起跳或搬运及原同帧当值成人与视线。失证省一句，不改原收条、原 #987 开场、材料、农田、章节、入口或权限；仅静审，未运行。
