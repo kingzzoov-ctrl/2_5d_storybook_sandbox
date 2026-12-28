@@ -394,6 +394,7 @@
   - 已有隔离同人河原 K 到糖汐北码头真站位往返；到派工桌 22 步。没有普通入口或持久返程；潮盐 T0 只是地形，第二处独立水尺未交。
   - 第二水尺暂缓：现有九格为同盘，没独立水源或正式读数消费者；不改房。
 - [ ] **R2-WLD-05｜P2｜后续｜世界：风廊、夜窑、云缆、回页。** 对齐 Wind W8、云缆迎风、K9/T10 实体，未建的云缆→回页与内城按原封；前庭不应变公开交通凭证。 <a name="r2-wld-05"></a>[执行卡](R2-STEPS-WORLD.md#r2-wld-05)
+  - 12 月 28 日原选地方站内读口源码：[夜窑 #1127](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1127) 原热／风历史及实际当前退脚参考（World/Economy/Quest）；[潮盐 #1128](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1128) 原 T3 双历史凭据（Economy/World/Quest）；[绯樱 #1129](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1129) 原 W0/W1 本人被动脚点与旧手动读牌／返脚记录（Host/World/Quest）。原各选版彼此独立，未接客户端、未运行或测试，不授路、水权、运输、工作或章末。
   - `sol_world_1223`｜执行中｜K8/T1：[#924](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/924) 仅合新专库两图与同一 CLOSED 快照冷读，原 K7 接 45 格独立干肩，T1 不改原地。未装房、启动或测试；出入、来向、原写者、本人可撤仍是后续独立工作。
   - `sol_world_1223` 已合 #856 潮盐私有联合玩法；[#859](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/859) 已合专库本人首访空包、不发起始礼包；整卡未勾。 [#969](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/969) 仅既有盐档 T4 原起手、拨闸、耗脉冲、近击干脚守卫；真原身体未落稳则拒该动作，普通、原本地退路、奖励和告警不改，未启。 [#975](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/975) 只补原 T3 故障判读与实际修复的稳定完整干脚：本人原真实身体 z/vz 都为 0，原工作脚圆内实际地页和水场一致；原 (40,52) #427 非实心执行器仅允许为原脚圈邻地，不扩大走路范围。旧查已办结果、退路、原水量和 T4 动作不改，未运行。
   - [#992](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/992) 已合源码：仅潮盐联合专档 T4 原营地的蝎确在沙下时不列为可见靶，旧靶引用不能命中，原现身后恢复选中。真实活体、原伏击的同帧判伤、通用近攻、穿山甲和守望均不变；没有新预警、奖励或入口。独立静审，未运行。
@@ -525,6 +526,7 @@
   - [#287](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/287) 已使过期连接不能插入个人提示；当前欢迎后仍能及时接收，未修主动离场经验。
   - [#282](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/282) 已合真实经验取整总上限，主动离场保存和普通怪经验提示另待。
 - [ ] **R2-CMB-02｜P1｜阻塞（普攻反馈已合，装备排查中）｜战斗：木剑与旋风斩。** 实际持有且装备才可用，丢失或卸下后拒，原生冷却同档持久、不跨房复制。私有学习簿不替普通装备。 <a name="r2-cmb-02"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-02)
+  - 12 月 28 日 [#1126](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1126) 原普通攻击在三项既有前置保护拒绝时清旧房级攻击回执（Combat/Life/World 独审），原禁止、实际伤害、权限和奖励不变。未测试；木剑实际穿戴与原技能仍待。
   - 复活后仍可能用旧预测脚选错怪，原发送失败也会报已发；旧 FND231/236/485 钉住坐标来源和词句，暂不绕旧断言。
   - 复活后旧预测仍可能选错怪；失败发送不应显示已发。装备已空与装备未知目前共用没有值，不能从快捷栏或血量猜可用。触屏生产入口修正暂缓，现无代码。
 - [ ] **R2-CMB-03｜P1｜阻塞｜战斗＋故事：河狸帧内读库。** 空闲快帧不读写，活跃也不能换成全档回放；真人当前选线与撤权不放宽，原批落地/消耗一次、故障不拖整房。前置 QUE-07；性能在整体制作接入后验证。 <a name="r2-cmb-03"></a>[执行卡](R2-STEPS-COMBAT.md#r2-cmb-03)
