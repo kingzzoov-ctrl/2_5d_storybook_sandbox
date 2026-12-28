@@ -578,6 +578,8 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
     repairT3Own:(session:S,faultRequest:unknown,request:unknown)=>
       run(session,'repair',()=>guardedWork(session,'repair',faultRequest,request)),
     readOwnT3Work:(session:S,request:unknown)=>run(session,'read',()=>outlet?.readOwn(session,request)??deny('no-native-salt-outlet'),true),
+    readOwnT3PairHistory:(session:S,faultRequest:unknown,repairRequest:unknown)=>
+      run(session,'read',()=>outlet?.readOwnPairHistory(session,faultRequest,repairRequest)??deny('no-native-salt-outlet')),
     challengeT4Own:(session:S)=>run(session,'challenge',()=>keeper?.challenge(session)??deny('no-native-salt-keeper')),
     crankT4Own:(session:S,request:unknown)=>run(session,'work',()=>guardedWork(session,'work',request)),
     attackT4KeeperOwn:(session:S,target:unknown)=>run(session,'strike',()=>keeper?.attackKeeper(session,target)??deny('no-native-salt-keeper')),
