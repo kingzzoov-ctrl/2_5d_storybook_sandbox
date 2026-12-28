@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
-import { ATLAS_SPRITE_COUNT, frameRectOfCell } from '../client/src/stage/assembly_math.ts';
+import { frameRectOfCell } from '../client/src/stage/assembly_math.ts';
 import {
   admitPropItem, objAtlasCellOf, objSpriteHeightPx, planObjSprites, planPropBatches,
 } from '../client/src/stage/obj_sprites.ts';
@@ -48,7 +48,7 @@ const offList = (): { x: number; y: number } => {
 };
 
 test('FND907-1 ★ 清单与生成器里的暖松逐格一致', () => {
-  eq(ow.size, WILD_PINE_STRIDE, '编码步长等于主世界边长');
+  eq(WILD_PINE_STRIDE, ow.size, '编码步长等于主世界边长');
   ok(pines.length > 0, '生成器里有暖松');
   eq(WILD_PINE_CELLS.size, pines.length, '个数一致');
   eq(pines.filter((p) => !WILD_PINE_CELLS.has(p.y * WILD_PINE_STRIDE + p.x)).length, 0, '每株都在清单里');
@@ -79,7 +79,16 @@ test('FND907-4 ★ 换过的立树过得了准入,和原木分在两批', () => 
   const tree = wildPineSkin(spriteAt(pines[0]!.x, pines[0]!.y), true);
   const off = offList();
   eq(admitPropItem(tree, 0, 0, { budget: 9, vegCap: 9 }, () => false), 'ok', '准入');
-  eq(WILD_PINE_ART_CELL, ATLAS_SPRITE_COUNT, '用第一个没登记的格');
+  /* 树图在内存里贴进这一格:清单里的图要是占着它,那张图会被树盖掉。 */
+  const manifest = JSON.parse(readFileSync(new URL('../assets/atlas_sprites.json', import.meta.url), 'utf8')) as
+    { frames: Record<string, { frame: { x: number; y: number } }> };
+  const occupants = (r: { x: number; y: number }): number =>
+    Object.values(manifest.frames).filter((f) => f.frame.x === r.x && f.frame.y === r.y).length;
+  eq(occupants(frameRectOfCell(0)), 1, '对照:第 0 格查得到占用者');
+  const cell = frameRectOfCell(WILD_PINE_ART_CELL);
+  eq(occupants(cell), 0, '借用的格没有被清单里的图占着');
+  const atlasPng = readFileSync(new URL('../assets/atlas_sprites.png', import.meta.url));
+  ok(cell.x + cell.w <= atlasPng.readUInt32BE(16) && cell.y + cell.h <= atlasPng.readUInt32BE(20), '借用的格在图集画布内');
   eq(planPropBatches([tree, spriteAt(off.x, off.y)]).map((b) => b.atlasCell),
     [objAtlasCellOf(101), WILD_PINE_ART_CELL], '两批');
 });
