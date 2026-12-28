@@ -90,7 +90,7 @@ function readCode(relPath: string): string {
  * 只用于**读**断言与喂 `addPlayer` —— **不用**来注入 afk
  * (注入必须走房间,见文件头)。
  */
-type SimView = {
+type SimView = { setPlayerAfk(id: string, afk: boolean): boolean;
   addPlayer(id: string, x: number, y: number): void;
   isPlayerAfk(id: string): boolean;
   readonly afkPlayerCount: number;
@@ -208,7 +208,7 @@ test('FND11-5 打盹真的改变 AOI 唤醒结论(isInsideAoi 层面,不只是�
   runtime.setAfk('p1', true);
   const afterRaw = (sim as unknown as { players: { id: string }[] }).players;
   eq(afterRaw.length, before, '源列表长度不变(AOI 在 setPlayers 内部过滤)');
-  const filtered = afterRaw.filter((p) => !(p as { afk: boolean }).afk);
+  const filtered = afterRaw.filter((p) => !(p as unknown as { afk: boolean }).afk);
   eq(filtered.length, 0, '★ 过滤后 AOI 的唤醒源应为空(打盹者不提供唤醒能量)');
 });
 

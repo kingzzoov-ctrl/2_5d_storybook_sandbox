@@ -399,7 +399,7 @@ function mkRoom(n: number) {
     createPlayerState(`player_${i}`, { x: i * 2, y: i * 1.5 }));
   room.wildlife = Array.from({ length: 6 }, (_, i) =>
     createWildlifeState(`mob_${i}`, { x: 10 + i, y: 10 }));
-  room.bosses = [createBossState('boss_1', { x: 50, y: 50 })];
+  room.bosses = [createBossState('boss_1', { x: 50, y: 50 } as Parameters<typeof createBossState>[1])];
   return room;
 }
 

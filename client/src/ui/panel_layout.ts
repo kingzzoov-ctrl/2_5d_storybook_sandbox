@@ -802,3 +802,22 @@ export function panelRectOf(
     default: return null;
   }
 }
+
+/** 画布上的一整块要从界面节点底下挪出来时,该往下移多少像素(G93,WS-FND-893)。
+ *  压着哪块就挪到那块下面,挪完再查,直到一块都不压;本来就不压时返回 0。 */
+export function shiftBelowCards(
+  box: PanelRect,
+  cards: readonly { left: number; right: number; top: number; bottom: number }[],
+): number {
+  let dy = 0;
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const c of cards) {
+      if (box.x >= c.right || box.x + box.w <= c.left) continue;
+      if (box.y + dy >= c.bottom || box.y + dy + box.h <= c.top) continue;
+      dy = c.bottom + 2 - box.y;
+      moved = true;
+    }
+  }
+  return dy;
+}

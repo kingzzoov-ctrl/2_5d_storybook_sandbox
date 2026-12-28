@@ -98,6 +98,8 @@ export interface ActionPorts {
   canSend(): boolean;
   /** 仅采集在造包前读这一拍，不保存玩家输入。缺省保持普通动作入口。 */
   gatherViewBlock?(input: GatherInput): GatherViewBlock | null;
+  /** Original seed-only local foot view; component payloads retain the ordinary path. */
+  seedSowViewBlock?(input: PlaceAutomationInput): string | null;
   /** Optional local alchemy gate. Only a real send calls the approval's onSent. */
   alchemySendGate?(request: Readonly<ActionRequest>): AlchemySendGate | null;
 }
@@ -799,6 +801,8 @@ const LABELS: Readonly<Record<string, string>> = {
   PLACE_AUTOMATION: '放自动化件',
   /* ★ WS-FND-154:采集。没有这一行,被拒时状态行会显示原始动作名 `GATHER ✗ ...`。 */
   GATHER: '采集',
+  /* ★ WS-FND-904:拆方块的回执。没有这一行,状态行会显示原始动作名 `BREAK_BLOCK ✓ ...`。 */
+  BREAK_BLOCK: '拆除',
   /* ★ WS-FND-151:模式面板选完模式后,回执那一行读作「派对模式 → 已发」/「派对模式 ✗ ...」 */
   SET_PARTY_MODE: '派对模式',
   /* ★ WS-FND-188:与 NPC 说话。没有这一行,被拒时状态行会显示原始动作名
@@ -879,6 +883,19 @@ function namedCraftLine(r: EntryReceipt, ctx: ReceiptContext | undefined): strin
     materials.every(([id, n]) => (id === '704' && n === 1) || (id === '156' && n === 4))
     ? ' · 本次只入包，不自动装备；Q 仍是放置' : '';
   return ` ${name} ×${produced}${inlinePayload(other)}${hammerHint}`;
+}
+
+/** ★ WS-FND-904:采集、拆除的回执说清进包的是什么、几件。原来把 `x= y= objId=` 这些调试字段直接给玩家看。
+    进包的就是回执里的 `objId`;背包收不下时 `gained` 为 0、`dropped` 记掉在地上的件数。
+    查不到物品名就返回 `null`,走通用写法。 */
+function namedPickupLine(r: EntryReceipt, ctx?: ReceiptContext): string | null {
+  if (r.action !== 'GATHER' && r.action !== 'BREAK_BLOCK') return null;
+  const { objId, gained, dropped } = (r.effect ?? {}) as Record<string, unknown>;
+  const name = typeof objId === 'number' ? ctx?.craftProductName?.(objId) : undefined;
+  if (name === undefined) return null;
+  if (typeof gained === 'number' && gained > 0) return ` ${name} ×${gained}`;
+  if (typeof dropped === 'number' && dropped > 0) return ` 背包收不下，${name} ×${dropped} 掉在原地`;
+  return null;
 }
 
 /** The current server's D-11 refusal names a workshop condition, not a member role. */
@@ -1001,7 +1018,7 @@ export function describeEntryReceipt(r: EntryReceipt, ctx?: ReceiptContext): str
         typeof feed.required === 'number' && Number.isSafeInteger(feed.required) && feed.required > 0) {
       return `${what} ✓ 饼干用掉 1 块，云朵绵羊亲密度 ${feed.affection}；驯化仍 ${feed.fedCount}/${feed.requiredFeeds}，请喂黄金小麦。`;
     }
-    return `${what} ✓${namedCraftLine(r, ctx) ?? inlinePayload(r.effect ?? {})}${notToolHint(r, ctx)}`;
+    return `${what} ✓${namedCraftLine(r, ctx) ?? namedPickupLine(r, ctx) ?? inlinePayload(r.effect ?? {})}${notToolHint(r, ctx)}`;
   }
   switch (r.kind) {
     case 'PERMISSION':
@@ -1160,8 +1177,16 @@ export class ActionEntry {
      键位/按钮 → 本方法 → `submit`(三支分流)→ 恰好一条报文。 */
 
   /** 驯养:投喂 / 驯服 / 繁殖 / 送进牧场(由 `op` 选分支)。 */
-  breedTame(input: BreedTameInput = {}): EntryOutcome {
-    return this.submit(breedTameRequest(input));
+  breedTame(input: BreedTameInput = {}, physicalFeedViewBlock?: (input: BreedTameInput) => string | null): EntryOutcome {
+    const built = breedTameRequest(input);
+    if (built.ok && input.op === 'FEED') {
+      const status = physicalFeedViewBlock?.(input);
+      if (status != null) {
+        this.statusText = status;
+        return { sent: false, code: 'WAITING_FOR_VIEW', status, request: null };
+      }
+    }
+    return this.submit(built);
   }
 
   /** 购买(无人货摊 515 的一件货)。 */
@@ -1195,7 +1220,15 @@ export class ActionEntry {
 
   /** 落一件自动化件(`kind`)/ 播一颗种子(`itemId`)到某一格。 */
   placeAutomation(input: PlaceAutomationInput = {}): EntryOutcome {
-    return this.submit(placeAutomationRequest(input));
+    const built = placeAutomationRequest(input);
+    if (built.ok && input.kind === undefined && typeof input.itemId === 'number') {
+      const status = this.ports.seedSowViewBlock?.(input);
+      if (status != null) {
+        this.statusText = status;
+        return { sent: false, code: 'WAITING_FOR_VIEW', status, request: null };
+      }
+    }
+    return this.submit(built);
   }
 
   /**

@@ -21,7 +21,7 @@
  * `stage/**` 与 `ui/**` **永不** import `three`;只有 `three/**` 可以。
  * 审计脚本可验证:`grep -rn "from 'three'" client/src/stage client/src/ui` 应为空。
  */
-
+// @ts-expect-error three 没有类型声明文件(与 npc_mark_layer.ts 同一处理,不是笔误)
 import * as THREE from 'three';
 import {
   createCamera,

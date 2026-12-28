@@ -114,7 +114,7 @@ test('FND9-4 host 上三个契约方法都在,且可调用', () => {
   eq(typeof host.levelOf, 'function', 'host.levelOf 应为函数');
 
   /* 可调用性(不只是「存在」):levelOf 对未上场的玩家必须给 1,不能抛。 */
-  eq(host.levelOf('never_joined'), 1, 'levelOf 对未知玩家应返回 1(不抛)');
+  eq(host.levelOf!('never_joined'), 1, 'levelOf 对未知玩家应返回 1(不抛)');
 });
 
 /* ═══════ 3. ★ 端到端:等级投影真的改变容量(走生产装配路径) ═══════ */

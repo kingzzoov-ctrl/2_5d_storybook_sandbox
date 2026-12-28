@@ -15,7 +15,8 @@ import {
   type DynamicBody,
 } from '../../../shared/types/physics.ts';
 import { MobFsmState } from '../../../shared/types/entities.ts';
-import { type Vec2, unit, angleToDeg, insideWarn, type WarnGeom } from './geometry.ts';
+import { unit, angleToDeg, insideWarn, type WarnGeom } from './geometry.ts';
+import type { Vec2 } from '../../../shared/types/physics.ts';
 
 export { MobFsmState };
 

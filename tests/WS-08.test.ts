@@ -1614,7 +1614,7 @@ function censusOf(sim: WorldSim): { ground: number; belts: number; pots: number;
 
 /** 造一条通电的物流件。 */
 function poweredComp(sim: WorldSim, id: string, kind: string, x: number, y: number, params: Record<string, unknown> = {}): void {
-  sim.wiring.addComponent(createComponent(id, kind, x, y, { state: {}, params }));
+  sim.wiring.addComponent(createComponent(id, kind, x, y, { state: {}, params: params as Record<string, number> }));
   sim.wiring.addWire(x, y, WireColor.GREEN);
   sim.addWireDrive(x, y, WireColor.GREEN, true);
 }
@@ -1735,7 +1735,7 @@ test('WT-08-61 生产路径负对照:下游带已满时,上游货不许被吞掉
 test('WT-08-62 可观测性:带内承载的货必须能从件表看到', () => {
   const sim = new WorldSim({ sizeCells: 32, mobs: false });
   sim.wiring.addComponent(createComponent('belt1', 'LOGISTICS_CONVEYOR', 5, 5, {
-    state: { progress: 0, dir: 1, item: null, movedCells: 0 },
+    state: { progress: 0, dir: 1, item: null as unknown as number, movedCells: 0 },
   }));
   sim.setGroundItems([{ id: 151, x: 5, y: 5, count: 1 }]);
   sim.loadConveyorAt(5, 5);

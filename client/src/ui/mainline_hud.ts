@@ -102,7 +102,9 @@ export const MAINLINE_HUD_ROWS: readonly MainlineHudRow[] = [
   {
     stepId: 'boss',
     order: 6,
-    hint: '变强:合成甜莓布丁,快捷栏选中它,到镇右边草甸祭坛按 T 召唤,按住空格打到半血(≤ 50%)',
+    /* 第 6 步要写明备料:数量照布丁与面粉两张配方,方位是从出生的镇子量起的屏幕上下左右
+     * (和指路箭头同一换算)。两张表的这一句由 `WS-FND-900` 按游戏数据逐项对账,改配方或改地图后它会红。 */
+    hint: '变强:镇右下采甜莓20、蜂蜜5、小麦10磨面,做布丁选中,镇右祭坛按 T 召唤,按住空格打到半血',
   },
 ];
 
@@ -157,7 +159,7 @@ export const MAINLINE_HUD_TOUCH_ROWS: readonly MainlineHudRow[] = [
   {
     stepId: 'boss',
     order: 6,
-    hint: '变强:合成甜莓布丁,带到镇右边草甸祭坛点提示卡召唤,点「攻」打到半血(≤ 50%)',
+    hint: '变强:镇右下采甜莓20、蜂蜜5、小麦10磨面,做布丁,镇右祭坛点提示卡召唤,点「攻」打到半血',
   },
 ];
 
@@ -272,6 +274,23 @@ export function planHuntBearing(
   return { text: MAINLINE_HUD_TODO_MARK + ' 主线 5/6 击杀 1 只 · ' + name + ' ' + where + ' · ' + action, done: false };
 }
 
+/** G96: a confirmed current ordinary phone bag already holds the original
+ * pudding. Only the text changes, never an offering/attack action or step.
+ * Without that complete bag or with zero pudding, keep the authored old hint.
+ */
+export function planOriginalBoboPuddingReady(
+  view: MainlineHudView | null, ownPuddingCount: unknown,
+): MainlineHudPlan | null {
+  if (view?.step !== 6 || view.stepId !== 'boss' || view.done !== false ||
+      typeof ownPuddingCount !== 'number' || !Number.isSafeInteger(ownPuddingCount) ||
+      ownPuddingCount < 1) return null;
+  return {
+    text: MAINLINE_HUD_TODO_MARK + ' 主线 6/6 变强:布丁已备，镇右祭坛点提示卡召唤；若已召唤，点「攻」打到半血',
+    done: false,
+  };
+}
+
 /* `main.ts` 从本模块只导入 `planMainlineHud` 这一个名字(`WS-FND-311` 钉着那行原文,`315` / `501` 限定主线相关导入为三行),
- * 所以猎物指路挂在它上面取用,不另开导入行。 */
+ * 所以猎物和备好祭品的只读指引都挂在它上面取用,不另开导入行。 */
 planMainlineHud.huntBearing = planHuntBearing;
+planMainlineHud.puddingReady = planOriginalBoboPuddingReady;

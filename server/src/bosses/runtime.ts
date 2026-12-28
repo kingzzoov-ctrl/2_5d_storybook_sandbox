@@ -202,7 +202,7 @@ export class BossRaidRuntime {
     for (const id of this.aliveIds()) {
       const s = this.states.get(id)!;
       const wasStunned = s.stunnedSec > 0;
-      const switched = tickBoss(s, dt, {});
+      const switched = tickBoss(s, dt, {} as Parameters<typeof tickBoss>[2]);
       if (switched) phaseSwitched.push(id);
       if (wasStunned && s.stunnedSec === 0) stunEnded.push(id);
     }

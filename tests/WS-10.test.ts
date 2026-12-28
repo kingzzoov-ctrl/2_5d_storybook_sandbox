@@ -3426,14 +3426,14 @@ test('T59-5 `advance` 真的让**子系统**跑起来(不只是计数器)', () =
   s.addPlayer('p1', 10, 10);
   const b = s.physics.bodies.get('p1')!;
   b.x = 25.5;                    /* 直接改**权威**,看 tick() 是否把它投影出去 */
-  const mpBefore = s.mobPlayers.find((m) => m.id === 'p1')?.x;
+  const mpBefore = s['mobPlayers'].find((m) => m.id === 'p1')?.x;
   ok(mpBefore !== 25.5, `前置:mobPlayers 还是旧值 ${mpBefore}(证明下面不是恒真)`);
 
   s.advance(1);
   eq(s.frame, 1, '推进了 1 帧');
-  eq(s.mobPlayers.find((m) => m.id === 'p1')?.x, 25.5,
+  eq(s['mobPlayers'].find((m) => m.id === 'p1')?.x, 25.5,
     '★ `advance(1)` 让 `syncPlayers()` 跑过 ⇒ 权威位置被投影到 `mobPlayers`');
-  ok(s.mobPlayers.some((m) => m.id === 'p1'),
+  ok(s['mobPlayers'].some((m) => m.id === 'p1'),
     '且 `mobPlayers` 里含玩家(`syncPlayers` 按 playerIds 过滤,不混入生物)');
 });
 
@@ -3448,13 +3448,13 @@ test('T59-6 ★ 端到端:推进让**生物 AI 看得见**玩家移动', () => {
   const s = new WorldSim({ sizeCells: 64, rng: () => 0.5, combatRng: () => 0.5 });
   s.addPlayer('p1', 10, 10);
   s.advance(1);
-  const near0 = s.mobPlayers.find((m) => m.id === 'p1');
+  const near0 = s['mobPlayers'].find((m) => m.id === 'p1');
   ok(near0 !== undefined, '前置:mobPlayers 里有玩家');
 
   /* 经**权威入口**移动(不是直接改刚体) */
   s.applyPlayerMove('p1', 30, 10);
   s.advance(1);
-  eq(s.mobPlayers.find((m) => m.id === 'p1')?.x, 30,
+  eq(s['mobPlayers'].find((m) => m.id === 'p1')?.x, 30,
     '★ 移动 + 推进 ⇒ mobPlayers 跟着到 30 ⇒ **生物 AI 看得见玩家走到哪**');
 
   /* 负向对照:只移动、**不推进** ⇒ mobPlayers 停在旧值
@@ -3463,7 +3463,7 @@ test('T59-6 ★ 端到端:推进让**生物 AI 看得见**玩家移动', () => {
   t.addPlayer('p1', 10, 10);
   t.advance(1);
   t.applyPlayerMove('p1', 30, 10);
-  eq(t.mobPlayers.find((m) => m.id === 'p1')?.x, 10,
+  eq(t['mobPlayers'].find((m) => m.id === 'p1')?.x, 10,
     '负向对照:移动后**不推进** ⇒ mobPlayers 不动 ⇒ 推进是必需的');
 });
 

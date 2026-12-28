@@ -86,6 +86,7 @@ export interface ReceiptFacts {
     readonly reward: NpcPanelReward | null;
     readonly turnInNote?: string;
     readonly townReportRefused?: true;
+    readonly regionalReportRefused?: true;
     readonly showOnly?: true;
     /** 仅本次回执确证原无需求物差事已交并发了这一项奖励。 */
     readonly noItemTurnIn?: true;
@@ -148,6 +149,19 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
     e.questKind === 'report' && showTurnInNote && current === 'available' &&
     note === '背包装不下谢礼,先腾点地方再来交' && e.needItemId === undefined &&
     e.needCount === undefined && e.have === undefined && e.ai === undefined;
+  // 七处原章末 report 也是一次直接汇报，不是未接差事。仅认本次原拒付回执；溶洞是 relay，不在其中。
+  const regionalReportRefused = e.questKind === 'report' && showTurnInNote && current === 'available' &&
+    e.note === '背包装不下谢礼,先腾点地方再来交' && e.needItemId === undefined &&
+    e.needCount === undefined && e.have === undefined && e.ai === undefined &&
+    [
+      ['quest_meadow_main3', 'npc_meadow_keeper'],
+      ['quest_valley_main3', 'npc_sluice'],
+      ['quest_sakura_main3', 'npc_fox_cub'],
+      ['quest_oasis_main3', 'npc_hourglass'],
+      ['quest_dessert_main3', 'npc_gingerling'],
+      ['quest_skysea_main3', 'npc_starpolisher'],
+      ['quest_ruins_main3', 'npc_tick'],
+    ].some(([id, npc]) => questId === id && npcId === npc);
   // 只认原出示差事的有效已接回执；不从类型猜交差或发奖。
   const showOnly = e.questKind === 'show' && current === 'accepted'
     && (previous === 'available' ? e.accepted === true : previous === 'accepted' && e.accepted === undefined)
@@ -167,6 +181,7 @@ export function receiptFactsOf(effect: unknown): ReceiptFacts | null {
       reward,
       ...(showTurnInNote ? { turnInNote: note } : {}),
       ...(townReportRefused ? { townReportRefused: true as const } : {}),
+      ...(regionalReportRefused ? { regionalReportRefused: true as const } : {}),
       ...(showOnly ? { showOnly: true as const } : {}),
       ...(noItemTurnIn ? { noItemTurnIn: true as const } : {}),
       ...(nextReport === null ? {} : { nextReport }),
@@ -221,7 +236,8 @@ export function panelViewOf(facts: ReceiptFacts, ctx: PanelViewContext): NpcPane
     view = planNpcPanel({ npc, quest: null, status: 'available', have: 0, itemName });
   } else if (q.needItemId === null) {
     const title = q.title.trim() === '' ? '未命名差事' : q.title.trim();
-    const rows = [q.townReportRefused === true ? '这次汇报没交成，谢礼未发。' : STORY_STATUS_TEXT[q.status]];
+    const rows = [q.townReportRefused === true || q.regionalReportRefused === true
+      ? '这次汇报没交成，谢礼未发。' : STORY_STATUS_TEXT[q.status]];
     if (q.status === 'completed' && q.noItemTurnIn === true && q.reward !== null) {
       rows.push(noItemRewardRow(q.reward, ctx.itemName));
       if (q.nextReport !== undefined) rows.push(`下一步：《${q.nextReport.title}》`);
@@ -322,7 +338,21 @@ export interface NpcPanelPorts {
   onShow: () => void;
   /** 有就挂 `Escape` 关面板;`dispose` 时摘掉。 */
   keyTarget?: NpcPanelKeyTarget;
+  /** 玩家到这位居民的距离(格,实时读);`null` = 读不到(没有权威位置 / 居民表里没有他)⇒ 不据此收面板。 */
+  distanceTo?: (npcId: string) => number | null;
+  /** 玩家自己的权威位置。给了它,只有玩家从展开面板的地方挪开过才按距离收起:
+   * 居民会自己走动,站着看面板的人不该因为对方走开就丢了面板(WS-FND-903)。 */
+  playerAt?: () => { x: number; y: number } | null;
 }
+
+/**
+ * 走开多远收面板(格)。比说话半径 2.5(`npc/defs.ts#NPC_TALK_RADIUS`)宽出一截:居民自己会走动,
+ * 下发的位置也比回执晚一点,贴着 2.5 收会让刚弹出的面板一闪就没。走开后面板上的「点提示卡」已无卡可点,
+ * 面板还盖着带方向的指路行。
+ */
+export const NPC_PANEL_LEAVE_CELLS = 4;
+/** 玩家离展开处超过这么多格才算「自己走开」:说话半径 2.5,居民不动时,走到收起距离之外至少要走这么远。 */
+export const NPC_PANEL_OWN_STEP_CELLS = 1.5;
 
 export interface NpcPanel {
   mount(root: HTMLElement): void;
@@ -332,7 +362,7 @@ export interface NpcPanel {
   close(): void;
   /** 喂一条 `NPC_TALK` 成功回执的 `effect`;画出面板返回 `true`,不是搭话回执返回 `false`(面板原样不动)。 */
   onTalk(effect: unknown): boolean;
-  /** 逐帧:别的面板展开 ⇒ 收起;展开着 ⇒ 按最新背包读数重画(文字没变就不碰 DOM)。 */
+  /** 逐帧:别的面板展开、或玩家走开 ⇒ 收起;展开着 ⇒ 按最新背包读数重画(文字没变就不碰 DOM)。 */
   update(): void;
   dispose(): void;
 }
@@ -392,6 +422,8 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
   interface Els { layer: HTMLElement; card: HTMLElement; title: HTMLElement; rows: HTMLElement; foot: HTMLElement; hint: HTMLElement }
   let els: Els | null = null;
   let open = false;
+  /* 本次展开时玩家站在哪;读不到 ⇒ `null`,照旧只看距离。 */
+  let openedAt: { x: number; y: number } | null = null;
   let last: (ReceiptFacts & { readonly plainTalk?: string; readonly halfBeatOpeningLine?: string; readonly townReportLine?: string; readonly lighthouseRelayLine?: string; readonly deliveringHalfBeat?: true }) | null = null;
   let drawnSig = '';
   const rewards = new Map<string, NpcPanelReward>();
@@ -505,12 +537,20 @@ export function createNpcPanel(ports: NpcPanelPorts): NpcPanel {
       drawnSig = '';
       /* 先摆内容再宣布展开:`onShow` 里装配根收起别的面板,不该看到一块半成品。 */
       render();
+      const here = ports.playerAt?.() ?? null;
+      /* 存一份拷贝:读口若交出原地改写的对象,拿它自己比自己永远是「没挪」。 */
+      openedAt = here === null ? null : { x: here.x, y: here.y };
       setOpen(true);
       return true;
     },
     update() {
       if (!open) return;
       if (ports.othersOpen()) { setOpen(false); return; }
+      const away = last === null ? null : ports.distanceTo?.(last.npcId) ?? null;
+      const me = openedAt === null ? null : ports.playerAt?.() ?? null;
+      const stayed = openedAt !== null && me !== null &&
+        Math.hypot(me.x - openedAt.x, me.y - openedAt.y) <= NPC_PANEL_OWN_STEP_CELLS;
+      if (!stayed && away !== null && away > NPC_PANEL_LEAVE_CELLS) { setOpen(false); return; }
       render();
     },
     dispose() {

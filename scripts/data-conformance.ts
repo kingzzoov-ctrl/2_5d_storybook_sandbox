@@ -160,7 +160,7 @@ async function auditIdentity(plan: { lines: string[] } | null): Promise<void> {
     ['3.1', 30], ['3.2', 20], ['3.3', 18], ['3.4', 35], ['3.5', 30],
     ['3.6', 35], ['3.7', 40], ['3.8', 37], ['3.9', 30], ['3.10', 45],
   ];
-  const byKey = new Map(items.ITEM_TABLES.map((t: { key: string; ids: number[] }) => [t.key, t.ids.length]));
+  const byKey = new Map(items.ITEM_TABLES.map((t: { key: string; ids: readonly number[] }) => [t.key, t.ids.length]));
   for (const [key, n] of tableExpect) {
     const secRe = new RegExp(`### ${key.replace('.', '\\.')} `);
     const line = plan ? findLine(plan.lines, secRe) : null;
@@ -175,7 +175,7 @@ async function auditIdentity(plan: { lines: string[] } | null): Promise<void> {
   eqCheck(G, 'OBJ 层位域上限', '4095', objLine, String(objMax), 'shared/types/tile.ts#OBJ_MASK',
     '(1<<12)-1');
   eqCheck(G, 'OBJ 层位数', '12', objLine,
-    String(tile.OBJ_MASK === 0 ? 0 : 32 - Math.clz32(tile.OBJ_MASK) - tile.OBJ_SHIFT),
+    String((tile.OBJ_MASK as number) === 0 ? 0 : 32 - Math.clz32(tile.OBJ_MASK) - tile.OBJ_SHIFT),
     'shared/types/tile.ts#OBJ_MASK');
 
   /* 内容指纹与可用号(既有锚点) */
@@ -958,7 +958,7 @@ async function auditToys(plan: { lines: string[] } | null): Promise<void> {
     verdict: allImmune ? 'MATCH' : 'MISMATCH',
     note: '代码是手册的超集:手册点名 3 项,代码扩展到全部队友侧整蛊',
   });
-  const hostileOk = imm.HOSTILE_SOURCES.every((s: string) => !imm.isImmuneToHostile(true, s));
+  const hostileOk = imm.HOSTILE_SOURCES.every((s) => !imm.isImmuneToHostile(true, s));
   add({
     group: G, label: '218 不免疫 Boss/环境伤害', hb: '手册未写(但「和平盾」语义不应挡 Boss)',
     hbLine: shieldLine, code: String(hostileOk),

@@ -178,9 +178,24 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
     if(known.length!==prev.step)throw Error('Incomplete earlier Orchard receipt');
     return Object.freeze({visit:prev.visit,completed:Object.freeze(known.map(e=>ORCHARD_PERSONAL_FIRST_MILESTONES[e.step-1]))});
   }
+  // The current visit and the earlier best are two reads of one original
+  // journal. Neither an intervening native change nor a later trusted
+  // ownership callback may turn the earlier answer into a current receipt.
+  function viewReadStamp():string|null{
+    if(!ownNative(false))return null;
+    const frame=source.frame(),data=db.get('PRAGMA main.data_version',[])?.data_version,
+      schema=db.get('PRAGMA main.schema_version',[])?.schema_version,
+      changes=db.get('SELECT total_changes() AS n',[])?.n;
+    return int(frame)&&int(data)&&int(schema)&&int(changes)&&ownNative(false)?
+      js([frame,data,schema,changes]):null;
+  }
   function view(s:S,a:Seat,history:readonly Event[]){
+    // All three callers already have their respective original read or
+    // post-commit proof. Re-read it under this single native display stamp.
+    const before=viewReadStamp();
+    if(before===null||js(events(a))!==js(history))return deny('personal-orchard-unavailable');
     const former=previousBest(a),completed=Object.freeze(history.map(e=>ORCHARD_PERSONAL_FIRST_MILESTONES[e.step-1]));
-    return ready('idle')&&running(s,a,'idle')?
+    return ready('idle')&&running(s,a,'idle')&&nativeSchema()===schemaPin&&viewReadStamp()===before?
       Object.freeze({status:'own-orchard-first-milestones' as const,visit:a.visit,
         completed:former!==null&&former.completed.length>completed.length?former.completed:completed,
         thisVisit:completed,earlierOwnBest:former,nextThisVisit:ORCHARD_PERSONAL_FIRST_MILESTONES[history.length]??null,
@@ -339,8 +354,38 @@ export function bindOrchardPersonalFirstChapter<S>(source:Source<S>){
       return current()?Object.freeze({actorId:a.actorId,visit:a.visit,wheel,frame,j,current,bodyCurrent,nativeDuringDebit}):null;
     }catch{return null;}
   }
+  /** Compare only named already-owned references for the selected local-K
+   * display. This is not a discovery port, chapter root or payment proof. */
+  function compareOwnLocalKDisplayRefs(s:S,refs:Readonly<{j?:string;west?:string;east?:string;jFrame?:number;jStock?:readonly string[];westFrame?:number;eastFrame?:number}>){
+    try{
+      if(!source.ownsLocalKReadRoot||busy||!ready('idle')||
+         [refs.j,refs.west,refs.east].some(r=>r!==undefined&&!valid(r))||
+         [refs.jFrame,refs.westFrame,refs.eastFrame].some(t=>t!==undefined&&!int(t))||
+         (refs.jStock!==undefined&&(refs.jStock.length!==5||refs.jStock.some(g=>typeof g!=='string'||g.length>512))))return null;
+      const a=source.current(s,'idle');
+      if(!a||!valid(a.actorId)||!int(a.visit,2)||!running(s,a,'idle'))return null;
+      const own=Object.freeze({actorId:a.actorId,visit:a.visit}),before=viewReadStamp();
+      if(before===null)return null;
+      const history=events(own),load=history[2],filed=history[3];
+      const j=load?.step===3?load.proof as JProof:null;
+      const mills=filed?.step===4?filed.proof as MillsProof:null;
+      const matchesJ=refs.j!==undefined&&refs.jFrame!==undefined&&refs.jStock!==undefined&&j!==null&&
+        j[0]===refs.j&&j[2]===refs.jFrame&&js(j.slice(4))===js(refs.jStock);
+      const matchesMills=matchesJ&&refs.west!==undefined&&refs.east!==undefined&&
+        refs.westFrame!==undefined&&refs.eastFrame!==undefined&&mills!==null&&
+        mills[1]===refs.j&&mills[2]===refs.west&&mills[3]===refs.east&&
+        mills[4]===refs.westFrame&&mills[5]===refs.eastFrame;
+      if(!ready('idle')||!running(s,own,'idle')||nativeSchema()!==schemaPin||viewReadStamp()!==before)return null;
+      return Object.freeze({visit:own.visit,steps:history.length,
+        j:refs.j===undefined?'not-provided' as const:refs.jFrame===undefined||refs.jStock===undefined?'unknown' as const:
+          matchesJ?'matched-current-filed' as const:'not-current-filed' as const,
+        pair:refs.j===undefined||refs.west===undefined||refs.east===undefined?'not-provided' as const:
+          refs.jFrame===undefined||refs.jStock===undefined||refs.westFrame===undefined||refs.eastFrame===undefined?'unknown' as const:
+            matchesMills?'matched-current-filed' as const:'not-current-filed' as const});
+    }catch{return null;}
+  }
   return Object.freeze({
-    install,pinLateGateSurvey,pinOwnSecondMillAction,allowsOriginalPayment,ownsLocalKCompletion,
+    install,pinLateGateSurvey,pinOwnSecondMillAction,allowsOriginalPayment,ownsLocalKCompletion,compareOwnLocalKDisplayRefs,
     registered:()=>ready('idle')?ORCHARD_PERSONAL_FIRST_MILESTONES:Object.freeze([]),
     actions:Object.freeze({
       readOwn(s:S){

@@ -915,8 +915,8 @@ export class Chunk {
     const head = CHUNK_BYTES + DIRTY_BYTES * 3;
     if (bytes.byteLength < head + 24) return c;
     const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    c.cx = dv.getInt32(head + 8, true);
-    c.cy = dv.getInt32(head + 12, true);
+    (c as { cx: number }).cx = dv.getInt32(head + 8, true);
+    (c as { cy: number }).cy = dv.getInt32(head + 12, true);
     c.version = dv.getUint32(head + 0, true);
     c.dirty.set(new Uint32Array(bytes.buffer, bytes.byteOffset + CHUNK_BYTES, DIRTY_WORDS));
     c.wet.set(new Uint32Array(bytes.buffer, bytes.byteOffset + CHUNK_BYTES + DIRTY_BYTES, DIRTY_WORDS));

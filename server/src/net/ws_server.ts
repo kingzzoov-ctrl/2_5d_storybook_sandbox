@@ -120,6 +120,9 @@ import { TICK_MS } from '../../../shared/types/physics.ts';
 import { ORIGINAL_VALLEY_CRAB_PINCH,type OriginalValleyCrabRings }
   from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 import { readStorefrontRequest, type StorefrontRequest } from '../systems/depot.ts';
+import { ORIGINAL_TOWN_OWN_STORAGE,readOriginalTownOwnStorageRequest,readOriginalTownOwnStorageReply } from '../../../shared/types/r2_original_town_own_storage.ts';
+import { originalTownStorageWelcomeOf,originalTownStorageVerifiedActorOf,provesOriginalTownStorageInventory,
+  takeOriginalTownStorageInventory } from './original_town_storage_transport.ts';
 import { decodeTerrainFrames, encodeTerrainFrames, terrainChunkKey } from '../../../shared/net/terrain.ts';
 
 /* ═══════════════════════════ 1. 帧编解码 ═══════════════════════════ */
@@ -248,7 +251,9 @@ export const BACKPRESSURE_DISCONNECT_STRIKES = 10;
  * TERRAIN_FRAMES_PER_WINDOW       一轮最多**发几帧**(帧内自带 ≤ 8 块,见 terrain.ts)
  * ```
  * ⚠️ 两条门都只影响**何时发**,不影响**发什么**:没发出去的帧进连接的待发队列
- * (`WsConn.terrainPending`),下一轮继续 —— 不丢帧、也不重编一遍。
+ * (`WsConn.terrainPending`),下一轮继续,不丢区块。没有新改动时排队帧原样发出;有新改动时
+ * `promoteTerrainFrames` 剔掉队列里同一块的旧版本,并重编受影响的帧(WS-FND-847),
+ * 否则后到的旧块会盖掉新方块。
  */
 /**
  * 地形重新计算(diff + 编码)的最小间隔(毫秒)。
@@ -645,8 +650,9 @@ export type WsConn = {
    * 为什么要有队列:一轮最多发 `TERRAIN_FRAMES_PER_WINDOW` 帧(见那条常量),
    * 而进场时可能有 18 帧待发。⇒ 队列保证"发得慢"不会变成"发丢了":
    * 基线在**编码时**就已经推进(帧已确定),队列只是把它们按轮次排出去。
-   * ⚠️ 队列**不需要**上界:它最多等于「世界块数 / 每帧块数」,而那个数由
-   *   世界尺寸决定(192×192 ⇒ 18 帧)。世界再大也只是多排几轮。
+   * ⚠️ 队列**不需要**单独的上界:排着的区块按坐标不重复(插队时旧版本剔掉),
+   *   总数不超过世界块数,而那个数由世界尺寸决定。进场整图 192×192 ⇒ 18 帧;
+   *   插队后有不满的帧,帧数可以比这多,也只是多排几轮。
    */
   terrainPending: Uint8Array[];
 };
@@ -835,6 +841,10 @@ export type WsRoomLike = {
   snapshotFor(userId: string): Uint8Array;
   /** 某玩家的背包明细与容量(可选)—— 见 `RoomRuntime.inventoryOf`;缺它就不下发背包。 */
   inventoryOf?(userId: string): { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null;
+  /** Untagged own numeric display only; ordinary Room internally proves
+   * the original file and canonical bag before any optional-name fallback. */
+  ordinaryInventoryDisplayOf?(userId:string,onOptionalNamesReadError:(error:unknown)=>boolean):
+    { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null;
   /** ★ WS-FND-227:玩家视野内的地面掉落物(可选)—— 见 `RoomRuntime.groundItemsOf`;缺它就不下发地面物品。 */
   groundItemsOf?(userId: string): { itemId: number; count: number; x: number; y: number }[] | null;
   /** ★ WS-FND-284(G19-⑨):某玩家对每位带固定差事的居民的差事状态(可选)—— 见 `RoomRuntime.npcQuestsOf`;缺它就不下发 `{t:'npcQuests'}`(客户端保持「有差事就亮叹号」)。 */
@@ -1416,6 +1426,9 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
      共用 RoomRuntime 需要其自身提供原生代与条件清席，旧接口不支持。 */
   const currentSeatByUser = new Map<string, WsConn>();
   const rawSeatUses = new WeakMap<WsConn, symbol>();
+  // A real accepted legacy unsigned join only. This is a diagnostic
+  // display selector, never an admission, #513 credential or write grant.
+  const ordinaryUnsignedBagDisplays=new WeakMap<WsConn,symbol>();
   const actualLocalCrabPages=new WeakSet<WsConn>();
   const crabReaders=new WeakMap<WsConn,symbol>();
   /** 上一次广播的状态快照 —— 增量编码的基准。 */
@@ -1551,6 +1564,7 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     const rawSeatUse = consented && c.inRoom ? rawSeatUses.get(c) : undefined;
     currentSeatByUser.delete(userId);
     rawSeatUses.delete(c);
+    ordinaryUnsignedBagDisplays.delete(c);
     c.inRoom = false;
     try {
       if (consented) {
@@ -1698,17 +1712,27 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
    * 广播循环还按地形那条节拍兜底比对一次。比对用整份 JSON 当指纹(含 `names`:
    * 配方后入库、名字从无到有也会补发一帧):一个人最多几十种物品。
    */
-  const pushInventory = (c: WsConn): boolean => {
+  const pushInventory = (c: WsConn,strict=false): boolean => {
     const read = opts.room.inventoryOf;
     if (typeof read !== 'function' || c.userId === null) return false;
     let inv: { items: Record<number, number>; capacity: number; names?: Record<number, string> } | null;
+    const display=opts.room.ordinaryInventoryDisplayOf,userId=c.userId,seatUse=rawSeatUses.get(c);
+    const sameSeat=()=>seatUse!==undefined&&ordinaryUnsignedBagDisplays.get(c)===seatUse&&
+      activeSeatUserId(c)===userId&&rawSeatUses.get(c)===seatUse&&
+      !c.closed&&!c.socket.destroyed;
+    let numericOnly=false;
     try {
-      inv = read.call(opts.room, c.userId);
+      inv = !strict&&typeof display==='function'&&sameSeat()?display.call(opts.room,userId,(error)=>{
+        if(!sameSeat())return false;
+        log('action', `inventoryOf 奇物名称读取抛错(数字背包须另行核对):${error instanceof Error?error.message:String(error)}`);
+        numericOnly=true;
+        return sameSeat();
+      }):read.call(opts.room,userId);
     } catch (e) {
       log('action', `inventoryOf 抛错(本次不下发背包):${(e as Error).message}`);
       return false;
     }
-    if (inv === null) return false;
+    if (inv === null || numericOnly&&!sameSeat()) return false;
     const sig = JSON.stringify(inv);
     if (sig === c.inventorySig) return false;
     c.inventorySig = sig;
@@ -2220,6 +2244,16 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
           closeRejected(c, 1003, '文本上行不是合法 JSON');
           return;
         }
+        // A decoded JSON null is not a message and cannot reach the old
+        // property-based dispatch. Reject only this non-message on its own
+        // physical connection using the established malformed-text cleanup.
+        if (parsed === null) {
+          uplinkRejected += 1;
+          lastParseError = '文本上行缺少消息对象';
+          log('uplink', '文本上行缺少消息对象 ⇒ 关连接(1003)');
+          closeRejected(c, 1003, '文本上行缺少消息对象');
+          return;
+        }
         /* ★ 2026-11-14:文本上行**不再一律当 hello** —— 新增移动意图(`t:'move'`)。
            ⚠️ 判据只看 `t`,其余(含 `t` 缺席)**仍按 hello** ——
               客户端的 hello 帧历史上不带 `t` 也能工作,不能因为加了一条新分支
@@ -2372,8 +2406,8 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
      *   会带着 `c.userId='u_owner'` 去跑 `room.disconnect('u_owner')`,
      *   那等于给未认证的人一个"踢掉房主"的按钮(同一类缺陷换个门进来)。
      */
-    const fromHello = typeof hello.userId === 'string' && hello.userId.length > 0
-      ? hello.userId : null;
+    const rawHelloUser = (hello as HelloFrame & { userId?: unknown }).userId; // 接口故意不声明,只在读取处放宽
+    const fromHello = typeof rawHelloUser === 'string' && rawHelloUser.length > 0 ? rawHelloUser : null;
     const claimed = fromHello ?? c.urlUserId;
     /* ⚠️ `HelloFrame` **不声明** `token`(理由见 `readTokenFromUrl`:WS-13 §5b-1
        逐字段双向比对)。这里按结构化窄化读:客户端将来真带了就生效,**不宣称**它有。 */
@@ -2444,10 +2478,14 @@ export async function startWsServer(opts: WsServerOptions): Promise<WsServerHand
     c.inRoom = true;
     const seatUse=Symbol('accepted raw seat use');
     rawSeatUses.set(c,seatUse);
+    if(!requireToken&&token===null&&opts.room.id==='play')ordinaryUnsignedBagDisplays.set(c,seatUse);
     const crabOffer=actualLocalCrabPages.has(c)&&fromHello===null&&claimed===c.urlUserId&&hello.asGuest!==true&&
       opts.room.id==='play'&&typeof opts.room.originalValleyCrabRingsOf==='function'&&
       welcome.collision===true&&hello.originalValleyCrabView===ORIGINAL_VALLEY_CRAB_PINCH.legacyView;
     if(crabOffer)welcome.originalValleyCrabView=ORIGINAL_VALLEY_CRAB_PINCH.legacyView;
+    if(!c.closed&&!c.socket.destroyed&&activeSeatUserId(c)===claimed&&rawSeatUses.get(c)===seatUse&&originalTownStorageWelcomeOf(opts.room,claimed)&&
+       !c.closed&&!c.socket.destroyed&&activeSeatUserId(c)===claimed&&rawSeatUses.get(c)===seatUse)
+      welcome.originalTownOwnStorage=ORIGINAL_TOWN_OWN_STORAGE.version;
     const welcomed=writeJsonFrame(c, welcome);
     /* 首次快照:用 room 的 encodeFull 出口 ⇒ **裸字节**(契约 §12.1) */
     /* 首次快照:用 room 的 encodeFull 出口 ⇒ **裸字节**(契约 §12.1)。
@@ -2640,6 +2678,11 @@ function onAction(c: WsConn, userId: string | null, msg: { action?: unknown }): 
     sendJson(c, { t: 'actionResult', ok: false, kind: 'INVALID', reason: '缺 action' });
     return;
   }
+  const selectedStorageRequest=action==='USE_OWN_CHEST'&&Object.hasOwn(msg,'ownStorage');
+  const acceptedStorageSeat=selectedStorageRequest?rawSeatUses.get(c):undefined;
+  const storageSeatCurrent=()=>selectedStorageRequest&&acceptedStorageSeat!==undefined&&!c.closed&&!c.socket.destroyed&&
+    activeSeatUserId(c)===userId&&rawSeatUses.get(c)===acceptedStorageSeat;
+  if(selectedStorageRequest&&!storageSeatCurrent())return;
   let out: unknown;
   try {
     out = dispatch.call(opts.room, userId, action, msg);
@@ -2648,20 +2691,60 @@ function onAction(c: WsConn, userId: string | null, msg: { action?: unknown }): 
     /* ★ WS-FND-134(P2):**内部错**必须与"参数/状态不对"分开档 ——
        修前这里回 `kind:'INVALID'`,与真·参数错同码 ⇒ 客户端(与排障的人)
        把"服务端执行抛错"读成"我发错了",而两者的修法完全不同。 */
+    if(selectedStorageRequest&&!storageSeatCurrent())return;
     sendJson(c, { t: 'actionResult', action, ok: false, kind: 'INTERNAL', reason: '服务端执行抛错' });
     return;
   }
   /* 回执里带 `action`:一个连接可能连着发多个动作,回执必须能对上号
      (否则客户端"我发的是哪个"只能靠猜)。 */
-  sendJson(c, { t: 'actionResult', action, ...(out as Record<string, unknown>) });
+  // The selected reply can carry private drawer rows. Only the exact
+  // actual currently proven Room outcome may send its positive rows.
+  // A missing/changed proof is a correlated unknown, never a no-write
+  // refusal for a potentially committed prior request.
+  let wireOutcome=out;
+  let selectedPositive=false;
+  if(selectedStorageRequest){
+    if(!storageSeatCurrent())return;
+    const requested=readOriginalTownOwnStorageRequest(msg);
+    const unknownStorage=()=>({ok:false,kind:'INVALID',reason:'本人仓储结果待核，不要重做',
+      ...(requested===null?{}:{effect:{kind:ORIGINAL_TOWN_OWN_STORAGE.kind,owner:userId,room:'play',
+        siteId:ORIGINAL_TOWN_OWN_STORAGE.siteId,x:ORIGINAL_TOWN_OWN_STORAGE.x,y:ORIGINAL_TOWN_OWN_STORAGE.y,
+        op:requested.op,ref:requested.ref,state:'unknown'}})});
+    const rawResult=out!==null&&typeof out==='object'?out as Record<string,unknown>:null;
+    if(rawResult===null||rawResult.ok!==true&&rawResult.ok!==false)wireOutcome=unknownStorage();
+    else if(rawResult.ok===true||rawResult.effect!==undefined){
+      const exactReply=readOriginalTownOwnStorageReply({action,...rawResult});
+      const matches=exactReply!==null&&requested!==null&&exactReply.owner===userId&&exactReply.ref===requested.ref&&exactReply.op===requested.op;
+      const privateData=exactReply!==null&&('rows' in exactReply||'priorRef' in exactReply||'revision' in exactReply);
+      if(!matches||privateData&&!originalTownStorageVerifiedActorOf(opts.room,userId)||
+         rawResult.ok===true&&!provesOriginalTownStorageInventory(opts.room,userId,out))wireOutcome=unknownStorage();
+      else selectedPositive=rawResult.ok===true;
+    }
+    if(!storageSeatCurrent())return;
+  }
+  const resultSent=sendJson(c, { t: 'actionResult', action, ...(wireOutcome as Record<string, unknown>) });
+  // The selected one-shot may only follow a genuine writable result send.
+  // False can mean accepted backpressure, not absent delivery; leave the
+  // actual cold receipt for explicit readback, never re-send or force close.
+  if(selectedStorageRequest&&(!resultSent||!storageSeatCurrent()))return;
   if (activeSeatUserId(c) !== userId) return;
-  pushInventory(c);
+  const ownStorageTail=selectedPositive&&storageSeatCurrent()?takeOriginalTownStorageInventory(opts.room,userId,out):null;
+  if(selectedStorageRequest&&!storageSeatCurrent())return;
+  if(ownStorageTail!==null&&storageSeatCurrent()){
+    const inv=ownStorageTail.inventory;
+    // Genuine full original bag even if its ordinary signature is the same.
+    // Only a true writable selected tag send updates the old dedup signature.
+    if(sendJson(c,{t:'inventory',items:inv.items,capacity:inv.capacity,
+      ...(inv.names===undefined?{}:{names:inv.names}),originalTownOwnStorage:ownStorageTail.proof})&&storageSeatCurrent())
+      c.inventorySig=JSON.stringify(inv);
+  }else pushInventory(c,selectedStorageRequest||action==='USE_OWN_CHEST'||action==='OPEN_CHEST');
+  if(selectedStorageRequest&&!storageSeatCurrent())return;
   pushNpcQuests(c);
   pushMainline(c);
   pushNpcStory(c);
   pushGround(c);
   pushBoss(c);
-  if (activeSeatUserId(c) !== userId) return;
+  if (activeSeatUserId(c) !== userId||selectedStorageRequest) return;
   try {
     opts.onActionDone?.({
       userId, action, payload: msg as Record<string, unknown>,
@@ -2762,7 +2845,7 @@ function onMove(c: WsConn, userId: string | null, msg: {
    *   卡住,单连接积压由 `BACKPRESSURE_DISCONNECT_STRIKES` 卡住 ⇒
    *   "广播集大小"与"每条连接的排队量"都不再是无界的。
    * ``` */
-  const timer = setInterval(() => {
+  const broadcastFrame = (send: boolean): void => {
     /* ★ WS-FND-161(P1-3):**每一帧**先核对席位 —— 被踢者从下一帧起就不再收帧。
        ⚠️ 放在 `step()` 之前:否则被踢者还会多收本帧(而"下一帧"是判据的口径)。 */
     syncSubscriptions();
@@ -2777,11 +2860,14 @@ function onMove(c: WsConn, userId: string | null, msg: {
           if(actorId!==null)readers.push({actorId,seatUse});
         }
       }
-      payload=readers.length===0?opts.room.step(prevState):opts.room.step(prevState,readers);
+      const base=send?prevState:null;
+      payload=readers.length===0?opts.room.step(base):opts.room.step(base,readers);
     } catch (e) {
       log('step', `step 抛错:${(e as Error).message}`);
       return;
     }
+    /* 补帧到此为止:世界已推进,`prevState` 不动 ⇒ 下一次下发的差量从上次发出的状态算起。 */
+    if (!send) return;
     if (payload.byteLength > 0) {
       /* ★★ D-14:包头那 4 字节 ack 是**每连接**的量,而 `step()` 只算一次、
          一份字节要发给所有人 ⇒ 逐连接重写它(拷贝,不动 `payload` 本体)。 */
@@ -2865,6 +2951,26 @@ function onMove(c: WsConn, userId: string | null, msg: {
     try { prevState = opts.room.cloneState(); } catch { prevState = null; }
     /* ★ 0 字节 ⇒ 上面整段跳过(契约 §12.3):
        不重试、不补发 —— 那会改变协议语义。 */
+  };
+  /* ★ WS-FND-880:定时器迟到欠下的帧要补上。反作弊按房间帧数发移动额度(每帧一包),客户端按墙钟发包,
+     而 `setInterval` 迟到后不补拍 ⇒ 房间帧少于客户端包数 ⇒ 诚实玩家被判超限。
+     (四客户端 240 秒实测:各发约 7670 包,循环只跑 7398 次,每人 214~289 次 `AC_REJECTED`。)
+     补的帧**只推进世界、不下发**,本次回调末尾那一帧的差量一次带齐:连发会让卡顿的连接
+     一口气吃满 `BACKPRESSURE_DISCONNECT_STRIKES` 被踢。
+     两道上限:欠账最多记 `MAX_FRAME_CATCHUP` 帧(长停顿不追几百帧);一次回调里补帧约花满一个帧长
+     就停(单帧本身就慢时不能越补越久、把上行一直堵着)。提前触发最多抵一帧。 */
+  const MAX_FRAME_CATCHUP = 8;
+  let owedMs = 0;
+  let lastFrameAtMs = performance.now();
+  const timer = setInterval(() => {
+    const nowMs = performance.now();
+    owedMs = Math.max(-frameMs, Math.min(owedMs + nowMs - lastFrameAtMs - frameMs, MAX_FRAME_CATCHUP * frameMs));
+    lastFrameAtMs = nowMs;
+    while (owedMs >= frameMs && performance.now() - nowMs < frameMs) {
+      owedMs -= frameMs;
+      broadcastFrame(false);
+    }
+    broadcastFrame(true);
   }, frameMs);
   if (typeof timer.unref === 'function') timer.unref();
 

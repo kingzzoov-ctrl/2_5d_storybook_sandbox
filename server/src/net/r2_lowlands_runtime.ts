@@ -8,7 +8,7 @@ import { EntityKind } from '../../../shared/types/wire.ts';
 import { captureOriginalOrchardHighBankAxes } from '../world/r2_original_orchard_high_bank_axes.ts';
 import type { OriginalCreekMeterGuideObservation,OriginalOwnFormalRegion,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
 import { DAWN_CREEK_THRESHOLDS as originalWest } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
-import type { OriginalWestRoundTripScene,OriginalWestRoundTripSceneObservation } from '../../../shared/types/r2_original_west_round_trip.ts';
+import type { OriginalWestRoundTripScene,OriginalWestRoundTripSceneObservation,OriginalWestObservationMark,OriginalWestObservationStatus } from '../../../shared/types/r2_original_west_round_trip.ts';
 import type { OriginalCreekWorkingMeterGuideState } from '../../../shared/types/r2_original_creek_working_meter_guide.ts';
 import { ORCHARD_DAY_SHIFTS } from './r2_orchard_shifts.ts';
 import { isActualNewOriginalJReserveReply,ORCHARD_FIRST_GRAIN_RESERVATION } from './r2_orchard_j_reservation.ts';
@@ -74,7 +74,7 @@ import { DAWN_TOWN_VERSION } from '../world/chapters/dawn_town_scene.ts';
 import { R2_REGION_CONTENT_REVISION,R2_REGION_NAMESPACE } from '../world/r2_region_content_registry.ts';
 import { assembleFormalDawnAndCreekOpening,type DawnOpeningRoomOptions } from './r2_dawn_opening_room.ts';
 import type { FormalCreekHost, CreekD2RecoveryPin, CreekMinimumWitnessPin, CreekNativeStoryBodyOperation,
-  CreekEarlyChapterPin, CreekNativeSwitchAccess, CreekOriginalCourierReclaimPin } from '../quests/r2_creek_bay_chapter.ts';
+  CreekEarlyChapterPin, CreekFirstWaterJournalRetryPin, CreekNativeSwitchAccess, CreekOriginalCourierReclaimPin } from '../quests/r2_creek_bay_chapter.ts';
 import type { CreekMaintenanceVisitAuthority,CreekNativeMaintenanceKind,CreekNativeMaintenanceFact } from '../quests/r2_creek_native_maintenance_visit.ts';
 import { installNativeCreekPairedOrder,type NativeCreekPairSource } from '../quests/r2_creek_native_paired_order.ts';
 import { bindOrchardPersonalFirstChapter, ORCHARD_CHAPTER_FEET, ORCHARD_PERSONAL_FIRST_CHAPTER, ownsOrchardChapterRead,
@@ -352,12 +352,14 @@ export function assembleR2LowlandsDawnResidents<S,J>(options:LowlandsOptions,aut
 /** Internal explicit composition. The caller first proves the middleware
  * is bound to this actual file and consumes its original one-use owner claim. */
 export function assembleOriginalFormalExclusiveLowlandsRuntime<S,J>(options:LowlandsOptions,
-    authority:R2LowlandsAuthority<S,J>,formal:FormalOriginalFileProof,ingress:OriginalFormalSelectedMiddleware,westFirst=false) {
-  return assembleR2LowlandsRuntimeCore(options,authority,null,null,null,Object.freeze({owner:formal,ingress,westFirst:westFirst===true}));
+    authority:R2LowlandsAuthority<S,J>,formal:FormalOriginalFileProof,ingress:OriginalFormalSelectedMiddleware,westFirst=false,westObserve=false) {
+  if(westObserve===true&&westFirst!==true)throw Error('Original Creek observations require the selected first WEST carrier');
+  return assembleR2LowlandsRuntimeCore(options,authority,null,null,null,Object.freeze({owner:formal,ingress,
+    westFirst:westFirst===true,westObserve:westObserve===true}));
 }
 function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2LowlandsAuthority<S,J>,
     authorPair:CreekAuthorPairOpen|null,southOpen:CreekKilnSouthOpen<S>|null,dawnPrivate:DawnResidentRoot|null=null,
-    formal:Readonly<{owner:FormalOriginalFileProof;ingress:OriginalFormalSelectedMiddleware;westFirst:boolean}>|null=null,
+    formal:Readonly<{owner:FormalOriginalFileProof;ingress:OriginalFormalSelectedMiddleware;westFirst:boolean;westObserve:boolean}>|null=null,
     localK:OpenOrchardPersonalLocalK<S,J>|null=null){
   if(isFreshOrchardPersonalLocalKSource(options.db)!==(localK!==null)||
       (localK!==null&&(formal!==null||authorPair!==null||southOpen!==null||dawnPrivate!==null||localK.authority!==authority)))
@@ -802,6 +804,9 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   const nativeAreas=():readonly Area[]=>activeSouth?[...areas,kiln]:activeWind?[...areas,windpass]:areas;
   let transferring:{actor:string;region:Area;visit:number;to:Area;passage?:Passage;stillCurrent?:()=>boolean}|null=null;
   let releaseSource:(()=>boolean)|undefined;
+  // One selected observation may lend its already proven original native
+  // foot/sample to the same old journal writer, not to another mark or action.
+  let firstWestObservationAttempt:Readonly<{session:S;actor:string;mark:OriginalWestObservationMark;pin:CreekEarlyChapterPin;current:()=>boolean}>|null=null;
   function runtime(r:Area):RoomRuntime {
     return r===dawn?bound!.opening.runtime:r===creek?rt:r===orchard?high!.room:r===kiln?activeSouth!.port.room:activeWind!.port.room;
   }
@@ -1073,6 +1078,34 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   }
   const originalStandaloneJournalRead=orchardRoomId===undefined&&chosen===null&&authorPair===null&&southOpen===null&&dawnPrivate===null&&
     options.recoverCreekRouteIndex===undefined&&!(hasOriginalNodeSqliteAdapter(db)&&explicitMemoryCreekChapter());
+  const originalFirstWaterJournalRetry=originalStandaloneJournalRead&&areas.length===2&&formal?.westFirst!==true&&hasOriginalNodeSqliteAdapter(db);
+  /** Shared current native identity only; each existing route checks its own
+   * distinct historical original receipt. Never a gate/sluice operation, live
+   * station check or evidence that the old work happened on this visit. */
+  function pinOwnFirstWaterJournalRetry(s:S,a:string):CreekFirstWaterJournalRetryPin|null {
+    if(!originalFirstWaterJournalRetry||dawnCreekTransactionState(db)!=='idle')return null;
+    const active=crew(s);
+    if(active?.actorId!==a||!Number.isSafeInteger(active.visit)||active.visit<1)return null;
+    const visit=active.visit,local=bodies.get(a),physics=world.physics,member=rt.members.get(a),
+      state=rt.state,tick=state.meta.tick,frame=world.frame,grid=world.grid,fluid=world.fluid;
+    if(local?.region!==creek||local.visit!==visit||physics.bodies.get(a)!==local.body||
+       member?.connected!==true||member.userId!==a||rt.id!==creekRoomId||world.roomId!==creekRoomId||
+       rt.worldSaveHost!==world||rt.db!==roomDb||SqliteDb.prototype.connection.call(roomDb)!==db)return null;
+    const generation=rt.pinNativeCreekWitnessActor(roomDb,world,a),file=pinOriginalCreekWitnessFile(db),
+      writer=writers.pinCreekWitnessWriter(a,visit),dataVersion=db.get('PRAGMA main.data_version',[])?.data_version;
+    if(!generation||!file||!writer||typeof dataVersion!=='number'||!Number.isSafeInteger(dataVersion))return null;
+    const current=(inside:boolean)=>
+      originalFirstWaterJournalRetry&&!retired&&!arrivalUnconfirmed&&!placing&&!transferring&&!draining&&!kDrySealInvoking&&canWrite()&&
+      rt.status===RoomStatus.OPEN&&rt.state===state&&rt.state.meta.tick===tick&&world.frame===frame&&world.grid===grid&&world.fluid===fluid&&
+      world.physics===physics&&bodies.get(a)===local&&local.region===creek&&local.visit===visit&&physics.bodies.get(a)===local.body&&
+      rt.members.get(a)===member&&member.connected&&rt.worldSaveHost===world&&rt.db===roomDb&&
+      SqliteDb.prototype.connection.call(roomDb)===db&&file(inside)&&exactCreekWitnessInstallation()&&
+      generation()&&writer(inside)&&db.get('PRAGMA main.data_version',[])?.data_version===dataVersion&&
+      readOriginalNodeSqliteNativeTransactionActive(db)===inside&&dawnCreekTransactionState(db)===(inside?'active':'idle');
+    if(!current(false))return null;
+    const still=crew(s);
+    return still?.actorId===a&&still.visit===visit&&current(false)?Object.freeze({visit,current}):null;
+  }
   const routeChangeIsClear=(a:string,to:'repair'|'courier'|'ecology')=>
     (to!=='courier'||post?.allowsWork()===true)&&(!post||!post.blocksRouteChange(a))&&
     !workshop.authority.hasHeldHandoff(a);
@@ -1084,6 +1117,11 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   function pinOwnEarlyChapterAction(s:S,a:string,operation:CreekNativeStoryBodyOperation|
       Readonly<{kind:'d2-original-return'|'d2-original-reclaim'|'d3-original-return-rack'}>):CreekEarlyChapterPin|null {
     if(dawnCreekTransactionState(db)!=='idle')return null;
+    const selectedObservation=firstWestObservationAttempt;
+    if(selectedObservation!==null){
+      return formal?.westObserve===true&&formal.westFirst&&selectedObservation.session===s&&selectedObservation.actor===a&&
+        operation.kind==='observe'&&operation.mark===selectedObservation.mark&&selectedObservation.current()&&selectedObservation.pin.current(false)?selectedObservation.pin:null;
+    }
     if((operation.kind==='d2-original-receive'||operation.kind==='d2-original-sluice'||
         (operation.kind==='accept'&&operation.route==='courier'))&&post?.allowsWork()!==true)return null;
     const active=crew(s);
@@ -1964,6 +2002,16 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       latestMinimumCommission:repair.latestMinimumCommission,
       pinOwnMinimumWitness,
       ...(originalStandaloneJournalRead?{pinOwnStandaloneJournalRead}:{}),
+      ...(originalFirstWaterJournalRetry?{pinOwnD1JournalRetry:pinOwnFirstWaterJournalRetry}:{}),
+      ...(originalFirstWaterJournalRetry&&post!==null?{pinOwnD2JournalRetry:pinOwnFirstWaterJournalRetry}:{}),
+      ...(originalFirstWaterJournalRetry?{pinOwnD3JournalRetry(s:S,a:string,token:string,revision:number,terrainRevision:number){
+        const identity=pinOwnFirstWaterJournalRetry(s,a);
+        if(!identity)return null;
+        const history=shore.pinOriginalC1HistoricalFirstFlow(s,a,token,revision,terrainRevision);
+        if(!history)return null;
+        const current=(inside:boolean)=>identity.current(inside)&&history(inside)&&identity.current(inside);
+        return current(false)?Object.freeze({visit:identity.visit,current}):null;
+      }}:{}),
       ...(!explicitMemoryCreekChapter()?{pinOwnEarlyChapterAction,ownNativeSwitchAccess}:{}),
       pinOwnD2Recovery,
       pinOwnD3Recovery,
@@ -2332,6 +2380,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       sealAtK:(s:S,requestK:unknown,request:unknown)=>runPersonalLocalK(s,'seal',()=>seal.sealAtK(s,requestK,request)),
       readOwnDrySeal:(s:S,requestK:unknown)=>runPersonalLocalK(s,'seal',()=>seal.readOwn(s,requestK)),
       reconcileDrySeal:(s:S,request:unknown)=>runPersonalLocalK(s,'seal',()=>seal.reconcile(s,request)),
+      readOwnStageChain:(s:S,knownRefs?:unknown)=>readOwnOrchardLocalStageChain(s,knownRefs),
     });
   }
   const mills=observations&&terraces&&orchardMills?bindOrchardMills({
@@ -3112,6 +3161,150 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         ownTraversalProved:false as const,publicEntry:false as const,readOnly:true as const}),current});
     }catch{return null;}
   }
+  /** One descriptive page for the expressly selected original local-K
+   * edition. Known refs come only from this trusted in-process controller's
+   * prior actions; no query discovers a request number, and no write follows
+   * a missing, refused, cold-only or uncertain read. */
+  function readOwnOrchardLocalStageChain(s:S,input:unknown=undefined){
+    try{
+      if(localK===null||!high||!orchardChapter||!terraces||!mills||!wheat||!production||!custody||!drySeal)return null;
+      type RefName='j'|'west'|'east'|'k';
+      const names:readonly RefName[]=['j','west','east','k'];
+      const parsed:Partial<Record<RefName,string>>={};
+      if(input!==undefined){
+        if(input===null||typeof input!=='object'||
+           (Object.getPrototypeOf(input)!==Object.prototype&&Object.getPrototypeOf(input)!==null))return null;
+        for(const name of Reflect.ownKeys(input)){
+          if(typeof name!=='string'||!names.includes(name as RefName))return null;
+          const descriptor=Object.getOwnPropertyDescriptor(input,name),v=descriptor?.value;
+          if(!descriptor||!Object.hasOwn(descriptor,'value')||typeof v!=='string'||
+             /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.exec(v)?.[0]!==v)return null;
+          parsed[name as RefName]=v;
+        }
+      }
+      const refs=Object.freeze(parsed),jActions=wheat.actions.crops.grainReservation;
+      if(!jActions)return null;
+      requireOrchardChapterIdle();
+      const source=readOwnOrchardHighBankRoutes(s);
+      if(!source||!source.current())return null;
+      const scene=source.view,chapter=scene.ownFirstMilestones,visit=scene.visit,actorId=scene.actorId;
+      const {world:w,room}=high,prod=production,kActions=custody.actions,sealActions=drySeal.actions;
+      const stamp=()=>{
+        if(!hasOriginalNodeSqliteAdapter(db)||dawnCreekTransactionState(db)!=='idle'||
+           readOriginalNodeSqliteNativeTransactionActive(db)!==false)return null;
+        const version=db.get('PRAGMA main.data_version',[])?.data_version,
+          schema=db.get('PRAGMA main.schema_version',[])?.schema_version,
+          changes=db.get('SELECT total_changes() AS n',[])?.n;
+        return [version,schema,changes,w.frame,room.state.meta.tick].every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)&&
+          dawnCreekTransactionState(db)==='idle'&&readOriginalNodeSqliteNativeTransactionActive(db)===false?
+          JSON.stringify([version,schema,changes,w.frame,room.state.meta.tick]):null;
+      };
+      const before=stamp();
+      if(before===null||!source.current())return null;
+      type ReadState='not-provided'|'read-available'|'verified-reserved'|'verified-released'|
+        'verified-not-recorded'|'unknown'|'unavailable'|'read-denied'|'cold-history-only';
+      const failed=(r:Readonly<{status:string;reason?:string}>):ReadState=>{
+        if(r.status!=='denied'||typeof r.reason!=='string')return 'unknown';
+        return r.reason.includes('unconfirmed')?'unknown':
+          r.reason.includes('unavailable')?'unavailable':'read-denied';
+      };
+      const t=terraces.actions.read(s),m=mills.actions.read(s);
+      const currentTerraces=t.status==='own-terrace-readings'&&t.visit===visit?
+        Object.freeze({read:'read-available' as const,dryRecorded:t.dry!==null,
+          floodRecorded:t.flood!==null,samplesStillAgree:t.compared}):
+        Object.freeze({read:failed(t)});
+      const currentTrials=m.status==='own-brake-trials'&&m.visit===visit?
+        Object.freeze({read:'read-available' as const,westRecorded:m.west!==null,
+          eastRecorded:m.east!==null,bothCurrentBrakes:m.bothTested}):
+        Object.freeze({read:failed(m)});
+      const j=refs.j===undefined?null:jActions.lookup(s,refs.j);
+      const jOwn=j?.status==='own-orchard-j-reservation'&&j.visit===visit&&j.request===refs.j&&j.frame<=scene.frame?j:null;
+      const jRead:ReadState=j===null?'not-provided':jOwn!==null?
+        jOwn.state==='reserved'?'verified-reserved':'verified-released':failed(j);
+      // Match only the five descriptors already disclosed by the explicit
+      // original lookup; do not discover its hidden initial bag digest.
+      const jStock=jOwn===null?undefined:Object.freeze([...jOwn.west,...jOwn.east,jOwn.seed]
+        .map(g=>JSON.stringify([g.issue,g.ordinal,g.pickupRequest,g.plant,g.visit])));
+      function paid(side:'west'|'east',request:string|undefined):Readonly<{read:ReadState;frame?:number}>{
+        if(request===undefined||refs.j===undefined)return {read:'not-provided'};
+        const r=prod.readOwn(s,request),scale=(side==='west'?ORCHARD_SITES.westScale:ORCHARD_SITES.eastScale).at;
+        const row=r.status==='own-orchard-mill-cold-only'?r.receipt:r.status==='own-orchard-mill-scale-receipt'?r:null;
+        if(!row)return {read:failed(r)};
+        if(row.visit!==visit||row.request!==request||row.j!==refs.j||row.side!==side||
+           row.itemId!==163||row.produced!==1||row.scale[0]!==scale[0]||row.scale[1]!==scale[1]||row.frame>scene.frame)
+          return {read:'unknown'};
+        return r.status==='own-orchard-mill-cold-only'?{read:'cold-history-only'}:{read:'read-available',frame:row.frame};
+      }
+      const west=paid('west',refs.west),east=paid('east',refs.east);
+      // Current filed steps remain the journal's own evidence; a released J
+      // may have been refiled. A different old receipt or its frame is not
+      // the currently filed reference, even at the same mill this visit.
+      const filed=chapter===null?null:orchardChapter.compareOwnLocalKDisplayRefs(s,{
+        ...(refs.j===undefined?{}:{j:refs.j}),...(refs.west===undefined?{}:{west:refs.west}),...(refs.east===undefined?{}:{east:refs.east}),
+        ...(jOwn===null||jStock===undefined?{}:{jFrame:jOwn.frame,jStock}),...(west.frame===undefined?{}:{westFrame:west.frame}),
+        ...(east.frame===undefined?{}:{eastFrame:east.frame})});
+      if(filed!==null&&(filed.visit!==visit||filed.steps!==chapter?.thisVisit.length))return null;
+      const k=refs.k===undefined?null:runPersonalLocalK(s,'custody',()=>kActions.readOwn(s,refs.k));
+      const kRow=k?.status==='own-orchard-k-cold-only'?k.receipt:k?.status==='own-orchard-k-receipt'?k:null;
+      const ownK=kRow!==null&&kRow.visit===visit&&kRow.request===refs.k&&
+        (refs.j===undefined||kRow.j===refs.j)&&kRow.custody==='held-at-k'&&kRow.itemId===163&&kRow.count===2&&
+        kRow.desk[0]===ORCHARD_SITES.ferryLedger.at[0]&&kRow.desk[1]===ORCHARD_SITES.ferryLedger.at[1];
+      const kOwn=ownK&&k?.status==='own-orchard-k-receipt'?k:null;
+      const kRead:ReadState=k===null?'not-provided':kOwn!==null?'read-available':
+        ownK&&k.status==='own-orchard-k-cold-only'?'cold-history-only':failed(k);
+      // The old seal reader alone can confirm absence at this exact live K.
+      // Off-site, denied or missing custody is never "not sealed".
+      const seal=kOwn!==null&&refs.k!==undefined?runPersonalLocalK(s,'seal',()=>sealActions.readOwn(s,refs.k)):null;
+      const sealRead:ReadState=refs.k===undefined?'not-provided':seal===null?'unknown':
+        seal.status==='own-original-k-dry-seal-read'&&seal.originalK===refs.k&&seal.scope==='local-record-only'&&
+          seal.sealedLots===2&&seal.frame<=scene.frame?'read-available':
+        seal.status==='own-original-k-dry-seal-not-recorded'&&seal.originalK===refs.k&&
+          seal.scope==='local-record-only'?'verified-not-recorded':failed(seal);
+      const hasSealHistory=sealRead==='read-available'||sealRead==='verified-not-recorded';
+      function current(){
+        try{
+          const seatNow=seat(s);
+          if(!seatNow||seatNow.actorId!==actorId||seatNow.region!==orchard||seatNow.visit!==visit||
+             !authority.hasOwnCharacter(actorId))return false;
+          if(hasSealHistory&&authority.maySealOriginalOrchardK?.(s,Object.freeze({...seatNow}))!==true)return false;
+          const last=seat(s);
+          return last?.actorId===actorId&&last.region===orchard&&last.visit===visit&&
+            source?.current()===true&&stamp()===before;
+        }catch{return false;}
+      }
+      if(!current())return null;
+      const localEvidenceMatched=chapter?.thisVisit.length===4&&filed?.j==='matched-current-filed'&&
+        filed?.pair==='matched-current-filed'&&(jRead==='verified-reserved'||jRead==='verified-released')&&
+        west.read==='read-available'&&east.read==='read-available'&&kOwn!==null&&kOwn.j===refs.j&&sealRead==='read-available';
+      // Ordered original site references for the private controller's page.
+      // Neither this list, a dry map nor a historical row permits an action.
+      const stepFiled=(i:1|2|3|4)=>chapter===null?'unknown' as const:
+        chapter.thisVisit.length>=i?'filed-this-visit' as const:'not-filed-this-visit' as const;
+      const localStops=Object.freeze([
+        Object.freeze({stage:'arrival' as const,referenceFeet:Object.freeze([ORCHARD_NODES.gate]),journal:stepFiled(1)}),
+        Object.freeze({stage:'terrace-observation' as const,referenceFeet:Object.freeze([ORCHARD_NODES.drying,ORCHARD_NODES.floodedEdge]),read:currentTerraces.read}),
+        Object.freeze({stage:'two-brake-survey' as const,referenceFeet:Object.freeze([ORCHARD_NODES.west,ORCHARD_NODES.east]),journal:stepFiled(2),read:currentTrials.read}),
+        Object.freeze({stage:'five-grain-reservation' as const,referenceFeet:Object.freeze([ORCHARD_NODES.farm]),journal:stepFiled(3),read:jRead}),
+        Object.freeze({stage:'two-paid-mills' as const,referenceFeet:Object.freeze([ORCHARD_NODES.west,ORCHARD_NODES.east]),journal:stepFiled(4),west:west.read,east:east.read}),
+        Object.freeze({stage:'local-custody' as const,referenceFeet:Object.freeze([ORCHARD_NODES.ferry]),read:kRead}),
+        Object.freeze({stage:'local-dry-seal' as const,referenceFeet:Object.freeze([ORCHARD_NODES.ferry]),read:sealRead}),
+      ]);
+      return Object.freeze({view:Object.freeze({status:'own-original-orchard-local-stage-reading' as const,
+        scene,milestones:chapter,currentTerraces,currentTrials,localStops,
+        // The existing map's resident wire positions may be cached/drawn.
+        // Only original work roots can establish a current role or attendance.
+        residentDisplayScope:'passive-reference-current-unverified' as const,residentAttendanceProved:false as const,
+        originalRefs:Object.freeze({filedJ:filed?.j??'unknown',filedMillPair:filed?.pair??'unknown',
+          j:jRead,westMill:west.read,eastMill:east.read,localK:kRead,drySeal:sealRead}),
+        nextThisVisit:chapter?.nextThisVisit??null,localEvidence:!localEvidenceMatched?'unconfirmed-local-evidence' as const:
+          jRead==='verified-reserved'?'matched-disclosed-local-only' as const:'matched-historical-disclosed-local-only' as const,
+        // The public shape of the existing private K receipt omits its
+        // stored paid-pair/units/hash fields. Never attest that hidden join.
+        localEvidenceScope:'disclosed-same-visit-original-records-only' as const,
+        hiddenKPairCorrespondenceProved:false as const,currentStockProved:false as const,actionAuthorityProved:false as const,
+        publicEntry:false as const,formalChapterComplete:false as const,transportProved:false as const,readOnly:true as const}),current});
+    }catch{return null;}
+  }
   const orchardChapterIdle=()=>!dedicatedAuthorIngress||dawnCreekTransactionState(db)==='idle';
   function requireOrchardChapterIdle(){
     if(!orchardChapterIdle()||(localK!==null&&kDrySealInvoking))throw Error(chapterEdition!==null?
@@ -3144,6 +3337,130 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         typeof value==='object'&&value!==null?closedView(value,false):undefined];
     })));
     return closedView(previous,true) as T;
+  }
+  /** The separately owner-selected first Creek visit may perform only its
+   * two old native observations. The existing root Creek facade stays
+   * read-only; neither a mark nor its receipt is a new writer capability. */
+  type FirstWestObservationReply=Readonly<{status:OriginalWestObservationStatus;
+    readback?:()=>Readonly<{status:OriginalWestObservationStatus}>}>;
+  let firstWestObservationInvoking=false,firstWestObservationHeld:object|null=null,firstWestObservationLatest:object|null=null;
+  const firstWestObservationBlocked=()=>formal?.westObserve===true&&
+    (firstWestObservationInvoking||firstWestObservationHeld!==null);
+  const firstWestObservationStatus=(status:OriginalWestObservationStatus)=>Object.freeze({status});
+  function observeOriginalFormalCreekFirstOwn(s:S,mark:OriginalWestObservationMark):FirstWestObservationReply {
+    const result=firstWestObservationStatus;
+    if(formal?.westFirst!==true||formal.westObserve!==true||(mark!=='downstream'&&mark!=='intake'))return result('denied');
+    if(firstWestObservationHeld!==null||firstWestObservationInvoking)return result('held');
+    firstWestObservationInvoking=true;
+    let attempted:Readonly<{hold:object;reply:FirstWestObservationReply}>|null=null;
+    try{
+      const a=crew(s);
+      if(!a||a.visit!==1||!firstWestScope(a.actorId)||dawnCreekTransactionState(db)!=='idle')return result('denied');
+      const actor=a.actorId,b=bodies.get(actor),member=rt.members.get(actor),state=rt.state,
+        physics=world.physics,grid=world.grid,fluid=world.fluid;
+      if(!b||b.region!==creek||b.visit!==1||!member?.connected||member.userId!==actor||
+          physics.bodies.get(actor)!==b.body)return result('denied');
+      const history=firstWestHistory(actor,creek,1),generation=rt.pinNativeCreekWitnessActor(roomDb,world,actor),
+        writer=writers.pinCreekWitnessWriter(actor,1),file=pinOriginalCreekWitnessFile(db);
+      if(!history||!generation||!writer||!file)return result('denied');
+      const current=()=>{
+        try{
+          const seatNow=crew(s);
+          return formal?.westObserve===true&&seatNow?.actorId===actor&&seatNow.visit===1&&firstWestScope(actor)&&
+            dawnCreekTransactionState(db)==='idle'&&!retired&&!arrivalUnconfirmed&&!placing&&!transferring&&!draining&&
+            canWrite()&&rt.status===RoomStatus.OPEN&&rt.state===state&&rt.members.get(actor)===member&&member.connected&&
+            world.physics===physics&&world.grid===grid&&world.fluid===fluid&&bodies.get(actor)===b&&
+            physics.bodies.get(actor)===b.body&&generation()&&history()&&writer(false)&&file(false)&&
+            exactCreekWitnessInstallation()&&dawnCreekTransactionState(db)==='idle';
+        }catch{return false;}
+      };
+      // A current owner callback must not silently alter a row after the
+      // pure native reader. Guard the whole caller tail, not just that reader.
+      const stamp=()=>{
+        try{
+          if(dawnCreekTransactionState(db)!=='idle'||db.isTransactionActive?.()!==false||
+              readOriginalNodeSqliteNativeTransactionActive(db)!==false)return null;
+          const data=db.get('PRAGMA main.data_version',[])?.data_version,
+            schema=db.get('PRAGMA main.schema_version',[])?.schema_version,
+            changes=db.get('SELECT total_changes() AS total_changes',[])?.total_changes;
+          if(![data,schema,changes].every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)||
+              dawnCreekTransactionState(db)!=='idle'||readOriginalNodeSqliteNativeTransactionActive(db)!==false)return null;
+          return JSON.stringify([data,schema,changes]);
+        }catch{return null;}
+      };
+      const readReceipt=(lastPure?:()=>boolean)=>{
+        if(!current())return null;
+        const before=stamp();
+        if(before===null)return null;
+        const receipt=bridge.creek.readOwnCommittedEarlyObservation(s,mark);
+        return receipt!==null&&current()&&(!lastPure||lastPure())&&stamp()===before?
+          Object.freeze({receipt,stamp:before}):null;
+      };
+      const priorRead=readReceipt(),prior=priorRead?.receipt;
+      if(!prior)return result('denied');
+      const sameSample=(x:readonly[number,number],y:readonly[number,number])=>x[0]===y[0]&&x[1]===y[1];
+      if(prior.status==='recorded'){
+        // No new native observation is invoked for an already saved mark.
+        const identity=Object.freeze({});firstWestObservationLatest=identity;
+        const readback=()=>{
+          if(firstWestObservationLatest!==identity)return result('held');
+          const record=readReceipt()?.receipt;
+          if(record?.status!=='recorded'||!sameSample(record.sample,prior.sample)){
+            firstWestObservationHeld=identity;return result('held');
+          }
+          if(firstWestObservationHeld===identity)firstWestObservationHeld=null;
+          return result('already-recorded');
+        };
+        return Object.freeze({status:'already-recorded' as const,readback});
+      }
+      const operation=Object.freeze({kind:'observe' as const,mark}),pin=pinOwnEarlyChapterAction(s,actor,operation),
+        sample=pin?.sample;
+      const site=mark==='downstream'?CREEK_BAY_GRAYBOX.nodes.find(n=>n.id==='fork-bay'&&n.domain==='public')?.at:
+        CREEK_BAY_GRAYBOX.water.inlet.at;
+      const radius=mark==='downstream'?2.5:3;
+      if(!pin||pin.visit!==1||!sample||!site||!sample.every(n=>Number.isSafeInteger(n)&&n>=0)||
+          (mark==='intake'&&sample[0]<=0)||Math.hypot(pin.position.x-site[0]-.5,pin.position.y-site[1]-.5)>radius||
+          !pin.current(false)||!current())return result('denied');
+      // Ensure this same old source is still absent at the actual preflight.
+      // The bridge then receives the original same native pin in the old
+      // observation transaction, even if a synchronous host callback intervenes.
+      const preflight=readReceipt(()=>pin.current(false));
+      if(preflight?.receipt.status!=='absent')return result('denied');
+      const expected=Object.freeze([sample[0],sample[1]] as const),attempt=Object.freeze({session:s,actor,mark,pin,
+        current:()=>current()&&stamp()===preflight.stamp});
+      let known:'recorded'|'not-recorded'|null=null;
+      const hold=Object.freeze({}),readback=()=>{
+        if(firstWestObservationLatest!==hold)return result('held');
+        const record=readReceipt()?.receipt;
+        const status:OriginalWestObservationStatus=record?.status==='absent'?'not-recorded':
+          record?.status==='recorded'&&sameSample(record.sample,expected)?'recorded':'held';
+        // Once this exact attempted request has a definite native result,
+        // a later conflicting row never reinterprets it as the opposite.
+        if(status==='held'||known!==null&&known!==status){firstWestObservationHeld=hold;return result('held');}
+        known=status;
+        if(firstWestObservationHeld===hold)firstWestObservationHeld=null;
+        return result(status);
+      };
+      const heldReply=Object.freeze({status:'held' as const,readback});
+      attempted=Object.freeze({hold,reply:heldReply});firstWestObservationLatest=hold;
+      firstWestObservationAttempt=attempt;
+      let accepted=false;
+      try{
+        const observed=bridge.creek.observe(s,mark);
+        accepted=observed.status==='own-creek-journal'&&
+          (mark==='downstream'?observed.conditions.downstreamSeen:observed.conditions.intakeSeen);
+      }catch{/* A thrown old write is not a refusal, leave the exact receipt to readback. */}
+      finally{firstWestObservationAttempt=null;}
+      const read=readback();
+      if(read.status==='not-recorded'||(read.status==='recorded'&&accepted))
+        return Object.freeze({status:read.status,readback});
+      firstWestObservationHeld=hold;
+      return heldReply;
+    }catch{
+      if(attempted===null)return result('denied');
+      firstWestObservationHeld=attempted.hold;return attempted.reply;
+    }
+    finally{firstWestObservationAttempt=null;firstWestObservationInvoking=false;}
   }
   function crossOwnCore(s:S,request:unknown,firstWest:boolean){
       if(placing||transferring||kDrySealInvoking||windLoop?.blocked()||southLoop?.blocked())return deny('transfer-in-progress');
@@ -3374,7 +3691,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     },
     ...(pilot?{creekWindpassFirstLoop:pilot}:{}),
     ...(kilnSouth?{creekKilnSouthFirstLoop:kilnSouth}:{}),
-    ...(bambooWalk&&windLoop?{windpassBambooWalk:Object.freeze({move:bambooWalk.move,read:bambooWalk.read})}:{}),
+    ...(bambooWalk&&windLoop?{windpassBambooWalk:Object.freeze({move:bambooWalk.move,read:bambooWalk.read,
+      inspectOwn:bambooWalk.inspectOwn})}:{}),
     ...(fourth?{sealedWindpass:Object.freeze({
       status:()=>placing||transferring||draining?pendingFourth():fourthRoom?.status()??pendingFourth(),
       close(){
@@ -3477,9 +3795,11 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     },
     crossOwn:(s:S,request:unknown)=>formal?.westFirst===true?deny('selected-original-west-carrier-only'):crossOwnCore(s,request,false),
     ...(formal?.westFirst===true?{
-      crossOriginalFormalWestFirstOwn:(s:S,request:unknown)=>crossOwnCore(s,request,true),
+      crossOriginalFormalWestFirstOwn:(s:S,request:unknown)=>firstWestObservationBlocked()?
+        deny('selected-original-creek-observation-pending'):crossOwnCore(s,request,true),
       pinOriginalWestFirstRetainedVisit:(actor:string,region:typeof dawn|typeof creek,visit:number)=>firstWestHistory(actor,region,visit),
     }:{}),
+    ...(formal?.westFirst===true&&formal.westObserve===true?{observeOriginalFormalCreekFirstOwn}:{}),
     /** Same request, held installation only. Do not retry the crossing. */
     reconcileCrossing(s:S,request:unknown){
       const p=pending;
@@ -3507,7 +3827,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       const unavailable=()=>Object.freeze({status:'unavailable' as const});
       const unknown=()=>Object.freeze({status:'unknown' as const});
       const owner=formal?.owner,actor=a.actorId,visit=a.visit,region=a.region;
-      if(!owner||actor!==ownerId||(region!==dawn&&region!==creek)||!Number.isSafeInteger(visit)||visit<0||
+      if(firstWestObservationBlocked()||!owner||actor!==ownerId||(region!==dawn&&region!==creek)||!Number.isSafeInteger(visit)||visit<0||
           !same(a,domain)||!local()||!orchardChapterIdle()||draining||retired||pending||arrivalUnconfirmed||
           kDrySealInvoking||dawnCreekTransactionState(db)!=='idle')return unavailable();
       let invoked=false;
@@ -3584,6 +3904,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     /** Server-only cleanup of a known visit, including committed but not yet
      * rebound arrivals. A dropped transport has no gameplay authority here. */
     settleDetached(actor:string,region:Area,visit:number,mode:'grace'|'revoked'){
+      if(firstWestObservationBlocked()&&actor===ownerId&&region===creek&&visit===1)return false;
       if(!orchardChapterIdle()||kDrySealInvoking||(mode!=='grace'&&mode!=='revoked'))return false;
       if(millWorkHeld&&(mode!=='revoked'||region!==orchard||!revokedWriter(actor,region,visit)||
          !production?.settleRevoked(actor,visit)))return false;
@@ -3601,7 +3922,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         mode==='revoked',mode);
     },
     moveOwn(s:S,move:Parameters<RoomRuntime['applyMove']>[1]){
-      if(!orchardChapterIdle()||placing||transferring||kDrySealInvoking||windLoop?.blocked()||southLoop?.blocked())return null;
+      if(firstWestObservationBlocked()||!orchardChapterIdle()||placing||transferring||kDrySealInvoking||windLoop?.blocked()||southLoop?.blocked())return null;
       // W0 and K0 hold real return feet. Neither stands in for a new local walk.
       const a=seat(s);return a&&a.region!==windpass&&a.region!==kiln&&orchardChapterIdle()?runtime(a.region).applyMove(a.actorId,move):null;
     },
@@ -3762,7 +4083,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     })),
     advance() {
       // Room steps also save current bodies and bags in the background.
-      if(authorPair!==null&&!orchardChapterIdle())return false;
+      if(firstWestObservationBlocked()||(authorPair!==null&&!orchardChapterIdle()))return false;
       if(draining||placing||transferring||kDrySealInvoking||windLoop?.blocked()||southLoop?.blocked()||
           bridge.unconfirmedCrossing()!==null||!validSave())return false;
       // Keep the original Creek retreat in the saved frame while the only
@@ -4448,6 +4769,80 @@ function bindWindpassBambooWalk<S>(host:BambooHost<S>){
         const roundTrip=before.walk&&walkedBackToW0&&matches(a,trace)?plaqueReceiptAt(a,trace.plaque):null;
         return Object.freeze({status:'windpass-original-stand' as const,visit:a.a.visit,frame:a.frame,position:a.pos,
           walkedBackToW0,returnFoot:stand,...(roundTrip===null?{}:{ownPlaqueRoundTrip:roundTrip})});
+      }catch{return unavailable;}finally{running=false;}
+    },
+    /** Descriptive own-foot view only. Unlike read(s), this never opts into a
+     * frame, reads the sign for the first time, edits a trace or changes a
+     * prior manual read/return record. Existing fail-closed authorization and
+     * original committed-water verification (including its memo) still apply. */
+    inspectOwn(s:S){
+      if(running)return unavailable;
+      running=true;
+      try{
+        const raw=SqliteDb.prototype.connection.call(store);
+        const stamp=()=>{
+          if(SqliteDb.prototype.connection.call(store)!==raw||readOriginalNodeSqliteNativeTransactionActive(raw)!==false||
+              dawnCreekTransactionState(raw)!=='idle')return null;
+          const data=raw.get('PRAGMA main.data_version',[])?.data_version,
+            schema=raw.get('PRAGMA main.schema_version',[])?.schema_version,
+            changes=raw.get('SELECT total_changes() AS observed',[])?.observed;
+          const observedFrame=world.frame,observedTick=room.state.meta.tick;
+          if(![data,schema,changes,observedFrame,observedTick].every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0))return null;
+          return readOriginalNodeSqliteNativeTransactionActive(raw)===false&&dawnCreekTransactionState(raw)==='idle'?
+            `${data}/${schema}/${changes}/${observedFrame}/${observedTick}`:null;
+        };
+        const before=stamp(),state=room.state,tick=state.meta.tick,frame=world.frame,terrain=plaqueTerrain(),
+          oldTrace=trace,oldOptIn=optedIn,oldWalk=actuallyWalked;
+        if(before===null||!Number.isSafeInteger(frame)||frame<0||!Number.isSafeInteger(tick)||tick<0)return unavailable;
+        const a=externalSeat(s),first=a&&locate(a);
+        // A positive display uses only the existing, current W1 permission.
+        // Withdrawal still keeps the earlier manual safe-retreat path; it
+        // need not return a new positive view.
+        if(!first||!allowed(s,first.a))return unavailable;
+        const latest=externalSeat(s),last=latest&&sameActor(latest,first.a)&&locate(latest);
+        if(!last||!first.mark()||!sameBinding(first,last)||!same(first.pos,last.pos)||
+            first.frame!==frame||last.frame!==frame)return unavailable;
+        // The last explicit permission/session read was above. Run the
+        // existing native verifier closures, then repeat local frame, trace,
+        // terrain and physical facts after them, never a new authorization.
+        const current=()=>{
+          if(!nativeBoundary()||!first.mark()||!last.mark()||stamp()!==before)return false;
+          const row=room.playerState(last.a.actorId);
+          return !permanentFrameHold&&running&&trace===oldTrace&&optedIn===oldOptIn&&actuallyWalked===oldWalk&&
+            room.state===state&&state.meta.tick===tick&&world.frame===frame&&samePlaqueTerrain(terrain)&&
+            room.members.size===1&&room.members.get(last.a.actorId)===last.member&&last.member.connected&&
+            world.physics.bodies.get(last.a.actorId)===last.b&&!!row&&same(row,last.pos)&&same(last.pos,last.b)&&
+            onDry(last.pos,last.b);
+        };
+        if(!current())return unavailable;
+        const settled=plaqueGround(last,terrain);
+        const foot=settled?(at(last.pos,stand)?'w0-reference-foot' as const:
+          at(last.pos,shelf)?'w1-reference-foot' as const:'original-corridor-reference' as const):
+          'unconfirmed-foot' as const;
+        // Only already recorded manual same-session hot history can be shown,
+        // and even that needs the old current original marker/ground proof.
+        // Absence is unconfirmed history, not an unfinished objective.
+        // This also cannot prove continuous permission between manual calls.
+        let priorManual:Readonly<{kind:'marker-history';departedFrame:number;readFrame:number;durable:false}>|
+          Readonly<{kind:'return-history';departedFrame:number;readFrame:number;returnedFrame:number;durable:false}>|null=null;
+        if(settled&&matches(last,oldTrace)&&oldTrace.reachedShelf){
+          const p=oldTrace.plaque;
+          if(p!==null&&p.session===s&&p.readFrame!==null&&Number.isSafeInteger(p.departedFrame)&&p.departedFrame>=0&&
+              Number.isSafeInteger(p.readFrame)&&p.readFrame>p.departedFrame&&frame>=p.readFrame){
+            const [x,y]=WINDPASS_SITES.loanDesk.at,t=world.grid.fieldsAt(x,y);
+            if(foot==='w1-reference-foot'&&t.elev===Elevation.GROUND&&t.base===BaseFluid.GRASS&&t.floor===2&&t.obj===516&&
+                world.fluid.amountAt(x,y)===0&&plaqueSightAt(last,p,x,y))
+              priorManual=Object.freeze({kind:'marker-history',departedFrame:p.departedFrame,readFrame:p.readFrame,durable:false});
+            else if(foot==='w0-reference-foot'&&p.returnedFrame!==null&&Number.isSafeInteger(p.returnedFrame)&&p.returnedFrame>p.readFrame){
+              const previous=plaqueReceiptAt(last,p);
+              if(previous!==null)priorManual=Object.freeze({kind:'return-history',...previous});
+            }
+          }
+        }
+        return current()?Object.freeze({status:'own-bamboo-local-inspection' as const,visit:last.a.visit,frame,
+          position:last.pos,foot,priorManual,manualHistoryScope:'cache-current-hot-only' as const,
+          readOnly:true as const,actionAuthorityProved:false as const,
+          routeClearanceProved:false as const,publicEntry:false as const}):unavailable;
       }catch{return unavailable;}finally{running=false;}
     },
     held:()=>permanentFrameHold,

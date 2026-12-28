@@ -52,7 +52,7 @@
  */
 import { ItemSourcePurpose } from '../anticheat.ts';
 import { bindItemSource, unbindItemSource } from './item_source.ts';
-import type { ActionOutcome, ActionPayload, ItemReadPort, WorldSaveHost } from '../room.ts';
+import type { ActionOutcome, ActionPayload, ItemReadPort, WorldSaveHost, NativeToastWaterGunLossReadPort, NativeFeatherRangeLossReadPort, NativeBoboDuplicateOfferingLossReadPort, NativeBoboAltarRangeLossReadPort } from '../room.ts';
 import type { ActionHandler } from './types.ts';
 /* ★ WS-FND-122:整蛊玩具表与 218 和平盾的**唯一事实源**。
  *
@@ -327,6 +327,30 @@ export const useItem: ActionHandler = (ctx): ActionOutcome => {
   if ((itemId === 734 || itemId === 735) && semanticKind === 'OFFERING' && targetDeviceId === undefined
       && host.vitalsOf?.(ctx.actorId)?.downed === true) {
     return { ok: false, kind: 'INVALID', reason: '倒地时不能献上祭品，复苏后再试' };
+  }
+
+  // Already extinguished original #508, exact #227 and known native refund
+  // overflow: the old use refuses anyway. Do not consume the water gun first.
+  if(itemId===227&&targetDeviceId===508&&semanticKind==='BUBBLE'&&
+     (ctx as typeof ctx & Partial<NativeToastWaterGunLossReadPort>).readExactNativeExtinguishedToastWaterGunLoss?.()===true){
+    return {ok:false,kind:'INVALID',reason:
+      `${ctx.action} 未生效:器件 508 的炉火已经灭了(道具未扣除)`};
+  }
+
+  // An exact old #733 out-of-range refusal must not lose the feather
+  // when the original native refund bounds already prove it cannot return.
+  if(itemId===733&&targetId!==undefined&&targetDeviceId===undefined&&semanticKind==='FEATHER'){
+    const refused=(ctx as typeof ctx & Partial<NativeFeatherRangeLossReadPort>).readExactNativeFeatherRangeLoss?.(targetId);
+    if(refused!=null)return {ok:false,kind:'INVALID',reason:`${ctx.action} 未生效:${refused}(道具未扣除)`};
+  }
+
+  // The old no-matching-altar range refusal is earlier than a duplicate
+  // in useOffering. Both retain the same original native refund proof.
+  if(itemId===734&&targetId===undefined&&targetDeviceId===undefined&&semanticKind==='OFFERING'){
+    const range=(ctx as typeof ctx & Partial<NativeBoboAltarRangeLossReadPort>).readExactNativeBoboAltarRangeLoss?.();
+    if(range!=null)return {ok:false,kind:'INVALID',reason:`${ctx.action} 未生效:${range}(道具未扣除)`};
+    const refused=(ctx as typeof ctx & Partial<NativeBoboDuplicateOfferingLossReadPort>).readExactNativeBoboDuplicateOfferingLoss?.();
+    if(refused!=null)return {ok:false,kind:'INVALID',reason:`${ctx.action} 未生效:${refused}(道具未扣除)`};
   }
 
   /* 5 **先扣后生效**。扣不动 ⇒ 世界侧**根本没跑**。 */

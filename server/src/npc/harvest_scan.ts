@@ -88,9 +88,9 @@ export interface HarvestRead {
   /** 走不过去(墙 / 水 / 实心物件);**图外必须回 true**。 */
   blocked(x: number, y: number): boolean;
   /** 这一格上「原生的自然资源」的 obj id;空格 / 非原生(玩家或居民造的)一律 0。 */
-  resourceAt(x: number, y: number): number;
+  resourceAt(x: number, y: number, protectKnownPlaced?: true): number;
   /** 拆掉这一格;`ok` 是唯一出货凭据,`objId` 是实际拆下的那件。 */
-  harvestCell(x: number, y: number): { ok: true; objId: number } | { ok: false; reason?: string };
+  harvestCell(x: number, y: number, protectKnownPlaced?: true): { ok: true; objId: number } | { ok: false; reason?: string };
 }
 
 type HeldLossReason = 'native-resource-gone' | 'all-approaches-blocked';
@@ -118,12 +118,15 @@ export interface HarvestScanner {
   /** 挑最近的合格格并预订;已持有且仍合格的目标原样返回(不续期)。 */
   nearest(
     owner: string, x: number, y: number, maxDist: number, exclude: readonly string[], nowMs: number,
-    watchOwnedResourceId?: string, originalSeat?: string,
+    watchOwnedResourceId?: string, originalSeat?: string, protectKnownPlaced?: true,
   ): HarvestTarget | null;
   /** 出货:世界真拆掉了才给,否则 `null`。 */
-  harvest(resourceId: string): ItemStack | null;
+  harvest(resourceId: string, protectKnownPlaced?: true): ItemStack | null;
   /** The original ordinary seat must currently hold exactly this actual cell. */
-  harvestCurrent(owner: string, resourceId: string, nowMs: number, originalSeat: string): HarvestSettlement;
+  harvestCurrent(owner: string, resourceId: string, nowMs: number, originalSeat: string, protectKnownPlaced?: true): HarvestSettlement;
+  /** Read only: exact live ticket and still qualifying original cell. Never
+   * expires, creates, transfers or releases anybody's reservation. */
+  hasCurrentOriginalReservation?(owner: string, resourceId: string, nowMs: number, originalSeat: string): boolean;
   /** 以 (x, y) 为心、`maxDist` 以内的合格格数(不看预订):量保护半径用。 */
   poolSize(x: number, y: number, maxDist: number): number;
   /** 当前预订表(按 (y, x) 排序的副本)。 */
@@ -146,11 +149,11 @@ export function createHarvestScanner(read: HarvestRead, opts: { keepoutRadius?: 
 
   /** 这一格合格就返回它的 obj id,否则 0。代价由低到高排:空格是绝大多数,先挡。 */
   function candidateObj(
-    cx: number, cy: number, town: { x: number; y: number }, watch?: { reason?: HeldLossReason },
+    cx: number, cy: number, town: { x: number; y: number }, watch?: { reason?: HeldLossReason }, protectKnownPlaced?: true,
   ): number {
     const n = read.mapSize();
     if (cx < 0 || cy < 0 || cx >= n || cy >= n) return 0;
-    const obj = read.resourceAt(cx, cy);
+    const obj = protectKnownPlaced===true?read.resourceAt(cx,cy,true):read.resourceAt(cx, cy);
     if (!HARVESTABLE.has(obj)) {
       if (watch !== undefined && obj === 0) watch.reason = 'native-resource-gone';
       return 0;
@@ -177,20 +180,20 @@ export function createHarvestScanner(read: HarvestRead, opts: { keepoutRadius?: 
     }
   }
 
-  function takeResource(resourceId: string): ItemStack | null {
+  function takeResource(resourceId: string, protectKnownPlaced?: true): ItemStack | null {
       const m = CELL_ID.exec(resourceId);
       if (m === null) return null;
       const cx = Number(m[1]);
       const cy = Number(m[2]);
-      if (candidateObj(cx, cy, read.townCenter()) === 0) return null;
-      const r = read.harvestCell(cx, cy);
+      if (candidateObj(cx, cy, read.townCenter(),undefined,protectKnownPlaced) === 0) return null;
+      const r = protectKnownPlaced===true?read.harvestCell(cx,cy,true):read.harvestCell(cx, cy);
       if (!r.ok) return null;
       for (const [who, h] of held) if (h.cx === cx && h.cy === cy) held.delete(who);
       return { itemId: r.objId, count: 1 };
   }
 
   return {
-    nearest(owner, x, y, maxDist, exclude, nowMs, watchOwnedResourceId, originalSeat) {
+    nearest(owner, x, y, maxDist, exclude, nowMs, watchOwnedResourceId, originalSeat, protectKnownPlaced) {
       for (const [who, h] of held) if (h.untilMs <= nowMs) held.delete(who);
       const town = read.townCenter();
       const skip = new Set(exclude);
@@ -208,7 +211,7 @@ export function createHarvestScanner(read: HarvestRead, opts: { keepoutRadius?: 
         if (!skip.has(id) && Math.hypot(mine.cx + 0.5 - x, mine.cy + 0.5 - y) <= maxDist) {
           /* 到期、放弃和超半径均不是失物证据；只传这次本来就会做的判格结果。 */
           const watch: { reason?: HeldLossReason } | undefined = watchOwnedResourceId === id ? {} : undefined;
-          if (candidateObj(mine.cx, mine.cy, town, watch) !== 0) {
+          if (candidateObj(mine.cx, mine.cy, town, watch, protectKnownPlaced) !== 0) {
             return { resourceId: id, x: mine.cx + 0.5, y: mine.cy + 0.5 };
           }
           if (watch?.reason !== undefined) lostHeld = { resourceId: id, reason: watch.reason };
@@ -224,7 +227,7 @@ export function createHarvestScanner(read: HarvestRead, opts: { keepoutRadius?: 
         if (d >= bestD) return;
         const id = idOf(cx, cy);
         if (skip.has(id) || taken.has(id)) return;
-        if (candidateObj(cx, cy, town) === 0) return;
+        if (candidateObj(cx, cy, town,undefined,protectKnownPlaced) === 0) return;
         best = { cx, cy };
         bestD = d;
       });
@@ -238,11 +241,18 @@ export function createHarvestScanner(read: HarvestRead, opts: { keepoutRadius?: 
 
     harvest: takeResource,
 
-    harvestCurrent(owner, resourceId, nowMs, originalSeat) {
+    harvestCurrent(owner, resourceId, nowMs, originalSeat, protectKnownPlaced) {
       const mine = held.get(owner);
       if (mine === undefined || mine.originalSeat !== originalSeat || idOf(mine.cx, mine.cy) !== resourceId ||
           !Number.isFinite(nowMs) || mine.untilMs <= nowMs) return { kind: 'no-current-reservation' };
-      return { kind: 'attempted', item: takeResource(resourceId) };
+      return { kind: 'attempted', item: takeResource(resourceId,protectKnownPlaced) };
+    },
+
+    hasCurrentOriginalReservation(owner, resourceId, nowMs, originalSeat) {
+      const mine = held.get(owner);
+      return mine !== undefined && mine.originalSeat === originalSeat && idOf(mine.cx, mine.cy) === resourceId &&
+        Number.isFinite(nowMs) && mine.untilMs > nowMs &&
+        candidateObj(mine.cx, mine.cy, read.townCenter()) !== 0;
     },
 
     poolSize(x, y, maxDist) {

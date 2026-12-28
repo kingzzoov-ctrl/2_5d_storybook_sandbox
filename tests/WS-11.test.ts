@@ -1331,7 +1331,7 @@ test('I6 生态缸挂机:1.2 秒后隐藏 UI,24 秒换机位,白噪音混音收�
   ok(v.uiHidden, '1.2 秒后 UI 隐藏');
   near(v.masterGain, whiteNoiseMasterGain(), 1e-9, '混音达到总线总增益');
   eq(WHITE_NOISE_MIX.length, 5, '5 条白噪音轨道');
-  eq(whiteNoiseMasterGain(), 1.12, 1e-9, '总增益 0.32+0.28+0.22+0.18+0.12');
+  eq(whiteNoiseMasterGain(), 1.12, '总增益 0.32+0.28+0.22+0.18+0.12');
 
   const shot = tickVivarium(v, VIVARIUM.shotSec, 0.5);
   eq(shot, VIVARIUM_CAMERA_SHOTS[1], '第 2 个机位');
@@ -1908,7 +1908,7 @@ test('task-38:consumeItem 是**真死代码**(0 调用点),驯服不该误用它
   const repo = readFileSync(join(ROOT, 'server', 'src', 'db', 'repo.ts'), 'utf8');
   ok(/export function consumeItem/.test(repo), 'consumeItem 有定义');
   /* 它的签名按 instanceId 扣 —— 与按 itemId 扣是不同口径。 */
-  includes(repo, 'consumeItem(db: DbLike, instanceId: string, n: number',
+  includes(repo as unknown as string[], 'consumeItem(db: DbLike, instanceId: string, n: number',
     'consumeItem 按 **instanceId** 扣减(不是按 itemId)');
 
   /* 0 调用点:**全生产树**扫描,且只匹配**代码**。

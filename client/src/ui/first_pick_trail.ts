@@ -11,7 +11,6 @@ import type { MainlineHudPlan } from './mainline_hud.ts';
 
 type Point = { x: number; y: number };
 type Town = { center: number; radius: number };
-type Crossing = Town & { outbound: boolean };
 // The production region raster uses cell centres; a body's raw distance
 // to the town centre can cross the circle without changing its region.
 const townCell = (town:Town,x:number,y:number) =>
@@ -117,12 +116,17 @@ function talkGoal(npc: NpcWireDef, npcs: readonly NpcWireDef[]): TalkGoal {
 }
 
 type Path = { dir: string; run: number; target: Point };
+/* 两侧都过不去的一格缝,身体(半径 .35)偏离中线超过 .15 就进不去;收手晚 125 毫秒就多走半格多,
+ * 人会在缝口左右来回推。有别的路时宁可多走这么多格,只有这一条路时照走。 */
+const SQUEEZE_COST = 12;
 /** Search near-to-far on known cardinal floor cells. No jumps or diagonal
- * corner cuts. We route to the adjacent stand, not to the centre of a solid tree. */
-function firstLeg(from: Point, cellAt: CellReader, talk: TalkGoal | null, ore: boolean, crossing: Crossing | null): Path | null {
+ * corner cuts. We route to the adjacent stand, not to the centre of a solid tree.
+ * A step costs 1, plus SQUEEZE_COST into a cell blocked on both sides. */
+function firstLeg(from: Point, cellAt: CellReader, talk: TalkGoal | null, ore: boolean, crossing: Town | null): Path | null {
   const x0 = Math.floor(from.x), y0 = Math.floor(from.y);
   if (!inside(from) || !cellAt(x0,y0)) return null;
-  const seen = new Int32Array(W*H).fill(-1), queue = new Int32Array(W*H);
+  const seen = new Int32Array(W*H).fill(-1), cost = new Int32Array(W*H);
+  const queue: number[][] = [];
   const cells: (CellView | null | undefined)[] = new Array(W*H);
   const cell = (x:number,y:number): CellView|null => {
     if (x<WORLD.left || y<WORLD.top || x>WORLD.right || y>WORLD.bottom) return null;
@@ -130,15 +134,16 @@ function firstLeg(from: Point, cellAt: CellReader, talk: TalkGoal | null, ore: b
     return cells[i] === undefined ? (cells[i]=cellAt(x,y)) : cells[i]!;
   };
   const start = index(x0,y0);
-  let tail=1;
-  queue[0]=start; seen[start]=start;
-  for (let head=0;head<tail;head++) {
-    const i=queue[head]!, x=WORLD.left+i%W, y=WORLD.top+Math.floor(i/W);
+  queue[0]=[start]; seen[start]=start;
+  /* 按代价分桶、桶内先进先出:没有窄缝时访问顺序与按步数的广搜一致。 */
+  for (let total=0;total<queue.length;total++) for (const i of queue[total] ?? []) {
+    if (cost[i]!==total) continue;
+    const x=WORLD.left+i%W, y=WORLD.top+Math.floor(i/W);
     const here=cell(x,y);
     if (!here) continue;
     let target: Point | null=null;
     if (crossing) {
-      if (townCell(crossing,x,y)!==crossing.outbound) target={x,y};
+      if (!townCell(crossing,x,y)) target={x,y};
     } else if (talk) {
       if (talk.stands.has(i)) target=talk.npc;
     } else {
@@ -162,7 +167,12 @@ function firstLeg(from: Point, cellAt: CellReader, talk: TalkGoal | null, ore: b
       const nx=x+dx,ny=y+dy,n=cell(nx,ny);
       if (!n) continue;
       const j=index(nx,ny);
-      if (seen[j]===-1 && canEnter(here,n,0) && canEnter(n,here,0)) {seen[j]=i;queue[tail++]=j;}
+      /* 一步至少花 1:已经不比这更贵的格子,不用再查通行和两侧。 */
+      if (j===start || (seen[j]!==-1 && cost[j]!<=total+1)) continue;
+      if (!canEnter(here,n,0) || !canEnter(n,here,0)) continue;
+      const squeezed=[1,-1].every(sign => { const side=cell(nx+sign*dy,ny+sign*dx); return !side || !canEnter(n,side,0); });
+      const next=total+1+(squeezed?SQUEEZE_COST:0);
+      if (seen[j]===-1 || next<cost[j]!) {seen[j]=i;cost[j]=next;(queue[next]??=[]).push(j);}
     }
   }
   return null;
@@ -175,7 +185,7 @@ const trailBits = (word: number | undefined) => word === undefined ? -1 : word &
 type ChunkReads = { chunk: StoredChunk | undefined; samples: number[] };
 type TrailSearch = { path: Path | null; reads: Map<string, ChunkReads>; missingGround: boolean };
 
-function traceFirstLeg(from: Point, chunks: TrailChunks, talk: TalkGoal | null, ore: boolean, crossing: Crossing | null): TrailSearch {
+function traceFirstLeg(from: Point, chunks: TrailChunks, talk: TalkGoal | null, ore: boolean, crossing: Town | null): TrailSearch {
   const reads = new Map<string, ChunkReads>();
   let missingGround = false;
   const cellAt = trailReader((key, slot) => {
@@ -213,12 +223,12 @@ export function createFirstPickTrail() {
   let openBag: Bag | null=null, openLedger: NpcQuestProgress | null=null, openNpcs: readonly NpcWireDef[] | null=null;
   // The post-reward pointer runs until the first brass ingot, for a player who actually
   // saw this delivery this session; returning players keep the general mainline.
-  let sawAccepted=false, forged=false, sawTown=false;
+  let sawAccepted=false, forged=false;
   let deliveredOn: object | null = null, acceptedOn: object | null = null;
   let cached: { key: string; chunks: TrailChunks; revision: number; search: TrailSearch } | null = null;
   const reset = (bag: Bag, ledger: NpcQuestProgress|null, npcs: readonly NpcWireDef[]): void => {
     openBag=bag; openLedger=ledger; openNpcs=npcs; sawAccepted=false; forged=false; cached=null;
-    deliveredOn=null; acceptedOn=null; sawTown=false;
+    deliveredOn=null; acceptedOn=null;
   };
   return {
     reset,
@@ -256,13 +266,11 @@ export function createFirstPickTrail() {
       const shovel=hasIngot && v.craftTool===true && ownVisit;
       // 第 3 步仍由服务器推进。不要因为工具入包就切换，也不要自动放下手里的工具。
       const build=ownVisit && forged && !shovel ? v.buildWall : null;
-      // After building outside, a return to town does not advance the
-      // server ledger. Find a walkable boundary, then cross back out.
-      const town=ownVisit && forged && !shovel && !build ? v.town : null;
-      const crossing=town ? {...town,outbound:townCell(town,Math.floor(me.x),Math.floor(me.y))} : null;
-      if (!crossing) sawTown=false;
-      else if (crossing.outbound) sawTown=true;
-      else if (sawTown) return step('主线 4/6｜已到镇外，继续向外走');
+      // WS-FND-871: when construction finished outside, actual movement
+      // there counts. Never route back into town or declare local success.
+      const crossing=ownVisit && forged && !shovel && !build ? v.town ?? null : null;
+      if (crossing && !townCell(crossing,Math.floor(me.x),Math.floor(me.y)))
+        return step('主线 4/6｜已到镇外，推摇杆在镇外走几步');
       const firstIngot=done && (sawAccepted || ownDelivery) && !forged && count(v.bag,PICK)>0;
       if (done && !firstIngot && !crossing && !shovel && !build) return null;
       if (shovel && wood>=2) return step('主线 2/6｜点「合成」，用黄铜锭和 2 根暖松做改地水渠木铲');
@@ -277,7 +285,7 @@ export function createFirstPickTrail() {
       if (seekNpc && v.talkTarget===CARPENTER) return step(status===NPC_QUEST_ACCEPTED
         ? '暖松已够｜点说话提示，用 6 根暖松换石镐' : '第一把石镐｜点说话提示，接木匠的差事');
       if (seekWood && !hasAxe) return step('砍暖松需要斧｜找回石斧，或在「合成」制作');
-      const label=crossing ? (crossing.outbound ? '主线 4/6 走出镇界' : '主线 4/6 先回镇边，再出镇') :
+      const label=crossing ? '主线 4/6 走出镇界' :
         build ? '主线 3/6 做圆墙，再砍 1 根暖松' :
         shovel ? `主线 2/6 做木铲，暖松 ${wood}/2` : seekNpc ? status===NPC_QUEST_ACCEPTED?'暖松已够，回西街找阿榫':'去西街找木匠阿榫' : !done ? `暖松 ${wood}/6，去西北松林` : ore>=2 ? '黄铜矿够了，再砍 1 根暖松' : ore>0 ? `黄铜矿 ${ore}/2，去西北高坡` : '石镐到手，去西北高坡';
       const talk=seekNpc ? talkGoal(npc,v.npcs) : null;
@@ -285,7 +293,7 @@ export function createFirstPickTrail() {
       if (talk?.stands.size===0) return null;
       // Only changed goals, not a nearby resident's every small movement,
       // invalidate the search. Insertion order is the fixed y/x sweep.
-      const goal=crossing ? ['town',crossing.center,crossing.radius,crossing.outbound].join(':') :
+      const goal=crossing ? ['town',crossing.center,crossing.radius].join(':') :
         seekNpc?'npc':seekOre?'ore':'wood';
       const key=[v.playerId,Math.floor(me.x),Math.floor(me.y),goal,talk?[...talk.stands].join(','):''].join('/');
       const {chunks}=v, revision=chunks.terrainRevision;

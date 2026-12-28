@@ -32,6 +32,19 @@ export function advancedOriginalTownStorageRevision(before:unknown,after:unknown
   return a!==null&&b!==null&&a.storageId===b.storageId&&a.rev<Number.MAX_SAFE_INTEGER&&b.rev===a.rev+1;
 }
 
+export type OriginalTownStorageInventoryProof=Readonly<{version:typeof spec.version;owner:string;ref:string;revision:string}>;
+/** Optional actual selected full INV companion, emitted only after the
+ * positively correlated native result. Shape alone is not a bag proof. */
+export function readOriginalTownStorageInventoryProof(raw:unknown):OriginalTownStorageInventoryProof|null{
+  try{
+    const v=record(raw);
+    return v&&exact(v,['version','owner','ref','revision'])&&v.version===spec.version&&
+      typeof v.owner==='string'&&v.owner.length>0&&originalTownStorageRef(v.ref)&&
+      typeof v.revision==='string'&&originalTownStorageRevision(v.revision)!==null?
+      Object.freeze({version:spec.version,owner:v.owner,ref:v.ref,revision:v.revision}):null;
+  }catch{return null;}
+}
+
 export type OriginalTownOwnStorageRequest=
   |Readonly<{op:'LIST';ref:string}>
   |Readonly<{op:'STORE'|'TAKE';ref:string;revision:string;itemId:number;count:number}>

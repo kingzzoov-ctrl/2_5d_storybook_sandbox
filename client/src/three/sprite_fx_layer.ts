@@ -16,6 +16,10 @@
 // @ts-expect-error three 没有类型声明文件(与 prop_batch.ts 同一处理,不是笔误)
 import * as THREE from 'three';
 import {
+  COVER_OPACITY, actorArtFrame, bossArt, covers, entityArt, playerArt,
+  type ActorArtSpec, type ViewCard,
+} from '../stage/actor_art.ts';
+import {
   hitFlash, makeWalkTrack, stepWalkTrack, walkPoseInto, type WalkPose, type WalkTrack,
 } from '../stage/sprite_fx.ts';
 
@@ -164,6 +168,110 @@ export function createSpriteFx(): SpriteFx {
       for (const s of slots.values()) if (s.own !== null) s.own.dispose();
       slots.clear();
       stats.tracked = 0;
+    },
+  };
+}
+
+/**
+ * 原画立牌的贴图层(取图名单与尺寸见 `stage/actor_art.ts`)。
+ *
+ * 每帧在特效层收尾之后调一次 `step`:给还没换皮的立牌换上原画,并在 Boss 或换过原画的野怪挡住玩家时让它半透明。
+ * 特效层下一帧发现材质换了会按新材质重新克隆,所以同一张立牌只换一次皮;
+ * 不透明度只改那份逐立牌克隆,不碰共享材质。图没到或加载失败时立牌保持图集格。
+ */
+export interface ActorArtLayer {
+  step(
+    player: THREE.Sprite, playerId: string,
+    entities: ReadonlyMap<string, THREE.Sprite>, bosses: ReadonlyMap<string, THREE.Sprite>,
+    camera: THREE.Camera, tint: THREE.Color,
+  ): void;
+  dispose(): void;
+}
+
+interface Loaded { material: THREE.SpriteMaterial; width: number; height: number; }
+
+export function createActorArtLayer(size: { character: number; mob: number; boss: number }): ActorArtLayer {
+  /* 值为 null = 在途或加载失败:不重复发请求。 */
+  const loaded = new Map<string, Loaded | null>();
+  let closed = false;
+  const view = new THREE.Vector3();
+
+  const artOf = (url: string): Loaded | null => {
+    const hit = loaded.get(url);
+    if (hit !== undefined) return hit;
+    if (typeof Image === 'undefined') return null;
+    loaded.set(url, null);
+    const img = new Image();
+    img.onload = () => {
+      if (closed) return;
+      const tex = new THREE.Texture(img);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.magFilter = THREE.LinearFilter;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.needsUpdate = true;
+      const material = new THREE.SpriteMaterial({ map: tex, transparent: true });
+      loaded.set(url, { material, width: img.naturalWidth, height: img.naturalHeight });
+    };
+    img.onerror = () => console.warn(`原画立牌加载失败:${url}`);
+    img.src = url;
+    return null;
+  };
+
+  const dress = (sp: THREE.Sprite, spec: ActorArtSpec, edge: number, tint: THREE.Color): void => {
+    const art = artOf(spec.url);
+    if (art === null) return;
+    const frame = actorArtFrame(art.width, art.height, edge, spec.heightRatio);
+    if (frame === null) return;
+    art.material.color.copy(tint);
+    sp.material = art.material;
+    sp.scale.set(frame.width, frame.height, 1);
+    sp.center.y = frame.centerY;
+    sp.userData.headRatio = 1 - frame.centerY;
+    /* 图集换皮那一步不许再盖回去。 */
+    sp.userData.skinned = true;
+    sp.userData.dressed = true;
+  };
+
+  /* Sprite 是视图空间里的公告牌,整张卡与锚点同深,所以按锚点深度比前后即可。 */
+  const cardOf = (sp: THREE.Sprite, camera: THREE.Camera): ViewCard => {
+    view.copy(sp.position).applyMatrix4(camera.matrixWorldInverse);
+    return {
+      x: view.x, y: view.y, depth: -view.z,
+      width: sp.scale.x, height: sp.scale.y, centerX: sp.center.x, centerY: sp.center.y,
+    };
+  };
+
+  return {
+    step: (player, playerId, entities, bosses, camera, tint): void => {
+      /* 先调透明度(此刻 Boss 与野怪的材质是特效层的逐立牌克隆),再换皮。
+         野怪只动换过原画的(色块自带 0.9,不归这一层管);别的玩家不淡。 */
+      camera.updateMatrixWorld();
+      const me = player.visible ? cardOf(player, camera) : null;
+      const fade = (sp: THREE.Sprite): void => {
+        sp.material.opacity = me !== null && covers(cardOf(sp, camera), me) ? COVER_OPACITY : 1;
+      };
+      for (const sp of bosses.values()) fade(sp);
+      for (const sp of entities.values()) {
+        if (sp.userData.dressed === true && sp.userData.kind !== 'player') fade(sp);
+      }
+      if (playerId !== '' && player.userData.dressed !== true) {
+        dress(player, playerArt(playerId), size.character, tint);
+      }
+      for (const [key, sp] of entities) {
+        if (sp.userData.dressed === true) continue;
+        const kind = String(sp.userData.kind);
+        const spec = entityArt(kind, String(sp.userData.label), key.slice(key.indexOf(':') + 1));
+        if (spec !== null) dress(sp, spec, kind === 'player' ? size.character : size.mob, tint);
+      }
+      for (const [key, sp] of bosses) {
+        const spec = bossArt(key);
+        if (spec !== null && sp.userData.dressed !== true) dress(sp, spec, size.boss, tint);
+      }
+    },
+    dispose: (): void => {
+      closed = true;
+      for (const a of loaded.values()) { a?.material.map?.dispose(); a?.material.dispose(); }
+      loaded.clear();
     },
   };
 }

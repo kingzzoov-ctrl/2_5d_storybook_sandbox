@@ -9,8 +9,10 @@ import type { LocalAccountHttpController } from '../auth/original_local_account_
 import type { FreshOriginalFormalLowlandsFile } from '../db/driver.sqlite.ts';
 import { ORIGINAL_FIRST_CHAPTER_SEAT_STATE,originalFirstChapterPath } from '../../../shared/types/r2_original_first_chapter_view.ts';
 import { readOriginalDawnInput } from '../../../shared/types/r2_original_dawn_play.ts';
-import { ORIGINAL_WEST_ROUND_TRIP,readOriginalWestRoundTripInput,readOriginalWestRoundTripFrame,readOriginalWestRoundTripResult,
-  type OriginalWestRoundTripLocation,type OriginalWestRoundTripFrame,type OriginalWestRoundTripInput } from '../../../shared/types/r2_original_west_round_trip.ts';
+import { ORIGINAL_WEST_ROUND_TRIP,ORIGINAL_CREEK_FIRST_OBSERVATIONS,readOriginalWestRoundTripInput,readOriginalWestRoundTripFrame,
+  readOriginalWestRoundTripResult,readOriginalWestObservationResult,
+  type OriginalWestRoundTripLocation,type OriginalWestRoundTripFrame,type OriginalWestRoundTripInput,
+  type OriginalWestObservationMark } from '../../../shared/types/r2_original_west_round_trip.ts';
 import { ORIGINAL_FORMAL_OWN_EXIT_OFFER,ORIGINAL_FORMAL_OWN_EXIT_RESULT,
   readOriginalFormalOwnExitRequest,type OriginalFormalOwnExitStatus } from '../../../shared/types/r2_original_formal_own_exit.ts';
 import type { FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
@@ -26,6 +28,7 @@ type SelectedDawn=Readonly<Pick<NativeOptions,'db'|'domain'|'ownerId'|'roomId'|'
   socketPath:string;pagePath:string;browserModule:Uint8Array;browserModuleSha256:string;
   selectedOwnerSafeExit?:'original-formal-current-own-save-exit@1';
   selectedFirstOwnWestRoundtrip?:typeof ORIGINAL_WEST_ROUND_TRIP;
+  selectedFirstOwnCreekObservations?:typeof ORIGINAL_CREEK_FIRST_OBSERVATIONS;
 }>;
 type Link={
   readonly session:LocalAuthSession;readonly actor:string;readonly c:TLSSocket;
@@ -33,6 +36,7 @@ type Link={
   epoch:string|null;invalidated:boolean;sceneSeq:number;
   ownerExitOffered:string|null;ownerExitSpent:boolean;
   location:OriginalWestRoundTripLocation|null;westSeq:number;heldWestRef:string|null;
+  observationView:boolean;heldObservation:Readonly<{priorRef:string;mark:OriginalWestObservationMark}>|null;
 };
 const wallClock=Date.now.bind(Date);
 const securePagePath=(v:string)=>/^\/r2\/dawn\/[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.exec(v)?.[0]===v;
@@ -56,6 +60,9 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
   const {db,ownerId,roomId,creekRoomId,socketPath,pagePath,browserModule,browserModuleSha256}=selected;
   const ownerSafeExit=selected.selectedOwnerSafeExit==='original-formal-current-own-save-exit@1';
   const firstOwnWest=selected.selectedFirstOwnWestRoundtrip===ORIGINAL_WEST_ROUND_TRIP;
+  const firstOwnObservations=selected.selectedFirstOwnCreekObservations===ORIGINAL_CREEK_FIRST_OBSERVATIONS;
+  if(selected.selectedFirstOwnCreekObservations!==undefined&&(!firstOwnWest||!firstOwnObservations))
+    throw Error('Separate original first Creek observation selection requires the selected first WEST carrier');
   if(!originalFirstChapterPath(socketPath)||!securePagePath(pagePath)||
      !(browserModule instanceof Uint8Array)||browserModule.byteLength===0||browserModule.byteLength>256*1024||
      !digestShape(browserModuleSha256))throw Error('Explicit native Dawn paths and selected own browser bundle required');
@@ -111,12 +118,16 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
     partyFor:()=>null,partyCompletion:()=>null,
   });
   game=assembleOriginalFormalLowlandsConnections({db,domain,ownerId,roomId,creekRoomId,
-    clock:Object.freeze({nowMs:()=>wallClock()})},host,file,bridge,firstOwnWest?ORIGINAL_WEST_ROUND_TRIP:undefined);
+    clock:Object.freeze({nowMs:()=>wallClock()})},host,file,bridge,firstOwnWest?ORIGINAL_WEST_ROUND_TRIP:undefined,
+    firstOwnObservations?ORIGINAL_CREEK_FIRST_OBSERVATIONS:undefined);
   const selectedGame=game;
   if(!selectedGame.readOriginalFormalInstallation?.()||!selectedGame.originalDawnPhoneFrames||
      !selectedGame.originalDawnPhoneInput)throw Error('No actual approved original Dawn first-visit sender');
   if(firstOwnWest&&(!selectedGame.originalWestRoundTripPhoneFrames||!selectedGame.originalWestRoundTripPhoneInput||
       !selectedGame.confirmOriginalWestRoundTripHeld))throw Error('No actual selected original first WEST carrier');
+  if(firstOwnObservations&&(!selectedGame.confirmOriginalWestObservationHeld||
+      !selectedGame.confirmOriginalWestObservationReadback))
+    throw Error('No actual selected original first Creek observation carrier');
   function local(p:Link,peer:OwnedDirectPlayPeer){
     return !stopping&&!p.invalidated&&p.peer===peer&&peer.physical===p.c&&peer.session===p.session&&
       byConnection.get(p.c)===p&&byActor.get(p.actor)===p&&transport.ownsCurrentPeer(peer);
@@ -149,11 +160,14 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
     a!==null&&a.region===b.region&&a.visit===b.visit;
   const selectedWestOwner=(p:Link)=>firstOwnWest&&p.actor===ownerId&&p.location!==null;
   const westExit=(p:Link)=>selectedWestOwner(p)&&p.location?.visit!==0;
+  const selectedObservationOwner=(p:Link)=>firstOwnObservations&&selectedWestOwner(p)&&
+    p.location?.region==='creek-bay'&&p.location.visit===1;
   function sendWest(p:Link,peer:OwnedDirectPlayPeer,frame:OriginalWestRoundTripFrame):boolean{
-    if(!selectedWestOwner(p)||p.heldWestRef!==null||!p.h||!local(p,peer))return false;
+    if(!selectedWestOwner(p)||p.heldWestRef!==null||p.heldObservation!==null||!p.h||!local(p,peer))return false;
     try{
       const raw=JSON.stringify(frame),parsed=readOriginalWestRoundTripFrame(raw);
       if(!parsed||!sameWestLocation(p.location,parsed.current)||parsed.seq<=p.westSeq||
+         (parsed.observationEdition!==undefined&&!selectedObservationOwner(p))||
          (p.epoch!==null&&p.epoch!==parsed.viewEpoch)||
          !selectedGame.confirmOriginalPublishedCharacterWriter(p.h,p.c)||!local(p,peer))return false;
       if(p.epoch===null){
@@ -165,6 +179,7 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
       }
       if(!local(p,peer)||!peer.sendText(raw))return false;
       p.westSeq=parsed.seq;
+      p.observationView=parsed.observationEdition===ORIGINAL_CREEK_FIRST_OBSERVATIONS;
       if(westExit(p)&&!p.ownerExitSpent&&p.ownerExitOffered===null&&p.h&&
           local(p,peer)&&selectedGame.confirmOriginalPublishedCharacterWriter(p.h,p.c)&&local(p,peer)&&
           p.epoch===parsed.viewEpoch&&peer.sendText(JSON.stringify({
@@ -180,7 +195,71 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
     // Once sent, an unavailable current frame may not leave stale controls.
     return frame?sendWest(p,peer,frame):!required&&p.westSeq===0;
   }
+  type ObservationInput=Extract<OriginalWestRoundTripInput,{op:'observe'|'observe-readback'}>;
+  function receiveWestObservation(p:Link,peer:OwnedDirectPlayPeer,input:ObservationInput){
+    const h=p.h,held=p.heldObservation;
+    if(!selectedObservationOwner(p)||!h||p.heldWestRef!==null||p.epoch!==input.viewEpoch||
+        p.westSeq===0||!local(p,peer))return;
+    if(held!==null){
+      if(input.op!=='observe-readback'||input.priorRef!==held.priorRef||input.mark!==held.mark||
+          !selectedGame.confirmOriginalWestObservationReadback?.(h,p.c,held.priorRef,held.mark))return;
+    }else if(input.op==='observe-readback'){
+      // The actual same current native adapter may retain its last exact
+      // known response. Read that prior receipt; never run an observation.
+      if(!selectedGame.confirmOriginalWestObservationReadback?.(h,p.c,input.priorRef,input.mark))return;
+    }else if(!p.observationView)return;
+    const originalRef=input.op==='observe-readback'?input.priorRef:input.ref;
+    const retain=()=>{
+      if(local(p,peer)&&p.h===h&&p.epoch===input.viewEpoch){
+        p.heldObservation=held??Object.freeze({priorRef:originalRef,mark:input.mark});
+      }else invalidate(p,peer);
+    };
+    let output:ReturnType<NonNullable<ReadyGame['originalWestRoundTripPhoneInput']>>;
+    try{output=selectedGame.originalWestRoundTripPhoneInput!(h,p.c,JSON.stringify(input));}
+    catch{retain();return;}
+    if(!output){
+      // No guessed result. Preserve an uncertain actual old link only; a
+      // stale rejected input on a still-current writer has no receipt.
+      if(held!==null||!selectedGame.confirmOriginalPublishedCharacterWriter(h,p.c))retain();
+      return;
+    }
+    if(output.kind!=='observation'){retain();return;}
+    let raw:string,r:ReturnType<typeof readOriginalWestObservationResult>;
+    try{raw=JSON.stringify(output.result);r=readOriginalWestObservationResult(raw);}
+    catch{retain();return;}
+    if(!r||r.viewEpoch!==input.viewEpoch||r.seq!==input.seq||r.ref!==input.ref||r.mark!==input.mark){
+      retain();return;
+    }
+    if(r.status==='held'){
+      // The truthful pending result itself is not a writer grant. Keep the
+      // first exact ref/mark even when a later read-back remains unknown.
+      retain();
+      if(local(p,peer)&&p.h===h&&p.epoch===r.viewEpoch){
+        try{peer.sendText(raw);}catch{/* Real loss preserves the native hold. */}
+      }
+      return;
+    }
+    // A known native observation result is not a crossing or a new C. Only
+    // the same proven current writer may publish it and its next own scene.
+    if(!local(p,peer)||p.h!==h||p.epoch!==r.viewEpoch||
+        !selectedGame.confirmOriginalPublishedCharacterWriter(h,p.c)||!local(p,peer)){
+      retain();return;
+    }
+    p.heldObservation=null;
+    // A false native send may only mean this real socket is backpressured.
+    // Keep the exact original same-C receipt available for a deliberate
+    // readback instead of converting a lost terminal/scene into a close.
+    let sent=false;
+    try{sent=peer.sendText(raw)&&currentWest(p,peer,true);}catch{/* No replay or forced close on mere uncertainty. */}
+    if(!sent)retain();
+  }
   function receiveWest(p:Link,peer:OwnedDirectPlayPeer,input:OriginalWestRoundTripInput){
+    // The finite new grammar alone is not selection. Never let an unselected
+    // or wrong-region observation fall through to legacy MOVE/cross/exit.
+    if(input.op==='observe'||input.op==='observe-readback'){
+      receiveWestObservation(p,peer,input);return;
+    }
+    if(p.heldObservation!==null)return;
     const h=p.h,place=p.location,held=p.heldWestRef;
     if(!selectedWestOwner(p)||!h||!place||p.epoch!==input.viewEpoch||p.westSeq===0||!local(p,peer))return;
     if(held!==null){
@@ -317,7 +396,8 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
       // same independently mapped original actor.
       const p:Link={session:opening.session,actor:proof.owner.actorId,c:opening.connection,
         peer:null,h:null,attachTried:false,epoch:null,invalidated:false,sceneSeq:0,
-        ownerExitOffered:null,ownerExitSpent:false,location:null,westSeq:0,heldWestRef:null};
+        ownerExitOffered:null,ownerExitSpent:false,location:null,westSeq:0,heldWestRef:null,
+        observationView:false,heldObservation:null};
       byConnection.set(p.c,p);byActor.set(p.actor,p);
       return bridge.acceptVerifiedOpeningBefore101(opening.request)===p.c?'accepted':'unknown';
     },
@@ -327,9 +407,9 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
       p.peer=peer;p.attachTried=true;
       const attached=selectedGame.attach(peer.physical);
       if(attached.status!=='bound'){
-        // These three original returns are strictly before native materialization.
+        // These four original returns are strictly before native materialization.
         // Anything else can mean an admitted-but-unbound committed native seat.
-        if(attached.status==='denied'&&['rooms-closing','connection-busy','no-verified-connection'].includes(attached.reason))
+        if(attached.status==='denied'&&['rooms-closing','connection-busy','no-verified-connection','changed-connection'].includes(attached.reason))
           p.attachTried=false;
         return false;
       }
@@ -354,7 +434,7 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
       if(selectedWestOwner(p)){
         const input=readOriginalWestRoundTripInput(text);
         if(input){receiveWest(p,peer,input);return;}
-        if(p.heldWestRef!==null)return; // Only exact same-ref native read-back while held.
+        if(p.heldWestRef!==null||p.heldObservation!==null)return; // Only the exact matching native read-back while held.
       }
       // An explicit separately selected own-leave control, not account
       // logout, forced maintenance, new route, or default client behavior.
@@ -397,10 +477,10 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
     for(const p of byActor.values()){
       const peer=p.peer;
       if(!peer)return false; // A true pre-101 window is not a published native seat.
-      if(p.heldWestRef!==null){
-        // Pending original transfer is not absence or permission to force a
-        // close. Freeze native advance/sweep; the same actual authenticated C
-        // can only request the selected exact read-back. A real lost link closes.
+      if(p.heldWestRef!==null||p.heldObservation!==null){
+        // Pending original transfer or observation is not absence or a reason
+        // to force a close. Freeze advance/sweep; only the same actual
+        // authenticated C may request its exact read-back. A real lost link closes.
         if(!p.h||!local(p,peer))invalidate(p,peer);
         return false;
       }

@@ -839,7 +839,7 @@ export interface RecipeRecord {
   last_crafted_at: number;
 }
 
-export function upsertRecipe(db: DbLike, row: RecipeRecord): number {
+export function upsertRecipe(db: DbLike, row: RecipeRecord): number | void {
   if (row.k_inputs < 2 || row.k_inputs > 4) throw new Error(`k_inputs 超出 [2,4]:${row.k_inputs}`);
   if (row.rarity_tier < 0 || row.rarity_tier > 3) throw new Error(`rarity_tier 超出 [0,3]`);
   const existing = db.get('ai_alchemy_recipes', { recipe_hash: row.recipe_hash });

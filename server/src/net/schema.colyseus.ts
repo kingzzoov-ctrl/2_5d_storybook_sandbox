@@ -91,7 +91,7 @@ export class PlayerSchema extends Schema {
    *    返回 `void` 会让 `PlayerSchema` **不再可赋值给 `typeof Schema`**
    *    ⇒ `defineTypes(PlayerSchema, ...)` 与 `players: { map: PlayerSchema }`
    *    两处都会报类型错(实测 TS2345 / TS2322)。 */
-  assign(p: PlayerState): this {
+  assign(input: unknown): this { const p = input as PlayerState; // 收 unknown 才与基类签名兼容;本文件两处调用传的都是完整状态
     this.id = p.id;
     this.name = p.name;
     this.level = p.level;

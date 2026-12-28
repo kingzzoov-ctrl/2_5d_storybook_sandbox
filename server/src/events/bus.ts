@@ -410,7 +410,7 @@ export class EventBus {
   }
 
   /** 不可变摘要,便于写进快照。 */
-  snapshot(): { frame: number; pending: number; subs: number; totals: typeof this.totals } {
+  snapshot(): { frame: number; pending: number; subs: number; totals: EventBus['totals'] } {
     return {
       frame: this.frameCount,
       pending: this.queue.length,

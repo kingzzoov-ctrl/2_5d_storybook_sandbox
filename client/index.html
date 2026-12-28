@@ -144,8 +144,54 @@
   @media (pointer: coarse) and (min-width: 826px) {
     #gh_target { left: 238px !important; transform: none !important; }
   }
+  /* ★ WS-FND-909:「炼」「悬」按离底边的固定距离摆,屏一矮就出屏或顶进按钮栏(实测 568×320 两钮全在屏外,
+     667×325、844×340 压在按钮栏右端;320×568 的「悬」压住主线提示末尾)。三档分开挪,别的尺寸不动。
+     这几条要排在上面 min-width: 641px 那组之后:同为 !important,后写的才算数。 */
+  /* 竖着拿的矮屏:「悬」挪到「炼」左边 12px,与它同高。 */
+  @media (pointer: coarse) and (max-width: 479px) and (max-height: 620px) {
+    #bounty_entry { right: calc(80px + env(safe-area-inset-right, 0px)) !important; bottom: calc(308px + env(safe-area-inset-bottom, 0px)) !important; }
+  }
+  /* 横着拿的窄屏:血条卡、目标卡在 62px 以下,按钮栏左边是空的,两钮放左上角。 */
+  @media (pointer: coarse) and (min-width: 480px) and (max-width: 640px) and (max-height: 500px) {
+    #alchemy_entry, #bounty_entry { right: auto !important; bottom: auto !important; top: calc(4px + env(safe-area-inset-top, 0px)) !important; }
+    #alchemy_entry { left: calc(72px + env(safe-area-inset-left, 0px)) !important; }
+    #bounty_entry { left: calc(8px + env(safe-area-inset-left, 0px)) !important; }
+    /* ★ WS-FND-909:目标卡默认靠右,会被「拾取」「合成」盖住(568×320 实测)。放到血量卡(右沿 230)与动作钮(左沿 = 屏宽 − 132)之间,两边各留 8px。 */
+    #gh_target { left: calc(238px + env(safe-area-inset-left, 0px)) !important; right: auto !important; box-sizing: border-box !important; width: min(220px, calc(100vw - 378px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))) !important; }
+  }
+  /* ★ WS-FND-909:主角在屏幕正中,目标卡压在头顶时「你」字牌会被挤到脸上(568×320 实拍)。
+     屏宽够 560 时把卡挪到主角右边:左沿 = 中线 + 28,右沿仍停在动作钮左边 8px。更窄的放不下,沿用上一段。 */
+  @media (pointer: coarse) and (min-width: 560px) and (max-width: 640px) and (max-height: 500px) {
+    #gh_target { left: calc(50vw + 28px) !important; width: calc(50vw - 168px - env(safe-area-inset-right, 0px)) !important; }
+  }
+  /* 横着拿的矮屏:放到按钮栏下面、「合成」「放置」那一列的左边。屏高超过 355px 时原位置碰不到按钮栏。 */
+  @media (pointer: coarse) and (min-width: 641px) and (max-height: 355px) {
+    #alchemy_entry, #bounty_entry { bottom: auto !important; top: calc(64px + env(safe-area-inset-top, 0px)) !important; }
+    #alchemy_entry { right: calc(140px + env(safe-area-inset-right, 0px)) !important; }
+    #bounty_entry { right: calc(204px + env(safe-area-inset-right, 0px)) !important; }
+  }
+  /* ★ WS-FND-909:窄横屏上主线提示卡限宽,右端收在右侧动作钮左边。动作钮左缘在「屏宽 − 132」(568、667 宽四种尺寸实测),
+     卡左缘 8、中间留 8px,所以最宽是「屏宽 − 148」。 */
+  @media (pointer: coarse) and (min-width: 480px) and (max-width: 719px) {
+    /* max-width / max-height 要含内边距和边框(横向 24px、纵向 12px),不然卡比写的宽,会伸到动作钮底下、靠近主角(WS-FND-912)。 */
+    #mainline_line { box-sizing: border-box !important; max-width: calc(100vw - 148px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important; max-height: 76px !important; }
+  }
+  /* ★ WS-FND-909:矮横屏上主角在屏幕正中,主线卡收在左半边给主角让位(568×320 实拍:卡片盖住主角)。
+     变窄后第 6 步提示要三行,高度上限跟着放到 60。屏高不足 300 的不套,那一档卡片下面紧挨快捷栏。 */
+  @media (pointer: coarse) and (min-width: 480px) and (min-height: 300px) and (max-height: 440px) {
+    #mainline_line { box-sizing: border-box !important; max-width: calc(50vw - 40px - env(safe-area-inset-left, 0px)) !important; max-height: 76px !important; }
+  }
   body:not(.debug) #hud,
   body:not(.debug) #bootstatus { display: none !important; }
+/* ★ WS-FND-906:背包摊开时让开格子。`display:none` 连点按判定一起撤掉,不会吞格子上的点按。 */
+/* 采集、拾取两个钮没有 id,按 data-action-key 选。 */
+  body.bag-open #touch_actions,
+  body.bag-open #gh_hotbar,
+  body.bag-open #gh_dismantle,
+  body.bag-open #alchemy_entry,
+  body.bag-open #bounty_entry,
+  body.bag-open [data-action-key="e"],
+  body.bag-open [data-action-key="f"] { display: none !important; }
 </style>
 </head>
 <body>

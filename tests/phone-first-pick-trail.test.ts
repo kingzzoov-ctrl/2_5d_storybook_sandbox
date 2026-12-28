@@ -269,7 +269,7 @@ test('step three uses one more pine and the actual place button cell, without dr
     const out=placeTap({me,facing:{dx,dy},heldItemId:351,connected:true,placementReady:true});
     assert.ok(out.send);
     const hint=route.read({...v,buildWall:{held:351,front:out.cell}});
-    assert.ok(hint?.hud.text.includes(arrow),hint?.hud.text);
+    assert.ok(hint?.hud.text.includes(arrow),hint?.hud.text??'no hint');
   }
 });
 
@@ -297,7 +297,7 @@ test('neither touch nor keyboard can place using the retained render pose and it
   press();assert.deepEqual(sent,[fresh.request]);
 });
 
-test('step four from a meadow or town follows loaded ground into a different counted region',()=>{
+test('step four routes out of town on known ground and never sends a meadow builder back',()=>{
   const map=overworld(), store=chunks(), at=trailCells(store);
   const region=(p:{x:number;y:number})=>REGION_DEFS[map.region[Math.floor(p.y)*map.size+Math.floor(p.x)]!]!.id;
   const town={center:WORLD_CENTER,radius:TOWN_RADIUS};
@@ -311,28 +311,23 @@ test('step four from a meadow or town follows loaded ground into a different cou
     assert.equal(route.read({...v,ownNpcWelcome:{}}),null);
     assert.equal(route.read({...v,live:false}),null);
     assert.doesNotMatch(route.read({...v,chunks:new ClientChunkStore()})!.hud.text,/[↗↙↖↘]/);
-    const seen=[region(start)];
-    for(let tick=0;tick<1000;tick++){
+    for(let tick=0;tick<1000 && region(v.me!)==='town';tick++){
       const me:NonNullable<TrailInput['me']>=v.me!,hint=route.read(v);
       assert.ok(hint);assert.equal(hint.gather,null);
       assert.match(hint.hud.text,/主线 4\/6/);
-      assert.match(hint.hud.text,region(me)==='town'?/走出镇界/:/先回镇边/);
+      assert.match(hint.hud.text,/走出镇界/);
       const arrow=hint.hud.text.match(/[↗↙↖↘]/)?.[0];
       assert.ok(arrow,hint.hud.text);
       const {x,y}=screenToMap(...arrows[arrow]!);
       const next=slideMove(me.x,me.y,me.x+x*.125,me.y+y*.125,RADIUS_PLAYER,0,at);
       assert.notDeepEqual([next.x,next.y],[me.x,me.y],hint.hud.text);
       v.me={x:next.x,y:next.y};
-      const after=region(v.me);
-      if(after===region(me))continue;
-      seen.push(after);
-      if(mainlineAccepts('travel',onEnterRegion(after)))break;
-      assert.equal(after,'town','进镇本身不算出发');
     }
-    assert.deepEqual(seen.slice(0,-1),region(start)==='town'?['town']:[region(start),'town']);
-    assert.notEqual(seen.at(-1),'town');
+    assert.ok(mainlineAccepts('travel',onEnterRegion(region(v.me!))));
     const crossing=route.read(v)!;
-    assert.match(crossing.hud.text,/已到镇外/);
+    assert.match(crossing.hud.text,/已到镇外.*走几步/);
+    assert.doesNotMatch(crossing.hud.text,/[↗↙↖↘]|回镇/);
+    assert.equal(crossing.gather,null);
     assert.equal(crossing.hud.done,false,'不会自行完成主线');
     assert.equal(route.read({...v,town:null}),null,'第 5 步交给狩猎提示');
   }

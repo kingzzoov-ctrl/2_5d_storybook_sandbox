@@ -18,7 +18,7 @@
  *           └── stage/*.ts(纯逻辑,零三方依赖)
  * ```
  */
-
+// @ts-expect-error three 没有类型声明文件(与 npc_mark_layer.ts 同一处理,不是笔误)
 import * as THREE from 'three';
 import { clampPanToWorld, createCamera, screenDeltaToPanDelta, stepZoom, ZOOM_LEVELS, type IsoCamera, Z_Y_PER_LEVEL } from '../stage/iso_camera.ts';
 import {
@@ -61,6 +61,7 @@ import { glideNpcInto, type NpcShown } from '../stage/npc_glide.ts';
 import { NpcMark, pickNpcMark, type NpcQuestFacts } from '../stage/npc_marks.ts';
 import {
   clearMainlineY, MOB_PLATE_BAR_FILL_CSS, MOB_PLATE_BAR_TRACK_CSS, MOB_PLATE_MAX, MOB_PLATE_STYLE, NAMEPLATE_LAYER_CSS, planMobPlates,
+  stackPlateY, type PlateBox, clearHudY,
 } from '../stage/nameplates.ts';
 /* ★ WS-FND-269:悬赏的头顶标识折叠(纯函数在 `stage/`):静态差事与悬赏事实的四个字段每位居民都写一遍。 */
 import { foldNpcFacts, type BountyNpcFacts } from '../stage/bounty_marks.ts';
@@ -71,7 +72,7 @@ import { planGroundSprites, type GroundItemWire } from '../stage/ground_items.ts
 /* ★ WS-FND-231(G10 第三刀):Boss 的立牌计划(纯函数在 `stage/`)。 */
 import { planBossSprites, type BossPlaceWire } from '../stage/boss_places.ts';
 import { createContactShadows } from './contact_shadows.ts';
-import { createSpriteFx } from './sprite_fx_layer.ts';
+import { createActorArtLayer, createSpriteFx } from './sprite_fx_layer.ts';
 import { createNpcMarkLayer } from './npc_mark_layer.ts';
 /* ★ WS-FND-188:NPC 表的**线上形状** —— 类型来自共享协议层(客户端不内置 NPC 名单)。 */
 import { type NpcWireDef } from '../../../shared/net/delta.ts';
@@ -737,6 +738,7 @@ export function boot(container: HTMLElement): BootHandle {
      创建失败(返回 null)按「没有这一层」继续,不拖垮整帧。 */
   const contactShadows = createContactShadows(scene);
   const spriteFx = createSpriteFx();
+  const actorArt = createActorArtLayer({ character: CHARACTER_SIZE_WORLD, mob: MOB_SIZE_WORLD, boss: BOSS_SPRITE_WORLD });
   const markLayer = createNpcMarkLayer(scene);
   /* 本帧的时间(rAF 时间戳 / 秒)。`reconcileEntitySprites()` 的调用形状被判据钉住(不能带参),
      所以帧时间从这里取;每帧第一件事就是在 tick 顶部更新它们。 */
@@ -1415,7 +1417,7 @@ export function boot(container: HTMLElement): BootHandle {
   /** 本帧牌子允许出现的最低屏幕 y(快捷栏上沿);没有快捷栏 ⇒ 屏幕底。 */
   let nameplateBottomLimit = Number.POSITIVE_INFINITY;
   /** 本帧要摆的牌子;摆完统一做一次「防重叠 + 夹进屏幕」。 */
-  const nameplateQueue: { el: HTMLDivElement; x: number; y: number; me: boolean }[] = [];
+  const nameplateQueue: { el: HTMLDivElement; x: number; y: number; me: boolean; mob: boolean }[] = [];
   /**
    * 摆一块牌:返回「这一块是否真的进了本帧队列」(不在屏幕内 / 落在快捷栏后面 / 立牌不可见 ⇒ `false`)。
    * ★ WS-FND-331:怪牌的封顶按这个返回值数,被挡掉的候选不占名额,由下一只更近的补上。
@@ -1476,7 +1478,7 @@ export function boot(container: HTMLElement): BootHandle {
     }
     el.style.display = 'block';
     nameplateSeen.add(key);
-    nameplateQueue.push({ el, x, y, me: kind === 'me' });
+    nameplateQueue.push({ el, x, y, me: kind === 'me', mob: isMob });
     return true;
   };
   /** 怪立牌的格坐标(复用同一个草稿对象,`planMobPlates` 读完 x / y 就丢引用):没有立牌 / 不可见 ⇒ `null`(不画,不猜位置)。 */
@@ -1487,6 +1489,32 @@ export function boot(container: HTMLElement): BootHandle {
     mobPlatePos.x = sp.position.x;
     mobPlatePos.y = sp.position.y;
     return mobPlatePos;
+  };
+  /** 主角立牌此刻在屏幕上占的框(头顶到脚底);立牌不可见 ⇒ `null`。 */
+  const npRight = new THREE.Vector3();
+  const meBodyBox = (): PlateBox | null => {
+    if (!playerMarker.visible) return null;
+    npUp.setFromMatrixColumn(camera.matrixWorld, 1);
+    npRight.setFromMatrixColumn(camera.matrixWorld, 0);
+    const corner = (side: number, up: number): { x: number; y: number } => {
+      npVec.copy(playerMarker.position).addScaledVector(npRight, side).addScaledVector(npUp, up).project(camera);
+      return { x: ((npVec.x + 1) / 2) * window.innerWidth, y: ((1 - npVec.y) / 2) * window.innerHeight };
+    };
+    const half = playerMarker.scale.x / 2;
+    const head = corner(-half, playerMarker.scale.y * headRatioOf(playerMarker));
+    const foot = corner(half, -playerMarker.scale.y * playerMarker.center.y);
+    return { l: head.x, r: foot.x, t: head.y, b: foot.y };
+  };
+  /* ★ WS-FND-892(G93):名牌层在 HUD 之下,手机竖屏上会被这些界面块盖住。隐藏的、占了半屏以上的层不算。 */
+  const hudCardRects = (mainline: DOMRect | undefined): DOMRect[] => {
+    const cards: DOMRect[] = mainline === undefined ? [] : [mainline];
+    for (const el of Array.from(document.querySelectorAll(
+      '#gamehud > *, #touch_bar > *, #touch_actions > [data-touch-action], #touch_notice, #alchemy_entry, #bounty_entry'))) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.height < window.innerHeight / 2
+        && getComputedStyle(el).visibility !== 'hidden') cards.push(r);
+    }
+    return cards;
   };
   const updateNameplates = (): void => {
     camera.updateMatrixWorld();
@@ -1505,7 +1533,7 @@ export function boot(container: HTMLElement): BootHandle {
       if (!key.startsWith('player:')) continue;
       const id = key.slice('player:'.length);
       const who = authority.state.players.find((q) => q.id === id);
-      const nm = who === undefined || who.name === '' || who.name === who.id ? '旅人' : who.name;
+      const nm = who === undefined ? '旅人' : who.name === '' || who.name === who.id ? `旅人·${who.id.slice(-4)}` : who.name;
       placeNameplate(key, nm, 'player', sp);
     }
     /* ★ WS-FND-331:怪头顶名字 + 血条。排在「你 / NPC / 其他玩家」之后入队 ⇒ 同一个队列、同一套防重叠 / 夹屏 / 快捷栏下沿,
@@ -1526,19 +1554,18 @@ export function boot(container: HTMLElement): BootHandle {
       }
     }
     /* 防重叠 + 夹进屏幕:「你」先摆、位置不动;其余的牌子压到已摆的牌子上就往上错开一格,
-       横向夹进屏幕内(靠边的 NPC 不会被切掉半个字)。 */
+       横向夹进屏幕内(靠边的 NPC 不会被切掉半个字)。
+       怪牌另外还要让开主角的身体(WS-FND-891):怪牌排在队尾,摆第一块之前把主角身体算作已占,别的牌子不受影响。 */
     nameplateQueue.sort((a, b) => Number(b.me) - Number(a.me));
-    const placed: { l: number; r: number; t: number; b: number }[] = [];
+    const hudCards = hudCardRects(mainlineRect);
+    const placed: PlateBox[] = [];
+    let meBody = meBodyBox();
     for (const q of nameplateQueue) {
+      if (q.mob && meBody !== null) { placed.push(meBody); meBody = null; }
       const w = q.el.offsetWidth || 60;
       const h = q.el.offsetHeight || 18;
       const cx = Math.min(Math.max(q.x, w / 2 + 4), window.innerWidth - w / 2 - 4);
-      let y = q.y;
-      for (let tries = 0; tries < 8; tries += 1) {
-        const hit = placed.some((r) => cx - w / 2 < r.r && cx + w / 2 > r.l && y - h < r.b && y > r.t);
-        if (!hit) break;
-        y -= h + 2;
-      }
+      let y = stackPlateY(cx, q.y, w, h, placed);
       const clearY = clearMainlineY(cx, y, w, h, mainlineRect, placed, nameplateBottomLimit);
       if (clearY === null) {
         // 两侧都放不下时移出视口而不删除节点，读屏仍能读名字，下帧还能量原尺寸。
@@ -1546,6 +1573,9 @@ export function boot(container: HTMLElement): BootHandle {
         continue;
       }
       y = clearY;
+      const hudY = clearHudY(cx, y, w, h, hudCards, placed, nameplateBottomLimit);
+      if (hudY === null) { q.el.style.transform = 'translate(-110%,-110%)'; continue; }
+      y = hudY;
       q.el.style.zIndex = q.me ? '2' : '1';
       q.el.style.transform = `translate(${Math.round(cx)}px,${Math.round(y)}px) translate(-50%,-100%)`;
       placed.push({ l: cx - w / 2, r: cx + w / 2, t: y - h, b: y });
@@ -1875,7 +1905,7 @@ export function boot(container: HTMLElement): BootHandle {
      * 结果立牌可能出现在地图最边上(实测 `gy=61.5`,视野边缘),
      * 而这在代码里看不出任何错误 —— 只是拍出来不好看。
      */
-    let best: { step: number; x0: number; gy: number; z: number; cost: number } | null = null;
+    let best = null as { step: number; x0: number; gy: number; z: number; cost: number } | null;
     for (const step of [4, 3, 2]) {
       for (let gy = 0; gy < WORLD_CELLS; gy += 1) {
         for (let x0 = 0; x0 + (ATLAS_SAMPLE_IDS.length - 1) * step < WORLD_CELLS; x0 += 1) {
@@ -2861,6 +2891,7 @@ export function boot(container: HTMLElement): BootHandle {
       pitchMask,
       boss: bv,
       bossGhost,
+      bossCards: bv === null ? [] : hudCardRects(document.getElementById('mainline_line')?.getBoundingClientRect()),
       /* 提示行:**权威** boss 的预警文案(没有 boss 时说空);不再拿内容层第一条
          阶段的文案冒充"当前预警" —— 那是接线前的假值,和血条一样对不上服务端。 */
       telegraphNote: nativeBossWarningUnconfirmed() ? '' : (() => {
@@ -3503,6 +3534,8 @@ export function boot(container: HTMLElement): BootHandle {
     contactShadows?.end();
     spriteFx.endFrame();
     markLayer?.end(cam, frameNowMs);
+    /* 原画立牌排在本帧特效之后:下一帧特效层按新材质重新克隆;Boss 挡住玩家时的透明度也在这里压。 */
+    actorArt.step(playerMarker, authority.localPlayerId, entitySprites, bossSprites, camera, propTint);
   };
 
   (window as unknown as { __dayNightDebug?: unknown }).__dayNightDebug = {
@@ -4356,6 +4389,7 @@ export function boot(container: HTMLElement): BootHandle {
       for (const a of npcArt.values()) { a?.material.map?.dispose(); a?.material.dispose(); }
       npcArt.clear();
       spriteFx.dispose();
+      actorArt.dispose();
       contactShadows?.dispose();
       markLayer?.dispose();
       mat.dispose();
