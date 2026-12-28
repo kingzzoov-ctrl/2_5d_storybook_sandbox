@@ -300,7 +300,18 @@ test('neither touch nor keyboard can place using the retained render pose and it
 test('step four routes out of town on known ground and never sends a meadow builder back',()=>{
   const map=overworld(), store=chunks(), at=trailCells(store);
   const region=(p:{x:number;y:number})=>REGION_DEFS[map.region[Math.floor(p.y)*map.size+Math.floor(p.x)]!]!.id;
-  const town={center:WORLD_CENTER,radius:TOWN_RADIUS};
+  const src=readFileSync(new URL('../client/src/main.ts',import.meta.url),'utf8');
+  const begin=src.indexOf('const currentTouchCraftWelcome = '), end=src.indexOf('const jellyAltar = ',begin);
+  assert.ok(begin>0 && end>begin);
+  const session={epoch:1,mainlineFrames:2,state:'live',connectionTerrain:store,ordinaryActionViewReady:true};
+  const owner={session,epoch:1,actorId:'a'};
+  const read=new Function('session','desktopCraftWelcome','craftLabelLink','handle','stepsAtWelcome','mainlineView',
+    'firstPick','authoritativeCenter','playerId','npcList','npcQuestProgress','bag','npcPromptWelcome',
+    'nearbyNpc','WORLD_CENTER','TOWN_RADIUS',stripTypeScriptTypes(src.slice(begin,end))+';return firstPickNow();');
+  const town=read(session,owner,{firstWelcome:owner},{store:{localPlayerId:'a'}},1,
+    {step:4,stepId:'travel',done:false},{read:(v:TrailInput)=>v.town},()=>SPAWN_POINT,'a',[npc],null,[],
+    ()=>owner,()=>null,WORLD_CENTER,TOWN_RADIUS);
+  assert.deepEqual(town,{center:WORLD_CENTER,radius:TOWN_RADIUS});
   for(const start of [SPAWN_POINT,{x:243.5,y:212.5}]){
     const v=base(store), route=createFirstPickTrail();
     v.me=start;v.ownNpcWelcome={};v.ledger=new Map([[npc.id,1]]);
@@ -322,6 +333,12 @@ test('step four routes out of town on known ground and never sends a meadow buil
       const next=slideMove(me.x,me.y,me.x+x*.125,me.y+y*.125,RADIUS_PLAYER,0,at);
       assert.notDeepEqual([next.x,next.y],[me.x,me.y],hint.hud.text);
       v.me={x:next.x,y:next.y};
+    }
+    if(region(start)!=='town'){
+      const moved=slideMove(start.x,start.y,start.x+.1,start.y,RADIUS_PLAYER,0,at);
+      assert.ok(moved.x>start.x);
+      assert.equal(region(moved),region(start),'已在镇外，原区真实走动即可');
+      v.me=moved;
     }
     assert.ok(mainlineAccepts('travel',onEnterRegion(region(v.me!))));
     const crossing=route.read(v)!;
