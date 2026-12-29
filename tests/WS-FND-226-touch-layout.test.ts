@@ -426,4 +426,30 @@ test('FND226-4 三张文字卡都带最大高度(两行封顶)与最大宽度:�
   eq(decl(toastCss, 'width'), 'max-content', '飘字条要按内容收缩宽度(left:50% 的收缩宽度只有半屏,台词会被挤成窄窄几行)');
 });
 
+/* ★ G57(2026-12-05 EV6 读数):`overflow:hidden` 裁在内边距外沿,不是内容区外沿。
+   文字直接放在带 8px 内边距的卡里时,可见高 = 56 − 上下边框 4 − 上内边距 8 = 44px,比两行(36px)多 8px,
+   第 3 行的上半截就从下内边距里露出来。本条量「装文字的那个元素实际能露多高」,文字放哪一层都按此算。 */
+test('FND226-7 ★ 三张文字卡只露整两行,第 3 行不从下内边距露半截', () => {
+  const doc: FakeDoc = { createElement: () => new FakeEl(doc) };
+  const root = new FakeEl(doc);
+  const hud = createGameHud();
+  hud.mount(root as unknown as HTMLElement, { onAction: () => undefined });
+  const base = { me: null, target: null, bag: [], bagCapacity: 24, heldItemId: 0, online: true, offlineText: '' };
+  const check = (id: string, text: string): void => {
+    const card = findEl(root, (x) => x.id === id, `#${id}`);
+    const holder = findEl(card, (x) => x.textContent === text, `${id} 里装「${text}」的元素`);
+    const css = holder.style.cssText ?? '';
+    const cap = Number.parseFloat(String(decl(css, 'max-height')));
+    eq(holder === card ? cap - 4 - 8 : cap, 36, `${id}:装文字的元素应正好露两行(2×18px)`);
+    eq(decl(css, 'overflow'), 'hidden', `${id}:装文字的元素要自己裁掉多余行`);
+    ok(holder === card || !/padding|border/.test(css), `${id}:装文字的元素不能再带内边距或边框`);
+  };
+  hud.update({ ...base, prompt: '提示卡的字', toast: '飘字条的字' }, 1000);
+  check('gh_toast', '飘字条的字');
+  check('gh_prompt', '提示卡的字');
+  /* 祭坛卡只在提示卡空着时才出字,所以另起一次更新。 */
+  hud.update({ ...base, prompt: '', originalBoboAltarRead: '祭坛卡的字', toast: '飘字条的字' }, 1000);
+  check('gh_bobo_altar_read', '祭坛卡的字');
+});
+
 report('WS-FND-226');

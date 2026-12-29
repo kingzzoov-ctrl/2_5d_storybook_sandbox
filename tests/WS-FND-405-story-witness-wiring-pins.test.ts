@@ -7,7 +7,7 @@
  *   2 发射:`world_sim.ts` 恰 1 处,落在 `settleBossDefeat` 里 `crowd` 之后、`rollLoot` 之前,只对 `contributed` 的人发;不借 `mainline_boss_progress`
  *   3 没有任何开门接线:全 `server/src` 里没有门表 / 门谓词的名字;`story_quests.ts`、`story_wiring.ts`、`mainline_wiring.ts` 不提见证;
  *     `storyViewFor` 的签名与函数体不提见证;`MAINLINE_BUS_KIND` 仍是六条
- *   4 房间:非空账判据多一条;只在导出里读一次、只在读回里写一次
+ *   4 房间:非空账判据多一条;组装快照与离场事实读口各读一次、只在读回里写一次
  *   5 库层:`$qp` 字面量只在常量定义处出现一次,`PLAYER_LEDGER_VERSION` 字面仍是 1
  *   6 依赖纪律:`npc_talk.ts` 与 `room.ts` 不 import `events/`(`net` 的允许依赖里没有 `events`),`forgetNpcTalk` 一并清见证账
  *
@@ -110,14 +110,16 @@ test('FND405-3 ★ 没有开门接线:无门表 / 门谓词的名字,守者与�
   ok(!/witness/i.test(marks), '头顶标记读口不读见证');
 });
 
-test('FND405-4 room.ts:非空账判据多一条;读见证只在导出里一次,写见证只在读回里一次', () => {
+test('FND405-4 room.ts:非空账判据多一条;读见证在组装快照与离场事实读口各一次,写见证只在读回里一次', () => {
   /* 空账分支后来多了 `!visit` 和「真零账」出口,不再是一句 `continue`;要钉的仍是:见证为空才进这个分支。 */
   ok(/if \(!visit && sum === 0 && total === 0 && Object\.keys\(quests\)\.length === 0 && mainline === 0 && witness\.length === 0\) \{/.test(ROOM),
     '★ 只剩见证的人也要导出(否则只见证过 Boss、背包为空的人落不了账)');
   /* 分支里「跳过导出」的内层判断也要钉住:少了它,差事账没读回来的人会被当成真零账导出,可能盖掉库里已存的账。 */
   ok(/witness\.length === 0\) \{\s*if \(source !== ASSET_LEDGER_EXPORT \|\| this\.questUnread\.has\(userId\) \|\|\s*this\.ordinaryExactEmptyBag\(userId\) === undefined\) continue;/.test(ROOM),
     '★ 空账分支:非资产导出、差事账没读回、背包没证实扣空,任一成立都跳过导出');
-  eq(count(ROOM, 'storyWitnessOf('), 1, '读见证账全文件只此一处');
+  /* 读取有两处,各有归属:组装落盘快照一处,离场事实读口一处(#1054,离场玩家的重试落盘用)。多一处、或任一处挪走,都要红。 */
+  eq(count(ROOM, 'storyWitnessOf('), 2, '读见证账全文件只此两处');
+  eq(count(between(ROOM, 'private ordinaryPersonalDepartureFacts(', '\n  }\n'), 'storyWitnessOf('), 1, '离场事实读口里恰一处');
   eq(count(ROOM, 'restoreStoryWitness('), 1, '写见证账只在读回里一处');
   ok(/import \{[^}]*\brestoreStoryWitness\b[^}]*\bstoryWitnessOf\b[^}]*\} from '\.\/actions\/npc_talk\.ts';|import \{[^}]*\bstoryWitnessOf\b[^}]*\brestoreStoryWitness\b[^}]*\} from '\.\/actions\/npc_talk\.ts';/.test(ROOM),
     '从已有的 ./actions/npc_talk.ts import(同目录,无新边)');
