@@ -1,6 +1,11 @@
 /** Normal D2 personal custody in the already-opened formal room. This never
  * operates water, adds inventory items, accepts a preview receipt or owns C1. */
-import { hasOriginalNodeSqliteAdapter,readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from '../db/driver.sqlite.ts';
+import { hasOriginalNodeSqliteAdapter,isOriginalFormalD2NativeRaw,isOriginalFormalD2SelectedRaw,
+  originalFormalClaimIsCurrent,readOriginalNodeSqliteNativeTransactionActive,
+  type FormalOriginalFileProof,type SqlConnection } from '../db/driver.sqlite.ts';
+import { ORIGINAL_CREEK_OWN_D2_POST } from '../../../shared/types/r2_original_creek_own_d2_post.ts';
+import { hasOriginalCreekFirstWaterSchema } from './r2_creek_repair_room.ts';
+import { isActualOriginalSelectedD2PostAuthority,isActualOriginalSelectedD2PostInvocation } from '../net/r2_lowlands_runtime.ts';
 import type { CreekActionEvidence, CreekPublicCommission } from '../quests/r2_creek_bay_chapter.ts';
 import type { WorldSim } from './world_sim.ts';
 import { FluidKind } from '../world/fluid.ts';
@@ -35,6 +40,10 @@ export interface CreekPostAuthority<S>{
   /** Original formal U compensation only. This is still the old independent,
    * affirmative revocation plus complete same-original own/team outbox gate. */
   authorizeOriginalSluiceReclaim?(session:S,actorId:string,seq:number):boolean;
+  /** Only the genuine new claimed native file and its actual, original
+   * current same-owner invocation/feet. Never the old generic host. */
+  selectedD2?:Readonly<{file:FormalOriginalFileProof;currentWork(session:S,actorId:string,
+    op:'pickup'|'stamp'|'receive'|'return',inside:boolean):boolean}>;
 }
 const id=(a:unknown):a is string=>typeof a==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,90}$/.test(a);
 const same=(a:Scope,b:Scope)=>a.worldNamespace===b.worldNamespace&&a.contentRevision===b.contentRevision&&
@@ -102,21 +111,63 @@ export function hasCreekPostWorkVitals(world:Partial<Pick<WorldSim,'vitalsOf'>>,
 
 export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:WorldSim,host:CreekPostAuthority<S>) {
   const worldScope=Object.freeze({...scope});
-  const matches=()=>{const o=host.opened();return o?.db===db&&o.world===world&&same(o.scope,worldScope);};
+  const newD2=isOriginalFormalD2SelectedRaw(db),selected=host.selectedD2;
+  if(newD2!==(selected!==undefined))return null;
+  const selectedFile=(inside:boolean)=>{
+    if(!newD2)return true;
+    const f=selected?.file;
+    return !!f&&f.d2Edition===ORIGINAL_CREEK_OWN_D2_POST&&
+      f.choice.worldNamespace===scope.worldNamespace&&f.choice.contentRevision===scope.contentRevision&&
+      f.choice.worldSaveId===scope.worldSaveId&&f.choice.saveEpoch===scope.saveEpoch&&
+      db.isTransactionActive?.()===inside&&readOriginalNodeSqliteNativeTransactionActive(db)===inside&&
+      isOriginalFormalD2NativeRaw(db)&&originalFormalClaimIsCurrent(db,f,inside)&&
+      isActualOriginalSelectedD2PostAuthority(selected!,db,world,inside);
+  };
+  const matches=()=>{
+    const o=host.opened();
+    if(o?.db!==db||o.world!==world||!same(o.scope,worldScope))return false;
+    if(!newD2)return true;
+    const inside=db.isTransactionActive?.();
+    return typeof inside==='boolean'&&selectedFile(inside);
+  };
+  // Selected D2 is the sole first native postal route. No late equivalent
+  // delivery, preexisting winner or reclaimed packet joins this file.
+  const selectedWork=(s:S,a:string,op:'pickup'|'stamp'|'receive'|'return',inside:boolean)=>{
+    if(!newD2)return true;
+    try{
+      if(!selected||selected.file.ownerId!==a||!selectedFile(inside)||
+         !isActualOriginalSelectedD2PostInvocation(selected,db,world,s,a,op,inside)||!selected.currentWork(s,a,op,inside)||
+         !hasOriginalFormalCreekPostSchema(db)||!hasOriginalCreekFirstWaterSchema(db))return false;
+      const winner=db.all(['d1','d2','d3'].map(r=>'SELECT token FROM main.r2_creek_'+r+'_minimum_v1').join(' UNION ALL '),[]);
+      const install=db.all('SELECT world_save,save_epoch,content_rev,map,station_pack FROM main.r2_creek_post_installation LIMIT 2',[]),mark=install[0];
+      const foreign=db.get('SELECT seq FROM main.r2_creek_post_consignment WHERE world_save<>? OR save_epoch<>? OR content_rev<>? OR actor<>? LIMIT 1',
+        [scope.worldSaveId,scope.saveEpoch,scope.contentRevision,a]);
+      return winner.length===0&&install.length===1&&mark?.world_save===scope.worldSaveId&&mark.save_epoch===scope.saveEpoch&&
+        mark.content_rev===scope.contentRevision&&mark.map===MAP&&mark.station_pack===CREEK_POST_STATIONS_VERSION&&foreign===undefined&&
+        db.get('SELECT seq FROM main.r2_creek_post_reclaim LIMIT 1',[])===undefined&&
+        selectedFile(inside)&&selected.currentWork(s,a,op,inside)&&
+        isActualOriginalSelectedD2PostInvocation(selected,db,world,s,a,op,inside);
+    }catch{return false;}
+  };
   if(!matches()||scope.worldNamespace!=='storybook-r2'||scope.contentRevision!=='r2-region-content-set@1'||
      scope.mapVersion!==MAP||!id(scope.worldSaveId)||!id(scope.saveEpoch))return null;
   const cells=(x:number,y:number)=>world.grid.fieldsAt(x,y), water=(x:number,y:number)=>world.fluid.amountAt(x,y);
   const prefix=[scope.worldSaveId,scope.saveEpoch,scope.contentRevision];
   const hasTable=db.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='r2_creek_post_installation'",[])!==undefined;
   const registered=hasTable&&!!db.get('SELECT 1 FROM r2_creek_post_installation WHERE '+sqlKey,prefix);
+  if(newD2&&(registered||!selectedFile(false)||!host.pinOriginalIntakeReturn||!host.authorizeOriginalSluiceReclaim||
+      host.installationApproved()!==true))return null;
   if(!registered&&!host.installationApproved())return null;
   if(!planFormalCreekPostStations(scope.mapVersion,cells,water,false))throw Error('Cannot install postal fixtures over occupied or wet ground');
   db.transaction(()=>{
+    if(newD2&&(!selectedFile(true)||!host.installationApproved()))throw Error('Original selected D2 postal installation changed');
     db.exec(postDdl);
     const e=db.get('SELECT map,station_pack FROM r2_creek_post_installation WHERE '+sqlKey,prefix);
     if(e&&(e.map!==scope.mapVersion||e.station_pack!==CREEK_POST_STATIONS_VERSION))throw Error('Postal installation belongs to another version');
     if(!e)db.run('INSERT INTO r2_creek_post_installation VALUES(?,?,?,?,?)',[...prefix,scope.mapVersion,CREEK_POST_STATIONS_VERSION]);
+    if(newD2&&(!selectedFile(true)||!hasOriginalFormalCreekPostSchema(db)))throw Error('Unconfirmed selected D2 postal schema');
   });
+  if(newD2&&(!selectedFile(false)||!host.installationApproved()||!hasOriginalFormalCreekPostSchema(db)))return null;
   // After the explicit installation is persisted, apply registered dry fixtures to
   // this freshly initialized realm. On restart the same ledger re-applies them.
   for(const s of Object.values(CREEK_POST_STATIONS))world.setCell(...s.marker,{...cells(...s.marker),obj:s.obj});
@@ -127,7 +178,8 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
   }
   function actor(s:S){
     if(!active())return null;
-    const a=host.seatOf(s);return a&&same(a.scope,worldScope)&&id(a.actorId)?a.actorId:null;
+    const a=host.seatOf(s);return a&&same(a.scope,worldScope)&&id(a.actorId)&&
+      (!newD2||selected?.file.ownerId===a.actorId)?a.actorId:null;
   }
   function physical(a:string,k:CreekPostStation) {
     const p=world.playerPosition(a),f=CREEK_POST_STATIONS[k].foot;
@@ -212,7 +264,7 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
       if(!idle())return no('post-intake-requires-own-transaction');
       if(!hasOriginalNodeSqliteAdapter(db)||!hasOriginalFormalCreekPostSchema(db))return no('post-store-unavailable');
       const a=actor(s);
-      if(!a||!physical(a,'intake'))return no('go-to-registered-station');
+      if(!a||!physical(a,'intake')||!selectedWork(s,a,'return',false))return no('go-to-registered-station');
       // The old return remains possible if postal-work permission has been
       // withdrawn. Only the same still-authorized native claimant may return.
       const body=host.pinOriginalIntakeReturn?.(s,a);
@@ -222,7 +274,7 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
           !Number.isSafeInteger(changes)||changes<0||changes>=Number.MAX_SAFE_INTEGER)
         return no('post-store-unavailable');
       const exact=(inside:boolean,n:number)=>{
-        if(!body(inside)||!hasOriginalNodeSqliteAdapter(db)||!hasOriginalFormalCreekPostSchema(db)||
+        if(!body(inside)||!selectedWork(s,a,'return',inside)||!hasOriginalNodeSqliteAdapter(db)||!hasOriginalFormalCreekPostSchema(db)||
             !planFormalCreekPostStations(scope.mapVersion,cells,water,true)||!physical(a,'intake'))return false;
         const mark=db.get('SELECT map,station_pack FROM main.r2_creek_post_installation WHERE '+sqlKey,prefix);
         return mark?.map===scope.mapVersion&&mark.station_pack===CREEK_POST_STATIONS_VERSION&&
@@ -238,7 +290,7 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
       const open=()=>db.all('SELECT seq FROM main.r2_creek_post_consignment WHERE '+sqlKey+
         " AND actor=? AND phase!='returned' LIMIT 2",[...prefix,a]);
       const first=original();
-      if(!first||(first.phase!=='sealed'&&first.phase!=='stamped')||
+      if(!first||(first.phase!=='sealed'&&first.phase!=='stamped')||newD2&&first.reclaimed!==null||
           (first.reclaimed!==null&&(first.phase!=='stamped'||first.reclaimed!==expected)))
         return no('need-same-own-sealed-batch');
       const before=first.phase, reclaim=first.reclaimed;
@@ -268,14 +320,16 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
     const possible:{receive?:ReceivePin}={};
     try{
       if((op==='receive'||op==='return')&&db.isTransactionActive?.()!==false)return no('post-intake-requires-own-transaction');
+      const ownD2Actor=newD2?actor(s):null;
+      if(newD2&&(!ownD2Actor||op==='return'||!selectedWork(s,ownD2Actor,op,false)))return no('selected-original-d2-only');
       const result=db.transaction(()=>{
         if((op==='receive'||op==='return')&&db.isTransactionActive?.()!==true)return no('post-intake-requires-own-transaction');
         const a=actor(s);
-        if(!a||!physical(a,loc))return no('go-to-registered-station');
+        if(!a||!physical(a,loc)||newD2&&(a!==ownD2Actor||!selectedWork(s,a,op,true)))return no('go-to-registered-station');
         const newFormalWork=selectedFormalWork&&op!=='return';
         const foot=newFormalWork?pinSettledFormalPostWork(a,loc):null;
         if(newFormalWork&&!foot)return no('need-original-settled-post-foot');
-        const workCurrent=()=>!newFormalWork||(foot!==null&&foot()&&actor(s)===a&&foot());
+        const workCurrent=()=>selectedWork(s,a,op,true)&&(!newFormalWork||(foot!==null&&foot()&&actor(s)===a&&foot()));
         if(op!=='return'&&(!host.installationApproved()||!host.ownCourierAccepted(a)))return no('own-courier-required');
         const row=own(a);
         if(op==='pickup'){
@@ -292,7 +346,7 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
             // trap a courier who is unable to commission the first water.
             const body=world.physics.bodies.get(a);
             if(!body||body.id!==a||!hasCreekPostWorkVitals(world,a))return no('post-intake-needs-active-body');
-            if(!supplyIsReal()&&host.canBeginCourierCommission?.(s,a)!==true)
+            if((newD2||!supplyIsReal())&&host.canBeginCourierCommission?.(s,a)!==true)
               return no('return-stamped-post-or-wait-for-live-water');
             if(actor(s)!==a||!physical(a,loc)||!host.installationApproved()||!host.ownCourierAccepted(a))
               return no('go-to-registered-station');
@@ -313,6 +367,7 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
                  db.isTransactionActive?.()!==true))throw Error('D2 received row did not match the original');
         return current;
       });
+      if(newD2&&result.status==='own-registered-post'&&(!ownD2Actor||!selectedWork(s,ownD2Actor,op,false)))return no('post-store-unavailable');
       if(op!=='receive'||result.status!=='own-registered-post')return result;
       const pin=possible.receive;
       return pin&&committedReceive(s,pin)?result:receiveUnconfirmed();
@@ -346,6 +401,7 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
     /** Private participant in the chapter's outer transaction. Never expose
      * this as a stand-alone player action or issue a replacement parcel. */
     reclaimAtSluice(s:S,a:string,seq:number){
+      if(newD2)return false;
       if(db.isTransactionActive?.()!==true||actor(s)!==a||!physical(a,'receive'))return false;
       const row=own(a);
       if(!row||row.seq!==seq||row.phase!=='received')return false;
@@ -360,6 +416,7 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
     /** Mounted exclusive formal chapter only. The runtime owns revocation
      * and the original frame; this participant never opens a transaction. */
     reclaimOriginalAtSluice(s:S,a:string,seq:number,stillOwn:()=>boolean,lastPurePreimage:()=>boolean){
+      if(newD2)return false;
       const current=()=>readOriginalNodeSqliteNativeTransactionActive(db)===true&&stillOwn()&&
         readOriginalNodeSqliteNativeTransactionActive(db)===true;
       if(!id(a)||!Number.isSafeInteger(seq)||seq<1||!current()||!physical(a,'receive')||
@@ -386,6 +443,9 @@ export function mountFormalCreekPost<S>(db:SqlConnection,scope:Scope,world:World
     /** Delivery proves own preparation without proving flow. Once another
      * real commission exists, that same signed task can count as maintenance. */
     ownCommittedWork(a:string,stage:'prepare'|'work'):CreekActionEvidence|null{
+      // New D2 work is only the real original U winner owned by repair;
+      // this postal receipt can prove its own preparation, never equivalent work.
+      if(newD2&&(a!==selected?.file.ownerId||stage==='work'))return null;
       const r=active()&&id(a)?own(a):null;
       if(r?.phase!=='received'||(stage==='work'&&!supplyIsReal()))return null;
       return Object.freeze({scope:worldScope,actorId:a,eventId:'d2-formal:'+r.seq,route:'courier',applied:true,stage,

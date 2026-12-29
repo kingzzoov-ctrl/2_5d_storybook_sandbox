@@ -9,6 +9,10 @@ import { captureOriginalOrchardHighBankAxes } from '../world/r2_original_orchard
 import type { OriginalCreekMeterGuideObservation,OriginalOwnFormalRegion,OriginalOwnFormalStatusObservation } from './r2_original_own_native_status.ts';
 import { DAWN_CREEK_THRESHOLDS as originalWest } from '../../../shared/world/r2_dawn_creek_thresholds.ts';
 import type { OriginalWestRoundTripScene,OriginalWestRoundTripSceneObservation,OriginalWestObservationMark,OriginalWestObservationStatus } from '../../../shared/types/r2_original_west_round_trip.ts';
+import { ORIGINAL_CREEK_OWN_D2_POST,originalCreekD2Action,type OriginalCreekD2Action } from '../../../shared/types/r2_original_creek_own_d2_post.ts';
+import { bindOriginalCreekOwnD2Driver,type CreekOwnD2NativeReply,type CreekOwnD2NativeAnswer } from '../quests/r2_creek_original_own_d2_driver.ts';
+import { isActualOriginalD2ConnectionAuthority,isActualOriginalD2ConnectionInvocation,
+  isActualOriginalD2ConnectionObservation } from './r2_lowlands_connections.ts';
 import type { OriginalCreekWorkingMeterGuideState } from '../../../shared/types/r2_original_creek_working_meter_guide.ts';
 import { ORCHARD_DAY_SHIFTS } from './r2_orchard_shifts.ts';
 import { isActualNewOriginalJReserveReply,ORCHARD_FIRST_GRAIN_RESERVATION } from './r2_orchard_j_reservation.ts';
@@ -36,7 +40,7 @@ import {
   R2_PRIVATE_REGIONAL_WORKSHOP_MARKER, claimFreshR2CreekPairAllocation, claimFreshR2DawnResidentAllocation,
   claimFreshR2TerrainAllocation, hasOriginalNodeSqliteAdapter, isPrivateFreshDawnResidentSource,
   assertNotK8T1DryAllocationForOldLowlands, mustHoldOriginalFormalLowlandsOutsideService, originalFormalClaimIsCurrent, SqliteDb,
-  readOriginalNodeSqliteNativeTransactionActive,
+  readOriginalNodeSqliteNativeTransactionActive,isOriginalFormalD2NativeRaw,isOriginalFormalD2SelectedRaw,
   type FormalOriginalFileProof,type FreshR2CreekPairAllocation,type FreshR2DawnResidentAllocation,type FreshR2TerrainAllocation,type SqlConnection,
 } from '../db/driver.sqlite.ts';
 import { buildOriginalFormalRoomPair,buildWithOriginalFormalRoomClock,originalFormalReservationIsCurrent,
@@ -55,14 +59,14 @@ import {
   WINDPASS_ROADS,WINDPASS_SITES,
 } from '../world/chapters/crimson_windpass_scene.ts';
 import { WorldSim } from '../sim/world_sim.ts';
-import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
+import { BaseFluid, Elevation, packTile } from '../../../shared/types/tile.ts';
 import { BodyState,RADIUS_PLAYER,type DynamicBody } from '../../../shared/types/physics.ts';
 import { approach,gateAt,dryBankPaths,type LowlandsArea as Area } from './r2_lowlands_gates.ts';
 import { ORCHARD_MILL_RACES, buildOrchardMillRaces, FIRST_WHEAT, buildOrchardHighBank, ORCHARD_FIELDS, ORCHARD_NODES, ORCHARD_SITES, ORCHARD_PLOTS, buildOrchardValleyScene, ORCHARD_MAP, ORCHARD_CHAPTER as orchard } from '../world/chapters/orchard_valley_scene.ts';
 import { createR2ProductionRegions } from '../world/r2_production_regions.ts';
 import { bindCreekWorkshopSupply } from '../sim/r2_creek_workshop_supply_host.ts';
-import { hasCreekPostWorkVitals,mountFormalCreekPost } from '../sim/r2_creek_formal_post.ts';
-import { CREEK_POST_STATIONS,planFormalCreekPostStations } from '../world/chapters/creek_bay_post_stations.ts';
+import { hasCreekPostWorkVitals,mountFormalCreekPost,hasOriginalFormalCreekPostSchema } from '../sim/r2_creek_formal_post.ts';
+import { CREEK_POST_STATIONS,CREEK_POST_STATIONS_VERSION,planFormalCreekPostStations } from '../world/chapters/creek_bay_post_stations.ts';
 import { bindCreekFilterMaintenance } from '../sim/r2_creek_filter_maintenance.ts';
 import { bindCreekBeaverShore,D3_BEAVER_SHORE } from '../sim/r2_creek_beaver_shore.ts';
 import { isCreekD1BenchStand,isCreekD1ControlStand } from '../sim/r2_creek_repair_works.ts';
@@ -85,8 +89,88 @@ import { bindCreekWindpassFirstLoop,CREEK_WINDPASS_FIRST_LOOP,WINDPASS_FIRST_VIS
   dawnCreekTransactionState,type FormalDawnCreekDomain,type TrustedDawnCreekSeat } from './r2_dawn_creek_formal_host.ts';
 
 const dawn='dawn-town',creek='creek-bay',windpass=WINDPASS_CHAPTER,kiln='night-kiln';
+/** Read-only authentic original U pin observer. Only the selected Runtime's
+ * lexical command captures and retires these objects. No external registrar. */
+const actualOriginalSelectedCourierWaterPins=new WeakMap<object,Readonly<{
+  raw:SqlConnection;world:object;actor:string;session:unknown;waterRoom:object;
+  action:'post-receive'|'post-open-sluice';requestId:string|null;current:()=>boolean;
+}>>();
+export function isActualOriginalSelectedCourierWaterPin(pin:object,raw:SqlConnection,world:object,actor:string,session:unknown,waterRoom:object,requestId?:string):boolean{
+  try{
+    const known=actualOriginalSelectedCourierWaterPins.get(pin);
+    return !!known&&known.raw===raw&&known.world===world&&known.actor===actor&&known.session===session&&known.waterRoom===waterRoom&&
+      (requestId===undefined||(known.action==='post-open-sluice'&&known.requestId===requestId))&&known.current();
+  }catch{return false;}
+}
+/** The native selected chapter's pure identity and deliberate invocation,
+ * and the one original post's actual bound lower call, are separate
+ * capabilities. These observers never register or synthesize authority. */
+const actualOriginalD2SelectionPins=new WeakMap<object,Readonly<{raw:SqlConnection;session:unknown;actor:string;
+  current:(inside:boolean)=>boolean}>>();
+const actualOriginalD2Invocations=new WeakMap<SqlConnection,Readonly<{session:unknown;actor:string;
+  action:OriginalCreekD2Action;kind:'act'|'settle';ref:string;current:(inside:boolean)=>boolean}>>();
+type OriginalD2PostVerb='pickup'|'stamp'|'receive'|'return';
+const actualOriginalD2PostInvocations=new WeakMap<object,Readonly<{raw:SqlConnection;world:object;session:unknown;
+  actor:string;op:OriginalD2PostVerb;current:(inside:boolean)=>boolean}>>();
+export function verifiesOriginalCreekD2SelectedPin(raw:SqlConnection,session:unknown,actor:string,token:object,inside:boolean):boolean{
+  try{
+    const pin=actualOriginalD2SelectionPins.get(token);
+    return !!pin&&pin.raw===raw&&pin.session===session&&pin.actor===actor&&pin.current(inside);
+  }catch{return false;}
+}
+export function verifiesOriginalCreekD2Invocation(raw:SqlConnection,session:unknown,actor:string,
+    action:OriginalCreekD2Action,inside:boolean,requestId?:string):boolean{
+  try{
+    const pin=actualOriginalD2Invocations.get(raw);
+    if(!pin||pin.session!==session||pin.actor!==actor||pin.action!==action)return false;
+    if(action==='accept-courier'||action==='witness-minimum'){
+      if(pin.kind!=='act'||requestId!==undefined)return false;
+    }else if(action==='post-receive'){
+      if(requestId!==undefined)return false;
+    }else if(action==='post-open-sluice'){
+      if(requestId!=='d2-own:'+pin.ref)return false;
+    }else return false;
+    return pin.current(inside);
+  }catch{return false;}
+}
+export function isActualOriginalSelectedD2PostInvocation(proof:object,raw:SqlConnection,world:object,session:unknown,actor:string,
+    op:OriginalD2PostVerb,inside:boolean):boolean{
+  try{
+    const pin=actualOriginalD2PostInvocations.get(proof);
+    return !!pin&&pin.raw===raw&&pin.world===world&&pin.session===session&&pin.actor===actor&&pin.op===op&&pin.current(inside);
+  }catch{return false;}
+}
+const actualOriginalD2Observations=new WeakMap<SqlConnection,Readonly<{session:unknown;actor:string;
+  mark:OriginalWestObservationMark;current:(inside:boolean)=>boolean}>>();
+export function verifiesOriginalCreekD2Observation(raw:SqlConnection,session:unknown,actor:string,
+    mark:OriginalWestObservationMark,inside:boolean):boolean{
+  try{
+    const pin=actualOriginalD2Observations.get(raw);
+    return !!pin&&pin.session===session&&pin.actor===actor&&pin.mark===mark&&pin.current(inside);
+  }catch{return false;}
+}
+const actualOriginalD2PostAuthorities=new WeakMap<object,Readonly<{raw:SqlConnection;world:object;current:(inside:boolean)=>boolean}>>();
+export function isActualOriginalSelectedD2PostAuthority(proof:object,raw:SqlConnection,world:object,inside:boolean):boolean{
+  try{
+    const pin=actualOriginalD2PostAuthorities.get(proof);
+    return !!pin&&pin.raw===raw&&pin.world===world&&pin.current(inside);
+  }catch{return false;}
+}
+const actualOriginalD2WaterAuthorities=new WeakMap<object,Readonly<{raw:SqlConnection;world:object;waterRoom:object;
+  file:FormalOriginalFileProof;current:(inside:boolean)=>boolean}>>();
+export function isActualOriginalSelectedD2WaterAuthority(proof:object,raw:SqlConnection,world:object,waterRoom:object,
+    file:FormalOriginalFileProof,inside:boolean):boolean{
+  try{
+    const pin=actualOriginalD2WaterAuthorities.get(proof);
+    return !!pin&&pin.raw===raw&&pin.world===world&&pin.waterRoom===waterRoom&&pin.file===file&&pin.current(inside);
+  }catch{return false;}
+}
 type Party<S>=Pick<FormalCreekHost<S>,'partyFor'|'partyCompletion'>;
-const version={ [dawn]:DAWN_TOWN_VERSION,[creek]:MAP,[orchard]:ORCHARD_MAP,[windpass]:WINDPASS_FIRST_VISIT_MAP,
+const version={ [dawn]:DAWN_TOWN_VERSION,[creek]:MAP,[orchard]:ORCHARD_MAP,
+  // FormalHost also reads the new native D2 observer through Chapter.
+  // Preserve the original map literal without reading that cyclic export
+  // before the original module has finished evaluating.
+  get [windpass]():typeof WINDPASS_FIRST_VISIT_MAP {return WINDPASS_FIRST_VISIT_MAP;},
   [kiln]:KILN_SOUTH_LANDING_MAP } as const;
 const key=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,90}$/.test(v);
 const deny=(reason:string)=>Object.freeze({status:'denied' as const,reason});
@@ -352,15 +436,27 @@ export function assembleR2LowlandsDawnResidents<S,J>(options:LowlandsOptions,aut
 /** Internal explicit composition. The caller first proves the middleware
  * is bound to this actual file and consumes its original one-use owner claim. */
 export function assembleOriginalFormalExclusiveLowlandsRuntime<S,J>(options:LowlandsOptions,
-    authority:R2LowlandsAuthority<S,J>,formal:FormalOriginalFileProof,ingress:OriginalFormalSelectedMiddleware,westFirst=false,westObserve=false) {
+    authority:R2LowlandsAuthority<S,J>,formal:FormalOriginalFileProof,ingress:OriginalFormalSelectedMiddleware,westFirst=false,westObserve=false,
+    d2Edition?:typeof ORIGINAL_CREEK_OWN_D2_POST) {
   if(westObserve===true&&westFirst!==true)throw Error('Original Creek observations require the selected first WEST carrier');
+  if(formal.d2Edition!==d2Edition||(d2Edition!==undefined&&(d2Edition!==ORIGINAL_CREEK_OWN_D2_POST||
+      westFirst!==true||westObserve!==true||!isOriginalFormalD2NativeRaw(options.db)||
+      !isActualOriginalD2ConnectionAuthority(authority,options.db,ingress,formal))))
+    throw Error('Original own D2 needs its exact separately selected fresh native file and first WEST observations');
   return assembleR2LowlandsRuntimeCore(options,authority,null,null,null,Object.freeze({owner:formal,ingress,
-    westFirst:westFirst===true,westObserve:westObserve===true}));
+    westFirst:westFirst===true,westObserve:westObserve===true,...(d2Edition===undefined?{}:{d2Edition})}));
 }
 function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2LowlandsAuthority<S,J>,
     authorPair:CreekAuthorPairOpen|null,southOpen:CreekKilnSouthOpen<S>|null,dawnPrivate:DawnResidentRoot|null=null,
-    formal:Readonly<{owner:FormalOriginalFileProof;ingress:OriginalFormalSelectedMiddleware;westFirst:boolean;westObserve:boolean}>|null=null,
+    formal:Readonly<{owner:FormalOriginalFileProof;ingress:OriginalFormalSelectedMiddleware;westFirst:boolean;westObserve:boolean;
+      d2Edition?:typeof ORIGINAL_CREEK_OWN_D2_POST}>|null=null,
     localK:OpenOrchardPersonalLocalK<S,J>|null=null){
+  const selectedD2=formal?.d2Edition===ORIGINAL_CREEK_OWN_D2_POST;
+  if(isOriginalFormalD2SelectedRaw(options.db)!==selectedD2||
+      selectedD2&&(!formal||formal.owner.d2Edition!==ORIGINAL_CREEK_OWN_D2_POST||
+        !formal.westFirst||!formal.westObserve||!isOriginalFormalD2NativeRaw(options.db)||
+        !isActualOriginalD2ConnectionAuthority(authority,options.db,formal.ingress,formal.owner)))
+    throw Error('The actual selected D2 native raw never belongs to another Lowlands carrier');
   if(isFreshOrchardPersonalLocalKSource(options.db)!==(localK!==null)||
       (localK!==null&&(formal!==null||authorPair!==null||southOpen!==null||dawnPrivate!==null||localK.authority!==authority)))
     throw Error('The fresh Orchard Personal Local K file cannot select any other Lowlands edition');
@@ -807,6 +903,17 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   // One selected observation may lend its already proven original native
   // foot/sample to the same old journal writer, not to another mark or action.
   let firstWestObservationAttempt:Readonly<{session:S;actor:string;mark:OriginalWestObservationMark;pin:CreekEarlyChapterPin;current:()=>boolean}>|null=null;
+  type D2SelectionPin=Readonly<{actor:string;visit:1;frame:number;tick:number;
+    position:Readonly<{x:number;y:number;z:number}>;body:DynamicBody;member:object;token:object;current:(inside:boolean)=>boolean}>;
+  type D2ActionPin=Readonly<{visit:1;identity:D2SelectionPin;current:(inside:boolean)=>boolean;
+    published:(publicRevision:number,terrainRevision:number)=>boolean;holdUnconfirmed():void}>;
+  type D2Command=Readonly<{session:S;actor:string;action:OriginalCreekD2Action;kind:'act'|'settle';
+    identity:D2SelectionPin;actionPin:D2ActionPin|null;ref:string;
+    courierAccepted:boolean;postApproved:boolean;waterApproved:boolean}>;
+  let selectedD2Command:D2Command|null=null,selectedD2NativeCall:D2Command|null=null;
+  let ownD2Driver:ReturnType<typeof bindOriginalCreekOwnD2Driver<S>>|null=null,
+    selectedD2NativeHeld:Readonly<{session:S;action:OriginalCreekD2Action;ref:string}>|null=null;
+  const selectedD2Blocked=()=>selectedD2&&(selectedD2NativeHeld!==null||selectedD2Command!==null||ownD2Driver?.blocked()===true);
   function runtime(r:Area):RoomRuntime {
     return r===dawn?bound!.opening.runtime:r===creek?rt:r===orchard?high!.room:r===kiln?activeSouth!.port.room:activeWind!.port.room;
   }
@@ -973,6 +1080,222 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     return verifiedSeat(s);
   }
   function crew(s:S) {const a=seat(s);return a?.region===creek?a:null;}
+  /** Positive selected D2 proof. Keep the earlier formal owner and actual
+   * first WEST carrier. This never authorizes D1/D3, public water or a new seat. */
+  function ownD2Header(a:string,inside:boolean){
+    return selectedD2&&!!formal&&formal.owner.d2Edition===ORIGINAL_CREEK_OWN_D2_POST&&a===ownerId&&
+      firstWestScope(a)&&isOriginalFormalD2SelectedRaw(db)&&isOriginalFormalD2NativeRaw(db)&&
+      isActualOriginalD2ConnectionAuthority(authority,db,formal.ingress,formal.owner)&&
+      originalFormalMiddlewareIsCurrent(formal.ingress,db,domain)&&originalFormalClaimIsCurrent(db,formal.owner,inside)&&
+      readOriginalNodeSqliteNativeTransactionActive(db)===inside&&dawnCreekTransactionState(db)===(inside?'active':'idle');
+  }
+  /** The old first WEST history reader is idle-only; capture its exact
+   * immutable source, including the schema and the real first physical
+   * arrival, then compare the same words in the later actual D2 root.
+   * A D2 action never uses the separate active crossing-only proof. */
+  function ownD2HistoryWords(a:string,inside:boolean){
+    try{
+      if(!ownD2Header(a,inside))return null;
+      const names=['r2_dawn_creek_active_visit','r2_dawn_creek_physical_crossing'];
+      const schemas=db.all('SELECT type,name,tbl_name,rootpage,sql FROM main.sqlite_schema WHERE tbl_name IN (?,?) ORDER BY name',names);
+      const params=[domain.worldSaveId,domain.saveEpoch,domain.contentRevision,a];
+      const visits=db.all('SELECT * FROM main.r2_dawn_creek_active_visit WHERE world_save=? AND save_epoch=? AND content_rev=? AND actor=? LIMIT 2',params);
+      const crossings=db.all('SELECT id,visit,source,destination,old_map,new_map,request_id FROM main.r2_dawn_creek_physical_crossing WHERE world_save=? AND save_epoch=? AND content_rev=? AND actor=? ORDER BY visit LIMIT 2',params);
+      const row=visits[0],crossing=crossings[0],data=db.get('PRAGMA main.data_version',[])?.data_version,
+        schema=db.get('PRAGMA main.schema_version',[])?.schema_version;
+      if(visits.length!==1||row?.region!==creek||row.visit!==1||row.map!==MAP||
+         crossings.length!==1||
+         db.get('SELECT COUNT(*) AS n FROM main.r2_dawn_creek_active_visit',[])?.n!==1||
+         db.get('SELECT COUNT(*) AS n FROM main.r2_dawn_creek_physical_crossing',[])?.n!==1||crossing?.visit!==1||crossing.source!==dawn||crossing.destination!==creek||
+         crossing.old_map!==version[dawn]||crossing.new_map!==MAP||
+         ![data,schema].every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)||
+         !ownD2Header(a,inside))return null;
+      return JSON.stringify([schemas,visits,crossings,data,schema]);
+    }catch{return null;}
+  }
+  function pinOwnD2Selected(s:S,a:string):D2SelectionPin|null {
+    try{
+      if(!ownD2Header(a,false)||firstWestObservationInvoking||firstWestObservationHeld!==null||
+         draining||retired||placing||transferring||arrivalUnconfirmed||!canWrite())return null;
+      const seatAtRead=crew(s);
+      if(seatAtRead?.actorId!==a||seatAtRead.visit!==1)return null;
+      const history=firstWestHistory(a,creek,1),local=bodies.get(a),member=rt.members.get(a),
+        physics=world.physics,body=physics.bodies.get(a),state=rt.state,frame=world.frame,tick=state.meta.tick,
+        at=world.playerPosition(a);
+      if(!history||!local||local.region!==creek||local.visit!==1||local.body!==body||!body||
+         !member?.connected||member.userId!==a||member.role!==RoomRole.OWNER||rt.members.size!==1||
+         world.playerCount!==1||!at||![at.x,at.y,at.z].every(Number.isFinite)||
+         ![frame,tick].every(n=>Number.isSafeInteger(n)&&n>=0))return null;
+      const file=pinOriginalCreekWitnessFile(db),generation=rt.pinNativeCreekWitnessActor(roomDb,world,a),
+        writer=writers.pinCreekWitnessWriter(a,1),position=Object.freeze({x:at.x,y:at.y,z:at.z});
+      if(!file||!generation||!writer||!history())return null;
+      const ancestry=ownD2HistoryWords(a,false);
+      if(ancestry===null||!history())return null;
+      const pure=(inside:boolean)=>{
+        try{
+          const command=selectedD2Command;
+          if(command!==null&&(command.session!==s||command.actor!==a||
+              !isActualOriginalD2ConnectionInvocation(authority,db,s,a,command.action,command.ref,command.kind,inside)))return false;
+          if(!ownD2Header(a,inside)||firstWestObservationInvoking||firstWestObservationHeld!==null||
+             retired||draining||placing||transferring||arrivalUnconfirmed||!canWrite()||
+             !ownsInstallation('ready')||!exactCreekWitnessInstallation()||!file(inside)||!generation()||!writer(inside)||
+             rt.status!==RoomStatus.OPEN||rt.state!==state||rt.state.meta.tick!==tick||world.frame!==frame||
+             world.physics!==physics||rt.worldSaveHost!==world||rt.db!==roomDb||SqliteDb.prototype.connection.call(roomDb)!==db||
+             rt.id!==creekRoomId||world.roomId!==creekRoomId||scope.mapVersion!==MAP||world.sizeCells!==96||world.worldSeed!==0x7258||
+             bodies.get(a)!==local||physics.bodies.get(a)!==body||rt.members.get(a)!==member||!member.connected||
+             member.role!==RoomRole.OWNER||rt.members.size!==1||world.playerCount!==1||
+             ownD2HistoryWords(a,inside)!==ancestry)return false;
+          const p=world.playerPosition(a);
+          return !!p&&p.x===position.x&&p.y===position.y&&p.z===position.z&&body.x===position.x&&
+            body.y===position.y&&body.z===position.z&&generation()&&writer(inside)&&ownD2Header(a,inside);
+        }catch{return false;}
+      };
+      const current=(inside:boolean)=>{
+        if(inside)return pure(true);
+        if(!pure(false)||!history())return false;
+        const now=crew(s);
+        return now?.actorId===a&&now.visit===1&&authority.currentSessionOf(a)===s&&history()&&pure(false);
+      };
+      if(!current(false))return null;
+      const token=Object.freeze({});
+      actualOriginalD2SelectionPins.set(token,Object.freeze({raw:db,session:s,actor:a,current}));
+      return Object.freeze({actor:a,visit:1 as const,frame,tick,position,body,member,token,current});
+    }catch{return null;}
+  }
+  /** Existing actual old work range, and the real current full dry foot.
+   * The original native movement between stations, including #381 bridges,
+   * is untouched. The (61,48) nursery is water, not a standing coordinate. */
+  function ownD2OriginalFoot(pin:D2SelectionPin,action:OriginalCreekD2Action){
+    try{
+      const {actor,body,position:p}=pin,grid=world.grid,fluid=world.fluid,r=RADIUS_PLAYER;
+      if(body.x!==p.x||body.y!==p.y||body.z!==p.z||p.z!==0||
+         !planFormalCreekPostStations(MAP,(x,y)=>grid.fieldsAt(x,y),(x,y)=>fluid.amountAt(x,y),true)||
+         !hasOriginalFormalCreekPostSchema(db))return false;
+      const registered=db.all('SELECT map,station_pack FROM main.r2_creek_post_installation WHERE world_save=? AND save_epoch=? AND content_rev=? LIMIT 2',
+        [domain.worldSaveId,domain.saveEpoch,domain.contentRevision]);
+      if(registered.length!==1||registered[0]?.map!==MAP||registered[0]?.station_pack!==CREEK_POST_STATIONS_VERSION)return false;
+      // Original unused P return intentionally did not require living work
+      // vitals/NORMAL. The real same native owner at its original dry P
+      // may return even after work permission is withdrawn. No new move.
+      if(action==='post-return-unused'){
+        const [x,y]=CREEK_POST_STATIONS.intake.foot,cell=grid.fieldsAt(x,y),old=terrain.cells[y*side+x];
+        return Math.floor(p.x)===x&&Math.floor(p.y)===y&&!!old&&packTile(old)===packTile(cell)&&
+          cell.elev===Elevation.GROUND&&!grid.isSolidAt(x,y)&&fluid.amountAt(x,y)===0;
+      }
+      if(!settledWestFoot(creek,actor,body))return false;
+      for(let y=Math.floor(p.y-r);y<=Math.floor(p.y+r);y++)for(let x=Math.floor(p.x-r);x<=Math.floor(p.x+r);x++){
+        const dx=Math.max(x-p.x,0,p.x-x-1),dy=Math.max(y-p.y,0,p.y-y-1);
+        if(dx*dx+dy*dy>=r*r)continue;
+        if(!inside(x,y))return false;
+        const old=terrain.cells[y*side+x],t=grid.fieldsAt(x,y);
+        if(!old||old.elev!==Elevation.GROUND||old.base!==BaseFluid.GRASS||old.obj!==0||old.wire!==0||
+           (action!=='accept-courier'&&action!=='witness-minimum'&&old.floor!==2)||
+           packTile(t)!==packTile(old))return false;
+      }
+      if(action==='accept-courier'){
+        const node=CREEK_BAY_GRAYBOX.nodes.find(n=>n.id==='post-office'&&n.domain==='public');
+        return !!node&&Math.hypot(p.x-node.at[0]-.5,p.y-node.at[1]-.5)<=2.5;
+      }
+      if(action==='witness-minimum'){
+        const water=CREEK_BAY_GRAYBOX.water,nursery=water.recipients[1],current=grid.fieldsAt(Math.floor(p.x),Math.floor(p.y)),
+          g=readCreekBayHydraulicGauges(fluid);
+        return !!nursery&&nursery.id==='nursery'&&Math.hypot(p.x-nursery.at[0]-.5,p.y-nursery.at[1]-.5)<=4&&
+          current.floor===2&&live.minimumSupply===true&&live.publicRevision===1&&live.terrainRevision===1&&
+          creekBayDownstreamInRange(g)&&fluid.kindAt(...water.split.at)===FluidKind.WATER&&
+          water.recipients.slice(0,2).every(t=>fluid.kindAt(...t.at)===FluidKind.WATER);
+      }
+      const station=action==='post-pickup'?CREEK_POST_STATIONS.intake:
+        action==='post-stamp'?CREEK_POST_STATIONS.stamp:
+        action==='post-receive'||action==='post-open-sluice'?CREEK_POST_STATIONS.receive:null;
+      return !!station&&Math.floor(p.x)===station.foot[0]&&Math.floor(p.y)===station.foot[1];
+    }catch{return false;}
+  }
+  function pinOwnD2Action(s:S,a:string,action:OriginalCreekD2Action):D2ActionPin|null {
+    const identity=pinOwnD2Selected(s,a);
+    if(!identity||!ownD2OriginalFoot(identity,action))return null;
+    const grid=world.grid,fluid=world.fluid,publicRev=live.publicRevision,terrainRev=live.terrainRevision,minimum=live.minimumSupply;
+    const current=(inside:boolean)=>identity.current(inside)&&world.grid===grid&&world.fluid===fluid&&
+      live.publicRevision===publicRev&&live.terrainRevision===terrainRev&&live.minimumSupply===minimum&&
+      ownD2OriginalFoot(identity,action)&&identity.current(inside);
+    // Only the original successful U publisher may replace its two native
+    // water objects. This is post-publication read confirmation, never a gate.
+    const published=(publicRevision:number,terrainRevision:number)=>action==='post-open-sluice'&&
+      publicRev===0&&terrainRev===0&&!minimum&&publicRevision===1&&terrainRevision===1&&
+      identity.current(false)&&live.minimumSupply&&live.publicRevision===publicRevision&&live.terrainRevision===terrainRevision&&
+      world.grid!==grid&&world.fluid!==fluid&&ownD2OriginalFoot(identity,action)&&identity.current(false);
+    return current(false)?Object.freeze({visit:1 as const,current,published,identity,
+      holdUnconfirmed(){const command=selectedD2Command;
+        if(command&&command===selectedD2NativeCall&&command.action==='post-open-sluice'&&command.actionPin?.identity===identity)
+          selectedD2NativeHeld=Object.freeze({session:command.session,action:command.action,ref:command.ref});}}):null;
+  }
+  function selectedD2Seat(s:S){
+    if(!selectedD2)return crew(s);
+    const phase=dawnCreekTransactionState(db);
+    if(phase==='active'){
+      const c=selectedD2Command;
+      return c?.session===s&&c===selectedD2NativeCall&&c.identity.current(true)?
+        Object.freeze({...domain,actorId:c.actor,region:creek as typeof creek,visit:1}):null;
+    }
+    const a=phase==='idle'?crew(s):null;
+    return a?.actorId===ownerId&&a.visit===1&&ownD2Header(a.actorId,false)?a:null;
+  }
+  function selectedD2WaterPin(s:S,a:string,inside:boolean){
+    const c=selectedD2Command;
+    return c?.session===s&&c===selectedD2NativeCall&&c.actor===a&&c.kind==='act'&&c.waterApproved&&
+      (c.action==='post-receive'||c.action==='post-open-sluice')&&
+      c.actionPin?.current(inside)===true&&isActualOriginalSelectedCourierWaterPin(c.actionPin,db,world,a,s,live)?c.actionPin:null;
+  }
+  function currentD2PostWork(s:S,a:string,op:'pickup'|'stamp'|'receive'|'return',inside:boolean){
+    const command=selectedD2Command;
+    const action:OriginalCreekD2Action=op==='return'?'post-return-unused':op==='pickup'?'post-pickup':
+      op==='stamp'?'post-stamp':'post-receive';
+    return !!command&&command===selectedD2NativeCall&&command.kind==='act'&&command.session===s&&command.actor===a&&
+      command.action===action&&(op==='return'||command.postApproved&&command.courierAccepted)&&
+      command.actionPin?.current(inside)===true;
+  }
+  /** Private native call window. Only the new selected driver dispatches the
+   * original lower verb; a journal-only settlement/read cannot mint a U pin. */
+  function runSelectedD2Native<T>(s:S,action:OriginalCreekD2Action,run:()=>T):T|undefined{
+    const command=selectedD2Command,p=command?.actionPin;
+    if(!command||!p||selectedD2NativeCall!==null||command.kind!=='act'||command.session!==s||
+       command.action!==action||!command.identity.current(false)||!p.current(false)||
+       (action!=='post-return-unused'&&(!command.postApproved||!command.courierAccepted))||
+       ((action==='post-receive'||action==='post-open-sluice')&&!command.waterApproved))return undefined;
+    const postOp:OriginalD2PostVerb|null=action==='post-pickup'?'pickup':action==='post-stamp'?'stamp':
+      action==='post-receive'?'receive':action==='post-return-unused'?'return':null;
+    if(postOp!==null&&selectedD2PostAuthority===null)return undefined;
+    selectedD2NativeCall=command;
+    const water=action==='post-receive'||action==='post-open-sluice';
+    if(action==='post-receive'||action==='post-open-sluice')
+      actualOriginalSelectedCourierWaterPins.set(p,Object.freeze({raw:db,world,actor:command.actor,session:s,waterRoom:live,
+        action,requestId:action==='post-open-sluice'?'d2-own:'+command.ref:null,
+        current:()=>selectedD2Command===command&&selectedD2NativeCall===command}));
+    if(postOp!==null&&selectedD2PostAuthority!==null)
+      actualOriginalD2PostInvocations.set(selectedD2PostAuthority,Object.freeze({raw:db,world,actor:command.actor,session:s,
+        op:postOp,current:(inside:boolean)=>currentD2PostWork(s,command.actor,postOp,inside)}));
+    try{return run();}
+    finally{
+      if(water)actualOriginalSelectedCourierWaterPins.delete(p);
+      if(postOp!==null&&selectedD2PostAuthority!==null)actualOriginalD2PostInvocations.delete(selectedD2PostAuthority);
+      selectedD2NativeCall=null;
+    }
+  }
+  function pinOwnD2AppliedWater(s:S,requestId:string){
+    if(!/^d2-own:[0-9a-f]{32}$/.test(requestId))return null;
+    const at=pinOwnD2Action(s,ownerId,'post-open-sluice');
+    if(!at||live.publicRevision!==1||live.terrainRevision!==1||live.minimumSupply!==true)return null;
+    const image=repair.pinOriginalCourierCommissionImage(ownerId,1,1,requestId);
+    const current=(inside:boolean)=>!!image&&at.current(inside)&&image(inside)&&at.current(inside);
+    return current(false)?Object.freeze({current}):null;
+  }
+  function liveOwnD2PublicRevision(s:S):0|1|null{
+    const pin=pinOwnD2Selected(s,ownerId);
+    if(!pin||!pin.current(false)||live.world!==world||live.scope!==scope)return null;
+    const revision=live.publicRevision===0&&live.terrainRevision===0&&!live.minimumSupply?0:
+      live.publicRevision===1&&live.terrainRevision===1&&live.minimumSupply===true?1:null;
+    return revision!==null&&pin.current(false)?revision:null;
+  }
+
   const maintenanceVisit:CreekMaintenanceVisitAuthority<S>=Object.freeze({
     roomId:creekRoomId,
     ownVisit(s:S,a:string,phase:'idle'|'active'){
@@ -990,6 +1313,9 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     },
   });
   function pinOwnMinimumWitness(s:S,a:string):CreekMinimumWitnessPin|null {
+    const selected=selectedD2?selectedD2Command:null;
+    if(selectedD2&&(!selected||selected.kind!=='act'||selected.session!==s||selected.actor!==a||
+       selected.action!=='witness-minimum'||selectedD2NativeCall!==null||selected.actionPin?.current(false)!==true))return null;
     if(dawnCreekTransactionState(db)!=='idle')return null;
     const active=crew(s);
     if(active?.actorId!==a||!Number.isSafeInteger(active.visit)||active.visit<1)return null;
@@ -1023,6 +1349,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     };
     // Engine references/readers only; never ask external authority while the chapter owns the root.
     const current=(inRoot:boolean)=>{
+      if(selectedD2&&(selectedD2Command!==selected||selectedD2NativeCall!==null||
+         selected?.actionPin?.current(inRoot)!==true))return false;
       if(dawnCreekTransactionState(db)!==(inRoot?'active':'idle')||retired||draining||placing||transferring||
          kDrySealInvoking||!canWrite()||windLoop?.blocked()===true||rt.status!==RoomStatus.OPEN||
          rt.state!==state||rt.state.meta.tick!==tick||world.frame!==frame||world.physics!==physics||
@@ -1121,6 +1449,22 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     if(selectedObservation!==null){
       return formal?.westObserve===true&&formal.westFirst&&selectedObservation.session===s&&selectedObservation.actor===a&&
         operation.kind==='observe'&&operation.mark===selectedObservation.mark&&selectedObservation.current()&&selectedObservation.pin.current(false)?selectedObservation.pin:null;
+    }
+    if(selectedD2&&!(firstWestObservationInvoking&&operation.kind==='observe')){
+      const command=selectedD2Command;
+      if(!command||command.session!==s||command.actor!==a||selectedD2NativeCall!==null||
+         !command.identity.current(false))return null;
+      const action=operation.kind==='accept'&&operation.route==='courier'&&command.kind==='act'?'accept-courier':
+        operation.kind==='d2-original-receive'?'post-receive':
+        operation.kind==='d2-original-sluice'&&operation.requestId==='d2-own:'+command.ref&&
+          operation.revision===1&&operation.terrainRevision===1?'post-open-sluice':null;
+      if(action===null||command.action!==action)return null;
+      const at=pinOwnD2Action(s,a,action),image=operation.kind==='d2-original-sluice'?
+        repair.pinOriginalCourierCommissionImage(a,operation.revision,operation.terrainRevision,operation.requestId):null;
+      if(!at||operation.kind==='d2-original-sluice'&&!image)return null;
+      const current=(inside:boolean)=>selectedD2Command===command&&selectedD2NativeCall===null&&
+        command.identity.current(inside)&&at.current(inside)&&(!image||image(inside))&&at.current(inside);
+      return current(false)?Object.freeze({visit:1,position:at.identity.position,sample:null,current}):null;
     }
     if((operation.kind==='d2-original-receive'||operation.kind==='d2-original-sluice'||
         (operation.kind==='accept'&&operation.route==='courier'))&&post?.allowsWork()!==true)return null;
@@ -1270,6 +1614,11 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     return check(false)?check:null;
   }
   function ownsRoute(a:string,route:'repair'|'courier'|'ecology') {
+    if(selectedD2){
+      const c=selectedD2Command,active=dawnCreekTransactionState(db);
+      return route==='courier'&&!!c&&c===selectedD2NativeCall&&c.actor===a&&c.kind==='act'&&c.courierAccepted&&
+        active!=='unknown'&&c.identity.current(active==='active');
+    }
     const s=authority.currentSessionOf(a);
     if(s===null||crew(s)?.actorId!==a)return false;
     const j=bound!.bridge.creek.readOwn(s);
@@ -1278,18 +1627,66 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   }
   let publicWater:ReturnType<typeof bindFormalCreekRepairRoom<S>>['latestMinimumCommission']=()=>null;
   let canBeginCourierCommission:ReturnType<typeof bindFormalCreekRepairRoom<S>>['canBeginCourierCommission']=()=>false;
+  const selectedD2PostAuthority=selectedD2&&formal?
+    Object.freeze({file:formal.owner,currentWork:currentD2PostWork}):null;
+  if(selectedD2PostAuthority!==null&&formal){
+    const original=formal;
+    actualOriginalD2PostAuthorities.set(selectedD2PostAuthority,Object.freeze({raw:db,world,current:(active:boolean)=>{
+      try{
+        return selectedD2&&!retired&&originalFilePermitted()&&
+          original.owner.d2Edition===ORIGINAL_CREEK_OWN_D2_POST&&isOriginalFormalD2SelectedRaw(db)&&isOriginalFormalD2NativeRaw(db)&&
+          isActualOriginalD2ConnectionAuthority(authority,db,original.ingress,original.owner)&&
+          originalFormalMiddlewareIsCurrent(original.ingress,db,domain)&&originalFormalClaimIsCurrent(db,original.owner,active)&&
+          readOriginalNodeSqliteNativeTransactionActive(db)===active&&dawnCreekTransactionState(db)===(active?'active':'idle')&&
+          exactOriginalCreekWitnessTable(db,marker,markerDdl,true,false)&&
+          (ownsInstallation('installing')||exactCreekWitnessInstallation())&&
+          Object.getPrototypeOf(rt)===RoomRuntime.prototype&&Object.getPrototypeOf(world)===WorldSim.prototype&&
+          rt.db===roomDb&&SqliteDb.prototype.connection.call(roomDb)===db&&rt.worldSaveHost===world&&
+          rt.id===creekRoomId&&rt.ownerId===ownerId&&world.roomId===creekRoomId&&rt.status!==RoomStatus.CLOSED&&
+          world.worldSeed===0x7258&&world.sizeCells===96&&scope.mapVersion===MAP&&
+          readOriginalNodeSqliteNativeTransactionActive(db)===active;
+      }catch{return false;}
+    }}));
+  }
+  // Capture the actual selected fresh installation permission while the
+  // native file is idle. Only its one original synchronous mount may
+  // carry that already-authenticated decision into the setup transaction.
+  const pristineSelectedD2Installation=()=>ownsInstallation('installing')&&bodies.size===0&&rt.members.size===0&&
+    world.playerCount===0&&world.frame===0&&selectedD2Command===null&&selectedD2NativeCall===null;
+  let selectedD2PostInstalling=selectedD2PostAuthority!==null&&pristineSelectedD2Installation()&&
+    isActualOriginalSelectedD2PostAuthority(selectedD2PostAuthority,db,world,false)&&
+    authority.mayInstallFormalPost?.()===true&&pristineSelectedD2Installation()&&
+    isActualOriginalSelectedD2PostAuthority(selectedD2PostAuthority,db,world,false);
+  if(selectedD2&&!selectedD2PostInstalling)throw Error('No true original fresh selected D2 post installation permission');
   const post=mountFormalCreekPost(db,scope,world,{
     opened:()=>validSave()?{db,scope,world}:null,
-    seatOf(s:S){const a=crew(s);return a?{actorId:a.actorId,scope}:null;},
+    seatOf(s:S){const a=selectedD2Seat(s);return a?{actorId:a.actorId,scope}:null;},
     ownCourierAccepted:a=>ownsRoute(a,'courier'),
-    installationApproved:()=>authority.mayInstallFormalPost?.()===true,
+    installationApproved:()=>{
+      if(!selectedD2)return authority.mayInstallFormalPost?.()===true;
+      const active=dawnCreekTransactionState(db),command=selectedD2Command;
+      if(active==='unknown'||!isOriginalFormalD2NativeRaw(db))return false;
+      if(selectedD2PostInstalling&&selectedD2PostAuthority!==null&&command===null)
+        return pristineSelectedD2Installation()&&isActualOriginalSelectedD2PostAuthority(selectedD2PostAuthority,db,world,active==='active');
+      if(command!==null&&command===selectedD2NativeCall)
+        return command.postApproved&&command.identity.current(active==='active');
+      // Fresh native install and pure old status only; no actual post work
+      // can use this fallback because its selected lower call is separately pinned.
+      return active==='idle'&&authority.mayInstallFormalPost?.()===true;
+    },
+    ...(selectedD2PostAuthority===null?{}:{selectedD2:selectedD2PostAuthority}),
     latestMinimumCommission:()=>publicWater(),
     canBeginCourierCommission:(s,a)=>canBeginCourierCommission(s,a),
     ...(formal===null?{}:{pinOriginalIntakeReturn(s:S,a:string){
+      if(selectedD2){
+        const c=selectedD2Command;
+        return c?.actionPin&&currentD2PostWork(s,a,'return',false)?c.actionPin.current:null;
+      }
       const intake=pinOwnEarlyChapterAction(s,a,Object.freeze({kind:'d2-original-return'}));
       return intake?.current??null;
-    },authorizeOriginalSluiceReclaim:mayReclaimOwnOriginalCourier}),
+    },authorizeOriginalSluiceReclaim:selectedD2?()=>false:mayReclaimOwnOriginalCourier}),
   });
+  selectedD2PostInstalling=false;
   /** Only the already selected formal original two-room owner uses this
    * live material-work proof. The old participant pockets and original
    * #502 range are retained; do not interpret an obj=0 pocket as cutting
@@ -1353,8 +1750,8 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   const workshop=mountedWorkshop;
   const waterAuthority={
     openedSave:()=>validSave()?{connection:db,scope}:null,room:()=>validSave()?live:null,
-    seatOf(s:S){const a=crew(s);return a?{actorId:a.actorId,scope,region:creek as typeof creek}:null;},
-    mayOperatePublicWater:(a:string)=>authority.mayOperatePublicWater(a),
+    seatOf(s:S){const a=selectedD2Seat(s);return a?{actorId:a.actorId,scope,region:creek as typeof creek}:null;},
+    mayOperatePublicWater:(a:string)=>!selectedD2&&authority.mayOperatePublicWater(a),
   };
   const shore=bindCreekBeaverShore(db,scope,{...waterAuthority,nativeMaintenanceVisit:maintenanceVisit,
     ...(formal===null?{}:{pinOriginalRackReturn(s:S,a:string){
@@ -1370,14 +1767,39 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       return valid&&authority.currentSessionOf(a)===s;
     },
     latestMinimumCommission:()=>publicWater()});
+  const selectedD2WaterAuthority=selectedD2&&formal&&selectedD2PostAuthority!==null&&post?
+    Object.freeze({ownerId,file:formal.owner,pin:selectedD2WaterPin}):null;
+  if(selectedD2WaterAuthority!==null&&selectedD2PostAuthority!==null){
+    const selected=selectedD2WaterAuthority,postal=selectedD2PostAuthority;
+    actualOriginalD2WaterAuthorities.set(selected,Object.freeze({raw:db,world,waterRoom:live,file:selected.file,
+      current:(active:boolean)=>{
+        try{
+          return selectedD2&&selectedD2PostAuthority===postal&&selectedD2WaterAuthority===selected&&
+            isActualOriginalSelectedD2PostAuthority(postal,db,world,active)&&
+            (pristineSelectedD2Installation()||exactCreekWitnessInstallation())&&
+            live.world===world&&live.scope===scope&&post?.active()===true&&
+            isActualOriginalSelectedD2PostAuthority(postal,db,world,active);
+        }catch{return false;}
+      }}));
+  }
+  if(selectedD2&&(selectedD2WaterAuthority===null||!isActualOriginalSelectedD2WaterAuthority(
+      selectedD2WaterAuthority,db,world,live,selectedD2WaterAuthority.file,false)))
+    throw Error('No true selected D2 native water room authority');
   const repair=bindFormalCreekRepairRoom(db,scope,{
     ...waterAuthority,ownRepairAccepted:a=>ownsRoute(a,'repair'),
     ownEcologyWindow:shore.ownSafeWindow,registeredPostFixtures:()=>post?.active()===true,
     ownCourierValveReceipt:(s:S)=>post?.ownValveProof(s)??null,
     mayOperateCourierSluice:(a:string)=>{
-      try { return (authority.mayOperateCourierSluice?.(a)??authority.mayOperatePublicWater(a))===true; }
-      catch {return false;}
+      try{
+        if(selectedD2){
+          const c=selectedD2Command,active=dawnCreekTransactionState(db);
+          return !!c&&c===selectedD2NativeCall&&c.actor===a&&c.waterApproved&&active!=='unknown'&&
+            selectedD2WaterPin(c.session,a,active==='active')!==null;
+        }
+        return (authority.mayOperateCourierSluice?.(a)??authority.mayOperatePublicWater(a))===true;
+      }catch{return false;}
     },
+    ...(selectedD2WaterAuthority===null?{}:{originalD2:selectedD2WaterAuthority}),
   });
   publicWater=repair.latestMinimumCommission;
   canBeginCourierCommission=repair.canBeginCourierCommission;
@@ -1879,7 +2301,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       orchard:high?closing[orchard]:null,...(first?{windpass:activeWind?closing[windpass]:null}:{}),
       ...(southOpen?{kilnSouth:activeSouth?closing[kiln]:null}:{}),
       complete:selectedAreas.every(r=>closing[r]==='closed')});
-    if(retired||placing||transferring||kDrySealInvoking||windLoop?.blocked()||southLoop?.blocked()||bodies.size||!validSave()||
+    if(selectedD2Blocked()||retired||placing||transferring||kDrySealInvoking||windLoop?.blocked()||southLoop?.blocked()||bodies.size||!validSave()||
         selectedAreas.some(r=>runtime(r).members.size>0)||dawnCreekTransactionState(db)!=='idle')return report();
     draining=placing=true;
     try {
@@ -2004,6 +2426,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       latestMinimumCommission:repair.latestMinimumCommission,
       pinOwnMinimumWitness,
       ...(originalStandaloneJournalRead?{pinOwnStandaloneJournalRead}:{}),
+      ...(selectedD2?{pinOwnD2Selected}:{}),
       ...(originalFirstWaterJournalRetry?{pinOwnD1JournalRetry:pinOwnFirstWaterJournalRetry}:{}),
       ...(originalFirstWaterJournalRetry&&post!==null?{pinOwnD2JournalRetry:pinOwnFirstWaterJournalRetry}:{}),
       ...(originalFirstWaterJournalRetry?{pinOwnD3JournalRetry(s:S,a:string,token:string,revision:number,terrainRevision:number){
@@ -3346,13 +3769,14 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
   type FirstWestObservationReply=Readonly<{status:OriginalWestObservationStatus;
     readback?:()=>Readonly<{status:OriginalWestObservationStatus}>}>;
   let firstWestObservationInvoking=false,firstWestObservationHeld:object|null=null,firstWestObservationLatest:object|null=null;
-  const firstWestObservationBlocked=()=>formal?.westObserve===true&&
+  const firstWestObservationBlocked=()=>selectedD2Blocked()||formal?.westObserve===true&&
     (firstWestObservationInvoking||firstWestObservationHeld!==null);
   const firstWestObservationStatus=(status:OriginalWestObservationStatus)=>Object.freeze({status});
   function observeOriginalFormalCreekFirstOwn(s:S,mark:OriginalWestObservationMark):FirstWestObservationReply {
     const result=firstWestObservationStatus;
     if(formal?.westFirst!==true||formal.westObserve!==true||(mark!=='downstream'&&mark!=='intake'))return result('denied');
-    if(firstWestObservationHeld!==null||firstWestObservationInvoking)return result('held');
+    if(selectedD2Blocked()||firstWestObservationHeld!==null||firstWestObservationInvoking)return result('held');
+    if(selectedD2&&!isActualOriginalD2ConnectionObservation(authority,db,s,ownerId,mark,false))return result('denied');
     firstWestObservationInvoking=true;
     let attempted:Readonly<{hold:object;reply:FirstWestObservationReply}>|null=null;
     try{
@@ -3446,13 +3870,21 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       const heldReply=Object.freeze({status:'held' as const,readback});
       attempted=Object.freeze({hold,reply:heldReply});firstWestObservationLatest=hold;
       firstWestObservationAttempt=attempt;
+      if(selectedD2)actualOriginalD2Observations.set(db,Object.freeze({session:s,actor,mark,current:(active:boolean)=>{
+        try {
+          return firstWestObservationAttempt===attempt&&firstWestObservationInvoking&&!selectedD2Blocked()&&
+            isActualOriginalD2ConnectionObservation(authority,db,s,actor,mark,active)&&ownD2Header(actor,active)&&pin.current(active)&&
+            (active||(crew(s)?.actorId===actor&&crew(s)?.visit===1&&authority.currentSessionOf(actor)===s))&&
+            pin.current(active)&&ownD2Header(actor,active)&&isActualOriginalD2ConnectionObservation(authority,db,s,actor,mark,active);
+        }catch{return false;}
+      }}));
       let accepted=false;
       try{
         const observed=bridge.creek.observe(s,mark);
         accepted=observed.status==='own-creek-journal'&&
           (mark==='downstream'?observed.conditions.downstreamSeen:observed.conditions.intakeSeen);
       }catch{/* A thrown old write is not a refusal, leave the exact receipt to readback. */}
-      finally{firstWestObservationAttempt=null;}
+      finally{if(selectedD2)actualOriginalD2Observations.delete(db);firstWestObservationAttempt=null;}
       const read=readback();
       if(read.status==='not-recorded'||(read.status==='recorded'&&accepted))
         return Object.freeze({status:read.status,readback});
@@ -3530,6 +3962,93 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
         transferring=null;
       }
     }
+  if(selectedD2){
+    if(!formal||!post||post.active()!==true||!isOriginalFormalD2NativeRaw(db))
+      throw Error('Original selected D2 requires its existing registered native post');
+    const originalPost=post,chapter=bridge.creek;
+    ownD2Driver=bindOriginalCreekOwnD2Driver<S>(db,{
+      pinSelection:s=>pinOwnD2Selected(s,ownerId),
+      pinAction:(s,action)=>pinOwnD2Action(s,ownerId,action),
+      pinAppliedWater:pinOwnD2AppliedWater,
+      livePublicRevision:liveOwnD2PublicRevision,
+      chapter:{
+        readOriginalOwnD2:s=>chapter.readOriginalOwnD2(s),
+        acceptOriginalOwnD2:s=>chapter.acceptOriginalOwnD2(s),
+        prepareOriginalOwnD2:(s,seq)=>chapter.prepareOriginalOwnD2(s,seq),
+        workOriginalOwnD2:(s,request)=>chapter.workOriginalOwnD2(s,request),
+        witnessOriginalOwnD2:s=>chapter.witnessOriginalOwnD2(s),
+      },
+      postPickup:s=>runSelectedD2Native(s,'post-pickup',()=>originalPost.actions.pickup(s)),
+      postStamp:s=>runSelectedD2Native(s,'post-stamp',()=>originalPost.actions.stamp(s)),
+      postReceive:s=>runSelectedD2Native(s,'post-receive',()=>originalPost.actions.receive(s)),
+      postReturn:(s,seq)=>runSelectedD2Native(s,'post-return-unused',()=>originalPost.actions.return(s,seq)),
+      openWater:(s,requestId)=>runSelectedD2Native(s,'post-open-sluice',()=>{
+        if(requestId!==('d2-own:'+selectedD2Command?.ref))return undefined;
+        return repair.actions.openCourierSluice(s,{requestId,expectedPublicRevision:0});
+      }),
+    });
+  }
+  function readOriginalFormalCreekOwnD2(s:S){
+    try{
+      if(!selectedD2||!ownD2Driver||selectedD2Command!==null||firstWestObservationInvoking||firstWestObservationHeld!==null)return null;
+      const read=ownD2Driver.read(s);
+      return read!==null&&selectedD2NativeHeld!==null?Object.freeze({...read,offers:Object.freeze([])}):read;
+    }catch{return null;}
+  }
+  const d2HeldAnswer=()=>Object.freeze({status:'held' as const});
+  function resolveOwnD2NativeHold(s:S,action:OriginalCreekD2Action,ref:string,out:CreekOwnD2NativeAnswer){
+    const held=selectedD2NativeHeld;
+    // A native uncertain water publish cannot be cleared by a mere SQL row,
+    // not-run report or subsequent unrelated read. The exact original
+    // post-publication U image plus the driver's confirmed same journal is
+    // the only selected warm recovery. No repeat water operation.
+    if(held&&held.session===s&&held.action===action&&held.ref===ref&&action==='post-open-sluice'&&
+       (out.status==='committed'||out.status==='historical')){
+      const image=pinOwnD2AppliedWater(s,'d2-own:'+ref);
+      if(image?.current(false)===true&&selectedD2NativeHeld===held)selectedD2NativeHeld=null;
+    }
+    return out;
+  }
+  function runOriginalFormalCreekOwnD2(s:S,action:OriginalCreekD2Action,ref:string,kind:'act'|'settle'):CreekOwnD2NativeReply{
+    if(!selectedD2||!ownD2Driver||selectedD2Command!==null||!originalCreekD2Action(action)||!(/^[0-9a-f]{32}$/).test(ref)||
+       firstWestObservationInvoking||firstWestObservationHeld!==null)return d2HeldAnswer();
+    const held=selectedD2NativeHeld;
+    if(held&&(kind==='act'||held.session!==s||held.action!==action||held.ref!==ref))return d2HeldAnswer();
+    const carrier=(inside:boolean)=>isActualOriginalD2ConnectionInvocation(authority,db,s,ownerId,action,ref,kind,inside);
+    try{
+      if(!carrier(false))return d2HeldAnswer();
+      const identity=pinOwnD2Selected(s,ownerId),actionPin=pinOwnD2Action(s,ownerId,action);
+      if(!identity||!identity.current(false))return d2HeldAnswer();
+      const original=bridge.creek.readOriginalOwnD2(s);
+      const needsPost=kind==='act'&&(action==='post-pickup'||action==='post-stamp'||action==='post-receive'||action==='post-open-sluice'),
+        needsWater=kind==='act'&&(action==='post-receive'||action==='post-open-sluice');
+      const postApproved=needsPost&&authority.mayInstallFormalPost?.()===true;
+      const waterApproved=needsWater&&authority.mayOperateCourierSluice?.(identity.actor)===true;
+      if(!carrier(false)||!identity.current(false)||actionPin!==null&&(!actionPin.current(false)||actionPin.identity.body!==identity.body||
+          actionPin.identity.member!==identity.member||actionPin.identity.frame!==identity.frame||actionPin.identity.tick!==identity.tick)||
+          !carrier(false))return d2HeldAnswer();
+      const command:D2Command=Object.freeze({kind,session:s,actor:identity.actor,action,ref,identity,actionPin,
+        courierAccepted:original?.actor===identity.actor&&original.visit===1&&original.accepted===true,
+        postApproved,waterApproved});
+      selectedD2Command=command;
+      actualOriginalD2Invocations.set(db,Object.freeze({session:s,actor:command.actor,action,kind,ref,
+        current:(inside:boolean)=>selectedD2Command===command&&selectedD2NativeCall===null&&
+          carrier(inside)&&command.identity.current(inside)&&carrier(inside)}));
+      let result:CreekOwnD2NativeReply;
+      try{result=kind==='act'?ownD2Driver.act(s,action,ref):ownD2Driver.settle(s,action,ref);}
+      finally{actualOriginalD2Invocations.delete(db);selectedD2Command=null;}
+      const out=resolveOwnD2NativeHold(s,action,ref,result);
+      const known=selectedD2NativeHeld!==null&&out.status!=='held'?d2HeldAnswer():out;
+      const readback=result.readback;
+      return Object.freeze({...known,...(readback?{readback:()=>{
+        if(selectedD2Command!==null)return d2HeldAnswer();
+        try{
+          const value=resolveOwnD2NativeHold(s,action,ref,readback());
+          return selectedD2NativeHeld!==null&&value.status!=='held'?d2HeldAnswer():value;
+        }catch{return d2HeldAnswer();}
+      }}:{})});
+    }catch{return d2HeldAnswer();}
+  }
   return Object.freeze({
     normalEntry:false as const,
     ...(formal===null?{}:{claimOriginalFormalFirstDawnAwaitingClose(result:object,j:J,actor:string){
@@ -3789,7 +4308,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
     /** Trusted server scheduler owns first join and same-visit reattachment.
      * A crossing already places the destination before returning success. */
     materializeOwn(j:J,savedSeat?:TrustedDawnCreekSeat){
-      if(draining||placing||transferring||windLoop?.blocked()||southLoop?.blocked())return deny('arrival-in-progress');
+      if(selectedD2Blocked()||draining||placing||transferring||windLoop?.blocked()||southLoop?.blocked())return deny('arrival-in-progress');
       placing=true;
       try{return placeOwn(j,savedSeat);}
       catch{return deny(arrivalUnconfirmed?'arrival-unconfirmed':'arrival-unavailable');}
@@ -3802,6 +4321,9 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
       pinOriginalWestFirstRetainedVisit:(actor:string,region:typeof dawn|typeof creek,visit:number)=>firstWestHistory(actor,region,visit),
     }:{}),
     ...(formal?.westFirst===true&&formal.westObserve===true?{observeOriginalFormalCreekFirstOwn}:{}),
+    ...(selectedD2?{readOriginalFormalCreekOwnD2,
+      actOriginalFormalCreekOwnD2:(s:S,action:OriginalCreekD2Action,ref:string)=>runOriginalFormalCreekOwnD2(s,action,ref,'act'),
+      settleOriginalFormalCreekOwnD2:(s:S,action:OriginalCreekD2Action,ref:string)=>runOriginalFormalCreekOwnD2(s,action,ref,'settle')}:{}),
     /** Same request, held installation only. Do not retry the crossing. */
     reconcileCrossing(s:S,request:unknown){
       const p=pending;
@@ -4134,7 +4656,7 @@ function assembleR2LowlandsRuntimeCore<S,J>(options:LowlandsOptions,authority:R2
           kind==='d3-shore-sign'?shore.nativeOwnMaintenance(s):null;
       },
     }),
-    retire(){if(!orchardChapterIdle()||windLoop?.blocked()||southLoop?.blocked()||
+    retire(){if(selectedD2Blocked()||!orchardChapterIdle()||windLoop?.blocked()||southLoop?.blocked()||
         (southOpen!==null&&bodies.size>0)||(localK!==null&&(kDrySealInvoking||bodies.size>0||!canWrite())))return;
       // The separately selected local K file can have a native member before
       // the warm bodies map is published. Retain every uncertain original
