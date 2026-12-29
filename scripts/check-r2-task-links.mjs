@@ -72,7 +72,7 @@ requireLink(tasks.size > 0, 'R2-TASK-BOARD.md', '没有任务行');
 const checklist = board.split(/^## 提交前[ \t]*$/m)[1]?.split(/^## /m)[0] ?? '';
 const common = [...checklist.matchAll(/^- \[[ x]\] (?!\*\*R2-)/gm)].length;
 const boxes = [...board.matchAll(/^- \[[ x]\] /gm)].length;
-requireLink(common > 0, 'R2-TASK-BOARD.md', '缺提交前检查');
+requireLink(common === 3, 'R2-TASK-BOARD.md', '请核对提交前的三项检查');
 requireLink(boxes === tasks.size + common, 'R2-TASK-BOARD.md', '有勾选框未对应编号任务或提交前检查');
 const doneCount = [...tasks.values()].filter(task => task.done).length;
 
