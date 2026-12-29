@@ -4083,7 +4083,7 @@ export class WorldSim {
      *   (那是「打不到」,这里是「没得放」),也不能静默退回普攻
      *   (客户端会以为技能生效了)。
      */
-    rejected: 'NOT_A_PLAYER' | 'DOWNED' | 'STUNNED' | 'TRAPPED' | 'LOS_BLOCKED' | 'NO_SKILL' | 'BOSS_NO_SKILL' | 'OUT_OF_AOI' | null;
+    rejected: 'NOT_A_PLAYER' | 'DOWNED' | 'STUNNED' | 'TRAPPED' | 'LOS_BLOCKED' | 'NO_SKILL' | 'BOSS_NO_SKILL' | 'OUT_OF_AOI' | 'INTERNAL' | null;
   } {
     /* 闸 0:`playerId` 必须是**登记过的玩家**,不是生物。
        否则攻击者可用一只生物当「玩家」去打另一只(它同样在
@@ -4218,6 +4218,8 @@ export class WorldSim {
       ...(opts.useSkill !== true && this.collisionOn && this.nativeObjAt !== null &&
         ordinaryV1BasicWhiffGuardWorlds.has(this) ? { [ordinaryV1BasicWhiffGuard]: true as const } : {}),
     });
+    // 未完成任何一次即时受击时，不能向房间报告成功或提交连击。合法格挡仍然算结算。
+    if (hit?.impactFailed) return { outcome: 'OK', hit: null, rejected: 'INTERNAL' };
     if (hit !== null && !hit.result.outOfReach && !hit.result.dodged && hit.segments > 0) {
       this.combos.set(playerId, combo.state);
     }
@@ -4590,6 +4592,8 @@ export class WorldSim {
     tickScheduleSec: readonly number[];
     /** 本次调用**没有**结算、已排进世界时钟的剩余段数(见 `tickSkillCasts`)。 */
     pendingTicks: number;
+    /** 本次即时受击只得到了宿主错误。与正常的零伤害、前摇、格挡区分。 */
+    impactFailed?: true;
   } | null {
     const rt = this.mobHost.runtimeOf(mobId);
     if (rt === null) return null;
@@ -4767,6 +4771,7 @@ export class WorldSim {
       {runtime:rt,body:this.physics.bodies.get(mobId)??null,grid:this.grid,physics:this.physics,host:this.mobHost}:undefined;
     let result: PipelineDamageResult | null = null;
     let rawLossSum = 0;
+    let failedImpact = false, completedImpact = false;
     let totalDamage = 0;
     const events: string[] = [];
     for (let seg = 0; seg < dueCount; seg += 1) {
@@ -4789,10 +4794,20 @@ export class WorldSim {
       const ai = capture !== undefined && !r.outOfReach && !r.dodged && r.finalDamage > 0
         ? this.damageMob(mobId, r.finalDamage, kind, impactFromDeg, capture)
         : this.damageMob(mobId, r.finalDamage, kind, impactFromDeg);
+      if (ai !== null && 'errors' in ai) {
+        failedImpact = true;
+        totalDamage -= r.finalDamage;
+        continue;
+      }
+      if (ai !== null) completedImpact = true;
       rawLossSum += ai?.hpLoss ?? 0;
       if (ai !== null) events.push(...ai.events);
       /* 技能的控制效果(712/714 眩晕、719/723 冻结、204 震晕)按段施加。 */
       if (skill !== null && (ai?.hpLoss ?? 0) > 0) this.applySkillControl(rt, skill);
+    }
+    if (result !== null && failedImpact && !completedImpact) {
+      return { result, hpLoss: 0, events: [], segments: 0, totalDamage: 0,
+        tickScheduleSec: [], pendingTicks: 0, impactFailed: true };
     }
     const hpLoss = Math.max(0, Math.min(rawLossSum, hpBefore));
     /* ★ 第七轮 P2:剩下的段进世界时钟(`tickSkillCasts` 逐帧取到期段),
