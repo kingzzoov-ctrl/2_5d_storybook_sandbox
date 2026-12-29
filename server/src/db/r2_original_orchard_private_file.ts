@@ -26,7 +26,8 @@ type Section=typeof cuts[number];
 export type OriginalOrchardOwnClosedCut=Readonly<{frame:number;sections:Readonly<Record<Section,string>>}>;
 type Header=Readonly<{installation:string;state:State;boot:string;frame:number|null;capsule:string|null;checksum:string|null}>;
 type FileView=Readonly<Identity&{raw:SqlConnection;installation:string;current(phase:Phase):boolean;terminalConfirmed():boolean;
-  ownsWorld(world:WorldSim):boolean;ownsRoom(room:RoomRuntime,world:WorldSim):boolean;createWorld():WorldSim|null}>;
+  ownsWorld(world:WorldSim):boolean;ownsRoom(room:RoomRuntime,world:WorldSim):boolean;createWorld():WorldSim|null;
+  installingRoomCurrent(room:RoomRuntime,world:WorldSim,phase:Phase):boolean}>;
 const selected=new WeakMap<OriginalOrchardPrivateFile,FileView>();
 const issuedWorlds=new WeakMap<WorldSim,OriginalOrchardPrivateFile>();
 type BornWorld=ReturnType<typeof WorldSim.createOriginalOrchardPersonalFullWorld>;
@@ -319,9 +320,21 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
     born=WorldSim.createOriginalOrchardPersonalFullWorld(id.roomId);
     return born.world;
   }
+  /** Read-only authentication for the original fresh leaves before the
+   * actual Room is finally pinned. No separate World birth, install root,
+   * writer token or permission is issued here. */
+  function installingRoomCurrent(room:RoomRuntime,world:WorldSim,phase:Phase):boolean {
+    try{
+      return (phase==='idle'||phase==='active')&&id.mode==='create'&&currentHeader===installationHeader&&
+        born?.world===world&&roomMatches(room,world)&&worldMatches(world)&&
+        (ownRoom===null?ownWorld===null&&!issuedWorlds.has(world):ownsRoom(room,world))&&
+        room.members.size===0&&world.playerCount===0&&world.physics.bodies.size===0&&world.frame===0&&
+        matches(installationHeader,phase==='active',true)&&born?.world===world&&roomMatches(room,world);
+    }catch{return false;}
+  }
   selected.set(file,Object.freeze({raw,installation:id.installation,ownerId:id.ownerId,roomId:id.roomId,
     worldSaveId:id.worldSaveId,saveEpoch:id.saveEpoch,bindingDigest:id.bindingDigest,current,terminalConfirmed,
-    ownsWorld,ownsRoom,createWorld}));
+    ownsWorld,ownsRoom,createWorld,installingRoomCurrent}));
 
   return Object.freeze({
     file,db,raw,mode:id.mode,installation:id.installation,ownerId:id.ownerId,roomId:id.roomId,
