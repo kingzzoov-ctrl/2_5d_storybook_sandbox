@@ -693,8 +693,8 @@ function recoveryCollectLine(receipt: AlchemyReceiptLike, onlyDelivered = false)
 const NOTICE_MS = 3500;
 const S_LAYER = 'position:fixed;inset:0;pointer-events:none;z-index:22;'
   + "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans-serif;color:#fff8ec;";
-const S_CARD = 'position:absolute;background:rgba(62,39,35,.92);border:2px solid #f6d9a8;'
-  + 'border-radius:14px;box-shadow:0 3px 0 rgba(62,39,35,.5);box-sizing:border-box;';
+const S_CARD = 'position:absolute;background:#3e2723;border:2px solid #f6d9a8;'
+  + 'border-radius:14px;box-shadow:0 3px 0 rgba(62,39,35,.5);box-sizing:border-box;'; /* 底色不透明(G105):带透明度时血量卡和主线字会透上来,和面板里的字混在一起 */
 /*
  * ★ 入口钮的位置(WS-FND-249 起,版面由 WS-FND-226 的相交判据看守):
  *   此前挂在 right:148 / bottom:150,正好落进「提示卡(bottom 124..180)与合成飘字(186..242)」靠左的那条带的右端,
