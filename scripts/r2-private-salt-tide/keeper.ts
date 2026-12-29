@@ -7,6 +7,7 @@
 import { TICK_HZ,RADIUS_PLAYER } from '../../shared/types/physics.ts';
 import { BaseFluid,Elevation,packTile } from '../../shared/types/tile.ts';
 import { canEnter } from '../../shared/world/passable.ts';
+import { FluidKind } from '../../server/src/world/fluid.ts';
 import { SALT_TIDE_NODES } from '../../server/src/world/chapters/salt_tide_strait_scene.ts';
 import { foodCombatInput } from '../../server/src/combat/cooking.ts';
 import { applyDamage, computeDamage, mobCombatProfile } from '../../server/src/combat/damage.ts';
@@ -57,6 +58,17 @@ type OriginalSaltRetreatFoot=Readonly<{
   frame:number;tick:number;x:number;y:number;z:number;inArena:boolean;
   destination:'high-bank'|'west-refuge'|null;
 }>;
+// Optional local source history: one existing keeper never replenishes HP
+// when a person pauses or re-challenges. No combat state is driven by this.
+type KeeperExposureFact=Readonly<{cueSequence:number;pulse:SaltT4Pulse;until:number}>;
+type KeeperDefeatTrace={originChallengeFrame:number;latestChallengeFrame:number;challenges:number;
+  lastHp:number;lastHitFrame:number;positiveHits:number;exposure:KeeperExposureFact|null;
+  usedPulses:Map<SaltT4Pulse,number>};
+type KeeperDefeatRead=Readonly<{id:string;visit:number;originChallengeFrame:number;latestChallengeFrame:number;
+  challengeCount:number;defeatFrame:number;initialHp:number;finalHp:0;positiveHits:number;
+  contributingPulses:readonly Readonly<{request:string;sequence:number;cueSequence:number;frame:number;moved:number}>[];
+  scope:'confirmed-original-local-salt-keeper-defeat';durable:false;fixedChapter:false;rewardGranted:false;
+  transportProved:false;publicEntry:false}>;
 const bindOnce=new WeakSet<WorldSim>();
 
 /** Week-one private assembler target. Do not construct a second WorldSim or
@@ -92,6 +104,7 @@ export function bindSaltT4Encounter<S extends object>(
   // sole sources. No timer, dry-route read or client value can set these.
   let retreatEncounter:RetreatEncounter|null=null;
   const issuedRetreatFeet=new WeakSet<OriginalSaltRetreatFoot>();
+  let defeatTrace:KeeperDefeatTrace|null=null,defeatRead:KeeperDefeatRead|null=null;
   const exactRoom=()=>room.status===RoomStatus.OPEN&&room.state===state&&state.roomId===room.id&&room.members===members&&
     room.worldSaveHost===world&&world.roomId===room.id&&world.grid===grid&&world.fluid===fluid&&
     world.physics===physics&&world.vitals===vitals;
@@ -135,6 +148,106 @@ export function bindSaltT4Encounter<S extends object>(
     try{owner.retainUnknown(s);}catch{/* Local hold is sticky even if the assembler also failed. */}
   };
   const engaged=()=>phase==='shielded'||phase==='warning'||phase==='exposed';
+
+  /** Read-only-aligned facts from the existing original guardian. Any
+   * uncertainty drops this prospective history, not old combat outcomes. */
+  function observeOwnChallenge(s:S,p:Position){
+    try{
+      const now=position(s),frame=world.frame,old=defeatTrace;
+      if(!now||now.x!==p.x||now.y!==p.y||now.z!==p.z||!exactGround(now)||
+         !Number.isSafeInteger(frame)||frame!==seenFrame||phase!=='shielded'||
+         !Number.isFinite(hp)||hp<=0||hp>SALT_T4_GUARD.hp||
+         retreatEncounter?.challengeFrame!==frame||retreatEncounter.pulse!==null){
+        defeatTrace=null;return;
+      }
+      if(old===null){
+        // Never start a completion proof from an already injured guardian.
+        if(hp!==SALT_T4_GUARD.hp)return;
+        defeatTrace={originChallengeFrame:frame,latestChallengeFrame:frame,challenges:1,
+          lastHp:hp,lastHitFrame:frame,positiveHits:0,exposure:null,usedPulses:new Map<SaltT4Pulse,number>()};
+      }else{
+        if(old.lastHp!==hp||frame<=old.latestChallengeFrame||!Number.isSafeInteger(old.challenges+1)){
+          defeatTrace=null;return;
+        }
+        // Existing re-challenge keeps its actual old HP and spent water.
+        old.latestChallengeFrame=frame;
+        old.challenges++;
+        old.exposure=null;
+      }
+    }catch{defeatTrace=null;}
+  }
+  function observeConsumedExposure(s:S,p:Position,cue:LocalLaneCue,pulse:SaltT4Pulse){
+    const trace=defeatTrace;
+    if(trace===null)return;
+    try{
+      const now=position(s),frame=world.frame;
+      if(!now||now.x!==p.x||now.y!==p.y||now.z!==p.z||!exactGround(now)||
+         frame!==seenFrame||!Number.isSafeInteger(frame)||phase!=='exposed'||
+         exposingPulse!==pulse||strokes.get(pulse.request)!==pulse||retreatEncounter?.pulse!==pulse||
+         retreatEncounter.challengeFrame!==trace.latestChallengeFrame||cue.issued<trace.latestChallengeFrame||
+         !Number.isSafeInteger(cue.sequence)||cue.sequence<=0||cue.issued>frame||cue.expires<=frame||
+         !Number.isSafeInteger(exposedUntil)||exposedUntil<=frame||pulse.frame!==frame||
+         !requestId(pulse.request)||!Number.isSafeInteger(pulse.sequence)||pulse.sequence<=0||
+         pulse.kind!==FluidKind.WATER||pulse.moved!==SALT_T4_WATER.stroke||
+         pulse.sourceBefore-pulse.sourceAfter!==pulse.moved||pulse.receiverAfter-pulse.receiverBefore!==pulse.moved||
+         trace.usedPulses.has(pulse)||trace.lastHp!==hp){
+        defeatTrace=null;return;
+      }
+      // The only caller is the original successful consumed native pulse
+      // branch, after its existing exact actionable delivered cue proof.
+      trace.exposure=Object.freeze({cueSequence:cue.sequence,pulse,until:exposedUntil});
+    }catch{defeatTrace=null;}
+  }
+  function observeOwnAcceptedStrike(s:S,p:Position,pulse:SaltT4Pulse,old:number){
+    const trace=defeatTrace;
+    if(trace===null)return;
+    try{
+      const basis=trace.exposure,frame=world.frame,now=position(s),after=hp,defeated=after===0;
+      if(!now||now.x!==p.x||now.y!==p.y||now.z!==p.z||!exactGround(now)||
+         frame!==seenFrame||!Number.isSafeInteger(frame)||!basis||basis.pulse!==pulse||
+         strokes.get(pulse.request)!==pulse||frame<pulse.frame||frame>=basis.until||basis.until!==exposedUntil||
+         !Number.isSafeInteger(basis.cueSequence)||basis.cueSequence<=0||
+         phase!==(defeated?'defeated':'exposed')||!Number.isFinite(old)||!Number.isFinite(after)||
+         old!==trace.lastHp||old<=0||after<0||after>old){
+        defeatTrace=null;return;
+      }
+      const priorCue=trace.usedPulses.get(pulse);
+      if(priorCue!==undefined&&priorCue!==basis.cueSequence){defeatTrace=null;return;}
+      if(after===old)return; // The original accepted whiff is not damage evidence.
+      if(frame<=trace.lastHitFrame||!Number.isSafeInteger(trace.positiveHits+1)||trace.positiveHits>=4096||
+         !trace.usedPulses.has(pulse)&&trace.usedPulses.size>=SALT_T4_WATER.maxStrokes){
+        defeatTrace=null;return;
+      }
+      trace.lastHitFrame=frame;
+      trace.lastHp=after;
+      trace.positiveHits++;
+      trace.usedPulses.set(pulse,basis.cueSequence);
+      if(!defeated)return;
+      const proofs=[...trace.usedPulses],requests=new Set(proofs.map(([x])=>x.request));
+      if(proofs.length===0||requests.size!==proofs.length||proofs.some(([x])=>strokes.get(x.request)!==x))return;
+      defeatRead=Object.freeze({id,visit,originChallengeFrame:trace.originChallengeFrame,
+        latestChallengeFrame:trace.latestChallengeFrame,challengeCount:trace.challenges,defeatFrame:frame,
+        initialHp:SALT_T4_GUARD.hp,finalHp:0,positiveHits:trace.positiveHits,
+        contributingPulses:Object.freeze(proofs.map(([x,cueSequence])=>Object.freeze({request:x.request,
+          sequence:x.sequence,cueSequence,frame:x.frame,moved:x.moved}))),
+        scope:'confirmed-original-local-salt-keeper-defeat',durable:false,fixedChapter:false,
+        rewardGranted:false,transportProved:false,publicEntry:false});
+    }catch{defeatTrace=null;}
+  }
+  function readOwnKeeperDefeat(s:S):KeeperDefeatRead|null{
+    try{
+      const result=defeatRead,trace=defeatTrace,p=position(s);
+      return result&&trace&&p&&phase==='defeated'&&hp===0&&trace.lastHp===0&&result.id===id&&result.visit===visit&&
+        result.originChallengeFrame===trace.originChallengeFrame&&result.latestChallengeFrame===trace.latestChallengeFrame&&
+        result.challengeCount===trace.challenges&&result.defeatFrame===trace.lastHitFrame&&
+        result.positiveHits===trace.positiveHits&&result.contributingPulses.length===trace.usedPulses.size&&
+        result.contributingPulses.every(r=>{
+          const pulse=strokes.get(r.request);
+          return pulse!==undefined&&trace.usedPulses.get(pulse)===r.cueSequence&&pulse.sequence===r.sequence&&
+            pulse.frame===r.frame&&pulse.moved===r.moved;
+        })&&world.frame>=result.defeatFrame?result:null;
+    }catch{return null;}
+  }
 
   if(!position(seat)||!dry(guard)||!dry(token)||!dry(station)||!clear(token,guard))return null;
   const water=bindSaltT4NativeCatch(source.handle,room,seat,{
@@ -221,6 +334,7 @@ export function bindSaltT4Encounter<S extends object>(
     stop('shielded');
     nextWave=world.frame+retryGap;
     retreatEncounter=Object.freeze({challengeFrame:world.frame,pulse:null});
+    observeOwnChallenge(s,p);
     return Object.freeze({ok:true as const,id,hp,remaining:state.remaining});
   };
 
@@ -250,6 +364,7 @@ export function bindSaltT4Encounter<S extends object>(
       lastWave=Object.freeze({frame:world.frame,sequence:cue.sequence,outcome:'vented',hpLoss:0});
       if(retreatEncounter!==null)
         retreatEncounter=Object.freeze({challengeFrame:retreatEncounter.challengeFrame,pulse:receipt});
+      observeConsumedExposure(s,p,cue,receipt);
       return Object.freeze({ok:true as const,id,exposedUntil,pulse:receipt});
     }catch{if(attempted)hold(s);return deny('physical-release-unavailable');}
     finally{busy=false;}
@@ -277,6 +392,7 @@ export function bindSaltT4Encounter<S extends object>(
     nextStrike=world.frame+attackGap;
     hp=after;
     if(hp===0)stop('defeated');
+    observeOwnAcceptedStrike(s,p,pulse,old);
     return Object.freeze({ok:true as const,id,hpLoss:old-hp,outOfReach:result.outOfReach,defeated:hp===0});
   };
 
@@ -453,7 +569,8 @@ export function bindSaltT4Encounter<S extends object>(
       const status={frame:world.frame,position:Object.freeze({...p}),hp:v.hp,downed:v.downed,
         keeper:Object.freeze({id,title:SALT_T4_GUARD.title,hp,maxHp:SALT_T4_GUARD.hp,phase,position:guard,lastWave,
           warning:phase==='warning'&&arena(p)&&live()?clock.read(world.frame):null,
-          exposedUntil:phase==='exposed'?exposedUntil:null}),
+          exposedUntil:phase==='exposed'?exposedUntil:null,
+          ...(phase==='defeated'?{ownDefeatProof:readOwnKeeperDefeat(s)}:{})}),
         token,station};
       const waterState=water.inspect(s),retreat=readCurrentRetreat(s,p,status.frame);
       return Object.freeze({...status,water:waterState,retreat,
