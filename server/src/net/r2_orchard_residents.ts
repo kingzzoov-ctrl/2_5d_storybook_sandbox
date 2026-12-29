@@ -5,7 +5,10 @@ import { BodyState,RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { BaseFluid, Elevation } from '../../../shared/types/tile.ts';
 import type { SqliteDb } from '../db/driver.sqlite.ts';
 import { migrateLivingWorld } from '../db/livingworld_schema.ts';
-import { createSqliteLivingWorldStore,openExistingOwnOrchardLivingWorldStore } from '../db/livingworld_sqlite_store.ts';
+import { createSqliteLivingWorldStore,openExistingOwnOrchardLivingWorldStore,
+  encodeOriginalLivingWorldNpcState } from '../db/livingworld_sqlite_store.ts';
+import { RoomRole,RoomStatus } from '../db/repo.ts';
+import type { NpcRow } from '../npc/livingworld_types.ts';
 import type { NpcDef } from '../npc/defs.ts';
 import { LIVING_NPC_MAX_ACTIVE } from '../npc/livingworld_limits.ts';
 import { createNpcLive, bindNativeNpcPresence } from '../npc/npc_live.ts';
@@ -16,8 +19,10 @@ import { mulberry32 } from '../sim/world_sim.ts';
 import { ORCHARD_CHAPTER, ORCHARD_MAP, ORCHARD_NODES } from '../world/chapters/orchard_valley_scene.ts';
 import { losBlocked } from '../world/vision.ts';
 import { orchardShiftRoutes } from './r2_orchard_shifts.ts';
-import { pinOriginalOrchardColdResidents,type OriginalOrchardColdResidents } from './r2_orchard_cold_resident_scope.ts';
-export type { OriginalOrchardColdResidents } from './r2_orchard_cold_resident_scope.ts';
+import { pinOriginalOrchardColdResidents,pinOriginalOrchardTerminalResidents,
+  type OriginalOrchardColdResidents,type OriginalOrchardResidentTerminal } from './r2_orchard_cold_resident_scope.ts';
+import { readOriginalOrchardAppointmentRows } from './r2_orchard_shifts.ts';
+export type { OriginalOrchardColdResidents,OriginalOrchardResidentTerminal } from './r2_orchard_cold_resident_scope.ts';
 import type { OrchardObservationHost } from './r2_orchard_terraces.ts';
 
 type Adult = Readonly<Pick<NpcDef,'id'|'name'|'home'|'lines'> & {origin:'new-adult'}>;
@@ -53,7 +58,8 @@ const deny=()=>Object.freeze({status:'residents-unavailable' as const});
 
 export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:SqliteDb,
     scope:R2NativeResidentRoomScope,roster:OrchardRoster,nowMs:number,
-    owns:(phase:'installing'|'ready')=>boolean,dayShifts=false,cold?:OriginalOrchardColdResidents){
+    owns:(phase:'installing'|'ready')=>boolean,dayShifts=false,cold?:OriginalOrchardColdResidents,
+    privateTerminal?:OriginalOrchardResidentTerminal){
   const {db,world,installation,room}=host;
   const {grid,fluid}=world;
   const idle=()=>db.isTransactionActive?.()===false;
@@ -66,7 +72,13 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
     throw Error('Missing Orchard resident authority');
   const defs=roster.adults,seal=JSON.stringify(roster);
   const resume=cold===undefined?null:pinOriginalOrchardColdResidents(host,adapter,scope,defs,seal,cold);
-  if(cold!==undefined&&(!dayShifts||roster.revision!=='orchard-roster@1'||!resume||world.npcWirePositions()!==null))
+  if(privateTerminal!==undefined&&(!Object.isFrozen(privateTerminal)||!dayShifts||
+     privateTerminal.room.id!==room||privateTerminal.room.ownerId!==privateTerminal.ownerId||
+     privateTerminal.room.worldSaveHost!==world||privateTerminal.room.db!==adapter))
+    throw Error('Wrong Orchard resident terminal selection');
+  if(cold!==undefined&&(!dayShifts||roster.revision!=='orchard-roster@1'||!resume||
+     !privateTerminal||privateTerminal.ownerId!==cold.ownerId||typeof cold.image!=='string'||
+     world.npcWirePositions()!==null))
     throw Error('Missing original independent Orchard cold roster authority');
   const observed=resume?.total();
   function dry(x:number,y:number){
@@ -133,25 +145,31 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
     if(!idle()||!matchesR2NativeResidentDefs(db,scope,defs)||!sealed()||!backed()||!owns('installing'))
       throw Error('Unconfirmed native resident commit');
   }else if(typeof observed!=='number'||!Number.isSafeInteger(observed)||observed<0||
-           !resume.boot()||!matchesR2NativeResidentDefs(db,scope,defs)||!sealed()||!backed()||resume.total()!==observed)
+           !resume.boot()||!matchesR2NativeResidentDefs(db,scope,defs)||!sealed()||!backed()||
+           resume.image(store)!==cold?.image||resume.total()!==observed)
     throw Error('Unknown committed original Orchard roster, no re-seed');
 
   // createNpcLive also calls the normal seeder. Disallow *all* inserts
   // during loading. Only this attached native hook may persist existing
   // bodies after the installation transitions to ready.
   const save=store.upsertNpc.bind(store);
-  let attached:()=>boolean=()=>false, coldShiftsMounted=false;
-  const owner=()=>owns('ready')&&here()&&attached()&&sealed()&&
+  let attached:()=>boolean=()=>false, coldShiftsMounted=false, terminalHeld=false;
+  const owner=()=>!terminalHeld&&owns('ready')&&here()&&attached()&&sealed()&&
     (!resume||(coldShiftsMounted&&resume.pinned(active())));
   const preparing=()=>!!resume&&!coldShiftsMounted&&resume.boot()&&here()&&attached()&&sealed();
   let flushing=false;
+  // A separate verified Host cut owns its existing SQLite root. It can
+  // write only the real native flush, never reopen normal resident actions.
+  let recorder:Readonly<{current():boolean;record(row:NpcRow):boolean}>|undefined;
+  const writer=()=>recorder===undefined?owner():recorder.current();
   store.upsertNpc=row=>{
     const write=()=>{
-      if(!active()||!owner()||row.roomId!==room||row.stage!=='ADULT'||
+      if(!active()||!writer()||row.roomId!==room||row.stage!=='ADULT'||
          !defs.some(d=>d.id===row.npcId&&d.name===row.name)||!backed())
         throw Error('Stale Orchard resident writer');
       save(row);
-      if(!active()||!owner()||!backed())throw Error('Lost Orchard resident writer');
+      if(!active()||!writer()||!backed()||(recorder&&!recorder.record(row)))
+        throw Error('Lost Orchard resident writer');
     };
     if(idle()){
       db.transaction(write);
@@ -174,7 +192,8 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
     if(!coldPeople||at.length!==coldPeople.length||live.stats().ticks!==0||
        !coldPeople.every(p=>at.filter(v=>v.id===p.id&&v.x===p.x&&v.y===p.y).length===1)||
        JSON.stringify(coldPeople)!==JSON.stringify(resume.readPeople(store))||
-       resume.total()!==observed||world.npcWirePositions()!==null||!resume.boot())
+       resume.total()!==observed||world.npcWirePositions()!==null||!resume.boot()||
+       resume.image(store)!==cold?.image)
       throw Error('Cold Orchard NPC did not load from its exact saved brain');
   }
   world.attachNpcLive(live);
@@ -226,7 +245,8 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
         return seen.status==='nearby-residents'&&seen.people.some(p=>p.id===id&&p.x===x&&p.y===y);
       },ownsJRoot,ownsMillRoot,ownsKRoot);
       if(resume){
-        if(!preparing()||!routes.committedColdShiftBoot())throw Error('Unconfirmed committed Orchard shift attachment');
+        if(!preparing()||!routes.committedColdShiftBoot()||resume.image(store)!==cold?.image)
+          throw Error('Unconfirmed committed Orchard shift attachment');
         coldShiftsMounted=true;
       }
       return shifts.actions;
@@ -276,6 +296,77 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
   function farmInOwnedRoot(s:S,root:object){return shifts?.farmInOwnedRoot(s,root)??null;}
   function millInOwnedRoot(s:S,side:'west'|'east',root:object){return shifts?.millInOwnedRoot(s,side,root)??null;}
   function ferryInOwnedRoot(s:S,root:object){return shifts?.ferryInOwnedRoot(s,root)??null;}
+  /** Same original live native adults, flushed inside the selected owner's
+   * terminal transaction before their attachment is torn down. No role grant. */
+  function captureInOwnerRoot(root:object):string|null{
+    const selected=privateTerminal, rr=selected?.room;
+    if(!selected||!rr||terminalHeld||flushing||recorder||!active()||!shifts||
+       !here()||!attached()||(resume&&!coldShiftsMounted))return null;
+    try{
+      const ownerId=selected.ownerId, frame=world.frame,tick=rr.state.meta.tick, member=rr.members.get(ownerId),
+        native=rr.pinOriginalDetachedLowlandsActor(adapter,world,ownerId),body=world.physics.bodies.get(ownerId),
+        originalPhysics=world.physics;
+      if(!native||!member||!body||body.id!==ownerId||member.role!==RoomRole.OWNER||
+         !Number.isSafeInteger(frame)||frame<0||!Number.isSafeInteger(tick)||tick<0)return null;
+      const cut=()=>active()&&selected.ownsCaptureRoot(root)===true&&here()&&attached()&&
+        rr.worldSaveHost===world&&rr.db===adapter&&rr.ownerId===ownerId&&rr.id===room&&rr.status===RoomStatus.OPEN&&
+        rr.members.size===1&&rr.members.get(ownerId)===member&&member.connected&&member.role===RoomRole.OWNER&&
+        world.playerCount===1&&world.physics===originalPhysics&&originalPhysics.bodies.get(ownerId)===body&&
+        world.frame===frame&&rr.state.meta.tick===tick&&native()&&selected.ownsCaptureRoot(root)===true&&active();
+      if(!cut()||live.storeHealth().failing||!sealed()||!backed())return null;
+      const pin=pinOriginalOrchardTerminalResidents(host,adapter,scope,defs,seal,Object.freeze({
+        ownerId,installation,frame,current:phase=>phase==='active'&&cut(),
+      }));
+      if(!pin?.captured()||!pin.image(store))return null;
+      const roleRows=JSON.stringify(readOriginalOrchardAppointmentRows(db,scope,frame));
+      const rawBefore=db.all('SELECT * FROM main.npcs ORDER BY npc_id LIMIT 4',[]),
+        coldBodies=pin.readPeople(store),positions=live.positions(),ticks=live.stats().ticks;
+      if(roleRows==='null'||rawBefore.length!==defs.length||!coldBodies||positions.length!==defs.length||
+         !Number.isSafeInteger(ticks)||ticks<0)return null;
+      const expected=new Map(positions.map(p=>[p.id,p]));
+      if(expected.size!==defs.length||defs.some(d=>!expected.has(d.id)))return null;
+      const bodiesCurrent=()=>{
+        if(live.storeHealth().failing||live.stats().ticks!==ticks||!cut())return false;
+        const shown=live.positions();
+        if(shown.length!==defs.length)return false;
+        if(ticks===0&&inFrame(frame))return false;
+        return defs.every(d=>{
+          const p=expected.get(d.id),b=ticks===0?coldBodies.find(c=>c.id===d.id):bodyOf(d.id,frame);
+          return !!p&&!!b&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&
+            (ticks===0||('stage' in b&&b.stage==='ADULT'))&&p.x===b.x&&p.y===b.y&&
+            shown.filter(v=>v.id===d.id&&v.x===p.x&&v.y===p.y).length===1;
+        });
+      };
+      const current=()=>cut()&&pin.captured()&&bodiesCurrent()&&
+        JSON.stringify(readOriginalOrchardAppointmentRows(db,scope,frame))===roleRows;
+      const changes=pin.total();
+      if(!current()||typeof changes!=='number'||!Number.isSafeInteger(changes)||changes<0||
+         changes+defs.length>Number.MAX_SAFE_INTEGER)return null;
+      const written=new Set<string>(),round=(n:number)=>Math.round(n*100)/100;
+      const record=(row:NpcRow)=>{
+        const p=expected.get(row.npcId), b=readBrain(row.state),old=rawBefore.find(r=>r.npc_id===row.npcId),
+          saved=db.get('SELECT * FROM main.npcs WHERE npc_id=?',[row.npcId]);
+        // The old move-and-attend port has no level, economy or lineage
+        // producer. Its final real flush can replace only this NPC's brain.
+        if(!p||!b||!old||!saved||written.has(row.npcId)||b.x!==round(p.x)||b.y!==round(p.y)||
+           saved.state_json!==encodeOriginalLivingWorldNpcState(row.state)||
+           Object.keys(old).some(k=>k!=='state_json'&&old[k]!==saved[k])||!current())return false;
+        written.add(row.npcId);
+        return true;
+      };
+      // Once attempted, any unknown outer commit quarantines this selected
+      // live hook. Host must not advance or retry after the captured boundary.
+      terminalHeld=true;
+      recorder={current,record};
+      flushing=true;
+      try{
+        live.flush();
+        if(written.size!==defs.length||pin.total()!==changes+defs.length||!current()||!pin.readPeople(store))return null;
+        const image=pin.image(store);
+        return image!==null&&current()&&pin.image(store)===image?image:null;
+      }finally{flushing=false;recorder=undefined;}
+    }catch{return null;}
+  }
   function stop(){
     shifts?.retire();
     stopped=true;
@@ -295,5 +386,6 @@ export function mountOrchardResidents<S>(host:OrchardObservationHost<S>,adapter:
       return true;
     }finally{flushing=false;}
   }
-  return {stop,finish,nearby,startShifts,readOwnedShiftConversation,finalShiftConversation,farmInOwnedRoot,millInOwnedRoot,ferryInOwnedRoot};
+  return {stop,finish,nearby,startShifts,readOwnedShiftConversation,finalShiftConversation,farmInOwnedRoot,millInOwnedRoot,ferryInOwnedRoot,
+    ...(privateTerminal===undefined?{}:{captureInOwnerRoot})};
 }
