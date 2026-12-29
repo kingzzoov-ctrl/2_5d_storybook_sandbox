@@ -2151,9 +2151,33 @@ function main(): void {
         jellyAltar.bossId === BOBO_FIRST_COURT.boss && jellyAltar.offeringId === BOBO_FIRST_COURT.item &&
         jellyAltar.x === BOBO_FIRST_COURT.x && jellyAltar.y === BOBO_FIRST_COURT.y) {
       const prep = readOriginalBoboPrep();
-      const ready = prep.welcome === null || prep.bagFrame === null || prep.have === null ? null :
-        planMainlineHud.puddingReady(mainlineView, prep.have[String(BOBO_FIRST_COURT.item)]);
-      if (ready !== null) return ready;
+      if (prep.welcome === null || prep.bagFrame === null || prep.have === null) return null;
+      const state = handle.store.state;
+      const me = state.players.find(p => p.id === playerId);
+      if (!me || STATE_FLAG_NAMES[me.stateFlag] !== 'NORMAL' || !(me.hp > 0)) return null;
+      const id = BOSS_TARGET_PREFIX + jellyAltar.bossId;
+      const seen = state.bosses.some(b => b.id === id || b.bossId === jellyAltar.bossId)
+        || bossList.some(b => b.bossId === jellyAltar.bossId);
+      const ready = planMainlineHud.puddingReady(mainlineView, prep.have[String(BOBO_FIRST_COURT.item)]);
+      if (!seen && ready === null) return null;
+      if (npcPromptWelcome() === null ||
+          !npcList.some(n => n.id === 'npc_carpenter' && n.quest?.id === 'quest_first_pick')) {
+        return seen ? null : ready;
+      }
+      // The boss may outlast the offering. Never infer a successful summon
+      // from a missing pudding or turn a retained stand into an attack hint.
+      if (seen) {
+        const source = currentBossHudSource(id);
+        const mode = source === null || source.place.x !== jellyAltar.x || source.place.y !== jellyAltar.y
+          ? 'check' : selectedMob() === id ? 'attack' : 'select';
+        return planMainlineHud.firstCourt(mainlineView, me, jellyAltar, ALTAR_USE_RANGE, mode, mapToStick);
+      }
+      // gameHud.update has just decided which card won this frame. Talk and
+      // pickup take precedence. Do not recompute a different action here.
+      const card = jellyOfferPaint;
+      const offer = card !== null && card.bag === bag && card.prompt.owner === prep.welcome
+        && sameAltar(card.prompt.action.place, jellyAltar);
+      return planMainlineHud.firstCourt(mainlineView, me, jellyAltar, ALTAR_USE_RANGE, offer ? 'offer' : 'carry', mapToStick);
     }
     if (mainlineView?.step !== 5 || (pick && npcQuestProgress?.has('npc_carpenter'))) return pick?.hud ?? null;
     const current = session, store = handle.store;
