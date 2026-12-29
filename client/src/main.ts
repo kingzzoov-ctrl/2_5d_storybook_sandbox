@@ -100,7 +100,7 @@ import { resolveUserId, withUserId } from './net/identity.ts';
 import { TAP_MAX_MS, TAP_MAX_TRAVEL_PX, tapAttackVerdict } from './net/touch_intent.ts';
 import { createTouchBar, panelOfButtonId, touchButtons, type TouchButtonId } from './ui/touch_bar.ts';
 import { createTouchActions } from './ui/touch_actions.ts';
-import { originalBoboPrepMaterialStamp, originalBoboPrepRequest, sameOriginalBoboPrepView,
+import { originalBoboPrepGoal, originalBoboPrepMaterialStamp, originalBoboPrepRequest, sameOriginalBoboPrepView,
   type OriginalBoboPrepView } from './ui/original_bobo_prep.ts';
 import { createPhoneRest, type PhoneRestFoot } from './ui/phone_rest.ts';
 import { createAlchemyPanel } from './ui/alchemy_panel.ts';
@@ -2161,10 +2161,13 @@ function main(): void {
       const seen = state.bosses.some(b => b.id === id || b.bossId === jellyAltar.bossId)
         || bossList.some(b => b.bossId === jellyAltar.bossId);
       const ready = planMainlineHud.puddingReady(mainlineView, prep.have[String(BOBO_FIRST_COURT.item)]);
-      if (!seen && ready === null) return pick?.hud ?? null;
       if (npcPromptWelcome() === null ||
           !npcList.some(n => n.id === 'npc_carpenter' && n.quest?.id === 'quest_first_pick')) {
-        return seen ? null : ready;
+        return seen ? null : ready ?? pick?.hud ?? null;
+      }
+      if (!seen && ready === null) {
+        const goal = originalBoboPrepGoal(prep);
+        return goal === null ? pick?.hud ?? null : { text: '主线 6/6 · ' + goal.hint, done: false };
       }
       // The boss may outlast the offering. Never infer a successful summon
       // from a missing pudding or turn a retained stand into an attack hint.

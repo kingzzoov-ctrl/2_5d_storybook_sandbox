@@ -12,6 +12,7 @@ import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { buildOrthographicCamera } from '../client/src/three/stage_assembly.ts';
 import { mapToStick } from '../client/src/stage/assembly_math.ts';
 import { ClientChunkStore, type StoredChunk } from '../client/src/net/chunk_store.ts';
+import { originalBoboPrepGoal } from '../client/src/ui/original_bobo_prep.ts';
 import { createFirstAltarTrail } from '../client/src/ui/first_altar_trail.ts';
 import { terrainChunkKey } from '../shared/net/terrain.ts';
 import { CHUNK_SIZE as S, BaseFluid, packTile } from '../shared/types/tile.ts';
@@ -234,14 +235,14 @@ test('FND844-10 手机第六步沿实际摇杆方向找祭坛，献祭与选中�
     'jellyAltar','BOBO_FIRST_COURT','readOriginalBoboPrep','handle','playerId','STATE_FLAG_NAMES','BOSS_TARGET_PREFIX',
     'bossList','planMainlineHud','npcPromptWelcome','npcList','currentBossHudSource','selectedMob','ALTAR_USE_RANGE',
     'mapToStick','jellyOfferPaint','bag','sameAltar','npcQuestProgress','firstAltarLeg','predictor','chunkStore',
-    'readPreferredBossHud','return ' + source);
+    'readPreferredBossHud','originalBoboPrepGoal','return ' + source);
   const read = (paint: typeof card | null = null, touch = true) => load(
     { setLocalObjective: (fn: () => unknown) => fn }, step, touch, () => pick, current, 1, altar, court, () => prep,
     { store: { state } }, 'p', ['NORMAL'], 'boss:', stands, planMainlineHud, () => residents ? welcome : null,
     [{ id: 'npc_carpenter', quest: { id: 'quest_first_pick' } }],
     (target: string) => live && target === id ? { place: altar, row } : null,
     () => selected, ALTAR_USE_RANGE, mapToStick, paint, bag, (a: object, b: object) => a === b,
-    ledger, () => leg, {pos:me}, {}, () => fresh && selected === id ? {row} : null)();
+    ledger, () => leg, {pos:me}, {}, () => fresh && selected === id ? {row} : null, originalBoboPrepGoal)();
   ok(read().text.includes('↗ 前段约3格'), '首段向地图正西，不能仍从镇子指右');
   leg = { dx: 1, dy: 0, steps: 2 };
   ok(read().text.includes('↙ 前段约2格'), '绕墙先向相反方向');
@@ -267,6 +268,9 @@ test('FND844-10 手机第六步沿实际摇杆方向找祭坛，献祭与选中�
   ok(read({ ...card, bag: [...bag] }).text.includes('等献祭卡'), '同数旧包');
   ok(read({ ...card, prompt: { ...card.prompt, owner: {} } }).text.includes('等献祭卡'), '上次欢迎');
   ok(read(card).text.includes('点献祭提示卡'), '当帧原献祭卡');
+  prep.have['734'] = 0;
+  ok(read().text.includes('甜莓') && !read().text.includes('献祭'), '本人缺布丁时读材料');
+  prep.have['734'] = 1;
   stands.push({ bossId: court.boss });
   ok(read(card).text.includes('核对'), '只有站位不劝重召或出手');
   prep.have['734'] = 0; stands.length = 0; state.bosses.push({ id, bossId: court.boss });
