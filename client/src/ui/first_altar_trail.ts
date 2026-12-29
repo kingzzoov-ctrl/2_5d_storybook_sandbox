@@ -43,6 +43,15 @@ function bothWays(a: Point, b: Point, read: CellReader): boolean {
 
 function buildField(court: Court, range: number, get: Terrain['get']) {
   const blocks = new Map<string, StoredChunk | undefined>();
+  // Pin the full bounded window (30 chunks), including absent and dirty
+  // diagonals. A later circle probe must never see a new chunk using an
+  // earlier frame's list of rebuilds still pending.
+  for (let cy = Math.floor(top / CHUNK_SIZE); cy * CHUNK_SIZE < top + height; ++cy) {
+    for (let cx = Math.floor(left / CHUNK_SIZE); cx * CHUNK_SIZE < left + width; ++cx) {
+      const key = terrainChunkKey(cx, cy);
+      blocks.set(key, get(key));
+    }
+  }
   const cells: Array<CellView | null | undefined> = new Array(width * height);
   const read: CellReader = (x, y) => {
     if (!inside(x, y)) return null;
@@ -50,7 +59,6 @@ function buildField(court: Court, range: number, get: Terrain['get']) {
     if (cells[i] !== undefined) return cells[i]!;
     const cx = Math.floor(x / CHUNK_SIZE), cy = Math.floor(y / CHUNK_SIZE);
     const key = terrainChunkKey(cx, cy);
-    if (!blocks.has(key)) blocks.set(key, get(key));
     const word = blocks.get(key)?.tiles[(y - cy * CHUNK_SIZE) * CHUNK_SIZE + x - cx * CHUNK_SIZE];
     const tile = word === undefined ? null : unpackTile(word);
     return cells[i] = tile && !isFluidBase(tile.base) ? tile : null;

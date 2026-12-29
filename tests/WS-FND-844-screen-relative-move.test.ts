@@ -335,7 +335,8 @@ test('FND844-12 台脚跨块，旧画面、同版换块、撤阶、水、压墙�
   const westBlock = blocks.get(west)!, eastBlock = blocks.get(east)!;
   const painted = new Map(blocks);
   const terrain = { get: (key: string) => blocks.get(key) };
-  const display = { get: (key: string) => painted.get(key), dirty: () => [] as string[] };
+  let rebuilding: string[] = [];
+  const display = { get: (key: string) => painted.get(key), dirty: () => rebuilding };
   const step = () => read(owner, me, me, terrain, display);
   blocks.delete(west);
   eq(step(), null, '本代西块缺失，不借旧图');
@@ -353,7 +354,9 @@ test('FND844-12 台脚跨块，旧画面、同版换块、撤阶、水、压墙�
   };
   const identical = replace(eastBlock, 224, word(377, 1));
   eq(step(), null, '即使内容相同也要等新块交给画面');
-  painted.set(east, identical); ok(step() !== null, '重新核对');
+  painted.set(east, identical); rebuilding = [east];
+  eq(step(), null, '同块已到但重建未完成');
+  rebuilding = []; ok(step() !== null, '重新核对');
   painted.set(east, replace(eastBlock, 224, word(0, 1)));
   eq(step(), null, '只有下台可行，不能倒推上台');
   painted.set(east, replace(eastBlock, 224, word(377, 1, BaseFluid.SHALLOW_WATER)));
