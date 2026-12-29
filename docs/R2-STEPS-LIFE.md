@@ -78,6 +78,8 @@
 
 ## R2-NPC-02
 
+> **12-29 13:00（UTC+8）｜执行中：`sol_life_1229`｜实际基线 `e5ed328b`。** 已合 #1207/#1213 河原原当前班岗/面板失鲜、#1217 #943 原本地真实新 J 分签后原禾子句。普通成人既有 EAT 同档持久化自动审核拒绝，另待用户窄裁，不扩大。 正在查既选晨曦四成人真原工作与普通已存在日常 AI，原角色不变。 仅源码，不勾卡。
+
 > **12-29 12:21（UTC+8）｜实际 `f45d0897`。** [#1194](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1194) 新选版原三居民四岗实际 File A/真终影/genuine terminal root 校核源码已合，旧原独立房保持。实际 Work 角色中心脚待总装复核。 未运行、未勾卡。
 
 > **12-29 12:11（UTC+8）｜实际 `31b17a8a`。** [#1188](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1188) 原选本人终存根三人原脑写回、四岗原行不动；[#1189](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1189) 禁止选版旧独立 finish。当前加固真正 File A 选档身份和实终影；未实际挂载。 仅源码，未勾卡。
