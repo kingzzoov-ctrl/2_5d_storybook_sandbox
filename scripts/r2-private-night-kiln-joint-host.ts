@@ -450,12 +450,60 @@ export function assembleNightKilnPrivateJointHost<S extends object>(opts:JointOp
     if(!a||typeof target!=='string'||target.length>96)return deny('missing-real-private-joint-target');
     const actual=world.listWildlife().find(w=>w.id===target&&NIGHT_KILN_WILD_SPECIES.some(kind=>kind===w.mobId));
     if(!actual||!nativeActor(s))return deny('missing-real-private-joint-target');
+    // The existing AC verdict alone is not the World outcome. Pin only
+    // this original synchronous Room invocation; never infer a hit/death
+    // from a target disappearing (including an ordinary native AI change).
+    const basis=(()=>{
+      try {
+        const state=room.state,tick=state.meta.tick,prior=room.lastAttackReport;
+        const before=nativeActor(s);
+        return room.applyAttack===RoomRuntime.prototype.applyAttack&&before!==null&&before.body===a.body&&
+          before.member===a.member&&before.frame===a.frame&&Number.isSafeInteger(tick)&&tick>=0
+          ?{state,tick,prior}:null;
+      }catch{return null;}
+    })();
     writes='wildlife';
     const verdict=room.applyAttack(ownerId,0,actual.id,false);
     const q=nativeActor(s);
     if(!q||q.body!==a.body||q.member!==a.member||q.frame!==a.frame||
         world.ordinaryAssetCommitUnknownFor(store,roomId))throw Error('Joint native wildlife action unknown');
-    return Object.freeze({status:'private-joint-native-wildlife-verdict' as const,verdict});
+    const ownOriginalAttackOutcome=(()=>{
+      try {
+        if(!basis||room.applyAttack!==RoomRuntime.prototype.applyAttack||
+            room.state!==basis.state||room.state.meta.tick!==basis.tick)return null;
+        const report=room.lastAttackReport,settled=room.lastAttackSettled,rejection=room.lastAttackRejection;
+        if(typeof settled!=='boolean')return null;
+        let read:Readonly<NonNullable<RoomRuntime['lastAttackReport']>>|null=null;
+        if(report===null){
+          // These two original native branches explicitly deny without a
+          // report. Other absent/ambiguous results stay unknown.
+          if(verdict.allowed!==false||settled!==false||
+              !(rejection==='RATE'&&verdict.worldRejected!==true||
+                rejection==='WORLD_REJECTED'&&verdict.worldRejected===true))return null;
+        }else{
+          if(verdict.allowed!==true||report===basis.prior||report.tick!==basis.tick||
+              report.playerId!==ownerId||report.mobId!==actual.id||report.useSkill!==false||
+              !(report.outcome==='OK'||report.outcome==='OUT_OF_AOI')||
+              ![report.hpLoss,report.finalDamage].every(n=>Number.isFinite(n)&&n>=0)||
+              typeof report.hit!=='boolean'||typeof report.outOfReach!=='boolean'||
+              typeof report.dodged!=='boolean'||!(report.rejected===null||typeof report.rejected==='string')||
+              settled!==(report.rejected===null&&report.hit&&!report.outOfReach)||
+              rejection!==(settled?null:report.rejected??(!report.hit?'NO_TARGET_MOB':'OUT_OF_REACH')))return null;
+          read=Object.freeze({tick:report.tick,playerId:report.playerId,mobId:report.mobId,outcome:report.outcome,
+            hpLoss:report.hpLoss,finalDamage:report.finalDamage,hit:report.hit,outOfReach:report.outOfReach,
+            dodged:report.dodged,useSkill:report.useSkill,rejected:report.rejected});
+        }
+        const current=nativeActor(s);
+        if(!current||current.body!==a.body||current.member!==a.member||current.frame!==a.frame||
+            room.applyAttack!==RoomRuntime.prototype.applyAttack||
+            room.state!==basis.state||room.state.meta.tick!==basis.tick||
+            world.ordinaryAssetCommitUnknownFor(store,roomId)||room.lastAttackReport!==report||room.lastAttackSettled!==settled||
+            room.lastAttackRejection!==rejection)return null;
+        return Object.freeze({scope:'original-native-room-attack-result' as const,frame:a.frame,
+          tick:basis.tick,settled,rejection,report:read,independentHpProof:false as const,defeatProof:false as const});
+      }catch{return null;}
+    })();
+    return Object.freeze({status:'private-joint-native-wildlife-verdict' as const,verdict,ownOriginalAttackOutcome});
   }
   // Original retained connection only. The terminal observation is not a
   // file opener, restart recovery, a replacement world, or a live visit.
