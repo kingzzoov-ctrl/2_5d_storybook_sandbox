@@ -1434,6 +1434,93 @@ export function installFormalCreekChapter<S>(options:{
     }catch{return fail();}
     finally{earlyChapterInFlight=false;}
   }
+  /** Existing explicit work-journal retry for the already committed original
+   * D3 first spill with neither first personal fact recorded. The old outbox
+   * names both real facts; the actual old used rack and native owner pin
+   * must agree. This is not a new survey, animal transfer, water operation
+   * or a reconstruction of the earlier player's visit. */
+  function ownNativeMissingD3FirstFlowJournalRetry(session:S,a:string) {
+    const fail=()=>deny('recheck-own-d3-original-water-work');
+    if(isOriginalFormalD2SelectedRaw(db)||db.isTransactionActive?.()!==false||
+       readOriginalNodeSqliteNativeTransactionActive(db)!==false||!host.pinOwnD3JournalRetry)return null;
+    let considered=false;
+    try {
+      // A prior route reset must not turn any earlier legal preparation or
+      // personal/team work into a new first fact.
+      const initial=replay(new Map());
+      if(!pristineD3Recovery(initial,a)||!ownD3PreparationHistory(a))return null;
+      const workPort=readOwnRoomEvidence(a,'ecology','work');
+      if(workPort?.mode!=='original'||!nativeMinimumId('ecology',workPort.eventId))return null;
+      considered=true;
+      if(earlyChapterInFlight||!hasOriginalCreekFirstWaterSchema(db)||!exactC1RecoverySchema()||!trusted())return fail();
+      earlyChapterInFlight=true;
+      try {
+        const token=workPort.eventId;
+        const rows=db.all('SELECT actor,token,request,nextPublic,nextTerrain FROM main.r2_creek_d3_minimum_v1 WHERE save=? AND epoch=? LIMIT 2',key);
+        const row=rows[0],revision=row?.nextPublic,terrainRevision=row?.nextTerrain,requestId=row?.request;
+        if(rows.length!==1||row?.actor!==a||row.token!==token||
+           typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<1||
+           typeof terrainRevision!=='number'||!Number.isSafeInteger(terrainRevision)||terrainRevision<1||
+           typeof requestId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9:._/-]{0,90}$/.test(requestId))return fail();
+        const source={kind:'public',actor:a,route:'ecology',proof:token,prior:revision-1} as const;
+        const origin={kind:'d3-original-spill',token,revision,requestId} as const;
+        const saved=originalNativeEcologyCommission(a,origin,source);
+        if(!saved||saved.terrain!==terrainRevision)return fail();
+        // The old helper pins the actual same current native visit/body plus
+        // the immutable original relocated rack and used exact materials.
+        // The original receipt names the actor/save, not its historic visit.
+        const pin=host.pinOwnD3JournalRetry(session,a,token,revision,terrainRevision);
+        const prepPort=readOwnRoomEvidence(a,'ecology','prepare');
+        if(!pin||!Number.isSafeInteger(pin.visit)||pin.visit<1||!pin.current(false)||
+           prepPort?.mode!=='original'||prepPort.eventId!==token)return fail();
+        const prepare={kind:'fixed',actor:a,proof:'prepare:'+token,action:{kind:'prepare',route:'ecology'}} as const;
+        const work={kind:'fixed',actor:a,proof:'work:'+token,action:{kind:'work',route:'ecology',mode:'original'}} as const;
+        const publicBefore=initial.chapter.public,minimumBefore=initial.minimumSource,publicBytes=JSON.stringify(publicBefore);
+        const publicUnchanged=(s:Replay)=>JSON.stringify(s.chapter.public)===publicBytes&&
+          (minimumBefore===null?s.minimumSource===null:sameMinimumSource(s,minimumBefore));
+        if(publicBefore.minimumSupply?publicBefore.publicRev!==revision||
+             !sameMinimumSource(initial,{actorId:a,eventId:token,route:'ecology',revision}):
+             publicBefore.publicRev!==revision-1||minimumBefore!==null)return fail();
+        // Only an exact already published old commission may repair this
+        // personal journal. Do not turn old row existence into a live result
+        // or require the player to perform/witness any new physical action.
+        const published=()=>{
+          const p=host.latestMinimumCommission();
+          return !!p&&same(p.scope)&&p.actorId===a&&p.eventId===token&&p.route==='ecology'&&
+            p.applied===true&&p.action==='minimum-supply-applied'&&p.priorRevision===revision-1&&p.revision===revision&&
+            p.homesSupplied===true&&p.nurserySupplied===true&&p.nestProtected===true;
+        };
+        const own=()=>pin.current(false)&&readOriginalNodeSqliteNativeTransactionActive(db)===false&&
+          actor(session)===a&&entered(a)&&currentRoute(session)==='ecology'&&published()&&pin.current(false);
+        const exact=(inside:boolean)=>pin.current(inside)&&readOriginalNodeSqliteNativeTransactionActive(db)===inside&&
+          exactC1RecoverySchema()&&trusted()&&originalNativeEcologyCommission(a,origin,source)?.bytes===saved.bytes&&pin.current(inside);
+        const absent=(e:Extract<Event,{kind:'fixed'}>)=>db.get('SELECT payload FROM main.'+journal+
+          ' WHERE world_save=? AND save_epoch=? AND event_key=?',[...key,quote('fixed',a,e.proof)])===undefined;
+        const pristine=(s:Replay)=>pristineD3Recovery(s,a)&&ownD3PreparationHistory(a)&&publicUnchanged(s)&&absent(prepare)&&absent(work);
+        const done=(s:Replay)=>{
+          const mine=s.fixed.players.get(a),personal=s.chapter.players.get(a);
+          return publicUnchanged(s)&&mine?.route==='ecology'&&mine.party===null&&mine.partyRev===0&&
+            mine.preparedWith===prepare.proof&&mine.work?.id===work.proof&&mine.work.mode==='original'&&mine.work.via==='self'&&
+            mine.witnessedWith===null&&!s.reclaimedCouriers.has(a)&&personal?.preparedRoutes.length===1&&
+            personal.preparedRoutes[0]==='ecology'&&personal.contributedRoutes.length===1&&personal.contributedRoutes[0]==='ecology'&&
+            !personal.witnessedMinimum&&!personal.firstRewardIntentKey;
+        };
+        if(!own()||!exact(false)||!pristine(replay(new Map()))||!own())return fail();
+        const staged=db.transaction(()=>{
+          if(!exact(true))return fail();
+          const s=replay(new Map());
+          if(!pristine(s)||!exact(true))return fail();
+          if(!append(s,prepare)||!append(s,work)||!done(s)||!durableD2Fixed(prepare)||!durableD2Fixed(work)||!exact(true))
+            throw Error('Original D3 missing personal journal must roll back');
+          return {status:'native-own-d3-missing-first-journal-staged' as const};
+        });
+        if(staged.status!=='native-own-d3-missing-first-journal-staged')return staged;
+        if(!own()||!exact(false)||!durableD2Fixed(prepare)||!durableD2Fixed(work))return fail();
+        const actual=replay(new Map());
+        return done(actual)&&exact(false)&&own()?state(actual,a):fail();
+      }finally{earlyChapterInFlight=false;}
+    }catch{return considered?fail():null;}
+  }
   /** Existing original D3 first-flow journal retry only. Late maintenance,
    * current animal movement and later public water cannot stand in for it. */
   function ownNativePreparedD3JournalRetry(session:S,a:string) {
@@ -2357,6 +2444,8 @@ export function installFormalCreekChapter<S>(options:{
       const preparedD3Retry=stage==='work'&&preparedAt===undefined&&installedAt===undefined&&
         pair===undefined&&host.pinOwnD3JournalRetry!==undefined;
       if(preparedD3Retry&&rootAtEntry){
+        const missing=ownNativeMissingD3FirstFlowJournalRetry(session,a);
+        if(missing!==null)return missing;
         const own=ownNativePreparedD3JournalRetry(session,a);
         if(own!==null)return own;
       }
