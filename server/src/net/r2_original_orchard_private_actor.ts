@@ -17,7 +17,7 @@ import { readOriginalOrchardPrivateFile,ownsOriginalOrchardPrivateWorldRoot,type
   from '../db/r2_original_orchard_private_file.ts';
 import { WorldSim } from '../sim/world_sim.ts';
 import { bindOriginalOrchardPersonalFullGeometry } from '../world/r2_orchard_personal_full_geometry.ts';
-import { buildOrchardMillRaces,ORCHARD_CHAPTER } from '../world/chapters/orchard_valley_scene.ts';
+import { buildOrchardMillRaces } from '../world/chapters/orchard_valley_scene.ts';
 import { RoomRuntime,type RoomRuntimeOptions,type TrustedVisitLanding } from './room.ts';
 import { ownsOriginalOrchardPrivatePhoneBinding,type OriginalOwnOrchardPhoneBinding }
   from './r2_original_orchard_private_service.ts';
@@ -53,10 +53,8 @@ export function makeOriginalOrchardPrivateActorRoom(source:Readonly<{
     throw Error('Original private Orchard room needs an unused native file role');
   selectedRoom.add(source.file);
   const scene=buildOrchardMillRaces(),side=scene.engineSize,raw=file.raw;
-  const inside=(x:number,y:number)=>x>=0&&x<scene.width&&y>=0&&y<scene.height;
-  const world=new WorldSim({sizeCells:side,roomId:file.roomId,seed:743,collision:true,mobs:false,wiring:false,
-    camps:[],altars:[],archiveSink:null,regionAt:(x,y)=>inside(x,y)?ORCHARD_CHAPTER:null,
-    biomeAt:(x,y)=>inside(x,y)?'VALLEY':null,allowFluidAdvance:()=>false});
+  const world=file.createWorld();
+  if(!world)throw Error('The selected native Orchard did not create its original World');
   for(let i=0;i<scene.tiles.length;i++){
     const tile=scene.tiles[i]!,x=i%side,y=Math.floor(i/side);
     world.setCell(x,y,tile);
