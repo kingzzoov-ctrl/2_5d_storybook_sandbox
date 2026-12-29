@@ -424,7 +424,7 @@ export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRunt
   /** The selected trace owns the actual original synchronous command, not
    * a caller-declared verdict. The ordinary host continues to own its
    * original K2 trace and bell after-frame on the one native invocation. */
-  function originalWhiteMovementCurrent(s:S,cap:'move'|'scheduler'){
+  const originalWhiteMovementCurrent=(s:S,cap:'move'|'scheduler')=>{
     try{
       if(!whiteOwner?.owns(s,cap)||room.applyMove!==whiteMove||room.step!==whiteStep||!nativeOpen(false))return false;
       const seat=authority.seatOf(s),now=authority.opened(),pin=room.pinPrivateNativeVisitBody(store,world,room.ownerId);
@@ -432,7 +432,7 @@ export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRunt
         seat.visit===1&&!!pin&&pin.current()&&authority.originalWriterCurrent(s,seat)&&
         authority.currentSessionOf(seat.actorId)===s&&nativeOpen(false)&&pin.current()&&whiteOwner.owns(s,cap);
     }catch{return false;}
-  }
+  };
   function moveForWhiteReturn(s:S,intent:Parameters<RoomRuntime['applyMove']>[1]){
     const {x,y,z,tick,jump,speedMul}=intent;
     if(!originalWhiteMovementCurrent(s,'move')||
@@ -453,7 +453,7 @@ export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRunt
   /** Capture the actual idle original heat/vent trial and K3 settled
    * current foot. Inside the same native cut use only the pinned actual
    * local fields/actor, not a new idle authority read or another stroke. */
-  function pinOriginalWhiteBrickK3(s:S,request:unknown) {
+  const pinOriginalWhiteBrickK3=(s:S,request:unknown)=>{
     if(!whiteOwner?.owns(s,'white-brick')||typeof whiteOwnerPin!=='object'||whiteOwnerPin===null||
        typeof s!=='object'||s===null||scope.mode!==NIGHT_KILN_PRIVATE_JOINT_MODE||
        !id(request)||busy||trial.state!=='finished')return null;
@@ -500,7 +500,7 @@ export function bindNightKilnNativeWorkshop<S>(handle:PreparedKiln,room:RoomRunt
         returnFrame:returned.arrivalFrame,request,body:a.body,member:a.member,moveMethod:whiteMove,stepMethod:whiteStep,current}));
       return proof;
     }catch{return null;}
-  }
+  };
   function identical(a:Reading,now:Reading|null,side:'heat'|'vent'){
     return !!now&&now.seat.actorId===a.seat.actorId&&now.seat.visit===a.seat.visit&&now.body===a.body&&
       now.member===a.member&&now.frame===a.frame&&now.x===a.x&&now.y===a.y&&now.z===a.z&&
