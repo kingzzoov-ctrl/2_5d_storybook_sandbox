@@ -5,7 +5,7 @@
  * a source, cooldown, quest, or writer for this local fight.
  */
 import { TICK_HZ,RADIUS_PLAYER } from '../../shared/types/physics.ts';
-import { BaseFluid,Elevation } from '../../shared/types/tile.ts';
+import { BaseFluid,Elevation,packTile } from '../../shared/types/tile.ts';
 import { canEnter } from '../../shared/world/passable.ts';
 import { SALT_TIDE_NODES } from '../../server/src/world/chapters/salt_tide_strait_scene.ts';
 import { foodCombatInput } from '../../server/src/combat/cooking.ts';
@@ -49,6 +49,14 @@ type Phase='waiting'|'shielded'|'warning'|'exposed'|'paused'|'downed'|'exhausted
 type WaveFact=Readonly<{
   frame:number; sequence:number; outcome:'off-lane'|'occluded'|'iframe'|'hit'|'undelivered'|'vented'; hpLoss:number;
 }>;
+// Private historical context from the actual old challenge/release, never
+// a new challenge ID, proof of defeating the keeper, or movement authority.
+type RetreatEncounter=Readonly<{challengeFrame:number;pulse:SaltT4Pulse|null}>;
+type OriginalSaltRetreatFoot=Readonly<{
+  context:RetreatEncounter;actorId:string;visit:number;body:SaltT4NativeSubject['body'];member:SaltT4NativeSubject['member'];
+  frame:number;tick:number;x:number;y:number;z:number;inArena:boolean;
+  destination:'high-bank'|'west-refuge'|null;
+}>;
 const bindOnce=new WeakSet<WorldSim>();
 
 /** Week-one private assembler target. Do not construct a second WorldSim or
@@ -80,6 +88,10 @@ export function bindSaltT4Encounter<S extends object>(
     exposedUntil=0,nextStrike=0,hp:number=SALT_T4_GUARD.hp, lastWave:WaveFact|null=null,
     exposingPulse:SaltT4Pulse|null=null;
   const strokes=new Map<string,SaltT4Pulse>();
+  // Ephemeral only. Native old challenge and true consumed pulse are the
+  // sole sources. No timer, dry-route read or client value can set these.
+  let retreatEncounter:RetreatEncounter|null=null;
+  const issuedRetreatFeet=new WeakSet<OriginalSaltRetreatFoot>();
   const exactRoom=()=>room.status===RoomStatus.OPEN&&room.state===state&&state.roomId===room.id&&room.members===members&&
     room.worldSaveHost===world&&world.roomId===room.id&&world.grid===grid&&world.fluid===fluid&&
     world.physics===physics&&world.vitals===vitals;
@@ -208,6 +220,7 @@ export function bindSaltT4Encounter<S extends object>(
     // Never replenish the pressurized catch or the keeper by walking out and back.
     stop('shielded');
     nextWave=world.frame+retryGap;
+    retreatEncounter=Object.freeze({challengeFrame:world.frame,pulse:null});
     return Object.freeze({ok:true as const,id,hp,remaining:state.remaining});
   };
 
@@ -235,6 +248,8 @@ export function bindSaltT4Encounter<S extends object>(
       exposingPulse=receipt;
       exposedUntil=world.frame+exposure;
       lastWave=Object.freeze({frame:world.frame,sequence:cue.sequence,outcome:'vented',hpLoss:0});
+      if(retreatEncounter!==null)
+        retreatEncounter=Object.freeze({challengeFrame:retreatEncounter.challengeFrame,pulse:receipt});
       return Object.freeze({ok:true as const,id,exposedUntil,pulse:receipt});
     }catch{if(attempted)hold(s);return deny('physical-release-unavailable');}
     finally{busy=false;}
@@ -279,6 +294,74 @@ export function bindSaltT4Encounter<S extends object>(
       return Object.freeze({ok:true as const,verdict});
     }catch{hold(s);return deny('native-annex-wildlife-unconfirmed');}
     finally{busy=false;}
+  }
+
+  /** Original actual native samples for the joint host's optional walk
+   * history. This is not the BFS route read, an action, or a movement gate.
+   * Keep the exact old walking mask for all possible centre cells; the one
+   * original non-solid #403 is allowed only in the adjacent physical circle,
+   * exactly as the original settled-body proof, never as a new centre cell. */
+  function retreatSweep(p:Position,from:Position){
+    const width=scene.engineSize,r=body.radius,minX=Math.min(p.x,from.x),maxX=Math.max(p.x,from.x),
+      minY=Math.min(p.y,from.y),maxY=Math.max(p.y,from.y);
+    if(!Object.isFrozen(scene.walking)||scene.walking.length!==width*width||r!==RADIUS_PLAYER)return false;
+    for(let y=Math.floor(minY);y<=Math.floor(maxY);y++)
+      for(let x=Math.floor(minX);x<=Math.floor(maxX);x++)
+        if(x<0||y<0||x>=scene.width||y>=scene.height||scene.walking[y*width+x]!==true)return false;
+    // The actual accepted slide is monotone on its axes; the rectangle
+    // covers every possible disc centre on the native segment.
+    for(let y=Math.floor(minY-r);y<=Math.floor(maxY+r);y++){
+      for(let x=Math.floor(minX-r);x<=Math.floor(maxX+r);x++){
+        const dx=Math.max(x-maxX,minX-x-1,0),dy=Math.max(y-maxY,minY-y-1,0);
+        if(dx*dx+dy*dy>=r*r)continue;
+        if(x<0||y<0||x>=scene.width||y>=scene.height)return false;
+        const i=fluid.index(x,y),t=grid.fieldsAt(x,y),original=scene.cells[y*width+x],
+          [px,py]=SALT_T4_WATER.prompt;
+        const prompt=x===px&&y===py&&t.obj===SALT_T4_WATER.obj;
+        if(!original||i!==y*width+x||packTile(t)!==packTile(original)||
+           !(prompt?saltAnnexDry({...t,obj:0}):saltAnnexDry(t))||grid.isSolidAt(x,y)||
+           fluid.elev[i]!==t.elev||fluid.base[i]!==t.base||fluid.solid[i]!==0||
+           fluid.amountAt(x,y)!==0||physics.groundZAt(x+.5,y+.5)!==0)return false;
+      }
+    }
+    // Keep the old #1072 conservative planar-body rule for swept evidence,
+    // never a new permission or an assertion of protection from attacks.
+    for(const [key,b] of physics.bodies){
+      if(b===body&&key===actorId)continue;
+      if(key!==b.id||![b.x,b.y,b.z,b.radius].every(Number.isFinite)||b.radius<=0)return false;
+      const dx=Math.max(minX-b.x,b.x-maxX,0),dy=Math.max(minY-b.y,b.y-maxY,0);
+      if(dx*dx+dy*dy<=(r+b.radius)**2)return false;
+    }
+    return true;
+  }
+  function originalRetreatFoot(s:S,from?:OriginalSaltRetreatFoot,startOnly=false):OriginalSaltRetreatFoot|null{
+    if(busy||closed||phase==='held'||retreatEncounter===null||world.frame!==seenFrame)return null;
+    try{
+      const context=retreatEncounter,p=position(s),frame=world.frame,tick=state.meta.tick;
+      if(!p||!live()||!Number.isSafeInteger(frame)||frame<context.challengeFrame||
+         !Number.isSafeInteger(tick)||tick<0||!originalSaltT4GroundedBody(world,body))return null;
+      const pulse=context.pulse;
+      if(pulse!==null&&(strokes.get(pulse.request)!==pulse||pulse.frame<context.challengeFrame||pulse.frame>frame))return null;
+      const inArena=arena(p);
+      if(startOnly&&!inArena)return null;
+      if(from!==undefined){
+        if(!issuedRetreatFeet.has(from)||from.context!==context||from.actorId!==actorId||from.visit!==visit||
+           from.body!==body||from.member!==member||from.frame>frame||frame-from.frame>1||
+           tick-from.tick!==frame-from.frame)return null;
+      }
+      if(!retreatSweep(p,from??p))return null;
+      const atCenter=([x,y]:readonly [number,number])=>Math.floor(p.x)===x&&Math.floor(p.y)===y&&
+        Math.abs(p.x-x-.5)<=.25&&Math.abs(p.y-y-.5)<=.25;
+      const destination:OriginalSaltRetreatFoot['destination']=atCenter(SALT_TIDE_NODES.highBank)?'high-bank':
+        atCenter(SALT_T4_REFUGE)?'west-refuge':null;
+      const now=position(s);
+      if(!now||now.x!==p.x||now.y!==p.y||now.z!==p.z||world.frame!==frame||seenFrame!==frame||
+         state.meta.tick!==tick||retreatEncounter!==context||!live()||!originalSaltT4GroundedBody(world,body)||
+         !retreatSweep(now,from??now)||!exactRoom())return null;
+      const out=Object.freeze({context,actorId,visit,body,member,frame,tick,x:p.x,y:p.y,z:p.z,inArena,destination});
+      issuedRetreatFeet.add(out);
+      return out;
+    }catch{return null;}
   }
 
   // Only the already-selected owner's existing T4 read. A route is a
@@ -379,7 +462,7 @@ export function bindSaltT4Encounter<S extends object>(
             retreat?.westRefuge.status==='dry-center-route'?'本帧未核通原高岸脚，但已核到原西侧避难脚的中心线；敌招另计。':
               '本帧未核到原高岸或西侧避难脚的通畅中心线；勿按旧牌假定退路畅通。')});
     },
-    challenge,crankOwn:crank,attackKeeper:attack,attackWildlife,afterActualFrame,
+    challenge,crankOwn:crank,attackKeeper:attack,attackWildlife,afterActualFrame,originalRetreatFoot,
     deliveredWarning(s:S,cue:LocalLaneCue):boolean{
       const p=atFrame(s,'deliver');
       return p!==null&&arena(p)&&live()&&phase==='warning'&&clock.delivered(world.frame,cue);
