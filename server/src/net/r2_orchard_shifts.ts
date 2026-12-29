@@ -1,6 +1,7 @@
 /** Optional first-day appointments. Only physical attendance is reported.
  * Nothing here selects a player's fixed step, moves grain or opens a mill. */
 import { pinOrchardFoot } from './r2_orchard_foot.ts';
+import type { SqlConnection } from '../db/driver.sqlite.ts';
 import { TICK_HZ } from '../../../shared/types/physics.ts';
 import { CHUNK_W } from '../world/chunk.ts';
 import { ORCHARD_CHAPTER, ORCHARD_MAP, ORCHARD_NODES, ORCHARD_SITES,
@@ -12,6 +13,7 @@ import type { R2NativeResidentRoomScope } from '../npc/r2_native_resident_room_s
 import { createR2ResidentRoleRegistry, type R2ResidentRoleKey } from '../npc/r2_resident_role_registry.ts';
 import { mountR2ResidentRoles, type R2ResidentScene } from '../npc/r2_resident_role_runtime.ts';
 import type { OrchardObservationHost } from './r2_orchard_terraces.ts';
+import type { pinOriginalOrchardColdResidents } from './r2_orchard_cold_resident_scope.ts';
 
 export const ORCHARD_DAY_SHIFTS='orchard-day-shifts@1';
 const hezi='r2-orchard-hezi',laojiang='r2-orchard-laojiang',ferryman='r2-orchard-ferryman';
@@ -27,8 +29,26 @@ const role=(desk:Desk):R2ResidentRoleKey=>`orchard-valley:${plans[desk].id}`;
 const scales:OrchardCell=[11,8];
 const waiting=(reason:string)=>Object.freeze({status:'waiting' as const,reason});
 
+/** Exact original appointed-role rows, not current physical attendance. */
+export function readOriginalOrchardAppointmentRows(db:SqlConnection,scope:R2NativeResidentRoomScope,frame:number){
+  try{
+    const raw=db.all('SELECT * FROM main.r2_resident_role_journal_v1 ORDER BY role_key COLLATE BINARY LIMIT 5',[]);
+    const clock=Math.floor(frame*1000/TICK_HZ), issued=raw[0]?.issued_at;
+    const known=Number.isSafeInteger(frame)&&frame>=0&&raw.length===desks.length&&typeof issued==='number'&&
+      Number.isSafeInteger(issued)&&Number.isSafeInteger(clock)&&issued>=0&&issued<=clock&&desks.every(d=>{
+      const rows=raw.filter(r=>r.role_key===role(d)), r=rows[0];
+      return rows.length===1&&r?.world_namespace===scope.worldNamespace&&r.content_revision===scope.contentRevision&&
+        r.world_save===scope.worldSaveId&&r.save_epoch===scope.saveEpoch&&r.region_key===ORCHARD_CHAPTER&&
+        r.map_version===ORCHARD_MAP&&r.room_id===scope.roomId&&r.revision===1&&r.issued_at===issued&&
+        r.kind==='appoint'&&r.subject===plans[d].person&&r.holder===plans[d].person&&
+        r.delegate===null&&r.delegate_instance===null&&r.until_ms===null;
+    });
+    return known?raw:null;
+  }catch{return null;}
+}
+
 export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2NativeResidentRoomScope,
-    dry:(x:number,y:number)=>boolean){
+    dry:(x:number,y:number)=>boolean,cold?:NonNullable<ReturnType<typeof pinOriginalOrchardColdResidents>>){
   const {db,world:w,installation}=host,{grid,fluid,physics}=w;
   const sameGround=()=>w.grid===grid&&w.fluid===fluid&&w.physics===physics;
   const index=(x:number,y:number)=>fluid.index(x,y);
@@ -36,7 +56,9 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
     const cx=Math.floor(x/CHUNK_W),cy=Math.floor(y/CHUNK_W),chunk=grid.getChunk(cx,cy);
     if(!chunk)throw Error('Missing Orchard station');
     const original=chunk.watchObject(x%CHUNK_W,y%CHUNK_W,obj);
-    return ()=>w.grid===grid&&grid.getChunk(cx,cy)===chunk&&original()&&w.fluid.amountAt(x,y)===0;
+    if(cold&&!cold.originalPacked(x,y))throw Error('Wrong original cold Orchard station');
+    return ()=>w.grid===grid&&grid.getChunk(cx,cy)===chunk&&original()&&w.fluid.amountAt(x,y)===0&&
+      (!cold||cold.originalPacked(x,y));
   }));
   function assignment(id:string):Desk|'scales'|null {
     if(w.isNightNow())return null;
@@ -49,15 +71,15 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
   // A later matching floor outside that original graph never becomes a new
   // staff route. Inside it a current dry detour may replace a blocked route.
   const neighbours=(x:number,y:number):OrchardCell[]=>[[x,y-1],[x-1,y],[x+1,y],[x,y+1]];
-  function reversePath(goal:OrchardCell,inside?:(x:number,y:number)=>boolean){
+  function reversePath(goal:OrchardCell,inside?:(x:number,y:number)=>boolean,walkable=dry){
     const path=new Map<number,OrchardCell>();
-    if(!dry(...goal)||inside?.(...goal)===false)return path;
+    if(!walkable(...goal)||inside?.(...goal)===false)return path;
     const queue:OrchardCell[]=[goal];
     path.set(index(...goal),goal);
     for(let i=0;i<queue.length;i++){
       const point=queue[i]!;
       for(const next of neighbours(...point)){
-        if(!dry(...next)||inside?.(...next)===false||path.has(index(...next)))continue;
+        if(!walkable(...next)||inside?.(...next)===false||path.has(index(...next)))continue;
         path.set(index(...next),point);
         queue.push(next);
       }
@@ -66,7 +88,9 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
   }
   const originalPaths=new Map<OrchardCell,ReadonlyMap<number,OrchardCell>>();
   for(const goal of [...desks.map(d=>plans[d].at),scales]){
-    const path=reversePath(goal);
+    // Cold water or a blocked foot may delay work but cannot redefine the
+    // previously authored graph or bring newly matching floors into it.
+    const path=reversePath(goal,undefined,cold?.originalDry??dry);
     if(!path.has(index(...ORCHARD_NODES.gate)))throw Error('Unreachable original Orchard shift');
     originalPaths.set(goal,path);
   }
@@ -124,6 +148,11 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
     },
   };
 
+  function originalColdAppointments(){
+    return cold!==undefined&&readOriginalOrchardAppointmentRows(db,scope,w.frame)!==null;
+  }
+  const committedColdShiftBoot=()=>cold?.boot()===true&&originalColdAppointments()&&cold.boot();
+
   function mount(store:LivingWorldStore,live:NpcLive,current:()=>boolean,
       visible:(s:S,id:string,x:number,y:number,root?:object)=>boolean,ownsJRoot?: (root:object)=>boolean,
       ownsMillRoot?: (root:object,side:'west'|'east')=>boolean,
@@ -134,7 +163,10 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
       anchorId:d,at:plans[d].at,board:null,
       fixed:[{stepKey:d==='ferry'?'orchard-valley:first-mill-load':'orchard-valley:stage-two-loads',boardGuidance:false}],
     })));
-    let installing=true;
+    const observed=cold?.total();
+    if(cold&&(typeof observed!=='number'||!Number.isSafeInteger(observed)||observed<0||!committedColdShiftBoot()))
+      throw Error('Unknown committed original Orchard appointments');
+    let installing=cold===undefined;
     const roles=mountR2ResidentRoles<Desk,never>(db,scene,w,registry,{
       opened:()=>current()?{db,world:w,scene,nowMs:Math.floor(w.frame*1000/TICK_HZ)}:null,
       residentStore:()=>({db,live,store}),
@@ -151,18 +183,24 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
           now.frame-a.frame<TICK_HZ/NPC_LIVE_TICK_HZ&&dry(plans[a.desk].at[0],plans[a.desk].at[1])&&
           pins[desks.indexOf(a.desk)]!.every(pin=>pin());
       },
-    });
-    // One first-shift authorization, no public appointment command. No
-    // partial opening if a single journal row cannot be confirmed.
-    db.transaction(()=>{
-      for(const d of desks){
-        const result=roles.record(d);
-        if(result.status!=='role-change-recorded'||result.revision!==1||db.isTransactionActive?.()!==true)
-          throw Error('Orchard shift appointment failed');
-      }
-    });
+    },cold===undefined?undefined:committedColdShiftBoot);
+    if(cold===undefined){
+      // One first-shift authorization, no public appointment command. No
+      // partial opening if a single journal row cannot be confirmed.
+      db.transaction(()=>{
+        for(const d of desks){
+          const result=roles.record(d);
+          if(result.status!=='role-change-recorded'||result.revision!==1||db.isTransactionActive?.()!==true)
+            throw Error('Orchard shift appointment failed');
+        }
+      });
+    }
     installing=false;
-    if(db.isTransactionActive?.()!==false||!current())throw Error('Unconfirmed Orchard shifts');
+    if(db.isTransactionActive?.()!==false||!current()||
+        (cold&&(!committedColdShiftBoot()||cold.total()!==observed))){
+      if(cold)roles.retireInstance();
+      throw Error('Unconfirmed Orchard shifts');
+    }
     function inspect(s:S,desk:Desk,root?:object,
         expectedListener?:Readonly<{actorId:string;visit:number}>){
       const permitted=()=>root===undefined?db.isTransactionActive?.()===false:db.isTransactionActive?.()===true&&
@@ -171,8 +209,10 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
       try{
         if(!permitted()||!current())return waiting('unavailable');
         const a=host.current(s),frame=w.frame;
-        if(!a||(expectedListener&&(a.actorId!==expectedListener.actorId||a.visit!==expectedListener.visit)))
+        if(!a||(cold&&a.actorId!==cold.ownerId)||
+           (expectedListener&&(a.actorId!==expectedListener.actorId||a.visit!==expectedListener.visit)))
           return waiting('no-current-visit');
+        if(cold&&!originalColdAppointments())return waiting('unavailable');
         const person=plans[desk].person,foot=ORCHARD_NODES[desk],p=w.playerPosition(a.actorId);
         const grounded=pinOrchardFoot(w,a.actorId,foot);
         if(!grounded||!p||p.z!==0||Math.floor(p.x)!==foot[0]||Math.floor(p.y)!==foot[1])return waiting('visit-original-desk');
@@ -187,8 +227,8 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
           return waiting('no-verified-attendance');
         const b=host.current(s);
         if(b?.actorId!==a.actorId||b.visit!==a.visit||!current()||frame!==w.frame||
-           !pins[desks.indexOf(desk)]!.every(pin=>pin())||!permitted()||!grounded())
-          return waiting('station-changed');
+           !pins[desks.indexOf(desk)]!.every(pin=>pin())||!permitted()||!grounded()||
+           (cold&&!originalColdAppointments()))return waiting('station-changed');
         return Object.freeze({status:'on-duty' as const,desk,role:role(desk),visit:a.visit,...witness});
       }catch{return waiting('unavailable');}
     }
@@ -210,5 +250,5 @@ export function orchardShiftRoutes<S>(host:OrchardObservationHost<S>,scope:R2Nat
       east:(s:S)=>inspect(s,'east'),ferry:(s:S)=>inspect(s,'ferry'),
     })};
   }
-  return {path,mount};
+  return {path,mount,committedColdShiftBoot,originalColdAppointments};
 }

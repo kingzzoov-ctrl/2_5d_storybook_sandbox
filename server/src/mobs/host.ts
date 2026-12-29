@@ -64,6 +64,7 @@ import {
   BOAR_SELF_STUN_SEC,
   PangolinAi,
   PANGOLIN_STUN_SEC,
+  PANGOLIN_ROLL_SPEED,
   LavaElemAi,
 } from './behaviors.ts';
 import { MobFsmState, MobBehavior, type MobDef } from '../../../shared/types/entities.ts';
@@ -113,6 +114,10 @@ export interface MobHostWorld {
   /** Observation of one already resolved generic swing during an exact old
    * stock Pangolin stun turn. The world decides whether it is the selected original life. */
   noteOriginalNativePangolinStunFallback?(life:MobRuntime,warn:WarnGeom):void;
+  /** Only the first interior solid wall in the original dry native roll. */
+  confirmOriginalNativePangolinInteriorWall?(life:MobRuntime,sample:Readonly<{
+    x0:number;y0:number;x1:number;y1:number;px:number;py:number;wx:number;wy:number;target:WorldPlayer;
+  }>):boolean;
   /** Observation only of the stock Boar's actual positive self-stun branch,
    * after its old higher-priority charge cooldown has already elapsed. */
   noteOriginalNativeBoarStunFallback?(life:MobRuntime,warn:WarnGeom):void;
@@ -609,6 +614,10 @@ export class MobHost implements MobWorld {
           ? this.world.prepareOriginalNativeSlimeBerryTurn?.(rt) ?? null : null;
         const boarIntermediateWall = speciesTick && keepBoarChargeOrigin && dt===MOB_AI_DT_SEC
           ? this.originalNativeBoarIntermediateWallProbe(rt,px0,py0,dt) : undefined;
+        const pangolinInteriorWall=speciesTick&&dt===MOB_AI_DT_SEC&&ai instanceof PangolinAi&&
+          ai.tick===PangolinAi.prototype.tick&&!fsmMoved&&baseX===px0&&baseY===py0&&
+          this.world.confirmOriginalNativePangolinInteriorWall!==undefined
+          ? this.originalNativePangolinInteriorWallProbe(rt,px0,py0,dt) : undefined;
         const pangolinStunBefore=speciesTick&&dt===MOB_AI_DT_SEC&&ai instanceof PangolinAi&&
           ai.tick===PangolinAi.prototype.tick&&Number.isFinite(rt.mem.stunSec)&&
           rt.mem.stunSec>0&&rt.mem.stunSec<=PANGOLIN_STUN_SEC?rt.mem.stunSec:null;
@@ -632,7 +641,8 @@ export class MobHost implements MobWorld {
         try{
           warns = speciesTick ? ((berryTurn !== null && ai instanceof SlimeAi
             ? ai.tick(rt, this, dt, berryTurn.offer) : boarIntermediateWall !== undefined && ai instanceof BoarAi
-            ? ai.tick(rt, this, dt, boarIntermediateWall) : ai.tick(rt, this, dt)) ?? []) : [];
+            ? ai.tick(rt, this, dt, boarIntermediateWall) : pangolinInteriorWall!==undefined&&ai instanceof PangolinAi
+            ? ai.tick(rt,this,dt,pangolinInteriorWall) : ai.tick(rt, this, dt)) ?? []) : [];
         }finally{this.originalNativeLavaCharTurn=previousLavaCharTurn;}
         /* AI 是否写了位置?用「与 FSM 落点是否不同」判定,容差 1e-6 防浮点噪声。 */
         const aiWrote = Math.abs(rt.x - baseX) > 1e-6 || Math.abs(rt.y - baseY) > 1e-6;
@@ -863,7 +873,12 @@ export class MobHost implements MobWorld {
       return m.ai.onDamage(m.rt, this, amount, kind, fromDeg);
     } catch (err) {
       this.totals.errors += 1;
-      return { hpLoss: 0, blocked: false, blockedRatio: 0, reflectHearts: 0, errors: [(err as Error).message] } as unknown as DamageResult;
+      // 攻击结算要展开 events。异常也给空事件表，保留错误标志，不能作为一次有效命中。
+      const failure: DamageResult & { errors: string[] } = {
+        hpLoss: 0, blocked: false, blockedRatio: 0, reflectHearts: 0, events: [],
+        errors: [err instanceof Error ? err.message : 'onDamage failed'],
+      };
+      return failure;
     } finally {
       this.currentSource = prevSource;
     }
@@ -988,6 +1003,35 @@ export class MobHost implements MobWorld {
         const x=x0+(x1-x0)*t,y=y0+(y1-y0)*t;
         return this.probe(x,y)?Object.freeze({x,y}):null;
       }catch{return null;}
+    };
+  }
+
+  /** The old exact roll from the unchanged base origin. The first blocked
+   * sample of the existing sweep must be interior and a real solid wall,
+   * not a wall behind an earlier cliff/water obstruction. */
+  private originalNativePangolinInteriorWallProbe(rt:MobRuntime,originX:number,originY:number,dt:number){
+    const step=PANGOLIN_ROLL_SPEED*dt;
+    const inOriginalWorld=(x:number,y:number)=>Number.isFinite(x)&&Number.isFinite(y)&&
+      x>=0&&y>=0&&x<512&&y<512;
+    return (x0:number,y0:number,x1:number,y1:number,target:WorldPlayer):boolean=>{
+      try{
+        if(this.currentSource!==rt.id||this.runtimeOf!==MobHost.prototype.runtimeOf||this.runtimeOf(rt.id)!==rt||
+            this.sweepClampT!==MobHost.prototype.sweepClampT||this.probe!==MobHost.prototype.probe||
+            !rt.alive||rt.fsm.homing||rt.x!==x0||rt.y!==y0||x0!==originX||y0!==originY||
+            rt.mem.rolling!==1||rt.mem.speed!==PANGOLIN_ROLL_SPEED||!Number.isFinite(rt.mem.stunSec??0)||
+            (rt.mem.stunSec??0)>0||!inOriginalWorld(x0,y0)||!inOriginalWorld(x1,y1)||
+            this.probe(x1,y1))return false;
+        const dist=Math.hypot(x1-x0,y1-y0);
+        if(!Number.isFinite(dist)||Math.abs(dist-step)>1e-6||dist<=PROBE_SWEEP_STEP)return false;
+        const steps=Math.ceil(dist/PROBE_SWEEP_STEP),free=this.sweepClampT(x0,y0,x1,y1);
+        if(!Number.isSafeInteger(steps)||steps<2||!Number.isFinite(free)||free<0||free>=1)return false;
+        const i=Math.round(free*steps);
+        if(i<0||i+1>=steps||free!==i/steps)return false;
+        const t=(i+1)/steps,px=x0+(x1-x0)*free,py=y0+(y1-y0)*free,
+          wx=x0+(x1-x0)*t,wy=y0+(y1-y0)*t;
+        return this.probe(wx,wy)&&
+          this.world.confirmOriginalNativePangolinInteriorWall?.(rt,Object.freeze({x0,y0,x1,y1,px,py,wx,wy,target}))===true;
+      }catch{return false;}
     };
   }
 

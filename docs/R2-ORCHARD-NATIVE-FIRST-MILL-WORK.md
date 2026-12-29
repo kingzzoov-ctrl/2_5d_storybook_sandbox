@@ -13,6 +13,21 @@
 
 ## Boundaries
 
+### 实磨与交托的同号重试
+
+[两侧实磨](../server/src/net/r2_orchard_native_mill_product.ts)与 [K 本地交托](../server/src/net/r2_orchard_native_k_custody.ts)在事务中先查原请求，再按需读背包。私档校验上下文和库存读数各用各的变量。旧实现把两者都叫 `cold`，在库存初始化之前读旧单会抛错，外层捕获后只报不可用。
+
+集中联验时在同一私档记录玩家、访次、J 分签号、磨侧、各动作原号、背包、转轴、交托行和回执来源。每个动作独立重送，不复用其他动作的号码。
+
+| 场景 | 要核对的结果 |
+| --- | --- |
+| 同一侧普通实磨或 K 交托已发布，再送相同原号和相同 J | 读回各自的原回执。背包、轴、交托与留种均不变，不把旧回执充作本帧新付第二磨 |
+| 原号换 J 或换磨侧 | 拒绝冲突，不能按新单再扣发 |
+| [原生终存](../server/src/net/r2_orchard_mill_inventory_scope.ts)后冷重开 | 原始行与恢复证据一致才读回，保留 `own-closed-cut` 来源。无证据不补账 |
+| 结果待核或仍持有未发布事务 | 走[原单恢复](#confirmed-stroke-after-disconnection)，不要以客户端重发代替核账 |
+
+[本地手机装配](../server/src/net/r2_original_orchard_private_composer.ts)仍使用专档的原接口，[页面读取](../server/src/net/r2_original_orchard_private_service.ts)需要当前档案与本人账户。这里不授予运输或普通入场权限。
+
 ### 河原本人撤单与重签
 
 以下为 [#845 的独立新私档](R2-STEPS-STORY.md#r2-que-04)。[个人章登记表](../server/src/quests/r2_orchard_first_chapter.ts)在装配时新建 `r2_orchard_own_first_chapter_v2`。每个访次仍是四段，第三段允许追加修订。本段仍是原四段规则，下节明选新私档亦沿用。旧档不迁移，普通首磨与旧独立 K 不读取这张表。以下是待联验的操作顺序。

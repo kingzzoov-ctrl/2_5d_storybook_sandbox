@@ -46,6 +46,8 @@ import {
 } from '../../../shared/world/passable.ts';
 import { unpackTile, OBJ_MASK, OBJ_SHIFT, type WireColor, type TileFields } from '../../../shared/types/tile.ts';
 import { ORIGINAL_TOAST_OVEN } from '../../../shared/net/original_toast_oven.ts';
+import type { OrchardCropColdCell } from '../net/r2_orchard_private_crop_checkpoint.ts';
+import { ORCHARD_PLOTS } from '../world/chapters/orchard_valley_scene.ts';
 import { WorldGrid } from '../world/grid.ts';
 /* ★ WS-FND-164:`encodeRoofRle` / `decodeRoofRle` 是屋顶旁路层的**唯一**编解码器
    (屋顶不在 32 位单元里 ⇒ 它必须与地形分开存,见 `db/schema_world_persistence.sql`)。
@@ -57,6 +59,7 @@ import { Chunk, CHUNK_W, chunkKey, encodeRoofRle, decodeRoofRle, floorSlotOfId, 
    ⇒ 世界只在**一个**地方调它们(`systems/wiring.ts` 的薄封装),见那边的文件头。 */
 import {
   createRoomSystemsState,
+  CROP_MATURE_DAYS,
   plantCrop as plantCropIn,
   growCrops,
   settleRanchOnce,
@@ -330,7 +333,7 @@ import { VitalsSystem, resolveStrikes, collectEventStrikes, collectEventBlinds, 
    (`docs/DAMAGE-LOOP.md` D2),因为这条判定在仓库里**根本不存在**。 */
 import { losBlocked } from '../world/vision.ts';
 import type { GroundItem, GroundItemTarget, WorldPlayer, DamageResult, MobRuntime } from '../mobs/behaviors.ts';
-import { DamageKind,BOAR_WINDUP_SEC,BOAR_CHARGE_TILES,GINGER_ESCAPE_SEC,LAVA_BURN_RADIUS,originalCrabPinchSerial } from '../mobs/behaviors.ts';
+import { DamageKind,BOAR_WINDUP_SEC,BOAR_CHARGE_TILES,GINGER_ESCAPE_SEC,LAVA_BURN_RADIUS,PANGOLIN_ROLL_SPEED,originalCrabPinchSerial } from '../mobs/behaviors.ts';
 import { ORIGINAL_VALLEY_CRAB_PINCH as VALLEY_PINCH,type OriginalValleyCrabRing }
   from '../../../shared/content/ordinary_valley_crab_pinch.ts';
 /* 玩家 → 生物 方向的伤害管线(task-33 接线)。
@@ -713,6 +716,11 @@ export interface MaterialApi {
   nativeAt?(x: number, y: number): boolean;
 }
 
+
+/** Exact native frame, original day phase and weather of a selected Orchard. */
+export type OriginalOrchardPersonalFullClock = Readonly<{
+  frame: number; hour: number; dayIndex: number; dayFraction: number; weather: Weather;
+}>;
 
 /** 单个模拟实例的构造参数。 */
 export interface WorldSimOptions {
@@ -2490,6 +2498,7 @@ export class WorldSim {
       keepOriginalNativeBoarWindupOrigin:life=>this.keepOriginalNativeBoarWindupOrigin(life),
       keepOriginalNativeBoarChargeOrigin:life=>this.keepOriginalNativeBoarChargeOrigin(life),
       noteOriginalNativePangolinStunFallback:(life,w)=>this.noteOriginalNativePangolinStunFallback(life,w),
+      confirmOriginalNativePangolinInteriorWall:(life,sample)=>this.confirmOriginalNativePangolinInteriorWall(life,sample),
       noteOriginalNativeBoarStunFallback:(life,w)=>this.noteOriginalNativeBoarStunFallback(life,w),
       noteOriginalNativeMimicDisguiseFallback:(life,w)=>this.noteOriginalNativeMimicDisguiseFallback(life,w),
       writeOriginalNativeLavaCharFloor:(life,x,y)=>this.writeOriginalNativeLavaCharFloor(life,x,y),
@@ -4014,12 +4023,13 @@ export class WorldSim {
    * 真值来源是 **`VitalsSystem.downed`**(见下方闸 0b 的实现处注释:
    * 为什么不是 `DownedState`)。
    *
-   * @returns `hit === null` 且 `outcome === 'OK'` = 没有这只生物(不静默造伤害);
+   * @returns `hit === null`、`outcome === 'OK'` 且 `rejected === null` 才表示无有效目标。
+   *          `rejected === 'INTERNAL'` 表示即时受击全部异常，未确认命中。
    *          `outcome === 'OUT_OF_AOI'` = **未结算**(目标不在活跃区,或被闸拒绝 ——
    *          是哪种看 `rejected`);
    *          `rejected` = 显式拒绝的理由(`null` = 未被拒绝),取值:
    *          `NOT_A_PLAYER` / `DOWNED` / `STUNNED` / `TRAPPED` /
-   *          `LOS_BLOCKED`(隔墙,与 PvP / 生物→玩家同一条射线)/ `OUT_OF_AOI` / `BOSS_NO_SKILL`。
+   *          `LOS_BLOCKED`(隔墙,与 PvP / 生物→玩家同一条射线)/ `OUT_OF_AOI` / `NO_SKILL` / `BOSS_NO_SKILL` / `INTERNAL`。
    *          ★ WS-FND-225:`mobId` 是在场的 Boss(`boss_*`,或快照里下行的 `boss:boss_*`)⇒ 转给
    *          `attackBossAuthorized`:同样的 AOI / 视线闸、同一条八步公式,伤害落在 Boss 的护盾与血条上。
    *
@@ -4074,7 +4084,7 @@ export class WorldSim {
      *   (那是「打不到」,这里是「没得放」),也不能静默退回普攻
      *   (客户端会以为技能生效了)。
      */
-    rejected: 'NOT_A_PLAYER' | 'DOWNED' | 'STUNNED' | 'TRAPPED' | 'LOS_BLOCKED' | 'NO_SKILL' | 'BOSS_NO_SKILL' | 'OUT_OF_AOI' | null;
+    rejected: 'NOT_A_PLAYER' | 'DOWNED' | 'STUNNED' | 'TRAPPED' | 'LOS_BLOCKED' | 'NO_SKILL' | 'BOSS_NO_SKILL' | 'OUT_OF_AOI' | 'INTERNAL' | null;
   } {
     /* 闸 0:`playerId` 必须是**登记过的玩家**,不是生物。
        否则攻击者可用一只生物当「玩家」去打另一只(它同样在
@@ -4209,6 +4219,8 @@ export class WorldSim {
       ...(opts.useSkill !== true && this.collisionOn && this.nativeObjAt !== null &&
         ordinaryV1BasicWhiffGuardWorlds.has(this) ? { [ordinaryV1BasicWhiffGuard]: true as const } : {}),
     });
+    // 未完成任何一次即时受击时，不能向房间报告成功或提交连击。合法格挡仍然算结算。
+    if (hit?.impactFailed) return { outcome: 'OK', hit: null, rejected: 'INTERNAL' };
     if (hit !== null && !hit.result.outOfReach && !hit.result.dodged && hit.segments > 0) {
       this.combos.set(playerId, combo.state);
     }
@@ -4581,6 +4593,8 @@ export class WorldSim {
     tickScheduleSec: readonly number[];
     /** 本次调用**没有**结算、已排进世界时钟的剩余段数(见 `tickSkillCasts`)。 */
     pendingTicks: number;
+    /** 本次即时受击只得到了宿主错误。与正常的零伤害、前摇、格挡区分。 */
+    impactFailed?: true;
   } | null {
     const rt = this.mobHost.runtimeOf(mobId);
     if (rt === null) return null;
@@ -4673,7 +4687,7 @@ export class WorldSim {
      * 玩家自己的朝向是另一个意思,服务端也没有给玩家刚体写它的地方(读出来是 0),拿它顶替会让正面减伤与站位脱钩。
      * 两者重叠时没有方位可言,按正面算(与发条骑士的站位算法一致)。 */
     const striker = this.physics.bodies.get(playerId);
-    const fromDeg = opts.fromDeg ?? (striker === undefined ? this.facingOf(playerId)
+    const fromDeg = opts.fromDeg ?? (striker === undefined ? 0
       : striker.x === rt.x && striker.y === rt.y ? rt.facingDeg : angleToDeg(rt.x, rt.y, striker.x, striker.y));
 
     /* ★ 第七轮 P2:**倍率为 0 的辅助技不落伤害**。
@@ -4758,6 +4772,7 @@ export class WorldSim {
       {runtime:rt,body:this.physics.bodies.get(mobId)??null,grid:this.grid,physics:this.physics,host:this.mobHost}:undefined;
     let result: PipelineDamageResult | null = null;
     let rawLossSum = 0;
+    let failedImpact = false, completedImpact = false;
     let totalDamage = 0;
     const events: string[] = [];
     for (let seg = 0; seg < dueCount; seg += 1) {
@@ -4780,10 +4795,20 @@ export class WorldSim {
       const ai = capture !== undefined && !r.outOfReach && !r.dodged && r.finalDamage > 0
         ? this.damageMob(mobId, r.finalDamage, kind, impactFromDeg, capture)
         : this.damageMob(mobId, r.finalDamage, kind, impactFromDeg);
+      if (ai !== null && 'errors' in ai) {
+        failedImpact = true;
+        totalDamage -= r.finalDamage;
+        continue;
+      }
+      if (ai !== null) completedImpact = true;
       rawLossSum += ai?.hpLoss ?? 0;
       if (ai !== null) events.push(...ai.events);
       /* 技能的控制效果(712/714 眩晕、719/723 冻结、204 震晕)按段施加。 */
       if (skill !== null && (ai?.hpLoss ?? 0) > 0) this.applySkillControl(rt, skill);
+    }
+    if (result !== null && failedImpact && !completedImpact) {
+      return { result, hpLoss: 0, events: [], segments: 0, totalDamage: 0,
+        tickScheduleSec: [], pendingTicks: 0, impactFailed: true };
     }
     const hpLoss = Math.max(0, Math.min(rawLossSum, hpBefore));
     /* ★ 第七轮 P2:剩下的段进世界时钟(`tickSkillCasts` 逐帧取到期段),
@@ -5108,10 +5133,10 @@ export class WorldSim {
     return this.profiles.get(playerId)?.wearing ?? [];
   }
 
-  /** 取玩家朝向(度)。 */
-  private facingOf(playerId: string): number {
-    const b = this.physics.bodies.get(playerId);
-    return b?.facingDeg ?? 0;
+  /** 取玩家朝向(度)。原生刚体只存位置，沿用 0。若扩展刚体提供朝向，只接收有限数。 */
+  private facingOf(b: DynamicBody): number {
+    const angle = 'facingDeg' in b ? b.facingDeg : undefined;
+    return typeof angle === 'number' && Number.isFinite(angle) ? angle : 0;
   }
 
   /** 玩家与生物的平面距离(格)。任一方不存在时返回 `Infinity`。 */
@@ -6159,7 +6184,7 @@ export class WorldSim {
       x: b.x,
       y: b.y,
       z: b.z,
-      facingDeg: b.facingDeg ?? 0,
+      facingDeg: this.facingOf(b),
       afk: this.afkPlayers.has(id),
       heldItem: prof.heldItem,
       wearing: prof.wearing,
@@ -9704,6 +9729,60 @@ export class WorldSim {
    * 由调用方记录/断言 —— 重放窗口在这种情形下是开的,这件事必须看得见。
    */
 
+  /** Internal constructor of the new selected private terrain only. The
+   * clock controls are born with this one new World, never obtained for an
+   * existing or ordinary World. The selecting native file retains them
+   * and supplies no raw clock setter on the World or player interface. */
+  static createOriginalOrchardPersonalFullWorld(roomId: string) {
+    if (!/^r2:orchard:[A-Za-z0-9._-]{1,88}$/.test(roomId)) throw Error('Invalid original Orchard native room');
+    const inside = (x: number, y: number) => x >= 0 && x < 48 && y >= 0 && y < 30;
+    const world = new WorldSim({
+      sizeCells: 48, roomId, seed: 743, collision: true, mobs: false, wiring: false,
+      camps: [], altars: [], archiveSink: null, regionAt: (x, y) => inside(x, y) ? 'orchard-valley' : null,
+      biomeAt: (x, y) => inside(x, y) ? 'VALLEY' : null, allowFluidAdvance: () => false,
+    });
+    let restored = false, cropsRestored = false;
+    const read = (): OriginalOrchardPersonalFullClock | null => {
+      if (world.roomId !== roomId || world.sizeCells !== 48 || world.worldSeed !== 743 || !world.terrainCollision) return null;
+      const frame = world.frameCount, hour = world.hourOfDay(), dayIndex = world.roomDayIndex;
+      const dayFraction = world.dayFraction, weather = world.weatherNow;
+      if (!Number.isSafeInteger(frame) || frame < 0 || !Number.isSafeInteger(dayIndex) || dayIndex < 0 ||
+          !Number.isFinite(hour) || hour < 0 || hour >= 24 ||
+          !Number.isFinite(dayFraction) || dayFraction < 0 || dayFraction >= 1 || Object.is(dayFraction, -0) ||
+          (weather !== 'CLEAR' && weather !== 'RAIN' && weather !== 'STORM')) return null;
+      return Object.freeze({ frame, hour, dayIndex, dayFraction, weather });
+    };
+    return Object.freeze({
+      world, read, restored: () => restored, cropsRestored: () => cropsRestored,
+      // Only this birth controller can restore the genuine selected crop cut.
+      // File A holds it privately; no raw token or public World setter.
+      restoreCrops: (cells: readonly OrchardCropColdCell[]) => {
+        if (!restored || cropsRestored || world.playerCount !== 1 || !read()) return null;
+        const result = world.#restoreSelectedOriginalOrchardCrops(cells);
+        if (result === null) return null;
+        cropsRestored = true;
+        return result;
+      },
+      // Native v5 and v4 must already have restored the exact real frame
+      // and day. This does not tick, assign a day, or grant any other work.
+      restoreSelected:(saved: OriginalOrchardPersonalFullClock) => {
+        const found = read();
+        if (restored || !found || world.playerCount !== 0 || world.physics.bodies.size !== 0 ||
+            found.dayFraction !== 0 || saved.frame !== found.frame || saved.hour !== found.hour ||
+            saved.dayIndex !== found.dayIndex ||
+            (saved.weather !== 'CLEAR' && saved.weather !== 'RAIN' && saved.weather !== 'STORM') ||
+            !Number.isFinite(saved.dayFraction) || saved.dayFraction < 0 || saved.dayFraction >= 1 ||
+            Object.is(saved.dayFraction, -0)) return false;
+        // Republish only the two values in the genuine selected terminal
+        // section. Neither a weather action nor offline growth is invoked.
+        world.dayFraction = saved.dayFraction;
+        world.weatherNow = saved.weather;
+        restored = true;
+        return true;
+      },
+    });
+  }
+
   /** 导出房间系统台账快照(落库形状;saveToDb 用它,判据也可以直接读它)。 */
   exportRoomSystemsSnapshot(): RoomSystemsSnapshot {
     return {
@@ -11290,6 +11369,71 @@ export class WorldSim {
       c.id.startsWith('camp_valley_')&&c.x===life.anchorX&&c.y===life.anchorY);
     const occupied=index<0?undefined:this.campSeats[index]?.filter(s=>s.id===life.id);
     return occupied?.length===1&&occupied[0]?.mobId===life.def.id;
+  }
+
+  /** Positively identify only the old roll's first interior built wall in
+   * this native Oasis camp. A dry same-level loaded page excludes a prior
+   * non-wall obstruction; actual movement remains the existing host sweep. */
+  private confirmOriginalNativePangolinInteriorWall(life:MobRuntime,
+      sample:Parameters<NonNullable<MobHostWorld['confirmOriginalNativePangolinInteriorWall']>>[1]):boolean{
+    try{
+      const {grid,fluid,mobHost,physics,campList,campSeats,aoi,frameCount:frame}=this,window=this.originalNativeSlimeBerryFrame;
+      const {x0,y0,x1,y1,px,py,wx,wy,target}=sample;
+      if(!window||window.frame!==frame||window.grid!==grid||window.physics!==physics||window.host!==mobHost||
+          originalOrdinarySpawnLightGrids.get(this)!==grid||!this.isOriginalNativeSlimeBerryWorld()||
+          Object.getPrototypeOf(this)!==WorldSim.prototype||Object.getPrototypeOf(mobHost)!==MobHost.prototype||
+          mobHost.runtimeOf!==MobHost.prototype.runtimeOf||mobHost.tickMobs!==MobHost.prototype.tickMobs||
+          Object.getPrototypeOf(grid)!==WorldGrid.prototype||grid.getChunk!==WorldGrid.prototype.getChunk||
+          grid.cellAt!==WorldGrid.prototype.cellAt||grid.objIdAt!==WorldGrid.prototype.objIdAt||
+          grid.isSolidAt!==WorldGrid.prototype.isSolidAt||Object.getPrototypeOf(fluid)!==FluidField.prototype||
+          fluid.amountAt!==FluidField.prototype.amountAt||
+          !Number.isSafeInteger(frame)||frame<0||!tickDueAtRate(frame,MOB_AI_RATE_HZ)||
+          !campList||campSeats.length!==campList.length||life.def.id!=='mob_pangolin'||
+          life.def.biome!=='OASIS'||life.def.behavior!==MobBehavior.MISCHIEVOUS||mobDefOf(life.id)!==life.def||
+          !life.alive||!Number.isFinite(life.hp)||life.hp<=0||life.fsm.id!==life.id||life.fsm.homing||
+          life.x!==x0||life.y!==y0||life.mem.rolling!==1||life.mem.speed!==PANGOLIN_ROLL_SPEED||
+          !Number.isFinite(life.mem.stunSec??0)||(life.mem.stunSec??0)>0||
+          mobHost.runtimeOf(life.id)!==life||this.playerIds.has(life.id)||this.mobBiome.get(life.id)!=='OASIS'||
+          !aoi.activeMobs.has(life.id)||!this.mobPlayers.includes(target)||target.afk||
+          !this.playerIds.has(target.id)||this.afkPlayers.has(target.id))return false;
+      const body=physics.bodies.get(life.id),player=physics.bodies.get(target.id);
+      if(!body||body.id!==life.id||!player||player.id!==target.id||
+          ![life.x,life.y,life.z,body.x,body.y,body.z,target.x,target.y,player.x,player.y,player.z].every(Number.isFinite)||
+          body.x!==x0||body.y!==y0||player.x!==target.x||player.y!==target.y||
+          this.regionLookup(Math.floor(x0),Math.floor(y0))!=='oasis')return false;
+      const indexes=campList.flatMap((camp,i)=>camp.id.startsWith('camp_oasis_')&&camp.region==='oasis'&&camp.biome==='OASIS'&&
+        (camp.tier===1||camp.tier===2)&&camp.x===life.anchorX&&camp.y===life.anchorY?[i]:[]);
+      if(indexes.length!==1)return false;
+      const index=indexes[0]!,camp=campList[index]!,seats=campSeats[index],
+        own=seats?.filter(seat=>seat.id===life.id),seat=own?.[0];
+      if(own?.length!==1||seat?.mobId!==life.def.id||!campSeats.every((group,i)=>i===index||!group.some(other=>other.id===life.id))||
+          life.fsm.homeX!==camp.x||life.fsm.homeY!==camp.y||life.fsm.leash!==camp.leash)return false;
+      const dryCell=(x:number,y:number):CellView|null=>{
+        if(!Number.isFinite(x)||!Number.isFinite(y)||!this.inWorld(x,y))return null;
+        const cx=Math.floor(x),cy=Math.floor(y),gx=Math.floor(cx/CHUNK_W),gy=Math.floor(cy/CHUNK_W),chunk=grid.getChunk(gx,gy);
+        if(!chunk||Object.getPrototypeOf(chunk)!==Chunk.prototype||chunk.cx!==gx||chunk.cy!==gy||
+            !(chunk.cells instanceof Uint32Array)||chunk.cells.length!==CHUNK_W*CHUNK_W)return null;
+        const at=(cy-gy*CHUNK_W)*CHUNK_W+cx-gx*CHUNK_W,packed=chunk.cells[at];
+        if(!Number.isSafeInteger(packed)||grid.cellAt(cx,cy)!==packed||fluid.amountAt(cx,cy)!==0||
+            grid.getChunk(gx,gy)!==chunk||chunk.cells[at]!==packed)return null;
+        const t=unpackTile(packed);
+        return !isFluidBase(t.base)&&groundZOf(t)>=0&&grid.objIdAt(cx,cy)===t.obj?t:null;
+      };
+      const origin=dryCell(x0,y0),previous=dryCell(px,py),wall=dryCell(wx,wy),end=dryCell(x1,y1);
+      const wallDef=wall===null?undefined:CONTENT_ITEM_BY_ID.get(wall.obj);
+      // Only the three plain original build walls. The #361 authored
+      // rebound, doors/windows and every other surface keep the legacy path.
+      if(!origin||!previous||!wall||!end||isSolidObj(origin.obj)||isSolidObj(previous.obj)||isSolidObj(end.obj)||
+          (wall.obj!==351&&wall.obj!==352&&wall.obj!==353)||wallDef?.category!==ContentCategory.BUILDING||
+          !wallDef.tags.includes('墙体')||!isSolidObj(wall.obj)||!grid.isSolidAt(Math.floor(wx),Math.floor(wy))||
+          [previous,wall,end].some(t=>groundZOf(t)!==groundZOf(origin))||body.z!==groundZOf(origin)||body.vz!==0||
+          !canEnter(previous,{...wall,obj:0},Math.max(0,groundZOf(previous))))return false;
+      return this.originalNativeSlimeBerryFrame===window&&this.frameCount===frame&&this.grid===grid&&
+        originalOrdinarySpawnLightGrids.get(this)===grid&&this.fluid===fluid&&this.physics===physics&&this.mobHost===mobHost&&
+        this.campList===campList&&this.campSeats===campSeats&&campList[index]===camp&&campSeats[index]===seats&&
+        seat?.id===life.id&&mobHost.runtimeOf(life.id)===life&&physics.bodies.get(life.id)===body&&
+        physics.bodies.get(target.id)===player;
+    }catch{return false;}
   }
 
   /** The host only offers the same successful stock PangolinAi beat in
@@ -14245,21 +14389,66 @@ export class WorldSim {
         this.dropItem(gx, gy, 123, 2);
         const stack = this.mobGround[n];
         if (!stack || this.mobGround.length !== n + 1) return null;
-        const present = () => this.mobGround.includes(stack) && groundItemId(stack) === 123 &&
-          stack.id === 123 && stack.x === gx && stack.y === gy && stack.count === 2;
+        const lot=this.pinHandWheatDrop(stack,gx,gy);
         // A lost delivery must never silently erase the paid crop.
-        if (!present() || !ripe() || !this.roomSystemsState.crops.delete(key)) return null;
+        if (!lot.present() || !ripe() || !this.roomSystemsState.crops.delete(key)) return null;
         this.handHarvest.delete(plant);
-        return Object.freeze({
-          present,
-          take: () => {
-            if (!present()) return false;
-            const i = this.mobGround.indexOf(stack);
-            return this.debitGroundStackAt(i, 2) === 2 && !this.mobGround.includes(stack);
-          },
-        });
+        return lot;
       },
     });
+  }
+
+  private pinHandWheatDrop(stack:GroundItem,gx:number,gy:number) {
+    const present=()=>this.mobGround.includes(stack)&&groundItemId(stack)===123&&
+      stack.id===123&&stack.x===gx&&stack.y===gy&&stack.count===2;
+    return Object.freeze({
+      present,
+      take:()=>{
+        if(!present())return false;
+        const i=this.mobGround.indexOf(stack);
+        return this.debitGroundStackAt(i,2)===2&&!this.mobGround.includes(stack);
+      },
+    });
+  }
+
+  private privateCropProjectionUsed=false;
+  // Only this newly born private World's File A controller can reach the
+  // exact native crop projection. No generic crop/drops restore or public
+  // symbol can substitute a coordinate or a guessed stack.
+  #restoreSelectedOriginalOrchardCrops(cells:readonly OrchardCropColdCell[]){
+    if(this.privateCropProjectionUsed||this.roomSystemsState.crops.size!==0||
+       this.mobGround.length!==0||cropProductIdOf(123)!==123)return null;
+    const grid=this.grid,fluid=this.fluid,frame=this.frame;
+    for(const [plot] of cells){
+      const site=ORCHARD_PLOTS[plot-1];
+      if(!site)return null;
+      const [x,y]=site.soil;
+      if(!this.inWorld(x,y)||grid.floorIdAt(x,y)!==WorldSim.CROP_SOIL_ID||grid.objIdAt(x,y)!==0||
+         grid.isSolidAt(x,y)||fluid.amountAt(x,y)!==0)return null;
+    }
+    this.privateCropProjectionUsed=true;
+    const restored=new Map<number,{crop?:NonNullable<ReturnType<WorldSim['plantHandWheat']>>;
+      lot?:ReturnType<WorldSim['pinHandWheatDrop']>}>();
+    for(const [plot,_plant,growth] of cells){
+      const [x,y]=ORCHARD_PLOTS[plot-1]!.soil;
+      if(growth===null){
+        const n:number=this.mobGround.length,gx=x+.5,gy=y+.5;
+        this.dropItem(gx,gy,123,2);
+        const stack=this.mobGround[n];
+        if(!stack||this.mobGround.length!==n+1)return null;
+        const lot=this.pinHandWheatDrop(stack,gx,gy);
+        if(!lot.present())return null;
+        restored.set(plot,{lot});
+      }else{
+        const crop=this.plantHandWheat(x,y),plant=this.roomSystemsState.crops.get(x+','+y);
+        if(!crop?.current()||!plant||plant.matureDays!==CROP_MATURE_DAYS)return null;
+        plant.progress=growth[0];
+        plant.moisture=growth[1];
+        if(crop.progress()!==growth[0]||plant.moisture!==growth[1])return null;
+        restored.set(plot,{crop});
+      }
+    }
+    return this.frame===frame&&this.grid===grid&&this.fluid===fluid?restored:null;
   }
 
   /** 耕地上的作物一览(**拷贝**,供网络投影与判据;改返回值不影响世界)。 */

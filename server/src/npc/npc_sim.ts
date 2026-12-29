@@ -710,6 +710,11 @@ export function createNpcSim(
       roomId: string;
       seatOf(npcId: string): string | null;
       countsOf(npcId: string): ReadonlyMap<number, number> | null;
+      /** undefined = proved original legacy; null = unknown native incumbent. */
+      eatSeatOf?(npcId:string):string|null|undefined;
+      commitEatBite?(npcId:string,seat:string,dueAtMs:number,expected:ReadonlyMap<number,number>,
+        meal:Readonly<{itemId:number;count:number;value:number}>,brain:Readonly<NpcBrainState>,
+        sameBody:()=>boolean):boolean|'unconfirmed';
       commitFinalBite?(npcId: string, seat: string, dueAtMs: number, expected: ReadonlyMap<number, number>,
         meal: Readonly<{ itemId: number; count: number; value: number }>, brain: Readonly<NpcBrainState>,
         sameBody: () => boolean): boolean | 'unconfirmed';
@@ -762,7 +767,10 @@ export function createNpcSim(
   // Known idle but unresolved durable meal belongs to this actual Agent,
   // not another person, a future load, or the old ordinary resident core.
   const unconfirmedChildMeals = ordinaryBirthStage?.commitHotChildMeal === undefined ? null : new WeakSet<Agent>();
-  const unconfirmedAdultFinalBites = ordinaryMeal?.commitFinalBite === undefined ? null : new WeakSet<Agent>();
+  // Both original native adult meal boundaries use the same existing
+  // per-body stale-brain fence; the old final-bite observer remains valid.
+  const unconfirmedAdultFinalBites = ordinaryMeal?.commitFinalBite === undefined &&
+    ordinaryMeal?.commitEatBite === undefined ? null : new WeakSet<Agent>();
   const unconfirmedMarkedApprentices = new WeakSet<Agent>();
   const unconfirmedMarkedJam=new WeakSet<Agent>();
   const originalAdultHeld=(a:Agent)=>unconfirmedAdultFinalBites?.has(a)===true||unconfirmedMarkedApprentices.has(a)||unconfirmedMarkedJam.has(a);
@@ -2078,6 +2086,46 @@ export function createNpcSim(
     return creditMeal(a, meal);
   }
 
+  /** Existing ordinary marked near adult's original EAT bite. The old
+   * dish, count, HP/hunger and subsequent gap are unchanged. Only the
+   * real current incumbent can durably settle its own bag and brain. */
+  function eatOneOriginalAdult(a:Agent,nowMs:number,seat:string):boolean|'unconfirmed'{
+    const commit=ordinaryMeal?.commitEatBite, before=mealCounts(a);
+    if(!commit||before===null||mealSeat(a)!==seat)return false;
+    const live=agents,{x,y,homeX,homeY,hp,hunger,energy,social,
+      target,behaviorSinceMs,waitUntilMs,holdUntilMs,done}=a;
+    const sameBody=()=>ordinaryMeal?.roomId===roomId&&agents===live&&live.includes(a)&&
+      !originalAdultHeld(a)&&!a.gone&&a.hp>0&&a.mode==='NEAR'&&a.stage==='ADULT'&&!tethered(a)&&
+      a.behavior==='EAT'&&a.x===x&&a.y===y&&a.homeX===homeX&&a.homeY===homeY&&
+      a.hp===hp&&a.hunger===hunger&&a.energy===energy&&a.social===social&&
+      hunger>=NPC_FULL_HUNGER&&a.target===target&&a.behaviorSinceMs===behaviorSinceMs&&
+      a.waitUntilMs===waitUntilMs&&a.holdUntilMs===holdUntilMs&&
+      nowMs>=holdUntilMs&&nowMs>=waitUntilMs&&a.done===done&&!done&&originalMeal?.get(a)===undefined;
+    let meal:MealChoice|null;
+    try{
+      if(!sameBody())return false;
+      const positive=store.npcItems(a.npcId),seen=new Set<number>();
+      for(const {itemId,count} of positive){
+        if(seen.has(itemId)||before.get(itemId)!==count)return false;
+        seen.add(itemId);
+      }
+      if(seen.size!==before.size)return false;
+      meal=pickMeal(positive);
+      if(meal===null||mealSeat(a)!==seat||!sameBody())return false;
+    }catch{return false;}
+    const brain=Object.freeze({...brainOf(a),hp:r2(clamp01(hp+meal.value*0.1)),
+      hunger:r2(clamp01(hunger-meal.value))});
+    if(!sameBody())return false;
+    const settled=commit(a.npcId,seat,nowMs,before,meal,brain,sameBody);
+    if(settled==='unconfirmed'){
+      unconfirmedAdultFinalBites?.add(a);
+      return 'unconfirmed';
+    }
+    if(settled!==true)return false;
+    creditMeal(a,meal);
+    return true;
+  }
+
   function actEat(a: Agent, nowMs: number): void {
     const prev = originalMeal?.get(a);
     originalMeal?.delete(a);
@@ -2091,6 +2139,24 @@ export function createNpcSim(
       if (eaten === 0) a.done = true;
       else a.waitUntilMs = nowMs + NPC_EAT_GAP_MS;
       return;
+    }
+    // Only the actual native marked incumbent takes the new transaction.
+    // Proved unmarked original adults retain their exact old EAT writer;
+    // an unknown person on this selected native core must not debit it.
+    if(ordinaryMeal?.roomId===roomId&&ordinaryMeal.commitEatBite!==undefined&&
+        ordinaryMeal.eatSeatOf!==undefined&&a.mode==='NEAR'&&a.stage==='ADULT'&&!tethered(a)){
+      let nativeSeat:string|null|undefined;
+      try{nativeSeat=ordinaryMeal.eatSeatOf(a.npcId);}catch{nativeSeat=null;}
+      if(nativeSeat!==undefined){
+        const sameOldTicket=nativeSeat!==null&&(a.waitUntilMs===0||
+          (prev?.seat===nativeSeat&&prev.beganAt===a.behaviorSinceMs&&prev.untilMs===a.waitUntilMs&&nowMs===prev.untilMs));
+        const ate=nativeSeat===null?false:eatOneOriginalAdult(a,nowMs,nativeSeat);
+        if(ate!==true){a.done=true;return;}
+        a.waitUntilMs=nowMs+NPC_EAT_GAP_MS;
+        if(sameOldTicket&&nativeSeat!==null)
+          originalMeal?.set(a,{seat:nativeSeat,beganAt:a.behaviorSinceMs,untilMs:a.waitUntilMs});
+        return;
+      }
     }
     const seat = originalMeal === null ? null : mealSeat(a);
     const before = seat !== null && (a.waitUntilMs === 0 ||
@@ -2420,25 +2486,33 @@ export function createNpcSim(
       ((current.x === before.x && current.y === before.y) || !socialSpanBlocked(a, current.x, current.y));
   }
 
-  /** Positive stale contact only. No missing-player, path or range policy
-   * is changed for the old tethered grown adult; no cache is overwritten. */
+  /** Positive stale or original intermediate-blocked contact only. No
+   * missing-player, path or range policy is changed for the same hot-grown
+   * adult; this only refuses false relief and never overwrites the cache. */
   function rejectsStaleHotAdultSocialContact(a: Agent, target: Target,
       before: { id: string; x: number; y: number }, nowMs: number): boolean {
     const read = ordinaryBirthStage?.confirmsHotAdultSocialBody;
     if (read === undefined || ordinaryBirthStage?.roomId !== roomId || a.stage !== 'ADULT' ||
         a.mode !== 'NEAR' || !tethered(a) || a.confirmedBirthNpcId !== a.npcId ||
-        a.gone || !(a.hp > 0) || lodAtTick === stats.ticks || target.refId !== before.id) return false;
+        a.gone || !(a.hp > 0) || target.refId !== before.id) return false;
     try {
       const { x, y } = a;
       if (!sanePoint(x, y) || !sanePoint(before.x, before.y) ||
           playerSnap.filter(p => p.id === before.id).length !== 1 ||
           Math.hypot(before.x - x, before.y - y) > NPC_SOCIAL_CONTACT_REACH) return false;
-      const prior = contactPlayers;
-      const snapshot = prior !== null && prior.tick === stats.ticks ? prior.snapshot : port.players();
+      const atLod = lodAtTick === stats.ticks, prior = contactPlayers;
+      const snapshot = atLod ? playerSnap :
+        prior !== null && prior.tick === stats.ticks ? prior.snapshot : port.players();
       const matches = snapshot.filter(p => p.id === before.id), current = matches[0];
-      if (matches.length !== 1 || !current || !sanePoint(current.x, current.y) ||
-          (current.x === before.x && current.y === before.y) ||
-          !(Math.hypot(current.x - x, current.y - y) > NPC_SOCIAL_CONTACT_REACH)) return false;
+      if (matches.length !== 1 || !current || !sanePoint(current.x, current.y)) return false;
+      const distance = Math.hypot(current.x - x, current.y - y);
+      // Preserve the original #1170 stale-range branch, including its
+      // non-LOD requirement. Within the original range, only the same
+      // original intermediate-cell LOS blocker can disprove contact.
+      const knownAway = !atLod && (current.x !== before.x || current.y !== before.y) &&
+        distance > NPC_SOCIAL_CONTACT_REACH;
+      const knownBlocked = distance <= NPC_SOCIAL_CONTACT_REACH && socialSpanBlocked(a,current.x,current.y);
+      if (!knownAway && !knownBlocked) return false;
       const mark = nativeCraftBirth(a), live = agents;
       if (mark === null) return false;
       const player = Object.freeze({ id: before.id, x: current.x, y: current.y });
@@ -2447,7 +2521,11 @@ export function createNpcSim(
         a.confirmedBirthNpcId === a.npcId && !a.gone && a.hp > 0 && a.behavior === 'SOCIAL' &&
         !a.done && a.target === target && target.refId === before.id && target.x === before.x && target.y === before.y &&
         a.x === x && a.y === y && nowMs >= a.holdUntilMs && nowMs >= a.waitUntilMs;
-      return sameBody() && read(a.npcId, mark.bornAtMs, x, y, player, sameBody) && sameBody();
+      if (!sameBody() || !read(a.npcId, mark.bornAtMs, x, y, player, sameBody) || !sameBody()) return false;
+      // The native proof rechecks the actual same player/body. Re-read only
+      // the existing obstruction for the new positive blocked branch; an
+      // unknown or changed wall cannot become a new reason to deny relief.
+      return knownAway || (knownBlocked && socialSpanBlocked(a,player.x,player.y) && sameBody());
     } catch { return false; } // Unknown evidence keeps the original grown-adult path.
   }
 

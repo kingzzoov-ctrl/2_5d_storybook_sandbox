@@ -122,6 +122,10 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
   type WestFlight={slot:Slot<C>;binding:Binding<C>;grant:LowlandsGrant;from:TrustedDawnCreekSeat;
     ref:string;request:string;phase:'invoking'|'held'|'closing';target?:TrustedDawnCreekSeat};
   let westFlight:WestFlight|null=null,westCloseHeld=false;
+  // Only a positively known no-crossing on the original actual C/H and
+  // view epoch. A lost negative reply never runs the crossing again.
+  type KnownWestNoCross=Readonly<{attempt:WestFlight;viewEpoch:string}>;
+  let lastWestNoCross:KnownWestNoCross|null=null;
   let westRetained:Readonly<{grantId:string;seat:TrustedDawnCreekSeat}>|null=null;
   const westAttemptRefs=new Set<string>();
   function westLocation(seat:TrustedDawnCreekSeat):OriginalWestRoundTripLocation|null{
@@ -400,6 +404,8 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
         }
         if(lastObservation?.flight.binding.connection===connection&&
             (connection as unknown as TLSSocket).destroyed===true)lastObservation=null;
+        if(lastWestNoCross?.attempt.binding.connection===connection&&
+            (connection as unknown as TLSSocket).destroyed===true)lastWestNoCross=null;
         if(westCloseHeld){closed.add(connection);return 'pending' as const;}
         const p=westFlight;
         if(p!==null&&p.binding.connection===connection)return settleWestPhysicalClose(connection,p);
@@ -989,6 +995,38 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       return real?.current()===true&&westLocal(p,h,c);
     }catch{return false;}
   }
+  function knownWestNoCrossLocal(k:KnownWestNoCross,h:LowlandsHandle,c:C):boolean{
+    const p=k.attempt,lane=westInputStates.get(p.binding),location=westLocation(p.from);
+    return westSelected&&!draining&&!westCloseHeld&&!closed.has(c)&&isOriginalDirectTlsHttp1Socket(c)&&
+      westFlight===null&&observationFlight===null&&p.binding.handle===h&&p.binding.connection===c&&
+      p.slot.binding===p.binding&&p.slot.grant===p.grant&&p.slot.seat===p.from&&!p.slot.parked&&
+      slots.get(p.grant.actorId)===p.slot&&physicalBindings.get(c)===p.slot&&index.get(h)===p.slot&&
+      p.grant.actorId===formal?.owner.ownerId&&p.from.actorId===p.grant.actorId&&location!==null&&location.visit!==2&&
+      lane?.viewEpoch===k.viewEpoch;
+  }
+  function knownWestSource(k:KnownWestNoCross,h:LowlandsHandle,c:C):boolean{
+    if(!knownWestNoCrossLocal(k,h,c))return false;
+    try{
+      const real=pinOriginalLowlandsVerifiedTransport(verification,originalRaw,c,k.attempt.grant);
+      return real?.current()===true&&knownWestNoCrossLocal(k,h,c)&&westTargetCurrent(k.attempt.from)&&
+        real.current()&&knownWestNoCrossLocal(k,h,c);
+    }catch{return false;}
+  }
+  /** Recovery of the last actually established no-cross reply, not an
+   * alternate crossing path and not a receipt from a closed/replaced C. */
+  function confirmOriginalWestRoundTripReadback(h:LowlandsHandle,c:C,priorRef:string):boolean{
+    if(westFlight!==null)return confirmOriginalWestRoundTripHeld(h,c,priorRef);
+    const known=lastWestNoCross;
+    return !!known&&known.attempt.ref===priorRef&&!busy&&knownWestSource(known,h,c)&&lastWestNoCross===known;
+  }
+  function rememberKnownWestNoCross(p:WestFlight):boolean{
+    const lane=westInputStates.get(p.binding);
+    if(!lane)return false;
+    const known=Object.freeze({attempt:p,viewEpoch:lane.viewEpoch});
+    if(!knownWestSource(known,p.binding.handle,p.binding.connection))return false;
+    lastWestNoCross=known;
+    return true;
+  }
   function westTerminal(input:OriginalWestRoundTripInput,p:WestFlight,status:'crossed'|'held'|'not-crossed',
       target?:OriginalWestRoundTripLocation):OriginalWestRoundTripOutput|null{
     const from=westLocation(p.from);
@@ -1028,12 +1066,17 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     }
     if(result?.status==='denied'&&result.reason==='crossing-rolled-back'){
       if(!westLocal(p,h,c)||!westTargetCurrent(p.from)||!westLocal(p,h,c))return held();
-      westFlight=null;return westTerminal(input,p,'not-crossed');
+      westFlight=null;
+      // The native rollback is already positive. Retain its exact old C
+      // for a pure read if the known terminal/scene was not delivered.
+      rememberKnownWestNoCross(p);
+      return westTerminal(input,p,'not-crossed');
     }
     // A reconciliation denial never proves rollback. A fresh denial only
     // retires this attempt when the original source writer/history still prove.
     if(!recovering&&result?.status==='denied'&&westLocal(p,h,c)&&westTargetCurrent(p.from)&&westLocal(p,h,c)){
       westFlight=null;
+      rememberKnownWestNoCross(p);
       const frame=originalWestRoundTripPhoneFrames(h,c,{ref:input.ref,seq:input.seq,outcome:'denied'});
       return frame?Object.freeze({kind:'frames',frames:Object.freeze([frame] as const)}):null;
     }
@@ -1124,7 +1167,15 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       try{result=runtime.reconcileCrossing(h,p.request);}catch{/* no second crossing */}finally{busy=false;}
       return finishWestAttempt(input,p,result,true);
     }
-    if(input.op==='reconcile')return null;
+    if(input.op==='reconcile'){
+      const known=lastWestNoCross;
+      if(!known||known.viewEpoch!==input.viewEpoch||!confirmOriginalWestRoundTripReadback(h,c,input.priorRef))return null;
+      lane.lastSeq=input.seq;
+      // Same actual old C only; no call to the native crossing or reconcile
+      // writer. This is an already established, bounded negative fact.
+      return lastWestNoCross===known&&knownWestSource(known,h,c)?
+        westTerminal(input,known.attempt,'not-crossed'):null;
+    }
     const read=readWestOwn(h,c),scene=read?.observation.value;
     if(!read||!scene||index.get(h)!==slot||slot.binding!==binding||physicalBindings.get(c)!==slot||
         closed.has(c)||!read.observation.current())return null;
@@ -1137,26 +1188,33 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     if(scene.visit===0&&(!old||old.viewEpoch!==lane.viewEpoch))return null;
     if(input.op==='observe'){
       const observe=runtime.observeOriginalFormalCreekFirstOwn;
-      if(!observe||scene.region!=='creek-bay'||scene.visit!==1||(read.chapter!==null&&read.chapter.region!=='creek-bay')||
-          westAttemptRefs.has(input.ref)||westAttemptRefs.size>=1024)return observationTerminal(input,'denied');
+      if(!observe||scene.region!=='creek-bay'||scene.visit!==1||(read.chapter!==null&&read.chapter.region!=='creek-bay'))return null;
+      // A repeated ref is never a new known denial that could hide an old
+      // original observation. Its only recovery is the original pure read.
+      if(westAttemptRefs.has(input.ref)||lastObservation?.flight.ref===input.ref)return null;
+      const capped=westAttemptRefs.size>=1024;
       const p:ObservationFlight={slot,binding,grant:slot.grant,seat:slot.seat,viewEpoch:input.viewEpoch,
         ref:input.ref,mark:input.mark,phase:'invoking'};
-      // A distinct deliberate observation supersedes the prior bounded
-      // receipt. Even a known preflight denial cannot reuse its old ref.
-      lastObservation=null;observationFlight=p;westAttemptRefs.add(input.ref);busy=true;
+      // At a full register no native operation is entered, but the same C/H
+      // may still read the one positively established no-dispatch receipt.
+      lastObservation=null;observationFlight=p;
+      if(!capped)westAttemptRefs.add(input.ref);
+      busy=true;
       try{
         // A missing current chapter is also a known no-write preflight, with
         // the same bounded exact priorRef available after a lost response.
-        if(read.chapter===null||scene.tick<=lane.lastUseTick||!scene.canMove)return finishObservation(input,p,{status:'denied'});
+        if(capped||read.chapter===null||scene.tick<=lane.lastUseTick||!scene.canMove)return finishObservation(input,p,{status:'denied'});
         lane.lastUseTick=scene.tick;
         let result:ObservationNativeResult|null=null;
         try{result=observe(h,input.mark);}catch{/* native outcome may not be guessed */}
         return finishObservation(input,p,result);
       }finally{busy=false;}
     }
-    if(scene.tick<=lane.lastUseTick||(old&&scene.tick<=old.lastUseTick))return respond('not-ready');
-    if(!scene.canMove)return respond('unavailable');
     if(input.op==='move'){
+      // Move retains its old one-tick decisions; only a cross has an exact
+      // selected negative receipt. The old Dawn v0 lane stays unchanged.
+      if(scene.tick<=lane.lastUseTick||(old&&scene.tick<=old.lastUseTick))return respond('not-ready');
+      if(!scene.canMove)return respond('unavailable');
       // Dawn v0 keeps its actual original controls and one-tick action lane.
       if(scene.visit===0)return respond('denied');
       if(scene.tick<=lane.lastMoveTick)return respond('not-ready');
@@ -1173,15 +1231,29 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
       return respond(outcome,scene);
     }
     const cross=runtime.crossOriginalFormalWestFirstOwn;
-    if(!cross||scene.visit===2||!scene.atWest||westAttemptRefs.has(input.ref)||westAttemptRefs.size>=1024)
-      return respond('denied');
-    lane.lastUseTick=scene.tick;
-    if(old)old.lastUseTick=scene.tick;
+    if(scene.visit===2)return respond('denied');
+    // An already admitted ref cannot become another crossing or a fabricated
+    // negative fact. Only the original exact readback may be requested.
+    if(westAttemptRefs.has(input.ref)||lastWestNoCross?.attempt.ref===input.ref)return null;
+    const capped=westAttemptRefs.size>=1024;
     const p:WestFlight={slot,binding,grant:slot.grant,from:slot.seat,ref:input.ref,
       request:'original-west-first:'+scene.visit+':'+input.ref,phase:'invoking'};
+    lastWestNoCross=null;
+    if(!capped)westAttemptRefs.add(input.ref);
+    const noDispatch=(outcome:'denied'|'not-ready'|'unavailable')=>{
+      // The old source is still proven and no crossing call was made for
+      // this distinct ref. Preserve the known negative for its old C/H.
+      rememberKnownWestNoCross(p);
+      return respond(outcome);
+    };
+    if(scene.tick<=lane.lastUseTick||(old&&scene.tick<=old.lastUseTick))return noDispatch('not-ready');
+    if(!scene.canMove)return noDispatch('unavailable');
+    if(capped||!cross||!scene.atWest)return noDispatch('denied');
+    lane.lastUseTick=scene.tick;
+    if(old)old.lastUseTick=scene.tick;
     // The selected form supplies only a distinct request ref. It cannot name
     // a destination, actor, position, item, chapter event or another method.
-    westFlight=p;westAttemptRefs.add(input.ref);busy=true;
+    westFlight=p;busy=true;
     let result:WestCrossingResult|null=null;
     try{result=cross(h,p.request);}catch{/* outcome not inferred */}finally{busy=false;}
     return finishWestAttempt(input,p,result,false);
@@ -1230,7 +1302,7 @@ function assembleR2LowlandsConnectionsCore<C extends object>(
     originalDawnPhoneFrames:(h:LowlandsHandle,c:C)=>originalDawnPhoneFrames(h,c),
     originalDawnPhoneInput:runOriginalDawnPhoneInput,
     ...(westSelected?{originalWestRoundTripPhoneFrames:(h:LowlandsHandle,c:C)=>originalWestRoundTripPhoneFrames(h,c),
-      originalWestRoundTripPhoneInput,confirmOriginalWestRoundTripHeld,
+      originalWestRoundTripPhoneInput,confirmOriginalWestRoundTripHeld,confirmOriginalWestRoundTripReadback,
       ...(westObserveSelected?{confirmOriginalWestObservationHeld,confirmOriginalWestObservationReadback}:{})}:{}),
     }),
     /** Stop transport admission first. Revoke grants at the provider and

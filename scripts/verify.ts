@@ -7246,9 +7246,16 @@ async function checkIntegration(): Promise<void> {
   let interactHits = 0;
   for (const id of evoIds) for (const it of evoItems) if (evo.interactMob(id, it, 'p1')) interactHits += 1;
   let damageHits = 0;
+  let brokeCrystalShell = false;
+  // 第四次受击走现有爆破分支。原先引用不存在的 ELECTRIC，传入 undefined 也会被计作命中。
   for (const id of evoIds) {
-    for (const k of [DamageKind.WATER, DamageKind.FIRE, DamageKind.PHYSICAL, DamageKind.ELECTRIC]) {
-      if (evo.damageMob(id, 10, k, 180) !== null) damageHits += 1;
+    for (const k of [DamageKind.WATER, DamageKind.FIRE, DamageKind.PHYSICAL, DamageKind.EXPLOSION]) {
+      const hit = evo.damageMob(id, 10, k, 180);
+      if (hit !== null) damageHits += 1;
+      if (id === 'mob_beetle_crystal' && k === DamageKind.EXPLOSION) {
+        brokeCrystalShell = hit?.events.includes('beetle_shell_broken') === true &&
+          evo.mobHost.runtimeOf(id)?.mem.shellBroken === 1;
+      }
     }
   }
   /* ⚠️ `frameEmits` 必须**在这里立刻抓** —— 它在每次 `tickMobs` 开头被重置,
@@ -7271,6 +7278,8 @@ async function checkIntegration(): Promise<void> {
     );
   } else if (damageHitsBefore === 0) {
     fail(`经编排层受击全部失败(0 次)—— AI 的 onDamage 未被转发`);
+  } else if (!brokeCrystalShell) {
+    fail('爆破经 damageMob 未同时取得晶甲碎壳事件与碎壳状态');
   } else if (countKinds() <= beforeInteract) {
     fail(`接上交互/受击后事件种类未增长(${beforeInteract} → ${countKinds()})`);
   } else {

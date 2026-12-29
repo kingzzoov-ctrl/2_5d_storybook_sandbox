@@ -45,7 +45,7 @@
 import type { Database } from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { closeSync, fstatSync, lstatSync, mkdtempSync, openSync, readSync, realpathSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { exactOriginalCreekWitnessTable } from './r2_native_creek_witness_schema.ts';
 import { PRIVATE_K8_T1_DRY_PAIR,selectK8T1DryScope,type K8T1DryScope } from './r2_k8_t1_dry_allocation_scope.ts';
@@ -146,6 +146,9 @@ function tableNamesOf(db: SqliteDb): string[] {
 /** 把任意 `SqlConnection` 包装成 `DbLike`。 */
 const privateSwordSqliteConfig = Symbol('private-V1-sword-sqlite');
 const nativeSwordConnections = new WeakSet<SqlConnection>();
+const privateOriginalOrchardNativeRoots=new WeakSet<SqlConnection>();
+/** Identity only, not permission to open or act in the selected file. */
+export const isOriginalOrchardPrivateNativeRaw=(raw:SqlConnection):boolean=>privateOriginalOrchardNativeRoots.has(raw);
 
 export class SqliteDb implements DbLike {
   private conn: SqlConnection;
@@ -169,7 +172,7 @@ export class SqliteDb implements DbLike {
         'PRAGMA temp_store = MEMORY',
         'PRAGMA cache_size = -16000',
       ]) this.conn.exec(pragma);
-    } else {
+    } else if(!privateOriginalOrchardNativeRoots.has(this.conn)) {
       for (const p of RECOMMENDED_PRAGMAS) this.conn.exec(p);
     }
   }
@@ -838,6 +841,7 @@ function selfOpenedNodeSqliteConnection(db:NodeSqliteDb,selected?:OriginalNative
 /** Exact private format tag shared by the new optional regional workshops.
  * Reading a tag is never evidence that a private file can be resumed. */
 export const R2_PRIVATE_REGIONAL_WORKSHOP_MARKER='r2_private_regional_workshop_native_v1';
+export const R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER='r2_original_orchard_own_local_file_v1';
 const originalFormalFileMarker='r2_formal_original_file_owner_v1';
 const formalOriginalRaw=new WeakSet<SqlConnection>();
 const K8_T1_DRY_ALLOCATION_MARKER='r2_k8_t1_dry_allocation_v1';
@@ -849,9 +853,10 @@ const R2_PRIVATE_REGIONAL_MARKERS=Object.freeze([
   'r2_lowlands_sealed_sugar_terrain_v1',
   originalFormalFileMarker,
   K8_T1_DRY_ALLOCATION_MARKER,
+  R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER,
 ]);
 const R2_PRIVATE_REGIONAL_LOOKUP=
-  'SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE IN (?, ?, ?, ?, ?, ?) LIMIT 1';
+  'SELECT 1 FROM main.sqlite_master WHERE name COLLATE NOCASE IN (?, ?, ?, ?, ?, ?, ?) LIMIT 1';
 const R2_PRIVATE_REGIONAL_REFUSAL='普通世界不能装配已标记的 R2 本地区域专档';
 export const R2_PRIVATE_DAWN_RESIDENTS_EDITION='dawn-town-private-first-residents@1';
 const privateFreshDawnResidentSources=new WeakSet<SqlConnection>();
@@ -862,6 +867,7 @@ export function assertOrdinaryR2RegionalDb(db:unknown):void{
   if(!(db instanceof SqliteDb))return;
   const raw=SqliteDb.prototype.connection.call(db);
   if(formalOriginalRaw.has(raw)||privateFreshDawnResidentSources.has(raw)||k8T1DryRaw.has(raw)||
+      privateOriginalOrchardNativeRoots.has(raw)||
       mustHoldOriginalOrdinaryPlayOutsideService(raw)||
       raw.get(R2_PRIVATE_REGIONAL_LOOKUP,R2_PRIVATE_REGIONAL_MARKERS)!==undefined)
     throw Error(R2_PRIVATE_REGIONAL_REFUSAL);
@@ -1300,10 +1306,10 @@ export function pinClaimedOriginalFormalLowlandsScope(raw:SqlConnection,scope:Or
  * SQLite wrapper does not inherit the process brand; the actual main
  * catalog still excludes this one uninstalled format. Unreadable is not old. */
 export function mustHoldOriginalFormalLowlandsOutsideService(raw:SqlConnection):boolean {
-  if(formalOriginalRaw.has(raw)||mustHoldOriginalOrdinaryPlayOutsideService(raw))return true;
+  if(formalOriginalRaw.has(raw)||privateOriginalOrchardNativeRoots.has(raw)||mustHoldOriginalOrdinaryPlayOutsideService(raw))return true;
   try{
-    return raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=? LIMIT 1',
-      [originalFormalFileMarker,originalFormalFileMarker])!==undefined;
+    return raw.get('SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN (?,?) OR tbl_name COLLATE NOCASE IN (?,?) LIMIT 1',
+      [originalFormalFileMarker,R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER,originalFormalFileMarker,R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER])!==undefined;
   }catch{return true;}
 }
 
@@ -1829,6 +1835,115 @@ export function claimFreshR2CreekPairAllocation(value:FreshR2CreekPairAllocation
   if(!r||r.claimed||r.db!==db||!r.proof.pristine(false))return null;
   r.claimed=true;
   return r.proof;
+}
+
+
+/** Native mechanism for the one new owner-local Orchard file. No other
+ * allocator obtains this proof. The selected host still verifies all
+ * terminal gameplay bytes before its recovered room becomes writable. */
+export function openOriginalOrchardPrivateNativeRoot(input:Readonly<{
+    path:string;mode:'create'|'reopen';
+    readSelectedTerminal:(schema:readonly Row[],regional:readonly Row[],terminal:readonly Row[],
+      physical:Readonly<{device:string;inode:string}>)=>boolean;
+  }>) {
+  const {path:file,mode,readSelectedTerminal}=input;
+  if(process.platform==='win32'||typeof process.getuid!=='function'||!isAbsolute(file)||
+     basename(file)!=='orchard-own-local.sqlite'||(mode!=='create'&&mode!=='reopen'))
+    throw Error('Explicit owner-only Orchard native file required');
+  const parent=realpathSync(dirname(file));
+  if(join(parent,basename(file))!==file||pathToFileURL(file).hostname!=='')
+    throw Error('The selected Orchard file must be a canonical local path');
+  const dir=lstatSync(parent,{bigint:true});
+  const uid=BigInt(process.getuid());
+  if(!dir.isDirectory()||dir.ino===0n||dir.uid!==uid||(dir.mode&0o077n)!==0n)
+    throw Error('Orchard requires an owner-only native save directory');
+  if(mode==='create')closeSync(openSync(file,'wx',0o600));
+  const f=lstatSync(file,{bigint:true});
+  function samePath(){
+    try{
+      const d=lstatSync(parent,{bigint:true}),now=lstatSync(file,{bigint:true});
+      return d.isDirectory()&&d.dev===dir.dev&&d.ino===dir.ino&&d.uid===uid&&(d.mode&0o077n)===0n&&
+        now.isFile()&&now.ino!==0n&&now.dev===f.dev&&now.ino===f.ino&&now.nlink===1n&&now.uid===uid&&
+        (now.mode&0o077n)===0n&&realpathSync(file)===file;
+    }catch{return false;}
+  }
+  const sidecarsAbsent=()=>['-wal','-shm','-journal'].every(s=>lstatSync(file+s,{throwIfNoEntry:false})===undefined);
+  const physical=Object.freeze({device:String(f.dev),inode:String(f.ino)});
+  const node=process.getBuiltinModule('node:sqlite') as unknown as {
+    DatabaseSync:new(path:string,opts?:{open?:boolean;readOnly?:boolean})=>NodeSqliteDb;
+  }|undefined;
+  const [major,minor]=process.versions.node.split('.').map(Number);
+  if(!node||!((major===22&&minor>=16)||major>=24)||!samePath()||!sidecarsAbsent()||
+      (mode==='create'?f.size!==0n:f.size===0n))
+    throw Error('Cannot verify the selected Orchard file before SQLite access');
+  const url=(access:'rw'|'ro')=>{const u=pathToFileURL(file);u.searchParams.set('mode',access);return u.href;};
+  function mainOnly(raw:SqlConnection){
+    if(!samePath())return false;
+    const roots=raw.all('PRAGMA database_list',[]);
+    return roots.filter(v=>v.seq===0&&v.name==='main'&&v.file===file).length===1&&
+      roots.every(v=>v.seq===0&&v.name==='main'||v.seq===1&&v.name==='temp'&&v.file==='')&&
+      raw.get('SELECT 1 FROM temp.sqlite_schema LIMIT 1',[])===undefined;
+  }
+  function isSelectedTerminal(raw:SqlConnection){
+    if(!mainOnly(raw)||raw.get('PRAGMA main.journal_mode',[])?.journal_mode!=='delete')return false;
+    const markers=[R2_PRIVATE_REGIONAL_WORKSHOP_MARKER,R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER];
+    const schema=raw.all('SELECT type,name,tbl_name,sql FROM main.sqlite_schema '+
+      'WHERE name COLLATE NOCASE IN (?,?) OR tbl_name COLLATE NOCASE IN (?,?)',[...markers,...markers]);
+    if(schema.length!==2||!markers.every(n=>schema.some(r=>r.name===n&&r.tbl_name===n&&r.type==='table')))return false;
+    const regional=raw.all('SELECT * FROM main.'+markers[0]+' LIMIT 2',[]);
+    const terminal=raw.all('SELECT * FROM main.'+markers[1]+' LIMIT 2',[]);
+    return terminal.length===1&&terminal[0]?.state==='terminal'&&
+      readSelectedTerminal(schema,regional,terminal,physical)===true&&mainOnly(raw);
+  }
+  if(mode==='reopen'){
+    const reader=new node.DatabaseSync(url('ro'),{readOnly:true});
+    try{
+      const read=selfOpenedNodeSqliteConnection(reader);
+      if(readOriginalNodeSqliteNativeTransactionActive(read)!==false||!isSelectedTerminal(read)||
+         read.get('PRAGMA main.quick_check(1)',[])?.quick_check!=='ok')
+        throw Error('The selected Orchard terminal file is not confirmed');
+    }finally{reader.close();}
+  }
+  if(!samePath()||!sidecarsAbsent())throw Error('The selected Orchard file changed during native preflight');
+  const native=new node.DatabaseSync(url('rw'));
+  try{
+    const raw=selfOpenedNodeSqliteConnection(native,originalOrchardChapterNativePhaseMode);
+    const gate=originalOrchardChapterNativePhaseControls.get(raw);
+    if(!gate||!hasOriginalNodeSqliteAdapter(raw)||readOriginalNodeSqliteNativeTransactionActive(raw)!==false)
+      throw Error('The private Orchard self-opened native adapter is unavailable');
+    gate.ownPath=samePath;
+    Object.freeze(raw);
+    if(raw.get('PRAGMA main.locking_mode = EXCLUSIVE',[])?.locking_mode!=='exclusive')
+      throw Error('The selected Orchard native connection is not exclusive');
+    if(mode==='reopen'){
+      if(!isSelectedTerminal(raw))throw Error('Orchard terminal source changed before writable selection');
+    }else if(!mainOnly(raw)||raw.get('SELECT 1 FROM main.sqlite_schema LIMIT 1',[])!==undefined||
+        raw.get('PRAGMA main.journal_mode',[])?.journal_mode!=='delete'){
+      throw Error('The newly created Orchard file is no longer empty');
+    }
+    raw.exec('PRAGMA foreign_keys = ON; PRAGMA main.synchronous = FULL; PRAGMA temp_store = MEMORY');
+    const current=(active:boolean)=>{
+      try{
+        return privateOriginalOrchardNativeRoots.has(raw)&&gate.nativePhase(active)&&
+          readOriginalNodeSqliteNativeTransactionActive(raw)===active&&mainOnly(raw)&&
+          raw.get('PRAGMA main.locking_mode',[])?.locking_mode==='exclusive'&&
+          raw.get('PRAGMA main.journal_mode',[])?.journal_mode==='delete'&&
+          raw.get('PRAGMA main.synchronous',[])?.synchronous===2&&
+          raw.get('PRAGMA foreign_keys',[])?.foreign_keys===1&&
+          raw.get('PRAGMA writable_schema',[])?.writable_schema===0&&
+          raw.get('PRAGMA read_uncommitted',[])?.read_uncommitted===0&&
+          raw.get('PRAGMA ignore_check_constraints',[])?.ignore_check_constraints===0&&
+          gate.nativePhase(active)&&samePath();
+      }catch{return false;}
+    };
+    privateOriginalOrchardNativeRoots.add(raw);
+    const db=new SqliteDb(raw);
+    if(!current(false))throw Error('The new Orchard native file is not positively pinned');
+    return Object.freeze({db,raw,physical,current});
+  }catch(error){
+    try{native.close();}catch{/* Preserve the native refusal. */}
+    throw error;
+  }
 }
 
 /** Same genuine native one-time source; never convert another edition's token. */

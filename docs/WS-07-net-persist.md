@@ -1,5 +1,7 @@
 # WS-07 · SQLite 存档、Colyseus 20Hz 差量协议与房间生命周期
 
+河原[实磨与交托的同号重试](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#实磨与交托的同号重试)区分私档证明与库存读数。原请求命中时不重新支付或发货。
+
 [晨曦首班站稳后办理](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#晨曦首班站稳后办理)复核原连接的真实事务相位、原角色及同帧位置。
 
 [溪湾三条首供水路线的站位](R2-LOWLANDS-FIRST-CHAPTER-RUNTIME.md#溪湾三条首供水路线的站位)要求同一文件和原生事务。普通文件的封存回调继续持有创建时已确认的文件及写权限。

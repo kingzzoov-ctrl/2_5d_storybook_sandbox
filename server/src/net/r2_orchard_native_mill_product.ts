@@ -2,10 +2,12 @@
 import { readOriginalNodeSqliteNativeTransactionActive,type SqliteDb } from '../db/driver.sqlite.ts';
 import { observePlayerLedger } from '../db/repo.ts';
 import { ORCHARD_SITES } from '../world/chapters/orchard_valley_scene.ts';
-import type { OrchardShaftLoad, OrchardShaftWork } from '../sim/r2_orchard_loaded_shaft.ts';
+import type { OrchardShaftColdPaid, OrchardShaftLoad, OrchardShaftWork } from '../sim/r2_orchard_loaded_shaft.ts';
 import { dawnCreekTransactionState } from './r2_dawn_creek_formal_host.ts';
 import type { OrchardOwnedMillWork } from './r2_orchard_mills.ts';
-import { orchardMillLedgerHash, type OriginalOrchardInventoryOwner,
+import { orchardMillLedgerHash, parseOriginalOrchardColdAttempts, parseOriginalOrchardColdImage,
+  pinOriginalOrchardOwnLocalCold, type OriginalOrchardOwnColdSection, type OriginalOrchardOwnColdSelection,
+  type OriginalOrchardOwnColdOperation, type OriginalOrchardInventoryOwner,
   type OriginalOrchardMillBag, type OriginalOrchardMillLoad } from './r2_orchard_mill_inventory_scope.ts';
 import type { RoomRuntime } from './room.ts';
 import type { OrchardChapterJ, OrchardChapterMills, OrchardChapterRoot } from '../quests/r2_orchard_first_chapter.ts';
@@ -20,12 +22,14 @@ type LocalKChapterJ=OriginalMillingReservation&OrchardChapterJ;
 type Scale=Readonly<{frame:number;roleRevision:1;keeper:'r2-orchard-laojiang';x:number;y:number}>;
 type Outcome='committed'|'rolled-back'|'unknown';
 type Shaft=Readonly<{
+  privateCold?:OriginalOrchardOwnColdSection;
   stage(root:object,side:Side):OrchardShaftWork|null;
   recheckPrepared(root:object,work:OrchardShaftWork):boolean;
   finish(root:object):Readonly<{status:'shaft-work-published'|'shaft-work-rolled-back'|'shaft-work-committed-unpublished'}>|null;
 }>;
 type Host<S>=Readonly<{
   db:SqliteDb;room:RoomRuntime;installation:string;
+  ownLocalCold?:OriginalOrchardOwnColdSelection;
   current(s:S,recovery:boolean):Seat|null;
   detached(actor:string,visit:number):boolean;
   /** Private projection of the approved actual same-visit J writer, not its public historical reply. */
@@ -103,6 +107,13 @@ const reply=(r:Row)=>Object.freeze({status:'own-orchard-mill-scale-receipt' as c
 export function bindNativeOrchardMillProduct<S>(host:Host<S>){
   const {db,room,installation}=host,sql=db.connection();
   const act=()=>dawnCreekTransactionState(sql)==='active',idle=()=>dawnCreekTransactionState(sql)==='idle';
+  const cold=host.ownLocalCold&&pinOriginalOrchardOwnLocalCold(room,db,installation,host.ownLocalCold);
+  let coldReady=cold?.mode!=='reopen';
+  const purchased=new Map<string,Row>(),restored=new Set<string>();
+  let shaftCut:Readonly<{root:object;operation:OriginalOrchardOwnColdOperation;
+    paid:readonly OrchardShaftColdPaid[];current():boolean}>|undefined;
+  const admission=()=>!cold||(coldReady&&(act()?cold.businessCurrent('active'):idle()&&cold.businessCurrent('idle')));
+  const ownSeat=(a:Seat|null)=>admission()&&(!cold||cold.accepts(a));
   const keys=[table,table];
   const relevant='name COLLATE NOCASE=? OR tbl_name COLLATE NOCASE=?';
   let pin:string|undefined,drive:Shaft|undefined,active:Held<S>|undefined,held:Held<S>|undefined,busy=false;
@@ -117,8 +128,8 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
   const attempted=new Set<string>();
   const attemptKey=(a:Seat,request:string)=>JSON.stringify([a.actorId,a.visit,request]);
   const attemptLimit=256;
-  const ownsDispatchRoot=(root:object,s:S,side:Side)=>act()&&opening?.root===root&&opening.s===s&&opening.side===side;
-  const ownsAttendanceRoot=(root:object,side:Side)=>act()&&opening?.root===root&&opening.side===side;
+  const ownsDispatchRoot=(root:object,s:S,side:Side)=>act()&&admission()&&opening?.root===root&&opening.s===s&&opening.side===side;
+  const ownsAttendanceRoot=(root:object,side:Side)=>act()&&admission()&&opening?.root===root&&opening.side===side;
   const shadow=()=>sql.get('SELECT 1 FROM temp.sqlite_schema WHERE '+relevant+' LIMIT 1',keys)!==undefined;
   function identity(){
     if(shadow())return undefined;
@@ -131,24 +142,32 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     return JSON.stringify(rows.map(r=>[r.name,r.rootpage]));
   }
   function schema(){
-    if(pin===undefined||identity()!==pin)throw Error('Original Orchard mill journal changed');
+    if(!admission()||pin===undefined||identity()!==pin)throw Error('Original Orchard mill journal changed');
   }
   function install(){
-    if(!act()||shadow())throw Error('No original Orchard installation root');
+    if(!act()||shadow()||(cold&&!cold.installingCurrent('active')))
+      throw Error('No original Orchard installation root');
     sql.exec(`CREATE TABLE main.${table}${body}`);
     pin=identity();
-    schema();
+    if(cold){
+      if(pin===undefined||identity()!==pin||!cold.installingCurrent('active'))throw Error('Original Orchard mill journal changed');
+    }else schema();
   }
   function attachDrive(native:Shaft){
-    if(drive||!idle()||pin===undefined)throw Error('No verified original mill drive attachment');
+    const selected=cold?.mode==='reopen'&&!coldReady;
+    if(drive||!idle()||(selected?(!native.privateCold||cold?.current('idle')!==true):pin===undefined)||
+        (cold!==undefined&&native.privateCold===undefined))throw Error('No verified original mill drive attachment');
     drive=native;
   }
   function row(a:Seat,request:string):Row|null{
     schema();
     const r=sql.get(`SELECT * FROM main.${table} WHERE installation=? AND actor=? AND request=?`,
       [installation,a.actorId,request]);
-    if(!r)return null;
-    if(r.room!==room.id||r.visit!==a.visit||r.request!==request||!valid(r.j)||!sideOf(r.side)||!hash(r.before_hash)||
+    return r?decodeRow(a,r,request):null;
+  }
+  function decodeRow(a:Seat,r:Record<string,unknown>,request:string):Row {
+    if((cold&&(!cold.accepts(a)||r.installation!==installation||r.actor!==a.actorId||!valid(request)||r.j===request))||
+       r.room!==room.id||r.visit!==a.visit||r.request!==request||!valid(r.j)||!sideOf(r.side)||!hash(r.before_hash)||
        !hash(r.after_hash)||r.before_hash===r.after_hash||!int(r.wheat,1)||!int(r.flour,1)||!int(r.frame)||
        r.scale_x!==scale[r.side][0]||r.scale_y!==scale[r.side][1]||typeof r.units!=='string'||
        typeof r.seed!=='string'||typeof r.work!=='string'||!completeWorkRecord(r.work,r.side,r.frame))
@@ -161,8 +180,13 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     const found=sql.get(`SELECT request FROM main.${table} WHERE installation=? AND actor=? AND visit=? AND j=? AND side=?`,
       [installation,a.actorId,a.visit,request,side])?.request;
     if(found!==undefined&&!valid(found))throw Error('Changed original mill request');
-    return found===undefined?null:row(a,found);
+    const existing=found===undefined?null:row(a,found);
+    if(cold&&existing&&!proved(existing))throw Error('Original paid side is not confirmed');
+    return existing;
   }
+  const proved=(r:Row)=>{const q=purchased.get(r.request);return q!==undefined&&sameRow(r,q);};
+  const history=(r:Row)=>restored.has(r.request)
+    ?Object.freeze({...reply(r),provenance:'own-closed-cut' as const}):reply(r);
   const digest=(actor:string)=>orchardMillLedgerHash(sql.get('SELECT inventory_json FROM main.users WHERE id=?',[actor])?.inventory_json);
   function originalJob(c:Held<S>){
     const {s,seat,root,scale:expected,j,side}=c.job;
@@ -172,6 +196,13 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
   }
   const raceAuthority=Object.freeze<OrchardOwnedMillWork<S>>({
     version:'orchard-loaded-shaft@1',
+    ...(cold===undefined?{}:{privateCold:Object.freeze({
+      mode:cold.mode,ownerId:cold.ownerId,visit:cold.visit,
+      paid(root:object,operation:OriginalOrchardOwnColdOperation){
+        const c=shaftCut;
+        return c?.root===root&&c.operation===operation&&c.current()?c.paid:null;
+      },
+    })}),
     activeLoad(root,side){
       const c=active;
       return c?.job.root===root&&c.job.side===side&&originalJob(c)?{session:c.job.s,load:c.job.load}:null;
@@ -222,7 +253,8 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
         if(!idle()||!valid(seat)||!c.plan?.publish())return unconfirmed();
         c.bagPublished=true;
       }
-      if(!idle()||!valid(seat))return unconfirmed();
+      if(!idle()||!valid(seat)||!ownSeat(seat))return unconfirmed();
+      if(cold)purchased.set(c.row.request,Object.freeze({...c.row}));
       held=undefined;
       host.hold(false);
       return reply(c.row);
@@ -251,12 +283,13 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     let attempt:Held<S>|undefined;
     try{
       const a=host.current(s,false);
-      if(!a||!int(a.visit,2)||!idle())return deny('no-own-orchard-visit');
+      if(!a||!int(a.visit,2)||!idle()||!ownSeat(a))return deny('no-own-orchard-visit');
       const result=sql.transaction(()=>{
         if(!act()||!equal(host.current(s,false),a))return deny('no-own-orchard-visit');
         if(second&&!equal(a,second))return deny('not-current-original-second-mill');
         const prior=row(a,request);
-        if(prior)return !second&&prior.j===jRequest&&prior.side===side?reply(prior):deny('mill-request-conflict');
+        if(prior)return !second&&prior.j===jRequest&&prior.side===side&&(!cold||proved(prior))?
+          history(prior):deny('mill-request-conflict');
         const identity=attemptKey(a,request);
         if(attempted.has(identity))return deny('original-mill-request-already-attempted');
         if(attempted.size>=attemptLimit)return deny('original-mill-attempt-register-unavailable');
@@ -273,9 +306,9 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
           return deny('need-confirmed-first-original-mill');
         if(earlier&&(earlier.units!==unitData(j[opposite])||earlier.seed!==seedData(j.seed)||earlier.before!==j.bagBefore||
            earlier.wheat!==3||earlier.frame>=site.frame))return deny('changed-other-original-mill');
-        const cold=observePlayerLedger(db,a.actorId);
+        const storedBag=observePlayerLedger(db,a.actorId);
         const wheat=earlier?3:5;
-        if(cold.kind!=='canonical-positive'||digest(a.actorId)!==before||cold.ledger.counts.get(123)!==wheat)
+        if(storedBag.kind!=='canonical-positive'||digest(a.actorId)!==before||storedBag.ledger.counts.get(123)!==wheat)
           return deny('original-j-grain-stock-unconfirmed');
         if(second&&!second.nativeDuringDebit())return deny('changed-current-personal-mill-foot');
         const load:OrchardShaftLoad=Object.freeze({...a,side,reservationRequest:j.request,
@@ -297,7 +330,7 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
         c.plan=plan;
         if(!plan.millBag||plan.consumed.length!==1||plan.consumed[0]?.itemId!==123||
           plan.consumed[0].quantity!==2||plan.produced!==1||plan.millBag.before!==before||
-          plan.millBag.wheatAfter!==wheat-2||plan.millBag.flourAfter!==(cold.ledger.counts.get(163)??0)+1||
+          plan.millBag.wheatAfter!==wheat-2||plan.millBag.flourAfter!==(storedBag.ledger.counts.get(163)??0)+1||
           digest(a.actorId)!==plan.millBag.after||!plan.current()||!originalJob(c)||!shaft.recheckPrepared(root,w))
           throw Error('Unconfirmed original flour transfer');
         const r:Row={request,j:jRequest,visit:a.visit,side,units:unitData(load.units),seed:seedData(j.seed),
@@ -341,12 +374,13 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     if(busy||!idle()||!valid(request))return deny('orchard-original-mill-unavailable');
     try {
       const a=host.current(s,held!==undefined),r=a&&row(a,request);
-      if(!a||!r||!idle()||!equal(host.current(s,held!==undefined),a))return deny('no-own-original-mill-receipt');
+      if(!a||!r||!idle()||!ownSeat(a)||!equal(host.current(s,held!==undefined),a))
+        return deny('no-own-original-mill-receipt');
       if(held?.job.request===r.request&&equal(a,held.job.seat)){
         if(!held.row||!sameRow(r,held.row)||digest(a.actorId)!==r.after)return unconfirmed();
         return Object.freeze({status:'own-orchard-mill-cold-only' as const,receipt:reply(r)});
       }
-      return reply(r);
+      return !cold||proved(r)?history(r):unconfirmed();
     }catch{return unconfirmed();}
   }
   /** Only the actual selected personal-chapter caller couples a new second
@@ -377,7 +411,7 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
   function readForOwnedK(s:S,root:object,jRequest:string):OriginalOrchardKSource|null{
     if(held||busy||!act()||!valid(jRequest)||host.ownsKReadRoot?.(s,root)!==true)return null;
     const a=host.current(s,false);
-    if(!a)return null;
+    if(!a||!ownSeat(a)||(cold&&!host.localKChapter))return null;
     const local=host.localKChapter;
     const trueActive=()=>db.connection()===sql&&readOriginalNodeSqliteNativeTransactionActive(sql)===true;
     if(local&&!trueActive())return null;
@@ -416,7 +450,7 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
   }
   function unpaidForChapter(s:S,root:OrchardChapterRoot,a:Seat,request:string){
     const current=()=>!held&&!busy&&act()&&host.ownsChapterLoadRoot?.(s,root,a)===true&&
-      equal(host.current(s,false),a)&&act();
+      ownSeat(a)&&equal(host.current(s,false),a)&&act();
     return valid(request)&&current()&&!previous(a,request,'west')&&!previous(a,request,'east')&&current();
   }
   /** Same original committed scales only. Do not consult K or claim that the
@@ -424,7 +458,7 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
   function readForChapter(s:S,root:OrchardChapterRoot,request:string):OrchardChapterMills|null{
     if(held||busy||!act()||!valid(request)||host.ownsChapterReadRoot?.(s,root)!==true)return null;
     const a=host.current(s,false),j=host.chapterJ?.(s,root,request);
-    if(!a||!j||!equal(j,a)||j.request!==request||host.ownsChapterReadRoot?.(s,root,a)!==true)return null;
+    if(!a||!ownSeat(a)||!j||!equal(j,a)||j.request!==request||host.ownsChapterReadRoot?.(s,root,a)!==true)return null;
     const proof=ownPaidPair(a,j);
     if(!proof||proof.first.frame<j.frame||(j.releaseFrame!==null&&proof.last.frame>j.releaseFrame))return null;
     const westWork=(JSON.parse(proof.west.work) as unknown[])[4],eastWork=(JSON.parse(proof.east.work) as unknown[])[4];
@@ -440,7 +474,80 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
     try{finish(c,()=>host.detached(actor,visit));return held===undefined;}
     catch{return false;}finally{busy=false;}
   }
+  function closedPaid(readyPin:string,at:number){
+    if(!cold||identity()!==readyPin)return null;
+    const actor={actorId:cold.ownerId,visit:cold.visit};
+    const found=sql.all(`SELECT * FROM main.${table} ORDER BY frame,request COLLATE BINARY LIMIT 257`,[]);
+    if(found.length>256)return null;
+    const rows:Row[]=[],mechanics:OrchardShaftColdPaid[]=[],stock=new Map<string,Row[]>();
+    for(const data of found){
+      if(!valid(data.request))return null;
+      const row=Object.freeze(decodeRow(actor,data,data.request));
+      if(row.frame>at)return null;
+      const list=stock.get(row.j)??[],first=list[0];
+      if(!first?row.wheat!==3:list.length!==1||row.wheat!==1||row.side===first.side||
+          row.before!==first.after||row.after===first.before||row.frame<=first.frame||
+          row.seed!==first.seed||row.flour!==first.flour+1)return null;
+      list.push(row);stock.set(row.j,list);rows.push(row);
+      const work=JSON.parse(row.work) as unknown[],from=work[8],to=work[9];
+      if(!int(from)||!int(to))return null;
+      mechanics.push(Object.freeze({side:row.side,j:row.j,frame:row.frame,units:row.units,from,to}));
+    }
+    return {rows:Object.freeze(rows),mechanics:Object.freeze(mechanics)};
+  }
+  const cutFree=()=>!busy&&!active&&!held&&!opening&&!publishing&&!shaftCut;
+  const privateCold:OriginalOrchardOwnColdSection|undefined=cold===undefined?undefined:Object.freeze({
+    captureInOwnerRoot(root:object){
+      try{
+        const native=drive?.privateCold,shape=pin;
+        if(!native||!shape||!coldReady||!cutFree())return null;
+        const cut=cold.cut(root,'capture'),selected=cut&&closedPaid(shape,cut.frame);
+        const list=parseOriginalOrchardColdAttempts([...attempted].sort(),cold.ownerId);
+        if(!cut||!selected||!list||selected.rows.length!==purchased.size||
+           selected.rows.some(r=>!proved(r)||!attempted.has(attemptKey({actorId:cold.ownerId,visit:cold.visit},r.request))))return null;
+        const current=()=>cut.same()&&identity()===shape&&!busy&&!held&&coldReady;
+        const marker={root,operation:'capture' as const,paid:selected.mechanics,current};
+        shaftCut=marker;
+        try{
+          const shaft=native.captureInOwnerRoot(root);
+          if(shaft===null||!current())return null;
+          const after=closedPaid(shape,cut.frame);
+          return after&&JSON.stringify(after.rows)===JSON.stringify(selected.rows)&&current()?
+            JSON.stringify(['orchard-own-mill-cut@1',installation,room.id,cold.ownerId,cold.visit,cut.frame,
+              cut.digest,shape,list,selected.rows,shaft]):null;
+        }finally{if(shaftCut===marker)shaftCut=undefined;}
+      }catch{return null;}
+    },
+    resumeInOwnerRoot(root:object,image:unknown){
+      try{
+        const native=drive?.privateCold,raw=parseOriginalOrchardColdImage(image,11);
+        if(!native||cold.mode!=='reopen'||coldReady||pin!==undefined||!cutFree()||attempted.size||
+           purchased.size||restored.size||!raw||raw[0]!=='orchard-own-mill-cut@1'||raw[1]!==installation||
+           raw[2]!==room.id||raw[3]!==cold.ownerId||raw[4]!==cold.visit||typeof raw[7]!=='string'||
+           typeof raw[10]!=='string')return false;
+        const shape=raw[7],cut=cold.cut(root,'resume'),list=parseOriginalOrchardColdAttempts(raw[8],cold.ownerId);
+        const paid=cut&&closedPaid(shape,cut.frame),actor={actorId:cold.ownerId,visit:cold.visit};
+        if(!cut||cut.frame!==raw[5]||cut.digest!==raw[6]||!list||!paid||
+           JSON.stringify(paid.rows)!==JSON.stringify(raw[9]))return false;
+        const attempts=new Set(list);
+        if(paid.rows.some(r=>!attempts.has(attemptKey(actor,r.request))))return false;
+        const current=()=>cut.same()&&identity()===shape&&!busy&&!held&&!coldReady&&pin===undefined;
+        const marker={root,operation:'resume' as const,paid:paid.mechanics,current};
+        shaftCut=marker;
+        try{
+          if(!current()||!native.resumeInOwnerRoot(root,raw[10])||!current())return false;
+          const after=closedPaid(shape,cut.frame);
+          if(!after||JSON.stringify(after.rows)!==JSON.stringify(paid.rows)||!current())return false;
+          for(const request of list)attempted.add(request);
+          for(const r of paid.rows){purchased.set(r.request,r);restored.add(r.request);}
+          pin=shape;coldReady=true;
+          return true;
+        }finally{if(shaftCut===marker)shaftCut=undefined;}
+      }catch{return false;}
+    },
+  });
   return Object.freeze({install,attachDrive,ownsDispatchRoot,ownsAttendanceRoot,raceAuthority,bagAuthority,
+    ...(privateCold===undefined?{}:{privateCold}),
     grind:(s:S,jRequest:unknown,request:unknown,side:unknown)=>grindCore(s,jRequest,request,side),
     reconcile,readOwn,readForOwnedK,readForChapter,unpaidForChapter,workSecondForPersonalChapter,settleRevoked,pending:()=>held!==undefined});
 }

@@ -824,7 +824,8 @@ export const PANGOLIN_ROLL_SPEED = 9.0;
 export const PANGOLIN_STUN_SEC = 4.0;
 
 export class PangolinAi extends BaseMobAi {
-  tick(rt: MobRuntime, world: MobWorld, dt: number): WarnGeom[] {
+  tick(rt: MobRuntime, world: MobWorld, dt: number,
+    nativeInteriorWall?: (x0:number,y0:number,x1:number,y1:number,target:WorldPlayer)=>boolean): WarnGeom[] {
     const stunned = rt.mem.stunSec ?? 0;
     if (stunned > 0) { rt.mem.stunSec = stunned - dt; rt.mem.rolling = 0; return []; }
     const p = this.nearest(rt, world);
@@ -834,7 +835,12 @@ export class PangolinAi extends BaseMobAi {
     rt.mem.speed = PANGOLIN_ROLL_SPEED;
     const nx = rt.x + unit(p.x - rt.x, p.y - rt.y).x * rt.mem.speed * dt;
     const ny = rt.y + unit(p.x - rt.x, p.y - rt.y).y * rt.mem.speed * dt;
-    if (world.probe(nx, ny)) {
+    const endpointWall=world.probe(nx, ny);
+    const interiorWall=!endpointWall&&nativeInteriorWall?.(rt.x,rt.y,nx,ny,p)===true;
+    if (endpointWall || interiorWall) {
+      // Only the proven old interior wall still submits the original desired
+      // step to the existing host sweep; its old last-free stop is unchanged.
+      if(interiorWall){rt.x=nx;rt.y=ny;}
       rt.mem.stunSec = PANGOLIN_STUN_SEC;
       rt.mem.rolling = 0;
       world.emit('pangolin_wall_stun');

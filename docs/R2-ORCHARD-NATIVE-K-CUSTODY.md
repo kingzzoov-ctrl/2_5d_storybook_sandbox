@@ -12,6 +12,8 @@ The original guarded RoomRuntime updates only the original actor's bag (-2 #163,
 
 ## Refusal and readback
 
+同号交托与冷重开的复核矩阵见[实磨与交托的同号重试](R2-ORCHARD-NATIVE-FIRST-MILL-WORK.md#实磨与交托的同号重试)。
+
 - No commit and exact old bag/row: the actor keeps their own flour; no false refund or counter completion. An actual attempted number stays terminal for the original installation. Invalid inputs that never attempt the writer may be corrected. A new operation still needs the whole current proof.
 - Exact cold commit: the warm bag updates once on the original body/visit; a held client may read the same private signed result, never transfer again. A changed original warm body, missing row or conflicting bag cannot be cleared by a guess. Unknown freezes native writes across the three original rooms with no repeated attempt, and blocks W0's original save/transaction prelude until confirmed. A verified cold-only answer grants no new writable seat.
 - There is no refund action, withdrawal setting or transport writer in this slice. A known failed handoff never moved those goods. When a handoff really committed the original goods stay in that named K custody.
