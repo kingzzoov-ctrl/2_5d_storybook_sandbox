@@ -234,6 +234,7 @@ function main(): void {
   let phoneAlchemySendGate: ((request: Readonly<ActionRequest>) => AlchemySendGate | null) | undefined;
   let phoneAlchemyReceipt: ((receipt: EntryReceipt) => boolean) | undefined;
   let onNpcDialogueLinkLost: (() => void) | undefined;
+  let retireOwnFinaleDiary: (()=>void)|undefined;
   let onMobileBackpack: ((inv: InventoryFrame | null) => void) | undefined;
   let observeBoboPrepInventory: ((inv: InventoryFrame) => void) | undefined;
   let boboPrepBag: Readonly<{ welcome: object; have: HaveDetail }> | null = null;
@@ -728,6 +729,9 @@ function main(): void {
            ★ WS-FND-167:同一句话也进 HUD(`lastStateDetail`)—— 超时/拒因/版本不符
            都不再只在控制台里(界面上必须读得到"到底卡在哪一步")。 */
         onState: (s, detail) => {
+          // Every actual welcome/link transition retires only this old
+          // optional own receipt, even a new welcome on the same socket.
+          retireOwnFinaleDiary?.();
           bossHudPick = null;
           handle.setOriginalValleyCrabRings(null);
           if (s === 'live') {
@@ -929,7 +933,17 @@ function main(): void {
               handle.showTalk(said);
             }
             /* ★ WS-FND-521(pnl):同一条成功回执再喂给任务面板(它自己判断是不是搭话回执、有没有差事;不是就原样不动)。 */
-            npcPanel.onTalk(r.effect);
+            // An optional original diary result is shown alongside this same
+            // receipt only on the currently accepted native owner view. The
+            // old per-action dispatcher already received the actual socket
+            // response; never infer a diary from quest or inventory progress.
+            const ownSession=session,ownWelcome=r.ok===true&&r.kind==='OK'&&r.reason===undefined?npcPromptWelcome():null,
+              ownActor=playerId,ownRoom=handle.store.state.roomId,ownEpoch=ownSession?.epoch;
+            const ownCurrent=()=>ownSession!==null&&session===ownSession&&ownSession.state==='live'&&
+              ownSession.ordinaryActionViewReady&&ownSession.store===handle.store&&ownSession.epoch===ownEpoch&&
+              ownWelcome!==null&&npcPromptWelcome()===ownWelcome&&typeof ownActor==='string'&&ownActor!==''&&
+              playerId===ownActor&&handle.store.localPlayerId===ownActor&&ownRoom!==''&&handle.store.state.roomId===ownRoom;
+            npcPanel.onTalk(r.effect,ownCurrent()?ownCurrent:undefined);
           }
         },
       }),
@@ -2122,6 +2136,7 @@ function main(): void {
   });
   npcPanel.mount(root);
   onNpcDialogueLinkLost = () => npcPanel.close();
+  retireOwnFinaleDiary=()=>npcPanel.clearOwnFinaleDiary();
   mainlineLine.setLocalObjective(() => {
     // Keep observing the first ingot even during a hunt. Until it arrives,
     // an accepted errand owns both the displayed goal and the gather button.
@@ -3455,6 +3470,7 @@ function main(): void {
     stickUI.dispose();
     /* ★ WS-FND-166:触屏按钮条与手势抑制器也必须卸干净(否则第二次 `main()` 会叠加) */
     onNpcDialogueLinkLost = undefined;
+    retireOwnFinaleDiary=undefined;
     npcPanel.dispose();
     touchBar.dispose();
     retireDesktopCraft = undefined;
