@@ -221,6 +221,31 @@
   @media (min-width: 480px) and (max-width: 559px) and (min-height: 292px) and (max-height: 343px) {
     #gh_dismantle { right: calc(140px + env(safe-area-inset-right, 0px)) !important; bottom: calc(152px + env(safe-area-inset-bottom, 0px)) !important; }
   }
+  /*
+   * ★ WS-FND-909 续:屏又矮又窄时(实测 320×320、390×343、479×292),两钮按离底边的固定距离摆会顶出屏外。
+   * 320×320、390×343:并排放到指路卡下方。卡从 y=144 起、最高 48px,钮从 y=196 起,长文案换行也压不到。
+   * 479×292:下方放不下,右侧竖排会被撑宽的指路卡压到,所以放左上角。
+   * 320×320 放不下一对 56px 的钮,缩到 48px。放左侧会占掉一小块浮动摇杆的起手区。
+   */
+  @media (max-width: 420px) and (max-height: 360px) {
+    #bounty_entry, #alchemy_entry {
+      top: 196px !important; bottom: auto !important; right: auto !important; transform: none !important;
+      width: 48px !important; height: 48px !important; min-width: 0 !important; min-height: 0 !important;
+      box-sizing: border-box !important;
+    }
+    #bounty_entry { left: 12px !important; }
+    #alchemy_entry { left: 68px !important; }
+  }
+  @media (min-width: 470px) and (max-width: 479px) and (max-height: 300px) {
+    #bounty_entry, #alchemy_entry {
+      top: calc(4px + env(safe-area-inset-top, 0px)) !important; bottom: auto !important;
+      right: auto !important; transform: none !important;
+      width: 48px !important; height: 48px !important; min-width: 0 !important; min-height: 0 !important;
+      box-sizing: border-box !important;
+    }
+    #bounty_entry { left: 31px !important; }
+    #alchemy_entry { left: 87px !important; }
+  }
 </style>
 </head>
 <body>
