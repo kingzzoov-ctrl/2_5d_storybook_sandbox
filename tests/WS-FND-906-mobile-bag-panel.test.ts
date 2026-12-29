@@ -72,4 +72,42 @@ test906('FND906-7 ★ 背包摊开时收起压着格子的控件,背包钮所在
   ok906(main.includes("classList.toggle('bag-open', coarsePointer && panel === UiPanel.INVENTORY)"), '只在手机上、背包开着时收起');
 });
 
+/* 背包小格子里的件数(G104)。用真实绘制代码在假画布上记下画出的文字。 */
+import { UiOverlay as Overlay906 } from '../client/src/three/ui_binding.ts';
+import { buildOwnInventoryView as own906, parseOwnInventory as parse906 } from '../client/src/ui/inventory.ts';
+
+/** 320×568 假画布上只画背包,记下画出的每一段文字(描边与填充分开)。 */
+function bagTexts906(hoverSlot: number): { fill: string[]; stroke: string[] } {
+  const fill: string[] = [], stroke: string[] = [];
+  const store: Record<string, unknown> = {
+    measureText: () => ({ width: 0 }),
+    createLinearGradient: () => ({ addColorStop: () => undefined }),
+    fillText: (t: string) => { fill.push(t); },
+    strokeText: (t: string) => { stroke.push(t); },
+  };
+  const ctx = new Proxy(store, {
+    get: (t, k) => (typeof k !== 'string' || k in t ? t[k as string] : () => undefined),
+  });
+  const canvas = { style: { cssText: '', width: '', height: '' }, id: '', width: 0, height: 0, getContext: (): unknown => ctx };
+  const g = globalThis as unknown as { document?: unknown; window?: unknown };
+  g.document = { createElement: (): unknown => canvas };
+  g.window = { innerWidth: 320, innerHeight: 568, devicePixelRatio: 1 };
+  const ui = new Overlay906({ appendChild: (): void => undefined } as unknown as HTMLElement);
+  fill.length = 0; stroke.length = 0;
+  const snapshot = parse906({ '101': 1, '102': 2, '103': 128 }, 200, {});
+  ok906(snapshot !== null, '前提:件数帧可解析');
+  (ui as unknown as { drawInventory(s: unknown, a: number): void }).drawInventory(
+    { view: own906(snapshot), hoverSlot, dragging: false, dragFrom: -1, activeCategory: null, invQuery: '' }, 1,
+  );
+  return { fill, stroke };
+}
+
+test906('FND906-8 ★ 背包格子:只有 1 件时不画件数,2 件起照画;点按详情仍给精确件数', () => {
+  const digits = (xs: string[]): string[] => xs.filter((t) => /^\d+$/.test(t));
+  const grid = bagTexts906(-1);
+  eq906(digits(grid.fill), ['2', '128'], '填充的件数');
+  eq906(digits(grid.stroke), ['2', '128'], '描边的件数');
+  ok906(bagTexts906(0).fill.some((t) => t.endsWith(' ×1')), '点中只有 1 件的格子,详情写出 ×1');
+});
+
 report('WS-FND-906');
