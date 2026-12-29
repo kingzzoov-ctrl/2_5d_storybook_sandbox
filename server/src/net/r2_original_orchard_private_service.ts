@@ -22,7 +22,7 @@ import {
 type Phase='idle'|'active';
 type Actor=Readonly<{actorId:string;visit:typeof ORCHARD_OWN_LOCAL_VISIT;installation:string;bindingDigest:string}>;
 export type OriginalOwnOrchardPhoneBinding=Readonly<Actor&{
-  physical:TLSSocket;raw:SqlConnection;
+  physical:TLSSocket;raw:SqlConnection;epoch:string;
   current(phase:Phase):boolean;
   // Physical callback for the exact C only; no claim that the login is revoked.
   observedClosed():boolean;
@@ -33,6 +33,18 @@ const issuedPhoneBindings=new WeakMap<OriginalOwnOrchardPhoneBinding,OriginalOrc
 export function ownsOriginalOrchardPrivatePhoneBinding(binding:OriginalOwnOrchardPhoneBinding,
     file:OriginalOrchardPrivateFile):boolean {
   return issuedPhoneBindings.get(binding)===file;
+}
+const noWorkBrand=Symbol('actual original private phone no-work result');
+export type OriginalOwnOrchardNoWorkProof=Readonly<{[noWorkBrand]:true}>;
+const noWorkProofs=new WeakMap<OriginalOwnOrchardNoWorkProof,Readonly<{
+  binding:OriginalOwnOrchardPhoneBinding;handle:object;command:OrchardOwnCommand;frame:number;
+}>>();
+/** Read-only observation of one synchronous server-proven no-work result.
+ * No separate caller can mint the result or reuse it after the callback. */
+export function ownsOriginalOrchardPhoneNoWorkProof(proof:OriginalOwnOrchardNoWorkProof,
+    binding:OriginalOwnOrchardPhoneBinding,handle:object,c:OrchardOwnCommand,frame:number):boolean{
+  const actual=noWorkProofs.get(proof);
+  return !!actual&&actual.binding===binding&&actual.handle===handle&&actual.frame===frame&&equalOriginalOrchardOwnCommand(actual.command,c);
 }
 type Admission<H extends object>=Readonly<{status:'bound';handle:H}|{status:'not-admitted'|'unconfirmed'}>;
 export interface OriginalOwnOrchardPhoneNative<H extends object> {
@@ -45,8 +57,14 @@ export interface OriginalOwnOrchardPhoneNative<H extends object> {
   readOwn(handle:H):OrchardOwnPhoneView|null;
   moveOwn(handle:H,direction:OrchardOwnDirection):void;
   dispatchOwn(handle:H,command:OrchardOwnCommand):OrchardOwnOutcome;
+  /** Only one positively server-proven no-work turn, read/recorded through
+   * this actual selected owner. Not a receipt synthesized from absent SQL. */
+  beginOriginalAttempt(handle:H,binding:OriginalOwnOrchardPhoneBinding,command:OrchardOwnCommand):boolean;
+  knownNotRunRef(handle:H,command:OrchardOwnCommand,attemptEpoch:string):'none'|'exact'|'conflict'|null;
+  recordConfirmedNotRun(handle:H,binding:OriginalOwnOrchardPhoneBinding,command:OrchardOwnCommand,
+    proof:OriginalOwnOrchardNoWorkProof):boolean;
   /** Pure receipt read. Undefined native success or no row is not a receipt. */
-  readOwnResult(handle:H,command:OrchardOwnCommand):OrchardOwnOutcome;
+  readOwnResult(handle:H,command:OrchardOwnCommand,attemptEpoch:string|null):OrchardOwnOutcome;
   /** Only the retained same original attempted command, never redispatch. */
   settleHeld(handle:H,command:OrchardOwnCommand):OrchardOwnOutcome;
   observeClosed(binding:OriginalOwnOrchardPhoneBinding,handle:H|null,attempted:boolean,
@@ -81,21 +99,42 @@ export function originalOwnOrchardPhoneBindingDigest(scope:string,issuer:string,
   return digest(JSON.stringify([ORCHARD_OWN_LOCAL_EDITION,scope,issuer,audience,subject,binding,actorId]));
 }
 
-export function chooseOriginalOrchardPrivatePhoneService<H extends object>(choice:Choice,
-    native:OriginalOwnOrchardPhoneNative<H>,accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController){
-  const file=readOriginalOrchardPrivateFile(native.file),room=native.nativeRoom,world=native.nativeWorld;
+const preparedPhone=Symbol('selected original Orchard private transport preparation');
+export type PreparedOriginalOrchardPrivatePhone=Readonly<{[preparedPhone]:true}>;
+const preparations=new WeakMap<PreparedOriginalOrchardPrivatePhone,Readonly<{
+  accounts:LocalAccountAuthenticator;controller:LocalAccountHttpController;pagePath:string;modulePath:string;
+  script:Buffer;origin:URL;transport:ReturnType<typeof chooseOwnedDirectPlayTransport>;
+}>>();
+/** Resolve all deterministic phone/WS dependencies before a file may be
+ * opened or an original terminal marker consumed. Builds only a noServer
+ * parser, no listener, consumer, request, physical peer or native owner. */
+export function prepareOriginalOrchardPrivatePhone(choice:Choice,accounts:LocalAccountAuthenticator,
+    controller:LocalAccountHttpController):PreparedOriginalOrchardPrivatePhone{
   const {pagePath,browserModule,browserModuleSha256}=choice;
-  if(!file||!file.current('idle')||choice.edition!==ORCHARD_OWN_LOCAL_EDITION||!path(pagePath)||
+  if(choice.edition!==ORCHARD_OWN_LOCAL_EDITION||!path(pagePath)||
      !(browserModule instanceof Uint8Array)||browserModule.byteLength<1||browserModule.byteLength>256*1024||
-     !/^[a-f0-9]{64}$/.test(browserModuleSha256)||!(room instanceof RoomRuntime)||
-     !(world instanceof WorldSim)||!(room.db instanceof SqliteDb)||room.worldSaveHost!==world||
-     SqliteDb.prototype.connection.call(room.db)!==file.raw||room.id!==file.roomId||room.ownerId!==file.ownerId||
-     world.roomId!==file.roomId||!file.ownsRoom(room,world))throw Error('Explicit owner-local Orchard native service required');
+     !/^[a-f0-9]{64}$/.test(browserModuleSha256))throw Error('Explicit original owner-local Orchard phone choice required');
   const script=Buffer.from(browserModule);
   if(digest(script)!==browserModuleSha256)throw Error('Selected own Orchard browser bundle changed');
   const origin=new URL(accounts.origin),wsPath=pagePath+'/socket',modulePath=pagePath+'/module';
-  const scope=originalOwnOrchardPhoneCustodyScope(file.roomId,file.worldSaveId,file.saveEpoch);
   const transport=chooseOwnedDirectPlayTransport({origin:origin.origin,path:wsPath},accounts,controller);
+  const prepared=Object.freeze({[preparedPhone]:true as const});
+  preparations.set(prepared,Object.freeze({accounts,controller,pagePath,modulePath,script,origin,transport}));
+  return prepared;
+}
+
+export function chooseOriginalOrchardPrivatePhoneService<H extends object>(prepared:PreparedOriginalOrchardPrivatePhone,
+    native:OriginalOwnOrchardPhoneNative<H>,accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController){
+  const configured=preparations.get(prepared);
+  const file=readOriginalOrchardPrivateFile(native.file),room=native.nativeRoom,world=native.nativeWorld;
+  if(!configured||configured.accounts!==accounts||configured.controller!==controller||
+     !file||!file.current('idle')||!(room instanceof RoomRuntime)||
+     !(world instanceof WorldSim)||!(room.db instanceof SqliteDb)||room.worldSaveHost!==world||
+     SqliteDb.prototype.connection.call(room.db)!==file.raw||room.id!==file.roomId||room.ownerId!==file.ownerId||
+     world.roomId!==file.roomId||!file.ownsRoom(room,world))throw Error('Explicit prepared owner-local Orchard native service required');
+  preparations.delete(prepared);
+  const {pagePath,modulePath,script,origin,transport}=configured,wsPath=pagePath+'/socket';
+  const scope=originalOwnOrchardPhoneCustodyScope(file.roomId,file.worldSaveId,file.saveEpoch);
   let link:Link<H>|null=null,stopped=false,terminal:'pending'|'confirmed'|'unknown'='pending',closing=false;
 
   function sameNative(phase:Phase){
@@ -161,7 +200,7 @@ export function chooseOriginalOrchardPrivatePhoneService<H extends object>(choic
     if(l.hello||!ready()||!samePeer(l,peer,'idle')||!file)return false;
     l.hello=true;
     const b:OriginalOwnOrchardPhoneBinding=Object.freeze({
-      physical:l.c,raw:file.raw,actorId:file.ownerId,visit:ORCHARD_OWN_LOCAL_VISIT,installation:file.installation,
+      physical:l.c,raw:file.raw,epoch:l.epoch,actorId:file.ownerId,visit:ORCHARD_OWN_LOCAL_VISIT,installation:file.installation,
       bindingDigest:file.bindingDigest,current:(phase:Phase)=>samePeer(l,peer,phase),
       observedClosed:()=>link===l&&l.observedClosed&&l.c.destroyed&&l.binding===b,
     });
@@ -190,10 +229,11 @@ export function chooseOriginalOrchardPrivatePhoneService<H extends object>(choic
       return pushView(l,peer);
     }
     const command=message.command;
-    let result:OrchardOwnOutcome;
+    let result:OrchardOwnOutcome,alreadyProvedNoWork=false;
     if(message.kind==='check'){
-      // Read-only even for a connection that lost the original response.
-      result=outcome(native.readOwnResult(h,command));
+      // The browser's old epoch is only a selector for an exact server
+      // receipt. The actual current C/H and native reader still own it.
+      result=outcome(native.readOwnResult(h,command,message.attemptEpoch));
     }else if(message.kind==='settle'){
       // A merely missing caller response is not the retained native attempt.
       if(!view?.held||!equalOriginalOrchardOwnCommand(view.held,command)||
@@ -202,21 +242,47 @@ export function chooseOriginalOrchardPrivatePhoneService<H extends object>(choic
       try{result=outcome(native.settleHeld(h,command));}catch{result='unconfirmed';}
     }else{
       if(!view||held!==null||l.refs.has(command.ref)||l.refs.size>=4096)return pushView(l,peer);
+      const known=native.knownNotRunRef(h,command,l.epoch);
+      if(!bound(l,peer))return false;
+      if(known===null||known==='conflict')return pushView(l,peer); // Never redispatch a conflicting old ref.
       const offered=view.offers.some(action=>equalOriginalOrchardOwnCommand({...action,ref:command.ref},command));
-      if(!offered)return emit(l,peer,{type:ORCHARD_OWN_PHONE_OUTPUT,epoch:l.epoch,kind:'result',
-        ref:command.ref,op:command.op,outcome:'not-run'})&&pushView(l,peer);
       l.refs.add(command.ref);
-      l.pending=command; // Retain before invoking a possible native commit.
-      try{result=outcome(native.dispatchOwn(h,command));}catch{result='unconfirmed';}
+      l.pending=command; // Retain before possible native work, or its exact no-work receipt.
+      if(known==='exact'){
+        // Only the authoritative pure read may return that earlier exact
+        // no-work receipt; real native positive history takes precedence.
+        result=outcome(native.readOwnResult(h,command,l.epoch));
+        alreadyProvedNoWork=result==='not-run';
+      }else if(!l.binding||native.beginOriginalAttempt(h,l.binding,command)!==true||!bound(l,peer)){
+        result='unconfirmed';
+      }else if(!offered){
+        // This particular new, server-registered attempt is not dispatched.
+        // Do not suppress a positively read original historical receipt.
+        const old=outcome(native.readOwnResult(h,command,l.epoch));
+        result=old==='committed'||old==='historical'?old:'not-run';
+      }else try{result=outcome(native.dispatchOwn(h,command));}catch{result='unconfirmed';}
     }
-    if(result!=='unconfirmed'&&message.kind==='check'){
-      // A SQL/historical receipt alone cannot release a retained live
-      // attempt. Require a new exact native same-seat view with no hold.
+    if(result!=='unconfirmed'){
+      // No SQL/historical receipt alone releases a retained live attempt.
+      // The new exact native same-seat view must affirm no remaining hold.
       const now=readOriginalOrchardPhoneView(native.readOwn(h));
       if(!bound(l,peer))return false;
       const samePending=l.pending!==null&&equalOriginalOrchardOwnCommand(l.pending,command);
       const nativeHeld=now?.held!==null&&now?.held!==undefined&&equalOriginalOrchardOwnCommand(now.held,command);
       if(nativeHeld||(samePending&&(!now||now.held!==null)))result='unconfirmed';
+      else if(result==='not-run'&&message.kind!=='check'&&!alreadyProvedNoWork){
+        // Before replying, retain the exact actual denial. A lost result
+        // may be read on a real later C/H; it must never rerun this action.
+        const binding=l.binding;
+        if(!now||now.held!==null||!binding)result='unconfirmed';
+        else{
+          const proof=Object.freeze({[noWorkBrand]:true as const});
+          noWorkProofs.set(proof,Object.freeze({binding,handle:h,command,frame:now.frame}));
+          try{
+            if(native.recordConfirmedNotRun(h,binding,command,proof)!==true||!bound(l,peer))result='unconfirmed';
+          }finally{noWorkProofs.delete(proof);}
+        }
+      }
     }
     if(result!=='unconfirmed'&&l.pending&&equalOriginalOrchardOwnCommand(l.pending,command))l.pending=null;
     return emit(l,peer,{type:ORCHARD_OWN_PHONE_OUTPUT,epoch:l.epoch,kind:'result',
