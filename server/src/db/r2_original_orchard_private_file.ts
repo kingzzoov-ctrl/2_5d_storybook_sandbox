@@ -8,7 +8,7 @@ import { ORCHARD_OWN_LOCAL_EDITION,ORCHARD_OWN_LOCAL_VISIT,originalOrchardPhoneR
 import { openOriginalOrchardPrivateNativeRoot,R2_ORIGINAL_ORCHARD_PRIVATE_FILE_MARKER as marker,
   R2_PRIVATE_REGIONAL_WORKSHOP_MARKER as regional,SqliteDb,type SqlConnection } from './driver.sqlite.ts';
 import { checksumOf,createUser,MIGRATION_BASELINE_NAME,MIGRATION_BASELINE_VERSION,readSchemaSql,type Row } from './repo.ts';
-import type { WorldSim } from '../sim/world_sim.ts';
+import { WorldSim,type OriginalOrchardPersonalFullClock } from '../sim/world_sim.ts';
 import { isOriginalOrchardPersonalFullWorld } from '../world/r2_orchard_personal_full_geometry.ts';
 import { RoomRuntime } from '../net/room.ts';
 
@@ -26,16 +26,45 @@ type Section=typeof cuts[number];
 export type OriginalOrchardOwnClosedCut=Readonly<{frame:number;sections:Readonly<Record<Section,string>>}>;
 type Header=Readonly<{installation:string;state:State;boot:string;frame:number|null;capsule:string|null;checksum:string|null}>;
 type FileView=Readonly<Identity&{raw:SqlConnection;installation:string;current(phase:Phase):boolean;terminalConfirmed():boolean;
-  ownsWorld(world:WorldSim):boolean;ownsRoom(room:RoomRuntime,world:WorldSim):boolean}>;
+  ownsWorld(world:WorldSim):boolean;ownsRoom(room:RoomRuntime,world:WorldSim):boolean;createWorld():WorldSim|null}>;
 const selected=new WeakMap<OriginalOrchardPrivateFile,FileView>();
 const issuedWorlds=new WeakMap<WorldSim,OriginalOrchardPrivateFile>();
-const activeWorldRoots=new WeakMap<object,Readonly<{world:WorldSim;raw:SqlConnection;operation:Act;current():boolean}>>();
+type BornWorld=ReturnType<typeof WorldSim.createOriginalOrchardPersonalFullWorld>;
+export const ORIGINAL_ORCHARD_PRIVATE_TERRAIN_SECTION='orchard-personal-full-native-terrain@1';
+const activeWorldRoots=new WeakMap<object,Readonly<{world:WorldSim;raw:SqlConnection;operation:Act;current():boolean;
+  born:BornWorld;terrain:string|null}>>();
 /** Observes one selected active native cut only. It cannot mint a cut or
  * turn a restored world into an active seat. */
 export function ownsOriginalOrchardPrivateWorldRoot(token:object,operation:Act,world:WorldSim,raw?:SqlConnection):boolean {
   const r=activeWorldRoots.get(token);
   return r?.world===world&&(raw===undefined||r.raw===raw)&&r.operation===operation&&r.current();
 }
+/** Read the actual selected clock through the same original private token;
+ * no standalone issuer, clock holder or generic World setter is exported. */
+export function readOriginalOrchardPrivateClockRoot(token:object,operation:Act,world:WorldSim,raw:SqlConnection) {
+  const r=activeWorldRoots.get(token);
+  if(!r||r.born.world!==world||!ownsOriginalOrchardPrivateWorldRoot(token,operation,world,raw))return null;
+  return r.born.read();
+}
+
+/** Only the immutable terrain section from this very terminal cut may drive
+ * the birth-only unpublished clock. No caller-selected time or weather. */
+export function restoreOriginalOrchardPrivateClockRoot(token:object,world:WorldSim,raw:SqlConnection,section:unknown):boolean {
+  try {
+    const r=activeWorldRoots.get(token);
+    if(!r||r.born.world!==world||typeof section!=='string'||section!==r.terrain||
+       !ownsOriginalOrchardPrivateWorldRoot(token,'resume',world,raw))return false;
+    const s:unknown=JSON.parse(section);
+    if(!Array.isArray(s)||s.length!==9||s[0]!==ORIGINAL_ORCHARD_PRIVATE_TERRAIN_SECTION||s[1]!==world.roomId||
+       !frameNo(s[2])||typeof s[3]!=='number'||!Number.isFinite(s[3])||s[3]<0||s[3]>=24||
+       !frameNo(s[4])||typeof s[5]!=='number'||!Number.isFinite(s[5])||s[5]<0||s[5]>=1||
+       (s[6]!=='CLEAR'&&s[6]!=='RAIN'&&s[6]!=='STORM')||JSON.stringify(s)!==section)return false;
+    const saved:OriginalOrchardPersonalFullClock=Object.freeze({frame:s[2],hour:s[3],dayIndex:s[4],dayFraction:s[5],weather:s[6]});
+    return ownsOriginalOrchardPrivateWorldRoot(token,'resume',world,raw)&&r.born.restoreSelected(saved)&&
+      ownsOriginalOrchardPrivateWorldRoot(token,'resume',world,raw);
+  }catch{return false;}
+}
+
 export function readOriginalOrchardPrivateFile(file:OriginalOrchardPrivateFile):FileView|null {
   return selected.get(file)??null;
 }
@@ -127,7 +156,7 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
   const file:OriginalOrchardPrivateFile=Object.freeze({[brand]:true as const});
   let currentHeader:Header|null=null,held=false,closed=false,working=false,preparedCold:Header|null=null;
   let active:Readonly<{token:object;op:Act;before:Header}>|null=null;
-  let ownWorld:WorldSim|null=null,ownRoom:RoomRuntime|null=null;
+  let ownWorld:WorldSim|null=null,ownRoom:RoomRuntime|null=null,born:BornWorld|null=null;
   function worldMatches(w:WorldSim) {
     return w.roomId===id.roomId&&isOriginalOrchardPersonalFullWorld(w);
   }
@@ -138,7 +167,7 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
       SqliteDb.prototype.connection.call(store)===raw;
   }
   function pinRoom(room:RoomRuntime,w:WorldSim){
-    if(!roomMatches(room,w)||!worldMatches(w)||ownRoom!==null&&ownRoom!==room||
+    if(born?.world!==w||!roomMatches(room,w)||!worldMatches(w)||ownRoom!==null&&ownRoom!==room||
        ownWorld!==null&&ownWorld!==w||issuedWorlds.has(w)&&issuedWorlds.get(w)!==file)return false;
     ownWorld=w;ownRoom=room;issuedWorlds.set(w,file);return true;
   }
@@ -237,10 +266,14 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
   const noNativeWrites=()=>[raw.get('SELECT total_changes() AS changes',[])?.changes,
     raw.get('PRAGMA main.schema_version',[])?.schema_version,raw.get('PRAGMA main.data_version',[])?.data_version];
   function inWorldRoot<T>(before:Header,op:Act,world:WorldSim,run:(token:object)=>T):T {
-    if(active!==null||!ownsWorld(world))throw Error('Changed original Orchard WorldSim during owner checkpoint');
+    const expected=born;
+    if(active!==null||expected===null||expected.world!==world||!ownsWorld(world))throw Error('Changed original Orchard WorldSim during owner checkpoint');
+    const terrain=op==='resume'&&before.frame!==null&&before.capsule!==null?
+      terminalCut(before.frame,before.capsule)?.sections.terrain??null:null;
+    if(op==='resume'&&terrain===null)throw Error('Missing selected terminal Orchard terrain cut');
     const token=Object.freeze({});
     active=Object.freeze({token,op,before});
-    activeWorldRoots.set(token,Object.freeze({world,raw,operation:op,current:()=>ownsWorld(world)&&ownsRoot(token,op)}));
+    activeWorldRoots.set(token,Object.freeze({world,raw,operation:op,born:expected,terrain,current:()=>ownsWorld(world)&&ownsRoot(token,op)}));
     try{return run(token);}
     finally{activeWorldRoots.delete(token);active=null;}
   }
@@ -276,12 +309,23 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
     }catch{held=true;return false;}
     finally{active=null;working=false;}
   }
+  /** One unpublished original World, obtainable only from the genuine
+   * selected File view. Its separate birth clock control never escapes A. */
+  function createWorld():WorldSim|null {
+    const header=currentHeader;
+    if(born||held||closed||working||!header||
+       (id.mode==='create'?header.state!=='installing'||!matches(header,false,false):
+        header.state!=='terminal'||!matches(header,false,true)))return null;
+    born=WorldSim.createOriginalOrchardPersonalFullWorld(id.roomId);
+    return born.world;
+  }
   selected.set(file,Object.freeze({raw,installation:id.installation,ownerId:id.ownerId,roomId:id.roomId,
-    worldSaveId:id.worldSaveId,saveEpoch:id.saveEpoch,bindingDigest:id.bindingDigest,current,terminalConfirmed,ownsWorld,ownsRoom}));
+    worldSaveId:id.worldSaveId,saveEpoch:id.saveEpoch,bindingDigest:id.bindingDigest,current,terminalConfirmed,
+    ownsWorld,ownsRoom,createWorld}));
 
   return Object.freeze({
     file,db,raw,mode:id.mode,installation:id.installation,ownerId:id.ownerId,roomId:id.roomId,
-    worldSaveId:id.worldSaveId,saveEpoch:id.saveEpoch,current,ownsRoot,terminalConfirmed,coldCurrent,
+    worldSaveId:id.worldSaveId,saveEpoch:id.saveEpoch,current,ownsRoot,terminalConfirmed,coldCurrent,createWorld,
     /** Fresh installers can only use this same pristine selected file. */
     installingCurrent:(phase:Phase)=>currentHeader===installationHeader&&matches(installationHeader,phase==='active',false),
     /** Installers mounted the sole original room; this only publishes the file role. */
@@ -302,7 +346,8 @@ export function selectOriginalOrchardPrivateFile(input:Choice) {
       working=true;
       try{
         raw.transaction(()=>{
-          if(!noWriteRestore(before,cut,world,restoreTerrain))throw Error('The original Orchard cold terrain was not recovered');
+          if(!noWriteRestore(before,cut,world,restoreTerrain)||born?.restored()!==true)
+            throw Error('The original Orchard cold terrain and exact clock were not recovered');
         });
         if(!matches(before,false,true)){held=true;return null;}
         preparedCold=before;
