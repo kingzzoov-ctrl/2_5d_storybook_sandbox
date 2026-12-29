@@ -346,8 +346,74 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
   }
   let outlet:ReturnType<typeof bindSaltT3NativeOutlet<S>>=null;
   let keeper:ReturnType<typeof selected.bind<S>>=null;
+  type JointKeeper=NonNullable<ReturnType<typeof selected.bind<S>>>;
+  type RetreatFoot=NonNullable<ReturnType<JointKeeper['originalRetreatFoot']>>;
+  type LocalReturn=Readonly<{visit:number;challengeFrame:number;
+    originalPulseAtOrigin:Readonly<{request:string;frame:number;sequence:number}>|null;
+    from:'original-t4-arena';originCell:readonly [number,number];originFrame:number;
+    destination:'high-bank'|'west-refuge';arrivalFrame:number;acceptedMoves:number;
+    scope:'confirmed-own-original-local-retreat';durable:false;fixedChapter:false;transportProved:false;publicEntry:false}>;
+  let retreat:Readonly<{last:RetreatFoot;originCell:readonly [number,number];originFrame:number;
+    acceptedMoves:number;leftArena:boolean}>|null=null,
+    walked:Readonly<{body:RetreatFoot['body'];member:RetreatFoot['member'];receipt:LocalReturn}>|null=null;
+  const sameRetreatFoot=(a:RetreatFoot,b:RetreatFoot)=>a.context===b.context&&a.actorId===b.actorId&&
+    a.visit===b.visit&&a.body===b.body&&a.member===b.member&&a.frame===b.frame&&a.tick===b.tick&&
+    a.x===b.x&&a.y===b.y&&a.z===b.z&&a.inArena===b.inArena&&a.destination===b.destination;
+  const beginRetreat=(at:RetreatFoot)=>Object.freeze({last:at,originCell:Object.freeze([Math.floor(at.x),Math.floor(at.y)] as const),
+    originFrame:at.frame,acceptedMoves:0,leftArena:false});
+  function beforeRetreat(s:S){
+    try{
+      const now=keeper?.originalRetreatFoot(s,undefined,retreat===null)??null;
+      if(!now){retreat=null;return null;}
+      // A genuine new/re-entered arena foot starts a new observation only.
+      // It does not revive the guard, restore water or replay a challenge.
+      if(now.inArena){retreat=beginRetreat(now);return now;}
+      if(!retreat||!sameRetreatFoot(retreat.last,now)){retreat=null;return null;}
+      return now;
+    }catch{retreat=null;return null;}
+  }
+  function afterRetreat(s:S,before:RetreatFoot|null,kind:'move'|'frame',accepted:boolean){
+    if(!before||!retreat||!sameRetreatFoot(retreat.last,before))return;
+    try{
+      const trace=retreat,next=keeper?.originalRetreatFoot(s,before)??null,delta=kind==='frame'?1:0;
+      if(!next||next.frame!==before.frame+delta||next.tick!==before.tick+delta||
+         next.body!==before.body||next.member!==before.member){retreat=null;return;}
+      const moved=next.x!==before.x||next.y!==before.y||next.z!==before.z;
+      // Partial rejected native movement, passive physical displacement and
+      // any jump/unknown are never the person's own accepted retreat.
+      if((kind==='frame'||!accepted)&&moved||
+         kind==='move'&&Math.hypot(next.x-before.x,next.y-before.y)>.19){retreat=null;return;}
+      if(next.inArena){retreat=beginRetreat(next);return;}
+      const ownMove=kind==='move'&&accepted&&moved,
+        acceptedMoves=trace.acceptedMoves+(ownMove?1:0),
+        leftArena=trace.leftArena||before.inArena&&ownMove;
+      if(!leftArena||!Number.isSafeInteger(acceptedMoves)){retreat=null;return;}
+      if(next.destination!==null&&acceptedMoves>0&&next.frame>trace.originFrame){
+        const p=next.context.pulse,receipt:LocalReturn=Object.freeze({visit:next.visit,
+          challengeFrame:next.context.challengeFrame,originalPulseAtOrigin:p===null?null:Object.freeze({request:p.request,frame:p.frame,sequence:p.sequence}),
+          from:'original-t4-arena',originCell:trace.originCell,originFrame:trace.originFrame,
+          destination:next.destination,arrivalFrame:next.frame,acceptedMoves,
+          scope:'confirmed-own-original-local-retreat',durable:false,fixedChapter:false,transportProved:false,publicEntry:false});
+        walked=Object.freeze({body:next.body,member:next.member,receipt});
+        retreat=null;
+      }else retreat=Object.freeze({...trace,last:next,acceptedMoves,leftArena});
+    }catch{retreat=null;}
+  }
+  function ownT4Read(s:S){
+    const original=keeper?.read(s);
+    if(!original)return deny('no-native-salt-keeper');
+    let returned:LocalReturn|null=null;
+    try{
+      const a=nativeActor(s),old=walked;
+      if(a&&old&&a.member===old.member&&a.body===old.body&&a.visit===old.receipt.visit&&
+         a.frame===original.frame&&a.frame>=old.receipt.arrivalFrame)returned=old.receipt;
+    }catch{/* Keep the original keeper result; the added historical fact is unknown. */}
+    return Object.freeze({...original,ownOriginalLocalRetreat:returned,
+      returnRead:returned===null?'unknown' as const:'own-original-local-walk-observed' as const});
+  }
   function holdLocalWork(){
     localWorkHold=true; // No subsequent native write, scheduled frame or final checkpoint.
+    retreat=null;walked=null;
     keeper?.close();
   }
   function guardedWork(s:S,op:'diagnose'|'repair'|'work',request:unknown,repairRequest?:unknown){
@@ -473,11 +539,15 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
     if(!check||check.member!==seat.member||check.body!==seat.body||check.frame!==seat.frame||
         check.body.x!==ax||check.body.y!==ay||check.body.z!==0)
       return deny('joint-move-owner-changed');
+    const retreatBefore=beforeRetreat(s);
     const verdict=room.applyMove(ownerId,{x,y,z,tick,speedMul:1});
     const now=nativeActor(s);
     if(!now||now.body!==seat.body||now.member!==seat.member||now.frame!==seat.frame||
-        !walk(now.body.x,now.body.y)||now.body.z!==0)
+        !walk(now.body.x,now.body.y)||now.body.z!==0){
+      retreat=null;
       return deny('joint-move-unconfirmed');
+    }
+    afterRetreat(s,retreatBefore,'move',verdict.allowed===true&&verdict.worldRejected!==true);
     return Object.freeze({status:'private-joint-native-move' as const,verdict,
       pose:Object.freeze({x:now.body.x,y:now.body.y,z:now.body.z}),frame:now.frame});
   }
@@ -485,6 +555,7 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
     const before=nativeActor(s);
     if(!before||!keeper||!room.hasAnyOnlineConnection()||room.members.size!==1||
         world.ordinaryAssetCommitUnknownFor(store,roomId))return deny('no-actual-ready-joint-room-frame');
+    const retreatBefore=beforeRetreat(s);
     writes='advance';
     // Original scheduler path, not a simulated frame number. The private
     // Salt Keeper consumes exactly the one resulting authoritative native frame.
@@ -497,6 +568,7 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
     const after=nativeActor(s);
     if(!after||after.member!==next.member||after.body!==next.body||after.frame!==next.frame)
       throw Error('Joint physical Salt Keeper phase not confirmed');
+    afterRetreat(s,retreatBefore,'frame',true);
     return Object.freeze({status:'private-joint-native-frame' as const,frame:after.frame});
   }
   function nativeWildAttack(s:S,target:unknown){
@@ -583,7 +655,7 @@ export function assembleSaltT3T4PrivateHost<S extends object>(opts:JointOptions,
     challengeT4Own:(session:S)=>run(session,'challenge',()=>keeper?.challenge(session)??deny('no-native-salt-keeper')),
     crankT4Own:(session:S,request:unknown)=>run(session,'work',()=>guardedWork(session,'work',request)),
     attackT4KeeperOwn:(session:S,target:unknown)=>run(session,'strike',()=>keeper?.attackKeeper(session,target)??deny('no-native-salt-keeper')),
-    readT4KeeperOwn:(session:S)=>run(session,'read',()=>keeper?.read(session)??deny('no-native-salt-keeper')),
+    readT4KeeperOwn:(session:S)=>run(session,'read',()=>ownT4Read(session)),
     // Private actual rendering callback only; never a client's transport echo.
     noteT4WarningFromTrustedPresenter:(session:S,warning:LocalLaneCue)=>
       run(session,'deliver',()=>keeper?.deliveredWarning(session,warning)??false),
