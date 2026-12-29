@@ -46,6 +46,9 @@ function mount(root:HTMLElement){
   let socket:WebSocket|null=null,epoch:string|null=null,seq=0,view:OrchardOwnPhoneView|null=null;
   let outstanding:SavedAttempt|null=null,checked:OrchardOwnCommand|null=null;
   let moving:OrchardOwnDirection|null=null,waiting=false,operationWaiting=false;
+  // The native role/clock view is factual only at its received frame.
+  // A local pending request cannot continue displaying it as current.
+  let dutyFresh=false;
   try{
     const saved=sessionStorage.getItem(cache);
     if(saved!==null&&saved.length<=768)outstanding=readSavedAttempt(JSON.parse(saved));
@@ -91,6 +94,10 @@ function mount(root:HTMLElement){
     outstanding=null;
     try{sessionStorage.removeItem(cache);}catch{/* Readback remains safe if the old reference reappears. */}
   }
+  function hideOwnDuty(){
+    dutyFresh=false;
+    try{duty.textContent='原时钟／工位状态待核。';}catch{/* Display cannot change the native send result. */}
+  }
   function enqueue(payload:Payload,requireEpoch?:string):'not-queued'|'queued'|'uncertain' {
     const s=socket,current=epoch,next=seq+1;
     if(!s||s.readyState!==WebSocket.OPEN||!current||(requireEpoch!==undefined&&current!==requireEpoch)||
@@ -99,6 +106,9 @@ function mount(root:HTMLElement){
     try{bytes=JSON.stringify({type:ORCHARD_OWN_PHONE_INPUT,epoch:current,seq:next,...payload});}
     catch{return 'not-queued';}
     if(socket!==s||epoch!==current||s.readyState!==WebSocket.OPEN)return 'not-queued';
+    // No DOM or user callback enters the original final enqueue cut.
+    // Only the local flag changes until the actual send is attempted.
+    dutyFresh=false;
     try{
       s.send(bytes);
       seq=next;
@@ -107,7 +117,7 @@ function mount(root:HTMLElement){
       // Once browser send was invoked, do not guess whether it accepted bytes.
       try{s.close();}catch{/* Retain the exact unresolved reference. */}
       return 'uncertain';
-    }
+    }finally{hideOwnDuty();}
   }
   const send=(payload:Payload)=>enqueue(payload)==='queued';
   function act(work:OrchardOwnWork){
@@ -163,11 +173,11 @@ function mount(root:HTMLElement){
     chapter.textContent=view?phases[view.stage]:'未确认原现场。';
     inventory.textContent=view?.bag?'本人现包：麦 '+view.bag.wheat+'，粉 '+view.bag.flour+'。':'本人现包待核。';
     fields.textContent=view?view.fields.map(f=>f.plot+' 田 '+fieldText[f.condition]).join(' · '):'五田状态待核。';
-    const fact=view?.duty;
+    const fact=dutyFresh&&!waiting&&!operationWaiting&&!outstanding&&!checked&&!view?.held?view?.duty:null;
     if(!fact)duty.textContent='原时钟／工位状态待核。';
     else{
       const minutes=Math.floor(fact.hour*60),clock=String(Math.floor(minutes/60)).padStart(2,'0')+':'+
-        String(minutes%60).padStart(2,'0'), prefix='河原游戏钟 '+clock+(fact.night?' · 夜间':' · 白天');
+        String(minutes%60).padStart(2,'0'), prefix='最近核实原帧 '+view!.frame+' · 河原游戏钟 '+clock+(fact.night?' · 夜间':' · 白天');
       if(fact.desk===null)duty.textContent=prefix+'。到 J/M/N/K 的原干脚可读当前工位。';
       else{
         const deskName={farm:'J 农仓',west:'M 西磨',east:'N 东磨',ferry:'K 渡台'} as const;
@@ -239,23 +249,28 @@ function mount(root:HTMLElement){
     s.onmessage=e=>{
       if(socket!==s)return;
       const message=readOriginalOrchardPhoneOutput(e.data);
-      if(!message||(epoch!==null&&message.epoch!==epoch)){s.close();return;}
+      if(!message||(epoch!==null&&message.epoch!==epoch)){hideOwnDuty();s.close();return;}
       epoch=message.epoch;
       if(message.kind==='view'){
-        if(view&&message.view.frame<view.frame){s.close();return;}
+        if(view&&message.view.frame<view.frame){hideOwnDuty();s.close();return;}
         view=message.view;waiting=false;
+        // A view arriving in place of a still-expected result is not a
+        // freshly available duty sample. Keep pending and native hold rules.
+        dutyFresh=!operationWaiting&&!outstanding&&!checked&&view.held===null;
         if(operationWaiting){
           // An updated view without the expected result cannot settle it.
           operationWaiting=false;checked=null;
           status.textContent='原操作结果待核，先查原号。';
         }else if(status.textContent==='正在连接本人河原私档。')status.textContent='已确认本人当前河原。';
       }else if(message.kind==='wait'){
+        hideOwnDuty();
         view=null;moving=null;waiting=false;operationWaiting=false;checked=null;
         status.textContent='原现场暂未确认。保留原号，不重做。';
       }else{
         const target=checked??outstanding?.command;
         if(!target||target.ref!==message.ref||target.op!==message.op||
-           (checked===null&&outstanding?.attemptEpoch!==message.epoch)){s.close();return;}
+           (checked===null&&outstanding?.attemptEpoch!==message.epoch)){hideOwnDuty();s.close();return;}
+        hideOwnDuty();
         checked=null;operationWaiting=false;
         const messages={committed:'已收到这一笔原操作。',historical:'查到这一笔旧收条，不代表此刻库存或到岗。',
           'not-run':'已确认这笔原操作未执行。',unconfirmed:'这笔原号仍待核，不要重做。'} as const;
@@ -266,6 +281,7 @@ function mount(root:HTMLElement){
     };
     s.onclose=()=>{
       if(socket!==s)return;
+      hideOwnDuty();
       socket=null;epoch=null;seq=0;view=null;moving=null;waiting=false;operationWaiting=false;checked=null;
       status.textContent=outstanding?'连接已断，保留原号。重连后先查询，不重做。':'连接已断，尚未重新确认本人状态。';
       render();
