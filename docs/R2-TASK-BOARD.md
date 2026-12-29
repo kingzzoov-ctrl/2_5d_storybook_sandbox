@@ -83,6 +83,15 @@
 
 ## 当前六路认领
 
+**12-29 13:18（UTC+8）｜源码基线 `2999836b`（#1228）：** [#1226](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1226) 河原原已选终存私档冷开失败时，仅在真实未发布、未尝试写入、原独占原生句柄与原完整终态及计数均明确未变时释放；未知保隔离，不自动重开或新增手机退出授权。独立源码复核已合。[#1228](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1228) 原热长成近景成人同一实际目标原接触范围内中间墙确定阻断时不虚减社交需求，原路径/权限/未知不改。并行外部 [#1224](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1224) 补回 #1221 漏右括号，原退回行为不变；外部 [#1225](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1225) 修河原已有实磨/K 同号读回及类型边界，[#1227](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1227) 修原受击异常反馈及剩余类型诊断（外部作者报告类型检查通过；本组六路未运行测试/构建）。13:15 用户已明确批准溪湾本人 D2 原邮路完整链，新选私档仅原邮局和 P/J/U 实物邮路、U 点一次原首水及本人苗圃水尺见证；五路协调实际接线，仍施工中。夜窑本人原白砖首件已批，原底层来源授权首次独审发现可伪造结构凭证，拒合，正在改真实原生不透明来源核验，非已交付。普通 R2 0/9；两整包仍暂停。
+
+- [R2-INT-03](R2-STEPS-HOST.md#r2-int-03)｜执行中：`sol_host_1229`｜已合 #1226 河原原未发布无写冷句柄释放。当前 D2 新选真实 C/H/同档File、实际原邮局安装、原窄服务和 Connections/wire；不借原 generic 公水或开放入口。
+- [R2-WLD-02](R2-STEPS-WORLD.md#r2-wld-02)｜执行中：`sol_world_1229`｜#1221 原撤权行为静审后发现漏括号，外部#1224已补且全文仅增一字节。当前 D2 原地理/真实脚/同原 native runtime 同源接线；真实 P/J/U 与苗圃，Night V2 地理独审。
+- [R2-QUE-03](R2-STEPS-STORY.md#r2-que-03)｜执行中：`sol_quest_1229`｜用户已批准仅 D2 本人原完整地方链。承接真实本人原接单、P/J/U 邮据、独立原首水后本人苗圃见证原章/原 post；与 World/Host/Combat 对齐真实接口。
+- [R2-CMB-02](R2-STEPS-COMBAT.md#r2-cmb-02)｜执行中：`sol_combat_1229`｜D2 原 U 首水同一原房/同一 actor 原据一次实际操作与原三路 ledger/首赢家、FLV真实回读；不开全局水，不自动给见证。同时独审 Night V2 原材料及源。
+- [R2-ECO-03](R2-STEPS-ECONOMY.md#r2-eco-03)｜执行中：`sol_economy_1229`｜本人夜窑原白砖首件 V1 原地理/实物动作源已核，底层结构伪造风险三审 HOLD，正在改为原实际选档+真热/风/已走返脚源品牌且不影响普通。无新物料/运输/冷续。
+- [R2-NPC-02](R2-STEPS-LIFE.md#r2-npc-02)｜执行中：`sol_life_1229`｜#1220 旧原 EAT已合，SOC #1228 已实合原热长成者原中间明确墙阻断纠错；D2 配合原同人手机客户端实际接单/原件/水/见证，等待 exact Host 原通信契约，不写假动作。
+
 **12-29 13:08（UTC+8）｜源码基线 `5b7bf681`（#1221）：** [#1220](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1220) 经用户明确批准，原已标记近景成年居民原正常 EAT 一次食物扣除与原饥饿/血量脑状态同原生事务保存；儿童、远景、原已证旧档、河原及原终末 PATROL 不变。 [#1221](https://github.com/kingzzoov-ctrl/2_5d_storybook_sandbox/pull/1221) 原 #835 W0 竹棚路撤权后保原退路和旧 rank 门，拒明确沿原段向外、横调抵消的原缺陷；不增加通行权。均实际合入、独立源码复核，未运行或测试。13:03 用户已批准夜窑本人原白砖首件，仅原 #503 工位用本人原 #106×2 制作 #306×1、实际原收条，不加材料、奖励、冷续权、运输或公开；正在施工、尚未合入。溪湾 D2 完整个人邮路仍待用户选择。普通 R2 0/9，两整包仍暂停。
 
 - [R2-INT-03](R2-STEPS-HOST.md#r2-int-03)｜执行中：`sol_host_1229`｜正在查 #1200 原新专档冷开失败时已证实未发生写入、未发布的原 EXCLUSIVE 句柄释放，未知保隔离；真实手机退出入口须完整前置，继续 HOLD。
