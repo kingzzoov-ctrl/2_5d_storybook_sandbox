@@ -91,10 +91,14 @@ test('FND523-2 搭话成功的回执喂给面板:onTalk 恰好一处,且在 NPC_
   send(true);
   store.state.roomId = 'other';
   eq(rows[1]?.current?.(), false, '同连接换房后旧纪要失效');
+  send(true);
+  store.localPlayerId = 'q';
+  eq(rows[2]?.current?.(), false, '同房换人也不能沿用旧凭据');
+  store.localPlayerId = 'p';
   welcome = null;
   send(true);
-  eq(rows.length, 3, '缺纪要凭据不吞掉普通成功面板');
-  ok(rows[2]?.value === effect && rows[2]?.current === undefined, '缺当前居民帧不能附带纪要');
+  eq(rows.length, 4, '缺纪要凭据不吞掉普通成功面板');
+  ok(rows[3]?.value === effect && rows[3]?.current === undefined, '缺当前居民帧不能附带纪要');
 });
 
 test('FND523-3 命中并入 pointerConsumedByUi(UI 先于摇杆)', () => {
