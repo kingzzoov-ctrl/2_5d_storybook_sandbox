@@ -3,7 +3,8 @@
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { BASE_MOVE_SPEED,TICK_MS,BodyState,RADIUS_PLAYER } from '../../../shared/types/physics.ts';
-import { ORCHARD_OWN_LOCAL_VISIT,equalOriginalOrchardOwnCommand,type OrchardOwnCommand,type OrchardOwnDirection }
+import { ORCHARD_OWN_LOCAL_VISIT,equalOriginalOrchardOwnCommand,originalOrchardOwnRequest,originalOrchardPhoneRef,
+  readOriginalOrchardOwnCommand,type OrchardOwnCommand,type OrchardOwnDirection }
   from '../../../shared/types/r2_original_orchard_private_play.ts';
 import { EntityKind } from '../../../shared/types/wire.ts';
 import { Elevation } from '../../../shared/types/tile.ts';
@@ -19,8 +20,8 @@ import { WorldSim } from '../sim/world_sim.ts';
 import { bindOriginalOrchardPersonalFullGeometry } from '../world/r2_orchard_personal_full_geometry.ts';
 import { buildOrchardMillRaces } from '../world/chapters/orchard_valley_scene.ts';
 import { RoomRuntime,type RoomRuntimeOptions,type TrustedVisitLanding } from './room.ts';
-import { ownsOriginalOrchardPrivatePhoneBinding,type OriginalOwnOrchardPhoneBinding }
-  from './r2_original_orchard_private_service.ts';
+import { ownsOriginalOrchardPrivatePhoneBinding,ownsOriginalOrchardPhoneNoWorkProof,
+  type OriginalOwnOrchardPhoneBinding,type OriginalOwnOrchardNoWorkProof } from './r2_original_orchard_private_service.ts';
 
 const canonicalGate={x:4.5,y:16.5} as const;
 const arrival='r2_orchard_own_local_arrival_v1',tag='main.'+arrival;
@@ -30,6 +31,7 @@ const ddl='CREATE TABLE '+arrival+
 const ownerHandle=Symbol('original own Orchard live visit');
 export type OriginalOrchardOwnerHandle=Readonly<{[ownerHandle]:true}>;
 type Origin=Readonly<{actorId:string;visit:2;request:string;frame:number}>;
+type NoWork=Readonly<{epoch:string;frame:number;command:OrchardOwnCommand}>;
 type Phase='idle'|'active';
 const whole=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
 const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
@@ -40,6 +42,14 @@ const durablePlayerColumns='id,level,exp,hp,max_hp,pos_x,pos_y,pos_z,dir,state_f
 const offsets={north:[0,-1],east:[1,0],south:[0,1],west:[-1,0]} as const;
 const identity=new WeakSet<RoomRuntime>();
 const selectedRoom=new WeakSet<OriginalOrchardPrivateFile>();
+const bornActors=new WeakMap<object,Readonly<{file:OriginalOrchardPrivateFile;room:RoomRuntime;world:WorldSim}>>();
+/** Read-only witness of the sole actor returned by the actual selected born
+ * Room constructor. A structural actor-shaped callback never mints this. */
+export function ownsOriginalOrchardPrivateActor(actor:object,file:OriginalOrchardPrivateFile,
+    room:RoomRuntime,world:WorldSim):boolean{
+  const issued=bornActors.get(actor);
+  return issued?.file===file&&issued.room===room&&issued.world===world;
+}
 
 /** Create the unpublished actual original native Room/World. The chosen
  * file is pristine installing or genuine terminal; no existing default room. */
@@ -91,7 +101,9 @@ export function makeOriginalOrchardPrivateActorRoom(source:Readonly<{
     if(!source.coldCurrent('idle')||!exact()||!stamp().every((v,i)=>v===before[i]))
       throw Error('Cold original Orchard room attempted a native rewrite');
   }
-  return Object.freeze({room,world,actor:bindOriginalOrchardPrivateActor(source.file,room,world)});
+  const actor=bindOriginalOrchardPrivateActor(source.file,room,world);
+  bornActors.set(actor,Object.freeze({file:source.file,room,world}));
+  return Object.freeze({room,world,actor});
 }
 
 export function bindOriginalOrchardPrivateActor(file:OriginalOrchardPrivateFile,room:RoomRuntime,world:WorldSim) {
@@ -105,6 +117,10 @@ export function bindOriginalOrchardPrivateActor(file:OriginalOrchardPrivateFile,
   const handle:OriginalOrchardOwnerHandle=Object.freeze({[ownerHandle]:true as const});
   let mounted=false,held=false,attempting=false,carrier:OriginalOwnOrchardPhoneBinding|null=null;
   let lastMove=-1,retained:OrchardOwnCommand|null=null;
+  // One physical phone allows one outstanding turn. This is only the exact
+  // latest server-proven no-work receipt, never a row-absence inference.
+  let noWork:NoWork|null=null,originalAttempt:NoWork|null=null;
+  const usedNoWorkProofs=new WeakSet<OriginalOwnOrchardNoWorkProof>();
   let lastNativeMember:(()=>boolean)|null=null;
   function sameRoom() {
     return native!.ownsRoom(room,world)&&room.db===store&&room.ownerId===ownerId&&room.worldSaveHost===world&&
@@ -132,6 +148,20 @@ export function bindOriginalOrchardPrivateActor(file:OriginalOrchardPrivateFile,
       Object.freeze({actorId:ownerId,visit:ORCHARD_OWN_LOCAL_VISIT,request:r.request,frame:r.frame}):null;
   }
   const originImage=(a:Origin)=>JSON.stringify([installation,roomId,a.actorId,a.visit,a.request,a.frame]);
+  const arrivalCut=(a:Origin,known:NoWork|null)=>JSON.stringify([originImage(a),known===null?null:
+    [known.epoch,known.frame,originalOrchardOwnRequest(known.command),known.command]]);
+  function readArrivalCut(a:Origin,image:string):Readonly<{known:NoWork|null}>|null{
+    try{
+      const full:unknown=JSON.parse(image);
+      if(!Array.isArray(full)||full.length!==2||full[0]!==originImage(a)||JSON.stringify(full)!==image)return null;
+      const fact:unknown=full[1];
+      if(fact===null)return Object.freeze({known:null});
+      if(!Array.isArray(fact)||fact.length!==4||!originalOrchardPhoneRef(fact[0])||!whole(fact[1])||fact[1]<a.frame||fact[1]>world.frame)return null;
+      const c=readOriginalOrchardOwnCommand(fact[3]);
+      if(!c||fact[2]!==originalOrchardOwnRequest(c)||JSON.stringify(c)!==JSON.stringify(fact[3]))return null;
+      return Object.freeze({known:Object.freeze({epoch:fact[0],frame:fact[1],command:c})});
+    }catch{return null;}
+  }
   const sameShot=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((v,i)=>b[i]===v);
   function readOriginalEquipment() {
     try{
@@ -205,7 +235,8 @@ export function bindOriginalOrchardPrivateActor(file:OriginalOrchardPrivateFile,
       [...warm.counts].every(([id,n])=>cold.counts.get(id)===n);
   }
   function bindingCurrent(link:OriginalOwnOrchardPhoneBinding,phase:Phase){
-    return !held&&ownsOriginalOrchardPrivatePhoneBinding(link,file)&&sameRoom()&&native!.current(phase)&&link.raw===raw&&link.actorId===ownerId&&
+    return !held&&ownsOriginalOrchardPrivatePhoneBinding(link,file)&&sameRoom()&&native!.current(phase)&&
+      originalOrchardPhoneRef(link.epoch)&&link.raw===raw&&link.actorId===ownerId&&
       link.visit===ORCHARD_OWN_LOCAL_VISIT&&link.installation===installation&&link.bindingDigest===native!.bindingDigest&&link.current(phase);
   }
   function compatible(handleToCheck:OriginalOrchardOwnerHandle,phase:Phase){
@@ -229,15 +260,17 @@ export function bindOriginalOrchardPrivateActor(file:OriginalOrchardPrivateFile,
   }
 
   function installFreshArrival(installing:(phase:Phase)=>boolean) {
-    if(held||attempting||mounted||!installing('idle')||!roomRow()||exactArrivalTable())
+    const genuine=(p:Phase)=>native!.installingRoomCurrent(room,world,p)&&installing(p)===true&&
+      native!.installingRoomCurrent(room,world,p);
+    if(held||attempting||mounted||!genuine('idle')||!roomRow()||exactArrivalTable())
       throw Error('Cannot reserve the original private local G table');
     raw.transaction(()=>{
-      if(!installing('active')||!roomRow()||raw.get('SELECT 1 FROM main.room_players LIMIT 1',[])!==undefined)
+      if(!genuine('active')||!roomRow()||raw.get('SELECT 1 FROM main.room_players LIMIT 1',[])!==undefined)
         throw Error('The original private G is not vacant');
       raw.exec(ddl.replace('CREATE TABLE ','CREATE TABLE main.'));
-      if(!exactArrivalTable()||!installing('active'))throw Error('The private G table was not established');
+      if(!exactArrivalTable()||!genuine('active'))throw Error('The private G table was not established');
     });
-    if(!installing('idle')||!exactArrivalTable())throw Error('The private G table commit was not confirmed');
+    if(!genuine('idle')||!exactArrivalTable()||!genuine('idle'))throw Error('The private G table commit was not confirmed');
   }
   function attachOwn(link:OriginalOwnOrchardPhoneBinding) {
     const denied=()=>Object.freeze({status:'not-admitted' as const});
@@ -293,7 +326,7 @@ export function bindOriginalOrchardPrivateActor(file:OriginalOrchardPrivateFile,
   function captureInOwnerRoot(token:object) {
     if(held||attempting||carrier!==null||retained!==null||!mounted||lastNativeMember?.()!==true||
        !ownsOriginalOrchardPrivateWorldRoot(token,'capture',world,raw))return null;
-    const a=readArrival(),physics=world.physics,fluid=world.fluid,body=physics.bodies.get(ownerId),
+    const a=readArrival(),known=noWork,physics=world.physics,fluid=world.fluid,body=physics.bodies.get(ownerId),
       frame=world.frame,v=world.vitalsOf(ownerId),tick=room.state.meta.tick;
     if(!a||!body||!v||!finite(body.x)||!finite(body.y))return null;
     const {x,y}=body,hp=v.hp,fx=Math.floor(x),fy=Math.floor(y);
@@ -315,17 +348,17 @@ export function bindOriginalOrchardPrivateActor(file:OriginalOrchardPrivateFile,
       const saved=checkpointImage();
       return saved&&saved.body.x===x&&saved.body.y===y&&actualProfileMatches(saved)&&
         sameEquipment(saved.profile.equipment,beforeGear.equipment)&&nativeBagMatches(saved.bag)&&stable()&&
-        lastNativeMember?.()===true&&readArrival()?.request===a.request&&ownsOriginalOrchardPrivateWorldRoot(token,'capture',world,raw)?
-        Object.freeze({player:saved.image,arrival:originImage(a)}):null;
+        lastNativeMember?.()===true&&readArrival()?.request===a.request&&noWork===known&&ownsOriginalOrchardPrivateWorldRoot(token,'capture',world,raw)?
+        Object.freeze({player:saved.image,arrival:arrivalCut(a,known)}):null;
     }catch{return null;}
   }
   function resumeInOwnerRoot(token:object,playerImage:string,originalArrival:string){
-    if(held||attempting||mounted||carrier!==null||!ownsOriginalOrchardPrivateWorldRoot(token,'resume',world,raw))return false;
+    if(held||attempting||mounted||carrier!==null||!sameRoom()||!ownsOriginalOrchardPrivateWorldRoot(token,'resume',world,raw))return false;
     let good=false;
     attempting=true;
     try{
-      const a=readArrival(),saved=checkpointImage();
-      if(!a||originImage(a)!==originalArrival||!saved||saved.image!==playerImage)return false;
+      const a=readArrival(),saved=checkpointImage(),arrival=a?readArrivalCut(a,originalArrival):null;
+      if(!a||!arrival||!saved||saved.image!==playerImage||noWork!==null)return false;
       const {x,y,tick,snapshot}=saved.body,frame=world.frame;
       const cellX=Math.floor(x),cellY=Math.floor(y);
       const current=()=>world.frame===frame&&ownersResume()&&cellX>=0&&cellX<48&&cellY>=0&&cellY<30&&world.fluid.inBounds(cellX,cellY)&&
@@ -340,7 +373,7 @@ export function bindOriginalOrchardPrivateActor(file:OriginalOrchardPrivateFile,
          !member||!next||!actualProfileMatches(next)||!v||v.downed||v.hp<=0||!body||body.x!==x||body.y!==y||body.z!==0||
          !nativeBagMatches(saved.bag)||!current())
         return false;
-      lastNativeMember=member;mounted=true;good=true;return true;
+      lastNativeMember=member;mounted=true;noWork=arrival.known;good=true;return true;
     }catch{return false;}
     finally{attempting=false;if(!good)held=true;}
   }
@@ -363,6 +396,37 @@ export function bindOriginalOrchardPrivateActor(file:OriginalOrchardPrivateFile,
       return current()?Object.freeze({evidence:a,current}):null;
     },
     readRetained(h:OriginalOrchardOwnerHandle){return compatible(h,'idle')?retained:null;},
+    /** One original deliberate act is registered by B, before any native
+     * dispatch or positive no-dispatch result. Its issuing epoch is the
+     * real accepted C, never a browser-supplied previous epoch. */
+    beginOriginalAttempt(h:OriginalOrchardOwnerHandle,b:OriginalOwnOrchardPhoneBinding,c:OrchardOwnCommand){
+      const cmd=readOriginalOrchardOwnCommand(c),epoch=b.epoch,frame=world.frame,a=readArrival();
+      if(!cmd||!a||!originalOrchardPhoneRef(epoch)||!whole(frame)||frame<a.frame||b!==carrier||!compatible(h,'idle')||retained!==null||
+         noWork?.command.ref===cmd.ref)return false;
+      originalAttempt=Object.freeze({epoch,frame,command:cmd});
+      return world.frame===frame&&compatible(h,'idle');
+    },
+    /** B positively proved this exact original attempt did not run without
+     * a remaining native hold. A settle on a new C still retains the
+     * original server issuance epoch; absence of SQL is never evidence. */
+    recordConfirmedNotRun(h:OriginalOrchardOwnerHandle,b:OriginalOwnOrchardPhoneBinding,c:OrchardOwnCommand,
+        proof:OriginalOwnOrchardNoWorkProof){
+      const cmd=readOriginalOrchardOwnCommand(c),attempt=originalAttempt,a=readArrival();
+      if(!cmd||!a||!attempt||!equalOriginalOrchardOwnCommand(attempt.command,cmd)||attempt.frame<a.frame||attempt.frame>world.frame||
+         b!==carrier||usedNoWorkProofs.has(proof)||!ownsOriginalOrchardPhoneNoWorkProof(proof,b,h,cmd,world.frame)||
+         !compatible(h,'idle')||retained!==null)return false;
+      usedNoWorkProofs.add(proof);
+      if(noWork?.command.ref===cmd.ref)return noWork.epoch===attempt.epoch&&equalOriginalOrchardOwnCommand(noWork.command,cmd);
+      noWork=attempt;
+      return compatible(h,'idle')&&originalAttempt===attempt&&ownsOriginalOrchardPhoneNoWorkProof(proof,b,h,cmd,world.frame);
+    },
+    knownNotRunRef(h:OriginalOrchardOwnerHandle,c:OrchardOwnCommand,attemptEpoch:string):'none'|'exact'|'conflict'|null{
+      if(!compatible(h,'idle')||!originalOrchardPhoneRef(attemptEpoch))return null;
+      if(noWork===null||noWork.command.ref!==c.ref)return 'none';
+      if(retained!==null&&(!originalAttempt||originalAttempt.epoch!==attemptEpoch||
+         !equalOriginalOrchardOwnCommand(originalAttempt.command,retained)||!equalOriginalOrchardOwnCommand(retained,c)))return 'conflict';
+      return noWork.epoch===attemptEpoch&&equalOriginalOrchardOwnCommand(noWork.command,c)?'exact':'conflict';
+    },
     finishKnownRetained(h:OriginalOrchardOwnerHandle,command:OrchardOwnCommand,provedSettled:()=>boolean){
       const current=retained;
       if(!current||!equalOriginalOrchardOwnCommand(command,current)||!compatible(h,'idle')||
