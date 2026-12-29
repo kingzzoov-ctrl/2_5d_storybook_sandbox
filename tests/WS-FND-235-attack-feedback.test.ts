@@ -110,6 +110,7 @@ test('FND235-2 文案:够不着 / 被拒各一句人话,点名目标;打中了 /
   eq(rej('TRAPPED'), '你被困住了,打不出去', 'TRAPPED');
   eq(rej('LOS_BLOCKED'), `中间隔着东西,打不到「${JELLY}」`, 'LOS_BLOCKED');
   eq(rej('OUT_OF_AOI'), `「${JELLY}」离得太远了,打不到`, 'OUT_OF_AOI');
+  eq(rej('INTERNAL'), '这次攻击没能确认', '受击异常不显示命中');
   eq(rej('NO_SKILL'), '手上的东西没有技能可放', 'NO_SKILL');
   eq(rej('BOSS_NO_SKILL'), `技能还打不了「${JELLY}」,用普通攻击`, 'BOSS_NO_SKILL');
   eq(rej('SOMETHING_NEW'), '攻击没打出去(SOMETHING_NEW)', '词表之外的理由 ⇒ 如实写号,不吞');

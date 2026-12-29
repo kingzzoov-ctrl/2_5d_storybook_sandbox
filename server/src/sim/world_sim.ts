@@ -4023,12 +4023,13 @@ export class WorldSim {
    * 真值来源是 **`VitalsSystem.downed`**(见下方闸 0b 的实现处注释:
    * 为什么不是 `DownedState`)。
    *
-   * @returns `hit === null` 且 `outcome === 'OK'` = 没有这只生物(不静默造伤害);
+   * @returns `hit === null`、`outcome === 'OK'` 且 `rejected === null` 才表示无有效目标。
+   *          `rejected === 'INTERNAL'` 表示即时受击全部异常，未确认命中。
    *          `outcome === 'OUT_OF_AOI'` = **未结算**(目标不在活跃区,或被闸拒绝 ——
    *          是哪种看 `rejected`);
    *          `rejected` = 显式拒绝的理由(`null` = 未被拒绝),取值:
    *          `NOT_A_PLAYER` / `DOWNED` / `STUNNED` / `TRAPPED` /
-   *          `LOS_BLOCKED`(隔墙,与 PvP / 生物→玩家同一条射线)/ `OUT_OF_AOI` / `BOSS_NO_SKILL`。
+   *          `LOS_BLOCKED`(隔墙,与 PvP / 生物→玩家同一条射线)/ `OUT_OF_AOI` / `NO_SKILL` / `BOSS_NO_SKILL` / `INTERNAL`。
    *          ★ WS-FND-225:`mobId` 是在场的 Boss(`boss_*`,或快照里下行的 `boss:boss_*`)⇒ 转给
    *          `attackBossAuthorized`:同样的 AOI / 视线闸、同一条八步公式,伤害落在 Boss 的护盾与血条上。
    *
@@ -4083,7 +4084,7 @@ export class WorldSim {
      *   (那是「打不到」,这里是「没得放」),也不能静默退回普攻
      *   (客户端会以为技能生效了)。
      */
-    rejected: 'NOT_A_PLAYER' | 'DOWNED' | 'STUNNED' | 'TRAPPED' | 'LOS_BLOCKED' | 'NO_SKILL' | 'BOSS_NO_SKILL' | 'OUT_OF_AOI' | null;
+    rejected: 'NOT_A_PLAYER' | 'DOWNED' | 'STUNNED' | 'TRAPPED' | 'LOS_BLOCKED' | 'NO_SKILL' | 'BOSS_NO_SKILL' | 'OUT_OF_AOI' | 'INTERNAL' | null;
   } {
     /* 闸 0:`playerId` 必须是**登记过的玩家**,不是生物。
        否则攻击者可用一只生物当「玩家」去打另一只(它同样在
@@ -4218,6 +4219,8 @@ export class WorldSim {
       ...(opts.useSkill !== true && this.collisionOn && this.nativeObjAt !== null &&
         ordinaryV1BasicWhiffGuardWorlds.has(this) ? { [ordinaryV1BasicWhiffGuard]: true as const } : {}),
     });
+    // 未完成任何一次即时受击时，不能向房间报告成功或提交连击。合法格挡仍然算结算。
+    if (hit?.impactFailed) return { outcome: 'OK', hit: null, rejected: 'INTERNAL' };
     if (hit !== null && !hit.result.outOfReach && !hit.result.dodged && hit.segments > 0) {
       this.combos.set(playerId, combo.state);
     }
@@ -4590,6 +4593,8 @@ export class WorldSim {
     tickScheduleSec: readonly number[];
     /** 本次调用**没有**结算、已排进世界时钟的剩余段数(见 `tickSkillCasts`)。 */
     pendingTicks: number;
+    /** 本次即时受击只得到了宿主错误。与正常的零伤害、前摇、格挡区分。 */
+    impactFailed?: true;
   } | null {
     const rt = this.mobHost.runtimeOf(mobId);
     if (rt === null) return null;
@@ -4682,7 +4687,7 @@ export class WorldSim {
      * 玩家自己的朝向是另一个意思,服务端也没有给玩家刚体写它的地方(读出来是 0),拿它顶替会让正面减伤与站位脱钩。
      * 两者重叠时没有方位可言,按正面算(与发条骑士的站位算法一致)。 */
     const striker = this.physics.bodies.get(playerId);
-    const fromDeg = opts.fromDeg ?? (striker === undefined ? this.facingOf(playerId)
+    const fromDeg = opts.fromDeg ?? (striker === undefined ? 0
       : striker.x === rt.x && striker.y === rt.y ? rt.facingDeg : angleToDeg(rt.x, rt.y, striker.x, striker.y));
 
     /* ★ 第七轮 P2:**倍率为 0 的辅助技不落伤害**。
@@ -4767,6 +4772,7 @@ export class WorldSim {
       {runtime:rt,body:this.physics.bodies.get(mobId)??null,grid:this.grid,physics:this.physics,host:this.mobHost}:undefined;
     let result: PipelineDamageResult | null = null;
     let rawLossSum = 0;
+    let failedImpact = false, completedImpact = false;
     let totalDamage = 0;
     const events: string[] = [];
     for (let seg = 0; seg < dueCount; seg += 1) {
@@ -4789,10 +4795,20 @@ export class WorldSim {
       const ai = capture !== undefined && !r.outOfReach && !r.dodged && r.finalDamage > 0
         ? this.damageMob(mobId, r.finalDamage, kind, impactFromDeg, capture)
         : this.damageMob(mobId, r.finalDamage, kind, impactFromDeg);
+      if (ai !== null && 'errors' in ai) {
+        failedImpact = true;
+        totalDamage -= r.finalDamage;
+        continue;
+      }
+      if (ai !== null) completedImpact = true;
       rawLossSum += ai?.hpLoss ?? 0;
       if (ai !== null) events.push(...ai.events);
       /* 技能的控制效果(712/714 眩晕、719/723 冻结、204 震晕)按段施加。 */
       if (skill !== null && (ai?.hpLoss ?? 0) > 0) this.applySkillControl(rt, skill);
+    }
+    if (result !== null && failedImpact && !completedImpact) {
+      return { result, hpLoss: 0, events: [], segments: 0, totalDamage: 0,
+        tickScheduleSec: [], pendingTicks: 0, impactFailed: true };
     }
     const hpLoss = Math.max(0, Math.min(rawLossSum, hpBefore));
     /* ★ 第七轮 P2:剩下的段进世界时钟(`tickSkillCasts` 逐帧取到期段),
@@ -5117,10 +5133,10 @@ export class WorldSim {
     return this.profiles.get(playerId)?.wearing ?? [];
   }
 
-  /** 取玩家朝向(度)。 */
-  private facingOf(playerId: string): number {
-    const b = this.physics.bodies.get(playerId);
-    return b?.facingDeg ?? 0;
+  /** 取玩家朝向(度)。原生刚体只存位置，沿用 0。若扩展刚体提供朝向，只接收有限数。 */
+  private facingOf(b: DynamicBody): number {
+    const angle = 'facingDeg' in b ? b.facingDeg : undefined;
+    return typeof angle === 'number' && Number.isFinite(angle) ? angle : 0;
   }
 
   /** 玩家与生物的平面距离(格)。任一方不存在时返回 `Infinity`。 */
@@ -6168,7 +6184,7 @@ export class WorldSim {
       x: b.x,
       y: b.y,
       z: b.z,
-      facingDeg: b.facingDeg ?? 0,
+      facingDeg: this.facingOf(b),
       afk: this.afkPlayers.has(id),
       heldItem: prof.heldItem,
       wearing: prof.wearing,

@@ -557,6 +557,34 @@ test('FND135-11 ★★ 超射程 ⇒ 不提交冷却(同 tick 仍可再打);命�
   eq(h2.allowed, false, '★ 同一 tick 第二次被攻速闸拒(冷却真的生效)');
   eq(h2.violation?.kind, ViolationKind.ATTACK_RATE, '★ 违规类型 = ATTACK_RATE');
   eq(near.rt.lastAttackRejection, 'RATE', '★ 回执理由 = RATE');
+
+  const failed = freshRoom('atk-ai-error');
+  failed.rt.join({ userId: 'p1' });
+  for (let x = 8; x <= 14; x += 1) failed.sim.setCell(x, 8, { obj: 0 });
+  failed.sim.setPlayerPos('p1', 11.5, 8.5);
+  failed.sim.setMobPlayers([{ id: 'p1', x: 11.5, y: 8.5, z: 0, facingDeg: 0, afk: false,
+    heldItem: 0, wearing: [204], playingInstrument: false }]);
+  const id = 'mob_beetle_crystal';
+  failed.sim.addMob(id, 'MEADOW', 10.5, 8.5);
+  const target = failed.sim.mobHost.runtimeOf(id)!;
+  const tick = bumpTick(failed.rt);
+  // 首次写入失败，第二次仍走同一个真人物和目标，核实没有吃掉本帧的冷却机会。
+  let failOnce = true, shell = 0;
+  Object.defineProperty(target.mem, 'shellBroken', { get: () => shell, set(value: number) {
+    if (failOnce) { failOnce = false; throw new Error('shell write failed'); }
+    shell = value;
+  } });
+  eq(failed.rt.applyAttack('p1', 0, id).allowed, true, '前置:攻击通过速率检查');
+  eq(failed.sim.mobHost.totals.errors, 1, '进入受击异常分支');
+  eq(failed.rt.lastAttackReport?.hit, false, '没有成功回执');
+  eq(failed.rt.lastAttackRejection, 'INTERNAL', '受击失败不误报目标丢失');
+  eq(failed.rt.lastAttackSettled, false, '无有效段不结算');
+  eq(failed.sim.comboOf('p1'), null, '不记连击');
+  eq(failed.rt.ac.get('p1')!.lastAttackTick, -9999, '不提交冷却');
+  eq(failed.rt.applyAttack('p1', 0, id).allowed, true, '同一帧本人仍能出手');
+  eq(shell, 1, '后一次真实击碎甲壳');
+  ok(failed.sim.comboOf('p1') !== null, '成功才进连击');
+  eq(failed.rt.ac.get('p1')!.lastAttackTick, tick, '成功才提交冷却');
 });
 
 test('FND135-12 ★ 负对照:无世界 / 无目标 / NO_SKILL / 目标不在册 ⇒ 都不占冷却,且理由可读', () => {

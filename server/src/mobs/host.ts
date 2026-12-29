@@ -873,7 +873,12 @@ export class MobHost implements MobWorld {
       return m.ai.onDamage(m.rt, this, amount, kind, fromDeg);
     } catch (err) {
       this.totals.errors += 1;
-      return { hpLoss: 0, blocked: false, blockedRatio: 0, reflectHearts: 0, errors: [(err as Error).message] } as unknown as DamageResult;
+      // 攻击结算要展开 events。异常也给空事件表，保留错误标志，不能作为一次有效命中。
+      const failure: DamageResult & { errors: string[] } = {
+        hpLoss: 0, blocked: false, blockedRatio: 0, reflectHearts: 0, events: [],
+        errors: [err instanceof Error ? err.message : 'onDamage failed'],
+      };
+      return failure;
     } finally {
       this.currentSource = prevSource;
     }

@@ -125,6 +125,7 @@ export function describeAttackMiss(r: AttackResultWire): string {
   const name = targetName(r.mobId);
   if (rep.rejected !== null) {
     switch (rep.rejected) {
+      case 'INTERNAL': return '这次攻击没能确认';
       case 'DOWNED': return '你倒下了,打不出去';
       case 'STUNNED': return '你被晕住了,打不出去';
       case 'TRAPPED': return '你被困住了,打不出去';
