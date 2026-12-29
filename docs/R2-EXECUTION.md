@@ -46,6 +46,8 @@ awk -v id="$task" 'FNR==1{show=0} /^## /{show=($2==id)} show' docs/R2-STEPS-*.md
 
 ## 逐项索引
 
+**怎么数任务**　截至 #1240，[认领板](R2-TASK-BOARD.md)共有 58 个编号任务，9 个已勾，49 个未勾。交付路线沿用的 61 个勾选框还包含[提交前](R2-TASK-BOARD.md#提交前)的三项共用检查。每次交件都核这三项，无需新建任务号或重复领卡。已勾仅指原卡标定的范围，区域入口进度另看[九区交付路线](R2-CURRENT-DELIVERY-PLAN.md)。当前值以脚本从主干重新统计的结果为准。
+
 增删任务或变更勾选后，在仓库根目录运行 `node scripts/check-r2-task-links.mjs`。[静态检查脚本](../scripts/check-r2-task-links.mjs)对照认领行、锚点、逐项索引、执行卡或复核卡及回链，检查步骤和交件栏，也核对这些页面的本地链接、任务锚点及源码行号范围。报错时按文件行号或任务号修正。行号未越界也可能因源码更新而偏移，须按函数名核对实际调用、负责人和证据。脚本不读取游戏状态，也不代签。
 
 [总装与发布](R2-STEPS-HOST.md) · [地形交通](R2-STEPS-WORLD.md) · [固定剧情](R2-STEPS-STORY.md) · [经济工坊](R2-STEPS-ECONOMY.md) · [战斗与触控](R2-STEPS-COMBAT.md) · [居民和人物方向](R2-STEPS-LIFE.md) · [美术制作与接入](R2-STEPS-ART.md)
