@@ -320,8 +320,41 @@ export function planOriginalBoboPuddingReady(
   };
 }
 
+/** G84. The landmark and use radius come from the actual offering prompt.
+ * Arrows describe only the next checked leg. A static landmark or live
+ * fight alone must never supply a route through unconfirmed terrain. */
+function planFirstCourt(
+  view: MainlineHudView | null, me: HuntPoint, altar: Readonly<{ x: number; y: number }>, range: number,
+  mode: 'carry' | 'offer' | 'check' | 'select' | 'attack', mapToStick: StickProjection,
+  leg: Readonly<{ dx: number; dy: number; steps: number }> | null,
+): MainlineHudPlan | null {
+  if (view?.step !== 6 || view.stepId !== 'boss' || view.done !== false || !livePoint(me)) return null;
+  const dx = altar.x - me.x, dy = altar.y - me.y, distance = Math.hypot(dx, dy);
+  if (!Number.isFinite(distance) || !Number.isFinite(range) || range <= 0) return null;
+  const lead = MAINLINE_HUD_TODO_MARK + ' 主线 6/6 ';
+  if (distance > range) {
+    if (mode === 'carry' && leg) {
+      const arrow = directionOf(leg.dx, leg.dy, mapToStick);
+      if (leg.steps === 0) return { text: lead + '去祭坛 · 轻推 ' + arrow + ' 对准脚下格中央', done: false };
+      return { text: lead + '布丁已备，去祭坛 ' + arrow + ' 前段约' + leg.steps + '格', done: false };
+    }
+    const hint = mode === 'carry' || mode === 'offer' ? '布丁已备，镇右祭坛 · 路段待核' :
+      mode === 'check' ? '草甸祭坛 · 留意果冻国王的位置和血条' : '果冻国王在祭坛，留意地面红圈';
+    return { text: lead + hint, done: false };
+  }
+  const next = {
+    carry: '布丁已备，在祭坛旁挪一步，等献祭卡',
+    offer: '布丁已备，点献祭提示卡尝试召唤',
+    check: '在祭坛旁核对果冻国王的位置和血条',
+    select: '点选果冻国王，留意地面红圈',
+    attack: '已选果冻国王，躲开红圈，靠近按「攻」打到半血',
+  };
+  return { text: lead + next[mode], done: false };
+}
+
 /* `main.ts` 从本模块只导入 `planMainlineHud` 这一个名字(`WS-FND-311` 钉着那行原文,`315` / `501` 限定主线相关导入为三行),
  * 所以猎物和备好祭品的只读指引都挂在它上面取用,不另开导入行。 */
 planMainlineHud.huntBearing = planHuntBearing;
 planMainlineHud.huntCamp = planHuntCamp;
 planMainlineHud.puddingReady = planOriginalBoboPuddingReady;
+planMainlineHud.firstCourt = planFirstCourt;

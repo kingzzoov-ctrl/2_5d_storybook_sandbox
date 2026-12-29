@@ -11,9 +11,18 @@ import * as THREE from 'three';
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { buildOrthographicCamera } from '../client/src/three/stage_assembly.ts';
 import { mapToStick } from '../client/src/stage/assembly_math.ts';
-import { overworld, SPAWN_POINT } from '../shared/world/overworld.ts';
+import { ClientChunkStore, type StoredChunk } from '../client/src/net/chunk_store.ts';
+import { createFirstAltarTrail } from '../client/src/ui/first_altar_trail.ts';
+import { terrainChunkKey } from '../shared/net/terrain.ts';
+import { CHUNK_SIZE as S, BaseFluid, packTile } from '../shared/types/tile.ts';
+import { Landmark } from '../shared/world/landmarks.ts';
+import { floorSlotOfId } from '../shared/world/design.ts';
+import { STAIR_OBJS, groundZOf } from '../shared/world/passable.ts';
+import { overworld, overworldCell, SPAWN_POINT } from '../shared/world/overworld.ts';
 import { planCamps, CAMP_WAKE_DIST, CAMP_RADIUS, CAMP_SPAWN_MIN_PLAYER_DIST } from '../server/src/mobs/camps.ts';
 import { FIRST_HUNT_CAMPS, planHuntBearing, planMainlineHud } from '../client/src/ui/mainline_hud.ts';
+import { ALTAR_PLACES, ALTAR_USE_RANGE } from '../client/src/stage/altar_offering.ts';
+import { ORDINARY_MEADOW_BOBO_P1 } from '../shared/content/ordinary_meadow_bobo_first_ring.ts';
 import { InputSource } from '../client/src/net/input.ts';
 import { AnalogStick } from '../client/src/net/joystick.ts';
 import { stripCommentsForAudit } from '../server/src/combat/wiring_ledger.ts';
@@ -200,6 +209,176 @@ test('FND844-9 原接线仅在普通岛本次已同步且无活目标时显示�
   selected=null;welcome=null;eq(read(),null,'旧居民帧不算');
   welcome={};state.roomId='other';eq(read(),null,'别的房间不套用营地');
   state.roomId='play';session.mainlineFrames=3;eq(read(),null,'等待本人本次主线');
+});
+
+test('FND844-10 手机第六步沿实际摇杆方向找祭坛，献祭与选中提示只看当前证据', () => {
+  const main = readFileSync(new URL('../client/src/main.ts', import.meta.url), 'utf8');
+  const start = main.indexOf('mainlineLine.setLocalObjective(');
+  const source = main.slice(start, main.indexOf('\n  });', start) + 6);
+  const step = { step: 6, stepId: 'boss', done: false, progress: 5 / 6 };
+  const court = ORDINARY_MEADOW_BOBO_P1;
+  const altar = ALTAR_PLACES.find(p => p.bossId === court.boss)!;
+  const id = 'boss:' + court.boss;
+  const me = { id: 'p', stateFlag: 0, hp: 10, x: altar.x + 30, y: altar.y };
+  const state = { players: [me], bosses: [] as { id: string; bossId: string }[] };
+  const current = { state: 'live', serverContentClaim: 'v1-unverified', mainlineFrames: 2 };
+  const welcome = {}, bag = [{ id: court.item, count: 1 }];
+  const prep = { welcome, bagFrame: {} as object | null, have: { '734': 1 } };
+  const card = { bag, prompt: { owner: welcome, action: { kind: 'offer', place: altar } } };
+  const stands: { bossId: string }[] = [];
+  let live = false, selected: string | null = null, fresh = false, residents = true;
+  const ledger = new Map<string, number>(), row = {};
+  let leg: { dx: number; dy: number; steps: number } | null = { dx: -1, dy: 0, steps: 3 };
+  let pick: { hud: { text: string } } | null = null;
+  const load = new Function('mainlineLine','mainlineView','coarsePointer','firstPickNow','session','stepsAtWelcome',
+    'jellyAltar','BOBO_FIRST_COURT','readOriginalBoboPrep','handle','playerId','STATE_FLAG_NAMES','BOSS_TARGET_PREFIX',
+    'bossList','planMainlineHud','npcPromptWelcome','npcList','currentBossHudSource','selectedMob','ALTAR_USE_RANGE',
+    'mapToStick','jellyOfferPaint','bag','sameAltar','npcQuestProgress','firstAltarLeg','predictor','chunkStore',
+    'readPreferredBossHud','return ' + source);
+  const read = (paint: typeof card | null = null, touch = true) => load(
+    { setLocalObjective: (fn: () => unknown) => fn }, step, touch, () => pick, current, 1, altar, court, () => prep,
+    { store: { state } }, 'p', ['NORMAL'], 'boss:', stands, planMainlineHud, () => residents ? welcome : null,
+    [{ id: 'npc_carpenter', quest: { id: 'quest_first_pick' } }],
+    (target: string) => live && target === id ? { place: altar, row } : null,
+    () => selected, ALTAR_USE_RANGE, mapToStick, paint, bag, (a: object, b: object) => a === b,
+    ledger, () => leg, {pos:me}, {}, () => fresh && selected === id ? {row} : null)();
+  ok(read().text.includes('↗ 前段约3格'), '首段向地图正西，不能仍从镇子指右');
+  leg = { dx: 1, dy: 0, steps: 2 };
+  ok(read().text.includes('↙ 前段约2格'), '绕墙先向相反方向');
+  leg = null;
+  ok(read().text.includes('路段待核'), '缺路段不能直线穿墙');
+  residents = false;
+  ok(read().text.includes('镇右祭坛') && !read().text.includes('路段待核'), '缺居民帧沿用旧版');
+  residents = true;
+  eq(read(null, false), null, '键盘沿用原文');
+  pick = { hud: { text: '差事' } };
+  ok(read().text.includes('路段待核'), '尚未接的邀请让位');
+  ledger.set('npc_carpenter', 1);
+  eq(read(), pick.hud, '已接差事先行');
+  pick = null;
+  current.mainlineFrames = 1; eq(read(), null, '本次主线未到');
+  current.mainlineFrames = 2; current.serverContentClaim = 'other'; eq(read(), null, '其它地图');
+  current.serverContentClaim = 'v1-unverified'; prep.bagFrame = null; eq(read(), null, '无本人本次整包');
+  prep.bagFrame = {}; me.hp = 0; eq(read(), null, '倒地');
+  me.hp = 10; me.x = altar.x + ALTAR_USE_RANGE + 0.01;
+  ok(read(card).text.includes('路段待核'), '按实距判范围，不按取整值');
+  me.x = altar.x + ALTAR_USE_RANGE;
+  ok(read().text.includes('等献祭卡'), '边界停止指路，不能让人点说话或拾取');
+  ok(read({ ...card, bag: [...bag] }).text.includes('等献祭卡'), '同数旧包');
+  ok(read({ ...card, prompt: { ...card.prompt, owner: {} } }).text.includes('等献祭卡'), '上次欢迎');
+  ok(read(card).text.includes('点献祭提示卡'), '当帧原献祭卡');
+  stands.push({ bossId: court.boss });
+  ok(read(card).text.includes('核对'), '只有站位不劝重召或出手');
+  prep.have['734'] = 0; stands.length = 0; state.bosses.push({ id, bossId: court.boss });
+  ok(read().text.includes('核对'), '只有战斗行也不劝再做布丁');
+  stands.push({ bossId: court.boss }); live = true; selected = 'boss:other';
+  ok(read().text.includes('点选果冻国王') && !read().text.includes('「攻」'), '未选对不能直接打');
+  selected = id;
+  ok(read().text.includes('点选果冻国王'), '重连后旧选中编号不能代替本次点选');
+  fresh = true;
+  ok(read().text.includes('「攻」') && !read().done, '布丁已不在包里，当前选择可提示，不代通关');
+  step.done = true; eq(read(), null, '完成帧优先');
+});
+
+test('FND844-11 从镇子到普通草甸原坛，用本人当前地块逐段复核台阶与落脚', () => {
+  const world = overworld(), store = new ClientChunkStore();
+  for (let cy = 15; cy <= 20; cy++) for (let cx = 12; cx <= 16; cx++) {
+    const tiles = new Uint32Array(S * S);
+    for (let y = 0; y < S; y++) {
+      const start = (cy * S + y) * world.size + cx * S;
+      tiles.set(world.tiles.subarray(start, start + S), y * S);
+    }
+    store.applyFrame({wireVersion: 1, bytesConsumed: 0, chunks: [{ cx, cy, version: 1, tiles }]});
+  }
+  const court = ORDINARY_MEADOW_BOBO_P1, owner = {};
+  const read = createFirstAltarTrail(court, ALTAR_USE_RANGE);
+  const me = { ...SPAWN_POINT, z: 0 };
+  eq(read(owner, me, me, store, store), null, '没交画面的地块不能带路');
+  store.clearDirty();
+  let climbed = false;
+  for (let i = 0; i < 300 && Math.hypot(me.x - court.x, me.y - court.y) > ALTAR_USE_RANGE; ++i) {
+    const leg = read(owner, me, me, store, store);
+    ok(leg !== null && (leg.dx === 0) !== (leg.dy === 0), '每次只走一轴，不直指实心坛或断在台阶前');
+    const from = overworldCell(world, Math.floor(me.x), Math.floor(me.y))!;
+    const x = me.x + leg!.dx, y = me.y + leg!.dy;
+    const cell = overworldCell(world, Math.floor(x), Math.floor(y))!;
+    const z = groundZOf(cell);
+    if (z > me.z) {
+      ok(STAIR_OBJS.has(from.obj), '升高必须从真阶出发');
+      climbed = true;
+    }
+    Object.assign(me, { x, y, z });
+  }
+  ok(climbed && me.z === court.deckZ && Math.hypot(me.x - court.x, me.y - court.y) <= ALTAR_USE_RANGE,
+    '到达祭坛附近的同层站位');
+  eq(read(owner, me, me, store, store), null, '进入本人原提示卡范围即停');
+});
+
+test('FND844-12 台脚跨块，旧画面、同版换块、撤阶、水、压墙和拆坛均不得借旧路', () => {
+  const court = ORDINARY_MEADOW_BOBO_P1;
+  const read = createFirstAltarTrail(court, ALTAR_USE_RANGE);
+  const blocks = new Map<string, StoredChunk>();
+  const owner = {}, me = { x: 225.5, y: 312.5, z: 0 };
+  const word = (obj: number, elev: number, base: number = BaseFluid.GRASS) => packTile({
+    obj, elev, base, floor: floorSlotOfId(302), wire: 0, meta: 0,
+  });
+  for (const cx of [13, 14]) {
+    const key = terrainChunkKey(cx, 19);
+    const tiles = new Uint32Array(S * S).fill(word(351, 1));
+    for (let x = 212; x <= 225; ++x) {
+      if (Math.floor(x / S) !== cx) continue;
+      tiles[8 * S + x % S] = word(x === 212 ? Landmark.ALTAR : x === 224 ? 377 : 0, x < 224 ? 2 : 1);
+    }
+    blocks.set(key, { key, cx, cy: 19, version: 1, tiles });
+  }
+  const west = terrainChunkKey(13, 19), east = terrainChunkKey(14, 19);
+  const westBlock = blocks.get(west)!, eastBlock = blocks.get(east)!;
+  const painted = new Map(blocks);
+  const terrain = { get: (key: string) => blocks.get(key) };
+  let rebuilding: string[] = [];
+  const display = { get: (key: string) => painted.get(key), dirty: () => rebuilding };
+  const step = () => read(owner, me, me, terrain, display);
+  blocks.delete(west);
+  eq(step(), null, '本代西块缺失，不借旧图');
+  blocks.set(west, westBlock);
+  ok(step()?.dx === -1, '补块后从真阶上台');
+  eq(read(owner, me, { ...me, x: 224.5 }, terrain, display), null, '画面脚格不同');
+  me.z = 1; eq(step(), null, '悬空'); me.z = 0;
+  me.x = 225.9; eq(step(), null, '压墙退出豁免不是正向证据'); me.x = 225.5;
+  const replace = (block: StoredChunk, x: number, tile: number) => {
+    const tiles = block.tiles.slice();
+    tiles[8 * S + x % S] = tile;
+    const newer = { ...block, tiles };
+    blocks.set(block.key, newer);
+    return newer;
+  };
+  const identical = replace(eastBlock, 224, word(377, 1));
+  eq(step(), null, '即使内容相同也要等新块交给画面');
+  painted.set(east, identical); rebuilding = [east];
+  eq(step(), null, '同块已到但重建未完成');
+  rebuilding = []; ok(step() !== null, '重新核对');
+  painted.set(east, replace(eastBlock, 224, word(0, 1)));
+  eq(step(), null, '只有下台可行，不能倒推上台');
+  painted.set(east, replace(eastBlock, 224, word(377, 1, BaseFluid.SHALLOW_WATER)));
+  eq(step(), null, '水中木阶');
+  blocks.set(east, eastBlock); painted.set(east, eastBlock);
+  ok(step() !== null, '恢复干阶');
+  // A straight west push hits the northwest corner even though an oblique
+  // line to the next cell centre fits. Require a checked, short correction.
+  const corner = { x: 219.09375, y: 312.33984375, z: 1 };
+  const open = westBlock.tiles.slice();
+  open[7 * S + 219 % S] = word(0, 2);
+  const widened = { ...westBlock, tiles: open };
+  blocks.set(west, widened); painted.set(west, widened);
+  const shift = read(owner, corner, corner, terrain, display);
+  ok(shift !== null && shift.dx === 0 && shift.dy > 0 && shift.steps === 0, '不向西撞墙，先往地图正南挪');
+  const line = planMainlineHud.firstCourt({ ...hunt, step: 6, stepId: 'boss' }, { ...corner, hp: 1 },
+    court, ALTAR_USE_RANGE, 'carry', mapToStick, shift)!;
+  ok(line.text.includes('轻推 ↘') && !line.text.includes('前段约'), '提示实际摇杆方向，不显示未核的长距离');
+  const aligned = { ...corner, y: corner.y + shift!.dy };
+  ok(read(owner, aligned, aligned, terrain, display)!.dx < 0, '偏移已消除才向西');
+  painted.set(west, replace(westBlock, 212, word(0, 2)));
+  eq(step(), null, '拆掉原坛后旧路线立即失效');
 });
 
 report('WS-FND-844-screen-relative-move');
