@@ -1510,6 +1510,78 @@ export function installFormalCreekChapter<S>(options:{
     }catch{return fail();}
     finally{earlyChapterInFlight=false;}
   }
+  /** Known absence of a committed first-water winner in all three original
+   * native tables. Never infer it from the current public water projection. */
+  function noNativeFirstWaterForD2Preparation(inside:boolean) {
+    if(db.isTransactionActive?.()!==inside||readOriginalNodeSqliteNativeTransactionActive(db)!==inside||
+       !hasOriginalCreekFirstWaterSchema(db))return false;
+    const winners=db.all(routeList.map(r=>'SELECT token FROM main.'+minimumTable[r]+
+      ' WHERE save=? AND epoch=?').join(' UNION ALL '),routeList.flatMap(()=>key));
+    return winners.length===0&&db.isTransactionActive?.()===inside&&
+      readOriginalNodeSqliteNativeTransactionActive(db)===inside;
+  }
+  /** The existing pre-water received-parcel journal-only retry. In particular,
+   * the old openSluice caller uses this preparation between its preflight
+   * and the independently checked actual U operation. No new postal receipt,
+   * U operation or parcel/parts changes are made here. */
+  function ownNativeD2PreWaterPreparationRetry(session:S,a:string) {
+    const fail=()=>deny('recheck-own-d2-received-preparation');
+    if(db.isTransactionActive?.()!==false||readOriginalNodeSqliteNativeTransactionActive(db)!==false)return null;
+    const beforeFirstWater=(s:Replay)=>!s.chapter.public.minimumSupply&&s.chapter.public.publicRev===0&&s.minimumSource===null;
+    const eligible=(s:Replay)=>{
+      const mine=s.fixed.players.get(a),personal=s.chapter.players.get(a);
+      return beforeFirstWater(s)&&mine?.route==='courier'&&mine.preparedWith===null&&mine.work===null&&
+        mine.witnessedWith===null&&!s.reclaimedCouriers.has(a)&&!personal?.preparedRoutes.length&&
+        !personal?.contributedRoutes.length&&!personal?.witnessedMinimum&&!personal?.firstRewardIntentKey;
+    };
+    let parcel:string;
+    try{
+      if(!eligible(replay(new Map()))||!noNativeFirstWaterForD2Preparation(false)||!hasOriginalFormalCreekPostSchema(db))return null;
+      const rows=db.all("SELECT seq FROM main.r2_creek_post_consignment WHERE world_save=? AND save_epoch=? AND content_rev=? AND actor=? AND phase='received' LIMIT 2",
+        [...key,R2_REGION_CONTENT_REVISION,a]),seq=rows[0]?.seq;
+      if(rows.length!==1||typeof seq!=='number'||!Number.isSafeInteger(seq)||seq<1)return null;
+      parcel='d2-formal:'+seq;
+      if(!stillReceivedOriginalD2(a,parcel))return null;
+    }catch{return null;}
+    if(earlyChapterInFlight)return fail();
+    earlyChapterInFlight=true;
+    try{
+      const prep=readOwnRoomEvidence(a,'courier','prepare');
+      // The old port still has to confirm this exact original receipt. A
+      // different/unknown initial source is not selected by this correction.
+      if(prep?.mode!=='original'||prep.eventId!==parcel)return null;
+      const pin=host.pinOwnD2JournalRetry?.(session,a);
+      if(!pin||!Number.isSafeInteger(pin.visit)||pin.visit<1||!pin.current(false))return fail();
+      const own=()=>pin.current(false)&&readOriginalNodeSqliteNativeTransactionActive(db)===false&&
+        actor(session)===a&&entered(a)&&actor(session)===a&&pin.current(false);
+      const exact=(inside:boolean)=>pin.current(inside)&&exactC1RecoverySchema()&&trusted()&&
+        noNativeFirstWaterForD2Preparation(inside)&&hasOriginalFormalCreekPostSchema(db)&&
+        stillReceivedOriginalD2(a,parcel)&&pin.current(inside);
+      const event={kind:'fixed',actor:a,proof:'prepare:'+parcel,action:{kind:'prepare',route:'courier'}} as const;
+      const recorded=(s:Replay)=>{
+        const mine=s.fixed.players.get(a),personal=s.chapter.players.get(a);
+        return beforeFirstWater(s)&&mine?.route==='courier'&&mine.preparedWith===event.proof&&mine.work===null&&
+          mine.witnessedWith===null&&!s.reclaimedCouriers.has(a)&&personal?.preparedRoutes.length===1&&
+          personal.preparedRoutes[0]==='courier'&&personal.contributedRoutes.length===0&&
+          !personal.witnessedMinimum&&!personal.firstRewardIntentKey;
+      };
+      if(!own()||!exact(false))return fail();
+      const staged=db.transaction(()=>{
+        if(!exact(true))return fail();
+        const s=replay(new Map());
+        if(!eligible(s)||db.get('SELECT payload FROM main.'+journal+' WHERE world_save=? AND save_epoch=? AND event_key=?',
+          [...key,quote('fixed',a,event.proof)])!==undefined||!exact(true))return fail();
+        if(!append(s,event))return deny('preparation-or-current-work-required');
+        if(!recorded(s)||!durableD2Fixed(event)||!exact(true))throw Error('Original D2 pre-water preparation retry must roll back');
+        return {status:'native-own-d2-preparation-retry-staged' as const};
+      });
+      if(staged.status!=='native-own-d2-preparation-retry-staged')return staged;
+      if(!own()||!exact(false)||!durableD2Fixed(event))return fail();
+      const actual=replay(new Map());
+      return recorded(actual)&&exact(false)&&durableD2Fixed(event)&&pin.current(false)?state(actual,a):fail();
+    }catch{return fail();}
+    finally{earlyChapterInFlight=false;}
+  }
   /** Fresh original bank survey only. An older prepared token still
    * follows the existing re-survey journal semantics, not a new fact. */
   function recordOwnNativeD3Survey(session:S,survey:CreekOriginalD3Survey) {
@@ -1913,6 +1985,13 @@ export function installFormalCreekChapter<S>(options:{
       }
       const rootAtEntry=db.isTransactionActive?.()===false;
       const startedOutermost=stage==='work'&&rootAtEntry;
+      // A truly idle no-winner original D2 preparation, not a caller's
+      // staged absence, and not the explicit station-bound receive path.
+      if(stage==='prepare'&&preparedAt===undefined&&installedAt===undefined&&rootAtEntry&&
+         pair===undefined&&host.pinOwnD2JournalRetry!==undefined){
+        const own=ownNativeD2PreWaterPreparationRetry(session,a);
+        if(own!==null)return own;
+      }
       const preparedD1Retry=stage==='work'&&preparedAt===undefined&&installedAt===undefined&&
         pair===undefined&&host.pinOwnD1JournalRetry!==undefined;
       if(preparedD1Retry&&rootAtEntry){
