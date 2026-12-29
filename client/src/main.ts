@@ -1264,14 +1264,12 @@ function main(): void {
     // isn't this player's click on the named toy and person. Wait for the normal paint.
     return true;
   };
-  const guardTouchedNpc = (painted: GameHudTalkPrompt | null, next: PromptDecision): boolean => {
-    if (painted === null && next.action.kind !== 'talk') return false;
+  const guardTouchedNpc = (painted: GameHudTalkPrompt, next: PromptDecision) => {
     const welcome = npcPromptWelcome();
-    if (next.action.kind === 'talk' && painted !== null && welcome !== null &&
-        painted.welcome === welcome && painted.npcId === next.action.npcId && painted.text === next.text) {
-      performPrompt(next.action);
-    }
-    // 过期的点按不交给其他动作；下一次原 HUD 刷新会画当前目标。
+    if (welcome === null || painted.welcome !== welcome) return 'talk-sync' as const;
+    if (next.action.kind !== 'talk' || painted.npcId !== next.action.npcId || painted.text !== next.text)
+      return 'talk-changed' as const;
+    performPrompt(next.action);
     return true;
   };
   const phoneTeaId = 601;
@@ -1483,8 +1481,10 @@ function main(): void {
     onPrompt: () => { performPrompt(promptNow().action); },
     onGuardedPrompt: (offer, talk, prank) => {
       const next = promptNow();
+      // 过期的点按不交给其他动作；下一次原 HUD 刷新会画当前目标。
+      if (talk != null) return guardTouchedNpc(talk, next);
       if (session !== null && guardPaintedPrank(prank ?? null, next)) return true;
-      return guardJellyOfferTap(offer, next) || ((coarsePointer || session !== null) && guardTouchedNpc(talk ?? null, next));
+      return guardJellyOfferTap(offer, next) || ((coarsePointer || session !== null) && next.action.kind === 'talk');
     },
     onSelectItem: (id) => { tapPlaceMode = nextPlaceMode(tapPlaceMode, lastItemId, id); lastItemId = id; },
     /* 采集、拾取、拆除是三个独立触屏操作；不根据目标类型自动改发拆除。 */

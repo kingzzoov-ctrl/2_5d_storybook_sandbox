@@ -21,7 +21,7 @@
 import { eq, ok, report, test } from '../shared/testing/harness.ts';
 import { ITEM_BY_ID } from '../shared/constants/items.ts';
 import { MAX_ITEM_NAME_LEN } from '../server/src/alchemy/prompt.ts';
-import { createGameHud, HOTBAR_SLOTS, hotbarCellPx, hotbarLabelsOf, itemLabelOf } from '../client/src/ui/game_hud.ts';
+import { createGameHud, type GameHudEvents, TOAST_MS, HOTBAR_SLOTS, hotbarCellPx, hotbarLabelsOf, itemLabelOf } from '../client/src/ui/game_hud.ts';
 import { disambiguateNames, ODDITY_ID_MIN } from '../client/src/ui/alchemy_panel.ts';
 
 /* ── 夹具:奇物 id 形如 151212035(实测);尾 4 位是后缀的来源 ── */
@@ -77,11 +77,12 @@ class El {
   getBoundingClientRect(): { left: number; top: number; right: number; bottom: number } { return this.rect; }
 }
 
-function rig(itemName?: NameOf, selected: number[] = []) {
+function rig(itemName?: NameOf, selected: number[] = [], events: GameHudEvents = {}) {
   const doc: Doc = { createElement: () => new El(doc), defaultView: { innerWidth: 390 } };
   const root = new El(doc);
   const hud = createGameHud();
   hud.mount(root as unknown as HTMLElement, {
+    ...events,
     onAction: () => undefined,
     onSelectItem: (id) => { selected.push(id); },
     ...(itemName === undefined ? {} : { itemName }),
@@ -100,7 +101,7 @@ function rig(itemName?: NameOf, selected: number[] = []) {
       { me: null, target: null, prompt: '', toast: '', bag, bagCapacity: 24, heldItemId: held, online: true, offlineText: '' } as V,
       0,
     ),
-    cells,
+    cells, hud, byId,
     titles: (): string[] => cells().map((c) => c.title),
     icons: (): string[] => cells().map((c) => c.children[0]?.textContent ?? ''),
     held: (): string => byId('gh_hotbar').children[0]!.textContent,
@@ -379,6 +380,45 @@ test('FND278-18 手持物在溢出区 / 不在背包里:只有它改名(可见 8
   names2.set(ODD_B, '银河糖');
   r2.update(bag2, ODD_B);
   eq(r2.held(), '手持:银河糖', '★ 手持物不在背包里、只有它改名 ⇒ 「手持:」也要换成新名字');
+});
+
+test('谈话卡拒绝只显示本地提示，不落入普通点击，重复点按可再次显示', () => {
+  let fallbacks = 0, calls = 0;
+  let reason: 'talk-sync' | 'talk-changed' = 'talk-sync';
+  const { hud, byId } = rig(undefined, [], {
+    onGuardedPrompt: (_offer, talk) => { ok(talk != null, '传入实际画出的居民'); calls++; return reason; },
+    onPrompt: () => { fallbacks++; },
+  });
+  const prompt = byId('gh_prompt'), toast = byId('gh_toast');
+  Object.defineProperty(prompt, 'isConnected', { value: true });
+  const text = '与木匠说话';
+  const draw = (t: number, note = '') => hud.update({
+    me: null, target: null, prompt: text, talkPrompt: { text, npcId: 'npc_carpenter', welcome: null },
+    toast: note, bag: [], bagCapacity: 20, heldItemId: 0, online: true, offlineText: '',
+  }, t);
+  draw(0);
+  prompt.tap();
+  draw(1);
+  ok(toast.textContent.includes('同步'), '居民尚未同步');
+  draw(1 + TOAST_MS);
+  eq(toast.style.display, 'none', '到时收起');
+  prompt.tap();
+  draw(2 + TOAST_MS);
+  eq(toast.style.display, 'block', '重复相同原因也能重现');
+  reason = 'talk-changed';
+  prompt.tap();
+  draw(3 + TOAST_MS);
+  ok(toast.textContent.includes('靠近'), '目标改变提示重新靠近');
+  prompt.textContent = '已变';
+  prompt.tap();
+  draw(4 + TOAST_MS);
+  eq(calls, 3, '实画文字不同不调守卫');
+  prompt.tap();
+  draw(5 + TOAST_MS, '个人回执');
+  eq(toast.textContent, '个人回执', '同帧新回执优先');
+  draw(6 + TOAST_MS, '个人回执');
+  eq(toast.textContent, '个人回执', '旧提示不补弹');
+  eq(fallbacks, 0, '全程没有普通点击');
 });
 
 report('WS-FND-278');

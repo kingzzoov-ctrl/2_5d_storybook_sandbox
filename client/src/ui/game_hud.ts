@@ -143,12 +143,14 @@ export function samePhoneTeaPaint(a: PhoneTeaPaint | null, b: PhoneTeaPaint | nu
     a.dropFoot?.x === b.dropFoot?.x && a.dropFoot?.y === b.dropFoot?.y;
 }
 
+type TalkMiss = 'talk-changed' | 'talk-sync';
+
 /** HUD 上玩家能点的东西。 */
 export interface GameHudEvents {
   /** 情境提示卡被点(手机上它就是互动键) */
   onPrompt?: () => void;
-  /** true 表示已处理或阻止本次点击;不再走旧分派。只传实际写进卡片的意图。 */
-  onGuardedPrompt?: (offer: GameHudOfferPrompt | null, talk?: GameHudTalkPrompt | null, prank?: GameHudPrankPrompt | null) => boolean;
+  /** true 或谈话未发送的原因都终止分派。只传实际写进卡片的意图。 */
+  onGuardedPrompt?: (offer: GameHudOfferPrompt | null, talk?: GameHudTalkPrompt | null, prank?: GameHudPrankPrompt | null) => boolean | TalkMiss;
   readPhoneRest?: () => PhoneRestPrompt | null;
   onPhoneRest?: (painted: PhoneRestPrompt) => void;
   /** 快捷栏某一格被点(传物品 id) */
@@ -347,6 +349,7 @@ export function createGameHud(): GameHud {
   let toastUntil = 0;
   let paintedOffer: GameHudOfferPrompt | null = null;
   let paintedTalk: GameHudTalkPrompt | null = null;
+  let missedTalk: TalkMiss | null = null;
   let paintedPrank: GameHudPrankPrompt | null = null;
   let paintedRest: PhoneRestExposure | null = null;
 
@@ -633,17 +636,25 @@ export function createGameHud(): GameHud {
         const talk = visible && paintedTalk?.text === prompt.textContent ? paintedTalk : null;
         const prank = visible && paintedPrank?.text === prompt.textContent ? paintedPrank : null;
         if (paintedPrank !== null && prank === null) return;
-        if (paintedTalk !== null && talk === null) return;
         // A second touch still has button 0; only auxiliary mouse/pen buttons are not talk gestures.
-        if (talk !== null && (ev.pointerType === 'mouse' || ev.pointerType === 'pen') && ev.button > 0) {
+        if (paintedTalk !== null && (ev.pointerType === 'mouse' || ev.pointerType === 'pen') && ev.button > 0) {
           ev.stopPropagation();
+          return;
+        }
+        if (paintedTalk !== null && talk === null) {
+          if (visible) missedTalk = 'talk-changed';
           return;
         }
         if (prank !== null) {
           events?.onGuardedPrompt?.(shown, talk, prank);
           return; // No unguarded fallback from the old named prank card.
         }
-        if (events?.onGuardedPrompt?.(shown, talk) !== true) events?.onPrompt?.();
+        const result = events?.onGuardedPrompt?.(shown, talk);
+        if (result === 'talk-sync' || result === 'talk-changed') {
+          missedTalk = result;
+          return;
+        }
+        if (result !== true) events?.onPrompt?.();
       });
       onSelect = events?.onSelectItem;
       nameOf = events?.itemName;
@@ -963,7 +974,13 @@ export function createGameHud(): GameHud {
         lastToast = view.toast;
         toastUntil = view.toast === '' ? 0 : nowMs + TOAST_MS;
         els.toast.textContent = view.toast;
+      } else if (missedTalk !== null && !keysDisposed) {
+        // 本地点击提示只消费一次。同帧新回执优先，重复点旧卡仍可再次提示。
+        toastUntil = nowMs + TOAST_MS;
+        els.toast.textContent = missedTalk === 'talk-sync'
+          ? '居民信息还在同步，请稍后再点' : '说话目标已变，请靠近后再点';
       }
+      missedTalk = null;
       els.toast.style.display = nowMs < toastUntil ? 'block' : 'none';
     },
 

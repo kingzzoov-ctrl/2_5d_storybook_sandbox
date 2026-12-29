@@ -447,4 +447,41 @@ test('FND257-7 点击分派的行为:执行 main.ts 里真的 performPrompt / ta
   }
 });
 
+test('FND257-8 谈话卡只派给原居民一次，目标变化和身份失效都有原因', () => {
+  const code = src('../client/src/main.ts');
+  const start = code.indexOf('const guardTouchedNpc = ');
+  const stop = code.indexOf('const phoneTeaId', start);
+  const port = code.indexOf('onGuardedPrompt: (offer, talk, prank)');
+  const end = code.indexOf('onSelectItem:', port);
+  ok(start >= 0 && stop > start && port > stop && end > port, '摘取实际使用的点击入口及守卫');
+  const js = ts.transpileModule(code.slice(start, stop) + '\nconst ports = {' + code.slice(port, end) + '};',
+    { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+  const make = new Function('npcPromptWelcome','performPrompt','promptNow','guardPaintedPrank','guardJellyOfferTap',
+    'session','coarsePointer',js + '\nreturn ports.onGuardedPrompt;');
+  const original = {}, card = { text: '和木匠说话', npcId: 'npc_carpenter', welcome: original };
+  const talk = { text: card.text, action: { kind: 'talk', npcId: card.npcId, npcName: '阿榫' } };
+  for (const touch of [true, false]) {
+    const sent: unknown[] = [];
+    let welcome: object | null = original, next: unknown = talk;
+    const wrong = () => { throw Error('谈话卡不能转发给其他守卫'); };
+    const guard = make(() => welcome, (a: unknown) => sent.push(a), () => next, wrong, wrong, {}, touch);
+    eq(guard(null, card), true, '原身份、目标、文字相符');
+    eq(sent, [talk.action], '只发给阿榫');
+    next = { ...talk, action: { ...talk.action, npcId: 'npc_mayor' } };
+    eq(guard(null, card), 'talk-changed', '同文换人也拦');
+    next = { ...talk, text: '另一句话' };
+    eq(guard(null, card), 'talk-changed', '同人改文案也拦');
+    for (const kind of ['none', 'offer', 'prank', 'pickup']) {
+      next = { text: '', action: { kind } };
+      eq(guard(null, card), 'talk-changed', '居民走远后不改发 ' + kind);
+    }
+    next = talk;
+    welcome = null;
+    eq(guard(null, card), 'talk-sync', '暂缺居民帧');
+    welcome = {};
+    eq(guard(null, card), 'talk-sync', '同名换线也要等新卡');
+    eq(sent.length, 1, '拒绝不发包');
+  }
+});
+
 report('WS-FND-257');
