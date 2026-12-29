@@ -123,6 +123,12 @@ export function pinOriginalOrchardOwnLocalCold(room:RoomRuntime,db:SqliteDb,inst
     readOriginalNodeSqliteNativeTransactionActive(sql)===(phase==='active')&&nativeFile()===file&&
     ownerCurrent(phase)&&currentHost(phase)===true&&ownerCurrent(phase)&&
     readOriginalNodeSqliteNativeTransactionActive(sql)===(phase==='active');
+  const installingCurrent=(phase:'idle'|'active')=>mode==='fresh'&&selectedNativeMarker()==='installing'&&
+    current(phase)&&selectedNativeMarker()==='installing';
+  // A provisional terminal restore is never a live business admission,
+  // even if an independent host callback or a leaf's coldReady says so.
+  const businessCurrent=(phase:'idle'|'active')=>selectedNativeMarker()==='live'&&current(phase)&&
+    selectedNativeMarker()==='live';
   const accepts=(seat:Readonly<{actorId:string;visit:number}>|null)=>seat!==null&&
     seat.actorId===ownerId&&seat.visit===ORIGINAL_ORCHARD_OWN_LOCAL_VISIT;
   const owns=(root:object,operation:OriginalOrchardOwnColdOperation)=>!!root&&typeof root==='object'&&
@@ -148,7 +154,7 @@ export function pinOriginalOrchardOwnLocalCold(room:RoomRuntime,db:SqliteDb,inst
     const same=()=>digest!==null&&local()&&bag()===digest&&local();
     return digest!==null&&same()?Object.freeze({frame,digest,same}):null;
   }
-  return Object.freeze({mode,roomId:room.id,installation,ownerId,visit:ORIGINAL_ORCHARD_OWN_LOCAL_VISIT,current,accepts,owns,cut});
+  return Object.freeze({mode,roomId:room.id,installation,ownerId,visit:ORIGINAL_ORCHARD_OWN_LOCAL_VISIT,current,installingCurrent,businessCurrent,accepts,owns,cut});
 }
 
 /** A closed cut preserves failed-attempt numbers as well as paid numbers. */
