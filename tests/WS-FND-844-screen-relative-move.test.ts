@@ -219,21 +219,34 @@ test('FND844-10 手机第六步沿实际摇杆方向找祭坛，献祭与选中�
   const prep = { welcome, bagFrame: {} as object | null, have: { '734': 1 } };
   const card = { bag, prompt: { owner: welcome, action: { kind: 'offer', place: altar } } };
   const stands: { bossId: string }[] = [];
-  let live = false, selected: string | null = null;
+  let live = false, selected: string | null = null, fresh = false, residents = true;
+  const ledger = new Map<string, number>(), row = {};
+  let leg: { dx: number; dy: number; steps: number } | null = { dx: -1, dy: 0, steps: 3 };
   let pick: { hud: { text: string } } | null = null;
   const load = new Function('mainlineLine','mainlineView','coarsePointer','firstPickNow','session','stepsAtWelcome',
     'jellyAltar','BOBO_FIRST_COURT','readOriginalBoboPrep','handle','playerId','STATE_FLAG_NAMES','BOSS_TARGET_PREFIX',
     'bossList','planMainlineHud','npcPromptWelcome','npcList','currentBossHudSource','selectedMob','ALTAR_USE_RANGE',
-    'mapToStick','jellyOfferPaint','bag','sameAltar','return ' + source);
+    'mapToStick','jellyOfferPaint','bag','sameAltar','npcQuestProgress','firstAltarLeg','predictor','chunkStore',
+    'readPreferredBossHud','return ' + source);
   const read = (paint: typeof card | null = null, touch = true) => load(
     { setLocalObjective: (fn: () => unknown) => fn }, step, touch, () => pick, current, 1, altar, court, () => prep,
-    { store: { state } }, 'p', ['NORMAL'], 'boss:', stands, planMainlineHud, () => welcome,
+    { store: { state } }, 'p', ['NORMAL'], 'boss:', stands, planMainlineHud, () => residents ? welcome : null,
     [{ id: 'npc_carpenter', quest: { id: 'quest_first_pick' } }],
-    (target: string) => live && target === id ? { place: altar } : null,
-    () => selected, ALTAR_USE_RANGE, mapToStick, paint, bag, (a: object, b: object) => a === b)();
-  ok(read().text.includes('↗ 直线约30格'), '祭坛在玩家地图正西，不能仍从镇子指右');
+    (target: string) => live && target === id ? { place: altar, row } : null,
+    () => selected, ALTAR_USE_RANGE, mapToStick, paint, bag, (a: object, b: object) => a === b,
+    ledger, () => leg, {pos:me}, {}, () => fresh && selected === id ? {row} : null)();
+  ok(read().text.includes('↗ 前段约3格'), '首段向地图正西，不能仍从镇子指右');
+  leg = { dx: 1, dy: 0, steps: 2 };
+  ok(read().text.includes('↙ 前段约2格'), '绕墙先向相反方向');
+  leg = null;
+  ok(read().text.includes('路段待核'), '缺路段不能直线穿墙');
+  residents = false;
+  ok(read().text.includes('镇右祭坛') && !read().text.includes('路段待核'), '缺居民帧沿用旧版');
+  residents = true;
   eq(read(null, false), null, '键盘沿用原文');
   pick = { hud: { text: '差事' } };
+  ok(read().text.includes('路段待核'), '尚未接的邀请让位');
+  ledger.set('npc_carpenter', 1);
   eq(read(), pick.hud, '已接差事先行');
   pick = null;
   current.mainlineFrames = 1; eq(read(), null, '本次主线未到');
@@ -241,7 +254,7 @@ test('FND844-10 手机第六步沿实际摇杆方向找祭坛，献祭与选中�
   current.serverContentClaim = 'v1-unverified'; prep.bagFrame = null; eq(read(), null, '无本人本次整包');
   prep.bagFrame = {}; me.hp = 0; eq(read(), null, '倒地');
   me.hp = 10; me.x = altar.x + ALTAR_USE_RANGE + 0.01;
-  ok(read(card).text.includes('直线约'), '按实距判范围，不按取整值');
+  ok(read(card).text.includes('路段待核'), '按实距判范围，不按取整值');
   me.x = altar.x + ALTAR_USE_RANGE;
   ok(read().text.includes('等献祭卡'), '边界停止指路，不能让人点说话或拾取');
   ok(read({ ...card, bag: [...bag] }).text.includes('等献祭卡'), '同数旧包');
@@ -254,6 +267,8 @@ test('FND844-10 手机第六步沿实际摇杆方向找祭坛，献祭与选中�
   stands.push({ bossId: court.boss }); live = true; selected = 'boss:other';
   ok(read().text.includes('点选果冻国王') && !read().text.includes('「攻」'), '未选对不能直接打');
   selected = id;
+  ok(read().text.includes('点选果冻国王'), '重连后旧选中编号不能代替本次点选');
+  fresh = true;
   ok(read().text.includes('「攻」') && !read().done, '布丁已不在包里，当前选择可提示，不代通关');
   step.done = true; eq(read(), null, '完成帧优先');
 });
