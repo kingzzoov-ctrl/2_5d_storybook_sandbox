@@ -2,7 +2,7 @@
  * authority. Only the separately selected first Creek D2 host emits these
  * same-visit records. Browser requests carry no actor, coordinates, native
  * consignment sequence, water revision, material or role. */
-import { originalFirstChapterViewEpoch } from './r2_original_first_chapter_view.ts';
+import { originalFirstChapterViewEpoch,type OriginalCreekView } from './r2_original_first_chapter_view.ts';
 
 export const ORIGINAL_CREEK_OWN_D2_POST='creek-bay-own-original-d2-post@1' as const;
 export const ORIGINAL_CREEK_D2_INPUT='original-formal-own-creek-d2-input@1' as const;
@@ -77,6 +77,72 @@ export function readOriginalCreekD2View(v:unknown):OriginalCreekD2View|null {
   return Object.freeze({frame:v.frame,tick:v.tick,stage:v.stage,parcel:v.parcel,
     consignmentSeq:v.consignmentSeq,publicRevision:v.publicRevision,offers:Object.freeze([...v.offers])});
 }
+/** Pure consistency predicates for the same native selected C1 frame.
+ * An inconsistent known view is not evidence of a route, new permission or
+ * a result transition. The actual host still owns every current read. */
+export function originalCreekD2KnownView(v:OriginalCreekD2View|null):v is OriginalCreekD2View{
+  if(!v||v.stage==='unknown'||v.parcel==='unknown'||v.publicRevision===null)return false;
+  const seq=v.consignmentSeq,rev=v.publicRevision;
+  if(v.offers.some(a=>a!==v.stage&&!(a==='post-return-unused'&&
+      (v.stage==='post-stamp'||v.stage==='post-receive'))))return false;
+  switch(v.stage){
+    case 'observe':case 'accept-courier':return v.parcel==='none'&&seq===null&&rev===0;
+    case 'post-pickup':return (v.parcel==='none'||v.parcel==='returned')&&seq===null&&rev===0;
+    case 'post-stamp':return v.parcel==='carried'&&seq!==null&&rev===0;
+    case 'post-receive':return v.parcel==='stamped'&&seq!==null&&rev===0;
+    case 'post-open-sluice':return v.parcel==='received'&&seq!==null&&
+      (rev===0||rev===1&&v.offers.length===0);
+    case 'witness-minimum':case 'complete':return v.parcel==='received'&&seq!==null&&rev===1;
+    default:return false;
+  }
+}
+export function originalCreekD2MatchesChapter(v:OriginalCreekD2View|null,c:OriginalCreekView):boolean{
+  if(!originalCreekD2KnownView(v))return false;
+  if(v.stage==='observe'||v.stage==='accept-courier'){
+    if(c.route!==null||c.work!==null||c.recordedPublicSupply)return false;
+    return v.stage==='observe'?c.stage==='observe-both-sites'||c.stage==='observe-intake'||c.stage==='observe-downstream':
+      c.stage==='accept-route';
+  }
+  if(c.route!=='courier')return false;
+  switch(v.stage){
+    case 'post-pickup':case 'post-stamp':case 'post-receive':
+      return c.stage==='prepare-own-route'&&c.work===null&&!c.recordedPublicSupply;
+    case 'post-open-sluice':
+      return v.publicRevision===0?c.work===null&&!c.recordedPublicSupply&&
+        (c.stage==='do-own-route-work'||c.stage==='prepare-own-route'&&v.offers.length===0):
+        v.offers.length===0&&(c.stage==='do-own-route-work'&&c.work===null&&!c.recordedPublicSupply||
+          c.stage==='witness-at-own-meter'&&c.work==='self'&&!c.recordedPublicSupply);
+    case 'witness-minimum':return c.stage==='witness-at-own-meter'&&c.work==='self'&&c.recordedPublicSupply;
+    case 'complete':return c.stage==='original-witness-recorded'&&c.work==='self'&&c.recordedPublicSupply;
+    default:return false;
+  }
+}
+export function originalCreekD2MatchesResult(before:OriginalCreekD2View,after:OriginalCreekD2View|null,
+    action:OriginalCreekD2Action,status:Exclude<OriginalCreekD2Outcome,'held'>,
+    beforeChapter:OriginalCreekView,afterChapter:OriginalCreekView):boolean{
+  if(!originalCreekD2KnownView(before)||!originalCreekD2KnownView(after)||after.frame<before.frame||after.tick<before.tick||
+     !originalCreekD2MatchesChapter(before,beforeChapter)||!originalCreekD2MatchesChapter(after,afterChapter))return false;
+  if(status==='not-run')return after.stage===before.stage&&after.parcel===before.parcel&&
+    after.consignmentSeq===before.consignmentSeq&&after.publicRevision===before.publicRevision&&
+    afterChapter.stage===beforeChapter.stage&&afterChapter.route===beforeChapter.route&&afterChapter.work===beforeChapter.work&&
+    afterChapter.recordedPublicSupply===beforeChapter.recordedPublicSupply;
+  switch(action){
+    case 'accept-courier':return before.stage==='accept-courier'&&after.stage==='post-pickup'&&(after.parcel==='none'||after.parcel==='returned');
+    case 'post-pickup':return before.stage==='post-pickup'&&after.stage==='post-stamp'&&after.parcel==='carried';
+    case 'post-stamp':return before.stage==='post-stamp'&&after.stage==='post-receive'&&after.parcel==='stamped'&&after.consignmentSeq===before.consignmentSeq;
+    case 'post-receive':return before.stage==='post-receive'&&after.stage==='post-open-sluice'&&after.parcel==='received'&&
+      after.consignmentSeq===before.consignmentSeq&&after.publicRevision===0&&afterChapter.stage==='do-own-route-work'&&
+      afterChapter.route==='courier'&&afterChapter.work===null&&!afterChapter.recordedPublicSupply;
+    case 'post-open-sluice':return before.stage==='post-open-sluice'&&before.publicRevision===0&&after.stage==='witness-minimum'&&
+      after.parcel==='received'&&after.consignmentSeq===before.consignmentSeq&&after.publicRevision===1&&
+      afterChapter.stage==='witness-at-own-meter'&&afterChapter.route==='courier'&&afterChapter.work==='self'&&afterChapter.recordedPublicSupply;
+    case 'witness-minimum':return before.stage==='witness-minimum'&&after.stage==='complete'&&after.parcel==='received'&&
+      after.consignmentSeq===before.consignmentSeq&&after.publicRevision===1;
+    case 'post-return-unused':return (before.stage==='post-stamp'||before.stage==='post-receive')&&
+      after.stage==='post-pickup'&&after.parcel==='returned';
+  }
+}
+
 export function readOriginalCreekD2SelectionView(v:unknown):OriginalCreekD2SelectionView|null {
   if(!exact(v,['edition','view'])||v.edition!==ORIGINAL_CREEK_OWN_D2_POST)return null;
   const view=v.view===null?null:readOriginalCreekD2View(v.view);

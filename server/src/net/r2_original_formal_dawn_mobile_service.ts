@@ -4,15 +4,18 @@
 import { createHash } from 'node:crypto';
 import type { IncomingMessage,ServerResponse } from 'node:http';
 import { TLSSocket } from 'node:tls';
-import type { LocalAccountAuthenticator,LocalAccountPrincipal,LocalAuthSession } from '../auth/original_local_accounts.ts';
-import type { LocalAccountHttpController } from '../auth/original_local_account_http.ts';
+import { isOriginalLocalAccountAuthenticator,type LocalAccountAuthenticator,type LocalAccountPrincipal,type LocalAuthSession } from '../auth/original_local_accounts.ts';
+import { isLocalAccountControllerOf,type LocalAccountHttpController } from '../auth/original_local_account_http.ts';
 import type { FreshOriginalFormalLowlandsFile } from '../db/driver.sqlite.ts';
-import { ORIGINAL_FIRST_CHAPTER_SEAT_STATE,originalFirstChapterPath } from '../../../shared/types/r2_original_first_chapter_view.ts';
+import { ORIGINAL_FIRST_CHAPTER_SEAT_STATE,originalFirstChapterPath,type OriginalCreekView } from '../../../shared/types/r2_original_first_chapter_view.ts';
 import { readOriginalDawnInput } from '../../../shared/types/r2_original_dawn_play.ts';
 import { ORIGINAL_WEST_ROUND_TRIP,ORIGINAL_CREEK_FIRST_OBSERVATIONS,readOriginalWestRoundTripInput,readOriginalWestRoundTripFrame,
   readOriginalWestRoundTripResult,readOriginalWestObservationResult,
   type OriginalWestRoundTripLocation,type OriginalWestRoundTripFrame,type OriginalWestRoundTripInput,
   type OriginalWestObservationMark } from '../../../shared/types/r2_original_west_round_trip.ts';
+import { ORIGINAL_CREEK_OWN_D2_POST,readOriginalCreekD2Input,readOriginalCreekD2Result,
+  originalCreekD2KnownView,originalCreekD2MatchesChapter,originalCreekD2MatchesResult,
+  type OriginalCreekD2Action,type OriginalCreekD2Input,type OriginalCreekD2Outcome,type OriginalCreekD2View } from '../../../shared/types/r2_original_creek_own_d2_post.ts';
 import { ORIGINAL_FORMAL_OWN_EXIT_OFFER,ORIGINAL_FORMAL_OWN_EXIT_RESULT,
   readOriginalFormalOwnExitRequest,type OriginalFormalOwnExitStatus } from '../../../shared/types/r2_original_formal_own_exit.ts';
 import type { FormalDawnCreekDomain } from './r2_dawn_creek_formal_host.ts';
@@ -30,6 +33,12 @@ type SelectedDawn=Readonly<Pick<NativeOptions,'db'|'domain'|'ownerId'|'roomId'|'
   selectedFirstOwnWestRoundtrip?:typeof ORIGINAL_WEST_ROUND_TRIP;
   selectedFirstOwnCreekObservations?:typeof ORIGINAL_CREEK_FIRST_OBSERVATIONS;
 }>;
+type SelectedD2Dawn=SelectedDawn&Readonly<{
+  selectedFirstOwnWestRoundtrip:typeof ORIGINAL_WEST_ROUND_TRIP;
+  selectedFirstOwnCreekObservations:typeof ORIGINAL_CREEK_FIRST_OBSERVATIONS;
+  selectedFirstOwnD2Post:typeof ORIGINAL_CREEK_OWN_D2_POST;
+}>;
+type D2Attempt=Readonly<{priorRef:string;action:OriginalCreekD2Action;before:OriginalCreekD2View;beforeChapter:OriginalCreekView}>;
 type Link={
   readonly session:LocalAuthSession;readonly actor:string;readonly c:TLSSocket;
   peer:OwnedDirectPlayPeer|null;h:LowlandsHandle|null;attachTried:boolean;
@@ -37,6 +46,8 @@ type Link={
   ownerExitOffered:string|null;ownerExitSpent:boolean;
   location:OriginalWestRoundTripLocation|null;westSeq:number;heldWestRef:string|null;
   observationView:boolean;heldObservation:Readonly<{priorRef:string;mark:OriginalWestObservationMark}>|null;
+  d2View:Readonly<{view:OriginalCreekD2View;chapter:OriginalCreekView}>|null;d2Attempt:D2Attempt|null;
+  heldD2:Readonly<{priorRef:string;action:OriginalCreekD2Action;canSettle?:true}>|null;
 };
 const wallClock=Date.now.bind(Date);
 const securePagePath=(v:string)=>/^\/r2\/dawn\/[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.exec(v)?.[0]===v;
@@ -49,18 +60,54 @@ const header=(req:IncomingMessage,name:string):string|null=>{
 
 /** Stable operator-side character custody key. No browser id, public selector,
  * new account or additional character row comes from this helper. */
-export function originalFormalDawnCustodyScope(d:FormalDawnCreekDomain):string{
-  return 'r2-dawn-'+createHash('sha256').update(JSON.stringify([
-    d.worldNamespace,d.contentRevision,d.worldSaveId,d.saveEpoch,
+export function originalFormalDawnCustodyScope(d:FormalDawnCreekDomain,d2Edition?:typeof ORIGINAL_CREEK_OWN_D2_POST):string{
+  if(d2Edition!==undefined&&d2Edition!==ORIGINAL_CREEK_OWN_D2_POST)throw Error('Unknown selected original D2 own custody scope');
+  return (d2Edition===undefined?'r2-dawn-':'r2-dawn-d2-')+createHash('sha256').update(JSON.stringify([
+    d.worldNamespace,d.contentRevision,d.worldSaveId,d.saveEpoch,...(d2Edition===undefined?[]:[d2Edition]),
   ])).digest('hex');
 }
 
 export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file:FreshOriginalFormalLowlandsFile,
     accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController){
+  return chooseOriginalFormalDawnMobileServiceCore(selected,file,accounts,controller);
+}
+/** New explicit owner-curated D2 mobile selection, not another mode of the
+ * old public/default route. Require a real account owner session before the
+ * fresh native file is claimed; the caller must have an existing exact grant. */
+export function chooseOriginalFormalD2OwnMobileService(selected:SelectedD2Dawn,file:FreshOriginalFormalLowlandsFile,
+    accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController,selectedOwnerSession:LocalAuthSession){
+  if(selected.selectedFirstOwnD2Post!==ORIGINAL_CREEK_OWN_D2_POST||selected.selectedOwnerSafeExit!==undefined||
+      selected.selectedFirstOwnWestRoundtrip!==ORIGINAL_WEST_ROUND_TRIP||
+      selected.selectedFirstOwnCreekObservations!==ORIGINAL_CREEK_FIRST_OBSERVATIONS||
+      !isOriginalLocalAccountAuthenticator(accounts)||!isLocalAccountControllerOf(controller,accounts))
+    throw Error('Explicit original D2 local account owner and first WEST selection required');
+  const fixed=Object.freeze({...selected,domain:Object.freeze({...selected.domain})});
+  const scope=originalFormalDawnCustodyScope(fixed.domain,ORIGINAL_CREEK_OWN_D2_POST),auth=accounts.inspectSession(selectedOwnerSession);
+  const grant=auth?.session==='authenticated'?accounts.readCharacterCustody(scope,auth.principal):null;
+  if(!auth||auth.session!=='authenticated'||auth.principal.issuer!==accounts.issuer||auth.principal.audience!==accounts.audience||
+     !grant||grant.scope!==scope||grant.role!=='owner'||!grant.entitled||grant.actorId!==fixed.ownerId||
+     grant.principal.issuer!==auth.principal.issuer||grant.principal.audience!==auth.principal.audience||
+     grant.principal.subject!==auth.principal.subject)throw Error('No existing authenticated original D2 own custody');
+  const ownsChoice=()=>{
+    const now=accounts.inspectSession(selectedOwnerSession);
+    if(!now||now.session!=='authenticated'||now.loginGeneration!==auth.loginGeneration||now.entitlementRevision!==auth.entitlementRevision||
+       now.principal.issuer!==grant.principal.issuer||now.principal.audience!==grant.principal.audience||now.principal.subject!==grant.principal.subject)return false;
+    const current=accounts.readCharacterCustody(scope,now.principal);
+    return !!current&&current.scope===scope&&current.role==='owner'&&current.entitled&&current.actorId===grant.actorId&&current.binding===grant.binding&&
+      current.principal.issuer===grant.principal.issuer&&current.principal.audience===grant.principal.audience&&current.principal.subject===grant.principal.subject;
+  };
+  if(!ownsChoice())throw Error('Changed original D2 owner custody before private composition');
+  return chooseOriginalFormalDawnMobileServiceCore(fixed,file,accounts,controller,ORIGINAL_CREEK_OWN_D2_POST,ownsChoice);
+}
+function chooseOriginalFormalDawnMobileServiceCore(selected:SelectedDawn,file:FreshOriginalFormalLowlandsFile,
+    accounts:LocalAccountAuthenticator,controller:LocalAccountHttpController,d2Edition?:typeof ORIGINAL_CREEK_OWN_D2_POST,ownsD2Choice?:()=>boolean){
   const {db,ownerId,roomId,creekRoomId,socketPath,pagePath,browserModule,browserModuleSha256}=selected;
   const ownerSafeExit=selected.selectedOwnerSafeExit==='original-formal-current-own-save-exit@1';
   const firstOwnWest=selected.selectedFirstOwnWestRoundtrip===ORIGINAL_WEST_ROUND_TRIP;
   const firstOwnObservations=selected.selectedFirstOwnCreekObservations===ORIGINAL_CREEK_FIRST_OBSERVATIONS;
+  const firstOwnD2=d2Edition===ORIGINAL_CREEK_OWN_D2_POST;
+  if(firstOwnD2&&(!firstOwnWest||!firstOwnObservations||ownsD2Choice?.()!==true))
+    throw Error('No current separately selected original D2 owner choice');
   if(selected.selectedFirstOwnCreekObservations!==undefined&&(!firstOwnWest||!firstOwnObservations))
     throw Error('Separate original first Creek observation selection requires the selected first WEST carrier');
   if(!originalFirstChapterPath(socketPath)||!securePagePath(pagePath)||
@@ -69,7 +116,7 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
   const script=Buffer.from(browserModule);
   if(createHash('sha256').update(script).digest('hex')!==browserModuleSha256)
     throw Error('Selected native Dawn browser bundle integrity check failed');
-  const domain=Object.freeze({...selected.domain}),scope=originalFormalDawnCustodyScope(domain);
+  const domain=Object.freeze({...selected.domain}),scope=originalFormalDawnCustodyScope(domain,d2Edition);
   const selectedOrigin=new URL(accounts.origin);
   const transport=chooseOwnedDirectPlayTransport({origin:selectedOrigin.origin,path:socketPath},accounts,controller);
   type IdentityReading=ReturnType<OriginalLowlandsUpgradeAuthority<LocalAuthSession>['readAuthenticSession']>;
@@ -117,9 +164,10 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
     hasActiveAxeLoan:()=>false,
     partyFor:()=>null,partyCompletion:()=>null,
   });
+  if(firstOwnD2&&ownsD2Choice?.()!==true)throw Error('Original D2 custody changed before native file claim');
   game=assembleOriginalFormalLowlandsConnections({db,domain,ownerId,roomId,creekRoomId,
     clock:Object.freeze({nowMs:()=>wallClock()})},host,file,bridge,firstOwnWest?ORIGINAL_WEST_ROUND_TRIP:undefined,
-    firstOwnObservations?ORIGINAL_CREEK_FIRST_OBSERVATIONS:undefined);
+    firstOwnObservations?ORIGINAL_CREEK_FIRST_OBSERVATIONS:undefined,d2Edition);
   const selectedGame=game;
   if(!selectedGame.readOriginalFormalInstallation?.()||!selectedGame.originalDawnPhoneFrames||
      !selectedGame.originalDawnPhoneInput)throw Error('No actual approved original Dawn first-visit sender');
@@ -128,6 +176,10 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
   if(firstOwnObservations&&(!selectedGame.confirmOriginalWestObservationHeld||
       !selectedGame.confirmOriginalWestObservationReadback))
     throw Error('No actual selected original first Creek observation carrier');
+  if(firstOwnD2&&(!selectedGame.originalCreekD2PhoneInput||!selectedGame.confirmOriginalCreekD2Readback||ownsD2Choice?.()!==true)){
+    transport.stopThisTransport();
+    throw Error('No actual separately selected original D2 own carrier');
+  }
   function local(p:Link,peer:OwnedDirectPlayPeer){
     return !stopping&&!p.invalidated&&p.peer===peer&&peer.physical===p.c&&peer.session===p.session&&
       byConnection.get(p.c)===p&&byActor.get(p.actor)===p&&transport.ownsCurrentPeer(peer);
@@ -162,12 +214,14 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
   const westExit=(p:Link)=>selectedWestOwner(p)&&p.location?.visit!==0;
   const selectedObservationOwner=(p:Link)=>firstOwnObservations&&selectedWestOwner(p)&&
     p.location?.region==='creek-bay'&&p.location.visit===1;
+  const selectedD2Owner=(p:Link)=>firstOwnD2&&selectedObservationOwner(p)&&p.actor===ownerId;
   function sendWest(p:Link,peer:OwnedDirectPlayPeer,frame:OriginalWestRoundTripFrame):boolean{
-    if(!selectedWestOwner(p)||p.heldWestRef!==null||p.heldObservation!==null||!p.h||!local(p,peer))return false;
+    if(!selectedWestOwner(p)||p.heldWestRef!==null||p.heldObservation!==null||p.heldD2!==null||!p.h||!local(p,peer))return false;
     try{
       const raw=JSON.stringify(frame),parsed=readOriginalWestRoundTripFrame(raw);
       if(!parsed||!sameWestLocation(p.location,parsed.current)||parsed.seq<=p.westSeq||
          (parsed.observationEdition!==undefined&&!selectedObservationOwner(p))||
+         (parsed.d2Own!==undefined&&!selectedD2Owner(p))||(selectedD2Owner(p)&&parsed.d2Own===undefined)||
          (p.epoch!==null&&p.epoch!==parsed.viewEpoch)||
          !selectedGame.confirmOriginalPublishedCharacterWriter(p.h,p.c)||!local(p,peer))return false;
       if(p.epoch===null){
@@ -180,6 +234,10 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
       if(!local(p,peer)||!peer.sendText(raw))return false;
       p.westSeq=parsed.seq;
       p.observationView=parsed.observationEdition===ORIGINAL_CREEK_FIRST_OBSERVATIONS;
+      const d2=parsed.d2Own;
+      p.d2View=!!d2&&d2.edition===ORIGINAL_CREEK_OWN_D2_POST&&originalCreekD2KnownView(d2.view)&&
+        parsed.ownChapter?.region==='creek-bay'&&originalCreekD2MatchesChapter(d2.view,parsed.ownChapter)?
+        Object.freeze({view:d2.view,chapter:parsed.ownChapter}):null;
       if(westExit(p)&&!p.ownerExitSpent&&p.ownerExitOffered===null&&p.h&&
           local(p,peer)&&selectedGame.confirmOriginalPublishedCharacterWriter(p.h,p.c)&&local(p,peer)&&
           p.epoch===parsed.viewEpoch&&peer.sendText(JSON.stringify({
@@ -198,7 +256,7 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
   type ObservationInput=Extract<OriginalWestRoundTripInput,{op:'observe'|'observe-readback'}>;
   function receiveWestObservation(p:Link,peer:OwnedDirectPlayPeer,input:ObservationInput){
     const h=p.h,held=p.heldObservation;
-    if(!selectedObservationOwner(p)||!h||p.heldWestRef!==null||p.epoch!==input.viewEpoch||
+    if(!selectedObservationOwner(p)||!h||p.heldWestRef!==null||p.heldD2!==null||p.epoch!==input.viewEpoch||
         p.westSeq===0||!local(p,peer))return;
     if(held!==null){
       if(input.op!=='observe-readback'||input.priorRef!==held.priorRef||input.mark!==held.mark||
@@ -253,7 +311,74 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
     try{sent=peer.sendText(raw)&&currentWest(p,peer,true);}catch{/* No replay or forced close on mere uncertainty. */}
     if(!sent)retain();
   }
+  function currentD2Tail(p:Link,peer:OwnedDirectPlayPeer,attempt:D2Attempt,status:Exclude<OriginalCreekD2Outcome,'held'>){
+    const frame=p.h?selectedGame.originalWestRoundTripPhoneFrames?.(p.h,p.c):null;
+    const view=frame?.d2Own?.view;
+    // A valid old WEST frame alone cannot discard the exact known D2 ref.
+    // The new actual paired chapter and operation-specific state transition
+    // must both agree with the retained original preimage and native result.
+    return !!frame&&frame.ack===null&&frame.current.region==='creek-bay'&&frame.current.visit===1&&p.d2Attempt===attempt&&
+      frame.d2Own?.edition===ORIGINAL_CREEK_OWN_D2_POST&&!!view&&view.frame===frame.current.frame&&view.tick===frame.current.tick&&
+      frame.ownChapter?.region==='creek-bay'&&originalCreekD2MatchesChapter(view,frame.ownChapter)&&
+      originalCreekD2MatchesResult(attempt.before,view,attempt.action,status,attempt.beforeChapter,frame.ownChapter)&&
+      selectedD2Owner(p)&&sendWest(p,peer,frame);
+  }
+  function receiveD2(p:Link,peer:OwnedDirectPlayPeer,input:OriginalCreekD2Input){
+    const h=p.h,held=p.heldD2,readback=selectedGame.confirmOriginalCreekD2Readback;
+    if(!selectedD2Owner(p)||!h||!readback||p.heldWestRef!==null||p.heldObservation!==null||
+       p.epoch!==input.viewEpoch||p.westSeq===0||!local(p,peer))return;
+    if(held!==null){
+      if(input.op==='act'||input.priorRef!==held.priorRef||input.action!==held.action||
+         input.op==='settle'&&held.canSettle!==true||
+         !readback(h,p.c,held.priorRef,held.action,input.op==='settle'))return;
+    }else if(input.op!=='act'){
+      // Only pure known old same-C receipt recovery can start without a
+      // retained transport hold; a deliberate settle requires the actual
+      // matching held result and its separately proved journal-only flag.
+      if(input.op==='settle'||!readback(h,p.c,input.priorRef,input.action))return;
+    }else if(!p.d2View)return;
+    const originalRef=input.op==='act'?input.ref:input.priorRef;
+    let attempt=p.d2Attempt;
+    if(input.op==='act'){
+      const before=p.d2View;
+      if(!before||!originalCreekD2KnownView(before.view)||!originalCreekD2MatchesChapter(before.view,before.chapter))return;
+      attempt=Object.freeze({priorRef:originalRef,action:input.action,before:before.view,beforeChapter:before.chapter});p.d2Attempt=attempt;
+    }
+    if(!attempt||attempt.priorRef!==originalRef||attempt.action!==input.action)return;
+    const retainedAttempt=attempt;
+    const retain=(canSettle=false)=>{
+      if(local(p,peer)&&p.h===h&&p.epoch===input.viewEpoch&&p.d2Attempt===retainedAttempt){
+        p.heldD2=Object.freeze({priorRef:originalRef,action:input.action,...(canSettle?{canSettle:true as const}:{})});
+      }else invalidate(p,peer);
+    };
+    let result:ReturnType<NonNullable<ReadyGame['originalCreekD2PhoneInput']>>;
+    try{result=selectedGame.originalCreekD2PhoneInput!(h,p.c,JSON.stringify(input));}
+    catch{retain();return;}
+    if(!result){
+      if(held!==null||!selectedGame.confirmOriginalPublishedCharacterWriter(h,p.c))retain();
+      return;
+    }
+    let raw:string,r:ReturnType<typeof readOriginalCreekD2Result>;
+    try{raw=JSON.stringify(result);r=readOriginalCreekD2Result(raw);}
+    catch{retain();return;}
+    if(!r||r.viewEpoch!==input.viewEpoch||r.seq!==input.seq||r.ref!==input.ref||
+       r.originalRef!==originalRef||r.action!==input.action){retain();return;}
+    if(r.status==='held'){
+      retain(r.canSettle===true);
+      if(local(p,peer)&&p.h===h&&p.epoch===r.viewEpoch){
+        try{peer.sendText(raw);}catch{/* Only the old exact retained ref remains. */}
+      }
+      return;
+    }
+    if(!local(p,peer)||p.h!==h||p.epoch!==r.viewEpoch||
+       !selectedGame.confirmOriginalPublishedCharacterWriter(h,p.c)||!local(p,peer)){retain();return;}
+    p.heldD2=null;
+    let sent=false;
+    try{sent=peer.sendText(raw)&&currentD2Tail(p,peer,retainedAttempt,r.status);}catch{/* Do not replay, lose the exact ref or force-close for a missing scene. */}
+    if(!sent)retain();
+  }
   function receiveWest(p:Link,peer:OwnedDirectPlayPeer,input:OriginalWestRoundTripInput){
+    if(p.heldD2!==null)return;
     // The finite new grammar alone is not selection. Never let an unselected
     // or wrong-region observation fall through to legacy MOVE/cross/exit.
     if(input.op==='observe'||input.op==='observe-readback'){
@@ -425,7 +550,7 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
       const p:Link={session:opening.session,actor:proof.owner.actorId,c:opening.connection,
         peer:null,h:null,attachTried:false,epoch:null,invalidated:false,sceneSeq:0,
         ownerExitOffered:null,ownerExitSpent:false,location:null,westSeq:0,heldWestRef:null,
-        observationView:false,heldObservation:null};
+        observationView:false,heldObservation:null,d2View:null,d2Attempt:null,heldD2:null};
       byConnection.set(p.c,p);byActor.set(p.actor,p);
       return bridge.acceptVerifiedOpeningBefore101(opening.request)===p.c?'accepted':'unknown';
     },
@@ -460,6 +585,9 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
       const p=byConnection.get(peer.physical);
       if(!p||!p.h||!local(p,peer))return;
       if(selectedWestOwner(p)){
+        const d2=readOriginalCreekD2Input(text);
+        if(d2){if(selectedD2Owner(p))receiveD2(p,peer,d2);return;}
+        if(p.heldD2!==null)return; // Never fall through to an old move, crossing or exit.
         const input=readOriginalWestRoundTripInput(text);
         if(input){receiveWest(p,peer,input);return;}
         if(p.heldWestRef!==null||p.heldObservation!==null)return; // Only the exact matching native read-back while held.
@@ -505,7 +633,7 @@ export function chooseOriginalFormalDawnMobileService(selected:SelectedDawn,file
     for(const p of byActor.values()){
       const peer=p.peer;
       if(!peer)return false; // A true pre-101 window is not a published native seat.
-      if(p.heldWestRef!==null||p.heldObservation!==null){
+      if(p.heldWestRef!==null||p.heldObservation!==null||p.heldD2!==null){
         // Pending original transfer or observation is not absence or a reason
         // to force a close. Freeze advance/sweep; only the same actual
         // authenticated C may request its exact read-back. A real lost link closes.

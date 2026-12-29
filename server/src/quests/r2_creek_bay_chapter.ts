@@ -15,7 +15,9 @@ import {
 } from '../world/chapters/creek_bay_hydraulics.ts';
 import { R2_REGION_CONTENT_REVISION } from '../world/r2_production_regions.ts';
 import { hasOriginalCreekSupplyHandoffSchema, hasOriginalCreekSupplyLotSchema } from '../db/r2_creek_workshop_supply.ts';
-import { readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from '../db/driver.sqlite.ts';
+import { isOriginalFormalD2NativeRaw,isOriginalFormalD2SelectedRaw,pinClaimedOriginalFormalLowlandsScope,readOriginalNodeSqliteNativeTransactionActive,type SqlConnection } from '../db/driver.sqlite.ts';
+import { verifiesOriginalCreekD2SelectedPin,verifiesOriginalCreekD2Invocation,
+  verifiesOriginalCreekD2Observation } from '../net/r2_lowlands_runtime.ts';
 import {
   createR2Ch01State, decideR2Ch01, type R2Ch01Command, type R2Ch01Route, type R2Ch01RequestScope,
 } from './r2_ch01_progress.ts';
@@ -75,6 +77,18 @@ export type CreekFirstWaterJournalRetryPin=Readonly<{visit:number;current(inside
 export type CreekD1JournalRetryPin=CreekFirstWaterJournalRetryPin;
 export type CreekD2JournalRetryPin=CreekFirstWaterJournalRetryPin;
 export type CreekD3JournalRetryPin=CreekFirstWaterJournalRetryPin;
+/** Only the genuinely selected fresh D2 native first-WEST owner, visit 1.
+ * The active/idle checks are original body/member/writer/arrival checks. */
+export type CreekOwnD2SelectedPin=Readonly<{visit:1;token:object;current(inside:boolean):boolean}>;
+export type CreekOwnD2ChapterImage=Readonly<{
+  actor:string;visit:1;downstreamSeen:boolean;intakeSeen:boolean;accepted:boolean;
+  parcel:Readonly<{seq:number;phase:'sealed'|'stamped'|'received'}>|null;
+  returned:readonly number[];prepared:boolean;worked:boolean;witnessed:boolean;
+  publicRevision:0|1;
+  water:Readonly<{requestId:string;token:string;revision:1;terrainRevision:number}>|null;
+  /** The original exact same-file rows; only for the server-side attempt driver. */
+  journal:readonly string[];image:string;
+}>;
 /** Private current native seat; only the original formal runtime supplies it. */
 export type CreekOriginalCourierReclaimPin=Readonly<{
   visit:number;
@@ -132,6 +146,8 @@ export interface FormalCreekHost<S> {
   pinOwnD3JournalRetry?(session:S,actor:string,token:string,revision:number,terrainRevision:number):CreekD3JournalRetryPin|null;
   /** Captures only the existing own Creek lookout/intake/desk, never client coordinates. */
   pinOwnEarlyChapterAction?(session:S,actor:string,operation:CreekNativeStoryBodyOperation):CreekEarlyChapterPin|null;
+  /** Selected native D2 only, not the old generic standalone retry or a route grant. */
+  pinOwnD2Selected?(session:S,actor:string):CreekOwnD2SelectedPin|null;
   /** The actual original #801 native D3 source plus its pure raw readback. */
   ownD3C1Stamp?(session:S):CreekD3C1Stamp|null;
   pinOwnD3Recovery?(session:S,pin:CreekD2RecoveryPin,fact:CreekNativeMaintenanceFact):((inside:boolean)=>boolean)|null;
@@ -173,6 +189,8 @@ export function installFormalCreekChapter<S>(options:{
   const scope={worldSaveId:options.worldSaveId,saveEpoch:options.saveEpoch,mapVersion:options.mapVersion};
   const key=[scope.worldSaveId,scope.saveEpoch];
   const pair=host.nativePair;
+  if(isOriginalFormalD2SelectedRaw(db)&&(pair!==undefined||host.routeIndex!=='fresh'||!host.pinOwnD2Selected))
+    throw Error('New original D2 private chapter requires the exact fresh single-owner host');
   if(pair!==undefined&&!/^r2:creek:[A-Za-z0-9._-]{1,88}$/.test(pair.roomId))
     throw Error('Native Creek pairs require their exact original room');
   const pairScope:NativeCreekPairScope|undefined=pair===undefined?undefined:Object.freeze({...scope,
@@ -818,7 +836,15 @@ export function installFormalCreekChapter<S>(options:{
       if(db.isTransactionActive?.()!==false)return fail();
       const a=actor(session), mark=operation.kind==='observe'?operation.mark:null;
       if(!a||!entered(a))return deny(mark?'walk-through-lin-edge':'no-own-entrance-or-route');
-      const pin=host.pinOwnEarlyChapterAction?.(session,a,operation);
+      // New selected D2 requires the genuine lexical Runtime command, not
+      // a structurally supplied host pin or a current read token.
+      const originalSelected=(inside:boolean)=>selectedD2FileOwner(a,inside)&&(operation.kind==='observe'?
+        verifiesOriginalCreekD2Observation(db,session,a,operation.mark,inside):
+        operation.route==='courier'&&verifiesOriginalCreekD2Invocation(db,session,a,'accept-courier',inside));
+      if(isOriginalFormalD2SelectedRaw(db)&&!originalSelected(false))return fail();
+      const originalPin=host.pinOwnEarlyChapterAction?.(session,a,operation);
+      const pin=isOriginalFormalD2SelectedRaw(db)&&originalPin?
+        Object.freeze({...originalPin,current:(inside:boolean)=>originalSelected(inside)&&originalPin.current(inside)&&originalSelected(inside)}):originalPin;
       if(!pin||!pin.current(false))return deny(mark?'no-safe-observation':'go-to-route-work-desk');
       const enteredBySameOwner=()=>db.isTransactionActive?.()===false&&entered(a)&&actor(session)===a&&pin.current(false);
       const {position:p,sample}=pin;
@@ -1232,7 +1258,11 @@ export function installFormalCreekChapter<S>(options:{
       if(!a||!entered(a))return deny('no-active-owner');
       const source=originalNativeCourierCommission(a,work);
       if(!source||!exactC1RecoverySchema()||!trusted())return fail();
-      const pin=host.pinOwnEarlyChapterAction?.(session,a,Object.freeze({...work,terrainRevision:source.terrain}));
+      const selected=(inside:boolean)=>selectedD2FileOwner(a,inside)&&verifiesOriginalCreekD2Invocation(db,session,a,'post-open-sluice',inside,work.requestId);
+      if(isOriginalFormalD2SelectedRaw(db)&&!selected(false))return fail();
+      const originalPin=host.pinOwnEarlyChapterAction?.(session,a,Object.freeze({...work,terrainRevision:source.terrain}));
+      const pin=isOriginalFormalD2SelectedRaw(db)&&originalPin?
+        Object.freeze({...originalPin,current:(inside:boolean)=>selected(inside)&&originalPin.current(inside)&&selected(inside)}):originalPin;
       if(!pin||!pin.current(false))return fail();
       const prepared='prepare:'+source.token,worked='work:'+source.token;
       const prep={kind:'fixed',actor:a,proof:prepared,action:{kind:'prepare',route:'courier'}} as const;
@@ -1483,7 +1513,11 @@ export function installFormalCreekChapter<S>(options:{
       if(db.isTransactionActive?.()!==false)return fail();
       const a=actor(session);
       if(!a||!entered(a))return deny('no-active-owner');
-      const pin=host.pinOwnEarlyChapterAction?.(session,a,Object.freeze({kind:'d2-original-receive'}));
+      const selected=(inside:boolean)=>selectedD2FileOwner(a,inside)&&verifiesOriginalCreekD2Invocation(db,session,a,'post-receive',inside);
+      if(isOriginalFormalD2SelectedRaw(db)&&!selected(false))return fail();
+      const originalPin=host.pinOwnEarlyChapterAction?.(session,a,Object.freeze({kind:'d2-original-receive'}));
+      const pin=isOriginalFormalD2SelectedRaw(db)&&originalPin?
+        Object.freeze({...originalPin,current:(inside:boolean)=>selected(inside)&&originalPin.current(inside)&&selected(inside)}):originalPin;
       if(!pin||!pin.current(false))return fail();
       const parcel='d2-formal:'+seq;
       const own=()=>db.isTransactionActive?.()===false&&entered(a)&&actor(session)===a&&pin.current(false);
@@ -1748,6 +1782,237 @@ export function installFormalCreekChapter<S>(options:{
     }catch{return fail();}
     finally{earlyChapterInFlight=false;}
   }
+  /** No old-file or generic host callback can select this new D2-only reader.
+   * All original journal and postal rows are on this genuinely marked fresh
+   * file. A partial native receipt stays a receipt, not a completed chapter. */
+  function selectedD2Pin(session:S,a:string):CreekOwnD2SelectedPin|null {
+    if(pair!==undefined||!host.pinOwnD2Selected||!isOriginalFormalD2NativeRaw(db)||
+       db.isTransactionActive?.()!==false||readOriginalNodeSqliteNativeTransactionActive(db)!==false||
+       actor(session)!==a||!entered(a))return null;
+    const pin=host.pinOwnD2Selected(session,a);
+    if(pin?.visit!==1||typeof pin.token!=='object'||pin.token===null)return null;
+    const token=pin.token;
+    const current=(inside:boolean)=>verifiesOriginalCreekD2SelectedPin(db,session,a,token,inside)&&
+      pin.current(inside)&&verifiesOriginalCreekD2SelectedPin(db,session,a,token,inside);
+    return current(false)&&isOriginalFormalD2NativeRaw(db)&&selectedD2FileOwner(a,false)&&
+      actor(session)===a&&entered(a)&&current(false)?Object.freeze({visit:1 as const,token,current}):null;
+  }
+  function selectedD2FileOwner(a:string,inside:boolean){
+    const native=pinClaimedOriginalFormalLowlandsScope(db,{worldNamespace:'storybook-r2',
+      contentRevision:R2_REGION_CONTENT_REVISION,worldSaveId:scope.worldSaveId,saveEpoch:scope.saveEpoch});
+    if(!native||!native(inside))return false;
+    const owner=db.get('SELECT owner_id,namespace,revision,world_save,save_epoch FROM main.r2_formal_original_file_owner_v1 WHERE slot=1',[]);
+    if(!owner||owner.owner_id!==a||owner.namespace!=='storybook-r2'||owner.revision!==R2_REGION_CONTENT_REVISION||
+       owner.world_save!==key[0]||owner.save_epoch!==key[1]||!native(inside))return false;
+    const winners=db.all(routeList.map(r=>"SELECT '"+r+"' AS route,save,epoch,actor,token FROM main."+minimumTable[r]).join(' UNION ALL '),[]);
+    const ownHeads=db.all('SELECT world_save,save_epoch,actor,route,reclaimed FROM main.'+heads+' LIMIT 2',[]);
+    const cursors=db.all('SELECT world_save,save_epoch,content,map,valid FROM main.'+cursor+' LIMIT 2',[]),c=cursors[0];
+    const foreign=db.get('SELECT seq FROM main.r2_creek_post_consignment WHERE world_save<>? OR save_epoch<>? OR content_rev<>? OR actor<>? LIMIT 1',
+      [...key,R2_REGION_CONTENT_REVISION,a]);
+    return winners.length<=1&&winners.every(r=>r.route==='courier'&&r.save===key[0]&&r.epoch===key[1]&&r.actor===a)&&
+      ownHeads.length<=1&&ownHeads.every(r=>r.world_save===key[0]&&r.save_epoch===key[1]&&r.actor===a&&r.route==='courier'&&r.reclaimed===0)&&
+      cursors.length===1&&!!c&&c.world_save===key[0]&&c.save_epoch===key[1]&&c.content===R2_REGION_CONTENT_REVISION&&c.map===MAP&&c.valid===1&&
+      foreign===undefined&&db.get('SELECT seq FROM main.r2_creek_post_reclaim LIMIT 1',[])===undefined&&native(inside);
+  }
+  function selectedD2Phase(inside:boolean,pin:CreekOwnD2SelectedPin) {
+    return pin.visit===1&&isOriginalFormalD2NativeRaw(db)&&db.isTransactionActive?.()===inside&&
+      readOriginalNodeSqliteNativeTransactionActive(db)===inside&&pin.current(inside)&&
+      exactC1RecoverySchema()&&trusted()&&hasOriginalFormalCreekPostSchema(db)&&hasOriginalCreekFirstWaterSchema(db)&&pin.current(inside);
+  }
+  function readOriginalOwnD2(session:S):CreekOwnD2ChapterImage|null {
+    try{
+      const a=actor(session);
+      if(!a)return null;
+      const pin=selectedD2Pin(session,a);
+      if(!pin||!selectedD2Phase(false,pin))return null;
+      const postKey=[...key,R2_REGION_CONTENT_REVISION];
+      // Fresh dedicated file. Other actors, epochs, old reclaims and
+      // multiple active parcels are not valid new local progress.
+      const installs=db.all('SELECT world_save,save_epoch,content_rev,map,station_pack FROM main.r2_creek_post_installation LIMIT 2',[]);
+      const installed=installs[0];
+      if(installs.length!==1||installed?.world_save!==key[0]||installed.save_epoch!==key[1]||
+         installed.content_rev!==R2_REGION_CONTENT_REVISION||installed.map!==MAP||installed.station_pack!==CREEK_POST_STATIONS_VERSION||
+         db.get('SELECT seq FROM main.r2_creek_post_reclaim LIMIT 1',[])!==undefined)return null;
+      const parcels=db.all('SELECT seq,world_save,save_epoch,content_rev,actor,phase FROM main.r2_creek_post_consignment ORDER BY seq',[]);
+      let parcel:CreekOwnD2ChapterImage['parcel']=null,last=0;
+      const returned:number[]=[];
+      for(const row of parcels){
+        if(typeof row.seq!=='number'||!Number.isSafeInteger(row.seq)||row.seq<=last||
+           row.world_save!==postKey[0]||row.save_epoch!==postKey[1]||row.content_rev!==postKey[2]||row.actor!==a||
+           parcel!==null)return null;
+        last=row.seq;
+        if(row.phase==='returned')returned.push(last);
+        else if(row.phase==='sealed'||row.phase==='stamped'||row.phase==='received')parcel=Object.freeze({seq:last,phase:row.phase});
+        else return null;
+      }
+      const token=parcel?.phase==='received'?'d2-formal:'+parcel.seq:null;
+      const actualWater=db.all('SELECT save,epoch,actor,token,request,nextPublic,nextTerrain FROM main.r2_creek_d2_minimum_v1 LIMIT 2',[]);
+      const globalWinners=db.all(routeList.map(r=>"SELECT '"+r+"' AS route,save,epoch,actor,token FROM main."+minimumTable[r]).join(' UNION ALL '),[]);
+      if(globalWinners.length!==actualWater.length||actualWater.length>1||
+         globalWinners.some(row=>row.route!=='courier'||row.save!==key[0]||row.epoch!==key[1]||row.actor!==a||row.token!==token))return null;
+      let water:CreekOwnD2ChapterImage['water']=null,waterBytes:string|null=null;
+      if(actualWater.length){
+        const row=actualWater[0];
+        if(actualWater.length!==1||!row||row.save!==key[0]||row.epoch!==key[1]||row.actor!==a||row.token!==token||token===null||
+           typeof row.request!=='string'||!/^d2-own:[0-9a-f]{32}$/.test(row.request)||
+           row.nextPublic!==1||row.nextTerrain!==1)return null;
+        const native=originalNativeCourierCommission(a,{kind:'d2-original-sluice',revision:1,requestId:row.request});
+        if(!native||native.token!==token||native.terrain!==row.nextTerrain)return null;
+        water=Object.freeze({requestId:row.request,token,revision:1,terrainRevision:row.nextTerrain});
+        waterBytes=native.bytes;
+      }else if(!noNativeFirstWaterForOriginalPreparation(false))return null;
+      const routeHeads=new Map<string,string>(),saved=replay(routeHeads),mine=saved.fixed.players.get(a),personal=saved.chapter.players.get(a);
+      const observed=saved.observations.get(a)??0;
+      if([...saved.observations.keys(),...saved.fixed.players.keys(),...saved.chapter.players.keys(),...routeHeads.keys()]
+           .some(actorId=>actorId!==a)||saved.reclaimedCouriers.size!==0||saved.reboundD1Work.size!==0||
+         saved.reboundD1FilterWork.size!==0||observed<0||observed>3||
+         mine!==undefined&&(mine.route!=='courier'||mine.party!==null||mine.partyRev!==0||observed!==3))return null;
+      const workFact=mine?.work??null;
+      const accepted=mine!==undefined,prepared=mine?.preparedWith!==null&&mine?.preparedWith!==undefined,
+        worked=workFact!==null,witnessed=mine?.witnessedWith!==null&&mine?.witnessedWith!==undefined;
+      if((parcel!==null||returned.length>0)&&!accepted||
+         prepared&&(token===null||mine?.preparedWith!=='prepare:'+token)||
+         worked&&(!prepared||water===null||!workFact||workFact.id!=='work:'+water.token||
+           workFact.mode!=='original'||workFact.via!=='self')||
+         water!==null&&!prepared||witnessed&&(!worked||mine?.witnessedWith!=='witness:minimum')||
+         JSON.stringify(personal?.preparedRoutes??[])!==JSON.stringify(prepared?['courier']:[])||
+         JSON.stringify(personal?.contributedRoutes??[])!==JSON.stringify(worked?['courier']:[])||
+         (personal?.witnessedMinimum===true)!==witnessed||personal?.firstRewardIntentKey)return null;
+      const publicRevision=saved.chapter.public.publicRev;
+      if((publicRevision!==0&&publicRevision!==1)||saved.chapter.public.minimumSupply!==(publicRevision===1)||
+         publicRevision===0&&saved.minimumSource!==null||publicRevision===1&&
+           (!worked||water===null||!sameMinimumSource(saved,{actorId:a,eventId:water.token,route:'courier',revision:1}))||
+         witnessed&&publicRevision!==1)return null;
+      const cursors=db.all('SELECT world_save,save_epoch,content,map,valid FROM main.'+cursor+' LIMIT 2',[]),cursorRow=cursors[0];
+      if(cursors.length!==1||!cursorRow||cursorRow.world_save!==key[0]||cursorRow.save_epoch!==key[1]||
+         cursorRow.content!==R2_REGION_CONTENT_REVISION||cursorRow.map!==MAP||cursorRow.valid!==1)return null;
+      const headsAtActor=db.all('SELECT world_save,save_epoch,actor,event_key,route,reclaimed FROM main.'+heads+' LIMIT 2',[]);
+      if(accepted?(headsAtActor.length!==1||headsAtActor[0]?.world_save!==key[0]||headsAtActor[0]?.save_epoch!==key[1]||
+         headsAtActor[0]?.actor!==a||headsAtActor[0]?.route!=='courier'||
+         headsAtActor[0]?.reclaimed!==0||headsAtActor[0]?.event_key!==quote('fixed',a,'accept:courier')||
+         routeHeads.get(a)!==headsAtActor[0]?.event_key):(headsAtActor.length!==0||routeHeads.size!==0))return null;
+      // Exact original receipts, not a reconstructed projection or a new
+      // event from the current view. All allowed payloads must be canonical.
+      const expected:Event[]=[];
+      if(accepted)expected.push({kind:'fixed',actor:a,proof:'accept:courier',action:{kind:'accept',route:'courier'}});
+      if(prepared&&token!==null)expected.push({kind:'fixed',actor:a,proof:'prepare:'+token,action:{kind:'prepare',route:'courier'}});
+      if(worked&&water!==null)expected.push({kind:'fixed',actor:a,proof:'work:'+water.token,action:{kind:'work',route:'courier',mode:'original'}});
+      if(publicRevision===1&&water!==null)expected.push({kind:'public',actor:a,proof:water.token,route:'courier',prior:0});
+      if(witnessed)expected.push({kind:'fixed',actor:a,proof:'witness:minimum',action:{kind:'witness'}});
+      const all=db.all('SELECT world_save,save_epoch,event_key,payload FROM main.'+journal+' ORDER BY seq',[]);
+      const actual:string[]=[],facts:string[]=[];
+      let observedBits=0;
+      for(const row of all){
+        if(row.world_save!==key[0]||row.save_epoch!==key[1]||typeof row.payload!=='string')return null;
+        const e=JSON.parse(row.payload) as Event;
+        if(e.actor!==a||row.event_key!==quote(e.kind,a,e.proof))return null;
+        if(e.kind==='observation'){
+          const bit=e.mark==='downstream'?1:e.mark==='intake'?2:0;
+          if(!bit||(observedBits&bit)!==0||e.proof!==e.mark||!Array.isArray(e.sample)||e.sample.length!==2||
+             !e.sample.every(n=>Number.isSafeInteger(n)&&n>=0)||e.mark==='intake'&&e.sample[0]<=0||
+             row.payload!==JSON.stringify({kind:'observation',actor:a,proof:e.mark,mark:e.mark,sample:e.sample}))return null;
+          observedBits|=bit;
+        }else facts.push(row.payload);
+        actual.push(quote(row.event_key,row.payload));
+      }
+      if(observedBits!==observed||facts.length!==expected.length||facts.some((part,i)=>part!==JSON.stringify(expected[i])))return null;
+      const image=quote(actual,parcels.map(p=>[p.seq,p.phase]),waterBytes,headsAtActor);
+      if(!selectedD2Phase(false,pin)||!selectedD2FileOwner(a,false)||actor(session)!==a||!entered(a)||!selectedD2Phase(false,pin))return null;
+      return Object.freeze({actor:a,visit:1 as const,downstreamSeen:!!(observed&1),intakeSeen:!!(observed&2),
+        accepted,parcel,returned:Object.freeze(returned),prepared,worked,witnessed,publicRevision,water,journal:Object.freeze(actual),image});
+    }catch{return null;}
+  }
+  function acceptOriginalOwnD2(session:S):boolean {
+    const before=readOriginalOwnD2(session);
+    if(!before||before.accepted||!before.downstreamSeen||!before.intakeSeen||
+       !verifiesOriginalCreekD2Invocation(db,session,before.actor,'accept-courier',false))return false;
+    nativeEarlyChapter(session,Object.freeze({kind:'accept',route:'courier'}));
+    return readOriginalOwnD2(session)?.accepted===true;
+  }
+  /** Only the original confirmed received postal source can fill this
+   * missing preparation. No new packet, repeated receive or U operation. */
+  function prepareOriginalOwnD2(session:S,seq:number):boolean {
+    const before=readOriginalOwnD2(session);
+    if(!before||before.parcel?.phase!=='received'||before.parcel.seq!==seq||before.water!==null||
+       !verifiesOriginalCreekD2Invocation(db,session,before.actor,'post-receive',false))return false;
+    if(before.prepared)return true;
+    recordOwnNativeD2Receipt(session,seq);
+    const after=readOriginalOwnD2(session);
+    return !!after&&!!after.parcel&&after.parcel.seq===seq&&after.parcel.phase==='received'&&after.prepared&&after.water===null;
+  }
+  /** Journal-only recovery for the already actual selected U first winner.
+   * Only the same exact request/source and same true current U actor may
+   * fill either missing original work/public entry; no second water call. */
+  function workOriginalOwnD2(session:S,requestId:string):boolean {
+    const initial=readOriginalOwnD2(session),water=initial?.water;
+    if(!initial||!water||water.requestId!==requestId||!initial.prepared||
+       !verifiesOriginalCreekD2Invocation(db,session,initial.actor,'post-open-sluice',false,requestId))return false;
+    const origin={kind:'d2-original-sluice',revision:water.revision,requestId} as const;
+    if(!initial.worked)recordOwnNativeD2Commission(session,origin);
+    const ready=readOriginalOwnD2(session);
+    if(!ready?.worked||ready.water?.requestId!==requestId||ready.water.token!==water.token)return false;
+    if(ready.publicRevision===1)return true;
+    const a=ready.actor,source={kind:'public',actor:a,proof:water.token,route:'courier',prior:0} as const;
+    if(earlyChapterInFlight)return false;
+    earlyChapterInFlight=true;
+    try{
+      const selection=selectedD2Pin(session,a);
+      const pin=host.pinOwnEarlyChapterAction?.(session,a,Object.freeze({...origin,terrainRevision:water.terrainRevision}));
+      const receipt=originalNativeCourierCommission(a,origin);
+      if(!selection||!pin||pin.visit!==1||!receipt||receipt.token!==water.token||
+         !selectedD2Phase(false,selection)||!pin.current(false))return false;
+      // Verify the original physically applied source from the old repair
+      // reader before the final native-only checks inside the journal root.
+      const observed=currentMinimumEvent(0);
+      if(JSON.stringify(observed)!==JSON.stringify(source))return false;
+      const prepare={kind:'fixed',actor:a,proof:'prepare:'+water.token,action:{kind:'prepare',route:'courier'}} as const;
+      const work={kind:'fixed',actor:a,proof:'work:'+water.token,action:{kind:'work',route:'courier',mode:'original'}} as const;
+      const exact=(inside:boolean)=>{
+        if(!verifiesOriginalCreekD2Invocation(db,session,a,'post-open-sluice',inside,requestId)||
+           !selectedD2Phase(inside,selection)||!selectedD2FileOwner(a,inside)||!pin.current(inside))return false;
+        const winners=db.all(routeList.map(r=>"SELECT '"+r+"' AS route,save,epoch,actor,token FROM main."+minimumTable[r]).join(' UNION ALL '),[]);
+        return winners.length===1&&winners[0]?.route==='courier'&&winners[0]?.save===key[0]&&winners[0]?.epoch===key[1]&&
+          winners[0]?.actor===a&&winners[0]?.token===water.token&&originalNativeCourierCommission(a,origin)?.bytes===receipt.bytes&&
+          durableD2Fixed(prepare)&&durableD2Fixed(work)&&pin.current(inside)&&
+          verifiesOriginalCreekD2Invocation(db,session,a,'post-open-sluice',inside,requestId);
+      };
+      const completed=(s:Replay)=>s.chapter.public.minimumSupply&&s.chapter.public.publicRev===1&&
+        sameMinimumSource(s,{actorId:a,eventId:water.token,route:'courier',revision:1});
+      if(!exact(false)||actor(session)!==a||!entered(a)||!exact(false))return false;
+      const committed=db.transaction(()=>{
+        if(!exact(true))return false;
+        const s=replay(new Map());
+        if(s.chapter.public.minimumSupply||s.chapter.public.publicRev!==0||s.minimumSource!==null||
+           s.fixed.players.get(a)?.work?.id!==work.proof||!exact(true))return false;
+        if(!append(s,source)||!completed(s)||!exact(true))throw Error('Original selected D2 public journal must roll back');
+        return true;
+      });
+      if(!committed||!exact(false))return false;
+      const final=readOriginalOwnD2(session);
+      return final?.worked===true&&final.publicRevision===1&&final.water?.requestId===requestId;
+    }catch{return false;}
+    finally{earlyChapterInFlight=false;}
+  }
+  /** Current original independent nursery meter, never F observation. */
+  function witnessOriginalOwnD2(session:S):boolean {
+    try{
+      const b=readOriginalOwnD2(session);
+      if(!b||!b.worked||b.publicRevision!==1||b.witnessed||!b.water||
+         !verifiesOriginalCreekD2Invocation(db,session,b.actor,'witness-minimum',false))return false;
+      const a=b.actor,selection=selectedD2Pin(session,a),meter=host.pinOwnMinimumWitness?.(session,a);
+      if(!selection||!meter||meter.revision!==1)return false;
+      const exactMeter=Object.freeze({revision:1,current:(inside:boolean)=>
+        verifiesOriginalCreekD2Invocation(db,session,a,'witness-minimum',inside)&&selectedD2Phase(inside,selection)&&
+        selectedD2FileOwner(a,inside)&&meter.current(inside)&&verifiesOriginalCreekD2Invocation(db,session,a,'witness-minimum',inside)});
+      const own=()=>actor(session)===a&&entered(a)&&exactMeter.current(false);
+      const completed=(s:Replay)=>s.fixed.players.get(a)?.witnessedWith==='witness:minimum'&&
+        s.fixed.players.get(a)?.work?.id==='work:'+b.water!.token&&s.chapter.players.get(a)?.witnessedMinimum===true;
+      if(!own())return false;
+      nativeOwnWitness(a,'witness:minimum',exactMeter,own,completed);
+      const final=readOriginalOwnD2(session);
+      return final?.witnessed===true&&final.water?.requestId===b.water.requestId;
+    }catch{return false;}
+  }
   function state(s:Replay,a:string) {
     const m=s.fixed.players.get(a),marks=s.observations.get(a)??0;
     return {status:'own-creek-journal' as const, route:m?.route??null, conditions:{
@@ -1856,15 +2121,21 @@ export function installFormalCreekChapter<S>(options:{
   return Object.freeze({
     ...(nativePairedChapter===undefined?{}:{nativePairedChapter:Object.freeze(nativePairedChapter)}),
     registration:FORMAL_CREEK_REGISTRATION,
+    // New selected private D2 driver only. Every operation self-pins the
+    // genuine selected native file, owner and first visit, independently of
+    // the old generic chapter API. No operation is attached to the old phone.
+    readOriginalOwnD2,acceptOriginalOwnD2,prepareOriginalOwnD2,workOriginalOwnD2,witnessOriginalOwnD2,
     currentRoute:(session:S)=>currentRoute(session),
     ecologyTransferStillOwned:(session:S)=>currentRoute(session,true)==='ecology',
     ownHandoff(session:S) {
+      if(isOriginalFormalD2SelectedRaw(db))return null;
       // Only return committed work, never an ambient caller's savepoint.
       return handoff(session,false);
     },
     /** Recheck the already committed personal witness in the transfer's
      * root transaction, before changing the active body or the visit. */
     verifiesDeparture(session:S,expected:NonNullable<ReturnType<typeof handoff>>){
+      if(isOriginalFormalD2SelectedRaw(db))return false;
       const current=handoff(session,true);
       return !!current&&current.key===expected.key&&current.route===expected.route&&current.work===expected.work;
     },
@@ -1927,6 +2198,7 @@ export function installFormalCreekChapter<S>(options:{
       }catch{return null;}
     },
     reclaimCourier(session:S,seq:number){
+      if(isOriginalFormalD2SelectedRaw(db))return deny('selected-original-d2-only');
       if(!Number.isSafeInteger(seq)||seq<=0)return deny('need-original-consignment');
       if(host.pinOwnOriginalCourierReclaim)return reclaimOwnOriginalCourier(session,seq);
       try {
@@ -1960,6 +2232,11 @@ export function installFormalCreekChapter<S>(options:{
     // Called only by normal room handlers or the canonical room outbox.
     // Through the network expose normal actions, never raw proof objects.
     observe(session:S,mark:'downstream'|'intake') {
+      if(isOriginalFormalD2SelectedRaw(db)){
+        const a=actor(session);
+        if(!a||!selectedD2FileOwner(a,false)||!verifiesOriginalCreekD2Observation(db,session,a,mark,false))
+          return deny('selected-original-d2-only');
+      }
       if(host.pinOwnEarlyChapterAction){
         if(mark!=='downstream'&&mark!=='intake')return deny('go-to-different-wet-inlet');
         return nativeEarlyChapter(session,Object.freeze({kind:'observe',mark}));
@@ -1974,6 +2251,7 @@ export function installFormalCreekChapter<S>(options:{
         sample:mark==='downstream'?[g.homes,g.nursery]:[g.inlet,g.split]})?state(s,a):deny('unverified-observation');});
     },
     accept(session:S,route:R2Ch01Route){
+      if(isOriginalFormalD2SelectedRaw(db))return deny('selected-original-d2-only');
       if(host.pinOwnEarlyChapterAction){
         if(!routeOf(route))return deny('no-own-entrance-or-route');
         return nativeEarlyChapter(session,Object.freeze({kind:'accept',route}));
@@ -1985,6 +2263,7 @@ export function installFormalCreekChapter<S>(options:{
         ?state(s,a):deny('observe-both-sides-or-route-locked');});
     },
     switchUnstartedRoute(session:S,route:R2Ch01Route,requestId:string){
+      if(isOriginalFormalD2SelectedRaw(db))return deny('selected-original-d2-only');
       if(host.ownNativeSwitchAccess&&host.pinOwnEarlyChapterAction){
         if(!routeOf(route)||!validId(requestId))return deny('no-own-route-to-switch');
         return nativeSwitchUnstartedRoute(session,route,requestId);
@@ -2019,6 +2298,7 @@ export function installFormalCreekChapter<S>(options:{
     },
     workFromRoom(session:S,stage:Stage,preparedAt?:string|CreekOriginalD2Receive|CreekOriginalD3Survey,
         installedAt?:number|CreekOriginalD2Sluice|CreekOriginalD3Spill){
+      if(isOriginalFormalD2SelectedRaw(db))return deny('selected-original-d2-only');
       if(stage==='prepare'&&host.pinOwnEarlyChapterAction){
         if(typeof preparedAt==='string')return recordOwnNativeD1Fit(session,preparedAt);
         if(preparedAt?.kind==='d2-original-receive')return recordOwnNativeD2Receipt(session,preparedAt.seq);
@@ -2197,10 +2477,12 @@ export function installFormalCreekChapter<S>(options:{
       }
     },
     syncMinimumFromRoom(){
+      if(isOriginalFormalD2SelectedRaw(db))return deny('selected-original-d2-only');
       return db.transaction(()=>{const s=replay();return recordPost(s)?{status:'actual-water-journal' as const,revision:s.chapter.public.publicRev}
         :deny('no-committed-water-with-live-recipients');});
     },
     ownPartyChoice(session:S,join:boolean,expectedPartyRev:number){
+      if(isOriginalFormalD2SelectedRaw(db))return deny('selected-original-d2-only');
       if(pair!==undefined)return deny('use-original-native-pair-consent');
       const a=actor(session);if(!a||typeof join!=='boolean'||!Number.isSafeInteger(expectedPartyRev)||expectedPartyRev<0)return deny('no-active-owner');
       return db.transaction(()=>{
@@ -2211,6 +2493,7 @@ export function installFormalCreekChapter<S>(options:{
       });
     },
     ownTeamWorkFromRoom(session:S,eventId:string) {
+      if(isOriginalFormalD2SelectedRaw(db))return deny('selected-original-d2-only');
       if(pair!==undefined)return deny('use-original-native-pair-completion');
       try {
         if(db.isTransactionActive?.()!==false||!validId(eventId))return deny('no-active-owner');
@@ -2280,6 +2563,7 @@ export function installFormalCreekChapter<S>(options:{
       } catch {return deny('recheck-own-team-work');}
     },
     witness(session:S){
+      if(isOriginalFormalD2SelectedRaw(db))return deny('selected-original-d2-only');
       try {
         if(db.isTransactionActive?.()!==false)return deny('witness-requires-own-transaction');
         const a=actor(session);if(!a)return deny('no-active-owner');
