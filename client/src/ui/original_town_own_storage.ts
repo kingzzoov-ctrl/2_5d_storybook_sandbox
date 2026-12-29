@@ -34,7 +34,7 @@ type Book=Readonly<{owner:OriginalTownStorageOwner;ref:string;revision:string;ro
 type Change=Readonly<{op:'STORE'|'TAKE';itemId:number;count:number;
   rows:readonly OriginalTownOwnStorageRow[];bag:OwnInventorySnapshot}>;
 type Pending={owner:OriginalTownStorageOwner;ref:string;revision:string;
-  change:Change|null;unknown:boolean};
+  change:Change|null;unknown:boolean;lateRefusalAllowed:boolean};
 type ReadFlight=Readonly<{owner:OriginalTownStorageOwner;request:Extract<OriginalTownOwnStorageRequest,{op:'LIST'|'READBACK'}>;
   pending:Pending|null}>;
 type Selection=Readonly<{mode:'STORE'|'TAKE';itemId:number;available:number;book:Book;bag:OwnInventorySnapshot}>;
@@ -95,9 +95,16 @@ export function createOriginalTownOwnStorage(ports:OriginalTownStoragePorts):Ori
     opened=null;book=null;paintBag=null;selection=null;message='';
     stopReading();if(card)card.hidden=true; // issued mutations remain retained
   }
-  function markUnknown(p:Pending){
-    if(pending.get(p.owner.actorId)!==p||p.unknown)return;
-    p.unknown=true;stopMutationTimer();
+  function markUnknown(p:Pending,onlyLocalTimeout=false){
+    if(pending.get(p.owner.actorId)!==p)return;
+    // Only a real queued original request whose response merely timed out
+    // on this exact still-current physical owner may accept its own late
+    // positive no-write refusal. Any actual unknown, conflicting envelope
+    // or lost identity permanently retires that narrow display recovery.
+    if(p.unknown){if(!onlyLocalTimeout)p.lateRefusalAllowed=false;return;}
+    let same=false;
+    if(onlyLocalTimeout)try{same=sameOwner(p.owner,ports.current()?.owner);}catch{/* Keep unknown. */}
+    p.unknown=true;p.lateRefusalAllowed=same;stopMutationTimer();
     if(opened?.actorId===p.owner.actorId){book=null;selection=null;message=UNCONFIRMED;}
     const current=ports.current();
     if(current===null||current.owner.actorId===p.owner.actorId)ports.notice(UNCONFIRMED);
@@ -106,7 +113,7 @@ export function createOriginalTownOwnStorage(ports:OriginalTownStoragePorts):Ori
     const now=ports.current();
     if(reading!==null&&!sameOwner(reading.owner,now?.owner))stopReading();
     for(const p of pending.values()){
-      if(!p.unknown&&!sameOwner(p.owner,now?.owner))markUnknown(p);
+      if(!sameOwner(p.owner,now?.owner))markUnknown(p);
     }
     if(now!==null&&now.bag!==null){
       const w=waiting(now.owner),proof=now.bagProof;
@@ -205,7 +212,7 @@ export function createOriginalTownOwnStorage(ports:OriginalTownStoragePorts):Ori
     }
     const ref=newRef();if(ref===null){message='无法生成存取编号，未送出。';paint();return;}
     const change:Change=Object.freeze({op:s.mode,itemId:s.itemId,count:signed,rows:b.rows,bag:s.bag});
-    const p:Pending={owner,ref,revision:b.revision,change,unknown:false};
+    const p:Pending={owner,ref,revision:b.revision,change,unknown:false,lateRefusalAllowed:false};
     pending.set(owner.actorId,p);selection=null;message='';paint(); // before any port call
     try{
       const sent=ports.send(owner,{op:change.op,ref,revision:p.revision,itemId:change.itemId,count:signed});
@@ -214,7 +221,7 @@ export function createOriginalTownOwnStorage(ports:OriginalTownStoragePorts):Ori
     }catch{markUnknown(p);paint();return;}
     pendingTimer=setTimeout(()=>{
       if(pending.get(owner.actorId)!==p)return;
-      pendingTimer=null;markUnknown(p);paint();
+      pendingTimer=null;markUnknown(p,true);paint();
     },WAIT_MS);
   }
   function matchedBook(owner:OriginalTownStorageOwner,ref:string,revision:string,rows:readonly OriginalTownOwnStorageRow[]):Book|null{
@@ -259,7 +266,23 @@ export function createOriginalTownOwnStorage(ports:OriginalTownStoragePorts):Ori
       paint();return true;
     }
     const now=synchronize(),r=readOriginalTownOwnStorageReply(frame);
-    if(!r||now===null||r.owner!==now.owner.actorId)return true; // no stale fallthrough
+    if(!r){
+      // A malformed envelope for this exact original mutation is never a
+      // definite no-write proof, even if it arrives before the local timer.
+      // The same applies to a malformed reply to its actual pending pure
+      // readback. Neither can later become a timeout-only late refusal.
+      const p=activePending(now?.owner??null),e=(frame as {effect?:Record<string,unknown>}).effect,read=reading;
+      if(p!==null&&now!==null&&e!==undefined&&e.owner===now.owner.actorId){
+        if(p.change!==null&&p.owner===now.owner&&e.ref===p.ref&&e.op===p.change.op){
+          markUnknown(p);paint();
+        }else if(read!==null&&read.owner===now.owner&&read.pending===p&&read.request.op==='READBACK'&&
+            e.ref===read.request.ref&&e.op==='READBACK'){
+          markUnknown(p);stopReading();message=UNCONFIRMED;paint();
+        }
+      }
+      return true;
+    }
+    if(now===null||r.owner!==now.owner.actorId)return true; // no stale fallthrough
     const owner=now.owner,p=activePending(owner),read=reading;
     if(p!==null&&p.owner===owner&&p.ref===r.ref&&p.change!==null&&r.op===p.change.op){
       const c=p.change;
@@ -269,15 +292,30 @@ export function createOriginalTownOwnStorage(ports:OriginalTownStoragePorts):Ori
             expected!==null&&sameRows(expected,r.rows)&&next!==null)finishKnown(owner,p,next,r.itemId,r.delta);
         else markUnknown(p);
       }else if(r.state==='refused'){
-        // Only a matching definite native no-write refusal can re-arm;
-        // a prior unknown still needs the exact read-back, not a new claim.
-        if(p.unknown){paint();return true;}
+        // The actual original Room sends this finite refusal only when
+        // this invocation did not store/take. A merely late, exact native
+        // original refusal on this same C can end the local timeout,
+        // including a truly first drawer with no persisted revision yet.
+        // Never use this for an earlier actual unknown/hold, a new C, an
+        // unrelated result, or inference merely from an absent drawer.
+        const late=p.unknown;
+        const reason=(frame as {reason?:unknown}).reason;
+        if(late&&(!p.lateRefusalAllowed||r.revision!==undefined||r.rows!==undefined||
+            typeof reason!=='string'||reason.trim()==='')){
+          markUnknown(p);paint();return true;
+        }
         pending.delete(owner.actorId);stopMutationTimer();
-        if(opened===owner){book=null;selection=null;message='本次原存取明确被拒；请查看当前仓储。';}
+        if(reading?.pending===p)stopReading(); // only the pure old-ref read
+        const text=late?'已收到同一原操作明确未存取的回执；请查看当前仓储。':'本次原存取明确被拒；请查看当前仓储。';
+        if(opened===owner){book=null;selection=null;message=text;}
+        // No old row or bag is armed by a refusal. A new actual LIST and
+        // its matching native inventory remain required for another act.
+        if(late)ports.notice(text);
       }else markUnknown(p);
       paint();return true;
     }
     if(read===null||read.owner!==owner||r.ref!==read.request.ref||r.op!==read.request.op)return true;
+    if(p!==null&&read.pending===p)p.lateRefusalAllowed=false;
     stopReading();
     if(read.request.op==='LIST'){
       if(r.state==='listed'&&p===null&&opened===owner&&now.atSite){
@@ -287,7 +325,7 @@ export function createOriginalTownOwnStorage(ports:OriginalTownStoragePorts):Ori
         // exact authoritative correlated INV, never the old bag object.
         if(next!==null)waitForNativeBag(next,null,null,'本人仓储已核对。');
       }else if(r.state==='unknown'&&r.priorRef!==undefined&&r.revision!==undefined&&p===null){
-        pending.set(owner.actorId,{owner,ref:r.priorRef,revision:r.revision,change:null,unknown:true});
+        pending.set(owner.actorId,{owner,ref:r.priorRef,revision:r.revision,change:null,unknown:true,lateRefusalAllowed:false});
         book=null;selection=null;message=UNCONFIRMED;
       }else{book=null;selection=null;message=p===null?NO_VIEW:UNCONFIRMED;}
     }else if(p!==null&&read.pending===p&&r.state==='readback'&&r.priorRef===p.ref&&
