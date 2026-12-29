@@ -8,7 +8,7 @@ import { ownsOriginalOrchardPrivateWorldRoot,readOriginalOrchardPrivateFile,sele
 import { observePlayerLedger } from '../db/repo.ts';
 import { BaseFluid,Elevation } from '../../../shared/types/tile.ts';
 import { ORCHARD_OWN_LOCAL_EDITION,ORCHARD_OWN_WIDTH,ORCHARD_OWN_HEIGHT,equalOriginalOrchardOwnCommand,
-  type OrchardOwnCommand,type OrchardOwnOutcome,type OrchardOwnPhoneView } from '../../../shared/types/r2_original_orchard_private_play.ts';
+  type OrchardOwnCommand,type OrchardOwnOutcome,type OrchardOwnPhoneView,type OrchardOwnDutyView } from '../../../shared/types/r2_original_orchard_private_play.ts';
 import { makeOriginalOrchardPrivateActorRoom,type OriginalOrchardOwnerHandle } from './r2_original_orchard_private_actor.ts';
 import { prepareOriginalOrchardPrivatePhone,chooseOriginalOrchardPrivatePhoneService,originalOwnOrchardPhoneCustodyScope,
   originalOwnOrchardPhoneBindingDigest,type PreparedOriginalOrchardPrivatePhone,type OriginalOwnOrchardPhoneNative } from './r2_original_orchard_private_service.ts';
@@ -33,6 +33,7 @@ export interface OriginalOwnOrchardNativeWork {
   mayAdvanceNativeWork():boolean;
   mayBeginNativeAction(handle:OriginalOrchardOwnerHandle,command:OrchardOwnCommand):boolean;
   readOwnStage(handle:OriginalOrchardOwnerHandle):Stage|null;
+  readOwnDuty(handle:OriginalOrchardOwnerHandle):OrchardOwnDutyView|null;
   dispatchOwn(handle:OriginalOrchardOwnerHandle,command:OrchardOwnCommand):OrchardOwnOutcome;
   readOwnResult(handle:OriginalOrchardOwnerHandle,command:OrchardOwnCommand):OrchardOwnOutcome;
   finishOriginalHeld(handle:OriginalOrchardOwnerHandle,command:OrchardOwnCommand):OrchardOwnOutcome;
@@ -81,6 +82,9 @@ function composeOriginalOrchardPrivatePhone(file:SelectedFile,prepared:PreparedO
     const prior=actor.readRetained(h);
     if(prior&&stage.held&&!equalOriginalOrchardOwnCommand(prior,stage.held))return null;
     const pending=prior??stage.held;
+    // This extra local read never admits work. Missing evidence leaves the
+    // original frame, offers and receipt behavior exactly as before.
+    const duty=pending===null?work.readOwnDuty(h):null;
     const warm=room.exportPlayerLedgers().get(file.ownerId),cold=observePlayerLedger(file.db,file.ownerId);
     const strict=cold.kind==='canonical-empty'||cold.kind==='canonical-positive';
     const same=!!warm&&strict&&!!cold.ledger&&warm.total===cold.ledger.total&&warm.counts.size===cold.ledger.counts.size&&
@@ -95,7 +99,7 @@ function composeOriginalOrchardPrivatePhone(file:SelectedFile,prepared:PreparedO
     return world.frame===frame&&world.grid===grid&&world.fluid===fluid&&
       world.physics.bodies.get(file.ownerId)===body&&body.x===pose.x&&body.y===pose.y&&actor.current(h,'idle')&&ready()?
       Object.freeze({...pose,frame,terrain,bag,stage:stage.stage,fields:stage.fields,
-        offers:pending||!same?Object.freeze([]):stage.offers,held:pending,move:pending===null&&work.mayAdvanceNativeWork()}):null;
+        offers:pending||!same?Object.freeze([]):stage.offers,held:pending,move:pending===null&&work.mayAdvanceNativeWork(),duty}):null;
   }
   function ownResult(h:OriginalOrchardOwnerHandle,c:OrchardOwnCommand,settle:boolean,attemptEpoch?:string|null){
     if(!ready()||!actor.current(h,'idle'))return 'unconfirmed' as const;

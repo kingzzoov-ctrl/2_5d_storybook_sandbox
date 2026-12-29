@@ -23,11 +23,20 @@ export type OrchardOwnWork=Readonly<
 export type OrchardOwnOperation=OrchardOwnWork['op'];
 export type OrchardOwnCommand=Readonly<OrchardOwnWork&{ref:string}>;
 export type OrchardOwnOutcome=typeof statuses[number];
+const dutyDesks=['farm','west','east','ferry'] as const;
+const dutyStatuses=['on-duty','night','other-shift','station-unconfirmed','attendance-unconfirmed','unknown'] as const;
+export type OrchardOwnDutyDesk=typeof dutyDesks[number];
+export type OrchardOwnDutyStatus=typeof dutyStatuses[number];
+/** Original live logical clock. A desk/status needs its own current
+ * native player foot and role read; null never means NPC absence. */
+export type OrchardOwnDutyView=Readonly<{hour:number;night:boolean}&(
+  {desk:null;status:null}|{desk:OrchardOwnDutyDesk;status:OrchardOwnDutyStatus})>;
 export type OrchardOwnPhoneView=Readonly<{
   frame:number;x:number;y:number;move:boolean;terrain:string;stage:typeof stages[number];
   fields:readonly Readonly<{plot:OrchardOwnPlot;condition:typeof conditions[number];plant:number|null}>[];
   bag:Readonly<{wheat:number;flour:number}>|null;
   offers:readonly OrchardOwnWork[];held:OrchardOwnCommand|null;
+  duty?:OrchardOwnDutyView|null;
 }>;
 type Envelope=Readonly<{type:typeof ORCHARD_OWN_PHONE_INPUT;epoch:string;seq:number}>;
 export type OrchardOwnPhoneInput=Readonly<{type:typeof ORCHARD_OWN_PHONE_INPUT;kind:'hello'}|
@@ -113,8 +122,8 @@ export function readOriginalOrchardPhoneInput(raw:unknown):OrchardOwnPhoneInput|
 const isOp=(x:unknown):x is OrchardOwnOperation=>member(x,plain)||member(x,useJ)||
   x==='sow'||x==='harvest'||x==='pickup'||x==='dry-seal-k';
 export function readOriginalOrchardPhoneView(x:unknown):OrchardOwnPhoneView|null {
-  const a=row(x);
-  if(!a||!keys(a,['frame','x','y','move','terrain','stage','fields','bag','offers','held'])||
+  const a=row(x),base=['frame','x','y','move','terrain','stage','fields','bag','offers','held'];
+  if(!a||(!keys(a,base)&&!keys(a,[...base,'duty']))||
       !natural(a.frame)||!pos(a.x,ORCHARD_OWN_WIDTH)||!pos(a.y,ORCHARD_OWN_HEIGHT)||
       typeof a.move!=='boolean'||typeof a.terrain!=='string'||
       a.terrain.length!==ORCHARD_OWN_WIDTH*ORCHARD_OWN_HEIGHT||/[^RDFWS]/.test(a.terrain)||
@@ -125,6 +134,21 @@ export function readOriginalOrchardPhoneView(x:unknown):OrchardOwnPhoneView|null
     const b=row(a.bag);
     if(!b||!keys(b,['wheat','flour'])||!natural(b.wheat)||!natural(b.flour))return null;
     bag=Object.freeze({wheat:b.wheat,flour:b.flour});
+  }
+  let duty:OrchardOwnDutyView|null|undefined;
+  if(Object.hasOwn(a,'duty')){
+    if(a.duty===null)duty=null;
+    else{
+      const v=row(a.duty);
+      if(!v||!keys(v,['hour','night','desk','status'])||!pos(v.hour,24)||typeof v.night!=='boolean')return null;
+      if(v.desk===null&&v.status===null)
+        duty=Object.freeze({hour:v.hour,night:v.night,desk:null,status:null});
+      else{
+        if(!member(v.desk,dutyDesks)||!member(v.status,dutyStatuses)||
+           (v.status==='night'&&!v.night)||((v.status==='other-shift'||v.status==='on-duty')&&v.night))return null;
+        duty=Object.freeze({hour:v.hour,night:v.night,desk:v.desk,status:v.status});
+      }
+    }
   }
   const fields:OrchardOwnPhoneView['fields'][number][]=[],offers:OrchardOwnWork[]=[];
   const seen=new Set<string>();
@@ -147,7 +171,8 @@ export function readOriginalOrchardPhoneView(x:unknown):OrchardOwnPhoneView|null
   if(held&&(a.move||offers.length!==0)||a.stage==='unknown'&&offers.length!==0||
      a.stage==='mill-stopped'&&offers.some(work=>work.op!=='sow'&&work.op!=='harvest'&&work.op!=='pickup'))return null;
   return Object.freeze({frame:a.frame,x:a.x,y:a.y,move:a.move,terrain:a.terrain,stage:a.stage,
-    fields:Object.freeze(fields),bag,offers:Object.freeze(offers),held});
+    fields:Object.freeze(fields),bag,offers:Object.freeze(offers),held,
+    ...(duty===undefined?{}:{duty})});
 }
 export function readOriginalOrchardPhoneOutput(raw:unknown):OrchardOwnPhoneOutput|null {
   const a=json(raw,32768),base=['type','kind','epoch'];

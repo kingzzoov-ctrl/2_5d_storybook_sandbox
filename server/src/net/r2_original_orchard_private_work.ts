@@ -2,7 +2,10 @@
  * native writers/readers, all bound to one genuine A file, actual Room, World
  * and live phone H. No generic area/transport, old-file or startup entry. */
 import { ORCHARD_OWN_LOCAL_EDITION,ORCHARD_OWN_LOCAL_VISIT,equalOriginalOrchardOwnCommand,
-  readOriginalOrchardOwnCommand,type OrchardOwnCommand,type OrchardOwnOutcome } from '../../../shared/types/r2_original_orchard_private_play.ts';
+  readOriginalOrchardOwnCommand,type OrchardOwnCommand,type OrchardOwnOutcome,
+  type OrchardOwnDutyDesk,type OrchardOwnDutyStatus,type OrchardOwnDutyView } from '../../../shared/types/r2_original_orchard_private_play.ts';
+import { WorldSim } from '../sim/world_sim.ts';
+import { isNight as isNightAtClock } from '../wiring/components.ts';
 import { RADIUS_PLAYER } from '../../../shared/types/physics.ts';
 import { BaseFluid,Elevation } from '../../../shared/types/tile.ts';
 import { R2_REGION_NAMESPACE,R2_REGION_CONTENT_REVISION } from '../world/r2_region_content_registry.ts';
@@ -40,6 +43,9 @@ const stations:readonly (readonly [OriginalOrchardStation,OrchardCell])[]=[
 ];
 // Existing original adjacent NPC work pads, not alternative player stations.
 const rolePads:readonly OrchardCell[]=[[17,10],[9,8],[25,6],[35,10]];
+const dutyStations:readonly (readonly [OriginalOrchardStation,OrchardOwnDutyDesk])[]=[
+  ['J','farm'],['M','west'],['N','east'],['K','ferry'],
+];
 const number=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
 const parsedProduction=(image:string):readonly [string,string,string]|null=>{
   try{
@@ -158,6 +164,40 @@ export function bindOriginalOrchardPrivateWork(scope:OriginalOwnOrchardNativeSco
         physics.bodies.get(ownerId)===b&&b.x===x&&b.y===y&&b.z===z;
     };
     return current()?Object.freeze({actorId:ownerId,visit,frame,current}):null;
+  }
+  /** Optional current local read, not a business offer, a new shift or
+   * a stored attendance receipt. Before the actual cold attachment is
+   * live, or while a native hold exists, it cannot publish attendance. */
+  function readOwnDuty(h:H):OrchardOwnDutyView|null{
+    try{
+      const p=pin(h);
+      if(!p||!residents||!ready()||flight||!free()||world.hourOfDay!==WorldSim.prototype.hourOfDay)return null;
+      const hour=world.hourOfDay(),night=isNightAtClock(hour);
+      if(!Number.isFinite(hour)||hour<0||hour>=24)return null;
+      const current=()=>ready()&&!flight&&free()&&phase()==='idle'&&p.current()&&
+        world.hourOfDay===WorldSim.prototype.hourOfDay&&world.hourOfDay()===hour&&world.frame===p.frame;
+      if(!current())return null;
+      const feet=dutyStations.flatMap(([station,desk])=>{
+        const at=geometry.pinOwnStationFoot(ownerId,station);
+        return at?.frame===p.frame&&at.current()?[{at,desk}]:[];
+      });
+      if(!current()||feet.length>1)return null;
+      if(feet.length===0)return Object.freeze({hour,night,desk:null,status:null});
+      const {at,desk}=feet[0]!;
+      if(!at.current()||!current())return null;
+      const r=residents.readOwnedShiftConversation(h,desk,ownerId,visit);
+      if(!at.current()||!current())return null;
+      let status:OrchardOwnDutyStatus='unknown';
+      if(r?.status==='on-duty'&&r.desk===desk&&r.visit===visit&&r.frame===p.frame&&r.revision===1&&!night)
+        status='on-duty';
+      else if(r?.status==='waiting'){
+        if(r.reason==='night'&&night)status='night';
+        else if(r.reason==='other-shift'&&!night)status='other-shift';
+        else if(r.reason==='station-occupied')status='station-unconfirmed';
+        else if(r.reason==='no-verified-attendance')status='attendance-unconfirmed';
+      }
+      return at.current()&&current()?Object.freeze({hour,night,desk,status}):null;
+    }catch{return null;}
   }
   function ownBag(h:H){
     const p=pin(h);if(!p)return null;
@@ -384,6 +424,7 @@ export function bindOriginalOrchardPrivateWork(scope:OriginalOwnOrchardNativeSco
     restoreTerrainInOwnerRoot,prepareOriginalChapterInOwnerRoot,attachColdPassiveOriginalLeaves,resumeOriginalWorkInOwnerRoot,
     ready,mayAdvanceNativeWork,mayBeginNativeAction,
     readOwnStage:(s:H)=>ready()&&!flight?phone?.readOwnStage(s)??null:null,
+    readOwnDuty,
     dispatchOwn:(s:H,c:OrchardOwnCommand)=>run(s,c,'act'),
     readOwnResult:(s:H,c:OrchardOwnCommand)=>run(s,c,'check'),
     finishOriginalHeld:(s:H,c:OrchardOwnCommand)=>run(s,c,'settle'),

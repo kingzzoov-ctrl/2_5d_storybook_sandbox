@@ -60,7 +60,8 @@ function mount(root:HTMLElement){
   }
   const title=node('h1','果园河原');
   const status=node('p','正在核对本人私档。');status.setAttribute('role','status');
-  const chapter=node('p'),inventory=node('p'),fields=node('p'),actions=node('section'),foot=node('section');
+  const chapter=node('p'),inventory=node('p'),fields=node('p'),duty=node('p'),
+    actions=node('section'),foot=node('section');
   const word=node('p','G 到岸 · H 晒场 · F 水阶 · J 农仓 · M/N 双磨 · K 渡工。');
   const canvas=node('canvas');
   const px=12;
@@ -76,7 +77,7 @@ function mount(root:HTMLElement){
     'button{min-height:44px;margin:.2rem;padding:.45rem .8rem;font:inherit;touch-action:manipulation}'+
     'button[data-direction]{min-width:44px;touch-action:none}section{margin:.45rem 0}';
   document.head.append(cls);
-  root.replaceChildren(title,status,word,canvas,chapter,inventory,fields,foot,actions,refresh,reconnect);
+  root.replaceChildren(title,status,word,canvas,chapter,inventory,fields,duty,foot,actions,refresh,reconnect);
 
   function persist(attempt:SavedAttempt){
     try{
@@ -162,6 +163,26 @@ function mount(root:HTMLElement){
     chapter.textContent=view?phases[view.stage]:'未确认原现场。';
     inventory.textContent=view?.bag?'本人现包：麦 '+view.bag.wheat+'，粉 '+view.bag.flour+'。':'本人现包待核。';
     fields.textContent=view?view.fields.map(f=>f.plot+' 田 '+fieldText[f.condition]).join(' · '):'五田状态待核。';
+    const fact=view?.duty;
+    if(!fact)duty.textContent='原时钟／工位状态待核。';
+    else{
+      const minutes=Math.floor(fact.hour*60),clock=String(Math.floor(minutes/60)).padStart(2,'0')+':'+
+        String(minutes%60).padStart(2,'0'), prefix='河原游戏钟 '+clock+(fact.night?' · 夜间':' · 白天');
+      if(fact.desk===null)duty.textContent=prefix+'。到 J/M/N/K 的原干脚可读当前工位。';
+      else{
+        const deskName={farm:'J 农仓',west:'M 西磨',east:'N 东磨',ferry:'K 渡台'} as const;
+        const detail={
+          'on-duty':'本拍已核实原岗实际在值。',
+          night:'原班现在是夜间，请等原班时窗。',
+          'other-shift':'原班当前还未轮到本站。',
+          'station-unconfirmed':'当前工位干脚或通行待核。',
+          'attendance-unconfirmed':'当前未核到实际在岗，不代表缺席。',
+          unknown:'当前原岗状态待核，不判缺席。',
+        } as const;
+        duty.textContent=prefix+' · '+deskName[fact.desk]+'：'+detail[fact.status]+
+          ' 工位读数不代替原实作许可。';
+      }
+    }
     const links:HTMLButtonElement[]=[];
     if(outstanding)links.push(button('查上次原号 · '+labels[outstanding.command.op],()=>{
       if(outstanding)check(outstanding.command,outstanding.attemptEpoch);
