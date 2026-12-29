@@ -14416,7 +14416,7 @@ export class WorldSim {
     for(const [plot,_plant,growth] of cells){
       const [x,y]=ORCHARD_PLOTS[plot-1]!.soil;
       if(growth===null){
-        const n=this.mobGround.length,gx=x+.5,gy=y+.5;
+        const n:number=this.mobGround.length,gx=x+.5,gy=y+.5;
         this.dropItem(gx,gy,123,2);
         const stack=this.mobGround[n];
         if(!stack||this.mobGround.length!==n+1)return null;

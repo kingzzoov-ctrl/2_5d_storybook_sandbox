@@ -135,7 +135,7 @@ export function pinOriginalOrchardOwnLocalCold(room:RoomRuntime,db:SqliteDb,inst
     (operation!=='resume'||mode==='reopen')&&current('active')&&selectedNativeMarker()===(operation==='capture'?'live':'terminal')&&
     ownsOriginalOrchardPrivateWorldRoot(root,operation,world,sql)&&ownsHostRoot(root,operation)===true&&
     ownsOriginalOrchardPrivateWorldRoot(root,operation,world,sql)&&current('active');
-  function cut(root:object,operation:OriginalOrchardOwnColdOperation){
+  const cut=(root:object,operation:OriginalOrchardOwnColdOperation)=>{
     if(!owns(root,operation)||room.status!==RoomStatus.OPEN||room.members.size!==1||world.playerCount!==1)return null;
     const native=room.pinOriginalDetachedLowlandsActor(db,world,ownerId),member=room.members.get(ownerId),
       tick=room.state.meta.tick,frame=world.frame,body=world.physics.bodies.get(ownerId);
@@ -153,7 +153,7 @@ export function pinOriginalOrchardOwnLocalCold(room:RoomRuntime,db:SqliteDb,inst
       world.physics.bodies.get(ownerId)===body&&world.frame===frame&&room.state.meta.tick===tick;
     const same=()=>digest!==null&&local()&&bag()===digest&&local();
     return digest!==null&&same()?Object.freeze({frame,digest,same}):null;
-  }
+  };
   return Object.freeze({mode,roomId:room.id,installation,ownerId,visit:ORIGINAL_ORCHARD_OWN_LOCAL_VISIT,current,installingCurrent,businessCurrent,accepts,owns,cut});
 }
 

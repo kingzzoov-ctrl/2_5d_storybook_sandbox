@@ -306,9 +306,9 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
           return deny('need-confirmed-first-original-mill');
         if(earlier&&(earlier.units!==unitData(j[opposite])||earlier.seed!==seedData(j.seed)||earlier.before!==j.bagBefore||
            earlier.wheat!==3||earlier.frame>=site.frame))return deny('changed-other-original-mill');
-        const cold=observePlayerLedger(db,a.actorId);
+        const storedBag=observePlayerLedger(db,a.actorId);
         const wheat=earlier?3:5;
-        if(cold.kind!=='canonical-positive'||digest(a.actorId)!==before||cold.ledger.counts.get(123)!==wheat)
+        if(storedBag.kind!=='canonical-positive'||digest(a.actorId)!==before||storedBag.ledger.counts.get(123)!==wheat)
           return deny('original-j-grain-stock-unconfirmed');
         if(second&&!second.nativeDuringDebit())return deny('changed-current-personal-mill-foot');
         const load:OrchardShaftLoad=Object.freeze({...a,side,reservationRequest:j.request,
@@ -330,7 +330,7 @@ export function bindNativeOrchardMillProduct<S>(host:Host<S>){
         c.plan=plan;
         if(!plan.millBag||plan.consumed.length!==1||plan.consumed[0]?.itemId!==123||
           plan.consumed[0].quantity!==2||plan.produced!==1||plan.millBag.before!==before||
-          plan.millBag.wheatAfter!==wheat-2||plan.millBag.flourAfter!==(cold.ledger.counts.get(163)??0)+1||
+          plan.millBag.wheatAfter!==wheat-2||plan.millBag.flourAfter!==(storedBag.ledger.counts.get(163)??0)+1||
           digest(a.actorId)!==plan.millBag.after||!plan.current()||!originalJob(c)||!shaft.recheckPrepared(root,w))
           throw Error('Unconfirmed original flour transfer');
         const r:Row={request,j:jRequest,visit:a.visit,side,units:unitData(load.units),seed:seedData(j.seed),
