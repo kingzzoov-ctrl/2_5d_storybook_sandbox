@@ -8,6 +8,11 @@ import {
   type OriginalWestRoundTripScene,type OriginalWestRoundTripLocation,type OriginalWestRoundTripFrame,type OriginalWestRoundTripInput,
   type OriginalWestObservationMark,type OriginalWestObservationStatus,
 } from '../../../shared/types/r2_original_west_round_trip.ts';
+import { ORIGINAL_CREEK_OWN_D2_POST,ORIGINAL_CREEK_D2_INPUT,ORIGINAL_CREEK_D2_RESULT,
+  readOriginalCreekD2Input,readOriginalCreekD2Result,originalCreekD2KnownView as knownD2,
+  originalCreekD2MatchesChapter as matchesD2Chapter,originalCreekD2MatchesResult,type OriginalCreekD2Input,
+  type OriginalCreekD2Action,type OriginalCreekD2Outcome,type OriginalCreekD2View
+} from '../../../shared/types/r2_original_creek_own_d2_post.ts';
 import { ORIGINAL_FORMAL_OWN_EXIT_OFFER,originalFormalOwnExitRequest,readOriginalFormalOwnExitFrame,
   type OriginalFormalOwnExitStatus } from '../../../shared/types/r2_original_formal_own_exit.ts';
 import {
@@ -77,6 +82,11 @@ const westCreekRecord:Readonly<Record<OriginalCreekView['stage'],string>>=Object
   'original-witness-recorded':'本人原水尺见证已记下',
 });
 function westRecord(frame:OriginalWestRoundTripFrame|null){
+  if(frame?.d2Own?.edition===ORIGINAL_CREEK_OWN_D2_POST&&frame.ownChapter?.region==='creek-bay')
+    return currentD2(frame)?westCreekRecord[frame.ownChapter.stage]+'。'+
+      (frame.ownChapter.recordedPublicSupply?'公水另有记录，不抵本人作业或见证。':'')+
+      '本次另选本人原邮路；以本人的实际邮路、工序和水尺记录为准。':
+      '本人原邮路与原章当前记录待核。';
   const own=frame?.ownChapter;
   if(!own)return '本人原章记录暂待核对。';
   if(own.region==='dawn-town')return own.stage==='original-bookmark-recorded'?'本人原本地书签已记下。':'本人旧书签暂待核对。';
@@ -96,6 +106,7 @@ function creekObservationTargets(frame:OriginalWestRoundTripFrame|null):readonly
   const c=frame?.ownChapter;
   if(frame?.observationEdition!==ORIGINAL_CREEK_FIRST_OBSERVATIONS||frame.current.region!=='creek-bay'||
       frame.current.visit!==1||c?.region!=='creek-bay')return [];
+  if(frame.d2Own?.edition===ORIGINAL_CREEK_OWN_D2_POST&&currentD2(frame)?.stage!=='observe')return [];
   return c.stage==='observe-both-sites'?['downstream','intake']:c.stage==='observe-downstream'?['downstream']:
     c.stage==='observe-intake'?['intake']:[];
 }
@@ -124,8 +135,45 @@ function westDryReference(scene:OriginalWestRoundTripScene,goal:Readonly<{x:numb
   return null;
 }
 export type OriginalDawnOwnExitObservation='saving'|OriginalFormalOwnExitStatus;
+const d2Words:Readonly<Record<OriginalCreekD2Action,string>>=Object.freeze({
+  'accept-courier':'向原邮所受理本人邮路','post-pickup':'P · 领取原封件',
+  'post-stamp':'J · 给本人原件盖戳','post-receive':'U · 交付本人原件（此步不开水）',
+  'post-open-sluice':'U · 本人原闸操作（只做一次）','witness-minimum':'苗圃 · 本人原水尺见证',
+  'post-return-unused':'P · 退回本人未使用原件',
+});
+const d2ParcelWords:Readonly<Record<OriginalCreekD2View['parcel'],string>>=Object.freeze({
+  none:'尚无本人原件',carried:'本人持原封件',stamped:'本人原件已盖戳',received:'原件已交回 U',
+  returned:'未使用原件已归还',unknown:'本人原件待核',
+});
+// Original station/foot references are information only. The dry grid and
+// the server's own current offers never authorize action from a map click.
+const d2Feet:Readonly<Partial<Record<OriginalCreekD2Action,Readonly<{x:number;y:number;label:string}>>>>=Object.freeze({
+  'accept-courier':Object.freeze({x:38,y:49,label:'原邮所位置参考'}),
+  'post-pickup':Object.freeze({x:37,y:48,label:'P 领件原干脚'}),
+  'post-stamp':Object.freeze({x:37,y:44,label:'J 盖戳原干脚'}),
+  'post-receive':Object.freeze({x:57,y:21,label:'U 交件原干脚'}),
+  'post-open-sluice':Object.freeze({x:57,y:21,label:'U 原闸干脚'}),
+  'witness-minimum':Object.freeze({x:61,y:51,label:'苗圃原水尺旁干脚'}),
+  'post-return-unused':Object.freeze({x:37,y:48,label:'P 退件原干脚'}),
+});
+function currentD2(frame:OriginalWestRoundTripFrame|null):OriginalCreekD2View|null{
+  const selected=frame?.d2Own,v=selected?.view,s=frame?.current,chapter=frame?.ownChapter;
+  return selected?.edition===ORIGINAL_CREEK_OWN_D2_POST&&frame?.observationEdition===ORIGINAL_CREEK_FIRST_OBSERVATIONS&&
+    s?.region==='creek-bay'&&s.visit===1&&v&&v.frame===s.frame&&v.tick===s.tick&&chapter?.region==='creek-bay'&&
+    matchesD2Chapter(v,chapter)?v:null;
+}
+// Native carrier and browser share the exact finite D2 data-only checks.
+function d2StageWords(v:OriginalCreekD2View):string{
+  return v.stage==='observe'?'先完成本人两处原观察 F / I':v.stage==='complete'?'本人原邮路与苗圃水尺见证已记下':
+    v.stage==='unknown'?'本人原邮路当前待核':d2Words[v.stage];
+}
+function d2OutcomeWords(v:Exclude<OriginalCreekD2Outcome,'held'>):string{
+  return v==='committed'?'本次本人原操作已提交。':v==='historical'?
+    '原账已有本人记录，本次没有重做。':'原账说明本次原请求未执行。';
+}
+
 export type OriginalWestMobileObservation='current'|'pending'|'held'|'not-crossed'|'crossed'|
-  'observation-pending'|'observation-held'|'observation-known';
+  'observation-pending'|'observation-held'|'observation-known'|'d2-pending'|'d2-held'|'d2-known';
 export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,path:string,onTerminal?:()=>void,
     onOwnExit?:(status:OriginalDawnOwnExitObservation)=>void,onWest?:(status:OriginalWestMobileObservation)=>void){
   const d=host.ownerDocument,win=d.defaultView;
@@ -135,7 +183,9 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     journal=d.createElement('div'),info=d.createElement('p'),foot=d.createElement('p'),
     pad=d.createElement('div'),panel=d.createElement('div'),saveExit=d.createElement('button'),
     westCross=d.createElement('button'),westReview=d.createElement('button'),westJournal=d.createElement('p'),
-    observeDown=d.createElement('button'),observeInlet=d.createElement('button'),observeReview=d.createElement('button');
+    observeDown=d.createElement('button'),observeInlet=d.createElement('button'),observeReview=d.createElement('button'),
+    d2Panel=d.createElement('div'),d2Title=d.createElement('h2'),d2Record=d.createElement('p'),
+    d2Review=d.createElement('button'),d2Settle=d.createElement('button');
   const mountedCard=mountOriginalFirstChapterCardOnSocket(journal,socket,path);
   if(!mountedCard)return null;
   const card=mountedCard;
@@ -164,12 +214,19 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   observeDown.textContent='查看下游';observeInlet.textContent='查看进水口';
   observeReview.textContent='核对上次本人观察（不重做）';
   westJournal.hidden=true;westJournal.setAttribute('role','status');
+  d2Panel.hidden=true;d2Panel.setAttribute('role','group');d2Panel.setAttribute('aria-label','本人原邮路及水尺');
+  d2Title.textContent='本人原邮路 · D2';d2Record.setAttribute('role','status');d2Record.setAttribute('aria-live','polite');
+  for(const b of [d2Review,d2Settle]){b.type='button';b.hidden=true;b.style.cssText='min-height:44px;padding:.5rem .8rem;margin:.15rem';}
+  d2Review.textContent='核对原邮路请求（不重做）';
+  d2Settle.textContent='补记已确认的原章记录（不重新交件或开水）';
+  d2Panel.append(d2Title,d2Record,d2Review,d2Settle);
   panel.append(westCross,westReview,observeDown,observeInlet,observeReview);
-  section.append(title,map,foot,pad,panel,saveExit,info,journal,westJournal);
+  section.append(title,map,foot,pad,panel,d2Panel,saveExit,info,journal,westJournal);
 
   const lifetime=new w.AbortController(),listener={signal:lifetime.signal},
     buttons=new Map<OriginalDawnInteraction,HTMLButtonElement>(),
     walk=new Map<OriginalDawnDirection,HTMLButtonElement>(),seen=new Set<string>();
+  const d2Buttons=new Map<OriginalCreekD2Action,HTMLButtonElement>();
   type Held={button:HTMLButtonElement;id:number;direction:OriginalDawnDirection};
   let epoch:string|null=null,latest:OriginalDawnScene|null=null,held:Held|null=null,dead=false;
   let referenceScene:OriginalDawnScene|null=null,referenceTimer:number|undefined;
@@ -191,6 +248,29 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   function clearObservation(){
     observationPrior=null;observationWaiting=null;observationTimedOut=false;observationKnown=null;observationDefinite=null;
   }
+  type D2Pending=Readonly<{ref:string;seq:number;action:OriginalCreekD2Action;op:OriginalCreekD2Input['op'];epoch:string}>;
+  type D2Definite=Exclude<OriginalCreekD2Outcome,'held'>;
+  let d2Mode=false,d2Prior:D2Pending|null=null,d2Waiting:D2Pending|null=null,d2TimedOut=false,
+    d2Known:D2Definite|null=null,d2Definite:D2Definite|null=null,d2CanSettle=false,
+    d2Before:OriginalCreekD2View|null=null,d2BeforeChapter:OriginalCreekView|null=null;
+  function clearD2Pending(){
+    d2Prior=null;d2Waiting=null;d2TimedOut=false;d2Known=null;d2Definite=null;d2CanSettle=false;d2Before=null;d2BeforeChapter=null;
+  }
+  function holdD2(message:string){
+    if(!d2Prior)return;
+    d2Known=null;d2CanSettle=false;d2TimedOut=true;
+    westFrame=null;westAwaitFresh=true;clearWestReference();cancelHold();
+    reportWest('d2-held');info.textContent=message;draw();
+  }
+  function sameD2Outcome(a:D2Definite,b:D2Definite){
+    return (a==='not-run')===(b==='not-run');
+  }
+  // Never advance from a receipt alone. The carrier and browser share the
+  // same exact originally observed preimage/current projection comparison.
+  function d2CurrentMatches(v:OriginalCreekD2View,chapter:OriginalCreekView,prior:D2Pending,known:D2Definite){
+    return d2Before!==null&&d2BeforeChapter!==null&&
+      originalCreekD2MatchesResult(d2Before,v,prior.action,known,d2BeforeChapter,chapter);
+  }
   function reportWest(status:OriginalWestMobileObservation){
     try{onWest?.(status);}catch{/* It is a display observation, not authority. */}
   }
@@ -210,7 +290,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   }
   function refreshWestReference(f:OriginalWestRoundTripFrame|null){
     clearWestReference();
-    if(!f?.current.canMove||westWaiting||westHeld||westKnownNoCross||observationPrior||westAwaitFresh||exitPending!==null||d.hidden||!d.hasFocus()||
+    if(!f?.current.canMove||westWaiting||westHeld||westKnownNoCross||observationPrior||d2Prior||westAwaitFresh||exitPending!==null||d.hidden||!d.hasFocus()||
         socket.readyState!==w.WebSocket.OPEN)return;
     westReference=f;
     westReferenceTimer=w.setTimeout(()=>{
@@ -220,11 +300,21 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   function clearWest(){
     clearWestTimer();clearWestReference();westMode=false;westAwaitFresh=false;westFrame=null;westPlace=null;
     westSeq=westInputSeq=0;westWaiting=null;westLateCross=null;westTimedOut=false;westHeld=null;westKnownNoCross=null;clearObservation();
+    d2Mode=false;clearD2Pending();
   }
   function canCurrentMove(){
     if(!westMode)return !!latest?.canAct;
-    return !westRetired&&!westAwaitFresh&&!westHeld&&!westKnownNoCross&&!westWaiting&&!observationPrior&&westFrame?.current.canMove===true&&
+    return !westRetired&&!westAwaitFresh&&!westHeld&&!westKnownNoCross&&!westWaiting&&!observationPrior&&!d2Prior&&westFrame?.current.canMove===true&&
       (westPlace?.visit!==0||latest?.canAct===true);
+  }
+  // The author's unused original P return is the one existing deliberate
+  // operation which is not a movement or living-work permission. It may
+  // be offered on its actual old downed/revoked postal foot. All other D2
+  // actions still require the current living movement gate.
+  function canCurrentD2Action(action:OriginalCreekD2Action){
+    return westMode&&d2Mode&&!westRetired&&!westAwaitFresh&&!westHeld&&!westKnownNoCross&&!westWaiting&&
+      !observationPrior&&!d2Prior&&westPlace?.region==='creek-bay'&&westPlace.visit===1&&westFrame!==null&&
+      (action==='post-return-unused'||canCurrentMove());
   }
   function canCurrentExit(){return westMode?canCurrentMove():!!latest?.canAct;}
   function westRef(){
@@ -288,24 +378,41 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       button.hidden=!options.includes(op);
       button.disabled=leaving||!scene?.canAct||waiting!==null||!scene.reachable.includes(ORIGINAL_DAWN_ACTION_SITE[op]);
     }
-    const active=canCurrentMove(),movementVisible=westMode?westFrame?.current.canMove===true&&!westRetired&&!westHeld&&!observationPrior:!!scene?.canAct;
+    const active=canCurrentMove(),movementVisible=westMode?westFrame?.current.canMove===true&&!westRetired&&!westHeld&&!observationPrior&&!d2Prior:!!scene?.canAct;
     for(const button of walk.values())button.disabled=leaving||!movementVisible;
-    westCross.hidden=!westMode||westPlace===null||westPlace.visit===2||westHeld!==null||westKnownNoCross!==null||observationPrior!==null||westRetired;
+    westCross.hidden=!westMode||westPlace===null||westPlace.visit===2||westHeld!==null||westKnownNoCross!==null||observationPrior!==null||d2Prior!==null||westRetired;
     westCross.textContent=westPlace?.visit===1?'请求沿原门返镇':'请求从原门去溪湾';
     westCross.disabled=leaving||waiting!==null||!active||westFrame?.current.atWest!==true;
     const timedReadback=westTimedOut&&(westWaiting?.op==='cross'||westWaiting?.op==='reconcile');
     const knownSceneReadback=westKnownNoCross!==null&&westTimedOut;
-    westReview.hidden=!westMode||(westHeld===null&&!timedReadback&&!knownSceneReadback)||observationPrior!==null||westRetired;
+    westReview.hidden=!westMode||(westHeld===null&&!timedReadback&&!knownSceneReadback)||observationPrior!==null||d2Prior!==null||westRetired;
     westReview.disabled=leaving||westInputSeq>=Number.MAX_SAFE_INTEGER||(westWaiting!==null&&!timedReadback);
     const marks=creekObservationTargets(westFrame);
     for(const [mark,b] of [['downstream',observeDown],['intake',observeInlet]] as const){
-      b.hidden=!westMode||westRetired||observationPrior!==null||!marks.includes(mark);
+      b.hidden=!westMode||westRetired||observationPrior!==null||d2Prior!==null||!marks.includes(mark);
       b.disabled=leaving||waiting!==null||!active||westFrame===null||!creekObservationNear(westFrame,mark);
     }
     const mayReadObservation=observationPrior!==null&&(observationTimedOut||observationWaiting===null&&observationKnown===null);
-    observeReview.hidden=!westMode||westRetired||!mayReadObservation;
+    observeReview.hidden=!westMode||westRetired||d2Prior!==null||!mayReadObservation;
     observeReview.disabled=leaving||westInputSeq>=Number.MAX_SAFE_INTEGER||
       (observationWaiting!==null&&!observationTimedOut);
+    const d2Selected=westMode&&!westRetired&&d2Mode&&westPlace?.region==='creek-bay'&&westPlace.visit===1;
+    d2Panel.hidden=!d2Selected;
+    const dv=d2Selected?currentD2(westFrame):null;
+    d2Record.textContent=d2Prior?'待核原请求：'+d2Words[d2Prior.action]+'。只核对同一原号，不重做。':
+      !knownD2(dv)?'本人原邮路实际记录待核。':
+      d2StageWords(dv)+'。'+d2ParcelWords[dv.parcel]+'。最近核实原帧 '+dv.frame+'。'+
+      (dv.stage!=='observe'&&dv.stage!=='complete'&&dv.offers.length===0?' 到原地点后等待原服务核对可操作项。':'');
+    const offers=knownD2(dv)&&!d2Prior?dv.offers:[];
+    for(const [action,b] of d2Buttons){
+      b.hidden=!d2Selected||!offers.includes(action);
+      b.disabled=leaving||waiting!==null||!canCurrentD2Action(action);
+    }
+    const mayReadD2=d2Prior!==null&&(d2TimedOut||d2Waiting===null&&d2Known===null);
+    d2Review.hidden=!d2Selected||!mayReadD2;
+    d2Review.disabled=leaving||westInputSeq>=Number.MAX_SAFE_INTEGER||d2Waiting!==null&&!d2TimedOut;
+    d2Settle.hidden=!d2Selected||!d2Prior||!d2CanSettle||d2Waiting!==null||d2Definite!==null;
+    d2Settle.disabled=leaving||westInputSeq>=Number.MAX_SAFE_INTEGER;
     saveExit.hidden=!leaving&&(epoch===null||exitOffer!==epoch||exitSpent);
     saveExit.disabled=leaving||!canCurrentExit()||waiting!==null;
     if(leaving||!movementVisible)cancelHold();
@@ -315,7 +422,8 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     journal.hidden=true;westJournal.hidden=false;westJournal.textContent=westRecord(f);
     if(!s){
       paint.clearRect(0,0,map.width,map.height);title.textContent='当前正式访次待核';
-      foot.textContent=observationPrior?'本人观察原请求或当前画面待核，不重做；只可核对原号。':
+      foot.textContent=d2Prior?'本人原邮路请求或当前画面待核，不重做；只可核对同一原号。':
+        observationPrior?'本人观察原请求或当前画面待核，不重做；只可核对原号。':
         westHeld?'仅可核对这一次原门结果，不要重做。':westKnownNoCross?
           '已知这次未过门，仍等原访次实际画面；只可核对原号。':'当前本人位置尚待实际原帧核实。';
       renderControls();return;
@@ -328,8 +436,11 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       paint.fillStyle=westTones[s.terrain[y*s.width+x] as keyof typeof westTones];paint.fillRect(x*tile,y*tile,tile,tile);
     }
     const observationTargets=creekObservationTargets(f);
-    const goal=observationTargets.length?creekObservationSites[observationTargets[0]!]:(s.visit===2?s.retreat:s.crossing);
-    const reference=westReference===f&&!dead&&!d.hidden&&d.hasFocus()&&canCurrentMove()&&
+    const dv=currentD2(f),d2Goal=knownD2(dv)&&dv.stage!=='observe'&&dv.stage!=='complete'&&dv.stage!=='unknown'?
+      d2Feet[dv.stage]:undefined;
+    const goal=observationTargets.length?creekObservationSites[observationTargets[0]!]:(dv?.stage==='accept-courier'?null:d2Goal??
+      (d2Mode&&dv?.stage!=='complete'?null:s.visit===2?s.retreat:s.crossing));
+    const reference=goal&&westReference===f&&!dead&&!d.hidden&&d.hasFocus()&&canCurrentMove()&&
       socket.readyState===w.WebSocket.OPEN?westDryReference(s,goal):null;
     if(reference&&reference.length>1){
       paint.save();paint.strokeStyle='#ffdb73';paint.lineWidth=4;paint.setLineDash([6,5]);paint.beginPath();
@@ -356,6 +467,16 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
         paint.font='600 30px sans-serif';paint.textAlign='left';paint.strokeText(t.label+(dry?'（原脚参考）':'（地面待核）'),x+15,y-15);
         paint.fillStyle='#fff1dc';paint.fillText(t.label+(dry?'（原脚参考）':'（地面待核）'),x+15,y-15);paint.restore();
       }
+    if(d2Goal&&observationTargets.length===0&&westReference===f&&!dead&&!d.hidden&&d.hasFocus()&&canCurrentMove()&&
+        s.region==='creek-bay'&&s.visit===1&&d2Goal.x>=0&&d2Goal.y>=0&&d2Goal.x<s.width&&d2Goal.y<s.height){
+      const x=(d2Goal.x+.5)*tile,y=(d2Goal.y+.5)*tile,dry=s.terrain[d2Goal.y*s.width+d2Goal.x]==='d';
+      paint.save();paint.beginPath();paint.arc(x,y,11,0,2*Math.PI);
+      paint.fillStyle=dry?'#f4ac62':'#777e78';paint.fill();paint.strokeStyle='#312116';paint.lineWidth=3;paint.stroke();
+      paint.font='600 30px sans-serif';paint.textAlign=x>map.width-250?'right':'left';
+      const tx=x>map.width-250?x-15:x+15,label=d2Goal.label+
+        (dv?.stage==='accept-courier'?'（非指定站脚）':dry?'（原脚参考）':'（地面待核）');
+      paint.strokeText(label,tx,y-15);paint.fillStyle='#fff1dc';paint.fillText(label,tx,y-15);paint.restore();
+    }
     paint.beginPath();paint.arc(s.x*tile,s.y*tile,s.width===96?13:7,0,2*Math.PI);
     paint.fillStyle='#f7f5ee';paint.fill();paint.strokeStyle='#203b31';paint.lineWidth=4;paint.stroke();
     foot.textContent=(westAwaitFresh?'上次核实位置（':'我在（')+Math.floor(s.x)+'，'+Math.floor(s.y)+'）。'+
@@ -363,7 +484,10 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
         s.visit!==2&&s.atWest?'最近原帧已核原门脚位；能否通过仍由原服务核对。':
         s.visit===2?'已显示本人的真实返镇访次，不再出门。':observationTargets.length?
           '原观察参考：'+observationTargets.map(mark=>creekObservationSites[mark].label).join('、')+'；到原位置后明确点击，实际脚位由原服务核对。':
-          '可尝试沿原图走向原门。')+
+          d2Mode&&knownD2(dv)&&dv.stage!=='complete'?
+            (d2Goal?'原邮路参考：'+d2Goal.label+'；实际脚位以原服务核对为准。':
+              '原邮路：'+d2StageWords(dv)+'；须在原地点，以实际原服务核对为准。'):
+            '可尝试沿原图走向原门。')+
       ' 最近核实原帧 '+s.frame+'。'+
       (reference&&reference.length>1?(()=>{const a=reference[0]!,b=reference[1]!,
         dir:OriginalDawnDirection=b[0]>a[0]?'right':b[0]<a[0]?'left':b[1]>a[1]?'down':'up';
@@ -487,7 +611,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     const reconcile=intent.op==='reconcile';
     const late=reconcile&&westTimedOut&&westWaiting?.op==='cross'?westWaiting:null;
     const retry=reconcile&&westTimedOut&&westWaiting?.op==='reconcile';
-    if(dead||!westMode||westRetired||observationPrior!==null||d.hidden||!d.hasFocus()||exitPending!==null||!epoch||
+    if(dead||!westMode||westRetired||observationPrior!==null||d2Prior!==null||d.hidden||!d.hasFocus()||exitPending!==null||!epoch||
         waiting!==null||(westWaiting!==null&&!late&&!retry)||socket.readyState!==w.WebSocket.OPEN||socket.bufferedAmount>16384)return;
     // A second explicit pure readback is still for the first crossing ref,
     // not for the first readback's own display/sequence ref.
@@ -539,7 +663,7 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   }
   function sendCreekObservation(mark:OriginalWestObservationMark|null){
     const readback=mark===null,prior=observationPrior;
-    if(dead||!westMode||westRetired||westPlace?.region!=='creek-bay'||westPlace.visit!==1||!epoch||
+    if(dead||!westMode||westRetired||westPlace?.region!=='creek-bay'||westPlace.visit!==1||!epoch||d2Prior!==null||
         d.hidden||!d.hasFocus()||exitPending!==null||waiting!==null||westWaiting!==null||westHeld!==null||westKnownNoCross!==null||
         socket.readyState!==w.WebSocket.OPEN||socket.bufferedAmount>16384)return;
     if(readback){
@@ -582,6 +706,60 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     },5000);
     draw();
   }
+  /** The separate selected D2 edition uses the same actual WEST sequence
+   * lane. Readback and chapter-only repair keep the first original ref and
+   * are explicit deliberate inputs; an unknown physical act is never resent. */
+  function sendD2(op:OriginalCreekD2Input['op'],selected?:OriginalCreekD2Action){
+    const prior=d2Prior,pendingBefore=d2Waiting,frame=westFrame,view=currentD2(frame),bound=epoch;
+    const chapter=frame?.ownChapter?.region==='creek-bay'?frame.ownChapter:null;
+    const action=op==='act'?selected:prior?.action;
+    if(!bound||!action)return;
+    const ready=()=>!dead&&westMode&&d2Mode&&!westRetired&&westPlace?.region==='creek-bay'&&westPlace.visit===1&&
+      epoch===bound&&d2Prior===prior&&d2Waiting===pendingBefore&&!d.hidden&&d.hasFocus()&&exitPending===null&&
+      waiting===null&&westWaiting===null&&westHeld===null&&westKnownNoCross===null&&observationPrior===null&&
+      socket.readyState===w.WebSocket.OPEN&&socket.bufferedAmount<=16384&&
+      (op==='act'?prior===null&&westFrame===frame&&chapter!==null&&canCurrentD2Action(action)&&knownD2(view)&&view.offers.includes(action):
+        prior!==null&&prior.epoch===bound&&(op==='settle'?
+          d2CanSettle&&d2Definite===null&&d2Waiting===null&&
+          (action==='post-receive'||action==='post-open-sluice'):
+          d2TimedOut||d2Waiting===null&&d2Known===null));
+    if(!ready())return;
+    if(westInputSeq>=Number.MAX_SAFE_INTEGER){
+      info.textContent='当前连接的原邮路序号已尽；不要重做已有原请求。';draw();return;
+    }
+    const ref=westRef();if(!ref||ref===prior?.ref||ref===pendingBefore?.ref)return;
+    const oldSeq=westInputSeq,seq=oldSeq+1,base={type:ORIGINAL_CREEK_D2_INPUT,viewEpoch:bound,seq,ref,action} as const;
+    const input:OriginalCreekD2Input=op==='act'?{...base,op}:{...base,op,priorRef:prior!.ref};
+    let wire:string;
+    try{
+      wire=JSON.stringify(input);
+      const parsed=readOriginalCreekD2Input(wire);
+      if(!parsed||parsed.ref!==ref||parsed.seq!==seq||parsed.viewEpoch!==bound||parsed.action!==action||
+          parsed.op!==op||(input.op!=='act'&&(parsed.op==='act'||parsed.priorRef!==input.priorRef))||
+          westInputSeq!==oldSeq||!ready()){definiteWestNotQueued();return;}
+    }catch{definiteWestNotQueued();return;}
+    const pending:D2Pending=Object.freeze({ref,seq,action,op,epoch:bound});
+    // Reserve this exact physical attempt and call the native send before
+    // any callback, DOM change or timer. A throw once called is unknown.
+    westInputSeq=seq;
+    if(op==='act'){d2Prior=pending;d2Before=view;d2BeforeChapter=chapter;d2Definite=null;}
+    d2Waiting=pending;d2TimedOut=false;d2Known=null;d2CanSettle=false;
+    let possiblyFailed=false;
+    try{w.WebSocket.prototype.send.call(socket,wire);}catch{possiblyFailed=true;}
+    westAwaitFresh=true;westFrame=null;clearWestReference();cancelHold();clearWestTimer();reportWest('d2-pending');
+    info.textContent=op==='act'?'正在核对本人这次原邮路操作，不自动重做。':op==='readback'?
+      '只核对最初原邮路请求，不重新执行。':'只补记已核实的原章记录，不重新交件或开水。';
+    if(dead)return;
+    if(possiblyFailed){
+      if(socket.readyState!==w.WebSocket.OPEN){stop('连接已实际断开，原邮路记录待核，不重做。');return;}
+      holdD2('原邮路消息送达未确认，保留旧连接，只核对原号。');return;
+    }
+    westTimer=w.setTimeout(()=>{
+      westTimer=undefined;if(d2Waiting!==pending)return;
+      holdD2('原邮路操作仍待核，只核对同一原请求，不重做。');
+    },5000);
+    draw();
+  }
   function send(intent:Readonly<{op:'move';direction:OriginalDawnDirection}|{op:OriginalDawnInteraction}>){
     if(westMode){
       if(intent.op!=='move'||!canCurrentMove())return;
@@ -606,6 +784,14 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   observeDown.addEventListener('click',event=>{if(event.isTrusted&&event.currentTarget===observeDown)sendCreekObservation('downstream');},listener);
   observeInlet.addEventListener('click',event=>{if(event.isTrusted&&event.currentTarget===observeInlet)sendCreekObservation('intake');},listener);
   observeReview.addEventListener('click',event=>{if(event.isTrusted&&event.currentTarget===observeReview)sendCreekObservation(null);},listener);
+  d2Review.addEventListener('click',event=>{if(event.isTrusted&&event.currentTarget===d2Review)sendD2('readback');},listener);
+  d2Settle.addEventListener('click',event=>{if(event.isTrusted&&event.currentTarget===d2Settle)sendD2('settle');},listener);
+  for(const action of Object.keys(d2Words) as OriginalCreekD2Action[]){
+    const b=d.createElement('button');b.type='button';b.hidden=true;b.disabled=true;b.textContent=d2Words[action];
+    b.style.cssText='min-height:44px;padding:.5rem .8rem;margin:.15rem';
+    b.addEventListener('click',event=>{if(event.isTrusted&&event.currentTarget===b)sendD2('act',action);},listener);
+    d2Buttons.set(action,b);d2Panel.append(b);
+  }
   saveExit.addEventListener('click',event=>{
     if(!event.isTrusted||event.currentTarget!==saveExit||dead||d.hidden||!canCurrentExit()||!epoch||
         exitOffer!==epoch||exitSpent||exitPending!==null||waiting!==null||socket.readyState!==w.WebSocket.OPEN||
@@ -682,6 +868,10 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     }
     const state=readOriginalFirstChapterSeatState(event.data);
     if(state){
+      if(d2Prior!==null&&epoch!==null&&((state.state==='cleared'&&state.viewEpoch===epoch)||
+          (state.state==='bound'&&state.viewEpoch!==epoch&&!seen.has(state.viewEpoch)))){
+        holdD2('本人原邮路与当前席位待核，保留旧连接，只核对同一原号。');return;
+      }
       if(westKnownNoCross!==null&&epoch!==null&&((state.state==='cleared'&&state.viewEpoch===epoch)||
           (state.state==='bound'&&state.viewEpoch!==epoch&&!seen.has(state.viewEpoch)))){
         waitKnownWestScene('原门已知未通过，当前席位画面仍待核，只核对原号。');return;
@@ -708,6 +898,48 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
         epoch=state.viewEpoch;seen.add(epoch);
       }
       return;
+    }
+    const d2Result=readOriginalCreekD2Result(event.data);
+    if(d2Result){
+      const prior=d2Prior,pending=d2Waiting;
+      if(!d2Mode||westRetired||!epoch||!prior||prior.epoch!==epoch||d2Result.viewEpoch!==epoch||
+          d2Result.action!==prior.action||d2Result.originalRef!==prior.ref||westPlace?.region!=='creek-bay'||westPlace.visit!==1)return;
+      const matches=(p:D2Pending|null)=>p!==null&&p.epoch===epoch&&d2Result.ref===p.ref&&d2Result.seq===p.seq&&
+        d2Result.action===p.action&&(p.op==='act'?d2Result.originalRef===p.ref:d2Result.originalRef===prior.ref);
+      if(!matches(pending)){
+        // A late direct response may confirm the same prior but cannot
+        // release the pending explicit readback/settle or grant its repair.
+        if(matches(prior)&&pending!==null&&pending.op!=='act'&&d2Result.status!=='held'){
+          if(d2Definite!==null&&!sameD2Outcome(d2Definite,d2Result.status)){
+            holdD2('原邮路回执不一致，只核对同一原号。');return;
+          }
+          d2Definite=d2Definite??d2Result.status;
+          reportWest('d2-pending');info.textContent='收到原请求回执，仍等这次原号核对。';draw();
+        }
+        return;
+      }
+      clearWestTimer();d2Waiting=null;d2TimedOut=false;d2CanSettle=false;
+      westFrame=null;westAwaitFresh=true;clearWestReference();cancelHold();
+      if(d2Result.status==='held'){
+        d2Known=null;d2TimedOut=true;
+        d2CanSettle=d2Definite===null&&d2Result.canSettle===true&&
+          (prior.action==='post-receive'||prior.action==='post-open-sluice');
+        reportWest('d2-held');
+        info.textContent=d2CanSettle?
+          '原件或原闸已核实，原章记录尚待补记。只能补原章，不重做实物或开水。':
+          '本人原邮路请求待核，只核对同一原号，不重做。';
+      }else{
+        if(d2Definite!==null&&!sameD2Outcome(d2Definite,d2Result.status)){
+          holdD2('原邮路回执不一致，只核对同一原号。');return;
+        }
+        d2Definite=d2Definite??d2Result.status;d2Known=d2Definite;reportWest('d2-known');
+        info.textContent=d2OutcomeWords(d2Known)+' 等待本人当前访次实际原画面。';
+        westTimer=w.setTimeout(()=>{
+          westTimer=undefined;if(d2Prior!==prior||d2Known===null)return;
+          d2TimedOut=true;info.textContent='原邮路当前原画面未确认；只可核对原号，不重做。';draw();
+        },5000);
+      }
+      draw();return;
     }
     const observed=readOriginalWestObservationResult(event.data);
     if(observed){
@@ -798,7 +1030,19 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
     const candidate=readOriginalWestRoundTripFrame(event.data);
     if(candidate){
       if(westRetired||!epoch||candidate.viewEpoch!==epoch||candidate.seq<=westSeq||westHeld!==null)return;
-      let completesObservation=false;
+      let completesObservation=false,completesD2=false;
+      if(d2Prior!==null){
+        if(d2Waiting!==null||d2Known===null)return;
+        const dv=currentD2(candidate),chapter=candidate.ownChapter;
+        if(candidate.ack!==null||candidate.current.region!=='creek-bay'||candidate.current.visit!==1||
+            chapter?.region!=='creek-bay'||!knownD2(dv)||!d2CurrentMatches(dv,chapter,d2Prior,d2Known)){
+          holdD2('原邮路回执与本人当前原画面未对齐，只核对同一原号。');return;
+        }
+        completesD2=true;
+      }else if(d2Mode&&candidate.d2Own?.edition!==ORIGINAL_CREEK_OWN_D2_POST){
+        westAwaitFresh=true;westFrame=null;clearWestReference();cancelHold();
+        info.textContent='本人原邮路当前原画面待核。';draw();return;
+      }
       if(observationPrior!==null){
         // A map frame alone cannot acknowledge that native observation.
         // Wait for its exact terminal first, then the next current C1 frame.
@@ -844,8 +1088,13 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       }
       if(!westMode){cancelHold();clearReference();westMode=true;}
       westPlace=place;westSeq=candidate.seq;westFrame=candidate;westAwaitFresh=false;
+      if(candidate.d2Own?.edition===ORIGINAL_CREEK_OWN_D2_POST)d2Mode=true;
       clearWestTimer();westWaiting=null;westLateCross=null;westTimedOut=false;westKnownNoCross=null;
       if(known)info.textContent='本次没有过门，实际原访次画面已核对。';
+      if(completesD2){
+        const confirmed=d2Known;clearD2Pending();
+        if(confirmed!==null)info.textContent=d2OutcomeWords(confirmed);
+      }
       if(completesObservation){
         const confirmed=observationKnown;clearObservation();
         info.textContent=confirmed==='recorded'?'本人这处原观察已记下。':confirmed==='already-recorded'?
@@ -868,8 +1117,10 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       try{
         const v=JSON.parse(event.data);
         if(v&&v.viewEpoch===epoch&&(v.type===ORIGINAL_WEST_SCENE||v.type===ORIGINAL_WEST_RESULT||
-            observationPrior!==null&&v.type===ORIGINAL_WEST_OBSERVATION_RESULT)){
+            observationPrior!==null&&v.type===ORIGINAL_WEST_OBSERVATION_RESULT||
+            d2Prior!==null&&v.type===ORIGINAL_CREEK_D2_RESULT)){
           westFrame=null;westAwaitFresh=true;clearWestReference();cancelHold();
+          if(d2Prior){holdD2('本人原邮路或当前画面暂待核，只核对同一原号。');return;}
           if(observationPrior){observationTimedOut=true;reportWest('observation-held');
             info.textContent='本人原观察或当前画面暂待核，只核对原号，不重做。';draw();return;}
           if(westKnownNoCross){
@@ -932,6 +1183,9 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
   }
   function ended(event:Event){
     if(!event.isTrusted||event.currentTarget!==socket)return;
+    if(event.type==='error'&&socket.readyState===w.WebSocket.OPEN&&westMode&&!westRetired&&d2Prior!==null){
+      holdD2('旧连接暂有异常，原邮路仍待核，只核对同一原号。');return;
+    }
     if(event.type==='error'&&socket.readyState===w.WebSocket.OPEN&&westMode&&!westRetired&&observationPrior!==null){
       observationTimedOut=true;clearWestReference();reportWest('observation-held');
       info.textContent='旧连接暂有异常，原观察仍待核，只核对原号。';draw();return;
@@ -944,7 +1198,8 @@ export function mountOriginalDawnMobilePlay(host:HTMLElement,socket:WebSocket,pa
       if(westWaiting?.op==='cross')westTimedOut=true;
       clearWestReference();info.textContent='旧连接暂有异常，仍保留这次原门待核，不重走。';draw();return;
     }
-    stop(observationPrior!==null?'连接已实际断开，原观察记录待核，不重做。':'连接已断开，原任务保留。');
+    stop(d2Prior!==null?'连接已实际断开，原邮路记录待核，不重做。':
+      observationPrior!==null?'连接已实际断开，原观察记录待核，不重做。':'连接已断开，原任务保留。');
   }
   socket.addEventListener('message',receive,listener);
   socket.addEventListener('close',ended,listener);
